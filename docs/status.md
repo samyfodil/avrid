@@ -56,8 +56,8 @@ presses are not counted: every one is a first click, so no `dblclick` fires.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
 - CORS preflight requests are not sent.
-- A document navigated away from gets no `pagehide`, `unload` or `beforeunload` event, so no
-  `beforeunload` dialog.
+- An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
+  only a page navigated away from or closed, with its frames, does.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame
   entries have no `resolve-promise` script entries.
 

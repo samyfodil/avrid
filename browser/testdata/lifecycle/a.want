@@ -1,0 +1,8 @@
+top beforeunload BeforeUnloadEvent c=true b=false p=undefined rv="" t=doc vs=visible
+frame beforeunload BeforeUnloadEvent c=true b=false p=undefined rv="" t=doc vs=visible
+top pagehide PageTransitionEvent c=true b=true p=false rv=true t=doc vs=visible
+top visibilitychange Event c=false b=true p=undefined rv=true t=doc vs=hidden
+top unload Event c=false b=false p=undefined rv=true t=doc vs=hidden
+frame pagehide PageTransitionEvent c=true b=true p=false rv=true t=doc vs=visible
+frame visibilitychange Event c=false b=true p=undefined rv=true t=doc vs=hidden
+frame unload Event c=false b=false p=undefined rv=true t=doc vs=hidden

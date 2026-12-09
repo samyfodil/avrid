@@ -1,0 +1,5 @@
+<!doctype html><title>f</title>
+<script>
+const rec = (who, e) => localStorage.log = (localStorage.log || '') + `${who} ${e.type} ${e.constructor.name} c=${e.cancelable} b=${e.bubbles} p=${e.persisted} rv=${JSON.stringify(e.returnValue)} t=${e.target === document ? 'doc' : e.target === window ? 'win' : '?'} vs=${document.visibilityState}|`;
+for (const t of ['beforeunload', 'pagehide', 'unload', 'visibilitychange']) (t === 'visibilitychange' ? document : window).addEventListener(t, e => rec('frame', e));
+</script>

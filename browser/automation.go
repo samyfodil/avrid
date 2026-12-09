@@ -184,7 +184,9 @@ type ConsoleMessage struct {
 }
 
 // A Dialog is one a page's script opened: Kind "alert", "confirm" or
-// "prompt", with Message and, for a prompt, the Default text it offers.
+// "prompt", with Message and, for a prompt, the Default text it offers; or
+// Kind "beforeunload", asking whether to leave a page that asks to stay,
+// whose handler's accept leaves it.
 type Dialog struct {
 	Kind, Message, Default string
 }
@@ -201,7 +203,8 @@ func (p *Page) OnError(fn func(error)) { p.errs.Store(&fn) }
 // OnDialog has fn answer the dialogs the page's scripts open, as
 // OnConsole has it: whether the user accepts it and, for a prompt, the
 // text they give. With none, each is dismissed, as Chrome dismisses them
-// with no one to answer, and an alert goes to OnConsole.
+// with no one to answer, and an alert goes to OnConsole; a beforeunload
+// dialog is accepted, so that the page goes where it was sent.
 func (p *Page) OnDialog(fn func(Dialog) (accept bool, text string)) { p.dialogs.Store(&fn) }
 
 func (p *Page) consoled(level, msg string) {
@@ -224,7 +227,7 @@ func (p *Page) asked(kind, msg, text string) (string, bool) {
 		if kind == "alert" {
 			p.consoled("alert", msg)
 		}
-		return "", false
+		return "", kind == "beforeunload"
 	}
 	ok, t := (*fn)(Dialog{kind, msg, text})
 	return t, ok

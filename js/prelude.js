@@ -1140,6 +1140,10 @@ function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, 
 		e = new (eventClass('ToggleEvent'))(type, { bubbles, cancelable, oldState, newState, source: wrap(related) });
 	else if (type === 'command' && trusted) e = new (eventClass('CommandEvent'))(type, { bubbles, cancelable, source: wrap(related), command: name });
 	else if (type === 'pageshow' || type === 'pagehide') e = new (eventClass('PageTransitionEvent'))(type, { bubbles, cancelable });
+	else if (type === 'beforeunload' && trusted) {
+		e = createdBy.get(eventClass('BeforeUnloadEvent'))();
+		e.initEvent(type, bubbles, cancelable);
+	}
 	else if (type === 'pagereveal') e = new (eventClass('PageRevealEvent'))(type, { bubbles, cancelable });
 	else e = new Event(type, init);
 	const s = state.get(e);
@@ -1438,7 +1442,14 @@ function eventHandlers(proto, types) {
 					return;
 				}
 				const v = fn.call(this, e);
-				if (v === false) e.preventDefault();
+				// onbeforeunload asks to stay returning anything at all,
+				// which becomes the event's returnValue.
+				if (type === 'beforeunload' && e instanceof eventClass('BeforeUnloadEvent')) {
+					if (v != null) {
+						e.preventDefault();
+						if (e.returnValue === '') e.returnValue = String(v);
+					}
+				} else if (v === false) e.preventDefault();
 			};
 			hs[type] = { fn, wrapper };
 			handlerFns.set(wrapper, fn);

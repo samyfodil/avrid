@@ -376,6 +376,7 @@ func (b *Tab) Close() error {
 		b.gpu = nil
 	}
 	b.bar.close()
+	b.rt.Unload()
 	return b.rt.Close()
 }
 
@@ -544,12 +545,17 @@ func (b *Tab) waiting() bool {
 	return len(r.pending) > 0
 }
 
-// allowed asks Options.Navigation whether the page at from, or the user
-// if from is empty, may go to u, reporting an error it gives, and keeps
-// the session history as it is before going, for a navigation the hook
-// refuses later, at a redirect, to leave it as it was.
+// allowed has the page shown fire beforeunload, then asks
+// Options.Navigation whether the page at from, or the user if from is
+// empty, may go to u, reporting an error it gives, and keeps the session
+// history as it is before going, for a navigation the hook refuses later,
+// at a redirect, to leave it as it was.
 func (b *Tab) allowed(u, from string) bool {
 	b.refused = nil
+	if b.rt != nil && !b.rt.BeforeUnload() {
+		b.refused = &refusal{ErrStayed}
+		return false
+	}
 	if b.opt.Navigation != nil {
 		if err := b.opt.Navigation(Navigation{URL: u, From: from}); err != nil {
 			b.refused = &refusal{err}
@@ -561,7 +567,12 @@ func (b *Tab) allowed(u, from string) bool {
 	return true
 }
 
-// A refusal is the error Options.Navigation refused a navigation with.
+// ErrStayed is the error of a navigation the page stayed for, as the
+// answer to its beforeunload dialog was to stay.
+var ErrStayed = errors.New("browser: the page stayed, as the answer to its beforeunload dialog was")
+
+// A refusal is the error a navigation was refused with: Options.Navigation's,
+// or ErrStayed.
 type refusal struct{ err error }
 
 func (r *refusal) Error() string { return "navigation refused: " + r.err.Error() }

@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -540,4 +541,105 @@ func refNamed(t *testing.T, s, what string) string {
 	}
 	t.Fatalf("no %s in\n%s", what, s)
 	return ""
+}
+
+// TestUnload checks the events a page and its frame get as the page goes
+// to another document, against those Chrome 143 fires in
+// testdata/lifecycle: beforeunload in each, then pagehide,
+// visibilitychange and unload in the page and then in the frame.
+func TestUnload(t *testing.T) {
+	pages := map[string]string{}
+	for _, f := range []string{"a", "f", "b"} {
+		b, err := os.ReadFile("testdata/lifecycle/" + f + ".html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages["/"+f+".html"] = string(b)
+	}
+	want, err := os.ReadFile("testdata/lifecycle/a.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{}, pages)
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/a.html", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eval(t, p, "localStorage.log = ''")
+	if _, err := p.Goto(ctx, srv.URL+"/b.html", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := json.Unmarshal([]byte(eval(t, p, "localStorage.log.split('|').join('\\n').trim()")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got != strings.TrimSpace(string(want)) {
+		t.Errorf("events:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestBeforeUnload checks that a page asking to stay gets a dialog only
+// once the user has acted on it, as in Chrome, whose answer decides
+// whether a navigation goes, failing it with ErrStayed if not; that
+// returning a value from onbeforeunload and setting returnValue ask as
+// canceling does; and that with no dialog handler the page goes.
+func TestBeforeUnload(t *testing.T) {
+	for _, ask := range []string{
+		"onbeforeunload = e => e.preventDefault()",
+		"onbeforeunload = () => 'stay'",
+		"addEventListener('beforeunload', e => e.returnValue = 'stay')",
+	} {
+		t.Run(ask, func(t *testing.T) {
+			p, srv := newAutomated(t, ContextOptions{}, map[string]string{
+				"/":  `<!doctype html><button onclick="1">Act</button><script>` + ask + `</script>`,
+				"/b": `<!doctype html><p>b`})
+			ctx := context.Background()
+			var asked []Dialog
+			answer := false
+			p.OnDialog(func(d Dialog) (bool, string) {
+				asked = append(asked, d)
+				return answer, ""
+			})
+			goTo := func(u string) error {
+				_, err := p.Goto(ctx, srv.URL+u, GotoOptions{})
+				return err
+			}
+			if err := goTo("/"); err != nil {
+				t.Fatal(err)
+			}
+			if err := goTo("/"); err != nil || len(asked) != 0 {
+				t.Fatalf("leaving a page the user has not acted on: %v, asked %v", err, asked)
+			}
+			snap, err := p.Snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Click(ctx, refNamed(t, snap, `button "Act"`)); err != nil {
+				t.Fatal(err)
+			}
+			if err := goTo("/b"); !errors.Is(err, ErrStayed) || len(asked) != 1 || asked[0].Kind != "beforeunload" {
+				t.Fatalf("declining: %v, asked %v", err, asked)
+			}
+			if u, _ := p.URL(ctx); u != srv.URL+"/" {
+				t.Fatalf("after declining, at %s", u)
+			}
+			answer = true
+			if err := goTo("/b"); err != nil || len(asked) != 2 {
+				t.Fatalf("accepting: %v, asked %v", err, asked)
+			}
+			if err := goTo("/"); err != nil {
+				t.Fatal(err)
+			}
+			if snap, err = p.Snapshot(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Click(ctx, refNamed(t, snap, `button "Act"`)); err != nil {
+				t.Fatal(err)
+			}
+			p.OnDialog(nil)
+			if err := goTo("/b"); err != nil {
+				t.Fatalf("with no dialog handler: %v", err)
+			}
+		})
+	}
 }

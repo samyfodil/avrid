@@ -1758,6 +1758,63 @@ func (r *Runtime) needsFrame() bool {
 	return false
 }
 
+// BeforeUnload fires beforeunload at the window of the page, then of
+// each frame in it, as Chrome does before the page goes to another
+// document, and reports whether it may go. A document that cancels the
+// event or gives it a returnValue asks the user to confirm, if it has had
+// the user's activation: Options.Dialog is asked, with kind
+// "beforeunload", once for the navigation, and the page stays if it
+// declines. With no Dialog, the page goes.
+func (r *Runtime) BeforeUnload() bool {
+	asked := false
+	return r.beforeUnload(&asked)
+}
+
+func (r *Runtime) beforeUnload(asked *bool) (leave bool) {
+	leave = true
+	defer r.guard()
+	ev := &page.Event{Type: "beforeunload", Cancelable: true, Trusted: true, TargetDocument: true}
+	ask := !r.page.Window().Dispatch(ev)
+	if x, ok := r.events.byEv[ev]; ok && x.obj.IsObject() {
+		if v, err := x.obj.Get("returnValue"); err == nil && v.String() != "" {
+			ask = true
+		}
+	}
+	if ask && !*asked && r.page.HasBeenActive() {
+		*asked = true
+		if r.opt.Dialog != nil {
+			if _, ok := r.opt.Dialog("beforeunload", "", ""); !ok {
+				return false
+			}
+		}
+	}
+	for _, fd := range r.frames {
+		if fd.rt != nil && !fd.rt.beforeUnload(asked) {
+			return false
+		}
+	}
+	return true
+}
+
+// Unload fires pagehide, visibilitychange as the document becomes hidden,
+// and unload at the page as it is left for good, then the same in each
+// frame in it, as Chrome does when a navigation commits.
+func (r *Runtime) Unload() {
+	defer r.guard()
+	w := r.page.Window()
+	w.Dispatch(&page.Event{Type: "pagehide", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
+	if !r.hidden {
+		r.hidden = true
+		r.call(r.visibility, r.val(true))
+	}
+	w.Dispatch(&page.Event{Type: "unload", Trusted: true, TargetDocument: true})
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			fd.rt.Unload()
+		}
+	}
+}
+
 // SetHidden tells the page whether it is hidden, as a minimized window's
 // is: a hidden page's scripts see document.hidden and get no animation
 // frames, its timers still running.

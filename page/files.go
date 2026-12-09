@@ -33,6 +33,10 @@ func (p *Page) userActive() bool { return p.activated && p.now-p.activatedAt < a
 // only the user may ask for.
 func (p *Page) UserActive() bool { return p.userActive() }
 
+// HasBeenActive reports whether the page has had the user's activation
+// at all, its sticky activation.
+func (p *Page) HasBeenActive() bool { return p.activated }
+
 // ConsumeUserActivation takes the page's transient activation, as what
 // only the user may ask for does when it is granted, reporting whether
 // the page had it.

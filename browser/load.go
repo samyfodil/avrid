@@ -458,6 +458,7 @@ func (b *Tab) commit(l *loading, d loaded) {
 	}
 	l.rt = d.rt
 	if b.rt != nil {
+		b.rt.Unload()
 		b.rt.Close()
 	}
 	b.rt, b.res, b.url, b.scroll, b.shown, b.title, b.parsed = d.rt, l.res, l.url, 0, false, "", true

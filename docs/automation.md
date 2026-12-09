@@ -39,7 +39,7 @@ png, _ := p.Screenshot(ctx)
 | `Text` | `innerText` of the document, or of the element a ref names. |
 | `Click`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
 | `Screenshot` | The viewport as a PNG. |
-| `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm` and `prompt`. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
+| `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm`, `prompt` and `beforeunload` dialogs. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer, except that a `beforeunload` one is accepted so that the page goes where it was sent. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
 
 ## The accessibility tree and refs
 
@@ -97,6 +97,15 @@ Playwright:
 it: `Goto`, a link, a form, `location`, history, a `<meta>` refresh or a `Refresh` header. It is
 asked again before each redirect of the document. A navigation it refuses leaves the page where
 it was, with its session history, and the call that started it returns the hook's error.
+
+## Leaving a page
+
+Before each navigation to another document the page and its frames get `beforeunload`, and when
+the new document commits, or the page closes, `pagehide`, `visibilitychange` and `unload`, in
+Chrome's order (`TestUnload`). A page that cancels `beforeunload`, returns a value from
+`onbeforeunload` or sets `returnValue` asks to stay; as in Chrome, it gets a dialog only if the
+user has acted on it. A dialog declined leaves the page where it is, and the navigation's call
+fails with `ErrStayed`.
 
 ## Timeouts and hangs
 
