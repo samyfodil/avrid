@@ -12,6 +12,7 @@ import (
 	"github.com/samyfodil/avrid/html"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -180,8 +181,8 @@ func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 	if post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
 	}
-	go func() {
-		resp, err := fetch(req)
+	panics.Go(func() {
+		resp, err := r.try(fetch, req)
 		if err != nil {
 			ch <- frameLoad{err: err}
 			return
@@ -196,7 +197,7 @@ func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 			}
 		}
 		ch <- frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh")}
-	}()
+	}, func(err error) { ch <- frameLoad{err: err} })
 }
 
 // prefetch fetches the scripts and style sheets document src, at u, in

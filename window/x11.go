@@ -107,7 +107,7 @@ func openX11(title string, width, height int) (*x11Window, error) {
 		c.Close()
 		return nil, err
 	}
-	go w.read()
+	goSafe(w.read)
 	if err := w.create(title); err != nil {
 		w.close()
 		return nil, err
@@ -783,7 +783,7 @@ func (w *x11Window) read() {
 			}
 		case 28:
 			if le.Uint32(pkt[4:]) == w.win && le.Uint32(pkt[8:]) == w.netState.Load() {
-				go w.stateChanged()
+				goSafe(w.stateChanged)
 			}
 		case 31, 33:
 			if w.dndMessage(pkt) {
@@ -795,7 +795,7 @@ func (w *x11Window) read() {
 		case 34:
 			// The keyboard mapping changed: read it again, off this
 			// goroutine, which has to read the reply.
-			go w.keys.load(w)
+			goSafe(func() { w.keys.load(w) })
 		}
 	}
 }

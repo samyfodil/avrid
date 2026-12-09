@@ -38,6 +38,7 @@ own; none of them keeps per-page data on the Go heap.
 | Package | Role |
 | --- | --- |
 | `pagemem` | A page's linear memory and the arenas in it. |
+| `panics` | A panic on one of avrid's goroutines made an error for the page's goroutine. |
 | `kern` | Assembly kernels for amd64 and arm64, each with a pure-Go reference ([assembly.md](assembly.md)). |
 | `charset` | The encodings of the Encoding Standard, decoded to UTF-8. |
 | `inflate`, `brotli`, `zstd` | zlib/DEFLATE, Brotli and Zstandard decoders, for PNG, WOFF, WOFF2 and HTTP content codings. |

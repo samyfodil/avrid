@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/samyfodil/avrid/gpu"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -329,11 +331,44 @@ func (b *Browser) URL() string { return b.url }
 
 // run is Run's loop on the page's goroutine.
 func (b *Browser) run(u string) error {
+	debug.SetPanicOnFault(true)
 	if u != "" {
 		b.visit(u)
 	}
+	for {
+		var err error
+		if crash := panics.Try(func() error {
+			err = b.loop()
+			return nil
+		}); crash != nil {
+			b.crashed(crash)
+			continue
+		}
+		return err
+	}
+}
+
+// crashed closes the page shown, which failed with err, and shows a page
+// saying so in its place, as Chrome shows a tab whose page crashed. A
+// reload loads the page again.
+func (b *Browser) crashed(err error) {
+	if b.opt.Console != nil {
+		b.opt.Console("error", "the page crashed: "+err.Error())
+	}
+	b.start(navigation{url: b.url, how: js.Replace, crashed: err}, "")
+	l := b.loading
+	d := <-l.done
+	b.loading = nil
+	b.commit(l, d)
+}
+
+// loop runs the browser until its window is closed.
+func (b *Browser) loop() error {
 	last, lastFrame := time.Now(), time.Time{}
 	for {
+		if err := b.rt.Failed(); err != nil {
+			b.crashed(err)
+		}
 		// A frame starts frameEvery after the last one started, or as
 		// soon as it ends if it took longer, after the input that came
 		// meanwhile; timers due before it run first.

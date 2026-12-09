@@ -126,7 +126,7 @@ func openWayland(title string, width, height int) (*wlWindow, error) {
 		callbacks: map[uint32]chan struct{}{}, buffers: map[uint32]*wlBuffer{}, w: width, h: height,
 		rate: 25, delay: 600}
 	w.ids.Store(1)
-	go w.read()
+	goSafe(w.read)
 	w.registry = w.newID()
 	if err := w.send(1, 1, -1, w.registry); err != nil {
 		conn.Close()

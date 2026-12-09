@@ -12,6 +12,7 @@ import (
 
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 )
 
 // maxFetches bounds the resources fetched at once for a page shown.
@@ -72,7 +73,9 @@ func newResources(fetch func(string, page.Kind, asker) ([]byte, page.Timing, err
 		case kind == page.KindStyle:
 			preloadSheet(b, u, r, a)
 		case kind == page.KindModule:
-			go preloadModule(b, u, r, a)
+			// A preload that fails costs only the time it would save: the
+			// page loads the module itself.
+			panics.Go(func() { preloadModule(b, u, r, a) }, func(error) {})
 		}
 		return b, t, err
 	}
@@ -140,14 +143,19 @@ func (r *resources) load(a asker, u string, kind page.Kind) ([]byte, error) {
 	if !r.pending[k] {
 		k.u = strings.Clone(u)
 		r.pending[k] = true
-		go r.background(k, kind)
+		r.inBackground(k, kind)
 	}
 	return nil, page.ErrPending
 }
 
 func (r *resources) background(k resKey, kind page.Kind) {
 	r.slots <- struct{}{}
-	b, t, err := r.fetch(k.u, kind, k.a)
+	var b []byte
+	var t page.Timing
+	err := panics.Try(func() (err error) {
+		b, t, err = r.fetch(k.u, kind, k.a)
+		return err
+	})
 	<-r.slots
 	r.mu.Lock()
 	delete(r.pending, k)
@@ -170,7 +178,18 @@ func (r *resources) prefetch(a asker, u string, kind page.Kind) {
 		return
 	}
 	r.pending[k] = true
-	go r.background(k, kind)
+	r.inBackground(k, kind)
+}
+
+// inBackground fetches k, of kind, on a goroutine of its own.
+func (r *resources) inBackground(k resKey, kind page.Kind) {
+	panics.Go(func() { r.background(k, kind) }, func(err error) {
+		r.mu.Lock()
+		delete(r.pending, k)
+		r.done[k] = fetched{err: err}
+		r.came.Broadcast()
+		r.mu.Unlock()
+	})
 }
 
 // show has the resources asked for from now on fetched in the background.
@@ -220,12 +239,15 @@ type navigation struct {
 	user        bool
 	how         js.Handling
 	entry, came js.Entry
+	// crashed is what the page at url crashed with, if it did, which the
+	// navigation shows in its place.
+	crashed error
 }
 
 // start goes where to says, for the page at from if not empty, in the
 // background; poll hands the page over.
 func (b *Browser) start(to navigation, from string) {
-	u, post := to.url, to.post
+	u := to.url
 	if l := b.loading; l != nil {
 		l.mu.Lock()
 		l.gone = true
@@ -320,29 +342,24 @@ func (b *Browser) start(to navigation, from string) {
 	if to, err := url.Parse(u); err == nil {
 		opt.Referrer = referrer(from, to)
 	}
-	go func() {
-		req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, User: to.user}
-		if post != nil {
-			req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
-		}
-		var rep Reply
-		req.Reply, req.Timing = &rep, &page.Timing{Start: began}
-		src, err := b.gate.fetch(req)
-		if err != nil {
-			src = errorPage(u, err)
-		} else {
-			// A redirected document is at the URL it came from, which keeps
-			// the fragment asked for if it has none of its own, as in Chrome.
-			if to := landed(u, rep.URL); to != u {
-				u, l.url, popt.BaseURL = to, to, to
+	panics.Go(func() {
+		var err error
+		if perr := panics.Try(func() error {
+			src := crashPage(to.crashed)
+			if to.crashed == nil {
+				var at string
+				src, at = b.fetchDocument(to, u, from, began, l.res, &opt)
+				if at != u {
+					u, l.url, popt.BaseURL = at, at, at
+				}
 			}
-			preload(src, u, l.res)
-			if !req.Timing.FetchStart.IsZero() {
-				opt.Navigation = req.Timing
-			}
-			opt.Refresh = rep.Header.Get("Refresh")
+			rt, err = js.Parse(src, popt, opt)
+			return nil
+		}); perr != nil {
+			// A page that crashes as it loads shows that it did.
+			opt.Refresh = ""
+			rt, err = js.Parse(crashPage(perr), popt, opt)
 		}
-		rt, err = js.Parse(src, popt, opt)
 		if err == nil {
 			if b.opt.PickFiles != nil {
 				rt.Page().OnPickFiles(func(in page.Node, accept string, multiple bool) { b.pickFiles(rt, in, accept, multiple) })
@@ -356,7 +373,33 @@ func (b *Browser) start(to navigation, from string) {
 			return
 		}
 		l.done <- loaded{rt, err}
-	}()
+	}, func(err error) { l.done <- loaded{nil, err} })
+}
+
+// fetchDocument fetches the document of navigation to, at u, for the page
+// at from, which began then, preloading what it names into res: the page
+// that says why it cannot be loaded if it cannot. It gives the URL it came
+// from, and sets its navigation timing and its refresh in opt.
+func (b *Browser) fetchDocument(to navigation, u, from string, began time.Time, res *resources, opt *js.Options) ([]byte, string) {
+	req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, User: to.user}
+	if post := to.post; post != nil {
+		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
+	}
+	var rep Reply
+	req.Reply, req.Timing = &rep, &page.Timing{Start: began}
+	src, err := b.gate.fetch(req)
+	if err != nil {
+		return errorPage(u, err), u
+	}
+	// A redirected document is at the URL it came from, which keeps the
+	// fragment asked for if it has none of its own, as in Chrome.
+	u = landed(u, rep.URL)
+	preload(src, u, res)
+	if !req.Timing.FetchStart.IsZero() {
+		opt.Navigation = req.Timing
+	}
+	opt.Refresh = rep.Header.Get("Refresh")
+	return src, u
 }
 
 // poll shows the page loading in the background if it is ready, and the
@@ -489,6 +532,18 @@ func forbiddenHeader(k string) bool {
 		return true
 	}
 	return strings.HasPrefix(k, "Proxy-") || strings.HasPrefix(k, "Sec-")
+}
+
+// crashPage is the page shown in place of one that crashed with err, as
+// Chrome shows its sad tab: nil if err is.
+func crashPage(err error) []byte {
+	if err == nil {
+		return nil
+	}
+	return []byte(`<!doctype html><title>Aw, Snap!</title>
+<body style="font: 15px sans-serif; color: #3c4043; margin: 48px">
+<h2 style="font-weight: 500">Aw, Snap!</h2><p>Something went wrong while displaying this webpage.</p>
+<pre style="white-space: pre-wrap; font-size: 12px">` + html.EscapeString(err.Error()) + `</pre>`)
 }
 
 func errorPage(u string, err error) []byte {

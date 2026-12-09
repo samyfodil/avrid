@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -156,13 +157,13 @@ func (r *Runtime) fetchLater(req *Request, done func(*Response, error)) {
 		req.Isolation = r.isolation()
 	}
 	r.inflight++
-	go func() {
-		resp, err := fetch(req)
+	panics.Go(func() {
+		resp, err := r.try(fetch, req)
 		r.toMail(func() {
 			r.inflight--
 			done(resp, err)
 		})
-	}()
+	}, r.failLater)
 }
 
 // local reports whether url is one a page answers itself, a data: or

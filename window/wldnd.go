@@ -48,7 +48,7 @@ func (w *wlWindow) dndEvent(op uint16, a wlArgs, out []Event) []Event {
 		if d.version >= 3 {
 			w.send(d.offer, 4, -1, uint32(wlDndActionCopy), uint32(wlDndActionCopy))
 		}
-		go w.receivePaths(d.offer, d.gen)
+		goSafe(func() { w.receivePaths(d.offer, d.gen) })
 	case 2: // leave
 		if d.have && !d.dropped {
 			out = append(out, Event{Kind: DragLeave})

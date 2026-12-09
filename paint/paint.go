@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"math"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/scan"
 )
 
@@ -121,29 +123,32 @@ type painter struct {
 	clips       []layout.Clip
 	pool        chan func()
 	work        func()
-	max         int
-	jobs        [maxJobs]job
-	njobs       int
-	units       int // bands in all the jobs
-	maxW        int
-	layers      []byte
-	layerBytes  int
-	next, ids   atomic.Int64
-	wg          sync.WaitGroup
-	task        uint8
-	n           int // units of a task other than painting bands
-	fjobs       [maxJobs]filterJob
-	nf          int
-	st          stage
-	frame       frame  // that of the buffers queued
-	pads        []byte // the row paddings of st's workers, padSize bytes each
-	padSize     int
-	fb          []byte // the page's framebuffer, the one opaque buffer
-	top         []byte // the buffer Paint was given, whose bands set limits
-	topRow      int    // the canvas row of top's first (see Options.Top)
-	kept        *Layers
-	set         []uint64
-	onFrame     func(f int, x, y int32, fb []byte, w, h int, lcd bool)
+	// fault is what a worker panicked with, which the painter panics
+	// with once the others are done.
+	fault      atomic.Pointer[panics.Error]
+	max        int
+	jobs       [maxJobs]job
+	njobs      int
+	units      int // bands in all the jobs
+	maxW       int
+	layers     []byte
+	layerBytes int
+	next, ids  atomic.Int64
+	wg         sync.WaitGroup
+	task       uint8
+	n          int // units of a task other than painting bands
+	fjobs      [maxJobs]filterJob
+	nf         int
+	st         stage
+	frame      frame  // that of the buffers queued
+	pads       []byte // the row paddings of st's workers, padSize bytes each
+	padSize    int
+	fb         []byte // the page's framebuffer, the one opaque buffer
+	top        []byte // the buffer Paint was given, whose bands set limits
+	topRow     int    // the canvas row of top's first (see Options.Top)
+	kept       *Layers
+	set        []uint64
+	onFrame    func(f int, x, y int32, fb []byte, w, h int, lcd bool)
 }
 
 // job is a buffer to paint: fb, w×h, filled with bg first unless keep; the commands of
@@ -378,12 +383,22 @@ func (p *painter) start(task uint8, workers int) {
 	}
 	p.bands()
 	p.wg.Wait()
+	if e := p.fault.Swap(nil); e != nil {
+		panic(e)
+	}
 }
 
 // bands is one worker's loop: it paints bands until none are left, or
 // does units of another task.
 func (p *painter) bands() {
 	defer p.wg.Done()
+	// A worker that panics leaves its panic to the painter's goroutine,
+	// and the buffers to it once all are done with them.
+	defer func() {
+		if v := recover(); v != nil {
+			p.fault.CompareAndSwap(nil, panics.Of(v).(*panics.Error))
+		}
+	}()
 	id := int(p.ids.Add(1) - 1)
 	switch p.task {
 	case taskLayers, taskStage:
@@ -446,6 +461,7 @@ func workerPool() chan func() {
 		poolCh = make(chan func(), n)
 		for range n {
 			go func() {
+				debug.SetPanicOnFault(true)
 				for f := range poolCh {
 					f()
 				}

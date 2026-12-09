@@ -26,6 +26,7 @@ before changing anything, [docs/testing.md](docs/testing.md) before writing a te
 | `canvas` | The canvas 2D context. |
 | `imgdec`, `inflate`, `brotli`, `zstd` | Image decoders and decompressors. |
 | `pagemem` | A page's linear memory and arenas. |
+| `panics` | A panic on one of avrid's goroutines made an error for the page's goroutine. |
 | `page` | One document end to end: render, input, focus, scrolling, frames, timing. |
 | `js` | The script runtime: `prelude.js` (the DOM), `web.js` and `web/*.js` (the other APIs), Go host functions. |
 | `decimal` | Decimal arithmetic for form controls, as Blink does it. |

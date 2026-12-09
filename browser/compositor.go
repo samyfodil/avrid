@@ -3,11 +3,13 @@ package browser
 import (
 	"image"
 	"math"
+	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/samyfodil/avrid/compose"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -30,8 +32,10 @@ type mainLoop struct {
 	until   time.Time
 	forever bool
 
+	// shows takes what the page's goroutine has the window's do, and
+	// shown gives back what it panicked with, if it did.
 	shows chan func()
-	shown chan struct{}
+	shown chan error
 	exit  chan error
 
 	// The rest is the window goroutine's. base is where the frame last
@@ -177,10 +181,11 @@ func (r *relay) Handle() (window.Handle, error) {
 // Run goes to the page at u, unless it is empty, and runs the browser
 // until its window is closed.
 func (b *Browser) Run(u string) error {
-	m := &mainLoop{win: b.win, wake: b.wake, shows: make(chan func()), shown: make(chan struct{}), exit: make(chan error, 1)}
+	m := &mainLoop{win: b.win, wake: b.wake, shows: make(chan func()), shown: make(chan error), exit: make(chan error, 1)}
 	b.main, b.win = m, &relay{Window: b.win, m: m}
 	defer func() { b.main, b.win = nil, m.win }()
-	go func() { m.exit <- b.run(u) }()
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+	panics.Go(func() { m.exit <- b.run(u) }, func(err error) { m.exit <- err })
 	for {
 		timeout := pollBusy
 		m.mu.Lock()
@@ -227,8 +232,14 @@ func (b *Browser) Run(u string) error {
 		}
 		select {
 		case fn := <-m.shows:
-			fn()
-			m.shown <- struct{}{}
+			err := panics.Try(func() error {
+				fn()
+				return nil
+			})
+			if err != nil {
+				m.hold = false
+			}
+			m.shown <- err
 			continue
 		case err := <-m.exit:
 			return err
@@ -275,7 +286,10 @@ func (b *Browser) present() {
 			}
 		}
 	}
-	<-m.shown
+	// The page crashes if showing it panicked.
+	if err := <-m.shown; err != nil {
+		panic(err)
+	}
 }
 
 // scrollKept draws the frame last shown scrolled by the wheel since, as

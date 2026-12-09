@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -28,10 +29,10 @@ func (r *Runtime) timingHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		}
 		done := c.Argument(4).Keep()
 		fetch := r.opt.Fetch
-		go func() {
+		panics.Go(func() {
 			var resp *Response
 			if fetch != nil {
-				resp, _ = fetch(req)
+				resp, _ = r.try(fetch, req)
 			}
 			r.toMail(func() {
 				if resp != nil {
@@ -39,7 +40,7 @@ func (r *Runtime) timingHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 				}
 				r.call(done)
 			})
-		}()
+		}, r.failLater)
 		return wjs.Value{}, nil
 	})
 }

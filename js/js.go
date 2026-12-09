@@ -20,6 +20,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"github.com/samyfodil/avrid/cookies"
 	"github.com/samyfodil/avrid/gpu"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/websocket"
 	wjs "github.com/samyfodil/warp/js"
 )
@@ -332,6 +334,8 @@ type Runtime struct {
 
 	events eventRing
 	loaded bool
+	// failed is what failed the runtime, if anything did.
+	failed error
 	// fired is set once the load event has fired at the window, and
 	// onLoaded is called then.
 	fired    bool
@@ -691,15 +695,22 @@ func recovered(p any) error {
 	panic(p)
 }
 
-// guard reports what val panicked with in a method of Runtime.
+// guard reports what a method of Runtime panicked with, and fails the
+// runtime if it was a fault in Go code or on one of its goroutines rather
+// than in a script, as its state may be half updated.
 // lend wraps host function fn, named name, to report where it panicked,
 // with its stack, before the panic goes on to the engine, which keeps
-// only its message.
+// only its message, and to fail the runtime if it was a fault in Go code
+// rather than an exception thrown through it.
 func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)) func(wjs.FunctionCall) (wjs.Value, error) {
 	return func(c wjs.FunctionCall) (wjs.Value, error) {
 		defer func() {
 			if p := recover(); p != nil {
-				r.report(fmt.Errorf("js: host function %s panicked: %v\n%s", name, p, debug.Stack()))
+				err := fmt.Errorf("js: host function %s panicked: %v\n%s", name, p, debug.Stack())
+				r.report(err)
+				if _, ok := p.(runtime.Error); ok {
+					r.fail(err)
+				}
 				panic(p)
 			}
 		}()
@@ -710,7 +721,48 @@ func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)
 func (r *Runtime) guard() {
 	if err := recovered(recover()); err != nil {
 		r.report(err)
+		var re runtime.Error
+		var pe *panics.Error
+		if errors.As(err, &re) || errors.As(err, &pe) {
+			r.fail(err)
+		}
 	}
+}
+
+// fail fails the runtime with err, which it reported.
+func (r *Runtime) fail(err error) {
+	if r.failed == nil {
+		r.failed = err
+	}
+}
+
+// Failed is what failed the runtime, if anything did: a fault in Go code
+// running for it. Its page should be closed then, as its state may be half
+// updated.
+func (r *Runtime) Failed() error { return r.failed }
+
+// failLater fails the runtime with err, what one of its goroutines
+// panicked with, on the runtime's goroutine.
+func (r *Runtime) failLater(err error) {
+	r.toMail(func() {
+		r.report(err)
+		r.fail(err)
+	})
+}
+
+// try is fetch(req), what it panics with as its error, which it reports
+// on the runtime's goroutine.
+func (r *Runtime) try(fetch func(*Request) (*Response, error), req *Request) (resp *Response, err error) {
+	if err = panics.Try(func() (err error) {
+		resp, err = fetch(req)
+		return err
+	}); err != nil {
+		var pe *panics.Error
+		if errors.As(err, &pe) {
+			r.toMail(func() { r.report(err) })
+		}
+	}
+	return resp, err
 }
 
 // Close releases the runtime and its page.

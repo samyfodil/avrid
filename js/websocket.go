@@ -11,6 +11,7 @@ import (
 
 	wjs "github.com/samyfodil/warp/js"
 
+	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/websocket"
 )
 
@@ -93,7 +94,10 @@ func (r *Runtime) socketHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			r.sockets = map[int]*socket{}
 		}
 		r.sockets[s.id] = s
-		go r.runSocket(ctx, s, req)
+		panics.Go(func() { r.runSocket(ctx, s, req) }, func(err error) {
+			r.socketEvent(s, "close", websocket.CloseAbnormal, "", false, true)
+			r.failLater(err)
+		})
 		return r.val(s.id), nil
 	})
 	// wsSend(id, data) sends data, a string as a text message, else the
@@ -155,7 +159,7 @@ func (r *Runtime) runSocket(ctx context.Context, s *socket, req *SocketRequest) 
 	r.socketEvent(s, "open", conn.Protocol, conn.Extensions)
 	conn.Closing = func() { r.socketEvent(s, "closing") }
 	done := make(chan struct{})
-	go func() {
+	panics.Go(func() {
 		defer close(done)
 		for {
 			op, b, err := conn.ReadMessage()
@@ -171,7 +175,10 @@ func (r *Runtime) runSocket(ctx context.Context, s *socket, req *SocketRequest) 
 				r.socketEvent(s, "message", b)
 			}
 		}
-	}()
+	}, func(err error) {
+		r.socketEvent(s, "close", websocket.CloseAbnormal, "", false, true)
+		r.failLater(err)
+	})
 	for {
 		select {
 		case <-s.more:

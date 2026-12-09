@@ -21,6 +21,14 @@ go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent
   paints the page ahead of the viewport (Chrome's interest area, 3000 rows) in short slices that
   input does not wait long for.
 
+No panic ends the process if `recover` can catch it. Every goroutine that runs avrid's code
+recovers, and has a fault at a bad address panic rather than end the process (`panics.Go`, and
+paint's workers, which hand their panics to the goroutine painting); the gate fails a request
+whose fetch or decoding panicked. A panic on the page's goroutine, or a fault in Go code that `js.Runtime.Failed` reports,
+closes the page and shows one saying it crashed in its place (`Aw, Snap!`), as Chrome's sad tab
+does; reloading loads it again. What `recover` cannot catch still ends the process: running out
+of memory, a goroutine's stack overflowing, concurrent map access, and deadlock.
+
 ## Loading
 
 A navigation fetches the document, then parses, styles, lays out and paints it as it arrives, as

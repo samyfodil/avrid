@@ -10,13 +10,15 @@ import (
 
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/websocket"
 )
 
 // The gate is the one place every request of the browser's pages passes:
 // their documents, subresources, fetches, streams and WebSockets, and each
-// redirect they follow. It holds the file: rule and counts the requests in
-// flight.
+// redirect they follow. It holds the file: rule, counts the requests in
+// flight, and fails a request whose fetch or decoding panics rather than
+// let the panic end the process.
 type gate struct {
 	opt *Options
 	// net is the network, nil when Options.Fetch answers requests.
@@ -53,7 +55,7 @@ func (g *gate) allow(r *Request, u string) error {
 }
 
 // fetch loads what r asks for.
-func (g *gate) fetch(r *Request) ([]byte, error) {
+func (g *gate) fetch(r *Request) (body []byte, err error) {
 	if r.URL == "about:blank" {
 		return nil, nil
 	}
@@ -61,12 +63,13 @@ func (g *gate) fetch(r *Request) ([]byte, error) {
 		return nil, err
 	}
 	defer g.begin()()
+	defer panics.Catch(&err)
 	return g.opt.Fetch(r)
 }
 
 // stream sends r, a script's, and is its response, read as it comes, until
 // ctx is done. It is in flight until its body is closed.
-func (g *gate) stream(ctx context.Context, r *Request) (*js.Stream, error) {
+func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error) {
 	if g.net == nil {
 		return nil, errors.New("cannot stream " + r.URL)
 	}
@@ -74,7 +77,10 @@ func (g *gate) stream(ctx context.Context, r *Request) (*js.Stream, error) {
 		return nil, err
 	}
 	end := g.begin()
-	s, err := g.net.stream(ctx, r)
+	err = panics.Try(func() (err error) {
+		s, err = g.net.stream(ctx, r)
+		return err
+	})
 	if err != nil {
 		end()
 		return nil, err
@@ -85,11 +91,12 @@ func (g *gate) stream(ctx context.Context, r *Request) (*js.Stream, error) {
 
 // socket opens the WebSocket req asks for. It is in flight while its
 // handshake is, as only requests count.
-func (g *gate) socket(ctx context.Context, req *js.SocketRequest) (*websocket.Conn, error) {
+func (g *gate) socket(ctx context.Context, req *js.SocketRequest) (c *websocket.Conn, err error) {
 	if g.net == nil {
 		return nil, errors.New("cannot open " + req.URL)
 	}
 	defer g.begin()()
+	defer panics.Catch(&err)
 	return g.net.socket(ctx, req)
 }
 
@@ -120,10 +127,16 @@ func (g *gate) idle() time.Duration {
 	return max(time.Since(g.quiet), 1)
 }
 
-// An ending is a response body that ends its request when it is closed.
+// An ending is a response body that ends its request when it is closed,
+// and fails a read that panics decoding it.
 type ending struct {
 	io.ReadCloser
 	end func()
+}
+
+func (e *ending) Read(p []byte) (n int, err error) {
+	defer panics.Catch(&err)
+	return e.ReadCloser.Read(p)
 }
 
 func (e *ending) Close() error {

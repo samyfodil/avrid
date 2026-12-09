@@ -13,9 +13,20 @@ package window
 
 import (
 	"errors"
+	"fmt"
 	"image"
+	"os"
 	"time"
+
+	"github.com/samyfodil/avrid/panics"
 )
+
+// goSafe runs fn on a goroutine of its own, printing what it panics with,
+// if it does, as the window's protocol errors are, rather than ending the
+// process; a window whose events fn read closes.
+func goSafe(fn func()) {
+	panics.Go(fn, func(err error) { fmt.Fprintln(os.Stderr, "window:", err) })
+}
 
 // Kind is what an Event reports.
 type Kind uint8

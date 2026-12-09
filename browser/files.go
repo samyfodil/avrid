@@ -8,6 +8,7 @@ import (
 
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 )
 
 // picked is what the user picked in a file dialog for input in of the
@@ -22,13 +23,18 @@ type picked struct {
 // runs, in Options.PickFiles's dialog, which runs while the page does.
 func (b *Browser) pickFiles(rt *js.Runtime, in page.Node, accept string, multiple bool) {
 	b.picking = true
-	go func() {
+	panics.Go(func() {
 		paths, err := b.opt.PickFiles(accept, multiple)
 		if err != nil && b.opt.Console != nil {
 			b.opt.Console("error", "file dialog: "+err.Error())
 		}
 		b.picked <- picked{rt, in, readFiles(paths)}
-	}()
+	}, func(err error) {
+		if b.opt.Console != nil {
+			b.opt.Console("error", "file dialog: "+err.Error())
+		}
+		b.picked <- picked{rt, in, nil}
+	})
 }
 
 // readFiles reads the files at paths for a page, skipping those it

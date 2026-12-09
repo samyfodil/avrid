@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -58,7 +59,10 @@ func (r *Runtime) streamHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		if r.opt.Stream == nil || !strings.HasPrefix(lower, "http:") && !strings.HasPrefix(lower, "https:") {
 			r.queueTask(func() { r.fetchStream(s, req) })
 		} else {
-			go r.readStream(ctx, s, req)
+			panics.Go(func() { r.readStream(ctx, s, req) }, func(err error) {
+				r.streamEvent(s, "end", true)
+				r.failLater(err)
+			})
 		}
 		return r.val(s.id), nil
 	})

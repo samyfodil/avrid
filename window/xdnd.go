@@ -48,7 +48,7 @@ func (w *x11Window) initDnd() error {
 		return err
 	}
 	d.ready.Store(true)
-	go w.dndLoop()
+	goSafe(w.dndLoop)
 	return nil
 }
 
