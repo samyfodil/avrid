@@ -136,6 +136,7 @@ func addParseSeeds(f *testing.F) {
 	f.Add("<a><p><b><i></a>x</b><template><tr><select><option>", "template")
 	f.Add("<math><mi><svg><foreignObject><select><button><selectedcontent></button><option>z", "svg desc")
 	f.Add("<!DOCTYPE html PUBLIC \"x\"><frameset><frame></frameset><!--c-->\r\n&notit;&#x80;", "")
+	f.Add(strings.Repeat("<div>", 520)+"x<!--c--><b>b<i>i</b>j<table><tr><td>t<p>p<a>a"+strings.Repeat("<span>s", 5)+strings.Repeat("</div>", 600), "")
 	if src, err := os.ReadFile("../testdata/sample.html"); err == nil {
 		f.Add(string(src), "")
 	}
