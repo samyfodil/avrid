@@ -438,6 +438,11 @@ func (b *Browser) runLoad() bool {
 // scriptFetch answers the requests of the scripts of the page at from,
 // with the status and headers the server answers with.
 func (b *Browser) scriptFetch(req *js.Request, from string) (*js.Response, error) {
+	// Scripts fetch no file: URL, not even a file: page's, as CORS, which
+	// Chrome holds them to, takes only web schemes.
+	if !req.Document && b.opt.Files != FilesAll && strings.HasPrefix(strings.ToLower(req.URL), "file:") {
+		return nil, errLocal(req.URL)
+	}
 	var rep Reply
 	r := scriptRequest(req, from)
 	r.Reply, r.Timing = &rep, new(page.Timing)

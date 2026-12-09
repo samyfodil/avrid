@@ -44,6 +44,10 @@ Chrome's own rules give them:
 - cookies from the `cookies` jar, with SameSite, partitioning and the prefixes as Chrome applies
   them (`browser/cookies.go`).
 
+Pages at `file:` URLs, and the user, may load `file:` URLs; no other page may, as in Chrome: its
+image fails, its link goes nowhere, and scripts fetch no `file:` URL at all. `Options.Files` lets
+no one load them, or any page.
+
 The same network serves scripts: `fetch`, XHR, beacons, streamed responses for `EventSource` and
 `fetch` bodies, WebSockets (`browser/websocket.go`, package `websocket`), module and worker
 scripts. `browser/timing.go` times each fetch phase by phase for the resource timing entries.

@@ -81,6 +81,37 @@ type Options struct {
 	// their paths, none if the user picked none. Nil leaves file inputs
 	// without files.
 	PickFiles func(accept string, multiple bool) ([]string, error)
+	// Files is which pages may load file: URLs.
+	Files FileAccess
+}
+
+// FileAccess is which pages may load file: URLs, documents and
+// subresources alike.
+type FileAccess uint8
+
+const (
+	// FilesLocal lets the user and pages at file: URLs load them, and no
+	// other page, as Chrome does.
+	FilesLocal FileAccess = iota
+	// FilesNone lets no one load them, the user neither.
+	FilesNone
+	// FilesAll lets any page load them.
+	FilesAll
+)
+
+// localAllowed reports whether the page at from, or the user if from is
+// empty, may load u, as Options.Files has it.
+func (o *Options) localAllowed(u, from string) bool {
+	if !strings.HasPrefix(strings.ToLower(u), "file:") {
+		return true
+	}
+	switch o.Files {
+	case FilesNone:
+		return false
+	case FilesAll:
+		return true
+	}
+	return from == "" || strings.HasPrefix(strings.ToLower(from), "file:")
 }
 
 // GPUMode is where a browser composites its frames.
@@ -473,8 +504,15 @@ func (b *Browser) fetch(r *Request) ([]byte, error) {
 	if r.URL == "about:blank" {
 		return nil, nil
 	}
+	if !b.opt.localAllowed(r.URL, r.Referrer) {
+		return nil, errLocal(r.URL)
+	}
 	return b.opt.Fetch(r)
 }
+
+// errLocal is the error of a page loading file: URL u it may not, as
+// Chrome's console has it.
+func errLocal(u string) error { return errors.New("Not allowed to load local resource: " + u) }
 
 // visit goes to u, which the user asked for, as a new entry in the
 // history.
@@ -484,6 +522,12 @@ func (b *Browser) visit(u string) { b.visitFrom(navigation{url: u, user: true}, 
 // sends it.
 func (b *Browser) visitFrom(to navigation, from string) {
 	switch {
+	case !b.opt.localAllowed(to.url, from):
+		// The page stays, as in Chrome.
+		if b.opt.Console != nil {
+			b.opt.Console("error", errLocal(to.url).Error())
+		}
+		return
 	case to.how == js.Reload:
 		b.reload()
 		return
