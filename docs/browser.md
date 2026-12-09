@@ -52,6 +52,11 @@ The same network serves scripts: `fetch`, XHR, beacons, streamed responses for `
 `fetch` bodies, WebSockets (`browser/websocket.go`, package `websocket`), module and worker
 scripts. `browser/timing.go` times each fetch phase by phase for the resource timing entries.
 
+Every request passes one gate (`browser/gate.go`): documents, subresources, scripts' fetches,
+streams and WebSockets, and each redirect they follow. It holds the `file:` rule and counts the
+requests in flight; a stream is in flight until its body is closed, a WebSocket until its
+handshake is done.
+
 ## Compositing
 
 A frame is the page's layers composited: on the GPU through WebGPU (gogpu/wgpu) where the window

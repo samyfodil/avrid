@@ -61,6 +61,9 @@ type Request struct {
 	// document asking for it may see, for one that got a response; a
 	// navigation's that began before it was fetched has Start set.
 	Timing *page.Timing
+
+	// script is set for a request a script makes.
+	script bool
 }
 
 // Reply is what came back for a Request besides its body.
@@ -114,6 +117,9 @@ type network struct {
 	ua, langs  string
 	hints      *clientHints
 	maxDecoded int
+	// allow, if set, reports why a request may not go where a redirect
+	// sends it.
+	allow func(r *Request, u string) error
 }
 
 // fetch loads the resource r asks for: a file: URL from disk, http and
@@ -301,6 +307,11 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 		return nil
 	}
 	r := f.r
+	if n.allow != nil {
+		if err := n.allow(r, req.URL.String()); err != nil {
+			return err
+		}
+	}
 	if req.Response != nil {
 		n.takeCookies(f, req.Response)
 	}

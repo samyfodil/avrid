@@ -240,7 +240,7 @@ func (b *Browser) start(to navigation, from string) {
 		if kind == page.KindDocument {
 			r.Dest = "iframe"
 		}
-		body, err := b.fetch(r)
+		body, err := b.gate.fetch(r)
 		return body, *r.Timing, err
 	}
 	// rt is the page's runtime once it is parsed, whose user activation
@@ -309,9 +309,9 @@ func (b *Browser) start(to navigation, from string) {
 			}
 		}}
 	if b.net != nil {
-		opt.Socket = b.net.socket
+		opt.Socket = b.gate.socket
 		opt.Stream = func(ctx context.Context, req *js.Request) (*js.Stream, error) {
-			return b.net.stream(ctx, scriptRequest(req, u))
+			return b.gate.stream(ctx, scriptRequest(req, u))
 		}
 	}
 	after := slices.Clone(b.forward)
@@ -327,7 +327,7 @@ func (b *Browser) start(to navigation, from string) {
 		}
 		var rep Reply
 		req.Reply, req.Timing = &rep, &page.Timing{Start: began}
-		src, err := b.fetch(req)
+		src, err := b.gate.fetch(req)
 		if err != nil {
 			src = errorPage(u, err)
 		} else {
@@ -438,15 +438,10 @@ func (b *Browser) runLoad() bool {
 // scriptFetch answers the requests of the scripts of the page at from,
 // with the status and headers the server answers with.
 func (b *Browser) scriptFetch(req *js.Request, from string) (*js.Response, error) {
-	// Scripts fetch no file: URL, not even a file: page's, as CORS, which
-	// Chrome holds them to, takes only web schemes.
-	if !req.Document && b.opt.Files != FilesAll && strings.HasPrefix(strings.ToLower(req.URL), "file:") {
-		return nil, errLocal(req.URL)
-	}
 	var rep Reply
 	r := scriptRequest(req, from)
 	r.Reply, r.Timing = &rep, new(page.Timing)
-	body, err := b.fetch(r)
+	body, err := b.gate.fetch(r)
 	if err != nil {
 		return nil, err
 	}
@@ -480,7 +475,7 @@ func scriptRequest(req *js.Request, from string) *Request {
 		from = req.Referrer
 	}
 	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, Header: h, Method: req.Method, Body: req.Body,
-		Credentials: req.Credentials, Isolation: req.Isolation}
+		Credentials: req.Credentials, Isolation: req.Isolation, script: true}
 }
 
 // forbiddenHeader reports whether the Fetch standard keeps scripts from

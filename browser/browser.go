@@ -150,6 +150,7 @@ type Browser struct {
 	// net is the network the browser fetches through, nil if Options
 	// gave one.
 	net   *network
+	gate  *gate
 	frame *image.RGBA
 	w, h  int
 	// gpu composites and shows the frames, if Options.GPU and the window
@@ -237,6 +238,7 @@ func New(win Window, opt Options) (*Browser, error) {
 		b.opt.Fetch = b.net.fetch
 		b.net.hints.setViewport(b.w, b.viewHeight())
 	}
+	b.gate = newGate(&b.opt, b.net)
 	bar, err := newToolbar(b)
 	if err != nil {
 		return nil, err
@@ -498,16 +500,6 @@ func (b *Browser) load(u string) error {
 	b.loading = nil
 	b.commit(l, d)
 	return d.err
-}
-
-func (b *Browser) fetch(r *Request) ([]byte, error) {
-	if r.URL == "about:blank" {
-		return nil, nil
-	}
-	if !b.opt.localAllowed(r.URL, r.Referrer) {
-		return nil, errLocal(r.URL)
-	}
-	return b.opt.Fetch(r)
 }
 
 // errLocal is the error of a page loading file: URL u it may not, as
