@@ -991,3 +991,87 @@ func (p *Page) wantBars(list *layout.List) bool {
 	}
 	return changed
 }
+
+// ScrollAlign is where ScrollIntoView brings a box in what shows it.
+type ScrollAlign int
+
+const (
+	// ScrollStart, ScrollEnd, ScrollCenter and ScrollNearest are the
+	// values of scrollIntoView's block option.
+	ScrollStart ScrollAlign = iota
+	ScrollEnd
+	ScrollCenter
+	ScrollNearest
+	// ScrollIfNeeded and ScrollCenterIfNeeded are scrollIntoViewIfNeeded
+	// with centerIfNeeded false and true: a box in view, or larger than
+	// the view, stays; one partly in view has its closest edge brought
+	// in, and one out of view the same, or centered.
+	ScrollIfNeeded
+	ScrollCenterIfNeeded
+)
+
+// ScrollIntoView scrolls each box around element n that scrolls its
+// overflow, from the innermost, then the viewport, to bring n's box into
+// what it shows as align says, as scrollIntoView and
+// scrollIntoViewIfNeeded do.
+func (n Node) ScrollIntoView(align ScrollAlign) {
+	if n.Type() != ElementNode {
+		return
+	}
+	p := n.p
+	into := func(y, h, top, size float64) float64 {
+		switch align {
+		case ScrollEnd:
+			return y + h - (top + size)
+		case ScrollCenter:
+			return y + h/2 - (top + size/2)
+		case ScrollNearest:
+			switch {
+			case y >= top && y+h <= top+size:
+				return 0
+			case y < top || h > size:
+				return y - top
+			}
+			return y + h - (top + size)
+		case ScrollIfNeeded, ScrollCenterIfNeeded:
+			seen := min(y+h, top+size) - max(y, top)
+			switch {
+			case seen >= h || seen >= size:
+				return 0
+			case seen <= 0 && align == ScrollCenterIfNeeded:
+				return y + h/2 - (top + size/2)
+			case y+h > top+size && h < size:
+				return y + h - (top + size)
+			}
+		}
+		return y - top
+	}
+	// box is n's top and height in the viewport.
+	box := func() (y, h float64, ok bool) {
+		_, y, _, h, ok = n.Bounds()
+		_, s := p.ScrollPosition()
+		return y - s, h, ok
+	}
+	view := p.DocumentElement()
+	if p.Quirks() {
+		view = p.Body()
+	}
+	for a := n.Parent(); !a.IsZero() && a.Type() == ElementNode && a != view; a = a.Parent() {
+		s, ok := a.ScrollBox()
+		y, h, in := box()
+		if !ok || !in {
+			continue
+		}
+		_, sy := p.ScrollPosition()
+		a.ScrollBoxTo(float64(s.Left), float64(s.Top)+into(y, h, float64(s.Y)-sy, float64(s.H)))
+	}
+	y, h, ok := box()
+	if !ok {
+		return
+	}
+	_, vh := p.Viewport()
+	if d := into(y, h, 0, float64(vh)); d != 0 {
+		x, s := p.ScrollPosition()
+		p.ScrollTo(x, s+d)
+	}
+}

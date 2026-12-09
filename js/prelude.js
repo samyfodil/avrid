@@ -2617,47 +2617,14 @@ class Element extends Node {
 		let block = 'start';
 		if (arg === false) block = 'end';
 		else if (arg && typeof arg === 'object' && arg.block) block = String(arg.block);
-		scrollIntoViewBy(this, (b, top, size) => {
-			if (block === 'end') return b[1] + b[3] - (top + size);
-			if (block === 'center') return b[1] + b[3] / 2 - (top + size / 2);
-			if (block === 'nearest') {
-				if (b[1] >= top && b[1] + b[3] <= top + size) return 0;
-				return b[1] < top || b[3] > size ? b[1] - top : b[1] + b[3] - (top + size);
-			}
-			return b[1] - top;
-		});
+		h.scrollIntoView(ref(this), ({end: 1, center: 2, nearest: 3})[block] ?? 0);
 	}
-	// scrollIntoViewIfNeeded leaves a box in view, or larger than the view,
-	// where it is, and centers one out of view or brings the closest edge of
-	// one partly in view in, as Blink does.
-	scrollIntoViewIfNeeded(centerIfNeeded = true) {
-		const center = !!centerIfNeeded;
-		scrollIntoViewBy(this, (b, top, size) => {
-			const seen = Math.min(b[1] + b[3], top + size) - Math.max(b[1], top);
-			if (seen >= b[3] || seen >= size) return 0;
-			if (seen <= 0 && center) return b[1] + b[3] / 2 - (top + size / 2);
-			return b[1] + b[3] > top + size && b[3] < size ? b[1] + b[3] - (top + size) : b[1] - top;
-		});
-	}
+	scrollIntoViewIfNeeded(centerIfNeeded = true) { h.scrollIntoView(ref(this), centerIfNeeded ? 5 : 4); }
 	scrollTo(x = undefined, y = undefined) { scrollWith(this, x, y, false); }
 	scroll(x = undefined, y = undefined) { scrollWith(this, x, y, false); }
 	scrollBy(x = undefined, y = undefined) { scrollWith(this, x, y, true); }
 	animate(keyframes, options = undefined) { return animations.animate(this, arguments); }
 	getAnimations(options = undefined) { return animations.getAnimations(this, options); }
-}
-// scrollIntoViewBy has each box around el that scrolls, from the innermost,
-// then the viewport, scroll it by into(its bounds, the top and the height of
-// what the box shows).
-function scrollIntoViewBy(el, into) {
-	for (let a = el.parentElement; a && !viewportOf(a); a = a.parentElement) {
-		const s = h.scrollBox(ref(a)), b = h.bounds(ref(el));
-		if (!s || !b) continue;
-		h.scrollBoxTo(ref(a), s[0], s[1] + into(b, s[7], s[3]));
-	}
-	const b = h.bounds(ref(el));
-	if (!b) return;
-	const y = into(b, 0, h.viewport()[1]);
-	if (y) { const sc = h.scroll(); h.scrollTo(sc[0], sc[1] + y); }
 }
 def(Element.prototype, parentNode);
 def(Element.prototype, childNode);
