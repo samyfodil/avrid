@@ -56,7 +56,9 @@ API.
 
 - Hover and active changes restyle the whole page, where Chrome restyles only the
   elements their selectors can reach.
-- CSS nesting: nested style rules are skipped.
+- CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
+  refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about
+  2000 deep runs out of page memory, one Chrome parses 5000 deep.
 - `mix-blend-mode` is not applied, nor the CSS `zoom` property.
 - Animated GIF, APNG and WebP images show their first frame.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them

@@ -52,6 +52,11 @@ func mqNot(v int) int {
 // empty list matches.
 func (md *Media) MatchMedia(mem *pagemem.Memory, t []Token, from, to int) bool {
 	p := parser{t: t, mem: mem, i: from, end: to}
+	return md.matchMedia(&p)
+}
+
+// matchMedia evaluates the media query list p reads.
+func (md *Media) matchMedia(p *parser) bool {
 	p.skipWS()
 	if p.peek() == EOF {
 		return true
@@ -61,7 +66,7 @@ func (md *Media) MatchMedia(mem *pagemem.Memory, t []Token, from, to int) bool {
 		for p.peek() != EOF && p.peek() != Comma {
 			p.component()
 		}
-		q := parser{t: t, mem: mem, i: start, end: p.i}
+		q := p.sub(start, p.i)
 		if md.query(&q) == mqTrue {
 			return true
 		}
@@ -77,7 +82,8 @@ func (md *Media) MatchMedia(mem *pagemem.Memory, t []Token, from, to int) bool {
 func (md *Media) MatchMediaText(a *pagemem.Arena, src pagemem.Ref, n uint32) bool {
 	toks := pagemem.NewVec[Token](a, 16)
 	Tokenize(a, src, n, &toks)
-	return md.MatchMedia(a.Memory(), toks.Slice(), 0, toks.Len()-1)
+	p := parser{t: toks.Slice(), mem: a.Memory(), end: toks.Len() - 1, ends: blockEnds(a, toks.Slice())}
+	return md.matchMedia(&p)
 }
 
 func (p *parser) ident(i int) []byte {
@@ -225,7 +231,7 @@ func (md *Media) inParens(p *parser) (int, bool) {
 	if p.kind(to-1) == RParen && to-1 >= from {
 		to--
 	}
-	q := parser{t: p.t, mem: p.mem, i: from, end: to}
+	q := p.sub(from, to)
 	q.skipWS()
 	if k := q.peek(); k == LParen || k == Function || equalFold(q.ident(q.i), "not") {
 		v, ok := md.condition(&q, true)
@@ -320,7 +326,7 @@ func (md *Media) math(p *parser) (mathVal, bool) {
 	if p.t[end-1].Kind == RParen {
 		end--
 	}
-	q := parser{t: p.t, mem: p.mem, i: from, end: end}
+	q := p.sub(from, end)
 	var args [3]mathVal
 	n := 0
 	for {
@@ -434,7 +440,7 @@ func (md *Media) calcValue(p *parser) (mathVal, bool) {
 		if p.t[end-1].Kind == RParen {
 			end--
 		}
-		q := parser{t: p.t, mem: p.mem, i: from, end: end}
+		q := p.sub(from, end)
 		v, ok := md.sum(&q)
 		q.skipWS()
 		return v, ok && q.peek() == EOF

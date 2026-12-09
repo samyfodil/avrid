@@ -69,7 +69,7 @@ func (c *sheetCtx) supportsInParens(p *parser) (bool, bool) {
 	if p.kind(to-1) == RParen && to-1 >= from {
 		to--
 	}
-	q := parser{t: p.t, mem: p.mem, i: from, end: to}
+	q := p.sub(from, to)
 	return c.supportsArg(&q), true
 }
 
@@ -111,7 +111,7 @@ func (c *sheetCtx) supportsSelector(p *parser, from, to int) bool {
 	mark := s.Sels.Len()
 	defer s.Sels.Truncate(mark)
 	sp := &s.sp
-	sp.parser = parser{t: p.t, mem: p.mem, i: from, end: to}
+	sp.parser = p.sub(from, to)
 	sp.tokBase, sp.ns, sp.keep = c.tokBase, c.ns, c.keep()
 	_, _, _, ok := sp.complexSel(false)
 	sp.skipWS()
@@ -146,6 +146,6 @@ func (s *Sheet) evalTemp(src string, f func(*sheetCtx, *parser) bool) bool {
 	tmp := &s.tmp
 	toks := pagemem.NewVec[Token](tmp, len(src)/4+8)
 	Tokenize(tmp, tmp.Bytes([]byte(src)), uint32(len(src)), &toks)
-	p := parser{t: toks.Slice(), mem: s.Mem, end: toks.Len() - 1}
+	p := parser{t: toks.Slice(), mem: s.Mem, end: toks.Len() - 1, ends: blockEnds(tmp, toks.Slice())}
 	return f(&sheetCtx{s: s, tokBase: toks.Ref(), tmp: tmp}, &p)
 }

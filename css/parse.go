@@ -9,6 +9,51 @@ type parser struct {
 	mem *pagemem.Memory
 	i   int
 	end int
+	// ends is where each block of t ends (blockEnds), so that a block is
+	// skipped in one step rather than token by token, which made a block
+	// nested n deep take n² steps; nil, blocks are walked.
+	ends []int32
+}
+
+// sub parses p's tokens [from, to).
+func (p *parser) sub(from, to int) parser {
+	return parser{t: p.t, mem: p.mem, i: from, end: to, ends: p.ends}
+}
+
+// blockEnds is, for each token of t that opens a block, where the block
+// ends, in a: past the next closing token of its kind outside any block in
+// it, as component reads it, every other closing token being a token of
+// the block, or at the EOF token or the end of t if none comes. It is
+// worked out in one pass, as Blink's CSSParserTokenStream skips a block,
+// each block open linking to the one around it until it ends.
+func blockEnds(a *pagemem.Arena, t []Token) []int32 {
+	v := pagemem.NewVec[int32](a, len(t))
+	v.Resize(len(t))
+	ends := v.Slice()
+	open := -1
+	end := func(at int) {
+		up := ends[open]
+		ends[open] = int32(at)
+		open = int(up)
+	}
+	for i := range t {
+		k := t[i].Kind
+		switch {
+		case k == EOF:
+			for open >= 0 {
+				end(i)
+			}
+		case open >= 0 && k == closer(t[open].Kind):
+			end(i + 1)
+		case closer(k) != EOF:
+			ends[i] = int32(open)
+			open = i
+		}
+	}
+	for open >= 0 {
+		end(len(t))
+	}
+	return ends
 }
 
 func (p *parser) kind(i int) Kind {
@@ -44,8 +89,18 @@ func (p *parser) component() {
 	k := p.peek()
 	p.i++
 	if c := closer(k); c != EOF {
-		p.skipTo(c)
+		p.close(c)
 	}
+}
+
+// close consumes the rest of the block whose opening token was the last
+// one consumed, up to and including its closing token c.
+func (p *parser) close(c Kind) {
+	if p.ends == nil {
+		p.skipTo(c)
+		return
+	}
+	p.i = min(int(p.ends[p.i-1]), p.end)
 }
 
 // skipTo consumes component values up to and including the close token c.
@@ -67,7 +122,7 @@ func (p *parser) skipTo(c Kind) {
 func (p *parser) block() (from, to int) {
 	p.i++
 	from = p.i
-	p.skipTo(RBrace)
+	p.close(RBrace)
 	to = p.i
 	if p.kind(to-1) == RBrace && to-1 >= from {
 		to--
@@ -253,7 +308,7 @@ func (p *parser) lastNonWS(from, to int) int {
 // other non-whitespace values.
 func (p *parser) mixedBlock(from, to int) bool {
 	block, other := false, false
-	q := parser{t: p.t, mem: p.mem, i: from, end: to}
+	q := p.sub(from, to)
 	for q.i < to {
 		switch q.peek() {
 		case Whitespace:

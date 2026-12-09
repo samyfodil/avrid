@@ -517,8 +517,8 @@ func (sp *selParser) attr() bool {
 	p := &sp.parser
 	outer := p.i
 	p.i++
-	q := parser{t: p.t, mem: p.mem, i: p.i, end: p.end}
-	p.skipTo(RBracket)
+	q := p.sub(p.i, p.end)
+	p.close(RBracket)
 	if p.kind(p.i-1) != RBracket || p.i-1 <= outer {
 		return false
 	}
@@ -628,7 +628,7 @@ func (sp *selParser) shadowPart() (spec uint32, ok, done bool) {
 	}
 	p.i++
 	argFrom := p.i
-	p.skipTo(RParen)
+	p.close(RParen)
 	argTo := p.i
 	if p.kind(argTo-1) != RParen || argTo-1 < argFrom {
 		return 0, false, true
@@ -751,7 +751,7 @@ func (sp *selParser) pseudoClass() (spec uint32, ok bool) {
 	name := Text(p.mem, &p.t[p.i])
 	p.i++
 	argFrom := p.i
-	p.skipTo(RParen)
+	p.close(RParen)
 	argTo := p.i
 	if p.kind(argTo-1) == RParen && argTo-1 >= argFrom {
 		argTo--

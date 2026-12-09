@@ -314,7 +314,7 @@ func (s *Sheet) parseSource(ref pagemem.Ref, n uint32, base string, layer uint32
 	if base != "" && s.ResolveURL != nil {
 		s.resolveURLs(toks.Slice(), base)
 	}
-	p := parser{t: toks.Slice(), mem: s.Mem, end: toks.Len() - 1}
+	p := parser{t: toks.Slice(), mem: s.Mem, end: toks.Len() - 1, ends: blockEnds(tmp, toks.Slice())}
 	c := sheetCtx{s: s, base: base, layer: layer, tokBase: toks.Ref(), tmp: tmp, imports: true, nsOK: true}
 	c.rules(&p, true)
 }
@@ -426,12 +426,13 @@ func (c *sheetCtx) qualified(p *parser, top bool) {
 // of t, which lives at base in page memory.
 type selSrc struct {
 	t        []Token
+	ends     []int32
 	base     pagemem.Ref
 	from, to int
 }
 
 func (c *sheetCtx) styleRule(p *parser, pf, pt, bf, bt int) {
-	sel := selSrc{t: p.t, base: c.tokBase, from: pf, to: pt}
+	sel := selSrc{t: p.t, ends: p.ends, base: c.tokBase, from: pf, to: pt}
 	if hasNesting(p.t[pf:pt]) {
 		var ok bool
 		if sel, ok = c.expand(nil, sel); !ok {
@@ -452,7 +453,7 @@ func (c *sheetCtx) nestedRule(sel selSrc, p *parser, bf, bt int) {
 	s.Rules.Truncate(first)
 	saved, savedNesting := c.nest, c.nesting
 	c.nest, c.nesting = sel, true
-	q := parser{t: p.t, mem: p.mem, i: bf, end: bt}
+	q := p.sub(bf, bt)
 	c.ruleBody(&q)
 	c.nest, c.nesting = saved, savedNesting
 }
@@ -462,7 +463,7 @@ func (c *sheetCtx) nestedRule(sel selSrc, p *parser, bf, bt int) {
 func (c *sheetCtx) selRules(sel selSrc) bool {
 	s := c.s
 	sp := &s.sp
-	sp.parser = parser{t: sel.t, mem: s.Mem, i: sel.from, end: sel.to}
+	sp.parser = parser{t: sel.t, mem: s.Mem, i: sel.from, end: sel.to, ends: sel.ends}
 	sp.tokBase, sp.ns, sp.keep = sel.base, c.ns, c.keep()
 	firstRule := s.Rules.Len()
 	for {
@@ -519,7 +520,7 @@ func (c *sheetCtx) ruleBody(q *parser) {
 				continue
 			}
 			c.flushDecls(first)
-			if sel, ok := c.expand(&c.nest, selSrc{t: q.t, base: c.tokBase, from: pf, to: pt}); ok {
+			if sel, ok := c.expand(&c.nest, selSrc{t: q.t, ends: q.ends, base: c.tokBase, from: pf, to: pt}); ok {
 				c.nestedRule(sel, q, bf, bt)
 			}
 			first = s.Decls.Len()
@@ -592,7 +593,7 @@ func (c *sheetCtx) expand(parent *selSrc, sel selSrc) (selSrc, bool) {
 			i++
 		}
 		end := i
-		q := parser{t: t, mem: s.Mem, i: i, end: sel.to}
+		q := parser{t: t, mem: s.Mem, i: i, end: sel.to, ends: sel.ends}
 		for end < sel.to && q.kind(end) != Comma {
 			q.i = end
 			q.component()
@@ -634,7 +635,7 @@ func (c *sheetCtx) expand(parent *selSrc, sel selSrc) (selSrc, bool) {
 		out.Push(t[end])
 		i = end + 1
 	}
-	return selSrc{t: out.Slice(), base: out.Ref(), from: 0, to: out.Len()}, true
+	return selSrc{t: out.Slice(), ends: blockEnds(c.scratch(), out.Slice()), base: out.Ref(), from: 0, to: out.Len()}, true
 }
 
 // declSink appends a block's declarations to out and ignores nested
@@ -798,7 +799,7 @@ func hashExact(b []byte) uint32 {
 func HashExact(b []byte) uint32 { return hashExact(b) }
 
 func (c *sheetCtx) prelude(p *parser, r atRule) parser {
-	return parser{t: p.t, mem: p.mem, i: r.PreludeFrom, end: r.PreludeTo}
+	return p.sub(r.PreludeFrom, r.PreludeTo)
 }
 
 // namespaceRule records @namespace [prefix] url.
@@ -842,7 +843,7 @@ func (c *sheetCtx) namespaceRule(p *parser, r atRule) {
 }
 
 func (c *sheetCtx) block(p *parser, r atRule) parser {
-	return parser{t: p.t, mem: p.mem, i: r.BlockFrom, end: r.BlockTo}
+	return p.sub(r.BlockFrom, r.BlockTo)
 }
 
 // body consumes a group rule's block: rules, or inside a style rule its
@@ -917,7 +918,7 @@ func (c *sheetCtx) at(p *parser, r atRule) {
 	}
 	switch {
 	case equalFold(name, "media"):
-		if s.Media.MatchMedia(p.mem, p.t, r.PreludeFrom, r.PreludeTo) {
+		if q := p.sub(r.PreludeFrom, r.PreludeTo); s.Media.matchMedia(&q) {
 			b := c.block(p, r)
 			c.body(&b)
 		}
@@ -968,7 +969,7 @@ func (c *sheetCtx) containerRule(p *parser, r atRule) {
 	if q.peek() == EOF {
 		return
 	}
-	cond := parser{t: q.t, mem: q.mem, i: from, end: q.end}
+	cond := q.sub(from, q.end)
 	md := Media{Width: 1, Height: 1, container: ContainerSize}
 	if _, ok := md.condition(&cond, true); !ok || cond.peek() != EOF {
 		return
@@ -1067,7 +1068,7 @@ func (c *sheetCtx) scopeRule(p *parser, r atRule) {
 		from := q.i
 		q.component()
 		sp := &s.sp
-		sp.parser = parser{t: p.t, mem: p.mem, i: from + 1, end: q.i - 1}
+		sp.parser = p.sub(from+1, q.i-1)
 		sp.tokBase, sp.ns, sp.keep = c.tokBase, c.ns, c.keep()
 		sp.scoped = relative
 		h, _, ok := sp.list(false, relative)
@@ -1143,7 +1144,7 @@ func (c *sheetCtx) keyframesRule(p *parser, r atRule) {
 		}
 		first := s.Frames.Len()
 		valid := true
-		sel := parser{t: b.t, mem: b.mem, i: pf, end: pt}
+		sel := b.sub(pf, pt)
 		for {
 			sel.skipWS()
 			off := float32(-1)
@@ -1179,7 +1180,7 @@ func (c *sheetCtx) keyframesRule(p *parser, r atRule) {
 		}
 		d0 := s.Decls.Len()
 		ds := declSink{props: s.Props, out: &s.Decls, tokBase: c.tokBase, keep: c.keep()}
-		blk := parser{t: b.t, mem: b.mem, i: bf, end: bt}
+		blk := b.sub(bf, bt)
 		blk.blockContents(&ds)
 		kept := d0
 		for i := d0; i < s.Decls.Len(); i++ {
@@ -1374,8 +1375,8 @@ func (c *sheetCtx) importRule(p *parser, r atRule) {
 		layer = c.newLayer(c.layer, 0, 0, s.anon)
 	} else if q.peek() == Function && equalFold(Text(q.mem, &q.t[q.i]), "layer") {
 		q.i++
-		inner := parser{t: q.t, mem: q.mem, i: q.i}
-		q.skipTo(RParen)
+		inner := q.sub(q.i, 0)
+		q.close(RParen)
 		inner.end = q.i - 1
 		inner.skipWS()
 		id, ok := c.layerName(&inner, c.layer)
@@ -1388,15 +1389,15 @@ func (c *sheetCtx) importRule(p *parser, r atRule) {
 	q.skipWS()
 	if q.peek() == Function && equalFold(Text(q.mem, &q.t[q.i]), "supports") {
 		q.i++
-		inner := parser{t: q.t, mem: q.mem, i: q.i}
-		q.skipTo(RParen)
+		inner := q.sub(q.i, 0)
+		q.close(RParen)
 		inner.end = q.i - 1
 		if !c.supportsArg(&inner) {
 			return
 		}
 		q.skipWS()
 	}
-	if !s.Media.MatchMedia(q.mem, q.t, q.i, q.end) {
+	if m := q.sub(q.i, q.end); !s.Media.matchMedia(&m) {
 		return
 	}
 	if s.Import == nil || s.imports >= maxImports || s.nurls >= maxImportDepth {

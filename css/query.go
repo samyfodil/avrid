@@ -43,7 +43,7 @@ func ParseQuery(a *pagemem.Arena, src []byte) (*Query, bool) {
 		return nil, false
 	}
 	c := sheetCtx{s: s, tokBase: toks.Ref()}
-	if !c.selRules(selSrc{t: t, base: toks.Ref(), from: from, to: to}) {
+	if !c.selRules(selSrc{t: t, ends: blockEnds(a, t), base: toks.Ref(), from: from, to: to}) {
 		return nil, false
 	}
 	q := &Query{}
