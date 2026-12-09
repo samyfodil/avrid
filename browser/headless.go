@@ -9,10 +9,10 @@ import (
 )
 
 // NewHeadless is a tab whose pages no window shows: a viewport width
-// by height px, bare, as Options.Bare has it. Its input is what reaches
-// it from Go, and Run runs it on the calling goroutine until Stop.
+// by height px, with no chrome. Its input is what reaches it from Go, and
+// Run runs it on the calling goroutine until Stop.
 func NewHeadless(width, height int, opt Options) (*Tab, error) {
-	opt.Bare = true
+	opt.Chrome = nil
 	h := &headless{w: max(width, 1), h: max(height, 1)}
 	b, err := New(h, opt)
 	if err != nil {

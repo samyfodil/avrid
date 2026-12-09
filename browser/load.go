@@ -334,10 +334,10 @@ func (b *Tab) start(to navigation, from string) {
 				if push {
 					b.forward = b.forward[:0]
 				}
-				b.updateBar()
+				b.location()
 			}, func() { l.at, l.pushed = to, l.pushed || push })
 		},
-		Traverse: func(delta int) { shown(func() { b.traverse(delta); b.updateBar() }, func() {}) },
+		Traverse: func(delta int) { shown(func() { b.traverse(delta); b.location() }, func() {}) },
 		Fullscreen: func(on bool) {
 			if rt != nil && b.rt == rt {
 				b.setFullscreen(on)
@@ -452,7 +452,7 @@ func (b *Tab) commit(l *loading, d loaded) {
 	if d.err != nil {
 		l.err = d.err
 		b.back, b.forward = l.before.back, l.before.forward
-		b.updateBar()
+		b.location()
 		b.logError(d.err)
 		return
 	}
@@ -481,9 +481,7 @@ func (b *Tab) commit(l *loading, d loaded) {
 	for _, to := range navs {
 		b.later(func() { b.visitFrom(to, l.url) })
 	}
-	if !b.bar.addressFocused() {
-		b.bar.setURL(b.url)
-	}
+	b.location()
 	if i := strings.IndexByte(l.url, '#'); i >= 0 && i+1 < len(l.url) {
 		b.rt.Frame()
 		b.toFragment(l.url[i+1:])

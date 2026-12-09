@@ -52,6 +52,7 @@ Pixel comparisons use Chrome on Linux, whose default fonts are the ones avrid bu
 | Golden renders | `page`, `testdata/render` | Exact pixels; `-update` rewrites them. |
 | Script behaviour | `js`, `js/testdata` | Pages run on the runtime's clock, compared with Chrome's `.want`. |
 | Browser behaviour | `browser`, `browser/testdata` | The network, headers, cookies, navigation and timing, against local servers. |
+| The viewer | `viewer` | The toolbar driven with a fake window's input, end to end through the Page API; its state is read on the page's goroutine from a console handler, which runs there. |
 | Fuzzing | parsers, decoders, kernels | `go test ./font -fuzz FuzzParse`; inputs that fail are kept under `testdata/fuzz` as regression cases. |
 | Windows | `window` | Open real windows only when asked: `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`, `AVRID_COCOA_TEST`, `AVRID_WIN32_TEST`. |
 | Races | every package with goroutines | `go test -race ./browser ./js ./paint ./panics` finds no race; under the detector's slowdown the tests that time scripts against deadlines or Chrome's timings (`TestTimeout`, `TestLCP`, `TestWorkers` and the like) fail, so only its race reports count. |

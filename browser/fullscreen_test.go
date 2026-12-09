@@ -56,7 +56,7 @@ func fullscreenPage(t *testing.T) (*Tab, *fsWindow, chan string) {
 	srv := httptest.NewServer(fullscreenServer(t, result))
 	t.Cleanup(srv.Close)
 	win := &fsWindow{fakeWindow: fakeWindow{w: 640, h: 300}}
-	b, err := New(win, Options{})
+	b, err := New(win, Options{Chrome: newTestChrome(t, 640)})
 	if err != nil {
 		t.Fatal(err)
 	}

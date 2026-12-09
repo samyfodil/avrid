@@ -103,11 +103,10 @@ type Options struct {
 	// Error takes the errors of the pages' scripts that are not caught,
 	// and the tab's own; nil sends them to Console.
 	Error func(error)
-	// Bare shows the page alone, without the toolbar, and leaves every
-	// key to it, none being the browser's own: for a program that shows
-	// pages of its own, as a desktop app's window does, and for pages no
-	// one sees.
-	Bare bool
+	// Chrome is shown above the page, as a browser's toolbar, and takes
+	// the keys it acts on; nil shows the page alone and leaves every key
+	// to it.
+	Chrome Chrome
 }
 
 // FileAccess is which pages may load file: URLs, documents and
@@ -177,7 +176,7 @@ type Tab struct {
 	// deferred and module scripts and load events left to run once it has
 	// been painted.
 	parsed  bool
-	bar     *toolbar
+	chrome  Chrome
 	origins *js.Origins
 	tab     *js.Tab
 	cookies *cookies.Jar
@@ -229,12 +228,12 @@ type Tab struct {
 	// blurred is the window without the keyboard.
 	blurred bool
 
-	mouse      [2]float64
-	over       area
-	pressed    area
-	buttons    int
-	inBar      bool
-	selectOnUp bool
+	mouse   [2]float64
+	over    area
+	pressed area
+	buttons int
+	// inBar is set while the chrome has the keyboard.
+	inBar bool
 
 	born time.Time
 	// work is how long the page's scripts and render took since the last
@@ -268,7 +267,7 @@ type Tab struct {
 	steps atomic.Uint64
 }
 
-// area is a part of the window: the toolbar or the page.
+// area is a part of the window: the chrome or the page.
 type area uint8
 
 const (
@@ -287,13 +286,10 @@ func New(win Window, opt Options) (*Tab, error) {
 func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {
 	w, h := win.Size()
 	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: js.NewTab(), cookies: jar, born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
-	if !opt.Bare {
-		b.h = max(b.h, barHeight+1)
-		bar, err := newToolbar(b)
-		if err != nil {
-			return nil, err
-		}
-		b.bar = bar
+	if c := opt.Chrome; c != nil {
+		b.chrome = c
+		b.h = max(b.h, c.Height()+1)
+		c.Page().SetViewport(b.w, c.Height())
 	}
 	if b.opt.ScriptTimeout == 0 {
 		b.opt.ScriptTimeout = scriptTimeout
@@ -377,7 +373,6 @@ func (b *Tab) Close() error {
 		b.gpu.Close()
 		b.gpu = nil
 	}
-	b.bar.close()
 	b.rt.Unload()
 	return b.rt.Close()
 }
@@ -502,7 +497,7 @@ func (b *Tab) loop() error {
 		if _, y := b.rt.Page().ScrollPosition(); y != b.scroll {
 			b.scrolled(y)
 		}
-		if !b.shown || b.bar.dirty() {
+		if !b.shown || b.chromeDirty() {
 			b.present()
 			b.rt.Presented()
 		}
@@ -605,25 +600,25 @@ func (b *Tab) act() {
 	}
 }
 
-// minHeight is the least height the browser takes: its toolbar's, and a
+// minHeight is the least height the browser takes: its chrome's, and a
 // row of the page.
 func (b *Tab) minHeight() int {
-	if b.bar == nil {
+	if b.chrome == nil {
 		return 1
 	}
-	return barHeight + 1
+	return b.chrome.Height() + 1
 }
 
-// viewHeight is the height of the page's viewport, below the toolbar.
+// viewHeight is the height of the page's viewport, below the chrome.
 func (b *Tab) viewHeight() int { return max(b.h-b.barH(), 1) }
 
-// barH is the height the toolbar takes, px: none while the page shows an
+// barH is the height the chrome takes, px: none while the page shows an
 // element fullscreen, or without one.
 func (b *Tab) barH() int {
-	if b.fullscreen || b.bar == nil {
+	if b.fullscreen || b.chrome == nil {
 		return 0
 	}
-	return barHeight
+	return b.chrome.Height()
 }
 
 // setFullscreen shows the page alone, its window in fullscreen, as it
@@ -688,7 +683,7 @@ func (b *Tab) visitFrom(to navigation, from string) {
 		return
 	case b.sameDocument(to):
 		b.rt.Navigate(to.url)
-		b.updateBar()
+		b.location()
 		return
 	case !b.allowed(to.url, from):
 		return
@@ -715,7 +710,7 @@ func (b *Tab) visitFrom(to navigation, from string) {
 		b.forward = b.forward[:0]
 	}
 	b.open(to, from)
-	b.updateBar()
+	b.location()
 }
 
 // goBack and goForward go back or forward an entry in the session
@@ -727,7 +722,7 @@ func (b *Tab) goBack() {
 	} else {
 		b.traverse(-1)
 	}
-	b.updateBar()
+	b.location()
 }
 
 func (b *Tab) goForward() {
@@ -736,7 +731,7 @@ func (b *Tab) goForward() {
 	} else {
 		b.traverse(1)
 	}
-	b.updateBar()
+	b.location()
 }
 
 // entries are the page shown's own entries in the session history and
@@ -809,15 +804,7 @@ func (b *Tab) reloadFrom(user bool, from string) {
 		to.entry, to.came = here[at], here[at]
 	}
 	b.open(to, from)
-	b.updateBar()
-}
-
-func (b *Tab) updateBar() {
-	at, here := b.entries()
-	b.bar.setHistory(len(b.back) > 0 || at > 0, len(b.forward) > 0 || at < len(here)-1)
-	if !b.bar.addressFocused() {
-		b.bar.setURL(b.target())
-	}
+	b.location()
 }
 
 // target is the URL of the page loading, or else of the page shown.
@@ -849,9 +836,9 @@ func (b *Tab) sameDocument(nav navigation) bool {
 
 // open loads the page nav goes to, for the page at from if not empty.
 func (b *Tab) open(nav navigation, from string) {
-	// The address shows while the page loads.
-	b.bar.setURL(nav.url)
 	b.start(nav, from)
+	// The address shows while the page loads.
+	b.location()
 }
 
 // toFragment scrolls to the element whose id is id.
@@ -918,7 +905,7 @@ func (b *Tab) showCPU(p *page.Page) time.Time {
 	f := b.frame
 	var bar *image.RGBA
 	if b.barH() > 0 {
-		bar = b.bar.image()
+		bar = b.chromeImage()
 	}
 	for y := range min(b.barH(), b.h) {
 		row := f.Pix[y*f.Stride : y*f.Stride+4*b.w]
@@ -938,7 +925,7 @@ func (b *Tab) showCPU(p *page.Page) time.Time {
 	return t1
 }
 
-// layerToolbar is the ID of the toolbar's layer, apart from the page's.
+// layerToolbar is the ID of the chrome's layer, apart from the page's.
 const layerToolbar = 1 << 40
 
 // showGPU composites the frame's layers on the GPU and presents it, and
@@ -952,7 +939,7 @@ func (b *Tab) showGPU(p *page.Page) (time.Time, error) {
 	const white = 0xffffffff
 	ls := b.layers[:0]
 	if th > 0 {
-		bar := b.bar.image()
+		bar := b.chromeImage()
 		bw, bh := min(bar.Rect.Dx(), b.w), min(bar.Rect.Dy(), th)
 		if bw > 0 && bh > 0 {
 			ls = append(ls, compose.Layer{Pix: bar.Pix, Stride: bar.Stride, W: bar.Rect.Dx(), H: bar.Rect.Dy(), Src: image.Rect(0, 0, bw, bh), ID: layerToolbar})
@@ -1016,7 +1003,7 @@ func (b *Tab) setCursor() {
 	c := ""
 	switch b.over {
 	case inToolbar:
-		c = b.bar.p.CursorAt(b.mouse[0], b.mouse[1])
+		c = b.chrome.Page().CursorAt(b.mouse[0], b.mouse[1])
 	case inPage:
 		c = b.rt.Page().CursorAt(b.mouse[0], b.mouse[1]-float64(b.barH())+b.scroll)
 	}
@@ -1062,34 +1049,37 @@ func (b *Tab) hover(a area) {
 	}
 	switch b.over {
 	case inToolbar:
-		b.bar.p.MouseMove(-1, -1, page.Mods{})
+		b.chrome.Page().MouseMove(-1, -1, page.Mods{})
 	case inPage:
 		b.rt.Page().MouseMove(-1, -1, page.Mods{})
 	}
 	b.over = a
 }
 
-// focusPage gives the keyboard back to the page, the address field
-// showing the page's URL again.
+// focusPage gives the keyboard back to the page from the chrome.
 func (b *Tab) focusPage() {
+	if f := b.chrome.Page().Focused(); !f.IsZero() {
+		f.Blur()
+	}
 	b.inBar = false
-	b.bar.blur()
-	b.bar.setURL(b.url)
 	b.syncFocus()
 }
 
-func (b *Tab) editAddress() {
-	b.inBar = true
-	b.bar.editAddress()
+// chromeKeys has the chrome have the keyboard while an element of it has
+// focus, and the page have it back once none has.
+func (b *Tab) chromeKeys() {
+	b.inBar = b.chromeFocused()
 	b.syncFocus()
 }
 
-// syncFocus tells the toolbar and the page whether they have the
-// keyboard: the toolbar while the window does, and the page while the
-// window does and the address field does not, as Chrome's page loses
-// focus to its omnibox.
+// syncFocus tells the chrome and the page whether they have the
+// keyboard: the chrome while the window does, and the page while the
+// window does and the chrome does not, as Chrome's page loses focus to
+// its omnibox.
 func (b *Tab) syncFocus() {
-	b.bar.setFocus(!b.blurred)
+	if b.chrome != nil {
+		b.chrome.Page().SetWindowFocus(!b.blurred)
+	}
 	if b.rt != nil {
 		b.rt.Page().SetWindowFocus(!b.blurred && !b.inBar)
 	}
@@ -1118,7 +1108,9 @@ func (b *Tab) handle(e window.Event) bool {
 		b.shown = false
 	case window.Resize:
 		b.w, b.h = max(e.Width, 1), max(e.Height, b.minHeight())
-		b.bar.resize(b.w)
+		if b.chrome != nil {
+			b.chrome.Page().SetViewport(b.w, b.chrome.Height())
+		}
 		p.SetViewport(b.w, b.viewHeight())
 		p.SetScreen(b.screen())
 		if b.net != nil {
@@ -1133,7 +1125,7 @@ func (b *Tab) handle(e window.Event) bool {
 		}
 		b.hover(a)
 		if a == inToolbar {
-			b.bar.p.MouseMove(e.X, e.Y, m)
+			b.chrome.Page().MouseMove(e.X, e.Y, m)
 		} else {
 			p.MouseMove(px, py, m)
 		}
@@ -1143,12 +1135,7 @@ func (b *Tab) handle(e window.Event) bool {
 			b.hover(nowhere)
 		}
 	case window.MouseDown:
-		switch e.Button {
-		case 3:
-			b.later(b.goBack)
-			return true
-		case 4:
-			b.later(b.goForward)
+		if (e.Button == 3 || e.Button == 4) && b.chrome != nil && b.chrome.Shortcut(e) {
 			return true
 		}
 		a := b.pressed
@@ -1159,11 +1146,8 @@ func (b *Tab) handle(e window.Event) bool {
 		b.buttons++
 		b.hover(a)
 		if a == inToolbar {
-			// The first click into the address field selects all of it.
-			b.selectOnUp = !b.bar.addressFocused()
-			b.bar.p.MouseDown(e.X, e.Y, e.Button, m)
-			b.inBar = b.bar.addressFocused()
-			b.syncFocus()
+			b.chrome.Page().MouseDown(e.X, e.Y, e.Button, m)
+			b.chromeKeys()
 		} else {
 			if b.inBar {
 				b.focusPage()
@@ -1173,7 +1157,7 @@ func (b *Tab) handle(e window.Event) bool {
 			p.MouseDown(px, py, e.Button, m)
 		}
 	case window.MouseUp:
-		if e.Button == 3 || e.Button == 4 {
+		if (e.Button == 3 || e.Button == 4) && b.chrome != nil && b.chrome.Shortcut(e) {
 			return true
 		}
 		a := b.pressed
@@ -1184,13 +1168,8 @@ func (b *Tab) handle(e window.Event) bool {
 			b.buttons, b.pressed = 0, nowhere
 		}
 		if a == inToolbar {
-			b.bar.p.MouseUp(e.X, e.Y, e.Button, m)
-			if b.selectOnUp && b.bar.addressFocused() {
-				if s, end, _ := b.bar.address.Selection(); s == end {
-					b.bar.address.Select()
-				}
-			}
-			b.selectOnUp = false
+			b.chrome.Page().MouseUp(e.X, e.Y, e.Button, m)
+			b.chromeKeys()
 		} else {
 			userInput(p)
 			p.MouseReleased()
@@ -1227,11 +1206,13 @@ func (b *Tab) handle(e window.Event) bool {
 			b.rt.ExitFullscreen()
 			return true
 		}
-		if b.shortcut(e) {
-			return !(e.Mods.Ctrl || e.Mods.Meta) || e.Key != "q" && e.Key != "w"
+		if b.chrome != nil && b.chrome.Shortcut(e) {
+			b.chromeKeys()
+			return true
 		}
 		if b.inBar {
-			b.bar.p.KeyDown(e.Key, e.Code, m)
+			b.chrome.Page().KeyDown(e.Key, e.Code, m)
+			b.chromeKeys()
 			return true
 		}
 		userInput(p)
@@ -1246,7 +1227,7 @@ func (b *Tab) handle(e window.Event) bool {
 		}
 	case window.KeyUp:
 		if b.inBar {
-			b.bar.p.KeyUp(e.Key, e.Code, m)
+			b.chrome.Page().KeyUp(e.Key, e.Code, m)
 		} else {
 			p.KeyUp(e.Key, e.Code, m)
 		}
@@ -1261,31 +1242,6 @@ func userInput(p *page.Page) {
 		p = p.FocusedFrame()
 	}
 	p.UserInput()
-}
-
-// shortcut acts on the browser's own keys, with Command for Control on
-// macOS: Alt+Left or Command+[ back, Alt+Right or Command+] forward, F5
-// or Ctrl+R reload, Ctrl+L, Alt+D or F6 to the address field, Ctrl+Q or
-// Ctrl+W close.
-func (b *Tab) shortcut(e window.Event) bool {
-	if b.opt.Bare {
-		return false
-	}
-	ctrl := e.Mods.Ctrl || e.Mods.Meta
-	switch {
-	case e.Mods.Alt && e.Key == "ArrowLeft" || e.Mods.Meta && e.Key == "[":
-		b.later(b.goBack)
-	case e.Mods.Alt && e.Key == "ArrowRight" || e.Mods.Meta && e.Key == "]":
-		b.later(b.goForward)
-	case e.Key == "F5" || ctrl && e.Key == "r":
-		b.later(b.reload)
-	case ctrl && e.Key == "l" || e.Mods.Alt && e.Key == "d" || e.Key == "F6":
-		b.editAddress()
-	case ctrl && (e.Key == "q" || e.Key == "w"):
-	default:
-		return false
-	}
-	return true
 }
 
 // scrollKey scrolls the page for a key that scrolls it outside a text

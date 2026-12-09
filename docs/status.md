@@ -30,7 +30,8 @@ of its own.
 - **Automation.** Contexts and pages that programs drive from Go: navigation with Playwright's
   waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, actions on refs
   with Playwright's actionability checks (click, hover, fill, press, select, check), screenshots,
-  console messages and dialogs, in process or each context in a child process over ConnectRPC
+  console messages and dialogs, in process or each context in a child process over ConnectRPC,
+  and pages in a window under a chrome of the program's, as `viewer` and `cmd/avrid` are
   ([automation.md](automation.md)).
 - **Browser.** Navigation and session history, Chrome's request headers with Fetch Metadata and
   User-Agent Client Hints, cookies as Chrome keeps them, the preload scanner, native windows on

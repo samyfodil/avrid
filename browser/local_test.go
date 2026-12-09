@@ -81,7 +81,7 @@ func TestLocalFiles(t *testing.T) {
 	b, _ := newNetTest(t, Options{Console: func(level, msg string) { logged = append(logged, level+": "+msg) }})
 	b.visit(srv.URL + "/link")
 	step(b)
-	step(b, click(10, barHeight+10)...)
+	step(b, click(10, float64(b.barH())+10)...)
 	if b.url != srv.URL+"/link" {
 		t.Errorf("a link to a file: URL went to %q", b.url)
 	}

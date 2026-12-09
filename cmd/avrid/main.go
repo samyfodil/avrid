@@ -3,8 +3,9 @@
 //
 //	avrid [-w 1280 -h 800] [-ua agent] [-gpu auto|on|off] [file.html|https://example.com/]
 //
-// It composites frames on a GPU where there is one and the window lets it
-// draw there, as browser.Options.GPU has it; -gpu on, or AVRID_COMPOSITOR=on,
+// It drives the page through the browser's Page API, as package viewer
+// does for any program. It composites frames on a GPU where there is one
+// and the window lets it draw there, as browser.Options.GPU has it; -gpu on, or AVRID_COMPOSITOR=on,
 // lets it composite on a WebGPU device that runs on the CPU too, and -gpu off
 // composites on the CPU.
 //
@@ -13,11 +14,13 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 
 	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/viewer"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -55,23 +58,22 @@ func main() {
 }
 
 func run(width, height, mem int, verbose bool, ua string, useGPU browser.GPUMode, dark bool) error {
-	win, err := window.Open("avrid", width, height)
+	b, err := browser.Launch(browser.LaunchOptions{})
 	if err != nil {
 		return err
 	}
-	defer win.Close()
-	opt := browser.Options{
-		MaxMemory: mem,
-		UserAgent: ua,
-		GPU:       useGPU,
-		Dark:      dark,
-		PickFiles: window.PickFiles,
-		Console: func(level, msg string) {
-			if verbose || level == "error" {
-				fmt.Fprintf(os.Stderr, "%s: %s\n", level, msg)
-			}
-		},
+	defer b.Close()
+	copt := browser.ContextOptions{MaxMemory: mem, UserAgent: ua, Dark: dark}
+	for i, name := range []string{"NotoSansCJK-Regular.ttc", "NotoSansCJK-Bold.ttc"} {
+		if f, err := os.ReadFile("/usr/share/fonts/opentype/noto/" + name); err == nil {
+			copt.CJKFonts[i] = f
+		}
 	}
+	c, err := b.NewContext(copt)
+	if err != nil {
+		return err
+	}
+	opt := viewer.Options{Width: width, Height: height, GPU: useGPU, CJKFonts: copt.CJKFonts}
 	if path := os.Getenv("AVRID_FRAMES"); path != "" {
 		f, err := os.Create(path)
 		if err != nil {
@@ -80,19 +82,19 @@ func run(width, height, mem int, verbose bool, ua string, useGPU browser.GPUMode
 		defer f.Close()
 		opt.Frames = f
 	}
-	for i, name := range []string{"NotoSansCJK-Regular.ttc", "NotoSansCJK-Bold.ttc"} {
-		if f, err := os.ReadFile("/usr/share/fonts/opentype/noto/" + name); err == nil {
-			opt.CJKFonts[i] = f
-		}
-	}
-	b, err := browser.New(win, opt)
+	v, err := viewer.Open(c, opt)
 	if err != nil {
 		return err
 	}
-	defer b.Close()
-	u := ""
+	p := v.Page()
+	p.OnConsole(func(m browser.ConsoleMessage) {
+		if verbose || m.Level == "error" {
+			fmt.Fprintf(os.Stderr, "%s: %s\n", m.Level, m.Text)
+		}
+	})
 	if flag.NArg() == 1 {
-		u = browser.URL(flag.Arg(0))
+		u := browser.URL(flag.Arg(0))
+		go p.Goto(context.Background(), u, browser.GotoOptions{})
 	}
-	return b.Run(u)
+	return v.Run()
 }

@@ -114,7 +114,7 @@ func TestFetchMetadata(t *testing.T) {
 	defer b.Close()
 	b.visit(srv.URL + "/start")
 	until(t, b, &s, "/scripted")
-	step(b, click(100, barHeight+50)...)
+	step(b, click(100, float64(b.barH())+50)...)
 	until(t, b, &s, "/clicked")
 	for _, p := range []string{"/c.css", "/s.js", "/m.js", "/i.png", "/f.woff2", "/frame"} {
 		until(t, b, &s, p)
@@ -351,7 +351,7 @@ func TestDeviceHints(t *testing.T) {
 	mem := strconv.FormatFloat(js.DeviceMemory(), 'f', -1, 64)
 	want := map[string]string{
 		"device-memory": mem, "sec-ch-device-memory": mem, "dpr": "1", "sec-ch-dpr": "1",
-		"viewport-width": "640", "sec-ch-viewport-width": "640", "sec-ch-viewport-height": strconv.Itoa(300 - barHeight),
+		"viewport-width": "640", "sec-ch-viewport-width": "640", "sec-ch-viewport-height": strconv.Itoa(300 - b.barH()),
 		"rtt": strconv.Itoa(rtt), "downlink": strconv.FormatFloat(downlink, 'f', -1, 64), "ect": ect,
 	}
 	for _, path := range []string{"/", "/s.js", "/next"} {

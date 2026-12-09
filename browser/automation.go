@@ -156,23 +156,28 @@ func (c *Context) NewPage() (*Page, error) {
 		return p, nil
 	}
 	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
-	o := c.opt
-	opt := Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
-		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation, Bare: true,
-		Console: p.consoled, Error: p.failed, Dialog: p.asked}
-	h := &headless{w: o.Width, h: o.Height}
-	t, err := newTab(h, opt, c.jar, c.origins)
+	h := &headless{w: c.opt.Width, h: c.opt.Height}
+	t, err := newTab(h, c.tabOptions(p), c.jar, c.origins)
 	if err != nil {
 		return nil, err
 	}
 	h.wake = t.wake
 	p.tab = t
+	p.start.Do(func() {})
 	panics.Go(func() {
 		err := t.Run("")
 		p.end(err)
 	}, p.end)
 	c.pages[p] = true
 	return p, nil
+}
+
+// tabOptions are the options of a tab for page p of the context.
+func (c *Context) tabOptions(p *Page) Options {
+	o := c.opt
+	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
+		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
+		Console: p.consoled, Error: p.failed, Dialog: p.asked}
 }
 
 // Close closes the context's pages.
@@ -210,8 +215,11 @@ type Page struct {
 	// why, once dead is.
 	ended, dead chan struct{}
 	once        sync.Once
-	err         error
-	closed      sync.Once
+	// start is done once the page's goroutine starts, or would have but
+	// for Close.
+	start  sync.Once
+	err    error
+	closed sync.Once
 
 	// refs are only used on the page's goroutine.
 	refs refs
@@ -303,6 +311,8 @@ func (p *Page) Close() error {
 		p.c.mu.Unlock()
 		return err
 	}
+	// A page in a window that Run never ran has no goroutine to stop.
+	p.start.Do(func() { close(p.ended) })
 	p.tab.Stop()
 	select {
 	case <-p.ended:

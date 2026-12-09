@@ -62,10 +62,58 @@ z.ondrop = async e => {
 </script>`,
 }
 
+// barHeight is testChrome's height, px.
+const barHeight = 40
+
+// testChrome is a chrome barHeight px tall of a plain color, with a
+// field right of x 600 that Ctrl+L gives the keyboard to and Escape takes
+// it from, which keeps where the tab last said it is.
+type testChrome struct {
+	p             *page.Page
+	field         page.Node
+	url           string
+	back, forward bool
+}
+
+func newTestChrome(t *testing.T, width int) *testChrome {
+	t.Helper()
+	p, err := page.Open([]byte(`<!doctype html><body style="margin:0;background:#f1f3f4">
+<input id=f style="position:absolute;left:600px;top:0;width:30px;height:30px">`),
+		page.Options{Width: width, Height: barHeight, MinHeight: barHeight, MaxHeight: barHeight})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	c := &testChrome{p: p, field: p.ElementByID("f")}
+	c.field.AddEventListener("keydown", func(e *page.Event) {
+		if e.Key == "Escape" {
+			c.field.Blur()
+		}
+	}, page.ListenerOptions{})
+	return c
+}
+
+func (c *testChrome) Page() *page.Page { return c.p }
+func (c *testChrome) Height() int      { return barHeight }
+
+func (c *testChrome) Shortcut(e window.Event) bool {
+	if e.Kind == window.KeyDown && e.Mods.Ctrl && e.Key == "l" {
+		c.field.Focus()
+		return true
+	}
+	return false
+}
+
+func (c *testChrome) Location(u string, back, forward bool) {
+	c.url, c.back, c.forward = u, back, forward
+}
+
+// newTest is a tab with a testChrome above its page, in a window that
+// keeps what it shows.
 func newTest(t *testing.T) (*Tab, *fakeWindow) {
 	t.Helper()
 	win := &fakeWindow{w: 640, h: 300}
-	b, err := New(win, Options{Fetch: func(r *Request) ([]byte, error) {
+	b, err := New(win, Options{Chrome: newTestChrome(t, 640), Fetch: func(r *Request) ([]byte, error) {
 		if p, ok := pages[strings.TrimSuffix(r.URL, "?p")]; ok {
 			return []byte(p), nil
 		}
@@ -128,115 +176,81 @@ func key(k string, m window.Mods) []window.Event {
 	return []window.Event{{Kind: window.KeyDown, Key: k, Mods: m}, {Kind: window.KeyUp, Key: k, Mods: m}}
 }
 
+// chromeOf is b's testChrome.
+func chromeOf(b *Tab) *testChrome { return b.chrome.(*testChrome) }
+
+// checkAt checks that tab b is at url, as its chrome shows, with history
+// to go back and forward to as back and forward say.
+func checkAt(t *testing.T, b *Tab, url string, back, forward bool) {
+	t.Helper()
+	c := chromeOf(b)
+	if b.url != url || c.url != url {
+		t.Errorf("at %q, the chrome shows %q, want %q", b.url, c.url, url)
+	}
+	if c.back != back || c.forward != forward {
+		t.Errorf("at %q, back %v and forward %v, want %v and %v", url, c.back, c.forward, back, forward)
+	}
+}
+
+// goBack, goForward and reload go back, forward and reload as the
+// chrome has the tab do, and wait for the page.
+func goBack(b *Tab)    { b.later(b.goBack); step(b) }
+func goForward(b *Tab) { b.later(b.goForward); step(b) }
+func reload(b *Tab)    { b.later(b.reload); step(b) }
+
 func TestBrowser(t *testing.T) {
 	b, win := newTest(t)
 	b.visit("http://test/a")
 	step(b)
-	check := func(url string, back, forward bool) {
-		t.Helper()
-		if b.url != url {
-			t.Errorf("at %q, want %q", b.url, url)
-		}
-		if got := b.bar.address.Value(); got != url {
-			t.Errorf("address %q, want %q", got, url)
-		}
-		if got := !b.bar.back.HasAttr("disabled"); got != back {
-			t.Errorf("back enabled %v, want %v", got, back)
-		}
-		if got := !b.bar.forward.HasAttr("disabled"); got != forward {
-			t.Errorf("forward enabled %v, want %v", got, forward)
-		}
-	}
-	check("http://test/a", false, false)
+	checkAt(t, b, "http://test/a", false, false)
 	if win.title != "A" {
 		t.Errorf("title %q", win.title)
 	}
-	// The toolbar on top, the page below it.
+	// The chrome on top, the page below it.
 	if got := win.frame.RGBAAt(1, 1); got != (color.RGBA{0xf1, 0xf3, 0xf4, 0xff}) {
-		t.Errorf("toolbar pixel %v", got)
+		t.Errorf("chrome pixel %v", got)
 	}
 	if got := win.frame.RGBAAt(600, barHeight+100); got != (color.RGBA{0xff, 0xff, 0xff, 0xff}) {
 		t.Errorf("page pixel %v", got)
 	}
 
 	step(b, click(5, barHeight+10)...)
-	check("http://test/b", true, false)
-	clickButton(t, b, b.bar.back)
-	check("http://test/a", false, true)
-	clickButton(t, b, b.bar.forward)
-	check("http://test/b", true, false)
-
-	// Ctrl+L, a URL typed and Enter.
-	step(b, key("l", window.Mods{Ctrl: true})...)
-	if !b.inBar || !b.bar.addressFocused() {
-		t.Fatal("Ctrl+L did not focus the address")
-	}
-	if s, e, _ := b.bar.address.Selection(); s != 0 || e != len("http://test/b") {
-		t.Errorf("address selection %d-%d", s, e)
-	}
-	typeText(b, "http://test/c")
-	step(b, key("Enter", window.Mods{})...)
-	check("http://test/c", true, false)
-	if b.inBar || win.title != "C" {
-		t.Errorf("in bar %v, title %q", b.inBar, win.title)
-	}
-
-	// Escape puts the address back.
-	ax, ay, aw, ah, _ := b.bar.address.Bounds()
-	step(b, click(ax+aw/2, ay+ah/2)...)
-	if s, e, _ := b.bar.address.Selection(); !b.inBar || s != 0 || e != len("http://test/c") {
-		t.Errorf("clicking the address: in bar %v, selection %d-%d", b.inBar, s, e)
-	}
-	typeText(b, "junk")
-	step(b, key("Escape", window.Mods{})...)
-	check("http://test/c", true, false)
-	if b.inBar {
-		t.Error("still in the address after Escape")
+	checkAt(t, b, "http://test/b", true, false)
+	goBack(b)
+	checkAt(t, b, "http://test/a", false, true)
+	goForward(b)
+	checkAt(t, b, "http://test/b", true, false)
+	b.visit("http://test/c")
+	step(b)
+	checkAt(t, b, "http://test/c", true, false)
+	if win.title != "C" {
+		t.Errorf("title %q", win.title)
 	}
 
 	// A page that does not load says so, at its address.
-	step(b, key("l", window.Mods{Ctrl: true})...)
-	typeText(b, "nowhere.test")
-	step(b, key("Enter", window.Mods{})...)
-	check("https://nowhere.test", true, false)
+	b.visit(URL("nowhere.test"))
+	step(b)
+	checkAt(t, b, "https://nowhere.test", true, false)
 	if win.title != "https://nowhere.test" {
 		t.Errorf("title %q", win.title)
 	}
 
-	// Alt+Left back, reload keeps the history.
-	step(b, key("ArrowLeft", window.Mods{Alt: true})...)
-	check("http://test/c", true, true)
-	step(b, key("F5", window.Mods{})...)
-	check("http://test/c", true, true)
-
-	// Hovering the toolbar's buttons shows their cursor, the page's its.
-	x, y, w, h, _ := b.bar.reload.Bounds()
-	step(b, window.Event{Kind: window.MouseMove, X: x + w/2, Y: y + h/2})
-	if win.cursor != "default" {
-		t.Errorf("cursor over reload %q", win.cursor)
-	}
-	step(b, window.Event{Kind: window.MouseMove, X: ax + aw/2, Y: ay + ah/2})
-	if win.cursor != "text" {
-		t.Errorf("cursor over the address %q", win.cursor)
-	}
+	// Back, and a reload keeps the history.
+	goBack(b)
+	checkAt(t, b, "http://test/c", true, true)
+	reload(b)
+	checkAt(t, b, "http://test/c", true, true)
 }
 
-// TestSessionHistory checks that the address follows the page's own
-// entries in its session history, made by fragments and pushState, and
-// that back and forward go through them before the pages around it.
+// TestSessionHistory checks that the chrome's location follows the
+// page's own entries in its session history, made by fragments and
+// pushState, and that back and forward go through them before the pages
+// around it.
 func TestSessionHistory(t *testing.T) {
 	b, win := newTest(t)
 	check := func(url string, back, forward bool) {
 		t.Helper()
-		if b.url != url || b.bar.address.Value() != url {
-			t.Errorf("at %q, address %q, want %q", b.url, b.bar.address.Value(), url)
-		}
-		if got := !b.bar.back.HasAttr("disabled"); got != back {
-			t.Errorf("at %q back enabled %v, want %v", url, got, back)
-		}
-		if got := !b.bar.forward.HasAttr("disabled"); got != forward {
-			t.Errorf("at %q forward enabled %v, want %v", url, got, forward)
-		}
+		checkAt(t, b, url, back, forward)
 	}
 	b.visit("http://test/h")
 	step(b)
@@ -247,7 +261,7 @@ func TestSessionHistory(t *testing.T) {
 	b.rt.Advance(0)
 	step(b)
 	check("http://test/h?p", true, false)
-	clickButton(t, b, b.bar.back)
+	goBack(b)
 	b.rt.Advance(0)
 	b.rt.Frame()
 	step(b)
@@ -255,10 +269,10 @@ func TestSessionHistory(t *testing.T) {
 	if win.title != "pop null http://test/h#x" {
 		t.Errorf("title %q", win.title)
 	}
-	clickButton(t, b, b.bar.back)
+	goBack(b)
 	check("http://test/h", false, true)
-	clickButton(t, b, b.bar.forward)
-	clickButton(t, b, b.bar.forward)
+	goForward(b)
+	goForward(b)
 	b.rt.Advance(0)
 	b.rt.Frame()
 	step(b)
@@ -273,23 +287,22 @@ func TestSessionHistory(t *testing.T) {
 	}
 	// Back to the page, loaded again, and back through its entries, each
 	// loaded again too.
-	clickButton(t, b, b.bar.back)
+	goBack(b)
 	check("http://test/h?p", true, true)
 	if v, err := b.rt.Run("t", "history.length + ' ' + history.state"); err != nil || v.String() != "4 null" {
 		t.Errorf("history.length %v %v", v, err)
 	}
-	clickButton(t, b, b.bar.back)
+	goBack(b)
 	check("http://test/h#x", true, true)
-	clickButton(t, b, b.bar.back)
+	goBack(b)
 	check("http://test/h", false, true)
-	clickButton(t, b, b.bar.forward)
-	clickButton(t, b, b.bar.forward)
+	goForward(b)
+	goForward(b)
 	check("http://test/h?p", true, true)
-	// Typing the address of a fragment of the page goes to it there, as an
-	// entry that leaves none forward, firing popstate in the page.
-	step(b, key("l", window.Mods{Ctrl: true})...)
-	typeText(b, "http://test/h?p#y")
-	step(b, key("Enter", window.Mods{})...)
+	// Going to the address of a fragment of the page goes to it there, as
+	// an entry that leaves none forward, firing popstate in the page.
+	b.visit("http://test/h?p#y")
+	step(b)
 	for range 3 {
 		b.rt.Advance(time.Millisecond)
 		step(b)
@@ -302,9 +315,9 @@ func TestSessionHistory(t *testing.T) {
 		t.Errorf("history.length %v %v", v, err)
 	}
 	// Reload keeps the entries around the page.
-	step(b, key("F5", window.Mods{})...)
+	reload(b)
 	check("http://test/h?p#y", true, false)
-	clickButton(t, b, b.bar.back)
+	goBack(b)
 	check("http://test/h?p", true, true)
 }
 
@@ -318,8 +331,8 @@ func TestResize(t *testing.T) {
 	if w, h := b.rt.Page().Viewport(); w != 400 || h != 200-barHeight {
 		t.Errorf("page viewport %dx%d", w, h)
 	}
-	if w, _ := b.bar.p.Viewport(); w != 400 {
-		t.Errorf("toolbar width %d", w)
+	if w, _ := chromeOf(b).p.Viewport(); w != 400 {
+		t.Errorf("chrome width %d", w)
 	}
 }
 
@@ -353,7 +366,7 @@ func TestLoadInBackground(t *testing.T) {
 	}
 	slow, picGate := make(chan struct{}), make(chan struct{})
 	win := &fakeWindow{w: 640, h: 300}
-	b, err := New(win, Options{Fetch: func(r *Request) ([]byte, error) {
+	b, err := New(win, Options{Chrome: newTestChrome(t, 640), Fetch: func(r *Request) ([]byte, error) {
 		switch r.URL {
 		case "http://test/slow":
 			<-slow
@@ -379,8 +392,8 @@ func TestLoadInBackground(t *testing.T) {
 	if b.loading == nil || !b.inBar {
 		t.Fatalf("loading %v, in bar %v: input waited for the page", b.loading != nil, b.inBar)
 	}
-	if got := b.bar.address.Value(); got != "http://test/slow" {
-		t.Errorf("address while loading %q", got)
+	if got := chromeOf(b).url; got != "http://test/slow" {
+		t.Errorf("the chrome's location while loading %q", got)
 	}
 	close(slow)
 	step(b, key("Escape", window.Mods{})...)
@@ -487,7 +500,7 @@ func TestRequests(t *testing.T) {
 	defer b.Close()
 	b.visit(srv.URL + "/a")
 	step(b)
-	step(b, click(5, barHeight+10)...)
+	step(b, click(5, 10)...)
 	for path, want := range map[string]map[string]string{
 		"/a":     {"Accept": accept[page.KindDocument], "Referer": ""},
 		"/i.png": {"Accept": accept[page.KindImage], "Referer": srv.URL + "/a"},

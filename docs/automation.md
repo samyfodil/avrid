@@ -1,7 +1,8 @@
 # Automation
 
 avrid is a headless engine first: a program drives its pages, as Playwright drives Chrome's. The
-window in `cmd/avrid` is there to review what it renders.
+window in `cmd/avrid` is there to review what it renders, and drives its page through the same
+calls ([In a window](#in-a-window)).
 
 ```go
 b, _ := browser.Launch(browser.LaunchOptions{})
@@ -20,9 +21,9 @@ png, _ := p.Screenshot(ctx)
   rest of an origin's), and no others. Its options apply to each of its pages: the viewport,
   user agent, languages, color scheme, page-memory limit, script timeout, `file:` policy and the
   navigation hook.
-- A **page** is a `Tab` with no window, made with `Options.Bare`: no toolbar, and no key is the
-  browser's own. It runs on its own goroutine, as a tab in a window does, and is focused and
-  shown, so its timers, animation frames and rendering run as they would on screen.
+- A **page** is a `Tab` with no window and no chrome, so no key is the browser's own. It runs on
+  its own goroutine, as a tab in a window does, and is focused and shown, so its timers,
+  animation frames and rendering run as they would on screen.
 - Every method of a browser, context or page is safe for concurrent use. A call is a closure
   sent to the page's goroutine, which runs it between two steps of the page. A call that waits,
   for a page to load or a promise to settle, leaves a condition that the goroutine looks at after
@@ -106,6 +107,29 @@ Chrome's order (`TestUnload`). A page that cancels `beforeunload`, returns a val
 `onbeforeunload` or sets `returnValue` asks to stay; as in Chrome, it gets a dialog only if the
 user has acted on it. A dialog declined leaves the page where it is, and the navigation's call
 fails with `ErrStayed`.
+
+## In a window
+
+`Context.NewWindowPage(win, WindowOptions)` makes a page that a window shows: its viewport is the
+window's size less its chrome's, and its input is the window's. `Page.Run` runs it on the calling
+goroutine, which must be the one the window's events come to (the program's main one on macOS
+and Windows), until the window or the page closes; its calls wait for `Run` until it starts. A
+page closed before `Run` never runs, and `Run` then returns `ErrClosed`. Only a context in this
+process has window pages: `NewWindowPage` fails with `ErrWindowInProcess` for one in a child
+process.
+
+`WindowOptions.Chrome` is what the page shows above it, as a browser's toolbar ([browser.md](browser.md)).
+Its methods run on the page's goroutine, so they act on the page through its calls on goroutines
+of their own. Package `viewer` is one: its buttons, address field and keys (Alt+Left and
+Alt+Right, Command+[ and Command+] on macOS, the mouse's back and forward buttons, F5 or Ctrl+R,
+Ctrl+L, Alt+D or F6, Ctrl+W or Ctrl+Q, with Command for Ctrl on macOS) call `Back`, `Forward`, `Reload`, `Goto` and `Close`, and
+`viewer.Open` hands a program the page it shows to drive as any other:
+
+```go
+v, _ := viewer.Open(c, viewer.Options{Width: 1280, Height: 800})
+go v.Page().Goto(ctx, "https://example.com/", browser.GotoOptions{})
+v.Run() // on the main goroutine
+```
 
 ## In a child process
 

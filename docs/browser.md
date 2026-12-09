@@ -1,21 +1,25 @@
 # The browser
 
-Package `browser` is a web browser built on avrid's pages: a toolbar with back, forward and reload
-buttons and an address field, the page it shows, the session history, the network, and the
-window's input shared between toolbar and page. `cmd/avrid` runs it in a native window from
-package `window`.
+Package `browser` is a web browser built on avrid's pages: the page a tab shows, the session
+history, the network, and the window's input. What a tab shows above its page, as a browser's
+toolbar, is its `Chrome`: a page of its own that the tab draws above the page, gives the mouse
+over it and the keys while it has the keyboard, tells where the page is (`Location`), and offers
+the keys it acts on whatever has the keyboard (`Shortcut`). Package `viewer` is avrid's: back,
+forward and reload buttons and an address field, which drive the page through the Page API as
+any program does ([automation.md](automation.md)), and Chrome's keys for them. `cmd/avrid` runs
+it in a native window from package `window`.
 
 ```sh
 go run ./cmd/avrid https://example.com/
 go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme
 ```
 
-A `Tab` is a page in a window, with the pages visited before and after it. With `Options.Bare`
-it shows the page alone: no toolbar, and no key is the browser's own, for a program that shows
-pages of its own in a window, as a desktop app does. `NewHeadless` makes a bare tab no window
-shows, its input sent from Go and its last frame kept, which runs the same page loop. `Stop`, from
-any goroutine, ends `Run` either way. The pages that programs drive are bare tabs with no window
-([automation.md](automation.md)).
+A `Tab` is a page in a window, with the pages visited before and after it. With no
+`Options.Chrome` it shows the page alone and no key is the browser's own, for a program that shows
+pages of its own in a window, as a desktop app does. `NewHeadless` makes a tab no window shows,
+its input sent from Go and its last frame kept, which runs the same page loop. `Stop`, from any
+goroutine, ends `Run` either way. The pages that programs drive are tabs with no window, or, made
+with `Context.NewWindowPage`, in one ([automation.md](automation.md)).
 
 ## Two goroutines
 

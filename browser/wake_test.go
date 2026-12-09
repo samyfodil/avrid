@@ -81,7 +81,7 @@ func (f *wakingWindow) state() (shows int, asleep bool) {
 // came from elsewhere and to end Run once Stop ends the page.
 func TestWindowWakes(t *testing.T) {
 	win := &wakingWindow{w: 320, h: 200, events: make(chan window.Event, 1), wakes: make(chan struct{}, 1)}
-	b, err := New(win, Options{Bare: true, Fetch: func(r *Request) ([]byte, error) {
+	b, err := New(win, Options{Fetch: func(r *Request) ([]byte, error) {
 		return []byte(pages["http://test/a"]), nil
 	}})
 	if err != nil {

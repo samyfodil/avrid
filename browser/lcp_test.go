@@ -153,7 +153,7 @@ func pageTest(t *testing.T, name string, act func(*Tab)) {
 	srv := httptest.NewServer(paintServer(t, name, result))
 	defer srv.Close()
 	// The page's viewport is Chrome's, 800×600.
-	b, err := New(&fakeWindow{w: 800, h: 600 + barHeight}, Options{})
+	b, err := New(&fakeWindow{w: 800, h: 600}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
