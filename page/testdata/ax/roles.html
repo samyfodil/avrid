@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang=en><head><title>ax roles</title></head>
+<body>
+<header id=banner><h1 id=h1>Main <em>title</em></h1></header>
+<nav id=nav aria-label="Site"><ul id=ul><li id=li1><a id=link href="/home">Home</a></li><li id=li2><a id=nolink>No href</a></li></ul></nav>
+<main id=main>
+<section id=sec1><h2 id=h2>Plain section</h2></section>
+<section id=sec2 aria-label="Named section"><h3 id=h3>Three</h3></section>
+<article id=art><header id=artheader>In article</header><p id=p>Some <b>bold</b> text.</p></article>
+<button id=btn>Press <span>me</span></button>
+<button id=btnlabel aria-label="Labelled">ignored text</button>
+<button id=btnby aria-labelledby="lbl1 lbl2">x</button><span id=lbl1>From</span><span id=lbl2 hidden>hidden ref</span>
+<button id=btndis disabled>Off</button>
+<button id=btnaria aria-disabled=true>Aria off</button>
+<button id=pressed aria-pressed=true>Bold</button>
+<button id=exp aria-expanded=false>Menu</button>
+<input id=text placeholder="Your name">
+<label for=email>Email</label><input id=email type=email>
+<label>Wrapped <input id=wrapped type=text></label>
+<input id=search type=search title="Search here">
+<input id=cb type=checkbox checked><label for=cb>Agree</label>
+<input id=cbmixed type=checkbox aria-label=Mixed>
+<input id=radio type=radio name=r aria-label=One>
+<input id=range type=range aria-label=Volume>
+<input id=num type=number aria-label=Count>
+<input id=submit type=submit>
+<input id=reset type=reset>
+<input id=inbtn type=button value="Go there">
+<input id=img type=image alt="Send it" src=data:,>
+<select id=sel aria-label=Pick><option id=opt1>First</option><option id=opt2 selected>Second</option></select>
+<select id=multi multiple aria-label=Many><option id=opt3>A</option></select>
+<textarea id=ta aria-label=Notes></textarea>
+<img id=image alt="A cat" src=data:,>
+<img id=deco alt="" src=data:,>
+<table id=table><caption>Scores</caption><tr id=tr><th id=th>Name</th><td id=td>Ann</td></tr></table>
+<fieldset id=fs><legend>Options</legend></fieldset>
+<figure id=fig><figcaption>A figure</figcaption></figure>
+<details id=det><summary id=sum>More</summary><p id=detp>Hidden inside</p></details>
+<details id=detopen open><summary id=sumopen>Open</summary></details>
+<dialog id=dlg open aria-label=Box>Hi</dialog>
+<div id=role role="button tab" tabindex=0>Div button</div>
+<div id=badrole role="nonsense">Generic</div>
+<div id=ariahidden aria-hidden=true><button id=hiddenbtn>Hidden</button></div>
+<div id=dispnone style="display:none"><button id=nonebtn>None</button></div>
+<div id=vis style="visibility:hidden"><button id=visbtn>Invisible</button></div>
+<div id=inert inert><button id=inertbtn>Inert</button></div>
+<div id=zero style="width:0;height:0;overflow:hidden"><button id=zerobtn>Zero</button></div>
+<button id=titled title="Tip"></button>
+<a id=linktitle href="/x" title="Link title"><img src=data:, alt="Pic"></a>
+<h4 id=ariah role=heading aria-level=6>Level six</h4>
+<div id=check role=checkbox aria-checked=mixed>Tri</div>
+<ol id=ol><li id=oli>One</li></ol>
+<form id=form aria-label=Signup></form>
+<form id=unnamedform></form>
+<aside id=aside>Side</aside>
+<search id=searchel>Find</search>
+</main>
+<footer id=footer>Foot</footer>
+<script>document.getElementById('cbmixed').indeterminate = true; document.getElementById('text').focus();</script>
+</body></html>

@@ -1,0 +1,81 @@
+banner banner ""
+h1 heading "Main title" level=1
+nav navigation "Site"
+ul list ""
+li1 listitem "" level=1
+link link "Home"
+li2 listitem "" level=1
+nolink generic ""
+main main ""
+sec1 generic ""
+h2 heading "Plain section" level=2
+sec2 region "Named section"
+h3 heading "Three" level=3
+art article ""
+artheader sectionheader ""
+p paragraph ""
+btn button "Press me"
+btnlabel button "Labelled"
+btnby button "From hidden ref"
+lbl1 generic ""
+lbl2 -
+btndis button "Off" disabled
+btnaria button "Aria off" disabled
+pressed button "Bold" pressed=true
+exp button "Menu" expanded=false
+text textbox "Your name" focused
+email textbox "Email"
+wrapped textbox "Wrapped "
+search searchbox "Search here"
+cb checkbox "Agree" checked=true
+cbmixed checkbox "Mixed" checked=mixed
+radio radio "One" checked=false
+range slider "Volume"
+num spinbutton "Count"
+submit button "Submit"
+reset button "Reset"
+inbtn button "Go there"
+img button "Send it"
+sel combobox "Pick" expanded=false
+opt1 option "First" selected=false
+opt2 option "Second" selected=true
+multi listbox "Many"
+opt3 option "A" selected=false
+ta textbox "Notes"
+image image "A cat"
+deco -
+table table "Scores"
+tr row ""
+th rowheader "Name"
+td cell "Ann"
+fs group "Options"
+fig figure ""
+det group ""
+sum DisclosureTriangle "More" expanded=false
+detp -
+detopen group ""
+sumopen DisclosureTriangle "Open" expanded=true
+dlg dialog "Box"
+role button "Div button"
+badrole generic ""
+ariahidden -
+hiddenbtn -
+dispnone -
+nonebtn -
+vis -
+visbtn -
+inert -
+inertbtn -
+zero generic ""
+zerobtn button "Zero"
+titled button "Tip"
+linktitle link "Pic"
+ariah heading "Level six" level=6
+check checkbox "Tri" checked=mixed
+ol list ""
+oli listitem "" level=1
+form form "Signup"
+unnamedform generic ""
+aside complementary ""
+searchel search ""
+footer contentinfo ""
