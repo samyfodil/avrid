@@ -714,6 +714,10 @@ addEventListener('load', () => { show(); console.log(out.join(' ')); });
 	if err := r.Load(); err != nil {
 		t.Fatal(err)
 	}
+	// The load event waits for the link's sheet.
+	for i := 0; i < 10 && !r.Loaded(); i++ {
+		r.Advance(10 * time.Millisecond)
+	}
 	want := "log: 2:a,l@s.css true screen, print 2 t  true true   3:a,l@s.css,style true  2:a,l@s.css"
 	if got := strings.Join(l.out, "|"); got != want {
 		t.Fatalf("console:\n%s\nwant\n%s", got, want)

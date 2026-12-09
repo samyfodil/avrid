@@ -35,6 +35,9 @@ type frameDoc struct {
 	src   string
 	rt    *Runtime
 	ready chan frameLoad
+	// loaded is set once the element's load event has fired for the
+	// document it shows.
+	loaded bool
 }
 
 // frameLoad is a frame's document src, from url after redirects, or why
@@ -166,7 +169,7 @@ func (r *Runtime) frameByWin(win int) *frameDoc {
 func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 	r.page.FrameLoading(fd.el)
 	ch := make(chan frameLoad, 1)
-	fd.ready = ch
+	fd.ready, fd.loaded = ch, false
 	fetch := r.opt.Fetch
 	iso := r.isolation()
 	opaque := sandboxedFrame(fd.el, "allow-same-origin")
@@ -339,10 +342,17 @@ func (r *Runtime) arrivedFrames() {
 		}
 		fd.rt = child
 		r.page.SetFrame(fd.el, child.page)
+		// The element's load event follows its document's, before the
+		// page's next task, as in Chrome.
+		child.onLoaded = func() {
+			if fd.rt == child {
+				fd.loaded = true
+				fd.el.Dispatch(&page.Event{Type: "load", Trusted: true})
+			}
+		}
 		if err := child.Load(); err != nil {
 			r.report(err)
 		}
-		fd.el.Dispatch(&page.Event{Type: "load", Trusted: true})
 	}
 }
 

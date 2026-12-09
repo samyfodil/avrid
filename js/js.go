@@ -205,9 +205,9 @@ type Runtime struct {
 	// prelude's, for the errors of scripts and modules and import.meta.
 	reportErr, fetchFailed, metaResolve, mapError, fireLater wjs.Value
 
-	linked, imaged wjs.Value
-	rejections     wjs.Value
-	sweep, loosen  wjs.Value
+	linked, imaged, delayHook wjs.Value
+	rejections                wjs.Value
+	sweep, loosen             wjs.Value
 	// handlerSel selects the elements with event handler attributes.
 	handlerSel string
 	// tick is web.js's, which Frame calls after it renders, and resized
@@ -324,6 +324,10 @@ type Runtime struct {
 
 	events eventRing
 	loaded bool
+	// fired is set once the load event has fired at the window, and
+	// onLoaded is called then.
+	fired    bool
+	onLoaded func()
 	// started is set once a script has run: from then on, scripts put in
 	// the document run.
 	started bool
@@ -486,6 +490,9 @@ func parse(src []byte, popt page.Options, opt Options, grp *group, win int) (*Ru
 			return nil, err
 		}
 	}
+	// The frames the parser made start loading now, before the page is
+	// first painted, as in Chrome.
+	r.syncFrames()
 	return r, nil
 }
 
@@ -588,7 +595,7 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 		"frame": &r.frame, "bindInline": &r.bindInline, "setCurrent": &r.setCurrent, "setReady": &r.setReady,
 		"settle": &r.settle, "reportError": &r.reportErr, "moduleFetchFailed": &r.fetchFailed, "metaResolve": &r.metaResolve,
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
-		"linked": &r.linked, "imaged": &r.imaged, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
+		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
 		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated,
 	} {
 		if *v, err = out.Get(name); err != nil {
@@ -626,14 +633,18 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 
 // queueTask runs task, one of the page's, after the tasks and timers due
 // before it.
-func (r *Runtime) queueTask(task func()) {
+func (r *Runtime) queueTask(task func()) { r.queueTaskIn(0, task) }
+
+// queueTaskIn runs task, one of the page's, d from now, after the tasks
+// and timers due before then.
+func (r *Runtime) queueTaskIn(d time.Duration, task func()) {
 	q := &r.timers
 	q.next++
 	if q.live == nil {
 		q.live = map[int]bool{}
 	}
 	q.live[q.next] = true
-	q.push(timer{id: q.next, due: r.now, run: func() {
+	q.push(timer{id: q.next, due: r.now + d, run: func() {
 		defer r.guard()
 		task()
 	}})
@@ -808,6 +819,21 @@ func (r *Runtime) Load() error {
 		r.call(r.timing, r.val("domContentLoadedEventEnd"))
 	})
 	r.call(r.indicate)
+	r.syncFrames()
+	r.loadWhenReady()
+	return nil
+}
+
+// loadWhenReady fires the load event at the window once nothing that
+// delays it is on its way: the document's images, style sheets, scripts
+// and frames, as the HTML standard has them delay it, and the web fonts it
+// uses, as in Chrome. What scripts fetch does not.
+func (r *Runtime) loadWhenReady() {
+	if r.loadDelayed() {
+		r.queueTaskIn(loadPoll, r.loadWhenReady)
+		return
+	}
+	doc := r.page.Document()
 	r.task(func() {
 		r.readiness(r.setReady, doc, "complete")
 		r.call(r.timing, r.val("domComplete"))
@@ -816,8 +842,31 @@ func (r *Runtime) Load() error {
 		r.call(r.timing, r.val("loadEventEnd"))
 		r.page.Window().Dispatch(&page.Event{Type: "pageshow", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
 	})
-	return nil
+	r.fired = true
+	if r.onLoaded != nil {
+		r.onLoaded()
+	}
 }
+
+// loadPoll is how often a document whose load event something delays
+// looks again.
+const loadPoll = 10 * time.Millisecond
+
+// loadDelayed reports whether something delays the document's load event.
+func (r *Runtime) loadDelayed() bool {
+	if len(r.fetching) > 0 || r.loadingFrames() || r.page.FontsPending() {
+		return true
+	}
+	for _, fd := range r.frames {
+		if fd.rt != nil && !fd.loaded && fd.el.IsConnected() {
+			return true
+		}
+	}
+	return r.call(r.delayHook).ToBoolean()
+}
+
+// Loaded reports whether the load event has fired at the window.
+func (r *Runtime) Loaded() bool { return r.fired }
 
 // readiness sets the readiness of document doc to state with setReady,
 // its prelude's, and fires readystatechange at it.

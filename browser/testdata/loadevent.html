@@ -1,0 +1,27 @@
+<!doctype html><title>load event</title>
+<script>
+const out = [], done = new Set();
+const log = s => out.push(s);
+const mark = s => { done.add(s); log(s); };
+addEventListener('DOMContentLoaded', () => log('DOMContentLoaded ' + document.readyState));
+addEventListener('load', () => {
+	log('load ' + document.readyState + ' after ' + [...done].sort().join(' ') + ', fonts ' + [...document.fonts].map(f => f.status).join(' '));
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+});
+</script>
+<style>
+@font-face { font-family: first; src: url(/slow?ms=300&file=/f.ttf) } p { font-family: first }
+@font-face { font-family: later; src: url(/slow?ms=1000&later&file=/f.ttf) } .later { font-family: later }
+</style>
+<p>text in a font</p>
+<img src="/slow?ms=300&file=/a.png" onload="mark('img')" onerror="mark('img error')">
+<iframe src="/slow?ms=400&file=/f.html" onload="mark('iframe')"></iframe>
+<script>
+fetch('/hang?fetch').then(() => mark('fetch'));
+const s = document.createElement('link');
+s.rel = 'stylesheet'; s.href = '/slow?ms=200&file=/s.css'; s.onload = () => mark('link');
+document.head.append(s);
+const late = document.createElement('script');
+late.src = '/slow?ms=250&file=/late.js';
+document.body.append(late);
+</script>

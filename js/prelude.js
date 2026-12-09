@@ -6027,7 +6027,7 @@ for (const type of bodyHandlers)
 // linkHook is called with each link element put in the document, and
 // imageHook with each image element whose image data is to be updated
 // that no script changed the source of.
-let linkHook, imageHook;
+let linkHook, imageHook, loadDelayHook;
 // filesHook is called with each file input a script gives files, and
 // those files.
 let filesHook;
@@ -6086,6 +6086,9 @@ return {
 		filesOf: input => pickedFiles(input).list,
 		onFiles: f => { filesHook = f; },
 		onImage: f => { imageHook = f; },
+		// onLoadDelay gives what reports whether something delays the
+		// document's load event.
+		onLoadDelay: f => { loadDelayHook = f; },
 		// onAnimations gives element.animate, getAnimations and
 		// document.timeline what makes them.
 		onAnimations: o => { animations = o; },
@@ -6121,6 +6124,7 @@ return {
 	bindInline: r => bindInline(wrap(r)),
 	linked: r => linkHook?.(wrap(r)),
 	imaged: r => imageHook?.(wrap(r)),
+	loadDelayed: () => !!loadDelayHook?.(),
 	// pattern matches value v against pattern attribute p as Chrome does,
 	// with the v flag and anchored, with the engine's own RegExp and exec:
 	// 0 if it matches, 1 if not, 2 if p is no valid pattern.

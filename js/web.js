@@ -3604,6 +3604,11 @@ define('MutationRecord', MutationRecord);
 // image's. Its current URL is the one it loads, from when it starts to.
 const images = S.images ??= new WeakMap();
 const imagePoll = 30;
+// delaying are the image elements and style sheet links on their way,
+// which delay the load event of the document, as the HTML standard has
+// them do.
+const delaying = S.delaying ??= new Set();
+api.onLoadDelay(() => delaying.size > 0);
 const imageURL = el => el.hasAttribute('src') || el.hasAttribute('srcset') ? H.imageURL(api.ref(el)) : '';
 const imageSize = el => {
 	let st = images.get(el);
@@ -3618,11 +3623,13 @@ const imageSize = el => {
 function imageChanged(el) {
 	const st = { size: undefined, pending: true, url: '' };
 	images.set(el, st);
+	delaying.add(el);
 	const settle = () => {
 		if (images.get(el) !== st) return;
 		st.url ||= imageURL(el);
 		if (!el.hasAttribute('src') && !el.hasAttribute('srcset')) {
 			st.pending = false;
+			delaying.delete(el);
 			return;
 		}
 		const size = imageSize(el);
@@ -3631,6 +3638,7 @@ function imageChanged(el) {
 			return;
 		}
 		st.pending = false;
+		delaying.delete(el);
 		api.fireNative(el, new Event(size ? 'load' : 'error'));
 	};
 	task(settle);
@@ -3646,10 +3654,13 @@ const links = S.links ??= new WeakMap();
 function linkChanged(el) {
 	const st = { loaded: false, sheet: null };
 	links.set(el, st);
+	delaying.add(el);
 	const settle = () => {
-		if (links.get(el) !== st || !H.connected(api.ref(el))) return;
+		if (links.get(el) !== st) return;
+		if (!H.connected(api.ref(el))) return void delaying.delete(el);
 		const r = H.linkSheet(api.ref(el));
 		if (r === 'pending') return setTimer(settle, imagePoll, [], false);
+		delaying.delete(el);
 		if (r === null) return;
 		st.loaded = r;
 		api.fireNative(el, new Event(r ? 'load' : 'error'));
