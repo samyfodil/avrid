@@ -906,6 +906,22 @@ func (p *parser) insertionPlace(override dom.Ref) (parent, before dom.Ref) {
 
 func (p *parser) insertAt(n, parent, before dom.Ref) { p.doc.InsertBefore(parent, n, before) }
 
+// maxDepth is how many elements may be open before the parser puts an
+// element or a comment beside the current node rather than in it, as
+// Chrome's HTMLConstructionSite::AttachLater does past
+// kMaximumHTMLParserDOMTreeDepth: no tree it builds is deeper.
+const maxDepth = 512
+
+// shallow is parent, or its parent once the elements open are maxDepth.
+func (p *parser) shallow(parent dom.Ref) dom.Ref {
+	if p.stack.Len() > maxDepth {
+		if up := p.doc.Parent(parent); up != 0 {
+			return up
+		}
+	}
+	return parent
+}
+
 // insertText inserts b at the appropriate place, merging with a text node
 // right before it.
 func (p *parser) insertText(b []byte) {
@@ -931,10 +947,13 @@ func (p *parser) insertText(b []byte) {
 func (p *parser) insertComment(parent dom.Ref) {
 	c := p.doc.NewComment(p.t.comment.Slice())
 	if parent != 0 {
-		p.doc.Append(parent, c)
+		p.doc.Append(p.shallow(parent), c)
 		return
 	}
 	par, before := p.insertionPlace(0)
+	if before == 0 {
+		par = p.shallow(par)
+	}
 	p.doc.InsertBefore(par, c, before)
 }
 
@@ -1018,6 +1037,9 @@ func (p *parser) insertTag(t dom.Tag) dom.Ref {
 
 func (p *parser) insertNode(el dom.Ref) {
 	parent, before := p.insertionPlace(0)
+	if before == 0 {
+		parent = p.shallow(parent)
+	}
 	p.doc.InsertBefore(parent, el, before)
 	p.push(el)
 }

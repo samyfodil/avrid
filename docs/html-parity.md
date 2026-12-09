@@ -51,6 +51,9 @@ suite where they disagree.
   shadow root (`dom.Document.AttachShadows`).
 - **Sanitizer configuration** (`setHTML`) hooks in the tree builder are not
   implemented.
+- **Depth.** As Chrome does, and the standard allows, once 512 elements are open the parser
+  inserts an element or a comment beside the current node rather than in it, so that no tree
+  it builds is deeper; text still goes in it (`TestParserDepth`).
 
 Other simplifications that the suite does not observe:
 

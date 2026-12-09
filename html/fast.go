@@ -240,7 +240,7 @@ func (p *parser) fastInBody() bool {
 		return true
 
 	case tkComment:
-		p.doc.Append(top.n, p.doc.NewComment(t.comment.Slice()))
+		p.doc.Append(p.shallow(top.n), p.doc.NewComment(t.comment.Slice()))
 		return true
 
 	case tkEndTag:
@@ -437,13 +437,14 @@ func (p *parser) lastFormatting(t dom.Tag) int {
 // appendTag appends an HTML element t with no attributes to parent and
 // pushes it.
 func (p *parser) appendTag(parent dom.Ref, t dom.Tag) {
-	el := p.doc.AppendNewElement(parent, dom.NSHTML, t)
+	el := p.doc.AppendNewElement(p.shallow(parent), dom.NSHTML, t)
 	p.pushEntry(open{n: el, tag: t, ns: dom.NSHTML, flags: htmlOpenFlags[t]})
 }
 
 // appendElement creates an HTML element for the start tag, appends it to
 // parent and pushes it.
 func (p *parser) appendElement(parent dom.Ref) dom.Ref {
+	parent = p.shallow(parent)
 	tag := p.t.tag
 	if tag == dom.TagUnknown || tag == dom.TagSelectedcontent {
 		el := p.createElement(dom.NSHTML)
