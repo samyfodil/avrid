@@ -201,6 +201,8 @@ func (r *resources) show() {
 
 // loading is a page being opened out of the window's goroutine.
 type loading struct {
+	// url is where the page loading is, which a redirect changes, under
+	// mu until done.
 	url  string
 	res  *resources
 	done chan loaded
@@ -350,7 +352,10 @@ func (b *Browser) start(to navigation, from string) {
 				var at string
 				src, at = b.fetchDocument(to, u, from, began, l.res, &opt)
 				if at != u {
-					u, l.url, popt.BaseURL = at, at, at
+					u, popt.BaseURL = at, at
+					l.mu.Lock()
+					l.url = at
+					l.mu.Unlock()
 				}
 			}
 			rt, err = js.Parse(src, popt, opt)

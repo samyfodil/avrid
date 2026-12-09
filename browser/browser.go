@@ -685,8 +685,10 @@ func (b *Browser) updateBar() {
 
 // target is the URL of the page loading, or else of the page shown.
 func (b *Browser) target() string {
-	if b.loading != nil {
-		return b.loading.url
+	if l := b.loading; l != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.url
 	}
 	return b.url
 }
