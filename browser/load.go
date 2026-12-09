@@ -340,6 +340,7 @@ func (b *Browser) start(to navigation, from string) {
 			if !req.Timing.FetchStart.IsZero() {
 				opt.Navigation = req.Timing
 			}
+			opt.Refresh = rep.Header.Get("Refresh")
 		}
 		rt, err = js.Parse(src, popt, opt)
 		if err == nil {

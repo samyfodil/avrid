@@ -4,7 +4,7 @@
 (function (h, g, api) {
 'use strict';
 const S = api.shared;
-const { DOMException, QuotaExceededError, Event, EventTarget, document, setTimer } = api;
+const { DOMException, QuotaExceededError, Event, EventTarget, document, setTimer, clearTimer } = api;
 const task = fn => setTimer(fn, 0, [], false);
 
 function define(name, value) {
@@ -677,6 +677,84 @@ function navigate(u, replace, how = {}) {
 	api.fireNative(g, new PopStateEvent('popstate', { state: null }));
 	scrollToFragment(to.hash.slice(1));
 	if (old !== to.href) task(() => api.fireNative(g, new HashChangeEvent('hashchange', { oldURL: old, newURL: to.href })));
+}
+
+// refreshing is the declarative refresh the document waits to make, as a
+// meta element or its Refresh header asks: to url, delay seconds after it
+// has loaded. One asked for later takes its place unless it waits longer,
+// as in Chrome.
+let refreshing = null, loadedOnce = false;
+function refresh(content) {
+	const r = parseRefresh(String(content));
+	if (!r || refreshing && refreshing.delay < r.delay) return;
+	if (refreshing?.timer) clearTimer(refreshing.timer);
+	refreshing = r;
+	if (loadedOnce) refreshAfter();
+}
+function refreshAfter() {
+	const r = refreshing;
+	r.timer = setTimer(() => {
+		if (refreshing !== r) return;
+		refreshing = null;
+		// To the document's own URL, it reloads it; else it goes in place of
+		// the current entry if within a second, as in Chrome.
+		if (noHash(r.url) === noHash(here()) && !here().href.startsWith('about:')) navigate(r.url.href, false, { reload: true });
+		else navigate(r.url.href, r.delay <= 1);
+	}, r.delay * 1000, [], false);
+}
+// loaded starts the refresh the document waits for, once it has loaded.
+function loaded() {
+	loadedOnce = true;
+	if (refreshing) refreshAfter();
+}
+
+// parseRefresh is the delay, whole seconds, and URL that content, a
+// declarative refresh's, asks for, or null if it is none, as the HTML
+// standard parses it.
+function parseRefresh(s) {
+	const space = c => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
+	const digit = c => c >= '0' && c <= '9';
+	let i = 0;
+	const skip = () => { while (i < s.length && space(s[i])) i++; };
+	skip();
+	const start = i;
+	while (i < s.length && digit(s[i])) i++;
+	if (i === start && s[i] !== '.') return null;
+	const delay = i === start ? 0 : parseInt(s.slice(start, i), 10);
+	while (i < s.length && (digit(s[i]) || s[i] === '.')) i++;
+	let u = here().href;
+	if (i < s.length) {
+		if (s[i] !== ';' && s[i] !== ',' && !space(s[i])) return null;
+		skip();
+		if (s[i] === ';' || s[i] === ',') i++;
+		skip();
+	}
+	if (i < s.length) {
+		u = s.slice(i);
+		const at = (c, j) => s[j]?.toLowerCase() === c;
+		let quoted = false;
+		if (at('u', i) && at('r', i + 1) && at('l', i + 2)) {
+			let j = i + 3;
+			while (j < s.length && space(s[j])) j++;
+			if (s[j] === '=') {
+				j++;
+				while (j < s.length && space(s[j])) j++;
+				i = j;
+				quoted = true;
+			}
+		} else quoted = true;
+		if (quoted) {
+			let q = '';
+			if (s[i] === '"' || s[i] === "'") q = s[i++];
+			u = s.slice(i);
+			if (q && u.includes(q)) u = u.slice(0, u.indexOf(q));
+		}
+	}
+	try {
+		return { delay, url: new g.URL(u, document.baseURI) };
+	} catch {
+		return null;
+	}
 }
 
 // runURL runs the script of javascript: URL u, percent-decoded, as a
@@ -1779,6 +1857,9 @@ class PerformanceResourceTiming extends PerformanceEntry {
 	get renderBlockingStatus() { return rec(this, 'renderBlockingStatus', 'non-blocking'); }
 	get contentEncoding() { return rec(this, 'contentEncoding', ''); }
 }
+// navKind is how the document was navigated to, as navigation timing
+// names it.
+const navKind = { reload: 'reload', traverse: 'back_forward' }[session.how] ?? 'navigate';
 class PerformanceNavigationTiming extends PerformanceResourceTiming {
 	get unloadEventStart() { return rec(this, 'unloadEventStart'); }
 	get unloadEventEnd() { return rec(this, 'unloadEventEnd'); }
@@ -1788,7 +1869,7 @@ class PerformanceNavigationTiming extends PerformanceResourceTiming {
 	get domComplete() { return rec(this, 'domComplete'); }
 	get loadEventStart() { return rec(this, 'loadEventStart'); }
 	get loadEventEnd() { return rec(this, 'loadEventEnd'); }
-	get type() { return 'navigate'; }
+	get type() { return navKind; }
 	get redirectCount() { return 0; }
 	get criticalCHRestart() { return 0; }
 	get activationStart() { return 0; }
@@ -2304,14 +2385,15 @@ Object.defineProperty(PerformanceTiming.prototype, 'toJSON', { configurable: tru
 	for (const k of legacyNames) o[k] = this[k];
 	return o;
 } }.toJSON });
+const legacyNavKind = { reload: 1, back_forward: 2 }[navKind] ?? 0;
 class PerformanceNavigation {
 	constructor(key) { if (key !== made) illegal('PerformanceNavigation'); }
-	get type() { return 0; }
+	get type() { return legacyNavKind; }
 	get redirectCount() { return 0; }
 }
 for (const [k, v] of [['TYPE_NAVIGATE', 0], ['TYPE_RELOAD', 1], ['TYPE_BACK_FORWARD', 2], ['TYPE_RESERVED', 255]])
 	for (const o of [PerformanceNavigation, PerformanceNavigation.prototype]) Object.defineProperty(o, k, { configurable: true, writable: true, value: v });
-Object.defineProperty(PerformanceNavigation.prototype, 'toJSON', { configurable: true, writable: true, value: { toJSON() { return { type: 0, redirectCount: 0 }; } }.toJSON });
+Object.defineProperty(PerformanceNavigation.prototype, 'toJSON', { configurable: true, writable: true, value: { toJSON() { return { type: legacyNavKind, redirectCount: 0 }; } }.toJSON });
 const legacyTiming = new PerformanceTiming(made), legacyNavigation = new PerformanceNavigation(made);
 
 for (const c of [PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceResourceTiming, PerformanceNavigationTiming, PerformanceObserver,
@@ -5345,5 +5427,5 @@ function plan(form, go, drop = () => {}) {
 }
 
 return { tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
-	historyAt, go, indicate };
+	historyAt, go, indicate, refresh, loaded };
 })

@@ -521,7 +521,7 @@ func (b *Browser) visitFrom(to navigation, from string) {
 		}
 		return
 	case to.how == js.Reload:
-		b.reload()
+		b.reloadFrom(to.user, from)
 		return
 	case b.sameDocument(to):
 		b.rt.Navigate(to.url)
@@ -619,8 +619,13 @@ func (b *Browser) traverse(delta int) {
 
 // reload loads the page shown again, as the entry it is at, its own other
 // entries of the session history left to the pages around it.
-func (b *Browser) reload() {
-	to := navigation{url: b.url, user: true, how: js.Reload}
+func (b *Browser) reload() { b.reloadFrom(true, "") }
+
+// reloadFrom is reload for the page at from, which asked for it, by a
+// script or a refresh, with the user's activation if user, or for the
+// user if from is empty.
+func (b *Browser) reloadFrom(user bool, from string) {
+	to := navigation{url: b.url, user: user, how: js.Reload}
 	if at, here := b.entries(); len(here) > 0 {
 		later := slices.Clone(here[at+1:])
 		slices.Reverse(later)
@@ -628,7 +633,7 @@ func (b *Browser) reload() {
 		b.forward = append(b.forward, later...)
 		to.entry, to.came = here[at], here[at]
 	}
-	b.open(to, "")
+	b.open(to, from)
 	b.updateBar()
 }
 

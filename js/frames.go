@@ -52,6 +52,8 @@ type frameLoad struct {
 	// fetched.
 	asked  string
 	timing page.Timing
+	// refresh is the response's Refresh header.
+	refresh string
 }
 
 // prefetched is a resource a frame's document was prefetched with, and
@@ -193,7 +195,7 @@ func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 				at += u[i:]
 			}
 		}
-		ch <- frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing}
+		ch <- frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh")}
 	}()
 }
 
@@ -323,7 +325,7 @@ func (r *Runtime) arrivedFrames() {
 		}
 		r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
 		opt := r.opt
-		opt.Navigation = &l.timing
+		opt.Navigation, opt.Refresh = &l.timing, l.refresh
 		opt.Navigate = func(to string, how Handling) {
 			if fd.rt != nil {
 				r.loadFrame(fd, to, nil)

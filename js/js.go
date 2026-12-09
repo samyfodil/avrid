@@ -86,6 +86,9 @@ type Options struct {
 	// document, or history.pushState, only changes its URL. Nil ignores
 	// it.
 	Navigate func(url string, how Handling)
+	// Refresh is the Refresh header of the document's response, which
+	// refreshes it as a meta element's would.
+	Refresh string
 	// Post takes where a form that posts sends the page, and the body it
 	// sends there, of content type typ, as a browser loads the response
 	// there. Nil ignores it.
@@ -174,13 +177,15 @@ type Options struct {
 
 // The Flags package js keeps on nodes: a script that ran, as the HTML
 // standard's "already started", an element whose on* attributes are
-// compiled, a link element whose loading is followed, and an image
-// element whose image data was updated.
+// compiled, a link element whose loading is followed, an image element
+// whose image data was updated, and a meta element whose pragma was
+// processed.
 const (
 	flagRan page.Flags = 1 << iota
 	flagBound
 	flagLinked
 	flagImaged
+	flagPragma
 )
 
 // Runtime is a page's window: its scripts' realm.
@@ -262,8 +267,11 @@ type Runtime struct {
 	// session history is and traverse it; indicate finds the element the
 	// fragment of the document's URL indicates once it is parsed.
 	goTo, goPost, historyAt, goHistory, indicate wjs.Value
-	posts                                        map[int]posted
-	postID                                       int
+	// refresh declares a refresh, as a meta element or the Refresh header
+	// asks, which loadedHook starts once the document has loaded.
+	refresh, loadedHook wjs.Value
+	posts               map[int]posted
+	postID              int
 	// timing is web.js's, which Load calls as the page reaches each phase
 	// of its loading navigation timing gives.
 	timing wjs.Value
@@ -467,7 +475,9 @@ func parse(src []byte, popt page.Options, opt Options, grp *group, win int) (*Ru
 	var rerr error
 	popt.Script = func(s page.Node, write func(string)) {
 		if r == nil && rerr == nil {
-			r, rerr = newWindow(s.Page(), opt, grp, win)
+			if r, rerr = newWindow(s.Page(), opt, grp, win); r != nil {
+				r.refreshed()
+			}
 		}
 		if r != nil {
 			r.parsed(s, write)
@@ -489,11 +499,20 @@ func parse(src []byte, popt page.Options, opt Options, grp *group, win int) (*Ru
 			p.Close()
 			return nil, err
 		}
+		r.refreshed()
 	}
 	// The frames the parser made start loading now, before the page is
 	// first painted, as in Chrome.
 	r.syncFrames()
 	return r, nil
+}
+
+// refreshed declares the refresh the document's Refresh header asks for,
+// before its meta elements'.
+func (r *Runtime) refreshed() {
+	if r.opt.Refresh != "" {
+		r.call(r.refresh, r.val(r.opt.Refresh))
+	}
 }
 
 // newWindow makes a window for p in group grp, its id there win, or a new
@@ -841,6 +860,7 @@ func (r *Runtime) loadWhenReady() {
 		r.page.Window().Dispatch(&page.Event{Type: "load", Trusted: true, TargetDocument: true})
 		r.call(r.timing, r.val("loadEventEnd"))
 		r.page.Window().Dispatch(&page.Event{Type: "pageshow", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
+		r.call(r.loadedHook)
 	})
 	r.fired = true
 	if r.onLoaded != nil {
@@ -883,7 +903,24 @@ func (r *Runtime) bindNew() {
 	r.bindAll(all)
 	links, _ := r.page.Document().QuerySelectorAll("link")
 	r.link(links)
+	metas, _ := r.page.Document().QuerySelectorAll("meta[http-equiv]")
+	r.pragmas(metas)
 	r.imagesIn(r.page.Document())
+}
+
+// pragmas processes the pragmas of meta elements ns not yet processed, as
+// they are put in the document: a refresh.
+func (r *Runtime) pragmas(ns []page.Node) {
+	for _, n := range ns {
+		if f := n.Flags(); f&flagPragma == 0 && n.IsConnected() {
+			n.SetFlags(f | flagPragma)
+			if v, _ := n.Attr("http-equiv"); strings.EqualFold(strings.TrimSpace(v), "refresh") {
+				if c, ok := n.Attr("content"); ok {
+					r.call(r.refresh, r.val(c))
+				}
+			}
+		}
+	}
 }
 
 // imagesIn updates the image data of the image elements in n not yet
@@ -943,14 +980,19 @@ func (r *Runtime) bindIn(n page.Node) {
 	if ok, _ := n.Matches(r.handlerSel); ok {
 		r.bindAll([]page.Node{n})
 	}
-	if n.LocalName() == "link" {
+	switch n.LocalName() {
+	case "link":
 		r.link([]page.Node{n})
+	case "meta":
+		r.pragmas([]page.Node{n})
 	}
 	if !n.FirstChild().IsZero() {
 		all, _ := n.QuerySelectorAll(r.handlerSel)
 		r.bindAll(all)
 		links, _ := n.QuerySelectorAll("link")
 		r.link(links)
+		metas, _ := n.QuerySelectorAll("meta[http-equiv]")
+		r.pragmas(metas)
 	}
 }
 

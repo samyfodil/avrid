@@ -30,6 +30,11 @@ bounded number of fetches run at once. History entries, same-document navigation
 `pushState`, the navigation API) and traversal are the browser's; the document's side of them is
 in `js`.
 
+The page's `load` event waits, as Chrome's does, for its images, style sheets, scripts, frames
+and the web fonts it uses, but not for what its scripts fetch. Once it has fired, a refresh that
+a `<meta http-equiv=refresh>` or the `Refresh` header asks for navigates the page: in place of its
+entry if it waits a second or less, as a reload if it is to the page's own URL.
+
 ## Network
 
 `browser/net.go` sends requests with the headers Chrome 143 sends, as the Fetch standard and
