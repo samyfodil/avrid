@@ -682,7 +682,7 @@ function navigate(u, replace, how = {}) {
 // refreshing is the declarative refresh the document waits to make, as a
 // meta element or its Refresh header asks: to url, delay seconds after it
 // has loaded. One asked for later takes its place unless it waits longer,
-// as in Chrome.
+// as Chrome's HttpRefreshScheduler::Schedule has it.
 let refreshing = null, loadedOnce = false;
 function refresh(content) {
 	const r = parseRefresh(String(content));
@@ -697,7 +697,8 @@ function refreshAfter() {
 		if (refreshing !== r) return;
 		refreshing = null;
 		// To the document's own URL, it reloads it; else it goes in place of
-		// the current entry if within a second, as in Chrome.
+		// the current entry if within a second, as Chrome's
+		// HttpRefreshScheduler::NavigateTask has it.
 		if (noHash(r.url) === noHash(here()) && !here().href.startsWith('about:')) navigate(r.url.href, false, { reload: true });
 		else navigate(r.url.href, r.delay <= 1);
 	}, r.delay * 1000, [], false);
@@ -710,7 +711,7 @@ function loaded() {
 
 // parseRefresh is the delay, whole seconds, and URL that content, a
 // declarative refresh's, asks for, or null if it is none, as the HTML
-// standard parses it.
+// standard's shared declarative refresh steps parse it.
 function parseRefresh(s) {
 	const space = c => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
 	const digit = c => c >= '0' && c <= '9';
