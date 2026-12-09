@@ -26,10 +26,32 @@ type group struct {
 	// blanks are the windows of frames that show about:blank, by id,
 	// whose realms are their pages' VMs'.
 	blanks map[int]*blankWin
+
+	// vms are the VMs of the windows, which Interrupt reaches from any
+	// goroutine, under mu.
+	mu  sync.Mutex
+	vms map[*wjs.Runtime]bool
 }
 
 func newGroup() *group {
-	return &group{owner: map[int]*Runtime{}, peer: map[int]int{}, wins: map[int]*Runtime{}, parents: map[int]int{}, blanks: map[int]*blankWin{}}
+	return &group{owner: map[int]*Runtime{}, peer: map[int]int{}, wins: map[int]*Runtime{}, parents: map[int]int{}, blanks: map[int]*blankWin{}, vms: map[*wjs.Runtime]bool{}}
+}
+
+// settle withdraws the interrupt Interrupt left on the group's VMs
+// other than stopped, the one whose script it stopped, so that they do not
+// fail their next tasks for it: an empty call into each takes it.
+func (g *group) settle(stopped *wjs.Runtime) {
+	g.mu.Lock()
+	vms := make([]*wjs.Runtime, 0, len(g.vms))
+	for vm := range g.vms {
+		if vm != stopped {
+			vms = append(vms, vm)
+		}
+	}
+	g.mu.Unlock()
+	for _, vm := range vms {
+		vm.RunScript("avrid:settle", "")
+	}
 }
 
 func (g *group) id() int {

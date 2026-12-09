@@ -30,7 +30,9 @@ The browser drives the clock with real time. Tests drive it with the time they w
 which makes timers, animations and performance entries deterministic.
 
 A task of a page's scripts runs for at most `Options.Timeout` (5 s in the browser) before warp
-interrupts it.
+interrupts it. `Runtime.Interrupt`, from any goroutine, stops the script running in the page or a
+frame in it the same way, even in a loop that never calls out; the page goes on to its next task.
+With none running, the next task fails instead.
 
 ## Workers and messaging
 

@@ -572,6 +572,9 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 	r.opt.parent = nil
 	if !worker {
 		grp.wins[win] = r
+		grp.mu.Lock()
+		grp.vms[vm] = true
+		grp.mu.Unlock()
 	}
 	if r.opt.Origins == nil {
 		r.opt.Origins = NewOrigins()
@@ -787,6 +790,9 @@ func (r *Runtime) Close() error {
 	}
 	r.closeGL()
 	r.closeGPU()
+	r.grp.mu.Lock()
+	delete(r.grp.vms, r.vm)
+	r.grp.mu.Unlock()
 	r.vm.Close()
 	if r.wasmEngine != nil {
 		r.wasmEngine.rt.Close(r.wasmEngine.ctx)
@@ -796,6 +802,24 @@ func (r *Runtime) Close() error {
 
 // Page is the runtime's page.
 func (r *Runtime) Page() *page.Page { return r.page }
+
+// ErrInterrupted matches the error of a script Interrupt stopped.
+var ErrInterrupted = wjs.ErrInterrupted
+
+// Interrupt stops the script running in the runtime's page or a frame
+// in it, as Options.Timeout stops one that runs too long: its task fails
+// with an error matching ErrInterrupted, which Options.Error reports and
+// no script can catch, and the page goes on to its next task. A window
+// running none fails its next task instead. It is safe to call from any
+// goroutine, and takes effect inside a loop that never calls out.
+func (r *Runtime) Interrupt() {
+	g := r.grp
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for vm := range g.vms {
+		vm.Interrupt()
+	}
+}
 
 // VM is the warpjs runtime, for a host to add its own bindings to.
 func (r *Runtime) VM() *wjs.Runtime { return r.vm }
@@ -1459,6 +1483,9 @@ func (r *Runtime) call(fn wjs.Value, args ...wjs.Value) wjs.Value {
 }
 
 func (r *Runtime) report(err error) {
+	if errors.Is(err, wjs.ErrInterrupted) {
+		r.grp.settle(r.vm)
+	}
 	// A runtime that took a fault is dead: every call after returns the
 	// same error, which says nothing new.
 	if errors.Is(err, wjs.ErrFault) {
