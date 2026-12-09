@@ -58,8 +58,10 @@ type Options struct {
 	OnStartup  func(ctx context.Context)
 	OnDomReady func(ctx context.Context)
 	OnShutdown func(ctx context.Context)
-	// Browser are the options of the browser that shows the frontend, but
-	// for its Fetch, which is the app's, and Bare, which it always is.
+	// Browser are the options of the browser tab that shows the
+	// frontend, but for its Fetch, which is the app's, and Bare, which it
+	// always is. Without a Navigation hook, the window stays at Origin:
+	// a navigation to anywhere else is refused.
 	Browser browser.Options
 }
 
@@ -157,6 +159,9 @@ func (a *App) run(win browser.Window) error {
 	a.ctx = ctx
 	opt := a.opt.Browser
 	opt.Bare, opt.Fetch = true, a.fetch
+	if opt.Navigation == nil {
+		opt.Navigation = stayHome
+	}
 	b, err := browser.New(&frame{Window: win, app: a}, opt)
 	if err != nil {
 		return err
@@ -216,6 +221,14 @@ func (a *App) Emit(name string, data any) error {
 // that emits the event.
 func (a *App) On(name string, fn func(data json.RawMessage)) (off func()) {
 	return a.events.on(name, fn)
+}
+
+// stayHome refuses a navigation away from Origin.
+func stayHome(n browser.Navigation) error {
+	if u, err := url.Parse(n.URL); err == nil && u.Scheme+"://"+u.Host == Origin || n.URL == "about:blank" {
+		return nil
+	}
+	return fmt.Errorf("%s is not the app's", n.URL)
 }
 
 // requestTimeout is how long a request to the network or the development

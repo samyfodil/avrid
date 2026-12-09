@@ -338,3 +338,20 @@ await Report(lines);
 		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,Quit,WindowSetTitle",
 	})
 }
+
+// TestStayHome checks that the window does not leave the app's origin.
+func TestStayHome(t *testing.T) {
+	page := `<!doctype html><script>
+addEventListener('load', async () => {
+	if (sessionStorage.been) {
+		await go.desktop.Probe.Report(['came back to ' + location.href]);
+		return;
+	}
+	sessionStorage.been = 1;
+	location.href = 'https://example.com/';
+	setTimeout(() => go.desktop.Probe.Report(['stayed at ' + location.href]), 100);
+});
+</script>`
+	_, _, p, _ := start(t, Options{Assets: fstest.MapFS{"index.html": {Data: []byte(page)}}})
+	compare(t, report(t, p), []string{"stayed at https://app.localhost/"})
+}
