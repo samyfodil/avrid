@@ -112,11 +112,11 @@ type network struct {
 	client *http.Client
 	// streams sends the requests whose bodies are read as they come, for
 	// as long as they come.
-	streams    *http.Client
-	jar        *cookies.Jar
-	ua, langs  string
-	hints      *clientHints
-	maxDecoded int
+	streams   *http.Client
+	jar       *cookies.Jar
+	ua, langs string
+	hints     *clientHints
+	maxBody   int
 	// allow, if set, reports why a request may not go where a redirect
 	// sends it.
 	allow func(r *Request, u string) error
@@ -369,19 +369,53 @@ func originOf(from string) string {
 // newNetwork is the network whose fetch is the browser's Fetch without
 // Options.Fetch.
 func newNetwork(opt *Options, jar *cookies.Jar) *network {
-	n := &network{jar: jar, ua: opt.UserAgent, langs: js.AcceptLanguage(js.Languages()), hints: &clientHints{dark: opt.Dark}, maxDecoded: 1 << 30}
+	n := &network{jar: jar, ua: opt.UserAgent, langs: js.AcceptLanguage(js.Languages()), hints: &clientHints{dark: opt.Dark}, maxBody: opt.MaxBody}
 	if n.ua == "" {
 		n.ua = js.UserAgent
 	}
+	if n.maxBody <= 0 {
+		n.maxBody = 1 << 30
+	}
 	n.client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: n.redirect}
-	n.streams = &http.Client{CheckRedirect: n.redirect}
+	// A stream may last as long as the page wants it, but its response
+	// must start coming as soon as another's.
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = streamWait
+	n.streams = &http.Client{Transport: t, CheckRedirect: n.redirect}
 	return n
+}
+
+// streamWait is how long a stream's response may take to start.
+const streamWait = 30 * time.Second
+
+var errTooLarge = errors.New("net::ERR_FILE_TOO_BIG")
+
+// A capped reader reads up to max bytes from r, failing past them.
+type capped struct {
+	r    io.Reader
+	left int
+}
+
+func capRead(r io.Reader, max int) io.Reader { return &capped{r, max} }
+
+func (c *capped) Read(p []byte) (int, error) {
+	if c.left <= 0 {
+		var one [1]byte
+		n, err := c.r.Read(one[:])
+		if n > 0 {
+			return 0, errTooLarge
+		}
+		return 0, err
+	}
+	n, err := c.r.Read(p[:min(len(p), c.left)])
+	c.left -= n
+	return n, err
 }
 
 // read reads resp's body, undoing the content codings it names, and
 // how many bytes it was before.
 func (n *network) read(resp *http.Response) ([]byte, int, error) {
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(capRead(resp.Body, n.maxBody))
 	if err != nil || len(body) == 0 {
 		return body, len(body), err
 	}
@@ -392,7 +426,7 @@ func (n *network) read(resp *http.Response) ([]byte, int, error) {
 		case "gzip", "x-gzip":
 			var z *gzip.Reader
 			if z, err = gzip.NewReader(bytes.NewReader(body)); err == nil {
-				body, err = io.ReadAll(io.LimitReader(z, int64(n.maxDecoded)))
+				body, err = io.ReadAll(capRead(z, n.maxBody))
 			}
 		case "deflate":
 			// Deflate is zlib's format, though some servers send it raw.
@@ -400,11 +434,11 @@ func (n *network) read(resp *http.Response) ([]byte, int, error) {
 			if zerr != nil {
 				z = flate.NewReader(bytes.NewReader(body))
 			}
-			body, err = io.ReadAll(io.LimitReader(z, int64(n.maxDecoded)))
+			body, err = io.ReadAll(capRead(z, n.maxBody))
 		case "br":
-			body, err = brotli.DecodeAll(body, n.maxDecoded)
+			body, err = brotli.DecodeAll(body, n.maxBody)
 		case "zstd":
-			body, err = zstd.DecodeAll(body, n.maxDecoded, zstdWindow)
+			body, err = zstd.DecodeAll(body, n.maxBody, zstdWindow)
 		case "identity":
 		default:
 			err = errors.New("unknown content coding")

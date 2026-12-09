@@ -57,6 +57,9 @@ type Options struct {
 	// js.Options.Timeout does, so that one that does not end leaves the
 	// browser answering (0: scriptTimeout, negative: no bound).
 	ScriptTimeout time.Duration
+	// MaxBody is the most bytes a response's body may have, as it comes
+	// and once decoded, past which its request fails (0: 1 GiB).
+	MaxBody int
 	// Frames, if set, gets a line of timings for each frame shown: ms
 	// since the browser started, then the ms the page's scripts and its
 	// render took since the last frame, those drawing the viewport, which

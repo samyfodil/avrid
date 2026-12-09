@@ -60,7 +60,9 @@ scripts. `browser/timing.go` times each fetch phase by phase for the resource ti
 Every request passes one gate (`browser/gate.go`): documents, subresources, scripts' fetches,
 streams and WebSockets, and each redirect they follow. It holds the `file:` rule and counts the
 requests in flight; a stream is in flight until its body is closed, a WebSocket until its
-handshake is done.
+handshake is done. A response's body may not pass `Options.MaxBody` (1 GiB by default), as it
+comes or decoded; a request fails after 30 seconds, and a stream if its response has not started
+by then.
 
 ## Compositing
 

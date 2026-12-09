@@ -68,11 +68,11 @@ func (n *network) decoding(resp *http.Response) (io.ReadCloser, error) {
 			}
 		case "br", "zstd":
 			var all []byte
-			if all, err = io.ReadAll(io.LimitReader(body, int64(n.maxDecoded))); err == nil {
+			if all, err = io.ReadAll(capRead(body, n.maxBody)); err == nil {
 				if codings[i] == "br" {
-					all, err = brotli.DecodeAll(all, n.maxDecoded)
+					all, err = brotli.DecodeAll(all, n.maxBody)
 				} else {
-					all, err = zstd.DecodeAll(all, n.maxDecoded, zstdWindow)
+					all, err = zstd.DecodeAll(all, n.maxBody, zstdWindow)
 				}
 			}
 			body = bytes.NewReader(all)
@@ -87,5 +87,5 @@ func (n *network) decoding(resp *http.Response) (io.ReadCloser, error) {
 	return struct {
 		io.Reader
 		io.Closer
-	}{io.LimitReader(body, int64(n.maxDecoded)), resp.Body}, nil
+	}{capRead(body, n.maxBody), resp.Body}, nil
 }
