@@ -1,0 +1,30 @@
+<!doctype html><body><script>
+const mk = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstChild; };
+const st = d => [...d.querySelectorAll('input')].map(e => e.checked).join();
+const r = [];
+let d, i;
+d = mk("<div><input type=radio name=q><input type=radio name=q></div>"); d.children[0].checked = true; d.children[1].checked = true; r.push('a=' + st(d));
+d = mk("<div><input type=radio name=q checked><input type=radio name=q></div>"); d.children[1].checked = true; r.push('b=' + st(d));
+d = mk("<div><input type=radio name=q checked><input type=radio name=q></div>"); d.children[1].setAttribute('checked', ''); r.push('c=' + st(d));
+d = mk("<div><input type=radio name=q checked><p><input type=radio name=q></p></div>"); d.querySelectorAll('input')[1].click(); r.push('d=' + st(d));
+d = mk("<div><input type=radio name=q checked><input type=radio name=z></div>"); d.children[1].click(); r.push('e=' + st(d));
+d = mk("<div><input type=radio name=q checked></div>"); const o = mk("<input type=radio name=q>"); o.click(); r.push('f=' + st(d) + ',' + o.checked);
+d = mk("<div><input type=radio name=q checked><input type=radio name=q></div>"); const b = d.children[1]; b.addEventListener('click', e => e.preventDefault()); b.click(); r.push('g=' + st(d));
+d = mk("<div><input type=radio name=q><input type=radio name=q checked></div>"); d.children[0].click(); r.push('h=' + st(d));
+d = mk("<div><input type=radio checked><input type=radio></div>"); d.children[1].click(); r.push('i=' + st(d));
+d = mk("<div><input type=radio name=q checked><form><input type=radio name=q></form></div>"); d.querySelectorAll('input')[1].click(); r.push('j=' + st(d));
+
+
+const mka = (a) => { const i = document.createElement('input'); for (const [k, v] of Object.entries(a)) i.setAttribute(k, v); return i; };
+i = mka({type: 'range', min: '0.5', max: '10'}); i.value = '3'; r.push('a=' + i.value);
+i = mka({type: 'range', min: '0.5', max: '10'}); i.value = '2.9'; r.push('a2=' + i.value);
+i = mka({type: 'range', value: '30'}); i.setAttribute('max', '20'); const m1 = i.value; i.removeAttribute('max'); r.push('b=' + m1 + ',' + i.value);
+i = mka({type: 'text'}); i.value = 'xx'; i.setAttribute('value', 'c'); i.type = 'checkbox'; const v1 = i.value + '/' + i.getAttribute('value'); i.type = 'text'; r.push('c=' + v1 + ',' + i.value);
+i = mka({type: 'range', min: '-10', max: '10'}); i.value = '-0.2'; r.push('d=' + i.value);
+i = mka({type: 'range', min: '0', max: '10', step: '3'}); i.value = '10'; r.push('e=' + i.value);
+i = mka({type: 'range', min: '0', max: '10', step: '3'}); i.value = '8'; r.push('e2=' + i.value);
+i = mka({type: 'range', min: '0', max: '1', step: '0.1'}); i.value = '0.35'; r.push('f=' + i.value);
+i = mka({type: 'range', step: 'any'}); i.value = '33.25'; r.push('g=' + i.value);
+i = mka({type: 'datetime-local'}); i.value = '2024-05-01T13:30:05.120'; r.push('h=' + i.value);
+console.log(r.join(' '));
+</script>

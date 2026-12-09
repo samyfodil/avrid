@@ -1,0 +1,76 @@
+<!doctype html><body style="margin:0"><form id=f method=post action="navigationapi.html?icptpost"><input name=q value=1><button id=fb name=b value=2>b</button></form><form id=g action="navigationapi.html#icptget"><input name=q value=2></form><a id=l href="#a">l</a> <a id=x href="navigationapi.html?link">x</a> <a id=o href="https://example.com/x">o</a><div id=a style="height:3000px">a</div><div id=b style="height:3000px">b</div><button id=btn>btn</button><script>
+const out = [];
+window.result = () => out.join('\n');
+const n = navigation;
+const length0 = history.length;
+const sh = u => { const x = new URL(u); return x.origin === location.origin ? x.search + x.hash : x.href; };
+const ent = e => e ? `${sh(e.url)} i=${e.index} same=${e.sameDocument} st=${JSON.stringify(e.getState())} cur=${e.key === n.currentEntry.key}` : 'null';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const props = C => Object.getOwnPropertyNames(C.prototype).join();
+out.push('types ' + [Navigation, NavigationHistoryEntry, NavigateEvent, NavigationDestination, NavigationTransition, NavigationActivation, NavigationCurrentEntryChangeEvent].map(C => typeof C + ' ' + C.name).join());
+for (const C of [Navigation, NavigationHistoryEntry, NavigateEvent, NavigationDestination, NavigationTransition, NavigationActivation, NavigationCurrentEntryChangeEvent]) out.push(C.name + ' ' + props(C));
+out.push('window ' + JSON.stringify(Object.getOwnPropertyDescriptor(window, 'navigation') && Object.keys(Object.getOwnPropertyDescriptor(window, 'navigation'))) + ' ' + (navigation === window.navigation) + ' ' + (navigation instanceof EventTarget));
+out.push('init ' + ent(n.currentEntry) + ' n=' + n.entries().length + ' back=' + n.canGoBack + ' fwd=' + n.canGoForward + ' tr=' + n.transition);
+out.push('activation ' + n.activation.navigationType + ' ' + ent(n.activation.entry) + ' ' + n.activation.from + ' ' + (n.activation.entry === n.currentEntry));
+out.push('keys ' + typeof n.currentEntry.key + ' ' + n.currentEntry.key.length + ' ' + n.currentEntry.id.length + ' ' + (n.currentEntry.key === n.currentEntry.id) + ' ' + (n.currentEntry === n.entries()[0]));
+out.push('errors ' + [() => new NavigateEvent('navigate'), () => new NavigateEvent('navigate', {}), () => new NavigationCurrentEntryChangeEvent('x', {}), () => new NavigationHistoryEntry(), () => n.updateCurrentEntry(), () => n.updateCurrentEntry({})].map(f => { try { f(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } }).join(' | '));
+n.addEventListener('navigate', e => {
+	out.push(`navigate ${e.navigationType} ${sh(e.destination.url)} ci=${e.canIntercept} c=${e.cancelable} user=${e.userInitiated} hash=${e.hashChange} same=${e.destination.sameDocument} key=${e.destination.key === '' ? "''" : 'k'} di=${e.destination.index} dst=${JSON.stringify(e.destination.getState())} info=${JSON.stringify(e.info)} form=${e.formData && [...e.formData].join(';')} src=${e.sourceElement && e.sourceElement.id} dl=${e.downloadRequest} vt=${e.hasUAVisualTransition} trusted=${e.isTrusted} sig=${e.signal.aborted} cur=${ent(n.currentEntry)} tr=${n.transition}`);
+	const s = e.signal;
+	s.onabort = () => out.push('  signal abort ' + s.reason?.name + ' ' + s.reason?.message);
+	const u = e.destination.url;
+	if (u.includes('icpt')) e.intercept({ scroll: u.includes('manual') ? 'manual' : 'after-transition', handler: async () => {
+		out.push('  handler ' + ent(n.currentEntry) + ' ' + sh(location.href) + ' ' + scrollY + ' ' + document.activeElement.id + ' tr=' + (n.transition && n.transition.navigationType + ' ' + ent(n.transition.from)));
+		await wait(20);
+		if (u.includes('fail')) throw new TypeError('boom');
+		if (u.includes('manual')) { out.push('  manual before ' + scrollY); e.scroll(); out.push('  manual after ' + scrollY); }
+		out.push('  handler done');
+	} });
+	if (u.includes('twice')) { try { e.intercept(); e.intercept(); out.push('  twice ok'); } catch (x) { out.push('  twice ' + x.name); } }
+	if (u.includes('cancel') || !u.startsWith(location.origin)) e.preventDefault();
+	if (u.includes('late')) Promise.resolve().then(() => { try { e.intercept(); } catch (x) { out.push('  late ' + x.name + ': ' + x.message); } });
+});
+n.onnavigatesuccess = e => out.push('navigatesuccess ' + e.constructor.name + ' ' + ent(n.currentEntry) + ' ' + scrollY + ' ' + document.activeElement.id + ' tr=' + (n.transition && n.transition.navigationType));
+n.onnavigateerror = e => out.push(`navigateerror ${e.constructor.name} msg=${JSON.stringify(e.message)} err=${e.error && e.error.name + ':' + e.error.message} tr=${n.transition && n.transition.navigationType}`);
+n.oncurrententrychange = e => out.push(`currententrychange ${e.navigationType} from=${ent(e.from)} cur=${ent(n.currentEntry)} ${e.constructor.name} ${e.cancelable} ${e.bubbles}`);
+addEventListener('popstate', e => out.push('popstate ' + JSON.stringify(e.state)));
+addEventListener('hashchange', e => out.push('hashchange ' + sh(e.newURL)));
+addEventListener('load', async () => {
+	await wait(50);
+	out.push('-- pushState'); history.pushState({ h: 1 }, '', '?p1'); out.push('after ' + ent(n.currentEntry) + ' n=' + n.entries().length);
+	out.push('-- replaceState'); history.replaceState({ h: 2 }, '', '?r1'); out.push('after ' + ent(n.currentEntry));
+	out.push('-- hash'); location.hash = 'a'; out.push('after ' + ent(n.currentEntry));
+	out.push('-- link'); l.click(); out.push('after ' + ent(n.currentEntry));
+	out.push('-- cancel push'); history.pushState(null, '', '?cancel'); out.push('after ' + sh(location.href) + ' ' + ent(n.currentEntry));
+	await wait(20);
+	out.push('-- navigate intercept'); let r = n.navigate('?icpt', { state: { s: 1 }, info: 'i' }); out.push('after ' + sh(location.href) + ' ' + ent(n.currentEntry) + ' tr=' + (n.transition && n.transition.navigationType));
+	r.committed.then(e => out.push('committed ' + ent(e))); await r.finished.then(e => out.push('finished ' + ent(e)));
+	out.push('-- updateCurrentEntry'); n.updateCurrentEntry({ state: { u: 2 } }); out.push('after ' + ent(n.currentEntry));
+	out.push('-- replaceState keeps'); history.replaceState(null, '', '?keepq'); out.push('replaced ' + ent(n.currentEntry)); history.pushState(null, '', '?keepp'); out.push('pushed ' + ent(n.currentEntry)); await wait(20);
+	out.push('-- pushState intercepted'); history.pushState(null, '', '?icptp'); out.push('after ' + ent(n.currentEntry)); await wait(40);
+	out.push('-- link intercept'); x.href = 'navigationapi.html?icpt2'; x.click(); out.push('after ' + sh(location.href)); await wait(60);
+	out.push('-- back'); r = n.back({ info: 'b' }); out.push('after ' + ent(n.currentEntry)); await r.finished.then(e => out.push('finished ' + ent(e)), e => out.push('rejected ' + e.name)); out.push('later ' + ent(n.currentEntry));
+	out.push('-- history.back'); history.back(); await wait(100); out.push('later ' + ent(n.currentEntry));
+	out.push('-- traverseTo'); r = n.traverseTo(n.entries()[n.entries().length - 1].key); await r.finished.then(e => out.push('finished ' + ent(e)), e => out.push('rejected ' + e.name));
+	out.push('entries ' + n.entries().map(e => sh(e.url) + ':' + e.index).join(' ') + ' back=' + n.canGoBack + ' fwd=' + n.canGoForward + ' length=+' + (history.length - length0));
+	out.push('-- navigate cancel'); r = n.navigate('?cancel2'); r.committed.catch(e => out.push('committed rejected ' + e.name)); await r.finished.then(e => out.push('finished'), e => out.push('rejected ' + e.name + ' ' + e.message)); await wait(20);
+	out.push('-- cross origin link'); o.click(); await wait(20);
+	out.push('-- fail'); r = n.navigate('?icptfail'); r.finished.catch(e => out.push('finished rejected ' + e.name + ' ' + e.message)); r.committed.then(() => out.push('committed')); await wait(80);
+	out.push('-- scroll after'); btn.focus(); scrollTo(0, 100); r = n.navigate('?icptscroll#b'); await r.finished; out.push('after ' + scrollY + ' ' + document.activeElement.id);
+	out.push('-- scroll manual'); scrollTo(0, 100); r = n.navigate('?icptmanual#b'); await r.finished;
+	out.push('-- abort in flight'); r = n.navigate('?icptslow'); const r2 = n.navigate('?icpttwo'); r.finished.catch(e => out.push('first rejected ' + e.name + ' ' + e.message)); r.committed.then(() => out.push('first committed')); await r2.finished; out.push('second finished');
+	out.push('-- twice'); await n.navigate('?icpttwice').finished.catch(e => out.push('rej ' + e.name));
+	out.push('-- late'); await n.navigate('?icptlate').finished.catch(e => out.push('rej ' + e.name)); await wait(20);
+	out.push('-- dispose'); n.entries().forEach(e => e.ondispose = ev => out.push('dispose ' + sh(e.url) + ' ' + ev.isTrusted + ' ' + e.index)); await n.back().finished; await n.back().finished; history.pushState(null, '', '?new'); out.push('entries ' + n.entries().length); await wait(20);
+	out.push('-- transition'); r = n.navigate('?icpttr'); const tr = n.transition; tr.finished.then(() => out.push('tr finished ' + (n.transition === null))); await r.finished; await wait(10);
+	out.push('-- reload intercepted'); r = n.reload({ info: 'R', state: { r: 1 } }); await r.finished; out.push('state ' + JSON.stringify(n.currentEntry.getState()) + ' ' + ent(n.currentEntry));
+	out.push('-- form get'); g.submit(); out.push('at ' + sh(location.href)); await wait(60);
+	out.push('-- form post'); f.submit(); f.requestSubmit(); f.requestSubmit(fb); out.push('at ' + sh(location.href)); await wait(60);
+	out.push('-- same hash'); r = n.navigate('#a'); await r.finished.then(e => out.push('finished ' + ent(e)), e => out.push('rejected ' + e.name));
+	out.push('-- errors');
+	for (const f of [() => n.navigate('javascript:1'), () => n.traverseTo('nokey'), () => n.navigate('?x', { state: () => 1 }), () => n.navigate('?x', { history: 'nope' }), () => n.forward()]) {
+		try { const p = f(); await p.finished.then(() => out.push('ok'), e => out.push('rejected ' + e.name + ': ' + e.message)); } catch (e) { out.push('threw ' + e.name + ': ' + e.message); }
+	}
+	out.push('done');
+});
+</script>

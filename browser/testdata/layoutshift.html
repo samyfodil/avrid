@@ -1,0 +1,80 @@
+<!doctype html>
+<title>layout shift</title>
+<style>
+@font-face { font-family: A; src: url(/f/ahem.ttf) }
+html { overflow: hidden }
+body { margin: 0; font: 20px A }
+p { margin: 0 }
+.s { position: absolute }
+</style>
+<script>
+const entries = [], steps = [];
+new PerformanceObserver(l => entries.push(...l.getEntries())).observe({ type: 'layout-shift', buffered: true });
+const $ = id => document.getElementById(id);
+const r = v => Math.round(v * 100) / 100;
+const rect = b => b ? [b.x, b.y, b.width, b.height].map(r).join(',') : 'none';
+const desc = n => !n ? 'null' : n.nodeType === 1 ? n.tagName + (n.id ? '#' + n.id : '') : '#' + n.nodeName;
+let down = 0;
+function step(name, fn) {
+	steps.push([name, performance.now()]);
+	fn();
+}
+function label(t) {
+	let name = 'before';
+	for (const [n, at] of steps) if (at <= t) name = n;
+	return name;
+}
+let out = '';
+window.result = () => out;
+function report() {
+	const e0 = entries[0], s0 = e0 && e0.sources[0];
+	out = [...entries.map(e => [label(e.startTime), e.value.toFixed(6), e.hadRecentInput, e.lastInputTime > 0, e.lastInputTime >= down,
+		e.name || '-', e.duration, e.sources.length, ...e.sources.map(s => desc(s.node) + ' ' + rect(s.previousRect) + ' ' + rect(s.currentRect))].join(' ')),
+		'keys ' + (e0 ? Object.keys(e0.toJSON()).join() : '') + ' | ' + (s0 ? Object.keys(s0.toJSON()).join() : ''),
+		'types ' + (s0 && s0 instanceof LayoutShiftAttribution) + ' ' + (s0 && s0.previousRect instanceof DOMRectReadOnly) + ' ' +
+			(e0 && e0.sources === e0.sources) + ' ' + (e0 && Object.isFrozen(e0.sources)),
+		'timeline ' + performance.getEntriesByType('layout-shift').length + ' ' + (e0 && e0.toString()),
+		'supported ' + PerformanceObserver.supportedEntryTypes.includes('layout-shift')].join('\n');
+	fetch('/result', { method: 'POST', body: out });
+}
+addEventListener('pointerdown', e => {
+	down = e.timeStamp;
+	setTimeout(() => step('input', () => $('i14').style.top = '240px'), 100);
+	setTimeout(() => step('late', () => $('i14').style.top = '280px'), 800);
+	setTimeout(report, 1200);
+});
+addEventListener('load', async () => {
+	await document.fonts.load('20px A');
+	document.body.insertAdjacentHTML('beforeend', `
+<div class=s id=st1 style="left: 0; top: 0; width: 300px"><div id=a1 style="height: 40px; background: #ccc"></div><p id=p1>XXXX XXXX</p></div>
+<div class=s style="left: 320px; top: 0; width: 200px"><p id=p2><span id=g2>XX</span> <span>YYYY</span></p></div>
+<div class=s id=t3 style="left: 0; top: 200px; width: 100px; height: 30px; background: red; transform: translateX(0)"></div>
+<div class=s id=s4 style="left: 150px; top: 200px; width: 50px; height: 30px; background: blue"></div>
+<div class=s style="left: 0; top: 250px; width: 100px; height: 50px; overflow: hidden"><div id=sp5></div><div id=c5 style="height: 40px; background: green"></div></div>
+<div class=s style="left: 120px; top: 250px; width: 100px; height: 100px"><div class=s id=ab6 style="top: 0; left: 0; width: 40px; height: 40px; background: #888"></div></div>
+<div class=s id=sc7 style="left: 240px; top: 250px; width: 100px; height: 60px; overflow: auto"><div id=in7 style="height: 200px; background: linear-gradient(red, blue)"></div></div>
+<div class=s id=h8 style="left: 360px; top: 250px; width: 40px; height: 40px; background: red; visibility: hidden"></div>
+<div class=s style="left: 420px; top: 250px; opacity: 0"><div id=o9 style="width: 40px; height: 40px; background: red"></div></div>
+<div class=s id=m10 style="left: 0; top: 380px; width: 400px"><div id=sp10></div>${[10, 30, 70, 20, 50, 40, 60].map(w => `<div id=m${w} style="width: ${w}px; height: 10px; background: #555"></div>`).join('')}</div>
+<div class=s id=f11 style="left: 500px; top: 700px; width: 40px; height: 40px; background: red"></div>
+<div class=s id=g11 style="left: 820px; top: 100px; width: 40px; height: 40px; background: red"></div>
+<div class=s id=gr13 style="left: 600px; top: 0; width: 50px; height: 20px; background: #444"></div>
+<div class=s id=i14 style="left: 600px; top: 200px; width: 40px; height: 40px; background: #444"></div>`);
+	const t = [
+		['insert', () => $('st1').insertAdjacentHTML('afterbegin', '<div style="height: 60px"></div>')],
+		['wrap', () => $('g2').textContent = 'XXXXXXXX'],
+		['transform', () => $('t3').style.transform = 'translateX(100px)'],
+		['small', () => $('s4').style.top = '202px'],
+		['clip', () => $('sp5').style.height = '30px'],
+		['abs', () => $('ab6').style.top = '50px'],
+		['scroll', () => $('sc7').scrollTop = 50],
+		['hidden', () => $('h8').style.top = '300px'],
+		['opacity', () => $('o9').style.marginTop = '50px'],
+		['many', () => $('sp10').style.height = '20px'],
+		['into', () => $('f11').style.top = '560px'],
+		['inline', () => $('g11').style.left = '740px'],
+		['grow', () => $('gr13').style.height = '80px'],
+	];
+	t.forEach(([name, fn], i) => setTimeout(() => step(name, fn), 100 + i * 100));
+});
+</script>

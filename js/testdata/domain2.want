@@ -1,0 +1,17 @@
+domain: "a.b.example.co.uk"
+set a.b.example.co.uk: "a.b.example.co.uk"
+set b.example.co.uk: "b.example.co.uk"
+set example.co.uk: "example.co.uk"
+set co.uk: SecurityError: Failed to set the 'domain' property on 'Document': 'co.uk' is a top-level domain.
+set uk: SecurityError: Failed to set the 'domain' property on 'Document': 'uk' is a top-level domain.
+set xample.co.uk: SecurityError: Failed to set the 'domain' property on 'Document': 'xample.co.uk' is not a suffix of 'example.co.uk'.
+set .example.co.uk: SecurityError: Failed to set the 'domain' property on 'Document': '.example.co.uk' is not a suffix of 'example.co.uk'.
+set EXAMPLE.co.uk: "example.co.uk"
+set example.co.uk.: SecurityError: Failed to set the 'domain' property on 'Document': 'example.co.uk.' is not a suffix of 'example.co.uk'.
+set c.a.b.example.co.uk: SecurityError: Failed to set the 'domain' property on 'Document': 'c.a.b.example.co.uk' is not a suffix of 'example.co.uk'.
+set b.example.co.uk:80: SecurityError: Failed to set the 'domain' property on 'Document': 'b.example.co.uk:80' could not be parsed properly.
+set b..example.co.uk: SecurityError: Failed to set the 'domain' property on 'Document': 'b..example.co.uk' is not a suffix of 'example.co.uk'.
+set %62.example.co.uk: "b.example.co.uk"
+set 127.0.0.1: SecurityError: Failed to set the 'domain' property on 'Document': '127.0.0.1' is not a suffix of 'b.example.co.uk'.
+set null: SecurityError: Failed to set the 'domain' property on 'Document': 'null' is not a suffix of 'b.example.co.uk'.
+set 7: SecurityError: Failed to set the 'domain' property on 'Document': '0.0.0.7' is not a suffix of 'b.example.co.uk'.

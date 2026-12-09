@@ -1,0 +1,15 @@
+resolve "bad": TypeError: Failed to resolve module specifier bad: Import Map: "bad" matches with "bad" but is blocked by a null value
+resolve "pkg/../../escape.js": TypeError: Failed to resolve module specifier pkg/../../escape.js: Import Map: "pkg/../../escape.js" matches with "pkg/" but is blocked due to backtracking
+resolve "trail/x.js": TypeError: Failed to resolve module specifier trail/x.js: Import Map: "trail/x.js" matches with "trail/" but is blocked by a null value
+resolve "rel": TypeError: Failed to resolve module specifier rel: Import Map: "rel" matches with "rel" but is blocked by a null value
+resolve "badurl": TypeError: Failed to resolve module specifier badurl: Import Map: "badurl" matches with "badurl" but is blocked by a null value
+resolve "https://[bad": TypeError: Failed to resolve module specifier https://[bad: Relative references must start with either "/", "./", or "../".
+resolve "//host.test/x.js": http://host.test/x.js
+resolve " lib": TypeError: Failed to resolve module specifier  lib: Relative references must start with either "/", "./", or "../".
+resolve "pkg/": http://127.0.0.1:48777/importmap/pkg/
+resolve "pkg/%2E%2E/%2E%2E/x.js": TypeError: Failed to resolve module specifier pkg/%2E%2E/%2E%2E/x.js: Import Map: "pkg/%2E%2E/%2E%2E/x.js" matches with "pkg/" but is blocked due to backtracking
+noarg: TypeError: Failed to resolve module specifier undefined: Relative references must start with either "/", "./", or "../".
+obj: http://127.0.0.1:48777/o.js
+dyn badurl: TypeError
+dyn missing: TypeError: Failed to fetch dynamically imported module: http://127.0.0.1:48777/importmap/missing.js
+errors: Uncaught TypeError: Failed to resolve module specifier "nope". Relative references must start with either "/", "./", or "../". | Uncaught TypeError: Failed to resolve module specifier "blocked". Import Map: "blocked" matches with "blocked" but is blocked by a null value | Uncaught TypeError: Failed to resolve module specifier "pkg/../../escape.js". Import Map: "pkg/../../escape.js" matches with "pkg/" but is blocked due to backtracking | Uncaught TypeError: Failed to resolve module specifier "https://[bad". Relative references must start with either "/", "./", or "../".

@@ -1,0 +1,69 @@
+document fullscreenEnabled,fullscreen,onfullscreenchange,onfullscreenerror,webkitIsFullScreen,webkitCurrentFullScreenElement,webkitFullscreenEnabled,webkitFullscreenElement,onwebkitfullscreenchange,onwebkitfullscreenerror,fullscreenElement,exitFullscreen,webkitCancelFullScreen,webkitExitFullscreen
+element onfullscreenchange,onfullscreenerror,onwebkitfullscreenchange,onwebkitfullscreenerror,requestFullscreen,webkitRequestFullScreen,webkitRequestFullscreen
+shadow fullscreenElement
+iframe allowFullscreen
+state true true null false null null false null
+selectors true,true,true
+lengths 0 0 0
+other doc false null false
+before static|auto|auto|10px|content-box|matrix(0.999848, 0.0174524, -0.0174524, 0.999848, 0, 0)|fill|2px|3px|5px|500px visible
+exit returns true TypeError: Failed to execute 'exitFullscreen' on 'Document': Document not active
+no activation TypeError: Permissions check failed
+bad option TypeError: Failed to execute 'requestFullscreen' on 'Element': Failed to read the 'navigationUI' property from 'FullscreenOptions': The provided value 'x' is not a valid enum value of type FullscreenNavigationUI.
+number option TypeError: Failed to execute 'requestFullscreen' on 'Element': The provided value is not of type 'FullscreenOptions'.
+screen option TypeError: Failed to execute 'requestFullscreen' on 'Element': Failed to read the 'screen' property from 'FullscreenOptions': Failed to convert value to 'Screen'.
+disconnected TypeError: Element is not connected
+illegal TypeError: Failed to execute 'requestFullscreen' on 'Element': Illegal invocation
+webkit returns undefined undefined
+errors fullscreenerror@a target=a true true false true Event path=5 fs=null ; fullscreenerror@doc target=a true true false true Event path=5 fs=null ; fullscreenerror@win target=a true true false true Event path=5 fs=null ; fullscreenerror@doc target=doc true true false true Event path=2 fs=null ; fullscreenerror@win target=doc true true false true Event path=2 fs=null ; webkitfullscreenerror@a target=a true true false true Event path=5 fs=null ; webkitfullscreenerror@doc target=a true true false true Event path=5 fs=null ; webkitfullscreenerror@win target=a true true false true Event path=5 fs=null
+ready
+sync null false true
+microtask null
+resolved undefined
+after a a a true true 00100 00100 11000
+style fixed|0px|0px|0px|border-box|none|contain|2px|3px|0px|none
+root hidden visible
+nested without activation TypeError: Permissions check failed
+enter fullscreenchange@a target=a true true false true Event path=5 fs=a ; ona ; fullscreenchange@doc target=a true true false true Event path=5 fs=a ; ondoc ; fullscreenchange@win target=a true true false true Event path=5 fs=a ; fullscreenerror@b target=b true true false true Event path=6 fs=a ; fullscreenerror@a target=b true true false true Event path=6 fs=a ; fullscreenerror@doc target=b true true false true Event path=6 fs=a ; fullscreenerror@win target=b true true false true Event path=6 fs=a
+stack b 00110 11100 fixed|0px|0px|0px|border-box|none|contain|0px|0px|0px|none
+stack fullscreenchange@b target=b true true false true Event path=6 fs=b ; fullscreenchange@a target=b true true false true Event path=6 fs=b ; ona ; fullscreenchange@doc target=b true true false true Event path=6 fs=b ; ondoc ; fullscreenchange@win target=b true true false true Event path=6 fs=b
+exit one a 00100
+exit one fullscreenchange@b target=b true true false true Event path=6 fs=a ; fullscreenchange@a target=b true true false true Event path=6 fs=a ; ona ; fullscreenchange@doc target=b true true false true Event path=6 fs=a ; ondoc ; fullscreenchange@win target=b true true false true Event path=6 fs=a
+same again ok a
+same 
+double exit ok ok null 00000
+exit when none TypeError: Failed to execute 'exitFullscreen' on 'Document': Document not active
+double exit fullscreenchange@a target=a true true false true Event path=5 fs=null ; ona ; fullscreenchange@doc target=a true true false true Event path=5 fs=null ; ondoc ; fullscreenchange@win target=a true true false true Event path=5 fs=null
+for removal fullscreenchange@a target=a true true false true Event path=5 fs=a ; ona ; fullscreenchange@doc target=a true true false true Event path=5 fs=a ; ondoc ; fullscreenchange@win target=a true true false true Event path=5 fs=a
+removed sync null false false
+removed fullscreenchange@doc target=doc true true false true Event path=2 fs=null ; ondoc ; fullscreenchange@win target=doc true true false true Event path=2 fs=null
+webkit returns undefined
+webkit a a
+webkit webkitfullscreenchange@a target=a true true false true Event path=5 fs=a ; webkitfullscreenchange@doc target=a true true false true Event path=5 fs=a ; webkitfullscreenchange@win target=a true true false true Event path=5 fs=a
+webkit exit returns undefined
+webkit exit null
+webkit exit webkitfullscreenchange@a target=a true true false true Event path=5 fs=null ; webkitfullscreenchange@doc target=a true true false true Event path=5 fs=null ; webkitfullscreenchange@win target=a true true false true Event path=5 fs=null
+shadow sh in false true fixed 11001
+shadow fullscreenchange@in target=in true true false true Event path=7 fs=sh ; fullscreenchange@sh target=sh true true false true Event path=7 fs=sh ; fullscreenchange@doc target=sh true true false true Event path=7 fs=sh ; ondoc ; fullscreenchange@win target=sh true true false true Event path=7 fs=sh
+shadow exit fullscreenchange@in target=in true true false true Event path=7 fs=null ; fullscreenchange@sh target=sh true true false true Event path=7 fs=null ; fullscreenchange@doc target=sh true true false true Event path=7 fs=null ; ondoc ; fullscreenchange@win target=sh true true false true Event path=7 fs=null
+dialog TypeError: Dialog elements are invalid
+rect TypeError: Element is not an HTML or SVG element
+math TypeError: Element is not an HTML or SVG element
+svg ok s
+invalid fullscreenerror@doc target=d true true false true Event path=5 fs=null ; fullscreenerror@win target=d true true false true Event path=5 fs=null ; fullscreenerror@doc target=r true true false true Event path=6 fs=null ; fullscreenerror@win target=r true true false true Event path=6 fs=null ; fullscreenerror@doc target=m true true false true Event path=5 fs=null ; fullscreenerror@win target=m true true false true Event path=5 fs=null ; fullscreenchange@doc target=s true true false true Event path=5 fs=null ; ondoc ; fullscreenchange@win target=s true true false true Event path=5 fs=null ; fullscreenchange@doc target=s true true false true Event path=5 fs=null ; ondoc ; fullscreenchange@win target=s true true false true Event path=5 fs=null
+popover TypeError: The element is already open as a Popover, and therefore cannot be opened via the fullscreen API.
+popover after false
+show while fullscreen true
+fullscreen element as popover InvalidStateError: Failed to execute 'showPopover' on 'HTMLElement': This element is already in fullscreen mode, and therefore cannot be opened as a popover.
+popover beforetoggle@pa open ; beforetoggle@pa closed ; beforetoggle@pa open ; beforetoggle@pa closed ; fullscreenerror@doc target=pa true true false true Event path=5 fs=a ; fullscreenerror@win target=pa true true false true Event path=5 fs=a ; fullscreenchange@a target=a true true false true Event path=5 fs=a ; ona ; fullscreenchange@doc target=a true true false true Event path=5 fs=a ; ondoc ; fullscreenchange@win target=a true true false true Event path=5 fs=a ; toggle@pa closed
+popover exit fullscreenchange@a target=a true true false true Event path=5 fs=null ; ona ; fullscreenchange@doc target=a true true false true Event path=5 fs=null ; ondoc ; fullscreenchange@win target=a true true false true Event path=5 fs=null
+frames x false false, y true true
+frame x fail TypeError: Disallowed by permissions policy
+frame x error p
+frame y ok true true
+parent y 0001 1101 fixed 0px 0px none
+frame y change p p
+frame y exited null
+frame y change p undefined
+parent events fullscreenchange@doc target=y true true false true Event path=5 fs=y ; ondoc ; fullscreenchange@win target=y true true false true Event path=5 fs=y ; fullscreenchange@doc target=y true true false true Event path=5 fs=null ; ondoc ; fullscreenchange@win target=y true true false true Event path=5 fs=null
+done

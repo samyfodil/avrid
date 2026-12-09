@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<title>Shadow DOM</title>
+<style> body { font: 16px sans-serif; margin: 8px } p { color: green; margin: 4px } .host { border: 2px solid blue } span { background: yellow } my-el { color: purple } </style>
+<div class=host>
+  <template shadowrootmode="open">
+    <style> :host { display: block; padding: 4px; background: #eef; color: orange } p { color: red; font-weight: bold } ::slotted(span) { background: pink; color: blue } slot[name=t]::slotted(*) { font-size: 24px } .wrap > slot { color: teal } </style>
+    <p>Shadow paragraph</p>
+    <div class=wrap style="border: 1px solid red"><slot name=t>title fallback</slot></div>
+    <slot>default fallback</slot>
+    <slot name=none>unused fallback shows</slot>
+  </template>
+  <span>slotted span</span>
+  <p slot=t>titled p</p>
+  text node
+  <b slot=missing>not rendered</b>
+</div>
+<my-el><template shadowrootmode=closed><style>:host { display: block; border: 3px dotted green }</style><b>closed shadow</b> <slot></slot></template>light text</my-el>
+<div><template shadowrootmode=bogus>bogus mode stays a template</template>after bogus</div>
+<span class=x><template shadowrootmode=open><i>span host</i><slot></slot></template><template shadowrootmode=open>second ignored</template>!</span>
+<style>
+body { font: 16px sans-serif; margin: 8px }
+x-card::part(title) { color: crimson; text-decoration: underline }
+x-card::part(body note) { background: #dfd }
+.wrap > b { color: brown }
+b + i { background: #ffd }
+x-card { color: navy !important; margin: 4px; display: block }
+.dark { background: #333; color: white }
+</style>
+<div class=wrap>
+<x-card class=big>
+  <template shadowrootmode=open>
+    <style>
+      * { border: 1px solid red }
+      :host { color: green !important; border: 2px solid gray; padding: 2px }
+      :host(.big) { font-size: 20px }
+      :host(.small) { font-size: 10px }
+      :host-context(.dark) h3 { color: yellow }
+      :host > h3 { margin: 2px 0 }
+      [part=title] { color: gray }
+      p { margin: 2px }
+    </style>
+    <h3 part=title>Card title</h3>
+    <p part="body note">Body <slot name=a></slot> | <slot></slot></p>
+    <x-inner><template shadowrootmode=open><style>::slotted(*) { font-style: italic } slot { color: teal }</style>[<slot></slot>]</template><slot name=fwd></slot></x-inner>
+  </template>
+  <b slot=a>bold</b><i>italic sib</i><u slot=fwd>forwarded</u>
+</x-card>
+</div>
+<div class=dark><x-card class=small><template shadowrootmode=open><style>:host-context(.dark) h3 { color: yellow } h3 { margin: 0 }</style><h3 part=title>Dark card</h3></template></x-card></div>

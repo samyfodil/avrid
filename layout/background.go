@@ -1,0 +1,852 @@
+package layout
+
+import (
+	"math"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/imgdec"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// bgImages draws s's background images in the border box [x0, x1)×[y0, y1)
+// with corner radii r, the bottom layer first.
+func (e *engine) bgImages(s *style.Style, x0, y0, x1, y1 int32, r *[4][2]float32) {
+	x := s.X(e.mem)
+	origin, clip, cr := e.bgAreas(x.BgFlags, s, [4]int32{x0, y0, x1, y1}, r)
+	dest := clip
+	if x.BgFlags&(style.BgClipPadding|style.BgClipContent) == 0 && s.Flags&style.Collapse == 0 {
+		// Blink leaves out of an image's destination the borders that
+		// hide it: opaque, and not dotted, dashed or double.
+		bw, col := borderWidths(s), s.BorderRGBA()
+		for i, st := range s.SideStyle {
+			if bw[i] == 0 || col[i]>>24 != 255 || st == style.BorderDotted || st == style.BorderDashed || st == style.BorderDouble || st == style.BorderHidden {
+				continue
+			}
+			switch i {
+			case style.Top:
+				dest[1] += bw[i]
+			case style.Right:
+				dest[2] -= bw[i]
+			case style.Bottom:
+				dest[3] -= bw[i]
+			default:
+				dest[0] += bw[i]
+			}
+		}
+	}
+	l := x.Bg(s.BgImage)
+	e.bgLayers(&l, origin, clip, dest, &cr, false)
+}
+
+// bgAreas is the positioning and painting areas, and the painting area's
+// radii, that the origin and clip of layer flags f pick in border box b
+// (x0, y0, x1, y1) of a box with g's borders and padding and corner radii
+// r.
+func (e *engine) bgAreas(f uint32, g *style.Style, b [4]int32, r *[4][2]float32) (origin, clip [4]int32, cr [4][2]float32) {
+	bw := borderWidths(g)
+	var pad [4]int32
+	for i, v := range g.Pad {
+		pad[i] = bw[i] + snap(v)
+	}
+	box := func(in [4]int32) [4]int32 {
+		return [4]int32{b[0] + in[3], b[1] + in[0], b[2] - in[1], b[3] - in[2]}
+	}
+	origin = box(bw)
+	switch {
+	case f&style.BgOriginBorder != 0:
+		origin = b
+	case f&style.BgOriginContent != 0:
+		origin = box(pad)
+	}
+	clip, cr = b, *r
+	switch {
+	case f&style.BgClipPadding != 0:
+		clip, cr = box(bw), insetRadii(r, bw)
+	case f&style.BgClipContent != 0:
+		clip, cr = box(pad), insetRadii(r, pad)
+	}
+	return origin, clip, cr
+}
+
+// bgLayers draws image layers x, the bottom one first, positioned in
+// origin and painted in clip with corner radii cr; bitmap images only in
+// its part dest. If tiles, each gradient's tile is drawn as an image of
+// its own, as Blink draws a mask's.
+func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][2]float32, tiles bool) {
+	var layers [8]pagemem.Ref
+	n := 0
+	for ref := x.Image; ref != 0 && n < len(layers); {
+		layers[n] = ref
+		n++
+		img, _ := style.GetImage(e.mem, ref)
+		ref = img.Next
+	}
+	if clip[2] <= clip[0] || clip[3] <= clip[1] {
+		return
+	}
+	for i := n - 1; i >= 0; i-- {
+		img, stops := style.GetImage(e.mem, layers[i])
+		var pix pagemem.Ref
+		var svg dom.Ref
+		var nw, nh float32
+		ow, oh := float32(origin[2]-origin[0]), float32(origin[3]-origin[1])
+		if img.Kind == style.ImageURL {
+			ref, im, root := e.bgLoaded(layers[i])
+			switch {
+			case im != nil:
+				pix, nw, nh = ref, float32(im.W), float32(im.H)
+			case root != 0:
+				svg = root
+				nw, nh = e.svgBgNatural(root, ow, oh)
+			default:
+				continue
+			}
+		}
+		size := x.Layer(e.mem, 1, i)
+		tw, th := bgSize(size, ow, oh, nw, nh)
+		if tw < 1 || th < 1 {
+			continue
+		}
+		pos, rep := x.Layer(e.mem, 0, i), x.Layer(e.mem, 2, i).Flags
+		iw, ih := max(snap(tw), 1), max(snap(th), 1)
+		tx := float32(origin[0]) + pos.Pos[0] + mul(pos.Pct[0]/100, ow-float32(iw))
+		ty := float32(origin[1]) + pos.Pos[1] + mul(pos.Pct[1]/100, oh-float32(ih))
+		ix, iy := snap(tx), snap(ty)
+		lim := clip
+		if rep&style.BgNoRepeatX != 0 {
+			lim[0], lim[2] = max(lim[0], ix), min(lim[2], ix+iw)
+		}
+		if rep&style.BgNoRepeatY != 0 {
+			lim[1], lim[3] = max(lim[1], iy), min(lim[3], iy+ih)
+		}
+		if lim[2] <= lim[0] || lim[3] <= lim[1] {
+			continue
+		}
+		if svg != 0 {
+			e.svgTiles(svg, lim, tx, ty, tw, th, rep)
+			continue
+		}
+		if pix != 0 {
+			c0 := e.list.Cmds.Len()
+			e.imageLayer(pix, size.Flags&style.BgContain != 0, tw, th, nw, nh,
+				[2]float32{float32(origin[0]) + pos.Pos[0], float32(origin[1]) + pos.Pos[1]},
+				[2]float32{ow, oh}, [2]float32{pos.Pct[0] / 100, pos.Pct[1] / 100},
+				rep, clip, dest, cr)
+			if e.bgBox > 0 && e.list.Cmds.Len() > c0 {
+				d := [4]int32{max(dest[0], lim[0]), max(dest[1], lim[1]), min(dest[2], lim[2]), min(dest[3], lim[3])}
+				r := [4]float32{float32(d[0]), float32(d[1]), float32(d[2]), float32(d[3])}
+				e.media(c0, e.bgBox-1, pix, r, r)
+			}
+			continue
+		}
+		sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
+		if sh == nil {
+			continue
+		}
+		sh.Tile = [4]int32{ix - clip[0], iy - clip[1], iw, ih}
+		sh.Lim = [4]int32{lim[0] - clip[0], lim[1] - clip[1], lim[2] - clip[0], lim[3] - clip[1]}
+		sh.Fill = e.gradient(layers[i], img, stops, iw, ih)
+		d := [4]int32{max(dest[0], lim[0]), max(dest[1], lim[1]), min(dest[2], lim[2]), min(dest[3], lim[3])}
+		if tiles || ix > d[0] || iy > d[1] || ix+iw < d[2] || iy+ih < d[3] {
+			sh.Repeated = 1
+		}
+	}
+}
+
+// imageLayer draws image pix of natural size nw×nh as a background layer
+// of tiles tw×th, placed as Blink's BackgroundImageGeometry places them,
+// unsnapped: at at plus the fraction pct of the room an area of size area
+// leaves. It is painted in dest within clip, whose corner radii are cr.
+// Blink rounds a contained tile's side that does not fit the area.
+func (e *engine) imageLayer(pix pagemem.Ref, contain bool, tw, th, nw, nh float32, at, area, pct [2]float32, rep uint32, clip, dest [4]int32, cr *[4][2]float32) {
+	n := [2]float32{lu(tw), lu(th)}
+	if contain {
+		n = [2]float32{max(float32(snap(n[0])), 1), max(float32(snap(n[1])), 1)}
+	}
+	nat := [2]float32{nw, nh}
+	var start, src [2][2]float32
+	var lim [4]int32
+	var mode uint32
+	for a := range 2 {
+		p := lu(at[a] + float32(pct[a]*(area[a]-n[a])))
+		repeat := rep&(style.BgNoRepeatX<<a) == 0
+		s, l0, l1, r := tileAxis(p, n[a], dest[a], dest[a+2], repeat)
+		if l1 <= l0 {
+			return
+		}
+		lim[a], lim[a+2] = l0, l1
+		mode |= r << a
+		// The image's part that Blink maps onto the snapped painted span
+		// when one tile covers it, from the span's unsnapped length.
+		size := float32(dest[a+2] - dest[a])
+		if !repeat {
+			size = min(p+n[a], float32(dest[a+2])) - max(p, float32(dest[a]))
+		}
+		scale := n[a] / nat[a]
+		start[a] = [2]float32{s, n[a]}
+		src[a] = [2]float32{(float32(l0) - s) / scale, size / scale}
+	}
+	sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
+	if sh == nil {
+		return
+	}
+	sh.Lim = [4]int32{lim[0] - clip[0], lim[1] - clip[1], lim[2] - clip[0], lim[3] - clip[1]}
+	sh.Fill, sh.FillImage, sh.Rep = pix, 1, mode
+	im := (*Image)(e.mem.Ptr(pix))
+	if mode != 0 {
+		sh.Img = [4]float32{start[0][0] - float32(clip[0]), start[1][0] - float32(clip[1]), start[0][1], start[1][1]}
+		sh.Scale = [2]float32{n[0] / nat[0], n[1] / nat[1]}
+		if ref, adj := e.mip(pix, [4]int32{0, 0, int32(im.W), int32(im.H)}, sh.Scale); ref != 0 {
+			sh.Fill = ref
+			sh.Scale = [2]float32{float32(sh.Scale[0] * (1 / adj[0])), float32(sh.Scale[1] * (1 / adj[1]))}
+		}
+		return
+	}
+	sh.Img = [4]float32{float32(sh.Lim[0]), float32(sh.Lim[1]), float32(lim[2] - lim[0]), float32(lim[3] - lim[1])}
+	r := snapSource([4]float32{src[0][0], src[1][0], src[0][1], src[1][1]})
+	sh.Src = r
+	x0, y0 := max(int32(math.Floor(float64(r[0]))), 0), max(int32(math.Floor(float64(r[1]))), 0)
+	x1 := min(int32(math.Ceil(float64(r[0]+r[2]))), int32(im.W))
+	y1 := min(int32(math.Ceil(float64(r[1]+r[3]))), int32(im.H))
+	if x1 <= x0 || y1 <= y0 {
+		return
+	}
+	k := [2]float32{sh.Img[2] / r[2], sh.Img[3] / r[3]}
+	if ref, adj := e.mip(pix, [4]int32{x0, y0, x1 - x0, y1 - y0}, k); ref != 0 {
+		// cc decodes only that part, and Skia draws the scaled source from it.
+		sh.Fill = ref
+		l, t := r[0]-float32(x0), r[1]-float32(y0)
+		rr, b := (r[0]+r[2])-float32(x0), (r[1]+r[3])-float32(y0)
+		sh.Src = [4]float32{float32(l * adj[0]), float32(t * adj[1]), float32((rr - l) * adj[0]), float32((b - t) * adj[1])}
+	}
+}
+
+// keptMip is an Image.Mips record: image out, made for the image's part
+// box at mip level level, and the next record.
+type keptMip struct {
+	next, out pagemem.Ref
+	box       [4]int32
+	level     int32
+}
+
+// maxKeptMips is the most mip levels kept of an image, for a part that
+// moves from layout to layout not to keep making more.
+const maxKeptMips = 8
+
+// mipEntry is image out, made for image src's part box at mip level
+// level.
+type mipEntry struct {
+	src, out pagemem.Ref
+	box      [4]int32
+	level    int32
+}
+
+// mip is, for image ref's part box (x, y, w, h) drawn at scale k, the
+// image cc's software decode cache draws instead, and its size relative
+// to the part; 0 if that is the part itself. cc takes the smallest mip
+// level not smaller than the drawn size, which Skia's mipmap makes by
+// halving with a 2×2 box filter, rounding down. Only levels whose sides
+// halve exactly at every step are made.
+func (e *engine) mip(ref pagemem.Ref, box [4]int32, k [2]float32) (pagemem.Ref, [2]float32) {
+	w, h := box[2], box[3]
+	tw := int32(math.Round(float64(float32(float32(w) * k[0]))))
+	th := int32(math.Round(float64(float32(float32(h) * k[1]))))
+	if tw <= 0 || th <= 0 {
+		return 0, [2]float32{}
+	}
+	// A side at level l is the part's, divided by 2^l rounding up.
+	side := func(n, l int32) int32 { return max((n+1<<l-1)>>l, 1) }
+	level := int32(0)
+	for side(w, level+1) >= tw && side(h, level+1) >= th && (side(w, level) > 1 || side(h, level) > 1) {
+		level++
+	}
+	if level == 0 || w%(1<<level) != 0 || h%(1<<level) != 0 {
+		return 0, [2]float32{}
+	}
+	adj := [2]float32{float32(w>>level) / float32(w), float32(h>>level) / float32(h)}
+	src := (*Image)(e.mem.Ptr(ref))
+	e.list.Copied = e.list.Copied || !src.Kept
+	a := e.frame
+	if src.Kept && e.res != nil && e.res.Keep != nil {
+		n := 0
+		for r := src.Mips; r != 0; n++ {
+			m := (*keptMip)(e.mem.Ptr(r))
+			if m.box == box && m.level == level {
+				return m.out, adj
+			}
+			r = m.next
+		}
+		if n < maxKeptMips {
+			a = e.res.Keep
+		}
+	}
+	if a == e.frame {
+		for _, m := range e.mips {
+			if m.src == ref && m.box == box && m.level == level {
+				return m.out, adj
+			}
+		}
+	}
+	done := func(rec pagemem.Ref) (pagemem.Ref, [2]float32) {
+		if a == e.frame {
+			e.mips[e.nmips%uint32(len(e.mips))] = mipEntry{src: ref, out: rec, box: box, level: level}
+			e.nmips++
+			return rec, adj
+		}
+		k := a.Alloc(uint32(unsafe.Sizeof(keptMip{})), 4)
+		*(*keptMip)(e.mem.Ptr(k)) = keptMip{next: src.Mips, out: rec, box: box, level: level}
+		src.Mips = k
+		return rec, adj
+	}
+	if src.JPEG != 0 && level <= 3 && box == [4]int32{0, 0, int32(src.W), int32(src.H)} {
+		// cc has a JPEG decoded at the level's size, which libjpeg-turbo
+		// does by scaling its IDCT.
+		m := e.scratch.Mark()
+		img, err := imgdec.DecodeScaled(e.mem.Slice(src.JPEG, src.N), a, e.scratch, int(src.W+1)*int(src.H+1), int(level))
+		e.scratch.Release(m)
+		if err == nil && img.W == uint32(w>>level) && img.H == uint32(h>>level) {
+			rec := a.Alloc(uint32(unsafe.Sizeof(Image{})), 4)
+			*(*Image)(e.mem.Ptr(rec)) = Image{Pix: img.Pix, W: img.W, H: img.H}
+			return done(rec)
+		}
+	}
+	stride := 4 * (int(src.W) + 1)
+	pix := e.mem.Slice(src.Pix, uint32(stride*(int(src.H)+1)))[int(box[1])*stride+4*int(box[0]):]
+	var out []byte
+	var outRef pagemem.Ref
+	for range level {
+		w, h = w/2, h/2
+		os := 4 * (int(w) + 1)
+		outRef = a.AllocUninit(uint32(os*(int(h)+1)), 4)
+		out = e.mem.Slice(outRef, uint32(os*(int(h)+1)))
+		for y := range int(h) {
+			a, b, d := pix[2*y*stride:], pix[(2*y+1)*stride:], out[y*os:]
+			for i := range 4 * int(w) {
+				j := i&^3*2 + i&3
+				d[i] = byte((uint32(a[j]) + uint32(a[j+4]) + uint32(b[j]) + uint32(b[j+4])) >> 2)
+			}
+			copy(d[4*w:4*w+4], d[4*w-4:4*w])
+		}
+		copy(out[int(h)*os:], out[(int(h)-1)*os:int(h)*os])
+		pix, stride = out, os
+	}
+	rec := a.Alloc(uint32(unsafe.Sizeof(Image{})), 4)
+	*(*Image)(e.mem.Ptr(rec)) = Image{Pix: outRef, W: uint32(w), H: uint32(h)}
+	return done(rec)
+}
+
+// snapSource matches Blink's SnapSourceRectIfNearIntegral: source rectangle r
+// (x, y, w, h) rounded to whole pixels when all its edges are within 1/64
+// of them.
+func snapSource(r [4]float32) [4]float32 {
+	edges := [4]float32{r[0], r[1], r[0] + r[2], r[1] + r[3]}
+	var q [4]float32
+	for i, v := range edges {
+		q[i] = float32(math.Round(float64(v)))
+		if math.Abs(float64(q[i]-v)) > 1.0/64 {
+			return r
+		}
+	}
+	if q[2] <= q[0] || q[3] <= q[1] {
+		return r
+	}
+	return [4]float32{q[0], q[1], q[2] - q[0], q[3] - q[1]}
+}
+
+// tileAxis is where Blink's DrawPattern starts the tile of size n at
+// position p, both in 1/64 px, along an axis on which it paints [d0, d1),
+// the snapped span [l0, l1) it paints, and whether Skia repeats it there.
+// A repeating tile is moved by whole tiles to start at or before d0, and
+// repeats unless it then reaches d1. A tile that does not repeat starts
+// at a whole pixel when it starts inside.
+func tileAxis(p, n float32, d0, d1 int32, repeat bool) (start float32, l0, l1 int32, rep uint32) {
+	if !repeat {
+		start, l0 = p, d0
+		if p > float32(d0) {
+			l0 = snap(p)
+			start = float32(l0)
+		}
+		return start, l0, min(snap(start+n), d1), 0
+	}
+	t := int64(n * 64)
+	off := int64((p-float32(d0))*64) % t
+	if off > 0 {
+		off -= t
+	}
+	start = float32(d0) + float32(off)/64
+	if start+n < float32(d1) {
+		rep = 1
+	}
+	return start, d0, d1, rep
+}
+
+// svgBgNatural is the size SVG image root takes as a background in a
+// positioning area ow×oh with an auto size: its natural size, the area
+// fitted to its ratio, or the area where it has neither.
+func (e *engine) svgBgNatural(root dom.Ref, ow, oh float32) (float32, float32) {
+	w, h, ratio := e.svgNatural(root)
+	switch {
+	case w > 0 && h > 0:
+		return w, h
+	case ratio > 0 && ow > oh*ratio:
+		return oh * ratio, oh
+	case ratio > 0:
+		return ow, ow / ratio
+	case w > 0:
+		return w, oh
+	case h > 0:
+		return ow, h
+	}
+	return ow, oh
+}
+
+// svgMaxTiles is how many tiles of an SVG background layer are drawn.
+const svgMaxTiles = 64
+
+// svgTiles draws SVG image root as background tiles tw×th, one at (tx,
+// ty), repeated as rep says within lim.
+func (e *engine) svgTiles(root dom.Ref, lim [4]int32, tx, ty, tw, th float32, rep uint32) {
+	x0, y0 := tx, ty
+	if rep&style.BgNoRepeatX == 0 {
+		x0 -= mul(float32(math.Ceil(float64((tx-float32(lim[0]))/tw))), tw)
+	}
+	if rep&style.BgNoRepeatY == 0 {
+		y0 -= mul(float32(math.Ceil(float64((ty-float32(lim[1]))/th))), th)
+	}
+	saved := e.list.clip
+	k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+	k.X, k.Y, k.W, k.H = lim[0], lim[1], lim[2]-lim[0], lim[3]-lim[1]
+	n, c0 := 0, e.list.Cmds.Len()
+	for y := y0; y < float32(lim[3]) && n < svgMaxTiles; y += th {
+		for x := x0; x < float32(lim[2]) && n < svgMaxTiles; x += tw {
+			if x+tw > float32(lim[0]) && y+th > float32(lim[1]) {
+				e.svg(root, x, y, tw, th, true)
+				n++
+			}
+			if rep&style.BgNoRepeatX != 0 {
+				break
+			}
+		}
+		if rep&style.BgNoRepeatY != 0 {
+			break
+		}
+	}
+	if n > 1 {
+		// Chrome repeats the image as a shader, its tile drawn through
+		// Skia's raster pipeline.
+		for i := c0; i < e.list.Cmds.Len(); i++ {
+			if c := e.list.Cmds.At(i); c.Kind == CmdMask || c.Kind == CmdMaskTwo {
+				c.Kind = CmdMaskPipe
+			}
+		}
+	}
+	e.list.clip = saved
+}
+
+// gradSlot caches the Gradient made for an image at one tile size.
+type gradSlot struct {
+	image    pagemem.Ref
+	w, h     int32
+	gradient pagemem.Ref
+}
+
+const gradSlots = 64
+
+// gradient is the Gradient record for image ref in a w×h tile, shared by
+// the boxes that draw the same one.
+func (e *engine) gradient(ref pagemem.Ref, img *style.Image, stops []style.Stop, w, h int32) pagemem.Ref {
+	if e.grads.Len() == 0 {
+		e.grads = pagemem.MakeVec[gradSlot](e.scratch, gradSlots)
+	}
+	slot := e.grads.At(int((uint32(ref)*0x9e3779b1 ^ uint32(w)*31 ^ uint32(h)) % gradSlots))
+	if slot.image == ref && slot.w == w && slot.h == h {
+		return slot.gradient
+	}
+	gref := e.frame.AllocUninit(uint32(unsafe.Sizeof(Gradient{})), 4)
+	g := (*Gradient)(e.mem.Ptr(gref))
+	*g = Gradient{}
+	gradient(g, img, stops, float32(w), float32(h))
+	*slot = gradSlot{ref, w, h, gref}
+	return gref
+}
+
+// bgSize is the size of one tile of a background image of natural size
+// nw×nh (0×0 for a gradient, which has none) in a w×h positioning area.
+func bgSize(it style.BgItem, w, h, nw, nh float32) (float32, float32) {
+	f := it.Flags
+	if nw <= 0 || nh <= 0 {
+		nw, nh = w, h
+	}
+	switch {
+	case f&style.BgCover != 0:
+		k := max(w/nw, h/nh)
+		return nw * k, nh * k
+	case f&style.BgContain != 0:
+		k := min(w/nw, h/nh)
+		return nw * k, nh * k
+	}
+	tw, th := float32(-1), float32(-1)
+	if f&(style.BgSizePxX|style.BgSizePctX) != 0 {
+		tw = max(it.Size[0]+it.SizePct[0]*w/100, 0)
+	}
+	if f&(style.BgSizePxY|style.BgSizePctY) != 0 {
+		th = max(it.Size[1]+it.SizePct[1]*h/100, 0)
+	}
+	switch {
+	case tw < 0 && th < 0:
+		return nw, nh
+	case tw < 0:
+		return th * nw / nh, th
+	case th < 0:
+		return tw, tw * nh / nw
+	}
+	return tw, th
+}
+
+// gradient fills g's geometry and colors for img in a w×h tile, as Blink
+// hands them to Skia.
+func gradient(g *Gradient, img *style.Image, stops []style.Stop, w, h float32) {
+	g.Repeat = uint32(img.Repeating)
+	if img.Kind == style.ImageLinear {
+		angle := img.Angle
+		if img.Corner != 0 {
+			// The 50% line runs through the two other corners.
+			rise, run := w, h
+			if img.Corner&style.ToLeft != 0 {
+				run = -run
+			}
+			if img.Corner&style.ToBottom != 0 {
+				rise = -rise
+			}
+			angle = 90 - float32(float32(math.Atan2(float64(rise), float64(run)))*180)/math.Pi
+		}
+		p0, p1 := endPoints(angle, w, h)
+		vx, vy := float64(p1[0]-p0[0]), float64(p1[1]-p0[1])
+		length := float32(math.Sqrt(mul64(vx, vx) + mul64(vy, vy)))
+		if first, last, spread := gradientStops(g, stops, length, true, img.Space, img.Hue); spread {
+			// Blink moves the gradient line to the stops instead.
+			dx, dy := p1[0]-p0[0], p1[1]-p0[1]
+			p1 = [2]float32{p0[0] + mul(dx, last), p0[1] + mul(dy, last)}
+			p0 = [2]float32{p0[0] + mul(dx, first), p0[1] + mul(dy, first)}
+			g.T0, g.K = 0, 1
+		}
+		g.Skia = SkiaLinear
+		g.P[0], g.P[1], g.P[2] = ptsToUnit(p0, p1)
+
+		return
+	}
+	g.Radial = 1
+	cx, cy := img.At[0]+img.AtPct[0]*w/100, img.At[1]+img.AtPct[1]*h/100
+	rx, ry := radialExtent(img, cx, cy, w, h)
+	rx, ry = max(rx, 1e-3), max(ry, 1e-3)
+	g.P = [4]float32{cx, cy, rx, ry}
+	if _, _, spread := gradientStops(g, stops, rx, true, img.Space, img.Hue); !spread {
+		g.Skia = SkiaRadial
+		g.P = [4]float32{cx, cy, 1 / rx, 1 / (rx / ry)}
+	}
+}
+
+// endPoints matches Blink's EndPointsFromAngle: the start and end of the
+// gradient line at angle degrees clockwise from up in a w×h box, through
+// the center and ending where a line square to it meets a corner.
+func endPoints(angle, w, h float32) (p0, p1 [2]float32) {
+	angle = float32(math.Mod(float64(angle), 360))
+	if angle < 0 {
+		angle += 360
+	}
+	switch angle {
+	case 0:
+		return [2]float32{0, h}, [2]float32{0, 0}
+	case 90:
+		return [2]float32{0, 0}, [2]float32{w, 0}
+	case 180:
+		return [2]float32{0, 0}, [2]float32{0, h}
+	case 270:
+		return [2]float32{w, 0}, [2]float32{0, 0}
+	}
+	slope := float32(math.Tan(float64(float32(float32(90-angle)*math.Pi) / 180)))
+	perp := -1 / slope
+	hw, hh := w/2, h/2
+	corner := [2]float32{-hw, hh}
+	switch {
+	case angle < 90:
+		corner = [2]float32{hw, hh}
+	case angle < 180:
+		corner = [2]float32{hw, -hh}
+	case angle < 270:
+		corner = [2]float32{-hw, -hh}
+	}
+	c := corner[1] - mul(perp, corner[0])
+	ex := c / (slope - perp)
+	ey := mul(perp, ex) + c
+	return [2]float32{hw - ex, hh + ey}, [2]float32{hw + ex, hh - ey}
+}
+
+// ptsToUnit is the row of Skia's matrix taking a linear gradient from p0
+// to p1 to its unit line that gives t: rotated about p0, translated to
+// it and scaled by the line's inverse length.
+func ptsToUnit(p0, p1 [2]float32) (sx, kx, tx float32) {
+	vx, vy := p1[0]-p0[0], p1[1]-p0[1]
+	mag := float32(math.Sqrt(float64(mul(vx, vx) + mul(vy, vy))))
+	inv := float32(0)
+	if mag != 0 {
+		inv = 1 / mag
+	}
+	vx, vy = mul(vx, inv), mul(vy, inv)
+	sin, cos := -vy, vx
+	tx = mul(sin, p0[1]) + mul(1-cos, p0[0]) - p0[0]
+	return mul(cos, inv), mul(-sin, inv), mul(tx, inv)
+}
+
+// gradientStops fills in g's stage from stops, at positions along a
+// gradient line of length px. Blink spreads a CSS gradient's stops over
+// [0, 1] when it repeats or they reach past either end; SVG's are there
+// already, and Skia interpolates them unpremultiplied.
+//
+// The stops are interpolated in space, with hue method hue, as Blink asks
+// Skia to.
+func gradientStops(g *Gradient, stops []style.Stop, length float32, css bool, space, hue uint8) (first, last float32, spread bool) {
+	var pos [64]float32
+	var cols [64]uint32
+	var fc [64][4]float32
+	n := min(len(stops), len(pos))
+	exact := false
+	for i, st := range stops[:n] {
+		pos[i] = st.Pos/length + st.Pct/100
+		if st.Kind == style.StopAuto {
+			pos[i] = float32(math.NaN())
+		}
+		cols[i] = st.Color
+		fc[i] = skColor(st.Color, false)
+		if st.Exact != 0 {
+			fc[i] = [4]float32{st.RGB[0], st.RGB[1], st.RGB[2], fc[i][3]}
+			exact = true
+		}
+	}
+	if pos[0] != pos[0] {
+		pos[0] = 0
+	}
+	if pos[n-1] != pos[n-1] {
+		pos[n-1] = 1
+	}
+	for i := 1; i < n; i++ {
+		if pos[i] != pos[i] {
+			j := i
+			for pos[j] != pos[j] {
+				j++
+			}
+			for k := i; k < j; k++ {
+				pos[k] = pos[i-1] + (pos[j]-pos[i-1])*float32(k-i+1)/float32(j-i+1)
+			}
+		}
+		pos[i] = max(pos[i], pos[i-1])
+	}
+	g.Opaque = 1
+	for _, c := range cols[:n] {
+		if c>>24 != 0xff {
+			g.Opaque = 0
+		}
+	}
+	g.T0, g.K = 0, 1
+	first, last = pos[0], pos[n-1]
+	if css && n > 1 && (g.Repeat != 0 || first < 0 || last > 1) {
+		span := last - first
+		if span < 0x1p-23 {
+			// The stops meet at one offset: a repeating gradient is its
+			// last color, any other its first before it and last after.
+			c := min(max(first, 0), 1)
+			if g.Repeat != 0 {
+				pos[0], cols[0], fc[0], n = c, cols[n-1], fc[n-1], 1
+			} else {
+				pos[0], pos[1], cols[1], fc[1], n = c, c, cols[n-1], fc[n-1], 2
+			}
+		} else {
+			for i := range n {
+				pos[i] = (pos[i] - first) / span
+			}
+			g.T0, g.K, spread = first, 1/span, true
+		}
+	}
+	g.Unpremul, g.Space = 0, 0
+	if !css {
+		g.Unpremul = 1
+	}
+	if !css || space == style.SpaceSRGB && !exact {
+		skStops(g, pos[:n], cols[:n])
+	} else {
+		skSpaceStops(g, pos[:n], fc[:n], space, hue)
+	}
+	return first, last, spread
+}
+
+// SetStops fills in g's stage for colors cols, straight RGBA, at positions
+// pos, in order within [0, 1], as Skia's gradient shader does, its colors
+// interpolated unpremultiplied unless premul.
+func (g *Gradient) SetStops(pos []float32, cols []uint32, premul bool) {
+	g.Unpremul = 1
+	if premul {
+		g.Unpremul = 0
+	}
+	g.Opaque = 1
+	for _, c := range cols {
+		if c>>24 != 0xff {
+			g.Opaque = 0
+		}
+	}
+	g.T0, g.K = 0, 1
+	skStops(g, pos, cols)
+}
+
+// skStops fills in g's stage for colors cols at positions pos as Skia's
+// gradient shader does: a stop at 0 and at 1 added if there is none, the
+// positions pinned in order to [0, 1], and evenly spaced ones, within
+// 1/4096, as if they had none.
+func skStops(g *Gradient, pos []float32, cols []uint32) {
+	var c, in [MaxStops][4]float32
+	var t [MaxStops]float32
+	for i, v := range cols {
+		in[i] = skColor(v, g.Unpremul == 0)
+	}
+	g.Stage, g.N = skStages(pos, in[:len(cols)], c[:], t[:], g.Ts[:], g.F[:], g.B[:])
+}
+
+// skStages is skStops for colors cols as Skia takes them, into ts, f and
+// b, with c and t for scratch, each with room for two stops more than pos
+// has; it returns the stage and its N.
+func skStages(pos []float32, cols [][4]float32, c [][4]float32, t, ts []float32, f, b [][4]float32) (stage, N uint32) {
+	n := 0
+	if pos[0] != 0 {
+		c[0], n = cols[0], 1
+	}
+	for _, v := range cols {
+		c[n] = v
+		n++
+	}
+	if pos[len(pos)-1] != 1 {
+		c[n] = c[n-1]
+		n++
+	}
+	k, prev := 1, float32(0)
+	src := pos
+	if pos[0] == 0 {
+		src = pos[1:]
+	}
+	uniform, step := true, float32(1)
+	if len(src) > 0 {
+		step = src[0]
+	}
+	for ; k < n; k++ {
+		cur := float32(1)
+		if k-1 < len(src) {
+			cur = min(max(src[k-1], prev), 1)
+		}
+		uniform = uniform && abs32(step-(cur-prev)) <= 1.0/4096
+		t[k], prev = cur, cur
+	}
+	switch {
+	case uniform && n == 2:
+		stage, N = StageTwo, 2
+		for i := range 4 {
+			f[0][i], b[0][i] = c[1][i]-c[0][i], c[0][i]
+		}
+	case uniform:
+		stage, N = StageEven, uint32(n)
+		gaps := float32(n - 1)
+		for s := 0; s < n-1; s++ {
+			for i := range 4 {
+				v := (c[s+1][i] - c[s][i]) * gaps
+				f[s][i], b[s][i] = v, c[s][i]-v*float32(s)/gaps
+			}
+		}
+		f[n-1], b[n-1] = [4]float32{}, c[n-1]
+	default:
+		stage = StageAny
+		lo, hi := 0, n-1
+		if n > 2 {
+			if c[0] == c[1] {
+				lo = 1
+			}
+			if c[n-2] == c[n-1] {
+				hi = n - 2
+			}
+		}
+		m := 0
+		f[m], b[m] = [4]float32{}, c[lo]
+		m++
+		tl, cl := t[lo], c[lo]
+		for s := lo; s < hi; s++ {
+			tr, cr := t[s+1], c[s+1]
+			if tl < tr {
+				for i := range 4 {
+					v := (cr[i] - cl[i]) / (tr - tl)
+					f[m][i], b[m][i] = v, cl[i]-mul(v, tl)
+				}
+				ts[m] = tl
+				m++
+			}
+			tl, cl = tr, cr
+		}
+		ts[m] = tl
+		f[m], b[m] = [4]float32{}, cl
+		N = uint32(m + 1)
+	}
+	return stage, N
+}
+
+// skColor is color c, RGBA with red in the low byte, as Blink hands it to
+// Skia, premultiplied if premul.
+func skColor(c uint32, premul bool) [4]float32 {
+	a := float32(c>>24) / 255
+	var v [4]float32
+	for k := range 3 {
+		v[k] = float32(c>>(8*k)&0xff) / 255
+		if premul {
+			v[k] *= a
+		}
+	}
+	v[3] = a
+	return v
+}
+
+// radialExtent is a radial gradient's radii for center (cx, cy) in a w×h
+// tile.
+func radialExtent(img *style.Image, cx, cy, w, h float32) (float32, float32) {
+	if img.Extent == style.ExtentExplicit {
+		rx, ry := img.R[0], img.R[1]
+		if img.Pct&1 != 0 {
+			rx = rx * w / 100
+		}
+		if img.Pct&2 != 0 {
+			ry = ry * h / 100
+		}
+		return rx, ry
+	}
+	sx := [2]float32{abs32(cx), abs32(w - cx)}
+	sy := [2]float32{abs32(cy), abs32(h - cy)}
+	far := img.Extent == style.ExtentFarthestSide || img.Extent == style.ExtentFarthestCorner
+	pick := func(p [2]float32) float32 {
+		if far {
+			return max(p[0], p[1])
+		}
+		return min(p[0], p[1])
+	}
+	rx, ry := pick(sx), pick(sy)
+	corner := img.Extent == style.ExtentFarthestCorner || img.Extent == style.ExtentClosestCorner
+	if img.Ellipse == 0 {
+		if corner {
+			r := float32(math.Hypot(float64(rx), float64(ry)))
+			return r, r
+		}
+		r := min(rx, ry)
+		if far {
+			r = max(rx, ry)
+		}
+		return r, r
+	}
+	if corner {
+		return rx * math.Sqrt2, ry * math.Sqrt2
+	}
+	return rx, ry
+}

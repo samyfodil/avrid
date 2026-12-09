@@ -1,0 +1,44 @@
+InputEvent data,isComposing,inputType,dataTransfer,getTargetRanges,constructor 1
+made d insertText true  0 true true
+plain  "" false  false false false
+t keydown Backspace
+t beforeinput InputEvent deleteContentBackward null true true true false  0 "" true
+t keydown a
+t beforeinput InputEvent insertText "a" true true true false  0 "" true
+t input InputEvent insertText "a" false true true false  0 "a" true
+t keydown Enter
+t beforeinput InputEvent insertLineBreak null true true true false  0 "a" true
+t input InputEvent insertLineBreak null false true true false  0 "a\n" true
+t keydown b
+t beforeinput InputEvent insertText "b" true true true false  0 "a\n" true
+t input InputEvent insertText "b" false true true false  0 "a\nb" true
+t keydown Backspace
+t beforeinput InputEvent deleteContentBackward null true true true false  0 "a\nb" true
+t input InputEvent deleteContentBackward null false true true false  0 "a\n" true
+t keydown Home
+t keydown Delete
+t beforeinput InputEvent deleteContentForward null true true true false  0 "a\n" true
+t keydown a
+t beforeinput InputEvent insertText "a" true true true false  0 "a\n" true
+canceled
+t keydown Backspace
+t beforeinput InputEvent deleteContentBackward null true true true false  0 "a\n" true
+t input InputEvent deleteContentBackward null false true true false  0 "a" true
+t change "a"
+i keydown a
+i beforeinput InputEvent insertText "a" true true true false  0 "" true
+i input InputEvent insertText "a" false true true false  0 "a" true
+i keydown Enter
+i beforeinput InputEvent insertLineBreak null true true true false  0 "a" true
+i change "a"
+i keydown Delete
+i beforeinput InputEvent deleteContentForward null true true true false  0 "a" true
+fi keydown b
+fi beforeinput InputEvent insertText "b" true true true false  0 "" true
+fi input InputEvent insertText "b" false true true false  0 "b" true
+fi keydown Enter
+fi beforeinput InputEvent insertLineBreak null true true true false  0 "b" true
+fi change "b"
+submit
+r keydown a
+r keydown Backspace

@@ -1,0 +1,115 @@
+function function [object CookieStore] [object CookieStore]
+proto delete,get,getAll,set,constructor,onchange true
+event proto changed,deleted,constructor true
+descriptor true function undefined true true true
+lengths 0 0 1 1 1
+new threw TypeError: Failed to construct 'CookieStore': Illegal constructor
+event [object CookieChangeEvent] false false false [{"name":"n","value":"v"}] [{"name":"d"}] true true
+event empty [] []
+event none threw TypeError: Failed to construct 'CookieChangeEvent': 1 argument required, but only 0 present.
+order event,resolved undefined
+set a 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"a","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+get a {"domain":null,"expires":null,"name":"a","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"}
+get obj {"domain":null,"expires":null,"name":"a","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"}
+get missing null
+keys domain,expires,name,partitioned,path,sameSite,secure,value
+document.cookie 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"b","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"2"} deleted 
+  change true false false true true true changed {"domain":null,"expires":"60min","name":"c","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"3"} deleted 
+same again no events
+getAll {"domain":null,"expires":null,"name":"a","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"b","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"2"} {"domain":null,"expires":"60min","name":"c","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"3"}
+getAll name {"domain":null,"expires":null,"name":"b","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"2"}
+getAll obj {"domain":null,"expires":"60min","name":"c","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"3"}
+getAll empty 3
+getAll url 3
+getAll relative 3
+getAll other url threw TypeError: Failed to execute 'getAll' on 'CookieStore': URL must match the document URL
+get none threw TypeError: Failed to execute 'get' on 'CookieStore': CookieStoreGetOptions must not be empty
+get empty threw TypeError: Failed to execute 'get' on 'CookieStore': CookieStoreGetOptions must not be empty
+get url {"domain":null,"expires":null,"name":"a","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"}
+set opts undefined
+set strict undefined
+set none undefined
+set path undefined
+set path empty undefined
+set domain undefined
+set partitioned undefined
+set expires string undefined
+set expires null undefined
+set maxAge undefined
+set empty value undefined
+set empty name undefined
+set space undefined
+set path space undefined
+sets 
+  change true false false true true true changed {"domain":null,"expires":"60min","name":"d","partitioned":false,"path":"/","sameSite":"lax","secure":true,"value":"4"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"s","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"nn","partitioned":false,"path":"/","sameSite":"none","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"pe","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"dm","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"pt","partitioned":true,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"en","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"ma","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"ev","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":""} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"nameless"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"sp","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"a b"} deleted 
+doc cookie a=1; b=2; c=3; d=4; s=1; nn=1; pe=1; dm=1; pt=1; en=1; ma=1; ev=; nameless; sp=a b
+getAll all {"domain":null,"expires":null,"name":"a","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"b","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"2"} {"domain":null,"expires":"60min","name":"c","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"3"} {"domain":null,"expires":"60min","name":"d","partitioned":false,"path":"/","sameSite":"lax","secure":true,"value":"4"} {"domain":null,"expires":null,"name":"s","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"nn","partitioned":false,"path":"/","sameSite":"none","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"pe","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"dm","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"pt","partitioned":true,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"en","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"ma","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} {"domain":null,"expires":null,"name":"ev","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":""} {"domain":null,"expires":null,"name":"","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"nameless"} {"domain":null,"expires":null,"name":"sp","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"a b"}
+delete undefined
+delete obj undefined
+delete strict undefined
+delete domain undefined
+delete partitioned undefined
+delete missing undefined
+deletes 
+  change true false false true true true changed  deleted {"domain":null,"name":"a","partitioned":false,"path":"/","sameSite":"strict","secure":true}
+  change true false false true true true changed  deleted {"domain":null,"name":"b","partitioned":false,"path":"/","secure":false}
+  change true false false true true true changed  deleted {"domain":null,"name":"s","partitioned":false,"path":"/","sameSite":"strict","secure":true}
+  change true false false true true true changed  deleted {"domain":null,"name":"dm","partitioned":false,"path":"/","sameSite":"strict","secure":true}
+  change true false false true true true changed  deleted {"domain":null,"name":"c","partitioned":false,"path":"/","secure":false}
+partitioned left {"domain":null,"expires":null,"name":"pt","partitioned":true,"path":"/","sameSite":"strict","secure":true,"value":"1"}
+delete partitioned true undefined
+delete partitioned true 
+  change true false false true true true changed  deleted {"domain":null,"name":"pt","partitioned":true,"path":"/","sameSite":"strict","secure":true}
+set no args threw TypeError: Failed to execute 'set' on 'CookieStore': 1 argument required, but only 0 present.
+set one threw TypeError: Failed to execute 'set' on 'CookieStore': The provided value is not of type 'CookieInit'.
+set no name or value threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie name and value both cannot be empty
+set eq name threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie name cannot contain '='
+set eq value nameless threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie value cannot contain '=' if the name is empty
+set semicolon threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set control threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set lead space threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set trail space threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set big threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set hidden prefix threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set host prefix undefined
+set host domain threw TypeError: Failed to execute 'set' on 'CookieStore': Cookies with "__Host-" prefix cannot have a domain
+set host path threw TypeError: Failed to execute 'set' on 'CookieStore': Cookies with "__Host-" prefix cannot have a non-"/" path
+set secure prefix undefined
+set other domain threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie domain must domain-match current host
+set empty domain threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie domain must domain-match current host
+set dot domain threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie domain cannot start with "."
+set relative path threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie path must start with "/"
+set path semicolon threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set long path threw TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+set bogus samesite threw TypeError: Failed to execute 'set' on 'CookieStore': Failed to read the 'sameSite' property from 'CookieInit': The provided value 'bogus' is not a valid enum value of type CookieSameSite.
+set no name threw TypeError: Failed to execute 'set' on 'CookieStore': Failed to read the 'name' property from 'CookieInit': Required member is undefined.
+set no value threw TypeError: Failed to execute 'set' on 'CookieStore': Failed to read the 'value' property from 'CookieInit': Required member is undefined.
+set nan expires threw TypeError: Failed to execute 'set' on 'CookieStore': Failed to read the 'expires' property from 'CookieInit': The provided double value is non-finite.
+set string threw TypeError: Failed to execute 'set' on 'CookieStore': The provided value is not of type 'CookieInit'.
+delete no args threw TypeError: Failed to execute 'delete' on 'CookieStore': 1 argument required, but only 0 present.
+delete other domain threw TypeError: Failed to execute 'delete' on 'CookieStore': Cookie domain must domain-match current host
+delete relative path threw TypeError: Failed to execute 'delete' on 'CookieStore': Cookie path must start with "/"
+delete host domain threw TypeError: Failed to execute 'delete' on 'CookieStore': Cookies with "__Host-" prefix cannot have a domain
+cleared 
+doc cookie cleared 
+same: set undefined | set none undefined | getAll sames,samen | get {"domain":null,"expires":null,"name":"samen","partitioned":false,"path":"/","sameSite":"none","secure":true,"value":"1"} | delete undefined | document.cookie samen=1; samed=1
+cross: set UnknownError: Failed to execute 'set' on 'CookieStore': An unknown error occurred while writing the cookie. | set none undefined | getAll crossn | get {"domain":null,"expires":null,"name":"crossn","partitioned":false,"path":"/","sameSite":"none","secure":true,"value":"1"} | delete UnknownError: Failed to execute 'delete' on 'CookieStore': An unknown error occurred while writing the cookie. | document.cookie crossn=1
+sandboxed: set SecurityError: Failed to execute 'set' on 'CookieStore': Access to the CookieStore API is denied in this context. | set none SecurityError: Failed to execute 'set' on 'CookieStore': Access to the CookieStore API is denied in this context. | getAll SecurityError: Failed to execute 'getAll' on 'CookieStore': Access to the CookieStore API is denied in this context. | get SecurityError: Failed to execute 'get' on 'CookieStore': Access to the CookieStore API is denied in this context. | delete SecurityError: Failed to execute 'delete' on 'CookieStore': Access to the CookieStore API is denied in this context. | document.cookie SecurityError: Failed to set the 'cookie' property on 'Document': The document is sandboxed and lacks the 'allow-same-origin' flag.
+frames 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"sames","partitioned":false,"path":"/","sameSite":"strict","secure":true,"value":"1"} deleted 
+  change true false false true true true changed {"domain":null,"expires":null,"name":"samen","partitioned":false,"path":"/","sameSite":"none","secure":true,"value":"1"} deleted 
+  change true false false true true true changed  deleted {"domain":null,"name":"sames","partitioned":false,"path":"/","sameSite":"strict","secure":true}
+  change true false false true true true changed {"domain":null,"expires":null,"name":"samed","partitioned":false,"path":"/","sameSite":"lax","secure":false,"value":"1"} deleted 
+done

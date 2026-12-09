@@ -1,0 +1,406 @@
+package browser
+
+import (
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptrace"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/samyfodil/avrid/brotli"
+	"github.com/samyfodil/avrid/cookies"
+	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/zstd"
+)
+
+// Request is a resource the browser fetches: its URL, what it is for, a
+// page to go to as page.KindDocument, and the URL of the page that asks
+// for it, which its Referer comes from, if any, none for a page the user
+// asked for in the browser itself. Header holds the headers a script set
+// on its request, sent in place of the browser's own. Method is GET if
+// empty; Body is what the request sends.
+type Request struct {
+	URL  string
+	Kind page.Kind
+	// Dest and Mode are the request's destination and mode, as the Fetch
+	// standard names them; if empty, those of Kind, a document's those of
+	// a top-level navigation.
+	Dest, Mode string
+	// User is set for a navigation the user asked for: in the browser, or
+	// on a page while it had their transient activation.
+	User     bool
+	Referrer string
+	Header   http.Header
+	Method   string
+	Body     []byte
+	// Credentials is the request's credentials mode, whether it sends and
+	// takes cookies: omit, same-origin or include; "" for its mode's,
+	// same-origin for cors and same-origin, else include.
+	Credentials string
+	// Isolation is that of the document the request is for, or for a
+	// frame's document, of the one whose frame it is; if empty, that of a
+	// top-level document at Referrer.
+	Isolation js.Isolation
+	// Reply, if set, takes the response's status, headers and URL, and
+	// has Fetch return the body a server answers with an error status
+	// rather than fail, as it does for a document that has one; a Fetch
+	// that leaves it alone answered 200 from URL.
+	Reply *Reply
+	// Timing, if set, takes how the fetch went, as much of it as the
+	// document asking for it may see, for one that got a response; a
+	// navigation's that began before it was fetched has Start set.
+	Timing *page.Timing
+}
+
+// Reply is what came back for a Request besides its body.
+type Reply struct {
+	Status int
+	Header http.Header
+	// URL is where the response came from, after redirects.
+	URL string
+}
+
+// accept is the Accept header for each kind of request: Chrome's, less
+// AVIF, which avrid does not decode and servers that see it offered send.
+var accept = [...]string{
+	page.KindOther:      "*/*",
+	page.KindDocument:   "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+	page.KindImage:      "image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+	page.KindStyle:      "text/css,*/*;q=0.1",
+	page.KindFont:       "*/*",
+	page.KindScript:     "*/*",
+	page.KindModule:     "*/*",
+	page.KindJSONModule: "application/json,*/*;q=0.5",
+	page.KindCSSModule:  "text/css,*/*;q=0.1",
+}
+
+// fetchDest and fetchMode are the destination and mode of each kind of
+// request, as Sec-Fetch-Dest and Sec-Fetch-Mode give them.
+var (
+	fetchDest = [...]string{page.KindOther: "empty", page.KindDocument: "document", page.KindImage: "image",
+		page.KindStyle: "style", page.KindFont: "font", page.KindScript: "script", page.KindModule: "script", page.KindJSONModule: "json",
+		page.KindCSSModule: "style"}
+	fetchMode = [...]string{page.KindOther: "cors", page.KindDocument: "navigate", page.KindImage: "no-cors",
+		page.KindStyle: "no-cors", page.KindFont: "cors", page.KindScript: "no-cors", page.KindModule: "cors", page.KindJSONModule: "cors",
+		page.KindCSSModule: "cors"}
+)
+
+// acceptEncoding is the content codings the browser decodes, as Chrome
+// offers them.
+const acceptEncoding = "gzip, deflate, br, zstd"
+
+// zstdWindow is the largest window a zstd response may have, as RFC 9659
+// asks of HTTP's zstd and Chrome holds to.
+const zstdWindow = 8 << 20
+
+// network is how the browser fetches over the network.
+type network struct {
+	client *http.Client
+	// streams sends the requests whose bodies are read as they come, for
+	// as long as they come.
+	streams    *http.Client
+	jar        *cookies.Jar
+	ua, langs  string
+	hints      *clientHints
+	maxDecoded int
+}
+
+// fetch loads the resource r asks for: a file: URL from disk, http and
+// https over the network, with the headers Chrome sends.
+func (n *network) fetch(r *Request) ([]byte, error) {
+	p, err := url.Parse(r.URL)
+	if err != nil {
+		return nil, err
+	}
+	switch p.Scheme {
+	case "file":
+		return os.ReadFile(filepath.FromSlash(p.Path))
+	case "http", "https":
+		resp, body, err := n.do(r, p)
+		if err != nil {
+			return nil, err
+		}
+		if r.Reply != nil {
+			*r.Reply = Reply{Status: resp.StatusCode, Header: resp.Header, URL: resp.Request.URL.String()}
+			if r.Kind != page.KindDocument {
+				return body, nil
+			}
+		}
+		// A page the server answers with an error status shows what it
+		// sends, as Chrome does: a 404 page, or a 429's CAPTCHA.
+		if resp.StatusCode/100 != 2 && (r.Kind != page.KindDocument || len(body) == 0) {
+			return nil, fmt.Errorf("%s: %s", r.URL, resp.Status)
+		}
+		if ct := resp.Header.Get("Content-Type"); !js.ModuleMIME(r.Kind, ct) {
+			return nil, fmt.Errorf("%s: a module of MIME type %q", r.URL, ct)
+		}
+		return body, nil
+	}
+	return nil, errors.New("cannot load " + r.URL)
+}
+
+// do sends r, to p, and reads its response's body, decoded. A top-level
+// page whose response asks for client hints the request did not send, in
+// Critical-CH, is asked for again with them, once, as in Chrome.
+func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
+	if unsafePort(p) {
+		return nil, nil, errUnsafePort
+	}
+	f := newFlight(r, p)
+	if r.Timing != nil {
+		f.clock = newClock(r.Timing.Start)
+	}
+	for try := 0; ; try++ {
+		req, sent, err := n.request(f, p)
+		if err != nil {
+			return nil, nil, err
+		}
+		resp, err := n.client.Do(req)
+		if err != nil {
+			return nil, nil, err
+		}
+		n.takeCookies(f, resp)
+		if topLevel(r) && n.hints.accept(resp.Request.URL, resp.Header, sent) && try == 0 {
+			resp.Body.Close()
+			if f.clock != nil {
+				f.clock.again(false)
+			}
+			continue
+		}
+		body, encoded, err := n.read(resp)
+		resp.Body.Close()
+		if err == nil && f.clock != nil {
+			*r.Timing = f.clock.done(f, resp, encoded, len(body))
+		}
+		return resp, body, err
+	}
+}
+
+// request is the HTTP request the flight makes to p, with the client
+// hints it sends.
+func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error) {
+	r := f.r
+	method := r.Method
+	if method == "" {
+		method = http.MethodGet
+	}
+	var body io.Reader
+	if len(r.Body) > 0 {
+		body = bytes.NewReader(r.Body)
+	}
+	req, err := http.NewRequest(method, r.URL, body)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx := context.WithValue(context.Background(), requestKey{}, f)
+	if f.clock != nil {
+		ctx = httptrace.WithClientTrace(ctx, f.clock.trace())
+	}
+	req = req.WithContext(ctx)
+	h := req.Header
+	d, m := dest(r), mode(r)
+	sent := n.hints.add(h, p, r.Referrer, topLevel(r))
+	if m == "navigate" {
+		h.Set("Upgrade-Insecure-Requests", "1")
+	}
+	h.Set("User-Agent", n.ua)
+	a := accept[page.KindOther]
+	if int(r.Kind) < len(accept) {
+		a = accept[r.Kind]
+	}
+	h.Set("Accept", a)
+	// Elements that fetch with CORS name their origin even to their own,
+	// as Blink has them; fetch and XMLHttpRequest only to another.
+	if o := originOf(r.Referrer); o != "" && (method != http.MethodGet && method != http.MethodHead ||
+		m == "cors" && (d != "empty" || o != p.Scheme+"://"+p.Host)) {
+		h.Set("Origin", o)
+	}
+	secFetch(h, r, p, fetchSite(r.Referrer, p))
+	if ref := referrer(r.Referrer, p); ref != "" {
+		h.Set("Referer", ref)
+	}
+	h.Set("Accept-Encoding", acceptEncoding)
+	h.Set("Accept-Language", n.langs)
+	for k, vs := range r.Header {
+		h[k] = vs
+	}
+	n.sendCookies(f, req)
+	return req, sent, nil
+}
+
+// requestKey keys the flight an HTTP request is made for in its context.
+type requestKey struct{}
+
+// dest is r's destination.
+func dest(r *Request) string {
+	if r.Dest != "" {
+		return r.Dest
+	}
+	if int(r.Kind) < len(fetchDest) {
+		return fetchDest[r.Kind]
+	}
+	return fetchDest[page.KindOther]
+}
+
+// mode is r's mode.
+func mode(r *Request) string {
+	if r.Mode != "" {
+		return r.Mode
+	}
+	if int(r.Kind) < len(fetchMode) {
+		return fetchMode[r.Kind]
+	}
+	return fetchMode[page.KindOther]
+}
+
+// topLevel reports whether r is for a page in a tab of its own.
+func topLevel(r *Request) bool { return r.Kind == page.KindDocument && dest(r) == "document" }
+
+// secFetch sets the Fetch metadata headers of request r to u in h, whose
+// Sec-Fetch-Site is site: none if u is not potentially trustworthy.
+func secFetch(h http.Header, r *Request, u *url.URL, site string) {
+	for _, k := range [...]string{"Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-User", "Sec-Fetch-Dest"} {
+		delete(h, k)
+	}
+	if !trustworthy(u) {
+		return
+	}
+	m := mode(r)
+	h.Set("Sec-Fetch-Site", site)
+	h.Set("Sec-Fetch-Mode", m)
+	if m == "navigate" && r.User {
+		h.Set("Sec-Fetch-User", "?1")
+	}
+	h.Set("Sec-Fetch-Dest", dest(r))
+}
+
+// redirect updates the headers of a request redirected to req, after
+// those in via, as Chrome does, having kept the cookies the redirect
+// set: Sec-Fetch-Site the least related of the sites the request went
+// to, the client hints the new URL gets and the cookies it is sent.
+func (n *network) redirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 20 {
+		return errors.New("stopped after 20 redirects")
+	}
+	if unsafePort(req.URL) {
+		return errUnsafePort
+	}
+	f, ok := req.Context().Value(requestKey{}).(*flight)
+	if !ok {
+		return nil
+	}
+	r := f.r
+	if req.Response != nil {
+		n.takeCookies(f, req.Response)
+	}
+	if webOrigin(req.URL) != f.initiator {
+		f.crossed = true
+	}
+	if f.clock != nil {
+		f.clock.again(true)
+	}
+	n.sendCookies(f, req)
+	h := req.Header
+	for k := range h {
+		if strings.HasPrefix(strings.ToLower(k), "sec-ch-") {
+			delete(h, k)
+		}
+	}
+	n.hints.add(h, req.URL, r.Referrer, topLevel(r))
+	site := fetchSite(r.Referrer, req.URL)
+	for _, v := range via {
+		site = widerSite(site, fetchSite(r.Referrer, v.URL))
+	}
+	secFetch(h, r, req.URL, site)
+	return nil
+}
+
+// referrer is the Referer a request to `to` from the page at from
+// carries, by the default policy, strict-origin-when-cross-origin: the
+// page's URL to its own origin, its origin elsewhere, and nothing from
+// https to http or from a page not on the web.
+func referrer(from string, to *url.URL) string {
+	if from == "" {
+		return ""
+	}
+	f, err := url.Parse(from)
+	if err != nil || f.Scheme != "http" && f.Scheme != "https" || f.Scheme == "https" && to.Scheme != "https" {
+		return ""
+	}
+	if f.Scheme == to.Scheme && f.Host == to.Host {
+		f.User, f.Fragment, f.RawFragment = nil, "", ""
+		return f.String()
+	}
+	return f.Scheme + "://" + f.Host + "/"
+}
+
+// originOf is the origin of the page at from, which a request other than
+// GET or HEAD it sends names in Origin: none for a page not over http.
+func originOf(from string) string {
+	f, err := url.Parse(from)
+	if err != nil || f.Scheme != "http" && f.Scheme != "https" {
+		return ""
+	}
+	return f.Scheme + "://" + f.Host
+}
+
+// newNetwork is the network whose fetch is the browser's Fetch without
+// Options.Fetch.
+func newNetwork(opt *Options, jar *cookies.Jar) *network {
+	n := &network{jar: jar, ua: opt.UserAgent, langs: js.AcceptLanguage(js.Languages()), hints: &clientHints{dark: opt.Dark}, maxDecoded: 1 << 30}
+	if n.ua == "" {
+		n.ua = js.UserAgent
+	}
+	n.client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: n.redirect}
+	n.streams = &http.Client{CheckRedirect: n.redirect}
+	return n
+}
+
+// read reads resp's body, undoing the content codings it names, and
+// how many bytes it was before.
+func (n *network) read(resp *http.Response) ([]byte, int, error) {
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || len(body) == 0 {
+		return body, len(body), err
+	}
+	encoded := len(body)
+	codings := headerTokens(resp.Header.Values("Content-Encoding"))
+	for i := len(codings) - 1; i >= 0; i-- {
+		switch codings[i] {
+		case "gzip", "x-gzip":
+			var z *gzip.Reader
+			if z, err = gzip.NewReader(bytes.NewReader(body)); err == nil {
+				body, err = io.ReadAll(io.LimitReader(z, int64(n.maxDecoded)))
+			}
+		case "deflate":
+			// Deflate is zlib's format, though some servers send it raw.
+			z, zerr := zlib.NewReader(bytes.NewReader(body))
+			if zerr != nil {
+				z = flate.NewReader(bytes.NewReader(body))
+			}
+			body, err = io.ReadAll(io.LimitReader(z, int64(n.maxDecoded)))
+		case "br":
+			body, err = brotli.DecodeAll(body, n.maxDecoded)
+		case "zstd":
+			body, err = zstd.DecodeAll(body, n.maxDecoded, zstdWindow)
+		case "identity":
+		default:
+			err = errors.New("unknown content coding")
+		}
+		if err != nil {
+			return nil, encoded, fmt.Errorf("%s: %s: %w", resp.Request.URL, codings[i], err)
+		}
+	}
+	return body, encoded, nil
+}

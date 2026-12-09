@@ -1,0 +1,44 @@
+<!doctype html><meta charset=utf-8>
+<input type=file id=up multiple><input type=file id=one>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const t = (name, fn) => { try { log.push(name + ': ' + fn()); } catch (e) { log.push(name + ' threw ' + e.name + ': ' + e.message); } };
+const dt = new DataTransfer();
+const a = new File(['aaa'], 'a.txt', { type: 'text/plain' }), b = new File(['bb'], 'b.bin');
+t('items same', () => dt.items === dt.items);
+t('files same', () => dt.files === dt.files);
+t('empty', () => [dt.items.length, dt.files.length, dt.types.join()].join(' '));
+let it;
+t('add file', () => { it = dt.items.add(a); return [it instanceof DataTransferItem, it.kind, it.type, it.getAsFile() === a, dt.items[0] === it].join(' '); });
+t('add string', () => { const s = dt.items.add('hello', 'Text/Plain'); return [s.kind, s.type, dt.getData('text/plain'), dt.items.length].join(' '); });
+t('add string again', () => dt.items.add('x', 'text/plain'));
+t('add string no type', () => dt.items.add('x'));
+t('add bad', () => dt.items.add(5, 'a/b') && dt.getData('a/b'));
+t('add file b', () => { const x = dt.items.add(b); return x.type + '|' + dt.items.length; });
+t('types', () => dt.types.join());
+t('files', () => [...dt.files].map(f => f.name).join() + ' ' + (dt.files[0] === a) + ' ' + (dt.files instanceof FileList));
+t('items', () => [...dt.items].map(i => i.kind + ':' + i.type).join());
+t('item idx', () => [0, 1, 2, 3].map(i => dt.items[i] && dt.items[i].kind).join());
+t('getAsString on file', () => dt.items[0].getAsString(s => log.push('cb ' + s)));
+t('getAsString', () => { dt.items[1].getAsString(s => log.push('async ' + s)); return 'called'; });
+t('item proto', () => Object.getOwnPropertyNames(DataTransferItem.prototype).join());
+t('list proto', () => Object.getOwnPropertyNames(DataTransferItemList.prototype).join());
+t('clearData', () => { dt.clearData(); return dt.types.join() + ' ' + dt.items.length + ' ' + dt.files.length; });
+t('setData after', () => { dt.setData('text/html', '<b>'); return dt.types.join() + ' ' + dt.items.length; });
+t('remove 0', () => { dt.items.remove(0); return dt.types.join() + ' ' + dt.items.length + ' ' + [...dt.files].map(f => f.name).join(); });
+t('remove bad', () => { dt.items.remove(9); return dt.items.length; });
+t('remove neg', () => { dt.items.remove(-1); return dt.items.length; });
+t('stale item', () => [it.kind, it.type, it.getAsFile()].join(' '));
+const dt2 = new DataTransfer();
+dt2.items.add(a); dt2.items.add(b);
+const up = document.getElementById('up'), one = document.getElementById('one');
+t('set files', () => { up.files = dt2.files; return up.files.length + ' ' + (up.files === dt2.files) + ' ' + (up.files[0] === a) + ' ' + up.value; });
+t('set one', () => { one.files = dt2.files; return one.files.length + ' ' + one.value; });
+t('set null', () => { up.files = null; return up.files.length; });
+t('items clear', () => { dt2.items.clear(); return dt2.items.length + ' ' + dt2.files.length + ' ' + up.files.length; });
+t('ctor arg', () => new DataTransfer(1).items.length);
+t('effects', () => [dt.dropEffect, dt.effectAllowed].join());
+dt.dropEffect = 'copy'; dt.effectAllowed = 'move';
+t('effects set', () => [dt.dropEffect, dt.effectAllowed].join());
+</script>

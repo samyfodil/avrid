@@ -1,0 +1,12 @@
+<!doctype html><body style="margin:0"><div style="position:absolute;left:0;top:0;width:520px;height:280px;background:repeating-linear-gradient(45deg,#c33 0px,#c33 10px,#fff 10px,#fff 20px,#36c 20px,#36c 30px)"></div>
+<svg width="0" height="0" style="position:absolute"><defs>
+<filter id="b"><feGaussianBlur stdDeviation="5"/></filter>
+<filter id="g"><feColorMatrix type="saturate" values="0"/></filter>
+<filter id="m" x="0" y="0" width="1" height="1"><feMorphology operator="dilate" radius="3"/></filter>
+</defs></svg>
+<div style="position:absolute;left:20px;top:20px;width:150px;height:100px;backdrop-filter:url(#b);border:2px solid #000"></div>
+<div style="position:absolute;left:200px;top:20px;width:150px;height:100px;backdrop-filter:url(#g) blur(2px);border-radius:20px"></div>
+<div style="position:absolute;left:20px;top:150px;width:150px;height:100px;backdrop-filter:url(#m)"></div>
+<div style="position:absolute;left:220px;top:150px;width:150px;height:100px;backdrop-filter:url(#b);transform:rotate(15deg)"></div>
+<div style="position:absolute;left:400px;top:150px;width:100px;height:80px;backdrop-filter:url(#missing) grayscale(1)"></div>
+</body>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<title>Counter styles</title>
+<style>
+@counter-style thumbs { system: cyclic; symbols: "*" "+"; suffix: " " }
+@counter-style binary { system: numeric; symbols: "0" "1"; prefix: "["; suffix: "] " }
+@counter-style xyz { system: alphabetic; symbols: x y z }
+@counter-style hashes { system: symbolic; symbols: "*" "#"; suffix: " " }
+@counter-style roman5 { system: additive; additive-symbols: 10 X, 5 V, 1 I; suffix: ": " }
+@counter-style abc { system: fixed 3; symbols: A B C; fallback: lower-roman }
+@counter-style padded { system: extends decimal; pad: 3 "0"; negative: "(" ")" }
+@counter-style ranged { system: extends binary; range: 2 3, 6 infinite; suffix: "> " }
+@counter-style braces { system: extends lower-alpha; prefix: "{"; suffix: "} " }
+@counter-style angle { system: extends lower-roman; prefix: "<"; suffix: "> " }
+@counter-style ab { system: fixed; symbols: a b; suffix: ") "; fallback: angle }
+@counter-style tilde { system: numeric; symbols: "0" "1" "2" "3" "4" "5" "6" "7" "8" "9"; pad: 4 "_"; negative: "~" }
+@counter-style zero { system: additive; additive-symbols: 5 V, 1 I, 0 Z; negative: "-(" ")" }
+@counter-style short { system: extends lower-alpha; fallback: upper-roman; range: 1 3 }
+@counter-style bad1 { system: alphabetic; symbols: x }
+@counter-style bad2 { system: additive; additive-symbols: 1 a, 5 b }
+@counter-style bad3 { system: extends decimal; symbols: a b }
+@counter-style decimal { system: cyclic; symbols: Q }
+@counter-style lower-roman { system: cyclic; symbols: R; suffix: "! " }
+@counter-style loop1 { system: extends loop2 }
+@counter-style loop2 { system: extends loop1; prefix: "c" }
+@counter-style stars { system: symbolic; symbols: "*" }
+ol { margin: 0 0 2px 60px }
+.l { display: inline-block; vertical-align: top; width: 200px }
+h3 { counter-increment: sec; counter-reset: sub; font-size: 16px; margin: 2px }
+h3::before { content: counter(sec, lower-roman) " " counter(sec, stars) " " counter(sec, padded) ". " }
+p { counter-increment: sub; margin: 2px 20px }
+p::before { content: counters(sec, "-", decimal-leading-zero) "/" counter(sub, upper-roman) " " counter(sub, unknown) " " counter(sub, thumbs) " " }
+.n li::marker { content: counters(list-item, ".", roman5) " " }
+</style>
+<div class=l>
+<ol style="list-style: thumbs"><li>a<li>b<li>c</ol>
+<ol style="list-style: binary"><li>a<li>b<li>c<li>d</ol>
+<ol style="list-style: xyz"><li>a<li>b<li>c<li>d</ol>
+<ol style="list-style: hashes" start=0><li>a<li>b<li>c<li>d</ol>
+<ol style="list-style: roman5" start=13><li>a<li>b</ol>
+<ol style="list-style: abc"><li>a<li>b<li>c<li>d<li>e<li>f</ol>
+<ol style="list-style: padded" start=-2><li>a<li>b<li>c<li>d</ol>
+</div><div class=l>
+<ol style="list-style: ab"><li>a<li>b<li>c<li>d</ol>
+<ol style="list-style: tilde" start=-12><li>a<li>b</ol>
+<ol style="list-style: zero" start=-1><li>a<li>b<li>c</ol>
+<ol style="list-style: short" start=2><li>a<li>b<li>c</ol>
+<ol style="list-style: bad1"><li>a</ol><ol style="list-style: bad2"><li>a</ol><ol style="list-style: bad3"><li>a</ol>
+<ol><li>decimal</ol><ol type=i><li>roman<li>roman</ol><ol style="list-style: lower-roman"><li>roman</ol>
+<ol style="list-style: loop1"><li>c</ol><ol style="list-style: loop2"><li>c</ol>
+<ol style="list-style: decimal-leading-zero" start=8><li>a<li>b<li>c</ol>
+<ol style="list-style: lower-greek" start=23><li>a<li>b</ol>
+<ol style="list-style: upper-roman" start=3998><li>a<li>b<li>c</ol>
+</div><div class=l>
+<h3>One</h3><p>a</p><p>b</p><h3>Two</h3><p>c</p><h3>Three</h3>
+<ol style="list-style: ranged"><li>a<li>b<li>c<li>d<li>e<li>f</ol>
+<ol style="list-style: braces"><li>a<li>b</ol>
+<ol class=n start=7><li>a</ol>
+<ol style="list-style: lower-alpha" start=702><li>a<li>b</ol>
+<ol style="list-style: upper-latin" start=-1><li>a<li>b</ol>
+<ol style="list-style: no-such-style"><li>a</ol>
+</div>

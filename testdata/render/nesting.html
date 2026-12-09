@@ -1,0 +1,22 @@
+<!doctype html><style>body{margin:8px;font:16px sans-serif}
+.a{color:red;& .b{background:blue;height:20px} .c &{background:yellow} > .d{height:10px;background:green}
+ @media (min-width:100px){ background:#eee; .e{height:15px;background:purple} }
+ color:navy;
+ &.f{border:3px solid orange}
+ div&{padding:2px}
+ + .g{height:12px;background:teal}
+ ~ .h{height:8px;background:olive}
+ .x, .y{ &:not(.z){height:6px;background:pink} }
+}
+ul, ol { & li { color:green } }
+&.root-like{}
+.k{ @supports (display:grid){ height:14px; background:coral } @layer L { height:30px } }
+.m { color: red; .n { color: blue; & + & { margin-left: 30px } } }
+</style>
+<div class=a>t<div class=b></div><div class=d></div><div class=e></div></div>
+<div class=g></div><div class=h></div>
+<div class="a f">ff<div class=x></div><div class="y z"></div><div class=y></div></div>
+<div class=c><div class=a>yy</div></div>
+<ul><li>one</li></ul><ol><li>two</li></ol>
+<div class=k>k</div>
+<div class=m><span class=n>n1</span><span class=n>n2</span></div>

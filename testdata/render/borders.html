@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<title>Borders</title>
+<style>
+body { font: 13px sans-serif }
+.row { display: flow-root; margin-bottom: 8px }
+.b { float: left; width: 90px; height: 40px; margin: 0 8px 0 0; padding: 4px }
+</style>
+<body>
+<div class="row">
+<div class="b" style="border: 1px dashed #333">1px dashed</div>
+<div class="b" style="border: 4px dashed #c33">4px dashed</div>
+<div class="b" style="border: 1px dotted #333">1px dotted</div>
+<div class="b" style="border: 2px dotted #36c">2px dotted</div>
+<div class="b" style="border: 5px dotted #393">5px dotted</div>
+</div>
+<div class="row">
+<div class="b" style="border: 3px double #333">3px double</div>
+<div class="b" style="border: 7px double #c63">7px double</div>
+<div class="b" style="border: 6px groove #999">6px groove</div>
+<div class="b" style="border: 6px ridge #999">6px ridge</div>
+<div class="b" style="border-width: 4px; border-style: solid dashed dotted double; border-color: #c33 #393 #36c #c6c">mixed</div>
+</div>
+<div class="row">
+<div class="b" style="border-radius: 8px; background: #fd8">radius 8</div>
+<div class="b" style="border: 2px solid #36c; border-radius: 12px">2px, radius 12</div>
+<div class="b" style="border: 4px solid #393; border-radius: 0 20px; background: #dfd">0 20px</div>
+<div class="b" style="border: 3px solid; border-color: #c33 #393 #36c #c6c; border-radius: 16px">four colors</div>
+<div class="b" style="width: 40px; border: 3px solid #c33; border-radius: 50%; background: #fee">50%</div>
+</div>
+<div class="row">
+<div class="b" style="border-radius: 30px / 12px; background: #8cf">30px / 12px</div>
+<div class="b" style="border: 6px groove #c90; border-radius: 14px">groove</div>
+<div class="b" style="border: 6px double #369; border-radius: 14px">double</div>
+<div class="b" style="border: 4px inset #888; border-radius: 10px; background: #eee">inset</div>
+<div class="b" style="border-radius: 999px; background: rgba(200, 0, 100, .4)">pill</div>
+</div>
+<p>Inline <span style="background: #fd8; border-radius: 6px; padding: 1px 6px">badge</span> and
+<span style="border: 1px solid #36c; border-radius: 4px; padding: 0 4px">outlined</span> spans, and a
+<span style="background: #cef; border-radius: 8px; padding: 2px 4px">rounded span that runs long enough to wrap onto the following line</span> here.</p>
+<div style="width: 120px; height: 60px; border: 1px dashed #333; border-top-left-radius: 20px; margin-top: 8px">dashed rounded</div>
+<div style="display: flow-root; margin-top: 8px">
+<div class="b" style="border: 4px dashed #c33; border-radius: 50%">dashed ellipse</div>
+<div class="b" style="border: 3px dotted #393; border-radius: 16px">dotted rounded</div>
+<div class="b" style="border: 6px dotted #333; border-radius: 50%">big dots</div>
+</div>
+</body>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- CSS masks on HTML boxes: mask images, gradients and SVG data URLs,
+     with mask-size, -position, -repeat, -origin, -clip and -mode, the mask
+     and -webkit-mask shorthands, and a masked box's descendants. -->
+<style>
+body { margin: 8px; font: 12px sans-serif; }
+div.t { display: inline-block; width: 60px; height: 60px; margin: 4px; vertical-align: top; }
+.g1 { background: #2060c0; mask-image: linear-gradient(to right, black, transparent); }
+.g2 { background: #c02060; -webkit-mask: radial-gradient(circle, black 40%, transparent 41%) center / 20px 20px repeat; }
+.g3 { background: green; mask: linear-gradient(black, black) no-repeat 10px 10px / 30px 20px; }
+.g4 { background: orange; border: 6px solid navy; padding: 4px; width: 40px; height: 40px;
+  mask-image: linear-gradient(black, black); mask-origin: content-box; mask-clip: content-box; }
+.g5 { background: purple; mask-image: linear-gradient(to bottom, white, black); mask-mode: luminance; }
+.g6 { background: teal; mask-image: linear-gradient(to right, black, transparent), linear-gradient(to bottom, black, transparent); }
+.g7 { position: relative; }
+.g7:before { content: ""; position: absolute; inset: 0; background-color: #333;
+  -webkit-mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>');
+  mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>');
+  mask-position: center; mask-repeat: no-repeat; mask-size: 18px; }
+.g8 { background: #888; mask-image: linear-gradient(135deg, black 50%, transparent 50%); }
+.g8 span { display: block; width: 40px; height: 40px; margin: 10px; background: red; }
+.g9 { background: brown; border-radius: 12px; mask-image: linear-gradient(black, rgba(0,0,0,0.5)); mask-size: 50% 100%; }
+</style>
+<div class="t g1"></div><div class="t g2"></div><div class="t g3"></div><div class="t g4"></div><div class="t g5"></div>
+<div class="t g6"></div><div class="t g7"></div><div class="t g8"><span></span></div><div class="t g9"></div>

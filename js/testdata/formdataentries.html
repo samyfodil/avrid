@@ -1,0 +1,28 @@
+<!doctype html><meta charset=utf-8>
+<form id=f action="#sent"><input name=a value=1><textarea name=t dirname=t.dir>x</textarea><input name=d dirname=d.dir value="שלום" dir=auto><input type=hidden name=_charset_><input type=image name=img id=img><button id=b name=b value=bv>go</button><input type=file name=up></form>
+<form id=g></form>
+<button id=other form=g>x</button>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const f = document.getElementById('f');
+const file = new File(['zz'], 'z.txt', { type: 'text/plain' });
+f.addEventListener('formdata', e => { log.push('formdata ' + e.isTrusted + ' ' + (e.formData instanceof FormData)); e.formData.append('extra', file); });
+const fd = new FormData(f);
+log.push([...fd].map(([k, v]) => k + '=' + (typeof v === 'string' ? v : 'File(' + v.name + ',' + v.type + ',' + v.size + ')')).join(' '));
+log.push('same file ' + (fd.get('extra') === file));
+const fd2 = new FormData(f, document.getElementById('img'));
+log.push([...fd2].map(([k, v]) => k + '=' + (typeof v === 'string' ? v : 'File')).join(' '));
+const fd3 = new FormData(f, document.getElementById('b'));
+log.push([...fd3].map(([k, v]) => k + '=' + (typeof v === 'string' ? v : 'File')).join(' '));
+const up = f.querySelector('[type=file]');
+const dt = new DataTransfer();
+dt.items.add(new File(['one'], 'one.txt', { type: 'text/plain' }));
+dt.items.add(new File(['two!'], 'two.bin'));
+up.files = dt.files;
+const fd4 = new FormData(f);
+log.push(fd4.getAll('up').map(v => v.name + ',' + v.type + ',' + v.size).join(' ') + ' ' + (fd4.getAll('up')[1] === up.files[1]));
+for (const s of [document.getElementById('other'), f.querySelector('input'), f, 5, null]) {
+  try { new FormData(f, s); log.push('ok ' + (s && s.id)); } catch (e) { log.push(e.name + ': ' + e.message); }
+}
+</script>

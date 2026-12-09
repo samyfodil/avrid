@@ -1,0 +1,12 @@
+<!doctype html><body><script>
+var out = [];
+const log = (n) => (e) => out.push(n + ':' + e.type + ':' + e.isTrusted + ':' + document.readyState + ':' + e.bubbles);
+document.addEventListener('readystatechange', log('doc'));
+document.onreadystatechange = () => out.push('handler:' + document.readyState);
+document.addEventListener('DOMContentLoaded', log('doc'));
+window.addEventListener('DOMContentLoaded', log('win'));
+window.addEventListener('readystatechange', log('win'));
+window.addEventListener('load', log('win'));
+const f = document.createElement('iframe'); f.onload = log('iframe'); document.body.appendChild(f);
+setTimeout(() => { window.result = out.join(','); console.log(window.result); }, 50);
+</script>

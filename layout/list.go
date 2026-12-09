@@ -1,0 +1,1104 @@
+// Package layout turns a styled document into a display list: positioned
+// rectangles, glyphs and images, stored as fixed records in the page's frame
+// arena in tree order, and the runs of them to paint in paint order.
+package layout
+
+import (
+	"math"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/dom"
+	kernels "github.com/samyfodil/avrid/kern"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+type CmdKind uint32
+
+const (
+	CmdRect CmdKind = iota + 1
+	CmdGlyph
+	CmdImage
+	// CmdLayer starts a group painted into a transparent layer; the matching
+	// CmdLayerEnd composites it with opacity Color>>24. Both carry the
+	// layer's bounds, and both the LayerMask in Mask of a layer clipped to
+	// a rounded rectangle; a CmdLayerEnd with Color&LayerSaved has its
+	// LayerOps there instead.
+	CmdLayer
+	CmdLayerEnd
+	// CmdShape fills a rounded rectangle, or a ring between two, antialiased:
+	// Mask is its Shape record, in page memory.
+	CmdShape
+	// CmdShadow is a box-shadow in Color, blurred: Mask is its BoxShadow
+	// record, in page memory.
+	CmdShadow
+	// CmdMask is Color through an 8-bit coverage mask in page memory, its
+	// stride W, like a glyph's.
+	CmdMask
+	// CmdMaskFill paints a gradient through a coverage mask: Mask is its
+	// MaskFill record, in page memory.
+	CmdMaskFill
+	// CmdXform draws a transformed group's layer: Mask is its Xform
+	// record, in page memory; its box bounds the transformed layer.
+	CmdXform
+	// CmdBackdrop filters what is painted under its box before it, and
+	// draws that through the box's rounded corners at opacity Color>>24:
+	// Mask is its Backdrop record, in page memory.
+	CmdBackdrop
+	// CmdGlyphLCD is an LCD glyph from the font cache (see font.LCD):
+	// Color through its LCD coverage on an opaque layer, through its
+	// grayscale coverage, W-2 wide from X+1, in any other.
+	CmdGlyphLCD
+	// CmdGlyphLCDMask is CmdGlyphLCD with its mask in page memory.
+	CmdGlyphLCDMask
+	// CmdGlyphGray and CmdGlyphGrayMask are CmdGlyphLCD and
+	// CmdGlyphLCDMask drawn through their grayscale coverage on any layer.
+	CmdGlyphGray
+	CmdGlyphGrayMask
+	// CmdMaskTwo is CmdMask with, after its mask, a byte for each of its
+	// pixels, 1 where Skia's blitAntiH2 drew it, which blends otherwise.
+	CmdMaskTwo
+	// CmdMaskPipe is CmdMask blended as Skia's raster pipeline blends it,
+	// in one rounding, as Chrome draws into the tile of an image it repeats.
+	CmdMaskPipe
+
+	// Layout-only records kept in the command stream so that moving a range
+	// of commands moves them too. They draw nothing.
+	cmdClip // an overflow clip: its rectangle, Color the enclosing clip
+	cmdMark // a static position: X, Y plus the float32 bits in Color and Mask
+	cmdMask // a rounded overflow clip or a clip-path: its box, Mask its LayerMask
+	// cmdXform is a box with a transform other than a translation: its
+	// border box, and Mask its Xform record. Ordering makes it a CmdXform.
+	cmdXform
+	// cmdBackdrop is a box with a backdrop-filter: its border box, and
+	// Mask its Backdrop record. Ordering adds the CmdBackdrop for it.
+	cmdBackdrop
+	// cmdExtent is content reaching below its box, which the page's height
+	// takes in as far as the clips around it show it.
+	cmdExtent
+	// CmdBox is an element's border box, or a word's box, where it paints
+	// its background or its text: Mask is the element or the text node,
+	// Color the index in List.Boxes of its unsnapped geometry << 2, plus
+	// BoxNoHit if it does not take the mouse and BoxGenerated if it is a
+	// generated box's or its text's. Only a layout with Resources.Boxes
+	// adds them.
+	CmdBox
+)
+
+// Box is CmdBox record c's box, unsnapped: x, y, width and height, px.
+func (l *List) Box(c *Cmd) [4]float32 {
+	x, y, w, h := float32(c.X), float32(c.Y), float32(c.W), float32(c.H)
+	g := l.Boxes.At(int(c.Color >> 2))
+	if math.Abs(float64(g[2]-w)) > 1 || math.Abs(float64(g[3]-h)) > 1 {
+		return [4]float32{x, y, w, h}
+	}
+	return [4]float32{x + g[0], y + g[1], g[2], g[3]}
+}
+
+// CmdBox flags: BoxNoHit marks a box with visibility: hidden or
+// pointer-events: none, BoxGenerated one of a ::before, ::after or
+// ::marker, or its text, whose Mask is the element it is generated for.
+const (
+	BoxNoHit = 1 << iota
+	BoxGenerated
+)
+
+// Cmd is one display command, a 32-byte record in page memory. A glyph's
+// Mask is in the font cache's memory, its stride W; an image's is an Image
+// record in page memory, scaled to W×H. Clip, if not 0, is 1 + the index in
+// List.Clips of the rectangle the command is clipped to.
+type Cmd struct {
+	Kind       CmdKind
+	X, Y, W, H int32
+	Color      uint32
+	Mask       pagemem.Ref
+	Clip       uint32
+}
+
+// LayerSaved, in a CmdLayerEnd's Color, says Chrome may save the layer:
+// it draws more than the one draw Chrome would fold its opacity into.
+const LayerSaved = 1
+
+// LayerComposited, in a CmdLayerEnd's Color, says the layer is one Chrome
+// composites, drawing it onto what is under it with its opacity as Skia
+// blends an image with an alpha, after the layer is drawn whole.
+const LayerComposited = 2
+
+// LayerFold, in a CmdLayer's and its CmdLayerEnd's Color, says the layer
+// draws only a gradient, which Chrome draws with the layer's opacity
+// rather than in a layer: paint draws it so, with the alpha of their
+// Color, ignoring the layer.
+const LayerFold = 4
+
+// LayerOps, at a CmdLayerEnd's Mask with Color&LayerSaved, is a uint32 n
+// then n rectangles, x0, y0, x1, y1 from the layer's corner: where each of
+// the layer's draws is. Chrome culls them to each tile's rectangle grown
+// by a pixel, and saves and restores the layer in a tile two of them
+// reach, but draws one alone with the layer's opacity.
+func LayerOpRects(mem *pagemem.Memory, ref pagemem.Ref) [][4]int32 {
+	n := *(*uint32)(mem.Ptr(ref))
+	return unsafe.Slice((*[4]int32)(mem.Ptr(ref+4)), n)
+}
+
+// Draws reports whether c puts pixels on the canvas: the runs in
+// List.Order also hold records that do not.
+func (c *Cmd) Draws() bool {
+	if c.W <= 0 || c.H <= 0 {
+		return false
+	}
+	switch c.Kind {
+	case CmdRect:
+		return c.Color>>24 != 0
+	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdImage, CmdLayer, CmdLayerEnd, CmdShape, CmdShadow, CmdMask, CmdMaskTwo, CmdMaskPipe, CmdMaskFill, CmdXform, CmdBackdrop:
+		return true
+	}
+	return false
+}
+
+// Shape is a CmdShape's geometry, relative to the command's box: corner
+// radii R (top left, top right, bottom right, bottom left; horizontal, then
+// vertical), scaled so adjacent corners don't overlap. With Hole set, the
+// box inset by In (top, right, bottom, left) with corner radii HR is left
+// out. If Sides is not 0, only the pixels nearer (relative to In) to a side
+// in it than to the others are drawn: bit i is side i. Fill, if not 0, is
+// the Gradient record (or with FillImage, the Image record) the shape is
+// painted with instead of a color, in tiles at Tile (origin relative to the
+// command's box, then size), over the part Lim (x0, y0, x1, y1 relative to
+// the box). An image is sampled with Skia's tile modes Rep: bit 0 repeats
+// it horizontally, bit 1 vertically, and otherwise its edge pixels
+// extend. If it repeats, Img is its unsnapped tile (origin relative to the
+// box, then size), which it is scaled by Scale to; otherwise its part Src
+// (x, y, w, h) is mapped onto Img.
+type Shape struct {
+	R, HR     [4][2]float32
+	In        [4]int32
+	Hole      uint32
+	Sides     uint32
+	Fill      pagemem.Ref
+	FillImage uint32
+	Tile      [4]int32
+	Lim       [4]int32
+	Img       [4]float32
+	Src       [4]float32
+	Scale     [2]float32
+	Rep       uint32
+	// Repeated says Blink draws a gradient's tile into an image of its
+	// own and repeats it, as it does unless one tile covers the area the
+	// background is drawn in.
+	Repeated uint32
+	// Tiles is the coverage, as Skia fills the shape's path, of the boxes
+	// at its corners, TW[i]×TH[i] for corner i, one after another;
+	// elsewhere the shape covers whole pixels. It is zero when the shape
+	// was too big for them.
+	Tiles  pagemem.Ref
+	TW, TH [4]int32
+	// Two, laid out as Tiles, is 1 where blitAntiH2 alone covered a
+	// pixel, which Skia's legacy blitters blend apart from the others.
+	Two pagemem.Ref
+	// Bleed is how far in from the box's sides (top, right, bottom, left)
+	// the shape is drawn, the rounded rectangle its corner tiles fill
+	// inset alike, as Blink keeps a background from bleeding through the
+	// edge of a border.
+	Bleed  [4]float32
+	tiled  tileOrigin
+	stroke int32 // the engine's shapeStroke when Tiles were filled
+}
+
+// Nearest reports whether (x, y) is nearer one of sh.Sides than the other
+// sides of the box x0, y0, x1, y1, distances measured in each side's
+// border width.
+func (sh *Shape) Nearest(x0, y0, x1, y1, x, y float32) bool {
+	d := [4]float32{y - y0, x1 - x, y1 - y, x - x0}
+	best, side := float32(math.MaxFloat32), 0
+	for i, v := range d {
+		if sh.In[i] > 0 {
+			if v /= float32(sh.In[i]); v < best {
+				best, side = v, i
+			}
+		}
+	}
+	return sh.Sides&(1<<side) != 0
+}
+
+// tileOrigin is where on the canvas a command was when its corner tiles
+// were filled, which decides where Chrome's raster tiles cut them, or
+// plain if they were filled whole.
+type tileOrigin struct {
+	x, y  int32
+	plain bool
+}
+
+// BoxShadow is a CmdShadow's geometry, relative to the command's box: the
+// shadow's rounded rectangle, x0, y0, x1, y1 and radii R, and the box it
+// is cut to, Clip and CR. An outer shadow paints outside the clip box, an
+// inset one inside it and outside the shadow's rectangle. Sigma is the
+// blur's standard deviation.
+//
+// Mask, if not 0, is the shadow's coverage as Skia blurs a rounded one, MW
+// by MH, laid over the box MBox: as is if CX is -1, else as a nine-patch
+// that repeats column CX and row CY to fill MBox. Tiles, if not 0, is the
+// clip's coverage as Skia builds an antialiased clip, in the boxes its
+// rounded corners span, as Shape's Tiles. BTiles, likewise, is the
+// unblurred shadow's coverage as Skia fills its path.
+type BoxShadow struct {
+	Box    [4]float32
+	R      [4][2]float32
+	Clip   [4]float32
+	CR     [4][2]float32
+	Sigma  float32
+	Inset  uint32
+	Mask   pagemem.Ref
+	MW, MH int32
+	MBox   [4]int32
+	CX, CY int32
+	Tiles  pagemem.Ref
+	TW, TH [4]int32
+	BTiles pagemem.Ref
+	BW, BH [4]int32
+	Outer  [4]float32 // a sharp inset shadow's rectangle around Box
+	tiled  tileOrigin
+}
+
+// LayerMask is the rounded rectangle a CmdLayerEnd composites its layer
+// through, in canvas pixels: x0, y0, x1, y1 and the corner radii. Tiles,
+// if not 0, is its coverage as Skia builds an antialiased clip, in the
+// boxes its rounded corners span, as Shape's Tiles. Cov, if not 0, is its
+// coverage instead, drawn under a transform: a byte for each pixel of
+// CovRect (x0, y0, x1, y1), drawn under a transform or for a clip-path
+// shape, whose ClipShape is Shape.
+type LayerMask struct {
+	Box     [4]float32
+	R       [4][2]float32
+	Tiles   pagemem.Ref
+	TW, TH  [4]int32
+	Cov     pagemem.Ref
+	CovRect [4]int32
+	Shape   pagemem.Ref
+	tiled   tileOrigin
+}
+
+// Backdrop is a CmdBackdrop's corner radii, relative to its box, and its
+// filter list.
+type Backdrop struct {
+	R      [4][2]float32
+	Filter pagemem.Ref
+}
+
+// BackdropAt is the CmdBackdrop run k of Order is, if it is one.
+func (l *List) BackdropAt(k int32) *Cmd {
+	if r := l.Order.At(int(k)); r.Hi == r.Lo+1 && l.Cmds.At(int(r.Lo)).Kind == CmdBackdrop {
+		return l.Cmds.At(int(r.Lo))
+	}
+	return nil
+}
+
+// ComposedFilters reports whether a compositor filters a backdrop with
+// filter list ref, as compose.Backdrop does: color functions and at most
+// one blur Skia blurs with its GaussPass.
+func ComposedFilters(mem *pagemem.Memory, ref pagemem.Ref) bool {
+	blurs := 0
+	for _, op := range style.Filters(mem, ref) {
+		switch {
+		case op.Kind == style.FilterBlur:
+			d := kernels.BlurBox(op.A)
+			if d >= kernels.GaussMax || d >= 2 && blurs > 0 {
+				return false
+			}
+			if d >= 2 {
+				blurs++
+			}
+		case op.Kind < style.FilterBrightness || op.Kind > style.FilterSepia:
+			return false
+		}
+	}
+	return true
+}
+
+// MaxStops bounds the stops of a Gradient's stage: up to 64 color stops,
+// one Skia adds at each end, and a constant color past each end.
+const MaxStops = 68
+
+// Gradient is a gradient fill in page memory for one tile size. At a
+// pixel center (u, v) measured from its tile's top left, the position t
+// along the gradient is P[0]*u + P[1]*v + P[2] for a linear one, and
+// |((u-P[0])/P[2], (v-P[1])/P[3])| for a radial one; (t-T0)*K is the t
+// of Skia's raster pipeline gradient stage, clamped or, if Repeat,
+// wrapped, which gives the color.
+type Gradient struct {
+	Radial uint32
+	Repeat uint32
+	P      [4]float32
+	T0, K  float32
+	Opaque uint32
+	// Lum is the color, RGB with red in the low byte, whose luminance
+	// Skia corrects LCD text painted with the gradient for: the mean of
+	// its stops' colors.
+	Lum uint32
+	// Stage is the stage Skia evaluates: StageTwo the two colors of
+	// evenly_spaced_2_stop_gradient, StageEven N evenly spaced stops,
+	// StageAny N stops from Ts. Stop i's color at t is F[i]*t + B[i], RGBA
+	// premultiplied unless Unpremul, as Skia interpolates an SVG gradient.
+	Stage, N, Unpremul uint32
+	Ts                 [MaxStops]float32
+	F, B               [MaxStops][4]float32
+	// Space, if not 0, is the style.Space the stage's colors are in, which
+	// Skia takes them to sRGB from per pixel.
+	Space uint32
+	// Skia, if not 0, says P holds what Skia maps pixels by: SkiaLinear
+	// the x row of the matrix to a linear gradient's unit line, SkiaRadial
+	// a radial one's center, inverse radius and vertical scale.
+	Skia uint32
+	// Off is the fraction of a pixel a transform that only moves the
+	// gradient moves its tile's origin by, past the whole pixels given.
+	Off [2]float32
+}
+
+// Kernel reports whether kern.GradientRow draws g.
+func (g *Gradient) Kernel() bool {
+	return (g.Space == 0 || g.Space == uint32(style.SpaceOklab)) && (g.Stage == StageTwo || g.N <= kernels.MaxGradStops)
+}
+
+const (
+	SkiaLinear = 1 + iota
+	SkiaRadial
+)
+
+// SkiaT is the t Skia's raster pipeline computes at pixel (x, y) of the
+// bitmap it draws into, for g drawn with its tile's origin at (gx, gy)
+// there: the matrix Skia composes from g's and the canvas's, in its float
+// and double steps, applied with fused multiply-adds.
+func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
+	px, py := float32(x)+0.5, float32(y)+0.5
+	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
+	if g.Skia == SkiaLinear {
+		tx := float32(float64(g.P[0])*float64(-ox)+float64(g.P[1])*float64(-oy)) + g.P[2]
+		return fma32(px, g.P[0], fma32(py, g.P[1], tx))
+	}
+	cx, cy, inv, sy := g.P[0], g.P[1], g.P[2], g.P[3]
+	// The ellipse is scaled about its center to a circle.
+	ty := oy + (cy - float32(sy*cy))
+	isy := 1 / sy
+	sx, ssy := inv, float32(inv*isy)
+	tx := float32(inv*-ox) + float32(inv*-cx)
+	tty := float32(inv*float32(-ty*isy)) + float32(inv*-cy)
+	u, v := fma32(px, sx, tx), fma32(py, ssy, tty)
+	return float32(math.Sqrt(float64(float32(u*u) + float32(v*v))))
+}
+
+// SkiaRow sets ts[i] to SkiaT(x+i, y, gx, gy).
+func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) {
+	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
+	py := float32(y) + 0.5
+	if g.Skia != SkiaLinear {
+		cx, cy, inv, sy := g.P[0], g.P[1], g.P[2], g.P[3]
+		ty := oy + (cy - float32(sy*cy))
+		isy := 1 / sy
+		ssy := float32(inv * isy)
+		tx := float32(inv*-ox) + float32(inv*-cx)
+		tty := float32(inv*float32(-ty*isy)) + float32(inv*-cy)
+		v := fma32(py, ssy, tty)
+		kernels.GradientTs(ts, x, inv, tx, float32(v*v), true)
+		return
+	}
+	tx := float32(float64(g.P[0])*float64(-ox)+float64(g.P[1])*float64(-oy)) + g.P[2]
+	row := fma32(py, g.P[1], tx)
+	if g.P[0] == 0 {
+		for i := range ts {
+			ts[i] = row
+		}
+		return
+	}
+	kernels.GradientTs(ts, x, g.P[0], row, 0, false)
+}
+
+const (
+	StageAny = iota
+	StageEven
+	StageTwo
+)
+
+// MaskFill is a CmdMaskFill's coverage mask, its stride the command's W,
+// or, if LCD, an LCD glyph mask (see font.LCD), and the Gradient painted
+// through it, measured from Org past the command's top left.
+type MaskFill struct {
+	Cov, Grad pagemem.Ref
+	LCD       bool
+	// Gray draws an LCD mask by its gray coverage on any layer, and Font
+	// says a gray Cov is a glyph's, in the font cache.
+	Gray, Font bool
+	Org        [2]int32
+}
+
+// Clip is a clip rectangle, [X0, X1)×[Y0, Y1).
+type Clip struct{ X0, Y0, X1, Y1 int32 }
+
+// Image is decoded pixels in page memory: premultiplied RGBA, W×H, with one
+// extra column and row repeating the last so bilinear sampling never reads
+// past the edge. Stride is 4*(W+1). JPEG, if not 0, is the JPEG file it
+// was decoded from, N bytes long, which cc decodes again at a smaller
+// scale to draw it smaller. Mips, for an image whose pixels never change
+// and outlive the layout (see Resources.Keep), lists the mip levels made of
+// it so far. Ver, if not 0, names the pixels of an image drawn on, as a
+// canvas's are: it changes when they do, and no other record has it.
+type Image struct {
+	Pix  pagemem.Ref
+	W, H uint32
+	JPEG pagemem.Ref
+	N    uint32
+	Mips pagemem.Ref
+	Ver  uint32
+	Kept bool
+}
+
+// Xform is a transformed group. Until ordering, M is the matrix its
+// box's transforms map the border box with (points measured from its top
+// left). Then the group's runs move to List.Sub[Lo:Hi], drawn into a W×H
+// layer, Buf, before the canvas, inside its outermost pixels, which stay
+// transparent. Inv maps canvas points to layer points, and Alpha is the
+// opacity it is composited with. Level is 0 for a layer with no layers
+// inside it, else one more than theirs. Filter, if not 0, is the filter
+// list (see style.Filters) paint applies to the layer. Backdrop, if not
+// 0, is the backdrop filter list of a box that transforms other than by
+// moving: paint draws the layer when it reaches it on the canvas, starting
+// with what is under it, mapped into the layer, filtered and cut to the
+// border box Box (x0, y0, x1, y1 in layer pixels) with radii R. Under
+// opacity that goes in a layer of its own, Under, composited first.
+type Xform struct {
+	M, Inv   [6]float32
+	Lo, Hi   uint32
+	W, H     int32
+	Alpha    uint32
+	Buf      pagemem.Ref
+	Need     uint32 // paint's: needOff if only drawn off the canvas
+	Level    uint32
+	Filter   pagemem.Ref
+	Backdrop pagemem.Ref
+	Box      [4]float32
+	R        [4][2]float32
+	Under    pagemem.Ref
+	Pattern  pagemem.Ref // a Pattern: the layer is a pattern's tile
+	// MaskBy, if not 0, is the Xform of the layer of an SVG mask the
+	// layer is composited through, as Chrome draws the mask's layer into
+	// it with blend mode dst-in: its pixels' luminance, or for MaskAlpha
+	// their alpha, scales the layer's. A mask's own layer has MaskKind
+	// MaskLuminance or MaskAlpha, and draws nothing itself.
+	MaskBy   pagemem.Ref
+	MaskKind uint32
+	// Tiled says Chrome draws the layer's content in the page's tiles,
+	// as it does an SVG mask's.
+	Tiled uint32
+	// Org is where the layer's first pixel is in what it is drawn onto,
+	// and Corner the border box's corner there.
+	Org, Corner [2]int32
+	// Reach is how far left of and above a pixel its filters read.
+	Reach [2]int32
+	// BdMask is the coverage, BdRect's size, of the border box with its
+	// corners under the matrix in the canvas, for a backdrop filtered in
+	// the canvas's pixels; 0 if not.
+	BdMask pagemem.Ref
+	BdRect [4]int32
+	// BdSurf is BdRect mapped back into the box's surface, whose origin
+	// is the border box's corner, and enclosed: Chrome filters the
+	// backdrop in a bitmap that size, BdRect's corner at its first pixel.
+	BdSurf [4]int32
+	// Projective is set for a composited box: Proj, row by row, projects
+	// its border box from its top left as M would map it, and PInv maps
+	// the canvas back into the layer, rasterized at scale PScale. Paint
+	// fills the quad the layer's corners project to, whose coverage is
+	// Cov, CovRect's size, sampling the layer through PInv. M4 is the
+	// box's own 4×4 matrix until the perspective it is seen in is known.
+	// Hidden is set if its back faces the viewer and backface-visibility
+	// hides it.
+	Projective, Hidden uint32
+	PScale             float32
+	// PerspD and PerspO are the perspective the box is seen in from its
+	// parent and its origin from the box's corner.
+	PerspD float32
+	PerspO [2]float32
+	// Full is the 4×4 matrix, row by row, Proj is taken from, for points
+	// from the border box's corner at BoxAt, BoxWH in size. Lift is set
+	// if the box's parent is transformed and preserves 3D: it is drawn
+	// outside the parent's layer, its matrix the parent's times its own,
+	// and HideBack hides it if the product turns its back to the viewer.
+	// LiftO and LiftScaled are the projectLayer arguments it was drawn
+	// with.
+	Full           [16]float32
+	BoxAt          [2]int32
+	BoxWH          [2]float32
+	Lift, HideBack uint32
+	LiftO          [2]float32
+	LiftScaled     uint32
+	M4             [16]float32
+	Proj, PInv     [9]float32
+	Cov            pagemem.Ref
+	CovRect        [4]int32
+	// Rec and End are, in a layout with CmdBox records, the stream
+	// indices of the box's record and after its content.
+	Rec, End uint32
+}
+
+// HitInv is the matrix, row by row, that maps the space the box is drawn
+// in (its parent's, or for a box lifted into the 3D space of its parent,
+// the parent's) to its layout space, where its CmdBox records are.
+func (xf *Xform) HitInv() ([9]float64, bool) {
+	f := xf.Hit()
+	return invert9(&f)
+}
+
+// Hit is the matrix, row by row, that maps the box's layout space to the
+// space it is drawn in, HitInv's inverse.
+func (xf *Xform) Hit() [9]float64 {
+	bx, by := float64(xf.BoxAt[0]), float64(xf.BoxAt[1])
+	if xf.Projective != 0 {
+		var f [9]float64
+		for i := range f {
+			f[i] = float64(xf.Proj[i])
+		}
+		// T(corner) Proj T(-corner).
+		for c := range 3 {
+			f[c] += bx * f[6+c]
+			f[3+c] += by * f[6+c]
+		}
+		for r := range 3 {
+			f[3*r+2] -= bx*f[3*r] + by*f[3*r+1]
+		}
+		return f
+	}
+	m := xf.M
+	a, b, c, d := float64(m[0]), float64(m[1]), float64(m[2]), float64(m[3])
+	return [9]float64{a, c, float64(m[4]) + bx - (a*bx + c*by), b, d, float64(m[5]) + by - (b*bx + d*by), 0, 0, 1}
+}
+
+// Xform.MaskKind values: an SVG mask's, by luminance or alpha, and a CSS
+// mask's, which Chrome multiplies by rounding exactly rather than as Skia's
+// 8-bit pipeline does.
+const (
+	MaskLuminance = 1 + iota
+	MaskAlpha
+	MaskCSSLuminance
+	MaskCSSAlpha
+)
+
+// Maximum size of a transformed group's layer, in pixels; paint draws
+// only the layers that fit in page memory.
+const MaxXformPixels = 1 << 28
+
+// List is a display list. Cmds holds the commands in tree order, along with
+// records that draw nothing; Order lists runs of them in paint order.
+// Xforms lists the Xform records of the CmdXform commands, each after
+// those inside it, whose runs are in Sub.
+type List struct {
+	Cmds   pagemem.Vec[Cmd]
+	Order  pagemem.Vec[Run]
+	Sub    pagemem.Vec[Run]
+	Xforms pagemem.Vec[pagemem.Ref]
+	Clips  pagemem.Vec[Clip]
+	Width  int
+	Height int
+	// Tile is the size of the tiles Chrome rasterizes the page in, as a
+	// layer at least the viewport tall.
+	Tile       [2]int
+	Background uint32 // the canvas color
+	Layers     int    // the deepest nesting of CmdLayer
+	Backdrops  int    // the CmdBackdrop commands
+	// GrayText is set when Chrome draws the page's text grayscale, not LCD
+	// antialiased: when a backdrop filter is one whose result it cannot
+	// bound, a reference filter or a color matrix with a negative entry.
+	GrayText bool
+	// Copied is set when layout copied the pixels of an image not marked
+	// Kept, such as a canvas's: one drawn on since must lay out again to
+	// show it.
+	Copied bool
+	// Containers is the content box size of each query container
+	// (container-type other than normal), for container queries.
+	Containers pagemem.Vec[ContainerBox]
+	// Autos are the boxes with content-visibility: auto or a
+	// contain-intrinsic-size with auto, for the page to say which are
+	// near enough the viewport to lay out their contents and to remember
+	// the sizes of those it does.
+	Autos pagemem.Vec[AutoBox]
+	// Grids are the track sizes of each grid container, as
+	// getComputedStyle gives grid-template-columns and -rows: the
+	// columns' and rows' in GridTracks.
+	Grids      pagemem.Vec[GridBox]
+	GridTracks pagemem.Vec[float32]
+	// Frames are the frames the page paints documents into, in the
+	// order of their commands.
+	Frames pagemem.Vec[Frame]
+	// Spaces are, with CmdBox records, the Xforms of the transformed
+	// boxes, for hit testing.
+	Spaces pagemem.Vec[pagemem.Ref]
+	// Boxes are the CmdBox records' unsnapped boxes: x and y less the
+	// record's, then width and height, px (see Box).
+	Boxes pagemem.Vec[[4]float32]
+	// Moved, with Boxes, are the boxes whose transforms moved them by
+	// whole pixels where layout placed them, and by how much.
+	Moved pagemem.Vec[Moved]
+	// Media, with Boxes, are the images of elements and their
+	// backgrounds the commands draw.
+	Media pagemem.Vec[Media]
+	// Stops are where the focused text field's caret goes, and Scroll how
+	// far its line is scrolled if it is an input.
+	Stops  pagemem.Vec[Stop]
+	Scroll float32
+	// OverflowY is the viewport's overflow-y, the root's or body's that
+	// it takes.
+	OverflowY uint8
+	// BarWidth is the thickness of the viewport's scroll bars, which the
+	// root's scrollbar-width sets.
+	BarWidth int32
+	// Pinned is set when the list holds boxes fixed or sticky in the
+	// viewport, which scrolling it moves.
+	Pinned bool
+	// Fixed, for a layout with Resources.Layers, are the commands of each
+	// box fixed in the viewport, [c0, c1), placed in it as if it were not
+	// scrolled, to be painted apart and drawn over what is under them
+	// where it is scrolled to. FixedLayers are the runs of Order that draw
+	// them and the boxes sticky in the viewport, Stickies, placed apart
+	// from the page, wherever they are painted, by box, as Chrome
+	// composites each. They are empty, with Unlayered set, if one is in a
+	// layer with anything else, which a layout without Layers paints as
+	// it must be.
+	Fixed       pagemem.Vec[[2]uint32]
+	FixedLayers pagemem.Vec[FixedLayer]
+	Stickies    pagemem.Vec[Sticky]
+	Unlayered   bool
+	// Flatten, with Unlayered, are boxes sticky in the viewport that were
+	// placed apart but are painted under what is not, which the page may
+	// lay out again with Resources.Flat rather than without layers.
+	Flatten pagemem.Vec[dom.Ref]
+	// Composited, for a scrolled layout that paints the boxes fixed or
+	// sticky in the viewport with the rest, are those boxes, which Chrome
+	// composites in layers of their own all the same, sorted.
+	Composited pagemem.Vec[Composited]
+	// Planes, for a layout with Resources.Layers, are the boxes of
+	// Composited a page draws apart, on planes of its own, and the content
+	// Chrome composites in a layer of its own as it paints over one of
+	// FixedLayers, sorted: the page is painted without their runs, and
+	// each plane drawn over what is painted before it with its opacity, as
+	// Chrome draws its layer.
+	Planes pagemem.Vec[Plane]
+	// Folds are the opacities of the LayerFold layers, by their CmdLayer,
+	// sorted.
+	Folds pagemem.Vec[Fold]
+	// Scrollers are the boxes that scroll their overflow, each listed as
+	// it ends, after those inside it.
+	Scrollers pagemem.Vec[Scroller]
+
+	// While laying out, the stream is cut into runs of commands with the same
+	// paint group and phase (key), from which order builds Order.
+	runs    pagemem.Vec[run]
+	clipCmd pagemem.Vec[uint32] // the cmdClip records
+	key     uint32
+	clip    uint32 // the stream index + 1 of the innermost open cmdClip
+}
+
+// FixedLayer is a box fixed or sticky in the viewport that a list draws
+// apart: Order[Lo:Hi] draw it, within Rect. Org is its layer's origin,
+// where Chrome's tiles of it start: the corner of what it draws but for
+// the antialiasing of glyphs past their outlines.
+type FixedLayer struct {
+	Lo, Hi int32
+	Rect   [4]int32
+	Org    [2]int32
+	// Sticky is the index in Stickies of the box if it is sticky, else -1.
+	Sticky int32
+}
+
+// Plane is a box Chrome composites for its opacity that a page draws on
+// a plane of its own: Order[Lo:Hi], from the CmdLayer to the CmdLayerEnd
+// of its layer, which draws it opaque, draw it within Rect, x0, y0, x1
+// and y1, and Alpha is its opacity, as kern.RestoreSaved takes it. With
+// Content, it is instead the content Chrome composites in a layer as it
+// paints over one of FixedLayers, of opacity 255, whose layer starts at
+// Org, as FixedLayer's.
+type Plane struct {
+	Lo, Hi  int32
+	Rect    [4]int32
+	Alpha   uint8
+	Content bool
+	Org     [2]int32
+}
+
+// Without is l without the runs of its planes and fixed layers: what is
+// painted on the page's canvas.
+func (l *List) Without(a *pagemem.Arena) List {
+	under := *l
+	ps, fs := l.Planes.Slice(), l.FixedLayers.Slice()
+	if len(ps)+len(fs) == 0 {
+		return under
+	}
+	under.Order = pagemem.NewVec[Run](a, l.Order.Len())
+	k, j := 0, 0
+	for i, r := range l.Order.Slice() {
+		for k < len(ps) && int(ps[k].Hi) <= i {
+			k++
+		}
+		for j < len(fs) && int(fs[j].Hi) <= i {
+			j++
+		}
+		if k < len(ps) && int(ps[k].Lo) <= i || j < len(fs) && int(fs[j].Lo) <= i {
+			continue
+		}
+		under.Order.Push(r)
+	}
+	return under
+}
+
+// PlaneList is the list of plane i alone, drawn on a transparent canvas:
+// a compositor filters the backdrop it may start with.
+func (l *List) PlaneList(i int) List {
+	q := l.Planes.At(i)
+	one := *l
+	one.Order = l.Order.From(int(q.Lo))
+	one.Order.Truncate(int(q.Hi - q.Lo))
+	one.Background, one.Backdrops, one.Frames = 0, 0, pagemem.Vec[Frame]{}
+	return one
+}
+
+// Fold is the opacity of LayerFold layer Cmds[Cmd], as Chrome scales the
+// colors of the gradient it draws by it.
+type Fold struct {
+	Cmd   uint32
+	Alpha float32
+}
+
+// Composited is a box Chrome composites in a layer of its own that a list
+// paints with the page: its commands [Lo, Hi), and its layer's origin on
+// the page, as FixedLayer's Org, and size.
+type Composited struct {
+	Lo, Hi    uint32
+	Org, Size [2]int32
+}
+
+// Moved is box N's transforms moving it by DX, DY px where it is laid
+// out.
+type Moved struct {
+	N      dom.Ref
+	DX, DY float32
+}
+
+// Sticky is a box sticky in the viewport that a list draws apart, as
+// Chrome composites it: its commands [Lo, Hi) are placed with their
+// origin at page pixel At when the box is where the flow put it. Y and H
+// are its border box's top there and its height, Inset its top and
+// bottom insets, NaN if auto, and Room how far its containing block lets
+// it move up and down in the viewport, VH high.
+type Sticky struct {
+	Lo, Hi   uint32
+	At       [2]int32
+	Y, H, VH float32
+	Inset    [2]float32
+	Room     [2]float32
+}
+
+// DY is how far down the box sticks from where the flow put it, with
+// the viewport scrolled to y.
+func (k *Sticky) DY(y float32) int32 {
+	return int32(math.Round(float64(stickDY(k.Y, k.H, y, k.VH, k.Inset, k.Room))))
+}
+
+// stickDY is how far down a box at y, h high, moves to stay within the
+// scrollport from py, ph high, inset by its top and bottom insets, NaN if
+// auto, as far as room up and down lets it, the top winning.
+func stickDY(y, h, py, ph float32, inset, room [2]float32) float32 {
+	var dy float32
+	if b := inset[1]; b == b {
+		if over := y + h - (py + ph - b); over > 0 {
+			dy = -min(over, room[0])
+		}
+	}
+	if t := inset[0]; t == t {
+		if need := py + t - y; need > 0 {
+			dy = min(need, room[1])
+		}
+	}
+	return dy
+}
+
+// Layer is the list of fixed layer i alone, drawn on a transparent
+// canvas: a compositor filters the backdrop it may start with.
+func (l *List) Layer(i int) List {
+	k := l.FixedLayers.At(i)
+	one := *l
+	one.Order = l.Order.From(int(k.Lo))
+	one.Order.Truncate(int(k.Hi - k.Lo))
+	one.Background, one.Backdrops, one.Frames = 0, 0, pagemem.Vec[Frame]{}
+	return one
+}
+
+// ContainerBox is the content box size of query container Node.
+type ContainerBox struct {
+	Node dom.Ref
+	W, H float32
+}
+
+// AutoBox is the content box size of box Node, and whether
+// content-visibility skipped its contents.
+type AutoBox struct {
+	Node dom.Ref
+	W, H float32
+	// Auto is set if Node has content-visibility: auto.
+	Auto, Skipped bool
+}
+
+// GridBox is grid container Node's tracks: N[a] sizes in GridTracks from
+// At[a], columns then rows, Off[a] of them implicit tracks before the
+// explicit grid.
+type GridBox struct {
+	Node       dom.Ref
+	At, N, Off [2]uint32
+}
+
+// Media is an image command Cmd draws for element Node, whose CmdBox
+// record is Box: its Image record, not one scaled down for it, the
+// rectangle it is drawn in and the one that clips it, x0, y0, x1, y1 from
+// the record's corner. They are in the box's space, as its record is,
+// where a transform may have moved Cmd to the canvas.
+type Media struct {
+	Cmd, Box   uint32
+	Node       dom.Ref
+	Image      pagemem.Ref
+	Rect, Clip [4]float32
+}
+
+// Run is the commands Cmds[Lo:Hi].
+type Run struct{ Lo, Hi uint32 }
+
+// Len is the number of records in Order's and Sub's runs.
+func (l *List) Len() int {
+	n := 0
+	for _, r := range l.Order.Slice() {
+		n += int(r.Hi - r.Lo)
+	}
+	for _, r := range l.Sub.Slice() {
+		n += int(r.Hi - r.Lo)
+	}
+	return n
+}
+
+// run is the commands from start to the next run's start, all with key.
+// A box's borders are drawn after its content but paint right after its
+// background: their run is moved there. anchor is 1 + the background's
+// index for a moved run, else 0; after is 1 + the index of the first run
+// moved after this one, or of the next run moved after the same one.
+type run struct{ start, key, after, anchor uint32 }
+
+func (l *List) add(k CmdKind, x, y, w, h int32, color uint32, mask pagemem.Ref) int {
+	l.Cmds.Push(Cmd{Kind: k, X: x, Y: y, W: w, H: h, Color: color, Mask: mask, Clip: l.clip})
+	return l.Cmds.Len() - 1
+}
+
+// setKey gives the commands added from now on key k.
+func (l *List) setKey(k uint32) {
+	if k != l.key {
+		l.key = k
+		l.split()
+	}
+}
+
+// split starts a run at the end of the stream.
+func (l *List) split() {
+	n := uint32(l.Cmds.Len())
+	if r := l.runs.Last(); r.start == n {
+		r.key = l.key
+		return
+	}
+	l.runs.Push(run{start: n, key: l.key})
+}
+
+// background adds a box's background, ending its run so that the box's
+// borders can be moved after it. Its Mask is 1 + the run's index.
+func (l *List) background(color uint32) int {
+	i := l.add(CmdRect, 0, 0, 0, 0, color, pagemem.Ref(l.runs.Len()))
+	l.split()
+	return i
+}
+
+// borders starts a run for a box's borders and returns where it starts.
+func (l *List) borders() int {
+	l.split()
+	return l.Cmds.Len()
+}
+
+// after moves the borders drawn since lo to paint right after background
+// bg.
+func (l *List) after(bg, lo int) {
+	n := l.Cmds.Len()
+	if bg < 0 || n == lo {
+		return
+	}
+	m := uint32(l.runs.Len())
+	r := l.runs.Last()
+	r.anchor = uint32(bg + 1)
+	p := &l.runs.At(int(l.Cmds.At(bg).Mask - 1)).after
+	for *p != 0 {
+		p = &l.runs.At(int(*p - 1)).after
+	}
+	*p = m
+	l.split()
+}
+
+// openClip starts a clip inside the current one; its rectangle is set when
+// the box ends. xform is 1 + the stream index of the cmdXform of the
+// transformed box the clip is in, if any; a clip in one opened inside the
+// current clip keeps it as its Clip, since the current clip, in other
+// coordinates, then clips the transformed box and not this one.
+func (l *List) openClip(xform uint32) int {
+	i := l.add(cmdClip, 0, 0, 0, 0, l.clip, 0)
+	c := l.Cmds.At(i)
+	c.Clip = 0
+	if xform > l.clip {
+		c.Clip = xform
+	}
+	l.clipCmd.Push(uint32(i))
+	l.clip = uint32(i + 1)
+	return i
+}
+
+// translate moves commands [from, to) by whole pixels.
+func (l *List) translate(from, to int, dx, dy int32) {
+	if dx == 0 && dy == 0 {
+		return
+	}
+	for i := from; i < to; i++ {
+		c := l.Cmds.At(i)
+		c.X += dx
+		c.Y += dy
+	}
+}
+
+// fma32 is a*b+c rounded once, as Skia's raster pipeline computes mad
+// where the CPU fuses it.
+func fma32(a, b, c float32) float32 {
+	return float32(math.FMA(float64(a), float64(b), float64(c)))
+}
+
+// At is the premultiplied color Skia's raster pipeline stores for position
+// t at pixel (dx, dy) of the bitmap it draws into.
+func (g *Gradient) At(t float32, dx, dy int) uint32 {
+	c := g.Float(t, dx, dy)
+	return Unorm(c[0]) | Unorm(c[1])<<8 | Unorm(c[2])<<16 | Unorm(c[3])<<24
+}
+
+// Float is the premultiplied color Skia's raster pipeline blends for
+// position t at pixel (dx, dy) of the bitmap it draws into: the gradient
+// stage, then the dither every gradient Blink paints is drawn with, an 8×8
+// ordered dither of under half a level.
+func (g *Gradient) Float(t float32, dx, dy int) [4]float32 {
+	return Dither(g.Color(t), dx, dy)
+}
+
+// Color is the premultiplied sRGB color of Skia's gradient stage at
+// position t, and of the stages that take it from g's Space.
+func (g *Gradient) Color(t float32) [4]float32 {
+	s := float32((t - g.T0) * g.K)
+	if g.Repeat != 0 {
+		s = min(max(s-float32(math.Floor(float64(s))), 0), 1)
+	} else if g.Stage != StageAny {
+		s = min(max(s, 0), 1)
+	}
+	c := stageColor(g.Stage, g.N, g.Ts[:], g.F[:], g.B[:], g.Unpremul != 0, s)
+	if g.Space != 0 {
+		c = g.toSRGB(c)
+	}
+	return c
+}
+
+// stageColor is the color of Skia's gradient stage at position s.
+func stageColor(stage, n uint32, ts []float32, f, b [][4]float32, unpremul bool, s float32) [4]float32 {
+	var i uint32
+	switch stage {
+	case StageEven:
+		i = uint32(int32(s * float32(n-1)))
+	case StageAny:
+		for k := uint32(1); k < n; k++ {
+			if s >= ts[k] {
+				i++
+			}
+		}
+	}
+	i = min(i, uint32(len(f)-1))
+	var c [4]float32
+	for k := range c {
+		c[k] = fma32(s, f[i][k], b[i][k])
+	}
+	if unpremul {
+		c[0], c[1], c[2] = c[0]*c[3], c[1]*c[3], c[2]*c[3]
+	}
+	return c
+}
+
+// Stops is the stage Skia evaluates for a gradient of any number of
+// stops, as Gradient holds it for up to MaxStops.
+type Stops struct {
+	stage, n uint32
+	ts       []float32
+	f, b     [][4]float32
+	unpremul bool
+}
+
+// NewStops is the stage for colors cols, straight RGBA from 0 to 1, at
+// positions pos, in order within [0, 1], interpolated unpremultiplied
+// unless premul.
+func NewStops(pos []float32, cols [][4]float32, premul bool) *Stops {
+	m := len(pos) + 2
+	s := &Stops{ts: make([]float32, m), f: make([][4]float32, m), b: make([][4]float32, m), unpremul: !premul}
+	in := make([][4]float32, len(cols))
+	for i, c := range cols {
+		in[i] = c
+		if premul {
+			in[i] = [4]float32{c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]}
+		}
+	}
+	s.stage, s.n = skStages(pos, in, make([][4]float32, m), make([]float32, m), s.ts, s.f, s.b)
+	return s
+}
+
+// Color is the premultiplied color at position t, clamped to [0, 1].
+func (s *Stops) Color(t float32) [4]float32 {
+	return stageColor(s.stage, s.n, s.ts, s.f, s.b, s.unpremul, min(max(t, 0), 1))
+}
+
+// Dither adds Skia's 8×8 ordered dither for device pixel (dx, dy) to the
+// premultiplied color c.
+func Dither(c [4]float32, dx, dy int) [4]float32 {
+	d := ditherD[(dy&7)<<3|dx&7]
+	for k := range 3 {
+		c[k] = min(max(fma32(d, 1.0/255, c[k]), 0), c[3])
+	}
+	return c
+}
+
+// DitherRow is the offsets, in 1/255ths, Skia's dither adds on device
+// row dy, at column dx&7.
+func DitherRow(dy int) *[8]float32 { return (*[8]float32)(ditherD[(dy&7)<<3:]) }
+
+// ditherD is the dither offset of pixel (x, y), at (y&7)<<3 | x&7.
+var ditherD = func() (t [64]float32) {
+	for i := range t {
+		x, y := uint32(i&7), uint32(i>>3)
+		y ^= x
+		m := (y&1)<<5 | (x&1)<<4 | (y&2)<<2 | (x&2)<<1 | (y&4)>>1 | (x&4)>>2
+		t[i] = fma32(float32(m), 2.0/128, -63.0/128)
+	}
+	return
+}()
+
+// SrcOver matches Skia's raster pipeline drawing premultiplied color c over
+// the 8-bit premultiplied pixel p, in floats, and storing the result.
+func SrcOver(p []byte, c [4]float32) {
+	ia := 1 - c[3]
+	for k := range 4 {
+		p[k] = byte(Unorm(fma32(float32(p[k])*(1.0/255), ia, c[k])))
+	}
+}
+
+// Unorm is v clamped to [0, 1] in 8 bits, rounded to even as the CPU
+// rounds: adding 2^23 leaves the rounded value in the mantissa.
+func Unorm(v float32) uint32 {
+	if !(v > 0) {
+		return 0
+	}
+	return math.Float32bits(float32(min(v, 1)*255)+0x1p23) - 0x4b000000
+}

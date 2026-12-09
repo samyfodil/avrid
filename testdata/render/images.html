@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<title>Images and replaced elements</title>
+<base href="img/">
+<body style="background:#fafaf0">
+<p>PNG <img src="alpha.png"> scaled <img src="alpha.png" width="80"> stretched <img src="alpha.png" width="120" height="20" style="background:#cde"></p>
+<p>JPEG <img src="photo.jpg"> <img src="photo.jpg" height="24"> <img src="photo.jpg" width="200" height="100" border="2"></p>
+<p>GIF <img src="anim.gif"> <img src="anim.gif" width="48" height="48"> <input type="image" src="anim.gif" alt="go"></p>
+<p>Missing: <img src="none.png" alt="alt text"> <img src="none.png" alt="sized alt text" width="90" height="40"> <img src="none.png"> [<img src="none.png" alt="">]</p>
+<p style="text-align:center"><img src="alpha.png" width="60" vspace="4" hspace="10"></p>
+<iframe></iframe> <canvas></canvas><br>
+<video></video> <embed> <object data="x.bin"></object><br>
+<video poster="photo.jpg" style="background:#c66"></video> <video poster="photo.jpg" style="width:120px;height:120px;background:#6ac"></video> <video poster="alpha.png" style="width:150px;background:#ca6;object-position:left top"></video><br>
+<p>srcset: <span style="display:inline-block;border:1px solid #c66"><img srcset="photo.jpg 2x" style="display:block"></span>
+<span style="display:inline-block;border:1px solid #b5d"><picture><source srcset="alpha.png" media="(min-width: 100px)"><source srcset="photo.jpg"><img src="none.png" style="display:block"></picture></span>
+<span style="display:inline-block;border:1px solid #5db"><img srcset="photo.jpg 640w, alpha.png 64w" sizes="(max-width: 100px) 10px, 160px" style="display:block"></span>
+<span style="display:inline-block;border:1px solid #6ca"><img src="alpha.png" srcset="photo.jpg 0.5x" style="display:block;object-fit:none;width:200px;height:60px"></span></p>
+<audio controls></audio><audio></audio>
+</body>

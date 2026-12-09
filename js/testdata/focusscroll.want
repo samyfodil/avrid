@@ -1,0 +1,16 @@
+TypeError: Failed to execute 'focus' on 'HTMLElement': The provided value is not of type 'FocusOptions'.
+TypeError: Failed to execute 'focus' on 'SVGElement': The provided value is not of type 'FocusOptions'.
+read preventScroll
+start 0 0 a
+tab 1732 0 b
+nested 1732 361 c
+back 0 0 a
+tab2 1732 361 c
+focus i 2903 361 i
+from below 2903 361 i
+prevent 0 361 i
+visible 2903 361 i
+again 2903 361 i
+show 1230 361 db
+closed 1230 361 i
+showModal 1200 361 db

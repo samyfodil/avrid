@@ -1,0 +1,491 @@
+package page
+
+import (
+	"math"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/samyfodil/avrid/css"
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/layout"
+)
+
+// fieldSel is the selection of a text field, which it keeps while it is
+// not focused: [start, end) in bytes of its value, the caret at start if
+// back. scroll is how far an input's line is scrolled, which the next
+// render changes to show the caret if reveal, set when the user moved
+// it; goal is the x a caret moving up and down keeps to, or NaN.
+type fieldSel struct {
+	n          dom.Ref
+	start, end int
+	back       bool
+	reveal     bool
+	scroll     float32
+	goal       float64
+}
+
+// IsTextField reports whether n is a text area or a text input.
+func (n Node) IsTextField() bool {
+	if !n.node() {
+		return false
+	}
+	d := n.p.doc
+	return d.IsHTML(n.ref(), dom.TagTextarea) || d.IsHTML(n.ref(), dom.TagInput) && textField(n)
+}
+
+// Value is text field n's value, as the DOM keeps it apart from its
+// value attribute or text; "" for any other node.
+func (n Node) Value() string {
+	if !n.IsTextField() {
+		return ""
+	}
+	return string(n.p.doc.Value(n.ref()))
+}
+
+// ControlValue is the value of input or text area n as scripts read it:
+// an input's value in value mode, a text area's with its newlines
+// normalized; its value attribute for an input of another mode.
+func (n Node) ControlValue() string {
+	if !n.node() {
+		return ""
+	}
+	return string(n.p.doc.ScriptValue(n.ref()))
+}
+
+// SetValue sets the value of input or text area n, as setting value in
+// the DOM does: sanitized, dirty, and, if it changed in a text field,
+// with the caret after it.
+func (n Node) SetValue(v string) {
+	if !n.node() || !n.setValue(v) || !n.IsTextField() {
+		return
+	}
+	v = n.Value()
+	s := n.p.selOf(n)
+	s.start, s.end, s.back = len(v), len(v), false
+}
+
+func (n Node) setValue(v string) bool {
+	if !n.p.doc.SetValue(n.ref(), []byte(v)) {
+		return false
+	}
+	n.p.attrChanged(n.ref(), "value")
+	return true
+}
+
+// selOf is the selection of text field n.
+func (p *Page) selOf(n Node) *fieldSel {
+	for i := range p.sels {
+		if p.sels[i].n == n.ref() {
+			return &p.sels[i]
+		}
+	}
+	p.sels = append(p.sels, fieldSel{n: n.ref(), goal: math.NaN()})
+	return &p.sels[len(p.sels)-1]
+}
+
+// clamped is n's selection kept inside value v, at character boundaries.
+func (s *fieldSel) clamped(v string) (start, end int) {
+	at := func(i int) int {
+		i = min(max(i, 0), len(v))
+		for i > 0 && i < len(v) && !utf8.RuneStart(v[i]) {
+			i--
+		}
+		return i
+	}
+	start, end = at(s.start), at(s.end)
+	s.start, s.end = start, max(start, end)
+	return s.start, s.end
+}
+
+// Selection is the selection of text field n, in bytes of its value:
+// [start, end), with the caret at start if backward.
+func (n Node) Selection() (start, end int, backward bool) {
+	if !n.IsTextField() {
+		return 0, 0, false
+	}
+	s := n.p.selOf(n)
+	start, end = s.clamped(n.Value())
+	return start, end, s.back
+}
+
+// SetSelection selects bytes [start, end) of text field n's value, kept
+// inside it at character boundaries, start moved to end if after it,
+// with the caret at start if backward.
+func (n Node) SetSelection(start, end int, backward bool) {
+	if !n.IsTextField() {
+		return
+	}
+	s := n.p.selOf(n)
+	s.start, s.end, s.back, s.goal = min(start, end), end, backward, math.NaN()
+	s.clamped(n.Value())
+	n.p.changed()
+}
+
+// Select selects all of text field n's value.
+func (n Node) Select() { n.SetSelection(0, len(n.Value()), false) }
+
+// selection is the layout's Selection of the focused text field, if
+// one is.
+func (p *Page) selection() layout.Selection {
+	f := p.Focused()
+	if f.IsZero() || !f.IsTextField() {
+		return layout.Selection{}
+	}
+	s := p.selOf(f)
+	a, b := s.clamped(f.Value())
+	c := int32(b)
+	if s.back {
+		c = int32(a)
+	}
+	return layout.Selection{On: true, Start: int32(a), End: int32(b), Caret: c, Scroll: s.scroll, Reveal: s.reveal}
+}
+
+// caretEnds are the anchor and caret of selection s.
+func (s *fieldSel) caretEnds() (anchor, caret int) {
+	if s.back {
+		return s.end, s.start
+	}
+	return s.start, s.end
+}
+
+// setEnds selects from anchor to caret.
+func (s *fieldSel) setEnds(anchor, caret int) {
+	s.start, s.end, s.back = min(anchor, caret), max(anchor, caret), caret < anchor
+}
+
+// stops are the caret stops of focused text field t, laid out, in px
+// from its border box.
+func (p *Page) stops(t Node) []layout.Stop {
+	if p.Focused() != t || !p.layoutNow() {
+		return nil
+	}
+	return p.list.Stops.Slice()
+}
+
+// stopOf is the stop the caret is at before byte off: the last there.
+func stopOf(stops []layout.Stop, off int) (layout.Stop, bool) {
+	var best layout.Stop
+	found := false
+	for _, s := range stops {
+		if int(s.Off) <= off && (!found || s.Off >= best.Off) {
+			best, found = s, true
+		}
+	}
+	return best, found
+}
+
+// nearest is the offset of the stop nearest (x, y): on the line y is on,
+// or else the nearest line, the one nearest x.
+func nearest(stops []layout.Stop, x, y float64) (int, bool) {
+	if len(stops) == 0 {
+		return 0, false
+	}
+	dy := func(s *layout.Stop) float64 {
+		switch {
+		case y < float64(s.Y):
+			return float64(s.Y) - y
+		case y >= float64(s.Y+s.H):
+			return y - float64(s.Y+s.H) + 1e-3
+		}
+		return 0
+	}
+	best := &stops[0]
+	for i := range stops {
+		s := &stops[i]
+		ds, db := dy(s), dy(best)
+		if ds < db || ds == db && math.Abs(float64(s.X)-x) < math.Abs(float64(best.X)-x) {
+			best = s
+		}
+	}
+	return int(best.Off), true
+}
+
+// lineStops is the offset at the start or end of the line of the caret
+// stop before off, or up or down a line (dir -1 or 1) the offset nearest
+// x there; ok is false if there is no such line.
+func lineStop(stops []layout.Stop, off int, dir int, x float64, end bool) (int, bool) {
+	at, ok := stopOf(stops, off)
+	if !ok {
+		return 0, false
+	}
+	y := at.Y
+	if dir != 0 {
+		found := false
+		for _, s := range stops {
+			if dir < 0 && s.Y < at.Y && (!found || s.Y > y) || dir > 0 && s.Y > at.Y && (!found || s.Y < y) {
+				y, found = s.Y, true
+			}
+		}
+		if !found {
+			return 0, false
+		}
+	}
+	best := -1
+	for i, s := range stops {
+		if s.Y != y {
+			continue
+		}
+		b := best < 0
+		if !b {
+			o := stops[best]
+			switch {
+			case dir != 0:
+				b = math.Abs(float64(s.X)-x) < math.Abs(float64(o.X)-x)
+			case end:
+				b = s.X > o.X || s.X == o.X && s.Off > o.Off
+			default:
+				b = s.X < o.X || s.X == o.X && s.Off < o.Off
+			}
+		}
+		if b {
+			best = i
+		}
+	}
+	return int(stops[best].Off), true
+}
+
+// moveCaret moves the caret of text field t for key, a key that moves
+// it, as Chrome does: with Shift it extends the selection, without it a
+// selection collapses; with Ctrl it moves by words.
+func (p *Page) moveCaret(t Node, key string, m Mods) {
+	v := t.Value()
+	s := p.selOf(t)
+	a, b := s.clamped(v)
+	anchor, caret := s.caretEnds()
+	vertical := key == "ArrowUp" || key == "ArrowDown"
+	if !vertical {
+		s.goal = math.NaN()
+	}
+	area := p.doc.IsHTML(t.ref(), dom.TagTextarea)
+	switch key {
+	case "ArrowLeft":
+		switch {
+		case a != b && !m.Shift:
+			caret = a
+		case m.Ctrl:
+			caret = wordBefore(v, caret)
+		default:
+			caret = before(v, caret)
+		}
+	case "ArrowRight":
+		switch {
+		case a != b && !m.Shift:
+			caret = b
+		case m.Ctrl:
+			caret = wordAfter(v, caret)
+		default:
+			caret = after(v, caret)
+		}
+	case "Home", "End":
+		end := key == "End"
+		switch {
+		case m.Ctrl || !area:
+			caret = 0
+			if end {
+				caret = len(v)
+			}
+		default:
+			if o, ok := lineStop(p.stops(t), caret, 0, 0, end); ok {
+				caret = o
+			}
+		}
+	case "ArrowUp", "ArrowDown":
+		if !area {
+			return
+		}
+		dir := 1
+		if key == "ArrowUp" {
+			dir = -1
+		}
+		stops := p.stops(t)
+		if math.IsNaN(s.goal) {
+			if at, ok := stopOf(stops, caret); ok {
+				s.goal = float64(at.X)
+			}
+		}
+		o, ok := lineStop(stops, caret, dir, s.goal, false)
+		switch {
+		case ok:
+			caret = o
+		case dir < 0:
+			caret = 0
+		default:
+			caret = len(v)
+		}
+	}
+	if !m.Shift {
+		anchor = caret
+	}
+	s.setEnds(anchor, caret)
+	s.reveal = true
+	p.changed()
+}
+
+func before(v string, i int) int {
+	if i <= 0 {
+		return 0
+	}
+	_, k := utf8.DecodeLastRuneInString(v[:i])
+	return i - k
+}
+
+func after(v string, i int) int {
+	if i >= len(v) {
+		return len(v)
+	}
+	_, k := utf8.DecodeRuneInString(v[i:])
+	return i + k
+}
+
+func wordRune(v string, i int) bool {
+	r, _ := utf8.DecodeRuneInString(v[i:])
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+}
+
+// wordBefore is the start of the word before i, past the spaces before
+// it.
+func wordBefore(v string, i int) int {
+	for i > 0 && !wordRune(v, before(v, i)) {
+		i = before(v, i)
+	}
+	for i > 0 && wordRune(v, before(v, i)) {
+		i = before(v, i)
+	}
+	return i
+}
+
+// wordAfter is the end of the word after i, past the spaces before it.
+func wordAfter(v string, i int) int {
+	for i < len(v) && !wordRune(v, i) {
+		i = after(v, i)
+	}
+	for i < len(v) && wordRune(v, i) {
+		i = after(v, i)
+	}
+	return i
+}
+
+// local is (x, y) of the viewport in px from the corner of n's border
+// box, through the transforms n is drawn in.
+func (p *Page) local(n Node, x, y float64) (lx, ly float64, ok bool) {
+	if !p.layoutNow() {
+		return 0, 0, false
+	}
+	cmds := p.list.Cmds.Slice()
+	for _, i := range p.boxesOf(n.ref()) {
+		c := &cmds[i]
+		h := p.hitter(float32(x), float32(y))
+		q, ok := h.square(h.in(uint32(i)))
+		p.hitSpaces = h.spaces
+		if !ok {
+			return 0, 0, false
+		}
+		g := p.list.Box(c)
+		return q[0][0] - float64(g[0]), q[0][1] - float64(g[1]), true
+	}
+	return 0, 0, false
+}
+
+// placeCaret puts the caret of focused text field t at the stop nearest
+// (x, y) of the viewport, or with extend, moves the selection's caret
+// end there.
+func (p *Page) placeCaret(t Node, x, y float64, extend bool) {
+	lx, ly, ok := p.local(t, x, y)
+	if !ok {
+		return
+	}
+	o, ok := nearest(p.stops(t), lx, ly)
+	if !ok {
+		return
+	}
+	s := p.selOf(t)
+	s.clamped(t.Value())
+	anchor, _ := s.caretEnds()
+	if !extend {
+		anchor = o
+	}
+	s.setEnds(anchor, o)
+	s.goal, s.reveal = math.NaN(), true
+	p.changed()
+}
+
+// editable reports whether the user can change text field t's value.
+func (t Node) editable() bool {
+	if _, ro := t.Attr("readonly"); ro {
+		return false
+	}
+	return !css.Disabled(t.p.doc, t.ref())
+}
+
+// edit replaces the selection of text field t with text, or with text
+// empty, deletes it, or if it is the caret alone, the character before
+// it (del < 0) or after it (del > 0); it reports whether the value
+// changed. There is no undo.
+func (p *Page) edit(t Node, text string, del int) bool {
+	if !t.IsTextField() || !t.editable() {
+		return false
+	}
+	v := t.Value()
+	s := p.selOf(t)
+	a, b := s.clamped(v)
+	if text == "" && a == b {
+		switch {
+		case del < 0 && a > 0:
+			a = before(v, a)
+		case del > 0 && b < len(v):
+			b = after(v, b)
+		default:
+			return false
+		}
+	}
+	p.noteEdit(t)
+	if t.p.doc.EditValue(t.ref(), []byte(v[:a]+text+v[b:])) {
+		t.p.attrChanged(t.ref(), "value")
+	}
+	s.start, s.end, s.back, s.goal, s.reveal = a+len(text), a+len(text), false, math.NaN(), true
+	return true
+}
+
+// editStart is a text control and its value before the user's first edit
+// since it last fired change.
+type editStart struct {
+	n dom.Ref
+	v string
+}
+
+// noteEdit notes the value of text control t before the user edits it,
+// unless it was edited since it last fired change.
+func (p *Page) noteEdit(t Node) {
+	if p.unchanged.n != t.ref() {
+		p.unchanged = editStart{t.ref(), string(p.doc.ScriptValue(t.ref()))}
+	}
+}
+
+// commitEdit fires change at text control t if the user edited it since
+// it last fired change and its value is not what it was before, as Chrome
+// does when it loses focus or Enter is pressed in it.
+func (p *Page) commitEdit(t Node) {
+	if t.IsZero() || p.unchanged.n != t.ref() {
+		return
+	}
+	was := p.unchanged.v
+	p.unchanged = editStart{}
+	if string(p.doc.ScriptValue(t.ref())) != was {
+		t.fireChange()
+	}
+}
+
+// fireChange fires change at form control n for what the user did to it,
+// after which, if the user changed it, it matches :user-valid or
+// :user-invalid.
+func (n Node) fireChange() {
+	n.p.userBlurred(n)
+	n.Dispatch(&Event{Type: "change", Bubbles: true, Trusted: true})
+}
+
+// userBlurred notes that form control n lost focus or fired change.
+func (p *Page) userBlurred(n Node) {
+	if p.doc.UserBlurred(n.ref()) {
+		p.attrChanged(n.ref(), "value")
+	}
+}

@@ -1,0 +1,24 @@
+ok true message started ; message echo early
+slow true message started ; message echo early
+404 true error Event false true true 2
+500 true error Event false true true 2
+plain true message plain ran
+html true message html ran
+nomime true message nomime ran
+syntax true error ErrorEvent false true true 2 Uncaught SyntaxError 
+throw true message before ; error ErrorEvent false true true 2 Uncaught Error: boom ORIGIN/throw.js 2 
+redirect true message started ; message echo early
+xredirect true error Event false true true 2
+cross threw SecurityError Failed to construct 'Worker': Script at 'OTHER/w.js' cannot be accessed from origin 'ORIGIN'.
+invalid threw SyntaxError Failed to construct 'Worker': 'http://[' is not a valid URL.
+data true message data:
+blob true message blob ran
+module true message module 7
+module404 true error Event false true true 2
+moduleplain true error Event false true true 2
+moduledep404 true error Event false true true 2
+modulethrow true message module 7 ; error ErrorEvent false true true 2 Uncaught Error: mod ORIGIN/modthrow.js 3 
+modulejson true message json 4 ; message TypeError Failed to fetch dynamically imported module: ORIGIN/d.json
+late true error ErrorEvent false true true 2 Uncaught Error: late ORIGIN/late.js 2 
+handled true message handled Uncaught Error: late 3
+badtype threw TypeError Failed to construct 'Worker': Failed to read the 'type' property from 'WorkerOptions': The provided value 'other' is not a valid enum value of type WorkerType.

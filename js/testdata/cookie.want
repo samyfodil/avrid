@@ -1,0 +1,6 @@
+top: a=1; b=2; n=3; l=4; p=5; __Host-x=1
+deleted: b=2; n=3; l=4; p=5; __Host-x=1
+same: b=2; n=3; l=4; p=5; __Host-x=1 | b=2; n=3; l=4; p=5; __Host-x=1; sameu=1; samel=1; sames=1; samen=1; samep=1
+cross:  | crossn=1; crossp=1
+aba: n=3; samen=1 | n=3; samen=1; aban=1; abap=1
+top at last: b=2; n=3; l=4; p=5; __Host-x=1; sameu=1; samel=1; sames=1; samen=1; samep=1; aban=1

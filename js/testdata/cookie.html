@@ -1,0 +1,32 @@
+<!doctype html>
+<title>cookie</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+// document.cookie in the page, then in frames, each added once the one
+// before it has told the page what it saw: one of the page's own site,
+// one of another site, and one of the page's site in that one.
+const set = s => { document.cookie = s; };
+for (const s of ['a=1', 'b=2; SameSite=Strict', 'n=3; SameSite=None; Secure', 'l=4; SameSite=Lax', 'p=5; Secure; Partitioned; Path=/',
+	'h=6; HttpOnly', 'bad=1\x01', '__Host-x=1; Secure; Path=/', '__Secure-y=1', 'd=1; path=/nowhere', 'nn=7; SameSite=None'])
+	set(s);
+out.push('top: ' + document.cookie);
+set('a=; max-age=0');
+out.push('deleted: ' + document.cookie);
+const frames = ['cookieframe.html?l=same', 'http://localhost:48777/cookieframe.html?l=cross&nest=1'];
+addEventListener('message', e => {
+	out.push(e.data);
+	if (e.data.startsWith('aba')) {
+		out.push('top at last: ' + document.cookie);
+		return;
+	}
+	const next = frames.shift();
+	if (next) add(next);
+});
+function add(src) {
+	const f = document.createElement('iframe');
+	f.src = src;
+	document.body.append(f);
+}
+onload = () => add(frames.shift());
+</script>

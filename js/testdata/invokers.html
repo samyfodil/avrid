@@ -1,0 +1,43 @@
+<!doctype html><body>
+<form id="f" action="#sub"><button id="b1" commandfor="d" command="show-modal">x</button><button id="b2" popovertarget="p">y</button><button id="b3" type="button" popovertarget="p">z</button><input id="i1" type="button" popovertarget="p" commandfor="d" command="show-modal"></form>
+<dialog id="d"></dialog><div id="p" popover></div>
+<script>
+const out = [];
+const $ = id => document.getElementById(id);
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : String(v); } catch (e) { return `${e.name}: ${e.message}`; } };
+document.addEventListener('submit', e => { out.push('submit by ' + e.submitter.id); e.preventDefault(); });
+for (const el of [$('d'), $('p')]) for (const ty of ['command', 'beforetoggle']) el.addEventListener(ty, e => out.push(`${ty}#${el.id}` + (e.command !== undefined ? ' ' + e.command : '') + (e.newState ? ' ' + e.newState : '')));
+out.push(`types: ${$('b1').type} ${$('b2').type} ${$('b3').type}`);
+const b = document.createElement('button');
+const cmds = ['show-modal', 'Show-Modal', 'SHOW-POPOVER', 'toggle-popover', 'hide-popover', 'close', 'request-close', '--Custom', '--', 'bogus', '', ' close', 'show-popover '];
+out.push('command IDL: ' + cmds.map(c => { b.setAttribute('command', c); return JSON.stringify(b.command); }).join(' '));
+b.removeAttribute('command'); out.push('no attr: ' + JSON.stringify(b.command) + ' cfe=' + b.commandForElement);
+out.push('pta: ' + ['', 'SHOW', 'hide', 'x'].map(v => { b.setAttribute('popovertargetaction', v); return b.popoverTargetAction; }).join(','));
+b.commandForElement = $('d'); out.push('set cfe attr: ' + JSON.stringify(b.getAttribute('commandfor')) + ' ' + (b.commandForElement && b.commandForElement.id));
+b.popoverTargetElement = $('p'); out.push('set pte attr: ' + JSON.stringify(b.getAttribute('popovertarget')) + ' ' + (b.popoverTargetElement && b.popoverTargetElement.id));
+out.push('popover IDL set: ' + ['AUTO', 'x', '', 'Manual', 'hint'].map(v => { const e = document.createElement('div'); e.popover = v; return JSON.stringify(e.getAttribute('popover')) + '/' + JSON.stringify(e.popover); }).join(' '));
+out.push('popover null: ' + (() => { const e = document.createElement('div'); e.popover = null; return JSON.stringify(e.getAttribute('popover')) + '/' + JSON.stringify(e.popover); })());
+const x = document.createElement('div'); x.popover = 'auto';
+out.push('detached show: ' + t(() => x.showPopover()));
+out.push('detached hide: ' + t(() => x.hidePopover()));
+out.push('detached toggle: ' + t(() => x.togglePopover()));
+out.push('showModal on popover-open dialog: ' + t(() => { $('d').popover = 'manual'; $('d').showPopover(); return $('d').showModal(); }));
+out.push('show on popover-open dialog: ' + t(() => $('d').show()));
+$('d').hidePopover(); $('d').removeAttribute('popover');
+out.push('showPopover arg: ' + t(() => $('p').showPopover(5)) + ' ' + t(() => $('p').hidePopover()) + ' ' + t(() => $('p').showPopover({source: 5})));
+$('p').hidePopover();
+out.push('togglePopover arg: ' + t(() => $('p').togglePopover({force: true, source: $('b2')})) + ' ' + t(() => $('p').togglePopover('x')) );
+out.push('dialog returnValue set: ' + t(() => { $('d').returnValue = 5; return JSON.stringify($('d').returnValue); }));
+out.push('close no arg keeps rv: ' + t(() => { $('d').show(); $('d').close(); return JSON.stringify($('d').returnValue); }));
+out.push('close undefined: ' + t(() => { $('d').show(); $('d').close(undefined); return JSON.stringify($('d').returnValue); }));
+out.push('close null: ' + t(() => { $('d').show(); $('d').close(null); return JSON.stringify($('d').returnValue); }));
+out.push('requestClose not open: ' + t(() => $('d').requestClose()));
+setTimeout(() => {
+	out.push('-- clicks');
+	$('b1').click(); out.push('b1 open=' + $('d').open); $('d').close();
+	$('b2').click(); out.push('b2 p=' + $('p').matches(':popover-open'));
+	$('b3').click(); out.push('b3 p=' + $('p').matches(':popover-open'));
+	$('i1').click(); out.push('i1 p=' + $('p').matches(':popover-open') + ' d=' + $('d').open);
+	setTimeout(() => { window.result = out.join('\n'); document.body.textContent = window.result; }, 20);
+}, 20);
+</script>

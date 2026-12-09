@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Baseline alignment in grid and flex</title>
+<body style="font:16px serif">
+<div style="display:grid;grid-template-columns:repeat(4,auto);align-items:baseline;gap:4px;background:#eee">
+<div style="font-size:30px;background:#fcc">Big</div><div style="background:#cfc;padding-top:15px">pad</div><div style="font-size:12px;background:#ccf;margin-top:7px">small<br>two</div><img style="width:20px;height:40px;background:orange">
+<div style="background:#ffc">row2</div><div style="font-size:22px;background:#cff">r2 big</div><div style="align-self:start;background:#fcf">start</div><div style="background:#ddd;border:3px solid #999">bord</div>
+</div>
+x <div style="display:inline-grid;grid-template-columns:auto auto;background:#eef"><div style="align-self:baseline;font-size:24px">A</div><div style="align-self:baseline;padding:10px 0">b</div></div> y
+<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:80px;align-items:last baseline;background:#efe"><div>last<br>two</div><div style="font-size:20px">l</div></div>
+<div style="display:flex;align-items:last baseline;height:90px;background:#efe;gap:6px"><div style="background:#fcc">last<br>two</div><div style="font-size:24px;background:#ccf">l</div><div style="padding-bottom:12px;background:#cfc">pb</div><div style="margin-bottom:5px;font-size:12px;background:#ffc">mb<br>x</div></div>
+<div style="display:flex;flex-wrap:wrap;align-items:last baseline;width:200px;background:#eef;gap:4px"><div style="width:120px;background:#fcc">a b c d e f g h i j k</div><div style="font-size:28px;background:#ccf">L</div><div style="width:150px;background:#cfc">wrapped</div></div>
+</body>

@@ -1,0 +1,32 @@
+<!doctype html>
+<title>clip-path basic shapes</title>
+<style>
+body{margin:0;font:bold 18px sans-serif}
+main{display:block;position:relative;height:600px}
+main div{position:absolute}
+.g{background:linear-gradient(135deg,#e33,#fc3 50%,#36c)}
+.b{border:8px solid #222;padding:10px;width:110px;height:60px;background:#fd0;border-radius:24px}
+</style>
+<main>
+<div class=g style="left:10px;top:10px;width:150px;height:150px;clip-path:circle(40%)"></div>
+<div style="left:170px;top:10px;width:150px;height:100px;background:#36c;clip-path:polygon(0 0,100% 50%,0 100%)"></div>
+<div style="left:330px;top:10px;width:120px;height:60px;background:#393;clip-path:inset(10px 5% round 10px 30px)"></div>
+<div class=g style="left:460px;top:10px;width:170px;height:110px;clip-path:ellipse(40% 30% at 60% 40%)"></div>
+<div style="left:330px;top:80px;width:120px;height:80px;background:#939;clip-path:circle(farthest-side at left 20px top 10px)"></div>
+<div style="left:170px;top:115px;width:150px;height:60px;background:#c60;clip-path:ellipse(closest-side farthest-side at 30% 50%)"></div>
+<div style="left:460px;top:130px;width:170px;height:60px;background:#088;clip-path:xywh(10px 5px 50% 40px round 8px)"></div>
+<div style="left:10px;top:170px;width:150px;height:60px;background:#a33;clip-path:rect(5px auto 50px 20% round 5px 20px)"></div>
+<div style="left:10px;top:240px;width:150px;height:150px;background:#f6a;clip-path:polygon(evenodd,50% 0,100% 100%,0 30%,100% 30%,0 100%)"></div>
+<div class=g style="left:170px;top:185px;width:150px;height:120px;clip-path:path(evenodd,'M0 0h150v120H0z M40 30 h70 v60 h-70z')"></div>
+<div style="left:330px;top:170px;width:120px;height:120px;background:#6c3;clip-path:path('M 10 10 L 110 30 Q 70 140 20 110 C 0 70 30 40 10 10 Z')"></div>
+<div class=b style="left:460px;top:200px;clip-path:padding-box"></div>
+<div class=b style="left:170px;top:315px;clip-path:circle(50%) content-box"></div>
+<div class=b style="left:460px;top:320px;clip-path:inset(-6px round 50%)"></div>
+<div class=g style="left:10px;top:400px;width:240px;height:190px;clip-path:circle(47%);color:#fff">Clipped text that wraps inside a circle shape
+<div style="left:150px;top:90px;width:140px;height:120px;background:#3c9;opacity:.8"></div></div>
+<div style="left:330px;top:300px;width:110px;height:80px;background:#69f;opacity:.6;clip-path:ellipse()"><div style="position:static;height:40px;background:#f00;opacity:.5"></div></div>
+<div style="left:280px;top:430px;width:150px;height:60px;background:#5ad;transform:rotate(12deg);clip-path:polygon(0 0,100% 0,50% 100%)"></div>
+<div style="left:270px;top:470px;width:150px;height:80px;background:#d5a;transform:rotate(-20deg) scale(1.1);clip-path:ellipse(45% 40% at 40% 50%)"></div>
+<div style="left:450px;top:460px;width:170px;height:120px;background:#fa0;filter:drop-shadow(8px 8px 0 #36c);clip-path:circle(55px)"></div>
+<div style="left:470px;top:400px;width:140px;height:50px;background:#888;clip-path:polygon(0 0,100% 20%,90% 100%,0 80%)"><div style="left:20px;top:10px;width:120px;height:60px;background:#c33;clip-path:circle(25px)"></div></div>
+</main>

@@ -1,0 +1,217 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>structuredclone</title>
+<body>
+<div id=d></div>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const tryit = (label, f) => { try { log(label, f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const tryasync = async (label, f) => { try { log(label, await f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const cls = o => o === null ? 'null' : typeof o !== 'object' ? typeof o : Object.getPrototypeOf(o) === null ? 'null-proto' : Object.getPrototypeOf(o).constructor.name;
+(async () => {
+log('-- serializable');
+tryit('blob', () => { const b = new Blob(['ab'], { type: 'Text/X' }); b.extra = 1; const c = structuredClone(b); return [cls(c), c.size, c.type, c.extra, c === b]; });
+await tryasync('blob text', async () => await structuredClone(new Blob(['héllo'])).text());
+tryit('file', () => { const f = structuredClone(new File(['abc'], 'n.txt', { type: 'text/plain', lastModified: 5 })); return [cls(f), f.name, f.size, f.type, f.lastModified, f.webkitRelativePath]; });
+await tryasync('file text', async () => await structuredClone(new File(['xyz'], 'f')).text());
+tryit('blob subclass', () => { class B extends Blob {} const c = structuredClone(new B(['q'])); return [cls(c), c instanceof Blob, c.size]; });
+tryit('blob slice', () => { const c = structuredClone(new Blob(['abcdef']).slice(1, 3, 'a/b')); return [cls(c), c.size, c.type]; });
+tryit('fake blob', () => { const o = Object.create(Blob.prototype); o.z = 2; const c = structuredClone(o); return [cls(c), JSON.stringify(c)]; });
+tryit('filelist', () => { const i = document.createElement('input'); i.type = 'file'; const c = structuredClone(i.files); return [cls(c), c.length, c === i.files]; });
+tryit('imagedata', () => { const d = new ImageData(new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8]), 2); const c = structuredClone(d); d.data[0] = 9; return [cls(c), c.width, c.height, Array.from(c.data).join(), cls(c.data), c.colorSpace]; });
+tryit('domexception', () => { const c = structuredClone(new DOMException('m', 'NotFoundError')); return [cls(c), c.name, c.message, c.code, c instanceof Error]; });
+tryit('domexception plain', () => { const c = structuredClone(new DOMException()); return [cls(c), c.name, c.message, c.code]; });
+tryit('domexception custom', () => { const c = structuredClone(new DOMException('x', 'Custom')); return [cls(c), c.name, c.message, c.code]; });
+tryit('domexception subclass', () => { class E extends DOMException {} const c = structuredClone(new E('s', 'SyntaxError')); return [cls(c), c.name, c.message]; });
+tryit('domexception props', () => { const e = new DOMException('p'); e.extra = 1; const c = structuredClone(e); return [c.extra, Object.keys(c).join()]; });
+tryit('quotaexceeded', () => { const c = structuredClone(new QuotaExceededError('q', { quota: 5, requested: 7 })); return [cls(c), c.name, c.message]; });
+tryit('dommatrix 2d', () => { const c = structuredClone(new DOMMatrix([1, 2, 3, 4, 5, 6])); return [cls(c), c.is2D, c.toString()]; });
+tryit('dommatrix 3d', () => { const c = structuredClone(new DOMMatrix([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])); return [cls(c), c.is2D, c.m43]; });
+tryit('dommatrix 2d with z', () => { const c = structuredClone(new DOMMatrix().translate(1, 2, 0)); return [cls(c), c.is2D]; });
+tryit('dommatrixreadonly', () => { const c = structuredClone(new DOMMatrixReadOnly([1, 0, 0, 1, 7, 8])); return [cls(c), c.is2D, c.e, c.f]; });
+tryit('dompoint', () => { const c = structuredClone(new DOMPoint(1, 2, 3, 4)); return [cls(c), c.x, c.y, c.z, c.w]; });
+tryit('dompointreadonly', () => { const c = structuredClone(new DOMPointReadOnly(5)); return [cls(c), c.x, c.y, c.z, c.w]; });
+tryit('domrect', () => { const c = structuredClone(new DOMRect(1, 2, 3, 4)); return [cls(c), c.x, c.y, c.width, c.height]; });
+tryit('domrectreadonly', () => { const c = structuredClone(new DOMRectReadOnly(-1, -2, 3, 4)); return [cls(c), c.left, c.top, c.right, c.bottom]; });
+tryit('domquad', () => { const q = new DOMQuad({ x: 1, y: 2 }, { x: 3, y: 4, z: 5 }, { x: 6 }, { y: 7, w: 2 }); const c = structuredClone(q); return [cls(c), cls(c.p1), [c.p1, c.p2, c.p3, c.p4].map(p => [p.x, p.y, p.z, p.w].join(' ')).join('|')]; });
+tryit('rect from element', () => { const c = structuredClone(document.getElementById('d').getBoundingClientRect()); return [cls(c), typeof c.width]; });
+tryit('error', () => { const c = structuredClone(new RangeError('x', { cause: 1 })); return [cls(c), c.message, c.cause]; });
+tryit('identity', () => { const b = new Blob(['i']), p = new DOMPoint(); const c = structuredClone({ a: b, b: [b, p], p }); return [c.a === c.b[0], c.b[1] === c.p, cls(c.a), cls(c.p)]; });
+tryit('nested', () => { const c = structuredClone(new Map([['k', new File([], 'e')]])); return [cls(c), cls(c.get('k')), c.get('k').name]; });
+tryit('array of', () => structuredClone([new DOMRect(1), new DOMPoint(2), new DOMException('a')]).map(cls).join());
+await tryasync('imagebitmap', async () => { const b = await createImageBitmap(new ImageData(3, 2)); const c = structuredClone(b); return [cls(c), c.width, c.height]; });
+await tryasync('cryptokey', async () => {
+	const k = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 128 }, true, ['sign']);
+	const c = structuredClone(k);
+	const a = new Uint8Array(await crypto.subtle.exportKey('raw', k)).join(), b = new Uint8Array(await crypto.subtle.exportKey('raw', c)).join();
+	return [cls(c), c.type, c.extractable, c.algorithm.name, c.algorithm.hash.name, c.algorithm.length, c.usages.join(), a === b, c === k];
+});
+await tryasync('cryptokey pair', async () => {
+	const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+	const c = structuredClone(k);
+	const data = new Uint8Array([1, 2, 3]);
+	const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, c.privateKey, data);
+	return [cls(c.privateKey), c.privateKey.type, c.privateKey.extractable, c.publicKey.algorithm.namedCurve, await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k.publicKey, sig, data)];
+});
+await tryasync('filesystemhandle', async () => {
+	const root = await navigator.storage.getDirectory();
+	const f = await root.getFileHandle('clone.txt', { create: true });
+	const w = await f.createWritable(); await w.write('hi'); await w.close();
+	const [cr, cf] = structuredClone([root, f]);
+	return [cls(cr), cls(cf), cr.name, cf.name, cf.kind, await cf.isSameEntry(f), await (await cf.getFile()).text(), await cr.isSameEntry(root)];
+});
+
+log('-- not serializable');
+const no = {
+	readable: () => new ReadableStream(), writable: () => new WritableStream(), transform: () => new TransformStream(),
+	port: () => new MessageChannel().port1, event: () => new Event('x'), customevent: () => new CustomEvent('x'), url: () => new URL('http://a/'), headers: () => new Headers(),
+	request: () => new Request('http://a/'), response: () => new Response(''), formdata: () => new FormData(), abort: () => new AbortController(), signal: () => AbortSignal.abort(),
+	element: () => document.body, div: () => document.getElementById('d'), text: () => document.createTextNode('t'), document: () => document, window: () => window, location: () => location, navigator: () => navigator,
+	style: () => document.body.style, classlist: () => document.body.classList, nodelist: () => document.childNodes, collection: () => document.forms, storage: () => localStorage,
+	range: () => new Range(), encoder: () => new TextEncoder(), target: () => new EventTarget(), sub: () => new (class Emitter extends EventTarget {})(),
+	promise: () => Promise.resolve(), weakmap: () => new WeakMap(), weakref: () => new WeakRef({}), fn: () => (() => 1), symbol: () => Symbol('s'), proxy: () => new Proxy({}, {}),
+	worker: () => new Worker(URL.createObjectURL(new Blob(['']))), channel: () => new MessageChannel(), reader: () => new FileReader(), crypto: () => crypto, subtle: () => crypto.subtle,
+	nested: () => ({ a: [1, { b: new Headers() }] }),
+	dataset: () => document.body.dataset, attributes: () => document.body.attributes, computed: () => getComputedStyle(document.body), session: () => sessionStorage,
+	items: () => new DataTransfer().items, transfer: () => new DataTransfer(), sheets: () => document.adoptedStyleSheets, sheet: () => new CSSStyleSheet(),
+	frame: () => { const f = document.createElement('iframe'); document.body.append(f); return f.contentWindow; }, framedoc: () => document.querySelector('iframe').contentDocument,
+	history: () => history,
+};
+for (const [k, f] of Object.entries(no)) tryit(k, () => { const v = f(); const c = structuredClone(v); return [cls(c), JSON.stringify(c)]; });
+
+log('-- messages');
+tryit('no args', () => structuredClone());
+tryit('options null', () => cls(structuredClone(1, null)));
+tryit('options number', () => structuredClone(1, 5));
+tryit('options transfer undefined', () => structuredClone(1, { transfer: undefined }));
+tryit('options transfer null', () => structuredClone(1, { transfer: null }));
+tryit('options transfer string', () => structuredClone(1, { transfer: 'ab' }));
+tryit('postMessage window', () => postMessage(new Event('x'), '*'));
+tryit('postMessage window fn', () => postMessage(() => 2, '*'));
+tryit('postMessage port', () => new MessageChannel().port1.postMessage(new URL('http://b/')));
+tryit('postMessage worker', () => new Worker(URL.createObjectURL(new Blob(['']))).postMessage(document));
+tryit('postMessage stream', () => new MessageChannel().port1.postMessage(new ReadableStream()));
+tryit('history', () => history.pushState(new Headers(), ''));
+tryit('history blob', () => { history.replaceState({ b: new Blob(['h']) }, ''); return cls(history.state.b); });
+
+log('-- transfer');
+tryit('transfer ab', () => { const ab = new ArrayBuffer(8); new Uint8Array(ab)[1] = 7; const c = structuredClone(ab, { transfer: [ab] }); return [ab.byteLength, c.byteLength, new Uint8Array(c)[1], ab.detached, c.detached]; });
+tryit('transfer view', () => { const u = new Uint8Array([1, 2, 3]); const c = structuredClone(u, { transfer: [u.buffer] }); return [u.length, u.buffer.byteLength, Array.from(c).join(), cls(c)]; });
+tryit('transfer unreferenced', () => { const ab = new ArrayBuffer(4); const c = structuredClone(1, { transfer: [ab] }); return [ab.byteLength, c]; });
+tryit('transfer duplicate', () => { const ab = new ArrayBuffer(4); structuredClone(ab, { transfer: [ab, ab] }); return ab.byteLength; });
+tryit('transfer detached', () => { const ab = new ArrayBuffer(4); structuredClone(ab, { transfer: [ab] }); return structuredClone(1, { transfer: [ab] }); });
+tryit('clone detached', () => { const ab = new ArrayBuffer(4); structuredClone(ab, { transfer: [ab] }); return structuredClone(ab); });
+tryit('transfer object', () => structuredClone(1, { transfer: [{}] }));
+tryit('transfer second', () => structuredClone(1, { transfer: [new ArrayBuffer(1), 5] }));
+tryit('transfer blob', () => structuredClone(1, { transfer: [new Blob()] }));
+tryit('transfer failed keeps', () => { const ab = new ArrayBuffer(4); try { structuredClone([ab, () => 1], { transfer: [ab] }); } catch (e) { return [e.name, ab.byteLength]; } });
+tryit('transfer port', () => { const { port1 } = new MessageChannel(); const c = structuredClone(port1, { transfer: [port1] }); return [cls(c), c === port1]; });
+tryit('transfer port unlisted', () => { const { port1 } = new MessageChannel(); return structuredClone([port1]); });
+tryit('transfer readable', () => { const s = new ReadableStream(); const c = structuredClone(s, { transfer: [s] }); return [cls(c), s.locked]; });
+tryit('transfer resizable', () => { const ab = new ArrayBuffer(2, { maxByteLength: 8 }); const c = structuredClone(ab, { transfer: [ab] }); return [ab.byteLength, c.byteLength, c.resizable, c.maxByteLength]; });
+tryit('transfer wasm memory', () => { const m = new WebAssembly.Memory({ initial: 1 }); return structuredClone(1, { transfer: [m.buffer] }); });
+tryit('postMessage transfer object', () => postMessage(1, '*', [{}]));
+tryit('postMessage transfer number', () => postMessage(1, '*', [5]));
+tryit('postMessage transfer duplicate', () => { const ab = new ArrayBuffer(1); postMessage(ab, '*', [ab, ab]); });
+tryit('port transfer object', () => new MessageChannel().port1.postMessage(1, [{}]));
+tryit('port transfer self', () => { const { port1 } = new MessageChannel(); port1.postMessage(1, [port1]); });
+tryit('port transfer duplicate', () => { const { port1 } = new MessageChannel(), { port2 } = new MessageChannel(); port1.postMessage(1, [port2, port2]); });
+tryit('worker transfer object', () => new Worker(URL.createObjectURL(new Blob(['']))).postMessage(1, [{}]));
+tryit('transfer port duplicate', () => { const { port1 } = new MessageChannel(); structuredClone(port1, { transfer: [port1, port1] }); });
+tryit('transfer port nested', () => { const { port1 } = new MessageChannel(); const c = structuredClone({ a: [port1], b: port1 }, { transfer: [port1] }); return [cls(c.a[0]), c.a[0] === c.b]; });
+await tryasync('port in data', () => new Promise(res => {
+	const { port1, port2 } = new MessageChannel(), c = new MessageChannel();
+	port2.onmessage = e => { const p = e.data.p; res([cls(p), p === e.ports[0], e.ports.length, p === c.port1]); };
+	port1.postMessage({ p: c.port1 }, [c.port1]);
+}));
+await tryasync('port in data talks', () => new Promise(res => {
+	const { port1, port2 } = new MessageChannel(), c = new MessageChannel();
+	port2.onmessage = e => { e.data.p.onmessage = m => res(m.data); c.port2.postMessage('over'); };
+	port1.postMessage({ p: c.port1 }, [c.port1]);
+}));
+await tryasync('postMessage transfer', () => new Promise(res => {
+	const ab = new ArrayBuffer(16);
+	addEventListener('message', e => res([e.data.byteLength, ab.byteLength]), { once: true });
+	postMessage(ab, '*', [ab]);
+}));
+await tryasync('port transfer', () => new Promise(res => {
+	const { port1, port2 } = new MessageChannel();
+	const ab = new ArrayBuffer(5);
+	port2.onmessage = e => res([e.data.b.byteLength, ab.byteLength, cls(e.data.f)]);
+	port1.postMessage({ b: ab, f: new File(['p'], 'p') }, [ab]);
+}));
+
+log('-- worker');
+const wk = new Worker(URL.createObjectURL(new Blob([`
+	const cls = o => o === null ? 'null' : typeof o !== 'object' ? typeof o : Object.getPrototypeOf(o).constructor.name;
+	onmessage = async e => {
+		const d = e.data;
+		const got = Object.entries(d).map(([k, v]) => k + ':' + cls(v)).join(' ');
+		let err;
+		try { structuredClone(new Event('w')); } catch (x) { err = x.name + ': ' + x.message; }
+		let perr;
+		try { postMessage(new Headers()); } catch (x) { perr = x.name + ': ' + x.message; }
+		const back = { blob: new Blob([await d.blob.text() + '!'], { type: d.blob.type }), m: new DOMMatrix().scale(2), e: new DOMException('from worker', 'AbortError'), ab: new ArrayBuffer(3) };
+		postMessage({ got, text: await d.file.text(), name: d.file.name, pt: [d.pt.x, d.pt.y].join(), exc: d.exc.name + ' ' + d.exc.message, img: d.img.width + 'x' + d.img.height + ' ' + d.img.data[0], q: d.q.p2.x, err, perr, back }, [back.ab]);
+	};
+`], { type: 'text/javascript' })));
+await tryasync('worker', () => new Promise(res => {
+	wk.onmessage = async e => {
+		const d = e.data;
+		res([d.got, d.text, d.name, d.pt, d.exc, d.img, d.q, d.err, d.perr, cls(d.back.blob), await d.back.blob.text(), d.back.blob.type, cls(d.back.m), d.back.m.a, cls(d.back.e), d.back.e.name, d.back.e.message, d.back.ab.byteLength]);
+	};
+	wk.onerror = e => res('error ' + e.message);
+	const img = new ImageData(1, 1); img.data[0] = 42;
+	wk.postMessage({ blob: new Blob(['b'], { type: 'x/y' }), file: new File(['ff'], 'w.bin'), pt: new DOMPoint(3, 4), exc: new DOMException('ee', 'DataError'), img, q: new DOMQuad(undefined, { x: 9 }) });
+}));
+
+log('-- indexeddb');
+await tryasync('idb', () => new Promise((res, rej) => {
+	const q = indexedDB.open('clone-db');
+	q.onupgradeneeded = () => q.result.createObjectStore('s');
+	q.onerror = () => rej(q.error);
+	q.onsuccess = () => {
+		const db = q.result;
+		const t = db.transaction('s', 'readwrite');
+		t.objectStore('s').put({ blob: new Blob(['stored'], { type: 'a/b' }), file: new File(['f'], 'n', { lastModified: 9 }), r: new DOMRectReadOnly(1, 2, 3, 4), e: new DOMException('d', 'NotAllowedError'), m: new DOMMatrixReadOnly([2, 0, 0, 2, 0, 0]) }, 1);
+		t.oncomplete = () => {
+			const g = db.transaction('s').objectStore('s').get(1);
+			g.onsuccess = async () => {
+				const v = g.result;
+				res([cls(v.blob), await v.blob.text(), v.blob.type, cls(v.file), v.file.name, v.file.lastModified, cls(v.r), v.r.width, cls(v.e), v.e.name, cls(v.m), v.m.a]);
+				db.close();
+			};
+		};
+	};
+}));
+await tryasync('idb put error', () => new Promise(r => { const q = indexedDB.open('clone-db'); q.onsuccess = () => { try { q.result.transaction('s', 'readwrite').objectStore('s').put(new Event('x'), 2); r('stored'); } catch (e) { r(e.name + ': ' + e.message); } q.result.close(); }; }));
+log('-- streams');
+const chunks = async rs => { const r = rs.getReader(); const got = []; for (;;) { const { done, value } = await r.read(); if (done) return got; got.push(value); } };
+await tryasync('locked', () => { const s = new ReadableStream(); s.getReader(); return structuredClone(s, { transfer: [s] }); });
+await tryasync('wlocked', () => { const s = new WritableStream(); s.getWriter(); return structuredClone(s, { transfer: [s] }); });
+await tryasync('tlocked', () => { const s = new TransformStream(); s.readable.getReader(); return structuredClone(s, { transfer: [s] }); });
+await tryasync('dup', () => { const s = new ReadableStream(); return structuredClone(s, { transfer: [s, s] }); });
+await tryasync('readable data', async () => { const s = new ReadableStream({ start(c) { c.enqueue('a'); c.enqueue({ b: new Blob(['x']) }); c.close(); } }); const c = structuredClone(s, { transfer: [s] }); const got = await chunks(c); return [got[0], got[1].b.constructor.name, s.locked]; });
+await tryasync('readable error', async () => { const s = new ReadableStream({ start(c) { c.error(new TypeError('bad')); } }); const c = structuredClone(s, { transfer: [s] }); try { await chunks(c); } catch (e) { return [e.constructor.name, e.message]; } });
+await tryasync('readable cancel', async () => { let why; const s = new ReadableStream({ cancel(r) { why = r; } }); const c = structuredClone(s, { transfer: [s] }); await c.cancel('stop'); await new Promise(r => setTimeout(r, 50)); return why; });
+await tryasync('readable pull', async () => { let n = 0; const s = new ReadableStream({ pull(c) { n++; if (n > 3) c.close(); else c.enqueue(n); } }); const c = structuredClone(s, { transfer: [s] }); await new Promise(r => setTimeout(r, 50)); const before = n; const got = await chunks(c); return [before, got]; });
+await tryasync('readable uncloneable chunk', async () => { const s = new ReadableStream({ start(c) { c.enqueue(() => 1); } }); const c = structuredClone(s, { transfer: [s] }); try { await chunks(c); } catch (e) { return [e.name, e.message]; } });
+await tryasync('writable data', async () => { const got = []; const w = new WritableStream({ write(ch) { got.push(ch); } }); const c = structuredClone(w, { transfer: [w] }); const wr = c.getWriter(); await wr.write('x'); await wr.write(2); await wr.close(); await new Promise(r => setTimeout(r, 50)); return [got, w.locked, c.constructor.name]; });
+await tryasync('writable abort', async () => { let why; const w = new WritableStream({ abort(r) { why = r; } }); const c = structuredClone(w, { transfer: [w] }); await c.abort('no'); await new Promise(r => setTimeout(r, 50)); return why; });
+await tryasync('writable error', async () => { const w = new WritableStream({ write() { throw new RangeError('w'); } }); const c = structuredClone(w, { transfer: [w] }); const wr = c.getWriter(); await wr.write(1); await new Promise(r => setTimeout(r, 50)); try { await wr.write(2); } catch (e) { return [e.constructor.name, e.message]; } return 'no error'; });
+await tryasync('transform', async () => { const ts = new TransformStream({ transform(ch, c) { c.enqueue(ch * 2); } }); const c = structuredClone(ts, { transfer: [ts] }); const w = c.writable.getWriter(); w.write(1); w.write(2); w.close(); return [c.constructor.name, await chunks(c.readable), ts.readable.locked, ts.writable.locked]; });
+await tryasync('nested', async () => { const s = new ReadableStream({ start(c) { c.enqueue(1); c.close(); } }); const c = structuredClone({ s, t: [s] }, { transfer: [s] }); return [c.s === c.t[0], await chunks(c.s)]; });
+await tryasync('unlisted transform', () => structuredClone(new TransformStream()));
+await tryasync('worker', () => new Promise(res => {
+	const wk = new Worker(URL.createObjectURL(new Blob([`onmessage = async e => { const r = e.data.r.getReader(); const got = []; for (;;) { const { done, value } = await r.read(); if (done) break; got.push(value); } const w = e.data.w.getWriter(); await w.write(got.join('+')); await w.close(); };`])));
+	const r = new ReadableStream({ start(c) { c.enqueue('p'); c.enqueue('q'); c.close(); } });
+	const got = [];
+	const w = new WritableStream({ write(ch) { got.push(ch); }, close() { res(got); } });
+	wk.postMessage({ r, w }, [r, w]);
+}));
+await tryasync('port in data stream', () => { const s = new ReadableStream(); return Object.prototype.toString.call(structuredClone({ s }, { transfer: [s] }).s); });
+out.push('done');
+})();
+</script>

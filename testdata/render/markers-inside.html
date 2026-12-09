@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<title>Markers inside</title>
+<style>
+ul, ol { margin: 0 0 4px 0 }
+.c li::marker { color: red }
+.big li::marker { color: blue; font-size: 24px }
+.gt li::marker { color: red; font-size: 30px; content: "> " }
+.num li::marker { content: counter(list-item) ") "; color: green }
+.rom li::marker { content: "(" counter(list-item, lower-roman) ") "; font-weight: bold }
+.none { list-style-type: none }
+.none li::marker { content: "- " }
+.gone li::marker { content: none }
+.sp li::marker { letter-spacing: 4px; font-style: italic }
+.lh li::marker { line-height: 40px; background: yellow; margin-left: 30px; text-decoration: underline }
+.up li::marker { text-transform: uppercase; content: "ab " }
+.mono li::marker { font-family: monospace }
+.in { list-style-position: inside }
+.step li::marker { content: "Step " counter(list-item) ": " }
+summary::marker { color: red; font-size: 20px }
+details.plus summary::marker { content: "+ " }
+</style>
+<ol class=c dir=rtl><li>one<li>two</ol>
+<ul class=c dir=rtl><li>bullet</ul>
+<ul class="in c"><li>inside</ul>
+<ol class="in num"><li>one<li>two</ol>
+<ul class="in big"><li>big</ul>
+<ol class="in step"><li>words here</ol>
+<ul style="list-style: disclosure-closed"><li>closed<li>closed</ul>
+<ul style="list-style: disclosure-open; font-size: 24px"><li>open</ul>
+<ul style="list-style: disclosure-closed" dir=rtl><li>rtl</ul>
+<ul style="list-style: disclosure-closed inside"><li>inside</ul>
+<details><summary>Summary</summary>x</details>
+<details open class=plus><summary>Open</summary>y</details>
+<div style="display: list-item; margin-left: 40px" class=c>div item</div>

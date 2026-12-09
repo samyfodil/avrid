@@ -1,0 +1,129 @@
+-- namespaces
+div http://www.w3.org/1999/xhtml http://www.w3.org/1999/xhtml null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null true false false false
+svg http://www.w3.org/2000/svg http://www.w3.org/2000/svg null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null false false false true
+g http://www.w3.org/2000/svg http://www.w3.org/2000/svg null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null false false false true
+math http://www.w3.org/1998/Math/MathML http://www.w3.org/1998/Math/MathML null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null false false false false
+none null null null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null false true true false
+text http://www.w3.org/1999/xhtml http://www.w3.org/1999/xhtml null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null true false false false
+comment null null null null null null null null null null null false true true false
+doc http://www.w3.org/1999/xhtml http://www.w3.org/1999/xhtml null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null true false false false
+doctype null null null null null null null null null null null false true true false
+frag null null null null null null null null null null null false true true false
+attr http://www.w3.org/1999/xhtml http://www.w3.org/1999/xhtml null null http://www.w3.org/XML/1998/namespace http://www.w3.org/2000/xmlns/ null null null null null true false false false
+detached attr null null null null null null null null null null null false true true false
+-- tag name ns
+all true true true
+html div 10 0 0
+svg 3 text 1
+empty ns 0
+live 1 0 2 0
+-- client edges
+b1 5 3 50 20
+b2 2 2 20 0
+b3 0 0 0 0
+inl 0 0 0 0
+html 0 0 0
+-- scrollIntoViewIfNeeded
+in view 0
+centered 160
+again 160
+not centered 200
+-- zoom
+currentCSSZoom 1 1 1 1
+-- html
+getHTML <i>light</i> <template shadowrootmode="open" shadowrootserializable=""><b>in</b></template><i>light</i> <template shadowrootmode="open" shadowrootserializable=""><b>in</b></template><i>light</i>
+shadow getHTML <b>in</b>
+setHTMLUnsafe <div id="dsd">light</div><script>never()</script> true <p>shadowed</p>
+innerHTML dsd false <template shadowrootmode="open"><p>s</p></template>
+shadow setHTMLUnsafe <u>replaced</u>
+parseHTMLUnsafe true HTMLDocument T <p>para</p> about:blank text/html BackCompat para
+dsd flags false false false null true false
+dsd getHTML <p></p><p><template shadowrootmode="closed" shadowrootdelegatesfocus="" shadowrootserializable="" shadowrootclonable="">b</template></p><p></p>
+dsd clone null c true
+flags getHTML <template shadowrootmode="closed" shadowrootdelegatesfocus="" shadowrootserializable="" shadowrootclonable=""><i>4</i></template> <template shadowrootmode="closed" shadowrootdelegatesfocus="" shadowrootserializable="" shadowrootclonable=""><i>4</i></template> true true true
+getHTML bad roots threw TypeError: Failed to execute 'getHTML' on 'Element': Failed to read the 'shadowRoots' property from 'GetHTMLOptions': Failed to convert value to 'ShadowRoot'.
+getHTML bad seq threw TypeError: Failed to execute 'getHTML' on 'Element': Failed to read the 'shadowRoots' property from 'GetHTMLOptions': The provided value cannot be converted to a sequence.
+setHTMLUnsafe none threw TypeError: Failed to execute 'setHTMLUnsafe' on 'Element': 1 argument required, but only 0 present.
+parseHTMLUnsafe none threw TypeError: Failed to execute 'parseHTMLUnsafe' on 'Document': 1 argument required, but only 0 present.
+-- cdata
+cdata html threw NotSupportedError: Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.
+-- message event
+proto constructor,data,initMessageEvent,lastEventId,origin,ports,source,userActivation
+init isTrusted {"a":1} o l true 1 true true true null
+defaults null   null 0
+initMessageEvent y true true 5 or id
+bad source threw TypeError: Failed to construct 'MessageEvent': Failed to read the 'source' property from 'MessageEventInit': Failed to convert value to 'EventTarget'.
+div source threw TypeError: Failed to construct 'MessageEvent': The optional 'source' property is neither a Window nor MessagePort.
+port source true
+bad ports threw TypeError: Failed to construct 'MessageEvent': Failed to read the 'ports' property from 'MessageEventInit': Failed to convert value to 'MessagePort'.
+ports not seq threw TypeError: Failed to construct 'MessageEvent': Failed to read the 'ports' property from 'MessageEventInit': The provided value cannot be converted to a sequence.
+desc data function
+channel constructor,port1,port2  true
+-- aliases
+WebKitMutationObserver true true
+-- quota
+QuotaExceededError function 0 true
+q QuotaExceededError full 22 10 12 true QuotaExceededError: full
+q2  null null
+q bad {}
+q order {}
+storage QuotaExceededError QuotaExceededError true null null
+random QuotaExceededError QuotaExceededError Failed to execute 'getRandomValues' on 'Crypto': The ArrayBufferView's byte length (65537) exceeds the number of bytes of entropy available via this API (65536).
+-- style disabled
+style false rgb(1, 2, 3)
+disabled true true rgb(0, 0, 0)
+enabled false rgb(1, 2, 3)
+no sheet false
+-- input values
+number 12.5 12.5 null
+range 30 30 null
+date 2024-02-29 1709164800000 2024-02-29T00:00:00.000Z
+time 13:45:30.5 49530500 1970-01-01T13:45:30.500Z
+month 2024-03 650 2024-03-01T00:00:00.000Z
+week 2024-W10 1709510400000 2024-03-04T00:00:00.000Z
+datetime-local 2024-01-02T03:04 1704164640000 null
+text 7 null null
+set number 3.25
+set text threw InvalidStateError: Failed to set the 'valueAsNumber' property on 'HTMLInputElement': This input element does not support Number values.
+set date as date 2020-05-06
+set number as date threw InvalidStateError: Failed to set the 'valueAsDate' property on 'HTMLInputElement': This input element does not support Date values.
+set time ms 01:02:03.004
+set month 1970-04
+set week 2024-W02
+set nan 
+set inf threw TypeError: Failed to set the 'valueAsNumber' property on 'HTMLInputElement': The value provided is infinite.
+-- step
+stepUp empty 1
+stepUp 3 7
+stepUp past max 9
+stepDown 2 5
+off step 5
+date stepUp 2024-02-02
+time stepDown 09:55
+range stepUp 51
+step text threw InvalidStateError: Failed to execute 'stepUp' on 'HTMLInputElement': This form element is not steppable.
+step any threw InvalidStateError: Failed to execute 'stepUp' on 'HTMLInputElement': This form element does not have an allowed value step.
+-- setRangeText
+default hello there 6 11
+select XY there 0 2
+start A there 0 0
+end BB there 2 2
+preserve QQQB there 5 7
+bad range threw IndexSizeError: Failed to execute 'setRangeText' on 'HTMLTextAreaElement': The provided start value (5) is larger than the provided end value (2).
+input aZc 2 2
+number setRangeText threw InvalidStateError: Failed to execute 'setRangeText' on 'HTMLInputElement': The input element's type ('number') does not support selection.
+-- pickers and lists
+showPicker threw NotAllowedError: Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires a user gesture.
+select showPicker threw NotAllowedError: Failed to execute 'showPicker' on 'HTMLSelectElement': showPicker() requires a user gesture.
+list dl null null
+list types null null null undefined
+object null null null null null
+-- shadow root
+elementFromPoint sp true p,div,body,html
+styleSheets 1 true true true
+outside div div,body,html div,body,html
+getSelection function true
+-- idle
+IdleDeadline function
+new IdleDeadline threw TypeError: Failed to construct 'IdleDeadline': Illegal constructor
+deadline true [object IdleDeadline]  number false constructor,didTimeout,timeRemaining

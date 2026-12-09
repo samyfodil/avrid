@@ -1,0 +1,95 @@
+<!doctype html>
+<title>fonts</title>
+<style>
+@font-face { font-family: A; src: url(/i/ahem.ttf?delay=300) }
+@font-face { font-family: B; src: url(/i/ahem.ttf?delay=50); font-weight: bold; font-style: italic; font-display: swap }
+@font-face { font-family: "C D"; src: url(/i/missing.ttf) format("truetype"); unicode-range: U+0-7F, U+100 }
+body { margin: 0 }
+span { font-size: 20px; white-space: nowrap }
+</style>
+<span id=a style="font-family: A">XXXX</span>
+<span id=c style="font-family: 'C D'">XXXX</span>
+<span id=s style="font-family: S">XXXX</span>
+<span id=t style="font-family: T">XXXX</span>
+<span id=u style="font-family: U">XXXX</span>
+<span id=r style="font-family: R">XXXX</span>
+<span id=x style="font-family: X">XXXX</span>
+<script>
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+const faces = () => [...document.fonts].map(f => [f.family, f.status, f.weight, f.style, f.unicodeRange, f.display].join('/')).join(' | ');
+const w = id => document.getElementById(id).getBoundingClientRect().width;
+const events = [];
+for (const t of ['loading', 'loadingdone', 'loadingerror'])
+	document.fonts.addEventListener(t, e => events.push(t + ':' + e.fontfaces.map(f => f.family).join(',')));
+log('parse', document.fonts.size, document.fonts.status, faces());
+log('check', document.fonts.check('20px A'), document.fonts.check('bold italic 20px B'), document.fonts.check('20px Z'), document.fonts.check('20px "C D"'));
+let readyAt = null;
+document.fonts.ready.then(s => { readyAt = [s === document.fonts, document.fonts.status, faces()].join(' '); });
+addEventListener('load', async () => {
+	log('load', document.fonts.status, faces(), w('a') === 80);
+	await document.fonts.ready;
+	log('ready', readyAt);
+	log('after ready', document.fonts.status, faces(), w('a') === 80, w('c') === 80);
+	log('check', document.fonts.check('20px A'), document.fonts.check('bold italic 20px B'), document.fonts.check('20px B'), document.fonts.check('20px Z'),
+		document.fonts.check('20px "C D"'));
+	const loadedB = await document.fonts.load('bold italic 20px B');
+	log('load B', loadedB.length, loadedB.map(f => f.family + '/' + f.status).join(), faces());
+	const s = new FontFace('S', 'url(/i/ahem.ttf?delay=100)');
+	log('S new', s.status, document.fonts.has(s));
+	document.fonts.add(s);
+	log('S added', s.status, document.fonts.size, document.fonts.status, w('s') === 80);
+	const sl = s.load();
+	log('S loading', s.status, document.fonts.status);
+	await sl;
+	await new Promise(r => requestAnimationFrame(r));
+	log('S loaded', s.status, document.fonts.status, w('s') === 80, document.fonts.check('20px S'));
+	const buf = await (await fetch('/i/ahem.ttf')).arrayBuffer();
+	const t = new FontFace('T', buf);
+	log('T new', t.status);
+	await t.loaded;
+	log('T loaded', t.status, w('t') === 80);
+	document.fonts.add(t);
+	log('T added', w('t') === 80, document.fonts.size);
+	const views = [new Uint8Array(buf), new DataView(buf), new Uint8Array(buf, 4)].map(v => new FontFace('W', v).status);
+	const copy = new Uint8Array(buf.slice(0));
+	const x = new FontFace('X', copy);
+	copy.fill(0);
+	document.fonts.add(x);
+	log('views', views.join(), x.status);
+	const u = new FontFace('U', buf);
+	await u.loaded;
+	log('U not added', w('u') === 80);
+	const q = new FontFace('Q', buf);
+	document.fonts.add(q);
+	q.family = 'R';
+	await new Promise(r => requestAnimationFrame(r));
+	log('copied', w('x') === 80);
+	document.fonts.delete(x);
+	log('renamed', q.family, w('r') === 80, document.fonts.check('20px R'));
+	document.fonts.delete(q);
+	document.fonts.add(q);
+	await new Promise(r => requestAnimationFrame(r));
+	log('added again', w('r') === 80);
+	document.fonts.delete(q);
+	log('delete', document.fonts.delete(t), w('t') === 80, document.fonts.delete(document.fonts.values().next().value), document.fonts.size);
+	document.fonts.clear();
+	log('clear', document.fonts.size, faces(), w('s') === 80);
+	const bad = new FontFace('V', new ArrayBuffer(8));
+	log('V new', bad.status);
+	try { await bad.loaded; } catch (e) { log('V err', e.name, bad.status); }
+	await new Promise(r => setTimeout(r, 50));
+	log('events', events.join(' '));
+	const set = Object.getPrototypeOf(document.fonts);
+	log('shape', typeof globalThis.FontFaceSet, FontFace.length, Object.keys(FontFace.prototype).join(), Object.getOwnPropertyNames(set).join(),
+		Object.getPrototypeOf(set) === EventTarget.prototype, Object.prototype.toString.call(document.fonts), Object.prototype.toString.call(document.fonts.entries()));
+	const g = new FontFace('1st', 'url(a.ttf)', { display: 'swap', featureSettings: '"liga" 1, "kern" 0', unicodeRange: 'u+0-7f, U+4??',
+		stretch: '50% 200%', style: 'oblique 10deg', sizeAdjust: '90%', variationSettings: '"wght" 700', width: '75%' });
+	log('descriptors', g.family, g.display, g.featureSettings, g.unicodeRange, g.stretch, g.style, g.sizeAdjust, g.variationSettings, g.status);
+	for (const f of [() => Object.getOwnPropertyDescriptor(FontFace.prototype, 'family').get.call({}), () => { g.weight = 'heavy'; }, () => document.fonts.check('nonsense'), () => new FontFace('X', 'nonsense', {}).loaded, () => document.fonts.load('nonsense')]) {
+		try { await f(); log('no error'); } catch (e) { log(e.name, e.message); }
+	}
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+	window.result = () => out.join('\n');
+});
+</script>

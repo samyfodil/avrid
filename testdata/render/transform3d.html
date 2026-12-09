@@ -1,0 +1,19 @@
+<!doctype html><style>
+body{margin:8px;font:16px/20px sans-serif}
+.b{width:150px;height:80px;background:#6a9;margin:8px;display:inline-block;vertical-align:top;color:#fff;padding:6px;box-sizing:border-box;border:3px solid #234}
+.p{perspective:400px;margin:8px}
+</style>
+<div class=b style="transform:translateZ(0)">translateZ(0)</div>
+<div class=b style="transform:rotateY(40deg)">rotateY 40</div>
+<div class=b style="transform:perspective(300px) rotateY(40deg)">persp rotY</div>
+<div class=b style="transform:perspective(300px) rotateX(30deg)">persp rotX</div>
+<div class=b style="transform:rotateX(50deg)">rotateX 50</div>
+<div class=b style="transform:rotate3d(1,1,0,40deg)">rotate3d</div>
+<div class=b style="transform:scale3d(0.6,0.8,2)">scale3d</div>
+<div class=b style="transform:matrix3d(1,0,0,0.001,0,1,0,0,0,0,1,0,10,5,0,1)">matrix3d</div>
+<div class=p><div class=b style="transform:rotateY(-35deg);background:#a69">parent persp</div><div class=b style="transform:translateZ(-100px);background:#99a">tz -100</div></div>
+<div class=b style="transform:perspective(200px) rotateX(-40deg);transform-origin:top">origin top</div>
+<div class=b style="transform:perspective(500px) rotateY(60deg);opacity:.6">opacity</div>
+<div class=b style="rotate:y 30deg;translate:0 0 20px">rotate prop</div>
+<div class=b style="transform:rotateY(180deg);backface-visibility:hidden;background:red">hidden</div>
+<div class=b style="transform:rotateY(180deg);background:#69a">back</div>

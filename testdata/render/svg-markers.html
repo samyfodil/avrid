@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<title>SVG markers</title>
+<style>.m{marker:url(#d)} .e{marker-end:url(#d)}</style>
+<body style="margin:0">
+<svg width=400 height=300><defs>
+<marker id=a viewBox="0 0 10 10" refX=5 refY=5 markerWidth=6 markerHeight=6 orient=auto-start-reverse><path d="M 0 0 L 10 5 L 0 10 z" fill=blue /></marker>
+<marker id=b viewBox="0 0 10 10" refX=5 refY=5 markerWidth=5 markerHeight=5 orient=auto><rect width=10 height=10 fill=green /></marker>
+<marker id=c markerWidth=8 markerHeight=8 refX=4 refY=4 markerUnits=userSpaceOnUse orient=45><rect width=8 height=8 fill=orange /></marker>
+<marker id=p viewBox="0 0 10 10" refX=5 refY=5 markerWidth=6 markerHeight=6 orient=auto><circle cx=5 cy=5 r=7 fill=purple /></marker>
+<marker id=v viewBox="0 0 10 10" refX=5 refY=5 markerWidth=6 markerHeight=6 orient=auto overflow=visible><circle cx=5 cy=5 r=7 fill=teal /></marker>
+<marker id=r markerWidth=10 markerHeight=10 refX=5 refY=5><circle cx=5 cy=5 r=4 fill=red /></marker>
+</defs>
+<path d="M 20 20 L 120 20 L 120 120 L 60 80" fill=none stroke=black stroke-width=2 marker-start="url(#a)" marker-mid="url(#b)" marker-end="url(#a)"/>
+<polygon points="200,20 300,40 260,120" fill=none stroke=gray stroke-width=3 marker="url(#b)"/>
+<path d="M 20 200 C 60 140 120 260 160 200 Q 200 150 240 200" fill=none stroke=black marker-start="url(#c)" marker-mid="url(#b)" marker-end="url(#a)"/>
+<line x1=300 y1=150 x2=380 y2=250 stroke=red stroke-width=4 marker-end="url(#a)" marker-start="url(#c)"/>
+<polyline points="160,140 200,180 250,130" fill=none stroke=black marker-start="url(#r)" marker-mid="url(#r)" marker-end="url(#r)"/>
+</svg>
+<svg width=400 height=300><defs>
+</defs>
+<path d="M 20 20 A 50 30 0 0 1 120 60 A 40 40 0 1 0 200 100" fill=none stroke=black stroke-width=2 marker-start="url(#p)" marker-mid="url(#p)" marker-end="url(#p)"/>
+<path d="M 20 160 L 100 160 M 150 160 L 250 220" fill=none stroke=black stroke-width=2 marker-start="url(#v)" marker-mid="url(#v)" marker-end="url(#v)"/>
+<path d="M 220 60 L 320 60 L 320 160" fill=none stroke-width=2 marker-mid="url(#b)"/>
+</svg>
+<svg width=400 height=300 viewBox="0 0 200 150"><defs>
+<marker id=d markerWidth=4 markerHeight=4 refX=2 refY=2 orient=auto><path d="M0,0 L4,2 L0,4 z" fill=crimson /></marker>
+</defs>
+<g transform="translate(10,10)"><polyline class=m points="0,0 40,30 80,0 120,30" fill=none stroke=navy stroke-width=1.5 /></g>
+<polygon class=e points="20,80 80,70 60,130" fill=khaki stroke=black stroke-width=2 marker-start="url(#d)" marker-mid="url(#d)"/>
+<path class=m d="M110 80 h40 v40 h-40 z M160 80 l20 20" fill=none stroke=black />
+</svg>

@@ -1,0 +1,9 @@
+<!doctype html><body><script>
+var out = [];
+const ch = new MessageChannel(); ch.port1.onmessage = e => out.push('port:' + e.isTrusted); ch.port2.postMessage(1);
+const b1 = new BroadcastChannel('x'), b2 = new BroadcastChannel('x'); b2.onmessage = e => out.push('bc:' + e.isTrusted); b1.postMessage(1);
+window.onmessage = e => out.push('win:' + e.isTrusted);
+postMessage(1, '*');
+const w = new Worker('data:text/javascript,postMessage(1)'); w.onmessage = e => out.push('worker:' + e.isTrusted);
+setTimeout(() => { console.log(out.sort().join(",")); }, 300);
+</script>

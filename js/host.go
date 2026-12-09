@@ -1,0 +1,1254 @@
+package js
+
+import (
+	"bytes"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf16"
+
+	"github.com/samyfodil/avrid/page"
+	wjs "github.com/samyfodil/warp/js"
+	"golang.org/x/net/publicsuffix"
+)
+
+// shadowInits is the order attachShadow takes a shadow root's init in, and
+// the bits shadowInit gives it as: closed, delegatesFocus, serializable,
+// clonable.
+var shadowInits = [...]page.ShadowInit{page.ShadowClosed, page.ShadowDelegatesFocus, page.ShadowSerializable, page.ShadowClonable}
+
+// host is the object of host functions the prelude builds the DOM on. Only
+// the prelude's closure holds it.
+func (r *Runtime) host() wjs.Value {
+	vm, p := r.vm, r.page
+	h, err := vm.NewObject()
+	if err != nil {
+		panic(err)
+	}
+	undef := wjs.Value{}
+	val := r.val
+	// num is argument i, a number the prelude passes.
+	num := func(c wjs.FunctionCall, i int) float64 {
+		f, err := c.Argument(i).ToNumber()
+		if err != nil {
+			panic(err)
+		}
+		return f
+	}
+	array := func(vs ...wjs.Value) wjs.Value {
+		a, err := vm.NewArray(vs...)
+		if err != nil {
+			panic(err)
+		}
+		return a
+	}
+	node := func(c wjs.FunctionCall, i int) page.Node { return p.NodeOf(uint32(num(c, i))) }
+	str := func(c wjs.FunctionCall, i int) string { return c.Argument(i).String() }
+	handle := func(n page.Node) wjs.Value { return val(r.give(n)) }
+	handles := func(ns []page.Node) wjs.Value {
+		vs := make([]wjs.Value, len(ns))
+		for i, n := range ns {
+			vs[i] = handle(n)
+		}
+		return array(vs...)
+	}
+	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
+		f, err := vm.NewLentFunction(name, r.lend(name, fn))
+		if err == nil {
+			err = h.Set(name, f)
+		}
+		if err != nil {
+			panic(err)
+		}
+	}
+	// get adds a host function of one node that returns a value.
+	get := func(name string, fn func(n page.Node) any) {
+		set(name, func(c wjs.FunctionCall) (wjs.Value, error) { return val(fn(node(c, 0))), nil })
+	}
+	// nodes is the nodes of array a of handles.
+	nodes := func(a wjs.Value) ([]page.Node, error) {
+		n, err := a.Get("length")
+		if err != nil {
+			return nil, err
+		}
+		k, err := n.ToNumber()
+		if err != nil {
+			return nil, err
+		}
+		ns := make([]page.Node, int(k))
+		for i := range ns {
+			v, err := a.Get(strconv.Itoa(i))
+			if err != nil {
+				return nil, err
+			}
+			f, err := v.ToNumber()
+			if err != nil {
+				return nil, err
+			}
+			ns[i] = p.NodeOf(uint32(f))
+		}
+		return ns, nil
+	}
+	nodeOf := func(name string, fn func(n page.Node) page.Node) {
+		set(name, func(c wjs.FunctionCall) (wjs.Value, error) { return handle(fn(node(c, 0))), nil })
+	}
+
+	for k, v := range map[string]uint32{"window": r.give(p.Window()), "document": r.give(p.Document())} {
+		if err := h.Set(k, v); err != nil {
+			panic(err)
+		}
+	}
+	set("now", func(wjs.FunctionCall) (wjs.Value, error) { return val(r.ms()), nil })
+	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
+		w, ht := p.Viewport()
+		return array(val(w), val(ht)), nil
+	})
+	set("url", func(wjs.FunctionCall) (wjs.Value, error) {
+		if u := p.URL(); u != "" {
+			return val(u), nil
+		}
+		return val("about:blank"), nil
+	})
+	set("base", func(wjs.FunctionCall) (wjs.Value, error) {
+		if u := p.BaseURL(); u != "" {
+			return val(u), nil
+		}
+		return val("about:blank"), nil
+	})
+	set("quirks", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.Quirks()), nil })
+	set("referrer", func(wjs.FunctionCall) (wjs.Value, error) { return val(r.opt.Referrer), nil })
+	// open and close are document.open's and document.close's, which
+	// leave the page's document as it is.
+	set("open", func(wjs.FunctionCall) (wjs.Value, error) { return undef, nil })
+	set("close", func(wjs.FunctionCall) (wjs.Value, error) { return undef, nil })
+	set("undetectable", r.undetectable)
+	set("windowProperties", r.windowProperties)
+	set("namedDocument", r.namedDocument)
+	set("console", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if r.opt.Console != nil {
+			r.opt.Console(str(c, 0), str(c, 1))
+		}
+		return undef, nil
+	})
+	set("write", func(c wjs.FunctionCall) (wjs.Value, error) {
+		switch {
+		case len(r.writes) > 0:
+			r.writes[len(r.writes)-1](str(c, 0))
+			return val("parsed"), nil
+		case r.later:
+			return val("ignored"), nil
+		}
+		return val("none"), nil
+	})
+	set("resolveSpecifier", func(c wjs.FunctionCall) (wjs.Value, error) {
+		spec := str(c, 1)
+		u, err := r.imports.resolve(spec, r.moduleBase(str(c, 0)))
+		if e, ok := err.(*errResolve); ok {
+			return wjs.Value{}, r.vm.ThrowTypeError("Failed to resolve module specifier %s: %s", spec, e.why)
+		}
+		return val(u), nil
+	})
+	set("reportError", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.report(&ScriptError{Message: str(c, 0)})
+		if r.isWorker && r.owner != nil && len(c.Arguments) > 1 {
+			line, _ := c.Argument(3).ToNumber()
+			col, _ := c.Argument(4).ToNumber()
+			f := &fault{message: str(c, 1), filename: str(c, 2), lineno: int(line), colno: int(col)}
+			r.owner.inbox = append(r.owner.inbox, delivery{kind: toError, to: r.self, fault: f})
+		}
+		return undef, nil
+	})
+
+	// The tree.
+	get("type", func(n page.Node) any { return int(n.Type()) })
+	get("name", func(n page.Node) any { return n.NodeName() })
+	get("local", func(n page.Node) any { return n.LocalName() })
+	get("ns", func(n page.Node) any {
+		if s := n.Namespace(); s != "" {
+			return s
+		}
+		return nil
+	})
+	nodeOf("parent", page.Node.Parent)
+	nodeOf("first", page.Node.FirstChild)
+	nodeOf("last", page.Node.LastChild)
+	nodeOf("next", page.Node.NextSibling)
+	nodeOf("prev", page.Node.PreviousSibling)
+	nodeOf("content", page.Node.Content)
+	nodeOf("host", page.Node.Host)
+	nodeOf("assignedSlot", page.Node.AssignedSlot)
+	nodeOf("shadowRoot", func(n page.Node) page.Node {
+		s, _ := n.ShadowRoot()
+		return s
+	})
+	get("shadowClosed", func(n page.Node) any {
+		_, closed := n.ShadowRoot()
+		return closed
+	})
+	set("customIn", func(c wjs.FunctionCall) (wjs.Value, error) { return handles(node(c, 0).CustomElements()), nil })
+	set("define", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).Define()
+		return undef, nil
+	})
+	set("attachShadow", func(c wjs.FunctionCall) (wjs.Value, error) {
+		var init page.ShadowInit
+		for i, f := range shadowInits {
+			if c.Argument(i + 1).ToBoolean() {
+				init |= f
+			}
+		}
+		s, err := node(c, 0).AttachShadow(init)
+		return handle(s), err
+	})
+	get("shadowInit", func(n page.Node) any {
+		init, bits := n.ShadowInit(), 0
+		for i, f := range shadowInits {
+			if init&f != 0 {
+				bits |= 1 << i
+			}
+		}
+		return bits
+	})
+	set("children", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		if c.Argument(1).ToBoolean() {
+			return handles(n.Children()), nil
+		}
+		return handles(n.ChildNodes()), nil
+	})
+	set("contains", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).Contains(node(c, 1))), nil })
+	set("skipsContent", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).SkipsContent()), nil })
+	set("before", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).Precedes(node(c, 1))), nil })
+	set("insert", func(c wjs.FunctionCall) (wjs.Value, error) {
+		parent, child := node(c, 0), node(c, 1)
+		kids := []page.Node{child}
+		if child.Type() == page.FragmentNode {
+			kids = child.ChildNodes()
+		}
+		if err := parent.InsertBefore(child, node(c, 2)); err != nil {
+			return undef, err
+		}
+		r.adopted(parent, kids)
+		for _, k := range kids {
+			r.inserted(k)
+		}
+		return undef, nil
+	})
+	set("remove", func(c wjs.FunctionCall) (wjs.Value, error) {
+		child := node(c, 1)
+		if err := node(c, 0).RemoveChild(child); err != nil {
+			return undef, err
+		}
+		if child.Type() == page.ElementNode && hasFrame(child) {
+			r.removedFrames()
+		}
+		return undef, nil
+	})
+	set("replace", func(c wjs.FunctionCall) (wjs.Value, error) {
+		parent, child := node(c, 0), node(c, 1)
+		kids := []page.Node{child}
+		if child.Type() == page.FragmentNode {
+			kids = child.ChildNodes()
+		}
+		old := node(c, 2)
+		if err := parent.ReplaceChild(child, old); err != nil {
+			return undef, err
+		}
+		if old.Type() == page.ElementNode && hasFrame(old) {
+			r.removedFrames()
+		}
+		r.adopted(parent, kids)
+		for _, k := range kids {
+			r.inserted(k)
+		}
+		return undef, nil
+	})
+	set("clone", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return handle(node(c, 0).Clone(c.Argument(1).ToBoolean())), nil
+	})
+	get("text", func(n page.Node) any { return n.Text() })
+	set("setText", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetText(str(c, 1))
+		r.removedFrames()
+		return undef, nil
+	})
+	get("innerHTML", func(n page.Node) any { return n.InnerHTML() })
+	get("outerHTML", func(n page.Node) any { return n.OuterHTML() })
+	set("getHTML", func(c wjs.FunctionCall) (wjs.Value, error) {
+		roots, err := nodes(c.Argument(2))
+		if err != nil {
+			return undef, err
+		}
+		return val(node(c, 0).GetHTML(c.Argument(1).ToBoolean(), roots)), nil
+	})
+	// setInnerHTML parses argument 1 into node 0, with argument 3 attaching
+	// its declarative shadow roots.
+	set("setInnerHTML", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		set := n.SetInnerHTML
+		if c.Argument(3).ToBoolean() {
+			set = n.SetHTMLUnsafe
+		}
+		if err := set(str(c, 1)); err != nil {
+			return undef, err
+		}
+		if n.Content().IsZero() {
+			r.imagesIn(n)
+		}
+		r.removedFrames()
+		if c.Argument(2).ToBoolean() {
+			// createContextualFragment's and document.write's scripts
+			// run as they are put in the document.
+			r.inserted(n)
+			return undef, nil
+		}
+		// The fragment parser marks the scripts it makes as already
+		// started: those of innerHTML never run.
+		if k := n.Content(); !k.IsZero() {
+			n = k
+		}
+		ss, err := n.QuerySelectorAll("script")
+		if err != nil {
+			return undef, err
+		}
+		for _, s := range ss {
+			s.SetFlags(s.Flags() | flagRan)
+		}
+		if n.Content().IsZero() && r.scripted(n) {
+			r.bindIn(n)
+			if r.page.Document().Contains(n) && hasFrame(n) {
+				r.framesIn(n)
+			}
+		}
+		return undef, nil
+	})
+
+	// Attributes.
+	set("getAttr", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if v, ok := node(c, 0).Attr(str(c, 1)); ok {
+			return val(v), nil
+		}
+		return val(nil), nil
+	})
+	set("setAttr", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		if str(c, 1) == "src" && n.LocalName() == "iframe" {
+			r.framesDue = true
+		}
+		return undef, n.SetAttr(str(c, 1), str(c, 2))
+	})
+	set("removeAttr", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).RemoveAttr(str(c, 1))
+		return undef, nil
+	})
+	set("attrNames", func(c wjs.FunctionCall) (wjs.Value, error) {
+		as := node(c, 0).Attrs()
+		names := make([]string, len(as))
+		for i, a := range as {
+			names[i] = a.Name
+		}
+		return val(names), nil
+	})
+
+	// Finding elements.
+	set("qs", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n, err := node(c, 0).QuerySelector(str(c, 1))
+		return handle(n), err
+	})
+	set("matches", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ok, err := node(c, 0).Matches(str(c, 1))
+		return val(ok), err
+	})
+	set("closest", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n, err := node(c, 0).Closest(str(c, 1))
+		return handle(n), err
+	})
+	set("byId", func(c wjs.FunctionCall) (wjs.Value, error) { return handle(p.ElementByID(str(c, 0))), nil })
+	set("documentElement", func(wjs.FunctionCall) (wjs.Value, error) { return handle(p.DocumentElement()), nil })
+	set("head", func(wjs.FunctionCall) (wjs.Value, error) { return handle(p.Head()), nil })
+	set("body", func(wjs.FunctionCall) (wjs.Value, error) { return handle(p.Body()), nil })
+	set("elementAt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y := num(c, 0), num(c, 1)
+		if w, ht := p.ClientSize(); x >= float64(w) || y >= float64(ht) {
+			return val(nil), nil
+		}
+		sx, sy := p.ScrollPosition()
+		return handle(p.ElementAt(x+sx, y+sy)), nil
+	})
+	set("scroll", func(wjs.FunctionCall) (wjs.Value, error) {
+		x, y := p.ScrollPosition()
+		return array(val(x), val(y)), nil
+	})
+	set("scrollTo", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.ScrollTo(num(c, 0), num(c, 1))
+		return undef, nil
+	})
+	set("scrollBox", func(c wjs.FunctionCall) (wjs.Value, error) {
+		b, ok := node(c, 0).ScrollBox()
+		if !ok {
+			return val(nil), nil
+		}
+		sx, sy := p.ScrollPosition()
+		return array(val(b.Left), val(b.Top), val(b.W), val(b.H), val(b.ScrollW), val(b.ScrollH),
+			val(float64(b.X)-sx), val(float64(b.Y)-sy)), nil
+	})
+	set("scrollBoxTo", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).ScrollBoxTo(num(c, 1), num(c, 2))
+		return undef, nil
+	})
+	set("viewportSize", func(wjs.FunctionCall) (wjs.Value, error) {
+		w, ht := p.ClientSize()
+		sw, sh := p.ScrollSize()
+		return array(val(w), val(ht), val(sw), val(sh)), nil
+	})
+	set("computed", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).ComputedStyle(str(c, 1))), nil
+	})
+	set("supports", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(p.Supports(str(c, 0))), nil
+	})
+	set("innerText", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).InnerText()), nil
+	})
+	set("isProperty", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(page.IsProperty(str(c, 0))), nil
+	})
+	// sheetSource, sheetSet(n, src, rules, count, disabled), with rules
+	// joined by NUL, null for its text's, and sheetEdit(n, src, i, del,
+	// rule, count) give the page the rules of the sheet of style sheet
+	// element n as the CSSOM changed them.
+	set("sheetSource", func(c wjs.FunctionCall) (wjs.Value, error) { return val(float64(node(c, 0).SheetSource())), nil })
+	set("sheetSet", func(c wjs.FunctionCall) (wjs.Value, error) {
+		var rules []string
+		if v := c.Argument(2); !v.IsNull() && !v.IsUndefined() {
+			rules = []string{}
+			if num(c, 3) > 0 {
+				rules = strings.Split(v.String(), "\x00")
+			}
+		}
+		node(c, 0).SetSheetRules(uint64(num(c, 1)), rules, c.Argument(4).ToBoolean())
+		return undef, nil
+	})
+	// adoptedSet(n, ids) sets the constructed sheets document or shadow
+	// root n adopts, by their numbers joined by commas, and is the numbers
+	// of those the page was not given, which constructedSet(id, media,
+	// rules, disabled) gives it.
+	set("adoptedSet", func(c wjs.FunctionCall) (wjs.Value, error) {
+		var ids []uint32
+		for f := range strings.SplitSeq(str(c, 1), ",") {
+			if v, err := strconv.ParseUint(f, 10, 32); err == nil {
+				ids = append(ids, uint32(v))
+			}
+		}
+		missing := node(c, 0).SetAdoptedSheets(ids)
+		vs := make([]wjs.Value, len(missing))
+		for i, id := range missing {
+			vs[i] = val(float64(id))
+		}
+		return array(vs...), nil
+	})
+	set("constructedSet", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.SetConstructedSheet(uint32(num(c, 0)), str(c, 1), str(c, 2), c.Argument(3).ToBoolean())
+		return undef, nil
+	})
+	// canonicalDomain is [host, whether it is a public suffix] for host
+	// string 0, null if it is none. A suffix of more than one label is
+	// listed; one of one label is unless it is a top-level domain no list
+	// has.
+	set("canonicalDomain", func(c wjs.FunctionCall) (wjs.Value, error) {
+		host, ok := parseHost(str(c, 0), false)
+		if !ok {
+			return val(nil), nil
+		}
+		ps, icann := publicsuffix.PublicSuffix(host)
+		return array(val(host), val(ps == host && (icann || strings.Contains(ps, ".")))), nil
+	})
+	set("sheetEdit", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).EditSheetRules(uint64(num(c, 1)), int(num(c, 2)), int(num(c, 3)), str(c, 4), int(num(c, 5)))), nil
+	})
+	// sheetText is [text, url, same origin] of the sheet of style sheet
+	// element 0, null if a link's file did not load; sheetFile is [text,
+	// same origin] of the sheet at URL 0, null if it did not load.
+	set("sheetText", func(c wjs.FunctionCall) (wjs.Value, error) {
+		text, from, same, ok := node(c, 0).SheetText()
+		if !ok {
+			return val(nil), nil
+		}
+		return array(val(text), val(from), val(same)), nil
+	})
+	set("sheetFile", func(c wjs.FunctionCall) (wjs.Value, error) {
+		text, same, ok := p.SheetFile(str(c, 0))
+		if !ok {
+			return val(nil), nil
+		}
+		return array(val(text), val(same)), nil
+	})
+	set("validSelector", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.ValidSelector(str(c, 0))), nil })
+	set("supportsDecl", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(p.SupportsDecl(str(c, 0), str(c, 1))), nil
+	})
+	set("imageURL", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).ImageURL()), nil })
+	// The document's font faces, by the ids page.FontFace gives them, and
+	// their statuses as numbers: unloaded, loading, loaded, error.
+	faceList := func(fs []page.FontFace) wjs.Value {
+		vs := make([]wjs.Value, len(fs))
+		for i, f := range fs {
+			d := make([]wjs.Value, 0, 3+page.FaceDescriptors)
+			d = append(d, val(f.ID), val(f.Family), val(int(f.Status)))
+			for _, s := range f.Descriptors {
+				d = append(d, val(s))
+			}
+			vs[i] = array(d...)
+		}
+		return array(vs...)
+	}
+	set("cssFaces", func(wjs.FunctionCall) (wjs.Value, error) { return faceList(p.CSSFontFaces()), nil })
+	set("faceChanges", func(wjs.FunctionCall) (wjs.Value, error) {
+		cs := p.FontFaceChanges()
+		vs := make([]wjs.Value, 0, 2*len(cs))
+		for _, c := range cs {
+			vs = append(vs, val(c.ID), val(int(c.Status)))
+		}
+		return array(vs...), nil
+	})
+	set("loadFace", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(int(p.LoadFontFace(uint32(num(c, 0))))), nil
+	})
+	// newFace makes a face of family, from the CSS text of its sources or
+	// the bytes of its font, and descriptors, an array of their texts, and
+	// is its id, status and, failed, its error's name and message.
+	set("newFace", func(c wjs.FunctionCall) (wjs.Value, error) {
+		var desc [page.FaceDescriptors]string
+		ds := c.Argument(2)
+		for i := range desc {
+			v, err := ds.Get(strconv.Itoa(i))
+			if err != nil {
+				return undef, err
+			}
+			desc[i] = v.String()
+		}
+		src := c.Argument(1)
+		data, isData := r.vm.Bytes(src)
+		text := ""
+		if isData {
+			// The bytes are the buffer's, which scripts may change.
+			data = bytes.Clone(data)
+		} else {
+			text = src.String()
+		}
+		id, st, name, msg := p.NewFontFace(str(c, 0), text, data, isData, desc)
+		vs := []wjs.Value{val(id), val(int(st)), val(name), val(msg)}
+		for _, d := range p.FontFaceDescriptors(id) {
+			vs = append(vs, val(d))
+		}
+		return array(vs...), nil
+	})
+	set("setFaceDescriptor", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if s, ok := p.SetFontFaceDescriptor(uint32(num(c, 0)), int(num(c, 1)), str(c, 2)); ok {
+			return val(s), nil
+		}
+		return val(nil), nil
+	})
+	set("setFaceFamily", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.SetFontFaceFamily(uint32(num(c, 0)), str(c, 1))
+		return undef, nil
+	})
+	set("addFace", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.AddFontFace(uint32(num(c, 0)))
+		return undef, nil
+	})
+	set("deleteFace", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.DeleteFontFace(uint32(num(c, 0)))
+		return undef, nil
+	})
+	set("dropFace", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.DropFontFace(uint32(num(c, 0)))
+		return undef, nil
+	})
+	set("matchFaces", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ids, ok := p.MatchFontFaces(str(c, 0), str(c, 1))
+		if !ok {
+			return val(nil), nil
+		}
+		vs := make([]wjs.Value, len(ids))
+		for i, id := range ids {
+			vs[i] = val(id)
+		}
+		return array(vs...), nil
+	})
+	set("checkFaces", func(c wjs.FunctionCall) (wjs.Value, error) {
+		loaded, ok := p.CheckFontFaces(str(c, 0), str(c, 1))
+		if !ok {
+			return val(nil), nil
+		}
+		return val(loaded), nil
+	})
+	set("layOut", func(wjs.FunctionCall) (wjs.Value, error) {
+		p.LayOutNow()
+		return undef, nil
+	})
+	// fontWatch has the runtime tell the scripts' FontFaceSet of each
+	// layout while on.
+	set("fontWatch", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.fontWatch = c.Argument(0).ToBoolean()
+		return undef, nil
+	})
+	set("linkSheet", func(c wjs.FunctionCall) (wjs.Value, error) {
+		switch err := node(c, 0).SheetLoaded(); {
+		case err == nil:
+			return val(true), nil
+		case errors.Is(err, page.ErrPending):
+			return val("pending"), nil
+		case errors.Is(err, page.ErrNoSheet):
+			return val(nil), nil
+		}
+		return val(false), nil
+	})
+	set("bounds", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y, w, ht, ok := node(c, 0).Bounds()
+		if !ok {
+			return val(nil), nil
+		}
+		sx, sy := p.ScrollPosition()
+		return array(val(x-sx), val(y-sy), val(w), val(ht)), nil
+	})
+	set("rects", func(c wjs.FunctionCall) (wjs.Value, error) {
+		rs := node(c, 0).Rects()
+		if rs == nil {
+			return val(nil), nil
+		}
+		sx, sy := p.ScrollPosition()
+		vs := make([]wjs.Value, 0, 4*len(rs))
+		for _, r := range rs {
+			vs = append(vs, val(r[0]-sx), val(r[1]-sy), val(r[2]), val(r[3]))
+		}
+		return array(vs...), nil
+	})
+	set("layoutBounds", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y, w, ht, ok := node(c, 0).LayoutBounds()
+		if !ok {
+			return val(nil), nil
+		}
+		return array(val(x), val(y), val(w), val(ht)), nil
+	})
+
+	set("offset", func(c wjs.FunctionCall) (wjs.Value, error) {
+		parent, x, y, w, ht := node(c, 0).Offset()
+		pv := val(0)
+		if !parent.IsZero() {
+			pv = handle(parent)
+		}
+		return array(pv, val(x), val(y), val(w), val(ht)), nil
+	})
+
+	// keyframes gives keyframe effect id its keyframes, each [offset,
+	// easing, name, value, ...]; null drops them.
+	set("keyframes", func(c wjs.FunctionCall) (wjs.Value, error) {
+		id := uint32(num(c, 0))
+		v := c.Argument(1)
+		if v.IsNull() || v.IsUndefined() {
+			p.SetKeyframes(id, nil)
+			return undef, nil
+		}
+		n, _ := v.Length()
+		kfs := make([]page.Keyframe, 0, n)
+		for i := range n {
+			k, err := v.GetIndex(i)
+			if err != nil {
+				return undef, err
+			}
+			l, _ := k.Length()
+			at := func(j int64) wjs.Value {
+				x, _ := k.GetIndex(j)
+				return x
+			}
+			off, _ := at(0).ToNumber()
+			kf := page.Keyframe{Offset: off, Easing: at(1).String()}
+			for j := int64(2); j+1 < l; j += 2 {
+				kf.Props = append(kf.Props, [2]string{at(j).String(), at(j + 1).String()})
+			}
+			kfs = append(kfs, kf)
+		}
+		p.SetKeyframes(id, kfs)
+		return undef, nil
+	})
+	// effects sets the keyframe effects on an element, in composite
+	// order: [id, progress, running, ...].
+	set("effects", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v := c.Argument(1)
+		n, _ := v.Length()
+		es := make([]page.EffectAt, 0, n/3)
+		for i := int64(0); i+2 < n; i += 3 {
+			id, _ := v.GetIndex(i)
+			pr, _ := v.GetIndex(i + 1)
+			run, _ := v.GetIndex(i + 2)
+			idn, _ := id.ToNumber()
+			prn, _ := pr.ToNumber()
+			es = append(es, page.EffectAt{ID: uint32(idn), Progress: prn, Running: run.ToBoolean()})
+		}
+		node(c, 0).SetEffects(es)
+		return undef, nil
+	})
+	set("boxes", func(c wjs.FunctionCall) (wjs.Value, error) {
+		b, in, l, t, ok := node(c, 0).Boxes()
+		if !ok {
+			return val(nil), nil
+		}
+		return array(val(b[0]), val(b[1]), val(in[0]), val(in[1]), val(l), val(t)), nil
+	})
+	set("client", func(c wjs.FunctionCall) (wjs.Value, error) {
+		w, ht := node(c, 0).Client()
+		return array(val(w), val(ht)), nil
+	})
+	set("clientEdges", func(c wjs.FunctionCall) (wjs.Value, error) {
+		l, t := node(c, 0).ClientEdges()
+		return array(val(l), val(t)), nil
+	})
+
+	set("totalLength", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).TotalLength()), nil
+	})
+	set("pointAtLength", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y, ok := node(c, 0).PointAtLength(num(c, 1))
+		if !ok {
+			return val(nil), nil
+		}
+		return array(val(x), val(y)), nil
+	})
+
+	// Making nodes.
+	set("createElement", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n, err := p.CreateElement(str(c, 0))
+		return handle(n), err
+	})
+	set("createElementNS", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n, err := p.CreateElementNS(str(c, 0), str(c, 1))
+		return handle(n), err
+	})
+	set("createText", func(c wjs.FunctionCall) (wjs.Value, error) { return handle(p.CreateTextNode(str(c, 0))), nil })
+	set("createComment", func(c wjs.FunctionCall) (wjs.Value, error) { return handle(p.CreateComment(str(c, 0))), nil })
+	set("createFragment", func(wjs.FunctionCall) (wjs.Value, error) { return handle(p.CreateFragment()), nil })
+	set("createDocument", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return handle(p.CreateDocument(str(c, 0), c.Argument(1).ToBoolean())), nil
+	})
+	// docOf is the document whose tree node 0 is in, 0 if none is.
+	set("docOf", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		for up := n.Parent(); !up.IsZero(); up = up.Parent() {
+			n = up
+		}
+		if n.Type() != page.DocumentNode {
+			return val(0), nil
+		}
+		return handle(n), nil
+	})
+
+	// Focus and activation.
+	get("focusable", func(n page.Node) any { return n.Focusable() })
+	set("target", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.SetTarget(node(c, 0))
+		return undef, nil
+	})
+	set("focus", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if c.Argument(1).ToBoolean() {
+			node(c, 0).FocusInPlace()
+		} else {
+			node(c, 0).Focus()
+		}
+		return undef, nil
+	})
+	optStr := func(c wjs.FunctionCall, i int) (string, bool) {
+		if v := c.Argument(i); !v.IsNull() && !v.IsUndefined() {
+			return v.String(), true
+		}
+		return "", false
+	}
+	set("showDialog", func(c wjs.FunctionCall) (wjs.Value, error) { return undef, node(c, 0).ShowDialog() })
+	set("showModal", func(c wjs.FunctionCall) (wjs.Value, error) { return undef, node(c, 0).ShowModal(page.Node{}) })
+	set("closeDialog", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v, ok := optStr(c, 1)
+		node(c, 0).CloseDialog(v, ok)
+		return undef, nil
+	})
+	set("requestClose", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v, ok := optStr(c, 1)
+		node(c, 0).RequestClose(v, ok)
+		return undef, nil
+	})
+	get("returnValue", func(n page.Node) any { return n.ReturnValue() })
+	set("setReturnValue", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetReturnValue(str(c, 1))
+		return undef, nil
+	})
+	get("closedBy", func(n page.Node) any { return n.ClosedBy() })
+	set("showPopover", func(c wjs.FunctionCall) (wjs.Value, error) { return undef, node(c, 0).ShowPopover(node(c, 1)) })
+	set("hidePopover", func(c wjs.FunctionCall) (wjs.Value, error) { return undef, node(c, 0).HidePopover() })
+	set("togglePopover", func(c wjs.FunctionCall) (wjs.Value, error) {
+		on, err := node(c, 0).TogglePopover(int(num(c, 1)), node(c, 2))
+		return val(on), err
+	})
+	set("attrElement", func(c wjs.FunctionCall) (wjs.Value, error) { return handle(node(c, 0).AttrElement(str(c, 1))), nil })
+	set("setAttrElement", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetAttrElement(str(c, 1), node(c, 2))
+		return undef, nil
+	})
+	// attrElements is the elements an element's attribute names, or null.
+	set("attrElements", func(c wjs.FunctionCall) (wjs.Value, error) {
+		els, ok := node(c, 0).AttrElements(str(c, 1))
+		if !ok {
+			return val(nil), nil
+		}
+		return handles(els), nil
+	})
+	// setAttrElements sets an element's attribute to name the elements of
+	// an array of handles, or removes it for null.
+	set("setAttrElements", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v := c.Argument(2)
+		if v.IsNull() {
+			node(c, 0).SetAttrElements(str(c, 1), nil, false)
+			return undef, nil
+		}
+		n, _ := v.Length()
+		els := make([]page.Node, 0, n)
+		for i := range n {
+			h, _ := v.GetIndex(i)
+			id, _ := h.ToNumber()
+			els = append(els, p.NodeOf(uint32(id)))
+		}
+		node(c, 0).SetAttrElements(str(c, 1), els, true)
+		return undef, nil
+	})
+	get("invokerCommand", func(n page.Node) any { return page.Command(n) })
+	get("popoverAction", func(n page.Node) any { return page.PopoverTargetAction(n) })
+	set("blur", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).Blur()
+		return undef, nil
+	})
+	set("formOwner", func(c wjs.FunctionCall) (wjs.Value, error) {
+		f := node(c, 0).FormOwner()
+		if f.IsZero() {
+			return val(0), nil
+		}
+		return handle(f), nil
+	})
+	set("formObject", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.formObject(node(c, 0), c.Argument(1), c.Argument(2))
+	})
+	set("formControls", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.formControls(node(c, 0), c.Argument(1), c.Argument(2))
+	})
+	set("radioNodes", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.radioNodes(node(c, 0), str(c, 1), c.Argument(2))
+	})
+	set("formLength", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.FormLength(node(c, 0))), nil })
+	set("radioLength", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(len(p.FormNamed(node(c, 0), str(c, 1), nil))), nil
+	})
+	set("formControlsNamed", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ns := p.FormControlsNamed(node(c, 0), str(c, 1), nil)
+		hs := make([]wjs.Value, len(ns))
+		for i, n := range ns {
+			hs[i] = handle(n)
+		}
+		return r.vm.NewArray(hs...)
+	})
+	set("lengthKey", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.lengthKey = c.Argument(0).Keep()
+		return undef, nil
+	})
+	// collection(root, kind, arg, nodes, proto) is a live collection of
+	// root of page.CollectionKind kind, a NodeList if nodes.
+	set("collection", func(c wjs.FunctionCall) (wjs.Value, error) {
+		coll := node(c, 0).NewCollection(page.CollectionKind(num(c, 1)), str(c, 2))
+		return r.collectionObject(coll, c.Argument(3).ToBoolean(), c.Argument(4))
+	})
+	// staticList(handles, nodes, proto) is a collection of the nodes of
+	// handles that never changes, a NodeList if nodes.
+	set("staticList", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ns, err := nodes(c.Argument(0))
+		if err != nil {
+			return undef, err
+		}
+		return r.collectionObject(p.NewStatic(ns), c.Argument(1).ToBoolean(), c.Argument(2))
+	})
+	// qsaList(root, selectors, proto) is the NodeList querySelectorAll
+	// gives.
+	set("qsaList", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ns, err := node(c, 0).QuerySelectorAll(str(c, 1))
+		if err != nil {
+			return undef, err
+		}
+		return r.collectionObject(p.NewStatic(ns), true, c.Argument(2))
+	})
+	set("selectObject", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.selectObject(node(c, 0), c.Argument(1), c.Argument(2))
+	})
+	set("selectOptions", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.selectOptions(node(c, 0), c.Argument(1), c.Argument(2))
+	})
+	set("selectedOptions", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.selectedOptions(node(c, 0), c.Argument(1))
+	})
+	set("selectLength", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(p.SelectLength(node(c, 0), c.Argument(1).ToBoolean())), nil
+	})
+	set("selectItem", func(c wjs.FunctionCall) (wjs.Value, error) {
+		o, ok := p.SelectItem(node(c, 0), c.Argument(1).ToBoolean(), int(num(c, 2)))
+		if !ok {
+			return val(0), nil
+		}
+		return handle(o), nil
+	})
+	get("selected", func(n page.Node) any { return n.Selected() })
+	set("setSelected", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetSelected(c.Argument(1).ToBoolean())
+		return undef, nil
+	})
+	set("setSelectedness", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetSelectedness(c.Argument(1).ToBoolean())
+		return undef, nil
+	})
+	get("selectedIndex", func(n page.Node) any { return n.SelectedIndex() })
+	set("setSelectedIndex", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetSelectedIndex(int(num(c, 1)))
+		return undef, nil
+	})
+	get("optionIndex", func(n page.Node) any { return n.OptionIndex() })
+	set("ownerSelect", func(c wjs.FunctionCall) (wjs.Value, error) {
+		s := node(c, 0).OwnerSelect()
+		if s.IsZero() {
+			return val(0), nil
+		}
+		return handle(s), nil
+	})
+	set("submitForm", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).Submit(node(c, 1), c.Argument(2).ToBoolean())
+		return undef, nil
+	})
+	set("click", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).Click()
+		return undef, nil
+	})
+	set("active", func(wjs.FunctionCall) (wjs.Value, error) { return handle(p.ActiveElement()), nil })
+	set("hasFocus", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.HasFocus()), nil })
+	set("capture", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if c.Argument(1).ToBoolean() {
+			node(c, 0).SetPointerCapture()
+		} else {
+			node(c, 0).ReleasePointerCapture()
+		}
+		return undef, nil
+	})
+	get("hasCapture", func(n page.Node) any { return n.HasPointerCapture() })
+	get("fileGen", func(n page.Node) any {
+		_, gen := n.Files()
+		return gen
+	})
+	files := func(fs []page.File) (wjs.Value, error) {
+		vs := make([]wjs.Value, len(fs))
+		for i, f := range fs {
+			data, err := vm.NewArrayBuffer(f.Data)
+			if err != nil {
+				return undef, err
+			}
+			vs[i] = array(val(f.Name), val(f.Type), data, val(f.Modified.UnixMilli()))
+		}
+		return array(vs...), nil
+	}
+	// formEntries begins the entry list of a form for a submitter, 0 for
+	// none: its entries, as formEntriesValue gives them, -1 if the
+	// submitter is not a submit button, -2 if it is not the form's, null
+	// if the form is making one already.
+	set("formEntries", func(c wjs.FunctionCall) (wjs.Value, error) {
+		f, s := node(c, 0), node(c, 1)
+		if !s.IsZero() {
+			if !s.IsSubmitButton() {
+				return val(-1), nil
+			}
+			if s.FormOwner() != f {
+				return val(-2), nil
+			}
+		}
+		es, ok := f.StartEntries(s)
+		if !ok {
+			return val(nil), nil
+		}
+		return r.formEntriesValue(es)
+	})
+	// setFiles gives a file input the files a script set, each [name, type,
+	// bytes, modified].
+	set("setFiles", func(c wjs.FunctionCall) (wjs.Value, error) {
+		list := c.Argument(1)
+		n, _ := list.Length()
+		fs := make([]page.File, 0, n)
+		for i := range n {
+			e, _ := list.GetIndex(i)
+			at := func(k int64) wjs.Value {
+				x, _ := e.GetIndex(k)
+				return x
+			}
+			data, _ := vm.Bytes(at(2))
+			ms, _ := at(3).ToNumber()
+			fs = append(fs, page.File{Name: at(0).String(), Type: at(1).String(), Data: append([]byte(nil), data...), Modified: time.UnixMilli(int64(ms))})
+		}
+		node(c, 0).SetFiles(fs, false)
+		return undef, nil
+	})
+	set("formEntriesDone", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).EndEntries()
+		return undef, nil
+	})
+	set("files", func(c wjs.FunctionCall) (wjs.Value, error) {
+		fs, _ := node(c, 0).Files()
+		return files(fs)
+	})
+	set("dt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		d := p.Drag()
+		if d == nil {
+			if k := str(c, 0); k == "types" || k == "files" || k == "fileTypes" {
+				return array(), nil
+			}
+			return val(""), nil
+		}
+		switch str(c, 0) {
+		case "effect":
+			return val(d.DropEffect()), nil
+		case "setEffect":
+			d.SetDropEffect(str(c, 1))
+		case "allowed":
+			return val(d.EffectAllowed()), nil
+		case "setAllowed":
+			d.SetEffectAllowed(str(c, 1))
+		case "types":
+			ts := d.Types()
+			vs := make([]wjs.Value, len(ts))
+			for i, t := range ts {
+				vs[i] = val(t)
+			}
+			return array(vs...), nil
+		case "set":
+			d.SetData(str(c, 1), str(c, 2))
+		case "get":
+			return val(d.Data(str(c, 1))), nil
+		case "clear":
+			d.ClearData(str(c, 1))
+		case "files":
+			fs, _ := d.Files()
+			return files(fs)
+		case "fileTypes":
+			_, ts := d.Files()
+			vs := make([]wjs.Value, len(ts))
+			for i, t := range ts {
+				vs[i] = val(t)
+			}
+			return array(vs...), nil
+		}
+		return undef, nil
+	})
+
+	// Node objects hold their nodes.
+	set("hold", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return undef, vm.SetHostData(c.Argument(0), node(c, 1))
+	})
+	get("connected", func(n page.Node) any { return n.IsConnected() })
+	get("domConnected", func(n page.Node) any { return n.Connected() })
+
+	// Text fields, their offsets in UTF-16 code units.
+	get("textField", func(n page.Node) any { return n.IsTextField() })
+	get("controlValue", func(n page.Node) any { return n.ControlValue() })
+	get("checked", func(n page.Node) any { return n.Checked() })
+	set("setChecked", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetChecked(c.Argument(1).ToBoolean())
+		return undef, nil
+	})
+	get("indeterminate", func(n page.Node) any { return n.Indeterminate() })
+	set("setIndeterminate", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetIndeterminate(c.Argument(1).ToBoolean())
+		return undef, nil
+	})
+	set("formReset", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).Reset()
+		return undef, nil
+	})
+
+	// Constraint validation.
+	get("willValidate", func(n page.Node) any { return n.WillValidate() })
+	get("validity", func(n page.Node) any { return int(n.Validity()) })
+	get("validationMessage", func(n page.Node) any { return n.ValidationMessage() })
+	set("setCustomValidity", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetCustomValidity(str(c, 1))
+		return undef, nil
+	})
+	set("checkValidity", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).CheckValidity()), nil
+	})
+	set("reportValidity", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).ReportValidity()), nil
+	})
+	set("setValue", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetValue(str(c, 1))
+		return undef, nil
+	})
+	get("valueAsNumber", func(n page.Node) any { return n.ValueAsNumber() })
+	set("setValueAsNumber", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return undef, node(c, 0).SetValueAsNumber(num(c, 1))
+	})
+	set("valueAsDate", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ms, ok := node(c, 0).ValueAsDate()
+		if !ok {
+			return val(nil), nil
+		}
+		return val(ms), nil
+	})
+	set("setValueAsDate", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return undef, node(c, 0).SetValueAsDate(num(c, 1))
+	})
+	set("stepUp", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return undef, node(c, 0).StepUp(num(c, 1))
+	})
+	set("selection", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		a, b, back := n.Selection()
+		v := n.Value()
+		return array(val(units(v[:a])), val(units(v[:b])), val(back)), nil
+	})
+	set("setSelection", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		v := n.Value()
+		n.SetSelection(byteAt(v, num(c, 1)), byteAt(v, num(c, 2)), c.Argument(3).ToBoolean())
+		return undef, nil
+	})
+	set("select", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).Select()
+		return undef, nil
+	})
+
+	// Events.
+	set("listen", func(c wjs.FunctionCall) (wjs.Value, error) {
+		lid := new(page.ListenerID)
+		*lid = node(c, 0).AddEventListener(str(c, 1), r.listener(lid), page.ListenerOptions{
+			Capture: c.Argument(2).ToBoolean(), Once: c.Argument(3).ToBoolean(), Passive: c.Argument(4).ToBoolean(),
+		})
+		return val(uint64(*lid)), nil
+	})
+	set("unlisten", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).RemoveEventListener(page.ListenerID(num(c, 1)))
+		return undef, nil
+	})
+	set("dispatch", func(c wjs.FunctionCall) (wjs.Value, error) {
+		obj := c.Argument(1).Keep()
+		ev := &page.Event{Type: str(c, 2), Bubbles: c.Argument(3).ToBoolean(), Cancelable: c.Argument(4).ToBoolean(),
+			Composed: c.Argument(5).ToBoolean(), Data: obj}
+		r.events.add(ev, obj)
+		return val(node(c, 0).Dispatch(ev)), nil
+	})
+	event := func(c wjs.FunctionCall) *page.Event {
+		if x, ok := r.events.byID[int(num(c, 0))]; ok {
+			return x.ev
+		}
+		return nil
+	}
+	set("evPath", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if ev := event(c); ev != nil {
+			return handles(ev.Path()), nil
+		}
+		return handles(nil), nil
+	})
+	set("evStop", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if ev := event(c); ev != nil {
+			if c.Argument(1).ToBoolean() {
+				ev.StopImmediatePropagation()
+			} else {
+				ev.StopPropagation()
+			}
+		}
+		return undef, nil
+	})
+	set("evPrevent", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if ev := event(c); ev != nil {
+			ev.PreventDefault()
+		}
+		return undef, nil
+	})
+	set("evPrevented", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ev := event(c)
+		return val(ev != nil && ev.DefaultPrevented()), nil
+	})
+
+	// Timers and frames.
+	set("timer", func(c wjs.FunctionCall) (wjs.Value, error) {
+		d := time.Duration(max(num(c, 0), 0) * float64(time.Millisecond))
+		repeat := c.Argument(1).ToBoolean()
+		if repeat || r.firing > 0 {
+			// A timer set by a timer, or repeating, waits at least a
+			// millisecond, so time moves on while it fires.
+			d = max(d, time.Millisecond)
+		}
+		level := 0
+		if r.firing > 0 {
+			level = r.level
+		}
+		if level > 5 {
+			d = max(d, nestedDelay)
+		}
+		q := &r.timers
+		q.next++
+		if q.live == nil {
+			q.live = map[int]bool{}
+		}
+		q.live[q.next] = true
+		t := timer{id: q.next, due: r.now + d, level: level + 1}
+		if repeat {
+			t.every = d
+		}
+		q.push(t)
+		return val(q.next), nil
+	})
+	set("clearTimer", func(c wjs.FunctionCall) (wjs.Value, error) {
+		delete(r.timers.live, int(num(c, 0)))
+		return undef, nil
+	})
+	set("wantFrame", func(wjs.FunctionCall) (wjs.Value, error) {
+		r.wantRAF = true
+		return undef, nil
+	})
+	// checkpoint runs the microtasks queued, as a browser does when a
+	// callback it called from no script returns.
+	set("checkpoint", func(wjs.FunctionCall) (wjs.Value, error) {
+		if err := r.vm.PerformMicrotaskCheckpoint(); err != nil {
+			r.report(err)
+		}
+		return undef, nil
+	})
+	r.scriptHost(set)
+	return h
+}
+
+// ScriptError is an exception a script threw and did not catch, in an
+// event listener, a timer or an animation frame.
+type ScriptError struct{ Message string }
+
+func (e *ScriptError) Error() string { return "js: uncaught " + e.Message }
+
+// units is the length of s in UTF-16 code units.
+func units(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// byteAt is the byte offset in s of UTF-16 offset u, at the start of the
+// character it is in, or the end.
+func byteAt(s string, u float64) int {
+	for i, r := range s {
+		k := float64(utf16.RuneLen(r))
+		if u < k {
+			return i
+		}
+		u -= k
+	}
+	return len(s)
+}

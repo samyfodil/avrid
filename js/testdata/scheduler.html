@@ -1,0 +1,80 @@
+<!doctype html><body><script>
+const out = [];
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : String(v); } catch (e) { return `${e.name}: ${e.message}`; } };
+const err = e => `${e?.name}: ${e?.message}`;
+(async () => {
+out.push(`types: ${typeof scheduler} ${Object.prototype.toString.call(scheduler)} ${scheduler instanceof Scheduler} ${typeof TaskController} ${typeof TaskSignal} ${typeof TaskPriorityChangeEvent}`);
+out.push(`proto: ${Object.getOwnPropertyNames(Scheduler.prototype).join(',')} | ${Object.getOwnPropertyNames(TaskSignal.prototype).join(',')} | ${Object.getOwnPropertyNames(TaskController.prototype).join(',')}`);
+out.push(`new Scheduler: ${t(() => new Scheduler())}`);
+out.push(`signal: ${t(() => { const c = new TaskController(); return [c.signal instanceof TaskSignal, c.signal instanceof AbortSignal, c.signal.priority, c.signal.aborted].join(' '); })}`);
+out.push(`ctl prio: ${t(() => new TaskController({ priority: 'background' }).signal.priority)}`);
+out.push(`ctl bad: ${t(() => new TaskController({ priority: 'nope' }))}`);
+// ordering
+let order = [];
+const p = [];
+for (const pr of ['background', 'user-visible', 'user-blocking', 'background', 'user-blocking'])
+	p.push(scheduler.postTask(() => { order.push(pr); return pr; }, { priority: pr }));
+setTimeout(() => order.push('timeout'), 0);
+Promise.resolve().then(() => order.push('micro'));
+const r = await Promise.all(p);
+out.push(`order: ${order.join(',')}`);
+out.push(`results: ${r.join(',')}`);
+// default priority
+order = [];
+await Promise.all([scheduler.postTask(() => order.push('default')), scheduler.postTask(() => order.push('bg'), { priority: 'background' }), scheduler.postTask(() => order.push('ub'), { priority: 'user-blocking' })]);
+out.push(`default: ${order.join(',')}`);
+// errors
+out.push(`no cb: ${await scheduler.postTask().then(() => 'ok', err).catch(err)}`.replace(/\n/g, ' '));
+out.push(`num cb: ${await scheduler.postTask(5).then(() => 'ok', err)}`);
+out.push(`bad prio: ${await scheduler.postTask(() => {}, { priority: 'bad' }).then(() => 'ok', err)}`);
+out.push(`bad signal: ${await scheduler.postTask(() => {}, { signal: 5 }).then(() => 'ok', err)}`);
+out.push(`throws: ${await scheduler.postTask(() => { throw new RangeError('x'); }).then(() => 'ok', err)}`);
+const ac = new AbortController(); ac.abort();
+out.push(`aborted: ${await scheduler.postTask(() => 'ran', { signal: ac.signal }).then(v => v, err)}`);
+const ac2 = new AbortController(); ac2.abort('why');
+out.push(`aborted reason: ${await scheduler.postTask(() => 'ran', { signal: ac2.signal }).then(v => v, e => String(e))}`);
+const tc = new TaskController();
+const pp = scheduler.postTask(() => 'ran', { signal: tc.signal });
+tc.abort();
+out.push(`abort after: ${await pp.then(v => v, err)}`);
+// delay
+order = [];
+const t0 = performance.now();
+await Promise.all([scheduler.postTask(() => order.push('d20'), { delay: 20 }), scheduler.postTask(() => order.push('d0'))]);
+out.push(`delay: ${order.join(',')} ${performance.now() - t0 >= 19}`);
+out.push(`neg delay: ${await scheduler.postTask(() => 'ok', { delay: -5 }).then(v => v, err)}`);
+// setPriority
+const tc2 = new TaskController({ priority: 'background' });
+let evs = [];
+tc2.signal.onprioritychange = e => evs.push(`${e.type} ${e.previousPriority} ${tc2.signal.priority} ${e instanceof TaskPriorityChangeEvent}`);
+order = [];
+const q = [scheduler.postTask(() => order.push('A'), { signal: tc2.signal }), scheduler.postTask(() => order.push('B'), { priority: 'user-visible' })];
+tc2.setPriority('user-blocking');
+await Promise.all(q);
+out.push(`setPriority: ${order.join(',')} | ${evs.join(';')}`);
+out.push(`same prio: ${t(() => tc2.setPriority('user-blocking'))} ${evs.length}`);
+out.push(`bad setPriority: ${t(() => tc2.setPriority('x'))}`);
+{ let re = ''; tc2.signal.onprioritychange = e => { try { tc2.setPriority('background'); } catch (x) { re = err(x); } }; tc2.setPriority('user-visible'); out.push(`reentrant: ${re} ${tc2.signal.priority}`); }
+out.push(`prio both: ${await scheduler.postTask(() => 'ok', { signal: tc2.signal, priority: 'background' }).then(v => v, err)}`);
+// TaskSignal.any
+out.push(`any: ${t(() => { const s = TaskSignal.any([], { priority: 'background' }); return [s instanceof TaskSignal, s.priority, s.aborted].join(' '); })}`);
+out.push(`any follow: ${t(() => { const c = new TaskController({ priority: 'user-visible' }); const s = TaskSignal.any([], { priority: c.signal }); c.setPriority('background'); return s.priority; })}`);
+// yield
+order = [];
+const y = (async () => { order.push('y1'); await scheduler.yield(); order.push('y2'); })();
+scheduler.postTask(() => order.push('task'));
+setTimeout(() => order.push('timeout'), 0);
+await y;
+await new Promise(r => setTimeout(r, 10));
+out.push(`yield: ${order.join(',')}`);
+out.push(`yield ret: ${await scheduler.yield()}`);
+out.push(`event: ${t(() => { const e = new TaskPriorityChangeEvent('prioritychange', { previousPriority: 'background' }); return [e.previousPriority, e.type].join(' '); })}`);
+out.push(`event bad: ${t(() => new TaskPriorityChangeEvent('x'))}`);
+out.push(`yield in task: ${await scheduler.postTask(async () => { const o = []; const tc = new TaskController({ priority: 'background' }); scheduler.postTask(() => o.push('bgtask'), { priority: 'background' }); await scheduler.yield(); o.push('after'); return o.join(','); }, { priority: 'background' })}`);
+out.push(`yield aborted: ${await (async () => { const tc = new TaskController(); return scheduler.postTask(async () => { tc.abort(); try { await scheduler.yield(); return 'resumed'; } catch (e) { return err(e); } }, { signal: tc.signal }).then(v => v, err); })()}`);
+out.push(`desc: ${JSON.stringify(Object.getOwnPropertyDescriptor(window, 'scheduler') && Object.keys(Object.getOwnPropertyDescriptor(window, 'scheduler')))} ${Object.getOwnPropertyNames(Navigator.prototype).indexOf('scheduling') > Object.getOwnPropertyNames(Navigator.prototype).indexOf('gpu')}`);
+out.push(`scheduling: ${typeof navigator.scheduling} ${typeof Scheduling} ${navigator.scheduling && Object.getOwnPropertyNames(Scheduling.prototype).join(',')} ${navigator.scheduling?.isInputPending?.()}`);
+window.result = out.join('\n');
+document.body.textContent = window.result;
+})();
+</script>

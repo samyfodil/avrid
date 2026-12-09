@@ -1,0 +1,38 @@
+types: button submit button
+command IDL: "show-modal" "show-modal" "show-popover" "toggle-popover" "hide-popover" "close" "request-close" "--Custom" "--" "" "" "" ""
+no attr: "" cfe=null
+pta: toggle,show,hide,toggle
+set cfe attr: "" null
+set pte attr: "" null
+popover IDL set: "AUTO"/"auto" "x"/"manual" ""/"auto" "Manual"/"manual" "hint"/"hint"
+popover null: null/null
+detached show: InvalidStateError: Failed to execute 'showPopover' on 'HTMLElement': Invalid on disconnected popover elements.
+detached hide: ok
+detached toggle: InvalidStateError: Failed to execute 'togglePopover' on 'HTMLElement': Invalid on disconnected popover elements.
+beforetoggle#d open
+showModal on popover-open dialog: InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': The dialog is already open as a Popover, and therefore cannot be opened as a modal dialog.
+beforetoggle#d open
+show on popover-open dialog: ok
+beforetoggle#d closed
+showPopover arg: TypeError: Failed to execute 'showPopover' on 'HTMLElement': The provided value is not of type 'ShowPopoverOptions'. ok TypeError: Failed to execute 'showPopover' on 'HTMLElement': Failed to read the 'source' property from 'ShowPopoverOptions': Failed to convert value to 'HTMLElement'.
+beforetoggle#p open
+togglePopover arg: true true
+dialog returnValue set: "5"
+beforetoggle#d closed
+close no arg keeps rv: "5"
+beforetoggle#d open
+beforetoggle#p closed
+beforetoggle#d closed
+close undefined: "5"
+beforetoggle#d open
+beforetoggle#d closed
+close null: "null"
+requestClose not open: ok
+-- clicks
+b1 open=false
+submit by b2
+b2 p=false
+beforetoggle#p open
+b3 p=true
+beforetoggle#p closed
+i1 p=false d=false

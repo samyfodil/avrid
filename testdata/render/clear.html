@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<title>Clear</title>
+<body>
+<div style="float: left; width: 100px; height: 50px; background: #c66"></div>
+<div style="float: right; width: 80px; height: 80px; background: #66c"></div>
+<p style="margin: 0">beside both floats</p>
+<div style="clear: left; background: #fdd">clear: left goes below the left float</div>
+<div style="clear: right; background: #ddf">clear: right goes below the right float</div>
+<div style="float: left; width: 60px; height: 40px; background: #6c6"></div>
+<div style="clear: both; margin-top: 30px; background: #dfd">clear: both with a 30px top margin; the margin is absorbed by clearance</div>
+<div style="float: left; width: 60px; height: 20px; background: #cc6"></div>
+<div style="clear: both; margin-top: 50px; background: #ffd">a margin larger than the clearance needed stays</div>
+<p>Text <span style="float: left; width: 40px; height: 40px; background: #c9c"></span>with a break that clears:<br clear="all">after the br.</p>
+<div style="float: left; width: 70px; height: 30px; background: #9cc"></div>
+<div style="float: left; clear: left; width: 50px; height: 30px; background: #6aa"></div>
+<p>A float with clear: left starts below the earlier left float.</p>
+<div style="border: 1px solid; margin-top: 30px">
+<div style="float: left; width: 50px; height: 70px; background: #fa6"></div>
+A normal block doesn't grow to contain its floats.
+</div>
+<div style="background: #eee">this block's background runs under the float above</div>
+</body>

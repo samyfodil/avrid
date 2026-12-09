@@ -1,0 +1,53 @@
+<!doctype html><meta charset=utf-8>
+<body style="margin:0">
+<button id=b style="position:absolute;left:10px;top:10px;width:100px;height:40px">busy</button>
+<button id=q style="position:absolute;left:10px;top:60px;width:100px;height:40px">quick</button>
+<textarea id=t style="position:absolute;left:10px;top:110px;width:200px;height:40px"></textarea>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.join(' '));
+const busy = ms => { const t = performance.now(); while (performance.now() - t < ms); };
+const round = v => typeof v === 'number' ? (v === 0 ? 0 : 'n') : v;
+const show = e => {
+	const j = e.toJSON(), o = {};
+	for (const k of Object.keys(j)) o[k] = round(j[k]);
+	return e.constructor.name + ' ' + JSON.stringify(o) + ' target=' + (e.target?.id ?? e.target) + ' dur8=' + (e.duration % 8 === 0) +
+		' ordered=' + (e.processingStart >= e.startTime && e.processingEnd >= e.processingStart && e.startTime + e.duration >= e.processingEnd - 8);
+};
+const seen = { event: [], 'first-input': [] };
+new PerformanceObserver(l => { for (const e of l.getEntries()) seen.event.push(e); }).observe({ type: 'event' });
+new PerformanceObserver(l => { for (const e of l.getEntries()) seen['first-input'].push(e); }).observe({ type: 'first-input', buffered: true });
+const stamps = {};
+for (const n of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'keypress', 'beforeinput', 'input', 'keyup'])
+	addEventListener(n, e => { (stamps[n] ??= []).push(e.timeStamp); }, true);
+document.getElementById('b').addEventListener('click', () => busy(120));
+document.getElementById('t').addEventListener('keydown', () => busy(120));
+window.dump = () => {
+	for (const t of ['first-input', 'event']) for (const e of seen[t]) log(t, e.name, show(e));
+	const ev = seen.event;
+	const id = n => ev.find(e => e.name === n)?.interactionId;
+	log('interactions', id('pointerdown') === id('pointerup') && id('pointerup') === id('click'), id('keydown') === id('keypress'), id('keydown') - id('click'),
+		id('pointerdown') >= 100, id('pointerdown') < 10100);
+	const st = n => stamps[n]?.[0];
+	log('stamps', st('pointerdown') === st('mousedown'), st('pointerup') === st('mouseup') && st('mouseup') === st('click'), st('keydown') === st('keypress'),
+		st('beforeinput') !== st('keydown'), st('input') !== st('beforeinput'), st('keyup') !== st('keydown'), st('mousedown') !== st('mouseup'));
+	log('startTime is timeStamp', ev.every(e => stamps[e.name]?.includes(e.startTime)));
+	log('timeline', performance.getEntriesByType('event').length, performance.getEntriesByType('first-input').length,
+		performance.getEntries().filter(e => e.entryType === 'first-input').length);
+	const c = performance.eventCounts;
+	log('eventCounts', c.constructor.name, c.size, [...c.keys()].join());
+	log('counts', ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'mouseenter',
+		'mouseleave', 'dblclick', 'pointerover', 'mouseover', 'pointerout', 'mouseout', 'pointerleave'].map(k => k + '=' + c.get(k)).join());
+	log('get', c.get('nope'), c.has('keydown'), c.has('mousemove'), Object.prototype.toString.call(c), typeof c.forEach);
+	log('interactionCount', 'interactionCount' in performance);
+	let late = '';
+	new PerformanceObserver(l => { late = l.getEntries().map(e => e.name + ':' + (e.duration >= 104)).join(); }).observe({ type: 'event', buffered: true });
+	try { new PerformanceObserver(() => {}).observe({ type: 'event', durationThreshold: 0 }); log('threshold 0 ok'); } catch (e) { log('threshold 0', e); }
+	setTimeout(() => {
+		log('buffered', late);
+		fetch('/result', { method: 'POST', body: out.join('\n') });
+	}, 200);
+};
+window.ready = true;
+</script>

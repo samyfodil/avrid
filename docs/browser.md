@@ -1,0 +1,70 @@
+# The browser
+
+Package `browser` is a web browser built on avrid's pages: a toolbar with back, forward and reload
+buttons and an address field, the page it shows, the session history, the network, and the
+window's input shared between toolbar and page. `cmd/avrid` runs it in a native window from
+package `window`.
+
+```sh
+go run ./cmd/avrid https://example.com/
+go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme
+```
+
+## Two goroutines
+
+- **The window's goroutine** (`browser/compositor.go`) takes the window's events and queues them
+  for the page, shows the frames the page hands over, and scrolls the last frame shown as the
+  wheel turns, gliding as Chrome does, so scrolling never waits for a busy page. macOS and Windows
+  deliver events to the thread that made the window, so this is the program's main goroutine.
+- **The page's goroutine** (`Browser.run`) runs everything else: the next page's load, the
+  scripts' clock, timers and tasks, animation frames, style, layout and paint. Between frames it
+  paints the page ahead of the viewport (Chrome's interest area, 3000 rows) in short slices that
+  input does not wait long for.
+
+## Loading
+
+A navigation fetches the document, then parses, styles, lays out and paints it as it arrives, as
+Chrome paints a page while it loads. The preload scanner (`browser/preload.go`) fetches the
+style sheets, scripts, images and fonts the markup names before the parser reaches them; at most a
+bounded number of fetches run at once. History entries, same-document navigations (fragments,
+`pushState`, the navigation API) and traversal are the browser's; the document's side of them is
+in `js`.
+
+## Network
+
+`browser/net.go` sends requests with the headers Chrome 143 sends, as the Fetch standard and
+Chrome's own rules give them:
+
+- the user agent, and `Accept` and `Accept-Language` for the kind of request;
+- `Accept-Encoding: gzip, deflate, br, zstd`, decoded with `compress/flate`, `brotli` and `zstd`;
+- `Referer` under the `strict-origin-when-cross-origin` policy, or the one the page sets;
+- Fetch Metadata (`Sec-Fetch-Site`, `-Mode`, `-User`, `-Dest`), and User-Agent Client Hints
+  (`Sec-CH-UA*`), the default ones always and those an origin asks for in `Accept-CH`
+  (`browser/hints.go`);
+- cookies from the `cookies` jar, with SameSite, partitioning and the prefixes as Chrome applies
+  them (`browser/cookies.go`).
+
+The same network serves scripts: `fetch`, XHR, beacons, streamed responses for `EventSource` and
+`fetch` bodies, WebSockets (`browser/websocket.go`, package `websocket`), module and worker
+scripts. `browser/timing.go` times each fetch phase by phase for the resource timing entries.
+
+## Compositing
+
+A frame is the page's layers composited: on the GPU through WebGPU (gogpu/wgpu) where the window
+gives a surface for it, else on the CPU by `compose`. Both give the same pixels. A GPU that fails
+falls back to the CPU and is tried again later, backing off. `-gpu` (or `AVRID_COMPOSITOR`)
+chooses `auto`, `on` (any WebGPU device, a software one too) or `off`.
+
+## Windows
+
+Package `window` opens a native window with no cgo: on Linux the X11 or Wayland protocol over the
+server's socket (Wayland when the session has no X server, or when `AVRID_WINDOW=wayland`;
+`AVRID_WINDOW=x11` forces X11), with libxkbcommon loaded for Wayland's keyboard layouts; on macOS
+AppKit and Core Graphics through the Objective-C runtime; on Windows the Win32 API. Its tests open
+real windows only when asked to ([testing.md](testing.md)).
+
+## Identity
+
+The browser identifies itself as Chrome 143 does on the platform it runs on, to servers and to
+scripts alike: the user agent string, the client hints' brands and platform, `navigator` and the
+headers above (`js/agent.go`). `-ua` sets another user agent string.

@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>inputevents</title>
+<body style="margin:0">
+<textarea id=t style="position:absolute;left:10px;top:10px;width:200px;height:40px"></textarea>
+<input id=i style="position:absolute;left:10px;top:70px;width:200px;height:20px">
+<form id=f onsubmit="return false"><input id=fi style="position:absolute;left:10px;top:110px;width:200px;height:20px"></form>
+<textarea id=r readonly style="position:absolute;left:10px;top:150px;width:200px;height:40px"></textarea>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.join(' '));
+log('InputEvent', Object.getOwnPropertyNames(InputEvent.prototype).join(), InputEvent.length);
+const made = new InputEvent('x', { data: 'd', inputType: 'insertText', isComposing: true, dataTransfer: null });
+log('made', made.data, made.inputType, made.isComposing, made.dataTransfer, made.getTargetRanges().length, Array.isArray(made.getTargetRanges()),
+	made.getTargetRanges() !== made.getTargetRanges());
+const plain = new InputEvent('x');
+log('plain', plain.data, JSON.stringify(plain.inputType), plain.isComposing, plain.dataTransfer, plain.cancelable, plain.bubbles, plain.composed);
+let cancelNext = false;
+for (const id of ['t', 'i', 'fi', 'r']) {
+	const el = document.getElementById(id);
+	for (const n of ['beforeinput', 'input']) el.addEventListener(n, e => {
+		log(id, n, e.constructor.name, e.inputType, JSON.stringify(e.data), e.cancelable, e.bubbles, e.composed, e.isComposing, e.dataTransfer,
+			e.getTargetRanges().length, JSON.stringify(e.target.value), e.isTrusted);
+		if (n === 'beforeinput' && cancelNext) { cancelNext = false; e.preventDefault(); log('canceled'); }
+	});
+	el.addEventListener('keydown', e => log(id, 'keydown', e.key));
+	el.addEventListener('change', () => log(id, 'change', JSON.stringify(el.value)));
+}
+document.getElementById('f').addEventListener('submit', () => log('submit'));
+</script>

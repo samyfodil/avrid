@@ -1,0 +1,377 @@
+//go:build windows
+
+package window
+
+import (
+	"encoding/binary"
+	"image"
+	"os"
+	"reflect"
+	"syscall"
+	"testing"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+var (
+	getPixel    = gdi32.NewProc("GetPixel")
+	postMessage = user32.NewProc("PostMessageW")
+)
+
+var mainCalls = make(chan func())
+
+// TestMain runs the tests on other goroutines and what they ask onMain to
+// on the main thread, where the package's windows get their messages.
+func TestMain(m *testing.M) {
+	done := make(chan int)
+	go func() { done <- m.Run() }()
+	for {
+		select {
+		case f := <-mainCalls:
+			f()
+		case code := <-done:
+			os.Exit(code)
+		}
+	}
+}
+
+func onMain(f func()) {
+	done := make(chan struct{})
+	mainCalls <- func() { f(); close(done) }
+	<-done
+}
+
+// TestWin32 opens a window, reads back what Show drew and sends it a click
+// and a key. It runs with AVRID_WIN32_TEST set, not to open windows on
+// every test run.
+func TestWin32(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() { testWin32(t) })
+}
+
+func testWin32(t *testing.T) {
+	w, err := openWin32("avrid window test", 200, 48)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	if ww, wh := w.size(); ww != 200 || wh != 48 {
+		t.Errorf("size %dx%d", ww, wh)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 64, 80))
+	for y := range 80 {
+		for x := range 64 {
+			o := img.PixOffset(x, y)
+			img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = uint8(4*x), uint8(3*y), 99, 255
+		}
+	}
+	exposed := false
+	for deadline := time.Now().Add(2 * time.Second); !exposed && time.Now().Before(deadline); {
+		for _, e := range w.poll(100*time.Millisecond, nil) {
+			exposed = exposed || e.Kind == Expose
+		}
+	}
+	if err := w.show(img, image.Pt(0, 20)); err != nil {
+		t.Error(err)
+		return
+	}
+	dc, _, _ := getDC.Call(w.hwnd)
+	for _, p := range [][2]int{{0, 0}, {63, 0}, {10, 47}, {33, 21}} {
+		c, _, _ := getPixel.Call(dc, uintptr(p[0]), uintptr(p[1]))
+		// A desktop no one is logged in to, as over ssh, draws nothing.
+		if !exposed && c == 0xffffffff {
+			t.Log("no desktop to draw on: not checking pixels")
+			break
+		}
+		want := uintptr(99)<<16 | uintptr(uint8(3*(p[1]+20)))<<8 | uintptr(4*p[0])
+		if c != want {
+			t.Errorf("pixel %v: %06x, want %06x", p, c, want)
+		}
+	}
+	releaseDC.Call(w.hwnd, dc)
+
+	at := uintptr(5<<16 | 10)
+	postMessage.Call(w.hwnd, wmLButtonDown, 1, at)
+	postMessage.Call(w.hwnd, wmLButtonUp, 0, at)
+	// The A key, scan code 0x1e, pressed and released.
+	postMessage.Call(w.hwnd, wmKeyDown, 'A', 1|0x1e<<16)
+	postMessage.Call(w.hwnd, wmKeyUp, 'A', 1|0x1e<<16|3<<30)
+	var got []Event
+	deadline := time.Now().Add(2 * time.Second)
+	for len(got) < 4 && time.Now().Before(deadline) {
+		for _, e := range w.poll(100*time.Millisecond, nil) {
+			switch e.Kind {
+			case MouseDown, MouseUp, KeyDown, KeyUp:
+				e.Mods = Mods{}
+				got = append(got, e)
+			}
+		}
+	}
+	want := []Event{
+		{Kind: MouseDown, X: 10, Y: 5}, {Kind: MouseUp, X: 10, Y: 5},
+		{Kind: KeyDown, Key: "a", Code: "KeyA"}, {Kind: KeyUp, Key: "a", Code: "KeyA"},
+	}
+	if len(got) != len(want) {
+		t.Errorf("events %+v, want %+v", got, want)
+		return
+	}
+	for i := range want {
+		if !reflect.DeepEqual(got[i], want[i]) {
+			t.Errorf("event %d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// TestWin32Minimize has the window minimized and restored.
+func TestWin32Minimize(t *testing.T) {
+	w := &win32Window{w: 200, h: 48}
+	for _, m := range []struct {
+		wParam, lParam uintptr
+		want           []Event
+	}{
+		{1, 0, []Event{{Kind: Hidden}}},
+		{0, 48<<16 | 200, []Event{{Kind: Visible}}},
+		{2, 60<<16 | 300, []Event{{Kind: Resize, Width: 300, Height: 60}}},
+	} {
+		w.queue = w.queue[:0]
+		w.message(wmSize, m.wParam, m.lParam)
+		if !reflect.DeepEqual(w.queue, m.want) {
+			t.Errorf("WM_SIZE %d: %v, want %v", m.wParam, w.queue, m.want)
+		}
+	}
+}
+
+var (
+	globalAlloc    = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalAlloc")
+	globalLock     = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalLock")
+	globalUnlock   = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalUnlock")
+	moveMemory     = windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlMoveMemory")
+	clientToScreen = user32.NewProc("ClientToScreen")
+	getWindowRect  = user32.NewProc("GetWindowRect")
+)
+
+// hdrop is an HDROP of paths dropped at (x, y), as Explorer makes them: a
+// DROPFILES and the paths after it.
+func hdrop(paths []string, x, y uint32) uintptr {
+	var list []uint16
+	for _, p := range paths {
+		list = append(append(list, utf16.Encode([]rune(p))...), 0)
+	}
+	list = append(list, 0)
+	b := make([]byte, 20+2*len(list))
+	binary.LittleEndian.PutUint32(b, 20)
+	binary.LittleEndian.PutUint32(b[4:], x)
+	binary.LittleEndian.PutUint32(b[8:], y)
+	binary.LittleEndian.PutUint32(b[16:], 1)
+	for i, c := range list {
+		binary.LittleEndian.PutUint16(b[20+2*i:], c)
+	}
+	h, _, _ := globalAlloc.Call(0x0042, uintptr(len(b))) // GMEM_MOVEABLE | GMEM_ZEROINIT
+	if h == 0 {
+		return 0
+	}
+	p, _, _ := globalLock.Call(h)
+	moveMemory.Call(p, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+	globalUnlock.Call(h)
+	return h
+}
+
+// TestDropFiles drops files on the window as Explorer does.
+func TestDropFiles(t *testing.T) {
+	paths := []string{`C:\Users\u\a b.png`, `D:\é.txt`}
+	h := hdrop(paths, 12, 34)
+	if h == 0 {
+		t.Fatal("no memory for the HDROP")
+	}
+	w := &win32Window{}
+	if _, ok := w.message(wmDropFiles, h, 0); !ok {
+		t.Fatal("WM_DROPFILES not handled")
+	}
+	if want := []Event{{Kind: Drop, X: 12, Y: 34, Paths: paths}}; !reflect.DeepEqual(w.queue, want) {
+		t.Errorf("events %+v, want %+v", w.queue, want)
+	}
+}
+
+// fakeData is an IDataObject that has the files of paths as an HDROP, or
+// nothing it gives when there are none.
+type fakeData struct {
+	vtbl  *[4]uintptr
+	paths []string
+}
+
+var (
+	fakeDataMethods = [4]uintptr{
+		syscall.NewCallback(func(uintptr, uintptr, *uintptr) uintptr { return eNoInterface }),
+		syscall.NewCallback(func(uintptr) uintptr { return 1 }),
+		syscall.NewCallback(func(uintptr) uintptr { return 1 }),
+		syscall.NewCallback(fakeGetData),
+	}
+	fakes = map[uintptr]*fakeData{}
+)
+
+func fakeGetData(this uintptr, f *formatEtc, m *stgMedium) uintptr {
+	d := fakes[this]
+	if d == nil || len(d.paths) == 0 || f.format != cfHDrop || f.tymed&tymedHGlobal == 0 {
+		return 0x80040064 // DV_E_FORMATETC
+	}
+	h := hdrop(d.paths, 0, 0)
+	if h == 0 {
+		return 0x8007000e // E_OUTOFMEMORY
+	}
+	*m = stgMedium{tymed: tymedHGlobal, handle: h}
+	return sOK
+}
+
+// TestDropTarget drags files over the window as OLE does, through the
+// methods of the drop target it registers: out of it and then dropped,
+// and text, which is not taken.
+func TestDropTarget(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() { testDropTarget(t) })
+}
+
+func testDropTarget(t *testing.T) {
+	w, err := openWin32("avrid drop test", 200, 100)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	if w.target == nil {
+		t.Error("no drop target registered")
+		return
+	}
+	w.poll(0, nil)
+	target := uintptr(unsafe.Pointer(w.target))
+	m := w.target.vtbl
+	var out uintptr
+	if r, _, _ := syscall.SyscallN(m[0], target, uintptr(unsafe.Pointer(&iidDropTarget)), uintptr(unsafe.Pointer(&out))); r != sOK || out != target {
+		t.Errorf("QueryInterface(IDropTarget): %#x, %#x", r, out)
+	}
+	syscall.SyscallN(m[2], target)
+	at := func(x, y int32) uintptr {
+		pt := [2]int32{x, y}
+		clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&pt)))
+		return uintptr(uint32(pt[0])) | uintptr(uint32(pt[1]))<<32
+	}
+	paths := []string{`C:\Users\u\a b.png`, `D:\é.txt`}
+	files := &fakeData{vtbl: &fakeDataMethods, paths: paths}
+	text := &fakeData{vtbl: &fakeDataMethods}
+	fakes[uintptr(unsafe.Pointer(files))] = files
+	fakes[uintptr(unsafe.Pointer(text))] = text
+	defer clear(fakes)
+	for _, d := range []struct {
+		data *fakeData
+		drop bool
+		want []Event
+	}{
+		{files, false, []Event{{Kind: DragOver, X: 10, Y: 20, Paths: paths}, {Kind: DragOver, X: 40, Y: 25, Paths: paths}, {Kind: DragLeave}}},
+		{files, true, []Event{{Kind: DragOver, X: 10, Y: 20, Paths: paths}, {Kind: DragOver, X: 40, Y: 25, Paths: paths}, {Kind: Drop, X: 41, Y: 26, Paths: paths}}},
+		{text, false, nil},
+		{text, true, nil},
+	} {
+		want := uint32(1) // DROPEFFECT_COPY
+		if d.data == text {
+			want = 0
+		}
+		drag := func(name string, method int, args ...uintptr) {
+			effect := uint32(7) // DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK
+			args = append(append([]uintptr{target}, args...), uintptr(unsafe.Pointer(&effect)))
+			if r, _, _ := syscall.SyscallN(m[method], args...); r != sOK {
+				t.Errorf("%s: %#x", name, r)
+			}
+			if effect != want {
+				t.Errorf("%s: effect %d, want %d", name, effect, want)
+			}
+		}
+		w.queue = w.queue[:0]
+		data := uintptr(unsafe.Pointer(d.data))
+		drag("DragEnter", 3, data, 1, at(10, 20))
+		drag("DragOver", 4, 1, at(40, 25))
+		if d.drop {
+			drag("Drop", 6, data, 0, at(41, 26))
+		} else if r, _, _ := syscall.SyscallN(m[5], target); r != sOK {
+			t.Errorf("DragLeave: %#x", r)
+		}
+		var got []Event
+		for _, e := range w.queue {
+			if e.Kind == DragOver || e.Kind == DragLeave || e.Kind == Drop {
+				got = append(got, e)
+			}
+		}
+		if !reflect.DeepEqual(got, d.want) {
+			t.Errorf("events %+v, want %+v", got, d.want)
+		}
+	}
+}
+
+// TestWin32Fullscreen puts the window over its whole monitor, with no
+// frame, and back as it was.
+func TestWin32Fullscreen(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() { testWin32Fullscreen(t) })
+}
+
+func testWin32Fullscreen(t *testing.T) {
+	w, err := openWin32("avrid fullscreen test", 200, 48)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	w.poll(0, nil)
+	var mi struct {
+		size          uint32
+		monitor, work winRect
+		flags         uint32
+	}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	mon, _, _ := monitorFromWindow.Call(w.hwnd, 2)
+	getMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
+	sw, sh := int(mi.monitor.right-mi.monitor.left), int(mi.monitor.bottom-mi.monitor.top)
+	var before winRect
+	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&before)))
+	resized := func() []Event {
+		var got []Event
+		for deadline := time.Now().Add(3 * time.Second); len(got) == 0 && time.Now().Before(deadline); {
+			for _, e := range w.poll(50*time.Millisecond, nil) {
+				if e.Kind == Resize {
+					got = append(got, e)
+				}
+			}
+		}
+		return got
+	}
+	if err := w.setFullscreen(true); err != nil {
+		t.Error(err)
+		return
+	}
+	if got, want := resized(), []Event{{Kind: Resize, Width: sw, Height: sh}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fullscreen: %+v, want %+v", got, want)
+	}
+	style, _, _ := getWindowLong.Call(w.hwnd, ^uintptr(15))
+	if style&wsOverlappedWindow != 0 {
+		t.Errorf("fullscreen style %#x keeps the frame", style)
+	}
+	if err := w.setFullscreen(false); err != nil {
+		t.Error(err)
+	}
+	if got, want := resized(), []Event{{Kind: Resize, Width: 200, Height: 48}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("windowed: %+v, want %+v", got, want)
+	}
+	var after winRect
+	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&after)))
+	if after != before {
+		t.Errorf("windowed at %+v, want %+v", after, before)
+	}
+}

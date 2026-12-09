@@ -1,0 +1,83 @@
+proto url,readyState,bufferedAmount,onopen,onerror,onclose,extensions,protocol,onmessage,binaryType,CONNECTING,OPEN,CLOSING,CLOSED,close,send,constructor
+statics length,name,prototype,CONNECTING,OPEN,CLOSING,CLOSED 1 0 1 2 3 3
+no args threw TypeError: Failed to construct 'WebSocket': 1 argument required, but only 0 present.
+bad url threw SyntaxError: Failed to construct 'WebSocket': The URL 'ws://[bad' is invalid.
+ftp threw SyntaxError: Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. 'ftp' is not allowed.
+fragment threw SyntaxError: Failed to construct 'WebSocket': The URL contains a fragment identifier ('frag'). Fragment identifiers are not allowed in WebSocket URLs.
+empty fragment threw SyntaxError: Failed to construct 'WebSocket': The URL contains a fragment identifier (''). Fragment identifiers are not allowed in WebSocket URLs.
+bad protocol threw SyntaxError: Failed to construct 'WebSocket': The subprotocol 'a b' is invalid.
+empty protocol threw SyntaxError: Failed to construct 'WebSocket': The subprotocol '' is invalid.
+duplicate protocol threw SyntaxError: Failed to construct 'WebSocket': The subprotocol 'chat' is duplicated.
+protocol object threw SyntaxError: Failed to construct 'WebSocket': The subprotocol '[object Object]' is invalid.
+url ws://127.0.0.1:48784/ws/echo?q=1 0 blob 0 "" ""
+url ws://127.0.0.1:48784/ws/echo 0 blob 0 "" ""
+url ws://127.0.0.1:48784/ws/echo 0 blob 0 "" ""
+send connecting threw InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.
+opened 1 chat permessage-deflate
+buffered true
+echo text "hello"
+echo bytes blob Blob  "\u0001\u0002\u0003"
+echo bytes arraybuffer ArrayBuffer 4,5,6
+echo blob ArrayBuffer 98,108,111,98,32,116,101,120,116
+echo view ArrayBuffer 8,9
+binaryType blob
+echo unicode "é€😀"
+echo big 100000
+buffered after 0
+close 1001 threw InvalidAccessError: Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. 1001 is neither.
+close 2999 threw InvalidAccessError: Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. 2999 is neither.
+close 5000 threw InvalidAccessError: Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. 5000 is neither.
+close long reason threw SyntaxError: Failed to execute 'close' on 'WebSocket': The close reason must not be greater than 123 UTF-8 bytes.
+close bad code threw InvalidAccessError: Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. 0 is neither.
+closing 2
+buffered closing 11
+closed 3 11
+buffered closed 23
+  open 1 Event true false false "chat" "permessage-deflate"
+  message 1 MessageEvent true false false "hello" ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false [object Blob] ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false [object ArrayBuffer] ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false [object ArrayBuffer] ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false [object ArrayBuffer] ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false "é€😀" ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false "xxxxxxxxxx… 100000" ws://127.0.0.1:48784 "" null 0
+  close 3 CloseEvent true false false true 4321 ""
+/ws/server-close
+  open 1 Event true false false "" "permessage-deflate"
+  close 3 CloseEvent true false false true 4001 "server says bye"
+/ws/server-close-bare
+  open 1 Event true false false "" "permessage-deflate"
+  close 3 CloseEvent true false false true 1005 ""
+/ws/drop
+  open 1 Event true false false "" "permessage-deflate"
+  close 3 CloseEvent true false false false 1006 ""
+/ws/reject
+  error 3 Event true false false
+  close 3 CloseEvent true false false false 1006 ""
+/ws/no-protocol
+  error 3 Event true false false
+  close 3 CloseEvent true false false false 1006 ""
+/ws/hello
+  open 1 Event true false false "" "permessage-deflate"
+  message 1 MessageEvent true false false "hello" ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false [object Blob] ws://127.0.0.1:48784 "" null 0
+  message 1 MessageEvent true false false "bye" ws://127.0.0.1:48784 "" null 0
+  close 3 CloseEvent true false false true 1005 ""
+/ws/bad-utf8
+  open 1 Event true false false "" "permessage-deflate"
+  error 3 Event true false false
+  close 3 CloseEvent true false false false 1006 ""
+close connecting 2
+  error 3 Event true false false
+  close 3 CloseEvent true false false false 1006 ""
+handlers function null null
+  open 1 Event true false false "" "permessage-deflate"
+  close 3 CloseEvent true false false true 1005 ""
+  onclose 1005
+worker function
+  open ws://127.0.0.1:48784/ws/hello 1
+  message hello ws://127.0.0.1:48784
+  message [object Blob] ws://127.0.0.1:48784
+  message bye ws://127.0.0.1:48784
+  close 3001 true ""
+done

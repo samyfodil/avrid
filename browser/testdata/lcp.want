@@ -1,0 +1,11 @@
+top: 451 top - H1#top r l0 true true 0 largest-contentful-paint | first after fcp true
+keys name,entryType,startTime,duration,size,renderTime,loadTime,id,url paintTime false presentationTime false
+timeline 0 [object LargestContentfulPaint]
+below: 1200 a - DIV#a r l0 true true 0 largest-contentful-paint, 3200 late - DIV#late r l0 true true 0 largest-contentful-paint, 4700 deep - DIV#deep r l0 true true 0 largest-contentful-paint | first at fcp true
+clip: 4000 c - DIV#c r l0 true true 0 largest-contentful-paint, 6400 t - DIV#t r l0 true true 0 largest-contentful-paint | first at fcp true
+cross: 400 a - DIV#a r l0 true true 0 largest-contentful-paint, 30000 y ~/i/photo.png?delay=600 IMG#y r l true true 0 largest-contentful-paint | first at fcp true
+image: 1600 p - P#p r l0 true true 0 largest-contentful-paint, 30000 photo /i/photo.png?delay=300 IMG#photo r l true true 0 largest-contentful-paint, 45000 bg /i/bg.png?delay=1200 DIV#bg r l true true 0 largest-contentful-paint | first at fcp true
+input: 800 a - DIV#a r l0 true true 0 largest-contentful-paint, 1600 b - DIV#b r l0 true true 0 largest-contentful-paint | first at fcp true
+opacity: 800 v - DIV#v r l0 true true 0 largest-contentful-paint, 2400 o - DIV#o r l0 true true 0 largest-contentful-paint, 3200 h - DIV#h r l0 true true 0 largest-contentful-paint | first at fcp true
+removed: 9600 big - null r l0 true true 0 largest-contentful-paint | first at fcp true
+text: 1800 h - DIV#h r l0 true true 0 largest-contentful-paint, 3600 d - DIV#d r l0 true true 0 largest-contentful-paint, 4500 s - DIV#s r l0 true true 0 largest-contentful-paint, 10000 - - BODY r l0 true true 0 largest-contentful-paint | first at fcp true

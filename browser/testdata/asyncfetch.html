@@ -1,0 +1,57 @@
+<!doctype html><meta charset=utf-8>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.join(' '));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const xhr = (url, set = () => {}) => new Promise(done => {
+	const x = new XMLHttpRequest(), seen = [];
+	for (const t of ['readystatechange', 'loadstart', 'progress', 'load', 'error', 'abort', 'timeout', 'loadend'])
+		x.addEventListener(t, e => {
+			seen.push(t === 'readystatechange' ? 'rs' + x.readyState : t + (e.lengthComputable ? ':' + e.loaded + '/' + e.total : ''));
+			if (t === 'loadend') done([x, seen]);
+		});
+	x.open('GET', url);
+	set(x);
+	x.send();
+});
+(async () => {
+	const order = [];
+	setTimeout(() => order.push('timer'), 30);
+	await fetch('/slow?ms=300').then(r => r.text()).then(t => order.push('fetch ' + t));
+	log('fetch and timer', order.join(', '));
+
+	order.length = 0;
+	setTimeout(() => order.push('timer'), 30);
+	const [x, seen] = await xhr('/slow?ms=300');
+	order.push('xhr ' + x.responseText);
+	log('xhr and timer', order.join(', '));
+	log('xhr events', seen.join(' '));
+
+	order.length = 0;
+	await Promise.all([
+		fetch('/slow?ms=400').then(r => r.text()).then(t => order.push(t)),
+		fetch('/slow?ms=50').then(r => r.text()).then(t => order.push(t)),
+		xhr('/slow?ms=200').then(([x]) => order.push('xhr ' + x.responseText)),
+	]);
+	log('parallel', order.join(', '));
+
+	const [t, tseen] = await xhr('/slow?ms=600', x => { x.timeout = 100; });
+	log('timeout', tseen.join(' '), t.readyState, t.status, JSON.stringify(t.responseText), t.getAllResponseHeaders() === '');
+	const [a, aseen] = await xhr('/slow?ms=600', x => setTimeout(() => x.abort(), 50));
+	log('abort', aseen.join(' '), a.readyState, a.status);
+
+	const c = new AbortController();
+	setTimeout(() => c.abort(), 50);
+	await fetch('/slow?ms=600', { signal: c.signal }).then(() => log('fetch abort', 'resolved'), e => log('fetch abort', e.name));
+
+	let fired = false;
+	setTimeout(() => { fired = true; }, 0);
+	const s = new XMLHttpRequest();
+	s.open('GET', '/slow?ms=100', false);
+	s.send();
+	log('sync', s.status, s.responseText, fired);
+	await wait(700);
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+})().catch(e => { log('ERR', e); fetch('/result', { method: 'POST', body: out.join('\n') }); });
+</script>

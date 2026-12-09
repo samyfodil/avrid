@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<title>Web fonts</title>
+<style>
+@font-face { font-family: Boxes; src: url(fonts/missing.woff2) format("woff2"), url(fonts/Ahem.ttf) format("truetype") }
+@font-face { font-family: "Broken Font"; src: url(fonts/missing.ttf) }
+@font-face { font-family: Packed; src: url(fonts/Ahem.woff) format("woff") }
+@font-face { font-family: Brotli; src: url(fonts/Ahem.woff2) format("woff2") }
+body { font: 14px sans-serif; margin: 12px }
+.a { font: 20px/1 Boxes, serif; color: #36c }
+.x { width: 4ex; height: 2ex; background: #c63; font-family: Boxes; font-size: 20px; margin: 4px 0 }
+.c { width: 10ch; height: 10px; background: #6a9; font: 10px Boxes }
+</style>
+<body>
+<p class="a">Boxes pÉx</p>
+<p class="a" style="letter-spacing: 4px; color: #939">spaced out</p>
+<p class="a" style="font-family: Packed; color: #393">Boxes pÉx</p>
+<p class="a" style="font-family: Brotli; color: #c63">Boxes pÉx</p>
+<p>Inline <span style="font-family: Boxes; color: #c33">mix</span> with the built-in face.</p>
+<p style="font-family: 'Broken Font', monospace">a family that failed to load falls back</p>
+<p style="font-family: serif, Boxes">a generic family first wins</p>
+<div class="x"></div>
+<div class="c"></div>
+</body>

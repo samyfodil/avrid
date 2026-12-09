@@ -1,0 +1,26 @@
+len=15,true,[object CSSRuleList]
+r0=CSSImportRule | 3 | "@import url(\"cssomimport.css\") screen;"
+r1=CSSNamespaceRule | 10 | "@namespace svg url(\"http://www.w3.org/2000/svg\");"
+r2=CSSStyleRule | 1 | ".a > b, div.c ~ p + q, [x=\"y\"] { margin-left: 0px; color: blue !important; }"
+r3=CSSStyleRule | 1 | "a::before, a::after, a:hover { content: \"x;}\"; }"
+r4=CSSMediaRule | 4 | "@media screen and (min-width: 100px) {\n  .m { top: 1px; }\n  @media print {\n  .n { left: 2px; }\n}\n}"
+r5=CSSSupportsRule | 12 | "@supports (display:grid) and (not (display:inline-grid)) {\n  .s { display: grid; }\n}"
+r6=CSSFontFaceRule | 5 | "@font-face { font-family: F; src: url(\"f.woff2\") format(\"woff2\"); unicode-range: U+0-7F; }"
+r7=CSSKeyframesRule | 7 | "@keyframes spin { \n  0% { transform: rotate(0deg); }\n  50%, 100% { transform: rotate(360deg); }\n}"
+r8=CSSLayerStatementRule | 0 | "@layer base, theme;"
+r9=CSSLayerBlockRule | 0 | "@layer base {\n  .l { color: green; }\n}"
+r10=CSSContainerRule | 0 | "@container card (min-width: 400px) {\n  .k { width: 1px; }\n}"
+r11=CSSPageRule | 6 | "@page :first { margin: 1in; }"
+r12=CSSPropertyRule | 0 | "@property --p { syntax: \"<length>\"; inherits: false; initial-value: 0px; }"
+r13=CSSStyleRule | 1 | ".nest {\n  color: red;\n  & .child { color: blue; }\n  .x & { top: 0px; }\n}"
+r14=CSSStyleRule | 1 | ".bad { height: auto; }"
+style0=.a > b, div.c ~ p + q, [x="y"] | 2 | margin-left: 0px; color: blue !important; | blue | important |  | 0px | true | 
+media=screen and (min-width: 100px) | screen and (min-width: 100px) | 1 | 2 | true | CSSMediaRule | .n { left: 2px; }
+kf=spin | 2 | 0% | 50%, 100% | rotate(360deg) | false | false | false | CSSKeyframeRule
+imp=cssomimport.css | screen | 1 |  | 
+ns=http://www.w3.org/2000/svg | svg
+ff=F | url("f.woff2") format("woff2") | 3
+layer=CSSLayerStatementRule:base/theme CSSLayerBlockRule:base
+nest=2 | & .child | .x & | color: red;
+consts=1,4,7,12,10,14,number
+impsheet=false | false | 1 | http://127.0.0.1:48777/cssomimport.css | true | true |  | .imp { color: purple; } | true

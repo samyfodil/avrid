@@ -1,0 +1,252 @@
+IDBFactory Object 0 cmp,databases,deleteDatabase,open,constructor
+IDBDatabase EventTarget 0 name,version,objectStoreNames,onabort,onclose,onerror,onversionchange,close,createObjectStore,deleteObjectStore,transaction,constructor
+IDBTransaction EventTarget 0 objectStoreNames,mode,durability,db,error,onabort,oncomplete,onerror,abort,commit,objectStore,constructor
+IDBObjectStore Object 0 name,keyPath,indexNames,transaction,autoIncrement,add,clear,count,createIndex,delete,deleteIndex,get,getAll,getAllKeys,getKey,index,openCursor,openKeyCursor,put,getAllRecords,constructor
+IDBIndex Object 0 name,objectStore,keyPath,multiEntry,unique,count,get,getAll,getAllKeys,getKey,openCursor,openKeyCursor,getAllRecords,constructor
+IDBCursor Object 0 source,direction,key,primaryKey,request,advance,continue,continuePrimaryKey,delete,update,constructor
+IDBCursorWithValue IDBCursor 0 value,constructor
+IDBKeyRange Object 0 lower,upper,lowerOpen,upperOpen,includes,constructor
+IDBRequest EventTarget 0 result,error,source,transaction,readyState,onsuccess,onerror,constructor
+IDBOpenDBRequest IDBRequest 0 onblocked,onupgradeneeded,constructor
+IDBVersionChangeEvent Event 1 oldVersion,newVersion,dataLoss,dataLossMessage,constructor
+IDBRecord Object 0 key,primaryKey,value,constructor
+static length,name,prototype,bound,lowerBound,only,upperBound
+window get,set,enumerable,configurable function undefined [object IDBFactory] true
+new IDBFactory threw TypeError: Failed to construct 'IDBFactory': Illegal constructor
+new IDBDatabase threw TypeError: Failed to construct 'IDBDatabase': Illegal constructor
+new IDBRequest threw TypeError: Failed to construct 'IDBRequest': Illegal constructor
+new IDBKeyRange threw TypeError: Failed to construct 'IDBKeyRange': Illegal constructor
+-- keys
+cmp next -1-10-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1
+cmp eq 0 0 0 0
+cmp NaN threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp obj threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp null threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp undef threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp bool threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp [NaN] threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp sparse threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp cycle threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp bad date threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp sym threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp bigint threw DataError: Failed to execute 'cmp' on 'IDBFactory': The parameter is not a valid key.
+cmp 1 arg threw TypeError: Failed to execute 'cmp' on 'IDBFactory': 2 arguments required, but only 1 present.
+-- ranges
+bound 1 5 true false false true true false
+only [1,"x"] [1,"x"] false false false
+lowerBound "m" undefined false true true false
+upperBound undefined D9 true true true false
+bound reversed threw DataError: Failed to execute 'bound' on 'IDBKeyRange': The lower key is greater than the upper key.
+bound open equal threw DataError: Failed to execute 'bound' on 'IDBKeyRange': The lower key and upper key are equal and one of the bounds is open.
+bound equal "1"
+only bad threw DataError: Failed to execute 'only' on 'IDBKeyRange': The parameter is not a valid key.
+includes bad threw DataError: Failed to execute 'includes' on 'IDBKeyRange': The parameter is not a valid key.
+includes none threw TypeError: Failed to execute 'includes' on 'IDBKeyRange': 1 argument required, but only 0 present.
+-- open
+open v0 threw TypeError: Failed to execute 'open' on 'IDBFactory': The version provided must not be 0.
+open v-1 threw TypeError: Failed to execute 'open' on 'IDBFactory': Value is outside the 'unsigned long long' value range.
+open none threw TypeError: Failed to execute 'open' on 'IDBFactory': 1 argument required, but only 0 present.
+request IDBOpenDBRequest pending   null
+result early threw InvalidStateError: Failed to read the 'result' property from 'IDBRequest': The request has not finished.
+error early threw InvalidStateError: Failed to read the 'error' property from 'IDBRequest': The request has not finished.
+upgradeneeded IDBVersionChangeEvent 0 1 none false false done null
+upgrade tx versionchange default true [] t1 1 
+stores ["a","b","c","d","e"] 5 true b false
+a a "id" false true [] true
+b b null true d ["x","y"] true e "p.q" true
+dup store threw ConstraintError: Failed to execute 'createObjectStore' on 'IDBDatabase': An object store with the specified name already exists.
+bad path threw SyntaxError: Failed to execute 'createObjectStore' on 'IDBDatabase': The keyPath option is not a valid key path.
+bad path2 threw SyntaxError: Failed to execute 'createObjectStore' on 'IDBDatabase': The keyPath option is not a valid key path.
+empty array path threw SyntaxError: Failed to execute 'createObjectStore' on 'IDBDatabase': The keyPath option is not a valid key path.
+auto array threw InvalidAccessError: Failed to execute 'createObjectStore' on 'IDBDatabase': The autoIncrement option was set but the keyPath option was empty or an array.
+auto empty threw InvalidAccessError: Failed to execute 'createObjectStore' on 'IDBDatabase': The autoIncrement option was set but the keyPath option was empty or an array.
+no name threw TypeError: Failed to execute 'createObjectStore' on 'IDBDatabase': 1 argument required, but only 0 present.
+delete missing threw NotFoundError: Failed to execute 'deleteObjectStore' on 'IDBDatabase': The specified object store was not found.
+tx store missing threw NotFoundError: Failed to execute 'objectStore' on 'IDBTransaction': The specified object store was not found.
+transaction in upgrade threw InvalidStateError: Failed to execute 'transaction' on 'IDBDatabase': A version change transaction is running.
+indexes ["byEmail","byName","byPair","byTag"] byName "name" false false true true ["name","n"] true true
+dup index threw ConstraintError: Failed to execute 'createIndex' on 'IDBObjectStore': An index with the specified name already exists.
+bad index path threw SyntaxError: Failed to execute 'createIndex' on 'IDBObjectStore': The keyPath argument contains an invalid key path.
+multi array threw InvalidAccessError: Failed to execute 'createIndex' on 'IDBObjectStore': The keyPath argument was an array and the multiEntry option is true.
+index missing threw NotFoundError: Failed to execute 'index' on 'IDBObjectStore': The specified index was not found.
+delete index missing threw NotFoundError: Failed to execute 'deleteIndex' on 'IDBObjectStore': The specified index was not found.
+createIndex 1 arg threw TypeError: Failed to execute 'createIndex' on 'IDBObjectStore': 2 arguments required, but only 1 present.
+deleted index []
+renamed ["a","b","c","d","e","tmp2"]
+after delete ["a","b","c","d","e"]
+upgrade complete done false
+success Event false done 1 
+db t1 1 ["a","b","c","d","e"] null
+createObjectStore outside threw InvalidStateError: Failed to execute 'createObjectStore' on 'IDBDatabase': The database is not running a version change transaction.
+transaction unknown threw NotFoundError: Failed to execute 'transaction' on 'IDBDatabase': One of the specified object stores was not found.
+transaction empty threw InvalidAccessError: Failed to execute 'transaction' on 'IDBDatabase': The storeNames parameter was empty.
+transaction mode threw TypeError: Failed to execute 'transaction' on 'IDBDatabase': The provided value 'bogus' is not a valid enum value of type IDBTransactionMode.
+transaction versionchange threw TypeError: Failed to execute 'transaction' on 'IDBDatabase': The mode provided ('versionchange') is not one of 'readonly' or 'readwrite'.
+transaction durability threw TypeError: Failed to execute 'transaction' on 'IDBDatabase': Failed to read the 'durability' property from 'IDBTransactionOptions': The provided value 'x' is not a valid enum value of type IDBTransactionDurability.
+transaction none threw TypeError: Failed to execute 'transaction' on 'IDBDatabase': 1 argument required, but only 0 present.
+-- write
+tx readwrite relaxed ["a","b","c","d","e"] true 
+inline key threw DataError: Failed to execute 'put' on 'IDBObjectStore': The object store uses in-line keys and the key parameter was provided.
+no key threw DataError: Failed to execute 'put' on 'IDBObjectStore': The object store uses out-of-line keys and has no key generator and the key parameter was not provided.
+bad key threw DataError: Failed to execute 'put' on 'IDBObjectStore': The parameter is not a valid key.
+no path value threw DataError: Failed to execute 'put' on 'IDBObjectStore': Evaluating the object store's key path did not yield a value.
+bad path value threw DataError: Failed to execute 'put' on 'IDBObjectStore': Evaluating the object store's key path yielded a value that is not a valid key.
+clone fn threw DataCloneError: Failed to execute 'put' on 'IDBObjectStore': () => 1 could not be cloned.
+clone sym threw DataCloneError: Failed to execute 'put' on 'IDBObjectStore': Symbol(s) could not be cloned.
+inject fail threw DataError: Failed to execute 'put' on 'IDBObjectStore': A generated key could not be inserted into the value.
+dd missing threw DataError: Failed to execute 'put' on 'IDBObjectStore': Evaluating the object store's key path did not yield a value.
+put no args threw TypeError: Failed to execute 'put' on 'IDBObjectStore': 1 argument required, but only 0 present.
+get no args threw TypeError: Failed to execute 'get' on 'IDBObjectStore': 1 argument required, but only 0 present.
+get undefined threw DataError: Failed to execute 'get' on 'IDBObjectStore': No key or key range specified.
+delete null threw DataError: Failed to execute 'delete' on 'IDBObjectStore': No key or key range specified.
+success after complete 
+tx onerror IDBRequest 3
+db onerror IDBRequest 3
+tx onerror IDBRequest 3
+db onerror IDBRequest 3
+finish complete 
+order a1=1 a2=2 a3=3 a4!ConstraintError a5!ConstraintError a6=5 a7="k" b1=1 b2=2 b3=10 b4=11 b5=-5 b6=12.5 b7=13 c1="v" c2=AB[1,2] c3=D100 c4=[1,"a",[D2]] d1=[1,"b"] e1=1 e2=2 e3=50 e4=51
+-- read
+put readonly threw ReadOnlyError: Failed to execute 'put' on 'IDBObjectStore': The transaction is read-only.
+delete readonly threw ReadOnlyError: Failed to execute 'delete' on 'IDBObjectStore': The transaction is read-only.
+clear readonly threw ReadOnlyError: Failed to execute 'clear' on 'IDBObjectStore': The transaction is read-only.
+createIndex outside threw InvalidStateError: Failed to execute 'createIndex' on 'IDBObjectStore': The database is not running a version change transaction.
+rename outside threw InvalidStateError: Failed to set the 'name' property on 'IDBObjectStore': The database is not running a version change transaction.
+getAll bad count threw TypeError: Failed to execute 'getAll' on 'IDBObjectStore': Value is outside the 'unsigned long' value range.
+getAll bad dir threw TypeError: Failed to execute 'getAll' on 'IDBObjectStore': Failed to read the 'direction' property from 'IDBGetAllOptions': The provided value 'up' is not a valid enum value of type IDBCursorDirection.
+get 1 {id:1,name:"ann",tags:["x","y","x"],email:"a@x",n:1}
+get range {id:3,name:"bob",tags:"z",email:"c@x",n:1}
+get miss undefined
+getKey 2
+getAll [{id:1,name:"ann",tags:["x","y","x"],email:"a@x",n:1},{id:2,name:"bob",tags:["y"],email:"b@x",n:2},{id:3,name:"bob",tags:"z",email:"c@x",n:1},{id:5,name:"cy",tags:[1,NaN,[2]],n:3},{id:"k",name:"str",tags:[]}]
+getAll range 2 [{id:2,name:"bob",tags:["y"],email:"b@x",n:2},{id:3,name:"bob",tags:"z",email:"c@x",n:1}]
+getAll opts [{id:3,name:"bob",tags:"z",email:"c@x",n:1},{id:2,name:"bob",tags:["y"],email:"b@x",n:2},{id:1,name:"ann",tags:["x","y","x"],email:"a@x",n:1}]
+getAllKeys [1,2,3,5,"k"]
+getAllKeys 0 [1,2,3,5,"k"]
+count 5
+count range 3
+count key 1
+b all ["neg","first","second","ten","next","frac","after frac"]
+b keys [-5,1,2,10,11,12.5,13]
+c all ["date",{d:D7,m:Map[[1,2]],s:Set["q"],re:RE/x/g,u:Uint16Array[1,2],ab:AB[0,0],nested:[[1],{k:[2]}]},"bin","arr"]
+c keys [D100,"v",AB[1,2],[1,"a",[D2]]]
+c bin "bin"
+c date "date"
+d {x:1,y:"b",v:"xy"}
+e all [{v:"no p",p:{q:1}},{p:{q:2},v:"empty p"},{p:{q:50},v:"given"},{v:"next",p:{q:51}}]
+e keys [1,2,50,51]
+ix get {id:2,name:"bob",tags:["y"],email:"b@x",n:2}
+ix getKey 2
+ix getAll [{id:1,name:"ann",tags:["x","y","x"],email:"a@x",n:1},{id:2,name:"bob",tags:["y"],email:"b@x",n:2},{id:3,name:"bob",tags:"z",email:"c@x",n:1},{id:5,name:"cy",tags:[1,NaN,[2]],n:3},{id:"k",name:"str",tags:[]}]
+ix getAllKeys [1,2,3,5,"k"]
+ix getAll bob [{id:2,name:"bob",tags:["y"],email:"b@x",n:2},{id:3,name:"bob",tags:"z",email:"c@x",n:1}]
+ix count 5
+tag keys [5,1,1,2,3,5]
+tag count 6
+tag y [{id:1,name:"ann",tags:["x","y","x"],email:"a@x",n:1},{id:2,name:"bob",tags:["y"],email:"b@x",n:2}]
+tag num [5]
+email [1,2,3]
+pair [1,3,2,5]
+records [R("k","k",{id:"k",name:"str",tags:[]}),R(5,5,{id:5,name:"cy",tags:[1,NaN,[2]],n:3})]
+ix records [R("bob",2,{id:2,name:"bob",tags:["y"],email:"b@x",n:2}),R("bob",3,{id:3,name:"bob",tags:"z",email:"c@x",n:1})]
+ix records unique [R("str","k",{id:"k",name:"str",tags:[]}),R("cy",5,{id:5,name:"cy",tags:[1,NaN,[2]],n:3}),R("bob",2,{id:2,name:"bob",tags:["y"],email:"b@x",n:2}),R("ann",1,{id:1,name:"ann",tags:["x","y","x"],email:"a@x",n:1})]
+ix getAll nextunique [{id:1,name:"ann",tags:["x","y","x"],email:"a@x",n:1},{id:2,name:"bob",tags:["y"],email:"b@x",n:2},{id:5,name:"cy",tags:[1,NaN,[2]],n:3},{id:"k",name:"str",tags:[]}]
+read finish complete
+-- cursors
+store next 1/1=ann 2/2=bob 3/3=bob 5/5=cy "k"/"k"=str
+store prev "k"/"k"=str 5/5=cy 3/3=bob 2/2=bob 1/1=ann
+store range 2/2=bob 3/3=bob
+store key 3/3 5/5 "k"/"k"
+store prevunique "k"/"k" 5/5 3/3 2/2 1/1
+name next "ann"/1=ann "bob"/2=bob "bob"/3=bob "cy"/5=cy "str"/"k"=str
+name nextunique "ann"/1=ann "bob"/2=bob "cy"/5=cy "str"/"k"=str
+name prev "str"/"k"=str "cy"/5=cy "bob"/3=bob "bob"/2=bob "ann"/1=ann
+name prevunique "str"/"k"=str "cy"/5=cy "bob"/2=bob "ann"/1=ann
+tag next 1/5 "x"/1 "y"/1 "y"/2 "z"/3 [2]/5
+advance 2 1/1=ann 3/3=bob "k"/"k"=str
+continue key 1/1=ann 5/5=cy "k"/"k"=str
+continue prev key "k"/"k"=str 3/3=bob 2/2=bob 1/1=ann
+continuePrimaryKey "ann"/1=ann "bob"/3=bob "cy"/5=cy "str"/"k"=str
+continuePrimaryKey prev "str"/"k"=str "bob"/2=bob "ann"/1=ann
+cursor IDBCursorWithValue true next true done true true
+continue less threw DataError: Failed to execute 'continue' on 'IDBCursor': The parameter is less than or equal to this cursor's position.
+continue same threw DataError: Failed to execute 'continue' on 'IDBCursor': The parameter is less than or equal to this cursor's position.
+advance 0 threw TypeError: Failed to execute 'advance' on 'IDBCursor': A count argument with value 0 (zero) was supplied, must be greater than 0.
+continuePrimaryKey store threw InvalidAccessError: Failed to execute 'continuePrimaryKey' on 'IDBCursor': The cursor's source is not an index.
+update other key threw DataError: Failed to execute 'update' on 'IDBCursor': The effective object store of this cursor uses in-line keys and evaluating the key path of the value parameter results in a different value than the cursor's effective key.
+update no args threw TypeError: Failed to execute 'update' on 'IDBCursor': 1 argument required, but only 0 present.
+update request true pending
+continue twice threw InvalidStateError: Failed to execute 'continue' on 'IDBCursor': The cursor is being iterated or has iterated past its end.
+after continue pending 1
+updated 1
+deleted undefined true
+key cursor update threw InvalidStateError: Failed to execute 'update' on 'IDBCursor': The cursor is a key cursor.
+key cursor delete threw InvalidStateError: Failed to execute 'delete' on 'IDBCursor': The cursor is a key cursor.
+key cursor IDBCursor false
+after edits 1/1=ann2 3/3=bob 5/5=cy "k"/"k"=str
+cursor finish complete
+cursor after finish threw TransactionInactiveError: Failed to execute 'continue' on 'IDBCursor': The transaction has finished.
+store after finish threw TransactionInactiveError: Failed to execute 'get' on 'IDBObjectStore': The transaction has finished.
+objectStore after finish threw InvalidStateError: Failed to execute 'objectStore' on 'IDBTransaction': The transaction has finished.
+index after finish threw InvalidStateError: Failed to execute 'index' on 'IDBObjectStore': The transaction has finished.
+-- events
+events finish complete
+events db cap1, tx cap1, rq cap2, rq bub2 path1, rq stop, rq after stop, after dup ok
+unhandled abort ConstraintError: Key already exists in the object store.
+unhandled seq p1, p2 error false, p3 AbortError The transaction was aborted, so the request cannot be fulfilled. done, abort true ConstraintError: Key already exists in the object store.
+onerror Uncaught Error: boom
+g2 AbortError: The transaction was aborted, so the request cannot be fulfilled.
+thrown abort AbortError: Uncaught exception in event handler.
+abort twice threw InvalidStateError: Failed to execute 'abort' on 'IDBTransaction': The transaction has finished.
+explicit abort abort null 
+abort undone undefined
+put after commit threw InvalidStateError: Failed to execute 'objectStore' on 'IDBTransaction': The transaction has finished.
+commit twice threw InvalidStateError: Failed to execute 'commit' on 'IDBTransaction': The transaction has finished.
+cm success readwrite
+commit complete
+-- lifetime
+after microtask "pending"
+after task threw TransactionInactiveError: Failed to execute 'count' on 'IDBObjectStore': The transaction is not active.
+lifetime complete
+empty tx complete
+-- scheduling
+sched t1 6, t1 done, t2 7, t2 done, t3 8, t5 8, t3 done, t5 done | t4 4, t4 done
+-- versionchange
+  upgradeneeded 1 2 done versionchange 2
+  open success 2 
+vc versionchange 1 2 IDBVersionChangeEvent, blocked 1 2, closed 1, upgrade ["a","b","c","d","e"]
+db2 2 ["a2","b","c","d","e","f"] ["byEmail","byName2","byTag"]
+closed db transaction threw InvalidStateError: Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing.
+old db 1 ["a","b","c","d","e"]
+-- upgrade abort
+db2 versionchange
+  upgradeneeded 2 5 done versionchange 5
+after abort call 2 versionchange
+upgrade abort event 2 ["a2","b","c","d","e","f"] a2 ["byEmail","byName2","byTag"] g null
+  open error AbortError: Version change transaction was aborted in upgradeneeded event handler. true true
+db3 
+  open success 2 
+db4 2 ["a2","b","c","d","e","f"]
+-- unique on create
+  upgradeneeded 2 6 done versionchange 6
+request after bad index error AbortError: The transaction was aborted, so the request cannot be fulfilled.
+unique abort ConstraintError: Unable to add key to index 'cu': at least one key does not satisfy the uniqueness requirements.
+  open error AbortError: Version change transaction was aborted in upgradeneeded event handler. true true
+db5 
+-- delete
+  open success 2 
+databases [{name:"t1",version:2}]
+delete request IDBOpenDBRequest pending
+db6 versionchange 2 
+delete blocked 2 
+deleted IDBVersionChangeEvent 2  undefined
+databases after []
+delete missing 0 
+  upgradeneeded 0 3 done versionchange 3
+  open success 3 
+lower version VersionError: The requested version (2) is less than the existing version (3). true true 
+-- event
+event x 2 5 total  
+event no type threw TypeError: Failed to construct 'IDBVersionChangeEvent': 1 argument required, but only 0 present.
+event bad loss threw TypeError: Failed to construct 'IDBVersionChangeEvent': Failed to read the 'dataLoss' property from 'IDBVersionChangeEventInit': The provided value 'some' is not a valid enum value of type IDBDataLossAmount.
+done

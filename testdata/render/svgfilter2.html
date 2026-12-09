@@ -1,0 +1,41 @@
+<!doctype html>
+<title>SVG filter primitives that sample noise, light, images or neighbours</title>
+<style>
+body{margin:0;font:bold 24px sans-serif}
+.b{position:absolute;width:160px;height:90px;background:linear-gradient(90deg,#c33,#36c);color:#fff;padding:5px;box-sizing:border-box}
+.b i{position:absolute;left:90px;top:20px;width:50px;height:50px;border-radius:50%;background:#fc0}
+.s{background:none}
+.s i{left:20px;top:15px;width:120px;height:60px;border-radius:30px;background:#36c}
+</style>
+<svg width="0" height="0" style="position:absolute">
+<filter id="erode"><feMorphology operator="erode" radius="3"/></filter>
+<filter id="dilate"><feMorphology operator="dilate" radius="4 1"/></filter>
+<filter id="outline"><feMorphology in="SourceAlpha" operator="dilate" radius="3" result="d"/><feFlood flood-color="#0a0"/><feComposite in2="d" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="fractal" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="2" seed="2"/></filter>
+<filter id="turb" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency=".02 .08" numOctaves="3"/></filter>
+<filter id="stitch"><feTurbulence baseFrequency=".07" numOctaves="2" seed="7" stitchTiles="stitch" x="0" y="0" width="50" height="40"/><feTile/><feComposite in2="SourceAlpha" operator="in"/></filter>
+<filter id="emboss"><feConvolveMatrix order="3" kernelMatrix="-2 -1 0 -1 1 1 0 1 2"/></filter>
+<filter id="boxblur" x="0" y="0" width="1" height="1"><feConvolveMatrix order="5 3" kernelMatrix="1 1 1 1 1 1 1 1 1 1 1 1 1 1 1" edgeMode="wrap" preserveAlpha="true" targetX="1"/></filter>
+<filter id="displace"><feTurbulence type="fractalNoise" baseFrequency=".04" numOctaves="2" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="20" xChannelSelector="R" yChannelSelector="G"/></filter>
+<filter id="tile" x="0" y="0" width="1" height="1"><feOffset dx="0" dy="0" x="80" y="15" width="40" height="30" result="t"/><feTile in="t"/></filter>
+<filter id="diffuse"><feGaussianBlur in="SourceAlpha" stdDeviation="3" result="b"/><feDiffuseLighting in="b" surfaceScale="5" diffuseConstant="1" lighting-color="#fff" result="l"><feDistantLight azimuth="225" elevation="45"/></feDiffuseLighting><feComposite in="SourceGraphic" in2="l" operator="arithmetic" k1="1"/></filter>
+<filter id="specular"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feSpecularLighting in="b" surfaceScale="6" specularConstant="1" specularExponent="20" lighting-color="#fea" result="l"><fePointLight x="40" y="20" z="120"/></feSpecularLighting><feComposite in="l" in2="SourceAlpha" operator="in" result="l2"/><feComposite in="SourceGraphic" in2="l2" operator="arithmetic" k2="1" k3="1"/></filter>
+<filter id="spot" x="0" y="0" width="1" height="1"><feDiffuseLighting in="SourceAlpha" lighting-color="#ff8"><feSpotLight x="20" y="10" z="80" pointsAtX="100" pointsAtY="70" pointsAtZ="0" specularExponent="2" limitingConeAngle="30"/></feDiffuseLighting></filter>
+<filter id="image" x="0" y="0" width="1" height="1"><feImage href="img/alpha.png"/></filter>
+<filter id="image2" x="0" y="0" width="1" height="1"><feImage href="img/alpha.png" x="10" y="10" width="100" height="50" preserveAspectRatio="none" result="i"/><feComposite in="i" in2="SourceGraphic"/></filter>
+</svg>
+<div class="b" style="left:10px;top:10px;filter:url(#erode)">Erode<i></i></div>
+<div class="b" style="left:220px;top:10px;filter:url(#dilate)">Dilate<i></i></div>
+<div class="b s" style="left:430px;top:10px;filter:url(#outline)"><i></i></div>
+<div class="b" style="left:10px;top:130px;filter:url(#fractal)"></div>
+<div class="b" style="left:220px;top:130px;filter:url(#turb)"></div>
+<div class="b s" style="left:430px;top:130px;filter:url(#stitch)"><i></i></div>
+<div class="b" style="left:10px;top:250px;filter:url(#emboss)">Emboss<i></i></div>
+<div class="b" style="left:220px;top:250px;filter:url(#boxblur)">Box<i></i></div>
+<div class="b" style="left:430px;top:250px;filter:url(#displace)">Wavy<i></i></div>
+<div class="b" style="left:10px;top:370px;filter:url(#tile)"><i></i></div>
+<div class="b s" style="left:220px;top:370px;filter:url(#diffuse)"><i></i></div>
+<div class="b s" style="left:430px;top:370px;filter:url(#specular)"><i></i></div>
+<div class="b s" style="left:10px;top:490px;filter:url(#spot)"><i></i></div>
+<div class="b" style="left:220px;top:490px;filter:url(#image)"></div>
+<div class="b" style="left:430px;top:490px;filter:url(#image2)"><i></i></div>

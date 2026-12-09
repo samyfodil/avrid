@@ -1,0 +1,459 @@
+package layout
+
+import (
+	"math"
+	"unicode/utf8"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// The colors Chrome paints a text field's selection in: its background
+// and the text in it.
+const (
+	selBackground = 0xffd16733
+	selText       = 0xffffffff
+)
+
+// Selection is what is selected in the focused text field, in bytes of
+// its value: [Start, End), with the caret at Caret, Start or End. Scroll
+// is how far a text input's line is scrolled left, px, which with Reveal
+// changes to show the caret, as after the user moved it.
+type Selection struct {
+	On                bool
+	Start, End, Caret int32
+	Scroll            float32
+	Reveal            bool
+}
+
+// Stop is where the caret is drawn before byte Off of the focused text
+// field's value: its left edge X and top Y from the corner of the
+// field's border box, H high.
+type Stop struct {
+	Off     int32
+	X, Y, H float32
+}
+
+// selPen is the caret's x before byte off of a run of text.
+type selPen struct {
+	off int32
+	x   float32
+}
+
+// selRun is a text node of the focused text area, at byte off of its
+// value.
+type selRun struct {
+	ref pagemem.Ref
+	n   uint32
+	off int32
+}
+
+// selField reports whether text field n is the focused one, which shows
+// the selection.
+func (e *engine) selField(n dom.Ref) bool {
+	return e.sel.On && n == e.focus
+}
+
+// pensOf is the caret's x before each character of t drawn from x, in
+// order of offset, then after its last: within a cluster of several, the
+// cluster's advance is shared out evenly.
+func (e *engine) pensOf(t []byte, s *style.Style, x float32, rtl bool, ctx uint8) []selPen {
+	e.resetPens()
+	if rtl {
+		t = e.mirrored(t)
+	}
+	gs := e.shapeText(t, s, rtl, ctx)
+	var total float32
+	for i := range gs {
+		total += gs[i].adv
+	}
+	// at is the caret's x before a glyph after glyphs that advance prefix.
+	at := func(prefix float32) float32 {
+		if rtl {
+			return x + total - prefix
+		}
+		return x + prefix
+	}
+	// Each cluster's start, then the end: the characters of a cluster
+	// share its advance.
+	prev, prevX := int32(-1), float32(0)
+	next := func(off int32, px float32) {
+		if prev >= 0 {
+			k := utf8.RuneCount(t[prev:off])
+			for i, o := 0, int(prev); o < int(off); i++ {
+				e.selPens.Push(selPen{int32(o), prevX + (px-prevX)*float32(i)/float32(k)})
+				_, sz := utf8.DecodeRune(t[o:])
+				o += sz
+			}
+		}
+		prev, prevX = off, px
+	}
+	var prefix float32
+	for i := range gs {
+		if c := gs[i].cluster; c > prev && int(c) < len(t) {
+			if prev < 0 && c > 0 {
+				next(0, at(0))
+			}
+			next(c, at(prefix))
+		}
+		prefix += gs[i].adv
+	}
+	if prev < 0 && len(t) > 0 {
+		next(0, at(0))
+	}
+	next(int32(len(t)), at(total))
+	e.selPens.Push(selPen{int32(len(t)), prevX})
+	return e.selPens.Slice()
+}
+
+func (e *engine) resetPens() {
+	if e.selPens.Cap() == 0 {
+		e.selPens = pagemem.NewVec[selPen](e.scratch, 64)
+	}
+	e.selPens.Truncate(0)
+}
+
+// penAt is the pen of pens before byte off, or the last before it.
+func penAt(pens []selPen, off int32) float32 {
+	x := pens[0].x
+	for _, p := range pens {
+		if p.off > off {
+			break
+		}
+		x = p.x
+	}
+	return x
+}
+
+// selSpan is the part [a, b) of the selection in the run of bytes [lo, hi)
+// of the field's value, in bytes of the run.
+func (e *engine) selSpan(lo, hi int32) (a, b int32, ok bool) {
+	sel := &e.sel
+	a, b = max(sel.Start, lo), min(sel.End, hi)
+	return a - lo, b - lo, a < b
+}
+
+// selGlyphs draws text t with its pen at (x, baseline) as Chrome paints a
+// selection in a text: all its glyphs in their color outside the
+// highlight's rectangle clip, then those of characters in bytes [a, b) of
+// it in the selection's text color inside it. It returns the pen after it.
+//
+// Chrome's clips are anti-aliased at the selection's fractional edges;
+// these are the whole pixels of the highlight.
+func (e *engine) selGlyphs(t []byte, s *style.Style, x, baseline float32, rtl bool, ctx uint8, a, b int32, clip [4]int32) float32 {
+	if rtl {
+		t = e.mirrored(t)
+	}
+	gs := e.shapeText(t, s, rtl, ctx)
+	each := func(fn func(gl *shaped, pen float32)) float32 {
+		pen := x
+		if !rtl {
+			for i := range gs {
+				fn(&gs[i], pen)
+				pen += gs[i].adv
+			}
+			return pen
+		}
+		for i := len(gs) - 1; i >= 0; i-- {
+			fn(&gs[i], pen)
+			pen += gs[i].adv
+		}
+		return pen
+	}
+	clipped := func(r [4]int32, fn func(gl *shaped, pen float32)) {
+		if r[2] <= r[0] || r[3] <= r[1] {
+			return
+		}
+		saved := e.list.clip
+		k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+		k.X, k.Y, k.W, k.H = r[0], r[1], r[2]-r[0], r[3]-r[1]
+		each(fn)
+		e.list.clip = saved
+	}
+	const far = 1 << 24
+	x0, y0, x1, y1 := clip[0], clip[1], clip[2], clip[3]
+	color := func(gl *shaped, pen float32) { e.drawGlyph(gl, s, pen, baseline, s.Color, 0) }
+	for _, r := range [4][4]int32{{-far, -far, x0, far}, {x1, -far, far, far}, {x0, -far, x1, y0}, {x0, y1, x1, far}} {
+		clipped(r, color)
+	}
+	clipped(clip, func(gl *shaped, pen float32) {
+		if a <= gl.cluster && gl.cluster < b {
+			e.drawGlyph(gl, s, pen, baseline, selText, 0)
+		}
+	})
+	return each(func(*shaped, float32) {})
+}
+
+// highlight fills the selection's background over [x0, x1)×[y, y+h),
+// snapped to pixels, and returns that rectangle.
+func (e *engine) highlight(x0, x1, y, h float32) [4]int32 {
+	r := [4]int32{snap(x0), snap(y), snap(x1), snap(y + h)}
+	if r[2] > r[0] && r[3] > r[1] {
+		e.list.add(CmdRect, r[0], r[1], r[2]-r[0], r[3]-r[1], selBackground, 0)
+	}
+	return r
+}
+
+// stop records a caret stop before byte off of the focused field, for
+// a caret at x on a line, or with brk, before a line's forced break; its
+// top y, h high; unless laying out to measure. Blink centers the caret on
+// x but at a break.
+func (e *engine) stop(off int32, x, y, h float32, brk bool) {
+	if !brk {
+		x -= 0.5
+	}
+	if !e.dry {
+		e.list.Stops.Push(Stop{Off: off, X: x - e.selOrigin[0], Y: y - e.selOrigin[1], H: h})
+	}
+}
+
+// caretStop is the stop the caret is drawn at before byte off: the last
+// one recorded there, as the caret at a line's wrap is at the start of
+// the next line, or the last before it.
+func (e *engine) caretStop(off int32) (Stop, bool) {
+	var best Stop
+	found := false
+	for _, s := range e.list.Stops.Slice() {
+		if s.Off <= off && (!found || s.Off >= best.Off) {
+			best, found = s, true
+		}
+	}
+	return best, found
+}
+
+// inputSel draws the text of focused text input n, its value t in style
+// ts with its pen at x on baseline b, with the selection and its caret,
+// and records its caret stops, its line scrolled to keep the caret in
+// [cx, cx+cw) if the selection says to reveal it. The line's box is
+// lineTop, lh high; (ox, oy) is the field's border box's corner and caret
+// the caret's top and height. A password's t is its bullets, one for each
+// character of value.
+func (e *engine) inputSel(n dom.Ref, t, value []byte, ts *style.Style, cx, cw, b, lineTop, lh, ox, oy float32, caret [2]float32) {
+	sel := &e.sel
+	e.selOrigin = [2]float32{ox, oy}
+	if !e.dry {
+		e.list.Stops.Truncate(0)
+	}
+	// The value's offsets of t's: the same unless t is bullets.
+	toValue := func(o int32) int32 { return o }
+	fromValue := func(o int32) int32 { return o }
+	if value != nil {
+		toValue = func(o int32) int32 {
+			k, i := o/3, 0
+			for ; k > 0 && i < len(value); k-- {
+				_, sz := utf8.DecodeRune(value[i:])
+				i += sz
+			}
+			return int32(i)
+		}
+		fromValue = func(o int32) int32 { return 3 * int32(utf8.RuneCount(value[:min(int(o), len(value))])) }
+	}
+	pens := e.pensOf(t, ts, 0, false, 0)
+	cpos := penAt(pens, fromValue(sel.Caret))
+	// The caret, 1px wide, fits after the text.
+	scroll := min(sel.Scroll, max(float32(math.Ceil(float64(pens[len(pens)-1].x+1-cw))), 0))
+	if sel.Reveal {
+		if cpos+0.5-scroll > cw {
+			scroll = float32(math.Ceil(float64(cpos + 0.5 - cw)))
+		}
+		if cpos-0.5 < scroll {
+			scroll = max(float32(math.Floor(float64(cpos-0.5))), 0)
+		}
+	}
+	if !e.dry {
+		e.list.Scroll = scroll
+	}
+	x := cx - scroll
+	for _, p := range pens {
+		e.stop(toValue(p.off), x+p.x, caret[0], caret[1], false)
+	}
+	a, z := fromValue(sel.Start), fromValue(sel.End)
+	if a < z {
+		r := e.highlight(x+penAt(pens, a), x+penAt(pens, z), lineTop, lh)
+		e.selGlyphs(t, ts, x, b, false, 0, a, z, r)
+	} else {
+		e.text(t, ts, x, b)
+	}
+	if sel.Start == sel.End && e.editing(n) {
+		e.caret(ts, x+cpos-0.5, caret[0], caret[1])
+	}
+}
+
+// selOffset is the offset in the focused text area's value of byte ref
+// of its text, or -1.
+func (e *engine) selOffset(ref pagemem.Ref) int32 {
+	for _, r := range e.selRuns.Slice() {
+		if ref >= r.ref && ref <= r.ref+pagemem.Ref(r.n) {
+			return r.off + int32(ref-r.ref)
+		}
+	}
+	return -1
+}
+
+// fragRange is the bytes [lo, hi) of the focused text area's value that
+// word, space or tab f is.
+func (e *engine) fragRange(f *frag) (lo, hi int32, ok bool) {
+	var ref pagemem.Ref
+	var n uint32
+	switch f.kind {
+	case itemWord:
+		ref, n = f.text, f.n
+	case itemSpace:
+		it := e.items.At(int(f.src))
+		ref, n = it.text, it.n
+	case itemTab:
+		ref, n = e.items.At(int(f.src)).text, 1
+	default:
+		return 0, 0, false
+	}
+	if ref == 0 {
+		return 0, 0, false
+	}
+	if lo = e.selOffset(ref); lo < 0 {
+		return 0, 0, false
+	}
+	return lo, lo + int32(n), true
+}
+
+// fragSel is the part [a, b) of the selection in word f, in bytes of it,
+// if on a line of the focused text area (in).
+func (e *engine) fragSel(f *frag, in bool) (a, b int32, ok bool) {
+	if !in || f.kind != itemWord {
+		return 0, 0, false
+	}
+	lo, hi, ok := e.fragRange(f)
+	if !ok {
+		return 0, 0, false
+	}
+	return e.selSpan(lo, hi)
+}
+
+// lineSel records the caret stops of line l of the focused text area,
+// its fragments placed from dx on baseline exact, its box from top, h
+// high, and fills its part of the selection's highlight, which a
+// selected forced break at its end widens by a space. It returns the
+// highlight's rectangle, less the break's, which the text's selected
+// glyphs are clipped to.
+func (e *engine) lineSel(l *liner, frags []frag, dx, exact, top, h float32) [4]int32 {
+	sel := &e.sel
+	x0, x1 := float32(negInf), float32(negInf)
+	grow := func(a, b float32) {
+		if x0 == negInf {
+			x0, x1 = a, b
+			return
+		}
+		x0, x1 = min(x0, a), max(x1, b)
+	}
+	end := dx
+	for i := range frags {
+		f := &frags[i]
+		lo, hi, ok := e.fragRange(f)
+		if !ok {
+			continue
+		}
+		fx := dx + f.x
+		end = max(end, fx+f.w)
+		var pens []selPen
+		if f.kind == itemWord {
+			pens = e.pensOf(e.bytes(f.text, f.n), e.style(f.style), fx, f.level&1 != 0, f.ctx)
+		} else {
+			e.resetPens()
+			for k := int32(0); k <= hi-lo; k++ {
+				e.selPens.Push(selPen{k, fx + f.w*float32(k)/float32(hi-lo)})
+			}
+			pens = e.selPens.Slice()
+		}
+		ct, ch := e.caretBox(e.style(f.style), exact)
+		for _, p := range pens {
+			e.stop(lo+p.off, p.x, ct, ch, false)
+		}
+		if a, b, ok := e.selSpan(lo, hi); ok {
+			pa, pb := penAt(pens, a), penAt(pens, b)
+			grow(min(pa, pb), max(pa, pb))
+		}
+	}
+	text := [2]float32{x0, x1}
+	if l.brk != 0 {
+		it := e.items.At(int(l.brk - 1))
+		if o := e.selOffset(it.text); it.text != 0 && o >= 0 {
+			ct, ch := e.caretBox(e.style(it.style), exact)
+			e.stop(o, end, ct, ch, true)
+			if sel.Start <= o && o < sel.End {
+				grow(end, end+e.spaceWidth(e.style(it.style)))
+			}
+		}
+	}
+	e.selBottom = top + h
+	e.selBase = exact - top
+	if x0 == negInf || x0 >= x1 {
+		return [4]int32{}
+	}
+	r := e.highlight(x0, x1, top, h)
+	if text[0] == negInf {
+		return [4]int32{}
+	}
+	r[0], r[2] = snap(text[0]), snap(text[1])
+	return r
+}
+
+// areaSel starts laying out focused text area n, its border box's corner
+// at (ox, oy): the offset of each of its texts in its value.
+func (e *engine) areaSel(n dom.Ref, ox, oy float32) {
+	d := e.doc
+	e.selOrigin = [2]float32{ox, oy}
+	if !e.dry {
+		e.list.Stops.Truncate(0)
+	}
+	e.selRuns.Truncate(0)
+	e.selBottom = negInf
+	if vn := d.ValueText(n); vn != 0 {
+		ref, k := d.DataRef(vn)
+		e.selRuns.Push(selRun{ref: ref, n: k})
+		return
+	}
+	var off int32
+	for c := d.FirstChild(n); c != 0; c = d.Next(c) {
+		if d.Kind(c) == dom.KindText {
+			ref, k := d.DataRef(c)
+			e.selRuns.Push(selRun{ref: ref, n: k, off: off})
+			off += int32(k)
+		}
+	}
+}
+
+// areaCaret ends laying out focused text area n in style s, its content
+// from (cx, cy): a stop at the start of the line after a last forced
+// break or of an empty text area, then the caret.
+func (e *engine) areaCaret(n dom.Ref, s *style.Style, cx, cy float32) {
+	sel := &e.sel
+	var length int32
+	var last byte
+	for _, r := range e.selRuns.Slice() {
+		if length += int32(r.n); r.n > 0 {
+			last = e.mem.Slice(r.ref, r.n)[r.n-1]
+		}
+	}
+	a, d, lh := e.vmetrics(s)
+	switch {
+	case e.selBottom == negInf:
+		// Blink centers the caret in an empty field's line.
+		e.stop(0, cx, cy+(lh-a-d)/2, a+d, false)
+	case last == '\n':
+		ct, ch := e.caretBox(s, e.selBottom+e.selBase)
+		e.stop(length, cx, ct, ch, true)
+	}
+	if sel.Start != sel.End || !e.editing(n) {
+		return
+	}
+	if st, ok := e.caretStop(sel.Caret); ok {
+		e.caret(s, e.selOrigin[0]+st.X, e.selOrigin[1]+st.Y, st.H)
+	}
+}
+
+// caretBox is the top and height of the caret in text of style s on
+// baseline exact: its ascent and descent.
+func (e *engine) caretBox(s *style.Style, exact float32) (top, h float32) {
+	a, d, _ := e.vmetrics(s)
+	return exact - a, a + d
+}

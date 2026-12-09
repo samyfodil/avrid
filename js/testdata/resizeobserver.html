@@ -1,0 +1,28 @@
+<!doctype html>
+<style>body{margin:0}</style>
+<div id=a style="width:0;height:0"></div>
+<div id=b style="display:none;width:10px;height:10px"></div>
+<span id=c>text</span>
+<span id=d></span>
+<div id=e style="width:0;height:10px"></div>
+<div id=f style="width:10px;height:10px"></div>
+<div id=g></div>
+<div id=j style="width:10px;height:10px;display:none"></div>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const fmt = e => e.target.id + ' ' + e.contentRect.width + 'x' + e.contentRect.height + ' b' + e.borderBoxSize[0].inlineSize + 'x' + e.borderBoxSize[0].blockSize + ' cb' + e.contentBoxSize[0].inlineSize + 'x' + e.contentBoxSize[0].blockSize;
+const ro = new ResizeObserver(es => log.push('content: ' + es.map(fmt).join(' | ')));
+const rb = new ResizeObserver(es => log.push('border: ' + es.map(fmt).join(' | ')));
+for (const id of 'abcdefgj') { ro.observe(document.getElementById(id)); rb.observe(document.getElementById(id), {box: 'border-box'}); }
+requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+  log.push('-- grow g, hide f, show j, zero e');
+  g.style.height = '5px'; f.style.display = 'none'; j.style.display = 'block'; e.style.height = '0';
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    log.push('-- show f, g back to 0');
+    f.style.display = ''; g.style.height = '';
+    // observing again after unobserve
+    ro.unobserve(a); ro.observe(a);
+  }));
+})));
+</script>

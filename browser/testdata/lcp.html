@@ -1,0 +1,40 @@
+<!doctype html>
+<title>lcp</title>
+<style>
+@font-face { font-family: A; src: url(/f/ahem.ttf) }
+body { margin: 0; font: 20px A }
+iframe { position: absolute; width: 250px; height: 180px; border: 0 }
+#full { position: fixed; inset: 0; z-index: -1; background: url(/i/full.png); background-size: cover }
+h1 { position: absolute; left: 0; top: 0; margin: 0; font-size: 10px }
+</style>
+<div id=full></div>
+<h1 id=top>XXXX</h1>
+<iframe src="/f/text.html" style="left: 0; top: 20px"></iframe>
+<iframe src="/f/image.html" style="left: 260px; top: 20px"></iframe>
+<iframe src="/f/opacity.html" style="left: 520px; top: 20px"></iframe>
+<iframe src="/f/removed.html" style="left: 0; top: 200px"></iframe>
+<iframe src="/f/clip.html" style="left: 260px; top: 200px"></iframe>
+<iframe src="/f/input.html" style="left: 520px; top: 200px"></iframe>
+<iframe src="/f/below.html" style="left: 0; top: 380px"></iframe>
+<iframe src="/f/cross.html" style="left: 260px; top: 380px"></iframe>
+<script src="/f/lcp.js"></script>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+addEventListener('message', e => {
+	if (e.data === 'clicked') {
+		setTimeout(() => {
+			for (let i = 0; i < frames.length; i++) frames[i].postMessage('report', '*');
+		}, 1500);
+		return;
+	}
+	out.push(e.data);
+	if (out.length < frames.length) return;
+	out.sort();
+	const e0 = entries[0];
+	out.unshift('top: ' + report(true),
+		'keys ' + (e0 ? Object.keys(e0.toJSON()).join() : '') + ' paintTime ' + (e0 && 'paintTime' in e0) + ' presentationTime ' + (e0 && 'presentationTime' in e0),
+		'timeline ' + performance.getEntriesByType('largest-contentful-paint').length + ' ' + (e0 && e0.toString()));
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+});
+</script>

@@ -1,0 +1,28 @@
+frame classic-script page  page 0 self script script true true true true 0 0 | true true true true true true
+frame classic-script pagebusy.js  pagebusy.js 0 self script script true true true true 0 0 | true true true true true true
+frame event-listener #document.onkeydown onKey page 1813 self script script true true true true 0 0 | true true true true true true
+frame event-listener #document.onkeydown onKey page 1813 self script script true true true true 0 0 | true true true true true true
+frame event-listener #document.onkeydown onKey page 1813 self script script true true true true 0 0 | true true true true true true
+frame event-listener BUTTON#b.onclick onClick page 1580 self script script true true true true 0 0 | true true true true true true
+frame event-listener DIV.onclick   -1 self script script true true true true 0 0 | true true true true true true
+frame event-listener DOMWindow.onmessage onMsg page 429 self script script true true true true 0 0 | true true true true true true
+frame event-listener MessagePort.onmessage portMsg page 782 self script script true true true true 0 0 | true true true true true true
+frame event-listener SPAN#s.onclick onclick page 0 self script script true true true true 0 0 | true true true true true true
+frame event-listener XMLHttpRequest.onload xhrLoad page 594 self script script true true true true 0 0 | true true true true true true
+frame resolve-promise Window.fetch.then  page -1 self script script true true true true 0 0 | true true true true true false
+frame user-callback FrameRequestCallback raf page 288 self script script true true true true 0 0 | true true true true true true
+frame user-callback IdleRequestCallback idle page 353 self script script true true true true 0 0 | true true true true true true
+frame user-callback IntersectionObserverCallback io page 1088 self script script true true true true 0 0 | true true true true true true
+frame user-callback ResizeObserverCallback ro page 938 self script script true true true true 0 0 | true true true true true true
+frame user-callback TimerHandler:setInterval iv page 197 self script script true true true true 0 0 | true true true true true true
+frame user-callback TimerHandler:setTimeout   -1 self script script true true true true 0 0 | true true true true true true
+frame user-callback TimerHandler:setTimeout  page 1128 self script script true true true true 0 0 | true true true true true true
+frame user-callback TimerHandler:setTimeout busy page 113 self script script true true true true 0 0 | true true true true true true
+frame user-callback TimerHandler:setTimeout m page 1210 self script script true true true true 0 0 | true true true true true true
+frame user-callback TimerHandler:setTimeout timerA page 90 self script script true true true true 0 0 | true true true true true true
+first UI #document.onkeydown ; #document.onkeydown ; BUTTON#b.onclick ; DIV.onclick ; SPAN#s.onclick
+first UI earlier #document.onkeydown
+rendered #document.onkeydown ; #document.onkeydown ; BUTTON#b.onclick ; DIV.onclick ; FrameRequestCallback ; ResizeObserverCallback ; SPAN#s.onclick ; page
+frames 22 22 22 true true true true false
+tasks false true 0 ["name","entryType","startTime","duration","attribution"] [{"name":"unknown","entryType":"taskattribution","startTime":0,"duration":0,"containerType":"window","containerSrc":"","containerId":"","containerName":""}] TaskAttributionTiming true true true
+buffered true true

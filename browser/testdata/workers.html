@@ -1,0 +1,73 @@
+<!doctype html><meta charset=utf-8><body>
+<script>
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+window.result = () => out.join('\n');
+const other = 'http://localhost:' + location.port;
+// run makes a worker of url with opts and logs what comes of it: what
+// constructing it threw, or its first messages and errors, until it has
+// been quiet for a while.
+function run(name, url, opts, early) {
+	return new Promise(done => {
+		let w;
+		const t0 = performance.now();
+		try {
+			w = new Worker(url, opts);
+		} catch (e) {
+			log(name, 'threw', e.name, e.message.replace(location.origin, 'ORIGIN').replace(other, 'OTHER'));
+			return done();
+		}
+		const quick = performance.now() - t0 < 200;
+		const seen = [];
+		let timer;
+		const quiet = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				log(name, quick, seen.join(' ; '));
+				w.terminate();
+				done();
+			}, 400);
+		};
+		w.onmessage = e => { seen.push('message ' + e.data); quiet(); };
+		w.onerror = e => {
+			// A syntax error's message and position are the parser's own,
+			// and the column of an error thrown, Chrome's of the throw,
+			// avrid's where the error was made.
+			const f = !(e instanceof ErrorEvent) ? [] : name === 'syntax' ? [e.message.split(':')[0], e.error]
+				: [e.message, String(e.filename).replace(location.origin, 'ORIGIN'), e.lineno, e.error];
+			seen.push(['error', e.constructor.name, e.bubbles, e.cancelable, e.isTrusted, e.eventPhase, ...f].join(' '));
+			quiet();
+		};
+		w.addEventListener('messageerror', () => { seen.push('messageerror'); quiet(); });
+		if (early) w.postMessage(early);
+		quiet();
+	});
+}
+(async () => {
+	await run('ok', '/w.js', undefined, 'early');
+	await run('slow', '/slow-w.js', undefined, 'early');
+	await run('404', '/404.js');
+	await run('500', '/500.js');
+	await run('plain', '/plain.js');
+	await run('html', '/html.js');
+	await run('nomime', '/nomime.js');
+	await run('syntax', '/syntax.js');
+	await run('throw', '/throw.js');
+	await run('redirect', '/redirect.js', undefined, 'early');
+	await run('xredirect', '/xredirect.js');
+	await run('cross', other + '/w.js');
+	await run('invalid', 'http://[');
+	await run('data', 'data:text/javascript,postMessage(location.href.slice(0, 5))');
+	await run('blob', URL.createObjectURL(new Blob(['postMessage("blob ran")'], { type: 'text/javascript' })));
+	await run('module', '/mod.js', { type: 'module' });
+	await run('module404', '/404.js', { type: 'module' });
+	await run('moduleplain', '/plain.js', { type: 'module' });
+	await run('moduledep404', '/moddep404.js', { type: 'module' });
+	await run('modulethrow', '/modthrow.js', { type: 'module' });
+	await run('modulejson', '/modjson.js', { type: 'module' });
+	await run('late', '/late.js');
+	await run('handled', '/handled.js');
+	await run('badtype', '/w.js', { type: 'other' });
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+})();
+</script>

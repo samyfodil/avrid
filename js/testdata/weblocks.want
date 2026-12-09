@@ -1,0 +1,57 @@
+-- interfaces
+function function [object LockManager] true true query,request,constructor name,mode,constructor
+new LockManager threw TypeError: Failed to construct 'LockManager': Illegal constructor
+new Lock threw TypeError: Failed to construct 'Lock': Illegal constructor
+lengths 2 0
+-- arguments
+no args threw TypeError: Failed to execute 'request' on 'LockManager': 2 arguments required, but only 0 present.
+one arg threw TypeError: Failed to execute 'request' on 'LockManager': 2 arguments required, but only 1 present.
+not callback threw TypeError: Failed to execute 'request' on 'LockManager': parameter 2 is not of type 'Function'.
+options not callback threw TypeError: Failed to execute 'request' on 'LockManager': parameter 3 is not of type 'Function'.
+options not dict threw TypeError: Failed to execute 'request' on 'LockManager': The provided value is not of type 'LockOptions'.
+dash threw NotSupportedError: Failed to execute 'request' on 'LockManager': Names cannot start with '-'.
+dash options threw NotSupportedError: Failed to execute 'request' on 'LockManager': Names cannot start with '-'.
+steal ifAvailable threw NotSupportedError: Failed to execute 'request' on 'LockManager': The 'steal' and 'ifAvailable' options cannot be used together.
+steal shared threw NotSupportedError: Failed to execute 'request' on 'LockManager': The 'steal' option may only be used with 'exclusive' locks.
+signal steal threw NotSupportedError: Failed to execute 'request' on 'LockManager': The 'signal' and 'steal' options cannot be used together.
+signal ifAvailable threw NotSupportedError: Failed to execute 'request' on 'LockManager': The 'signal' and 'ifAvailable' options cannot be used together.
+bad mode threw TypeError: Failed to execute 'request' on 'LockManager': Failed to read the 'mode' property from 'LockOptions': The provided value 'x' is not a valid enum value of type LockMode.
+bad signal threw TypeError: Failed to execute 'request' on 'LockManager': Failed to read the 'signal' property from 'LockOptions': Failed to convert value to 'AbortSignal'.
+aborted threw AbortError: signal is aborted without reason
+aborted reason threw undefined: undefined
+name object obj
+-- granting
+returns true,a,exclusive,[object Lock]
+returns promise later
+throws threw RangeError: boom
+rejects threw SyntaxError: no
+queued {"held":[{"name":"q","mode":"exclusive"}],"pending":[{"name":"q","mode":"exclusive"}]}
+order requested,first in,first out,second
+callback async after request,callback
+-- shared
+shared query {"held":[{"name":"m","mode":"shared"},{"name":"m","mode":"shared"}],"pending":[{"name":"m","mode":"exclusive"},{"name":"m","mode":"shared"}]}
+ifAvailable held null
+ifAvailable shared null
+ifAvailable free free
+after release exclusive ran late shared
+-- steal
+steal stole exclusive
+victim threw AbortError: Lock broken by another request with the 'steal' option.
+after steal {"held":[],"pending":[]}
+-- abort
+aborted waiting threw AbortError: signal is aborted without reason
+aborted query {"held":[{"name":"ab","mode":"exclusive"}],"pending":[]}
+abort after grant kept
+-- query
+query shape held,pending clientId,mode,name string true true [["qq","exclusive"]] [["qq","shared"]]
+query proto true true
+empty query {"held":[],"pending":[]}
+-- worker
+worker info object,[object LockManager],function,function
+worker held
+page ifAvailable busy
+worker query ["w"] string
+worker freed
+page waited page got it
+worker tries busy
+worker tries again got

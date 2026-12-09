@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<title>Filters</title>
+<style>
+body { font: bold 12px sans-serif; margin: 12px }
+.r { display: flex; flex-wrap: wrap; gap: 18px }
+.r > div { width: 96px; height: 64px; background: linear-gradient(90deg, #e33, #3a3 50%, #36e); color: #fff; padding: 2px; box-sizing: border-box }
+</style>
+<body>
+<div class="r">
+<div style="filter: grayscale(1)">grayscale</div>
+<div style="filter: sepia(80%)">sepia</div>
+<div style="filter: saturate(3)">saturate</div>
+<div style="filter: hue-rotate(.25turn)">hue-rotate</div>
+<div style="filter: invert(1)">invert</div>
+<div style="filter: brightness(1.6)">brightness</div>
+<div style="filter: contrast(.4)">contrast</div>
+<div style="filter: opacity(.4)">opacity</div>
+<div style="filter: blur(3px)">blur 3px</div>
+<div style="filter: blur(8px)">blur 8px</div>
+<div style="filter: drop-shadow(6px 6px 3px #000)">drop-shadow</div>
+<div style="filter: drop-shadow(0 0 8px blue) grayscale(.5)">glow, gray</div>
+<div style="background: none; color: #000; filter: drop-shadow(2px 2px 0 red)">text with a drop shadow, <span style="position: absolute; color: green">abs</span></div>
+<div style="filter: blur(2px); transform: rotate(10deg)">rotated</div>
+<div style="filter: url(#none)">svg reference</div>
+<div style="filter: brightness(2) contrast(3) invert(.2); opacity: .7; border-radius: 12px">chain</div>
+</div>
+</body>

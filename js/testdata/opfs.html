@@ -1,0 +1,196 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>opfs</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const tryasync = async (label, f) => { try { log(label, await f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const names = C => Object.getOwnPropertyNames(C.prototype).join();
+const list = async d => { const a = []; for await (const [k, v] of d) a.push(k + (v.kind === 'directory' ? '/' : '')); return a.join(','); };
+const text = async h => JSON.stringify(await (await h.getFile()).text());
+(async () => {
+log('-- interfaces');
+for (const n of ['FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle', 'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle'])
+	log(n, typeof window[n], typeof window[n] === 'function' ? names(window[n]) + ' | ' + Object.getPrototypeOf(window[n].prototype)?.constructor?.name : '');
+log('symbols', String(Object.getOwnPropertySymbols(FileSystemDirectoryHandle.prototype).map(String)), FileSystemDirectoryHandle.prototype[Symbol.asyncIterator] === FileSystemDirectoryHandle.prototype.entries);
+await tryasync('new', () => new FileSystemHandle());
+await tryasync('new file', () => new FileSystemFileHandle());
+const root = await navigator.storage.getDirectory();
+log('root', String(root), root.kind, JSON.stringify(root.name), root instanceof FileSystemDirectoryHandle, root === await navigator.storage.getDirectory());
+log('same root', await root.isSameEntry(await navigator.storage.getDirectory()));
+log('lengths', FileSystemDirectoryHandle.prototype.getFileHandle.length, FileSystemDirectoryHandle.prototype.getDirectoryHandle.length, FileSystemDirectoryHandle.prototype.removeEntry.length, FileSystemDirectoryHandle.prototype.resolve.length, FileSystemHandle.prototype.isSameEntry.length, FileSystemFileHandle.prototype.createWritable.length, FileSystemFileHandle.prototype.move.length, FileSystemHandle.prototype.remove.length);
+log('-- names');
+for (const n of ['', '.', '..', 'a/b', 'a\\b', ' ', 'é', 'CON', 'a.'])
+	await tryasync('name ' + JSON.stringify(n), async () => (await root.getFileHandle(n, { create: true })).name);
+await tryasync('no args', () => root.getFileHandle());
+await tryasync('bad options', () => root.getFileHandle('q', 5));
+await tryasync('missing', () => root.getFileHandle('nope'));
+await tryasync('missing dir', () => root.getDirectoryHandle('nope'));
+await tryasync('removeEntry bad name', () => root.removeEntry('..'));
+log('list', await list(root));
+for (const n of [' ', 'é', 'CON', 'a.']) await root.removeEntry(n);
+log('-- types');
+const types = [];
+for (const n of ['x.txt', 'x.TXT', 'x.html', 'x.json', 'x.js', 'x.mjs', 'x.png', 'x.jpg', 'x.svg', 'x.wasm', 'x.bin', 'x.md', 'x.csv', 'x.xml', 'x.pdf', 'x.zip', 'x.mp4', 'x.webm', 'x.mp3', 'x.opus', 'x.ico', 'x.gz', 'x.tgz', 'x.xhtml', 'x.mhtml', 'x.m4a', 'x.tif', 'x.ogv', 'x.mpe', 'x.eml', 'x.sh', 'x.docx', 'x.woff', 'x.woff2', 'x.ts', 'x.sqlite3', 'noext', '.hidden', 'a.b.txt', 'trailing.']) {
+	const h = await root.getFileHandle(n, { create: true });
+	types.push(n + '=' + (await h.getFile()).type);
+	await root.removeEntry(n);
+}
+log(types.join(' '));
+log('-- files');
+const f = await root.getFileHandle('f.txt', { create: true });
+log('file', String(f), f.kind, f.name);
+const file = await f.getFile();
+log('getFile', String(file), file.name, file.size, file.type, typeof file.lastModified, Math.abs(file.lastModified - Date.now()) < 60000, file instanceof File, JSON.stringify(file.webkitRelativePath));
+await tryasync('as dir', () => root.getDirectoryHandle('f.txt'));
+await tryasync('as dir create', () => root.getDirectoryHandle('f.txt', { create: true }));
+const w = await f.createWritable();
+log('writable', String(w), w instanceof WritableStream, w.locked, w.mode);
+await w.write('hello');
+await w.write(new Uint8Array([32, 119]));
+await w.write(new Blob(['orld']));
+log('before close', await text(f));
+await w.close();
+log('after close', await text(f));
+await tryasync('write after close', () => w.write('x'));
+const w2 = await f.createWritable({ keepExistingData: true });
+await w2.seek(6);
+await w2.write('W');
+await w2.write({ type: 'write', position: 0, data: 'H' });
+await w2.write({ type: 'truncate', size: 9 });
+await w2.close();
+log('keep', await text(f));
+const w3 = await f.createWritable({ keepExistingData: true });
+await w3.write({ type: 'write', position: 12, data: 'Z' });
+await w3.truncate(14);
+await w3.close();
+log('gap', await text(f));
+const w4 = await f.createWritable();
+await w4.write('gone');
+await w4.abort();
+log('abort', await text(f));
+const g = await root.getFileHandle('g', { create: true });
+for (const [label, v] of [['write no data', { type: 'write' }], ['seek no position', { type: 'seek' }], ['truncate no size', { type: 'truncate' }], ['bad type', { type: 'nope' }], ['no type', { data: 'x' }], ['null data', { type: 'write', data: null }], ['seek past', { type: 'seek', position: 100 }], ['write position past', { type: 'write', data: 'q', position: 5 }], ['number', 7], ['object', {}], ['undefined', undefined], ['null', null], ['array', [1, 2]], ['dataview', new DataView(new ArrayBuffer(2))], ['arraybuffer', new ArrayBuffer(3)], ['string', 'é']]) {
+	const x = await g.createWritable();
+	await tryasync(label, async () => { await x.write(v); await x.close(); return text(g); });
+	await x.abort().catch(() => {});
+}
+await tryasync('errored rejects again', async () => { const x = await g.createWritable(); await x.write({ type: 'seek' }).catch(() => {}); return x.write('a').then(() => 'ok', e => e.name + ': ' + e.message); });
+const w5 = await g.createWritable();
+await tryasync('seek no arg', () => w5.seek());
+await tryasync('truncate no arg', () => w5.truncate());
+await tryasync('write no arg', () => w5.write());
+await w5.abort();
+const w6 = await g.createWritable();
+const wr = w6.getWriter();
+await wr.write('via writer');
+await wr.close();
+log('writer', await text(g));
+log('-- locks');
+await tryasync('two siloed', async () => { const a = await g.createWritable(); const b = await g.createWritable(); await a.write('A'); await b.write('B'); await a.close(); await b.close(); return text(g); });
+await tryasync('exclusive then siloed', async () => { const a = await g.createWritable({ mode: 'exclusive' }); try { await g.createWritable(); return 'second ok'; } finally { await a.abort(); } });
+await tryasync('siloed then exclusive', async () => { const a = await g.createWritable(); try { await g.createWritable({ mode: 'exclusive' }); return 'excl ok'; } finally { await a.abort(); } });
+await tryasync('bad mode', () => g.createWritable({ mode: 'x' }));
+await tryasync('remove locked', async () => { const a = await g.createWritable(); const r = await g.remove().then(() => 'removed', e => e.name + ': ' + e.message); const r2 = await root.removeEntry('g').then(() => 'removed', e => e.name + ': ' + e.message); await a.abort(); return r + ' | ' + r2; });
+await tryasync('move locked', async () => { const a = await g.createWritable(); try { await g.move('h'); return 'moved'; } finally { await a.abort(); } });
+await tryasync('errored releases', async () => { const a = await g.createWritable(); await a.write({ type: 'write' }).catch(() => 0); return g.createWritable({ mode: 'exclusive' }).then(x => x.abort().then(() => 'released'), e => 'still locked ' + e.name); });
+await tryasync('abort releases', async () => { const a = await g.createWritable(); await a.abort(); return g.createWritable({ mode: 'exclusive' }).then(x => x.abort().then(() => 'released'), e => 'still locked ' + e.name); });
+log('-- dirs');
+const d = await root.getDirectoryHandle('d', { create: true });
+await d.getFileHandle('z', { create: true });
+await d.getFileHandle('a', { create: true });
+await d.getDirectoryHandle('m', { create: true });
+log('list d', await list(d));
+log('keys', (await Array.fromAsync(d.keys())).join(), 'values', (await Array.fromAsync(d.values())).map(h => h.name + ':' + h.kind).join());
+log('list root', await list(root));
+const it = d.entries();
+log('iterator', String(it), typeof it.next, it[Symbol.asyncIterator]() === it, Object.getOwnPropertyNames(Object.getPrototypeOf(it)).join(), typeof it.return);
+log('done twice', JSON.stringify([await (async () => { const i = (await root.getDirectoryHandle('m2', { create: true })).keys(); await i.next(); return i.next(); })()]));
+await root.removeEntry('m2');
+log('resolve', JSON.stringify(await root.resolve(await d.getFileHandle('a'))), JSON.stringify(await root.resolve(root)), JSON.stringify(await d.resolve(f)), JSON.stringify(await root.resolve(await (await d.getDirectoryHandle('m')).getFileHandle('q', { create: true }))));
+await tryasync('resolve bad', () => root.resolve({}));
+log('same', await (await d.getFileHandle('a')).isSameEntry(await d.getFileHandle('a')), await d.isSameEntry(await root.getDirectoryHandle('d')), await f.isSameEntry(d), (await root.getDirectoryHandle('d')) === (await root.getDirectoryHandle('d')));
+await tryasync('same bad', () => f.isSameEntry({}));
+await tryasync('mutate during iteration', async () => { const r = []; for await (const k of root.keys()) { r.push(k); if (r.length === 1) await root.getFileHandle('late', { create: true }); } return r.join(); });
+await root.removeEntry('late');
+await tryasync('remove nonempty', () => root.removeEntry('d'));
+await tryasync('remove missing', () => root.removeEntry('nope'));
+await tryasync('dir remove()', async () => d.remove().then(() => 'removed', e => e.name + ': ' + e.message));
+const stale = await d.getFileHandle('a');
+await tryasync('remove recursive', () => root.removeEntry('d', { recursive: true }));
+await tryasync('stale handle', async () => (await d.getFileHandle('a')).name);
+await tryasync('stale getFile', async () => (await stale.getFile()).size);
+await tryasync('stale list', () => list(d));
+log('list root after', await list(root));
+log('-- move');
+const mf = await root.getFileHandle('mf', { create: true });
+const md = await root.getDirectoryHandle('md', { create: true });
+let mw = await mf.createWritable(); await mw.write('data'); await mw.close();
+const other = await root.getFileHandle('mf');
+await tryasync('move to dir', async () => { await mf.move(md); return mf.name + ' ' + (await root.resolve(mf)).join('/') + ' ' + await list(root) + ' | ' + await list(md); });
+await tryasync('old handle', async () => other.name + ' ' + await other.getFile().then(x => 'found', e => e.name));
+await tryasync('same after move', () => mf.isSameEntry(other));
+await tryasync('move rename', async () => { await mf.move('g2'); return mf.name + ' ' + (await root.resolve(mf)).join('/') + ' ' + await list(md); });
+await tryasync('move dir+name', async () => { await mf.move(root, 'back'); return mf.name + ' ' + (await root.resolve(mf)).join('/') + ' ' + await list(root) + ' ' + await text(mf); });
+await tryasync('move bad name', () => mf.move('a/b'));
+await tryasync('move empty name', () => mf.move(''));
+await tryasync('move no args', () => mf.move());
+await tryasync('move number', async () => { await mf.move(5); return mf.name; });
+await tryasync('move over existing', async () => { const e = await root.getFileHandle('exists', { create: true }); await mf.move('exists'); return mf.name + ' ' + await list(root) + ' ' + await text(e); });
+await tryasync('move onto dir', async () => { await mf.move('md'); return mf.name; });
+log('dir move', typeof md.move);
+await tryasync('file remove()', async () => { const h = await root.getFileHandle('rm', { create: true }); await h.remove(); return list(root); });
+await tryasync('file remove missing', async () => { const h = await root.getFileHandle('rm2', { create: true }); await root.removeEntry('rm2'); return h.remove().then(() => 'ok', e => e.name + ': ' + e.message); });
+log('-- permissions');
+await tryasync('queryPermission', () => f.queryPermission());
+await tryasync('queryPermission rw', () => f.queryPermission({ mode: 'readwrite' }));
+await tryasync('queryPermission bad', () => f.queryPermission({ mode: 'x' }));
+await tryasync('requestPermission', () => f.requestPermission({ mode: 'readwrite' }));
+log('-- worker');
+const wk = new Worker(URL.createObjectURL(new Blob([`(async () => {
+	const r = []; const log = (...a) => r.push(a.join(' '));
+	log(typeof FileSystemSyncAccessHandle, Object.getOwnPropertyNames(FileSystemSyncAccessHandle.prototype).join(), Object.getOwnPropertyNames(FileSystemFileHandle.prototype).join());
+	const root = await navigator.storage.getDirectory();
+	const h = await root.getFileHandle('w.txt', { create: true });
+	const w = await h.createWritable(); await w.write('hello world'); await w.close();
+	const s = await h.createSyncAccessHandle();
+	log(String(s), s.mode, s.getSize(), FileSystemSyncAccessHandle.prototype.read.length, FileSystemSyncAccessHandle.prototype.write.length);
+	const buf = new Uint8Array(4); log('read', s.read(buf, { at: 1 }), new TextDecoder().decode(buf));
+	log('read cursor', s.read(buf), new TextDecoder().decode(buf));
+	log('read past', s.read(buf, { at: 100 }));
+	log('write', s.write(new TextEncoder().encode('xyz'), { at: 20 }), s.getSize());
+	log('write cursor', s.write(new TextEncoder().encode('Q')), s.getSize());
+	try { await h.createWritable(); log('writable while sync'); } catch (e) { log('writable while sync', e.name, e.message); }
+	try { await h.createSyncAccessHandle(); log('second sync'); } catch (e) { log('second sync', e.name, e.message); }
+	log('getFile while sync', JSON.stringify(await (await h.getFile()).text()));
+	try { s.read(); } catch (e) { log('read no args', e.name, e.message); }
+	try { s.read(5); } catch (e) { log('read bad', e.name, e.message); }
+	try { s.write(new Uint8Array(1), { at: -1 }); } catch (e) { log('write neg', e.name, e.message); }
+	try { s.read(new Uint8Array(2), { at: 2 ** 60 }); } catch (e) { log('read far', e.name, e.message); }
+	try { s.write(new Uint8Array(2), { at: 2 ** 40 }); } catch (e) { log('write far', e.name, e.message); }
+	try { s.truncate(-1); } catch (e) { log('truncate neg', e.name, e.message); }
+	try { s.truncate(); } catch (e) { log('truncate none', e.name, e.message); }
+	log('truncate', s.truncate(3), s.getSize()); log('flush', s.flush()); log('close', s.close(), s.close());
+	for (const [k, f] of [['getSize', () => s.getSize()], ['read', () => s.read(buf)], ['write', () => s.write(buf)], ['truncate', () => s.truncate(1)], ['flush', () => s.flush()]])
+		try { f(); log('closed', k, 'ok'); } catch (e) { log('closed', k, e.name, e.message); }
+	log('after', JSON.stringify(await (await h.getFile()).text()));
+	const ro = await h.createSyncAccessHandle({ mode: 'read-only' });
+	log('mode', ro.mode);
+	for (const [k, f] of [['write', () => ro.write(new Uint8Array(1))], ['truncate', () => ro.truncate(1)], ['flush', () => ro.flush()]])
+		try { f(); log('read-only', k, 'ok'); } catch (e) { log('read-only', k, e.name, e.message); }
+	log(await h.createSyncAccessHandle({ mode: 'read-only' }).then(x => (x.close(), 'second read-only ok'), e => 'second read-only ' + e.name));
+	log(await h.createSyncAccessHandle().then(x => (x.close(), 'readwrite ok'), e => 'readwrite ' + e.name));
+	log(await h.createSyncAccessHandle({ mode: 'readwrite-unsafe' }).then(x => (x.close(), 'unsafe ok'), e => 'unsafe ' + e.name));
+	ro.close();
+	const u = await h.createSyncAccessHandle({ mode: 'readwrite-unsafe' });
+	log(u.mode, await h.createSyncAccessHandle({ mode: 'readwrite-unsafe' }).then(x => (x.close(), 'unsafe twice ok'), e => 'unsafe twice ' + e.name));
+	u.close();
+	try { await h.createSyncAccessHandle({ mode: 'bad' }); } catch (e) { log('bad mode', e.name, e.message); }
+	await root.removeEntry('w.txt');
+	postMessage(r.join('\\n'));
+})().catch(e => postMessage('failed ' + e.name + ' ' + e.message));`])));
+log(await new Promise(r => wk.onmessage = e => r(e.data)));
+log('final', await list(root));
+})().catch(e => log('failed', e.name, e.message));
+</script>

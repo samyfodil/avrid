@@ -1,0 +1,31 @@
+items same: false
+files same: true
+empty: 0 0 
+add file: true file text/plain true false
+add string: string Text/Plain  2
+add string again: [object DataTransferItem]
+add string no type threw TypeError: Failed to execute 'add' on 'DataTransferItemList': parameter 1 is not of type 'File'.
+add bad: 5
+add file b: |5
+types: Text/Plain,text/plain,a/b,Files
+files: a.txt,b.bin true true
+items: file:text/plain,string:Text/Plain,string:text/plain,string:a/b,file:
+item idx: file,string,string,string
+getAsString on file: undefined
+getAsString: called
+item proto: kind,type,getAsFile,getAsString,webkitGetAsEntry,getAsFileSystemHandle,constructor
+list proto: length,add,clear,remove,constructor
+clearData: Files 2 2
+setData after: text/html,Files 3
+remove 0: text/html,Files 2 b.bin
+remove bad: 2
+remove neg: 2
+stale item: file text/plain [object File]
+set files: 2 true true C:\fakepath\a.txt
+set one: 2 C:\fakepath\a.txt
+set null: 2
+items clear: 0 0 0
+ctor arg: 0
+effects: none,none
+effects set: none,none
+async hello

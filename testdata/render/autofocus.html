@@ -1,0 +1,9 @@
+<!doctype html>
+<style>
+form:focus-within { background: #eef; padding: 4px }
+:focus { background: #ffe }
+input:not(:focus) { color: gray }
+</style>
+<p><a href="#">link</a> <button>button</button> <input type=checkbox></p>
+<div tabindex=0 style="width:100px;height:30px;border-radius:8px;outline-offset:3px;background:#efe">no focus</div>
+<form><p><input value="other"> <input autofocus value="hello" style="caret-color:#c00"></p><p>Text painted after the caret is gray.</p><p><input autofocus value="second"></p></form>

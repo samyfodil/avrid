@@ -1,0 +1,56 @@
+<!doctype html><body><script>
+const out = [];
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : String(v); } catch (e) { return `${e.name}: ${e.message}`; } };
+const err = e => `${e?.name}: ${e?.message}`;
+const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+async function run(stream, chunks) {
+	const w = stream.writable.getWriter();
+	const res = new Response(stream.readable).arrayBuffer();
+	res.catch(() => {});
+	for (const c of chunks) await w.write(c);
+	await w.close();
+	return new Uint8Array(await res);
+}
+(async () => {
+out.push(`types: ${typeof CompressionStream} ${typeof DecompressionStream} ${CompressionStream.length} ${Object.getOwnPropertyNames(CompressionStream.prototype).join(',')}`);
+for (const f of ['gzip', 'deflate', 'deflate-raw', 'brotli', 'GZIP', 'zstd', ''])
+	out.push(`format ${f}: ${t(() => { const c = new CompressionStream(f); return `${c.readable instanceof ReadableStream} ${c.writable instanceof WritableStream}`; })} | ${t(() => { new DecompressionStream(f); })}`);
+out.push(`no args: ${t(() => new CompressionStream())}`);
+out.push(`call: ${t(() => CompressionStream('gzip'))}`);
+const data = new TextEncoder().encode('hello hello hello hello world');
+for (const f of ['deflate', 'deflate-raw', 'gzip']) {
+	const c = await run(new CompressionStream(f), [data]);
+	out.push(`${f}: ${hex(c.slice(0, f === 'gzip' ? 10 : f === 'deflate' ? 2 : 0))}`);
+	const d = await run(new DecompressionStream(f), [c]);
+	out.push(`${f} round: ${new TextDecoder().decode(d)}`);
+}
+const empty = await run(new CompressionStream('deflate'), []);
+out.push(`empty deflate: ${hex(empty)}`);
+const emptyg = await run(new CompressionStream('gzip'), []);
+out.push(`empty gzip: ${hex(emptyg)}`);
+out.push(`string chunk: ${await run(new CompressionStream('gzip'), ['abc']).then(() => 'ok', err)}`);
+const unhex = s => new Uint8Array(s.match(/../g).map(x => parseInt(x, 16)));
+const text = d => new TextDecoder().decode(d);
+const round = async (f, chunks) => text(await run(new DecompressionStream(f), [await run(new CompressionStream(f), chunks)]));
+out.push(`buffer chunk: ${await round('deflate', [data.buffer]).catch(err)}`);
+out.push(`view chunk: ${await round('deflate', [new DataView(data.buffer, 0, 5)]).catch(err)}`);
+out.push(`many chunks: ${await round('gzip', [data.slice(0, 3), data.slice(3, 10), new Uint8Array(0), data.slice(10)]).catch(err)}`);
+for (const [f, x] of [['deflate', '789ccb48cdc9c957c8c020cbf38b725200a38a0af9'], ['deflate-raw', 'cb48cdc9c957c8c020cbf38b725200'], ['deflate', '789ccb48cdc9c90700062c0215'], ['gzip', '1f8b080000000000000303000000000000000000']])
+	out.push(`chrome ${f} ${x.length / 2}: ${await run(new DecompressionStream(f), [unhex(x)]).then(text, err)}`);
+out.push(`two gzips: ${await run(new DecompressionStream('gzip'), [unhex('1f8b080000000000000303000000000000000000'), unhex('1f8b080000000000000303000000000000000000')]).then(text, err)}`);
+out.push(`bytewise: ${await run(new DecompressionStream('deflate'), [...unhex('789ccb48cdc9c957c8c020cbf38b725200a38a0af9')].map(b => new Uint8Array([b]))).then(text, err)}`);
+out.push(`empty input: ${await run(new DecompressionStream('deflate'), []).then(hex, err)}`);
+out.push(`bad data: ${await run(new DecompressionStream('deflate'), [new Uint8Array([1, 2, 3, 4])]).then(hex, err)}`);
+out.push(`truncated: ${await run(new DecompressionStream('gzip'), [(await run(new CompressionStream('gzip'), [data])).slice(0, 15)]).then(hex, err)}`);
+const full = await run(new CompressionStream('deflate'), [data]);
+const junk = new Uint8Array([...full, 1, 2, 3]);
+out.push(`junk after: ${await run(new DecompressionStream('deflate'), [junk]).then(hex, err)}`);
+out.push(`split: ${await run(new DecompressionStream('deflate'), [full.slice(0, 3), full.slice(3)]).then(d => new TextDecoder().decode(d), err)}`);
+const big = new Uint8Array(100000).map((_, i) => i * 7 % 251);
+const bc = await run(new CompressionStream('gzip'), [big]);
+const bd = await run(new DecompressionStream('gzip'), [bc]);
+out.push(`big: ${bd.length} ${bd.every((v, i) => v === big[i])}`);
+window.result = out.join('\n');
+document.body.textContent = window.result;
+})().catch(e => { document.body.textContent = 'FAIL ' + err(e); });
+</script>

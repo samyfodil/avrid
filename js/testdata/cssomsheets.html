@@ -1,0 +1,31 @@
+<!doctype html><html><head><link id=x rel=stylesheet href="http://localhost:48777/cssomimport.css"><style id=s>.a { color: red }</style></head><body><script>
+var out = [];
+function t(name, f) { try { out.push(name + '=' + f()); } catch (e) { out.push(name + '!' + e.name + ':' + e.message); } }
+const x = document.getElementById('x');
+t('cross', () => [x.sheet.href, x.sheet.ownerNode === x, x.sheet.media.length].join(' | '));
+t('crossrules', () => x.sheet.cssRules.length);
+t('crossins', () => x.sheet.insertRule('.z {}'));
+t('crossdel', () => x.sheet.deleteRule(0));
+t('crossrulesprop', () => x.sheet.rules);
+t('crossstyled', () => getComputedStyle(document.body).color);
+const c = new CSSStyleSheet();
+t('ctor', () => [c.cssRules.length, c.href, c.ownerNode, c.parentStyleSheet, c.ownerRule, c.disabled, c.media.mediaText, c.title, c.type].join(' | '));
+t('replaceSync', () => { c.replaceSync('.a{color:red} @import url(cssomimport.css); .b{top:1px}'); return [c.cssRules.length, [...c.cssRules].map(r => r.cssText).join(' / ')].join(' | '); });
+t('ins', () => [c.insertRule('.z { left: 2px }', 1), c.cssRules[1].cssText, c.cssRules.length].join(' | '));
+t('insimport', () => c.insertRule('@import url(cssomimport.css);'));
+t('del', () => { c.deleteRule(0); return [...c.cssRules].map(r => r.cssText).join(' / '); });
+t('media', () => [new CSSStyleSheet({ media: 'print, screen' }).media.mediaText, new CSSStyleSheet({ disabled: true }).disabled, new CSSStyleSheet({ media: 'not print' }).media.length].join(' | '));
+t('replaceSyncBad', () => { c.replaceSync('}}} .q { color: blue } @media screen { .r {} }'); return [...c.cssRules].map(r => r.cssText).join(' / '); });
+t('replaceSyncArg', () => c.replaceSync());
+t('replaceType', () => { const p = c.replace('.p { top: 3px }'); return [Object.prototype.toString.call(p), c.cssRules.length].join(' | '); });
+t('styleSheets', () => [document.styleSheets.length, [...document.styleSheets].includes(c)].join(' | '));
+t('mediaRule', () => { c.replaceSync('@media print { .m { top: 1px } }'); const m = c.cssRules[0]; m.insertRule('.n { left: 1px }', 1); return [m.cssRules.length, m.cssText].join(' | '); });
+t('owner', () => { const s = document.getElementById('s').sheet; return [s.ownerNode.id, s.href, s.cssRules[0].parentStyleSheet === s].join(' | '); });
+(async () => {
+	t('replaced', () => c.cssRules.length);
+	const d = new CSSStyleSheet();
+	const r = await d.replace('.d { top: 4px } @import url(cssomimport.css);');
+	out.push('replace=' + (r === d) + ' | ' + d.cssRules.length + ' | ' + d.cssRules[0].cssText);
+	window.result = out.join('\n');
+})();
+</script></body></html>

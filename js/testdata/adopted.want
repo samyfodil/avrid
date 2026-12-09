@@ -1,0 +1,33 @@
+initial: true 0 true [object Array] true
+adopted: rgb(2, 2, 2) 1 true 1 1
+insert: rgb(3, 3, 3)
+replaceSync: rgb(1, 1, 1)
+push print: rgb(1, 1, 1) 2
+media screen: rgb(4, 4, 4)
+disabled: rgb(1, 1, 1)
+enabled: rgb(4, 4, 4)
+push num: TypeError: Failed to convert value to 'CSSStyleSheet'.
+set num: TypeError: Failed to set the 'adoptedStyleSheets' property on 'Document': Failed to convert value to 'CSSStyleSheet'.
+set nonarray: TypeError: Failed to set the 'adoptedStyleSheets' property on 'Document': The provided value cannot be converted to a sequence.
+set null: TypeError: Failed to set the 'adoptedStyleSheets' property on 'Document': The provided value cannot be converted to a sequence.
+non-constructed: NotAllowedError: Failed to set the 'adoptedStyleSheets' property on 'Document': Can't adopt non-constructed stylesheets.
+push non-constructed: NotAllowedError: Can't adopt non-constructed stylesheets.
+foreign: NotAllowedError: Failed to set the 'adoptedStyleSheets' property on 'Document': Sharing constructed stylesheets in multiple documents is not allowed
+foreign push: NotAllowedError: Sharing constructed stylesheets in multiple documents is not allowed
+dup: ok 2
+index set past: ok 2
+length grow: ok 2
+length shrink: ok 1
+delete first: true 0
+delete last: true 1
+splice: 1 0 rgb(1, 1, 1)
+expando: 1
+keys: foo {"value":0,"writable":true,"enumerable":false,"configurable":false}
+shadow: rgb(6, 6, 6) rgb(7, 7, 7) rgb(1, 1, 1) 1 0
+both: rgb(6, 6, 6) rgb(6, 6, 6)
+shared change: rgb(8, 8, 8) rgb(8, 8, 8)
+import ignored: rgb(9, 9, 9) 1
+init disabled: rgb(1, 1, 1)
+order: rgb(11, 11, 11)
+after later style: rgb(11, 11, 11)
+desc: Document ShadowRoot

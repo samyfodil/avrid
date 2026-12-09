@@ -1,0 +1,10 @@
+<!doctype html><body><script>
+// The members of Navigator.prototype that avrid has, in the order the
+// browser has them.
+const has = new Set(('userAgent appCodeName appName appVersion product productSub vendor vendorSub platform language languages ' +
+	'onLine cookieEnabled doNotTrack hardwareConcurrency maxTouchPoints deviceMemory webdriver pdfViewerEnabled plugins ' +
+	'mimeTypes connection permissions userActivation clipboard gpu scheduling javaEnabled sendBeacon vibrate userAgentData ' +
+	'constructor').split(' '));
+window.result = Object.getOwnPropertyNames(Navigator.prototype).filter(k => has.has(k)).join('\n');
+document.body.textContent = window.result;
+</script>

@@ -1,0 +1,189 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>mediasession</title>
+<base href="https://img.example/art/">
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const tryit = (label, f) => { try { log(label, f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const tryasync = async (label, f) => { try { log(label, await f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const own = o => Object.getOwnPropertyNames(o).join();
+(async () => {
+log('-- interfaces');
+log(typeof MediaSession, typeof MediaMetadata, typeof ChapterInformation, typeof MediaCapabilities);
+log('session', String(navigator.mediaSession), navigator.mediaSession === navigator.mediaSession, navigator.mediaSession instanceof MediaSession, own(MediaSession.prototype));
+log('metadata proto', own(MediaMetadata.prototype));
+log('chapter proto', typeof ChapterInformation === 'function' ? own(ChapterInformation.prototype) : '-');
+log('capabilities', String(navigator.mediaCapabilities), navigator.mediaCapabilities instanceof MediaCapabilities, own(MediaCapabilities.prototype));
+log('nav own', Object.getOwnPropertyNames(Navigator.prototype).filter(n => /^media(Session|Capabilities)$/.test(n)).join());
+tryit('new MediaSession', () => new MediaSession());
+tryit('new MediaCapabilities', () => new MediaCapabilities());
+tryit('new ChapterInformation', () => new ChapterInformation());
+tryit('MediaMetadata()', () => MediaMetadata());
+log('lengths', MediaSession.prototype.setActionHandler.length, MediaSession.prototype.setPositionState.length, MediaMetadata.length, MediaCapabilities.prototype.decodingInfo.length, MediaCapabilities.prototype.encodingInfo.length);
+for (const m of ['setMicrophoneActive', 'setCameraActive', 'setScreenshareActive']) log(m, typeof MediaSession.prototype[m], MediaSession.prototype[m]?.length);
+
+log('-- metadata');
+const s = navigator.mediaSession;
+log('default', s.metadata, s.playbackState);
+const md = new MediaMetadata();
+log('empty', md.title, md.artist, md.album, JSON.stringify(md.artwork), Object.isFrozen(md.artwork), md.artwork === md.artwork, String(md));
+log('empty chapters', 'chapterInfo' in md ? [JSON.stringify(md.chapterInfo), Object.isFrozen(md.chapterInfo)].join() : '-');
+const m1 = new MediaMetadata({ title: 'T', artist: 5, album: null, artwork: [{ src: 'a.png' }, { src: '/b.png', sizes: '96x96', type: 'image/png' }, { src: 'https://x.test/c.png?q#f', sizes: 'any' }] });
+log('init', m1.title, m1.artist, m1.album, JSON.stringify(m1.artwork));
+log('artwork frozen', Object.isFrozen(m1.artwork), Object.isFrozen(m1.artwork[0]), m1.artwork[0].constructor === Object, Object.keys(m1.artwork[0]).join(), m1.artwork === m1.artwork);
+m1.title = 7; m1.artist = undefined; m1.album = null;
+log('set', m1.title, m1.artist, m1.album);
+const art = m1.artwork;
+m1.artwork = [{ src: 'd.png' }];
+log('artwork set', JSON.stringify(m1.artwork), art === m1.artwork, JSON.stringify(art));
+tryit('artwork no src', () => new MediaMetadata({ artwork: [{ sizes: '1x1' }] }));
+tryit('artwork bad url', () => new MediaMetadata({ artwork: [{ src: 'http://[bad' }] }));
+tryit('artwork set bad url', () => { m1.artwork = [{ src: 'http://[bad' }]; });
+tryit('artwork not seq', () => new MediaMetadata({ artwork: 5 }));
+tryit('artwork set not seq', () => { m1.artwork = 5; });
+tryit('artwork null', () => new MediaMetadata({ artwork: null }));
+tryit('init not object', () => new MediaMetadata(5));
+tryit('init null', () => new MediaMetadata(null).title);
+tryit('chapters', () => { const c = new MediaMetadata({ chapterInfo: [{ title: 'c1', startTime: 2, artwork: [{ src: 'e.png' }] }, { startTime: 1 }] }).chapterInfo; return [c.length, c[0] instanceof ChapterInformation, c[0].title, c[0].startTime, JSON.stringify(c[0].artwork), c[1].title, c[1].startTime, Object.isFrozen(c), String(c[0])].join('|'); });
+tryit('chapters bad time', () => new MediaMetadata({ chapterInfo: [{ startTime: -1 }] }).chapterInfo[0].startTime);
+tryit('chapters nan time', () => new MediaMetadata({ chapterInfo: [{ startTime: NaN }] }).chapterInfo[0].startTime);
+
+log('-- session metadata');
+s.metadata = m1;
+log('set', s.metadata === m1, s.metadata.title);
+tryit('set object', () => { s.metadata = { title: 'x' }; return s.metadata === m1; });
+s.metadata = undefined;
+log('undefined', s.metadata);
+s.metadata = m1; s.metadata = null;
+log('null', s.metadata);
+
+log('-- playbackState');
+for (const v of ['playing', 'paused', 'bogus', 'none', 'PLAYING', 5]) { s.playbackState = v; log(String(v), s.playbackState); }
+s.playbackState = 'playing';
+s.playbackState = undefined;
+log('undefined', s.playbackState);
+
+log('-- actions');
+const actions = ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack', 'skipad', 'stop', 'seekto', 'togglemicrophone', 'togglecamera', 'togglescreenshare', 'hangup', 'previousslide', 'nextslide', 'enterpictureinpicture', 'voiceactivity', 'bogus', 'Play'];
+log('valid', actions.filter(a => { try { s.setActionHandler(a, () => {}); return true; } catch { return false; } }).join());
+tryit('returns', () => s.setActionHandler('play', null));
+tryit('bad action', () => s.setActionHandler('bogus', null));
+tryit('not fn', () => s.setActionHandler('play', 5));
+tryit('object handler', () => s.setActionHandler('play', { handleEvent() {} }));
+tryit('undefined handler', () => s.setActionHandler('play', undefined));
+tryit('one arg', () => s.setActionHandler('play'));
+tryit('no args', () => s.setActionHandler());
+
+log('-- position');
+tryit('none', () => s.setPositionState());
+tryit('empty', () => s.setPositionState({}));
+tryit('full', () => s.setPositionState({ duration: 60, position: 10, playbackRate: 2 }));
+tryit('duration only', () => s.setPositionState({ duration: 60 }));
+tryit('no duration', () => s.setPositionState({ position: 1 }));
+tryit('negative duration', () => s.setPositionState({ duration: -1 }));
+tryit('nan duration', () => s.setPositionState({ duration: NaN }));
+tryit('inf duration', () => s.setPositionState({ duration: Infinity, position: 5 }));
+tryit('negative position', () => s.setPositionState({ duration: 10, position: -1 }));
+tryit('position past', () => s.setPositionState({ duration: 10, position: 11 }));
+tryit('nan position', () => s.setPositionState({ duration: 10, position: NaN }));
+tryit('zero rate', () => s.setPositionState({ duration: 10, playbackRate: 0 }));
+tryit('negative rate', () => s.setPositionState({ duration: 10, playbackRate: -1 }));
+tryit('nan rate', () => s.setPositionState({ duration: 10, playbackRate: NaN }));
+tryit('not object', () => s.setPositionState(5));
+tryit('null', () => s.setPositionState(null));
+
+log('-- microphone and camera');
+for (const m of ['setMicrophoneActive', 'setCameraActive', 'setScreenshareActive']) {
+	if (typeof s[m] !== 'function') continue;
+	await tryasync(m, async () => { const r = s[m](true); return [r instanceof Promise, r instanceof Promise ? await r : r].join(); });
+	await tryasync(m + ' no args', async () => s[m]());
+}
+
+log('-- capabilities');
+const mc = navigator.mediaCapabilities;
+const dec = async (label, cfg) => tryasync(label, async () => { const p = mc.decodingInfo(cfg); const r = await p; return [p instanceof Promise, Object.keys(r).sort().join(), r.supported, r.smooth, r.powerEfficient, r.keySystemAccess, r.configuration ? JSON.stringify(r.configuration) : r.configuration, r.configuration === cfg].join('|'); });
+const enc = async (label, cfg) => tryasync(label, async () => { const r = await mc.encodingInfo(cfg); return [Object.keys(r).sort().join(), r.supported, r.smooth, r.powerEfficient, r.configuration ? JSON.stringify(r.configuration) : r.configuration].join('|'); });
+const video = { contentType: 'video/bogus; codecs="x"', width: 640, height: 360, bitrate: 1e6, framerate: 30 };
+await dec('bogus video', { type: 'file', video });
+await dec('bogus audio', { type: 'media-source', audio: { contentType: 'audio/bogus; codecs="y"' } });
+await dec('bogus both', { type: 'file', video, audio: { contentType: 'audio/bogus; codecs="y"', channels: '2', bitrate: 128000, samplerate: 48000 } });
+await tryasync('no args', () => mc.decodingInfo());
+await tryasync('no args sync', async () => { try { const p = mc.decodingInfo(); p.catch(() => {}); return 'promise ' + (p instanceof Promise); } catch (e) { return 'sync ' + e.name; } });
+await dec('empty', {});
+await dec('no type', { video });
+await dec('bad type', { type: 'bogus', video });
+await dec('no streams', { type: 'file' });
+await dec('no contentType', { type: 'file', video: { width: 1, height: 1, bitrate: 1, framerate: 1 } });
+await dec('no width', { type: 'file', video: { contentType: 'video/webm; codecs="vp9"', height: 1, bitrate: 1, framerate: 1 } });
+await dec('no framerate', { type: 'file', video: { contentType: 'video/webm; codecs="vp9"', width: 1, height: 1, bitrate: 1 } });
+await dec('bad mime', { type: 'file', video: { ...video, contentType: 'notamime' } });
+await dec('audio mime as video', { type: 'file', video: { ...video, contentType: 'audio/webm; codecs="opus"' } });
+await dec('video mime as audio', { type: 'file', audio: { contentType: 'video/webm; codecs="vp9"' } });
+await dec('no codecs', { type: 'media-source', video: { ...video, contentType: 'video/webm' } });
+await dec('two codecs', { type: 'media-source', video: { ...video, contentType: 'video/webm; codecs="vp9,opus"' } });
+await dec('zero framerate', { type: 'file', video: { ...video, framerate: 0 } });
+await dec('negative framerate', { type: 'file', video: { ...video, framerate: -1 } });
+await dec('nan framerate', { type: 'file', video: { ...video, framerate: NaN } });
+await dec('zero width', { type: 'file', video: { ...video, width: 0 } });
+await dec('webrtc', { type: 'webrtc', video: { ...video, contentType: 'video/bogus' } });
+await dec('keysystem', { type: 'file', video, keySystemConfiguration: { keySystem: 'org.w3.clearkey' } });
+await dec('not object', 5);
+await enc('enc bogus', { type: 'record', video });
+await enc('enc empty', {});
+await enc('enc bad type', { type: 'file', video });
+await enc('enc no streams', { type: 'record' });
+await tryasync('enc no args', () => mc.encodingInfo());
+await enc('enc webrtc', { type: 'webrtc', video: { ...video, contentType: 'video/bogus' } });
+await enc('enc webrtc audio', { type: 'webrtc', audio: { contentType: 'audio/bogus' } });
+await enc('enc webrtc empty', { type: 'webrtc' });
+await enc('enc webrtc bad mime', { type: 'webrtc', video: { ...video, contentType: 'x' } });
+await enc('enc webrtc application', { type: 'webrtc', video: { ...video, contentType: 'application/bogus' } });
+await enc('enc not object', 5);
+await enc('enc spatial', { type: 'webrtc', video: { ...video, contentType: 'video/bogus', spatialScalability: true } });
+await enc('enc scalability', { type: 'webrtc', video: { ...video, contentType: 'video/bogus', scalabilityMode: 'L1T1' } });
+log('-- types');
+for (const ct of ['application/x-mpegurl', 'application/bogus', 'video/webm; foo=bar', 'video/webm; codecs="vp9"; foo=1', 'text/plain', 'VIDEO/BOGUS', 'video/', 'video', ' video/bogus ', 'video/bogus;codecs=x', 'video/bogus; codecs=""', 'video/bogus; CODECS="x"', 'video/bogus; codecs="a"; codecs="b"', 'image/png', 'audio/bogus', 'video/bogus;', 'video/bogus; codecs', 'video /bogus', 'video/bo gus', 'video/bogus; codecs="a\\"b"'])
+	await tryasync('video ' + ct, async () => (await mc.decodingInfo({ type: 'file', video: { ...video, contentType: ct } })).supported);
+for (const ct of ['application/ogg', 'audio/bogus; foo=1', 'text/plain', 'audio/bogus; codecs="a,b"', 'video/bogus'])
+	await tryasync('audio ' + ct, async () => (await mc.decodingInfo({ type: 'file', audio: { contentType: ct } })).supported);
+await tryasync('webrtc params', async () => (await mc.decodingInfo({ type: 'webrtc', video: { ...video, contentType: 'video/bogus; a=1; b=2' } })).supported);
+await tryasync('webrtc application', async () => (await mc.decodingInfo({ type: 'webrtc', video: { ...video, contentType: 'application/bogus' } })).supported);
+await tryasync('raw', async () => JSON.stringify(await mc.decodingInfo({ type: 'file', video })));
+await tryasync('plain', async () => Object.getPrototypeOf(await mc.decodingInfo({ type: 'file', video })) === Object.prototype);
+log('-- decoding configurations');
+await dec('both bad', { type: 'bogus', video: {}, audio: {} });
+await dec('video bad no type', { video: {} });
+await dec('keysystem no keySystem', { type: 'file', video, keySystemConfiguration: {} });
+await dec('keysystem webrtc', { type: 'webrtc', video, keySystemConfiguration: { keySystem: 'org.w3.clearkey' } });
+await dec('keysystem bogus', { type: 'media-source', video, keySystemConfiguration: { keySystem: 'bogus' } });
+await dec('keysystem audio only', { type: 'file', video, keySystemConfiguration: { keySystem: 'org.w3.clearkey', audio: {} } });
+await dec('keysystem video only', { type: 'file', audio: { contentType: 'audio/bogus' }, keySystemConfiguration: { keySystem: 'org.w3.clearkey', video: {} } });
+await dec('keysystem bad requirement', { type: 'file', video, keySystemConfiguration: { keySystem: 'k', distinctiveIdentifier: 'x' } });
+await dec('keysystem sessions', { type: 'file', video, keySystemConfiguration: { keySystem: 'k', sessionTypes: 5 } });
+await dec('this', { type: 'file', video }).then(() => tryasync('illegal', () => MediaCapabilities.prototype.decodingInfo.call({}, { type: 'file', video })));
+await dec('many', { type: 'file', video: { ...video, colorGamut: 'srgb', transferFunction: 'srgb', hdrMetadataType: 'smpteSt2086', hasAlphaChannel: true } });
+await dec('scalability', { type: 'file', video: { ...video, scalabilityMode: 'L1T1' } });
+await dec('spatial', { type: 'file', video: { ...video, spatialScalability: true } });
+await dec('spatial webrtc', { type: 'webrtc', video: { ...video, contentType: 'video/bogus', spatialScalability: true } });
+await dec('bad gamut', { type: 'file', video: { ...video, colorGamut: 'x' } });
+await dec('bad transfer', { type: 'file', video: { ...video, transferFunction: 'x' } });
+await dec('bad hdr', { type: 'file', video: { ...video, hdrMetadataType: 'x' } });
+await dec('audio and bad video', { type: 'file', video: { ...video, contentType: 'x' }, audio: { contentType: 'y' } });
+await dec('bad audio and video', { type: 'file', video, audio: { contentType: 'y' } });
+await dec('huge numbers', { type: 'file', video: { ...video, width: -1, height: 2 ** 40, bitrate: -5 }, audio: { contentType: 'audio/bogus', samplerate: -1, bitrate: NaN, channels: 5 } });
+log('-- identity');
+const ci = new MediaMetadata({ chapterInfo: [{ title: 'c', artwork: [{ src: 'a.png' }] }], artwork: [{ src: 'a.png' }] });
+log('chapter same', ci.chapterInfo === ci.chapterInfo, ci.chapterInfo[0] === ci.chapterInfo[0], ci.chapterInfo[0].artwork === ci.chapterInfo[0].artwork, Object.isFrozen(ci.chapterInfo[0].artwork), Object.isFrozen(ci.chapterInfo[0].artwork[0]));
+ci.chapterInfo = [];
+log('chapter readonly', ci.chapterInfo.length);
+log('art descriptor', JSON.stringify(Object.getOwnPropertyDescriptor(ci.artwork[0], 'src')));
+log('art extra', JSON.stringify(new MediaMetadata({ artwork: [{ src: 'a', extra: 1, sizes: 5 }] }).artwork));
+log('art iterable', JSON.stringify(new MediaMetadata({ artwork: new Set([{ src: 'b' }]) }).artwork));
+log('chapter art bad url', (() => { try { new MediaMetadata({ chapterInfo: [{ artwork: [{ src: 'http://[x' }] }] }); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } })());
+log('-- worker');
+const w = new Worker(URL.createObjectURL(new Blob([`postMessage([typeof navigator.mediaCapabilities, typeof MediaCapabilities, typeof MediaSession, typeof MediaMetadata, typeof ChapterInformation, typeof navigator.mediaSession, String(navigator.mediaCapabilities)].join())`])));
+log('worker', await new Promise(r => w.onmessage = e => r(e.data)));
+})().catch(e => log('fatal', e.name, e.message));
+</script>

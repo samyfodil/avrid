@@ -1,0 +1,336 @@
+package layout
+
+import (
+	"fmt"
+	"math"
+	"math/bits"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// intrinsic is the cache entry of the content sizes of the box keyed k,
+// which depend on nothing a layout changes as it goes.
+type intrinsic struct {
+	k      uint64
+	mn, mx float32
+}
+
+// contentSizes is the min-content and max-content width of n's content box,
+// kept for the rest of the layout as Blink keeps a box's intrinsic widths,
+// and for a live page, for later layouts while its subtree is the same.
+func (e *engine) contentSizes(n dom.Ref) (mn, mx float32) {
+	if n == 0 || e.marker.active {
+		// Measuring a list item's content takes its marker.
+		return e.measureContent(n)
+	}
+	if e.intrinsic.Len() == 0 {
+		size := max(1024, min(1<<16, 2*e.doc.Nodes))
+		e.intrinsic = pagemem.MakeVec[intrinsic](e.scratch, 1<<bits.Len(uint(size-1)))
+	}
+	k := e.sizeKey(n)
+	c := e.intrinsic.At(int(k * 0x9e3779b97f4a7c15 >> (65 - bits.Len(uint(e.intrinsic.Len())))))
+	if c.k == k {
+		if CheckSizes && e.sz != nil {
+			was := *c
+			if mn, mx = e.measureContent(n); mn != was.mn || mx != was.mx {
+				panic(fmt.Sprintf("layout: content sizes of %d kept as %v, %v, measured %v, %v", n, was.mn, was.mx, mn, mx))
+			}
+			return mn, mx
+		}
+		return c.mn, c.mx
+	}
+	mn, mx = e.measureContent(n)
+	*c = intrinsic{k: k, mn: mn, mx: mx}
+	return mn, mx
+}
+
+func (e *engine) measureContent(n dom.Ref) (mn, mx float32) {
+	if w, ok := e.containedSize(n, 0); ok {
+		return w, w
+	}
+	if e.isElement(n) && e.isMath(n) {
+		w := e.mathSizes(n)
+		return w, w
+	}
+	return e.flowSizes(n)
+}
+
+// flowSizes is contentSizes of n's content laid out as a block container's
+// or a flex or grid container's.
+func (e *engine) flowSizes(n dom.Ref) (mn, mx float32) {
+	if e.isMtd(n) {
+		w := e.mtdSizes(n)
+		return w, w
+	}
+	if e.isElement(n) && e.orthogonal(n, e.styleOf(n)) {
+		// A box whose lines cross ours is as wide as its lines, laid out
+		// in the height it may take, stack.
+		s := e.styleOf(n)
+		m := e.markStream()
+		dry := e.dry
+		e.dry = true
+		w, _, _ := e.turnedBox(n, s, kindAtomic, turnFit{avail: style.Auto, cbw: style.Auto, block: style.Auto})
+		e.dry = dry
+		e.rewind(m)
+		w = max(w-s.Margin[style.Left]-s.Margin[style.Right]-hExtra(s), 0)
+		return w, w
+	}
+	if e.isElement(n) && e.styleOf(n).Flags&style.FlexBox != 0 {
+		if e.isGrid(n) {
+			return e.gridSizes(n)
+		}
+		return e.flexSizes(n)
+	}
+	d := e.doc
+	first := true
+	for c := d.FirstChild(n); c != 0; {
+		if e.inlineLevel(c) {
+			base := e.items.Len()
+			e.inSpace = true
+			indent := float32(0)
+			if first {
+				e.insideMarker(n)
+				first = false
+				indent = e.styleOf(n).TextIndent
+			}
+			for ; c != 0 && e.inlineLevel(c); c = d.Next(c) {
+				if !e.skipped(n, c) {
+					e.collect(c)
+				}
+			}
+			a, b := e.runSizes(base, e.items.Len(), indent)
+			e.items.Truncate(base)
+			mn, mx = max(mn, a), max(mx, b)
+			continue
+		}
+		if !e.skipped(n, c) {
+			a, b := e.boxSizes(c)
+			mn, mx = max(mn, a), max(mx, b)
+		}
+		c = d.Next(c)
+	}
+	if e.isElement(n) && d.IsHTML(n, dom.TagFieldset) {
+		if lg := e.legendOf(n); lg != 0 {
+			a, b := e.boxSizes(lg)
+			mn, mx = max(mn, a), max(mx, b)
+		}
+	}
+	return mn, mx
+}
+
+// containedSize is the content size of element n in axis (0 width, 1
+// height) if size containment sizes it as if it had no content.
+func (e *engine) containedSize(n dom.Ref, axis int) (float32, bool) {
+	if !e.isElement(n) {
+		return 0, false
+	}
+	s := e.styleOf(n)
+	if s.Ext == 0 {
+		return 0, false
+	}
+	x := s.X(e.mem)
+	skips := e.skips(n, x)
+	// Size containment does not apply to the boxes inside a table, but a
+	// cell whose contents are skipped is sized as if it had none.
+	switch s.Display {
+	case style.DisplayCell:
+		return 0, skips
+	case style.DisplayRowGroup, style.DisplayHeaderGroup, style.DisplayFooterGroup, style.DisplayRow,
+		style.DisplayColumn, style.DisplayColumnGroup:
+		return 0, false
+	}
+	if c := x.SizeContained(); !skips && (c == 0 || axis == 1 && c != style.ContainSize) {
+		return 0, false
+	}
+	if skips && e.res != nil && (x.IntrinsicAuto>>axis&1 != 0 || x.ContentVis == style.CVAuto) {
+		if r, ok := e.res.Remembered[n]; ok {
+			return r[axis], true
+		}
+	}
+	return max(x.Intrinsic[axis], 0), true
+}
+
+// skips reports whether content-visibility skips element n's contents,
+// which are then neither painted nor hit, and size n as if it had none:
+// hidden does, and auto while n is far from the viewport.
+func (e *engine) skips(n dom.Ref, x *style.Ext) bool {
+	switch x.ContentVis {
+	case style.CVHidden:
+		return true
+	case style.CVAuto:
+		return e.res == nil || !e.res.Shown[n]
+	}
+	return false
+}
+
+// contained reports whether s's content-visibility gives its box layout,
+// style and paint containment: it clips its contents to its padding box,
+// is a stacking context, a block formatting context and the containing
+// block of its absolute and fixed descendants.
+func (e *engine) contained(s *style.Style) bool {
+	return s.Ext != 0 && s.X(e.mem).ContentVis != 0
+}
+
+func hMargins(s *style.Style) float32 {
+	return s.Margin[style.Left] + s.Margin[style.Right]
+}
+
+// boxSizes is block or atomic n's min-content and max-content contribution:
+// the widths of its margin box.
+func (e *engine) boxSizes(n dom.Ref) (mn, mx float32) {
+	s := e.styleOf(n)
+	m := hMargins(s)
+	switch {
+	case e.isReplaced(n):
+		w, _ := e.replacedSize(n, s, 0)
+		w += hExtra(s) + m
+		if s.Flags&(style.PctWidth|style.PctMaxWidth) == 0 {
+			return w, w
+		}
+		// A percentage resolves against zero for the min-content
+		// contribution only; for max-content it is as if auto or none.
+		t := *s
+		if t.Flags&style.PctWidth != 0 {
+			t.Width = style.Auto
+		}
+		if t.Flags&style.PctMaxWidth != 0 {
+			t.MaxWidth = style.Auto
+		}
+		t.Flags &^= style.PctWidth | style.PctMaxWidth
+		x, _ := e.replacedSize(n, &t, 0)
+		return w, x + hExtra(s) + m
+	case e.doc.IsHTML(n, dom.TagRuby) && s.Display == style.DisplayInline:
+		w := e.rubyWidth(n)
+		return w, w
+	case s.Display == style.DisplayTable || s.Display == style.DisplayInlineTable:
+		a, b := e.tableSizes(n)
+		return a + m, b + m
+	}
+	hx := hExtra(s)
+	if s.Width != style.Auto && s.Flags&style.PctWidth == 0 {
+		w := intrinsicClamp(s, specWidth(s, 0)) + hx + m
+		return w, w
+	}
+	if s.Height != style.Auto && s.Flags&style.PctHeight == 0 && s.Ext != 0 {
+		h := max(s.Height-vSizing(s), 0)
+		if w := e.ratioAutoWidth(n, s, clampHeight(s, h)); w != style.Auto {
+			w = intrinsicClamp(s, e.sized(s, style.SlotWidth, w)) + hx + m
+			return w, w
+		}
+	}
+	a, b := e.contentSizes(n)
+	if e.isMulticol(n, s) {
+		a, b = e.multicolSizes(s, a, b)
+	}
+	a, b = e.sized(s, style.SlotWidth, a), e.sized(s, style.SlotWidth, b)
+	return intrinsicClamp(s, a) + hx + m, intrinsicClamp(s, b) + hx + m
+}
+
+// intrinsicClamp applies min-width and max-width to content width w for an
+// intrinsic size, where a percentage of them, of a width not yet known, is
+// as if none.
+func intrinsicClamp(s *style.Style, w float32) float32 {
+	bb := hSizing(s)
+	if s.MaxWidth != style.Auto && s.Flags&style.PctMaxWidth == 0 {
+		w = min(w, max(s.MaxWidth-bb, 0))
+	}
+	if s.Flags&style.PctMinWidth == 0 {
+		w = max(w, s.MinWidth-bb)
+	}
+	return w
+}
+
+// runSizes is the min-content and max-content width of items [from, to):
+// the widest unbreakable chunk, and the widest line between forced breaks.
+func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
+	var pend float32
+	line, chunk := indent, indent
+	// Words and spaces of a text in one style are a run, whose width is
+	// rounded up to a 64th of a pixel as Chrome places it.
+	var lineRun, chunkRun float32
+	runStyle := pagemem.Ref(0)
+	flush := func() {
+		lineRun += pend
+		line += ceil64(lineRun)
+		chunk += ceil64(chunkRun)
+		lineRun, chunkRun, pend = 0, 0, 0
+	}
+	for i := from; i < to; i++ {
+		it := *e.items.At(i)
+		s := e.style(it.style)
+		if it.kind == itemWord || it.kind == itemSpace {
+			if it.style != runStyle {
+				flush()
+				runStyle = it.style
+			}
+		} else {
+			flush()
+			runStyle = 0
+		}
+		switch it.kind {
+		case itemWord:
+			w := e.wordWidth(i, &it)
+			chunkRun += w
+			lineRun += pend + w
+			pend = 0
+		case itemSpace:
+			sw := e.spaceItemWidth(i, it.n, s, nil)
+			if s.WhiteSpace.Wrap() {
+				mn, chunk, chunkRun = max(mn, chunk+ceil64(chunkRun)), 0, 0
+				if line+lineRun > 0 || it.n > 0 {
+					pend = sw
+				}
+			} else if line+lineRun > 0 {
+				chunkRun += sw
+				lineRun += sw
+			}
+		case itemBreak:
+			mn, mx = max(mn, chunk), max(mx, line)
+			chunk, line, pend = 0, 0, 0
+		case itemWbr:
+			mn, chunk = max(mn, chunk), 0
+		case itemTab, itemMarker:
+			w := 8 * e.spaceWidth(s)
+			if it.kind == itemMarker {
+				w = e.markerWidth(s, style.ListStyle(it.n))
+			}
+			chunk += w
+			line += pend + w
+			pend = 0
+		case itemOpen, itemClose:
+			w := openWidth(s)
+			if it.kind == itemClose {
+				w = closeWidth(s)
+			}
+			chunk += w
+			line += pend + w
+			pend = 0
+		case itemAtomic:
+			a, b := e.boxSizes(it.text)
+			if e.parentWraps(it.text) {
+				mn = max(mn, chunk, a)
+				chunk = 0
+			} else {
+				chunk += a
+			}
+			line += pend + b
+			pend = 0
+		case itemFloat:
+			a, b := e.boxSizes(it.text)
+			mn = max(mn, a)
+			line += b
+		case itemBlock:
+			a, b := e.boxSizes(it.text)
+			mn, mx = max(mn, chunk, a), max(mx, line, b)
+			chunk, line, pend = 0, 0, 0
+		}
+	}
+	pend = 0
+	flush()
+	return max(mn, chunk), max(mx, line)
+}
+
+// ceil64 is w rounded up to a 64th of a pixel, Chrome's layout unit.
+func ceil64(w float32) float32 { return float32(math.Ceil(float64(w)*64) / 64) }

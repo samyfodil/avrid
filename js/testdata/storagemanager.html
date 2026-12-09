@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>storagemanager</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const tryit = (label, f) => { try { log(label, f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const tryasync = async (label, f) => { try { log(label, await f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+(async () => {
+const S = navigator.storage;
+log('-- interfaces');
+log(typeof StorageManager, String(S), S === navigator.storage, Object.getOwnPropertyNames(StorageManager.prototype).join());
+log('navigator', Object.getOwnPropertyNames(Navigator.prototype).filter(k => ['storage', 'webkitTemporaryStorage', 'webkitPersistentStorage'].includes(k)).join());
+await tryasync('new', () => new StorageManager());
+log('lengths', StorageManager.prototype.estimate.length, StorageManager.prototype.persist.length, StorageManager.prototype.persisted.length, StorageManager.prototype.getDirectory.length);
+await tryasync('illegal', () => StorageManager.prototype.estimate.call({}));
+log('-- estimate');
+const e = await S.estimate();
+log('keys', Object.keys(e).join(), typeof e.quota, typeof e.usage, JSON.stringify(e.usageDetails), Object.getPrototypeOf(e) === Object.prototype);
+log('quota', e.quota > 1e9, Number.isInteger(e.quota), 'usage', e.usage);
+await tryasync('persisted', () => S.persisted());
+await tryasync('persist', () => S.persist());
+await tryasync('persisted after', () => S.persisted());
+localStorage.x = 'y'.repeat(1000);
+const e2 = await S.estimate();
+log('after localStorage', e2.usage, JSON.stringify(e2.usageDetails));
+await new Promise(r => { const q = indexedDB.open('db'); q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => { const t = q.result.transaction('s', 'readwrite'); t.objectStore('s').put('z'.repeat(10000), 1); t.oncomplete = () => { q.result.close(); r(); }; }; });
+const e3 = await S.estimate();
+log('after idb', e3.usage > 0, e3.usage === e3.usageDetails.indexedDB, Object.keys(e3.usageDetails).join());
+const c = await caches.open('c');
+await c.put('/x', new Response('w'.repeat(5000)));
+const e4 = await S.estimate();
+log('after cache', e4.usage > e3.usage, Object.keys(e4.usageDetails).join(), e4.usage === e4.usageDetails.caches + e4.usageDetails.indexedDB);
+const root = await S.getDirectory();
+const f = await root.getFileHandle('big', { create: true });
+const w = await f.createWritable();
+await w.write(new Uint8Array(100000));
+await w.close();
+const e5 = await S.estimate();
+log('after file', e5.usageDetails.fileSystem >= 100000, Object.keys(e5.usageDetails).join());
+await root.removeEntry('big');
+log('quota same', e5.quota === e.quota);
+log('-- deprecated quota');
+const T = navigator.webkitTemporaryStorage, P = navigator.webkitPersistentStorage;
+log(typeof DeprecatedStorageQuota, String(T), T === P, T === navigator.webkitTemporaryStorage);
+const proto = Object.getPrototypeOf(T);
+log(Object.getOwnPropertyNames(proto).join(), proto.constructor === Object, proto[Symbol.toStringTag], Object.getPrototypeOf(proto) === Object.prototype);
+log('lengths', proto.queryUsageAndQuota.length, proto.requestQuota.length, String(proto.queryUsageAndQuota));
+tryit('no args', () => T.queryUsageAndQuota());
+tryit('not fn', () => T.queryUsageAndQuota(5));
+tryit('bad error cb', () => T.queryUsageAndQuota(() => {}, 5));
+tryit('request no args', () => T.requestQuota());
+tryit('request bad', () => T.requestQuota(5, 5));
+let n = 0;
+await new Promise(r => T.queryUsageAndQuota((u, q) => { log('temp', u === e4.usage, q === e.quota, ++n); r(); }));
+await new Promise(r => P.queryUsageAndQuota((u, q) => { log('persistent', q === e.quota); r(); }));
+await new Promise(r => T.requestQuota(1000, g => { log('granted', g); r(); }));
+await new Promise(r => T.requestQuota(-5, g => { log('negative granted', g === e.quota); r(); }));
+await new Promise(r => P.requestQuota(1e15, g => { log('huge granted', g === e.quota); r(); }));
+tryit('request no callback', () => P.requestQuota(1000));
+const sync = []; T.queryUsageAndQuota(() => sync.push(1)); log('sync', sync.length);
+log('-- worker');
+const wk = new Worker(URL.createObjectURL(new Blob([`(async () => { const S = navigator.storage; postMessage([typeof StorageManager, String(S), Object.getOwnPropertyNames(StorageManager.prototype).join(), typeof S.persist, typeof (await S.estimate()).quota, await S.persisted(), typeof navigator.webkitTemporaryStorage].join(' ')); })().catch(e => postMessage('failed ' + e));`])));
+log(await new Promise(r => wk.onmessage = e => r(e.data)));
+})().catch(e => log('failed', e.name, e.message));
+</script>

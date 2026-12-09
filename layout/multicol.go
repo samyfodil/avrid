@@ -1,0 +1,786 @@
+package layout
+
+import (
+	"math"
+	"slices"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// A multi-column container (CSS Multi-column Layout) lays out its content
+// as one column of the columns' width, recording the pieces it may break
+// between: its lines and the boxes it cannot break inside. It then finds
+// the columns' height as Chrome balances them: the content's height
+// shared among the columns, at least its tallest piece, grown by the least
+// space a column lacked until the content fits; with column-fill: auto and
+// a definite height, that height. Each piece then moves, with what was
+// drawn around it, to its column. A line breaks only where orphans and
+// widows allow, and a box only where break-before, break-after and
+// break-inside do.
+
+// colPiece is a piece of a multi-column container's content that a column
+// does not break: a line, or a box it cannot break inside. start is where
+// a column that begins with it begins, above it by the borders and padding
+// of the boxes that begin there.
+//
+// A spanner (column-span: all) is a piece from the bottom of the columns
+// above it to the top of those below, its margins included: mb is its
+// bottom one, which collapses with a spanner's right below.
+type colPiece struct {
+	top, bottom, start float32
+	mb                 float32
+	base               float32 // a line's baseline
+	para               int32   // the paragraph of a line, -1 for a box
+	line, lines        int32   // the line's index in it, and its lines
+	orphans, widows    int32
+	force, avoid       bool // a forced or avoided break before it
+	span               bool
+}
+
+// multicol is a multi-column container's columns: n of them w wide, gap
+// apart, in a content box avail wide.
+type multicol struct {
+	n             int
+	w, gap, avail float32
+}
+
+// at is how far column k is from the first.
+func (mc *multicol) at(k int) float32 {
+	return float32(math.Round(float64(float32(k)*(mc.avail+mc.gap)*64/float32(mc.n)))) / 64
+}
+
+// isMulticol reports whether s makes a block container a multi-column
+// container.
+func (e *engine) isMulticol(n dom.Ref, s *style.Style) bool {
+	if s.Ext == 0 || s.Flags&style.FlexBox != 0 || e.isReplaced(n) {
+		return false
+	}
+	switch s.Display {
+	case style.DisplayBlock, style.DisplayInlineBlock, style.DisplayListItem:
+	default:
+		return false
+	}
+	x := s.X(e.mem)
+	return x.Columns != 0 || x.ColumnWidth != style.Auto
+}
+
+// columnGap is a multi-column container's gap: 1em for normal.
+func columnGap(s *style.Style, x *style.Ext, w float32) float32 {
+	if !x.GapSet[0] {
+		return s.Size
+	}
+	return style.Resolve(x.ColumnGap, s.Flex&style.FlexPctColumnGap != 0, w)
+}
+
+// columnsOf is how s lays out columns in a content box w wide, in
+// LayoutUnits as Chrome finds them.
+func (e *engine) columnsOf(s *style.Style, w float32) multicol {
+	x := s.X(e.mem)
+	gap := lu(columnGap(s, x, w))
+	w = lu(max(w, 0))
+	n := int(x.Columns)
+	if x.ColumnWidth != style.Auto {
+		cw := max(lu(x.ColumnWidth), 1)
+		k := max(int((w+gap)/(cw+gap)), 1)
+		if n == 0 || k < n {
+			n = k
+		}
+	}
+	n = max(n, 1)
+	cw := max(float32(math.Round(float64((w+gap)*64/float32(n))))/64-gap, 0)
+	return multicol{n: n, w: cw, gap: gap, avail: w}
+}
+
+// multicolSizes is a multi-column container's min-content and max-content
+// content width, from those of its content as one column, mn and mx.
+func (e *engine) multicolSizes(s *style.Style, mn, mx float32) (float32, float32) {
+	x := s.X(e.mem)
+	if x.ColumnWidth != style.Auto {
+		mn = min(mn, x.ColumnWidth)
+		mx = max(mx, x.ColumnWidth)
+	}
+	n := max(int(x.Columns), 1)
+	gap := columnGap(s, x, 0) * float32(n-1)
+	return mn*float32(n) + gap, mx*float32(n) + gap
+}
+
+// colFrag is a column or a spanner of a multi-column container: x its
+// offset right, top where it goes, h its row's height, lead whether it is
+// a row's first column.
+type colFrag struct {
+	x, top, h  float32
+	span, lead bool
+}
+
+// colPin is commands c0 to c1 drawn for fragment k, wherever they are.
+type colPin struct{ c0, c1, k int32 }
+
+// colRow is a row of n columns of a multi-column container, h high from
+// top.
+type colRow struct {
+	top, h float32
+	n      int
+}
+
+// columns lays out multi-column container n's content in columns mc at x
+// from y, height its definite content height or style.Auto. It returns
+// the bottom of its content, and its rows of columns are e.colRows from
+// the index it returns, for the caller to draw and truncate.
+func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height float32, st *strut) (float32, int) {
+	if e.colPieces.Cap() == 0 {
+		e.colPieces = pagemem.NewVec[colPiece](e.scratch, 64)
+		e.colFirst = pagemem.NewVec[int32](e.scratch, 8)
+		e.colFrags = pagemem.NewVec[colFrag](e.scratch, 8)
+		e.colRows = pagemem.NewVec[colRow](e.scratch, 4)
+		e.colFrac = pagemem.NewVec[[2]float32](e.scratch, 8)
+		e.colPins = pagemem.NewVec[colPin](e.scratch, 8)
+	}
+	c0, p0, q0, pin0 := e.list.Cmds.Len(), e.colPieces.Len(), e.colFirst.Len(), e.colPins.Len()
+	// A container inside another's columns lays out its own.
+	outer := e.colMap
+	e.colMap = colMap{}
+	defer func() { e.colMap = outer }()
+	defer e.colPins.Truncate(pin0)
+	defer e.colPieces.Truncate(p0)
+	defer e.colFirst.Truncate(q0)
+	defer e.colFrags.Truncate(q0)
+	cm := e.colMap
+	defer func() { e.colMap = cm }()
+	e.colMap = colMap{}
+	// The content is laid out twice: to find where it breaks, then shifted
+	// in each column by the part of a pixel its commands cannot be moved
+	// by.
+	twice := !e.dry && mc.n > 1
+	var m streamMark
+	var f0, w0 int
+	var btop float32
+	sst := *st
+	if twice {
+		m, f0, w0, btop = e.markStream(), e.floats.Len(), e.waiting.Len(), e.bfc.top
+		e.dry = true
+	}
+	end, full := e.colFlow(n, x, mc.w, mc.avail, y, st, p0)
+	ps := e.colPieces.Slice()[p0:]
+	r0 := e.colRows.Len()
+	bottom := e.colPlan(ps, s, mc, y, end, full, height)
+	if twice {
+		e.dry = false
+		e.rewind(m)
+		e.floats.Truncate(f0)
+		e.waiting.Truncate(w0)
+		e.bfc.top = btop
+		*st = sst
+		k0 := e.colFrac.Len()
+		defer e.colFrac.Truncate(k0)
+		frags := e.colFrags.Slice()[q0:]
+		for k, f := range e.colFirst.Slice()[q0:] {
+			cx, start, to := frags[k].x, colStart(ps, f, &frags[k], y), frags[k].top
+			e.colFrac.Push([2]float32{cx - float32(snap(x+cx)-snap(x)), to - start - float32(snap(to)-snap(start))})
+		}
+		e.colPieces.Truncate(p0)
+		e.colMap = colMap{on: true, p0: p0, f0: q0, f1: e.colFirst.Len(), r0: k0, next: q0, y: y}
+		e.colFlow(n, x, mc.w, mc.avail, y, st, p0)
+		e.colMap = colMap{}
+		ps = e.colPieces.Slice()[p0:]
+	}
+	e.colBaseline(ps, e.colFirst.Slice()[q0:], e.colFrags.Slice()[q0:], y)
+	if !e.dry {
+		e.moveToColumns(c0, ps, e.colFirst.Slice()[q0:], e.colFrags.Slice()[q0:], e.colPins.Slice()[pin0:], x, y)
+	}
+	return bottom, r0
+}
+
+// colStart is where fragment f, beginning with piece i of ps, begins in
+// the content laid out as one column from y.
+func colStart(ps []colPiece, i int32, f *colFrag, y float32) float32 {
+	switch {
+	case f.span:
+		return ps[i].top
+	case !f.lead:
+		return ps[i].start
+	case i > 0:
+		return ps[i-1].bottom
+	}
+	return y
+}
+
+// colPlan puts pieces ps, laid out as one column from y to end, in rows of
+// columns mc between their spanners, pushing the fragments and rows, and
+// returns the bottom of the last.
+func (e *engine) colPlan(ps []colPiece, s *style.Style, mc multicol, y, end, full, height float32) float32 {
+	spans := false
+	for i := range ps {
+		spans = spans || ps[i].span
+	}
+	fill := !spans && s.X(e.mem).ColumnFillAuto && height != style.Auto
+	if spans {
+		height = style.Auto
+	}
+	t, start := y, y
+	for i := 0; ; {
+		j := i
+		for j < len(ps) && !ps[j].span {
+			j++
+		}
+		stop, est := end, full
+		if j < len(ps) {
+			stop, est = ps[j].top, ps[j].top
+		}
+		row := ps[i:j]
+		h := e.columnHeight(row, mc.n, start, stop, est, height, fill)
+		f0 := e.colFirst.Len()
+		e.fillColumns(row, int32(i), start, stop, h)
+		for k := f0; k < e.colFirst.Len(); k++ {
+			e.colFrags.Push(colFrag{x: mc.at(k - f0), top: t, h: h, lead: k == f0})
+		}
+		if len(row) > 0 {
+			e.colRows.Push(colRow{top: t, h: h, n: e.colFirst.Len() - f0})
+		}
+		t += h
+		if j == len(ps) {
+			return t
+		}
+		e.colFirst.Push(int32(j))
+		e.colFrags.Push(colFrag{top: t, span: true})
+		t += ps[j].bottom - ps[j].top
+		start, i = ps[j].bottom, j+1
+	}
+}
+
+// colMap is where the lines of a multi-column container's content go, as
+// it is laid out the second time from y: the pieces from p0 in
+// e.colPieces are in the fragments whose first pieces are
+// e.colFirst[f0:f1], each shifted by e.colFrac[r0+k]. The flow has been
+// moved down for the fragments before next, by dy.
+type colMap struct {
+	on                   bool
+	p0, f0, f1, r0, next int
+	y, dy                float32
+}
+
+// colShift is how far right the next line is shifted in its column.
+func (e *engine) colShift() float32 {
+	cm := &e.colMap
+	if !cm.on || !e.colRec || cm.f1 <= cm.f0 {
+		return 0
+	}
+	i := int32(e.colIndex())
+	k := cm.f1 - 1
+	for k > cm.f0 && *e.colFirst.At(k) > i {
+		k--
+	}
+	return e.colFrac.At(cm.r0 + k - cm.f0)[0]
+}
+
+// colIndex is the index among the container's pieces of the next: inside
+// a box with break-inside: avoid, the one piece it becomes.
+func (e *engine) colIndex() int {
+	if e.colMerge >= 0 {
+		return e.colMerge - e.colMap.p0
+	}
+	return e.colPieces.Len() - e.colMap.p0
+}
+
+// colBreakShift is how far the flow moves down at the next piece, if it
+// begins a column.
+func (e *engine) colBreakShift() float32 {
+	cm := &e.colMap
+	if !cm.on || !e.colRec || cm.next >= cm.f1 || int(*e.colFirst.At(cm.next)) != e.colIndex() {
+		return 0
+	}
+	f := e.colFrac.At(cm.r0 + cm.next - cm.f0)[1]
+	d := f - cm.dy
+	cm.dy, cm.next = f, cm.next+1
+	return d
+}
+
+// colFlow lays out multi-column container n's content as one column w
+// wide, its spanners avail wide, recording its pieces from p0, and returns
+// its bottom without the margins at its end, which a column truncates,
+// and with them.
+func (e *engine) colFlow(n dom.Ref, x, w, avail, y float32, st *strut, p0 int) (float32, float32) {
+	rec, pend, force, avoid, merge := e.colRec, e.colPend, e.colForce, e.colAvoid, e.colMerge
+	node, cx, cw, base := e.colNode, e.colX, e.colW, e.colBase
+	e.colRec, e.colPend, e.colForce, e.colAvoid, e.colMerge = true, posInf, false, false, -1
+	e.colNode, e.colX, e.colW, e.colBase = n, x, avail, p0
+	end := e.flow(n, x, w, y, st)
+	full := max(e.resolve(st, end), e.floatBottom())
+	end = max(end, e.floatBottom())
+	e.colRec, e.colPend, e.colForce, e.colAvoid, e.colMerge = rec, pend, force, avoid, merge
+	e.colNode, e.colX, e.colW, e.colBase = node, cx, cw, base
+	ps := e.colPieces.Slice()[p0:]
+	for i := 0; i < len(ps); {
+		j := i + 1
+		for ps[i].para >= 0 && j < len(ps) && ps[j].para == ps[i].para {
+			j++
+		}
+		for k := i; k < j; k++ {
+			ps[k].line, ps[k].lines = int32(k-i), int32(j-i)
+		}
+		i = j
+	}
+	return end, full
+}
+
+// columnRules draws the rules of multi-column container s between the
+// columns mc of its rows from r0 in e.colRows, at x, and truncates them.
+func (e *engine) columnRules(s *style.Style, bg int, mc multicol, r0 int, x float32) {
+	defer e.colRows.Truncate(r0)
+	ex := s.X(e.mem)
+	if e.dry || ex.RuleStyle == style.BorderNone || ex.RuleWidth <= 0 || s.Flags&style.Hidden != 0 {
+		return
+	}
+	rw := ex.RuleWidth
+	if rw >= 1 {
+		rw = float32(math.Floor(float64(rw)))
+	} else {
+		rw = 1
+	}
+	color := ex.RuleColor
+	if color == 0 {
+		color = s.Color
+	}
+	key := e.list.key
+	e.list.setKey(e.own)
+	lo := e.list.borders()
+	var r [4][2]float32
+	for _, row := range e.colRows.Slice()[r0:] {
+		if row.h <= 0 {
+			continue
+		}
+		for k := 1; k < row.n; k++ {
+			mid := x + mc.at(k) - mc.gap/2
+			x0, x1 := snap(mid-rw/2), snap(mid-rw/2+rw)
+			bs := [4]style.BorderStyle{style.BorderNone, style.BorderNone, style.BorderNone, ex.RuleStyle}
+			e.borders(&bs, [4]uint32{color, color, color, color}, x0, snap(row.top), x1, snap(row.top+row.h), [4]int32{0, 0, 0, x1 - x0}, &r)
+		}
+	}
+	e.list.after(bg, lo)
+	e.list.setKey(key)
+}
+
+// columnHeight is the height of the columns of pieces ps, from top to end,
+// or est with the margins there, in n columns: height with fill, else
+// balanced, at most height if definite.
+func (e *engine) columnHeight(ps []colPiece, n int, top, end, est, height float32, fill bool) float32 {
+	if fill {
+		return height
+	}
+	if len(ps) == 0 {
+		h := max(end-top, 0)
+		if height != style.Auto {
+			h = min(h, height)
+		}
+		return h
+	}
+	// The runs between forced breaks share the n-1 breaks the columns
+	// make, each to the run tallest for its share.
+	var runs [64]float32
+	var shares [64]int
+	nr := 0
+	start := top
+	for i := range ps {
+		if i > 0 && ps[i].force {
+			if nr < len(runs) {
+				runs[nr] = ps[i-1].bottom - start
+				nr++
+			}
+			start = ps[i].start
+		}
+	}
+	if nr < len(runs) {
+		runs[nr] = max(est, ps[len(ps)-1].bottom) - start
+		nr++
+	}
+	for k := nr; k < n; k++ {
+		best := 0
+		for r := 1; r < nr; r++ {
+			if runs[r]/float32(shares[r]+1) > runs[best]/float32(shares[best]+1) {
+				best = r
+			}
+		}
+		shares[best]++
+	}
+	var h float32
+	for r := range nr {
+		h = max(h, runs[r]/float32(shares[r]+1))
+	}
+	h = float32(math.Ceil(float64(h)*64)) / 64
+	for i := range ps {
+		h = max(h, ps[i].bottom-ps[i].top)
+	}
+	if height != style.Auto {
+		h = min(h, height)
+	}
+	for range len(ps) + 1 {
+		f0 := e.colFirst.Len()
+		short, bad := e.fillColumns(ps, 0, top, end, h)
+		used := e.colFirst.Len() - f0
+		e.colFirst.Truncate(f0)
+		if used <= n && !bad || short == posInf {
+			break
+		}
+		next := h + short
+		if height != style.Auto {
+			next = min(next, height)
+		}
+		if next <= h {
+			break
+		}
+		h = next
+	}
+	return h
+}
+
+// fillColumns puts pieces ps, from top to end, in columns h high, pushing
+// each column's first piece, offset by off, onto e.colFirst. It returns
+// the least space a column lacked to take one more, and whether a column
+// broke where orphans or an avoided break forbid, or the last could not
+// take the end, which taller columns may mend.
+func (e *engine) fillColumns(ps []colPiece, off int32, top, end, h float32) (float32, bool) {
+	short := float32(posInf)
+	bad := false
+	for k := 0; k < len(ps); {
+		e.colFirst.Push(off + int32(k))
+		start := top
+		if k > 0 {
+			start = ps[k].start
+		}
+		j := k + 1
+		for j < len(ps) && !ps[j].force && ps[j].bottom-start <= h {
+			j++
+		}
+		if k == 0 && ps[0].bottom-start > h {
+			short = min(short, ps[0].bottom-start-h)
+		}
+		if j < len(ps) && !ps[j].force {
+			short = min(short, ps[j].bottom-start-h)
+			// Widows give way to orphans.
+			b := j
+			for b > k && !colBreakable(ps, k, b, true) {
+				b--
+			}
+			if b == k {
+				b = j
+				for b > k && !colBreakable(ps, k, b, false) {
+					b--
+				}
+			}
+			if b > k {
+				j = b
+			} else {
+				bad = true
+			}
+		}
+		if j == len(ps) && end-start > h {
+			short, bad = min(short, end-start-h), true
+		}
+		k = j
+	}
+	return short, bad
+}
+
+// colBreakable reports whether a column beginning with piece k may break
+// before piece b: orphans counts the lines of b's paragraph in the column,
+// widows, if counted, those after the break.
+func colBreakable(ps []colPiece, k, b int, widows bool) bool {
+	p := &ps[b]
+	if p.avoid {
+		return false
+	}
+	if p.para < 0 || p.line == 0 {
+		return true
+	}
+	return min(p.line, int32(b-k)) >= p.orphans && (!widows || p.lines-p.line >= p.widows)
+}
+
+// moveToColumns moves the commands from c0 to the fragments firsts and fs
+// the pieces they are drawn with are in: from the one a command's middle
+// is in, in content laid out as one column at x from y, or the one pins
+// give.
+func (e *engine) moveToColumns(c0 int, ps []colPiece, firsts []int32, fs []colFrag, pins []colPin, x, y float32) {
+	var dx, dy, at [64]int32
+	nc := min(len(firsts), len(dx))
+	for nc > 0 && int(firsts[nc-1]) >= len(ps) {
+		nc--
+	}
+	if nc < 2 {
+		return
+	}
+	for k := range nc {
+		start := colStart(ps, firsts[k], &fs[k], y)
+		at[k] = snap(start)
+		dx[k] = snap(x+fs[k].x) - snap(x)
+		dy[k] = snap(fs[k].top) - snap(start)
+	}
+	slices.SortFunc(pins, func(a, b colPin) int { return int(a.c0 - b.c0) })
+	for i := c0; i < e.list.Cmds.Len(); i++ {
+		c := e.list.Cmds.At(i)
+		k := -1
+		for len(pins) > 0 && int(pins[0].c1) <= i {
+			pins = pins[1:]
+		}
+		if len(pins) > 0 && int(pins[0].c0) <= i {
+			k = min(int(pins[0].k), nc-1)
+		} else {
+			mid := c.Y + c.H/2
+			k = nc - 1
+			for k > 0 && mid < at[k] {
+				k--
+			}
+		}
+		c.X += dx[k]
+		c.Y += dy[k]
+	}
+}
+
+// colSlices draws the background and borders of box s, its border box at
+// x, top, w wide to bottom, cut where the columns of a multi-column
+// container break it, each piece but the last down to its column's
+// bottom: in the second layout of the container's content, a box with
+// just a background color and borders. It reports whether it did.
+func (e *engine) colSlices(s *style.Style, bg int, x, top, w, bottom float32) bool {
+	cm := &e.colMap
+	if !cm.on || !e.colRec || e.colMerge >= 0 || bg < 0 || s.Flags&style.Hidden != 0 || s.BgImage != 0 {
+		return false
+	}
+	if s.Ext != 0 {
+		ex := s.X(e.mem)
+		if ex.Shadow != 0 || ex.Native != 0 || ex.OutlineStyle != style.BorderNone && ex.OutlineWidth > 0 ||
+			e.xformRec != 0 && e.xformS == s || e.clipRec != 0 && e.clipS == s || e.backdropRec != 0 && e.backdropS == s {
+			return false
+		}
+		if _, round := radii(ex, 1<<20, 1<<20); round {
+			return false
+		}
+	}
+	var starts [64]float32
+	ka, kb := e.colFragsOf(top, bottom, &starts)
+	if ka < 0 || kb <= ka {
+		return false
+	}
+	e.left, e.right = min(e.left, x), max(e.right, x+w)
+	key := e.list.key
+	e.list.setKey(e.own)
+	lo := e.list.borders()
+	bw := borderWidths(s)
+	var r [4][2]float32
+	fs := e.colFrags.Slice()[cm.f0:cm.f1]
+	for k := ka; k <= kb; k++ {
+		fx := e.colFrac.At(cm.r0 + k)[0]
+		x0, x1 := snap(x+fx), snap(x+w+fx)
+		y0f, y1f := top, bottom
+		if k > ka {
+			y0f = starts[k]
+		}
+		if k < kb {
+			y1f = starts[k] + fs[k].h
+		}
+		y0, y1 := snap(y0f), snap(y1f)
+		c0 := e.list.Cmds.Len()
+		if k == ka {
+			c := e.list.Cmds.At(bg)
+			c.X, c.Y, c.W, c.H = x0, y0, max(x1-x0, 0), max(y1-y0, 0)
+			e.colPins.Push(colPin{c0: int32(bg), c1: int32(bg + 1), k: int32(k)})
+		} else if s.Background>>24 != 0 {
+			e.list.add(CmdRect, x0, y0, max(x1-x0, 0), max(y1-y0, 0), s.Background, 0)
+		}
+		if s.BorderStyle != style.BorderNone {
+			w := bw
+			if k > ka {
+				w[style.Top] = 0
+			}
+			if k < kb {
+				w[style.Bottom] = 0
+			}
+			e.placedBorders(&s.SideStyle, s.BorderRGBA(), x0, y0, x1, y1, w, &r)
+		}
+		e.colPins.Push(colPin{c0: int32(c0), c1: int32(e.list.Cmds.Len()), k: int32(k)})
+	}
+	e.list.after(bg, lo)
+	e.list.setKey(key)
+	return true
+}
+
+// colLine records a line of height h at l.y as a piece of a multi-column
+// container's content.
+func (e *engine) colLine(l *liner, h float32) {
+	if !e.colRec || h <= 0 {
+		return
+	}
+	s := e.styleOf(l.container)
+	o, w := int32(2), int32(2)
+	if s.Ext != 0 {
+		x := s.X(e.mem)
+		o, w = int32(min(x.Orphans, 1<<20)), int32(min(x.Widows, 1<<20))
+	}
+	e.colPiece(colPiece{top: l.y, bottom: l.y + h, base: e.base, para: e.colPara, orphans: o, widows: w})
+}
+
+// colPiece records piece p, starting a column where the boxes pending
+// begin.
+func (e *engine) colPiece(p colPiece) {
+	p.start = min(p.top, e.colPend)
+	p.force = p.force || e.colForce
+	p.avoid = p.avoid || e.colAvoid
+	e.colPend, e.colForce, e.colAvoid = posInf, false, false
+	e.colPieces.Push(p)
+}
+
+// colBlock lays out block-level box n of style s in a multi-column
+// container's flow, its border box from top: a formatting context root
+// (fc), a table or a replaced box as one piece, and other boxes as their
+// pieces, joined as one with break-inside: avoid.
+func (e *engine) colBlock(n dom.Ref, s *style.Style, fc bool, cx, cw, y float32, st *strut, top, floor float32, cleared, separated bool) float32 {
+	var x *style.Ext
+	if s.Ext != 0 {
+		x = s.X(e.mem)
+	}
+	if x != nil {
+		e.colForce = e.colForce || x.BreakBefore == style.BreakColumn
+		e.colAvoid = e.colAvoid || x.BreakBefore == style.BreakAvoid
+	}
+	if s.Float != style.FloatNone || s.Position == style.PosAbsolute || s.Position == style.PosFixed {
+		return e.placeBlock(n, s, cx, cw, y, st, floor, cleared, separated)
+	}
+	if e.isSpanner(n, s) && e.doc.Parent(n) == e.colNode {
+		return e.colSpanner(n, s, y, st)
+	}
+	p0 := e.colPieces.Len()
+	if fc || e.isReplaced(n) || s.Display == style.DisplayTable {
+		if d := e.colBreakShift(); d != 0 {
+			y, top, floor = y+d, top+d, floor+d
+		}
+		sx := e.colShift()
+		e.colRec = false
+		y = e.placeBlock(n, s, cx+sx, cw, y, st, floor, cleared, separated)
+		e.colRec = true
+		if y > top {
+			e.colPiece(colPiece{top: top, bottom: y, para: -1})
+		}
+	} else {
+		avoid := x != nil && x.BreakInside == style.BreakAvoid
+		merge := e.colMerge
+		if avoid && merge < 0 {
+			e.colMerge = p0
+		}
+		y = e.placeBlock(n, s, cx, cw, y, st, floor, cleared, separated)
+		e.colMerge = merge
+		if ps := e.colPieces.Slice()[p0:]; len(ps) > 0 && avoid {
+			p := ps[0]
+			p.top, p.bottom, p.para = p.start, y, -1
+			for i := range ps {
+				p.bottom = max(p.bottom, ps[i].bottom)
+			}
+			e.colPieces.Truncate(p0)
+			e.colPieces.Push(p)
+		}
+	}
+	if x != nil {
+		e.colForce = e.colForce || x.BreakAfter == style.BreakColumn
+		e.colAvoid = e.colAvoid || x.BreakAfter == style.BreakAvoid
+	}
+	return y
+}
+
+// isSpanner reports whether block-level box n of style s spans the columns
+// of the multi-column container it is in, which must be its parent.
+func (e *engine) isSpanner(n dom.Ref, s *style.Style) bool {
+	if s.Ext == 0 || !s.X(e.mem).ColumnSpanAll || e.outOfFlow(s) || s.Float != style.FloatNone || e.inlineLevel(n) {
+		return false
+	}
+	p := e.doc.Parent(n)
+	return p != 0 && e.isElement(p) && e.isMulticol(p, e.styleOf(p))
+}
+
+// colSpanner lays out spanner n of style s across its multi-column
+// container below the columns above it, which end at y without the margins
+// pending in st, and returns the top of the columns below it.
+func (e *engine) colSpanner(n dom.Ref, s *style.Style, y float32, st *strut) float32 {
+	y = max(y, e.floatBottom())
+	e.flushWaiting(y)
+	*st = strut{}
+	var m strut
+	if i := e.colPieces.Len() - 1; i >= e.colBase {
+		if p := e.colPieces.At(i); p.span && p.bottom == y {
+			m.add(p.mb)
+			p.bottom -= p.mb
+			y = p.bottom
+		}
+	}
+	y += e.colBreakShift()
+	rec := e.colRec
+	e.colRec = false
+	bottom := e.resolve(&m, e.placeBlock(n, s, e.colX, e.colW, y, &m, negInf, false, false))
+	e.colRec = rec
+	e.colPend, e.colForce, e.colAvoid = posInf, false, false
+	e.colPieces.Push(colPiece{top: y, bottom: bottom, start: y, mb: s.Margin[style.Bottom], para: -1, span: true})
+	return bottom
+}
+
+// colBaseline sets the last baseline of a multi-column container whose
+// content, laid out as one column from y, is pieces ps in fragments firsts
+// and fs: the lowest of its lines' where their columns put them.
+func (e *engine) colBaseline(ps []colPiece, firsts []int32, fs []colFrag, y float32) {
+	if len(firsts) < 2 {
+		return
+	}
+	base, found := float32(0), false
+	k := 0
+	for i := range ps {
+		for k+1 < len(firsts) && int(firsts[k+1]) <= i {
+			k++
+		}
+		if ps[i].para < 0 || int(firsts[k]) > i {
+			continue
+		}
+		b := ps[i].base + fs[k].top - colStart(ps, firsts[k], &fs[k], y)
+		if !found || b > base {
+			base, found = b, true
+		}
+	}
+	if found {
+		e.base, e.hasBase = base, true
+	}
+}
+
+// colFragsOf finds the fragments that the content from top to bottom is
+// in, as the second layout of a multi-column container's content has
+// recorded it so far: the first and the last, -1 for none, and where they
+// begin in starts.
+func (e *engine) colFragsOf(top, bottom float32, starts *[64]float32) (int, int) {
+	cm := &e.colMap
+	ps := e.colPieces.Slice()[cm.p0:]
+	firsts := e.colFirst.Slice()[cm.f0:cm.f1]
+	fs := e.colFrags.Slice()[cm.f0:cm.f1]
+	ka, kb := -1, -1
+	for k := range min(len(firsts), len(starts)) {
+		if int(firsts[k]) >= len(ps) {
+			break
+		}
+		starts[k] = colStart(ps, firsts[k], &fs[k], cm.y)
+		if starts[k] <= top {
+			ka = k
+		}
+		if starts[k] < bottom {
+			kb = k
+		}
+	}
+	return ka, kb
+}
+
+// colBoxShift is how far right a box from top to bottom is shifted in its
+// column, as colShift shifts a line.
+func (e *engine) colBoxShift(top, bottom float32) float32 {
+	if !e.colMap.on || !e.colRec {
+		return 0
+	}
+	var starts [64]float32
+	_, k := e.colFragsOf(top, (top+bottom)/2, &starts)
+	if k < 0 {
+		return 0
+	}
+	return e.colFrac.At(e.colMap.r0 + k)[0]
+}

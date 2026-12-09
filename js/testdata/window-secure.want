@@ -1,0 +1,270 @@
+Atomics value object w -c
+CSS value object w -c
+Infinity value number - --
+Intl value object w -c
+JSON value object w -c
+Math value object w -c
+NaN value number - --
+Reflect value object w -c
+alert value fn/0/alert w ec
+atob value fn/1/atob w ec
+blur value fn/0/blur w ec
+btoa value fn/1/btoa w ec
+cancelAnimationFrame value fn/1/cancelAnimationFrame w ec
+cancelIdleCallback value fn/1/cancelIdleCallback w ec
+captureEvents value fn/0/captureEvents w ec
+chrome value object w e-
+clearInterval value fn/0/clearInterval w ec
+clearTimeout value fn/0/clearTimeout w ec
+clientInformation get/set ec
+close value fn/0/close w ec
+closed get ec
+confirm value fn/0/confirm w ec
+console value object w -c
+createImageBitmap value fn/1/createImageBitmap w ec
+credentialless get ec
+crossOriginIsolated get ec
+crypto get ec
+customElements get ec
+decodeURI value fn/1/decodeURI w -c
+decodeURIComponent value fn/1/decodeURIComponent w -c
+devicePixelRatio get/set ec
+document get e-
+encodeURI value fn/1/encodeURI w -c
+encodeURIComponent value fn/1/encodeURIComponent w -c
+escape value fn/1/escape w -c
+eval value fn/1/eval w -c
+event get/set ec
+external get/set ec
+fetch value fn/1/fetch w ec
+find value fn/0/find w ec
+focus value fn/0/focus w ec
+frameElement get ec
+frames get/set ec
+getComputedStyle value fn/1/getComputedStyle w ec
+getSelection value fn/0/getSelection w ec
+globalThis value object w -c
+history get ec
+innerHeight get/set ec
+innerWidth get/set ec
+isFinite value fn/1/isFinite w -c
+isNaN value fn/1/isNaN w -c
+isSecureContext get ec
+length get/set ec
+localStorage get ec
+location get/set e-
+locationbar get/set ec
+matchMedia value fn/1/matchMedia w ec
+menubar get/set ec
+moveBy value fn/2/moveBy w ec
+moveTo value fn/2/moveTo w ec
+name get/set ec
+navigator get ec
+offscreenBuffering get/set -c
+onabort get/set ec
+onafterprint get/set ec
+onanimationend get/set ec
+onanimationiteration get/set ec
+onanimationstart get/set ec
+onappinstalled get/set ec
+onauxclick get/set ec
+onbeforeinput get/set ec
+onbeforeinstallprompt get/set ec
+onbeforematch get/set ec
+onbeforeprint get/set ec
+onbeforetoggle get/set ec
+onbeforeunload get/set ec
+onbeforexrselect get/set ec
+onblur get/set ec
+oncancel get/set ec
+oncanplay get/set ec
+oncanplaythrough get/set ec
+onchange get/set ec
+onclick get/set ec
+onclose get/set ec
+oncommand get/set ec
+oncontentvisibilityautostatechange get/set ec
+oncontextlost get/set ec
+oncontextmenu get/set ec
+oncontextrestored get/set ec
+oncuechange get/set ec
+ondblclick get/set ec
+ondevicemotion get/set ec
+ondeviceorientation get/set ec
+ondeviceorientationabsolute get/set ec
+ondrag get/set ec
+ondragend get/set ec
+ondragenter get/set ec
+ondragleave get/set ec
+ondragover get/set ec
+ondragstart get/set ec
+ondrop get/set ec
+ondurationchange get/set ec
+onemptied get/set ec
+onended get/set ec
+onerror get/set ec
+onfocus get/set ec
+onformdata get/set ec
+ongamepadconnected get/set ec
+ongamepaddisconnected get/set ec
+ongotpointercapture get/set ec
+onhashchange get/set ec
+oninput get/set ec
+oninvalid get/set ec
+onkeydown get/set ec
+onkeypress get/set ec
+onkeyup get/set ec
+onlanguagechange get/set ec
+onload get/set ec
+onloadeddata get/set ec
+onloadedmetadata get/set ec
+onloadstart get/set ec
+onlostpointercapture get/set ec
+onmessage get/set ec
+onmessageerror get/set ec
+onmousedown get/set ec
+onmouseenter get/set ec
+onmouseleave get/set ec
+onmousemove get/set ec
+onmouseout get/set ec
+onmouseover get/set ec
+onmouseup get/set ec
+onmousewheel get/set ec
+onoffline get/set ec
+ononline get/set ec
+onpagehide get/set ec
+onpagereveal get/set ec
+onpageshow get/set ec
+onpageswap get/set ec
+onpause get/set ec
+onplay get/set ec
+onplaying get/set ec
+onpointercancel get/set ec
+onpointerdown get/set ec
+onpointerenter get/set ec
+onpointerleave get/set ec
+onpointermove get/set ec
+onpointerout get/set ec
+onpointerover get/set ec
+onpointerrawupdate get/set ec
+onpointerup get/set ec
+onpopstate get/set ec
+onprogress get/set ec
+onratechange get/set ec
+onrejectionhandled get/set ec
+onreset get/set ec
+onresize get/set ec
+onscroll get/set ec
+onscrollend get/set ec
+onscrollsnapchange get/set ec
+onscrollsnapchanging get/set ec
+onsearch get/set ec
+onsecuritypolicyviolation get/set ec
+onseeked get/set ec
+onseeking get/set ec
+onselect get/set ec
+onselectionchange get/set ec
+onselectstart get/set ec
+onslotchange get/set ec
+onstalled get/set ec
+onstorage get/set ec
+onsubmit get/set ec
+onsuspend get/set ec
+ontimeupdate get/set ec
+ontoggle get/set ec
+ontransitioncancel get/set ec
+ontransitionend get/set ec
+ontransitionrun get/set ec
+ontransitionstart get/set ec
+onunhandledrejection get/set ec
+onunload get/set ec
+onvolumechange get/set ec
+onwaiting get/set ec
+onwebkitanimationend get/set ec
+onwebkitanimationiteration get/set ec
+onwebkitanimationstart get/set ec
+onwebkittransitionend get/set ec
+onwheel get/set ec
+open value fn/0/open w ec
+opener get/set ec
+origin get/set ec
+originAgentCluster get ec
+outerHeight get/set ec
+outerWidth get/set ec
+pageXOffset get/set ec
+pageYOffset get/set ec
+parent get/set ec
+parseFloat value fn/1/parseFloat w -c
+parseInt value fn/2/parseInt w -c
+performance get/set ec
+personalbar get/set ec
+postMessage value fn/1/postMessage w ec
+print value fn/0/print w ec
+prompt value fn/0/prompt w ec
+queueMicrotask value fn/1/queueMicrotask w ec
+releaseEvents value fn/0/releaseEvents w ec
+reportError value fn/1/reportError w ec
+requestAnimationFrame value fn/1/requestAnimationFrame w ec
+requestIdleCallback value fn/1/requestIdleCallback w ec
+resizeBy value fn/2/resizeBy w ec
+resizeTo value fn/2/resizeTo w ec
+screen get/set ec
+screenLeft get/set ec
+screenTop get/set ec
+screenX get/set ec
+screenY get/set ec
+scroll value fn/0/scroll w ec
+scrollBy value fn/0/scrollBy w ec
+scrollTo value fn/0/scrollTo w ec
+scrollX get/set ec
+scrollY get/set ec
+scrollbars get/set ec
+self get/set ec
+sessionStorage get ec
+setInterval value fn/1/setInterval w ec
+setTimeout value fn/1/setTimeout w ec
+status get/set ec
+statusbar get/set ec
+stop value fn/0/stop w ec
+structuredClone value fn/1/structuredClone w ec
+styleMedia get ec
+toolbar get/set ec
+top get e-
+undefined value undefined - --
+unescape value fn/1/unescape w -c
+visualViewport get/set ec
+webkitCancelAnimationFrame value fn/1/webkitCancelAnimationFrame w ec
+webkitRequestAnimationFrame value fn/1/webkitRequestAnimationFrame w ec
+window get e-
+handlers HTMLElement onabort,onanimationend,onanimationiteration,onanimationstart,onauxclick,onbeforeinput,onbeforematch,onbeforetoggle,onbeforexrselect,onblur,oncancel,oncanplay,oncanplaythrough,onchange,onclick,onclose,oncommand,oncontentvisibilityautostatechange,oncontextlost,oncontextmenu,oncontextrestored,oncopy,oncuechange,oncut,ondblclick,ondrag,ondragend,ondragenter,ondragleave,ondragover,ondragstart,ondrop,ondurationchange,onemptied,onended,onerror,onfocus,onformdata,ongotpointercapture,oninput,oninvalid,onkeydown,onkeypress,onkeyup,onload,onloadeddata,onloadedmetadata,onloadstart,onlostpointercapture,onmousedown,onmouseenter,onmouseleave,onmousemove,onmouseout,onmouseover,onmouseup,onmousewheel,onpaste,onpause,onplay,onplaying,onpointercancel,onpointerdown,onpointerenter,onpointerleave,onpointermove,onpointerout,onpointerover,onpointerrawupdate,onpointerup,onprogress,onratechange,onreset,onresize,onscroll,onscrollend,onscrollsnapchange,onscrollsnapchanging,onsecuritypolicyviolation,onseeked,onseeking,onselect,onselectionchange,onselectstart,onslotchange,onstalled,onsubmit,onsuspend,ontimeupdate,ontoggle,ontransitioncancel,ontransitionend,ontransitionrun,ontransitionstart,onvolumechange,onwaiting,onwebkitanimationend,onwebkitanimationiteration,onwebkitanimationstart,onwebkittransitionend,onwheel
+handlers SVGElement onabort,onanimationend,onanimationiteration,onanimationstart,onauxclick,onbeforeinput,onbeforematch,onbeforetoggle,onbeforexrselect,onblur,oncancel,oncanplay,oncanplaythrough,onchange,onclick,onclose,oncommand,oncontentvisibilityautostatechange,oncontextlost,oncontextmenu,oncontextrestored,oncopy,oncuechange,oncut,ondblclick,ondrag,ondragend,ondragenter,ondragleave,ondragover,ondragstart,ondrop,ondurationchange,onemptied,onended,onerror,onfocus,onformdata,ongotpointercapture,oninput,oninvalid,onkeydown,onkeypress,onkeyup,onload,onloadeddata,onloadedmetadata,onloadstart,onlostpointercapture,onmousedown,onmouseenter,onmouseleave,onmousemove,onmouseout,onmouseover,onmouseup,onmousewheel,onpaste,onpause,onplay,onplaying,onpointercancel,onpointerdown,onpointerenter,onpointerleave,onpointermove,onpointerout,onpointerover,onpointerrawupdate,onpointerup,onprogress,onratechange,onreset,onresize,onscroll,onscrollend,onscrollsnapchange,onscrollsnapchanging,onsecuritypolicyviolation,onseeked,onseeking,onselect,onselectionchange,onselectstart,onslotchange,onstalled,onsubmit,onsuspend,ontimeupdate,ontoggle,ontransitioncancel,ontransitionend,ontransitionrun,ontransitionstart,onvolumechange,onwaiting,onwebkitanimationend,onwebkitanimationiteration,onwebkitanimationstart,onwebkittransitionend,onwheel
+handlers Document onabort,onanimationend,onanimationiteration,onanimationstart,onauxclick,onbeforecopy,onbeforecut,onbeforeinput,onbeforematch,onbeforepaste,onbeforetoggle,onbeforexrselect,onblur,oncancel,oncanplay,oncanplaythrough,onchange,onclick,onclose,oncommand,oncontentvisibilityautostatechange,oncontextlost,oncontextmenu,oncontextrestored,oncopy,oncuechange,oncut,ondblclick,ondrag,ondragend,ondragenter,ondragleave,ondragover,ondragstart,ondrop,ondurationchange,onemptied,onended,onerror,onfocus,onformdata,onfreeze,onfullscreenchange,onfullscreenerror,ongotpointercapture,oninput,oninvalid,onkeydown,onkeypress,onkeyup,onload,onloadeddata,onloadedmetadata,onloadstart,onlostpointercapture,onmousedown,onmouseenter,onmouseleave,onmousemove,onmouseout,onmouseover,onmouseup,onmousewheel,onpaste,onpause,onplay,onplaying,onpointercancel,onpointerdown,onpointerenter,onpointerleave,onpointerlockchange,onpointerlockerror,onpointermove,onpointerout,onpointerover,onpointerrawupdate,onpointerup,onprerenderingchange,onprogress,onratechange,onreadystatechange,onreset,onresize,onresume,onscroll,onscrollend,onscrollsnapchange,onscrollsnapchanging,onsearch,onsecuritypolicyviolation,onseeked,onseeking,onselect,onselectionchange,onselectstart,onslotchange,onstalled,onsubmit,onsuspend,ontimeupdate,ontoggle,ontransitioncancel,ontransitionend,ontransitionrun,ontransitionstart,onvisibilitychange,onvolumechange,onwaiting,onwebkitanimationend,onwebkitanimationiteration,onwebkitanimationstart,onwebkitfullscreenchange,onwebkitfullscreenerror,onwebkittransitionend,onwheel
+handlers HTMLBodyElement onafterprint,onbeforeprint,onbeforeunload,onblur,onerror,onfocus,ongamepadconnected,ongamepaddisconnected,onhashchange,onlanguagechange,onload,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onresize,onscroll,onstorage,onunhandledrejection,onunload
+handlers EventTarget 
+values  true true false false true false 0 undefined true
+bars [object BarProp] true true, [object BarProp] true true, [object BarProp] true true, [object BarProp] true true, [object BarProp] true true, [object BarProp] true true
+external [object External] AddSearchProvider,IsSearchProviderInstalled,constructor undefined undefined TypeError: Failed to construct 'External': Illegal constructor
+styleMedia [object StyleMedia] screen true false false type,matchMedium undefined
+visualViewport [object VisualViewport] 0 0 0 0 1 true true constructor,height,offsetLeft,offsetTop,onresize,onscroll,onscrollend,pageLeft,pageTop,scale,width true TypeError: Failed to construct 'VisualViewport': Illegal constructor
+operations TypeError: Failed to execute 'moveTo' on 'Window': 2 arguments required, but only 1 present. | TypeError: Failed to execute 'moveBy' on 'Window': 2 arguments required, but only 1 present. | TypeError: Failed to execute 'resizeTo' on 'Window': 2 arguments required, but only 1 present. | TypeError: Failed to execute 'resizeBy' on 'Window': 2 arguments required, but only 1 present.
+operations function/0 function/0 function/0 undefined undefined true undefined
+find false true false false needle false
+open true null function
+NodeFilter function false 0 NodeFilter 1 3 16 TypeError: Illegal constructor
+alert 0 0 0 1 1 clearTimeout clearInterval 0 cancelIdleCallback 0 1
+body true true undefined function true true true
+body null window.focused = 1
+event true click
+event in shadow undefined
+event at host true
+event true click
+event after undefined
+set self 7 value number w ec
+set innerWidth 7 value number w ec
+set name 7 get/set ec
+set status 7 get/set ec
+set origin 7 value number w ec
+set visualViewport 7 value number w ec
+set external 7 value number w ec
+set devicePixelRatio 7 value number w ec
+set document TypeError: Cannot set property document of #<Window> which has only a getter false TypeError: Cannot delete property 'window' of #<Window> object

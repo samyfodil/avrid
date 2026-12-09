@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>sandboxstorage</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+addEventListener('message', e => {
+	if (Array.isArray(e.data)) out.push(e.data.join(' '));
+	if (e.data[0] === 'origin') { out.push('message origin ' + e.origin); f.contentWindow.postMessage('to star', '*'); f.contentWindow.postMessage('to self', location.origin); try { f.contentWindow.postMessage('to null', 'null'); } catch (e) { out.push('to null threw ' + e.name + ': ' + e.message); } }
+});
+</script>
+<iframe id=f sandbox="allow-scripts" src="sandboxstorage-child.html"></iframe>

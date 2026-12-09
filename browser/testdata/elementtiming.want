@@ -1,0 +1,18 @@
+image-paint bg bg DIV#bg /i/bg.png?delay=300 nat 250x180 rect 300,300,250,180 r l true true 0 element
+image-paint far far IMG#far /i/small.png nat 20x15 rect 0,0,0,0 r l true true 0 element
+image-paint part part IMG#part /i/small.png nat 20x15 rect 0,0,0,0 r l true true 0 element
+image-paint photo photo IMG#photo /i/photo.png?delay=200 nat 200x150 rect 300,60,200,150 r l true true 0 element
+image-paint solid solid IMG#solid /i/solid.png nat 240x160 rect 0,300,120,80 r l true true 0 element
+image-paint up up IMG#up /i/small.png nat 20x15 rect 0,400,80,60 r l true true 0 element
+text-paint  - DIV - nat 0x0 rect 0,80,40,20 r l0 true true 0 element
+text-paint after after DIV#after - nat 0x0 rect 0,120,80,20 r l0 true true 0 element
+text-paint below below DIV#below - nat 0x0 rect 0,0,0,0 r l0 true true 0 element
+text-paint clipped clipped DIV#clipped - nat 0x0 rect 0,0,0,0 r l0 true true 0 element
+text-paint cut cut DIV#cut - nat 0x0 rect 200,500,30,10 r l0 true true 0 element
+text-paint nested - P - nat 0x0 rect 0,40,80,20 r l0 true true 0 element
+text-paint scaled scaled DIV#scaled - nat 0x0 rect 600,180,80,40 r l0 true true 0 element
+text-paint title t DIV#t - nat 0x0 rect 0,0,80,20 r l0 true true 0 element
+keys name,entryType,startTime,duration,renderTime,loadTime,intersectionRect,identifier,naturalWidth,naturalHeight,id,url
+rect true true
+timeline 0 [object PerformanceElementTiming]
+supported true

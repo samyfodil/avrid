@@ -1,0 +1,114 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>mediadevices</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const tryit = (label, f) => { try { log(label, f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const tryasync = async (label, f) => { try { log(label, await f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const own = C => Object.getOwnPropertyNames(C.prototype).join();
+(async () => {
+for (const C of ['MediaKeySystemAccess', 'MediaKeys', 'MediaKeySession', 'MediaKeyStatusMap', 'MediaKeyMessageEvent', 'MediaEncryptedEvent', 'MediaDevices', 'MediaStream', 'MediaStreamTrack', 'MediaDeviceInfo', 'InputDeviceInfo', 'MediaStreamTrackEvent', 'MediaStreamEvent', 'BlobEvent', 'OverconstrainedError'])
+	log(C, typeof window[C], typeof window[C] === 'function' ? [window[C].length, Object.getPrototypeOf(window[C]).name, own(window[C])].join(' | ') : '');
+log('media el', ['mediaKeys', 'setMediaKeys', 'onencrypted', 'onwaitingforkey', 'srcObject', 'setSinkId', 'sinkId'].map(k => k + ':' + (k in HTMLMediaElement.prototype)).join());
+const cfgs = { empty: [{}], keyids: [{ initDataTypes: ['keyids'] }], cenc: [{ initDataTypes: ['cenc'] }], webm: [{ initDataTypes: ['webm'] }], bogusinit: [{ initDataTypes: ['bogus'] }],
+	bogusvideo: [{ videoCapabilities: [{ contentType: 'video/bogus; codecs="x"' }] }],
+	persistent: [{ persistentState: 'required' }], temp: [{ sessionTypes: ['temporary'] }], plicense: [{ sessionTypes: ['persistent-license'] }],
+	distinct: [{ distinctiveIdentifier: 'required' }], label: [{ label: 'L', initDataTypes: ['keyids'] }], two: [{ videoCapabilities: [{ contentType: 'video/bogus' }] }, { label: 'second' }] };
+for (const [k, c] of Object.entries(cfgs))
+	await tryasync('clearkey ' + k, async () => { const a = await navigator.requestMediaKeySystemAccess('org.w3.clearkey', c); return [String(a), a.keySystem, JSON.stringify(a.getConfiguration())].join(' | '); });
+for (const ks of ['com.widevine.alpha', 'org.w3.clearkey.x', 'ORG.W3.CLEARKEY', 'org.w3', 'x'])
+	await tryasync('system ' + ks, async () => String(await navigator.requestMediaKeySystemAccess(ks, [{}])));
+await tryasync('no args', () => navigator.requestMediaKeySystemAccess());
+await tryasync('one arg', () => navigator.requestMediaKeySystemAccess('org.w3.clearkey'));
+await tryasync('not seq', () => navigator.requestMediaKeySystemAccess('org.w3.clearkey', 5));
+await tryasync('bad requirement', () => navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{ distinctiveIdentifier: 'x' }]));
+await tryasync('bad cap', () => navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{ videoCapabilities: [{}] }]));
+await tryasync('flow', () => navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{ initDataTypes: ['keyids'] }]));
+await tryasync('empty system and list', () => navigator.requestMediaKeySystemAccess('', []));
+log('shells', ...['MediaKeys', 'MediaKeySession', 'MediaKeyStatusMap', 'MediaStreamTrack', 'MediaDeviceInfo'].map(n => { try { return Object.getOwnPropertyDescriptor(window[n].prototype, Object.getOwnPropertyNames(window[n].prototype)[0]).get.call({}); } catch (e) { return n + ':' + e.message; } }));
+await tryasync('shell promise', () => MediaKeys.prototype.setServerCertificate.call({}, new ArrayBuffer(1)));
+log('status iterator', MediaKeyStatusMap.prototype[Symbol.iterator] === MediaKeyStatusMap.prototype.entries, MediaKeySession.prototype.generateRequest.length, MediaKeys.prototype.createSession.length);
+await tryasync('gum video', () => navigator.mediaDevices.getUserMedia({ video: true }));
+await tryasync('gum video constraints', () => navigator.mediaDevices.getUserMedia({ video: { width: 'x' } }));
+log('legacy video', await new Promise(r => { navigator.webkitGetUserMedia({ video: true }, () => r('ok'), e => r('error ' + e.name + ': ' + e.message)); }));
+tryit('legacy not function', () => navigator.getUserMedia({ video: true }, 5, () => {}));
+log('constraints', JSON.stringify(navigator.mediaDevices.getSupportedConstraints()), navigator.mediaDevices.getSupportedConstraints() === navigator.mediaDevices.getSupportedConstraints());
+log('md proto', Object.getOwnPropertyNames(MediaDevices.prototype).join(), Object.getPrototypeOf(MediaDevices.prototype) === EventTarget.prototype);
+log('stream proto', Object.getOwnPropertyNames(MediaStream.prototype).join());
+log('media proto', Object.getOwnPropertyNames(HTMLMediaElement.prototype).filter(n => !['textTracks', 'addTextTrack', 'captureStream', 'remote'].includes(n)).join(' '));
+log('navigator', Object.getOwnPropertyNames(Navigator.prototype).filter(n => ['clipboard', 'mediaDevices', 'deviceMemory', 'userAgentData', 'mediaCapabilities', 'mediaSession', 'permissions', 'gpu', 'getUserMedia', 'requestMediaKeySystemAccess', 'webkitGetUserMedia', 'constructor'].includes(n)).join(' '));
+log('lengths', ...['getUserMedia', 'getDisplayMedia', 'enumerateDevices', 'setCaptureHandleConfig'].map(k => MediaDevices.prototype[k].length), MediaStream.length, OverconstrainedError.length, navigator.requestMediaKeySystemAccess.length);
+{ const v = document.createElement('video');
+tryit('srcObject obj', () => { v.srcObject = {}; return v.srcObject; });
+tryit('srcObject undefined', () => { v.srcObject = undefined; return v.srcObject; });
+tryit('srcObject stream', () => { const s = new MediaStream(); v.srcObject = s; return v.srcObject === s; });
+tryit('srcObject blob', () => { v.srcObject = new Blob(['x']); });
+tryit('preservesPitch', () => { const a = v.preservesPitch; v.preservesPitch = 0; return [a, v.preservesPitch, v.webkitAudioDecodedByteCount, v.webkitVideoDecodedByteCount].join(); }); }
+tryit('legacy no args', () => navigator.getUserMedia());
+tryit('legacy one', () => navigator.getUserMedia({}));
+tryit('legacy two', () => navigator.getUserMedia({}, () => {}));
+log('legacy empty', await new Promise(r => { try { navigator.getUserMedia({}, () => r('ok'), e => r('error ' + e.name + ': ' + e.message)); } catch (e) { r('threw ' + e.name + ': ' + e.message); } setTimeout(() => r('pending'), 1500); }));
+log('legacy same', navigator.getUserMedia === navigator.webkitGetUserMedia, navigator.getUserMedia.length, navigator.webkitGetUserMedia.name);
+const v = document.createElement('video');
+log('el', v.mediaKeys, v.sinkId, v.srcObject, HTMLMediaElement.prototype.setMediaKeys.length, HTMLMediaElement.prototype.setSinkId.length);
+await tryasync('setMediaKeys null', () => v.setMediaKeys(null));
+await tryasync('setMediaKeys obj', () => v.setMediaKeys({}));
+await tryasync('setMediaKeys none', () => v.setMediaKeys());
+await tryasync('setSinkId empty', () => v.setSinkId(''));
+await tryasync('setSinkId bogus', () => v.setSinkId('bogus'));
+await tryasync('setSinkId none', () => v.setSinkId());
+log('sinkId after', v.sinkId);
+tryit('kme no args', () => new MediaKeyMessageEvent());
+tryit('kme one', () => new MediaKeyMessageEvent('message'));
+tryit('kme empty', () => new MediaKeyMessageEvent('message', {}));
+tryit('kme no type', () => new MediaKeyMessageEvent('message', { message: new ArrayBuffer(2) }));
+tryit('kme bad type', () => new MediaKeyMessageEvent('message', { message: new ArrayBuffer(2), messageType: 'x' }));
+tryit('kme bad message', () => new MediaKeyMessageEvent('message', { message: 5, messageType: 'license-request' }));
+tryit('kme view', () => new MediaKeyMessageEvent('message', { message: new Uint8Array(2), messageType: 'license-request' }));
+tryit('kme ok', () => { const b = new ArrayBuffer(3); const e = new MediaKeyMessageEvent('message', { message: b, messageType: 'license-renewal', bubbles: true }); return [e.type, e.messageType, e.message === b, e.message.byteLength, e.bubbles, String(e)].join(); });
+tryit('kme types', () => ['license-request', 'license-renewal', 'license-release', 'individualization-request'].map(t => new MediaKeyMessageEvent('m', { message: new ArrayBuffer(0), messageType: t }).messageType).join());
+tryit('enc none', () => { const e = new MediaEncryptedEvent('encrypted'); return [e.initDataType, e.initData, String(e)].join(); });
+tryit('enc no args', () => new MediaEncryptedEvent());
+tryit('enc init', () => { const b = new ArrayBuffer(4); const e = new MediaEncryptedEvent('encrypted', { initDataType: 5, initData: b }); return [e.initDataType, e.initData === b, e.initData === e.initData].join(); });
+tryit('enc bad data', () => new MediaEncryptedEvent('encrypted', { initData: 5 }));
+tryit('enc null data', () => new MediaEncryptedEvent('encrypted', { initData: null }).initData);
+const s = new MediaStream();
+log('stream', String(s), /^[0-9a-f-]{36}$/.test(s.id), s.active, s.getTracks().length, s.getAudioTracks().length, s.getTrackById('x'), s.onaddtrack, s.onactive);
+const s2 = new MediaStream(s), s3 = s.clone();
+log('stream copies', s2.id !== s.id, s3.id !== s.id, s3 instanceof MediaStream);
+tryit('stream bad', () => new MediaStream(5));
+tryit('stream bad seq', () => new MediaStream([5]));
+tryit('stream null', () => new MediaStream(null));
+tryit('addTrack', () => s.addTrack());
+tryit('addTrack bad', () => s.addTrack({}));
+tryit('removeTrack bad', () => s.removeTrack(5));
+tryit('getTrackById none', () => s.getTrackById());
+tryit('new track', () => new MediaStreamTrack());
+tryit('new device info', () => new MediaDeviceInfo());
+tryit('new devices', () => new MediaDevices());
+tryit('tev no args', () => new MediaStreamTrackEvent());
+tryit('tev one', () => new MediaStreamTrackEvent('addtrack'));
+tryit('tev empty', () => new MediaStreamTrackEvent('addtrack', {}));
+tryit('tev bad', () => new MediaStreamTrackEvent('addtrack', { track: {} }));
+tryit('sev', () => { const e = new MediaStreamEvent('x'); return [e.stream, String(e)].join(); });
+tryit('sev stream', () => new MediaStreamEvent('x', { stream: s }).stream === s);
+tryit('sev bad', () => new MediaStreamEvent('x', { stream: 5 }));
+tryit('oce', () => { const e = new OverconstrainedError('width', 'too wide'); return [e.name, e.message, e.constraint, e.code, e instanceof DOMException, String(e)].join(); });
+tryit('oce one', () => { const e = new OverconstrainedError('width'); return [e.name, e.message, e.constraint].join('|'); });
+tryit('oce none', () => new OverconstrainedError());
+log('devices same', navigator.mediaDevices === navigator.mediaDevices, String(navigator.mediaDevices), navigator.mediaDevices.ondevicechange);
+tryit('capture handle', () => navigator.mediaDevices.setCaptureHandleConfig());
+tryit('capture handle empty', () => navigator.mediaDevices.setCaptureHandleConfig({}));
+tryit('capture handle origins', () => navigator.mediaDevices.setCaptureHandleConfig({ permittedOrigins: ['x'] }));
+tryit('capture handle long', () => navigator.mediaDevices.setCaptureHandleConfig({ handle: 'x'.repeat(1025) }));
+tryit('capture handle star', () => navigator.mediaDevices.setCaptureHandleConfig({ permittedOrigins: ['*', 'https://a.test'] }));
+tryit('capture handle ok', () => navigator.mediaDevices.setCaptureHandleConfig({ handle: 'h', exposeOrigin: true, permittedOrigins: ['https://a.test'] }));
+await tryasync('gum audio 5', async () => race(navigator.mediaDevices.getUserMedia({ audio: 0, video: '' })));
+await tryasync('gum bad constraint', async () => race(navigator.mediaDevices.getUserMedia({ video: { width: 'x' } })));
+await tryasync('gum not object', async () => race(navigator.mediaDevices.getUserMedia(5)));
+const w = new Worker(URL.createObjectURL(new Blob([`postMessage([typeof MediaStream, typeof MediaStreamTrack, typeof MediaKeys, typeof MediaDevices, typeof MediaEncryptedEvent, typeof MediaStreamTrackEvent, typeof OverconstrainedError, typeof navigator.mediaDevices].join())`])));
+log('worker', await new Promise(r => w.onmessage = e => r(e.data)));
+})().catch(e => log('fatal', e.name, e.message));
+</script>

@@ -1,0 +1,79 @@
+# Status
+
+avrid browses real sites. Google Search and YouTube are the sites used most to find what is
+missing; each gap found there is fixed in the platform and tested against Chrome 143 with a page
+of its own.
+
+## What works
+
+- **HTML.** The whole parsing algorithm, with `document.write` and parser-pausing scripts, every
+  encoding of the Encoding Standard, declarative shadow roots, and customizable `select`. All
+  html5lib tree-construction and tokenizer cases pass ([html-parity.md](html-parity.md)).
+- **CSS.** The cascade with layers, `@scope`, container and media queries,
+  `@supports`, custom properties and `@property`, Selectors Level 4 with `:has()`, and the
+  CSSOM. 1809 of the 1939 web-platform-tests reftests that avrid runs pass
+  ([css-parity.md](css-parity.md)).
+- **Layout.** Block and inline formatting, floats, flex, grid with subgrid, tables, multi-column,
+  positioned and sticky boxes, ruby, bidirectional text, writing modes, MathML and SVG, scrolling,
+  transforms with perspective, filters, masks and clip paths.
+- **Text.** TrueType, CFF and CFF2 fonts, WOFF and WOFF2, variable fonts, OpenType shaping,
+  hinting and rasterization as Chrome does them, Chrome on Linux's default and fallback fonts,
+  and the CSS Font Loading API.
+- **Images.** PNG, JPEG, GIF and WebP decoded byte for byte as Chrome decodes them, and SVG
+  images.
+- **Scripts.** The DOM, events and input, custom elements and shadow DOM, ES modules with import
+  maps and JSON modules, dedicated workers and messaging, `fetch`, XHR and streams, WebSockets
+  and EventSource, IndexedDB, the Cache API, the origin private file system, Web Locks, the
+  Cookie Store API, canvas 2D, WebGL, WebGPU, WebAssembly, Web Animations, the navigation API,
+  Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
+  contentful paint, element, layout shift, event and long animation frame entries).
+- **Browser.** Navigation and session history, Chrome's request headers with Fetch Metadata and
+  User-Agent Client Hints, cookies as Chrome keeps them, the preload scanner, native windows on
+  Linux (X11 and Wayland), macOS and Windows, and GPU compositing.
+
+## Known gaps
+
+### Platform APIs
+
+Not implemented yet: form-associated custom elements (`ElementInternals`), `CloseWatcher`, XPath
+(`document.evaluate`), `URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed
+interfaces (`SVGLength` and the animated values), `WebSocketStream`, service workers, shared
+workers, Media Source Extensions and media playback, Web Audio, WebRTC and the Payment Request
+API.
+
+### Loading
+
+- Web fonts load as the text that needs them is first laid out, before the first paint. There is
+  no `font-display` block or swap period: text never paints in a fallback font while its font is
+  on its way.
+- The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
+  yet load fully in the background.
+- CORS preflight requests are not sent.
+- Resource timing has no entries yet for preloads and the favicon, and long animation frame
+  entries have no `resolve-promise` script entries.
+
+### Rendering
+
+- Hover and active changes restyle the whole page, where Chrome restyles only the
+  elements their selectors can reach.
+- CSS nesting: nested style rules are skipped.
+- `mix-blend-mode` is not applied, nor the CSS `zoom` property.
+- Animated GIF, APNG and WebP images show their first frame.
+- Processing instructions are parsed as bogus comments, as the html5lib suite has them
+  ([html-parity.md](html-parity.md)).
+- The WPT reftest runner renders tests without running their scripts; 74 of its 130 failures are
+  tests that change the page from script.
+
+### Memory and speed
+
+A script-heavy page's memory is well above Chrome's renderer and GPU processes together for the
+same page, most of it the JavaScript heap and what lives as long as the page does. Allocation is
+being cut where it is measured.
+
+### Tests
+
+`TestSandboxStorage` (`js`) and `TestCookieStore` (`browser`) occasionally fail on a heavily
+loaded machine and pass when run again. So does `TestLCP` (`browser`): the browser's tests run
+the runtime's clock 16 ms a step but no slower than real time, so on a loaded machine a page's
+timer can come due before the frame painted ahead of it is shown. A clock that only the tests move
+would fix it.

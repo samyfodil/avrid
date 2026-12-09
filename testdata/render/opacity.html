@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<title>Opacity</title>
+<body>
+<div style="opacity: 0.5; background: #c00; color: white; padding: 6px; width: 300px">opacity 0.5 on a red block with white text</div>
+<div style="position: relative; height: 90px; margin-top: 8px">
+<div style="position: absolute; left: 0; top: 0; width: 120px; height: 80px; background: #36c"></div>
+<div style="position: absolute; left: 60px; top: 20px; width: 120px; height: 60px; opacity: 0.6">
+<div style="height: 30px; background: #f90"></div>
+<div style="height: 30px; margin: -15px 0 0 30px; background: #0c3"></div>
+</div>
+<div style="position: absolute; left: 220px; top: 0; width: 120px; height: 80px; background: #36c"></div>
+<div style="position: absolute; left: 280px; top: 20px; width: 120px; height: 60px">
+<div style="height: 30px; background: rgba(255, 153, 0, 0.6)"></div>
+<div style="height: 30px; margin: -15px 0 0 30px; background: rgba(0, 204, 51, 0.6)"></div>
+</div>
+</div>
+<p>Group opacity composites the group as a whole: on the left the two children don't show through each other, on the right each one is translucent on its own.</p>
+<div style="opacity: 0.5; padding: 6px; border: 4px solid black; width: 300px">outer 0.5 <span style="opacity: 0.5; display: inline-block; background: #00f; color: white; padding: 2px">nested 0.5</span> text</div>
+<div style="opacity: 0; height: 20px; background: red">invisible</div>
+<p>Opacity 0 above takes space and paints nothing. <img src="img/alpha.png" style="opacity: 0.4; vertical-align: middle" alt=""> an image at 0.4.</p>
+</body>

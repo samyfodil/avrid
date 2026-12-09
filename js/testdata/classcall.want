@@ -1,0 +1,61 @@
+Event: TypeError: Failed to construct 'Event': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+CustomEvent: TypeError: Failed to construct 'CustomEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+EventTarget: TypeError: Failed to construct 'EventTarget': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+URL: TypeError: Failed to construct 'URL': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Blob: TypeError: Failed to construct 'Blob': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+TextEncoder: TypeError: Failed to construct 'TextEncoder': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+MutationObserver: TypeError: Failed to construct 'MutationObserver': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+DOMParser: TypeError: Failed to construct 'DOMParser': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+XMLHttpRequest: TypeError: Failed to construct 'XMLHttpRequest': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Headers: TypeError: Failed to construct 'Headers': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+AbortController: TypeError: Failed to construct 'AbortController': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+CSSStyleSheet: TypeError: Failed to construct 'CSSStyleSheet': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+IntersectionObserver: TypeError: Failed to construct 'IntersectionObserver': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+ResizeObserver: TypeError: Failed to construct 'ResizeObserver': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+FormData: TypeError: Failed to construct 'FormData': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+URLSearchParams: TypeError: Failed to construct 'URLSearchParams': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+DOMRect: TypeError: Failed to construct 'DOMRect': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+MessageChannel: TypeError: Failed to construct 'MessageChannel': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Path2D: TypeError: Failed to construct 'Path2D': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+ImageData: TypeError: Failed to construct 'ImageData': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+DOMMatrix: TypeError: Failed to construct 'DOMMatrix': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Text: TypeError: Failed to construct 'Text': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Comment: TypeError: Failed to construct 'Comment': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Range: TypeError: Failed to construct 'Range': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+StaticRange: TypeError: Failed to construct 'StaticRange': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Document: TypeError: Failed to construct 'Document': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+DocumentFragment: TypeError: Failed to construct 'DocumentFragment': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+HTMLElement: TypeError: Failed to construct 'HTMLElement': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+HTMLDivElement: TypeError: Failed to construct 'HTMLDivElement': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+HTMLImageElement: TypeError: Failed to construct 'HTMLImageElement': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+HTMLAudioElement: TypeError: Failed to construct 'HTMLAudioElement': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Image: TypeError: Failed to construct 'Image': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Option: TypeError: Failed to construct 'Option': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Audio: TypeError: Failed to construct 'Audio': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Element: TypeError: Illegal constructor
+Node: TypeError: Illegal constructor
+CharacterData: TypeError: Illegal constructor
+AbstractRange: TypeError: Illegal constructor
+Window: TypeError: Illegal constructor
+Location: TypeError: Illegal constructor
+Navigator: TypeError: Illegal constructor
+MediaList: TypeError: Illegal constructor
+CSSRule: TypeError: Illegal constructor
+CSSStyleRule: TypeError: Illegal constructor
+TrustedHTML: TypeError: Illegal constructor
+TrustedTypePolicy: TypeError: Illegal constructor
+SVGElement: TypeError: Illegal constructor
+SVGSVGElement: TypeError: Illegal constructor
+NodeList: TypeError: Illegal constructor
+HTMLCollection: TypeError: Illegal constructor
+DOMTokenList: TypeError: Illegal constructor
+ShadowRoot: TypeError: Illegal constructor
+Storage: TypeError: Illegal constructor
+Mine: TypeError: Class constructor Mine cannot be invoked without 'new'
+MyEvent: TypeError: Class constructor MyEvent cannot be invoked without 'new'
+MyElement: TypeError: Class constructor MyElement cannot be invoked without 'new'
+call: TypeError: Failed to construct 'Event': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+apply: TypeError: Illegal constructor
+bound: TypeError: Failed to construct 'Blob': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+realm: true false Failed to construct 'Event': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+new: x y 2

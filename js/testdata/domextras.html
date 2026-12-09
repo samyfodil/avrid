@@ -1,0 +1,228 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>domextras</title>
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+#b1 { border-style: solid; border-width: 3px 7px 4px 5px; width: 50px; height: 20px; }
+#b2 { border: 2.5px solid; width: 20px; }
+#b3 { display: none; border: 4px solid; }
+#scroller { height: 100px; overflow: auto; }
+#scroller div { height: 60px; }
+</style>
+<body>
+<div id=b1></div><div id=b2></div><div id=b3></div><span id=inl style="border: 6px solid">x</span>
+<div id=scroller><div id=s1>1</div><div id=s2>2</div><div id=s3>3</div><div id=s4>4</div><div id=s5>5</div></div>
+<svg id=svg xmlns:xl="http://www.w3.org/1999/xlink"><g id=g><text>t</text></g></svg>
+<datalist id=dl><option value=a></datalist>
+<input id=withlist list=dl><input id=badlist list=nope>
+<div id=hosted></div>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const tryit = (label, f) => { try { log(label, f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+
+log('-- namespaces');
+const HTML = 'http://www.w3.org/1999/xhtml', SVG = 'http://www.w3.org/2000/svg', XL = 'http://www.w3.org/1999/xlink';
+const math = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'mi');
+const t = b1.appendChild(document.createTextNode(''));
+const none = document.createElementNS(null, 'plain');
+for (const [name, n] of [['div', b1], ['svg', svg], ['g', g], ['math', math], ['none', none], ['text', t], ['comment', document.createComment('c')], ['doc', document], ['doctype', document.doctype], ['frag', document.createDocumentFragment()], ['attr', b1.getAttributeNode('id')], ['detached attr', document.createAttribute('a')]]) {
+	log(name, n.lookupNamespaceURI(null), n.lookupNamespaceURI(''), n.lookupNamespaceURI('p'), n.lookupNamespaceURI('xl'),
+		n.lookupNamespaceURI('xml'), n.lookupNamespaceURI('xmlns'),
+		n.lookupPrefix(HTML), n.lookupPrefix(SVG), n.lookupPrefix(XL), n.lookupPrefix(null), n.lookupPrefix(''),
+		n.isDefaultNamespace(HTML), n.isDefaultNamespace(null), n.isDefaultNamespace(''), n.isDefaultNamespace(SVG));
+}
+
+log('-- tag name ns');
+const all = document.getElementsByTagNameNS('*', '*');
+const n0 = all.length;
+log('all', n0 > 20, all instanceof HTMLCollection, all === document.getElementsByTagNameNS('*', '*'));
+log('html div', document.getElementsByTagNameNS(HTML, 'div').length, document.getElementsByTagNameNS(HTML, 'DIV').length, document.getElementsByTagNameNS(null, 'div').length);
+log('svg', document.getElementsByTagNameNS(SVG, '*').length, document.getElementsByTagNameNS(SVG, 'text')[0].localName, document.getElementsByTagNameNS('*', 'g').length);
+log('empty ns', document.getElementsByTagNameNS('', '*').length);
+const extra = document.body.appendChild(document.createElement('div'));
+log('live', all.length - n0, b1.getElementsByTagNameNS('*', '*').length, svg.getElementsByTagNameNS(SVG, '*').length, document.getElementsByTagNameNS(null, 'plain').length);
+extra.remove();
+
+log('-- client edges');
+for (const id of ['b1', 'b2', 'b3', 'inl']) { const e = document.getElementById(id); log(id, e.clientLeft, e.clientTop, e.clientWidth, e.clientHeight); }
+log('html', document.documentElement.clientLeft, document.documentElement.clientTop, svg.clientLeft);
+
+log('-- scrollIntoViewIfNeeded');
+s1.scrollIntoViewIfNeeded();
+log('in view', scroller.scrollTop);
+s4.scrollIntoViewIfNeeded();
+log('centered', scroller.scrollTop);
+s4.scrollIntoViewIfNeeded();
+log('again', scroller.scrollTop);
+scroller.scrollTop = 0;
+s5.scrollIntoViewIfNeeded(false);
+log('not centered', scroller.scrollTop);
+scroller.scrollTop = 0;
+
+log('-- zoom');
+log('currentCSSZoom', b1.currentCSSZoom, b3.currentCSSZoom, svg.currentCSSZoom, document.createElement('p').currentCSSZoom);
+
+log('-- html');
+const host = hosted;
+const sr = host.attachShadow({ mode: 'open', serializable: true });
+sr.innerHTML = '<b>in</b>';
+host.innerHTML = '<i>light</i>';
+log('getHTML', host.getHTML(), host.getHTML({ serializableShadowRoots: true }), host.getHTML({ shadowRoots: [sr] }));
+log('shadow getHTML', sr.getHTML());
+const holder = document.createElement('div');
+holder.setHTMLUnsafe('<div id=dsd><template shadowrootmode=open><p>shadowed</p></template>light</div><script>never()<\/script>');
+const dsd = holder.firstChild;
+log('setHTMLUnsafe', holder.innerHTML, !!dsd.shadowRoot, dsd.shadowRoot?.innerHTML);
+holder.innerHTML = '<div><template shadowrootmode=open><p>s</p></template></div>';
+log('innerHTML dsd', !!holder.firstChild.shadowRoot, holder.firstChild.innerHTML);
+sr.setHTMLUnsafe('<u>replaced</u>');
+log('shadow setHTMLUnsafe', sr.innerHTML);
+const parsed = Document.parseHTMLUnsafe('<title>T</title><p>para<template shadowrootmode=closed><b>c</b></template>');
+log('parseHTMLUnsafe', parsed instanceof Document, parsed.constructor.name, parsed.title, parsed.body.innerHTML, parsed.URL, parsed.contentType, parsed.compatMode, parsed.body.firstChild.getHTML({ shadowRoots: [] }));
+const flags = document.createElement('div');
+flags.setHTMLUnsafe('<p><template shadowrootmode=open>a</template></p><p><template shadowrootmode=closed shadowrootdelegatesfocus shadowrootserializable shadowrootclonable>b</template></p><p><template shadowrootmode=open shadowrootclonable>c</template></p>');
+const [f1, f2, f3] = flags.children;
+log('dsd flags', f1.shadowRoot.clonable, f1.shadowRoot.serializable, f1.shadowRoot.delegatesFocus, f2.shadowRoot, f3.shadowRoot.clonable, f3.shadowRoot.serializable);
+log('dsd getHTML', flags.getHTML({ serializableShadowRoots: true }));
+log('dsd clone', f1.cloneNode(true).shadowRoot, f3.cloneNode(false).shadowRoot?.innerHTML, f3.cloneNode(false).shadowRoot?.clonable);
+const all4 = document.createElement('div');
+const r4 = all4.attachShadow({ mode: 'closed', delegatesFocus: true, serializable: true, clonable: true });
+r4.innerHTML = '<i>4</i>';
+log('flags getHTML', all4.getHTML({ serializableShadowRoots: true }), all4.getHTML({ shadowRoots: [r4] }), r4.clonable, r4.delegatesFocus, r4.serializable);
+tryit('getHTML bad roots', () => all4.getHTML({ shadowRoots: [all4] }));
+tryit('getHTML bad seq', () => all4.getHTML({ shadowRoots: 5 }));
+tryit('setHTMLUnsafe none', () => all4.setHTMLUnsafe());
+tryit('parseHTMLUnsafe none', () => Document.parseHTMLUnsafe());
+
+log('-- cdata');
+tryit('cdata html', () => document.createCDATASection('x'));
+
+log('-- message event');
+log('proto', Object.getOwnPropertyNames(MessageEvent.prototype).sort().join());
+const port = new MessageChannel().port1;
+const me = new MessageEvent('message', { data: { a: 1 }, origin: 'o', lastEventId: 'l', source: window, ports: [port] });
+log('init', Object.keys(me).join(), JSON.stringify(me.data), me.origin, me.lastEventId, me.source === window, me.ports.length, me.ports[0] === port, Object.isFrozen(me.ports), me.ports === me.ports, me.userActivation);
+const me2 = new MessageEvent('x');
+log('defaults', me2.data, me2.origin, me2.lastEventId, me2.source, me2.ports.length);
+me2.initMessageEvent('y', true, true, 5, 'or', 'id', null, []);
+log('initMessageEvent', me2.type, me2.bubbles, me2.cancelable, me2.data, me2.origin, me2.lastEventId);
+tryit('bad source', () => new MessageEvent('m', { source: {} }));
+tryit('div source', () => new MessageEvent('m', { source: document.body }).source === document.body);
+tryit('port source', () => new MessageEvent('m', { source: port }).source === port);
+tryit('bad ports', () => new MessageEvent('m', { ports: [1] }));
+tryit('ports not seq', () => new MessageEvent('m', { ports: 1 }));
+tryit('desc data', () => typeof Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data').get);
+const mc = new MessageChannel();
+log('channel', Object.getOwnPropertyNames(MessageChannel.prototype).sort().join(), Object.keys(mc).join(), mc.port1 === mc.port1);
+
+log('-- aliases');
+log('WebKitMutationObserver', WebKitMutationObserver === MutationObserver, WebKitCSSMatrix === DOMMatrix);
+
+log('-- quota');
+log('QuotaExceededError', typeof QuotaExceededError, QuotaExceededError.length, Object.getPrototypeOf(QuotaExceededError.prototype) === DOMException.prototype);
+const q = new QuotaExceededError('full', { quota: 10, requested: 12 });
+log('q', q.name, q.message, q.code, q.quota, q.requested, q instanceof DOMException, String(q));
+const q2 = new QuotaExceededError();
+log('q2', q2.message, q2.quota, q2.requested);
+tryit('q bad', () => new QuotaExceededError('m', { quota: -1 }));
+tryit('q order', () => new QuotaExceededError('m', { quota: 5, requested: 2 }));
+try { localStorage.setItem('big', 'x'.repeat(6 << 20)); } catch (e) { log('storage', e.constructor.name, e.name, e instanceof QuotaExceededError, e.quota, e.requested); }
+try { crypto.getRandomValues(new Uint8Array(65537)); } catch (e) { log('random', e.constructor.name, e.name, e.message); }
+
+log('-- style disabled');
+const st = document.head.appendChild(document.createElement('style'));
+st.textContent = '#b1 { color: rgb(1, 2, 3); }';
+log('style', st.disabled, getComputedStyle(b1).color);
+st.disabled = true;
+log('disabled', st.disabled, st.sheet.disabled, getComputedStyle(b1).color);
+st.disabled = false;
+log('enabled', st.disabled, getComputedStyle(b1).color);
+const st2 = document.createElement('style');
+st2.disabled = true;
+log('no sheet', st2.disabled);
+st.remove();
+
+log('-- input values');
+const inp = type => { const i = document.createElement('input'); i.type = type; return i; };
+for (const [type, v] of [['number', '12.5'], ['range', '30'], ['date', '2024-02-29'], ['time', '13:45:30.5'], ['month', '2024-03'], ['week', '2024-W10'], ['datetime-local', '2024-01-02T03:04'], ['text', '7']]) {
+	const i = inp(type);
+	i.value = v;
+	let asDate;
+	try { asDate = i.valueAsDate === null ? null : i.valueAsDate.toISOString(); } catch (e) { asDate = e.name; }
+	log(type, i.value, i.valueAsNumber, asDate);
+}
+const nn = inp('number');
+nn.valueAsNumber = 3.25;
+log('set number', nn.value);
+tryit('set text', () => { const i = inp('text'); i.valueAsNumber = 1; });
+tryit('set date as date', () => { const i = inp('date'); i.valueAsDate = new Date(Date.UTC(2020, 4, 6)); return i.value; });
+tryit('set number as date', () => { const i = inp('number'); i.valueAsDate = new Date(); });
+tryit('set time ms', () => { const i = inp('time'); i.valueAsNumber = 3723004; return i.value; });
+tryit('set month', () => { const i = inp('month'); i.valueAsNumber = 3; return i.value; });
+tryit('set week', () => { const i = inp('week'); i.valueAsNumber = Date.UTC(2024, 0, 10); return i.value; });
+tryit('set nan', () => { const i = inp('number'); i.value = '4'; i.valueAsNumber = NaN; return i.value; });
+tryit('set inf', () => { const i = inp('number'); i.valueAsNumber = Infinity; });
+
+log('-- step');
+const sn = inp('number');
+sn.min = '1'; sn.max = '10'; sn.step = '2';
+sn.stepUp(); log('stepUp empty', sn.value);
+sn.stepUp(3); log('stepUp 3', sn.value);
+sn.stepUp(10); log('stepUp past max', sn.value);
+sn.stepDown(2); log('stepDown 2', sn.value);
+sn.value = '4'; sn.stepUp(); log('off step', sn.value);
+const sd = inp('date'); sd.value = '2024-01-30'; sd.stepUp(3); log('date stepUp', sd.value);
+const st3 = inp('time'); st3.value = '10:00'; st3.step = '60'; st3.stepDown(5); log('time stepDown', st3.value);
+const sr2 = inp('range'); sr2.stepUp(); log('range stepUp', sr2.value);
+tryit('step text', () => inp('text').stepUp());
+tryit('step any', () => { const i = inp('number'); i.step = 'any'; i.stepUp(); });
+
+log('-- setRangeText');
+const ta = document.createElement('textarea');
+ta.value = 'hello world';
+ta.setSelectionRange(6, 11);
+ta.setRangeText('there');
+log('default', ta.value, ta.selectionStart, ta.selectionEnd);
+ta.setRangeText('XY', 0, 5, 'select');
+log('select', ta.value, ta.selectionStart, ta.selectionEnd);
+ta.setRangeText('A', 0, 2, 'start');
+log('start', ta.value, ta.selectionStart, ta.selectionEnd);
+ta.setRangeText('BB', 0, 1, 'end');
+log('end', ta.value, ta.selectionStart, ta.selectionEnd);
+ta.setSelectionRange(3, 5);
+ta.setRangeText('QQQ', 0, 1, 'preserve');
+log('preserve', ta.value, ta.selectionStart, ta.selectionEnd);
+tryit('bad range', () => ta.setRangeText('x', 5, 2));
+const ti = inp('text'); ti.value = 'abc';
+ti.setRangeText('Z', 1, 2, 'end');
+log('input', ti.value, ti.selectionStart, ti.selectionEnd);
+tryit('number setRangeText', () => inp('number').setRangeText('1'));
+
+log('-- pickers and lists');
+tryit('showPicker', () => inp('date').showPicker());
+tryit('select showPicker', () => document.createElement('select').showPicker());
+log('list', withlist.list?.id, badlist.list, inp('text').list);
+const pw = inp('password'); pw.setAttribute('list', 'dl'); const cb = inp('checkbox'); cb.setAttribute('list', 'dl'); const rg = inp('range'); rg.setAttribute('list', 'dl');
+log('list types', pw.list, cb.list, rg.list, Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'list').set);
+const ob = document.createElement('object');
+log('object', ob.contentDocument, ob.contentWindow, ob.getSVGDocument(), document.createElement('embed').getSVGDocument(), document.createElement('iframe').getSVGDocument());
+
+log('-- shadow root');
+const sh = document.createElement('div');
+document.body.appendChild(sh);
+sh.style.cssText = 'position: absolute; left: 300px; top: 0; width: 50px; height: 50px';
+const shr = sh.attachShadow({ mode: 'open' });
+shr.innerHTML = '<style>p { margin: 0; height: 50px }</style><p id=sp>s</p>';
+log('elementFromPoint', shr.elementFromPoint(310, 10)?.id, document.elementFromPoint(310, 10) === sh, shr.elementsFromPoint(310, 10).map(e => e.localName).join());
+log('styleSheets', shr.styleSheets.length, shr.styleSheets instanceof StyleSheetList, shr.styleSheets === shr.styleSheets, document.styleSheets === document.styleSheets);
+log('outside', shr.elementFromPoint(5, 5)?.localName, shr.elementsFromPoint(5, 5).map(e => e.localName).join(), document.elementsFromPoint(310, 10).map(e => e.localName).join());
+log('getSelection', typeof shr.getSelection, shr.getSelection() instanceof Selection);
+sh.remove();
+
+log('-- idle');
+log('IdleDeadline', typeof IdleDeadline);
+tryit('new IdleDeadline', () => new IdleDeadline());
+requestIdleCallback(d => log('deadline', d instanceof IdleDeadline, String(d), Object.keys(d).join(), typeof d.timeRemaining(), d.didTimeout, Object.getOwnPropertyNames(IdleDeadline.prototype).sort().join()));
+</script>

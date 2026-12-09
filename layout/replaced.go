@@ -1,0 +1,1538 @@
+package layout
+
+import (
+	"cmp"
+	"math"
+	"slices"
+	"unicode/utf8"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/font"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// Replaced elements and form controls are atomic boxes whose content the
+// renderer draws itself, in the look of Chrome's default controls.
+
+const (
+	edgeGray    = 0xff767676
+	accentBlue  = 0xffff7500 // rgb(0, 117, 255)
+	accentDark  = 0xffffc899 // rgb(153, 200, 255), the dark scheme's
+	fieldDark   = 0xff3b3b3b
+	edgeDark    = 0xff858585
+	placeholder = 0xff757575
+	trackFill   = 0xffefefef
+	white       = 0xffffffff
+
+	disabledEdge = 0xffd0d0d0
+	// The dark scheme's.
+	buttonDark       = 0xff6b6b6b
+	disabledEdgeDark = 0xff626262
+	disabledDark     = 0xff757575
+	trackDark        = 0xff363636
+	// A disabled control's, translucent as Chrome paints them.
+	disabledGray  = 0x4d767676
+	disabledWhite = 0x99ffffff
+	disabledFill  = 0x4defefef
+	lightenLayer  = 0x33a9a9a9
+	swatchEdge    = 0xff777777
+)
+
+func (e *engine) isReplaced(n dom.Ref) bool {
+	d := e.doc
+	if !e.isElement(n) {
+		return false
+	}
+	if d.NS(n) != dom.NSHTML {
+		return e.isSVGRoot(n)
+	}
+	switch d.Tag(n) {
+	case dom.TagImg, dom.TagIframe, dom.TagVideo, dom.TagCanvas, dom.TagAudio,
+		dom.TagInput, dom.TagSelect, dom.TagTextarea, dom.TagMeter, dom.TagProgress:
+		return true
+	case dom.TagEmbed, dom.TagObject:
+		return e.objectKind(n) != objectNone
+	}
+	return false
+}
+
+// How an <object> or <embed> shows, as Chrome does.
+const (
+	objectNone   = iota // no box of its own: an object shows its fallback content
+	objectImage         // the image it loaded
+	objectPlugin        // a plugin, which does not load: "Couldn't load plugin."
+	objectEmpty         // an image type without a source: an empty box
+	objectDoc           // the document it loaded, as a frame
+)
+
+func (e *engine) objectKind(n dom.Ref) uint8 {
+	d := e.doc
+	if _, img := e.loaded(n); img != nil || e.svgImage(n) != 0 {
+		return objectImage
+	}
+	if e.isFrameDoc(n) {
+		return objectDoc
+	}
+	name := "data"
+	if d.Tag(n) == dom.TagEmbed {
+		name = "src"
+	}
+	src, hasSrc := d.Attr(n, name)
+	typ, hasType := d.Attr(n, "type")
+	switch {
+	case !hasSrc && !hasType:
+		return objectNone
+	case !hasSrc && hasPrefixFold(trimSpaces(typ), "image/"):
+		return objectEmpty
+	case hasPrefixFold(trimSpaces(typ), "image/") || imageURL(src):
+		return objectNone // an image that did not load
+	case d.Tag(n) == dom.TagObject && (!hasSrc || e.hasFallback(n)):
+		return objectNone
+	}
+	return objectPlugin
+}
+
+// hasFallback reports whether n has content besides white space.
+func (e *engine) hasFallback(n dom.Ref) bool {
+	d := e.doc
+	for c := d.FirstChild(n); c != 0; c = d.Next(c) {
+		switch d.Kind(c) {
+		case dom.KindElement:
+			return true
+		case dom.KindText:
+			for _, b := range d.Data(c) {
+				if !isSpace(b) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// imageURL reports whether URL u names an image, by its data: type or
+// its file extension.
+func imageURL(u []byte) bool {
+	u = trimSpaces(u)
+	if hasPrefixFold(u, "data:") {
+		return hasPrefixFold(u[5:], "image/")
+	}
+	for i, b := range u {
+		if b == '?' || b == '#' {
+			u = u[:i]
+			break
+		}
+	}
+	dot := -1
+	for i, b := range u {
+		switch b {
+		case '.':
+			dot = i
+		case '/':
+			dot = -1
+		}
+	}
+	if dot < 0 {
+		return false
+	}
+	ext := u[dot+1:]
+	for _, x := range [...]string{"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif", "apng"} {
+		if equalFold(ext, x) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPrefixFold(b []byte, p string) bool {
+	return len(b) >= len(p) && equalFold(b[:len(p)], p)
+}
+
+// fieldLineHeight is the line height a single-line control's content box
+// takes: a normal line, for a built-in face.
+func (e *engine) fieldLineHeight(s *style.Style) float32 {
+	if e.face(s) >= builtinFaces || s.LineHeight != 0 || s.Flags&style.LineHeightPx != 0 {
+		return e.lineHeight(s)
+	}
+	_, _, lh := e.vmetrics(&style.Style{Face: s.Face, Gen: s.Gen, Size: s.Size})
+	return lh
+}
+
+// charWidths are the character width Blink sizes text controls by and the
+// widest glyph's width: the average character width (rounded, unless the
+// font is monospace) and the bbox width, rounded.
+func (e *engine) charWidths(s *style.Style) (avg, widest float32) {
+	fi := e.face(s)
+	f := e.fc.Face(fi)
+	scale := s.Size / f.UnitsPerEm
+	avg, bbox := float32(f.AvgWidth*scale), float32(f.BBoxWidth*scale)
+	mono := fi < builtinFaces && (s.Gen == style.GenMono || s.Gen == style.GenDejaVuMono)
+	if avg <= 0 {
+		return e.measure([]byte("0"), s), 0
+	}
+	if mono {
+		// Measured in Chrome: a monospace field's character is as wide as
+		// at the whole font size, rounded up to whole pixels from a half.
+		avg = float32(f.AvgWidth*float32(math.Round(float64(s.Size)))) / f.UnitsPerEm
+		if r := float32(math.Round(float64(avg))); r > avg {
+			avg = r
+		}
+	} else {
+		avg = float32(math.Round(float64(avg)))
+	}
+	return avg, float32(math.Round(float64(bbox)))
+}
+
+// fieldWidth is the content width Blink gives a text field of size
+// characters: size average characters, plus the widest glyph's excess over
+// the average.
+func (e *engine) fieldWidth(s *style.Style, size int) float32 {
+	avg, widest := e.charWidths(s)
+	w := float32(avg * float32(size))
+	if widest > 0 {
+		w += widest - avg
+	}
+	return float32(math.Ceil(float64(w)))
+}
+
+func (e *engine) lineHeight(s *style.Style) float32 {
+	_, _, lh := e.vmetrics(s)
+	return lh
+}
+
+func (e *engine) attrInt(n dom.Ref, name string, def int) int {
+	if v, ok := e.doc.Attr(n, name); ok {
+		if k, ok := parseInt(v); ok && k > 0 {
+			return k
+		}
+	}
+	return def
+}
+
+var fileButton, fileNone = []byte("Choose File"), []byte("No file chosen")
+
+// fileLayout is the line of a file input: its ::file-selector-button, in
+// the button's sans-serif face at the input's size, padded 1px 6px inside
+// a 2px border and 4px from the label after it, whose baselines align.
+type fileLayout struct {
+	btn            style.Style
+	btnW, btnH     float32
+	btnAsc, asc, h float32
+}
+
+func (e *engine) fileLine(s *style.Style) fileLayout {
+	l := fileLayout{btn: style.Style{Gen: style.GenSans, Size: s.Size, Weight: 400, Color: s.Color, Scheme: s.Scheme}}
+	if s.Scheme == style.SchemeDark {
+		l.btn.Color = white
+	} else {
+		l.btn.Color = 0xff000000
+	}
+	ba, bd, blh := e.vmetrics(&l.btn)
+	blh = e.fieldLineHeight(&l.btn)
+	l.btnW = e.measure(fileButton, &l.btn) + 16
+	l.btnH = blh + 6
+	l.btnAsc = 3 + float32(math.Floor(float64((blh-ba-bd)/2))) + ba
+	a, d, lh := e.vmetrics(s)
+	la := float32(math.Floor(float64((lh-a-d)/2))) + a
+	l.asc = max(la, l.btnAsc)
+	l.h = l.asc + max(lh-la, l.btnH-l.btnAsc)
+	return l
+}
+
+// label is the text a button-like input shows.
+func (e *engine) label(n dom.Ref, typ string) []byte {
+	if v, ok := e.doc.Attr(n, "value"); ok {
+		return v
+	}
+	switch typ {
+	case "submit":
+		return []byte("Submit")
+	case "reset":
+		return []byte("Reset")
+	}
+	return nil
+}
+
+// replacedSize is the content size of replaced element n, cw the
+// containing block's width for percentages.
+func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float32) {
+	d := e.doc
+	lh := e.lineHeight(s)
+	if t := d.Tag(n); t == dom.TagInput || t == dom.TagSelect {
+		lh = e.fieldLineHeight(s)
+	}
+	switch d.Tag(n) {
+	case dom.TagInput:
+		switch typ := style.InputType(d, n); typ {
+		case "checkbox", "radio":
+			if !s.X(e.mem).NoAppearance {
+				w, h = 13, 13
+			}
+		case "submit", "reset", "button":
+			w, h = e.measure(e.label(n, typ), s), lh
+		case "color":
+			w, h = 44, 23
+		case "date", "time", "datetime-local", "month", "week":
+			w, h = e.dateSize(n, typ, s, lh)
+		case "range":
+			w, h = 129, 16
+		case "image":
+			w, h = e.imageSize(n, s, cw)
+		case "file":
+			// LayoutFileUploadControl's default: 34 zeros wide.
+			w = float32(math.Ceil(float64(34 * e.measure([]byte("0"), s))))
+			h = e.fileLine(s).h
+		default:
+			w, h = e.fieldWidth(s, e.attrInt(n, "size", 20)), lh
+		}
+	case dom.TagSelect:
+		var mx float32
+		e.options(n, func(o dom.Ref, text []byte, selected bool) {
+			mx = max(mx, e.measure(text, s))
+		})
+		if rows := e.listRows(n); rows > 0 {
+			w, h = mx+4, float32(rows)*e.optionHeight(s)
+		} else if s.X(e.mem).NoAppearance {
+			w, h = float32(math.Ceil(float64(mx))), lh
+		} else {
+			w, h = float32(math.Ceil(float64(mx)))+20, lh+2
+		}
+	case dom.TagTextarea:
+		avg, _ := e.charWidths(s)
+		w = float32(math.Ceil(float64(avg*float32(e.attrInt(n, "cols", 20))))) + 15
+		h = float32(e.attrInt(n, "rows", 2)) * lh
+	case dom.TagMeter:
+		w, h = 5*s.Size, s.Size
+	case dom.TagProgress:
+		w, h = 10*s.Size, s.Size
+	case dom.TagAudio:
+		w, h = 300, 54
+	case dom.TagImg:
+		w, h = e.imageSize(n, s, cw)
+	case dom.TagObject, dom.TagEmbed:
+		switch e.objectKind(n) {
+		case objectImage:
+			w, h = e.imageSize(n, s, cw)
+		case objectEmpty:
+			w, h = 0, 0
+		default:
+			w, h = 300, 150
+		}
+	case dom.TagCanvas:
+		w, h = float32(e.attrInt(n, "width", 300)), float32(e.attrInt(n, "height", 150))
+	case dom.TagVideo:
+		w, h = 300, 150
+		if _, img := e.loaded(n); img != nil {
+			w, h = float32(img.W), float32(img.H)
+		}
+	default:
+		w, h = 300, 150
+	}
+	// Size containment takes away an image's or a document's natural
+	// size and ratio.
+	contained := false
+	switch d.Tag(n) {
+	case dom.TagInput, dom.TagSelect, dom.TagTextarea, dom.TagMeter, dom.TagProgress, dom.TagAudio:
+	default:
+		if iw, ok := e.containedSize(n, 0); ok {
+			if ih, ok := e.containedSize(n, 1); ok {
+				w, h, contained = iw, ih, true
+			}
+		}
+	}
+	if (w > 0 || h > 0) && !contained && e.brokenLabel(n) != nil {
+		return w, h
+	}
+	nw := w
+	r, border := e.ratio(s)
+	if d.Tag(n) == dom.TagAudio {
+		r = 0
+	}
+	natural := false
+	svg, vr := e.isSVGRoot(n), float32(0)
+	if svg && !contained {
+		vr = e.svgRatio(n)
+	}
+	sized := true
+	if root := e.svgImage(n); root != 0 && !contained {
+		nw, nh, ratio := e.svgNatural(root)
+		if sized = nw > 0 && nh > 0; !sized {
+			svg, vr = true, ratio
+		}
+	}
+	if e.naturalRatio(n) && !contained && sized && w > 0 && h > 0 && (r == 0 || s.X(e.mem).RatioAuto) {
+		r, border, natural = w/h, false, true
+	}
+	// An outer <svg>'s viewBox gives it a ratio without a natural size:
+	// with an auto width and height it fills the line. So does an SVG
+	// image's.
+	if svg && vr > 0 && (r == 0 || s.X(e.mem).RatioAuto) {
+		r, border = vr, false
+		if cw > 0 && specWidth(s, cw) == style.Auto && e.heightOf(s) == style.Auto {
+			w = max(cw-s.Margin[style.Left]-s.Margin[style.Right]-hExtra(s), 0)
+		}
+	}
+	sw, sh := specWidth(s, cw), e.heightOf(s)
+	mnW, mxW := minMaxWidth(s, cw)
+	mnH, mxH := minMaxHeight(s)
+	switch {
+	case sw != style.Auto && sh != style.Auto:
+		w, h = sw, sh
+	case sw != style.Auto:
+		w = clampTo(sw, mnW, mxW)
+		if r > 0 {
+			h = ratioHeight(s, r, border, w)
+		}
+	case sh != style.Auto:
+		h = clampTo(sh, mnH, mxH)
+		if r > 0 {
+			w = ratioWidth(s, r, border, h)
+			if !e.replacedContent(n) && s.Flags&style.AutoMinWidth != 0 && s.Overflow == 0 {
+				w = max(w, nw)
+			}
+		}
+	case r > 0:
+		if !natural {
+			h = ratioHeight(s, r, border, w)
+		}
+		w, h = ratioConstrain(s, r, border, w, h, mnW, mxW, mnH, mxH)
+	}
+	// Blink takes lengths as layout units, cut to 1/64 px.
+	w, h = max(clampWidth(s, w, cw), 0), clampHeight(s, h)
+	if sw != style.Auto {
+		w = lu(w)
+	}
+	if sh != style.Auto {
+		h = lu(h)
+	}
+	return w, h
+}
+
+// ratioConstrain applies min and max content sizes to replaced box s of
+// auto width and height, tentatively w by h, keeping its ratio r where it
+// can (the table of CSS 2.1 section 10.4).
+func ratioConstrain(s *style.Style, r float32, border bool, w, h, mnW, mxW, mnH, mxH float32) (float32, float32) {
+	mxW, mxH = max(mxW, mnW), max(mxH, mnH)
+	rh := func(w float32) float32 { return ratioHeight(s, r, border, w) }
+	rw := func(h float32) float32 { return ratioWidth(s, r, border, h) }
+	switch {
+	case w > mxW && h > mxH:
+		if mxW/w <= mxH/h {
+			return mxW, max(mnH, rh(mxW))
+		}
+		return max(mnW, rw(mxH)), mxH
+	case w < mnW && h < mnH:
+		if mnW/w <= mnH/h {
+			return min(mxW, rw(mnH)), mnH
+		}
+		return mnW, min(mxH, rh(mnW))
+	case w < mnW && h > mxH:
+		return mnW, mxH
+	case w > mxW && h < mnH:
+		return mxW, mnH
+	case w > mxW:
+		return mxW, max(rh(mxW), mnH)
+	case w < mnW:
+		return mnW, min(rh(mnW), mxH)
+	case h > mxH:
+		return max(rw(mxH), mnW), mxH
+	case h < mnH:
+		return min(rw(mnH), mxW), mnH
+	}
+	return w, h
+}
+
+// naturalRatio reports whether replaced element n's natural size, when it
+// has one, gives it a natural aspect ratio: an image, a canvas, or a video
+// showing its poster.
+func (e *engine) naturalRatio(n dom.Ref) bool {
+	switch e.doc.Tag(n) {
+	case dom.TagImg, dom.TagCanvas:
+		return true
+	case dom.TagObject, dom.TagEmbed:
+		return e.objectKind(n) == objectImage
+	case dom.TagVideo:
+		_, img := e.loaded(n)
+		return img != nil
+	}
+	return false
+}
+
+// replacedContent reports whether n is replaced content proper, an image
+// or embedded document, rather than a form control, whose automatic
+// minimum size is its content's.
+func (e *engine) replacedContent(n dom.Ref) bool {
+	switch e.doc.Tag(n) {
+	case dom.TagImg, dom.TagIframe, dom.TagVideo, dom.TagCanvas, dom.TagEmbed, dom.TagAudio, dom.TagObject:
+		return true
+	}
+	return e.isSVGRoot(n)
+}
+
+// semiReplaced reports whether n is a form control that, unlike replaced
+// content, an absolutely positioned box stretches between its insets.
+func (e *engine) semiReplaced(n dom.Ref) bool {
+	d := e.doc
+	switch d.Tag(n) {
+	case dom.TagInput:
+		switch style.InputType(d, n) {
+		case "checkbox", "radio", "image":
+			return false
+		}
+		return true
+	case dom.TagSelect, dom.TagTextarea, dom.TagMeter, dom.TagProgress:
+		return true
+	}
+	return false
+}
+
+// listRows is the number of rows a select shows as a list box, or 0 for a
+// drop-down.
+func (e *engine) listRows(n dom.Ref) int {
+	size := e.attrInt(n, "size", 0)
+	if _, multiple := e.doc.Attr(n, "multiple"); multiple && size == 0 {
+		return 4
+	}
+	if size > 1 {
+		return size
+	}
+	return 0
+}
+
+// options visits a select's options in order, with their text and whether
+// they are selected.
+func (e *engine) options(n dom.Ref, visit func(o dom.Ref, text []byte, selected bool)) {
+	d := e.doc
+	d.EachOption(n, func(o dom.Ref) { visit(o, e.optionText(o), d.Selected(o)) })
+}
+
+// optionText is the first text child of an option, trimmed.
+func (e *engine) optionText(o dom.Ref) []byte {
+	d := e.doc
+	if v, ok := d.Attr(o, "label"); ok {
+		return v
+	}
+	for c := d.FirstChild(o); c != 0; c = d.Next(c) {
+		if d.Kind(c) == dom.KindText {
+			t := d.Data(c)
+			for len(t) > 0 && isSpace(t[0]) {
+				t = t[1:]
+			}
+			for len(t) > 0 && isSpace(t[len(t)-1]) {
+				t = t[:len(t)-1]
+			}
+			return t
+		}
+	}
+	return nil
+}
+
+// replacedInline lays out replaced element n with its margin box at the
+// origin and draws it.
+func (e *engine) replacedInline(n dom.Ref, s *style.Style, avail float32, kind uint8) (w, h, asc float32) {
+	bs := e.enter(n, s, kind, avail)
+	w, h, asc = e.replacedBox(n, s, avail)
+	e.contentEnd(&bs, s, 0, 0, 0, 0)
+	e.leave(&bs, s)
+	return w, h, asc
+}
+
+func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, asc float32) {
+	cw, ch := e.replacedSize(n, s, avail)
+	x0, y0 := s.Margin[style.Left], s.Margin[style.Top]
+	bw, bh := cw+hExtra(s), ch+vExtra(s)
+	cx, cy := x0+s.Border[style.Left]+s.Pad[style.Left], y0+s.Border[style.Top]+s.Pad[style.Top]
+	w = x0 + bw + s.Margin[style.Right]
+	h = y0 + bh + s.Margin[style.Bottom]
+	asc = h
+	d := e.doc
+	if s.Flags&style.Hidden != 0 {
+		// Hidden, it still has its box, and a control its baseline.
+		if t := d.Tag(n); t == dom.TagInput || t == dom.TagSelect || t == dom.TagTextarea {
+			m := e.markStream()
+			dry, mk := e.dry, e.marker
+			e.dry, e.marker.active = true, false
+			shown := *s
+			shown.Flags &^= style.Hidden
+			_, _, asc = e.replacedBox(n, &shown, avail)
+			e.dry, e.marker = dry, mk
+			e.rewind(m)
+		}
+		e.decorate(s, e.background(n, s), x0, y0, bw, bh)
+		return w, h, asc
+	}
+	bg := e.background(n, s)
+	textBase := func() float32 {
+		a, desc, lh := e.vmetrics(s)
+		return cy + (ch-lh)/2 + float32(math.Floor(float64((lh-a-desc)/2))) + a
+	}
+	switch d.Tag(n) {
+	case dom.TagInput:
+		typ := style.InputType(d, n)
+		none := s.X(e.mem).NoAppearance
+		switch typ {
+		case "checkbox", "radio":
+			if !none {
+				on := d.Checked(n)
+				p := e.palette(n, s)
+				// Chrome's native theme draws in the largest square
+				// centered in the box.
+				bw, bh := float32(math.Round(float64(cw))), float32(math.Round(float64(ch)))
+				size := min(bw, bh)
+				x, y := cx+(bw-size)/2, cy+(bh-size)/2
+				switch {
+				case size <= 2:
+					e.controlPath(p.edge, 0, 0, func() { e.svgRoundRect(x, y, size, size, 0, 0) })
+				case typ == "checkbox":
+					e.checkbox(x, y, size, on, &p)
+				default:
+					e.radio(x, y, size, on, &p)
+				}
+			}
+			e.decorate(s, bg, x0, y0, bw, bh)
+			if none {
+				return w, h, asc
+			}
+			return w, h, y0 + bh // Blink puts the box, not its margin, on the baseline
+		case "submit", "reset", "button":
+			e.decorate(s, bg, x0, y0, bw, bh)
+			b := textBase()
+			e.text(e.label(n, typ), s, cx, b)
+			return w, h, b
+		case "color":
+			e.decorate(s, bg, x0, y0, bw, bh)
+			c := uint32(0xff000000)
+			if v := d.ScriptValue(n); len(v) == 7 && v[0] == '#' {
+				var rgb uint32
+				for _, ch := range v[1:] {
+					rgb = rgb<<4 | hexDigit(ch)
+				}
+				c = 0xff000000 | rgb>>16 | rgb&0xff00 | (rgb&0xff)<<16
+			}
+			e.rect(cx+2, cy+4, cw-4, ch-8, swatchEdge)
+			e.rect(cx+3, cy+5, cw-6, ch-10, c)
+			return w, h, cy + ch - 4 // the swatch's bottom
+		case "range":
+			e.decorate(s, bg, x0, y0, bw, bh)
+			e.slider(n, s, cx, cy, cw, ch, none)
+			return w, h, y0 + bh
+		case "date", "time", "datetime-local", "month", "week":
+			e.decorate(s, bg, x0, y0, bw, bh)
+			c0 := e.list.Cmds.Len()
+			b := textBase()
+			e.dateFields(e.dateText(n, typ), typ, s, cx, b)
+			e.clip(c0, cx, cy-s.Pad[style.Top], cx+cw, cy+ch+s.Pad[style.Bottom])
+			if e.pickerShown(n) {
+				e.pickerIcon(typ == "time", s.Scheme == style.SchemeDark, s.Size, cx+cw, cy+ch/2)
+			}
+			return w, h, b
+		case "image":
+			e.image(n, s, cx, cy, cw, ch)
+			e.decorate(s, bg, x0, y0, bw, bh)
+			if e.brokenLabel(n) != nil {
+				asc = e.brokenBase(s, cy, ch)
+			}
+			return w, h, asc
+		case "file":
+			e.decorate(s, bg, x0, y0, bw, bh)
+			c0 := e.list.Cmds.Len()
+			fl := e.fileLine(s)
+			b := cy + (ch-fl.h)/2 + fl.asc
+			face, edge := uint32(trackFill), uint32(edgeGray)
+			if s.Scheme == style.SchemeDark {
+				face, edge = buttonDark, buttonDark
+			}
+			top := b - fl.btnAsc
+			x0, y0, x1, y1 := snap(cx), snap(top), snap(cx+fl.btnW), snap(top+fl.btnH)
+			e.rect(float32(x0+1), float32(y0+1), float32(x1-x0-2), float32(y1-y0-2), face)
+			e.edge(x0, y0, x1, y1, edge)
+			e.text(fileButton, &fl.btn, cx+8, b)
+			e.text(fileNone, s, cx+fl.btnW+4, b)
+			e.clip(c0, cx, cy-s.Pad[style.Top], cx+cw, cy+ch+s.Pad[style.Bottom])
+			return w, h, b
+		}
+		e.decorate(s, bg, x0, y0, bw, bh)
+		e.field(e.list.Cmds.Len())
+		// Blink clips the text to the content box, padded above and below.
+		saved := e.list.clip
+		k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+		k.X, k.Y = snap(cx), snap(cy-s.Pad[style.Top])
+		k.W, k.H = max(snap(cx+cw)-k.X, 0), max(snap(cy+ch+s.Pad[style.Bottom])-k.Y, 0)
+		text, color := e.fieldText(n, typ, s)
+		b := textBase()
+		ts := *s
+		ts.Color = color
+		// The caret is as high as the text: centered in the line if there
+		// is none, else from the baseline.
+		a, dsc, lh := e.vmetrics(s)
+		lineTop := cy + (ch-lh)/2
+		ct := lineTop + (lh-a-dsc)/2
+		if e.hasValue(n) {
+			ct = b - a
+		}
+		switch {
+		case !e.selField(n):
+			e.text(text, &ts, cx, b)
+		case !e.hasValue(n):
+			// The placeholder, with the caret before it.
+			e.selOrigin = [2]float32{x0, y0}
+			if !e.dry {
+				e.list.Stops.Truncate(0)
+			}
+			e.stop(0, cx, ct, a+dsc, false)
+			e.text(text, &ts, cx, b)
+			if e.editing(n) {
+				e.caret(s, cx-0.5, ct, a+dsc)
+			}
+		default:
+			var value []byte
+			if typ == "password" {
+				value = d.Value(n)
+			}
+			e.inputSel(n, text, value, &ts, cx, cw, b, lineTop, lh, x0, y0, [2]float32{ct, a + dsc})
+		}
+		e.list.clip = saved
+		return w, h, b
+	case dom.TagSelect:
+		e.decorate(s, bg, x0, y0, bw, bh)
+		if rows := e.listRows(n); rows > 0 {
+			e.listbox(n, s, cx, cy, cw, rows)
+			return w, h, asc - 3 // Blink's list box baseline, whatever its font
+		}
+		var text []byte
+		e.options(n, func(o dom.Ref, t []byte, sel bool) {
+			if sel && text == nil {
+				text = t
+			}
+		})
+		b := textBase()
+		c0 := e.list.Cmds.Len()
+		if s.X(e.mem).NoAppearance {
+			e.text(text, s, cx, b)
+			e.clip(c0, cx, cy, cx+cw, cy+ch)
+			return w, h, b
+		}
+		e.text(text, s, cx+4, b)
+		e.clip(c0, cx, cy, cx+cw-14, cy+ch)
+		e.chevron(x0, y0, bw, bh, s.Border[style.Right], s.Color)
+		return w, h, b
+	case dom.TagTextarea:
+		e.decorate(s, bg, x0, y0, bw, bh)
+		c0 := e.list.Cmds.Len()
+		e.field(c0)
+		base := e.items.Len()
+		e.inSpace = false
+		sel := e.selField(n)
+		if sel {
+			e.areaSel(n, x0, y0)
+		}
+		if vn := d.ValueText(n); vn != 0 {
+			e.collect(vn)
+		} else {
+			for c := d.FirstChild(n); c != 0; c = d.Next(c) {
+				e.collect(c)
+			}
+		}
+		if e.hasContent(base, e.items.Len()) {
+			hb, hasBase := e.base, e.hasBase
+			e.inline(n, cx, cw-15, cy, base, e.items.Len(), false)
+			e.base, e.hasBase = hb, hasBase
+		}
+		e.items.Truncate(base)
+		if sel {
+			e.areaCaret(n, s, cx, cy)
+		}
+		e.clip(c0, cx, cy, cx+cw, cy+ch)
+		if !s.X(e.mem).NoResize {
+			e.resizeGrip(snap(x0+bw), snap(y0+bh), s.Scheme == style.SchemeDark)
+		}
+		return w, h, asc
+	case dom.TagMeter, dom.TagProgress:
+		e.meter(n, s, cx, cy, cw, ch)
+		return w, h, asc
+	}
+	// What an image or a document shows is its contents, which
+	// content-visibility may skip.
+	if s.Ext != 0 && e.skips(n, s.X(e.mem)) {
+		if e.brokenLabel(n) != nil {
+			asc = e.brokenBase(s, cy, ch)
+		}
+		e.decorate(s, bg, x0, y0, bw, bh)
+		return w, h, asc
+	}
+	switch d.Tag(n) {
+	case dom.TagCanvas:
+		if _, img := e.loaded(n); img != nil {
+			e.image(n, s, cx, cy, cw, ch)
+		}
+		e.decorate(s, bg, x0, y0, bw, bh)
+		return w, h, asc
+	case dom.TagImg, dom.TagVideo:
+		e.image(n, s, cx, cy, cw, ch)
+		e.decorate(s, bg, x0, y0, bw, bh)
+		if e.brokenLabel(n) != nil {
+			asc = e.brokenBase(s, cy, ch)
+		}
+		return w, h, asc
+	case dom.TagAudio:
+		e.decorate(s, bg, x0, y0, bw, bh)
+		e.audio(cx, cy, cw, ch)
+		return w, h, asc
+	}
+	if e.isSVGRoot(n) {
+		p := e.doc.Parent(n)
+		if p == 0 || e.doc.Kind(p) == dom.KindDocument {
+			e.svg(n, cx, cy, cw, ch, true)
+		} else {
+			e.svgInline(n, cx, cy, cw, ch)
+		}
+		e.decorate(s, bg, x0, y0, bw, bh)
+		return w, h, asc
+	}
+	switch t := d.Tag(n); t {
+	case dom.TagIframe:
+		e.frameImage(n, cx, cy, cw, ch)
+	case dom.TagObject, dom.TagEmbed:
+		switch e.objectKind(n) {
+		case objectImage:
+			e.image(n, s, cx, cy, cw, ch)
+		case objectDoc:
+			e.frameImage(n, cx, cy, cw, ch)
+		case objectPlugin:
+			e.pluginMessage(cx, cy, cw, ch)
+		}
+	}
+	e.decorate(s, bg, x0, y0, bw, bh)
+	return w, h, asc
+}
+
+var pluginText = []byte("Couldn't load plugin.")
+
+// pluginMessage draws Chrome's message for a plugin that did not load,
+// as EmbeddedObjectPainter does: bold text in the small control font,
+// 16px less 2pt of Arial, translucent black on an 18px translucent white
+// pill, both centered in the content box at (x, y), w×h, whatever the
+// element's own font.
+func (e *engine) pluginMessage(x, y, w, h float32) {
+	ts := style.Style{Face: font.Bold, Gen: style.GenSans, Size: 16 - 2*96/72., Color: 0x8c000000, Weight: 700}
+	a, desc, _ := e.vmetrics(&ts)
+	tw := e.measure(pluginText, &ts)
+	cx, cy := x+w/2, y+h/2
+	c0 := e.list.Cmds.Len()
+	bw := lu(tw + 12)
+	bx, by := lu(cx-bw/2), lu(cy-9)
+	r := [4][2]float32{{5, 5}, {5, 5}, {5, 5}, {5, 5}}
+	e.shape(snap(bx), snap(by), snap(bx+bw), snap(by+18), &r, 0x33ffffff, nil, 0)
+	e.text(pluginText, &ts, cx-tw/2, cy-(a+desc)/2+a)
+	e.clip(c0, x, y, x+w, y+h)
+}
+
+func hexDigit(c byte) uint32 {
+	switch {
+	case c >= '0' && c <= '9':
+		return uint32(c - '0')
+	case c >= 'a' && c <= 'f':
+		return uint32(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return uint32(c-'A') + 10
+	}
+	return 0
+}
+
+// fieldText is what a text field shows: its value (as dots for a
+// password) or its placeholder in gray.
+func (e *engine) fieldText(n dom.Ref, typ string, s *style.Style) ([]byte, uint32) {
+	d := e.doc
+	if v := d.Value(n); len(v) > 0 {
+		if typ != "password" {
+			return v, s.Color
+		}
+		k := min(utf8.RuneCount(v), 256)
+		ref := e.scratch.Alloc(uint32(3*k), 1)
+		dots := e.mem.Slice(ref, uint32(3*k))
+		for i := range k {
+			copy(dots[3*i:], "•")
+		}
+		return dots, s.Color
+	}
+	if p, ok := d.Attr(n, "placeholder"); ok {
+		return p, placeholder
+	}
+	return nil, s.Color
+}
+
+// hasValue reports whether text field n has a value to show.
+func (e *engine) hasValue(n dom.Ref) bool { return len(e.doc.Value(n)) > 0 }
+
+// caret draws the text caret Chrome shows in a focused text field, at
+// the start of its text: 1px wide, a line high, in caret-color.
+func (e *engine) caret(s *style.Style, x, y, h float32) {
+	c := s.Color
+	if p := &s.X(e.mem).Paint; p.CaretSet {
+		c = p.Caret
+	}
+	i := e.list.add(CmdRect, snap(x), snap(y), 1, snap(y+h)-snap(y), c, 0)
+	if !e.dry {
+		e.caretCmd = i + 1
+	}
+}
+
+// editing reports whether text field n shows a caret: focused and not
+// read-only.
+func (e *engine) editing(n dom.Ref) bool {
+	if n != e.focus || e.doc.Blurred {
+		return false
+	}
+	_, ro := e.doc.Attr(n, "readonly")
+	return !ro
+}
+
+// field notes that a text field's text starts at command c.
+func (e *engine) field(c int) {
+	if e.focus != 0 && !e.dry {
+		e.fields.Push(uint32(c))
+	}
+}
+
+// grayAfterCaret draws grayscale the LCD glyphs painted after a focused
+// text field's caret: Chrome paints them in a layer of their own above the
+// caret's, which is not opaque, unless a text field comes first, which
+// Chrome keeps with what is under the caret.
+func (e *engine) grayAfterCaret() {
+	if e.caretCmd == 0 {
+		return
+	}
+	cmds := e.list.Cmds.Slice()
+	fields := e.fields.Slice()
+	slices.Sort(fields)
+	at := uint32(e.caretCmd - 1)
+	after, gray := false, false
+	for _, r := range e.list.Order.Slice() {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &cmds[i]
+			if !after {
+				after = i == at
+				continue
+			}
+			if !gray {
+				if _, ok := slices.BinarySearch(fields, i); ok {
+					return
+				}
+				gray = c.Kind == CmdGlyphLCD || c.Kind == CmdGlyphLCDMask
+			}
+			switch c.Kind {
+			case CmdGlyphLCD:
+				c.Kind = CmdGlyphGray
+			case CmdGlyphLCDMask:
+				c.Kind = CmdGlyphGrayMask
+			}
+		}
+	}
+}
+
+// native draws a text field, button, text area or menu list in its native
+// look into the border box [x0, x1)×[y0, y1): its background (the reserved
+// slot bg) and a 1px edge whose corner pixels are left out, Chrome's 2px
+// rounding at this size, in border color border if k has NativeEdge.
+func (e *engine) native(k uint8, dark bool, border uint32, bg int, x0, y0, x1, y1 int32) {
+	if bg >= 0 {
+		c := e.list.Cmds.At(bg)
+		c.X, c.Y, c.W, c.H = x0+1, y0+1, max(x1-x0-2, 0), max(y1-y0-2, 0)
+	}
+	if k&(style.NativeButton|style.NativeEdge) == 0 && k&style.NativeDisabled != 0 && !dark && x1-x0 >= 6 && y1-y0 >= 6 {
+		e.disabledField(bg, x0, y0, x1, y1)
+		return
+	}
+	c := uint32(edgeGray)
+	switch {
+	case k&style.NativeEdge != 0:
+		c = border
+	case k&style.NativeDisabled != 0 && k&style.NativeButton != 0 && dark:
+		c = 0xff363636
+	case k&style.NativeDisabled != 0 && dark:
+		c = disabledEdgeDark
+	case k&style.NativeDisabled != 0:
+		c = disabledEdge
+	case k&style.NativeButton != 0 && dark:
+		c = buttonDark
+	case dark:
+		c = edgeDark
+	}
+	if k&style.NativeButton != 0 && x1-x0 >= 6 && y1-y0 >= 6 {
+		// NativeThemeBase::PaintButton fills the face and strokes the edge
+		// as antialiased rounded rectangles half a pixel in: straight
+		// between their corners, which are drawn on their own so that the
+		// edges can snap apart. A disabled button's are over a lighten
+		// layer, translucent in the light scheme, so that its corners are
+		// drawn over what is under it.
+		face := uint32(0)
+		if bg >= 0 {
+			face = e.list.Cmds.At(bg).Color
+		}
+		corner, cornerEdge := []uint32{face}, c
+		if k&style.NativeDisabled != 0 && dark {
+			corner = []uint32{fieldDark, face}
+		}
+		if k&style.NativeDisabled != 0 && !dark {
+			corner, cornerEdge = []uint32{lightenLayer, disabledFill}, disabledGray
+			if bg >= 0 {
+				b := e.list.Cmds.At(bg)
+				b.X, b.Y, b.W, b.H = x0+3, y0+1, x1-x0-6, y1-y0-2
+				e.list.add(CmdRect, x0+1, y0+3, 2, y1-y0-6, face, 0)
+				e.list.add(CmdRect, x1-3, y0+3, 2, y1-y0-6, face, 0)
+			}
+		}
+		e.list.add(CmdRect, x0+3, y0, x1-x0-6, 1, c, 0)
+		e.list.add(CmdRect, x0+3, y1-1, x1-x0-6, 1, c, 0)
+		e.list.add(CmdRect, x0, y0+3, 1, y1-y0-6, c, 0)
+		e.list.add(CmdRect, x1-1, y0+3, 1, y1-y0-6, c, 0)
+		x, y, w, h := float32(x0)+0.5, float32(y0)+0.5, float32(x1-x0-1), float32(y1-y0-1)
+		for _, q := range [4][2]int32{{x0, y0}, {x1 - 3, y0}, {x0, y1 - 3}, {x1 - 3, y1 - 3}} {
+			b := [4]float32{float32(q[0]), float32(q[1]), float32(q[0] + 3), float32(q[1] + 3)}
+			for _, f := range corner {
+				e.controlPathIn(f, 0, 0, b, func() { e.svgRoundRect(x, y, w, h, 2, 2) })
+			}
+			e.controlPathIn(cornerEdge, 1, 0, b, func() { e.svgRoundRect(x, y, w, h, 2, 2) })
+		}
+		return
+	}
+	e.edge(x0, y0, x1, y1, c)
+	if k&style.NativeEdge != 0 && k&style.NativeDisabled != 0 && !dark && x1-x0 >= 6 && y1-y0 >= 6 {
+		// A disabled select is a disabled field at 0.7 opacity, its colors
+		// here as they come out over white: its edge is darker where the
+		// field's fill is not under it.
+		const bare = 0xffdddddd
+		e.list.add(CmdRect, x0+2, y0, x1-x0-4, 1, bare, 0)
+		e.list.add(CmdRect, x0, y0+3, 1, y1-y0-5, bare, 0)
+		e.list.add(CmdRect, x1-1, y0+2, 1, 1, bare, 0)
+		e.list.add(CmdRect, x0+2, y1-1, 1, 1, bare, 0)
+	}
+}
+
+// disabledField draws a disabled text field into [x0, x1)×[y0, y1) as
+// NativeThemeBase::PaintTextField does, translucent over what is under it:
+// the lighten layer an antialiased rounded rectangle half a pixel in, then
+// the fill and the edge the same rectangle unantialiased, which Skia fills
+// a pixel short at the top and left and a pixel over at the right and
+// bottom. Each part is rectangles or a corner of its own, so that the field
+// still snaps its edges apart when moved.
+func (e *engine) disabledField(bg int, x0, y0, x1, y1 int32) {
+	// The lighten layer where its edge covers half a pixel.
+	const half = 0x19a9a9a9
+	if bg >= 0 {
+		c := e.list.Cmds.At(bg)
+		c.X, c.Y, c.W, c.H, c.Color = x0+3, y0+1, x1-x0-6, y1-y0-2, lightenLayer
+	} else {
+		e.list.add(CmdRect, x0+3, y0+1, x1-x0-6, y1-y0-2, lightenLayer, 0)
+	}
+	e.list.add(CmdRect, x0+1, y0+3, 2, y1-y0-6, lightenLayer, 0)
+	e.list.add(CmdRect, x1-3, y0+3, 2, y1-y0-6, lightenLayer, 0)
+	e.list.add(CmdRect, x0+3, y0, x1-x0-6, 1, half, 0)
+	e.list.add(CmdRect, x0+3, y1-1, x1-x0-6, 1, half, 0)
+	e.list.add(CmdRect, x0, y0+3, 1, y1-y0-6, half, 0)
+	e.list.add(CmdRect, x1-1, y0+3, 1, y1-y0-6, half, 0)
+	x, y, w, h := float32(x0)+0.5, float32(y0)+0.5, float32(x1-x0-1), float32(y1-y0-1)
+	for _, q := range [4][2]int32{{x0, y0}, {x1 - 3, y0}, {x0, y1 - 3}, {x1 - 3, y1 - 3}} {
+		b := [4]float32{float32(q[0]), float32(q[1]), float32(q[0] + 3), float32(q[1] + 3)}
+		e.controlPathIn(lightenLayer, 0, 0, b, func() { e.svgRoundRect(x, y, w, h, 2, 2) })
+	}
+	e.list.add(CmdRect, x0+1, y0+1, x1-x0-2, 1, disabledWhite, 0)
+	e.list.add(CmdRect, x0, y0+2, x1-x0-1, 1, disabledWhite, 0)
+	e.list.add(CmdRect, x0+1, y0+3, x1-x0-1, y1-y0-5, disabledWhite, 0)
+	e.list.add(CmdRect, x0+1, y1-2, x1-x0-2, 1, disabledWhite, 0)
+	e.list.add(CmdRect, x0+3, y1-1, x1-x0-5, 1, disabledWhite, 0)
+	e.edge(x0, y0, x1, y1, disabledGray)
+}
+
+// edge is a 1px frame without its corner pixels.
+func (e *engine) edge(x0, y0, x1, y1 int32, c uint32) {
+	if x1-x0 < 3 || y1-y0 < 3 {
+		return
+	}
+	e.list.add(CmdRect, x0+1, y0, x1-x0-2, 1, c, 0)
+	e.list.add(CmdRect, x0+1, y1-1, x1-x0-2, 1, c, 0)
+	e.list.add(CmdRect, x0, y0+1, 1, y1-y0-2, c, 0)
+	e.list.add(CmdRect, x1-1, y0+1, 1, y1-y0-2, c, 0)
+}
+
+// checkbox draws a checkbox, size px square at (x, y), as Chrome's native
+// theme does: a rounded square filled with the accent and a check mark
+// stroked across it, or else white inside a 1px gray edge.
+func (e *engine) checkbox(x, y, size float32, on bool, p *palette) {
+	const r = 2
+	e.controlBack(x, y, size, r, p.lighten, p.box)
+	if !on {
+		e.controlPath(p.edge, 1, 0, func() { e.svgRoundRect(x+0.5, y+0.5, size-1, size-1, r, r) })
+		return
+	}
+	at := func(v, k float64) float32 { return float32(float64(v) + float64(size)*k) }
+	e.controlPath(p.accent, 0, 0, func() { e.svgRoundRect(x, y, size, size, r, r) })
+	e.controlPath(p.on, float32(float64(size)*0.16), 0, func() {
+		e.svgMove(font.Point{X: at(float64(x), 0.2), Y: at(float64(y), 0.5)})
+		e.svgLine(font.Point{X: at(float64(x), 0.4), Y: at(float64(y), 0.7)})
+		e.svgLine(font.Point{X: at(float64(x), 0.8), Y: at(float64(y), 0.2)})
+	})
+}
+
+// radio draws a radio button, size px across at (x, y), as Chrome's
+// native theme does: a circle with a 1px edge, the accent's when checked,
+// and then a dot of the accent inset a fifth of its size.
+func (e *engine) radio(x, y, size float32, on bool, p *palette) {
+	r := size / 2
+	fill, edge := p.box, p.edge
+	if on {
+		fill, edge = p.gap, p.accent
+	}
+	e.controlBack(x, y, size, r, p.lighten, fill)
+	e.controlPath(edge, 1, 0, func() { e.svgRoundRect(x+0.5, y+0.5, size-1, size-1, r-0.5, r-0.5) })
+	if on {
+		in := float32(float64(size) * 0.2)
+		d := size - 2*in
+		e.controlPath(p.accent, 0, 0, func() { e.svgRoundRect(x+in, y+in, d, d, d/2, d/2) })
+	}
+}
+
+// controlBack paints the background fill of a checkbox or radio size px
+// across at (x, y), its corners r round, over lighten, the layer a
+// disabled one has: inset a fifth of the border's width, so that its
+// antialiased corners stay inside the border's. Skia cuts r to half the
+// inset side, as a radio's would overlap.
+func (e *engine) controlBack(x, y, size, r float32, lighten, fill uint32) {
+	const in = 0.2
+	r = min(r, (size-2*in)/2)
+	for _, c := range [2]uint32{lighten, fill} {
+		e.controlPath(c, 0, 0, func() { e.svgRoundRect(x+in, y+in, size-2*in, size-2*in, r, r) })
+	}
+}
+
+// controlPath fills the path build adds, or strokes it width wide with
+// line caps cap, in color c.
+func (e *engine) controlPath(c uint32, width float32, cap uint32, build func()) {
+	e.controlPathIn(c, width, cap, [4]float32{-1 << 20, -1 << 20, 1 << 20, 1 << 20}, build)
+}
+
+// controlPathIn is controlPath drawn only within cut: x0, y0, x1, y1.
+func (e *engine) controlPathIn(c uint32, width float32, cap uint32, cut [4]float32, build func()) {
+	if c>>24 == 0 || e.dry {
+		return
+	}
+	e.svgReady()
+	clip, bounds := e.svgClip.ok, e.svgBounds
+	e.svgClip.ok, e.svgBounds = false, cut
+	e.svgPathStart(0.05)
+	build()
+	id := svgXform{a: 1, d: 1}
+	var m, over svgMask
+	if width == 0 {
+		m = e.svgRaster(id, e.svgPts.Slice(), e.svgSubs.Slice(), false)
+	} else {
+		var hair uint32
+		m, over, hair = e.svgStroke(svgPaint{stroke: c, alpha: 1, width: width, flags: cap, miter: 4}, id)
+		c = hairAlpha(c, hair)
+	}
+	if m.ok && c != 0 {
+		e.svgMaskColor(m, c)
+	}
+	if over.ok && c != 0 {
+		e.svgMaskColor(over, c)
+	}
+	e.svgClip.ok, e.svgBounds = clip, bounds
+}
+
+// disc draws a filled circle of diameter size centered at (cx, cy).
+func (e *engine) disc(cx, cy, size float32, color uint32) {
+	r := size / 2
+	e.controlPath(color, 0, 0, func() { e.svgRoundRect(cx-r, cy-r, size, size, r, r) })
+}
+
+// chevron draws the drop-down arrow of a select whose border box is
+// (x, y, w, h) as Chrome's native theme does: a "v" 8px wide and 4px tall
+// stroked 2px wide, centered in the 15px at the right end inside the right
+// border, on the box's middle row.
+func (e *engine) chevron(x, y, w, h, border float32, c uint32) {
+	y0 := snap(y)
+	right := snap(x+w) - int32(border)
+	ax := float32(right) - 12
+	ay := float32(y0+(snap(y+h)-y0)/2) - 2
+	e.controlPath(c, 2, 0, func() {
+		e.svgMove(font.Point{X: ax, Y: ay})
+		e.svgLine(font.Point{X: ax + 4, Y: ay + 4})
+		e.svgLine(font.Point{X: ax + 8, Y: ay})
+	})
+}
+
+// optionHeight is the height of a list box's row: Chrome's option takes at
+// least 1.2em, and 1px of padding below.
+func (e *engine) optionHeight(s *style.Style) float32 {
+	em := float32(math.Floor(float64(1.2*s.Size)*64) / 64)
+	return max(e.fieldLineHeight(s), em) + 1
+}
+
+func (e *engine) listbox(n dom.Ref, s *style.Style, x, y, w float32, rows int) {
+	lh := e.optionHeight(s)
+	a, desc, _ := e.vmetrics(s)
+	half := float32(math.Floor(float64((e.fieldLineHeight(s) - a - desc) / 2)))
+	k := 0
+	e.options(n, func(o dom.Ref, text []byte, sel bool) {
+		if k >= rows {
+			return
+		}
+		top := y + mul(float32(k), lh)
+		ts := s
+		if sel {
+			e.rect(x, top, w, lh, 0xffcecece)
+			t := *s
+			t.Color = 0xff101010
+			ts = &t
+		}
+		c0 := e.list.Cmds.Len()
+		e.text(text, ts, x+2, top+half+a)
+		e.clip(c0, x, y, x+w, y+mul(float32(rows), lh))
+		k++
+	})
+}
+
+// meter draws progress and meter bars: an 8px rounded track in the middle
+// of the box, filled up to the value.
+func (e *engine) meter(n dom.Ref, s *style.Style, x, y, w, h float32) {
+	d := e.doc
+	num := func(name string, def float64) float64 { return e.numAttr(n, name, def) }
+	lo, hi := 0.0, 1.0
+	p := e.palette(n, s)
+	frac := -1.0
+	if d.Tag(n) == dom.TagProgress {
+		hi = max(num("max", 1), 0)
+		if hi <= 0 {
+			hi = 1
+		}
+		if _, ok := d.Attr(n, "value"); ok {
+			frac = max(0, min(1, num("value", 0)/hi))
+		} else if !s.X(e.mem).NoAppearance {
+			// An indeterminate bar is drawn as the first frame of Chrome's
+			// animation: a fifth of the track, from the left.
+			frac = 0.2
+		}
+	} else {
+		lo, hi = num("min", 0), num("max", 1)
+		if hi < lo {
+			hi = lo
+		}
+		v := max(lo, min(hi, num("value", 0)))
+		low, high := max(lo, min(hi, num("low", lo))), max(lo, min(hi, num("high", hi)))
+		opt := max(lo, min(hi, num("optimum", (lo+hi)/2)))
+		frac = 0
+		if hi > lo {
+			frac = (v - lo) / (hi - lo)
+		}
+		p.track, p.trackEdge, p.fillEdge = trackFill, 0xffcbcbcb, 0xffcbcbcb
+		fill := uint32(0xff107c10)
+		if s.Scheme == style.SchemeDark {
+			p.track, p.trackEdge, p.fillEdge, fill = fieldDark, edgeDark, edgeDark, 0xff74b374
+		}
+		region := func(x float64) int {
+			switch {
+			case x < low:
+				return 0
+			case x > high:
+				return 2
+			}
+			return 1
+		}
+		if region(v) != region(opt) {
+			fill = 0xff00b9ff
+			if (region(v) == 0 && region(opt) == 2) || (region(v) == 2 && region(opt) == 0) {
+				fill = 0xff0000ff
+			}
+		}
+		p.fill = fill
+	}
+	x0, x1 := snap(x), snap(x+w)
+	fx := x0
+	if frac > 0 {
+		fx = x0 + int32(math.Round(frac*float64(x1-x0)))
+	}
+	switch {
+	case !s.X(e.mem).NoAppearance:
+		e.bar(x0, x1, snap(y+(h-8)/2), fx, &p)
+	case d.Tag(n) == dom.TagProgress:
+		// Without its native look a progress bar is its gray bar and
+		// green value, the defaults of their pseudo-elements.
+		e.rect(x, y, w, h, 0xff808080)
+		e.rect(x, y, float32(fx-x0), h, 0xff008000)
+	}
+}
+
+// parseFloat parses a decimal number attribute.
+func parseFloat(v []byte) (float64, bool) {
+	i, neg := 0, false
+	for i < len(v) && isSpace(v[i]) {
+		i++
+	}
+	if i < len(v) && (v[i] == '-' || v[i] == '+') {
+		neg = v[i] == '-'
+		i++
+	}
+	start := i
+	var f float64
+	for i < len(v) && v[i] >= '0' && v[i] <= '9' {
+		f = mul64(f, 10) + float64(v[i]-'0')
+		i++
+	}
+	if i < len(v) && v[i] == '.' {
+		i++
+		for scale := 0.1; i < len(v) && v[i] >= '0' && v[i] <= '9'; scale /= 10 {
+			f += mul64(float64(v[i]-'0'), scale)
+			i++
+		}
+	}
+	if i == start {
+		return 0, false
+	}
+	if neg {
+		f = -f
+	}
+	return f, true
+}
+
+// clip limits the commands emitted since c0 to [x0, x1)×[y0, y1): glyphs
+// wholly outside are dropped and rows outside are cut; rectangles are cut.
+func (e *engine) clip(c0 int, x0, y0, x1, y1 float32) {
+	ix0, iy0, ix1, iy1 := snap(x0), snap(y0), snap(x1), snap(y1)
+	cmds := e.list.Cmds.Slice()[c0:]
+	for i := range cmds {
+		c := &cmds[i]
+		if c.X >= ix1 || c.X+c.W <= ix0 || c.Y >= iy1 || c.Y+c.H <= iy0 || ((c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD) && c.X+c.W > ix1+1) {
+			c.W, c.H = 0, 0
+			continue
+		}
+		if top := iy0 - c.Y; top > 0 {
+			switch c.Kind {
+			case CmdGlyph:
+				c.Mask += pagemem.Ref(top * c.W)
+			case CmdGlyphLCD:
+				c.Mask += pagemem.Ref(top * int32(font.LCDStride(int(c.W))))
+			}
+			c.Y, c.H = iy0, c.H-top
+		}
+		if c.Y+c.H > iy1 {
+			c.H = iy1 - c.Y
+		}
+		if c.Kind == CmdRect {
+			if c.X < ix0 {
+				c.W -= ix0 - c.X
+				c.X = ix0
+			}
+			if c.X+c.W > ix1 {
+				c.W = ix1 - c.X
+			}
+		}
+	}
+}
+
+// replacedBlock lays out a block-level replaced element.
+func (e *engine) replacedBlock(n dom.Ref, cx, cw, y float32, st *strut, floor float32, cleared bool) float32 {
+	s := e.styleOf(n)
+	above := *st
+	st.add(s.Margin[style.Top])
+	y = e.clearTop(st, above, y, floor, cleared)
+	c0 := e.list.Cmds.Len()
+	w, h, _ := e.replacedInline(n, s, cw, kindFlow)
+	dx := boxOffset(s, e.parentRTL(n), cw, w, 0, 0)
+	bx, by := cx+dx, y-s.Margin[style.Top]
+	e.list.translate(c0, e.list.Cmds.Len(), snap(bx), snap(by))
+	e.repen(c0, e.list.Cmds.Len(), bx-float32(snap(bx)), by-float32(snap(by)))
+	st.add(s.Margin[style.Bottom])
+	return y - s.Margin[style.Top] + h - s.Margin[style.Bottom]
+}
+
+// The audio controls' time display and icons, Chrome's ic_play_arrow.svg
+// and ic_volume_up.svg paths in a 24 unit square.
+var (
+	audioTime     = []byte("0:00")
+	audioDuration = []byte("/ 0:00")
+	playIcon      = []byte("M8 5v14l11-7z")
+	volumeIcon    = []byte("M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z")
+)
+
+// audio draws the controls of an audio element that has no media in its
+// content box (x, y), w×h, as Chrome's mediaControls.css lays them out,
+// at whole pixels since their contain: paint isolates them: an enclosure
+// at most 54px tall at the bottom, #f1f3f4 with radius 100px, holding a
+// panel padded 10px across of, centered down it, the play button, the
+// current time 5px on and the duration 4px on that in 14px sans-serif at
+// opacity .87 over a white glow blurred 10px, the timeline growing into
+// what is left, padded 16px across around its 4px track of radius 2px at
+// alpha .2, the mute button and the overflow button. The buttons are 32px
+// with a 20px icon centered; play and mute are disabled, at opacity .3.
+// The time's opacity is drawn as its colors' alpha: Chrome composites it
+// as a layer that keeps the glyphs' LCD coverage at full precision, so
+// their edges here can be up to 12 levels lighter; matching that needs
+// LCD text in translucent layers.
+func (e *engine) audio(x, y, w, h float32) {
+	const btn, pad = 32, 10
+	c0, pens, icons := e.list.Cmds.Len(), e.pens.Len(), e.iconPens.Len()
+	sp := snapPen{c0: uint32(c0), x: x, y: y}
+	x, y = float32(snap(x)), float32(snap(y))
+	eh := min(h, 54)
+	ey := y + h - eh
+	var round style.Ext
+	round.Radius = [4][2]float32{{100, 100}, {100, 100}, {100, 100}, {100, 100}}
+	x0, y0, x1, y1 := snap(x), snap(ey), snap(x+w), snap(ey+eh)
+	r, _ := radii(&round, x1-x0, y1-y0)
+	e.shape(x0, y0, x1, y1, &r, 0xfff4f3f1, nil, 0)
+
+	sh := e.frame.Alloc(4+uint32(unsafe.Sizeof(style.Shadow{})), 4)
+	*(*uint32)(e.mem.Ptr(sh)) = 1
+	*(*style.Shadow)(e.mem.Ptr(sh + 4)) = style.Shadow{Blur: 10, Color: 0xdeffffff}
+	ts := style.Style{Gen: style.GenSans, Size: 14, Color: 0xde000000, TextShadow: sh}
+	asc, _, lh := e.vmetrics(&ts)
+	ceil := func(v float32) float32 { return float32(math.Ceil(float64(v)*64) / 64) }
+	tw, dw := ceil(e.measure(audioTime, &ts)), ceil(e.measure(audioDuration, &ts))
+
+	n := audioFit(w)
+	fixed := float32(2*pad + btn + 32)
+	for i, v := range [...]float32{btn, btn, 5 + tw, 4 + dw} {
+		if i < n {
+			fixed += v
+		}
+	}
+	track := max(w-fixed, 0)
+	bt := ey + lu((eh-btn)/2)
+	button := func(icon uint8, bx float32, c uint32) {
+		e.icon(iconPen{x: bx + 6, y: bt + 6, k: 20. / 24, icon: icon}, c)
+	}
+	// The panel is no narrower than its content less 16px, and the
+	// enclosure keeps it at its right.
+	px := x + pad + min(0, w+16-fixed)
+	if n > 0 {
+		button(iconPlay, px, 0x4d000000)
+		px += btn
+	}
+	base := ey + lu((eh-lh)/2) + asc
+	if n > 2 {
+		e.text(audioTime, &ts, px+5, base)
+		px += 5 + tw
+	}
+	if n > 3 {
+		e.text(audioDuration, &ts, px+4, base)
+		px += 4 + dw
+	}
+	px += 16
+	if track > 0 {
+		tr := [4][2]float32{{2, 2}, {2, 2}, {2, 2}, {2, 2}}
+		e.shape(snap(px), snap(bt+14), snap(px+track), snap(bt+18), &tr, 0x33000000, nil, 0)
+	}
+	px += track + 16
+	if n > 1 {
+		button(iconVolume, px, 0x4d000000)
+		px += btn
+	}
+	button(iconMenu, px, 0xff000000)
+	e.clip(c0, x, y, x+w, y+h)
+	e.pens.Truncate(pens)
+	e.iconPens.Truncate(icons)
+	sp.c1 = uint32(e.list.Cmds.Len())
+	if e.snapPens.Cap() == 0 {
+		e.snapPens = pagemem.NewVec[snapPen](e.scratch, 4)
+	}
+	e.snapPens.Push(sp)
+}
+
+// svgInline draws inline <svg> root n into its content box (x, y, w, h),
+// to move with its corner snapped as it is placed and clip to its box
+// snapped where it ends up.
+func (e *engine) svgInline(n dom.Ref, x, y, w, h float32) {
+	c0, pens, icons := e.list.Cmds.Len(), e.pens.Len(), e.iconPens.Len()
+	d := svgDrawn{n: n, at: [2]float32{x, y}, clip: e.list.clip, key: e.list.key, xf: e.xformRec, xn: e.xformN, xp: e.xformP,
+		r0: uint32(e.svgRefills.Len()), g0: uint32(e.groups.Len()), k0: uint32(e.list.runs.Len()), run: *e.list.runs.Last()}
+	root := e.svgRoot
+	e.svgRoot = n
+	e.svg(n, x, y, w, h, false)
+	e.svgRoot = root
+	if e.dry || e.list.Cmds.Len() == c0 {
+		return
+	}
+	e.pens.Truncate(pens)
+	e.iconPens.Truncate(icons)
+	if e.snapPens.Cap() == 0 {
+		e.snapPens = pagemem.NewVec[snapPen](e.scratch, 4)
+	}
+	clip := e.list.Cmds.At(c0).Kind == cmdClip
+	d.r1, d.g1, d.k1 = uint32(e.svgRefills.Len()), uint32(e.groups.Len()), uint32(e.list.runs.Len())
+	e.snapPens.Push(snapPen{c0: uint32(c0), c1: uint32(e.list.Cmds.Len()), x: x, y: y, w: w, h: h, clip: clip, svg: d})
+}
+
+// snapPen is a box whose content Chrome paints at whole pixels, its
+// commands [c0, c1) drawn at its origin (x, y) snapped. Placing it at a
+// fraction of a pixel moves them whole pixels, to where that snaps. If
+// clip is set, command c0 clips them to the box, w×h, snapped.
+type snapPen struct {
+	c0, c1 uint32
+	x, y   float32
+	w, h   float32
+	clip   bool
+	svg    svgDrawn
+}
+
+// svgDrawn is how inline SVG root n was drawn: at (x, y), within the clip
+// and run key and in the box transformed by command xf, xn, seen in
+// perspective if xp, its masks kept for retile svgRefills [r0, r1), its
+// paint groups [g0, g1) and the stream's runs [k0, k1), after run, the
+// last before it as it began. n is 0 for a box that is no inline SVG.
+type svgDrawn struct {
+	n         dom.Ref
+	at        [2]float32
+	clip, key uint32
+	xf        int32
+	xn        dom.Ref
+	xp        bool
+	r0, r1    uint32
+	g0, g1    uint32
+	k0, k1    uint32
+	run       run
+}
+
+// repenSnaps moves the snapped boxes among commands [c0, c1) dx right and
+// dy down, under a whole pixel each.
+func (e *engine) repenSnaps(c0, c1 int, dx, dy float32) {
+	ps := e.snapPens.Slice()
+	// Recorded as they end, so in the order of end.
+	i, _ := slices.BinarySearchFunc(ps, uint32(c0), func(p snapPen, c uint32) int { return cmp.Compare(p.c1, c) })
+	for ; i < len(ps) && ps[i].c1 <= uint32(c1); i++ {
+		p := &ps[i]
+		if p.c0 < uint32(c0) {
+			continue
+		}
+		e.list.translate(int(p.c0), int(p.c1), snap(p.x+dx)-snap(p.x), snap(p.y+dy)-snap(p.y))
+		p.x, p.y = p.x+dx, p.y+dy
+		if p.clip {
+			c := e.list.Cmds.At(int(p.c0))
+			c.W, c.H = max(snap(p.x+p.w)-snap(p.x), 0), max(snap(p.y+p.h)-snap(p.y), 0)
+		}
+	}
+}
+
+// audioFit is how many of the play button, the mute button, the current
+// time and the duration an audio element's controls w wide show, as
+// MediaControlsImpl::UpdateOverflowMenuWanted decides: each in turn while
+// it fits the width less 20px, then the last one taken back if what is
+// left cannot hold the 32px overflow button. It takes the buttons at their
+// 48px default size and the times at their estimates, 8px a digit, 3px a
+// colon and 9px for the duration's "/ ".
+func audioFit(w float32) int {
+	room := float32(math.Round(float64(w))) - 20
+	n := 0
+	for _, v := range [...]float32{48, 48, 3*8 + 3, 9 + 3*8 + 3} {
+		if room < v {
+			break
+		}
+		room -= v
+		n++
+	}
+	if n > 0 && room < 32 {
+		n--
+	}
+	return n
+}

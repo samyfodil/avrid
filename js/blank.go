@@ -1,0 +1,566 @@
+package js
+
+import (
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/samyfodil/avrid/page"
+	wjs "github.com/samyfodil/warp/js"
+)
+
+// An iframe that shows about:blank, as one with no src does, has a window
+// of the page's origin, which the page's scripts reach directly: a realm
+// of the page's VM, with the prelude and web.js run in it over the tables
+// the page's realm shares, and a document of the page's arena that the
+// page treats as connected. Its window is made when a script first reaches
+// it, and closes when its iframe leaves the document; an iframe put in
+// the document again gets a new one, as in Chrome. document.open empties
+// its document for a parser that takes what document.write writes, whose
+// scripts run in its realm, until document.close.
+
+// blankWin is the window of iframe el, whose id in the group is win, in
+// the window whose id is parent: its document and the event target that
+// stands for its global object g on the page's side.
+type blankWin struct {
+	el, doc, target page.Node
+	win, parent     int
+	g               wjs.Value
+	// setCurrent, setReady, bindInline and reportErr are its prelude's,
+	// relocate its web.js's.
+	setCurrent, setReady, bindInline, reportErr, relocate wjs.Value
+	// stream is the parser document.open made, writes the writes of the
+	// scripts of it running, innermost last, and closing set when one of
+	// them closed the document. url is the document's URL once opened,
+	// quirks its mode once its parser is done, and mute set once it was
+	// opened while its iframe's load event was being dispatched, which
+	// keeps the iframe from firing another.
+	stream        *page.DocStream
+	writes        []func(string)
+	closing, mute bool
+	url           string
+	quirks        bool
+}
+
+// showsBlank reports whether iframe el, connected, shows about:blank.
+func (r *Runtime) showsBlank(el page.Node) bool {
+	return el.LocalName() == "iframe" && el.IsConnected() && r.frameURL(el) == "" && r.frameOf(el) == nil
+}
+
+// sameOrigin reports whether the document of iframe el is of the page's
+// origin, as it is unless a sandbox attribute leaves out
+// allow-same-origin.
+func sameOrigin(el page.Node) bool {
+	s, ok := el.Attr("sandbox")
+	if !ok {
+		return true
+	}
+	for _, t := range strings.Fields(strings.ToLower(s)) {
+		if t == "allow-same-origin" {
+			return true
+		}
+	}
+	return false
+}
+
+// blankFor is the window of iframe el if it shows about:blank, made if
+// make is set and it has none, else nil. It closes the window of an
+// iframe that left its document.
+func (r *Runtime) blankFor(el page.Node, make bool) *blankWin {
+	var b *blankWin
+	for _, w := range r.blanks {
+		if w.el == el {
+			b = w
+			break
+		}
+	}
+	if b != nil && !b.el.IsConnected() {
+		r.closeBlank(b)
+		b = nil
+	}
+	if b != nil || !make || !r.showsBlank(el) {
+		return b
+	}
+	b, err := r.openBlank(el)
+	if err != nil {
+		r.report(fmt.Errorf("js: about:blank frame: %w", err))
+		return nil
+	}
+	return b
+}
+
+// windowIn is the id of the window whose document holds node n.
+func (r *Runtime) windowIn(n page.Node) int {
+	if b := r.blankIn(n); b != nil {
+		return b.win
+	}
+	return r.win
+}
+
+// blankIn is the about:blank window whose document holds node n, nil for
+// none.
+func (r *Runtime) blankIn(n page.Node) *blankWin {
+	if len(r.blanks) == 0 {
+		return nil
+	}
+	for up := n.Parent(); !up.IsZero(); up = up.Parent() {
+		n = up
+	}
+	for _, b := range r.blanks {
+		if b.doc == n {
+			return b
+		}
+	}
+	return nil
+}
+
+// viewOf is the event target of the window whose document holds node n,
+// the view of a UI event at n.
+func (r *Runtime) viewOf(n page.Node) page.Node {
+	if len(r.blanks) > 0 {
+		if id := r.windowIn(n); id != r.win {
+			return r.grp.blanks[id].target
+		}
+	}
+	return r.page.Window()
+}
+
+// openBlank makes the window of iframe el, which shows about:blank.
+func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
+	doc, target := r.page.NewFrameDocument()
+	b := &blankWin{el: el, doc: doc, target: target, win: r.grp.id(), parent: r.windowIn(el), quirks: true}
+	r.blanks = append(r.blanks, b)
+	r.grp.blanks[b.win] = b
+	r.grp.parents[b.win] = b.parent
+	defer func() {
+		if err == nil {
+			err = recovered(recover())
+		}
+		if err != nil {
+			r.closeBlank(b)
+		}
+	}()
+	if b.g, err = r.vm.NewContext(nil); err != nil {
+		return nil, err
+	}
+	b.g = b.g.Keep()
+	fn, err := r.vm.RunScriptInContext(b.g, "avrid:prelude", prelude, wjs.Value{})
+	if err != nil {
+		return nil, err
+	}
+	out, err := fn.Call(wjs.Value{}, r.blankHost(b), b.g, r.shared)
+	if err != nil {
+		return nil, err
+	}
+	api, err := out.Get("api")
+	if err != nil {
+		return nil, err
+	}
+	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr} {
+		if *v, err = out.Get(name); err != nil {
+			return nil, err
+		}
+		*v = v.Keep()
+	}
+	if _, err := b.setReady.Call(wjs.Value{}, r.val("complete")); err != nil {
+		return nil, err
+	}
+	web, err := r.vm.RunScriptInContext(b.g, "avrid:web", webJS, wjs.Value{})
+	if err != nil {
+		return nil, err
+	}
+	wout, err := web.Call(wjs.Value{}, r.blankWebHost(b), b.g, api)
+	if err != nil {
+		return nil, err
+	}
+	if b.relocate, err = wout.Get("relocate"); err != nil {
+		return nil, err
+	}
+	b.relocate = b.relocate.Keep()
+	return b, nil
+}
+
+// closeBlank closes window b: its document is no longer connected, and
+// its timers are canceled.
+func (r *Runtime) closeBlank(b *blankWin) {
+	for i, w := range r.blanks {
+		if w == b {
+			r.blanks = append(r.blanks[:i], r.blanks[i+1:]...)
+			break
+		}
+	}
+	delete(r.grp.blanks, b.win)
+	delete(r.grp.parents, b.win)
+	r.storageWins = slices.DeleteFunc(r.storageWins, func(w storageWin) bool { return w.win == b.win })
+	r.cookieWins = slices.DeleteFunc(r.cookieWins, func(w cookieWin) bool { return w.win == b.win })
+	if b.stream != nil {
+		b.stream.Abandon()
+		b.stream = nil
+	}
+	r.page.CloseFrameDocument(b.doc)
+	for _, w := range r.blanks {
+		if w.parent == b.win {
+			r.closeBlank(w)
+		}
+	}
+	if r.forget.IsUndefined() {
+		return
+	}
+	r.call(r.forget, r.val(r.give(b.target)), r.val(r.give(b.doc)), r.val(b.win))
+}
+
+// scripted reports whether node n is of a document scripts run in, whose
+// event handler attributes are handlers: the page's, an about:blank
+// frame's, or none yet.
+func (r *Runtime) scripted(n page.Node) bool {
+	for up := n.Parent(); !up.IsZero(); up = up.Parent() {
+		n = up
+	}
+	if n.Type() != page.DocumentNode || n == r.page.Document() {
+		return true
+	}
+	for _, b := range r.blanks {
+		if b.doc == n {
+			return true
+		}
+	}
+	return false
+}
+
+// removedFrames follows nodes leaving the document that may have held
+// iframes: the windows of those that left close, and the window's frame
+// properties follow.
+func (r *Runtime) removedFrames() {
+	if len(r.blanks) == 0 && len(r.frameKeys) == 0 {
+		return
+	}
+	for i := len(r.blanks) - 1; i >= 0; i-- {
+		if i < len(r.blanks) && !r.blanks[i].el.IsConnected() {
+			r.closeBlank(r.blanks[i])
+		}
+	}
+	r.framesDue = true
+	r.renameFrames()
+}
+
+// frameDocOf is the document of window id's frames: its page's, or an
+// about:blank window's.
+func (r *Runtime) frameDocOf(id int) page.Node {
+	if b := r.grp.blanks[id]; b != nil {
+		return b.doc
+	}
+	if w := r.grp.wins[id]; w != nil {
+		return w.page.Document()
+	}
+	return page.Node{}
+}
+
+// framesOf are the iframes of window id's document, in tree order, whose
+// windows are its frames.
+func (r *Runtime) framesOf(id int) []page.Node {
+	d := r.frameDocOf(id)
+	if d.IsZero() {
+		return nil
+	}
+	els, _ := d.QuerySelectorAll("iframe")
+	return els
+}
+
+// frameWindowOf is the id of the window of iframe el, 0 if it has none
+// to give: its document's, loaded, or its about:blank one.
+func (r *Runtime) frameWindowOf(el page.Node) int {
+	if fd := r.frameOf(el); fd != nil {
+		return fd.win
+	}
+	if b := r.blankFor(el, true); b != nil {
+		return b.win
+	}
+	return 0
+}
+
+// framesIn follows iframes, n or in n, going into the document: the
+// window's frame properties follow, and once scripts run each that shows
+// about:blank gets a new window and a load event, as in Chrome.
+func (r *Runtime) framesIn(n page.Node) {
+	r.framesDue = true
+	r.renameFrames()
+	if !r.started {
+		return
+	}
+	els := []page.Node{n}
+	if n.LocalName() != "iframe" {
+		els, _ = n.QuerySelectorAll("iframe")
+	}
+	for _, el := range els {
+		for _, b := range r.blanks {
+			if b.el == el {
+				r.closeBlank(b)
+				break
+			}
+		}
+		if r.showsBlank(el) {
+			was := r.loadingFrame
+			r.loadingFrame = el
+			el.Dispatch(&page.Event{Type: "load", Trusted: true})
+			r.loadingFrame = was
+		}
+	}
+}
+
+// blankHost is the host functions of the prelude in window b: the page's,
+// but for those of its document and window.
+func (r *Runtime) blankHost(b *blankWin) wjs.Value {
+	h, err := r.vm.NewObjectWithPrototype(r.hostObj)
+	if err != nil {
+		panic(err)
+	}
+	put := func(name string, v any) {
+		if err := h.Set(name, v); err != nil {
+			panic(err)
+		}
+	}
+	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
+		f, err := r.vm.NewLentFunction(name, r.lend(name, fn))
+		if err != nil {
+			panic(err)
+		}
+		put(name, f)
+	}
+	handle := func(n page.Node) wjs.Value { return r.val(r.give(n)) }
+	set("target", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
+	put("window", r.give(b.target))
+	put("document", r.give(b.doc))
+	root := func() page.Node {
+		for c := b.doc.FirstChild(); !c.IsZero(); c = c.NextSibling() {
+			if c.Type() == page.ElementNode {
+				return c
+			}
+		}
+		return page.Node{}
+	}
+	child := func(names ...string) page.Node {
+		for c := root().FirstChild(); !c.IsZero(); c = c.NextSibling() {
+			for _, name := range names {
+				if c.Type() == page.ElementNode && c.LocalName() == name {
+					return c
+				}
+			}
+		}
+		return page.Node{}
+	}
+	set("documentElement", func(wjs.FunctionCall) (wjs.Value, error) { return handle(root()), nil })
+	set("head", func(wjs.FunctionCall) (wjs.Value, error) { return handle(child("head")), nil })
+	set("body", func(wjs.FunctionCall) (wjs.Value, error) { return handle(child("body", "frameset")), nil })
+	set("active", func(wjs.FunctionCall) (wjs.Value, error) { return handle(child("body", "frameset")), nil })
+	set("byId", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return handle(elementByID(b.doc, c.Argument(0).String())), nil
+	})
+	set("url", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.docURL()), nil })
+	set("base", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.inheritedBase()), nil })
+	set("quirks", func(wjs.FunctionCall) (wjs.Value, error) {
+		if b.stream != nil {
+			return r.val(b.stream.Quirks()), nil
+		}
+		return r.val(b.quirks), nil
+	})
+	set("referrer", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.URL()), nil })
+	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
+		w, ht := b.el.Client()
+		return r.vm.NewArray(r.val(w), r.val(ht))
+	})
+	set("scroll", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray(r.val(0), r.val(0)) })
+	set("elementAt", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(0), nil })
+	set("hasFocus", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(false), nil })
+	set("open", func(wjs.FunctionCall) (wjs.Value, error) {
+		if len(b.writes) == 0 {
+			r.openDoc(b)
+		}
+		return wjs.Value{}, nil
+	})
+	set("write", func(c wjs.FunctionCall) (wjs.Value, error) {
+		s := c.Argument(0).String()
+		if len(b.writes) > 0 {
+			b.writes[len(b.writes)-1](s)
+			return r.val("parsed"), nil
+		}
+		if b.stream == nil {
+			r.openDoc(b)
+		}
+		if b.stream != nil {
+			b.stream.Write(s)
+			if b.closing {
+				r.closeDoc(b)
+			}
+		}
+		return r.val("parsed"), nil
+	})
+	set("close", func(wjs.FunctionCall) (wjs.Value, error) {
+		if len(b.writes) > 0 {
+			b.closing = b.stream != nil
+		} else if b.stream != nil {
+			r.closeDoc(b)
+		}
+		return wjs.Value{}, nil
+	})
+	set("windowProperties", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.vm.NewInterceptedObject(nil, nil, c.Argument(0))
+	})
+	return h
+}
+
+// blankWebHost is the host functions of web.js in window b: the page's,
+// but for its window's URL, origin, size and place among the windows.
+func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
+	h, err := r.vm.NewObjectWithPrototype(r.webObj)
+	if err != nil {
+		panic(err)
+	}
+	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
+		f, err := r.vm.NewLentFunction(name, r.lend(name, fn))
+		if err == nil {
+			err = h.Set(name, f)
+		}
+		if err != nil {
+			panic(err)
+		}
+	}
+	none := func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil }
+	set("url", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.docURL()), nil })
+	set("base", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.inheritedBase()), nil })
+	set("origin", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.origin()), nil })
+	set("setURL", none)
+	set("navigate", none)
+	set("traverse", none)
+	set("history", r.historyJSON)
+	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
+		w, ht := b.el.Client()
+		return r.val(fmt.Sprint(w, "x", ht)), nil
+	})
+	set("window", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.win), nil })
+	set("frameName", func(wjs.FunctionCall) (wjs.Value, error) {
+		name, _ := b.el.Attr("name")
+		return r.val(name), nil
+	})
+	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.give(b.el)), nil })
+	return h
+}
+
+// docURL is the URL of b's document: about:blank until it is opened.
+func (b *blankWin) docURL() string {
+	if b.url != "" {
+		return b.url
+	}
+	return "about:blank"
+}
+
+// openDoc empties b's document for a new parser, as document.open does
+// outside the scripts of the parser it has: the document and the window
+// lose their listeners, the document takes the URL of the page whose
+// script opened it, and is loading.
+func (r *Runtime) openDoc(b *blankWin) {
+	if b.stream != nil {
+		b.stream.Abandon()
+		b.stream = nil
+	}
+	r.call(r.erase, r.val(r.give(b.doc)))
+	r.call(r.erase, r.val(r.give(b.target)))
+	s, err := r.page.OpenDocument(b.doc, r.frameScript(b))
+	if err != nil {
+		r.report(err)
+		return
+	}
+	b.stream, b.url, b.closing = s, r.page.URL(), false
+	r.call(b.relocate)
+	if b.el == r.loadingFrame {
+		b.mute = true
+	}
+	r.call(b.setReady, r.val("loading"))
+}
+
+// frameScript runs the scripts the parser of b's document closes, in b's
+// realm, where write writes after them.
+func (r *Runtime) frameScript(b *blankWin) func(s page.Node, write func(string)) {
+	return func(s page.Node, write func(string)) {
+		defer r.guard()
+		r.bindDoc(b)
+		if scriptType(s) == notScript || s.Flags()&flagRan != 0 {
+			return
+		}
+		s.SetFlags(s.Flags() | flagRan)
+		b.writes = append(b.writes, write)
+		defer func() { b.writes = b.writes[:len(b.writes)-1] }()
+		r.exec(s)
+	}
+}
+
+// bindDoc compiles the on* attributes of the elements of b's document not
+// yet bound.
+func (r *Runtime) bindDoc(b *blankWin) {
+	all, _ := b.doc.QuerySelectorAll(r.handlerSel)
+	r.bindAll(all)
+}
+
+// closeDoc ends the input of the parser of b's document, as
+// document.close does, and when it is done finishes loading the
+// document: it is interactive, then DOMContentLoaded fires at it, it is
+// complete, load fires at the window and then at the iframe, unless that
+// is muted.
+func (r *Runtime) closeDoc(b *blankWin) {
+	s := b.stream
+	b.closing = false
+	s.Close()
+	b.quirks, b.stream = s.Quirks(), nil
+	r.bindDoc(b)
+	r.readiness(b.setReady, b.doc, "interactive")
+	b.doc.Dispatch(&page.Event{Type: "DOMContentLoaded", Bubbles: true, Trusted: true})
+	r.readiness(b.setReady, b.doc, "complete")
+	b.target.Dispatch(&page.Event{Type: "load", Trusted: true})
+	if !b.mute && r.grp.blanks[b.win] == b && b.el.IsConnected() {
+		b.el.Dispatch(&page.Event{Type: "load", Trusted: true})
+	}
+}
+
+// inheritedBase is the base URL a document of about:blank its page made
+// falls back to: the page's.
+func (r *Runtime) inheritedBase() string {
+	if u := r.page.BaseURL(); u != "" {
+		return u
+	}
+	return "about:blank"
+}
+
+// origin is the serialized origin of URL u, "null" for an opaque one.
+func origin(u string) string {
+	p, err := url.Parse(u)
+	if err != nil || p.Host == "" || p.Scheme != "http" && p.Scheme != "https" && p.Scheme != "ws" && p.Scheme != "wss" {
+		return "null"
+	}
+	return p.Scheme + "://" + p.Host
+}
+
+// elementByID is the first element under root, in tree order, whose id is
+// id.
+func elementByID(root page.Node, id string) page.Node {
+	if id == "" {
+		return page.Node{}
+	}
+	for n := root.FirstChild(); !n.IsZero(); {
+		if n.Type() == page.ElementNode {
+			if v, ok := n.Attr("id"); ok && v == id {
+				return n
+			}
+		}
+		if c := n.FirstChild(); !c.IsZero() {
+			n = c
+			continue
+		}
+		for n.NextSibling().IsZero() {
+			if n = n.Parent(); n == root || n.IsZero() {
+				return page.Node{}
+			}
+		}
+		n = n.NextSibling()
+	}
+	return page.Node{}
+}

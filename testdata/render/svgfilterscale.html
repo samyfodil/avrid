@@ -1,0 +1,13 @@
+<!doctype html><body style="margin:0;background:#fff">
+<svg width="400" height="200" viewBox="0 0 100 50">
+<defs>
+<filter id="b"><feGaussianBlur stdDeviation="1"/></filter>
+<filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="2" dy="2" stdDeviation="1" flood-color="#000" flood-opacity=".6"/></filter>
+<filter id="t" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.1" numOctaves="2"/></filter>
+</defs>
+<rect x="5" y="5" width="25" height="20" fill="crimson" filter="url(#b)"/>
+<circle cx="50" cy="15" r="10" fill="teal" filter="url(#s)"/>
+<rect x="70" y="5" width="25" height="20" filter="url(#t)"/>
+<rect x="5" y="32" width="25" height="12" fill="navy" style="filter: blur(1px)"/>
+<g transform="scale(0.5)"><rect x="100" y="64" width="50" height="24" fill="purple" filter="url(#s)"/></g>
+</svg>

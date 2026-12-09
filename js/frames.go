@@ -1,0 +1,486 @@
+package js
+
+import (
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/samyfodil/avrid/html"
+	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/pagemem"
+	wjs "github.com/samyfodil/warp/js"
+)
+
+// A frame's document runs its scripts in a runtime of its own, a window
+// of the page's group: the page's runtime loads it in the background once
+// the frame element is in the document with a URL to show, laid out or
+// not, shows its page live in the frame (see page.Page.SetFrame), and
+// runs its tasks and
+// renders it as it runs and renders its own. Windows message each other
+// with postMessage alone: no frame's document is another's to script, as
+// one of another origin is not.
+
+// frameDoc is the document of frame element el: the window whose id in
+// the group is win, at url, its runtime once it is loaded, and the load
+// on its way. src is the URL of el's src attribute it last loaded, which
+// its own navigations, and those of links that target it, leave.
+type frameDoc struct {
+	el    page.Node
+	win   int
+	url   string
+	src   string
+	rt    *Runtime
+	ready chan frameLoad
+}
+
+// frameLoad is a frame's document src, from url after redirects, or why
+// it did not load, and the scripts and style sheets it names in its tags,
+// by URL, fetched with it for its parser to have in hand.
+type frameLoad struct {
+	src []byte
+	url string
+	err error
+	pre map[string]prefetched
+	// asked is the URL the document was asked for, and timing how it was
+	// fetched.
+	asked  string
+	timing page.Timing
+}
+
+// prefetched is a resource a frame's document was prefetched with, and
+// how it was fetched.
+type prefetched struct {
+	b []byte
+	t page.Timing
+}
+
+// frameURL is the URL frame element n shows a document of its own from,
+// or "" for none: an iframe's src, not when it has a srcdoc, which is
+// drawn as it is, nor an about: or javascript: URL.
+func (r *Runtime) frameURL(n page.Node) string {
+	if n.LocalName() != "iframe" || n.HasAttr("srcdoc") {
+		return ""
+	}
+	src, ok := n.Attr("src")
+	src = strings.TrimSpace(src)
+	if !ok || src == "" {
+		return ""
+	}
+	base, ok := parseURL(r.page.URL(), nil, nil, stNone)
+	if !ok {
+		return ""
+	}
+	u, ok := parseURL(src, base, nil, stNone)
+	if !ok {
+		return ""
+	}
+	switch s := u.String(); {
+	case strings.HasPrefix(s, "http:"), strings.HasPrefix(s, "https:"):
+		return s
+	}
+	return ""
+}
+
+// syncFrames loads the documents of the frame elements with URLs to
+// show, laid out or not, as Chrome loads a hidden frame's, again for one
+// whose URL changed, and closes those of elements that left the
+// document, each time the page is laid out anew.
+func (r *Runtime) syncFrames() {
+	if r.page.Stats.Laid == r.framesLaid && r.framesLaid != 0 && !r.framesDue {
+		return
+	}
+	r.framesLaid, r.framesDue = r.page.Stats.Laid, false
+	if r.opt.Fetch == nil {
+		r.renameFrames()
+		return
+	}
+	els, _ := r.page.Document().QuerySelectorAll("iframe")
+	for _, n := range els {
+		u := r.frameURL(n)
+		fd := r.frameOf(n)
+		switch {
+		case u == "" && fd == nil:
+		case fd == nil:
+			fd = &frameDoc{el: n, win: r.grp.id(), src: u}
+			r.grp.parents[fd.win] = r.win
+			r.frames = append(r.frames, fd)
+			r.loadFrame(fd, u, nil)
+		case u != fd.src && u != "":
+			fd.src = u
+			r.loadFrame(fd, u, nil)
+		}
+	}
+	keep := r.frames[:0]
+	for _, fd := range r.frames {
+		if fd.el.IsConnected() {
+			keep = append(keep, fd)
+			continue
+		}
+		fd.close(r)
+	}
+	clear(r.frames[len(keep):])
+	r.frames = keep
+	r.renameFrames()
+}
+
+// renameFrames gives the window the properties of its frames, by number
+// and by name, for the iframes its document has now.
+func (r *Runtime) renameFrames() {
+	keys := []string{}
+	for i, el := range r.framesOf(r.win) {
+		keys = append(keys, strconv.Itoa(i))
+		if name, _ := el.Attr("name"); name != "" {
+			keys = append(keys, name)
+		}
+	}
+	if !slices.Equal(keys, r.frameKeys) && !r.renamed.IsUndefined() {
+		r.frameKeys = keys
+		r.call(r.renamed, r.val(keys))
+	}
+}
+
+func (r *Runtime) frameOf(n page.Node) *frameDoc {
+	for _, fd := range r.frames {
+		if fd.el == n {
+			return fd
+		}
+	}
+	return nil
+}
+
+func (r *Runtime) frameByWin(win int) *frameDoc {
+	for _, fd := range r.frames {
+		if fd.win == win {
+			return fd
+		}
+	}
+	return nil
+}
+
+// loadFrame fetches the document at u, or the response to post there,
+// for fd in the background, in place of the one it shows.
+func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
+	r.page.FrameLoading(fd.el)
+	ch := make(chan frameLoad, 1)
+	fd.ready = ch
+	fetch := r.opt.Fetch
+	iso := r.isolation()
+	opaque := sandboxedFrame(fd.el, "allow-same-origin")
+	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), Dest: "iframe", Mode: "navigate",
+		Credentials: "include", Isolation: iso}
+	if post != nil {
+		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
+	}
+	go func() {
+		resp, err := fetch(req)
+		if err != nil {
+			ch <- frameLoad{err: err}
+			return
+		}
+		at := u
+		if resp.URL != "" && resp.URL != u {
+			// A redirected document keeps the fragment asked for if it has
+			// none of its own, as in Chrome.
+			at = resp.URL
+			if i := strings.IndexByte(u, '#'); i >= 0 && !strings.Contains(at, "#") {
+				at += u[i:]
+			}
+		}
+		ch <- frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing}
+	}()
+}
+
+// prefetch fetches the scripts and style sheets document src, at u, in
+// iso, names in its tags, all at once.
+func prefetch(src []byte, u string, iso Isolation, fetch func(*Request) (*Response, error)) map[string]prefetched {
+	base, err := url.Parse(u)
+	if err != nil {
+		return nil
+	}
+	m, err := pagemem.New(64 << 20)
+	if err != nil {
+		return nil
+	}
+	defer m.Close()
+	// reqs are the requests for the scripts and style sheets, which fetch
+	// with CORS only a module script.
+	var reqs []Request
+	html.Scan(src, pagemem.NewArena(m), func(s string, kind html.Preload) {
+		v, err := base.Parse(s)
+		if err != nil {
+			return
+		}
+		switch {
+		case kind == html.PreloadBase:
+			base = v
+		case v.Scheme != "http" && v.Scheme != "https":
+		case kind == html.PreloadScript:
+			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "no-cors"})
+		case kind == html.PreloadModule:
+			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "cors"})
+		case kind == html.PreloadStyle:
+			reqs = append(reqs, Request{URL: v.String(), Dest: "style", Mode: "no-cors"})
+		}
+	})
+	out := make(map[string]prefetched, len(reqs))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, req := range reqs {
+		wg.Go(func() {
+			req.Method, req.Referrer, req.Isolation = http.MethodGet, u, iso
+			resp, err := fetch(&req)
+			if err != nil || resp.Status != 0 && resp.Status/100 != 2 {
+				return
+			}
+			mu.Lock()
+			out[req.URL] = prefetched{resp.Body, resp.Timing}
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	return out
+}
+
+// stop closes the document fd shows, its element going back to the one
+// its attributes name.
+func (fd *frameDoc) stop(r *Runtime) {
+	fd.ready = nil
+	if fd.rt != nil {
+		r.frameFullscreenGone(fd)
+		r.page.SetFrame(fd.el, nil)
+		delete(r.grp.wins, fd.win)
+		fd.rt.Close()
+		fd.rt = nil
+	}
+}
+
+func (fd *frameDoc) close(r *Runtime) {
+	fd.stop(r)
+	delete(r.grp.parents, fd.win)
+}
+
+// arrivedFrames opens the frame documents that arrived, each a live page
+// in its frame with its scripts run and its load events fired, then the
+// frame element's load event.
+func (r *Runtime) arrivedFrames() {
+	for _, fd := range r.frames {
+		if fd.ready == nil {
+			continue
+		}
+		var l frameLoad
+		select {
+		case l = <-fd.ready:
+		default:
+			continue
+		}
+		fd.stop(r)
+		if l.err != nil {
+			r.report(l.err)
+			continue
+		}
+		if !fd.el.IsConnected() {
+			continue
+		}
+		if l.url != "" {
+			fd.url = l.url
+		}
+		popt := r.page.FrameOptions(fd.el, fd.url)
+		if r.opt.FrameResources != nil {
+			popt.Resources = r.opt.FrameResources(fd.url, r.isolation().frame(fd.url, sandboxedFrame(fd.el, "allow-same-origin")))
+		}
+		if r.opt.FrameTiming != nil {
+			popt.Timing = r.opt.FrameTiming(fd.url, r.isolation().frame(fd.url, sandboxedFrame(fd.el, "allow-same-origin")))
+		}
+		if res := popt.Resources; res != nil {
+			pre := l.pre
+			popt.Resources = func(u string, kind page.Kind) ([]byte, error) {
+				if p, ok := pre[u]; ok {
+					return p.b, nil
+				}
+				return res(u, kind)
+			}
+			timing, told := popt.Timing, map[string]bool{}
+			popt.Timing = func(u string) (page.Timing, bool) {
+				if p, ok := pre[u]; ok {
+					if told[u] {
+						return page.Timing{}, false
+					}
+					told[u] = true
+					return p.t, !p.t.Start.IsZero()
+				}
+				if timing == nil {
+					return page.Timing{}, false
+				}
+				return timing(u)
+			}
+		}
+		r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
+		opt := r.opt
+		opt.Navigation = &l.timing
+		opt.Navigate = func(to string, how Handling) {
+			if fd.rt != nil {
+				r.loadFrame(fd, to, nil)
+			}
+		}
+		opt.Post = func(to, typ string, body []byte) {
+			if fd.rt != nil {
+				r.loadFrame(fd, to, &posted{typ, body})
+			}
+		}
+		opt.URLChanged, opt.Traverse, opt.History, opt.parent = nil, nil, History{}, r
+		child, err := parse(l.src, popt, opt, r.grp, fd.win)
+		if err != nil {
+			r.report(err)
+			continue
+		}
+		fd.rt = child
+		r.page.SetFrame(fd.el, child.page)
+		if err := child.Load(); err != nil {
+			r.report(err)
+		}
+		fd.el.Dispatch(&page.Event{Type: "load", Trusted: true})
+	}
+}
+
+// loadingFrames reports whether a frame's document is on its way.
+func (r *Runtime) loadingFrames() bool {
+	for _, fd := range r.frames {
+		if fd.ready != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// runFrames runs the tasks of the frames' documents, by d.
+func (r *Runtime) runFrames(d time.Duration) {
+	r.arrivedFrames()
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			fd.rt.Advance(d)
+		}
+	}
+}
+
+// renderFrames renders the frames' documents that changed, marking the
+// page to paint them again.
+func (r *Runtime) renderFrames() error {
+	for _, fd := range r.frames {
+		if c := fd.rt; c != nil && c.WantsFrame() {
+			if err := c.Frame(); err != nil {
+				return err
+			}
+			r.page.FramesChanged()
+		}
+	}
+	return nil
+}
+
+// topWin is the id of the window of the page window win is in.
+func (g *group) topWin(win int) int {
+	for g.parents[win] != 0 {
+		win = g.parents[win]
+	}
+	return win
+}
+
+// frameHost adds to web.js's host what windows call of each other.
+func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, error))) {
+	undef := wjs.Value{}
+	num := func(c wjs.FunctionCall, i int) int {
+		f, err := c.Argument(i).ToNumber()
+		if err != nil {
+			panic(err)
+		}
+		return int(f)
+	}
+	set("window", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.win), nil })
+	set("frameName", func(wjs.FunctionCall) (wjs.Value, error) {
+		if p := r.grp.wins[r.grp.parents[r.win]]; p != nil {
+			if fd := p.frameByWin(r.win); fd != nil {
+				name, _ := fd.el.Attr("name")
+				return r.val(name), nil
+			}
+		}
+		return r.val(""), nil
+	})
+	set("frameWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.val(r.frameWindowOf(r.page.NodeOf(uint32(num(c, 0))))), nil
+	})
+	// frameDocument is the document of iframe 0's window, if it is of the
+	// page's origin, else 0.
+	set("frameDocument", func(c wjs.FunctionCall) (wjs.Value, error) {
+		el := r.page.NodeOf(uint32(num(c, 0)))
+		if b := r.blankFor(el, true); b != nil && sameOrigin(el) {
+			return r.val(r.give(b.doc)), nil
+		}
+		return r.val(0), nil
+	})
+	// related is, of window id, its parent's id (0), its top's (1),
+	// whether it is open (2), or how many frames it has (3).
+	set("related", func(c wjs.FunctionCall) (wjs.Value, error) {
+		id := num(c, 0)
+		b := r.grp.blanks[id]
+		if b != nil && !b.el.IsConnected() {
+			r.closeBlank(b)
+			b = nil
+		}
+		w, open := r.grp.wins[id]
+		switch num(c, 1) {
+		case 0:
+			return r.val(r.grp.parents[id]), nil
+		case 1:
+			return r.val(r.grp.topWin(id)), nil
+		case 2:
+			return r.val(open || b != nil), nil
+		}
+		if w != nil && w != r {
+			return r.val(len(w.frames)), nil
+		}
+		return r.val(len(r.framesOf(id))), nil
+	})
+	// childWindow is the id of the window of window id's frame named key,
+	// or numbered key, or 0.
+	set("childWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
+		id := num(c, 0)
+		key := c.Argument(1).String()
+		if w := r.grp.wins[id]; w == r || r.grp.blanks[id] != nil {
+			els := r.framesOf(id)
+			if i, err := strconv.Atoi(key); err == nil && strconv.Itoa(i) == key {
+				if i >= 0 && i < len(els) {
+					return r.val(r.frameWindowOf(els[i])), nil
+				}
+				return r.val(0), nil
+			}
+			for _, el := range els {
+				if name, _ := el.Attr("name"); name == key {
+					return r.val(r.frameWindowOf(el)), nil
+				}
+			}
+			return r.val(0), nil
+		}
+		w := r.grp.wins[id]
+		if w == nil {
+			return r.val(0), nil
+		}
+		if i, err := strconv.Atoi(key); err == nil && strconv.Itoa(i) == key {
+			if i >= 0 && i < len(w.frames) {
+				return r.val(w.frames[i].win), nil
+			}
+			return r.val(0), nil
+		}
+		for _, fd := range w.frames {
+			if name, _ := fd.el.Attr("name"); name == key {
+				return r.val(fd.win), nil
+			}
+		}
+		return r.val(0), nil
+	})
+	set("postWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return undef, r.post(r.grp.wins[num(c, 0)], toGlobal, r.win, c.Argument(1), c.Argument(2).String(), c.Argument(3), c.Argument(4))
+	})
+}

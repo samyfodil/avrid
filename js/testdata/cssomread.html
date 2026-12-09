@@ -1,0 +1,39 @@
+<!doctype html><html><head><style id=s1>
+/* c */ @charset "utf-8";
+@import url("cssomimport.css") screen;
+@namespace svg url(http://www.w3.org/2000/svg);
+.a>b,DIV.c   ~  p + q , [x=y] {color:RED;margin-left:0px ; foo: bar; color: blue !important}
+a:before, a::after, a:hover { content: "x;}" }
+@media screen and (min-width:100px) { .m { top: 1px } @media print { .n { left: 2px } } }
+@supports (display:grid) and (not (display:inline-grid)) { .s { display: grid } }
+@font-face { font-family: F; src: url(f.woff2) format("woff2"); unicode-range: U+0-7F }
+@keyframes spin { from { transform: rotate(0deg) } 50%, TO { transform: rotate(360deg) } }
+@layer base, theme;
+@layer base { .l { color: green } }
+@container card (min-width: 400px) { .k { width: 1px } }
+@page :first { margin: 1in }
+@property --p { syntax: '<length>'; inherits: false; initial-value: 0px }
+.nest { color: red; & .child { color: blue } .x & { top: 0px } }
+@unknown foo { bar: baz }
+.bad { color: 12px; width: -1px; height: auto }
+</style></head><body><script>
+var out = [];
+function t(name, f) { try { out.push(name + '=' + f()); } catch (e) { out.push(name + '!' + e.name + ':' + e.message); } }
+const sh = document.getElementById('s1').sheet;
+t('len', () => sh.cssRules.length + ',' + (sh.rules === sh.cssRules) + ',' + Object.prototype.toString.call(sh.cssRules));
+for (let i = 0; i < sh.cssRules.length; i++) {
+  const r = sh.cssRules[i];
+  t('r' + i, () => [r.constructor.name, r.type, JSON.stringify(r.cssText)].join(' | '));
+}
+t('style0', () => { const r = sh.cssRules[2]; return [r.selectorText, r.style.length, r.style.cssText, r.style.color, r.style.getPropertyPriority('color'), r.style.margin, r.style.marginLeft, r.parentStyleSheet === sh, r.parentRule].join(' | '); });
+t('media', () => { const r = [...sh.cssRules].find(r => r instanceof CSSMediaRule); return [r.conditionText, r.media.mediaText, r.media.length, r.cssRules.length, r.cssRules[0].parentRule === r, r.cssRules[1].constructor.name, r.cssRules[1].cssRules[0].cssText].join(' | '); });
+t('kf', () => { const r = [...sh.cssRules].find(r => r instanceof CSSKeyframesRule); return [r.name, r.cssRules.length, r.cssRules[0].keyText, r.cssRules[1].keyText, r.cssRules[1].style.transform, !!r.findRule('to'), !!r.findRule('100%'), !!r.findRule('50%'), r.cssRules[0].constructor.name].join(' | '); });
+t('imp', () => { const r = sh.cssRules[0]; return [r.href, r.media.mediaText, r.styleSheet && r.styleSheet.cssRules.length, r.layerName, r.supportsText].join(' | '); });
+t('ns', () => { const r = sh.cssRules[1]; return [r.namespaceURI, r.prefix].join(' | '); });
+t('ff', () => { const r = [...sh.cssRules].find(r => r instanceof CSSFontFaceRule); return [r.style.fontFamily, r.style.getPropertyValue('src'), r.style.length].join(' | '); });
+t('layer', () => [...sh.cssRules].filter(r => r.constructor.name.startsWith('CSSLayer')).map(r => r.constructor.name + ':' + (r.nameList ? r.nameList.join('/') : r.name)).join(' '));
+t('nest', () => { const r = [...sh.cssRules].find(r => r.selectorText === '.nest'); return [r.cssRules.length, r.cssRules[0].selectorText, r.cssRules[1].selectorText, r.style.cssText].join(' | '); });
+t('consts', () => [CSSRule.STYLE_RULE, CSSRule.MEDIA_RULE, CSSRule.KEYFRAMES_RULE, CSSRule.SUPPORTS_RULE, CSSRule.NAMESPACE_RULE, CSSRule.FONT_FEATURE_VALUES_RULE, typeof CSSRule.prototype.STYLE_RULE].join());
+t('impsheet', () => { const r = sh.cssRules[0], is = r.styleSheet; return [is === sh, is.cssRules === sh.cssRules, is.cssRules.length, is.href, is.ownerRule === r, is.parentStyleSheet === sh, is.ownerNode, is.cssRules[0].cssText, is.cssRules[0].parentStyleSheet === is].join(' | '); });
+window.result = out.join('\n');
+</script></body></html>

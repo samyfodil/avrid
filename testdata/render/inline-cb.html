@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<title>Inline containing blocks</title>
+<style>
+body { font: 16px sans-serif; width: 360px; }
+.r { position: relative; background: #def; border: 2px solid #48c; padding: 0 6px; }
+.a { position: absolute; width: 10px; height: 10px; background: #c33; }
+.tl { top: 0; left: 0; }
+.br { right: 0; bottom: 0; }
+.wide { position: absolute; left: 0; right: 0; bottom: -8px; height: 4px; background: #3a3; }
+.shift { position: relative; left: 20px; top: 6px; }
+</style>
+<p>Corners of one fragment: <span class="r">first <i class="a tl"></i><i class="a br"></i>box</span> after.</p>
+<p>Across lines, the first fragment's top left and the last one's bottom right:
+<span class="r">a box that wraps onto the next line and ends here<b class="a tl"></b><b class="a br"></b></span> done.</p>
+<p>Offset inline: <span class="r shift">moved <i class="a tl"></i>text</span> and a bar under
+<span class="r">this<b class="wide"></b></span>.</p>
+<p>Trailing space at a line end inside a box: <span class="r">ends </span>
+</p>

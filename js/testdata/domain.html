@@ -1,0 +1,19 @@
+<!doctype html><body><iframe id="f"></iframe><iframe id="s" srcdoc="<p>x"></iframe><script>
+const out = [];
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : JSON.stringify(v); } catch (e) { return `${e.name}: ${e.message}`; } };
+out.push(`domain: ${t(() => document.domain)}`);
+out.push(`desc: ${t(() => { const d = Object.getOwnPropertyDescriptor(Document.prototype, 'domain'); return [typeof d.get, typeof d.set, d.enumerable, d.configurable]; })}`);
+out.push(`set same: ${t(() => { document.domain = '127.0.0.1'; return document.domain; })}`);
+out.push(`set other: ${t(() => { document.domain = 'example.com'; })}`);
+out.push(`set empty: ${t(() => { document.domain = ''; })}`);
+out.push(`set suffix: ${t(() => { document.domain = '0.0.1'; })}`);
+out.push(`set upper: ${t(() => { document.domain = '127.0.0.1'.toUpperCase(); return document.domain; })}`);
+out.push(`blank frame: ${t(() => document.getElementById('f').contentDocument.domain)}`);
+out.push(`created: ${t(() => document.implementation.createHTMLDocument('').domain)}`);
+out.push(`parsed: ${t(() => new DOMParser().parseFromString('<p>', 'text/html').domain)}`);
+out.push(`xml: ${t(() => document.implementation.createDocument(null, 'x').domain)}`);
+out.push(`created set: ${t(() => { document.implementation.createHTMLDocument('').domain = '127.0.0.1'; })}`);
+out.push(`call other: ${t(() => Object.getOwnPropertyDescriptor(Document.prototype, 'domain').get.call({}))}`);
+window.result = out.join('\n');
+document.body.textContent = window.result;
+</script>

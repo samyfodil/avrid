@@ -1,0 +1,186 @@
+package kern
+
+import (
+	"bytes"
+	"encoding/binary"
+	"testing"
+)
+
+func FuzzUnfilter(f *testing.F) {
+	f.Add([]byte("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()"), uint8(3), uint8(4))
+	f.Add(bytes.Repeat([]byte{200, 13, 77, 255, 0, 1}, 40), uint8(8), uint8(3))
+	f.Fuzz(func(t *testing.T, data []byte, bpp, ft uint8) {
+		bpp = []uint8{1, 2, 3, 4, 6, 8}[bpp%6]
+		n := len(data) / 2
+		prev, row := data[:n], bytes.Clone(data[n:2*n])
+		want := bytes.Clone(row)
+		switch ft % 4 {
+		case 0:
+			UnfilterSub(row, int(bpp))
+			subRef(want, int(bpp), 0)
+		case 1:
+			UnfilterUp(row, prev)
+			for i := range want {
+				want[i] += prev[i]
+			}
+		case 2:
+			UnfilterAverage(row, prev, int(bpp))
+			avgRef(want, prev, int(bpp), 0, n)
+		case 3:
+			UnfilterPaeth(row, prev, int(bpp))
+			paethRef(want, prev, int(bpp), 0, n)
+		}
+		if !bytes.Equal(row, want) {
+			t.Fatalf("filter %d bpp %d\n got  %v\n want %v", ft%4, bpp, row, want)
+		}
+	})
+}
+
+func FuzzPremultiply(f *testing.F) {
+	f.Add([]byte{255, 128, 0, 128, 10, 20, 30, 0, 1, 2, 3, 255})
+	f.Fuzz(func(t *testing.T, px []byte) {
+		got, want := bytes.Clone(px), bytes.Clone(px)
+		Premultiply(got)
+		premulRef(want[:len(want)/4*4])
+		if !bytes.Equal(got, want) {
+			t.Fatalf("\n got  %v\n want %v", got, want)
+		}
+	})
+}
+
+// blocks makes n coefficient blocks from data; flags bit 0 keeps only the
+// DC coefficient of every other block, bit 1 scales them to valid ranges.
+func blocks(data []byte, flags uint8) ([]int16, *[64]uint16) {
+	var q [64]uint16
+	for i := range q {
+		q[i] = uint16(i + 1)
+		if 2*i+1 < len(data) {
+			q[i] = binary.LittleEndian.Uint16(data[2*i:])
+		}
+		if flags&2 != 0 {
+			q[i] = 1 + q[i]%64
+		}
+	}
+	n := 1 + len(data)/256
+	c := make([]int16, 64*n)
+	for i := range c {
+		if len(data) > 0 {
+			c[i] = int16(uint16(data[(3*i)%len(data)]) | uint16(data[(7*i+1)%len(data)])<<8)
+		}
+		if flags&2 != 0 {
+			c[i] %= 64
+		}
+		if flags&1 != 0 && i/64%2 == 0 && i%64 != 0 {
+			c[i] = 0
+		}
+	}
+	return c, &q
+}
+
+func FuzzIDCT(f *testing.F) {
+	f.Add(bytes.Repeat([]byte{1, 0, 255, 127, 3}, 70), uint8(0), uint8(5))
+	f.Add([]byte{0x40, 0x10, 0, 0, 7}, uint8(1), uint8(0))
+	f.Add(bytes.Repeat([]byte{9, 200, 31}, 200), uint8(2), uint8(3))
+	f.Fuzz(func(t *testing.T, data []byte, flags, pad uint8) {
+		coef, q := blocks(data, flags)
+		n := len(coef) / 64
+		stride := 8*n + int(pad%17)
+		got, want := make([]byte, 8*stride), make([]byte, 8*stride)
+		for i := range got {
+			got[i], want[i] = byte(i), byte(i)
+		}
+		IDCT(got, stride, coef, q)
+		for i := range n {
+			idctRef(want[8*i:], stride, coef[64*i:64*i+64], q)
+		}
+		if !bytes.Equal(got, want) {
+			for i := range got {
+				if got[i] != want[i] {
+					t.Fatalf("block %d row %d col %d: got %d want %d", i%stride/8, i/stride, i%8, got[i], want[i])
+				}
+			}
+		}
+	})
+}
+
+func FuzzUpsample(f *testing.F) {
+	f.Add(bytes.Repeat([]byte{0, 255, 17, 90, 128, 3, 250}, 20), uint8(1))
+	f.Fuzz(func(t *testing.T, data []byte, bias uint8) {
+		n := len(data) / 2
+		near, far := data[:n], data[n:2*n]
+		got, want := make([]byte, 2*n), make([]byte, 2*n)
+		UpsampleH2(got, near)
+		upH2Ref(want, near, 0, n)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("H2 %v\n got  %v\n want %v", near, got, want)
+		}
+		UpsampleH2V2(got, near, far)
+		upH2V2Ref(want, near, far, 0, n)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("H2V2 %v %v\n got  %v\n want %v", near, far, got, want)
+		}
+		b := 1 + int(bias&1)
+		UpsampleV2(got[:n], near, far, b)
+		upV2Ref(want[:n], near, far, b)
+		if !bytes.Equal(got[:n], want[:n]) {
+			t.Fatalf("V2 %v %v\n got  %v\n want %v", near, far, got[:n], want[:n])
+		}
+	})
+}
+
+func FuzzYCbCr(f *testing.F) {
+	f.Add(bytes.Repeat([]byte{0, 255, 128, 16, 235, 240, 1, 77, 200}, 9))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		n := len(data) / 3
+		y, cb, cr := data[:n], data[n:2*n], data[2*n:3*n]
+		got, want := make([]byte, 4*n), make([]byte, 4*n)
+		YCbCrToRGBA(got, y, cb, cr)
+		yccRef(want, y, cb, cr)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("\n got  %v\n want %v", got, want)
+		}
+	})
+}
+
+// Every (y, cb, cr) converts as the reference does.
+func TestYCbCrAll(t *testing.T) {
+	y, cb, cr := make([]byte, 256*256), make([]byte, 256*256), make([]byte, 256*256)
+	got, want := make([]byte, 4*256*256), make([]byte, 4*256*256)
+	for v := range 256 {
+		for i := range y {
+			y[i], cb[i], cr[i] = byte(v), byte(i), byte(i>>8)
+		}
+		YCbCrToRGBA(got, y, cb, cr)
+		yccRef(want, y, cb, cr)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("y = %d differs", v)
+		}
+	}
+}
+
+func BenchmarkIDCT(b *testing.B) {
+	coef, q := blocks(bytes.Repeat([]byte{3, 1, 4, 1, 5, 9, 2, 6}, 8*256), 2)
+	n := len(coef) / 64
+	dst := make([]byte, 8*8*n)
+	b.SetBytes(int64(len(dst)))
+	for b.Loop() {
+		IDCT(dst, 8*n, coef, q)
+	}
+}
+
+func BenchmarkYCbCr(b *testing.B) {
+	y := make([]byte, 1024)
+	dst := make([]byte, 4096)
+	b.SetBytes(int64(len(dst)))
+	for b.Loop() {
+		YCbCrToRGBA(dst, y, y, y)
+	}
+}
+
+func BenchmarkUnfilterPaeth(b *testing.B) {
+	row, prev := make([]byte, 4096), make([]byte, 4096)
+	b.SetBytes(int64(len(row)))
+	for b.Loop() {
+		UnfilterPaeth(row, prev, 4)
+	}
+}

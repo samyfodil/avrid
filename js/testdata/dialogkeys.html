@@ -1,0 +1,30 @@
+<!doctype html><body style="margin:0">
+<button id="out">outside</button>
+<dialog id="d"><button id="db">in</button></dialog>
+<dialog id="dn" closedby="none"><button id="dnb">in</button></dialog>
+<dialog id="da" closedby="any"><button id="dab">in</button></dialog>
+<div id="p" popover><button id="pb">in p</button></div><div id="p2" popover>p2</div><div id="pm" popover="manual">pm</div>
+<script>
+const out = [], later = [];
+// Events that come as tasks or with frames, whose order between them varies.
+const flush = () => { out.push(...later.sort()); later.length = 0; };
+window.log = s => out.push(s);
+window.result = () => (flush(), out.join('\n'));
+const $ = id => document.getElementById(id);
+for (const el of document.querySelectorAll('dialog, [popover]')) for (const ty of ['beforetoggle', 'toggle', 'close', 'cancel'])
+	el.addEventListener(ty, e => (ty === 'toggle' || ty === 'close' ? later : out).push(`${e.type}#${el.id} c=${e.cancelable} t=${e.isTrusted}` + (e.newState ? ` ${e.oldState}->${e.newState}` : '') + ` open=${el.open ?? el.matches(':popover-open')}`));
+document.addEventListener('keydown', e => out.push(`keydown ${e.key} #${e.target.id}`));
+for (const t of ['pointerdown', 'pointerup', 'click']) document.addEventListener(t, e => out.push(`${t} #${e.target.id}`));
+let frames = 0;
+const tick = () => { frames++; requestAnimationFrame(tick); };
+requestAnimationFrame(tick);
+window.mark = s => { flush(); out.push(s); };
+window.closedBys = () => out.push(`closedBy: ${[$('d').closedBy, $('dn').closedBy, $('da').closedBy, document.createElement('dialog').closedBy, Object.assign(document.createElement('dialog'), {closedBy: 'BOGUS'}).closedBy, (() => { const x = document.createElement('dialog'); x.setAttribute('closedby', 'ANY'); return x.closedBy; })()].join(',')}`);
+window.closeTiming = () => {
+	const d = $('d');
+	d.addEventListener('close', () => later.push(`close at frame+${frames - f0}`), { once: true });
+	d.show(); const f0 = frames; d.close(); out.push('closed');
+	setTimeout(() => out.push(`timeout0 frame+${frames - f0}`), 0);
+	requestAnimationFrame(() => out.push(`raf frame+${frames - f0}`));
+};
+</script>

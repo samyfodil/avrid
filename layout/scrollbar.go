@@ -1,0 +1,525 @@
+package layout
+
+import (
+	"cmp"
+	"math"
+	"slices"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// Scroll bars are drawn as Chrome's Fluent ones, at the start of the
+// scroll position: a track with an arrow button at each end and, if the
+// content overflows, a rounded thumb as long as the visible part of the
+// content is of all of it. The thumb or an arrow the mouse is over or
+// presses is darker, and an arrow pressed smaller.
+const (
+	barTrack        = 0xfffcfcfc
+	barInk          = 0xff8b8b8b // the thumb and the arrows
+	barInkHover     = 0xff636363 // hovered or pressed
+	barButton       = 18
+	barThumb        = 9
+	barMinThumb     = 17
+	barArrow        = 9
+	barArrowPressed = 7
+)
+
+// scrollBars draws the scroll bars of a box of style s over the gutters
+// at the edges of its padding box (px, py, pw, ph), whose content is
+// extent tall, scrolled to left and top, their parts hovered and pressed
+// looks (see BarLook), and returns the commands of their thumbs.
+func (e *engine) scrollBars(s *style.Style, px, py, pw, ph, extent float32, left, top int32, looks [2][2]BarPart) (thumbs [2][2]uint32) {
+	gx, gy := s.Gutters()
+	if gx == 0 && gy == 0 {
+		return thumbs
+	}
+	key := e.list.key
+	e.list.setKey(e.group*nPhases + phaseInline)
+	// The gutters are in the padding.
+	vx, hx := px+pw-gx, px
+	if s.RTL() {
+		vx, hx = px, px+gx
+	}
+	total := extent + s.Pad[style.Top] + s.Pad[style.Bottom] - gy
+	thumbs = e.drawBars(vx, hx, py, pw-gx, ph-gy, gx, gy, total, e.scrollW(s, px, pw), s.RTL(), left, top, looks)
+	e.list.setKey(key)
+	return thumbs
+}
+
+// viewportBars draws the viewport's scroll bars, gx and gy thick, over
+// everything, for a viewport w by h showing content extent tall.
+func (e *engine) viewportBars(w, h, gx, gy, extent float32) {
+	if gx == 0 && gy == 0 || e.res != nil && e.res.Scrolled {
+		return
+	}
+	g := e.newGroup(0, phaseOutline, math.MaxInt32, 255, true)
+	key := e.list.key
+	e.list.setKey(g*nPhases + phaseInline)
+	e.drawBars(w-gx, 0, 0, w-gx, h-gy, gx, gy, extent, e.right, false, 0, 0, [2][2]BarPart{})
+	e.list.setKey(key)
+}
+
+// drawBars draws a vertical bar gx wide at x vx and a horizontal one gy
+// tall from x hx, around a scrollport at y py, w by h, whose content is
+// total tall and totalW wide, scrolled to left and top from where it
+// starts, which for a right-to-left one is the right, with the parts of
+// each hovered and pressed in looks; it returns the commands of their
+// thumbs.
+func (e *engine) drawBars(vx, hx, py, w, h, gx, gy, total, totalW float32, rtl bool, left, top int32, looks [2][2]BarPart) (thumbs [2][2]uint32) {
+	x0, y0, hx0 := snap(vx), snap(py), snap(hx)
+	sw, sh := snap(hx+w)-hx0, snap(py+h)-y0
+	tx, ty := int32(gx), int32(gy)
+	if tx > 0 {
+		thumbs[0] = e.scrollBar(x0, y0, sh, tx, true, sh, snap(total), top, looks[0][0], looks[0][1])
+	}
+	if ty > 0 {
+		pos := left
+		if rtl {
+			pos += max(snap(totalW)-sw, 0)
+		}
+		thumbs[1] = e.scrollBar(hx0, y0+sh, sw, ty, false, sw, snap(totalW), pos, looks[1][0], looks[1][1])
+	}
+	if tx > 0 && ty > 0 {
+		e.rect(float32(x0), float32(y0+sh), gx, gy, barTrack)
+	}
+	return thumbs
+}
+
+// scrollBar draws a scroll bar at (x, y), length long and thick across,
+// vertical or horizontal, for a scrollport visible long showing content
+// total long, scrolled pos, its part hover hovered and press pressed, and
+// returns the commands of its thumb.
+func (e *engine) scrollBar(x, y, length, thick int32, vert bool, visible, total, pos int32, hover, press BarPart) (thumb [2]uint32) {
+	if length <= 0 {
+		return thumb
+	}
+	box := func(a, b, la, lb int32) (int32, int32, int32, int32) {
+		if vert {
+			return x + b, y + a, lb, la
+		}
+		return x + a, y + b, la, lb
+	}
+	bx, by, bw, bh := box(0, 0, length, thick)
+	e.rect(float32(bx), float32(by), float32(bw), float32(bh), barTrack)
+	btn := barLength(barButton, thick)
+	if length < 2*btn {
+		btn = length / 2
+	}
+	back, fwd := 2, 3
+	if vert {
+		back, fwd = 0, 1
+	}
+	ink := func(part BarPart) uint32 {
+		if hover == part || press == part {
+			return barInkHover
+		}
+		return barInk
+	}
+	bx, by, bw, bh = box(0, 0, btn, thick)
+	e.barArrow(bx, by, bw, bh, back, press == BarBack, ink(BarBack))
+	bx, by, bw, bh = box(length-btn, 0, btn, thick)
+	e.barArrow(bx, by, bw, bh, fwd, press == BarForward, ink(BarForward))
+	track := length - 2*btn
+	c0 := uint32(e.list.Cmds.Len())
+	if track <= 0 || total <= visible {
+		return [2]uint32{c0, c0}
+	}
+	at, n := thumbAt(track, visible, total, pos, thick)
+	tt := barLength(barThumb, thick)
+	tt -= (thick - tt) % 2
+	bx, by, bw, bh = box(btn+at, (thick-tt)/2, n, tt)
+	r := float32(min(tt, n)) / 2
+	radii := [4][2]float32{{r, r}, {r, r}, {r, r}, {r, r}}
+	e.shape(bx, by, bx+bw, by+bh, &radii, ink(BarThumb), nil, 0)
+	return [2]uint32{c0, uint32(e.list.Cmds.Len())}
+}
+
+// thumbAt is where on a track track long the thumb of a scroll bar for a
+// scrollport visible long, showing content total long scrolled pos, starts
+// and how long it is, as Blink places it.
+func thumbAt(track, visible, total, pos, thick int32) (at, n int32) {
+	n = int32(math.Round(float64(float32(visible) / float32(total) * float32(track))))
+	n = min(max(n, barLength(barMinThumb, thick)), track)
+	if room := total - visible; room > 0 {
+		p := float32(min(max(pos, 0), room)) * float32(track-n) / float32(room)
+		at = int32(p)
+		if p > 0 && p < 1 {
+			at = 1
+		}
+	}
+	return at, n
+}
+
+// barArrow draws the triangle of the scroll bar button (x, y, w, h),
+// pointing up, down, left or right for dir 0 to 3, as Chrome draws it
+// without the Segoe Fluent Icons font: unantialiased, in color, in a
+// square of 9, or 7 if pressed, scaled with the button, moved a pixel
+// towards its end.
+func (e *engine) barArrow(x, y, w, h int32, dir int, pressed bool, color uint32) {
+	lo, hi := min(w, h), max(w, h)
+	scale := float32(hi) / barButton
+	square := float32(barArrow)
+	if pressed {
+		square = barArrowPressed
+	}
+	side := int32(math.Ceil(float64(square * scale)))
+	side += (lo - side) % 2
+	aw, ah := float32(min(side, w)), float32(min(side, h))
+	ax := float32(math.Floor(float64((float32(w) - aw) / 2)))
+	ay := float32(math.Floor(float64((float32(h) - ah) / 2)))
+	off := float32(math.Round(float64(scale)))
+	switch dir {
+	case 0:
+		ay -= off
+	case 1:
+		ay += off
+	case 2:
+		ax -= off
+	case 3:
+		ax += off
+	}
+	var p [3][2]float32
+	if dir < 2 {
+		n := float32(int32(math.Round(float64(ah)))/2 + 1)
+		base := ay + ah - float32(int32(n)/2) + 1
+		p = [3][2]float32{{ax, base}, {ax + aw, base}, {ax + aw/2, base - n}}
+		if dir == 1 {
+			cy := ay + ah/2
+			for i := range p {
+				p[i][1] = 2*cy - p[i][1]
+			}
+		}
+	} else {
+		n := float32(int32(math.Round(float64(aw)))/2 + 1)
+		left := ax + float32(int32(n)/2)
+		p = [3][2]float32{{left, ay}, {left, ay + ah}, {left + n, ay + ah/2}}
+		if dir == 2 {
+			cx := ax + aw/2
+			for i := range p {
+				p[i][0] = 2*cx - p[i][0]
+			}
+		}
+	}
+	e.triangle(p, dir >= 2, x, y, color)
+}
+
+// triangle fills triangle p, at (x, y), without antialiasing: the pixels
+// whose centers it holds, as rows, or as columns if cols.
+func (e *engine) triangle(p [3][2]float32, cols bool, x, y int32, color uint32) {
+	if cols {
+		for i := range p {
+			p[i][0], p[i][1] = p[i][1], p[i][0]
+		}
+		x, y = y, x
+	}
+	y0 := min(p[0][1], p[1][1], p[2][1])
+	y1 := max(p[0][1], p[1][1], p[2][1])
+	for r := int32(math.Floor(float64(y0))); float32(r) < y1; r++ {
+		yc := float32(r) + 0.5
+		lo, hi := float32(posInf), float32(negInf)
+		for i := range p {
+			a, b := p[i], p[(i+1)%3]
+			if (a[1] <= yc) == (b[1] <= yc) {
+				continue
+			}
+			t := (yc - a[1]) / (b[1] - a[1])
+			cx := a[0] + float32(t*(b[0]-a[0]))
+			lo, hi = min(lo, cx), max(hi, cx)
+		}
+		i0 := int32(math.Ceil(float64(lo - 0.5)))
+		i1 := int32(math.Ceil(float64(hi - 0.5)))
+		if i1 <= i0 {
+			continue
+		}
+		row, col := float32(y+r), float32(x+i0)
+		if cols {
+			e.rect(row, col, 1, float32(i1-i0), color)
+		} else {
+			e.rect(col, row, float32(i1-i0), 1, color)
+		}
+	}
+}
+
+// Bar is a scroll bar Length long and Thick across from (X, Y), vertical
+// or horizontal, for a scrollport Visible long showing content Total
+// long, scrolled Pos.
+type Bar struct {
+	X, Y, Length, Thick int32
+	Vertical            bool
+	Visible, Total, Pos int32
+	// Hover and Press are its parts the mouse is over and presses.
+	Hover, Press BarPart
+}
+
+// BarLook is the look of the scroll bars of Box, which scrolls its
+// overflow: the parts of its vertical or horizontal bar the mouse is
+// over and presses.
+type BarLook struct {
+	Box          dom.Ref
+	Vertical     bool
+	Hover, Press BarPart
+}
+
+// BarPart is a part of a scroll bar.
+type BarPart uint8
+
+const (
+	BarNone BarPart = iota
+	// BarBack and BarForward are the arrow buttons at its start and end.
+	BarBack
+	BarForward
+	// BarTrackBack and BarTrackForward are its track before and after
+	// the thumb.
+	BarTrackBack
+	BarTrackForward
+	BarThumb
+)
+
+// button is how long b's arrow buttons are.
+func (b *Bar) button() int32 {
+	btn := barLength(barButton, b.Thick)
+	if b.Length < 2*btn {
+		return b.Length / 2
+	}
+	return btn
+}
+
+// barLength is length n of a bar of the usual thickness for a bar thick
+// across, as scrollbar-width: thin scales it.
+func barLength(n, thick int32) int32 { return n * thick / style.ScrollbarWidth }
+
+// Thumb is where along b its thumb starts, from b's start, and how long it
+// is; 0, 0 if it has none.
+func (b *Bar) Thumb() (at, n int32) {
+	btn := b.button()
+	track := b.Length - 2*btn
+	if track <= 0 || b.Total <= b.Visible {
+		return 0, 0
+	}
+	at, n = thumbAt(track, b.Visible, b.Total, b.Pos, b.Thick)
+	return btn + at, n
+}
+
+// Part is the part of b at (x, y), BarNone if it is not over b.
+func (b *Bar) Part(x, y int32) BarPart {
+	along, across := x-b.X, y-b.Y
+	if b.Vertical {
+		along, across = across, along
+	}
+	if along < 0 || along >= b.Length || across < 0 || across >= b.Thick {
+		return BarNone
+	}
+	btn := b.button()
+	switch {
+	case along < btn:
+		return BarBack
+	case along >= b.Length-btn:
+		return BarForward
+	}
+	at, n := b.Thumb()
+	switch {
+	case n == 0:
+		return BarTrackForward
+	case along < at:
+		return BarTrackBack
+	case along >= at+n:
+		return BarTrackForward
+	}
+	return BarThumb
+}
+
+// Dragged is the scroll position that puts b's thumb at along b, from
+// its start, as dragging the thumb there does.
+func (b *Bar) Dragged(at int32) int32 {
+	_, n := b.Thumb()
+	btn := b.button()
+	room, travel := b.Total-b.Visible, b.Length-2*btn-n
+	if n == 0 || room <= 0 || travel <= 0 {
+		return 0
+	}
+	at = min(max(at-btn, 0), travel)
+	return int32(math.Round(float64(at) * float64(room) / float64(travel)))
+}
+
+// Bars lists, in frame, the commands that draw bars over a canvas w
+// pixels wide.
+func Bars(mem *pagemem.Memory, frame, scratch *pagemem.Arena, w int, bars []Bar) *List {
+	l := &List{Cmds: pagemem.NewVec[Cmd](frame, 32), runs: pagemem.NewVec[run](scratch, 4),
+		clipCmd: pagemem.NewVec[uint32](scratch, 0), Containers: pagemem.NewVec[ContainerBox](frame, 0), Autos: pagemem.NewVec[AutoBox](frame, 0), Width: w}
+	e := engine{mem: mem, list: l, frame: frame, scratch: scratch, groups: pagemem.NewVec[group](scratch, 1), port: -1}
+	e.groups.Push(group{alpha: 255})
+	e.own, l.key = phaseBlock, phaseInline
+	l.runs.Push(run{key: l.key})
+	for _, b := range bars {
+		e.scrollBar(b.X, b.Y, b.Length, b.Thick, b.Vertical, b.Visible, b.Total, b.Pos, b.Hover, b.Press)
+	}
+	e.finish()
+	return l
+}
+
+// Scroller is a box that scrolls its overflow: its scrollport, W×H, the
+// content it scrolls, ScrollW×ScrollH, and where it is scrolled to, Left
+// and Top as scrollLeft and scrollTop are, from the top left, or in
+// right-to-left text the top right, Left then going negative. Gx and Gy
+// are the thickness of its vertical and horizontal scroll bars.
+type Scroller struct {
+	Node                 dom.Ref
+	W, H                 int32
+	ScrollW, ScrollH     int32
+	Left, Top            int32
+	Gx, Gy               int32
+	OverflowX, OverflowY uint8
+	RTL                  bool
+	// OverX and OverY say its content overflows it, their sizes rounded
+	// where it is not, as Blink decides on scroll bars.
+	OverX, OverY bool
+	// mark is a mark at its scrollport's top left, [c0, c1) the commands
+	// of its content, port the mark there of its scrollport for sticky
+	// boxes, which does not move with it, and thumbs the commands of its
+	// bars' thumbs.
+	mark, c0, c1, port uint32
+	thumbs             [2][2]uint32
+}
+
+// scrollContent lists box bs, which scrolls its overflow, of style s and
+// padding box (px, py, pw, ph), in the list's Scrollers, its content moved
+// to where Resources has it scrolled, and returns its index there.
+func (e *engine) scrollContent(bs *boxState, s *style.Style, px, py, pw, ph float32) int {
+	gx, gy := s.Gutters()
+	hx := px
+	if s.RTL() {
+		hx = px + gx
+	}
+	x, y := snap(hx), snap(py)
+	k := Scroller{Node: bs.node, W: snap(hx+pw-gx) - x, H: snap(py+ph-gy) - y, Gx: int32(gx), Gy: int32(gy),
+		OverflowX: s.OverflowX(), OverflowY: s.OverflowY(), RTL: s.RTL(),
+		c0: uint32(bs.clipAt) + 1, c1: uint32(e.list.Cmds.Len()), port: e.ports.At(int(e.port)).mark}
+	sh := bs.extent + s.Pad[style.Top] + s.Pad[style.Bottom] - gy
+	k.ScrollH = max(snap(sh), k.H)
+	k.OverY = snap(sh) > snap(ph-gy)
+	k.ScrollW = k.W
+	if w := e.scrollW(s, px, pw); w > negInf {
+		k.ScrollW = max(snap(w), k.W)
+		k.OverX = snap(w) > snap(pw-gx)
+	}
+	if e.res != nil {
+		if at, ok := e.res.Scrolls[bs.node]; ok {
+			e.list.rescroll(&k, at[0], at[1])
+		}
+	}
+	k.mark = e.mark(float32(x), float32(y))
+	e.list.Scrollers.Push(k)
+	return e.list.Scrollers.Len() - 1
+}
+
+// scrollW is how wide what a box of style s and padding box from px, pw
+// wide, scrolls is: from where its scrollport starts, at its left or, in
+// right-to-left text, which overflows to the left, at its right, to the
+// far edge of the content laid out in it and the padding there; negInf
+// if nothing is laid out in it.
+func (e *engine) scrollW(s *style.Style, px, pw float32) float32 {
+	gx, _ := s.Gutters()
+	if s.RTL() {
+		if e.left == posInf {
+			return negInf
+		}
+		return px + pw - e.left + s.Pad[style.Left] - gx
+	}
+	if e.right == negInf {
+		return negInf
+	}
+	return e.right - px + s.Pad[style.Right] - gx
+}
+
+// Content is the commands of k's content, [lo, hi), which its Left and
+// Top moved.
+func (k *Scroller) Content() (lo, hi uint32) { return k.c0, k.c1 }
+
+// Clamp is (left, top) kept within what k scrolls.
+func (k *Scroller) Clamp(left, top int32) (int32, int32) {
+	mx, my := max(k.ScrollW-k.W, 0), max(k.ScrollH-k.H, 0)
+	if k.RTL {
+		left = min(max(left, -mx), 0)
+	} else {
+		left = min(max(left, 0), mx)
+	}
+	return left, min(max(top, 0), my)
+}
+
+// bar is k's vertical or horizontal scroll bar, at (0, 0).
+func (k *Scroller) bar(vert bool) Bar {
+	if vert {
+		return Bar{Length: k.H, Thick: k.Gx, Vertical: true, Visible: k.H, Total: k.ScrollH, Pos: k.Top}
+	}
+	pos := k.Left
+	if k.RTL {
+		pos += max(k.ScrollW-k.W, 0)
+	}
+	return Bar{Length: k.W, Thick: k.Gy, Visible: k.W, Total: k.ScrollW, Pos: pos}
+}
+
+// Port is the top left of scroller k's scrollport in l.
+func (l *List) Port(k *Scroller) (x, y int32) {
+	c := l.Cmds.At(int(k.mark))
+	return c.X + int32(math.Float32frombits(c.Color)), c.Y + int32(math.Float32frombits(uint32(c.Mask)))
+}
+
+// Shift is how far from where l places it command i is on the page with
+// the viewport scrolled to y: y down in a box fixed in the viewport that
+// l lists in Fixed, and in a box sticky in it that l lists in Stickies,
+// as far as its origin is and it sticks.
+func (l *List) Shift(i uint32, y int) (dx, dy int32) {
+	if in(l.Fixed.Slice(), i) >= 0 {
+		return 0, int32(y)
+	}
+	ks := l.Stickies.Slice()
+	j, _ := slices.BinarySearchFunc(ks, i+1, func(k Sticky, v uint32) int { return cmp.Compare(k.Lo, v) })
+	if j > 0 && i < ks[j-1].Hi {
+		k := &ks[j-1]
+		return k.At[0], k.At[1] + k.DY(float32(y))
+	}
+	return 0, 0
+}
+
+// ScrollerShift is the Shift of scroller k.
+func (l *List) ScrollerShift(k *Scroller, y int) (dx, dy int32) { return l.Shift(k.mark, y) }
+
+// ScrollBars are scroller k's vertical and horizontal scroll bars in l,
+// one it has not 0 thick.
+func (l *List) ScrollBars(k *Scroller) (v, h Bar) {
+	x, y := l.Port(k)
+	v, h = k.bar(true), k.bar(false)
+	v.X, v.Y = x+k.W, y
+	if k.RTL {
+		v.X = x - k.Gx
+	}
+	h.X, h.Y = x, y+k.H
+	return v, h
+}
+
+// rescroll moves scroller k's content, and the thumbs of its bars, to
+// where it is scrolled to (left, top), kept within its content.
+func (l *List) rescroll(k *Scroller, left, top int32) {
+	left, top = k.Clamp(left, top)
+	dx, dy := k.Left-left, k.Top-top
+	if dx == 0 && dy == 0 {
+		return
+	}
+	v0, h0 := k.bar(true), k.bar(false)
+	k.Left, k.Top = left, top
+	l.translate(int(k.c0), int(k.c1), dx, dy)
+	if k.port != noMark && k.port >= k.c0 && k.port < k.c1 {
+		c := l.Cmds.At(int(k.port))
+		c.X, c.Y = c.X-dx, c.Y-dy
+	}
+	a0, _ := v0.Thumb()
+	v := k.bar(true)
+	a1, _ := v.Thumb()
+	l.translate(int(k.thumbs[0][0]), int(k.thumbs[0][1]), 0, a1-a0)
+	a0, _ = h0.Thumb()
+	h := k.bar(false)
+	a1, _ = h.Thumb()
+	l.translate(int(k.thumbs[1][0]), int(k.thumbs[1][1]), a1-a0, 0)
+}

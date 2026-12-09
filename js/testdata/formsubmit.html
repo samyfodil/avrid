@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8>
+<style>body{margin:0} iframe{display:block;width:100px;height:20px;border:0}</style>
+<iframe name=fr></iframe>
+<form id=f action="xhrdata.txt" target=fr>
+<input name=a value=1>
+<textarea name=t dirname=t.dir>x</textarea>
+<input name=d dirname=d.dir value="שלום" dir=auto>
+<button id=b name=b value=bv>go</button>
+</form>
+<p id=p dir=rtl><input id=tel type=tel><input id=txt></p>
+<input id=auto dir=auto value="שלום"><textarea id=ta dir=auto>abc</textarea>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const f = document.getElementById('f');
+let inner = false;
+f.addEventListener('submit', e => log.push('submit ' + e.isTrusted + ' ' + (e.submitter && e.submitter.id)));
+f.addEventListener('formdata', e => {
+  log.push('formdata ' + e.isTrusted + ' ' + (e.target === f) + ' ' + e.bubbles + ' ' + [...e.formData].map(([k, v]) => k + '=' + v).join(' '));
+  Promise.resolve().then(() => log.push('formdata micro'));
+  e.formData.append('added', 'x y');
+  e.formData.delete('a');
+  if (inner) {
+    try { new FormData(f); log.push('no error'); } catch (x) { log.push(x.name + ': ' + x.message); }
+    f.requestSubmit();
+    log.push('inner requestSubmit done');
+  }
+});
+f.addEventListener('formdata', () => log.push('formdata 2'));
+document.addEventListener('formdata', e => log.push('document formdata ' + e.eventPhase));
+for (const id of ['tel', 'txt', 'auto', 'ta']) {
+  const el = document.getElementById(id);
+  log.push(id + ' ' + el.matches(':dir(rtl)'));
+}
+</script>

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<title>Flexbox</title>
+<style>
+body { margin: 8px; font: 13px sans-serif }
+h4 { margin: 8px 0 3px; font-size: 13px }
+.f { display: flex; background: #e4e4e4; margin-bottom: 4px }
+.f > div, .f > span { background: #9cf; border: 1px solid #36c; padding: 0 3px }
+.f > .a { background: #f96 }
+.f > .b { background: #9d9 }
+.f > .c { background: #fd6 }
+.j > div { width: 40px }
+.cols { display: flex; gap: 12px }
+.cols > div { flex: 1 }
+</style>
+<body>
+<h4>Grow: flex 1, flex 2, flex 0 0 100px; shrink: 200px, 200px shrink 3, 100px shrink 0 in 300px</h4>
+<div class=f><div style="flex: 1">flex 1</div><div class=a style="flex: 2">flex 2</div><div class=b style="flex: 0 0 100px">100px</div></div>
+<div class=f style="width: 300px"><div style="width: 200px">shrink 1</div><div class=a style="width: 200px; flex-shrink: 3">shrink 3</div><div class=b style="width: 100px; flex-shrink: 0">fixed</div></div>
+<div class=f style="width: 200px"><div>min-width:auto keeps words</div><div class=a style="min-width: 0; overflow: hidden">min-width 0 lets it shrink</div></div>
+
+<h4>justify-content: flex-start, center, flex-end, space-between, space-around, space-evenly, row-reverse start</h4>
+<div class=cols>
+<div>
+<div class="f j"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+<div class="f j" style="justify-content: center"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+<div class="f j" style="justify-content: flex-end"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+<div class="f j" style="flex-direction: row-reverse"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+</div>
+<div>
+<div class="f j" style="justify-content: space-between"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+<div class="f j" style="justify-content: space-around"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+<div class="f j" style="justify-content: space-evenly"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+<div class="f j" style="flex-direction: row-reverse; justify-content: start"><div>1</div><div class=a>2</div><div class=b>3</div></div>
+</div>
+</div>
+
+<h4>align-items: stretch, flex-start, center, flex-end, baseline; align-self</h4>
+<div class=cols>
+<div class=f style="height: 50px"><div>a</div><div class=a style="height: 20px">b</div><div class=b>c</div></div>
+<div class=f style="height: 50px; align-items: flex-start"><div>a</div><div class=a style="height: 30px">b</div></div>
+<div class=f style="height: 50px; align-items: center"><div>a</div><div class=a style="height: 30px">b</div></div>
+<div class=f style="height: 50px; align-items: flex-end"><div>a</div><div class=a style="height: 30px">b</div></div>
+<div class=f style="height: 50px; align-items: baseline"><div style="font-size: 24px">Ag</div><div class=a style="padding-top: 14px">Ag</div><div class=b style="align-self: flex-end">e</div></div>
+</div>
+
+<h4>wrap with gap 6px 10px, align-content space-between; wrap-reverse; align-content center</h4>
+<div class=cols>
+<div class=f style="flex-wrap: wrap; gap: 6px 10px; height: 90px; align-content: space-between"><div style="width: 50px">1</div><div class=a style="width: 60px">2</div><div class=b style="width: 40px">3</div><div class=c style="width: 70px">4</div><div style="width: 30px">5</div><div class=a style="flex: 1 0 30px">grow</div></div>
+<div class=f style="flex-wrap: wrap-reverse; height: 90px"><div style="width: 80px">1</div><div class=a style="width: 80px">2</div><div class=b style="width: 80px">3</div></div>
+<div class=f style="flex-flow: row wrap; height: 90px; align-content: center; column-gap: 4px"><div style="width: 80px">1</div><div class=a style="width: 80px; height: 30px">2</div><div class=b style="width: 80px">3</div></div>
+</div>
+
+<h4>Columns: definite height with flex 1 and 2, indefinite height, align-items center, column-reverse with justify-content flex-end</h4>
+<div class=cols>
+<div class=f style="flex-direction: column; height: 120px"><div>auto</div><div class=a style="flex: 1">flex 1</div><div class=b style="flex: 2">flex 2</div></div>
+<div class=f style="flex-direction: column"><div>one</div><div class=a>two wraps in the narrow column</div><div class=b style="height: 20px">20px</div></div>
+<div class=f style="flex-direction: column; align-items: center; height: 120px; row-gap: 5px"><div>center</div><div class=a style="width: 60%">60%</div><div class=b>c</div></div>
+<div class=f style="flex-direction: column-reverse; justify-content: flex-end; height: 120px"><div>first</div><div class=a>second</div><div class=b>third</div></div>
+</div>
+
+<h4>Auto margins: push right, center both ways, top; order 3 1 2 with overlap; z-index on a static item</h4>
+<div class=cols>
+<div class=f style="height: 40px"><div>a</div><div class=a style="margin-left: auto">pushed right</div></div>
+<div class=f style="height: 60px"><div class=b style="margin: auto">centered</div></div>
+<div class=f style="height: 60px"><div style="margin-top: auto">bottom</div><div class=a style="margin: auto 0">mid</div></div>
+<div class=f style="height: 40px"><div style="order: 3; margin-left: -12px">1st</div><div class=a style="order: 1">2nd</div><div class=b style="order: 2; margin-left: -12px">3rd</div></div>
+<div class=f style="height: 40px"><div style="z-index: 1; margin-right: -14px">z 1</div><div class=a>auto</div></div>
+</div>
+
+<h4>Nested: a row of columns of rows; text runs as anonymous items</h4>
+<div class=f style="gap: 6px; padding: 4px">
+<div style="display: flex; flex-direction: column; gap: 4px; flex: 1; background: #fff">
+<div style="display: flex; gap: 4px"><span style="flex: 1; background: #fd6">a</span><span style="flex: 1; background: #9d9">b</span></div>
+<div style="display: flex; justify-content: space-between; background: #ddf">left<b>bold item</b>right</div>
+</div>
+<div class=a style="display: flex; align-items: center; justify-content: center; width: 120px">centered text</div>
+<div style="display: flex; flex-direction: column; justify-content: space-between; background: #fff; width: 90px"><span style="background: #9cf">top</span><span style="background: #f96">bottom</span></div>
+</div>
+
+<h4>inline-flex in text</h4>
+<p>Text before <span style="display: inline-flex; gap: 4px; background: #e4e4e4; padding: 2px; border: 1px solid #888"><span style="background: #9cf">inline</span><span style="background: #f96; font-size: 20px">flex</span></span> and after, with <span style="display: inline-flex; flex-direction: column; background: #9d9">a<i>column</i></span> on the same line.</p>
+
+<h4>Absolute child at its static position; position: relative item</h4>
+<div class=f style="position: relative; height: 40px; justify-content: flex-end"><div>item</div><span style="position: absolute; background: #fd6">abs</span><div class=a style="position: relative; top: 10px">relative</div></div>
+<h4>Baseline-aligned replaced items</h4>
+<div style="display: flex; align-items: baseline; background: #eee"><canvas width="30" height="20" style="background: #a6c; margin-bottom: 10px"></canvas><canvas width="30" height="40" style="background: #6ac; margin-top: 5px"></canvas><canvas width="20" height="20" style="background: #ca6; align-self: stretch"></canvas></div>
+</body>

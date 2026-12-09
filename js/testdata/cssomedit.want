@@ -1,0 +1,35 @@
+ins=0,1,rgb(4, 5, 6)
+ins1=1,rgb(7, 8, 9),0,rgb(1, 1, 1)
+insbad=0
+insbad2!SyntaxError:Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule 'nonsense'.
+insbad3!SyntaxError:Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule '.y:nope { color: red }'.
+insidx!IndexSizeError:Failed to execute 'insertRule' on 'CSSStyleSheet': The index provided (9) is larger than the maximum index (4).
+insneg!IndexSizeError:Failed to execute 'insertRule' on 'CSSStyleSheet': The index provided (4294967295) is larger than the maximum index (4).
+ins2!SyntaxError:Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule '.a {} .b {}'.
+insempty!SyntaxError:Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule ''.
+insimport!HierarchyRequestError:Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to insert the rule.
+insimport0=0,5
+del=4,rgb(7, 8, 9)
+delbad!IndexSizeError:Failed to execute 'deleteRule' on 'CSSStyleSheet': The index provided (7) is larger than the maximum index (3).
+delnone!TypeError:Failed to execute 'deleteRule' on 'CSSStyleSheet': 1 argument required, but only 0 present.
+addRule=-1 | -1 | -1 | .z { color: red; } | 7
+removeRule=6,.y { color: red; }
+live=true,true,.q,,
+selset=#p,#p,rgb(1, 2, 3)
+styleset=#p { color: rgb(9, 9, 9); top: 1px !important; } | rgb(9, 9, 9)
+stylecss=#p { color: rgb(8, 8, 8); } | rgb(8, 8, 8) | 1
+textchange=false | 1 | #p { color: rgb(0, 0, 9); } | rgb(0, 0, 9) | 1 | 
+textchange2=rgb(0, 9, 0) | false | rgb(0, 0, 9)
+disabled=rgb(0, 0, 0) | rgb(0, 0, 9)
+removed=rgb(1, 9, 1) |  |  | 2 | false | 1 | rgb(0, 0, 9)
+detached=ok 2
+ctor=TypeError:Failed to construct 'CSSStyleRule': Illegal constructor
+kfmut=3 | 2 | @keyframes kk { 
+  100% { top: 9px; }
+  50% { top: 4px; }
+} | 100%
+kfbad=undefined
+mediamut=@media screen, print {
+  .y { color: rgb(2, 2, 2); }
+} | screen, print | screen, print | rgb(7, 8, 9)
+csstextset=@media screen, print

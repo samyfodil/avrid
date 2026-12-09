@@ -1,0 +1,38 @@
+<!doctype html>
+<title>subgrid</title>
+<style>
+body{margin:8px;font:14px/1.2 sans-serif}
+.g{display:grid;grid-template-columns:auto 1fr auto;gap:10px;background:#eee;margin-bottom:8px}
+.s{grid-column:1/4;display:grid;grid-template-columns:subgrid;background:#cdf;padding:5px 7px;border:3px solid #36a}
+.s>div,.g>div:not(.s),.u>div,.h>div:not(.s){background:#fc8}
+.r{display:grid;grid-template-columns:100px 100px 100px;grid-template-rows:auto auto auto;gap:6px;background:#eee;margin-bottom:8px}
+.rs{grid-row:1/4;grid-column:2;display:grid;grid-template-rows:subgrid;row-gap:20px;background:#dfd}
+.rs>div{background:#9c9}
+.n{display:grid;grid-template-columns:[a] 50px [b] 80px [c] 60px [d];background:#eee;margin-bottom:8px}
+.ns{grid-column:span 3;display:grid;grid-template-columns:subgrid [x] [y] [z];background:#ccf}
+.h{display:inline-grid;grid-template-columns:auto auto auto;gap:6px;background:#eee;margin:0 4px 8px 0;vertical-align:top}
+.u{grid-column:2/4;display:grid;grid-template-columns:subgrid;background:#fdc;padding:0 5px}
+.b{display:grid;grid-template-columns:repeat(4,auto);grid-template-rows:auto auto;gap:8px;background:#eee}
+.b>.s{grid-template:subgrid/subgrid;grid-column:1/4;grid-row:1/3}
+.t{display:grid;grid-template-columns:subgrid;column-gap:20px;background:#dcf;margin:3px;grid-column:2/4}
+</style>
+<div class=g>
+ <div>one</div><div>two</div><div>three long</div>
+ <div class=s><div>wide item here</div><div>b</div><div>c</div></div>
+</div>
+<div class=g>
+ <div class=s style="grid-template-rows:auto"><div style="grid-column:2/4">span two cols</div><div>q</div><div style="grid-column:7">clamped</div></div>
+</div>
+<div class=r>
+ <div style="height:30px;background:#fc8"></div>
+ <div class=rs><div>r1</div><div style="height:50px">r2 tall</div><div>r3</div></div>
+ <div style="background:#fc8">c3</div>
+ <div style="background:#fc8">row2</div><div style="background:#fc8">row2c</div>
+</div>
+<div class=n><div class=ns><div style="grid-column:y">y</div><div style="grid-column:b/d">b-d</div></div></div>
+<div class=h><div>a</div><div>bb</div><div>ccc</div>
+ <div class=s><div>x1</div><div class=u><div>deep one</div><div>deep two two</div></div></div></div><div class=h style="direction:rtl"><div class=s style="padding-left:20px"><div style="grid-column:span 2">spanning two tracks</div><div>z</div></div></div><div class=h><div class=s></div><div>e1</div><div>e2</div></div>
+<div class=b>
+ <div class=s><div>a1</div><div>a2 longer</div><div>a3</div><div>b1</div><div class=t><div>n1 nested wide</div><div>n2</div></div></div>
+ <div style="background:#fc8">p</div><div style="background:#fc8">q</div>
+</div>

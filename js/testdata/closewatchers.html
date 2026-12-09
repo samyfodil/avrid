@@ -1,0 +1,13 @@
+<!doctype html><body style="margin:0">
+<div id="p" popover>p</div><div id="q" popover="hint">q</div><div id="m" popover="manual">m</div>
+<dialog id="d">d</dialog>
+<div id="t" style="position:fixed; left:0; top:500px; width:50px; height:50px">t</div>
+<script>
+const $ = id => document.getElementById(id);
+const out = [];
+window.result = () => out.join('\n');
+const open = () => [...document.querySelectorAll(':popover-open, dialog[open]')].map(e => e.id).join(',') || '-';
+window.mark = s => out.push(s + ': ' + open());
+window.both = () => { $('p').showPopover(); $('q').showPopover(); };
+window.reset = () => { for (const e of document.querySelectorAll(':popover-open')) e.hidePopover(); if ($('d').open) $('d').close(); };
+</script>

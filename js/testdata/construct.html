@@ -1,0 +1,81 @@
+<!doctype html><body><script>
+const out = [];
+const t = f => { try { f(); return 'constructed'; } catch (e) { return `${e.name}: ${e.message}`; } };
+for (const n of (
+	'AbortController AbortSignal AbstractRange AnimationEvent Attr Audio BarProp Blob BroadcastChannel ' +
+	'ByteLengthQueuingStrategy CDATASection CSSConditionRule CSSContainerRule CSSCounterStyleRule CSSFontFaceRule ' +
+	'CSSFontFeatureValuesRule CSSFontPaletteValuesRule CSSFunctionDeclarations CSSFunctionRule CSSGroupingRule ' +
+	'CSSImportRule CSSKeyframeRule CSSKeyframesRule CSSLayerBlockRule CSSLayerStatementRule CSSMarginRule ' +
+	'CSSMediaRule CSSNamespaceRule CSSNestedDeclarations CSSPageRule CSSPositionTryRule CSSPropertyRule CSSRule ' +
+	'CSSRuleList CSSScopeRule CSSStartingStyleRule CSSStyleDeclaration CSSStyleRule CSSStyleSheet CSSSupportsRule ' +
+	'CSSViewTransitionRule CanvasGradient CanvasPattern CanvasRenderingContext2D CharacterData Clipboard Comment ' +
+	'ContentVisibilityAutoStateChangeEvent CountQueuingStrategy CryptoKey CustomElementRegistry CustomEvent ' +
+	'DOMException DOMImplementation DOMMatrix DOMMatrixReadOnly DOMParser DOMPoint DOMPointReadOnly DOMRect ' +
+	'DOMRectList DOMRectReadOnly DOMStringList DOMTokenList DataTransfer DataTransferItemList Document ' +
+	'DocumentFragment DocumentType DragEvent Element ErrorEvent Event EventTarget External File FileList FileReader ' +
+	'FocusEvent FontFace FontFaceSetLoadEvent FormData GPU GPUAdapter GPUAdapterInfo GPUBindGroup GPUBindGroupLayout ' +
+	'GPUBuffer GPUCanvasContext GPUCommandBuffer GPUCommandEncoder GPUCompilationInfo GPUCompilationMessage ' +
+	'GPUComputePipeline GPUDevice GPUDeviceLostInfo GPUError GPUInternalError GPUOutOfMemoryError GPUPipelineLayout ' +
+	'GPUQueue GPURenderPassEncoder GPURenderPipeline GPUSampler GPUShaderModule GPUSupportedFeatures ' +
+	'GPUSupportedLimits GPUTexture GPUTextureView GPUUncapturedErrorEvent GPUValidationError HTMLAllCollection ' +
+	'HTMLAnchorElement HTMLAreaElement HTMLAudioElement HTMLBRElement HTMLBaseElement HTMLBodyElement ' +
+	'HTMLButtonElement HTMLCanvasElement HTMLCollection HTMLDListElement HTMLDataElement HTMLDataListElement ' +
+	'HTMLDetailsElement HTMLDialogElement HTMLDirectoryElement HTMLDivElement HTMLDocument HTMLElement ' +
+	'HTMLEmbedElement HTMLFencedFrameElement HTMLFieldSetElement HTMLFontElement HTMLFormControlsCollection ' +
+	'HTMLFormElement HTMLFrameElement HTMLFrameSetElement HTMLHRElement HTMLHeadElement HTMLHeadingElement ' +
+	'HTMLHtmlElement HTMLIFrameElement HTMLImageElement HTMLInputElement HTMLLIElement HTMLLabelElement ' +
+	'HTMLLegendElement HTMLLinkElement HTMLMapElement HTMLMarqueeElement HTMLMediaElement HTMLMenuElement ' +
+	'HTMLMetaElement HTMLMeterElement HTMLModElement HTMLOListElement HTMLObjectElement HTMLOptGroupElement ' +
+	'HTMLOptionElement HTMLOptionsCollection HTMLOutputElement HTMLParagraphElement HTMLParamElement ' +
+	'HTMLPictureElement HTMLPreElement HTMLProgressElement HTMLQuoteElement HTMLScriptElement HTMLSelectElement ' +
+	'HTMLSelectedContentElement HTMLSlotElement HTMLSourceElement HTMLSpanElement HTMLStyleElement ' +
+	'HTMLTableCaptionElement HTMLTableCellElement HTMLTableColElement HTMLTableElement HTMLTableRowElement ' +
+	'HTMLTableSectionElement HTMLTemplateElement HTMLTextAreaElement HTMLTimeElement HTMLTitleElement ' +
+	'HTMLTrackElement HTMLUListElement HTMLUnknownElement HTMLVideoElement HashChangeEvent Headers History Image ' +
+	'ImageBitmap ImageData InputEvent IntersectionObserver IntersectionObserverEntry KeyboardEvent Location ' +
+	'MathMLElement MediaList MediaQueryList MediaQueryListEvent MessageChannel MessageEvent MessagePort MimeType ' +
+	'MimeTypeArray MouseEvent MutationObserver MutationRecord NamedNodeMap Navigator NavigatorUAData ' +
+	'NetworkInformation Node NodeFilter NodeIterator NodeList Notification Option Path2D Performance PerformanceEntry ' +
+	'PerformanceMark PerformanceMeasure PerformanceNavigation PerformanceNavigationTiming PerformanceObserver ' +
+	'PerformanceObserverEntryList PerformanceResourceTiming PerformanceTiming PermissionStatus Permissions Plugin ' +
+	'PluginArray PointerEvent PopStateEvent ProcessingInstruction ProgressEvent PromiseRejectionEvent RadioNodeList ' +
+	'Range ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ' +
+	'ReadableStreamDefaultController ReadableStreamDefaultReader Request ResizeObserver ResizeObserverEntry ' +
+	'ResizeObserverSize Response SVGAElement SVGAnimatedNumber SVGAnimatedString SVGCircleElement SVGClipPathElement ' +
+	'SVGDefsElement SVGDescElement SVGElement SVGEllipseElement SVGFilterElement SVGForeignObjectElement SVGGElement ' +
+	'SVGGeometryElement SVGGradientElement SVGGraphicsElement SVGImageElement SVGLineElement SVGLinearGradientElement ' +
+	'SVGMarkerElement SVGMaskElement SVGPathElement SVGPatternElement SVGPoint SVGPolygonElement SVGPolylineElement ' +
+	'SVGRadialGradientElement SVGRectElement SVGSVGElement SVGScriptElement SVGStopElement SVGStyleElement ' +
+	'SVGSwitchElement SVGSymbolElement SVGTSpanElement SVGTextContentElement SVGTextElement SVGTextPathElement ' +
+	'SVGTextPositioningElement SVGTitleElement SVGUseElement SVGViewElement Screen ScreenOrientation Selection ' +
+	'ShadowRoot StaticRange Storage StyleSheet StyleSheetList SubmitEvent SubtleCrypto Text TextDecoder ' +
+	'TextDecoderStream TextEncoder TextEncoderStream TextMetrics TransformStream TransformStreamDefaultController ' +
+	'TransitionEvent TreeWalker TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory ' +
+	'UIEvent URL URLSearchParams UserActivation ValidityState VisualViewport WGSLLanguageFeatures WebGLActiveInfo ' +
+	'WebGLBuffer WebGLContextEvent WebGLFramebuffer WebGLObject WebGLProgram WebGLRenderbuffer WebGLRenderingContext ' +
+	'WebGLShader WebGLShaderPrecisionFormat WebGLTexture WebGLUniformLocation WheelEvent Window WritableStream ' +
+	'WritableStreamDefaultController WritableStreamDefaultWriter XMLDocument XMLHttpRequest XMLHttpRequestEventTarget ' +
+	'XMLHttpRequestUpload XMLSerializer').split(' ')) out.push(`${n}: ${t(() => new window[n]())}`);
+class MyNode extends Node {}
+class MyElement extends HTMLElement {}
+class MyDiv extends HTMLDivElement {}
+class MyEvent extends Event {}
+class MyKeyboardEvent extends KeyboardEvent {}
+class MyEntry extends PerformanceEntry {}
+class MyAbstractRange extends AbstractRange {}
+class MyRange extends Range {}
+class MyStyleSheet extends StyleSheet {}
+class MySheet extends CSSStyleSheet {}
+class MyXHR extends XMLHttpRequest {}
+for (const C of [MyNode, MyElement, MyDiv, MyEvent, MyKeyboardEvent, MyEntry, MyAbstractRange, MyRange, MyStyleSheet, MySheet, MyXHR])
+	out.push(`${C.name}: ${t(() => new C())}`);
+out.push(`Reflect: ${t(() => Reflect.construct(Node, [], Event))} | ${t(() => Reflect.construct(Event, [], KeyboardEvent))} | ${t(() => Reflect.construct(KeyboardEvent, [], MyEvent))}`);
+out.push(`args: ${t(() => new KeyboardEvent(undefined))} | ${t(() => new ImageData(1))} | ${t(() => new PromiseRejectionEvent('x'))}`);
+const XHR = XMLHttpRequest;
+window.XMLHttpRequest = function () { return new XHR(); };
+out.push(`wrapped: ${t(() => new XMLHttpRequest())} ${new XMLHttpRequest() instanceof XHR}`);
+window.XMLHttpRequest = XHR;
+const mark = performance.mark('m');
+out.push(`made: ${document.createRange().collapsed} ${mark.name} ${mark.constructor.name} ${new CSSStyleSheet().cssRules.length} ${document.body.classList.length} ${typeof document.body.style.color} ${new AbortController().signal.aborted} ${AbortSignal.abort().aborted} ${history.state} ${performance.getEntriesByType('navigation').length} ${typeof navigator.userAgent} ${performance.timing.constructor.name} ${performance.navigation.type}`);
+console.log(out.join('\n'));
+</script>

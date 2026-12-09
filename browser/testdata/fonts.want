@@ -1,0 +1,31 @@
+parse 3 loaded A/unloaded/normal/normal/U+0-10FFFF/auto | B/unloaded/bold/italic/U+0-10FFFF/swap | C D/unloaded/normal/normal/U+0-7F, U+100/auto
+check false false true false
+load loading A/loaded/normal/normal/U+0-10FFFF/auto | B/unloaded/bold/italic/U+0-10FFFF/swap | C D/error/normal/normal/U+0-7F, U+100/auto true
+ready true loaded A/loaded/normal/normal/U+0-10FFFF/auto | B/unloaded/bold/italic/U+0-10FFFF/swap | C D/error/normal/normal/U+0-7F, U+100/auto
+after ready loaded A/loaded/normal/normal/U+0-10FFFF/auto | B/unloaded/bold/italic/U+0-10FFFF/swap | C D/error/normal/normal/U+0-7F, U+100/auto true false
+check true false false true false
+load B 1 B/loaded A/loaded/normal/normal/U+0-10FFFF/auto | B/loaded/bold/italic/U+0-10FFFF/swap | C D/error/normal/normal/U+0-7F, U+100/auto
+S new unloaded false
+S added unloaded 4 loading false
+S loading loading loading
+S loaded loaded loaded true true
+T new loaded
+T loaded loaded false
+T added true 5
+views loaded,loaded,error loaded
+U not added false
+copied true
+renamed R false true
+added again true
+delete true false false 4
+clear 3 A/loaded/normal/normal/U+0-10FFFF/auto | B/loaded/bold/italic/U+0-10FFFF/swap | C D/error/normal/normal/U+0-7F, U+100/auto false
+V new error
+V err SyntaxError error
+events loading: loadingdone:A loadingerror:C D loading: loadingdone:B,S
+shape undefined 2 family,style,weight,stretch,unicodeRange,variant,featureSettings,display,ascentOverride,descentOverride,lineGapOverride,sizeAdjust,status,loaded,load,variationSettings onloading,onloadingdone,onloadingerror,ready,status,size,check,load,add,clear,delete,entries,forEach,has,keys,values true [object FontFaceSet] [object FontFaceSet Iterator]
+descriptors 1st swap "liga", "kern" 0 U+0-7F, U+400-4FF 50% 200% oblique 10deg 90% "wght" 700 unloaded
+TypeError Illegal invocation
+SyntaxError Failed to set the 'weight' property on 'FontFace': Failed to set 'heavy' as a property value.
+SyntaxError Failed to execute 'check' on 'FontFaceSet': Could not resolve 'nonsense' as a font.
+SyntaxError The source provided ('nonsense') could not be parsed as a value list.
+SyntaxError Could not resolve 'nonsense' as a font.

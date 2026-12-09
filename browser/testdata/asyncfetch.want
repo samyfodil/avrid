@@ -1,0 +1,8 @@
+fetch and timer timer, fetch slow 300
+xhr and timer timer, xhr slow 300
+xhr events rs1 loadstart rs2 rs3 progress:8/8 rs4 load:8/8 loadend:8/8
+parallel slow 50, xhr slow 200, slow 400
+timeout rs1 loadstart rs4 timeout loadend 4 0 "" true
+abort rs1 loadstart rs4 abort loadend 0 0
+fetch abort AbortError
+sync 200 slow 100 false

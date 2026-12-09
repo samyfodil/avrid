@@ -1,0 +1,191 @@
+a: HTMLAnchorElement HTMLAnchorElement HTMLAnchorElement
+abbr: HTMLElement HTMLElement HTMLElement
+acronym: HTMLElement HTMLElement HTMLElement
+address: HTMLElement HTMLElement HTMLElement
+applet: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+area: HTMLAreaElement HTMLAreaElement HTMLAreaElement
+article: HTMLElement HTMLElement HTMLElement
+aside: HTMLElement HTMLElement HTMLElement
+audio: HTMLAudioElement HTMLAudioElement HTMLAudioElement
+b: HTMLElement HTMLElement HTMLElement
+base: HTMLBaseElement HTMLBaseElement HTMLBaseElement
+basefont: HTMLElement HTMLElement HTMLElement
+bdi: HTMLElement HTMLElement HTMLElement
+bdo: HTMLElement HTMLElement HTMLElement
+bgsound: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+big: HTMLElement HTMLElement HTMLElement
+blink: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+blockquote: HTMLQuoteElement HTMLQuoteElement HTMLQuoteElement
+body: HTMLBodyElement - HTMLBodyElement
+br: HTMLBRElement HTMLBRElement HTMLBRElement
+button: HTMLButtonElement HTMLButtonElement HTMLButtonElement
+canvas: HTMLCanvasElement HTMLCanvasElement HTMLCanvasElement
+caption: HTMLTableCaptionElement - HTMLTableCaptionElement
+center: HTMLElement HTMLElement HTMLElement
+cite: HTMLElement HTMLElement HTMLElement
+code: HTMLElement HTMLElement HTMLElement
+col: HTMLTableColElement - HTMLTableColElement
+colgroup: HTMLTableColElement - HTMLTableColElement
+command: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+content: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+data: HTMLDataElement HTMLDataElement HTMLDataElement
+datalist: HTMLDataListElement HTMLDataListElement HTMLDataListElement
+dd: HTMLElement HTMLElement HTMLElement
+del: HTMLModElement HTMLModElement HTMLModElement
+details: HTMLDetailsElement HTMLDetailsElement HTMLDetailsElement
+dfn: HTMLElement HTMLElement HTMLElement
+dialog: HTMLDialogElement HTMLDialogElement HTMLDialogElement
+dir: HTMLDirectoryElement HTMLDirectoryElement HTMLDirectoryElement
+div: HTMLDivElement HTMLDivElement HTMLDivElement
+dl: HTMLDListElement HTMLDListElement HTMLDListElement
+dt: HTMLElement HTMLElement HTMLElement
+em: HTMLElement HTMLElement HTMLElement
+embed: HTMLEmbedElement HTMLEmbedElement HTMLEmbedElement
+fencedframe: HTMLFencedFrameElement HTMLFencedFrameElement HTMLFencedFrameElement
+fieldset: HTMLFieldSetElement HTMLFieldSetElement HTMLFieldSetElement
+figcaption: HTMLElement HTMLElement HTMLElement
+figure: HTMLElement HTMLElement HTMLElement
+font: HTMLFontElement HTMLFontElement HTMLFontElement
+footer: HTMLElement HTMLElement HTMLElement
+form: HTMLFormElement HTMLFormElement HTMLFormElement
+frame: HTMLFrameElement - HTMLFrameElement
+frameset: HTMLFrameSetElement - HTMLFrameSetElement
+h1: HTMLHeadingElement HTMLHeadingElement HTMLHeadingElement
+h6: HTMLHeadingElement HTMLHeadingElement HTMLHeadingElement
+h7: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+head: HTMLHeadElement - HTMLHeadElement
+header: HTMLElement HTMLElement HTMLElement
+hgroup: HTMLElement HTMLElement HTMLElement
+hr: HTMLHRElement HTMLHRElement HTMLHRElement
+html: HTMLHtmlElement - HTMLHtmlElement
+i: HTMLElement HTMLElement HTMLElement
+iframe: HTMLIFrameElement HTMLIFrameElement HTMLIFrameElement
+ilayer: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+image: HTMLUnknownElement HTMLImageElement HTMLUnknownElement
+img: HTMLImageElement HTMLImageElement HTMLImageElement
+input: HTMLInputElement HTMLInputElement HTMLInputElement
+ins: HTMLModElement HTMLModElement HTMLModElement
+isindex: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+kbd: HTMLElement HTMLElement HTMLElement
+keygen: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+label: HTMLLabelElement HTMLLabelElement HTMLLabelElement
+layer: HTMLElement HTMLElement HTMLElement
+legend: HTMLLegendElement HTMLLegendElement HTMLLegendElement
+li: HTMLLIElement HTMLLIElement HTMLLIElement
+link: HTMLLinkElement HTMLLinkElement HTMLLinkElement
+listing: HTMLPreElement HTMLPreElement HTMLPreElement
+main: HTMLElement HTMLElement HTMLElement
+map: HTMLMapElement HTMLMapElement HTMLMapElement
+mark: HTMLElement HTMLElement HTMLElement
+marquee: HTMLMarqueeElement HTMLMarqueeElement HTMLMarqueeElement
+menu: HTMLMenuElement HTMLMenuElement HTMLMenuElement
+menuitem: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+meta: HTMLMetaElement HTMLMetaElement HTMLMetaElement
+meter: HTMLMeterElement HTMLMeterElement HTMLMeterElement
+multicol: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+nav: HTMLElement HTMLElement HTMLElement
+nextid: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+nobr: HTMLElement HTMLElement HTMLElement
+noembed: HTMLElement HTMLElement HTMLElement
+noframes: HTMLElement HTMLElement HTMLElement
+nolayer: HTMLElement HTMLElement HTMLElement
+noscript: HTMLElement HTMLElement HTMLElement
+object: HTMLObjectElement HTMLObjectElement HTMLObjectElement
+ol: HTMLOListElement HTMLOListElement HTMLOListElement
+optgroup: HTMLOptGroupElement HTMLOptGroupElement HTMLOptGroupElement
+option: HTMLOptionElement HTMLOptionElement HTMLOptionElement
+output: HTMLOutputElement HTMLOutputElement HTMLOutputElement
+p: HTMLParagraphElement HTMLParagraphElement HTMLParagraphElement
+param: HTMLParamElement HTMLParamElement HTMLParamElement
+picture: HTMLPictureElement HTMLPictureElement HTMLPictureElement
+plaintext: HTMLElement HTMLElement HTMLElement
+portal: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+pre: HTMLPreElement HTMLPreElement HTMLPreElement
+progress: HTMLProgressElement HTMLProgressElement HTMLProgressElement
+q: HTMLQuoteElement HTMLQuoteElement HTMLQuoteElement
+rb: HTMLElement HTMLElement HTMLElement
+rp: HTMLElement HTMLElement HTMLElement
+rt: HTMLElement HTMLElement HTMLElement
+rtc: HTMLElement HTMLElement HTMLElement
+ruby: HTMLElement HTMLElement HTMLElement
+s: HTMLElement HTMLElement HTMLElement
+samp: HTMLElement HTMLElement HTMLElement
+script: HTMLScriptElement HTMLScriptElement HTMLScriptElement
+search: HTMLElement HTMLElement HTMLElement
+section: HTMLElement HTMLElement HTMLElement
+select: HTMLSelectElement HTMLSelectElement HTMLSelectElement
+selectedcontent: HTMLSelectedContentElement HTMLSelectedContentElement HTMLSelectedContentElement
+shadow: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+slot: HTMLSlotElement HTMLSlotElement HTMLSlotElement
+small: HTMLElement HTMLElement HTMLElement
+source: HTMLSourceElement HTMLSourceElement HTMLSourceElement
+spacer: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+span: HTMLSpanElement HTMLSpanElement HTMLSpanElement
+strike: HTMLElement HTMLElement HTMLElement
+strong: HTMLElement HTMLElement HTMLElement
+style: HTMLStyleElement HTMLStyleElement HTMLStyleElement
+sub: HTMLElement HTMLElement HTMLElement
+summary: HTMLElement HTMLElement HTMLElement
+sup: HTMLElement HTMLElement HTMLElement
+svg: HTMLUnknownElement SVGSVGElement HTMLUnknownElement
+table: HTMLTableElement HTMLTableElement HTMLTableElement
+tbody: HTMLTableSectionElement - HTMLTableSectionElement
+td: HTMLTableCellElement - HTMLTableCellElement
+template: HTMLTemplateElement HTMLTemplateElement HTMLTemplateElement
+textarea: HTMLTextAreaElement HTMLTextAreaElement HTMLTextAreaElement
+tfoot: HTMLTableSectionElement - HTMLTableSectionElement
+th: HTMLTableCellElement - HTMLTableCellElement
+thead: HTMLTableSectionElement - HTMLTableSectionElement
+time: HTMLTimeElement HTMLTimeElement HTMLTimeElement
+title: HTMLTitleElement HTMLTitleElement HTMLTitleElement
+tr: HTMLTableRowElement - HTMLTableRowElement
+track: HTMLTrackElement HTMLTrackElement HTMLTrackElement
+tt: HTMLElement HTMLElement HTMLElement
+u: HTMLElement HTMLElement HTMLElement
+ul: HTMLUListElement HTMLUListElement HTMLUListElement
+var: HTMLElement HTMLElement HTMLElement
+video: HTMLVideoElement HTMLVideoElement HTMLVideoElement
+wbr: HTMLElement HTMLElement HTMLElement
+xmp: HTMLPreElement HTMLPreElement HTMLPreElement
+foo: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+x-foo: HTMLElement HTMLElement HTMLElement
+my-el: HTMLElement HTMLElement HTMLElement
+annotation-xml: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+font-face: HTMLUnknownElement HTMLUnknownElement HTMLUnknownElement
+HTMLUnknownElement 0 HTMLElement: constructor
+HTMLDirectoryElement 0 HTMLElement: compact constructor
+HTMLMenuElement 0 HTMLElement: compact constructor
+HTMLFontElement 0 HTMLElement: color face size constructor
+HTMLParamElement 0 HTMLElement: name value type valueType constructor
+HTMLMarqueeElement 0 HTMLElement: behavior bgColor direction height hspace loop scrollAmount scrollDelay trueSpeed vspace width start stop constructor
+HTMLFrameElement 0 HTMLElement: name scrolling src frameBorder longDesc noResize contentDocument contentWindow marginHeight marginWidth constructor
+HTMLFrameSetElement 0 HTMLElement: cols rows onblur onerror onfocus onload onresize onscroll onafterprint onbeforeprint onbeforeunload onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpageshow onpopstate onrejectionhandled onstorage onunhandledrejection onunload ongamepadconnected ongamepaddisconnected constructor
+HTMLFencedFrameElement 0 HTMLElement: width height sandbox config allow constructor
+HTMLSelectedContentElement 0 HTMLElement: constructor
+HTMLBodyElement 0 HTMLElement: text link vLink aLink bgColor background onblur onerror onfocus onload onresize onscroll onafterprint onbeforeprint onbeforeunload onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpageshow onpopstate onrejectionhandled onstorage onunhandledrejection onunload ongamepadconnected ongamepaddisconnected constructor
+call: TypeError: Failed to construct 'HTMLFontElement': Please use the 'new' operator, this DOM object constructor cannot be called as a function. | TypeError: Illegal constructor
+instanceof: true true false
+body.text: "" ""
+body.link: "" ""
+body.vLink: "" ""
+body.aLink: "" ""
+body.bgColor: "" ""
+body.background: "null" "null"
+marquee: ||-1|6|85|false|0|0||
+marquee null: null,null,null,null,null
+marquee attrs: -1|12|85|7
+marquee loop 0: -1
+marquee set: 3,9,10,0,0
+marquee loop -7: IndexSizeError: Failed to set the 'loop' property on 'HTMLMarqueeElement': The provided value (-7) is neither positive nor -1.
+marquee loop 0: IndexSizeError: Failed to set the 'loop' property on 'HTMLMarqueeElement': The provided value (0) is neither positive nor -1.
+marquee loop -1: -1
+marquee loop x: IndexSizeError: Failed to set the 'loop' property on 'HTMLMarqueeElement': The provided value (0) is neither positive nor -1.
+marquee methods: function undefined undefined 0 stop
+frame: http://127.0.0.1:48777/a.html|http://127.0.0.1:48777/d.html|false|null|null|||
+frame null: "" "null"
+font: "" "null"
+param: ref
+fencedframe: null||||true|TypeError: Failed to set the 'config' property on 'HTMLFencedFrameElement': Failed to convert value to 'FencedFrameConfig'.|null
+frameset: true true object
+frameset attr: function function
+extends: ok | ok | NotSupportedError: Failed to execute 'define' on 'CustomElementRegistry': "foo" is an HTMLUnknownElement | ok

@@ -1,0 +1,22 @@
+childNodes [object NodeList] true false 8 form 
+qsa [object NodeList] true false 2 p 
+children [object HTMLCollection] false true 7 form 
+byTag [object HTMLCollection] false true 2 p 
+byTagAll [object HTMLCollection] false true 12 html 
+byClass [object HTMLCollection] false true 2 p 
+byClassNone [object HTMLCollection] false true 0  
+forms [object HTMLCollection] false true 1 form 
+images [object HTMLCollection] false true 1 img 
+links [object HTMLCollection] false true 1 a 
+scripts [object HTMLCollection] false true 1 script 
+options [object HTMLOptionsCollection] false true 2 option 
+byName [object NodeList] true false 1 p 
+x
+y
+f
+
+
+NodeList TypeError
+HTMLCollection TypeError
+2
+7

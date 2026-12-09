@@ -1,0 +1,24 @@
+<!doctype html><title>domquad</title><script>
+const out = []; window.result = () => out.join('\n');
+const t = (l, f) => { try { out.push(l + ' ' + JSON.stringify(f())); } catch (e) { out.push(l + ' threw ' + e.name + ': ' + e.message); } };
+t('proto', () => Object.getOwnPropertyNames(DOMQuad.prototype));
+t('static', () => Object.getOwnPropertyNames(DOMQuad));
+t('len', () => [DOMQuad.length, DOMQuad.fromRect.length, DOMQuad.fromQuad.length, DOMQuad.prototype.getBounds.length]);
+t('descs', () => Object.getOwnPropertyNames(DOMQuad.prototype).map(k => { const d = Object.getOwnPropertyDescriptor(DOMQuad.prototype, k); return k + ':' + (d.get ? 'g' : '') + (d.set ? 's' : '') + (d.enumerable ? 'e' : ''); }));
+t('default', () => { const q = new DOMQuad(); return [q.p1.x, q.p1.w, q.p1 === q.p1, q.p1.constructor.name]; });
+t('copies', () => { const p = new DOMPoint(1, 2); const q = new DOMQuad(p); return [q.p1 === p, q.p1.x]; });
+t('mutable', () => { const q = new DOMQuad(); q.p1.x = 5; return q.p1.x; });
+t('fromRect', () => { const q = DOMQuad.fromRect({ x: 1, y: 2, width: 3, height: 4 }); return [q.p1, q.p2, q.p3, q.p4].map(p => [p.x, p.y, p.z, p.w]); });
+t('fromRect none', () => { const q = DOMQuad.fromRect(); return [q.p3.x, q.p3.y]; });
+t('fromQuad', () => { const q = DOMQuad.fromQuad({ p1: { x: 1 }, p3: { y: 3 } }); return [q.p1.x, q.p3.y, q.p2.w]; });
+t('bounds', () => { const q = new DOMQuad({ x: 5, y: 1 }, { x: -1, y: 2 }, { x: 3, y: 9 }, { x: 0, y: 0 }); const b = q.getBounds(); return [b.constructor.name, b.x, b.y, b.width, b.height]; });
+t('bounds nan', () => { const q = new DOMQuad({ x: NaN }); const b = q.getBounds(); return [b.x, b.width, b.y]; });
+t('json', () => { const q = new DOMQuad({ x: 1 }); const j = q.toJSON(); return [Object.keys(j), j.p1 === q.p1, JSON.stringify(q)]; });
+t('bad', () => new DOMQuad(5));
+t('bad2', () => new DOMQuad(null));
+t('str', () => String(new DOMQuad()));
+t('call', () => DOMQuad());
+t('fromRect bad', () => DOMQuad.fromRect(5));
+t('fromQuad bad', () => DOMQuad.fromQuad(5));
+t('p1 illegal', () => Object.getOwnPropertyDescriptor(DOMQuad.prototype, 'p1').get.call({}));
+</script>

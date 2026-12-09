@@ -1,0 +1,87 @@
+<!doctype html><body onfocus="window.focused = 1"><p>needle in a haystack</p><img src=/slow?3><script>
+const out = [];
+const log = (...a) => out.push(a.map(String).join(' '));
+const err = e => e.name + ': ' + e.message;
+const t = f => { try { return f(); } catch (e) { return err(e); } };
+const ts = x => Object.prototype.toString.call(x);
+const desc = k => {
+	const d = Object.getOwnPropertyDescriptor(window, k);
+	if (!d) return 'none';
+	const v = 'value' in d ? 'value ' + (typeof d.value === 'function' ? 'fn/' + d.value.length + '/' + d.value.name : typeof d.value) + ' ' + (d.writable ? 'w' : '-') : 'get' + (d.set ? '/set' : '');
+	return v + ' ' + (d.enumerable ? 'e' : '-') + (d.configurable ? 'c' : '-');
+};
+for (const k of [
+	'Atomics', 'CSS', 'Infinity', 'Intl', 'JSON', 'Math', 'NaN', 'Reflect', 'alert', 'atob', 'blur', 'btoa',
+	'cancelAnimationFrame', 'cancelIdleCallback', 'captureEvents', 'chrome', 'clearInterval', 'clearTimeout', 'clientInformation', 'close',
+	'closed', 'confirm', 'console', 'createImageBitmap', 'credentialless', 'crossOriginIsolated', 'crypto', 'customElements', 'decodeURI',
+	'decodeURIComponent', 'devicePixelRatio', 'document', 'encodeURI', 'encodeURIComponent', 'escape', 'eval', 'event', 'external', 'fetch',
+	'find', 'focus', 'frameElement', 'frames', 'getComputedStyle', 'getSelection', 'globalThis', 'history', 'innerHeight', 'innerWidth',
+	'isFinite', 'isNaN', 'isSecureContext', 'length', 'localStorage', 'location', 'locationbar', 'matchMedia', 'menubar', 'moveBy', 'moveTo',
+	'name', 'navigator', 'offscreenBuffering', 'onabort', 'onafterprint', 'onanimationend', 'onanimationiteration', 'onanimationstart',
+	'onappinstalled', 'onauxclick', 'onbeforeinput', 'onbeforeinstallprompt', 'onbeforematch', 'onbeforeprint', 'onbeforetoggle',
+	'onbeforeunload', 'onbeforexrselect', 'onblur', 'oncancel', 'oncanplay', 'oncanplaythrough', 'onchange', 'onclick', 'onclose', 'oncommand',
+	'oncontentvisibilityautostatechange', 'oncontextlost', 'oncontextmenu', 'oncontextrestored', 'oncuechange', 'ondblclick', 'ondevicemotion',
+	'ondeviceorientation', 'ondeviceorientationabsolute', 'ondrag', 'ondragend', 'ondragenter', 'ondragleave', 'ondragover', 'ondragstart',
+	'ondrop', 'ondurationchange', 'onemptied', 'onended', 'onerror', 'onfocus', 'onformdata', 'ongamepadconnected', 'ongamepaddisconnected',
+	'ongotpointercapture', 'onhashchange', 'oninput', 'oninvalid', 'onkeydown', 'onkeypress', 'onkeyup', 'onlanguagechange', 'onload',
+	'onloadeddata', 'onloadedmetadata', 'onloadstart', 'onlostpointercapture', 'onmessage', 'onmessageerror', 'onmousedown', 'onmouseenter',
+	'onmouseleave', 'onmousemove', 'onmouseout', 'onmouseover', 'onmouseup', 'onmousewheel', 'onoffline', 'ononline', 'onpagehide',
+	'onpagereveal', 'onpageshow', 'onpageswap', 'onpause', 'onplay', 'onplaying', 'onpointercancel', 'onpointerdown', 'onpointerenter',
+	'onpointerleave', 'onpointermove', 'onpointerout', 'onpointerover', 'onpointerrawupdate', 'onpointerup', 'onpopstate', 'onprogress',
+	'onratechange', 'onrejectionhandled', 'onreset', 'onresize', 'onscroll', 'onscrollend', 'onscrollsnapchange', 'onscrollsnapchanging',
+	'onsearch', 'onsecuritypolicyviolation', 'onseeked', 'onseeking', 'onselect', 'onselectionchange', 'onselectstart', 'onslotchange',
+	'onstalled', 'onstorage', 'onsubmit', 'onsuspend', 'ontimeupdate', 'ontoggle', 'ontransitioncancel', 'ontransitionend', 'ontransitionrun',
+	'ontransitionstart', 'onunhandledrejection', 'onunload', 'onvolumechange', 'onwaiting', 'onwebkitanimationend',
+	'onwebkitanimationiteration', 'onwebkitanimationstart', 'onwebkittransitionend', 'onwheel', 'open', 'opener', 'origin',
+	'originAgentCluster', 'outerHeight', 'outerWidth', 'pageXOffset', 'pageYOffset', 'parent', 'parseFloat', 'parseInt', 'performance',
+	'personalbar', 'postMessage', 'print', 'prompt', 'queueMicrotask', 'releaseEvents', 'reportError', 'requestAnimationFrame',
+	'requestIdleCallback', 'resizeBy', 'resizeTo', 'screen', 'screenLeft', 'screenTop', 'screenX', 'screenY', 'scroll', 'scrollBy', 'scrollTo',
+	'scrollX', 'scrollY', 'scrollbars', 'self', 'sessionStorage', 'setInterval', 'setTimeout', 'status', 'statusbar', 'stop', 'structuredClone',
+	'styleMedia', 'toolbar', 'top', 'undefined', 'unescape', 'visualViewport', 'webkitCancelAnimationFrame', 'webkitRequestAnimationFrame',
+	'window',
+]) log(k, desc(k));
+const on = p => Object.getOwnPropertyNames(p).filter(k => k.startsWith('on')).sort().join(',');
+log('handlers', 'HTMLElement', on(HTMLElement.prototype));
+log('handlers', 'SVGElement', on(SVGElement.prototype));
+log('handlers', 'Document', on(Document.prototype));
+log('handlers', 'HTMLBodyElement', on(HTMLBodyElement.prototype));
+log('handlers', 'EventTarget', on(EventTarget.prototype));
+log('values', status, origin === location.origin, originAgentCluster, crossOriginIsolated, credentialless, offscreenBuffering, closed, length, String(window.event), clientInformation === navigator);
+log('bars', ['locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar'].map(k => ts(window[k]) + ' ' + window[k].visible + ' ' + (window[k] === window[k])).join(', '));
+log('external', ts(external), Object.getOwnPropertyNames(Object.getPrototypeOf(external)).join(','), external.IsSearchProviderInstalled(), external.AddSearchProvider(), t(() => new External()));
+log('styleMedia', ts(styleMedia), styleMedia.type, styleMedia.matchMedium('screen'), styleMedia.matchMedium('print'), styleMedia.matchMedium(), Object.getOwnPropertyNames(Object.getPrototypeOf(styleMedia)).join(','), typeof StyleMedia);
+log('visualViewport', ts(visualViewport), visualViewport.offsetLeft, visualViewport.offsetTop, visualViewport.pageLeft, visualViewport.pageTop, visualViewport.scale,
+	visualViewport.width === document.documentElement.clientWidth, visualViewport.height === document.documentElement.clientHeight,
+	Object.getOwnPropertyNames(VisualViewport.prototype).sort().join(','), Object.getPrototypeOf(VisualViewport.prototype) === EventTarget.prototype, t(() => new VisualViewport()));
+log('operations', ['moveTo', 'moveBy', 'resizeTo', 'resizeBy'].map(k => t(() => window[k](1))).join(' | '));
+log('operations', ['close', 'stop', 'print'].map(k => typeof window[k] + '/' + window[k].length).join(' '), String(captureEvents()), String(releaseEvents()), webkitRequestAnimationFrame(() => {}) > 0, String(webkitCancelAnimationFrame(0)));
+log('find', find(''), find('NEEDLE'), find('NEEDLE', true), find('haystack', false, true), String(getSelection()), find('absent'));
+log('open', open('', '_self') === window, open('about:blank', 'x'), typeof open);
+log('NodeFilter', typeof NodeFilter, 'prototype' in NodeFilter, NodeFilter.length, NodeFilter.name, NodeFilter.SHOW_ELEMENT, NodeFilter.FILTER_SKIP, Object.keys(NodeFilter).length, t(() => NodeFilter()));
+log('alert', alert.length, confirm.length, prompt.length, setTimeout.length, setInterval.length, clearTimeout.name, clearInterval.name, clearTimeout.length, cancelIdleCallback.name, scrollTo.length, fetch.length);
+const b = document.body, f = () => {};
+b.onresize = f;
+log('body', window.onresize === f, b.onresize === f, window.focused, typeof b.onfocus, b.onfocus === window.onfocus, b.onclick === null, 'onresize' in HTMLElement.prototype);
+window.onfocus = null;
+log('body', b.onfocus, b.getAttribute('onfocus'));
+document.addEventListener('click', e => log('event', window.event === e, e.type));
+const host = document.createElement('div'), sr = host.attachShadow({ mode: 'open' }), inner = document.createElement('span');
+sr.append(inner);
+b.append(host);
+inner.addEventListener('click', e => log('event in shadow', String(window.event)));
+host.addEventListener('click', e => log('event at host', window.event === e));
+b.click();
+inner.click();
+log('event after', String(window.event));
+for (const k of ['self', 'innerWidth', 'name', 'status', 'origin', 'visualViewport', 'external', 'devicePixelRatio']) {
+	window[k] = 7;
+	log('set', k, window[k], desc(k));
+}
+log('set', 'document', t(() => { 'use strict'; window.document = 7; }), t(() => delete window.top), t(() => { 'use strict'; delete window.window; }), typeof document);
+const text = out.join('\n');
+console.log(text);
+const pre = document.createElement('pre');
+pre.id = 'out';
+pre.textContent = text;
+document.body.append(pre);
+</script>

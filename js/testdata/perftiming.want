@@ -1,0 +1,33 @@
+navigationStart=true,true,number
+unloadEventStart!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'unloadEventStart' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+redirectStart!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'redirectStart' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+fetchStart=true,true,number
+domainLookupStart=true,true,number
+connectStart=true,true,number
+secureConnectionStart!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'secureConnectionStart' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+requestStart=true,true,number
+responseStart=true,true,number
+responseEnd=true,true,number
+domLoading=true,true,number
+domInteractive!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'domInteractive' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+domContentLoadedEventStart!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'domContentLoadedEventStart' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+domComplete!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'domComplete' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+loadEventStart!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'loadEventStart' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+loadEventEnd!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'loadEventEnd' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+workerStart!SyntaxError:Failed to execute 'measure' on 'Performance': The mark 'workerStart' does not exist.
+toJSON!SyntaxError:Failed to execute 'measure' on 'Performance': The mark 'toJSON' does not exist.
+navZero=0
+endNav=true
+objNav=true,true,number
+markNav!SyntaxError:Failed to execute 'mark' on 'Performance': 'navigationStart' is part of the PerformanceTiming interface, and cannot be used as a mark name.
+markFetch!SyntaxError:Failed to execute 'mark' on 'Performance': 'fetchStart' is part of the PerformanceTiming interface, and cannot be used as a mark name.
+markToJSON=toJSON
+markWorker=workerStart
+ctor!SyntaxError:Failed to construct 'PerformanceMark': 'navigationStart' is part of the PerformanceTiming interface, and cannot be used as a mark name.
+ctorLoading!SyntaxError:Failed to construct 'PerformanceMark': 'domLoading' is part of the PerformanceTiming interface, and cannot be used as a mark name.
+startTimeVal=true
+keys=connectStart,secureConnectionStart,unloadEventEnd,domainLookupStart,domainLookupEnd,responseStart,connectEnd,responseEnd,requestStart,domLoading,redirectStart,loadEventEnd,domComplete,navigationStart,loadEventStart,domContentLoadedEventEnd,unloadEventStart,redirectEnd,domInteractive,fetchStart,domContentLoadedEventStart
+zeroNow=secureConnectionStart,unloadEventEnd,redirectStart,loadEventEnd,domComplete,loadEventStart,domContentLoadedEventEnd,unloadEventStart,redirectEnd,domInteractive,domContentLoadedEventStart
+afterLoadEnd=true,true,number
+afterUnload!InvalidAccessError:Failed to execute 'measure' on 'Performance': 'unloadEventStart' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.
+zeroAfter=secureConnectionStart,unloadEventEnd,redirectStart,unloadEventStart,redirectEnd

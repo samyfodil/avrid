@@ -1,0 +1,27 @@
+static: lib pkg-a scoped:lib2 exact:lib3 target target pkg-b
+classic lib
+"lib": lib
+"nope": TypeError
+"blocked": TypeError
+"bad": TypeError
+"pkg/b.js": pkg-b
+"pkg/../../escape.js": TypeError
+"pkg/%2E%2E/%2E%2E/escape.js": TypeError
+"trail/x.js": TypeError
+"late": late
+"./importmap/rel.js": target
+"pkg": TypeError
+"": TypeError
+"extra": TypeError
+resolve lib: http://127.0.0.1:48777/importmap/lib.js
+resolve pkg/c.js: http://127.0.0.1:48777/importmap/pkg/c.js
+resolve ./x.js: http://127.0.0.1:48777/x.js
+resolve nope: TypeError: Failed to resolve module specifier nope: Relative references must start with either "/", "./", or "../".
+resolve blocked: TypeError: Failed to resolve module specifier blocked: Import Map: "blocked" matches with "blocked" but is blocked by a null value
+resolve https://example.com/y.js: https://example.com/y.js
+resolve late: http://127.0.0.1:48777/importmap/late.js
+resolve https://cdn.test/q.js: http://127.0.0.1:48777/importmap/pkg/q.js
+supports: true,true,true,true,false
+after: http://127.0.0.1:48777/importmap/lib.js http://127.0.0.1:48777/importmap/fresh.js http://127.0.0.1:48777/importmap/pkg/zz.js http://127.0.0.1:48777/importmap/fresh.js http://127.0.0.1:48777/importmap/pkg/c.js fresh
+errors: Uncaught SyntaxError: Failed to parse import map: invalid JSON | Uncaught TypeError: Failed to parse import map: "imports" top-level key must be a JSON object. | Uncaught TypeError: Failed to parse import map: not an object | src error error
+meta: http://127.0.0.1:48777/importmap.html function 1 resolve

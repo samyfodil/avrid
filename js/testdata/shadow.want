@@ -1,0 +1,10 @@
+true true open true true 11 #document-fragment
+2 4 span true 
+b I 1 1
+true true true  false
+root:in host:h doc:h:7 root:in root:sp host:sp doc:sp:8
+NotSupportedError
+NotSupportedError
+TypeError
+ closed true false false
+true <b>x</b>

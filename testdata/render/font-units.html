@@ -1,0 +1,30 @@
+<!doctype html>
+<style>
+html { line-height: 19px; font-size: 15px }
+body { margin: 8px }
+div { background: green; height: 5px; margin: 2px }
+.rtl { width: 20px; padding: 5px; font-size: 40px; overflow: hidden; direction: rtl; background: none; height: auto }
+</style>
+<div style="width: 10lh; line-height: 1.7"></div>
+<div style="width: 10lh"></div>
+<div style="width: 10lh; line-height: 2em; font-size: 13px"></div>
+<div style="font-size: 13px; width: 10lh; line-height: 150%"></div>
+<div style="line-height: normal; width: 10lh"></div>
+<div style="line-height: normal; width: 10lh; font-family: monospace"></div>
+<div style="width: 10rlh"></div>
+<div style="width: 10rex"></div>
+<div style="width: 10rch"></div>
+<div style="width: 10rcap"></div>
+<div style="width: 10ric"></div>
+<div style="width: 10ic"></div>
+<div style="line-height: 1.3; background: none; height: auto"><div style="line-height: 2lh; width: 10lh"></div></div>
+<div style="font-size: 2lh; width: 10lh; line-height: 1"></div>
+<div style="font: 20px/1.5 serif; width: 10lh"></div>
+<div style="font: 20px serif; width: 10lh"></div>
+<math><mspace width="13lh" height="8px" style="line-height: 15px; background: blue"/></math>
+<math><mspace width="11rlh" height="8px" style="background: blue"/></math>
+<div class="rtl"><math display="block" style="width: min-content"><mn>text</mn></math></div>
+<div class="rtl"><math display="block" style="width: fit-content"><mn>12</mn><mo>+</mo><mi>x</mi></math></div>
+<div style="width: 300px; background: none; height: auto"><math display="block" style="width: max-content; background: #cfc"><mn>text</mn><mo>+</mo><mi>x</mi></math></div>
+<style>.fl::first-line, .fl::first-letter { background: red }</style>
+<p><math><mtext class="fl">Hello, World!</mtext></math></p>

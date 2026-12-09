@@ -1,0 +1,31 @@
+<!-- What Chrome logs is nodelist.want. -->
+<body><form id=f name=fn></form><p class=a id=p1>x</p><p class=a name=n2>y</p><img><a href=#>l</a>
+<select><option>1<option>2</select><script>
+const out = [];
+const show = (k, l) => out.push([k, Object.prototype.toString.call(l), l instanceof NodeList, l instanceof HTMLCollection,
+	l.length, l.item(0)?.localName ?? null, l.item(99)].join(' '));
+show('childNodes', document.body.childNodes);
+show('qsa', document.querySelectorAll('p'));
+show('children', document.body.children);
+show('byTag', document.getElementsByTagName('p'));
+show('byTagAll', document.getElementsByTagName('*'));
+show('byClass', document.getElementsByClassName('a'));
+show('byClassNone', document.getElementsByClassName(' '));
+show('forms', document.forms);
+show('images', document.images);
+show('links', document.links);
+show('scripts', document.scripts);
+show('options', document.querySelector('select').options);
+show('byName', document.getElementsByName('n2'));
+const c = document.body.children;
+out.push(c.namedItem('p1')?.textContent, c.namedItem('n2')?.textContent, c.namedItem('fn')?.id, c.namedItem('zz'), c.namedItem(''));
+for (const k of ['NodeList', 'HTMLCollection']) {
+	try {
+		new window[k]();
+		out.push(k + ' constructed');
+	} catch (e) {
+		out.push(k + ' ' + e.name);
+	}
+}
+out.push([...document.querySelectorAll('p')].length, Array.from(document.body.children).length);
+console.log(out.join('\n'));</script>

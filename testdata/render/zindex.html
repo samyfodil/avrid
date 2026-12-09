@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<title>Stacking</title>
+<body>
+<div style="position: relative; height: 120px; background: #eee">
+<div style="position: absolute; left: 10px; top: 10px; width: 100px; height: 60px; background: #f66; z-index: 3">z 3</div>
+<div style="position: absolute; left: 50px; top: 30px; width: 100px; height: 60px; background: #6f6; z-index: 1">z 1</div>
+<div style="position: absolute; left: 90px; top: 50px; width: 100px; height: 60px; background: #66f; z-index: 2">z 2</div>
+<div style="position: absolute; left: 220px; top: 10px; width: 80px; height: 80px; background: #fc6">auto</div>
+<div style="position: absolute; left: 260px; top: 40px; width: 80px; height: 60px; background: #c6f">later auto paints on top</div>
+</div>
+<div style="height: 80px; margin-top: 10px; background: #dde">
+<div style="position: relative; z-index: -1; top: 20px; left: 20px; width: 150px; height: 50px; background: #f99">z -1 under the block background</div>
+<div style="width: 200px; margin-left: 60px; background: #9f9">in-flow block</div>
+</div>
+<div style="position: relative; z-index: 0; height: 80px; margin-top: 10px; background: #dde">
+<div style="position: relative; z-index: -1; top: 20px; left: 20px; width: 150px; height: 50px; background: #f99">z -1 inside a stacking context: above its background</div>
+</div>
+<div style="margin-top: 10px; height: 70px; position: relative">
+<div style="float: left; width: 120px; height: 60px; background: #9cf">float</div>
+<div style="margin-left: 40px; margin-right: 300px; height: 40px; background: #fe9">block background under the float</div>
+<div style="position: absolute; left: 80px; top: 20px; width: 120px; height: 40px; background: rgba(255, 0, 0, 0.5)">positioned over both</div>
+</div>
+<div style="position: relative; height: 90px; margin-top: 10px">
+<div style="position: absolute; z-index: 1; left: 0; top: 0; width: 200px; height: 80px; background: #ccc">
+<div style="position: absolute; z-index: 100; left: 150px; top: 10px; width: 80px; height: 30px; background: #f90">z 100 in z 1</div>
+</div>
+<div style="position: absolute; z-index: 2; left: 100px; top: 30px; width: 200px; height: 50px; background: #39f">z 2 covers the z 100 child</div>
+</div>
+</body>

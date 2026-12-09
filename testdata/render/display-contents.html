@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<title>display: contents</title>
+<style>
+body { font: 16px sans-serif; margin: 8px }
+.c { display: contents; border: 5px solid red; background: pink; padding: 10px; margin: 20px; color: blue }
+.flex { display: flex; gap: 6px; background: #eee; margin-bottom: 6px }
+.flex > *, .flex .c > * { background: #9cf; padding: 4px }
+.grid { display: grid; grid-template-columns: repeat(3, 60px); gap: 4px; background: #efe; margin-bottom: 6px }
+.grid span { background: #fc9 }
+.b::before { content: "B:"; color: green } .b::after { content: ":A"; color: purple }
+ol .c li { color: teal }
+</style>
+<div class=flex><div>one</div><div class=c><div>two</div><div>three</div>loose text</div><div>four</div></div>
+<div class=grid><span>a</span><div class=c><span>b</span><span>c</span><span>d</span></div><span>e</span></div>
+<p>Text <span class="c b">inside contents</span> continues.</p>
+<div class=c><p>block in contents</p></div>
+<ol><li>first</li><div class=c><li>second</li><li>third</li></div><li>fourth</li></ol>
+<img class=c src=x alt=hidden style="width:50px;height:20px"> <input class=c value=hidden>
+<section style="display:contents"><h4 style="margin:4px 0">heading through section</h4></section>

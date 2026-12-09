@@ -1,0 +1,58 @@
+<!doctype html><head>
+<script>window.errors = []; window.onerror = m => { errors.push(m); return true; };</script>
+<script type="importmap">
+{"imports": {
+	"lib": "./importmap/lib.js",
+	"pkg/": "./importmap/pkg/",
+	"http://127.0.0.1:48777/importmap/remapped.js": "./importmap/target.js",
+	"./importmap/rel.js": "./importmap/target.js",
+	"blocked": null,
+	"bad": 5,
+	"trail/": "./importmap/notrail",
+	"/abs.js": "./importmap/target.js",
+	"": "./importmap/lib.js",
+	"https://cdn.test/": "./importmap/pkg/"
+},
+"scopes": {
+	"./importmap/scoped/": {"lib": "./importmap/lib2.js"},
+	"./importmap/exact.js": {"lib": "./importmap/lib3.js"}
+}}
+</script>
+<script type="importmap" src="x.json" onerror="errors.push('src error ' + event.type)"></script>
+<script type="importmap">{ not json</script>
+<script type="importmap">{"imports": []}</script>
+<script type="importmap">[]</script>
+<script type="importmap">{"imports": {"lib": "./importmap/other.js", "late": "./importmap/late.js"}, "scopes": {"./importmap/scoped/": {"lib": "./importmap/other.js", "extra": "./importmap/fresh.js"}}}</script>
+<script>
+window.classic = import('lib').then(m => 'classic ' + m.default, e => `classic ${e.name}: ${e.message}`);
+</script>
+<script type="module">
+import lib from 'lib';
+import a from 'pkg/a.js';
+import scoped from './importmap/scoped/s.js';
+import exact from './importmap/exact.js';
+import rem from './importmap/remapped.js';
+import abs from '/abs.js';
+import cdn from 'https://cdn.test/b.js';
+const out = [];
+out.push(`static: ${lib} ${a} ${scoped} ${exact} ${rem} ${abs} ${cdn}`);
+out.push(await window.classic);
+const t = async s => { try { const m = await import(s); return m.default; } catch (e) { return e.name; } };
+for (const s of ['lib', 'nope', 'blocked', 'bad', 'pkg/b.js', 'pkg/../../escape.js', 'pkg/%2E%2E/%2E%2E/escape.js', 'trail/x.js', 'late', './importmap/rel.js', 'pkg', '', 'extra'])
+	out.push(`${JSON.stringify(s)}: ${await t(s)}`);
+const r = s => { try { return import.meta.resolve(s); } catch (e) { return `${e.name}: ${e.message}`; } };
+for (const s of ['lib', 'pkg/c.js', './x.js', 'nope', 'blocked', 'https://example.com/y.js', 'late', 'https://cdn.test/q.js'])
+	out.push(`resolve ${s}: ${r(s)}`);
+out.push(`supports: ${['importmap', 'module', 'classic', 'speculationrules', 'other'].map(x => HTMLScriptElement.supports(x))}`);
+const s2 = document.createElement('script');
+s2.type = 'importmap';
+s2.textContent = JSON.stringify({ imports: { lib: './importmap/other.js', fresh: './importmap/fresh.js', 'pkg/': './importmap/other/', nope: './importmap/fresh.js', 'pkg/c.js': './importmap/fresh.js' } });
+document.head.append(s2);
+out.push(`after: ${r('lib')} ${r('fresh')} ${r('pkg/zz.js')} ${r('nope')} ${r('pkg/c.js')} ${await t('fresh')}`);
+await new Promise(r => setTimeout(r, 100));
+out.push(`errors: ${errors.join(' | ')}`);
+out.push(`meta: ${import.meta.url} ${typeof import.meta.resolve} ${import.meta.resolve.length} ${import.meta.resolve.name}`);
+window.result = out.join('\n');
+document.body.textContent = window.result;
+</script>
+</head><body></body>

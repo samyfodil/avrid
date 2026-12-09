@@ -1,0 +1,24 @@
+tel false
+txt true
+auto true
+ta false
+submit true b
+formdata true true true a=1 t=x t.dir=ltr d=שלום d.dir=rtl b=bv
+formdata micro
+formdata 2
+document formdata 3
+-- script
+submit true null
+formdata true true true a=1 t=x t.dir=ltr d=שלום d.dir=rtl
+formdata 2
+document formdata 3
+requested
+formdata micro
+-- inner
+submit true b
+formdata true true true a=1 t=x t.dir=ltr d=שלום d.dir=rtl b=bv
+InvalidStateError: Failed to construct 'FormData': The form is constructing entry list.
+inner requestSubmit done
+formdata 2
+document formdata 3
+formdata micro

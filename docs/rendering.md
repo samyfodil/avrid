@@ -1,0 +1,75 @@
+# Rendering
+
+How the stages of [architecture.md](architecture.md)'s pipeline are built. The package
+documentation of each stage has the details; this page has the decisions that hold across them.
+
+## Parsing
+
+`html` is the HTML standard's parsing algorithm written from the spec: the whole tokenizer state
+machine and tree construction with every insertion mode, foster parenting, the adoption agency,
+templates, foreign content and fragment parsing. Its working state (open elements, active
+formatting elements, token buffers) lives in the scratch arena.
+
+Ordinary markup takes a fast path (`html/fast.go`): while the tokenizer is in the data state and
+the tree builder in body, a cell or between table rows, one loop builds the DOM straight from the
+bytes for the common tags that need no scope search, reconstruction or adoption. Anything else
+falls back to the full algorithm at that token. `TestFastPath` and `FuzzFastPath` check that both
+build the same tree.
+
+## Styles
+
+- `css` tokenizes and parses style sheets into records in page memory: rules, declarations as
+  token ranges, selectors as right-to-left records, layers and conditions. `Finish` buckets the
+  rules by their subject's id, else a class, else an attribute name, else the tag, else universal,
+  so an element is matched only against rules it could meet.
+- `style` walks the tree once. For each element it gathers the rules of its buckets, rejects
+  those whose ancestor ids, classes and tags miss a counting Bloom filter of the current
+  ancestors, matches the rest and cascades them: the user-agent sheet (`style/ua.go`, CSS text
+  from the HTML standard's Rendering section, compiled once per process), presentational
+  attributes, then author rules by layer, specificity, scope proximity and order, `style=""`, and
+  the important declarations in reverse.
+- A computed style is an interned, fixed-size, pointer-free record; properties few elements set
+  sit in a separately interned `Ext` record, so the record the cascade copies and hashes stays
+  small. Siblings with the same name and attributes share a style unless a positional selector
+  matched.
+- Lengths that cannot be resolved until layout (a `calc()` mixing a percentage with a length,
+  `calc-size()`) are kept as small programs that layout runs against the containing block.
+
+## Layout
+
+`layout` turns the styled tree into a display list in the frame arena: positioned rectangles,
+glyph runs, images, borders, clips, effects and layers, in tree order, with the runs to paint in
+paint order (stacking contexts, as CSS 2.1 Appendix E orders them). Each formatting context is its
+own file (`flow.go`, `inline.go`, `float.go`, `flex.go`, `grid.go`, `table.go`, `multicol.go`,
+`position.go`, `math*.go`, `svg*.go`, ...). Layout rounds where Chrome rounds: sizes and line
+heights in the 64ths of a pixel Blink keeps them in, glyph advances as HarfBuzz and Skia give
+them.
+
+## Fonts
+
+- The built-in faces are the fonts Chrome on Linux draws the generic families in (Liberation,
+  DejaVu and Noto), with Noto Sans Arabic and Noto Sans Math, so that text is as wide and lines as
+  tall as Chrome's. Characters a face lacks fall back as Chrome on Linux's fontconfig picks.
+- Web fonts are fetched as Blink fetches them: once text laid out in their family needs them.
+  The process-wide `font.Cache` parses each file once, deduplicated by content, up to 256 faces
+  and 256 MB of font data.
+- The font parser treats every file as hostile: tables are bounds-checked when parsed, outlines
+  capped in size and recursion, and `FuzzParse` keeps it honest.
+- Glyphs are hinted and rasterized as Chrome draws them: TrueType bytecode and the autohinter as
+  Fontations runs them, coverage as Skia accumulates it, and the text gamma Skia applies.
+
+## Images
+
+Decoders in `imgdec` write premultiplied RGBA straight into page memory, with one repeated column
+and row so bilinear sampling never reads past the edge; their working state lives in the scratch
+arena, and the output is rolled back on error. Images over 16384 px a side, or over the pixels
+the page allows, are not decoded, and no panic escapes `Decode`. An SVG image is parsed into a
+document of its own, styled by its own sheets alone, and drawn as vectors at whatever size its box
+ends up (at most 64 per page).
+
+## Paint
+
+`paint` cuts the frame into 32-row bands painted in parallel, every pixel through the `kern`
+kernels. Paths are filled by `scan`, per 256-pixel tile as Chrome rasterizes a layer on the CPU,
+so antialiased edges cover the same pixels. A live page repaints only the bands whose display
+commands changed, and keeps the coverage masks and transformed layers it can reuse between frames.

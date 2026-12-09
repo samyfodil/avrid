@@ -1,0 +1,34 @@
+types: function function 1 readable,writable,constructor
+format gzip: true true | ok
+format deflate: true true | ok
+format deflate-raw: true true | ok
+format brotli: TypeError: Failed to construct 'CompressionStream': Unsupported compression format: 'brotli' | TypeError: Failed to construct 'DecompressionStream': Unsupported compression format: 'brotli'
+format GZIP: TypeError: Failed to construct 'CompressionStream': Unsupported compression format: 'GZIP' | TypeError: Failed to construct 'DecompressionStream': Unsupported compression format: 'GZIP'
+format zstd: TypeError: Failed to construct 'CompressionStream': Unsupported compression format: 'zstd' | TypeError: Failed to construct 'DecompressionStream': Unsupported compression format: 'zstd'
+format : TypeError: Failed to construct 'CompressionStream': Unsupported compression format: '' | TypeError: Failed to construct 'DecompressionStream': Unsupported compression format: ''
+no args: TypeError: Failed to construct 'CompressionStream': 1 argument required, but only 0 present.
+call: TypeError: Failed to construct 'CompressionStream': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+deflate: 789c
+deflate round: hello hello hello hello world
+deflate-raw: 
+deflate-raw round: hello hello hello hello world
+gzip: 1f8b0800000000000003
+gzip round: hello hello hello hello world
+empty deflate: 789c030000000001
+empty gzip: 1f8b080000000000000303000000000000000000
+string chunk: TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+buffer chunk: hello hello hello hello world
+view chunk: hello
+many chunks: hello hello hello hello world
+chrome deflate 21: hello hello hello hello world
+chrome deflate-raw 15: hello hello hello hello world
+chrome deflate 13: hello
+chrome gzip 20: 
+two gzips: TypeError: Failed to execute 'write' on 'WritableStreamDefaultWriter': Junk found after end of compressed data.
+bytewise: hello hello hello hello world
+empty input: TypeError: Compressed input was truncated.
+bad data: TypeError: The compressed data was not valid: incorrect header check.
+truncated: TypeError: Failed to execute 'close' on 'WritableStreamDefaultWriter': Compressed input was truncated.
+junk after: TypeError: Junk found after end of compressed data.
+split: hello hello hello hello world
+big: 100000 true

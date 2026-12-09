@@ -1,0 +1,70 @@
+<!doctype html><meta charset=utf-8>
+<style>.k { color: #111 }</style>
+<body style="margin:0">
+<button id=b style="position:absolute;left:10px;top:10px;width:100px;height:40px">b</button>
+<div class="c" style="position:absolute;left:10px;top:60px;width:100px;height:40px">c</div>
+<span id=s onclick="busy(60); document.body.classList.toggle('k')" style="position:absolute;left:10px;top:110px;width:100px;height:40px">s</span>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.join(' '));
+function busy(ms) { const t = performance.now(); while (performance.now() - t < ms); }
+const frames = [], tasks = [];
+new PerformanceObserver(l => { for (const e of l.getEntries()) frames.push(e); }).observe({ type: 'long-animation-frame', buffered: true });
+new PerformanceObserver(l => { for (const e of l.getEntries()) tasks.push(e); }).observe({ type: 'longtask', buffered: true });
+busy(60);
+</script>
+<script>
+let at = 300;
+const later = f => { setTimeout(f, at); at += 200; };
+later(function timerA() { busy(60); });
+later(() => setTimeout('busy(60)', 0));
+later(() => { const id = setInterval(function iv() { busy(60); clearInterval(id); }, 0); });
+later(() => requestAnimationFrame(function raf() { busy(60); }));
+later(() => requestIdleCallback(function idle() { busy(60); }));
+later(() => { addEventListener('message', function onMsg() { busy(60); }, { once: true }); postMessage('x', '*'); });
+later(() => { const x = new XMLHttpRequest(); x.open('GET', '/slow?ms=10'); x.onload = function xhrLoad() { busy(60); }; x.send(); });
+later(() => fetch('/slow?ms=10').then(function fetched() { busy(60); }));
+later(() => { const c = new MessageChannel(); c.port1.onmessage = function portMsg() { busy(60); }; c.port2.postMessage(1); });
+later(() => { const d = document.createElement('div'); document.body.append(d); new ResizeObserver(function ro() { busy(60); }).observe(d); });
+later(() => { const d = document.createElement('div'); document.body.append(d); new IntersectionObserver(function io() { busy(60); }).observe(d); });
+later(() => queueMicrotask(function micro() { busy(60); }));
+later(() => { const o = { m() { busy(60); } }; setTimeout(o.m, 0); });
+later(() => setTimeout(busy.bind(null, 60), 0));
+later(() => setTimeout(function short() { busy(10); }, 0));
+later(() => { const s = document.createElement('script'); s.src = '/busy.js'; document.head.append(s); });
+later(() => { window.ready = true; });
+document.getElementById('b').addEventListener('click', function onClick() { busy(60); document.body.classList.toggle('k'); });
+document.querySelector('.c').addEventListener('click', { handleEvent() { busy(60); document.body.classList.toggle('k'); } });
+document.addEventListener('keydown', function onKey(e) {
+	busy(60);
+	if (e.key !== 'b') document.body.classList.toggle('k');
+});
+window.dump = () => {
+	const here = location.href;
+	const short = s => String(s).replace(here, 'page').replace(location.origin, '');
+	const lines = frames.map(e => e.scripts.map(s => [s.invokerType, short(s.invoker), s.sourceFunctionName, short(s.sourceURL), s.sourceCharPosition, s.windowAttribution,
+		s.name, s.entryType, s.window === window, s.executionStart >= s.startTime, s.duration >= 50, s.startTime >= e.startTime, s.forcedStyleAndLayoutDuration, s.pauseDuration].join(' ')).join(' ; ')
+		+ ' | ' + [e.duration >= 50, e.blockingDuration > 0, e.renderStart >= 0, e.styleAndLayoutStart >= 0, e.firstUIEventTimestamp >= 0,
+			tasks.some(t => t.startTime >= e.startTime - 1 && t.startTime + t.duration <= e.startTime + e.duration + 1)].join(' '));
+	for (const l of lines.sort()) log('frame', l);
+	const ui = frames.filter(e => e.firstUIEventTimestamp > 0).map(e => e.scripts.map(s => short(s.invoker)).join()).sort();
+	log('first UI', ui.join(' ; '));
+	log('first UI earlier', frames.filter(e => e.firstUIEventTimestamp > 0 && e.startTime - e.firstUIEventTimestamp > 150).map(e => e.scripts.map(s => short(s.invoker)).join()).sort().join(' ; '));
+	log('rendered', frames.filter(e => e.renderStart > 0 && e.styleAndLayoutStart >= e.renderStart).map(e => e.scripts.map(s => short(s.invoker)).join()).sort().join(' ; '));
+	log('frames', frames.length, performance.getEntriesByType('long-animation-frame').length, performance.getEntries().filter(e => e.entryType === 'long-animation-frame').length,
+		frames.every(e => e.toJSON().scripts.length === e.scripts.length), Object.isFrozen(frames[0].scripts), frames[0].scripts === frames[0].scripts,
+		frames[0].toJSON().scripts[0] === frames[0].scripts[0], frames[0].toJSON().scripts === frames[0].scripts);
+	const t = tasks[0];
+	log('tasks', tasks.length >= frames.length, tasks.every(t => t.name === 'self' && t.duration > 50), performance.getEntriesByType('longtask').length,
+		JSON.stringify(Object.keys(t.toJSON())), JSON.stringify(t.toJSON().attribution), t.attribution[0].constructor.name,
+		t.toJSON().attribution[0] === t.attribution[0], t.attribution === t.attribution, Object.isFrozen(t.attribution));
+	let n = 0, m = 0;
+	new PerformanceObserver(l => { n += l.getEntries().length; }).observe({ type: 'longtask', buffered: true });
+	new PerformanceObserver(l => { m += l.getEntries().length; }).observe({ type: 'long-animation-frame', buffered: true });
+	setTimeout(() => {
+		log('buffered', n === tasks.length, m === frames.length);
+		fetch('/result', { method: 'POST', body: out.join('\n') });
+	}, 100);
+};
+</script>

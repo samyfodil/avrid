@@ -1,0 +1,13 @@
+domain: "127.0.0.1"
+desc: ["function","function",true,true]
+set same: "127.0.0.1"
+set other: SecurityError: Failed to set the 'domain' property on 'Document': 'example.com' is not a suffix of '127.0.0.1'.
+set empty: SecurityError: Failed to set the 'domain' property on 'Document': '' is an empty domain.
+set suffix: SecurityError: Failed to set the 'domain' property on 'Document': '0.0.0.1' is not a suffix of '127.0.0.1'.
+set upper: "127.0.0.1"
+blank frame: "127.0.0.1"
+created: "127.0.0.1"
+parsed: "127.0.0.1"
+xml: "127.0.0.1"
+created set: SecurityError: Failed to set the 'domain' property on 'Document': A browsing context is required to set a domain.
+call other: TypeError: Illegal invocation

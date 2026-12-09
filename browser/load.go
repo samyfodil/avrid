@@ -1,0 +1,514 @@
+package browser
+
+import (
+	"context"
+	"html"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
+)
+
+// maxFetches bounds the resources fetched at once for a page shown.
+const maxFetches = 8
+
+// resources fetches the subresources of a page: while it loads, out of
+// the window's goroutine, when they are asked for; once it is shown, in
+// the background, the page drawing nothing for one until it arrives.
+// Each is fetched for the document that asks for it, the page's own or
+// a frame's.
+type resources struct {
+	fetch   func(string, page.Kind, asker) ([]byte, page.Timing, error)
+	slots   chan struct{}
+	mu      sync.Mutex
+	shown   bool
+	pending map[resKey]bool
+	done    map[resKey]fetched
+	// given are the modules the documents were given, which a module
+	// imported again is not fetched for in the background, and modules
+	// those fetched compiled, for their documents to take.
+	given   map[resKey]bool
+	modules js.Modules
+	arrived chan struct{}
+	// came is signalled as each fetch in the background ends.
+	came sync.Cond
+	// timed is how each resource the documents were given was fetched,
+	// until their pages ask.
+	timed map[resKey]page.Timing
+}
+
+// asker is the document a subresource is fetched for: the URL its
+// Referrer comes from and its isolation; the zero asker is the page's
+// own document.
+type asker struct {
+	url string
+	iso js.Isolation
+}
+
+type resKey struct {
+	a asker
+	u string
+}
+
+type fetched struct {
+	b   []byte
+	t   page.Timing
+	err error
+}
+
+func newResources(fetch func(string, page.Kind, asker) ([]byte, page.Timing, error)) *resources {
+	r := &resources{slots: make(chan struct{}, maxFetches), pending: map[resKey]bool{},
+		done: map[resKey]fetched{}, given: map[resKey]bool{}, arrived: make(chan struct{}, 1), timed: map[resKey]page.Timing{}}
+	r.came.L = &r.mu
+	r.fetch = func(u string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
+		b, t, err := fetch(u, kind, a)
+		switch {
+		case err != nil:
+		case kind == page.KindStyle:
+			preloadSheet(b, u, r, a)
+		case kind == page.KindModule:
+			go preloadModule(b, u, r, a)
+		}
+		return b, t, err
+	}
+	return r
+}
+
+// get is the page's Options.Resources.
+func (r *resources) get(u string, kind page.Kind) ([]byte, error) { return r.load(asker{}, u, kind) }
+
+// loader is the Options.Resources of the page of a frame's document, a.
+func (r *resources) loader(a asker) func(string, page.Kind) ([]byte, error) {
+	return func(u string, kind page.Kind) ([]byte, error) { return r.load(a, u, kind) }
+}
+
+// timing is the Options.Timing of the page of a's document.
+func (r *resources) timing(a asker) func(string) (page.Timing, bool) {
+	return func(u string) (page.Timing, bool) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		k := resKey{a, u}
+		t, ok := r.timed[k]
+		delete(r.timed, k)
+		return t, ok && !t.Start.IsZero()
+	}
+}
+
+// give is what fetching k came to, which its document takes, noting how
+// it was fetched for its page to ask.
+func (r *resources) give(k resKey, f fetched) ([]byte, error) {
+	if !f.t.Start.IsZero() {
+		k.u = strings.Clone(k.u)
+		r.timed[k] = f.t
+	}
+	return f.b, f.err
+}
+
+// load fetches u for a. Before the page is shown it waits for what it
+// asks for, but for images, which it never waits for, as Chrome paints a
+// page first without them.
+func (r *resources) load(a asker, u string, kind page.Kind) ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := resKey{a, u}
+	if kind == page.KindModule {
+		r.given[k] = true
+	}
+	if !r.shown && kind != page.KindImage {
+		for r.pending[k] {
+			r.came.Wait()
+		}
+		if f, ok := r.done[k]; ok {
+			delete(r.done, k)
+			return r.give(k, f)
+		}
+		r.mu.Unlock()
+		b, t, err := r.fetch(u, kind, a)
+		r.mu.Lock()
+		return r.give(k, fetched{b, t, err})
+	}
+	if f, ok := r.done[k]; ok {
+		// The page keeps what it is given.
+		delete(r.done, k)
+		return r.give(k, f)
+	}
+	if !r.pending[k] {
+		k.u = strings.Clone(u)
+		r.pending[k] = true
+		go r.background(k, kind)
+	}
+	return nil, page.ErrPending
+}
+
+func (r *resources) background(k resKey, kind page.Kind) {
+	r.slots <- struct{}{}
+	b, t, err := r.fetch(k.u, kind, k.a)
+	<-r.slots
+	r.mu.Lock()
+	delete(r.pending, k)
+	r.done[k] = fetched{b, t, err}
+	r.came.Broadcast()
+	r.mu.Unlock()
+	select {
+	case r.arrived <- struct{}{}:
+	default:
+	}
+}
+
+// prefetch fetches u for a in the background for load, unless it is on
+// its way.
+func (r *resources) prefetch(a asker, u string, kind page.Kind) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := resKey{a, u}
+	if _, ok := r.done[k]; ok || r.pending[k] || r.given[k] {
+		return
+	}
+	r.pending[k] = true
+	go r.background(k, kind)
+}
+
+// show has the resources asked for from now on fetched in the background.
+func (r *resources) show() {
+	r.mu.Lock()
+	r.shown = true
+	r.mu.Unlock()
+}
+
+// loading is a page being opened out of the window's goroutine.
+type loading struct {
+	url  string
+	res  *resources
+	done chan loaded
+	mu   sync.Mutex
+	// gone is set once the load is no longer wanted; shown once its page
+	// is the browser's, before which navigations its scripts ask for wait
+	// in navs, and the URL they give it without loading another document
+	// in at.
+	gone, shown bool
+	navs        []navigation
+	at          string
+	// pushed is set if the URL in at is a new entry of the session
+	// history, after which none are left forward.
+	pushed bool
+}
+
+type loaded struct {
+	rt  *js.Runtime
+	err error
+}
+
+// posted is what a form that posts sends: its body, of content type typ.
+type posted struct {
+	typ  string
+	body []byte
+}
+
+// navigation is where the user, or a page's link, script or form, sends
+// the browser: a page asked for while the user had activated the page that
+// asks for it, if user; how it takes its place in the session history,
+// the entry it loads as, whose key and id it keeps if it has them, and the
+// one it came from.
+type navigation struct {
+	url         string
+	post        *posted
+	user        bool
+	how         js.Handling
+	entry, came js.Entry
+}
+
+// start goes where to says, for the page at from if not empty, in the
+// background; poll hands the page over.
+func (b *Browser) start(to navigation, from string) {
+	u, post := to.url, to.post
+	if l := b.loading; l != nil {
+		l.mu.Lock()
+		l.gone = true
+		l.mu.Unlock()
+	}
+	began := time.Now()
+	sub := func(s string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
+		r := &Request{URL: s, Kind: kind, Referrer: u, Timing: new(page.Timing)}
+		if a.url != "" {
+			r.Referrer, r.Isolation = a.url, a.iso
+		}
+		if kind == page.KindDocument {
+			r.Dest = "iframe"
+		}
+		body, err := b.fetch(r)
+		return body, *r.Timing, err
+	}
+	// rt is the page's runtime once it is parsed, whose user activation
+	// the navigations it asks for carry.
+	var rt *js.Runtime
+	l := &loading{url: u, res: newResources(sub), done: make(chan loaded, 1)}
+	b.loading = l
+	vh := b.viewHeight()
+	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Timing: l.res.timing(asker{}),
+		MaxMemory: b.opt.MaxMemory, CJKFonts: b.opt.CJKFonts, Dark: b.opt.Dark, Screen: b.screen()}
+	send := func(to navigation) {
+		to.user = rt != nil && rt.Page().UserActive()
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.shown {
+			b.later(func() { b.visitFrom(to, u) })
+		} else {
+			l.navs = append(l.navs, to)
+		}
+	}
+	// shown runs fn on the browser's side once the page is shown, dropping
+	// it if the page is not shown by then, else calls early.
+	shown := func(fn func(), early func()) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if !l.shown {
+			early()
+			return
+		}
+		b.later(func() {
+			if b.rt == rt {
+				fn()
+			}
+		})
+	}
+	opt := js.Options{Console: b.opt.Console, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, UserAgent: b.opt.UserAgent, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
+		Fetch: func(req *js.Request) (*js.Response, error) { return b.scriptFetch(req, u) },
+		Wake: func() {
+			select {
+			case b.wake <- struct{}{}:
+			default:
+			}
+		},
+		FrameResources: func(at string, iso js.Isolation) func(string, page.Kind) ([]byte, error) {
+			return l.res.loader(asker{at, iso})
+		},
+		FrameTiming: func(at string, iso js.Isolation) func(string) (page.Timing, bool) {
+			return l.res.timing(asker{at, iso})
+		},
+		Modules:  &l.res.modules,
+		Navigate: func(to string, how js.Handling) { send(navigation{url: to, how: how}) },
+		Post:     func(to, typ string, body []byte) { send(navigation{url: to, post: &posted{typ, body}}) },
+		URLChanged: func(to string, push bool) {
+			shown(func() {
+				b.url = to
+				if push {
+					b.forward = b.forward[:0]
+				}
+				b.updateBar()
+			}, func() { l.at, l.pushed = to, l.pushed || push })
+		},
+		Traverse: func(delta int) { shown(func() { b.traverse(delta); b.updateBar() }, func() {}) },
+		Fullscreen: func(on bool) {
+			if rt != nil && b.rt == rt {
+				b.setFullscreen(on)
+			}
+		}}
+	if b.net != nil {
+		opt.Socket = b.net.socket
+		opt.Stream = func(ctx context.Context, req *js.Request) (*js.Stream, error) {
+			return b.net.stream(ctx, scriptRequest(req, u))
+		}
+	}
+	after := slices.Clone(b.forward)
+	slices.Reverse(after)
+	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how}
+	if to, err := url.Parse(u); err == nil {
+		opt.Referrer = referrer(from, to)
+	}
+	go func() {
+		req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, User: to.user}
+		if post != nil {
+			req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
+		}
+		var rep Reply
+		req.Reply, req.Timing = &rep, &page.Timing{Start: began}
+		src, err := b.fetch(req)
+		if err != nil {
+			src = errorPage(u, err)
+		} else {
+			// A redirected document is at the URL it came from, which keeps
+			// the fragment asked for if it has none of its own, as in Chrome.
+			if to := landed(u, rep.URL); to != u {
+				u, l.url, popt.BaseURL = to, to, to
+			}
+			preload(src, u, l.res)
+			if !req.Timing.FetchStart.IsZero() {
+				opt.Navigation = req.Timing
+			}
+		}
+		rt, err = js.Parse(src, popt, opt)
+		if err == nil {
+			if b.opt.PickFiles != nil {
+				rt.Page().OnPickFiles(func(in page.Node, accept string, multiple bool) { b.pickFiles(rt, in, accept, multiple) })
+			}
+		}
+		l.mu.Lock()
+		gone := l.gone
+		l.mu.Unlock()
+		if gone && rt != nil {
+			rt.Close()
+			return
+		}
+		l.done <- loaded{rt, err}
+	}()
+}
+
+// poll shows the page loading in the background if it is ready, and the
+// resources of the page shown that arrived. It reports whether it showed
+// a page, which the browser paints before its scripts run again.
+func (b *Browser) poll() bool {
+	if l := b.loading; l != nil {
+		select {
+		case d := <-l.done:
+			b.loading = nil
+			b.commit(l, d)
+			return d.err == nil
+		default:
+		}
+	}
+	if r := b.res; r != nil {
+		select {
+		case <-r.arrived:
+			b.rt.Page().Refresh()
+		default:
+		}
+	}
+	return false
+}
+
+// commit makes the page l loaded the one shown.
+func (b *Browser) commit(l *loading, d loaded) {
+	if d.err != nil {
+		if b.opt.Console != nil {
+			b.opt.Console("error", d.err.Error())
+		}
+		return
+	}
+	if b.rt != nil {
+		b.rt.Close()
+	}
+	b.rt, b.res, b.url, b.scroll, b.shown, b.title, b.parsed = d.rt, l.res, l.url, 0, false, "", true
+	b.setFullscreen(false)
+	b.rt.Page().SetViewport(b.w, b.viewHeight())
+	b.rt.Page().SetScreen(b.screen())
+	b.rt.SetHidden(b.hidden)
+	b.syncFocus()
+	l.res.show()
+	l.mu.Lock()
+	l.shown = true
+	navs := l.navs
+	if l.at != "" {
+		b.url = l.at
+	}
+	if l.pushed {
+		b.forward = b.forward[:0]
+	}
+	l.mu.Unlock()
+	for _, to := range navs {
+		b.later(func() { b.visitFrom(to, l.url) })
+	}
+	if !b.bar.addressFocused() {
+		b.bar.setURL(b.url)
+	}
+	if i := strings.IndexByte(l.url, '#'); i >= 0 && i+1 < len(l.url) {
+		b.rt.Frame()
+		b.toFragment(l.url[i+1:])
+	}
+}
+
+// runLoad runs the scripts of the page shown that wait for its parser, and
+// fires its load events, if they have not run, reporting whether they had
+// not.
+func (b *Browser) runLoad() bool {
+	if !b.parsed {
+		return false
+	}
+	b.parsed = false
+	if err := b.rt.Load(); err != nil && b.opt.Console != nil {
+		b.opt.Console("error", err.Error())
+	}
+	return true
+}
+
+// scriptFetch answers the requests of the scripts of the page at from,
+// with the status and headers the server answers with.
+func (b *Browser) scriptFetch(req *js.Request, from string) (*js.Response, error) {
+	var rep Reply
+	r := scriptRequest(req, from)
+	r.Reply, r.Timing = &rep, new(page.Timing)
+	body, err := b.fetch(r)
+	if err != nil {
+		return nil, err
+	}
+	return &js.Response{Status: rep.Status, Header: rep.Header, Body: body, URL: rep.URL, Timing: *r.Timing}, nil
+}
+
+// scriptRequest is the request req, of a script of the page at from.
+func scriptRequest(req *js.Request, from string) *Request {
+	h := http.Header{}
+	for k, vs := range req.Header {
+		if k = http.CanonicalHeaderKey(k); !forbiddenHeader(k) {
+			h[k] = append(h[k], vs...)
+		}
+	}
+	kind := page.KindOther
+	switch {
+	case req.Document:
+		kind = page.KindDocument
+	case req.Dest == "style" && req.Mode == "cors":
+		kind = page.KindCSSModule
+	case req.Dest == "style":
+		kind = page.KindStyle
+	case req.Dest == "json":
+		kind = page.KindJSONModule
+	case req.Dest == "script" && req.Mode == "cors":
+		kind = page.KindModule
+	case req.Dest == "script":
+		kind = page.KindScript
+	}
+	if req.Referrer != "" {
+		from = req.Referrer
+	}
+	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, Header: h, Method: req.Method, Body: req.Body,
+		Credentials: req.Credentials, Isolation: req.Isolation}
+}
+
+// forbiddenHeader reports whether the Fetch standard keeps scripts from
+// setting header k, canonical.
+func forbiddenHeader(k string) bool {
+	switch k {
+	case "Accept-Charset", "Accept-Encoding", "Access-Control-Request-Headers", "Access-Control-Request-Method",
+		"Connection", "Content-Length", "Cookie", "Cookie2", "Date", "Dnt", "Expect", "Host", "Keep-Alive",
+		"Origin", "Referer", "Set-Cookie", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "User-Agent", "Via":
+		return true
+	}
+	return strings.HasPrefix(k, "Proxy-") || strings.HasPrefix(k, "Sec-")
+}
+
+func errorPage(u string, err error) []byte {
+	return []byte(`<!doctype html><title>` + html.EscapeString(u) + `</title>
+<body style="font: 15px sans-serif; color: #3c4043; margin: 48px">
+<h2 style="font-weight: 500">This page cannot be loaded</h2><p>` + html.EscapeString(err.Error()) + `</p>`)
+}
+
+// landed is the URL a document asked for at u came from, at the end of
+// redirects: to, with u's fragment when it has none, or u if to is empty
+// or u less its fragment.
+func landed(u, to string) string {
+	if to == "" {
+		return u
+	}
+	base, frag, _ := strings.Cut(u, "#")
+	if to == base {
+		return u
+	}
+	if frag != "" && !strings.Contains(to, "#") {
+		return to + "#" + frag
+	}
+	return to
+}

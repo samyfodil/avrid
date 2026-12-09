@@ -1,0 +1,1 @@
+[["clickel", "b"], ["wait", 200], ["eval", "log.push('-- script'); f.requestSubmit(); log.push('requested')"], ["wait", 200], ["eval", "log.push('-- inner'); inner = true; f.requestSubmit(document.getElementById('b')); inner = false"], ["wait", 200]]

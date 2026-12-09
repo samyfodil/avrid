@@ -1,0 +1,45 @@
+script none rgb(0, 0, 0) 0
+dcl none rgb(0, 0, 0) 0
+load a rgb(255, 0, 0)
+hash b b rgb(0, 0, 0) 3000
+push d b rgb(0, 0, 0) 3500
+  hashchange  b rgb(0, 0, 0) 200
+  popstate ?x b rgb(0, 0, 0) 200
+back ?x none rgb(0, 0, 0) 100
+  popstate #c none rgb(0, 0, 0) 100
+back #c c rgb(0, 0, 0) 6500
+  popstate #d c rgb(0, 0, 0) 6500
+  hashchange #d d rgb(0, 0, 0) 9500
+back #d d rgb(0, 0, 0) 9500
+  popstate #b d rgb(0, 0, 0) 9500
+  hashchange #b b rgb(0, 0, 0) 3500
+back #b b rgb(0, 0, 0) 3500
+  popstate #a b rgb(0, 0, 0) 3500
+  hashchange #a a rgb(255, 0, 0) 500
+back #a a rgb(255, 0, 0) 500
+  popstate #b a rgb(255, 0, 0) 500
+  hashchange #b b rgb(0, 0, 0) 3500
+forward #b b rgb(0, 0, 0) 3500
+  popstate #a b rgb(0, 0, 0) 10
+  hashchange #a a rgb(255, 0, 0) 500
+manual back #a a rgb(255, 0, 0) 500
+replace c a rgb(255, 0, 0) 500
+  popstate #nothere a rgb(255, 0, 0) 500
+nothere none rgb(0, 0, 0) 500
+  popstate #e none rgb(0, 0, 0) 500
+name e e rgb(0, 0, 0) 12000
+  popstate #%C3%A9 e rgb(0, 0, 0) 12000
+id %C3%A9 rgb(0, 0, 0) 12000
+  popstate #b %C3%A9 rgb(0, 0, 0) 12000
+  popstate  b rgb(0, 0, 0) 3000
+empty none rgb(0, 0, 0) 0 true
+  popstate #b none rgb(0, 0, 0) 0
+  popstate #TOP b rgb(0, 0, 0) 3000
+top none rgb(0, 0, 0) 0
+  hashchange #TOP none rgb(0, 0, 0) 0
+  hashchange #TOP none rgb(0, 0, 0) 0
+  hashchange #TOP none rgb(0, 0, 0) 0
+  hashchange #TOP none rgb(0, 0, 0) 0
+  hashchange #TOP none rgb(0, 0, 0) 0
+  hashchange #TOP none rgb(0, 0, 0) 0
+  hashchange #TOP none rgb(0, 0, 0) 0

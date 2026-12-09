@@ -1,0 +1,18 @@
+statics: abort,any,length,name,prototype,timeout 1 1
+any: true false false
+events: a true, any true r1, b | r1
+pre: true pre
+empty: false
+nested: c,s1,s2
+no args: TypeError: Failed to execute 'any' on 'AbortSignal': 1 argument required, but only 0 present.
+not seq: TypeError: Failed to execute 'any' on 'AbortSignal': The provided value cannot be converted to a sequence.
+bad item: TypeError: Failed to execute 'any' on 'AbortSignal': Failed to convert value to 'AbortSignal'.
+timeout no args: TypeError: Failed to execute 'timeout' on 'AbortSignal': 1 argument required, but only 0 present.
+timeout neg: TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.
+timeout nan: TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.
+timeout inf: TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is infinite and not of type 'unsigned long long'.
+timeout str: false
+timeout: true TimeoutError signal timed out 23 true
+timeout throw: TimeoutError: signal timed out
+timeout0 sync: false
+timeout0 later: true

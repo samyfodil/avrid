@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<title>Percentages and calc()</title>
+<style>
+body { font: 12px sans-serif; margin: 10px }
+.outer { width: 400px; background: #eee; margin-bottom: 8px; position: relative }
+.b { background: #6a9; color: #fff }
+</style>
+<body>
+<div class="outer"><div class="b" style="width: calc(100% - 40px); margin-left: 5%">width: calc(100% - 40px); margin-left: 5%</div></div>
+<div class="outer"><div class="b" style="padding: 2% 10%">padding: 2% 10%</div></div>
+<div class="outer" style="width: 200px"><div style="padding-top: 56.25%; background: #c63"></div></div>
+<div class="outer" style="height: 60px"><div class="b" style="position: absolute; left: calc(50% - 30px); top: calc(10% + 4px); width: 60px; height: calc(50% - 6px)">abs</div></div>
+<div class="outer" style="display: flex; height: 40px"><div class="b" style="width: calc(25% - 10px); margin: 0 2%">a</div><div class="b" style="flex: 1; margin-right: calc(5% + 2px)">b</div></div>
+<div class="outer"><div style="float: left; width: calc(30% + 10px); height: 20px; margin-right: 5%; background: #36c"></div><div style="float: left; width: 40%; height: 20px; background: #939"></div><div style="clear: both"></div></div>
+<div class="outer"><span style="display: inline-block; width: calc(50% - 4px); background: #c33">inline-block half</span><span style="display: inline-block; width: calc(50% - 4px); margin-left: 8px; background: #36c">other half</span></div>
+<div class="outer"><div class="b" style="position: relative; left: calc(10% + 5px); width: max-content">relative left: calc(10% + 5px)</div></div>
+<div class="outer"><div class="b" style="width: min(100%, 300px); margin-left: max(5%, 40px)">min(100%, 300px), margin max(5%, 40px)</div></div>
+<div class="outer" style="width: 200px"><div class="b" style="width: min(100%, 300px); padding-left: clamp(4px, 10%, 30px)">narrow: min, clamp padding</div></div>
+<div class="outer"><div class="b" style="width: calc(min(100% - 2em, 500px) / 2 + 10px)">calc(min(100% - 2em, 500px) / 2 + 10px)</div></div>
+<div style="float: left; background: #fd8; padding: 3px"><canvas width="60" height="30" style="display: block; width: 100%; background: #a6c"></canvas></div>
+<div style="display: flex; margin-left: 80px"><div style="background: #fd8"><canvas width="50" height="20" style="display: block; width: 100%; height: 100%; background: #6ac"></canvas></div></div>
+<table style="width: 1px; border-spacing: 0"><td style="padding: 0"><div style="width: 30px"></div><canvas width="60" height="20" style="display: block; max-width: 100%; background: #ca6"></canvas></td></table>
+</body>

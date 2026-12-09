@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<title>calc-size()</title>
+<style>
+body { margin: 8px; font: 16px/20px sans-serif }
+div { box-sizing: border-box }
+.a { background: #c33; height: calc-size(auto, size + 20px); width: 200px }
+.b { background: #3c3; width: calc-size(auto, size * 0.5); height: 20px }
+.c { float: left; background: #33c; width: calc-size(auto, size + 30px); height: 20px; color: white }
+.d { display: inline-block; background: #cc3; width: calc-size(fit-content, size + 10px); height: 30px; padding: 0 5px }
+.e { position: absolute; left: 300px; top: 10px; background: #3cc; width: calc-size(auto, size + 40px); height: calc-size(auto, min(size, 15px)) }
+.f { min-height: calc-size(auto, size + 25px); background: #c3c; width: 100px }
+.g { display: flex; width: 300px; background: #eee }
+.g > div { min-width: calc-size(auto, size + 20px); width: 0; background: #963; height: 20px; margin-right: 4px }
+.h { width: calc-size(stretch, size - 50px); height: 10px; background: #369; padding: 0 20px }
+.i { height: calc-size(auto, size * 2); background: #693; width: 50px; padding: 5px }
+.j { aspect-ratio: 2; width: 120px; height: calc-size(auto, size + 10px); background: #aaa }
+.k { width: fit-content; background: #fa0 }
+.k > div { width: calc-size(auto, size + 40px); height: 20px }
+</style>
+<div class=a>Some text</div>
+<div class=b></div>
+<div class=c>Float</div><div style="clear:both"></div>
+<div class=d>Inline block</div>
+<div class=e>Abs</div>
+<div class=f></div>
+<div class=g><div>Flex</div><div>item two</div></div>
+<div class=h></div>
+<div class=i>x</div>
+<div class=j></div>
+<div class=k><div>Contribution</div></div>

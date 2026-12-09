@@ -1,0 +1,91 @@
+-- xhr
+xhr readystatechange true
+xhr readystatechange 2
+xhr loadstart true
+xhr loadstart 2
+sent
+xhr readystatechange micro
+xhr loadstart micro
+xhr readystatechange true
+xhr readystatechange micro
+xhr readystatechange 2
+xhr readystatechange true
+xhr readystatechange micro
+xhr readystatechange 2
+xhr readystatechange true
+xhr readystatechange micro
+xhr readystatechange 2
+xhr load true
+xhr load micro
+xhr load 2
+xhr loadend true
+xhr loadend micro
+xhr loadend 2
+-- xhr abort
+xabort readystatechange true
+xabort readystatechange 2
+xabort abort true
+xabort abort 2
+xabort loadend true
+xabort loadend 2
+aborted
+xabort readystatechange micro
+xabort abort micro
+xabort loadend micro
+-- reader
+reader loadstart true
+reader loadstart micro
+reader loadstart 2
+reader load true
+reader load micro
+reader load 2
+reader loadend true
+reader loadend micro
+reader loadend 2
+-- hash
+hash hashchange true
+hash hashchange micro
+hash hashchange 2
+-- popstate
+pop popstate true
+pop popstate micro
+pop popstate 2
+hash hashchange true
+hash hashchange micro
+hash hashchange 2
+-- postMessage
+pm message true
+pm message micro
+pm message 2
+-- port
+port message true
+port message micro
+port message 2
+port message true
+port message micro
+port message 2
+-- broadcast
+bc message true
+bc message micro
+bc message 2
+-- image
+img load true
+img load micro
+img load 2
+-- timeout signal
+tsig abort true
+tsig abort micro
+tsig abort 2
+-- abort
+sig abort true
+sig abort 2
+after abort
+sig abort micro
+-- rejection
+rej unhandledrejection true
+rej unhandledrejection micro
+rej unhandledrejection 2
+-- script
+script load true
+script load micro
+script load 2

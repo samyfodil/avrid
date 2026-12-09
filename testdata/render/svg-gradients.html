@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<title>SVG gradients</title>
+<body style="margin:8px">
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="lg"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+<linearGradient id="lgv" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style="stop-color:gold"/><stop offset="50%" stop-color="orange"/><stop offset="100%" stop-color="purple" stop-opacity=".3"/></linearGradient>
+<linearGradient id="lgu" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="0" spreadMethod="repeat"><stop offset=".5" stop-color="black"/><stop offset=".5" stop-color="white"/></linearGradient>
+<radialGradient id="rg"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="green"/></radialGradient>
+<radialGradient id="rg2" href="#rg" cx="30%" cy="30%" r="70%"/>
+<linearGradient id="lgt" href="#lg" gradientTransform="rotate(45 .5 .5)"/>
+</defs></svg>
+<svg width="100" height="80"><rect x="5" y="5" width="90" height="70" fill="url(#lg)"/></svg>
+<svg width="100" height="80"><rect x="5" y="5" width="90" height="70" rx="15" fill="url(#lgv)" stroke="url(#lg)" stroke-width="5"/></svg>
+<svg width="100" height="80"><rect x="5" y="5" width="90" height="70" fill="url(#lgu)"/></svg>
+<svg width="100" height="80"><circle cx="50" cy="40" r="35" fill="url(#rg)"/></svg>
+<br>
+<svg width="100" height="80"><ellipse cx="50" cy="40" rx="45" ry="30" fill="url(#rg2)"/></svg>
+<svg width="100" height="80"><rect x="5" y="5" width="90" height="70" fill="url(#lgt)"/></svg>
+<svg width="100" height="80"><path d="M10 70 L50 5 L90 70Z" fill="url(#lg)" transform="rotate(20 50 40)"/></svg>
+<svg width="100" height="80"><rect x="5" y="5" width="90" height="70" fill="url(#nope) teal"/><rect x="20" y="20" width="60" height="40" fill="url(#missing)"/></svg>
+</body>

@@ -1,0 +1,133 @@
+package page
+
+import (
+	"weak"
+
+	"github.com/samyfodil/avrid/dom"
+)
+
+// handle holds a node for the Nodes of it: the page moves r when it
+// compacts its document. A node has one handle while Go holds a Node of
+// it, which keeps the node; id is its Handle once asked for.
+type handle struct {
+	r  dom.Ref
+	id uint32
+	// A pointer keeps a handle from the tiny allocator, whose blocks hold
+	// several objects: one weak pointers would not clear while another
+	// lived.
+	_ *byte
+}
+
+// handles are the page's handles, by node and by Handle, held weakly.
+type handles struct {
+	byRef  map[dom.Ref]weak.Pointer[handle]
+	byID   map[uint32]weak.Pointer[handle]
+	last   uint32 // the last Handle given
+	swept  int    // how many byRef held after it was last swept
+	window *handle
+}
+
+// node is the Node of r.
+func (p *Page) node(r dom.Ref) Node {
+	hs := &p.handles
+	switch r {
+	case 0:
+		return Node{}
+	case windowRef:
+		if hs.window == nil {
+			hs.window = &handle{r: windowRef}
+		}
+		return Node{p, hs.window}
+	}
+	if w, ok := hs.byRef[r]; ok {
+		if h := w.Value(); h != nil {
+			return Node{p, h}
+		}
+	}
+	if hs.byRef == nil {
+		hs.byRef = make(map[dom.Ref]weak.Pointer[handle])
+	}
+	if len(hs.byRef) >= 2*hs.swept+64 {
+		for k, w := range hs.byRef {
+			if w.Value() == nil {
+				delete(hs.byRef, k)
+			}
+		}
+		hs.swept = len(hs.byRef)
+	}
+	h := &handle{r: r}
+	hs.byRef[r] = weak.Make(h)
+	return Node{p, h}
+}
+
+// ref is n's node.
+func (n Node) ref() dom.Ref {
+	if n.h == nil {
+		return 0
+	}
+	return n.h.r
+}
+
+// Handle is a number that names n in its page, for a binding to keep in
+// place of n: NodeOf gives n back for it while a Node of it is held. The
+// zero Node's is 0. A Handle is never given again.
+func (n Node) Handle() uint32 {
+	if n.h == nil {
+		return 0
+	}
+	hs := &n.p.handles
+	if n.h.id == 0 {
+		hs.last++
+		n.h.id = hs.last
+		if hs.byID == nil {
+			hs.byID = make(map[uint32]weak.Pointer[handle])
+		}
+		hs.byID[n.h.id] = weak.Make(n.h)
+	}
+	return n.h.id
+}
+
+// NodeOf is the node Handle h names, or the zero Node if no Node of it is
+// held any more.
+func (p *Page) NodeOf(h uint32) Node {
+	w, ok := p.handles.byID[h]
+	if !ok {
+		return Node{}
+	}
+	if k := w.Value(); k != nil {
+		return Node{p, k}
+	}
+	return Node{}
+}
+
+// dead takes out the Handles of the nodes no Node is held of, and returns
+// them.
+func (hs *handles) dead() []uint32 {
+	var out []uint32
+	for id, w := range hs.byID {
+		if w.Value() == nil {
+			delete(hs.byID, id)
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// Flags are six bits a binding keeps on a node, which stay with it, as
+// package js marks the scripts it ran.
+type Flags = dom.Flags
+
+// Flags are n's Flags.
+func (n Node) Flags() Flags {
+	if !n.node() {
+		return 0
+	}
+	return n.p.doc.Flags(n.ref())
+}
+
+// SetFlags sets n's Flags to f.
+func (n Node) SetFlags(f Flags) {
+	if n.node() {
+		n.p.doc.SetFlags(n.ref(), f)
+	}
+}

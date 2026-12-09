@@ -1,0 +1,498 @@
+//go:build linux && (amd64 || arm64)
+
+package window
+
+import (
+	"fmt"
+	"image"
+	"math"
+	"net"
+	"os"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/go-webgpu/goffi/ffi"
+	"github.com/go-webgpu/goffi/types"
+	"golang.org/x/sys/unix"
+)
+
+// TestWayland opens a window on the Wayland compositor, shows an image
+// in it and has the compositor take it. It runs with AVRID_WAYLAND_TEST
+// set, not to open windows on every test run.
+func TestWayland(t *testing.T) {
+	if os.Getenv("AVRID_WAYLAND_TEST") == "" {
+		t.Skip("set AVRID_WAYLAND_TEST to open a window")
+	}
+	w, err := openWayland("avrid window test", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.close()
+	img := image.NewRGBA(image.Rect(0, 0, 64, 80))
+	for y := range 80 {
+		for x := range 64 {
+			o := img.PixOffset(x, y)
+			img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = uint8(4*x), uint8(3*y), 99, 255
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for exposed := false; !exposed; {
+		if time.Now().After(deadline) {
+			t.Fatal("the window was never shown")
+		}
+		for _, e := range w.poll(100*time.Millisecond, nil) {
+			exposed = exposed || e.Kind == Expose
+		}
+	}
+	ww, wh := w.size()
+	if err := w.show(img, image.Pt(0, 20)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	b := w.buffers
+	w.mu.Unlock()
+	if len(b) != 1 {
+		t.Fatalf("%d buffers", len(b))
+	}
+	for _, b := range b {
+		if b.w != ww || b.h != wh {
+			t.Errorf("buffer %dx%d for a %dx%d window", b.w, b.h, ww, wh)
+		}
+		if got, want := [4]byte(b.data[4*(21*ww+33):]), [4]byte{99, uint8(3 * 41), 4 * 33, 0xff}; got != want {
+			t.Errorf("pixel (33, 21): %v, want %v", got, want)
+		}
+	}
+	if err := w.setTitle("avrid window test 2"); err != nil {
+		t.Error(err)
+	}
+	if err := w.roundtrip(); err != nil {
+		t.Error(err)
+	}
+	// Fill the window at the size the compositor gave it, which input
+	// goes to.
+	for _, e := range w.poll(200*time.Millisecond, nil) {
+		if e.Kind == Close {
+			t.Fatal("closed")
+		}
+	}
+	if err := w.show(img, image.Pt(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	testWaylandInput(t, w)
+}
+
+// testWaylandInput moves, clicks and types on w through the virtual
+// pointer and keyboard of wlroots compositors.
+func testWaylandInput(t *testing.T, w *wlWindow) {
+	w.mu.Lock()
+	vpm, vkm := w.globals["zwlr_virtual_pointer_manager_v1"], w.globals["zwp_virtual_keyboard_manager_v1"]
+	w.mu.Unlock()
+	if vpm.name == 0 || vkm.name == 0 {
+		t.Log("the compositor has no virtual pointer or keyboard: not checking input")
+		return
+	}
+	pm, km, ptr, kbd := w.newID(), w.newID(), w.newID(), w.newID()
+	w.send(w.registry, 0, -1, vpm.name, "zwlr_virtual_pointer_manager_v1", uint32(1), pm)
+	w.send(w.registry, 0, -1, vkm.name, "zwp_virtual_keyboard_manager_v1", uint32(1), km)
+	w.send(pm, 0, -1, w.seat, ptr)
+	w.send(km, 0, -1, w.seat, kbd)
+
+	lib, err := ffi.LoadLibrary("libxkbcommon.so.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := func(name string, args int) *cfunc {
+		p, err := ffi.GetSymbol(lib, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := []*types.TypeDescriptor{ptrT, ptrT, i32T}[:args]
+		return newCfunc(p, ptrT, a...)
+	}
+	var keymap, text, names unsafe.Pointer
+	var flags, format int32 = 0, 1
+	fn("xkb_keymap_new_from_names", 3).call(unsafe.Pointer(&keymap), unsafe.Pointer(&xkb.ctx), unsafe.Pointer(&names), unsafe.Pointer(&flags))
+	fn("xkb_keymap_get_as_string", 2).call(unsafe.Pointer(&text), unsafe.Pointer(&keymap), unsafe.Pointer(&format))
+	keymapText := unix.BytePtrToString((*byte)(text))
+	fd, err := unix.MemfdCreate("keymap", unix.MFD_CLOEXEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unix.Write(fd, append([]byte(keymapText), 0))
+	w.send(kbd, 0, fd, uint32(1), uint32(len(keymapText)+1))
+	unix.Close(fd)
+	// The seat gets the devices, and the window takes them.
+	for range 2 {
+		if err := w.roundtrip(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.mu.Lock()
+	hasPointer, hasKeyboard := w.pointer != 0, w.keyboard != 0
+	w.mu.Unlock()
+	if !hasPointer || !hasKeyboard {
+		t.Fatalf("pointer %v, keyboard %v", hasPointer, hasKeyboard)
+	}
+
+	var got []Event
+	collect := func(until func() bool) {
+		deadline := time.Now().Add(2 * time.Second)
+		for !until() && time.Now().Before(deadline) {
+			got = append(got, w.poll(50*time.Millisecond, nil)...)
+		}
+	}
+	last := func(k Kind) (Event, bool) {
+		for i := len(got) - 1; i >= 0; i-- {
+			if got[i].Kind == k {
+				return got[i], true
+			}
+		}
+		return Event{}, false
+	}
+	// Positions in a 4096×4096 extent, which the compositor scales to its
+	// outputs: two of them give the scale and where the window is.
+	moveTo := func(x, y float64) Event {
+		got = got[:0]
+		w.send(ptr, 1, -1, uint32(0), uint32(x), uint32(y), uint32(4096), uint32(4096))
+		w.send(ptr, 4, -1)
+		collect(func() bool { _, ok := last(MouseMove); return ok })
+		// The pointer entering reports where it was before: take where
+		// it moves after.
+		got = append(got, w.poll(100*time.Millisecond, nil)...)
+		e, ok := last(MouseMove)
+		if !ok {
+			t.Fatalf("no pointer motion: %+v", got)
+		}
+		return e
+	}
+	a, b := moveTo(2048, 2048), moveTo(2560, 2560)
+	sx, sy := (b.X-a.X)/512, (b.Y-a.Y)/512
+	if sx <= 0 || sy <= 0 {
+		t.Fatalf("pointer at %v then %v", a, b)
+	}
+	if at := moveTo(2048+(10-a.X)/sx, 2048+(5-a.Y)/sy); math.Abs(at.X-10) > 1 || math.Abs(at.Y-5) > 1 {
+		t.Fatalf("pointer at %v, not (10, 5)", at)
+	}
+	got = got[:0]
+	w.send(ptr, 2, -1, uint32(0), uint32(0x110), uint32(1))
+	w.send(ptr, 4, -1)
+	w.send(ptr, 2, -1, uint32(0), uint32(0x110), uint32(0))
+	w.send(ptr, 4, -1)
+	collect(func() bool { _, ok := last(MouseUp); return ok })
+	down, _ := last(MouseDown)
+	up, _ := last(MouseUp)
+	for _, e := range []Event{down, up} {
+		if e.Button != 0 || math.Abs(e.X-10) > 1 || math.Abs(e.Y-5) > 1 {
+			t.Errorf("button %+v, want the main one at (10, 5)", e)
+		}
+	}
+	if down.Kind != MouseDown || up.Kind != MouseUp {
+		t.Errorf("no click: %+v", got)
+	}
+
+	got = got[:0]
+	// The A key, then Shift held and A again.
+	key := func(code, state uint32) { w.send(kbd, 1, -1, uint32(0), code, state) }
+	key(30, 1)
+	key(30, 0)
+	key(42, 1)
+	w.send(kbd, 2, -1, uint32(1), uint32(0), uint32(0), uint32(0))
+	key(30, 1)
+	key(30, 0)
+	key(42, 0)
+	w.send(kbd, 2, -1, uint32(0), uint32(0), uint32(0), uint32(0))
+	var keys []Event
+	collect(func() bool {
+		keys = keys[:0]
+		for _, e := range got {
+			if e.Kind == KeyDown || e.Kind == KeyUp {
+				keys = append(keys, e)
+			}
+		}
+		return len(keys) >= 6
+	})
+	want := []Event{
+		{Kind: KeyDown, Key: "a", Code: "KeyA"}, {Kind: KeyUp, Key: "a", Code: "KeyA"},
+		{Kind: KeyDown, Key: "Shift", Code: "ShiftLeft", Mods: Mods{Shift: true}},
+		{Kind: KeyDown, Key: "A", Code: "KeyA", Mods: Mods{Shift: true}},
+		{Kind: KeyUp, Key: "A", Code: "KeyA", Mods: Mods{Shift: true}},
+		{Kind: KeyUp, Key: "Shift", Code: "ShiftLeft"},
+	}
+	if len(keys) != len(want) {
+		t.Fatalf("keys %+v, want %+v", keys, want)
+	}
+	for i := range want {
+		if !reflect.DeepEqual(keys[i], want[i]) {
+			t.Errorf("key %d: %+v, want %+v", i, keys[i], want[i])
+		}
+	}
+}
+
+// TestWaylandSuspended has the compositor configure the window suspended
+// and back, which is it hidden and seen again.
+func TestWaylandSuspended(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w := &wlWindow{conn: c.(*net.UnixConn), xdgSurface: 4, toplevel: 5, configured: true, w: 64, h: 48}
+	configure := func(states ...uint32) []Kind {
+		a := le.AppendUint32(le.AppendUint32(le.AppendUint32(nil, 64), 48), uint32(4*len(states)))
+		for _, s := range states {
+			a = le.AppendUint32(a, s)
+		}
+		out, _ := w.event(5, 0, a, nil, nil)
+		out, _ = w.event(4, 0, le.AppendUint32(nil, 1), nil, out)
+		var kinds []Kind
+		for _, e := range out {
+			kinds = append(kinds, e.Kind)
+		}
+		return kinds
+	}
+	for i, c := range []struct {
+		states []uint32
+		want   []Kind
+	}{
+		{[]uint32{4}, nil},
+		{[]uint32{9}, []Kind{Hidden}},
+		{[]uint32{4, 9}, nil},
+		{[]uint32{4}, []Kind{Visible}},
+	} {
+		if got := configure(c.states...); !slices.Equal(got, c.want) {
+			t.Errorf("configure %d, states %v: %v, want %v", i, c.states, got, c.want)
+		}
+	}
+}
+
+// TestWaylandDrop drags files over the window and drops them, the test
+// playing the compositor: it sends the data device's events and writes
+// the uri-list to the pipe the window asks for it on.
+func TestWaylandDrop(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w := &wlWindow{conn: c.(*net.UnixConn), events: make(chan Event, 16), surface: 3}
+	w.dnd.device, w.dnd.version = 9, 3
+	const offer = 0xff000001
+	str := func(b []byte, s string) []byte {
+		b = le.AppendUint32(b, uint32(len(s)+1))
+		b = append(append(b, s...), 0)
+		for len(b)%4 != 0 {
+			b = append(b, 0)
+		}
+		return b
+	}
+	fixed := func(b []byte, v float64) []byte { return le.AppendUint32(b, uint32(int32(v*256))) }
+	ev := func(obj uint32, op uint16, a []byte) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		out, _ := w.event(obj, op, a, nil, nil)
+		for _, e := range out {
+			w.events <- e
+		}
+	}
+	// The window asks for the uri-list with a pipe, after accepting it.
+	var requests []string
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		buf, oob := make([]byte, 512), make([]byte, unix.CmsgSpace(4))
+		for {
+			n, oobn, _, _, err := unix.Recvmsg(fds[1], buf, oob, 0)
+			if err != nil || n == 0 {
+				return
+			}
+			for b := buf[:n]; len(b) >= 8; {
+				size := int(le.Uint32(b[4:]) >> 16)
+				requests = append(requests, fmt.Sprintf("%#x/%d", le.Uint32(b), le.Uint32(b[4:])&0xffff))
+				if le.Uint32(b[4:])&0xffff == 1 && oobn > 0 {
+					msgs, _ := unix.ParseSocketControlMessage(oob[:oobn])
+					pipe, _ := unix.ParseUnixRights(&msgs[0])
+					unix.Write(pipe[0], []byte("file:///tmp/x.png\r\nfile:///home/u/a%20b.txt\r\n"))
+					unix.Close(pipe[0])
+				}
+				if le.Uint32(b[4:])&0xffff == 3 {
+					return
+				}
+				b = b[size:]
+			}
+		}
+	}()
+	ev(9, 0, le.AppendUint32(nil, offer))
+	ev(offer, 0, str(nil, "text/plain"))
+	ev(offer, 0, str(nil, "text/uri-list"))
+	ev(9, 1, le.AppendUint32(fixed(fixed(le.AppendUint32(le.AppendUint32(nil, 7), 3), 10.5), 20), offer))
+	next := func() Event {
+		select {
+		case e := <-w.events:
+			return e
+		case <-time.After(2 * time.Second):
+			t.Fatal("no event")
+		}
+		return Event{}
+	}
+	paths := []string{"/tmp/x.png", "/home/u/a b.txt"}
+	if got, want := next(), (Event{Kind: DragOver, X: 10.5, Y: 20, Paths: paths}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("enter: %+v, want %+v", got, want)
+	}
+	ev(9, 3, fixed(fixed(le.AppendUint32(nil, 0), 30), 40))
+	if got, want := next(), (Event{Kind: DragOver, X: 30, Y: 40, Paths: paths}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("motion: %+v, want %+v", got, want)
+	}
+	ev(9, 4, nil)
+	if got, want := next(), (Event{Kind: Drop, X: 30, Y: 40, Paths: paths}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("drop: %+v, want %+v", got, want)
+	}
+	ev(9, 2, nil)
+	select {
+	case e := <-w.events:
+		t.Errorf("after the drop: %+v", e)
+	case <-served:
+	}
+	// accept, set_actions, receive, finish.
+	if want := []string{"0xff000001/0", "0xff000001/4", "0xff000001/1", "0xff000001/3"}; !slices.Equal(requests, want) {
+		t.Errorf("requests %v, want %v", requests, want)
+	}
+}
+
+// TestWaylandFullscreen checks the requests the window makes to go in and
+// out of fullscreen and the events it reports as the compositor
+// configures it, against a fake compositor on a socketpair.
+func TestWaylandFullscreen(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w := &wlWindow{conn: c.(*net.UnixConn), surface: 3, xdgSurface: 4, toplevel: 5, wmBase: 6, registry: 7, w: 640, h: 480, configured: true}
+	request := func() string {
+		b := make([]byte, 64)
+		n, err := unix.Read(fds[1], b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = b[:n]
+		s := fmt.Sprintf("%d/%d", le.Uint32(b), le.Uint32(b[4:])&0xffff)
+		for b = b[8:]; len(b) >= 4; b = b[4:] {
+			s += fmt.Sprintf(" %d", le.Uint32(b))
+		}
+		return s
+	}
+	configure := func(width, height int, states ...uint32) []Event {
+		a := le.AppendUint32(le.AppendUint32(nil, uint32(width)), uint32(height))
+		a = le.AppendUint32(a, uint32(4*len(states)))
+		for _, s := range states {
+			a = le.AppendUint32(a, s)
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		out, _ := w.event(5, 0, a, nil, nil)
+		out, _ = w.event(4, 0, le.AppendUint32(nil, 99), nil, out)
+		if got := request(); got != "4/4 99" {
+			t.Errorf("ack: %s", got)
+		}
+		return out
+	}
+	check := func(what string, got []Event, want ...Event) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", what, got, want)
+		}
+	}
+	if err := w.setFullscreen(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := request(); got != "5/11 0" {
+		t.Errorf("set_fullscreen: %s", got)
+	}
+	check("fullscreen", configure(1920, 1080, 2, 4), Event{Kind: Resize, Width: 1920, Height: 1080}, Event{Kind: Expose})
+	if err := w.setFullscreen(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.setFullscreen(false); err != nil {
+		t.Fatal(err)
+	}
+	if got := request(); got != "5/12" {
+		t.Errorf("unset_fullscreen: %s", got)
+	}
+	check("windowed", configure(0, 0, 4), Event{Kind: Resize, Width: 640, Height: 480}, Event{Kind: Expose})
+	w.setFullscreen(true)
+	request()
+	check("fullscreen again", configure(1920, 1080, 2), Event{Kind: Resize, Width: 1920, Height: 1080}, Event{Kind: Expose})
+	check("compositor's", configure(0, 0), Event{Kind: Windowed}, Event{Kind: Resize, Width: 640, Height: 480}, Event{Kind: Expose})
+	if w.fullOn {
+		t.Error("still asked fullscreen after the compositor took it out")
+	}
+}
+
+// TestWaylandFullscreenCompositor puts a window in fullscreen and out of
+// it on a real compositor. It runs with AVRID_WAYLAND_TEST set.
+func TestWaylandFullscreenCompositor(t *testing.T) {
+	if os.Getenv("AVRID_WAYLAND_TEST") == "" {
+		t.Skip("set AVRID_WAYLAND_TEST to open a window")
+	}
+	w, err := openWayland("avrid fullscreen test", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.close()
+	img := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	settle := func() (int, int) {
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+			for _, e := range w.poll(100*time.Millisecond, nil) {
+				if e.Kind == Resize || e.Kind == Expose {
+					ww, wh := w.size()
+					img = image.NewRGBA(image.Rect(0, 0, ww, wh))
+					w.show(img, image.Point{})
+				}
+			}
+		}
+		return w.size()
+	}
+	w.show(img, image.Point{})
+	bw, bh := settle()
+	if err := w.setFullscreen(true); err != nil {
+		t.Fatal(err)
+	}
+	fw, fh := settle()
+	if !w.fullShown || fw <= bw && fh <= bh {
+		t.Errorf("fullscreen: shown %v, %dx%d from %dx%d", w.fullShown, fw, fh, bw, bh)
+	}
+	if err := w.setFullscreen(false); err != nil {
+		t.Fatal(err)
+	}
+	if ww, wh := settle(); w.fullShown || ww != bw || wh != bh {
+		t.Errorf("windowed: shown %v, %dx%d, want %dx%d", w.fullShown, ww, wh, bw, bh)
+	}
+	t.Logf("windowed %dx%d, fullscreen %dx%d", bw, bh, fw, fh)
+}

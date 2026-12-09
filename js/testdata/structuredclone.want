@@ -1,0 +1,154 @@
+-- serializable
+blob ["Blob",2,"text/x",null,false]
+blob text héllo
+file ["File","n.txt",3,"text/plain",5,""]
+file text xyz
+blob subclass ["Blob",true,1]
+blob slice ["Blob",2,"a/b"]
+fake blob ["Object","{\"z\":2}"]
+filelist ["FileList",0,false]
+imagedata ["ImageData",2,1,"1,2,3,4,5,6,7,8","Uint8ClampedArray","srgb"]
+domexception ["DOMException","NotFoundError","m",8,true]
+domexception plain ["DOMException","Error","",0]
+domexception custom ["DOMException","Custom","x",0]
+domexception subclass ["DOMException","SyntaxError","s"]
+domexception props [null,""]
+quotaexceeded threw DataCloneError: Failed to execute 'structuredClone' on 'Window': QuotaExceededError object could not be cloned.
+dommatrix 2d ["DOMMatrix",true,"matrix(1, 2, 3, 4, 5, 6)"]
+dommatrix 3d ["DOMMatrix",false,15]
+dommatrix 2d with z ["DOMMatrix",true]
+dommatrixreadonly ["DOMMatrixReadOnly",true,7,8]
+dompoint ["DOMPoint",1,2,3,4]
+dompointreadonly ["DOMPointReadOnly",5,0,0,1]
+domrect ["DOMRect",1,2,3,4]
+domrectreadonly ["DOMRectReadOnly",-1,-2,2,2]
+domquad ["DOMQuad","DOMPoint","1 2 0 1|3 4 5 1|6 0 0 1|0 7 0 2"]
+rect from element ["DOMRect","number"]
+error ["RangeError","x",1]
+identity [true,true,"Blob","DOMPoint"]
+nested ["Map","File","e"]
+array of DOMRect,DOMPoint,DOMException
+imagebitmap ["ImageBitmap",3,2]
+cryptokey ["CryptoKey","secret",true,"HMAC","SHA-256",128,"sign",true,false]
+cryptokey pair ["CryptoKey","private",false,"P-256",true]
+filesystemhandle ["FileSystemDirectoryHandle","FileSystemFileHandle","","clone.txt","file",true,"hi",true]
+-- not serializable
+readable threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A ReadableStream could not be cloned because it was not transferred.
+writable threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A WritableStream could not be cloned because it was not transferred.
+transform threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A TransformStream could not be cloned because it was not transferred.
+port threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A MessagePort could not be cloned because it was not transferred.
+event threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Event object could not be cloned.
+customevent threw DataCloneError: Failed to execute 'structuredClone' on 'Window': CustomEvent object could not be cloned.
+url threw DataCloneError: Failed to execute 'structuredClone' on 'Window': URL object could not be cloned.
+headers threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Headers object could not be cloned.
+request threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Request object could not be cloned.
+response threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Response object could not be cloned.
+formdata threw DataCloneError: Failed to execute 'structuredClone' on 'Window': FormData object could not be cloned.
+abort threw DataCloneError: Failed to execute 'structuredClone' on 'Window': AbortController object could not be cloned.
+signal threw DataCloneError: Failed to execute 'structuredClone' on 'Window': AbortSignal object could not be cloned.
+element threw DataCloneError: Failed to execute 'structuredClone' on 'Window': HTMLBodyElement object could not be cloned.
+div threw DataCloneError: Failed to execute 'structuredClone' on 'Window': HTMLDivElement object could not be cloned.
+text threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Text object could not be cloned.
+document threw DataCloneError: Failed to execute 'structuredClone' on 'Window': HTMLDocument object could not be cloned.
+window threw DataCloneError: Failed to execute 'structuredClone' on 'Window': #<Window> could not be cloned.
+location threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Location object could not be cloned.
+navigator threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Navigator object could not be cloned.
+style threw DataCloneError: Failed to execute 'structuredClone' on 'Window': CSSStyleDeclaration object could not be cloned.
+classlist threw DataCloneError: Failed to execute 'structuredClone' on 'Window': DOMTokenList object could not be cloned.
+nodelist threw DataCloneError: Failed to execute 'structuredClone' on 'Window': NodeList object could not be cloned.
+collection threw DataCloneError: Failed to execute 'structuredClone' on 'Window': HTMLCollection object could not be cloned.
+storage threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Storage object could not be cloned.
+range threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Range object could not be cloned.
+encoder threw DataCloneError: Failed to execute 'structuredClone' on 'Window': TextEncoder object could not be cloned.
+target threw DataCloneError: Failed to execute 'structuredClone' on 'Window': EventTarget object could not be cloned.
+sub threw DataCloneError: Failed to execute 'structuredClone' on 'Window': EventTarget object could not be cloned.
+promise threw DataCloneError: Failed to execute 'structuredClone' on 'Window': #<Promise> could not be cloned.
+weakmap threw DataCloneError: Failed to execute 'structuredClone' on 'Window': #<WeakMap> could not be cloned.
+weakref threw DataCloneError: Failed to execute 'structuredClone' on 'Window': #<WeakRef> could not be cloned.
+fn threw DataCloneError: Failed to execute 'structuredClone' on 'Window': () => 1 could not be cloned.
+symbol threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Symbol(s) could not be cloned.
+proxy threw DataCloneError: Failed to execute 'structuredClone' on 'Window': #<Object> could not be cloned.
+worker threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Worker object could not be cloned.
+channel threw DataCloneError: Failed to execute 'structuredClone' on 'Window': MessageChannel object could not be cloned.
+reader threw DataCloneError: Failed to execute 'structuredClone' on 'Window': FileReader object could not be cloned.
+crypto threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Crypto object could not be cloned.
+subtle threw DataCloneError: Failed to execute 'structuredClone' on 'Window': SubtleCrypto object could not be cloned.
+nested threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Headers object could not be cloned.
+dataset threw DataCloneError: Failed to execute 'structuredClone' on 'Window': DOMStringMap object could not be cloned.
+attributes threw DataCloneError: Failed to execute 'structuredClone' on 'Window': NamedNodeMap object could not be cloned.
+computed threw DataCloneError: Failed to execute 'structuredClone' on 'Window': CSSStyleDeclaration object could not be cloned.
+session threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Storage object could not be cloned.
+items threw DataCloneError: Failed to execute 'structuredClone' on 'Window': DataTransferItemList object could not be cloned.
+transfer threw DataCloneError: Failed to execute 'structuredClone' on 'Window': DataTransfer object could not be cloned.
+sheets threw DataCloneError: Failed to execute 'structuredClone' on 'Window': [object Array] could not be cloned.
+sheet threw DataCloneError: Failed to execute 'structuredClone' on 'Window': CSSStyleSheet object could not be cloned.
+frame threw DataCloneError: Failed to execute 'structuredClone' on 'Window': [object Window] could not be cloned.
+framedoc threw DataCloneError: Failed to execute 'structuredClone' on 'Window': HTMLDocument object could not be cloned.
+history threw DataCloneError: Failed to execute 'structuredClone' on 'Window': History object could not be cloned.
+-- messages
+no args threw TypeError: Failed to execute 'structuredClone' on 'Window': 1 argument required, but only 0 present.
+options null number
+options number threw TypeError: Failed to execute 'structuredClone' on 'Window': The provided value is not of type 'StructuredSerializeOptions'.
+options transfer undefined 1
+options transfer null threw TypeError: Failed to execute 'structuredClone' on 'Window': Failed to read the 'transfer' property from 'StructuredSerializeOptions': The provided value cannot be converted to a sequence.
+options transfer string threw TypeError: Failed to execute 'structuredClone' on 'Window': Failed to read the 'transfer' property from 'StructuredSerializeOptions': The provided value cannot be converted to a sequence.
+postMessage window threw DataCloneError: Failed to execute 'postMessage' on 'Window': Event object could not be cloned.
+postMessage window fn threw DataCloneError: Failed to execute 'postMessage' on 'Window': () => 2 could not be cloned.
+postMessage port threw DataCloneError: Failed to execute 'postMessage' on 'MessagePort': URL object could not be cloned.
+postMessage worker threw DataCloneError: Failed to execute 'postMessage' on 'Worker': HTMLDocument object could not be cloned.
+postMessage stream threw DataCloneError: Failed to execute 'postMessage' on 'MessagePort': A ReadableStream could not be cloned because it was not transferred.
+history threw DataCloneError: Failed to execute 'pushState' on 'History': Headers object could not be cloned.
+history blob Blob
+-- transfer
+transfer ab [0,8,7,true,false]
+transfer view [0,0,"1,2,3","Uint8Array"]
+transfer unreferenced [0,1]
+transfer duplicate threw DataCloneError: Failed to execute 'structuredClone' on 'Window': ArrayBuffer at index 1 is a duplicate of an earlier ArrayBuffer.
+transfer detached threw DataCloneError: Failed to execute 'structuredClone' on 'Window': ArrayBuffer at index 0 is already detached.
+clone detached threw DataCloneError: Failed to execute 'structuredClone' on 'Window': An ArrayBuffer is detached and could not be cloned.
+transfer object threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Value at index 0 does not have a transferable type.
+transfer second threw TypeError: Failed to execute 'structuredClone' on 'Window': Failed to read the 'transfer' property from 'StructuredSerializeOptions': Failed to convert value to 'object'.
+transfer blob threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Value at index 0 does not have a transferable type.
+transfer failed keeps ["DataCloneError",4]
+transfer port ["MessagePort",false]
+transfer port unlisted threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A MessagePort could not be cloned because it was not transferred.
+transfer readable ["ReadableStream",true]
+transfer resizable [0,2,true,8]
+transfer wasm memory threw TypeError: Failed to execute 'structuredClone' on 'Window': ArrayBuffer at index 0 is not detachable and could not be transferred.
+postMessage transfer object threw DataCloneError: Failed to execute 'postMessage' on 'Window': Value at index 0 does not have a transferable type.
+postMessage transfer number threw TypeError: Failed to execute 'postMessage' on 'Window': Failed to convert value to 'object'.
+postMessage transfer duplicate threw DataCloneError: Failed to execute 'postMessage' on 'Window': ArrayBuffer at index 1 is a duplicate of an earlier ArrayBuffer.
+port transfer object threw DataCloneError: Failed to execute 'postMessage' on 'MessagePort': Value at index 0 does not have a transferable type.
+port transfer self threw DataCloneError: Failed to execute 'postMessage' on 'MessagePort': Port at index 0 contains the source port.
+port transfer duplicate threw DataCloneError: Failed to execute 'postMessage' on 'MessagePort': Message port at index 1 is a duplicate of an earlier port.
+worker transfer object threw DataCloneError: Failed to execute 'postMessage' on 'Worker': Value at index 0 does not have a transferable type.
+transfer port duplicate threw DataCloneError: Failed to execute 'structuredClone' on 'Window': Message port at index 1 is a duplicate of an earlier port.
+transfer port nested ["MessagePort",true]
+port in data ["MessagePort",true,1,false]
+port in data talks over
+postMessage transfer [16,0]
+port transfer [5,0,"File"]
+-- worker
+worker ["blob:Blob file:File pt:DOMPoint exc:DOMException img:ImageData q:DOMQuad","ff","w.bin","3,4","DataError ee","1x1 42",9,"DataCloneError: Failed to execute 'structuredClone' on 'WorkerGlobalScope': Event object could not be cloned.","DataCloneError: Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': Headers object could not be cloned.","Blob","b!","x/y","DOMMatrix",2,"DOMException","AbortError","from worker",3]
+-- indexeddb
+idb ["Blob","stored","a/b","File","n",9,"DOMRectReadOnly",3,"DOMException","NotAllowedError","DOMMatrixReadOnly",2]
+idb put error DataCloneError: Failed to execute 'put' on 'IDBObjectStore': Event object could not be cloned.
+-- streams
+locked threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A ReadableStream could not be cloned because it was locked
+wlocked threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A WritableStream could not be cloned because it was locked
+tlocked threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A TransformStream could not be cloned because it was locked
+dup threw DataCloneError: Failed to execute 'structuredClone' on 'Window': ReadableStream at index 1 is a duplicate of an earlier ReadableStream.
+readable data ["a","Blob",false]
+readable error ["TypeError","bad"]
+readable cancel stop
+readable pull [2,[1,2,3]]
+readable uncloneable chunk ["DataCloneError","() => 1 could not be cloned."]
+writable data [["x",2],false,"WritableStream"]
+writable abort no
+writable error ["RangeError","w"]
+transform ["TransformStream",[2,4],false,false]
+nested [true,[1]]
+unlisted transform threw DataCloneError: Failed to execute 'structuredClone' on 'Window': A TransformStream could not be cloned because it was not transferred.
+worker ["p+q"]
+port in data stream [object ReadableStream]
+done

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<title>::first-letter</title>
+<style>
+body { font: 16px/20px sans-serif; width: 420px }
+p.a::first-letter { float: left; font-size: 3em; line-height: 1; color: #a22; margin-right: 4px }
+p.b::first-letter { color: blue; font-weight: bold; font-size: 2em }
+div.c::first-letter { text-decoration: underline; color: green }
+p.d::first-letter { background: yellow; padding: 2px }
+li::first-letter { color: red }
+p.e::before { content: "» " }
+p.e::first-letter { color: orange; font-size: 1.5em }
+p.f::first-letter { color: red }
+</style>
+<p class=a>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam.</p>
+<p class=b>"Quoted," she said. <span style="color:red">x</span></p>
+<div class=c><div>  <span>nested</span> text</div></div>
+<p class=d><span style="color: purple">Inner span</span> text</p>
+<ul><li>first item<li>second item</ul>
+<p class=e>generated</p>
+<p class=f><img src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width=10 height=10>after an image</p>

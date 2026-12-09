@@ -1,0 +1,55 @@
+<!doctype html><meta charset=utf-8><body><iframe id=a name=fa></iframe>
+<script>
+const out = [];
+const t = (s) => { try { const v = (0, eval)(s); return v === null ? 'null' : typeof v === 'object' || typeof v === 'function' ? Object.prototype.toString.call(v).slice(8, -1) : typeof v + ':' + String(v); } catch (e) { return e.name + ': ' + e.message; } };
+const a = document.getElementById('a');
+Object.assign(globalThis, { a });
+for (const s of ['a.contentWindow', 'a.contentDocument', 'a.contentWindow === a.contentWindow', 'a.contentWindow.document === a.contentDocument',
+	'a.contentDocument.documentElement.outerHTML', 'a.contentDocument.URL', 'a.contentDocument.readyState', 'a.contentDocument.compatMode',
+	'a.contentDocument.characterSet', 'a.contentDocument.contentType', 'a.contentWindow.location.href',
+	'a.contentWindow.parent === window', 'a.contentWindow.top === window', 'a.contentWindow.frameElement === a', 'a.contentWindow.window === a.contentWindow',
+	'a.contentWindow.self === a.contentWindow', 'a.contentDocument.defaultView === a.contentWindow', 'window.length', 'window[0] === a.contentWindow',
+	'frames[0] === a.contentWindow', 'window.fa === a.contentWindow', 'a.contentWindow.Object === Object', 'a.contentWindow.HTMLElement === HTMLElement',
+	'a.contentWindow.Array.isArray([])', 'a.contentDocument.body instanceof HTMLElement', 'a.contentDocument.body instanceof a.contentWindow.HTMLElement',
+	'Object.getPrototypeOf(a.contentWindow.history) === History.prototype', 'a.contentWindow.History.prototype.pushState.call(history, null, "", location.href), "ok"',
+	'a.contentWindow.navigator === navigator', 'a.contentWindow.navigator.userAgent === navigator.userAgent', 'a.contentWindow.innerWidth', 'a.contentWindow.innerHeight',
+	'a.contentDocument.cookie === document.cookie', 'a.contentWindow.localStorage === localStorage', 'a.contentWindow.name', 'a.contentWindow.length',
+	'a.contentWindow.closed', 'a.contentWindow.opener', 'a.contentDocument.title', 'a.contentDocument.hasFocus()', 'a.contentDocument.visibilityState',
+	'a.contentWindow.eval("typeof document + (document === parent.document)")', 'a.contentWindow.eval("var zz = 1; zz"), a.contentWindow.zz', 'typeof zz',
+	'a.contentWindow.Function("return this")() === a.contentWindow', 'a.contentWindow.customElements === customElements',
+	'a.contentDocument.createElement("div").constructor === a.contentWindow.HTMLDivElement',
+	'a.contentWindow.document.body.appendChild(document.createElement("p")).ownerDocument === a.contentDocument',
+	'a.contentDocument.body.firstChild.isConnected', 'a.contentWindow.Function.prototype.toString.call(fetch)',
+	'a.contentWindow.Function.prototype.toString.call(Node.prototype.appendChild)', 'Function.prototype.toString.call(a.contentWindow.fetch)',
+	'a.contentWindow.EventTarget.prototype.addEventListener.call(window, "zz", () => out.push("zz heard")), dispatchEvent(new Event("zz"))',
+	'(a.contentDocument.body.onclick = e => out.push("click at " + e.currentTarget.nodeName + " " + (e.view === a.contentWindow)), a.contentDocument.body.click(), "clicked")',
+	'(a.contentWindow.addEventListener("zy", e => out.push("child window heard " + (e.target === a.contentDocument.body))), a.contentDocument.body.dispatchEvent(new a.contentWindow.Event("zy", { bubbles: true })))',
+	'new a.contentWindow.Event("x") instanceof Event', 'a.contentWindow.Symbol.iterator === Symbol.iterator', 'a.contentWindow.setTimeout === setTimeout',
+	]) out.push(s + '=' + t(s));
+const b = document.createElement('iframe');
+const ev = [];
+b.onload = () => ev.push('load:' + (b.contentDocument && b.contentDocument.readyState));
+ev.push('pre:' + b.contentWindow);
+document.body.appendChild(b);
+ev.push('post:' + Object.prototype.toString.call(b.contentWindow) + ':' + b.contentDocument.URL + ':' + window.length + ':' + (frames[1] === b.contentWindow));
+const w = b.contentWindow, d = b.contentDocument;
+w.setTimeout(() => out.push('closed window timer ran'), 0);
+b.remove();
+ev.push('removed:' + b.contentWindow + ':' + b.contentDocument + ':' + w.closed + ':' + (w.document === d) + ':' + window.length + ':' + w.parent);
+document.body.appendChild(b);
+ev.push('again:' + (b.contentWindow !== w) + ':' + w.closed + ':' + b.contentWindow.closed);
+var inner = [];
+const c = document.body.appendChild(document.createElement('div'));
+c.innerHTML = '<iframe name=fc onload="inner.push(document.readyState + \':\' + this.contentDocument.URL)"></iframe>';
+const w2 = c.firstChild.contentWindow;
+ev.push('inner:' + inner.join('/') + ':' + window.length + ':' + (window.fc === w2));
+w2.setTimeout(() => out.push('emptied window timer ran'), 0);
+c.textContent = '';
+ev.push('emptied:' + window.length + ':' + typeof window.fc);
+const r1 = document.body.appendChild(document.createElement('iframe')), w3 = r1.contentWindow;
+w3.setTimeout(() => out.push('replaced window timer ran'), 0);
+document.body.replaceChild(document.createElement('p'), r1);
+ev.push('replaced:' + window.length);
+out.push(ev.join(','));
+setTimeout(() => { out.push('later:' + w2.closed + ':' + w3.closed + ':' + window.length); window.result = out.join(' || '); console.log(window.result); }, 20);
+</script>

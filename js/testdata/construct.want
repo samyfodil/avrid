@@ -1,0 +1,365 @@
+AbortController: constructed
+AbortSignal: TypeError: Failed to construct 'AbortSignal': Illegal constructor
+AbstractRange: TypeError: Failed to construct 'AbstractRange': Illegal constructor
+AnimationEvent: TypeError: Failed to construct 'AnimationEvent': 1 argument required, but only 0 present.
+Attr: TypeError: Failed to construct 'Attr': Illegal constructor
+Audio: constructed
+BarProp: TypeError: Failed to construct 'BarProp': Illegal constructor
+Blob: constructed
+BroadcastChannel: TypeError: Failed to construct 'BroadcastChannel': 1 argument required, but only 0 present.
+ByteLengthQueuingStrategy: TypeError: Failed to construct 'ByteLengthQueuingStrategy': 1 argument required, but only 0 present.
+CDATASection: TypeError: Failed to construct 'CDATASection': Illegal constructor
+CSSConditionRule: TypeError: Failed to construct 'CSSConditionRule': Illegal constructor
+CSSContainerRule: TypeError: Failed to construct 'CSSContainerRule': Illegal constructor
+CSSCounterStyleRule: TypeError: Failed to construct 'CSSCounterStyleRule': Illegal constructor
+CSSFontFaceRule: TypeError: Failed to construct 'CSSFontFaceRule': Illegal constructor
+CSSFontFeatureValuesRule: TypeError: Failed to construct 'CSSFontFeatureValuesRule': Illegal constructor
+CSSFontPaletteValuesRule: TypeError: Failed to construct 'CSSFontPaletteValuesRule': Illegal constructor
+CSSFunctionDeclarations: TypeError: Failed to construct 'CSSFunctionDeclarations': Illegal constructor
+CSSFunctionRule: TypeError: Failed to construct 'CSSFunctionRule': Illegal constructor
+CSSGroupingRule: TypeError: Failed to construct 'CSSGroupingRule': Illegal constructor
+CSSImportRule: TypeError: Failed to construct 'CSSImportRule': Illegal constructor
+CSSKeyframeRule: TypeError: Failed to construct 'CSSKeyframeRule': Illegal constructor
+CSSKeyframesRule: TypeError: Failed to construct 'CSSKeyframesRule': Illegal constructor
+CSSLayerBlockRule: TypeError: Failed to construct 'CSSLayerBlockRule': Illegal constructor
+CSSLayerStatementRule: TypeError: Failed to construct 'CSSLayerStatementRule': Illegal constructor
+CSSMarginRule: TypeError: Failed to construct 'CSSMarginRule': Illegal constructor
+CSSMediaRule: TypeError: Failed to construct 'CSSMediaRule': Illegal constructor
+CSSNamespaceRule: TypeError: Failed to construct 'CSSNamespaceRule': Illegal constructor
+CSSNestedDeclarations: TypeError: Failed to construct 'CSSNestedDeclarations': Illegal constructor
+CSSPageRule: TypeError: Failed to construct 'CSSPageRule': Illegal constructor
+CSSPositionTryRule: TypeError: Failed to construct 'CSSPositionTryRule': Illegal constructor
+CSSPropertyRule: TypeError: Failed to construct 'CSSPropertyRule': Illegal constructor
+CSSRule: TypeError: Failed to construct 'CSSRule': Illegal constructor
+CSSRuleList: TypeError: Failed to construct 'CSSRuleList': Illegal constructor
+CSSScopeRule: TypeError: Failed to construct 'CSSScopeRule': Illegal constructor
+CSSStartingStyleRule: TypeError: Failed to construct 'CSSStartingStyleRule': Illegal constructor
+CSSStyleDeclaration: TypeError: Failed to construct 'CSSStyleDeclaration': Illegal constructor
+CSSStyleRule: TypeError: Failed to construct 'CSSStyleRule': Illegal constructor
+CSSStyleSheet: constructed
+CSSSupportsRule: TypeError: Failed to construct 'CSSSupportsRule': Illegal constructor
+CSSViewTransitionRule: TypeError: Failed to construct 'CSSViewTransitionRule': Illegal constructor
+CanvasGradient: TypeError: Failed to construct 'CanvasGradient': Illegal constructor
+CanvasPattern: TypeError: Failed to construct 'CanvasPattern': Illegal constructor
+CanvasRenderingContext2D: TypeError: Failed to construct 'CanvasRenderingContext2D': Illegal constructor
+CharacterData: TypeError: Failed to construct 'CharacterData': Illegal constructor
+Clipboard: TypeError: Failed to construct 'Clipboard': Illegal constructor
+Comment: constructed
+ContentVisibilityAutoStateChangeEvent: TypeError: Failed to construct 'ContentVisibilityAutoStateChangeEvent': 1 argument required, but only 0 present.
+CountQueuingStrategy: TypeError: Failed to construct 'CountQueuingStrategy': 1 argument required, but only 0 present.
+CryptoKey: TypeError: Failed to construct 'CryptoKey': Illegal constructor
+CustomElementRegistry: TypeError: Failed to construct 'CustomElementRegistry': Illegal constructor
+CustomEvent: TypeError: Failed to construct 'CustomEvent': 1 argument required, but only 0 present.
+DOMException: constructed
+DOMImplementation: TypeError: Failed to construct 'DOMImplementation': Illegal constructor
+DOMMatrix: constructed
+DOMMatrixReadOnly: constructed
+DOMParser: constructed
+DOMPoint: constructed
+DOMPointReadOnly: constructed
+DOMRect: constructed
+DOMRectList: TypeError: Failed to construct 'DOMRectList': Illegal constructor
+DOMRectReadOnly: constructed
+DOMStringList: TypeError: Failed to construct 'DOMStringList': Illegal constructor
+DOMTokenList: TypeError: Failed to construct 'DOMTokenList': Illegal constructor
+DataTransfer: constructed
+DataTransferItemList: TypeError: Failed to construct 'DataTransferItemList': Illegal constructor
+Document: constructed
+DocumentFragment: constructed
+DocumentType: TypeError: Failed to construct 'DocumentType': Illegal constructor
+DragEvent: TypeError: Failed to construct 'DragEvent': 1 argument required, but only 0 present.
+Element: TypeError: Failed to construct 'Element': Illegal constructor
+ErrorEvent: TypeError: Failed to construct 'ErrorEvent': 1 argument required, but only 0 present.
+Event: TypeError: Failed to construct 'Event': 1 argument required, but only 0 present.
+EventTarget: constructed
+External: TypeError: Failed to construct 'External': Illegal constructor
+File: TypeError: Failed to construct 'File': 2 arguments required, but only 0 present.
+FileList: TypeError: Failed to construct 'FileList': Illegal constructor
+FileReader: constructed
+FocusEvent: TypeError: Failed to construct 'FocusEvent': 1 argument required, but only 0 present.
+FontFace: TypeError: Failed to construct 'FontFace': 2 arguments required, but only 0 present.
+FontFaceSetLoadEvent: TypeError: Failed to construct 'FontFaceSetLoadEvent': 1 argument required, but only 0 present.
+FormData: constructed
+GPU: TypeError: Failed to construct 'GPU': Illegal constructor
+GPUAdapter: TypeError: Failed to construct 'GPUAdapter': Illegal constructor
+GPUAdapterInfo: TypeError: Failed to construct 'GPUAdapterInfo': Illegal constructor
+GPUBindGroup: TypeError: Failed to construct 'GPUBindGroup': Illegal constructor
+GPUBindGroupLayout: TypeError: Failed to construct 'GPUBindGroupLayout': Illegal constructor
+GPUBuffer: TypeError: Failed to construct 'GPUBuffer': Illegal constructor
+GPUCanvasContext: TypeError: Failed to construct 'GPUCanvasContext': Illegal constructor
+GPUCommandBuffer: TypeError: Failed to construct 'GPUCommandBuffer': Illegal constructor
+GPUCommandEncoder: TypeError: Failed to construct 'GPUCommandEncoder': Illegal constructor
+GPUCompilationInfo: TypeError: Failed to construct 'GPUCompilationInfo': Illegal constructor
+GPUCompilationMessage: TypeError: Failed to construct 'GPUCompilationMessage': Illegal constructor
+GPUComputePipeline: TypeError: Failed to construct 'GPUComputePipeline': Illegal constructor
+GPUDevice: TypeError: Failed to construct 'GPUDevice': Illegal constructor
+GPUDeviceLostInfo: TypeError: Failed to construct 'GPUDeviceLostInfo': Illegal constructor
+GPUError: TypeError: Failed to construct 'GPUError': Illegal constructor
+GPUInternalError: TypeError: Failed to construct 'GPUInternalError': 1 argument required, but only 0 present.
+GPUOutOfMemoryError: TypeError: Failed to construct 'GPUOutOfMemoryError': 1 argument required, but only 0 present.
+GPUPipelineLayout: TypeError: Failed to construct 'GPUPipelineLayout': Illegal constructor
+GPUQueue: TypeError: Failed to construct 'GPUQueue': Illegal constructor
+GPURenderPassEncoder: TypeError: Failed to construct 'GPURenderPassEncoder': Illegal constructor
+GPURenderPipeline: TypeError: Failed to construct 'GPURenderPipeline': Illegal constructor
+GPUSampler: TypeError: Failed to construct 'GPUSampler': Illegal constructor
+GPUShaderModule: TypeError: Failed to construct 'GPUShaderModule': Illegal constructor
+GPUSupportedFeatures: TypeError: Failed to construct 'GPUSupportedFeatures': Illegal constructor
+GPUSupportedLimits: TypeError: Failed to construct 'GPUSupportedLimits': Illegal constructor
+GPUTexture: TypeError: Failed to construct 'GPUTexture': Illegal constructor
+GPUTextureView: TypeError: Failed to construct 'GPUTextureView': Illegal constructor
+GPUUncapturedErrorEvent: TypeError: Failed to construct 'GPUUncapturedErrorEvent': 2 arguments required, but only 0 present.
+GPUValidationError: TypeError: Failed to construct 'GPUValidationError': 1 argument required, but only 0 present.
+HTMLAllCollection: TypeError: Failed to construct 'HTMLAllCollection': Illegal constructor
+HTMLAnchorElement: TypeError: Failed to construct 'HTMLAnchorElement': Illegal constructor
+HTMLAreaElement: TypeError: Failed to construct 'HTMLAreaElement': Illegal constructor
+HTMLAudioElement: TypeError: Failed to construct 'HTMLAudioElement': Illegal constructor
+HTMLBRElement: TypeError: Failed to construct 'HTMLBRElement': Illegal constructor
+HTMLBaseElement: TypeError: Failed to construct 'HTMLBaseElement': Illegal constructor
+HTMLBodyElement: TypeError: Failed to construct 'HTMLBodyElement': Illegal constructor
+HTMLButtonElement: TypeError: Failed to construct 'HTMLButtonElement': Illegal constructor
+HTMLCanvasElement: TypeError: Failed to construct 'HTMLCanvasElement': Illegal constructor
+HTMLCollection: TypeError: Failed to construct 'HTMLCollection': Illegal constructor
+HTMLDListElement: TypeError: Failed to construct 'HTMLDListElement': Illegal constructor
+HTMLDataElement: TypeError: Failed to construct 'HTMLDataElement': Illegal constructor
+HTMLDataListElement: TypeError: Failed to construct 'HTMLDataListElement': Illegal constructor
+HTMLDetailsElement: TypeError: Failed to construct 'HTMLDetailsElement': Illegal constructor
+HTMLDialogElement: TypeError: Failed to construct 'HTMLDialogElement': Illegal constructor
+HTMLDirectoryElement: TypeError: Failed to construct 'HTMLDirectoryElement': Illegal constructor
+HTMLDivElement: TypeError: Failed to construct 'HTMLDivElement': Illegal constructor
+HTMLDocument: TypeError: Failed to construct 'HTMLDocument': Illegal constructor
+HTMLElement: TypeError: Failed to construct 'HTMLElement': Illegal constructor
+HTMLEmbedElement: TypeError: Failed to construct 'HTMLEmbedElement': Illegal constructor
+HTMLFencedFrameElement: TypeError: Failed to construct 'HTMLFencedFrameElement': Illegal constructor
+HTMLFieldSetElement: TypeError: Failed to construct 'HTMLFieldSetElement': Illegal constructor
+HTMLFontElement: TypeError: Failed to construct 'HTMLFontElement': Illegal constructor
+HTMLFormControlsCollection: TypeError: Failed to construct 'HTMLFormControlsCollection': Illegal constructor
+HTMLFormElement: TypeError: Failed to construct 'HTMLFormElement': Illegal constructor
+HTMLFrameElement: TypeError: Failed to construct 'HTMLFrameElement': Illegal constructor
+HTMLFrameSetElement: TypeError: Failed to construct 'HTMLFrameSetElement': Illegal constructor
+HTMLHRElement: TypeError: Failed to construct 'HTMLHRElement': Illegal constructor
+HTMLHeadElement: TypeError: Failed to construct 'HTMLHeadElement': Illegal constructor
+HTMLHeadingElement: TypeError: Failed to construct 'HTMLHeadingElement': Illegal constructor
+HTMLHtmlElement: TypeError: Failed to construct 'HTMLHtmlElement': Illegal constructor
+HTMLIFrameElement: TypeError: Failed to construct 'HTMLIFrameElement': Illegal constructor
+HTMLImageElement: TypeError: Failed to construct 'HTMLImageElement': Illegal constructor
+HTMLInputElement: TypeError: Failed to construct 'HTMLInputElement': Illegal constructor
+HTMLLIElement: TypeError: Failed to construct 'HTMLLIElement': Illegal constructor
+HTMLLabelElement: TypeError: Failed to construct 'HTMLLabelElement': Illegal constructor
+HTMLLegendElement: TypeError: Failed to construct 'HTMLLegendElement': Illegal constructor
+HTMLLinkElement: TypeError: Failed to construct 'HTMLLinkElement': Illegal constructor
+HTMLMapElement: TypeError: Failed to construct 'HTMLMapElement': Illegal constructor
+HTMLMarqueeElement: TypeError: Failed to construct 'HTMLMarqueeElement': Illegal constructor
+HTMLMediaElement: TypeError: Failed to construct 'HTMLMediaElement': Illegal constructor
+HTMLMenuElement: TypeError: Failed to construct 'HTMLMenuElement': Illegal constructor
+HTMLMetaElement: TypeError: Failed to construct 'HTMLMetaElement': Illegal constructor
+HTMLMeterElement: TypeError: Failed to construct 'HTMLMeterElement': Illegal constructor
+HTMLModElement: TypeError: Failed to construct 'HTMLModElement': Illegal constructor
+HTMLOListElement: TypeError: Failed to construct 'HTMLOListElement': Illegal constructor
+HTMLObjectElement: TypeError: Failed to construct 'HTMLObjectElement': Illegal constructor
+HTMLOptGroupElement: TypeError: Failed to construct 'HTMLOptGroupElement': Illegal constructor
+HTMLOptionElement: TypeError: Failed to construct 'HTMLOptionElement': Illegal constructor
+HTMLOptionsCollection: TypeError: Failed to construct 'HTMLOptionsCollection': Illegal constructor
+HTMLOutputElement: TypeError: Failed to construct 'HTMLOutputElement': Illegal constructor
+HTMLParagraphElement: TypeError: Failed to construct 'HTMLParagraphElement': Illegal constructor
+HTMLParamElement: TypeError: Failed to construct 'HTMLParamElement': Illegal constructor
+HTMLPictureElement: TypeError: Failed to construct 'HTMLPictureElement': Illegal constructor
+HTMLPreElement: TypeError: Failed to construct 'HTMLPreElement': Illegal constructor
+HTMLProgressElement: TypeError: Failed to construct 'HTMLProgressElement': Illegal constructor
+HTMLQuoteElement: TypeError: Failed to construct 'HTMLQuoteElement': Illegal constructor
+HTMLScriptElement: TypeError: Failed to construct 'HTMLScriptElement': Illegal constructor
+HTMLSelectElement: TypeError: Failed to construct 'HTMLSelectElement': Illegal constructor
+HTMLSelectedContentElement: TypeError: Failed to construct 'HTMLSelectedContentElement': Illegal constructor
+HTMLSlotElement: TypeError: Failed to construct 'HTMLSlotElement': Illegal constructor
+HTMLSourceElement: TypeError: Failed to construct 'HTMLSourceElement': Illegal constructor
+HTMLSpanElement: TypeError: Failed to construct 'HTMLSpanElement': Illegal constructor
+HTMLStyleElement: TypeError: Failed to construct 'HTMLStyleElement': Illegal constructor
+HTMLTableCaptionElement: TypeError: Failed to construct 'HTMLTableCaptionElement': Illegal constructor
+HTMLTableCellElement: TypeError: Failed to construct 'HTMLTableCellElement': Illegal constructor
+HTMLTableColElement: TypeError: Failed to construct 'HTMLTableColElement': Illegal constructor
+HTMLTableElement: TypeError: Failed to construct 'HTMLTableElement': Illegal constructor
+HTMLTableRowElement: TypeError: Failed to construct 'HTMLTableRowElement': Illegal constructor
+HTMLTableSectionElement: TypeError: Failed to construct 'HTMLTableSectionElement': Illegal constructor
+HTMLTemplateElement: TypeError: Failed to construct 'HTMLTemplateElement': Illegal constructor
+HTMLTextAreaElement: TypeError: Failed to construct 'HTMLTextAreaElement': Illegal constructor
+HTMLTimeElement: TypeError: Failed to construct 'HTMLTimeElement': Illegal constructor
+HTMLTitleElement: TypeError: Failed to construct 'HTMLTitleElement': Illegal constructor
+HTMLTrackElement: TypeError: Failed to construct 'HTMLTrackElement': Illegal constructor
+HTMLUListElement: TypeError: Failed to construct 'HTMLUListElement': Illegal constructor
+HTMLUnknownElement: TypeError: Failed to construct 'HTMLUnknownElement': Illegal constructor
+HTMLVideoElement: TypeError: Failed to construct 'HTMLVideoElement': Illegal constructor
+HashChangeEvent: TypeError: Failed to construct 'HashChangeEvent': 1 argument required, but only 0 present.
+Headers: constructed
+History: TypeError: Failed to construct 'History': Illegal constructor
+Image: constructed
+ImageBitmap: TypeError: Failed to construct 'ImageBitmap': Illegal constructor
+ImageData: TypeError: Failed to construct 'ImageData': 2 arguments required, but only 0 present.
+InputEvent: TypeError: Failed to construct 'InputEvent': 1 argument required, but only 0 present.
+IntersectionObserver: TypeError: Failed to construct 'IntersectionObserver': 1 argument required, but only 0 present.
+IntersectionObserverEntry: TypeError: Failed to construct 'IntersectionObserverEntry': Illegal constructor
+KeyboardEvent: TypeError: Failed to construct 'KeyboardEvent': 1 argument required, but only 0 present.
+Location: TypeError: Failed to construct 'Location': Illegal constructor
+MathMLElement: TypeError: Failed to construct 'MathMLElement': Illegal constructor
+MediaList: TypeError: Failed to construct 'MediaList': Illegal constructor
+MediaQueryList: TypeError: Failed to construct 'MediaQueryList': Illegal constructor
+MediaQueryListEvent: TypeError: Failed to construct 'MediaQueryListEvent': 1 argument required, but only 0 present.
+MessageChannel: constructed
+MessageEvent: TypeError: Failed to construct 'MessageEvent': 1 argument required, but only 0 present.
+MessagePort: TypeError: Failed to construct 'MessagePort': Illegal constructor
+MimeType: TypeError: Failed to construct 'MimeType': Illegal constructor
+MimeTypeArray: TypeError: Failed to construct 'MimeTypeArray': Illegal constructor
+MouseEvent: TypeError: Failed to construct 'MouseEvent': 1 argument required, but only 0 present.
+MutationObserver: TypeError: Failed to construct 'MutationObserver': 1 argument required, but only 0 present.
+MutationRecord: TypeError: Failed to construct 'MutationRecord': Illegal constructor
+NamedNodeMap: TypeError: Failed to construct 'NamedNodeMap': Illegal constructor
+Navigator: TypeError: Failed to construct 'Navigator': Illegal constructor
+NavigatorUAData: TypeError: Failed to construct 'NavigatorUAData': Illegal constructor
+NetworkInformation: TypeError: Failed to construct 'NetworkInformation': Illegal constructor
+Node: TypeError: Failed to construct 'Node': Illegal constructor
+NodeFilter: TypeError: window[n] is not a constructor
+NodeIterator: TypeError: Failed to construct 'NodeIterator': Illegal constructor
+NodeList: TypeError: Failed to construct 'NodeList': Illegal constructor
+Notification: TypeError: Failed to construct 'Notification': 1 argument required, but only 0 present.
+Option: constructed
+Path2D: constructed
+Performance: TypeError: Failed to construct 'Performance': Illegal constructor
+PerformanceEntry: TypeError: Failed to construct 'PerformanceEntry': Illegal constructor
+PerformanceMark: TypeError: Failed to construct 'PerformanceMark': 1 argument required, but only 0 present.
+PerformanceMeasure: TypeError: Failed to construct 'PerformanceMeasure': Illegal constructor
+PerformanceNavigation: TypeError: Failed to construct 'PerformanceNavigation': Illegal constructor
+PerformanceNavigationTiming: TypeError: Failed to construct 'PerformanceNavigationTiming': Illegal constructor
+PerformanceObserver: TypeError: Failed to construct 'PerformanceObserver': 1 argument required, but only 0 present.
+PerformanceObserverEntryList: TypeError: Failed to construct 'PerformanceObserverEntryList': Illegal constructor
+PerformanceResourceTiming: TypeError: Failed to construct 'PerformanceResourceTiming': Illegal constructor
+PerformanceTiming: TypeError: Failed to construct 'PerformanceTiming': Illegal constructor
+PermissionStatus: TypeError: Failed to construct 'PermissionStatus': Illegal constructor
+Permissions: TypeError: Failed to construct 'Permissions': Illegal constructor
+Plugin: TypeError: Failed to construct 'Plugin': Illegal constructor
+PluginArray: TypeError: Failed to construct 'PluginArray': Illegal constructor
+PointerEvent: TypeError: Failed to construct 'PointerEvent': 1 argument required, but only 0 present.
+PopStateEvent: TypeError: Failed to construct 'PopStateEvent': 1 argument required, but only 0 present.
+ProcessingInstruction: TypeError: Failed to construct 'ProcessingInstruction': Illegal constructor
+ProgressEvent: TypeError: Failed to construct 'ProgressEvent': 1 argument required, but only 0 present.
+PromiseRejectionEvent: TypeError: Failed to construct 'PromiseRejectionEvent': 2 arguments required, but only 0 present.
+RadioNodeList: TypeError: Failed to construct 'RadioNodeList': Illegal constructor
+Range: constructed
+ReadableByteStreamController: TypeError: Failed to construct 'ReadableByteStreamController': Illegal constructor
+ReadableStream: constructed
+ReadableStreamBYOBReader: TypeError: Failed to construct 'ReadableStreamBYOBReader': 1 argument required, but only 0 present.
+ReadableStreamBYOBRequest: TypeError: Failed to construct 'ReadableStreamBYOBRequest': Illegal constructor
+ReadableStreamDefaultController: TypeError: Failed to construct 'ReadableStreamDefaultController': Illegal constructor
+ReadableStreamDefaultReader: TypeError: Failed to construct 'ReadableStreamDefaultReader': 1 argument required, but only 0 present.
+Request: TypeError: Failed to construct 'Request': 1 argument required, but only 0 present.
+ResizeObserver: TypeError: Failed to construct 'ResizeObserver': 1 argument required, but only 0 present.
+ResizeObserverEntry: TypeError: Failed to construct 'ResizeObserverEntry': Illegal constructor
+ResizeObserverSize: TypeError: Failed to construct 'ResizeObserverSize': Illegal constructor
+Response: constructed
+SVGAElement: TypeError: Failed to construct 'SVGAElement': Illegal constructor
+SVGAnimatedNumber: TypeError: Failed to construct 'SVGAnimatedNumber': Illegal constructor
+SVGAnimatedString: TypeError: Failed to construct 'SVGAnimatedString': Illegal constructor
+SVGCircleElement: TypeError: Failed to construct 'SVGCircleElement': Illegal constructor
+SVGClipPathElement: TypeError: Failed to construct 'SVGClipPathElement': Illegal constructor
+SVGDefsElement: TypeError: Failed to construct 'SVGDefsElement': Illegal constructor
+SVGDescElement: TypeError: Failed to construct 'SVGDescElement': Illegal constructor
+SVGElement: TypeError: Failed to construct 'SVGElement': Illegal constructor
+SVGEllipseElement: TypeError: Failed to construct 'SVGEllipseElement': Illegal constructor
+SVGFilterElement: TypeError: Failed to construct 'SVGFilterElement': Illegal constructor
+SVGForeignObjectElement: TypeError: Failed to construct 'SVGForeignObjectElement': Illegal constructor
+SVGGElement: TypeError: Failed to construct 'SVGGElement': Illegal constructor
+SVGGeometryElement: TypeError: Failed to construct 'SVGGeometryElement': Illegal constructor
+SVGGradientElement: TypeError: Failed to construct 'SVGGradientElement': Illegal constructor
+SVGGraphicsElement: TypeError: Failed to construct 'SVGGraphicsElement': Illegal constructor
+SVGImageElement: TypeError: Failed to construct 'SVGImageElement': Illegal constructor
+SVGLineElement: TypeError: Failed to construct 'SVGLineElement': Illegal constructor
+SVGLinearGradientElement: TypeError: Failed to construct 'SVGLinearGradientElement': Illegal constructor
+SVGMarkerElement: TypeError: Failed to construct 'SVGMarkerElement': Illegal constructor
+SVGMaskElement: TypeError: Failed to construct 'SVGMaskElement': Illegal constructor
+SVGPathElement: TypeError: Failed to construct 'SVGPathElement': Illegal constructor
+SVGPatternElement: TypeError: Failed to construct 'SVGPatternElement': Illegal constructor
+SVGPoint: TypeError: Failed to construct 'SVGPoint': Illegal constructor
+SVGPolygonElement: TypeError: Failed to construct 'SVGPolygonElement': Illegal constructor
+SVGPolylineElement: TypeError: Failed to construct 'SVGPolylineElement': Illegal constructor
+SVGRadialGradientElement: TypeError: Failed to construct 'SVGRadialGradientElement': Illegal constructor
+SVGRectElement: TypeError: Failed to construct 'SVGRectElement': Illegal constructor
+SVGSVGElement: TypeError: Failed to construct 'SVGSVGElement': Illegal constructor
+SVGScriptElement: TypeError: Failed to construct 'SVGScriptElement': Illegal constructor
+SVGStopElement: TypeError: Failed to construct 'SVGStopElement': Illegal constructor
+SVGStyleElement: TypeError: Failed to construct 'SVGStyleElement': Illegal constructor
+SVGSwitchElement: TypeError: Failed to construct 'SVGSwitchElement': Illegal constructor
+SVGSymbolElement: TypeError: Failed to construct 'SVGSymbolElement': Illegal constructor
+SVGTSpanElement: TypeError: Failed to construct 'SVGTSpanElement': Illegal constructor
+SVGTextContentElement: TypeError: Failed to construct 'SVGTextContentElement': Illegal constructor
+SVGTextElement: TypeError: Failed to construct 'SVGTextElement': Illegal constructor
+SVGTextPathElement: TypeError: Failed to construct 'SVGTextPathElement': Illegal constructor
+SVGTextPositioningElement: TypeError: Failed to construct 'SVGTextPositioningElement': Illegal constructor
+SVGTitleElement: TypeError: Failed to construct 'SVGTitleElement': Illegal constructor
+SVGUseElement: TypeError: Failed to construct 'SVGUseElement': Illegal constructor
+SVGViewElement: TypeError: Failed to construct 'SVGViewElement': Illegal constructor
+Screen: TypeError: Failed to construct 'Screen': Illegal constructor
+ScreenOrientation: TypeError: Failed to construct 'ScreenOrientation': Illegal constructor
+Selection: TypeError: Failed to construct 'Selection': Illegal constructor
+ShadowRoot: TypeError: Failed to construct 'ShadowRoot': Illegal constructor
+StaticRange: TypeError: Failed to construct 'StaticRange': 1 argument required, but only 0 present.
+Storage: TypeError: Failed to construct 'Storage': Illegal constructor
+StyleSheet: TypeError: Failed to construct 'StyleSheet': Illegal constructor
+StyleSheetList: TypeError: Failed to construct 'StyleSheetList': Illegal constructor
+SubmitEvent: TypeError: Failed to construct 'SubmitEvent': 1 argument required, but only 0 present.
+SubtleCrypto: TypeError: Failed to construct 'SubtleCrypto': Illegal constructor
+Text: constructed
+TextDecoder: constructed
+TextDecoderStream: constructed
+TextEncoder: constructed
+TextEncoderStream: constructed
+TextMetrics: TypeError: Failed to construct 'TextMetrics': Illegal constructor
+TransformStream: constructed
+TransformStreamDefaultController: TypeError: Failed to construct 'TransformStreamDefaultController': Illegal constructor
+TransitionEvent: TypeError: Failed to construct 'TransitionEvent': 1 argument required, but only 0 present.
+TreeWalker: TypeError: Failed to construct 'TreeWalker': Illegal constructor
+TrustedHTML: TypeError: Failed to construct 'TrustedHTML': Illegal constructor
+TrustedScript: TypeError: Failed to construct 'TrustedScript': Illegal constructor
+TrustedScriptURL: TypeError: Failed to construct 'TrustedScriptURL': Illegal constructor
+TrustedTypePolicy: TypeError: Failed to construct 'TrustedTypePolicy': Illegal constructor
+TrustedTypePolicyFactory: TypeError: Failed to construct 'TrustedTypePolicyFactory': Illegal constructor
+UIEvent: TypeError: Failed to construct 'UIEvent': 1 argument required, but only 0 present.
+URL: TypeError: Failed to construct 'URL': 1 argument required, but only 0 present.
+URLSearchParams: constructed
+UserActivation: TypeError: Failed to construct 'UserActivation': Illegal constructor
+ValidityState: TypeError: Failed to construct 'ValidityState': Illegal constructor
+VisualViewport: TypeError: Failed to construct 'VisualViewport': Illegal constructor
+WGSLLanguageFeatures: TypeError: Failed to construct 'WGSLLanguageFeatures': Illegal constructor
+WebGLActiveInfo: TypeError: Failed to construct 'WebGLActiveInfo': Illegal constructor
+WebGLBuffer: TypeError: Failed to construct 'WebGLBuffer': Illegal constructor
+WebGLContextEvent: TypeError: Failed to construct 'WebGLContextEvent': 1 argument required, but only 0 present.
+WebGLFramebuffer: TypeError: Failed to construct 'WebGLFramebuffer': Illegal constructor
+WebGLObject: TypeError: Failed to construct 'WebGLObject': Illegal constructor
+WebGLProgram: TypeError: Failed to construct 'WebGLProgram': Illegal constructor
+WebGLRenderbuffer: TypeError: Failed to construct 'WebGLRenderbuffer': Illegal constructor
+WebGLRenderingContext: TypeError: Failed to construct 'WebGLRenderingContext': Illegal constructor
+WebGLShader: TypeError: Failed to construct 'WebGLShader': Illegal constructor
+WebGLShaderPrecisionFormat: TypeError: Failed to construct 'WebGLShaderPrecisionFormat': Illegal constructor
+WebGLTexture: TypeError: Failed to construct 'WebGLTexture': Illegal constructor
+WebGLUniformLocation: TypeError: Failed to construct 'WebGLUniformLocation': Illegal constructor
+WheelEvent: TypeError: Failed to construct 'WheelEvent': 1 argument required, but only 0 present.
+Window: TypeError: Failed to construct 'Window': Illegal constructor
+WritableStream: constructed
+WritableStreamDefaultController: TypeError: Failed to construct 'WritableStreamDefaultController': Illegal constructor
+WritableStreamDefaultWriter: TypeError: Failed to construct 'WritableStreamDefaultWriter': 1 argument required, but only 0 present.
+XMLDocument: TypeError: Failed to construct 'XMLDocument': Illegal constructor
+XMLHttpRequest: constructed
+XMLHttpRequestEventTarget: TypeError: Failed to construct 'XMLHttpRequestEventTarget': Illegal constructor
+XMLHttpRequestUpload: TypeError: Failed to construct 'XMLHttpRequestUpload': Illegal constructor
+XMLSerializer: constructed
+MyNode: TypeError: Failed to construct 'Node': Illegal constructor
+MyElement: TypeError: Failed to construct 'HTMLElement': Illegal constructor
+MyDiv: TypeError: Failed to construct 'HTMLDivElement': Illegal constructor
+MyEvent: TypeError: Failed to construct 'Event': 1 argument required, but only 0 present.
+MyKeyboardEvent: TypeError: Failed to construct 'KeyboardEvent': 1 argument required, but only 0 present.
+MyEntry: TypeError: Failed to construct 'PerformanceEntry': Illegal constructor
+MyAbstractRange: TypeError: Failed to construct 'AbstractRange': Illegal constructor
+MyRange: constructed
+MyStyleSheet: TypeError: Failed to construct 'StyleSheet': Illegal constructor
+MySheet: constructed
+MyXHR: constructed
+Reflect: TypeError: Failed to construct 'Node': Illegal constructor | TypeError: Failed to construct 'Event': 1 argument required, but only 0 present. | TypeError: Failed to construct 'KeyboardEvent': 1 argument required, but only 0 present.
+args: constructed | TypeError: Failed to construct 'ImageData': 2 arguments required, but only 1 present. | TypeError: Failed to construct 'PromiseRejectionEvent': 2 arguments required, but only 1 present.
+wrapped: constructed true
+made: true m PerformanceMark 0 0 string false true null 1 string PerformanceTiming 0

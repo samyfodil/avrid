@@ -1,0 +1,73 @@
+-- set
+sync 0
+blank storage a null 1 /storageevents.html local false false false true true true 2 true false
+child storage a null 1 /storageevents.html local false false false true true true 2 true false
+-- same value
+sync 0
+-- change
+sync 0
+blank storage a 1 2 /storageevents.html local false false false true true true 2 true false
+child storage a 1 2 /storageevents.html local false false false true true true 2 true false
+-- remove missing
+sync 0
+-- remove
+sync 0
+blank storage a 2 null /storageevents.html local false false false true true true 2 true false
+child storage a 2 null /storageevents.html local false false false true true true 2 true false
+-- clear empty
+sync 0
+-- set b
+sync 0
+blank storage b null x /storageevents.html local false false false true true true 2 true false
+child storage b null x /storageevents.html local false false false true true true 2 true false
+-- clear
+sync 0
+blank storage null null null /storageevents.html local false false false true true true 2 true false
+child storage null null null /storageevents.html local false false false true true true 2 true false
+-- number
+sync 0
+blank storage 5 null 6 /storageevents.html local false false false true true true 2 true false
+child storage 5 null 6 /storageevents.html local false false false true true true 2 true false
+-- delete prop
+sync 0
+blank storage 5 6 null /storageevents.html local false false false true true true 2 true false
+child storage 5 6 null /storageevents.html local false false false true true true 2 true false
+-- three
+sync 0
+blank storage o1 null 1 /storageevents.html local false false false true true true 2 true false
+blank storage o2 null 2 /storageevents.html local false false false true true true 2 true false
+blank storage o3 null 3 /storageevents.html local false false false true true true 2 true false
+child storage o1 null 1 /storageevents.html local false false false true true true 2 true false
+child storage o2 null 2 /storageevents.html local false false false true true true 2 true false
+child storage o3 null 3 /storageevents.html local false false false true true true 2 true false
+-- blank sets
+sync 0
+child storage c null 3 about:blank local false false false true true true 2 true false
+parent storage c null 3 about:blank local false false false true true true 2 true false
+blank area false 3
+-- child sets
+blank storage d null 4 /storageevents-child.html local false false false true true true 2 true false
+parent storage d null 4 /storageevents-child.html local false false false true true true 2 true false
+-- session set
+sync 0
+blank storage s null 1 /storageevents.html session false false false true true true 2 true false
+child storage s null 1 /storageevents.html session false false false true true true 2 true false
+-- blank session
+sync 0
+child storage s2 null 2 about:blank session false false false true true true 2 true false
+parent storage s2 null 2 about:blank session false false false true true true 2 true false
+-- child session
+blank storage t null 5 /storageevents-child.html session false false false true true true 2 true false
+parent storage t null 5 /storageevents-child.html session false false false true true true 2 true false
+-- child reads
+child reads [["s","1"],["s2","2"],["t","5"]] [["c","3"],["d","4"],["o1","1"],["o2","2"],["o3","3"]]
+-- onstorage
+sync 0
+blank storage h null 1 /storageevents.html local false false false true true true 2 true false
+blank onstorage h
+child storage h null 1 /storageevents.html local false false false true true true 2 true false
+-- after remove
+sync 0
+blank storage r null 1 /storageevents.html local false false false true true true 2 true false
+child storage r null 1 /storageevents.html local false false false true true true 2 true false
+-- final [["c","3"],["d","4"],["h","1"],["o1","1"],["o2","2"],["o3","3"],["r","1"]] [["s","1"],["s2","2"],["t","5"]]

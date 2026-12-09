@@ -1,0 +1,66 @@
+nav Google Inc.  20030107 number true number true function false get/-/true/true get/-/true/true [object Navigator]
+plugins [object PluginArray] 0 null null undefined [object MimeTypeArray] 0 null 0 true true function function
+plugin protos constructor,item,length,namedItem,refresh | constructor,item,length,namedItem | constructor,description,filename,item,length,name,namedItem | constructor,description,enabledPlugin,suffixes,type
+plugin errs TypeError: Failed to construct 'PluginArray': Illegal constructor | TypeError: Failed to construct 'MimeType': Illegal constructor | TypeError: Failed to execute 'item' on 'PluginArray': 1 argument required, but only 0 present. | TypeError: Failed to execute 'namedItem' on 'MimeTypeArray': 1 argument required, but only 0 present.
+connection [object NetworkInformation] 4g number 0 0 false undefined undefined constructor,downlink,effectiveType,onchange,rtt,saveData true null true TypeError: Failed to construct 'NetworkInformation': Illegal constructor
+permissions [object Permissions] constructor,query constructor,name,onchange,state true TypeError: Failed to construct 'Permissions': Illegal constructor
+perm accelerometer sensors:granted
+perm ambient-light-sensor TypeError: Failed to execute 'query' on 'Permissions': GenericSensorExtraClasses flag is not enabled.
+perm background-fetch background_fetch:granted
+perm background-sync background_sync:granted
+perm bluetooth TypeError: Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value 'bluetooth' is not a valid enum value of type PermissionName.
+perm camera video_capture:prompt
+perm captured-surface-control captured-surface-control:prompt
+perm clipboard-read clipboard_read:prompt
+perm clipboard-write clipboard_write:granted
+perm display-capture display_capture:prompt
+perm fullscreen TypeError: Failed to execute 'query' on 'Permissions': Fullscreen Permission only supports allowWithoutGesture:true.
+perm geolocation geolocation:prompt
+perm gyroscope sensors:granted
+perm idle-detection idle_detection:prompt
+perm keyboard-lock keyboard-lock:granted
+perm local-fonts local_fonts:prompt
+perm local-network-access local-network-access:prompt
+perm magnetometer sensors:granted
+perm microphone audio_capture:prompt
+perm midi midi:prompt
+perm nfc TypeError: Failed to execute 'query' on 'Permissions': Web NFC is not enabled.
+perm notifications notifications:prompt
+perm payment-handler payment_handler:granted
+perm periodic-background-sync periodic_background_sync:denied
+perm persistent-storage durable_storage:prompt
+perm pointer-lock pointer-lock:granted
+perm push NotSupportedError: Failed to execute 'query' on 'Permissions': Push Permission without userVisibleOnly:true isn't supported yet.
+perm screen-wake-lock screen_wake_lock:granted
+perm speaker-selection TypeError: Failed to execute 'query' on 'Permissions': The Speaker Selection API is not enabled.
+perm storage-access storage-access:granted
+perm system-wake-lock TypeError: Failed to execute 'query' on 'Permissions': System Wake Lock is not enabled.
+perm top-level-storage-access TypeError: Failed to execute 'query' on 'Permissions': The requested origin is invalid.
+perm web-app-installation TypeError: Failed to execute 'query' on 'Permissions': The Web App Install API is not enabled.
+perm window-management window-management:prompt
+perm foo TypeError: Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value 'foo' is not a valid enum value of type PermissionName.
+perm {"name":"push","userVisibleOnly":true} notifications:prompt
+perm {"name":"midi","sysex":true} midi:prompt
+perm {"name":"camera","panTiltZoom":true} video_capture:prompt
+perm {"name":"fullscreen","allowWithoutGesture":true} fullscreen:denied
+perm {"name":"top-level-storage-access","requestedOrigin":"https://a.test"} top-level-storage-access:prompt
+perm {} TypeError: Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': Required member is undefined.
+perm none TypeError: Failed to execute 'query' on 'Permissions': parameter 1 is not of type 'object'.
+perm undefined TypeError: Failed to execute 'query' on 'Permissions': parameter 1 is not of type 'object'.
+status [object PermissionStatus] null 
+notification default 2 1 length,maxActions,name,permission,prototype,requestPermission actions,badge,body,close,constructor,data,dir,icon,image,lang,onclick,onclose,onerror,onshow,renotify,requireInteraction,silent,tag,timestamp,title,vibrate true get/-/true/true
+new notification hi|b|t|auto|||||{"a":1}|0|number|false|false|false|[] [object Notification]
+notification errs TypeError: Failed to construct 'Notification': 1 argument required, but only 0 present. | TypeError: Failed to construct 'Notification': Notifications which set the renotify flag must specify a non-empty tag. | TypeError: Failed to construct 'Notification': Silent notifications must not specify vibration patterns.
+notification event error
+notification request denied denied denied
+activation [object UserActivation] constructor,hasBeenActive,isActive false false true TypeError: Failed to construct 'UserActivation': Illegal constructor
+screen [object Screen] availHeight,availLeft,availTop,availWidth,colorDepth,constructor,height,isExtended,onchange,orientation,pixelDepth,width 24 24 false TypeError: Failed to construct 'Screen': Illegal constructor true get/set/true/true
+orientation [object ScreenOrientation] angle,constructor,lock,onchange,type,unlock 0 true null
+lock NotSupportedError: screen.orientation.lock() is not available on this device. | TypeError: Failed to execute 'lock' on 'ScreenOrientation': The provided value 'sideways' is not a valid enum value of type OrientationLockType. | TypeError: Failed to execute 'lock' on 'ScreenOrientation': 1 argument required, but only 0 present. | undefined
+window get/set/true/true get/set/true/true number number
+chrome value/-/true/false loadTimes,csi,app function () { [native code] } function () { [native code] }   0 undefined
+loadTimes requestTime,startLoadTime,commitLoadTime,finishDocumentLoadTime,finishLoadTime,firstPaintTime,firstPaintAfterLoadTime,navigationType,wasFetchedViaSpdy,wasNpnNegotiated,npnNegotiatedProtocol,wasAlternateProtocolAvailable,connectionInfo number,number,number,number,number,number,number,string,boolean,boolean,string,boolean,string Other false unknown true 0
+csi startE,onloadT,pageT,tran number,number,number,number 15 true true
+app isInstalled,getDetails,getIsInstalled,installState,runningState,InstallState,RunningState false null false cannot_run {"DISABLED":"disabled","INSTALLED":"installed","NOT_INSTALLED":"not_installed"} {"CANNOT_RUN":"cannot_run","READY_TO_RUN":"ready_to_run","RUNNING":"running"} function getDetails() { [native code] } function installState() { [native code] } 0 value/-/true/true TypeError: Error in invocation of app.getDetails():  TypeError: Error in invocation of app.runningState(): 
+installState async not_installed undefined
+memory [object MemoryInfo] jsHeapSizeLimit,totalJSHeapSize,usedJSHeapSize totalJSHeapSize,usedJSHeapSize,jsHeapSizeLimit number number 4294967296 false get/-/true/true undefined

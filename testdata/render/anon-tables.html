@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<title>Anonymous table boxes</title>
+<style>
+body { font: 14px sans-serif; }
+.t { display: table; border-spacing: 4px; background: #ddd; margin-bottom: 12px; }
+.g { display: table-row-group; }
+.r { display: table-row; }
+.c { display: table-cell; background: #9cf; padding: 4px; }
+.cap { display: table-caption; }
+.r::after { content: "after"; background: #fc9; }
+.f { float: right; background: #c9f; }
+b { background: #ff9; }
+</style>
+<p>Cells in a block get a table and a row:</p>
+<div>
+  <div class="c">one</div> <div class="c">two</div>
+  <div class="c">three</div>
+</div>
+<p>Text and blocks in a table get a row and a cell:</p>
+<div class="t">
+  bare text
+  <div class="r"><div class="c">cell</div></div>
+  <div>a block</div>
+</div>
+<p>A row with text and a pseudo-element after its cell:</p>
+<div class="t"><div class="r">text <div class="c">cell</div></div></div>
+<p>A floated row group in a table becomes a block in an anonymous cell:</p>
+<div class="t" style="width: 300px">
+  <div class="g f"><div class="r"><div class="c">in</div><div class="c">float</div></div></div>
+  <div class="r"><div class="c">row</div></div>
+</div>
+<p>Table parts in an inline get an inline table:
+<span><span class="c">x</span><span class="c">y</span></span> after.</p>
+<p>A caption and a row without a table:</p>
+<div class="cap">caption</div>
+<div class="r"><b>bold</b><div class="c">cell</div></div>

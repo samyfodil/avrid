@@ -1,0 +1,133 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>websocket</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const err = e => 'threw ' + e.name + ': ' + e.message;
+const at = 'ws://' + location.host;
+// open is a socket to path, with what happened to it as it opened and
+// until it closed, then the socket.
+function events(ws) {
+	const seen = [];
+	for (const t of ['open', 'message', 'error', 'close'])
+		ws.addEventListener(t, e => {
+			let s = `${t} ${ws.readyState} ${e.constructor.name} ${e.isTrusted} ${e.bubbles} ${e.cancelable}`;
+			if (t === 'message') s += ` ${typeof e.data === 'string' ? JSON.stringify(e.data.length > 40 ? e.data.slice(0, 10) + '… ' + e.data.length : e.data) : Object.prototype.toString.call(e.data)} ${e.origin} ${JSON.stringify(e.lastEventId)} ${e.source} ${e.ports.length}`;
+			if (t === 'close') s += ` ${e.wasClean} ${e.code} ${JSON.stringify(e.reason)}`;
+			if (t === 'open') s += ` ${JSON.stringify(ws.protocol)} ${JSON.stringify(ws.extensions)}`;
+			seen.push(s);
+		});
+	return seen;
+}
+const closed = ws => new Promise(r => ws.addEventListener('close', r));
+const opened = ws => new Promise(r => ws.addEventListener('open', r));
+const message = ws => new Promise(r => ws.addEventListener('message', e => r(e), { once: true }));
+const text = async d => typeof d === 'string' ? JSON.stringify(d) : d instanceof Blob ? 'Blob ' + d.type + ' ' + JSON.stringify(await d.text()) : d instanceof ArrayBuffer ? 'ArrayBuffer ' + [...new Uint8Array(d)] : String(d);
+(async () => {
+	log('proto', Object.getOwnPropertyNames(WebSocket.prototype).join());
+	log('statics', Object.getOwnPropertyNames(WebSocket).join(), WebSocket.length, WebSocket.CONNECTING, WebSocket.OPEN, WebSocket.CLOSING, WebSocket.CLOSED, WebSocket.prototype.CLOSED);
+	for (const [label, f] of [
+		['no args', () => new WebSocket()],
+		['bad url', () => new WebSocket('ws://[bad')],
+		['ftp', () => new WebSocket('ftp://example.com/')],
+		['fragment', () => new WebSocket(at + '/ws/echo#frag')],
+		['empty fragment', () => new WebSocket(at + '/ws/echo#')],
+		['bad protocol', () => new WebSocket(at + '/ws/echo', 'a b')],
+		['empty protocol', () => new WebSocket(at + '/ws/echo', '')],
+		['duplicate protocol', () => new WebSocket(at + '/ws/echo', ['chat', 'chat'])],
+		['protocol object', () => new WebSocket(at + '/ws/echo', {})],
+	]) {
+		try { const ws = f(); log(label, 'made', ws.url); ws.close(); } catch (e) { log(label, err(e)); }
+	}
+	for (const u of ['/ws/echo?q=1', 'http://' + location.host + '/ws/echo', 'ws://' + location.host.toUpperCase() + '/a/../ws/echo']) {
+		const ws = new WebSocket(u);
+		log('url', ws.url, ws.readyState, ws.binaryType, ws.bufferedAmount, JSON.stringify(ws.protocol), JSON.stringify(ws.extensions));
+		ws.close();
+	}
+
+	let ws = new WebSocket(at + '/ws/echo', ['other', 'chat']);
+	let seen = events(ws);
+	try { ws.send('early'); } catch (e) { log('send connecting', err(e)); }
+	await opened(ws);
+	log('opened', ws.readyState, ws.protocol, ws.extensions);
+	ws.send('hello');
+	log('buffered', ws.bufferedAmount > 0);
+	log('echo text', await text((await message(ws)).data));
+	ws.send(new Uint8Array([1, 2, 3]));
+	log('echo bytes blob', await text((await message(ws)).data));
+	ws.binaryType = 'arraybuffer';
+	ws.send(new Uint8Array([4, 5, 6]).buffer);
+	log('echo bytes arraybuffer', await text((await message(ws)).data));
+	ws.send(new Blob(['blob text'], { type: 'text/plain' }));
+	log('echo blob', await text((await message(ws)).data));
+	ws.send(new DataView(new Uint8Array([7, 8, 9, 10]).buffer, 1, 2));
+	log('echo view', await text((await message(ws)).data));
+	ws.binaryType = 'blob';
+	ws.binaryType = 'bogus';
+	log('binaryType', ws.binaryType);
+	ws.send('é€😀');
+	log('echo unicode', await text((await message(ws)).data));
+	ws.send('x'.repeat(100000));
+	log('echo big', ((await message(ws)).data).length);
+	log('buffered after', ws.bufferedAmount);
+	for (const [label, f] of [
+		['close 1001', () => ws.close(1001)],
+		['close 2999', () => ws.close(2999)],
+		['close 5000', () => ws.close(5000)],
+		['close long reason', () => ws.close(1000, 'é'.repeat(62))],
+		['close bad code', () => ws.close('x')],
+	]) {
+		try { f(); log(label, 'ok', ws.readyState); } catch (e) { log(label, err(e)); }
+	}
+	ws.close(4321, 'bye now');
+	log('closing', ws.readyState);
+	ws.send('after close');
+	log('buffered closing', ws.bufferedAmount);
+	await closed(ws);
+	log('closed', ws.readyState, ws.bufferedAmount);
+	ws.send('after closed');
+	log('buffered closed', ws.bufferedAmount);
+	for (const s of seen) log(' ', s);
+
+	for (const path of ['/ws/server-close', '/ws/server-close-bare', '/ws/drop', '/ws/reject', '/ws/no-protocol', '/ws/hello', '/ws/bad-utf8']) {
+		ws = new WebSocket(at + path, path === '/ws/no-protocol' ? 'chat' : []);
+		seen = events(ws);
+		if (path === '/ws/hello') ws.addEventListener('message', e => { if (e.data === 'bye') ws.close(); });
+		await closed(ws);
+		await new Promise(r => setTimeout(r, 50));
+		log(path);
+		for (const s of seen) log(' ', s);
+	}
+
+	ws = new WebSocket(at + '/ws/echo');
+	seen = events(ws);
+	ws.close();
+	log('close connecting', ws.readyState);
+	await closed(ws);
+	await new Promise(r => setTimeout(r, 50));
+	for (const s of seen) log(' ', s);
+
+	ws = new WebSocket(at + '/ws/echo');
+	seen = events(ws);
+	ws.onopen = () => ws.close();
+	ws.onclose = e => seen.push('onclose ' + e.code);
+	log('handlers', typeof ws.onopen, ws.onmessage, ws.onerror);
+	await closed(ws);
+	await new Promise(r => setTimeout(r, 50));
+	for (const s of seen) log(' ', s);
+	const worker = new Worker(URL.createObjectURL(new Blob([`
+		const ws = new WebSocket('${at}/ws/hello'), seen = [];
+		ws.onopen = () => seen.push('open ' + ws.url + ' ' + ws.readyState);
+		ws.onmessage = e => {
+			seen.push('message ' + (typeof e.data === 'string' ? e.data : Object.prototype.toString.call(e.data)) + ' ' + e.origin);
+			if (e.data === 'bye') ws.close(3001, 'from worker');
+		};
+		ws.onclose = e => postMessage(seen.concat('close ' + e.code + ' ' + e.wasClean + ' ' + JSON.stringify(e.reason)).join('|'));
+	`], { type: 'text/javascript' })));
+	log('worker', typeof WebSocket);
+	for (const s of (await new Promise(r => worker.onmessage = e => r(e.data))).split('|')) log(' ', s);
+	log('done');
+})().catch(e => log('fatal', err(e))).finally(() => fetch('/result', { method: 'POST', body: out.join('\n') }));
+</script>

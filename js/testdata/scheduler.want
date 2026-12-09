@@ -1,0 +1,34 @@
+types: object [object Scheduler] true function function function
+proto: postTask,yield,constructor | priority,onprioritychange,constructor | setPriority,constructor
+new Scheduler: TypeError: Failed to construct 'Scheduler': Illegal constructor
+signal: true true user-visible false
+ctl prio: background
+ctl bad: TypeError: Failed to construct 'TaskController': Failed to read the 'priority' property from 'TaskControllerInit': The provided value 'nope' is not a valid enum value of type TaskPriority.
+order: micro,user-blocking,user-blocking,user-visible,timeout,background,background
+results: background,user-visible,user-blocking,background,user-blocking
+default: ub,default,bg
+no cb: TypeError: Failed to execute 'postTask' on 'Scheduler': 1 argument required, but only 0 present.
+num cb: TypeError: Failed to execute 'postTask' on 'Scheduler': parameter 1 is not of type 'Function'.
+bad prio: TypeError: Failed to execute 'postTask' on 'Scheduler': Failed to read the 'priority' property from 'SchedulerPostTaskOptions': The provided value 'bad' is not a valid enum value of type TaskPriority.
+bad signal: TypeError: Failed to execute 'postTask' on 'Scheduler': Failed to read the 'signal' property from 'SchedulerPostTaskOptions': Failed to convert value to 'AbortSignal'.
+throws: RangeError: x
+aborted: AbortError: signal is aborted without reason
+aborted reason: why
+abort after: AbortError: signal is aborted without reason
+delay: d0,d20 true
+neg delay: TypeError: Failed to execute 'postTask' on 'Scheduler': Failed to read the 'delay' property from 'SchedulerPostTaskOptions': Value is outside the 'unsigned long long' value range.
+setPriority: A,B | prioritychange background user-blocking true
+same prio: ok 1
+bad setPriority: TypeError: Failed to execute 'setPriority' on 'TaskController': The provided value 'x' is not a valid enum value of type TaskPriority.
+reentrant: NotAllowedError: Failed to execute 'setPriority' on 'TaskController': Cannot change priority when a prioritychange event is in progress. user-visible
+prio both: ok
+any: true background false
+any follow: background
+yield: y1,y2,task,timeout
+yield ret: undefined
+event: background prioritychange
+event bad: TypeError: Failed to construct 'TaskPriorityChangeEvent': 2 arguments required, but only 1 present.
+yield in task: after
+yield aborted: AbortError: signal is aborted without reason
+desc: ["get","set","enumerable","configurable"] false
+scheduling: object function isInputPending,constructor false

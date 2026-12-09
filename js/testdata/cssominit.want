@@ -1,0 +1,10 @@
+badbase=0
+relbase=null
+num!TypeError:Failed to construct 'CSSStyleSheet': The provided value is not of type 'CSSStyleSheetInit'.
+str!TypeError:Failed to construct 'CSSStyleSheet': The provided value is not of type 'CSSStyleSheetInit'.
+null=0
+mlist=print | print, screen | false
+dis=true
+order=disabled,media
+mediaset=tv, print
+emptytitle=,object

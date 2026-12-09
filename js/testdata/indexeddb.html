@@ -1,0 +1,436 @@
+<!doctype html><meta charset=utf-8><body><script>
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+const show = v => {
+	if (v === undefined) return 'undefined';
+	if (v instanceof ArrayBuffer) return 'AB[' + [...new Uint8Array(v)] + ']';
+	if (v instanceof Date) return 'D' + v.getTime();
+	if (Array.isArray(v)) return '[' + v.map(show).join(',') + ']';
+	if (v instanceof Map) return 'Map' + show([...v]);
+	if (v instanceof Set) return 'Set' + show([...v]);
+	if (v instanceof RegExp) return 'RE' + v;
+	if (ArrayBuffer.isView(v)) return v.constructor.name + '[' + [...v] + ']';
+	if (typeof IDBRecord !== 'undefined' && v instanceof IDBRecord) return 'R(' + show(v.key) + ',' + show(v.primaryKey) + ',' + show(v.value) + ')';
+	if (v && typeof v === 'object') return '{' + Object.keys(v).map(k => k + ':' + show(v[k])).join(',') + '}';
+	return typeof v === 'string' ? JSON.stringify(v) : String(v);
+};
+const err = e => e ? e.name + ': ' + e.message : String(e);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const done = r => new Promise(ok => {
+	r.addEventListener('success', () => ok(r.result));
+	r.addEventListener('error', e => { e.preventDefault(); ok('ERR ' + err(r.error)); });
+});
+const finish = tx => new Promise(ok => {
+	tx.addEventListener('complete', () => ok('complete'));
+	tx.addEventListener('abort', () => ok('abort ' + err(tx.error)));
+});
+const tryit = (label, f) => { try { log(label, show(f())); } catch (e) { log(label, 'threw', err(e)); } };
+const props = C => Object.getOwnPropertyNames(C.prototype).join();
+const openDB = (name, v, upgrade, extra = {}) => new Promise(ok => {
+	const r = v === undefined ? indexedDB.open(name) : indexedDB.open(name, v);
+	r.onupgradeneeded = e => { log('  upgradeneeded', e.oldVersion, e.newVersion, r.readyState, r.transaction.mode, r.result.version); upgrade?.(r.result, r.transaction, e); };
+	r.onblocked = e => log('  blocked', e.oldVersion, e.newVersion);
+	r.onsuccess = () => { log('  open success', r.result.version, r.transaction); ok(r.result); };
+	r.onerror = e => { log('  open error', err(r.error), e.bubbles, e.cancelable); ok(null); };
+	extra.request?.(r);
+});
+
+async function main() {
+	for (const C of [IDBFactory, IDBDatabase, IDBTransaction, IDBObjectStore, IDBIndex, IDBCursor, IDBCursorWithValue, IDBKeyRange, IDBRequest, IDBOpenDBRequest, IDBVersionChangeEvent, IDBRecord])
+		log(C.name, Object.getPrototypeOf(C.prototype).constructor.name, C.length, props(C));
+	log('static', Object.getOwnPropertyNames(IDBKeyRange).join());
+	const d = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+	log('window', Object.keys(d).join(), typeof d.get, typeof d.set, String(indexedDB), indexedDB === indexedDB);
+	for (const C of ['IDBFactory', 'IDBDatabase', 'IDBRequest', 'IDBKeyRange']) tryit('new ' + C, () => new window[C]());
+
+	log('-- keys');
+	const ks = [-Infinity, -1, -0, 0, 1e-300, 2, Infinity, new Date(0), new Date(5), '', '\0', 'a', 'a\0', 'ab', 'b', '\u00ff', '\u0100', '\ud800', '\ud83d\ude00', '\uffff',
+		new ArrayBuffer(0), new Uint8Array([0]), new Uint8Array([0, 0]), new Uint8Array([1]), new Uint8Array([255]), [], [0], [0, 0], [1], ['a'], [[]], [[0]]];
+	const row = [];
+	for (let i = 0; i + 1 < ks.length; i++) row.push(indexedDB.cmp(ks[i], ks[i + 1]));
+	log('cmp next', row.join(''));
+	log('cmp eq', indexedDB.cmp(-0, 0), indexedDB.cmp([1, 'a'], [1, 'a']), indexedDB.cmp(new Uint8Array([1, 2]), new Uint8Array([1, 2]).buffer), indexedDB.cmp(new Date(3), new Date(3)));
+	const sparse = [1, , 3]; const cyc = [1]; cyc.push(cyc);
+	for (const [n, k] of [['NaN', NaN], ['obj', {}], ['null', null], ['undef', undefined], ['bool', true], ['[NaN]', [NaN]], ['sparse', sparse], ['cycle', cyc], ['bad date', new Date(NaN)], ['sym', Symbol()], ['bigint', 1n]])
+		tryit('cmp ' + n, () => indexedDB.cmp(k, 1));
+	tryit('cmp 1 arg', () => indexedDB.cmp(1));
+
+	log('-- ranges');
+	const r1 = IDBKeyRange.bound(1, 5, true, false);
+	log('bound', show(r1.lower), show(r1.upper), r1.lowerOpen, r1.upperOpen, r1.includes(1), r1.includes(3), r1.includes(5), r1.includes('a'));
+	const r2 = IDBKeyRange.only([1, 'x']);
+	log('only', show(r2.lower), show(r2.upper), r2.lowerOpen, r2.upperOpen, r2.lower === r2.lower);
+	const r3 = IDBKeyRange.lowerBound('m');
+	log('lowerBound', show(r3.lower), show(r3.upper), r3.lowerOpen, r3.upperOpen, r3.includes('z'), r3.includes(5));
+	const r4 = IDBKeyRange.upperBound(new Date(9), true);
+	log('upperBound', show(r4.lower), show(r4.upper), r4.lowerOpen, r4.upperOpen, r4.includes(new Date(8)), r4.includes(new Date(9)));
+	tryit('bound reversed', () => IDBKeyRange.bound(5, 1));
+	tryit('bound open equal', () => IDBKeyRange.bound(1, 1, true));
+	tryit('bound equal', () => show(IDBKeyRange.bound(1, 1).lower));
+	tryit('only bad', () => IDBKeyRange.only({}));
+	tryit('includes bad', () => r1.includes(NaN));
+	tryit('includes none', () => r1.includes());
+
+	log('-- open');
+	await done(indexedDB.deleteDatabase('t1'));
+	tryit('open v0', () => indexedDB.open('t1', 0));
+	tryit('open v-1', () => indexedDB.open('t1', -1));
+	tryit('open none', () => indexedDB.open());
+	const r = indexedDB.open('t1', 1);
+	log('request', r.constructor.name, r.readyState, r.source, r.transaction, String(r.onsuccess));
+	tryit('result early', () => r.result);
+	tryit('error early', () => r.error);
+	let db = await new Promise(ok => {
+		r.onupgradeneeded = e => {
+			const db = r.result, tx = r.transaction;
+			log('upgradeneeded', e.constructor.name, e.oldVersion, e.newVersion, e.dataLoss, e.bubbles, e.cancelable, r.readyState, String(r.error));
+			log('upgrade tx', tx.mode, tx.durability, tx.db === db, show([...tx.objectStoreNames]), db.name, db.version, tx.error);
+			const a = db.createObjectStore('a', { keyPath: 'id' });
+			const b = db.createObjectStore('b', { autoIncrement: true });
+			const c = db.createObjectStore('c');
+			const d = db.createObjectStore('d', { keyPath: ['x', 'y'] });
+			const e2 = db.createObjectStore('e', { keyPath: 'p.q', autoIncrement: true });
+			log('stores', show([...db.objectStoreNames]), db.objectStoreNames.length, db.objectStoreNames.contains('c'), db.objectStoreNames.item(1), db.objectStoreNames === db.objectStoreNames);
+			log('a', a.name, show(a.keyPath), a.autoIncrement, a.transaction === tx, show([...a.indexNames]), tx.objectStore('a') === a);
+			log('b', b.name, show(b.keyPath), b.autoIncrement, 'd', show(d.keyPath), d.keyPath === d.keyPath, 'e', show(e2.keyPath), e2.autoIncrement);
+			for (const [n, f] of [['dup store', () => db.createObjectStore('a')], ['bad path', () => db.createObjectStore('z', { keyPath: 'a b' })],
+				['bad path2', () => db.createObjectStore('z', { keyPath: 'a..b' })], ['empty array path', () => db.createObjectStore('z', { keyPath: [] })],
+				['auto array', () => db.createObjectStore('z', { keyPath: ['a'], autoIncrement: true })], ['auto empty', () => db.createObjectStore('z', { keyPath: '', autoIncrement: true })],
+				['no name', () => db.createObjectStore()], ['delete missing', () => db.deleteObjectStore('nope')], ['tx store missing', () => tx.objectStore('nope')],
+				['transaction in upgrade', () => db.transaction('a')]])
+				tryit(n, f);
+			const byName = a.createIndex('byName', 'name');
+			const byTag = a.createIndex('byTag', 'tags', { multiEntry: true });
+			const byEmail = a.createIndex('byEmail', 'email', { unique: true });
+			const byPair = a.createIndex('byPair', ['name', 'n']);
+			log('indexes', show([...a.indexNames]), byName.name, show(byName.keyPath), byName.unique, byName.multiEntry, byTag.multiEntry, byEmail.unique, show(byPair.keyPath), byName.objectStore === a, a.index('byName') === byName);
+			for (const [n, f] of [['dup index', () => a.createIndex('byName', 'x')], ['bad index path', () => a.createIndex('z', '1x')],
+				['multi array', () => a.createIndex('z', ['a', 'b'], { multiEntry: true })], ['index missing', () => a.index('nope')],
+				['delete index missing', () => a.deleteIndex('nope')], ['createIndex 1 arg', () => a.createIndex('z')]])
+				tryit(n, f);
+			c.createIndex('gone', 'g');
+			c.deleteIndex('gone');
+			log('deleted index', show([...c.indexNames]));
+			db.createObjectStore('tmp').name = 'tmp2';
+			log('renamed', show([...db.objectStoreNames]));
+			db.deleteObjectStore('tmp2');
+			log('after delete', show([...db.objectStoreNames]));
+			tx.oncomplete = () => log('upgrade complete', r.readyState, r.transaction === null);
+			e.target.addEventListener('success', () => log('success after complete', r.transaction));
+		};
+		r.onsuccess = e => { log('success', e.constructor.name, e.bubbles, r.readyState, r.result.version, r.transaction); ok(r.result); };
+		r.onerror = () => log('error', err(r.error));
+		r.onblocked = () => log('blocked');
+	});
+	log('db', db.name, db.version, show([...db.objectStoreNames]), String(db.onversionchange));
+	tryit('createObjectStore outside', () => db.createObjectStore('x'));
+	tryit('transaction unknown', () => db.transaction('nope'));
+	tryit('transaction empty', () => db.transaction([]));
+	tryit('transaction mode', () => db.transaction('a', 'bogus'));
+	tryit('transaction versionchange', () => db.transaction('a', 'versionchange'));
+	tryit('transaction durability', () => db.transaction('a', 'readonly', { durability: 'x' }));
+	tryit('transaction none', () => db.transaction());
+
+	log('-- write');
+	let tx = db.transaction(['a', 'b', 'c', 'd', 'e', 'a'], 'readwrite', { durability: 'relaxed' });
+	log('tx', tx.mode, tx.durability, show([...tx.objectStoreNames]), tx.db === db, tx.error);
+	let a = tx.objectStore('a'), b = tx.objectStore('b'), c = tx.objectStore('c'), dd = tx.objectStore('d'), e = tx.objectStore('e');
+	const order = [];
+	const track = (n, rq) => { rq.addEventListener('success', () => order.push(n + '=' + show(rq.result))); rq.addEventListener('error', ev => { order.push(n + '!' + rq.error.name); ev.preventDefault(); }); return rq; };
+	track('a1', a.put({ id: 1, name: 'ann', tags: ['x', 'y', 'x'], email: 'a@x', n: 1 }));
+	track('a2', a.put({ id: 2, name: 'bob', tags: ['y'], email: 'b@x', n: 2 }));
+	track('a3', a.add({ id: 3, name: 'bob', tags: 'z', email: 'c@x', n: 1 }));
+	track('a4', a.add({ id: 1, name: 'dup' }));
+	track('a5', a.put({ id: 4, name: 'eve', email: 'a@x' }));
+	track('a6', a.put({ id: 5, name: 'cy', tags: [1, NaN, [2]], n: 3 }));
+	track('a7', a.put({ id: 'k', name: 'str', tags: [] }));
+	track('b1', b.put('first'));
+	track('b2', b.put('second'));
+	track('b3', b.put('ten', 10));
+	track('b4', b.add('next'));
+	track('b5', b.put('neg', -5));
+	track('b6', b.put('frac', 12.5));
+	track('b7', b.add('after frac'));
+	track('c1', c.put({ d: new Date(7), m: new Map([[1, 2]]), s: new Set(['q']), re: /x/g, u: new Uint16Array([1, 2]), ab: new ArrayBuffer(2), nested: [[1], { k: [2] }] }, 'v'));
+	track('c2', c.put('bin', new Uint8Array([1, 2])));
+	track('c3', c.put('date', new Date(100)));
+	track('c4', c.put('arr', [1, 'a', [new Date(2)]]));
+	track('d1', dd.put({ x: 1, y: 'b', v: 'xy' }));
+	track('e1', e.put({ v: 'no p' }));
+	track('e2', e.put({ p: {}, v: 'empty p' }));
+	track('e3', e.put({ p: { q: 50 }, v: 'given' }));
+	track('e4', e.add({ v: 'next' }));
+	for (const [n, f] of [['inline key', () => a.put({ id: 9 }, 9)], ['no key', () => c.put('x')], ['bad key', () => c.put('x', {})],
+		['no path value', () => a.put({ name: 'x' })], ['bad path value', () => a.put({ id: {} })], ['clone fn', () => c.put(() => 1, 1)],
+		['clone sym', () => c.put(Symbol('s'), 1)], ['inject fail', () => e.put({ p: 5 })], ['dd missing', () => dd.put({ x: 1 })],
+		['put no args', () => c.put()], ['get no args', () => c.get()], ['get undefined', () => c.get(undefined)], ['delete null', () => c.delete(null)]])
+		tryit(n, f);
+	tx.onerror = ev => log('tx onerror', ev.target.constructor.name, ev.eventPhase);
+	db.onerror = ev => log('db onerror', ev.target.constructor.name, ev.eventPhase);
+	log('finish', await finish(tx), tx.error);
+	log('order', order.join(' '));
+
+	log('-- read');
+	tx = db.transaction(['a', 'b', 'c', 'd', 'e']);
+	a = tx.objectStore('a'); b = tx.objectStore('b'); c = tx.objectStore('c');
+	const reads = [];
+	const rd = (n, rq) => reads.push(done(rq).then(v => n + ' ' + (typeof v === 'string' && v.startsWith('ERR') ? v : show(v))));
+	rd('get 1', a.get(1));
+	rd('get range', a.get(IDBKeyRange.lowerBound(2, true)));
+	rd('get miss', a.get(99));
+	rd('getKey', a.getKey(IDBKeyRange.bound(2, 4)));
+	rd('getAll', a.getAll());
+	rd('getAll range 2', a.getAll(IDBKeyRange.bound(2, 'z'), 2));
+	rd('getAll opts', a.getAll({ query: IDBKeyRange.upperBound(4), count: 3, direction: 'prev' }));
+	rd('getAllKeys', a.getAllKeys());
+	rd('getAllKeys 0', a.getAllKeys(null, 0));
+	rd('count', a.count());
+	rd('count range', a.count(IDBKeyRange.bound(2, 5)));
+	rd('count key', a.count(3));
+	rd('b all', b.getAll());
+	rd('b keys', b.getAllKeys());
+	rd('c all', c.getAll());
+	rd('c keys', c.getAllKeys());
+	rd('c bin', c.get(new Uint8Array([1, 2]).buffer));
+	rd('c date', c.get(new Date(100)));
+	rd('d', tx.objectStore('d').get([1, 'b']));
+	rd('e all', tx.objectStore('e').getAll());
+	rd('e keys', tx.objectStore('e').getAllKeys());
+	const byName = a.index('byName'), byTag = a.index('byTag'), byEmail = a.index('byEmail'), byPair = a.index('byPair');
+	rd('ix get', byName.get('bob'));
+	rd('ix getKey', byName.getKey('bob'));
+	rd('ix getAll', byName.getAll());
+	rd('ix getAllKeys', byName.getAllKeys());
+	rd('ix getAll bob', byName.getAll('bob'));
+	rd('ix count', byName.count());
+	rd('tag keys', byTag.getAllKeys());
+	rd('tag count', byTag.count());
+	rd('tag y', byTag.getAll('y'));
+	rd('tag num', byTag.getAllKeys(IDBKeyRange.upperBound(10)));
+	rd('email', byEmail.getAllKeys());
+	rd('pair', byPair.getAllKeys());
+	rd('records', a.getAllRecords({ direction: 'prev', count: 2 }));
+	rd('ix records', byName.getAllRecords({ query: 'bob' }));
+	rd('ix records unique', byName.getAllRecords({ direction: 'prevunique' }));
+	rd('ix getAll nextunique', byName.getAll({ direction: 'nextunique' }));
+	for (const [n, f] of [['put readonly', () => a.put({ id: 8 })], ['delete readonly', () => a.delete(1)], ['clear readonly', () => a.clear()],
+		['createIndex outside', () => a.createIndex('q', 'q')], ['rename outside', () => { a.name = 'q'; }], ['getAll bad count', () => a.getAll(null, -1)],
+		['getAll bad dir', () => a.getAll({ direction: 'up' })]])
+		tryit(n, f);
+	for (const s of await Promise.all(reads)) log(s);
+	log('read finish', await finish(tx));
+
+	log('-- cursors');
+	tx = db.transaction('a', 'readwrite');
+	a = tx.objectStore('a');
+	const walk = (label, rq, step = c => c.continue()) => new Promise(ok => {
+		const seen = [];
+		rq.onsuccess = () => {
+			const cur = rq.result;
+			if (!cur) { log(label, seen.join(' ') || '-'); ok(); return; }
+			seen.push(show(cur.key) + '/' + show(cur.primaryKey) + ('value' in cur ? '=' + (cur.value?.name ?? show(cur.value)) : ''));
+			step(cur, seen);
+		};
+		rq.onerror = () => { log(label, 'error', err(rq.error)); ok(); };
+	});
+	await walk('store next', a.openCursor());
+	await walk('store prev', a.openCursor(null, 'prev'));
+	await walk('store range', a.openCursor(IDBKeyRange.bound(2, 4, false, true)));
+	await walk('store key', a.openKeyCursor(IDBKeyRange.lowerBound(3)));
+	await walk('store prevunique', a.openKeyCursor(null, 'prevunique'));
+	await walk('name next', a.index('byName').openCursor());
+	await walk('name nextunique', a.index('byName').openCursor(null, 'nextunique'));
+	await walk('name prev', a.index('byName').openCursor(null, 'prev'));
+	await walk('name prevunique', a.index('byName').openCursor(null, 'prevunique'));
+	await walk('tag next', a.index('byTag').openKeyCursor());
+	await walk('advance 2', a.openCursor(), c => c.advance(2));
+	await walk('continue key', a.openCursor(), (c, s) => s.length === 1 ? c.continue(4) : c.continue());
+	await walk('continue prev key', a.openCursor(null, 'prev'), (c, s) => s.length === 1 ? c.continue(3) : c.continue());
+	await walk('continuePrimaryKey', a.index('byName').openCursor(), (c, s) => s.length === 1 ? c.continuePrimaryKey('bob', 3) : c.continue());
+	await walk('continuePrimaryKey prev', a.index('byName').openCursor(null, 'prev'), (c, s) => s.length === 1 ? c.continuePrimaryKey('bob', 2) : c.continue());
+	await new Promise(ok => {
+		const rq = a.openCursor();
+		let n = 0;
+		rq.onsuccess = () => {
+			const cur = rq.result;
+			if (!cur) { ok(); return; }
+			if (n++ === 0) {
+				log('cursor', cur.constructor.name, cur.source === a, cur.direction, cur.request === rq, rq.readyState, cur.key === cur.key, cur.value === cur.value);
+				for (const [label, f] of [['continue less', () => cur.continue(0)], ['continue same', () => cur.continue(1)], ['advance 0', () => cur.advance(0)],
+					['continuePrimaryKey store', () => cur.continuePrimaryKey(2, 2)], ['update other key', () => cur.update({ id: 99 })], ['update no args', () => cur.update()]])
+					tryit(label, f);
+				const u = cur.update({ id: 1, name: 'ann2', email: 'a2@x' });
+				log('update request', u.source === cur, u.readyState);
+				u.onsuccess = () => log('updated', show(u.result));
+				cur.continue();
+				tryit('continue twice', () => cur.continue());
+				log('after continue', rq.readyState, show(cur.key));
+				return;
+			}
+			if (cur.key === 2) {
+				const d = cur.delete();
+				d.onsuccess = () => log('deleted', show(d.result), d.source === cur);
+			}
+			cur.continue();
+		};
+	});
+	const kc = await new Promise(ok => { const rq = a.openKeyCursor(); rq.onsuccess = () => { const c = rq.result; tryit('key cursor update', () => c.update({})); tryit('key cursor delete', () => c.delete()); log('key cursor', c.constructor.name, 'value' in c); ok(c); }; });
+	await walk('after edits', a.openCursor());
+	log('cursor finish', await finish(tx));
+	tryit('cursor after finish', () => kc.continue());
+	tryit('store after finish', () => a.get(1));
+	tryit('objectStore after finish', () => tx.objectStore('a'));
+	tryit('index after finish', () => a.index('byName'));
+
+	log('-- events');
+	tx = db.transaction(['a', 'c'], 'readwrite');
+	const evs = [];
+	const listen = (t, name) => {
+		t.addEventListener('error', e => evs.push(name + ' cap' + e.eventPhase), true);
+		t.addEventListener('error', e => evs.push(name + ' bub' + e.eventPhase + (e.composedPath ? ' path' + e.composedPath().length : '')));
+	};
+	db.onerror = null;
+	listen(db, 'db'); listen(tx, 'tx');
+	const dup = tx.objectStore('a').add({ id: 1 });
+	listen(dup, 'rq');
+	dup.addEventListener('error', e => { evs.push('rq stop'); e.stopPropagation(); });
+	dup.addEventListener('error', e => { evs.push('rq after stop'); e.preventDefault(); });
+	const ok2 = tx.objectStore('c').put('after', 'z');
+	ok2.onsuccess = () => evs.push('after dup ok');
+	log('events finish', await finish(tx));
+	log('events', evs.join(', '));
+
+	tx = db.transaction('c', 'readwrite');
+	const seq = [];
+	const p1 = tx.objectStore('c').put(1, 'q1');
+	const p2 = tx.objectStore('c').add(2, 'q1');
+	const p3 = tx.objectStore('c').put(3, 'q3');
+	p1.onsuccess = () => seq.push('p1');
+	p2.onerror = e => seq.push('p2 error ' + e.defaultPrevented);
+	p3.onerror = e => seq.push('p3 ' + p3.error.name + ' ' + p3.error.message + ' ' + p3.readyState);
+	tx.onabort = e => seq.push('abort ' + e.bubbles + ' ' + err(tx.error));
+	db.addEventListener('abort', () => seq.push('db abort'), { once: true });
+	log('unhandled', await finish(tx));
+	log('unhandled seq', seq.join(', '));
+
+	tx = db.transaction('c', 'readwrite');
+	const g1 = tx.objectStore('c').get('v');
+	g1.onsuccess = () => { throw new Error('boom'); };
+	const g2 = tx.objectStore('c').get('v');
+	g2.onerror = () => log('g2', err(g2.error));
+	const oldErr = window.onerror;
+	window.onerror = m => { log('onerror', m); return true; };
+	log('thrown', await finish(tx));
+	window.onerror = oldErr;
+
+	tx = db.transaction('c', 'readwrite');
+	tx.objectStore('c').put('x', 'aborted');
+	tx.abort();
+	tryit('abort twice', () => tx.abort());
+	log('explicit abort', await finish(tx), tx.error);
+	log('abort undone', show(await done(db.transaction('c').objectStore('c').get('aborted'))));
+
+	tx = db.transaction('c', 'readwrite');
+	const cm = tx.objectStore('c').put('committed', 'cm');
+	cm.onsuccess = () => log('cm success', tx.mode);
+	tx.commit();
+	tryit('put after commit', () => tx.objectStore('c').put(1, 2));
+	tryit('commit twice', () => tx.commit());
+	log('commit', await finish(tx));
+
+	log('-- lifetime');
+	tx = db.transaction('c');
+	await Promise.resolve();
+	tryit('after microtask', () => tx.objectStore('c').count().readyState);
+	await wait(0);
+	tryit('after task', () => tx.objectStore('c').count());
+	log('lifetime', await finish(tx));
+	tx = db.transaction('c');
+	log('empty tx', await finish(tx));
+
+	log('-- scheduling');
+	const sched = [], apart = [];
+	const t1 = db.transaction('c', 'readwrite'), t2 = db.transaction('c', 'readwrite'), t3 = db.transaction('c'), t4 = db.transaction('a'), t5 = db.transaction('c');
+	for (const [n, t] of [['t1', t1], ['t2', t2], ['t3', t3], ['t4', t4], ['t5', t5]]) {
+		const rq = t.objectStore(t.objectStoreNames[0]).count();
+		const to = n === 't4' ? apart : sched;
+		rq.onsuccess = () => to.push(n + ' ' + rq.result);
+		t.oncomplete = () => to.push(n + ' done');
+		if (n === 't1') t.objectStore('c').put('s', 's1');
+		if (n === 't2') t.objectStore('c').put('s', 's2');
+	}
+	await finish(t5);
+	await wait(20);
+	log('sched', sched.join(', '), '|', apart.join(', '));
+
+	log('-- versionchange');
+	const vc = [];
+	db.onversionchange = e => { vc.push('versionchange ' + e.oldVersion + ' ' + e.newVersion + ' ' + e.constructor.name); };
+	const db2p = openDB('t1', 2, (db2, tx2) => {
+		vc.push('upgrade ' + show([...db2.objectStoreNames]));
+		db2.createObjectStore('f');
+		tx2.objectStore('a').name = 'a2';
+		tx2.objectStore('a2').deleteIndex('byPair');
+		tx2.objectStore('a2').index('byName').name = 'byName2';
+	}, { request: r => { r.onblocked = e => { vc.push('blocked ' + e.oldVersion + ' ' + e.newVersion); db.close(); vc.push('closed ' + db.version); }; } });
+	const db2 = await db2p;
+	log('vc', vc.join(', '));
+	log('db2', db2.version, show([...db2.objectStoreNames]), show([...db2.transaction('a2').objectStore('a2').indexNames]));
+	tryit('closed db transaction', () => db.transaction('c'));
+	log('old db', db.version, show([...db.objectStoreNames]));
+
+	log('-- upgrade abort');
+	db2.onversionchange = () => { log('db2 versionchange'); db2.close(); };
+	let handle;
+	const db3 = await openDB('t1', 5, (d3, t3) => {
+		const g = d3.createObjectStore('g');
+		g.createIndex('gi', 'k');
+		handle = t3.objectStore('a2');
+		handle.name = 'a3';
+		t3.objectStore('c').createIndex('ci', 'k');
+		d3.deleteObjectStore('b');
+		t3.onabort = () => log('upgrade abort event', d3.version, show([...d3.objectStoreNames]), handle.name, show([...handle.indexNames]), g.name, err(t3.error));
+		t3.abort();
+		log('after abort call', d3.version, t3.mode);
+	});
+	log('db3', db3);
+	const db4 = await openDB('t1');
+	log('db4', db4.version, show([...db4.objectStoreNames]));
+
+	log('-- unique on create');
+	db4.onversionchange = () => db4.close();
+	const db5 = await openDB('t1', 6, (d5, t5) => {
+		t5.objectStore('c').createIndex('cu', '', { unique: true });
+		const q = t5.objectStore('c').get('v');
+		q.onsuccess = () => log('request after bad index', show(q.result?.d));
+		q.onerror = () => log('request after bad index error', err(q.error));
+		t5.onabort = () => log('unique abort', err(t5.error));
+	});
+	log('db5', db5);
+	db5?.close();
+
+	log('-- delete');
+	const db6 = await openDB('t1');
+	db6.onversionchange = e => log('db6 versionchange', e.oldVersion, e.newVersion);
+	log('databases', show((await indexedDB.databases()).filter(x => x.name === 't1')));
+	const del = indexedDB.deleteDatabase('t1');
+	log('delete request', del.constructor.name, del.readyState);
+	del.onblocked = e => { log('delete blocked', e.oldVersion, e.newVersion); db6.close(); };
+	await new Promise(ok => { del.onsuccess = e => { log('deleted', e.constructor.name, e.oldVersion, e.newVersion, show(del.result)); ok(); }; });
+	log('databases after', show((await indexedDB.databases()).filter(x => x.name === 't1')));
+	await new Promise(ok => { const d2 = indexedDB.deleteDatabase('never'); d2.onsuccess = e => { log('delete missing', e.oldVersion, e.newVersion); ok(); }; });
+	const v2 = await openDB('t2', 3);
+	v2.close();
+	await new Promise(ok => { const lo = indexedDB.open('t2', 2); lo.onerror = e => { log('lower version', err(lo.error), e.bubbles, e.cancelable, lo.result); e.preventDefault(); ok(); }; lo.onsuccess = () => ok(); });
+	await done(indexedDB.deleteDatabase('t2'));
+
+	log('-- event');
+	const ve = new IDBVersionChangeEvent('x', { oldVersion: 2, newVersion: 5, dataLoss: 'total', dataLossMessage: 'm' });
+	log('event', ve.type, ve.oldVersion, ve.newVersion, ve.dataLoss, ve.dataLossMessage, new IDBVersionChangeEvent('y').newVersion);
+	tryit('event no type', () => new IDBVersionChangeEvent());
+	tryit('event bad loss', () => new IDBVersionChangeEvent('x', { dataLoss: 'some' }));
+	log('done');
+}
+window.result = () => out.join('\n');
+main().catch(e => log('main threw', err(e), e.stack));
+</script>

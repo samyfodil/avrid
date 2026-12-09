@@ -1,0 +1,249 @@
+package js
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/samyfodil/avrid/page"
+	wjs "github.com/samyfodil/warp/js"
+)
+
+// Request is what a script asks fetch or XMLHttpRequest for, or with
+// Document set, the document a frame of the page at Referrer shows.
+type Request struct {
+	Method, URL string
+	Header      http.Header
+	Body        []byte
+	// Document is set for a frame's document.
+	Document bool
+	Referrer string
+	// Dest and Mode are the request's destination and mode, as the Fetch
+	// standard names them: "" and cors for a script's fetch, iframe and
+	// navigate for a Document.
+	Dest, Mode string
+	// Credentials is the request's credentials mode, whether it sends
+	// and takes cookies: omit, same-origin or include; "" for its Mode's,
+	// same-origin for cors and same-origin, else include.
+	Credentials string
+	// Isolation is that of the document the request is made for, or for
+	// a Document, of the one whose frame it is for.
+	Isolation Isolation
+}
+
+// Response answers a Request.
+type Response struct {
+	// Status is the HTTP status, 200 if 0.
+	Status     int
+	StatusText string
+	Header     http.Header
+	Body       []byte
+	// URL is where the response came from, after redirects: the
+	// Request's URL if empty.
+	URL string
+	// Timing is how the response was fetched, as the page may see it.
+	Timing page.Timing
+}
+
+// fetch answers req: a data: or blob: URL from itself; others through
+// Options.Fetch, or without it, a GET through the page, as it fetches
+// what it shows.
+func (r *Runtime) fetch(req *Request) (*Response, error) {
+	if isBlobURL(req.URL) {
+		return r.fetchBlob(req)
+	}
+	data := strings.HasPrefix(strings.ToLower(req.URL), "data:")
+	if r.opt.Fetch != nil && !data {
+		if req.Referrer == "" {
+			req.Referrer = r.page.URL()
+		}
+		if req.Isolation == (Isolation{}) {
+			req.Isolation = r.isolation()
+		}
+		return r.opt.Fetch(req)
+	}
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return nil, errNoFetch
+	}
+	b, err := r.page.Fetch(req.URL, page.KindOther, page.Initiator{})
+	if err != nil {
+		return nil, err
+	}
+	resp := &Response{Header: http.Header{}, Body: b}
+	if data {
+		resp.Header.Set("Content-Type", dataMIME(req.URL))
+	}
+	return resp, nil
+}
+
+// dataMIME is the MIME type of data: URL u.
+func dataMIME(u string) string {
+	mime, _, _ := strings.Cut(u[5:], ",")
+	mime = strings.TrimSpace(mime)
+	if len(mime) >= 7 && strings.EqualFold(mime[len(mime)-7:], ";base64") {
+		mime = mime[:len(mime)-7]
+	}
+	if mime == "" || strings.HasPrefix(mime, ";") {
+		mime = "text/plain;charset=US-ASCII"
+	}
+	return mime
+}
+
+type fetchError string
+
+func (e fetchError) Error() string { return string(e) }
+
+const errNoFetch = fetchError("js: no Options.Fetch to send a request other than GET with")
+
+// fetchHost is the host function web.js fetches with: method, URL, the
+// headers as [name, value] pairs, the body's bytes, the mode and the
+// credentials mode, to an object of status, statusText, url, headers and
+// body, or a string, why it failed.
+func (r *Runtime) fetchHost(c wjs.FunctionCall) (wjs.Value, error) {
+	req, err := r.request(c)
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	resp, err := r.fetch(req)
+	return r.response(req, c.Argument(6).String(), resp, err)
+}
+
+// fetchAsync is fetchHost for a request whose response comes in a task,
+// done(response) called with it: one from the network, with
+// Options.Clock, made in the background as the page goes on running.
+// Without it, the clock moves only as the runtime is told, so a request
+// takes none of its time and is made in that task, in turn.
+func (r *Runtime) fetchAsync(c wjs.FunctionCall) (wjs.Value, error) {
+	req, err := r.request(c)
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	initiator, done := c.Argument(6).String(), c.Argument(7).Keep()
+	deliver := func(resp *Response, err error) {
+		v, err := r.response(req, initiator, resp, err)
+		if err != nil {
+			r.report(err)
+			return
+		}
+		if initiator != "fetch" {
+			r.call(done, v)
+			return
+		}
+		// What runs as fetch's promise settles is a script of its own.
+		start := r.reactionBegins()
+		r.call(done, v)
+		if end := r.scriptEnds(start); end >= 0 {
+			u := r.page.URL()
+			r.call(r.scriptTimed, r.val("resolve-promise"), r.val("Window.fetch.then"), r.val(nil), r.val(start), r.val(end), r.val(u))
+		}
+	}
+	r.fetchLater(req, deliver)
+	return wjs.Value{}, nil
+}
+
+// fetchLater answers req as fetch does, in a task of its own: over the
+// network as the page runs on meanwhile, or a data: or blob: URL, and
+// without Options.Clock any URL, in the next task.
+func (r *Runtime) fetchLater(req *Request, done func(*Response, error)) {
+	fetch := r.opt.Fetch
+	if fetch == nil || !r.opt.Clock || local(req.URL) {
+		r.queueTask(func() { done(r.fetch(req)) })
+		return
+	}
+	if req.Referrer == "" {
+		req.Referrer = r.page.URL()
+	}
+	if req.Isolation == (Isolation{}) {
+		req.Isolation = r.isolation()
+	}
+	r.inflight++
+	go func() {
+		resp, err := fetch(req)
+		r.toMail(func() {
+			r.inflight--
+			done(resp, err)
+		})
+	}()
+}
+
+// local reports whether url is one a page answers itself, a data: or
+// blob: URL's.
+func local(url string) bool {
+	return isBlobURL(url) || len(url) >= 5 && strings.EqualFold(url[:5], "data:")
+}
+
+// request is the request of a call of fetchHost or fetchAsync.
+func (r *Runtime) request(c wjs.FunctionCall) (*Request, error) {
+	req := &Request{Method: c.Argument(0).String(), URL: c.Argument(1).String(), Header: http.Header{}, Mode: "cors"}
+	switch m := c.Argument(4).String(); m {
+	case "same-origin", "no-cors":
+		req.Mode = m
+	}
+	switch m := c.Argument(5).String(); m {
+	case "omit", "same-origin", "include":
+		req.Credentials = m
+	}
+	var pairs [][]string
+	if err := r.vm.ExportTo(c.Argument(2), &pairs); err != nil {
+		return nil, err
+	}
+	for _, kv := range pairs {
+		if len(kv) == 2 {
+			req.Header.Add(kv[0], kv[1])
+		}
+	}
+	if data, ok := r.vm.Bytes(c.Argument(3)); ok {
+		req.Body = append([]byte(nil), data...)
+	}
+	return req, nil
+}
+
+// response is the response record of resp, req's response, or of err,
+// why there is none, for the API initiator names: its timing is added to
+// the page's.
+func (r *Runtime) response(req *Request, initiator string, resp *Response, err error) (wjs.Value, error) {
+	if err != nil {
+		return r.val(err.Error()), nil
+	}
+	r.timed(page.Timed{URL: req.URL, Initiator: page.Initiator{Type: initiator}, Timing: resp.Timing})
+	status := resp.Status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	text := resp.StatusText
+	if text == "" {
+		text = http.StatusText(status)
+	}
+	u := resp.URL
+	if u == "" {
+		u = req.URL
+	}
+	var hs []wjs.Value
+	for k, vs := range resp.Header {
+		for _, v := range vs {
+			pair, err := r.vm.NewArray(r.val(strings.ToLower(k)), r.val(v))
+			if err != nil {
+				return wjs.Value{}, err
+			}
+			hs = append(hs, pair)
+		}
+	}
+	headers, err := r.vm.NewArray(hs...)
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	body, err := r.vm.NewArrayBuffer(resp.Body)
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	o, err := r.vm.NewObject()
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	for k, v := range map[string]wjs.Value{"status": r.val(status), "statusText": r.val(text), "url": r.val(u),
+		"headers": headers, "body": body} {
+		if err := o.Set(k, v); err != nil {
+			return wjs.Value{}, err
+		}
+	}
+	return o, nil
+}

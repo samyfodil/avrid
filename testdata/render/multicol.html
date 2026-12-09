@@ -1,0 +1,18 @@
+<!doctype html>
+<title>multicol</title>
+<style>
+body{margin:8px;font:15px/18px sans-serif}
+.m{column-count:3;column-gap:20px;column-rule:2px solid #c66;margin-bottom:10px;background:#f4f4ff}
+.w{columns:4 100px;gap:16px;background:#efe;margin-bottom:10px;column-rule:3px dashed #888}
+p{margin:8px 0}
+h3{margin:0 0 4px;break-after:avoid}
+.av{break-inside:avoid;border:2px solid #c80;padding:3px;margin:0 0 6px}
+.sp{column-span:all;margin:6px 0;background:#ddf}
+img{display:block;width:60px;height:40px;background:#99c}
+</style>
+<div class=m><p>Paragraph one with words to flow across the columns of the container.</p><p>Paragraph two follows it here.</p><h3 class=sp>Span</h3><div style="background:#ffd;padding:6px;border-left:4px solid #aa0"><p style="margin-top:0">Inside a padded box words go on and on so that the box must break between columns.</p></div></div>
+<div class=w><h3>Heading</h3><p style="margin:0 0 6px">Some text that goes over a few lines to see how orphans and widows work.</p><div class=av>Avoid breaking inside this bordered box.</div><img><p style="break-before:column;margin:0">Forced into a new column by break-before.</p></div>
+<div class=m style="column-fill:auto;height:54px"><p style="margin:0">Fill auto: this text fills the first column completely before moving to the next column and so on.</p></div>
+<div class=m><h3 class=sp>First</h3><h3 class=sp style="margin-top:14px">Second</h3><p style="orphans:3;widows:3">Text after two spanners spread over columns as well.</p><h3 class=sp>Last</h3></div>
+<span style="display:inline-block;width:300px;columns:2;column-rule:1px dotted #333;background:#efe">Inline block columns with some text in them that wraps.</span> after
+<ul class=m style="column-count:2"><li>One</li><li>Two</li><li>Three</li><li>Four</li><li>Five</li></ul>

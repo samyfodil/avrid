@@ -1,0 +1,107 @@
+<!doctype html><meta charset=utf-8>
+<link rel=stylesheet href="/p/style.css">
+<link rel=stylesheet href="/p/print.css" media=print>
+<script src="/p/head.js"></script>
+<script src="/p/gz.js"></script>
+<script type=module src="/p/mod.mjs"></script>
+<body style="margin:0">
+<p id=f>Text in a web font</p>
+<div id=bg></div>
+<img src="/p/img.png" width=20 height=10>
+<img src="/p/missing.png" width=20 height=10>
+<img id=cross width=20 height=10>
+<img id=tao width=20 height=10>
+<iframe src="/p/frame.html" width=100 height=40></iframe>
+<link rel=stylesheet href="/p/body.css">
+<script src="/p/body.js"></script>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.join(' '));
+const err = f => { try { f(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } };
+const other = location.origin.replace('127.0.0.1', 'localhost');
+document.getElementById('cross').src = other + '/p/cross.png';
+document.getElementById('tao').src = other + '/p/tao.png';
+const short = s => String(s).replace(location.origin, '').replace(other, '~');
+const round = v => typeof v === 'number' ? (v === 0 ? 0 : 'n') : v;
+const show = e => {
+	const j = e.toJSON(), o = {};
+	for (const k of Object.keys(j)) o[k] = k === 'name' ? short(j[k]) : Array.isArray(j[k]) ? j[k].length : round(j[k]);
+	return JSON.stringify(o);
+};
+const order = ['startTime', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'requestStart', 'responseStart', 'responseEnd'];
+const ordered = e => order.every((k, i) => i === 0 || e[k] === 0 || e[k] >= e[order[i - 1]] - 0.001) && e.responseEnd <= performance.now() &&
+	(!e.redirectEnd || e.redirectStart <= e.redirectEnd && e.redirectEnd <= e.fetchStart);
+const byName = (a, b) => short(a.name) < short(b.name) ? -1 : 1;
+const resources = () => performance.getEntriesByType('resource').filter(e => !e.name.endsWith('/favicon.ico') && !e.name.endsWith('/result'));
+
+log('types', JSON.stringify(PerformanceObserver.supportedEntryTypes));
+const po = new PerformanceObserver(() => {});
+log('observe none', err(() => po.observe({})));
+log('observe both', err(() => po.observe({ type: 'mark', entryTypes: ['mark'] })));
+log('observe unknown', err(() => po.observe({ type: 'nope' })));
+log('observe list after type', err(() => po.observe({ entryTypes: ['mark'] })));
+const po2 = new PerformanceObserver(() => {});
+po2.observe({ entryTypes: ['mark'] });
+log('observe type after list', err(() => po2.observe({ type: 'mark' })));
+log('buffer size', err(() => performance.setResourceTimingBufferSize()));
+log('beacons', navigator.sendBeacon('/p/beacon', 'data'), err(() => navigator.sendBeacon('ftp://x/')), err(() => navigator.sendBeacon('http://[')),
+	navigator.sendBeacon('/p/beacon?big', 'x'.repeat(70000)));
+
+const seen = {};
+for (const t of ['resource', 'paint', 'navigation', 'visibility-state', 'mark'])
+	new PerformanceObserver(l => { seen[t] = (seen[t] ?? 0) + l.getEntries().length; }).observe({ type: t, buffered: true });
+const listed = [];
+new PerformanceObserver(l => listed.push(...l.getEntries().map(e => e.entryType))).observe({ entryTypes: ['paint', 'mark'] });
+performance.mark('m');
+
+fetch('/p/data.json').then(r => r.text());
+fetch('/p/redirect').then(r => r.text());
+const x = new XMLHttpRequest();
+x.open('GET', '/p/data.json?xhr');
+x.send();
+const w = new Worker(URL.createObjectURL(new Blob([`fetch('${location.origin}/p/data.json?worker').then(r => r.text()).then(() =>
+	postMessage(performance.getEntries().map(e => e.entryType + ' ' + e.initiatorType + ' ' + e.name.replace(/^.*\\//, '')).join(', ')))`])));
+let worker = '', frame = '';
+let loaded = false;
+const ready = () => { if (loaded && worker && frame) setTimeout(dump, 300); };
+w.onmessage = e => { worker = e.data; ready(); };
+addEventListener('message', e => { if (String(e.data).startsWith('frame')) { frame = e.data; ready(); } });
+addEventListener('load', () => { loaded = true; ready(); });
+
+const dump = () => {
+	log('entries', performance.getEntries().filter(e => !e.name.endsWith('/favicon.ico') && e.entryType !== 'long-animation-frame').map(e => e.entryType + ':' + short(e.name)).sort().join(', '));
+	log('navigation', show(performance.getEntriesByType('navigation')[0]));
+	for (const e of resources().sort(byName)) log('resource', show(e));
+	log('out of order', resources().filter(e => !ordered(e)).map(e => short(e.name)).join() || 'none');
+	const n = performance.getEntriesByType('navigation')[0];
+	log('navigation ordered', ordered(n), n.domInteractive >= n.responseEnd, n.loadEventEnd >= n.loadEventStart);
+	const s = resources().find(e => e.name.endsWith('/p/style.css'));
+	log('style sizes', s.transferSize - s.encodedBodySize, s.encodedBodySize === s.decodedBodySize, s.startTime === s.fetchStart);
+	const z = resources().find(e => e.name.endsWith('/p/gz.js'));
+	log('gzip sizes', z.encodedBodySize < z.decodedBodySize, z.transferSize - z.encodedBodySize);
+	const r = resources().find(e => e.name.endsWith('/p/redirect'));
+	log('redirect', r.redirectStart === r.startTime, r.redirectEnd > r.redirectStart, r.fetchStart >= r.redirectEnd);
+	log('paint', performance.getEntriesByType('paint').map(e => e.name + ' ' + e.constructor.name + ' ' + (e.startTime > 0) + ' ' + e.duration).join(', '));
+	log('visibility', performance.getEntriesByType('visibility-state').map(e => e.name + ' ' + e.startTime + ' ' + e.constructor.name).join());
+	log('legacy', performance.timing.fetchStart >= performance.timing.navigationStart, performance.timing.responseEnd >= performance.timing.requestStart,
+		performance.timing.secureConnectionStart, performance.timing.redirectStart);
+	log('observed', Object.keys(seen).sort().map(k => k + '=' + (seen[k] > 0)).join(' '), [...new Set(listed)].sort().join());
+	log('worker', worker);
+	log('frame', frame);
+	performance.setResourceTimingBufferSize(2);
+	let full = 0;
+	performance.onresourcetimingbufferfull = e => { full++; log('full', e.constructor.name, e.bubbles, e.cancelable, e.isTrusted, resources().length > 2); };
+	const before = resources().length;
+	fetch('/p/data.json?after1').then(() => fetch('/p/data.json?after2')).then(() => new Promise(r => setTimeout(r, 200))).then(() => {
+		log('after buffer', resources().length === before, 'full', full);
+		performance.setResourceTimingBufferSize(250);
+		fetch('/p/data.json?after3').then(() => new Promise(r => setTimeout(r, 200))).then(() => {
+			log('after resize', resources().length === before + 1, resources().at(-1).name.endsWith('after3'));
+			performance.clearResourceTimings();
+			log('cleared', resources().length, performance.getEntriesByType('navigation').length);
+			fetch('/result', { method: 'POST', body: out.join('\n') });
+		});
+	});
+};
+</script>

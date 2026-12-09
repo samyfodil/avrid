@@ -1,0 +1,63 @@
+<!doctype html><body>
+<dialog id="d"><button id="db">in dialog</button><input id="dauto" autofocus></dialog>
+<dialog id="d2">plain</dialog><button id="outside">o</button><dialog id="d3"><form method="dialog"><button id="fb" value="fbv">ok</button></form></dialog><dialog id="d4"><form method="dialog"><button id="fb4">no value</button></form></dialog>
+<div id="p" popover>auto pop</div><div id="pm" popover="manual">manual pop</div><div id="ph" popover="hint">hint</div><div id="np">no popover</div>
+<div id="outer" popover><div id="inner" popover>nested</div></div>
+<button id="pb" popovertarget="p">toggle p</button><button id="pbs" popovertarget="pm" popovertargetaction="show">show pm</button>
+<button id="cb" commandfor="d" command="show-modal">cmd</button><button id="cc" commandfor="d" command="--custom">custom</button>
+<script>
+const out = [], later = [];
+// Events that come as tasks or with frames, whose order between them varies.
+const flush = () => { out.push(...later.sort()); later.length = 0; };
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : String(v); } catch (e) { return `${e.name}: ${e.message}`; } };
+const $ = id => document.getElementById(id);
+const desc = e => `${e.type}#${e.target.id} ${e.constructor.name}` + (e.oldState !== undefined ? ` ${e.oldState}->${e.newState}` : '') + ` c=${e.cancelable}` + (e.source !== undefined ? ` src=${e.source && e.source.id}` : '') + (e.command !== undefined ? ` cmd=${e.command}` : '');
+for (const el of document.querySelectorAll('dialog, [popover]')) for (const ty of ['beforetoggle', 'toggle', 'close', 'cancel', 'command'])
+	el.addEventListener(ty, e => (ty === 'toggle' || ty === 'close' ? later : out).push(desc(e) + ` open=${el.open} m=${el.matches(':modal')} po=${el.matches(':popover-open')}`));
+const state = () => `d.open=${$('d').open} modal=${$('d').matches(':modal')} rv=${JSON.stringify($('d').returnValue)} focus=${document.activeElement && document.activeElement.id}`;
+const steps = [
+	() => out.push(`protos: ${Object.getOwnPropertyNames(HTMLDialogElement.prototype).join(',')}`),
+	() => out.push(`popover IDL: ${JSON.stringify($('p').popover)} ${JSON.stringify($('pm').popover)} ${JSON.stringify($('ph').popover)} ${JSON.stringify($('np').popover)} ${['showPopover','hidePopover','togglePopover','popover'].every(k => k in HTMLElement.prototype)}`),
+	() => { out.push('show: ' + t(() => $('d').show())); out.push(state()); },
+	() => { out.push('showModal while open: ' + t(() => $('d').showModal())); },
+	() => { out.push('close: ' + t(() => $('d').close('rv1'))); out.push(state()); },
+	() => { out.push('showModal: ' + t(() => $('d').showModal())); out.push(state()); },
+	() => { out.push('show while modal: ' + t(() => $('d').show())); out.push('showModal again: ' + t(() => $('d').showModal())); },
+	() => { out.push('requestClose: ' + t(() => $('d').requestClose('rv2'))); out.push(state()); },
+	() => { $('d').addEventListener('cancel', e => e.preventDefault(), { once: true }); out.push('showModal: ' + t(() => $('d').showModal())); out.push('requestClose canceled: ' + t(() => $('d').requestClose('rv3'))); out.push(state()); },
+	() => { out.push('remove open attr: ' + t(() => $('d').removeAttribute('open'))); out.push(state()); },
+	() => { const x = document.createElement('dialog'); out.push('detached showModal: ' + t(() => x.showModal())); out.push('detached show: ' + t(() => x.show())); },
+	() => { $('d2').addEventListener('beforetoggle', e => { if (e.newState === 'open') e.preventDefault(); }, { once: true }); out.push('show canceled: ' + t(() => $('d2').show()) + ' ' + $('d2').open); },
+	() => { out.push('np showPopover: ' + t(() => $('np').showPopover())); out.push('np hidePopover: ' + t(() => $('np').hidePopover())); },
+	() => { out.push('p showPopover: ' + t(() => $('p').showPopover())); out.push('p again: ' + t(() => $('p').showPopover())); },
+	() => { out.push('pm showPopover: ' + t(() => $('pm').showPopover({ source: $('pb') }))); out.push(`open: ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); },
+	() => { out.push('outer: ' + t(() => $('outer').showPopover())); out.push('inner: ' + t(() => $('inner').showPopover())); out.push(`open: ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); },
+	() => { out.push('ph: ' + t(() => $('ph').showPopover())); out.push(`open: ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); },
+	() => { out.push('p show again: ' + t(() => $('p').showPopover())); out.push(`open: ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); },
+	() => { out.push('toggle p: ' + t(() => $('p').togglePopover()) + ' ' + t(() => $('p').togglePopover(true)) + ' ' + t(() => $('p').togglePopover({ force: false }))); },
+	() => { out.push('hide hidden: ' + t(() => $('p').hidePopover())); out.push('pm hide: ' + t(() => $('pm').hidePopover())); },
+	() => { out.push(`target IDL: ${$('pb').popoverTargetElement && $('pb').popoverTargetElement.id} ${JSON.stringify($('pb').popoverTargetAction)} ${JSON.stringify($('pbs').popoverTargetAction)} ${$('cb').commandForElement && $('cb').commandForElement.id} ${JSON.stringify($('cb').command)}`); },
+	() => { $('pb').click(); out.push(`after pb click: ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); },
+	() => { $('pb').click(); out.push(`after pb click2: ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); },
+	() => { $('pbs').click(); $('pbs').click(); out.push(`after pbs clicks: ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); $('pm').hidePopover(); },
+	() => { $('cc').click(); out.push('custom done'); },
+	() => { $('cb').click(); out.push(state()); },
+	() => { out.push('popover modal dialog: ' + t(() => { $('d').popover = 'auto'; return $('d').showPopover(); })); $('d').close(); $('d').removeAttribute('popover'); },
+	() => { $('p').showPopover(); $('p').remove(); out.push(`removed: ${$('p') === null} ${[...document.querySelectorAll(':popover-open')].map(e => e.id)}`); },
+	() => { $('outside').focus(); $('d2').showModal(); out.push('focus in d2: ' + document.activeElement.id + ' ' + document.activeElement.tagName + ' fv=' + document.activeElement.matches(':focus-visible')); $('d2').close(); out.push('focus after close: ' + document.activeElement.id); },
+	() => { const d3 = $('d3'); d3.addEventListener('close', () => later.push('d3 close rv=' + d3.returnValue)); d3.addEventListener('submit', e => out.push('d3 submit ' + e.submitter.id)); d3.showModal(); out.push('d3 focus ' + document.activeElement.id + ' fv=' + document.activeElement.matches(':focus-visible')); $('fb').click(); out.push('d3 after click open=' + d3.open + ' rv=' + d3.returnValue); },
+	() => { const d4 = $('d4'); d4.returnValue = 'keep'; d4.show(); $('fb4').click(); out.push('d4 open=' + d4.open + ' rv=' + d4.returnValue); },
+	() => { out.push('closedBy: ' + [$('d').closedBy, (() => { $('d2').showModal(); const v = $('d2').closedBy; $('d2').close(); return v; })(), (() => { $('d2').setAttribute('closedby', 'Any'); const v = $('d2').closedBy; $('d2').removeAttribute('closedby'); return v; })()].join(',')); },
+	() => { const p3 = document.createElement('div'); p3.id = 'p3'; p3.popover = 'auto'; document.body.append(p3); p3.addEventListener('beforetoggle', e => out.push('p3 beforetoggle ' + e.newState)); p3.addEventListener('toggle', e => later.push('p3 toggle ' + e.oldState + '->' + e.newState)); p3.showPopover(); p3.removeAttribute('popover'); out.push('p3 after removing attr: ' + p3.matches(':popover-open') + ' ' + [...document.querySelectorAll(':popover-open')].map(e => e.id)); },
+	() => { const x = $('p3'); x.popover = 'manual'; x.showPopover(); x.remove(); out.push('p3 removed: ' + x.isConnected + ' ' + x.matches(':popover-open')); },
+	() => { $('p') || document.body.append(Object.assign(document.createElement('div'), { id: 'p2', popover: 'auto' })); const p2 = $('p2'); p2.showPopover(); out.push('change popover attr: ' + t(() => { p2.popover = 'manual'; })); out.push(`p2 open: ${p2.matches(':popover-open')}`); },
+];
+let i = 0;
+const next = () => {
+	flush();
+	if (i < steps.length) { out.push(`-- ${i}`); steps[i++](); setTimeout(next, 40); return; }
+	window.result = out.join('\n');
+	document.body.textContent = window.result;
+};
+setTimeout(next, 40);
+</script>

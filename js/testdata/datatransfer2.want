@@ -1,0 +1,15 @@
+order: b,a b,a
+dup threw NotSupportedError: Failed to execute 'add' on 'DataTransferItemList': An item already exists for type 'q'.
+dup case: b,a,q,Q
+text: b,a,q,Q,text/plain,text/uri-list tt http://x/
+add text: b,a,q,Q,text/plain,text/uri-list,text
+new item: TypeError: Failed to construct 'DataTransferItem': Illegal constructor
+new list: TypeError: Failed to construct 'DataTransferItemList': Illegal constructor
+item str: [object DataTransferItem] [object DataTransferItemList]
+entry: null
+fl: 1 true
+fl after: 2 true
+fl removed: 1 true f
+fl item: f null
+get last: 8 file
+handle: [object Promise]

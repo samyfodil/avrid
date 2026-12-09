@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<title>Tables</title>
+<body>
+<table border="1">
+<caption>A caption above</caption>
+<tfoot><tr><td colspan="3">footer row (tfoot, rendered last)</td></tr></tfoot>
+<thead><tr><th>Name</th><th>Kind</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>alpha</td><td>first</td><td>a longer note that makes this column the widest one</td></tr>
+<tr><td rowspan="2">beta spans two rows</td><td>second</td><td>short</td></tr>
+<tr><td>third</td><td>x</td></tr>
+</tbody>
+</table>
+<p>cellspacing=0 cellpadding=6, bgcolor on rows and cells, valign:</p>
+<table cellspacing="0" cellpadding="6" border="1" bgcolor="#eeeeff">
+<tr bgcolor="#ffeecc"><td height="50" valign="top">top</td><td valign="middle">middle</td><td valign="bottom">bottom</td><td valign="baseline"><big>baseline</big></td><td valign="baseline">base</td></tr>
+<tr><td bgcolor="#ccffcc" align="right">right</td><td align="center">center</td><td nowrap>no wrap here at all</td><td colspan="2">colspan 2</td></tr>
+</table>
+<p>Widths:</p>
+<table border="2" width="100%" cellspacing="4">
+<tr><td width="100">100px</td><td width="30%">30%</td><td>auto fills the rest</td></tr>
+</table>
+<table style="width: 300px; border: 1px solid black" align="center">
+<colgroup><col width="200"><col></colgroup>
+<tr><td style="background: #fdd">col 200</td><td style="background: #dfd">rest</td></tr>
+</table>
+<p>Nested:</p>
+<table border="1"><tr><td>outer
+<table border="1" bgcolor="#ffffcc"><tr><td>inner 1</td><td>inner 2</td></tr><tr><td colspan="2">inner span</td></tr></table>
+</td><td>outer cell 2</td></tr></table>
+<p>Inline table: before <table style="display: inline-table" border="1"><tr><td>in</td><td>line</td></tr></table> after.</p>
+<table><tr><td>no border, default spacing 2px</td><td style="border: 1px solid red">a red cell</td></tr></table>
+<table border="1" style="caption-side: bottom"><caption style="background: #def; margin-top: 4px">Bottom caption</caption><caption style="caption-side: top; background: #fde">Top caption</caption><tr><td>cell a</td><td>cell b</td></tr></table>
+<table border="1" style="margin-top: 8px; background: #f5a"><caption style="width: 220px; background: #5af">a caption wider than the cells widens the table</caption><tr><td>a</td><td>b</td></tr></table>
+<div style="width: 300px; margin-top: 8px; background: #eee"><div style="float: left; width: 150px; height: 20px; background: #a5f"></div><table style="background: #af5; border-spacing: 0"><caption style="caption-side: bottom">unbreakable_caption_text</caption><tr><td>x</td></tr></table></div>
+<table style="overflow: hidden; width: 120px; table-layout: auto; border: 3px solid #5fa; margin-top: 8px"><tr><td><div style="width: 200px; margin-right: -150px; height: 20px; background: #f5a"></div></td></tr></table>
+<table style="table-layout: fixed; width: 400px; border-collapse: collapse; margin-top: 8px"><col style="width: 60px"><tr><td style="background: #fa5">col 60</td><td style="width: 30%; background: #5af">30%</td><td style="background: #a5f">auto shares the rest</td><td style="background: #5fa">and so does this one with a very_long_unbreakable_word</td></tr><tr><td colspan="2" style="width: 300px; background: #ff5">later rows don't count</td><td></td><td></td></tr></table>
+<table style="table-layout: fixed; width: 200px; border-spacing: 4px; border: 2px solid #555; margin-top: 8px"><tr><td style="width: 150px; background: #f55">150</td><td style="width: 100px; background: #55f">100: wider than the table</td></tr></table>
+<table style="table-layout: fixed; width: 300px; border-spacing: 0; margin-top: 8px"><tr><td style="width: 50px; background: #5ff">50</td><td style="width: 100px; background: #f5f">100: both grow</td></tr></table>
+<div style="margin: 4px">
+<table style="height: 40px; width: 80px; background: #c66; display: inline-table"></table>
+<table style="width: 120px; aspect-ratio: 3/1; background: #6ac; display: inline-table"><tr><td>x</td></tr></table>
+<table style="aspect-ratio: 1; background: #ca6; display: inline-table"><tr><td style="padding: 0"><div style="width: 30px; height: 60px"></div></td></tr></table>
+<table style="width: 90px; aspect-ratio: 3/1; background: #6ca; display: inline-table"></table>
+</div>
+</body>

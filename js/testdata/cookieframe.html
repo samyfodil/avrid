@@ -1,0 +1,15 @@
+<!doctype html>
+<script>
+const q = new URLSearchParams(location.search);
+const l = q.get('l');
+const seen = [document.cookie];
+for (const s of ['u=1', 'l=1; SameSite=Lax', 's=1; SameSite=Strict', 'n=1; SameSite=None; Secure', 'p=1; SameSite=None; Secure; Partitioned'])
+	document.cookie = l + s;
+seen.push(document.cookie);
+top.postMessage(`${l}: ${seen.join(' | ')}`, '*');
+if (q.get('nest')) {
+	const f = document.createElement('iframe');
+	f.src = 'http://127.0.0.1:48777/cookieframe.html?l=aba';
+	document.documentElement.append(f);
+}
+</script>

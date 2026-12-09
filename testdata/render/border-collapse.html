@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<title>Collapsed table borders</title>
+<style>
+body { font: 14px sans-serif; }
+table { border-collapse: collapse; margin: 0 0 16px; }
+td, th { border: 1px solid #888; padding: 4px 8px; }
+.wide td { border-width: 4px; }
+.wide td.thin { border: 1px solid red; }
+.wins { border: 6px double #36c; }
+.styles td { border-width: 3px; }
+.hidden { border: 3px hidden; }
+.outer { border: 5px solid #c33; }
+tr.row { border: 3px dashed green; }
+tbody.group { border: 4px solid orange; }
+.span { background: #eef; }
+.inset td { border: 6px inset #999; }
+</style>
+<table>
+<tr><th>One</th><th>Two</th><th>Three</th></tr>
+<tr><td>a</td><td>b</td><td>c</td></tr>
+</table>
+
+<table class="wide">
+<tr><td>4px</td><td class="thin">1px loses</td><td>4px</td></tr>
+<tr><td>4px</td><td class="wins">double wins</td><td>4px</td></tr>
+</table>
+
+<table class="styles">
+<tr><td style="border-style: dotted">dotted</td><td style="border-style: solid">solid</td><td style="border-style: dashed">dashed</td></tr>
+</table>
+
+<table class="outer">
+<tr><td>table</td><td class="hidden">hidden beats all</td><td>border</td></tr>
+<tr class="row"><td>row</td><td>dashed</td><td>green</td></tr>
+<tbody class="group"><tr><td>group</td><td>orange</td><td>4px</td></tr></tbody>
+</table>
+
+<table>
+<tr><td rowspan="2" class="span">rowspan</td><td>x</td><td colspan="2" class="span">colspan</td></tr>
+<tr><td>y</td><td>z</td><td style="border: 3px solid black">thick</td></tr>
+</table>
+
+<table class="inset" style="display: inline-table">
+<tr><td>inset</td><td>as ridge</td></tr>
+</table>
+<table style="display: inline-table; border: 2px solid; padding: 20px; border-spacing: 10px">
+<tr><td>no padding</td><td>no spacing</td></tr>
+</table>

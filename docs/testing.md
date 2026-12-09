@@ -1,0 +1,68 @@
+# Testing
+
+```sh
+go test ./...                     # everything that needs no display
+go test ./page -run TestWPT -v    # the CSS and MathML reftests
+go test ./html -run HTML5Lib -v   # the HTML parsing conformance suites
+```
+
+avrid needs the Go version in `go.mod` and nothing else: no cgo, no system libraries, no network.
+Test servers run on `127.0.0.1` inside the tests. The whole suite takes several minutes; `js`,
+`browser` and `page` are the long packages.
+
+## Expectations come from Chrome
+
+A test checks what avrid does against what Chrome 143 does with the same input. That is what
+makes a test worth having: it pins down the behaviour pages depend on, not the behaviour avrid
+happened to have.
+
+- **Values.** A test page records what it observes (in `window.result()`, or on the console) and
+  the test compares it with what Chrome gave for the same page: the `.want` files beside the
+  pages under `js/testdata` and `browser/testdata`, the `.chrome` files of the platform shape
+  tests, or the expected values in the test itself, whose comment says they are Chrome 143's.
+- **Pixels.** Rendering tests compare pixels exactly, either with Chrome's (the pixels the test
+  expects, sampled from Chrome's render) or with `testdata/render/golden`, avrid's renders of the
+  pages in `testdata/render`, kept to catch changes. A change that alters a golden image is
+  checked against Chrome before `go test ./page -run TestGolden -update` rewrites it. The WPT
+  reftests compare a test with its reference ([css-parity.md](css-parity.md)).
+- **Never fit the expectation to the code.** If avrid and Chrome disagree, avrid is wrong until
+  shown otherwise. Where Chrome itself fails a test or is inconsistent, the test says so and
+  checks what Chrome does.
+
+### Getting Chrome's answer
+
+Use Chrome 143 stable on desktop, headless or not, with:
+
+- a fresh profile (`--user-data-dir` in a new temporary directory) for each run, since Chrome's
+  font and HTTP caches carry over between pages;
+- an 800×600 viewport at a device pixel ratio of 1, the size the tests use unless they say
+  otherwise;
+- the page served over HTTP from `127.0.0.1`, as the tests serve it: some behaviour (cookies,
+  client hints, Fetch Metadata) depends on the origin being potentially trustworthy;
+- the same steps the test takes (clicks, keys, waits), for example through the DevTools protocol.
+
+Pixel comparisons use Chrome on Linux, whose default fonts are the ones avrid bundles.
+
+## Kinds of tests
+
+| Kind | Where | Notes |
+| --- | --- | --- |
+| Unit tests | next to the code | Plain Go tests. |
+| Conformance | `html` (html5lib-tests), `page` (WPT reftests) | Results and known failures in [html-parity.md](html-parity.md) and [css-parity.md](css-parity.md); `-wpt.update` rewrites `testdata/wpt/expectations.txt`, `-wpt.out=DIR` writes the images of failures. |
+| Golden renders | `page`, `testdata/render` | Exact pixels; `-update` rewrites them. |
+| Script behaviour | `js`, `js/testdata` | Pages run on the runtime's clock, compared with Chrome's `.want`. |
+| Browser behaviour | `browser`, `browser/testdata` | The network, headers, cookies, navigation and timing, against local servers. |
+| Fuzzing | parsers, decoders, kernels | `go test ./font -fuzz FuzzParse`; inputs that fail are kept under `testdata/fuzz` as regression cases. |
+| Windows | `window` | Open real windows only when asked: `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`, `AVRID_COCOA_TEST`, `AVRID_WIN32_TEST`. |
+
+## Rules
+
+- **Time is the runtime's.** Script tests advance the runtime's clock (`Runtime.Advance`) instead
+  of sleeping; a test that waits on wall-clock time is flaky on a loaded machine. Where a real
+  server is involved, the test gives it a margin well clear of the delays it measures.
+- **No display of your own.** Window tests open windows; run them under Xvfb, a headless Wayland
+  compositor or a virtual machine, not on the screen you are working on.
+- **Scratch stays local.** Probes and experiments go in files named `zz_*` (`zz_probe_test.go`,
+  `testdata/zz_page.html`), which git ignores; they are never committed.
+- **Benchmarks are paired.** A performance claim compares two builds on the same idle machine,
+  run alternately, and reports both.

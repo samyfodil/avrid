@@ -1,0 +1,37 @@
+0 function fetch() { [native code] }
+1 function Element() { [native code] }
+2 function querySelector() { [native code] }
+3 function querySelector() { [native code] }
+4 function get firstChild() { [native code] }
+5 function setTimeout() { [native code] }
+6 function log() { [native code] }
+7 function atob() { [native code] }
+8 function structuredClone() { [native code] }
+9 function toString() { [native code] }
+10 function MutationObserver() { [native code] }
+11 function URL() { [native code] }
+12 function get() { [native code] }
+13 function TextDecoder() { [native code] }
+14 function digest() { [native code] }
+15 function ReadableStream() { [native code] }
+16 function append() { [native code] }
+17 function json() { [native code] }
+18 function addEventListener() { [native code] }
+19 function requestAnimationFrame() { [native code] }
+20 function getItem() { [native code] }
+21 function assign() { [native code] }
+22 function pushState() { [native code] }
+23 function set cookie() { [native code] }
+24 function myThing() { return 1; }
+25 function (a) { return a; }
+26 () => {}
+27 function max() { [native code] }
+28 function () { [native code] }
+29 function EventTarget() { [native code] }
+30 function Event() { [native code] }
+31 function CustomEvent() { [native code] }
+32 function text() { [native code] }
+33 function instantiate() { [native code] }
+34 undefined
+call TypeError
+toString0falsetrue

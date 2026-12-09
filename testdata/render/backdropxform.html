@@ -1,0 +1,9 @@
+<!doctype html><title>Backdrops of transformed boxes</title><style>body{margin:0;font:bold 22px sans-serif}
+.bg{position:absolute;left:0;top:0;width:640px;height:360px;background:repeating-linear-gradient(90deg,#c33 0 15px,#fff 15px 30px,#36c 30px 45px)}
+.g{position:absolute;width:180px;height:100px;border:2px solid rgba(0,0,0,.4)}
+</style><div class="bg"></div>
+<div class="g" style="left:30px;top:40px;transform:rotate(20deg);backdrop-filter:blur(4px);border-radius:14px">Rotated</div>
+<div class="g" style="left:300px;top:40px;transform:scale(1.4);backdrop-filter:grayscale(1)">Scaled</div>
+<div class="g" style="left:60px;top:220px;transform:skewX(-20deg);backdrop-filter:invert(1);opacity:.7">Skewed</div>
+<div class="g" style="left:330px;top:220px;transform:rotate(-8deg) scale(.9);backdrop-filter:blur(3px) sepia(1);filter:hue-rotate(90deg)">Both</div>
+</body>

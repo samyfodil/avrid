@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>child</title>
+<script>
+const send = (...a) => parent.postMessage(a.map(String), '*');
+const tryit = (label, f) => { try { send(label, f()); } catch (e) { send(label, 'threw ' + e.name + ': ' + e.message); } };
+const tryasync = async (label, f) => { try { send(label, await f()); } catch (e) { send(label, 'threw ' + e.name + ': ' + e.message); } };
+addEventListener('message', e => send('got', e.data, e.origin, e.source === parent));
+(async () => {
+tryit('origin', () => [origin, location.origin, isSecureContext].join());
+tryit('localStorage', () => localStorage);
+tryit('sessionStorage', () => sessionStorage);
+tryit('in', () => ['localStorage' in window, 'sessionStorage' in window, typeof Storage].join());
+tryit('descriptor', () => typeof Object.getOwnPropertyDescriptor(window, 'localStorage').get);
+tryit('cookie get', () => JSON.stringify(document.cookie));
+tryit('cookie set', () => { document.cookie = 'a=b'; return 'ok'; });
+tryit('indexedDB', () => typeof indexedDB);
+await tryasync('idb open', () => new Promise((res, rej) => { const r = indexedDB.open('x'); r.onsuccess = () => res('success ' + r.result.name); r.onerror = () => res('error ' + r.error.name + ': ' + r.error.message); }));
+await tryasync('idb databases', async () => JSON.stringify(await indexedDB.databases()));
+await tryasync('idb delete', () => new Promise((res, rej) => { const r = indexedDB.deleteDatabase('x'); r.onsuccess = () => res('success'); r.onerror = () => res('error ' + r.error.name); }));
+tryit('idb cmp', () => indexedDB.cmp(1, 2));
+tryit('caches', () => typeof caches);
+tryit('caches in', () => 'caches' in window);
+await tryasync('caches keys', async () => JSON.stringify(await caches.keys()));
+tryit('locks', () => typeof navigator.locks);
+await tryasync('locks request', () => navigator.locks.request('a', () => 'held'));
+await tryasync('locks query', async () => JSON.stringify(await navigator.locks.query()));
+tryit('domain', () => JSON.stringify(document.domain));
+tryit('opener origin', () => [window.parent === window, typeof parent.postMessage].join());
+await tryasync('fetch origin', async () => (await fetch('/echo-origin', { method: 'POST', body: 'x' }).catch(e => e.name)) && 'sent');
+await tryasync('storage estimate', async () => typeof (await navigator.storage.estimate()).quota);
+await tryasync('storage persisted', () => navigator.storage.persisted());
+await tryasync('storage persist', () => navigator.storage.persist());
+await tryasync('storage getDirectory', async () => String(await navigator.storage.getDirectory()));
+tryit('temporary storage', () => typeof navigator.webkitTemporaryStorage.queryUsageAndQuota);
+send('done');
+})();
+</script>

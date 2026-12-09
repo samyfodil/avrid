@@ -1,0 +1,54 @@
+package js
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samyfodil/avrid/page"
+)
+
+// TestWorker checks that a worker runs its script in a global scope of
+// its own, imports scripts, and messages the page both ways, by its
+// global postMessage and through a channel whose end it was sent.
+func TestWorker(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		switch {
+		case strings.HasSuffix(req.URL, "/w.js"):
+			return &Response{Body: []byte(`importScripts('lib.js');
+onmessage = e => {
+	if (e.ports.length) {
+		e.ports[0].onmessage = m => e.ports[0].postMessage('pong ' + m.data);
+		return;
+	}
+	postMessage([twice(e.data.n), typeof window, typeof document, self instanceof WorkerGlobalScope, location.pathname, name]);
+};`)}, nil
+		case strings.HasSuffix(req.URL, "/lib.js"):
+			return &Response{Body: []byte(`function twice(n) { return 2 * n; }`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<script>
+const w = new Worker('w.js', {name: 'wk'});
+w.onmessage = e => console.log('from worker', e.data.join(' '));
+w.postMessage({n: 21});
+const c = new MessageChannel();
+c.port1.onmessage = e => console.log('port', e.data);
+w.postMessage('port', [c.port2]);
+c.port1.postMessage('ping');
+console.log('sync', typeof Worker);
+</script>`), page.Options{Width: 320, Height: 200, BaseURL: "https://e.test/d/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for range 10 {
+		r.Advance(time.Millisecond)
+	}
+	want := "log: sync function|log: from worker 42 undefined undefined true /d/w.js wk|log: port pong ping"
+	if got := strings.Join(l.out, "|"); got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}

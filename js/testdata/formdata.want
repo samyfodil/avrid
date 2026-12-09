@@ -1,0 +1,6 @@
+formdata true true false false 2 a,1
+nested InvalidStateError: Failed to construct 'FormData': The form is constructing entry list.
+document saw formdata true
+result b,2 same=false
+after b,2 | b,2;late,x
+plain 0

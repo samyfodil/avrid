@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<title>Gradients</title>
+<style>
+body { font: 12px sans-serif }
+.row { display: flow-root; margin-bottom: 8px }
+.g { float: left; width: 110px; height: 60px; margin-right: 8px; padding: 2px }
+</style>
+<body>
+<div class="row">
+<div class="g" style="background: linear-gradient(#f06, #fc0)">default</div>
+<div class="g" style="background: linear-gradient(to right, #36c, #9cf)">to right</div>
+<div class="g" style="background: linear-gradient(45deg, red, yellow, lime, cyan, blue)">45deg</div>
+<div class="g" style="background: linear-gradient(to top right, #000, #fff)">to top right</div>
+<div class="g" style="background-image: linear-gradient(90deg, #c33 50%, #36c 50%)">hard stop</div>
+</div>
+<div class="row">
+<div class="g" style="background: radial-gradient(#fff, #369)">radial</div>
+<div class="g" style="background: radial-gradient(circle, #ff0 0, #f80 30%, #800 70%)">circle</div>
+<div class="g" style="background: radial-gradient(circle at 20% 30%, #fff 0, #fff 10px, #0a6 11px, #034)">at 20% 30%</div>
+<div class="g" style="background: radial-gradient(closest-side, #c6f, transparent) #ffe">closest-side</div>
+<div class="g" style="background: repeating-radial-gradient(circle at center, #333 0 4px, #eee 4px 8px)">repeating</div>
+</div>
+<div class="row">
+<div class="g" style="background: repeating-linear-gradient(45deg, #fd0 0 10px, #222 10px 20px)">stripes</div>
+<div class="g" style="background: linear-gradient(90deg, rgba(255,0,0,.5), transparent), #8cf">alpha over color</div>
+<div class="g" style="background: linear-gradient(#36c, #36c) no-repeat 20px 10px / 40px 20px, #eee">sized tile</div>
+<div class="g" style="background: linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%) 0 0 / 16px 16px, linear-gradient(45deg, #ccc 25%, #fff 25%, #fff 75%, #ccc 75%) 8px 8px / 16px 16px">checks</div>
+<div class="g" style="border-radius: 16px; border: 3px solid #333; background: linear-gradient(160deg, #6cf, #36c)">rounded</div>
+</div>
+<div class="row">
+<div class="g" style="border: 6px dashed rgba(0,0,0,.4); background: linear-gradient(#fc6, #f66)">border-box</div>
+<div class="g" style="border: 6px dashed rgba(0,0,0,.4); background: linear-gradient(#fc6, #f66) padding-box">padding-box</div>
+<div class="g" style="border: 6px solid #ccc; padding: 8px; background: linear-gradient(#9c6, #396) content-box">content-box</div>
+<div class="g" style="background: linear-gradient(to right, red, red) left bottom / 100% 4px no-repeat, #f4f4f4">underline</div>
+<div class="g" style="background: radial-gradient(ellipse 40px 20px at 30px 30px, #f0f, #00f 50%, transparent 51%) #dde">ellipse px</div>
+</div>
+</body>

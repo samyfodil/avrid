@@ -1,0 +1,17 @@
+<!doctype html><style>@font-face { font-family: A; src: url(/f/ahem.ttf) } html, body { margin: 0; font: 20px A } div, p { position: absolute; left: 0; margin: 0; white-space: nowrap }</style><script src="/f/lcp.js"></script><title>text</title>
+<script>
+start(() => {
+	add('<div id=h style="top: 0; font-size: 30px">XX</div><p id=p style="top: 30px; font-size: 20px">XXXX</p><div id=t style="top: 50px; color: transparent; font-size: 40px">XXXX</div>');
+	at(300, () => add('<div id=d style="top: 90px; font-size: 30px">XXXX</div>'));
+	at(600, () => {
+		const p = document.getElementById('p');
+		p.style.fontSize = '40px';
+		p.append('XX');
+	});
+	at(900, () => add('<div id=s style="top: 120px; font-size: 30px; color: transparent; text-shadow: 0 0 0 red">XXXXX</div>'));
+	at(1200, () => {
+		document.body.style.fontSize = '50px';
+		document.body.append('XXXX');
+	});
+});
+</script>

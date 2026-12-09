@@ -1,0 +1,30 @@
+crypto: [object Crypto] true getRandomValues,constructor,subtle,randomUUID
+crypto desc: get:fn,set:undefined,enumerable:true,configurable:true | get:fn,set:undefined,enumerable:true,configurable:true
+crypto same: true [object SubtleCrypto]
+new Crypto: TypeError: Failed to construct 'Crypto': Illegal constructor
+grv none: TypeError: Failed to execute 'getRandomValues' on 'Crypto': 1 argument required, but only 0 present.
+grv float: TypeMismatchError: Failed to execute 'getRandomValues' on 'Crypto': The provided ArrayBufferView is of type 'Float32', which is not an integer array type.
+grv null: TypeError: Failed to execute 'getRandomValues' on 'Crypto': parameter 1 is not of type 'ArrayBufferView'.
+grv obj: TypeError: Failed to execute 'getRandomValues' on 'Crypto': parameter 1 is not of type 'ArrayBufferView'.
+grv big: QuotaExceededError: Failed to execute 'getRandomValues' on 'Crypto': The ArrayBufferView's byte length (65537) exceeds the number of bytes of entropy available via this API (65536).
+grv dv: TypeMismatchError: Failed to execute 'getRandomValues' on 'Crypto': The provided ArrayBufferView is of type 'DataView', which is not an integer array type.
+grv call: TypeError: Illegal invocation
+uuid: true
+dataset: [object DOMStringMap] true true constructor 1 function [object DOMStringMap]
+dataset keys: fooBar {"fooBar":"1"} true true
+dataset set: SyntaxError: Failed to set a named property 'a-b' on 'DOMStringMap': 'a-b' is not a valid property name. | InvalidCharacterError: Failed to set a named property 'a b' on 'DOMStringMap': 'data-a b' is not a valid attribute name. | 2 | true | true false
+dataset sym: 1 1
+dataset upper: up,aB,
+dataset define: v
+new DOMStringMap: TypeError: Failed to construct 'DOMStringMap': Illegal constructor
+eventCounts: [object EventCounts] true true size,entries,forEach,get,has,keys,values,constructor 36
+eventCounts keys: pointerdown,touchend,input,keydown,mouseleave,mouseenter,drop,beforeinput,pointerenter,dragend,pointercancel,compositionupdate,mousedown,dragleave,dragover,mouseup,pointerover,lostpointercapture,mouseover,gotpointercapture,dblclick,keyup,keypress,pointerup,compositionstart,auxclick,dragstart,touchstart,compositionend,pointerout,dragenter,touchcancel,click,contextmenu,mouseout,pointerleave
+eventCounts click: 0 undefined true false
+eventCounts set: undefined undefined undefined
+buffered: [object TimeRanges] true false 0 length,end,start,constructor
+start: IndexSizeError: Failed to execute 'start' on 'TimeRanges': The index provided (0) is greater than or equal to the maximum bound (0).
+end: IndexSizeError: Failed to execute 'end' on 'TimeRanges': The index provided (3) is greater than the maximum bound (0).
+start none: TypeError: Failed to execute 'start' on 'TimeRanges': 1 argument required, but only 0 present.
+played seekable: [object TimeRanges] [object TimeRanges] false
+new TimeRanges: TypeError: Failed to construct 'TimeRanges': Illegal constructor
+globals: undefined undefined undefined false object

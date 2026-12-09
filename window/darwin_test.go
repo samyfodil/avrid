@@ -1,0 +1,299 @@
+//go:build darwin
+
+package window
+
+import (
+	"image"
+	"math"
+	"os"
+	"slices"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/go-webgpu/goffi/ffi"
+)
+
+var mainCalls = make(chan func())
+
+// TestMain runs the tests on other goroutines and what they ask onMain to
+// on the main thread, which AppKit needs.
+func TestMain(m *testing.M) {
+	done := make(chan int)
+	go func() { done <- m.Run() }()
+	for {
+		select {
+		case f := <-mainCalls:
+			f()
+		case code := <-done:
+			os.Exit(code)
+		}
+	}
+}
+
+func onMain(f func()) {
+	done := make(chan struct{})
+	mainCalls <- func() { f(); close(done) }
+	<-done
+}
+
+// TestCocoa opens a window, reads back the image Show gave its layer and
+// clicks it. It runs with AVRID_COCOA_TEST set, not to open windows on
+// every test run.
+func TestCocoa(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() { testCocoa(t) })
+}
+
+func testCocoa(t *testing.T) {
+	w, err := openCocoa("avrid window test", 64, 48)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	img := image.NewRGBA(image.Rect(0, 0, 64, 80))
+	for y := range 80 {
+		for x := range 64 {
+			o := img.PixOffset(x, y)
+			img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = uint8(4*x), uint8(3*y), 99, 255
+		}
+	}
+	exposed := false
+	for _, e := range w.poll(0, nil) {
+		exposed = exposed || e.Kind == Expose
+	}
+	if !exposed {
+		t.Error("no Expose on opening")
+	}
+	if err := w.show(img, image.Pt(0, 20)); err != nil {
+		t.Error(err)
+		return
+	}
+
+	cg, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	cf, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	fn := func(lib unsafe.Pointer, name string) *cfunc {
+		p, err := ffi.GetSymbol(lib, name)
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		return newCfunc(p, ptrT, ptrT)
+	}
+	contents := send(send(w.view, "layer"), "contents")
+	var provider, data, bytes unsafe.Pointer
+	var stride uintptr
+	fn(cg, "CGImageGetDataProvider").call(unsafe.Pointer(&provider), unsafe.Pointer(&contents))
+	fn(cg, "CGImageGetBytesPerRow").call(unsafe.Pointer(&stride), unsafe.Pointer(&contents))
+	fn(cg, "CGDataProviderCopyData").call(unsafe.Pointer(&data), unsafe.Pointer(&provider))
+	defer fn(cf, "CFRelease").call(nil, unsafe.Pointer(&data))
+	fn(cf, "CFDataGetBytePtr").call(unsafe.Pointer(&bytes), unsafe.Pointer(&data))
+	px := unsafe.Slice((*byte)(bytes), int(stride)*48)
+	for _, p := range [][2]int{{0, 0}, {63, 0}, {10, 47}, {33, 21}} {
+		o := p[1]*int(stride) + 4*p[0]
+		got := [3]byte{px[o], px[o+1], px[o+2]}
+		want := [3]byte{uint8(4 * p[0]), uint8(3 * (p[1] + 20)), 99}
+		if got != want {
+			t.Errorf("pixel %v: %v, want %v", p, got, want)
+		}
+	}
+
+	// A click at (10, 5), AppKit's y counted up from the bottom.
+	for _, typ := range []uint64{1, 2} {
+		c, s := class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:")
+		at, flags, stamp, num, ctx, evnum, clicks, pressure := point{10, 43}, uint64(macShift), 0.0, uint64(send(w.win, "windowNumber")), uint64(0), uint64(0), uint64(1), float32(1)
+		var ev uintptr
+		cocoa.sendMouseEvent.call(unsafe.Pointer(&ev), unsafe.Pointer(&c), unsafe.Pointer(&s), unsafe.Pointer(&typ),
+			unsafe.Pointer(&at), unsafe.Pointer(&flags), unsafe.Pointer(&stamp), unsafe.Pointer(&num),
+			unsafe.Pointer(&ctx), unsafe.Pointer(&evnum), unsafe.Pointer(&clicks), unsafe.Pointer(&pressure))
+		send(cocoa.app, "postEvent:atStart:", ev, 0)
+	}
+	var got []Event
+	deadline := time.Now().Add(2 * time.Second)
+	for len(got) < 2 && time.Now().Before(deadline) {
+		for _, e := range w.poll(100*time.Millisecond, nil) {
+			if e.Kind == MouseDown || e.Kind == MouseUp {
+				got = append(got, e)
+			}
+		}
+	}
+	// AppKit takes a posted event's position through the window's place on
+	// the screen, which can move it by part of a pixel.
+	if len(got) != 2 || got[0].Kind != MouseDown || got[1].Kind != MouseUp {
+		t.Errorf("click: %+v", got)
+		return
+	}
+	for _, e := range got {
+		if e.Button != 0 || math.Abs(e.X-10) > 1 || math.Abs(e.Y-5) > 1 || e.Mods != (Mods{Shift: true}) {
+			t.Errorf("click %+v, want the main button at (10, 5) with Shift", e)
+		}
+	}
+
+	for _, c := range []struct {
+		do   string
+		want Kind
+	}{{"miniaturize:", Hidden}, {"deminiaturize:", Visible}} {
+		send(w.win, c.do, 0)
+		seen := false
+		for deadline := time.Now().Add(3 * time.Second); !seen && time.Now().Before(deadline); {
+			for _, e := range w.poll(100*time.Millisecond, nil) {
+				seen = seen || e.Kind == c.want
+			}
+		}
+		if !seen {
+			t.Errorf("%s: no %v", c.do, c.want)
+		}
+	}
+}
+
+// TestCocoaDrop drags files over a window's view and drops them, as the
+// Finder does, with drag info of its own: a pasteboard holding their URLs.
+func TestCocoaDrop(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() { testCocoaDrop(t) })
+}
+
+func testCocoaDrop(t *testing.T) {
+	w, err := openCocoa("avrid drop test", 64, 48)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	pool := send(class("NSAutoreleasePool"), "new")
+	defer send(pool, "drain")
+	paths := []string{"/tmp/a b.png", "/usr/bin/true"}
+	urls := send(class("NSMutableArray"), "array")
+	for _, p := range paths {
+		send(urls, "addObject:", send(class("NSURL"), "fileURLWithPath:", nsString(p)))
+	}
+	pb := send(class("NSPasteboard"), "pasteboardWithUniqueName")
+	send(pb, "clearContents")
+	send(pb, "writeObjects:", urls)
+	// The drag info is a window that answers draggingLocation as it does
+	// mouseLocationOutsideOfEventStream, a point a Go function cannot
+	// return.
+	lib, err := ffi.LoadLibrary("/usr/lib/libobjc.A.dylib")
+	if err != nil {
+		t.Fatal(err)
+	}
+	impOf, err := ffi.GetSymbol(lib, "class_getMethodImplementation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := cstring("AvridTestDragInfo")
+	info := objc(cocoa.allocClass, class("NSWindow"), uintptr(unsafe.Pointer(&name[0])), 0)
+	loc := objc(newCfunc(impOf, ptrT, ptrT, ptrT), class("NSWindow"), sel("mouseLocationOutsideOfEventStream"))
+	pt, obj := cstring("{CGPoint=dd}@:"), cstring("@@:")
+	objc(cocoa.addMethod, info, sel("draggingLocation"), loc, uintptr(unsafe.Pointer(&pt[0])))
+	objc(cocoa.addMethod, info, sel("draggingPasteboard"), ffi.NewCallback(func(self, cmd uintptr) uintptr { return pb }), uintptr(unsafe.Pointer(&obj[0])))
+	objc(cocoa.registerClass, info)
+	sender := send(send(info, "alloc"), "init")
+	defer send(sender, "release")
+	if op := send(w.view, "draggingEntered:", sender); op != 1 {
+		t.Errorf("draggingEntered: %d, want copy", op)
+	}
+	send(w.view, "draggingUpdated:", sender)
+	send(w.view, "draggingExited:", sender)
+	send(w.view, "draggingEntered:", sender)
+	if ok := send(w.view, "performDragOperation:", sender) & 0xff; ok != 1 {
+		t.Errorf("performDragOperation: %d, want YES", ok)
+	}
+	var kinds []Kind
+	for _, e := range w.poll(0, nil) {
+		switch e.Kind {
+		case DragOver, Drop:
+			if !slices.Equal(e.Paths, paths) {
+				t.Errorf("%v: paths %q, want %q", e.Kind, e.Paths, paths)
+			}
+		case DragLeave:
+		default:
+			continue
+		}
+		kinds = append(kinds, e.Kind)
+	}
+	if want := []Kind{DragOver, DragOver, DragLeave, DragOver, Drop}; !slices.Equal(kinds, want) {
+		t.Errorf("events %v, want %v", kinds, want)
+	}
+}
+
+// TestCocoaFullscreen puts the window in fullscreen and out of it, then
+// takes it out as the user would, with the window's own toggle.
+func TestCocoaFullscreen(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() { testCocoaFullscreen(t) })
+}
+
+func testCocoaFullscreen(t *testing.T) {
+	w, err := openCocoa("avrid fullscreen test", 64, 48)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	// until polls the window until done reports true of the events since
+	// it was called, or 10 s go by.
+	until := func(what string, done func(evs []Event) bool) []Event {
+		var evs []Event
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			evs = append(evs, w.poll(50*time.Millisecond, nil)...)
+			if done(evs) {
+				return evs
+			}
+		}
+		t.Errorf("%s: gave up, events %+v", what, evs)
+		return evs
+	}
+	// settle pumps the window's events while AppKit ends its animation,
+	// which takes a moment after the resize.
+	settle := func() {
+		for deadline := time.Now().Add(1500 * time.Millisecond); time.Now().Before(deadline); {
+			w.poll(50*time.Millisecond, nil)
+		}
+	}
+	sized := func(width, height int) func([]Event) bool {
+		return func(evs []Event) bool {
+			return len(evs) > 0 && w.w == width && w.h == height && w.inFullscreen() == (width != 64)
+		}
+	}
+	screen := sendRect(send(w.win, "screen"), "frame")
+	sw, sh := int(screen.Size.X), int(screen.Size.Y)
+	if err := w.setFullscreen(true); err != nil {
+		t.Error(err)
+		return
+	}
+	until("fullscreen", sized(sw, sh))
+	settle()
+	if err := w.setFullscreen(false); err != nil {
+		t.Error(err)
+	}
+	if evs := until("windowed", sized(64, 48)); slices.ContainsFunc(evs, func(e Event) bool { return e.Kind == Windowed }) {
+		t.Errorf("Windowed for SetFullscreen(false): %+v", evs)
+	}
+	settle()
+	w.setFullscreen(true)
+	until("fullscreen again", sized(sw, sh))
+	settle()
+	send(w.win, "toggleFullScreen:", 0)
+	until("the user's", func(evs []Event) bool {
+		return slices.ContainsFunc(evs, func(e Event) bool { return e.Kind == Windowed }) && w.w == 64
+	})
+	if w.fullOn {
+		t.Error("still asked fullscreen after the user took it out")
+	}
+}

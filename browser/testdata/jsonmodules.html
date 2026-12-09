@@ -1,0 +1,60 @@
+<!doctype html><meta charset=utf-8><body>
+<script>
+// Each case imports a module of a type and MIME type the server gives, and
+// logs what comes of it; the server logs the headers of each request.
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+window.result = () => out.join('\n');
+window.errors = [];
+</script>
+<script type=module>
+import d from '/j/ok.json' with { type: 'json' };
+window.fromStatic = d;
+</script>
+<script type=module src="/j/js-as-plain.js" onerror="log('script element plain error')" onload="log('script element plain load')"></script>
+<script type=module src="/j/js-as-json.js" onerror="log('script element json error')" onload="log('script element json load')"></script>
+<script>
+// JSON.parse's message is compared up to the position it gives, which
+// warp's leaves out.
+const describe = e => e === undefined ? 'undefined' : e.name + ': ' + String(e.message).replaceAll(location.origin, 'ORIGIN').split(' at position')[0];
+async function run(name, url, opts) {
+	try {
+		const m = await import(url, opts);
+		const v = m.default instanceof CSSStyleSheet ? 'sheet ' + [...m.default.cssRules].map(r => r.cssText).join(' | ') : JSON.stringify(m.default);
+		log(name, 'ok', Object.keys(m).join(','), v, m[Symbol.toStringTag]);
+		return m;
+	} catch (e) {
+		log(name, 'threw', describe(e));
+	}
+}
+addEventListener('load', async () => {
+	log('static', JSON.stringify(window.fromStatic));
+	const a = await run('json', '/j/ok.json', { with: { type: 'json' } });
+	const b = await run('again', '/j/ok.json', { with: { type: 'json' } });
+	log('same module', a === b, a?.default === window.fromStatic);
+	await run('vnd', '/j/vnd.json', { with: { type: 'json' } });
+	await run('textjson', '/j/text.json', { with: { type: 'json' } });
+	await run('plain', '/j/plain.json', { with: { type: 'json' } });
+	await run('javascript', '/j/js.json', { with: { type: 'json' } });
+	await run('bad', '/j/bad.json', { with: { type: 'json' } });
+	await run('array', '/j/array.json', { with: { type: 'json' } });
+	await run('notype', '/j/ok.json');
+	await run('foo type', '/j/ok.json', { with: { type: 'foo' } });
+	await run('foo key', '/j/ok.json', { with: { foo: 'json' } });
+	await run('js as json', '/j/mod.js', { with: { type: 'json' } });
+	await run('js plain', '/j/js-as-plain.js');
+	await run('js none', '/j/js-none.js');
+	await run('js ecmascript', '/j/js-ecma.js');
+	const c = await run('css', '/j/s.css', { with: { type: 'css' } });
+	const c2 = await run('css again', '/j/s.css', { with: { type: 'css' } });
+	log('same sheet', c?.default === c2?.default, c?.default.href, c?.default.ownerNode, c?.default.disabled);
+	await run('css plain', '/j/plain.css', { with: { type: 'css' } });
+	await run('css as js', '/j/s.css');
+	await run('data json', 'data:application/json,{"d":1}', { with: { type: 'json' } });
+	await run('data plain', 'data:text/plain,export default 2');
+	await run('data js', 'data:text/javascript,export default 3');
+	const heads = await (await fetch('/j/heads')).text();
+	log(heads);
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+});
+</script>

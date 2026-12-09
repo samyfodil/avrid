@@ -1,0 +1,33 @@
+<!doctype html>
+<style>
+@keyframes slide{from{margin-left:0;background:navy}to{margin-left:400px;background:orange}}
+@keyframes grow{0%{width:20px}50%{width:200px}100%{width:60px}}
+@-webkit-keyframes fade{from{opacity:1}to{opacity:0}}
+@keyframes mix{from{width:10%}to{width:max(300px,20em)}}
+@keyframes under{50%{margin-left:300px}}
+@keyframes rot{to{transform:rotate(90deg) scale(1.5)}}
+@keyframes jump{to{transform:translateX(300px)}}
+div[class]{height:16px;margin:4px 8px;background:teal;width:100px}
+.a{animation:slide 10s linear -4s paused}
+.b{animation:slide 10s ease-in-out -2s both paused}
+.c{animation:slide 10s steps(4,end) -6s}
+.d{animation:grow 8s linear -2s paused}
+.e{animation:grow 8s linear -6s alternate paused}
+.f{-webkit-animation:fade 10s linear -7s paused}
+.g{animation:jump 10s cubic-bezier(.2,.8,.4,1) -3s paused}
+.h{animation:slide 4s linear -5s 2 reverse paused}
+.i{animation:slide 10s linear 0s paused;animation-delay:-8s}
+.j{animation:nope 10s linear -4s}
+.k{animation:slide 2s linear -10s forwards}
+.l{animation:slide 2s linear -10s}
+.m{animation:mix 10s linear -3s paused}
+.n{margin-left:40px;animation:under 10s linear -2s paused}
+.o{color:green;animation:col 10s linear -5s paused}
+.p{animation:rot 10s linear -5s paused;margin-top:40px}
+@keyframes col{to{color:blue}}
+</style>
+<div class=a></div><div class=b></div><div class=c></div><div class=d></div>
+<div class=e></div><div class=f></div><div class=g></div><div class=h></div>
+<div class=i></div><div class=j></div><div class=k></div><div class=l></div>
+<div class=m></div><div class=n></div><div class=o>text</div><div class=p></div>
+<p style="height:60px">

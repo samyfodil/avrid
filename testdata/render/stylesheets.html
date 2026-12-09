@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<title>Style sheets</title>
+<style>
+:root { --accent: #1a73e8; --pad: 6px; --muted: hsl(0 0% 45%) }
+body { margin: 12px; font: 14px/1.4 sans-serif }
+h1 { font-size: 1.6em; margin: 0 0 8px; color: var(--accent) }
+h2 { font-size: 15px; margin: 10px 0 4px; border-bottom: 1px solid #ddd }
+.muted { color: var(--muted) }
+@layer base, theme;
+@layer theme { .layered { color: green } }
+@layer base { .layered { color: red } }
+.layered { background: #eef }
+#spec p.x { color: green }
+#spec .x { color: red }
+#spec p { color: red }
+.imp { color: green !important }
+#imp { color: red }
+.grid { width: 360px }
+.grid > div { display: inline-block; width: 50px; height: 24px; margin: 2px; background: #ccc; text-align: center }
+.grid > div:nth-child(3n+1) { background: #9cf }
+.grid > div:nth-child(even of .on) { outline: none; background: #f96 }
+.grid > div:first-child, .grid > div:last-child { background: #6c6 }
+.grid > div:not(.on):nth-last-child(-n+2) { color: white; background: #555 }
+ul.links a[href^="https"] { color: green }
+ul.links a[href$=".pdf" i] { color: purple; font-weight: bold }
+ul.links a:not([href]) { color: var(--muted); text-decoration: none }
+li:has(> a[target]) { background: #ffd }
+.box { width: calc(200px + 4em); padding: var(--pad) calc(var(--pad) * 2); margin: 4px 0;
+       border: 2px solid; border-color: var(--accent) #888; }
+.box.round { border-style: dashed; border-left-width: 6px }
+.em { font-size: 20px }
+.em span { font-size: 0.5em; padding: 0 0.5em; background: #def }
+.rem { font-size: 1.25rem }
+.vw { width: 25vw; height: 2vh; background: rgb(255 128 0 / 1) }
+.colors span { display: inline-block; width: 40px; height: 16px; margin-right: 4px }
+.c1 { background: rgb(200, 30, 30) } .c2 { background: hsl(210 80% 50%) } .c3 { background: hwb(120 20% 30%) }
+.c4 { background: oklch(70% 0.15 60) } .c5 { background: lab(50% 40 -40) } .c6 { background: #4a4 }
+.c7 { background: color-mix-unsupported; background: rebeccapurple }
+.gen::before { content: "[" counter(item) "] "; color: var(--accent) }
+.gen { counter-increment: item }
+ol.counted { counter-reset: item; list-style: none; padding-left: 0 }
+q.custom { quotes: "«" "»" "‹" "›" }
+.tag::after { content: " (" attr(data-tag) ")"; color: var(--muted); font-size: 12px }
+.upper { text-transform: uppercase }
+.inh { color: green } .inh span { color: red; color: inherit }
+.unset { color: red } .unset em { color: blue; color: unset }
+.hidden-attr[hidden] { display: block; color: green }
+@media (max-width: 400px) { .mq { color: red } }
+@media (min-width: 500px) and (orientation: landscape) { .mq { color: green } }
+@media print { .mq { color: red !important } }
+@supports (display: flow-root) { .sup { color: green } }
+@supports not (display: flow-root) { .sup { color: red } }
+.short { margin: 4px 0; padding: 2px 6px; border: 1px dotted #999; font: italic bold 13px serif; text-decoration: underline overline }
+pre.ws { white-space: pre-wrap; font-family: monospace; margin: 4px 0; background: #f4f4f4 }
+.ls { list-style: square inside }
+</style>
+<body>
+<h1>Style sheets</h1>
+<p class="muted">A page styled only through &lt;style&gt;, exercising selectors, the cascade and values.</p>
+
+<h2>Cascade</h2>
+<p class="layered">Later layers win over earlier ones (green on blue).</p>
+<div id="spec"><p class="x">Specificity: the most specific rule wins (green).</p></div>
+<p id="imp" class="imp">!important beats an id selector (green).</p>
+<p class="inh">inherit: <span>this span inherits green</span>; <span class="unset">unset: <em>em inherits green</em></span>.</p>
+<div class="hidden-attr" hidden>The hidden attribute can be overridden by author CSS (green).</div>
+<p class="mq">Media queries: green at this width.</p>
+<p class="sup">@supports: green.</p>
+
+<h2>Selectors</h2>
+<div class="grid"><div>1</div><div class="on">2</div><div>3</div><div class="on">4</div><div>5</div><div class="on">6</div><div>7</div><div class="on">8</div><div>9</div><div>10</div></div>
+<ul class="links">
+<li><a href="https://example.com/">secure link</a></li>
+<li><a href="http://example.com/doc.PDF">a PDF</a></li>
+<li><a>no href</a></li>
+<li><a href="/x" target="_blank">li:has(&gt; a[target]) is yellow</a></li>
+</ul>
+
+<h2>Values</h2>
+<div class="box">calc() width, var() padding, two border colors</div>
+<div class="box round">dashed, wide left border</div>
+<p class="em">20px <span>half-size span with em padding</span> back</p>
+<p class="rem">1.25rem text</p>
+<div class="vw"></div>
+<p class="colors"><span class="c1"></span><span class="c2"></span><span class="c3"></span><span class="c4"></span><span class="c5"></span><span class="c6"></span><span class="c7"></span></p>
+<p class="short">Shorthand font and text-decoration with dotted border.</p>
+<pre class="ws">pre-wrap keeps   spaces and wraps long lines when they reach the edge of the box, like this one does.</pre>
+
+<h2>Generated content</h2>
+<ol class="counted"><li class="gen">first</li><li class="gen">second</li><li class="gen">third</li></ol>
+<p><q class="custom">Custom <q class="custom">nested</q> quotes</q> and <q>default <q>nested</q> quotes</q>.</p>
+<p><span class="tag" data-tag="attr()">An attribute after the text</span></p>
+<p class="upper">text-transform: uppercase</p>
+<ul class="ls"><li>square inside</li><li>markers</li></ul>
+</body>

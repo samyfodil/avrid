@@ -1,0 +1,12 @@
+insert 0.005625 false false false - 0 2 DIV#a1 0,0,300,40 0,60,300,40 P#p1 0,40,300,20 0,100,300,20
+wrap 0.001250 false false false - 0 1 ##text 320,0,200,20 320,20,200,20
+clip 0.000391 false false false - 0 1 DIV#c5 0,250,100,40 0,280,100,20
+abs 0.000417 false false false - 0 1 DIV#ab6 120,250,40,40 120,300,40,40
+many 0.000214 false false false - 0 5 DIV#m40 0,430,40,10 0,450,40,10 DIV#m30 0,390,30,10 0,410,30,10 DIV#m70 0,400,70,10 0,420,70,10 DIV#m60 0,440,60,10 0,460,60,10 DIV#m50 0,420,50,10 0,440,50,10
+into 0.000583 false false false - 0 1 DIV#f11 0,0,0,0 500,560,40,40
+input 0.000333 true true true - 0 1 DIV#i14 600,200,40,40 600,240,40,40
+late 0.000333 false true true - 0 1 DIV#i14 600,240,40,40 600,280,40,40
+keys name,entryType,startTime,duration,value,hadRecentInput,lastInputTime,sources | previousRect,currentRect
+types true true true true
+timeline 0 [object LayoutShift]
+supported true

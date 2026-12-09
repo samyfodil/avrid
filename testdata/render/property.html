@@ -1,0 +1,30 @@
+<!doctype html><style>body{margin:8px}
+@property --c{syntax:"<color>";inherits:false;initial-value:green}
+@property --ic{syntax:"<color>";inherits:true;initial-value:blue}
+@property --w{syntax:"<length>";inherits:true;initial-value:50px}
+@property --l{syntax:"<length>+";inherits:false;initial-value:10px 20px}
+@property --k{syntax:"small | big";inherits:false;initial-value:small}
+@property --any{syntax:"*";inherits:true}
+@property --bad{syntax:"<color>";initial-value:red}
+@property --bad2{syntax:"<length>";inherits:false;initial-value:2em}
+@property --bad3{syntax:"<lengthh>";inherits:false;initial-value:1px}
+@property --x{syntax:"<color>";inherits:false;initial-value:red}
+@property --x{syntax:"<color>";inherits:false;initial-value:olive}
+div{height:12px;margin:2px 0}
+.a{background:var(--c,red);width:var(--w)}
+.p{--c:purple;--ic:orange;--w:200px}
+.q{--c:12px;--ic:3em}
+.r{--w:initial}
+.s{background:var(--bad,teal);width:100px}
+.t{background:var(--bad2,red)}
+.u{--bad2:1px solid;background:var(--x)}
+.v{background:var(--ic)}
+.w{--k:big;width:var(--any,77px);background:var(--undefined,pink)}
+.y{margin-left:var(--l)}
+</style>
+<div class=a></div>
+<div class=p><div class=a></div><div class=v></div></div>
+<div class=q><div class=a></div><div class=v></div></div>
+<div class=r><div class=a></div></div>
+<div class=s></div><div class=t></div><div class=u></div><div class=v></div><div class=w></div>
+<div class="y a"></div>

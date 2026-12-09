@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<title>Right-to-left blocks</title>
+<style>
+body { font: 14px sans-serif; width: 600px; margin: 8px; }
+.r { direction: rtl; background: #eee; margin: 6px 0; }
+.a { background: #8ac; } .b { background: #c8a; } .c { background: #8ca; } .d { background: #ca8; }
+</style>
+<div class="r">A right to left paragraph wraps its lines at the right edge of the box and leaves the ragged edge on the left side of it</div>
+<div class="r" style="text-indent: 30px">An indented first line starts on the right</div>
+<div class="r"><div class="a" style="width: 200px; height: 14px"></div><div class="b" style="width: 200px; height: 14px; margin-left: 50px"></div><div class="c" style="width: 200px; height: 14px; margin: 0 auto"></div></div>
+<div class="r" style="position: relative; height: 40px"><div class="d" style="position: absolute; width: 60px; height: 20px"></div><span>text</span><div class="a" style="position: absolute; width: 30px; height: 10px; top: 25px"></div></div>
+<div class="r"><div class="b" style="position: relative; left: 20px; right: 40px; width: 100px; height: 12px"></div></div>
+<div class="r" style="text-align: end">end aligns left</div>
+<div class="r" style="text-align: left">left stays left</div>
+<div dir="rtl" style="background: #eee; padding-inline-start: 40px"><div class="c" style="height: 12px"></div></div>
+<ul class="r"><li>first item</li><li>second</li></ul>
+<ol class="r"><li>one</li><li>two</li></ol>
+<div class="r" style="height: 40px"><div class="d" style="float: inline-start; width: 50px; height: 30px"></div><div class="a" style="float: inline-end; width: 30px; height: 20px"></div>beside floats</div>
+<div class="r" style="height: 30px"><div class="c" style="float: left; width: 60px; height: 30px"></div><div class="b" style="overflow: hidden; height: 20px; margin-right: 20px"></div></div>
+<div class="r" style="display: flex; gap: 6px; height: 20px"><div class="a" style="width: 60px"></div><div class="b" style="width: 40px"></div><div class="c" style="margin-right: auto; width: 30px"></div></div>
+<div class="r" style="display: flex; flex-direction: row-reverse; justify-content: start; height: 20px"><div class="a" style="width: 60px"></div><div class="b" style="width: 40px"></div></div>
+<div class="r" style="display: flex; justify-content: end; height: 20px"><div class="a" style="width: 60px"></div><div class="b" style="width: 40px"></div></div>
+<div class="r" style="display: flex; flex-direction: column; align-items: start; height: 44px"><div class="a" style="width: 60px; height: 20px"></div><div class="d" style="width: 40px; height: 20px; align-self: end"></div></div>
+<div class="r" style="display: flex; flex-flow: column wrap; height: 40px"><div class="c" style="width: 60px; height: 20px"></div><div class="b" style="width: 40px; height: 20px"></div><div class="d" style="width: 50px; height: 20px"></div></div>
+<div class="r" style="display: grid; grid-template-columns: 100px 1fr 60px; gap: 4px; grid-auto-rows: 16px"><div class="a"></div><div class="b"></div><div class="c"></div><div class="d" style="grid-column: 2; justify-self: start; width: 40px"></div></div>
+<div class="r" style="display: grid; grid-template-columns: 80px 80px; justify-content: start; grid-auto-rows: 14px"><div class="a"></div><div class="b"></div></div>
+<table class="r" style="border-spacing: 4px"><tr><td class="a">first</td><td class="b">second</td><td class="c" rowspan="2">third</td></tr><tr><td class="d" colspan="2">wide cell</td></tr></table>
+<table class="r" style="border-collapse: collapse; width: 300px"><col style="width: 50px"><tr><td style="border: 3px solid #a8c">one</td><td style="border-left: 6px solid #ac8">two</td></tr></table>
+<div style="height: 40px"></div>

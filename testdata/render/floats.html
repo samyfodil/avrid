@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<title>Floats</title>
+<body>
+<div style="float: left; width: 90px; height: 60px; margin: 0 10px 6px 0; background: #c44"></div>
+<div style="float: right; width: 120px; height: 40px; background: #46c"></div>
+<p style="margin-top: 0">Text flows around a left float and a right float. Each line is as wide as the space the floats leave at its height, so the lines below the shorter right float grow wider, and those below the left float reach the left edge again.</p>
+<div style="border: 1px solid #888; padding: 4px">
+<span style="float: left; width: 60px; height: 30px; background: #9c9"></span>
+<span style="float: left; width: 60px; height: 50px; background: #6a6"></span>
+<span style="float: right; width: 60px; height: 20px; background: #aac"></span>
+Floats in inline content stack side by side. A line that doesn't fit beside them moves down. Words wrap here:
+<span style="float: right; width: 80px; height: 24px; background: #fc9">late</span> a float met mid line goes on that line if there is room.
+</div>
+<div style="width: 300px; border: 1px solid #333; margin-top: 8px">
+<div style="float: left; width: 120px; height: 30px; background: #fc6"></div>
+<div style="float: left; width: 120px; height: 30px; background: #f96"></div>
+<div style="float: left; width: 120px; height: 30px; background: #f66"></div>
+<div style="float: right; width: 50px; height: 50px; background: #69c"></div>
+The third float doesn't fit beside the first two and drops below them.
+</div>
+<div style="border: 2px solid #393; margin-top: 8px; overflow: hidden">
+<div style="float: left; background: #dfd; padding: 4px">shrink-to-fit float</div>
+<div style="float: right; background: #ddf; padding: 4px; width: 30%">a 30% wide right float whose text wraps</div>
+overflow: hidden contains its floats.
+</div>
+<div style="display: flow-root; background: #eee; margin-top: 8px">
+<img src="img/photo.jpg" align="left" width="60" height="40" alt="">
+<table align="right" border="1"><tr><td>table</td><td>align=right</td></tr></table>
+display: flow-root with an image and a table aligned left and right by attributes.
+</div>
+<div style="margin-top: 8px">
+<div style="float: left; width: 80px; height: 50px; background: #c9c"></div>
+<div style="overflow: hidden; background: #fec; height: 30px">a formatting context root beside a float is narrowed</div>
+<div style="display: flow-root; background: #cef; width: 600px">too wide to fit beside it, so it moves below</div>
+</div>
+<div style="width: 60px; margin-top: 8px">
+<span style="border-top: 2px solid #00f">aaaa bbbb cccc <span style="display: inline-block; width: 30px">one two three four</span></span>
+</div>
+<div style="width: 120px; margin-top: 8px">
+<b style="padding: 5px"><input><a style="float: right"><span style="border: 5px solid">x<table></table>y</span></a></b>
+</div>
+<div style="width: 300px; margin-top: 8px; overflow: hidden; background: #eee"><div style="float: right; width: 40px; height: 40px; background: #39c"></div><div style="margin-right: 100px"><div style="float: left; width: 220px; height: 20px; background: #c33"></div><div style="float: left; width: 60px; height: 20px; background: #3a3"></div></div></div>
+<div style="width: 200px; margin-top: 8px; line-height: 0; background: #eee"><span style="display: inline-block; width: 50px; height: 20px; background: #c93"></span></div>
+<div style="width: 200px; margin-top: 8px; background: #eee">Word <i style="float: left; width: 200px; height: 20px; background: #39c"></i><i style="float: right; width: 30px; height: 10px; background: #c33"></i> more</div>
+<div style="width: 200px; margin-top: 8px; background: #eee; display: flow-root"><div style="float: left; width: 50px; height: 10px; background: #39c"></div><div style="float: left; width: 0; height: 60px"></div>lines pass a float with no width</div>
+<div style="width: 100px; margin: 8px 50px 0; background: #eee; display: flow-root"><div style="float: left; width: 0; height: 20px"></div><div style="float: right; clear: left; width: 0; height: 40px"></div><div style="overflow: hidden; margin: 0 -50px; height: 30px; background: #9c6"></div><div style="float: right; width: 25px; height: 20px; background: #c33"></div><div style="float: left; width: 0; height: 20px"></div><div style="overflow: hidden; margin-left: -40px; height: 20px; background: #69c"></div></div>
+</body>

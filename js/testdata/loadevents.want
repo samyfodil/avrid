@@ -1,0 +1,8 @@
+script
+readystatechange Event true false false false document interactive
+DOMContentLoaded Event true true false false document interactive
+readystatechange Event true false false false document complete
+load Event true false false false document complete
+pageshow PageTransitionEvent true true true false document persisted=false complete
+pagereveal PageRevealEvent true false false false window vt=null complete
+raf

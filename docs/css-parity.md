@@ -1,0 +1,540 @@
+# CSS parity
+
+The `css` and `style` packages are checked against a subset of the CSS and MathML
+reftests in web-platform-tests, vendored under `testdata/wpt` from
+<https://github.com/web-platform-tests/wpt> at commit
+`ac78b567f5404b6f2dc0418ea380af3946a47fca` (3-clause BSD, see `testdata/wpt/LICENSE.md`).
+The subset is `css/css-cascade`, `css/css-syntax`, `css/css-values`,
+`css/css-variables`, `css/selectors`, `css/CSS2/{abspos, floats, floats-clear,
+positioning, visufx, zindex}`, the top level and `static-position` of
+`css/css-position`, `css/css-sizing/aspect-ratio`, and the `display: flow-root`
+tests of `css/css-display`, with
+the shared `reference`, `support`, `images` and `fonts/ahem.css` files they use,
+and the reftests without scripts of `mathml/presentation-markup` and
+`mathml/relations`, with the `fonts/math` fonts they use.
+
+Run them with `go test ./page -run TestWPT -v`. Each test and its references render
+at 800x600; a test passes if it matches one of its `match` references pixel for
+pixel, within its `<meta name=fuzzy>` allowance, and none of its `mismatch` ones.
+`-wpt.out=DIR` writes the test, reference and difference images of failures;
+`-wpt.update` rewrites `testdata/wpt/expectations.txt`, keeping reasons.
+
+Tests that depend on layout avrid doesn't do yet (scrolling from
+script) are skipped by a pattern match on their source and counted
+separately. XHTML tests (`.xht`) go through the HTML parser after their CDATA
+markers and `svg:` prefixes are dropped and self-closed non-void tags are
+given end tags.
+
+## Results
+
+| Directory | Pass | Fail | Skip |
+|---|---|---|---|
+| CSS2/abspos | 25 | 3 | 1 (scrolling 1) |
+| CSS2/floats | 113 | 10 | 0 |
+| CSS2/floats-clear | 209 | 4 | 1 (scrolling 1) |
+| CSS2/positioning | 514 | 6 | 0 |
+| CSS2/visufx | 50 | 3 | 0 |
+| CSS2/zindex | 29 | 2 | 0 |
+| css-cascade | 21 | 1 | 0 |
+| css-display | 3 | 1 | 0 |
+| css-position | 64 | 43 | 9 (scrolling 9) |
+| css-position/static-position | 26 | 10 | 0 |
+| css-sizing/aspect-ratio | 247 | 22 | 0 |
+| css-syntax | 1 | 0 | 0 |
+| css-values | 95 | 2 | 0 |
+| css-values/calc-size | 19 | 0 | 0 |
+| css-variables | 171 | 0 | 0 |
+| selectors | 62 | 2 | 0 |
+| selectors/invalidation | 0 | 1 | 0 |
+| selectors/selectors-4 | 27 | 0 | 0 |
+| mathml/presentation-markup/direction | 2 | 0 | 0 |
+| mathml/presentation-markup/fractions | 5 | 0 | 0 |
+| mathml/presentation-markup/mpadded | 5 | 0 | 0 |
+| mathml/presentation-markup/mrow | 6 | 0 | 0 |
+| mathml/presentation-markup/operators | 26 | 8 | 0 |
+| mathml/presentation-markup/scripts | 30 | 4 | 0 |
+| mathml/presentation-markup/spaces | 5 | 0 | 0 |
+| mathml/presentation-markup/tables | 7 | 0 | 0 |
+| mathml/presentation-markup/tokens | 2 | 1 | 0 |
+| mathml/relations/css-styling | 28 | 3 | 0 |
+| mathml/relations/css-styling/out-of-flow | 1 | 0 | 0 |
+| mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
+| mathml/relations/html5-tree | 6 | 4 | 0 |
+| mathml/relations/text-and-math | 3 | 0 | 0 |
+| **Total** | **1809** | **130** | **11** |
+
+Of the tests that run, 1809 of 1939 pass.
+
+## Failing tests
+
+By reason:
+
+| Reason | Tests |
+|---|---|
+| changes the page from script, which is not run | 74 |
+| Chrome fails it too: avrid renders the test and the reference as Chrome does | 16 |
+| an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome | 8 |
+| Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart | 4 |
+| a block's own height is not broken across columns, only the lines and boxes in it | 4 |
+| print reftest (paged media) | 3 |
+| :visited never matches (no history) | 2 |
+| a percentage height inside a min-content width is not carried through aspect-ratio | 2 |
+| min-height and max-height: max-content on replaced elements are not supported | 2 |
+| overflow: auto never shows scroll bars | 2 |
+| the MathML is in an SVG foreignObject, whose content is not drawn | 2 |
+| Chrome fails it too: floats and inline-blocks at fractional offsets snap their borders differently, and both match Chrome | 1 |
+| Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" | 1 |
+| a frame is not scrolled to its URL's fragment | 1 |
+| an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
+| min-width and min-height: min-content on a box with aspect-ratio act as auto | 1 |
+| needs script (dynamic attribute removal) | 1 |
+| the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it | 1 |
+| the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) | 1 |
+| the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line | 1 |
+| the reference aligns an inline box with vertical-align: top, supported only for atomic inlines | 1 |
+| width: min-content is treated as fit-content | 1 |
+
+Each test:
+
+| Test | Reason |
+|---|---|
+| CSS2/abspos/hypothetical-box-dynamic.html | changes the page from script, which is not run |
+| CSS2/abspos/remove-block-between-inline-and-abspos.html | changes the page from script, which is not run |
+| CSS2/abspos/static-inside-table-cell.html | changes the page from script, which is not run |
+| CSS2/floats-clear/floats-124.xht | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines |
+| CSS2/floats-clear/floats-141.xht | Chrome fails it too: floats and inline-blocks at fractional offsets snap their borders differently, and both match Chrome |
+| CSS2/floats-clear/margin-collapse-166.xht | changes the page from script, which is not run |
+| CSS2/floats-clear/remove-block-before-self-collapsing-sibling-with-clearance.html | changes the page from script, which is not run |
+| CSS2/floats/adjoining-floats-dynamic.html | changes the page from script, which is not run |
+| CSS2/floats/block-in-inline-become-float.html | changes the page from script, which is not run |
+| CSS2/floats/float-in-block-in-inline-001.html | changes the page from script, which is not run |
+| CSS2/floats/float-nowrap-2.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
+| CSS2/floats/float-nowrap-7.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
+| CSS2/floats/float-nowrap-8.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
+| CSS2/floats/float-nowrap-9.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
+| CSS2/floats/float-paint-relayout.html | changes the page from script, which is not run |
+| CSS2/floats/floats-wrap-bfc-006.xht | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it |
+| CSS2/floats/remove-block-between-inline-and-float.html | changes the page from script, which is not run |
+| CSS2/positioning/abspos-width-change-inline-container-001.html | changes the page from script, which is not run |
+| CSS2/positioning/dynamic-top-change-001.xht | changes the page from script, which is not run |
+| CSS2/positioning/dynamic-top-change-002.xht | changes the page from script, which is not run |
+| CSS2/positioning/dynamic-top-change-003.xht | changes the page from script, which is not run |
+| CSS2/positioning/dynamic-top-change-004.xht | changes the page from script, which is not run |
+| CSS2/positioning/position-relative-035.xht | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" |
+| CSS2/visufx/clip-001.xht | changes the page from script, which is not run |
+| CSS2/visufx/overflow-propagation-001b.html | changes the page from script, which is not run |
+| CSS2/visufx/overflow-propagation-001c.html | changes the page from script, which is not run |
+| CSS2/zindex/z-index-020.html | changes the page from script, which is not run |
+| CSS2/zindex/z-index-dynamic-001.xht | changes the page from script, which is not run |
+| css-cascade/all-prop-initial-visited.html | :visited never matches (no history) |
+| css-display/display-flow-root-dynamic.html | changes the page from script, which is not run |
+| css-position/absolute-pos-box-inside-fixed-pos-box-with-changing-height.html | changes the page from script, which is not run |
+| css-position/block-axis-constraint-changes-for-out-of-flow-box.html | changes the page from script, which is not run |
+| css-position/change-insets-inside-strict-containment-nested.html | changes the page from script, which is not run |
+| css-position/containing-block-change-button.html | changes the page from script, which is not run |
+| css-position/hypothetical-dynamic-change-001.html | changes the page from script, which is not run |
+| css-position/hypothetical-dynamic-change-002.html | changes the page from script, which is not run |
+| css-position/hypothetical-dynamic-change-003.html | changes the page from script, which is not run |
+| css-position/invalidate-opacity-negative-z-index.html | changes the page from script, which is not run |
+| css-position/position-absolute-center-001.html | the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) |
+| css-position/position-absolute-center-002.html | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome |
+| css-position/position-absolute-dynamic-auto-overflow.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-list-marker.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-relayout-001.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-relayout-002.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-relayout-004.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-relayout-005.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-relayout-006.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-relayout-007.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-flex.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-floats-001.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-floats-002.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-floats-003.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-floats-004.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-inline.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-margin-001.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-margin-002.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position-table-cell.html | changes the page from script, which is not run |
+| css-position/position-absolute-dynamic-static-position.html | changes the page from script, which is not run |
+| css-position/position-absolute-iframe-print-001.sub.html | print reftest (paged media) |
+| css-position/position-absolute-iframe-print-002.sub.html | print reftest (paged media) |
+| css-position/position-absolute-in-inline-007a.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-007b.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-008a.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-008b.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-009.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-010.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-011.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-012.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-fixed-dynamic-transformed-sibling.html | changes the page from script, which is not run |
+| css-position/position-relative-004.html | changes the page from script, which is not run |
+| css-position/position-relative-005.html | changes the page from script, which is not run |
+| css-position/position-relative-014.html | changes the page from script, which is not run |
+| css-position/replaced-object-backdrop.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-htb-ltr.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-htb-rtl.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-slr-ltr.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-slr-rtl.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-srl-ltr.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-srl-rtl.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-vlr-ltr.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-vlr-rtl.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-vrl-ltr.html | changes the page from script, which is not run |
+| css-position/static-position/top-layer-box-uses-icb-vrl-rtl.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/block-aspect-ratio-011.html | overflow: auto never shows scroll bars |
+| css-sizing/aspect-ratio/block-aspect-ratio-024.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/block-aspect-ratio-028.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/block-aspect-ratio-031.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/block-aspect-ratio-052.html | a block's own height is not broken across columns, only the lines and boxes in it |
+| css-sizing/aspect-ratio/block-aspect-ratio-053.html | a block's own height is not broken across columns, only the lines and boxes in it |
+| css-sizing/aspect-ratio/block-aspect-ratio-054.html | a block's own height is not broken across columns, only the lines and boxes in it |
+| css-sizing/aspect-ratio/block-aspect-ratio-055.html | a block's own height is not broken across columns, only the lines and boxes in it |
+| css-sizing/aspect-ratio/flex-aspect-ratio-042.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/flex-aspect-ratio-056.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/grid-aspect-ratio-027.html | width: min-content is treated as fit-content |
+| css-sizing/aspect-ratio/grid-aspect-ratio-041.html | a percentage height inside a min-content width is not carried through aspect-ratio |
+| css-sizing/aspect-ratio/grid-aspect-ratio-043.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/intrinsic-size-006.html | a percentage height inside a min-content width is not carried through aspect-ratio |
+| css-sizing/aspect-ratio/intrinsic-size-008.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/intrinsic-size-010.html | min-width and min-height: min-content on a box with aspect-ratio act as auto |
+| css-sizing/aspect-ratio/replaced-element-017.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/replaced-element-022.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/replaced-element-023.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/replaced-element-047.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
+| css-sizing/aspect-ratio/replaced-element-048.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
+| css-sizing/aspect-ratio/replaced-element-dynamic-aspect-ratio.html | changes the page from script, which is not run |
+| css-values/viewport-page-print.html | print reftest (paged media) |
+| css-values/viewport-units-scrollbars-auto-vhw-001.html | overflow: auto never shows scroll bars |
+| selectors/first-line-bidi-002.html | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line |
+| selectors/invalidation/any-link-attribute-removal.html | needs script (dynamic attribute removal) |
+| selectors/is-where-visited.html | :visited never matches (no history) |
+| mathml/presentation-markup/operators/embellished-op-1-4.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/operators/embellished-op-1-5.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/operators/embellished-op-5-1.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/operators/embellished-op-5-2.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/operators/mo-lspace-rspace-2.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/operators/mo-lspace-rspace.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/operators/op-dict-5.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/operators/op-dict-7.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/scripts/stretchy-mover-2a.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/scripts/stretchy-mover-3.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/scripts/stretchy-munderover-1e.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/scripts/stretchy-munderover-2g.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/presentation-markup/tokens/dynamic-mi-mozilla-409125.xhtml | changes the page from script, which is not run |
+| mathml/relations/css-styling/first-line-first-letter-pseudo-elements-002.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/relations/css-styling/first-line-first-letter-pseudo-elements-003.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/relations/css-styling/table-width-3.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/relations/html5-tree/integration-point-1.html | the MathML is in an SVG foreignObject, whose content is not drawn |
+| mathml/relations/html5-tree/link-color-001.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
+| mathml/relations/html5-tree/required-extensions-2.html | the MathML is in an SVG foreignObject, whose content is not drawn |
+| mathml/relations/html5-tree/unique-identifier-1.html | a frame is not scrolled to its URL's fragment |
+
+## Not supported
+
+- `::first-line` applies its font, color, spacing, decorations, text
+  transform and background; an inline element inside keeps the values of
+  these it sets itself, even ones relative to the first line's (an `em` font
+  size counts from the block's). A floated `::first-letter` keeps the block's
+  values. `::first-letter` takes one text node's letter: punctuation in one
+  text node and the letter in the next start none.
+- `::marker` takes `color`, the font properties, `line-height`, `content`,
+  `white-space`, `letter-spacing`, `word-spacing`, `text-transform`,
+  `direction` and `unicode-bidi`, as Chrome does; animations and
+  `text-combine-upright` are ignored. Its `content` (strings, `counter()`,
+  `counters()`, quotes; `counter(list-item)` is the item's number, other
+  counters are the CSS counters, and `counters(list-item)` is the innermost
+  item only) replaces the marker text; `none` drops the marker. An outside
+  marker taller than the first line moves the line down.
+- `@counter-style` rules (top level, in `@media` and `@supports`) with the
+  cyclic, numeric, alphabetic, symbolic, additive, fixed and extends systems
+  and the symbols, additive-symbols, negative, prefix, suffix, range, pad and
+  fallback descriptors are used by `list-style-type`, the `type` attribute,
+  `counter()`, `counters()` and `::marker`; `speak-as` is ignored and image
+  symbols are empty. A string `list-style-type` is the marker's text;
+  `symbols()`, which Chrome doesn't take, is not valid. The predefined styles are Chrome's, except the
+  Chinese, Japanese, Korean and Ethiopic long forms (`simp-chinese-informal`
+  and the like), which count in decimal. Outside markers are placed against
+  the item's content edge, not a float beside its first line. Markers in
+  scripts whose fallback fonts avrid measures differently from Chrome
+  (Armenian, Georgian, Thai) sit up to a few pixels off.
+- Frames: an iframe shows its `srcdoc` or the document its `src` loads,
+  and an object or embed shows an HTML document (by its `type`, a
+  `data:` URL's media type or the URL's extension) as one. The document
+  is laid out at the content box's size and painted at the frame's place
+  in paint order, its canvas transparent unless its color scheme is not
+  the frame element's. As in Chrome, a frame of the page's origin
+  (`srcdoc`, or the same scheme, host and port) is painted in the page's
+  layer, its text LCD antialiased where the page's is. A frame of another
+  origin (including every `file:` and `data:` URL) is composited apart,
+  its text LCD antialiased only over an opaque canvas. Frames nest eight
+  deep, and a frame of a document above its own is not loaded. A
+  same-origin frame's paths are cut at its own 256px raster tiles, not
+  the page's, so their antialiasing can differ where they cross one.
+  A frame is not scrolled to its URL's fragment.
+- Multi-column layout: `columns`, `column-count`, `column-width`,
+  `column-gap` (`normal` is 1em), `column-rule`, `column-fill` and
+  `column-span: all` on a multi-column container's children, with
+  `break-before`, `break-after` and `break-inside` (`column`, `avoid`;
+  page breaks don't break columns), `orphans` and `widows`. Columns are
+  balanced as Chrome balances them: the content shared among them, at
+  least its tallest unbreakable piece, then grown by the least space a
+  column lacked until it fits, a break where orphans or an avoided break
+  forbid it mended the same way; widows give way to orphans. Margins at a
+  break are truncated, a spanner's collapse only with an adjacent
+  spanner's, and the last baseline is the lowest of the columns'. A box
+  broken across columns paints its background and borders in each, cut
+  open where it breaks, down to its column's bottom. Only lines, and boxes
+  that are not broken inside (formatting context roots, tables, replaced
+  elements), are broken between: a block's own height is not broken
+  across columns, a box with shadows, background images, rounded corners
+  or an outline paints whole in one column, and an inline box broken
+  across columns is one containing block for its absolute boxes.
+- 3D transforms: `translate3d()`, `translateZ()`, `scale3d()`,
+  `scaleZ()`, `rotateX()`, `rotateY()`, `rotate3d()`, `matrix3d()`,
+  `perspective()`, the `translate`, `rotate` (any axis) and `scale`
+  properties' third values, `transform-origin`'s z, `perspective`,
+  `perspective-origin` and `backface-visibility`. A box only moved and
+  scaled is drawn as a 2D transform is. A box turned out of the plane, or
+  seen in perspective, is drawn as Chrome composites it: its layer is
+  rasterized flat, at the scale cc picks (the matrix's column lengths,
+  or for perspective the unit square at its corner rounded to a whole
+  scale, at least 1), with grayscale text and its paint offset rounded,
+  then sampled bilinearly through the projection into the antialiased
+  quad its corners project to, cut where it reaches behind the viewer.
+  Boxes are seen in their parent's perspective from its place to a
+  fraction of a pixel. A transformed box whose transformed parent has
+  `transform-style: preserve-3d` shares its 3D space: it is drawn outside
+  the parent's layer through both matrices, hidden by
+  `backface-visibility` by the product, and its parent's lifted boxes are
+  drawn after the parent, farthest center first, where Chrome sorts them
+  in a BSP tree and splits those that intersect. Under a preserve-3d box,
+  Chrome draws an untransformed child as its own quad, whose right edge
+  it leaves nearly unantialiased; avrid draws it in the parent's layer.
+  A box translated in z in the perspective of a parent placed more than
+  half a pixel right of a whole one is drawn sharper than Chrome draws it,
+  by about a tenth of a pixel at its edges.
+- Declarative shadow roots (`<template shadowrootmode>`) attach to the
+  elements that can host one. Their content is laid out in the flat
+  tree: slots take the host's children by `slot` name, or their own
+  fallback children. Style sheets inside a shadow tree apply only to it,
+  with `:host`, `:host()`, `:host-context()`, `::slotted()` and `::part()`.
+  In the cascade, the outer tree wins normal declarations and the inner
+  tree wins `!important` ones. `display: contents` boxes an element's
+  children in its place.
+- CSS nesting: `@scope`, `@font-face` and other at-rules that can't nest
+  are dropped inside a style rule. `@namespace` names the
+  XHTML, SVG and MathML namespaces or none (any other matches no element);
+  attribute selectors take no namespace prefix.
+- `color-scheme` (and `<meta name=color-scheme>` on the root) picks light
+  unless only dark is listed. System colors and `light-dark()` follow the
+  element's scheme, the highlight colors the root's; the deprecated system
+  colors are the ones Chrome maps them to, and `AccentColor` is invalid as
+  in Chrome. A dark root starts white text on a #121212 canvas, and form
+  controls take Chrome's dark look.
+- Animations are sampled at time 0, or on a live page at the time
+  `Page.SetTime` gives (the scripts' clock under `js`), every animation
+  starting at time 0 however late its element gets it: an animation's negative delay,
+  fill mode, direction, iterations and timing function (cubic Béziers
+  and steps) place it, as a paused one shows; Chrome's screenshot of a
+  running one is taken some 40ms later. Lengths, percentages and numbers
+  blend value by value, mixed units and `min()`/`max()` as `calc()`,
+  colors in premultiplied sRGB, and transforms function by function
+  (`none` as their identity); other values switch halfway. A keyframe
+  without a property starts or ends at the element's own value, from its
+  last normal declaration or a margin, padding or inset shorthand.
+  Transitions never run.
+- `@page` is skipped. `@property`
+  registers a custom property: its value is checked against the syntax
+  (data types and identifiers, with `+` and `#` multipliers, or `*`) and
+  falls back to the inherited or initial value, but it is not computed:
+  a length in `em` is inherited as written.
+  `@container` queries the size of a container's content box from a
+  previous layout: a page with container queries or container units is
+  styled and laid out again, at most four more times, until the sizes
+  settle. `style()` and `scroll-state()` queries are false, and font-relative
+  units in a condition are relative to 16px. Size containment (`contain`,
+  `container-type`) sizes a block or inline-block as if empty, plus
+  `contain-intrinsic-size`; flex, grid and table containers keep their
+  content height. `content-visibility: hidden` skips a box's contents,
+  which are laid out for scripts but neither painted nor hit, and sizes it
+  so; `auto` does while the box is more than one and a half times the
+  viewport's size away from it, or from the box scrolling it, as a page
+  determines after each layout a frame makes and as it scrolls, laying out
+  again if one came near or left, with `contain-intrinsic-size: auto`
+  taking the size last laid out and `contentvisibilityautostatechange`
+  fired. Both clip the contents to the padding box and make the box a
+  stacking context, a block formatting context and the containing block of
+  its absolute and fixed descendants; `contain: layout` and `paint` do not
+  yet. `@font-face` loads TrueType and CFF fonts,
+  bare, in WOFF or WOFF2, or the first of a collection. Text falls
+  back per character through the family list (each family's faces by
+  `unicode-range`, the last declared first), then the generic family, then
+  the system's fallback fonts; web fonts are hinted by their own
+  instructions, as Chrome draws them. Only the first three web families of
+  a list take part, and a web font's synthetic bold italic is drawn a little
+  heavier than Chrome's.
+- Math functions that mix percentages with lengths (`calc()`, `min()`, `max()`,
+  `clamp()`) work in sizes, margins, paddings and insets, except on inline
+  spans, which use their value for a zero percentage base. `calc()` of both
+  works in background positions and sizes, gradient stops and centers, border
+  radii and `text-indent`; in gradient radii it is rejected as invalid.
+  `calc()` is not evaluated inside media queries.
+- `calc-size()` works in `width`, `height`, `min-width` and `min-height`; in
+  `max-width` and `max-height` only with a length-percentage basis. Its
+  calculation takes no percentages, and grid items, tables and replaced elements
+  ignore a size keyword basis's calculation.
+- `attr()` substitutes as a string, a number with a unit, or a value of a
+  `type()` syntax of single data types, keywords and `*` joined by `|`
+  (no `+` or `#` multipliers, no namespace prefixes). In `content` it reads
+  as a string with a string fallback.
+- The element `autofocus` gives focus to as the page loads (the first
+  focusable one) matches `:focus`, `:focus-visible` and, with its ancestors,
+  `:focus-within`. It shows Chrome's focus ring for `outline: auto` (two
+  2px strokes, white outside, with the theme's corners on a native control)
+  and, in a text field that isn't read-only, a 1px caret in `caret-color`.
+  Text painted after the caret is drawn grayscale, as Chrome draws it in a
+  layer of its own, unless a text field comes first; Chrome sometimes puts
+  later text back on the LCD layer (after a form holding another field) and
+  avrid doesn't. `contenteditable` elements show no caret. `:visited`,
+  `:hover`, `:active` and the other dynamic pseudo-classes never match.
+- `<link>`, `@import`, images and fonts load through `Options.Resources`, which
+  `data:` URLs skip: they are decoded in place.
+- `position: fixed` is laid out as `absolute` against an initial containing block
+  the size of the viewport. Pages render at scroll position 0, where a
+  `position: sticky` block keeps its insets from its scrollport (the viewport,
+  or its nearest `overflow` ancestor's padding box) as far as its parent's
+  content box lets it; sticky inline boxes, replaced elements and flex items
+  stay put. `overflow: scroll` takes 15px gutters from
+  the content box and draws classic scroll bars (a horizontal bar's thumb fills
+  its track); `overflow: auto` clips like `hidden` and draws none, even when the
+  content overflows.
+- A formatting context root (`overflow` other than visible, `display: flow-root`,
+  a table) beside floats is fitted at its top edge only.
+- `clip: rect()` applies to absolutely positioned blocks only.
+- `clip-path` basic shapes (`inset()`, `rect()`, `xywh()`, `circle()`,
+  `ellipse()`, `polygon()`, `path()`) and reference boxes (alone, as their
+  rounded box, or as a shape's box; `fill-box`, `stroke-box` and `view-box` are
+  the border box) clip block-level boxes, atomic inlines, flex items and replaced
+  elements, with their descendants, through Skia's antialiased clip, under any
+  transform, and around filters unless the box also rotates, scales or skews or
+  has a backdrop filter (then they clip before the filters). They don't clip
+  inline boxes, table cells, rows or row groups, or elements inside an SVG;
+  the margin box ignores `auto` margins, and a box moved by a fractional
+  `translate` keeps its clip on whole pixels. `url()` references clip only
+  elements inside an SVG.
+- Background images and gradients are drawn; `background-attachment: fixed` scrolls
+  like `scroll`, and `space` and `round` repeat. `word-spacing` takes lengths, not percentages.
+  `background-clip: text` (and `-webkit-background-clip`) paints the color and
+  the top gradient layer through the gray coverage of the text's glyphs, an
+  inline box's fragments laid side by side as `box-decoration-break: slice`
+  places them; an image layer is not drawn through text.
+- Flexbox: `safe` alignment aligns as `unsafe`, and baseline alignment
+  (first or last) applies in rows only. Tables as flex items keep the
+  width the table algorithm gives them and don't stretch. The intrinsic widths of
+  a flex container are its items' contributions summed or maxed, without the
+  flex fraction steps.
+- Bidirectional text: a block-level box inside an inline box ends the bidi
+  paragraph, so the text after it is outside the embeddings and isolates
+  around it; `dir=auto` and `<bdi>` take their direction from the element's
+  text but not from form control values; only the common mirrored characters
+  (brackets, angle quotes, `<`, `>`, `≤`, `≥`) are drawn mirrored.
+- Grid: subgrids take their parent's tracks and size them with their
+  items; their line names are their own and their parent's, not those of
+  grids further out. Masonry is not supported, as it is not in Chrome 145.
+  Items align by their first or last baselines in the column axis only
+  (in the row axis `baseline` aligns as `start`, `last baseline` as `end`).
+  Absolutely positioned children take the content box's corner as
+  their static position and the grid container, not a grid area, as their
+  containing block; `legacy` in `justify-items` acts as `normal`; the rows'
+  heights are not fed back into the column sizes.
+- Inline SVG: an outer `<svg>` is a replaced element (sized by its `width`
+  and `height`, or 300x150, with its `viewBox` as a ratio) whose `rect`,
+  `circle`, `ellipse`, `line`, `polyline`, `polygon` and `path` shapes, in
+  `g`, `a`, `switch`, `use` (of a `symbol` or any other element) and nested
+  `svg`, are filled and stroked with solid colors or `linearGradient` and
+  `radialGradient` paint servers (with their `href` chains, units,
+  `gradientTransform` and `spreadMethod` pad or repeat; `reflect` pads, the
+  focal point and `fr` are ignored, and a radial gradient under a rotation
+  or skew is drawn as a circle) under any transform.
+  Strokes take `stroke-dasharray` and `stroke-dashoffset` (the dashes of a
+  closed path don't join where it starts). `text`, with `tspan` and `a`
+  inside, is drawn as glyph outlines, filled and stroked like a path, with
+  `x`, `y`, `dx` and `dy` lists, `text-anchor`, letter- and word-spacing,
+  and `dominant-baseline` and `alignment-baseline` (hanging, middle,
+  central, mathematical, ideographic and the text edges); `textPath` lays
+  its glyphs along a `path` (with its `transform` and `startOffset`), each
+  centered at its distance along the path and turned to its direction,
+  though a glyph turned this way, or by a rotating transform, is not stroked
+  as Chrome strokes it and its antialiasing differs slightly. There is no
+  vertical or bidi text, `textLength`, `xml:space="preserve"` or text
+  decoration, and a gradient's bounding box is that of each element's own
+  glyphs. `clip-path: url(#id)`
+  clips any element to a `clipPath`'s shapes (with `clip-rule`, its
+  `transform`, `use` children and `clipPathUnits`, though
+  `objectBoundingBox` only on a shape; `text` children don't clip, and
+  basic shapes don't clip inside an SVG). As in Chrome, gradients
+  and clip paths inside a `display: none` subtree don't exist. `pattern`
+  paint servers and `filter`s are drawn. `marker-start`, `marker-mid`,
+  `marker-end` and `marker` place a `marker` at a shape's vertices as
+  Blink's marker data builder does (with `orient`, including `auto` and
+  `auto-start-reverse`, `markerUnits`, `refX`/`refY`, `viewBox` and
+  `preserveAspectRatio`), clipped without antialiasing to its viewport
+  unless its `overflow` attribute is `visible` or `auto` (a CSS `overflow`
+  on the marker is ignored). `mask` (the attribute or CSS `mask: url(#id)`)
+  draws the element into a layer scaled by its mask's luminance, or alpha
+  with `mask-type: alpha`, in the mask's region (`maskUnits` and
+  `maskContentUnits`, -10%/120% by default), clipped as Chrome clips it
+  without antialiasing; a mask under a transform that does not keep pixels
+  whole draws its element unmasked. Group opacity multiplies into each
+  shape's colors. A shape other than an axis-aligned
+  rectangle or ellipse is rasterized into a mask of its bounding box at
+  layout time, and one whose box clipped to the viewport is over 4M pixels
+  is not drawn. An `<img>` of an SVG document is drawn like inline SVG,
+  styled by its own sheets, and so is an SVG background, in at most 64
+  tiles and without the painting area's rounded corners. An SVG `<image>`
+  draws a raster image (`href` or `xlink:href`, a `data:` URL or a loaded
+  resource) in its `x`, `y`, `width` and `height` box, its natural size
+  when they are `auto`, fitted by `preserveAspectRatio` (meet, or slice
+  cropping the image) and antialiased at its edges as Skia fills a
+  rectangle; it is not drawn under a rotation, skew or flip, and an SVG
+  document in an `<image>` is not drawn.
+- Rounded borders draw dashed or dotted only when all four sides share that style
+  and a width; otherwise they draw solid.
+- `box-shadow` and `outline` go around each piece of an inline box split across
+  lines. `outline-style: auto` draws solid, and a shadow's default color is the
+  element's color when the shadow is declared.
+- `writing-mode` (`vertical-rl`, `vertical-lr`, `sideways-rl`, `sideways-lr`
+  and the legacy keywords) and the logical properties: a box whose lines
+  cross its parent's is laid out as horizontal text and drawn turned a
+  quarter, as Chrome does, on the central baseline in vertical modes;
+  replaced elements stand upright. `vertical-lr` stacks its lines right to
+  left, as `vertical-rl` does. `text-orientation` parses but glyphs are
+  always set sideways, so upright text (CJK in `mixed`, or `upright`) and
+  `text-combine-upright` are not drawn as Chrome draws them. A
+  `sideways-lr` glyph exactly on a quarter-pixel boundary may land a pixel
+  from Chrome's. A box with an orthogonal flow inside a flex or grid
+  container takes the size the container gives it, its contributions its
+  stacked lines; one centered at its static position is not sized as
+  Chrome sizes it.
+- MathML is laid out by Blink's math layout algorithms (rows with operator
+  spacing from the operator dictionary, `mfrac`, `msqrt`, `mroot`, the
+  script and under/over elements with `movablelimits` and accents,
+  `mmultiscripts`, `mpadded`, `mspace`, `mphantom`, `mtable` with
+  `columnspan` and `rowspan`, the token elements with automatic italics
+  and `mathvariant`, `math-style`, `math-depth` and `math-shift`). A
+  font's OpenType MATH table gives its constants, italics corrections and
+  script scales, and a stretchy operator stretches as Blink's shaper
+  stretches it: to the first of its size variants that is long enough,
+  or else to its glyph assembly. Without a MATH table, as in the default
+  serif font, the constants are those Blink falls back to, and a stretchy
+  operator stays its glyph's size, centered on what it stretches to.
+  Right-to-left math (`dir=rtl`) is mirrored box by box, its stretchy
+  brackets mirrored and its radical sign not, as Chrome draws it. A table
+  cell's math is centered when its `text-align` is `center` and at its
+  start otherwise, as in Chrome. Font families are the built-in ones and
+  the page's web fonts: a font installed on the system, such as FreeSerif
+  or a math font named by `font-family`, is not looked up, where Chrome
+  finds it through fontconfig.
+- As Blink merges them, a table column (in HTML or in an `mtable`) that
+  no cell starts in and no `<col>` gives a width is merged into the one
+  before it: it takes no width or spacing of its own.

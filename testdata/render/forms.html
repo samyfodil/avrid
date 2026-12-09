@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<title>Form controls</title>
+<body>
+<form>
+<p><label>Text <input type="text" value="hello"></label> <input placeholder="placeholder"> <input type="password" value="secret"></p>
+<p><input type="checkbox"> <input type="checkbox" checked> <input type="radio" name="r"> <input type="radio" name="r" checked> <label><input type="checkbox" checked> label</label></p>
+<p><input type="submit"> <input type="reset"> <input type="button" value="Button"> <button>A <b>button</b></button></p>
+<p><input type="number" value="42"> <input type="email" value="a@b.c"> <input type="search" placeholder="search"> <input type="url" size="10"> <input type="tel" value="555"><input type="hidden" value="x"></p>
+<p><select><option>one<option selected>two<option>three</select> <select multiple><option>apple<option selected>banana<option>cherry<option>date<option>elder</select> <select size="3"><option>x<option>y</select></p>
+<p><textarea>Some text
+in a textarea</textarea> <textarea rows="3" cols="10">narrow</textarea></p>
+<p><progress value="0.7"></progress> <progress max="10" value="2"></progress> <progress></progress> <meter value="0.4"></meter> <meter min="0" max="100" value="90" high="80"></meter></p>
+<fieldset><legend>Legend</legend>Fieldset content <output>output</output></fieldset>
+<details><summary>Closed details</summary>hidden</details>
+<details open><summary>Open details</summary>shown content</details>
+<dialog open>An open dialog</dialog>
+<dialog>closed dialog</dialog>
+</form>
+<div style="position: relative; width: 300px; height: 90px; margin-top: 8px; background: #eee">
+<input style="position: absolute; left: 4px; right: 160px; top: 4px" value="stretched">
+<select style="position: absolute; left: 150px; right: 4px; top: 4px; bottom: 50px"><option>both axes</select>
+<textarea style="position: absolute; left: 4px; right: 4px; top: 46px; bottom: 4px; box-sizing: border-box"></textarea>
+</div>
+</body>

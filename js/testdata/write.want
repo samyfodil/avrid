@@ -1,0 +1,6 @@
+<html><head><script>document.write('<title>T</title><meta name=a>')</script><title>T</title><meta name="a"></head><body><p id="a">a<script>document.write('<b>bo'); document.write('ld</b> <i')</script><b>bold</b> <i id="i">x</i></p>
+<table><tbody><tr><script>document.write('<td>cell</td>')</script><td>cell</td></tr></tbody></table>
+<script>document.write('<script>document.write("<u>deep<\/u>")<\/script><span id=after>s</span>'); document.write('<em>' + (document.getElementById('after') ? 'seen' : 'unseen') + '</em>')</script><script>document.write("<u>deep</u>")</script><u>deep</u><span id="after">s</span><em>seen</em>
+<div id="log">22,x,T</div><script>document.getElementById('log').textContent = [document.querySelectorAll('*').length, document.getElementById('i') && document.getElementById('i').textContent, document.title].join(',')</script>
+<p>tail</p>
+</body></html>

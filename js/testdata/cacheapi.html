@@ -1,0 +1,113 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>cacheapi</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const tryit = async (label, f) => { try { log(label, await f()); } catch (e) { log(label, 'threw ' + e.name + ': ' + e.message); } };
+const path = u => u.replace(location.origin, '');
+(async () => {
+log('-- interfaces');
+log(typeof caches, caches instanceof CacheStorage, typeof Cache, String(caches), Object.getOwnPropertyNames(CacheStorage.prototype).sort().join(), Object.getOwnPropertyNames(Cache.prototype).sort().join());
+await tryit('new Cache', () => new Cache());
+await tryit('new CacheStorage', () => new CacheStorage());
+log('lengths', CacheStorage.prototype.match.length, CacheStorage.prototype.open.length, Cache.prototype.put.length, Cache.prototype.matchAll.length, Cache.prototype.keys.length, Cache.prototype.addAll.length);
+
+log('-- storage');
+log('empty', JSON.stringify(await caches.keys()), await caches.has('a'), await caches.match('/x'));
+const a = await caches.open('a');
+const a2 = await caches.open('a');
+log('open', a instanceof Cache, a === a2, String(a), await caches.has('a'), JSON.stringify(await caches.keys()));
+await caches.open('b');
+await caches.open('c');
+log('keys order', JSON.stringify(await caches.keys()));
+log('delete', await caches.delete('b'), await caches.delete('b'), JSON.stringify(await caches.keys()));
+await caches.open('b');
+log('reopened', JSON.stringify(await caches.keys()));
+log('names', await caches.has(1), JSON.stringify((await caches.open(1), await caches.keys())));
+
+log('-- put and match');
+const p1 = a.put('/r1?q=1', new Response('one', { status: 201, statusText: 'Made', headers: { 'x-a': '1', 'content-type': 'text/x' } }));
+log('put returns', p1 instanceof Promise, await p1);
+const m = await a.match('/r1?q=1');
+log('match', m instanceof Response, m.status, m.statusText, m.headers.get('x-a'), m.headers.get('content-type'), await m.text(), m.type, m.url, m.redirected, m.ok, m.bodyUsed);
+const m2 = await a.match('/r1?q=1');
+log('again', m === m2, await m2.text());
+await tryit('headers immutable', () => { m2.headers.set('x-b', '2'); return m2.headers.get('x-b'); });
+log('miss', await a.match('/r1'), (await a.match('/r1', { ignoreSearch: true }))?.status, await a.match(new Request('/r1?q=1', { method: 'HEAD' })), (await a.match(new Request('/r1?q=1', { method: 'HEAD' }), { ignoreMethod: true }))?.status);
+log('fragment', (await a.match('/r1?q=1#frag'))?.status, (await a.match(location.origin + '/r1?q=1'))?.status);
+log('storage match', (await caches.match('/r1?q=1'))?.status, await caches.match('/r1?q=1', { cacheName: 'c' }), (await caches.match('/r1?q=1', { cacheName: 'a' }))?.status, await caches.match('/r1?q=1', { cacheName: 'nope' }));
+await a.put(new Request('/r2'), new Response('two'));
+await a.put('/r1?q=1', new Response('one again'));
+const ks = await a.keys();
+log('keys', ks.length, ks.every(r => r instanceof Request), ks.map(r => path(r.url)).join(), ks.map(r => r.method).join(), (await a.match('/r1?q=1')).status);
+log('keys filtered', (await a.keys('/r2')).length, (await a.keys('/r1')).length, (await a.keys('/r1', { ignoreSearch: true })).length);
+const all = await a.matchAll();
+log('matchAll', all.length, (await Promise.all(all.map(r => r.text()))).join());
+log('matchAll one', (await a.matchAll('/r2')).length, (await a.matchAll('/r1', { ignoreSearch: true })).length, (await a.matchAll('/zz')).length);
+log('delete entry', await a.delete('/r2'), await a.delete('/r2'), (await a.keys()).length, await a.delete('/r1', { ignoreSearch: true }), (await a.keys()).length);
+
+log('-- vary');
+await a.put(new Request('/v', { headers: { 'x-v': '1' } }), new Response('v1', { headers: { vary: 'X-V' } }));
+log('vary', (await a.match(new Request('/v', { headers: { 'x-v': '1' } })))?.status, await a.match(new Request('/v', { headers: { 'x-v': '2' } })), (await a.match('/v', { ignoreVary: true }))?.status, await a.match('/v'));
+await a.put(new Request('/v', { headers: { 'x-v': '2' } }), new Response('v2', { headers: { vary: 'X-V' } }));
+log('vary replace', (await a.keys('/v', { ignoreVary: true })).length, await (await a.match('/v', { ignoreVary: true })).text());
+
+log('-- errors');
+await tryit('put post', () => a.put(new Request('/p', { method: 'POST', body: 'x' }), new Response('')));
+await tryit('put scheme', () => a.put('data:text/plain,x', new Response('')));
+await tryit('put 206', () => a.put('/p', new Response('', { status: 206 })));
+await tryit('put vary star', () => a.put('/p', new Response('', { headers: { vary: 'a, *' } })));
+const used = new Response('u');
+await used.text();
+await tryit('put used', () => a.put('/p', used));
+await tryit('put no args', () => a.put());
+await tryit('put one arg', () => a.put('/p'));
+await tryit('put not response', () => a.put('/p', 'x'));
+await tryit('match no args', () => a.match());
+await tryit('open no args', () => caches.open());
+await tryit('delete no args', () => caches.delete());
+await tryit('add no args', () => a.add());
+await tryit('addAll not seq', () => a.addAll(5));
+await tryit('match post', async () => [await a.match(new Request('/p', { method: 'POST' })), (await a.matchAll(new Request('/p', { method: 'POST' }))).length]);
+await tryit('add post', () => a.add(new Request('/p', { method: 'POST' })));
+await tryit('add scheme', () => a.add('data:text/plain,x'));
+
+log('-- bodies');
+const r = new Response('lock');
+const pp = a.put('/lock', r);
+log('after put', r.bodyUsed);
+await pp;
+log('put done', r.bodyUsed, await (await a.match('/lock')).text());
+await a.put('/bin', new Response(new Uint8Array([1, 2, 3])));
+const bin = await a.match('/bin');
+log('bin', [...new Uint8Array(await bin.arrayBuffer())].join(), bin.headers.get('content-type'));
+await a.put('/blob', new Response(new Blob(['bl'], { type: 'text/b' })));
+const bl = await a.match('/blob');
+log('blob', bl.headers.get('content-type'), await (await bl.blob()).text());
+await a.put('/stream', new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('st')); c.close(); } })));
+log('stream', await (await a.match('/stream')).text());
+await a.put('/empty', new Response(null, { status: 204 }));
+const em = await a.match('/empty');
+log('null body', em.status, em.body, await em.text());
+
+log('-- add');
+await tryit('add', async () => { await a.add('/cacheapi.html'); const x = await a.match('/cacheapi.html'); return [x.status, x.type, path(x.url), x.redirected, (await x.text()).length > 100].join(); });
+await tryit('add 404', () => a.add('/nope-404.html'));
+await tryit('addAll dup', () => a.addAll(['/cacheapi.html?d', '/cacheapi.html?d']));
+await tryit('addAll', async () => { await a.addAll(['/cacheapi.html?x', new Request('/cacheapi.html?y')]); return (await a.keys()).map(r => path(r.url)).filter(u => u.startsWith('/cacheapi')).join(); });
+await tryit('addAll empty', () => a.addAll([]));
+await tryit('fetched response put', async () => { const f = await fetch('/cacheapi.html'); await a.put('/copy', f); const c = await a.match('/copy'); return [c.type, path(c.url), c.headers.get('content-type')].join(); });
+
+log('-- order and sharing');
+log('final keys', (await a.keys()).map(r => path(r.url)).join());
+const again = await caches.open('a');
+log('shared', (await again.keys()).length === (await a.keys()).length);
+log('cache delete', await caches.delete('a'), await caches.has('a'));
+await tryit('orphan', async () => [(await a.keys()).length, (await a.match('/bin'))?.status].join());
+log('reopen fresh', (await (await caches.open('a')).keys()).length);
+for (const n of await caches.keys()) await caches.delete(n);
+log('cleared', JSON.stringify(await caches.keys()));
+})().catch(e => log('fatal', e.name, e.message));
+</script>

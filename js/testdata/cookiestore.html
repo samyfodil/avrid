@@ -1,0 +1,147 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>cookiestore</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const err = e => 'threw ' + e.name + ': ' + e.message;
+const tryasync = async (label, f) => { try { log(label, await f()); } catch (e) { log(label, err(e)); } };
+const tick = (ms = 50) => new Promise(r => setTimeout(r, ms));
+// show is a cookie list item with its expiry as minutes from now.
+const show = c => {
+	if (!c) return String(c);
+	const o = { ...c };
+	if (typeof o.expires === 'number') o.expires = Math.round((o.expires - Date.now()) / 60000) + 'min';
+	return JSON.stringify(o);
+};
+const cs = cookieStore;
+const events = [];
+const listen = e => events.push(`${e.type} ${e.isTrusted} ${e.bubbles} ${e.cancelable} ${e.changed === e.changed} ${Object.isFrozen(e.changed)} ${Object.isFrozen(e.deleted)} changed ${e.changed.map(show).join(' ')} deleted ${e.deleted.map(show).join(' ')}`);
+const flush = label => { log(label, events.length ? '' : 'no events'); for (const e of events.splice(0)) log(' ', e); };
+(async () => {
+	log(typeof CookieStore, typeof CookieChangeEvent, String(cs), Object.prototype.toString.call(cs));
+	log('proto', Object.getOwnPropertyNames(CookieStore.prototype).join(), Object.getPrototypeOf(CookieStore.prototype) === EventTarget.prototype);
+	log('event proto', Object.getOwnPropertyNames(CookieChangeEvent.prototype).join(), Object.getPrototypeOf(CookieChangeEvent.prototype) === Event.prototype);
+	const d = Object.getOwnPropertyDescriptor(window, 'cookieStore') ?? Object.getOwnPropertyDescriptor(Window.prototype, 'cookieStore');
+	log('descriptor', Object.hasOwn(window, 'cookieStore'), typeof d.get, typeof d.set, d.enumerable, d.configurable, cs === cookieStore);
+	log('lengths', cs.get.length, cs.getAll.length, cs.set.length, cs.delete.length, CookieChangeEvent.length);
+	try { new CookieStore(); } catch (e) { log('new', err(e)); }
+	const ce = new CookieChangeEvent('change', { changed: [{ name: 'n', value: 'v', extra: 1 }], deleted: [{ name: 'd' }] });
+	log('event', String(ce), ce.isTrusted, ce.bubbles, ce.cancelable, JSON.stringify(ce.changed), JSON.stringify(ce.deleted), Object.isFrozen(ce.changed), ce.changed === ce.changed);
+	log('event empty', JSON.stringify(new CookieChangeEvent('x').changed), JSON.stringify(new CookieChangeEvent('x').deleted));
+	try { new CookieChangeEvent(); } catch (e) { log('event none', err(e)); }
+
+	cs.onchange = listen;
+	const order = [];
+	cs.addEventListener('change', () => order.push('event'));
+	await cs.set('a', '1').then(v => order.push('resolved ' + v));
+	log('order', order.join());
+	flush('set a');
+	await tryasync('get a', async () => show(await cs.get('a')));
+	await tryasync('get obj', async () => show(await cs.get({ name: 'a' })));
+	await tryasync('get missing', async () => show(await cs.get('zz')));
+	await tryasync('keys', async () => Object.keys(await cs.get('a')).join());
+	document.cookie = 'b=2; path=/';
+	document.cookie = 'c=3; max-age=3600';
+	document.cookie = 'h=1; HttpOnly';
+	await tick();
+	flush('document.cookie');
+	document.cookie = 'b=2; path=/';
+	await tick();
+	flush('same again');
+	await tryasync('getAll', async () => (await cs.getAll()).map(show).join(' '));
+	await tryasync('getAll name', async () => (await cs.getAll('b')).map(show).join(' '));
+	await tryasync('getAll obj', async () => (await cs.getAll({ name: 'c' })).map(show).join(' '));
+	await tryasync('getAll empty', async () => (await cs.getAll({})).length);
+	await tryasync('getAll url', async () => (await cs.getAll({ url: location.href + '#x' })).length);
+	await tryasync('getAll relative', async () => (await cs.getAll({ url: 'cookiestore.html' })).length);
+	await tryasync('getAll other url', () => cs.getAll({ url: 'http://127.0.0.1:48777/other.html' }));
+	await tryasync('get none', () => cs.get());
+	await tryasync('get empty', () => cs.get({}));
+	await tryasync('get url', async () => show(await cs.get({ url: location.href })));
+	await tryasync('set opts', () => cs.set({ name: 'd', value: '4', expires: Date.now() + 3600e3, path: '/', sameSite: 'lax' }));
+	await tryasync('set strict', () => cs.set({ name: 's', value: '1', sameSite: 'strict' }));
+	await tryasync('set none', () => cs.set({ name: 'nn', value: '1', sameSite: 'none' }));
+	await tryasync('set path', () => cs.set({ name: 'p', value: '1', path: '/cookiestore' }));
+	await tryasync('set path empty', () => cs.set({ name: 'pe', value: '1', path: '' }));
+	await tryasync('set domain', () => cs.set({ name: 'dm', value: '1', domain: '127.0.0.1' }));
+	await tryasync('set partitioned', () => cs.set({ name: 'pt', value: '1', partitioned: true }));
+	await tryasync('set expires string', () => cs.set({ name: 'ex', value: '1', expires: '5' }));
+	await tryasync('set expires null', () => cs.set({ name: 'en', value: '1', expires: null }));
+	await tryasync('set maxAge', () => cs.set({ name: 'ma', value: '1', maxAge: 10 }));
+	await tryasync('set empty value', () => cs.set('ev', ''));
+	await tryasync('set empty name', () => cs.set('', 'nameless'));
+	await tryasync('set space', () => cs.set('sp', 'a b'));
+	await tryasync('set path space', () => cs.set({ name: 'ps', value: '1', path: '/a b' }));
+	await tick();
+	flush('sets');
+	await tryasync('doc cookie', () => document.cookie);
+	await tryasync('getAll all', async () => (await cs.getAll()).map(show).join(' '));
+	await tryasync('delete', () => cs.delete('a'));
+	await tryasync('delete obj', () => cs.delete({ name: 'b', path: '/' }));
+	await tryasync('delete strict', () => cs.delete('s'));
+	await tryasync('delete domain', () => cs.delete({ name: 'dm', domain: '127.0.0.1' }));
+	await tryasync('delete partitioned', () => cs.delete('pt'));
+	await tryasync('delete missing', () => cs.delete('zz'));
+	document.cookie = 'c=; max-age=0';
+	await tick();
+	flush('deletes');
+	await tryasync('partitioned left', async () => show(await cs.get('pt')));
+	await tryasync('delete partitioned true', () => cs.delete({ name: 'pt', partitioned: true }));
+	await tick();
+	flush('delete partitioned true');
+	cs.onchange = null;
+	for (const [label, f] of [
+		['set no args', () => cs.set()],
+		['set one', () => cs.set('x')],
+		['set no name or value', () => cs.set('', '')],
+		['set eq name', () => cs.set('a=b', 'v')],
+		['set eq value nameless', () => cs.set('', 'a=b')],
+		['set semicolon', () => cs.set('a', 'v;w')],
+		['set control', () => cs.set('a', 'v\x01')],
+		['set lead space', () => cs.set(' a', 'v')],
+		['set trail space', () => cs.set('a', 'v ')],
+		['set big', () => cs.set('big', 'x'.repeat(5000))],
+		['set hidden prefix', () => cs.set('', '__Host-x')],
+		['set host prefix', () => cs.set('__Host-x', 'v')],
+		['set host domain', () => cs.set({ name: '__Host-x', value: 'v', domain: '127.0.0.1' })],
+		['set host path', () => cs.set({ name: '__Host-x', value: 'v', path: '/a' })],
+		['set secure prefix', () => cs.set('__Secure-x', 'v')],
+		['set other domain', () => cs.set({ name: 'e', value: '5', domain: 'other.test' })],
+		['set empty domain', () => cs.set({ name: 'e', value: '5', domain: '' })],
+		['set dot domain', () => cs.set({ name: 'e', value: '5', domain: '.127.0.0.1' })],
+		['set relative path', () => cs.set({ name: 'e', value: '5', path: 'x' })],
+		['set path semicolon', () => cs.set({ name: 'e', value: '5', path: '/a;b' })],
+		['set long path', () => cs.set({ name: 'e', value: '5', path: '/' + 'x'.repeat(1100) })],
+		['set bogus samesite', () => cs.set({ name: 'e', value: '5', sameSite: 'bogus' })],
+		['set no name', () => cs.set({ value: '5' })],
+		['set no value', () => cs.set({ name: 'e' })],
+		['set nan expires', () => cs.set({ name: 'e', value: '5', expires: NaN })],
+		['set string', () => cs.set('only')],
+		['delete no args', () => cs.delete()],
+		['delete other domain', () => cs.delete({ name: 'e', domain: 'other.test' })],
+		['delete relative path', () => cs.delete({ name: 'e', path: 'x' })],
+		['delete host domain', () => cs.delete({ name: '__Host-x', domain: '127.0.0.1' })],
+	]) await tryasync(label, f);
+	for (const c of await cs.getAll()) await cs.delete(c);
+	await tryasync('cleared', async () => (await cs.getAll()).map(show).join(' '));
+	await tryasync('doc cookie cleared', () => document.cookie);
+	cs.onchange = listen;
+	addEventListener('message', e => {
+		log(e.data);
+		const next = frames.shift();
+		if (next) add(...next);
+		else tick().then(() => { flush('frames'); log('done'); });
+	});
+	add(...frames.shift());
+})().catch(e => log('fatal', err(e)));
+const frames = [['cookiestoreframe.html?l=same'], ['http://localhost:48777/cookiestoreframe.html?l=cross'], ['cookiestoreframe.html?l=sandboxed', 'allow-scripts']];
+function add(src, sandbox) {
+	const f = document.createElement('iframe');
+	if (sandbox) f.sandbox = sandbox;
+	f.src = src;
+	document.body.append(f);
+}
+</script>
+<body>

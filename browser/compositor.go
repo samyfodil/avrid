@@ -1,0 +1,362 @@
+package browser
+
+import (
+	"image"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/samyfodil/avrid/compose"
+	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/window"
+)
+
+// mainLoop runs the window while the page, its scripts, style, layout and
+// paint run on a goroutine of their own, as Chrome's compositor thread
+// runs beside its main thread: it takes the window's events to the page's
+// goroutine, shows the frames the page's goroutine hands it, and between
+// them scrolls the frame last shown as the wheel turns, from the pixels
+// the GPU keeps, so that scrolling does not wait for the page.
+type mainLoop struct {
+	win Window
+	mu  sync.Mutex
+	// queue is the events the page's goroutine has yet to take, each with
+	// how far it scrolls the viewport; wake is signalled as events are
+	// queued.
+	queue []queued
+	wake  chan struct{}
+	// until is when the page's goroutine, waiting for events, wakes, zero
+	// while it is busy, or forever if never.
+	until   time.Time
+	forever bool
+
+	shows chan func()
+	shown chan struct{}
+	exit  chan error
+
+	// The rest is the window goroutine's. base is where the frame last
+	// handed over is scrolled to, and userScrolls whether the wheel
+	// scrolls the page then; pos is where the wheel has scrolled it to
+	// since, as the page will once it takes the events queued, and
+	// scrolled where the frame last drawn is.
+	base, viewH   int
+	top           int
+	userScrolls   bool
+	pos, scrolled int
+	// glide is the wheel's scroll under way, and at where the wheel was
+	// turned.
+	glide glide
+	at    [2]float64
+	// hold is set while a frame handed over is drawn that is then drawn
+	// again scrolled, so that it is not presented.
+	hold bool
+	// inner is set from when a wheel scrolled a box in the page, not its
+	// viewport, until the mouse moves, and resized from a resize until
+	// the page's goroutine has drawn a frame of the new size.
+	inner, resized bool
+}
+
+// glide is a scroll from one position to another over glideTime, easing
+// out, as Chrome animates the scroll of a turn of the wheel.
+type glide struct {
+	from, to float64
+	start    time.Time
+	on       bool
+}
+
+const glideTime = 150 * time.Millisecond
+
+// at is where g has scrolled to at t, and whether it is done.
+func (g *glide) at(t time.Time) (float64, bool) {
+	f := float64(t.Sub(g.start)) / float64(glideTime)
+	if f >= 1 {
+		return g.to, true
+	}
+	f = 1 - (1-f)*(1-f)*(1-f)
+	return g.from + (g.to-g.from)*f, false
+}
+
+// turn glides the viewport by dy more, from where it is at t. It may
+// glide past the end of the page as last laid out, which the page may
+// have grown since: the page stops it there if not.
+func (m *mainLoop) turn(dy float64, t time.Time) {
+	from, to := float64(m.pos), float64(m.pos)
+	if m.glide.on {
+		from, _ = m.glide.at(t)
+		to = m.glide.to
+	}
+	to = max(to+dy, 0)
+	m.glide = glide{from: from, to: to, start: t, on: true}
+}
+
+// step queues the page's viewport scrolled to where the glide is at t,
+// reporting whether it queued any.
+func (m *mainLoop) step(t time.Time) bool {
+	if !m.glide.on {
+		return false
+	}
+	v, done := m.glide.at(t)
+	m.glide.on = !done
+	s := int(math.Round(v))
+	if s == m.pos {
+		return false
+	}
+	dy := float64(s - m.pos)
+	m.pos = s
+	m.queue = append(m.queue, queued{e: window.Event{Kind: window.Wheel, X: m.at[0], Y: m.at[1], DY: dy}, dy: dy})
+	return true
+}
+
+// glideTick is how often the glide steps.
+const glideTick = 4 * time.Millisecond
+
+type queued struct {
+	e  window.Event
+	dy float64
+}
+
+// relay is the window as the page's goroutine sees it while Run runs:
+// its events come from the window's goroutine.
+type relay struct {
+	Window
+	m *mainLoop
+}
+
+// pollBusy is how long the window goroutine waits for events while the
+// page's goroutine is busy and may hand it a frame.
+const pollBusy = 2 * time.Millisecond
+
+func (r *relay) Poll(wait time.Duration) []window.Event {
+	m := r.m
+	m.mu.Lock()
+	if len(m.queue) == 0 && wait != 0 {
+		m.until, m.forever = time.Now().Add(wait), wait < 0
+		m.mu.Unlock()
+		var timeout <-chan time.Time
+		if wait > 0 {
+			t := time.NewTimer(wait)
+			defer t.Stop()
+			timeout = t.C
+		}
+		select {
+		case <-m.wake:
+		case <-timeout:
+		}
+		m.mu.Lock()
+	}
+	m.until, m.forever = time.Time{}, false
+	evs := make([]window.Event, len(m.queue))
+	for i, q := range m.queue {
+		evs[i] = q.e
+	}
+	m.queue = m.queue[:0]
+	m.mu.Unlock()
+	return evs
+}
+
+// SetFullscreen puts the window in fullscreen, or out of it, on the
+// window's goroutine.
+func (r *relay) SetFullscreen(on bool) error {
+	fw, ok := r.Window.(fullscreener)
+	if !ok {
+		return window.ErrUnsupported
+	}
+	var err error
+	r.m.shows <- func() { err = fw.SetFullscreen(on) }
+	<-r.m.shown
+	return err
+}
+
+func (r *relay) Handle() (window.Handle, error) {
+	if hw, ok := r.Window.(interface{ Handle() (window.Handle, error) }); ok {
+		return hw.Handle()
+	}
+	return window.Handle{}, window.ErrUnsupported
+}
+
+// Run goes to the page at u, unless it is empty, and runs the browser
+// until its window is closed.
+func (b *Browser) Run(u string) error {
+	m := &mainLoop{win: b.win, wake: b.wake, shows: make(chan func()), shown: make(chan struct{}), exit: make(chan error, 1)}
+	b.main, b.win = m, &relay{Window: b.win, m: m}
+	defer func() { b.main, b.win = nil, m.win }()
+	go func() { m.exit <- b.run(u) }()
+	for {
+		timeout := pollBusy
+		m.mu.Lock()
+		if m.forever {
+			timeout = -1
+		} else if !m.until.IsZero() {
+			timeout = max(time.Until(m.until), pollBusy)
+		}
+		m.mu.Unlock()
+		if m.pos != m.scrolled && b.gpu != nil {
+			timeout = pollBusy
+		}
+		if m.glide.on && (timeout < 0 || timeout > glideTick) {
+			timeout = glideTick
+		}
+		evs := m.win.Poll(timeout)
+		now := time.Now()
+		m.mu.Lock()
+		queued0 := len(m.queue)
+		for _, e := range evs {
+			switch e.Kind {
+			case window.Wheel:
+				if e.Y >= float64(m.top) && e.DY != 0 && !m.inner && !m.resized && m.userScrolls && !e.Mods.Ctrl && !e.Mods.Meta {
+					m.at = [2]float64{e.X, e.Y}
+					m.turn(e.DY, now)
+					continue
+				}
+			case window.MouseMove:
+				m.inner = false
+			case window.Resize:
+				m.resized = true
+				m.glide.on = false
+			}
+			m.queue = append(m.queue, queued{e: e})
+		}
+		m.step(now)
+		woke := len(m.queue) > queued0
+		m.mu.Unlock()
+		if woke {
+			select {
+			case m.wake <- struct{}{}:
+			default:
+			}
+		}
+		select {
+		case fn := <-m.shows:
+			fn()
+			m.shown <- struct{}{}
+			continue
+		case err := <-m.exit:
+			return err
+		default:
+		}
+		if m.pos != m.scrolled {
+			b.scrollKept()
+		}
+	}
+}
+
+// present shows the frame, on the window's goroutine while Run runs.
+func (b *Browser) present() {
+	m := b.main
+	if m == nil {
+		b.show()
+		return
+	}
+	m.shows <- func() {
+		p := b.rt.Page()
+		_, y := p.ScrollPosition()
+		m.base, m.viewH, m.top = int(y), b.h-b.barH(), b.barH()
+		_, m.userScrolls = p.UserScroll()
+		// Where the page would be had it scrolled only as the glide had
+		// it: if it is elsewhere, scrolled by a script or the keys or
+		// stopped short, the glide stops there.
+		m.mu.Lock()
+		want := m.pos
+		for _, q := range m.queue {
+			want -= int(q.dy)
+		}
+		if want != m.base {
+			m.glide.on = false
+			m.pos += m.base - want
+		}
+		m.mu.Unlock()
+		m.hold = m.pos != m.base
+		b.show()
+		m.hold = false
+		m.inner, m.resized, m.scrolled = b.innerWheel, false, m.base
+		if m.pos != m.base {
+			if !b.scrollKept() && b.gpu != nil {
+				b.gpu.Present()
+			}
+		}
+	}
+	<-m.shown
+}
+
+// scrollKept draws the frame last shown scrolled by the wheel since, as
+// far as the page's pixels the GPU keeps reach, which are those
+// ViewportLayers painted ahead of its viewport, reporting whether it
+// presented one.
+func (b *Browser) scrollKept() bool {
+	m, c := b.main, b.gpu
+	if c == nil || len(b.layers) == 0 {
+		return false
+	}
+	viewH, s0 := m.viewH, m.base
+	var content *compose.Layer
+	for i := range b.layers {
+		if b.layers[i].ID&layerIDs == page.LayerContent {
+			content = &b.layers[i]
+		}
+	}
+	if content == nil || content.Src.Dy() < viewH {
+		return false
+	}
+	s := min(max(m.pos, s0-viewH, 0), s0+viewH, content.H-viewH)
+	if s == m.scrolled {
+		return false
+	}
+	m.scrolled = s
+	d := s - s0
+	ls := b.kept[:0]
+	for _, l := range b.layers {
+		switch id := l.ID & layerIDs; {
+		case id == page.LayerContent:
+			l.Src = l.Src.Add(image.Pt(0, d))
+		case id >= page.LayerFader && id < layerToolbar:
+			// The plane's rows on the page, of which those on screen show.
+			top := l.At.Y - m.top + s0 - l.Src.Min.Y
+			r0, r1 := max(top, s), min(top+l.H, s+viewH)
+			if r0 >= r1 {
+				continue
+			}
+			l.Src.Min.Y, l.Src.Max.Y = r0-top, r1-top
+			l.At.Y = m.top + r0 - s
+		case l.Place != nil:
+			src, at, ok := l.Place(d)
+			if !ok {
+				continue
+			}
+			l.Src, l.At = src, at
+		}
+		ls = append(ls, l)
+	}
+	b.kept = ls
+	if err := c.Kept(ls); err != nil {
+		return false
+	}
+	c.Present()
+	return true
+}
+
+// aheadEvery is how often the rows of a page painted ahead of its
+// viewport, for scrollKept, are painted again as they change.
+const aheadEvery = 100 * time.Millisecond
+
+// layerIDs are the bits of a layer's ID that say which it is, under those
+// showGPU sets for the page it is of.
+const layerIDs = 1<<44 - 1
+
+// ahead uploads the rows of the page's layers that ViewportLayers painted
+// ahead of its viewport, for scrollKept.
+func (b *Browser) ahead(layers []compose.Layer) {
+	viewH := b.h - b.barH()
+	s0 := int(b.scroll)
+	for i := range layers {
+		l := &layers[i]
+		switch id := l.ID & layerIDs; {
+		case id == page.LayerContent:
+			b.gpu.Upload(l, s0-viewH, s0+2*viewH)
+		case id >= page.LayerFader && id < layerToolbar:
+			top := l.At.Y - b.barH() + s0 - l.Src.Min.Y
+			b.gpu.Upload(l, s0-viewH-top, s0+2*viewH-top)
+		case l.Place != nil:
+			b.gpu.Upload(l, 0, l.H)
+		}
+	}
+}

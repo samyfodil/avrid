@@ -1,0 +1,31 @@
+<!doctype html><body style="margin:0">
+<input id="a">
+<div style="height:2000px">tall</div>
+<input id="b">
+<div id="box" style="height: 100px; overflow: auto; margin-top: 50px"><div style="height: 400px"></div><input id="c"><div style="height: 400px"></div></div>
+<div style="height:1000px">tall</div>
+<input id="i">
+<div style="height:3000px">tall</div>
+<dialog id="d" style="position:absolute; top: 1500px"><button id="db">b</button></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const out = [];
+window.result = () => out.join('\n');
+window.mark = s => out.push(s + ' ' + scrollY + ' ' + $('box').scrollTop + ' ' + document.activeElement.id);
+try { $('a').focus(1); } catch (e) { out.push(e.constructor.name + ': ' + e.message); }
+try { document.createElementNS('http://www.w3.org/2000/svg', 'svg').focus('x'); } catch (e) { out.push(e.constructor.name + ': ' + e.message); }
+let got = [];
+$('a').focus({ get preventScroll() { got.push('preventScroll'); return false; }, get focusVisible() { got.push('focusVisible'); return false; } });
+out.push('read ' + got.join(','));
+$('a').focus();
+mark('start');
+window.later = () => {
+  scrollTo(0, 0); $('i').focus(); mark('focus i');
+  scrollTo(0, 5000); $('i').blur(); $('i').focus(); mark('from below');
+  scrollTo(0, 0); $('i').blur(); $('i').focus({preventScroll: true}); mark('prevent');
+  scrollTo(0, 3500); $('i').blur(); $('i').focus(); mark('visible');
+  $('i').focus(); mark('again');
+  scrollTo(0, 0); $('d').show(); mark('show'); $('d').close(); mark('closed');
+  scrollTo(0, 0); $('d').showModal(); mark('showModal'); $('d').close();
+};
+</script>

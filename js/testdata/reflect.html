@@ -1,0 +1,212 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>reflect</title>
+<body>
+<div id=a1></div><div id=a2></div><span id=a3></span>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.join(' '));
+const show = v => v === undefined ? 'undefined' : typeof v === 'object' && v !== null && !Array.isArray(v) ? Object.prototype.toString.call(v).slice(8, -1) + ':' + String(v) : JSON.stringify(v);
+const attrOf = p => p === 'htmlFor' ? 'for' : p === 'acceptCharset' ? 'accept-charset' : p === 'httpEquiv' ? 'http-equiv' :
+	p === 'chOff' ? 'charoff' : p === 'ch' ? 'char' : p === 'encoding' ? 'enctype' : p.startsWith('aria') ? 'aria-' + p.slice(4).toLowerCase() : p.toLowerCase();
+const common = ['', 'x', ' 7 ', '-3', 'true', 'false'];
+const sets = [null, 'Y', 5, -1, true, false, ''];
+// check reports, for property p of an element named tag, its default,
+// its value as the attribute takes each value, and the attribute as the
+// property is set to each.
+function check(tag, p, extra = []) {
+	const el = document.createElement(tag);
+	const a = attrOf(p);
+	if (!(p in el)) { log(tag + '.' + p, 'missing'); return; }
+	const parts = ['d=' + show(el[p])];
+	for (const v of [...common, ...extra]) {
+		el.setAttribute(a, v);
+		parts.push(JSON.stringify(v) + '>' + show(el[p]));
+	}
+	el.removeAttribute(a);
+	parts.push('|');
+	for (const v of [...sets, ...extra]) {
+		const e2 = document.createElement(tag);
+		try {
+			e2[p] = v;
+			parts.push(show(v) + '>' + show(e2.getAttribute(a)) + '/' + show(e2[p]));
+		} catch (e) {
+			parts.push(show(v) + '>threw ' + e.name + ': ' + e.message);
+		}
+	}
+	log(tag + '.' + p, parts.join(' '));
+}
+
+const aria = ['ariaAtomic', 'ariaAutoComplete', 'ariaBrailleLabel', 'ariaBrailleRoleDescription', 'ariaBusy', 'ariaChecked', 'ariaColCount',
+	'ariaColIndex', 'ariaColIndexText', 'ariaColSpan', 'ariaCurrent', 'ariaDescription', 'ariaDisabled', 'ariaExpanded', 'ariaHasPopup',
+	'ariaHidden', 'ariaInvalid', 'ariaKeyShortcuts', 'ariaLabel', 'ariaLevel', 'ariaLive', 'ariaModal', 'ariaMultiLine',
+	'ariaMultiSelectable', 'ariaOrientation', 'ariaPlaceholder', 'ariaPosInSet', 'ariaPressed', 'ariaReadOnly', 'ariaRelevant',
+	'ariaRequired', 'ariaRoleDescription', 'ariaRowCount', 'ariaRowIndex', 'ariaRowIndexText', 'ariaRowSpan', 'ariaSelected',
+	'ariaSetSize', 'ariaSort', 'ariaValueMax', 'ariaValueMin', 'ariaValueNow', 'ariaValueText'];
+log('-- element');
+for (const p of aria) check('div', p);
+for (const p of ['role', 'slot', 'elementTiming', 'id', 'className']) check('div', p);
+const svg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+log('svg aria', 'ariaLabel' in svg, svg.ariaLabel, 'role' in svg);
+svg.ariaLabel = 'l';
+log('svg aria set', svg.getAttribute('aria-label'));
+
+log('-- html element');
+check('span', 'title');
+check('span', 'lang');
+check('span', 'dir', ['LTR', 'rtl', 'Auto']);
+check('span', 'accessKey');
+check('span', 'hidden', ['until-found', 'UNTIL-FOUND']);
+check('span', 'autofocus');
+check('span', 'inert');
+check('span', 'draggable');
+check('img', 'draggable');
+check('a', 'draggable');
+check('span', 'contentEditable', ['TRUE', 'plaintext-only', 'inherit']);
+check('span', 'autocapitalize', ['off', 'NONE', 'on', 'sentences', 'Words', 'characters']);
+check('input', 'autocapitalize', ['off', 'words']);
+check('span', 'enterKeyHint', ['ENTER', 'done', 'go', 'next', 'previous', 'search', 'send']);
+check('span', 'inputMode', ['NONE', 'text', 'tel', 'url', 'email', 'numeric', 'decimal', 'search']);
+check('span', 'spellcheck');
+check('span', 'translate', ['yes', 'NO']);
+check('span', 'writingSuggestions');
+check('span', 'virtualKeyboardPolicy', ['AUTO', 'manual']);
+const outer = document.createElement('div');
+outer.translate = false;
+outer.spellcheck = false;
+outer.appendChild(document.createElement('span'));
+log('inherited', outer.firstChild.translate, outer.firstChild.spellcheck, document.body.spellcheck, document.createElement('input').spellcheck);
+
+log('-- url and enumerated');
+for (const t of ['img', 'script', 'link', 'video']) {
+	check(t, 'crossOrigin', ['ANONYMOUS', 'use-credentials', 'Use-Credentials']);
+}
+for (const t of ['img', 'iframe']) check(t, 'loading', ['LAZY', 'eager']);
+check('img', 'decoding', ['SYNC', 'async', 'auto']);
+for (const t of ['img', 'script', 'link']) check(t, 'fetchPriority', ['HIGH', 'low', 'auto']);
+for (const t of ['a', 'area', 'img', 'iframe', 'script', 'link']) check(t, 'referrerPolicy', ['NO-REFERRER', 'origin', 'unsafe-url', 'strict-origin-when-cross-origin', 'same-origin', 'no-referrer-when-downgrade', 'origin-when-cross-origin', 'strict-origin']);
+check('link', 'as', ['SCRIPT', 'style', 'font', 'fetch', 'image', 'audio', 'track', 'video', 'document', 'worker', 'json']);
+check('textarea', 'wrap', ['HARD', 'soft', 'off']);
+for (const t of ['button', 'input']) {
+	check(t, 'formEnctype', ['MULTIPART/FORM-DATA', 'text/plain']);
+	check(t, 'formMethod', ['POST', 'dialog', 'get']);
+	check(t, 'formNoValidate');
+	check(t, 'formTarget');
+	check(t, 'formAction');
+}
+check('form', 'acceptCharset');
+check('form', 'encoding', ['TEXT/PLAIN']);
+check('form', 'enctype', ['TEXT/PLAIN']);
+check('form', 'method', ['POST', 'dialog']);
+check('form', 'action');
+check('template', 'shadowRootMode', ['OPEN', 'closed']);
+for (const p of ['shadowRootDelegatesFocus', 'shadowRootClonable', 'shadowRootSerializable']) check('template', p);
+check('track', 'kind', ['CAPTIONS', 'descriptions', 'chapters', 'metadata', 'subtitles']);
+check('track', 'srclang');
+check('track', 'default');
+check('a', 'ping');
+check('a', 'hrefTranslate');
+check('area', 'noHref');
+check('iframe', 'allowFullscreen');
+check('iframe', 'srcdoc');
+check('iframe', 'credentialless');
+check('script', 'noModule');
+check('video', 'disablePictureInPicture');
+check('video', 'disableRemotePlayback');
+check('input', 'webkitdirectory');
+check('input', 'incremental');
+check('img', 'isMap');
+check('object', 'declare');
+check('hr', 'noShade');
+check('dl', 'compact');
+check('ol', 'compact');
+check('ul', 'compact');
+for (const p of ['src', 'longDesc', 'lowsrc']) check('img', p);
+check('iframe', 'longDesc');
+check('object', 'codeBase');
+check('object', 'data');
+check('a', 'attributionSrc');
+
+log('-- strings');
+const strs = {
+	a: ['charset', 'coords', 'hreflang', 'rev', 'shape'],
+	area: ['coords', 'shape'],
+	br: ['clear'],
+	div: ['align'], embed: ['align'], h1: ['align'], legend: ['align'], p: ['align'], caption: ['align'],
+	hr: ['align', 'color', 'size', 'width'],
+	html: ['version'],
+	iframe: ['align', 'allow', 'frameBorder', 'marginHeight', 'marginWidth', 'scrolling', 'csp'],
+	img: ['align', 'border', 'useMap'],
+	input: ['align', 'dirName', 'useMap'],
+	link: ['charset', 'hreflang', 'imageSizes', 'imageSrcset', 'integrity', 'rev', 'target'],
+	del: ['dateTime'], time: ['dateTime'],
+	object: ['align', 'archive', 'border', 'code', 'codeType', 'standby', 'useMap'],
+	pre: ['width'],
+	script: ['charset', 'event', 'htmlFor', 'integrity'],
+	col: ['align', 'ch', 'chOff', 'vAlign', 'width'],
+	textarea: ['dirName'],
+};
+for (const [t, ps] of Object.entries(strs)) for (const p of ps) check(t, p);
+log('-- numbers');
+check('img', 'hspace');
+check('img', 'vspace');
+check('object', 'hspace');
+check('object', 'vspace');
+check('col', 'span');
+check('pre', 'width');
+
+log('-- token lists');
+const tl = (tag, p) => {
+	const el = document.createElement(tag);
+	if (!(p in el)) { log(tag + '.' + p, 'missing'); return; }
+	const l = el[p];
+	el.setAttribute(attrOf(p) === 'htmlfor' ? 'for' : attrOf(p), 'a b');
+	const r = [show(l), l.length, l.value, l === el[p]];
+	try { r.push(l.supports('render')); } catch (e) { r.push(e.name); }
+	el[p] = 'c d e';
+	r.push(el.getAttribute(attrOf(p) === 'htmlfor' ? 'for' : attrOf(p)), l.length);
+	log(tag + '.' + p, r.join(' '));
+};
+tl('link', 'sizes');
+tl('link', 'blocking');
+tl('script', 'blocking');
+tl('style', 'blocking');
+tl('video', 'controlsList');
+tl('output', 'htmlFor');
+tl('div', 'part');
+
+log('-- aria elements');
+const host = document.createElement('div');
+host.setAttribute('aria-controls', 'a1 a2 nope');
+host.setAttribute('aria-activedescendant', 'a3');
+document.body.appendChild(host);
+const ids = v => v === null ? 'null' : Array.isArray(v) ? '[' + v.map(e => e.id).join(',') + ']' : v.id;
+log('from ids', ids(host.ariaControlsElements), ids(host.ariaActiveDescendantElement), ids(host.ariaLabelledByElements), host.ariaControlsElements === host.ariaControlsElements);
+host.ariaLabelledByElements = [a2, a1];
+log('set', host.getAttribute('aria-labelledby'), ids(host.ariaLabelledByElements));
+host.ariaActiveDescendantElement = a1;
+log('set one', show(host.getAttribute('aria-activedescendant')), ids(host.ariaActiveDescendantElement));
+host.ariaControlsElements = null;
+log('cleared', show(host.getAttribute('aria-controls')), ids(host.ariaControlsElements));
+for (const p of ['ariaDescribedByElements', 'ariaDetailsElements', 'ariaErrorMessageElements', 'ariaFlowToElements']) log(p, p in host, ids(host[p]));
+try { host.ariaActiveDescendantElement = 5; } catch (e) { log('bad', e.name, e.message); }
+try { host.ariaControlsElements = [5]; } catch (e) { log('bad list', e.name, e.message); }
+
+log('-- document');
+for (const p of ['alinkColor', 'bgColor', 'fgColor', 'linkColor', 'vlinkColor']) {
+	const before = document[p];
+	document[p] = 'red';
+	log(p, show(before), show(document[p]), document.body.getAttribute({ alinkColor: 'alink', bgColor: 'bgcolor', fgColor: 'text', linkColor: 'link', vlinkColor: 'vlink' }[p]));
+	document.body.removeAttribute({ alinkColor: 'alink', bgColor: 'bgcolor', fgColor: 'text', linkColor: 'link', vlinkColor: 'vlink' }[p]);
+}
+log('dir', show(document.dir));
+document.dir = 'RTL';
+log('dir set', show(document.dir), document.documentElement.getAttribute('dir'));
+document.documentElement.removeAttribute('dir');
+log('encodings', document.inputEncoding, show(document.xmlEncoding), show(document.xmlVersion), document.xmlStandalone, show(document.rootElement));
+log('visibility', document.webkitHidden, document.webkitVisibilityState, document.prerendering, document.wasDiscarded, 'onprerenderingchange' in document);
+log('lastModified', /^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d$/.test(document.lastModified));
+log('noop', typeof document.captureEvents, document.captureEvents(), document.releaseEvents(), document.clear());
+
+</script>

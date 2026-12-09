@@ -1,0 +1,30 @@
+origin null,http://127.0.0.1:48777,true
+message origin null
+to null threw SyntaxError: Failed to execute 'postMessage' on 'Window': Invalid target origin 'null' in a call to 'postMessage'.
+localStorage threw SecurityError: Failed to read the 'localStorage' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag.
+sessionStorage threw SecurityError: Failed to read the 'sessionStorage' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag.
+in true,true,function
+descriptor function
+cookie get threw SecurityError: Failed to read the 'cookie' property from 'Document': The document is sandboxed and lacks the 'allow-same-origin' flag.
+cookie set threw SecurityError: Failed to set the 'cookie' property on 'Document': The document is sandboxed and lacks the 'allow-same-origin' flag.
+indexedDB object
+idb open threw SecurityError: Failed to execute 'open' on 'IDBFactory': access to the Indexed Database API is denied in this context.
+idb databases threw SecurityError: Failed to execute 'databases' on 'IDBFactory': Access to the IndexedDB API is denied in this context.
+idb delete threw SecurityError: Failed to execute 'deleteDatabase' on 'IDBFactory': access to the Indexed Database API is denied in this context.
+idb cmp -1
+caches threw SecurityError: Failed to read the 'caches' property from 'Window': Cache storage is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag.
+caches in true
+caches keys threw SecurityError: Failed to read the 'caches' property from 'Window': Cache storage is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag.
+locks object
+locks request threw SecurityError: Failed to execute 'request' on 'LockManager': Access to the Locks API is denied in this context.
+locks query threw SecurityError: Failed to execute 'query' on 'LockManager': Access to the Locks API is denied in this context.
+domain ""
+opener origin false,function
+fetch origin sent
+storage estimate threw TypeError: Failed to execute 'estimate' on 'StorageManager': The operation is not supported in this context.
+storage persisted threw TypeError: Failed to execute 'persisted' on 'StorageManager': The operation is not supported in this context.
+storage persist threw TypeError: Failed to execute 'persist' on 'StorageManager': The operation is not supported in this context.
+storage getDirectory threw SecurityError: Storage directory access is denied because the context is sandboxed and lacks the 'allow-same-origin' flag.
+temporary storage function
+done
+got to star http://127.0.0.1:48777 true

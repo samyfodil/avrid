@@ -1,0 +1,24 @@
+<!-- What Chrome logs is treewalker.want. -->
+<body><div id=r>a<b id=x>b1<i>i1<u>u</u></i>b2<!--c1--></b><p id=c>p<span>s</span></p><b>t<em id=e>e</em></b>z</div><script>
+const root = document.getElementById('r');
+const name = n => n ? (n.nodeType === 1 ? n.localName + (n.id ? '#' + n.id : '') : n.nodeType === 3 ? '"' + n.data + '"' : '#' + n.nodeType) : 'null';
+const out = [];
+const skipB = { acceptNode: n => n.localName === 'b' ? NodeFilter.FILTER_SKIP : n.localName === 'i' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT };
+for (const [show, f] of [[NodeFilter.SHOW_ALL, null], [NodeFilter.SHOW_ELEMENT, null], [NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT, null], [NodeFilter.SHOW_ALL, skipB], [NodeFilter.SHOW_ELEMENT, n => n.id ? 1 : 3]]) {
+	const w = document.createTreeWalker(root, show, f);
+	const s = [];
+	for (let n; (n = w.nextNode());) s.push(name(n));
+	s.push('|');
+	for (let n; (n = w.previousNode());) s.push(name(n));
+	s.push('|', name(w.firstChild()), name(w.lastChild()), name(w.nextSibling()), name(w.previousSibling()), name(w.parentNode()));
+	w.currentNode = document.getElementById('c');
+	s.push(name(w.nextSibling()), name(w.previousSibling()), name(w.parentNode()), name(w.lastChild()), name(w.firstChild()));
+	const it = document.createNodeIterator(root, show, f);
+	s.push('|');
+	for (let n; (n = it.nextNode());) s.push(name(n));
+	for (let n; (n = it.previousNode());) s.push(name(n));
+	s.push(name(it.referenceNode), String(it.pointerBeforeReferenceNode));
+	out.push(s.join(' '));
+}
+try { document.createTreeWalker(null); } catch (e) { out.push(e.name); }
+console.log(out.join('\n'));</script>

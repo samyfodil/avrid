@@ -1,0 +1,25 @@
+<!doctype html><body><script>
+const out = [];
+const call = f => { try { f(); return 'returned'; } catch (e) { return `${e.constructor.name}: ${e.message}`; } };
+for (const n of ['Event', 'CustomEvent', 'EventTarget', 'URL', 'Blob', 'TextEncoder', 'MutationObserver', 'DOMParser',
+	'XMLHttpRequest', 'Headers', 'AbortController', 'CSSStyleSheet', 'IntersectionObserver', 'ResizeObserver', 'FormData',
+	'URLSearchParams', 'DOMRect', 'MessageChannel', 'Path2D', 'ImageData', 'DOMMatrix', 'Text', 'Comment', 'Range',
+	'StaticRange', 'Document', 'DocumentFragment', 'HTMLElement', 'HTMLDivElement', 'HTMLImageElement', 'HTMLAudioElement',
+	'Image', 'Option', 'Audio', 'Element', 'Node', 'CharacterData', 'AbstractRange', 'Window', 'Location', 'Navigator',
+	'MediaList', 'CSSRule', 'CSSStyleRule', 'TrustedHTML', 'TrustedTypePolicy', 'SVGElement', 'SVGSVGElement',
+	'NodeList', 'HTMLCollection', 'DOMTokenList', 'ShadowRoot', 'Storage'])
+	out.push(`${n}: ${call(() => window[n]())}`);
+class Mine {}
+class MyEvent extends Event {}
+class MyElement extends HTMLElement {}
+for (const C of [Mine, MyEvent, MyElement]) out.push(`${C.name}: ${call(() => C())}`);
+out.push(`call: ${call(() => Event.call(null, 'x'))}`);
+out.push(`apply: ${call(() => Reflect.apply(Node, null, []))}`);
+out.push(`bound: ${call(() => Blob.bind(null)())}`);
+const fw = document.body.appendChild(document.createElement('iframe')).contentWindow;
+let e;
+try { fw.Event('x'); } catch (x) { e = x; }
+out.push(`realm: ${e instanceof fw.TypeError} ${e instanceof TypeError} ${e.message}`);
+out.push(`new: ${new Event('x').type} ${new MyEvent('y').type} ${new Blob(['ab']).size}`);
+console.log(out.join('\n'));
+</script>

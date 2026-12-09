@@ -1,0 +1,35 @@
+<!doctype html>
+<style>
+body{margin:0;font:16px/20px "DejaVu Sans"}
+.l{border-top:1px solid;font-size:10px;line-height:normal}
+.ib{display:inline-block;width:80px;font-size:14px;line-height:20px}
+.h{overflow:hidden}
+.s{overflow:scroll;height:40px}
+.c{overflow:clip}
+.ref{font-size:20px}
+</style>
+<div class=l id=a><span class=ref>x</span><div class=ib><div>A</div><div class=h>B</div></div></div>
+<div class=l id=b><span class=ref>x</span><div class=ib><div class=h>B</div></div></div>
+<div class=l id=c><span class=ref>x</span><div class=ib><div>A</div><div class=c>B</div></div></div>
+<div class=l id=d><span class=ref>x</span><div class=ib><div>A</div><div class=h style="margin-bottom:10px;padding-bottom:5px">B</div></div></div>
+<div class=l id=e><span class=ref>x</span><div class=ib><div>A</div><div><div class=h>B</div></div></div></div>
+<div class=l id=f><span class=ref>x</span><div class=ib><div class=h>B</div><div>A</div></div></div>
+<div class=l id=g><span class=ref>x</span><div class=ib><div>A</div><div class=s>B</div></div></div>
+<div class=l id=h><span class=ref>x</span><div class=ib><div>A</div><div class=h style="display:flow-root">B</div><div style="height:7px"></div></div></div>
+<div class=l id=i><span class=ref>x</span><div class=ib><div>A</div><div><div class=h>B</div><div style="height:7px"></div></div></div></div>
+<div class=l id=j><span class=ref>x</span><div class=ib style="padding-bottom:6px"><div>A</div><div class=h>B</div></div></div>
+<div class=l id=k><span class=ref>x</span><div class=ib><div>A</div><div style="display:flex" class=h>B</div></div></div>
+<div class=l id=m><span class=ref>x</span><div class=ib><div>A</div><div style="display:flex"><div class=h>B</div></div></div></div>
+<div class=l id=n><span class=ref>x</span><div class=ib><div>A</div><table style="border-spacing:0"><tr><td style="padding:0">B</td></tr></table></div></div>
+<div class=l id=o><span class=ref>x</span><div class=ib><div>A</div><div style="overflow:auto">B</div></div></div>
+<div class=l id=p><span class=ref>x</span><div class=ib><div>A</div><div style="overflow-x:hidden">B</div></div></div>
+<div class=l id=q><span class=ref>x</span><div class=ib><div class=h>A</div><table style="border-spacing:0"><tr><td style="padding:0">B</td></tr></table></div></div>
+<div class=l id=r><span class=ref>x</span><div class=ib><div>A</div><div style="display:grid" class=h>B</div></div></div>
+<div class=l id=s><span class=ref>x</span><div class=ib><div>A</div><ul class=h style="margin:0;padding:0"><li>B</li></ul></div></div>
+<div class=l id=t><span class=ref>x</span><div class=ib><div>A</div><div style="overflow:hidden;columns:2">B</div></div></div>
+<script>
+window.result = () => [...document.querySelectorAll('.l')].map(l => {
+  const ib = l.querySelector('.ib'), ref = l.querySelector('.ref'), t = l.getBoundingClientRect().top + 1;
+  return l.id + ' line ' + (l.getBoundingClientRect().height - 1) + ' ib ' + (ib.getBoundingClientRect().top - t) + '+' + ib.getBoundingClientRect().height + ' ref ' + (ref.getBoundingClientRect().top - t);
+}).join('\n');
+</script>

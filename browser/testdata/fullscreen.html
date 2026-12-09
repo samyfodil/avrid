@@ -1,0 +1,214 @@
+<!doctype html><meta charset=utf-8>
+<style>
+body { margin: 0 }
+#a { width: 100px; height: 50px; margin: 10px; border: 3px solid red; padding: 2px; transform: rotate(1deg); min-width: 5px; max-width: 500px }
+#b { width: 30px; height: 30px }
+#a::backdrop { background: blue }
+#sh { width: 50px; height: 20px }
+iframe { position: absolute; left: 400px; width: 200px; height: 80px; border: 2px solid green; padding: 3px }
+#x { top: 20px } #y { top: 140px }
+</style>
+<div id=a><div id=b></div></div><div id=sh></div><div id=pa popover>pa</div><dialog id=d>d</dialog>
+<svg id=s width=10 height=10><rect id=r width=5 height=5 /></svg><math id=m><mi>x</mi></math>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : String(v)).join(' '));
+const err = e => e.name + ': ' + e.message;
+const settle = p => p.then(() => 'ok', err);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const pick = (o, re) => Object.getOwnPropertyNames(o).filter(k => re.test(k)).join();
+const name = n => n === null ? 'null' : n === undefined ? 'undefined' : n === window ? 'win' : n === document ? 'doc' : n.id || n.nodeName;
+const html = document.documentElement, body = document.body;
+const a = document.getElementById('a'), b = document.getElementById('b'), sh = document.getElementById('sh');
+const pa = document.getElementById('pa');
+const root = sh.attachShadow({ mode: 'open' });
+root.innerHTML = '<span id=in>in</span>';
+const inner = root.getElementById('in');
+const ev = [];
+for (const t of [window, document, a, b, sh, inner])
+	for (const type of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror'])
+		t.addEventListener(type, e => ev.push(`${type}@${name(t)} target=${name(e.target)} ${e.bubbles} ${e.composed} ${e.cancelable} ${e.isTrusted} ${e.constructor.name} path=${e.composedPath().length} fs=${name(document.fullscreenElement)}`));
+for (const type of ['beforetoggle', 'toggle']) document.addEventListener(type, e => ev.push(`${type}@${name(e.target)} ${e.newState}`), true);
+document.onfullscreenchange = () => ev.push('ondoc');
+a.onfullscreenchange = () => ev.push('ona');
+const flush = label => { log(label, ev.join(' ; ')); ev.length = 0; };
+const st = el => { const c = getComputedStyle(el); return [c.position, c.top, c.left, c.margin, c.boxSizing, c.transform, c.objectFit, c.padding, c.borderTopWidth, c.minWidth, c.maxWidth].join('|'); };
+const m = sel => [html, body, a, b, sh].map(e => e.matches(sel) ? 1 : 0).join('');
+
+log('document', pick(Document.prototype, /ull|Full/));
+log('element', pick(Element.prototype, /ull|Full/));
+log('shadow', pick(ShadowRoot.prototype, /ull|Full/));
+log('iframe', pick(HTMLIFrameElement.prototype, /ull|Full/));
+log('state', document.fullscreenEnabled, document.webkitFullscreenEnabled, document.fullscreenElement, document.webkitIsFullScreen,
+	document.webkitCurrentFullScreenElement, document.webkitFullscreenElement, document.fullscreen, root.fullscreenElement);
+log('selectors', [':fullscreen', ':-webkit-full-screen', ':-webkit-full-screen-ancestor'].map(s => CSS.supports(`selector(${s})`)).join());
+log('lengths', Element.prototype.requestFullscreen.length, Document.prototype.exitFullscreen.length, Element.prototype.webkitRequestFullscreen.length);
+const other = document.implementation.createHTMLDocument('');
+log('other doc', other.fullscreenEnabled, other.fullscreenElement, other.fullscreen);
+log('before', st(a), getComputedStyle(html).overflow);
+
+const enabled = [];
+const frames = { x: document.createElement('iframe'), y: document.createElement('iframe') };
+const there = location.href.replace('127.0.0.1', 'localhost').replace(/[^/]*$/, '');
+frames.x.id = 'x';
+frames.x.src = there + 'frame?x';
+frames.y.id = 'y';
+frames.y.allowFullscreen = true;
+frames.y.src = there + 'frame?y';
+let frameDone;
+addEventListener('message', e => {
+	const [who, what, ...rest] = String(e.data).split(' ');
+	if (what === 'enabled') {
+		enabled.push(who + ' ' + rest.join(' '));
+		if (enabled.length === 2) log('frames', enabled.sort().join(', '));
+		return;
+	}
+	log('frame', e.data);
+	if (who === 'y' && what === 'ok') {
+		const c = getComputedStyle(frames.y);
+		log('parent', name(document.fullscreenElement), [html, body, frames.x, frames.y].map(e => e.matches(':fullscreen') ? 1 : 0).join(''),
+			[html, body, frames.x, frames.y].map(e => e.matches(':-webkit-full-screen-ancestor') ? 1 : 0).join(''),
+			c.position, c.borderTopWidth, c.paddingTop, c.borderTopStyle);
+	}
+	if (what === 'exited' || what === 'fail') frameDone?.();
+});
+
+const steps = [
+	async () => {
+		const p = a.requestFullscreen({ navigationUI: 'hide' });
+		log('sync', name(document.fullscreenElement), a.matches(':fullscreen'), p instanceof Promise);
+		await Promise.resolve();
+		log('microtask', name(document.fullscreenElement));
+		log('resolved', await p);
+		log('after', name(document.fullscreenElement), name(document.webkitFullscreenElement), name(document.webkitCurrentFullScreenElement),
+			document.webkitIsFullScreen, document.fullscreen, m(':fullscreen'), m(':-webkit-full-screen'), m(':-webkit-full-screen-ancestor'));
+		log('style', st(a));
+		log('root', getComputedStyle(html).overflow, getComputedStyle(body).overflow);
+		log('nested without activation', await settle(b.requestFullscreen()));
+		await wait(100);
+		flush('enter');
+	},
+	async () => {
+		await b.requestFullscreen();
+		log('stack', name(document.fullscreenElement), m(':fullscreen'), m(':-webkit-full-screen-ancestor'), st(b));
+		await wait(100);
+		flush('stack');
+		await document.exitFullscreen();
+		log('exit one', name(document.fullscreenElement), m(':fullscreen'));
+		await wait(100);
+		flush('exit one');
+	},
+	async () => {
+		log('same again', await settle(a.requestFullscreen()), name(document.fullscreenElement));
+		await wait(100);
+		flush('same');
+		const x = document.exitFullscreen(), y = document.exitFullscreen();
+		log('double exit', await settle(x), await settle(y), name(document.fullscreenElement), m(':fullscreen'));
+		log('exit when none', await settle(document.exitFullscreen()));
+		await wait(100);
+		flush('double exit');
+	},
+	async () => {
+		await a.requestFullscreen();
+		await wait(100);
+		flush('for removal');
+		a.remove();
+		log('removed sync', name(document.fullscreenElement), a.matches(':fullscreen'), document.webkitIsFullScreen);
+		await wait(100);
+		flush('removed');
+		body.prepend(a);
+	},
+	async () => {
+		log('webkit returns', a.webkitRequestFullscreen());
+		await wait(100);
+		log('webkit', name(document.fullscreenElement), name(document.webkitCurrentFullScreenElement));
+		flush('webkit');
+		log('webkit exit returns', document.webkitExitFullscreen());
+		await wait(100);
+		log('webkit exit', name(document.fullscreenElement));
+		flush('webkit exit');
+	},
+	async () => {
+		await inner.requestFullscreen();
+		log('shadow', name(document.fullscreenElement), name(root.fullscreenElement), sh.matches(':fullscreen'), inner.matches(':fullscreen'),
+			getComputedStyle(inner).position, m(':-webkit-full-screen-ancestor'));
+		await wait(100);
+		flush('shadow');
+		await document.exitFullscreen();
+		await wait(100);
+		flush('shadow exit');
+	},
+	async () => {
+		for (const [label, el] of [['dialog', document.getElementById('d')], ['rect', document.getElementById('r')],
+			['math', document.getElementById('m')]])
+			log(label, await settle(el.requestFullscreen()));
+		log('svg', await settle(document.getElementById('s').requestFullscreen()), name(document.fullscreenElement));
+		await document.exitFullscreen();
+		await wait(100);
+		flush('invalid');
+	},
+	async () => {
+		pa.showPopover();
+		log('popover', await settle(pa.requestFullscreen()));
+		await a.requestFullscreen();
+		log('popover after', pa.matches(':popover-open'));
+		try {
+			pa.showPopover();
+			log('show while fullscreen', pa.matches(':popover-open'));
+			pa.hidePopover();
+		} catch (e) {
+			log('show while fullscreen', err(e));
+		}
+		try {
+			a.popover = 'auto';
+			a.showPopover();
+			log('fullscreen element as popover ok');
+		} catch (e) {
+			log('fullscreen element as popover', err(e));
+		}
+		a.removeAttribute('popover');
+		await wait(100);
+		flush('popover');
+		await document.exitFullscreen();
+		await wait(100);
+		flush('popover exit');
+		body.append(frames.x, frames.y);
+		(async () => {
+			await new Promise(r => frameDone = r);
+			await new Promise(r => frameDone = r);
+			await wait(100);
+			flush('parent events');
+			log('done');
+			fetch('/result', { method: 'POST', body: out.join('\n') });
+		})();
+	},
+];
+
+(async () => {
+	const p = document.exitFullscreen();
+	log('exit returns', p instanceof Promise, await settle(p));
+	log('no activation', await settle(a.requestFullscreen()));
+	log('bad option', await settle(a.requestFullscreen({ navigationUI: 'x' })));
+	log('number option', await settle(a.requestFullscreen(5)));
+	log('screen option', await settle(a.requestFullscreen({ screen: {} })));
+	log('disconnected', await settle(document.createElement('div').requestFullscreen()));
+	log('illegal', await settle(Element.prototype.requestFullscreen.call({})));
+	log('webkit returns', a.webkitRequestFullScreen(), document.webkitCancelFullScreen());
+	await wait(100);
+	flush('errors');
+	let i = 0;
+	document.addEventListener('click', async () => {
+		const f = steps[i++];
+		if (f) {
+			try {
+				await f();
+			} catch (e) {
+				log('step', i, err(e));
+			}
+			window.stepsDone = i;
+		}
+	});
+	log('ready');
+})().catch(e => log('fatal', err(e)));
+</script>

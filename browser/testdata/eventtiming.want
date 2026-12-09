@@ -1,0 +1,16 @@
+first-input pointerdown PerformanceEventTiming {"name":"pointerdown","entryType":"first-input","startTime":"n","duration":0,"interactionId":"n","processingStart":"n","processingEnd":"n","cancelable":true} target=b dur8=true ordered=true
+event pointerup PerformanceEventTiming {"name":"pointerup","entryType":"event","startTime":"n","duration":"n","interactionId":"n","processingStart":"n","processingEnd":"n","cancelable":true} target=b dur8=true ordered=true
+event mouseup PerformanceEventTiming {"name":"mouseup","entryType":"event","startTime":"n","duration":"n","interactionId":0,"processingStart":"n","processingEnd":"n","cancelable":true} target=b dur8=true ordered=true
+event click PerformanceEventTiming {"name":"click","entryType":"event","startTime":"n","duration":"n","interactionId":"n","processingStart":"n","processingEnd":"n","cancelable":true} target=b dur8=true ordered=true
+event keydown PerformanceEventTiming {"name":"keydown","entryType":"event","startTime":"n","duration":"n","interactionId":"n","processingStart":"n","processingEnd":"n","cancelable":true} target=t dur8=true ordered=true
+event keypress PerformanceEventTiming {"name":"keypress","entryType":"event","startTime":"n","duration":"n","interactionId":"n","processingStart":"n","processingEnd":"n","cancelable":true} target=t dur8=true ordered=true
+interactions false true 21 false false
+stamps true true true true true true true
+startTime is timeStamp true
+timeline 0 1 1
+eventCounts EventCounts 36 pointerdown,touchend,input,keydown,mouseleave,mouseenter,drop,beforeinput,pointerenter,dragend,pointercancel,compositionupdate,mousedown,dragleave,dragover,mouseup,pointerover,lostpointercapture,mouseover,gotpointercapture,dblclick,keyup,keypress,pointerup,compositionstart,auxclick,dragstart,touchstart,compositionend,pointerout,dragenter,touchcancel,click,contextmenu,mouseout,pointerleave
+counts pointerdown=3,mousedown=3,pointerup=3,mouseup=3,click=3,keydown=1,keypress=1,keyup=1,beforeinput=1,input=1,mouseenter=0,mouseleave=0,dblclick=0,pointerover=3,mouseover=3,pointerout=2,mouseout=2,pointerleave=2
+get  true false [object EventCounts] function
+interactionCount false
+threshold 0 ok
+buffered pointerup:true,mouseup:true,click:true,keydown:true,keypress:true

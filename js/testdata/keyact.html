@@ -1,0 +1,14 @@
+<!doctype html><body>
+<form id="f" action="#submitted"><button id="b" type="button">b</button><button id="sb">submit</button><input id="ib" type="button" value="ib"><input id="is" type="submit" value="is"><input id="cb" type="checkbox"><input id="rb" type="radio" name="r"><input id="tx" value="t"></form>
+<a id="a" href="#x">link</a><a id="na">no href</a><details id="d"><summary id="s">sum</summary>x</details><div id="dv" tabindex="0">div</div>
+<script>
+const out = [];
+window.log = s => out.push(s);
+window.result = () => out.join('\n');
+const desc = e => `${e.type} #${e.target.id} ${e.constructor.name} ${e.isTrusted} d=${e.detail} b=${e.button} pt=${JSON.stringify(e.pointerType)} pid=${e.pointerId} x=${e.clientX}`;
+for (const t of ['keydown', 'keypress', 'keyup']) document.addEventListener(t, e => out.push(`${e.type} #${e.target.id} ${JSON.stringify(e.key)}`));
+for (const t of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']) document.addEventListener(t, e => out.push(desc(e)));
+document.addEventListener('submit', e => { out.push(`submit #${e.target.id} by ${e.submitter && e.submitter.id}`); e.preventDefault(); });
+document.addEventListener('change', e => out.push(`change #${e.target.id} ${e.target.checked}`));
+document.getElementById('d').addEventListener('toggle', e => out.push(`toggle ${e.newState}`));
+</script>

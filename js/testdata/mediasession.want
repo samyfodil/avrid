@@ -1,0 +1,177 @@
+-- interfaces
+function function function function
+session [object MediaSession] true true metadata,playbackState,setActionHandler,setCameraActive,setMicrophoneActive,setPositionState,constructor
+metadata proto title,artist,album,artwork,chapterInfo,constructor
+chapter proto title,startTime,artwork,constructor
+capabilities [object MediaCapabilities] true decodingInfo,encodingInfo,constructor
+nav own mediaCapabilities,mediaSession
+new MediaSession threw TypeError: Failed to construct 'MediaSession': Illegal constructor
+new MediaCapabilities threw TypeError: Failed to construct 'MediaCapabilities': Illegal constructor
+new ChapterInformation threw TypeError: Failed to construct 'ChapterInformation': Illegal constructor
+MediaMetadata() threw TypeError: Failed to construct 'MediaMetadata': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+lengths 2 0 0 1 1
+setMicrophoneActive function 1
+setCameraActive function 1
+setScreenshareActive undefined undefined
+-- metadata
+default null none
+empty    [] true false [object MediaMetadata]
+empty chapters [],true
+init T 5 null [{"sizes":"","src":"https://img.example/art/a.png","type":""},{"sizes":"96x96","src":"https://img.example/b.png","type":"image/png"},{"sizes":"any","src":"https://x.test/c.png?q#f","type":""}]
+artwork frozen true true true sizes,src,type false
+set 7 undefined null
+artwork set [{"sizes":"","src":"https://img.example/art/d.png","type":""}] false [{"sizes":"","src":"https://img.example/art/a.png","type":""},{"sizes":"96x96","src":"https://img.example/b.png","type":"image/png"},{"sizes":"any","src":"https://x.test/c.png?q#f","type":""}]
+artwork no src threw TypeError: Failed to construct 'MediaMetadata': Failed to read the 'artwork' property from 'MediaMetadataInit': Failed to read the 'src' property from 'MediaImage': Required member is undefined.
+artwork bad url threw TypeError: Failed to construct 'MediaMetadata': 'http://[bad' can't be resolved to a valid URL.
+artwork set bad url threw TypeError: Failed to set the 'artwork' property on 'MediaMetadata': 'http://[bad' can't be resolved to a valid URL.
+artwork not seq threw TypeError: Failed to construct 'MediaMetadata': Failed to read the 'artwork' property from 'MediaMetadataInit': The provided value cannot be converted to a sequence.
+artwork set not seq threw TypeError: Failed to set the 'artwork' property on 'MediaMetadata': The provided value cannot be converted to a sequence.
+artwork null threw TypeError: Failed to construct 'MediaMetadata': Failed to read the 'artwork' property from 'MediaMetadataInit': The provided value cannot be converted to a sequence.
+init not object threw TypeError: Failed to construct 'MediaMetadata': The provided value is not of type 'MediaMetadataInit'.
+init null 
+chapters 2|true|c1|2|[{"sizes":"","src":"https://img.example/art/e.png","type":""}]||1|true|[object ChapterInformation]
+chapters bad time -1
+chapters nan time threw TypeError: Failed to construct 'MediaMetadata': Failed to read the 'chapterInfo' property from 'MediaMetadataInit': Failed to read the 'startTime' property from 'ChapterInformationInit': The provided double value is non-finite.
+-- session metadata
+set true 7
+set object threw TypeError: Failed to set the 'metadata' property on 'MediaSession': Failed to convert value to 'MediaMetadata'.
+undefined null
+null null
+-- playbackState
+playing playing
+paused paused
+bogus paused
+none none
+PLAYING none
+5 none
+undefined playing
+-- actions
+valid play,pause,seekbackward,seekforward,previoustrack,nexttrack,skipad,stop,seekto,togglemicrophone,togglecamera,hangup,previousslide,nextslide,enterpictureinpicture
+returns undefined
+bad action threw TypeError: Failed to execute 'setActionHandler' on 'MediaSession': The provided value 'bogus' is not a valid enum value of type MediaSessionAction.
+not fn threw TypeError: Failed to execute 'setActionHandler' on 'MediaSession': parameter 2 is not of type 'Function'.
+object handler threw TypeError: Failed to execute 'setActionHandler' on 'MediaSession': parameter 2 is not of type 'Function'.
+undefined handler undefined
+one arg threw TypeError: Failed to execute 'setActionHandler' on 'MediaSession': 2 arguments required, but only 1 present.
+no args threw TypeError: Failed to execute 'setActionHandler' on 'MediaSession': 2 arguments required, but only 0 present.
+-- position
+none undefined
+empty undefined
+full undefined
+duration only undefined
+no duration threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': The duration must be provided.
+negative duration threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided duration cannot be less than zero.
+nan duration threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided duration cannot be NaN.
+inf duration undefined
+negative position threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided position cannot be less than zero.
+position past threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided position cannot be greater than the duration.
+nan position threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': Failed to read the 'position' property from 'MediaPositionState': The provided double value is non-finite.
+zero rate threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided playbackRate cannot be equal to zero.
+negative rate undefined
+nan rate threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': Failed to read the 'playbackRate' property from 'MediaPositionState': The provided double value is non-finite.
+not object threw TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided value is not of type 'MediaPositionState'.
+null undefined
+-- microphone and camera
+setMicrophoneActive false,
+setMicrophoneActive no args threw TypeError: Failed to execute 'setMicrophoneActive' on 'MediaSession': 1 argument required, but only 0 present.
+setCameraActive false,
+setCameraActive no args threw TypeError: Failed to execute 'setCameraActive' on 'MediaSession': 1 argument required, but only 0 present.
+-- capabilities
+bogus video true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+bogus audio true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+bogus both true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+no args threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': 1 argument required, but only 0 present.
+no args sync promise true
+empty threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'type' property from 'MediaDecodingConfiguration': Required member is undefined.
+no type threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'type' property from 'MediaDecodingConfiguration': Required member is undefined.
+bad type threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'type' property from 'MediaDecodingConfiguration': The provided value 'bogus' is not a valid enum value of type MediaDecodingType.
+no streams threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The configuration dictionary has neither |video| nor |audio| specified and needs at least one of them.
+no contentType threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'contentType' property from 'VideoConfiguration': Required member is undefined.
+no width threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'width' property from 'VideoConfiguration': Required member is undefined.
+no framerate threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'framerate' property from 'VideoConfiguration': Required member is undefined.
+bad mime threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+audio mime as video threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video mime as audio threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The audio configuration dictionary is not valid.
+no codecs true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+two codecs true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+zero framerate threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+negative framerate threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+nan framerate threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'framerate' property from 'VideoConfiguration': The provided double value is non-finite.
+zero width true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+webrtc true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+keysystem true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+not object threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The provided value is not of type 'MediaDecodingConfiguration'.
+enc bogus threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': The provided value 'record' is not a valid enum value of type MediaEncodingType.
+enc empty threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': Failed to read the 'type' property from 'MediaEncodingConfiguration': Required member is undefined.
+enc bad type threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': Failed to read the 'type' property from 'MediaEncodingConfiguration': The provided value 'file' is not a valid enum value of type MediaEncodingType.
+enc no streams threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': The provided value 'record' is not a valid enum value of type MediaEncodingType.
+enc no args threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': 1 argument required, but only 0 present.
+enc webrtc keySystemAccess,powerEfficient,smooth,supported|false|false|false|
+enc webrtc audio keySystemAccess,powerEfficient,smooth,supported|false|false|false|
+enc webrtc empty threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': The configuration dictionary has neither |video| nor |audio| specified and needs at least one of them.
+enc webrtc bad mime threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+enc webrtc application threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+enc not object threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': The provided value is not of type 'MediaEncodingConfiguration'.
+enc spatial threw TypeError: Failed to execute 'encodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+enc scalability keySystemAccess,powerEfficient,smooth,supported|false|false|false|
+-- types
+video application/x-mpegurl false
+video application/bogus false
+video video/webm; foo=bar threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video video/webm; codecs="vp9"; foo=1 threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video text/plain threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video VIDEO/BOGUS threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video video/ threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video video threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video  video/bogus  false
+video video/bogus;codecs=x false
+video video/bogus; codecs="" false
+video video/bogus; CODECS="x" false
+video video/bogus; codecs="a"; codecs="b" threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video image/png threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video audio/bogus threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video video/bogus; threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video video/bogus; codecs threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video video /bogus false
+video video/bo gus threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+video video/bogus; codecs="a\"b" false
+audio application/ogg false
+audio audio/bogus; foo=1 threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The audio configuration dictionary is not valid.
+audio text/plain threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The audio configuration dictionary is not valid.
+audio audio/bogus; codecs="a,b" false
+audio video/bogus threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The audio configuration dictionary is not valid.
+webrtc params false
+webrtc application threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+raw {"powerEfficient":false,"smooth":false,"supported":false,"keySystemAccess":null}
+plain true
+-- decoding configurations
+both bad threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'audio' property from 'MediaConfiguration': Failed to read the 'contentType' property from 'AudioConfiguration': Required member is undefined.
+video bad no type threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'bitrate' property from 'VideoConfiguration': Required member is undefined.
+keysystem no keySystem threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'keySystemConfiguration' property from 'MediaDecodingConfiguration': Failed to read the 'keySystem' property from 'MediaCapabilitiesKeySystemConfiguration': Required member is undefined.
+keysystem webrtc threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The keySystemConfiguration object cannot be set for webrtc MediaDecodingType.
+keysystem bogus true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+keysystem audio only threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The keySystemConfiguration object contains an audio property but the root configuration has no audio configuration.
+keysystem video only threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The keySystemConfiguration object contains a video property but the root configuration has no video configuration.
+keysystem bad requirement threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'keySystemConfiguration' property from 'MediaDecodingConfiguration': Failed to read the 'distinctiveIdentifier' property from 'MediaCapabilitiesKeySystemConfiguration': The provided value 'x' is not a valid enum value of type MediaKeysRequirement.
+keysystem sessions threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'keySystemConfiguration' property from 'MediaDecodingConfiguration': Failed to read the 'sessionTypes' property from 'MediaCapabilitiesKeySystemConfiguration': The provided value cannot be converted to a sequence.
+this true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+illegal threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Illegal invocation
+many true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+scalability threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+spatial threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+spatial webrtc true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+bad gamut threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'colorGamut' property from 'VideoConfiguration': The provided value 'x' is not a valid enum value of type ColorGamut.
+bad transfer threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'transferFunction' property from 'VideoConfiguration': The provided value 'x' is not a valid enum value of type TransferFunction.
+bad hdr threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': Failed to read the 'video' property from 'MediaConfiguration': Failed to read the 'hdrMetadataType' property from 'VideoConfiguration': The provided value 'x' is not a valid enum value of type HdrMetadataType.
+audio and bad video threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The video configuration dictionary is not valid.
+bad audio and video threw TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The audio configuration dictionary is not valid.
+huge numbers true|keySystemAccess,powerEfficient,smooth,supported|false|false|false|||false
+-- identity
+chapter same false true false true false
+chapter readonly 1
+art descriptor {"value":"https://img.example/art/a.png","writable":false,"enumerable":true,"configurable":false}
+art extra [{"sizes":"5","src":"https://img.example/art/a","type":""}]
+art iterable [{"sizes":"","src":"https://img.example/art/b","type":""}]
+chapter art bad url TypeError: Failed to construct 'MediaMetadata': 'http://[x' can't be resolved to a valid URL.
+-- worker
+worker object,function,undefined,undefined,undefined,undefined,[object MediaCapabilities]

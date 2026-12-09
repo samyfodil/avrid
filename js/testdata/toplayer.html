@@ -1,0 +1,73 @@
+<!doctype html><body style="margin:0">
+<input id="i"><div inert id="in"><input id="i2"><span id="s" style="interactivity: auto">x<input id="i3"></span></div>
+<div id="ia" style="interactivity: inert"><input id="i4"></div>
+<div id="wrap" style="transform: translateX(50px); overflow: hidden; width: 100px; height: 100px; opacity: 0.5">
+<dialog id="d" style="position: static">dlg <button id="b">b</button><div id="dn" style="interactivity: inert"><input id="di2"></div></dialog>
+<div id="p" popover>pop <button id="pb">pb</button></div>
+</div>
+<dialog id="d2"><button id="b2">b2</button></dialog>
+<dialog id="d3" popover><button id="b3">b3</button></dialog>
+<div id="cover" style="position: fixed; inset: 0; z-index: 2147483647; display: none"></div>
+<div id="tall" style="height: 3000px">tall</div>
+<script>
+const $ = id => document.getElementById(id);
+const out = [];
+const log = s => out.push(s);
+const ia = id => getComputedStyle($(id)).getPropertyValue('interactivity');
+const hit = (x, y) => { const e = document.elementFromPoint(x, y); return e ? (e.id || e.tagName.toLowerCase()) : 'null'; };
+const rect = id => { const r = $(id).getBoundingClientRect(); return `${r.x} ${r.y} ${r.width} ${r.height}`; };
+const mid = id => { const r = $(id).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+const f = id => { $(id).focus(); return id + '=' + (document.activeElement?.id || document.activeElement?.tagName.toLowerCase() || '-'); };
+window.result = () => out.join('\n');
+
+log('interactivity ' + ['in', 's', 'i3', 'ia', 'i4', 'i'].map(id => id + ':' + ia(id)).join(' '));
+log('focus ' + [f('i2'), f('i3'), f('i4'), f('i')].join(' '));
+log('overlay ' + getComputedStyle($('d')).overlay);
+
+$('d').showModal();
+const ds = getComputedStyle($('d'));
+log('modal ' + ds.position + ' ' + ds.display + ' overlay=' + ds.overlay + ' ' + rect('d'));
+log('modal hits corner=' + hit(5, 5) + ' far=' + hit(790, 590) + ' button=' + hit(...mid('b')) + ' dialog=' + hit(...mid('d')));
+log('modal focus ' + document.activeElement.id + ' ' + [f('i'), f('di2'), f('b')].join(' '));
+log('modal interactivity ' + ['i', 'd', 'dn', 'b', 'wrap'].map(id => id + ':' + ia(id)).join(' '));
+$('cover').style.display = 'block';
+log('cover hits corner=' + hit(5, 5) + ' button=' + hit(...mid('b')));
+$('cover').style.display = 'none';
+
+$('d2').showModal();
+log('stacked ' + rect('d2') + ' hits d=' + hit(...mid('b')) + ' d2=' + hit(...mid('b2')) + ' focus ' + document.activeElement.id + ' ' + f('b'));
+$('d2').close();
+log('unstacked hits ' + hit(...mid('b')) + ' focus ' + f('b'));
+$('d').close();
+log('closed ' + ds.position + ' ' + ds.display + ' hit=' + hit(5, 5) + ' ' + f('i'));
+
+$('p').showPopover();
+log('popover ' + rect('p') + ' corner=' + hit(5, 5) + ' button=' + hit(...mid('pb')) + ' ' + getComputedStyle($('p')).overlay);
+$('cover').style.display = 'block';
+log('popover cover ' + hit(...mid('pb')) + ' corner=' + hit(5, 5));
+$('cover').style.display = 'none';
+$('d3').showPopover();
+log('popover dialog ' + rect('d3') + ' ' + getComputedStyle($('d3')).position + ' button=' + hit(...mid('b3')) + ' corner=' + hit(5, 5));
+$('d3').hidePopover();
+$('p').hidePopover();
+
+$('d').showModal();
+$('p').showPopover();
+log('popover over modal ' + hit(...mid('pb')) + ' ' + f('pb'));
+$('p').hidePopover();
+$('d').close();
+
+$('d').style.position = 'absolute';
+window.scrollTo(0, 500);
+$('d').showModal();
+log('absolute scrolled ' + scrollY + ' ' + rect('d') + ' ' + getComputedStyle($('d')).position + ' ' + hit(...mid('b')));
+$('d').close();
+$('d').style.position = 'fixed';
+$('d').showModal();
+log('fixed scrolled ' + scrollY + ' ' + rect('d') + ' ' + hit(...mid('b')));
+$('d').close();
+window.scrollTo(0, 0);
+$('d').show();
+log('nonmodal ' + rect('d') + ' ' + getComputedStyle($('d')).position + ' ' + getComputedStyle($('d')).overlay + ' ' + f('i'));
+$('d').close();
+</script>

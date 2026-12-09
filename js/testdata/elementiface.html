@@ -1,0 +1,68 @@
+<!doctype html><base href="http://127.0.0.1:48777/"><body><script>
+const out = [];
+const tag = e => Object.prototype.toString.call(e).slice(8, -1);
+for (const t of ('a abbr acronym address applet area article aside audio b base basefont bdi bdo bgsound big blink ' +
+	'blockquote body br button canvas caption center cite code col colgroup command content data datalist dd del details ' +
+	'dfn dialog dir div dl dt em embed fencedframe fieldset figcaption figure font footer form frame frameset h1 h6 h7 head ' +
+	'header hgroup hr html i iframe ilayer image img input ins isindex kbd keygen label layer legend li link listing main ' +
+	'map mark marquee menu menuitem meta meter multicol nav nextid nobr noembed noframes nolayer noscript object ol ' +
+	'optgroup option output p param picture plaintext portal pre progress q rb rp rt rtc ruby s samp script search ' +
+	'section select selectedcontent shadow slot small source spacer span strike strong style sub summary sup svg table ' +
+	'tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr xmp foo x-foo my-el ' +
+	'annotation-xml font-face').split(' ')) {
+	const p = document.createElement('div');
+	p.innerHTML = `<${t}></${t}>`;
+	out.push(`${t}: ${tag(document.createElement(t))} ${p.firstChild ? tag(p.firstChild) : '-'} ${tag(document.createElementNS('http://www.w3.org/1999/xhtml', t))}`);
+}
+for (const n of ['HTMLUnknownElement', 'HTMLDirectoryElement', 'HTMLMenuElement', 'HTMLFontElement', 'HTMLParamElement',
+	'HTMLMarqueeElement', 'HTMLFrameElement', 'HTMLFrameSetElement', 'HTMLFencedFrameElement', 'HTMLSelectedContentElement',
+	'HTMLBodyElement']) {
+	const C = window[n];
+	out.push(`${n} ${C.length} ${Object.getPrototypeOf(C).name}: ${Object.getOwnPropertyNames(C.prototype).join(' ')}`);
+}
+const call = f => { try { return String(f()); } catch (e) { return `${e.name}: ${e.message}`; } };
+out.push(`call: ${call(() => HTMLFontElement())} | ${call(() => HTMLUnknownElement())}`);
+out.push(`instanceof: ${document.createElement('foo') instanceof HTMLUnknownElement} ${document.createElement('foo') instanceof HTMLElement} ${document.createElement('x-foo') instanceof HTMLUnknownElement}`);
+const b = document.body;
+for (const p of ['text', 'link', 'vLink', 'aLink', 'bgColor', 'background']) {
+	b[p] = null;
+	out.push(`body.${p}: ${JSON.stringify(b.getAttribute(p.toLowerCase()))} ${JSON.stringify(b[p])}`);
+	b.removeAttribute(p.toLowerCase());
+}
+const m = document.createElement('marquee');
+out.push(`marquee: ${m.behavior}|${m.direction}|${m.loop}|${m.scrollAmount}|${m.scrollDelay}|${m.trueSpeed}|${m.hspace}|${m.vspace}|${m.width}|${m.bgColor}`);
+for (const p of ['behavior', 'bgColor', 'direction', 'height', 'width']) m[p] = null;
+out.push(`marquee null: ${['behavior', 'bgcolor', 'direction', 'height', 'width'].map(a => m.getAttribute(a)).join()}`);
+m.setAttribute('loop', '-5'); m.setAttribute('scrollamount', ' +12px'); m.setAttribute('scrolldelay', 'x'); m.setAttribute('hspace', '7');
+out.push(`marquee attrs: ${m.loop}|${m.scrollAmount}|${m.scrollDelay}|${m.hspace}`);
+m.setAttribute('loop', '0');
+out.push(`marquee loop 0: ${m.loop}`);
+m.loop = 3; m.scrollAmount = 9; m.scrollDelay = 10; m.hspace = 4294967295; m.vspace = 2147483648;
+out.push(`marquee set: ${['loop', 'scrollamount', 'scrolldelay', 'hspace', 'vspace'].map(a => m.getAttribute(a)).join()}`);
+for (const v of [-7, 0, -1, 'x']) out.push(`marquee loop ${v}: ${call(() => { m.loop = v; return m.getAttribute('loop'); })}`);
+out.push(`marquee methods: ${typeof m.start} ${m.start()} ${m.stop()} ${m.start.length} ${m.stop.name}`);
+const f = document.createElement('frame');
+f.setAttribute('src', 'a.html');
+f.setAttribute('longdesc', 'd.html');
+out.push(`frame: ${f.src}|${f.longDesc}|${f.noResize}|${f.contentDocument}|${f.contentWindow}|${f.frameBorder}|${f.scrolling}|${f.marginHeight}`);
+f.marginHeight = null; f.name = null;
+out.push(`frame null: ${JSON.stringify(f.getAttribute('marginheight'))} ${JSON.stringify(f.getAttribute('name'))}`);
+const fo = document.createElement('font');
+fo.color = null; fo.face = null;
+out.push(`font: ${JSON.stringify(fo.getAttribute('color'))} ${JSON.stringify(fo.getAttribute('face'))}`);
+const pa = document.createElement('param');
+pa.valueType = 'ref';
+out.push(`param: ${pa.getAttribute('valuetype')}`);
+const ff = document.createElement('fencedframe');
+out.push(`fencedframe: ${ff.config}|${ff.width}|${ff.height}|${ff.allow}|${ff.sandbox.supports('allow-scripts')}|${call(() => { ff.config = {}; })}|${call(() => { ff.config = null; return ff.config; })}`);
+const fs = document.createElement('frameset');
+const h = () => 1;
+fs.onload = h;
+out.push(`frameset: ${window.onload === h} ${fs.onload === h} ${typeof fs.onclick}`);
+window.onload = null;
+fs.setAttribute('onresize', 'return 7');
+out.push(`frameset attr: ${typeof window.onresize} ${typeof fs.onresize}`);
+const ext = (name, base) => call(() => { customElements.define(name, class extends HTMLElement {}, { extends: base }); return 'ok'; });
+out.push(`extends: ${ext('x-sec', 'section')} | ${ext('x-font', 'font')} | ${ext('x-unknown', 'foo')} | ${ext('x-layer', 'layer')}`);
+console.log(out.join('\n'));
+</script>

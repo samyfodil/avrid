@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<title>Markers</title>
+<style>
+ul, ol { margin: 0 0 4px 0 }
+.c li::marker { color: red }
+.big li::marker { color: blue; font-size: 24px }
+.gt li::marker { color: red; font-size: 30px; content: "> " }
+.num li::marker { content: counter(list-item) ") "; color: green }
+.rom li::marker { content: "(" counter(list-item, lower-roman) ") "; font-weight: bold }
+.none { list-style-type: none }
+.none li::marker { content: "- " }
+.gone li::marker { content: none }
+.sp li::marker { letter-spacing: 4px; font-style: italic }
+.lh li::marker { line-height: 40px; background: yellow; margin-left: 30px; text-decoration: underline }
+.up li::marker { text-transform: uppercase; content: "ab " }
+.mono li::marker { font-family: monospace }
+.in { list-style-position: inside }
+.step li::marker { content: "Step " counter(list-item) ": " }
+summary::marker { color: red; font-size: 20px }
+details.plus summary::marker { content: "+ " }
+</style>
+<ul class=c><li>red disc<li>red disc</ul>
+<ol class=big><li>blue<li>numbers</ol>
+<ul class=gt><li>a<li>b</ul>
+<ol class=gt><li style="list-style-type: upper-roman">x</ol>
+<ol class=num start=5><li>five<li>six</ol>
+<ol class="rom" start=3><li>three<li>four</ol>
+<ul class=none><li>dash</ul>
+<ol class=gone><li>no marker</ol>
+<ol class=sp><li>spaced</ol>
+<ol class=lh><li>line height</ol>
+<ol class=up><li>upper</ol>
+<ol class=mono><li>mono</ol>
+<ul style="list-style-type: '-> '"><li>arrow<li>arrow</ul>
+<ul style="list-style: '*' inside"><li>inside star</ul>

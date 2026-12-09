@@ -1,0 +1,20 @@
+<!doctype html><body><form id="f"><input name="a" value="1"><input name="c" value="3" disabled></form><script>
+const out = [];
+const f = document.getElementById('f');
+let evFd;
+f.addEventListener('formdata', e => {
+	evFd = e.formData;
+	out.push(`formdata ${e.isTrusted} ${e.bubbles} ${e.cancelable} ${e.composed} ${e.eventPhase} ${[...e.formData].join(';')}`);
+	try { new FormData(f); out.push('nested ok'); } catch (err) { out.push(`nested ${err.name}: ${err.message}`); }
+	e.formData.append('b', '2');
+	e.formData.delete('a');
+});
+document.addEventListener('formdata', e => out.push('document saw formdata ' + (e.target === f)));
+const fd = new FormData(f);
+out.push(`result ${[...fd].join(';')} same=${fd === evFd}`);
+evFd.append('late', 'x');
+out.push(`after ${[...fd].join(';')} | ${[...evFd].join(';')}`);
+out.push(`plain ${[...new FormData()].length}`);
+window.result = out.join('\n');
+document.body.textContent = window.result;
+</script>

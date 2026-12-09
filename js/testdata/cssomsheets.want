@@ -1,0 +1,25 @@
+cross=http://localhost:48777/cssomimport.css | true | 0
+crossrules!SecurityError:Failed to read the 'cssRules' property from 'CSSStyleSheet': Cannot access rules
+crossins!SecurityError:Failed to execute 'insertRule' on 'CSSStyleSheet': Cannot access StyleSheet to insertRule
+crossdel!SecurityError:Failed to execute 'deleteRule' on 'CSSStyleSheet': Cannot access StyleSheet to deleteRule
+crossrulesprop!SecurityError:Failed to read the 'rules' property from 'CSSStyleSheet': Cannot access rules
+crossstyled=rgb(0, 0, 0)
+ctor=0 |  |  |  |  | false |  |  | text/css
+replaceSync=2 | .a { color: red; } / .b { top: 1px; }
+ins=1 | .z { left: 2px; } | 3
+insimport!SyntaxError:Failed to execute 'insertRule' on 'CSSStyleSheet': Can't insert @import rules into a constructed stylesheet.
+del=.z { left: 2px; } / .b { top: 1px; }
+media=print, screen | true | 1
+replaceSyncBad=@media screen {
+  .r { }
+}
+replaceSyncArg!TypeError:Failed to execute 'replaceSync' on 'CSSStyleSheet': 1 argument required, but only 0 present.
+replaceType=[object Promise] | 1
+styleSheets=2 | false
+mediaRule=2 | @media print {
+  .m { top: 1px; }
+  .n { left: 1px; }
+}
+owner=s |  | true
+replaced=1
+replace=true | 1 | .d { top: 4px; }

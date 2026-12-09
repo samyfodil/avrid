@@ -1,0 +1,22 @@
+<!doctype html><body><select id=s><option value=a>A</option><option value=b name=o2>B</option><option value=c selected>C</option><option>D text</option></select><select id=m multiple><option selected>1</option><option selected>2</option></select><select id=e></select><select id=g><optgroup label=x><option>g1</option><option>g2</option></optgroup><option>g3</option></select><script>
+const t = (s) => { try { const v = (0, eval)(s); return v === null ? 'null' : typeof v === 'object' || typeof v === 'function' ? Object.prototype.toString.call(v).slice(8, -1) + (v && typeof v.length === 'number' && !(v instanceof HTMLSelectElement) ? '(' + v.length + ')' : '') : typeof v + ':' + String(v); } catch (e) { return e.name + ': ' + e.message; } };
+const r = [];
+for (const s of ['s.length', 's[0].value', 's[3].text', 's[9]', 's.item(1).value', 's.namedItem("o2").value', 's.namedItem("nope")', 's.options === s.options', 's.options.length', 's.options[2].value', 's.options.o2.value', 's.value', 's.selectedIndex', 's.selectedOptions.length', 's.selectedOptions[0].value',
+	'm.selectedIndex', 'm.value', 'm.selectedOptions.length', 'm.type', 'e.selectedIndex', 'e.value', 'e.length',
+	's.options.selectedIndex', '(s.options.selectedIndex = 2, s.value)', '(s.selectedIndex = -1, s.value)', 's.selectedOptions.length', '(s.value = "c", s.selectedIndex)', '(s.value = "zzz", s.selectedIndex)',
+	'Object.getOwnPropertyNames(s).join()', 'Object.getOwnPropertyNames(s.options).join()', 'JSON.stringify(Object.getOwnPropertyDescriptor(s, "0"))',
+	'(() => { const l = s.options; s.append(new Option("e", "e")); return l.length; })()', '(s.length = 7, s.length + ":" + s.options[6].value + ":" + s[6].outerHTML)', '(s.length = 3, s.length + ":" + s.innerHTML.length)',
+	'(s[1] = new Option("X", "x"), s[1].value + ":" + s.length)', '(s[5] = new Option("Y", "y"), s.length + ":" + s[5].value + ":" + s[4].outerHTML)', '(s[0] = null, s.length + ":" + s[0].value)',
+	'(s.add(new Option("A", "a"), 0), s[0].value)', '(s.add(new Option("B", "b"), s[2]), s[2].value)', '(s.add(new Option("C", "c2")), s[s.length - 1].value)', '(s.remove(0), s[0].value + ":" + s.length)', '(s.options.remove(0), s.length)',
+	'(s.options.add(new Option("D", "d"), 1), s[1].value)', '(s.options[0] = new Option("Z", "z"), s[0].value)', '(s.options.length = 2, s.length)',
+	'(() => { try { s.add(document.createElement("div")); } catch (e) { return e.name + ": " + e.message; } })()', '(() => { try { s.length = 100001; return s.length; } catch (e) { return e.name; } })()',
+	'g.length', 'g[1].value', 'g.options.length', '[...g.options].map(o => o.index).join()', 'g[2].index', 'g[1].form === null', 'Object.getOwnPropertyNames(g.options).join()',
+	'(() => { const x = document.createElement("select"); x.innerHTML = "<option>1<option selected>2"; return x.value + ":" + x.selectedIndex; })()',
+	'(() => { const x = document.createElement("select"); x.innerHTML = "<option disabled>1<option>2"; return x.value + ":" + x.selectedIndex; })()',
+	'(() => { const x = document.createElement("select"); x.innerHTML = "<option>1<option>2"; x[1].selected = true; x[0].selected = true; return x.selectedIndex + ":" + x[1].selected; })()',
+	'(() => { const x = document.createElement("select"); x.multiple = true; x.innerHTML = "<option>1<option>2"; return x.selectedIndex + ":" + x.value; })()',
+	'(() => { const x = document.createElement("select"); x.size = 3; x.innerHTML = "<option>1<option>2"; return x.selectedIndex + ":" + x.value; })()',
+	'(() => { const x = document.createElement("select"); x.innerHTML = "<option>1<div><option>2</option></div><datalist><option>3</option></datalist><hr><optgroup><option>4</option></optgroup>"; return x.length + ":" + [...x.options].map(o => o.text).join(); })()'])
+	r.push(s + '=' + t(s));
+console.log(r.join(' | '));
+</script>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<title>SVG images</title>
+<style>
+body { margin: 8px; font-family: sans-serif }
+.mark { fill: red; outline: 2px solid blue }
+img { vertical-align: top; margin: 0 6px 6px 0 }
+</style>
+<body>
+<svg width="0" height="0" style="position:absolute"><linearGradient id="g"><stop offset="0" stop-color="lime"/><stop offset="1" stop-color="lime"/></linearGradient></svg>
+<img src="img/logo.svg">
+<img src="img/logo.svg" width="240">
+<img src="img/sheet.svg">
+<br>
+<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 1' style='background:%23eee'%3E%3Ccircle cx='.5' cy='.5' r='.5' fill='purple'/%3E%3C/svg%3E" style="width:200px; height:80px; border:1px solid #999">
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><rect width='100%' height='100%' fill='orange'/></svg>" style="width:60px">
+<img src="img/sheet.svg" style="height:30px">
+<div style="width:150px; border:1px dashed #999"><img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 1'><rect width='3' height='1' fill='steelblue'/><circle cx='1.5' cy='.5' r='.4' fill='gold'/></svg>"></div>
+<div style="display:flex; gap:6px; margin-top:6px">
+<div style="width:120px; height:60px; border:1px solid #999; background:url(img/sheet.svg) no-repeat center / 40px"></div>
+<div style="width:120px; height:60px; border:1px solid #999; background:url(img/sheet.svg) 0 0 / 30px 15px"></div>
+<div style="width:120px; height:60px; border:1px solid #999; background:#ffe url(&quot;data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 1'><circle cx='1' cy='.5' r='.5' fill='crimson'/></svg>&quot;) no-repeat"></div>
+<div style="width:120px; height:60px; border:1px solid #999; padding:5px; background:url(img/logo.svg) no-repeat right bottom / contain; background-origin:content-box"></div>
+</div>

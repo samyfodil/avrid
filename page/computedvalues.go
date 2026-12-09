@@ -1,0 +1,265 @@
+package page
+
+import (
+	"math"
+	"net/url"
+	"strings"
+
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// fontFamily is font-family: Chrome's default family when none is set.
+func (c *computed) fontFamily() string {
+	if c.s.Family == 0 {
+		return `"Times New Roman"`
+	}
+	return string(style.Text(c.n.p.mem, c.s.Family))
+}
+
+// images is a background-image or mask-image layer list.
+func (c *computed) images(top pagemem.Ref) string {
+	if top == 0 {
+		return "none"
+	}
+	var b strings.Builder
+	m := c.n.p.mem
+	for ref := top; ref != 0; {
+		img, stops := style.GetImage(m, ref)
+		if b.Len() > 0 {
+			b.WriteString(", ")
+		}
+		switch img.Kind {
+		case style.ImageURL:
+			b.WriteString(`url("` + cssEscape(c.absURL(string(m.Slice(img.URL, img.URLLen)))) + `")`)
+		case style.ImageLinear, style.ImageRadial:
+			c.gradient(&b, img, stops)
+		}
+		ref = img.Next
+	}
+	return b.String()
+}
+
+// absURL is u resolved against the document's base URL.
+func (c *computed) absURL(u string) string {
+	base, err := url.Parse(c.n.p.BaseURL())
+	if err != nil || base.String() == "" {
+		return u
+	}
+	r, err := url.Parse(strings.TrimSpace(u))
+	if err != nil {
+		return u
+	}
+	return base.ResolveReference(r).String()
+}
+
+// cssEscape escapes s for a CSS string.
+func cssEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\a `).Replace(s)
+}
+
+// gradient writes a gradient as Blink serializes its computed value:
+// what the defaults would give left out.
+func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.Stop) {
+	if img.Repeating != 0 {
+		b.WriteString("repeating-")
+	}
+	var head []string
+	if img.Kind == style.ImageLinear {
+		b.WriteString("linear-gradient(")
+		switch {
+		case img.To != 0 && img.To != style.ToBottom:
+			to := "to"
+			for _, k := range [...]struct {
+				bit  uint8
+				name string
+			}{{style.ToLeft, "left"}, {style.ToRight, "right"}, {style.ToTop, "top"}, {style.ToBottom, "bottom"}} {
+				if img.To&k.bit != 0 {
+					to += " " + k.name
+				}
+			}
+			head = append(head, to)
+		case img.To == 0 && img.Angle != 180:
+			head = append(head, num(img.Angle)+"deg")
+		}
+	} else {
+		b.WriteString("radial-gradient(")
+		var shape []string
+		if img.Ellipse == 0 && img.Extent != style.ExtentExplicit {
+			shape = append(shape, "circle")
+		}
+		switch img.Extent {
+		case style.ExtentFarthestSide:
+			shape = append(shape, "farthest-side")
+		case style.ExtentClosestCorner:
+			shape = append(shape, "closest-corner")
+		case style.ExtentClosestSide:
+			shape = append(shape, "closest-side")
+		case style.ExtentExplicit:
+			for i := range 1 + int(img.Ellipse) {
+				if img.Pct&(1<<i) != 0 {
+					shape = append(shape, num(img.R[i])+"%")
+				} else {
+					shape = append(shape, px(img.R[i]))
+				}
+			}
+		}
+		if img.At != [2]float32{} || img.AtPct != [2]float32{50, 50} {
+			shape = append(shape, "at "+lengthPct(img.At[0], img.AtPct[0], true)+" "+lengthPct(img.At[1], img.AtPct[1], true))
+		}
+		if len(shape) > 0 {
+			head = append(head, strings.Join(shape, " "))
+		}
+	}
+	if img.In != 0 && img.Space != style.SpaceSRGB {
+		in := "in " + [...]string{"srgb", "srgb", "srgb-linear", "oklab", "oklch", "lab", "lch", "hsl", "hwb"}[img.Space]
+		if img.Hue != style.HueShorter {
+			in += " " + [...]string{"shorter", "longer", "increasing", "decreasing"}[img.Hue] + " hue"
+		}
+		head = append(head, in)
+	}
+	if len(head) > 0 {
+		b.WriteString(strings.Join(head, " ") + ", ")
+	}
+	for i, st := range stops {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(c.color(st.Color))
+		if st.Kind != style.StopAuto {
+			b.WriteString(" " + lengthPct(st.Pos, st.Pct, st.Kind&style.StopPct != 0))
+		}
+	}
+	b.WriteByte(')')
+}
+
+// lengthPct is px plus pct percent, as Blink prints a computed
+// <length-percentage>: zero is a percentage if asPct.
+func lengthPct(v, pct float32, asPct bool) string {
+	switch {
+	case pct == 0 && (v != 0 || !asPct):
+		return px(v)
+	case v == 0:
+		return num(pct) + "%"
+	case v < 0:
+		return "calc(" + num(pct) + "% - " + px(-v) + ")"
+	}
+	return "calc(" + num(pct) + "% + " + px(v) + ")"
+}
+
+// tracks is grid-template-columns (a = 0) or -rows: a grid container's
+// track sizes from layout, or the track list as set.
+func (c *computed) tracks(a int) string {
+	p := c.n.p
+	if c.x.Grid && p.list != nil {
+		gs := p.list.Grids.Slice()
+		for i := len(gs) - 1; i >= 0; i-- {
+			g := gs[i]
+			if g.Node != c.n.ref() {
+				continue
+			}
+			if g.N[a] == 0 {
+				return "none"
+			}
+			l := style.GridTracks(p.mem, c.x.GridTemplate[a])
+			var v []string
+			for t := range int(g.N[a]) + 1 {
+				if l.RepN == 0 {
+					v = lineNames(v, &l, t-int(g.Off[a]))
+				}
+				if t < int(g.N[a]) {
+					v = append(v, px(float32(math.Round(float64(*p.list.GridTracks.At(int(g.At[a]) + t))*64)/64)))
+				}
+			}
+			return strings.Join(v, " ")
+		}
+	}
+	l := style.GridTracks(p.mem, c.x.GridTemplate[a])
+	if l.Subgrid {
+		return "subgrid"
+	}
+	if len(l.Tracks) == 0 {
+		return "none"
+	}
+	var v []string
+	for i := 0; i < len(l.Tracks); i++ {
+		if l.RepN == 0 {
+			v = lineNames(v, &l, i)
+		}
+		if l.RepN > 0 && i == l.Rep {
+			var in []string
+			for _, t := range l.Tracks[i : i+l.RepN] {
+				in = append(in, trackSize(t))
+			}
+			kind := "auto-fill"
+			if l.Fit {
+				kind = "auto-fit"
+			}
+			v = append(v, "repeat("+kind+", "+strings.Join(in, " ")+")")
+			i += l.RepN - 1
+			continue
+		}
+		v = append(v, trackSize(l.Tracks[i]))
+	}
+	if l.RepN == 0 {
+		v = lineNames(v, &l, len(l.Tracks))
+	}
+	return strings.Join(v, " ")
+}
+
+// lineNames appends to v the names of line i of track list l, in
+// brackets, if it has any.
+func lineNames(v []string, l *style.GridList, i int) []string {
+	var names []string
+	for _, nm := range l.Names {
+		if int(nm.Line) == i {
+			names = append(names, string(l.Name(nm)))
+		}
+	}
+	if len(names) == 0 {
+		return v
+	}
+	return append(v, "["+strings.Join(names, " ")+"]")
+}
+
+// autoTracks is grid-auto-columns or -rows.
+func (c *computed) autoTracks(a int) string {
+	l := style.GridTracks(c.n.p.mem, c.x.GridAuto[a])
+	if len(l.Tracks) == 0 {
+		return "auto"
+	}
+	v := make([]string, len(l.Tracks))
+	for i, t := range l.Tracks {
+		v[i] = trackSize(t)
+	}
+	return strings.Join(v, " ")
+}
+
+// trackSize is a track's sizing function as set.
+func trackSize(t style.GridTrack) string {
+	one := func(k style.TrackKind, px, pct float32) string {
+		switch k {
+		case style.TrackAuto:
+			return "auto"
+		case style.TrackMinContent:
+			return "min-content"
+		case style.TrackMaxContent:
+			return "max-content"
+		case style.TrackFr:
+			return num(px) + "fr"
+		case style.TrackFit:
+			return "fit-content(" + lengthPct(px, pct, true) + ")"
+		}
+		return lengthPct(px, pct, false)
+	}
+	mx := one(t.MaxKind, t.MaxPx, t.MaxPct)
+	switch {
+	case t.MaxKind == style.TrackFit, t.MaxKind == style.TrackFr && t.MinKind == style.TrackAuto:
+		return mx
+	}
+	mn := one(t.MinKind, t.MinPx, t.MinPct)
+	if mn == mx {
+		return mn
+	}
+	return "minmax(" + mn + ", " + mx + ")"
+}

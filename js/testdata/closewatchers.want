@@ -1,0 +1,14 @@
+A no activation: -
+B after click: p
+C click, esc on nothing: p
+D1 canceled esc keeps: p
+D2 after canceled esc: p
+E1 manual esc: m
+E2 after manual esc: p,m
+F1 nonmodal esc: d
+F2 after nonmodal esc: p
+G two clicks: p
+H disabled first: d
+I modal none then p: d
+J enabled later: d
+J2: -

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<title>Transforms</title>
+<style>
+body { font: 12px sans-serif; margin: 12px }
+.stage { position: relative; height: 120px; margin-bottom: 12px; background: #f2f2f2; border: 1px solid #999 }
+.b { width: 80px; height: 40px; background: #6a9; color: #fff }
+</style>
+<body>
+<div class="stage">
+<div class="b" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%)">centered</div>
+<div class="b" style="transform: translateX(20px) translateY(6px); background: #c63">x 20, y 6</div>
+<div class="b" style="translate: 120px -40px; background: #36c">translate</div>
+<div class="b" style="position: absolute; right: 0; bottom: 0; transform: translate(-10%, -10%) translate3d(-4px, 0, 0); background: #939">percent</div>
+</div>
+<div class="stage">
+<div style="width: 200px; height: 80px; background: #fd9; transform: translate(40px, 20px)">
+moved with its content
+<div style="position: absolute; left: 100px; top: 30px; width: 60px; height: 30px; background: #c33">abs child</div>
+</div>
+<div style="position: absolute; left: 260px; top: 10px; width: 120px; height: 60px; background: #9cf; z-index: 1"></div>
+<div style="position: relative; left: 230px; top: -60px; width: 120px; height: 60px; background: rgba(255,153,0,.8); transform: translateY(30px)"></div>
+</div>
+<div class="stage" style="height: 170px; overflow: hidden">
+<div class="b" style="position: absolute; left: 20px; top: 30px; transform: rotate(30deg); border: 3px solid #036">rotated</div>
+<div class="b" style="position: absolute; left: 140px; top: 20px; transform-origin: 0 0; transform: scale(1.5, .75) skewX(-20deg)">scaled</div>
+<div style="position: absolute; left: 260px; top: 30px; width: 70px; height: 70px; background: orange; transform: rotate(45deg); opacity: .6">
+<div style="width: 30px; height: 30px; background: purple; transform: rotate(-45deg) translate(8px, 8px)"></div>
+</div>
+<div style="position: absolute; left: 380px; top: 20px; width: 110px; height: 70px; border-radius: 16px; overflow: hidden; background: #9c3; rotate: -12deg; box-shadow: 3px 3px 5px #000">
+<div style="height: 18px; background: navy"></div>rounded clip
+</div>
+<div style="position: absolute; left: 20px; top: 120px; width: 90px; height: 30px; background: linear-gradient(90deg, red, blue); transform: matrix(1, .2, -.3, 1, 10, 0)"></div>
+<div style="position: absolute; left: 520px; top: 110px; width: 160px; height: 40px; background: #c33; transform: rotate(-20deg)">cut by the stage</div>
+<div style="position: absolute; left: 200px; top: 120px; width: 60px; height: 30px; background: #36c; transform: scale(0)"></div>
+</div>
+<div style="width: 300px; text-align: center; background: #eee; position: relative">
+<div style="height: 20px; background: #ccc"></div>
+<div style="float: left; width: 60px; height: 30px; background: #6c6"></div>
+<div style="display: inline; position: absolute; width: 40px; height: 30px; background: #36c; transform: translateX(-50%)"></div>
+</div>
+<div style="margin: 16px; width: 200px; height: 60px; background: #eee; transform: rotate(-4deg)">fixed inside a transform
+<div style="position: fixed; right: 8px; bottom: 8px; width: 40px; height: 20px; background: #c33"></div></div>
+<div style="margin: 16px; width: 200px; height: 60px; background: #eee; filter: invert(1)">and a filter
+<div style="position: fixed; left: 8px; top: 8px; width: 40px; height: 20px; background: #c33"></div></div>
+</body>

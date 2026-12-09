@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>avrid &mdash; MVP</title>
+<style>body { font-family: serif }</style>
+<script>console.log("ignored")</script>
+</head>
+<body>
+<h1>avrid renders HTML</h1>
+<p>This page was parsed, styled, laid out and painted by a <b>pure Go</b> renderer.
+Every node, style record, display command and pixel lives in the page's own
+<i>linear memory</i>, and the hot loops run in <code>hand-written assembly</code>
+for amd64 and arm64. Long paragraphs wrap at the viewport width; white space
+collapses       like     it does in a browser &amp; entities such as &lt;tags&gt;,
+&copy;, &#8364; and &#x2192; decode.</p>
+
+<h2>Inline formatting</h2>
+<p>Text can be <strong>bold</strong>, <em>italic</em>, <b><i>both</i></b>,
+<u>underlined</u>, <s>struck</s>, <mark>marked</mark>, <small>small</small>,
+or a <a href="#">link</a>. Line one<br>line two after a break.</p>
+
+<h3>Lists</h3>
+<ul>
+  <li>First item
+  <li>Second item with a nested list
+    <ol>
+      <li>one</li>
+      <li>two</li>
+      <li>three</li>
+    </ol>
+  <li>Third item
+</ul>
+
+<blockquote>A blockquote is indented on the left, and its text wraps inside the
+narrower box just like any other block.</blockquote>
+
+<hr>
+
+<pre>
+func main() {
+    fmt.Println("pre keeps   spaces")
+}
+</pre>
+
+<div style="background: #eef4ff; padding-left: 12px">
+  <p style="color: #b00020; font-size: 20px">Inline styles: color and size.</p>
+  <p style="text-align: center">Centered text in a tinted block.</p>
+  <p style="text-align: right; font-style: italic">Right aligned.</p>
+</div>
+
+<h4>Heading 4</h4>
+<h5>Heading 5</h5>
+<h6>Heading 6</h6>
+</body>
+</html>

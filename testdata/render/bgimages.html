@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<title>Background images</title>
+<link rel="stylesheet" href="css/bg.css">
+<style>
+body { font: 12px sans-serif }
+.row { display: flow-root; margin-bottom: 8px }
+.b { float: left; width: 110px; height: 70px; margin-right: 8px; border: 1px solid #999 }
+</style>
+<body>
+<div class="row">
+<div class="b" style="background: url(img/alpha.png)">repeat</div>
+<div class="b" style="background: url('img/alpha.png') no-repeat 10px 20px #ffd">no-repeat at 10 20</div>
+<div class="b" style="background: url(img/photo.jpg) repeat-x center bottom #eef">repeat-x bottom</div>
+<div class="b" style="background: url(img/photo.jpg) no-repeat center / contain #222">contain</div>
+<div class="b sheet">cover from a sheet</div>
+</div>
+<div class="row">
+<div class="b" style="background: url(img/photo.jpg) 0 0 / 20px auto">20px auto</div>
+<div class="b" style="background-image: url(img/alpha.png); background-size: 50% 50%; background-color: #cfc">50% 50%</div>
+<div class="b" style="background: url(img/photo.jpg) right 8px top 8px / 40px no-repeat #fee">right 8 top 8</div>
+<div class="b" style="border-radius: 24px; background: url(img/photo.jpg) center / cover">rounded</div>
+<div class="b" style="background: url(img/alpha.png) no-repeat center, linear-gradient(#9cf, #fff)">over gradient</div>
+</div>
+<div class="row">
+<div class="b" style="border: 8px dashed rgba(0,0,0,.5); background: url(img/alpha.png) #fd8">under border</div>
+<div class="b" style="border: 8px dashed rgba(0,0,0,.5); background: url(img/alpha.png) padding-box #fd8">padding-box</div>
+<div class="b" style="background: url(img/missing.png) #ddd">missing</div>
+</div>
+</body>

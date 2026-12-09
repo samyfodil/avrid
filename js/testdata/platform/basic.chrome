@@ -1,0 +1,68 @@
+url1 ["http://example.com/b?x=1%202#f%20g","example.com","/b","?x=1%202","#f%20g","http://example.com"]
+url2 https://foo/bar
+url3 ["https://x.y/?b=2&c=d+e","b,2;c,d e"]
+url4 http://z.w:8080/p#h
+url5 THROW TypeError Failed to construct 'URL': Invalid URL
+url6 [true,false,true,"null"]
+url7 ["+x=%25zz&a=1&a=0&b=2",4,true,["1","0"]]
+url8 https://xn--mnchen-3ya.de/%C3%A4?%C3%B6#%C3%BC
+url9 ["[::ffff:102:304]","127.0.0.1"]
+url10 [object URL]"a:b"
+enc1 [97,195,169,240,159,152,128,239,191,189]
+enc2 ["","€A"]
+enc3 a�A��
+enc4 THROW TypeError Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.
+enc5 ["windows-1252","a😀","€Ÿ"]
+enc6 THROW RangeError Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.
+enc7 [{"read":2,"written":3},[104,195,169,0,0]]
+enc8 héllo
+blob1 [5,"text/plain","bcd","de"]
+blob2 ["n.txt",5,"a/b",true,"[object File]"]
+blob3 [97,10,98,10,99]
+rs1 [{"done":false,"value":1},{"done":false,"value":2},{"done":true}]
+rs2 [0,1,2]
+rs3 [[1,2,3],[1,2,3]]
+rs4 ["A","B"]
+rs5 [[1,2,3],false,[4,5],[],true]
+rs6 boom
+rs7 [true,"TypeError"]
+ws1 [2,1,0,"w1","w2","close"]
+ws2 ["bad","bad"]
+ts1 [{"done":false,"value":"x"},{"done":true}]
+rsfrom undefined
+qs [1,7]
+hd1 [[["a","2"],["b","1, 3"],["set-cookie","x"],["set-cookie","y"]],"1, 3",["x","y"]]
+hd2 THROW TypeError Failed to construct 'Headers': Invalid name
+res1 [201,true,"Yo","text/plain;charset=UTF-8",false,"hi",true,"default"]
+res2 ["application/json",{"a":1}]
+res3 [[1,2],[1,2]]
+res4 THROW RangeError Failed to construct 'Response': The status provided (99) is outside the range [200, 599].
+res5 THROW TypeError Failed to execute 'text' on 'Response': body stream already read
+res6 [true,["a=1","f=n.bin:t/x:2"]]
+res7 [true,"st"]
+res8 ["error",0,"https://a.b/"]
+fd1 ["y","blob",false,["a","b"]]
+dg ["a9993e364706816aba3e25717850c26c9cd0d89d","cf83e1357eefb8bd"]
+hmac ["2d93cbc1be167bcb1637a4a23cbff01a7878f0c50ee833954ea5221bb1b8c628",true,{"name":"HMAC","hash":{"name":"SHA-256"},"length":24},["sign","verify"],{"alg":"HS256","ext":true,"k":"a2V5","key_ops":["sign","verify"],"kty":"oct"}]
+aes ["010101010101010101010101010101010101010101","hello","OperationError:"]
+cbc b0870d8fa44b83f7432b311eef042271
+ctr 6af290559d5f1c24708e337e52a68f2c56f3939df9d7105976f9d978835ff56fba0579f2a0d7c140
+kw ["17f5196bcb16bfa8870b2e54fb934b8a86bc8b8acfde2fe3","04040404040404040404040404040404"]
+pbkdf2 0a38253555ce37f5c72a6b703f996814
+hkdf [{"name":"HMAC","hash":{"name":"SHA-1"},"length":64},"225dd3ae2ab4fa55"]
+ecdsa [64,true,"private",["verify"],["crv","ext","key_ops","kty","x","y"],65,91]
+ecdh [48,true]
+rsa [128,true,1024,[1,0,1],"PS256"]
+oaep x
+ed [64,true,{"name":"Ed25519"}]
+x25519 [32,32]
+cerr ["NotSupportedError:Failed to execute 'digest' on 'SubtleCrypto': Algorithm: Unrecognized name","DataError:AES key data must be 128 or 256 bits","SyntaxError:Cannot create a key using the specified key usages."]
+ckey ["[object SubtleCrypto]","function","[object SubtleCrypto]"]
+wasm1 [[{"name":"mem","kind":"memory"},{"name":"g","kind":"global"},{"name":"add","kind":"function"},{"name":"big","kind":"function"},{"name":"trap","kind":"function"},{"name":"grow","kind":"function"}],[{"module":"m","name":"f","kind":"function"}],50,"42n",7,65536,2,"1"]
+wasm2 [true,"unreachable"]
+wasm3 inner
+wasm4 [1,0,131072,2]
+wasm5 [true,false,"CompileError"]
+wasm6 ["TypeError","WebAssembly.Instance(): Import #0 \"m\": module is not an object or function"]
+wasm7 [65536,1,131072,"6n","[object WebAssembly]",2]
+wasm8 THROW LinkError WebAssembly.instantiate(): Import #0 "m" "f": imported function does not match the expected type

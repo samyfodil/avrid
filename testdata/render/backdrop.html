@@ -1,0 +1,37 @@
+<!doctype html>
+<title>backdrop-filter</title>
+<style>
+body{margin:0;font:bold 20px sans-serif}
+.bg{position:absolute;left:0;top:0;width:640px;height:340px;background:repeating-linear-gradient(45deg,#c33 0 20px,#fff 20px 40px,#36c 40px 60px)}
+.g{position:absolute;width:200px;height:120px;border:2px solid rgba(0,0,0,.3)}
+.a{left:20px;top:20px;backdrop-filter:blur(6px);border-radius:16px;background:rgba(255,255,255,.2)}
+.b{left:260px;top:20px;backdrop-filter:grayscale(1) brightness(1.2)}
+.c{left:20px;top:180px;backdrop-filter:blur(3px) invert(1);opacity:.6}
+.d{left:260px;top:180px;backdrop-filter:sepia(1);border-radius:50%}
+.e{left:500px;top:100px;width:120px;backdrop-filter:blur(10px)}
+.s{background:repeating-linear-gradient(90deg,#c33 0 15px,#fff 15px 30px,#36c 30px 45px)}
+.clip{position:absolute;left:10px;top:360px;width:200px;height:150px;overflow:hidden}
+.clip .s{height:400px}
+.k{position:absolute;left:100px;top:60px;width:200px;height:80px;backdrop-filter:blur(4px)}
+.f{position:absolute;left:240px;top:360px;width:180px;height:150px;filter:hue-rotate(90deg)}
+.f .s{height:150px}
+.f .in{position:absolute;left:30px;top:30px;width:100px;height:80px;backdrop-filter:blur(5px) grayscale(1)}
+.rel{position:absolute;left:440px;top:360px;width:180px;height:150px}
+.rel .s{height:150px}
+.op{position:absolute;left:10px;top:530px;width:300px;height:80px;opacity:.5;background:#c33}
+.op div{height:40px;backdrop-filter:invert(1)}
+.nest{position:absolute;left:330px;top:530px;width:300px;height:80px;backdrop-filter:invert(1)}
+.nest div{height:40px;backdrop-filter:invert(1)}
+.rel p{position:relative;left:20px;top:-120px;margin:0;width:120px;height:60px;backdrop-filter:invert(1) blur(1px)}
+</style>
+<div class="bg"></div>
+<div class="g a">Glass</div>
+<div class="g b">Gray</div>
+<div class="g c">Faded</div>
+<div class="g d">Sepia</div>
+<div class="g e"></div>
+<div class="clip"><div class="s"></div><div class="k"></div></div>
+<div class="f"><div class="s"></div><div class="in">X</div></div>
+<div class="op"><div></div></div>
+<div class="nest"><div></div></div>
+<div class="rel"><div class="s"></div><p>Rel</p></div>

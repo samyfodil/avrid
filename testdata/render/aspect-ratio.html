@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<title>Aspect ratios and object-fit</title>
+<base href="img/">
+<style>
+body { font: 14px sans-serif; width: 560px; }
+.b { background: #8ac; margin: 4px; }
+img { background: #fd8; margin: 4px; vertical-align: top; }
+</style>
+<div class="b" style="width: 120px; aspect-ratio: 2/1"></div>
+<div class="b" style="width: 120px; aspect-ratio: 4/1">Content taller than the ratio grows the box.</div>
+<div class="b" style="display: inline-block; height: 40px; aspect-ratio: 3/1"></div>
+<div style="display: flex; height: 50px; margin: 4px">
+  <div class="b" style="aspect-ratio: 1/1"></div>
+  <div class="b" style="aspect-ratio: 2/1"></div>
+</div>
+<img src="photo.jpg" style="width: 120px; aspect-ratio: 1/1">
+<img src="photo.jpg" style="width: 120px; height: 80px; object-fit: contain">
+<img src="photo.jpg" style="width: 120px; height: 80px; object-fit: cover; object-position: left top">
+<img src="photo.jpg" style="width: 120px; height: 80px; object-fit: none; border-radius: 12px">
+<img src="alpha.png" style="width: 120px; height: 80px; object-fit: scale-down; object-position: right 4px bottom 4px">
+<canvas width="60" height="30" style="background: #8ac; margin: 4px"></canvas>
+<canvas width="60" height="30" style="background: #8ac; margin: 4px; width: 90px"></canvas>
+<canvas width="60" height="30" style="background: #8ac; margin: 4px; height: 20px; aspect-ratio: 1/1"></canvas>
+<div style="display: flex; flex-flow: column wrap; width: 120px; aspect-ratio: 2/1; margin: 4px">
+  <div style="background: #c8a; width: 50px; height: 60px"></div>
+  <div style="background: #8ca; width: 50px; height: 60px"></div>
+</div>
+<div style="display: inline-flex; flex-direction: column; height: 60px; margin: 4px">
+  <div style="background: #c8a; aspect-ratio: 2/1; min-height: 0; height: 20px; flex: 1"></div>
+</div>
+<div style="margin: 4px">
+<canvas width="60" height="30" style="background: #a6c; vertical-align: top; max-width: 40px"></canvas>
+<canvas width="60" height="30" style="background: #6ac; vertical-align: top; min-height: 60px"></canvas>
+<canvas width="60" height="30" style="background: #ca6; vertical-align: top; width: 100px; max-width: 50px"></canvas>
+<canvas width="60" height="30" style="background: #6ca; vertical-align: top; height: 10px; min-height: 20px"></canvas>
+<canvas width="60" height="30" style="background: #c66; vertical-align: top; max-width: 30px; max-height: 10px"></canvas>
+<canvas width="60" height="30" style="background: #66c; vertical-align: top; min-width: 100px; max-height: 20px"></canvas>
+</div>
+<div style="display: flex; margin: 4px">
+  <div style="background: #a6c; min-height: 30px; aspect-ratio: 2/1; min-width: 0"></div>
+  <div style="background: #6ac; max-height: 20px; aspect-ratio: 2/1"><div style="width: 150px"></div></div>
+  <div style="display: flex; flex-direction: column; height: 1px">
+    <div style="background: #ca6; max-width: 20px; width: 80px; aspect-ratio: 1/4"><div style="height: 300px"></div></div>
+  </div>
+</div>
+<div style="display: inline-flex; flex-flow: column wrap; height: 100px; margin: 4px">
+  <canvas width="20" height="50" style="background: #6ca; min-height: 0; height: 50px; flex: 1"></canvas>
+</div>
+<div style="display: inline-flex; flex-direction: column; align-items: start; height: 60px; margin: 4px">
+  <canvas width="60" height="30" style="background: #c66; min-height: 0; flex: 1; max-width: 50px"></canvas>
+</div>
+<div style="height: 60px"></div>

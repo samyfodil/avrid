@@ -1,0 +1,118 @@
+MediaKeySystemAccess function 0 |  | keySystem,createMediaKeys,getConfiguration,constructor
+MediaKeys function 0 |  | createSession,setServerCertificate,constructor,getStatusForPolicy
+MediaKeySession function 0 | EventTarget | sessionId,expiration,closed,keyStatuses,onkeystatuseschange,onmessage,close,generateRequest,load,remove,update,constructor
+MediaKeyStatusMap function 0 |  | size,get,has,entries,forEach,keys,values,constructor
+MediaKeyMessageEvent function 2 | Event | messageType,message,constructor
+MediaEncryptedEvent function 1 | Event | initDataType,initData,constructor
+MediaDevices function 0 | EventTarget | ondevicechange,enumerateDevices,getSupportedConstraints,getUserMedia,getDisplayMedia,setCaptureHandleConfig,constructor
+MediaStream function 0 | EventTarget | id,active,onaddtrack,onremovetrack,onactive,oninactive,addTrack,clone,getAudioTracks,getTrackById,getTracks,getVideoTracks,removeTrack,constructor
+MediaStreamTrack function 0 | EventTarget | kind,id,label,enabled,muted,onmute,onunmute,readyState,onended,stats,contentHint,applyConstraints,clone,getCapabilities,getConstraints,getSettings,stop,oncapturehandlechange,getCaptureHandle,constructor
+MediaDeviceInfo function 0 |  | deviceId,kind,label,groupId,toJSON,constructor
+InputDeviceInfo function 0 | MediaDeviceInfo | getCapabilities,constructor
+MediaStreamTrackEvent function 2 | Event | track,constructor
+MediaStreamEvent function 1 | Event | stream,constructor
+BlobEvent function 2 | Event | data,timecode,constructor
+OverconstrainedError function 1 | DOMException | constraint,constructor
+media el mediaKeys:true,setMediaKeys:true,onencrypted:true,onwaitingforkey:true,srcObject:true,setSinkId:true,sinkId:true
+clearkey empty threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey keyids threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey cenc threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey webm threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey bogusinit threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey bogusvideo threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey persistent threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey temp threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey plicense threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey distinct threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey label threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+clearkey two threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+system com.widevine.alpha threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+system org.w3.clearkey.x threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+system ORG.W3.CLEARKEY threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+system org.w3 threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+system x threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+no args threw TypeError: Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': 2 arguments required, but only 0 present.
+one arg threw TypeError: Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': 2 arguments required, but only 1 present.
+not seq threw TypeError: Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': The provided value cannot be converted to a sequence.
+bad requirement threw TypeError: Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': Failed to read the 'distinctiveIdentifier' property from 'MediaKeySystemConfiguration': The provided value 'x' is not a valid enum value of type MediaKeysRequirement.
+bad cap threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+flow threw NotSupportedError: Unsupported keySystem or supportedConfigurations.
+empty system and list threw TypeError: Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': The keySystem parameter is empty.
+shells MediaKeys:Cannot read properties of undefined (reading 'call') MediaKeySession:Illegal invocation MediaKeyStatusMap:Illegal invocation MediaStreamTrack:Illegal invocation MediaDeviceInfo:Illegal invocation
+shell promise threw TypeError: Failed to execute 'setServerCertificate' on 'MediaKeys': Illegal invocation
+status iterator true 2 0
+gum video threw NotFoundError: Requested device not found
+gum video constraints threw NotFoundError: Requested device not found
+legacy video error NotFoundError: Requested device not found
+legacy not function threw TypeError: Failed to execute 'getUserMedia' on 'Navigator': parameter 2 is not of type 'Function'.
+constraints {"aspectRatio":true,"autoGainControl":true,"brightness":true,"channelCount":true,"colorTemperature":true,"contrast":true,"deviceId":true,"displaySurface":true,"echoCancellation":true,"exposureCompensation":true,"exposureMode":true,"exposureTime":true,"facingMode":true,"focusDistance":true,"focusMode":true,"frameRate":true,"groupId":true,"height":true,"iso":true,"latency":true,"noiseSuppression":true,"pan":true,"pointsOfInterest":true,"resizeMode":true,"restrictOwnAudio":true,"sampleRate":true,"sampleSize":true,"saturation":true,"sharpness":true,"suppressLocalAudioPlayback":true,"tilt":true,"torch":true,"voiceIsolation":true,"whiteBalanceMode":true,"width":true,"zoom":true} false
+md proto ondevicechange,enumerateDevices,getSupportedConstraints,getUserMedia,getDisplayMedia,setCaptureHandleConfig,constructor true
+stream proto id,active,onaddtrack,onremovetrack,onactive,oninactive,addTrack,clone,getAudioTracks,getTrackById,getTracks,getVideoTracks,removeTrack,constructor
+media proto error src currentSrc crossOrigin networkState preload buffered readyState seeking currentTime duration paused defaultPlaybackRate playbackRate played seekable ended autoplay loop preservesPitch controls controlsList volume muted defaultMuted webkitAudioDecodedByteCount webkitVideoDecodedByteCount onencrypted onwaitingforkey srcObject NETWORK_EMPTY NETWORK_IDLE NETWORK_LOADING NETWORK_NO_SOURCE HAVE_NOTHING HAVE_METADATA HAVE_CURRENT_DATA HAVE_FUTURE_DATA HAVE_ENOUGH_DATA canPlayType load pause play sinkId disableRemotePlayback setSinkId constructor mediaKeys setMediaKeys
+navigator constructor clipboard mediaDevices deviceMemory userAgentData mediaCapabilities mediaSession permissions gpu getUserMedia requestMediaKeySystemAccess webkitGetUserMedia
+lengths 0 0 0 0 0 1 2
+srcObject obj threw TypeError: Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type '(MediaSourceHandle or MediaStream)'.
+srcObject undefined null
+srcObject stream true
+srcObject blob threw TypeError: Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type '(MediaSourceHandle or MediaStream)'.
+preservesPitch true,false,0,0
+legacy no args threw TypeError: Failed to execute 'getUserMedia' on 'Navigator': 3 arguments required, but only 0 present.
+legacy one threw TypeError: Failed to execute 'getUserMedia' on 'Navigator': 3 arguments required, but only 1 present.
+legacy two threw TypeError: Failed to execute 'getUserMedia' on 'Navigator': 3 arguments required, but only 2 present.
+legacy empty threw TypeError: Failed to execute 'getUserMedia' on 'Navigator': At least one of audio and video must be requested
+legacy same false 3 webkitGetUserMedia
+el null  null 1 1
+setMediaKeys null undefined
+setMediaKeys obj threw TypeError: Failed to execute 'setMediaKeys' on 'HTMLMediaElement': parameter 1 is not of type 'MediaKeys'.
+setMediaKeys none threw TypeError: Failed to execute 'setMediaKeys' on 'HTMLMediaElement': 1 argument required, but only 0 present.
+setSinkId empty undefined
+setSinkId bogus threw NotFoundError: Requested device not found
+setSinkId none threw TypeError: Failed to execute 'setSinkId' on 'HTMLMediaElement': 1 argument required, but only 0 present.
+sinkId after 
+kme no args threw TypeError: Failed to construct 'MediaKeyMessageEvent': 2 arguments required, but only 0 present.
+kme one threw TypeError: Failed to construct 'MediaKeyMessageEvent': 2 arguments required, but only 1 present.
+kme empty threw TypeError: Failed to construct 'MediaKeyMessageEvent': Failed to read the 'message' property from 'MediaKeyMessageEventInit': Required member is undefined.
+kme no type threw TypeError: Failed to construct 'MediaKeyMessageEvent': Failed to read the 'messageType' property from 'MediaKeyMessageEventInit': Required member is undefined.
+kme bad type threw TypeError: Failed to construct 'MediaKeyMessageEvent': Failed to read the 'messageType' property from 'MediaKeyMessageEventInit': The provided value 'x' is not a valid enum value of type MediaKeyMessageType.
+kme bad message threw TypeError: Failed to construct 'MediaKeyMessageEvent': Failed to read the 'message' property from 'MediaKeyMessageEventInit': Failed to convert value to 'ArrayBuffer'.
+kme view threw TypeError: Failed to construct 'MediaKeyMessageEvent': Failed to read the 'message' property from 'MediaKeyMessageEventInit': Failed to convert value to 'ArrayBuffer'.
+kme ok message,license-renewal,true,3,true,[object MediaKeyMessageEvent]
+kme types license-request,license-renewal,license-release,individualization-request
+enc none ,,[object MediaEncryptedEvent]
+enc no args threw TypeError: Failed to construct 'MediaEncryptedEvent': 1 argument required, but only 0 present.
+enc init 5,true,true
+enc bad data threw TypeError: Failed to construct 'MediaEncryptedEvent': Failed to read the 'initData' property from 'MediaEncryptedEventInit': Failed to convert value to 'ArrayBuffer'.
+enc null data null
+stream [object MediaStream] true false 0 0 null null null
+stream copies true true true
+stream bad threw TypeError: Failed to construct 'MediaStream': Overload resolution failed.
+stream bad seq threw TypeError: Failed to construct 'MediaStream': Failed to convert value to 'MediaStreamTrack'.
+stream null threw TypeError: Failed to construct 'MediaStream': Overload resolution failed.
+addTrack threw TypeError: Failed to execute 'addTrack' on 'MediaStream': 1 argument required, but only 0 present.
+addTrack bad threw TypeError: Failed to execute 'addTrack' on 'MediaStream': parameter 1 is not of type 'MediaStreamTrack'.
+removeTrack bad threw TypeError: Failed to execute 'removeTrack' on 'MediaStream': parameter 1 is not of type 'MediaStreamTrack'.
+getTrackById none threw TypeError: Failed to execute 'getTrackById' on 'MediaStream': 1 argument required, but only 0 present.
+new track threw TypeError: Failed to construct 'MediaStreamTrack': Illegal constructor
+new device info threw TypeError: Failed to construct 'MediaDeviceInfo': Illegal constructor
+new devices threw TypeError: Failed to construct 'MediaDevices': Illegal constructor
+tev no args threw TypeError: Failed to construct 'MediaStreamTrackEvent': 2 arguments required, but only 0 present.
+tev one threw TypeError: Failed to construct 'MediaStreamTrackEvent': 2 arguments required, but only 1 present.
+tev empty threw TypeError: Failed to construct 'MediaStreamTrackEvent': Failed to read the 'track' property from 'MediaStreamTrackEventInit': Required member is undefined.
+tev bad threw TypeError: Failed to construct 'MediaStreamTrackEvent': Failed to read the 'track' property from 'MediaStreamTrackEventInit': Failed to convert value to 'MediaStreamTrack'.
+sev ,[object MediaStreamEvent]
+sev stream true
+sev bad threw TypeError: Failed to construct 'MediaStreamEvent': Failed to read the 'stream' property from 'MediaStreamEventInit': Failed to convert value to 'MediaStream'.
+oce OverconstrainedError,too wide,width,0,true,OverconstrainedError: too wide
+oce one OverconstrainedError||width
+oce none threw TypeError: Failed to construct 'OverconstrainedError': 1 argument required, but only 0 present.
+devices same true [object MediaDevices] null
+capture handle undefined
+capture handle empty undefined
+capture handle origins threw NotSupportedError: Failed to execute 'setCaptureHandleConfig' on 'MediaDevices': Invalid origin encountered.
+capture handle long threw TypeError: Failed to execute 'setCaptureHandleConfig' on 'MediaDevices': Handle length exceeds 1024 16-bit characters.
+capture handle star threw NotSupportedError: Failed to execute 'setCaptureHandleConfig' on 'MediaDevices': Wildcard only valid in isolation.
+capture handle ok undefined
+gum audio 5 threw ReferenceError: race is not defined
+gum bad constraint threw ReferenceError: race is not defined
+gum not object threw ReferenceError: race is not defined
+worker undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined

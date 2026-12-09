@@ -1,0 +1,71 @@
+<!doctype html>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+// on adds two listeners for type at t: the first logs whether the event is
+// trusted and queues a microtask, the second logs, so that where the
+// microtask lands shows whether it ran between them.
+function on(t, type, label) {
+  t.addEventListener(type, e => {
+    log.push(label + ' ' + type + ' ' + e.isTrusted);
+    Promise.resolve().then(() => log.push(label + ' ' + type + ' micro'));
+  });
+  t.addEventListener(type, () => log.push(label + ' ' + type + ' 2'));
+}
+const steps = [];
+const step = (name, fn) => steps.push([name, fn]);
+step('xhr', () => {
+  const x = new XMLHttpRequest();
+  for (const t of ['readystatechange', 'loadstart', 'load', 'loadend']) on(x, t, 'xhr');
+  x.open('GET', 'xhrdata.txt');
+  x.send();
+  log.push('sent');
+});
+step('xhr abort', () => {
+  const x = new XMLHttpRequest();
+  x.open('GET', 'xhrdata.txt');
+  x.send();
+  for (const t of ['readystatechange', 'abort', 'loadend']) on(x, t, 'xabort');
+  x.abort();
+  log.push('aborted');
+});
+step('reader', () => {
+  const r = new FileReader();
+  for (const t of ['loadstart', 'load', 'loadend']) on(r, t, 'reader');
+  r.readAsText(new Blob(['abc']));
+});
+step('hash', () => { on(window, 'hashchange', 'hash'); location.hash = '#x'; });
+step('popstate', () => { on(window, 'popstate', 'pop'); history.pushState(null, '', '#y'); history.back(); });
+step('postMessage', () => { on(window, 'message', 'pm'); postMessage('a', '*'); });
+step('port', () => {
+  const c = new MessageChannel();
+  on(c.port1, 'message', 'port');
+  c.port1.start();
+  c.port2.postMessage(1);
+  c.port2.postMessage(2);
+});
+step('broadcast', () => { const a = new BroadcastChannel('q'), b = new BroadcastChannel('q'); on(b, 'message', 'bc'); a.postMessage(1); });
+step('image', () => { const i = new Image(); on(i, 'load', 'img'); i.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='; });
+step('timeout signal', () => { on(AbortSignal.timeout(5), 'abort', 'tsig'); });
+step('abort', () => { const c = new AbortController(); on(c.signal, 'abort', 'sig'); c.abort(); log.push('after abort'); });
+step('rejection', () => {
+  on(window, 'unhandledrejection', 'rej');
+  window.addEventListener('unhandledrejection', e => e.preventDefault());
+  Promise.reject(1);
+});
+step('script', () => {
+  const s = document.createElement('script');
+  on(s, 'load', 'script');
+  s.src = 'data:text/javascript,1';
+  document.head.append(s);
+});
+let i = 0;
+function next() {
+  if (i >= steps.length) return;
+  const [name, fn] = steps[i++];
+  log.push('-- ' + name);
+  fn();
+  setTimeout(next, 150);
+}
+setTimeout(next, 50);
+</script>

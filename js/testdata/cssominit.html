@@ -1,0 +1,15 @@
+<!doctype html><script>
+var out = [];
+function t(name, f) { try { out.push(name + '=' + f()); } catch (e) { out.push(name + '!' + e.name + ':' + e.message); } }
+t('badbase', () => new CSSStyleSheet({ baseURL: 'http://[' }).cssRules.length);
+t('relbase', () => new CSSStyleSheet({ baseURL: 'sub/' }).href);
+t('num', () => new CSSStyleSheet(5).cssRules.length);
+t('str', () => new CSSStyleSheet('x').cssRules.length);
+t('null', () => new CSSStyleSheet(null).media.length);
+t('mlist', () => { const a = new CSSStyleSheet({ media: 'print' }); const b = new CSSStyleSheet({ media: a.media }); a.media.appendMedium('screen'); return [b.media.mediaText, a.media.mediaText, b.media === a.media].join(' | '); });
+t('dis', () => new CSSStyleSheet({ disabled: 1 }).disabled);
+t('order', () => { const log = []; new CSSStyleSheet({ get media() { log.push('media'); return ''; }, get disabled() { log.push('disabled'); return false; }, get baseURL() { log.push('baseURL'); return undefined; } }); return log.join(); });
+t('mediaset', () => { const a = new CSSStyleSheet(); a.media.mediaText = 'tv'; a.media.appendMedium('print'); return a.media.mediaText; });
+t('emptytitle', () => [new CSSStyleSheet().title, typeof new CSSStyleSheet().ownerNode].join());
+window.result = out.join('\n');
+</script>

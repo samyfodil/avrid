@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<title>unicode-range</title>
+<style>
+@font-face { font-family: Caps; src: url(fonts/Ahem.ttf); unicode-range: U+0041-005A }
+@font-face { font-family: Digits; src: url(fonts/Ahem.woff); unicode-range: U+30-39, U+4?? }
+@font-face { font-family: Wild; src: url(fonts/Ahem.woff2); unicode-range: u+6?, U+0070-007A }
+@font-face { font-family: Seg; src: url(fonts/Ahem.ttf); unicode-range: U+0000-00FF }
+@font-face { font-family: Seg; src: url(fonts/Ahem.woff); unicode-range: U+1E00-1EFF }
+@font-face { font-family: Bad; src: url(fonts/Ahem.ttf); unicode-range: U+5-3 }
+body { margin: 12px; font: 16px sans-serif }
+p { margin: 6px 0; background: #eee }
+.caps { font: 20px Caps, serif; color: #36c }
+.chain { font: 20px Digits, Caps, sans-serif; color: #939 }
+.wild { font: 20px Wild, monospace }
+.std { font: 20px Caps }
+.seg { font: 20px Seg, serif; color: #c63 }
+.bad { font: 20px Bad, serif; color: #393 }
+</style>
+<p class="caps">Hello World ABC xyz</p>
+<p class="chain">Room 42 and Ѐ Жук</p>
+<p class="wild">abcdef pqrs tuvw hij</p>
+<p class="std">Fall Back</p>
+<p class="seg">Ab ḁ ẞ → ł ∑ ok</p>
+<p class="seg"><b>Bold</b> and <i>slanted</i></p>
+<p class="bad">An invalid range is all</p>

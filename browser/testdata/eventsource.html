@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>eventsource</title>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const err = e => 'threw ' + e.name + ': ' + e.message;
+// events logs what happens to es until it closes, then resolves.
+function events(es, until = 'closed') {
+	const seen = [];
+	return new Promise(resolve => {
+		for (const t of ['open', 'message', 'error', 'custom'])
+			es.addEventListener(t, e => {
+				let s = `${t} ${es.readyState} ${e.constructor.name} ${e.isTrusted} ${e.bubbles} ${e.cancelable}`;
+				if (e instanceof MessageEvent) s += ` ${JSON.stringify(e.data)} ${e.origin} ${JSON.stringify(e.lastEventId)} ${e.source} ${e.ports.length}`;
+				seen.push(s);
+				if (es.readyState === EventSource.CLOSED || until === t) resolve(seen);
+			});
+	});
+}
+(async () => {
+	log('proto', Object.getOwnPropertyNames(EventSource.prototype).join());
+	log('statics', Object.getOwnPropertyNames(EventSource).join(), EventSource.length, EventSource.CONNECTING, EventSource.OPEN, EventSource.CLOSED, EventSource.prototype.CLOSED);
+	for (const [label, f] of [
+		['no args', () => new EventSource()],
+		['bad url', () => new EventSource('http://[bad')],
+		['call', () => EventSource('/sse/text')],
+		['bad dict', () => new EventSource('/sse/text', 5)],
+	]) {
+		try { const es = f(); log(label, 'made', es.url, es.readyState, es.withCredentials); es.close(); } catch (e) { log(label, err(e)); }
+	}
+	for (const [u, init] of [['/sse/text?q=1#f', undefined], ['HTTP://' + location.host + '/a/../sse/text', { withCredentials: 1 }], ['/sse/text', null]]) {
+		const es = new EventSource(u, init);
+		log('url', es.url, es.readyState, es.withCredentials);
+		es.close();
+		log('closed', es.readyState);
+	}
+
+	let es = new EventSource('/sse/stream');
+	log('stream');
+	for (const s of await events(es)) log(' ', s);
+	log('stream closed', es.readyState);
+
+	for (const path of ['/sse/text', '/sse/missing', 'ftp://' + location.host + '/x', 'data:text/event-stream,data: d%0A%0A']) {
+		es = new EventSource(path);
+		log(path);
+		for (const s of await events(es, 'message')) log(' ', s);
+		es.close();
+	}
+
+	es = new EventSource('/sse/moved');
+	es.onmessage = e => { log('onmessage', e.data); es.close(); log('closed by script', es.readyState); };
+	log('handlers', typeof es.onmessage, es.onopen, es.onerror);
+	for (const s of await events(es, 'message')) log(' ', s);
+	await new Promise(r => setTimeout(r, 200));
+	log('after close', es.readyState);
+
+	const worker = new Worker(URL.createObjectURL(new Blob([`
+		const es = new EventSource('${location.origin}/sse/held'), seen = [];
+		es.onopen = () => seen.push('open ' + es.url + ' ' + es.readyState);
+		es.onmessage = e => { seen.push('message ' + e.data + ' ' + e.origin); es.close(); postMessage(seen.join('|')); };
+	`], { type: 'text/javascript' })));
+	log('worker', typeof EventSource);
+	for (const s of (await new Promise(r => worker.onmessage = e => r(e.data))).split('|')) log(' ', s);
+	log('done');
+})().catch(e => log('fatal', err(e))).finally(() => fetch('/result', { method: 'POST', body: out.join('\n') }));
+</script>

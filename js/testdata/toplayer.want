@@ -1,0 +1,18 @@
+interactivity in:inert s:auto i3:auto ia:inert i4:inert i:auto
+focus i2=body i3=body i4=body i=i
+overlay none
+modal absolute block overlay=auto 281 260 223 80
+modal hits corner=d far=null button=b dialog=d
+modal focus b i=b di2=b b=b
+modal interactivity i:auto d:auto dn:inert b:auto wrap:auto
+cover hits corner=d button=b
+stacked 358.078125 270.5 68.828125 59 hits d=d2 d2=b2 focus b2 b=b2
+unstacked hits b focus b=b
+closed static none hit=i i=i
+popover 356.078125 282.5 72.828125 35 corner=i button=pb auto
+popover cover pb corner=cover
+popover dialog 370.078125 282.5 44.828125 35 fixed button=b3 corner=i
+popover over modal d pb=b
+absolute scrolled 0 281 260 223 80 absolute b
+fixed scrolled 0 281 260 223 80 b
+nonmodal 50 63 223 80 fixed none i=i

@@ -1,0 +1,37 @@
+<!doctype html><html><head><style id=s1>.x { color: rgb(1, 2, 3) }</style><style id=s2></style></head><body><p id=p class=x>p</p><div id=d class=y>d</div><script>
+var out = [];
+function t(name, f) { try { out.push(name + '=' + f()); } catch (e) { out.push(name + '!' + e.name + ':' + e.message); } }
+const s1 = document.getElementById('s1'), s2 = document.getElementById('s2'), sh = s1.sheet, sh2 = s2.sheet;
+const cs = el => getComputedStyle(el).color;
+t('ins', () => [sh2.insertRule('.y { color: rgb(4, 5, 6) }'), sh2.cssRules.length, cs(d)].join());
+t('ins1', () => [sh2.insertRule('.y { color: rgb(7, 8, 9) }', 1), cs(d), sh2.insertRule('@media all { .y { background-color: rgb(1, 1, 1) } }', 0), getComputedStyle(d).backgroundColor].join());
+t('insbad', () => sh2.insertRule('.y { color: red'));
+t('insbad2', () => sh2.insertRule('nonsense'));
+t('insbad3', () => sh2.insertRule('.y:nope { color: red }'));
+t('insidx', () => sh2.insertRule('.y { color: red }', 9));
+t('insneg', () => sh2.insertRule('.y { color: red }', -1));
+t('ins2', () => sh2.insertRule('.a {} .b {}'));
+t('insempty', () => sh2.insertRule(''));
+t('insimport', () => sh2.insertRule('@import url(x.css);', 1));
+t('insimport0', () => sh2.insertRule('@import url(x.css);', 0) + ',' + sh2.cssRules.length);
+t('del', () => { sh2.deleteRule(0); return sh2.cssRules.length + ',' + cs(d); });
+t('delbad', () => sh2.deleteRule(7));
+t('delnone', () => sh2.deleteRule());
+t('addRule', () => [sh2.addRule('.z', 'color: red'), sh2.addRule('.z', 'color: red', 0), sh2.addRule(), sh2.cssRules[0].cssText, sh2.cssRules.length].join(' | '));
+t('removeRule', () => { sh2.removeRule(); return sh2.cssRules.length + ',' + sh2.cssRules[0].cssText; });
+t('live', () => { const l = sh2.cssRules; sh2.insertRule('.q{}'); return [l.length === sh2.cssRules.length, l === sh2.cssRules, l.item(0).selectorText, l[99], l.item(99)].join(); });
+t('selset', () => { const r = sh.cssRules[0]; r.selectorText = '#p'; const a = r.selectorText; r.selectorText = 'bad:::x'; return [a, r.selectorText, cs(p)].join(); });
+t('styleset', () => { const r = sh.cssRules[0]; r.style.color = 'rgb(9, 9, 9)'; r.style.setProperty('top', '1px', 'important'); return [r.cssText, cs(p)].join(' | '); });
+t('stylecss', () => { const r = sh.cssRules[0]; r.style.cssText = 'color: rgb(8, 8, 8); bogus: 1'; return [r.cssText, cs(p), r.style.length].join(' | '); });
+t('textchange', () => { const old = s1.sheet; s1.textContent = '#p { color: rgb(0, 0, 9) }'; return [old === s1.sheet, s1.sheet.cssRules.length, s1.sheet.cssRules[0].cssText, cs(p), old.cssRules.length, old.ownerNode].join(' | '); });
+t('textchange2', () => { const nw = s1.sheet; nw.insertRule('#p { color: rgb(0, 9, 0) }', 1); const c1 = cs(p); s1.appendChild(document.createTextNode('')); return [c1, nw === s1.sheet, cs(p)].join(' | '); });
+t('disabled', () => { const x = s1.sheet; x.disabled = true; const c = cs(p); x.disabled = false; return [c, cs(p)].join(' | '); });
+t('removed', () => { const x = s1.sheet; x.insertRule('#p { color: rgb(1, 9, 1) }', 1); const c = cs(p); s1.remove(); const r = [c, x.ownerNode, s1.sheet, x.cssRules.length]; document.head.appendChild(s1); r.push(s1.sheet === x, s1.sheet.cssRules.length, cs(p)); return r.join(' | '); });
+t('detached', () => { const x = s1.sheet; s1.remove(); try { x.insertRule('.w{}'); return 'ok ' + x.cssRules.length; } finally { document.head.appendChild(s1); } });
+t('ctor', () => { try { new CSSStyleRule(); } catch (e) { return e.name + ':' + e.message; } });
+t('kfmut', () => { sh2.insertRule('@keyframes k { from { top: 0px } }', 0); const k = sh2.cssRules[0]; k.appendRule('to { top: 9px }'); k.appendRule('50% { top: 4px }'); const a = k.cssRules.length; k.deleteRule('from'); k.name = 'kk'; return [a, k.cssRules.length, k.cssText, k.findRule('to').keyText].join(' | '); });
+t('kfbad', () => sh2.cssRules[0].appendRule('bogus'));
+t('mediamut', () => { sh2.insertRule('@media screen { }', 0); const m = sh2.cssRules[0]; m.insertRule('.y { color: rgb(2, 2, 2) }', 0); m.media.appendMedium('print'); return [m.cssText, m.media.mediaText, m.conditionText, cs(d)].join(' | '); });
+t('csstextset', () => { const r = sh2.cssRules[0]; r.cssText = '.zz {}'; return r.cssText.slice(0, 20); });
+window.result = out.join('\n');
+</script></body></html>

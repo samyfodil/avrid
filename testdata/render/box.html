@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<title>Box model</title>
+<body>
+<div style="margin: 10px 20px 30px 40px; padding: 5px 10px 15px 20px; border: 3px solid #36c; background: #eef">margin 10 20 30 40, padding 5 10 15 20, 3px border</div>
+<div style="width: 200px; padding: 8px; border: 2px solid red; background: #fee">width 200px content box with padding and a 2px border</div>
+<div style="width: 200px; padding: 8px; border: 2px solid green; box-sizing: border-box">border-box width 200px</div>
+<div style="width: 50%; margin: 6px auto; border: 1px solid #888; background: #ffd">50% wide, centered with auto margins</div>
+<div style="max-width: 150px; border: 1px solid blue">max-width 150px makes this text wrap inside</div>
+<div style="min-width: 400px; width: 10px; border: 1px solid purple">min-width beats width</div>
+<div style="height: 40px; border: 1px dashed black; background: #efe">fixed 40px height</div>
+<div style="border-top: 4px solid orange; border-bottom: 2px solid teal; padding: 4px 0">top and bottom borders only</div>
+<div style="border: 4px inset gray; padding: 4px; margin-top: 6px">inset</div>
+<div style="border: 4px outset gray; padding: 4px; margin-top: 6px">outset</div>
+<div style="border: 4px groove silver; padding: 4px; margin-top: 6px">groove</div>
+<p>Inline-block: <span style="display: inline-block; width: 80px; height: 30px; border: 1px solid #333; background: #cfc">80x30</span>
+then <span style="display:inline-block; border: 2px solid #c33; padding: 2px 6px">shrink to fit</span> and text.</p>
+<p>Hidden: <span style="display:none">gone</span><span hidden>also gone</span>visible. A <span style="display:block">block inside an inline</span> splits it.</p>
+<div style="display: list-item; margin-left: 30px">a div with display list-item</div>
+<p style="margin-top: foo; margin-bottom: 4px; padding-left: bar">invalid declarations are ignored</p>
+<p>Inline box: a <span style="border: 1px solid #c00; padding: 0 4px; background: #fdd">bordered span</span> and <span style="margin-left: 20px; background: #ddf">a 20px left margin</span>.</p>
+<div style="margin-bottom: 20px"><p style="margin: 10px 0">nested margins collapse with the parent</p></div>
+<div style="margin-top: 5px; background: #eee">after</div>
+<div style="display: flex; gap: 8px; align-items: flex-start; margin-top: 8px">
+<div style="height: 80px; max-height: fit-content; width: 120px; background: #9c6">shrinks to its content</div>
+<div style="height: 30px; max-height: max-content; width: 60px; background: #69c">grows no taller than 30px</div>
+<div style="position: relative; width: 120px; height: 80px; background: #eee"><div style="position: absolute; inset: 4px; max-height: min-content; background: #c93">stretched, then capped</div></div>
+<div style="height: 40px; height: fit-content; width: 80px; background: #c9c">height: fit-content is auto</div>
+</div>
+</body>

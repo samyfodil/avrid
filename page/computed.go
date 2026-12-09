@@ -1,0 +1,701 @@
+package page
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/samyfodil/avrid/font"
+	"github.com/samyfodil/avrid/style"
+)
+
+// ComputedStyle is the value getComputedStyle gives property prop of
+// element n, serialized as Chrome does: lengths that layout resolves, such
+// as width or a percentage margin, are its used values, and a custom
+// property, whose name is case-sensitive, its value with var() replaced.
+// It is "" for a property it doesn't know and for an element not in the
+// document. A changed document is rendered first.
+func (n Node) ComputedStyle(prop string) string {
+	if !n.node() || !n.p.doc.IsElement(n.ref()) {
+		return ""
+	}
+	p := n.p
+	if strings.HasPrefix(prop, "--") {
+		if !n.inPage() || !p.styledFor(n.ref()) && !p.styleNow() {
+			return ""
+		}
+		p.ungenerate()
+		return p.customStyle(n.ref(), prop)
+	}
+	prop = strings.ToLower(strings.TrimSpace(prop))
+	now := p.layoutNow
+	if styleOnly(prop) {
+		now = func() bool { return p.styledFor(n.ref()) || p.styleNow() }
+	}
+	if !now() {
+		return ""
+	}
+	p.ungenerate()
+	r := p.styleOf(n.ref())
+	if r == 0 && n.inPage() {
+		r = p.hiddenStyle(n.ref())
+	}
+	if r == 0 {
+		return ""
+	}
+	c := computed{n: n, s: style.Get(p.mem, r)}
+	c.x = c.s.X(p.mem)
+	return c.value(prop)
+}
+
+// styleOnly reports whether the value of computed property prop is the
+// element's style alone, not its layout, as Blink answers it without
+// laying the document out.
+func styleOnly(prop string) bool {
+	switch prop {
+	case "display", "position", "float", "clear", "visibility", "color", "background-color", "opacity",
+		"z-index", "font-size", "font-weight", "font-style", "font-stretch", "font-variation-settings", "line-height", "text-align", "direction",
+		"unicode-bidi", "white-space", "vertical-align", "text-transform", "list-style-type",
+		"list-style-position", "overflow-x", "overflow-y", "overflow", "box-sizing", "border-collapse",
+		"caption-side", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "row-gap", "column-gap", "gap",
+		"cursor", "pointer-events", "text-overflow", "-webkit-line-clamp", "-webkit-box-orient":
+		return true
+	}
+	for _, post := range [...]string{"-style", "-color", "-width"} {
+		if _, ok := sideOf(prop, "border-", post); ok {
+			return true
+		}
+	}
+	return false
+}
+
+type computed struct {
+	n Node
+	s *style.Style
+	x *style.Ext
+}
+
+var sides = [4]string{"top", "right", "bottom", "left"}
+
+func (c *computed) value(prop string) string {
+	s, x := c.s, c.x
+	if side, ok := sideOf(prop, "margin-", ""); ok {
+		return c.margin(side)
+	}
+	if side, ok := sideOf(prop, "padding-", ""); ok {
+		return px(c.pad(side))
+	}
+	if side, ok := sideOf(prop, "border-", "-width"); ok {
+		return px(s.Border[side])
+	}
+	if side, ok := sideOf(prop, "border-", "-style"); ok {
+		return borderStyles[s.SideStyle[side]]
+	}
+	if side, ok := sideOf(prop, "border-", "-color"); ok {
+		if s.BorderColor[side] == 0 {
+			return c.color(s.Color)
+		}
+		return c.color(s.BorderColor[side])
+	}
+	if side, ok := sideOf(prop, "", ""); ok {
+		return c.inset(side)
+	}
+	switch prop {
+	case "margin", "padding", "border-width", "border-style", "border-color":
+		var v [4]string
+		for i, side := range sides {
+			pre, post := prop, ""
+			if k := strings.IndexByte(prop, '-'); k >= 0 {
+				pre, post = prop[:k], prop[k:]
+			}
+			v[i] = c.value(pre + "-" + side + post)
+		}
+		return fourSides(v)
+	case "display":
+		return c.display()
+	case "position":
+		return [...]string{"static", "relative", "absolute", "fixed", "sticky"}[s.Position]
+	case "float":
+		return [...]string{"none", "left", "right"}[s.Float]
+	case "clear":
+		return [...]string{"none", "left", "right", "both"}[s.Clear]
+	case "visibility":
+		if s.Flags&style.Hidden != 0 {
+			return "hidden"
+		}
+		return "visible"
+	case "color":
+		return c.color(s.Color)
+	case "background-color":
+		return c.color(s.Background)
+	case "background-image":
+		return c.images(s.BgImage)
+	case "mask-image", "-webkit-mask-image":
+		return c.images(x.Mask.Image)
+	case "font-family":
+		return c.fontFamily()
+	case "isolation":
+		if x.Isolate {
+			return "isolate"
+		}
+		return "auto"
+	case "text-overflow":
+		if x.Ellipsis {
+			return "ellipsis"
+		}
+		return "clip"
+	case "-webkit-line-clamp":
+		if x.LineClamp == 0 {
+			return "none"
+		}
+		return strconv.Itoa(int(x.LineClamp))
+	case "-webkit-box-orient":
+		if x.BoxVertical {
+			return "vertical"
+		}
+		return "horizontal"
+	case "grid-template-columns":
+		return c.tracks(0)
+	case "grid-template-rows":
+		return c.tracks(1)
+	case "grid-auto-columns":
+		return c.autoTracks(0)
+	case "grid-auto-rows":
+		return c.autoTracks(1)
+	case "opacity":
+		return num(s.Opacity)
+	case "z-index":
+		if s.Flags&style.ZAuto != 0 {
+			return "auto"
+		}
+		return strconv.Itoa(int(s.ZIndex))
+	case "font-size":
+		return px(s.Size)
+	case "font-weight":
+		return strconv.Itoa(int(s.Weight))
+	case "font-style":
+		if s.Face&font.Italic != 0 {
+			return "italic"
+		}
+		return "normal"
+	case "font-stretch":
+		return num(c.x.Paint.Stretch) + "%"
+	case "font-variation-settings":
+		vs := style.FontVariations(c.n.p.mem, c.x.Paint.Variations)
+		if len(vs) == 0 {
+			return "normal"
+		}
+		var b []byte
+		for i, v := range vs {
+			if i > 0 {
+				b = append(b, ", "...)
+			}
+			b = append(b, '"', byte(v.Tag>>24), byte(v.Tag>>16), byte(v.Tag>>8), byte(v.Tag), '"', ' ')
+			b = append(b, num(v.Value)...)
+		}
+		return string(b)
+	case "line-height":
+		switch {
+		case s.LineHeight == 0:
+			return "normal"
+		case s.Flags&style.LineHeightPx != 0:
+			return px(s.LineHeight)
+		}
+		return px(s.LineHeight * s.Size)
+	case "text-align":
+		return [...]string{"start", "left", "center", "right", "end", "justify"}[min(s.Align&style.AlignText, style.AlignJustify)]
+	case "direction":
+		if s.RTL() {
+			return "rtl"
+		}
+		return "ltr"
+	case "unicode-bidi":
+		return [...]string{"normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"}[s.Bidi]
+	case "white-space":
+		return [...]string{"normal", "nowrap", "pre", "pre-wrap", "pre-line"}[s.WhiteSpace]
+	case "vertical-align":
+		return [...]string{"baseline", "sub", "super", "top", "middle", "bottom", "text-top", "text-bottom"}[s.VAlign]
+	case "text-transform":
+		return [...]string{"none", "uppercase", "lowercase", "capitalize", "math-auto"}[s.TextTransform]
+	case "list-style-type":
+		return [...]string{"none", "disc", "circle", "square", "decimal", "lower-alpha", "upper-alpha",
+			"lower-roman", "upper-roman", "disclosure-closed", "disclosure-open"}[s.List]
+	case "list-style-position":
+		if s.Flags&style.ListInside != 0 {
+			return "inside"
+		}
+		return "outside"
+	case "overflow-x":
+		return c.overflow(s.OverflowX())
+	case "overflow-y":
+		return c.overflow(s.OverflowY())
+	case "overflow":
+		if s.OverflowX() == s.OverflowY() {
+			return c.overflow(s.OverflowX())
+		}
+		return c.overflow(s.OverflowX()) + " " + c.overflow(s.OverflowY())
+	case "box-sizing":
+		if s.Flags&style.BorderBox != 0 {
+			return "border-box"
+		}
+		return "content-box"
+	case "border-collapse":
+		if s.Flags&style.Collapse != 0 {
+			return "collapse"
+		}
+		return "separate"
+	case "caption-side":
+		if s.Flags&style.CaptionBottom != 0 {
+			return "bottom"
+		}
+		return "top"
+	case "flex-direction":
+		return [...]string{"row", "row-reverse", "column", "column-reverse"}[s.Flex&style.FlexDirection]
+	case "flex-wrap":
+		switch {
+		case s.Flex&style.FlexWrapReverse != 0:
+			return "wrap-reverse"
+		case s.Flex&style.FlexWrap != 0:
+			return "wrap"
+		}
+		return "nowrap"
+	case "flex-grow":
+		return num(x.Grow)
+	case "flex-shrink":
+		return num(x.Shrink)
+	case "letter-spacing":
+		if s.LetterSpacing == 0 {
+			return "normal"
+		}
+		return px(s.LetterSpacing)
+	case "word-spacing":
+		return px(s.WordSpacing)
+	case "text-indent":
+		if s.IndentPct != 0 {
+			if s.TextIndent == 0 {
+				return num(s.IndentPct) + "%"
+			}
+			return "calc(" + num(s.IndentPct) + "% + " + px(s.TextIndent) + ")"
+		}
+		return px(s.TextIndent)
+	case "cursor":
+		return style.Cursors[x.Paint.Cursor]
+	case "pointer-events":
+		if x.Paint.Flags&style.PointerNone != 0 {
+			return "none"
+		}
+		return "auto"
+	case "interactivity":
+		if x.Paint.Flags&style.InteractivityInert != 0 {
+			return "inert"
+		}
+		return "auto"
+	case "overlay":
+		if c.n.p.doc.TopLayer != nil {
+			if _, ok := c.n.p.doc.Layer(c.n.ref()); ok {
+				return "auto"
+			}
+		}
+		return "none"
+	case "transform":
+		return c.transform()
+	case "width", "height":
+		return c.size(prop == "height")
+	case "min-width":
+		if s.Flags&style.AutoMinWidth != 0 {
+			return c.autoMin()
+		}
+		return c.length(s.MinWidth, s.Flags&style.PctMinWidth != 0, style.SlotMinWidth)
+	case "max-width":
+		if s.MaxWidth == style.Auto {
+			return "none"
+		}
+		return c.length(s.MaxWidth, s.Flags&style.PctMaxWidth != 0, style.SlotMaxWidth)
+	case "min-height":
+		if s.Flags&style.AutoMinHeight != 0 {
+			return c.autoMin()
+		}
+		return c.length(s.MinHeight, false, style.SlotMinHeight)
+	case "max-height":
+		if s.MaxHeight == style.Auto {
+			return "none"
+		}
+		return c.length(s.MaxHeight, false, style.SlotMaxHeight)
+	}
+	v, _ := c.more(prop)
+	return v
+}
+
+// sideOf is the side prop names between pre and post, as in
+// margin-left.
+func sideOf(prop, pre, post string) (int, bool) {
+	if !strings.HasPrefix(prop, pre) || !strings.HasSuffix(prop, post) || len(prop) < len(pre)+len(post) {
+		return 0, false
+	}
+	for i, s := range sides {
+		if prop[len(pre):len(prop)-len(post)] == s {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// fourSides is the shorthand of four sides' values.
+func fourSides(v [4]string) string {
+	switch {
+	case v[1] != v[3]:
+		return strings.Join(v[:], " ")
+	case v[0] != v[2]:
+		return strings.Join(v[:3], " ")
+	case v[0] != v[1]:
+		return v[0] + " " + v[1]
+	}
+	return v[0]
+}
+
+var borderStyles = [...]string{"none", "solid", "inset", "outset", "groove", "ridge", "dotted", "dashed", "double", "hidden", "auto"}
+
+var overflows = [...]string{"visible", "hidden", "clip", "scroll", "auto", "visible", "visible", "visible"}
+
+func (c *computed) display() string {
+	s, x := c.s, c.x
+	if s.Math&style.MathBox != 0 {
+		if s.Display == style.DisplayBlock {
+			return "block math"
+		}
+		return "math"
+	}
+	if x.WebkitBox {
+		// A vertical box that clamps its lines is laid out, and
+		// computes, as a flow root.
+		switch inline := s.Display == style.DisplayInlineBlock; {
+		case x.BoxVertical && x.LineClamp > 0 && inline:
+			return "inline-block"
+		case x.BoxVertical && x.LineClamp > 0:
+			return "flow-root"
+		case inline:
+			return "-webkit-inline-box"
+		}
+		return "-webkit-box"
+	}
+	switch s.Display {
+	case style.DisplayBlock:
+		switch {
+		case x.Grid:
+			return "grid"
+		case s.Flags&style.FlexBox != 0:
+			return "flex"
+		case s.Flags&style.NewBFC != 0 && s.Overflow&0x77 == 0 && s.Float == style.FloatNone &&
+			s.Position != style.PosAbsolute && s.Position != style.PosFixed:
+			return "flow-root"
+		}
+		return "block"
+	case style.DisplayInlineBlock:
+		switch {
+		case x.Grid:
+			return "inline-grid"
+		case s.Flags&style.FlexBox != 0:
+			return "inline-flex"
+		}
+		return "inline-block"
+	}
+	return [...]string{"inline", "block", "list-item", "inline-block", "none", "table", "inline-table",
+		"table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell",
+		"table-column", "table-column-group", "table-caption", "contents"}[s.Display]
+}
+
+// color serializes RGBA v.
+func (c *computed) color(v uint32) string {
+	a := v >> 24
+	rgb := strconv.Itoa(int(v&0xff)) + ", " + strconv.Itoa(int(v>>8&0xff)) + ", " + strconv.Itoa(int(v>>16&0xff))
+	if a == 255 {
+		return "rgb(" + rgb + ")"
+	}
+	f := math.Round(float64(a)/255*100) / 100
+	if math.Round(f*255) != float64(a) {
+		f = math.Round(float64(a)/255*1000) / 1000
+	}
+	return "rgba(" + rgb + ", " + strconv.FormatFloat(f, 'g', -1, 64) + ")"
+}
+
+// box is n's border box from layout, and whether it has one.
+func (c *computed) box() (x, y, w, h float32, ok bool) {
+	bx, by, bw, bh, ok := c.n.LayoutBounds()
+	return float32(bx), float32(by), float32(bw), float32(bh), ok
+}
+
+// cbWidth is the width percentages of n's lengths take: its parent's
+// content box's.
+func (c *computed) cbWidth() float32 {
+	p := c.n.Parent()
+	if p.IsZero() || !p.p.doc.IsElement(p.ref()) || p.p.doc.Aux(p.ref()) == 0 {
+		w, _ := c.n.p.Viewport()
+		return float32(w)
+	}
+	_, _, w, _, ok := p.LayoutBounds()
+	if !ok {
+		return 0
+	}
+	s := style.Of(p.p.doc, p.ref())
+	return float32(w) - s.Border[style.Left] - s.Border[style.Right] - s.Pad[style.Left] - s.Pad[style.Right]
+}
+
+// slot is the length in Ext.Calc slot i resolved, as a LayoutUnit, or v.
+func (c *computed) slot(v float32, i int) float32 {
+	if c.s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<i) != 0 {
+		return unit(c.x.CalcAt(c.n.p.mem, i, c.cbWidth()))
+	}
+	return v
+}
+
+// unit is v as Blink's LayoutUnit holds it: in 1/64 px, toward zero.
+func unit(v float32) float32 { return float32(math.Trunc(float64(v)*64)) / 64 }
+
+// autoMin is min-width or min-height: auto, which is 0 but on a flex or
+// grid item.
+func (c *computed) autoMin() string {
+	if c.s.Flags&style.FlexItem != 0 {
+		return "auto"
+	}
+	return "0px"
+}
+
+// overflow is overflow value v: an image, video or canvas clips what
+// would be visible.
+func (c *computed) overflow(v uint8) string {
+	if v == style.OverflowVisible {
+		switch c.n.LocalName() {
+		case "img", "video", "canvas":
+			return "clip"
+		}
+	}
+	return overflows[v]
+}
+
+func (c *computed) pad(side int) float32 { return c.slot(c.s.Pad[side], style.SlotPad+side) }
+
+// rawPad is padding side as layout resolves it.
+func (c *computed) rawPad(side int) float32 {
+	if i := style.SlotPad + side; c.s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<i) != 0 {
+		return style.LU(c.x.CalcAt(c.n.p.mem, i, c.cbWidth()))
+	}
+	return c.s.Pad[side]
+}
+
+// Boxes is n's border box and content box sizes as layout gives them,
+// before transforms, and its left and top padding; ok is false for no box
+// or an inline box that is not replaced.
+func (n Node) Boxes() (border, content [2]float64, left, top float64, ok bool) {
+	if n.Type() != ElementNode {
+		return
+	}
+	_, _, w, h, ok := n.LayoutBounds()
+	p := n.p
+	r := p.styleOf(n.ref())
+	if !ok || r == 0 {
+		return border, content, 0, 0, false
+	}
+	c := computed{n: n, s: style.Get(p.mem, r)}
+	c.x = c.s.X(p.mem)
+	s := c.s
+	if s.Display == style.DisplayInline && !replaced[n.LocalName()] {
+		return border, content, 0, 0, false
+	}
+	l, t := c.rawPad(style.Left), c.rawPad(style.Top)
+	cw := w - float64(s.Border[style.Left]+s.Border[style.Right]+l+c.rawPad(style.Right))
+	ch := h - float64(s.Border[style.Top]+s.Border[style.Bottom]+t+c.rawPad(style.Bottom))
+	return [2]float64{w, h}, [2]float64{max(cw, 0), max(ch, 0)}, float64(l), float64(t), true
+}
+
+func (c *computed) margin(side int) string {
+	s := c.s
+	auto := side == style.Left && s.Flags&style.AutoLeft != 0 || side == style.Right && s.Flags&style.AutoRight != 0 ||
+		side == style.Top && s.Flags&style.AutoMarginTop != 0 || side == style.Bottom && s.Flags&style.AutoMarginBottom != 0
+	if !auto {
+		return px(c.slot(s.Margin[side], style.SlotMargin+side))
+	}
+	if side == style.Top || side == style.Bottom || !s.Display.BlockLevel() || s.Float != style.FloatNone {
+		return "0px"
+	}
+	x, _, w, _, ok := c.box()
+	p := c.n.Parent()
+	if !ok || p.IsZero() || !p.p.doc.IsElement(p.ref()) || p.p.doc.Aux(p.ref()) == 0 {
+		return "0px"
+	}
+	px0, _, pw, _, ok := p.LayoutBounds()
+	if !ok {
+		return "0px"
+	}
+	ps := style.Of(p.p.doc, p.ref())
+	left := float32(px0) + ps.Border[style.Left] + ps.Pad[style.Left]
+	if side == style.Left {
+		return px(x - left)
+	}
+	right := float32(px0+pw) - ps.Border[style.Right] - ps.Pad[style.Right]
+	return px(right - x - w)
+}
+
+// inset is top, right, bottom or left: for a positioned box, where it is
+// put.
+func (c *computed) inset(side int) string {
+	s := c.s
+	switch s.Position {
+	case style.PosStatic:
+		return "auto"
+	case style.PosAbsolute, style.PosFixed:
+		if s.Flags&(style.AutoTop<<side) != 0 {
+			return c.placed(side)
+		}
+	}
+	if s.Flags&(style.AutoTop<<side) == 0 {
+		return px(unit(c.insetPx(side)))
+	}
+	if o := side ^ 2; s.Position == style.PosRelative && s.Flags&(style.AutoTop<<o) == 0 {
+		return px(-c.insetPx(o))
+	}
+	if s.Position == style.PosRelative {
+		return "0px"
+	}
+	return "auto"
+}
+
+// insetPx is the px a set inset side resolves to.
+func (c *computed) insetPx(side int) float32 {
+	s := c.s
+	if s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<(style.SlotInset+side)) != 0 {
+		return c.x.CalcAt(c.n.p.mem, style.SlotInset+side, c.cbSize(side))
+	}
+	if s.Flags&(style.PctTop<<side) != 0 {
+		return s.Inset[side] * c.cbSize(side) / 100
+	}
+	return s.Inset[side]
+}
+
+// cbSize is the size percentages of inset side take: the width or height
+// of n's parent's content box.
+func (c *computed) cbSize(side int) float32 {
+	if side == style.Left || side == style.Right {
+		return c.cbWidth()
+	}
+	p := c.n.Parent()
+	if p.IsZero() || !p.p.doc.IsElement(p.ref()) || p.p.doc.Aux(p.ref()) == 0 {
+		_, h := c.n.p.Viewport()
+		return float32(h)
+	}
+	_, _, _, h, ok := p.LayoutBounds()
+	if !ok {
+		return 0
+	}
+	s := style.Of(p.p.doc, p.ref())
+	return float32(h) - s.Border[style.Top] - s.Border[style.Bottom] - s.Pad[style.Top] - s.Pad[style.Bottom]
+}
+
+// placed is auto inset side of an absolutely positioned box: its margin
+// box's distance from that side of its containing block's padding box.
+func (c *computed) placed(side int) string {
+	s := c.s
+	x, y, w, h, ok := c.box()
+	if !ok {
+		return "auto"
+	}
+	cx, cy, cw, ch := float32(0), float32(0), float32(0), float32(0)
+	if vw, vh := c.n.p.Viewport(); s.Position == style.PosFixed {
+		cw, ch = float32(vw), float32(vh)
+	} else {
+		cw, ch = float32(vw), float32(vh)
+		for q := c.n.Parent(); !q.IsZero() && q.p.doc.IsElement(q.ref()) && q.p.doc.Aux(q.ref()) != 0; q = q.Parent() {
+			qs := style.Of(q.p.doc, q.ref())
+			if qs.Position == style.PosStatic && (qs.Ext == 0 || qs.X(q.p.mem).Transform == 0) {
+				continue
+			}
+			bx, by, bw, bh, ok := q.LayoutBounds()
+			if !ok {
+				break
+			}
+			b := qs.Border
+			cx, cy = float32(bx)+b[style.Left], float32(by)+b[style.Top]
+			cw, ch = float32(bw)-b[style.Left]-b[style.Right], float32(bh)-b[style.Top]-b[style.Bottom]
+			break
+		}
+	}
+	m := s.Margin
+	switch side {
+	case style.Top:
+		return px(y - m[style.Top] - cy)
+	case style.Bottom:
+		return px(cy + ch - y - h - m[style.Bottom])
+	case style.Left:
+		return px(x - m[style.Left] - cx)
+	}
+	return px(cx + cw - x - w - m[style.Right])
+}
+
+// length is a min or max size that layout doesn't resolve.
+func (c *computed) length(v float32, pct bool, slot int) string {
+	switch {
+	case c.s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<slot) != 0:
+		if c.x.Prog[slot] == 0 && c.x.Calc[slot][0] == 0 {
+			return num(c.x.Calc[slot][1]) + "%"
+		}
+		return px(c.x.CalcAt(c.n.p.mem, slot, c.cbWidth()))
+	case pct:
+		return num(v) + "%"
+	}
+	return px(v)
+}
+
+// replaced are the elements whose width and height apply inline.
+var replaced = map[string]bool{"img": true, "video": true, "canvas": true, "iframe": true, "embed": true,
+	"object": true, "svg": true, "audio": true, "input": true, "textarea": true, "select": true}
+
+// size is the used width or height, with box-sizing.
+func (c *computed) size(height bool) string {
+	s := c.s
+	_, _, w, h, ok := c.box()
+	if !ok || s.Display == style.DisplayInline && !replaced[c.n.LocalName()] || s.Display == style.DisplayContents {
+		v, pct := s.Width, s.Flags&style.PctWidth != 0
+		if height {
+			v, pct = s.Height, s.Flags&style.PctHeight != 0
+		}
+		switch {
+		case !ok && v != style.Auto && v >= 0 && !pct:
+			return px(v)
+		case !ok && pct:
+			return num(v) + "%"
+		}
+		return "auto"
+	}
+	v := w
+	a, b := style.Left, style.Right
+	if height {
+		v, a, b = h, style.Top, style.Bottom
+	}
+	if s.Flags&style.BorderBox == 0 {
+		v -= s.Border[a] + s.Border[b] + c.rawPad(a) + c.rawPad(b)
+	}
+	return px(float32(math.Round(float64(max(v, 0))*64) / 64))
+}
+
+func (c *computed) transform() string {
+	x := c.x
+	if x.Transform&style.TransformFn == 0 {
+		return "none"
+	}
+	if x.T3 != 0 {
+		return ""
+	}
+	_, _, w, h, _ := c.box()
+	l := x.Linear
+	e, f := x.ListMove(c.n.p.mem, w, h)
+	return "matrix(" + num(l[0]) + ", " + num(l[1]) + ", " + num(l[2]) + ", " + num(l[3]) + ", " + num(e) + ", " + num(f) + ")"
+}
+
+// num is v as Chrome prints a number: at most six significant digits.
+func num(v float32) string {
+	if v == 0 {
+		return "0"
+	}
+	return strconv.FormatFloat(float64(v), 'g', 6, 32)
+}
+
+func px(v float32) string { return num(v) + "px" }

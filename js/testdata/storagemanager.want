@@ -1,0 +1,35 @@
+-- interfaces
+function [object StorageManager] true estimate,persisted,constructor,getDirectory,persist
+navigator webkitTemporaryStorage,webkitPersistentStorage,storage
+new threw TypeError: Failed to construct 'StorageManager': Illegal constructor
+lengths 0 0 0 0
+illegal threw TypeError: Failed to execute 'estimate' on 'StorageManager': Illegal invocation
+-- estimate
+keys quota,usage,usageDetails number number {} true
+quota true true usage 0
+persisted false
+persist false
+persisted after false
+after localStorage 0 {}
+after idb true true indexedDB
+after cache true caches,indexedDB true
+after file true caches,fileSystem,indexedDB
+quota same true
+-- deprecated quota
+undefined [object DeprecatedStorageQuota] true true
+queryUsageAndQuota,requestQuota true DeprecatedStorageQuota true
+lengths 1 1 function queryUsageAndQuota() { [native code] }
+no args threw TypeError: Failed to execute 'queryUsageAndQuota' on 'DeprecatedStorageQuota': 1 argument required, but only 0 present.
+not fn threw TypeError: Failed to execute 'queryUsageAndQuota' on 'DeprecatedStorageQuota': parameter 1 is not of type 'Function'.
+bad error cb threw TypeError: Failed to execute 'queryUsageAndQuota' on 'DeprecatedStorageQuota': parameter 2 is not of type 'Function'.
+request no args threw TypeError: Failed to execute 'requestQuota' on 'DeprecatedStorageQuota': 1 argument required, but only 0 present.
+request bad threw TypeError: Failed to execute 'requestQuota' on 'DeprecatedStorageQuota': parameter 2 is not of type 'Function'.
+temp true true 1
+persistent true
+granted 1000
+negative granted true
+huge granted true
+request no callback undefined
+sync 0
+-- worker
+function [object StorageManager] estimate,persisted,constructor,getDirectory undefined number false undefined

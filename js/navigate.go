@@ -1,0 +1,289 @@
+package js
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/url"
+	"strings"
+
+	wjs "github.com/samyfodil/warp/js"
+
+	"github.com/samyfodil/avrid/page"
+)
+
+// A link the user follows, or a form submitted, navigates the navigable
+// its target chooses, as HTML's "rules for choosing a navigable" do: the
+// window it is in for no target or _self, that window's parent for
+// _parent, the top-level window for _top, and the frame of the page that
+// has the name for any other. _blank, or a name no frame has, would open
+// a new top-level window, which a browser showing one page has the
+// top-level window be; a sandboxed frame may not reach it without
+// allow-popups, nor the top-level window without allow-top-navigation.
+
+// navigable is a window to navigate: one with a runtime, rt, or iframe el
+// of runtime parent's document, which shows about:blank or has not
+// loaded yet.
+type navigable struct {
+	rt     *Runtime
+	parent *Runtime
+	el     page.Node
+}
+
+// posted is the body a form posts, of content type typ.
+type posted struct {
+	typ  string
+	body []byte
+}
+
+// followFrom navigates the navigable target chooses from element from to
+// u, as a link the user follows or a form that gets does.
+func (r *Runtime) followFrom(from page.Node, u, target string) {
+	n, ok := r.choose(from, target)
+	switch {
+	case !ok:
+	case n.rt != nil:
+		// A javascript: URL runs in its target's window only if that is
+		// of the origin of the window it is followed from.
+		if o := origin(n.rt.page.URL()); strings.HasPrefix(strings.ToLower(u), "javascript:") && n.rt != r && (o == "null" || o != origin(r.page.URL())) {
+			return
+		}
+		n.rt.call(n.rt.goTo, n.rt.val(u), n.rt.source(r, from))
+	default:
+		n.parent.navigateFrame(n.el, u, nil)
+	}
+}
+
+// postFrom navigates the navigable target chooses from submitter from to
+// the response to a POST of body, of content type typ, to u.
+func (r *Runtime) postFrom(from page.Node, u, target, typ string, body []byte) {
+	n, ok := r.choose(from, target)
+	switch {
+	case !ok:
+	case n.rt != nil:
+		if n.rt.posts == nil {
+			n.rt.posts = map[int]posted{}
+		}
+		n.rt.postID++
+		n.rt.posts[n.rt.postID] = posted{typ, body}
+		n.rt.call(n.rt.goPost, n.rt.val(u), n.rt.val(n.rt.postID), n.rt.val(formEntries(typ, body)), n.rt.source(r, from))
+	default:
+		n.parent.navigateFrame(n.el, u, &posted{typ, body})
+	}
+}
+
+// source is the handle of element from of window r's document, which
+// navigates this window, if that is the same, else null: the navigation
+// API's sourceElement.
+func (r *Runtime) source(from *Runtime, el page.Node) wjs.Value {
+	if from != r {
+		return r.val(nil)
+	}
+	return r.val(r.give(el))
+}
+
+// sendPost sends the POST to u of the body of form submission id, unless
+// u is empty, which drops it.
+func (r *Runtime) sendPost(id int, u string) {
+	p, ok := r.posts[id]
+	if !ok {
+		return
+	}
+	delete(r.posts, id)
+	if u != "" && r.opt.Post != nil {
+		r.opt.Post(u, p.typ, p.body)
+	}
+}
+
+// formEntries is the entry list of a form submission of body, of content
+// type typ, as JSON: name and value, and for a file its name and type.
+func formEntries(typ string, body []byte) string {
+	var es [][]string
+	mt, params, _ := mime.ParseMediaType(typ)
+	switch mt {
+	case "application/x-www-form-urlencoded":
+		for _, kv := range strings.Split(string(body), "&") {
+			if kv == "" {
+				continue
+			}
+			k, v, _ := strings.Cut(kv, "=")
+			k, _ = url.QueryUnescape(k)
+			v, _ = url.QueryUnescape(v)
+			es = append(es, []string{k, v})
+		}
+	case "multipart/form-data":
+		mr := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+		for {
+			part, err := mr.NextPart()
+			if err != nil {
+				break
+			}
+			b, _ := io.ReadAll(part)
+			if name := part.FileName(); name != "" {
+				es = append(es, []string{part.FormName(), string(b), name, part.Header.Get("Content-Type")})
+			} else {
+				es = append(es, []string{part.FormName(), string(b)})
+			}
+		}
+	case "text/plain":
+		for _, line := range strings.Split(string(body), "\r\n") {
+			if k, v, ok := strings.Cut(line, "="); ok {
+				es = append(es, []string{k, v})
+			}
+		}
+	}
+	b, _ := json.Marshal(es)
+	return string(b)
+}
+
+// choose is the navigable target names, from element from of the page,
+// and whether this window may navigate it.
+func (r *Runtime) choose(from page.Node, target string) (navigable, bool) {
+	self := navigable{rt: r}
+	if b := r.blankIn(from); b != nil {
+		self = navigable{parent: r, el: b.el}
+	}
+	top := navigable{rt: r.top()}
+	switch strings.ToLower(target) {
+	case "", "_self":
+		return self, true
+	case "_parent":
+		if self.rt == nil || r.parent == nil {
+			return navigable{rt: r}, true
+		}
+		return navigable{rt: r.parent}, true
+	case "_top":
+		return top, top.rt == r || !r.sandboxed("allow-top-navigation", "allow-top-navigation-by-user-activation")
+	case "_blank":
+		return top, !r.sandboxed("allow-popups")
+	}
+	if n, ok := r.top().frameNamed(target); ok {
+		return n, true
+	}
+	return top, !r.sandboxed("allow-popups")
+}
+
+// top is the runtime of the top-level window this one is in.
+func (r *Runtime) top() *Runtime {
+	for r.parent != nil {
+		r = r.parent
+	}
+	return r
+}
+
+// sandboxed reports whether this window's frame element is sandboxed
+// without any of the keywords allow.
+func (r *Runtime) sandboxed(allow ...string) bool {
+	if r.parent == nil {
+		return false
+	}
+	for _, fd := range r.parent.frames {
+		if fd.win == r.win {
+			return sandboxedFrame(fd.el, allow...)
+		}
+	}
+	return false
+}
+
+// sandboxedFrame reports whether the frame element el is sandboxed
+// without any of the keywords allow.
+func sandboxedFrame(el page.Node, allow ...string) bool {
+	s, ok := el.Attr("sandbox")
+	if !ok {
+		return false
+	}
+	for _, t := range strings.Fields(strings.ToLower(s)) {
+		for _, a := range allow {
+			if t == a {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// frameNamed is the navigable of the iframe of the page in this window's
+// document or its frames' named name, in tree order.
+func (r *Runtime) frameNamed(name string) (navigable, bool) {
+	els, _ := r.page.Document().QuerySelectorAll("iframe")
+	for _, el := range els {
+		if v, ok := el.Attr("name"); ok && v == name {
+			if fd := r.frameOf(el); fd != nil && fd.rt != nil {
+				return navigable{rt: fd.rt}, true
+			}
+			return navigable{parent: r, el: el}, true
+		}
+	}
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			if n, ok := fd.rt.frameNamed(name); ok {
+				return n, true
+			}
+		}
+	}
+	return navigable{}, false
+}
+
+// navigateFrame loads in iframe el of this window's document the document
+// at u, or the response to post there, its src attribute as it was.
+func (r *Runtime) navigateFrame(el page.Node, u string, post *posted) {
+	if !el.IsConnected() || r.opt.Fetch == nil || !strings.HasPrefix(u, "http:") && !strings.HasPrefix(u, "https:") {
+		return
+	}
+	if b := r.blankFor(el, false); b != nil {
+		r.closeBlank(b)
+	}
+	fd := r.frameOf(el)
+	if fd == nil {
+		fd = &frameDoc{el: el, win: r.grp.id(), src: r.frameURL(el)}
+		r.grp.parents[fd.win] = r.win
+		r.frames = append(r.frames, fd)
+	}
+	r.loadFrame(fd, u, post)
+}
+
+// Navigate navigates the window to u as a link the user follows there
+// does: within its document to the fragment if only that differs, as an
+// entry of its own session history.
+func (r *Runtime) Navigate(u string) {
+	defer r.guard()
+	r.call(r.goTo, r.val(u), r.val(nil))
+}
+
+// History is the window's document's own entries of the session
+// history, those of the history API and of navigations to fragments,
+// and which is current.
+func (r *Runtime) History() (at int, entries []Entry) {
+	defer r.guard()
+	var h struct {
+		At      int     `json:"at"`
+		Entries []Entry `json:"entries"`
+	}
+	if json.Unmarshal([]byte(r.call(r.historyAt).String()), &h) != nil {
+		return 0, nil
+	}
+	return h.At, h.Entries
+}
+
+// historyJSON is web.js's host function that gives the session history
+// the page loads into, as JSON.
+func (r *Runtime) historyJSON(wjs.FunctionCall) (wjs.Value, error) {
+	h := r.opt.History
+	if h.How == "" {
+		h.How = Push
+	}
+	b, err := json.Marshal(h)
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	return r.val(string(b)), nil
+}
+
+// Traverse goes to entry i of the session history of the window's
+// document, as the browser's back and forward buttons do.
+func (r *Runtime) Traverse(i int) {
+	defer r.guard()
+	r.call(r.goHistory, r.val(i))
+}

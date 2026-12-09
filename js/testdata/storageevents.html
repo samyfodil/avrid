@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>storageevents</title>
+<iframe id=f src="storageevents-child.html"></iframe>
+<iframe id=b></iframe>
+<script>
+const out = [];
+window.result = () => out.join('\n');
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const str = v => v === null ? 'null' : v;
+const desc = (e, w) => [e.type, str(e.key), str(e.oldValue), str(e.newValue), e.url.replace(location.origin, ''),
+	e.storageArea === w.localStorage ? 'local' : e.storageArea === w.sessionStorage ? 'session' : String(e.storageArea),
+	e.bubbles, e.cancelable, e.composed, e.isTrusted, e.target === w, e.currentTarget === w, e.eventPhase, e instanceof w.StorageEvent, e.defaultPrevented].join(' ');
+localStorage.clear();
+sessionStorage.clear();
+let seen = 0;
+const got = { blank: [], child: [], parent: [] };
+const note = (who, ...a) => { seen++; got[who].push(a.join(' ')); };
+const flush = () => { for (const k in got) { for (const l of got[k]) log(k, l); got[k] = []; } };
+addEventListener('storage', e => note('parent', desc(e, window)));
+const childReady = new Promise(r => addEventListener('message', function m(e) { if (e.data === 'ready') { removeEventListener('message', m); r(); } }));
+addEventListener('message', e => { if (Array.isArray(e.data) && e.data[0] === 'child') note(...e.data); });
+const ask = async (label, cmd) => { log('--', label); f.contentWindow.postMessage(cmd, '*'); await wait(200); flush(); };
+const step = async (label, fn) => { log('--', label); const n = seen; fn(); log('sync', seen - n); await wait(200); flush(); };
+(async () => {
+await childReady;
+const bw = b.contentWindow;
+bw.addEventListener('storage', e => note('blank', desc(e, bw)));
+await step('set', () => localStorage.setItem('a', '1'));
+await step('same value', () => localStorage.setItem('a', '1'));
+await step('change', () => localStorage.setItem('a', '2'));
+await step('remove missing', () => localStorage.removeItem('zz'));
+await step('remove', () => localStorage.removeItem('a'));
+await step('clear empty', () => localStorage.clear());
+await step('set b', () => { localStorage.b = 'x'; });
+await step('clear', () => localStorage.clear());
+await step('number', () => localStorage.setItem(5, 6));
+await step('delete prop', () => { delete localStorage[5]; });
+await step('three', () => { localStorage.o1 = 1; localStorage.o2 = 2; localStorage.o3 = 3; });
+await step('blank sets', () => bw.localStorage.setItem('c', '3'));
+log('blank area', bw.localStorage === localStorage, bw.localStorage.getItem('c'));
+await ask('child sets', 'set');
+await step('session set', () => sessionStorage.setItem('s', '1'));
+await step('blank session', () => bw.sessionStorage.setItem('s2', '2'));
+await ask('child session', 'session');
+await ask('child reads', 'read');
+bw.onstorage = e => note('blank', 'onstorage', e.key);
+await step('onstorage', () => localStorage.setItem('h', '1'));
+bw.onstorage = null;
+const bw2 = (() => { const x = document.createElement('iframe'); document.body.append(x); return x; })();
+const w2 = bw2.contentWindow;
+w2.addEventListener('storage', e => note('parent', 'gone', e.key));
+bw2.remove();
+await step('after remove', () => localStorage.setItem('r', '1'));
+log('-- final', JSON.stringify(Object.entries(localStorage).sort()), JSON.stringify(Object.entries(sessionStorage).sort()));
+})().catch(e => log('failed', e.name, e.message));
+</script>

@@ -1,0 +1,40 @@
+<!doctype html><body><script>
+const out = [];
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : String(v); } catch (e) { return `${e.name}: ${e.message}`; } };
+(async () => {
+out.push(`statics: ${Object.getOwnPropertyNames(AbortSignal).sort().join(',')} ${AbortSignal.any.length} ${AbortSignal.timeout.length}`);
+const a = new AbortController(), b = new AbortController();
+const s = AbortSignal.any([a.signal, b.signal]);
+const ev = [];
+a.signal.onabort = () => ev.push(`a ${s.aborted}`);
+s.onabort = e => ev.push(`any ${e.target === s} ${String(s.reason)}`);
+b.signal.onabort = () => ev.push('b');
+out.push(`any: ${s instanceof AbortSignal} ${s.aborted} ${s === a.signal}`);
+a.abort('r1');
+b.abort('r2');
+out.push(`events: ${ev.join(', ')} | ${s.reason}`);
+const pre = AbortSignal.any([AbortSignal.abort('pre'), a.signal]);
+out.push(`pre: ${pre.aborted} ${pre.reason}`);
+out.push(`empty: ${t(() => AbortSignal.any([]).aborted)}`);
+out.push(`nested: ${t(() => { const c = new AbortController(); const s1 = AbortSignal.any([c.signal]); const s2 = AbortSignal.any([s1]); const r = []; s1.onabort = () => r.push('s1'); s2.onabort = () => r.push('s2'); c.signal.onabort = () => r.push('c'); c.abort(); return r.join(','); })}`);
+out.push(`no args: ${t(() => AbortSignal.any())}`);
+out.push(`not seq: ${t(() => AbortSignal.any(5))}`);
+out.push(`bad item: ${t(() => AbortSignal.any([{}]))}`);
+out.push(`timeout no args: ${t(() => AbortSignal.timeout())}`);
+out.push(`timeout neg: ${t(() => AbortSignal.timeout(-1))}`);
+out.push(`timeout nan: ${t(() => AbortSignal.timeout(NaN))}`);
+out.push(`timeout inf: ${t(() => AbortSignal.timeout(Infinity))}`);
+out.push(`timeout str: ${t(() => AbortSignal.timeout('5').aborted)}`);
+const ts = AbortSignal.timeout(10);
+const t0 = performance.now();
+await new Promise(r => ts.onabort = r);
+out.push(`timeout: ${ts.aborted} ${ts.reason.name} ${ts.reason.message} ${ts.reason.code} ${performance.now() - t0 >= 9}`);
+out.push(`timeout throw: ${t(() => ts.throwIfAborted())}`);
+const z = AbortSignal.timeout(0);
+out.push(`timeout0 sync: ${z.aborted}`);
+await new Promise(r => setTimeout(r, 5));
+out.push(`timeout0 later: ${z.aborted}`);
+window.result = out.join('\n');
+document.body.textContent = window.result;
+})();
+</script>

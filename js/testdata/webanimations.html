@@ -1,0 +1,129 @@
+<!doctype html>
+<style>#a,#b,#c,#d,#e{width:10px;height:10px;opacity:0.9}</style>
+<div id=a></div><div id=b></div><div id=c></div><div id=d style="display:none"></div><div id=e></div>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const j = v => JSON.stringify(v, (k, x) => typeof x === 'number' && !Number.isFinite(x) ? String(x) : x);
+const err = f => { try { f(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } };
+const op = el => getComputedStyle(el).opacity;
+
+// creation and the objects
+const an = a.animate([{ opacity: 0 }, { opacity: 1 }], 1000);
+log.push('types ' + (an instanceof Animation) + ' ' + (an.effect instanceof KeyframeEffect) + ' ' + (an.timeline === document.timeline) + ' ' + (document.timeline instanceof DocumentTimeline) + ' ' + Object.prototype.toString.call(an));
+log.push('fresh ' + an.playState + ' ' + an.pending + ' ' + an.startTime + ' ' + an.currentTime + ' ' + an.playbackRate + ' ' + j(an.id) + ' ' + an.replaceState + ' ' + (an.effect.target === a));
+log.push('timing ' + j(an.effect.getTiming()));
+log.push('computed ' + j(an.effect.getComputedTiming()));
+log.push('kf ' + j(an.effect.getKeyframes()));
+
+// keyframe forms
+const kfs = [
+  [{ opacity: 0, easing: 'ease-in' }, { opacity: 0.5, offset: 0.3 }, { opacity: 1, composite: 'add' }],
+  { opacity: [0, 1], transform: ['none', 'translateX(10px)'], offset: [0, 1], easing: 'steps(2)' },
+  { opacity: [0, 0.2, 1] },
+  { opacity: 1 },
+  [{ marginLeft: '10px', backgroundColor: 'red', cssFloat: 'left', '--x': '1' }],
+  [],
+];
+const sorted = l => l.map(o => Object.fromEntries(Object.entries(o).sort((x, y) => x[0] < y[0] ? -1 : 1)));
+for (const k of kfs) log.push('form ' + err(() => log.push('  ' + j(sorted(new KeyframeEffect(null, k, 100).getKeyframes())))));
+
+// errors
+const bad = [
+  () => a.animate([{ opacity: 0 }], { easing: 'foo' }),
+  () => a.animate([{ opacity: 0 }], { duration: -1 }),
+  () => a.animate([{ opacity: 0 }], { iterations: -1 }),
+  () => a.animate([{ opacity: 0, offset: 0.6 }, { opacity: 1, offset: 0.2 }], 100),
+  () => a.animate([{ opacity: 0, offset: 2 }], 100),
+  () => a.animate([{ opacity: 0, easing: 'nope' }], 100),
+  () => a.animate({ opacity: [0, 1], offset: [0.5, 0.2] }, 100),
+  () => a.animate([{ opacity: 0 }], { fill: 'sideways' }),
+  () => a.animate(),
+  () => new Animation(5),
+  () => a.animate([{ opacity: 0 }], { duration: 'x' }),
+];
+for (const f of bad) log.push('bad ' + err(f));
+for (const x of a.getAnimations()) if (x !== an) x.cancel();
+
+// timing at set times
+const t = b.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, delay: 200, endDelay: 100, iterations: 2, direction: 'alternate', easing: 'linear', fill: 'both' });
+t.pause();
+for (const ct of [0, 100, 450, 1200, 1700, 2199, 2250, 2400]) {
+  t.currentTime = ct;
+  const c = t.effect.getComputedTiming();
+  log.push('at ' + ct + ' ' + op(b) + ' ' + t.playState + ' ' + c.progress + ' ' + c.currentIteration + ' ' + c.localTime + ' ' + c.activeDuration + ' ' + c.endTime);
+}
+t.cancel();
+log.push('cancelled ' + op(b) + ' ' + t.playState + ' ' + t.currentTime + ' ' + t.startTime);
+
+// easing between keyframes, composite order, fill
+const e1 = c.animate([{ opacity: 0 }, { opacity: 1, easing: 'ease-in' }, { opacity: 0.5 }], { duration: 1000, easing: 'ease-out' });
+e1.pause(); e1.currentTime = 250;
+const e2 = c.animate({ opacity: [0.2, 0.4] }, { duration: 1000 });
+e2.pause(); e2.currentTime = 500;
+log.push('order ' + op(c) + ' ' + j(document.getAnimations().map(x => x.effect.target.id)));
+e2.cancel(); log.push('order2 ' + op(c));
+e1.currentTime = 750; log.push('ease ' + op(c));
+e1.finish(); log.push('nofill ' + op(c) + ' ' + e1.playState + ' ' + e1.currentTime);
+
+// hidden element
+const h = d.animate([{ opacity: 0 }, { opacity: 1 }], 1000);
+log.push('hidden ' + h.playState + ' ' + op(d));
+
+// properties
+const p = e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, id: 'p' });
+p.playbackRate = 2; log.push('rate ' + p.playbackRate + ' ' + p.id);
+p.pause(); p.currentTime = 300; log.push('paused ' + p.playState + ' ' + p.currentTime + ' ' + op(e));
+p.reverse(); log.push('reversed ' + p.playbackRate + ' ' + p.playState + ' ' + p.pending + ' ' + p.currentTime);
+p.updatePlaybackRate(1); log.push('updated ' + p.playbackRate);
+p.pause(); p.currentTime = 400;
+p.commitStyles(); log.push('commit ' + e.style.opacity + ' ' + j(e.getAttribute('style')));
+p.effect.updateTiming({ duration: 2000, easing: 'steps(4, end)' }); log.push('updateTiming ' + j(p.effect.getTiming()) + ' ' + op(e));
+p.effect.setKeyframes({ opacity: [1, 0] }); log.push('setKeyframes ' + op(e));
+log.push('err ' + err(() => p.effect.updateTiming({ iterationStart: -1 })) + ' | ' + err(() => { p.playbackRate = 0; p.reverse(); p.playbackRate = 1; }));
+p.cancel();
+
+// promises and events
+const q = e.animate([{ opacity: 0 }, { opacity: 1 }], 100);
+const ev = [];
+q.onfinish = x => ev.push('onfinish ' + x.type + ' ' + (x instanceof AnimationPlaybackEvent) + ' ' + x.currentTime + ' ' + (typeof x.timelineTime) + ' ' + x.bubbles + ' ' + x.cancelable);
+q.addEventListener('finish', () => ev.push('finish listener'));
+q.ready.then(x => ev.push('ready ' + (x === q) + ' ' + q.playState + ' ' + q.pending + ' ' + (typeof q.startTime)));
+q.finished.then(x => ev.push('finished ' + (x === q) + ' ' + q.playState));
+q.finish();
+ev.push('after finish() ' + q.playState + ' ' + q.currentTime + ' ' + q.pending);
+const r = e.animate([{ opacity: 0 }, { opacity: 1 }], 100);
+const rf = r.finished;
+r.oncancel = x => ev.push('oncancel ' + x.currentTime + ' ' + (typeof x.timelineTime));
+rf.catch(x => ev.push('finished rejected ' + x.name + ': ' + x.message + ' ' + (r.finished === rf)));
+r.ready.catch(x => ev.push('ready rejected ' + x.name));
+r.cancel();
+ev.push('after cancel() ' + r.playState);
+
+// replacing filled animations
+const f1 = a.animate({ opacity: [0, 0.3] }, { duration: 10, fill: 'forwards' });
+const f2 = a.animate({ opacity: [0, 0.6] }, { duration: 10, fill: 'forwards' });
+f1.onremove = x => ev.push('remove ' + x.type + ' ' + f1.replaceState);
+f1.finish(); f2.finish();
+
+// animations running on the clock
+const run = e.animate({ opacity: [0, 1] }, 300);
+const inf = d.animate({ transform: ['translateX(0px)', 'translateX(100px)'] }, { duration: 100, iterations: Infinity });
+const fwd = c.animate({ transform: ['none', 'translateX(10px)'] }, { duration: 50, fill: 'forwards' });
+let mid;
+setTimeout(() => {
+  const o = +op(e);
+  mid = 'mid ' + run.playState + ' ' + run.pending + ' ' + (o > 0 && o < 1) + ' ' + (typeof run.startTime);
+}, 150);
+run.finished.then(() => ev.push('run finished ' + run.currentTime + ' ' + op(e)));
+setTimeout(() => {
+  log.push(...ev);
+  log.push('replace ' + f1.replaceState + ' ' + f2.replaceState + ' ' + op(a) + ' ' + a.getAnimations().length);
+  f2.persist(); log.push('persist ' + f2.replaceState);
+  log.push(mid);
+  log.push('ran ' + run.playState + ' ' + op(e) + ' ' + inf.playState + ' ' + inf.pending + ' ' + fwd.playState + ' ' + getComputedStyle(c).transform);
+  log.push('all ' + j(document.getAnimations().map(x => x.effect.target.id)));
+  inf.cancel();
+  log.push('left ' + j(document.getAnimations().map(x => x.effect.target.id)));
+}, 600);
+</script>

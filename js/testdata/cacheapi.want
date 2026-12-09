@@ -1,0 +1,66 @@
+-- interfaces
+object true function [object CacheStorage] constructor,delete,has,keys,match,open add,addAll,constructor,delete,keys,match,matchAll,put
+new Cache threw TypeError: Failed to construct 'Cache': Illegal constructor
+new CacheStorage threw TypeError: Failed to construct 'CacheStorage': Illegal constructor
+lengths 1 1 2 0 0 1
+-- storage
+empty [] false undefined
+open true false [object Cache] true ["a"]
+keys order ["a","b","c"]
+delete true false ["a","c"]
+reopened ["a","c","b"]
+names false ["a","c","b","1"]
+-- put and match
+put returns true undefined
+match true 201 Made 1 text/x one default  false true true
+again false one
+headers immutable 2
+miss undefined 201 undefined 201
+fragment 201 201
+storage match 201 undefined 201 undefined
+keys 2 true /r2,/r1?q=1 GET,GET 200
+keys filtered 1 0 1
+matchAll 2 two,one again
+matchAll one 1 1 0
+delete entry true false 1 true 0
+-- vary
+vary 200 undefined 200 undefined
+vary replace 1 v2
+-- errors
+put post threw TypeError: Failed to execute 'put' on 'Cache': Request method 'POST' is unsupported
+put scheme threw TypeError: Failed to execute 'put' on 'Cache': Request scheme 'data' is unsupported
+put 206 threw TypeError: Failed to execute 'put' on 'Cache': Partial response (status code 206) is unsupported
+put vary star threw TypeError: Failed to execute 'put' on 'Cache': Vary header contains *
+put used threw TypeError: Failed to execute 'put' on 'Cache': Response body is already used
+put no args threw TypeError: Failed to execute 'put' on 'Cache': 2 arguments required, but only 0 present.
+put one arg threw TypeError: Failed to execute 'put' on 'Cache': 2 arguments required, but only 1 present.
+put not response threw TypeError: Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.
+match no args threw TypeError: Failed to execute 'match' on 'Cache': 1 argument required, but only 0 present.
+open no args threw TypeError: Failed to execute 'open' on 'CacheStorage': 1 argument required, but only 0 present.
+delete no args threw TypeError: Failed to execute 'delete' on 'CacheStorage': 1 argument required, but only 0 present.
+add no args threw TypeError: Failed to execute 'add' on 'Cache': 1 argument required, but only 0 present.
+addAll not seq threw TypeError: Failed to execute 'addAll' on 'Cache': The provided value cannot be converted to a sequence.
+match post [null,0]
+add post threw TypeError: Failed to execute 'add' on 'Cache': Request method 'POST' is unsupported
+add scheme threw TypeError: Failed to execute 'add' on 'Cache': Request scheme 'data' is unsupported
+-- bodies
+after put true
+put done true lock
+bin 1,2,3 null
+blob text/b bl
+stream st
+null body 204 null 
+-- add
+add 200,basic,/cacheapi.html,false,true
+add 404 threw TypeError: Failed to execute 'add' on 'Cache': Request failed
+addAll dup threw InvalidStateError: Failed to execute 'addAll' on 'Cache': Cache.addAll(): duplicate requests (http://127.0.0.1:48777/cacheapi.html?d)
+addAll /cacheapi.html,/cacheapi.html?x,/cacheapi.html?y
+addAll empty undefined
+fetched response put basic,/cacheapi.html,text/html
+-- order and sharing
+final keys /v,/lock,/bin,/blob,/stream,/empty,/cacheapi.html,/cacheapi.html?x,/cacheapi.html?y,/copy
+shared true
+cache delete true false
+orphan 10,200
+reopen fresh 0
+cleared []

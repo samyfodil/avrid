@@ -1,0 +1,79 @@
+-- b Enter
+keydown #b "Enter"
+keypress #b "Enter"
+click #b PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+keyup #b "Enter"
+-- b Space
+keydown #b " "
+keypress #b " "
+keyup #b " "
+click #b PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+-- sb Enter
+keydown #sb "Enter"
+keypress #sb "Enter"
+click #sb PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+submit #f by sb
+keyup #sb "Enter"
+-- ib Space
+keydown #ib " "
+keypress #ib " "
+keyup #ib " "
+click #ib PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+-- is Enter
+keydown #is "Enter"
+keypress #is "Enter"
+click #is PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+submit #f by is
+keyup #is "Enter"
+-- cb Space
+keydown #cb " "
+keypress #cb " "
+keyup #cb " "
+click #cb PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+change #cb true
+-- cb Enter
+keydown #cb "Enter"
+keypress #cb "Enter"
+click #sb PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+submit #f by sb
+keyup #cb "Enter"
+-- rb Space
+keydown #rb " "
+keypress #rb " "
+keyup #rb " "
+click #rb PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+change #rb true
+-- tx Enter
+keydown #tx "Enter"
+keypress #tx "Enter"
+click #sb PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+submit #f by sb
+keyup #tx "Enter"
+-- a Enter
+keydown #a "Enter"
+click #a PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+keyup #a "Enter"
+-- a Space
+keydown #a " "
+keypress #a " "
+keyup #a " "
+-- s Enter
+keydown #s "Enter"
+keypress #s "Enter"
+click #s PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+keyup #s "Enter"
+toggle open
+-- s Space
+keydown #s " "
+keypress #s " "
+keyup #s " "
+click #s PointerEvent true d=0 b=0 pt="" pid=-1 x=0
+toggle closed
+-- dv Enter
+keydown #dv "Enter"
+keypress #dv "Enter"
+keyup #dv "Enter"
+-- dv Space
+keydown #dv " "
+keypress #dv " "
+keyup #dv " "

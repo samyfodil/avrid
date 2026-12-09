@@ -1,0 +1,1753 @@
+// Package style computes each element's style with the CSS cascade: the
+// user-agent style sheet, the presentational attributes the HTML standard
+// maps to CSS, the page's style sheets and style="" attributes, and
+// inheritance. Computed styles are fixed-size records in the page's style
+// arena, shared between elements whose styles are equal; an element's Aux
+// field holds its record's Ref.
+package style
+
+import (
+	"math"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/font"
+	"github.com/samyfodil/avrid/pagemem"
+)
+
+// Ext.Fit values, object-fit.
+const (
+	FitFill uint8 = iota
+	FitContain
+	FitCover
+	FitNone
+	FitScaleDown
+)
+
+const (
+	bold   = font.Bold
+	italic = font.Italic
+	mono   = font.Mono
+)
+
+// A Style's Face holds, above its built-in face bits, 1 + the index in
+// Env.Families of its web font family, or 0.
+const (
+	FamilyShift = 3
+	MaxFamilies = 1<<(8-FamilyShift) - 1
+)
+
+// The fonts Chrome on Linux draws the families in, whose metrics lines
+// with a built-in face take.
+// FontBits record what Blink's rule that the monospace family alone draws
+// text at 13/16 the size needs to know.
+const (
+	FontAbsSize   = 1 << iota // font-size is a length not relative to a font, here or on an ancestor
+	FontMonospace             // font-family is just the monospace generic
+	FontNoKern                // font-kerning: none, or font-feature-settings turns kern off
+	FontNoLiga                // common ligatures are off
+	// FontBits>>FontKeywordShift is the size keyword font-size took here or
+	// inherited, 1 for xx-small to 8 for xxx-large, or 0.
+	FontKeywordShift = 4
+	fontKeyword      = 0xf << FontKeywordShift
+)
+
+// keywordSizes are the font-size keywords' sizes, xx-small to xxx-large,
+// and Chrome's for the monospace family alone.
+var keywordSizes = [2][8]float32{{9, 10, 13, 16, 18, 24, 32, 48}, {9, 10, 12, 13, 16, 20, 26, 39}}
+
+// Style.Gen values, the built-in families.
+const (
+	GenSerif      = font.FamilySerif      // Liberation Serif, the default
+	GenSans       = font.FamilySans       // Liberation Sans
+	GenMono       = font.FamilyMono       // Liberation Mono
+	GenDejaVuMono = font.FamilyDejaVuMono // DejaVu Sans Mono
+	GenSystem     = font.FamilyNoto       // Noto Sans
+	GenDejaVu     = font.FamilyDejaVu     // DejaVu Sans
+)
+
+type Display uint8
+
+const (
+	DisplayInline Display = iota
+	DisplayBlock
+	DisplayListItem
+	DisplayInlineBlock
+	DisplayNone
+	DisplayTable
+	DisplayInlineTable
+	DisplayRowGroup
+	DisplayHeaderGroup
+	DisplayFooterGroup
+	DisplayRow
+	DisplayCell
+	DisplayColumn
+	DisplayColumnGroup
+	DisplayCaption
+	// DisplayContents makes no box: once styled, its element leaves the
+	// tree and its children take its place (see dom.Document.Unwrap).
+	DisplayContents
+)
+
+// BlockLevel reports whether boxes of display d stack vertically in a block
+// container.
+func (d Display) BlockLevel() bool {
+	switch d {
+	case DisplayBlock, DisplayListItem, DisplayTable:
+		return true
+	}
+	return false
+}
+
+// TablePart reports whether d is internal to a table.
+func (d Display) TablePart() bool { return d >= DisplayRowGroup && d <= DisplayCaption }
+
+// Align is text-align in its low bits, with direction: rtl as AlignRTL
+// and the bidi override its text is in.
+type Align uint8
+
+const (
+	AlignStart Align = iota
+	AlignLeft
+	AlignCenter
+	AlignRight
+	AlignEnd
+	AlignJustify
+
+	AlignText Align = 0x1f // the bits text-align takes
+	// AlignOverride marks text inside an element with unicode-bidi:
+	// bidi-override or isolate-override, whose direction it takes, rtl
+	// with AlignOverrideRTL.
+	AlignOverrideRTL Align = 0x20
+	AlignOverride    Align = 0x40
+	AlignRTL         Align = 0x80
+)
+
+// Bidi is a unicode-bidi value.
+type Bidi uint8
+
+const (
+	BidiNormal Bidi = iota
+	BidiEmbed
+	BidiIsolate
+	BidiOverride
+	BidiIsolateOverride
+	BidiPlaintext
+)
+
+// RTL reports whether s has direction: rtl.
+func (s *Style) RTL() bool { return s.Align&AlignRTL != 0 }
+
+type WhiteSpace uint8
+
+const (
+	WSNormal WhiteSpace = iota
+	WSNoWrap
+	WSPre
+	WSPreWrap
+	WSPreLine
+)
+
+// withWrap is w with text-wrap-mode wrap if wrap, else nowrap, where the
+// spaces it collapses or keeps have both.
+func (w WhiteSpace) withWrap(wrap bool) WhiteSpace {
+	switch {
+	case wrap && w == WSNoWrap:
+		return WSNormal
+	case wrap && w == WSPre:
+		return WSPreWrap
+	case !wrap && w == WSNormal:
+		return WSNoWrap
+	case !wrap && w == WSPreWrap:
+		return WSPre
+	}
+	return w
+}
+
+// Style.WrapStyle values, text-wrap-style.
+const (
+	WrapBalance = 1 + iota
+	WrapStable
+	WrapPretty
+)
+
+// Collapse reports whether runs of spaces and tabs collapse to one space.
+func (w WhiteSpace) Collapse() bool { return w == WSNormal || w == WSNoWrap || w == WSPreLine }
+
+// Wrap reports whether lines may break at spaces.
+func (w WhiteSpace) Wrap() bool { return w != WSNoWrap && w != WSPre }
+
+// KeepNewlines reports whether newlines force line breaks.
+func (w WhiteSpace) KeepNewlines() bool { return w >= WSPre }
+
+type VAlign uint8
+
+const (
+	VBaseline VAlign = iota
+	VSub
+	VSuper
+	VTop
+	VMiddle
+	VBottom
+	VTextTop
+	VTextBottom
+)
+
+type BorderStyle uint8
+
+const (
+	BorderNone BorderStyle = iota
+	BorderSolid
+	BorderInset
+	BorderOutset
+	BorderGroove
+	BorderRidge
+	BorderDotted
+	BorderDashed
+	BorderDouble
+	BorderHidden // as none, except that it wins in collapsed table borders
+	BorderAuto   // outline-style: auto, Chrome's focus ring
+)
+
+const (
+	DecoUnderline = 1
+	DecoStrike    = 2
+	DecoOverline  = 4
+	DecoDotted    = 8
+	DecoDashed    = 16
+	DecoDouble    = 32
+	// DecoStyles are the bits of text-decoration-style.
+	DecoStyles = DecoDotted | DecoDashed | DecoDouble
+)
+
+type ListStyle uint8
+
+const (
+	ListNone ListStyle = iota
+	ListDisc
+	ListCircle
+	ListSquare
+	ListDecimal
+	ListLowerAlpha
+	ListUpperAlpha
+	ListLowerRoman
+	ListUpperRoman
+	ListDisclosureClosed
+	ListDisclosureOpen
+)
+
+// Flags mark lengths that are auto or percentages of the containing block,
+// and a few keyword properties.
+const (
+	AutoLeft     = 1 << iota // margin-left: auto
+	AutoRight                // margin-right: auto
+	PctWidth                 // Width is a percentage
+	PctHeight                // Height is a percentage
+	PctMinWidth              // MinWidth is a percentage
+	PctMaxWidth              // MaxWidth is a percentage
+	BorderBox                // box-sizing: border-box
+	Hidden                   // visibility: hidden
+	FitContent               // width: fit-content
+	LineHeightPx             // LineHeight is a length in px, not a multiple of Size
+	NewBFC                   // display: flow-root, or overflow other than visible
+	ListInside               // list-style-position: inside
+	ZAuto                    // z-index: auto
+	AutoTop                  // top: auto; AutoRight..AutoLeft follow as AutoTop<<side
+	autoInsetRight
+	autoInsetBottom
+	autoInsetLeft
+	PctTop // top is a percentage; the other sides follow as PctTop<<side
+	pctInsetRight
+	pctInsetBottom
+	pctInsetLeft
+	InlineStatic // absolutely positioned, and inline-level before blockification
+	AutoMarginTop
+	AutoMarginBottom
+	ClipRect      // clip is a rect(); Clip holds its offsets
+	FlexBox       // display: flex, inline-flex, grid or inline-grid (Ext.Grid)
+	AutoMinWidth  // min-width: auto
+	AutoMinHeight // min-height: auto
+	FlexItem      // a child of a flex or grid container
+	Calc          // some lengths are in Ext.Calc
+	Collapse      // border-collapse: collapse
+	CaptionBottom // caption-side: bottom
+)
+
+// Style.Scheme values.
+const (
+	SchemeLight = iota
+	SchemeDark
+)
+
+// Ext.Calc slots.
+const (
+	SlotWidth = iota
+	SlotHeight
+	SlotMinWidth
+	SlotMaxWidth
+	SlotMinHeight
+	SlotMaxHeight
+	SlotMargin // + side
+	SlotPad    = SlotMargin + 4
+	SlotInset  = SlotPad + 4
+	SlotBasis  = SlotInset + 4 // flex-basis
+	NumSlots   = SlotBasis + 1
+)
+
+// Style.Flex holds flex-direction, flex-wrap and which flex lengths are
+// percentages.
+const (
+	FlexRow           = 0
+	FlexRowReverse    = 1
+	FlexColumn        = 2
+	FlexColumnReverse = 3
+	FlexDirection     = 3 // the bits flex-direction takes
+	FlexWrap          = 4
+	FlexWrapReverse   = 8 // with FlexWrap
+	FlexPctBasis      = 16
+	FlexPctRowGap     = 32
+	FlexPctColumnGap  = 64
+)
+
+// BreakKind is how break-before, break-after or break-inside breaks
+// columns: a page break does not break them.
+type BreakKind uint8
+
+const (
+	BreakAuto BreakKind = iota
+	BreakAvoid
+	BreakColumn
+)
+
+// BoxAlign is a value of justify-content, align-content, align-items or
+// align-self. BoxNormal is the initial value of each, auto for align-self.
+type BoxAlign uint8
+
+const (
+	BoxNormal BoxAlign = iota
+	BoxStretch
+	BoxStart
+	BoxEnd
+	BoxFlexStart
+	BoxFlexEnd
+	BoxCenter
+	BoxRight
+	BoxBaseline
+	BoxLastBaseline
+	BoxSpaceBetween
+	BoxSpaceAround
+	BoxSpaceEvenly
+)
+
+// BasisContent is the flex-basis content keyword.
+const BasisContent = -2
+
+// MaxContent is a max-height of an intrinsic size keyword (fit-content,
+// min-content, max-content): the box's content height.
+const MaxContent = -2
+
+// ClipAuto marks an auto side of a clip rect.
+const ClipAuto = float32(1 << 30)
+
+type Float uint8
+
+const (
+	FloatNone Float = iota
+	FloatLeft
+	FloatRight
+)
+
+type Clear uint8
+
+const (
+	ClearNone Clear = iota
+	ClearLeft
+	ClearRight
+	ClearBoth
+)
+
+type Position uint8
+
+const (
+	PosStatic Position = iota
+	PosRelative
+	PosAbsolute
+	PosFixed
+	PosSticky
+)
+
+type Transform uint8
+
+const (
+	TransformNone Transform = iota
+	TransformUppercase
+	TransformLowercase
+	TransformCapitalize
+	// TransformMathAuto draws a lone letter in its mathematical italic
+	// form.
+	TransformMathAuto
+)
+
+// Style.Math bits.
+const (
+	// MathBox marks a MathML element with display: math or block math,
+	// laid out by the math layout (see Display, which tells which).
+	MathBox = 1 << iota
+	// MathCompact is math-style: compact, MathShiftCompact math-shift:
+	// compact. Both are inherited.
+	MathCompact
+	MathShiftCompact
+)
+
+// Ext.MathLen indices: an operator's lspace and rspace (mpadded's lspace
+// too), mpadded's and mspace's height and depth, mpadded's voffset, an
+// operator's minsize and maxsize, and a fraction's linethickness.
+const (
+	MathLSpace = iota
+	MathRSpace
+	MathHeight
+	MathDepth
+	MathVOffset
+	MathMinSize
+	MathMaxSize
+	MathThickness
+	mathLens
+)
+
+// Overflow values, x in the low three bits of Style.Overflow and y in
+// the three above the fourth.
+const (
+	OverflowVisible = iota
+	OverflowHidden
+	OverflowClip
+	OverflowScroll
+	OverflowAuto
+)
+
+// Style.Overflow bits marking the scroll bars whose room the padding
+// includes: GutterBottom for a horizontal bar, GutterSide for a vertical.
+const (
+	GutterBottom = 0x08
+	GutterSide   = 0x80
+)
+
+// OverflowX and OverflowY are s's overflow-x and overflow-y.
+func (s *Style) OverflowX() uint8 { return s.Overflow & 7 }
+func (s *Style) OverflowY() uint8 { return s.Overflow >> 4 & 7 }
+
+// Size containment and container types.
+const (
+	ContainInlineSize = 1
+	ContainSize       = 2
+)
+
+// Auto is the value of an unset width, height or max size.
+const Auto = -1
+
+// Sides index Margin, Pad and Border.
+const (
+	Top = iota
+	Right
+	Bottom
+	Left
+)
+
+// Style is a computed style. It holds no pointers, so a record in page memory
+// is read by casting.
+type Style struct {
+	Display       Display
+	Face          uint8 // font.Bold | font.Italic | font.Mono, and a web font family << FamilyShift
+	Gen           uint8 // for a built-in face, the font Chrome would draw in: Gen*
+	FontBits      uint8 // FontAbsSize | FontMonospace | FontNoKern | FontNoLiga
+	Align         Align
+	AlignLast     Align // text-align-last plus one; 0 is auto
+	WhiteSpace    WhiteSpace
+	Deco          uint8
+	List          ListStyle
+	VAlign        VAlign
+	BorderStyle   BorderStyle    // the style borders are drawn in: the first side's that has one
+	SideStyle     [4]BorderStyle // each side's border-style
+	Float         Float
+	Clear         Clear
+	Position      Position
+	TextTransform Transform
+	Overflow      uint8
+	Flex          uint8
+	Bidi          Bidi     // unicode-bidi, which is not inherited
+	Scheme        uint8    // SchemeDark when color-scheme makes the element dark
+	Writing       uint8    // writing-mode and text-orientation (see WritingMode)
+	Weight        uint16   // font-weight, 1-1000
+	MoreFaces     [2]uint8 // the web font families after Face's, which draw what it lacks
+	Math          uint8    // MathBox | MathCompact | MathShiftCompact
+	MathDepth     int8     // math-depth
+	Bars          uint8    // scrollbar-width: BarsThin or BarsNone, 0 for auto
+	WrapStyle     uint8    // text-wrap-style: WrapBalance, WrapStable or WrapPretty, 0 for auto
+	Flags         uint32
+	Size          float32   // font size, px
+	LineHeight    float32   // multiple of Size (or px, see LineHeightPx); 0 is normal (the font's own line spacing)
+	Color         uint32    // RGBA, r in the low byte
+	Background    uint32    // 0: none
+	BorderColor   [4]uint32 // 0: currentColor
+	Margin        [4]float32
+	Pad           [4]float32
+	Border        [4]float32 // widths: 0 on sides whose style is none
+
+	Width, Height        float32 // Auto, px, or a percentage (see Flags)
+	MinWidth, MaxWidth   float32
+	MinHeight, MaxHeight float32
+
+	TextIndent float32 // px, plus IndentPct percent of the containing block's width
+	IndentPct  float32
+	Shift      float32 // baseline offset from the block's baseline (sub, super), px
+	Spacing    float32 // border-spacing, px
+
+	// DecoSize and DecoShift are the font size and Shift of the box whose
+	// text-decoration-line the decorations come from, Blink's decorating
+	// box.
+	DecoSize, DecoShift float32
+
+	Inset         [4]float32 // top, right, bottom, left: px or percentages (see Flags)
+	ZIndex        int32
+	Opacity       float32
+	LetterSpacing float32 // px added after each character
+	WordSpacing   float32 // px added to each space
+
+	BgImage    pagemem.Ref // the top background layer's Image, 0: none
+	Ext        pagemem.Ref // the Ext record, 0: initial values
+	TextShadow pagemem.Ref // the text-shadow list, as Ext.Shadow; 0: none
+	// TextFill is the style of the nearest ancestor with background-clip:
+	// text, whose background the text is painted with; 0: none.
+	TextFill pagemem.Ref
+	// Family is the font-family list as getComputedStyle prints it: a
+	// uint32 length, then the text; 0 for the default family.
+	Family pagemem.Ref
+}
+
+// Ext holds the properties few elements set, out of line so that Style,
+// copied and hashed several times per element, stays small. Records are
+// interned like styles.
+type Ext struct {
+	Clip [4]float32 // clip: rect() offsets from the border box's top left, or ClipAuto
+	// Radius is the corner radii, top left, top right, bottom right, bottom
+	// left, each horizontal then vertical: px plus RadiusPct percent of the
+	// border box, at least 0.
+	Radius    [4][2]float32
+	RadiusPct [4][2]float32
+
+	BgPos    [2]float32 // background-position: px offsets
+	BgPosPct [2]float32 // plus percentages of the space the image leaves
+	// BgSize is the background-size, px plus BgSizePct percent, of each
+	// axis whose Bg flags aren't auto.
+	BgSize    [2]float32
+	BgSizePct [2]float32
+	BgFlags   uint32
+	// BgLists holds background-position, -size and -repeat when they list
+	// more than one layer: a uint32 count, then that many BgItems. The
+	// fields above are the first.
+	BgLists [3]pagemem.Ref
+	// Mask is the mask-image layers and their mask-position, -size,
+	// -repeat, -origin, -clip and -mode, kept as the background's are.
+	Mask Layers
+
+	Justify, AlignItems, AlignSelf, AlignContent BoxAlign
+	JustifyItems, JustifySelf                    BoxAlign
+	// Grid marks a grid container, display grid or inline-grid, which
+	// also sets FlexBox. GridFlow is grid-auto-flow.
+	Grid     bool
+	GridFlow uint8
+	// GridTemplate is grid-template-columns and -rows, GridAuto
+	// grid-auto-columns and -rows: track lists (see GridTracks), 0 for none
+	// or auto. GridAreas is grid-template-areas (see GridAreas).
+	GridTemplate [2]pagemem.Ref
+	GridAuto     [2]pagemem.Ref
+	GridAreas    pagemem.Ref
+	// GridPlace is grid-column-start, -end, grid-row-start and -end.
+	GridPlace    [4]GridLine
+	Grow, Shrink float32
+	// Ratio is the preferred aspect ratio, width over height, 0 for auto;
+	// RatioAuto keeps a replaced element's natural ratio when it has one.
+	Ratio     float32
+	RatioAuto bool
+	// Fit is object-fit; FitPos and FitPosPct are object-position, px
+	// plus percentages of the space the content leaves, when FitPosSet.
+	Fit       uint8
+	FitPosSet bool
+	// TableFixed is table-layout: fixed.
+	TableFixed bool
+	// NoAppearance is appearance: none: a form control drops its native
+	// look.
+	NoAppearance bool
+	// NoResize is resize: none.
+	NoResize bool
+	// Contain is the size containment contain applies: ContainSize or
+	// ContainInlineSize. Container is container-type, which applies the
+	// same containment, and ContainerNames the hashes of container-name's
+	// names.
+	Contain        uint8
+	Container      uint8
+	ContainerNames [4]uint32
+	// Intrinsic is contain-intrinsic-width and -height, px, or Auto for
+	// none; IntrinsicAuto has bit 0 or 1 if the width or height is auto,
+	// which takes the size last laid out while it was not skipped.
+	Intrinsic     [2]float32
+	IntrinsicAuto uint8
+	// ContentVis is content-visibility: 0 for visible, CVAuto or CVHidden.
+	ContentVis uint8
+	// Native marks a text field or button drawn in its native look (see
+	// NativeLook), which the author's border or background replaces.
+	Native            uint8
+	FitPos, FitPosPct [2]float32
+	Basis             float32 // Auto, BasisContent, px or a percentage (see Flex)
+	Order             int32
+	RowGap, ColumnGap float32 // px or percentages (see Flex)
+
+	OutlineColor  uint32 // 0: currentColor
+	OutlineWidth  float32
+	OutlineOffset float32
+	OutlineStyle  BorderStyle // BorderNone: no outline; auto draws solid
+	// GapSet is set for column-gap, then row-gap, if not normal.
+	GapSet [2]bool
+	// ColumnFillAuto is column-fill: auto, ColumnSpanAll column-span: all.
+	ColumnFillAuto bool
+	ColumnSpanAll  bool
+	// Columns is column-count, 0 for auto, and ColumnWidth column-width,
+	// px or Auto. RuleColor (0: currentColor), RuleWidth and RuleStyle are
+	// column-rule's.
+	Columns     uint32
+	ColumnWidth float32
+	RuleColor   uint32
+	RuleWidth   float32
+	RuleStyle   BorderStyle
+	// BreakBefore, BreakAfter and BreakInside are break-before, -after
+	// and -inside, as they break columns. Orphans and Widows are
+	// inherited.
+	BreakBefore, BreakAfter, BreakInside BreakKind
+	Orphans, Widows                      uint32
+	// Shadow is the box-shadow list: a uint32 count, then that many
+	// Shadows, the top one first. 0: none.
+	Shadow pagemem.Ref
+	// Filter is the filter list (see Filters); 0: none. Backdrop is
+	// backdrop-filter's.
+	Filter   pagemem.Ref
+	Backdrop pagemem.Ref
+
+	// Transform has TransformFn set if transform is not none: its
+	// functions multiply to the 2D matrix Linear (a, b, c, d: x' = a x +
+	// c y + e, y' = b x + d y + f), with e and f in TE and TF as px plus
+	// multiples of the border box's width and height. TransformMove is set
+	// if translate is not none, moving the box Move px plus MovePct
+	// percent; TransformRotate if rotate is, by Rotate degrees, and
+	// TransformScale if scale is, by Scale. MoveProg holds, for an axis
+	// whose translation is not px plus a percentage, as min(10px, 50%) is
+	// not, its Calc program of the border box's size there, Move then
+	// being what it comes to on an empty box. They all act around the point
+	// transform-origin puts Origin px plus OriginPct percent into the
+	// border box. MoveZ, RotAxis (zero for z) and ScaleZ are what they do
+	// out of the plane.
+	Transform         uint32
+	Linear            [4]float32
+	TE, TF            [3]float32
+	ListProg          [2]ProgTerm
+	Move              [2]float32
+	MovePct           [2]float32
+	MoveProg          [2]pagemem.Ref
+	Rotate            float32
+	Scale             [2]float32
+	Origin, OriginPct [2]float32
+	MoveZ, ScaleZ     float32
+	RotAxis           [3]float32
+	// T3 is the transform list's functions (see T3Fns) if one of them is
+	// 3D, else 0, and OriginZ transform-origin's z. Persp is perspective,
+	// 0 for none, seen from PerspOrigin px plus PerspOriginPct percent
+	// into the border box. Space holds backface-visibility and
+	// transform-style.
+	T3                          pagemem.Ref
+	OriginZ                     float32
+	Persp                       float32
+	PerspOrigin, PerspOriginPct [2]float32
+	Space                       uint8
+	// Turn is how a box whose writing mode is orthogonal to its parent's
+	// turns its content, laid out as horizontal text, with TransformTurn:
+	// TurnCW or TurnCCW, before its own transforms.
+	Turn uint8
+	// Will is WillComposite if Chrome composites the box in a layer of its
+	// own: will-change names opacity or a transform, or an animation of
+	// one has not ended.
+	Will uint8
+	// Isolate is isolation: isolate, which makes the box a stacking
+	// context.
+	Isolate bool
+	// Ellipsis is text-overflow: ellipsis.
+	Ellipsis bool
+	// WebkitBox is set if display is -webkit-box or -webkit-inline-box,
+	// laid out as flow-root, BoxVertical if -webkit-box-orient is
+	// vertical, and LineClamp is -webkit-line-clamp, 0 for none: the lines
+	// a vertical -webkit-box is as tall as, the last ending in an ellipsis.
+	WebkitBox, BoxVertical bool
+	LineClamp              uint16
+
+	Paint Paint // inherited
+
+	// Calc holds the lengths with a percentage part that their Style
+	// field can't: a margin, padding or inset percentage, a min-height or
+	// max-height percentage, or a calc() that mixes px and percentages.
+	// Slot i is px, then percent, if CalcSet has bit i; Style.Flags then
+	// has Calc, and the Style field holds what applies when the
+	// percentage can't be resolved: the px part for margins, paddings,
+	// insets and minimums (as a percentage of zero would leave), else none.
+	// A slot whose Prog is set holds the Calc program there instead.
+	Calc    [NumSlots][2]float32
+	CalcSet uint32
+	Prog    [NumSlots]pagemem.Ref
+
+	// SizeFn holds, for a width, height, min-width or min-height set to a
+	// calc-size() of a size keyword, the Calc program of its calculation,
+	// whose percentage base is the size the keyword gives.
+	SizeFn [SlotMaxHeight + 1]pagemem.Ref
+	// FitHeight says height is fit-content, min-content or max-content,
+	// which sizes the box to its content where auto stretches it.
+	FitHeight bool
+
+	// FirstLine is the style of a block container's ::first-line, or 0.
+	FirstLine pagemem.Ref
+
+	// MathLen is the lengths MathML attributes give, indexed by MathLSpace
+	// and the constants after it, px or Auto; those with their bit in
+	// MathPct set are fractions of their default.
+	MathLen [mathLens]float32
+	MathPct uint8
+	_       [3]uint8
+
+	// Marker is the style of a list item's ::marker, or 0. Its content,
+	// when MarkerKind is MarkerContent, is the MarkerLen bytes at
+	// MarkerText, where MarkerList and a ListStyle stand for
+	// counter(list-item).
+	Marker     pagemem.Ref
+	MarkerText pagemem.Ref
+	MarkerLen  uint16
+	MarkerKind uint8
+	_          uint8
+	// Counters, on the document's style, is the page's table of counter
+	// styles (see ListCustom).
+	Counters pagemem.Ref
+}
+
+// content-visibility values.
+const (
+	CVAuto = 1 + iota
+	CVHidden
+)
+
+// SizeContained is the size containment x's box has: ContainSize,
+// ContainInlineSize or 0.
+func (x *Ext) SizeContained() uint8 { return max(x.Contain, x.Container) }
+
+// Marker content kinds.
+const (
+	MarkerNormal = iota
+	MarkerNone
+	MarkerContent
+)
+
+// SizeOf applies the calc-size() calculation of size property slot, if
+// it has one, to v, the size its keyword gives.
+func (x *Ext) SizeOf(m *pagemem.Memory, slot int, v float32) float32 {
+	if x.SizeFn[slot] == 0 {
+		return v
+	}
+	return max(RunCalc(CalcProg(m, x.SizeFn[slot]), v), 0)
+}
+
+// Rounded reports whether any corner has a radius.
+func (x *Ext) Rounded() bool {
+	return x.Radius != [4][2]float32{} || x.RadiusPct != [4][2]float32{}
+}
+
+// CalcAt is the length in Calc slot i with percentages of base.
+func (x *Ext) CalcAt(m *pagemem.Memory, i int, base float32) float32 {
+	if x.Prog[i] != 0 {
+		return RunCalc(CalcProg(m, x.Prog[i]), base)
+	}
+	return x.Calc[i][0] + x.Calc[i][1]*base/100
+}
+
+// Ext.Space bits.
+const (
+	BackfaceHidden = 1 << iota
+	Preserve3D
+)
+
+// WillComposite is the Ext.Will bit.
+const WillComposite = 1
+
+// T3Fn is a function of a transform list with a 3D one, Kind one of the
+// T3 constants, its arguments in V.
+type T3Fn struct {
+	Kind uint32
+	V    [16]float32
+}
+
+// T3Fn kinds.
+const (
+	T3Translate = iota // x, y, z px; x and y fractions of the width and height
+	T3Scale            // x, y, z
+	T3Rotate           // the axis x, y, z; degrees
+	T3Skew             // x and y degrees
+	T3Matrix           // matrix3d's 16 values, column by column
+	T3Persp            // the distance, 0 for none
+)
+
+// maxT3 is the most functions a list with a 3D one may have: a longer one
+// draws flattened.
+const maxT3 = 32
+
+// T3Fns is the transform list at ref.
+func T3Fns(m *pagemem.Memory, ref pagemem.Ref) []T3Fn {
+	if ref == 0 {
+		return nil
+	}
+	return unsafe.Slice((*T3Fn)(m.Ptr(ref+4)), m.U32(ref))
+}
+
+// Is3D reports whether x's transforms leave the plane.
+func (x *Ext) Is3D() bool {
+	return x.T3 != 0 || x.Transform&TransformMove != 0 && x.MoveZ != 0 ||
+		x.Transform&TransformRotate != 0 && x.RotAxis != [3]float32{} ||
+		x.Transform&TransformScale != 0 && x.ScaleZ != 1
+}
+
+// Matrix4 is the 4×4 matrix x's transforms map a border box w×h with,
+// points measured from its top left, row by row for column vectors.
+func (x *Ext) Matrix4(m *pagemem.Memory, w, h float32) [16]float64 {
+	ox := float64(x.Origin[0] + x.OriginPct[0]*w/100)
+	oy := float64(x.Origin[1] + x.OriginPct[1]*h/100)
+	oz := float64(x.OriginZ)
+	r := Translate4(ox, oy, oz)
+	if x.Transform&TransformMove != 0 {
+		tx, ty := x.move(m, w, h)
+		r = Mul4(&r, Translate4(float64(tx), float64(ty), float64(x.MoveZ)))
+	}
+	if x.Transform&TransformRotate != 0 {
+		if a := x.RotAxis; a != [3]float32{} {
+			r = Mul4(&r, rotate4(float64(a[0]), float64(a[1]), float64(a[2]), float64(x.Rotate)))
+		} else {
+			r = Mul4(&r, rotate4(0, 0, 1, float64(x.Rotate)))
+		}
+	}
+	if x.Transform&TransformScale != 0 {
+		r = Mul4(&r, [16]float64{float64(x.Scale[0]), 0, 0, 0, 0, float64(x.Scale[1]), 0, 0, 0, 0, float64(x.ScaleZ), 0, 0, 0, 0, 1})
+	}
+	if x.Transform&TransformFn != 0 {
+		if fns := T3Fns(m, x.T3); fns != nil {
+			for i := range fns {
+				r = Mul4(&r, fnMatrix(&fns[i], w, h))
+			}
+		} else {
+			l := x.Linear
+			tx, ty := x.ListMove(m, w, h)
+			r = Mul4(&r, [16]float64{float64(l[0]), float64(l[2]), 0, float64(tx), float64(l[1]), float64(l[3]), 0, float64(ty), 0, 0, 1, 0, 0, 0, 0, 1})
+		}
+	}
+	return Mul4(&r, Translate4(-ox, -oy, -oz))
+}
+
+func fnMatrix(f *T3Fn, w, h float32) [16]float64 {
+	v := func(i int) float64 { return float64(f.V[i]) }
+	switch f.Kind {
+	case T3Translate:
+		return Translate4(v(0)+float64(f.V[3]*w), v(1)+float64(f.V[4]*h), v(2))
+	case T3Scale:
+		return [16]float64{v(0), 0, 0, 0, 0, v(1), 0, 0, 0, 0, v(2), 0, 0, 0, 0, 1}
+	case T3Rotate:
+		return rotate4(v(0), v(1), v(2), v(3))
+	case T3Skew:
+		return [16]float64{1, math.Tan(v(0) * math.Pi / 180), 0, 0, math.Tan(v(1) * math.Pi / 180), 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}
+	case T3Matrix:
+		var r [16]float64
+		for c := range 4 {
+			for k := range 4 {
+				r[4*k+c] = v(4*c + k)
+			}
+		}
+		return r
+	case T3Persp:
+		r := Translate4(0, 0, 0)
+		if f.V[0] > 0 {
+			r[14] = -1 / v(0)
+		}
+		return r
+	}
+	return Translate4(0, 0, 0)
+}
+
+// Translate4 is the 4×4 matrix of a translation.
+func Translate4(x, y, z float64) [16]float64 {
+	return [16]float64{1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1}
+}
+
+// Perspective4 is the 4×4 matrix of perspective d seen from (x, y).
+func Perspective4(d, x, y float64) [16]float64 {
+	p := Translate4(0, 0, 0)
+	p[14] = -1 / d
+	t, u := Translate4(x, y, 0), Translate4(-x, -y, 0)
+	r := Mul4(&t, p)
+	return Mul4(&r, u)
+}
+
+// rotate4 is the rotation by deg degrees about the axis (x, y, z), as
+// Chrome builds it.
+func rotate4(x, y, z, deg float64) [16]float64 {
+	n := math.Sqrt(x*x + y*y + z*z)
+	if n == 0 {
+		return Translate4(0, 0, 0)
+	}
+	x, y, z = x/n, y/n, z/n
+	s, c := sinCosDegrees(deg)
+	switch {
+	case x == 0 && y == 0:
+		if z < 0 {
+			s = -s
+		}
+		return [16]float64{c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}
+	case y == 0 && z == 0:
+		if x < 0 {
+			s = -s
+		}
+		return [16]float64{1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1}
+	case x == 0 && z == 0:
+		if y < 0 {
+			s = -s
+		}
+		return [16]float64{c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1}
+	}
+	p := func(a, b float64) float64 { return float64(a * b) }
+	t := 1 - c
+	return [16]float64{
+		p(t, p(x, x)) + c, p(t, p(x, y)) - p(s, z), p(t, p(x, z)) + p(s, y), 0,
+		p(t, p(x, y)) + p(s, z), p(t, p(y, y)) + c, p(t, p(y, z)) - p(s, x), 0,
+		p(t, p(x, z)) - p(s, y), p(t, p(y, z)) + p(s, x), p(t, p(z, z)) + c, 0,
+		0, 0, 0, 1,
+	}
+}
+
+// Mul4 is a times b: b applied first. Each product is rounded on its own.
+func Mul4(a *[16]float64, b [16]float64) [16]float64 {
+	var r [16]float64
+	for i := range 4 {
+		for j := range 4 {
+			var v float64
+			for k := range 4 {
+				v += float64(a[4*i+k] * b[4*k+j])
+			}
+			r[4*i+j] = v
+		}
+	}
+	return r
+}
+
+// Ext.Transform bits.
+const (
+	TransformFn = 1 << iota
+	TransformMove
+	TransformRotate
+	TransformScale
+	TransformTurn
+)
+
+// Ext.Turn values.
+const (
+	TurnCW = 1 + iota
+	TurnCCW
+)
+
+// Moves reports whether x's transforms only move the box: no rotation,
+// scale, skew or other function.
+func (x *Ext) Moves() bool {
+	return x.Transform&(TransformRotate|TransformScale|TransformTurn) == 0 &&
+		(x.Transform&TransformFn == 0 || x.Linear == [4]float32{1, 0, 0, 1})
+}
+
+// Offset is how far x's transforms move a border box w×h, if they only
+// move it.
+func (x *Ext) Offset(m *pagemem.Memory, w, h float32) (dx, dy float32) {
+	if x.Transform&TransformFn != 0 {
+		dx, dy = x.ListMove(m, w, h)
+	}
+	if x.Transform&TransformMove != 0 {
+		mx, my := x.move(m, w, h)
+		dx, dy = dx+mx, dy+my
+	}
+	return dx, dy
+}
+
+// ProgTerm is a translation of the transform list that is not px plus a
+// percentage, as min(10px, 50%) is not: K times what Calc program Prog
+// gives for the border box's width, or its height if Axis is 1, added to
+// its e and f.
+type ProgTerm struct {
+	Prog pagemem.Ref
+	Axis uint32
+	K    [2]float32
+}
+
+// ListMove is the translation of the transform list, for a border box w×h.
+func (x *Ext) ListMove(m *pagemem.Memory, w, h float32) (dx, dy float32) {
+	dx, dy = x.TE[0]+float32(x.TE[1]*w)+float32(x.TE[2]*h), x.TF[0]+float32(x.TF[1]*w)+float32(x.TF[2]*h)
+	for _, t := range x.ListProg {
+		if t.Prog != 0 {
+			v := RunCalc(CalcProg(m, t.Prog), [2]float32{w, h}[t.Axis])
+			dx, dy = dx+t.K[0]*v, dy+t.K[1]*v
+		}
+	}
+	return dx, dy
+}
+
+// move is the translate property's translation, for a border box w×h.
+func (x *Ext) move(m *pagemem.Memory, w, h float32) (dx, dy float32) {
+	d := [2]float32{x.Move[0] + x.MovePct[0]*w/100, x.Move[1] + x.MovePct[1]*h/100}
+	for i, base := range [2]float32{w, h} {
+		if x.MoveProg[i] != 0 {
+			d[i] = RunCalc(CalcProg(m, x.MoveProg[i]), base)
+		}
+	}
+	return d[0], d[1]
+}
+
+// Affine is the matrix x's transforms map a border box w×h with, points
+// measured from its top left: a, b, c, d, e, f, mapping (x, y) to
+// (a x + c y + e, b x + d y + f). A turned box is w×h before it turns.
+func (x *Ext) Affine(mem *pagemem.Memory, w, h float32) [6]float32 {
+	var turn [6]float64
+	switch {
+	case x.Transform&TransformTurn == 0:
+	case x.Turn == TurnCCW:
+		turn = [6]float64{0, -1, 1, 0, 0, float64(w)}
+		w, h = h, w
+	default:
+		turn = [6]float64{0, 1, -1, 0, float64(h), 0}
+		w, h = h, w
+	}
+	m := [6]float64{1, 0, 0, 1, 0, 0}
+	mul := func(n [6]float64) { m = compose(m, n) }
+	ox := float64(x.Origin[0] + x.OriginPct[0]*w/100)
+	oy := float64(x.Origin[1] + x.OriginPct[1]*h/100)
+	mul([6]float64{1, 0, 0, 1, ox, oy})
+	if x.Transform&TransformMove != 0 {
+		tx, ty := x.move(mem, w, h)
+		mul([6]float64{1, 0, 0, 1, float64(tx), float64(ty)})
+	}
+	if x.Transform&TransformRotate != 0 {
+		s, c := sinCosDegrees(float64(x.Rotate))
+		mul([6]float64{c, s, -s, c, 0, 0})
+	}
+	if x.Transform&TransformScale != 0 {
+		mul([6]float64{float64(x.Scale[0]), 0, 0, float64(x.Scale[1]), 0, 0})
+	}
+	if x.Transform&TransformFn != 0 {
+		l := x.Linear
+		tx, ty := x.ListMove(mem, w, h)
+		mul([6]float64{float64(l[0]), float64(l[1]), float64(l[2]), float64(l[3]), float64(tx), float64(ty)})
+	}
+	mul([6]float64{1, 0, 0, 1, -ox, -oy})
+	if turn != [6]float64{} {
+		mul(turn)
+	}
+	var out [6]float32
+	for i, v := range m {
+		out[i] = float32(v)
+	}
+	return out
+}
+
+// compose is affine matrix m times n: n applied first. Each product is
+// rounded on its own, so that no fused multiply-add makes the result differ
+// between platforms.
+func compose(m, n [6]float64) [6]float64 {
+	p := func(a, b float64) float64 { return float64(a * b) }
+	return [6]float64{
+		p(m[0], n[0]) + p(m[2], n[1]), p(m[1], n[0]) + p(m[3], n[1]),
+		p(m[0], n[2]) + p(m[2], n[3]), p(m[1], n[2]) + p(m[3], n[3]),
+		p(m[0], n[4]) + p(m[2], n[5]) + m[4], p(m[1], n[4]) + p(m[3], n[5]) + m[5],
+	}
+}
+
+// Shadow is one box-shadow, its color resolved.
+type Shadow struct {
+	X, Y, Blur, Spread float32
+	Color              uint32
+	Inset              uint32
+}
+
+// Shadows is the box-shadow list of x, in m.
+func (x *Ext) Shadows(m *pagemem.Memory) []Shadow { return Shadows(m, x.Shadow) }
+
+// Shadows is the shadow list at ref, in m.
+func Shadows(m *pagemem.Memory, ref pagemem.Ref) []Shadow {
+	if ref == 0 {
+		return nil
+	}
+	return unsafe.Slice((*Shadow)(m.Ptr(ref+4)), m.U32(ref))
+}
+
+// Paint is the fill and stroke SVG shapes are drawn with. A color of 0 is
+// none.
+type Paint struct {
+	Fill, Stroke               uint32
+	StrokeWidth                float32 // px
+	FillOpacity, StrokeOpacity float32
+	MiterLimit                 float32
+	Flags                      uint32 // fill-rule, stroke-linecap and stroke-linejoin
+	// Dash is stroke-dasharray, px: a uint32 count, even, then the
+	// lengths; 0 for none. DashOffset is stroke-dashoffset.
+	Dash       pagemem.Ref
+	DashOffset float32
+	// FillServer and StrokeServer are the paint servers fill and stroke
+	// name (see Server), 0 for none; Fill and Stroke are their fallbacks.
+	FillServer, StrokeServer pagemem.Ref
+	// StopColor and StopOpacity, for gradient stops, aren't inherited,
+	// nor is ClipPath, the clipPath element clip-path names (see Server),
+	// 0 for none, or ClipShape, the basic shape or box it names instead
+	// (see Shape).
+	StopColor   uint32
+	StopOpacity float32
+	ClipPath    pagemem.Ref
+	ClipShape   pagemem.Ref
+	// Markers are the markers marker-start, marker-mid and marker-end
+	// name (see Server), 0 for none; they are inherited. Mask, the mask
+	// mask names, isn't.
+	Markers [3]pagemem.Ref
+	Mask    pagemem.Ref
+	// Dominant is dominant-baseline, inherited, and Alignment
+	// alignment-baseline, not: a Baseline value.
+	Dominant, Alignment uint8
+	// Cursor is cursor, inherited: an index in Cursors.
+	Cursor uint8
+	// FloodColor and FloodOpacity, for filter primitives, aren't
+	// inherited either.
+	FloodColor   uint32
+	FloodOpacity float32
+	// LightingColor, for lighting filter primitives, isn't inherited.
+	LightingColor uint32
+	// Accent is accent-color, 0 for auto. It is inherited.
+	Accent uint32
+	// Caret is caret-color, set in CaretSet, unset for auto and
+	// currentColor. It is inherited.
+	Caret    uint32
+	CaretSet bool
+	// Stretch is font-stretch, percent. Variations is
+	// font-variation-settings: a uint32 count, then that many
+	// FontVariations, sorted by tag, each tag once; 0 for normal. Both
+	// are inherited.
+	Stretch    float32
+	Variations pagemem.Ref
+}
+
+// FontVariation is an axis font-variation-settings sets: its tag, four
+// characters as a big-endian number, and its value.
+type FontVariation struct {
+	Tag   uint32
+	Value float32
+}
+
+// FontVariations is the font-variation-settings list at ref, in m.
+func FontVariations(m *pagemem.Memory, ref pagemem.Ref) []FontVariation {
+	if ref == 0 {
+		return nil
+	}
+	return unsafe.Slice((*FontVariation)(m.Ptr(ref+4)), m.U32(ref))
+}
+
+// Server is the id of the element a paint server reference at ref names.
+func Server(m *pagemem.Memory, ref pagemem.Ref) []byte {
+	return m.Slice(ref+4, m.U32(ref))
+}
+
+// Dashes is the dash list at ref, in m.
+func Dashes(m *pagemem.Memory, ref pagemem.Ref) []float32 {
+	if ref == 0 {
+		return nil
+	}
+	return unsafe.Slice((*float32)(m.Ptr(ref+4)), m.U32(ref))
+}
+
+// Ext.Native values.
+const (
+	NativeLook     = 1 << iota // a 1px rounded edge instead of the border
+	NativeDisabled             // in the disabled colors
+	NativeEdge                 // the edge in the border's color: a select's
+	NativeButton               // a button's, whose dark edge is ButtonFace
+	NativeCorner               // a control the theme draws, its focus ring's corners 2px
+)
+
+// Cursors are the cursor keywords, Paint.Cursor's values.
+var Cursors = [...]string{"auto", "default", "none", "context-menu", "help", "pointer", "progress", "wait",
+	"cell", "crosshair", "text", "vertical-text", "alias", "copy", "move", "no-drop", "not-allowed", "grab",
+	"grabbing", "all-scroll", "col-resize", "row-resize", "n-resize", "e-resize", "s-resize", "w-resize",
+	"ne-resize", "nw-resize", "se-resize", "sw-resize", "ew-resize", "ns-resize", "nesw-resize",
+	"nwse-resize", "zoom-in", "zoom-out"}
+
+// Paint.Flags.
+const (
+	EvenOdd          = 1 << iota // fill-rule: evenodd
+	CapRound                     // stroke-linecap
+	CapSquare                    //
+	JoinRound                    // stroke-linejoin
+	JoinBevel                    //
+	AnchorMiddle                 // text-anchor
+	AnchorEnd                    //
+	ClipEvenOdd                  // clip-rule: evenodd
+	FilterSRGB                   // color-interpolation-filters: sRGB or auto
+	MaskAlpha                    // mask-type: alpha
+	PointerNone                  // pointer-events: none, or an SVG value but auto
+	NonScalingStroke             // vector-effect: non-scaling-stroke
+
+	InteractivityInert // interactivity: inert
+	// Inert marks an element that takes no input: one with the inert
+	// attribute or interactivity: inert, inside one, or outside the
+	// modal dialog while one is open.
+	Inert
+
+	CapMask    = CapRound | CapSquare
+	JoinMask   = JoinRound | JoinBevel
+	AnchorMask = AnchorMiddle | AnchorEnd
+)
+
+// Baseline values of dominant-baseline and alignment-baseline.
+const (
+	BaselineAuto = iota
+	BaselineAlphabetic
+	BaselineIdeographic
+	BaselineMiddle
+	BaselineCentral
+	BaselineMathematical
+	BaselineHanging
+	BaselineTextBeforeEdge
+	BaselineTextAfterEdge
+	BaselineBaseline // alignment-baseline: baseline
+)
+
+var initialExt = Ext{MathLen: [mathLens]float32{Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto}, Shrink: 1, Basis: Auto, OutlineWidth: 3, Intrinsic: [2]float32{Auto, Auto},
+	ColumnWidth: Auto, RuleWidth: 3, Orphans: 2, Widows: 2,
+	Linear: [4]float32{1, 0, 0, 1}, Scale: [2]float32{1, 1}, ScaleZ: 1, OriginPct: [2]float32{50, 50}, PerspOriginPct: [2]float32{50, 50},
+	Paint: Paint{Fill: 0xff000000, StrokeWidth: 1, FillOpacity: 1, StrokeOpacity: 1, MiterLimit: 4,
+		StopColor: 0xff000000, StopOpacity: 1, FloodColor: 0xff000000, FloodOpacity: 1,
+		LightingColor: 0xffffffff, Stretch: 100}, Mask: Layers{Flags: BgOriginBorder}}
+
+// X is s's Ext record, in m. It is shared: don't write to it.
+func (s *Style) X(m *pagemem.Memory) *Ext {
+	if s.Ext == 0 {
+		return &initialExt
+	}
+	return (*Ext)(m.Ptr(s.Ext))
+}
+
+// Layers is a list of image layers, Image the top one's (0: none), with
+// the position, size and repeat of each, the first in the fields, all in
+// Lists when there are more, and the flags of the first.
+type Layers struct {
+	Image         pagemem.Ref
+	Pos, PosPct   [2]float32
+	Size, SizePct [2]float32
+	Flags         uint32
+	Lists         [3]pagemem.Ref
+}
+
+// Layer is the item of layer i for list k (0: position, 1: size, 2:
+// repeat).
+func (l *Layers) Layer(m *pagemem.Memory, k, i int) BgItem {
+	if ref := l.Lists[k]; ref != 0 {
+		n := int(m.U32(ref))
+		return *(*BgItem)(m.Ptr(ref + 4 + uint32(i%n)*uint32(unsafe.Sizeof(BgItem{}))))
+	}
+	return BgItem{Pos: l.Pos, Pct: l.PosPct, Size: l.Size, SizePct: l.SizePct, Flags: l.Flags}
+}
+
+// Bg is s's background as Layers, whose top layer is image.
+func (s *Ext) Bg(image pagemem.Ref) Layers {
+	return Layers{Image: image, Pos: s.BgPos, PosPct: s.BgPosPct, Size: s.BgSize, SizePct: s.BgSizePct, Flags: s.BgFlags, Lists: s.BgLists}
+}
+
+// BgItem is one layer's background-position, -size or -repeat.
+type BgItem struct {
+	Pos, Pct, Size, SizePct [2]float32
+	Flags                   uint32
+}
+
+// Layer is the background item of layer i for list k (0: position, 1: size,
+// 2: repeat): from BgLists[k], cycling, or the fields of x.
+func (s *Ext) Layer(m *pagemem.Memory, k, i int) BgItem {
+	l := s.Bg(0)
+	return l.Layer(m, k, i)
+}
+
+// BgFlags bits.
+const (
+	BgNoRepeatX = 1 << iota
+	BgNoRepeatY
+	BgSizePxX
+	BgSizePctX
+	BgSizePxY
+	BgSizePctY
+	BgCover
+	BgContain
+	BgOriginBorder
+	BgOriginContent
+	BgClipPadding
+	BgClipContent
+	// BgClipText clips the background to the glyphs of the element's
+	// text, which carries the element's style in TextFill.
+	BgClipText
+	// MaskLuminance is mask-mode: luminance, MaskNoClip mask-clip:
+	// no-clip.
+	MaskLuminance
+	MaskNoClip
+
+	bgRepeat = BgNoRepeatX | BgNoRepeatY
+	bgSize   = BgSizePxX | BgSizePctX | BgSizePxY | BgSizePctY | BgCover | BgContain
+	bgOrigin = BgOriginBorder | BgOriginContent
+	bgClip   = BgClipPadding | BgClipContent | BgClipText | MaskNoClip
+)
+
+const recordSize = uint32(unsafe.Sizeof(Style{}))
+
+// The hash reads a record as whole words.
+var _ = [1]struct{}{}[recordSize%4]
+
+// Get reads the style record at ref.
+func Get(m *pagemem.Memory, ref pagemem.Ref) *Style { return (*Style)(m.Ptr(ref)) }
+
+// Of is the computed style of element n.
+func Of(d *dom.Document, n dom.Ref) *Style { return Get(d.Mem, d.Aux(n)) }
+
+// Root is the style of the document itself.
+func Root() Style {
+	s := Style{Display: DisplayBlock, Size: 16, Color: 0xff000000, List: ListDisc, Weight: 400}
+	s.reset()
+	return s
+}
+
+// reset sets the non-inherited properties whose initial value isn't zero.
+func (s *Style) reset() {
+	s.Width, s.Height, s.MaxWidth, s.MaxHeight = Auto, Auto, Auto, Auto
+	s.Border = [4]float32{3, 3, 3, 3}
+	s.Opacity = 1
+	s.Flags |= ZAuto | AutoTop | autoInsetRight | autoInsetBottom | autoInsetLeft | AutoMinWidth | AutoMinHeight
+}
+
+// BorderRGBA is the colors the four borders are drawn in.
+func (s *Style) BorderRGBA() [4]uint32 {
+	c := s.BorderColor
+	for i := range c {
+		if c[i] == 0 {
+			c[i] = s.Color
+		}
+	}
+	return c
+}
+
+// SetBorderColor gives all four sides color c.
+func (s *Style) SetBorderColor(c uint32) { s.BorderColor = [4]uint32{c, c, c, c} }
+
+// SetBorder gives all four sides width w and style bs.
+func (s *Style) SetBorder(w float32, bs BorderStyle) {
+	s.SideStyle = [4]BorderStyle{bs, bs, bs, bs}
+	s.Border = [4]float32{w, w, w, w}
+}
+
+// Resolve is v if it is a length, or that percentage of base, in Blink's
+// LayoutUnits, 64ths of a pixel cut toward zero, as Chrome converts a
+// length to lay it out. Auto stays Auto.
+func Resolve(v float32, pct bool, base float32) float32 {
+	if v == Auto {
+		return Auto
+	}
+	if pct {
+		v = v * base / 100
+	}
+	return LU(v)
+}
+
+// LU is v in LayoutUnits, cut toward zero.
+func LU(v float32) float32 { return float32(math.Trunc(float64(v*64))) / 64 }
+
+// words views a style as the 32-bit words it is made of.
+type words = [recordSize / 4]uint32
+
+func hash(s *Style) uint32 {
+	h := uint32(2166136261)
+	for _, w := range (*words)(unsafe.Pointer(s)) {
+		h = (h ^ w) * 16777619
+	}
+	return h ^ h>>15
+}
+
+func (c *computer) intern(s *Style) pagemem.Ref {
+	mem := c.arena.Memory()
+	slots := c.table.Slice()
+	mask := uint32(len(slots) - 1)
+	for i := hash(s) & mask; ; i = (i + 1) & mask {
+		r := slots[i]
+		if r == 0 {
+			r = c.arena.Alloc(recordSize, 8)
+			*Get(mem, r) = *s
+			slots[i] = r
+			c.count++
+			if 2*c.count > len(slots) {
+				c.rehash()
+			}
+			return r
+		}
+		if *Get(mem, r) == *s {
+			return r
+		}
+	}
+}
+
+func (c *computer) rehash() {
+	mem := c.arena.Memory()
+	old := c.table.Slice()
+	c.table = pagemem.MakeVec[pagemem.Ref](c.tabs, 2*len(old))
+	slots := c.table.Slice()
+	mask := uint32(len(slots) - 1)
+	for _, r := range old {
+		if r == 0 {
+			continue
+		}
+		i := hash(Get(mem, r)) & mask
+		for slots[i] != 0 {
+			i = (i + 1) & mask
+		}
+		slots[i] = r
+	}
+}
+
+const extSize = uint32(unsafe.Sizeof(Ext{}))
+
+var _ = [1]struct{}{}[extSize%4]
+
+func hashExt(x *Ext) uint32 {
+	h := uint32(2166136261)
+	for _, w := range (*[extSize / 4]uint32)(unsafe.Pointer(x)) {
+		h = (h ^ w) * 16777619
+	}
+	return h ^ h>>15
+}
+
+// internExt is the record holding x, 0 if x is all initial values.
+func (c *computer) internExt(x *Ext) pagemem.Ref {
+	if *x == initialExt {
+		return 0
+	}
+	mem := c.arena.Memory()
+	if c.xtable.Len() == 0 {
+		c.xtable = pagemem.MakeVec[pagemem.Ref](c.tabs, 16)
+	}
+	slots := c.xtable.Slice()
+	mask := uint32(len(slots) - 1)
+	i := hashExt(x) & mask
+	for ; slots[i] != 0; i = (i + 1) & mask {
+		if *(*Ext)(mem.Ptr(slots[i])) == *x {
+			return slots[i]
+		}
+	}
+	r := c.arena.Alloc(extSize, 8)
+	*(*Ext)(mem.Ptr(r)) = *x
+	slots[i] = r
+	if c.xcount++; 2*c.xcount > len(slots) {
+		c.xtable = pagemem.MakeVec[pagemem.Ref](c.tabs, 2*len(slots))
+		grown := c.xtable.Slice()
+		mask = uint32(len(grown) - 1)
+		for _, r := range slots {
+			if r == 0 {
+				continue
+			}
+			k := hashExt((*Ext)(mem.Ptr(r))) & mask
+			for grown[k] != 0 {
+				k = (k + 1) & mask
+			}
+			grown[k] = r
+		}
+	}
+	return r
+}
+
+// finish derives the values that depend on the others once all rules applied.
+func finish(s, ps *Style) {
+	if s.Display == DisplayContents {
+		// Its children are the items of the flex or grid container it
+		// is in.
+		s.Flags = s.Flags&^FlexBox | ps.Flags&FlexBox
+	}
+	if s.Position == PosAbsolute || s.Position == PosFixed {
+		s.Float = FloatNone
+	}
+	if ps.Math&MathBox != 0 && s.Display != DisplayNone && s.Display != DisplayContents {
+		// The children of a math box are laid out by it. An absolutely
+		// positioned one in a token's flow keeps an inline-level box's
+		// static position.
+		s.Float = FloatNone
+		blockify(s)
+		if s.Position != PosAbsolute && s.Position != PosFixed {
+			s.Flags &^= InlineStatic
+		}
+	} else if ps.Flags&FlexBox != 0 && s.Display != DisplayNone && s.Display != DisplayContents {
+		s.Flags |= FlexItem
+		s.Float = FloatNone
+		blockify(s)
+		s.Flags &^= InlineStatic
+	} else if s.Float != FloatNone || s.Position == PosAbsolute || s.Position == PosFixed {
+		blockify(s)
+	} else if s.Display == DisplayInline && s.Writing&WritingMode != ps.Writing&WritingMode {
+		// An inline box set across its parent's lines is an inline-block,
+		// as Blink adjusts it.
+		s.Display = DisplayInlineBlock
+	}
+	if s.Flags&FlexBox != 0 {
+		s.Flags |= NewBFC
+	}
+	s.BorderStyle = BorderNone
+	for i, bs := range s.SideStyle {
+		if bs == BorderNone || bs == BorderHidden {
+			s.Border[i] = 0
+		} else if s.BorderStyle == BorderNone {
+			s.BorderStyle = bs
+		}
+	}
+	if inlineLevel(s.Display) {
+		// Blink divides the parent's font size in 64ths of a pixel,
+		// rounding down.
+		fixed := int32(math.Round(float64(ps.Size) * 64))
+		switch s.VAlign {
+		case VSub:
+			s.Shift += float32(fixed/5+64) / 64
+		case VSuper:
+			s.Shift -= float32(fixed/3+64) / 64
+		}
+	} else {
+		s.Shift = 0
+	}
+}
+
+// ScrollbarWidth is the thickness of a scroll bar, px.
+const ScrollbarWidth = 15
+
+// Style.Bars values: scrollbar-width thin, whose bars are thinner, and
+// none, which has none.
+const (
+	BarsThin = 1 + iota
+	BarsNone
+)
+
+// thinScrollbarWidth is the thickness of a scroll bar of scrollbar-width
+// thin, px.
+const thinScrollbarWidth = 10
+
+// BarWidth is the thickness of the scroll bars of a box of style s, px.
+func (s *Style) BarWidth() float32 {
+	switch s.Bars {
+	case BarsThin:
+		return thinScrollbarWidth
+	case BarsNone:
+		return 0
+	}
+	return ScrollbarWidth
+}
+
+// Gutters is the room the padding of a box of style s includes for its
+// scroll bars: the width of its vertical bar, on the right (the left in
+// right-to-left text), and the height of its horizontal one, at the
+// bottom.
+func (s *Style) Gutters() (x, y float32) {
+	if s.Overflow&GutterSide != 0 {
+		x = s.BarWidth()
+	}
+	if s.Overflow&GutterBottom != 0 {
+		y = s.BarWidth()
+	}
+	return x, y
+}
+
+// scrollBars marks the scroll bars overflow: scroll gives a box of style
+// s, a block container, and overflow: auto those in bars, in s.Overflow
+// and adds their room to its padding.
+func scrollBars(s *Style, bars uint8) {
+	s.Overflow &^= GutterSide | GutterBottom
+	switch s.Display {
+	case DisplayBlock, DisplayListItem, DisplayInlineBlock:
+	default:
+		return
+	}
+	if y := s.OverflowY(); y == OverflowScroll || y == OverflowAuto && bars&BarVertical != 0 {
+		s.Overflow |= GutterSide
+		if s.RTL() {
+			s.Pad[Left] += s.BarWidth()
+		} else {
+			s.Pad[Right] += s.BarWidth()
+		}
+	}
+	if x := s.OverflowX(); x == OverflowScroll || x == OverflowAuto && bars&BarHorizontal != 0 {
+		s.Overflow |= GutterBottom
+		s.Pad[Bottom] += s.BarWidth()
+	}
+}
+
+// inlineLevel reports whether boxes of display d sit on a line, raised or
+// lowered by vertical-align.
+func inlineLevel(d Display) bool {
+	return d == DisplayInline || d == DisplayInlineBlock || d == DisplayInlineTable
+}
+
+// inherit carries the inherited properties down and resets the others.
+func inherit(p *Style) Style {
+	s := Style{
+		Face: p.Face, Gen: p.Gen, MoreFaces: p.MoreFaces, FontBits: p.FontBits, Align: p.Align, AlignLast: p.AlignLast, WhiteSpace: p.WhiteSpace, Deco: p.Deco, Size: p.Size,
+		LineHeight: p.LineHeight, Color: p.Color, List: p.List, TextIndent: p.TextIndent, IndentPct: p.IndentPct,
+		Shift: p.Shift, DecoSize: p.DecoSize, DecoShift: p.DecoShift, Spacing: p.Spacing, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
+		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
+		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,
+		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth,
+	}
+	if p.Display != DisplayInline {
+		s.Shift, s.DecoShift = 0, 0 // inside an inline-block, lines start from its baseline
+	}
+	s.reset()
+	return s
+}
+
+// blockify gives a float or an absolutely positioned box its block-level
+// display (CSS 2.1 section 9.7).
+func blockify(s *Style) {
+	switch s.Display {
+	case DisplayInline, DisplayInlineBlock:
+		if s.Float == FloatNone {
+			s.Flags |= InlineStatic
+		}
+		s.Display = DisplayBlock
+	case DisplayInlineTable:
+		if s.Float == FloatNone {
+			s.Flags |= InlineStatic
+		}
+		s.Display = DisplayTable
+	case DisplayRowGroup, DisplayHeaderGroup, DisplayFooterGroup, DisplayRow, DisplayCell,
+		DisplayColumn, DisplayColumnGroup, DisplayCaption:
+		s.Display = DisplayBlock
+	}
+}
+
+// Writing is writing-mode in its WritingMode bits and text-orientation in
+// its TextOrientation bits.
+const (
+	WritingMode       = 7
+	WritingHorizontal = 0
+	WritingVerticalRL = 1
+	WritingVerticalLR = 2
+	WritingSidewaysRL = 3
+	WritingSidewaysLR = 4
+
+	TextOrientation = 3 << 3
+	OrientMixed     = 0
+	OrientUpright   = 1 << 3
+	OrientSideways  = 2 << 3
+)
+
+// Vertical reports whether s's writing mode sets lines top to bottom.
+func (s *Style) Vertical() bool { return s.Writing&WritingMode != WritingHorizontal }
+
+// PhysSide is the physical side that side, a side of horizontal
+// left-to-right text (top the block start, left the inline start), is in
+// writing mode wm and direction rtl.
+func PhysSide(side int, wm uint8, rtl bool) int {
+	inline := side == Left || side == Right
+	end := side == Bottom || side == Right
+	if inline && rtl {
+		end = !end
+	}
+	var start, stop int
+	switch wm & WritingMode {
+	case WritingVerticalRL, WritingSidewaysRL:
+		if inline {
+			start, stop = Top, Bottom
+		} else {
+			start, stop = Right, Left
+		}
+	case WritingVerticalLR:
+		if inline {
+			start, stop = Top, Bottom
+		} else {
+			start, stop = Left, Right
+		}
+	case WritingSidewaysLR:
+		if inline {
+			start, stop = Bottom, Top
+		} else {
+			start, stop = Left, Right
+		}
+	default:
+		if inline {
+			start, stop = Left, Right
+		} else {
+			start, stop = Top, Bottom
+		}
+	}
+	if end {
+		return stop
+	}
+	return start
+}
+
+// corner is the index, top left first and clockwise, of the corner sides
+// a and b meet at.
+func corner(a, b int) int {
+	if a == Left || a == Right {
+		a, b = b, a
+	}
+	switch {
+	case a == Top && b == Left:
+		return 0
+	case a == Top:
+		return 1
+	case b == Right:
+		return 2
+	}
+	return 3
+}
+
+// pi64 is π as a float64, so that degToRad divides it as C++ does.
+var pi64 float64 = math.Pi
+
+// degToRad is base::DegToRad's factor: the double π over 180.
+var degToRad = pi64 / 180
+
+// sinCosDegrees is the sine and cosine of deg degrees as Chrome's
+// gfx::SinCosDegrees takes them: exact at multiples of 45 degrees, and
+// otherwise of the angle reduced to [0, 45].
+func sinCosDegrees(deg float64) (s, c float64) {
+	if !(deg > -90000000 && deg < 90000000) {
+		return math.Sincos(math.Mod(deg, 360) * degToRad)
+	}
+	n45 := deg / 45
+	octant := int(n45)
+	if float64(octant) == n45 {
+		const h = math.Sqrt2 / 2
+		t := [8][2]float64{{0, 1}, {h, h}, {1, 0}, {h, -h}, {0, -1}, {-h, -h}, {-1, 0}, {-h, h}}[octant&7]
+		return t[0], t[1]
+	}
+	if deg < 0 {
+		octant--
+	}
+	deg -= float64(octant) * 45
+	if octant&1 != 0 {
+		deg = 45 - deg
+	}
+	s, c = math.Sincos(deg * degToRad)
+	if (octant+1)&2 != 0 {
+		s, c = c, s
+	}
+	if octant&4 != 0 {
+		s = -s
+	}
+	if (octant+2)&4 != 0 {
+		c = -c
+	}
+	return s, c
+}

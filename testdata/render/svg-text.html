@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<title>SVG text</title>
+<body style="margin:8px;font-family:sans-serif">
+<svg width="400" height="300" viewBox="0 0 400 300" style="border:1px solid #ccc">
+<text x="10" y="40" font-size="32" fill="navy">Hello SVG</text>
+<text x="200" y="90" font-size="24" text-anchor="middle" fill="crimson" stroke="black" stroke-width="1">Centered text</text>
+<text x="390" y="130" font-size="20" text-anchor="end">End <tspan fill="green" font-weight="bold">bold</tspan> anchor</text>
+<text x="10" y="170" font-size="18">A<tspan dy="-8">up</tspan><tspan dy="8">down</tspan>
+  <tspan x="250" fill="purple" style="font-style:italic">jump</tspan></text>
+<text x="20 40 60 80" y="210" font-size="22">ABCDEF</text>
+<text x="100" y="260" font-size="28" transform="rotate(-10 100 260)" fill="orange" letter-spacing="3">Rotated</text>
+<linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+<text x="250" y="270" font-size="36" font-weight="bold" fill="url(#g)">Grad</text>
+<text x="10" y="290" font-size="12" fill="none" stroke="teal" stroke-dasharray="2 1">dashed outline <tspan visibility="hidden">hidden</tspan> after</text>
+</svg>

@@ -1,0 +1,161 @@
+BeforeUnloadEvent: 0 Event | returnValue,constructor
+  no args: TypeError: Failed to construct 'BeforeUnloadEvent': Illegal constructor
+  call: TypeError: Illegal constructor
+  new: TypeError: Failed to construct 'BeforeUnloadEvent': Illegal constructor
+ClipboardEvent: 1 Event | clipboardData,constructor
+  no args: TypeError: Failed to construct 'ClipboardEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'ClipboardEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: clipboardData=null | false false false
+CloseEvent: 1 Event | wasClean,code,reason,constructor
+  no args: TypeError: Failed to construct 'CloseEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'CloseEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: wasClean=false code=0 reason="" | false false false
+CommandEvent: 1 Event | source,command,constructor
+  no args: TypeError: Failed to construct 'CommandEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'CommandEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: source=null command="" | false false false
+CompositionEvent: 1 UIEvent | data,initCompositionEvent,constructor
+  no args: TypeError: Failed to construct 'CompositionEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'CompositionEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: data="" initCompositionEvent=function | false false false
+FormDataEvent: 2 Event | formData,constructor
+  no args: TypeError: Failed to construct 'FormDataEvent': 2 arguments required, but only 0 present.
+  call: TypeError: Failed to construct 'FormDataEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  new: TypeError: Failed to construct 'FormDataEvent': 2 arguments required, but only 1 present.
+PageTransitionEvent: 1 Event | persisted,constructor
+  no args: TypeError: Failed to construct 'PageTransitionEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'PageTransitionEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: persisted=false | false false false
+PageRevealEvent: 1 Event | viewTransition,constructor
+  no args: TypeError: Failed to construct 'PageRevealEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'PageRevealEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: viewTransition=null | false false false
+PageSwapEvent: 1 Event | viewTransition,activation,constructor
+  no args: TypeError: Failed to construct 'PageSwapEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'PageSwapEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: viewTransition=null activation=null | false false false
+StorageEvent: 1 Event | key,oldValue,newValue,url,storageArea,initStorageEvent,constructor
+  no args: TypeError: Failed to construct 'StorageEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'StorageEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: key=null oldValue=null newValue=null url="" storageArea=null initStorageEvent=function | false false false
+ToggleEvent: 1 Event | oldState,newState,source,constructor
+  no args: TypeError: Failed to construct 'ToggleEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'ToggleEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: oldState="" newState="" source=null | false false false
+TouchEvent: 1 UIEvent | touches,targetTouches,changedTouches,altKey,metaKey,ctrlKey,shiftKey,constructor
+  no args: TypeError: Failed to construct 'TouchEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'TouchEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: touches=[object TouchList] targetTouches=[object TouchList] changedTouches=[object TouchList] altKey=false metaKey=false ctrlKey=false shiftKey=false | false false false
+Touch: 1  | identifier,target,screenX,screenY,clientX,clientY,pageX,pageY,radiusX,radiusY,rotationAngle,force,constructor
+  no args: TypeError: Failed to construct 'Touch': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'Touch': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  new: TypeError: Failed to construct 'Touch': The provided value is not of type 'TouchInit'.
+TouchList: 0  | length,item,constructor
+  no args: TypeError: Failed to construct 'TouchList': Illegal constructor
+  call: TypeError: Illegal constructor
+  new: TypeError: Failed to construct 'TouchList': Illegal constructor
+TextEvent: 0 UIEvent | data,initTextEvent,constructor
+  no args: TypeError: Failed to construct 'TextEvent': Illegal constructor
+  call: TypeError: Illegal constructor
+  new: TypeError: Failed to construct 'TextEvent': Illegal constructor
+SecurityPolicyViolationEvent: 1 Event | documentURI,referrer,blockedURI,violatedDirective,effectiveDirective,originalPolicy,disposition,sourceFile,statusCode,lineNumber,columnNumber,sample,constructor
+  no args: TypeError: Failed to construct 'SecurityPolicyViolationEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'SecurityPolicyViolationEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: documentURI="" referrer="" blockedURI="" violatedDirective="" effectiveDirective="" originalPolicy="" disposition="enforce" sourceFile="" statusCode=0 lineNumber=0 columnNumber=0 sample="" | true false true
+AnimationPlaybackEvent: 1 Event | currentTime,timelineTime,constructor
+  no args: TypeError: Failed to construct 'AnimationPlaybackEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'AnimationPlaybackEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: currentTime=null timelineTime=null | false false false
+TrackEvent: 1 Event | track,constructor
+  no args: TypeError: Failed to construct 'TrackEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'TrackEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: track=null | false false false
+SnapEvent: 0 Event | snapTargetBlock,snapTargetInline,constructor
+  no args: TypeError: Failed to construct 'SnapEvent': Illegal constructor
+  call: TypeError: Illegal constructor
+  new: TypeError: Failed to construct 'SnapEvent': Illegal constructor
+InterestEvent: 1 Event | source,constructor
+  no args: TypeError: Failed to construct 'InterestEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'InterestEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: source=null | false false false
+GamepadEvent: 1 Event | gamepad,constructor
+  no args: TypeError: Failed to construct 'GamepadEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'GamepadEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: gamepad=null | false false false
+BlobEvent: 2 Event | data,timecode,constructor
+  no args: TypeError: Failed to construct 'BlobEvent': 2 arguments required, but only 0 present.
+  call: TypeError: Failed to construct 'BlobEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  new: TypeError: Failed to construct 'BlobEvent': 2 arguments required, but only 1 present.
+DeviceMotionEvent: 1 Event | acceleration,accelerationIncludingGravity,rotationRate,interval,constructor
+  no args: TypeError: Failed to construct 'DeviceMotionEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'DeviceMotionEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: acceleration=null accelerationIncludingGravity=null rotationRate=null interval=0 | false false false
+DeviceOrientationEvent: 1 Event | alpha,beta,gamma,absolute,constructor
+  no args: TypeError: Failed to construct 'DeviceOrientationEvent': 1 argument required, but only 0 present.
+  call: TypeError: Failed to construct 'DeviceOrientationEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+  default: alpha=null beta=null gamma=null absolute=false | false false false
+ClipboardEvent ["clipboardData","bubbles"]: clipboardData=[object DataTransfer] bubbles=true
+ClipboardEvent ["clipboardData"]: TypeError: Failed to construct 'ClipboardEvent': Failed to read the 'clipboardData' property from 'ClipboardEventInit': Failed to convert value to 'DataTransfer'.
+ClipboardEvent ["clipboardData"]: clipboardData=null
+CloseEvent ["wasClean","code","reason"]: wasClean=true code=4464 reason="5"
+CloseEvent ["code"]: code=65535
+CommandEvent ["source","command"]: source=[object HTMLButtonElement] command="--x"
+CommandEvent ["source","command"]: source=[object HTMLFormElement] command="null"
+CommandEvent ["source"]: TypeError: Failed to construct 'CommandEvent': Failed to read the 'source' property from 'CommandEventInit': Failed to convert value to 'Element'.
+CompositionEvent ["data","view","detail"]: data="7" view=[object Window] detail=3
+CompositionEvent ["data"]: data="null"
+FormDataEvent []: TypeError: Failed to construct 'FormDataEvent': Failed to read the 'formData' property from 'FormDataEventInit': Required member is undefined.
+FormDataEvent ["formData"]: TypeError: Failed to construct 'FormDataEvent': Failed to read the 'formData' property from 'FormDataEventInit': Failed to convert value to 'FormData'.
+FormDataEvent ["formData"]: TypeError: Failed to construct 'FormDataEvent': Failed to read the 'formData' property from 'FormDataEventInit': Failed to convert value to 'FormData'.
+FormDataEvent ["formData"]: formData=[object FormData]
+PageTransitionEvent ["persisted"]: persisted=true
+PageRevealEvent ["viewTransition"]: viewTransition=null
+PageRevealEvent ["viewTransition"]: TypeError: Failed to construct 'PageRevealEvent': Failed to read the 'viewTransition' property from 'PageRevealEventInit': Failed to convert value to 'ViewTransition'.
+PageSwapEvent ["activation","viewTransition"]: activation=null viewTransition=null
+PageSwapEvent ["activation"]: TypeError: Failed to construct 'PageSwapEvent': Failed to read the 'activation' property from 'PageSwapEventInit': Failed to convert value to 'NavigationActivation'.
+StorageEvent ["key","oldValue","newValue","url","storageArea"]: key="k" oldValue=null newValue="3" url="u" storageArea=[object Storage]
+StorageEvent ["key","storageArea"]: TypeError: Failed to construct 'StorageEvent': Failed to read the 'storageArea' property from 'StorageEventInit': Failed to convert value to 'Storage'.
+ToggleEvent ["oldState","newState","source"]: oldState="closed" newState="open" source=[object HTMLButtonElement]
+ToggleEvent ["source"]: TypeError: Failed to construct 'ToggleEvent': Failed to read the 'source' property from 'ToggleEventInit': Failed to convert value to 'Element'.
+TouchEvent ["touches","ctrlKey","view"]: touches=[object TouchList] ctrlKey=true view=[object Window]
+TouchEvent ["touches"]: TypeError: Failed to construct 'TouchEvent': Failed to read the 'touches' property from 'TouchEventInit': Failed to convert value to 'Touch'.
+TouchEvent ["touches"]: TypeError: Failed to construct 'TouchEvent': Failed to read the 'touches' property from 'TouchEventInit': The provided value cannot be converted to a sequence.
+SecurityPolicyViolationEvent ["violatedDirective","statusCode","lineNumber","disposition","bubbles"]: violatedDirective="v" effectiveDirective="" statusCode=404 lineNumber=3 disposition="report" bubbles=true composed=true
+SecurityPolicyViolationEvent ["disposition"]: TypeError: Failed to construct 'SecurityPolicyViolationEvent': Failed to read the 'disposition' property from 'SecurityPolicyViolationEventInit': The provided value 'nope' is not a valid enum value of type SecurityPolicyViolationEventDisposition.
+AnimationPlaybackEvent ["currentTime","timelineTime"]: currentTime=5 timelineTime=null
+AnimationPlaybackEvent ["currentTime"]: TypeError: Failed to construct 'AnimationPlaybackEvent': Failed to read the 'currentTime' property from 'AnimationPlaybackEventInit': The provided double value is non-finite.
+TrackEvent ["track"]: track=null
+TrackEvent ["track"]: TypeError: Failed to construct 'TrackEvent': Failed to read the 'track' property from 'TrackEventInit': The provided value is not of type '(AudioTrack or TextTrack or VideoTrack)'.
+InterestEvent ["source"]: source=[object HTMLButtonElement]
+InterestEvent ["source"]: TypeError: Failed to construct 'InterestEvent': Failed to read the 'source' property from 'InterestEventInit': Failed to convert value to 'Element'.
+GamepadEvent []: 
+GamepadEvent ["gamepad"]: 
+GamepadEvent ["gamepad"]: TypeError: Failed to construct 'GamepadEvent': Failed to read the 'gamepad' property from 'GamepadEventInit': Failed to convert value to 'Gamepad'.
+BlobEvent []: TypeError: Failed to construct 'BlobEvent': Failed to read the 'data' property from 'BlobEventInit': Required member is undefined.
+BlobEvent ["data","timecode"]: data=[object Blob] timecode=4
+BlobEvent ["data"]: TypeError: Failed to construct 'BlobEvent': Failed to read the 'data' property from 'BlobEventInit': Failed to convert value to 'Blob'.
+DeviceMotionEvent ["acceleration","rotationRate","interval"]: acceleration=[object DeviceMotionEventAcceleration] rotationRate=[object DeviceMotionEventRotationRate] interval=16 accelerationIncludingGravity=null
+DeviceOrientationEvent ["alpha","beta","absolute"]: alpha=1 beta=null gamma=null absolute=true
+DeviceOrientationEvent ["alpha"]: TypeError: Failed to construct 'DeviceOrientationEvent': Failed to read the 'alpha' property from 'DeviceOrientationEventInit': The provided double value is non-finite.
+motion parts: 1 null 2 null [object DeviceMotionEventAcceleration] function function true
+touchlist: 0 null undefined function false
+touch: identifier=3 target=[object HTMLButtonElement] screenX=0 clientX=5 pageX=0 pageY=7 radiusX=0 rotationAngle=0 force=0.5
+touch no target: TypeError: Failed to construct 'Touch': Failed to read the 'target' property from 'TouchInit': Required member is undefined.
+touch no id: TypeError: Failed to construct 'Touch': Failed to read the 'identifier' property from 'TouchInit': Required member is undefined.
+touch bad target: TypeError: Failed to construct 'Touch': Failed to read the 'target' property from 'TouchInit': Failed to convert value to 'EventTarget'.
+touch in list: 1 1 true 0
+initComposition: type="c" bubbles=true data="d" view=[object Window] | TypeError: Failed to execute 'initCompositionEvent' on 'CompositionEvent': 1 argument required, but only 0 present.
+initStorage: type="s" bubbles=true key="k" oldValue="o" newValue="n" url="u" storageArea=[object Storage] | TypeError: Failed to execute 'initStorageEvent' on 'StorageEvent': 1 argument required, but only 0 present.
+initText: type="t" data="z" view=[object Window] | TypeError: Failed to execute 'initTextEvent' on 'TextEvent': 1 argument required, but only 0 present.
+beforeunload: "" "5" "null" false
+AnimationEvent=AnimationEvent BeforeUnloadEvent=BeforeUnloadEvent CloseEvent=CloseEvent CompositionEvent=CompositionEvent CustomEvent=CustomEvent DeviceMotionEvent=DeviceMotionEvent DeviceOrientationEvent=DeviceOrientationEvent DragEvent=DragEvent ErrorEvent=ErrorEvent Event=Event FocusEvent=FocusEvent HashChangeEvent=HashChangeEvent KeyboardEvent=KeyboardEvent MessageEvent=MessageEvent MouseEvent=MouseEvent PageTransitionEvent=PageTransitionEvent PopStateEvent=PopStateEvent StorageEvent=StorageEvent TextEvent=TextEvent TrackEvent=TrackEvent TransitionEvent=TransitionEvent UIEvent=UIEvent WebGLContextEvent=WebGLContextEvent WheelEvent=WheelEvent Events=Event HTMLEvents=Event UIEvents=UIEvent MouseEvents=MouseEvent SVGEvents=Event KeyboardEvents=KeyboardEvent event=Event EVENTS=Event customevent=CustomEvent
+NotSupportedError: Failed to execute 'createEvent' on 'Document': The provided event type ('XYZ') is invalid.
+TypeError: Failed to execute 'createEvent' on 'Document': 1 argument required, but only 0 present.
+ false false number
+UIEvent: null TypeError: Failed to construct 'UIEvent': Failed to read the 'sourceCapabilities' property from 'UIEventInit': Failed to convert value to 'InputDeviceCapabilities'. | view,detail,sourceCapabilities,which,initUIEvent,constructor
+initUIEvent: v true false true 7 | TypeError: Failed to execute 'initUIEvent' on 'UIEvent': 1 argument required, but only 0 present. | TypeError: Failed to execute 'initUIEvent' on 'UIEvent': parameter 4 is not of type 'Window'.
+initText default: "undefined" null false
+not dict: TypeError: Failed to construct 'CloseEvent': The provided value is not of type 'CloseEventInit'. | 0
+proto chain: true true true [object CloseEvent]
+getter: get code TypeError: Illegal invocation
+beforeunload proto: true true

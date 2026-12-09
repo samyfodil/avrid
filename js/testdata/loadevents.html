@@ -1,0 +1,19 @@
+<!doctype html><body><script>
+const out = [];
+const desc = e => `${e.type} ${Object.prototype.toString.call(e).slice(8, -1)} ${e.isTrusted} ${e.bubbles} ${e.cancelable} ${e.composed}` +
+	(e.target === window ? ' window' : e.target === document ? ' document' : '');
+for (const t of ['DOMContentLoaded', 'readystatechange']) document.addEventListener(t, e => out.push(desc(e) + ' ' + document.readyState));
+for (const t of ['load', 'pageshow', 'pagereveal']) window.addEventListener(t, e => {
+	let x = '';
+	if ('persisted' in e) x += ' persisted=' + e.persisted;
+	if ('viewTransition' in e) x += ' vt=' + e.viewTransition;
+	out.push(desc(e) + x + ' ' + document.readyState);
+});
+document.addEventListener('pageshow', e => out.push('document saw pageshow'));
+requestAnimationFrame(() => out.push('raf'));
+out.push('script');
+setTimeout(() => {
+	window.result = out.join('\n');
+	document.body.textContent = window.result;
+}, 100);
+</script>

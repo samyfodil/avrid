@@ -1,0 +1,35 @@
+<!doctype html><body>
+<details id="d0" open><summary id="s0">zero</summary>a</details>
+<details id="d1"><summary id="s1"><span id="sp">one</span></summary>b<summary id="s1b">second summary</summary></details>
+<details id="g1" name="grp"><summary id="gs1">g1</summary>x</details>
+<details id="g2" name="grp" open><summary id="gs2">g2</summary>y</details>
+<details id="g3" name="grp"><summary id="gs3">g3</summary>z</details>
+<details id="d2"><div id="nosum">no summary</div></details>
+<script>
+const out = [];
+for (const d of document.querySelectorAll('details')) d.addEventListener('toggle', e => out.push(`toggle #${e.target.id} ${e.oldState}->${e.newState} ${e.target.open} ${Object.prototype.toString.call(e).slice(8, -1)} ${e.cancelable}`));
+const $ = id => document.getElementById(id);
+const state = () => [...document.querySelectorAll('details')].map(d => `${d.id}:${d.open ? 1 : 0}`).join(' ');
+out.push('start ' + state());
+const steps = [
+	() => { $('s1').click(); out.push('clicked s1 ' + state()); },
+	() => { $('sp').click(); out.push('clicked span ' + state()); },
+	() => { $('s1b').click(); out.push('clicked second summary ' + state()); },
+	() => { $('s1').addEventListener('click', e => e.preventDefault(), { once: true }); $('s1').click(); out.push('canceled ' + state()); },
+	() => { $('gs1').click(); out.push('opened g1 ' + state()); },
+	() => { $('g3').open = true; out.push('set g3 ' + state()); },
+	() => { $('g3').setAttribute('open', 'x'); out.push('reset value ' + state()); },
+	() => { $('g1').open = true; $('g2').open = true; out.push('two ' + state()); },
+	() => { $('nosum').click(); out.push('no summary ' + state()); },
+	() => { $('d1').open = true; $('d1').remove(); out.push('removed ' + state()); },
+	() => { const n = document.createElement('details'); n.name = 'grp'; n.open = true; n.id = 'n'; n.addEventListener('toggle', e => out.push(`toggle #n ${e.oldState}->${e.newState}`)); document.body.append(n); out.push('appended ' + state()); },
+	() => { out.push('summary tabIndex ' + $('s0').tabIndex + ' ' + $('gs1').tabIndex + ' ' + $('nosum').tabIndex + ' name ' + $('g1').name + ' ' + JSON.stringify($('d0').name)); },
+];
+let i = 0;
+const next = () => {
+	if (i < steps.length) { steps[i++](); setTimeout(next, 20); return; }
+	window.result = out.join('\n');
+	document.body.textContent = window.result;
+};
+setTimeout(next, 20);
+</script>

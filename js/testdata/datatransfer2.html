@@ -1,0 +1,28 @@
+<!doctype html><meta charset=utf-8>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const t = (name, fn) => { try { log.push(name + ': ' + fn()); } catch (e) { log.push(name + ' threw ' + e.name + ': ' + e.message); } };
+const dt = new DataTransfer();
+dt.setData('a', '1'); dt.setData('b', '2'); dt.setData('a', '3');
+t('order', () => dt.types.join() + ' ' + [...dt.items].map(i => i.type).join());
+t('dup', () => { dt.items.add('x', 'q'); dt.items.add('y', 'q'); });
+t('dup case', () => { dt.items.add('x', 'Q'); return dt.types.join(); });
+t('text', () => { dt.setData('Text', 'tt'); dt.setData('URL', 'http://x/\nhttp://y'); return dt.types.join() + ' ' + dt.getData('text') + ' ' + dt.getData('url'); });
+t('add text', () => { dt.items.add('zz', 'text'); return dt.types.join(); });
+t('new item', () => { try { new DataTransferItem(); } catch (e) { return e.name + ': ' + e.message; } });
+t('new list', () => { try { new DataTransferItemList(); } catch (e) { return e.name + ': ' + e.message; } });
+t('item str', () => String(dt.items[0]) + ' ' + Object.prototype.toString.call(dt.items));
+t('entry', () => dt.items[0].webkitGetAsEntry());
+const f = new File(['x'], 'f');
+dt.items.add(f);
+const fl = dt.files;
+t('fl', () => fl.length + ' ' + (dt.files === fl));
+dt.items.add(new File(['y'], 'g'));
+t('fl after', () => fl.length + ' ' + (dt.files === fl));
+dt.items.remove(dt.items.length - 1);
+t('fl removed', () => fl.length + ' ' + (dt.files === fl) + ' ' + fl[0].name);
+t('fl item', () => fl.item(0).name + ' ' + fl.item(5));
+t('get last', () => [...dt.items].length + ' ' + dt.items[dt.items.length - 1].kind);
+t('handle', () => dt.items[dt.items.length - 1].getAsFileSystemHandle());
+</script>

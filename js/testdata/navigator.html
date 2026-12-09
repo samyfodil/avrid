@@ -1,0 +1,64 @@
+<!doctype html><body><img src=/slow?6><script>
+const out = [];
+(async () => {
+const log = (...a) => out.push(a.map(String).join(' '));
+const keys = o => Object.getOwnPropertyNames(o).sort().join(',');
+const desc = (o, k) => { const d = Object.getOwnPropertyDescriptor(o, k); return d ? [d.get ? 'get' : 'value', d.set ? 'set' : '-', d.enumerable, d.configurable].join('/') : 'none'; };
+const err = e => e.name + ': ' + e.message;
+const t = (f) => { try { return f(); } catch (e) { return err(e); } };
+const n = navigator;
+log('nav', n.vendor, n.vendorSub, n.productSub, typeof n.hardwareConcurrency, 'deviceMemory' in n, typeof n.deviceMemory, 'clipboard' in n, typeof Clipboard, n.pdfViewerEnabled, desc(Navigator.prototype, 'connection'), desc(Navigator.prototype, 'plugins'), Object.prototype.toString.call(n));
+const p = n.plugins, m = n.mimeTypes;
+log('plugins', p, p.length, p.item(0), p.namedItem('x'), p[0], m, m.length, m.item(0), [...p].length, p === n.plugins, m === n.mimeTypes, typeof p[Symbol.iterator], typeof m[Symbol.iterator]);
+log('plugin protos', keys(PluginArray.prototype), '|', keys(MimeTypeArray.prototype), '|', keys(Plugin.prototype), '|', keys(MimeType.prototype));
+log('plugin errs', t(() => new PluginArray()), '|', t(() => new MimeType()), '|', t(() => p.item()), '|', t(() => m.namedItem()));
+const c = n.connection;
+log('connection', c, c.effectiveType, typeof c.rtt, c.rtt % 50, Math.round(c.downlink * 1000) % 50, c.saveData, c.type, c.downlinkMax, keys(NetworkInformation.prototype), c === n.connection, c.onchange, Object.getPrototypeOf(NetworkInformation.prototype) === EventTarget.prototype, t(() => new NetworkInformation()));
+log('permissions', n.permissions, keys(Permissions.prototype), keys(PermissionStatus.prototype), Object.getPrototypeOf(PermissionStatus.prototype) === EventTarget.prototype, t(() => new Permissions()));
+const names = ['accelerometer', 'ambient-light-sensor', 'background-fetch', 'background-sync', 'bluetooth', 'camera', 'captured-surface-control', 'clipboard-read', 'clipboard-write', 'display-capture', 'fullscreen', 'geolocation', 'gyroscope', 'idle-detection', 'keyboard-lock', 'local-fonts', 'local-network-access', 'magnetometer', 'microphone', 'midi', 'nfc', 'notifications', 'payment-handler', 'periodic-background-sync', 'persistent-storage', 'pointer-lock', 'push', 'screen-wake-lock', 'speaker-selection', 'storage-access', 'system-wake-lock', 'top-level-storage-access', 'web-app-installation', 'window-management', 'foo'];
+const q = async d => { try { const s = await Promise.race([n.permissions.query(d), new Promise(r => setTimeout(() => r(null), 300))]); return s ? s.name + ':' + s.state : 'unsettled'; } catch (e) { return err(e); } };
+for (const name of names) log('perm', name, await q({ name }));
+for (const d of [{ name: 'push', userVisibleOnly: true }, { name: 'midi', sysex: true }, { name: 'camera', panTiltZoom: true }, { name: 'fullscreen', allowWithoutGesture: true }, { name: 'top-level-storage-access', requestedOrigin: 'https://a.test' }, {}])
+	log('perm', JSON.stringify(d), await q(d));
+log('perm', 'none', await q());
+log('perm', 'undefined', await q(undefined));
+const st = await n.permissions.query({ name: 'geolocation' });
+log('status', st, st.onchange, String(Object.keys(st)));
+log('notification', Notification.permission, Notification.maxActions, Notification.length, keys(Notification), keys(Notification.prototype), Object.getPrototypeOf(Notification.prototype) === EventTarget.prototype, desc(Notification, 'permission'));
+const no = new Notification('hi', { body: 'b', tag: 't', data: { a: 1 } });
+log('new notification', [no.title, no.body, no.tag, no.dir, no.lang, no.icon, no.badge, no.image, JSON.stringify(no.data), no.vibrate.length, typeof no.timestamp, no.renotify, no.silent, no.requireInteraction, JSON.stringify(no.actions)].join('|'), no);
+log('notification errs', t(() => new Notification()), '|', t(() => new Notification('x', { renotify: true })), '|', t(() => new Notification('x', { silent: true, vibrate: [1] })));
+const ev = await new Promise(r => { no.onerror = e => r(e.type); no.onshow = () => r('show'); setTimeout(() => r('none'), 500); });
+log('notification event', ev);
+log('notification request', await Notification.requestPermission(), Notification.permission, (await n.permissions.query({ name: 'notifications' })).state);
+log('activation', n.userActivation, keys(UserActivation.prototype), n.userActivation.hasBeenActive, n.userActivation.isActive, n.userActivation === n.userActivation, t(() => new UserActivation()));
+const s = screen;
+log('screen', s, keys(Screen.prototype), s.colorDepth, s.pixelDepth, s.isExtended, t(() => new Screen()), Object.getPrototypeOf(Screen.prototype) === EventTarget.prototype, desc(window, 'screen'));
+const o = s.orientation;
+log('orientation', o, keys(ScreenOrientation.prototype), o.angle, o === s.orientation, o.onchange);
+log('lock', await o.lock('landscape').catch(err), '|', await o.lock('sideways').catch(err), '|', await o.lock().catch(err), '|', o.unlock());
+log('window', desc(window, 'screenX'), desc(window, 'outerWidth'), typeof screenLeft, typeof screenTop);
+log('chrome', desc(window, 'chrome'), Object.keys(chrome).join(','), String(chrome.loadTimes), String(chrome.csi), chrome.loadTimes.name, chrome.csi.name, chrome.loadTimes.length, chrome.runtime);
+const lt = chrome.loadTimes();
+log('loadTimes', Object.keys(lt).join(','), Object.values(lt).map(v => typeof v).join(','), lt.navigationType, lt.wasFetchedViaSpdy, lt.npnNegotiatedProtocol, lt.requestTime === lt.startLoadTime, lt.firstPaintAfterLoadTime);
+const cs = chrome.csi();
+log('csi', Object.keys(cs).join(','), Object.values(cs).map(v => typeof v).join(','), cs.tran, cs.onloadT >= cs.startE, Number.isInteger(cs.startE));
+const a = chrome.app;
+log('app', Object.keys(a).join(','), a.isInstalled, a.getDetails(), a.getIsInstalled(), a.runningState(), JSON.stringify(a.InstallState), JSON.stringify(a.RunningState), String(a.getDetails), String(a.installState), a.installState.length, desc(a, 'getDetails'), t(() => a.getDetails(1)), t(() => a.runningState(1)));
+log('installState', await new Promise(r => { let sync = true; a.installState(v => r((sync ? 'sync ' : 'async ') + v)); sync = false; setTimeout(() => r('not called'), 500); }), t(() => a.installState()));
+const mem = performance.memory;
+log('memory', mem, keys(Object.getPrototypeOf(mem)), Object.keys(Object.getPrototypeOf(mem)).join(','), typeof mem.usedJSHeapSize, typeof mem.totalJSHeapSize, mem.jsHeapSizeLimit, mem === performance.memory, desc(Performance.prototype, 'memory'), typeof MemoryInfo);
+})().catch(e => out.push('THROWN ' + e.name + ': ' + e.message)).finally(() => write());
+setTimeout(() => { out.push('TIMEOUT'); write(); }, 20000);
+let written = false;
+function write() {
+if (written) return;
+written = true;
+const text = out.join('\n');
+console.log(text);
+const pre = document.createElement('pre');
+pre.id = 'out';
+pre.textContent = text;
+document.body.append(pre);
+}
+</script>

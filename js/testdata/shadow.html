@@ -1,0 +1,31 @@
+<!-- What Chrome logs is shadow.want. -->
+<body><div id=h><span slot=b id=sp>B</span><i>light</i></div><script>
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+const host = document.getElementById('h');
+const r = host.attachShadow({mode: 'open'});
+r.innerHTML = '<style>p{color:red} ::slotted(span){color:blue}</style><p id=in>shadow</p><slot name=b></slot><slot id=def>fallback</slot>';
+const p = r.getElementById('in'), span = host.querySelector('span'), def = r.getElementById('def');
+log(host.shadowRoot === r, r.host === host, r.mode, r instanceof ShadowRoot, r instanceof DocumentFragment, r.nodeType, r.nodeName);
+log(host.childNodes.length, r.childNodes.length, host.firstElementChild.localName, p.parentNode === r, p.parentElement);
+log(span.assignedSlot.name, def.assignedNodes().map(n => n.nodeName).join(), def.assignedNodes({flatten: true}).length, r.querySelector('slot').assignedElements().length);
+log(p.getRootNode() === r, p.getRootNode({composed: true}) === document, p.isConnected, document.querySelector('#in'), host.contains(p));
+const seen = [];
+document.addEventListener('click', e => seen.push('doc:' + e.target.id + ':' + e.composedPath().length));
+r.addEventListener('click', e => seen.push('root:' + e.target.id));
+host.addEventListener('click', e => seen.push('host:' + e.target.id));
+p.dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true}));
+p.dispatchEvent(new Event('click', {bubbles: true}));
+span.dispatchEvent(new Event('click', {bubbles: true}));
+log(seen.join(' '));
+try { host.attachShadow({mode: 'open'}); } catch (e) { log(e.name); }
+try { document.createElement('img').attachShadow({mode: 'open'}); } catch (e) { log(e.name); }
+try { document.createElement('div').attachShadow({mode: 'x'}); } catch (e) { log(e.name); }
+const c = document.createElement('div');
+const cr = c.attachShadow({mode: 'closed'});
+log(c.shadowRoot, cr.mode, cr.host === c, c.isConnected, cr.isConnected);
+const x = document.createElement('my-el');
+x.attachShadow({mode: 'open'}).innerHTML = '<b>x</b>';
+document.body.append(x);
+log(x.shadowRoot.firstChild.isConnected, x.shadowRoot.innerHTML);
+console.log(out.join('\n'));</script>

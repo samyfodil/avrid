@@ -1,0 +1,170 @@
+-- 0
+protos: open,returnValue,closedBy,close,requestClose,show,showModal,constructor
+-- 1
+popover IDL: "auto" "manual" "hint" null true
+-- 2
+beforetoggle#d ToggleEvent closed->open c=true src=null open=false m=false po=false
+show: ok
+d.open=true modal=false rv="" focus=dauto
+toggle#d ToggleEvent closed->open c=false src=null open=true m=false po=false
+-- 3
+showModal while open: InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': The dialog is already open as a non-modal dialog, and therefore cannot be opened as a modal dialog.
+-- 4
+beforetoggle#d ToggleEvent open->closed c=false src=null open=true m=false po=false
+close: ok
+d.open=false modal=false rv="rv1" focus=dauto
+close#d Event c=false open=false m=false po=false
+toggle#d ToggleEvent open->closed c=false src=null open=false m=false po=false
+-- 5
+beforetoggle#d ToggleEvent closed->open c=true src=null open=false m=false po=false
+showModal: ok
+d.open=true modal=true rv="rv1" focus=dauto
+toggle#d ToggleEvent closed->open c=false src=null open=true m=true po=false
+-- 6
+show while modal: InvalidStateError: Failed to execute 'show' on 'HTMLDialogElement': The dialog is already open as a modal dialog, and therefore cannot be opened as a non-modal dialog.
+showModal again: ok
+-- 7
+cancel#d Event c=true open=true m=true po=false
+beforetoggle#d ToggleEvent open->closed c=false src=null open=true m=true po=false
+requestClose: ok
+d.open=false modal=false rv="rv2" focus=dauto
+close#d Event c=false open=false m=false po=false
+toggle#d ToggleEvent open->closed c=false src=null open=false m=false po=false
+-- 8
+beforetoggle#d ToggleEvent closed->open c=true src=null open=false m=false po=false
+showModal: ok
+cancel#d Event c=true open=true m=true po=false
+requestClose canceled: ok
+d.open=true modal=true rv="rv2" focus=dauto
+toggle#d ToggleEvent closed->open c=false src=null open=true m=true po=false
+-- 9
+remove open attr: ok
+d.open=false modal=true rv="rv2" focus=dauto
+-- 10
+detached showModal: InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.
+detached show: ok
+-- 11
+beforetoggle#d2 ToggleEvent closed->open c=true src=null open=false m=false po=false
+show canceled: ok false
+-- 12
+np showPopover: NotSupportedError: Failed to execute 'showPopover' on 'HTMLElement': Not supported on elements that are not popovers.
+np hidePopover: NotSupportedError: Failed to execute 'hidePopover' on 'HTMLElement': Not supported on elements that are not popovers. This might have been the result of the "beforetoggle" event handler changing the state of this popover.
+-- 13
+beforetoggle#p ToggleEvent closed->open c=true src=null open=undefined m=false po=false
+p showPopover: ok
+p again: ok
+toggle#p ToggleEvent closed->open c=false src=null open=undefined m=false po=true
+-- 14
+beforetoggle#pm ToggleEvent closed->open c=true src=pb open=undefined m=false po=false
+pm showPopover: ok
+open: p,pm
+toggle#pm ToggleEvent closed->open c=false src=pb open=undefined m=false po=true
+-- 15
+beforetoggle#outer ToggleEvent closed->open c=true src=null open=undefined m=false po=false
+beforetoggle#p ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+outer: ok
+beforetoggle#inner ToggleEvent closed->open c=true src=null open=undefined m=false po=false
+inner: ok
+open: pm,outer,inner
+toggle#inner ToggleEvent closed->open c=false src=null open=undefined m=false po=true
+toggle#outer ToggleEvent closed->open c=false src=null open=undefined m=false po=true
+toggle#p ToggleEvent open->closed c=false src=null open=undefined m=false po=false
+-- 16
+beforetoggle#ph ToggleEvent closed->open c=true src=null open=undefined m=false po=false
+ph: ok
+open: pm,ph,outer,inner
+toggle#ph ToggleEvent closed->open c=false src=null open=undefined m=false po=true
+-- 17
+beforetoggle#p ToggleEvent closed->open c=true src=null open=undefined m=false po=false
+beforetoggle#ph ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+beforetoggle#inner ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+beforetoggle#outer ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+p show again: ok
+open: p,pm
+toggle#inner ToggleEvent open->closed c=false src=null open=undefined m=false po=false
+toggle#outer ToggleEvent open->closed c=false src=null open=undefined m=false po=false
+toggle#p ToggleEvent closed->open c=false src=null open=undefined m=false po=true
+toggle#ph ToggleEvent open->closed c=false src=null open=undefined m=false po=false
+-- 18
+beforetoggle#p ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+beforetoggle#p ToggleEvent closed->open c=true src=null open=undefined m=false po=false
+beforetoggle#p ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+toggle p: false true false
+toggle#p ToggleEvent open->closed c=false src=null open=undefined m=false po=false
+-- 19
+hide hidden: ok
+beforetoggle#pm ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+pm hide: ok
+toggle#pm ToggleEvent open->closed c=false src=null open=undefined m=false po=false
+-- 20
+target IDL: p "toggle" "show" d "show-modal"
+-- 21
+beforetoggle#p ToggleEvent closed->open c=true src=pb open=undefined m=false po=false
+after pb click: p
+toggle#p ToggleEvent closed->open c=false src=pb open=undefined m=false po=true
+-- 22
+beforetoggle#p ToggleEvent open->closed c=false src=pb open=undefined m=false po=true
+after pb click2: 
+toggle#p ToggleEvent open->closed c=false src=pb open=undefined m=false po=false
+-- 23
+beforetoggle#pm ToggleEvent closed->open c=true src=pbs open=undefined m=false po=false
+after pbs clicks: pm
+beforetoggle#pm ToggleEvent open->closed c=false src=null open=undefined m=false po=true
+toggle#pm ToggleEvent closed->closed c=false src=null open=undefined m=false po=false
+-- 24
+command#d CommandEvent c=true src=cc cmd=--custom open=false m=true po=false
+custom done
+-- 25
+command#d CommandEvent c=true src=cb cmd=show-modal open=false m=true po=false
+beforetoggle#d ToggleEvent closed->open c=true src=cb open=false m=true po=false
+d.open=true modal=true rv="rv2" focus=dauto
+toggle#d ToggleEvent closed->open c=false src=cb open=true m=true po=false
+-- 26
+popover modal dialog: InvalidStateError: Failed to execute 'showPopover' on 'HTMLElement': The dialog is already open as a dialog, and therefore cannot be opened as a popover.
+beforetoggle#d ToggleEvent open->closed c=false src=null open=true m=true po=false
+close#d Event c=false open=false m=false po=false
+toggle#d ToggleEvent open->closed c=false src=null open=false m=false po=false
+-- 27
+beforetoggle#p ToggleEvent closed->open c=true src=null open=undefined m=false po=false
+removed: true 
+toggle#p ToggleEvent closed->open c=false src=null open=undefined m=false po=false
+-- 28
+beforetoggle#d2 ToggleEvent closed->open c=true src=null open=false m=false po=false
+focus in d2: d2 DIALOG fv=true
+beforetoggle#d2 ToggleEvent open->closed c=false src=null open=true m=true po=false
+focus after close: outside
+close#d2 Event c=false open=false m=false po=false
+toggle#d2 ToggleEvent closed->closed c=false src=null open=false m=false po=false
+-- 29
+beforetoggle#d3 ToggleEvent closed->open c=true src=null open=false m=false po=false
+d3 focus fb fv=true
+d3 submit fb
+beforetoggle#d3 ToggleEvent open->closed c=false src=null open=true m=true po=false
+d3 after click open=false rv=fbv
+close#d3 Event c=false open=false m=false po=false
+d3 close rv=fbv
+toggle#d3 ToggleEvent closed->closed c=false src=null open=false m=false po=false
+-- 30
+beforetoggle#d4 ToggleEvent closed->open c=true src=null open=false m=false po=false
+beforetoggle#d4 ToggleEvent open->closed c=false src=null open=true m=false po=false
+d4 open=false rv=keep
+close#d4 Event c=false open=false m=false po=false
+toggle#d4 ToggleEvent closed->closed c=false src=null open=false m=false po=false
+-- 31
+beforetoggle#d2 ToggleEvent closed->open c=true src=null open=false m=false po=false
+beforetoggle#d2 ToggleEvent open->closed c=false src=null open=true m=true po=false
+closedBy: none,closerequest,any
+close#d2 Event c=false open=false m=false po=false
+toggle#d2 ToggleEvent closed->closed c=false src=null open=false m=false po=false
+-- 32
+p3 beforetoggle open
+p3 beforetoggle closed
+p3 after removing attr: false 
+p3 toggle closed->closed
+-- 33
+p3 beforetoggle open
+p3 removed: false false
+p3 toggle closed->open
+-- 34
+change popover attr: ok
+p2 open: false

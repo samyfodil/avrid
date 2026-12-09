@@ -1,0 +1,22 @@
+<!doctype html>
+<body style="margin:0">
+<svg width="250" height="230" style="display:block">
+  <defs>
+  <path id="a" d="M20,30 L230,30"/>
+  <path id="b" d="M0,80 L250,80"/>
+  <path id="c" d="M10,130 L250,130"/>
+  <path id="d" d="M10,190 L120,190 L240,160"/>
+  </defs>
+  <text font-size="16" font-family="serif" fill="teal"><textPath href="#a" startOffset="10%">Straight line text</textPath></text>
+  <text font-size="16" font-family="serif" fill="teal" text-anchor="end"><textPath href="#b" startOffset="70%">Anchored at the end</textPath></text>
+  <text font-size="16" font-family="sans-serif" fill="navy"><textPath href="#c" startOffset="3" dominant-baseline="middle"><tspan dy="-5">Shifted</tspan> by dy</textPath></text>
+  <text font-size="18" font-family="sans-serif" fill="crimson"><textPath xlink:href="#d" startOffset="100">Off the path end</textPath></text>
+</svg>
+<svg width="250" height="250" style="display:block">
+  <defs>
+  <path id="e" d="M20,120 C60,20 160,20 230,110"/>
+  <path id="f" d="M30,160 A90,40 0 0 0 220,160" transform="translate(0,-10)"/>
+  </defs>
+  <text font-size="18" font-family="sans-serif"><textPath href="#e">Hello along a curve</textPath></text>
+  <text font-size="15" font-family="sans-serif" fill="purple" text-anchor="middle"><textPath href="#f" startOffset="50%">Arc middle</textPath></text>
+</svg>

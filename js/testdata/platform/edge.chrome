@@ -1,0 +1,64 @@
+u1 ["9","2",1]
+u2 ["https://a.b:8","file:///C:/y","host","null"]
+u3 ["foo:/c%20d","https://x/c"]
+u4 ["a=b&c=d","%C3%A9=%E2%82%AC+%2B%26",3]
+u5 ["https://user:pa%20ss@x.y/","user","pa%20ss",""]
+u6 ["example.com.","1.2.0.3","https://x/?a%20b#c%20d"]
+u7 https://u%40@z:99/?a=%23
+u9 14 function URL entries
+e1 ["a�",2]
+e2 ["shift_jis","gbk","euc-kr","big5","iso-2022-jp","euc-jp","gb18030","koi8-r","iso-8859-2","x-user-defined","RangeError","utf-16le"]
+e3 ["あA","你€","한","一","A"]
+e4 ["","😀",""]
+e5 ["utf-8",false,"utf-8","utf-8"]
+b1 [3,"",[2,0,120],"a/b"]
+b2 ["x/y.txt",2,"","number","a","",false]
+b3 [[104,101],false]
+s1 ["pull","pull","pull","{\"done\":false,\"value\":1}","cancel x","{\"done\":true,\"value\":\"x\"}"]
+s2 ["w a","abort AbortError","cancel AbortError","rej AbortError"]
+s3 [["start","flush"],[2,4,"end"]]
+s4 RangeError p
+s5 ["Uint8Array",[7,8],4]
+s6 [3,2,"closed:r"]
+s7 [null,null]
+s8 [{"done":false,"value":"x"},"TypeError:This readable stream reader has been released and cannot be used to monitor the stream's state"]
+s9 [-1,true,"[object WritableStream]","[object WritableStreamDefaultWriter]"]
+s10 ["function","function","function","function","[object ReadableStreamDefaultReader]","function"]
+r1 ["application/x-www-form-urlencoded;charset=UTF-8","a=1",["content-type","x-a"]]
+r2 ["q/z","q/z"]
+r3 THROW TypeError Failed to construct 'Response': Response with null body status cannot have body
+r4 Failed to execute 'set' on 'Headers': Headers are immutable
+r5 ["TypeError","Failed to execute 'clone' on 'Response': Response body is already used"]
+r6 [null,"",false,null,"","",false]
+r7 [307,"RangeError:Failed to execute 'redirect' on 'Response': Invalid status code"]
+r8 [false,"TypeError:Failed to execute 'text' on 'Response': body stream is locked"]
+r9 SyntaxError
+r10 [["a","1"],["b"," "]]
+h1 [[["x-z","1, 2"]],true,"[object Headers]","function"]
+h2 Failed to execute 'append' on 'Headers': Invalid value
+h3 THROW TypeError Failed to construct 'Headers': Invalid value
+f1 [["f","blob","t",true],["g","n","",true],["h","renamed","",true]]
+f2 [["a1","a2"],["1","2"]]
+c1 ["a60e3d640eab65dbb60c2fbc9d3ed3",{"name":"AES-GCM","length":256}]
+c2 ["a8432e5695a9941cf151e72ee5ff9da9",true,["alg","d","dp","dq","e","ext","key_ops","kty","n","p","q","qi"],"RS256",1024,162,true]
+c3 ["e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",{"alg":"Ed25519","crv":"Ed25519","d":"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A","ext":true,"key_ops":["sign"],"kty":"OKP","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]
+c4 [["crv","d","ext","key_ops","kty","x","y"],96,true,185,false,["sign"]]
+c5 [{"name":"AES-CBC","length":128},"b8f32bb78829a78bd61e576a196965da"]
+c6 [{"name":"AES-GCM","length":128},{"alg":"A128GCM","ext":true,"k":"AAECAwQFBgcICQoLDA0ODw","key_ops":["encrypt"],"kty":"oct"}]
+c7 [{"name":"HMAC","hash":{"name":"SHA-512"},"length":1024},"secret",128]
+c8 ["SyntaxError","SyntaxError:Usages cannot be empty when creating a key.","InvalidAccessError:Failed to execute 'exportKey' on 'SubtleCrypto': key is not extractable"]
+c9 ["InvalidAccessError:key.algorithm does not match that of operation","InvalidAccessError:key.algorithm does not match that of operation","OperationError:The tag length is invalid: Must be 32, 64, 96, 104, 112, 120, or 128 bits"]
+c10 THROW OperationError Length specified for ECDH key derivation is too large. Maximum allowed is 256 bits
+c11 [256,{"name":"AES-GCM","length":256},["decrypt","unwrapKey"],["encrypt","wrapKey"]]
+c12 OperationError:
+c13 ["public",true,"302a300506032b6570032100d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",{"alg":"Ed25519","crv":"Ed25519","ext":true,"key_ops":["verify"],"kty":"OKP","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]
+called 1.5 "42n" bigint
+w1 [42,81,[2.2,1.100000023841858,-1],"42n","-9223372036854775808n",0.10000000149011612,true,["calltbl","multi","incg","say","load","store","big","f32","dbl"]]
+w2 [44,9,9,0,true,25,"1",1]
+w3 ["RuntimeError","table index is out of bounds"]
+w4 [3,null,true,8]
+w5 ["TypeError","WebAssembly.Table.set(): Argument 1 is invalid for table: function-typed object must be null (if nullable) or a Wasm function object"]
+w7 ["RangeError","WebAssembly.Memory.grow(): Unable to grow instance memory"]
+w8 [1.100000023841858,"TypeError","set WebAssembly.Global.value): Can't set the value of an immutable global.",1.100000023841858]
+w9 0
+w10 ["LinkError","WebAssembly.instantiate(): Import #2 \"js\" \"g\": imported mutable global must be a WebAssembly.Global object"]

@@ -1,0 +1,53 @@
+<!-- What Chrome logs is custom.want. -->
+<body><x-a id=early k=0></x-a><x-late id=late></x-late><pre id=o></pre><script>
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+const early = document.getElementById('early');
+log('before', early instanceof HTMLElement, early.constructor === HTMLElement, document.querySelectorAll(':defined').length, document.querySelectorAll(':not(:defined)').length);
+class XA extends HTMLElement {
+	static get observedAttributes() { return ['k', 'data-v']; }
+	constructor() { super(); this.made = (this.made || 0) + 1; log('ctor', this.id || '-', this.isConnected, this.getAttribute('k')); }
+	connectedCallback() { log('connected', this.id || '-', this.parentNode && this.parentNode.nodeName); }
+	disconnectedCallback() { log('disconnected', this.id || '-'); }
+	attributeChangedCallback(n, o, v) { log('attr', this.id || '-', n, o, v); }
+}
+customElements.whenDefined('x-a').then(c => log('whenDefined', c === XA));
+customElements.define('x-a', XA);
+log('after define', early instanceof XA, early.made, customElements.get('x-a') === XA, customElements.getName(XA), document.querySelectorAll(':not(:defined)').length);
+const c = document.createElement('x-a');
+log('created', c instanceof XA, c.made, c.localName, c.isConnected);
+c.setAttribute('k', '1');
+c.setAttribute('other', '2');
+c.id = 'c';
+document.body.appendChild(c);
+c.setAttribute('data-v', 'z');
+c.removeAttribute('k');
+c.remove();
+const n = new XA();
+log('new', n.localName, n instanceof XA);
+const div = document.createElement('div');
+div.innerHTML = '<x-a id=inner k=3></x-a>';
+log('inner upgraded', div.firstChild instanceof XA);
+document.body.append(div);
+log('inner after insert', div.firstChild instanceof XA);
+const t = document.createElement('template');
+t.innerHTML = '<x-a id=tpl></x-a>';
+const cl = document.importNode(t.content, true);
+log('import', cl.firstChild instanceof XA, t.content.firstChild instanceof XA);
+const host = document.createElement('div');
+document.body.append(host);
+host.attachShadow({mode: 'open'}).innerHTML = '<x-a id=sh></x-a>';
+log('shadow', host.shadowRoot.firstChild instanceof XA);
+host.remove();
+try { customElements.define('x-a', class extends HTMLElement {}); } catch (e) { log(e.name); }
+try { customElements.define('bad', class extends HTMLElement {}); } catch (e) { log(e.name); }
+try { customElements.define('x-b', XA); } catch (e) { log(e.name); }
+try { new HTMLElement(); } catch (e) { log(e.name); }
+customElements.whenDefined('nope').catch(e => log('nope', e.name));
+class XLate extends HTMLElement { connectedCallback() { log('late connected', this.id); } }
+log(document.querySelectorAll('x-late:not(:defined)').length);
+setTimeout(() => {
+	customElements.define('x-late', XLate);
+	log(document.querySelectorAll('x-late:not(:defined)').length, document.getElementById('late') instanceof XLate);
+	console.log(out.join('\n'));
+}, 0);</script>

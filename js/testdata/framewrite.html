@@ -1,0 +1,77 @@
+<!doctype html><body><script>
+var out = [], ev = [];
+function frame() { const f = document.body.appendChild(document.createElement('iframe')); return [f, f.contentWindow, f.contentDocument]; }
+// A: open, write, close
+{
+	const [f, w, d] = frame();
+	f.addEventListener('load', () => ev.push('A iframe load:' + d.readyState));
+	w.addEventListener('load', () => ev.push('A old window load'));
+	d.addEventListener('readystatechange', () => ev.push('A old rsc'));
+	d.body.onclick = () => {};
+	const r = d.open();
+	out.push('A open returns doc:' + (r === d) + ' ' + d.readyState + ' url=' + d.URL + ' loc=' + w.location.href + ' kids=' + d.childNodes.length + ' samewin=' + (f.contentWindow === w) + ' mode=' + d.compatMode + ' body=' + d.body);
+	w.addEventListener('load', () => ev.push('A window load:' + d.readyState));
+	d.addEventListener('DOMContentLoaded', () => ev.push('A DCL:' + d.readyState));
+	d.addEventListener('readystatechange', () => ev.push('A rsc:' + d.readyState));
+	d.write('<title>t</title><p id=x>hi</p><script>parent.ev.push("A script:" + document.readyState + ":" + typeof document.getElementById("x") + ":" + (document.currentScript && document.currentScript.tagName) + ":" + (window === parent.frames[0]) + ":" + document.body.innerHTML.length)<\/script><p id=y>tail');
+	out.push('A after write: ' + d.readyState + ' html=' + d.documentElement.outerHTML + ' mode=' + d.compatMode + ' title=' + d.title + ' ev=' + ev.join(','));
+	d.write('more</p>');
+	out.push('A after write 2: ' + d.body.innerHTML);
+	d.close();
+	out.push('A after close: ' + d.readyState + ' ' + d.body.innerHTML + ' ev=' + ev.join(','));
+	d.close();
+}
+// B: write without open, never closed; with doctype
+{
+	const [f, w, d] = frame();
+	f.addEventListener('load', () => ev.push('B iframe load'));
+	d.write('<!doctype html><p>b</p>hello');
+	out.push('B: ' + d.readyState + ' ' + d.compatMode + ' ' + d.documentElement.outerHTML + ' url=' + d.URL);
+}
+// C: write after close wipes
+{
+	const [f, w, d] = frame();
+	d.open(); d.write('<p>one</p>'); d.close();
+	d.write('<p>two</p>');
+	out.push('C: ' + d.readyState + ' ' + d.body.innerHTML);
+	d.close();
+	out.push('C closed: ' + d.readyState + ' ' + d.body.innerHTML);
+}
+// D: nested write from a script in written content; open from inside is a no-op
+{
+	const [f, w, d] = frame();
+	d.open();
+	d.write('<p>1</p><script>document.write("<p>2</p>"); document.open(); document.write("<p>3</p>")<\/script><p>4</p>');
+	d.close();
+	out.push('D: ' + d.body.innerHTML);
+}
+// E: open twice, second while the parser is open
+{
+	const [f, w, d] = frame();
+	d.open(); d.write('<p>first');
+	d.open(); d.write('<p>second</p>'); d.close();
+	out.push('E: ' + d.body.innerHTML + ' ' + d.readyState);
+}
+// F: writeln and multiple args
+{
+	const [f, w, d] = frame();
+	d.open(); d.writeln('<pre>a', 'b'); d.write('c', 'd</pre>'); d.close();
+	out.push('F: ' + JSON.stringify(d.body.innerHTML));
+}
+// G: a handler attribute and body onload in written markup
+{
+	const [f, w, d] = frame();
+	d.open(); d.write('<body onload="parent.ev.push(\'G body onload:\' + (this === window))"><button onclick="parent.ev.push(\'G click:\' + (this.tagName))">x</button>'); d.close();
+	d.querySelector('button').click();
+}
+// H: external script
+{
+	const [f, w, d] = frame();
+	d.open(); d.write('<p>h1</p><script src="data:text/javascript,parent.ev.push(\'H ext:\' + document.body.innerHTML)"><\/script><p>h2</p>');
+	out.push('H after write: ' + d.body.innerHTML);
+	d.close();
+	out.push('H after close: ' + d.body.innerHTML + ' ' + d.readyState);
+}
+out.push('sync ev: ' + ev.join(','));
+setTimeout(() => { out.push('later ev: ' + ev.join(',')); out.push('frames: ' + [...document.querySelectorAll('iframe')].map(f => f.contentDocument.readyState + ':' + f.contentDocument.body?.innerHTML).join(' / ')); console.log(out.join(' @@ ')); }, 300);
+</script>

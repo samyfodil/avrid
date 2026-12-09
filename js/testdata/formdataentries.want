@@ -1,0 +1,15 @@
+formdata true true
+a=1 t=x t.dir=ltr d=שלום d.dir=rtl _charset_=UTF-8 up=File(,application/octet-stream,0) extra=File(z.txt,text/plain,2)
+same file true
+formdata true true
+a=1 t=x t.dir=ltr d=שלום d.dir=rtl _charset_=UTF-8 img.x=0 img.y=0 up=File extra=File
+formdata true true
+a=1 t=x t.dir=ltr d=שלום d.dir=rtl _charset_=UTF-8 b=bv up=File extra=File
+formdata true true
+one.txt,text/plain,3 two.bin,,4 true
+NotFoundError: Failed to construct 'FormData': The specified element is not owned by this form element.
+TypeError: Failed to construct 'FormData': The specified element is not a submit button.
+TypeError: Failed to construct 'FormData': The specified element is not a submit button.
+TypeError: Failed to construct 'FormData': parameter 2 is not of type 'HTMLElement'.
+formdata true true
+ok null

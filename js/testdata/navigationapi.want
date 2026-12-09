@@ -1,0 +1,229 @@
+types function Navigation,function NavigationHistoryEntry,function NavigateEvent,function NavigationDestination,function NavigationTransition,function NavigationActivation,function NavigationCurrentEntryChangeEvent
+Navigation currentEntry,transition,activation,canGoBack,canGoForward,onnavigate,onnavigatesuccess,onnavigateerror,oncurrententrychange,back,entries,forward,navigate,reload,traverseTo,updateCurrentEntry,constructor
+NavigationHistoryEntry key,id,url,index,sameDocument,ondispose,getState,constructor
+NavigateEvent navigationType,destination,canIntercept,userInitiated,hashChange,signal,formData,downloadRequest,info,intercept,scroll,hasUAVisualTransition,sourceElement,constructor
+NavigationDestination key,id,url,index,sameDocument,getState,constructor
+NavigationTransition navigationType,from,finished,committed,constructor
+NavigationActivation entry,from,navigationType,constructor
+NavigationCurrentEntryChangeEvent navigationType,from,constructor
+window ["get","set","enumerable","configurable"] true true
+init  i=0 same=true st=undefined cur=true n=1 back=false fwd=false tr=null
+activation push  i=0 same=true st=undefined cur=true null true
+keys string 36 36 false true
+errors TypeError: Failed to construct 'NavigateEvent': 2 arguments required, but only 1 present. | TypeError: Failed to construct 'NavigateEvent': Failed to read the 'destination' property from 'NavigateEventInit': Required member is undefined. | TypeError: Failed to construct 'NavigationCurrentEntryChangeEvent': Failed to read the 'from' property from 'NavigationCurrentEntryChangeEventInit': Required member is undefined. | TypeError: Failed to construct 'NavigationHistoryEntry': Illegal constructor | TypeError: Failed to execute 'updateCurrentEntry' on 'Navigation': 1 argument required, but only 0 present. | TypeError: Failed to execute 'updateCurrentEntry' on 'Navigation': Failed to read the 'state' property from 'NavigationUpdateCurrentEntryOptions': Required member is undefined.
+-- pushState
+navigate push ?p1 ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur= i=0 same=true st=undefined cur=true tr=null
+currententrychange push from= i=0 same=true st=undefined cur=false cur=?p1 i=1 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+after ?p1 i=1 same=true st=undefined cur=true n=2
+-- replaceState
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+navigate replace ?r1 ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?p1 i=1 same=true st=undefined cur=true tr=null
+currententrychange replace from=?p1 i=-1 same=true st=undefined cur=true cur=?r1 i=1 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+after ?r1 i=1 same=true st=undefined cur=true
+-- hash
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+navigate push ?r1#a ci=true c=true user=false hash=true same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?r1 i=1 same=true st=undefined cur=true tr=null
+currententrychange push from=?r1 i=1 same=true st=undefined cur=false cur=?r1#a i=2 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+popstate null
+after ?r1#a i=2 same=true st=undefined cur=true
+-- link
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+navigate replace ?r1#a ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=l dl=null vt=false trusted=true sig=false cur=?r1#a i=2 same=true st=undefined cur=true tr=null
+currententrychange replace from=?r1#a i=-1 same=true st=undefined cur=true cur=?r1#a i=2 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+popstate null
+after ?r1#a i=2 same=true st=undefined cur=true
+-- cancel push
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+navigate push ?cancel ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?r1#a i=2 same=true st=undefined cur=true tr=null
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+after ?r1#a ?r1#a i=2 same=true st=undefined cur=true
+hashchange ?r1#a
+-- navigate intercept
+navigate push ?icpt ci=true c=true user=false hash=false same=false key='' di=-1 dst={"s":1} info="i" form=null src=null dl=null vt=false trusted=true sig=false cur=?r1#a i=2 same=true st=undefined cur=true tr=null
+currententrychange push from=?r1#a i=2 same=true st=undefined cur=false cur=?icpt i=3 same=true st={"s":1} cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpt i=3 same=true st={"s":1} cur=true ?icpt 60  tr=push ?r1#a i=2 same=true st=undefined cur=false
+after ?icpt ?icpt i=3 same=true st={"s":1} cur=true tr=push
+committed ?icpt i=3 same=true st={"s":1} cur=true
+  handler done
+navigatesuccess Event ?icpt i=3 same=true st={"s":1} cur=true 0  tr=push
+finished ?icpt i=3 same=true st={"s":1} cur=true
+-- updateCurrentEntry
+currententrychange null from=?icpt i=3 same=true st={"u":2} cur=true cur=?icpt i=3 same=true st={"u":2} cur=true NavigationCurrentEntryChangeEvent false false
+after ?icpt i=3 same=true st={"u":2} cur=true
+-- replaceState keeps
+navigate replace ?keepq ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icpt i=3 same=true st={"u":2} cur=true tr=null
+currententrychange replace from=?icpt i=-1 same=true st={"u":2} cur=true cur=?keepq i=3 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+replaced ?keepq i=3 same=true st=undefined cur=true
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+navigate push ?keepp ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?keepq i=3 same=true st=undefined cur=true tr=null
+currententrychange push from=?keepq i=3 same=true st=undefined cur=false cur=?keepp i=4 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+pushed ?keepp i=4 same=true st=undefined cur=true
+navigatesuccess Event ?keepp i=4 same=true st=undefined cur=true 0  tr=null
+-- pushState intercepted
+navigate push ?icptp ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?keepp i=4 same=true st=undefined cur=true tr=null
+currententrychange push from=?keepp i=4 same=true st=undefined cur=false cur=?icptp i=5 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptp i=5 same=true st=undefined cur=true ?icptp 0  tr=push ?keepp i=4 same=true st=undefined cur=false
+after ?icptp i=5 same=true st=undefined cur=true
+  handler done
+navigatesuccess Event ?icptp i=5 same=true st=undefined cur=true 0  tr=push
+-- link intercept
+navigate push ?icpt2 ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=x dl=null vt=false trusted=true sig=false cur=?icptp i=5 same=true st=undefined cur=true tr=null
+currententrychange push from=?icptp i=5 same=true st=undefined cur=false cur=?icpt2 i=6 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpt2 i=6 same=true st=undefined cur=true ?icpt2 0  tr=push ?icptp i=5 same=true st=undefined cur=false
+after ?icpt2
+  handler done
+navigatesuccess Event ?icpt2 i=6 same=true st=undefined cur=true 0  tr=push
+-- back
+after ?icpt2 i=6 same=true st=undefined cur=true
+navigate traverse ?icptp ci=true c=true user=false hash=false same=true key=k di=5 dst=undefined info="b" form=null src=null dl=null vt=false trusted=true sig=false cur=?icpt2 i=6 same=true st=undefined cur=true tr=null
+currententrychange traverse from=?icpt2 i=6 same=true st=undefined cur=false cur=?icptp i=5 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptp i=5 same=true st=undefined cur=true ?icptp 0  tr=traverse ?icpt2 i=6 same=true st=undefined cur=false
+popstate null
+  handler done
+navigatesuccess Event ?icptp i=5 same=true st=undefined cur=true 0  tr=traverse
+finished ?icptp i=5 same=true st=undefined cur=true
+later ?icptp i=5 same=true st=undefined cur=true
+-- history.back
+navigate traverse ?keepp ci=true c=true user=false hash=false same=true key=k di=4 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icptp i=5 same=true st=undefined cur=true tr=null
+currententrychange traverse from=?icptp i=5 same=true st=undefined cur=false cur=?keepp i=4 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+navigatesuccess Event ?keepp i=4 same=true st=undefined cur=true 0  tr=null
+popstate null
+later ?keepp i=4 same=true st=undefined cur=true
+-- traverseTo
+navigate traverse ?icpt2 ci=true c=true user=false hash=false same=true key=k di=6 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?keepp i=4 same=true st=undefined cur=true tr=null
+currententrychange traverse from=?keepp i=4 same=true st=undefined cur=false cur=?icpt2 i=6 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpt2 i=6 same=true st=undefined cur=true ?icpt2 0  tr=traverse ?keepp i=4 same=true st=undefined cur=false
+popstate null
+  handler done
+navigatesuccess Event ?icpt2 i=6 same=true st=undefined cur=true 0  tr=traverse
+finished ?icpt2 i=6 same=true st=undefined cur=true
+entries :0 ?r1:1 ?r1#a:2 ?keepq:3 ?keepp:4 ?icptp:5 ?icpt2:6 back=true fwd=false length=+6
+-- navigate cancel
+navigate push ?cancel2 ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icpt2 i=6 same=true st=undefined cur=true tr=null
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+committed rejected AbortError
+rejected AbortError Navigation was aborted
+-- cross origin link
+navigate push https://example.com/x ci=false c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=o dl=null vt=false trusted=true sig=false cur=?icpt2 i=6 same=true st=undefined cur=true tr=null
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=null
+-- fail
+navigate push ?icptfail ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icpt2 i=6 same=true st=undefined cur=true tr=null
+currententrychange push from=?icpt2 i=6 same=true st=undefined cur=false cur=?icptfail i=7 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptfail i=7 same=true st=undefined cur=true ?icptfail 0  tr=push ?icpt2 i=6 same=true st=undefined cur=false
+committed
+navigateerror ErrorEvent msg="Uncaught TypeError: boom" err=TypeError:boom tr=push
+finished rejected TypeError boom
+-- scroll after
+navigate push ?icptscroll#b ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icptfail i=7 same=true st=undefined cur=true tr=null
+currententrychange push from=?icptfail i=7 same=true st=undefined cur=false cur=?icptscroll#b i=8 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptscroll#b i=8 same=true st=undefined cur=true ?icptscroll#b 100 btn tr=push ?icptfail i=7 same=true st=undefined cur=false
+  handler done
+navigatesuccess Event ?icptscroll#b i=8 same=true st=undefined cur=true 3060  tr=push
+after 3060 
+-- scroll manual
+navigate push ?icptmanual#b ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icptscroll#b i=8 same=true st=undefined cur=true tr=null
+currententrychange push from=?icptscroll#b i=8 same=true st=undefined cur=false cur=?icptmanual#b i=9 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptmanual#b i=9 same=true st=undefined cur=true ?icptmanual#b 100  tr=push ?icptscroll#b i=8 same=true st=undefined cur=false
+  manual before 100
+  manual after 3060
+  handler done
+navigatesuccess Event ?icptmanual#b i=9 same=true st=undefined cur=true 3060  tr=push
+-- abort in flight
+navigate push ?icptslow ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icptmanual#b i=9 same=true st=undefined cur=true tr=null
+currententrychange push from=?icptmanual#b i=9 same=true st=undefined cur=false cur=?icptslow i=10 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptslow i=10 same=true st=undefined cur=true ?icptslow 3060  tr=push ?icptmanual#b i=9 same=true st=undefined cur=false
+  signal abort AbortError Navigation was aborted
+navigateerror ErrorEvent msg="Uncaught " err=AbortError:Navigation was aborted tr=push
+navigate push ?icpttwo ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icptslow i=10 same=true st=undefined cur=true tr=null
+currententrychange push from=?icptslow i=10 same=true st=undefined cur=false cur=?icpttwo i=11 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpttwo i=11 same=true st=undefined cur=true ?icpttwo 3060  tr=push ?icptslow i=10 same=true st=undefined cur=false
+first rejected AbortError Navigation was aborted
+first committed
+  handler done
+  handler done
+navigatesuccess Event ?icpttwo i=11 same=true st=undefined cur=true 0  tr=push
+second finished
+-- twice
+navigate push ?icpttwice ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icpttwo i=11 same=true st=undefined cur=true tr=null
+  twice ok
+currententrychange push from=?icpttwo i=11 same=true st=undefined cur=false cur=?icpttwice i=12 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpttwice i=12 same=true st=undefined cur=true ?icpttwice 0  tr=push ?icpttwo i=11 same=true st=undefined cur=false
+  handler done
+navigatesuccess Event ?icpttwice i=12 same=true st=undefined cur=true 0  tr=push
+-- late
+navigate push ?icptlate ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icpttwice i=12 same=true st=undefined cur=true tr=null
+currententrychange push from=?icpttwice i=12 same=true st=undefined cur=false cur=?icptlate i=13 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptlate i=13 same=true st=undefined cur=true ?icptlate 0  tr=push ?icpttwice i=12 same=true st=undefined cur=false
+  late InvalidStateError: Failed to execute 'intercept' on 'NavigateEvent': intercept() may only be called while the navigate event is being dispatched.
+  handler done
+navigatesuccess Event ?icptlate i=13 same=true st=undefined cur=true 0  tr=push
+-- dispose
+navigate traverse ?icpttwice ci=true c=true user=false hash=false same=true key=k di=12 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icptlate i=13 same=true st=undefined cur=true tr=null
+  twice ok
+currententrychange traverse from=?icptlate i=13 same=true st=undefined cur=false cur=?icpttwice i=12 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpttwice i=12 same=true st=undefined cur=true ?icpttwice 0  tr=traverse ?icptlate i=13 same=true st=undefined cur=false
+popstate null
+  handler done
+navigatesuccess Event ?icpttwice i=12 same=true st=undefined cur=true 0  tr=traverse
+navigate traverse ?icpttwo ci=true c=true user=false hash=false same=true key=k di=11 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icpttwice i=12 same=true st=undefined cur=true tr=null
+currententrychange traverse from=?icpttwice i=12 same=true st=undefined cur=false cur=?icpttwo i=11 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpttwo i=11 same=true st=undefined cur=true ?icpttwo 0  tr=traverse ?icpttwice i=12 same=true st=undefined cur=false
+popstate null
+  handler done
+navigatesuccess Event ?icpttwo i=11 same=true st=undefined cur=true 0  tr=traverse
+navigate push ?new ci=true c=true user=false hash=false same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icpttwo i=11 same=true st=undefined cur=true tr=null
+currententrychange push from=?icpttwo i=11 same=true st=undefined cur=false cur=?new i=12 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+dispose ?icpttwice true -1
+dispose ?icptlate true -1
+entries 13
+navigatesuccess Event ?new i=12 same=true st=undefined cur=true 0  tr=null
+-- transition
+navigate push ?icpttr ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?new i=12 same=true st=undefined cur=true tr=null
+currententrychange push from=?new i=12 same=true st=undefined cur=false cur=?icpttr i=13 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpttr i=13 same=true st=undefined cur=true ?icpttr 0  tr=push ?new i=12 same=true st=undefined cur=false
+  handler done
+navigatesuccess Event ?icpttr i=13 same=true st=undefined cur=true 0  tr=push
+tr finished true
+-- reload intercepted
+navigate reload ?icpttr ci=true c=true user=false hash=false same=false key='' di=-1 dst={"r":1} info="R" form=null src=null dl=null vt=false trusted=true sig=false cur=?icpttr i=13 same=true st=undefined cur=true tr=null
+currententrychange reload from=?icpttr i=13 same=true st={"r":1} cur=true cur=?icpttr i=13 same=true st={"r":1} cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icpttr i=13 same=true st={"r":1} cur=true ?icpttr 0  tr=reload ?icpttr i=13 same=true st={"r":1} cur=true
+  handler done
+navigatesuccess Event ?icpttr i=13 same=true st={"r":1} cur=true 0  tr=reload
+state {"r":1} ?icpttr i=13 same=true st={"r":1} cur=true
+-- form get
+at ?icpttr
+navigate push ?q=2#icptget ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=null src=g dl=null vt=false trusted=true sig=false cur=?icpttr i=13 same=true st={"r":1} cur=true tr=null
+currententrychange push from=?icpttr i=13 same=true st={"r":1} cur=false cur=?q=2#icptget i=14 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?q=2#icptget i=14 same=true st=undefined cur=true ?q=2#icptget 0  tr=push ?icpttr i=13 same=true st={"r":1} cur=false
+  handler done
+navigatesuccess Event ?q=2#icptget i=14 same=true st=undefined cur=true 0  tr=push
+-- form post
+at ?q=2#icptget
+navigate push ?icptpost ci=true c=true user=false hash=false same=false key='' di=-1 dst=undefined info=undefined form=q,1;b,2 src=fb dl=null vt=false trusted=true sig=false cur=?q=2#icptget i=14 same=true st=undefined cur=true tr=null
+currententrychange push from=?q=2#icptget i=14 same=true st=undefined cur=false cur=?icptpost i=15 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptpost i=15 same=true st=undefined cur=true ?icptpost 0  tr=push ?q=2#icptget i=14 same=true st=undefined cur=false
+  handler done
+navigatesuccess Event ?icptpost i=15 same=true st=undefined cur=true 0  tr=push
+-- same hash
+navigate push ?icptpost#a ci=true c=true user=false hash=true same=true key='' di=-1 dst=undefined info=undefined form=null src=null dl=null vt=false trusted=true sig=false cur=?icptpost i=15 same=true st=undefined cur=true tr=null
+currententrychange push from=?icptpost i=15 same=true st=undefined cur=false cur=?icptpost#a i=16 same=true st=undefined cur=true NavigationCurrentEntryChangeEvent false false
+  handler ?icptpost#a i=16 same=true st=undefined cur=true ?icptpost#a 0  tr=push ?icptpost i=15 same=true st=undefined cur=false
+  handler done
+navigatesuccess Event ?icptpost#a i=16 same=true st=undefined cur=true 60  tr=push
+finished ?icptpost#a i=16 same=true st=undefined cur=true
+-- errors
+rejected AbortError: Navigation was aborted
+rejected InvalidStateError: Invalid key
+rejected DataCloneError: Failed to execute 'navigate' on 'Navigation': () => 1 could not be cloned.
+threw TypeError: Failed to execute 'navigate' on 'Navigation': Failed to read the 'history' property from 'NavigationNavigateOptions': The provided value 'nope' is not a valid enum value of type NavigationHistoryBehavior.
+rejected InvalidStateError: Cannot go forward
+done

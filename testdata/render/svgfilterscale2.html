@@ -1,0 +1,19 @@
+<!doctype html><body style="margin:0;background:#fff">
+<svg width="400" height="100" viewBox="0 0 200 50" style="display:block">
+<defs>
+<filter id="c" x="0" y="0" width="1" height="1"><feConvolveMatrix order="3" kernelMatrix="1 0 0 0 0 0 0 0 -1" bias="0.5"/></filter>
+<filter id="d" x="0" y="0" width="1" height="1"><feDiffuseLighting surfaceScale="5" lighting-color="#fff"><fePointLight x="150" y="0" z="20"/></feDiffuseLighting></filter>
+<filter id="s" x="0" y="0" width="1" height="1"><feSpecularLighting surfaceScale="5" specularExponent="8" lighting-color="#fc6"><feDistantLight azimuth="45" elevation="40"/></feSpecularLighting></filter>
+<pattern id="p" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="10" fill="#36c"/></pattern>
+</defs>
+<g filter="url(#c)"><rect x="5" y="5" width="40" height="40" fill="#fff"/><rect x="5" y="5" width="5" height="40" fill="#36c"/><rect x="15" y="5" width="5" height="40" fill="#36c"/><rect x="25" y="5" width="5" height="40" fill="#36c"/><rect x="35" y="5" width="5" height="40" fill="#36c"/></g>
+<g filter="url(#d)"><rect x="55" y="5" width="90" height="40" fill="#fff" fill-opacity="0"/><circle cx="100" cy="25" r="15" fill="#000"/></g>
+<g filter="url(#s)"><rect x="150" y="5" width="45" height="40" fill="#fff" fill-opacity="0"/><circle cx="172" cy="25" r="12" fill="#000"/></g>
+</svg>
+<svg width="400" height="100" viewBox="0 0 400 100" style="display:block">
+<g transform="scale(2)">
+<g filter="url(#c)"><rect x="5" y="5" width="40" height="40" fill="#fff"/><rect x="5" y="5" width="5" height="40" fill="#36c"/><rect x="15" y="5" width="5" height="40" fill="#36c"/><rect x="25" y="5" width="5" height="40" fill="#36c"/><rect x="35" y="5" width="5" height="40" fill="#36c"/></g>
+<g filter="url(#d)"><rect x="55" y="5" width="90" height="40" fill="#fff" fill-opacity="0"/><circle cx="100" cy="25" r="15" fill="#000"/></g>
+<g filter="url(#s)"><rect x="150" y="5" width="45" height="40" fill="#fff" fill-opacity="0"/><circle cx="172" cy="25" r="12" fill="#000"/></g>
+</g>
+</svg>

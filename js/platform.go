@@ -1,0 +1,616 @@
+package js
+
+import (
+	crand "crypto/rand"
+	"embed"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/samyfodil/avrid/cookies"
+	"github.com/samyfodil/warp/hostos"
+	wjs "github.com/samyfodil/warp/js"
+)
+
+//go:embed web.js
+var webJS string
+
+//go:embed web/*.js
+var modulesFS embed.FS
+
+// platformSources are the scripts the platform's functions come from.
+var platformSources = sync.OnceValue(func() []string {
+	out := []string{prelude, webJS}
+	files, _ := fs.Glob(modulesFS, "web/*.js")
+	for _, f := range files {
+		b, _ := modulesFS.ReadFile(f)
+		out = append(out, string(b))
+	}
+	return out
+})
+
+// sandbox is the host scripts run on: no files, environment, processes
+// or network, only entropy.
+func sandbox() *hostos.Host {
+	return &hostos.Host{FS: hostos.NoHost{}, Env: hostos.NoHost{}, Proc: entropy{}}
+}
+
+type entropy struct{ hostos.NoHost }
+
+func (entropy) ReadEntropy(p []byte) error {
+	_, err := crand.Read(p)
+	return err
+}
+
+// platform are the web platform's interfaces web.js has in a module of
+// its own, which a page's global object loads the first time a script
+// reads one, by the module that has them.
+var platform = []struct {
+	module string
+	names  []string
+}{
+	{"url", []string{"URL", "URLSearchParams", "webkitURL"}},
+	{"encoding", []string{"TextEncoder", "TextDecoder", "TextEncoderStream", "TextDecoderStream"}},
+	{"streams", []string{"ReadableStream", "ReadableStreamDefaultReader", "ReadableStreamBYOBReader",
+		"ReadableStreamBYOBRequest", "ReadableByteStreamController", "ReadableStreamDefaultController",
+		"TransformStream", "TransformStreamDefaultController", "WritableStream", "WritableStreamDefaultWriter",
+		"WritableStreamDefaultController", "ByteLengthQueuingStrategy", "CountQueuingStrategy"}},
+	{"blob", []string{"Blob", "File"}},
+	{"cssom", []string{"CSSRule", "CSSRuleList", "CSSGroupingRule", "CSSConditionRule", "CSSMediaRule", "CSSSupportsRule",
+		"CSSContainerRule", "CSSLayerBlockRule", "CSSScopeRule", "CSSStartingStyleRule", "CSSFunctionRule", "CSSStyleRule",
+		"CSSNestedDeclarations", "CSSPageRule", "CSSMarginRule", "CSSFontFaceRule", "CSSPositionTryRule", "CSSFunctionDeclarations",
+		"CSSPropertyRule", "CSSCounterStyleRule", "CSSFontPaletteValuesRule", "CSSFontFeatureValuesRule", "CSSViewTransitionRule",
+		"CSSLayerStatementRule", "CSSNamespaceRule", "CSSImportRule", "CSSKeyframeRule", "CSSKeyframesRule"}},
+	{"fetch", []string{"Headers", "Response", "FormData"}},
+	{"subtle", []string{"CryptoKey", "SubtleCrypto"}},
+	{"compression", []string{"CompressionStream", "DecompressionStream"}},
+	{"events", []string{"BeforeUnloadEvent", "ClipboardEvent", "CloseEvent", "CommandEvent", "CompositionEvent", "FormDataEvent",
+		"PageTransitionEvent", "PageRevealEvent", "PageSwapEvent", "StorageEvent", "ToggleEvent", "TouchEvent", "Touch", "TouchList",
+		"TextEvent", "SecurityPolicyViolationEvent", "AnimationPlaybackEvent", "TrackEvent", "SnapEvent", "InterestEvent",
+		"GamepadEvent", "BlobEvent", "DeviceMotionEvent", "DeviceMotionEventAcceleration", "DeviceMotionEventRotationRate",
+		"DeviceOrientationEvent", "MediaKeyMessageEvent", "MediaEncryptedEvent", "MediaStreamTrackEvent", "MediaStreamEvent",
+		"CookieChangeEvent"}},
+	{"wasm", []string{"WebAssembly"}},
+	{"websocket", []string{"WebSocket"}},
+	{"eventsource", []string{"EventSource"}},
+	{"animation", []string{"Animation", "AnimationEffect", "KeyframeEffect", "AnimationTimeline", "DocumentTimeline"}},
+	{"navigation", []string{"Navigation", "NavigationHistoryEntry", "NavigateEvent", "NavigationDestination", "NavigationTransition",
+		"NavigationActivation", "NavigationCurrentEntryChangeEvent"}},
+	{"indexeddb", []string{"IDBFactory", "IDBDatabase", "IDBTransaction", "IDBObjectStore", "IDBIndex", "IDBCursor",
+		"IDBCursorWithValue", "IDBKeyRange", "IDBRequest", "IDBOpenDBRequest", "IDBVersionChangeEvent", "IDBRecord"}},
+	{"cache", []string{"CacheStorage", "Cache"}},
+	{"locks", []string{"LockManager", "Lock"}},
+	{"cookiestore", []string{"CookieStore"}},
+	{"storage", []string{"StorageManager", "FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle",
+		"FileSystemWritableFileStream", "FileSystemSyncAccessHandle"}},
+	{"media", []string{"MediaSession", "MediaMetadata", "ChapterInformation", "MediaCapabilities", "MediaKeySystemAccess",
+		"MediaKeys", "MediaKeySession", "MediaKeyStatusMap", "MediaDevices", "MediaDeviceInfo", "InputDeviceInfo", "MediaStream",
+		"MediaStreamTrack", "OverconstrainedError"}},
+	{"canvas", []string{"CanvasRenderingContext2D", "Path2D", "CanvasGradient", "CanvasPattern", "ImageData", "TextMetrics",
+		"DOMMatrix", "DOMMatrixReadOnly", "ImageBitmap", "WebKitCSSMatrix"}},
+	{"webgl", []string{"WebGLRenderingContext", "WebGLBuffer", "WebGLShader", "WebGLProgram", "WebGLTexture",
+		"WebGLUniformLocation", "WebGLActiveInfo", "WebGLShaderPrecisionFormat", "WebGLFramebuffer", "WebGLRenderbuffer",
+		"WebGLContextEvent", "WebGLObject"}},
+	{"webgpu", []string{"GPU", "GPUAdapter", "GPUAdapterInfo", "GPUDevice", "GPUQueue", "GPUBuffer", "GPUTexture", "GPUTextureView",
+		"GPUSampler", "GPUShaderModule", "GPUBindGroupLayout", "GPUPipelineLayout", "GPUBindGroup", "GPURenderPipeline",
+		"GPUComputePipeline", "GPUCommandEncoder", "GPURenderPassEncoder", "GPUCommandBuffer", "GPUCanvasContext", "GPUSupportedLimits",
+		"GPUSupportedFeatures", "GPUBufferUsage", "GPUTextureUsage", "GPUShaderStage", "GPUMapMode", "GPUColorWrite",
+		"GPUCompilationInfo", "GPUCompilationMessage", "GPUError", "GPUValidationError", "GPUOutOfMemoryError",
+		"GPUInternalError", "GPUDeviceLostInfo", "GPUUncapturedErrorEvent", "WGSLLanguageFeatures"}},
+}
+
+// web gives the page's global object g the web platform beyond the DOM:
+// warp's interfaces, and web.js's, which api, what the prelude shares,
+// builds on.
+func (r *Runtime) web(g, api wjs.Value) error {
+	fn, err := r.vm.RunScript("avrid:web", webJS)
+	if err != nil {
+		return fmt.Errorf("js: web: %w", err)
+	}
+	r.webObj = r.webHost()
+	out, err := fn.Call(wjs.Value{}, r.webObj, g, api)
+	if err != nil {
+		return fmt.Errorf("js: web: %w", err)
+	}
+	if r.tick, err = out.Get("tick"); err != nil {
+		return err
+	}
+	if r.resized, err = out.Get("resized"); err != nil {
+		return err
+	}
+	if r.visibility, err = out.Get("visibility"); err != nil {
+		return err
+	}
+	if r.resourced, err = out.Get("resourced"); err != nil {
+		return err
+	}
+	if r.painted, err = out.Get("painted"); err != nil {
+		return err
+	}
+	if r.eventTimer, err = out.Get("eventTimed"); err != nil {
+		return err
+	}
+	if r.eventsPainted, err = out.Get("eventsPainted"); err != nil {
+		return err
+	}
+	if r.contentful, err = out.Get("contentful"); err != nil {
+		return err
+	}
+	if r.elementPainted, err = out.Get("elementPainted"); err != nil {
+		return err
+	}
+	if r.layoutShifted, err = out.Get("shifted"); err != nil {
+		return err
+	}
+	if r.fontsChanged, err = out.Get("fontsChanged"); err != nil {
+		return err
+	}
+	if r.fontsLaidOut, err = out.Get("fontsLaidOut"); err != nil {
+		return err
+	}
+	// The document's FontFaceSet is ready after a layout once it loaded.
+	r.fontWatch = true
+	for name, v := range map[string]*wjs.Value{"longTask": &r.longTask, "longFrame": &r.longFrame, "scriptTimed": &r.scriptTimed} {
+		if *v, err = out.Get(name); err != nil {
+			return err
+		}
+	}
+	if r.animations, err = out.Get("animations"); err != nil {
+		return err
+	}
+	for name, v := range map[string]*wjs.Value{"navigate": &r.goTo, "historyAt": &r.historyAt, "go": &r.goHistory, "indicate": &r.indicate, "post": &r.goPost} {
+		if *v, err = out.Get(name); err != nil {
+			return err
+		}
+	}
+	if r.formdata, err = out.Get("formdata"); err != nil {
+		return err
+	}
+	r.page.OnFormData(r.firedFormData)
+	if r.deliver, err = out.Get("receive"); err != nil {
+		return err
+	}
+	if r.workerFailed, err = out.Get("workerFailed"); err != nil {
+		return err
+	}
+	for name, v := range map[string]*wjs.Value{"serialize": &r.cloning.serialize, "revive": &r.cloning.revive, "cloneError": &r.cloning.fail,
+		"arrive": &r.cloning.arrive, "objectPrototype": &r.cloning.plain} {
+		if *v, err = out.Get(name); err != nil {
+			return err
+		}
+	}
+	if r.timing, err = out.Get("timing"); err != nil {
+		return err
+	}
+	if r.trustedText, err = out.Get("trustedText"); err != nil {
+		return err
+	}
+	r.vm.SetModifyCodeGenerationFromStringsCallback(r.codeGeneration)
+	if r.classCall, err = out.Get("classCall"); err != nil {
+		return err
+	}
+	r.vm.SetClassCallCallback(r.classCalled)
+	r.renamed, err = out.Get("renamed")
+	return err
+}
+
+// classCalled is the class call callback of the page's VM: the platform's
+// interfaces, called without new, throw what Chrome's throw.
+func (r *Runtime) classCalled(class wjs.Value) error {
+	msg, err := r.classCall.Call(wjs.Value{}, class)
+	if err != nil || !msg.IsString() {
+		return err
+	}
+	return r.vm.ThrowTypeError("%s", msg.String())
+}
+
+// webHost is what web.js calls on the Go side.
+func (r *Runtime) webHost() wjs.Value {
+	h, err := r.vm.NewObject()
+	if err != nil {
+		panic(err)
+	}
+	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
+		f, err := r.vm.NewLentFunction(name, r.lend(name, fn))
+		if err == nil {
+			err = h.Set(name, f)
+		}
+		if err != nil {
+			panic(err)
+		}
+	}
+	set("agent", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ua, langs := r.opt.UserAgent, r.opt.Languages
+		if ua == "" {
+			ua = UserAgent
+		}
+		if len(langs) == 0 {
+			langs = Languages()
+		}
+		return r.vm.ToValue(append([]string{ua, Platform()}, langs...))
+	})
+	set("secure", func(c wjs.FunctionCall) (wjs.Value, error) { return r.vm.ToValue(r.secure()) })
+	set("codeLike", r.codeLike)
+	set("device", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.vm.ToValue([]float64{float64(runtime.NumCPU()), DeviceMemory()})
+	})
+	set("screen", func(c wjs.FunctionCall) (wjs.Value, error) {
+		s := r.page.Screen()
+		return r.vm.ToValue([]int{s.Size.X, s.Size.Y, s.Avail.Min.X, s.Avail.Min.Y, s.Avail.Dx(), s.Avail.Dy(),
+			s.Window.Min.X, s.Window.Min.Y, s.Window.Dx(), s.Window.Dy()})
+	})
+	set("activation", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.vm.ToValue([]bool{r.page.UserActivated(), r.page.UserActive()})
+	})
+	// memory is the heap as performance.memory gives it, its sizes in
+	// Chrome's buckets, read again at most every 20 minutes.
+	set("memory", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if now := time.Now(); r.memAt.IsZero() || now.Sub(r.memAt) >= 20*time.Minute {
+			st := r.vm.HeapStatistics()
+			r.memAt = now
+			r.mem = [3]int{st.HeapSizeLimit, quantizeMemory(st.TotalHeapSize + st.ExternalMemory), quantizeMemory(st.UsedHeapSize + st.ExternalMemory)}
+		}
+		return r.vm.ToValue(r.mem[:])
+	})
+	set("network", func(c wjs.FunctionCall) (wjs.Value, error) {
+		host := ""
+		if u, err := url.Parse(r.page.URL()); err == nil {
+			host = u.Hostname()
+		}
+		ect, rtt, downlink := NetworkQuality(host)
+		return r.vm.ToValue([]string{ect, strconv.Itoa(rtt), strconv.FormatFloat(downlink, 'f', -1, 64)})
+	})
+	set("uaData", func(c wjs.FunctionCall) (wjs.Value, error) {
+		_, version := PlatformVersion()
+		out := []string{UAPlatform(), version, Arch(), Bitness(), ChromeFullVersion}
+		for _, b := range append(Brands(false), Brands(true)...) {
+			out = append(out, b.Brand, b.Version)
+		}
+		return r.vm.ToValue(out)
+	})
+	set("random", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n, err := c.Argument(0).ToNumber()
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		b := make([]byte, int(n))
+		if _, err := crand.Read(b); err != nil {
+			return wjs.Value{}, err
+		}
+		return r.vm.NewArrayBuffer(b)
+	})
+	set("platformSource", func(c wjs.FunctionCall) (wjs.Value, error) {
+		src := c.Argument(0).String()
+		for _, s := range platformSources() {
+			if strings.Contains(s, src) {
+				return r.val(true), nil
+			}
+		}
+		return r.val(false), nil
+	})
+	// clone is argument 0 cloned, with the ArrayBuffers of argument 1
+	// transferred.
+	set("clone", func(c wjs.FunctionCall) (wjs.Value, error) {
+		data, buffers, err := r.serialize(c.Argument(0), c.Argument(1))
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		return r.deserialize(data, buffers, wjs.Value{})
+	})
+	// bufferState is whether argument 0 is an ArrayBuffer, not shared, that
+	// can be transferred: 0 if not one, 1 if it can, 2 if detached and 3
+	// if it cannot be detached.
+	set("bufferState", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v := c.Argument(0)
+		switch {
+		case r.vm.InternalClass(v) != "ArrayBuffer" || r.vm.IsSharedArrayBuffer(v):
+			return r.val(0), nil
+		case r.vm.WasDetached(v):
+			return r.val(2), nil
+		case !r.vm.IsDetachable(v):
+			return r.val(3), nil
+		}
+		return r.val(1), nil
+	})
+	var pairs []wjs.Value
+	for _, m := range platform {
+		for _, name := range m.names {
+			pairs = append(pairs, r.val([]string{name, m.module}))
+		}
+	}
+	a, err := r.vm.NewArray(pairs...)
+	if err == nil {
+		err = h.Set("platform", a)
+	}
+	if err != nil {
+		panic(err)
+	}
+	set("module", func(c wjs.FunctionCall) (wjs.Value, error) {
+		name := c.Argument(0).String()
+		src, err := modulesFS.ReadFile("web/" + name + ".js")
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		return r.vm.RunScript("avrid:"+name, string(src))
+	})
+	r.platformHost(set)
+	r.messageHost(set)
+	r.frameHost(set)
+	r.canvasHost(set)
+	r.blobHost(set)
+	r.webglHost(set)
+	r.webgpuHost(set)
+	r.idbHost(set)
+	r.cacheHost(set)
+	r.lockHost(set)
+	r.opfsHost(set)
+	p := r.page
+	set("url", func(wjs.FunctionCall) (wjs.Value, error) {
+		if u := p.URL(); u != "" {
+			return r.val(u), nil
+		}
+		return r.val("about:blank"), nil
+	})
+	set("cookie", func(wjs.FunctionCall) (wjs.Value, error) {
+		u, a, ok := r.cookieAccess()
+		if !ok {
+			return r.val(""), nil
+		}
+		return r.val(cookies.Line(r.opt.Cookies.Cookies(u, a))), nil
+	})
+	set("setCookie", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if u, a, ok := r.cookieAccess(); ok {
+			r.opt.Cookies.SetLine(u, c.Argument(0).String(), a, time.Time{})
+		}
+		return wjs.Value{}, nil
+	})
+	set("setURL", func(c wjs.FunctionCall) (wjs.Value, error) {
+		u := c.Argument(0).String()
+		p.SetURL(u)
+		if r.opt.URLChanged != nil {
+			r.opt.URLChanged(u, c.Argument(1).ToBoolean())
+		}
+		return wjs.Value{}, nil
+	})
+	set("history", r.historyJSON)
+	set("traverse", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if d, _ := c.Argument(0).ToNumber(); r.opt.Traverse != nil && d != 0 {
+			r.opt.Traverse(int(d))
+		}
+		return wjs.Value{}, nil
+	})
+	set("navigate", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if r.opt.Navigate != nil {
+			how := Push
+			if v := c.Argument(1); !v.IsUndefined() {
+				how = Handling(v.String())
+			}
+			r.opt.Navigate(c.Argument(0).String(), how)
+		}
+		return wjs.Value{}, nil
+	})
+	set("post", func(c wjs.FunctionCall) (wjs.Value, error) {
+		id, _ := c.Argument(0).ToNumber()
+		u := ""
+		if v := c.Argument(1); !v.IsNull() && !v.IsUndefined() {
+			u = v.String()
+		}
+		r.sendPost(int(id), u)
+		return wjs.Value{}, nil
+	})
+	set("wantFrame", func(wjs.FunctionCall) (wjs.Value, error) {
+		r.wantRAF = true
+		return wjs.Value{}, nil
+	})
+	// wantAnimationFrame asks for the next frame to update the animations
+	// of scripts, and timelineTime is the time of the task or frame
+	// running, in milliseconds, as the document's timeline has it.
+	set("wantAnimationFrame", func(wjs.FunctionCall) (wjs.Value, error) {
+		r.wantAnim = true
+		return wjs.Value{}, nil
+	})
+	set("timelineTime", func(wjs.FunctionCall) (wjs.Value, error) {
+		return r.val(float64(r.now) / float64(time.Millisecond)), nil
+	})
+	set("media", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.val(p.MatchMedia(c.Argument(0).String())), nil
+	})
+	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
+		w, h := p.Viewport()
+		return r.val(fmt.Sprint(w, "x", h)), nil
+	})
+	r.storageHost(set)
+	r.cookieHost(set)
+	r.socketHost(set)
+	r.streamHost(set)
+	r.fullscreenHost(set)
+	r.timingHost(set)
+	set("fetch", r.fetchHost)
+	set("fetchAsync", r.fetchAsync)
+	set("base", func(wjs.FunctionCall) (wjs.Value, error) {
+		if u := p.BaseURL(); u != "" {
+			return r.val(u), nil
+		}
+		return r.val("about:blank"), nil
+	})
+	// origin is a window's origin when its URL does not give it, as an
+	// about:blank frame's or a sandboxed one's does not, else "".
+	set("origin", func(wjs.FunctionCall) (wjs.Value, error) {
+		if r.sandboxed("allow-same-origin") {
+			return r.val("null"), nil
+		}
+		return r.val(""), nil
+	})
+	// sandboxed is whether the window's document is sandboxed without
+	// allow-same-origin, which keeps it from storage and cookies.
+	set("sandboxed", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sandboxed("allow-same-origin")), nil })
+	// frameElement is the iframe whose window this is, of the page's
+	// origin, 0 for none.
+	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(0), nil })
+	return h
+}
+
+// cloneHooks are web.js's functions for cloning: serialize gives what a
+// platform object is written as, or undefined for an object that is not
+// one, revive makes one from it, with the ports a message brought, fail
+// is the DataCloneError of a message, arrive makes the ports for the
+// ends of channels a message brought, and plain is Object.prototype,
+// whose objects are not platform objects.
+type cloneHooks struct {
+	serialize, revive, fail, arrive, plain wjs.Value
+}
+
+// cloner writes the objects of the platform that are serializable as
+// what web.js gives for them, and refuses the others.
+type cloner struct {
+	wjs.SerializerDelegateDefaults
+	r *Runtime
+	// o is the object IsHostObject last took for a platform object, and
+	// data what it is written as.
+	o, data wjs.Value
+}
+
+func (*cloner) HasCustomHostObject() bool { return true }
+
+func (c *cloner) ThrowDataCloneError(_ *wjs.ValueSerializer, message string) error {
+	e, err := c.r.cloning.fail.Call(wjs.Value{}, c.r.val(message))
+	if err != nil {
+		return err
+	}
+	return c.r.vm.Throw(e)
+}
+
+func (c *cloner) IsHostObject(_ *wjs.ValueSerializer, o wjs.Value) (bool, error) {
+	p, err := o.Prototype()
+	if err != nil {
+		return false, err
+	}
+	if p.IsNull() || p.SameAs(c.r.cloning.plain) {
+		return false, nil
+	}
+	data, err := c.r.cloning.serialize.Call(wjs.Value{}, o)
+	if err != nil || data.IsUndefined() {
+		return false, err
+	}
+	c.o, c.data = o, data
+	return true, nil
+}
+
+func (c *cloner) WriteHostObject(s *wjs.ValueSerializer, o wjs.Value) error {
+	if !o.SameAs(c.o) {
+		host, err := c.IsHostObject(s, o)
+		if err != nil {
+			return err
+		}
+		if !host {
+			return c.SerializerDelegateDefaults.WriteHostObject(s, o)
+		}
+	}
+	data := c.data
+	c.o, c.data = wjs.Value{}, wjs.Value{}
+	return s.WriteValue(data)
+}
+
+// reviver reads the platform objects a cloner wrote, with the ports a
+// message brought.
+type reviver struct {
+	wjs.DeserializerDelegateDefaults
+	r     *Runtime
+	ports wjs.Value
+}
+
+func (v *reviver) ReadHostObject(d *wjs.ValueDeserializer) (wjs.Value, error) {
+	data, err := d.ReadValue()
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	return v.r.cloning.revive.Call(wjs.Value{}, data, v.ports)
+}
+
+// serialize writes v, with the ArrayBuffers of the array buffers
+// transferred: detached once v is written, and given back as the new
+// ArrayBuffers that took their bytes.
+func (r *Runtime) serialize(v, buffers wjs.Value) ([]byte, []wjs.Value, error) {
+	var abs []wjs.Value
+	if !buffers.IsUndefined() {
+		l, err := buffers.Get("length")
+		if err != nil {
+			return nil, nil, err
+		}
+		n, err := l.ToInteger()
+		if err != nil {
+			return nil, nil, err
+		}
+		for i := range int(n) {
+			ab, err := buffers.Get(strconv.Itoa(i))
+			if err != nil {
+				return nil, nil, err
+			}
+			abs = append(abs, ab)
+		}
+	}
+	s := r.vm.NewValueSerializer(&cloner{r: r})
+	s.WriteHeader()
+	for i, ab := range abs {
+		s.TransferArrayBuffer(uint32(i), ab)
+	}
+	if err := s.WriteValue(v); err != nil {
+		return nil, nil, err
+	}
+	for i, ab := range abs {
+		moved, err := r.vm.TransferArrayBuffer(ab)
+		if err != nil {
+			return nil, nil, err
+		}
+		abs[i] = moved
+	}
+	return s.Release(), abs, nil
+}
+
+// deserialize reads what serialize wrote, with the ArrayBuffers it
+// transferred and the ports the message brought.
+func (r *Runtime) deserialize(data []byte, buffers []wjs.Value, ports wjs.Value) (wjs.Value, error) {
+	d := r.vm.NewValueDeserializer(data, &reviver{r: r, ports: ports})
+	for i, ab := range buffers {
+		d.TransferArrayBuffer(uint32(i), ab)
+	}
+	if err := d.ReadHeader(); err != nil {
+		return wjs.Value{}, err
+	}
+	return d.ReadValue()
+}
+
+// secure reports whether the runtime's global is a secure context, as
+// HTML has it: its URL potentially trustworthy, and those of the
+// documents its frame is in. A document at about: or blob: has its
+// creator's origin, a data: one an opaque origin.
+func (r *Runtime) secure() bool {
+	for w := r; w != nil; {
+		u, err := url.Parse(w.page.URL())
+		if err != nil {
+			return false
+		}
+		switch u.Scheme {
+		case "about", "":
+		case "blob":
+			if inner, err := url.Parse(u.Opaque); err != nil || !Trustworthy(inner) {
+				return false
+			}
+		default:
+			if !Trustworthy(u) {
+				return false
+			}
+		}
+		if w.grp == nil || w.grp.parents[w.win] == 0 {
+			break
+		}
+		parent := w.grp.parents[w.win]
+		w = w.grp.wins[parent]
+	}
+	return true
+}

@@ -1,0 +1,10 @@
+<!doctype html><body><script>
+const out = [];
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : JSON.stringify(v); } catch (e) { return `${e.name}: ${e.message}`; } };
+out.push(`domain: ${t(() => document.domain)}`);
+for (const v of ['a.b.example.co.uk', 'b.example.co.uk', 'example.co.uk', 'co.uk', 'uk', 'xample.co.uk', '.example.co.uk', 'EXAMPLE.co.uk', 'example.co.uk.', 'c.a.b.example.co.uk', 'b.example.co.uk:80', 'b..example.co.uk', '%62.example.co.uk', '127.0.0.1', null, 7]) {
+	out.push(`set ${v}: ${t(() => { document.domain = v; return document.domain; })}`);
+}
+window.result = out.join('\n');
+document.body.textContent = window.result;
+</script>

@@ -1,0 +1,1125 @@
+// Package browser is a web browser built on avrid's pages: a toolbar with
+// back, forward and reload buttons and an address field above the page it
+// shows, the pages visited, and the window's input shared between the two.
+package browser
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/samyfodil/avrid/compose"
+	"github.com/samyfodil/avrid/cookies"
+	"github.com/samyfodil/avrid/gpu"
+	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/window"
+)
+
+// frameEvery is how often a page that changes is shown again.
+const frameEvery = 16 * time.Millisecond
+
+// Window is where the browser shows itself and takes its input from, as
+// a window.Window does.
+type Window interface {
+	Poll(timeout time.Duration) []window.Event
+	Show(img *image.RGBA, at image.Point) error
+	SetTitle(title string) error
+	SetCursor(c string) error
+	Size() (width, height int)
+}
+
+// Options configure a Browser.
+type Options struct {
+	// Fetch loads the resource a Request asks for. Nil reads file: URLs
+	// from disk and http and https ones from the network, with the
+	// headers a browser sends.
+	Fetch func(*Request) ([]byte, error)
+	// UserAgent is the user agent string the browser identifies itself
+	// with, to servers and to scripts (empty: js.UserAgent).
+	UserAgent string
+	// MaxMemory is each page's memory limit, bytes (0: the page's
+	// default).
+	MaxMemory int
+	// CJKFonts are the fonts for Chinese, Japanese and Korean text, as
+	// page.Options has them.
+	CJKFonts [2][]byte
+	// Console takes what pages' scripts log, as js.Options has it.
+	Console func(level, msg string)
+	// ScriptTimeout bounds each task a page's scripts run, as
+	// js.Options.Timeout does, so that one that does not end leaves the
+	// browser answering (0: scriptTimeout, negative: no bound).
+	ScriptTimeout time.Duration
+	// Frames, if set, gets a line of timings for each frame shown: ms
+	// since the browser started, then the ms the page's scripts and its
+	// render took since the last frame, those drawing the viewport, which
+	// paints the rows on screen that are not, and showing it in the
+	// window took, the window's width and height, whether the last render
+	// only moved boxes, its style, layout and paint ms, the ms the page
+	// was painted ahead of its viewport since the last frame, and the
+	// renders since then: how many, how many laid the page out again and
+	// how many scripts forced, and the ms they took, and the ms the page's
+	// timers and the work queued for it took.
+	Frames io.Writer
+	// GPU is where frames are composited: by default on a GPU where there
+	// is one and the window gives a handle for it to draw to, as
+	// window.Window does on X11, Windows and macOS, else on the CPU and
+	// shown with Show. A GPU that fails is tried again later.
+	GPU GPUMode
+	// Dark shows pages a system in dark mode, as page.Options.Dark does.
+	Dark bool
+	// PickFiles has the user pick files for a page's file input, in a
+	// dialog it shows until they do, taking what the input's accept
+	// attribute names and whether it takes more than one, and returns
+	// their paths, none if the user picked none. Nil leaves file inputs
+	// without files.
+	PickFiles func(accept string, multiple bool) ([]string, error)
+}
+
+// GPUMode is where a browser composites its frames.
+type GPUMode uint8
+
+const (
+	// GPUAuto composites on a GPU, not a rasterizer on the CPU, where the
+	// window lets one draw to it.
+	GPUAuto GPUMode = iota
+	// GPUOn composites on any WebGPU device the window lets draw to it,
+	// a software one too.
+	GPUOn
+	// GPUOff composites on the CPU.
+	GPUOff
+)
+
+// gpuRetry is how long after the GPU fails the browser first tries it
+// again, doubled each time it fails again up to gpuRetryMax.
+const gpuRetry, gpuRetryMax = 5 * time.Second, 5 * time.Minute
+
+// Browser is a browser in a window. It is not safe for concurrent use.
+type Browser struct {
+	win     Window
+	opt     Options
+	rt      *js.Runtime
+	res     *resources
+	loading *loading
+	// parsed is set while the page shown has only been parsed, its async,
+	// deferred and module scripts and load events left to run once it has
+	// been painted.
+	parsed  bool
+	bar     *toolbar
+	origins *js.Origins
+	tab     *js.Tab
+	cookies *cookies.Jar
+	// net is the network the browser fetches through, nil if Options
+	// gave one.
+	net   *network
+	frame *image.RGBA
+	w, h  int
+	// gpu composites and shows the frames, if Options.GPU and the window
+	// let it, and layers are the last frame's. Without one, it is tried
+	// again from gpuAt, gpuWait after the last failure.
+	gpu       *gpu.Compositor
+	gpuAt     time.Time
+	gpuWait   time.Duration
+	gpuWarned bool
+	layers    []compose.Layer
+	// layersOf is the page the layers were last of, and layersGen counts
+	// the pages they have been of.
+	layersOf  *page.Page
+	layersGen uint64
+	// wake is signalled as something comes for the page's scripts from
+	// elsewhere, which wakes the main loop waiting for events.
+	wake chan struct{}
+	// fullscreen is set while the page shows an element fullscreen, its
+	// window in fullscreen with no toolbar.
+	fullscreen bool
+	// main runs the window while Run runs; kept are the layers it last
+	// drew scrolled, and innerWheel is set when the last wheel scrolled a
+	// box in the page rather than its viewport.
+	main       *mainLoop
+	kept       []compose.Layer
+	innerWheel bool
+	// aheadAt is when the rows of the page ahead of its viewport were
+	// last painted.
+	aheadAt time.Time
+
+	url string
+	// back and forward are the entries of the session history of the
+	// pages before the one shown and after it, nearest last.
+	back, forward []js.Entry
+	todo          []func()
+	// scroll is the page's scroll position shown.
+	scroll float64
+	title  string
+	shown  bool
+	// hidden is the window minimized or otherwise not seen.
+	hidden bool
+	// blurred is the window without the keyboard.
+	blurred bool
+
+	mouse      [2]float64
+	over       area
+	pressed    area
+	buttons    int
+	inBar      bool
+	selectOnUp bool
+
+	born time.Time
+	// work is how long the page's scripts and render took since the last
+	// frame shown, in its frames, and tasks how long its timers and the
+	// work queued for it took.
+	work, tasks time.Duration
+	// picking is set while the user picks files in a dialog, which sends
+	// them on picked.
+	picking bool
+	picked  chan picked
+	// dragPaths are the paths of the files dragged over the window, as
+	// dragFiles shows them to the page.
+	dragPaths []string
+	dragFiles []page.File
+}
+
+// area is a part of the window: the toolbar or the page.
+type area uint8
+
+const (
+	nowhere area = iota
+	inToolbar
+	inPage
+)
+
+// New makes a browser in win, showing a blank page.
+func New(win Window, opt Options) (*Browser, error) {
+	w, h := win.Size()
+	b := &Browser{win: win, opt: opt, w: max(w, 1), h: max(h, barHeight+1), origins: js.NewOrigins(), tab: js.NewTab(), cookies: cookies.New(), born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1)}
+	if b.opt.ScriptTimeout == 0 {
+		b.opt.ScriptTimeout = scriptTimeout
+	}
+	if b.opt.Fetch == nil {
+		b.net = newNetwork(&b.opt, b.cookies)
+		b.opt.Fetch = b.net.fetch
+		b.net.hints.setViewport(b.w, b.viewHeight())
+	}
+	bar, err := newToolbar(b)
+	if err != nil {
+		return nil, err
+	}
+	b.bar = bar
+	if err := b.load("about:blank"); err != nil {
+		return nil, err
+	}
+	b.tryGPU()
+	return b, nil
+}
+
+var errCPUDevice = errors.New("the only WebGPU device runs on the CPU")
+
+// tryGPU makes the GPU compositor, as Options.GPU has it, if it is due.
+func (b *Browser) tryGPU() {
+	if b.gpu != nil || b.opt.GPU == GPUOff || time.Now().Before(b.gpuAt) {
+		return
+	}
+	hw, ok := b.win.(interface{ Handle() (window.Handle, error) })
+	if !ok {
+		b.opt.GPU = GPUOff
+		return
+	}
+	wh, err := hw.Handle()
+	if errors.Is(err, window.ErrUnsupported) {
+		b.opt.GPU = GPUOff
+		return
+	}
+	var c *gpu.Compositor
+	if err == nil {
+		c, err = gpu.NewCompositor(b.w, b.h)
+	}
+	if err == nil && !c.Hardware && b.opt.GPU == GPUAuto {
+		c.Close()
+		b.opt.GPU = GPUOff
+		return
+	}
+	if err == nil {
+		if err = c.Attach(wh); err != nil {
+			c.Close()
+		}
+	}
+	if err != nil {
+		b.gpuFailed(err)
+		return
+	}
+	b.gpu, b.gpuWait = c, 0
+	if b.opt.Console != nil {
+		b.opt.Console("info", "compositing on "+c.Backend)
+	}
+}
+
+// gpuFailed composites on the CPU until the GPU is tried again later.
+func (b *Browser) gpuFailed(err error) {
+	if b.gpu != nil {
+		b.gpu.Close()
+		b.gpu = nil
+	}
+	b.gpuWait = min(max(2*b.gpuWait, gpuRetry), gpuRetryMax)
+	b.gpuAt = time.Now().Add(b.gpuWait)
+	if b.opt.Console != nil && (b.opt.GPU == GPUOn || !b.gpuWarned) {
+		b.opt.Console("warn", "compositing on the CPU for "+b.gpuWait.String()+": "+err.Error())
+	}
+	b.gpuWarned = true
+}
+
+// Close closes the page shown, and the one loading when it is ready.
+func (b *Browser) Close() error {
+	if l := b.loading; l != nil {
+		l.mu.Lock()
+		l.gone = true
+		l.mu.Unlock()
+	}
+	if b.gpu != nil {
+		b.gpu.Close()
+		b.gpu = nil
+	}
+	b.bar.p.Close()
+	return b.rt.Close()
+}
+
+// URL is the URL of the page shown.
+func (b *Browser) URL() string { return b.url }
+
+// run is Run's loop on the page's goroutine.
+func (b *Browser) run(u string) error {
+	if u != "" {
+		b.visit(u)
+	}
+	last, lastFrame := time.Now(), time.Time{}
+	for {
+		// A frame starts frameEvery after the last one started, or as
+		// soon as it ends if it took longer, after the input that came
+		// meanwhile; timers due before it run first.
+		wait := time.Duration(-1)
+		if b.rt.WantsFrame() {
+			wait = max(frameEvery-time.Since(lastFrame), 0)
+		}
+		if d, ok := b.rt.NextTimer(); ok {
+			if d = max(d-time.Since(last), 0); wait < 0 || d < wait {
+				wait = d
+			}
+		}
+		if b.waiting() && (wait < 0 || wait > loadPoll) {
+			wait = loadPoll
+		}
+		// A page just painted runs its scripts that wait for its parser,
+		// and the browser does what they or its parser asked of it, such
+		// as a navigation, now, not once something else wakes it.
+		if b.parsed || len(b.todo) > 0 {
+			wait = 0
+		}
+		// Until something is due, the page is painted about where it is
+		// scrolled to, as many bands at a time as fit before it is.
+		if b.shown && !b.hidden && (wait < 0 || wait >= aheadIdle) {
+			budget := aheadSlice
+			if wait > 0 {
+				budget = min(wait-aheadIdle/2, budget)
+			}
+			if b.rt.Page().PaintAhead(aheadRows, budget) {
+				wait = 0
+			}
+		}
+		for _, e := range coalesce(b.win.Poll(wait)) {
+			if !b.handle(e) {
+				return nil
+			}
+		}
+		// A page is painted as it is shown, as soon as it is parsed, and
+		// again once its scripts that wait for the parser have run, before
+		// its tasks run, as Chrome paints a page as it loads.
+		b.gotFiles()
+		fresh := b.poll()
+		now := time.Now()
+		if !fresh {
+			fresh = b.runLoad()
+		}
+		if !fresh {
+			b.rt.Advance(now.Sub(last))
+			b.act()
+			b.tasks += time.Since(now)
+		}
+		if b.rt.WantsFrame() && now.Sub(lastFrame) >= frameEvery {
+			if err := b.rt.Frame(); err != nil {
+				return err
+			}
+			b.work += time.Since(now)
+			lastFrame = now
+			b.shown = false
+		}
+		if _, y := b.rt.Page().ScrollPosition(); y != b.scroll {
+			b.scrolled(y)
+		}
+		if !b.shown || b.bar.p.Dirty() {
+			b.present()
+			b.rt.Presented()
+		}
+		// Timers that came due while the page was busy run late, once.
+		done := time.Now()
+		b.rt.Pass(done.Sub(now))
+		last = done
+	}
+}
+
+// aheadRows is how far above and below the viewport the page is painted
+// while the browser is idle: Chrome's interest area, the tiles it rasters
+// about the viewport.
+const aheadRows = 3000
+
+// aheadIdle is the least time until a frame or a timer is due for the
+// page to be painted ahead of it meanwhile, and aheadSlice the most it is
+// painted ahead at once, which input that comes meanwhile waits for.
+const (
+	aheadIdle  = 4 * time.Millisecond
+	aheadSlice = 8 * time.Millisecond
+)
+
+// scriptTimeout is how long a task of a page's scripts may run by
+// default.
+const scriptTimeout = 5 * time.Second
+
+// loadPoll is how often the browser looks for a page or resources
+// loading in the background.
+const loadPoll = 20 * time.Millisecond
+
+// waiting reports whether a page or a resource of the page shown is on its
+// way.
+func (b *Browser) waiting() bool {
+	if b.loading != nil || b.picking {
+		return true
+	}
+	r := b.res
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.pending) > 0
+}
+
+// later queues fn to run when the input in hand is handled, out of the
+// listeners that ask for it.
+func (b *Browser) later(fn func()) { b.todo = append(b.todo, fn) }
+
+func (b *Browser) act() {
+	for len(b.todo) > 0 {
+		fn := b.todo[0]
+		b.todo = b.todo[1:]
+		fn()
+	}
+}
+
+// viewHeight is the height of the page's viewport, below the toolbar.
+func (b *Browser) viewHeight() int { return max(b.h-b.barH(), 1) }
+
+// barH is the height the toolbar takes, px: none while the page shows an
+// element fullscreen.
+func (b *Browser) barH() int {
+	if b.fullscreen {
+		return 0
+	}
+	return barHeight
+}
+
+// setFullscreen shows the page alone, its window in fullscreen, as it
+// shows an element fullscreen, or the toolbar above it again. The page
+// takes the window's size as it comes.
+func (b *Browser) setFullscreen(on bool) {
+	if on == b.fullscreen {
+		return
+	}
+	b.fullscreen = on
+	if fw, ok := b.win.(fullscreener); ok {
+		fw.SetFullscreen(on)
+	}
+	b.rt.Page().SetViewport(b.w, b.viewHeight())
+	if b.net != nil {
+		b.net.hints.setViewport(b.w, b.viewHeight())
+	}
+	if b.pressed == nowhere {
+		b.hover(b.areaAt(b.mouse[1]))
+	}
+	b.shown = false
+}
+
+// A fullscreener is a window that can fill the screen.
+type fullscreener interface {
+	SetFullscreen(on bool) error
+}
+
+// screen is the screen and window pages are shown in: the window, its
+// toolbar above the viewport.
+func (b *Browser) screen() page.Screen { return page.Screen{Window: image.Rect(0, 0, b.w, b.h)} }
+
+// load opens the page at u in place of the one shown, or a page saying
+// why it cannot be loaded, and waits for it.
+func (b *Browser) load(u string) error {
+	b.start(navigation{url: u, user: true}, "")
+	l := b.loading
+	d := <-l.done
+	b.loading = nil
+	b.commit(l, d)
+	return d.err
+}
+
+func (b *Browser) fetch(r *Request) ([]byte, error) {
+	if r.URL == "about:blank" {
+		return nil, nil
+	}
+	return b.opt.Fetch(r)
+}
+
+// visit goes to u, which the user asked for, as a new entry in the
+// history.
+func (b *Browser) visit(u string) { b.visitFrom(navigation{url: u, user: true}, "") }
+
+// visitFrom is visit for where a link, script or form of the page at from
+// sends it.
+func (b *Browser) visitFrom(to navigation, from string) {
+	switch {
+	case to.how == js.Reload:
+		b.reload()
+		return
+	case b.sameDocument(to):
+		b.rt.Navigate(to.url)
+		b.updateBar()
+		return
+	}
+	at, here := b.entries()
+	if len(here) > 0 {
+		to.came = here[at]
+	}
+	if to.how == js.Replace {
+		// The document loaded takes the place of the entry shown, keeping
+		// its key, and those after it stay.
+		if len(here) > 0 {
+			later := slices.Clone(here[at+1:])
+			slices.Reverse(later)
+			b.back = append(b.back, here[:at]...)
+			b.forward = append(b.forward, later...)
+			to.entry = js.Entry{Key: here[at].Key}
+		}
+	} else {
+		to.how = js.Push
+		if len(here) > 0 {
+			b.back = append(b.back, here[:at+1]...)
+		}
+		b.forward = b.forward[:0]
+	}
+	b.open(to, from)
+	b.updateBar()
+}
+
+// goBack and goForward go back or forward an entry in the session
+// history: one of the page shown's own, as the history API's are, else
+// of the page before or after them.
+func (b *Browser) goBack() {
+	if at, _ := b.entries(); at > 0 {
+		b.rt.Traverse(at - 1)
+	} else {
+		b.traverse(-1)
+	}
+	b.updateBar()
+}
+
+func (b *Browser) goForward() {
+	if at, here := b.entries(); at < len(here)-1 {
+		b.rt.Traverse(at + 1)
+	} else {
+		b.traverse(1)
+	}
+	b.updateBar()
+}
+
+// entries are the page shown's own entries in the session history and
+// which it is at; none while another page loads.
+func (b *Browser) entries() (at int, here []js.Entry) {
+	switch {
+	case b.loading != nil || b.url == "" || b.url == "about:blank":
+		return 0, nil
+	case b.rt == nil:
+		return 0, []js.Entry{{URL: b.url}}
+	}
+	return b.rt.History()
+}
+
+// traverse goes to the page delta entries of the session history back, if
+// negative, from the page shown's first, or forward from its last, if
+// there is one.
+func (b *Browser) traverse(delta int) {
+	at, here := b.entries()
+	to := navigation{user: true, how: js.Traverse}
+	if len(here) > 0 {
+		to.came = here[at]
+	}
+	switch {
+	case delta < 0 && -delta <= len(b.back):
+		i := len(b.back) + delta
+		to.entry = b.back[i]
+		passed := append(slices.Clone(b.back[i+1:]), here...)
+		slices.Reverse(passed)
+		b.forward = append(b.forward, passed...)
+		b.back = b.back[:i]
+	case delta > 0 && delta <= len(b.forward):
+		i := len(b.forward) - delta
+		to.entry = b.forward[i]
+		passed := slices.Clone(b.forward[i+1:])
+		slices.Reverse(passed)
+		b.back = append(append(b.back, here...), passed...)
+		b.forward = b.forward[:i]
+	default:
+		return
+	}
+	to.url = to.entry.URL
+	b.open(to, "")
+}
+
+// reload loads the page shown again, as the entry it is at, its own other
+// entries of the session history left to the pages around it.
+func (b *Browser) reload() {
+	to := navigation{url: b.url, user: true, how: js.Reload}
+	if at, here := b.entries(); len(here) > 0 {
+		later := slices.Clone(here[at+1:])
+		slices.Reverse(later)
+		b.back = append(b.back, here[:at]...)
+		b.forward = append(b.forward, later...)
+		to.entry, to.came = here[at], here[at]
+	}
+	b.open(to, "")
+	b.updateBar()
+}
+
+func (b *Browser) updateBar() {
+	at, here := b.entries()
+	b.bar.setHistory(len(b.back) > 0 || at > 0, len(b.forward) > 0 || at < len(here)-1)
+	if !b.bar.addressFocused() {
+		b.bar.setURL(b.target())
+	}
+}
+
+// target is the URL of the page loading, or else of the page shown.
+func (b *Browser) target() string {
+	if b.loading != nil {
+		return b.loading.url
+	}
+	return b.url
+}
+
+// sameDocument reports whether nav goes within the page shown, to a
+// fragment of it, which is then the page's own entry in its session
+// history rather than another page.
+func (b *Browser) sameDocument(nav navigation) bool {
+	if nav.post != nil || b.rt == nil || b.loading != nil {
+		return false
+	}
+	cur, err1 := url.Parse(b.url)
+	to, err2 := url.Parse(nav.url)
+	if err1 != nil || err2 != nil || to.Fragment == "" && !strings.HasSuffix(nav.url, "#") {
+		return false
+	}
+	c, t := *cur, *to
+	c.Fragment, t.Fragment, c.RawFragment, t.RawFragment = "", "", "", ""
+	return c == t
+}
+
+// open loads the page nav goes to, for the page at from if not empty.
+func (b *Browser) open(nav navigation, from string) {
+	// The address shows while the page loads.
+	b.bar.setURL(nav.url)
+	b.start(nav, from)
+}
+
+// toFragment scrolls to the element whose id is id.
+func (b *Browser) toFragment(id string) {
+	n := b.rt.Page().ElementByID(id)
+	if n.IsZero() {
+		return
+	}
+	if _, y, _, _, ok := n.Bounds(); ok {
+		b.rt.Page().ScrollTo(0, y)
+	}
+}
+
+// scrolled shows the page scrolled to y, the mouse over what it is over
+// there.
+func (b *Browser) scrolled(y float64) {
+	b.scroll, b.shown = y, false
+	if b.over == inPage {
+		b.rt.Page().MouseMove(b.mouse[0], b.mouse[1]-float64(b.barH())+y, page.Mods{})
+	}
+}
+
+// show shows the toolbar and, below it, the page at its scroll position.
+func (b *Browser) show() {
+	p := b.rt.Page()
+	t0 := time.Now()
+	var t1 time.Time
+	b.tryGPU()
+	if b.gpu != nil {
+		var err error
+		if t1, err = b.showGPU(p); err != nil {
+			b.gpuFailed(err)
+		}
+	}
+	if b.gpu == nil {
+		t1 = b.showCPU(p)
+	}
+	b.shown = true
+	if w := b.opt.Frames; w != nil {
+		ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+		st := p.Stats
+		fmt.Fprintf(w, "%.1f %.2f %.2f %.2f %d %d %t %.2f %.2f %.2f %.2f %d %d %d %.2f %.2f\n", ms(t0.Sub(b.born)), ms(b.work), ms(t1.Sub(t0)), ms(time.Since(t1)),
+			b.w, b.h, st.Moved, ms(st.Style), ms(st.Layout), ms(st.Paint), ms(st.Ahead), st.Renders, st.Laid, st.Forced, ms(st.Rendering), ms(b.tasks))
+		p.Stats.Ahead, p.Stats.Renders, p.Stats.Laid, p.Stats.Forced, p.Stats.Rendering = 0, 0, 0, 0, 0
+	}
+	b.work, b.tasks = 0, 0
+	t := strings.TrimSpace(p.Title)
+	if t == "" {
+		t = b.url
+	}
+	if t != b.title {
+		b.title = t
+		b.win.SetTitle(t)
+	}
+	b.setCursor()
+}
+
+// showCPU draws the frame on the CPU and shows it with Show, and is when
+// it was drawn.
+func (b *Browser) showCPU(p *page.Page) time.Time {
+	if b.frame == nil || b.frame.Rect.Dx() != b.w || b.frame.Rect.Dy() != b.h {
+		b.frame = image.NewRGBA(image.Rect(0, 0, b.w, b.h))
+	}
+	f := b.frame
+	bar := b.bar.image()
+	for y := range min(b.barH(), b.h) {
+		row := f.Pix[y*f.Stride : y*f.Stride+4*b.w]
+		n := 0
+		if y < bar.Rect.Dy() {
+			n = copy(row, bar.Pix[y*bar.Stride:y*bar.Stride+4*min(bar.Rect.Dx(), b.w)])
+		}
+		fill(row[n:])
+	}
+	p.SetAhead(0)
+	p.DrawViewport(f, image.Point{0, b.barH()})
+	_, b.scroll = p.ScrollPosition()
+	t1 := time.Now()
+	if err := b.win.Show(f, image.Point{}); err != nil && b.opt.Console != nil {
+		b.opt.Console("error", err.Error())
+	}
+	return t1
+}
+
+// layerToolbar is the ID of the toolbar's layer, apart from the page's.
+const layerToolbar = 1 << 40
+
+// showGPU composites the frame's layers on the GPU and presents it, and
+// is when it was composited.
+func (b *Browser) showGPU(p *page.Page) (time.Time, error) {
+	c := b.gpu
+	if err := c.Resize(b.w, b.h); err != nil {
+		return time.Time{}, err
+	}
+	bar := b.bar.image()
+	th := min(b.barH(), b.h)
+	bw, bh := min(bar.Rect.Dx(), b.w), min(bar.Rect.Dy(), th)
+	const white = 0xffffffff
+	ls := b.layers[:0]
+	if bw > 0 && bh > 0 {
+		ls = append(ls, compose.Layer{Pix: bar.Pix, Stride: bar.Stride, W: bar.Rect.Dx(), H: bar.Rect.Dy(), Src: image.Rect(0, 0, bw, bh), ID: layerToolbar})
+	}
+	if bw < b.w && th > 0 {
+		ls = append(ls, compose.Layer{Src: image.Rect(max(bw, 0), 0, b.w, th), At: image.Pt(max(bw, 0), 0), Color: white})
+	}
+	if bh < th {
+		ls = append(ls, compose.Layer{Src: image.Rect(0, max(bh, 0), b.w, th), At: image.Pt(0, max(bh, 0)), Color: white})
+	}
+	if p != b.layersOf {
+		// Another page's layers have the IDs and may have the band
+		// versions of this one's.
+		b.layersOf = p
+		b.layersGen++
+	}
+	n := len(ls)
+	if b.main != nil {
+		// The rows ahead are painted again as they change only now and
+		// then, the compositor scrolling to them as they were meanwhile.
+		ahead := 0
+		if now := time.Now(); now.Sub(b.aheadAt) >= aheadEvery {
+			ahead, b.aheadAt = b.h-b.barH(), now
+		}
+		p.SetAhead(ahead)
+	}
+	ls = p.ViewportLayers(image.Point{0, b.barH()}, ls)
+	for i := n; i < len(ls); i++ {
+		if ls[i].ID != 0 {
+			ls[i].ID ^= b.layersGen << 44
+		}
+	}
+	b.layers = ls
+	_, b.scroll = p.ScrollPosition()
+	if err := c.Draw(ls); err != nil {
+		return time.Time{}, err
+	}
+	if b.main != nil {
+		b.ahead(ls)
+	}
+	t1 := time.Now()
+	if b.main != nil && b.main.hold {
+		return t1, nil
+	}
+	err := c.Present()
+	if err != nil {
+		// A window resized since is configured again on the next try.
+		err = c.Present()
+	}
+	return t1, err
+}
+
+func fill(row []byte) {
+	for i := range row {
+		row[i] = 0xff
+	}
+}
+
+func (b *Browser) setCursor() {
+	c := ""
+	switch b.over {
+	case inToolbar:
+		c = b.bar.p.CursorAt(b.mouse[0], b.mouse[1])
+	case inPage:
+		c = b.rt.Page().CursorAt(b.mouse[0], b.mouse[1]-float64(b.barH())+b.scroll)
+	}
+	if c == "" || c == "auto" {
+		c = "default"
+	}
+	b.win.SetCursor(c)
+}
+
+func (b *Browser) areaAt(y float64) area {
+	if y < float64(b.barH()) {
+		return inToolbar
+	}
+	return inPage
+}
+
+// coalesce merges each run of wheel events at one point with the same
+// keys held into one that scrolls as far as they all do, as Chrome
+// coalesces the wheel events a frame has not yet handled.
+func coalesce(evs []window.Event) []window.Event {
+	out := evs[:0]
+	for _, e := range evs {
+		if k := len(out) - 1; k >= 0 && e.Kind == window.Wheel && out[k].Kind == window.Wheel && out[k].X == e.X && out[k].Y == e.Y && out[k].Mods == e.Mods {
+			out[k].DX += e.DX
+			out[k].DY += e.DY
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// pagePoint is window point (x, y) in the page.
+func (b *Browser) pagePoint(x, y float64) (float64, float64) {
+	_, s := b.rt.Page().ScrollPosition()
+	return x, y - float64(b.barH()) + s
+}
+
+// hover moves the mouse into area a, out of the other one.
+func (b *Browser) hover(a area) {
+	if a == b.over {
+		return
+	}
+	switch b.over {
+	case inToolbar:
+		b.bar.p.MouseMove(-1, -1, page.Mods{})
+	case inPage:
+		b.rt.Page().MouseMove(-1, -1, page.Mods{})
+	}
+	b.over = a
+}
+
+// focusPage gives the keyboard back to the page, the address field
+// showing the page's URL again.
+func (b *Browser) focusPage() {
+	b.inBar = false
+	b.bar.address.Blur()
+	b.bar.setURL(b.url)
+	b.syncFocus()
+}
+
+func (b *Browser) editAddress() {
+	b.inBar = true
+	b.bar.editAddress()
+	b.syncFocus()
+}
+
+// syncFocus tells the toolbar and the page whether they have the
+// keyboard: the toolbar while the window does, and the page while the
+// window does and the address field does not, as Chrome's page loses
+// focus to its omnibox.
+func (b *Browser) syncFocus() {
+	b.bar.p.SetWindowFocus(!b.blurred)
+	if b.rt != nil {
+		b.rt.Page().SetWindowFocus(!b.blurred && !b.inBar)
+	}
+}
+
+// handle passes window event e on to the toolbar or the page, and reports
+// false for one that closes the window.
+func (b *Browser) handle(e window.Event) bool {
+	m := page.Mods(e.Mods)
+	p := b.rt.Page()
+	px, py := b.pagePoint(e.X, e.Y)
+	switch e.Kind {
+	case window.Close:
+		return false
+	case window.Expose:
+		b.shown = false
+	case window.Hidden, window.Visible:
+		b.hidden = e.Kind == window.Hidden
+		b.rt.SetHidden(b.hidden)
+		b.shown = false
+	case window.Windowed:
+		b.rt.ExitFullscreen()
+	case window.Focus, window.Blur:
+		b.blurred = e.Kind == window.Blur
+		b.syncFocus()
+		b.shown = false
+	case window.Resize:
+		b.w, b.h = max(e.Width, 1), max(e.Height, barHeight+1)
+		b.bar.p.SetViewport(b.w, barHeight)
+		p.SetViewport(b.w, b.viewHeight())
+		p.SetScreen(b.screen())
+		if b.net != nil {
+			b.net.hints.setViewport(b.w, b.viewHeight())
+		}
+		b.shown = false
+	case window.MouseMove:
+		b.mouse = [2]float64{e.X, e.Y}
+		a := b.pressed
+		if a == nowhere {
+			a = b.areaAt(e.Y)
+		}
+		b.hover(a)
+		if a == inToolbar {
+			b.bar.p.MouseMove(e.X, e.Y, m)
+		} else {
+			p.MouseMove(px, py, m)
+		}
+		b.setCursor()
+	case window.MouseLeave:
+		if b.pressed == nowhere {
+			b.hover(nowhere)
+		}
+	case window.MouseDown:
+		switch e.Button {
+		case 3:
+			b.later(b.goBack)
+			return true
+		case 4:
+			b.later(b.goForward)
+			return true
+		}
+		a := b.pressed
+		if a == nowhere {
+			a = b.areaAt(e.Y)
+			b.pressed = a
+		}
+		b.buttons++
+		b.hover(a)
+		if a == inToolbar {
+			// The first click into the address field selects all of it.
+			b.selectOnUp = !b.bar.addressFocused()
+			b.bar.p.MouseDown(e.X, e.Y, e.Button, m)
+			b.inBar = b.bar.addressFocused()
+			b.syncFocus()
+		} else {
+			if b.inBar {
+				b.focusPage()
+			}
+			userInput(p)
+			p.MousePressed()
+			p.MouseDown(px, py, e.Button, m)
+		}
+	case window.MouseUp:
+		if e.Button == 3 || e.Button == 4 {
+			return true
+		}
+		a := b.pressed
+		if a == nowhere {
+			a = b.areaAt(e.Y)
+		}
+		if b.buttons--; b.buttons <= 0 {
+			b.buttons, b.pressed = 0, nowhere
+		}
+		if a == inToolbar {
+			b.bar.p.MouseUp(e.X, e.Y, e.Button, m)
+			if b.selectOnUp && b.bar.addressFocused() {
+				if s, end, _ := b.bar.address.Selection(); s == end {
+					b.bar.address.Select()
+				}
+			}
+			b.selectOnUp = false
+		} else {
+			userInput(p)
+			p.MouseReleased()
+			p.MouseUp(px, py, e.Button, m)
+		}
+		if b.pressed == nowhere {
+			b.hover(b.areaAt(e.Y))
+		}
+	case window.DragOver:
+		if b.areaAt(e.Y) == inPage {
+			if !slices.Equal(e.Paths, b.dragPaths) {
+				b.dragPaths, b.dragFiles = e.Paths, draggedFiles(e.Paths)
+			}
+			p.DragFiles(px, py, b.dragFiles, m)
+		} else {
+			p.DragFilesLeave()
+		}
+	case window.DragLeave:
+		p.DragFilesLeave()
+	case window.Drop:
+		if b.areaAt(e.Y) == inPage {
+			p.DropFiles(px, py, readFiles(e.Paths), m)
+		} else {
+			p.DragFilesLeave()
+		}
+	case window.Wheel:
+		if b.areaAt(e.Y) == inPage {
+			px, py := b.pagePoint(e.X, e.Y)
+			userInput(p)
+			b.innerWheel = p.WheelAt(px, py, e.DX, e.DY)
+		}
+	case window.KeyDown:
+		if b.fullscreen && e.Key == "Escape" {
+			b.rt.ExitFullscreen()
+			return true
+		}
+		if b.shortcut(e) {
+			return !(e.Mods.Ctrl || e.Mods.Meta) || e.Key != "q" && e.Key != "w"
+		}
+		if b.inBar {
+			b.bar.p.KeyDown(e.Key, e.Code, m)
+			return true
+		}
+		userInput(p)
+		p.KeyPressed()
+		p.KeyDown(e.Key, e.Code, m)
+		in := p
+		for in.FocusedFrame() != nil {
+			in = in.FocusedFrame()
+		}
+		if f := in.Focused(); in == p && (f.IsZero() || !f.IsTextField()) {
+			b.scrollKey(e.Key, e.Mods.Shift)
+		}
+	case window.KeyUp:
+		if b.inBar {
+			b.bar.p.KeyUp(e.Key, e.Code, m)
+		} else {
+			p.KeyUp(e.Key, e.Code, m)
+		}
+	}
+	return true
+}
+
+// userInput tells the document focused in page p of input to it, as
+// Chrome tells it before dispatching the input.
+func userInput(p *page.Page) {
+	for p.FocusedFrame() != nil {
+		p = p.FocusedFrame()
+	}
+	p.UserInput()
+}
+
+// shortcut acts on the browser's own keys, with Command for Control on
+// macOS: Alt+Left or Command+[ back, Alt+Right or Command+] forward, F5
+// or Ctrl+R reload, Ctrl+L, Alt+D or F6 to the address field, Ctrl+Q or
+// Ctrl+W close.
+func (b *Browser) shortcut(e window.Event) bool {
+	ctrl := e.Mods.Ctrl || e.Mods.Meta
+	switch {
+	case e.Mods.Alt && e.Key == "ArrowLeft" || e.Mods.Meta && e.Key == "[":
+		b.later(b.goBack)
+	case e.Mods.Alt && e.Key == "ArrowRight" || e.Mods.Meta && e.Key == "]":
+		b.later(b.goForward)
+	case e.Key == "F5" || ctrl && e.Key == "r":
+		b.later(b.reload)
+	case ctrl && e.Key == "l" || e.Mods.Alt && e.Key == "d" || e.Key == "F6":
+		b.editAddress()
+	case ctrl && (e.Key == "q" || e.Key == "w"):
+	default:
+		return false
+	}
+	return true
+}
+
+// scrollKey scrolls the page for a key that scrolls it outside a text
+// field.
+func (b *Browser) scrollKey(key string, shift bool) {
+	p := b.rt.Page()
+	step := p.PageStep()
+	switch key {
+	case "ArrowDown":
+		p.Wheel(0, 40)
+	case "ArrowUp":
+		p.Wheel(0, -40)
+	case "PageDown":
+		p.Wheel(0, step)
+	case "PageUp":
+		p.Wheel(0, -step)
+	case " ":
+		if shift {
+			p.Wheel(0, -step)
+		} else {
+			p.Wheel(0, step)
+		}
+	case "Home":
+		p.Wheel(0, -1<<30)
+	case "End":
+		p.Wheel(0, 1<<30)
+	}
+}
+
+// URL is what is typed into an address field, or given on a command line,
+// as a URL: a URL as it is, a file's path as a file: URL, and anything
+// else as an https one.
+func URL(s string) string {
+	s = strings.TrimSpace(s)
+	// A host and port, as localhost:8080, parses as a scheme and the rest.
+	if u, err := url.Parse(s); err == nil && len(u.Scheme) > 1 && !isPort(u.Opaque) {
+		return s
+	}
+	path, frag, _ := strings.Cut(s, "#")
+	if _, err := os.Stat(path); err == nil || strings.HasPrefix(s, "/") || strings.HasPrefix(s, ".") {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			abs = path
+		}
+		return (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs), Fragment: frag}).String()
+	}
+	return "https://" + s
+}
+
+func isPort(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			if c == '/' {
+				break
+			}
+			return false
+		}
+	}
+	return true
+}

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<title>Bidirectional text</title>
+<style>
+body { font: 16px sans-serif; width: 400px; margin: 8px; }
+p { margin: 4px 0; background: #eee; }
+.a { background: #8ac; } .b { background: #c8a; padding: 0 4px; border-left: 3px solid #ca8; }
+u { text-decoration: underline; }
+</style>
+<p dir="rtl">hello world.</p>
+<p>abc אבג דהו xyz</p>
+<p dir="rtl">אבג (abc) 123 דהו!</p>
+<p>before <span class="b">שלום עולם</span> after</p>
+<p dir="rtl"><span class="b">שלום</span> עולם <span class="b" dir="ltr">text</span></p>
+<p dir="rtl" style="text-indent: 40px">indent אבג</p>
+<p dir="rtl">a right to left paragraph of left to right words wraps, each line on its own: the end.</p>
+<p>numbers 12.5% in אבג 1,234 and עברית [x] here</p>
+<p>العربية 123 ٤٥٦ text</p>
+<p dir="rtl"><span class="a">one <span class="b">two שלוש</span> four</span> five</p>
+<p dir="rtl"><u>underlined אבג text</u> רגיל</p>
+<p dir="rtl">tab&#9;separated</p>
+<p>abc <bdo dir="rtl">hello (world) 123</bdo> xyz</p>
+<p dir="rtl"><bdo dir="ltr">שלום עולם</bdo> אבג</p>
+<p style="unicode-bidi: bidi-override; direction: rtl">override block, <span dir="ltr">isolated span</span> end</p>
+<p>1 <span dir="rtl">abc אבג</span> 2</p>
+<p><bdo dir="rtl">abc def</bdo> xyz, <span style="unicode-bidi: embed; direction: rtl">abc def</span> xyz</p>
+<p dir="rtl"><bdo dir="ltr">abc def</bdo> xyz</p>
+<div style="height: 20px"></div>

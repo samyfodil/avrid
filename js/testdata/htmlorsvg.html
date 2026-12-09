@@ -1,0 +1,62 @@
+<!doctype html><body><math id=m><mi>x</mi><mrow><mn>2</mn></mrow></math>
+<script>
+const out = [];
+const own = C => Object.getOwnPropertyNames(C.prototype).filter(k => k !== 'attributeStyleMap').sort().join(',');
+out.push('MathML: ' + (typeof MathMLElement === 'function' ? own(MathMLElement) : 'none'));
+out.push('SVG: ' + own(SVGElement));
+const m = document.getElementById('m');
+out.push(`proto: ${Object.prototype.toString.call(m)} ${m.constructor.name} ${Object.getPrototypeOf(MathMLElement.prototype) === Element.prototype} ${m.firstChild.constructor.name} ${document.createElementNS('http://www.w3.org/1998/Math/MathML', 'foo').constructor.name}`);
+out.push(`members: ${m.tabIndex} ${m.dataset.x} ${typeof m.style} ${m.nonce} ${m.autofocus} ${typeof m.onclick} ${m.onclick}`);
+m.dataset.fooBar = 'q'; m.style.color = 'red'; m.tabIndex = 3; m.autofocus = true; m.nonce = 'n';
+out.push(`set: ${m.getAttribute('data-foo-bar')} ${m.getAttribute('style')} ${m.getAttribute('tabindex')} ${m.hasAttribute('autofocus')} ${m.getAttribute('nonce')} ${m.nonce}`);
+const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+out.push(`svg: ${s.tabIndex} ${s.autofocus} ${s.nonce} ${typeof s.className} ${s.ownerSVGElement} ${s.viewportElement}`);
+out.push(`new: ${(() => { try { new MathMLElement(); } catch (e) { return e.message; } })()} ${(() => { try { MathMLElement(); } catch (e) { return e.message; } })()}`);
+out.push(`toString: ${Object.prototype.toString.call(MathMLElement.prototype)} ${MathMLElement.length} ${String(MathMLElement).replace(/\s+/g, ' ')}`);
+const ns = 'http://www.w3.org/2000/svg';
+const [svg, sym, rect, fo] = ['svg', 'symbol', 'rect', 'foreignObject'].map(n => document.createElementNS(ns, n));
+const div = document.createElement('div');
+svg.append(sym, fo); sym.append(rect); fo.append(div);
+const inner = document.createElementNS(ns, 'circle'); div.append(inner);
+out.push(`ancestors: ${rect.ownerSVGElement === svg} ${rect.viewportElement === sym} ${sym.ownerSVGElement === svg} ${svg.ownerSVGElement} ${svg.viewportElement} ${inner.ownerSVGElement === svg} ${inner.viewportElement === svg}`);
+rect.setAttribute('class', 'a b');
+const cn = rect.className;
+out.push(`className: ${cn.baseVal} ${cn.animVal} ${String(cn)}`);
+cn.baseVal = 'c';
+out.push(`className set: ${rect.getAttribute('class')} ${rect.classList.length} ${typeof rect.className}`);
+window.mathml = out;
+</script>
+<script nonce="abc">
+{
+const out = window.mathml;
+const tr = f => { try { return String(f()); } catch (e) { return `${e.name}: ${e.message}`; } };
+const s = document.currentScript;
+out.push(`script: ${s.nonce} ${s.getAttribute('nonce')}`);
+const d = document.createElement('div');
+out.push(`fresh: [${d.nonce}] ${d.getAttribute('nonce')}`);
+d.setAttribute('nonce', 'x'); out.push(`attr x: ${d.nonce}`);
+d.nonce = 'y'; out.push(`idl y: ${d.nonce} ${d.getAttribute('nonce')} ${d.hasAttribute('nonce')}`);
+d.setAttribute('nonce', 'x'); out.push(`attr x again: ${d.nonce}`);
+d.nonce = 'y'; d.setAttribute('nonce', ''); out.push(`attr empty: [${d.nonce}]`);
+d.nonce = 'y'; d.removeAttribute('nonce'); out.push(`removed: [${d.nonce}]`);
+d.nonce = 'y'; d.setAttribute('NONCE', 'up'); out.push(`upper: [${d.nonce}] ${d.getAttribute('nonce')}`);
+d.nonce = 'y'; d.toggleAttribute('nonce'); out.push(`toggle: [${d.nonce}] [${d.getAttribute('nonce')}]`);
+d.nonce = 'y'; d.attributes.nonce && (d.attributes.nonce.value = 'v'); out.push(`attr node: [${d.nonce}]`);
+d.nonce = 'y'; d.setAttributeNS(null, 'nonce', 'nsnull'); out.push(`ns null: [${d.nonce}]`);
+d.nonce = null; out.push(`null: [${d.nonce}]`);
+d.nonce = undefined; out.push(`undef: [${d.nonce}]`);
+d.nonce = 'k';
+const inner = document.createElement('span'); inner.setAttribute('nonce', 'ia'); inner.nonce = 'ib'; d.append(inner);
+const c = d.cloneNode(true);
+out.push(`clone: ${c.nonce} ${c.getAttribute('nonce')} ${c.firstChild.nonce} ${c.firstChild.getAttribute('nonce')}`);
+const c2 = d.cloneNode(false); out.push(`shallow: ${c2.nonce}`);
+const imp = document.importNode(d, true); out.push(`import: ${imp.nonce} ${imp.firstChild.nonce}`);
+const h = document.createElement('div'); h.innerHTML = '<p nonce="ph"></p>'; out.push(`innerHTML: ${h.firstChild.nonce}`);
+const sv = document.createElementNS('http://www.w3.org/2000/svg', 'g'); sv.setAttribute('NONCE', 'svgup'); out.push(`svg upper: [${sv.nonce}]`);
+sv.setAttribute('nonce', 'svg'); out.push(`svg: ${sv.nonce}`);
+const m = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'mi'); m.setAttribute('nonce', 'mm'); out.push(`math: ${m.nonce}`);
+const desc = (C, p) => Object.getOwnPropertyDescriptor(C.prototype, p);
+out.push(`own: ${desc(HTMLElement, 'nonce').get === desc(SVGElement, 'nonce').get} ${desc(HTMLElement, 'nonce').get.name} ${desc(HTMLElement, 'nonce').set.name} ${desc(HTMLElement, 'nonce').enumerable} ${desc(HTMLElement, 'nonce').configurable}`);
+console.log(out.join('\n'));
+}
+</script>

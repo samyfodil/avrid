@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<title>::first-line</title>
+<style>
+body { font: 16px/20px sans-serif; width: 400px }
+p.a::first-line { color: #a22; font-weight: bold }
+p.b::first-line { text-transform: uppercase; background: #def; letter-spacing: 1px }
+p.c::first-line { font-size: 24px; text-decoration: underline }
+p.d::first-line { color: green }
+p.d::first-letter { font-size: 2em; float: left; color: red }
+div.e::first-line, p.f::first-line, p.g::first-line { color: purple; background: #ffd }
+</style>
+<p class=a>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p>
+<p class=b>The first line goes upper case <span style="color:blue">and a span</span> keeps its color, then the rest wraps normally onto further lines.</p>
+<p class=c>Big first line text <em>with emphasis</em> that wraps across more than one line of text here.</p>
+<p class=d>Drop cap with a green first line of text that continues onto the second line and beyond that.</p>
+<div class=e><p>The first line of a child block, styled like the container's.</p><p>Not this one.</p></div><div class=e><div></div><p>Not after an empty first child block.</p></div>
+<p class=f>Short<br>after a break</p>
+<p class=g><span style="display:inline-block;background:#eee">inline block</span> then text that wraps onto the second line of this paragraph.</p>

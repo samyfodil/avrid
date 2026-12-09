@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8>
+<style>body { margin: 0; height: 100vh; background: #ddd }</style><p id=p>frame</p>
+<script>
+const who = location.search.slice(1);
+const say = s => parent.postMessage(who + ' ' + s, '*');
+say('enabled ' + document.fullscreenEnabled + ' ' + document.webkitFullscreenEnabled);
+document.addEventListener('fullscreenchange', e => say('change ' + (e.target.id || e.target.nodeName) + ' ' + document.fullscreenElement?.id));
+document.addEventListener('fullscreenerror', e => say('error ' + (e.target.id || e.target.nodeName)));
+document.addEventListener('click', async () => {
+	try {
+		await document.getElementById('p').requestFullscreen();
+		say('ok ' + document.getElementById('p').matches(':fullscreen') + ' ' + document.documentElement.matches(':-webkit-full-screen-ancestor'));
+		await new Promise(r => setTimeout(r, 150));
+		await document.exitFullscreen();
+		say('exited ' + document.fullscreenElement);
+	} catch (e) {
+		say('fail ' + e.name + ': ' + e.message);
+	}
+});
+</script>

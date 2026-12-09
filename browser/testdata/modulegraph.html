@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8><body>
+<script>
+// Each module of the two graphs, one a module script's and one import()'s,
+// logs itself as it runs; the server answers each module request late, and
+// counts the requests and how many it had at once.
+window.order = { m: [], d: [] };
+window.result = () => window.out ?? '';
+</script>
+<script type=module src="/m/main.js"></script>
+<script type=module>
+const stats = async p => (await fetch('/stats?p=' + p)).text();
+addEventListener('load', async () => {
+	const out = [];
+	out.push('module script ran ' + order.m.join(' '), 'module script ' + await stats('m'));
+	await import('/d/main.js');
+	out.push('import ran ' + order.d.join(' '), 'import ' + await stats('d'));
+	window.out = out.join('\n');
+	fetch('/result', { method: 'POST', body: window.out });
+});
+</script>

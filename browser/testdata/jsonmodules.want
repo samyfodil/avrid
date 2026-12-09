@@ -1,0 +1,43 @@
+script element plain error
+script element json error
+static {"n":3,"s":"x"}
+json ok default {"n":3,"s":"x"} Module
+again ok default {"n":3,"s":"x"} Module
+same module true true
+vnd ok default {"v":1} Module
+textjson ok default {"t":1} Module
+plain threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/plain.json
+javascript threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/js.json
+bad threw SyntaxError: Expected property name or '}' in JSON
+array ok default [1,2] Module
+notype threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/ok.json
+foo type threw TypeError: "foo" is not a valid module type.
+foo key threw TypeError: Invalid attribute key "foo".
+js as json threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/mod.js
+js plain threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/js-as-plain.js
+js none threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/js-none.js
+js ecmascript ok default "ecma" Module
+css ok default sheet b { color: red; } Module
+css again ok default sheet b { color: red; } Module
+same sheet true   false
+css plain threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/plain.css
+css as js threw TypeError: Failed to fetch dynamically imported module: ORIGIN/j/s.css
+data json ok default {"d":1} Module
+data plain threw TypeError: Failed to fetch dynamically imported module: data:text/plain,export default 2
+data js ok default 3 Module
+array.json dest json mode cors accept application/json,*/*;q=0.5
+bad.json dest json mode cors accept application/json,*/*;q=0.5
+js-as-json.js dest script mode cors accept */*
+js-as-plain.js dest script mode cors accept */*
+js-ecma.js dest script mode cors accept */*
+js-none.js dest script mode cors accept */*
+js.json dest json mode cors accept application/json,*/*;q=0.5
+mod.js dest json mode cors accept application/json,*/*;q=0.5
+ok.json dest json mode cors accept application/json,*/*;q=0.5
+ok.json dest script mode cors accept */*
+plain.css dest style mode cors accept text/css,*/*;q=0.1
+plain.json dest json mode cors accept application/json,*/*;q=0.5
+s.css dest script mode cors accept */*
+s.css dest style mode cors accept text/css,*/*;q=0.1
+text.json dest json mode cors accept application/json,*/*;q=0.5
+vnd.json dest json mode cors accept application/json,*/*;q=0.5

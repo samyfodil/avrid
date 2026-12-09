@@ -1,0 +1,117 @@
+<!doctype html><body><form id="f"><input name="a" value="1"></form><button id="b"></button><script>
+const out = [];
+const t = f => { try { const v = f(); return v === undefined ? 'ok' : v; } catch (e) { return `${e.name}: ${e.message}`; } };
+const show = v => v === null ? 'null' : v === undefined ? 'undefined' : typeof v === 'object' ? Object.prototype.toString.call(v) : typeof v === 'string' ? JSON.stringify(v) : String(v);
+const names = ['BeforeUnloadEvent', 'ClipboardEvent', 'CloseEvent', 'CommandEvent', 'CompositionEvent', 'FormDataEvent', 'PageTransitionEvent', 'PageRevealEvent', 'PageSwapEvent', 'StorageEvent', 'ToggleEvent', 'TouchEvent', 'Touch', 'TouchList', 'TextEvent', 'SecurityPolicyViolationEvent', 'AnimationPlaybackEvent', 'TrackEvent', 'SnapEvent', 'InterestEvent', 'GamepadEvent', 'BlobEvent', 'DeviceMotionEvent', 'DeviceOrientationEvent'];
+for (const n of names) {
+	const C = window[n];
+	if (!C) { out.push(`${n}: none`); continue; }
+	out.push(`${n}: ${C.length} ${Object.getPrototypeOf(C).name} | ${Object.getOwnPropertyNames(C.prototype).join(',')}`);
+	out.push(`  no args: ${t(() => new C())}`);
+	out.push(`  call: ${t(() => C('x'))}`);
+	const e = t(() => new C('x'));
+	if (typeof e === 'string') { out.push(`  new: ${e}`); continue; }
+	const vals = [];
+	for (const k of Object.getOwnPropertyNames(C.prototype)) {
+		if (k === 'constructor') continue;
+		const d = Object.getOwnPropertyDescriptor(C.prototype, k);
+		vals.push(`${k}=${d.get ? t(() => show(e[k])) : typeof d.value}`);
+	}
+	out.push(`  default: ${vals.join(' ')} | ${e.bubbles} ${e.cancelable} ${e.composed}`);
+}
+const vals = (e, ks) => ks.map(k => `${k}=${t(() => show(e[k]))}`).join(' ');
+const b = document.getElementById('b'), f = document.getElementById('f');
+const dt = new DataTransfer();
+const cases = [
+	['ClipboardEvent', { clipboardData: dt, bubbles: true }, ['clipboardData', 'bubbles']],
+	['ClipboardEvent', { clipboardData: {} }, []],
+	['ClipboardEvent', { clipboardData: undefined }, ['clipboardData']],
+	['CloseEvent', { wasClean: 1, code: 70000, reason: 5 }, ['wasClean', 'code', 'reason']],
+	['CloseEvent', { code: -1 }, ['code']],
+	['CommandEvent', { source: b, command: '--x' }, ['source', 'command']],
+	['CommandEvent', { source: f, command: null }, ['source', 'command']],
+	['CommandEvent', { source: {} }, []],
+	['CompositionEvent', { data: 7, view: window, detail: 3 }, ['data', 'view', 'detail']],
+	['CompositionEvent', { data: null }, ['data']],
+	['FormDataEvent', {}, []],
+	['FormDataEvent', { formData: null }, []],
+	['FormDataEvent', { formData: 1 }, []],
+	['FormDataEvent', { formData: new FormData(f) }, ['formData']],
+	['PageTransitionEvent', { persisted: 'y' }, ['persisted']],
+	['PageRevealEvent', { viewTransition: null }, ['viewTransition']],
+	['PageRevealEvent', { viewTransition: {} }, []],
+	['PageSwapEvent', { activation: null, viewTransition: null }, ['activation', 'viewTransition']],
+	['PageSwapEvent', { activation: {} }, []],
+	['StorageEvent', { key: 'k', oldValue: undefined, newValue: 3, url: 'u', storageArea: localStorage }, ['key', 'oldValue', 'newValue', 'url', 'storageArea']],
+	['StorageEvent', { key: null, storageArea: {} }, []],
+	['ToggleEvent', { oldState: 'closed', newState: 'open', source: b }, ['oldState', 'newState', 'source']],
+	['ToggleEvent', { source: {} }, []],
+	['TouchEvent', { touches: [], ctrlKey: 1, view: window }, ['touches', 'ctrlKey', 'view']],
+	['TouchEvent', { touches: [{}] }, []],
+	['TouchEvent', { touches: 5 }, []],
+	['SecurityPolicyViolationEvent', { violatedDirective: 'v', statusCode: 404, lineNumber: 3, disposition: 'report', bubbles: false }, ['violatedDirective', 'effectiveDirective', 'statusCode', 'lineNumber', 'disposition', 'bubbles', 'composed']],
+	['SecurityPolicyViolationEvent', { disposition: 'nope' }, []],
+	['AnimationPlaybackEvent', { currentTime: 5, timelineTime: null }, ['currentTime', 'timelineTime']],
+	['AnimationPlaybackEvent', { currentTime: NaN }, ['currentTime']],
+	['TrackEvent', { track: null }, ['track']],
+	['TrackEvent', { track: {} }, []],
+	['InterestEvent', { source: b }, ['source']],
+	['InterestEvent', { source: 1 }, []],
+	['GamepadEvent', {}, []],
+	['GamepadEvent', { gamepad: null }, []],
+	['GamepadEvent', { gamepad: {} }, []],
+	['BlobEvent', {}, []],
+	['BlobEvent', { data: new Blob(['x']), timecode: 4 }, ['data', 'timecode']],
+	['BlobEvent', { data: 1 }, []],
+	['DeviceMotionEvent', { acceleration: { x: 1 }, rotationRate: { alpha: 2 }, interval: 16 }, ['acceleration', 'rotationRate', 'interval', 'accelerationIncludingGravity']],
+	['DeviceOrientationEvent', { alpha: 1, beta: null, absolute: 1 }, ['alpha', 'beta', 'gamma', 'absolute']],
+	['DeviceOrientationEvent', { alpha: NaN }, ['alpha']],
+];
+for (const [n, init, ks] of cases) {
+	const e = t(() => new window[n]('x', init));
+	out.push(`${n} ${JSON.stringify(Object.keys(init))}: ${typeof e === 'string' ? e : vals(e, ks)}`);
+}
+const dm = new DeviceMotionEvent('x', { acceleration: { x: 1 }, rotationRate: { alpha: 2 } });
+out.push(`motion parts: ${dm.acceleration.x} ${dm.acceleration.y} ${dm.rotationRate.alpha} ${dm.rotationRate.beta} ${Object.prototype.toString.call(dm.acceleration)} ${typeof DeviceMotionEventAcceleration} ${typeof DeviceMotionEventRotationRate} ${dm.acceleration === dm.acceleration}`);
+const tl = new TouchEvent('x').touches;
+out.push(`touchlist: ${tl.length} ${tl.item(0)} ${tl[0]} ${typeof tl[Symbol.iterator]} ${tl === new TouchEvent('x').touches}`);
+const touch = t(() => new Touch({ identifier: 3, target: b, clientX: 5, pageY: 7, force: 0.5 }));
+out.push(`touch: ${typeof touch === 'string' ? touch : vals(touch, ['identifier', 'target', 'screenX', 'clientX', 'pageX', 'pageY', 'radiusX', 'rotationAngle', 'force'])}`);
+out.push(`touch no target: ${t(() => new Touch({ identifier: 1 }))}`);
+out.push(`touch no id: ${t(() => new Touch({ target: b }))}`);
+out.push(`touch bad target: ${t(() => new Touch({ identifier: 1, target: {} }))}`);
+out.push(`touch in list: ${t(() => { const te = new TouchEvent('x', { touches: [new Touch({ identifier: 1, target: b })] }); return [te.touches.length, te.touches[0].identifier, te.touches.item(0) === te.touches[0], te.targetTouches.length].join(' '); })}`);
+const ce = document.createEvent('CompositionEvent');
+out.push(`initComposition: ${t(() => { ce.initCompositionEvent('c', true, true, window, 'd'); return vals(ce, ['type', 'bubbles', 'data', 'view']); })} | ${t(() => ce.initCompositionEvent())}`);
+const se = t(() => document.createEvent('StorageEvent'));
+out.push(`initStorage: ${t(() => { se.initStorageEvent('s', true, false, 'k', 'o', 'n', 'u', localStorage); return vals(se, ['type', 'bubbles', 'key', 'oldValue', 'newValue', 'url', 'storageArea']); })} | ${t(() => se.initStorageEvent())}`);
+const te = t(() => document.createEvent('TextEvent'));
+out.push(`initText: ${t(() => { te.initTextEvent('t', true, true, window, 'z'); return vals(te, ['type', 'data', 'view']); })} | ${t(() => te.initTextEvent())}`);
+const bu = t(() => document.createEvent('BeforeUnloadEvent'));
+out.push(`beforeunload: ${t(() => [show(bu.returnValue), (bu.returnValue = 5, show(bu.returnValue)), (bu.returnValue = null, show(bu.returnValue)), bu.defaultPrevented].join(' '))}`);
+const evNames = 'AnimationEvent BeforeUnloadEvent CloseEvent CompositionEvent CustomEvent DeviceMotionEvent DeviceOrientationEvent DragEvent ErrorEvent Event FocusEvent HashChangeEvent KeyboardEvent MessageEvent MouseEvent PageTransitionEvent PopStateEvent StorageEvent TextEvent TrackEvent TransitionEvent UIEvent WebGLContextEvent WheelEvent ClipboardEvent TouchEvent ToggleEvent FormDataEvent PointerEvent InputEvent SubmitEvent ProgressEvent PromiseRejectionEvent SecurityPolicyViolationEvent'.split(' ');
+const extra = ['Events', 'HTMLEvents', 'UIEvents', 'MouseEvents', 'SVGEvents', 'KeyboardEvents', 'MutationEvent', 'MutationEvents', 'SVGZoomEvent', 'SVGZoomEvents', 'TouchEvents', 'TextEvents', 'MessageEvents', 'OrientationEvent', 'WebKitAnimationEvent', 'WebKitTransitionEvent', 'event', 'EVENTS', 'customevent', 'XYZ'];
+const ok = [];
+for (const n of [...evNames, ...extra]) {
+	try { const e = document.createEvent(n); ok.push(`${n}=${Object.prototype.toString.call(e).slice(8, -1)}`); } catch (e) {}
+}
+let msg; try { document.createEvent('XYZ'); } catch (e) { msg = `${e.name}: ${e.message}`; }
+let none; try { document.createEvent(); } catch (e) { none = `${e.name}: ${e.message}`; }
+const ev = document.createEvent('Event');
+const fields = [ev.type, ev.bubbles, ev.isTrusted, typeof ev.timeStamp].join(' ');
+out.push(ok.join(' '), msg, none, fields);
+
+out.push(`UIEvent: ${new UIEvent('u').sourceCapabilities} ${t(() => new UIEvent('u', { sourceCapabilities: {} }))} | ${Object.getOwnPropertyNames(UIEvent.prototype).join(',')}`);
+const ui = new UIEvent('u');
+out.push(`initUIEvent: ${t(() => { ui.initUIEvent('v', true, false, window, 7); return [ui.type, ui.bubbles, ui.cancelable, ui.view === window, ui.detail].join(' '); })} | ${t(() => ui.initUIEvent())} | ${t(() => ui.initUIEvent('w', 0, 0, {}))}`);
+const te2 = document.createEvent('TextEvent');
+te2.initTextEvent('t');
+out.push(`initText default: ${JSON.stringify(te2.data)} ${te2.view} ${te2.bubbles}`);
+out.push(`not dict: ${t(() => new CloseEvent('x', 5))} | ${t(() => new CloseEvent('x', null).code)}`);
+out.push(`proto chain: ${Object.getPrototypeOf(TouchEvent) === UIEvent} ${Object.getPrototypeOf(CompositionEvent.prototype) === UIEvent.prototype} ${new ClipboardEvent('c') instanceof Event} ${Object.prototype.toString.call(new CloseEvent('c'))}`);
+out.push(`getter: ${Object.getOwnPropertyDescriptor(CloseEvent.prototype, 'code').get.name} ${t(() => Object.getOwnPropertyDescriptor(CloseEvent.prototype, 'code').get.call(new Event('x')))}`);
+const bu2 = document.createEvent('BeforeUnloadEvent');
+out.push(`beforeunload proto: ${Object.getOwnPropertyDescriptor(BeforeUnloadEvent.prototype, 'returnValue').set !== undefined} ${bu2 instanceof BeforeUnloadEvent}`);
+window.result = out.join("\n");
+document.body.textContent = window.result;
+</script>

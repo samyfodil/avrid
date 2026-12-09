@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Bidirectional paragraphs, isolates and dir=auto</title>
+<style>
+body { font: 16px sans-serif; margin: 8px; }
+p, div:not([style*=height]) { margin: 3px 0; background: #eee; }
+.n { width: 150px; }
+.c { display: flex; gap: 8px; align-items: flex-start; }
+.c > div { flex: 1; margin: 0; }
+.b { background: #fc8; padding: 0 4px; } .k { background: #8cf; }
+</style>
+<p dir="rtl">abc <span dir="ltr">def ghi</span> jkl</p>
+<p>a <bdi>שלום 123</bdi> b <span style="unicode-bidi: isolate; direction: rtl">xy zw</span> c</p>
+<p dir="auto">שלום abc</p>
+<div style="unicode-bidi: plaintext">שלום world<br>hello עולם<br>!! עולם</div>
+<p>a &#x202B;אב cd&#x202C; ef &middot; a &#x202E;abc def&#x202C; gh &middot; ab &#x2068;שלום cd&#x2069; ef &middot; a &#x202E;[x] (y)&#x202C; z</p>
+<p dir="rtl">אב &#x202A;cd אב&#x202C; ef &middot; אב &#x2066;cd ef&#x2069; גד &middot; x &#x202B;a &#x202A;b c&#x202C; d&#x202C; y</p>
+<p dir="auto">123 abc שלום</p>
+<p dir="auto"><bdi>שלום</bdi> abc</p>
+<p dir="auto">!? <span dir="rtl">abc</span> אבג def</p>
+<p>x <span dir="auto">שלום abc</span> y &middot; <span dir="auto">abc שלום</span>, y</p>
+<p dir="rtl">x <span dir="auto">abc שלום</span>, y</p>
+<p dir="auto" style="text-align: end">abc שלום</p>
+<p>a <span dir="rtl" class="b">one <b dir="ltr" class="k">two אב</b> three</span> b &middot; abc &#x202E;de<span dir="ltr">fg hi</span>jk&#x202C; lm</p>
+<p dir="rtl"><span style="display: inline-block; width: 30px; height: 10px; background: #c33"></span> אבג <span style="display: inline-block; width: 20px; height: 10px; background: #33c"></span> abc</p>
+<ul dir="auto"><li>שלום one<li>two</ul>
+<div class="c">
+<div>
+<p dir="rtl">אבג (abc def ghi jkl mno) דהו</p>
+<p>abc (אבג דהו זחט יכל מנס) xyz</p>
+<p>x &#x202B;one two three four five six&#x202C; y</p>
+</div>
+<div>
+<p>a <span dir="rtl">one two<br>three four</span> b</p>
+<p dir="rtl">a <span dir="ltr">אב גד<br>הו זח</span> b</p>
+<p dir="rtl">שלום 12 34 56 78 90 12 34 56 abc</p>
+</div>
+<div>
+<div style="unicode-bidi: plaintext">abc def ghi אבג דהו זחט יכל מנס עפצ</div>
+<div style="unicode-bidi: plaintext; background: #ddd">אבג דהו abc def ghi jkl mno pqr stu</div>
+<p>abc &#x2068;אבג דהו זחט יכל מנס&#x2069; def</p>
+</div>
+<div>
+<p dir="rtl" style="unicode-bidi: bidi-override">abc def<br>ghi</p>
+<p dir="auto"><b>!!</b> <i>שלום</i> x</p>
+<p>العربية <bdi>123 abc</bdi> نص</p>
+</div>
+</div>

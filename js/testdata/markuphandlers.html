@@ -1,0 +1,10 @@
+<!doctype html><div id=d></div><script>
+const out = [];
+d.innerHTML = '<button onclick="out.push(\'clicked\')">x</button>';
+d.firstChild.click();
+const t = document.createElement('div'); t.innerHTML = '<button onclick="out.push(\'detached clicked\')">x</button>'; t.firstChild.click();
+const p = new DOMParser().parseFromString('<button onclick="out.push(\'parsed clicked\')">x</button>', 'text/html').body.firstChild; p.click();
+const i = document.implementation.createHTMLDocument(''); i.body.innerHTML = '<button onclick="out.push(\'inert clicked\')">x</button>'; i.body.firstChild.click();
+d.insertAdjacentHTML('beforeend', '<button onclick="out.push(\'adjacent clicked\')">y</button>'); d.lastChild.click();
+console.log(out.join(","));
+</script>

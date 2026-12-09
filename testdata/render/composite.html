@@ -1,0 +1,20 @@
+<!doctype html>
+<title>Composited opacity</title>
+<style>
+body { margin: 8px; font: 14px sans-serif; background: #fff }
+.row { position: relative; height: 34px; margin-bottom: 4px }
+.bg { background: #4a7; padding: 3px 0 }
+.z { display: inline-block; width: 120px; height: 24px; margin-right: 6px; vertical-align: top;
+  background: linear-gradient(90deg, #f00, #0f0, #00f, #000, #fff) }
+.t { display: inline-block; width: 120px; height: 24px; margin-right: 6px; vertical-align: top; color: #fff;
+  background: linear-gradient(#c33, #36c); border-radius: 7px; padding: 2px 4px; box-sizing: border-box }
+.w { will-change: opacity } .x { will-change: transform } .s { background: teal }
+.a { animation: h 10s linear -3s paused } .d { animation: h 1s linear 60s } .f { animation: h 1s linear -5s forwards }
+@keyframes h { from { opacity: .2 } to { opacity: .9 } }
+.o5 { opacity: .5 } .o3 { opacity: .3 } .o77 { opacity: .77 } .o1 { opacity: .1 } .o93 { opacity: .93 }
+</style>
+<div class=row><div class="z o5"></div><div class="z w o5"></div><div class="z x o5"></div><div class="z w"></div></div>
+<div class="row bg"><div class="z o3"></div><div class="z w o3"></div><div class="z w o77"></div><div class="z w o1"></div></div>
+<div class=row><div class="z a"></div><div class="z d o93"></div><div class="z f"></div><div class="z w o93"></div></div>
+<div class="row bg"><div class="t o5">text</div><div class="t w o5">text</div><div class="t a">text</div><div class="t w o77">text <b>bold</b></div></div>
+<div class=row><div class="z s w o3"></div><div class="z s a"></div><div class="t w o5" style="position:absolute;left:300px;top:6px">over</div></div>

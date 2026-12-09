@@ -1,0 +1,148 @@
+-- interfaces
+FileSystemHandle function kind,name,isSameEntry,queryPermission,remove,requestPermission,constructor | Object
+FileSystemFileHandle function createWritable,getFile,move,constructor | FileSystemHandle
+FileSystemDirectoryHandle function getDirectoryHandle,getFileHandle,removeEntry,resolve,entries,keys,values,constructor | FileSystemHandle
+FileSystemWritableFileStream function seek,truncate,write,mode,constructor | WritableStream
+FileSystemSyncAccessHandle undefined 
+symbols Symbol(Symbol.toStringTag),Symbol(Symbol.asyncIterator) true
+new threw TypeError: Failed to construct 'FileSystemHandle': Illegal constructor
+new file threw TypeError: Failed to construct 'FileSystemFileHandle': Illegal constructor
+root [object FileSystemDirectoryHandle] directory "" true false
+same root true
+lengths 1 1 1 1 1 0 1 0
+-- names
+name "" threw TypeError: Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': Name is not allowed.
+name "." threw TypeError: Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': Name is not allowed.
+name ".." threw TypeError: Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': Name is not allowed.
+name "a/b" threw TypeError: Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': Name is not allowed.
+name "a\\b" threw TypeError: Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': Name is not allowed.
+name " "  
+name "é" é
+name "CON" CON
+name "a." a.
+no args threw TypeError: Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': 1 argument required, but only 0 present.
+bad options threw TypeError: Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': The provided value is not of type 'FileSystemGetFileOptions'.
+missing threw NotFoundError: A requested file or directory could not be found at the time an operation was processed.
+missing dir threw NotFoundError: A requested file or directory could not be found at the time an operation was processed.
+removeEntry bad name threw TypeError: Failed to execute 'removeEntry' on 'FileSystemDirectoryHandle': Name is not allowed.
+list é,a.,CON, 
+-- types
+x.txt=text/plain x.TXT=text/plain x.html=text/html x.json=application/json x.js=text/javascript x.mjs=text/javascript x.png=image/png x.jpg=image/jpeg x.svg=image/svg+xml x.wasm=application/wasm x.bin=application/octet-stream x.md= x.csv=text/csv x.xml=text/xml x.pdf=application/pdf x.zip=application/zip x.mp4=video/mp4 x.webm=video/webm x.mp3=audio/mpeg x.opus=audio/ogg x.ico=image/x-icon x.gz=application/gzip x.tgz=application/gzip x.xhtml=application/xhtml+xml x.mhtml=multipart/related x.m4a=audio/x-m4a x.tif=image/tiff x.ogv=video/ogg x.mpe=video/mpeg x.eml=message/rfc822 x.sh=text/x-sh x.docx=application/vnd.openxmlformats-officedocument.wordprocessingml.document x.woff=application/font-woff x.woff2= x.ts= x.sqlite3= noext= .hidden= a.b.txt=text/plain trailing.=
+-- files
+file [object FileSystemFileHandle] file f.txt
+getFile [object File] f.txt 0 text/plain number true true ""
+as dir threw TypeMismatchError: The path supplied exists, but was not an entry of requested type.
+as dir create threw TypeMismatchError: The path supplied exists, but was not an entry of requested type.
+writable [object FileSystemWritableFileStream] true false siloed
+before close ""
+after close "hello world"
+write after close threw TypeError: Cannot write to a CLOSED writable stream
+keep "Hello Wor"
+gap "Hello Wor\u0000\u0000\u0000Z\u0000"
+abort "Hello Wor\u0000\u0000\u0000Z\u0000"
+write no data threw SyntaxError: Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. write requires a data argument
+seek no position threw SyntaxError: Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. seek requires a position argument
+truncate no size threw SyntaxError: Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. truncate requires a size argument
+bad type threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': Failed to read the 'type' property from 'WriteParams': The provided value 'nope' is not a valid enum value of type WriteCommandType.
+no type threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': Failed to read the 'type' property from 'WriteParams': Required member is undefined.
+null data threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. write requires a non-null data
+seek past ""
+write position past "\u0000\u0000\u0000\u0000\u0000q"
+number "7"
+object threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': Failed to read the 'type' property from 'WriteParams': Required member is undefined.
+undefined threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': The provided value is not of type 'WriteParams'.
+null threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': The provided value is not of type 'WriteParams'.
+array threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': Failed to read the 'type' property from 'WriteParams': Required member is undefined.
+dataview "\u0000\u0000"
+arraybuffer "\u0000\u0000\u0000"
+string "é"
+errored rejects again SyntaxError: Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. seek requires a position argument
+seek no arg threw TypeError: Failed to execute 'seek' on 'FileSystemWritableFileStream': 1 argument required, but only 0 present.
+truncate no arg threw TypeError: Failed to execute 'truncate' on 'FileSystemWritableFileStream': 1 argument required, but only 0 present.
+write no arg threw TypeError: Failed to execute 'write' on 'FileSystemWritableFileStream': 1 argument required, but only 0 present.
+writer "via writer"
+-- locks
+two siloed "B"
+exclusive then siloed threw NoModificationAllowedError: Failed to execute 'createWritable' on 'FileSystemFileHandle': An attempt was made to modify an object where modifications are not allowed.
+siloed then exclusive threw NoModificationAllowedError: Failed to execute 'createWritable' on 'FileSystemFileHandle': An attempt was made to modify an object where modifications are not allowed.
+bad mode threw TypeError: Failed to execute 'createWritable' on 'FileSystemFileHandle': Failed to read the 'mode' property from 'FileSystemCreateWritableOptions': The provided value 'x' is not a valid enum value of type FileSystemWritableFileStreamMode.
+remove locked NoModificationAllowedError: Failed to execute 'remove' on 'FileSystemHandle': An attempt was made to modify an object where modifications are not allowed. | NoModificationAllowedError: Failed to execute 'removeEntry' on 'FileSystemDirectoryHandle': An attempt was made to modify an object where modifications are not allowed.
+move locked threw NoModificationAllowedError: Failed to execute 'move' on 'FileSystemFileHandle': Failed to move g. A FileSystemHandle cannot be moved while it is locked.
+errored releases released
+abort releases released
+-- dirs
+list d z,m/,a
+keys z,m,a values z:file,m:directory,a:file
+list root g,f.txt,d/
+iterator [object FileSystemDirectoryHandle AsyncIterator] function true next undefined
+done twice [{"done":true}]
+resolve ["d","a"] [] null ["d","m","q"]
+resolve bad threw TypeError: Failed to execute 'resolve' on 'FileSystemDirectoryHandle': parameter 1 is not of type 'FileSystemHandle'.
+same true true false false
+same bad threw TypeError: Failed to execute 'isSameEntry' on 'FileSystemHandle': parameter 1 is not of type 'FileSystemHandle'.
+mutate during iteration g,f.txt,d
+remove nonempty threw InvalidModificationError: The object can not be modified in this way.
+remove missing threw NotFoundError: A requested file or directory could not be found at the time an operation was processed.
+dir remove() InvalidModificationError: The object can not be modified in this way.
+remove recursive undefined
+stale handle threw NotFoundError: A requested file or directory could not be found at the time an operation was processed.
+stale getFile threw NotFoundError: A requested file or directory could not be found at the time an operation was processed.
+stale list threw NotFoundError: A requested file or directory could not be found at the time an operation was processed.
+list root after g,f.txt
+-- move
+move to dir mf md/mf md/,g,f.txt | mf
+old handle mf NotFoundError
+same after move false
+move rename g2 md/g2 g2
+move dir+name back back md/,g,f.txt,back "data"
+move bad name threw TypeError: Failed to execute 'move' on 'FileSystemFileHandle'
+move empty name threw TypeError: Failed to execute 'move' on 'FileSystemFileHandle'
+move no args threw TypeError: Failed to execute 'move' on 'FileSystemFileHandle': 1 argument required, but only 0 present.
+move number 5
+move over existing exists md/,g,f.txt,exists "data"
+move onto dir threw InvalidModificationError: The object can not be modified in this way.
+dir move undefined
+file remove() md/,g,f.txt,exists
+file remove missing NotFoundError: A requested file or directory could not be found at the time an operation was processed.
+-- permissions
+queryPermission granted
+queryPermission rw granted
+queryPermission bad threw TypeError: Failed to execute 'queryPermission' on 'FileSystemHandle': Failed to read the 'mode' property from 'FileSystemHandlePermissionDescriptor': The provided value 'x' is not a valid enum value of type FileSystemPermissionMode.
+requestPermission granted
+-- worker
+function close,flush,getSize,read,truncate,write,mode,constructor createWritable,getFile,move,constructor,createSyncAccessHandle
+[object FileSystemSyncAccessHandle] readwrite 11 1 1
+read 4 ello
+read cursor 4  wor
+read past 0
+write 3 23
+write cursor 1 24
+writable while sync NoModificationAllowedError Failed to execute 'createWritable' on 'FileSystemFileHandle': An attempt was made to modify an object where modifications are not allowed.
+second sync NoModificationAllowedError Failed to execute 'createSyncAccessHandle' on 'FileSystemFileHandle': Access Handles cannot be created if there is another open Access Handle or Writable stream associated with the same file.
+getFile while sync "hello world\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000xyzQ"
+read no args TypeError Failed to execute 'read' on 'FileSystemSyncAccessHandle': 1 argument required, but only 0 present.
+read bad TypeError Failed to execute 'read' on 'FileSystemSyncAccessHandle': The provided value is not of type '([AllowShared] ArrayBuffer or [AllowShared] ArrayBufferView)'.
+write neg TypeError Failed to execute 'write' on 'FileSystemSyncAccessHandle': Failed to read the 'at' property from 'FileSystemReadWriteOptions': Value is outside the 'unsigned long long' value range.
+read far TypeError Failed to execute 'read' on 'FileSystemSyncAccessHandle': Failed to read the 'at' property from 'FileSystemReadWriteOptions': Value is outside the 'unsigned long long' value range.
+write far QuotaExceededError Failed to execute 'write' on 'FileSystemSyncAccessHandle': No space available for this operation
+truncate neg TypeError Failed to execute 'truncate' on 'FileSystemSyncAccessHandle': Value is outside the 'unsigned long long' value range.
+truncate none TypeError Failed to execute 'truncate' on 'FileSystemSyncAccessHandle': 1 argument required, but only 0 present.
+truncate  3
+flush 
+close  
+closed getSize InvalidStateError Failed to execute 'getSize' on 'FileSystemSyncAccessHandle': The file was already closed
+closed read InvalidStateError Failed to execute 'read' on 'FileSystemSyncAccessHandle': The access handle was already closed
+closed write InvalidStateError Failed to execute 'write' on 'FileSystemSyncAccessHandle': The access handle was already closed
+closed truncate InvalidStateError Failed to execute 'truncate' on 'FileSystemSyncAccessHandle': The file was already closed
+closed flush InvalidStateError Failed to execute 'flush' on 'FileSystemSyncAccessHandle': The file was already closed
+after "hel"
+mode read-only
+read-only write NoModificationAllowedError Failed to execute 'write' on 'FileSystemSyncAccessHandle': Cannot write to access handle in 'read-only' mode
+read-only truncate NoModificationAllowedError Failed to execute 'truncate' on 'FileSystemSyncAccessHandle': Cannot write to access handle in 'read-only' mode
+read-only flush NoModificationAllowedError Failed to execute 'flush' on 'FileSystemSyncAccessHandle': Cannot write to access handle in 'read-only' mode
+second read-only ok
+readwrite NoModificationAllowedError
+unsafe NoModificationAllowedError
+readwrite-unsafe unsafe twice ok
+bad mode TypeError Failed to execute 'createSyncAccessHandle' on 'FileSystemFileHandle': Failed to read the 'mode' property from 'FileSystemCreateSyncAccessHandleOptions': The provided value 'bad' is not a valid enum value of type FileSystemSyncAccessHandleMode.
+final md/,g,f.txt,exists

@@ -1,0 +1,26 @@
+# Build output, test binaries and profiles
+/avrid
+/avrid-render
+/out/
+*.test
+*.prof
+*.pprof
+
+# Images written by the tools and tests; the tracked ones are under a testdata directory
+*.png
+!**/testdata/**/*.png
+!/layout/broken_image.png
+!**/testdata/**/*.test
+
+# Scratch: probes, experiment pages and their modules, never committed
+zz_*
+zz*.mod
+zz*.sum
+
+# Machine-specific agent notes and tool state; AGENTS.md is the tracked guide
+CLAUDE.md
+CLAUDE.local.md
+docs/local-*
+.claude/
+.context/
+.gstack/

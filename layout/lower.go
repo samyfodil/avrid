@@ -1,0 +1,1010 @@
+package layout
+
+import (
+	"cmp"
+	"math"
+	"slices"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/font"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/scan"
+)
+
+// maxLowered is the largest mask a rectangle drawn under a transform
+// takes, in pixels.
+const maxLowered = 1 << 22
+
+// lowerDef is a transformed group inside another whose lowering waits for
+// the outer one's, so that its commands go straight to the canvas under
+// both matrices: its record, its matrix and its runs, defRuns[Lo:Hi].
+type lowerDef struct {
+	ri     uint32
+	m      [6]float32
+	Lo, Hi uint32
+}
+
+// lowerDefs are the groups waiting in a group, and their runs.
+type lowerDefs struct {
+	defs []lowerDef
+	runs []Run
+}
+
+// of is the matrix command i goes under in a group lowered under m: m,
+// or m after the matrix of the waiting group that holds it.
+func (d *lowerDefs) of(i uint32, m [6]float32) ([6]float32, int) {
+	for k := range d.defs {
+		for _, r := range d.runs[d.defs[k].Lo:d.defs[k].Hi] {
+			if r.Lo <= i && i < r.Hi {
+				return mat6(m, d.defs[k].m), k
+			}
+		}
+	}
+	return m, -1
+}
+
+// lowerXform draws the transformed group whose commands are runs, but for
+// its own record src[ri], straight onto the canvas under m, as Chrome
+// paints a transformed box's content: each run of rectangles of a color
+// filled as one antialiased path, and each glyph drawn from its outline
+// under the transform. The commands of the groups waiting in it, defs, go
+// under their matrices too. The commands keep their places, now in device space
+// and clipped by clip. It reports false, changing nothing, when the group
+// holds anything else.
+func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip uint32, clips []Clip, defs lowerDefs, frame *pagemem.Arena) bool {
+	if !e.canLower(src, runs, ri, m, clips, defs) {
+		return false
+	}
+	pens := e.pens.Slice()
+	var group *Cmd
+	gdef := -1
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &src[i]
+			if i == ri || !c.Draws() {
+				continue
+			}
+			mm, d := defs.of(i, m)
+			switch c.Kind {
+			case CmdLayer, CmdLayerEnd:
+				group = e.lowerRects(group, frame)
+				e.lowerLayer(c, &mm, frame)
+			case CmdShape:
+				group = e.lowerRects(group, frame)
+				e.lowerShape(c, &mm, frame)
+			case CmdShadow:
+				group = e.lowerRects(group, frame)
+				e.lowerShadow(c, &mm, mapScale(&mm), frame)
+			case CmdMask, CmdMaskTwo, CmdMaskPipe:
+				if c.Kind == CmdMaskTwo {
+					// Moved, its pixels are no longer those Skia blitted.
+					c.Kind = CmdMask
+				}
+				group = e.lowerRects(group, frame)
+				if quarterTurn(&mm) {
+					e.turnMask(c, &mm, frame)
+				} else if moveOnly(&mm) {
+					e.moveMask(c, &mm, frame)
+				} else if q := e.sideQuadOf(c); q != nil {
+					e.lowerSide(c, q, &mm, frame)
+				} else {
+					e.moveMask(c, &mm, frame)
+				}
+			case CmdImage:
+				group = e.lowerRects(group, frame)
+				if quarterTurn(&mm) {
+					e.turnImage(c, &mm, frame)
+				} else {
+					c.X += int32(mm[4])
+					c.Y += int32(mm[5])
+				}
+			case CmdRect:
+				// Opaque rectangles of a color are filled together, so that
+				// those that meet leave no seam.
+				if group != nil && (group.Color != c.Color || c.Color>>24 != 0xff || gdef != d) {
+					group = e.lowerRects(group, frame)
+				}
+				e.lowerQuad(&mm, c.X, c.Y, c.X+c.W, c.Y+c.H, group == nil)
+				if group == nil {
+					group, gdef = c, d
+				} else {
+					c.W, c.H = 0, 0
+				}
+			default:
+				group = e.lowerRects(group, frame)
+				e.lowerGlyph(c, penOf(pens, i), &mm)
+			}
+			if clip != keepClip {
+				c.Clip = clip
+			}
+		}
+	}
+	e.lowerRects(group, frame)
+	return true
+}
+
+// keepClip, passed to lowerXform as the clip, leaves the commands' own.
+const keepClip = ^uint32(0)
+
+// canLower reports whether lowerXform can lower the group.
+func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips []Clip, defs lowerDefs) bool {
+	pens := e.pens.Slice()
+	// A clip rectangle around the rounded rectangle that clips a layer
+	// the command is in clips nothing more, and goes.
+	var rounded [16]*LayerMask
+	depth := 0
+	inRounded := func(k uint32) bool {
+		if k == 0 || int(k) > len(clips) {
+			return k == 0
+		}
+		r := &clips[k-1]
+		for d := depth - 1; d >= 0; d-- {
+			if lm := rounded[d]; lm != nil {
+				return float32(r.X0) <= lm.Box[0] && float32(r.Y0) <= lm.Box[1] && float32(r.X1) >= lm.Box[2] && float32(r.Y1) >= lm.Box[3]
+			}
+		}
+		return false
+	}
+	fits := func(m *[6]float32, c *Cmd, side, area int64) bool {
+		x0, y0, x1, y1 := lowerBounds(m, c)
+		return x1-x0 < side && y1-y0 < side && (x1-x0)*(y1-y0) <= area && x0 > -1<<24 && y0 > -1<<24 && x1 < 1<<24 && y1 < 1<<24
+	}
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &src[i]
+			mm, _ := defs.of(i, m)
+			switch {
+			case i == ri:
+			case c.Kind == CmdXform:
+				return false
+			case !c.Draws():
+			case !inRounded(c.Clip):
+				return false
+			case c.Kind == CmdShape || c.Kind == CmdShadow:
+				if c.Kind == CmdShape {
+					if sh := (*Shape)(e.mem.Ptr(c.Mask)); sh.Sides != 0 && !moveOnly(&mm) || sh.Fill != 0 && !(moveOnly(&mm) && e.movableFill(c, sh)) {
+						return false
+					}
+				} else if (*BoxShadow)(e.mem.Ptr(c.Mask)).Inset != 0 {
+					return false
+				}
+				if !fits(&mm, c, 1<<14, maxLowered/4) {
+					return false
+				}
+			case c.Kind == CmdLayer || c.Kind == CmdLayerEnd:
+				if !fits(&mm, c, 1<<15, maxLowered) {
+					return false
+				}
+				if c.Kind == CmdLayerEnd {
+					depth = max(depth-1, 0)
+					break
+				}
+				if depth == len(rounded) {
+					return false
+				}
+				rounded[depth] = nil
+				if c.Mask != 0 {
+					rounded[depth] = (*LayerMask)(e.mem.Ptr(c.Mask))
+				}
+				depth++
+			case c.Kind == CmdRect:
+				if !fits(&mm, c, 1<<15, maxLowered) {
+					return false
+				}
+			case c.Kind == CmdMask || c.Kind == CmdMaskTwo || c.Kind == CmdMaskPipe:
+				if !quarterTurn(&mm) && !((moveOnly(&mm) || c.Kind == CmdMask && invertible(mm) && e.sideQuadOf(c) != nil) && fits(&mm, c, 1<<14, maxLowered/4)) {
+					return false
+				}
+			case c.Kind == CmdImage:
+				if !pixelMove(&mm) && !quarterTurn(&mm) {
+					return false
+				}
+			case c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD:
+				p := penOf(pens, i)
+				if p == nil || p.blur != 0 || p.lowered || mul(p.size, mapScale(&mm)) > maxMaskText {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// penOf is the pen of glyph command i, if pens has it.
+func penOf(pens []glyphPen, i uint32) *glyphPen {
+	k, ok := slices.BinarySearchFunc(pens, i, func(p glyphPen, c uint32) int { return cmp.Compare(p.cmd, c) })
+	if !ok {
+		return nil
+	}
+	return &pens[k]
+}
+
+// mapScale is how much m scales lengths, the root of how much it scales
+// areas.
+func mapScale(m *[6]float32) float32 {
+	return float32(math.Sqrt(math.Abs(float64(mul(m[0], m[3]) - mul(m[1], m[2])))))
+}
+
+// mat6 is the map that applies b, then a.
+func mat6(a, b [6]float32) [6]float32 {
+	return [6]float32{
+		mul(a[0], b[0]) + mul(a[2], b[1]), mul(a[1], b[0]) + mul(a[3], b[1]),
+		mul(a[0], b[2]) + mul(a[2], b[3]), mul(a[1], b[2]) + mul(a[3], b[3]),
+		mul(a[0], b[4]) + mul(a[2], b[5]) + a[4], mul(a[1], b[4]) + mul(a[3], b[5]) + a[5],
+	}
+}
+
+// lowerLayer moves layer command c under m: its bounds to the pixels they
+// cover, and its rounded clip, if any, drawn as the coverage Skia clips
+// with.
+func (e *engine) lowerLayer(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
+	ox, oy := c.X, c.Y
+	x0, y0, x1, y1 := lowerBounds(m, c)
+	c.X, c.Y, c.W, c.H = int32(x0), int32(y0), int32(x1-x0), int32(y1-y0)
+	if c.Mask == 0 {
+		return
+	}
+	if c.Kind == CmdLayerEnd && c.Color&LayerSaved != 0 {
+		for k, r := range LayerOpRects(e.mem, c.Mask) {
+			op := Cmd{X: ox + r[0], Y: oy + r[1], W: r[2] - r[0], H: r[3] - r[1]}
+			bx0, by0, bx1, by1 := lowerBounds(m, &op)
+			LayerOpRects(e.mem, c.Mask)[k] = [4]int32{int32(bx0) - c.X, int32(by0) - c.Y, int32(bx1) - c.X, int32(by1) - c.Y}
+		}
+		return
+	}
+	lm := (*LayerMask)(e.mem.Ptr(c.Mask))
+	if lm.Shape != 0 {
+		e.lowerClipShape(lm, m, frame)
+		return
+	}
+	if lm.Cov != 0 {
+		return
+	}
+	p := &e.rast().path
+	p.Reset()
+	rrectPath(p, lm.Box[0], lm.Box[1], lm.Box[2], lm.Box[3], &lm.R)
+	p.Transform(*m)
+	fx0, fy0 := float32(math.Inf(1)), float32(math.Inf(1))
+	fx1, fy1 := float32(math.Inf(-1)), float32(math.Inf(-1))
+	for _, q := range p.Points {
+		fx0, fy0, fx1, fy1 = min(fx0, q.X), min(fy0, q.Y), max(fx1, q.X), max(fy1, q.Y)
+	}
+	mx0, my0 := int32(math.Floor(float64(fx0))), int32(math.Floor(float64(fy0)))
+	w, h := int32(math.Ceil(float64(fx1)))-mx0, int32(math.Ceil(float64(fy1)))-my0
+	if w <= 0 || h <= 0 || int64(w)*int64(h) > maxLowered {
+		lm.CovRect = [4]int32{}
+		lm.Cov = frame.Alloc(1, 16)
+		return
+	}
+	lm.Cov = frame.Alloc(uint32(w*h), 16)
+	e.fillDevice(p, scan.NonZero, e.mem.Slice(lm.Cov, uint32(w*h)), w, h, mx0, my0)
+	lm.CovRect = [4]int32{mx0, my0, mx0 + w, my0 + h}
+}
+
+// lowerShape turns shape command c, a rounded rectangle or the ring
+// between two in one color, into the mask Skia fills its path with under
+// m.
+func (e *engine) lowerShape(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
+	sh := (*Shape)(e.mem.Ptr(c.Mask))
+	x0, y0, x1, y1 := float32(c.X), float32(c.Y), float32(c.X+c.W), float32(c.Y+c.H)
+	p := &e.rast().path
+	p.Reset()
+	rrectPath(p, x0, y0, x1, y1, &sh.R)
+	rule := scan.NonZero
+	if sh.Hole != 0 {
+		rrectPath(p, x0+float32(sh.In[3]), y0+float32(sh.In[0]), x1-float32(sh.In[1]), y1-float32(sh.In[2]), &sh.HR)
+		rule = scan.EvenOdd
+	}
+	p.Transform(*m)
+	mask, mx, my, w, h := e.lowerFill(rule, sh.Fill == 0, frame)
+	if sh.Sides != 0 && mask != 0 {
+		// Only moved, the pixels nearest the sides kept are found as
+		// where the shape lands.
+		dx, dy := m[4], m[5]
+		dst := e.mem.Slice(mask, uint32(w*h))
+		for y := range h {
+			for x := range w {
+				if k := y*w + x; dst[k] != 0 && !sh.Nearest(x0+dx, y0+dy, x1+dx, y1+dy, float32(mx+x)+0.5, float32(my+y)+0.5) {
+					dst[k] = 0
+				}
+			}
+		}
+	}
+	if sh.Fill != 0 && mask != 0 {
+		// Only moved, the gradient moves with it: its tile's origin by
+		// whole pixels, and the gradient by the fraction left.
+		tx, ty := float32(math.Floor(float64(m[4]))), float32(math.Floor(float64(m[5])))
+		gr := frame.AllocUninit(uint32(unsafe.Sizeof(Gradient{})), 4)
+		g := (*Gradient)(e.mem.Ptr(gr))
+		*g = *(*Gradient)(e.mem.Ptr(sh.Fill))
+		g.Off = [2]float32{m[4] - tx, m[5] - ty}
+		mf := frame.Alloc(uint32(unsafe.Sizeof(MaskFill{})), 4)
+		*(*MaskFill)(e.mem.Ptr(mf)) = MaskFill{Cov: mask, Grad: gr,
+			Org: [2]int32{c.X + sh.Tile[0] + int32(tx) - mx, c.Y + sh.Tile[1] + int32(ty) - my}}
+		c.Kind, c.X, c.Y, c.W, c.H, c.Mask, c.Color = CmdMaskFill, mx, my, w, h, mf, 0
+		return
+	}
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMaskTwo, mx, my, w, h, mask
+}
+
+// invertible reports whether m maps the plane onto itself.
+func invertible(m [6]float32) bool {
+	_, ok := invert6(m)
+	return ok
+}
+
+// lowerSide fills mitered border side c, whose mask was filled from q,
+// under m, as Blink fills its polygon.
+func (e *engine) lowerSide(c *Cmd, q *sidePoly, m *[6]float32, frame *pagemem.Arena) {
+	p := &e.rast().path
+	p.Reset()
+	for k, v := range q.q {
+		x, y := float32(c.X+v[0]), float32(c.Y+v[1])
+		if k == 0 {
+			p.MoveTo(x, y)
+		} else {
+			p.LineTo(x, y)
+		}
+	}
+	p.Close()
+	p.Transform(*m)
+	mask, mx, my, w, h := e.lowerFill(scan.NonZero, true, frame)
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMaskTwo, mx, my, w, h, mask
+}
+
+// movableFill reports whether lowerShape can move shape command c's fill,
+// sh's: a gradient Skia maps, drawn once over all the shape.
+func (e *engine) movableFill(c *Cmd, sh *Shape) bool {
+	if sh.FillImage != 0 || sh.Repeated != 0 || sh.Lim[0] > 0 || sh.Lim[1] > 0 || sh.Lim[2] < c.W || sh.Lim[3] < c.H {
+		return false
+	}
+	return (*Gradient)(e.mem.Ptr(sh.Fill)).Skia != 0
+}
+
+// pixelMove reports whether m only moves, by whole pixels.
+func pixelMove(m *[6]float32) bool {
+	return m[0] == 1 && m[1] == 0 && m[2] == 0 && m[3] == 1 && m[4] == float32(math.Round(float64(m[4]))) && m[5] == float32(math.Round(float64(m[5])))
+}
+
+// moveOnly reports whether m only moves.
+func moveOnly(m *[6]float32) bool {
+	return m[0] == 1 && m[1] == 0 && m[2] == 0 && m[3] == 1
+}
+
+// moveMask moves mask command c by m, which only moves. A
+// fraction of a pixel fills its kept path again where it lands, as Chrome
+// draws it there, or else resamples its coverage as Skia's bilinear filter
+// resamples the layer it would be drawn in.
+func (e *engine) moveMask(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
+	tx, ty := float32(c.X)+m[4], float32(c.Y)+m[5]
+	x0, y0 := int32(math.Floor(float64(tx))), int32(math.Floor(float64(ty)))
+	fx, fy := tx-float32(x0), ty-float32(y0)
+	if fx == 0 && fy == 0 || c.W <= 0 || c.H <= 0 {
+		c.X, c.Y = x0, y0
+		return
+	}
+	w, h := c.W, c.H
+	if fx != 0 {
+		w++
+	}
+	if fy != 0 {
+		h++
+	}
+	ref := frame.Alloc(uint32(w*h), 16)
+	dst := e.mem.Slice(ref, uint32(w*h))
+	if r := e.refillOf(c); r != nil && r.plain && r.region == 0 && r.w == c.W && r.h == c.H {
+		dx, dy := c.X-r.x, c.Y-r.y
+		cl := r.clip
+		if cl[0]+dx <= x0-1 && cl[1]+dy <= y0-1 && cl[2]+dx >= x0+w+1 && cl[3]+dy >= y0+h+1 {
+			p, rule := e.refillPath(r)
+			const far = 1 << 30
+			if r.hair {
+				p.ScaleTranslate(1, 1, tx-float32(r.x)-float32(x0), ty-float32(r.y)-float32(y0))
+				rs := e.rast()
+				n := int(w * h)
+				if cap(rs.over) < n {
+					rs.over = make([]byte, n)
+				}
+				again := rs.over[:n]
+				clear(again)
+				out := dst
+				if c.Mask == r.over {
+					out = e.mem.Slice(frame.Alloc(uint32(n), 16), uint32(n))
+				}
+				rs.fill.HairTiles(p, scan.Cap(r.cap), r.alpha, out, again, int(w), int(h), int(w), int(x0), int(y0), -far, -far, far, far)
+				if c.Mask == r.over {
+					copy(dst, again)
+				}
+			} else {
+				p.ScaleTranslate(1, 1, tx-float32(r.x), ty-float32(r.y))
+				e.fillClipped(p, rule, dst, w, h, x0, y0, [4]int32{-far, -far, far, far})
+			}
+			c.X, c.Y, c.W, c.H, c.Mask = x0, y0, w, h, ref
+			return
+		}
+	}
+	src := e.mem.Slice(c.Mask, uint32(c.W*c.H))
+	// The sample at a pixel's center falls fx and fy past the source's:
+	// the pixel before takes weight fx, Skia's low precision weights in
+	// 256ths, the last tap the rest.
+	w00 := uint32(mul(fx, fy) * 256)
+	w10 := uint32(mul(1-fx, fy) * 256)
+	w01 := uint32(mul(fx, 1-fy) * 256)
+	w11 := 256 - w00 - w10 - w01
+	rs := e.rast()
+	if int32(len(rs.zero)) < c.W {
+		rs.zero = make([]byte, c.W)
+	}
+	resample(dst, src, rs.zero[:c.W], c.W, c.H, w, h, w00, w10, w01, w11)
+	c.X, c.Y, c.W, c.H, c.Mask = x0, y0, w, h, ref
+}
+
+// resample fills dst, w by h, with the sw by sh mask src moved right and
+// down by the fractions that give the taps' weights, w00 to the pixel above
+// and before, w11 to the pixel itself; w is sw or sw+1 and h is sh or sh+1.
+// zero is sw zeros, the rows above and below src.
+func resample(dst, src, zero []byte, sw, sh, w, h int32, w00, w10, w01, w11 uint32) {
+	row := func(y int32) []byte {
+		if y < 0 || y >= sh {
+			return zero
+		}
+		return src[y*sw:][:sw]
+	}
+	n := int(sw)
+	for y := range h {
+		a, b := row(y - 1)[:n], row(y)[:n]
+		d := dst[y*w:][:w]
+		d[0] = uint8((uint32(a[0])*w10 + uint32(b[0])*w11 + 128) >> 8)
+		dm := d[1:n]
+		a0, a1 := a[:n-1], a[1:n]
+		b0, b1 := b[:n-1], b[1:n]
+		for x := range dm {
+			v := uint32(a0[x])*w00 + uint32(a1[x])*w10 + uint32(b0[x])*w01 + uint32(b1[x])*w11
+			dm[x] = uint8((v + 128) >> 8)
+		}
+		if w > sw {
+			d[n] = uint8((uint32(a[n-1])*w00 + uint32(b[n-1])*w01 + 128) >> 8)
+		}
+	}
+}
+
+// quarterTurn reports whether m turns by a quarter, either way, and moves
+// by whole pixels, so that it maps pixels to pixels.
+func quarterTurn(m *[6]float32) bool {
+	whole := func(v float32) bool { return v == float32(math.Floor(float64(v))) }
+	return m[0] == 0 && m[3] == 0 && (m[1] == 1 && m[2] == -1 || m[1] == -1 && m[2] == 1) && whole(m[4]) && whole(m[5])
+}
+
+// turnImage moves image command c under m, a quarter turn: a copy of its
+// image turned with it takes its place.
+func (e *engine) turnImage(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
+	im := (*Image)(e.mem.Ptr(c.Mask))
+	w, h := im.W, im.H
+	if w == 0 || h == 0 {
+		return
+	}
+	e.list.Copied = e.list.Copied || !im.Kept
+	src := unsafe.Slice((*uint32)(e.mem.Ptr(im.Pix)), (w+1)*(h+1))
+	pix := frame.AllocUninit(4*(w+1)*(h+1), 4)
+	dst := unsafe.Slice((*uint32)(e.mem.Ptr(pix)), (w+1)*(h+1))
+	// The turned image is h wide, its rows h+1 long.
+	cw := m[1] == 1
+	for j := range h {
+		for i := range w {
+			if cw {
+				dst[i*(h+1)+h-1-j] = src[j*(w+1)+i]
+			} else {
+				dst[(w-1-i)*(h+1)+j] = src[j*(w+1)+i]
+			}
+		}
+	}
+	for i := range w {
+		dst[i*(h+1)+h] = dst[i*(h+1)+h-1]
+	}
+	copy(dst[w*(h+1):], dst[(w-1)*(h+1):w*(h+1)])
+	ref := frame.Alloc(uint32(unsafe.Sizeof(Image{})), 4)
+	*(*Image)(e.mem.Ptr(ref)) = Image{Pix: pix, W: h, H: w}
+	ex, ey := int32(m[4]), int32(m[5])
+	if cw {
+		c.X, c.Y = ex-c.Y-c.H, ey+c.X
+	} else {
+		c.X, c.Y = ex+c.Y, ey-c.X-c.W
+	}
+	c.W, c.H, c.Mask = c.H, c.W, ref
+}
+
+// turnMask moves mask command c under m, a quarter turn: its pixels turn
+// with it.
+func (e *engine) turnMask(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
+	w, h := c.W, c.H
+	if w <= 0 || h <= 0 {
+		return
+	}
+	src := e.mem.Slice(c.Mask, uint32(w*h))
+	ref := frame.AllocUninit(uint32(w*h), 16)
+	dst := e.mem.Slice(ref, uint32(w*h))
+	ex, ey := int32(m[4]), int32(m[5])
+	if m[1] == 1 {
+		// (x, y) goes to (e - y, x + f): row j becomes column h-1-j.
+		for j := range h {
+			for i := range w {
+				dst[i*h+(h-1-j)] = src[j*w+i]
+			}
+		}
+		c.X, c.Y = ex-c.Y-h, ey+c.X
+	} else {
+		// (x, y) goes to (y + e, f - x): column i becomes row w-1-i.
+		for j := range h {
+			for i := range w {
+				dst[(w-1-i)*h+j] = src[j*w+i]
+			}
+		}
+		c.X, c.Y = ex+c.Y, ey-c.X-w
+	}
+	c.W, c.H, c.Mask = h, w, ref
+}
+
+// lowerShadow turns outer box-shadow command c into the mask Chrome draws
+// it with under m, whose areas scale by scale squared: the shadow's
+// rounded rectangle filled under m, blurred in the canvas's pixels with
+// the blur scaled as Skia scales it, and cut outside the box it is clipped
+// out of.
+func (e *engine) lowerShadow(c *Cmd, m *[6]float32, scale float32, frame *pagemem.Arena) {
+	bs := (*BoxShadow)(e.mem.Ptr(c.Mask))
+	ox, oy := float32(c.X), float32(c.Y)
+	sigma := float64(mul(bs.Sigma, scale))
+	b := int32(max(scan.BlurBorder(sigma), 0))
+	p := &e.rast().path
+	p.Reset()
+	rrectPath(p, bs.Box[0]+ox, bs.Box[1]+oy, bs.Box[2]+ox, bs.Box[3]+oy, &bs.R)
+	p.Transform(*m)
+	// A shadow lowered as a layout or order before lowered it is copied.
+	var rs *Rasters
+	var k rasterKey
+	if sx, sy, sw, sh := pathPixels(p); e.res != nil && e.res.Rasters != nil && sw > 0 && sh > 0 && int64(sw)*int64(sh) <= maxLowered {
+		rs = e.res.Rasters
+		x0, y0, w, h := sx-b, sy-b, sw+2*b, sh+2*b
+		whole := e.svgPatterns > 0 || e.svgFilters > 0 || e.xformRec != 0
+		k = rs.shadowKey(bs, ox, oy, m, sigma, x0, y0, w, h, whole, &e.rast().fill)
+		mask := frame.AllocUninit(uint32(w*h), 16)
+		if rs.get(k, e.mem.Slice(mask, uint32(w*h)), nil) {
+			c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMask, x0, y0, w, h, mask
+			return
+		}
+	}
+	src, sx, sy, sw, sh := e.lowerFill(scan.NonZero, false, frame)
+	c.W, c.H = 0, 0
+	if sw <= 0 || sh <= 0 {
+		return
+	}
+	mask, w, h := src, sw, sh
+	if b > 0 {
+		w, h = sw+2*b, sh+2*b
+		mask = frame.Alloc(uint32(w*h), 16)
+		e.blur(sigma, e.mem.Slice(src, uint32(sw*sh)), sw, sh, e.mem.Slice(mask, uint32(w*h)))
+	}
+	x0, y0 := sx-b, sy-b
+	p.Reset()
+	rrectPath(p, bs.Clip[0]+ox, bs.Clip[1]+oy, bs.Clip[2]+ox, bs.Clip[3]+oy, &bs.CR)
+	p.Transform(*m)
+	p.ScaleTranslate(1, 1, -float32(x0), -float32(y0))
+	cut := frame.Alloc(uint32(w*h), 16)
+	cov := e.mem.Slice(cut, uint32(w*h))
+	e.rast().fill.Fill(p, scan.NonZero, cov, int(w), int(h), int(w))
+	out := e.mem.Slice(mask, uint32(w*h))
+	for i, v := range cov {
+		out[i] = byte((uint32(out[i])*(255-uint32(v)) + 127) / 255)
+	}
+	if rs != nil {
+		rs.put(k, out, nil)
+	}
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMask, x0, y0, w, h, mask
+}
+
+// lowerFill fills the path in e.rast().path, in canvas pixels, by rule
+// into a new mask, followed if two by its marks (see CmdMaskTwo): the
+// mask and its rectangle.
+func (e *engine) lowerFill(rule scan.FillRule, two bool, frame *pagemem.Arena) (pagemem.Ref, int32, int32, int32, int32) {
+	p := &e.rast().path
+	x0, y0, w, h := pathPixels(p)
+	if !(w > 0 && h > 0 && int64(w)*int64(h) <= maxLowered) {
+		return 0, 0, 0, 0, 0
+	}
+	ref := e.lowerMask(w, h, two, frame)
+	e.fillMarked(p, rule, ref, w, h, x0, y0, two)
+	return ref, x0, y0, w, h
+}
+
+// pathPixels is the rectangle of whole pixels p's points span: its left,
+// top, width and height.
+func pathPixels(p *scan.Path) (x0, y0, w, h int32) {
+	fx0, fy0 := float32(math.Inf(1)), float32(math.Inf(1))
+	fx1, fy1 := float32(math.Inf(-1)), float32(math.Inf(-1))
+	for _, q := range p.Points {
+		fx0, fy0, fx1, fy1 = min(fx0, q.X), min(fy0, q.Y), max(fx1, q.X), max(fy1, q.Y)
+	}
+	x0, y0 = int32(math.Floor(float64(fx0))), int32(math.Floor(float64(fy0)))
+	return x0, y0, int32(math.Ceil(float64(fx1))) - x0, int32(math.Ceil(float64(fy1))) - y0
+}
+
+// lowerMask is a new w×h mask, followed if two by room for its marks.
+func (e *engine) lowerMask(w, h int32, two bool, frame *pagemem.Arena) pagemem.Ref {
+	if two {
+		return frame.Alloc(uint32(2*w*h), 16)
+	}
+	return frame.Alloc(uint32(w*h), 16)
+}
+
+// fillMarked is fillDevice into mask ref, marking after it, if two, the
+// pixels Skia's filler draws with blitAntiH2.
+func (e *engine) fillMarked(p *scan.Path, rule scan.FillRule, ref pagemem.Ref, w, h, x0, y0 int32, two bool) {
+	n := uint32(w * h)
+	if !two {
+		e.fillDevice(p, rule, e.mem.Slice(ref, n), w, h, x0, y0)
+		return
+	}
+	f := &e.rast().fill
+	f.Mark(e.mem.Slice(ref+pagemem.Ref(n), n))
+	e.fillDevice(p, rule, e.mem.Slice(ref, 2*n)[:n], w, h, x0, y0)
+	f.Mark(nil)
+}
+
+// lowerBounds is the pixels rectangle c covers under m.
+func lowerBounds(m *[6]float32, c *Cmd) (x0, y0, x1, y1 int64) {
+	fx0, fy0, fx1, fy1 := float32(math.Inf(1)), float32(math.Inf(1)), float32(math.Inf(-1)), float32(math.Inf(-1))
+	for _, q := range [4][2]int32{{c.X, c.Y}, {c.X + c.W, c.Y}, {c.X, c.Y + c.H}, {c.X + c.W, c.Y + c.H}} {
+		x, y := xmap(m, float32(q[0]), float32(q[1]))
+		fx0, fy0, fx1, fy1 = min(fx0, x), min(fy0, y), max(fx1, x), max(fy1, y)
+	}
+	if !(fx0 <= fx1 && fy0 <= fy1) {
+		return 0, 0, 1 << 30, 1 << 30
+	}
+	return int64(math.Floor(float64(fx0))), int64(math.Floor(float64(fy0))), int64(math.Ceil(float64(fx1))), int64(math.Ceil(float64(fy1)))
+}
+
+// xmap is point (x, y) under m.
+func xmap(m *[6]float32, x, y float32) (float32, float32) {
+	return mul(m[0], x) + mul(m[2], y) + m[4], mul(m[1], x) + mul(m[3], y) + m[5]
+}
+
+// lowerQuad adds rectangle [x0, x1)×[y0, y1) under m to e.rast().path, first
+// emptying it if fresh.
+func (e *engine) lowerQuad(m *[6]float32, x0, y0, x1, y1 int32, fresh bool) {
+	if fresh {
+		e.rast().path.Reset()
+	}
+	for k, q := range [4][2]int32{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}} {
+		x, y := xmap(m, float32(q[0]), float32(q[1]))
+		if k == 0 {
+			e.rast().path.MoveTo(x, y)
+		} else {
+			e.rast().path.LineTo(x, y)
+		}
+	}
+	e.rast().path.Close()
+}
+
+// lowerRects turns rectangle command c, if any, into the mask of the path
+// in e.rast().path, the rectangles of its color, and returns nil.
+func (e *engine) lowerRects(c *Cmd, frame *pagemem.Arena) *Cmd {
+	if c == nil {
+		return nil
+	}
+	fx0, fy0 := float32(math.Inf(1)), float32(math.Inf(1))
+	fx1, fy1 := float32(math.Inf(-1)), float32(math.Inf(-1))
+	for _, q := range e.rast().path.Points {
+		fx0, fy0, fx1, fy1 = min(fx0, q.X), min(fy0, q.Y), max(fx1, q.X), max(fy1, q.Y)
+	}
+	x0, y0 := int32(math.Floor(float64(fx0))), int32(math.Floor(float64(fy0)))
+	w, h := int32(math.Ceil(float64(fx1)))-x0, int32(math.Ceil(float64(fy1)))-y0
+	if w <= 0 || h <= 0 || int64(w)*int64(h) > maxLowered {
+		c.W, c.H = 0, 0
+		return nil
+	}
+	pts := e.rast().path.Points
+	upright := len(pts) == 4 && pts[0].Y == pts[1].Y && pts[1].X == pts[2].X && pts[2].Y == pts[3].Y && pts[3].X == pts[0].X
+	in, framed := frameInner(pts)
+	two := !upright && !framed
+	ref := e.lowerMask(w, h, two, frame)
+	mask := e.mem.Slice(ref, uint32(w*h))
+	c.Kind = CmdMask
+	if upright {
+		// A rectangle the map keeps upright, which Skia fills as one.
+		antiFillRect(mask, w, x0, y0, fx0, fy0, fx1, fy1)
+	} else if framed {
+		// A uniform border, which Chrome strokes as one rectangle: what
+		// the outer edge covers less what the inner does.
+		antiFillRect(mask, w, x0, y0, fx0, fy0, fx1, fy1)
+		hole := e.mem.Slice(frame.Alloc(uint32(w*h), 16), uint32(w*h))
+		antiFillRect(hole, w, x0, y0, in[0], in[1], in[2], in[3])
+		for i, v := range hole {
+			mask[i] = byte(max(int(mask[i])-int(v), 0))
+		}
+	} else {
+		e.fillMarked(&e.rast().path, scan.NonZero, ref, w, h, x0, y0, true)
+		c.Kind = CmdMaskTwo
+	}
+	c.X, c.Y, c.W, c.H, c.Mask = x0, y0, w, h, ref
+	return nil
+}
+
+// frameInner is the inner edge of the frame pts draws if they are the
+// four upright sides of a border as the box's rectangles lower them: top,
+// bottom, left and right, as wide as each other across and down.
+func frameInner(pts []scan.Point) ([4]float32, bool) {
+	if len(pts) != 16 {
+		return [4]float32{}, false
+	}
+	var r [4][4]float32
+	for k := range r {
+		q := pts[4*k : 4*k+4]
+		if q[0].Y != q[1].Y || q[1].X != q[2].X || q[2].Y != q[3].Y || q[3].X != q[0].X {
+			return [4]float32{}, false
+		}
+		r[k] = [4]float32{min(q[0].X, q[2].X), min(q[0].Y, q[2].Y), max(q[0].X, q[2].X), max(q[0].Y, q[2].Y)}
+	}
+	t, b, l, rt := r[0], r[1], r[2], r[3]
+	near := func(a, b float32) bool { return math.Abs(float64(a-b)) < 1e-3 }
+	if t[0] != b[0] || t[2] != b[2] || l[0] != t[0] || rt[2] != t[2] || l[1] != t[3] || rt[1] != t[3] || l[3] != b[1] || rt[3] != b[1] ||
+		!near(t[3]-t[1], b[3]-b[1]) || !near(l[2]-l[0], rt[2]-rt[0]) || !(l[2] < rt[0]) || !(t[3] < b[1]) {
+		return [4]float32{}, false
+	}
+	return [4]float32{l[2], t[3], rt[0], b[1]}, true
+}
+
+// AntiFillRect is antiFillRect, for a canvas filling a rectangle.
+func AntiFillRect(mask []byte, w, x0, y0 int32, l, t, r, b float32) {
+	antiFillRect(mask, w, x0, y0, l, t, r, b)
+}
+
+// AntiFrameRect covers in mask, w wide, whose first pixel is (x0, y0),
+// the frame Skia's AntiFrameRect strokes around [l, r)×[t, b) sw wide and
+// sh high in device pixels, its edges in 256ths of a pixel.
+func AntiFrameRect(mask []byte, w, x0, y0 int32, l, t, r, b, sw, sh float32) {
+	set := func(x, y, a int32) {
+		x, y = x-x0, y-y0
+		if x >= 0 && x < w && y >= 0 && int(y*w+x) < len(mask) {
+			mask[y*w+x] = byte(min(a, 255))
+		}
+	}
+	vline := func(x, y, n, a int32) {
+		for i := range n {
+			set(x, y+i, a)
+		}
+	}
+	hline := func(x, y, n, a int32) {
+		for i := range n {
+			set(x+i, y, a)
+		}
+	}
+	fill := func(l, t, r, b int32) {
+		for y := t; y < b; y++ {
+			hline(l, y, r-l, 255)
+		}
+	}
+	scanline := func(L, y, R, alpha int32) {
+		if L>>8 == (R-1)>>8 {
+			set(L>>8, y, alpha*(R-L)>>8)
+			return
+		}
+		left := L >> 8
+		if L&0xff != 0 {
+			set(left, y, alpha*(256-L&0xff)>>8)
+			left++
+		}
+		rite := R >> 8
+		hline(left, y, rite-left, alpha)
+		if R&0xff != 0 {
+			set(rite, y, alpha*(R&0xff)>>8)
+		}
+	}
+	inv := func(a, b int32) int32 {
+		p := a*b + 128
+		return a + b - (p+p>>8)>>8
+	}
+	inner := func(L, y, R, alpha int32) {
+		if L>>8 == (R-1)>>8 {
+			wd := R - L
+			set(L>>8, y, inv(alpha, wd-wd>>8))
+			return
+		}
+		left := L >> 8
+		if L&0xff != 0 {
+			set(left, y, inv(alpha, L&0xff))
+			left++
+		}
+		rite := R >> 8
+		hline(left, y, rite-left, alpha)
+		if R&0xff != 0 {
+			set(rite, y, inv(alpha, ^R&0xff))
+		}
+	}
+	rx, ry := sw/2, sh/2
+	oL, oT, oR, oB := fdot8(l-rx), fdot8(t-ry), fdot8(r+rx), fdot8(b+ry)
+	rx, ry = sw-rx, sh-ry
+	iL, iT, iR, iB := fdot8(l+rx), fdot8(t+ry), fdot8(r-rx), fdot8(b-ry)
+	align := func(e1, e2 *int32) {
+		if *e1>>8 == *e2>>8 {
+			*e2 -= *e1 & 0xff
+			*e1 &^= 0xff
+		}
+	}
+	if sw < 1 || sh < 1 {
+		align(&oL, &iL)
+		align(&oT, &iT)
+		align(&iR, &oR)
+		align(&iB, &oB)
+	}
+	if oL < oR && oT < oB {
+		top := oT >> 8
+		if top == (oB-1)>>8 {
+			scanline(oL, top, oR, oB-oT-1)
+		} else {
+			if oT&0xff != 0 {
+				scanline(oL, top, oR, 256-oT&0xff)
+				top++
+			}
+			bot := oB >> 8
+			if n := bot - top; n > 0 {
+				left := oL >> 8
+				if left == (oR-1)>>8 {
+					vline(left, top, n, oR-oL-1)
+				} else {
+					if oL&0xff != 0 {
+						vline(left, top, n, 256-oL&0xff)
+					}
+					if oR&0xff != 0 {
+						vline(oR>>8, top, n, oR&0xff)
+					}
+				}
+			}
+			if oB&0xff != 0 {
+				scanline(oL, bot, oR, oB&0xff)
+			}
+		}
+	}
+	ceil := func(v int32) int32 { return (v + 0xff) >> 8 }
+	ol, ot, or, ob := ceil(oL), ceil(oT), oR>>8, oB>>8
+	if iL >= iR || iT >= iB {
+		fill(ol, ot, or, ob)
+		return
+	}
+	il, it, ir, ib := iL>>8, iT>>8, ceil(iR), ceil(iB)
+	fill(ol, ot, or, it)
+	fill(ol, it, il, ib)
+	fill(ir, it, or, ib)
+	fill(ol, ib, or, ob)
+	top := iT >> 8
+	if top == (iB-1)>>8 {
+		if a := 256 - (iB - iT); a != 0 {
+			inner(iL, top, iR, a)
+		}
+		return
+	}
+	if iT&0xff != 0 {
+		inner(iL, top, iR, iT&0xff)
+		top++
+	}
+	bot := iB >> 8
+	if n := bot - top; n > 0 {
+		if iL&0xff != 0 {
+			vline(iL>>8, top, n, iL&0xff)
+		}
+		if iR&0xff != 0 {
+			vline(iR>>8, top, n, ^iR&0xff)
+		}
+	}
+	if iB&0xff != 0 {
+		inner(iL, bot, iR, ^iB&0xff)
+	}
+}
+
+// antiFillRect covers [l, r)×[t, b) in mask, w wide, whose first pixel is
+// (x0, y0), as Skia's antifillrect does: the edges in 256ths of a pixel,
+// partial rows and columns covered by how much of them the rectangle
+// takes.
+func antiFillRect(mask []byte, w, x0, y0 int32, l, t, r, b float32) {
+	L, T, R, B := fdot8(l)-x0<<8, fdot8(t)-y0<<8, fdot8(r)-x0<<8, fdot8(b)-y0<<8
+	if L >= R || T >= B {
+		return
+	}
+	set := func(x, y, a int32) {
+		if x >= 0 && x < w && y >= 0 && int(y*w+x) < len(mask) {
+			mask[y*w+x] = byte(min(a, 255))
+		}
+	}
+	scanline := func(y, alpha int32) {
+		if L>>8 == (R-1)>>8 {
+			set(L>>8, y, alpha*(R-L)>>8)
+			return
+		}
+		left := L >> 8
+		if L&0xff != 0 {
+			set(left, y, alpha*(256-L&0xff)>>8)
+			left++
+		}
+		rite := R >> 8
+		for x := left; x < rite; x++ {
+			set(x, y, alpha)
+		}
+		if R&0xff != 0 {
+			set(rite, y, alpha*(R&0xff)>>8)
+		}
+	}
+	top := T >> 8
+	if top == (B-1)>>8 {
+		scanline(top, B-T-1)
+		return
+	}
+	if T&0xff != 0 {
+		scanline(top, 256-T&0xff)
+		top++
+	}
+	bot := B >> 8
+	for y := top; y < bot; y++ {
+		left := L >> 8
+		if left == (R-1)>>8 {
+			set(left, y, R-L-1)
+			continue
+		}
+		if L&0xff != 0 {
+			set(left, y, 256-L&0xff)
+			left++
+		}
+		rite := R >> 8
+		for x := left; x < rite; x++ {
+			set(x, y, 255)
+		}
+		if R&0xff != 0 {
+			set(rite, y, R&0xff)
+		}
+	}
+	if B&0xff != 0 {
+		scanline(bot, B&0xff)
+	}
+}
+
+// lowerGlyph redraws glyph command c, drawn with pen p, under m: from its
+// outline, with its origin on the quarter pixel Skia rounds it to, along
+// the axes the transform keeps the baseline on.
+func (e *engine) lowerGlyph(c *Cmd, p *glyphPen, m *[6]float32) {
+	p.lowered = true
+	ix, sub := glyphAt(p.x, p.round)
+	g0 := e.glyph(int(p.face), p.g, p.size, sub, 0, int(p.syn))
+	ox := float32(c.X-int32(g0.Left)) + (p.x - float32(ix))
+	oy := float32(c.Y - int32(g0.Top))
+	dx, dy := xmap(m, ox, oy)
+	x, y, g := e.xformGlyph(int(p.face), p.g, p.size, int(p.syn), [4]float32{m[0], m[1], m[2], m[3]}, dx, dy, p.round)
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdGlyphLCD, x, y, int32(g.W), int32(g.H), g.Mask
+}
+
+// xformGlyph is glyph g of face at size under linear map t, its origin
+// at (dx, dy) on the canvas, and where its mask goes: Skia rounds the
+// origin to quarter pixels along the axes the baseline may lie off whole
+// pixels on, and to whole pixels across a baseline the map keeps level
+// or upright.
+func (e *engine) xformGlyph(face int, g uint16, size float32, syn int, t [4]float32, dx, dy float32, round bool) (x, y int32, gl font.Glyph) {
+	qx, fx := quarterPx(dx)
+	qy, fy := quarterPx(dy)
+	switch {
+	case round:
+		qx, fx = int32(math.Floor(float64(dx)+0.5)), 0
+		qy, fy = int32(math.Floor(float64(dy)+0.5)), 0
+	case t[1] == 0:
+		qy, fy = int32(math.Floor(float64(dy)+0.5)), 0
+	case t[0] == 0:
+		qx, fx = int32(math.Floor(float64(dx)+0.5)), 0
+	}
+	gl = e.fc.Transformed(face, g, min(size, maxGlyph), t, fx, fy, syn)
+	return qx + int32(gl.Left), qy + int32(gl.Top), gl
+}
+
+// quarterPx is v rounded to the nearest quarter pixel: its whole pixel and
+// quarters past it.
+func quarterPx(v float32) (int32, int) {
+	q := math.Floor(float64(v)*4 + 0.5)
+	f := math.Floor(q / 4)
+	return int32(f), int(q - 4*f)
+}

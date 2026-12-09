@@ -1,0 +1,67 @@
+types true true true true [object Animation]
+fresh running true null 0 1 "" active true
+timing {"delay":0,"direction":"normal","duration":1000,"easing":"linear","endDelay":0,"fill":"auto","iterationStart":0,"iterations":1}
+computed {"delay":0,"direction":"normal","duration":1000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1,"activeDuration":1000,"currentIteration":0,"endTime":1000,"localTime":0,"progress":0}
+kf [{"offset":null,"easing":"linear","composite":"auto","opacity":"0","computedOffset":0},{"offset":null,"easing":"linear","composite":"auto","opacity":"1","computedOffset":1}]
+  [{"composite":"auto","computedOffset":0,"easing":"ease-in","offset":null,"opacity":"0"},{"composite":"auto","computedOffset":0.3,"easing":"linear","offset":0.3,"opacity":"0.5"},{"composite":"add","computedOffset":1,"easing":"linear","offset":null,"opacity":"1"}]
+form ok
+  [{"composite":"auto","computedOffset":0,"easing":"steps(2)","offset":0,"opacity":"0","transform":"none"},{"composite":"auto","computedOffset":1,"easing":"steps(2)","offset":1,"opacity":"1","transform":"translateX(10px)"}]
+form ok
+  [{"composite":"auto","computedOffset":0,"easing":"linear","offset":null,"opacity":"0"},{"composite":"auto","computedOffset":0.5,"easing":"linear","offset":null,"opacity":"0.2"},{"composite":"auto","computedOffset":1,"easing":"linear","offset":null,"opacity":"1"}]
+form ok
+  [{"composite":"auto","computedOffset":1,"easing":"linear","offset":null,"opacity":"1"}]
+form ok
+  [{"--x":"1","backgroundColor":"red","composite":"auto","computedOffset":1,"cssFloat":"left","easing":"linear","marginLeft":"10px","offset":null}]
+form ok
+  []
+form ok
+bad TypeError: Failed to execute 'animate' on 'Element': 'foo' is not a valid value for easing
+bad TypeError: Failed to execute 'animate' on 'Element': duration must be non-negative or auto
+bad TypeError: Failed to execute 'animate' on 'Element': iterationCount must be non-negative
+bad TypeError: Failed to execute 'animate' on 'Element': Offsets must be monotonically non-decreasing.
+bad TypeError: Failed to execute 'animate' on 'Element': Offsets must be null or in the range [0,1].
+bad TypeError: Failed to execute 'animate' on 'Element': 'nope' is not a valid value for easing
+bad TypeError: Failed to execute 'animate' on 'Element': Offsets must be monotonically non-decreasing.
+bad TypeError: Failed to execute 'animate' on 'Element': Failed to read the 'fill' property from 'EffectTiming': The provided value 'sideways' is not a valid enum value of type FillMode.
+bad TypeError: Failed to execute 'animate' on 'Element': 1 argument required, but only 0 present.
+bad TypeError: Failed to construct 'Animation': parameter 1 is not of type 'AnimationEffect'.
+bad TypeError: Failed to execute 'animate' on 'Element': duration must be non-negative or auto
+at 0 0 paused 0 0 0 2000 2300.0000000000005
+at 100 0 paused 0 0 100 2000 2300.0000000000005
+at 450 0.25 paused 0.25 0 450 2000 2300.0000000000005
+at 1200 1 paused 1 1 1200 2000 2300.0000000000005
+at 1700 0.5 paused 0.5 1 1700 2000 2300.0000000000005
+at 2199 0.001 paused 0.001000000000000112 1 2199 2000 2300.0000000000005
+at 2250 0 paused 0 1 2250 2000 2300.0000000000005
+at 2400 0 paused 0 1 2400 2000 2300.0000000000005
+cancelled 0.9 idle null null
+order 0.3 ["a","c","c"]
+order2 0.756276
+ease 0.644839
+nofill 0.9 finished 1000
+hidden running 0
+rate 2 p
+paused paused 300 0.3
+reversed 2 running true 300
+updated 2
+commit 0.4 "opacity: 0.4;"
+updateTiming {"delay":0,"direction":"normal","duration":2000,"easing":"steps(4)","endDelay":0,"fill":"auto","iterationStart":0,"iterations":1} 0
+setKeyframes 1
+err TypeError: Failed to execute 'updateTiming' on 'AnimationEffect': iterationStart must be non-negative | ok
+after finish() finished 100 false
+after cancel() idle
+ready true finished false number
+finished true finished
+ready rejected AbortError
+finished rejected AbortError: The user aborted a request. false
+onfinish finish true 100 number false false
+finish listener
+oncancel null number
+remove remove removed
+run finished 300 0.4
+replace removed active 0.6 2
+persist persisted
+mid running false true number
+ran finished 0.4 running false finished matrix(1, 0, 0, 1, 10, 0)
+all ["a","d","a","d","c"]
+left ["a","d","a","c"]

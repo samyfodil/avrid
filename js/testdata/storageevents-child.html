@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>child</title>
+<script>
+const str = v => v === null ? 'null' : v;
+const desc = e => [e.type, str(e.key), str(e.oldValue), str(e.newValue), e.url.replace(location.origin, ''),
+	e.storageArea === localStorage ? 'local' : e.storageArea === sessionStorage ? 'session' : String(e.storageArea),
+	e.bubbles, e.cancelable, e.composed, e.isTrusted, e.target === window, e.currentTarget === window, e.eventPhase, e instanceof StorageEvent, e.defaultPrevented].join(' ');
+addEventListener('storage', e => parent.postMessage(['child', desc(e)], '*'));
+addEventListener('message', e => {
+	if (e.data === 'set') localStorage.setItem('d', '4');
+	else if (e.data === 'session') sessionStorage.setItem('t', '5');
+	else if (e.data === 'read') parent.postMessage(['child', 'reads', JSON.stringify(Object.entries(sessionStorage).sort()), JSON.stringify(Object.entries(localStorage).sort())], '*');
+});
+parent.postMessage('ready', '*');
+</script>

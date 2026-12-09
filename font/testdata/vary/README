@@ -1,0 +1,16 @@
+Variable fonts for TestVary and TestVaryShape, subset with fontTools to the
+characters "Hamburgefonstiv 0123 $éÅ fi AVTo":
+
+robotovf.ttf is Roboto's variable font (wght 100-900), as YouTube serves it,
+Copyright 2011 The Roboto Project Authors, under the Apache License 2.0
+(LICENSE-Roboto). robotovf-unhinted.ttf is the same font without its hinting
+(fpgm, prep, cvt and the glyphs' instructions), as YouTube now serves Roboto.
+
+robotowdth.ttf is Roboto 3.015's variable font (wght 100-900, wdth 75-100),
+as Google Fonts serves it, Copyright 2011 The Roboto Project Authors, under
+the SIL Open Font License 1.1 (LICENSE-RobotoWdth).
+
+varytestmono.ttf is Cascadia Code 2407.24's variable font (wght 200-700),
+renamed Vary Test Mono since Cascadia Code is a Reserved Font Name, under the
+SIL Open Font License 1.1 (LICENSE-VaryTestMono). Its hinting has cvar
+deltas, and its GSUB feature variations swap the dollar sign above wght 520.

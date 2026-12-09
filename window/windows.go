@@ -1,0 +1,548 @@
+//go:build windows
+
+package window
+
+import (
+	"errors"
+	"image"
+	"runtime"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// A thread's windows get their messages on that thread, which init,
+// running on the main one, keeps for the main goroutine.
+func init() { runtime.LockOSThread() }
+
+func open(title string, width, height int) (backend, error) { return openWin32(title, width, height) }
+
+var (
+	user32 = windows.NewLazySystemDLL("user32.dll")
+	gdi32  = windows.NewLazySystemDLL("gdi32.dll")
+
+	getModuleHandle = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
+
+	registerClassEx   = user32.NewProc("RegisterClassExW")
+	createWindowEx    = user32.NewProc("CreateWindowExW")
+	defWindowProc     = user32.NewProc("DefWindowProcW")
+	destroyWindow     = user32.NewProc("DestroyWindow")
+	showWindow        = user32.NewProc("ShowWindow")
+	peekMessage       = user32.NewProc("PeekMessageW")
+	translateMessage  = user32.NewProc("TranslateMessage")
+	dispatchMessage   = user32.NewProc("DispatchMessageW")
+	msgWait           = user32.NewProc("MsgWaitForMultipleObjects")
+	adjustWindowRect  = user32.NewProc("AdjustWindowRectEx")
+	setWindowText     = user32.NewProc("SetWindowTextW")
+	loadCursor        = user32.NewProc("LoadCursorW")
+	setCursor         = user32.NewProc("SetCursor")
+	getDC             = user32.NewProc("GetDC")
+	releaseDC         = user32.NewProc("ReleaseDC")
+	beginPaint        = user32.NewProc("BeginPaint")
+	endPaint          = user32.NewProc("EndPaint")
+	trackMouseEvent   = user32.NewProc("TrackMouseEvent")
+	setCapture        = user32.NewProc("SetCapture")
+	releaseCapture    = user32.NewProc("ReleaseCapture")
+	getKeyState       = user32.NewProc("GetKeyState")
+	screenToClient    = user32.NewProc("ScreenToClient")
+	getWindowLong     = user32.NewProc("GetWindowLongW")
+	setWindowLong     = user32.NewProc("SetWindowLongW")
+	getPlacement      = user32.NewProc("GetWindowPlacement")
+	setPlacement      = user32.NewProc("SetWindowPlacement")
+	setWindowPos      = user32.NewProc("SetWindowPos")
+	monitorFromWindow = user32.NewProc("MonitorFromWindow")
+	getMonitorInfo    = user32.NewProc("GetMonitorInfoW")
+	setDIBitsToDevice = gdi32.NewProc("SetDIBitsToDevice")
+	shell32           = windows.NewLazySystemDLL("shell32.dll")
+	dragAcceptFiles   = shell32.NewProc("DragAcceptFiles")
+	dragQueryFile     = shell32.NewProc("DragQueryFileW")
+	dragQueryPoint    = shell32.NewProc("DragQueryPoint")
+	dragFinish        = shell32.NewProc("DragFinish")
+)
+
+const (
+	wmSize        = 0x0005
+	wmSetFocus    = 0x0007
+	wmKillFocus   = 0x0008
+	wmPaint       = 0x000f
+	wmClose       = 0x0010
+	wmEraseBkgnd  = 0x0014
+	wmSetCursor   = 0x0020
+	wmKeyDown     = 0x0100
+	wmKeyUp       = 0x0101
+	wmChar        = 0x0102
+	wmDeadChar    = 0x0103
+	wmSysKeyDown  = 0x0104
+	wmSysKeyUp    = 0x0105
+	wmSysDeadChar = 0x0107
+	wmMouseMove   = 0x0200
+	wmLButtonDown = 0x0201
+	wmLButtonUp   = 0x0202
+	wmRButtonDown = 0x0204
+	wmRButtonUp   = 0x0205
+	wmMButtonDown = 0x0207
+	wmMButtonUp   = 0x0208
+	wmMouseWheel  = 0x020a
+	wmXButtonDown = 0x020b
+	wmXButtonUp   = 0x020c
+	wmMouseHWheel = 0x020e
+	wmMouseLeave  = 0x02a3
+	wmDropFiles   = 0x0233
+
+	wsOverlappedWindow = 0x00cf0000
+	cwUseDefault       = 0x80000000
+)
+
+type msg struct {
+	hwnd    uintptr
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+	time    uint32
+	pt      [2]int32
+	private uint32
+}
+
+type winRect struct{ left, top, right, bottom int32 }
+
+// winPlacement is WINDOWPLACEMENT.
+type winPlacement struct {
+	length, flags, show uint32
+	min, max            [2]int32
+	normal              winRect
+}
+
+type win32Window struct {
+	hwnd    uintptr
+	w, h    int
+	queue   []Event
+	inside  bool
+	hidden  bool
+	buttons int
+	cursor  uintptr
+	// keys are the key values of the keys held, by scan code, for their
+	// key up.
+	keys   map[uint32]string
+	buf    []byte
+	target *dropTarget
+	// full is the window shown fullscreen, style and placement what it
+	// had before.
+	full      bool
+	style     uintptr
+	placement winPlacement
+}
+
+var (
+	win32Windows  = map[uintptr]*win32Window{}
+	win32Creating *win32Window
+	win32Class    *uint16
+	win32Proc     = syscall.NewCallback(wndProc)
+)
+
+func openWin32(title string, width, height int) (*win32Window, error) {
+	inst, _, err := getModuleHandle.Call(0)
+	if inst == 0 {
+		return nil, err
+	}
+	if win32Class == nil {
+		name := windows.StringToUTF16Ptr("avrid")
+		arrow, _, _ := loadCursor.Call(0, 32512)
+		wc := struct {
+			size, style            uint32
+			proc                   uintptr
+			clsExtra, wndExtra     int32
+			inst, icon, cur, brush uintptr
+			menu, class            *uint16
+			iconSm                 uintptr
+		}{proc: win32Proc, inst: inst, cur: arrow, class: name}
+		wc.size = uint32(unsafe.Sizeof(wc))
+		if r, _, err := registerClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+			return nil, err
+		}
+		win32Class = name
+	}
+	r := winRect{right: int32(width), bottom: int32(height)}
+	adjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), wsOverlappedWindow, 0, 0)
+	w := &win32Window{w: width, h: height, keys: map[uint32]string{}}
+	w.cursor, _, _ = loadCursor.Call(0, 32512)
+	win32Creating = w
+	hwnd, _, err := createWindowEx.Call(0, uintptr(unsafe.Pointer(win32Class)),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(title))), wsOverlappedWindow,
+		cwUseDefault, cwUseDefault, uintptr(r.right-r.left), uintptr(r.bottom-r.top), 0, 0, inst, 0)
+	win32Creating = nil
+	if hwnd == 0 {
+		return nil, err
+	}
+	w.hwnd = hwnd
+	win32Windows[hwnd] = w
+	w.acceptDrops()
+	showWindow.Call(hwnd, 5)
+	return w, nil
+}
+
+func wndProc(hwnd, m, wParam, lParam uintptr) uintptr {
+	w := win32Windows[hwnd]
+	if w == nil {
+		w = win32Creating
+	}
+	if w != nil {
+		if r, ok := w.message(uint32(m), wParam, lParam); ok {
+			return r
+		}
+	}
+	r, _, _ := defWindowProc.Call(hwnd, m, wParam, lParam)
+	return r
+}
+
+func held(vk uintptr) bool {
+	r, _, _ := getKeyState.Call(vk)
+	return r&0x8000 != 0
+}
+
+func win32Mods() Mods {
+	return Mods{Alt: held(0x12), Ctrl: held(0x11), Meta: held(0x5b) || held(0x5c), Shift: held(0x10)}
+}
+
+func lowSigned(l uintptr) float64  { return float64(int16(uint16(l))) }
+func highSigned(l uintptr) float64 { return float64(int16(uint16(l >> 16))) }
+
+// message adds the events window message m makes to the queue, and reports
+// its result when it is handled here, not by DefWindowProc.
+func (w *win32Window) message(m uint32, wParam, lParam uintptr) (uintptr, bool) {
+	switch m {
+	case wmClose:
+		w.queue = append(w.queue, Event{Kind: Close})
+		return 0, true
+	case wmDropFiles:
+		w.queue = append(w.queue, droppedFiles(wParam))
+		return 0, true
+	case wmSize:
+		// 1 is SIZE_MINIMIZED.
+		if hidden := wParam == 1; hidden != w.hidden {
+			w.hidden = hidden
+			if hidden {
+				w.queue = append(w.queue, Event{Kind: Hidden})
+			} else {
+				w.queue = append(w.queue, Event{Kind: Visible})
+			}
+		}
+		if wParam == 1 {
+			break
+		}
+		width, height := int(uint16(lParam)), int(uint16(lParam>>16))
+		if width != w.w || height != w.h {
+			w.w, w.h = width, height
+			w.queue = append(w.queue, Event{Kind: Resize, Width: width, Height: height})
+		}
+	case wmPaint:
+		var ps [72]byte
+		beginPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps)))
+		endPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps)))
+		w.queue = append(w.queue, Event{Kind: Expose})
+		return 0, true
+	case wmEraseBkgnd:
+		return 1, true
+	case wmSetFocus:
+		w.queue = append(w.queue, Event{Kind: Focus})
+	case wmKillFocus:
+		w.queue = append(w.queue, Event{Kind: Blur})
+	case wmSetCursor:
+		// Over the client area, the cursor the page asked for.
+		if uint16(lParam) == 1 {
+			setCursor.Call(w.cursor)
+			return 1, true
+		}
+	case wmMouseMove:
+		if !w.inside {
+			w.inside = true
+			tme := struct {
+				size, flags uint32
+				hwnd        uintptr
+				hover       uint32
+			}{flags: 2, hwnd: w.hwnd}
+			tme.size = uint32(unsafe.Sizeof(tme))
+			trackMouseEvent.Call(uintptr(unsafe.Pointer(&tme)))
+		}
+		w.queue = append(w.queue, Event{Kind: MouseMove, X: lowSigned(lParam), Y: highSigned(lParam), Mods: win32Mods()})
+		return 0, true
+	case wmMouseLeave:
+		w.inside = false
+		w.queue = append(w.queue, Event{Kind: MouseLeave})
+		return 0, true
+	case wmLButtonDown, wmLButtonUp, wmRButtonDown, wmRButtonUp, wmMButtonDown, wmMButtonUp, wmXButtonDown, wmXButtonUp:
+		var button int
+		switch m {
+		case wmRButtonDown, wmRButtonUp:
+			button = 2
+		case wmMButtonDown, wmMButtonUp:
+			button = 1
+		case wmXButtonDown, wmXButtonUp:
+			button = 2 + int(uint16(wParam>>16))
+		}
+		kind := MouseUp
+		switch m {
+		case wmLButtonDown, wmRButtonDown, wmMButtonDown, wmXButtonDown:
+			kind = MouseDown
+			// Keep the mouse while a button is held, to report a drag
+			// out of the window.
+			if w.buttons == 0 {
+				setCapture.Call(w.hwnd)
+			}
+			w.buttons++
+		default:
+			if w.buttons--; w.buttons <= 0 {
+				w.buttons = 0
+				releaseCapture.Call()
+			}
+		}
+		w.queue = append(w.queue, Event{Kind: kind, X: lowSigned(lParam), Y: highSigned(lParam), Button: button, Mods: win32Mods()})
+		return 1, true
+	case wmMouseWheel, wmMouseHWheel:
+		pt := [2]int32{int32(lowSigned(lParam)), int32(highSigned(lParam))}
+		screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&pt)))
+		// Chrome on Windows scrolls 100 px a notch of 120.
+		d := float64(int16(uint16(wParam>>16))) * 100 / 120
+		e := Event{Kind: Wheel, X: float64(pt[0]), Y: float64(pt[1]), Mods: win32Mods()}
+		if m == wmMouseWheel {
+			e.DY = -d
+		} else {
+			e.DX = d
+		}
+		w.queue = append(w.queue, e)
+		return 0, true
+	}
+	return 0, false
+}
+
+// key adds the event of key message m, with the character message that
+// followed it, ch, for a key down.
+func (w *win32Window) key(m *msg, ch *msg) {
+	scan, ext := uint32(m.lParam>>16)&0xff, m.lParam&(1<<24) != 0
+	code := winCode(scan, ext)
+	mods := win32Mods()
+	id := scan
+	if ext {
+		id |= 0x100
+	}
+	if m.message == wmKeyUp || m.message == wmSysKeyUp {
+		key, ok := w.keys[id]
+		if !ok {
+			key = winKey(uint32(m.wParam), 0, mods.Ctrl, mods.Shift)
+		}
+		delete(w.keys, id)
+		w.queue = append(w.queue, Event{Kind: KeyUp, Key: key, Code: code, Mods: mods})
+		return
+	}
+	var r rune
+	if ch != nil {
+		r = rune(ch.wParam)
+		if ch.message == wmDeadChar || ch.message == wmSysDeadChar {
+			r = -1
+		}
+	}
+	key := winKey(uint32(m.wParam), r, mods.Ctrl, mods.Shift)
+	w.keys[id] = key
+	w.queue = append(w.queue, Event{Kind: KeyDown, Key: key, Code: code, Mods: mods})
+}
+
+func (w *win32Window) poll(timeout time.Duration, into []Event) []Event {
+	if w.hwnd == 0 {
+		return append(into, Event{Kind: Close})
+	}
+	if len(w.queue) == 0 && timeout != 0 {
+		ms := uintptr(windows.INFINITE)
+		if timeout > 0 {
+			ms = uintptr((timeout + time.Millisecond - 1) / time.Millisecond)
+		}
+		// Any input, sent or posted message.
+		msgWait.Call(0, 0, 0, ms, 0x04ff)
+	}
+	var m, ch msg
+	for {
+		if r, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 1); r == 0 {
+			break
+		}
+		if m.hwnd == w.hwnd {
+			switch m.message {
+			case wmKeyDown, wmSysKeyDown:
+				translateMessage.Call(uintptr(unsafe.Pointer(&m)))
+				r, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&ch)), w.hwnd, wmChar, wmSysDeadChar, 1)
+				if r != 0 {
+					w.key(&m, &ch)
+				} else {
+					w.key(&m, nil)
+				}
+				// Alt+F4 closes the window as the system has it.
+				if m.message == wmSysKeyDown && m.wParam == 0x73 {
+					dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+				}
+				continue
+			case wmKeyUp, wmSysKeyUp:
+				w.key(&m, nil)
+				continue
+			}
+		}
+		dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	into = append(into, w.queue...)
+	w.queue = w.queue[:0]
+	return into
+}
+
+func (w *win32Window) show(img *image.RGBA, at image.Point) error {
+	ww, wh := w.w, w.h
+	if ww <= 0 || wh <= 0 || w.hwnd == 0 {
+		return nil
+	}
+	if n := 4 * ww * wh; cap(w.buf) < n {
+		w.buf = make([]byte, n)
+	} else {
+		w.buf = w.buf[:n]
+	}
+	for i := range w.buf {
+		w.buf[i] = 0xff
+	}
+	r := image.Rect(at.X, at.Y, at.X+ww, at.Y+wh).Intersect(img.Rect)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		src := img.Pix[img.PixOffset(r.Min.X, y):img.PixOffset(r.Max.X, y)]
+		dst := w.buf[4*((y-at.Y)*ww+r.Min.X-at.X):]
+		for i := 0; i < len(src); i += 4 {
+			dst[i], dst[i+1], dst[i+2] = src[i+2], src[i+1], src[i]
+		}
+	}
+	// A top-down 32-bit BGRX bitmap.
+	bi := struct {
+		size          uint32
+		width, height int32
+		planes, bits  uint16
+		compression   uint32
+		rest          [5]uint32
+	}{width: int32(ww), height: -int32(wh), planes: 1, bits: 32}
+	bi.size = uint32(unsafe.Sizeof(bi))
+	dc, _, _ := getDC.Call(w.hwnd)
+	if dc == 0 {
+		return errors.New("window: no device context")
+	}
+	defer releaseDC.Call(w.hwnd, dc)
+	n, _, err := setDIBitsToDevice.Call(dc, 0, 0, uintptr(ww), uintptr(wh), 0, 0, 0, uintptr(wh),
+		uintptr(unsafe.Pointer(&w.buf[0])), uintptr(unsafe.Pointer(&bi)), 0)
+	if n == 0 {
+		return err
+	}
+	return nil
+}
+
+func (w *win32Window) setTitle(title string) error {
+	p, err := windows.UTF16PtrFromString(title)
+	if err != nil {
+		return err
+	}
+	setWindowText.Call(w.hwnd, uintptr(unsafe.Pointer(p)))
+	return nil
+}
+
+// win32Cursors are the system cursors shown for CSS cursor keywords.
+var win32Cursors = map[string]uintptr{
+	"default": 32512, "text": 32513, "vertical-text": 32513, "wait": 32514, "crosshair": 32515, "cell": 32515,
+	"nwse-resize": 32642, "nw-resize": 32642, "se-resize": 32642, "nesw-resize": 32643, "ne-resize": 32643,
+	"sw-resize": 32643, "ew-resize": 32644, "e-resize": 32644, "w-resize": 32644, "col-resize": 32644,
+	"ns-resize": 32645, "n-resize": 32645, "s-resize": 32645, "row-resize": 32645, "move": 32646,
+	"all-scroll": 32646, "not-allowed": 32648, "no-drop": 32648, "pointer": 32649, "progress": 32650,
+	"help": 32651,
+}
+
+// setFullscreen shows the window over the whole of its monitor with no
+// frame, or with the frame and where it had them before.
+func (w *win32Window) setFullscreen(on bool) error {
+	const gwlStyle = ^uintptr(15) // -16
+	const noMove, noSize, noZOrder, frameChanged, noOwnerZOrder = 0x2, 0x1, 0x4, 0x20, 0x200
+	if on == w.full {
+		return nil
+	}
+	if !on {
+		w.full = false
+		setWindowLong.Call(w.hwnd, gwlStyle, w.style)
+		setPlacement.Call(w.hwnd, uintptr(unsafe.Pointer(&w.placement)))
+		setWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, noMove|noSize|noZOrder|noOwnerZOrder|frameChanged)
+		return nil
+	}
+	var mi struct {
+		size          uint32
+		monitor, work winRect
+		flags         uint32
+	}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	mon, _, _ := monitorFromWindow.Call(w.hwnd, 2) // MONITOR_DEFAULTTONEAREST
+	if ok, _, err := getMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return err
+	}
+	w.placement = winPlacement{length: uint32(unsafe.Sizeof(winPlacement{}))}
+	if ok, _, err := getPlacement.Call(w.hwnd, uintptr(unsafe.Pointer(&w.placement))); ok == 0 {
+		return err
+	}
+	w.full = true
+	w.style, _, _ = getWindowLong.Call(w.hwnd, gwlStyle)
+	setWindowLong.Call(w.hwnd, gwlStyle, w.style&^wsOverlappedWindow)
+	r := mi.monitor
+	setWindowPos.Call(w.hwnd, 0, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), noOwnerZOrder|frameChanged)
+	return nil
+}
+
+func (w *win32Window) setCursor(c string) error {
+	id, ok := win32Cursors[c]
+	if !ok {
+		id = 32512
+	}
+	w.cursor, _, _ = loadCursor.Call(0, id)
+	if w.inside {
+		setCursor.Call(w.cursor)
+	}
+	return nil
+}
+
+func (w *win32Window) size() (width, height int) { return w.w, w.h }
+
+func (w *win32Window) close() error {
+	if w.hwnd != 0 {
+		w.revokeDrops()
+		delete(win32Windows, w.hwnd)
+		destroyWindow.Call(w.hwnd)
+		w.hwnd = 0
+	}
+	return nil
+}
+
+func (w *win32Window) handle() (Handle, error) {
+	inst, _, err := getModuleHandle.Call(0)
+	if inst == 0 {
+		return Handle{}, err
+	}
+	return Handle{Kind: Win32, Display: inst, Window: w.hwnd}, nil
+}
+
+// droppedFiles is the drop of the files Explorer dropped on the window,
+// whose HDROP it frees.
+func droppedFiles(drop uintptr) Event {
+	defer dragFinish.Call(drop)
+	e := Event{Kind: Drop}
+	var pt [2]int32
+	dragQueryPoint.Call(drop, uintptr(unsafe.Pointer(&pt)))
+	e.X, e.Y = float64(pt[0]), float64(pt[1])
+	e.Paths = hdropPaths(drop)
+	return e
+}
+
+// hdropPaths are the paths of the files in HDROP drop.
+func hdropPaths(drop uintptr) []string {
+	var paths []string
+	n, _, _ := dragQueryFile.Call(drop, 0xffffffff, 0, 0)
+	for i := range n {
+		size, _, _ := dragQueryFile.Call(drop, i, 0, 0)
+		buf := make([]uint16, size+1)
+		dragQueryFile.Call(drop, i, uintptr(unsafe.Pointer(&buf[0])), size+1)
+		paths = append(paths, windows.UTF16ToString(buf))
+	}
+	return paths
+}

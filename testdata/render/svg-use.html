@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<title>SVG use</title>
+<body style="margin:8px">
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="star" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></symbol>
+<symbol id="ring" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<g id="pair"><rect width="20" height="20"/><rect x="25" width="20" height="20" fill="orange"/></g>
+</defs></svg>
+<svg width="48" height="48"><use href="#star" fill="gold"/></svg>
+<svg width="48" height="48" style="color:crimson"><use href="#ring"/></svg>
+<svg width="96" height="48"><use href="#star" width="24" height="24" fill="teal"/><use xlink:href="#star" x="40" y="10" width="40" height="30" fill="navy"/></svg>
+<svg width="120" height="48"><use href="#pair" x="10" y="10" fill="green"/><use href="#pair" x="60" y="20" transform="rotate(10)"/></svg>
+<svg width="60" height="48"><g id="a"><circle cx="10" cy="10" r="8" fill="purple"/></g><use href="#a" x="20" y="10"/><use href="#b" x="20"/><use id="b" href="#a" y="20" x="5"/></svg>
+</body>

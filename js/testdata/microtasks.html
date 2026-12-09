@@ -1,0 +1,39 @@
+<!doctype html>
+<style>body{margin:0} #a,#b{width:10px;height:10px}</style>
+<div id=a></div><div id=b></div>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const micro = name => { Promise.resolve().then(() => log.push(name + ' micro')); queueMicrotask(() => log.push(name + ' queued')); };
+const a = document.getElementById('a'), b = document.getElementById('b');
+function rafs(tag) {
+  requestAnimationFrame(() => { log.push(tag + ' raf1'); micro(tag + ' raf1'); });
+  requestAnimationFrame(() => { log.push(tag + ' raf2'); micro(tag + ' raf2'); });
+}
+rafs('load');
+let ros = 0;
+new ResizeObserver(() => { log.push('ro1'); micro('ro1'); }).observe(a);
+new ResizeObserver(() => { log.push('ro2'); micro('ro2'); }).observe(b);
+new IntersectionObserver(() => { log.push('io1'); micro('io1'); }).observe(a);
+new IntersectionObserver(() => { log.push('io2'); micro('io2'); }).observe(b);
+addEventListener('resize', e => { log.push('resize1 ' + e.isTrusted); micro('resize1'); });
+addEventListener('resize', () => { log.push('resize2'); micro('resize2'); });
+const mq = matchMedia('(max-width: 700px)');
+mq.addEventListener('change', e => { log.push('mq1 ' + e.matches + ' ' + e.isTrusted); micro('mq1'); });
+mq.addEventListener('change', () => { log.push('mq2'); micro('mq2'); });
+const mq2 = matchMedia('(max-width: 701px)');
+mq2.onchange = () => { log.push('mq3'); micro('mq3'); };
+setTimeout(() => {
+  log.push('-- resize');
+  rafs('resize');
+}, 300);
+// a script's own dispatch runs its listeners with the script still below
+setTimeout(() => {
+  log.push('-- dispatch');
+  const t = new EventTarget();
+  t.addEventListener('x', () => { log.push('x1'); micro('x1'); });
+  t.addEventListener('x', () => { log.push('x2'); micro('x2'); });
+  t.dispatchEvent(new Event('x'));
+  log.push('dispatched');
+}, 1200);
+</script>

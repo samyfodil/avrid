@@ -1,0 +1,64 @@
+<!-- What Chrome logs is imagebitmap.want. -->
+<script>
+const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAHUlEQVR4nGP4z8DwHwgbQBQDl4jc/xMpRg7/gQAAe50LUsCbvCYAAAAASUVORK5CYII='), c => c.charCodeAt(0));
+const out = [];
+const read = b => {
+	const c = document.createElement('canvas');
+	c.width = b.width;
+	c.height = b.height;
+	const x = c.getContext('2d');
+	x.drawImage(b, 0, 0);
+	return Array.from(x.getImageData(0, 0, b.width, b.height).data).join(',');
+};
+const texel = b => {
+	const c = document.createElement('canvas');
+	c.width = b.width;
+	c.height = b.height;
+	const gl = c.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true });
+	const sh = (t, s) => {
+		const o = gl.createShader(t);
+		gl.shaderSource(o, s);
+		gl.compileShader(o);
+		return o;
+	};
+	const p = gl.createProgram();
+	gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a; varying vec2 v; void main() { v = a * 0.5 + 0.5; gl_Position = vec4(a, 0, 1); }'));
+	gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 v; uniform sampler2D t; void main() { gl_FragColor = texture2D(t, v); }'));
+	gl.linkProgram(p);
+	gl.useProgram(p);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+	gl.enableVertexAttribArray(0);
+	gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+	gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, b);
+	gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+	const px = new Uint8Array(4 * b.width * b.height);
+	gl.readPixels(0, 0, b.width, b.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+	return Array.from(px).join(',');
+};
+(async () => {
+	const blob = new Blob([png], { type: 'image/png' });
+	for (const o of [undefined, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, { imageOrientation: 'flipY', premultiplyAlpha: 'none' }]) {
+		const b = await createImageBitmap(blob, o);
+		out.push(JSON.stringify(o ?? null) + ' ' + b.width + 'x' + b.height + ' ' + (b instanceof ImageBitmap));
+		out.push('2d ' + read(b));
+		if (o) out.push('gl ' + texel(b));
+	}
+	const r = await fetch(URL.createObjectURL(blob));
+	const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none' });
+	out.push('fetched ' + b.width + 'x' + b.height);
+	try {
+		await createImageBitmap(new Blob(['not an image']));
+		out.push('text decoded');
+	} catch (e) {
+		out.push('text ' + e.name);
+	}
+	console.log(out.join('\n'));
+})();
+</script>

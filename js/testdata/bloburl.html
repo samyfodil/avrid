@@ -1,0 +1,32 @@
+<!-- What Chrome logs is bloburl.want. -->
+<script>
+const out = [];
+const u = URL.createObjectURL(new Blob(['out.push("script ran " + document.currentScript.src.startsWith("blob:"));'], { type: 'text/javascript' }));
+out.push(u.replace(/[0-9a-f-]{36}$/, 'UUID'), /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u));
+try {
+	URL.createObjectURL('x');
+} catch (e) {
+	out.push('string ' + e.name);
+}
+const s = document.createElement('script');
+s.src = u;
+s.onload = async () => {
+	const r = await fetch(u);
+	out.push('fetch ' + r.status + ' ' + r.headers.get('content-type') + ' ' + r.headers.get('content-length') + ' ' + (await r.text()).length);
+	const x = new XMLHttpRequest();
+	x.open('GET', u);
+	x.onload = async () => {
+		out.push('xhr ' + x.status + ' ' + x.responseText.length);
+		URL.revokeObjectURL(u);
+		try {
+			await fetch(u);
+			out.push('revoked fetched');
+		} catch (e) {
+			out.push('revoked ' + e.name);
+		}
+		console.log(out.join('\n'));
+	};
+	x.send();
+};
+document.head.append(s);
+</script>

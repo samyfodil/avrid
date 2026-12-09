@@ -1,0 +1,118 @@
+<!doctype html><meta charset=utf-8><body><form id=f><input id=a required><input type=checkbox id=b required><input type=radio name=r id=r1 required><input type=radio name=r id=r2><select id=s required><option value="">pick</option><option>x</option></select><textarea id=ta required></textarea><fieldset id=fs><input id=fi type=email value=x></fieldset></form><script>
+const out = [];
+{
+const t = (s) => { try { const v = (0, eval)(s); return v === null ? 'null' : typeof v === 'object' || typeof v === 'function' ? Object.prototype.toString.call(v).slice(8, -1) : typeof v + ':' + String(v); } catch (e) { return e.name + ': ' + e.message; } };
+const mk = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstChild; };
+const inp = (type, attrs = '') => mk('<input type=' + type + ' ' + attrs + '>');
+const flags = e => ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput', 'customError', 'valid'].filter(k => e.validity[k]).join('+');
+const v = (e, val) => { if (val !== undefined) e.value = val; return flags(e) + ' "' + e.validationMessage + '" ' + e.willValidate; };
+Object.assign(globalThis, { mk, inp, flags, v });
+const r = [];
+for (const s of [
+	'Object.getOwnPropertyNames(ValidityState.prototype).join()',
+	'a.validity === a.validity', 'a.validity instanceof ValidityState', 'String(a.validity)',
+	'v(a)', 'v(b)', 'v(r1)', 'v(r2)', 'v(s)', 'v(ta)', 'v(fi)',
+	'(r2.checked = true, v(r1) + " / " + v(r2))',
+	'(s.selectedIndex = 1, v(s))',
+	'v(inp("text", "required disabled"))', 'v(inp("text", "required readonly"))', 'v(inp("checkbox", "required readonly"))',
+	'v(inp("hidden", "required"))', 'v(inp("button"))', 'v(inp("reset"))', 'v(inp("submit"))', 'v(inp("image"))', 'v(inp("file", "required"))',
+	'v(mk("<button>b</button>"))', 'v(mk("<button type=button>b</button>"))', 'v(mk("<button type=reset>b</button>"))',
+	'v(mk("<output>o</output>"))', 'v(mk("<fieldset></fieldset>"))', 'v(mk("<object></object>"))',
+	'v(mk("<datalist><input required></datalist>").firstChild)', 'v(mk("<fieldset disabled><input required></fieldset>").firstChild)',
+	'v(mk("<fieldset disabled><legend><input required></legend></fieldset>").firstChild.firstChild)',
+	'v(mk("<textarea required readonly></textarea>"))', 'v(mk("<select required><option>a</select>"))',
+	'v(mk("<select required><option value=\\"\\">a<option>b</select>"))', 'v(mk("<select required multiple><option value=\\"\\">a</select>"))',
+	'v(mk("<select required size=2><option value=\\"\\">a</select>"))', 'v(mk("<select required><optgroup><option value=\\"\\">a</optgroup></select>"))',
+	'v(mk("<select required></select>"))',
+	'v(inp("email"), "x")', 'v(inp("email"), "a@")', 'v(inp("email"), "@b")', 'v(inp("email"), "a@b")', 'v(inp("email"), "a b@c")', 'v(inp("email"), "a@b..c")',
+	'v(inp("email", "multiple"), "a@b, c")', 'v(inp("email", "multiple"), "a@b,c@d")', 'v(inp("email"), "a@-b")', 'v(inp("email"), "a@b_c")',
+	'v(inp("url"), "x")', 'v(inp("url"), "http://x")', 'v(inp("url"), "a:b")', 'v(inp("url"), "http://")',
+	'v(inp("text", "pattern=[a-z]+"), "A1")', 'v(inp("text", "pattern=[a-z]+"), "ab")', 'v(inp("text", "pattern=[a-z]+ title=lower"), "A")',
+	'v(inp("text", "pattern=[a-z"), "A")', 'v(inp("text", "pattern=a|b"), "ab")', 'v(inp("text", "pattern=[a-z]+"), "")',
+	'v(inp("email", "multiple pattern=a@b"), "a@b,a@b")', 'v(inp("email", "multiple pattern=a@b"), "a@b,c@d")', 'v(inp("number", "pattern=1"), "2")',
+	'v(inp("text", "maxlength=2"), "abc")', 'v(inp("text", "minlength=4"), "abc")',
+	'v(inp("number", "min=5"), "3")', 'v(inp("number", "max=5"), "7")', 'v(inp("number", "min=5 max=1"), "3")',
+	'v(inp("number", "step=2"), "3")', 'v(inp("number", "min=1 step=2"), "4")', 'v(inp("number", "step=0.1"), "0.35")', 'v(inp("number", "step=any"), "0.35")',
+	'v(inp("number"), "1.5")', 'v(inp("number", "step=2 min=1"), "2")', 'v(inp("number", "max=10 step=3"), "11")',
+	'v(inp("date", "min=2024-01-02"), "2024-01-01")', 'v(inp("date", "max=2024-01-02"), "2024-01-03")', 'v(inp("date", "step=2"), "2024-01-02")',
+	'v(inp("time", "min=10:00"), "09:00")', 'v(inp("time", "step=900"), "09:10")', 'v(inp("month", "min=2024-02"), "2024-01")', 'v(inp("week", "max=2024-W02"), "2024-W03")',
+	'v(inp("datetime-local", "min=2024-01-01T10:00"), "2024-01-01T09:00")', 'v(inp("time", "min=22:00 max=02:00"), "23:00")', 'v(inp("time", "min=22:00 max=02:00"), "12:00")',
+	'v(inp("range", "min=5"), "3")',
+	'(() => { const x = inp("text"); x.setCustomValidity("bad"); const a = v(x); x.setCustomValidity(""); return a + " / " + v(x); })()',
+	'(() => { const x = inp("text", "required"); x.setCustomValidity("bad"); return v(x); })()',
+	'(() => { const x = inp("text", "disabled"); x.setCustomValidity("bad"); return v(x) + ":" + x.checkValidity(); })()',
+	'(() => { const x = mk("<fieldset></fieldset>"); x.setCustomValidity("bad"); return v(x) + ":" + x.checkValidity() + ":" + x.matches(":invalid"); })()',
+	'(() => { const x = mk("<output></output>"); x.setCustomValidity("bad"); return v(x) + ":" + x.checkValidity(); })()',
+	'(() => { const x = inp("text"); x.setCustomValidity(null); return JSON.stringify(x.validationMessage); })()',
+	'(() => { const x = inp("text"); x.setCustomValidity(); return 1; })()',
+	'(() => { const x = inp("text", "required"); const ev = []; x.addEventListener("invalid", e => ev.push(e.bubbles + "/" + e.cancelable + "/" + e.isTrusted)); const a = x.checkValidity(); return a + ":" + ev.join(); })()',
+	'(() => { const f = mk("<form><input required><input required><input></form>"); const ev = []; f.addEventListener("invalid", e => ev.push(e.target.tagName), true); return f.checkValidity() + ":" + ev.join(); })()',
+	'(() => { const f = mk("<form><input required></form>"); f.firstChild.addEventListener("invalid", e => e.preventDefault()); return f.checkValidity() + ":" + f.firstChild.checkValidity(); })()',
+	'(() => { const f = mk("<form><fieldset><input required></fieldset></form>"); return f.firstChild.checkValidity() + ":" + f.firstChild.matches(":invalid") + ":" + f.matches(":invalid") + ":" + f.firstChild.reportValidity(); })()',
+	'(() => { const x = inp("text", "required"); return x.matches(":invalid") + ":" + x.matches(":valid") + ":" + (x.value = "a", x.matches(":valid")); })()',
+	'(() => { const x = inp("text", "required disabled"); return x.matches(":invalid") + ":" + x.matches(":valid"); })()',
+	'(() => { const x = inp("number", "min=5"); x.value = 3; return x.matches(":out-of-range") + ":" + x.matches(":in-range") + ":" + (x.value = 6, x.matches(":in-range")); })()',
+	'(() => { const x = inp("text", "min=5"); return x.matches(":out-of-range") + ":" + x.matches(":in-range"); })()',
+	'(() => { const x = inp("number"); return x.matches(":in-range"); })()',
+	'(() => { const f = mk("<form><input required></form>"); return f.matches(":invalid") + ":" + f.matches(":valid") + ":" + (f.firstChild.value = "x", f.matches(":valid")); })()',
+	'(() => { const f = mk("<form><input required></form>"); document.body.append(f); const ev = []; f.addEventListener("submit", e => { ev.push("submit"); e.preventDefault(); }); f.addEventListener("invalid", e => ev.push("invalid"), true); f.requestSubmit(); f.noValidate = true; f.requestSubmit(); f.remove(); return ev.join(); })()',
+	'(() => { const f = mk("<form><input required><button formnovalidate>b</button></form>"); document.body.append(f); const ev = []; f.addEventListener("submit", e => { ev.push("submit"); e.preventDefault(); }); f.addEventListener("invalid", e => ev.push("invalid"), true); f.requestSubmit(f.lastChild); f.requestSubmit(); f.remove(); return ev.join(); })()',
+	'(() => { const f = mk("<form><input required><button>b</button></form>"); document.body.append(f); const ev = []; f.addEventListener("submit", e => { ev.push("submit"); e.preventDefault(); }); f.addEventListener("invalid", e => ev.push("invalid"), true); f.lastChild.click(); f.remove(); return ev.join(); })()',
+	'(() => { const f = mk("<form><input required><input type=submit></form>"); document.body.append(f); const ev = []; f.addEventListener("submit", e => { ev.push("submit"); e.preventDefault(); }); f.addEventListener("invalid", e => ev.push("invalid"), true); f.lastChild.click(); f.remove(); return ev.join(); })()',
+	'(() => { const f = mk("<form><input required></form>"); return f.reportValidity(); })()',
+	'(() => { const x = inp("text", "required"); return x.reportValidity(); })()',
+	'(() => { const x = inp("text", "maxlength=2 value=abc"); return v(x); })()',
+	'typeof HTMLObjectElement.prototype.checkValidity + typeof HTMLFieldSetElement.prototype.checkValidity + typeof HTMLOutputElement.prototype.checkValidity + typeof HTMLFormElement.prototype.reportValidity',
+	'mk("<fieldset></fieldset>").type + ":" + mk("<output></output>").type',
+	'(() => { const x = mk("<object></object>"); return v(x) + ":" + typeof x.setCustomValidity; })()',
+]) r.push(s + '=' + t(s));
+out.push(r.join(' | '));
+}
+{
+const t = (s) => { try { const v = (0, eval)(s); return v === null ? 'null' : typeof v === 'object' || typeof v === 'function' ? Object.prototype.toString.call(v).slice(8, -1) : typeof v + ':' + String(v); } catch (e) { return e.name + ': ' + e.message; } };
+const mk = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstChild; };
+const inp = (type, attrs = '') => mk('<input type=' + type + ' ' + attrs + '>');
+const flags = e => ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput', 'customError', 'valid'].filter(k => e.validity[k]).join('+');
+const v = (e, val) => { if (val !== undefined) e.value = val; return flags(e) + ' "' + e.validationMessage + '"'; };
+Object.assign(globalThis, { mk, inp, flags, v });
+const r = [];
+for (const s of [
+	'v(inp("time", "min=10:00:05"), "09:00")', 'v(inp("time", "min=10:00:05.5"), "09:00")', 'v(inp("time", "max=13:00"), "14:00")', 'v(inp("time", "max=00:30"), "01:00")',
+	'v(inp("time", "step=1 min=10:00:05"), "09:00")', 'v(inp("time", "step=0.5"), "09:00:00.25")', 'v(inp("time", "step=90"), "09:01")',
+	'v(inp("datetime-local", "min=2024-01-01T10:00:05"), "2024-01-01T09:00")', 'v(inp("datetime-local", "step=1 max=2024-01-01T10:00:05.250"), "2024-01-01T11:00")',
+	'v(inp("date", "min=0099-01-02"), "0099-01-01")', 'v(inp("date", "min=12345-01-02"), "12345-01-01")', 'v(inp("date", "min=2024-01-02 max=2024-01-01"), "2024-01-01")',
+	'v(inp("date", "min=2024-01-02 max=2024-01-02"), "2024-01-01")', 'v(inp("number", "min=2 max=2"), "1")', 'v(inp("date", "step=7"), "2024-01-02")', 'v(inp("date", "step=7 min=2024-01-01"), "2024-01-02")',
+	'v(inp("month", "step=2"), "2024-02")', 'v(inp("month", "max=2024-12"), "2025-01")', 'v(inp("week", "step=2"), "2024-W02")', 'v(inp("week", "min=2024-W10"), "2024-W02")',
+	'v(inp("number", "min=12345.5"), "1")', 'v(inp("number", "min=1e3"), "1")', 'v(inp("number", "max=-0.5"), "1")', 'v(inp("number", "min=0.000001"), "0")', 'v(inp("number", "min=1e21"), "1")',
+	'v(inp("number", "min=1.50"), "1")', 'v(inp("number", "step=0.25 min=0.1"), "0.2")', 'v(inp("number", "step=3 max=10"), "10")', 'v(inp("number", "step=3 min=0 max=10"), "10")',
+	'v(inp("number", "step=1e-1"), "0.05")', 'v(inp("number", "value=0.5"), "1")', 'v(inp("number", "value=0.5 step=2"), "1")', 'v(inp("number", "step=0"), "1.5")', 'v(inp("number", "step=-1"), "1.5")',
+	'v(inp("number", "step=2 max=3"), "3")', 'v(inp("number", "min=-5 step=2"), "-2")', 'v(inp("number", "step=1.5"), "2")',
+	'v(inp("date", "value=2024-01-02 step=2"), "2024-01-01")', 'v(inp("range", "value=3"), "4")',
+	'v(inp("email"), "a@b.")', 'v(inp("email"), ".a@b")', 'v(inp("email"), "a@b.c_")', 'v(inp("email", "multiple"), "a@b,,c@d")', 'v(inp("email", "multiple"), "a@b, a@-c")', 'v(inp("email"), "a@" + "b".repeat(64))',
+	'v(inp("email"), "a@b@c")', 'v(inp("email"), "a@b c")',
+	'v(inp("url"), "javascript:x")', 'v(inp("url"), "//x")', 'v(inp("url"), "http://[::1]")', 'v(inp("url"), "http://x:99999")',
+	'v(inp("text", "pattern=[\\\\p{L}--[a-z]]+"), "A")', 'v(inp("text", "pattern=a(?=b)"), "a")', 'v(inp("tel", "pattern=[0-9]+"), "1a")', 'v(inp("password", "pattern=x"), "y")', 'v(inp("search", "pattern=x"), "y")', 'v(inp("url", "pattern=x"), "http://y")',
+	'v(mk("<textarea maxlength=2>abc</textarea>"))', 'v(mk("<button></button>"))',
+	'(() => { const x = inp("text", "required"); x.setCustomValidity("a\\r\\nb"); return JSON.stringify(x.validationMessage); })()',
+	'(() => { const x = mk("<select required><option value=\\"\\">a</select>"); x.disabled = true; return v(x) + ":" + x.willValidate; })()',
+	'(() => { const x = inp("checkbox", "required disabled"); return v(x); })()', '(() => { const x = inp("radio", "required name=q disabled"); return v(x); })()',
+	'(() => { const x = inp("date", "required readonly"); return v(x); })()', '(() => { const x = inp("number", "min=5 disabled"); x.value = 1; return v(x) + ":" + x.matches(":out-of-range") + x.matches(":in-range"); })()',
+	'(() => { const x = inp("radio", "required"); return v(x); })()', '(() => { const x = inp("radio", "required name=q"); return v(x); })()',
+	'(() => { const f = mk("<form><input type=image required></form>"); return f.checkValidity(); })()',
+	'(() => { const f = mk("<form><fieldset><input required></fieldset><object></object><output></output></form>"); f.elements[1].setCustomValidity("x"); f.elements[2].setCustomValidity("x"); return f.checkValidity() + ":" + f.firstChild.checkValidity(); })()',
+	'(() => { const f = mk("<form><input required></form>"); document.body.append(f); f.firstChild.focus(); const a = document.activeElement === f.firstChild; f.firstChild.blur(); f.reportValidity(); const b = document.activeElement === f.firstChild; f.remove(); return a + ":" + b; })()',
+	'(() => { const f = mk("<form><input required style=display:none name=hid><input required name=vis></form>"); document.body.append(f); f.reportValidity(); const b = document.activeElement && document.activeElement.name; f.remove(); return b; })()',
+	'(() => { const x = inp("text", "required"); return x.matches(":user-invalid") + ":" + x.matches(":user-valid"); })()',
+	'(() => { const f = mk("<fieldset><input required></fieldset>"); return f.matches(":invalid") + ":" + f.matches(":valid"); })()',
+	'(() => { const f = mk("<fieldset><input></fieldset>"); return f.matches(":invalid") + ":" + f.matches(":valid"); })()',
+	'(() => { const f = mk("<fieldset><output></output></fieldset>"); f.firstChild.setCustomValidity("x"); return f.matches(":invalid") + ":" + f.firstChild.matches(":invalid"); })()',
+	'(() => { const x = mk("<button>b</button>"); x.setCustomValidity("x"); return x.matches(":invalid") + ":" + x.checkValidity() + ":" + x.validationMessage; })()',
+	'(() => { const x = mk("<div><input form=nope required></div>"); return x.matches(":invalid") + ":" + x.firstChild.matches(":invalid"); })()',
+	'(() => { const x = mk("<output></output>"); return x.matches(":valid") + ":" + x.matches(":invalid") + ":" + mk("<object></object>").matches(":valid") + ":" + mk("<div></div>").matches(":valid"); })()',
+	'(() => { const x = inp("hidden", "required"); return x.matches(":valid") + ":" + x.matches(":invalid") + ":" + inp("button").matches(":valid") + ":" + inp("submit").matches(":valid") + ":" + inp("image").matches(":valid") + ":" + inp("reset").matches(":valid"); })()',
+	'(() => { const x = inp("text", "disabled"); return x.matches(":valid") + ":" + mk("<button type=button></button>").matches(":valid") + ":" + mk("<fieldset></fieldset>").matches(":valid") + ":" + mk("<form></form>").matches(":valid"); })()',
+]) r.push(s + '=' + t(s));
+out.push(r.join(' | '));
+}
+console.log(out.join(' || '));
+</script>

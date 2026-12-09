@@ -1,0 +1,660 @@
+package page
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// more is the value of a property value's switch leaves out, and whether
+// it is one known.
+func (c *computed) more(prop string) (string, bool) {
+	v, ok := c.more1(prop)
+	if ok && strings.HasPrefix(prop, "background-") && prop != "background-color" && prop != "background-image" {
+		n := 0
+		for ref := c.s.BgImage; ref != 0; ref = c.imageNext(ref) {
+			n++
+		}
+		v = strings.Repeat(v+", ", max(n, 1)-1) + v
+	}
+	return v, ok
+}
+
+func (c *computed) imageNext(ref pagemem.Ref) pagemem.Ref {
+	img, _ := style.GetImage(c.n.p.mem, ref)
+	return img.Next
+}
+
+func (c *computed) more1(prop string) (string, bool) {
+	s, x := c.s, c.x
+	if v, ok := c.logical(prop); ok {
+		return v, true
+	}
+	switch prop {
+	case "justify-content":
+		return boxAlign(x.Justify, "normal"), true
+	case "align-content":
+		return boxAlign(x.AlignContent, "normal"), true
+	case "align-items":
+		return boxAlign(x.AlignItems, "normal"), true
+	case "justify-items":
+		return boxAlign(x.JustifyItems, "normal"), true
+	case "align-self":
+		return boxAlign(x.AlignSelf, "auto"), true
+	case "justify-self":
+		return boxAlign(x.JustifySelf, "auto"), true
+	case "order":
+		return strconv.Itoa(int(x.Order)), true
+	case "flex-basis":
+		switch {
+		case x.Basis == style.Auto:
+			return "auto", true
+		case x.Basis == style.BasisContent:
+			return "content", true
+		case s.Flex&style.FlexPctBasis != 0:
+			return num(x.Basis) + "%", true
+		}
+		return px(x.Basis), true
+	case "row-gap", "column-gap":
+		i, v, pct := 0, x.ColumnGap, s.Flex&style.FlexPctColumnGap != 0
+		if prop == "row-gap" {
+			i, v, pct = 1, x.RowGap, s.Flex&style.FlexPctRowGap != 0
+		}
+		switch {
+		case !x.GapSet[i]:
+			return "normal", true
+		case pct:
+			return num(v) + "%", true
+		}
+		return px(v), true
+	case "gap":
+		r, _ := c.more("row-gap")
+		col, _ := c.more("column-gap")
+		if r == col {
+			return r, true
+		}
+		return r + " " + col, true
+	case "grid-auto-flow":
+		v := "row"
+		if x.GridFlow&style.GridFlowColumn != 0 {
+			v = "column"
+		}
+		if x.GridFlow&style.GridFlowDense != 0 {
+			v += " dense"
+		}
+		return v, true
+	case "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end":
+		i := map[string]int{"grid-column-start": 0, "grid-column-end": 1, "grid-row-start": 2, "grid-row-end": 3}[prop]
+		l := x.GridPlace[i]
+		if l.Name != 0 {
+			return "", false
+		}
+		switch l.Kind {
+		case style.GridAt:
+			return strconv.Itoa(int(l.N)), true
+		case style.GridSpan:
+			return "span " + strconv.Itoa(int(l.N)), true
+		}
+		return "auto", true
+	case "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius":
+		i := map[string]int{"border-top-left-radius": 0, "border-top-right-radius": 1, "border-bottom-right-radius": 2,
+			"border-bottom-left-radius": 3}[prop]
+		h := lengthPct(x.Radius[i][0], x.RadiusPct[i][0], false)
+		v := lengthPct(x.Radius[i][1], x.RadiusPct[i][1], false)
+		if h == v {
+			return h, true
+		}
+		return h + " " + v, true
+	case "box-shadow":
+		return c.shadows(x.Shadow, true), true
+	case "text-shadow":
+		return c.shadows(s.TextShadow, false), true
+	case "outline-style":
+		return borderStyles[x.OutlineStyle], true
+	case "outline-width":
+		if x.OutlineStyle == style.BorderNone {
+			return "0px", true
+		}
+		return px(x.OutlineWidth), true
+	case "outline-offset":
+		return px(x.OutlineOffset), true
+	case "outline-color":
+		return c.current(x.OutlineColor), true
+	case "object-fit":
+		return [...]string{"fill", "contain", "cover", "none", "scale-down"}[x.Fit], true
+	case "object-position":
+		if !x.FitPosSet {
+			return "50% 50%", true
+		}
+		return lengthPct(x.FitPos[0], x.FitPosPct[0], true) + " " + lengthPct(x.FitPos[1], x.FitPosPct[1], true), true
+	case "transform-origin":
+		_, _, w, h, _ := c.box()
+		v := px(x.Origin[0]+x.OriginPct[0]*w/100) + " " + px(x.Origin[1]+x.OriginPct[1]*h/100)
+		if x.OriginZ != 0 {
+			v += " " + px(x.OriginZ)
+		}
+		return v, true
+	case "perspective-origin":
+		_, _, w, h, _ := c.box()
+		return px(x.PerspOrigin[0]+x.PerspOriginPct[0]*w/100) + " " + px(x.PerspOrigin[1]+x.PerspOriginPct[1]*h/100), true
+	case "perspective":
+		if x.Persp == 0 {
+			return "none", true
+		}
+		return px(x.Persp), true
+	case "backface-visibility":
+		if x.Space&style.BackfaceHidden != 0 {
+			return "hidden", true
+		}
+		return "visible", true
+	case "transform-style":
+		if x.Space&style.Preserve3D != 0 {
+			return "preserve-3d", true
+		}
+		return "flat", true
+	case "table-layout":
+		if x.TableFixed {
+			return "fixed", true
+		}
+		return "auto", true
+	case "caret-color":
+		if x.Paint.CaretSet {
+			return c.color(x.Paint.Caret), true
+		}
+		return c.color(s.Color), true
+	case "accent-color":
+		if x.Paint.Accent == 0 {
+			return "auto", true
+		}
+		return c.color(x.Paint.Accent), true
+	case "column-count":
+		if x.Columns == 0 {
+			return "auto", true
+		}
+		return strconv.Itoa(int(x.Columns)), true
+	case "column-width":
+		if x.ColumnWidth == style.Auto {
+			return "auto", true
+		}
+		return px(x.ColumnWidth), true
+	case "column-rule-style":
+		return borderStyles[x.RuleStyle], true
+	case "column-rule-width":
+		if x.RuleStyle == style.BorderNone {
+			return "0px", true
+		}
+		return px(x.RuleWidth), true
+	case "column-rule-color":
+		return c.current(x.RuleColor), true
+	case "column-span":
+		if x.ColumnSpanAll {
+			return "all", true
+		}
+		return "none", true
+	case "column-fill":
+		if x.ColumnFillAuto {
+			return "auto", true
+		}
+		return "balance", true
+	case "break-before":
+		return breaks[x.BreakBefore], true
+	case "break-after":
+		return breaks[x.BreakAfter], true
+	case "break-inside":
+		return breaks[x.BreakInside], true
+	case "orphans":
+		return strconv.Itoa(int(x.Orphans)), true
+	case "widows":
+		return strconv.Itoa(int(x.Widows)), true
+	case "container-type":
+		return [...]string{"normal", "inline-size", "size"}[x.Container], true
+	case "content-visibility":
+		return [...]string{"visible", "auto", "hidden"}[x.ContentVis], true
+	case "contain-intrinsic-width", "contain-intrinsic-inline-size":
+		return intrinsicSize(x, 0), true
+	case "contain-intrinsic-height", "contain-intrinsic-block-size":
+		return intrinsicSize(x, 1), true
+	case "contain-intrinsic-size":
+		w, h := intrinsicSize(x, 0), intrinsicSize(x, 1)
+		if w == h {
+			return w, true
+		}
+		return w + " " + h, true
+	case "scrollbar-width":
+		return [...]string{"auto", "thin", "none"}[s.Bars], true
+	case "text-wrap-style":
+		return [...]string{"auto", "balance", "stable", "pretty"}[s.WrapStyle], true
+	case "text-wrap-mode":
+		if s.WhiteSpace == style.WSNoWrap || s.WhiteSpace == style.WSPre {
+			return "nowrap", true
+		}
+		return "wrap", true
+	case "white-space-collapse":
+		switch s.WhiteSpace {
+		case style.WSPre, style.WSPreWrap:
+			return "preserve", true
+		case style.WSPreLine:
+			return "preserve-breaks", true
+		}
+		return "collapse", true
+	case "text-align-last":
+		if s.AlignLast == 0 {
+			return "auto", true
+		}
+		return [...]string{"start", "left", "center", "right", "end", "justify"}[min(s.AlignLast-1, style.AlignJustify)], true
+	case "writing-mode":
+		return [...]string{"horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"}[s.Writing&style.WritingMode], true
+	case "filter":
+		return c.filters(x.Filter), true
+	case "backdrop-filter":
+		return c.filters(x.Backdrop), true
+	case "background-repeat":
+		if x.BgLists[2] != 0 {
+			return "", false
+		}
+		return repeat(x.BgFlags), true
+	case "background-origin":
+		switch {
+		case x.BgFlags&style.BgOriginBorder != 0:
+			return "border-box", true
+		case x.BgFlags&style.BgOriginContent != 0:
+			return "content-box", true
+		}
+		return "padding-box", true
+	case "background-clip":
+		if x.BgFlags&style.BgClipText != 0 {
+			return "text", true
+		}
+		switch {
+		case x.BgFlags&style.BgClipPadding != 0:
+			return "padding-box", true
+		case x.BgFlags&style.BgClipContent != 0:
+			return "content-box", true
+		}
+		return "border-box", true
+	case "background-position":
+		if x.BgLists[0] != 0 {
+			return "", false
+		}
+		return lengthPct(x.BgPos[0], x.BgPosPct[0], true) + " " + lengthPct(x.BgPos[1], x.BgPosPct[1], true), true
+	case "background-size":
+		if x.BgLists[1] != 0 {
+			return "", false
+		}
+		return bgSize(x.BgFlags, x.BgSize, x.BgSizePct), true
+	case "fill":
+		return c.paint(x.Paint.Fill, x.Paint.FillServer), true
+	case "stroke":
+		return c.paint(x.Paint.Stroke, x.Paint.StrokeServer), true
+	case "stroke-width":
+		return px(x.Paint.StrokeWidth), true
+	case "fill-opacity":
+		return num(x.Paint.FillOpacity), true
+	case "stroke-opacity":
+		return num(x.Paint.StrokeOpacity), true
+	case "stroke-miterlimit":
+		return num(x.Paint.MiterLimit), true
+	case "fill-rule":
+		if x.Paint.Flags&style.EvenOdd != 0 {
+			return "evenodd", true
+		}
+		return "nonzero", true
+	case "clip-rule":
+		if x.Paint.Flags&style.ClipEvenOdd != 0 {
+			return "evenodd", true
+		}
+		return "nonzero", true
+	case "stroke-linecap":
+		switch {
+		case x.Paint.Flags&style.CapRound != 0:
+			return "round", true
+		case x.Paint.Flags&style.CapSquare != 0:
+			return "square", true
+		}
+		return "butt", true
+	case "stroke-linejoin":
+		switch {
+		case x.Paint.Flags&style.JoinRound != 0:
+			return "round", true
+		case x.Paint.Flags&style.JoinBevel != 0:
+			return "bevel", true
+		}
+		return "miter", true
+	case "text-anchor":
+		switch {
+		case x.Paint.Flags&style.AnchorMiddle != 0:
+			return "middle", true
+		case x.Paint.Flags&style.AnchorEnd != 0:
+			return "end", true
+		}
+		return "start", true
+	case "stop-color":
+		return c.color(x.Paint.StopColor), true
+	case "stop-opacity":
+		return num(x.Paint.StopOpacity), true
+	case "flood-color":
+		return c.color(x.Paint.FloodColor), true
+	case "flood-opacity":
+		return num(x.Paint.FloodOpacity), true
+	case "lighting-color":
+		return c.color(x.Paint.LightingColor), true
+	case "translate":
+		if x.Transform&style.TransformMove == 0 || x.MoveProg != [2]pagemem.Ref{} {
+			if x.Transform&style.TransformMove == 0 {
+				return "none", true
+			}
+			return "", false
+		}
+		v := lengthPct(x.Move[0], x.MovePct[0], false)
+		if y := lengthPct(x.Move[1], x.MovePct[1], false); y != "0px" || x.MoveZ != 0 {
+			v += " " + y
+		}
+		if x.MoveZ != 0 {
+			v += " " + px(x.MoveZ)
+		}
+		return v, true
+	case "rotate":
+		switch {
+		case x.Transform&style.TransformRotate == 0:
+			return "none", true
+		case x.RotAxis != [3]float32{}:
+			return "", false
+		}
+		return num(x.Rotate) + "deg", true
+	case "scale":
+		switch {
+		case x.Transform&style.TransformScale == 0:
+			return "none", true
+		case x.ScaleZ != 1:
+			return num(x.Scale[0]) + " " + num(x.Scale[1]) + " " + num(x.ScaleZ), true
+		case x.Scale[0] != x.Scale[1]:
+			return num(x.Scale[0]) + " " + num(x.Scale[1]), true
+		}
+		return num(x.Scale[0]), true
+	case "appearance", "-webkit-appearance":
+		if !x.NoAppearance {
+			switch c.n.LocalName() {
+			case "input", "textarea", "select", "button", "meter", "progress":
+				return "auto", true
+			}
+		}
+		return "none", true
+	case "font-kerning":
+		if s.FontBits&style.FontNoKern != 0 {
+			return "none", true
+		}
+		return "auto", true
+	case "overflow-block", "overflow-inline":
+		if prop == "overflow-block" != s.Vertical() {
+			return c.value("overflow-y"), true
+		}
+		return c.value("overflow-x"), true
+	case "grid-template-areas":
+		if x.GridAreas == 0 {
+			return "none", true
+		}
+	case "container-name":
+		if x.ContainerNames == [4]uint32{} {
+			return "none", true
+		}
+	case "clip-path":
+		if x.Paint.ClipPath == 0 && x.Paint.ClipShape == 0 {
+			return "none", true
+		}
+	case "marker-start", "marker-mid", "marker-end":
+		if x.Paint.Markers[map[string]int{"marker-start": 0, "marker-mid": 1, "marker-end": 2}[prop]] == 0 {
+			return "none", true
+		}
+	case "stroke-dasharray":
+		d := style.Dashes(c.n.p.mem, x.Paint.Dash)
+		if len(d) == 0 {
+			return "none", true
+		}
+		v := make([]string, len(d))
+		for i, l := range d {
+			v[i] = px(l)
+		}
+		return strings.Join(v, ", "), true
+	case "stroke-dashoffset":
+		return px(x.Paint.DashOffset), true
+	case "math-depth":
+		return strconv.Itoa(int(s.MathDepth)), true
+	case "math-style":
+		if s.Math&style.MathCompact != 0 {
+			return "compact", true
+		}
+		return "normal", true
+	case "math-shift":
+		if s.Math&style.MathShiftCompact != 0 {
+			return "compact", true
+		}
+		return "normal", true
+	case "text-emphasis-color":
+		return c.color(s.Color), true
+	case "border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius":
+		corner := map[string]string{"border-start-start-radius": "top-left", "border-start-end-radius": "top-right",
+			"border-end-start-radius": "bottom-left", "border-end-end-radius": "bottom-right"}[prop]
+		if s.RTL() {
+			corner = strings.NewReplacer("left", "right", "right", "left").Replace(corner)
+		}
+		return c.more("border-" + corner + "-radius")
+	case "mask-type":
+		if x.Paint.Flags&style.MaskAlpha != 0 {
+			return "alpha", true
+		}
+		return "luminance", true
+	case "vector-effect":
+		if x.Paint.Flags&style.NonScalingStroke != 0 {
+			return "non-scaling-stroke", true
+		}
+		return "none", true
+	}
+	if v, ok := unmodeled[prop]; ok {
+		return v, true
+	}
+	return "", false
+}
+
+// logical is a flow-relative property: the physical one its side is in
+// the element's writing mode and direction.
+func (c *computed) logical(prop string) (string, bool) {
+	for _, k := range [...]struct {
+		pre, post string
+	}{{"margin-", ""}, {"padding-", ""}, {"border-", "-width"}, {"border-", "-style"}, {"border-", "-color"}, {"inset-", ""}} {
+		if !strings.HasPrefix(prop, k.pre) || !strings.HasSuffix(prop, k.post) {
+			continue
+		}
+		side := -1
+		switch prop[len(k.pre) : len(prop)-len(k.post)] {
+		case "block-start":
+			side = style.Top
+		case "block-end":
+			side = style.Bottom
+		case "inline-start":
+			side = style.Left
+		case "inline-end":
+			side = style.Right
+		}
+		if side < 0 {
+			return "", false
+		}
+		pre := k.pre
+		if pre == "inset-" {
+			pre = ""
+		}
+		return c.value(pre + sides[style.PhysSide(side, c.s.Writing, c.s.RTL())] + k.post), true
+	}
+	v := c.s.Vertical()
+	switch prop {
+	case "block-size", "inline-size":
+		if prop == "block-size" != v {
+			return c.value("height"), true
+		}
+		return c.value("width"), true
+	case "min-block-size", "min-inline-size":
+		if prop == "min-block-size" != v {
+			return c.value("min-height"), true
+		}
+		return c.value("min-width"), true
+	case "max-block-size", "max-inline-size":
+		if prop == "max-block-size" != v {
+			return c.value("max-height"), true
+		}
+		return c.value("max-width"), true
+	}
+	return "", false
+}
+
+var breaks = [...]string{"auto", "avoid", "column"}
+
+// current is color v, or currentColor if 0.
+func (c *computed) current(v uint32) string {
+	if v == 0 {
+		return c.color(c.s.Color)
+	}
+	return c.color(v)
+}
+
+func boxAlign(v style.BoxAlign, normal string) string {
+	if v == style.BoxNormal {
+		return normal
+	}
+	return [...]string{"normal", "stretch", "start", "end", "flex-start", "flex-end", "center", "right", "baseline",
+		"last baseline", "space-between", "space-around", "space-evenly"}[v]
+}
+
+// shadows is a box-shadow (spread) or text-shadow list.
+func (c *computed) shadows(ref pagemem.Ref, spread bool) string {
+	sh := style.Shadows(c.n.p.mem, ref)
+	if len(sh) == 0 {
+		return "none"
+	}
+	v := make([]string, len(sh))
+	for i, d := range sh {
+		v[i] = c.color(d.Color) + " " + px(d.X) + " " + px(d.Y) + " " + px(d.Blur)
+		if spread {
+			v[i] += " " + px(d.Spread)
+		}
+		if d.Inset != 0 {
+			v[i] += " inset"
+		}
+	}
+	return strings.Join(v, ", ")
+}
+
+// filters is a filter list.
+func (c *computed) filters(ref pagemem.Ref) string {
+	ops := style.Filters(c.n.p.mem, ref)
+	if len(ops) == 0 {
+		return "none"
+	}
+	v := make([]string, 0, len(ops))
+	for _, f := range ops {
+		switch f.Kind {
+		case style.FilterBlur:
+			v = append(v, "blur("+px(f.A)+")")
+		case style.FilterHueRotate:
+			v = append(v, "hue-rotate("+num(f.A)+"deg)")
+		case style.FilterDropShadow:
+			v = append(v, "drop-shadow("+c.color(f.Color)+" "+px(f.X)+" "+px(f.Y)+" "+px(f.A)+")")
+		case style.FilterURL, style.FilterSVG:
+			return ""
+		default:
+			name := [...]string{"", "brightness", "contrast", "grayscale", "", "invert", "opacity", "saturate", "sepia"}[f.Kind]
+			v = append(v, name+"("+num(f.A)+")")
+		}
+	}
+	return strings.Join(v, " ")
+}
+
+// paint is fill or stroke: a color, none, or a paint server.
+func (c *computed) paint(v uint32, server pagemem.Ref) string {
+	if server != 0 {
+		return ""
+	}
+	if v == 0 {
+		return "none"
+	}
+	return c.color(v)
+}
+
+func repeat(f uint32) string {
+	switch f & (style.BgNoRepeatX | style.BgNoRepeatY) {
+	case style.BgNoRepeatX | style.BgNoRepeatY:
+		return "no-repeat"
+	case style.BgNoRepeatX:
+		return "repeat-y"
+	case style.BgNoRepeatY:
+		return "repeat-x"
+	}
+	return "repeat"
+}
+
+func bgSize(f uint32, v, pct [2]float32) string {
+	switch {
+	case f&style.BgCover != 0:
+		return "cover"
+	case f&style.BgContain != 0:
+		return "contain"
+	}
+	axis := func(pxBit, pctBit uint32, i int) string {
+		switch {
+		case f&pctBit != 0 && f&pxBit != 0:
+			return lengthPct(v[i], pct[i], true)
+		case f&pctBit != 0:
+			return num(pct[i]) + "%"
+		case f&pxBit != 0:
+			return px(v[i])
+		}
+		return "auto"
+	}
+	x, y := axis(style.BgSizePxX, style.BgSizePctX, 0), axis(style.BgSizePxY, style.BgSizePctY, 1)
+	if y == "auto" {
+		return x
+	}
+	return x + " " + y
+}
+
+// unmodeled are the initial values of the properties Chrome computes that
+// avrid doesn't model: what it draws as.
+var unmodeled = map[string]string{
+	"animation-composition": "replace", "app-region": "none", "background-blend-mode": "normal",
+	"baseline-source": "auto", "border-image-outset": "0", "border-image-repeat": "stretch",
+	"border-image-slice": "100%", "border-image-source": "none", "border-image-width": "1",
+	"box-decoration-break": "slice", "buffered-rendering": "auto", "caret-animation": "auto",
+	"color-interpolation": "srgb", "color-rendering": "auto", "dynamic-range-limit": "no-limit",
+	"empty-cells": "show", "field-sizing": "fixed", "font-language-override": "normal",
+	"font-optical-sizing": "auto", "font-palette": "normal", "font-size-adjust": "none",
+	"hyphenate-character": "auto", "hyphenate-limit-chars": "auto", "image-orientation": "from-image",
+	"image-rendering": "auto", "initial-letter": "normal", "interactivity": "auto",
+	"interpolate-size": "numeric-only", "line-break": "auto", "mix-blend-mode": "normal",
+	"object-view-box": "none", "overflow-anchor": "auto", "overlay": "none",
+	"paint-order": "normal", "print-color-adjust": "economy", "reading-flow": "normal", "reading-order": "0",
+	"ruby-align": "space-around", "ruby-position": "over", "scrollbar-color": "auto", "scrollbar-gutter": "auto",
+	"shape-image-threshold": "0", "shape-margin": "0px", "shape-outside": "none", "shape-rendering": "auto",
+	"speak": "normal", "text-autospace": "no-autospace", "text-emphasis-position": "over",
+	"text-emphasis-style": "none", "text-size-adjust": "auto", "text-spacing-trim": "normal",
+	"text-underline-position": "auto", "timeline-scope": "none",
+	"view-timeline-axis": "block", "view-timeline-inset": "auto", "view-timeline-name": "none",
+	"view-transition-class": "none", "view-transition-group": "normal", "view-transition-name": "none",
+	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
+	"text-overflow": "clip", "user-select": "auto", "touch-action": "auto", "text-rendering": "auto",
+	"transition-behavior": "normal", "transition-delay": "0s", "transition-duration": "0s",
+	"transition-property": "all", "transition-timing-function": "ease", "text-decoration-skip-ink": "auto",
+	"overscroll-behavior-block": "auto", "overscroll-behavior-inline": "auto", "baseline-shift": "0px",
+}
+
+// intrinsicSize is contain-intrinsic-width (axis 0) or -height as Chrome
+// computes it, content-visibility: auto adding auto.
+func intrinsicSize(x *style.Ext, axis int) string {
+	v := "none"
+	if x.Intrinsic[axis] != style.Auto {
+		v = px(x.Intrinsic[axis])
+	}
+	if x.IntrinsicAuto>>axis&1 != 0 || x.ContentVis == style.CVAuto {
+		v = "auto " + v
+	}
+	return v
+}

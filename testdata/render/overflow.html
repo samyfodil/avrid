@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<title>Overflow</title>
+<body>
+<div style="width: 220px; height: 50px; overflow: hidden; border: 3px solid #333; padding: 5px; background: #ffe">
+Overflow hidden cuts the text that doesn't fit in this short box, at the padding edge, while the border stays.
+</div>
+<div style="width: 220px; height: 40px; overflow: auto; border: 1px solid #999; margin-top: 8px">
+overflow: auto at scroll 0, without scroll bars: this text is cut as well when it runs past.
+</div>
+<div style="width: 200px; overflow: hidden; margin-top: 8px; background: #def">
+<div style="width: 400px; background: #9bd">a wide child is cut at the right edge of its parent</div>
+<div style="margin-left: -20px; background: #bd9">negative margin cut on the left</div>
+</div>
+<div style="overflow-x: clip; width: 150px; border: 1px solid; margin-top: 8px">
+<div style="width: 300px; height: 30px; background: #fc9">overflow-x: clip</div>
+<div style="height: 10px; margin-bottom: -20px"></div>
+</div>
+<div style="position: relative; width: 200px; height: 60px; overflow: hidden; margin-top: 30px; background: #eee">
+<div style="position: absolute; left: 150px; top: 30px; width: 100px; height: 60px; background: #c66">clipped abs</div>
+</div>
+<div style="position: relative; margin-top: 8px">
+<div style="width: 200px; height: 40px; overflow: hidden; background: #eee">
+<div style="position: absolute; left: 150px; top: 20px; width: 100px; height: 40px; background: #6c6">containing block outside: not clipped</div>
+</div>
+</div>
+<div style="width: 120px; height: 30px; overflow: hidden; margin-top: 30px; border: 2px solid #36c">
+<div style="height: 30px; overflow: hidden; width: 300px">
+nested clips intersect: nested clips intersect
+</div></div>
+<p>Inline-block with overflow: <span style="display: inline-block; width: 80px; height: 24px; overflow: hidden; background: #fcf; vertical-align: bottom">clipped inline block text</span> its baseline is the bottom edge.</p>
+<p>visibility: <span style="visibility: hidden; background: red">hidden takes space</span>| and <span style="visibility: hidden">hidden with <span style="visibility: visible; background: #9f9">a visible child</span></span>.</p>
+</body>

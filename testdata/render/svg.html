@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<title>Inline SVG</title>
+<style>
+body{font:14px sans-serif;margin:8px}
+.g{fill:green}
+svg{vertical-align:top;margin:2px}
+#css{width:80px;height:40px;background:#ddd}
+</style>
+<svg width="120" height="60"><rect x="10" y="10" width="100" height="40" fill="blue"/><rect x="30" y="20" width="60" height="20" rx="8" fill="#fc0" stroke="black" stroke-width="2"/></svg>
+<svg width="60" height="60" viewBox="0 0 10 10" style="background:#eee"><circle cx="5" cy="5" r="4" fill="red" stroke="navy"/></svg>
+<svg width="100" height="60"><ellipse cx="50" cy="30" rx="45" ry="20" fill="rgb(0 128 128)" fill-opacity=".5"/></svg>
+<svg width="100" height="60" fill="purple"><g transform="translate(10 10)"><rect width="30" height="30"/><rect x="40" width="30" height="30" class="g"/></g><rect x="5" y="45" width="90" height="10" style="fill:orange"/></svg>
+<br>
+<svg width="120" height="60" viewBox="0 0 20 10" preserveAspectRatio="none" style="background:#eee"><rect width="20" height="5" fill="teal"/></svg>
+<svg width="120" height="60" viewBox="0 0 10 10" style="background:#eee"><rect width="10" height="10" fill="maroon"/></svg>
+<svg width="120" height="60" viewBox="0 0 10 10" preserveAspectRatio="xMinYMin" style="background:#eee"><rect width="10" height="10" fill="maroon"/></svg>
+<svg width="120" height="60" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMax slice" style="background:#eee"><rect width="10" height="5" fill="maroon"/><rect y="5" width="10" height="5" fill="olive"/></svg>
+<br>
+<svg id="css"><rect width="50%" height="50%" fill="crimson"/><rect x="50%" y="50%" width="50%" height="50%" opacity=".4"/></svg>
+<svg width="100" height="50"><g opacity="0.5"><rect width="60" height="40" fill="blue"/></g><rect x="40" y="10" width="50" height="30" fill="none" stroke="green" stroke-width="4"/><rect x="0" y="0" width="10" height="10" fill="red" display="none"/></svg>
+<svg width="100" height="50"><svg x="10" y="5" width="40" height="40" viewBox="0 0 4 4"><rect width="4" height="4" fill="gold"/><circle cx="2" cy="2" r="1" fill="black"/></svg><rect x="60" y="5" width="30" height="40" transform="scale(1 0.5)" fill="indigo"/></svg>
+<div style="width:200px;border:1px solid"><svg viewBox="0 0 4 1"><rect width="4" height="1" fill="green"/><rect x="1" y=".25" width="2" height=".5" rx=".25" fill="yellow"/></svg></div>
+<div style="color:#06c">text <svg width="40" height="12"><rect width="40" height="12" fill="currentColor"/></svg> after</div>

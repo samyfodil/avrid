@@ -1,0 +1,17 @@
+<!doctype html><body><script>
+var out = [];
+const a = document.implementation.createHTMLDocument(''); const b = a.createElement('style'); a.head.appendChild(b);
+const x = document.createElement('div'), frag = document.createDocumentFragment(); frag.appendChild(x);
+const sr = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' }); const inShadow = sr.appendChild(document.createElement('p'));
+const dsr = a.body.appendChild(a.createElement('div')).attachShadow({ mode: 'open' }); const inInertShadow = dsr.appendChild(a.createElement('p'));
+const xd0 = document.implementation.createDocument(null, 'root'); const xe = xd0.documentElement.appendChild(xd0.createElement('c'));
+const p = new DOMParser().parseFromString('<p>q</p>', 'text/html').querySelector('p');
+const t = document.createElement('template'); t.innerHTML = '<i></i>';
+out.push([b.isConnected, a.isConnected, x.isConnected, frag.isConnected, inShadow.isConnected, inInertShadow.isConnected, xe.isConnected, p.isConnected, t.content.firstChild.isConnected, t.content.isConnected, document.createElement('q').isConnected].join());
+out.push([String(b.sheet), a.body.checkVisibility(), p.checkVisibility()].join());
+const ns = [document.createElementNS(null, 'Foo'), document.createElementNS(undefined, 'bar'), document.createElementNS('', 'baz')];
+out.push(ns.map(e => [e.tagName, e.namespaceURI, e instanceof HTMLElement, Object.prototype.toString.call(e)].join()).join(' '));
+const xd = document.implementation.createDocument(null, 'root');
+out.push([xd.documentElement.tagName, xd.documentElement.namespaceURI, xd.contentType, Object.prototype.toString.call(xd)].join());
+window.result = out.join('\n'); console.log(window.result);
+</script>

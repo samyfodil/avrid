@@ -1,0 +1,19 @@
+<!doctype html>
+<script>
+const l = new URLSearchParams(location.search).get('l');
+const r = [];
+const err = e => e.name + ': ' + e.message;
+(async () => {
+	for (const [label, f] of [
+		['set', () => cookieStore.set(l + 's', '1')],
+		['set none', () => cookieStore.set({ name: l + 'n', value: '1', sameSite: 'none' })],
+		['getAll', async () => (await cookieStore.getAll()).map(c => c.name).join()],
+		['get', async () => JSON.stringify(await cookieStore.get(l + 'n'))],
+		['delete', () => cookieStore.delete(l + 's')],
+	]) {
+		try { r.push(label + ' ' + await f()); } catch (e) { r.push(label + ' ' + err(e)); }
+	}
+	try { document.cookie = l + 'd=1'; r.push('document.cookie ' + document.cookie); } catch (e) { r.push('document.cookie ' + err(e)); }
+	top.postMessage(`${l}: ${r.join(' | ')}`, '*');
+})();
+</script>

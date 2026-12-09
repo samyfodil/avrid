@@ -1,0 +1,31 @@
+<!doctype html>
+<style>body{margin:0;font:13px sans-serif} div{box-sizing:content-box}</style>
+<div id=t style="width:50.3px;height:20px;transform:scale(2);transform-origin:0 0"></div>
+<div id=w style="width:216.2px;height:100.3px"></div>
+<div style="width:1000px;height:300px"><div id=p style="width:33.333%;height:33.3%"></div></div>
+<div id=r style="width:216.2px"><div id=q style="padding-top:33.3%"></div></div>
+<div id=e style="width:10.3em;height:1.7em"></div>
+<div id=m style="min-width:10.3px;max-width:300.7px;min-height:5.3px;max-height:90.9px;height:200px"></div>
+<div id=n style="display:none;width:216.2px;height:7.7px"></div>
+<div id=b style="width:100.3px;height:20.1px;padding:1.3px;border:2.1px solid;box-sizing:border-box"></div>
+<div id=f style="display:flex;width:1145px"><div class=i style="width:216.2px;margin:0 8px 0 0;height:10px"></div><div class=i style="width:216.2px;margin:0 8px;height:10px"></div><div class=i style="width:216.2px;margin:0 8px;height:10px"></div><div class=i style="width:216.2px;margin:0 8px;height:10px"></div><div class=i style="width:216.2px;margin:0 0 0 8px;height:10px"></div></div>
+<div style="width:1000px"><div id=c style="width:calc(33.333% + 0.3px);height:5px;border:0.5px solid;outline:2.7px solid;column-rule:3.6px solid;columns:2"></div></div>
+<div id=k style="width:20px;height:5px;border:1.5px solid;border-left-width:0.2px;outline:0.3px solid"></div>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const fmt = e => e.target.id + ' ' + e.contentRect.width + 'x' + e.contentRect.height + ' b' + e.borderBoxSize[0].inlineSize + 'x' + e.borderBoxSize[0].blockSize;
+const ro = new ResizeObserver(es => log.push('ro: ' + es.map(fmt).join(' | ')));
+for (const id of 'wptreqmb') ro.observe(document.getElementById(id));
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  for (const id of 'wptrqemnb') {
+    const el = document.getElementById(id), r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    log.push(id + ' rect ' + r.x + ',' + r.y + ' ' + r.width + 'x' + r.height + ' offset ' + el.offsetWidth + 'x' + el.offsetHeight + ' client ' + el.clientWidth + 'x' + el.clientHeight + ' cs ' + cs.width + ' ' + cs.height + ' ' + cs.minWidth + ' ' + cs.maxWidth + ' ' + cs.minHeight + ' ' + cs.maxHeight + (id === 'q' ? ' ' + cs.paddingTop : ''));
+  }
+  for (const id of 'bck') {
+    const el = document.getElementById(id), r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    log.push(id + ' ' + r.width + 'x' + r.height + ' client ' + el.clientWidth + 'x' + el.clientHeight + ' border ' + cs.borderTopWidth + ' ' + cs.borderLeftWidth + ' outline ' + cs.outlineWidth + ' rule ' + cs.columnRuleWidth);
+  }
+  log.push('flex ' + [...document.querySelectorAll('.i')].map(e => { const r = e.getBoundingClientRect(); return r.x + '+' + r.width; }).join(' '));
+}));
+</script>

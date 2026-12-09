@@ -1,0 +1,449 @@
+package layout
+
+import (
+	"cmp"
+	_ "embed"
+	"math"
+	"slices"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/imgdec"
+	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
+)
+
+// Resources are a page's decoded subresources, in page memory.
+type Resources struct {
+	Images      pagemem.Vec[ImageEntry] // sorted by Node
+	Backgrounds pagemem.Vec[BgEntry]    // sorted by Style
+	// Fonts are the web font families, style.Env's Families.
+	Fonts *WebFonts
+	// CJK are the font cache faces, plus one, of the regular and bold
+	// fonts Chinese, Japanese and Korean text falls back to; 0 if none.
+	CJK [2]int
+	// Frame is what the document is: FramePage, or the document of a
+	// frame, FrameLight or FrameDark.
+	Frame uint8
+	// Boxes adds a CmdBox record for each element's box and each word, for
+	// finding what is at a point of the page.
+	Boxes bool
+	// Sel is the selection of the focused text field.
+	Sel Selection
+	// Keep, if not nil, holds the mip levels made of images marked Kept,
+	// for the layouts after this one.
+	Keep *pagemem.Arena
+	// Rasters, if not nil, keeps the coverage masks the layout fills for
+	// the layouts after it.
+	Rasters *Rasters
+	// Flow, if not nil, keeps the boxes the layout placed, for Flow.Order
+	// to order them for paint again with their transforms changed.
+	Flow *Flow
+	// Scrolled lays the page out to be shown through its viewport, which
+	// draws its scroll bars over it: it leaves room for a vertical bar if
+	// the viewport's overflow is scroll, or auto (as visible is) and Bar
+	// is set, and draws none. Its fixed boxes add nothing to its height.
+	Scrolled, Bar bool
+	// ScrollY is how far down the viewport is scrolled, px: its fixed
+	// boxes are placed there, and its sticky ones stick to it.
+	ScrollY int
+	// Layers, with Scrolled, places the fixed boxes in the viewport as if
+	// it were not scrolled, for them to be painted apart from the rest and
+	// drawn over it where it is scrolled to (see List.Fixed).
+	Layers bool
+	// Flat are the boxes sticky in the viewport a layout with Layers
+	// places with the rest, where they stick as it is scrolled, rather than
+	// apart: those painted under what is not apart (see List.Flatten).
+	Flat map[dom.Ref]bool
+	// Scrolls are where the boxes that scroll their overflow are scrolled
+	// to, as their scrollLeft and scrollTop are, kept within their
+	// content; those not in it are at the start.
+	Scrolls map[dom.Ref][2]int32
+	// Shown are the boxes with content-visibility: auto near enough the
+	// viewport to lay out their contents; the others skip them. Remembered
+	// are the content box sizes of the boxes last laid out with their
+	// contents, which a contain-intrinsic-size with auto sizes them as
+	// while they skip them.
+	Shown      map[dom.Ref]bool
+	Remembered map[dom.Ref][2]float32
+	// Look is how the scroll bars of a box the mouse is over or presses
+	// look.
+	Look BarLook
+}
+
+// WebFace is a font cache face of a web font family, the synthetic styles
+// (font.SynthBold, font.SynthItalic) it is drawn in, and the characters it
+// draws, the first and last of each range of them; nil is all. Pending is
+// set where the face is that of a rule whose font is not loaded yet (see
+// WebRule.Load), and Face is not one.
+type WebFace struct {
+	Face    uint8
+	Syn     uint8
+	Pending bool
+	family  uint8
+	rule    uint16
+	Ranges  []rune
+}
+
+// covers reports whether r is in ranges (see WebFace).
+func covers(ranges []rune, r rune) bool { return style.InRanges(ranges, r) }
+
+// PrimaryFace is the face of faces Blink takes a family's metrics from:
+// the first that draws a space, or else the first.
+func PrimaryFace(faces []WebFace) WebFace {
+	for _, w := range faces {
+		if covers(w.Ranges, ' ') {
+			return w
+		}
+	}
+	return faces[0]
+}
+
+// BgEntry is the image a background url() loaded: Style is its style.Image
+// record, Image the Ref of an Image record, or for an SVG image, SVG the
+// root element of its document; both 0 if it failed.
+type BgEntry struct {
+	Style pagemem.Ref
+	Image pagemem.Ref
+	SVG   dom.Ref
+}
+
+// bgLoaded is the decoded image of background image record ref, or the
+// root element of the SVG image it loaded.
+func (e *engine) bgLoaded(ref pagemem.Ref) (pagemem.Ref, *Image, dom.Ref) {
+	if e.res == nil {
+		return 0, nil, 0
+	}
+	bgs := e.res.Backgrounds.Slice()
+	i, ok := slices.BinarySearchFunc(bgs, ref, func(b BgEntry, r pagemem.Ref) int { return cmp.Compare(b.Style, r) })
+	if !ok || bgs[i].Image == 0 {
+		if ok {
+			return 0, nil, bgs[i].SVG
+		}
+		return 0, nil, 0
+	}
+	return bgs[i].Image, (*Image)(e.mem.Ptr(bgs[i].Image)), 0
+}
+
+// ImageEntry is the image element Node loaded: Image is the Ref of an Image
+// record, or for an SVG image, SVG is the root element of its document;
+// both are 0 if loading or decoding failed.
+type ImageEntry struct {
+	Node  dom.Ref
+	Image pagemem.Ref
+	SVG   dom.Ref
+	// Loading is set for an image still being fetched, which has no
+	// size of its own and draws nothing yet.
+	Loading bool
+	// Density is the image's pixel density, from a srcset descriptor;
+	// its natural size is its pixel size divided by it. 0 means 1.
+	Density float32
+	// Doc is set for an object or embed that loaded a document, which
+	// it shows as a frame.
+	Doc bool
+}
+
+func (e *engine) loaded(n dom.Ref) (pagemem.Ref, *Image) {
+	ref, img, _ := e.loadedAt(n)
+	return ref, img
+}
+
+// loadedAt is loaded with the image's pixel density.
+func (e *engine) loadedAt(n dom.Ref) (pagemem.Ref, *Image, float32) {
+	ie := e.imageEntry(n)
+	if ie == nil || ie.Image == 0 {
+		return 0, nil, 1
+	}
+	d := ie.Density
+	if d <= 0 {
+		d = 1
+	}
+	return ie.Image, (*Image)(e.mem.Ptr(ie.Image)), d
+}
+
+// svgImage is the root element of the SVG image element n shows, or 0.
+func (e *engine) svgImage(n dom.Ref) dom.Ref {
+	if ie := e.imageEntry(n); ie != nil {
+		return ie.SVG
+	}
+	return 0
+}
+
+func (e *engine) imageEntry(n dom.Ref) *ImageEntry {
+	if e.res == nil {
+		return nil
+	}
+	imgs := e.res.Images.Slice()
+	lo, hi := 0, len(imgs)
+	for lo < hi {
+		m := (lo + hi) / 2
+		if imgs[m].Node < n {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	if lo == len(imgs) || imgs[lo].Node != n {
+		return nil
+	}
+	return &imgs[lo]
+}
+
+// imageSize is an image's natural size, or for one that did not load, the
+// size of the box its alt text is shown in.
+func (e *engine) imageSize(n dom.Ref, s *style.Style, cw float32) (w, h float32) {
+	if _, img, d := e.loadedAt(n); img != nil {
+		return float32(img.W) / d, float32(img.H) / d
+	}
+	if root := e.svgImage(n); root != 0 {
+		// A missing natural width or height is the default object size's.
+		w, h, ratio := e.svgNatural(root)
+		if w == 0 && h == 0 && ratio > 0 {
+			return 300, 300 / ratio
+		}
+		if w == 0 {
+			w = 300
+		}
+		if h == 0 {
+			h = 150
+		}
+		return w, h
+	}
+	if ie := e.imageEntry(n); ie != nil && ie.Loading {
+		return 0, 0
+	}
+	if alt := e.brokenLabel(n); alt != nil {
+		return 16 + e.measure(alt, s), max(e.lineHeight(s), 16)
+	}
+	if _, ok := e.doc.Attr(n, "alt"); ok || e.unnamed(n) != namedImage {
+		return 0, 0
+	}
+	return 16, 16
+}
+
+// How an <img> names its image: by a source, not at all (no src, srcset
+// or <picture> source), or by an empty src. Chrome gives an image of
+// either of the last two no natural size, and draws no broken-image icon
+// in one that names none.
+const (
+	namedImage = iota
+	noImage
+	emptyImage
+)
+
+func (e *engine) unnamed(n dom.Ref) uint8 {
+	d := e.doc
+	if !d.IsHTML(n, dom.TagImg) {
+		return namedImage
+	}
+	if _, ok := d.Attr(n, "srcset"); ok {
+		return namedImage
+	}
+	if p := d.Parent(n); p != 0 && d.IsHTML(p, dom.TagPicture) {
+		return namedImage
+	}
+	src, ok := d.Attr(n, "src")
+	switch {
+	case !ok:
+		return noImage
+	case len(trimSpaces(src)) == 0:
+		return emptyImage
+	}
+	return namedImage
+}
+
+// brokenLabel is the text Chrome shows after the broken-image icon in
+// place of image n, which did not load, or nil: its alt text, or for an
+// image button, "Submit" without one. Such an image is laid out as that
+// line of text, whatever its size.
+func (e *engine) brokenLabel(n dom.Ref) []byte {
+	d := e.doc
+	t := d.Tag(n)
+	if t != dom.TagImg && (t != dom.TagInput || style.InputType(d, n) != "image") {
+		return nil
+	}
+	if _, img := e.loaded(n); img != nil || e.svgImage(n) != 0 {
+		return nil
+	}
+	alt, _ := d.Attr(n, "alt")
+	if len(alt) == 0 && t == dom.TagInput {
+		return submitText
+	}
+	if len(alt) == 0 {
+		return nil
+	}
+	return alt
+}
+
+var submitText = []byte("Submit")
+
+// brokenImage is Blink's broken image resource, IDR_BROKENIMAGE at 1x.
+//
+//go:embed broken_image.png
+var brokenImage []byte
+
+// drawBrokenIcon draws Chrome's broken image icon with its top left at
+// (x, y): the resource stretched to the 16px square Blink's fallback
+// content gives it.
+func (e *engine) drawBrokenIcon(x, y int32) {
+	if e.brokenImg == 0 {
+		img, err := imgdec.Decode(brokenImage, e.frame, e.scratch, 1<<10)
+		if err != nil {
+			return
+		}
+		e.brokenImg = e.frame.Alloc(uint32(unsafe.Sizeof(Image{})), 4)
+		*(*Image)(e.mem.Ptr(e.brokenImg)) = Image{Pix: img.Pix, W: img.W, H: img.H}
+	}
+	e.list.add(CmdImage, x, y, 16, 16, 0, e.brokenImg)
+}
+
+// objectFit is where object-fit and object-position put image img in the
+// content box at (x, y), w×h, whose pixel box starts at (x0, y0): its
+// origin relative to that, then its size.
+func (e *engine) objectFit(x *style.Ext, img *Image, density, bx, by, w, h float32, x0, y0 int32) [4]int32 {
+	iw, ih := float32(img.W)/density, float32(img.H)/density
+	dw, dh := w, h
+	if x.Fit != style.FitFill && iw > 0 && ih > 0 {
+		k := float32(1)
+		switch x.Fit {
+		case style.FitContain:
+			k = min(w/iw, h/ih)
+		case style.FitCover:
+			k = max(w/iw, h/ih)
+		case style.FitScaleDown:
+			k = min(w/iw, h/ih, 1)
+		}
+		dw, dh = iw*k, ih*k
+	}
+	pos, pct := x.FitPos, x.FitPosPct
+	if !x.FitPosSet {
+		pos, pct = [2]float32{}, [2]float32{50, 50}
+	}
+	ox := bx + pos[0] + pct[0]*(w-dw)/100
+	oy := by + pos[1] + pct[1]*(h-dh)/100
+	return [4]int32{snap(ox) - x0, snap(oy) - y0, snap(ox+dw) - snap(ox), snap(oy+dh) - snap(oy)}
+}
+
+// image draws n's image into the content box at (x, y), w×h, or its alt
+// text in a light frame when it did not load.
+func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
+	x0, y0, x1, y1 := snap(x), snap(y), snap(x+w), snap(y+h)
+	if x1 <= x0 || y1 <= y0 {
+		return
+	}
+	if root := e.svgImage(n); root != 0 {
+		if bg := e.svgStyle(root).Background; bg>>24 != 0 {
+			e.list.add(CmdRect, x0, y0, x1-x0, y1-y0, bg, 0)
+		}
+		e.svg(root, x, y, w, h, true)
+		return
+	}
+	if ref, img, density := e.loadedAt(n); img != nil {
+		bw, bh := x1-x0, y1-y0
+		tile := [4]int32{0, 0, bw, bh}
+		if s.Ext != 0 {
+			tile = e.objectFit(s.X(e.mem), img, density, x, y, w, h, x0, y0)
+		}
+		lim := [4]int32{max(tile[0], 0), max(tile[1], 0), min(tile[0]+tile[2], bw), min(tile[1]+tile[3], bh)}
+		if lim[2] <= lim[0] || lim[3] <= lim[1] {
+			return
+		}
+		var cr [4][2]float32
+		round := false
+		if s.Ext != 0 {
+			// A rounded image is a shape filled with it, its corners
+			// those of the content box.
+			in := borderWidths(s)
+			for i, v := range s.Pad {
+				in[i] += snap(v)
+			}
+			var r [4][2]float32
+			if r, round = radii(s.X(e.mem), bw+in[1]+in[3], bh+in[0]+in[2]); round {
+				cr = insetRadii(&r, in)
+			}
+		}
+		full := [4]int32{0, 0, int32(img.W), int32(img.H)}
+		src := [4]float32{0, 0, float32(img.W), float32(img.H)}
+		orig := ref
+		if m, adj := e.mip(ref, full, [2]float32{float32(tile[2]) / float32(img.W), float32(tile[3]) / float32(img.H)}); m != 0 {
+			ref, src[2], src[3] = m, float32(src[2]*adj[0]), float32(src[3]*adj[1])
+		}
+		n0 := e.list.Cmds.Len()
+		if !round && tile == [4]int32{0, 0, bw, bh} {
+			e.list.add(CmdImage, x0, y0, bw, bh, 0, ref)
+			e.boxPen(-1, n0, [4]float32{x, y, x + w, y + h}, [4]int32{x0, y0, x1, y1})
+			if b := e.boxOf(n); b >= 0 {
+				e.media(n0, b, orig, [4]float32{x, y, x + w, y + h}, [4]float32{x, y, x + w, y + h})
+			}
+			return
+		}
+		if sh := e.shape(x0, y0, x1, y1, &cr, 0xffffffff, nil, 0); sh != nil {
+			sh.Tile, sh.Lim = tile, lim
+			sh.Img = [4]float32{float32(tile[0]), float32(tile[1]), float32(tile[2]), float32(tile[3])}
+			sh.Src = src
+			sh.Fill, sh.FillImage = ref, 1
+			if b := e.boxOf(n); b >= 0 {
+				e.media(n0, b, orig, [4]float32{float32(x0 + tile[0]), float32(y0 + tile[1]), float32(x0 + tile[0] + tile[2]), float32(y0 + tile[1] + tile[3])},
+					[4]float32{x, y, x + w, y + h})
+			}
+		}
+		return
+	}
+	if e.doc.Tag(n) == dom.TagVideo {
+		return
+	}
+	if ie := e.imageEntry(n); ie != nil && ie.Loading {
+		return
+	}
+	if alt := e.brokenLabel(n); alt != nil {
+		e.drawBrokenIcon(x0, y0)
+		e.text(alt, s, x+16, e.brokenBase(s, y, h))
+		return
+	}
+	if w == 16 && h == 16 {
+		e.drawBrokenIcon(x0, y0)
+		return
+	}
+	const frame = 0xffc0c0c0
+	e.list.add(CmdRect, x0, y0, x1-x0, 1, frame, 0)
+	e.list.add(CmdRect, x0, y1-1, x1-x0, 1, frame, 0)
+	e.list.add(CmdRect, x0, y0+1, 1, y1-y0-2, frame, 0)
+	e.list.add(CmdRect, x1-1, y0+1, 1, y1-y0-2, frame, 0)
+	if e.unnamed(n) == noImage {
+		return
+	}
+	c0 := e.list.Cmds.Len()
+	e.drawBrokenIcon(x0+2, y0+2)
+	e.clip(c0, x+1, y+1, x+w-1, y+h-1)
+}
+
+// media notes that command c draws image img, of the element whose
+// CmdBox record is box, in rectangle r clipped to clip.
+func (e *engine) media(c, box int, img pagemem.Ref, r, clip [4]float32) {
+	at := e.list.Cmds.At(box)
+	x, y := float32(at.X), float32(at.Y)
+	e.list.Media.Push(Media{uint32(c), uint32(box), at.Mask, img, [4]float32{r[0] - x, r[1] - y, r[2] - x, r[3] - y},
+		[4]float32{clip[0] - x, clip[1] - y, clip[2] - x, clip[3] - y}})
+}
+
+// boxOf is the index of the CmdBox record of element n laid out last, -1
+// if there is none or boxes are not recorded: replaced content is drawn
+// soon after it.
+func (e *engine) boxOf(n dom.Ref) int {
+	if !e.hits {
+		return -1
+	}
+	for i := e.list.Cmds.Len() - 1; i >= max(e.list.Cmds.Len()-64, 0); i-- {
+		if c := e.list.Cmds.At(i); c.Kind == CmdBox && c.Mask == n && c.Color&BoxGenerated == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// brokenBase is the baseline of a broken image's label in its content box
+// at y, h tall.
+func (e *engine) brokenBase(s *style.Style, y, h float32) float32 {
+	a, desc, _ := e.vmetrics(s)
+	return y + float32(math.Floor(float64((h-a-desc)/2))) + a
+}

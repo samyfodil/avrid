@@ -1,0 +1,16 @@
+A open returns doc:true loading url=http://127.0.0.1:48777/ifw.html loc=http://127.0.0.1:48777/ifw.html kids=0 samewin=true mode=CSS1Compat body=null
+A after write: loading html=<html><head><title>t</title></head><body><p id="x">hi</p><script>parent.ev.push("A script:" + document.readyState + ":" + typeof document.getElementById("x") + ":" + (document.currentScript && document.currentScript.tagName) + ":" + (window === parent.frames[0]) + ":" + document.body.innerHTML.length)</script><p id="y">tail</p></body></html> mode=BackCompat title=t ev=A script:loading:object:SCRIPT:true:270
+A after write 2: <p id="x">hi</p><script>parent.ev.push("A script:" + document.readyState + ":" + typeof document.getElementById("x") + ":" + (document.currentScript && document.currentScript.tagName) + ":" + (window === parent.frames[0]) + ":" + document.body.innerHTML.length)</script><p id="y">tailmore</p>
+A after close: complete <p id="x">hi</p><script>parent.ev.push("A script:" + document.readyState + ":" + typeof document.getElementById("x") + ":" + (document.currentScript && document.currentScript.tagName) + ":" + (window === parent.frames[0]) + ":" + document.body.innerHTML.length)</script><p id="y">tailmore</p> ev=A script:loading:object:SCRIPT:true:270,A rsc:interactive,A DCL:interactive,A rsc:complete,A window load:complete,A iframe load:complete
+B: loading CSS1Compat <html><head></head><body><p>b</p>hello</body></html> url=http://127.0.0.1:48777/ifw.html
+C: loading <p>two</p>
+C closed: complete <p>two</p>
+D: <p>1</p><script>document.write("<p>2</p>"); document.open(); document.write("<p>3</p>")</script><p>2</p><p>3</p><p>4</p>
+E: <p>second</p> complete
+F: "<pre>ab\ncd</pre>"
+H after write: <p>h1</p><script src="data:text/javascript,parent.ev.push('H ext:' + document.body.innerHTML)"></script><p>h2</p>
+H after close: <p>h1</p><script src="data:text/javascript,parent.ev.push('H ext:' + document.body.innerHTML)"></script><p>h2</p> complete
+sync ev: A script:loading:object:SCRIPT:true:270,A rsc:interactive,A DCL:interactive,A rsc:complete,A window load:complete,A iframe load:complete,G body onload:true,G click:BUTTON,H ext:<p>h1</p><script src="data:text/javascript,parent.ev.push('H ext:' + document.body.innerHTML)"></script>
+later ev: A script:loading:object:SCRIPT:true:270,A rsc:interactive,A DCL:interactive,A rsc:complete,A window load:complete,A iframe load:complete,G body onload:true,G click:BUTTON,H ext:<p>h1</p><script src="data:text/javascript,parent.ev.push('H ext:' + document.body.innerHTML)"></script>
+frames: complete:<p id="x">hi</p><script>parent.ev.push("A script:" + document.readyState + ":" + typeof document.getElementById("x") + ":" + (document.currentScript && document.currentScript.tagName) + ":" + (window === parent.frames[0]) + ":" + document.body.innerHTML.length)</script><p id="y">tailmore</p> / loading:<p>b</p>hello / complete:<p>two</p> / complete:<p>1</p><script>document.write("<p>2</p>"); document.open(); document.write("<p>3</p>")</script><p>2</p><p>3</p><p>4</p> / complete:<p>second</p> / complete:<pre>ab
+cd</pre> / complete:<button onclick="parent.ev.push('G click:' + (this.tagName))">x</button> / complete:<p>h1</p><script src="data:text/javascript,parent.ev.push('H ext:' + document.body.innerHTML)"></script><p>h2</p>

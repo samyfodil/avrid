@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<title>Writing modes</title>
+<style>
+body { font: 16px/20px sans-serif; margin: 8px }
+.v { float: left; height: 220px; margin: 0 8px 8px 0; background: #eef }
+.h { clear: both; writing-mode: vertical-rl; height: 120px; background: #efe; margin-bottom: 8px }
+.h div { writing-mode: horizontal-tb; width: 80px; background: #fed }
+</style>
+<body>
+<div class="v" style="writing-mode: vertical-rl">Vertical right to left text that wraps onto a few lines.</div>
+<div class="v" style="writing-mode: vertical-rl; padding: 4px 6px 8px 10px; border: 3px solid #36c; border-left-color: #c33">Padded <span style="background: #fc8">span</span> and <b>bold</b> words</div>
+<div class="v" style="writing-mode: vertical-rl">A <img src="img/alpha.png" width="30" height="20"> and <span style="display: inline-block; background: #cfc">in block</span> b</div>
+<div class="v" style="writing-mode: vertical-rl">A <span style="font-size: 26px">Big</span> <img src="img/alpha.png" width="24" height="16" style="vertical-align: middle"> end</div>
+<div class="v" style="writing-mode: sideways-rl">Sideways right to left text</div>
+<div class="v" style="writing-mode: vertical-rl; text-align: center">centered<br>lines</div>
+<div class="v" style="writing-mode: vertical-rl; direction: rtl">rtl vertical text</div>
+<div class="h">Before <div>Horizontal box inside vertical text</div> after</div>
+</body>

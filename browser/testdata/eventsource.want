@@ -1,0 +1,45 @@
+proto url,withCredentials,readyState,onopen,onmessage,onerror,CONNECTING,OPEN,CLOSED,close,constructor
+statics length,name,prototype,CONNECTING,OPEN,CLOSED 1 0 1 2 2
+no args threw TypeError: Failed to construct 'EventSource': 1 argument required, but only 0 present.
+bad url threw SyntaxError: Failed to construct 'EventSource': Cannot open an EventSource to 'http://[bad'. The URL is invalid.
+call threw TypeError: Failed to construct 'EventSource': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+bad dict threw TypeError: Failed to construct 'EventSource': The provided value is not of type 'EventSourceInit'.
+url http://127.0.0.1:48787/sse/text?q=1#f 0 false
+closed 2
+url http://127.0.0.1:48787/sse/text 0 true
+closed 2
+url http://127.0.0.1:48787/sse/text 0 false
+closed 2
+stream
+  open 1 Event true false false
+  message 1 MessageEvent true false false "accept=text/event-stream cache=no-cache last= mode=cors dest=empty origin=" http://127.0.0.1:48787 "" null 0
+  message 1 MessageEvent true false false "one" http://127.0.0.1:48787 "" null 0
+  custom 1 MessageEvent true false false "two\nlines" http://127.0.0.1:48787 "7" null 0
+  message 1 MessageEvent true false false "three" http://127.0.0.1:48787 "7" null 0
+  message 1 MessageEvent true false false "x\ny" http://127.0.0.1:48787 "" null 0
+  message 1 MessageEvent true false false "" http://127.0.0.1:48787 "" null 0
+  message 1 MessageEvent true false false "nul" http://127.0.0.1:48787 "" null 0
+  message 1 MessageEvent true false false "�t�" http://127.0.0.1:48787 "" null 0
+  message 1 MessageEvent true false false "end" http://127.0.0.1:48787 "last" null 0
+  error 0 Event true false false
+  error 2 Event true false false
+stream closed 2
+/sse/text
+  error 2 Event true false false
+/sse/missing
+  error 2 Event true false false
+ftp://127.0.0.1:48787/x
+  error 2 Event true false false
+data:text/event-stream,data: d%0A%0A
+  open 1 Event true false false
+  message 1 MessageEvent true false false "d" null "" null 0
+handlers function null null
+onmessage held
+closed by script 2
+  open 1 Event true false false
+  message 2 MessageEvent true false false "held" http://127.0.0.1:48787 "" null 0
+after close 2
+worker function
+  open http://127.0.0.1:48787/sse/held 1
+  message held http://127.0.0.1:48787
+done

@@ -1,0 +1,8 @@
+<!doctype html><style>@font-face { font-family: A; src: url(/f/ahem.ttf) } html, body { margin: 0; font: 20px A } div, p { position: absolute; left: 0; margin: 0; white-space: nowrap }</style><script src="/f/lcp.js"></script><title>opacity</title>
+<script>
+start(() => {
+	add('<div id=v style="top: 0">XX</div><div id=o style="top: 20px; opacity: 0">XXXXXX</div><div id=h style="top: 40px; visibility: hidden">XXXXXXXX</div>');
+	at(300, () => document.getElementById('o').style.opacity = 1);
+	at(600, () => document.getElementById('h').style.visibility = 'visible');
+});
+</script>

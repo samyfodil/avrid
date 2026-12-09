@@ -1,0 +1,25 @@
+<!doctype html><script>
+var out = [];
+function t(name, f) { try { out.push(name + '=' + f()); } catch (e) { out.push(name + '!' + e.name + ':' + e.message); } }
+const m = (...a) => { const x = performance.measure(...a); return [x.startTime >= 0, x.duration >= 0, typeof x.startTime].join(); };
+for (const k of ['navigationStart', 'unloadEventStart', 'redirectStart', 'fetchStart', 'domainLookupStart', 'connectStart', 'secureConnectionStart', 'requestStart', 'responseStart', 'responseEnd', 'domLoading', 'domInteractive', 'domContentLoadedEventStart', 'domComplete', 'loadEventStart', 'loadEventEnd', 'workerStart', 'toJSON'])
+	t(k, () => m('x', k));
+t('navZero', () => performance.measure('x', 'navigationStart').startTime);
+t('endNav', () => performance.measure('x', undefined, 'navigationStart').duration >= 0);
+t('objNav', () => m('x', { start: 'navigationStart', end: 'fetchStart' }));
+t('markNav', () => performance.mark('navigationStart'));
+t('markFetch', () => performance.mark('fetchStart'));
+t('markToJSON', () => performance.mark('toJSON').name);
+t('markWorker', () => performance.mark('workerStart').name);
+t('ctor', () => new PerformanceMark('navigationStart').name);
+t('ctorLoading', () => new PerformanceMark('domLoading').name);
+t('startTimeVal', () => { const x = performance.measure('y', 'fetchStart'); return x.startTime === performance.timing.fetchStart - performance.timing.navigationStart; });
+t('keys', () => Object.keys(performance.timing.toJSON()).join());
+t('zeroNow', () => Object.entries(performance.timing.toJSON()).filter(([k, v]) => v === 0).map(([k]) => k).join());
+addEventListener('load', () => setTimeout(() => {
+	t('afterLoadEnd', () => m('x', 'loadEventEnd'));
+	t('afterUnload', () => m('x', 'unloadEventStart'));
+	t('zeroAfter', () => Object.entries(performance.timing.toJSON()).filter(([k, v]) => v === 0).map(([k]) => k).join());
+	window.result = out.join('\n');
+}, 50));
+</script>

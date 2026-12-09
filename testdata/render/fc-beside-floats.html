@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<title>Formatting contexts beside floats</title>
+<style>
+body { font: 12px sans-serif; margin: 10px }
+.box { width: 400px; background: #eee; margin-bottom: 10px; overflow: hidden }
+.l { float: left; background: #36c; color: #fff }
+.r { float: right; background: #c63; color: #fff }
+.fc { overflow: hidden; background: #6a9; color: #fff }
+</style>
+<body>
+<div class="box">
+<div class="l" style="width: 80px; height: 60px">image</div>
+<div class="fc">A media object: the text sits beside the image and keeps its own left edge when it runs past the image's bottom, which this sentence does once the lines wrap a few times over.</div>
+</div>
+<div class="box">
+<div class="r" style="width: 120px; height: 30px">wide, short</div>
+<div class="r" style="width: 200px; height: 40px; clear: right">wider, below</div>
+<div class="fc">Too tall for the space above the second float, so it narrows to the space beside both, over its whole height.</div>
+</div>
+<div class="box">
+<div class="l" style="width: 150px; height: 30px">left</div>
+<div class="r" style="width: 150px; height: 60px">right</div>
+<div class="fc" style="width: 200px; height: 20px">200px: below the left one</div>
+</div>
+<div class="box">
+<div class="l" style="width: 60px; height: 40px">left</div>
+<table style="background: #939; color: #fff"><tr><td>a table beside the float</td><td>second cell</td></tr></table>
+<div class="fc" style="margin-left: -20px">negative margin: stops at the float</div>
+</div>
+</body>

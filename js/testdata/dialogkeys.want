@@ -1,0 +1,141 @@
+closedBy: none,none,any,none,none,any
+beforetoggle#d c=true t=true closed->open open=false
+beforetoggle#d c=false t=true open->closed open=true
+closed
+timeout0 frame+0
+raf frame+1
+close at frame+0
+close#d c=false t=true open=false
+toggle#d c=false t=true closed->closed open=false
+-- modal esc, no activation
+beforetoggle#d c=true t=true closed->open open=false
+keydown Escape #db
+cancel#d c=false t=true open=true
+beforetoggle#d c=false t=true open->closed open=true
+close#d c=false t=true open=false
+toggle#d c=false t=true closed->open open=true
+toggle#d c=false t=true open->closed open=false
+-- modal esc after click
+beforetoggle#d c=true t=true closed->open open=false
+pointerdown #db
+pointerup #db
+click #db
+keydown Escape #db
+cancel#d c=true t=true open=true
+beforetoggle#d c=false t=true open->closed open=true
+close#d c=false t=true open=false
+toggle#d c=false t=true closed->open open=true
+toggle#d c=false t=true open->closed open=false
+-- modal esc canceled
+beforetoggle#d c=true t=true closed->open open=false
+pointerdown #db
+pointerup #db
+click #db
+keydown Escape #db
+cancel#d c=true t=true open=true
+toggle#d c=false t=true closed->open open=true
+open true
+beforetoggle#d c=false t=true open->closed open=true
+close#d c=false t=true open=false
+toggle#d c=false t=true open->closed open=false
+-- closedby none esc
+beforetoggle#dn c=true t=true closed->open open=false
+keydown Escape #dnb
+beforetoggle#dn c=false t=true open->closed open=true
+close#dn c=false t=true open=false
+toggle#dn c=false t=true closed->open open=true
+toggle#dn c=false t=true open->closed open=false
+-- modal click outside
+beforetoggle#d c=true t=true closed->open open=false
+pointerdown #d
+pointerup #d
+click #d
+toggle#d c=false t=true closed->open open=true
+open true
+beforetoggle#d c=false t=true open->closed open=true
+close#d c=false t=true open=false
+toggle#d c=false t=true open->closed open=false
+-- closedby any click outside
+beforetoggle#da c=true t=true closed->open open=false
+pointerdown #da
+cancel#da c=true t=true open=true
+beforetoggle#da c=false t=true open->closed open=true
+pointerup #da
+click #da
+close#da c=false t=true open=false
+toggle#da c=false t=true closed->open open=true
+toggle#da c=false t=true open->closed open=false
+open false
+-- nonmodal esc
+beforetoggle#d c=true t=true closed->open open=false
+keydown Escape #db
+toggle#d c=false t=true closed->open open=true
+open true
+beforetoggle#d c=false t=true open->closed open=true
+close#d c=false t=true open=false
+toggle#d c=false t=true open->closed open=false
+-- popover esc
+beforetoggle#p c=true t=true closed->open open=false
+beforetoggle#pm c=true t=true closed->open open=false
+keydown Escape #
+beforetoggle#p c=false t=true open->closed open=true
+toggle#p c=false t=true closed->open open=true
+toggle#p c=false t=true open->closed open=false
+toggle#pm c=false t=true closed->open open=true
+open pm
+-- popover click outside
+beforetoggle#p c=true t=true closed->open open=false
+pointerdown #
+beforetoggle#p c=false t=true open->closed open=true
+pointerup #
+click #
+toggle#p c=false t=true closed->open open=true
+toggle#p c=false t=true open->closed open=false
+open pm
+-- popover click inside
+beforetoggle#pm c=false t=true open->closed open=true
+beforetoggle#p c=true t=true closed->open open=false
+pointerdown #pb
+pointerup #pb
+click #pb
+toggle#p c=false t=true closed->open open=true
+toggle#pm c=false t=true open->closed open=false
+open p
+beforetoggle#p c=false t=true open->closed open=true
+toggle#p c=false t=true open->closed open=false
+-- popover esc with modal
+beforetoggle#d c=true t=true closed->open open=false
+beforetoggle#p c=true t=true closed->open open=false
+keydown Escape #db
+beforetoggle#p c=false t=true open->closed open=true
+toggle#d c=false t=true closed->open open=true
+toggle#p c=false t=true closed->open open=true
+toggle#p c=false t=true open->closed open=false
+open true 
+keydown Escape #db
+cancel#d c=true t=true open=true
+beforetoggle#d c=false t=true open->closed open=true
+close#d c=false t=true open=false
+toggle#d c=false t=true open->closed open=false
+open false
+-- esc keydown canceled
+beforetoggle#d c=true t=true closed->open open=false
+keydown Escape #db
+toggle#d c=false t=true closed->open open=true
+open true
+beforetoggle#d c=false t=true open->closed open=true
+close#d c=false t=true open=false
+toggle#d c=false t=true open->closed open=false
+-- hint popover esc
+beforetoggle#p c=true t=true closed->open open=false
+beforetoggle#p2 c=true t=true closed->open open=false
+keydown Escape #
+beforetoggle#p2 c=false t=true open->closed open=true
+toggle#p c=false t=true closed->open open=true
+toggle#p2 c=false t=true closed->open open=true
+toggle#p2 c=false t=true open->closed open=false
+open p
+keydown Escape #
+beforetoggle#p c=false t=true open->closed open=true
+toggle#p c=false t=true open->closed open=false
+open 

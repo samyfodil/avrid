@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Rounded clips of positioned boxes</title>
+<div style="position:relative;width:200px;height:60px;overflow:hidden;border-radius:20px"><div style="position:absolute;top:-10px;left:-10px;width:300px;height:150px;background:red"></div></div>
+<div style="position:relative;width:200px;height:60px;overflow:hidden;border-radius:20px"><div style="position:absolute;top:-10px;left:-10px;width:300px;height:150px;background:linear-gradient(red,blue)"></div></div>
+<div style="width:200px;height:60px;overflow:hidden;border-radius:20px"><iframe srcdoc="<body style=background:red>" style="border:0;margin:-10px"></iframe></div>
+<div style="position:relative;width:200px;height:60px;overflow:hidden;border-radius:20px;border:3px solid #333"><div style="position:absolute;top:-10px;left:-10px;width:300px;height:150px;background:red"></div></div>
+<div style="width:200px;height:60px;overflow:hidden;border-radius:30px 5px"><div style="position:relative;top:5px;background:linear-gradient(red,blue);height:80px">rel <span style="position:relative;left:150px;background:green;padding:20px">span</span></div></div>
+<div style="position:relative;width:220px;height:70px;overflow:hidden;border-radius:25px;background:#eee"><div style="position:absolute;inset:-5px;overflow:hidden;border-radius:40px;background:orange"><div style="position:absolute;top:0;left:0;width:300px;height:100px;background:rgba(0,0,255,.5)"></div></div></div>
+<div style="position:relative;width:200px;height:60px;overflow:hidden;border-radius:20px"><div style="position:absolute;z-index:2;top:-10px;left:-10px;width:300px;height:150px;background:purple;opacity:.7"></div><div style="position:absolute;z-index:-1;inset:0;background:yellow"></div></div>
+<div style="width:200px;height:60px;overflow:hidden;border-radius:20px"><div style="position:absolute;width:300px;height:30px;background:red"></div></div>

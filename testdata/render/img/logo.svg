@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- A logo with its own style sheet and ids that the page also uses. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="60" viewBox="0 0 120 60">
+  <style><![CDATA[
+    .mark { fill: url(#g); }
+    .word { fill: #234; font: bold 20px sans-serif; }
+    rect { stroke: #234; stroke-width: 2; }
+  ]]></style>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f80"/><stop offset="1" stop-color="#c02"/></linearGradient>
+    <symbol id="dot" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5"/></symbol>
+  </defs>
+  <rect x="4" y="4" width="52" height="52" rx="10" class="mark"/>
+  <use xlink:href="#dot" x="20" y="20" width="20" height="20" fill="#fff"/>
+  <text x="62" y="38" class="word">Logo</text>
+</svg>
