@@ -56,6 +56,7 @@ Pixel comparisons use Chrome on Linux, whose default fonts are the ones avrid bu
 | Windows | `window` | Open real windows only when asked: `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`, `AVRID_COCOA_TEST`, `AVRID_WIN32_TEST`. |
 | Races | every package with goroutines | `go test -race ./browser ./js ./paint ./panics` finds no race; under the detector's slowdown the tests that time scripts against deadlines or Chrome's timings (`TestTimeout`, `TestLCP`, `TestWorkers` and the like) fail, so only its race reports count. |
 | Crashes | `panics`, `browser/panic_test.go`, depth tests | A panic `recover` can catch, on any of avrid's goroutines, becomes an error or a crash page; parsers keep to Chrome's depth limits (`TestParserDepth`) and take time in proportion to their input however deep it nests (`TestDeepNesting`). |
+| Child processes | `browser/child_test.go` | `TestInChild` runs the automation tests again with each context in a child process (the test binary run again, through `TestMain`); `TestChildCrashes` and `TestChildHangs` make a child die of a fatal error and stop answering, and check the parent carries on. |
 
 ## Rules
 

@@ -41,7 +41,7 @@ func newAutomated(t *testing.T, opt ContextOptions, pages map[string]string) (*P
 		w.Header().Set("X-Test", r.URL.Path)
 		w.Write([]byte(s))
 	}))
-	b, err := Launch(LaunchOptions{})
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +52,9 @@ func newAutomated(t *testing.T, opt ContextOptions, pages map[string]string) (*P
 	p, err := c.NewPage()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if (c.child != nil) != b.opt.Process {
+		t.Fatalf("a context in a child process: %v, want %v", c.child != nil, b.opt.Process)
 	}
 	t.Cleanup(func() {
 		if err := b.Close(); err != nil {
@@ -137,14 +140,19 @@ func TestGoto(t *testing.T) {
 // and the network is idle only half a second after its last request; one
 // that streams never is.
 func TestWaitUntil(t *testing.T) {
-	release := make(chan struct{})
-	var once sync.Once
+	release, late := make(chan struct{}), make(chan struct{})
+	var once, lateOnce sync.Once
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/slow.png":
 			<-release
 			http.NotFound(w, r)
 		case "/late":
+			select {
+			case <-late:
+			case <-r.Context().Done():
+				return
+			}
 			w.Write([]byte("late"))
 		case "/events":
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -156,13 +164,14 @@ func TestWaitUntil(t *testing.T) {
 		default:
 			w.Header().Set("Content-Type", "text/html")
 			w.Write([]byte(`<!doctype html><img src="/slow.png"><script>
-addEventListener('load', () => setTimeout(() => fetch('/late').then(() => window.late = true), 100));
+addEventListener('load', () => fetch('/late').then(() => window.late = true));
 </script>`))
 		}
 	}))
 	defer srv.Close()
 	defer once.Do(func() { close(release) })
-	b, _ := Launch(LaunchOptions{})
+	defer lateOnce.Do(func() { close(late) })
+	b, _ := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	defer b.Close()
 	c, _ := b.NewContext(ContextOptions{NavigationTimeout: 3 * time.Second})
 	p, err := c.NewPage()
@@ -183,6 +192,7 @@ addEventListener('load', () => setTimeout(() => fetch('/late').then(() => window
 	if got := eval(t, p, "document.readyState + ' ' + !!window.late"); got != `"complete false"` {
 		t.Errorf("at load, %s", got)
 	}
+	lateOnce.Do(func() { close(late) })
 	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{WaitUntil: WaitNetworkIdle}); err != nil {
 		t.Fatal(err)
 	}
@@ -304,8 +314,14 @@ func TestEvaluate(t *testing.T) {
 	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := p.Evaluate(short, "while (true) {}", nil); err == nil || time.Since(start) > 2*time.Second {
+	if _, err := p.Evaluate(short, "while (true) {}", nil); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
 		t.Errorf("a loop ran %v, %v, want it stopped when its context ended", time.Since(start), err)
+	}
+	stop, cancelStop := context.WithCancel(ctx)
+	time.AfterFunc(200*time.Millisecond, cancelStop)
+	start = time.Now()
+	if _, err := p.Evaluate(stop, "while (true) {}", nil); !errors.Is(err, context.Canceled) || time.Since(start) > 2*time.Second {
+		t.Errorf("a loop ran %v, %v, want it stopped when its context was canceled", time.Since(start), err)
 	}
 	if got := eval(t, p, "'still ' + document.title"); got != `"still e"` {
 		t.Errorf("after a script was stopped, %s", got)
@@ -337,7 +353,7 @@ func TestContexts(t *testing.T) {
 		w.Write([]byte(`<!doctype html><title>c</title>`))
 	}))
 	defer srv.Close()
-	b, _ := Launch(LaunchOptions{})
+	b, _ := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	defer b.Close()
 	ctx := context.Background()
 	page := func(c *Context, path string) *Page {
@@ -408,15 +424,34 @@ func TestConsoleAndDialogs(t *testing.T) {
 	if got := eval(t, p, "alert('a!'); console.log('hi', 1); [confirm('c?'), prompt('p?', 'x')]"); got != `[false,"typed"]` {
 		t.Errorf("answered, confirm and prompt give %s", got)
 	}
-	eval(t, p, "setTimeout(() => { throw new Error('late') })")
-	time.Sleep(100 * time.Millisecond)
+	// The handlers have run by the time the call that caused them returns.
 	mu.Lock()
-	defer mu.Unlock()
-	got := strings.Join(seen, "\n")
-	for _, want := range []string{"alert: a! ", "log: hi 1", "confirm: c? ", "prompt: p? x", "late"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the handlers saw:\n%s\nwithout %q", got, want)
+	got, want := strings.Join(seen, "\n"), "alert: a! \nlog: hi 1\nconfirm: c? \nprompt: p? x"
+	mu.Unlock()
+	if got != want {
+		t.Errorf("as the call returned, the handlers had seen:\n%s\nwant:\n%s", got, want)
+	}
+	for i := range 20 {
+		eval(t, p, fmt.Sprintf("console.info('last', %d)", i))
+		mu.Lock()
+		last := seen[len(seen)-1]
+		mu.Unlock()
+		if want := fmt.Sprint("info: last ", i); last != want {
+			t.Fatalf("as the call returned, the handlers had last seen %q, want %q", last, want)
 		}
+	}
+	eval(t, p, "setTimeout(() => { throw new Error('late') })")
+	for end := time.Now().Add(5 * time.Second); ; {
+		mu.Lock()
+		got = strings.Join(seen, "\n")
+		mu.Unlock()
+		if strings.Contains(got, "late") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the handlers saw:\n%s\nand not the error thrown later", got)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

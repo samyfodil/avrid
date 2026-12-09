@@ -61,7 +61,8 @@ own; none of them keeps per-page data on the Go heap.
 | `cookies` | The cookie jar, as Chrome keeps it. |
 | `websocket` | The WebSocket protocol and permessage-deflate. |
 | `window` | Native windows and input with no cgo: X11 and Wayland, AppKit, Win32. |
-| `browser` | The browser: contexts and pages that programs drive ([automation.md](automation.md)), navigation, the network, history, the toolbar and the window's event loop ([browser.md](browser.md)). |
+| `browser` | The browser: contexts and pages that programs drive, in process or each context in a child process ([automation.md](automation.md)), navigation, the network, history, the toolbar and the window's event loop ([browser.md](browser.md)). |
+| `proto`, `gen` | The service a context's child process serves (`proto/avrid/browser/v1`), and the Go `buf generate` makes of it with protoc-gen-go, vtprotobuf and connect-go. |
 | `cmd/avrid` | The browser in a window. |
 | `cmd/avrid-render` | An HTML file to a PNG. |
 

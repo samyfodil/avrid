@@ -31,6 +31,7 @@ before changing anything, [docs/testing.md](docs/testing.md) before writing a te
 | `js` | The script runtime: `prelude.js` (the DOM), `web.js` and `web/*.js` (the other APIs), Go host functions. |
 | `decimal` | Decimal arithmetic for form controls, as Blink does it. |
 | `browser`, `cookies`, `websocket`, `window` | The browser, its network and its native windows. |
+| `proto`, `gen` | The service of a browser context's child process, and the Go `buf generate` makes of it. |
 | `cmd/avrid`, `cmd/avrid-render` | The browser, and HTML to PNG. |
 | `testdata` | html5lib-tests, web-platform-tests, render pages and their golden images, image corpora. |
 
@@ -71,7 +72,9 @@ before changing anything, [docs/testing.md](docs/testing.md) before writing a te
   is ever committed.
 - Generated files are regenerated with `go generate` or their generator, never edited by hand
   (`charset/tables.go`, `charset/index.bin`, `html/entities_table.go`, `layout/casetables.go`,
-  `font/ucd_tables.go`, `font/autohint_tables.go`).
+  `font/ucd_tables.go`, `font/autohint_tables.go`). `gen/` is `buf generate` from `proto/`, with
+  protoc-gen-go, protoc-gen-go-vtproto and protoc-gen-connect-go (`buf.gen.yaml`); the wire is
+  never encoded by hand.
 - Chromium and the libraries it draws with (Skia, HarfBuzz, Fontations, FreeType, libjpeg-turbo,
   libwebp) are oracles: read them and compare against them, but write avrid's own code; never copy
   theirs in. Fonts, data and test suites taken from other projects keep their licenses and are

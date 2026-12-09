@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
@@ -217,6 +218,10 @@ func describe(n page.Node) string {
 // user moving the mouse to it and pressing the button does, once it is
 // visible, stable, enabled and not covered, scrolling it into view.
 func (p *Page) Click(ctx context.Context, ref string) error {
+	if ch := p.c.child; ch != nil {
+		_, err := act(ctx, ch, p, ch.client.Click, &browserv1.ClickRequest{PageId: p.id, Ref: ref})
+		return err
+	}
 	return p.act(ctx, "click", ref, visible|stable|enabled|pointer, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
 		t.handle(window.Event{Kind: window.MouseMove, X: x, Y: y})
 		t.handle(window.Event{Kind: window.MouseDown, X: x, Y: y})
@@ -228,6 +233,10 @@ func (p *Page) Click(ctx context.Context, ref string) error {
 // Hover moves the mouse over the element ref names once it is visible,
 // stable and not covered, scrolling it into view.
 func (p *Page) Hover(ctx context.Context, ref string) error {
+	if ch := p.c.child; ch != nil {
+		_, err := act(ctx, ch, p, ch.client.Hover, &browserv1.HoverRequest{PageId: p.id, Ref: ref})
+		return err
+	}
 	return p.act(ctx, "hover", ref, visible|stable|pointer, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
 		t.handle(window.Event{Kind: window.MouseMove, X: x, Y: y})
 		return "", nil
@@ -240,6 +249,10 @@ func (p *Page) Hover(ctx context.Context, ref string) error {
 // or with value empty, presses Delete, as Playwright fills a field. Input
 // types without text, and editable content, are refused.
 func (p *Page) Fill(ctx context.Context, ref, value string) error {
+	if ch := p.c.child; ch != nil {
+		_, err := act(ctx, ch, p, ch.client.Fill, &browserv1.FillRequest{PageId: p.id, Ref: ref, Value: value})
+		return err
+	}
 	return p.act(ctx, "fill", ref, visible|editable, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		switch n.LocalName() {
 		case "textarea":
@@ -277,6 +290,10 @@ func (p *Page) Fill(ctx context.Context, ref, value string) error {
 // events go through the browser as a user's would, so a key that scrolls
 // the page scrolls it.
 func (p *Page) Press(ctx context.Context, ref, key string) error {
+	if ch := p.c.child; ch != nil {
+		_, err := act(ctx, ch, p, ch.client.Press, &browserv1.PressRequest{PageId: p.id, Ref: ref, Key: key})
+		return err
+	}
 	k, err := parsePress(key)
 	if err != nil {
 		return err
@@ -298,6 +315,10 @@ func (p *Page) Press(ctx context.Context, ref, key string) error {
 // returns the values of the options it selected. A select without
 // multiple takes one value.
 func (p *Page) SelectOption(ctx context.Context, ref string, values ...string) ([]string, error) {
+	if ch := p.c.child; ch != nil {
+		res, err := act(ctx, ch, p, ch.client.SelectOption, &browserv1.SelectOptionRequest{PageId: p.id, Ref: ref, Values: values})
+		return res.GetValues(), err
+	}
 	var chose []string
 	err := p.act(ctx, "select option", ref, visible|enabled, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		if n.LocalName() != "select" {
@@ -345,6 +366,10 @@ func (p *Page) Check(ctx context.Context, ref string) error { return p.setChecke
 func (p *Page) Uncheck(ctx context.Context, ref string) error { return p.setChecked(ctx, ref, false) }
 
 func (p *Page) setChecked(ctx context.Context, ref string, on bool) error {
+	if ch := p.c.child; ch != nil {
+		_, err := act(ctx, ch, p, ch.client.SetChecked, &browserv1.SetCheckedRequest{PageId: p.id, Ref: ref, Checked: on})
+		return err
+	}
 	state := func() (checked bool, err error) {
 		err = p.act(ctx, "check", ref, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 			c, ok := checkedState(n)
@@ -390,6 +415,10 @@ func checkedState(n page.Node) (checked, ok bool) {
 // ScrollIntoView scrolls the element ref names into view, if it is not
 // all in view, once it is stable.
 func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
+	if ch := p.c.child; ch != nil {
+		_, err := act(ctx, ch, p, ch.client.ScrollIntoView, &browserv1.ScrollIntoViewRequest{PageId: p.id, Ref: ref})
+		return err
+	}
 	return p.act(ctx, "scroll into view", ref, stable, func(_ *Tab, n page.Node, _, _ float64) (waiting, error) {
 		n.ScrollIntoView(page.ScrollCenterIfNeeded)
 		return "", nil

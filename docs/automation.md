@@ -107,6 +107,37 @@ Chrome's order (`TestUnload`). A page that cancels `beforeunload`, returns a val
 user has acted on it. A dialog declined leaves the page where it is, and the navigation's call
 fails with `ErrStayed`.
 
+## In a child process
+
+With `LaunchOptions.Process`, each context runs in a process of its own, for the failures `recover`
+cannot catch in process: Go's fatal errors (a stack overflowing, concurrent map writes, running
+out of memory) and pages that hang. The API is the same, and the automation tests run both ways
+(`TestInChild`).
+
+- The process is the program run again, with a marker in its environment; the program calls
+  `browser.Serve()` first thing in `main`, which serves the context if the marker is there and
+  otherwise returns at once. `LaunchOptions.Program` and `Args` name another program instead.
+- The parent and the child talk HTTP/2 without TLS over a Unix socket in a temporary directory,
+  on Linux, macOS and Windows alike, with ConnectRPC: the service is
+  `proto/avrid/browser/v1/context.proto`, and `buf generate` writes its Go into `gen/` with
+  vtprotobuf's marshaling. Each call of the API is one unary call; one stream carries console
+  messages, page errors, dialogs and the questions of the navigation and `Fetch` hooks out, and
+  their answers back.
+- The handlers and hooks run in the parent, on goroutines of the parent's. A dialog or a hook's
+  question holds the page until it is answered, as in process. Console messages and errors do
+  not, but each answer says how many events the child sent before it, and the call returns once
+  the parent has handled them: the handlers have seen what a call caused by the time it returns,
+  as in process.
+- A call carries its context's deadline, and a cancel when its context is canceled, so the page
+  in the child sees what it would in process and the errors come back the same: `errors.Is` finds
+  `ErrStaleRef`, `ErrStayed`, `ErrHung`, `context.DeadlineExceeded` and the navigation hook's
+  own error, and a script's exception is a `*js.Thrown`.
+- The parent kills a child whose answer to a call has not come within the page's hang time and
+  2 s of the call's context ending, and when its context closes and the child does not end in
+  5 s. The calls on a context whose child ended fail with `ErrProcessEnded`, which says how it
+  ended and the start and end of what it wrote to stderr; the program and its other contexts
+  carry on. A child ends when its parent closes its stdin, or is gone.
+
 ## Timeouts and hangs
 
 Navigation calls are bounded by `NavigationTimeout` and the others by `ActionTimeout` (30 s
@@ -116,5 +147,5 @@ page's own is bounded by the script timeout.
 
 A page whose goroutine takes no step for the script timeout plus 10 s after a call's context
 ends is dead: that call and every later one fail with `ErrHung`. Its goroutine is left as it is,
-since Go code stuck in a loop cannot be stopped, and it keeps its memory. A child process, the
-other way to run pages, does not have this problem.
+since Go code stuck in a loop cannot be stopped, and it keeps its memory. In a child process the
+memory goes with the process when its context closes.

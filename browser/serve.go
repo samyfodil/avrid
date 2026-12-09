@@ -1,0 +1,478 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"connectrpc.com/connect"
+
+	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
+	"github.com/samyfodil/avrid/gen/avrid/browser/v1/browserv1connect"
+)
+
+// childEnv names the environment variable that marks a process as a
+// context's child: the path of the socket it serves on.
+const childEnv = "AVRID_BROWSER_CHILD"
+
+// Serve runs a browser context for the parent process that started this
+// one as a context's process, with LaunchOptions.Process, and exits once
+// the parent closes it or is gone. In any other process it returns at
+// once. A program that launches a browser with LaunchOptions.Process
+// calls it first thing in main, since the context's process is the
+// program run again.
+func Serve() {
+	sock := os.Getenv(childEnv)
+	if sock == "" {
+		return
+	}
+	os.Unsetenv(childEnv)
+	if err := serve(sock); err != nil {
+		fmt.Fprintln(os.Stderr, "avrid child:", err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// serveHook, if not nil, runs at the start of each call the child takes,
+// with the call's name, for the tests to make a child hang or crash.
+var serveHook func(name string)
+
+func serve(sock string) error {
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		return err
+	}
+	s := &server{pages: map[uint64]*Page{}, calls: map[uint64]context.CancelCauseFunc{},
+		questions: map[uint64]chan *browserv1.EventsRequest{}, events: make(chan *browserv1.EventsResponse, 256), quit: make(chan struct{})}
+	mux := http.NewServeMux()
+	mux.Handle(browserv1connect.NewContextServiceHandler(s, connect.WithCodec(vtCodec{})))
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	srv := &http.Server{Handler: mux, Protocols: protocols}
+	// The parent holds the other end of stdin: it closes it to end the
+	// child, and it closes when the parent is gone, however it went.
+	go func() {
+		io.Copy(io.Discard, os.Stdin)
+		s.stop()
+	}()
+	go func() {
+		<-s.quit
+		srv.Close()
+	}()
+	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// server is a context's child: its context, pages and the calls under
+// way, and the events for the parent.
+type server struct {
+	browserv1connect.UnimplementedContextServiceHandler
+
+	mu    sync.Mutex
+	b     *Browser
+	c     *Context
+	pages map[uint64]*Page
+	page  uint64
+	calls map[uint64]context.CancelCauseFunc
+	// questions are the answers awaited, by question.
+	questions map[uint64]chan *browserv1.EventsRequest
+	question  uint64
+
+	events chan *browserv1.EventsResponse
+	// sent counts the events put on events.
+	sent atomic.Uint64
+	quit chan struct{}
+	once sync.Once
+}
+
+func (s *server) stop() {
+	s.once.Do(func() {
+		s.mu.Lock()
+		b := s.b
+		s.mu.Unlock()
+		if b != nil {
+			b.Close()
+		}
+		close(s.quit)
+	})
+}
+
+// begin starts call name with the headers h of its request: ctx with the
+// deadline the parent's has, which Cancel cancels; end ends it.
+func (s *server) begin(ctx context.Context, name string, h http.Header) (_ context.Context, end func()) {
+	if serveHook != nil {
+		serveHook(name)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	stop := func() {}
+	if ns, err := strconv.ParseInt(h.Get(deadlineHeader), 10, 64); err == nil {
+		ctx, stop = context.WithDeadline(ctx, time.Unix(0, ns))
+	}
+	id, _ := strconv.ParseUint(h.Get(callHeader), 10, 64)
+	s.mu.Lock()
+	s.calls[id] = cancel
+	s.mu.Unlock()
+	return ctx, func() {
+		s.mu.Lock()
+		delete(s.calls, id)
+		s.mu.Unlock()
+		stop()
+		cancel(nil)
+	}
+}
+
+// ask sends the parent question ev about page id, 0 for the context, and
+// waits for the answer, nil if the parent is gone first.
+func (s *server) ask(id uint64, ev *browserv1.EventsResponse) *browserv1.EventsRequest {
+	ch := make(chan *browserv1.EventsRequest, 1)
+	s.mu.Lock()
+	s.question++
+	ev.PageId, ev.QuestionId = id, s.question
+	s.questions[ev.QuestionId] = ch
+	s.mu.Unlock()
+	select {
+	case s.events <- ev:
+		s.sent.Add(1)
+	case <-s.quit:
+		return nil
+	}
+	select {
+	case a := <-ch:
+		return a
+	case <-s.quit:
+		return nil
+	}
+}
+
+func (s *server) tell(ev *browserv1.EventsResponse) {
+	select {
+	case s.events <- ev:
+		s.sent.Add(1)
+	case <-s.quit:
+	}
+}
+
+// reply is the answer to a call, msg or err, with the number of events
+// sent before it.
+func reply[T any](s *server, msg *T, err error) (*connect.Response[T], error) {
+	n := strconv.FormatUint(s.sent.Load(), 10)
+	if err != nil {
+		var ce *connect.Error
+		if errors.As(err, &ce) {
+			ce.Meta().Set(eventsHeader, n)
+		}
+		return nil, err
+	}
+	r := connect.NewResponse(msg)
+	r.Header().Set(eventsHeader, n)
+	return r, nil
+}
+
+func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRequest]) (*connect.Response[browserv1.OpenResponse], error) {
+	_, end := s.begin(ctx, "Open", req.Header())
+	defer end()
+	m := req.Msg
+	if m.HangMargin > 0 {
+		hangMargin = time.Duration(m.HangMargin)
+	}
+	opt := ContextOptions{Width: int(m.Width), Height: int(m.Height), UserAgent: m.UserAgent, Languages: m.Languages,
+		Dark: m.Dark, MaxMemory: int(m.MaxMemory), ScriptTimeout: time.Duration(m.ScriptTimeout), Files: FileAccess(m.Files),
+		CJKFonts: [2][]byte{m.CjkRegular, m.CjkBold}, NavigationTimeout: time.Duration(m.NavigationTimeout),
+		ActionTimeout: time.Duration(m.ActionTimeout)}
+	if m.Navigation {
+		opt.Navigation = func(n Navigation) error {
+			a := s.ask(0, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Navigation{
+				Navigation: &browserv1.Navigation{Url: n.URL, From: n.From, Redirect: n.Redirect}}})
+			if a == nil {
+				return ErrClosed
+			}
+			if na := a.GetNavigation(); na != nil && na.Refused {
+				return &hookRefusal{a.QuestionId, na.Error}
+			}
+			return nil
+		}
+	}
+	if m.Fetch {
+		opt.Fetch = func(r *Request) ([]byte, error) {
+			a := s.ask(0, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Fetch{Fetch: toFetch(r)}})
+			if a == nil {
+				return nil, ErrClosed
+			}
+			fa := a.GetFetch()
+			if fa == nil || fa.Failed {
+				return nil, errors.New(fa.GetError())
+			}
+			if r.Reply != nil && fa.Reply != nil {
+				*r.Reply = Reply{Status: int(fa.Reply.Status), Header: fromHeaders(fa.Reply.Header), URL: fa.Reply.Url}
+			}
+			return fa.Body, nil
+		}
+	}
+	b, err := Launch(LaunchOptions{})
+	if err != nil {
+		return nil, failure(err)
+	}
+	c, err := b.NewContext(opt)
+	if err != nil {
+		return nil, failure(err)
+	}
+	s.mu.Lock()
+	s.b, s.c = b, c
+	s.mu.Unlock()
+	return reply(s, &browserv1.OpenResponse{}, nil)
+}
+
+func (s *server) Events(ctx context.Context, st *connect.BidiStream[browserv1.EventsRequest, browserv1.EventsResponse]) error {
+	go func() {
+		for {
+			a, err := st.Receive()
+			if err != nil {
+				return
+			}
+			s.mu.Lock()
+			ch := s.questions[a.QuestionId]
+			delete(s.questions, a.QuestionId)
+			s.mu.Unlock()
+			if ch != nil {
+				ch <- a
+			}
+		}
+	}()
+	for {
+		select {
+		case ev := <-s.events:
+			if err := st.Send(ev); err != nil {
+				return err
+			}
+		case <-ctx.Done():
+			return nil
+		case <-s.quit:
+			return nil
+		}
+	}
+}
+
+func (s *server) Cancel(ctx context.Context, req *connect.Request[browserv1.CancelRequest]) (*connect.Response[browserv1.CancelResponse], error) {
+	s.mu.Lock()
+	cancel := s.calls[req.Msg.CallId]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel(context.Canceled)
+	}
+	return reply(s, &browserv1.CancelResponse{}, nil)
+}
+
+func (s *server) Close(ctx context.Context, req *connect.Request[browserv1.CloseRequest]) (*connect.Response[browserv1.CloseResponse], error) {
+	go s.stop()
+	return reply(s, &browserv1.CloseResponse{}, nil)
+}
+
+func (s *server) NewPage(ctx context.Context, req *connect.Request[browserv1.NewPageRequest]) (*connect.Response[browserv1.NewPageResponse], error) {
+	_, end := s.begin(ctx, "NewPage", req.Header())
+	defer end()
+	s.mu.Lock()
+	c := s.c
+	s.mu.Unlock()
+	if c == nil {
+		return nil, failure(ErrClosed)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		return nil, failure(err)
+	}
+	s.mu.Lock()
+	s.page++
+	id := s.page
+	s.pages[id] = p
+	s.mu.Unlock()
+	p.OnConsole(func(m ConsoleMessage) {
+		s.tell(&browserv1.EventsResponse{PageId: id, Event: &browserv1.EventsResponse_Console{
+			Console: &browserv1.ConsoleMessage{Level: m.Level, Text: m.Text}}})
+	})
+	p.OnError(func(err error) {
+		s.tell(&browserv1.EventsResponse{PageId: id, Event: &browserv1.EventsResponse_Error{Error: &browserv1.PageError{Message: err.Error()}}})
+	})
+	p.OnDialog(func(d Dialog) (bool, string) {
+		a := s.ask(id, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Dialog{
+			Dialog: &browserv1.Dialog{Kind: d.Kind, Message: d.Message, Default: d.Default}}})
+		da := a.GetDialog()
+		return da.GetAccept(), da.GetText()
+	})
+	return reply(s, &browserv1.NewPageResponse{PageId: id}, nil)
+}
+
+// on runs call name on the page id names, with the context and the end of
+// begin.
+func (s *server) on(ctx context.Context, name string, h http.Header, id uint64, fn func(ctx context.Context, p *Page) error) error {
+	ctx, end := s.begin(ctx, name, h)
+	defer end()
+	s.mu.Lock()
+	p := s.pages[id]
+	s.mu.Unlock()
+	if p == nil {
+		return failure(ErrClosed)
+	}
+	if err := fn(ctx, p); err != nil {
+		return failure(err)
+	}
+	return nil
+}
+
+func (s *server) ClosePage(ctx context.Context, req *connect.Request[browserv1.ClosePageRequest]) (*connect.Response[browserv1.ClosePageResponse], error) {
+	err := s.on(ctx, "ClosePage", req.Header(), req.Msg.PageId, func(_ context.Context, p *Page) error {
+		s.mu.Lock()
+		delete(s.pages, req.Msg.PageId)
+		s.mu.Unlock()
+		return p.Close()
+	})
+	return reply(s, &browserv1.ClosePageResponse{}, err)
+}
+
+func (s *server) Navigate(ctx context.Context, req *connect.Request[browserv1.NavigateRequest]) (*connect.Response[browserv1.NavigateResponse], error) {
+	m := req.Msg
+	out := &browserv1.NavigateResponse{}
+	err := s.on(ctx, "Navigate", req.Header(), m.PageId, func(ctx context.Context, p *Page) error {
+		opt := GotoOptions{WaitUntil: WaitUntil(m.WaitUntil)}
+		var r *Response
+		var err error
+		switch m.Kind {
+		case browserv1.NavigateKind_NAVIGATE_KIND_GOTO:
+			r, err = p.Goto(ctx, m.Url, opt)
+		case browserv1.NavigateKind_NAVIGATE_KIND_RELOAD:
+			r, err = p.Reload(ctx, opt)
+		case browserv1.NavigateKind_NAVIGATE_KIND_BACK:
+			r, err = p.Back(ctx, opt)
+		case browserv1.NavigateKind_NAVIGATE_KIND_FORWARD:
+			r, err = p.Forward(ctx, opt)
+		default:
+			return fmt.Errorf("browser: no such navigation: %v", m.Kind)
+		}
+		if r != nil {
+			out.Response = &browserv1.Reply{Status: int32(r.Status), Header: toHeaders(r.Header), Url: r.URL}
+		}
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) Evaluate(ctx context.Context, req *connect.Request[browserv1.EvaluateRequest]) (*connect.Response[browserv1.EvaluateResponse], error) {
+	out := &browserv1.EvaluateResponse{}
+	err := s.on(ctx, "Evaluate", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		var arg any
+		if len(req.Msg.Arg) > 0 {
+			arg = json.RawMessage(req.Msg.Arg)
+		}
+		v, err := p.Evaluate(ctx, req.Msg.Source, arg)
+		out.Result = v
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) Title(ctx context.Context, req *connect.Request[browserv1.TitleRequest]) (*connect.Response[browserv1.TitleResponse], error) {
+	out := &browserv1.TitleResponse{}
+	err := s.on(ctx, "Title", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
+		out.Title, err = p.Title(ctx)
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) URL(ctx context.Context, req *connect.Request[browserv1.URLRequest]) (*connect.Response[browserv1.URLResponse], error) {
+	out := &browserv1.URLResponse{}
+	err := s.on(ctx, "URL", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
+		out.Url, err = p.URL(ctx)
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) Screenshot(ctx context.Context, req *connect.Request[browserv1.ScreenshotRequest]) (*connect.Response[browserv1.ScreenshotResponse], error) {
+	out := &browserv1.ScreenshotResponse{}
+	err := s.on(ctx, "Screenshot", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
+		out.Png, err = p.Screenshot(ctx)
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) Snapshot(ctx context.Context, req *connect.Request[browserv1.SnapshotRequest]) (*connect.Response[browserv1.SnapshotResponse], error) {
+	out := &browserv1.SnapshotResponse{}
+	err := s.on(ctx, "Snapshot", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
+		out.Text, err = p.Snapshot(ctx)
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) Text(ctx context.Context, req *connect.Request[browserv1.TextRequest]) (*connect.Response[browserv1.TextResponse], error) {
+	out := &browserv1.TextResponse{}
+	err := s.on(ctx, "Text", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
+		out.Text, err = p.Text(ctx, req.Msg.Ref)
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) Click(ctx context.Context, req *connect.Request[browserv1.ClickRequest]) (*connect.Response[browserv1.ClickResponse], error) {
+	err := s.on(ctx, "Click", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		return p.Click(ctx, req.Msg.Ref)
+	})
+	return reply(s, &browserv1.ClickResponse{}, err)
+}
+
+func (s *server) Hover(ctx context.Context, req *connect.Request[browserv1.HoverRequest]) (*connect.Response[browserv1.HoverResponse], error) {
+	err := s.on(ctx, "Hover", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		return p.Hover(ctx, req.Msg.Ref)
+	})
+	return reply(s, &browserv1.HoverResponse{}, err)
+}
+
+func (s *server) Fill(ctx context.Context, req *connect.Request[browserv1.FillRequest]) (*connect.Response[browserv1.FillResponse], error) {
+	err := s.on(ctx, "Fill", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		return p.Fill(ctx, req.Msg.Ref, req.Msg.Value)
+	})
+	return reply(s, &browserv1.FillResponse{}, err)
+}
+
+func (s *server) Press(ctx context.Context, req *connect.Request[browserv1.PressRequest]) (*connect.Response[browserv1.PressResponse], error) {
+	err := s.on(ctx, "Press", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		return p.Press(ctx, req.Msg.Ref, req.Msg.Key)
+	})
+	return reply(s, &browserv1.PressResponse{}, err)
+}
+
+func (s *server) SelectOption(ctx context.Context, req *connect.Request[browserv1.SelectOptionRequest]) (*connect.Response[browserv1.SelectOptionResponse], error) {
+	out := &browserv1.SelectOptionResponse{}
+	err := s.on(ctx, "SelectOption", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
+		out.Values, err = p.SelectOption(ctx, req.Msg.Ref, req.Msg.Values...)
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) SetChecked(ctx context.Context, req *connect.Request[browserv1.SetCheckedRequest]) (*connect.Response[browserv1.SetCheckedResponse], error) {
+	err := s.on(ctx, "SetChecked", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		return p.setChecked(ctx, req.Msg.Ref, req.Msg.Checked)
+	})
+	return reply(s, &browserv1.SetCheckedResponse{}, err)
+}
+
+func (s *server) ScrollIntoView(ctx context.Context, req *connect.Request[browserv1.ScrollIntoViewRequest]) (*connect.Response[browserv1.ScrollIntoViewResponse], error) {
+	err := s.on(ctx, "ScrollIntoView", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		return p.ScrollIntoView(ctx, req.Msg.Ref)
+	})
+	return reply(s, &browserv1.ScrollIntoViewResponse{}, err)
+}

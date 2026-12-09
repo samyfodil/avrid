@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/cookies"
+	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/panics"
 )
@@ -23,14 +24,25 @@ import (
 // pages that share cookies and storage, and no others. The browser's
 // methods, and its contexts' and pages', are safe for concurrent use.
 func Launch(opt LaunchOptions) (*Browser, error) {
-	return &Browser{contexts: map[*Context]bool{}}, nil
+	return &Browser{opt: opt, contexts: map[*Context]bool{}}, nil
 }
 
 // LaunchOptions configure a browser Launch starts.
-type LaunchOptions struct{}
+type LaunchOptions struct {
+	// Process runs each context in a process of its own, which the
+	// failures Go cannot recover from, and pages that hang, end without
+	// the program: the calls on that context's pages fail with
+	// ErrProcessEnded, and the rest of the program carries on. The
+	// process is Program run with Args, the program itself if Program is
+	// empty, which must call Serve first thing in main.
+	Process bool
+	Program string
+	Args    []string
+}
 
 // A Browser is what Launch starts.
 type Browser struct {
+	opt      LaunchOptions
 	mu       sync.Mutex
 	contexts map[*Context]bool
 	closed   bool
@@ -52,7 +64,23 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	if opt.Height <= 0 {
 		opt.Height = 720
 	}
-	c := &Context{b: b, opt: opt, jar: cookies.New(), origins: js.NewOrigins(), pages: map[*Page]bool{}}
+	c := &Context{b: b, opt: opt, pages: map[*Page]bool{}}
+	if !b.opt.Process {
+		c.jar, c.origins = cookies.New(), js.NewOrigins()
+		b.contexts[c] = true
+		return c, nil
+	}
+	b.mu.Unlock()
+	ch, err := startChild(b.opt, opt)
+	b.mu.Lock()
+	switch {
+	case err != nil:
+		return nil, err
+	case b.closed:
+		ch.close()
+		return nil, ErrClosed
+	}
+	c.child = ch
 	b.contexts[c] = true
 	return c, nil
 }
@@ -104,6 +132,8 @@ type Context struct {
 	opt     ContextOptions
 	jar     *cookies.Jar
 	origins *js.Origins
+	// child is the process the context runs in, if it runs in one.
+	child *child
 
 	mu     sync.Mutex
 	pages  map[*Page]bool
@@ -116,6 +146,14 @@ func (c *Context) NewPage() (*Page, error) {
 	defer c.mu.Unlock()
 	if c.closed {
 		return nil, ErrClosed
+	}
+	if c.child != nil {
+		p, err := c.child.newPage(c)
+		if err != nil {
+			return nil, err
+		}
+		c.pages[p] = true
+		return p, nil
 	}
 	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
 	o := c.opt
@@ -150,6 +188,9 @@ func (c *Context) Close() error {
 	for _, p := range ps {
 		errs = append(errs, p.Close())
 	}
+	if c.child != nil {
+		errs = append(errs, c.child.close())
+	}
 	c.b.mu.Lock()
 	delete(c.b.contexts, c)
 	c.b.mu.Unlock()
@@ -161,6 +202,9 @@ func (c *Context) Close() error {
 type Page struct {
 	c   *Context
 	tab *Tab
+	// id is the page's number in its context's process, if the context
+	// runs in one; tab is nil then.
+	id uint64
 	// ended is closed once the page's goroutine has ended, and dead once
 	// the page takes no more calls, as it has or because it hangs; err is
 	// why, once dead is.
@@ -252,6 +296,13 @@ func (p *Page) kill(err error) {
 // Close closes the page. A page that hangs is left to its goroutine,
 // whose memory it keeps.
 func (p *Page) Close() error {
+	if ch := p.c.child; ch != nil {
+		err := ch.closePage(p)
+		p.c.mu.Lock()
+		delete(p.c.pages, p)
+		p.c.mu.Unlock()
+		return err
+	}
 	p.tab.Stop()
 	select {
 	case <-p.ended:
@@ -339,15 +390,15 @@ func (p *Page) do(ctx context.Context, fn func(t *Tab) (until func() (bool, erro
 	case <-ctx.Done():
 	}
 	cancelled.Store(true)
-	at := time.Now()
+	at := t.steps.Load()
 	t.call(func() {})
-	for end := at.Add(p.hang()); time.Now().Before(end); {
+	for end := time.Now().Add(p.hang()); time.Now().Before(end); {
 		select {
 		case <-p.dead:
 			return p.err
 		case <-time.After(20 * time.Millisecond):
 		}
-		if time.Unix(0, t.stepped.Load()).After(at) {
+		if t.steps.Load() != at {
 			return context.Cause(ctx)
 		}
 	}
@@ -401,11 +452,17 @@ type Response struct {
 
 // Goto sends the page to URL u.
 func (p *Page) Goto(ctx context.Context, u string, opt GotoOptions) (*Response, error) {
+	if ch := p.c.child; ch != nil {
+		return ch.navigate(ctx, p, browserv1.NavigateKind_NAVIGATE_KIND_GOTO, u, opt)
+	}
 	return p.navigate(ctx, opt, func(t *Tab) { t.visit(u) })
 }
 
 // Reload loads the page again.
 func (p *Page) Reload(ctx context.Context, opt GotoOptions) (*Response, error) {
+	if ch := p.c.child; ch != nil {
+		return ch.navigate(ctx, p, browserv1.NavigateKind_NAVIGATE_KIND_RELOAD, "", opt)
+	}
 	return p.navigate(ctx, opt, func(t *Tab) { t.reload() })
 }
 
@@ -413,10 +470,16 @@ func (p *Page) Reload(ctx context.Context, opt GotoOptions) (*Response, error) {
 // page that goes to another entry of its own document, or that has
 // nowhere to go, gives no Response.
 func (p *Page) Back(ctx context.Context, opt GotoOptions) (*Response, error) {
+	if ch := p.c.child; ch != nil {
+		return ch.navigate(ctx, p, browserv1.NavigateKind_NAVIGATE_KIND_BACK, "", opt)
+	}
 	return p.navigate(ctx, opt, func(t *Tab) { t.goBack() })
 }
 
 func (p *Page) Forward(ctx context.Context, opt GotoOptions) (*Response, error) {
+	if ch := p.c.child; ch != nil {
+		return ch.navigate(ctx, p, browserv1.NavigateKind_NAVIGATE_KIND_FORWARD, "", opt)
+	}
 	return p.navigate(ctx, opt, func(t *Tab) { t.goForward() })
 }
 
@@ -489,6 +552,9 @@ var ErrContextDestroyed = errors.New("browser: the page went to another document
 // JSON, nil for undefined; what it throws comes back as a *js.Thrown.
 // Only ctx bounds it, and ending ctx stops the script if it runs.
 func (p *Page) Evaluate(ctx context.Context, src string, arg any) (json.RawMessage, error) {
+	if ch := p.c.child; ch != nil {
+		return ch.evaluate(ctx, p, src, arg)
+	}
 	var a []byte
 	if arg != nil {
 		var err error
@@ -516,6 +582,10 @@ func (p *Page) Evaluate(ctx context.Context, src string, arg any) (json.RawMessa
 
 // Title is the page's document's title.
 func (p *Page) Title(ctx context.Context) (string, error) {
+	if ch := p.c.child; ch != nil {
+		res, err := act(ctx, ch, p, ch.client.Title, &browserv1.TitleRequest{PageId: p.id})
+		return res.GetTitle(), err
+	}
 	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
 	defer cancel()
 	var s string
@@ -528,6 +598,10 @@ func (p *Page) Title(ctx context.Context) (string, error) {
 
 // URL is the URL of the page's document.
 func (p *Page) URL(ctx context.Context) (string, error) {
+	if ch := p.c.child; ch != nil {
+		res, err := act(ctx, ch, p, ch.client.URL, &browserv1.URLRequest{PageId: p.id})
+		return res.GetUrl(), err
+	}
 	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
 	defer cancel()
 	var s string
@@ -540,6 +614,10 @@ func (p *Page) URL(ctx context.Context) (string, error) {
 
 // Screenshot is the page's viewport as it shows it now, a PNG.
 func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
+	if ch := p.c.child; ch != nil {
+		res, err := act(ctx, ch, p, ch.client.Screenshot, &browserv1.ScreenshotRequest{PageId: p.id})
+		return res.GetPng(), err
+	}
 	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
 	defer cancel()
 	var b bytes.Buffer

@@ -1,0 +1,332 @@
+syntax = "proto3";
+
+package avrid.browser.v1;
+
+option go_package = "github.com/samyfodil/avrid/gen/avrid/browser/v1;browserv1";
+
+// ContextService runs a browser context and its pages in a child process,
+// for a browser.Context in the parent to drive. Its calls mirror the
+// methods of browser.Context and browser.Page. A call that fails carries a
+// Failure among its error's details.
+service ContextService {
+  // Open sets the context up. The parent calls it first, once.
+  rpc Open(OpenRequest) returns (OpenResponse);
+  // Events carries what the pages report and ask, out to the parent, and
+  // the parent's answers in. The parent opens it after Open, once.
+  rpc Events(stream EventsRequest) returns (stream EventsResponse);
+  // Cancel cancels the call the parent numbered call_id in its Avrid-Call
+  // header, as its context was canceled.
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+  // Close closes the context and its pages.
+  rpc Close(CloseRequest) returns (CloseResponse);
+
+  rpc NewPage(NewPageRequest) returns (NewPageResponse);
+  rpc ClosePage(ClosePageRequest) returns (ClosePageResponse);
+  rpc Navigate(NavigateRequest) returns (NavigateResponse);
+  rpc Evaluate(EvaluateRequest) returns (EvaluateResponse);
+  rpc Title(TitleRequest) returns (TitleResponse);
+  rpc URL(URLRequest) returns (URLResponse);
+  rpc Screenshot(ScreenshotRequest) returns (ScreenshotResponse);
+  rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
+  rpc Text(TextRequest) returns (TextResponse);
+  rpc Click(ClickRequest) returns (ClickResponse);
+  rpc Hover(HoverRequest) returns (HoverResponse);
+  rpc Fill(FillRequest) returns (FillResponse);
+  rpc Press(PressRequest) returns (PressResponse);
+  rpc SelectOption(SelectOptionRequest) returns (SelectOptionResponse);
+  rpc SetChecked(SetCheckedRequest) returns (SetCheckedResponse);
+  rpc ScrollIntoView(ScrollIntoViewRequest) returns (ScrollIntoViewResponse);
+}
+
+// OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
+message OpenRequest {
+  int32 width = 1;
+  int32 height = 2;
+  string user_agent = 3;
+  repeated string languages = 4;
+  bool dark = 5;
+  int64 max_memory = 6;
+  int64 script_timeout = 7;
+  int32 files = 8;
+  bytes cjk_regular = 9;
+  bytes cjk_bold = 10;
+  // navigation and fetch are set if the parent has the hook, which the
+  // child then asks over Events.
+  bool navigation = 11;
+  bool fetch = 12;
+  int64 navigation_timeout = 13;
+  int64 action_timeout = 14;
+  // hang_margin is how long past the script timeout a page may take no
+  // step after a call's context ends before it counts as hung; the
+  // child's own if 0.
+  int64 hang_margin = 15;
+}
+
+message OpenResponse {}
+
+// EventsRequest is the parent's answer to the question numbered
+// question_id.
+message EventsRequest {
+  uint64 question_id = 1;
+  oneof answer {
+    DialogAnswer dialog = 2;
+    NavigationAnswer navigation = 3;
+    FetchAnswer fetch = 4;
+  }
+}
+
+message DialogAnswer {
+  bool accept = 1;
+  string text = 2;
+}
+
+// NavigationAnswer refuses the navigation if refused, with error's text;
+// the parent keeps the error itself under the question's number, for the
+// call the refusal fails to return.
+message NavigationAnswer {
+  bool refused = 1;
+  string error = 2;
+}
+
+message FetchAnswer {
+  bytes body = 1;
+  bool failed = 2;
+  string error = 3;
+  Reply reply = 4;
+}
+
+// EventsResponse is what page_id, or the context if 0, reports, or asks
+// as question question_id.
+message EventsResponse {
+  uint64 page_id = 1;
+  uint64 question_id = 2;
+  oneof event {
+    ConsoleMessage console = 3;
+    PageError error = 4;
+    Dialog dialog = 5;
+    Navigation navigation = 6;
+    FetchRequest fetch = 7;
+  }
+}
+
+message ConsoleMessage {
+  string level = 1;
+  string text = 2;
+}
+
+message PageError {
+  string message = 1;
+}
+
+message Dialog {
+  string kind = 1;
+  string message = 2;
+  string default = 3;
+}
+
+message Navigation {
+  string url = 1;
+  string from = 2;
+  bool redirect = 3;
+}
+
+message Header {
+  string name = 1;
+  repeated string values = 2;
+}
+
+// FetchRequest is a browser.Request for the parent's Fetch hook.
+message FetchRequest {
+  string url = 1;
+  int32 kind = 2;
+  string dest = 3;
+  string mode = 4;
+  bool user = 5;
+  string referrer = 6;
+  repeated Header header = 7;
+  string method = 8;
+  bytes body = 9;
+  string credentials = 10;
+  // wants_reply is set if the request takes the response's status and
+  // headers, which the answer's reply gives.
+  bool wants_reply = 11;
+}
+
+message Reply {
+  int32 status = 1;
+  repeated Header header = 2;
+  string url = 3;
+}
+
+message CancelRequest {
+  uint64 call_id = 1;
+}
+
+message CancelResponse {}
+
+message CloseRequest {}
+
+message CloseResponse {}
+
+message NewPageRequest {}
+
+message NewPageResponse {
+  uint64 page_id = 1;
+}
+
+message ClosePageRequest {
+  uint64 page_id = 1;
+}
+
+message ClosePageResponse {}
+
+enum NavigateKind {
+  NAVIGATE_KIND_UNSPECIFIED = 0;
+  NAVIGATE_KIND_GOTO = 1;
+  NAVIGATE_KIND_RELOAD = 2;
+  NAVIGATE_KIND_BACK = 3;
+  NAVIGATE_KIND_FORWARD = 4;
+}
+
+message NavigateRequest {
+  uint64 page_id = 1;
+  NavigateKind kind = 2;
+  string url = 3;
+  string wait_until = 4;
+}
+
+// NavigateResponse has the response if the navigation loaded a document.
+message NavigateResponse {
+  Reply response = 1;
+}
+
+// EvaluateRequest has the argument as JSON, none if empty.
+message EvaluateRequest {
+  uint64 page_id = 1;
+  string source = 2;
+  bytes arg = 3;
+}
+
+message EvaluateResponse {
+  bytes result = 1;
+}
+
+message TitleRequest {
+  uint64 page_id = 1;
+}
+
+message TitleResponse {
+  string title = 1;
+}
+
+message URLRequest {
+  uint64 page_id = 1;
+}
+
+message URLResponse {
+  string url = 1;
+}
+
+message ScreenshotRequest {
+  uint64 page_id = 1;
+}
+
+message ScreenshotResponse {
+  bytes png = 1;
+}
+
+message SnapshotRequest {
+  uint64 page_id = 1;
+}
+
+message SnapshotResponse {
+  string text = 1;
+}
+
+message TextRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+}
+
+message TextResponse {
+  string text = 1;
+}
+
+message ClickRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+}
+
+message ClickResponse {}
+
+message HoverRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+}
+
+message HoverResponse {}
+
+message FillRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+  string value = 3;
+}
+
+message FillResponse {}
+
+message PressRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+  string key = 3;
+}
+
+message PressResponse {}
+
+message SelectOptionRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+  repeated string values = 3;
+}
+
+message SelectOptionResponse {
+  repeated string values = 1;
+}
+
+message SetCheckedRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+  bool checked = 3;
+}
+
+message SetCheckedResponse {}
+
+message ScrollIntoViewRequest {
+  uint64 page_id = 1;
+  string ref = 2;
+}
+
+message ScrollIntoViewResponse {}
+
+// Failure is the detail of a call's error: what kind of error it is, for
+// the parent to give errors.Is its sentinel, and its text.
+message Failure {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_CLOSED = 1;
+    KIND_HUNG = 2;
+    KIND_STALE_REF = 3;
+    KIND_STAYED = 4;
+    KIND_CONTEXT_DESTROYED = 5;
+    KIND_DEADLINE_EXCEEDED = 6;
+    KIND_CANCELED = 7;
+    // KIND_THROWN is a script's exception, with its stack.
+    KIND_THROWN = 8;
+    // KIND_REFUSED is a navigation the parent's hook refused, as its
+    // answer to question refused_by.
+    KIND_REFUSED = 9;
+  }
+  Kind kind = 1;
+  string message = 2;
+  string stack = 3;
+  uint64 refused_by = 4;
+}

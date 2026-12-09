@@ -262,8 +262,10 @@ type Tab struct {
 	callMu sync.Mutex
 	calls  []func()
 	waits  []func() bool
-	// stepped is when the page's goroutine last began a step, Unix ns.
-	stepped atomic.Int64
+	// steps counts the steps the page's goroutine has begun: a count, not
+	// a time, since the wall clock on Windows moves in ticks of up to
+	// 15.6 ms, in which a step can begin unseen.
+	steps atomic.Uint64
 }
 
 // area is a part of the window: the toolbar or the page.
@@ -428,7 +430,7 @@ func (b *Tab) crashed(err error) {
 func (b *Tab) loop() error {
 	last, lastFrame := time.Now(), time.Time{}
 	for {
-		b.stepped.Store(time.Now().UnixNano())
+		b.steps.Add(1)
 		select {
 		case <-b.stop:
 			return nil

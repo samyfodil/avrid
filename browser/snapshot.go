@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 )
@@ -74,6 +75,10 @@ func (p *Page) resolve(t *Tab, ref string) (page.Node, error) {
 // they hold unless they can be focused, are named or show the pointer
 // that clicking takes. The format follows Playwright MCP's.
 func (p *Page) Snapshot(ctx context.Context) (string, error) {
+	if ch := p.c.child; ch != nil {
+		res, err := act(ctx, ch, p, ch.client.Snapshot, &browserv1.SnapshotRequest{PageId: p.id})
+		return res.GetText(), err
+	}
 	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
 	defer cancel()
 	var s string
@@ -93,6 +98,10 @@ func (p *Page) Snapshot(ctx context.Context) (string, error) {
 // Text is the text of the page's document, or of the element ref names
 // if ref is not empty, as innerText gives it.
 func (p *Page) Text(ctx context.Context, ref string) (string, error) {
+	if ch := p.c.child; ch != nil {
+		res, err := act(ctx, ch, p, ch.client.Text, &browserv1.TextRequest{PageId: p.id, Ref: ref})
+		return res.GetText(), err
+	}
 	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
 	defer cancel()
 	var s string
