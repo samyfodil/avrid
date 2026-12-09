@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"fmt"
 	"mime"
 	"os"
 	"path/filepath"
@@ -21,18 +22,16 @@ type picked struct {
 
 // pickFiles has the user pick files for file input in of the page rt
 // runs, in Options.PickFiles's dialog, which runs while the page does.
-func (b *Browser) pickFiles(rt *js.Runtime, in page.Node, accept string, multiple bool) {
+func (b *Tab) pickFiles(rt *js.Runtime, in page.Node, accept string, multiple bool) {
 	b.picking = true
 	panics.Go(func() {
 		paths, err := b.opt.PickFiles(accept, multiple)
-		if err != nil && b.opt.Console != nil {
-			b.opt.Console("error", "file dialog: "+err.Error())
+		if err != nil {
+			b.logError(fmt.Errorf("file dialog: %w", err))
 		}
 		b.picked <- picked{rt, in, readFiles(paths)}
 	}, func(err error) {
-		if b.opt.Console != nil {
-			b.opt.Console("error", "file dialog: "+err.Error())
-		}
+		b.logError(fmt.Errorf("file dialog: %w", err))
 		b.picked <- picked{rt, in, nil}
 	})
 }
@@ -79,7 +78,7 @@ func fileType(p string) string {
 
 // gotFiles gives the page the files the user picked, if it is still the
 // one shown.
-func (b *Browser) gotFiles() {
+func (b *Tab) gotFiles() {
 	select {
 	case pk := <-b.picked:
 		b.picking = false

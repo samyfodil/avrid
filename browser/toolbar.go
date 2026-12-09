@@ -43,7 +43,7 @@ type toolbar struct {
 	back, forward, reload, address page.Node
 }
 
-func newToolbar(b *Browser) (*toolbar, error) {
+func newToolbar(b *Tab) (*toolbar, error) {
 	p, err := page.Open([]byte(toolbarHTML), page.Options{Width: b.w, Height: barHeight, MinHeight: barHeight,
 		MaxHeight: barHeight, CJKFonts: b.opt.CJKFonts})
 	if err != nil {

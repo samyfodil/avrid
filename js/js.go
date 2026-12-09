@@ -77,6 +77,13 @@ type Options struct {
 	// level: "log", "info", "debug", "warn", "error" or "alert". Nil
 	// drops it.
 	Console func(level, msg string)
+	// Dialog answers the dialogs a page's scripts open, of kind "alert",
+	// "confirm" or "prompt", with message and, for a prompt, the text it
+	// starts with: the text the user gave, for a prompt, and whether they
+	// accepted it. It runs on the page's goroutine, which waits for it.
+	// Nil dismisses each, as Chrome with no one to answer, an alert going
+	// to Console at level "alert".
+	Dialog func(kind, message, text string) (string, bool)
 	// Error takes the exceptions scripts throw and do not catch, and the
 	// scripts that fail to load. Nil sends them to Console as errors.
 	Error func(error)
@@ -252,7 +259,12 @@ type Runtime struct {
 	longTask, longFrame, scriptTimed, listenerTimed wjs.Value
 	// evaluated reports what a worker's module script threw.
 	evaluated wjs.Value
-	loaf      loaf
+	// automate is the prelude's, which settles what Evaluate ran, the
+	// evalSeq'th, whose caller evals keeps until it does.
+	automate wjs.Value
+	evalSeq  int
+	evals    map[int]func([]byte, error)
+	loaf     loaf
 	// formdata is web.js's, which fires the formdata event of a form
 	// submitting.
 	formdata wjs.Value
@@ -622,7 +634,7 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 		"settle": &r.settle, "reportError": &r.reportErr, "moduleFetchFailed": &r.fetchFailed, "metaResolve": &r.metaResolve,
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
 		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
-		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated,
+		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate,
 	} {
 		if *v, err = out.Get(name); err != nil {
 			return nil, err
@@ -960,6 +972,10 @@ func (r *Runtime) loadDelayed() bool {
 	}
 	return r.call(r.delayHook).ToBoolean()
 }
+
+// ContentLoaded reports whether DOMContentLoaded has fired at the
+// document.
+func (r *Runtime) ContentLoaded() bool { return r.loaded }
 
 // Loaded reports whether the load event has fired at the window.
 func (r *Runtime) Loaded() bool { return r.fired }

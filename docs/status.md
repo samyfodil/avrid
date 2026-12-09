@@ -27,6 +27,9 @@ of its own.
   Cookie Store API, canvas 2D, WebGL, WebGPU, WebAssembly, Web Animations, the navigation API,
   Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
   contentful paint, element, layout shift, event and long animation frame entries).
+- **Automation.** Contexts and pages that programs drive from Go: navigation with Playwright's
+  waits, a navigation hook, `Evaluate`, screenshots, console messages and dialogs
+  ([automation.md](automation.md)).
 - **Browser.** Navigation and session history, Chrome's request headers with Fetch Metadata and
   User-Agent Client Hints, cookies as Chrome keeps them, the preload scanner, native windows on
   Linux (X11 and Wayland), macOS and Windows, and GPU compositing.
@@ -49,6 +52,8 @@ API.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
 - CORS preflight requests are not sent.
+- A document navigated away from gets no `pagehide`, `unload` or `beforeunload` event, so no
+  `beforeunload` dialog.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame
   entries have no `resolve-promise` script entries.
 

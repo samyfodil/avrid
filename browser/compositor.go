@@ -180,7 +180,7 @@ func (r *relay) Handle() (window.Handle, error) {
 
 // Run goes to the page at u, unless it is empty, and runs the browser
 // until its window is closed or Stop is called.
-func (b *Browser) Run(u string) error {
+func (b *Tab) Run(u string) error {
 	if _, ok := b.win.(*headless); ok {
 		return b.run(u)
 	}
@@ -255,7 +255,7 @@ func (b *Browser) Run(u string) error {
 }
 
 // present shows the frame, on the window's goroutine while Run runs.
-func (b *Browser) present() {
+func (b *Tab) present() {
 	m := b.main
 	if m == nil {
 		b.show()
@@ -299,7 +299,7 @@ func (b *Browser) present() {
 // far as the page's pixels the GPU keeps reach, which are those
 // ViewportLayers painted ahead of its viewport, reporting whether it
 // presented one.
-func (b *Browser) scrollKept() bool {
+func (b *Tab) scrollKept() bool {
 	m, c := b.main, b.gpu
 	if c == nil || len(b.layers) == 0 {
 		return false
@@ -361,7 +361,7 @@ const layerIDs = 1<<44 - 1
 
 // ahead uploads the rows of the page's layers that ViewportLayers painted
 // ahead of its viewport, for scrollKept.
-func (b *Browser) ahead(layers []compose.Layer) {
+func (b *Tab) ahead(layers []compose.Layer) {
 	viewH := b.h - b.barH()
 	s0 := int(b.scroll)
 	for i := range layers {

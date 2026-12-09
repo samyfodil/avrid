@@ -43,8 +43,14 @@ func newGate(opt *Options, net *network) *gate {
 // allow reports why request r may not go to u, which it asks for or a
 // redirect sends it to, or nil if it may. A page loads file: URLs only if
 // it is at one itself, and scripts fetch none, as CORS, which Chrome holds
-// them to, takes only web schemes; Options.Files changes that.
+// them to, takes only web schemes; Options.Files changes that. A redirect
+// of the document of a navigation goes where Options.Navigation lets it.
 func (g *gate) allow(r *Request, u string) error {
+	if u != r.URL && r.Kind == page.KindDocument && r.Dest == "" && g.opt.Navigation != nil {
+		if err := g.opt.Navigation(Navigation{URL: u, From: r.Referrer, Redirect: true}); err != nil {
+			return &refusal{err}
+		}
+	}
 	if !strings.HasPrefix(strings.ToLower(u), "file:") {
 		return nil
 	}

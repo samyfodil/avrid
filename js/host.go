@@ -62,6 +62,32 @@ func (r *Runtime) host() wjs.Value {
 			panic(err)
 		}
 	}
+	set("dialog", func(c wjs.FunctionCall) (wjs.Value, error) {
+		kind, msg := str(c, 0), str(c, 1)
+		if r.opt.Dialog == nil {
+			if kind == "alert" && r.opt.Console != nil {
+				r.opt.Console("alert", msg)
+			}
+			return val(nil), nil
+		}
+		text, ok := r.opt.Dialog(kind, msg, str(c, 2))
+		if !ok {
+			return val(nil), nil
+		}
+		return val(text), nil
+	})
+	set("automated", func(c wjs.FunctionCall) (wjs.Value, error) {
+		var s []byte
+		if v := c.Argument(1); !v.IsUndefined() {
+			s = []byte(v.String())
+		}
+		r.automated(int(num(c, 0)), s, nil)
+		return undef, nil
+	})
+	set("automateFailed", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.automated(int(num(c, 0)), nil, &Thrown{Message: str(c, 1), Stack: str(c, 2)})
+		return undef, nil
+	})
 	// get adds a host function of one node that returns a value.
 	get := func(name string, fn func(n page.Node) any) {
 		set(name, func(c wjs.FunctionCall) (wjs.Value, error) { return val(fn(node(c, 0))), nil })

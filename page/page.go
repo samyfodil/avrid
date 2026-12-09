@@ -102,6 +102,10 @@ type Stats struct {
 	Rendering             time.Duration
 }
 
+// DocumentTitle is the document's title as it is now, as document.title
+// gives it, where Title is the one it had when last rendered.
+func (p *Page) DocumentTitle() string { return html.Title(p.doc) }
+
 // Page is a loaded, rendered document. It owns its linear memory until Close.
 type Page struct {
 	Title string

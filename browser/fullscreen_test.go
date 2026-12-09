@@ -50,7 +50,7 @@ func fullscreenServer(t *testing.T, result chan<- string) http.Handler {
 
 // fullscreenPage opens testdata/fullscreen.html in a browser whose window
 // can fill the screen, and runs it until its script is ready for clicks.
-func fullscreenPage(t *testing.T) (*Browser, *fsWindow, chan string) {
+func fullscreenPage(t *testing.T) (*Tab, *fsWindow, chan string) {
 	t.Helper()
 	result := make(chan string, 1)
 	srv := httptest.NewServer(fullscreenServer(t, result))
@@ -69,7 +69,7 @@ func fullscreenPage(t *testing.T) (*Browser, *fsWindow, chan string) {
 // runUntil runs the browser until done reports it is, a frame each turn
 // the page wants one, the window's events coming the turn after it made
 // them, as a window manager answers the browser after the page has.
-func runUntil(t *testing.T, b *Browser, done func() bool) {
+func runUntil(t *testing.T, b *Tab, done func() bool) {
 	t.Helper()
 	var evs []window.Event
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
@@ -95,13 +95,13 @@ func runUntil(t *testing.T, b *Browser, done func() bool) {
 
 // stepsDone reports whether the page's script has run its first k
 // steps, one for each click.
-func stepsDone(b *Browser, k int) bool {
+func stepsDone(b *Tab, k int) bool {
 	v, err := b.rt.Run("steps", "window.stepsDone === "+strconv.Itoa(k))
 	return err == nil && v.ToBoolean()
 }
 
 // logged reports whether the page's script logged a line starting with s.
-func logged(b *Browser, s string) bool {
+func logged(b *Tab, s string) bool {
 	v, err := b.rt.Run("logged", "typeof out === 'object' && out.some(l => l.startsWith("+strconv.Quote(s)+"))")
 	return err == nil && v.ToBoolean()
 }

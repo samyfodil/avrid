@@ -7,6 +7,8 @@
 (function (h, g, shared) {
 'use strict';
 const S = shared || {};
+const { stringify: toJSON, parse: fromJSON } = JSON;
+const thenOf = Promise.prototype.then, resolved = Promise.resolve.bind(Promise);
 
 const WINDOW = h.window;
 // winRefs is the handle of the event target of each window's global
@@ -5901,9 +5903,9 @@ const globals = {
 		});
 	},
 	reportError(e) { reportError(e); },
-	alert() { h.console('alert', arguments.length ? String(arguments[0]) : ''); },
-	confirm() { return false; },
-	prompt() { return null; },
+	alert(message = '') { h.dialog('alert', String(message), ''); },
+	confirm(message = '') { return h.dialog('confirm', String(message), '') !== null; },
+	prompt(message = '', defaultValue = '') { return h.dialog('prompt', String(message), String(defaultValue)); },
 	getComputedStyle: el => {
 		if (!(el instanceof Element)) throw new TypeError("getComputedStyle's argument is not an Element");
 		return computedProxy(el);
@@ -6157,6 +6159,31 @@ return {
 	reportError,
 	// evaluated reports what the module graph whose evaluation is p threw.
 	evaluated: p => { p.then(undefined, reportError); },
+	// automate settles what a script that automates the page gave, v, the
+	// id'th: called with the value arg, JSON, gives if it is a function,
+	// then awaited, it comes to h.automated as JSON, undefined for
+	// undefined, or what it threw to h.automateFailed as its message and
+	// stack.
+	automate(v, arg, id) {
+		const done = s => h.automated(id, s);
+		const thrown = e => e instanceof Error ? h.automateFailed(id, String(e.message), String(e.stack ?? '')) : h.automateFailed(id, String(e), '');
+		try {
+			if (typeof v === 'function') v = v(arg === undefined ? undefined : fromJSON(arg));
+		} catch (e) {
+			thrown(e);
+			return;
+		}
+		thenOf.call(resolved(v), x => {
+			let s;
+			try {
+				s = toJSON(x);
+			} catch (e) {
+				thrown(e);
+				return;
+			}
+			done(s);
+		}, thrown);
+	},
 	// moduleFetchFailed is the error of a module whose file at url did not
 	// load, which fires error at the module script whose graph holds it.
 	moduleFetchFailed: url => {

@@ -68,7 +68,7 @@ x.send('payload');
 	}
 }
 
-func docTitle(t *testing.T, b *Browser) string {
+func docTitle(t *testing.T, b *Tab) string {
 	v, err := b.rt.Run("title", "document.title")
 	if err != nil {
 		t.Fatal(err)

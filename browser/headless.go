@@ -8,10 +8,10 @@ import (
 	"github.com/samyfodil/avrid/window"
 )
 
-// NewHeadless is a browser whose pages no window shows: a viewport width
+// NewHeadless is a tab whose pages no window shows: a viewport width
 // by height px, bare, as Options.Bare has it. Its input is what reaches
 // it from Go, and Run runs it on the calling goroutine until Stop.
-func NewHeadless(width, height int, opt Options) (*Browser, error) {
+func NewHeadless(width, height int, opt Options) (*Tab, error) {
 	opt.Bare = true
 	h := &headless{w: max(width, 1), h: max(height, 1)}
 	b, err := New(h, opt)

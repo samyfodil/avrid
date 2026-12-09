@@ -11,7 +11,7 @@ import (
 // runFor runs the browser for d, a frame each turn the page wants one,
 // rendered as soon as the turn's input was handled, as headless Chrome
 // presents one.
-func runFor(t *testing.T, b *Browser, d time.Duration) {
+func runFor(t *testing.T, b *Tab, d time.Duration) {
 	t.Helper()
 	for end := time.Now().Add(d); time.Now().Before(end); {
 		step(b)

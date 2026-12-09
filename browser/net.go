@@ -369,7 +369,11 @@ func originOf(from string) string {
 // newNetwork is the network whose fetch is the browser's Fetch without
 // Options.Fetch.
 func newNetwork(opt *Options, jar *cookies.Jar) *network {
-	n := &network{jar: jar, ua: opt.UserAgent, langs: js.AcceptLanguage(js.Languages()), hints: &clientHints{dark: opt.Dark}, maxBody: opt.MaxBody}
+	langs := opt.Languages
+	if len(langs) == 0 {
+		langs = js.Languages()
+	}
+	n := &network{jar: jar, ua: opt.UserAgent, langs: js.AcceptLanguage(langs), hints: &clientHints{dark: opt.Dark}, maxBody: opt.MaxBody}
 	if n.ua == "" {
 		n.ua = js.UserAgent
 	}

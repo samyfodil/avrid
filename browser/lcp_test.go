@@ -131,7 +131,7 @@ func TestFontFaceSet(t *testing.T) { pageTest(t, "fonts", nil) }
 // paintTest visits page name, clicks it at x, y as Chrome's driver does,
 // wait after it loaded, and compares its result with Chrome's.
 func paintTest(t *testing.T, name string, x, y float64, wait time.Duration) {
-	pageTest(t, name, func(b *Browser) {
+	pageTest(t, name, func(b *Tab) {
 		for end := time.Now().Add(30 * time.Second); ; {
 			runFor(t, b, 20*time.Millisecond)
 			if v, err := b.rt.Run("loaded", "document.readyState === 'complete'"); err == nil && v.ToBoolean() {
@@ -148,7 +148,7 @@ func paintTest(t *testing.T, name string, x, y float64, wait time.Duration) {
 
 // pageTest visits page name, does act to it unless act is nil, and
 // compares its result with Chrome's.
-func pageTest(t *testing.T, name string, act func(*Browser)) {
+func pageTest(t *testing.T, name string, act func(*Tab)) {
 	result := make(chan string, 1)
 	srv := httptest.NewServer(paintServer(t, name, result))
 	defer srv.Close()

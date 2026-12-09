@@ -45,7 +45,7 @@ func (s *sentHeaders) get(path string) []http.Header {
 }
 
 // until steps b until the server has seen path, failing after a while.
-func until(t *testing.T, b *Browser, s *sentHeaders, path string) {
+func until(t *testing.T, b *Tab, s *sentHeaders, path string) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); len(s.get(path)) == 0; {
 		if time.Now().After(end) {

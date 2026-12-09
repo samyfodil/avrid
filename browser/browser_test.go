@@ -62,7 +62,7 @@ z.ondrop = async e => {
 </script>`,
 }
 
-func newTest(t *testing.T) (*Browser, *fakeWindow) {
+func newTest(t *testing.T) (*Tab, *fakeWindow) {
 	t.Helper()
 	win := &fakeWindow{w: 640, h: 300}
 	b, err := New(win, Options{Fetch: func(r *Request) ([]byte, error) {
@@ -80,7 +80,7 @@ func newTest(t *testing.T) (*Browser, *fakeWindow) {
 
 // step handles events as Run does, waits for the pages they load, and
 // shows the result.
-func step(b *Browser, evs ...window.Event) {
+func step(b *Tab, evs ...window.Event) {
 	for _, e := range evs {
 		b.handle(e)
 	}
@@ -107,7 +107,7 @@ func click(x, y float64) []window.Event {
 	}
 }
 
-func clickButton(t *testing.T, b *Browser, n interface {
+func clickButton(t *testing.T, b *Tab, n interface {
 	Bounds() (x, y, w, h float64, ok bool)
 }) {
 	t.Helper()
@@ -118,7 +118,7 @@ func clickButton(t *testing.T, b *Browser, n interface {
 	step(b, click(x+w/2, y+h/2)...)
 }
 
-func typeText(b *Browser, s string) {
+func typeText(b *Tab, s string) {
 	for _, r := range s {
 		step(b, window.Event{Kind: window.KeyDown, Key: string(r)}, window.Event{Kind: window.KeyUp, Key: string(r)})
 	}
@@ -607,7 +607,7 @@ func (h *handleWindow) Handle() (window.Handle, error) {
 
 func TestGPUFallback(t *testing.T) {
 	var warns []string
-	newB := func(win Window, mode GPUMode) *Browser {
+	newB := func(win Window, mode GPUMode) *Tab {
 		b, err := New(win, Options{GPU: mode, Console: func(level, msg string) { warns = append(warns, msg) }})
 		if err != nil {
 			t.Fatal(err)
@@ -644,7 +644,7 @@ func TestGPUFallback(t *testing.T) {
 // the page is scrolled at each frame shown, and closes after a while.
 type wheelWindow struct {
 	fakeWindow
-	b      *Browser
+	b      *Tab
 	turned time.Time
 	ready  bool
 	ys     []float64

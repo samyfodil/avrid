@@ -1,0 +1,546 @@
+package browser
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image/png"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/samyfodil/avrid/cookies"
+	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/panics"
+)
+
+// Launch starts a browser whose pages no window shows, for a program that
+// drives them: it sends them to URLs, reads them, acts on them, runs its
+// scripts in them and takes screenshots of them. Its contexts each hold
+// pages that share cookies and storage, and no others. The browser's
+// methods, and its contexts' and pages', are safe for concurrent use.
+func Launch(opt LaunchOptions) (*Browser, error) {
+	return &Browser{contexts: map[*Context]bool{}}, nil
+}
+
+// LaunchOptions configure a browser Launch starts.
+type LaunchOptions struct{}
+
+// A Browser is what Launch starts.
+type Browser struct {
+	mu       sync.Mutex
+	contexts map[*Context]bool
+	closed   bool
+}
+
+// ErrClosed is the error of a call on a browser, context or page closed.
+var ErrClosed = errors.New("browser: closed")
+
+// NewContext makes a context with options opt.
+func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil, ErrClosed
+	}
+	if opt.Width <= 0 {
+		opt.Width = 1280
+	}
+	if opt.Height <= 0 {
+		opt.Height = 720
+	}
+	c := &Context{b: b, opt: opt, jar: cookies.New(), origins: js.NewOrigins(), pages: map[*Page]bool{}}
+	b.contexts[c] = true
+	return c, nil
+}
+
+// Close closes the browser's contexts.
+func (b *Browser) Close() error {
+	b.mu.Lock()
+	b.closed = true
+	cs := make([]*Context, 0, len(b.contexts))
+	for c := range b.contexts {
+		cs = append(cs, c)
+	}
+	b.mu.Unlock()
+	var errs []error
+	for _, c := range cs {
+		errs = append(errs, c.Close())
+	}
+	return errors.Join(errs...)
+}
+
+// ContextOptions configure a context.
+type ContextOptions struct {
+	// Width and Height are the pages' viewport, px: 1280 by 720 if 0.
+	Width, Height int
+	// UserAgent, Languages, Dark, MaxMemory, ScriptTimeout, Files and
+	// CJKFonts are as Options has them, for each page.
+	UserAgent     string
+	Languages     []string
+	Dark          bool
+	MaxMemory     int
+	ScriptTimeout time.Duration
+	Files         FileAccess
+	CJKFonts      [2][]byte
+	// Navigation is asked before each navigation of a page to another
+	// document, and each redirect of one, as Options.Navigation is. A call
+	// that started one it refuses returns its error.
+	Navigation func(Navigation) error
+	// Fetch, if not nil, answers the pages' requests in place of the
+	// network, as Options.Fetch does.
+	Fetch func(*Request) ([]byte, error)
+	// NavigationTimeout bounds the calls that navigate, and ActionTimeout
+	// the others but Evaluate, which only its context bounds: 30 s if 0.
+	NavigationTimeout, ActionTimeout time.Duration
+}
+
+// A Context holds pages that share cookies and storage.
+type Context struct {
+	b       *Browser
+	opt     ContextOptions
+	jar     *cookies.Jar
+	origins *js.Origins
+
+	mu     sync.Mutex
+	pages  map[*Page]bool
+	closed bool
+}
+
+// NewPage opens a blank page in the context.
+func (c *Context) NewPage() (*Page, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, ErrClosed
+	}
+	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
+	o := c.opt
+	opt := Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
+		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation, Bare: true,
+		Console: p.consoled, Error: p.failed, Dialog: p.asked}
+	h := &headless{w: o.Width, h: o.Height}
+	t, err := newTab(h, opt, c.jar, c.origins)
+	if err != nil {
+		return nil, err
+	}
+	h.wake = t.wake
+	p.tab = t
+	panics.Go(func() {
+		err := t.Run("")
+		p.end(err)
+	}, p.end)
+	c.pages[p] = true
+	return p, nil
+}
+
+// Close closes the context's pages.
+func (c *Context) Close() error {
+	c.mu.Lock()
+	c.closed = true
+	ps := make([]*Page, 0, len(c.pages))
+	for p := range c.pages {
+		ps = append(ps, p)
+	}
+	c.mu.Unlock()
+	var errs []error
+	for _, p := range ps {
+		errs = append(errs, p.Close())
+	}
+	c.b.mu.Lock()
+	delete(c.b.contexts, c)
+	c.b.mu.Unlock()
+	return errors.Join(errs...)
+}
+
+// A Page is a page of a context, with the pages it went to before and
+// after it.
+type Page struct {
+	c   *Context
+	tab *Tab
+	// ended is closed once the page's goroutine has ended, and dead once
+	// the page takes no more calls, as it has or because it hangs; err is
+	// why, once dead is.
+	ended, dead chan struct{}
+	once        sync.Once
+	err         error
+	closed      sync.Once
+
+	console atomic.Pointer[func(ConsoleMessage)]
+	errs    atomic.Pointer[func(error)]
+	dialogs atomic.Pointer[func(Dialog) (bool, string)]
+}
+
+// A ConsoleMessage is what a page's script wrote to the console, at Level
+// "log", "info", "debug", "warn" or "error".
+type ConsoleMessage struct {
+	Level, Text string
+}
+
+// A Dialog is one a page's script opened: Kind "alert", "confirm" or
+// "prompt", with Message and, for a prompt, the Default text it offers.
+type Dialog struct {
+	Kind, Message, Default string
+}
+
+// OnConsole has fn take what the page's scripts write to the console,
+// in place of the fn before. It runs on the page's goroutine, which waits
+// for it, so it must not call the page's methods.
+func (p *Page) OnConsole(fn func(ConsoleMessage)) { p.console.Store(&fn) }
+
+// OnError has fn take the errors the page's scripts do not catch, and the
+// page's own, such as a navigation refused, as OnConsole has it.
+func (p *Page) OnError(fn func(error)) { p.errs.Store(&fn) }
+
+// OnDialog has fn answer the dialogs the page's scripts open, as
+// OnConsole has it: whether the user accepts it and, for a prompt, the
+// text they give. With none, each is dismissed, as Chrome dismisses them
+// with no one to answer, and an alert goes to OnConsole.
+func (p *Page) OnDialog(fn func(Dialog) (accept bool, text string)) { p.dialogs.Store(&fn) }
+
+func (p *Page) consoled(level, msg string) {
+	if fn := p.console.Load(); fn != nil && *fn != nil {
+		(*fn)(ConsoleMessage{level, msg})
+	}
+}
+
+func (p *Page) failed(err error) {
+	if fn := p.errs.Load(); fn != nil && *fn != nil {
+		(*fn)(err)
+	} else {
+		p.consoled("error", err.Error())
+	}
+}
+
+func (p *Page) asked(kind, msg, text string) (string, bool) {
+	fn := p.dialogs.Load()
+	if fn == nil || *fn == nil {
+		if kind == "alert" {
+			p.consoled("alert", msg)
+		}
+		return "", false
+	}
+	ok, t := (*fn)(Dialog{kind, msg, text})
+	return t, ok
+}
+
+// end marks the page dead with err, once its goroutine has ended.
+func (p *Page) end(err error) {
+	close(p.ended)
+	p.kill(err)
+}
+
+func (p *Page) kill(err error) {
+	p.once.Do(func() {
+		if err == nil {
+			err = ErrClosed
+		}
+		p.err = err
+		close(p.dead)
+	})
+}
+
+// Close closes the page. A page that hangs is left to its goroutine,
+// whose memory it keeps.
+func (p *Page) Close() error {
+	p.tab.Stop()
+	select {
+	case <-p.ended:
+	case <-time.After(p.hang()):
+	}
+	p.kill(ErrClosed)
+	p.c.mu.Lock()
+	delete(p.c.pages, p)
+	p.c.mu.Unlock()
+	select {
+	case <-p.ended:
+		var err error
+		p.closed.Do(func() { err = p.tab.Close() })
+		return err
+	default:
+		return nil
+	}
+}
+
+// ErrHung is the error of the calls on a page that stopped taking its
+// steps: its goroutine is left as it is, keeping its memory, as one stuck
+// in Go cannot be stopped.
+var ErrHung = errors.New("browser: the page hangs")
+
+// hang is how long a page may take one step: a script may run as long as
+// the script timeout lets it, and the page's own work more.
+func (p *Page) hang() time.Duration { return p.tab.opt.ScriptTimeout + hangMargin }
+
+var hangMargin = 10 * time.Second
+
+// do runs fn on the page's goroutine, bounded by ctx, then has that
+// goroutine look at the condition fn gives, if not nil, after each of its
+// steps until it reports done, and returns the error it reports or fn
+// returned. A call ctx ends while the page's goroutine takes no step for
+// hang fails the page with ErrHung.
+func (p *Page) do(ctx context.Context, fn func(t *Tab) (until func() (bool, error), err error)) error {
+	select {
+	case <-p.dead:
+		return p.err
+	default:
+	}
+	reply := make(chan error, 1)
+	var cancelled atomic.Bool
+	// guard runs f, replying with what it panics with, for the panic to go
+	// on to show the crash page.
+	guard := func(f func()) {
+		defer func() {
+			if r := recover(); r != nil {
+				reply <- fmt.Errorf("browser: the page crashed: %v", r)
+				panic(r)
+			}
+		}()
+		f()
+	}
+	t := p.tab
+	t.call(func() {
+		if cancelled.Load() {
+			return
+		}
+		var until func() (bool, error)
+		var err error
+		guard(func() { until, err = fn(t) })
+		if err != nil || until == nil {
+			reply <- err
+			return
+		}
+		t.await(func() (done bool) {
+			if cancelled.Load() {
+				return true
+			}
+			guard(func() {
+				var err error
+				if done, err = until(); done {
+					reply <- err
+				}
+			})
+			return done
+		})
+	})
+	select {
+	case err := <-reply:
+		return err
+	case <-p.dead:
+		return p.err
+	case <-ctx.Done():
+	}
+	cancelled.Store(true)
+	at := time.Now()
+	t.call(func() {})
+	for end := at.Add(p.hang()); time.Now().Before(end); {
+		select {
+		case <-p.dead:
+			return p.err
+		case <-time.After(20 * time.Millisecond):
+		}
+		if time.Unix(0, t.stepped.Load()).After(at) {
+			return context.Cause(ctx)
+		}
+	}
+	p.kill(ErrHung)
+	return ErrHung
+}
+
+// bounded is ctx bounded by d, 30 s if 0.
+func bounded(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if d <= 0 {
+		d = 30 * time.Second
+	}
+	return context.WithTimeout(ctx, d)
+}
+
+// WaitUntil is how far a page that navigates loads before the call that
+// navigated returns.
+type WaitUntil string
+
+const (
+	// WaitCommit waits for the page's document to take the place of the
+	// one before.
+	WaitCommit WaitUntil = "commit"
+	// WaitDOMContentLoaded waits for DOMContentLoaded to fire at it.
+	WaitDOMContentLoaded WaitUntil = "domcontentloaded"
+	// WaitLoad waits for load to fire at its window.
+	WaitLoad WaitUntil = "load"
+	// WaitNetworkIdle waits for load, then for no request of the page to
+	// be in flight for 500 ms. A page that streams, as with an
+	// EventSource, never goes idle.
+	WaitNetworkIdle WaitUntil = "networkidle"
+)
+
+// networkIdle is how long a page has no request in flight to be idle.
+const networkIdle = 500 * time.Millisecond
+
+// GotoOptions configure a navigation.
+type GotoOptions struct {
+	// WaitUntil is how far the page loads before the call returns:
+	// WaitLoad if empty.
+	WaitUntil WaitUntil
+}
+
+// A Response is the server's answer for a page's document: its final URL,
+// after redirects, status and headers.
+type Response struct {
+	URL    string
+	Status int
+	Header http.Header
+}
+
+// Goto sends the page to URL u.
+func (p *Page) Goto(ctx context.Context, u string, opt GotoOptions) (*Response, error) {
+	return p.navigate(ctx, opt, func(t *Tab) { t.visit(u) })
+}
+
+// Reload loads the page again.
+func (p *Page) Reload(ctx context.Context, opt GotoOptions) (*Response, error) {
+	return p.navigate(ctx, opt, func(t *Tab) { t.reload() })
+}
+
+// Back and Forward go back and forward an entry of the page's history. A
+// page that goes to another entry of its own document, or that has
+// nowhere to go, gives no Response.
+func (p *Page) Back(ctx context.Context, opt GotoOptions) (*Response, error) {
+	return p.navigate(ctx, opt, func(t *Tab) { t.goBack() })
+}
+
+func (p *Page) Forward(ctx context.Context, opt GotoOptions) (*Response, error) {
+	return p.navigate(ctx, opt, func(t *Tab) { t.goForward() })
+}
+
+// navigate has go start a navigation, and waits for its page to load as
+// far as opt says. A navigation whose fetch fails shows a page that says
+// so, as in Chrome, and its call returns the error.
+func (p *Page) navigate(ctx context.Context, opt GotoOptions, start func(t *Tab)) (*Response, error) {
+	ctx, cancel := bounded(ctx, p.c.opt.NavigationTimeout)
+	defer cancel()
+	switch opt.WaitUntil {
+	case "":
+		opt.WaitUntil = WaitLoad
+	case WaitCommit, WaitDOMContentLoaded, WaitLoad, WaitNetworkIdle:
+	default:
+		return nil, fmt.Errorf("browser: no such WaitUntil: %q", opt.WaitUntil)
+	}
+	var l *loading
+	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		before := t.loading
+		start(t)
+		t.act()
+		if r := t.refused; r != nil {
+			return nil, r.err
+		}
+		if t.loading == before {
+			return nil, nil
+		}
+		l = t.loading
+		return func() (bool, error) {
+			if l.err != nil {
+				var r *refusal
+				if errors.As(l.err, &r) {
+					return true, r.err
+				}
+				return true, l.err
+			}
+			if l.rt == nil {
+				if t.loading != l {
+					return true, fmt.Errorf("browser: the navigation to %s was interrupted by another", l.url)
+				}
+				return false, nil
+			}
+			if l.failed != nil {
+				return true, fmt.Errorf("browser: navigating to %s: %w", l.url, l.failed)
+			}
+			switch opt.WaitUntil {
+			case WaitDOMContentLoaded:
+				return l.rt.ContentLoaded() || t.rt != l.rt, nil
+			case WaitLoad:
+				return l.rt.Loaded() || t.rt != l.rt, nil
+			case WaitNetworkIdle:
+				return l.rt.Loaded() && t.gate.idle() >= networkIdle || t.rt != l.rt, nil
+			}
+			return true, nil
+		}, nil
+	})
+	if err != nil || l == nil {
+		return nil, err
+	}
+	return &Response{URL: l.url, Status: l.reply.Status, Header: l.reply.Header}, nil
+}
+
+// ErrContextDestroyed is the error of an Evaluate whose page went to
+// another document before what it ran settled.
+var ErrContextDestroyed = errors.New("browser: the page went to another document")
+
+// Evaluate runs src in the page: a function, which it calls with arg as
+// JSON gives it, if arg is not nil, or else a script, whose value it
+// takes. It returns what that comes to, once settled if a promise, as
+// JSON, nil for undefined; what it throws comes back as a *js.Thrown.
+// Only ctx bounds it, and ending ctx stops the script if it runs.
+func (p *Page) Evaluate(ctx context.Context, src string, arg any) (json.RawMessage, error) {
+	var a []byte
+	if arg != nil {
+		var err error
+		if a, err = json.Marshal(arg); err != nil {
+			return nil, err
+		}
+	}
+	var out json.RawMessage
+	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		rt := t.rt
+		var done bool
+		var result error
+		rt.Evaluate(ctx, src, a, func(v []byte, err error) {
+			done, out, result = true, v, err
+		})
+		return func() (bool, error) {
+			if !done && t.rt != rt {
+				return true, ErrContextDestroyed
+			}
+			return done, result
+		}, nil
+	})
+	return out, err
+}
+
+// Title is the page's document's title.
+func (p *Page) Title(ctx context.Context) (string, error) {
+	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
+	defer cancel()
+	var s string
+	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		s = t.rt.Page().DocumentTitle()
+		return nil, nil
+	})
+	return s, err
+}
+
+// URL is the URL of the page's document.
+func (p *Page) URL(ctx context.Context) (string, error) {
+	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
+	defer cancel()
+	var s string
+	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		s = t.url
+		return nil, nil
+	})
+	return s, err
+}
+
+// Screenshot is the page's viewport as it shows it now, a PNG.
+func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
+	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
+	defer cancel()
+	var b bytes.Buffer
+	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		t.show()
+		t.rt.Presented()
+		return nil, (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, t.frame)
+	})
+	return b.Bytes(), err
+}

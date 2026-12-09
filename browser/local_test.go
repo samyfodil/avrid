@@ -27,7 +27,7 @@ try { x.send(); } catch (e) { out.push('xhr throws ' + e.name); }
 
 // localLines runs the page at u until it has logged three lines, which it
 // gives sorted, as the order they come in depends on timing in Chrome too.
-func localLines(t *testing.T, b *Browser, u string) string {
+func localLines(t *testing.T, b *Tab, u string) string {
 	t.Helper()
 	b.visit(u)
 	runUntil(t, b, func() bool {
@@ -103,7 +103,7 @@ func TestLocalFiles(t *testing.T) {
 
 // newNetTest is a browser on the network, as Options has it, in a window
 // that keeps what it shows.
-func newNetTest(t *testing.T, opt Options) (*Browser, *fakeWindow) {
+func newNetTest(t *testing.T, opt Options) (*Tab, *fakeWindow) {
 	t.Helper()
 	win := &fakeWindow{w: 640, h: 300}
 	b, err := New(win, opt)

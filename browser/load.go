@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"html"
 	"net/http"
 	"net/url"
@@ -217,6 +218,16 @@ type loading struct {
 	// pushed is set if the URL in at is a new entry of the session
 	// history, after which none are left forward.
 	pushed bool
+	// before is the session history before the navigation, which it goes
+	// back to if the page is not shown.
+	before history
+	// reply is the server's answer for the document, and failed why it
+	// came with none, both set before done; err is why the page was not
+	// shown, rt its runtime once it is.
+	reply  Reply
+	failed error
+	err    error
+	rt     *js.Runtime
 }
 
 type loaded struct {
@@ -248,7 +259,7 @@ type navigation struct {
 
 // start goes where to says, for the page at from if not empty, in the
 // background; poll hands the page over.
-func (b *Browser) start(to navigation, from string) {
+func (b *Tab) start(to navigation, from string) {
 	u := to.url
 	if l := b.loading; l != nil {
 		l.mu.Lock()
@@ -270,7 +281,7 @@ func (b *Browser) start(to navigation, from string) {
 	// rt is the page's runtime once it is parsed, whose user activation
 	// the navigations it asks for carry.
 	var rt *js.Runtime
-	l := &loading{url: u, res: newResources(sub), done: make(chan loaded, 1)}
+	l := &loading{url: u, res: newResources(sub), done: make(chan loaded, 1), before: b.before}
 	b.loading = l
 	vh := b.viewHeight()
 	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Timing: l.res.timing(asker{}),
@@ -300,7 +311,7 @@ func (b *Browser) start(to navigation, from string) {
 			}
 		})
 	}
-	opt := js.Options{Console: b.opt.Console, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, UserAgent: b.opt.UserAgent, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
+	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
 		Fetch: func(req *js.Request) (*js.Response, error) { return b.scriptFetch(req, u) },
 		Wake: func() {
 			select {
@@ -350,7 +361,11 @@ func (b *Browser) start(to navigation, from string) {
 			src := crashPage(to.crashed)
 			if to.crashed == nil {
 				var at string
-				src, at = b.fetchDocument(to, u, from, began, l.res, &opt)
+				src, at = b.fetchDocument(to, u, from, began, l, &opt)
+				if r := (*refusal)(nil); errors.As(l.failed, &r) {
+					err = r
+					return nil
+				}
 				if at != u {
 					u, popt.BaseURL = at, at
 					l.mu.Lock()
@@ -361,6 +376,7 @@ func (b *Browser) start(to navigation, from string) {
 			rt, err = js.Parse(src, popt, opt)
 			return nil
 		}); perr != nil {
+			err = nil
 			// A page that crashes as it loads shows that it did.
 			opt.Refresh = ""
 			rt, err = js.Parse(crashPage(perr), popt, opt)
@@ -385,7 +401,7 @@ func (b *Browser) start(to navigation, from string) {
 // at from, which began then, preloading what it names into res: the page
 // that says why it cannot be loaded if it cannot. It gives the URL it came
 // from, and sets its navigation timing and its refresh in opt.
-func (b *Browser) fetchDocument(to navigation, u, from string, began time.Time, res *resources, opt *js.Options) ([]byte, string) {
+func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *loading, opt *js.Options) ([]byte, string) {
 	req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, User: to.user}
 	if post := to.post; post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
@@ -393,13 +409,14 @@ func (b *Browser) fetchDocument(to navigation, u, from string, began time.Time, 
 	var rep Reply
 	req.Reply, req.Timing = &rep, &page.Timing{Start: began}
 	src, err := b.gate.fetch(req)
+	l.reply, l.failed = rep, err
 	if err != nil {
 		return errorPage(u, err), u
 	}
 	// A redirected document is at the URL it came from, which keeps the
 	// fragment asked for if it has none of its own, as in Chrome.
 	u = landed(u, rep.URL)
-	preload(src, u, res)
+	preload(src, u, l.res)
 	if !req.Timing.FetchStart.IsZero() {
 		opt.Navigation = req.Timing
 	}
@@ -410,7 +427,7 @@ func (b *Browser) fetchDocument(to navigation, u, from string, began time.Time, 
 // poll shows the page loading in the background if it is ready, and the
 // resources of the page shown that arrived. It reports whether it showed
 // a page, which the browser paints before its scripts run again.
-func (b *Browser) poll() bool {
+func (b *Tab) poll() bool {
 	if l := b.loading; l != nil {
 		select {
 		case d := <-l.done:
@@ -431,13 +448,15 @@ func (b *Browser) poll() bool {
 }
 
 // commit makes the page l loaded the one shown.
-func (b *Browser) commit(l *loading, d loaded) {
+func (b *Tab) commit(l *loading, d loaded) {
 	if d.err != nil {
-		if b.opt.Console != nil {
-			b.opt.Console("error", d.err.Error())
-		}
+		l.err = d.err
+		b.back, b.forward = l.before.back, l.before.forward
+		b.updateBar()
+		b.logError(d.err)
 		return
 	}
+	l.rt = d.rt
 	if b.rt != nil {
 		b.rt.Close()
 	}
@@ -473,20 +492,20 @@ func (b *Browser) commit(l *loading, d loaded) {
 // runLoad runs the scripts of the page shown that wait for its parser, and
 // fires its load events, if they have not run, reporting whether they had
 // not.
-func (b *Browser) runLoad() bool {
+func (b *Tab) runLoad() bool {
 	if !b.parsed {
 		return false
 	}
 	b.parsed = false
-	if err := b.rt.Load(); err != nil && b.opt.Console != nil {
-		b.opt.Console("error", err.Error())
+	if err := b.rt.Load(); err != nil {
+		b.logError(err)
 	}
 	return true
 }
 
 // scriptFetch answers the requests of the scripts of the page at from,
 // with the status and headers the server answers with.
-func (b *Browser) scriptFetch(req *js.Request, from string) (*js.Response, error) {
+func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 	var rep Reply
 	r := scriptRequest(req, from)
 	r.Reply, r.Timing = &rep, new(page.Timing)

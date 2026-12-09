@@ -10,10 +10,12 @@ go run ./cmd/avrid https://example.com/
 go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme
 ```
 
-With `Options.Bare` it shows the page alone: no toolbar, and no key is the browser's own, for a
-program that shows pages of its own in a window, as a desktop app does. `NewHeadless` makes a bare
-browser no window shows, its input sent from Go and its last frame kept, which runs the same page
-loop. `Stop`, from any goroutine, ends `Run` either way.
+A `Tab` is a page in a window, with the pages visited before and after it. With `Options.Bare`
+it shows the page alone: no toolbar, and no key is the browser's own, for a program that shows
+pages of its own in a window, as a desktop app does. `NewHeadless` makes a bare tab no window
+shows, its input sent from Go and its last frame kept, which runs the same page loop. `Stop`, from
+any goroutine, ends `Run` either way. The pages that programs drive are bare tabs with no window
+([automation.md](automation.md)).
 
 ## Two goroutines
 
@@ -21,7 +23,7 @@ loop. `Stop`, from any goroutine, ends `Run` either way.
   for the page, shows the frames the page hands over, and scrolls the last frame shown as the
   wheel turns, gliding as Chrome does, so scrolling never waits for a busy page. macOS and Windows
   deliver events to the thread that made the window, so this is the program's main goroutine.
-- **The page's goroutine** (`Browser.run`) runs everything else: the next page's load, the
+- **The page's goroutine** (`Tab.run`) runs everything else: the next page's load, the
   scripts' clock, timers and tasks, animation frames, style, layout and paint. Between frames it
   paints the page ahead of the viewport (Chrome's interest area, 3000 rows) in short slices that
   input does not wait long for.

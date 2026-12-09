@@ -8,6 +8,7 @@
 | [page-memory.md](page-memory.md) | A page's linear memory, its arenas and allocator. |
 | [assembly.md](assembly.md) | The rules for the hand-written kernels. |
 | [scripts.md](scripts.md) | The script runtime on warp, the event loop, and adding a web API. |
+| [automation.md](automation.md) | Driving pages from Go: contexts, pages, navigation, `Evaluate`, screenshots, the navigation hook. |
 | [browser.md](browser.md) | The browser: its goroutines, loading, the network, compositing, windows. |
 | [testing.md](testing.md) | Running the tests, and checking expectations against Chrome. |
 | [contributing.md](contributing.md) | Changes, code style, commit messages and pull requests. |

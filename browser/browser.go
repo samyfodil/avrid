@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/samyfodil/avrid/compose"
@@ -39,7 +40,7 @@ type Window interface {
 	Size() (width, height int)
 }
 
-// Options configure a Browser.
+// Options configure a Tab.
 type Options struct {
 	// Fetch loads the resource a Request asks for. Nil reads file: URLs
 	// from disk and http and https ones from the network, with the
@@ -89,6 +90,19 @@ type Options struct {
 	PickFiles func(accept string, multiple bool) ([]string, error)
 	// Files is which pages may load file: URLs.
 	Files FileAccess
+	// Languages are the user's languages, most preferred first, which
+	// pages see in navigator.languages and Accept-Language; nil takes the
+	// environment's locale.
+	Languages []string
+	// Navigation, if not nil, is asked before each navigation to another
+	// document, whatever asks for it, and before each redirect of one. An
+	// error refuses it: the page shown stays, and its history with it.
+	Navigation func(Navigation) error
+	// Dialog answers the dialogs pages open, as js.Options.Dialog has it.
+	Dialog func(kind, message, text string) (string, bool)
+	// Error takes the errors of the pages' scripts that are not caught,
+	// and the tab's own; nil sends them to Console.
+	Error func(error)
 	// Bare shows the page alone, without the toolbar, and leaves every
 	// key to it, none being the browser's own: for a program that shows
 	// pages of its own, as a desktop app's window does, and for pages no
@@ -109,6 +123,14 @@ const (
 	// FilesAll lets any page load them.
 	FilesAll
 )
+
+// A Navigation is one Options.Navigation is asked about: to URL, for the
+// page at From, empty if the user asked for it, a redirect of the
+// document if Redirect.
+type Navigation struct {
+	URL, From string
+	Redirect  bool
+}
 
 // localAllowed reports whether the page at from, or the user if from is
 // empty, may load u, as Options.Files has it.
@@ -143,8 +165,9 @@ const (
 // again, doubled each time it fails again up to gpuRetryMax.
 const gpuRetry, gpuRetryMax = 5 * time.Second, 5 * time.Minute
 
-// Browser is a browser in a window. It is not safe for concurrent use.
-type Browser struct {
+// A Tab is a page in a window, with the pages visited before and after it,
+// as a browser's tab has them. It is not safe for concurrent use.
+type Tab struct {
 	win     Window
 	opt     Options
 	rt      *js.Runtime
@@ -229,6 +252,18 @@ type Browser struct {
 	// stop is closed by Stop.
 	stop     chan struct{}
 	stopOnce sync.Once
+	// refused is why the last navigation asked for was refused, nil if it
+	// was not; before is the session history before it.
+	refused *refusal
+	before  history
+	// calls are what other goroutines ask the page's goroutine to do,
+	// under callMu; waits are the conditions it looks at after each step,
+	// each until it reports true.
+	callMu sync.Mutex
+	calls  []func()
+	waits  []func() bool
+	// stepped is when the page's goroutine last began a step, Unix ns.
+	stepped atomic.Int64
 }
 
 // area is a part of the window: the toolbar or the page.
@@ -240,10 +275,16 @@ const (
 	inPage
 )
 
-// New makes a browser in win, showing a blank page.
-func New(win Window, opt Options) (*Browser, error) {
+// New makes a tab in win, showing a blank page.
+func New(win Window, opt Options) (*Tab, error) {
+	return newTab(win, opt, cookies.New(), js.NewOrigins())
+}
+
+// newTab is New for a tab whose cookies are jar's and whose pages' storage
+// origins', which other tabs may share.
+func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {
 	w, h := win.Size()
-	b := &Browser{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: js.NewOrigins(), tab: js.NewTab(), cookies: cookies.New(), born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: js.NewTab(), cookies: jar, born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	if !opt.Bare {
 		b.h = max(b.h, barHeight+1)
 		bar, err := newToolbar(b)
@@ -271,7 +312,7 @@ func New(win Window, opt Options) (*Browser, error) {
 var errCPUDevice = errors.New("the only WebGPU device runs on the CPU")
 
 // tryGPU makes the GPU compositor, as Options.GPU has it, if it is due.
-func (b *Browser) tryGPU() {
+func (b *Tab) tryGPU() {
 	if b.gpu != nil || b.opt.GPU == GPUOff || time.Now().Before(b.gpuAt) {
 		return
 	}
@@ -310,7 +351,7 @@ func (b *Browser) tryGPU() {
 }
 
 // gpuFailed composites on the CPU until the GPU is tried again later.
-func (b *Browser) gpuFailed(err error) {
+func (b *Tab) gpuFailed(err error) {
 	if b.gpu != nil {
 		b.gpu.Close()
 		b.gpu = nil
@@ -324,7 +365,7 @@ func (b *Browser) gpuFailed(err error) {
 }
 
 // Close closes the page shown, and the one loading when it is ready.
-func (b *Browser) Close() error {
+func (b *Tab) Close() error {
 	if l := b.loading; l != nil {
 		l.mu.Lock()
 		l.gone = true
@@ -339,11 +380,11 @@ func (b *Browser) Close() error {
 }
 
 // URL is the URL of the page shown.
-func (b *Browser) URL() string { return b.url }
+func (b *Tab) URL() string { return b.url }
 
 // Stop ends Run, as closing the window does, once the page's goroutine
 // next looks. It is safe to call from any goroutine.
-func (b *Browser) Stop() {
+func (b *Tab) Stop() {
 	b.stopOnce.Do(func() { close(b.stop) })
 	select {
 	case b.wake <- struct{}{}:
@@ -352,7 +393,7 @@ func (b *Browser) Stop() {
 }
 
 // run is Run's loop on the page's goroutine.
-func (b *Browser) run(u string) error {
+func (b *Tab) run(u string) error {
 	debug.SetPanicOnFault(true)
 	if u != "" {
 		b.visit(u)
@@ -373,10 +414,8 @@ func (b *Browser) run(u string) error {
 // crashed closes the page shown, which failed with err, and shows a page
 // saying so in its place, as Chrome shows a tab whose page crashed. A
 // reload loads the page again.
-func (b *Browser) crashed(err error) {
-	if b.opt.Console != nil {
-		b.opt.Console("error", "the page crashed: "+err.Error())
-	}
+func (b *Tab) crashed(err error) {
+	b.logError(fmt.Errorf("the page crashed: %w", err))
 	b.start(navigation{url: b.url, how: js.Replace, crashed: err}, "")
 	l := b.loading
 	d := <-l.done
@@ -385,9 +424,10 @@ func (b *Browser) crashed(err error) {
 }
 
 // loop runs the browser until its window is closed.
-func (b *Browser) loop() error {
+func (b *Tab) loop() error {
 	last, lastFrame := time.Now(), time.Time{}
 	for {
+		b.stepped.Store(time.Now().UnixNano())
 		select {
 		case <-b.stop:
 			return nil
@@ -408,7 +448,7 @@ func (b *Browser) loop() error {
 				wait = d
 			}
 		}
-		if b.waiting() && (wait < 0 || wait > loadPoll) {
+		if (b.waiting() || len(b.waits) > 0) && (wait < 0 || wait > loadPoll) {
 			wait = loadPoll
 		}
 		// A page just painted runs its scripts that wait for its parser,
@@ -433,6 +473,7 @@ func (b *Browser) loop() error {
 				return nil
 			}
 		}
+		b.runCalls()
 		// A page is painted as it is shown, as soon as it is parsed, and
 		// again once its scripts that wait for the parser have run, before
 		// its tasks run, as Chrome paints a page as it loads.
@@ -466,6 +507,7 @@ func (b *Browser) loop() error {
 		done := time.Now()
 		b.rt.Pass(done.Sub(now))
 		last = done
+		b.checkWaits()
 	}
 }
 
@@ -492,7 +534,7 @@ const loadPoll = 20 * time.Millisecond
 
 // waiting reports whether a page or a resource of the page shown is on its
 // way.
-func (b *Browser) waiting() bool {
+func (b *Tab) waiting() bool {
 	if b.loading != nil || b.picking {
 		return true
 	}
@@ -502,11 +544,47 @@ func (b *Browser) waiting() bool {
 	return len(r.pending) > 0
 }
 
+// allowed asks Options.Navigation whether the page at from, or the user
+// if from is empty, may go to u, reporting an error it gives, and keeps
+// the session history as it is before going, for a navigation the hook
+// refuses later, at a redirect, to leave it as it was.
+func (b *Tab) allowed(u, from string) bool {
+	b.refused = nil
+	if b.opt.Navigation != nil {
+		if err := b.opt.Navigation(Navigation{URL: u, From: from}); err != nil {
+			b.refused = &refusal{err}
+			b.logError(b.refused)
+			return false
+		}
+	}
+	b.before = history{slices.Clone(b.back), slices.Clone(b.forward)}
+	return true
+}
+
+// A refusal is the error Options.Navigation refused a navigation with.
+type refusal struct{ err error }
+
+func (r *refusal) Error() string { return "navigation refused: " + r.err.Error() }
+func (r *refusal) Unwrap() error { return r.err }
+
+// history is the session history around the page shown.
+type history struct{ back, forward []js.Entry }
+
+// logError gives err to Options.Error, else to Options.Console.
+func (b *Tab) logError(err error) {
+	switch {
+	case b.opt.Error != nil:
+		b.opt.Error(err)
+	case b.opt.Console != nil:
+		b.opt.Console("error", err.Error())
+	}
+}
+
 // later queues fn to run when the input in hand is handled, out of the
 // listeners that ask for it.
-func (b *Browser) later(fn func()) { b.todo = append(b.todo, fn) }
+func (b *Tab) later(fn func()) { b.todo = append(b.todo, fn) }
 
-func (b *Browser) act() {
+func (b *Tab) act() {
 	for len(b.todo) > 0 {
 		fn := b.todo[0]
 		b.todo = b.todo[1:]
@@ -516,7 +594,7 @@ func (b *Browser) act() {
 
 // minHeight is the least height the browser takes: its toolbar's, and a
 // row of the page.
-func (b *Browser) minHeight() int {
+func (b *Tab) minHeight() int {
 	if b.bar == nil {
 		return 1
 	}
@@ -524,11 +602,11 @@ func (b *Browser) minHeight() int {
 }
 
 // viewHeight is the height of the page's viewport, below the toolbar.
-func (b *Browser) viewHeight() int { return max(b.h-b.barH(), 1) }
+func (b *Tab) viewHeight() int { return max(b.h-b.barH(), 1) }
 
 // barH is the height the toolbar takes, px: none while the page shows an
 // element fullscreen, or without one.
-func (b *Browser) barH() int {
+func (b *Tab) barH() int {
 	if b.fullscreen || b.bar == nil {
 		return 0
 	}
@@ -538,7 +616,7 @@ func (b *Browser) barH() int {
 // setFullscreen shows the page alone, its window in fullscreen, as it
 // shows an element fullscreen, or the toolbar above it again. The page
 // takes the window's size as it comes.
-func (b *Browser) setFullscreen(on bool) {
+func (b *Tab) setFullscreen(on bool) {
 	if on == b.fullscreen {
 		return
 	}
@@ -563,11 +641,11 @@ type fullscreener interface {
 
 // screen is the screen and window pages are shown in: the window, its
 // toolbar above the viewport.
-func (b *Browser) screen() page.Screen { return page.Screen{Window: image.Rect(0, 0, b.w, b.h)} }
+func (b *Tab) screen() page.Screen { return page.Screen{Window: image.Rect(0, 0, b.w, b.h)} }
 
 // load opens the page at u in place of the one shown, or a page saying
 // why it cannot be loaded, and waits for it.
-func (b *Browser) load(u string) error {
+func (b *Tab) load(u string) error {
 	b.start(navigation{url: u, user: true}, "")
 	l := b.loading
 	d := <-l.done
@@ -582,17 +660,15 @@ func errLocal(u string) error { return errors.New("Not allowed to load local res
 
 // visit goes to u, which the user asked for, as a new entry in the
 // history.
-func (b *Browser) visit(u string) { b.visitFrom(navigation{url: u, user: true}, "") }
+func (b *Tab) visit(u string) { b.visitFrom(navigation{url: u, user: true}, "") }
 
 // visitFrom is visit for where a link, script or form of the page at from
 // sends it.
-func (b *Browser) visitFrom(to navigation, from string) {
+func (b *Tab) visitFrom(to navigation, from string) {
 	switch {
 	case !b.opt.localAllowed(to.url, from):
 		// The page stays, as in Chrome.
-		if b.opt.Console != nil {
-			b.opt.Console("error", errLocal(to.url).Error())
-		}
+		b.logError(errLocal(to.url))
 		return
 	case to.how == js.Reload:
 		b.reloadFrom(to.user, from)
@@ -600,6 +676,8 @@ func (b *Browser) visitFrom(to navigation, from string) {
 	case b.sameDocument(to):
 		b.rt.Navigate(to.url)
 		b.updateBar()
+		return
+	case !b.allowed(to.url, from):
 		return
 	}
 	at, here := b.entries()
@@ -630,7 +708,7 @@ func (b *Browser) visitFrom(to navigation, from string) {
 // goBack and goForward go back or forward an entry in the session
 // history: one of the page shown's own, as the history API's are, else
 // of the page before or after them.
-func (b *Browser) goBack() {
+func (b *Tab) goBack() {
 	if at, _ := b.entries(); at > 0 {
 		b.rt.Traverse(at - 1)
 	} else {
@@ -639,7 +717,7 @@ func (b *Browser) goBack() {
 	b.updateBar()
 }
 
-func (b *Browser) goForward() {
+func (b *Tab) goForward() {
 	if at, here := b.entries(); at < len(here)-1 {
 		b.rt.Traverse(at + 1)
 	} else {
@@ -650,7 +728,7 @@ func (b *Browser) goForward() {
 
 // entries are the page shown's own entries in the session history and
 // which it is at; none while another page loads.
-func (b *Browser) entries() (at int, here []js.Entry) {
+func (b *Tab) entries() (at int, here []js.Entry) {
 	switch {
 	case b.loading != nil || b.url == "" || b.url == "about:blank":
 		return 0, nil
@@ -663,42 +741,52 @@ func (b *Browser) entries() (at int, here []js.Entry) {
 // traverse goes to the page delta entries of the session history back, if
 // negative, from the page shown's first, or forward from its last, if
 // there is one.
-func (b *Browser) traverse(delta int) {
+func (b *Tab) traverse(delta int) {
 	at, here := b.entries()
 	to := navigation{user: true, how: js.Traverse}
 	if len(here) > 0 {
 		to.came = here[at]
 	}
+	var i int
 	switch {
 	case delta < 0 && -delta <= len(b.back):
-		i := len(b.back) + delta
+		i = len(b.back) + delta
 		to.entry = b.back[i]
-		passed := append(slices.Clone(b.back[i+1:]), here...)
-		slices.Reverse(passed)
-		b.forward = append(b.forward, passed...)
-		b.back = b.back[:i]
 	case delta > 0 && delta <= len(b.forward):
-		i := len(b.forward) - delta
+		i = len(b.forward) - delta
 		to.entry = b.forward[i]
-		passed := slices.Clone(b.forward[i+1:])
-		slices.Reverse(passed)
-		b.back = append(append(b.back, here...), passed...)
-		b.forward = b.forward[:i]
 	default:
 		return
 	}
 	to.url = to.entry.URL
+	if !b.allowed(to.url, "") {
+		return
+	}
+	if delta < 0 {
+		passed := append(slices.Clone(b.back[i+1:]), here...)
+		slices.Reverse(passed)
+		b.forward = append(b.forward, passed...)
+		b.back = b.back[:i]
+	} else {
+		passed := slices.Clone(b.forward[i+1:])
+		slices.Reverse(passed)
+		b.back = append(append(b.back, here...), passed...)
+		b.forward = b.forward[:i]
+	}
 	b.open(to, "")
 }
 
 // reload loads the page shown again, as the entry it is at, its own other
 // entries of the session history left to the pages around it.
-func (b *Browser) reload() { b.reloadFrom(true, "") }
+func (b *Tab) reload() { b.reloadFrom(true, "") }
 
 // reloadFrom is reload for the page at from, which asked for it, by a
 // script or a refresh, with the user's activation if user, or for the
 // user if from is empty.
-func (b *Browser) reloadFrom(user bool, from string) {
+func (b *Tab) reloadFrom(user bool, from string) {
+	if !b.allowed(b.url, from) {
+		return
+	}
 	to := navigation{url: b.url, user: user, how: js.Reload}
 	if at, here := b.entries(); len(here) > 0 {
 		later := slices.Clone(here[at+1:])
@@ -711,7 +799,7 @@ func (b *Browser) reloadFrom(user bool, from string) {
 	b.updateBar()
 }
 
-func (b *Browser) updateBar() {
+func (b *Tab) updateBar() {
 	at, here := b.entries()
 	b.bar.setHistory(len(b.back) > 0 || at > 0, len(b.forward) > 0 || at < len(here)-1)
 	if !b.bar.addressFocused() {
@@ -720,7 +808,7 @@ func (b *Browser) updateBar() {
 }
 
 // target is the URL of the page loading, or else of the page shown.
-func (b *Browser) target() string {
+func (b *Tab) target() string {
 	if l := b.loading; l != nil {
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -732,7 +820,7 @@ func (b *Browser) target() string {
 // sameDocument reports whether nav goes within the page shown, to a
 // fragment of it, which is then the page's own entry in its session
 // history rather than another page.
-func (b *Browser) sameDocument(nav navigation) bool {
+func (b *Tab) sameDocument(nav navigation) bool {
 	if nav.post != nil || b.rt == nil || b.loading != nil {
 		return false
 	}
@@ -747,14 +835,14 @@ func (b *Browser) sameDocument(nav navigation) bool {
 }
 
 // open loads the page nav goes to, for the page at from if not empty.
-func (b *Browser) open(nav navigation, from string) {
+func (b *Tab) open(nav navigation, from string) {
 	// The address shows while the page loads.
 	b.bar.setURL(nav.url)
 	b.start(nav, from)
 }
 
 // toFragment scrolls to the element whose id is id.
-func (b *Browser) toFragment(id string) {
+func (b *Tab) toFragment(id string) {
 	n := b.rt.Page().ElementByID(id)
 	if n.IsZero() {
 		return
@@ -766,7 +854,7 @@ func (b *Browser) toFragment(id string) {
 
 // scrolled shows the page scrolled to y, the mouse over what it is over
 // there.
-func (b *Browser) scrolled(y float64) {
+func (b *Tab) scrolled(y float64) {
 	b.scroll, b.shown = y, false
 	if b.over == inPage {
 		b.rt.Page().MouseMove(b.mouse[0], b.mouse[1]-float64(b.barH())+y, page.Mods{})
@@ -774,7 +862,7 @@ func (b *Browser) scrolled(y float64) {
 }
 
 // show shows the toolbar and, below it, the page at its scroll position.
-func (b *Browser) show() {
+func (b *Tab) show() {
 	p := b.rt.Page()
 	t0 := time.Now()
 	var t1 time.Time
@@ -810,7 +898,7 @@ func (b *Browser) show() {
 
 // showCPU draws the frame on the CPU and shows it with Show, and is when
 // it was drawn.
-func (b *Browser) showCPU(p *page.Page) time.Time {
+func (b *Tab) showCPU(p *page.Page) time.Time {
 	if b.frame == nil || b.frame.Rect.Dx() != b.w || b.frame.Rect.Dy() != b.h {
 		b.frame = image.NewRGBA(image.Rect(0, 0, b.w, b.h))
 	}
@@ -831,8 +919,8 @@ func (b *Browser) showCPU(p *page.Page) time.Time {
 	p.DrawViewport(f, image.Point{0, b.barH()})
 	_, b.scroll = p.ScrollPosition()
 	t1 := time.Now()
-	if err := b.win.Show(f, image.Point{}); err != nil && b.opt.Console != nil {
-		b.opt.Console("error", err.Error())
+	if err := b.win.Show(f, image.Point{}); err != nil {
+		b.logError(err)
 	}
 	return t1
 }
@@ -842,7 +930,7 @@ const layerToolbar = 1 << 40
 
 // showGPU composites the frame's layers on the GPU and presents it, and
 // is when it was composited.
-func (b *Browser) showGPU(p *page.Page) (time.Time, error) {
+func (b *Tab) showGPU(p *page.Page) (time.Time, error) {
 	c := b.gpu
 	if err := c.Resize(b.w, b.h); err != nil {
 		return time.Time{}, err
@@ -911,7 +999,7 @@ func fill(row []byte) {
 	}
 }
 
-func (b *Browser) setCursor() {
+func (b *Tab) setCursor() {
 	c := ""
 	switch b.over {
 	case inToolbar:
@@ -925,7 +1013,7 @@ func (b *Browser) setCursor() {
 	b.win.SetCursor(c)
 }
 
-func (b *Browser) areaAt(y float64) area {
+func (b *Tab) areaAt(y float64) area {
 	if y < float64(b.barH()) {
 		return inToolbar
 	}
@@ -949,13 +1037,13 @@ func coalesce(evs []window.Event) []window.Event {
 }
 
 // pagePoint is window point (x, y) in the page.
-func (b *Browser) pagePoint(x, y float64) (float64, float64) {
+func (b *Tab) pagePoint(x, y float64) (float64, float64) {
 	_, s := b.rt.Page().ScrollPosition()
 	return x, y - float64(b.barH()) + s
 }
 
 // hover moves the mouse into area a, out of the other one.
-func (b *Browser) hover(a area) {
+func (b *Tab) hover(a area) {
 	if a == b.over {
 		return
 	}
@@ -970,14 +1058,14 @@ func (b *Browser) hover(a area) {
 
 // focusPage gives the keyboard back to the page, the address field
 // showing the page's URL again.
-func (b *Browser) focusPage() {
+func (b *Tab) focusPage() {
 	b.inBar = false
 	b.bar.blur()
 	b.bar.setURL(b.url)
 	b.syncFocus()
 }
 
-func (b *Browser) editAddress() {
+func (b *Tab) editAddress() {
 	b.inBar = true
 	b.bar.editAddress()
 	b.syncFocus()
@@ -987,7 +1075,7 @@ func (b *Browser) editAddress() {
 // keyboard: the toolbar while the window does, and the page while the
 // window does and the address field does not, as Chrome's page loses
 // focus to its omnibox.
-func (b *Browser) syncFocus() {
+func (b *Tab) syncFocus() {
 	b.bar.setFocus(!b.blurred)
 	if b.rt != nil {
 		b.rt.Page().SetWindowFocus(!b.blurred && !b.inBar)
@@ -996,7 +1084,7 @@ func (b *Browser) syncFocus() {
 
 // handle passes window event e on to the toolbar or the page, and reports
 // false for one that closes the window.
-func (b *Browser) handle(e window.Event) bool {
+func (b *Tab) handle(e window.Event) bool {
 	m := page.Mods(e.Mods)
 	p := b.rt.Page()
 	px, py := b.pagePoint(e.X, e.Y)
@@ -1166,7 +1254,7 @@ func userInput(p *page.Page) {
 // macOS: Alt+Left or Command+[ back, Alt+Right or Command+] forward, F5
 // or Ctrl+R reload, Ctrl+L, Alt+D or F6 to the address field, Ctrl+Q or
 // Ctrl+W close.
-func (b *Browser) shortcut(e window.Event) bool {
+func (b *Tab) shortcut(e window.Event) bool {
 	if b.opt.Bare {
 		return false
 	}
@@ -1189,7 +1277,7 @@ func (b *Browser) shortcut(e window.Event) bool {
 
 // scrollKey scrolls the page for a key that scrolls it outside a text
 // field.
-func (b *Browser) scrollKey(key string, shift bool) {
+func (b *Tab) scrollKey(key string, shift bool) {
 	p := b.rt.Page()
 	step := p.PageStep()
 	switch key {
