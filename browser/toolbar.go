@@ -74,6 +74,8 @@ func newToolbar(b *Browser) (*toolbar, error) {
 	return t, nil
 }
 
+// The toolbar's methods do nothing for a nil toolbar, a bare browser's.
+
 // image is the toolbar's pixels, rendered again if it changed.
 func (t *toolbar) image() *image.RGBA {
 	if t.p.Dirty() {
@@ -83,7 +85,7 @@ func (t *toolbar) image() *image.RGBA {
 }
 
 func (t *toolbar) setURL(u string) {
-	if t.address.Value() != u {
+	if t != nil && t.address.Value() != u {
 		t.address.SetValue(u)
 	}
 }
@@ -91,6 +93,9 @@ func (t *toolbar) setURL(u string) {
 // setHistory enables the back and forward buttons that have somewhere to
 // go.
 func (t *toolbar) setHistory(back, forward bool) {
+	if t == nil {
+		return
+	}
 	for _, c := range []struct {
 		n  page.Node
 		on bool
@@ -104,12 +109,44 @@ func (t *toolbar) setHistory(back, forward bool) {
 }
 
 func (t *toolbar) addressFocused() bool {
+	if t == nil {
+		return false
+	}
 	f := t.p.Focused()
 	return !f.IsZero() && f.Handle() == t.address.Handle()
 }
 
 // editAddress gives the address field the keyboard, its text selected.
 func (t *toolbar) editAddress() {
-	t.address.Focus()
-	t.address.Select()
+	if t != nil {
+		t.address.Focus()
+		t.address.Select()
+	}
+}
+
+func (t *toolbar) blur() {
+	if t != nil {
+		t.address.Blur()
+	}
+}
+
+func (t *toolbar) dirty() bool { return t != nil && t.p.Dirty() }
+
+// setFocus tells the toolbar whether the window has the keyboard.
+func (t *toolbar) setFocus(on bool) {
+	if t != nil {
+		t.p.SetWindowFocus(on)
+	}
+}
+
+func (t *toolbar) resize(w int) {
+	if t != nil {
+		t.p.SetViewport(w, barHeight)
+	}
+}
+
+func (t *toolbar) close() {
+	if t != nil {
+		t.p.Close()
+	}
 }

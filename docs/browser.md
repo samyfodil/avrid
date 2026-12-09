@@ -10,6 +10,11 @@ go run ./cmd/avrid https://example.com/
 go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme
 ```
 
+With `Options.Bare` it shows the page alone: no toolbar, and no key is the browser's own, for a
+program that shows pages of its own in a window, as a desktop app does. `NewHeadless` makes a bare
+browser no window shows, its input sent from Go and its last frame kept, which runs the same page
+loop. `Stop`, from any goroutine, ends `Run` either way.
+
 ## Two goroutines
 
 - **The window's goroutine** (`browser/compositor.go`) takes the window's events and queues them

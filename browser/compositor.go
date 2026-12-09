@@ -179,8 +179,11 @@ func (r *relay) Handle() (window.Handle, error) {
 }
 
 // Run goes to the page at u, unless it is empty, and runs the browser
-// until its window is closed.
+// until its window is closed or Stop is called.
 func (b *Browser) Run(u string) error {
+	if _, ok := b.win.(*headless); ok {
+		return b.run(u)
+	}
 	m := &mainLoop{win: b.win, wake: b.wake, shows: make(chan func()), shown: make(chan error), exit: make(chan error, 1)}
 	b.main, b.win = m, &relay{Window: b.win, m: m}
 	defer func() { b.main, b.win = nil, m.win }()

@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samyfodil/avrid/compose"
@@ -88,6 +89,11 @@ type Options struct {
 	PickFiles func(accept string, multiple bool) ([]string, error)
 	// Files is which pages may load file: URLs.
 	Files FileAccess
+	// Bare shows the page alone, without the toolbar, and leaves every
+	// key to it, none being the browser's own: for a program that shows
+	// pages of its own, as a desktop app's window does, and for pages no
+	// one sees.
+	Bare bool
 }
 
 // FileAccess is which pages may load file: URLs, documents and
@@ -220,6 +226,9 @@ type Browser struct {
 	// dragFiles shows them to the page.
 	dragPaths []string
 	dragFiles []page.File
+	// stop is closed by Stop.
+	stop     chan struct{}
+	stopOnce sync.Once
 }
 
 // area is a part of the window: the toolbar or the page.
@@ -234,7 +243,15 @@ const (
 // New makes a browser in win, showing a blank page.
 func New(win Window, opt Options) (*Browser, error) {
 	w, h := win.Size()
-	b := &Browser{win: win, opt: opt, w: max(w, 1), h: max(h, barHeight+1), origins: js.NewOrigins(), tab: js.NewTab(), cookies: cookies.New(), born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1)}
+	b := &Browser{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: js.NewOrigins(), tab: js.NewTab(), cookies: cookies.New(), born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+	if !opt.Bare {
+		b.h = max(b.h, barHeight+1)
+		bar, err := newToolbar(b)
+		if err != nil {
+			return nil, err
+		}
+		b.bar = bar
+	}
 	if b.opt.ScriptTimeout == 0 {
 		b.opt.ScriptTimeout = scriptTimeout
 	}
@@ -244,11 +261,6 @@ func New(win Window, opt Options) (*Browser, error) {
 		b.net.hints.setViewport(b.w, b.viewHeight())
 	}
 	b.gate = newGate(&b.opt, b.net)
-	bar, err := newToolbar(b)
-	if err != nil {
-		return nil, err
-	}
-	b.bar = bar
 	if err := b.load("about:blank"); err != nil {
 		return nil, err
 	}
@@ -322,12 +334,22 @@ func (b *Browser) Close() error {
 		b.gpu.Close()
 		b.gpu = nil
 	}
-	b.bar.p.Close()
+	b.bar.close()
 	return b.rt.Close()
 }
 
 // URL is the URL of the page shown.
 func (b *Browser) URL() string { return b.url }
+
+// Stop ends Run, as closing the window does, once the page's goroutine
+// next looks. It is safe to call from any goroutine.
+func (b *Browser) Stop() {
+	b.stopOnce.Do(func() { close(b.stop) })
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
+}
 
 // run is Run's loop on the page's goroutine.
 func (b *Browser) run(u string) error {
@@ -366,6 +388,11 @@ func (b *Browser) crashed(err error) {
 func (b *Browser) loop() error {
 	last, lastFrame := time.Now(), time.Time{}
 	for {
+		select {
+		case <-b.stop:
+			return nil
+		default:
+		}
 		if err := b.rt.Failed(); err != nil {
 			b.crashed(err)
 		}
@@ -431,7 +458,7 @@ func (b *Browser) loop() error {
 		if _, y := b.rt.Page().ScrollPosition(); y != b.scroll {
 			b.scrolled(y)
 		}
-		if !b.shown || b.bar.p.Dirty() {
+		if !b.shown || b.bar.dirty() {
 			b.present()
 			b.rt.Presented()
 		}
@@ -487,13 +514,22 @@ func (b *Browser) act() {
 	}
 }
 
+// minHeight is the least height the browser takes: its toolbar's, and a
+// row of the page.
+func (b *Browser) minHeight() int {
+	if b.bar == nil {
+		return 1
+	}
+	return barHeight + 1
+}
+
 // viewHeight is the height of the page's viewport, below the toolbar.
 func (b *Browser) viewHeight() int { return max(b.h-b.barH(), 1) }
 
 // barH is the height the toolbar takes, px: none while the page shows an
-// element fullscreen.
+// element fullscreen, or without one.
 func (b *Browser) barH() int {
-	if b.fullscreen {
+	if b.fullscreen || b.bar == nil {
 		return 0
 	}
 	return barHeight
@@ -779,7 +815,10 @@ func (b *Browser) showCPU(p *page.Page) time.Time {
 		b.frame = image.NewRGBA(image.Rect(0, 0, b.w, b.h))
 	}
 	f := b.frame
-	bar := b.bar.image()
+	var bar *image.RGBA
+	if b.barH() > 0 {
+		bar = b.bar.image()
+	}
 	for y := range min(b.barH(), b.h) {
 		row := f.Pix[y*f.Stride : y*f.Stride+4*b.w]
 		n := 0
@@ -808,19 +847,21 @@ func (b *Browser) showGPU(p *page.Page) (time.Time, error) {
 	if err := c.Resize(b.w, b.h); err != nil {
 		return time.Time{}, err
 	}
-	bar := b.bar.image()
 	th := min(b.barH(), b.h)
-	bw, bh := min(bar.Rect.Dx(), b.w), min(bar.Rect.Dy(), th)
 	const white = 0xffffffff
 	ls := b.layers[:0]
-	if bw > 0 && bh > 0 {
-		ls = append(ls, compose.Layer{Pix: bar.Pix, Stride: bar.Stride, W: bar.Rect.Dx(), H: bar.Rect.Dy(), Src: image.Rect(0, 0, bw, bh), ID: layerToolbar})
-	}
-	if bw < b.w && th > 0 {
-		ls = append(ls, compose.Layer{Src: image.Rect(max(bw, 0), 0, b.w, th), At: image.Pt(max(bw, 0), 0), Color: white})
-	}
-	if bh < th {
-		ls = append(ls, compose.Layer{Src: image.Rect(0, max(bh, 0), b.w, th), At: image.Pt(0, max(bh, 0)), Color: white})
+	if th > 0 {
+		bar := b.bar.image()
+		bw, bh := min(bar.Rect.Dx(), b.w), min(bar.Rect.Dy(), th)
+		if bw > 0 && bh > 0 {
+			ls = append(ls, compose.Layer{Pix: bar.Pix, Stride: bar.Stride, W: bar.Rect.Dx(), H: bar.Rect.Dy(), Src: image.Rect(0, 0, bw, bh), ID: layerToolbar})
+		}
+		if bw < b.w {
+			ls = append(ls, compose.Layer{Src: image.Rect(max(bw, 0), 0, b.w, th), At: image.Pt(max(bw, 0), 0), Color: white})
+		}
+		if bh < th {
+			ls = append(ls, compose.Layer{Src: image.Rect(0, max(bh, 0), b.w, th), At: image.Pt(0, max(bh, 0)), Color: white})
+		}
 	}
 	if p != b.layersOf {
 		// Another page's layers have the IDs and may have the band
@@ -931,7 +972,7 @@ func (b *Browser) hover(a area) {
 // showing the page's URL again.
 func (b *Browser) focusPage() {
 	b.inBar = false
-	b.bar.address.Blur()
+	b.bar.blur()
 	b.bar.setURL(b.url)
 	b.syncFocus()
 }
@@ -947,7 +988,7 @@ func (b *Browser) editAddress() {
 // window does and the address field does not, as Chrome's page loses
 // focus to its omnibox.
 func (b *Browser) syncFocus() {
-	b.bar.p.SetWindowFocus(!b.blurred)
+	b.bar.setFocus(!b.blurred)
 	if b.rt != nil {
 		b.rt.Page().SetWindowFocus(!b.blurred && !b.inBar)
 	}
@@ -975,8 +1016,8 @@ func (b *Browser) handle(e window.Event) bool {
 		b.syncFocus()
 		b.shown = false
 	case window.Resize:
-		b.w, b.h = max(e.Width, 1), max(e.Height, barHeight+1)
-		b.bar.p.SetViewport(b.w, barHeight)
+		b.w, b.h = max(e.Width, 1), max(e.Height, b.minHeight())
+		b.bar.resize(b.w)
 		p.SetViewport(b.w, b.viewHeight())
 		p.SetScreen(b.screen())
 		if b.net != nil {
@@ -1126,6 +1167,9 @@ func userInput(p *page.Page) {
 // or Ctrl+R reload, Ctrl+L, Alt+D or F6 to the address field, Ctrl+Q or
 // Ctrl+W close.
 func (b *Browser) shortcut(e window.Event) bool {
+	if b.opt.Bare {
+		return false
+	}
 	ctrl := e.Mods.Ctrl || e.Mods.Meta
 	switch {
 	case e.Mods.Alt && e.Key == "ArrowLeft" || e.Mods.Meta && e.Key == "[":
