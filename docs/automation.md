@@ -35,8 +35,24 @@ png, _ := p.Screenshot(ctx)
 | `Goto`, `Reload`, `Back`, `Forward` | Navigate, then wait for `commit`, `domcontentloaded`, `load` (the default) or `networkidle`: no request of the page in flight for 500 ms, counted at the gate. A WebSocket counts during its handshake; an open EventSource keeps counting, so a page that streams never goes idle. They return the document's final URL, status and headers. |
 | `Evaluate` | Runs a function, called with an argument passed as JSON, or a script, whose value it takes, as Playwright's `evaluate` takes them. A promise is awaited; the result comes back as JSON, and what the script throws as a `*js.Thrown` with its message and stack. |
 | `Title`, `URL` | The document's title, as `document.title` gives it, and its URL. |
+| `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
+| `Text` | `innerText` of the document, or of the element a ref names. |
 | `Screenshot` | The viewport as a PNG. |
 | `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm` and `prompt`. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
+
+## The accessibility tree and refs
+
+`page/ax.go` computes each element's role, name and states as Chrome does: the role from the
+`role` attribute's first valid token or HTML-AAM's mapping, the name by Accessible Name
+Computation 1.2 (`aria-labelledby`, `aria-label`, labels, `alt`, captions, legends, values, the
+text as laid out, `title`, `placeholder`), and checked, disabled, expanded, selected, pressed,
+level and focused. It leaves out what is not rendered, hidden by `visibility`, `aria-hidden` or
+`inert`, inside a closed `details`, or presentational. `TestAX` compares each element of the
+pages in `page/testdata/ax` with Chrome 143's tree from CDP's `Accessibility.getFullAXTree`.
+
+A ref names an element of the document the snapshot was taken of. Refs come from a counter that
+only grows, an element keeps its ref from one snapshot to the next, and a call on a ref whose
+element left the document, or whose page went to another, fails with `ErrStaleRef`.
 
 ## Navigation hook
 

@@ -1,0 +1,44 @@
+- banner [ref=e1]:
+  - navigation "Main" [ref=e2]:
+    - list [ref=e3]:
+      - listitem [ref=e4]:
+        - link "Home" [ref=e5]:
+          - /url: /
+      - listitem [ref=e6]:
+        - link "Docs" [ref=e7]:
+          - /url: /docs?x=1
+- main [ref=e8]:
+  - heading "Welcome back" [level=1] [ref=e9]
+  - paragraph [ref=e10]:
+    - text: Some bold and
+    - link "inline link" [ref=e11]:
+      - /url: #more
+    - text: text.
+  - text: First block Second block
+  - form "Sign in" [ref=e12]:
+    - text: Email
+    - textbox "Email" [ref=e13]: a@b.c
+    - checkbox "Remember me" [checked] [ref=e14]
+    - text: Remember me
+    - combobox "Plan" [ref=e15]:
+      - option "Free" [ref=e16]
+      - option "Pro" [selected] [ref=e17]
+    - button "Sign in" [disabled] [ref=e18]
+  - generic [ref=e19]: Clickable card
+  - generic [ref=e20]: Focusable div
+  - group [ref=e21]:
+    - button "More" [ref=e22]
+  - group [ref=e23]:
+    - button "Less" [expanded] [ref=e24]
+    - paragraph [ref=e25]: Shown
+  - table "Scores" [ref=e26]:
+    - caption "Scores" [ref=e27]
+    - rowgroup [ref=e28]:
+      - row [ref=e29]:
+        - columnheader "Name" [ref=e30]
+        - columnheader "Score" [ref=e31]
+      - row [ref=e32]:
+        - cell "Ann" [ref=e33]
+        - cell "3" [ref=e34]
+  - button "Bold" [pressed] [ref=e35]
+  - img "A cat" [ref=e36]

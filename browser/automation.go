@@ -169,6 +169,9 @@ type Page struct {
 	err         error
 	closed      sync.Once
 
+	// refs are only used on the page's goroutine.
+	refs refs
+
 	console atomic.Pointer[func(ConsoleMessage)]
 	errs    atomic.Pointer[func(error)]
 	dialogs atomic.Pointer[func(Dialog) (bool, string)]

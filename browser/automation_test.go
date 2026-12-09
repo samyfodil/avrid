@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"image/color"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +18,8 @@ import (
 
 	"github.com/samyfodil/avrid/js"
 )
+
+var update = flag.Bool("update", false, "rewrite the snapshot goldens")
 
 // newAutomated is a page of a new context of a new browser with options
 // opt, closed when the test ends, and a server of pages: each path of
@@ -469,4 +473,71 @@ func TestHungPage(t *testing.T) {
 	if err := p.Close(); err != nil || time.Since(start) > 3*time.Second {
 		t.Errorf("closing took %v, %v", time.Since(start), err)
 	}
+}
+
+// TestSnapshot checks a page's snapshot against its golden, avrid's own,
+// in testdata/snapshot, rewritten with -update; that a ref stays the same
+// across snapshots and names the element to Text; and that refs go stale
+// once their element leaves the document, and once the page leaves it.
+func TestSnapshot(t *testing.T) {
+	src, err := os.ReadFile("testdata/snapshot/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{}, map[string]string{"/": string(src), "/b": `<!doctype html><p>b`})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := "testdata/snapshot/page.txt"
+	if *update {
+		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("snapshot:\n%s\nwant:\n%s", got, want)
+	}
+	again, err := p.Snapshot(ctx)
+	if err != nil || again != got {
+		t.Errorf("a second snapshot differs:\n%s", again)
+	}
+	ref := refNamed(t, got, `heading "Welcome back"`)
+	if s, err := p.Text(ctx, ref); err != nil || s != "Welcome back" {
+		t.Errorf("the heading's text: %q, %v", s, err)
+	}
+	eval(t, p, "document.querySelector('h1').remove()")
+	if _, err := p.Text(ctx, ref); !errors.Is(err, ErrStaleRef) {
+		t.Errorf("the text of a ref whose element left: %v", err)
+	}
+	if _, err := p.Text(ctx, "e999"); err == nil || errors.Is(err, ErrStaleRef) {
+		t.Errorf("an unknown ref: %v", err)
+	}
+	ref = refNamed(t, got, `button "Bold"`)
+	if _, err := p.Goto(ctx, srv.URL+"/b", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Text(ctx, ref); !errors.Is(err, ErrStaleRef) {
+		t.Errorf("a ref of a document the page left: %v", err)
+	}
+}
+
+// refNamed is the ref on the line of snapshot s that has what.
+func refNamed(t *testing.T, s, what string) string {
+	t.Helper()
+	for _, l := range strings.Split(s, "\n") {
+		if i := strings.Index(l, "[ref="); i >= 0 && strings.Contains(l, what) {
+			return l[i+5 : i+strings.IndexByte(l[i:], ']')]
+		}
+	}
+	t.Fatalf("no %s in\n%s", what, s)
+	return ""
 }

@@ -17,7 +17,7 @@ type AXNode struct {
 	Node Node
 	Role string
 	Name string
-	// Value is a text field's value, and a text node's text.
+	// Value is a text field's value, and a text node's text as laid out.
 	Value string
 	// Level is a heading's level, or how deep a list item's lists nest.
 	Level int
@@ -175,7 +175,7 @@ func (a *ax) children(n Node, to *AXNode) {
 	for _, c := range axChildren(n) {
 		switch c.Type() {
 		case TextNode:
-			if t := c.Text(); strings.TrimSpace(t) != "" && !a.hiddenText(n) {
+			if t := a.rendered(c); strings.TrimSpace(t) != "" && !a.hiddenText(n) {
 				to.Children = append(to.Children, &AXNode{Node: c, Role: "text", Value: t})
 			}
 		case ElementNode:
