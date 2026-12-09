@@ -996,11 +996,7 @@ func (r *Runtime) imagesIn(n page.Node) {
 // contents, which load once they leave it. Those put in a fragment wait
 // until it is put in place.
 func (r *Runtime) adopted(parent page.Node, kids []page.Node) {
-	root := parent
-	for p := root.Parent(); !p.IsZero(); p = p.Parent() {
-		root = p
-	}
-	if root.Type() == page.FragmentNode {
+	if parent.Root().Type() == page.FragmentNode {
 		return
 	}
 	for _, k := range kids {

@@ -260,6 +260,19 @@ func (n Node) Parent() Node {
 	return n.wrap(n.p.doc.Parent(n.ref()))
 }
 
+// Root is the root of the tree n is in, n if it has no parent, not
+// leaving a shadow tree: the DOM's getRootNode.
+func (n Node) Root() Node {
+	if !n.node() {
+		return Node{}
+	}
+	d, r := n.p.doc, n.ref()
+	for p := d.Parent(r); p != 0; p = d.Parent(r) {
+		r = p
+	}
+	return n.wrap(r)
+}
+
 func (n Node) FirstChild() Node {
 	if !n.node() {
 		return Node{}
