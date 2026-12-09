@@ -1,0 +1,105 @@
+-- click b
+pointerover b
+mouseover b
+pointerdown b
+mousedown b detail=1 trusted=true
+focus b
+focusin b
+pointerup b
+mouseup b detail=1 trusted=true
+click b detail=1 trusted=true
+-- fill t hi
+blur b
+focusout b
+focus t
+focusin t
+beforeinput t insertText "hi"
+input t insertText "hi" value="hi"
+-- fill t empty
+keydown t "Delete" Delete
+beforeinput t deleteContentForward null
+input t deleteContentForward null value=""
+keyup t "Delete" Delete
+-- press t Control+a
+keydown t "Control" ControlLeft ctrl
+keydown t "a" KeyA ctrl
+keyup t "a" KeyA ctrl
+keyup t "Control" ControlLeft
+-- press t Shift+A
+keydown t "Shift" ShiftLeft shift
+keydown t "A" KeyA shift
+keypress t "A" KeyA shift
+beforeinput t insertText "A"
+input t insertText "A" value="A"
+keyup t "A" KeyA shift
+keyup t "Shift" ShiftLeft
+-- press t Tab
+keydown t "Tab" Tab
+change t value="A"
+blur t
+focusout t
+focus ta
+focusin ta
+keyup ta "Tab" Tab
+-- fill t lines
+blur ta
+focusout ta
+focus t
+focusin t
+beforeinput t insertText "x\ny"
+input t insertText "x y" value="x y"
+-- fill ta
+change t value="x y"
+blur t
+focusout t
+focus ta
+focusin ta
+beforeinput ta insertText "a\nb"
+input ta insertText "a" value="a\nb"
+input ta insertText null value="a\nb"
+input ta insertText "b" value="a\nb"
+-- select s Two
+change ta value="a\nb"
+blur ta
+focusout ta
+focus s
+focusin s
+input s value="2"
+change s value="2"
+-- select s Two again
+-- check c
+pointerover c
+mouseout b
+mouseover c
+pointerdown c
+mousedown c detail=1 trusted=true
+blur s
+focusout s
+focus c
+focusin c
+pointerup c
+mouseup c detail=1 trusted=true
+click c detail=1 trusted=true
+input c value="on" checked=true
+change c value="on" checked=true
+-- hover h
+pointerover h
+mouseout c
+mouseover h
+-- click far
+pointerover body
+mouseout h
+mouseover body
+pointerover far
+mouseout body
+mouseover far
+pointerdown far
+mousedown far detail=1 trusted=true
+blur c
+focusout c
+focus far
+focusin far
+pointerup far
+mouseup far detail=1 trusted=true
+click far detail=1 trusted=true
+scrollY=515 active=far

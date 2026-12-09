@@ -919,7 +919,7 @@ func (n Node) isButton() bool {
 		return true
 	}
 	if d.IsHTML(n.ref(), dom.TagInput) {
-		switch n.inputType() {
+		switch n.InputType() {
 		case "submit", "reset", "button", "image":
 			return true
 		}

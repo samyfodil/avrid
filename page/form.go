@@ -52,9 +52,9 @@ func listed(d *dom.Document, r dom.Ref) bool {
 		d.IsHTML(r, dom.TagTextarea) || d.IsHTML(r, dom.TagFieldset) || d.IsHTML(r, dom.TagOutput) || d.IsHTML(r, dom.TagObject)
 }
 
-// inputType is input n's type, lower case, "text" if it names none it
+// InputType is input n's type, lower case, "text" if it names none it
 // knows.
-func (n Node) inputType() string {
+func (n Node) InputType() string {
 	t, _ := n.Attr("type")
 	t = strings.ToLower(strings.TrimSpace(t))
 	switch t {
@@ -133,7 +133,7 @@ func (n Node) IsSubmitButton() bool {
 		t = strings.ToLower(strings.TrimSpace(t))
 		return t == "submit" || t != "reset" && t != "button" && !n.HasAttr("commandfor")
 	case d.IsHTML(n.ref(), dom.TagInput):
-		t := n.inputType()
+		t := n.InputType()
 		return t == "submit" || t == "image"
 	}
 	return false
@@ -375,7 +375,7 @@ func (p *Page) implicitSubmit(t Node) {
 	blocking := 0
 	for _, c := range p.controls(f) {
 		if p.doc.IsHTML(c.ref(), dom.TagInput) {
-			switch c.inputType() {
+			switch c.InputType() {
 			case "text", "search", "url", "tel", "email", "password", "date", "month", "week", "time", "datetime-local", "number":
 				blocking++
 			}
@@ -512,7 +512,7 @@ func (p *Page) formData(f, s Node) []FormEntry {
 		isInput := d.IsHTML(r, dom.TagInput)
 		typ := ""
 		if isInput {
-			typ = c.inputType()
+			typ = c.InputType()
 		}
 		if c.IsSubmitButton() || d.IsHTML(r, dom.TagButton) || typ == "reset" || typ == "button" {
 			if c != s {
@@ -712,4 +712,21 @@ func multipart(entries []FormEntry, boundary string) []byte {
 		b = append(b, "\r\n"...)
 	}
 	return append(b, "--"+boundary+"--\r\n"...)
+}
+
+// IsContentEditable reports whether element n's content is editable by
+// its contenteditable attribute or its nearest ancestor's that has one,
+// as isContentEditable has it.
+func (n Node) IsContentEditable() bool {
+	for e := n; !e.IsZero() && e.Type() == ElementNode; e = e.Parent() {
+		if v, ok := e.Attr("contenteditable"); ok {
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "", "true", "plaintext-only":
+				return true
+			case "false":
+				return false
+			}
+		}
+	}
+	return false
 }

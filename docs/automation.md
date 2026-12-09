@@ -37,6 +37,7 @@ png, _ := p.Screenshot(ctx)
 | `Title`, `URL` | The document's title, as `document.title` gives it, and its URL. |
 | `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
 | `Text` | `innerText` of the document, or of the element a ref names. |
+| `Click`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
 | `Screenshot` | The viewport as a PNG. |
 | `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm` and `prompt`. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
 
@@ -53,6 +54,42 @@ pages in `page/testdata/ax` with Chrome 143's tree from CDP's `Accessibility.get
 A ref names an element of the document the snapshot was taken of. Refs come from a counter that
 only grows, an element keeps its ref from one snapshot to the next, and a call on a ref whose
 element left the document, or whose page went to another, fails with `ErrStaleRef`.
+
+## Actions
+
+An action waits for its element as Playwright's actionability checks have it, checking again
+after each step of the page, and fails once its timeout passes, naming what it was waiting for
+("the element is not visible", "`<div id="cover">` intercepts pointer events").
+
+| Action | Waits until the element is | Then |
+| --- | --- | --- |
+| `Click`, `Check`, `Uncheck` | visible, stable, enabled, and not covered at the point to click | moves the mouse there and presses and releases the main button. `Check` and `Uncheck` click only to change the state, and fail if the click leaves it as it was. |
+| `Hover` | visible, stable, not covered | moves the mouse there. |
+| `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. |
+| `SelectOption` | visible, enabled, with an option of each value or label | selects those options as a user's choice does: `input` and `change` fire if that changed the selection. |
+| `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. |
+| `ScrollIntoView` | stable | scrolls it into view if it is not all in view. |
+
+The point to act at is the center of the element's first box, or of as much of it as shows,
+scrolled into view first. Stable means the same box across a frame; enabled means not disabled
+natively or by `aria-disabled`; editable means not read-only. Mouse and key input goes through
+the tab as a user's input does, so a key that scrolls the page scrolls it and the page sees
+user activation.
+
+An action that starts a navigation returns once the navigation commits, so the snapshot after a
+click on a link is of the new document.
+
+`TestActionsChrome` checks the events a page receives from each action against those Chrome
+143 fires for the input Playwright sends it through CDP for the same action. Differences from
+Playwright:
+
+- `SelectOption` fires `input` and `change` as Chrome does for a user's choice, only when the
+  selection changes, and trusted; Playwright fires them from a script every time.
+- `Fill` fires no `select` event, which Playwright's `select()` call fires in Chrome some time
+  later.
+- `Fill` refuses inputs that take no text (date, color, file and the like) and editable
+  content (`contenteditable`), which Playwright fills; both are gaps for later.
+- Each press counts as a first click: a second click in quick succession is not a double click.
 
 ## Navigation hook
 

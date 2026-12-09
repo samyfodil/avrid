@@ -1266,8 +1266,14 @@ func (p *Page) leave(x, y float64, m Mods) {
 }
 
 func (p *Page) mouse(typ string, x, y float64, button int, m Mods, related Node, bubbles bool) *Event {
-	return &Event{Type: typ, Bubbles: bubbles, Cancelable: bubbles, Trusted: true, X: x, Y: y,
+	e := &Event{Type: typ, Bubbles: bubbles, Cancelable: bubbles, Trusted: true, X: x, Y: y,
 		Button: button, Buttons: p.events.held, RelatedTarget: related, Mods: m}
+	// mousedown and mouseup carry the click count as their detail, as
+	// click does; every press counts as a first click.
+	if typ == "mousedown" || typ == "mouseup" {
+		e.Detail = 1
+	}
+	return e
 }
 
 // MouseDown presses mouse button (0 the main one) at (x, y): pointerdown,
@@ -1666,7 +1672,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 			return
 		}
 		switch {
-		case t.clicksBySpace() && t.inputType() != "checkbox" && t.inputType() != "radio":
+		case t.clicksBySpace() && t.InputType() != "checkbox" && t.InputType() != "radio":
 			p.keyClick(t)
 		case p.doc.IsHTML(t.ref(), dom.TagInput):
 			p.implicitSubmit(t)
@@ -1811,12 +1817,50 @@ func (n Node) clicksBySpace() bool {
 	case d.IsHTML(n.ref(), dom.TagButton):
 		return true
 	case d.IsHTML(n.ref(), dom.TagInput):
-		switch n.inputType() {
+		switch n.InputType() {
 		case "submit", "reset", "button", "image", "checkbox", "radio":
 			return true
 		}
 	}
 	return css.SummaryDetails(d, n.ref()) != 0
+}
+
+// InsertText puts s in place of the selection of the focused text field,
+// as an input method commits text, with no key events, as for Chrome's
+// Input.insertText: beforeinput of type insertText fires for all of s,
+// then, once it is all in, input for each line of it in a text area, and
+// one with no data for each line break between, or in a field of one
+// line, one input for s with its line breaks turned to spaces.
+func (p *Page) InsertText(s string) {
+	p.inputBegins()
+	defer p.inputEnds()
+	if c := p.events.keyFrame; c != nil {
+		c.InsertText(s)
+		return
+	}
+	t := p.ActiveElement()
+	if t.IsZero() || s == "" || !p.beforeInput(t, "insertText", s) {
+		return
+	}
+	area := p.doc.IsHTML(t.ref(), dom.TagTextarea)
+	if !area {
+		s = strings.ReplaceAll(s, "\n", " ")
+	}
+	if !p.edit(t, s, 0) {
+		return
+	}
+	lines := []string{s}
+	if area {
+		lines = strings.Split(s, "\n")
+	}
+	for i, l := range lines {
+		if i > 0 {
+			t.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: "insertText"})
+		}
+		if l != "" {
+			t.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: "insertText", InputData: l})
+		}
+	}
 }
 
 // Type presses and releases a key for each character of s.

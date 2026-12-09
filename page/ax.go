@@ -984,7 +984,7 @@ func (a *ax) states(e Node, x *AXNode) {
 			x.Selected = strings.ToLower(strings.TrimSpace(v))
 		}
 	}
-	x.Disabled = a.disabled(e)
+	x.Disabled = e.AXDisabled()
 	x.Focused = e == a.focused
 }
 
@@ -1004,9 +1004,10 @@ func tristate(v string) string {
 	return "false"
 }
 
-// disabled reports whether element e is disabled: a form control that
-// is, or one with aria-disabled, or inside one.
-func (a *ax) disabled(e Node) bool {
+// AXDisabled reports whether element e is disabled as its accessibility
+// node has it: a form control that is, or one with aria-disabled, or
+// inside one.
+func (e Node) AXDisabled() bool {
 	if e.Disabled() {
 		return true
 	}

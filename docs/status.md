@@ -28,8 +28,9 @@ of its own.
   Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
   contentful paint, element, layout shift, event and long animation frame entries).
 - **Automation.** Contexts and pages that programs drive from Go: navigation with Playwright's
-  waits, a navigation hook, `Evaluate`, screenshots, console messages and dialogs
-  ([automation.md](automation.md)).
+  waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, actions on refs
+  with Playwright's actionability checks (click, hover, fill, press, select, check), screenshots,
+  console messages and dialogs ([automation.md](automation.md)).
 - **Browser.** Navigation and session history, Chrome's request headers with Fetch Metadata and
   User-Agent Client Hints, cookies as Chrome keeps them, the preload scanner, native windows on
   Linux (X11 and Wayland), macOS and Windows, and GPU compositing.
@@ -43,6 +44,9 @@ Not implemented yet: form-associated custom elements (`ElementInternals`), `Clos
 interfaces (`SVGLength` and the animated values), `WebSocketStream`, service workers, shared
 workers, Media Source Extensions and media playback, Web Audio, WebRTC and the Payment Request
 API.
+
+Editing content that is `contenteditable` (typing into it, `execCommand`) is missing, and mouse
+presses are not counted: every one is a first click, so no `dblclick` fires.
 
 ### Loading
 

@@ -1,0 +1,397 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/window"
+)
+
+// A check is a condition an element meets before an action on it, as
+// Playwright's actionability checks name them.
+type check uint8
+
+const (
+	// visible: a box of some size, with visibility visible.
+	visible check = 1 << iota
+	// stable: the same box across a frame.
+	stable
+	// enabled: not disabled, natively or by aria-disabled.
+	enabled
+	// editable: enabled and not read-only.
+	editable
+	// pointer: the element at the point to act at is it, or in it.
+	pointer
+)
+
+// waiting is what an element waits for before an action: what it is not
+// yet, for the error of an action that times out.
+type waiting string
+
+// act waits, checking after each step of the page, until the element ref
+// names meets checks, scrolled into view first if it takes the pointer,
+// then runs fn with it and the point to act at, in the viewport. fn may
+// have it wait longer, or fail. A navigation that what fn did starts is
+// waited for until it commits, as Playwright waits for one an action
+// starts. The action is bounded by ctx and the context's ActionTimeout.
+func (p *Page) act(ctx context.Context, name, ref string, checks check, fn func(t *Tab, n page.Node, x, y float64) (waiting, error)) error {
+	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
+	defer cancel()
+	var why atomic.Pointer[waiting]
+	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		var last [4]float64
+		var since time.Time
+		var l *loading
+		try := func() (bool, error) {
+			if l != nil {
+				return committed(t, l)
+			}
+			var n page.Node
+			if ref != "" {
+				var err error
+				if n, err = p.resolve(t, ref); err != nil {
+					return true, err
+				}
+			}
+			wait := func(w waiting) (bool, error) {
+				why.Store(&w)
+				return false, nil
+			}
+			pg := t.rt.Page()
+			if checks&visible != 0 && !shown(n) {
+				return wait("not visible")
+			}
+			if checks&(enabled|editable) != 0 && n.AXDisabled() {
+				return wait("not enabled")
+			}
+			if checks&editable != 0 && readOnly(n) {
+				return wait("not editable")
+			}
+			if checks&pointer != 0 {
+				n.ScrollIntoView(page.ScrollCenterIfNeeded)
+			}
+			var x, y float64
+			if !n.IsZero() {
+				x, y = point(pg, n)
+			}
+			if checks&stable != 0 {
+				bx, by, bw, bh, _ := n.Bounds()
+				now := time.Now()
+				if b := [4]float64{bx, by, bw, bh}; b != last || since.IsZero() {
+					last, since = b, now
+					return wait("not stable")
+				}
+				if now.Sub(since) < frameEvery {
+					return wait("not stable")
+				}
+			}
+			_, sy := pg.ScrollPosition()
+			if checks&pointer != 0 {
+				if hit := pg.ElementAt(x, y); !within(hit, n) {
+					return wait(waiting(describe(hit) + " intercepts pointer events"))
+				}
+			}
+			before := t.loading
+			w, err := fn(t, n, x, y-sy)
+			if w != "" && err == nil {
+				return wait(w)
+			}
+			t.act()
+			if err != nil || t.loading == before || t.loading == nil {
+				return true, err
+			}
+			l = t.loading
+			return committed(t, l)
+		}
+		if done, err := try(); done {
+			return nil, err
+		}
+		return try, nil
+	})
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		if w := why.Load(); w != nil {
+			return fmt.Errorf("browser: %s %s: %w: the element is %s", name, ref, err, *w)
+		}
+	}
+	return err
+}
+
+// committed reports whether navigation l has committed or ended.
+func committed(t *Tab, l *loading) (bool, error) {
+	return l.rt != nil || l.err != nil || t.loading != l, nil
+}
+
+// shown reports whether element n is visible as Playwright has it: with
+// visibility visible and a box of some width and height, or for one with
+// display contents, a child that is.
+func shown(n page.Node) bool {
+	if n.ComputedStyle("display") == "contents" {
+		for c := n.FirstChild(); !c.IsZero(); c = c.NextSibling() {
+			if c.Type() == page.ElementNode && shown(c) {
+				return true
+			}
+		}
+		return false
+	}
+	_, _, w, h, ok := n.Bounds()
+	return ok && w > 0 && h > 0 && n.ComputedStyle("visibility") == "visible"
+}
+
+// readOnly reports whether element n takes no text: a read-only input or
+// text area, or another element with aria-readonly, or one that is none
+// of these nor editable content.
+func readOnly(n page.Node) bool {
+	switch n.LocalName() {
+	case "input", "textarea", "select":
+		_, ok := n.Attr("readonly")
+		return ok && n.LocalName() != "select"
+	}
+	if v, ok := n.Attr("aria-readonly"); ok {
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	}
+	return !n.IsContentEditable()
+}
+
+// point is where an action on element n acts, in px of the page: the
+// center of the first of its boxes, as much of it as shows in the
+// viewport.
+func point(pg *page.Page, n page.Node) (x, y float64) {
+	_, sy := pg.ScrollPosition()
+	vw, vh := pg.Viewport()
+	r := [4]float64{}
+	for _, b := range n.Rects() {
+		if b[2]*b[3] >= 1 {
+			r = b
+			break
+		}
+	}
+	if r[2]*r[3] < 1 {
+		r[0], r[1], r[2], r[3], _ = n.Bounds()
+	}
+	left, top := max(r[0], 0), max(r[1], sy)
+	right, bottom := min(r[0]+r[2], float64(vw)), min(r[1]+r[3], sy+float64(vh))
+	if right <= left || bottom <= top {
+		return r[0] + r[2]/2, r[1] + r[3]/2
+	}
+	return (left + right) / 2, (top + bottom) / 2
+}
+
+// within reports whether hit is n or in it, across the boundaries of
+// shadow trees.
+func within(hit, n page.Node) bool {
+	for h := hit; !h.IsZero(); {
+		if h == n {
+			return true
+		}
+		if up := h.Parent(); !up.IsZero() {
+			h = up
+		} else {
+			h = h.Host()
+		}
+	}
+	return false
+}
+
+// describe names element n for an error: its tag, id and classes.
+func describe(n page.Node) string {
+	if n.IsZero() {
+		return "nothing"
+	}
+	s := "<" + n.LocalName()
+	if v, ok := n.Attr("id"); ok {
+		s += " id=" + strconv.Quote(v)
+	}
+	if v, ok := n.Attr("class"); ok {
+		s += " class=" + strconv.Quote(v)
+	}
+	return s + ">"
+}
+
+// Click clicks the element ref names with the main mouse button, as a
+// user moving the mouse to it and pressing the button does, once it is
+// visible, stable, enabled and not covered, scrolling it into view.
+func (p *Page) Click(ctx context.Context, ref string) error {
+	return p.act(ctx, "click", ref, visible|stable|enabled|pointer, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
+		t.handle(window.Event{Kind: window.MouseMove, X: x, Y: y})
+		t.handle(window.Event{Kind: window.MouseDown, X: x, Y: y})
+		t.handle(window.Event{Kind: window.MouseUp, X: x, Y: y})
+		return "", nil
+	})
+}
+
+// Hover moves the mouse over the element ref names once it is visible,
+// stable and not covered, scrolling it into view.
+func (p *Page) Hover(ctx context.Context, ref string) error {
+	return p.act(ctx, "hover", ref, visible|stable|pointer, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
+		t.handle(window.Event{Kind: window.MouseMove, X: x, Y: y})
+		return "", nil
+	})
+}
+
+// Fill puts value in the input or text area ref names in place of what
+// is in it, once it is visible, enabled and editable: it focuses it and
+// selects all of it, then commits value as an input method commits text,
+// or with value empty, presses Delete, as Playwright fills a field. Input
+// types without text, and editable content, are refused.
+func (p *Page) Fill(ctx context.Context, ref, value string) error {
+	return p.act(ctx, "fill", ref, visible|editable, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+		switch n.LocalName() {
+		case "textarea":
+		case "input":
+			if !n.IsTextField() {
+				return "", fmt.Errorf("browser: fill %s: an input of type %q cannot be filled", ref, n.InputType())
+			}
+			if n.InputType() == "number" && strings.TrimSpace(value) != "" {
+				if _, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err != nil {
+					return "", fmt.Errorf("browser: fill %s: %q is not a number", ref, value)
+				}
+			}
+		default:
+			if n.IsContentEditable() {
+				return "", fmt.Errorf("browser: fill %s: filling editable content is not supported yet", ref)
+			}
+			return "", fmt.Errorf("browser: fill %s: not an input or a text area", ref)
+		}
+		n.Focus()
+		n.Select()
+		if value == "" {
+			for _, e := range (press{key: keys["Delete"]}).events() {
+				t.handle(e)
+			}
+			return "", nil
+		}
+		t.rt.Page().InsertText(value)
+		return "", nil
+	})
+}
+
+// Press presses key, with the modifiers its name gives held, at the
+// element ref names, focusing it first, or at what has focus if ref is
+// empty: "Enter", "a", "KeyA", "Control+A", "Shift+ArrowLeft". The key
+// events go through the browser as a user's would, so a key that scrolls
+// the page scrolls it.
+func (p *Page) Press(ctx context.Context, ref, key string) error {
+	k, err := parsePress(key)
+	if err != nil {
+		return err
+	}
+	return p.act(ctx, "press", ref, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+		if !n.IsZero() && t.rt.Page().ActiveElement() != n {
+			n.Focus()
+		}
+		for _, e := range k.events() {
+			t.handle(e)
+		}
+		return "", nil
+	})
+}
+
+// SelectOption selects the options of the select ref names whose value
+// or label is one of values, and no others, once it is visible and
+// enabled and has such options, as a user's choice of them does, and
+// returns the values of the options it selected. A select without
+// multiple takes one value.
+func (p *Page) SelectOption(ctx context.Context, ref string, values ...string) ([]string, error) {
+	var chose []string
+	err := p.act(ctx, "select option", ref, visible|enabled, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+		if n.LocalName() != "select" {
+			return "", fmt.Errorf("browser: select option %s: not a select", ref)
+		}
+		if _, multiple := n.Attr("multiple"); !multiple && len(values) > 1 {
+			return "", fmt.Errorf("browser: select option %s: a select without multiple takes one value, not %d", ref, len(values))
+		}
+		pg := t.rt.Page()
+		var opts []page.Node
+		for _, v := range values {
+			var o page.Node
+			for i := range pg.SelectLength(n, false) {
+				c, _ := pg.SelectItem(n, false, i)
+				if c.OptionValue() == v || c.OptionLabel() == v {
+					o = c
+					break
+				}
+			}
+			switch {
+			case o.IsZero():
+				return waiting(fmt.Sprintf("without an option %q", v)), nil
+			case o.Disabled():
+				return "", fmt.Errorf("browser: select option %s: the option %q is disabled", ref, v)
+			}
+			opts = append(opts, o)
+		}
+		n.Choose(opts)
+		chose = chose[:0]
+		for i := range pg.SelectLength(n, true) {
+			c, _ := pg.SelectItem(n, true, i)
+			chose = append(chose, c.OptionValue())
+		}
+		return "", nil
+	})
+	return chose, err
+}
+
+// Check checks the checkbox or radio button ref names by clicking it, if
+// it is not checked, and fails if the click leaves it unchecked.
+func (p *Page) Check(ctx context.Context, ref string) error { return p.setChecked(ctx, ref, true) }
+
+// Uncheck unchecks the checkbox ref names by clicking it, if it is
+// checked, and fails if the click leaves it checked.
+func (p *Page) Uncheck(ctx context.Context, ref string) error { return p.setChecked(ctx, ref, false) }
+
+func (p *Page) setChecked(ctx context.Context, ref string, on bool) error {
+	state := func() (checked bool, err error) {
+		err = p.act(ctx, "check", ref, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+			c, ok := checkedState(n)
+			if !ok {
+				return "", fmt.Errorf("browser: check %s: not a checkbox or radio button", ref)
+			}
+			checked = c
+			return "", nil
+		})
+		return checked, err
+	}
+	was, err := state()
+	if err != nil || was == on {
+		return err
+	}
+	if err := p.Click(ctx, ref); err != nil {
+		return err
+	}
+	now, err := state()
+	if err == nil && now != on {
+		err = fmt.Errorf("browser: check %s: clicking it did not change its state", ref)
+	}
+	return err
+}
+
+// checkedState is whether element n is checked, and whether it is a
+// checkbox or radio button, natively or by its role.
+func checkedState(n page.Node) (checked, ok bool) {
+	if n.LocalName() == "input" {
+		switch n.InputType() {
+		case "checkbox", "radio":
+			return n.Checked(), true
+		}
+	}
+	x, in := n.AX()
+	switch x.Role {
+	case "checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio":
+		return x.Checked == "true", in
+	}
+	return false, false
+}
+
+// ScrollIntoView scrolls the element ref names into view, if it is not
+// all in view, once it is stable.
+func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
+	return p.act(ctx, "scroll into view", ref, stable, func(_ *Tab, n page.Node, _, _ float64) (waiting, error) {
+		n.ScrollIntoView(page.ScrollCenterIfNeeded)
+		return "", nil
+	})
+}

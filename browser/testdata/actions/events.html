@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang=en><head><title>Actions</title>
+<style>body{margin:8px;font:16px sans-serif} button,input,select,textarea{display:block;margin:4px 0}
+#h{width:120px;height:30px;background:#ddd} #far{margin-top:900px}</style></head>
+<body>
+<button id=b>Push</button>
+<input id=t aria-label="Name" value="old">
+<textarea id=ta aria-label="Notes">x</textarea>
+<select id=s aria-label="Plan"><option value=1>One</option><option value=2>Two</option><option value=3>Three</option></select>
+<label><input id=c type=checkbox> Agree</label>
+<div id=h role=button aria-label="Hover me" tabindex=0>hover</div>
+<button id=far>Far</button>
+<script>
+const log = [];
+let quiet = false;
+const id = t => t && t.id ? t.id : t === document ? 'document' : t === window ? 'window' : t ? t.nodeName.toLowerCase() : 'null';
+for (const type of ['pointerover', 'pointerdown', 'pointerup', 'mouseover', 'mouseout', 'mousedown', 'mouseup', 'click',
+	'focus', 'blur', 'focusin', 'focusout', 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'change']) {
+	document.addEventListener(type, e => {
+		if (quiet && type !== 'input' && type !== 'change') return;
+		let s = type + ' ' + id(e.target);
+		if (e instanceof KeyboardEvent) s += ` ${JSON.stringify(e.key)} ${e.code}${e.ctrlKey ? ' ctrl' : ''}${e.shiftKey ? ' shift' : ''}`;
+		if (e instanceof InputEvent) s += ` ${e.inputType} ${JSON.stringify(e.data)}`;
+		if (type === 'input' || type === 'change') s += ` value=${JSON.stringify(e.target.value)}${e.target.type === 'checkbox' ? ' checked=' + e.target.checked : ''}`;
+		if (type === 'click' || type === 'mousedown' || type === 'mouseup') s += ` detail=${e.detail} trusted=${e.isTrusted}`;
+		log.push(s);
+	}, true);
+}
+window.mark = m => log.push('-- ' + m);
+window.result = () => log.join('\n') + '\nscrollY=' + scrollY + ' active=' + id(document.activeElement);
+</script>
+</body></html>
