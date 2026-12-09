@@ -108,6 +108,7 @@ type backend interface {
 	setFullscreen(on bool) error
 	size() (width, height int)
 	close() error
+	wake()
 }
 
 // Open makes a width×height window titled title and shows it.
@@ -147,12 +148,25 @@ func (w *Window) SetFullscreen(on bool) error { return w.b.setFullscreen(on) }
 // Size is the window's size, px.
 func (w *Window) Size() (width, height int) { return w.b.size() }
 
+// Wake makes a Poll waiting for events return at once, with what has
+// happened by then, maybe nothing. It is safe to call from any goroutine,
+// for one that has the window's goroutine do something to wake it.
+func (w *Window) Wake() { w.b.wake() }
+
 // Close destroys the window.
 func (w *Window) Close() error { return w.b.close() }
 
+// wakeChan wakes a pollChan waiting on wake.
+func wakeChan(wake chan struct{}) {
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
 // pollChan is poll over a channel of events, closed when the window
-// system goes away.
-func pollChan(ch <-chan Event, timeout time.Duration, into []Event) []Event {
+// system goes away, which a send on wake also ends.
+func pollChan(ch <-chan Event, wake <-chan struct{}, timeout time.Duration, into []Event) []Event {
 	if timeout != 0 {
 		var wait <-chan time.Time
 		if timeout > 0 {
@@ -166,6 +180,7 @@ func pollChan(ch <-chan Event, timeout time.Duration, into []Event) []Event {
 				return append(into, Event{Kind: Close})
 			}
 			into = append(into, e)
+		case <-wake:
 		case <-wait:
 			return into
 		}

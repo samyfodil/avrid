@@ -354,3 +354,16 @@ func TestX11Fullscreen(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+// TestX11Wake checks that Wake ends a Poll that waits for events.
+func TestX11Wake(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	w, err := openX11("avrid window test", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.close()
+	checkWake(t, w)
+}

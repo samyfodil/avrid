@@ -23,6 +23,9 @@ any goroutine, ends `Run` either way. The pages that programs drive are bare tab
   for the page, shows the frames the page hands over, and scrolls the last frame shown as the
   wheel turns, gliding as Chrome does, so scrolling never waits for a busy page. macOS and Windows
   deliver events to the thread that made the window, so this is the program's main goroutine.
+  While the page has nothing to do it waits for the window's events alone; the page's goroutine
+  wakes it (`window.Window.Wake`) to show a frame drawn for something that came from elsewhere,
+  and once it ends, so that `Stop` ends `Run`.
 - **The page's goroutine** (`Tab.run`) runs everything else: the next page's load, the
   scripts' clock, timers and tasks, animation frames, style, layout and paint. Between frames it
   paints the page ahead of the viewport (Chrome's interest area, 3000 rows) in short slices that
@@ -91,8 +94,10 @@ chooses `auto`, `on` (any WebGPU device, a software one too) or `off`.
 Package `window` opens a native window with no cgo: on Linux the X11 or Wayland protocol over the
 server's socket (Wayland when the session has no X server, or when `AVRID_WINDOW=wayland`;
 `AVRID_WINDOW=x11` forces X11), with libxkbcommon loaded for Wayland's keyboard layouts; on macOS
-AppKit and Core Graphics through the Objective-C runtime; on Windows the Win32 API. Its tests open
-real windows only when asked to ([testing.md](testing.md)).
+AppKit and Core Graphics through the Objective-C runtime; on Windows the Win32 API. `Wake` ends a
+`Poll` that waits for events from any goroutine: a channel on X11 and Wayland, a posted `WM_NULL`
+on Windows, an application-defined event on macOS. Its tests open real windows only when asked to
+([testing.md](testing.md)).
 
 ## Identity
 

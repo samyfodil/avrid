@@ -496,3 +496,16 @@ func TestWaylandFullscreenCompositor(t *testing.T) {
 	}
 	t.Logf("windowed %dx%d, fullscreen %dx%d", bw, bh, fw, fh)
 }
+
+// TestWaylandWake checks that Wake ends a Poll that waits for events.
+func TestWaylandWake(t *testing.T) {
+	if os.Getenv("AVRID_WAYLAND_TEST") == "" {
+		t.Skip("set AVRID_WAYLAND_TEST to open a window")
+	}
+	w, err := openWayland("avrid window test", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.close()
+	checkWake(t, w)
+}

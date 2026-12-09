@@ -50,6 +50,7 @@ type x11Window struct {
 	w, h   int
 	del    atomic.Uint32 // WM_DELETE_WINDOW
 	events chan Event
+	wakes  chan struct{}
 	// evClosed is set, under evMu, once events is closed, for the
 	// goroutines that send on it besides the event reader.
 	evMu     sync.Mutex
@@ -101,7 +102,7 @@ func openX11(title string, width, height int) (*x11Window, error) {
 	if err != nil {
 		return nil, fmt.Errorf("window: connecting to %s: %w", disp, err)
 	}
-	w := &x11Window{conn: c, w: width, h: height, events: make(chan Event, 256), replies: make(chan []byte, 1),
+	w := &x11Window{conn: c, w: width, h: height, events: make(chan Event, 256), wakes: make(chan struct{}, 1), replies: make(chan []byte, 1),
 		atoms: map[string]uint32{}, cursors: map[string]uint32{}, dnd: xdnd{msgs: make(chan [32]byte, 64)}}
 	if err := w.setup(host, num); err != nil {
 		c.Close()
@@ -530,7 +531,7 @@ func (w *x11Window) stateChanged() {
 }
 
 func (w *x11Window) poll(timeout time.Duration, into []Event) []Event {
-	return pollChan(w.events, timeout, into)
+	return pollChan(w.events, w.wakes, timeout, into)
 }
 
 func (w *x11Window) size() (width, height int) {
@@ -666,6 +667,8 @@ func (w *x11Window) setCursor(c string) error {
 	}
 	return w.send(request(2, 0, u32s(w.win, 1<<14, id)))
 }
+
+func (w *x11Window) wake() { wakeChan(w.wakes) }
 
 func (w *x11Window) close() error {
 	w.mu.Lock()

@@ -529,6 +529,8 @@ func (w *cocoaWindow) setCursor(c string) error {
 
 func (w *cocoaWindow) size() (width, height int) { return w.w, w.h }
 
+func (w *cocoaWindow) wake() { wake() }
+
 func (w *cocoaWindow) close() error {
 	delete(dnd.views, w.view)
 	if w.win != 0 {

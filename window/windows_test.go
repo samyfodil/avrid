@@ -16,10 +16,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var (
-	getPixel    = gdi32.NewProc("GetPixel")
-	postMessage = user32.NewProc("PostMessageW")
-)
+var getPixel = gdi32.NewProc("GetPixel")
 
 var mainCalls = make(chan func())
 
@@ -374,4 +371,20 @@ func testWin32Fullscreen(t *testing.T) {
 	if after != before {
 		t.Errorf("windowed at %+v, want %+v", after, before)
 	}
+}
+
+// TestWin32Wake checks that Wake ends a Poll that waits for events.
+func TestWin32Wake(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() {
+		w, err := openWin32("avrid window test", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.close()
+		checkWake(t, w)
+	})
 }

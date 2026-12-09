@@ -297,3 +297,19 @@ func testCocoaFullscreen(t *testing.T) {
 		t.Error("still asked fullscreen after the user took it out")
 	}
 }
+
+// TestCocoaWake checks that Wake ends a Poll that waits for events.
+func TestCocoaWake(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() {
+		w, err := openCocoa("avrid window test", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.close()
+		checkWake(t, w)
+	})
+}

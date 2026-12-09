@@ -23,6 +23,7 @@ type wlWindow struct {
 	writes sync.Mutex
 	ids    atomic.Uint32
 	events chan Event
+	wakes  chan struct{}
 
 	// What the reader and the main goroutine share.
 	mu         sync.Mutex
@@ -122,7 +123,7 @@ func openWayland(title string, width, height int) (*wlWindow, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &wlWindow{conn: conn, events: make(chan Event, 256), globals: map[string]wlGlobal{},
+	w := &wlWindow{conn: conn, events: make(chan Event, 256), wakes: make(chan struct{}, 1), globals: map[string]wlGlobal{},
 		callbacks: map[uint32]chan struct{}{}, buffers: map[uint32]*wlBuffer{}, w: width, h: height,
 		rate: 25, delay: 600}
 	w.ids.Store(1)
@@ -595,7 +596,7 @@ func (w *wlWindow) setShape() {
 }
 
 func (w *wlWindow) poll(timeout time.Duration, into []Event) []Event {
-	return pollChan(w.events, timeout, into)
+	return pollChan(w.events, w.wakes, timeout, into)
 }
 
 func (w *wlWindow) show(img *image.RGBA, at image.Point) error {
@@ -725,6 +726,8 @@ func (w *wlWindow) size() (width, height int) {
 	defer w.mu.Unlock()
 	return w.w, w.h
 }
+
+func (w *wlWindow) wake() { wakeChan(w.wakes) }
 
 func (w *wlWindow) close() error {
 	w.send(w.toplevel, 0, -1)

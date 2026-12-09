@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -31,6 +32,7 @@ var (
 	destroyWindow     = user32.NewProc("DestroyWindow")
 	showWindow        = user32.NewProc("ShowWindow")
 	peekMessage       = user32.NewProc("PeekMessageW")
+	postMessage       = user32.NewProc("PostMessageW")
 	translateMessage  = user32.NewProc("TranslateMessage")
 	dispatchMessage   = user32.NewProc("DispatchMessageW")
 	msgWait           = user32.NewProc("MsgWaitForMultipleObjects")
@@ -115,7 +117,9 @@ type winPlacement struct {
 }
 
 type win32Window struct {
-	hwnd    uintptr
+	hwnd uintptr
+	// wakeTo is hwnd for wake, which other goroutines call.
+	wakeTo  atomic.Uintptr
 	w, h    int
 	queue   []Event
 	inside  bool
@@ -176,6 +180,7 @@ func openWin32(title string, width, height int) (*win32Window, error) {
 		return nil, err
 	}
 	w.hwnd = hwnd
+	w.wakeTo.Store(hwnd)
 	win32Windows[hwnd] = w
 	w.acceptDrops()
 	showWindow.Call(hwnd, 5)
@@ -504,11 +509,20 @@ func (w *win32Window) setCursor(c string) error {
 
 func (w *win32Window) size() (width, height int) { return w.w, w.h }
 
+// wake posts the window a WM_NULL, which ends the wait of a poll waiting
+// for messages and does nothing once dispatched.
+func (w *win32Window) wake() {
+	if hwnd := w.wakeTo.Load(); hwnd != 0 {
+		postMessage.Call(hwnd, 0, 0, 0)
+	}
+}
+
 func (w *win32Window) close() error {
 	if w.hwnd != 0 {
 		w.revokeDrops()
 		delete(win32Windows, w.hwnd)
 		destroyWindow.Call(w.hwnd)
+		w.wakeTo.Store(0)
 		w.hwnd = 0
 	}
 	return nil

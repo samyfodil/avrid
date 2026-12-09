@@ -166,9 +166,25 @@ func (r *relay) SetFullscreen(on bool) error {
 		return window.ErrUnsupported
 	}
 	var err error
-	r.m.shows <- func() { err = fw.SetFullscreen(on) }
+	r.m.show(func() { err = fw.SetFullscreen(on) })
 	<-r.m.shown
 	return err
+}
+
+// show hands fn to the window's goroutine, waking it from waiting for the
+// window's events, as it waits for as long as it takes while the page's
+// goroutine waits too.
+func (m *mainLoop) show(fn func()) {
+	m.wakeWindow()
+	m.shows <- fn
+}
+
+// wakeWindow wakes the window's goroutine if it waits for the window's
+// events, for a window that can be woken, as a window.Window can.
+func (m *mainLoop) wakeWindow() {
+	if w, ok := m.win.(interface{ Wake() }); ok {
+		w.Wake()
+	}
 }
 
 func (r *relay) Handle() (window.Handle, error) {
@@ -188,7 +204,11 @@ func (b *Tab) Run(u string) error {
 	b.main, b.win = m, &relay{Window: b.win, m: m}
 	defer func() { b.main, b.win = nil, m.win }()
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
-	panics.Go(func() { m.exit <- b.run(u) }, func(err error) { m.exit <- err })
+	exit := func(err error) {
+		m.exit <- err
+		m.wakeWindow()
+	}
+	panics.Go(func() { exit(b.run(u)) }, exit)
 	for {
 		timeout := pollBusy
 		m.mu.Lock()
@@ -261,7 +281,7 @@ func (b *Tab) present() {
 		b.show()
 		return
 	}
-	m.shows <- func() {
+	m.show(func() {
 		p := b.rt.Page()
 		_, y := p.ScrollPosition()
 		m.base, m.viewH, m.top = int(y), b.h-b.barH(), b.barH()
@@ -288,7 +308,7 @@ func (b *Tab) present() {
 				b.gpu.Present()
 			}
 		}
-	}
+	})
 	// The page crashes if showing it panicked.
 	if err := <-m.shown; err != nil {
 		panic(err)
