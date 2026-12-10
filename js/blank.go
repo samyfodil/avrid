@@ -28,20 +28,21 @@ type blankWin struct {
 	win, parent     int
 	g               wjs.Value
 	// host is the host object of its prelude; setCurrent, setReady,
-	// bindInline, reportErr, automate, edit and wrap are its prelude's,
-	// relocate its web.js's.
-	host, setCurrent, setReady, bindInline, reportErr, automate, edit, wrap, relocate wjs.Value
+	// bindInline, reportErr, automate, edit, wrap, linked, imaged and
+	// delayHook are its prelude's, relocate its web.js's.
+	host, setCurrent, setReady, bindInline, reportErr, automate, edit, wrap, linked, imaged, delayHook, relocate wjs.Value
 	// stream is the parser document.open made, writes the writes of the
 	// scripts of it running, innermost last, and closing set when one of
 	// them closed the document. url is the document's URL once opened,
 	// quirks its mode once its parser is done, and mute set once it was
 	// opened while its iframe's load event was being dispatched, which
-	// keeps the iframe from firing another.
-	stream        *page.DocStream
-	writes        []func(string)
-	closing, mute bool
-	url           string
-	quirks        bool
+	// keeps the iframe from firing another. loading is set while its
+	// parser is done but what it links to is on its way.
+	stream                 *page.DocStream
+	writes                 []func(string)
+	closing, mute, loading bool
+	url                    string
+	quirks                 bool
 }
 
 // showsBlank reports whether iframe el, connected, shows about:blank.
@@ -170,7 +171,7 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr, "automate": &b.automate, "edit": &b.edit, "wrap": &b.wrap} {
+	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr, "automate": &b.automate, "edit": &b.edit, "wrap": &b.wrap, "linked": &b.linked, "imaged": &b.imaged, "loadDelayed": &b.delayHook} {
 		if *v, err = out.Get(name); err != nil {
 			return nil, err
 		}
@@ -589,10 +590,14 @@ func (r *Runtime) frameScript(b *blankWin) func(s page.Node, write func(string))
 }
 
 // bindDoc compiles the on* attributes of the elements of b's document not
-// yet bound.
+// yet bound, follows the loading of its link elements not yet followed,
+// and loads the images in it.
 func (r *Runtime) bindDoc(b *blankWin) {
 	all, _ := b.doc.QuerySelectorAll(r.handlerSel)
 	r.bindAll(all)
+	links, _ := b.doc.QuerySelectorAll("link")
+	r.link(links)
+	r.imagesIn(b.doc)
 }
 
 // closeDoc ends the input of the parser of b's document, as
@@ -610,6 +615,24 @@ func (r *Runtime) closeDoc(b *blankWin) {
 	r.readiness(b.setReady, b.doc, "interactive")
 	b.doc.Dispatch(&page.Event{Type: "DOMContentLoaded", Bubbles: true, Trusted: true})
 	r.readiness(b.setReady, b.doc, "complete")
+	r.blankLoaded(b)
+}
+
+// blankLoaded fires load at b's window and then at its iframe, unless
+// that is muted, once the style sheets and images of its document are
+// no longer on their way, as Chrome does: at once if none is, or else in
+// a task, looking again every loadPoll.
+func (r *Runtime) blankLoaded(b *blankWin) {
+	if r.grp.blanks[b.win] != b {
+		b.loading = false
+		return
+	}
+	if r.call(b.delayHook, r.val(true)).ToBoolean() {
+		b.loading = true
+		r.queueTaskIn(loadPoll, func() { r.blankLoaded(b) })
+		return
+	}
+	b.loading = false
 	b.target.Dispatch(&page.Event{Type: "load", Trusted: true})
 	if !b.mute && r.grp.blanks[b.win] == b && b.el.IsConnected() {
 		b.el.Dispatch(&page.Event{Type: "load", Trusted: true})

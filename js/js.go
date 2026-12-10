@@ -1151,6 +1151,11 @@ func (r *Runtime) loadDelayed() bool {
 			return true
 		}
 	}
+	for _, b := range r.blanks {
+		if b.loading {
+			return true
+		}
+	}
 	return r.call(r.delayHook).ToBoolean()
 }
 
@@ -1225,10 +1230,16 @@ func (r *Runtime) adopted(parent page.Node, kids []page.Node) {
 	}
 }
 
+// image and link hand image and link elements to the web.js of the
+// realm of the window whose document holds them, to load.
 func (r *Runtime) image(n page.Node) {
 	if f := n.Flags(); f&flagImaged == 0 && n.Namespace() == "http://www.w3.org/1999/xhtml" {
 		n.SetFlags(f | flagImaged)
-		r.call(r.imaged, r.val(r.give(n)))
+		hook := r.imaged
+		if b := r.blankIn(n); b != nil {
+			hook = b.imaged
+		}
+		r.call(hook, r.val(r.give(n)))
 	}
 }
 
@@ -1236,7 +1247,11 @@ func (r *Runtime) link(ns []page.Node) {
 	for _, n := range ns {
 		if f := n.Flags(); f&flagLinked == 0 {
 			n.SetFlags(f | flagLinked)
-			r.call(r.linked, r.val(r.give(n)))
+			hook := r.linked
+			if b := r.blankIn(n); b != nil {
+				hook = b.linked
+			}
+			r.call(hook, r.val(r.give(n)))
 		}
 	}
 }

@@ -1,0 +1,17 @@
+<!doctype html>
+<iframe id=f></iframe>
+<script>
+var log = [];
+const t0 = performance.now();
+const at = s => log.push(s);
+const f = document.getElementById('f');
+f.addEventListener('load', () => at('iframe load ' + (f.contentDocument.styleSheets.length) + ' ' + f.contentDocument.images[0]?.complete));
+const d = f.contentDocument;
+d.open();
+d.write('<!doctype html><link rel=stylesheet href="slow.css"><body><img src="slow.png" onload="parent.log.push(\'img load\')" onerror="parent.log.push(\'img error\')"><p>x</p>');
+f.contentWindow.addEventListener('load', () => at('frame window load'));
+d.querySelector('link').addEventListener('load', () => at('link load'));
+d.close();
+at('closed ' + d.readyState);
+addEventListener('load', () => at('page load'));
+</script>

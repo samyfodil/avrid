@@ -3838,11 +3838,12 @@ define('MutationRecord', MutationRecord);
 // image's. Its current URL is the one it loads, from when it starts to.
 const images = S.images ??= new WeakMap();
 const imagePoll = 30;
-// delaying are the image elements and style sheet links on their way,
-// which delay the load event of the document, as the HTML standard has
-// them do.
+// delaying are the image elements and style sheet links on their way, of
+// the documents of all the page's windows, which delay the load event of
+// the document, as the HTML standard has them do, and so of the documents
+// of the windows above it. own asks of this window's document alone.
 const delaying = S.delaying ??= new Set();
-api.onLoadDelay(() => delaying.size > 0);
+api.onLoadDelay(own => own ? [...delaying].some(el => el.ownerDocument === document) : delaying.size > 0);
 const imageURL = el => el.hasAttribute('src') || el.hasAttribute('srcset') ? H.imageURL(api.ref(el)) : '';
 const imageSize = el => {
 	let st = images.get(el);

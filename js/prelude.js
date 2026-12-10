@@ -10929,7 +10929,8 @@ return {
 		onFiles: f => { filesHook = f; },
 		onImage: f => { imageHook = f; },
 		// onLoadDelay gives what reports whether something delays the
-		// document's load event.
+		// document's load event, of it or, given true, of the document of
+		// its window alone.
 		onLoadDelay: f => { loadDelayHook = f; },
 		// onAnimations gives element.animate, getAnimations and
 		// document.timeline what makes them.
@@ -10966,7 +10967,7 @@ return {
 	bindInline: r => bindInline(wrap(r)),
 	linked: r => linkHook?.(wrap(r)),
 	imaged: r => imageHook?.(wrap(r)),
-	loadDelayed: () => !!loadDelayHook?.(),
+	loadDelayed: own => !!loadDelayHook?.(own),
 	// pattern matches value v against pattern attribute p as Chrome does,
 	// with the v flag and anchored, with the engine's own RegExp and exec:
 	// 0 if it matches, 1 if not, 2 if p is no valid pattern.

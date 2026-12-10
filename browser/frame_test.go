@@ -436,6 +436,63 @@ func TestBlankFramePaintChrome(t *testing.T) {
 	}
 }
 
+// TestBlankFrameLoadChrome writes a document that links to a style sheet
+// and an image, both slow to come, into an about:blank frame, and checks
+// the order of the events against Chrome 143's: the document is complete
+// once closed, but the frame's window and iframe load, then the page's,
+// only once the sheet and the image have.
+func TestBlankFrameLoadChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/frameload/frameload.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/frameload/frameload.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := os.ReadFile("testdata/blankpaint/sq.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	err = c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		u := r.Request().URL
+		if strings.HasSuffix(u, "/") {
+			r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+		if strings.HasSuffix(u, ".css") {
+			r.Fulfill(FulfillOptions{ContentType: "text/css", Body: []byte("p { color: red }")})
+			return
+		}
+		r.Fulfill(FulfillOptions{ContentType: "image/png", Body: img})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got := evalString(t, p, "() => log.join('\\n')", nil)
+	if w := strings.TrimSuffix(string(want), "\n"); got != w {
+		t.Errorf("got\n%s\nwant\n%s", got, w)
+	}
+}
+
 // TestBlankFrameGeometryChrome measures, hit tests and clicks what is in
 // the document of an about:blank frame against Chrome 143: boxes are in
 // the frame's viewport, which the page's scroll does not move, the frame
