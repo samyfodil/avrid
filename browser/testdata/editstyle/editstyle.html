@@ -1,0 +1,15 @@
+<!doctype html><html><head><script>
+function dump() { return [...document.querySelectorAll('[id]')].map(e => e.id + ':' + getComputedStyle(e).whiteSpace + (e.style.width ? '/' + e.offsetHeight : '')).join(' '); }
+</script></head><body>
+<div id=a contenteditable=plaintext-only>x</div>
+<div style="white-space: nowrap"><div id=b contenteditable=plaintext-only>x</div></div>
+<pre id=c contenteditable=plaintext-only>x</pre>
+<div id=d contenteditable=PLAINTEXT-ONLY>x</div>
+<div id=e contenteditable=" plaintext-only">x</div>
+<div id=f contenteditable=plaintext-only style="white-space: normal">x</div>
+<div id=g contenteditable=plaintext-only style="white-space: pre-line">x</div>
+<div contenteditable=plaintext-only><span id=h style="white-space: normal">x</span><span id=i contenteditable=false style="white-space: normal">x</span><span id=j contenteditable=true style="white-space: normal">x</span><span id=k contenteditable=bogus style="white-space: nowrap">x</span></div>
+<div contenteditable=plaintext-only><div contenteditable=false><span id=l style="white-space: pre-line">x</span></div></div>
+<div id=m contenteditable=plaintext-only style="width: 60px">a    b    c    d</div>
+<div id=n contenteditable style="width: 60px">a    b    c    d</div>
+</body></html>

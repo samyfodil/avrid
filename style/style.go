@@ -482,6 +482,7 @@ type Style struct {
 	MathDepth     int8     // math-depth
 	Bars          uint8    // scrollbar-width: BarsThin or BarsNone, 0 for auto
 	WrapStyle     uint8    // text-wrap-style: WrapBalance, WrapStable or WrapPretty, 0 for auto
+	PlainEdit     bool     // in contenteditable="plaintext-only" content, whose white space Chrome keeps
 	Flags         uint32
 	Size          float32   // font size, px
 	LineHeight    float32   // multiple of Size (or px, see LineHeightPx); 0 is normal (the font's own line spacing)
@@ -1613,7 +1614,7 @@ func inherit(p *Style) Style {
 		Shift: p.Shift, DecoSize: p.DecoSize, DecoShift: p.DecoShift, Spacing: p.Spacing, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
 		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
 		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,
-		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth,
+		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit,
 	}
 	if p.Display != DisplayInline {
 		s.Shift, s.DecoShift = 0, 0 // inside an inline-block, lines start from its baseline

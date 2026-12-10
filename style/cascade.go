@@ -1851,6 +1851,15 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		out.Background = 0xffefefef
 	}
 	out.Size, out.Color = size, color
+	if out.PlainEdit {
+		// Chrome keeps the white space of what is edited as plain text.
+		switch out.WhiteSpace {
+		case WSNormal, WSPreLine:
+			out.WhiteSpace = WSPreWrap
+		case WSNoWrap:
+			out.WhiteSpace = WSPre
+		}
+	}
 	decorates := out.Deco&^DecoStyles != 0
 	switch out.Display {
 	case DisplayInlineBlock, DisplayInlineTable:

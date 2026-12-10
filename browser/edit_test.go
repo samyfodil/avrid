@@ -380,6 +380,12 @@ func TestMouseSelectionChrome(t *testing.T) {
 	chromeCases(t, "testdata/mousesel/mousesel", nil, ContextOptions{}, "")
 }
 
+// TestEditStyleChrome compares the white space of content editable as
+// plain text, which Chrome keeps whatever its style says, with Chrome's.
+func TestEditStyleChrome(t *testing.T) {
+	chromeCases(t, "testdata/editstyle/editstyle", nil, ContextOptions{}, "")
+}
+
 // dropDiffers are the cases of testdata/drop/drop.json whose result
 // differs from Chrome's, by why.
 var dropDiffers = map[string]string{

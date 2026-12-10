@@ -12,9 +12,6 @@ import (
 // pasteDiffers are the cases of testdata/paste/paste.json whose result
 // differs from Chrome's, by why.
 var pasteDiffers = map[string]string{
-	// Chrome has white space not collapse in a host that takes only
-	// text, white-space: pre-wrap, which avrid's style does not.
-	"cut plaintext": "plaintext-only",
 	// Chrome puts text with tabs in a span that sets white-space: normal.
 	"paste tabs": "tabs",
 }

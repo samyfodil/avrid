@@ -37,6 +37,14 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		}
 		return
 	}
+	if v, ok := attr("contenteditable"); ok {
+		switch {
+		case len(v) == 0 || equalFold(v, "true") || equalFold(v, "false"):
+			s.PlainEdit = false
+		case equalFold(v, "plaintext-only"):
+			s.PlainEdit = true
+		}
+	}
 	if v, ok := attr("bgcolor"); ok {
 		switch t {
 		case dom.TagBody, dom.TagTable, dom.TagThead, dom.TagTbody, dom.TagTfoot, dom.TagTr,
