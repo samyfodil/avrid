@@ -218,8 +218,10 @@ func (e *engine) collect(n dom.Ref) {
 		}
 	}
 	// Text on a central baseline is shaped within each inline box, so
-	// each has its ends.
-	box := e.inlineBox(s) || e.inlineGroup(s) || e.central
+	// each has its ends. An inline box with nothing in it keeps its place
+	// on its line, as Blink's InlineItemsBuilder::ExitInline gives an
+	// empty one a box fragment.
+	box := e.inlineBox(s) || e.inlineGroup(s) || e.central || e.emptyInline(n)
 	if box {
 		e.push(item{kind: itemOpen, style: sr, text: n})
 	}
@@ -229,6 +231,35 @@ func (e *engine) collect(n dom.Ref) {
 	if box {
 		e.push(item{kind: itemClose, style: sr, text: n})
 	}
+}
+
+// emptyInline reports whether inline box n holds nothing that takes room
+// on a line: no text but white space that collapses, nothing atomic, out
+// of flow or breaking, only inline boxes as empty without spacing.
+func (e *engine) emptyInline(n dom.Ref) bool {
+	d := e.doc
+	for c := d.FirstChild(n); c != 0; c = d.Next(c) {
+		switch d.Kind(c) {
+		case dom.KindText:
+			data, length := d.DataRef(c)
+			ws := e.style(e.aux(c)).WhiteSpace
+			for _, b := range e.bytes(data, length) {
+				if !isSpace(b) || !ws.Collapse() || ws.KeepNewlines() && (b == '\n' || b == '\r') {
+					return false
+				}
+			}
+		case dom.KindElement:
+			s := e.style(e.aux(c))
+			switch {
+			case s.Display == style.DisplayNone:
+			case s.Display != style.DisplayInline, e.outOfFlow(s), e.isReplaced(c), e.spaced(s),
+				d.NS(c) == dom.NSHTML && (d.Tag(c) == dom.TagBr || d.Tag(c) == dom.TagWbr || d.Tag(c) == dom.TagRuby),
+				!e.emptyInline(c):
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // parentWrapsText reports whether lines may wrap in n's parent.

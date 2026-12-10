@@ -954,7 +954,7 @@ func (e *engine) inlineRun(n dom.Ref, x, w, y float32, st *strut, base int, firs
 			y = e.inline(n, x, w, y, i, j, *first)
 			*first = false
 		} else {
-			e.outOfFlowItems(n, x, w, y+st.sum(), i, j, st.armed)
+			e.outOfFlowItems(n, x, w, y+st.sum(), i, j, st.armed, *first)
 		}
 		if j < end {
 			b := e.items.At(j).text
@@ -992,7 +992,7 @@ func (e *engine) openRel(rel *relStack, n, b dom.Ref, cbw float32) {
 // a run without line content in container n, at y. While an ancestor's top
 // margin is still collapsing (armed), the floats wait to go where it
 // resolves.
-func (e *engine) outOfFlowItems(n dom.Ref, x, w, y float32, i, j int, armed bool) {
+func (e *engine) outOfFlowItems(n dom.Ref, x, w, y float32, i, j int, armed, first bool) {
 	wait := e.waiting.Len()
 	// The offset of the relatively positioned inline boxes open here.
 	var dx, dy float32
@@ -1012,33 +1012,48 @@ func (e *engine) outOfFlowItems(n dom.Ref, x, w, y float32, i, j int, armed bool
 				sx = x + w
 			}
 			if e.styleOf(it.text).Flags&style.InlineStatic != 0 {
-				sx = e.lineStart(n, x, w, y, wait)
+				sx = e.lineStart(n, x, w, y, wait, 0)
 			}
 			e.staticPos(it.text, sx+dx, y+dy, rtl)
 		case itemOpen, itemClose:
 			s := e.style(it.style)
-			if !positioned(s) {
-				continue
-			}
 			var ox, oy float32
 			if s.Position == style.PosRelative {
 				ox, oy = relOffset(s, e.styleOf(n).RTL(), w, e.cbh)
 			}
 			if it.kind == itemClose {
-				dx, dy = dx-ox, dy-oy
+				if positioned(s) {
+					dx, dy = dx-ox, dy-oy
+				}
 				continue
 			}
 			dx, dy = dx+ox, dy+oy
-			m := e.mark(e.lineStart(n, x, w, y, wait)+dx, y+dy)
-			e.icbs.Push(inlineCB{n: it.text, m0: m, m1: m, l1: m, r0: m})
+			if e.hits {
+				// The boxes on an empty line have no size and stand at its
+				// start, as Blink places the box fragments of an empty
+				// line box.
+				h := e.hitNode(it.text)
+				cs := e.styleOf(n)
+				indent := float32(0)
+				if first {
+					indent = cs.TextIndent + cs.IndentPct*w/100
+				}
+				e.addBox(s, e.lineStart(n, x, w, y, wait, indent)+dx, y+dy, 0, 0, h, h != it.text)
+			}
+			if positioned(s) {
+				m := e.mark(e.lineStart(n, x, w, y, wait, 0)+dx, y+dy)
+				e.icbs.Push(inlineCB{n: it.text, m0: m, m1: m, l1: m, r0: m})
+			} else {
+				dx, dy = dx-ox, dy-oy
+			}
 		}
 	}
 }
 
 // lineStart is where an empty line at y in container n starts: beside the
-// floats there and those waiting from waiting[wait:] on, aligned as n
-// aligns its lines.
-func (e *engine) lineStart(n dom.Ref, x, w, y float32, wait int) float32 {
+// floats there and those waiting from waiting[wait:] on, indented by
+// indent, aligned as n aligns its lines.
+func (e *engine) lineStart(n dom.Ref, x, w, y float32, wait int, indent float32) float32 {
 	lo, hi, _ := e.space(y, 0, x, x+w)
 	for _, f := range e.waiting.Slice()[wait:] {
 		if f.fb.w > hi-lo {
@@ -1049,6 +1064,11 @@ func (e *engine) lineStart(n dom.Ref, x, w, y float32, wait int) float32 {
 		} else {
 			lo += f.fb.w
 		}
+	}
+	if e.styleOf(n).RTL() {
+		hi -= indent
+	} else {
+		lo += indent
 	}
 	switch lineAlign(e.styleOf(n)) {
 	case style.AlignCenter:

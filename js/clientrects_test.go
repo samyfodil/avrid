@@ -72,3 +72,68 @@ console.log(o.join(' '));
 		t.Errorf("got\n%s\nChrome\n%s", got, chrome)
 	}
 }
+
+// TestEmptyInlineRects checks the rects of inline boxes with nothing in
+// them against Chrome's: on a line with something else, one as wide as
+// nothing and as tall as its content area where it stands; on a line with
+// nothing else, one with no size at the line's start, after the indent
+// and as the line aligns, as Blink gives an empty inline box a fragment.
+func TestEmptyInlineRects(t *testing.T) {
+	l := &logger{t: t}
+	r, err := Open([]byte(`<!doctype html><body style="margin:8px">
+<div id=d1 style="padding:10px;border:3px solid;margin:5px"><span id=a></span></div>
+<p id=p1 style="padding:7px">abc<span id=b></span>def</p>
+<div style="padding:4px">xx<br><span id=c></span>yy</div>
+<div style="padding:4px"><b>q<span id=d></span></b></div>
+<div style="position:relative;left:20px;top:6px;padding:2px"><span id=e><span id=f></span></span></div>
+<a id=g></a>
+<div style="height:30px"></div><span id=h style="position:relative;top:5px"></span>
+<span id=i style="padding:2px"></span>
+<div id=d2 style="padding:10px;border:3px solid;margin:5px"><span id=j style="background:red"></span></div>
+<p style="padding:7px">abc<span id=k style="background:red"></span>def</p>
+<div style="padding:4px"><b>q<span id=l style="background:red"></span></b></div>
+<div style="position:relative;left:20px;top:6px;padding:2px"><span id=m style="background:red"><span id=n></span></span></div>
+<div style="padding:4px;text-indent:9px"><span id=o></span></div>
+<div style="padding:4px;text-align:center;width:100px"><span id=q></span></div>
+<div style="padding:4px;font-size:30px;line-height:50px">x<span id=r></span></div>
+<div style="padding:4px;"><span id=s></span> <span id=t></span></div>
+<div style="padding:4px;white-space:pre"><span id=u></span>  </div>
+<div style="padding:4px;width:30px">aaaa aaaa<span id=v></span> bbb</div>
+<script>
+console.log([...'abcdefghijklmnoqrstuv'].map(id => {
+	const el = document.getElementById(id), r = el.getBoundingClientRect();
+	return id + ' ' + [r.x, r.y, r.width, r.height].join(',') + ' ' + el.getClientRects().length + ' ' + el.offsetLeft + ',' + el.offsetTop + ' ' + el.offsetWidth + 'x' + el.offsetHeight;
+}).join('\n'));
+</script>`), page.Options{Width: 800, Height: 600}, l.opt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	chrome := `log: a 26,21,0,0 1 26,21 0x0
+b 37.203125,57,0,17 1 37,57 0x17
+c 12,120,0,17 1 12,120 0x17
+d 20.90625,146,0,17 1 21,146 0x17
+e 30,176,0,0 1 2,2 0x0
+f 30,176,0,0 1 2,2 0x0
+g 8,172,0,0 1 8,172 0x0
+h 8,207,0,17 1 8,207 0x17
+i 8,200,4,21 1 8,200 4x21
+j 26,238,0,0 1 26,238 0x0
+k 37.203125,274,0,17 1 37,274 0x17
+l 20.90625,319,0,17 1 21,319 0x17
+m 30,349,0,0 1 2,2 0x0
+n 30,349,0,0 1 2,2 0x0
+o 21,349,0,0 1 21,349 0x0
+q 62,357,0,0 1 62,357 0x0
+r 27,373,0,33 1 27,373 0x33
+s 12,423,0,0 1 12,423 0x0
+t 12,423,0,0 1 12,423 0x0
+u 12,431,0,17 1 12,431 0x17
+v 40.40625,475,0,17 1 40,475 0x17`
+	if got := strings.Join(l.out, "\n"); got != chrome {
+		t.Errorf("got\n%s\nChrome\n%s", got, chrome)
+	}
+}
