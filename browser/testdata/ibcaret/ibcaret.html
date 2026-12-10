@@ -1,0 +1,20 @@
+<!doctype html><html><head><style>body{font:16px/20px sans-serif;margin:8px}div{margin:0 0 10px;width:300px}.ib{display:inline-block;background:#ccc}</style>
+<script>
+const log = [];
+const desc = n => !n ? 'null' : n.nodeType === 3 ? JSON.stringify(n.data.slice(0, 4)) : n.id || n.nodeName;
+const at = () => { const s = getSelection(); return s.rangeCount ? desc(s.anchorNode) + ':' + s.anchorOffset + (s.isCollapsed ? '' : '-' + desc(s.focusNode) + ':' + s.focusOffset) : 'none'; };
+document.addEventListener('keyup', e => { if (e.key !== 'Shift' && e.key.length > 1) log.push(e.key.replace('Arrow', '') + '>' + at()); });
+function caret(id, k) { const n = document.getElementById(id); n.focus(); getSelection().collapse(n, k); log.length = 0; }
+function text(id, i, o) { const n = document.getElementById(id); n.focus(); const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; for (let j = 0; j <= i; j++) t = w.nextNode(); getSelection().collapse(t, o); log.length = 0; }
+const ids = ['h', 'g', 't', 'z', 'w', 'u', 'v', 'y'];
+function dump() { return log.join(' ') + ' || ' + ids.map(i => document.getElementById(i).innerHTML.replace(/ class="ib"/g, '').replace(/ style="[^"]*"/g, '')).join(' | ') + ' || ' + at() + ' || ' + document.activeElement.id; }
+</script></head><body>
+<div id=h contenteditable>p<span id=ib class=ib style="width:30px;height:15px"></span>q</div>
+<div id=g contenteditable>p<span id=ig class=ib>ab</span>q</div>
+<div id=t contenteditable>p<span id=it class=ib style="width:30px;height:15px"></span></div>
+<div id=z contenteditable>p<span id=iz class=ib></span>q</div>
+<div id=w contenteditable><span id=iw class=ib style="width:30px;height:15px"></span>q</div>
+<div id=u contenteditable>p<span id=iu class=ib style="width:30px;height:15px"></span><span id=iv class=ib style="width:30px;height:15px"></span>q</div>
+<div id=v contenteditable>p<span id=ix class=ib>a<span id=iy class=ib style="width:20px;height:10px"></span>b</span>q</div>
+<div id=y contenteditable>p<b><span id=ic class=ib style="width:30px;height:15px"></span></b>q</div>
+</body></html>

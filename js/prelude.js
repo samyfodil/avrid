@@ -6416,6 +6416,17 @@ function shows(n) {
 	return false;
 }
 
+// isStop reports whether n is an inline block with a size and nothing in
+// it that shows, which Chrome has a place for the caret in, apart from
+// those before and after it: the caret steps into it rather than past it
+// as past an inline element's edge.
+function isStop(n) {
+	if (n?.nodeType !== 1 || isAtom(n) || shows(n) || h.boxLevel(ref(n)) !== 1) return false;
+	if (!/^inline-(block|flex|grid)$/.test(g.getComputedStyle(n).display)) return false;
+	const r = n.getBoundingClientRect();
+	return r.width > 0 && r.height > 0;
+}
+
 // showsBetween reports whether something shows between boundary points
 // (an, ao) and (bn, bo).
 function showsBetween(an, ao, bn, bo) {
@@ -6452,7 +6463,7 @@ function downPos(n, o) {
 	while (n.nodeType === 1 && o < n.childNodes.length) {
 		const c = n.childNodes[o];
 		if (c.nodeType === 3) return [c, 0];
-		if (c.nodeType !== 1 || isAtom(c) || hidden(c)) break;
+		if (c.nodeType !== 1 || isAtom(c) || hidden(c) || !c.firstChild && isStop(c)) break;
 		n = c, o = 0;
 	}
 	return [n, o];
@@ -6461,7 +6472,7 @@ function upPos(n, o) {
 	while (n.nodeType === 1 && o > 0) {
 		const c = n.childNodes[o - 1];
 		if (c.nodeType === 3) return [c, c.data.length];
-		if (c.nodeType !== 1 || isAtom(c) || hidden(c)) break;
+		if (c.nodeType !== 1 || isAtom(c) || hidden(c) || !c.firstChild && isStop(c)) break;
 		n = c, o = c.childNodes.length;
 	}
 	return [n, o];
@@ -6522,13 +6533,13 @@ function tidy(b) {
 			if (c.nodeType === 3 && !c.data.length) c.remove();
 			else if (c.nodeType === 1 && !isAtom(c) && !isBlock(c)) {
 				sweep(c);
-				if (!c.firstChild) c.remove();
+				if (!c.firstChild && !isStop(c)) c.remove();
 			}
 			c = next;
 		}
 	};
 	sweep(b);
-	if (!shows(b)) b.replaceChildren(placeholder());
+	if (!shows(b) && ![...b.querySelectorAll('*')].some(isStop)) b.replaceChildren(placeholder());
 }
 
 // rebalance has the run of spaces around offset in text node t alternate
@@ -6817,7 +6828,7 @@ function leafBefore(n, o, b, skipped) {
 	while (c) {
 		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild && !hidden(c) && isEditable(c)) c = c.lastChild;
 		if (hidden(c)) skipped?.push(c);
-		else if (isBlock(c) || isAtom(c) || shows(c) || c.nodeType === 1 && c.firstChild && !isEditable(c)) return c;
+		else if (isBlock(c) || isAtom(c) || shows(c) || c.nodeType === 1 && c.firstChild && !isEditable(c) || isStop(c)) return c;
 		c = prevOut(c, b);
 	}
 	return null;
@@ -6827,7 +6838,7 @@ function leafAfter(n, o, b, skipped) {
 	while (c) {
 		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild && !hidden(c) && isEditable(c)) c = c.firstChild;
 		if (hidden(c)) skipped?.push(c);
-		else if (isBlock(c) || isAtom(c) || shows(c) || c.nodeType === 1 && c.firstChild && !isEditable(c)) return c;
+		else if (isBlock(c) || isAtom(c) || shows(c) || c.nodeType === 1 && c.firstChild && !isEditable(c) || isStop(c)) return c;
 		c = nextOut(c, b);
 	}
 	return null;
@@ -6858,8 +6869,18 @@ function dropEmpty(b, host) {
 function deleteBackward(host) {
 	if (!collapsed()) return deleteSelected(host);
 	const [n, o] = upPos(...caret());
+	// An inline block's place goes with the block, where Chrome deletes
+	// nothing back into it.
+	if (isStop(n)) {
+		const p = n.parentNode, i = indexOf(n);
+		n.remove();
+		setCaret(...visiblePos(p, i) ?? [p, i]);
+		tidy(blockOf(p, host));
+		return true;
+	}
 	const b = blockOf(n, host), skipped = [];
 	const c = n.nodeType === 3 && o > 0 ? n : leafBefore(n, o, b, skipped);
+	if (isStop(c)) return false;
 	if (c?.nodeType === 3) {
 		const e = c === n ? o : c.data.length, k = e >= 2 && pairAt(c.data, e - 2) ? e - 2 : e - 1;
 		c.deleteData(k, e - k);
@@ -6905,6 +6926,7 @@ function deleteBackward(host) {
 function deleteForward(host) {
 	if (!collapsed()) return deleteSelected(host);
 	const [n, o] = downPos(...caret());
+	if (isStop(n)) return false;
 	const b = blockOf(n, host), skipped = [];
 	const c = n.nodeType === 3 && o < n.data.length ? n : leafAfter(n, o, b, skipped);
 	if (c?.nodeType === 3) {
@@ -6975,22 +6997,26 @@ function selectAll(host) {
 function stepBack(n, o, b, host) {
 	[n, o] = upPos(n, o);
 	if (n.nodeType === 3 && o > 0) return [n, o >= 2 && pairAt(n.data, o - 2) ? o - 2 : o - 1];
-	let c = leafBefore(n, o, b), edge = false;
+	// Out of an inline block's place, the edge of what is before it is a
+	// step of its own.
+	let c = leafBefore(n, o, b), edge = isStop(n);
 	if (!c && b !== host) c = leafBefore(b.parentNode, indexOf(b), blockOf(b.parentNode, host)), edge = true;
 	if (!c) return null;
 	if (c.nodeType === 3) return [c, edge ? c.data.length : c.data.length >= 2 && pairAt(c.data, c.data.length - 2) ? c.data.length - 2 : c.data.length - 1];
 	if (isBlock(c)) return lastPos(lastBlock(c));
-	return upPos(c.parentNode, indexOf(c));
+	if (isStop(c)) return [c, 0];
+	return upPos(c.parentNode, indexOf(c) + (edge ? 1 : 0));
 }
 function stepOn(n, o, b, host) {
 	[n, o] = downPos(n, o);
 	if (n.nodeType === 3 && o < n.data.length) return [n, o + (pairAt(n.data, o) ? 2 : 1)];
-	let c = leafAfter(n, o, b), edge = false;
+	let c = leafAfter(n, o, b), edge = isStop(n);
 	if (!c && b !== host) c = leafAfter(b.parentNode, indexOf(b) + 1, blockOf(b.parentNode, host)), edge = true;
 	if (!c) return null;
 	if (c.nodeType === 3) return [c, edge ? 0 : pairAt(c.data, 0) ? 2 : 1];
 	if (isBlock(c)) return firstPos(firstBlock(c));
-	return downPos(c.parentNode, indexOf(c) + 1);
+	if (isStop(c)) return [c, 0];
+	return downPos(c.parentNode, indexOf(c) + (edge ? 0 : 1));
 }
 
 // lineNav is where the last move by lines left the selection's focus,
@@ -7033,11 +7059,28 @@ function moveCaret(host, key, extend) {
 		} else return;
 	} else return;
 	if (!at) return;
+	if (dir === -2 || dir === 2) at = pastStops(at, blockOf(at[0], host), dir < 0);
 	if (extend) {
 		theSelection.extend(...at);
 		adjustRange();
 	} else setCaret(...at);
 	if (lineNav) lineNav.n = theSelection.focusNode, lineNav.o = theSelection.focusOffset;
+}
+
+// pastStops is line end at moved on, or with back line start at moved
+// back, into the inline blocks with places of their own right beside it
+// on its line in block b, as Chrome's line ends are.
+function pastStops(at, b, back) {
+	for (;;) {
+		const c = back ? leafBefore(...at, b) : leafAfter(...at, b);
+		if (!isStop(c)) return at;
+		const p = back ? [c.parentNode, indexOf(c) + 1] : [c.parentNode, indexOf(c)];
+		if (back ? showsBetween(...p, ...at) : showsBetween(...at, ...p)) return at;
+		const rs = at[0].nodeType === 3 ? textRects(at[0], at[1], at[1]) : isStop(at[0]) ? [at[0].getBoundingClientRect()] : [];
+		const a = rs.at(back ? 0 : -1), r = c.getBoundingClientRect();
+		if (!a || Math.max(a.top, r.top) >= Math.min(a.bottom, r.bottom)) return at;
+		at = [c, 0];
+	}
 }
 
 // leafPos is boundary point (n, o) after the atom right before it, (atom,
@@ -7654,6 +7697,7 @@ function nearestIn(host, x, y) {
 // nearest text before and after it in the document, the one in the same
 // editing host, or in the same block if both are; or null.
 function visiblePos(n, o) {
+	if (isStop(n)) return [n, 0];
 	const host = editingHost(n), b = blockAround(n);
 	if (n.nodeType === 3 && o > 0 && rendered(n) && o >= caretMin(n)) return [n, Math.min(spacesBack(n, o), n.data.length)];
 	const back = besideBefore(n, o, b, host);
@@ -7716,7 +7760,7 @@ function besideBefore(n, o, b, host) {
 	let c = n.nodeType === 1 && o > 0 ? n.childNodes[o - 1] : prevOut(n, b);
 	while (c) {
 		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild) c = c.lastChild;
-		if (isBlock(c) || isBr(c) || editingHost(c) !== host) return null;
+		if (isBlock(c) || isBr(c) || editingHost(c) !== host || isStop(c)) return null;
 		if (isAtom(c)) return rendered(c) ? [c.parentNode, indexOf(c) + 1] : null;
 		if (c.nodeType === 3 && rendered(c)) return [c, caretMax(c, true)];
 		c = prevOut(c, b);
@@ -7727,7 +7771,7 @@ function besideAfter(n, o, b, host) {
 	let c = n.nodeType === 1 && o < n.childNodes.length ? n.childNodes[o] : nextOut(n, b);
 	while (c) {
 		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild) c = c.firstChild;
-		if (isBlock(c) || editingHost(c) !== host) return null;
+		if (isBlock(c) || editingHost(c) !== host || isStop(c)) return null;
 		if (isAtom(c)) return rendered(c) ? [c.parentNode, indexOf(c)] : null;
 		if (c.nodeType === 3 && rendered(c)) return [c, caretMin(c)];
 		c = nextOut(c, b);
@@ -7742,6 +7786,7 @@ function candidateBefore(n, o) {
 	while (c) {
 		while (c.nodeType === 1 && !isAtom(c) && c.lastChild) c = c.lastChild;
 		if (isAtom(c) && !isBr(c) && rendered(c)) return [c.parentNode, indexOf(c) + 1];
+		if (isStop(c)) return [c, 0];
 		if (c.nodeType === 3 && rendered(c)) return [c, caretMax(c, false)];
 		c = prevOut(c, null);
 	}
@@ -7752,6 +7797,7 @@ function candidateAfter(n, o) {
 	while (c) {
 		while (c.nodeType === 1 && !isAtom(c) && c.firstChild) c = c.firstChild;
 		if (isAtom(c) && rendered(c)) return [c.parentNode, indexOf(c)];
+		if (isStop(c)) return [c, 0];
 		if (c.nodeType === 3 && rendered(c)) return [c, caretMin(c)];
 		c = nextOut(c, null);
 	}

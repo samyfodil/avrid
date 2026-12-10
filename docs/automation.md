@@ -202,7 +202,11 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
 - Control+A selects all of the host. ArrowLeft and ArrowRight move the caret a character, over
   an image or another atom, a line's or a block's edge in one step, to the place Chrome's
   positions take: after an atom rather than at the start of the text after it, at the end of
-  the text before an inline element's rather than at its start. Home and End move it to the
+  the text before an inline element's rather than at its start. An inline block with a size
+  and nothing in it has a place of its own, inside it, apart from those before and after it,
+  where the caret stops, the line's ends take it and what is typed goes in; Delete before it
+  or Backspace in it removes it, and Backspace after it or Delete in it does nothing, as in
+  Chrome. Home and End move it to the
   ends of the line layout has it on, End at a wrap to the end of the line before it, past its
   spaces. ArrowUp and ArrowDown move it to the line above or below, the nearest place to the x
   the first of them started from, before an atom there, and past the first or last line to the
@@ -346,8 +350,6 @@ Differences from Chrome:
 
 - A double click selects a word as `Intl.Segmenter` breaks words, so in Chinese or Japanese it
   selects one character, where Chrome's dictionary finds the word.
-- The caret passes the edge of an inline block as it does an inline element's, where Chrome
-  takes it for a step of its own, as a block's, and stops in an empty one.
 - Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard
   are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
 - `insertHTML` drops comments, which Chrome keeps in places of their own, and differs from
@@ -374,7 +376,8 @@ the events, content, selection and focus after each step against Chrome 143 driv
 Playwright 1.58, in process and in a child process. `TestCaretChrome` checks the client rects
 of ranges in text, `caretPositionFromPoint` and `caretRangeFromPoint` over a grid of points, and
 where clicks put the caret, `TestEditLinesChrome` the selection after each move by lines, and
-`TestImageCaretChrome` the moves, clicks and edits around images, the same way.
+`TestImageCaretChrome` and `TestInlineBlockCaretChrome` the moves, clicks and edits around
+images and inline blocks, the same way.
 `TestSelectionPaintChrome` checks selections and carets pixel for pixel against Chrome's
 screenshots with the caret shown, but for the columns of fractional edges.
 
