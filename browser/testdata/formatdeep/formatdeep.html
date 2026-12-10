@@ -1,0 +1,144 @@
+<!doctype html>
+<div id=e contenteditable></div>
+<script>
+const e = document.getElementById('e');
+// at is the node at path p of child indexes from e, "" for e.
+const at = p => p === '' ? e : p.split('/').reduce((n, i) => n.childNodes[+i], e);
+const path = n => n === e ? '' : (n.parentNode === e ? '' : path(n.parentNode) + '/') + [...n.parentNode.childNodes].indexOf(n);
+const events = [];
+e.addEventListener('beforeinput', ev => events.push('before ' + (ev.inputType || '""') + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
+e.addEventListener('input', ev => events.push((ev.inputType || '""') + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
+// setup puts html in e, focuses it and selects from path sp, offset so to
+// path ep, offset eo.
+function setup(html, sp, so, ep = sp, eo = so) {
+	e.innerHTML = html;
+	e.focus();
+	const r = new Range();
+	r.setStart(at(sp), so);
+	r.setEnd(at(ep), eo);
+	getSelection().removeAllRanges();
+	getSelection().addRange(r);
+	events.length = 0;
+}
+// ser writes n's children, each text node quoted, so where text is split
+// shows.
+const ser = n => [...n.childNodes].map(c => c.nodeType === 3 ? JSON.stringify(c.data) :
+	'<' + c.localName + [...c.attributes].map(a => ' ' + a.name + '="' + a.value + '"').join('') + '>' +
+	(/^(br|hr|img)$/.test(c.localName) ? '' : ser(c) + '</' + c.localName + '>')).join('');
+function dump() {
+	const s = getSelection();
+	const sel = s.rangeCount && e.contains(s.anchorNode) ? path(s.anchorNode) + ':' + s.anchorOffset + ' ' + path(s.focusNode) + ':' + s.focusOffset : 'outside';
+	return ser(e) + ' | ' + sel + ' | ' + events.join(', ');
+}
+const states = 'bold italic underline strikethrough subscript superscript'.split(' ');
+const values = 'foreColor backColor fontName fontSize formatBlock'.split(' ');
+function query() {
+	return states.map(c => c + '=' + document.queryCommandState(c) + (document.queryCommandIndeterm(c) ? '~' : '')).join(' ') + ' ' +
+		values.map(c => c + '=' + JSON.stringify(document.queryCommandValue(c))).join(' ');
+}
+const x = (c, v) => document.execCommand(c, false, v);
+const T = '<table><tbody><tr><td>ab</td><td>cd</td></tr><tr><td>ef</td><td>gh</td></tr></tbody></table>';
+const N = '<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>';
+const O = '<ol><li>a<ol><li>b<ol><li>c</li></ol></li></ol></li></ol>';
+const LT = '<table><tbody><tr><td><ul><li>a</li><li>b</li></ul></td></tr></tbody></table>';
+const TL = '<ul><li>a<table><tbody><tr><td>x</td></tr></tbody></table></li></ul>';
+const cases = [
+	['table bold across cells', T, '0/0/0/0/0', 1, '0/0/0/1/0', 1, () => x('bold')],
+	['table bold across rows', T, '0/0/0/1/0', 1, '0/0/1/0/0', 1, () => x('bold')],
+	['table bold all', T, '', 0, '', 1, () => x('bold')],
+	['table bold off', '<table><tbody><tr><td><b>ab</b></td><td><b>cd</b></td></tr></tbody></table>', '0/0/0/0/0/0', 0, '0/0/0/1/0/0', 2, () => x('bold')],
+	['table italic in cell', T, '0/0/0/0/0', 0, '0/0/0/0/0', 2, () => x('italic')],
+	['table forecolor across', T, '0/0/0/0/0', 1, '0/0/1/1/0', 1, () => x('foreColor', 'red')],
+	['table fontsize across', T, '0/0/0/0/0', 0, '0/0/0/1/0', 2, () => x('fontSize', '5')],
+	['table removeformat', '<table><tbody><tr><td><b>ab</b></td><td><i>cd</i></td></tr></tbody></table>', '0/0/0/0/0/0', 1, '0/0/0/1/0/0', 1, () => x('removeFormat')],
+	['table link across', T, '0/0/0/0/0', 1, '0/0/0/1/0', 1, () => x('createLink', 'http://x.test/')],
+	['table formatblock cell', T, '0/0/0/0/0', 1, '0/0/0/0/0', 1, () => x('formatBlock', 'h1')],
+	['table formatblock across', T, '0/0/0/0/0', 1, '0/0/0/1/0', 1, () => x('formatBlock', 'h1')],
+	['table formatblock rows', T, '0/0/0/0/0', 1, '0/0/1/0/0', 1, () => x('formatBlock', 'pre')],
+	['table ol cell', T, '0/0/0/0/0', 1, '0/0/0/0/0', 1, () => x('insertOrderedList')],
+	['table ul across', T, '0/0/0/0/0', 1, '0/0/0/1/0', 1, () => x('insertUnorderedList')],
+	['table indent cell', T, '0/0/0/0/0', 1, '0/0/0/0/0', 1, () => x('indent')],
+	['table indent across', T, '0/0/0/0/0', 1, '0/0/1/1/0', 1, () => x('indent')],
+	['table outdent cell', T, '0/0/0/0/0', 1, '0/0/0/0/0', 1, () => x('outdent')],
+	['table center cell', T, '0/0/0/0/0', 1, '0/0/0/0/0', 1, () => x('justifyCenter')],
+	['table center across', T, '0/0/0/0/0', 1, '0/0/0/1/0', 1, () => x('justifyCenter')],
+	['table hr cell', T, '0/0/0/0/0', 1, '0/0/0/0/0', 1, () => x('insertHorizontalRule')],
+	['table query across', '<table><tbody><tr><td><b>ab</b></td><td>cd</td></tr></tbody></table>', '0/0/0/0/0/0', 0, '0/0/0/1/0', 2, () => query()],
+	['nested indent inner', N, '0/0/1/1/0', 1, '0/0/1/1/0', 1, () => x('indent')],
+	['nested indent first inner', N, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => x('indent')],
+	['nested indent outer second', N, '0/1/0', 1, '0/1/0', 1, () => x('indent')],
+	['nested outdent inner first', N, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => x('outdent')],
+	['nested outdent inner last', N, '0/0/1/1/0', 1, '0/0/1/1/0', 1, () => x('outdent')],
+	['nested outdent all', N, '0/0/0', 0, '0/1/0', 1, () => x('outdent')],
+	['nested ul off inner', N, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => x('insertUnorderedList')],
+	['nested ol inner', N, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => x('insertOrderedList')],
+	['nested ol across levels', N, '0/0/0', 0, '0/0/1/0/0', 1, () => x('insertOrderedList')],
+	['nested ul off all', N, '0/0/0', 0, '0/1/0', 1, () => x('insertUnorderedList')],
+	['nested bold across levels', N, '0/0/0', 0, '0/0/1/1/0', 1, () => x('bold')],
+	['nested formatblock inner', N, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => x('formatBlock', 'h2')],
+	['nested center inner', N, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => x('justifyCenter')],
+	['nested query inner', N, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => [document.queryCommandState('insertUnorderedList'), document.queryCommandState('insertOrderedList')]],
+	['three outdent deepest', O, '0/0/1/0/1/0/0', 1, '0/0/1/0/1/0/0', 1, () => x('outdent')],
+	['three indent deepest', O, '0/0/1/0/1/0/0', 1, '0/0/1/0/1/0/0', 1, () => x('indent')],
+	['three ul deepest', O, '0/0/1/0/1/0/0', 1, '0/0/1/0/1/0/0', 1, () => x('insertUnorderedList')],
+	['three ol off deepest', O, '0/0/1/0/1/0/0', 1, '0/0/1/0/1/0/0', 1, () => x('insertOrderedList')],
+	['three outdent middle', O, '0/0/1/0/0', 1, '0/0/1/0/0', 1, () => x('outdent')],
+	['list in cell indent', LT, '0/0/0/0/0/1/0', 1, '0/0/0/0/0/1/0', 1, () => x('indent')],
+	['list in cell outdent', LT, '0/0/0/0/0/1/0', 1, '0/0/0/0/0/1/0', 1, () => x('outdent')],
+	['list in cell ul off', LT, '0/0/0/0/0/1/0', 1, '0/0/0/0/0/1/0', 1, () => x('insertUnorderedList')],
+	['list in cell ol', LT, '0/0/0/0/0/0/0', 0, '0/0/0/0/0/1/0', 1, () => x('insertOrderedList')],
+	['table in item bold', TL, '0/0/0', 0, '0/0/1/0/0/0/0', 1, () => x('bold')],
+	['table in item outdent', TL, '0/0/1/0/0/0/0', 1, '0/0/1/0/0/0/0', 1, () => x('outdent')],
+	['table in item ul off', TL, '0/0/0', 1, '0/0/0', 1, () => x('insertUnorderedList')],
+	['ul off after text', 'cd<ul><li>ab</li></ul>', '1/0/0', 1, '1/0/0', 1, () => x('insertUnorderedList')],
+	['ul off first after text', 'cd<ul><li>ab</li><li>ef</li></ul>', '1/0/0', 1, '1/0/0', 1, () => x('insertUnorderedList')],
+	['ul off before text', '<ul><li>ab</li></ul>cd', '0/0/0', 1, '0/0/0', 1, () => x('insertUnorderedList')],
+	['ul off item with list', '<ul><li>a<ul><li>b</li></ul></li></ul>', '0/0/0', 1, '0/0/0', 1, () => x('insertUnorderedList')],
+	['nested ul off outer first', N, '0/0/0', 1, '0/0/0', 1, () => x('insertUnorderedList')],
+	['nested ul off outer last', N, '0/1/0', 1, '0/1/0', 1, () => x('insertUnorderedList')],
+	['nested ul off two levels', N, '0/0/0', 0, '0/0/1/0/0', 1, () => x('insertUnorderedList')],
+	['nested ul off inner both', N, '0/0/1/0/0', 0, '0/0/1/1/0', 1, () => x('insertUnorderedList')],
+	['nested ul off inner to outer', N, '0/0/1/0/0', 0, '0/1/0', 1, () => x('insertUnorderedList')],
+	['nested ul off last two', N, '0/0/1/1/0', 0, '0/1/0', 1, () => x('insertUnorderedList')],
+	['nested ol all', N, '0/0/0', 0, '0/1/0', 1, () => x('insertOrderedList')],
+	['nested ol inner both', N, '0/0/1/0/0', 0, '0/0/1/1/0', 1, () => x('insertOrderedList')],
+	['nested ol inner last', N, '0/0/1/1/0', 1, '0/0/1/1/0', 1, () => x('insertOrderedList')],
+	['nested ol outer last', N, '0/1/0', 1, '0/1/0', 1, () => x('insertOrderedList')],
+	['nested ol outer first', N, '0/0/0', 1, '0/0/0', 1, () => x('insertOrderedList')],
+	['ol after ol', '<ol><li>a</li></ol><ul><li>b</li></ul>', '1/0/0', 1, '1/0/0', 1, () => x('insertOrderedList')],
+	['ol before ul item', '<ol><li>a</li></ol><ul><li>b</li><li>c</li></ul>', '1/0/0', 1, '1/0/0', 1, () => x('insertOrderedList')],
+	['ul off after div', '<div>x</div><ul><li>a</li></ul>', '1/0/0', 1, '1/0/0', 1, () => x('insertUnorderedList')],
+	['nested outdent inner both', N, '0/0/1/0/0', 0, '0/0/1/1/0', 1, () => x('outdent')],
+	['nested outdent two levels', N, '0/0/0', 0, '0/0/1/0/0', 1, () => x('outdent')],
+	['nested outdent outer first', N, '0/0/0', 1, '0/0/0', 1, () => x('outdent')],
+	['outdent quote in item', '<ul><li><blockquote>a</blockquote></li></ul>', '0/0/0/0', 1, '0/0/0/0', 1, () => x('outdent')],
+	['outdent list in quote', '<blockquote><ul><li>a</li></ul></blockquote>', '0/0/0/0', 1, '0/0/0/0', 1, () => x('outdent')],
+	['nested ul off middle', '<ul><li>a<ul><li>b</li><li>c</li><li>e</li></ul></li></ul>', '0/0/1/1/0', 1, '0/0/1/1/0', 1, () => x('insertUnorderedList')],
+	['nested ol middle', '<ul><li>a<ul><li>b</li><li>c</li><li>e</li></ul></li></ul>', '0/0/1/1/0', 1, '0/0/1/1/0', 1, () => x('insertOrderedList')],
+	['ul off two lines', '<ul><li>a<br>b</li></ul>', '0/0/2', 1, '0/0/2', 1, () => x('insertUnorderedList')],
+	['nested ul off two lines', '<ul><li>a<ul><li>b<br>c</li></ul></li></ul>', '0/0/1/0/2', 1, '0/0/1/0/2', 1, () => x('insertUnorderedList')],
+	['ul off orphan item', '<li>a</li>', '0/0', 1, '0/0', 1, () => x('insertUnorderedList')],
+	['formatblock middle item', '<ul><li>a</li><li>b</li><li>c</li></ul>', '0/1/0', 1, '0/1/0', 1, () => x('formatBlock', 'h1')],
+	['formatblock last item', '<ol><li>a</li><li>b</li></ol>', '0/1/0', 1, '0/1/0', 1, () => x('formatBlock', 'p')],
+	['formatblock outer item', N, '0/1/0', 1, '0/1/0', 1, () => x('formatBlock', 'h3')],
+	['formatblock items', '<ul><li>a</li><li>b</li><li>c</li></ul>', '0/0/0', 0, '0/1/0', 1, () => x('formatBlock', 'h1')],
+	['ul off two levels into p', '<ul><li>a<ul><li>b</li><li><p>c</p></li></ul></li></ul>', '0/0/0', 0, '0/0/1/0/0', 1, () => x('insertUnorderedList')],
+	['ul off two levels into b', '<ul><li>a<ul><li>b</li><li><b>c</b></li></ul></li></ul>', '0/0/0', 0, '0/0/1/0/0', 1, () => x('insertUnorderedList')],
+	['ul off two levels before div', '<ul><li>a<ul><li>b</li></ul></li></ul><div>c</div>', '0/0/0', 0, '0/0/1/0/0', 1, () => x('insertUnorderedList')],
+];
+function run(only) {
+	const out = [];
+	for (const [name, html, sp, so, ep, eo, act] of cases) {
+		if (only && name !== only) continue;
+		setup(html, sp, so, ep, eo);
+		let r;
+		try {
+			r = act();
+		} catch (err) {
+			r = 'threw ' + err.message;
+		}
+		out.push(name + ': ' + JSON.stringify(r) + ' -> ' + dump());
+	}
+	return out.join('\n');
+}
+</script>

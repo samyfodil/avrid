@@ -318,7 +318,10 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   left out;
   `formatBlock`, `insertOrderedList`, `insertUnorderedList`, `indent`, `outdent` and the
   `justify` commands work on the paragraphs the selection is in, as blocks of one line and
-  lines of the rest; `transpose`, `unselect`, `useCSS` and `defaultParagraphSeparator` do as
+  lines of the rest, a table cell holding its own as the host does. The list commands and
+  `outdent` take paragraphs out of lists one at a time as Chrome does: an item of a list in a
+  list leaves as an item of its own beside it, and the selection comes back by where it was in
+  the text; `formatBlock` puts a list item in a list of its own in the block. `transpose`, `unselect`, `useCSS` and `defaultParagraphSeparator` do as
   Chrome does. Each fires Chrome's input event, or none where Chrome fires none, and
   Control+B, Control+I and Control+U fire `beforeinput` and `input` for bold, italic and
   underline, but nothing in a `plaintext-only` host. `queryCommandState`, `queryCommandValue`
@@ -360,8 +363,6 @@ Differences from Chrome:
   that colors text goes in other elements than Chrome's.
 - The records a MutationObserver gets of an undo are of the nodes it moves one at a time,
   where Chrome's can group them otherwise.
-- Formatting is checked against Chrome on text, inline elements, lines, blocks and lists one
-  level deep; in tables and lists nested deeper it may differ.
 - A frame with no `src` is not laid out, so in it a mouse press puts no caret, ArrowUp,
   ArrowDown, Home and End do not move it, its selection is not painted, text is taken to show
   where white space does not collapse it away, and an element focused in it keeps focus when

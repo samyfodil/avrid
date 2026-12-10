@@ -28,6 +28,26 @@ func TestFormatChrome(t *testing.T) {
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(got, "\n"))
 }
 
+// TestFormatDeepChrome runs the commands of execCommand that style text
+// and shape blocks in tables, lists nested in lists, lists in tables and
+// tables in lists (testdata/formatdeep/formatdeep.html), and compares the
+// content, the selection and the input events after each with Chrome
+// 143's (zz_loc/format/deep.mjs).
+func TestFormatDeepChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/formatdeep/formatdeep.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/formatdeep/formatdeep.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, done := editPage(t, string(src))
+	defer done()
+	got := evalString(t, p, "() => run()", nil)
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(got, "\n"))
+}
+
 // TestFormatKeysChrome presses the keys that style text in editable
 // content, and compares the events, the content and the state of bold
 // after with Chrome 143's on Linux under Playwright 1.58

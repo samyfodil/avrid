@@ -8661,8 +8661,19 @@ function formatText(host, c, v) {
 		return false;
 	}
 	const r = selection.range, fwd = selection.forward;
+	const sel = saveSelection(), beside = [r.startContainer.childNodes[r.startOffset], r.endContainer.childNodes[r.endOffset - 1]];
 	const got = restyle(host, c, v, v === false, r.startContainer, r.startOffset, r.endContainer, r.endOffset);
 	if (got) selectBetween(got[0], got[1], fwd);
+	// An end before or after a table stays there, as Chrome's, which does
+	// not go into one.
+	const isTable = n => n?.nodeType === 1 && /^(table|inline-table)$/.test(g.getComputedStyle(n).display);
+	const keep = [isTable(beside[0]) && beside[0] === sel[0].childNodes?.[sel[1]], isTable(beside[1]) && beside[1] === sel[2].childNodes?.[sel[3] - 1]];
+	if (got && (keep[0] || keep[1])) {
+		const a = selection.range, k = newRange();
+		k.setStart(...keep[0] ? [sel[0], sel[1]] : [a.startContainer, a.startOffset]);
+		k.setEnd(...keep[1] ? [sel[2], sel[3]] : [a.endContainer, a.endOffset]);
+		selection.range = k, selection.forward = fwd;
+	}
 	return true;
 }
 
@@ -9114,19 +9125,38 @@ function oneLine(b) {
 
 // paragraphAt is the paragraph of host boundary point (n, o) is in:
 // {el}, a block of one line, or {box, first, last, br}, a line of block
-// box, its first and last nodes, if any, and the <br> that ends it.
-function paragraphAt(n, o, host) {
-	const b = blockOf(n, host);
-	if (b !== host && oneLine(b)) return { el: b };
+// box, its first and last nodes, if any, and the <br> that ends it; with
+// cells, a table cell is a root that holds its paragraphs, as host does.
+function paragraphAt(n, o, host, cells) {
+	const root = cells ? cellOf(n, host) : host, b = blockOf(n, root);
+	if (b !== root && oneLine(b)) return { el: b, root };
 	const l = lineOf(n, o, b);
-	return { box: b, first: l.first, last: l.last, br: l.br, at: [n, o] };
+	return { box: b, first: l.first, last: l.last, br: l.br, at: [n, o], root };
 }
 
-// paragraphs are the paragraphs of host the selection is in.
-function paragraphs(host) {
+// cellOf is the table cell n is in, in host, or else host: what Chrome's
+// commands that make blocks work in as at the top of a host.
+function cellOf(n, host) {
+	for (let e = n.nodeType === 1 ? n : n.parentNode; e && e !== host; e = e.parentNode) if (e.localName === 'td' || e.localName === 'th') return e;
+	return host;
+}
+
+// byRoot splits paragraphs ps into runs of those of the same root.
+function byRoot(ps) {
+	const out = [];
+	for (const p of ps) {
+		if (out.at(-1)?.[0].root === p.root) out.at(-1).push(p);
+		else out.push([p]);
+	}
+	return out;
+}
+
+// paragraphs are the paragraphs of host the selection is in, with cells
+// those of table cells in theirs.
+function paragraphs(host, cells) {
 	const r = selection.range, out = [];
 	const add = (n, o) => {
-		const p = paragraphAt(n, o, host), q = out.at(-1);
+		const p = paragraphAt(n, o, host, cells), q = out.at(-1);
 		if (q && (p.el ? q.el === p.el : q.box === p.box && q.first === p.first && q.last === p.last)) return;
 		out.push(p);
 	};
@@ -9180,7 +9210,37 @@ const itemOf = (p, host) => closestIn(p.el ?? p.first ?? p.box, 'li', host);
 function formatBlock(host, value) {
 	const tag = String(value).trim().replace(/^<(.*)>$/, '$1').toLowerCase();
 	if (!formatBlockTags.has(tag)) return false;
-	const sel = saveSelection(), ps = paragraphs(host);
+	const sel = saveSelection();
+	for (const ps of byRoot(paragraphs(host, true))) formatIn(ps, tag);
+	restoreSelection(sel);
+	return true;
+}
+
+// isolate splits the ancestors of node n up to stop around it, so that
+// the child of stop it is in holds only it, and is that child.
+function isolate(n, stop) {
+	for (; n.parentNode !== stop; n = n.parentNode) {
+		const a = n.parentNode;
+		if (n.previousSibling) {
+			const b = a.cloneNode(false);
+			while (a.firstChild !== n) b.append(a.firstChild);
+			a.before(b);
+		}
+		if (n.nextSibling) {
+			const c = a.cloneNode(false);
+			while (n.nextSibling) c.append(n.nextSibling);
+			a.after(c);
+		}
+	}
+	return n;
+}
+
+// listed reports whether paragraph p is an item of a list, which a block
+// made of it holds a list of its own around it in, as in Chrome.
+const listed = p => p.el?.localName === 'li' && isList(p.el.parentNode);
+
+// formatIn puts paragraphs ps, of one root, in an element named tag.
+function formatIn(ps, tag) {
 	const el = document.createElement(tag);
 	const p0 = ps[0];
 	if (ps.length === 1 && p0.el) {
@@ -9188,44 +9248,186 @@ function formatBlock(host, value) {
 			el.append(...p0.el.childNodes);
 			p0.el.replaceWith(el);
 		} else {
-			const top = topIn(p0.el, host);
+			const top = listed(p0) ? isolate(p0.el, p0.el.parentNode.parentNode) : topIn(p0.el, p0.root);
 			top.before(el);
 			el.append(top);
 		}
 	} else {
-		if (p0.el) p0.el.before(el);
-		else placeAt(p0, el);
 		ps.forEach((p, i) => {
-			if (i) el.append(document.createElement('br'));
+			const top = listed(p) && isolate(p.el, p.el.parentNode.parentNode);
+			if (!i) {
+				if (top) top.before(el);
+				else if (p.el) p.el.before(el);
+				else placeAt(p, el);
+			}
+			if (top) return el.append(top);
+			if (i && !isBlock(el.lastChild)) el.append(document.createElement('br'));
 			contentOf(p, el);
 			if (p.el) p.el.remove();
 		});
 		if (!el.firstChild) el.append(placeholder());
 	}
-	restoreSelection(sel);
-	return true;
 }
 
 // toggleList puts the paragraphs of the selection in host in items of a
 // list named type, or takes them out of one, or makes the lists they are
-// in of type.
+// in of type. Paragraphs in lists go a paragraph at a time, as Chrome's
+// do, the selection then put back by where it is in the text.
 function toggleList(host, type) {
-	const sel = saveSelection(), caretOnly = collapsed(), ps = paragraphs(host);
-	const items = ps.map(p => itemOf(p, host));
-	if (items.every(li => li?.parentNode.localName === type)) {
-		for (const li of new Set(items)) unlist(li);
-		restoreSelection(sel);
-		return true;
-	}
-	if (items.every(li => isList(li?.parentNode))) {
-		for (const l of new Set(items.map(li => li.parentNode))) {
-			const n = document.createElement(type);
-			n.append(...l.childNodes);
-			l.replaceWith(n);
+	const sel = saveSelection(), caretOnly = collapsed(), ps = paragraphs(host, true);
+	if (ps.every(p => !listChild(paraNode(p), host))) {
+		let first = null;
+		for (const g of byRoot(ps)) {
+			const li = listify(g, type);
+			first ??= li;
 		}
+		if (caretOnly && first) setCaret(...firstPos(first));
+		else restoreSelection(sel);
+		return true;
+	}
+	if (ps.length === 1) {
+		listParagraph(ps[0], host, type, false, sel);
 		restoreSelection(sel);
 		return true;
 	}
+	const force = !ps.every(p => listAround(paraNode(p), host)?.localName === type);
+	const at = textAt(host, sel);
+	for (const n of ps.map(paraNode)) if (n.isConnected) listParagraph(paragraphAt(n, 0, host, true), host, type, force, sel);
+	restoreAt(host, at, sel);
+	return true;
+}
+
+// paraNode is a node paragraph p starts with or is.
+const paraNode = p => p.el ?? p.first ?? p.br ?? p.box;
+
+// listChild is the list item n is in, or the child of a list it is or is
+// in, in host, short of a table cell.
+function listChild(n, host) {
+	for (let c = n; c && c !== host; c = c.parentNode) {
+		if (c.localName === 'li' || isList(c.parentNode)) return c;
+		if (c.localName === 'td' || c.localName === 'th') return null;
+	}
+	return null;
+}
+
+// listAround is the list n is in, in host.
+function listAround(n, host) {
+	for (let e = n.parentNode; e && e !== host; e = e.parentNode) if (isList(e)) return e;
+	return null;
+}
+
+// listParagraph puts paragraph p of host in an item of a list named
+// type, or takes the item it is in out of its list, or with force leaves
+// it in a list of type, and makes a list of the other type that the
+// selection sel holds all of of type. It is the nodes it took out of a
+// list, if it did.
+function listParagraph(p, host, type, force, sel) {
+	const item = listChild(paraNode(p), host);
+	if (!item) return listify([p], type);
+	let list = listAround(item, host);
+	if (!list) {
+		list = document.createElement('ul');
+		item.before(list);
+		list.append(item);
+		mergeLists(list);
+	}
+	const change = list.localName !== type;
+	if (!change && force) return null;
+	if (change && sel && holds(sel, list)) {
+		const n = document.createElement(type);
+		n.append(...list.childNodes);
+		list.replaceWith(n);
+		mergeLists(n);
+		return null;
+	}
+	return toggleItem(topIn(item, list), list, host, change ? type : null, sel);
+}
+
+// holds reports whether saved selection sel has all of node n in it.
+function holds(sel, n) {
+	const [a, ao] = firstPos(n), [z, zo] = lastPos(n);
+	return comparePoints(sel[0], sel[1], a, ao) <= 0 && comparePoints(sel[2], sel[3], z, zo) >= 0;
+}
+
+// mergeLists merges list with a list of its type right before or after
+// it, nothing showing between.
+function mergeLists(list) {
+	const a = listNear(list, 'previousSibling'), b = listNear(list, 'nextSibling');
+	if (a?.localName === list.localName && isEditable(a)) {
+		a.append(...list.childNodes);
+		list.remove();
+		list = a;
+	}
+	if (b?.localName === list.localName && isEditable(b)) {
+		list.append(...b.childNodes);
+		b.remove();
+	}
+}
+
+// listNear is the element beside n, by step, with only text that does
+// not show between.
+function listNear(n, step) {
+	for (let c = n[step]; c; c = c[step]) {
+		if (c.nodeType === 1) return c;
+		if (c.nodeType === 3 && shows(c)) return null;
+	}
+	return null;
+}
+
+// toggleItem takes item, a child of list in host, out of the list, as
+// Chrome does: before the list when first, after it when last, else
+// between its halves, split there; in an item of its own when the list
+// is in a list, and with type in a list named type, which a list of type
+// before it takes. Its content, put before the list after inline content,
+// joins that line, as in Chrome, whose line break goes there. sel, a
+// saved selection, follows text it joins.
+function toggleItem(item, list, host, type, sel) {
+	const wrap = listAround(list, host), prev = item.previousSibling, next = item.nextSibling;
+	if (prev && next) {
+		const rest = list.cloneNode(false);
+		for (let c = next; c;) {
+			const n = c.nextSibling;
+			rest.append(c);
+			c = n;
+		}
+		list.after(rest);
+	}
+	const before = !prev && !!next;
+	const nodes = item.localName === 'li' ? [...item.childNodes] : [item];
+	const put = (...ns) => before ? list.before(...ns) : list.after(...ns);
+	if (type || wrap) {
+		const li = document.createElement('li');
+		li.append(...nodes);
+		if (!li.firstChild) li.append(placeholder());
+		const near = before ? listNear(list, 'previousSibling') : !wrap && listNear(list, 'nextSibling');
+		if (type && near?.localName === type && isEditable(near)) {
+			if (before) near.append(li);
+			else near.prepend(li);
+		} else if (type) {
+			const l = document.createElement(type);
+			l.append(li);
+			put(l);
+		} else put(li);
+	} else put(...nodes);
+	if (item !== nodes[0]) item.remove();
+	if (!list.firstChild) list.remove();
+	if (type || wrap || !nodes.length) return nodes;
+	const first = nodes[0], last = nodes.at(-1);
+	if (!isBlock(last) && !isBr(last) && last.nextSibling) last.after(document.createElement('br'));
+	const lead = first.previousSibling;
+	if (isBlock(first) || !lead || isBlock(lead) || isBr(lead) || !shows(lead)) return nodes;
+	if (!before) first.before(document.createElement('br'));
+	else if (lead.nodeType === 3 && first.nodeType === 3) {
+		if (sel) for (const k of [0, 2]) if (sel[k] === first) sel[k] = lead, sel[k + 1] += lead.data.length;
+		lead.appendData(first.data);
+		first.remove();
+	}
+	return nodes;
+}
+
+// listify puts paragraphs ps, of one root, in items of a new list named
+// type, which a list of type beside it takes, and is the first item.
+function listify(ps, type) {
 	const list = document.createElement(type);
 	const p0 = ps[0], inFirst = p0.el && ps.length > 1;
 	if (p0.el) {
@@ -9246,28 +9448,89 @@ function toggleList(host, type) {
 			a.remove();
 		}
 	}
-	if (caretOnly) setCaret(...firstPos(lis[0]));
-	else restoreSelection(sel);
-	return true;
+	return lis[0];
 }
 
-// unlist takes list item li out of its list, as lines after it, the
-// items after it in a list of their own.
-function unlist(li) {
-	const list = li.parentNode;
-	if (li.nextSibling) {
-		const rest = list.cloneNode(false);
-		while (li.nextSibling) rest.append(li.nextSibling);
-		list.after(rest);
+// textRuns are the text nodes and <br>s of host, each with the index of
+// the character it starts at as Chrome's text iterator counts them, a
+// newline for a <br> and one between blocks, and the count of them all.
+function textRuns(host) {
+	const runs = [];
+	let len = 0, nl = true;
+	const block = () => {
+		if (!nl) len++, nl = true;
+	};
+	const walk = n => {
+		for (let c = n.firstChild; c; c = c.nextSibling) {
+			if (c.nodeType === 3) {
+				if (!c.data || !shows(c)) continue;
+				runs.push([c, len]);
+				len += c.data.length;
+				nl = c.data.endsWith('\n');
+			} else if (isBr(c)) {
+				runs.push([c, len]);
+				len++, nl = true;
+			} else if (c.nodeType === 1 && !hidden(c)) {
+				const b = isBlock(c);
+				if (b) block();
+				walk(c);
+				if (b) block();
+			}
+		}
+	};
+	walk(host);
+	return { runs, len };
+}
+
+// textAt is where the ends of saved selection sel are in host's text.
+function textAt(host, sel) {
+	if (!sel) return null;
+	const { runs, len } = textRuns(host);
+	const at = (n, o) => {
+		if (n.nodeType === 3) {
+			const r = runs.find(r => r[0] === n);
+			if (r) return r[1] + o;
+		}
+		const r = runs.find(r => comparePoints(r[0], 0, n, o) >= 0);
+		return r ? r[1] : len;
+	};
+	return [at(sel[0], sel[1]), at(sel[2], sel[3])];
+}
+
+// restoreAt selects in host from text index at[0] to at[1], as Chrome
+// puts back the selection of a command that moved what it was in; past
+// the end of the text it leaves a caret where saved selection sel ended.
+// Right after a <br>, it is at the start of the block the text after is
+// in, if that block starts after the <br>, as Chrome's is.
+function restoreAt(host, at, sel) {
+	if (!at) return;
+	const { runs, len } = textRuns(host);
+	const pos = i => {
+		if (i > len) return null;
+		for (let k = 0; k < runs.length; k++) {
+			const [c, s] = runs[k];
+			if (c.nodeType === 3) {
+				if (i >= s && i <= s + c.data.length) return [c, i - s];
+			} else if (i === s) return [c.parentNode, indexOf(c)];
+			else if (i === s + 1) {
+				const t = runs[k + 1]?.[0];
+				if (!t) return [c.parentNode, indexOf(c) + 1];
+				if (t.nodeType !== 3) return [t.parentNode, indexOf(t)];
+				const b = blockOf(t, host);
+				return b !== host && !b.contains(c) ? [b, 0] : [t, 0];
+			}
+		}
+		return lastPos(host);
+	};
+	const a = pos(at[0]), z = pos(at[1]);
+	if (!a || !z) {
+		if (sel?.[2].isConnected) setCaret(sel[2], Math.min(sel[3], nodeLength(sel[2])));
+		return;
 	}
-	const nodes = [...li.childNodes];
-	li.remove();
-	list.after(...nodes);
-	const last = nodes.at(-1);
-	if (last && !isBlock(last) && !isBr(last) && last.nextSibling) last.after(document.createElement('br'));
-	const first = nodes[0], before = list.firstChild ? list : list.previousSibling;
-	if (first && !isBlock(first) && before && !isBlock(before) && !isBr(before) && shows(before)) first.before(document.createElement('br'));
-	if (!list.firstChild) list.remove();
+	const r = newRange();
+	r.setStart(...a);
+	r.setEnd(...z);
+	selection.range = r, selection.forward = true;
 }
 
 const indentStyle = 'margin: 0 0 0 40px; border: none; padding: 0px;';
@@ -9275,7 +9538,7 @@ const indentStyle = 'margin: 0 0 0 40px; border: none; padding: 0px;';
 // indent puts the paragraphs of the selection in host in a blockquote,
 // or its list items in a list of their own in their list.
 function indent(host) {
-	const sel = saveSelection(), ps = paragraphs(host);
+	const sel = saveSelection(), ps = paragraphs(host, true);
 	const items = ps.map(p => itemOf(p, host));
 	if (items[0]) {
 		for (const li of new Set(items.filter(Boolean))) {
@@ -9319,28 +9582,25 @@ function indent(host) {
 }
 
 // outdent takes the paragraphs of the selection in host out of the
-// blockquote they are in, and their list items out of their list.
+// blockquote or list they are nearest in, a list as turning it off does,
+// a paragraph at a time. As Chrome's, it stops when taking one out of a
+// list takes the paragraph after the selection with it, and puts the
+// selection back by where it is in the text.
 function outdent(host) {
-	const sel = saveSelection(), ps = paragraphs(host);
-	for (const p of ps) {
-		const li = itemOf(p, host);
-		if (li) {
-			const list = li.parentNode;
-			if (!isList(list.parentNode) && list.parentNode.localName !== 'li') {
-				unlist(li);
-				continue;
-			}
-			if (li.nextSibling) {
-				const rest = list.cloneNode(false);
-				while (li.nextSibling) rest.append(li.nextSibling);
-				list.after(rest);
-			}
-			(list.parentNode.localName === 'li' ? list.parentNode : list).after(li);
-			if (!list.firstChild) list.remove();
+	const sel = saveSelection(), ps = paragraphs(host, true), at = ps.length > 1 ? textAt(host, sel) : null;
+	const beyond = pastParagraph(ps.at(-1), host);
+	for (const n of ps.map(paraNode)) {
+		if (!n.isConnected) continue;
+		const p = paragraphAt(n, 0, host, true);
+		let box = paraNode(p);
+		while (box && box !== host && !isList(box) && box.localName !== 'blockquote') box = box.parentNode;
+		if (!box || box === host) continue;
+		if (isList(box)) {
+			const moved = listParagraph(p, host, box.localName, false, sel);
+			if (beyond && moved?.some(m => m.contains(beyond))) break;
 			continue;
 		}
-		const bq = closestIn(p.el ?? p.first ?? p.box, 'blockquote', host);
-		if (!bq) continue;
+		const bq = box;
 		if (bq === p.el) {
 			unwrap(bq);
 			continue;
@@ -9368,8 +9628,16 @@ function outdent(host) {
 			bq.after(...nodes);
 		}
 	}
-	restoreSelection(sel);
+	if (at) restoreAt(host, at, sel);
+	else restoreSelection(sel);
 	return true;
+}
+
+// pastParagraph is the first text, <br> or atom after paragraph p of
+// host.
+function pastParagraph(p, host) {
+	for (let c = nextNode(p.el ?? p.br ?? p.last ?? p.box, host, true); c; c = nextNode(c, host)) if (c.nodeType === 3 && shows(c) || isBr(c) || c.nodeType === 1 && isAtom(c)) return c;
+	return null;
 }
 
 // justify aligns the paragraphs of the selection in host as align, a

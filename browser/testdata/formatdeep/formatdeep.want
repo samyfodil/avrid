@@ -1,0 +1,82 @@
+table bold across cells: true -> <table><tbody><tr><td>"a"<b>"b"</b></td><td><b>"c"</b>"d"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/1/0:0 0/0/0/1/0/0:1 | formatBold
+table bold across rows: true -> <table><tbody><tr><td>"ab"</td><td>"c"<b>"d"</b></td></tr><tr><td><b>"e"</b>"f"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/1/1/0:0 0/0/1/0/0/0:1 | formatBold
+table bold all: true -> <table><tbody><tr><td><b>"ab"</b></td><td><b>"cd"</b></td></tr><tr><td><b>"ef"</b></td><td><b>"gh"</b></td></tr></tbody></table> | :0 :1 | formatBold
+table bold off: true -> <table><tbody><tr><td>"ab"</td><td>"cd"</td></tr></tbody></table> | 0/0/0/0/0:0 0/0/0/1/0:2 | formatBold
+table italic in cell: true -> <table><tbody><tr><td><i>"ab"</i></td><td>"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0:0 0/0/0/0/0/0:2 | formatItalic
+table forecolor across: true -> <table><tbody><tr><td>"a"<font color="#ff0000">"b"</font></td><td><font color="#ff0000">"cd"</font></td></tr><tr><td><font color="#ff0000">"ef"</font></td><td><font color="#ff0000">"g"</font>"h"</td></tr></tbody></table> | 0/0/0/0/1/0:0 0/0/1/1/0/0:1 | ""
+table fontsize across: true -> <table><tbody><tr><td><font size="5">"ab"</font></td><td><font size="5">"cd"</font></td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0:0 0/0/0/1/0/0:2 | ""
+table removeformat: true -> <table><tbody><tr><td><b>"a"</b>"b"</td><td>"c"<i>"d"</i></td></tr></tbody></table> | 0/0/0/0/1:0 0/0/0/1/0:1 | formatRemove
+table link across: true -> <table><tbody><tr><td>"a"<a href="http://x.test/">"b"</a></td><td><a href="http://x.test/">"c"</a>"d"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/1/0:0 0/0/0/1/0/0:1 | insertLink "http://x.test/"
+table formatblock cell: true -> <table><tbody><tr><td><h1>"ab"</h1></td><td>"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0:1 0/0/0/0/0/0:1 | ""
+table formatblock across: true -> <table><tbody><tr><td><h1>"ab"</h1></td><td><h1>"cd"</h1></td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0:1 0/0/0/1/0/0:1 | ""
+table formatblock rows: true -> <table><tbody><tr><td><pre>"ab"</pre></td><td><pre>"cd"</pre></td></tr><tr><td><pre>"ef"</pre></td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0:1 0/0/1/0/0/0:1 | ""
+table ol cell: true -> <table><tbody><tr><td><ol><li>"ab"</li></ol></td><td>"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0/0:0 0/0/0/0/0/0/0:0 | insertOrderedList
+table ul across: true -> <table><tbody><tr><td><ul><li>"ab"</li></ul></td><td><ul><li>"cd"</li></ul></td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0/0:1 0/0/0/1/0/0/0:1 | insertUnorderedList
+table indent cell: true -> <table><tbody><tr><td><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">"ab"</blockquote></td><td>"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0/0:1 0/0/0/0/0/0:1 | formatIndent
+table indent across: true -> <table><tbody><tr><td><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">"ab"</blockquote></td><td><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">"cd"</blockquote></td></tr><tr><td><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">"ef"</blockquote></td><td><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">"gh"</blockquote></td></tr></tbody></table> | 0/0/0/0/0/0:1 0/0/1/1/0/0:1 | formatIndent
+table outdent cell: true -> <table><tbody><tr><td>"ab"</td><td>"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0:1 0/0/0/0/0:1 | formatOutdent
+table center cell: true -> <table><tbody><tr><td style="text-align: center;">"ab"</td><td>"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0:1 0/0/0/0/0:1 | formatJustifyCenter
+table center across: true -> <table><tbody><tr><td style="text-align: center;">"ab"</td><td style="text-align: center;">"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0/0:1 0/0/0/1/0:1 | formatJustifyCenter
+table hr cell: true -> <table><tbody><tr><td>"a"<hr>"b"</td><td>"cd"</td></tr><tr><td>"ef"</td><td>"gh"</td></tr></tbody></table> | 0/0/0/0:2 0/0/0/0:2 | ""
+table query across: "bold=false~ italic=false underline=false strikethrough=false subscript=false superscript=false foreColor=\"rgb(0, 0, 0)\" backColor=\"rgba(0, 0, 0, 0)\" fontName=\"\\\"Times New Roman\\\"\" fontSize=\"3\" formatBlock=\"\"" -> <table><tbody><tr><td><b>"ab"</b></td><td>"cd"</td></tr></tbody></table> | 0/0/0/0/0/0:0 0/0/0/1/0:2 | 
+nested indent inner: true -> <ul><li>"a"<ul><li>"b"</li><ul><li>"c"</li></ul></ul></li><li>"d"</li></ul> | 0/0/1/1/0/0:1 0/0/1/1/0/0:1 | formatIndent
+nested indent first inner: true -> <ul><li>"a"<ul><ul><li>"b"</li></ul><li>"c"</li></ul></li><li>"d"</li></ul> | 0/0/1/0/0/0:1 0/0/1/0/0/0:1 | formatIndent
+nested indent outer second: true -> <ul><li>"a"<ul><li>"b"</li><li>"c"</li></ul></li><ul><li>"d"</li></ul></ul> | 0/1/0/0:1 0/1/0/0:1 | formatIndent
+nested outdent inner first: true -> <ul><li>"a"<li>"b"</li><ul><li>"c"</li></ul></li><li>"d"</li></ul> | 0/0/1/0:1 0/0/1/0:1 | formatOutdent
+nested outdent inner last: true -> <ul><li>"a"<ul><li>"b"</li></ul><li>"c"</li></li><li>"d"</li></ul> | 0/0/2/0:1 0/0/2/0:1 | formatOutdent
+nested outdent all: true -> "ab"<br>"c"<br>"d" | 4:1 4:1 | formatOutdent
+nested ul off inner: true -> <ul><li>"a"<li>"b"</li><ul><li>"c"</li></ul></li><li>"d"</li></ul> | 0/0/1/0:1 0/0/1/0:1 | insertUnorderedList
+nested ol inner: true -> <ul><li>"a"<ol><li>"b"</li></ol><ul><li>"c"</li></ul></li><li>"d"</li></ul> | 0/0/1/0/0:1 0/0/1/0/0:1 | insertOrderedList
+nested ol across levels: true -> <ol><li>"a"<ol><li>"b"</li></ol><ul><li>"c"</li></ul></li></ol><ul><li>"d"</li></ul> | 0/0/0:0 0/0/1/0/0:1 | insertOrderedList
+nested ul off all: true -> "ab"<br>"c"<br>"d" | 4:1 4:1 | insertUnorderedList
+nested bold across levels: true -> <ul><li><b>"a"</b><ul><li><b>"b"</b></li><li><b>"c"</b></li></ul></li><li>"d"</li></ul> | 0/0/0/0:0 0/0/1/1/0/0:1 | formatBold
+nested formatblock inner: true -> <ul><li>"a"<h2><ul><li>"b"</li></ul></h2><ul><li>"c"</li></ul></li><li>"d"</li></ul> | 0/0/1/0/0/0:1 0/0/1/0/0/0:1 | ""
+nested center inner: true -> <ul><li>"a"<ul><li style="text-align: center;">"b"</li><li>"c"</li></ul></li><li>"d"</li></ul> | 0/0/1/0/0:1 0/0/1/0/0:1 | formatJustifyCenter
+nested query inner: [true,false] -> <ul><li>"a"<ul><li>"b"</li><li>"c"</li></ul></li><li>"d"</li></ul> | 0/0/1/0/0:1 0/0/1/0/0:1 | 
+three outdent deepest: true -> <ol><li>"a"<ol><li>"b"<li>"c"</li></li></ol></li></ol> | 0/0/1/0/1/0:1 0/0/1/0/1/0:1 | formatOutdent
+three indent deepest: true -> <ol><li>"a"<ol><li>"b"<ol><ol><li>"c"</li></ol></ol></li></ol></li></ol> | 0/0/1/0/1/0/0/0:1 0/0/1/0/1/0/0/0:1 | formatIndent
+three ul deepest: true -> <ol><li>"a"<ol><li>"b"<ul><li>"c"</li></ul></li></ol></li></ol> | 0/0/1/0/1/0/0:1 0/0/1/0/1/0/0:1 | insertUnorderedList
+three ol off deepest: true -> <ol><li>"a"<ol><li>"b"<li>"c"</li></li></ol></li></ol> | 0/0/1/0/1/0:1 0/0/1/0/1/0:1 | insertOrderedList
+three outdent middle: true -> <ol><li>"a"<li>"b"<ol><li>"c"</li></ol></li></li></ol> | 0/0/1/0:1 0/0/1/0:1 | formatOutdent
+list in cell indent: true -> <table><tbody><tr><td><ul><li>"a"</li><ul><li>"b"</li></ul></ul></td></tr></tbody></table> | 0/0/0/0/0/1/0/0:1 0/0/0/0/0/1/0/0:1 | formatIndent
+list in cell outdent: true -> <table><tbody><tr><td><ul><li>"a"</li></ul>"b"</td></tr></tbody></table> | 0/0/0/0/1:1 0/0/0/0/1:1 | formatOutdent
+list in cell ul off: true -> <table><tbody><tr><td><ul><li>"a"</li></ul>"b"</td></tr></tbody></table> | 0/0/0/0/1:1 0/0/0/0/1:1 | insertUnorderedList
+list in cell ol: true -> <table><tbody><tr><td><ol><li>"a"</li><li>"b"</li></ol></td></tr></tbody></table> | 0/0/0/0/0/0/0:0 0/0/0/0/0/1/0:1 | insertOrderedList
+table in item bold: true -> <ul><li><b>"a"</b><table><tbody><tr><td><b>"x"</b></td></tr></tbody></table></li></ul> | 0/0/0/0:0 0/0/1/0/0/0/0/0:1 | formatBold
+table in item outdent: true -> <ul><li>"a"<table><tbody><tr><td><ul><li>"x"</li></ul></td></tr></tbody></table></li></ul> | 0/0/1/0/0/0/0/0/0:1 0/0/1/0/0/0/0/0/0:1 | formatOutdent
+table in item ul off: true -> "a"<table><tbody><tr><td>"x"</td></tr></tbody></table> | 0:1 0:1 | insertUnorderedList
+ul off after text: true -> "cd"<br>"ab" | 2:1 2:1 | insertUnorderedList
+ul off first after text: true -> "cdab"<br><ul><li>"ef"</li></ul> | 0:3 0:3 | insertUnorderedList
+ul off before text: true -> "ab"<br>"cd" | 0:1 0:1 | insertUnorderedList
+ul off item with list: true -> "a"<ul><li>"b"</li></ul> | 0:1 0:1 | insertUnorderedList
+nested ul off outer first: true -> "a"<ul><li>"b"</li><li>"c"</li></ul><ul><li>"d"</li></ul> | 0:1 0:1 | insertUnorderedList
+nested ul off outer last: true -> <ul><li>"a"<ul><li>"b"</li><li>"c"</li></ul></li></ul>"d" | 1:1 1:1 | insertUnorderedList
+nested ul off two levels: true -> "ab"<br><ul><li>"c"</li></ul><ul><li>"d"</li></ul> | 0:0 2/0:0 | insertUnorderedList
+nested ul off inner both: true -> <ul><li>"a"<li>"b"</li><li>"c"</li></li><li>"d"</li></ul> | 0/0/1/0:0 0/0/2/0:1 | insertUnorderedList
+nested ul off inner to outer: true -> <ul><li>"a"<li>"b"</li><li>"c"</li></li></ul>"d" | 0/0/1/0:0 1:1 | insertUnorderedList
+nested ul off last two: true -> <ul><li>"a"<ul><li>"b"</li></ul><li>"c"</li></li></ul>"d" | 0/0/2/0:0 1:1 | insertUnorderedList
+nested ol all: true -> <ol><li>"a"<ol><li>"b"</li><li>"c"</li></ol></li><li>"d"</li></ol> | 0/0/0:0 0/1/0:1 | insertOrderedList
+nested ol inner both: true -> <ul><li>"a"<ol><li>"b"</li><li>"c"</li></ol></li><li>"d"</li></ul> | 0/0/1/0/0:0 0/0/1/1/0:1 | insertOrderedList
+nested ol inner last: true -> <ul><li>"a"<ul><li>"b"</li></ul><ol><li>"c"</li></ol></li><li>"d"</li></ul> | 0/0/2/0/0:1 0/0/2/0/0:1 | insertOrderedList
+nested ol outer last: true -> <ul><li>"a"<ul><li>"b"</li><li>"c"</li></ul></li></ul><ol><li>"d"</li></ol> | 1/0/0:1 1/0/0:1 | insertOrderedList
+nested ol outer first: true -> <ol><li>"a"<ul><li>"b"</li><li>"c"</li></ul></li></ol><ul><li>"d"</li></ul> | 0/0/0:1 0/0/0:1 | insertOrderedList
+ol after ol: true -> <ol><li>"a"</li></ol><ol><li>"b"</li></ol> | 1/0/0:1 1/0/0:1 | insertOrderedList
+ol before ul item: true -> <ol><li>"a"</li><li>"b"</li></ol><ul><li>"c"</li></ul> | 0/1/0:1 0/1/0:1 | insertOrderedList
+ul off after div: true -> <div>"x"</div>"a" | 1:1 1:1 | insertUnorderedList
+nested outdent inner both: true -> <ul><li>"a"<li>"b"</li><li>"c"</li></li><li>"d"</li></ul> | 0/0/1/0:0 0/0/2/0:1 | formatOutdent
+nested outdent two levels: true -> "a"<ul><li>"b"</li><li>"c"</li></ul><ul><li>"d"</li></ul> | 0:0 1/0/0:1 | formatOutdent
+nested outdent outer first: true -> "a"<ul><li>"b"</li><li>"c"</li></ul><ul><li>"d"</li></ul> | 0:1 0:1 | formatOutdent
+outdent quote in item: true -> <ul><li>"a"</li></ul> | 0/0/0:1 0/0/0:1 | formatOutdent
+outdent list in quote: true -> <blockquote>"a"</blockquote> | 0/0:1 0/0:1 | formatOutdent
+nested ul off middle: true -> <ul><li>"a"<ul><li>"b"</li></ul><li>"c"</li><ul><li>"e"</li></ul></li></ul> | 0/0/2/0:1 0/0/2/0:1 | insertUnorderedList
+nested ol middle: true -> <ul><li>"a"<ul><li>"b"</li></ul><ol><li>"c"</li></ol><ul><li>"e"</li></ul></li></ul> | 0/0/2/0/0:1 0/0/2/0/0:1 | insertOrderedList
+ul off two lines: true -> "a"<br>"b" | 2:1 2:1 | insertUnorderedList
+nested ul off two lines: true -> <ul><li>"a"<li>"b"<br>"c"</li></li></ul> | 0/0/1/2:1 0/0/1/2:1 | insertUnorderedList
+ul off orphan item: true -> "a" | 0:1 0:1 | insertUnorderedList
+formatblock middle item: true -> <ul><li>"a"</li></ul><h1><ul><li>"b"</li></ul></h1><ul><li>"c"</li></ul> | 1/0/0/0:1 1/0/0/0:1 | ""
+formatblock last item: true -> <ol><li>"a"</li></ol><p><ol><li>"b"</li></ol></p> | 1/0/0/0:1 1/0/0/0:1 | ""
+formatblock outer item: true -> <ul><li>"a"<ul><li>"b"</li><li>"c"</li></ul></li></ul><h3><ul><li>"d"</li></ul></h3> | 1/0/0/0:1 1/0/0/0:1 | ""
+formatblock items: true -> <h1><ul><li>"a"</li></ul><ul><li>"b"</li></ul></h1><ul><li>"c"</li></ul> | 0/0/0/0:0 0/1/0/0:1 | ""
+ul off two levels into p: true -> "ab"<br><ul><li><p>"c"</p></li></ul> | 0:0 2/0/0:0 | insertUnorderedList
+ul off two levels into b: true -> "ab"<br><ul><li><b>"c"</b></li></ul> | 0:0 2/0:0 | insertUnorderedList
+ul off two levels before div: true -> "a"<br>"b"<br><div>"c"</div> | 0:0 2:1 | insertUnorderedList
