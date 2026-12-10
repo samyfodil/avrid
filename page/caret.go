@@ -556,6 +556,9 @@ func (p *Page) place(n dom.Ref, off int32) (Node, int, bool) {
 // index of a child in it, whether the caret is on the line before a wrap
 // there, and the caret's x before the move.
 func (p *Page) LineMove(n Node, off int, upstream bool, dir int, x float64) (Node, int, bool, float64, bool) {
+	if m, ok := n.viewed(); ok {
+		return p.lineMoveIn(m, off, upstream, dir, x)
+	}
 	if n.IsZero() || !p.layoutNow() {
 		return Node{}, 0, false, 0, false
 	}
@@ -614,6 +617,13 @@ func (p *Page) LineMove(n Node, off int, upstream bool, dir int, x float64) (Nod
 	}
 	rn, ro, ok := p.caretOnLine(ws, items, lines[k+dir], x, true)
 	return rn, ro, ok && p.wrapsAt(ws, lines, k+dir, rn.ref(), ro), x, ok
+}
+
+// lineMoveIn is LineMove for m, a node homed in the view of the document
+// of an about:blank frame that holds it, by the view's lines.
+func (p *Page) lineMoveIn(m Node, off int, upstream bool, dir int, x float64) (to Node, at int, up bool, from float64, ok bool) {
+	m.p.in(func() { to, at, up, from, ok = m.p.LineMove(m, off, upstream, dir, x) })
+	return p.node(to.ref()).orZero(), at, up, from, ok
 }
 
 // caretWord is the index of the word in ws the caret at byte b of node n

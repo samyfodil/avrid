@@ -360,6 +360,16 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		put(name, f)
 	}
 	handle := func(n page.Node) wjs.Value { return r.val(r.give(n)) }
+	// num is argument i, a number the prelude passes, and node the node
+	// whose handle it is.
+	num := func(c wjs.FunctionCall, i int) float64 {
+		f, err := c.Argument(i).ToNumber()
+		if err != nil {
+			panic(err)
+		}
+		return f
+	}
+	node := func(c wjs.FunctionCall, i int) page.Node { return r.page.NodeOf(uint32(num(c, i))) }
 	point := func(c wjs.FunctionCall) (x, y float64, err error) {
 		if x, err = c.Argument(0).ToNumber(); err == nil {
 			y, err = c.Argument(1).ToNumber()
@@ -443,8 +453,10 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		}
 		return r.vm.NewArray(handle(n), r.val(off))
 	})
-	set("lineMove", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
-	set("paintSelection", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
+	set("paintSelection", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.page.PaintSelectionIn(b.doc, node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)), node(c, 4), int(num(c, 5)), c.Argument(6).ToBoolean(), node(c, 7))
+		return wjs.Value{}, nil
+	})
 	set("cssColor", func(c wjs.FunctionCall) (wjs.Value, error) {
 		col, current, ok := r.page.CanvasColor(c.Argument(0).String())
 		switch {

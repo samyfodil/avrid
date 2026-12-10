@@ -162,3 +162,21 @@ func TestCollectRandom(t *testing.T) {
 		t.Fatalf("collected %d nodes, not %d", pages[1].doc.Nodes, pages[0].doc.Nodes)
 	}
 }
+
+// TestCollectForwardsSelection checks that the selection the page paints
+// follows its nodes where a collection copies them.
+func TestCollectForwardsSelection(t *testing.T) {
+	p := openLive(t, `<body><div id=junk>`+strings.Repeat("<i>x</i>", 200)+`</div><div contenteditable id=e>one <b>two</b> three</div></body>`)
+	last := p.ElementByID("e").LastChild()
+	p.PaintSelection(last, 2, last, 2, last, 2, false, Node{})
+	p.ElementByID("junk").Remove()
+	runtime.GC()
+	before := last.ref()
+	p.Collect()
+	if last.ref() == before {
+		t.Fatal("Collect left the text where it was")
+	}
+	if s := p.docSel; s.start != last.ref() || s.end != last.ref() || s.caret != last.ref() {
+		t.Fatalf("selection at %d %d %d after Collect, want the text at %d", s.start, s.end, s.caret, last.ref())
+	}
+}

@@ -493,6 +493,68 @@ func TestBlankFrameLoadChrome(t *testing.T) {
 	}
 }
 
+// TestBlankFrameSelectionChrome paints the caret and a selected word in an
+// editing host in the document of an about:blank frame, the caret in the
+// frame in design mode, and the caret moved down a line by ArrowDown,
+// pixel for pixel against Chrome 143.
+func TestBlankFrameSelectionChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/blanksel/sel.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 330, Height: 150})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"caret", "range", "design", "down", "pagedesign"} {
+		if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Evaluate(ctx, "n => sel(n)", name); err != nil {
+			t.Fatal(err)
+		}
+		if name == "down" {
+			if err := p.Keyboard().Press(ctx, "ArrowDown"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := p.Screenshot(ctx, ScreenshotOptions{Caret: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile("testdata/blanksel/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := png.Decode(bytes.NewReader(got))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := png.Decode(bytes.NewReader(want))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := differ(rgba(g), rgba(w)); d != "" {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
+}
+
 // TestBlankFrameGeometryChrome measures, hit tests and clicks what is in
 // the document of an about:blank frame against Chrome 143: boxes are in
 // the frame's viewport, which the page's scroll does not move, the frame

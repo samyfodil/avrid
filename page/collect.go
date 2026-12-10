@@ -85,6 +85,7 @@ func (p *Page) Collect() {
 	clear(p.sels[len(sels):])
 	p.sels = sels
 	p.unchanged.n = fwd(p.unchanged.n)
+	p.docSel, p.treeDocSel = p.docSel.forward(fwd), p.treeDocSel.forward(fwd)
 	if len(p.adopted) > 0 {
 		adopted := make(map[dom.Ref][]uint32, len(p.adopted))
 		for r, ids := range p.adopted {

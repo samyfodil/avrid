@@ -888,7 +888,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 			res.Frame = uint8(opt.Frame)
 		}
 		res.Sel = sel
-		if p.live {
+		if p.live || p.view {
 			res.DocSel = p.docSelection()
 		}
 		res.Scrolled, res.Bar = p.live && opt.Scrolled, p.vbar.on

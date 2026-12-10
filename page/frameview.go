@@ -73,7 +73,7 @@ func (p *Page) frameDocShown(el dom.Ref) bool {
 // viewOf lays out document doc, which iframe el shows, as a view at the
 // size of el's content box; nil if that fails.
 func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
-	v := &Page{mem: p.mem, fc: p.fc, doc: p.doc, view: true, root: doc, mode: p.frameDocMode(doc)}
+	v := &Page{mem: p.mem, fc: p.fc, doc: p.doc, view: true, root: doc, mode: p.frameDocMode(doc), docSel: p.frameDocs[doc].sel, designDocs: p.designDocs, focusFrame: p.focusFrame}
 	for _, a := range v.viewArenas() {
 		a.Init(p.mem)
 	}

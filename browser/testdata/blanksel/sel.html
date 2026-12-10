@@ -1,0 +1,34 @@
+<!doctype html>
+<style>body { margin: 0; background: #fff; font: 16px sans-serif } iframe { display: block; border: 0; width: 300px; height: 90px; margin: 8px; background: #eef }</style>
+<iframe id=f></iframe>
+<p id=pp style="margin: 8px">Page</p>
+<script>
+const f = document.getElementById('f');
+const d = f.contentDocument;
+d.body.style.cssText = 'margin: 6px; font: 20px sans-serif';
+d.body.innerHTML = '<div id=e contenteditable style="outline: none">Edit here<br>and there</div>';
+const e = d.getElementById('e');
+function sel(name) {
+	switch (name) {
+	case 'caret':
+	case 'down':
+		e.focus();
+		d.getSelection().collapse(e.firstChild, 4);
+		break;
+	case 'range':
+		e.focus();
+		d.getSelection().setBaseAndExtent(e.firstChild, 5, e.firstChild, 9);
+		break;
+	case 'pagedesign':
+		document.designMode = 'on';
+		window.focus();
+		getSelection().collapse(document.getElementById('pp').firstChild, 2);
+		break;
+	case 'design':
+		d.designMode = 'on';
+		f.contentWindow.focus();
+		d.getSelection().collapse(e.lastChild, 3);
+		break;
+	}
+}
+</script>

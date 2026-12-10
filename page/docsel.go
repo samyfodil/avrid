@@ -17,6 +17,16 @@ type docSel struct {
 	upstream                bool
 }
 
+// forward is s with its nodes where a collection copied them, or no
+// selection if it left a boundary point's.
+func (s docSel) forward(fwd func(dom.Ref) dom.Ref) docSel {
+	s.start, s.end, s.caret, s.last = fwd(s.start), fwd(s.end), fwd(s.caret), fwd(s.last)
+	if s.start == 0 || s.end == 0 {
+		return docSel{}
+	}
+	return s
+}
+
 // shows reports whether layout draws something of selection s.
 func (s docSel) shows() bool {
 	return s.start != 0 && (s.start != s.end || s.so != s.eo) || s.caret != 0
@@ -30,17 +40,51 @@ func (s docSel) shows() bool {
 // <br> or atom that it has, past which no line's end is selected. The
 // page is drawn again when what it shows of it changes.
 func (p *Page) PaintSelection(start Node, so int, end Node, eo int, caret Node, caretAt int, upstream bool, last Node) {
-	s := docSel{start: start.ref(), so: so, end: end.ref(), eo: eo, caret: caret.ref(), caretAt: caretAt, upstream: upstream, last: last.ref()}
-	if s.start == 0 {
-		s = docSel{}
-	}
-	if s == p.docSel {
+	p.noteSelection(&p.docSel, newDocSel(start, so, end, eo, caret, caretAt, upstream, last))
+}
+
+// PaintSelectionIn is PaintSelection for the selection of doc, the
+// document of an about:blank frame of the page, which its view paints.
+func (p *Page) PaintSelectionIn(doc, start Node, so int, end Node, eo int, caret Node, caretAt int, upstream bool, last Node) {
+	fd, ok := p.frameDocs[doc.ref()]
+	if !ok || doc.p != p {
 		return
 	}
-	if s.shows() || p.docSel.shows() {
+	p.noteSelection(&fd.sel, newDocSel(start, so, end, eo, caret, caretAt, upstream, last))
+	p.frameDocs[doc.ref()] = fd
+}
+
+func newDocSel(start Node, so int, end Node, eo int, caret Node, caretAt int, upstream bool, last Node) docSel {
+	if start.ref() == 0 {
+		return docSel{}
+	}
+	return docSel{start: start.ref(), so: so, end: end.ref(), eo: eo, caret: caret.ref(), caretAt: caretAt, upstream: upstream, last: last.ref()}
+}
+
+// noteSelection sets *at, a selection to paint, to s, the page to be
+// drawn again if what it shows of it changes.
+func (p *Page) noteSelection(at *docSel, s docSel) {
+	if s == *at {
+		return
+	}
+	if s.shows() || at.shows() {
 		p.changed()
 	}
-	p.docSel = s
+	*at = s
+}
+
+// caretHolder is the element the caret is drawn in the editing host of,
+// where the keys go: the focused element, or the body of the document
+// whose window has focus, in design mode; for a view, of its own
+// document alone.
+func (p *Page) caretHolder() Node {
+	if f := p.Focused(); !f.IsZero() || !p.view {
+		return p.keyTarget()
+	}
+	if p.focusFrame == p.root {
+		return p.bodyOf(p.root)
+	}
+	return Node{}
 }
 
 // docSelection is what layout paints of the document's selection: the
@@ -95,7 +139,7 @@ func (p *Page) selected() *layout.DocSelection {
 	}
 	if s.start == s.end && s.so == s.eo {
 		c := p.node(s.caret)
-		if !p.alive(s.caret) || d.Blurred || c.EditingHost().IsZero() || c.EditingHost() != p.Focused() {
+		if !p.alive(s.caret) || d.Blurred || c.EditingHost().IsZero() || c.EditingHost() != p.caretHolder() {
 			return nil
 		}
 		ds := &layout.DocSelection{Caret: s.caret, Upstream: s.upstream}

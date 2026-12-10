@@ -9,10 +9,13 @@ import (
 	"github.com/samyfodil/avrid/style"
 )
 
-// The colors Chrome paints a text field's selection in: its background
-// and the text in it.
+// The colors Chrome paints a selection in: its background and the text
+// in it. The background is the highlight color, #3367d1, as Blink blends
+// it with white: rgba(0, 65, 197, 0.8), the least transparent color of
+// those it tries that looks like it over white, which shows what is under
+// it through.
 const (
-	selBackground = 0xffd16733
+	selBackground = 0xccc54100
 	selText       = 0xffffffff
 )
 

@@ -7,11 +7,12 @@ import (
 )
 
 // frameDoc is what the page keeps of the document of a frame's window:
-// the event target of its window, the iframe that shows it, and whether
-// it is in no-quirks mode.
+// the event target of its window, the iframe that shows it, whether it
+// is in no-quirks mode, and its selection, which its view paints.
 type frameDoc struct {
 	window, el dom.Ref
 	standard   bool
+	sel        docSel
 }
 
 // NewFrameDocument makes the document of the window of iframe el that
@@ -137,6 +138,7 @@ func (p *Page) forwardFrames(fwd func(dom.Ref) dom.Ref) {
 	m := make(map[dom.Ref]frameDoc, len(p.frameDocs))
 	for d, f := range p.frameDocs {
 		if d, f.window, f.el = fwd(d), fwd(f.window), fwd(f.el); d != 0 && f.window != 0 {
+			f.sel = f.sel.forward(fwd)
 			m[d] = f
 		}
 	}
