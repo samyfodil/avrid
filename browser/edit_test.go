@@ -318,3 +318,33 @@ func TestEditCommandsChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestEditKeysChrome checks that the keys that scroll a page leave it where
+// it is while editable content has focus, as in Chrome 143, where Space
+// still scrolls once nothing has focus.
+func TestEditKeysChrome(t *testing.T) {
+	p, done := editPage(t, `<!doctype html><body style="margin:0"><div id=e contenteditable style="font:16px monospace">x</div><input id=f><div style="height:3000px"></div>`)
+	defer done()
+	ctx := context.Background()
+	show := func() string {
+		return evalString(t, p, `() => JSON.stringify([scrollY, e.innerHTML, document.activeElement.id])`, nil)
+	}
+	if err := p.Locator("#e").Focus(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"Space", "ArrowDown", "ArrowUp", "End", "Home", "ArrowRight", "PageDown", "PageUp"} {
+		if err := p.Keyboard().Press(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+		if got := show(); got != `[0,"&nbsp;x","e"]` {
+			t.Errorf("after %s: got %s, Chrome gives [0,\"&nbsp;x\",\"e\"]", k, got)
+		}
+	}
+	evalString(t, p, "() => { scrollTo(0, 0); document.activeElement.blur(); }", nil)
+	if err := p.Keyboard().Press(ctx, "Space"); err != nil {
+		t.Fatal(err)
+	}
+	if got := show(); got != `[630,"&nbsp;x",""]` {
+		t.Errorf("Space on the body: got %s, Chrome gives [630,\"&nbsp;x\",\"\"]", got)
+	}
+}

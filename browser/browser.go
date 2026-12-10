@@ -335,7 +335,6 @@ func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Ta
 	if err := b.load("about:blank"); err != nil {
 		return nil, err
 	}
-	b.tryGPU()
 	return b, nil
 }
 
@@ -1278,7 +1277,7 @@ func (b *Tab) handle(e window.Event) bool {
 		for in.FocusedFrame() != nil {
 			in = in.FocusedFrame()
 		}
-		if f := in.Focused(); in == p && (f.IsZero() || !f.IsTextField()) {
+		if f := in.Focused(); in == p && (f.IsZero() || !f.IsTextField() && f.EditingHost().IsZero()) {
 			b.scrollKey(e.Key, e.Mods.Shift)
 		}
 	case window.KeyUp:
@@ -1301,7 +1300,7 @@ func userInput(p *page.Page) {
 }
 
 // scrollKey scrolls the page for a key that scrolls it outside a text
-// field.
+// field and editable content.
 func (b *Tab) scrollKey(key string, shift bool) {
 	p := b.rt.Page()
 	step := p.PageStep()

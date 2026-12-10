@@ -184,7 +184,7 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   for each line and each paragraph between.
 - Control+A selects all of the host. ArrowLeft and ArrowRight move the caret a character, over
   a line's or a block's edge in one step, Home and End to its line's ends, and with Shift extend
-  the selection.
+  the selection. None of the keys that scroll the page scrolls it while a host has focus.
 - Focusing a host puts the caret at its start unless the selection is in it, and a script that
   puts the selection in a host focuses it. An empty host is a line tall.
 - `execCommand` does `insertText`, `delete`, `forwardDelete`, `insertParagraph`,

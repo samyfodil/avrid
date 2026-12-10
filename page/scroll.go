@@ -18,14 +18,12 @@ import (
 // user, with a vertical scroll bar at its right that the layout leaves
 // room for when the content overflows it, drawn by DrawViewport.
 
-// Chrome's steps: an arrow or a line of the keyboard scrolls lineStep,
-// a page the most of pageFraction of the viewport and all of it less
-// pageOverlap; a held arrow or track scrolls again after repeatDelay,
-// then every repeatEvery.
+// Chrome's steps off macOS: an arrow or a line of the keyboard scrolls
+// lineStep, a page pageFraction of the viewport; a held arrow or track
+// scrolls again after repeatDelay, then every repeatEvery.
 const (
 	lineStep     = 40
 	pageFraction = 0.875
-	pageOverlap  = 40
 	repeatDelay  = 250 * time.Millisecond
 	repeatEvery  = 50 * time.Millisecond
 )
@@ -129,7 +127,7 @@ func (p *Page) PageStep() float64 { return float64(pageStep(p.opt.Height)) }
 
 // pageStep is how far paging scrolls a scrollport visible long.
 func pageStep(visible int) int {
-	return max(int(float64(visible)*pageFraction), visible-pageOverlap, 1)
+	return max(int(float64(visible)*pageFraction), 1)
 }
 
 // ScrollPending reports whether the viewport scrolled since Scrolled was
