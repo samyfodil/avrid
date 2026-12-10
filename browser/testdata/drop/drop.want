@@ -42,3 +42,6 @@ url and text to host: dragstart@l text/uri-list,text/plain,text/html dragenter@f
 clear keeps file: dragstart@g text/uri-list,text/html,Files string:text/uri-list,file:image/svg+xml,string:text/html svg>:image/svg+xml:110 dragenter@f dragend@g none || edit one two | <b id="fb">bold</b> plain end | plain host | field text | area text || none || BODY
 click image:  || edit one two | <b id="fb">bold</b> plain end | plain host | field text | area text || none || BODY
 click image keeps selection: selectionchange || edit one two | <b id="fb">bold</b> plain end | plain host | field text | area text || "alpha ":6-"alpha ":10 || BODY
+click broken image:  || edit one two | <b id="fb">bold</b> plain end | plain host | field text | area text || none || BODY
+click editable image: selectionchange || edit one two | <b id="fb">bold</b> plain end | plain host | field text | area text || "edit ":0-"edit ":0 || q
+click editable image keeps selection: selectionchange || edit one two | <b id="fb">bold</b> plain end | plain host | field text | area text || "edit ":1-"edit ":2 || q

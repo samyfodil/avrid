@@ -2061,7 +2061,7 @@ class CaretPosition {
 	get offsetNode() { return caretPositions.get(this)[0]; }
 	get offset() { return caretPositions.get(this)[1]; }
 	getClientRect() {
-		const r = new Range();
+		const r = newRange();
 		r.setStart(...caretPositions.get(this));
 		return r.getBoundingClientRect();
 	}
@@ -5594,6 +5594,35 @@ class CSSStyleSheet extends StyleSheet {
 const bounds = S.bounds ??= new WeakMap(); // range → { sc, so, ec, eo }, its boundary points
 const liveRanges = S.liveRanges ??= new Set(); // WeakRefs of the live ranges scripts made
 
+// A range is live, its boundary points moved as the tree changes, while
+// the page's scripts can reach it: one they made or were handed, or the
+// selection's. Those made here for an edit are not, as every change of
+// the tree walks the live ones until they are collected.
+const listing = S.listing ??= new WeakMap(); // live range → its WeakRef in liveRanges
+const ownRanges = S.ownRanges ??= new WeakSet(); // ranges made here
+const shownRanges = S.shownRanges ??= new WeakSet(); // of those, ones handed to the page's scripts
+let unlisted = false;
+function newRange() {
+	unlisted = true;
+	try {
+		return new Range();
+	} finally {
+		unlisted = false;
+	}
+}
+function keepLive(r) {
+	if (listing.has(r)) return;
+	const w = weak(r);
+	listing.set(r, w);
+	liveRanges.add(w);
+}
+function dropLive(r) {
+	const w = listing.get(r);
+	if (!w) return;
+	liveRanges.delete(w);
+	listing.delete(r);
+}
+
 // setData sets character data n to v, leaving the ranges in it for the
 // caller to move.
 let quietRanges = false;
@@ -5678,7 +5707,8 @@ class Range extends AbstractRange {
 	constructor() {
 		super();
 		bounds.set(this, { sc: document, so: 0, ec: document, eo: 0 });
-		liveRanges.add(weak(this));
+		if (unlisted) ownRanges.add(this);
+		else keepLive(this);
 	}
 	get commonAncestorContainer() {
 		const b = bounds.get(this);
@@ -5767,6 +5797,7 @@ class Range extends AbstractRange {
 		const { sc, so, ec, eo } = b;
 		if (sc === ec && isChar(sc)) {
 			sc.replaceData(so, eo - so, '');
+			Object.assign(b, { ec: sc, eo: so });
 			return;
 		}
 		const gone = [];
@@ -5914,7 +5945,7 @@ function carve(r, extract) {
 	const sub = (n, s, so2, e, eo2) => {
 		const c = n.cloneNode(false);
 		f.appendChild(c);
-		const q = new Range();
+		const q = newRange();
 		Object.assign(bounds.get(q), { sc: s, so: so2, ec: e, eo: eo2 });
 		c.appendChild(carve(q, extract));
 	};
@@ -6083,7 +6114,10 @@ const selection = {
 	},
 	get field() { return this.fld; },
 	set(r, forward, field) {
+		const old = this.r;
+		if (r) keepLive(r);
 		this.r = r, this.f = forward, this.fld = field;
+		if (old && old !== r && ownRanges.has(old) && !shownRanges.has(old)) dropLive(old);
 		if (!recording) openTyping = null;
 		syncSelection();
 		selectionNoted();
@@ -6115,7 +6149,7 @@ function fieldSelected(f) {
 	let n = f;
 	for (let root = n.getRootNode(); root instanceof ShadowRoot; root = n.getRootNode()) n = root.host;
 	if (!n.parentNode || n.getRootNode() !== document) return;
-	const r = new Range();
+	const r = newRange();
 	r.setStart(n.parentNode, indexOf(n));
 	selection.set(r, true, f);
 }
@@ -6193,6 +6227,7 @@ class Selection {
 	get direction() { return !selection.range || selection.range.collapsed ? 'none' : selection.forward ? 'forward' : 'backward'; }
 	getRangeAt(i) {
 		if ((i >>> 0) !== 0 || !selection.range) throw new DOMException('The index provided (' + i + ') is greater than or equal to the maximum bound (' + this.rangeCount + ').', 'IndexSizeError');
+		shownRanges.add(selection.range);
 		return selection.range;
 	}
 	addRange(r) {
@@ -6212,7 +6247,7 @@ class Selection {
 			selection.range = null;
 			return;
 		}
-		const r = new Range();
+		const r = newRange();
 		r.setStart(node, offset);
 		if (node.getRootNode() !== document) return;
 		selection.range = r, selection.forward = true;
@@ -6237,7 +6272,7 @@ class Selection {
 		if (node.getRootNode() !== document) return;
 		offset = checkPoint(node, offset);
 		const an = this.anchorNode, ao = this.anchorOffset;
-		const r = new Range();
+		const r = newRange();
 		if (comparePoints(an, ao, node, offset) <= 0) {
 			r.setStart(an, ao);
 			r.setEnd(node, offset);
@@ -6254,7 +6289,7 @@ class Selection {
 		ao = checkPoint(an, ao);
 		fo = checkPoint(fn, fo);
 		if (an.getRootNode() !== document || fn.getRootNode() !== document) return;
-		const r = new Range();
+		const r = newRange();
 		const forward = comparePoints(an, ao, fn, fo) <= 0;
 		r.setStart(forward ? an : fn, forward ? ao : fo);
 		r.setEnd(forward ? fn : an, forward ? fo : ao);
@@ -6264,7 +6299,7 @@ class Selection {
 	selectAllChildren(node) {
 		if (node.nodeType === 10) throw new DOMException('The node provided is of type DocumentType', 'InvalidNodeTypeError');
 		if (node.getRootNode() !== document) return;
-		const r = new Range();
+		const r = newRange();
 		r.selectNodeContents(node);
 		selection.range = r, selection.forward = true;
 		selectionMoved();
@@ -6375,7 +6410,7 @@ function shows(n) {
 // showsBetween reports whether something shows between boundary points
 // (an, ao) and (bn, bo).
 function showsBetween(an, ao, bn, bo) {
-	const r = new Range();
+	const r = newRange();
 	r.setStart(an, ao);
 	r.setEnd(bn, bo);
 	return shows(r.cloneContents());
@@ -6438,7 +6473,7 @@ function topIn(n, b) {
 
 const caret = () => [selection.range.startContainer, selection.range.startOffset];
 function setCaret(n, o) {
-	const r = new Range();
+	const r = newRange();
 	r.setStart(n, o);
 	selection.range = r, selection.forward = true;
 }
@@ -6594,7 +6629,7 @@ function deleteSelected(host) {
 	const before = sn.nodeType === 3 && so === 0 && lineLeaf(sn, true);
 	if (before?.nodeType === 3) sn = before, so = before.data.length;
 	const sb = blockOf(sn, host), eb = blockOf(en, host);
-	const d = new Range();
+	const d = newRange();
 	d.setStart(sn, so);
 	d.setEnd(en, eo);
 	d.deleteContents();
@@ -6715,7 +6750,7 @@ function insertParagraph(host) {
 		else b.insertBefore(nb, line.first ?? b.childNodes[start[1]] ?? null);
 		return true;
 	}
-	const r = new Range();
+	const r = newRange();
 	r.setStart(n, o);
 	if (b !== host) {
 		r.setEnd(b, b.childNodes.length);
@@ -6916,7 +6951,7 @@ function userSelectAll(host) {
 // selectAll selects all of host.
 function selectAll(host) {
 	const [an, ao] = firstPos(host), [fn, fo] = lastPos(host);
-	const r = new Range();
+	const r = newRange();
 	r.setStart(an, ao);
 	r.setEnd(fn, fo);
 	selection.range = r, selection.forward = true;
@@ -7011,7 +7046,7 @@ function adjustRange() {
 	const r = selection.range;
 	if (!r || r.collapsed) return;
 	const s = mostForward(r.startContainer, r.startOffset), e = mostBackward(r.endContainer, r.endOffset);
-	const a = new Range();
+	const a = newRange();
 	a.setStart(...s);
 	a.setEnd(...e);
 	if (!a.collapsed) selection.range = a;
@@ -7066,12 +7101,12 @@ function granularity() {
 }
 
 // startsSelection reports whether a mouse press on node n may select, as
-// Blink's Node::CanStartSelection has it: not on an image but a broken
-// one, and in editable content, or else not in a link, a control but a
-// text field, or user-select: none, up to an element whose user-select
-// is text or all.
+// Blink's Node::CanStartSelection has it: not on an image, and in
+// editable content, or else not in a link, a control but a text field,
+// or user-select: none, up to an element whose user-select is text or
+// all.
 function startsSelection(n) {
-	if (n?.localName === 'img' && n.namespaceURI === xhtml && !(n.complete && !n.naturalWidth)) return false;
+	if (n?.localName === 'img' && n.namespaceURI === xhtml) return false;
 	for (let e = n?.nodeType === 1 ? n : n?.parentNode; e;) {
 		if (e.nodeType === 11) {
 			e = e.host;
@@ -7270,7 +7305,7 @@ function selectFrom(base, extent, gran) {
 		const s2 = mostForward(...s), e2 = mostBackward(...e);
 		if (comparePoints(...s2, ...e2) < 0) s = s2, e = e2;
 	}
-	const r = new Range();
+	const r = newRange();
 	r.setStart(...s);
 	r.setEnd(...e);
 	selection.set(r, fwd, null);
@@ -7465,7 +7500,7 @@ let dropping = false;
 function dropInto(host, items, text, smart) {
 	text = text.replace(/\r\n?/g, '\n');
 	const [sn, so] = caret();
-	const before = new Range();
+	const before = newRange();
 	before.setStart(host, 0);
 	before.setEnd(sn, so);
 	const k = before.toString().length;
@@ -7487,9 +7522,10 @@ function dropInto(host, items, text, smart) {
 			dropping = false;
 		}
 	}
-	const r = new Range();
+	const r = newRange();
 	r.setStart(...mostForward(...textPlace(host, k)));
 	r.setEnd(...caret());
+	keepLive(r);
 	if (smart) smartSpaces(r);
 	selection.range = r, selection.forward = true;
 	selectionMoved();
@@ -7734,7 +7770,7 @@ function editOp(id, op, data) {
 			if (!inHost && !focusingSelection) setCaret(...firstPos(host));
 			return false;
 		case 'select': {
-			const s = new Range();
+			const s = newRange();
 			s.selectNodeContents(n);
 			selection.range = s, selection.forward = true;
 			selectionMoved();
@@ -8424,7 +8460,7 @@ function restyle(host, c, v, remove, sn, so, en, eo) {
 // selectBetween selects from the start of node first to the end of node
 // last.
 function selectBetween(first, last, forward = true) {
-	const r = new Range();
+	const r = newRange();
 	if (first.nodeType === 3) r.setStart(first, 0);
 	else r.setStart(first.parentNode, indexOf(first));
 	if (last.nodeType === 3) r.setEnd(last, last.data.length);
@@ -8928,7 +8964,7 @@ function transpose(host, fire) {
 const saveSelection = () => { const r = selection.range; return r && [r.startContainer, r.startOffset, r.endContainer, r.endOffset, selection.forward]; };
 function restoreSelection(s) {
 	if (!s || !s[0].isConnected || !s[2].isConnected) return;
-	const r = new Range();
+	const r = newRange();
 	r.setStart(s[0], Math.min(s[1], nodeLength(s[0])));
 	r.setEnd(s[2], Math.min(s[3], nodeLength(s[2])));
 	selection.range = r, selection.forward = s[4];

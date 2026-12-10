@@ -42,5 +42,8 @@
 ["url and text to host", ["js", "document.addEventListener('dragstart', e => { e.dataTransfer.clearData(); e.dataTransfer.setData('text/uri-list', 'https://x.test/u'); e.dataTransfer.setData('text/plain', 'named'); })"], ["down", "l", "20", "8"], ["move", "f", "300", "10"], ["up"], ["js", "flush()"]],
 ["clear keeps file", ["js", "document.addEventListener('dragstart', e => e.dataTransfer.clearData())"], ["down", "g", "10", "10"], ["move", "f", "300", "10"], ["up"], ["js", "flush()"]],
 ["click image", ["click", "g", "10", "10"], ["js", "flush()"]],
-["click image keeps selection", ["js", "sel('a', 6, 10)"], ["click", "g", "10", "10"], ["js", "flush()"]]
+["click image keeps selection", ["js", "sel('a', 6, 10)"], ["click", "g", "10", "10"], ["js", "flush()"]],
+["click broken image", ["click", "bk", "10", "10"], ["js", "flush()"]],
+["click editable image", ["click", "qi", "15", "10"], ["js", "flush()"]],
+["click editable image keeps selection", ["js", "sel('q', 1, 2)"], ["click", "qi", "15", "10"], ["js", "flush()"]]
 ]

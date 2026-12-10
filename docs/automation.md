@@ -262,8 +262,9 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
     extends the selection by the granularity that made it.
   - A selection that starts in an editing host stays in it and focuses it. One that starts
     outside a host does not go into one.
-  - A press on a link, on an image that is not broken, on a control other than a text field,
-    or on content that `user-select: none` keeps from being selected starts no selection. A selection's ends pass
+  - A press on a link, on an image, even in editable content, on a control other than a text
+    field, or on content that `user-select: none` keeps from being selected starts no
+    selection. A selection's ends pass
     over such content, and its text is not painted as selected.
   - A press inside a range leaves the range as it is. Dragging from there drags the selection,
     with its markup and text, and releasing where it was pressed clears it, or in editable
@@ -342,8 +343,9 @@ Differences from Chrome:
 - Formatting is checked against Chrome on text, inline elements, lines, blocks and lists one
   level deep; in tables and lists nested deeper it may differ.
 - A frame with no `src` is not laid out, so in it a mouse press puts no caret, ArrowUp,
-  ArrowDown, Home and End do not move it, its selection is not painted, and text is taken to
-  show where white space does not collapse it away.
+  ArrowDown, Home and End do not move it, its selection is not painted, text is taken to show
+  where white space does not collapse it away, and an element focused in it keeps focus when
+  it is hidden.
 - Chrome clips the glyphs at a fractional edge of a selection anti-aliased; avrid clips them at
   the highlight's whole pixels, so a glyph cut by the edge can differ in that column. The caret
   does not blink, the selection keeps its colors when the window loses focus, where Chrome greys

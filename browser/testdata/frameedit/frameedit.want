@@ -29,3 +29,5 @@ div host blur: <div id="e" contenteditable="">abc</div> | b/0/0:1 | keydown Q bo
 main design type:  | none | parent keydown Q, parent keydown Enter | active body/body false | off false | maQ
 main design values:  | none | on, true, true, true, false | active body/body false | off false | main
 frame text field: <input id="i" value="ab"> | b:0 | keydown Q input, beforeinput insertText input, input insertText input, input aQb, aQb | active iframe/input true | off false | main
+host focus over frames: <div id="e" contenteditable="">abcZ</div> | b/0/0:4 | keydown Z div, beforeinput insertText div, input insertText div | active iframe/div true | off false | main
+text field focus over frames: <input id="i" value="ab"> | b:0 | keydown Q input, beforeinput insertText input, input insertText input, aQb | active iframe/input true | off false | main

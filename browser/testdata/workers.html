@@ -5,7 +5,8 @@ const log = (...a) => out.push(a.join(' '));
 window.result = () => out.join('\n');
 const other = 'http://localhost:' + location.port;
 // A worker is quiet once it has said nothing for still ms, 400 unless the
-// page's query asks for longer.
+// page's query asks for longer, after the first thing it says, which
+// every worker here says, for which it waits longer on a loaded machine.
 const still = Number(new URLSearchParams(location.search).get('still')) || 400;
 // run makes a worker of url with opts and logs what comes of it: what
 // constructing it threw, or its first messages and errors, until it has
@@ -29,7 +30,7 @@ function run(name, url, opts, early) {
 				log(name, quick, seen.join(' ; '));
 				w.terminate();
 				done();
-			}, still);
+			}, seen.length ? still : Math.max(still, 10000));
 		};
 		w.onmessage = e => { seen.push('message ' + e.data); quiet(); };
 		w.onerror = e => {

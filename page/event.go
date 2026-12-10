@@ -655,12 +655,20 @@ func (p *Page) dropFocus(c dom.Ref) {
 
 // FixFocus blurs the focused element if it can no longer take focus, not
 // rendered or hidden, as HTML's focus fixup does when the page renders.
+// In the document of a frame's window, which is not laid out, it is only
+// whether it is focusable.
 func (p *Page) FixFocus() {
 	if !p.doc.Focused || p.doc.Focus == 0 {
 		return
 	}
 	f := p.node(p.doc.Focus)
 	if p.doc.IsHTML(f.ref(), dom.TagArea) {
+		return
+	}
+	if p.inFrame(p.shadowTop(f.ref())) {
+		if !f.canFocus() {
+			p.setFocus(Node{}, false)
+		}
 		return
 	}
 	if _, _, _, _, ok := f.Bounds(); ok && f.canFocus() && f.ComputedStyle("visibility") == "visible" {
