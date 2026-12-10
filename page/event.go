@@ -55,6 +55,8 @@ type Event struct {
 	OldState, NewState string
 	// An input event's inputType and data, the text it inserts, if any.
 	InputType, InputData string
+	// A wheel event's deltas, px.
+	DeltaX, DeltaY float64
 
 	// Data is what else the event carries: a CustomEvent's detail, or the
 	// event object a script made.
@@ -171,6 +173,15 @@ type events struct {
 	// spaceDown is the element the space bar was pressed at, which it
 	// clicks as it is released.
 	spaceDown Node
+	// clicks is how many clicks in a row the last press of a button
+	// was, which its release and click carry, until the click.
+	clicks int
+	// selected is the text field whose selection the mouse made a range,
+	// which is told by a select event as the button is released.
+	selected Node
+	// keys are the keys held, by code or, for a key without one, key
+	// value: a key pressed again while held repeats.
+	keys map[string]bool
 }
 
 // AddEventListener adds fn as a listener for events of type typ at n.
@@ -396,6 +407,33 @@ func (p *Page) retarget(t, at Node) Node {
 	}
 }
 
+// blocking reports whether a listener for events of type typ that is not
+// passive is at n, or at a node an event composed from n goes through.
+func (p *Page) blocking(n Node, typ string) bool {
+	d := p.doc
+	at := func(r dom.Ref) bool {
+		for _, l := range p.events.byNode[r] {
+			if l.typ == typ && !l.removed && !l.opt.Passive {
+				return true
+			}
+		}
+		return false
+	}
+	for r := n.ref(); r != 0; {
+		if at(r) {
+			return true
+		}
+		next := d.Parent(r)
+		if s := d.AssignedSlot(r); s != 0 {
+			next = s
+		} else if next == 0 {
+			next = d.ShadowHost(r)
+		}
+		r = next
+	}
+	return at(windowRef)
+}
+
 func (p *Page) invoke(n Node, e *Event, phase Phase) {
 	ls := p.events.byNode[n.ref()]
 	if len(ls) == 0 {
@@ -534,6 +572,18 @@ func (p *Page) SetWindowFocus(focused bool) {
 	if focused && !f.IsZero() {
 		f.Dispatch(&Event{Type: "focus", Trusted: true})
 		f.Dispatch(&Event{Type: "focusin", Trusted: true, Bubbles: true})
+	}
+}
+
+// HideCaret draws the caret of a focused text field transparent, as
+// Playwright hides it for a screenshot, or as it is if hide is not set.
+func (p *Page) HideCaret(hide bool) {
+	if p.doc.HideCaret == hide {
+		return
+	}
+	p.doc.HideCaret = hide
+	if p.doc.Focus != 0 && !p.doc.Blurred {
+		p.changed()
 	}
 }
 
@@ -1145,6 +1195,7 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	}
 	if f := p.events.selecting; !f.IsZero() && p.events.held&1 != 0 && p.Focused() == f {
 		p.placeCaret(f, x, y, true)
+		p.mouseSelected(f)
 	}
 	if c, n, fx, fy := p.frameAt(x, y); c != nil {
 		p.moveOver(p.pointerAt(n), x, y, -1, m)
@@ -1271,20 +1322,24 @@ func (p *Page) leave(x, y float64, m Mods) {
 func (p *Page) mouse(typ string, x, y float64, button int, m Mods, related Node, bubbles bool) *Event {
 	e := &Event{Type: typ, Bubbles: bubbles, Cancelable: bubbles, Trusted: true, X: x, Y: y,
 		Button: button, Buttons: p.events.held, RelatedTarget: related, Mods: m}
-	// mousedown and mouseup carry the click count as their detail, as
-	// click does; every press counts as a first click.
+	// mousedown and mouseup carry the press's click count as their
+	// detail, as click does.
 	if typ == "mousedown" || typ == "mouseup" {
-		e.Detail = 1
+		e.Detail = p.events.clicks
 	}
 	return e
 }
 
-// MouseDown presses mouse button (0 the main one) at (x, y): pointerdown,
-// or pointermove if another button is held, then mousedown unless a
-// pointerdown since the buttons were last all released was canceled, and
-// unless mousedown is canceled, focus moves to the focusable element
-// there.
-func (p *Page) MouseDown(x, y float64, button int, m Mods) {
+// MouseDown presses mouse button (0 the main one) at (x, y), the clicks
+// press in a row there (1 for one, 2 for the second of a double click):
+// pointerdown, or pointermove if another button is held, then mousedown
+// unless a pointerdown since the buttons were last all released was
+// canceled, and unless mousedown is canceled, focus moves to the
+// focusable element there and the main button places the caret in a text
+// field, or selects the word there for a second click, and its line for
+// a third. The secondary button then asks for the context menu, as
+// Chrome does on Linux and macOS, with a contextmenu event.
+func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
 	if button == 0 && p.barMouse(x, y, true, false) {
@@ -1296,10 +1351,11 @@ func (p *Page) MouseDown(x, y float64, button int, m Mods) {
 			p.setFocus(Node{}, false)
 		}
 		p.events.heldFrame, p.events.keyFrame = c, c
-		c.MouseDown(fx, fy, button, m)
+		c.MouseDown(fx, fy, button, clicks, m)
 		return
 	}
 	p.events.keyFrame = nil
+	p.events.clicks = max(clicks, 1)
 	t := p.ElementAt(x, y)
 	first := p.events.held == 0
 	p.events.held |= buttonBit(button)
@@ -1322,17 +1378,26 @@ func (p *Page) MouseDown(x, y float64, button int, m Mods) {
 			p.events.noMouse = true
 		}
 	}
-	if (p.events.noMouse || t.Dispatch(p.mouse("mousedown", x, y, button, m, Node{}, true))) && button == 0 {
-		p.events.dragFrom, p.events.dragAt = p.draggable(t), [2]float64{x, y}
+	if p.events.noMouse || t.Dispatch(p.mouse("mousedown", x, y, button, m, Node{}, true)) {
 		f := t
 		for !f.IsZero() && (f.Type() != ElementNode || !css.Focusable(p.doc, f.ref())) {
 			f = f.Parent()
 		}
 		p.setFocus(f.orZero(), false)
-		if f.IsTextField() && p.Focused() == f {
-			p.placeCaret(f, x, y, m.Shift)
-			p.events.selecting = f
+		if button == 0 {
+			p.events.dragFrom, p.events.dragAt = p.draggable(t), [2]float64{x, y}
+			if f.IsTextField() && p.Focused() == f {
+				p.placeCaret(f, x, y, m.Shift)
+				if clicks >= 2 {
+					p.selectAround(f, clicks)
+				}
+				p.events.selecting = f
+				p.mouseSelected(f)
+			}
 		}
+	}
+	if button == 2 {
+		t.Dispatch(p.mouse("contextmenu", x, y, button, m, Node{}, true))
 	}
 }
 
@@ -1354,6 +1419,7 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 	defer p.inputEnds()
 	if p.events.drag != nil {
 		if button == 0 {
+			p.events.clicks = 0
 			p.events.held &^= 1
 			p.setState(&p.doc.Active, Node{})
 			p.events.selecting, p.events.down, p.events.noMouse = Node{}, Node{}, false
@@ -1375,6 +1441,7 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 	if button == 0 && p.barMouse(x, y, false, true) {
 		return
 	}
+	defer p.fireSelect()
 	hit := p.ElementAt(x, y)
 	p.events.held &^= buttonBit(button)
 	if button == 0 {
@@ -1419,19 +1486,31 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 	if button != 0 {
 		typ = "auxclick"
 	}
+	clicks := p.events.clicks
+	if clicks == 0 {
+		return
+	}
+	// A click ends the press it is of, as Blink's InvalidateClick does:
+	// the release of another button held with it clicks nothing.
+	p.events.clicks = 0
 	e := p.mouse(typ, x, y, button, m, Node{}, true)
-	e.Detail = 1
-	if button == 0 {
-		p.activate(c, e)
-	} else {
+	e.Detail = clicks
+	if button != 0 {
 		c.Dispatch(e)
+		return
+	}
+	p.activate(c, e)
+	if clicks == 2 {
+		d := p.mouse("dblclick", x, y, button, m, Node{}, true)
+		d.Detail = clicks
+		c.Dispatch(d)
 	}
 }
 
 // Click presses and releases the main mouse button at (x, y).
 func (p *Page) Click(x, y float64, m Mods) {
 	p.MouseMove(x, y, m)
-	p.MouseDown(x, y, 0, m)
+	p.MouseDown(x, y, 0, 1, m)
 	p.MouseUp(x, y, 0, m)
 }
 
@@ -1611,6 +1690,15 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		c.KeyDown(key, code, m)
 		return
 	}
+	id := code
+	if id == "" {
+		id = key
+	}
+	if p.events.keys == nil {
+		p.events.keys = map[string]bool{}
+	}
+	repeat := p.events.keys[id]
+	p.events.keys[id] = true
 	p.events.pointer = false
 	if key != "Escape" {
 		p.userActed()
@@ -1625,7 +1713,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	if t.IsZero() {
 		return
 	}
-	e := &Event{Type: "keydown", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Mods: m}
+	e := &Event{Type: "keydown", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}
 	if !t.Dispatch(e) {
 		return
 	}
@@ -1649,12 +1737,16 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	switch {
 	case key == "ArrowLeft" || key == "ArrowRight" || key == "ArrowUp" || key == "ArrowDown" || key == "Home" || key == "End":
 		if t.IsTextField() {
+			s, e, _ := t.Selection()
 			p.moveCaret(t, key, m)
+			p.keySelected(t, s, e)
 		}
 		return
 	case (key == "a" || key == "A") && (m.Ctrl || m.Meta):
 		if t.IsTextField() {
+			s, e, _ := t.Selection()
 			t.Select()
+			p.keySelected(t, s, e)
 		}
 		return
 	case utf8.RuneCountInString(key) == 1 && !m.Ctrl && !m.Meta:
@@ -1662,7 +1754,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	case key == "Enter" && p.doc.IsHTML(t.ref(), dom.TagTextarea):
 		text = "\n"
 	case key == "Enter" && t.IsTextField():
-		if t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Mods: m}) {
+		if t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
 			// A line break a field of one line does not take, which
 			// Chrome asks scripts about all the same.
 			p.beforeInput(t, "insertLineBreak", "")
@@ -1671,7 +1763,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		}
 		return
 	case key == "Enter":
-		if !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Mods: m}) {
+		if !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
 			return
 		}
 		switch {
@@ -1688,7 +1780,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	default:
 		return
 	}
-	if text != "" && !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Mods: m}) {
+	if text != "" && !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
 		return
 	}
 	typ := "insertText"
@@ -1781,6 +1873,11 @@ func (p *Page) KeyUp(key, code string, m Mods) {
 	if c := p.events.keyFrame; c != nil {
 		c.KeyUp(key, code, m)
 		return
+	}
+	if code != "" {
+		delete(p.events.keys, code)
+	} else {
+		delete(p.events.keys, key)
 	}
 	t := p.ActiveElement()
 	if t.IsZero() {

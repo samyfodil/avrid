@@ -173,6 +173,10 @@ type Options struct {
 	// listeners or a script itself: one that runs longer is stopped
 	// with an error it cannot catch (0: no bound).
 	Timeout time.Duration
+	// InitScripts are scripts run, in order, in each window the page and
+	// its frames make, before any of its document's: its document empty
+	// and loading, as Playwright's addInitScript runs them.
+	InitScripts []string
 	// Clock has performance.now and event times count the time passing as
 	// scripts run too, from the clock Advance and Pass move, as a browser's
 	// do; without it they read that clock alone, which stands still while
@@ -489,12 +493,19 @@ func parse(src []byte, popt page.Options, opt Options, grp *group, win int) (*Ru
 	popt.Scripting = true
 	var r *Runtime
 	var rerr error
-	popt.Script = func(s page.Node, write func(string)) {
+	start := func(p *page.Page) {
 		if r == nil && rerr == nil {
-			if r, rerr = newWindow(s.Page(), opt, grp, win); r != nil {
+			if r, rerr = newWindow(p, opt, grp, win); r != nil {
 				r.refreshed()
+				r.runInit(r.opt.InitScripts)
 			}
 		}
+	}
+	if len(opt.InitScripts) > 0 {
+		popt.Started = start
+	}
+	popt.Script = func(s page.Node, write func(string)) {
+		start(s.Page())
 		if r != nil {
 			r.parsed(s, write)
 		}
@@ -506,21 +517,38 @@ func parse(src []byte, popt page.Options, opt Options, grp *group, win int) (*Ru
 		}
 		return nil, err
 	}
+	start(p)
 	if rerr != nil {
 		p.Close()
 		return nil, rerr
-	}
-	if r == nil {
-		if r, err = newWindow(p, opt, grp, win); err != nil {
-			p.Close()
-			return nil, err
-		}
-		r.refreshed()
 	}
 	// The frames the parser made start loading now, before the page is
 	// first painted, as in Chrome.
 	r.syncFrames()
 	return r, nil
+}
+
+// runInit runs init scripts srcs in the window, as Options.InitScripts.
+func (r *Runtime) runInit(srcs []string) {
+	for _, src := range srcs {
+		r.taskBegins()
+		if _, err := r.evalScript("", src); err != nil {
+			r.uncaught(r.reportErr, err)
+		}
+		r.taskEnds()
+	}
+}
+
+// AddInitScript adds src to the init scripts of the window and its
+// frames, which it runs in each window they make from now on, after
+// those before it.
+func (r *Runtime) AddInitScript(src string) {
+	r.opt.InitScripts = append(slices.Clip(r.opt.InitScripts), src)
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			fd.rt.AddInitScript(src)
+		}
+	}
 }
 
 // refreshed declares the refresh the document's Refresh header asks for,
@@ -2068,7 +2096,7 @@ func (r *Runtime) object(ev *page.Event) *ringEntry {
 		n(float64(r.give(ev.RelatedTarget))), r.val(ev.Key), r.val(ev.Code), b(ev.Repeat),
 		b(ev.Alt), b(ev.Ctrl), b(ev.Meta), b(ev.Shift), b(ev.IsComposed()), b(ev.Type == "input" && !ev.Target.IsTextField()),
 		r.val(ev.Name), n(ev.Elapsed), n(float64(r.give(r.viewOf(ev.Target)))), r.val(ev.OldState), r.val(ev.NewState), n(ev.Stamp),
-		r.val(ev.InputType), r.val(ev.InputData))
+		r.val(ev.InputType), r.val(ev.InputData), n(ev.DeltaX), n(ev.DeltaY))
 	if err != nil {
 		r.report(err)
 	}

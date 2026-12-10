@@ -155,7 +155,13 @@ func (p *Page) frameAt(x, y float64) (*Page, Node, float64, float64) {
 
 // FrameOrigin is the page point where the document frame element n shows
 // live is drawn: the corner of n's content box, as last laid out.
-func (p *Page) FrameOrigin(n Node) (x, y float64, ok bool) {
+func (p *Page) FrameOrigin(n Node) (x, y float64, ok bool) { return p.origin(n, true) }
+
+// PaddingOrigin is the page point of the corner of element n's padding
+// box, its border box's inside its border.
+func (p *Page) PaddingOrigin(n Node) (x, y float64, ok bool) { return p.origin(n, false) }
+
+func (p *Page) origin(n Node, content bool) (x, y float64, ok bool) {
 	if n.p != p {
 		return 0, 0, false
 	}
@@ -164,8 +170,12 @@ func (p *Page) FrameOrigin(n Node) (x, y float64, ok bool) {
 	}
 	if r := p.styleOf(n.ref()); r != 0 {
 		s := style.Get(p.mem, r)
-		x += float64(s.Border[style.Left] + s.Pad[style.Left])
-		y += float64(s.Border[style.Top] + s.Pad[style.Top])
+		x += float64(s.Border[style.Left])
+		y += float64(s.Border[style.Top])
+		if content {
+			x += float64(s.Pad[style.Left])
+			y += float64(s.Pad[style.Top])
+		}
 	}
 	return x, y, true
 }

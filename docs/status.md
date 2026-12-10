@@ -32,8 +32,11 @@ of its own.
   locators (CSS piercing open shadow roots, text, role, label and the other `getBy` kinds,
   filters, strict mode), frames (by name, URL or frame locator, nested, with reads, actions,
   waits and snapshots inside), waits for a selector, a function and a URL, actions on refs and
-  locators with Playwright's actionability checks (click, hover, fill, press, select, check),
-  screenshots,
+  locators with Playwright's actionability checks (click and double click with Playwright's
+  options, hover, fill, press, type, select, check), the mouse and keyboard with click counts,
+  context menus, wheel events and word selection as Chrome has them, init scripts, screenshots
+  of the viewport, the full page, a clip or an element, as PNG or JPEG, cookies and storage
+  state,
   console messages and dialogs, in process or each context in a child process over ConnectRPC,
   and pages in a window under a chrome of the program's, as `viewer` and `cmd/avrid` are
   ([automation.md](automation.md)).

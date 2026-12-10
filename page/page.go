@@ -79,6 +79,10 @@ type Options struct {
 	// element, as document.write does, and parses it before it returns;
 	// it is good until Script returns.
 	Script func(s Node, write func(string))
+	// Started, for a page Open opens, is called with the page before its
+	// document is parsed, the document empty, as a browser makes the
+	// document's window.
+	Started func(*Page)
 
 	frame *frameCtx // set for a frame's document
 	cache *resCache // set for a live page
@@ -558,6 +562,9 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	if live {
 		p.cache.init(&p.cacheArena)
 		p.opt.cache = &p.cache
+	}
+	if live && opt.Started != nil {
+		opt.Started(p)
 	}
 	html.ParseWith(doc, decodeText(pa, enc, src), pa, hopt)
 	pa.Reset()

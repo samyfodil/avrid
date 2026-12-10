@@ -39,6 +39,9 @@ type FrameOptions struct {
 	URL  URLPattern
 }
 
+// Context is the context the page is in.
+func (p *Page) Context() *Context { return p.c }
+
 // MainFrame is the frame of the page's own document.
 func (p *Page) MainFrame() *Frame { return &Frame{p: p} }
 

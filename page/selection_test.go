@@ -71,7 +71,7 @@ second</textarea><input id=g value="next">`)
 	}
 
 	// Dragging selects from the press to the mouse.
-	p.MouseDown(x+4+3, y+h/2, 0, Mods{})
+	p.MouseDown(x+4+3, y+h/2, 0, 1, Mods{})
 	p.MouseMove(x+4+30, y+h/2, Mods{})
 	p.MouseUp(x+4+30, y+h/2, 0, Mods{})
 	if got := sel(f); got != `0,4 "helo world"` {
@@ -226,7 +226,7 @@ func FuzzTextEditing(f *testing.F) {
 			case 1:
 				p.Click(x, y, m)
 			case 2:
-				p.MouseDown(x, y, 0, m)
+				p.MouseDown(x, y, 0, 1, m)
 				p.MouseMove(y*4, x/4, m)
 				p.MouseUp(y*4, x/4, 0, m)
 			case 3:

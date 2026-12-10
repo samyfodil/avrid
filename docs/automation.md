@@ -38,13 +38,16 @@ png, _ := p.Screenshot(ctx)
 | `Title`, `URL` | The document's title, as `document.title` gives it, and its URL. |
 | `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
 | `Text` | `innerText` of the document, or of the element a ref names. |
-| `Click`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
+| `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
+| `Mouse`, `Keyboard` | The page's mouse and keyboard, for input at a point or to what has focus, as described under [Input](#input). |
+| `AddInitScript` | Adds a script run first in each document the page, or each page of a `Context`, loads from then on, as described under [Init scripts](#init-scripts). |
+| `Cookies`, `AddCookies`, `ClearCookies`, `StorageState` (on a `Context`) | The context's cookies and localStorage, as described under [Cookies and storage state](#cookies-and-storage-state). |
 | `Locator`, `GetByRole`, `GetByText`, `GetByLabel`, `GetByPlaceholder`, `GetByAltText`, `GetByTitle`, `GetByTestID` | Make a `*Locator`, which finds elements anew each time it is used, as described under [Locators](#locators). |
 | `WaitForSelector` | Waits until the first element a selector finds is visible or attached, or until there is none or the first is hidden, as Playwright's `waitForSelector` does. |
 | `WaitForFunction` | Calls a function at each animation frame of the page until what it gives is truthy, and returns that, settled, as JSON; a script that is not a function is evaluated anew each time. It starts again in each document the page goes to, and what it throws ends it. |
 | `WaitForURL` | Waits until the page is at a URL a `URLPattern` matches, by a navigation of its document or within it, and has loaded as far as `WaitUntil` says. |
 | `MainFrame`, `Frame`, `FrameLocator`, `Frames` | Address the page's frames, as described under [Frames](#frames). |
-| `Screenshot` | The viewport as a PNG. |
+| `Screenshot` | The viewport, the full page or a clip of either, or with a `Locator` an element, as a PNG or a JPEG, as described under [Screenshots](#screenshots). |
 | `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm`, `prompt` and `beforeunload` dialogs. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer, except that a `beforeunload` one is accepted so that the page goes where it was sent. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
 
 ## The accessibility tree and refs
@@ -71,11 +74,11 @@ after each step of the page, and fails once its timeout passes, naming what it w
 
 | Action | Waits until the element is | Then |
 | --- | --- | --- |
-| `Click`, `Check`, `Uncheck` | visible, stable, enabled, and not covered at the point to click | moves the mouse there and presses and releases the main button. `Check` and `Uncheck` click only to change the state, and fail if the click leaves it as it was. |
+| `Click`, `DblClick`, `Check`, `Uncheck` | visible, stable, enabled, and not covered at the point to click | moves the mouse there and presses and releases the button, as many times as the click count says, 2 for `DblClick`. `Check` and `Uncheck` click only to change the state, and fail if the click leaves it as it was. |
 | `Hover` | visible, stable, not covered | moves the mouse there. |
 | `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. |
 | `SelectOption` | visible, enabled, with an option of each value or label | selects those options as a user's choice does: `input` and `change` fire if that changed the selection. |
-| `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. |
+| `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. A `Locator`'s `PressSequentially` types text there instead, as `Keyboard.Type` does. |
 | `ScrollIntoView` | stable | scrolls it into view if it is not all in view. |
 
 The point to act at is the center of the element's first box, or of as much of it as shows,
@@ -84,8 +87,105 @@ natively or by `aria-disabled`; editable means not read-only. Mouse and key inpu
 the tab as a user's input does, so a key that scrolls the page scrolls it and the page sees
 user activation.
 
+`ClickOptions` and `HoverOptions` are Playwright's: the button, the click count, a delay to hold
+the button and wait between clicks, modifiers pressed around the click as keys (Alt, Control,
+Meta, Shift, in that order, then released in the same order), a position from the corner of the
+element's padding box, `Force` to skip the waits and the check that nothing covers the point, and
+`Trial` to wait and scroll but not click. A `Locator` has `Focus` and `Blur` too.
+
 An action that starts a navigation returns once the navigation commits, so the snapshot after a
 click on a link is of the new document.
+
+## Input
+
+`Mouse` and `Keyboard` are Playwright's `page.mouse` and `page.keyboard`. The mouse is where
+the last call or action left it, at first the viewport's corner, its points CSS px in the
+viewport: `Move` (in `Steps` moves), `Down`, `Up`, `Click`, `DblClick` and `Wheel`. The keyboard's
+keys go to what has focus, and the modifiers it holds are held for the mouse's events and for
+actions: `Down` (a key held again repeats), `Up`, `Press`, `Type`, which presses the key of each
+character on a US keyboard and inserts the others as an input method would, `"\n"` and `"\r"`
+pressing Enter, and `InsertText`, which fires `beforeinput` and `input` and no key events.
+
+The page then does what Chrome does with that input:
+
+- Presses count as Chrome counts them, the count in the `detail` of `mousedown`, `mouseup`,
+  `click` and `auxclick`. A click ends the press it is of, so a second button released while the
+  first was held makes no click. `dblclick` follows the second click of the main button.
+- A press of the right button fires `contextmenu` after `mousedown`; a press of any button
+  focuses what it is on.
+- A double click in a text field selects the word there, a triple click all of it, and `select`
+  fires once the button is released, or as a key changes the selection (`Shift+ArrowLeft`,
+  `Control+A`).
+- `wheel` goes to the element at the mouse, with `deltaX`, `deltaY` and the legacy
+  `wheelDelta`s; it can be canceled only if a listener on its path is not passive, which
+  listeners on the window, document, `html` and `body` are unless they say otherwise, and a
+  canceled one does not scroll.
+- Key events carry Chrome's `keyCode`, `charCode`, `which` and `location`, and `repeat` for a key
+  pressed again while held.
+
+In a window the viewer counts presses as Chrome does: the same button within 500 ms and 2 px of
+the last press, up to 3. Words in a text field are runs of letters, digits and underscores with
+an apostrophe or full stop between two of them and a comma between digits; Chrome's ICU word
+breaks differ for some scripts. A double click outside a text field selects nothing yet, as the
+page has no document selection. The wheel scrolls an inner scroller by whole pixels; Chrome
+keeps fractions.
+
+`TestInputChrome` drives `browser/testdata/input/input.html` through clicks of each kind and
+option, the mouse and the keyboard, and checks each event the page receives and its state after
+each step against Chrome 143 sent the same input by Playwright 1.58. `TestClickOptions` checks
+`Trial` and `Force`.
+
+## Init scripts
+
+`AddInitScript` on a `Page` or a `Context` adds a script that runs first in each document the
+page loads from then on, as Playwright's `addInitScript` does: as the window is made, before any
+of the document's scripts, while it is empty and loading, in the order the scripts were added,
+the context's first. They run in frames too, about:blank ones as they are made, and in each
+frame made later in the current document, but not again in the current document. One that
+throws is reported to `OnError` and the others still run. The script runs as a classic script;
+for a function, its source must call it. `TestInitScripts` checks all of that against Chrome.
+
+## Cookies and storage state
+
+A `Context`'s `Cookies`, `AddCookies` and `ClearCookies` are Playwright's `cookies`,
+`addCookies` and `clearCookies`, with its `Cookie` and its checks: a cookie to add needs a URL,
+or a domain and a path; a domain without a leading dot is for that host alone; `expires` is in
+seconds since the Unix epoch, -1 for a session cookie. Cookies are listed as Chrome lists them,
+the longest paths first, then the oldest, and one with no `SameSite` reads as `Lax`. A cookie
+Chrome would not keep, such as one with `SameSite` `None` that is not `Secure`, is dropped
+without an error, as Chrome drops it. Expiry is capped at 400 days, as Chrome caps it.
+
+`StorageState` is the context's cookies and the localStorage of each origin that has any, in
+Playwright's JSON shape, so `encoding/json` saves it and loads it, and a Playwright file loads.
+`ContextOptions.StorageState` starts a context with one. IndexedDB is not part of it yet.
+`TestCookiesChrome` checks all of that against Chrome 143 through Playwright 1.58.
+
+## Screenshots
+
+`Screenshot` takes what Playwright's `screenshot` takes:
+
+- the viewport, with its scroll bar;
+- with `FullPage`, the whole document, as wide as its `scrollWidth` and as tall as its
+  `scrollHeight`, up to `MaxHeight` (16384 px unless set): the page as it shows it scrolled where
+  it is, its fixed and sticky boxes where the viewport puts them, and no scroll bar;
+- with `Clip`, a part of either, trimmed to it, its size cut to whole px as Playwright cuts it and
+  its corner rounded as Chrome rounds it;
+- with a `Locator`, the element once it is visible, scrolled into view if it is not, the part of
+  the page its box covers, widened to whole px.
+
+The caret of a focused text field is hidden unless `Caret` is set, as Playwright hides it. A
+`JPEG` is encoded at `Quality` (80 unless set) by Go's encoder, so its bytes differ from Chrome's
+though the pixels it encodes are the same.
+
+`TestScreenshotsChrome` checks each kind pixel for pixel against Chrome 143 through Playwright
+1.58. Playwright runs headless Chrome with `--hide-scrollbars`; avrid keeps the 15 px scroll
+bars of Chrome on Linux, so the test runs Chrome with them shown. Two differences remain:
+
+- For a full-page shot of a page that scrolls, Chrome lays the page out again without its scroll
+  bar while it takes it, and fires `resize` at it. Boxes fixed to the right edge and content as
+  wide as the viewport are then laid out 15 px wider than the page shows them. avrid draws the
+  page as it is laid out, without touching it.
+- `omitBackground`, masks and disabling animations are not there yet.
 
 ## Locators
 
@@ -131,7 +231,6 @@ Playwright:
   later.
 - `Fill` refuses inputs that take no text (date, color, file and the like) and editable
   content (`contenteditable`), which Playwright fills; both are gaps for later.
-- Each press counts as a first click: a second click in quick succession is not a double click.
 
 An action's point is cut to hundredths of a pixel, as Playwright cuts it. The events it
 dispatches have their coordinates as Chrome gives them: a float for the point, whole numbers

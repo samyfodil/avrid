@@ -7,19 +7,29 @@ import (
 )
 
 // NewFrameDocument makes the document of a frame's window that shows
-// about:blank, <html><head></head><body></body></html> with no doctype,
-// apart from the page's, and the event target of its window, at which
-// the events of its nodes end their path as the page's end at the page's
-// window. Its nodes are connected, as the page's are, until
-// CloseFrameDocument.
+// about:blank, empty until FillFrameDocument, apart from the page's, and
+// the event target of its window, at which the events of its nodes end
+// their path as the page's end at the page's window. Its nodes are
+// connected, as the page's are, until CloseFrameDocument.
 func (p *Page) NewFrameDocument() (doc, window Node) {
-	doc = p.CreateDocument("", false)
+	doc = p.node(p.doc.NewDocument())
 	window = p.node(p.doc.NewDocument())
 	if p.frameDocs == nil {
 		p.frameDocs = map[dom.Ref]dom.Ref{}
 	}
 	p.frameDocs[doc.ref()] = window.ref()
 	return doc, window
+}
+
+// FillFrameDocument gives doc, a document NewFrameDocument made, what
+// about:blank holds: <html><head></head><body></body></html> with no
+// doctype.
+func (p *Page) FillFrameDocument(doc Node) {
+	if doc.p != p || !p.inFrame(doc.ref()) {
+		return
+	}
+	html.ParseInto(p.doc, doc.ref(), nil, &p.scratch, html.Options{})
+	p.scratch.Reset()
 }
 
 // CloseFrameDocument takes document doc, which NewFrameDocument made, out

@@ -114,7 +114,7 @@ func (p *Page) text(ctx context.Context, tg target) (string, error) {
 		return res.GetText(), err
 	}
 	var s string
-	err := p.act(ctx, "text", tg, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+	err := p.act(ctx, "text", tg, 0, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		if tg.none() {
 			n = t.rt.Page().Body()
 		} else if n.Type() == page.DocumentNode {

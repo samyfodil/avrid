@@ -69,6 +69,10 @@ const (
 	ContextServiceFillProcedure = "/avrid.browser.v1.ContextService/Fill"
 	// ContextServicePressProcedure is the fully-qualified name of the ContextService's Press RPC.
 	ContextServicePressProcedure = "/avrid.browser.v1.ContextService/Press"
+	// ContextServiceMouseProcedure is the fully-qualified name of the ContextService's Mouse RPC.
+	ContextServiceMouseProcedure = "/avrid.browser.v1.ContextService/Mouse"
+	// ContextServiceKeyboardProcedure is the fully-qualified name of the ContextService's Keyboard RPC.
+	ContextServiceKeyboardProcedure = "/avrid.browser.v1.ContextService/Keyboard"
 	// ContextServiceSelectOptionProcedure is the fully-qualified name of the ContextService's
 	// SelectOption RPC.
 	ContextServiceSelectOptionProcedure = "/avrid.browser.v1.ContextService/SelectOption"
@@ -85,6 +89,20 @@ const (
 	ContextServiceWaitForURLProcedure = "/avrid.browser.v1.ContextService/WaitForURL"
 	// ContextServiceFramesProcedure is the fully-qualified name of the ContextService's Frames RPC.
 	ContextServiceFramesProcedure = "/avrid.browser.v1.ContextService/Frames"
+	// ContextServiceAddInitScriptProcedure is the fully-qualified name of the ContextService's
+	// AddInitScript RPC.
+	ContextServiceAddInitScriptProcedure = "/avrid.browser.v1.ContextService/AddInitScript"
+	// ContextServiceCookiesProcedure is the fully-qualified name of the ContextService's Cookies RPC.
+	ContextServiceCookiesProcedure = "/avrid.browser.v1.ContextService/Cookies"
+	// ContextServiceAddCookiesProcedure is the fully-qualified name of the ContextService's AddCookies
+	// RPC.
+	ContextServiceAddCookiesProcedure = "/avrid.browser.v1.ContextService/AddCookies"
+	// ContextServiceClearCookiesProcedure is the fully-qualified name of the ContextService's
+	// ClearCookies RPC.
+	ContextServiceClearCookiesProcedure = "/avrid.browser.v1.ContextService/ClearCookies"
+	// ContextServiceStorageStateProcedure is the fully-qualified name of the ContextService's
+	// StorageState RPC.
+	ContextServiceStorageStateProcedure = "/avrid.browser.v1.ContextService/StorageState"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -112,6 +130,9 @@ type ContextServiceClient interface {
 	Hover(context.Context, *connect.Request[v1.HoverRequest]) (*connect.Response[v1.HoverResponse], error)
 	Fill(context.Context, *connect.Request[v1.FillRequest]) (*connect.Response[v1.FillResponse], error)
 	Press(context.Context, *connect.Request[v1.PressRequest]) (*connect.Response[v1.PressResponse], error)
+	// Mouse and Keyboard are the page's low-level input.
+	Mouse(context.Context, *connect.Request[v1.MouseRequest]) (*connect.Response[v1.MouseResponse], error)
+	Keyboard(context.Context, *connect.Request[v1.KeyboardRequest]) (*connect.Response[v1.KeyboardResponse], error)
 	SelectOption(context.Context, *connect.Request[v1.SelectOptionRequest]) (*connect.Response[v1.SelectOptionResponse], error)
 	SetChecked(context.Context, *connect.Request[v1.SetCheckedRequest]) (*connect.Response[v1.SetCheckedResponse], error)
 	ScrollIntoView(context.Context, *connect.Request[v1.ScrollIntoViewRequest]) (*connect.Response[v1.ScrollIntoViewResponse], error)
@@ -119,6 +140,13 @@ type ContextServiceClient interface {
 	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
 	WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error)
 	Frames(context.Context, *connect.Request[v1.FramesRequest]) (*connect.Response[v1.FramesResponse], error)
+	// AddInitScript adds a script to run first in each document a page, or
+	// with page_id 0 each page of the context, loads from now on.
+	AddInitScript(context.Context, *connect.Request[v1.AddInitScriptRequest]) (*connect.Response[v1.AddInitScriptResponse], error)
+	Cookies(context.Context, *connect.Request[v1.CookiesRequest]) (*connect.Response[v1.CookiesResponse], error)
+	AddCookies(context.Context, *connect.Request[v1.AddCookiesRequest]) (*connect.Response[v1.AddCookiesResponse], error)
+	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
+	StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -234,6 +262,18 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("Press")),
 			connect.WithClientOptions(opts...),
 		),
+		mouse: connect.NewClient[v1.MouseRequest, v1.MouseResponse](
+			httpClient,
+			baseURL+ContextServiceMouseProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Mouse")),
+			connect.WithClientOptions(opts...),
+		),
+		keyboard: connect.NewClient[v1.KeyboardRequest, v1.KeyboardResponse](
+			httpClient,
+			baseURL+ContextServiceKeyboardProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Keyboard")),
+			connect.WithClientOptions(opts...),
+		),
 		selectOption: connect.NewClient[v1.SelectOptionRequest, v1.SelectOptionResponse](
 			httpClient,
 			baseURL+ContextServiceSelectOptionProcedure,
@@ -270,6 +310,36 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("Frames")),
 			connect.WithClientOptions(opts...),
 		),
+		addInitScript: connect.NewClient[v1.AddInitScriptRequest, v1.AddInitScriptResponse](
+			httpClient,
+			baseURL+ContextServiceAddInitScriptProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("AddInitScript")),
+			connect.WithClientOptions(opts...),
+		),
+		cookies: connect.NewClient[v1.CookiesRequest, v1.CookiesResponse](
+			httpClient,
+			baseURL+ContextServiceCookiesProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Cookies")),
+			connect.WithClientOptions(opts...),
+		),
+		addCookies: connect.NewClient[v1.AddCookiesRequest, v1.AddCookiesResponse](
+			httpClient,
+			baseURL+ContextServiceAddCookiesProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("AddCookies")),
+			connect.WithClientOptions(opts...),
+		),
+		clearCookies: connect.NewClient[v1.ClearCookiesRequest, v1.ClearCookiesResponse](
+			httpClient,
+			baseURL+ContextServiceClearCookiesProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("ClearCookies")),
+			connect.WithClientOptions(opts...),
+		),
+		storageState: connect.NewClient[v1.StorageStateRequest, v1.StorageStateResponse](
+			httpClient,
+			baseURL+ContextServiceStorageStateProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("StorageState")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -292,12 +362,19 @@ type contextServiceClient struct {
 	hover          *connect.Client[v1.HoverRequest, v1.HoverResponse]
 	fill           *connect.Client[v1.FillRequest, v1.FillResponse]
 	press          *connect.Client[v1.PressRequest, v1.PressResponse]
+	mouse          *connect.Client[v1.MouseRequest, v1.MouseResponse]
+	keyboard       *connect.Client[v1.KeyboardRequest, v1.KeyboardResponse]
 	selectOption   *connect.Client[v1.SelectOptionRequest, v1.SelectOptionResponse]
 	setChecked     *connect.Client[v1.SetCheckedRequest, v1.SetCheckedResponse]
 	scrollIntoView *connect.Client[v1.ScrollIntoViewRequest, v1.ScrollIntoViewResponse]
 	element        *connect.Client[v1.ElementRequest, v1.ElementResponse]
 	waitForURL     *connect.Client[v1.WaitForURLRequest, v1.WaitForURLResponse]
 	frames         *connect.Client[v1.FramesRequest, v1.FramesResponse]
+	addInitScript  *connect.Client[v1.AddInitScriptRequest, v1.AddInitScriptResponse]
+	cookies        *connect.Client[v1.CookiesRequest, v1.CookiesResponse]
+	addCookies     *connect.Client[v1.AddCookiesRequest, v1.AddCookiesResponse]
+	clearCookies   *connect.Client[v1.ClearCookiesRequest, v1.ClearCookiesResponse]
+	storageState   *connect.Client[v1.StorageStateRequest, v1.StorageStateResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -385,6 +462,16 @@ func (c *contextServiceClient) Press(ctx context.Context, req *connect.Request[v
 	return c.press.CallUnary(ctx, req)
 }
 
+// Mouse calls avrid.browser.v1.ContextService.Mouse.
+func (c *contextServiceClient) Mouse(ctx context.Context, req *connect.Request[v1.MouseRequest]) (*connect.Response[v1.MouseResponse], error) {
+	return c.mouse.CallUnary(ctx, req)
+}
+
+// Keyboard calls avrid.browser.v1.ContextService.Keyboard.
+func (c *contextServiceClient) Keyboard(ctx context.Context, req *connect.Request[v1.KeyboardRequest]) (*connect.Response[v1.KeyboardResponse], error) {
+	return c.keyboard.CallUnary(ctx, req)
+}
+
 // SelectOption calls avrid.browser.v1.ContextService.SelectOption.
 func (c *contextServiceClient) SelectOption(ctx context.Context, req *connect.Request[v1.SelectOptionRequest]) (*connect.Response[v1.SelectOptionResponse], error) {
 	return c.selectOption.CallUnary(ctx, req)
@@ -415,6 +502,31 @@ func (c *contextServiceClient) Frames(ctx context.Context, req *connect.Request[
 	return c.frames.CallUnary(ctx, req)
 }
 
+// AddInitScript calls avrid.browser.v1.ContextService.AddInitScript.
+func (c *contextServiceClient) AddInitScript(ctx context.Context, req *connect.Request[v1.AddInitScriptRequest]) (*connect.Response[v1.AddInitScriptResponse], error) {
+	return c.addInitScript.CallUnary(ctx, req)
+}
+
+// Cookies calls avrid.browser.v1.ContextService.Cookies.
+func (c *contextServiceClient) Cookies(ctx context.Context, req *connect.Request[v1.CookiesRequest]) (*connect.Response[v1.CookiesResponse], error) {
+	return c.cookies.CallUnary(ctx, req)
+}
+
+// AddCookies calls avrid.browser.v1.ContextService.AddCookies.
+func (c *contextServiceClient) AddCookies(ctx context.Context, req *connect.Request[v1.AddCookiesRequest]) (*connect.Response[v1.AddCookiesResponse], error) {
+	return c.addCookies.CallUnary(ctx, req)
+}
+
+// ClearCookies calls avrid.browser.v1.ContextService.ClearCookies.
+func (c *contextServiceClient) ClearCookies(ctx context.Context, req *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error) {
+	return c.clearCookies.CallUnary(ctx, req)
+}
+
+// StorageState calls avrid.browser.v1.ContextService.StorageState.
+func (c *contextServiceClient) StorageState(ctx context.Context, req *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error) {
+	return c.storageState.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -440,6 +552,9 @@ type ContextServiceHandler interface {
 	Hover(context.Context, *connect.Request[v1.HoverRequest]) (*connect.Response[v1.HoverResponse], error)
 	Fill(context.Context, *connect.Request[v1.FillRequest]) (*connect.Response[v1.FillResponse], error)
 	Press(context.Context, *connect.Request[v1.PressRequest]) (*connect.Response[v1.PressResponse], error)
+	// Mouse and Keyboard are the page's low-level input.
+	Mouse(context.Context, *connect.Request[v1.MouseRequest]) (*connect.Response[v1.MouseResponse], error)
+	Keyboard(context.Context, *connect.Request[v1.KeyboardRequest]) (*connect.Response[v1.KeyboardResponse], error)
 	SelectOption(context.Context, *connect.Request[v1.SelectOptionRequest]) (*connect.Response[v1.SelectOptionResponse], error)
 	SetChecked(context.Context, *connect.Request[v1.SetCheckedRequest]) (*connect.Response[v1.SetCheckedResponse], error)
 	ScrollIntoView(context.Context, *connect.Request[v1.ScrollIntoViewRequest]) (*connect.Response[v1.ScrollIntoViewResponse], error)
@@ -447,6 +562,13 @@ type ContextServiceHandler interface {
 	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
 	WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error)
 	Frames(context.Context, *connect.Request[v1.FramesRequest]) (*connect.Response[v1.FramesResponse], error)
+	// AddInitScript adds a script to run first in each document a page, or
+	// with page_id 0 each page of the context, loads from now on.
+	AddInitScript(context.Context, *connect.Request[v1.AddInitScriptRequest]) (*connect.Response[v1.AddInitScriptResponse], error)
+	Cookies(context.Context, *connect.Request[v1.CookiesRequest]) (*connect.Response[v1.CookiesResponse], error)
+	AddCookies(context.Context, *connect.Request[v1.AddCookiesRequest]) (*connect.Response[v1.AddCookiesResponse], error)
+	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
+	StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -558,6 +680,18 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("Press")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceMouseHandler := connect.NewUnaryHandler(
+		ContextServiceMouseProcedure,
+		svc.Mouse,
+		connect.WithSchema(contextServiceMethods.ByName("Mouse")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceKeyboardHandler := connect.NewUnaryHandler(
+		ContextServiceKeyboardProcedure,
+		svc.Keyboard,
+		connect.WithSchema(contextServiceMethods.ByName("Keyboard")),
+		connect.WithHandlerOptions(opts...),
+	)
 	contextServiceSelectOptionHandler := connect.NewUnaryHandler(
 		ContextServiceSelectOptionProcedure,
 		svc.SelectOption,
@@ -592,6 +726,36 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		ContextServiceFramesProcedure,
 		svc.Frames,
 		connect.WithSchema(contextServiceMethods.ByName("Frames")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceAddInitScriptHandler := connect.NewUnaryHandler(
+		ContextServiceAddInitScriptProcedure,
+		svc.AddInitScript,
+		connect.WithSchema(contextServiceMethods.ByName("AddInitScript")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceCookiesHandler := connect.NewUnaryHandler(
+		ContextServiceCookiesProcedure,
+		svc.Cookies,
+		connect.WithSchema(contextServiceMethods.ByName("Cookies")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceAddCookiesHandler := connect.NewUnaryHandler(
+		ContextServiceAddCookiesProcedure,
+		svc.AddCookies,
+		connect.WithSchema(contextServiceMethods.ByName("AddCookies")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceClearCookiesHandler := connect.NewUnaryHandler(
+		ContextServiceClearCookiesProcedure,
+		svc.ClearCookies,
+		connect.WithSchema(contextServiceMethods.ByName("ClearCookies")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceStorageStateHandler := connect.NewUnaryHandler(
+		ContextServiceStorageStateProcedure,
+		svc.StorageState,
+		connect.WithSchema(contextServiceMethods.ByName("StorageState")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -630,6 +794,10 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceFillHandler.ServeHTTP(w, r)
 		case ContextServicePressProcedure:
 			contextServicePressHandler.ServeHTTP(w, r)
+		case ContextServiceMouseProcedure:
+			contextServiceMouseHandler.ServeHTTP(w, r)
+		case ContextServiceKeyboardProcedure:
+			contextServiceKeyboardHandler.ServeHTTP(w, r)
 		case ContextServiceSelectOptionProcedure:
 			contextServiceSelectOptionHandler.ServeHTTP(w, r)
 		case ContextServiceSetCheckedProcedure:
@@ -642,6 +810,16 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceWaitForURLHandler.ServeHTTP(w, r)
 		case ContextServiceFramesProcedure:
 			contextServiceFramesHandler.ServeHTTP(w, r)
+		case ContextServiceAddInitScriptProcedure:
+			contextServiceAddInitScriptHandler.ServeHTTP(w, r)
+		case ContextServiceCookiesProcedure:
+			contextServiceCookiesHandler.ServeHTTP(w, r)
+		case ContextServiceAddCookiesProcedure:
+			contextServiceAddCookiesHandler.ServeHTTP(w, r)
+		case ContextServiceClearCookiesProcedure:
+			contextServiceClearCookiesHandler.ServeHTTP(w, r)
+		case ContextServiceStorageStateProcedure:
+			contextServiceStorageStateHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -719,6 +897,14 @@ func (UnimplementedContextServiceHandler) Press(context.Context, *connect.Reques
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Press is not implemented"))
 }
 
+func (UnimplementedContextServiceHandler) Mouse(context.Context, *connect.Request[v1.MouseRequest]) (*connect.Response[v1.MouseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Mouse is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Keyboard(context.Context, *connect.Request[v1.KeyboardRequest]) (*connect.Response[v1.KeyboardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Keyboard is not implemented"))
+}
+
 func (UnimplementedContextServiceHandler) SelectOption(context.Context, *connect.Request[v1.SelectOptionRequest]) (*connect.Response[v1.SelectOptionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.SelectOption is not implemented"))
 }
@@ -741,4 +927,24 @@ func (UnimplementedContextServiceHandler) WaitForURL(context.Context, *connect.R
 
 func (UnimplementedContextServiceHandler) Frames(context.Context, *connect.Request[v1.FramesRequest]) (*connect.Response[v1.FramesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Frames is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) AddInitScript(context.Context, *connect.Request[v1.AddInitScriptRequest]) (*connect.Response[v1.AddInitScriptResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.AddInitScript is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Cookies(context.Context, *connect.Request[v1.CookiesRequest]) (*connect.Response[v1.CookiesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Cookies is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) AddCookies(context.Context, *connect.Request[v1.AddCookiesRequest]) (*connect.Response[v1.AddCookiesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.AddCookies is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.ClearCookies is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.StorageState is not implemented"))
 }

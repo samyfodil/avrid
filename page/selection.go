@@ -365,6 +365,112 @@ func wordAfter(v string, i int) int {
 	return i
 }
 
+// selectAround selects, around the caret just placed in text field f, the
+// word, run of spaces or mark there for the second click of a press in a
+// row, and its line with the line break after it for a third or more, as
+// Chrome selects by word and by paragraph.
+func (p *Page) selectAround(f Node, clicks int) {
+	s := p.selOf(f)
+	v := f.Value()
+	s.clamped(v)
+	_, o := s.caretEnds()
+	a, b := o, o
+	if clicks >= 3 {
+		for a > 0 && v[a-1] != '\n' {
+			a--
+		}
+		for b < len(v) && v[b] != '\n' {
+			b++
+		}
+		if b < len(v) {
+			b++
+		}
+	} else {
+		a, b = wordAround(v, o)
+	}
+	s.setEnds(a, b)
+	s.goal, s.reveal = math.NaN(), true
+	p.changed()
+}
+
+// wordAround is the word, run of spaces, or other character that starts
+// at or takes in i of v, or at the end of v or of a line, the one before:
+// a word is letters, digits and underscores, with an apostrophe or full
+// stop between two of them, as in "it's" and "3.14", and a comma between
+// two digits, as Blink picks the word after a boundary.
+func wordAround(v string, i int) (start, end int) {
+	if v == "" {
+		return 0, 0
+	}
+	if i > 0 && (i >= len(v) || v[i] == '\n') {
+		i = before(v, i)
+	}
+	r, _ := utf8.DecodeRuneInString(v[i:])
+	in := func(j int) bool {
+		q, _ := utf8.DecodeRuneInString(v[j:])
+		if unicode.IsSpace(r) {
+			return unicode.IsSpace(q)
+		}
+		if wordRune(v, j) {
+			return true
+		}
+		if j == 0 || after(v, j) >= len(v) || !wordRune(v, before(v, j)) || !wordRune(v, after(v, j)) {
+			return false
+		}
+		switch q {
+		case '\'', '.', '’':
+			return true
+		case ',':
+			pr, _ := utf8.DecodeLastRuneInString(v[:j])
+			nx, _ := utf8.DecodeRuneInString(v[after(v, j):])
+			return unicode.IsDigit(pr) && unicode.IsDigit(nx)
+		}
+		return false
+	}
+	start, end = i, after(v, i)
+	if !unicode.IsSpace(r) && !wordRune(v, i) {
+		return start, end
+	}
+	for start > 0 && in(before(v, start)) {
+		start = before(v, start)
+	}
+	for end < len(v) && in(end) {
+		end = after(v, end)
+	}
+	return start, end
+}
+
+// mouseSelected notes whether the mouse made the selection of text field
+// f a range, to fire select at it as the button is released.
+func (p *Page) mouseSelected(f Node) {
+	p.events.selected = Node{}
+	if s, e, _ := f.Selection(); s != e {
+		p.events.selected = f
+	}
+}
+
+// fireSelect fires select at the text field whose selection the mouse
+// made a range, as Chrome does once the button's release and click are
+// handled.
+func (p *Page) fireSelect() {
+	f := p.events.selected
+	p.events.selected = Node{}
+	if f.IsZero() || !f.IsConnected() {
+		return
+	}
+	if s, e, _ := f.Selection(); s != e {
+		f.Dispatch(&Event{Type: "select", Bubbles: true, Trusted: true})
+	}
+}
+
+// keySelected fires select at text field t if a key changed its
+// selection from [start, end) into a range.
+func (p *Page) keySelected(t Node, start, end int) {
+	if s, e, _ := t.Selection(); s != e && (s != start || e != end) {
+		t.Dispatch(&Event{Type: "select", Bubbles: true, Trusted: true})
+	}
+}
+
 // local is (x, y) of the viewport in px from the corner of n's border
 // box, through the transforms n is drawn in.
 func (p *Page) local(n Node, x, y float64) (lx, ly float64, ok bool) {

@@ -78,7 +78,7 @@ func TestMatchCachePixels(t *testing.T) {
 				if step%2 == 0 {
 					p.ElementByID("i0").Focus()
 				} else {
-					p.MouseDown(250, 150, 0, Mods{})
+					p.MouseDown(250, 150, 0, 1, Mods{})
 					p.MouseUp(250, 150, 0, Mods{})
 				}
 			case 7:

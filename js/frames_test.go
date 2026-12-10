@@ -59,7 +59,7 @@ addEventListener('message', e => {
 	}
 	r.Frame()
 	r.Page().MouseMove(25, 17, page.Mods{})
-	r.Page().MouseDown(25, 17, 0, page.Mods{})
+	r.Page().MouseDown(25, 17, 0, 1, page.Mods{})
 	r.Page().MouseUp(25, 17, 0, page.Mods{})
 	want := "log: frame kid true true 0|log: loaded true 1|log: page got setup https://f.test true 1|log: frame got hello|log: frame click 20 12"
 	if got := strings.Join(l.out, "|"); got != want {

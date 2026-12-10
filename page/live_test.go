@@ -374,7 +374,7 @@ func TestLiveHover(t *testing.T) {
 	sp, _ := p.Body().QuerySelector("span")
 	sx, sy, sw, sh, _ := sp.Bounds()
 	p.MouseMove(sx+sw/2, sy+sh/2, Mods{})
-	p.MouseDown(sx+sw/2, sy+sh/2, 0, Mods{})
+	p.MouseDown(sx+sw/2, sy+sh/2, 0, 1, Mods{})
 	same(t, p, `<style>body{margin:8px} div{width:60px;height:40px;background:teal} span{color:red}</style><body><div id=d></div><p><span>x</span></p></body>`)
 	p.MouseUp(sx+sw/2, sy+sh/2, 0, Mods{})
 	same(t, p, css+`<body><div id=d></div><p><span>x</span></p></body>`)

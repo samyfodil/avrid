@@ -608,6 +608,90 @@ func (j *Jar) Set(u *url.URL, in Init, a Access) error {
 	return j.set(u, c, a)
 }
 
+// Put keeps c as a program sets a cookie, as Chrome's DevTools protocol
+// sets one: for the URL its Domain and Path make, https if it is Secure,
+// with every access but a script's. A Domain without a leading dot is
+// for that host alone. Its expiry is capped as Chrome caps it, and
+// Created and Accessed are now. It reports ErrInvalid or ErrRefused for
+// a cookie Chrome would not keep.
+func (j *Jar) Put(c Cookie) error {
+	host := strings.ToLower(strings.TrimPrefix(c.Domain, "."))
+	if host == "" || c.Path == "" || c.Path[0] != '/' || !validName(c.Name) || !validValue(c.Value) ||
+		c.Name == "" && c.Value == "" || len(c.Name)+len(c.Value) > maxNameValue || len(c.Path) > maxAttribute {
+		return ErrInvalid
+	}
+	scheme := "http"
+	if c.Secure {
+		scheme = "https"
+	}
+	u := &url.URL{Scheme: scheme, Host: host, Path: c.Path}
+	if !cookieable(u) {
+		return ErrRefused
+	}
+	d := ""
+	if strings.HasPrefix(c.Domain, ".") {
+		d = c.Domain
+	}
+	domain, ok := domainFor(u, d)
+	if !ok || !prefixOK(c.Name, u, c.Secure, d, c.Path) || c.Name == "" && hiddenPrefix(c.Value) {
+		return ErrInvalid
+	}
+	j.mu.Lock()
+	now := j.now()
+	j.mu.Unlock()
+	k := &Cookie{Name: c.Name, Value: c.Value, Domain: domain, Path: c.Path, Expires: capped(c.Expires, now),
+		Secure: c.Secure, HttpOnly: c.HttpOnly, SameSite: c.SameSite, Priority: c.Priority, Partition: c.Partition,
+		Created: now, Accessed: now}
+	return j.set(u, k, Access{Context: ContextStrict, Partition: c.Partition})
+}
+
+// All is every cookie the jar keeps that has not expired, as Chrome lists
+// them all: those with the longest paths first, then the oldest.
+func (j *Jar) All() []Cookie {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	now := j.now()
+	var all []Cookie
+	for _, m := range j.parts {
+		for _, list := range m {
+			for _, c := range list {
+				if !c.expired(now) {
+					all = append(all, *c)
+				}
+			}
+		}
+	}
+	slices.SortFunc(all, func(a, b Cookie) int {
+		if d := len(b.Path) - len(a.Path); d != 0 {
+			return d
+		}
+		return a.Created.Compare(b.Created)
+	})
+	return all
+}
+
+// Delete deletes the cookies match reports true for.
+func (j *Jar) Delete(match func(*Cookie) bool) {
+	j.mu.Lock()
+	var changes []Change
+	for _, m := range j.parts {
+		for k, list := range m {
+			keep := list[:0]
+			for _, c := range list {
+				if match(c) {
+					changes = append(changes, Change{Cookie: *c, Deleted: true})
+					continue
+				}
+				keep = append(keep, c)
+			}
+			clear(list[len(keep):])
+			m[k] = keep
+		}
+	}
+	j.mu.Unlock()
+	j.tell(changes)
+}
+
 // escapePath is path with what a URL's path escapes escaped, as Chrome
 // keeps a cookie path a script gives.
 func escapePath(path string) string {

@@ -1,6 +1,7 @@
 package js
 
 import (
+	"maps"
 	"slices"
 	"sync"
 
@@ -24,6 +25,13 @@ type Origins struct {
 func NewOrigins() *Origins {
 	return &Origins{local: map[string]*Storage{}, idb: map[string]*idbOrigin{}, caches: map[string]*cacheOrigin{},
 		opfs: map[string]*opfsOrigin{}, locks: map[string]*lockOrigin{}}
+}
+
+// LocalOrigins are the origins that have a localStorage, in order.
+func (o *Origins) LocalOrigins() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Sorted(maps.Keys(o.local))
 }
 
 // Local is the localStorage of origin, a serialized one.

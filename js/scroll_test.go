@@ -44,7 +44,7 @@ t.addEventListener('mousedown', e => console.log('down', e.clientY, e.pageY));
 	run(`scrollBy({top: 50}); de.scrollTop += 10; console.log(scrollY)`)
 	run(`t.scrollIntoView(); console.log(scrollY, t.getBoundingClientRect().top)`)
 	run(`scrollTo({top: 1e9}); console.log(scrollY, document.elementFromPoint(10, 150) === t)`)
-	r.Page().MouseDown(10, 950, 0, page.Mods{})
+	r.Page().MouseDown(10, 950, 0, 1, page.Mods{})
 	want := []string{
 		"log: 0 285 200 1000 true",
 		"log: 300 300 600",

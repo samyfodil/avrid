@@ -1004,23 +1004,32 @@ class DragEvent extends MouseEvent {
 	get dataTransfer() { return this.#dt; }
 }
 
+// A wheel event's legacy wheelDelta is, made by a script, its deltas cut to
+// whole numbers unless given; from the wheel, 120 a notch the other way,
+// each event a notch as Chrome counts those it is sent.
+const wholeDelta = v => v > 2147483647 ? 2147483647 : v < -2147483648 ? -2147483648 : Math.trunc(v) || 0;
 class WheelEvent extends MouseEvent {
-	#dx; #dy; #dz; #mode;
+	#dx; #dy; #dz; #mode; #wdx; #wdy;
 	constructor(type, init) {
 		needs('WheelEvent', 1, arguments.length);
 		super(type, init);
 		init = init || {};
-		this.#dx = +init.deltaX || 0; this.#dy = +init.deltaY || 0; this.#dz = +init.deltaZ || 0;
+		const wx = init.wheelDeltaX | 0, wy = init.wheelDeltaY | 0;
+		this.#wdx = wx || wholeDelta(+init.deltaX || 0); this.#wdy = wy || wholeDelta(+init.deltaY || 0);
+		this.#dx = +init.deltaX || -wx || 0; this.#dy = +init.deltaY || -wy || 0; this.#dz = +init.deltaZ || 0;
 		this.#mode = init.deltaMode | 0;
 	}
 	get deltaX() { return this.#dx; }
 	get deltaY() { return this.#dy; }
 	get deltaZ() { return this.#dz; }
 	get deltaMode() { return this.#mode; }
+	get wheelDeltaX() { return this.#wdx; }
+	get wheelDeltaY() { return this.#wdy; }
+	get wheelDelta() { return this.#wdy || this.#wdx; }
 }
 
 class KeyboardEvent extends UIEvent {
-	#key; #code; #repeat; #location;
+	#key; #code; #repeat; #location; #keyCode; #charCode;
 	constructor(type, init) {
 		needs('KeyboardEvent', 1, arguments.length);
 		super(type, init);
@@ -1028,7 +1037,9 @@ class KeyboardEvent extends UIEvent {
 		this.#key = init.key === undefined ? '' : String(init.key);
 		this.#code = init.code === undefined ? '' : String(init.code);
 		this.#repeat = !!init.repeat;
-		this.#location = init.location | 0;
+		this.#location = init.location >>> 0;
+		this.#charCode = init.charCode >>> 0;
+		this.#keyCode = init.keyCode >>> 0;
 		mods(this, init);
 	}
 	get key() { return this.#key; }
@@ -1036,24 +1047,37 @@ class KeyboardEvent extends UIEvent {
 	get repeat() { return this.#repeat; }
 	get location() { return this.#location; }
 	get isComposing() { return false; }
-	get keyCode() { return keyCode(this.#key); }
-	static { keyWhich = e => #key in e ? keyCode(e.#key) : undefined; }
-	get charCode() { return this.type === 'keypress' && this.#key.length === 1 ? this.#key.codePointAt(0) : 0; }
+	get keyCode() { return this.#keyCode; }
+	static { keyWhich = e => #key in e ? e.#keyCode : undefined; }
+	get charCode() { return this.#charCode; }
 }
 def(KeyboardEvent.prototype, modProps);
 
+// keyCodes are the Windows virtual-key codes of the keys of a US keyboard
+// by code, which Chrome gives a key event from the keyboard as its keyCode.
 const keyCodes = {
-	Backspace: 8, Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt: 18, Escape: 27, ' ': 32,
-	PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39,
-	ArrowDown: 40, Delete: 46, Meta: 91,
+	Backspace: 8, Tab: 9, Enter: 13, NumpadEnter: 13, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ControlRight: 17,
+	AltLeft: 18, AltRight: 18, Pause: 19, CapsLock: 20, Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35, Home: 36,
+	ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PrintScreen: 44, Insert: 45, Delete: 46,
+	MetaLeft: 91, MetaRight: 92, ContextMenu: 93, NumpadMultiply: 106, NumpadAdd: 107, NumpadSubtract: 109,
+	NumpadDecimal: 110, NumpadDivide: 111, NumLock: 144, ScrollLock: 145, Semicolon: 186, Equal: 187, Comma: 188,
+	Minus: 189, Period: 190, Slash: 191, Backquote: 192, BracketLeft: 219, Backslash: 220, BracketRight: 221, Quote: 222,
 };
-function keyCode(k) {
-	if (k in keyCodes) return keyCodes[k];
-	if (k.length === 1) {
-		const c = k.toUpperCase().charCodeAt(0);
-		if (c >= 48 && c <= 57 || c >= 65 && c <= 90) return c;
+// keyFields are a key event's keyCode, charCode and location from the
+// keyboard: for keypress, the code of the character it types as both.
+function keyFields(type, key, code) {
+	let m;
+	const side = /^(?:Shift|Control|Alt|Meta)(Left|Right)$/.exec(code);
+	const location = side ? (side[1] === 'Left' ? 1 : 2) : /^Numpad/.test(code) ? 3 : 0;
+	if (type === 'keypress') {
+		const c = key === 'Enter' ? 13 : [...key].length === 1 ? key.codePointAt(0) : 0;
+		return { keyCode: c, charCode: c, location };
 	}
-	return 0;
+	let k = keyCodes[code] ?? 0;
+	if ((m = /^(?:Key|Digit)(.)$/.exec(code))) k = m[1].charCodeAt(0);
+	else if ((m = /^Numpad(\d)$/.exec(code))) k = 96 + +m[1];
+	else if ((m = /^F(\d+)$/.exec(code))) k = 111 + +m[1];
+	return { keyCode: k, charCode: 0, location };
 }
 
 class FocusEvent extends UIEvent {
@@ -1133,7 +1157,7 @@ class InputEvent extends UIEvent {
 }
 
 // mkEvent makes the object of an event the page dispatches.
-function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, detail, related, key, code, repeat, alt, ctrl, meta, shift, composed, plain, name, elapsed, view, oldState, newState, stamp, inputType, data) {
+function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, detail, related, key, code, repeat, alt, ctrl, meta, shift, composed, plain, name, elapsed, view, oldState, newState, stamp, inputType, data, dx, dy) {
 	if (trusted) x = Math.fround(x), y = Math.fround(y);
 	const init = { bubbles, cancelable, composed, detail, clientX: x, clientY: y, button, buttons, relatedTarget: wrap(related),
 		key, code, repeat, altKey: alt, ctrlKey: ctrl, metaKey: meta, shiftKey: shift, view: winOf.get(view) ?? null };
@@ -1151,7 +1175,11 @@ function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, 
 		}
 		e = new DragEvent(type, init);
 	} else if (/^(dblclick|mouse(down|up|move|over|out|enter|leave))$/.test(type)) e = new MouseEvent(type, init);
-	else if (/^key(down|up|press)$/.test(type)) e = new KeyboardEvent(type, init);
+	else if (type === 'wheel' && trusted) {
+		const notch = d => d > 0 ? -120 : d < 0 ? 120 : 0;
+		e = new WheelEvent(type, { ...init, deltaX: dx, deltaY: dy, wheelDeltaX: notch(dx), wheelDeltaY: notch(dy) });
+	}
+	else if (/^key(down|up|press)$/.test(type)) e = new KeyboardEvent(type, trusted ? { ...init, ...keyFields(type, key, code) } : init);
 	else if (/^(focus|blur|focusin|focusout)$/.test(type)) e = new FocusEvent(type, init);
 	else if (type === 'input' && !plain || type === 'beforeinput') e = new InputEvent(type, { ...init, inputType, data: data || null });
 	else if (type === 'submit') e = new SubmitEvent(type, { bubbles, cancelable, submitter: wrap(related) });
@@ -1293,6 +1321,15 @@ function forget(l) {
 	}
 }
 
+// passiveByDefault reports whether a listener for type at t is passive
+// unless it says otherwise: one for the wheel or touches that scroll, at
+// a window, a document, or a document's root or body (DOM).
+const passiveByDefault = (t, type) => {
+	if (!/^(wheel|mousewheel|touchstart|touchmove)$/.test(type)) return false;
+	if (winRefs.has(t) || t instanceof Document) return true;
+	const d = t instanceof Node ? t.ownerDocument : null;
+	return !!d && (t === d.documentElement || t === d.body);
+};
 class EventTarget {
 	addEventListener(type, cb, opts = undefined) {
 		// An operation called with no this is the global object's (WebIDL).
@@ -1301,7 +1338,8 @@ class EventTarget {
 		type = String(type);
 		const cap = capture(opts);
 		const once = !!(opts && typeof opts === 'object' && opts.once);
-		const passive = !!(opts && typeof opts === 'object' && opts.passive);
+		const pv = opts && typeof opts === 'object' ? opts.passive : undefined;
+		const passive = pv === undefined ? passiveByDefault(t, type) : !!pv;
 		const signal = opts && typeof opts === 'object' ? opts.signal : undefined;
 		if (signal && signal.aborted) return;
 		const r = winRefs.get(t) ?? refs.get(t);

@@ -30,6 +30,9 @@ const (
 	editable
 	// pointer: the element at the point to act at is it, or in it.
 	pointer
+	// forced: with pointer, the element is scrolled into view and acted
+	// at without the check.
+	forced
 )
 
 // waiting is what an element waits for before an action: what it is not
@@ -42,7 +45,7 @@ type waiting string
 // have it wait longer, or fail. A navigation that what fn did starts is
 // waited for until it commits, as Playwright waits for one an action
 // starts. The action is bounded by ctx and the context's ActionTimeout.
-func (p *Page) act(ctx context.Context, name string, tg target, checks check, fn func(t *Tab, n page.Node, x, y float64) (waiting, error)) error {
+func (p *Page) act(ctx context.Context, name string, tg target, checks check, at *Point, fn func(t *Tab, n page.Node, x, y float64) (waiting, error)) error {
 	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
 	defer cancel()
 	var why atomic.Pointer[waiting]
@@ -87,7 +90,12 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, fn
 			}
 			var x, y float64
 			if !n.IsZero() {
-				x, y = point(n.Page(), n)
+				if at != nil {
+					ox, oy, _ := n.Page().PaddingOrigin(n)
+					x, y = ox+at.X, oy+at.Y
+				} else {
+					x, y = point(n.Page(), n)
+				}
 				x, y = topPoint(t.rt, n, x, y)
 			}
 			if checks&stable != 0 {
@@ -102,7 +110,7 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, fn
 				}
 			}
 			_, sy := pg.ScrollPosition()
-			if checks&pointer != 0 {
+			if checks&pointer != 0 && checks&forced == 0 {
 				if hit := pg.ElementAtDeep(x, y); !within(hit, n) {
 					return wait(waiting(describe(hit) + " intercepts pointer events"))
 				}
@@ -230,33 +238,97 @@ func describe(n page.Node) string {
 
 // Click clicks the element ref names with the main mouse button, as a
 // user moving the mouse to it and pressing the button does, once it is
-// visible, stable, enabled and not covered, scrolling it into view.
-func (p *Page) Click(ctx context.Context, ref string) error { return p.click(ctx, target{ref: ref}) }
+// visible, stable, enabled and not covered, scrolling it into view. The
+// options change the button, the number of clicks, where it clicks, and
+// what it waits for, as Playwright's do.
+func (p *Page) Click(ctx context.Context, ref string, opts ...ClickOptions) error {
+	return p.click(ctx, "click", target{ref: ref}, first(opts))
+}
 
-func (p *Page) click(ctx context.Context, tg target) error {
+// DblClick double clicks the element ref names, as Click clicks it.
+func (p *Page) DblClick(ctx context.Context, ref string, opts ...ClickOptions) error {
+	o := first(opts)
+	o.ClickCount = 2
+	return p.click(ctx, "double click", target{ref: ref}, o)
+}
+
+func (p *Page) click(ctx context.Context, name string, tg target, o ClickOptions) error {
 	if ch := p.c.child; ch != nil {
-		_, err := act(ctx, ch, p, ch.client.Click, &browserv1.ClickRequest{PageId: p.id, Target: tg.wire()})
+		_, err := act(ctx, ch, p, ch.client.Click, &browserv1.ClickRequest{PageId: p.id, Target: tg.wire(), Options: pointerOptions(o)})
 		return err
 	}
-	return p.act(ctx, "click", tg, visible|stable|enabled|pointer, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
-		t.handle(window.Event{Kind: window.MouseMove, X: x, Y: y})
-		t.handle(window.Event{Kind: window.MouseDown, X: x, Y: y})
-		t.handle(window.Event{Kind: window.MouseUp, X: x, Y: y})
+	checks := visible | stable | enabled | pointer
+	if o.Force {
+		checks = pointer | forced
+	}
+	count := max(o.ClickCount, 1)
+	var restore func()
+	err := p.act(ctx, name, tg, checks, o.Position, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
+		if o.Trial {
+			return "", nil
+		}
+		restore = t.holdMods(o.Modifiers)
+		t.mouseTo(x, y, 1)
+		if o.Delay > 0 {
+			t.mouseButton(window.MouseDown, o.Button, 1)
+			return "", nil
+		}
+		for c := 1; c <= count; c++ {
+			t.mouseButton(window.MouseDown, o.Button, c)
+			t.mouseButton(window.MouseUp, o.Button, c)
+		}
+		restore()
 		return "", nil
 	})
+	if err != nil || o.Trial || o.Delay <= 0 {
+		return err
+	}
+	return p.restOfClicks(ctx, o.Button, count, o.Delay, func(*Tab) { restore() })
+}
+
+// pointerOptions are o as the child process takes them.
+func pointerOptions(o ClickOptions) *browserv1.PointerOptions {
+	w := &browserv1.PointerOptions{Button: int32(o.Button), ClickCount: int32(o.ClickCount), DelayNs: int64(o.Delay),
+		Modifiers: uint32(o.Modifiers), Force: o.Force, Trial: o.Trial}
+	if o.Position != nil {
+		w.Positioned, w.X, w.Y = true, o.Position.X, o.Position.Y
+	}
+	return w
+}
+
+// clickOptions are the ClickOptions w gives.
+func clickOptions(w *browserv1.PointerOptions) ClickOptions {
+	o := ClickOptions{Button: MouseButton(w.GetButton()), ClickCount: int(w.GetClickCount()), Delay: time.Duration(w.GetDelayNs()),
+		Modifiers: Modifiers(w.GetModifiers()), Force: w.GetForce(), Trial: w.GetTrial()}
+	if w.GetPositioned() {
+		o.Position = &Point{w.GetX(), w.GetY()}
+	}
+	return o
 }
 
 // Hover moves the mouse over the element ref names once it is visible,
 // stable and not covered, scrolling it into view.
-func (p *Page) Hover(ctx context.Context, ref string) error { return p.hover(ctx, target{ref: ref}) }
+func (p *Page) Hover(ctx context.Context, ref string, opts ...HoverOptions) error {
+	return p.hover(ctx, target{ref: ref}, first(opts))
+}
 
-func (p *Page) hover(ctx context.Context, tg target) error {
+func (p *Page) hover(ctx context.Context, tg target, o HoverOptions) error {
 	if ch := p.c.child; ch != nil {
-		_, err := act(ctx, ch, p, ch.client.Hover, &browserv1.HoverRequest{PageId: p.id, Target: tg.wire()})
+		_, err := act(ctx, ch, p, ch.client.Hover, &browserv1.HoverRequest{PageId: p.id, Target: tg.wire(),
+			Options: pointerOptions(ClickOptions{Modifiers: o.Modifiers, Position: o.Position, Force: o.Force, Trial: o.Trial})})
 		return err
 	}
-	return p.act(ctx, "hover", tg, visible|stable|pointer, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
-		t.handle(window.Event{Kind: window.MouseMove, X: x, Y: y})
+	checks := visible | stable | pointer
+	if o.Force {
+		checks = pointer | forced
+	}
+	return p.act(ctx, "hover", tg, checks, o.Position, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
+		if o.Trial {
+			return "", nil
+		}
+		restore := t.holdMods(o.Modifiers)
+		t.mouseTo(x, y, 1)
+		restore()
 		return "", nil
 	})
 }
@@ -275,7 +347,7 @@ func (p *Page) fill(ctx context.Context, tg target, value string) error {
 		_, err := act(ctx, ch, p, ch.client.Fill, &browserv1.FillRequest{PageId: p.id, Target: tg.wire(), Value: value})
 		return err
 	}
-	return p.act(ctx, "fill", tg, visible|editable, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+	return p.act(ctx, "fill", tg, visible|editable, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		switch n.LocalName() {
 		case "textarea":
 		case "input":
@@ -297,9 +369,7 @@ func (p *Page) fill(ctx context.Context, tg target, value string) error {
 		n.Focus()
 		n.Select()
 		if value == "" {
-			for _, e := range (press{key: keys["Delete"]}).events() {
-				t.handle(e)
-			}
+			t.press(press{key: keys["Delete"]})
 			return "", nil
 		}
 		t.rt.Page().InsertText(value)
@@ -312,31 +382,44 @@ func (p *Page) fill(ctx context.Context, tg target, value string) error {
 // empty: "Enter", "a", "KeyA", "Control+A", "Shift+ArrowLeft". The key
 // events go through the browser as a user's would, so a key that scrolls
 // the page scrolls it.
-func (p *Page) Press(ctx context.Context, ref, key string) error {
-	return p.press(ctx, target{ref: ref}, key)
+func (p *Page) Press(ctx context.Context, ref, key string, opts ...KeyOptions) error {
+	return p.press(ctx, target{ref: ref}, key, first(opts).Delay, false)
 }
 
-func (p *Page) press(ctx context.Context, tg target, key string) error {
+// press presses key at the element tg finds, or each key that types key
+// in turn if sequentially, each held for delay.
+func (p *Page) press(ctx context.Context, tg target, key string, delay time.Duration, sequentially bool) error {
 	if ch := p.c.child; ch != nil {
-		_, err := act(ctx, ch, p, ch.client.Press, &browserv1.PressRequest{PageId: p.id, Target: tg.wire(), Key: key})
+		_, err := act(ctx, ch, p, ch.client.Press, &browserv1.PressRequest{PageId: p.id, Target: tg.wire(), Key: key,
+			DelayNs: int64(delay), Sequentially: sequentially})
 		return err
 	}
-	k, err := parsePress(key)
-	if err != nil {
-		return err
+	ks := typed(key)
+	if !sequentially {
+		k, err := parsePress(key)
+		if err != nil {
+			return err
+		}
+		ks = []press{k}
 	}
-	return p.act(ctx, "press", tg, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+	err := p.act(ctx, "press", tg, 0, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		if !n.IsZero() {
 			focusFrames(t, n)
 			if n.Page().ActiveElement() != n {
 				n.Focus()
 			}
 		}
-		for _, e := range k.events() {
-			t.handle(e)
+		if delay <= 0 {
+			for _, k := range ks {
+				t.press(k)
+			}
 		}
 		return "", nil
 	})
+	if err != nil || delay <= 0 {
+		return err
+	}
+	return p.pressKeys(ctx, ks, delay)
 }
 
 // SelectOption selects the options of the select ref names whose value
@@ -354,7 +437,7 @@ func (p *Page) selectOption(ctx context.Context, tg target, values []string) ([]
 		return res.GetValues(), err
 	}
 	var chose []string
-	err := p.act(ctx, "select option", tg, visible|enabled, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+	err := p.act(ctx, "select option", tg, visible|enabled, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		if n.LocalName() != "select" {
 			return "", fmt.Errorf("browser: select option %s: not a select", tg)
 		}
@@ -409,7 +492,7 @@ func (p *Page) setChecked(ctx context.Context, tg target, on bool) error {
 		return err
 	}
 	state := func() (checked bool, err error) {
-		err = p.act(ctx, "check", tg, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+		err = p.act(ctx, "check", tg, 0, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 			c, ok := checkedState(n)
 			if !ok {
 				return "", fmt.Errorf("browser: check %s: not a checkbox or radio button", tg)
@@ -423,7 +506,7 @@ func (p *Page) setChecked(ctx context.Context, tg target, on bool) error {
 	if err != nil || was == on {
 		return err
 	}
-	if err := p.click(ctx, tg); err != nil {
+	if err := p.click(ctx, "click", tg, ClickOptions{}); err != nil {
 		return err
 	}
 	now, err := state()
@@ -461,7 +544,7 @@ func (p *Page) scrollIntoView(ctx context.Context, tg target) error {
 		_, err := act(ctx, ch, p, ch.client.ScrollIntoView, &browserv1.ScrollIntoViewRequest{PageId: p.id, Target: tg.wire()})
 		return err
 	}
-	return p.act(ctx, "scroll into view", tg, stable, func(_ *Tab, n page.Node, _, _ float64) (waiting, error) {
+	return p.act(ctx, "scroll into view", tg, stable, nil, func(_ *Tab, n page.Node, _, _ float64) (waiting, error) {
 		n.ScrollIntoView(page.ScrollCenterIfNeeded)
 		return "", nil
 	})

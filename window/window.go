@@ -77,6 +77,11 @@ type Event struct {
 	// Button is the mouse button numbered as the DOM's: 0 the main one,
 	// 1 the middle, 2 the secondary, 3 back and 4 forward.
 	Button int
+	// Clicks is how many presses in a row a MouseDown is, 2 for the
+	// second of a double click, or 0 to count them as Chrome does: a
+	// press of the same button with the same modifiers within 500ms and
+	// 2px of the last repeats it, up to 3.
+	Clicks int
 	// DX and DY are how far the wheel scrolls, px.
 	DX, DY float64
 	// Width and Height are the window's new size.

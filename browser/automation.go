@@ -1,13 +1,12 @@
 package browser
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/png"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -68,6 +67,9 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	c := &Context{b: b, opt: opt, pages: map[*Page]bool{}}
 	if !b.opt.Process {
 		c.jar, c.origins = cookies.New(), js.NewOrigins()
+		if err := c.restore(opt.StorageState); err != nil {
+			return nil, err
+		}
 		b.contexts[c] = true
 		return c, nil
 	}
@@ -128,6 +130,9 @@ type ContextOptions struct {
 	// TestIDAttribute is the attribute GetByTestID matches (empty:
 	// data-testid).
 	TestIDAttribute string
+	// StorageState, if set, is the cookies and localStorage the context
+	// starts with, as Context.StorageState gives them.
+	StorageState *StorageState
 }
 
 // A Context holds pages that share cookies and storage.
@@ -142,6 +147,8 @@ type Context struct {
 	mu     sync.Mutex
 	pages  map[*Page]bool
 	closed bool
+	// inits are the context's init scripts, which its pages start with.
+	inits []string
 }
 
 // NewPage opens a blank page in the context.
@@ -189,7 +196,57 @@ func (c *Context) tabOptions(p *Page) Options {
 	o := c.opt
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
-		Console: p.consoled, Error: p.failed, Dialog: p.asked}
+		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits)}
+}
+
+// AddInitScript adds src to the scripts run first in each document each
+// page of the context loads from now on, as Page.AddInitScript adds it
+// to a page's, and in each page it opens.
+func (c *Context) AddInitScript(ctx context.Context, src string) error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ErrClosed
+	}
+	if ch := c.child; ch != nil {
+		defer c.mu.Unlock()
+		_, err := act(ctx, ch, nil, ch.client.AddInitScript, &browserv1.AddInitScriptRequest{Source: src})
+		return err
+	}
+	c.inits = append(c.inits, src)
+	ps := make([]*Page, 0, len(c.pages))
+	for p := range c.pages {
+		ps = append(ps, p)
+	}
+	c.mu.Unlock()
+	var errs []error
+	for _, p := range ps {
+		if err := p.AddInitScript(ctx, src); err != nil && !errors.Is(err, ErrClosed) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// AddInitScript adds src to the scripts run first in each document the
+// page loads from now on, and in each frame, as Playwright's
+// addInitScript does: before the document's own scripts, as it is empty
+// and loading, in the order they were added, the context's first. It
+// runs as a classic script; a function's source is not called.
+func (p *Page) AddInitScript(ctx context.Context, src string) error {
+	if ch := p.c.child; ch != nil {
+		_, err := act(ctx, ch, p, ch.client.AddInitScript, &browserv1.AddInitScriptRequest{PageId: p.id, Source: src})
+		return err
+	}
+	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
+	defer cancel()
+	return p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		t.opt.InitScripts = append(slices.Clip(t.opt.InitScripts), src)
+		if t.rt != nil {
+			t.rt.AddInitScript(src)
+		}
+		return nil, nil
+	})
 }
 
 // Close closes the context's pages.
@@ -668,21 +725,4 @@ func (p *Page) URL(ctx context.Context) (string, error) {
 		return nil, nil
 	})
 	return s, err
-}
-
-// Screenshot is the page's viewport as it shows it now, a PNG.
-func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
-	if ch := p.c.child; ch != nil {
-		res, err := act(ctx, ch, p, ch.client.Screenshot, &browserv1.ScreenshotRequest{PageId: p.id})
-		return res.GetPng(), err
-	}
-	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
-	defer cancel()
-	var b bytes.Buffer
-	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
-		t.show()
-		t.rt.Presented()
-		return nil, (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, t.frame)
-	})
-	return b.Bytes(), err
 }

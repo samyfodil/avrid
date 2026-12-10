@@ -511,18 +511,35 @@ func (n Node) ScrollBoxTo(left, top float64) {
 	}
 }
 
-// WheelAt scrolls by (dx, dy) as the user does with the wheel at page
-// point (x, y): the innermost box there that scrolls its overflow and
-// can scroll that way, or else the viewport, reporting whether it
-// scrolled a box rather than the viewport.
-func (p *Page) WheelAt(x, y, dx, dy float64) bool {
+// WheelAt turns the wheel at page point (x, y) by (dx, dy) px with
+// modifiers m held: a wheel event at the element there, then unless it
+// is canceled, a scroll of the innermost box there that scrolls its
+// overflow and can scroll that way, or else of the viewport. It reports
+// whether it scrolled a box rather than the viewport.
+//
+// The event can be canceled only if a listener for it that is not
+// passive is on its way, as Chrome's compositor waits only for those;
+// wheel listeners on the window, the document, its root and its body are
+// passive unless they say otherwise.
+func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 	p.inputBegins()
 	defer p.inputEnds()
 	if c, _, fx, fy := p.frameAt(x, y); c != nil {
-		c.WheelAt(fx, fy, dx, dy)
+		c.WheelAt(fx, fy, dx, dy, m)
 		return true
 	}
-	if n := p.ElementAt(x, y); !n.IsZero() {
+	n := p.ElementAt(x, y)
+	if !n.IsZero() {
+		e := &Event{Type: "wheel", Bubbles: true, Trusted: true, X: x, Y: y, Buttons: p.events.held, Mods: m, DeltaX: dx, DeltaY: dy}
+		e.Cancelable = p.blocking(n, "wheel")
+		if !n.Dispatch(e) {
+			return false
+		}
+		if !n.IsConnected() {
+			n = p.ElementAt(x, y)
+		}
+	}
+	if !n.IsZero() {
 		d := p.doc
 		for a := n.ref(); a != 0 && d.IsElement(a); a = d.Parent(a) {
 			k := p.scrollerOf(a)
@@ -751,24 +768,43 @@ func (p *Page) ViewportLayers(at image.Point, into []compose.Layer) []compose.La
 	p.visible = [2]int{max(p.scroll-p.ahead, 0), p.scroll + h + p.ahead}
 	p.Image()
 	p.barArena.Reset()
-	into = p.contentLayers(at, true, into)
-	into = p.planeLayers(at, -1, true, into)
+	into = p.contentLayers(at, p.scroll, h, true, into)
+	into = p.planeLayers(at, p.scroll, h, -1, true, into)
 	if p.vbar.on && p.list != nil && p.failed == nil {
 		into = append(into, p.barLayer(at, image.Rect(at.X, at.Y, at.X+w, at.Y+h)))
 	}
 	return into
 }
 
-// contentLayers appends to into the layers of the page's canvas where
-// the viewport, its top left at at, is scrolled to, and white where it
-// shows none, with the versions of its bands if versions.
-func (p *Page) contentLayers(at image.Point, versions bool, into []compose.Layer) []compose.Layer {
-	w, h, img := p.opt.Width, p.opt.Height, &p.img
+// DrawDocument draws rows top to top+rows of the document, the
+// viewport's width, into dst at at, as the page shows them scrolled where
+// it is: its fixed and sticky boxes where the viewport puts them, white
+// past its end, and no scroll bar. It renders the page first if it
+// changed, and paints what it draws that is not painted yet.
+func (p *Page) DrawDocument(dst *image.RGBA, at image.Point, top, rows int) {
+	p.keepScroll()
+	if p.live {
+		p.renderAgain(false)
+	}
+	v := p.visible
+	defer func() { p.visible = v }()
+	p.visible = [2]int{max(top, 0), max(top+rows, 0)}
+	p.Image()
+	p.layers = p.contentLayers(at, top, rows, false, p.layers[:0])
+	p.layers = p.planeLayers(at, top, rows, -1, false, p.layers)
+	compose.Draw(dst, p.layers)
+}
+
+// contentLayers appends to into the layers of rows top to top+rows of
+// the page's canvas, the viewport's width, their top left at at, and
+// white where it has none, with the versions of its bands if versions.
+func (p *Page) contentLayers(at image.Point, top, rows int, versions bool, into []compose.Layer) []compose.Layer {
+	w, h, img := p.opt.Width, rows, &p.img
 	view := image.Rect(at.X, at.Y, at.X+w, at.Y+h)
-	iw, ih := min(img.Rect.Dx(), w), min(max(img.Rect.Dy()-p.scroll, 0), h)
+	iw, ih := min(img.Rect.Dx(), w), min(max(img.Rect.Dy()-top, 0), h)
 	if iw > 0 && ih > 0 {
 		c := compose.Layer{Pix: img.Pix, Stride: img.Stride, W: img.Rect.Dx(), H: img.Rect.Dy(),
-			Src: image.Rect(0, p.scroll, iw, p.scroll+ih), At: at, ID: LayerContent}
+			Src: image.Rect(0, top, iw, top+ih), At: at, ID: LayerContent}
 		if versions {
 			c.Bands = p.bandVersions()
 		}
@@ -785,17 +821,19 @@ func (p *Page) contentLayers(at image.Point, versions bool, into []compose.Layer
 }
 
 // planeLayers appends to into the layers of the planes the page draws
-// over its canvas, the viewport's top left at at, in the order they are
-// painted: those of the runs of Order before upto, all if upto is -1,
-// with the versions of their bands if versions.
-func (p *Page) planeLayers(at image.Point, upto int32, versions bool, into []compose.Layer) []compose.Layer {
+// over rows top to top+rows of its canvas, their top left at at, in the
+// order they are painted: those of the runs of Order before upto, all if
+// upto is -1, with the versions of their bands if versions. The planes
+// fixed in the viewport are where it puts them, scrolled where it is.
+func (p *Page) planeLayers(at image.Point, top, rows int, upto int32, versions bool, into []compose.Layer) []compose.Layer {
 	l := p.list
 	if l == nil || p.failed != nil {
 		return into
 	}
 	w, h, img := p.opt.Width, p.opt.Height, &p.img
-	view := image.Rect(at.X, at.Y, at.X+w, at.Y+h)
-	iw, ih := min(img.Rect.Dx(), w), min(max(img.Rect.Dy()-p.scroll, 0), h)
+	view := image.Rect(at.X, at.Y, at.X+w, at.Y+rows)
+	iw, ih := min(img.Rect.Dx(), w), min(max(img.Rect.Dy()-top, 0), rows)
+	fixedAt := at.Add(image.Pt(0, p.scroll-top))
 	qs := l.Planes.Slice()
 	if len(qs) != len(p.faders) {
 		qs = nil
@@ -815,7 +853,7 @@ func (p *Page) planeLayers(at image.Point, upto int32, versions bool, into []com
 				break
 			}
 			if q.sticky >= 0 || q.w == w && q.h == h {
-				if pl, ok := p.planeLayer(at, view, q); ok {
+				if pl, ok := p.planeLayer(fixedAt, view, q); ok {
 					pl.ID = LayerPlane + uint64(k)
 					if !versions {
 						pl.Bands = nil
@@ -832,12 +870,12 @@ func (p *Page) planeLayers(at image.Point, upto int32, versions bool, into []com
 		}
 		i++
 		x0, x1 := max(int(q.Rect[0]), 0), min(int(q.Rect[2]), iw)
-		r0, r1 := max(f.top, p.scroll), min(f.top+f.rows, p.scroll+ih)
+		r0, r1 := max(f.top, top), min(f.top+f.rows, top+ih)
 		if q.Alpha == 0 || x0 >= x1 || r0 >= r1 {
 			continue
 		}
 		fl := compose.Layer{Pix: f.pix, Stride: 4 * w, W: w, H: f.rows, Src: image.Rect(x0, r0-f.top, x1, r1-f.top),
-			At: image.Pt(at.X+x0, at.Y+r0-p.scroll), Over: true, Fade: q.Alpha, ID: LayerFader + uint64(i-1), Backdrop: f.bd}
+			At: image.Pt(at.X+x0, at.Y+r0-top), Over: true, Fade: q.Alpha, ID: LayerFader + uint64(i-1), Backdrop: f.bd}
 		if versions {
 			fl.Bands = p.faderVersions(f)
 		}

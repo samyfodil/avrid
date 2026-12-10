@@ -353,11 +353,11 @@ for (const t of types) for (const id of ['a', 'b']) document.getElementById(id).
 	}
 	p, m := r.Page(), page.Mods{}
 	p.MouseMove(50, 50, m)
-	p.MouseDown(50, 50, 0, m)
+	p.MouseDown(50, 50, 0, 1, m)
 	p.MouseMove(50, 150, m)
 	p.MouseUp(50, 150, 0, m)
 	p.MouseMove(50, 160, m)
-	p.MouseDown(50, 160, 0, m)
+	p.MouseDown(50, 160, 0, 1, m)
 	p.MouseMove(50, 170, m)
 	p.MouseUp(50, 170, 0, m)
 	// As Chrome logs it.
@@ -412,7 +412,7 @@ for (const id of ['s', 't', 'u']) for (const ty of types) document.getElementByI
 	}
 	p, m := r.Page(), page.Mods{}
 	p.MouseMove(50, 25, m)
-	p.MouseDown(50, 25, 0, m)
+	p.MouseDown(50, 25, 0, 1, m)
 	for _, y := range []float64{26, 40, 80, 180, 100} {
 		x := 50.0
 		if y == 26 {
@@ -502,7 +502,7 @@ for (const t of ['input', 'change', 'cancel']) i.addEventListener(t, e => {
 		picks = append(picks, fmt.Sprint(accept, " ", multiple))
 	})
 	p.MouseMove(50, 50, m)
-	p.MouseDown(50, 50, 0, m)
+	p.MouseDown(50, 50, 0, 1, m)
 	p.MouseUp(50, 50, 0, m)
 	if in.IsZero() {
 		t.Fatal("no files asked for")
@@ -2763,7 +2763,7 @@ func chromeDrive(t *testing.T, name string) {
 	click := func(x, y float64) {
 		p := r.Page()
 		p.MouseMove(x, y, page.Mods{})
-		p.MouseDown(x, y, 0, page.Mods{})
+		p.MouseDown(x, y, 0, 1, page.Mods{})
 		p.MouseUp(x, y, 0, page.Mods{})
 		r.Frame()
 	}

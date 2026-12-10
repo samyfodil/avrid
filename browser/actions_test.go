@@ -200,7 +200,8 @@ func TestParsePress(t *testing.T) {
 			continue
 		}
 		var got []string
-		for _, e := range k.events() {
+		evs, _ := k.events(window.Mods{})
+		for _, e := range evs {
 			s := "down"
 			if e.Kind == window.KeyUp {
 				s = "up"

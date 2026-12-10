@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -57,6 +58,9 @@ type Options struct {
 	CJKFonts [2][]byte
 	// Console takes what pages' scripts log, as js.Options has it.
 	Console func(level, msg string)
+	// InitScripts are scripts run first in each document the tab loads
+	// and in each of its frames, as js.Options has them.
+	InitScripts []string
 	// ScriptTimeout bounds each task a page's scripts run, as
 	// js.Options.Timeout does, so that one that does not end leaves the
 	// browser answering (0: scriptTimeout, negative: no bound).
@@ -186,6 +190,11 @@ type Tab struct {
 	gate  *gate
 	frame *image.RGBA
 	w, h  int
+	// lastPress is the last press of a mouse button, which the next one
+	// repeats in a double or triple click.
+	lastPress mousePress
+	// in is the state of the Mouse and Keyboard of automation.
+	in input
 	// gpu composites and shows the frames, if Options.GPU and the window
 	// let it, and layers are the last frame's. Without one, it is tried
 	// again from gpuAt, gpuWait after the last failure.
@@ -1087,6 +1096,30 @@ func (b *Tab) syncFocus() {
 
 // handle passes window event e on to the toolbar or the page, and reports
 // false for one that closes the window.
+// clicks is how many presses in a row MouseDown e is, as Chrome's
+// ui::MouseEvent counts them unless e says.
+func (b *Tab) clicks(e window.Event) int {
+	l := &b.lastPress
+	now := time.Now()
+	n := 1
+	if l.n > 0 && e.Button == l.e.Button && e.Mods == l.e.Mods && now.Sub(l.at) <= 500*time.Millisecond &&
+		math.Abs(e.X-l.e.X) <= 2 && math.Abs(e.Y-l.e.Y) <= 2 {
+		n = min(l.n+1, 3)
+	}
+	if e.Clicks > 0 {
+		n = e.Clicks
+	}
+	*l = mousePress{e: e, at: now, n: n}
+	return n
+}
+
+// A mousePress is a MouseDown and when it came.
+type mousePress struct {
+	e  window.Event
+	at time.Time
+	n  int
+}
+
 func (b *Tab) handle(e window.Event) bool {
 	m := page.Mods(e.Mods)
 	p := b.rt.Page()
@@ -1146,7 +1179,7 @@ func (b *Tab) handle(e window.Event) bool {
 		b.buttons++
 		b.hover(a)
 		if a == inToolbar {
-			b.chrome.Page().MouseDown(e.X, e.Y, e.Button, m)
+			b.chrome.Page().MouseDown(e.X, e.Y, e.Button, b.clicks(e), m)
 			b.chromeKeys()
 		} else {
 			if b.inBar {
@@ -1154,7 +1187,7 @@ func (b *Tab) handle(e window.Event) bool {
 			}
 			userInput(p)
 			p.MousePressed()
-			p.MouseDown(px, py, e.Button, m)
+			p.MouseDown(px, py, e.Button, b.clicks(e), m)
 		}
 	case window.MouseUp:
 		if (e.Button == 3 || e.Button == 4) && b.chrome != nil && b.chrome.Shortcut(e) {
@@ -1199,7 +1232,7 @@ func (b *Tab) handle(e window.Event) bool {
 		if b.areaAt(e.Y) == inPage {
 			px, py := b.pagePoint(e.X, e.Y)
 			userInput(p)
-			b.innerWheel = p.WheelAt(px, py, e.DX, e.DY)
+			b.innerWheel = p.WheelAt(px, py, e.DX, e.DY, m)
 		}
 	case window.KeyDown:
 		if b.fullscreen && e.Key == "Escape" {

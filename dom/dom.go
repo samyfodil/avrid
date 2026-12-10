@@ -93,6 +93,9 @@ type Document struct {
 	// Blurred says the window the document is shown in lacks the
 	// keyboard, where :focus matches nothing and no caret shows.
 	Blurred bool
+	// HideCaret draws the caret transparent, as caret-color: transparent
+	// would.
+	HideCaret bool
 	// TopLayer is the elements rendered above the others, the last on
 	// top: dialogs shown modally and popovers showing.
 	TopLayer []Layered

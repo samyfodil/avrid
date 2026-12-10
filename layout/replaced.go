@@ -873,6 +873,9 @@ func (e *engine) caret(s *style.Style, x, y, h float32) {
 	if p := &s.X(e.mem).Paint; p.CaretSet {
 		c = p.Caret
 	}
+	if e.doc.HideCaret {
+		c = 0
+	}
 	i := e.list.add(CmdRect, snap(x), snap(y), 1, snap(y+h)-snap(y), c, 0)
 	if !e.dry {
 		e.caretCmd = i + 1

@@ -190,7 +190,7 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 	opt := ContextOptions{Width: int(m.Width), Height: int(m.Height), UserAgent: m.UserAgent, Languages: m.Languages,
 		Dark: m.Dark, MaxMemory: int(m.MaxMemory), ScriptTimeout: time.Duration(m.ScriptTimeout), Files: FileAccess(m.Files),
 		CJKFonts: [2][]byte{m.CjkRegular, m.CjkBold}, NavigationTimeout: time.Duration(m.NavigationTimeout),
-		ActionTimeout: time.Duration(m.ActionTimeout), TestIDAttribute: m.TestIdAttribute}
+		ActionTimeout: time.Duration(m.ActionTimeout), TestIDAttribute: m.TestIdAttribute, StorageState: stateFromWire(m.StorageState)}
 	if m.Navigation {
 		opt.Navigation = func(n Navigation) error {
 			a := s.ask(0, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Navigation{
@@ -453,8 +453,18 @@ func (s *server) URL(ctx context.Context, req *connect.Request[browserv1.URLRequ
 
 func (s *server) Screenshot(ctx context.Context, req *connect.Request[browserv1.ScreenshotRequest]) (*connect.Response[browserv1.ScreenshotResponse], error) {
 	out := &browserv1.ScreenshotResponse{}
-	err := s.on(ctx, "Screenshot", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
-		out.Png, err = p.Screenshot(ctx)
+	m := req.Msg
+	err := s.on(ctx, "Screenshot", req.Header(), m.PageId, func(ctx context.Context, p *Page) (err error) {
+		o := screenshotOptions(m.Options)
+		if m.Target == nil {
+			out.Image, err = p.Screenshot(ctx, o)
+			return err
+		}
+		tg, err := fromWire(p, m.Target)
+		if err != nil {
+			return err
+		}
+		out.Image, err = p.elementShot(ctx, tg, o.ImageOptions)
 		return err
 	})
 	return reply(s, out, err)
@@ -480,14 +490,20 @@ func (s *server) Text(ctx context.Context, req *connect.Request[browserv1.TextRe
 
 func (s *server) Click(ctx context.Context, req *connect.Request[browserv1.ClickRequest]) (*connect.Response[browserv1.ClickResponse], error) {
 	err := s.onTarget(ctx, "Click", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
-		return p.click(ctx, tg)
+		o := clickOptions(req.Msg.GetOptions())
+		name := "click"
+		if o.ClickCount == 2 {
+			name = "double click"
+		}
+		return p.click(ctx, name, tg, o)
 	})
 	return reply(s, &browserv1.ClickResponse{}, err)
 }
 
 func (s *server) Hover(ctx context.Context, req *connect.Request[browserv1.HoverRequest]) (*connect.Response[browserv1.HoverResponse], error) {
 	err := s.onTarget(ctx, "Hover", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
-		return p.hover(ctx, tg)
+		o := clickOptions(req.Msg.GetOptions())
+		return p.hover(ctx, tg, HoverOptions{Modifiers: o.Modifiers, Position: o.Position, Force: o.Force, Trial: o.Trial})
 	})
 	return reply(s, &browserv1.HoverResponse{}, err)
 }
@@ -501,9 +517,26 @@ func (s *server) Fill(ctx context.Context, req *connect.Request[browserv1.FillRe
 
 func (s *server) Press(ctx context.Context, req *connect.Request[browserv1.PressRequest]) (*connect.Response[browserv1.PressResponse], error) {
 	err := s.onTarget(ctx, "Press", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
-		return p.press(ctx, tg, req.Msg.Key)
+		return p.press(ctx, tg, req.Msg.Key, time.Duration(req.Msg.DelayNs), req.Msg.Sequentially)
 	})
 	return reply(s, &browserv1.PressResponse{}, err)
+}
+
+func (s *server) Mouse(ctx context.Context, req *connect.Request[browserv1.MouseRequest]) (*connect.Response[browserv1.MouseResponse], error) {
+	m := req.Msg
+	err := s.on(ctx, "Mouse", req.Header(), m.PageId, func(ctx context.Context, p *Page) error {
+		return p.mouse(ctx, mouseCall{kind: m.Kind, x: m.X, y: m.Y, steps: int(m.Steps), button: MouseButton(m.Button),
+			clicks: int(m.ClickCount), delay: time.Duration(m.DelayNs)})
+	})
+	return reply(s, &browserv1.MouseResponse{}, err)
+}
+
+func (s *server) Keyboard(ctx context.Context, req *connect.Request[browserv1.KeyboardRequest]) (*connect.Response[browserv1.KeyboardResponse], error) {
+	m := req.Msg
+	err := s.on(ctx, "Keyboard", req.Header(), m.PageId, func(ctx context.Context, p *Page) error {
+		return p.keyboard(ctx, m.Kind, m.Key, time.Duration(m.DelayNs))
+	})
+	return reply(s, &browserv1.KeyboardResponse{}, err)
 }
 
 func (s *server) SelectOption(ctx context.Context, req *connect.Request[browserv1.SelectOptionRequest]) (*connect.Response[browserv1.SelectOptionResponse], error) {
@@ -527,4 +560,69 @@ func (s *server) ScrollIntoView(ctx context.Context, req *connect.Request[browse
 		return p.scrollIntoView(ctx, tg)
 	})
 	return reply(s, &browserv1.ScrollIntoViewResponse{}, err)
+}
+
+func (s *server) AddInitScript(ctx context.Context, req *connect.Request[browserv1.AddInitScriptRequest]) (*connect.Response[browserv1.AddInitScriptResponse], error) {
+	m := req.Msg
+	if m.PageId != 0 {
+		err := s.on(ctx, "AddInitScript", req.Header(), m.PageId, func(ctx context.Context, p *Page) error {
+			return p.AddInitScript(ctx, m.Source)
+		})
+		return reply(s, &browserv1.AddInitScriptResponse{}, err)
+	}
+	err := s.onContext(ctx, "AddInitScript", req.Header(), func(ctx context.Context, c *Context) error {
+		return c.AddInitScript(ctx, m.Source)
+	})
+	return reply(s, &browserv1.AddInitScriptResponse{}, err)
+}
+
+// onContext runs fn with the context the server holds.
+func (s *server) onContext(ctx context.Context, name string, h http.Header, fn func(ctx context.Context, c *Context) error) error {
+	ctx, end := s.begin(ctx, name, h)
+	defer end()
+	s.mu.Lock()
+	c := s.c
+	s.mu.Unlock()
+	if c == nil {
+		return failure(ErrClosed)
+	}
+	if err := fn(ctx, c); err != nil {
+		return failure(err)
+	}
+	return nil
+}
+
+func (s *server) Cookies(ctx context.Context, req *connect.Request[browserv1.CookiesRequest]) (*connect.Response[browserv1.CookiesResponse], error) {
+	out := &browserv1.CookiesResponse{}
+	err := s.onContext(ctx, "Cookies", req.Header(), func(ctx context.Context, c *Context) error {
+		cs, err := c.Cookies(ctx, req.Msg.Urls...)
+		out.Cookies = cookiesWire(cs)
+		return err
+	})
+	return reply(s, out, err)
+}
+
+func (s *server) AddCookies(ctx context.Context, req *connect.Request[browserv1.AddCookiesRequest]) (*connect.Response[browserv1.AddCookiesResponse], error) {
+	err := s.onContext(ctx, "AddCookies", req.Header(), func(ctx context.Context, c *Context) error {
+		return c.AddCookies(ctx, cookiesFromWire(req.Msg.Cookies))
+	})
+	return reply(s, &browserv1.AddCookiesResponse{}, err)
+}
+
+func (s *server) ClearCookies(ctx context.Context, req *connect.Request[browserv1.ClearCookiesRequest]) (*connect.Response[browserv1.ClearCookiesResponse], error) {
+	m := req.Msg
+	err := s.onContext(ctx, "ClearCookies", req.Header(), func(ctx context.Context, c *Context) error {
+		return c.ClearCookies(ctx, ClearCookiesOptions{Name: m.Name, Domain: m.Domain, Path: m.Path})
+	})
+	return reply(s, &browserv1.ClearCookiesResponse{}, err)
+}
+
+func (s *server) StorageState(ctx context.Context, req *connect.Request[browserv1.StorageStateRequest]) (*connect.Response[browserv1.StorageStateResponse], error) {
+	out := &browserv1.StorageStateResponse{}
+	err := s.onContext(ctx, "StorageState", req.Header(), func(ctx context.Context, c *Context) error {
+		st, err := c.StorageState(ctx)
+		out.State = stateWire(st)
+		return err
+	})
+	return reply(s, out, err)
 }

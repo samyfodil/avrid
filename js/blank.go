@@ -163,9 +163,6 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 		}
 		*v = v.Keep()
 	}
-	if _, err := b.setReady.Call(wjs.Value{}, r.val("complete")); err != nil {
-		return nil, err
-	}
 	web, err := r.vm.RunScriptInContext(b.g, "avrid:web", webJS, wjs.Value{})
 	if err != nil {
 		return nil, err
@@ -178,6 +175,17 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 		return nil, err
 	}
 	b.relocate = b.relocate.Keep()
+	for _, src := range r.opt.InitScripts {
+		r.taskBegins()
+		if _, err := r.vm.RunScriptInContext(b.g, "", src, wjs.Value{}); err != nil {
+			r.uncaught(b.reportErr, err)
+		}
+		r.taskEnds()
+	}
+	r.page.FillFrameDocument(doc)
+	if _, err := b.setReady.Call(wjs.Value{}, r.val("complete")); err != nil {
+		return nil, err
+	}
 	return b, nil
 }
 

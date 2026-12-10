@@ -33,6 +33,9 @@ service ContextService {
   rpc Hover(HoverRequest) returns (HoverResponse);
   rpc Fill(FillRequest) returns (FillResponse);
   rpc Press(PressRequest) returns (PressResponse);
+  // Mouse and Keyboard are the page's low-level input.
+  rpc Mouse(MouseRequest) returns (MouseResponse);
+  rpc Keyboard(KeyboardRequest) returns (KeyboardResponse);
   rpc SelectOption(SelectOptionRequest) returns (SelectOptionResponse);
   rpc SetChecked(SetCheckedRequest) returns (SetCheckedResponse);
   rpc ScrollIntoView(ScrollIntoViewRequest) returns (ScrollIntoViewResponse);
@@ -40,6 +43,13 @@ service ContextService {
   rpc Element(ElementRequest) returns (ElementResponse);
   rpc WaitForURL(WaitForURLRequest) returns (WaitForURLResponse);
   rpc Frames(FramesRequest) returns (FramesResponse);
+  // AddInitScript adds a script to run first in each document a page, or
+  // with page_id 0 each page of the context, loads from now on.
+  rpc AddInitScript(AddInitScriptRequest) returns (AddInitScriptResponse);
+  rpc Cookies(CookiesRequest) returns (CookiesResponse);
+  rpc AddCookies(AddCookiesRequest) returns (AddCookiesResponse);
+  rpc ClearCookies(ClearCookiesRequest) returns (ClearCookiesResponse);
+  rpc StorageState(StorageStateRequest) returns (StorageStateResponse);
 }
 
 // OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
@@ -65,6 +75,9 @@ message OpenRequest {
   // child's own if 0.
   int64 hang_margin = 15;
   string test_id_attribute = 16;
+  // storage_state, if set, is the cookies and localStorage the context
+  // starts with.
+  StorageState storage_state = 17;
 }
 
 message OpenResponse {}
@@ -241,10 +254,27 @@ message URLResponse {
 
 message ScreenshotRequest {
   uint64 page_id = 1;
+  ScreenshotOptions options = 2;
+  // target, if set, is the element to take, and options' full_page and
+  // clip do not apply.
+  Target target = 3;
+}
+
+message ScreenshotOptions {
+  bool full_page = 1;
+  bool clipped = 2;
+  double x = 3;
+  double y = 4;
+  double width = 5;
+  double height = 6;
+  bool jpeg = 7;
+  int32 quality = 8;
+  int32 max_height = 9;
+  bool caret = 10;
 }
 
 message ScreenshotResponse {
-  bytes png = 1;
+  bytes image = 1;
 }
 
 message SnapshotRequest {
@@ -267,6 +297,20 @@ message TextResponse {
 message ClickRequest {
   uint64 page_id = 1;
   Target target = 2;
+  PointerOptions options = 3;
+}
+
+// PointerOptions are a click's or hover's ClickOptions.
+message PointerOptions {
+  int32 button = 1;
+  int32 click_count = 2;
+  int64 delay_ns = 3;
+  uint32 modifiers = 4;
+  bool positioned = 5;
+  double x = 6;
+  double y = 7;
+  bool force = 8;
+  bool trial = 9;
 }
 
 message ClickResponse {}
@@ -274,6 +318,7 @@ message ClickResponse {}
 message HoverRequest {
   uint64 page_id = 1;
   Target target = 2;
+  PointerOptions options = 3;
 }
 
 message HoverResponse {}
@@ -290,9 +335,52 @@ message PressRequest {
   uint64 page_id = 1;
   Target target = 2;
   string key = 3;
+  int64 delay_ns = 4;
+  // sequentially presses each character of key in turn, as Keyboard.Type
+  // does, rather than key.
+  bool sequentially = 5;
 }
 
 message PressResponse {}
+
+message MouseRequest {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_MOVE = 1;
+    KIND_DOWN = 2;
+    KIND_UP = 3;
+    KIND_CLICK = 4;
+    KIND_WHEEL = 5;
+  }
+  uint64 page_id = 1;
+  Kind kind = 2;
+  // x and y are the point to move to, or for KIND_WHEEL how far to turn.
+  double x = 3;
+  double y = 4;
+  int32 steps = 5;
+  int32 button = 6;
+  int32 click_count = 7;
+  int64 delay_ns = 8;
+}
+
+message MouseResponse {}
+
+message KeyboardRequest {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_DOWN = 1;
+    KIND_UP = 2;
+    KIND_PRESS = 3;
+    KIND_TYPE = 4;
+    KIND_INSERT_TEXT = 5;
+  }
+  uint64 page_id = 1;
+  Kind kind = 2;
+  string key = 3;
+  int64 delay_ns = 4;
+}
+
+message KeyboardResponse {}
 
 message SelectOptionRequest {
   uint64 page_id = 1;
@@ -433,4 +521,69 @@ message Failure {
   string message = 2;
   string stack = 3;
   uint64 refused_by = 4;
+}
+
+message AddInitScriptRequest {
+  uint64 page_id = 1;
+  string source = 2;
+}
+
+message AddInitScriptResponse {}
+
+// Cookie is a cookie as Playwright has one: expires in seconds since the
+// Unix epoch, -1 for a session cookie.
+message Cookie {
+  string name = 1;
+  string value = 2;
+  string url = 3;
+  string domain = 4;
+  string path = 5;
+  double expires = 6;
+  bool http_only = 7;
+  bool secure = 8;
+  string same_site = 9;
+  string partition_key = 10;
+}
+
+message NameValue {
+  string name = 1;
+  string value = 2;
+}
+
+message OriginState {
+  string origin = 1;
+  repeated NameValue local_storage = 2;
+}
+
+message StorageState {
+  repeated Cookie cookies = 1;
+  repeated OriginState origins = 2;
+}
+
+message CookiesRequest {
+  repeated string urls = 1;
+}
+
+message CookiesResponse {
+  repeated Cookie cookies = 1;
+}
+
+message AddCookiesRequest {
+  repeated Cookie cookies = 1;
+}
+
+message AddCookiesResponse {}
+
+message ClearCookiesRequest {
+  string name = 1;
+  string domain = 2;
+  string path = 3;
+}
+
+message ClearCookiesResponse {}
+
+message StorageStateRequest {}
+
+message StorageStateResponse {
+  StorageState state = 1;
 }

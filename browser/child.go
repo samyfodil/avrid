@@ -131,7 +131,7 @@ func (ch *child) open() error {
 		Dark: o.Dark, MaxMemory: int64(o.MaxMemory), ScriptTimeout: int64(o.ScriptTimeout), Files: int32(o.Files),
 		CjkRegular: o.CJKFonts[0], CjkBold: o.CJKFonts[1], Navigation: o.Navigation != nil, Fetch: o.Fetch != nil,
 		NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
-		TestIdAttribute: o.TestIDAttribute}
+		TestIdAttribute: o.TestIDAttribute, StorageState: stateWire(o.StorageState)}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {

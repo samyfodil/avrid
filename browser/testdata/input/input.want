@@ -1,0 +1,321 @@
+-- click right
+pointerdown b d=0 b=2 bs=2 60,25 ptr=1mouse
+mousedown b d=1 b=2 bs=2 60,25
+focus b
+contextmenu b d=0 b=2 bs=2 60,25 ptr=1mouse
+pointerup b d=0 b=2 bs=0 60,25 ptr=1mouse
+mouseup b d=1 b=2 bs=0 60,25
+auxclick b d=1 b=2 bs=0 60,25 ptr=1mouse
+state 0 0 0 0 0 "hello world foo" b
+-- click middle
+pointerdown b2 d=0 b=1 bs=4 380,75 ptr=1mouse
+mousedown b2 d=1 b=1 bs=4 380,75
+blur b
+focusout b
+focus b2
+pointerup b2 d=0 b=1 bs=0 380,75 ptr=1mouse
+mouseup b2 d=1 b=1 bs=0 380,75
+auxclick b2 d=1 b=1 bs=0 380,75 ptr=1mouse
+state 0 0 0 0 0 "hello world foo" b2
+-- dblclick
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse
+mousedown b d=1 b=0 bs=1 60,25
+blur b2
+focusout b2
+focus b
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse
+mouseup b d=1 b=0 bs=0 60,25
+click b d=1 b=0 bs=0 60,25 ptr=1mouse
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse
+mousedown b d=2 b=0 bs=1 60,25
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse
+mouseup b d=2 b=0 bs=0 60,25
+click b d=2 b=0 bs=0 60,25 ptr=1mouse
+dblclick b d=2 b=0 bs=0 60,25
+state 0 0 0 0 0 "hello world foo" b
+-- click count 3
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse
+mousedown b d=1 b=0 bs=1 60,25
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse
+mouseup b d=1 b=0 bs=0 60,25
+click b d=1 b=0 bs=0 60,25 ptr=1mouse
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse
+mousedown b d=2 b=0 bs=1 60,25
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse
+mouseup b d=2 b=0 bs=0 60,25
+click b d=2 b=0 bs=0 60,25 ptr=1mouse
+dblclick b d=2 b=0 bs=0 60,25
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse
+mousedown b d=3 b=0 bs=1 60,25
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse
+mouseup b d=3 b=0 bs=0 60,25
+click b d=3 b=0 bs=0 60,25 ptr=1mouse
+state 0 0 0 0 0 "hello world foo" b
+-- click modifiers
+keydown b "Alt" AltLeft loc=1 kc=18 wh=18 cc=0 [a]
+keydown b "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0 [sa]
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse [sa]
+mousedown b d=1 b=0 bs=1 60,25 [sa]
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse [sa]
+mouseup b d=1 b=0 bs=0 60,25 [sa]
+click b d=1 b=0 bs=0 60,25 ptr=1mouse [sa]
+keyup b "Alt" AltLeft loc=1 kc=18 wh=18 cc=0 [s]
+keyup b "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0
+state 0 0 0 0 0 "hello world foo" b
+-- click position
+pointerdown b d=0 b=0 bs=1 15,16 ptr=1mouse
+mousedown b d=1 b=0 bs=1 15,16
+pointerup b d=0 b=0 bs=0 15,16 ptr=1mouse
+mouseup b d=1 b=0 bs=0 15,16
+click b d=1 b=0 bs=0 15,16 ptr=1mouse
+state 0 0 0 0 0 "hello world foo" b
+-- dblclick right
+pointerdown b d=0 b=2 bs=2 60,25 ptr=1mouse
+mousedown b d=1 b=2 bs=2 60,25
+contextmenu b d=0 b=2 bs=2 60,25 ptr=1mouse
+pointerup b d=0 b=2 bs=0 60,25 ptr=1mouse
+mouseup b d=1 b=2 bs=0 60,25
+auxclick b d=1 b=2 bs=0 60,25 ptr=1mouse
+pointerdown b d=0 b=2 bs=2 60,25 ptr=1mouse
+mousedown b d=2 b=2 bs=2 60,25
+contextmenu b d=0 b=2 bs=2 60,25 ptr=1mouse
+pointerup b d=0 b=2 bs=0 60,25 ptr=1mouse
+mouseup b d=2 b=2 bs=0 60,25
+auxclick b d=2 b=2 bs=0 60,25 ptr=1mouse
+state 0 0 0 0 0 "hello world foo" b
+-- mouse drag
+pointerdown b d=0 b=0 bs=1 50,20 ptr=1mouse
+mousedown b d=1 b=0 bs=1 50,20
+pointerup b d=0 b=0 bs=0 80,25 ptr=1mouse
+mouseup b d=1 b=0 bs=0 80,25
+click b d=1 b=0 bs=0 80,25 ptr=1mouse
+state 0 0 0 0 0 "hello world foo" b
+-- mouse right
+pointerdown b d=0 b=2 bs=2 80,25 ptr=1mouse
+mousedown b d=1 b=2 bs=2 80,25
+contextmenu b d=0 b=2 bs=2 80,25 ptr=1mouse
+pointerup b d=0 b=2 bs=0 80,25 ptr=1mouse
+mouseup b d=1 b=2 bs=0 80,25
+auxclick b d=1 b=2 bs=0 80,25 ptr=1mouse
+state 0 0 0 0 0 "hello world foo" b
+-- mouse two buttons
+pointerdown b d=0 b=0 bs=1 80,25 ptr=1mouse
+mousedown b d=1 b=0 bs=1 80,25
+mousedown b d=1 b=2 bs=3 80,25
+contextmenu b d=0 b=2 bs=3 80,25 ptr=1mouse
+mouseup b d=1 b=0 bs=2 80,25
+click b d=1 b=0 bs=2 80,25 ptr=1mouse
+pointerup b d=0 b=2 bs=0 80,25 ptr=1mouse
+mouseup b d=0 b=2 bs=0 80,25
+state 0 0 0 0 0 "hello world foo" b
+-- mouse click 2
+pointerdown b d=0 b=0 bs=1 20,20 ptr=1mouse
+mousedown b d=1 b=0 bs=1 20,20
+pointerup b d=0 b=0 bs=0 20,20 ptr=1mouse
+mouseup b d=1 b=0 bs=0 20,20
+click b d=1 b=0 bs=0 20,20 ptr=1mouse
+pointerdown b d=0 b=0 bs=1 20,20 ptr=1mouse
+mousedown b d=2 b=0 bs=1 20,20
+pointerup b d=0 b=0 bs=0 20,20 ptr=1mouse
+mouseup b d=2 b=0 bs=0 20,20
+click b d=2 b=0 bs=0 20,20 ptr=1mouse
+dblclick b d=2 b=0 bs=0 20,20
+state 0 0 0 0 0 "hello world foo" b
+-- mouse dblclick
+pointerdown b d=0 b=0 bs=1 30,20 ptr=1mouse
+mousedown b d=1 b=0 bs=1 30,20
+pointerup b d=0 b=0 bs=0 30,20 ptr=1mouse
+mouseup b d=1 b=0 bs=0 30,20
+click b d=1 b=0 bs=0 30,20 ptr=1mouse
+pointerdown b d=0 b=0 bs=1 30,20 ptr=1mouse
+mousedown b d=2 b=0 bs=1 30,20
+pointerup b d=0 b=0 bs=0 30,20 ptr=1mouse
+mouseup b d=2 b=0 bs=0 30,20
+click b d=2 b=0 bs=0 30,20 ptr=1mouse
+dblclick b d=2 b=0 bs=0 30,20
+state 0 0 0 0 0 "hello world foo" b
+-- wheel page
+wheel body d=0 b=0 bs=0 500,300 dx=0 dy=120 mode=0 wd=0,-120,-120 can=false
+state 0 120 0 0 0 "hello world foo" b
+-- wheel back
+wheel body d=0 b=0 bs=0 500,300 dx=30 dy=-50.5 mode=0 wd=-120,120,120 can=false
+state 0 70 0 0 0 "hello world foo" b
+-- wheel scroller
+wheel si d=0 b=0 bs=0 20,130 dx=0 dy=50 mode=0 wd=0,-120,-120 can=false
+state 0 0 50 0 0 "hello world foo" b
+-- wheel canceled
+wheel si d=0 b=0 bs=0 20,130 dx=0 dy=50 mode=0 wd=0,-120,-120 can=true
+state 0 0 50 0 0 "hello world foo" b
+-- dblclick word
+pointerdown t d=0 b=0 bs=1 72,70 ptr=1mouse
+mousedown t d=1 b=0 bs=1 72,70
+blur b
+focusout b
+focus t
+pointerup t d=0 b=0 bs=0 72,70 ptr=1mouse
+mouseup t d=1 b=0 bs=0 72,70
+click t d=1 b=0 bs=0 72,70 ptr=1mouse
+pointerdown t d=0 b=0 bs=1 72,70 ptr=1mouse
+mousedown t d=2 b=0 bs=1 72,70
+pointerup t d=0 b=0 bs=0 72,70 ptr=1mouse
+mouseup t d=2 b=0 bs=0 72,70
+click t d=2 b=0 bs=0 72,70 ptr=1mouse
+dblclick t d=2 b=0 bs=0 72,70
+select t v="hello world foo"
+state 0 0 50 6 11 "hello world foo" t
+-- triple click
+pointerdown t d=0 b=0 bs=1 72,70 ptr=1mouse
+mousedown t d=1 b=0 bs=1 72,70
+pointerup t d=0 b=0 bs=0 72,70 ptr=1mouse
+mouseup t d=1 b=0 bs=0 72,70
+click t d=1 b=0 bs=0 72,70 ptr=1mouse
+pointerdown t d=0 b=0 bs=1 72,70 ptr=1mouse
+mousedown t d=2 b=0 bs=1 72,70
+pointerup t d=0 b=0 bs=0 72,70 ptr=1mouse
+mouseup t d=2 b=0 bs=0 72,70
+click t d=2 b=0 bs=0 72,70 ptr=1mouse
+dblclick t d=2 b=0 bs=0 72,70
+select t v="hello world foo"
+pointerdown t d=0 b=0 bs=1 72,70 ptr=1mouse
+mousedown t d=3 b=0 bs=1 72,70
+pointerup t d=0 b=0 bs=0 72,70 ptr=1mouse
+mouseup t d=3 b=0 bs=0 72,70
+click t d=3 b=0 bs=0 72,70 ptr=1mouse
+select t v="hello world foo"
+state 0 0 50 0 15 "hello world foo" t
+-- dblclick space
+pointerdown t d=0 b=0 bs=1 64,70 ptr=1mouse
+mousedown t d=1 b=0 bs=1 64,70
+pointerup t d=0 b=0 bs=0 64,70 ptr=1mouse
+mouseup t d=1 b=0 bs=0 64,70
+click t d=1 b=0 bs=0 64,70 ptr=1mouse
+pointerdown t d=0 b=0 bs=1 64,70 ptr=1mouse
+mousedown t d=2 b=0 bs=1 64,70
+pointerup t d=0 b=0 bs=0 64,70 ptr=1mouse
+mouseup t d=2 b=0 bs=0 64,70
+click t d=2 b=0 bs=0 64,70 ptr=1mouse
+dblclick t d=2 b=0 bs=0 64,70
+select t v="hello world foo"
+state 0 0 50 5 6 "hello world foo" t
+-- dblclick end
+pointerdown t d=0 b=0 bs=1 302,70 ptr=1mouse
+mousedown t d=1 b=0 bs=1 302,70
+pointerup t d=0 b=0 bs=0 302,70 ptr=1mouse
+mouseup t d=1 b=0 bs=0 302,70
+click t d=1 b=0 bs=0 302,70 ptr=1mouse
+pointerdown t d=0 b=0 bs=1 302,70 ptr=1mouse
+mousedown t d=2 b=0 bs=1 302,70
+pointerup t d=0 b=0 bs=0 302,70 ptr=1mouse
+mouseup t d=2 b=0 bs=0 302,70
+click t d=2 b=0 bs=0 302,70 ptr=1mouse
+dblclick t d=2 b=0 bs=0 302,70
+select t v="hello world foo"
+state 0 0 50 12 15 "hello world foo" t
+-- shift held click
+keydown t "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0 [s]
+pointerdown b d=0 b=0 bs=1 20,20 ptr=1mouse [s]
+mousedown b d=1 b=0 bs=1 20,20 [s]
+blur t
+focusout t
+focus b
+pointerup b d=0 b=0 bs=0 20,20 ptr=1mouse [s]
+mouseup b d=1 b=0 bs=0 20,20 [s]
+click b d=1 b=0 bs=0 20,20 ptr=1mouse [s]
+keyup b "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0
+state 0 0 50 0 0 "" b
+-- repeat
+keydown t "a" KeyA loc=0 kc=65 wh=65 cc=0
+keypress t "a" KeyA loc=0 kc=97 wh=97 cc=97
+beforeinput t insertText "a"
+input t insertText "a" v="a"
+keydown t "a" KeyA loc=0 repeat kc=65 wh=65 cc=0
+keypress t "a" KeyA loc=0 repeat kc=97 wh=97 cc=97
+beforeinput t insertText "a"
+input t insertText "a" v="aa"
+keyup t "a" KeyA loc=0 kc=65 wh=65 cc=0
+state 0 0 50 2 2 "aa" t
+-- insert text
+beforeinput t insertText "é€"
+input t insertText "é€" v="aaé€"
+state 0 0 50 4 4 "aaé€" t
+-- type
+keydown t "H" KeyH loc=0 kc=72 wh=72 cc=0
+keypress t "H" KeyH loc=0 kc=72 wh=72 cc=72
+beforeinput t insertText "H"
+input t insertText "H" v="aaé€H"
+keyup t "H" KeyH loc=0 kc=72 wh=72 cc=0
+keydown t "i" KeyI loc=0 kc=73 wh=73 cc=0
+keypress t "i" KeyI loc=0 kc=105 wh=105 cc=105
+beforeinput t insertText "i"
+input t insertText "i" v="aaé€Hi"
+keyup t "i" KeyI loc=0 kc=73 wh=73 cc=0
+keydown t "!" Digit1 loc=0 kc=49 wh=49 cc=0
+keypress t "!" Digit1 loc=0 kc=33 wh=33 cc=33
+beforeinput t insertText "!"
+input t insertText "!" v="aaé€Hi!"
+keyup t "!" Digit1 loc=0 kc=49 wh=49 cc=0
+beforeinput t insertText "é"
+input t insertText "é" v="aaé€Hi!é"
+keydown t "Enter" Enter loc=0 kc=13 wh=13 cc=0
+keypress t "Enter" Enter loc=0 kc=13 wh=13 cc=13
+beforeinput t insertLineBreak null
+keyup t "Enter" Enter loc=0 kc=13 wh=13 cc=0
+state 0 0 50 8 8 "aaé€Hi!é" t
+-- shift arrow
+keydown t "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0 [s]
+keydown t "ArrowLeft" ArrowLeft loc=0 kc=37 wh=37 cc=0 [s]
+select t v="aaé€Hi!é"
+keyup t "ArrowLeft" ArrowLeft loc=0 kc=37 wh=37 cc=0 [s]
+keyup t "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0
+state 0 0 50 7 8 "aaé€Hi!é" t
+-- control a
+keydown t "Control" ControlLeft loc=1 kc=17 wh=17 cc=0 [c]
+keydown t "a" KeyA loc=0 kc=65 wh=65 cc=0 [c]
+select t v="aaé€Hi!é"
+keyup t "a" KeyA loc=0 kc=65 wh=65 cc=0 [c]
+keyup t "Control" ControlLeft loc=1 kc=17 wh=17 cc=0
+state 0 0 50 0 8 "aaé€Hi!é" t
+-- press sequentially
+keydown t "z" KeyZ loc=0 kc=90 wh=90 cc=0
+keypress t "z" KeyZ loc=0 kc=122 wh=122 cc=122
+beforeinput t insertText "z"
+input t insertText "z" v="z"
+keyup t "z" KeyZ loc=0 kc=90 wh=90 cc=0
+state 0 0 50 1 1 "z" t
+-- shift then code
+keydown t "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0 [s]
+keydown t "A" KeyA loc=0 kc=65 wh=65 cc=0 [s]
+keypress t "A" KeyA loc=0 kc=65 wh=65 cc=65 [s]
+beforeinput t insertText "A"
+input t insertText "A" v="zA"
+keyup t "A" KeyA loc=0 kc=65 wh=65 cc=0 [s]
+keyup t "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0
+state 0 0 50 2 2 "zA" t
+-- press shift
+keydown t "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0 [s]
+keyup t "Shift" ShiftLeft loc=1 kc=16 wh=16 cc=0
+state 0 0 50 2 2 "zA" t
+-- blur
+blur t
+focusout t
+state 0 0 50 2 2 "zA" body
+-- focus
+focus b
+state 0 0 50 2 2 "zA" b
+-- hover modifiers
+keydown b "Control" ControlLeft loc=1 kc=17 wh=17 cc=0 [c]
+keyup b "Control" ControlLeft loc=1 kc=17 wh=17 cc=0
+state 0 0 50 2 2 "zA" b
+-- click delay
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse
+mousedown b d=1 b=0 bs=1 60,25
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse
+mouseup b d=1 b=0 bs=0 60,25
+click b d=1 b=0 bs=0 60,25 ptr=1mouse
+pointerdown b d=0 b=0 bs=1 60,25 ptr=1mouse
+mousedown b d=2 b=0 bs=1 60,25
+pointerup b d=0 b=0 bs=0 60,25 ptr=1mouse
+mouseup b d=2 b=0 bs=0 60,25
+click b d=2 b=0 bs=0 60,25 ptr=1mouse
+dblclick b d=2 b=0 bs=0 60,25
+state 0 0 50 2 2 "zA" b

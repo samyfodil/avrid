@@ -62,6 +62,8 @@ type press struct {
 	mods []string
 	// shift is set for a key named by what it types with Shift held.
 	shift bool
+	// insert is, for a character no key types, the text to insert.
+	insert string
 }
 
 // parsePress parses s, the name of a key after the names of the
@@ -101,11 +103,11 @@ func parsePress(s string) (press, error) {
 	return p, nil
 }
 
-// events are the key events of pressing p: a key down for each modifier,
-// then for the key and its key up, then a key up for each modifier, last
-// first, each with the modifiers held as it happens.
-func (p press) events() []window.Event {
-	var held window.Mods
+// events are the key events of pressing p with the modifiers held held:
+// a key down for each modifier, then for the key and its key up, then a
+// key up for each modifier, last first, each with the modifiers held as
+// it happens; and the modifiers held after.
+func (p press) events(held window.Mods) ([]window.Event, window.Mods) {
 	set := func(m string, on bool) {
 		switch m {
 		case "Alt":
@@ -128,13 +130,15 @@ func (p press) events() []window.Event {
 	if held.Shift || p.shift {
 		name = p.key.shifted
 	}
-	evs = append(evs,
-		window.Event{Kind: window.KeyDown, Key: name, Code: p.key.code, Mods: held},
-		window.Event{Kind: window.KeyUp, Key: name, Code: p.key.code, Mods: held})
+	// A modifier is held as it goes down, as Chrome reports it.
+	set(p.key.key, true)
+	evs = append(evs, window.Event{Kind: window.KeyDown, Key: name, Code: p.key.code, Mods: held})
+	set(p.key.key, false)
+	evs = append(evs, window.Event{Kind: window.KeyUp, Key: name, Code: p.key.code, Mods: held})
 	for i := len(p.mods) - 1; i >= 0; i-- {
 		set(p.mods[i], false)
 		k := keys[p.mods[i]]
 		evs = append(evs, window.Event{Kind: window.KeyUp, Key: k.key, Code: k.code, Mods: held})
 	}
-	return evs
+	return evs, held
 }

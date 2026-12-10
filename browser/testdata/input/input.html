@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang=en><head><title>Input</title>
+<style>body{margin:0;height:3000px;font:16px sans-serif}</style></head>
+<body>
+<button id=b style="position:absolute;left:10px;top:10px;width:100px;height:30px">B</button>
+<input id=t value="hello world foo" style="position:absolute;left:10px;top:60px;width:300px;font:16px monospace">
+<button id=b2 style="position:absolute;left:330px;top:60px;width:100px;height:30px">B2</button>
+<div id=s style="position:absolute;left:10px;top:120px;width:100px;height:50px;overflow:auto"><div id=si style="height:500px">x</div></div>
+<script>
+window.log = [];
+const id = t => t && t.id ? t.id : t === document ? 'doc' : t === window ? 'win' : t ? t.nodeName.toLowerCase() : 'null';
+for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu',
+	'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'wheel', 'focus', 'blur', 'focusout', 'select'])
+	addEventListener(type, e => {
+		let s = type + ' ' + id(e.target);
+		if (e instanceof MouseEvent) s += ' d=' + e.detail + ' b=' + e.button + ' bs=' + e.buttons + ' ' + e.clientX + ',' + e.clientY;
+		if (e instanceof PointerEvent) s += ' ptr=' + e.pointerId + e.pointerType;
+		if (e instanceof KeyboardEvent) s += ' ' + JSON.stringify(e.key) + ' ' + e.code + ' loc=' + e.location + (e.repeat ? ' repeat' : '') + ' kc=' + e.keyCode + ' wh=' + e.which + ' cc=' + e.charCode;
+		if (e instanceof InputEvent) s += ' ' + e.inputType + ' ' + JSON.stringify(e.data);
+		if (e instanceof WheelEvent) s += ' dx=' + e.deltaX + ' dy=' + e.deltaY + ' mode=' + e.deltaMode + ' wd=' + [e.wheelDeltaX, e.wheelDeltaY, e.wheelDelta] + ' can=' + e.cancelable;
+		if (e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) s += ' [' + (e.ctrlKey ? 'c' : '') + (e.shiftKey ? 's' : '') + (e.altKey ? 'a' : '') + (e.metaKey ? 'm' : '') + ']';
+		if ((type === 'input' || type === 'select') && e.target.value !== undefined) s += ' v=' + JSON.stringify(e.target.value);
+		log.push(s);
+	}, true);
+window.state = () => [scrollX, scrollY, s.scrollTop, t.selectionStart, t.selectionEnd, JSON.stringify(t.value), id(document.activeElement)].join(' ');
+</script>

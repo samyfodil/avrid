@@ -145,7 +145,7 @@ func TestViewportBarInput(t *testing.T) {
 	x := float64(w - 7)
 	scroll := func() float64 { _, y := p.ScrollPosition(); return y }
 
-	p.MouseDown(x, h-5, 0, Mods{})
+	p.MouseDown(x, h-5, 0, 1, Mods{})
 	if scroll() != lineStep {
 		t.Fatalf("the down arrow scrolled to %v", scroll())
 	}
@@ -163,7 +163,7 @@ func TestViewportBarInput(t *testing.T) {
 	}
 
 	p.ScrollTo(0, 0)
-	p.MouseDown(x, h-30, 0, Mods{})
+	p.MouseDown(x, h-30, 0, 1, Mods{})
 	if scroll() != p.PageStep() {
 		t.Fatalf("the track paged to %v, want %v", scroll(), p.PageStep())
 	}
@@ -172,7 +172,7 @@ func TestViewportBarInput(t *testing.T) {
 	p.ScrollTo(0, 0)
 	b := p.bar()
 	at, n := b.Thumb()
-	p.MouseDown(x, float64(at+n/2), 0, Mods{})
+	p.MouseDown(x, float64(at+n/2), 0, 1, Mods{})
 	if scroll() != 0 {
 		t.Fatalf("pressing the thumb scrolled to %v", scroll())
 	}
@@ -184,7 +184,7 @@ func TestViewportBarInput(t *testing.T) {
 	if downs != 0 {
 		t.Fatalf("the page saw %d mousedowns over its scroll bar", downs)
 	}
-	p.MouseDown(10, 10, 0, Mods{})
+	p.MouseDown(10, 10, 0, 1, Mods{})
 	if downs != 1 {
 		t.Fatal("the page saw no mousedown over its content")
 	}
@@ -371,15 +371,15 @@ func TestBoxWheel(t *testing.T) {
 	const w, h = 300, 250
 	p := openScrolled(t, boxSrc("auto", "", ""), w, h)
 	b := p.ElementByID("b")
-	p.WheelAt(100, 100, 0, 100)
+	p.WheelAt(100, 100, 0, 100, Mods{})
 	if sb, _ := b.ScrollBox(); sb.Top != 100 {
 		t.Fatalf("the wheel scrolled the box to %d", sb.Top)
 	}
 	if _, y := p.ScrollPosition(); y != 0 {
 		t.Fatalf("the wheel scrolled the viewport to %v", y)
 	}
-	p.WheelAt(100, 100, 0, 100)
-	p.WheelAt(100, 100, 0, 100)
+	p.WheelAt(100, 100, 0, 100, Mods{})
+	p.WheelAt(100, 100, 0, 100, Mods{})
 	sb, _ := b.ScrollBox()
 	if sb.Top != sb.ScrollH-sb.H {
 		t.Fatalf("the wheel scrolled the box to %d", sb.Top)
@@ -388,7 +388,7 @@ func TestBoxWheel(t *testing.T) {
 		t.Fatalf("at the box's end, the wheel scrolled the viewport to %v", y)
 	}
 	q := openScrolled(t, boxSrc("hidden", "", ""), w, h)
-	q.WheelAt(100, 100, 0, 100)
+	q.WheelAt(100, 100, 0, 100, Mods{})
 	if sb, _ := q.ElementByID("b").ScrollBox(); sb.Top != 0 {
 		t.Fatalf("the wheel scrolled a hidden box to %d", sb.Top)
 	}
@@ -407,7 +407,7 @@ func TestBoxBarInput(t *testing.T) {
 	top := func() int { s, _ := b.ScrollBox(); return s.Top }
 	x := float64(sb.X + sb.W + 7)
 	bottom := float64(sb.Y + sb.H - 5)
-	p.MouseDown(x, bottom, 0, Mods{})
+	p.MouseDown(x, bottom, 0, 1, Mods{})
 	p.MouseUp(x, bottom, 0, Mods{})
 	if top() != lineStep {
 		t.Fatalf("the down arrow scrolled the box to %d", top())
@@ -416,7 +416,7 @@ func TestBoxBarInput(t *testing.T) {
 		t.Fatalf("cursor %q over the bar", p.CursorAt(x, bottom))
 	}
 	b.ScrollBoxTo(0, 0)
-	p.MouseDown(x, bottom-25, 0, Mods{})
+	p.MouseDown(x, bottom-25, 0, 1, Mods{})
 	p.MouseUp(x, bottom-25, 0, Mods{})
 	if want := pageStep(sb.H); top() != want {
 		t.Fatalf("the track paged the box to %d, want %d", top(), want)
@@ -425,7 +425,7 @@ func TestBoxBarInput(t *testing.T) {
 	v, _ := p.barFor(b.ref(), true)
 	at, n := v.Thumb()
 	y := float64(v.Y + at + n/2)
-	p.MouseDown(x, y, 0, Mods{})
+	p.MouseDown(x, y, 0, 1, Mods{})
 	p.MouseMove(x, y+20, Mods{})
 	if want := int(v.Dragged(at + 20)); top() != want || want == 0 {
 		t.Fatalf("dragging the thumb 20px scrolled the box to %d, want %d", top(), want)
@@ -631,7 +631,7 @@ func TestBarLooks(t *testing.T) {
 	}
 	n0, c0 := arrow()
 	ax, ay := float64(v.X+7), float64(v.Y+v.Length-5)
-	p.MouseDown(ax, ay, 0, Mods{})
+	p.MouseDown(ax, ay, 0, 1, Mods{})
 	n1, c1 := arrow()
 	p.MouseUp(ax, ay, 0, Mods{})
 	if c0 != idle || c1 != dark || n1 >= n0 || n1 == 0 {
@@ -769,12 +769,12 @@ func TestFixedScroller(t *testing.T) {
 		t.Fatalf("the scrollport is at %d in the page scrolled 300", sb.Y)
 	}
 	x, bottom := float64(sb.X+sb.W+7), float64(sb.Y+sb.H-5)
-	p.MouseDown(x, bottom, 0, Mods{})
+	p.MouseDown(x, bottom, 0, 1, Mods{})
 	p.MouseUp(x, bottom, 0, Mods{})
 	if top() != lineStep {
 		t.Fatalf("the down arrow scrolled the box to %d", top())
 	}
-	p.WheelAt(50, 300+60, 0, 30)
+	p.WheelAt(50, 300+60, 0, 30, Mods{})
 	if top() != lineStep+30 {
 		t.Fatalf("the wheel scrolled the box to %d", top())
 	}

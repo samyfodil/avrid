@@ -14,10 +14,21 @@ import (
 func (l *Locator) target() target { return target{loc: l} }
 
 // Click clicks the element l finds, as Page.Click does a ref's.
-func (l *Locator) Click(ctx context.Context) error { return l.p.click(ctx, l.target()) }
+func (l *Locator) Click(ctx context.Context, opts ...ClickOptions) error {
+	return l.p.click(ctx, "click", l.target(), first(opts))
+}
+
+// DblClick double clicks the element l finds, as Page.DblClick does.
+func (l *Locator) DblClick(ctx context.Context, opts ...ClickOptions) error {
+	o := first(opts)
+	o.ClickCount = 2
+	return l.p.click(ctx, "double click", l.target(), o)
+}
 
 // Hover moves the mouse over the element l finds, as Page.Hover does.
-func (l *Locator) Hover(ctx context.Context) error { return l.p.hover(ctx, l.target()) }
+func (l *Locator) Hover(ctx context.Context, opts ...HoverOptions) error {
+	return l.p.hover(ctx, l.target(), first(opts))
+}
 
 // Fill puts value in the field l finds, as Page.Fill does.
 func (l *Locator) Fill(ctx context.Context, value string) error {
@@ -25,8 +36,20 @@ func (l *Locator) Fill(ctx context.Context, value string) error {
 }
 
 // Press presses key at the element l finds, as Page.Press does.
-func (l *Locator) Press(ctx context.Context, key string) error {
-	return l.p.press(ctx, l.target(), key)
+func (l *Locator) Press(ctx context.Context, key string, opts ...KeyOptions) error {
+	return l.p.press(ctx, l.target(), key, first(opts).Delay, false)
+}
+
+// PressSequentially focuses the element l finds and types text there, as
+// Keyboard.Type does.
+func (l *Locator) PressSequentially(ctx context.Context, text string, opts ...KeyOptions) error {
+	return l.p.press(ctx, l.target(), text, first(opts).Delay, true)
+}
+
+// Blur takes the focus from the element l finds, as its blur method does.
+func (l *Locator) Blur(ctx context.Context) error {
+	_, err := l.Evaluate(ctx, "e => e.blur()", nil)
+	return err
 }
 
 // SelectOption selects the options of the select l finds, as
