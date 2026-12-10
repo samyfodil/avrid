@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/samyfodil/avrid/page"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -27,6 +28,12 @@ var funcLike = regexp.MustCompile(`^(async)?\s*function(\s|\()`)
 // JSON, nil for undefined, or what it threw as a *Thrown; done is called
 // once, on the page's goroutine, now or as the page runs on.
 func (r *Runtime) Evaluate(ctx context.Context, src string, arg []byte, done func(result []byte, err error)) {
+	r.EvaluateOn(ctx, src, nil, false, arg, done)
+}
+
+// EvaluateOn is Evaluate of a function that takes elements first: the
+// one of nodes, or with all, an array of them, then the value of arg.
+func (r *Runtime) EvaluateOn(ctx context.Context, src string, nodes []page.Node, all bool, arg []byte, done func(result []byte, err error)) {
 	src = strings.TrimSpace(src)
 	if funcLike.MatchString(src) {
 		src = "(" + src + ")"
@@ -48,7 +55,24 @@ func (r *Runtime) Evaluate(ctx context.Context, src string, arg []byte, done fun
 		if arg != nil {
 			a = r.val(string(arg))
 		}
-		_, err = r.automate.Call(wjs.Value{}, v, a, r.val(id))
+		mode, els := 0, wjs.Value{}
+		if all || len(nodes) > 0 {
+			vs := make([]wjs.Value, len(nodes))
+			for i, n := range nodes {
+				if vs[i], err = r.Value(n); err != nil {
+					return err
+				}
+			}
+			if mode = 1; all {
+				mode = 2
+				if els, err = r.vm.NewArray(vs...); err != nil {
+					return err
+				}
+			} else {
+				els = vs[0]
+			}
+		}
+		_, err = r.automate.Call(wjs.Value{}, v, a, r.val(id), r.val(mode), els)
 		return err
 	})
 	if err != nil {

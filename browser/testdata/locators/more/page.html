@@ -1,0 +1,28 @@
+<!doctype html>
+<title>Locators</title>
+<div id=q1>Log <!-- c -->in</div>
+<div id=q2>  Log in  </div>
+<div id=q3>Log in<span id=q3s>x</span></div>
+<span id=nb>Hello&nbsp;world</span>
+<span id=sh>soft&shy;hyphen</span>
+<span id=zw>Zero&#x200b;width</span>
+<x-host id=h1></x-host><x-host id=h2></x-host>
+<div id=last>last light</div>
+<ul id=ul><li id=li1>One</li><li id=li2>Two</li></ul>
+<section id=s1><div id=d1>a <b id=b1>b</b></div></section>
+<article id=a1><div id=d6>light div</div></article>
+<div id=gen>generic</div><span id=spn>span</span><b id=bb>bold</b>
+<fieldset id=fs><legend>Group</legend></fieldset>
+<hr id=sep>
+<input id=sb type=search>
+<textarea id=tx>area text</textarea>
+<input id=it value="input text">
+<script>
+  const a = h1.attachShadow({mode: 'open'});
+  a.innerHTML = '<div id=h1d>one</div><x-host id=h1i></x-host><div id=h1e>after inner</div>';
+  a.getElementById('h1i').attachShadow({mode: 'open'}).innerHTML = '<div id=h1id>inner</div>';
+  h2.attachShadow({mode: 'open'}).innerHTML = '<div id=h2d>two</div>';
+  h2.shadowRoot.appendChild(document.createElement('slot'));
+  const c = document.createElement('x-closed'); document.body.appendChild(c);
+  c.attachShadow({mode: 'closed'}).innerHTML = '<div id=cd>closed</div>';
+</script>

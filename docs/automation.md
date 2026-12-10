@@ -39,6 +39,7 @@ png, _ := p.Screenshot(ctx)
 | `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
 | `Text` | `innerText` of the document, or of the element a ref names. |
 | `Click`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
+| `Locator`, `GetByRole`, `GetByText`, `GetByLabel`, `GetByPlaceholder`, `GetByAltText`, `GetByTitle`, `GetByTestID` | Make a `*Locator`, which finds elements anew each time it is used, as described under [Locators](#locators). |
 | `Screenshot` | The viewport as a PNG. |
 | `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm`, `prompt` and `beforeunload` dialogs. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer, except that a `beforeunload` one is accepted so that the page goes where it was sent. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
 
@@ -79,6 +80,34 @@ user activation.
 
 An action that starts a navigation returns once the navigation commits, so the snapshot after a
 click on a link is of the new document.
+
+## Locators
+
+A `*Locator` describes how to find elements, as Playwright's locators do, and finds them anew
+each time a call uses it, so it outlives the document it was made on. Its actions (`Click`,
+`Fill` and the rest of [Actions](#actions)) and the calls that read one element wait until it
+finds one; if it finds more, they fail at once with `ErrStrict`, as Playwright's strict mode
+has it. `Count`, `All`, `IsVisible`, `IsHidden` and `EvaluateAll` look once, at what it finds
+now. `WaitFor` waits until it finds an element attached, visible, none, or none visible.
+
+| Locator | Finds |
+| --- | --- |
+| `Locator(selector)` | A CSS selector, or Playwright's `text=`, `id=`, `data-testid=`, `nth=` and `visible=` parts, joined by `>>`. CSS and text pierce open shadow roots: elements in tree order, each shadow root's after its host's light tree. `xpath=` fails: avrid has no `document.evaluate`. |
+| `GetByText` | The smallest elements whose text matches: their text nodes' text, but for `script`, `style` and `noscript`, an input button's value, with zero-width spaces and soft hyphens dropped and white space collapsed. `Contains` matches any case, `Exact` the whole text, `Regexp` a Go regular expression. |
+| `GetByRole` | Elements of an ARIA role, by Chrome's tree, with `RoleOptions` for the name and the checked, disabled, expanded, pressed and selected states and the level; hidden ones only with `IncludeHidden`. |
+| `GetByLabel` | Elements named by `aria-labelledby`, else `aria-label`, else, for form controls, by their `label` elements. |
+| `GetByPlaceholder`, `GetByAltText`, `GetByTitle`, `GetByTestID` | Elements by those attributes; the test id attribute is `ContextOptions.TestIDAttribute`, `data-testid` if empty. |
+| `Nth`, `First`, `Last`, `Filter` | One of what it finds, or those with or without a text or a descendant another locator finds, or visible or not. |
+
+| Call | Gives |
+| --- | --- |
+| `Attribute`, `TextContent`, `InnerHTML`, `Text`, `InputValue` | An attribute and whether there is one, `textContent`, `innerHTML`, `innerText`, and the value of an input, text area or select. |
+| `IsVisible`, `IsEnabled`, `IsEditable`, `IsChecked` | Playwright's states: a box with some size and `visibility: visible`; not disabled natively or by `aria-disabled`; a field without `readonly`, an element of a role `aria-readonly` applies to without it, or editable content, and enabled; checked. |
+| `BoundingBox`, `Focus`, `Evaluate`, `EvaluateAll` | The element's box in the viewport, as CDP's `DOM.getBoxModel` gives it; focus; a function called with the element, or an array of them, then the argument. |
+
+`TestLocators` checks what each locator of `browser/testdata/locators` finds, and in what order,
+against what Playwright 1.58 finds in Chrome 143; `TestLocatorRoles` checks the role each
+element is found by, and `TestLocatorCalls` each call's answers.
 
 `TestActionsChrome` checks the events a page receives from each action against those Chrome
 143 fires for the input Playwright sends it through CDP for the same action. Differences from
@@ -146,7 +175,8 @@ out of memory) and pages that hang. The API is the same, and the automation test
   `proto/avrid/browser/v1/context.proto`, and `buf generate` writes its Go into `gen/` with
   vtprotobuf's marshaling. Each call of the API is one unary call; one stream carries console
   messages, page errors, dialogs and the questions of the navigation and `Fetch` hooks out, and
-  their answers back.
+  their answers back. A locator goes to the child as its steps, with its selectors and regular
+  expressions as text, which the child parses again.
 - The handlers and hooks run in the parent, on goroutines of the parent's. A dialog or a hook's
   question holds the page until it is answered, as in process. Console messages and errors do
   not, but each answer says how many events the child sent before it, and the call returns once
@@ -154,7 +184,7 @@ out of memory) and pages that hang. The API is the same, and the automation test
   as in process.
 - A call carries its context's deadline, and a cancel when its context is canceled, so the page
   in the child sees what it would in process and the errors come back the same: `errors.Is` finds
-  `ErrStaleRef`, `ErrStayed`, `ErrHung`, `context.DeadlineExceeded` and the navigation hook's
+  `ErrStaleRef`, `ErrStrict`, `ErrStayed`, `ErrHung`, `context.DeadlineExceeded` and the navigation hook's
   own error, and a script's exception is a `*js.Thrown`.
 - The parent kills a child whose answer to a call has not come within the page's hang time and
   2 s of the call's context ending, and when its context closes and the child does not end in

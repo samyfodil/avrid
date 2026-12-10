@@ -1,0 +1,46 @@
+<!doctype html>
+<title>Locators</title>
+<style>.hide{display:none}</style>
+<section id=s1>
+  <button id=b1>Log in</button>
+  <div id=d1>Log <b id=b2>in</b></div>
+  <div id=d2><span id=sp1>Log in</span></div>
+  <p id=p1>  Sign
+     up   now </p>
+  <input id=i1 type=submit value="Log in">
+  <input id=i2 type=button value="Cancel">
+  <div id=d3 class=hide>Log in hidden</div>
+  <div id=d4 aria-hidden=true>Log in aria hidden</div>
+  <script>/* Log in */</script>
+  <div id=d5>LOG IN loud</div>
+  <button id=b3 class=hide>Hidden button</button>
+</section>
+<article id=a1>
+  <div id=d6>light div</div>
+</article>
+<x-host id=xh></x-host>
+<script>
+  const r = xh.attachShadow({mode: 'open'});
+  r.innerHTML = '<div id=sd1>Shadow text <span id=ss1>inside</span></div><button id=sb1>Shadow button</button><article id=sa1><div id=sd2>deep</div></article>';
+</script>
+<form id=f1>
+  <label for=u id=l1>User name</label><input id=u>
+  <label id=l2>Password <input id=pw type=password></label>
+  <span id=lb>Email address</span><input id=em aria-labelledby=lb>
+  <input id=srch aria-label="Search the site">
+  <input id=ph placeholder="Your City">
+  <textarea id=ta placeholder="Write here"></textarea>
+  <select id=sel><option id=o1>A</option></select>
+  <input id=cb type=checkbox checked aria-label=Remember>
+  <input id=cb2 type=checkbox aria-label="Remember me too">
+  <button id=tb type=button aria-pressed=true>Bold</button>
+</form>
+<h1 id=hh1>Title one</h1><h2 id=hh2>Title two</h2>
+<ul id=ul><li id=li1>One</li><li id=li2>Two</li><li id=li3>Three</li></ul>
+<a id=lk href="/x">A link</a><a id=nolk>Not a link</a>
+<img id=im alt="Company logo" src="data:,"><img id=im2 alt="" src="data:,">
+<div id=tt title="Tooltip text">t</div>
+<div data-testid=main id=tid>Test id</div><div data-testid=main-2 id=tid2>x</div>
+<nav id=nv>nav</nav><main id=mn>m</main>
+<p id=para>para</p>
+<table id=tb1><tr><th id=th>H</th></tr><tr><td id=td>D</td></tr></table>

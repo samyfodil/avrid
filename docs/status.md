@@ -28,8 +28,10 @@ of its own.
   Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
   contentful paint, element, layout shift, event and long animation frame entries).
 - **Automation.** Contexts and pages that programs drive from Go: navigation with Playwright's
-  waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, actions on refs
-  with Playwright's actionability checks (click, hover, fill, press, select, check), screenshots,
+  waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, Playwright's
+  locators (CSS piercing open shadow roots, text, role, label and the other `getBy` kinds,
+  filters, strict mode), actions on refs and locators with Playwright's actionability checks
+  (click, hover, fill, press, select, check), screenshots,
   console messages and dialogs, in process or each context in a child process over ConnectRPC,
   and pages in a window under a chrome of the program's, as `viewer` and `cmd/avrid` are
   ([automation.md](automation.md)).
@@ -42,7 +44,7 @@ of its own.
 ### Platform APIs
 
 Not implemented yet: form-associated custom elements (`ElementInternals`), `CloseWatcher`, XPath
-(`document.evaluate`), `URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed
+(`document.evaluate`, and so `xpath=` locators), `URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed
 interfaces (`SVGLength` and the animated values), `WebSocketStream`, service workers, shared
 workers, Media Source Extensions and media playback, Web Audio, WebRTC and the Payment Request
 API.

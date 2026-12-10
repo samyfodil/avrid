@@ -1,0 +1,35 @@
+<!doctype html>
+<title>Roles</title>
+<x-host id=hs>light</x-host>
+<script>hs.attachShadow({mode: 'open'}).innerHTML = '<b id=hsb>shadow</b><slot></slot>';</script>
+<label for=both id=lbl>Label text</label><input id=both aria-label="Aria text">
+<span id=by>By text</span><input id=both2 aria-label="Aria two" aria-labelledby=by>
+<label id=wrap>Wrapping <select id=wsel><option>x</option></select></label>
+<label for=ta2>Area label</label><textarea id=ta2></textarea>
+<label for=hid>Hidden label</label><input id=hid type=hidden>
+<label for=dv>Div label</label><div id=dv tabindex=0>div</div>
+<button id=bt aria-labelledby=by>Button</button>
+<strong id=st>strong</strong><em id=emm>em</em><code id=cd>code</code><del id=dl>del</del><ins id=ns>ins</ins>
+<sub id=sbb>sub</sub><sup id=spp>sup</sup><time id=tm>time</time>
+<dl id=dlist><dt id=dt>term</dt><dd id=dd>def</dd></dl>
+<blockquote id=bq>q</blockquote><figure id=fg><figcaption id=fc>cap</figcaption></figure>
+<header id=hdr>top header</header><footer id=ftr>top footer</footer>
+<article id=art><header id=ahdr>art header</header><footer id=aftr>art footer</footer></article>
+<aside id=asd>aside</aside><search id=srh>search</search><address id=adr>addr</address>
+<details id=det><summary id=sum>sum</summary>x</details>
+<output id=out>o</output><meter id=mt value=0.5></meter><progress id=pg value=1 max=2></progress>
+<dialog id=dg open>dialog</dialog><math id=mth><mi>x</mi></math>
+<menu id=mnu><li id=mli>m</li></menu><select id=lb multiple><optgroup id=og label=G><option id=op>o</option></optgroup></select>
+<input id=rng type=range><input id=num type=number><input id=eml type=email><input id=tel type=tel>
+<input id=url type=url><input id=rad type=radio><input id=col type=color><input id=dte type=date>
+<input id=rst type=reset><input id=img type=image alt=go><input id=file type=file>
+<map name=m><area id=ar href="/a" alt=area></map><img usemap=#m src="data:," id=mimg alt=mapped>
+<section id=sec aria-label=Named>s</section><form id=frm aria-label=F></form>
+<div id=rb role=button>div button</div><div id=rnone role=none>none</div>
+<svg id=sv width=10 height=10></svg><iframe id=ifr></iframe><hgroup id=hg><h3 id=h3>h</h3></hgroup>
+<table id=gt role=grid><tr id=gr><td id=gc>c</td></tr></table>
+<a id=ah href="/h"><img id=aimg alt="" src="data:,"></a>
+<span id=sp>span</span><div id=dv2>div</div><p id=pp>p</p><pre id=pre>pre</pre><abbr id=ab>abbr</abbr>
+<legend id=lg>lg</legend><caption id=cap>c</caption><label id=lab>label</label>
+<li id=orphan>orphan li</li><td id=otd>orphan td</td>
+<h1 id=hh aria-hidden=true>hidden h</h1>

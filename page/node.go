@@ -1072,6 +1072,20 @@ func (n Node) Matches(sel string) (bool, error) {
 	return ok, err
 }
 
+// MatchEach reports, for each of elements ns, of the page, whether it
+// matches selector list sel, parsed once for them all.
+func (p *Page) MatchEach(sel string, ns []Node) ([]bool, error) {
+	ok := make([]bool, len(ns))
+	err := p.query(sel, func(q *css.Query) {
+		for i, n := range ns {
+			if n.p == p && n.Type() == ElementNode {
+				ok[i] = q.Match(p.doc, n.ref(), n.ref())
+			}
+		}
+	})
+	return ok, err
+}
+
 // Closest is n or its nearest ancestor element that matches selector list
 // sel, or the zero Node.
 func (n Node) Closest(sel string) (Node, error) {

@@ -1,0 +1,94 @@
+hs -
+lbl -
+both textbox
+by -
+both2 textbox
+wrap -
+wsel combobox
+ta2 textbox
+hid -
+dv -
+bt button
+st strong
+emm emphasis
+cd code
+dl deletion
+ns insertion
+sbb subscript
+spp superscript
+tm time
+dlist -
+dt term
+dd definition
+bq blockquote
+fg figure
+fc -
+hdr banner
+ftr contentinfo
+art article
+ahdr -
+aftr -
+asd complementary
+srh search
+adr -
+det group
+sum -
+out status
+mt meter
+pg progressbar
+dg dialog
+mth math
+mnu list
+mli listitem
+lb listbox
+og group
+op option
+rng slider
+num spinbutton
+eml textbox
+tel textbox
+url textbox
+rad radio
+col textbox
+dte textbox
+rst button
+img button
+file button
+ar link
+mimg img
+sec region
+frm form
+rb button
+rnone none
+sv img
+ifr -
+hg -
+h3 heading
+gt grid
+gr row
+gc gridcell
+ah link
+aimg presentation
+sp -
+dv2 -
+pp paragraph
+pre -
+ab -
+lg -
+lab -
+orphan listitem
+hh heading
+hsb -
+["getByText","shadow"] => hsb
+["getByText","light"] => hs
+["getByText","shadowlight"] => 
+["getByLabel","Label text"] => 
+["getByLabel","Aria text"] => both
+["getByLabel","Aria two"] => 
+["getByLabel","By text"] => both2 bt
+["getByLabel","Wrapping"] => wsel
+["getByLabel","Area label"] => ta2
+["getByLabel","Hidden label"] => 
+["getByLabel","Div label"] => 
+["getByRole","button",{"name":"By text"}] => bt
+["getByRole","button",{"name":"Button"}] => rb

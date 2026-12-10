@@ -1,0 +1,27 @@
+<!doctype html>
+<style>body{margin:0;height:3000px} #b{position:absolute;left:10px;top:20px;width:100px;height:30px} #far{position:absolute;top:2000px}</style>
+<button id=b data-x=1>Go <b>now</b></button>
+<input id=t value="hi">
+<textarea id=ta>a&#13;&#10;b</textarea>
+<select id=s><option value=a>A<option value=b selected>B</select>
+<select id=sn></select>
+<input type=checkbox id=c checked>
+<input type=radio id=r>
+<div role=checkbox aria-checked=true id=ac>ac</div>
+<div role=checkbox aria-checked=mixed id=am>am</div>
+<input id=ro readonly value=r>
+<button id=d disabled>Dis</button>
+<div id=ce contenteditable>ce</div>
+<div role=textbox aria-readonly=true id=art>art</div>
+<div role=textbox aria-readonly=TRUE id=art2>art2</div>
+<div role=textbox id=rt>rt</div>
+<select id=sr readonly><option>x</select>
+<input id=dro disabled value=d>
+<p class=two>one</p><p class=two>two</p>
+<div id=h hidden>hid</div>
+<div id=vh style="visibility:hidden">vh</div>
+<div id=z style="width:0;height:0;overflow:hidden">zz</div>
+<span id=e></span>
+<button id=far>Far</button>
+<p id=log></p>
+<script>b.onclick=()=>log.textContent+='click;'</script>

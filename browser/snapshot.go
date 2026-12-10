@@ -98,25 +98,23 @@ func (p *Page) Snapshot(ctx context.Context) (string, error) {
 // Text is the text of the page's document, or of the element ref names
 // if ref is not empty, as innerText gives it.
 func (p *Page) Text(ctx context.Context, ref string) (string, error) {
+	return p.text(ctx, target{ref: ref})
+}
+
+func (p *Page) text(ctx context.Context, tg target) (string, error) {
 	if ch := p.c.child; ch != nil {
-		res, err := act(ctx, ch, p, ch.client.Text, &browserv1.TextRequest{PageId: p.id, Ref: ref})
+		res, err := act(ctx, ch, p, ch.client.Text, &browserv1.TextRequest{PageId: p.id, Target: tg.wire()})
 		return res.GetText(), err
 	}
-	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
-	defer cancel()
 	var s string
-	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
-		n := t.rt.Page().Body()
-		if ref != "" {
-			var err error
-			if n, err = p.resolve(t, ref); err != nil {
-				return nil, err
-			}
+	err := p.act(ctx, "text", tg, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+		if tg.none() {
+			n = t.rt.Page().Body()
 		}
 		if !n.IsZero() {
 			s = n.InnerText()
 		}
-		return nil, nil
+		return "", nil
 	})
 	return s, err
 }

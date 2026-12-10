@@ -15,6 +15,7 @@ import (
 	"github.com/samyfodil/avrid/cookies"
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
 )
 
@@ -124,6 +125,9 @@ type ContextOptions struct {
 	// NavigationTimeout bounds the calls that navigate, and ActionTimeout
 	// the others but Evaluate, which only its context bounds: 30 s if 0.
 	NavigationTimeout, ActionTimeout time.Duration
+	// TestIDAttribute is the attribute GetByTestID matches (empty:
+	// data-testid).
+	TestIDAttribute string
 }
 
 // A Context holds pages that share cookies and storage.
@@ -170,6 +174,14 @@ func (c *Context) NewPage() (*Page, error) {
 	}, p.end)
 	c.pages[p] = true
 	return p, nil
+}
+
+// testID is the attribute GetByTestID matches.
+func (p *Page) testID() string {
+	if a := p.c.opt.TestIDAttribute; a != "" {
+		return a
+	}
+	return "data-testid"
 }
 
 // tabOptions are the options of a tab for page p of the context.
@@ -562,8 +574,14 @@ var ErrContextDestroyed = errors.New("browser: the page went to another document
 // JSON, nil for undefined; what it throws comes back as a *js.Thrown.
 // Only ctx bounds it, and ending ctx stops the script if it runs.
 func (p *Page) Evaluate(ctx context.Context, src string, arg any) (json.RawMessage, error) {
+	return p.evaluate(ctx, src, arg, target{}, false)
+}
+
+// evaluate is Evaluate with the element tg is, once there is one, or
+// with all, the elements its locator finds now.
+func (p *Page) evaluate(ctx context.Context, src string, arg any, tg target, all bool) (json.RawMessage, error) {
 	if ch := p.c.child; ch != nil {
-		return ch.evaluate(ctx, p, src, arg)
+		return ch.evaluate(ctx, p, src, arg, tg, all)
 	}
 	var a []byte
 	if arg != nil {
@@ -574,18 +592,40 @@ func (p *Page) Evaluate(ctx context.Context, src string, arg any) (json.RawMessa
 	}
 	var out json.RawMessage
 	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
-		rt := t.rt
+		var rt *js.Runtime
 		var done bool
 		var result error
-		rt.Evaluate(ctx, src, a, func(v []byte, err error) {
-			done, out, result = true, v, err
-		})
-		return func() (bool, error) {
+		try := func() (bool, error) {
+			if rt == nil {
+				var nodes []page.Node
+				switch {
+				case tg.loc != nil && all:
+					ns, err := tg.loc.query(t)
+					if err != nil {
+						return true, err
+					}
+					nodes = ns
+				case !tg.none():
+					n, w, err := p.find(t, tg)
+					if err != nil || w != "" {
+						return err != nil, err
+					}
+					nodes = []page.Node{n}
+				}
+				rt = t.rt
+				rt.EvaluateOn(ctx, src, nodes, all, a, func(v []byte, err error) {
+					done, out, result = true, v, err
+				})
+			}
 			if !done && t.rt != rt {
 				return true, ErrContextDestroyed
 			}
 			return done, result
-		}, nil
+		}
+		if d, err := try(); d {
+			return nil, err
+		}
+		return try, nil
 	})
 	return out, err
 }

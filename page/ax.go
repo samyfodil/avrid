@@ -47,6 +47,27 @@ func (n Node) AX() (AXNode, bool) {
 	return x, true
 }
 
+// AXRole is element n's role in the accessibility tree, as AX has it,
+// whether or not the tree leaves n out.
+func (n Node) AXRole() string {
+	if !n.node() || n.Type() != ElementNode {
+		return ""
+	}
+	return newAX(n.p).role(n)
+}
+
+// AXEvenHidden is element n's node of the accessibility tree as AX has
+// it, without its children, whether or not the tree leaves n out, and
+// whether it is hidden: not rendered, hidden by visibility, aria-hidden
+// or inert, or in a closed details element.
+func (n Node) AXEvenHidden() (x AXNode, hidden bool) {
+	if !n.node() || n.Type() != ElementNode {
+		return AXNode{}, true
+	}
+	a := newAX(n.p)
+	return a.node(n), n.axHiddenAbove() || a.hidden(n)
+}
+
 // AXTree is the page's accessibility tree, from its document's root.
 func (p *Page) AXTree() *AXNode {
 	a := newAX(p)

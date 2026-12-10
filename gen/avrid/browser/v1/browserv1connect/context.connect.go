@@ -78,6 +78,8 @@ const (
 	// ContextServiceScrollIntoViewProcedure is the fully-qualified name of the ContextService's
 	// ScrollIntoView RPC.
 	ContextServiceScrollIntoViewProcedure = "/avrid.browser.v1.ContextService/ScrollIntoView"
+	// ContextServiceElementProcedure is the fully-qualified name of the ContextService's Element RPC.
+	ContextServiceElementProcedure = "/avrid.browser.v1.ContextService/Element"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -108,6 +110,8 @@ type ContextServiceClient interface {
 	SelectOption(context.Context, *connect.Request[v1.SelectOptionRequest]) (*connect.Response[v1.SelectOptionResponse], error)
 	SetChecked(context.Context, *connect.Request[v1.SetCheckedRequest]) (*connect.Response[v1.SetCheckedResponse], error)
 	ScrollIntoView(context.Context, *connect.Request[v1.ScrollIntoViewRequest]) (*connect.Response[v1.ScrollIntoViewResponse], error)
+	// Element asks what a locator finds, or about the element a target is.
+	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -241,6 +245,12 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("ScrollIntoView")),
 			connect.WithClientOptions(opts...),
 		),
+		element: connect.NewClient[v1.ElementRequest, v1.ElementResponse](
+			httpClient,
+			baseURL+ContextServiceElementProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Element")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -266,6 +276,7 @@ type contextServiceClient struct {
 	selectOption   *connect.Client[v1.SelectOptionRequest, v1.SelectOptionResponse]
 	setChecked     *connect.Client[v1.SetCheckedRequest, v1.SetCheckedResponse]
 	scrollIntoView *connect.Client[v1.ScrollIntoViewRequest, v1.ScrollIntoViewResponse]
+	element        *connect.Client[v1.ElementRequest, v1.ElementResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -368,6 +379,11 @@ func (c *contextServiceClient) ScrollIntoView(ctx context.Context, req *connect.
 	return c.scrollIntoView.CallUnary(ctx, req)
 }
 
+// Element calls avrid.browser.v1.ContextService.Element.
+func (c *contextServiceClient) Element(ctx context.Context, req *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error) {
+	return c.element.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -396,6 +412,8 @@ type ContextServiceHandler interface {
 	SelectOption(context.Context, *connect.Request[v1.SelectOptionRequest]) (*connect.Response[v1.SelectOptionResponse], error)
 	SetChecked(context.Context, *connect.Request[v1.SetCheckedRequest]) (*connect.Response[v1.SetCheckedResponse], error)
 	ScrollIntoView(context.Context, *connect.Request[v1.ScrollIntoViewRequest]) (*connect.Response[v1.ScrollIntoViewResponse], error)
+	// Element asks what a locator finds, or about the element a target is.
+	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -525,6 +543,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("ScrollIntoView")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceElementHandler := connect.NewUnaryHandler(
+		ContextServiceElementProcedure,
+		svc.Element,
+		connect.WithSchema(contextServiceMethods.ByName("Element")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContextServiceOpenProcedure:
@@ -567,6 +591,8 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceSetCheckedHandler.ServeHTTP(w, r)
 		case ContextServiceScrollIntoViewProcedure:
 			contextServiceScrollIntoViewHandler.ServeHTTP(w, r)
+		case ContextServiceElementProcedure:
+			contextServiceElementHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -654,4 +680,8 @@ func (UnimplementedContextServiceHandler) SetChecked(context.Context, *connect.R
 
 func (UnimplementedContextServiceHandler) ScrollIntoView(context.Context, *connect.Request[v1.ScrollIntoViewRequest]) (*connect.Response[v1.ScrollIntoViewResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.ScrollIntoView is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Element is not implemented"))
 }

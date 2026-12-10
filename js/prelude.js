@@ -6139,14 +6139,15 @@ return {
 	evaluated: p => { p.then(undefined, reportError); },
 	// automate settles what a script that automates the page gave, v, the
 	// id'th: called with the value arg, JSON, gives if it is a function,
-	// then awaited, it comes to h.automated as JSON, undefined for
-	// undefined, or what it threw to h.automateFailed as its message and
-	// stack.
-	automate(v, arg, id) {
+	// after els, an element for mode 1 or an array of them for 2, and
+	// awaited, it comes to h.automated as JSON, undefined for undefined,
+	// or what it threw to h.automateFailed as its message and stack.
+	automate(v, arg, id, mode, els) {
 		const done = s => h.automated(id, s);
 		const thrown = e => e instanceof Error ? h.automateFailed(id, String(e.message), String(e.stack ?? '')) : h.automateFailed(id, String(e), '');
 		try {
-			if (typeof v === 'function') v = v(arg === undefined ? undefined : fromJSON(arg));
+			const a = arg === undefined ? undefined : fromJSON(arg);
+			if (typeof v === 'function') v = mode ? v(els, a) : v(a);
 		} catch (e) {
 			thrown(e);
 			return;

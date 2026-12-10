@@ -1,0 +1,42 @@
+[["locator","text=\"Log in\""]] => q1 q2 q3
+[["locator","text='Log in'"]] => q1 q2 q3
+[["locator","text=Log in"]] => q1 q2 q3
+[["getByText","Log in",{"exact":true}]] => q1 q2
+[["getByText","Hello world",{"exact":true}]] => nb
+[["getByText","Zerowidth",{"exact":true}]] => zw
+[["getByText","Locators"]] => 
+[["getByText","area text"]] => tx
+[["getByText","input text"]] => 
+[["locator","div"]] => q1 q2 q3 last d1 d6 gen h1d h1e h1id h2d
+[["locator","x-host div"]] => h1d h1e h1id h2d
+[["getByText","closed"]] => 
+[["locator","#a1"],["locator","article div"]] => 
+[["locator","#s1"],["locator","section b"]] => 
+[["locator","#s1"],["locator",":scope > div"]] => d1
+[["locator","#d1"],["locator","b"]] => b1
+[["locator","#d1"],["getByText","b"]] => b1
+[["locator","#d1"],["locator","div"]] => 
+[["locator","#s1 >> div >> b"]] => b1
+[["locator","id=li2"]] => li2
+[["locator","li >> nth=0"]] => li1
+[["locator","li >> visible=true"]] => li1 li2
+[["getByRole","generic"]] => 
+[["getByRole","group"]] => fs
+[["getByRole","separator"]] => sep
+[["getByRole","searchbox"]] => sb
+[["getByRole","textbox"]] => tx it
+[["getByRole","strong"]] => 
+[["getByText","/^log in$/"]] => 
+[["getByText","/LOG/"]] => 
+[["getByText","/^Log in$/"]] => q1
+[["getByText","softhyphen",{"exact":true}]] => sh
+[["getByText","soft­hyphen",{"exact":true}]] => sh
+[["locator","#h1"],["locator","div"]] => h1d h1e h1id
+[["locator","ul, section"],["locator","*"]] => li1 li2 d1 b1
+[["locator","section"],["locator","b, div"]] => d1 b1
+[["getByRole","listitem",{"name":"/^T/"}]] => 
+[["getByRole","listitem",{"name":"one","exact":true}]] => 
+[["getByRole","listitem",{"name":"One","exact":true}]] => 
+[["locator","li:nth-child(1) + li"]] => li2
+[["locator","#q1 ~ div"]] => q2 q3 last gen
+[["locator","ul > li ~ li"]] => li2

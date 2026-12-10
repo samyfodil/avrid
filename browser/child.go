@@ -130,7 +130,8 @@ func (ch *child) open() error {
 	req := &browserv1.OpenRequest{Width: int32(o.Width), Height: int32(o.Height), UserAgent: o.UserAgent, Languages: o.Languages,
 		Dark: o.Dark, MaxMemory: int64(o.MaxMemory), ScriptTimeout: int64(o.ScriptTimeout), Files: int32(o.Files),
 		CjkRegular: o.CJKFonts[0], CjkBold: o.CJKFonts[1], Navigation: o.Navigation != nil, Fetch: o.Fetch != nil,
-		NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin)}
+		NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
+		TestIdAttribute: o.TestIDAttribute}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
@@ -468,8 +469,14 @@ func (ch *child) navigate(ctx context.Context, p *Page, kind browserv1.NavigateK
 	return &Response{URL: r.Url, Status: int(r.Status), Header: fromHeaders(r.Header)}, nil
 }
 
-func (ch *child) evaluate(ctx context.Context, p *Page, src string, arg any) (json.RawMessage, error) {
-	req := &browserv1.EvaluateRequest{PageId: p.id, Source: src}
+func (ch *child) evaluate(ctx context.Context, p *Page, src string, arg any, tg target, all bool) (json.RawMessage, error) {
+	req := &browserv1.EvaluateRequest{PageId: p.id, Source: src, All: all}
+	if !tg.none() {
+		if tg.loc != nil && tg.loc.err != nil {
+			return nil, tg.loc.err
+		}
+		req.Target = tg.wire()
+	}
 	if arg != nil {
 		var err error
 		if req.Arg, err = json.Marshal(arg); err != nil {

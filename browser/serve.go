@@ -190,7 +190,7 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 	opt := ContextOptions{Width: int(m.Width), Height: int(m.Height), UserAgent: m.UserAgent, Languages: m.Languages,
 		Dark: m.Dark, MaxMemory: int(m.MaxMemory), ScriptTimeout: time.Duration(m.ScriptTimeout), Files: FileAccess(m.Files),
 		CJKFonts: [2][]byte{m.CjkRegular, m.CjkBold}, NavigationTimeout: time.Duration(m.NavigationTimeout),
-		ActionTimeout: time.Duration(m.ActionTimeout)}
+		ActionTimeout: time.Duration(m.ActionTimeout), TestIDAttribute: m.TestIdAttribute}
 	if m.Navigation {
 		opt.Navigation = func(n Navigation) error {
 			a := s.ask(0, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Navigation{
@@ -330,6 +330,17 @@ func (s *server) on(ctx context.Context, name string, h http.Header, id uint64, 
 	return nil
 }
 
+// onTarget is on for a call that acts on target w.
+func (s *server) onTarget(ctx context.Context, name string, h http.Header, id uint64, w *browserv1.Target, fn func(ctx context.Context, p *Page, tg target) error) error {
+	return s.on(ctx, name, h, id, func(ctx context.Context, p *Page) error {
+		tg, err := fromWire(p, w)
+		if err != nil {
+			return err
+		}
+		return fn(ctx, p, tg)
+	})
+}
+
 func (s *server) ClosePage(ctx context.Context, req *connect.Request[browserv1.ClosePageRequest]) (*connect.Response[browserv1.ClosePageResponse], error) {
 	err := s.on(ctx, "ClosePage", req.Header(), req.Msg.PageId, func(_ context.Context, p *Page) error {
 		s.mu.Lock()
@@ -374,7 +385,14 @@ func (s *server) Evaluate(ctx context.Context, req *connect.Request[browserv1.Ev
 		if len(req.Msg.Arg) > 0 {
 			arg = json.RawMessage(req.Msg.Arg)
 		}
-		v, err := p.Evaluate(ctx, req.Msg.Source, arg)
+		var tg target
+		if w := req.Msg.Target; w != nil {
+			var err error
+			if tg, err = fromWire(p, w); err != nil {
+				return err
+			}
+		}
+		v, err := p.evaluate(ctx, req.Msg.Source, arg, tg, req.Msg.All)
 		out.Result = v
 		return err
 	})
@@ -419,60 +437,60 @@ func (s *server) Snapshot(ctx context.Context, req *connect.Request[browserv1.Sn
 
 func (s *server) Text(ctx context.Context, req *connect.Request[browserv1.TextRequest]) (*connect.Response[browserv1.TextResponse], error) {
 	out := &browserv1.TextResponse{}
-	err := s.on(ctx, "Text", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
-		out.Text, err = p.Text(ctx, req.Msg.Ref)
+	err := s.onTarget(ctx, "Text", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) (err error) {
+		out.Text, err = p.text(ctx, tg)
 		return err
 	})
 	return reply(s, out, err)
 }
 
 func (s *server) Click(ctx context.Context, req *connect.Request[browserv1.ClickRequest]) (*connect.Response[browserv1.ClickResponse], error) {
-	err := s.on(ctx, "Click", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
-		return p.Click(ctx, req.Msg.Ref)
+	err := s.onTarget(ctx, "Click", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
+		return p.click(ctx, tg)
 	})
 	return reply(s, &browserv1.ClickResponse{}, err)
 }
 
 func (s *server) Hover(ctx context.Context, req *connect.Request[browserv1.HoverRequest]) (*connect.Response[browserv1.HoverResponse], error) {
-	err := s.on(ctx, "Hover", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
-		return p.Hover(ctx, req.Msg.Ref)
+	err := s.onTarget(ctx, "Hover", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
+		return p.hover(ctx, tg)
 	})
 	return reply(s, &browserv1.HoverResponse{}, err)
 }
 
 func (s *server) Fill(ctx context.Context, req *connect.Request[browserv1.FillRequest]) (*connect.Response[browserv1.FillResponse], error) {
-	err := s.on(ctx, "Fill", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
-		return p.Fill(ctx, req.Msg.Ref, req.Msg.Value)
+	err := s.onTarget(ctx, "Fill", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
+		return p.fill(ctx, tg, req.Msg.Value)
 	})
 	return reply(s, &browserv1.FillResponse{}, err)
 }
 
 func (s *server) Press(ctx context.Context, req *connect.Request[browserv1.PressRequest]) (*connect.Response[browserv1.PressResponse], error) {
-	err := s.on(ctx, "Press", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
-		return p.Press(ctx, req.Msg.Ref, req.Msg.Key)
+	err := s.onTarget(ctx, "Press", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
+		return p.press(ctx, tg, req.Msg.Key)
 	})
 	return reply(s, &browserv1.PressResponse{}, err)
 }
 
 func (s *server) SelectOption(ctx context.Context, req *connect.Request[browserv1.SelectOptionRequest]) (*connect.Response[browserv1.SelectOptionResponse], error) {
 	out := &browserv1.SelectOptionResponse{}
-	err := s.on(ctx, "SelectOption", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) (err error) {
-		out.Values, err = p.SelectOption(ctx, req.Msg.Ref, req.Msg.Values...)
+	err := s.onTarget(ctx, "SelectOption", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) (err error) {
+		out.Values, err = p.selectOption(ctx, tg, req.Msg.Values)
 		return err
 	})
 	return reply(s, out, err)
 }
 
 func (s *server) SetChecked(ctx context.Context, req *connect.Request[browserv1.SetCheckedRequest]) (*connect.Response[browserv1.SetCheckedResponse], error) {
-	err := s.on(ctx, "SetChecked", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
-		return p.setChecked(ctx, req.Msg.Ref, req.Msg.Checked)
+	err := s.onTarget(ctx, "SetChecked", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
+		return p.setChecked(ctx, tg, req.Msg.Checked)
 	})
 	return reply(s, &browserv1.SetCheckedResponse{}, err)
 }
 
 func (s *server) ScrollIntoView(ctx context.Context, req *connect.Request[browserv1.ScrollIntoViewRequest]) (*connect.Response[browserv1.ScrollIntoViewResponse], error) {
-	err := s.on(ctx, "ScrollIntoView", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
-		return p.ScrollIntoView(ctx, req.Msg.Ref)
+	err := s.onTarget(ctx, "ScrollIntoView", req.Header(), req.Msg.PageId, req.Msg.Target, func(ctx context.Context, p *Page, tg target) error {
+		return p.scrollIntoView(ctx, tg)
 	})
 	return reply(s, &browserv1.ScrollIntoViewResponse{}, err)
 }
