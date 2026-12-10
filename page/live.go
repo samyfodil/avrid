@@ -34,7 +34,7 @@ func (p *Page) renderAgain(collect bool) (err error) {
 		return p.failed
 	}
 	p.CanvasChanged()
-	if p.redraw && !p.between {
+	if (p.redraw || p.viewsDue) && !p.between {
 		p.dirty = true
 	}
 	if !p.dirty && !p.pinScroll {

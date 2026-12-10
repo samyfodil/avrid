@@ -1,0 +1,13 @@
+<!doctype html><base href="http://t.test/sub/"><style>body { margin: 0; background: #fe8 } iframe { display: block; border: 0; width: 300px; height: 40px; margin: 8px }</style>
+<iframe id=t></iframe>
+<iframe id=r></iframe>
+<p style="margin: 8px; font: 16px sans-serif">Page text</p>
+<script>
+const t = document.getElementById('t').contentDocument;
+t.open();
+t.write('<!DOCTYPE html><html><head><link rel="stylesheet" href="content.css"></head><body><h1>Title</h1><p>Body with <img src="sq.png"> image</p></body></html>');
+t.close();
+const r = document.getElementById('r');
+r.contentDocument.body.innerHTML = '<div style="font: 15px serif">Resized frame line one<br>line two<br>line three</div>';
+requestAnimationFrame(() => { r.style.height = '70px'; document.getElementById('t').style.height = '90px'; });
+</script>

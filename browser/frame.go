@@ -22,7 +22,8 @@ import (
 // scripts of its own, as a frame of another origin is not the page's to
 // script but is a program's to automate. One that shows about:blank, as
 // an iframe without a src does, has a window of the page's; its document
-// is not laid out, so actions that need an element visible wait in it.
+// is painted, but its boxes are not looked up, so actions that need an
+// element visible wait in it.
 type Frame struct {
 	p *Page
 	// steps find the frame's document: none for the page's own.

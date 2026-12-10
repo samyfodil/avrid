@@ -266,7 +266,10 @@ Each test:
   (`srcdoc`, or the same scheme, host and port) is painted in the page's
   layer, its text LCD antialiased where the page's is. A frame of another
   origin (including every `file:` and `data:` URL) is composited apart,
-  its text LCD antialiased only over an opaque canvas. A frame whose
+  its text LCD antialiased only over an opaque canvas. The document of an
+  about:blank frame, which scripts write or build, is laid out in its own
+  mode at the frame's size and painted so, as one of the page's origin. A
+  frame whose
   document is live, its scripts running, is painted so too, but one
   scrolled or with layers of its own is drawn as painted apart, over
   nothing. Frames nest eight

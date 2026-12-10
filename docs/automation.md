@@ -622,8 +622,11 @@ What a frame is:
   the page's scripts' to reach, but it is a program's to automate, as in Playwright. A frame's
   window is there as soon as a script asks for it, as in Chrome, its document on its way.
 - One that shows `about:blank`, as an iframe without a `src` does, has a window in the page's
-  runtime, made when a script or a call first reaches it. Its document is not laid out yet, so
-  actions that need an element visible wait in it, and the snapshot leaves it out.
+  runtime, made when a script or a call first reaches it. What scripts write or build in its
+  document is laid out and painted as Chrome paints it, in its mode, with its style sheets, at
+  the frame's size, and screenshots show it (`TestBlankFramePaintChrome`); but its boxes are not
+  looked up yet, so actions that need an element visible wait in it, the snapshot leaves it out,
+  it does not scroll, and what the CSSOM made of its sheets is not shown.
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
   its page's origin, base URL and cookies and the page's URL as its referrer; one sandboxed
   without `allow-same-origin` has an opaque origin. Its scripts run, its load event comes before

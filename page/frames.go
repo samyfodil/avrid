@@ -44,8 +44,11 @@ type framePainter struct {
 	opt  *Options
 	ctx  frameCtx      // the page's own
 	tmp  pagemem.Arena // for URLs
-	// live are the pages shown live in frames, by element.
-	live map[dom.Ref]*Page
+	// live are the pages shown live in frames, by element, and views the
+	// views of the documents of about:blank frames, of page.
+	live  map[dom.Ref]*Page
+	views map[dom.Ref]*Page
+	page  *Page
 }
 
 // paint paints the document of frame f into its image, over fb, the w×h
@@ -56,6 +59,22 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 	}
 	fr := fp.list.Frames.At(f)
 	img := (*layout.Image)(fp.mem.Ptr(fr.Image))
+	if v, ok := fp.views[fr.Node]; ok {
+		if v == nil {
+			return
+		}
+		if int(img.W) != v.opt.Width || int(img.H) != v.opt.Height {
+			// Laid out at the frame's last size: lay it out again.
+			fp.page.viewsStale = true
+		}
+		ctx := frameCtx{depth: fp.ctx.depth + 1, urls: fp.ctx.urls, origin: fp.ctx.origin, same: true, base: fb, w: w, h: h, x: x, y: y, lcd: lcd}
+		v.paintView(img, fp.mem.Slice(img.Pix, 4*(img.W+1)*(img.H+1)), &ctx)
+		return
+	}
+	if fp.page != nil && fp.page.frameDocShown(fr.Node) {
+		// Its document has no view yet, as in the page's first layout.
+		fp.page.viewsStale = true
+	}
 	if c, ok := fp.live[fr.Node]; ok {
 		pix := fp.mem.Slice(img.Pix, 4*(img.W+1)*(img.H+1))
 		if c == nil {

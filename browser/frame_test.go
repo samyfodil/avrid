@@ -364,3 +364,74 @@ func TestSrcdocPaintChrome(t *testing.T) {
 		t.Error(d)
 	}
 }
+
+// TestBlankFramePaintChrome screenshots about:blank frames that scripts
+// fill, written, built through their DOM, in quirks mode, in design mode,
+// with a style sheet and an image they link to by the page's base URL,
+// and resized after: each painted over the page as Chrome 143 paints it.
+func TestBlankFramePaintChrome(t *testing.T) {
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 400, Height: 320})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, name := range []string{"blank", "linked"} {
+		html, err := os.ReadFile("testdata/blankpaint/" + name + ".html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile("testdata/blankpaint/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+			u := r.Request().URL
+			if strings.HasSuffix(u, "t.test/") {
+				r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+				return
+			}
+			b, err := os.ReadFile("testdata/blankpaint/" + u[strings.LastIndexByte(u, '/')+1:])
+			if err != nil {
+				r.Fulfill(FulfillOptions{Status: 404})
+				return
+			}
+			typ := "image/png"
+			if strings.HasSuffix(u, ".css") {
+				typ = "text/css"
+			}
+			r.Fulfill(FulfillOptions{ContentType: typ, Body: b})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p, err := c.NewPage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.Screenshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := png.Decode(bytes.NewReader(got))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := png.Decode(bytes.NewReader(want))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := differ(rgba(g), rgba(w)); d != "" {
+			t.Errorf("%s: %s", name, d)
+		}
+		if err := c.UnrouteAll(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

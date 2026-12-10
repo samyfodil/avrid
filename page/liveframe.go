@@ -137,6 +137,14 @@ func (p *Page) paintOver(img *layout.Image, pix []byte, ctx *frameCtx) bool {
 	if sx != 0 || sy != 0 || list == nil || list.Planes.Len()+list.FixedLayers.Len() > 0 || list.Composited.Len() > 0 {
 		return false
 	}
+	p.paintList(list, img, pix, ctx)
+	return true
+}
+
+// paintList paints list, p's layout, into img, the image of the frame p
+// is shown in, over the page under it as ctx has it.
+func (p *Page) paintList(list *layout.List, img *layout.Image, pix []byte, ctx *frameCtx) {
+	w, h := int(img.W), int(img.H)
 	scratch := &p.scratch
 	fb := p.mem.Slice(scratch.AllocUninit(uint32(4*w*h), 64), uint32(4*w*h))
 	frameCanvas(ctx, list, fb, w, h)
@@ -152,7 +160,6 @@ func (p *Page) paintOver(img *layout.Image, pix []byte, ctx *frameCtx) bool {
 		copy(pix[y*(rb+4):][:rb], fb[y*rb:][:rb])
 	}
 	scratch.Reset()
-	return true
 }
 
 // frameAt is the live frame whose content box holds page point (x, y),

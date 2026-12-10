@@ -183,7 +183,8 @@ func shape(nodes []*page.AXNode, pointer bool, inner func(page.Node) []*page.AXN
 // framed gives the nodes of the accessibility tree of the document a
 // frame element shows, of top's page or of a frame's, for the snapshot
 // to take them in under the frame, as Playwright MCP's snapshot does: one
-// shown from a URL or a srcdoc. An about:blank one's is not laid out.
+// shown from a URL or a srcdoc. An about:blank one's boxes are not looked
+// up.
 func framed(top *js.Runtime) func(page.Node) []*page.AXNode {
 	return func(el page.Node) []*page.AXNode {
 		rt, ok := scriptedBy(top, el)

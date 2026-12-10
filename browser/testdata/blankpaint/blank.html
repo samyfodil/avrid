@@ -1,0 +1,20 @@
+<!doctype html><style>body { margin: 0; background: #fe8 } iframe { display: block; border: 0; width: 300px; height: 70px; margin: 8px }</style>
+<iframe id=w></iframe>
+<iframe id=d></iframe>
+<iframe id=q style="height: 40px"></iframe>
+<iframe id=e style="height: 50px"></iframe>
+<p style="margin: 8px; font: 16px sans-serif">Page text</p>
+<script>
+const w = document.getElementById('w').contentDocument;
+w.open();
+w.write('<!doctype html><style>body { margin: 4px; font: 16px sans-serif } b { color: #c00 }</style><p>Written <b>bold</b> text</p><ul><li>item</li></ul>');
+w.close();
+const d = document.getElementById('d').contentDocument;
+d.body.style.cssText = 'margin: 0; background: #def; font: 14px serif';
+d.body.innerHTML = '<div style="padding: 6px; border: 2px solid #36c">DOM <i>filled</i> frame</div>';
+const q = document.getElementById('q').contentDocument;
+q.open(); q.write('<table><tr><td style="font-size: 20px">quirks cell</td></tr></table>'); q.close();
+const e = document.getElementById('e').contentDocument;
+e.designMode = 'on';
+e.body.innerHTML = '<p style="margin: 2px; font: 15px sans-serif">Editable <i>text</i> here</p>';
+</script>

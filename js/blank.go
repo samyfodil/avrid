@@ -566,6 +566,7 @@ func (r *Runtime) closeDoc(b *blankWin) {
 	b.closing = false
 	s.Close()
 	b.quirks, b.stream = s.Quirks(), nil
+	r.page.SetFrameDocumentQuirks(b.doc, b.quirks)
 	r.bindDoc(b)
 	r.readiness(b.setReady, b.doc, "interactive")
 	b.doc.Dispatch(&page.Event{Type: "DOMContentLoaded", Bubbles: true, Trusted: true})

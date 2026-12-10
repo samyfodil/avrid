@@ -329,6 +329,14 @@ type Page struct {
 	// frameDocs are the documents of frames' windows, NewFrameDocument
 	// made, the event targets of their windows and their iframes.
 	frameDocs map[dom.Ref]frameDoc
+	// frameViews are the views of the frameDocs their iframes show, by
+	// iframe (see layOutFrameDocs); view is set for such a view.
+	frameViews map[dom.Ref]*Page
+	view       bool
+	// viewsStale is set by a paint that found a frame's view missing or
+	// laid out at another size: the page renders again. viewsDue is set
+	// by a layout a script forced, which left the views to the next.
+	viewsStale, viewsDue bool
 	// designDocs are the documents, the page's or frames', in design
 	// mode.
 	designDocs map[dom.Ref]bool
@@ -710,6 +718,16 @@ func (p *Page) restyle(only bool) *styled {
 			}
 		})
 		scratch.Reset()
+		if len(p.frameDocs) > 0 || p.frameViews != nil {
+			// A layout a script forces between frames paints nothing: the
+			// views wait for the next that does.
+			if p.between {
+				p.viewsDue = true
+			} else {
+				p.layOutFrameDocs()
+				p.viewsDue = false
+			}
+		}
 		if !p.retainStyles() || styleArena.Pages() > 2*p.stylePages+styleSlack {
 			p.forgetStyles()
 		}
@@ -825,6 +843,9 @@ func (p *Page) layOut(sd *styled) error {
 		s.scroll, s.reveal = list.Scroll, false
 	}
 	p.img = image.RGBA{}
+	if p.view {
+		return nil
+	}
 	if p.live && opt.frame == nil {
 		// A live page's pixels are painted when they are first asked
 		// for: layouts its scripts force in between paint nothing.
@@ -1048,7 +1069,7 @@ func (p *Page) paint() error {
 		}
 	}
 	if list.Frames.Len() > 0 {
-		fp := &framePainter{doc: doc, list: list, mem: p.mem, opt: opt, live: p.liveFrames}
+		fp := &framePainter{doc: doc, list: list, mem: p.mem, opt: opt, live: p.liveFrames, views: p.frameViews, page: p}
 		fp.tmp.Init(p.mem)
 		if opt.frame != nil {
 			fp.ctx = *opt.frame
@@ -1061,6 +1082,10 @@ func (p *Page) paint() error {
 	paint.Paint(list, fc, p.mem, fb, w, h, scratch, popt)
 	for i, b := range popt.Bands {
 		p.valid[i] |= b
+	}
+	if p.viewsStale {
+		p.viewsStale = false
+		p.changed()
 	}
 	scratch.Reset()
 	p.img = image.RGBA{Pix: fb, Stride: 4 * w, Rect: image.Rect(0, 0, w, h)}
@@ -1093,7 +1118,7 @@ func (p *Page) ungenerate() {
 // page with Scrolled may draw the boxes fixed in its viewport apart, over
 // its image, as only DrawViewport shows them.
 func (p *Page) Image() *image.RGBA {
-	if p.redraw && p.live {
+	if (p.redraw || p.viewsDue) && p.live {
 		p.renderAgain(false)
 	}
 	if (p.unpainted || !p.paintedVisible()) && p.list != nil && p.failed == nil {

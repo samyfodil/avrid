@@ -7,8 +7,12 @@ import (
 )
 
 // frameDoc is what the page keeps of the document of a frame's window:
-// the event target of its window and the iframe that shows it.
-type frameDoc struct{ window, el dom.Ref }
+// the event target of its window, the iframe that shows it, and whether
+// it is in no-quirks mode.
+type frameDoc struct {
+	window, el dom.Ref
+	standard   bool
+}
 
 // NewFrameDocument makes the document of the window of iframe el that
 // shows about:blank, empty until FillFrameDocument, apart from the
@@ -21,8 +25,27 @@ func (p *Page) NewFrameDocument(el Node) (doc, window Node) {
 	if p.frameDocs == nil {
 		p.frameDocs = map[dom.Ref]frameDoc{}
 	}
-	p.frameDocs[doc.ref()] = frameDoc{window.ref(), el.ref()}
+	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref()}
 	return doc, window
+}
+
+// SetFrameDocumentQuirks sets the mode of doc, a document NewFrameDocument
+// made: quirks, as about:blank's is, or no-quirks, as its parser found it
+// once something wrote into it.
+func (p *Page) SetFrameDocumentQuirks(doc Node, quirks bool) {
+	if fd, ok := p.frameDocs[doc.ref()]; ok && doc.p == p {
+		fd.standard = !quirks
+		p.frameDocs[doc.ref()] = fd
+		p.changed()
+	}
+}
+
+// frameDocMode is the mode of doc, a document NewFrameDocument made.
+func (p *Page) frameDocMode(doc dom.Ref) dom.Mode {
+	if p.frameDocs[doc].standard {
+		return dom.NoQuirks
+	}
+	return dom.Quirks
 }
 
 // FillFrameDocument gives doc, a document NewFrameDocument made, what
@@ -83,6 +106,12 @@ func (p *Page) shadowTop(r dom.Ref) dom.Ref {
 // compaction moved them, forgetting those it let go.
 func (p *Page) forwardFrames(fwd func(dom.Ref) dom.Ref) {
 	p.focusFrame = fwd(p.focusFrame)
+	for _, v := range p.frameViews {
+		if v != nil {
+			v.closeView()
+		}
+	}
+	p.frameViews = nil
 	if len(p.designDocs) > 0 {
 		m := make(map[dom.Ref]bool, len(p.designDocs))
 		for d := range p.designDocs {
