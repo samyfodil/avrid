@@ -11,15 +11,6 @@ import (
 // insertDiffers are the cases of testdata/paste/insert.json whose
 // result differs from Chrome's, by why.
 var insertDiffers = map[string]string{
-	// center is a block by its style alone, which isBlock does not see.
-	`"<center>X</center>" @ "abc" t0:0`:                        "center",
-	`"<center>X</center>" @ "abc" t0:1`:                        "center",
-	`"<center>X</center>" @ "abc" t0:3`:                        "center",
-	`"<center>X</center>" @ "<div>abc</div>" t0:1`:             "center",
-	`"<center>X</center>" @ "<div>abc</div>" t0:3`:             "center",
-	`"<center>X</center>" @ "<div>abc</div>" t0:0`:             "center",
-	`"<center>X</center>" @ "ab<div>cd</div>" t1:2`:            "center",
-	`"<center>X</center>" @ "<div>ab</div><div>cd</div>" t1:0`: "center",
 	// Chrome keeps line breaks between blocks as text, and fails some.
 	`"<div>X</div>\n<div>Y</div>\n" @ "abc" t0:0`:                        "white space",
 	`"<div>X</div>\n<div>Y</div>\n" @ "abc" t0:3`:                        "white space",

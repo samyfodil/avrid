@@ -1,0 +1,36 @@
+enter in block span: x<span class="b">a</span><span class="b">bc</span>y | e/2/0:0 | beforeinput insertParagraph, input insertParagraph
+enter at end of block span: x<span class="b">abc</span><span class="b"><br></span>y | e/2:0 | beforeinput insertParagraph, input insertParagraph
+backspace at block span start: xabc<br>y | e/0:1 | beforeinput deleteContentBackward, input deleteContentBackward
+delete at block span end: x<span class="b">abcy</span> | e/1/0:3 | beforeinput deleteContentForward, input deleteContentForward
+backspace after block span: x<span class="b">abcy</span> | e/1/0:3 | beforeinput deleteContentBackward, input deleteContentBackward
+select across block spans: <span class="b">af</span> | e/0/0:1 | beforeinput deleteContentBackward, input deleteContentBackward
+arrow down past block span: x<span class="b">aQbc</span>y | e/1/0:2 | beforeinput insertText, input insertText
+type in block span: <span class="b">abcZ</span> | e/0/0:4 | beforeinput insertText, input insertText
+enter in inline div: x<div class="i">a</div><div><div class="i">bc</div>y</div> | e/2/0/0:0 | beforeinput insertParagraph, input insertParagraph
+backspace at inline div start: <div class="i">abc</div>y | e/0/0:0 | beforeinput deleteContentBackward, input deleteContentBackward
+delete at inline div end: <div>x<div class="i">abc</div>y</div> | e/0/1/0:3 | beforeinput deleteContentForward, input deleteContentForward
+select across inline divs: <div class="i">a</div><div class="i">f</div> | e/0/0:1 | beforeinput deleteContentBackward, input deleteContentBackward
+enter in inline p: <p class="i">a</p><div><p class="i">bc</p><p class="i">def</p></div> | e/1/0/0:0 | beforeinput insertParagraph, input insertParagraph
+enter in flex div: <div class="f">a</div><div class="f">bc</div> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+backspace into hidden block: <div class="n">hid</div><div>abc</div> | e/1/0:0 | beforeinput deleteContentBackward
+enter in inline-block: x<span class="ib">a</span><div><span class="ib">bc</span>y</div> | e/2/0/0:0 | beforeinput insertParagraph, input insertParagraph
+enter in list-item span: <span class="li">a</span><span class="li">bc</span> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+insert paragraph command in block span: <span class="b">ab</span><span class="b">c</span> | e/1/0:0 | input insertParagraph
+format block in block span: <h1><span class="b">abc</span></h1>def | e/0/0/0:1 | input 
+shift enter in block span: <span class="b">a<br>bc</span> | e/0/2:0 | beforeinput insertLineBreak, input insertLineBreak
+center enter: <center>a</center><center>bc</center> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+center backspace: xabc | e/0:1 | beforeinput deleteContentBackward, input deleteContentBackward
+backspace at div start before text: xabc<br>y | e/0:1 | beforeinput deleteContentBackward, input deleteContentBackward
+backspace at two line div start before text: xabc<div>def</div>y | e/0:1 | beforeinput deleteContentBackward, input deleteContentBackward
+delete before hidden span: abcef | e/0:3 | beforeinput deleteContentForward, input deleteContentForward
+arrow right over hidden span: abc<span class="n">hid</span>dQef | e/2:2 | beforeinput insertText, input insertText
+backspace after hidden span: abdef | e/0:2 | beforeinput deleteContentBackward, input deleteContentBackward
+arrow left over hidden span: abQc<span class="n">hid</span>def | e/0:3 | beforeinput insertText, input insertText
+delete before hidden span at line end: <div>abcdef</div> | e/0/0:3 | beforeinput deleteContentForward, input deleteContentForward
+type before hidden span: abcQ<span class="n">hid</span>def | e/0:4 | beforeinput insertText, input insertText
+contents span enter: x<span style="display:contents">a</span><div><span style="display:contents">bc</span>y</div> | e/2/0/0:0 | beforeinput insertParagraph, input insertParagraph
+contents div enter: <div style="display:contents">a</div><div><div style="display:contents">bc</div></div> | e/1/0/0:0 | beforeinput insertParagraph, input insertParagraph
+delete into bold: abc<b>ef</b> | e/0:3 | beforeinput deleteContentForward, input deleteContentForward
+delete into bold then type: abcQ<b>ef</b> | e/0:4 | beforeinput deleteContentForward, input deleteContentForward, beforeinput insertText, input insertText
+delete before hidden span then type: abcQef | e/0:4 | beforeinput deleteContentForward, input deleteContentForward, beforeinput insertText, input insertText
+backspace out of bold: <b>abQ</b>def | e/0/0:3 | beforeinput deleteContentBackward, input deleteContentBackward, beforeinput insertText, input insertText

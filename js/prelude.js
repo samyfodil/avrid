@@ -6247,11 +6247,21 @@ function editingHost(n) {
 	return e;
 }
 
-const blockTags = new Set(('address article aside blockquote dd details dialog div dl dt fieldset figcaption figure footer form ' +
-	'h1 h2 h3 h4 h5 h6 header hgroup hr li main nav ol p pre section summary table tbody td tfoot th thead tr ul').split(' '));
+// isBlock reports whether n is a block, as Chrome edits: an element whose
+// box is block-level, or out of the page, one HTML makes a block.
+const blockTags = new Set(('address article aside blockquote body caption center dd details dialog dir div dl dt fieldset figcaption ' +
+	'figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr html legend li listing main menu nav ol p plaintext pre search section ' +
+	'summary table tbody td tfoot th thead tr ul xmp').split(' '));
 const atomTags = new Set('br img input textarea select button hr video audio canvas iframe embed object svg math meter progress'.split(' '));
-const isBlock = n => n?.nodeType === 1 && blockTags.has(n.localName);
+const isBlock = n => {
+	if (n?.nodeType !== 1) return false;
+	const b = h.boxLevel(ref(n));
+	return b < 0 ? blockTags.has(n.localName) : b === 2;
+};
 const isAtom = n => n?.nodeType === 1 && atomTags.has(n.localName);
+// hidden reports whether n is an element that is not rendered, which the
+// caret steps over.
+const hidden = n => n.nodeType === 1 && h.boxLevel(ref(n)) === 0;
 const isBr = n => n?.nodeType === 1 && n.localName === 'br';
 
 // plainEdit is set while a host that takes plain text is edited, whose
@@ -6272,7 +6282,7 @@ const keepsBreaks = el => /^(pre|pre-wrap|pre-line|break-spaces)$/.test(whiteSpa
 // another element of no editable content of its own.
 function shows(n) {
 	if (n.nodeType === 3) return n.data.length > 0 && (plainEdit || /[^ \t\n\r\f]/.test(n.data) || keepsSpaces(n.parentNode));
-	if (n.nodeType !== 1 && n.nodeType !== 11) return false;
+	if (n.nodeType !== 1 && n.nodeType !== 11 || n.nodeType === 1 && h.boxLevel(ref(n)) === 0) return false;
 	if (isAtom(n)) return true;
 	for (let c = n.firstChild; c; c = c.nextSibling) if (shows(c)) return true;
 	return false;
@@ -6314,7 +6324,7 @@ function downPos(n, o) {
 	while (n.nodeType === 1 && o < n.childNodes.length) {
 		const c = n.childNodes[o];
 		if (c.nodeType === 3) return [c, 0];
-		if (c.nodeType !== 1 || isAtom(c)) break;
+		if (c.nodeType !== 1 || isAtom(c) || hidden(c)) break;
 		n = c, o = 0;
 	}
 	return [n, o];
@@ -6323,7 +6333,7 @@ function upPos(n, o) {
 	while (n.nodeType === 1 && o > 0) {
 		const c = n.childNodes[o - 1];
 		if (c.nodeType === 3) return [c, c.data.length];
-		if (c.nodeType !== 1 || isAtom(c)) break;
+		if (c.nodeType !== 1 || isAtom(c) || hidden(c)) break;
 		n = c, o = c.childNodes.length;
 	}
 	return [n, o];
@@ -6668,20 +6678,25 @@ function nextOut(x, b) {
 // leafBefore and leafAfter are what shows next to boundary point (n, o)
 // in block b, going back or on: text, an atom or a block, or null at the
 // edge of b. A text node n is left from its start or its end.
-function leafBefore(n, o, b) {
+// leafBefore is the leaf that shows before (n, o) in b, a block, an atom
+// or text, adding the elements it steps over that are not rendered to
+// skipped, if given.
+function leafBefore(n, o, b, skipped) {
 	let c = n.nodeType === 1 && o > 0 ? n.childNodes[o - 1] : prevOut(n, b);
 	while (c) {
-		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild) c = c.lastChild;
-		if (isBlock(c) || isAtom(c) || shows(c)) return c;
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild && !hidden(c)) c = c.lastChild;
+		if (hidden(c)) skipped?.push(c);
+		else if (isBlock(c) || isAtom(c) || shows(c)) return c;
 		c = prevOut(c, b);
 	}
 	return null;
 }
-function leafAfter(n, o, b) {
+function leafAfter(n, o, b, skipped) {
 	let c = n.nodeType === 1 && o < n.childNodes.length ? n.childNodes[o] : nextOut(n, b);
 	while (c) {
-		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild) c = c.firstChild;
-		if (isBlock(c) || isAtom(c) || shows(c)) return c;
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild && !hidden(c)) c = c.firstChild;
+		if (hidden(c)) skipped?.push(c);
+		else if (isBlock(c) || isAtom(c) || shows(c)) return c;
 		c = nextOut(c, b);
 	}
 	return null;
@@ -6712,12 +6727,14 @@ function dropEmpty(b, host) {
 function deleteBackward(host) {
 	if (!collapsed()) return deleteSelected(host);
 	const [n, o] = upPos(...caret());
-	const b = blockOf(n, host);
-	const c = n.nodeType === 3 && o > 0 ? n : leafBefore(n, o, b);
+	const b = blockOf(n, host), skipped = [];
+	const c = n.nodeType === 3 && o > 0 ? n : leafBefore(n, o, b, skipped);
 	if (c?.nodeType === 3) {
 		const e = c === n ? o : c.data.length, k = e >= 2 && pairAt(c.data, e - 2) ? e - 2 : e - 1;
 		c.deleteData(k, e - k);
-		setCaret(c, k);
+		// Text the delete empties goes, the caret staying where it was.
+		if (c !== n && !c.data.length && n.isConnected) setCaret(n, o);
+		else setCaret(c, k);
 	} else if (isBlock(c)) {
 		// The caret's line joins the last of the block before it.
 		const p = lastBlock(c);
@@ -6735,13 +6752,18 @@ function deleteBackward(host) {
 		while (prev && !shows(prev)) prev = prev.previousSibling;
 		if (isBlock(prev)) joinInto(b, prev);
 		else if (prev) {
-			const first = b.firstChild, before = b.previousSibling, end = before?.nodeType === 3 ? before.data.length : 0;
+			const first = b.firstChild, before = b.previousSibling, end = before?.nodeType === 3 ? before.data.length : 0, after = b.nextSibling;
 			const moved = moveLine(first, b.parentNode, b);
 			if (moved && !first.isConnected) setCaret(before, end);
 			else caretBefore(moved ? first : b);
 			dropEmpty(b, host);
+			// With b gone, a line break keeps what was after it a line of
+			// its own.
+			if (!b.isConnected && after?.isConnected && !isBlock(after) && !isBr(after) && shows(after)) after.before(document.createElement('br'));
 		} else return false;
 	}
+	// What is not rendered between the caret and what it deletes goes too.
+	for (const x of skipped) x.remove();
 	tidy(blockOf(caret()[0], host));
 	rebalanceCaret();
 	return true;
@@ -6752,12 +6774,14 @@ function deleteBackward(host) {
 function deleteForward(host) {
 	if (!collapsed()) return deleteSelected(host);
 	const [n, o] = downPos(...caret());
-	const b = blockOf(n, host);
-	const c = n.nodeType === 3 && o < n.data.length ? n : leafAfter(n, o, b);
+	const b = blockOf(n, host), skipped = [];
+	const c = n.nodeType === 3 && o < n.data.length ? n : leafAfter(n, o, b, skipped);
 	if (c?.nodeType === 3) {
 		const k = c === n ? o : 0;
 		c.deleteData(k, pairAt(c.data, k) ? 2 : 1);
-		setCaret(c, k);
+		// The caret stays at the start of what it deleted.
+		if (c !== n && n.nodeType === 3) setCaret(n, o);
+		else setCaret(c, k);
 	} else if (isBlock(c)) {
 		// The first line of the block after the caret's line joins it.
 		const f = firstBlock(c);
@@ -6775,6 +6799,7 @@ function deleteForward(host) {
 		while (next && !shows(next)) next = next.nextSibling;
 		if (!next) return false;
 		c?.remove();
+		for (const x of skipped) x.remove();
 		const [cn, co] = lastPos(b);
 		if (isBlock(next)) {
 			const f = firstBlock(next);
@@ -6783,6 +6808,8 @@ function deleteForward(host) {
 		} else moveLine(next, b, null);
 		setCaret(cn, co);
 	}
+	// What is not rendered between the caret and what it deletes goes too.
+	for (const x of skipped) x.remove();
 	tidy(blockOf(caret()[0], host));
 	rebalanceCaret();
 	return true;

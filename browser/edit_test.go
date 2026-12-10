@@ -345,3 +345,12 @@ func TestEditKeysChrome(t *testing.T) {
 		t.Errorf("Space on the body: got %s, Chrome gives [630,\"&nbsp;x\",\"\"]", got)
 	}
 }
+
+// TestEditBlocksChrome edits content whose blocks are blocks by their
+// display, an inline-level div, a span that is a block or an element not
+// rendered, as each case of testdata/blocks/blocks.json does, and compares
+// the content, the selection and the input events after with Chrome 143's
+// (zz_loc/cases.mjs).
+func TestEditBlocksChrome(t *testing.T) {
+	chromeCases(t, "testdata/blocks/blocks", nil, ContextOptions{}, "")
+}

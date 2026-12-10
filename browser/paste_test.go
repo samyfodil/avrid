@@ -24,16 +24,27 @@ var pasteDiffers = map[string]string{
 // testdata/paste/paste.json does, by keys, execCommand and
 // navigator.clipboard, in a new page of a context whose pages may read
 // the clipboard, which holds "INIT" first, and compares the content, the
-// selection, the events and the clipboard after, line breaks escaped,
-// with Chrome 143's (zz_loc/paste/oracle.mjs), but for the cases
-// pasteDiffers names.
+// selection, the events and the clipboard after with Chrome 143's
+// (zz_loc/paste/oracle.mjs), but for the cases pasteDiffers names.
 func TestPasteChrome(t *testing.T) {
+	chromeCases(t, "testdata/paste/paste", pasteDiffers, ContextOptions{Permissions: []string{"clipboard-read"}},
+		"() => clip({ 'text/plain': 'INIT' })")
+}
+
+// chromeCases runs each case of file name+".json" — a name, then steps:
+// ["js", src] evaluates src, awaiting what it gives, ["press", keys...]
+// presses keys and ["type", s] types s — in a new page of a context with
+// opt that loads name+".html", after evaluating first if set, and
+// compares what the page's dump() gives after, line breaks escaped, with
+// what Chrome 143 gave, in name+".want", but for the cases differs names.
+func chromeCases(t *testing.T, name string, differs map[string]string, opt ContextOptions, first string) {
+	t.Helper()
 	ctx := context.Background()
-	html, err := os.ReadFile("testdata/paste/paste.html")
+	html, err := os.ReadFile(name + ".html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := os.ReadFile("testdata/paste/paste.json")
+	src, err := os.ReadFile(name + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +62,11 @@ func TestPasteChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	c, err := b.NewContext(ContextOptions{Permissions: []string{"clipboard-read"}})
+	c, err := b.NewContext(opt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile("testdata/paste/paste.want")
+	want, err := os.ReadFile(name + ".want")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +86,10 @@ func TestPasteChrome(t *testing.T) {
 		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.Evaluate(ctx, "() => clip({ 'text/plain': 'INIT' })", nil); err != nil {
-			t.Fatal(err)
+		if first != "" {
+			if _, err := p.Evaluate(ctx, first, nil); err != nil {
+				t.Fatal(err)
+			}
 		}
 		k := p.Keyboard()
 		for _, raw := range cs[1:] {
@@ -102,12 +115,12 @@ func TestPasteChrome(t *testing.T) {
 		}
 		got := name + ": " + strings.ReplaceAll(evalString(t, p, "() => dump()", nil), "\n", `\n`)
 		p.Close()
-		_, known := pasteDiffers[name]
+		_, known := differs[name]
 		switch {
 		case got != wants[i] && !known:
 			t.Errorf("got  %s\nwant %s", got, wants[i])
 		case got == wants[i] && known:
-			t.Errorf("%s: as Chrome has it, no longer to be in pasteDiffers", name)
+			t.Errorf("%s: as Chrome has it, no longer to be in the known differences", name)
 		}
 	}
 }

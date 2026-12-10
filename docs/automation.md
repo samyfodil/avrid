@@ -179,6 +179,10 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   the host's own in a `<div>`, and at a paragraph's start puts an empty one before it.
   Shift+Enter puts a `<br>`. A host that is `plaintext-only` takes line breaks as `"\n"` text
   of their own. An empty block keeps a `<br>`, which the next text takes the place of.
+- A block is what its `display` makes one, block-level or a table's part, as in Chrome: a
+  `<span>` with `display: block` splits on Enter, and a `<div>` with `display: inline` or
+  `contents` is split as inline content is. What is not rendered, `display: none`, the caret
+  steps over and a delete next to it takes with what it deletes.
 - Where white-space collapses spaces, those at a text's ends, and every other one of a run, are
   no-break spaces, as Chrome rebalances them after each edit.
 - Each edit fires a trusted, cancelable `beforeinput`, then `input`, at the host, the microtasks
@@ -274,9 +278,8 @@ Differences from Chrome:
   or an inline block, and the caret never lands next to one.
 - Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard
   are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
-- `insertHTML` takes `<center>` for an inline element, drops white space between blocks and
-  comments, which Chrome keeps, and differs from Chrome with empty blocks and around a line
-  break in a styled element.
+- `insertHTML` drops white space between blocks and comments, which Chrome keeps, and differs
+  from Chrome with empty blocks and around a line break in a styled element.
 - Text pasted with a tab is not put in the span setting `white-space: normal` that Chrome puts
   it in, and a `plaintext-only` host keeps the `white-space` it has, where Chrome's is
   `pre-wrap`, which shows in the style a copy of its text carries.

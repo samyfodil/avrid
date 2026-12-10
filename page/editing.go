@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/style"
 )
 
 // The content a contenteditable attribute makes editable, unlike a text
@@ -140,6 +141,24 @@ func (p *Page) placeEdit(n Node, x, y float64, extend bool) {
 		data += " 1"
 	}
 	p.onEdit(n, "place", data)
+}
+
+// BoxLevel is what element n's box is to editing, as Chrome has it: 2 if
+// it is block-level or a table's part, a block, 1 if it is inline-level
+// or display: contents, 0 if n is not rendered, and -1 if n is not in the
+// page for its style to say.
+func (n Node) BoxLevel() int {
+	if !n.inPage() || !n.p.doc.IsElement(n.ref()) || !n.p.styleNow() {
+		return -1
+	}
+	s := n.p.renderedStyle(n.ref())
+	switch {
+	case s == nil || s.Display == style.DisplayNone:
+		return 0
+	case s.Display.BlockLevel() || s.Display.TablePart():
+		return 2
+	}
+	return 1
 }
 
 // clipboardKey is the clipboard's op that key with modifiers m does, as

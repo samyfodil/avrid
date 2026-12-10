@@ -1,0 +1,32 @@
+<!doctype html>
+<style>.b { display: block } .i { display: inline } .ib { display: inline-block } .n { display: none } .f { display: flex } .li { display: list-item }</style>
+<div id=e contenteditable></div>
+<script>
+var log = [];
+const e = document.getElementById('e');
+for (const t of ['beforeinput', 'input']) e.addEventListener(t, ev => log.push(t + ' ' + ev.inputType));
+// set puts html in e and the selection from "tK:o" to another, K a text
+// leaf in document order, or the caret at one.
+function set(html, a, b = a) {
+	e.innerHTML = html;
+	e.focus();
+	const leaf = k => {
+		const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+		for (let i = 0; i <= k; i++) w.nextNode();
+		return w.currentNode;
+	};
+	const [x, y] = [a, b].map(s => s.slice(1).split(':').map(Number));
+	getSelection().setBaseAndExtent(leaf(x[0]), x[1], leaf(y[0]), y[1]);
+	log.length = 0;
+}
+function path(n) {
+	const p = [];
+	for (; n && n !== e; n = n.parentNode) p.unshift([...n.parentNode.childNodes].indexOf(n));
+	return n ? 'e' + p.map(i => '/' + i).join('') : 'outside';
+}
+function dump() {
+	const s = getSelection();
+	const at = s.rangeCount ? path(s.anchorNode) + ':' + s.anchorOffset + (s.isCollapsed ? '' : ' ' + path(s.focusNode) + ':' + s.focusOffset) : 'none';
+	return [e.innerHTML, at, log.join(', ')].join(' | ');
+}
+</script>

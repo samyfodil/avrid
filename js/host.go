@@ -509,6 +509,7 @@ func (r *Runtime) host() wjs.Value {
 	set("innerText", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(node(c, 0).InnerText()), nil
 	})
+	set("boxLevel", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).BoxLevel()), nil })
 	set("rangeText", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(p.RangeText(node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)))), nil
 	})
