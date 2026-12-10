@@ -1,0 +1,177 @@
+fetches [
+ "/api 201 Created [[\"content-length\",\"8\"],[\"content-type\",\"application/json\"],[\"x-a\",\"1\"]] {\"ok\":1}",
+ "/gone TypeError: Failed to fetch",
+ "/x 200 OK [[\"content-length\",\"9\"],[\"content-type\",\"text/plain\"]] server /x",
+ "/post 200 OK [[\"content-length\",\"12\"],[\"content-type\",\"text/plain\"]] server /post",
+ "/f 200 OK [[\"content-length\",\"9\"],[\"content-type\",\"text/plain\"]] server /f",
+ "/r 200 OK [[\"content-length\",\"10\"],[\"content-type\",\"text/plain\"]] server /r2",
+ "/deny TypeError: Failed to fetch",
+ "/ctx 200 OK [[\"content-length\",\"13\"]] context route",
+ "/both 200 OK [[\"content-length\",\"4\"]] page"
+]
+log ["img error","script ran"]
+css rgb(0, 0, 0)
+unrouted server /api
+doc 200 {"content-length":"20","content-type":"text/html"} fulfilled doc /doc
+nav err net::ERR_FAILED at /nav
+nav2 err net::ERR_TIMED_OUT at /nav2
+fetch redir 200 /landed true server /landed
+redir 200 /landed server /landed
+auth 200 in /auth/one
+auth fetch 200 text/html
+auth other dir 200
+auth wrong 401 denied
+auth origin err net::ERR_INVALID_AUTH_CREDENTIALS at /auth/one
+proxy plain BASE/direct proxied answer
+proxy plain http://a.test/x proxied answer
+proxy plain http://b.example/y proxied answer
+proxy no scheme BASE/direct proxied answer
+proxy no scheme http://a.test/x proxied answer
+proxy no scheme http://b.example/y proxied answer
+proxy bypass BASE/direct server /direct
+proxy bypass http://a.test/x proxied answer
+proxy bypass http://b.example/y proxied answer
+proxy bypass dot BASE/direct proxied answer
+proxy bypass dot http://a.test/x err net::ERR_NAME_NOT_RESOLVED at http://a.test/x
+proxy bypass dot http://b.example/y err net::ERR_NAME_NOT_RESOLVED at http://b.example/y
+proxy auth creds http://a.test/x 200 proxy authed
+proxy auth creds http://a.test/z 200 proxy authed
+proxy auth none http://a.test/x err net::ERR_INVALID_AUTH_CREDENTIALS at http://a.test/x
+proxy auth none http://a.test/z err net::ERR_INVALID_AUTH_CREDENTIALS at http://a.test/z
+request / document GET true  
+response / 200 OK
+finished /
+request / document GET true  
+response / 200 OK
+finished /
+request / document GET true  
+response / 200 OK
+finished /
+request /a.css stylesheet GET false  
+failed /a.css net::ERR_FAILED
+request /a.css stylesheet GET false  
+failed /a.css net::ERR_FAILED
+request /a.css stylesheet GET false  
+response /a.css 200 OK
+finished /a.css
+request /api fetch GET false  
+response /api 201 Created
+finished /api
+request /api fetch GET false  
+response /api 200 OK
+finished /api
+request /both fetch GET false  
+response /both 200 OK
+finished /both
+request /ctx fetch GET false  
+response /ctx 200 OK
+finished /ctx
+request /deny fetch GET false  
+failed /deny net::ERR_CONNECTION_REFUSED
+request /doc document GET true  
+response /doc 200 OK
+finished /doc
+request /extra fetch GET false  
+response /extra 200 OK
+finished /extra
+request /f fetch GET false  
+response /f 200 OK
+finished /f
+request /fetchredir fetch GET false  
+response /fetchredir 302 Found
+finished /fetchredir
+request /gone fetch GET false  
+failed /gone net::ERR_ACCESS_DENIED
+request /i.png image GET false  
+response /i.png 404 Not Found
+finished /i.png
+request /i.png image GET false  
+response /i.png 404 Not Found
+finished /i.png
+request /i.png image GET false  
+response /i.png 200 OK
+finished /i.png
+request /landed fetch GET false /fetchredir 
+response /landed 200 OK
+finished /landed
+request /landed document GET true /redir 
+response /landed 200 OK
+finished /landed
+request /nav document GET true  
+failed /nav net::ERR_FAILED
+request /nav2 document GET true  
+failed /nav2 net::ERR_TIMED_OUT
+request /post fetch POST false  a=1
+response /post 200 OK
+finished /post
+request /r fetch GET false  
+response /r 302 Found
+finished /r
+request /r2 fetch GET false /r 
+response /r2 200 OK
+finished /r2
+request /redir document GET true  
+response /redir 302 Found
+finished /redir
+request /s.js script GET false  
+response /s.js 200 OK
+finished /s.js
+request /s.js script GET false  
+response /s.js 200 OK
+finished /s.js
+request /s.js script GET false  
+response /s.js 200 OK
+finished /s.js
+request /x fetch GET false  
+response /x 200 OK
+finished /x
+--- extra
+route post POST a=1
+route x header c
+server
+GET / 
+GET /s.js 
+GET /x x-custom=c,x-added=yes
+PUT /post  body=b=2
+GET /f x-fb=1
+GET /r 
+GET /r2 
+GET /api 
+GET / 
+GET /s.js 
+GET /landed 
+GET /landed 
+--- extra
+GET / x-ctx=c,x-page=p
+GET /a.css x-ctx=c,x-page=p
+GET /s.js x-ctx=c,x-page=p
+GET /i.png x-ctx=c,x-page=p
+GET /extra x-ctx=c,x-page=p
+--- auth
+GET /auth/one 
+GET /auth/one authorization=Basic dTpw
+GET /auth/two authorization=Basic dTpw
+GET /authz 
+GET /authz authorization=Basic dTpw
+--- wrong
+GET /auth/one 
+GET /auth/one authorization=Basic dTp3cm9uZw==
+--- origin
+GET /auth/one 
+--- proxy
+proxy GET BASE/direct 
+proxy GET http://a.test/x 
+proxy GET http://b.example/y 
+proxy GET BASE/direct 
+proxy GET http://a.test/x 
+proxy GET http://b.example/y 
+GET /direct 
+proxy GET http://a.test/x 
+proxy GET http://b.example/y 
+proxy GET BASE/direct 
+--- proxy auth
+proxy2 GET http://a.test/x 
+proxy2 GET http://a.test/x Basic cHU6cHA=
+proxy2 GET http://a.test/z Basic cHU6cHA=
+proxy2 GET http://a.test/x 
+proxy2 GET http://a.test/z 

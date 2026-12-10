@@ -85,12 +85,15 @@ func failure(err error) error {
 	code := connect.CodeUnknown
 	var th *js.Thrown
 	var hr *hookRefusal
+	var ne *NetError
 	switch {
 	case errors.As(err, &th):
 		f.Kind, f.Message, f.Stack = browserv1.Failure_KIND_THROWN, th.Message, th.Stack
 	case errors.As(err, &hr):
 		f.Kind, f.RefusedBy = browserv1.Failure_KIND_REFUSED, hr.id
 		code = connect.CodeAborted
+	case errors.As(err, &ne):
+		f.Kind, f.NetCode = browserv1.Failure_KIND_NET, ne.Code
 	default:
 		for _, k := range kinds {
 			if errors.Is(err, k.err) {
@@ -139,6 +142,8 @@ func failed(err error, refused func(id uint64) error) (_ error, answered bool) {
 				return e, true
 			}
 			return errors.New(f.Message), true
+		case browserv1.Failure_KIND_NET:
+			return &remoteError{f.Message, &NetError{Code: f.NetCode}}, true
 		}
 		for _, k := range kinds {
 			if f.Kind == k.kind {

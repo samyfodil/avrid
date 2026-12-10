@@ -90,6 +90,8 @@ type server struct {
 	questions map[uint64]chan *browserv1.EventsRequest
 	question  uint64
 
+	net serverNet
+
 	events chan *browserv1.EventsResponse
 	// sent counts the events put on events.
 	sent atomic.Uint64
@@ -191,6 +193,12 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 		Dark: m.Dark, MaxMemory: int(m.MaxMemory), ScriptTimeout: time.Duration(m.ScriptTimeout), Files: FileAccess(m.Files),
 		CJKFonts: [2][]byte{m.CjkRegular, m.CjkBold}, NavigationTimeout: time.Duration(m.NavigationTimeout),
 		ActionTimeout: time.Duration(m.ActionTimeout), TestIDAttribute: m.TestIdAttribute, StorageState: stateFromWire(m.StorageState)}
+	if c := m.HttpCredentials; c != nil {
+		opt.HTTPCredentials = &HTTPCredentials{Username: c.Username, Password: c.Password, Origin: c.Origin}
+	}
+	if x := m.Proxy; x != nil {
+		opt.Proxy = &Proxy{Server: x.Server, Bypass: x.Bypass, Username: x.Username, Password: x.Password}
+	}
 	if m.Navigation {
 		opt.Navigation = func(n Navigation) error {
 			a := s.ask(0, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Navigation{
@@ -297,6 +305,7 @@ func (s *server) NewPage(ctx context.Context, req *connect.Request[browserv1.New
 	id := s.page
 	s.pages[id] = p
 	s.mu.Unlock()
+	s.forward(id, p)
 	p.OnConsole(func(m ConsoleMessage) {
 		s.tell(&browserv1.EventsResponse{PageId: id, Event: &browserv1.EventsResponse_Console{
 			Console: &browserv1.ConsoleMessage{Level: m.Level, Text: m.Text}}})
@@ -375,6 +384,9 @@ func (s *server) ClosePage(ctx context.Context, req *connect.Request[browserv1.C
 		s.mu.Lock()
 		delete(s.pages, req.Msg.PageId)
 		s.mu.Unlock()
+		s.net.mu.Lock()
+		delete(s.net.pages, req.Msg.PageId)
+		s.net.mu.Unlock()
 		return p.Close()
 	})
 	return reply(s, &browserv1.ClosePageResponse{}, err)

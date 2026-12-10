@@ -50,6 +50,10 @@ service ContextService {
   rpc AddCookies(AddCookiesRequest) returns (AddCookiesResponse);
   rpc ClearCookies(ClearCookiesRequest) returns (ClearCookiesResponse);
   rpc StorageState(StorageStateRequest) returns (StorageStateResponse);
+  rpc Route(RouteRequest) returns (RouteResponse);
+  rpc Unroute(UnrouteRequest) returns (UnrouteResponse);
+  rpc SetExtraHTTPHeaders(SetExtraHTTPHeadersRequest) returns (SetExtraHTTPHeadersResponse);
+  rpc WatchRequests(WatchRequestsRequest) returns (WatchRequestsResponse);
 }
 
 // OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
@@ -78,6 +82,21 @@ message OpenRequest {
   // storage_state, if set, is the cookies and localStorage the context
   // starts with.
   StorageState storage_state = 17;
+  HTTPCredentials http_credentials = 18;
+  ProxyOptions proxy = 19;
+}
+
+message HTTPCredentials {
+  string username = 1;
+  string password = 2;
+  string origin = 3;
+}
+
+message ProxyOptions {
+  string server = 1;
+  string bypass = 2;
+  string username = 3;
+  string password = 4;
 }
 
 message OpenResponse {}
@@ -90,7 +109,26 @@ message EventsRequest {
     DialogAnswer dialog = 2;
     NavigationAnswer navigation = 3;
     FetchAnswer fetch = 4;
+    RouteAnswer route = 5;
   }
+}
+
+// RouteAnswer is how a route's handler in the parent answered: kind 0
+// falls back, 1 continues, 2 aborts with error_code, the name after net::,
+// 3 fulfils with status, header and body; url, method, header and
+// post_data change the request, each that is set.
+message RouteAnswer {
+  int32 kind = 1;
+  string error_code = 2;
+  int32 status = 3;
+  repeated Header header = 4;
+  bytes body = 5;
+  string url = 6;
+  string method = 7;
+  repeated Header override_header = 8;
+  bool set_header = 9;
+  bytes post_data = 10;
+  bool set_post_data = 11;
 }
 
 message DialogAnswer {
@@ -124,7 +162,31 @@ message EventsResponse {
     Dialog dialog = 5;
     Navigation navigation = 6;
     FetchRequest fetch = 7;
+    RouteAsk route = 8;
+    NetEvent net = 9;
   }
+}
+
+// RouteAsk asks the parent's handler of route route_id to answer request.
+message RouteAsk {
+  uint64 route_id = 1;
+  FetchRequest request = 2;
+}
+
+// NetEvent is what happened to request request_id of the page, or of one
+// of the context's pages if the event's page_id is 0: kind 0 it was sent,
+// as request says, 1 its response came, as reply, body and status_text
+// say, 2 it finished, 3 it failed with error, net_error the name after
+// net:: if it is one of those.
+message NetEvent {
+  int32 kind = 1;
+  uint64 request_id = 2;
+  FetchRequest request = 3;
+  Reply reply = 4;
+  string status_text = 5;
+  bytes body = 6;
+  string error = 7;
+  string net_error = 8;
 }
 
 message ConsoleMessage {
@@ -168,6 +230,10 @@ message FetchRequest {
   // wants_reply is set if the request takes the response's status and
   // headers, which the answer's reply gives.
   bool wants_reply = 11;
+  string initiator = 12;
+  // redirected_from is the id of the request this one is a redirect of,
+  // in a NetEvent.
+  uint64 redirected_from = 13;
 }
 
 message Reply {
@@ -516,11 +582,14 @@ message Failure {
     // KIND_STRICT is a locator that found more than one element for a
     // call that acts on one.
     KIND_STRICT = 10;
+    // KIND_NET is a request failing as Chrome names it, net::net_code.
+    KIND_NET = 11;
   }
   Kind kind = 1;
   string message = 2;
   string stack = 3;
   uint64 refused_by = 4;
+  string net_code = 5;
 }
 
 message AddInitScriptRequest {
@@ -587,3 +656,37 @@ message StorageStateRequest {}
 message StorageStateResponse {
   StorageState state = 1;
 }
+
+// RouteRequest adds the parent's route route_id, of the page, or of the
+// context if page_id is 0, for URLs that match glob or regexp.
+message RouteRequest {
+  uint64 page_id = 1;
+  uint64 route_id = 2;
+  string glob = 3;
+  string regexp = 4;
+}
+
+message RouteResponse {}
+
+message UnrouteRequest {
+  uint64 page_id = 1;
+  repeated uint64 route_ids = 2;
+}
+
+message UnrouteResponse {}
+
+message SetExtraHTTPHeadersRequest {
+  uint64 page_id = 1;
+  repeated Header headers = 2;
+}
+
+message SetExtraHTTPHeadersResponse {}
+
+// WatchRequestsRequest has the page, or the context if page_id is 0, send
+// its NetEvents, or stop.
+message WatchRequestsRequest {
+  uint64 page_id = 1;
+  bool on = 2;
+}
+
+message WatchRequestsResponse {}

@@ -111,6 +111,17 @@ type Options struct {
 	// the keys it acts on; nil shows the page alone and leaves every key
 	// to it.
 	Chrome Chrome
+	// HTTPCredentials, if set, answer the servers that ask for them.
+	HTTPCredentials *HTTPCredentials
+	// Proxy, if set, is the proxy server requests go through, in place of
+	// the one the environment names.
+	Proxy *Proxy
+
+	// intercept, if set, routes each request; observe is told what
+	// happens to each while watched reports true.
+	intercept func(*Request) *routeAnswer
+	observe   func(netEvent)
+	watched   func() bool
 }
 
 // FileAccess is which pages may load file: URLs, documents and
@@ -302,6 +313,11 @@ func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Ta
 	}
 	if b.opt.ScriptTimeout == 0 {
 		b.opt.ScriptTimeout = scriptTimeout
+	}
+	if p := opt.Proxy; p != nil {
+		if _, err := newProxying(p); err != nil {
+			return nil, err
+		}
 	}
 	if b.opt.Fetch == nil {
 		b.net = newNetwork(&b.opt, b.cookies)

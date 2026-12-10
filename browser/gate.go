@@ -1,9 +1,12 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,7 +38,7 @@ type gate struct {
 func newGate(opt *Options, net *network) *gate {
 	g := &gate{opt: opt, net: net, quiet: time.Now()}
 	if net != nil {
-		net.allow = g.allow
+		net.allow, net.hopped = g.allow, g.hopped
 	}
 	return g
 }
@@ -60,7 +63,8 @@ func (g *gate) allow(r *Request, u string) error {
 	return nil
 }
 
-// fetch loads what r asks for.
+// fetch loads what r asks for, or what the page's routes answer it with,
+// and tells those watching the page's requests how it goes.
 func (g *gate) fetch(r *Request) (body []byte, err error) {
 	if r.URL == "about:blank" {
 		return nil, nil
@@ -70,7 +74,133 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 	}
 	defer g.begin()()
 	defer panics.Catch(&err)
-	return g.opt.Fetch(r)
+	if r.got == nil {
+		r.got = new(Reply)
+	}
+	a := g.intercept(r)
+	g.tell(netEvent{kind: netRequest, req: r})
+	body, err = g.answer(r, a)
+	// A response with an error status, or of a type the request cannot
+	// take, still finished, as in Chrome.
+	switch last := r.last(); {
+	case err == nil:
+		g.responded(last, *r.got, body, true)
+	case r.got.Status != 0:
+		g.responded(last, *r.got, nil, true)
+	default:
+		g.tell(netEvent{kind: netFailed, req: last, err: err})
+	}
+	return body, err
+}
+
+// intercept gives r the page's extra headers and is how its routes
+// answer it, nil if none does.
+func (g *gate) intercept(r *Request) *routeAnswer {
+	if g.opt.intercept == nil {
+		return nil
+	}
+	return g.opt.intercept(r)
+}
+
+// answer fetches r as a says: as it is, if a is nil.
+func (g *gate) answer(r *Request, a *routeAnswer) ([]byte, error) {
+	if a == nil {
+		return g.opt.Fetch(r)
+	}
+	switch a.kind {
+	case routeAbort:
+		return nil, a.err
+	case routeFulfill:
+		rep := fulfilled(r, a.ful)
+		if to := redirectTo(r.URL, rep.Status, rep.Header); to != "" {
+			return g.redirect(r, rep, to)
+		}
+		return answered(r, rep, a.ful.Body)
+	}
+	c := changed(r, a.over)
+	if c != r {
+		c.orig = r
+	}
+	body, err := g.opt.Fetch(c)
+	// A route that changes the URL does so out of the page's sight.
+	if c.URL != r.URL && r.hop == nil {
+		for _, rep := range []*Reply{r.Reply, r.got} {
+			if rep != nil && rep.URL == c.URL {
+				rep.URL = r.URL
+			}
+		}
+	}
+	return body, err
+}
+
+// redirect follows the redirect to `to` that rep, a route's, answers r
+// with, as a server's is followed, unrouted.
+func (g *gate) redirect(r *Request, rep Reply, to string) ([]byte, error) {
+	if err := g.allow(r, to); err != nil {
+		return nil, err
+	}
+	cur := r.last()
+	g.responded(cur, rep, nil, true)
+	n := hop(cur, to, rep.Status)
+	r.hop = n
+	g.tell(netEvent{kind: netRequest, req: n})
+	c := *r
+	c.URL, c.Method, c.Body, c.orig, c.hop = to, n.Method, n.Body, r, nil
+	return g.opt.Fetch(&c)
+}
+
+// hopped tells the page's watchers of a redirect the network follows for
+// r: the response that sends it, and the request it makes.
+func (g *gate) hopped(r *Request, resp *http.Response, next *http.Request) {
+	base := r.self()
+	cur := base.last()
+	g.responded(cur, Reply{Status: resp.StatusCode, StatusText: statusText(resp), Header: resp.Header, URL: cur.URL}, nil, true)
+	n := hop(cur, next.URL.String(), resp.StatusCode)
+	n.Method = next.Method
+	base.hop = n
+	g.tell(netEvent{kind: netRequest, req: n})
+}
+
+// hop is the request a redirect of r with status to `to` makes: a GET,
+// with no body, for a 303, or a 301 or 302 of a POST.
+func hop(r *Request, to string, status int) *Request {
+	n := *r
+	n.URL, n.from, n.hop, n.orig, n.got = to, r, nil, nil, nil
+	if status == 303 && r.Method != http.MethodHead || (status == 301 || status == 302) && r.Method == http.MethodPost {
+		n.Method, n.Body = http.MethodGet, nil
+	}
+	return &n
+}
+
+// watching reports whether anything watches the page's requests.
+func (g *gate) watching() bool { return g.opt.observe != nil && g.opt.watched() }
+
+// tell has those watching the page's requests told of e.
+func (g *gate) tell(e netEvent) {
+	if g.watching() {
+		g.opt.observe(e)
+	}
+}
+
+// responded tells of the response rep, with body, that r got, and if
+// done, of r finishing.
+func (g *gate) responded(r *Request, rep Reply, body []byte, done bool) {
+	if !g.watching() {
+		return
+	}
+	status := rep.Status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	text := rep.StatusText
+	if text == "" {
+		text = http.StatusText(status)
+	}
+	g.opt.observe(netEvent{kind: netResponse, req: r, res: &Response{URL: r.URL, Status: status, StatusText: text, Header: rep.Header.Clone(),
+		Request: r, Body: slices.Clone(body)}})
+	if done {
+		g.opt.observe(netEvent{kind: netFinished, req: r})
+	}
 }
 
 // stream sends r, a script's, and is its response, read as it comes, until
@@ -83,15 +213,37 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 		return nil, err
 	}
 	end := g.begin()
+	r.initiator = "eventsource"
+	a := g.intercept(r)
+	g.tell(netEvent{kind: netRequest, req: r})
 	err = panics.Try(func() (err error) {
-		s, err = g.net.stream(ctx, r)
+		switch {
+		case a == nil:
+			s, err = g.net.stream(ctx, r)
+		case a.kind == routeAbort:
+			err = a.err
+		case a.kind == routeFulfill:
+			rep := fulfilled(r, a.ful)
+			s = &js.Stream{Status: rep.Status, Header: rep.Header, URL: r.URL, Body: io.NopCloser(bytes.NewReader(a.ful.Body))}
+		default:
+			s, err = g.net.stream(ctx, changed(r, a.over))
+		}
 		return err
 	})
 	if err != nil {
 		end()
+		g.tell(netEvent{kind: netFailed, req: r.last(), err: err})
 		return nil, err
 	}
-	s.Body = &ending{ReadCloser: s.Body, end: end}
+	last := r.last()
+	g.responded(last, Reply{Status: s.Status, Header: s.Header, URL: s.URL}, nil, false)
+	var once sync.Once
+	s.Body = &ending{ReadCloser: s.Body, end: func() {
+		once.Do(func() {
+			end()
+			g.tell(netEvent{kind: netFinished, req: last})
+		})
+	}}
 	return s, nil
 }
 

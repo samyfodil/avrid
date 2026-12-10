@@ -29,6 +29,9 @@ type Request struct {
 	// Isolation is that of the document the request is made for, or for
 	// a Document, of the one whose frame it is for.
 	Isolation Isolation
+	// Initiator is the API a script made the request with: fetch or
+	// xmlhttprequest.
+	Initiator string
 }
 
 // Response answers a Request.
@@ -174,7 +177,7 @@ func local(url string) bool {
 
 // request is the request of a call of fetchHost or fetchAsync.
 func (r *Runtime) request(c wjs.FunctionCall) (*Request, error) {
-	req := &Request{Method: c.Argument(0).String(), URL: c.Argument(1).String(), Header: http.Header{}, Mode: "cors"}
+	req := &Request{Method: c.Argument(0).String(), URL: c.Argument(1).String(), Header: http.Header{}, Mode: "cors", Initiator: c.Argument(6).String()}
 	switch m := c.Argument(4).String(); m {
 	case "same-origin", "no-cors":
 		req.Mode = m

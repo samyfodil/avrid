@@ -24,6 +24,9 @@ type Handshake struct {
 	// TLS is how a wss: WebSocket's connection is secured; nil for the
 	// defaults.
 	TLS *tls.Config
+	// Dial, if set, connects to the server's address, host:port, in place
+	// of a direct TCP connection: through a proxy.
+	Dial func(ctx context.Context, addr string) (net.Conn, error)
 }
 
 // Dial sends h and is the WebSocket it opens, until ctx is done, and the
@@ -37,8 +40,15 @@ func Dial(ctx context.Context, h *Handshake) (*Conn, *http.Response, error) {
 			port = "443"
 		}
 	}
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(h.URL.Hostname(), port))
+	addr := net.JoinHostPort(h.URL.Hostname(), port)
+	var conn net.Conn
+	var err error
+	if h.Dial != nil {
+		conn, err = h.Dial(ctx, addr)
+	} else {
+		var d net.Dialer
+		conn, err = d.DialContext(ctx, "tcp", addr)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

@@ -29,6 +29,11 @@ type flight struct {
 	crossed bool
 	// clock times the flight, if its request asks for its timing.
 	clock *clock
+	// authOrigin is the origin that asked for the credentials, which the
+	// flight then sends it; proxyAsked is set once the proxy asked for
+	// its own.
+	authOrigin string
+	proxyAsked bool
 }
 
 // newFlight is r's flight to p: in the isolation of the document that

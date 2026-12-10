@@ -36,7 +36,11 @@ func (n *network) socket(ctx context.Context, req *js.SocketRequest) (*websocket
 	if len(req.Protocols) > 0 {
 		h = append(h, [2]string{"Sec-WebSocket-Protocol", strings.Join(req.Protocols, ", ")})
 	}
-	c, resp, err := websocket.Dial(ctx, &websocket.Handshake{URL: u, Header: h, Key: key, Protocols: req.Protocols})
+	hs := &websocket.Handshake{URL: u, Header: h, Key: key, Protocols: req.Protocols}
+	if x := n.proxy; x != nil && x.For(u) != nil {
+		hs.Dial = x.dial
+	}
+	c, resp, err := websocket.Dial(ctx, hs)
 	if resp != nil {
 		n.takeCookies(f, resp)
 	}

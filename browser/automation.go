@@ -64,6 +64,9 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	if opt.Height <= 0 {
 		opt.Height = 720
 	}
+	if _, err := newProxying(opt.Proxy); err != nil {
+		return nil, err
+	}
 	c := &Context{b: b, opt: opt, pages: map[*Page]bool{}}
 	if !b.opt.Process {
 		c.jar, c.origins = cookies.New(), js.NewOrigins()
@@ -83,7 +86,8 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 		ch.close()
 		return nil, ErrClosed
 	}
-	c.child = ch
+	c.child, ch.ctx = ch, c
+	c.net.on = func(on bool) error { return ch.watch(nil, on) }
 	b.contexts[c] = true
 	return c, nil
 }
@@ -133,6 +137,9 @@ type ContextOptions struct {
 	// StorageState, if set, is the cookies and localStorage the context
 	// starts with, as Context.StorageState gives them.
 	StorageState *StorageState
+	// HTTPCredentials and Proxy are as Options has them, for each page.
+	HTTPCredentials *HTTPCredentials
+	Proxy           *Proxy
 }
 
 // A Context holds pages that share cookies and storage.
@@ -149,6 +156,9 @@ type Context struct {
 	closed bool
 	// inits are the context's init scripts, which its pages start with.
 	inits []string
+
+	routes routing
+	net    watchers
 }
 
 // NewPage opens a blank page in the context.
@@ -196,7 +206,8 @@ func (c *Context) tabOptions(p *Page) Options {
 	o := c.opt
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
-		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits)}
+		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
+		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, observe: p.observe, watched: p.watched}
 }
 
 // AddInitScript adds src to the scripts run first in each document each
@@ -296,6 +307,9 @@ type Page struct {
 	console atomic.Pointer[func(ConsoleMessage)]
 	errs    atomic.Pointer[func(error)]
 	dialogs atomic.Pointer[func(Dialog) (bool, string)]
+
+	routes routing
+	net    watchers
 }
 
 // A ConsoleMessage is what a page's script wrote to the console, at Level
@@ -521,12 +535,18 @@ type GotoOptions struct {
 	WaitUntil WaitUntil
 }
 
-// A Response is the server's answer for a page's document: its final URL,
-// after redirects, status and headers.
+// A Response is the server's answer for a page's document, or a request
+// OnResponse is told of: its URL, after redirects for a document's,
+// status and headers.
 type Response struct {
-	URL    string
-	Status int
-	Header http.Header
+	URL        string
+	Status     int
+	StatusText string
+	Header     http.Header
+	// Request and Body are set for a response OnResponse is told of: the
+	// request answered, and the body, for one that is not streamed.
+	Request *Request
+	Body    []byte
 }
 
 // Goto sends the page to URL u.

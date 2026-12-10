@@ -543,7 +543,7 @@ func scriptRequest(req *js.Request, from string) *Request {
 		from = req.Referrer
 	}
 	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, Header: h, Method: req.Method, Body: req.Body,
-		Credentials: req.Credentials, Isolation: req.Isolation, script: true}
+		Credentials: req.Credentials, Isolation: req.Isolation, script: true, initiator: req.Initiator}
 }
 
 // forbiddenHeader reports whether the Fetch standard keeps scripts from

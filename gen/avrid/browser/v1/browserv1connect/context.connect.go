@@ -103,6 +103,16 @@ const (
 	// ContextServiceStorageStateProcedure is the fully-qualified name of the ContextService's
 	// StorageState RPC.
 	ContextServiceStorageStateProcedure = "/avrid.browser.v1.ContextService/StorageState"
+	// ContextServiceRouteProcedure is the fully-qualified name of the ContextService's Route RPC.
+	ContextServiceRouteProcedure = "/avrid.browser.v1.ContextService/Route"
+	// ContextServiceUnrouteProcedure is the fully-qualified name of the ContextService's Unroute RPC.
+	ContextServiceUnrouteProcedure = "/avrid.browser.v1.ContextService/Unroute"
+	// ContextServiceSetExtraHTTPHeadersProcedure is the fully-qualified name of the ContextService's
+	// SetExtraHTTPHeaders RPC.
+	ContextServiceSetExtraHTTPHeadersProcedure = "/avrid.browser.v1.ContextService/SetExtraHTTPHeaders"
+	// ContextServiceWatchRequestsProcedure is the fully-qualified name of the ContextService's
+	// WatchRequests RPC.
+	ContextServiceWatchRequestsProcedure = "/avrid.browser.v1.ContextService/WatchRequests"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -147,6 +157,10 @@ type ContextServiceClient interface {
 	AddCookies(context.Context, *connect.Request[v1.AddCookiesRequest]) (*connect.Response[v1.AddCookiesResponse], error)
 	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
 	StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error)
+	Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error)
+	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
+	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
+	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -340,41 +354,69 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("StorageState")),
 			connect.WithClientOptions(opts...),
 		),
+		route: connect.NewClient[v1.RouteRequest, v1.RouteResponse](
+			httpClient,
+			baseURL+ContextServiceRouteProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Route")),
+			connect.WithClientOptions(opts...),
+		),
+		unroute: connect.NewClient[v1.UnrouteRequest, v1.UnrouteResponse](
+			httpClient,
+			baseURL+ContextServiceUnrouteProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Unroute")),
+			connect.WithClientOptions(opts...),
+		),
+		setExtraHTTPHeaders: connect.NewClient[v1.SetExtraHTTPHeadersRequest, v1.SetExtraHTTPHeadersResponse](
+			httpClient,
+			baseURL+ContextServiceSetExtraHTTPHeadersProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("SetExtraHTTPHeaders")),
+			connect.WithClientOptions(opts...),
+		),
+		watchRequests: connect.NewClient[v1.WatchRequestsRequest, v1.WatchRequestsResponse](
+			httpClient,
+			baseURL+ContextServiceWatchRequestsProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("WatchRequests")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // contextServiceClient implements ContextServiceClient.
 type contextServiceClient struct {
-	open           *connect.Client[v1.OpenRequest, v1.OpenResponse]
-	events         *connect.Client[v1.EventsRequest, v1.EventsResponse]
-	cancel         *connect.Client[v1.CancelRequest, v1.CancelResponse]
-	close          *connect.Client[v1.CloseRequest, v1.CloseResponse]
-	newPage        *connect.Client[v1.NewPageRequest, v1.NewPageResponse]
-	closePage      *connect.Client[v1.ClosePageRequest, v1.ClosePageResponse]
-	navigate       *connect.Client[v1.NavigateRequest, v1.NavigateResponse]
-	evaluate       *connect.Client[v1.EvaluateRequest, v1.EvaluateResponse]
-	title          *connect.Client[v1.TitleRequest, v1.TitleResponse]
-	uRL            *connect.Client[v1.URLRequest, v1.URLResponse]
-	screenshot     *connect.Client[v1.ScreenshotRequest, v1.ScreenshotResponse]
-	snapshot       *connect.Client[v1.SnapshotRequest, v1.SnapshotResponse]
-	text           *connect.Client[v1.TextRequest, v1.TextResponse]
-	click          *connect.Client[v1.ClickRequest, v1.ClickResponse]
-	hover          *connect.Client[v1.HoverRequest, v1.HoverResponse]
-	fill           *connect.Client[v1.FillRequest, v1.FillResponse]
-	press          *connect.Client[v1.PressRequest, v1.PressResponse]
-	mouse          *connect.Client[v1.MouseRequest, v1.MouseResponse]
-	keyboard       *connect.Client[v1.KeyboardRequest, v1.KeyboardResponse]
-	selectOption   *connect.Client[v1.SelectOptionRequest, v1.SelectOptionResponse]
-	setChecked     *connect.Client[v1.SetCheckedRequest, v1.SetCheckedResponse]
-	scrollIntoView *connect.Client[v1.ScrollIntoViewRequest, v1.ScrollIntoViewResponse]
-	element        *connect.Client[v1.ElementRequest, v1.ElementResponse]
-	waitForURL     *connect.Client[v1.WaitForURLRequest, v1.WaitForURLResponse]
-	frames         *connect.Client[v1.FramesRequest, v1.FramesResponse]
-	addInitScript  *connect.Client[v1.AddInitScriptRequest, v1.AddInitScriptResponse]
-	cookies        *connect.Client[v1.CookiesRequest, v1.CookiesResponse]
-	addCookies     *connect.Client[v1.AddCookiesRequest, v1.AddCookiesResponse]
-	clearCookies   *connect.Client[v1.ClearCookiesRequest, v1.ClearCookiesResponse]
-	storageState   *connect.Client[v1.StorageStateRequest, v1.StorageStateResponse]
+	open                *connect.Client[v1.OpenRequest, v1.OpenResponse]
+	events              *connect.Client[v1.EventsRequest, v1.EventsResponse]
+	cancel              *connect.Client[v1.CancelRequest, v1.CancelResponse]
+	close               *connect.Client[v1.CloseRequest, v1.CloseResponse]
+	newPage             *connect.Client[v1.NewPageRequest, v1.NewPageResponse]
+	closePage           *connect.Client[v1.ClosePageRequest, v1.ClosePageResponse]
+	navigate            *connect.Client[v1.NavigateRequest, v1.NavigateResponse]
+	evaluate            *connect.Client[v1.EvaluateRequest, v1.EvaluateResponse]
+	title               *connect.Client[v1.TitleRequest, v1.TitleResponse]
+	uRL                 *connect.Client[v1.URLRequest, v1.URLResponse]
+	screenshot          *connect.Client[v1.ScreenshotRequest, v1.ScreenshotResponse]
+	snapshot            *connect.Client[v1.SnapshotRequest, v1.SnapshotResponse]
+	text                *connect.Client[v1.TextRequest, v1.TextResponse]
+	click               *connect.Client[v1.ClickRequest, v1.ClickResponse]
+	hover               *connect.Client[v1.HoverRequest, v1.HoverResponse]
+	fill                *connect.Client[v1.FillRequest, v1.FillResponse]
+	press               *connect.Client[v1.PressRequest, v1.PressResponse]
+	mouse               *connect.Client[v1.MouseRequest, v1.MouseResponse]
+	keyboard            *connect.Client[v1.KeyboardRequest, v1.KeyboardResponse]
+	selectOption        *connect.Client[v1.SelectOptionRequest, v1.SelectOptionResponse]
+	setChecked          *connect.Client[v1.SetCheckedRequest, v1.SetCheckedResponse]
+	scrollIntoView      *connect.Client[v1.ScrollIntoViewRequest, v1.ScrollIntoViewResponse]
+	element             *connect.Client[v1.ElementRequest, v1.ElementResponse]
+	waitForURL          *connect.Client[v1.WaitForURLRequest, v1.WaitForURLResponse]
+	frames              *connect.Client[v1.FramesRequest, v1.FramesResponse]
+	addInitScript       *connect.Client[v1.AddInitScriptRequest, v1.AddInitScriptResponse]
+	cookies             *connect.Client[v1.CookiesRequest, v1.CookiesResponse]
+	addCookies          *connect.Client[v1.AddCookiesRequest, v1.AddCookiesResponse]
+	clearCookies        *connect.Client[v1.ClearCookiesRequest, v1.ClearCookiesResponse]
+	storageState        *connect.Client[v1.StorageStateRequest, v1.StorageStateResponse]
+	route               *connect.Client[v1.RouteRequest, v1.RouteResponse]
+	unroute             *connect.Client[v1.UnrouteRequest, v1.UnrouteResponse]
+	setExtraHTTPHeaders *connect.Client[v1.SetExtraHTTPHeadersRequest, v1.SetExtraHTTPHeadersResponse]
+	watchRequests       *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -527,6 +569,26 @@ func (c *contextServiceClient) StorageState(ctx context.Context, req *connect.Re
 	return c.storageState.CallUnary(ctx, req)
 }
 
+// Route calls avrid.browser.v1.ContextService.Route.
+func (c *contextServiceClient) Route(ctx context.Context, req *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error) {
+	return c.route.CallUnary(ctx, req)
+}
+
+// Unroute calls avrid.browser.v1.ContextService.Unroute.
+func (c *contextServiceClient) Unroute(ctx context.Context, req *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error) {
+	return c.unroute.CallUnary(ctx, req)
+}
+
+// SetExtraHTTPHeaders calls avrid.browser.v1.ContextService.SetExtraHTTPHeaders.
+func (c *contextServiceClient) SetExtraHTTPHeaders(ctx context.Context, req *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error) {
+	return c.setExtraHTTPHeaders.CallUnary(ctx, req)
+}
+
+// WatchRequests calls avrid.browser.v1.ContextService.WatchRequests.
+func (c *contextServiceClient) WatchRequests(ctx context.Context, req *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error) {
+	return c.watchRequests.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -569,6 +631,10 @@ type ContextServiceHandler interface {
 	AddCookies(context.Context, *connect.Request[v1.AddCookiesRequest]) (*connect.Response[v1.AddCookiesResponse], error)
 	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
 	StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error)
+	Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error)
+	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
+	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
+	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -758,6 +824,30 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("StorageState")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceRouteHandler := connect.NewUnaryHandler(
+		ContextServiceRouteProcedure,
+		svc.Route,
+		connect.WithSchema(contextServiceMethods.ByName("Route")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceUnrouteHandler := connect.NewUnaryHandler(
+		ContextServiceUnrouteProcedure,
+		svc.Unroute,
+		connect.WithSchema(contextServiceMethods.ByName("Unroute")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceSetExtraHTTPHeadersHandler := connect.NewUnaryHandler(
+		ContextServiceSetExtraHTTPHeadersProcedure,
+		svc.SetExtraHTTPHeaders,
+		connect.WithSchema(contextServiceMethods.ByName("SetExtraHTTPHeaders")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceWatchRequestsHandler := connect.NewUnaryHandler(
+		ContextServiceWatchRequestsProcedure,
+		svc.WatchRequests,
+		connect.WithSchema(contextServiceMethods.ByName("WatchRequests")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContextServiceOpenProcedure:
@@ -820,6 +910,14 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceClearCookiesHandler.ServeHTTP(w, r)
 		case ContextServiceStorageStateProcedure:
 			contextServiceStorageStateHandler.ServeHTTP(w, r)
+		case ContextServiceRouteProcedure:
+			contextServiceRouteHandler.ServeHTTP(w, r)
+		case ContextServiceUnrouteProcedure:
+			contextServiceUnrouteHandler.ServeHTTP(w, r)
+		case ContextServiceSetExtraHTTPHeadersProcedure:
+			contextServiceSetExtraHTTPHeadersHandler.ServeHTTP(w, r)
+		case ContextServiceWatchRequestsProcedure:
+			contextServiceWatchRequestsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -947,4 +1045,20 @@ func (UnimplementedContextServiceHandler) ClearCookies(context.Context, *connect
 
 func (UnimplementedContextServiceHandler) StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.StorageState is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Route is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Unroute is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.SetExtraHTTPHeaders is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WatchRequests is not implemented"))
 }

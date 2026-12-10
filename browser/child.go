@@ -50,8 +50,13 @@ type child struct {
 	events *connect.BidiStreamForClient[browserv1.EventsRequest, browserv1.EventsResponse]
 	stop   context.CancelFunc
 
+	// ctx is the context the child runs.
+	ctx *Context
+
 	mu    sync.Mutex
 	pages map[uint64]*Page
+	// ids are the requests of the pages, by the child's numbers.
+	ids netIDs
 	// refusals are the errors the hook refused navigations with, by
 	// question, for the calls the refusals fail, the last refusalsKept of
 	// them in order: a refusal no call takes, of a navigation the page
@@ -132,6 +137,12 @@ func (ch *child) open() error {
 		CjkRegular: o.CJKFonts[0], CjkBold: o.CJKFonts[1], Navigation: o.Navigation != nil, Fetch: o.Fetch != nil,
 		NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
 		TestIdAttribute: o.TestIDAttribute, StorageState: stateWire(o.StorageState)}
+	if c := o.HTTPCredentials; c != nil {
+		req.HttpCredentials = &browserv1.HTTPCredentials{Username: c.Username, Password: c.Password, Origin: c.Origin}
+	}
+	if x := o.Proxy; x != nil {
+		req.Proxy = &browserv1.ProxyOptions{Server: x.Server, Bypass: x.Bypass, Username: x.Username, Password: x.Password}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
@@ -239,6 +250,10 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 			}
 			ch.answer(&browserv1.EventsRequest{QuestionId: ev.QuestionId, Answer: &browserv1.EventsRequest_Navigation{Navigation: a}})
 		}()
+	case *browserv1.EventsResponse_Route:
+		go ch.routed(p, ev, e.Route)
+	case *browserv1.EventsResponse_Net:
+		ch.netEvent(p, e.Net)
 	case *browserv1.EventsResponse_Fetch:
 		go func() {
 			r := fromFetch(e.Fetch)
@@ -434,6 +449,7 @@ func (ch *child) newPage(c *Context) (*Page, error) {
 		return nil, err
 	}
 	p := &Page{c: c, id: res.PageId, ended: make(chan struct{}), dead: make(chan struct{})}
+	p.net.on = func(on bool) error { return ch.watch(p, on) }
 	ch.mu.Lock()
 	ch.pages[p.id] = p
 	ch.mu.Unlock()

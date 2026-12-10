@@ -62,16 +62,34 @@ type Request struct {
 	// navigation's that began before it was fetched has Start set.
 	Timing *page.Timing
 
-	// script is set for a request a script makes.
-	script bool
+	// script is set for a request a script makes, and initiator to the
+	// API it made it with: fetch, xmlhttprequest or eventsource.
+	script    bool
+	initiator string
+	// from is the request this one is a redirect of; hop the redirect
+	// this one went on to last, while it is fetched; orig the request
+	// this one is a copy of that a route changed.
+	from, hop, orig *Request
+	// got, if set, takes what came back, whatever Reply takes.
+	got *Reply
 }
 
 // Reply is what came back for a Request besides its body.
 type Reply struct {
 	Status int
-	Header http.Header
+	// StatusText is the status's reason phrase.
+	StatusText string
+	Header     http.Header
 	// URL is where the response came from, after redirects.
 	URL string
+}
+
+// self is the request r is a changed copy of, or r.
+func (r *Request) self() *Request {
+	if r.orig != nil {
+		return r.orig
+	}
+	return r
 }
 
 // accept is the Accept header for each kind of request: Chrome's, less
@@ -117,9 +135,15 @@ type network struct {
 	ua, langs string
 	hints     *clientHints
 	maxBody   int
+	// auth answers the servers that ask for credentials, and proxy is the
+	// proxy requests go through; each nil if there are none.
+	auth  *authCache
+	proxy *proxying
 	// allow, if set, reports why a request may not go where a redirect
-	// sends it.
-	allow func(r *Request, u string) error
+	// sends it, and hopped is told of each redirect, the response that
+	// sends it and the request it makes.
+	allow  func(r *Request, u string) error
+	hopped func(r *Request, resp *http.Response, next *http.Request)
 }
 
 // fetch loads the resource r asks for: a file: URL from disk, http and
@@ -137,23 +161,40 @@ func (n *network) fetch(r *Request) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if r.Reply != nil {
-			*r.Reply = Reply{Status: resp.StatusCode, Header: resp.Header, URL: resp.Request.URL.String()}
-			if r.Kind != page.KindDocument {
-				return body, nil
-			}
-		}
-		// A page the server answers with an error status shows what it
-		// sends, as Chrome does: a 404 page, or a 429's CAPTCHA.
-		if resp.StatusCode/100 != 2 && (r.Kind != page.KindDocument || len(body) == 0) {
-			return nil, fmt.Errorf("%s: %s", r.URL, resp.Status)
-		}
-		if ct := resp.Header.Get("Content-Type"); !js.ModuleMIME(r.Kind, ct) {
-			return nil, fmt.Errorf("%s: a module of MIME type %q", r.URL, ct)
-		}
-		return body, nil
+		return answered(r, Reply{Status: resp.StatusCode, StatusText: statusText(resp), Header: resp.Header, URL: resp.Request.URL.String()}, body)
 	}
 	return nil, errors.New("cannot load " + r.URL)
+}
+
+// answered is what a fetch of r gives that got rep and body back: the
+// body, or for a status not 2xx, an error, unless r takes a Reply.
+func answered(r *Request, rep Reply, body []byte) ([]byte, error) {
+	if r.got != nil {
+		*r.got = rep
+	}
+	if r.Reply != nil {
+		*r.Reply = rep
+		if r.Kind != page.KindDocument {
+			return body, nil
+		}
+	}
+	// A page the server answers with an error status shows what it
+	// sends, as Chrome does: a 404 page, or a 429's CAPTCHA.
+	if rep.Status/100 != 2 && (r.Kind != page.KindDocument || len(body) == 0) {
+		return nil, fmt.Errorf("%s: %d %s", r.URL, rep.Status, rep.StatusText)
+	}
+	if ct := rep.Header.Get("Content-Type"); !js.ModuleMIME(r.Kind, ct) {
+		return nil, fmt.Errorf("%s: a module of MIME type %q", r.URL, ct)
+	}
+	return body, nil
+}
+
+// statusText is the reason phrase of resp's status.
+func statusText(resp *http.Response) string {
+	if _, t, ok := strings.Cut(resp.Status, " "); ok {
+		return t
+	}
+	return http.StatusText(resp.StatusCode)
 }
 
 // do sends r, to p, and reads its response's body, decoded. A top-level
@@ -174,9 +215,19 @@ func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
 		}
 		resp, err := n.client.Do(req)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, netError(err)
 		}
 		n.takeCookies(f, resp)
+		if again, err := n.challenged(f, p, resp); again || err != nil {
+			resp.Body.Close()
+			if err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		if f.authOrigin != "" && resp.StatusCode != http.StatusUnauthorized {
+			n.auth.remember(resp.Request.URL)
+		}
 		if topLevel(r) && n.hints.accept(resp.Request.URL, resp.Header, sent) && try == 0 {
 			resp.Body.Close()
 			if f.clock != nil {
@@ -241,8 +292,56 @@ func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error
 	for k, vs := range r.Header {
 		h[k] = vs
 	}
+	n.authorize(f, p, h)
 	n.sendCookies(f, req)
 	return req, sent, nil
+}
+
+// challenged reports whether the flight's request to p is to be sent
+// again for resp, a server's or the proxy's asking for credentials, with
+// them, or the error it fails with for want of them.
+func (n *network) challenged(f *flight, p *url.URL, resp *http.Response) (bool, error) {
+	u := resp.Request.URL
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		if n.auth == nil || f.authOrigin != "" || webOrigin(u) != webOrigin(p) || !f.credentials(u) ||
+			!asksBasic(resp.Header, "WWW-Authenticate") {
+			return false, nil
+		}
+		if !n.auth.forOrigin(u) {
+			return false, &NetError{Code: "ERR_INVALID_AUTH_CREDENTIALS"}
+		}
+		f.authOrigin = webOrigin(u)
+		return true, nil
+	case http.StatusProxyAuthRequired:
+		if n.proxy == nil || n.proxy.For(u) == nil || f.proxyAsked {
+			return false, nil
+		}
+		if n.proxy.p.Username == "" || !asksBasic(resp.Header, "Proxy-Authenticate") {
+			return false, &NetError{Code: "ERR_INVALID_AUTH_CREDENTIALS"}
+		}
+		f.proxyAsked = true
+		n.proxy.authed.Store(true)
+		return true, nil
+	}
+	return false, nil
+}
+
+// authorize gives h, the headers of the flight's request to u, the
+// credentials it sends: the server's, once it asked or it asked for
+// another URL of u's directory, and the proxy's for a request through it
+// it would not tunnel, once it asked.
+func (n *network) authorize(f *flight, u *url.URL, h http.Header) {
+	if a := n.auth; a != nil && h.Get("Authorization") == "" && f.credentials(u) && a.forOrigin(u) &&
+		(f.authOrigin == webOrigin(u) || a.known(u)) {
+		h.Set("Authorization", basicAuth(a.creds.Username, a.creds.Password))
+	}
+	h.Del("Proxy-Authorization")
+	if x := n.proxy; x != nil && u.Scheme == "http" && x.For(u) != nil {
+		if a := x.auth(); a != "" {
+			h.Set("Proxy-Authorization", a)
+		}
+	}
 }
 
 // requestKey keys the flight an HTTP request is made for in its context.
@@ -312,6 +411,9 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 			return err
 		}
 	}
+	if n.hopped != nil && req.Response != nil {
+		n.hopped(r, req.Response, req)
+	}
 	if req.Response != nil {
 		n.takeCookies(f, req.Response)
 	}
@@ -323,6 +425,7 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 	}
 	n.sendCookies(f, req)
 	h := req.Header
+	n.authorize(f, req.URL, h)
 	for k := range h {
 		if strings.HasPrefix(strings.ToLower(k), "sec-ch-") {
 			delete(h, k)
@@ -380,12 +483,31 @@ func newNetwork(opt *Options, jar *cookies.Jar) *network {
 	if n.maxBody <= 0 {
 		n.maxBody = 1 << 30
 	}
+	if c := opt.HTTPCredentials; c != nil {
+		n.auth = &authCache{creds: c}
+	}
 	n.client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: n.redirect}
 	// A stream may last as long as the page wants it, but its response
 	// must start coming as soon as another's.
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.ResponseHeaderTimeout = streamWait
 	n.streams = &http.Client{Transport: t, CheckRedirect: n.redirect}
+	// newTab refuses a proxy whose server is not a URL.
+	if x, err := newProxying(opt.Proxy); opt.Proxy != nil && err == nil {
+		n.proxy = x
+		ct := http.DefaultTransport.(*http.Transport).Clone()
+		for _, t := range []*http.Transport{ct, t} {
+			t.Proxy = func(req *http.Request) (*url.URL, error) { return x.For(req.URL), nil }
+			// A tunnel's CONNECT sends the proxy's credentials unasked.
+			t.GetProxyConnectHeader = func(context.Context, *url.URL, string) (http.Header, error) {
+				if x.p.Username == "" || x.url.Scheme == "socks5" {
+					return nil, nil
+				}
+				return http.Header{"Proxy-Authorization": {basicAuth(x.p.Username, x.p.Password)}}, nil
+			}
+		}
+		n.client.Transport = ct
+	}
 	return n
 }
 

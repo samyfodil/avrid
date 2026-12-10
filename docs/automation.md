@@ -42,6 +42,7 @@ png, _ := p.Screenshot(ctx)
 | `Mouse`, `Keyboard` | The page's mouse and keyboard, for input at a point or to what has focus, as described under [Input](#input). |
 | `AddInitScript` | Adds a script run first in each document the page, or each page of a `Context`, loads from then on, as described under [Init scripts](#init-scripts). |
 | `Cookies`, `AddCookies`, `ClearCookies`, `StorageState` (on a `Context`) | The context's cookies and localStorage, as described under [Cookies and storage state](#cookies-and-storage-state). |
+| `Route`, `Unroute`, `UnrouteAll`, `SetExtraHTTPHeaders`, `OnRequest`, `OnResponse`, `OnRequestFinished`, `OnRequestFailed` (on a `Page` or a `Context`), `ExpectRequest`, `ExpectResponse` | Routes, extra headers and request events, as described under [Network](#network). |
 | `Locator`, `GetByRole`, `GetByText`, `GetByLabel`, `GetByPlaceholder`, `GetByAltText`, `GetByTitle`, `GetByTestID` | Make a `*Locator`, which finds elements anew each time it is used, as described under [Locators](#locators). |
 | `WaitForSelector` | Waits until the first element a selector finds is visible or attached, or until there is none or the first is hidden, as Playwright's `waitForSelector` does. |
 | `WaitForFunction` | Calls a function at each animation frame of the page until what it gives is truthy, and returns that, settled, as JSON; a script that is not a function is evaluated anew each time. It starts again in each document the page goes to, and what it throws ends it. |
@@ -159,6 +160,48 @@ without an error, as Chrome drops it. Expiry is capped at 400 days, as Chrome ca
 Playwright's JSON shape, so `encoding/json` saves it and loads it, and a Playwright file loads.
 `ContextOptions.StorageState` starts a context with one. IndexedDB is not part of it yet.
 `TestCookiesChrome` checks all of that against Chrome 143 through Playwright 1.58.
+
+## Network
+
+Every request a page makes passes the request gate, which is where a page's and its context's
+routes, extra headers and request events sit, so documents, subresources, `fetch`,
+`XMLHttpRequest` and `EventSource` all take them. Each is Playwright's:
+
+- `Route` has a handler answer the requests whose URL matches a `URLPattern`. Routes added last
+  come first, a page's before its context's. The handler calls `Abort` with one of Playwright's
+  error codes, `Fulfill` with a status, headers and a body (a 3xx with a `Location` redirects as
+  a server's would), `Continue` with a changed URL, method, headers or body, or `Fallback` to hand
+  the request, changed, to the route before. A redirect is not routed. A handler that returns
+  without answering falls back, where Playwright's would leave the request waiting. The handler
+  runs on the goroutine fetching the request, which for a synchronous `XMLHttpRequest` is the
+  page's own, so it should not call the page's methods.
+- `SetExtraHTTPHeaders` adds headers to each request, a page's over its context's.
+- `OnRequest`, `OnResponse`, `OnRequestFinished` and `OnRequestFailed` are told of each request,
+  each redirect it follows, each response, a redirect's too, and how each ends, in order, on a
+  goroutine of their own, so a slow handler holds up no request. A response with an error status
+  finishes, as in Chrome. `Request` gives `ResourceType`, `IsNavigation` and `RedirectedFrom`, and
+  a `Response` the request and its body. `ExpectRequest` and `ExpectResponse` run an action and
+  wait for the first request or response whose URL matches, as `waitForRequest` and
+  `waitForResponse` do.
+- A request that fails as Chrome would name it fails with a `NetError`: `net::ERR_FAILED` for an
+  aborted route, `net::ERR_NAME_NOT_RESOLVED`, `net::ERR_CONNECTION_REFUSED` and so on.
+- `ContextOptions.HTTPCredentials` answer a server's Basic challenge once, then go unasked to
+  the URLs of the same directory, as Chrome caches them. With an `Origin` that is not the
+  server's, the request fails with `net::ERR_INVALID_AUTH_CREDENTIALS`, as under Playwright.
+  Without credentials avrid shows the 401's page, where Chrome under Playwright fails a document
+  with that error and leaves a `fetch` waiting.
+- `ContextOptions.Proxy` sends the context's requests through an HTTP or SOCKS5 proxy, loopback
+  addresses too, as Playwright has Chrome do, but for the hosts its `Bypass` rules name. A proxy
+  that asks for credentials in a 407 gets them, and from then on unasked; without them the
+  request fails with `net::ERR_INVALID_AUTH_CREDENTIALS`. The `CONNECT` of an https tunnel sends
+  them unasked; a WebSocket's answers the 407, where Chrome under Playwright fails the socket.
+
+`Request.Header` holds the headers the page set and the extra headers, not the ones the network
+adds itself (`User-Agent`, `Accept`, `Referer`, client hints) that Playwright's `headers()` also
+lists. avrid enforces no CORS: a cross-origin `fetch` is neither preflighted nor checked, so the
+preflight Chrome sends for one with extra headers does not happen. WebSocket routing
+(`routeWebSocket`) and `Route.Fetch` are not there yet. `TestRoutingChrome` checks all of the above
+against Chrome 143 through Playwright 1.58, in process and in a child process.
 
 ## Screenshots
 
