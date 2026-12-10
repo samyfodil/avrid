@@ -29,5 +29,5 @@
 ["div host blur", ["js", "init('div', 'abc'); host.focus(); sel('t0:1'); host.blur()"], ["type", "Q"]],
 ["main design type", ["js", "document.designMode = 'on'; getSelection().collapse(m.firstChild, 2); document.body.focus()"], ["type", "Q"], ["press", "Enter"]],
 ["main design values", ["js", "document.designMode = 'on'; log.push(document.designMode, document.body.isContentEditable, m.isContentEditable, document.documentElement.isContentEditable, document.queryCommandEnabled('bold'))"]],
-["frame text field", ["js", "init('none'); d.body.innerHTML = '<input id=i value=ab>'; var i = d.getElementById('i'); i.focus(); i.setSelectionRange(1, 1); i.addEventListener('input', e => log.push('input ' + i.value))"], ["type", "Q"], ["js", "log.push(d.getElementById('i').value)"]]
+["frame text field", ["js", "init('none'); d.body.innerHTML = '<input id=i value=ab>'; const i = d.getElementById('i'); i.focus(); i.setSelectionRange(1, 1); i.addEventListener('input', e => log.push('input ' + i.value))"], ["type", "Q"], ["js", "log.push(d.getElementById('i').value)"]]
 ]

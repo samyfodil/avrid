@@ -18,6 +18,8 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df h1:x2ymdo
 github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df/go.mod h1:araspv2uYKozbi5lrKaqpv1/Uei7eQSml8JCw2A3IRg=
 github.com/samyfodil/warp v0.1.1-0.20261208231547-e8f21e5945e4 h1:fW3KuEk/5bzMlwtmDjGc+q+OEy1/aLFF+nn4flrKxLY=
 github.com/samyfodil/warp v0.1.1-0.20261208231547-e8f21e5945e4/go.mod h1:dTwEC32+cRBWV+ZQQJOe8o/o1z6fAZwkrF0MKEqc7hM=
+github.com/samyfodil/warp v0.1.1-0.20261210132806-dfbc2f0aff0d h1:0ZMzCGabcs0okSbqISrRnyEPFr21HGp0D2hFpmQOIbA=
+github.com/samyfodil/warp v0.1.1-0.20261210132806-dfbc2f0aff0d/go.mod h1:dTwEC32+cRBWV+ZQQJOe8o/o1z6fAZwkrF0MKEqc7hM=
 github.com/samyfodil/wazy v0.8.2 h1:/mh1Qff4xRimI/gDXi7kzdrnCXJ8SueXnfvHVJ+yY5w=
 github.com/samyfodil/wazy v0.8.2/go.mod h1:jpXcoooWi9CQPnN1fzwt/A0w3AMRn/s6PQDunF55SIM=
 golang.org/x/net v0.56.0 h1:Rw8j/hFzGvJUZwNBXnAtf5sVDVt+65SK2C7IxCxZt5o=
