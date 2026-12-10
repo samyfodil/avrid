@@ -41,9 +41,9 @@ func perfServer(t *testing.T, result chan<- string) http.Handler {
 		"/p/frame-img.png": {"image/png", string(png)},
 		"/p/data.json":     {"application/json", `{"a":1}`},
 		"/p/frame.html": {"text/html", `<!doctype html><p>frame <img src="/p/frame-img.png" width=5 height=5>
-<script>onload = () => setTimeout(() => { const n = performance.getEntriesByType('navigation')[0];
-parent.postMessage('frame ' + n.initiatorType + ' ' + n.nextHopProtocol + ' ' + n.responseStatus + ' ' + (n.transferSize > 300) + ' ' + (n.responseEnd > 0) + ' ' +
-performance.getEntriesByType('resource').map(e => e.initiatorType + ' ' + e.name.replace(/^.*\//, '')).join(), '*'); }, 100);</script>`},
+<script>onload = () => { const res = performance.getEntriesByType('resource').map(e => e.initiatorType + ' ' + e.name.replace(/^.*\//, '')).join();
+setTimeout(() => { const n = performance.getEntriesByType('navigation')[0];
+parent.postMessage('frame ' + n.initiatorType + ' ' + n.nextHopProtocol + ' ' + n.responseStatus + ' ' + (n.transferSize > 300) + ' ' + (n.responseEnd > 0) + ' ' + res, '*'); }, 100); };</script>`},
 	}
 	for p, f := range files {
 		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
@@ -81,9 +81,10 @@ performance.getEntriesByType('resource').map(e => e.initiatorType + ' ' + e.name
 // navigation's entry and a resource entry for each fetch, with what
 // fetched it, whether it blocked rendering, its timing, sizes, protocol
 // and status, a cross-origin one's as its Timing-Allow-Origin shares
-// them, redirects and content codings, the frames', workers' and
-// beacons', the first paints and the visibility state, the resource
-// timing buffer and its full event, and the observers told of each.
+// them, redirects and content codings, the frames' (in a frame's
+// timeline by its load event), workers' and beacons', the first paints
+// and the visibility state, the resource timing buffer and its full
+// event, and the observers told of each.
 func TestPerformanceTiming(t *testing.T) {
 	result := make(chan string, 1)
 	srv := httptest.NewServer(perfServer(t, result))

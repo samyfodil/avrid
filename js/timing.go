@@ -251,8 +251,11 @@ const (
 	longScriptMs = 5
 )
 
-// task runs fn as a task of the page's event loop.
+// task runs fn as a task of the page's event loop, after the entries of
+// the resources the page fetched since are in its timeline, as a fetch's
+// entry is once it ends, before the task that fires its load event.
 func (r *Runtime) task(fn func()) {
+	r.takeTimed()
 	r.taskBegins()
 	defer r.taskEnds()
 	fn()
