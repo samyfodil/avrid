@@ -331,6 +331,15 @@ func (p *Page) BaseURL() string {
 	return p.opt.BaseURL
 }
 
+// BaseURLIn is the base URL of document doc, a frame's of the page's, its
+// first base element's resolved against fallback, or fallback.
+func (p *Page) BaseURLIn(doc Node, fallback string) string {
+	if doc.p != p || p.doc.Kind(doc.ref()) != dom.KindDocument {
+		return fallback
+	}
+	return baseIn(p.doc, doc.ref(), fallback).String()
+}
+
 // Content is a template element's contents fragment.
 func (n Node) Content() Node {
 	if n.Type() != ElementNode || !n.p.doc.IsHTML(n.ref(), dom.TagTemplate) {

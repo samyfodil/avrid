@@ -3,7 +3,6 @@ package page
 import (
 	"bytes"
 	"math"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -401,7 +400,7 @@ func (p *Page) imageFile(n Node, src string) (File, bool) {
 	defer p.scratch.Reset()
 	md := p.opt.media()
 	at, _, found := imageSource(p.doc, n.ref(), &md, &p.scratch)
-	base := documentBase(p.doc, &p.opt)
+	base := p.baseOf(n.ref())
 	if !found || base == nil {
 		return File{}, false
 	}
@@ -475,11 +474,7 @@ func (p *Page) dragURL(n Node) string {
 	if !ok {
 		return ""
 	}
-	base, err := url.Parse(p.BaseURL())
-	if err != nil {
-		return v
-	}
-	u, err := base.Parse(strings.TrimSpace(v))
+	u, err := p.baseOf(n.ref()).Parse(strings.TrimSpace(v))
 	if err != nil {
 		return v
 	}

@@ -1,0 +1,10 @@
+base http://t.test/sub/
+img http://t.test/sub/p.png
+a http://t.test/sub/x.html
+referrer http://t.test/top?q=2#frag
+color rgb(1, 2, 3)
+width 330
+asked /sub/p.png
+asked /sub/s.css
+base http://t.test/other/
+img http://t.test/other/p.png

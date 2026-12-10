@@ -1,0 +1,16 @@
+<!doctype html><iframe id=f></iframe>
+<script>
+var log = [];
+const d = f.contentDocument;
+d.open(); d.write('<base href="/sub/"><link rel=stylesheet href="s.css"><img id=i src="p.png"><a id=a href="x.html">a</a><p id=p>t</p>'); d.close();
+log.push('base ' + d.baseURI, 'img ' + d.getElementById('i').src, 'a ' + d.getElementById('a').href, 'referrer ' + d.referrer);
+addEventListener('load', () => log.push('color ' + f.contentWindow.getComputedStyle(d.getElementById('p')).color, 'width ' + d.getElementById('i').naturalWidth));
+// late puts a base element of another URL before the first, which the
+// document's URLs then resolve against.
+function late() {
+	const n = d.createElement('base');
+	n.href = location.origin + '/other/';
+	d.head.prepend(n);
+	return ['base ' + d.baseURI, 'img ' + d.getElementById('i').src].join('\n');
+}
+</script>

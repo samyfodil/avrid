@@ -17,11 +17,29 @@ import (
 // documentBase is the URL relative references resolve against: the first
 // <base href>, itself resolved against Options.BaseURL.
 func documentBase(d *dom.Document, opt *Options) *url.URL {
-	base, err := url.Parse(opt.BaseURL)
+	return baseIn(d, d.Root, opt.BaseURL)
+}
+
+// baseOf is the base URL of the document that holds node r: the page's,
+// or that of a frame's document of the page's, whose fallback base URL is
+// the page's.
+func (p *Page) baseOf(r dom.Ref) *url.URL {
+	if len(p.frameDocs) > 0 {
+		if top := p.shadowTop(r); p.inFrame(top) {
+			return baseIn(p.doc, top, p.BaseURL())
+		}
+	}
+	return documentBase(p.doc, &p.opt)
+}
+
+// baseIn is the base URL of the document at root whose URL, or fallback
+// base URL, is fallback.
+func baseIn(d *dom.Document, root dom.Ref, fallback string) *url.URL {
+	base, err := url.Parse(fallback)
 	if err != nil {
 		base = &url.URL{}
 	}
-	for n := d.FirstChild(d.Root); n != 0; n = next(d, n) {
+	for n := d.FirstChild(root); n != 0; n = next(d, n) {
 		if d.IsHTML(n, dom.TagBase) {
 			if href, ok := d.Attr(n, "href"); ok {
 				if u, err := base.Parse(strings.TrimSpace(string(href))); err == nil {
@@ -479,7 +497,7 @@ func (n Node) SheetLoaded() error {
 		return ErrNoSheet
 	}
 	href, ok := d.Attr(r, "href")
-	base := documentBase(d, &p.opt)
+	base := p.baseOf(r)
 	if !ok || base == nil || len(strings.TrimSpace(string(href))) == 0 {
 		return ErrNoSheet
 	}

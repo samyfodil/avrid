@@ -634,6 +634,72 @@ func TestBlankFrameSelectionChrome(t *testing.T) {
 	}
 }
 
+// TestBlankFrameBaseChrome writes a base element and a style sheet, an
+// image and a link in the document of an about:blank frame, and checks its
+// base URL, theirs and what they load against Chrome 143's: the frame's
+// base element, not the page's base URL, is what they resolve against,
+// then and once another is put before it.
+func TestBlankFrameBaseChrome(t *testing.T) {
+	top, err := os.ReadFile("testdata/framebase/top.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := os.ReadFile("testdata/blanksel/caret.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/framebase/framebase.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var mu sync.Mutex
+	var asked []string
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		path := strings.TrimPrefix(r.Request().URL, "http://t.test")
+		if strings.HasPrefix(path, "/top") {
+			r.Fulfill(FulfillOptions{ContentType: "text/html", Body: top})
+			return
+		}
+		mu.Lock()
+		asked = append(asked, "asked "+path)
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(path, ".css"):
+			r.Fulfill(FulfillOptions{ContentType: "text/css", Body: []byte("p { color: rgb(1, 2, 3) }")})
+		case strings.HasSuffix(path, ".png"):
+			r.Fulfill(FulfillOptions{ContentType: "image/png", Body: img})
+		default:
+			r.Fulfill(FulfillOptions{Status: 404})
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/top?q=2#frag", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n")
+	mu.Lock()
+	slices.Sort(asked)
+	got = append(got, asked...)
+	mu.Unlock()
+	got = append(got, strings.Split(evalString(t, p, "() => late()", nil), "\n")...)
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}
+
 // TestBlankFrameClickChrome clicks and double clicks in the text of an
 // editing host in the document of an about:blank frame, and in the frame
 // in design mode, then types, and checks the content, the frame's

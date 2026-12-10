@@ -191,7 +191,7 @@ func (n Node) SheetText() (text, from string, sameOrigin, ok bool) {
 		return b.String(), "", true, true
 	}
 	href, ok := d.Attr(r, "href")
-	base := documentBase(d, &p.opt)
+	base := p.baseOf(r)
 	if !ok || base == nil || len(strings.TrimSpace(string(href))) == 0 {
 		return "", "", false, false
 	}

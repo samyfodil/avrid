@@ -40,10 +40,10 @@ func (c *computed) images(top pagemem.Ref) string {
 	return b.String()
 }
 
-// absURL is u resolved against the document's base URL.
+// absURL is u resolved against the base URL of the element's document.
 func (c *computed) absURL(u string) string {
-	base, err := url.Parse(c.n.p.BaseURL())
-	if err != nil || base.String() == "" {
+	base := c.n.p.baseOf(c.n.ref())
+	if base.String() == "" {
 		return u
 	}
 	r, err := url.Parse(strings.TrimSpace(u))
