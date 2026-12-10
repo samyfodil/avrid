@@ -253,6 +253,14 @@ func (r *Runtime) webHost() wjs.Value {
 	set("activation", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return r.vm.ToValue([]bool{r.page.UserActivated(), r.page.UserActive()})
 	})
+	set("showPicker", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ref, err := c.Argument(0).ToNumber()
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		r.page.NodeOf(uint32(ref)).ShowPicker()
+		return wjs.Value{}, nil
+	})
 	// memory is the heap as performance.memory gives it, its sizes in
 	// Chrome's buckets, read again at most every 20 minutes.
 	set("memory", func(c wjs.FunctionCall) (wjs.Value, error) {

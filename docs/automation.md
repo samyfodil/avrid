@@ -34,7 +34,7 @@ png, _ := p.Screenshot(ctx)
 | Call | Does |
 | --- | --- |
 | `Goto`, `Reload`, `Back`, `Forward` | Navigate, then wait for `commit`, `domcontentloaded`, `load` (the default) or `networkidle`: no request of the page in flight for 500 ms, counted at the gate. A WebSocket counts during its handshake; an open EventSource keeps counting, so a page that streams never goes idle. They return the document's final URL, status and headers. |
-| `Evaluate` | Runs a function, called with an argument passed as JSON, or a script, whose value it takes, as Playwright's `evaluate` takes them. A promise is awaited; the result comes back as JSON, and what the script throws as a `*js.Thrown` with its message and stack. |
+| `Evaluate` | Runs a function, called with an argument passed as JSON, or a script, whose value it takes, as Playwright's `evaluate` takes them. A promise is awaited; the result comes back as JSON, and what the script throws as a `*js.Thrown` with its message and stack. The script runs with a user gesture, as under Playwright: its window and those it is in have the user's activation. |
 | `Title`, `URL` | The document's title, as `document.title` gives it, and its URL. |
 | `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
 | `Text` | `innerText` of the document, or of the element a ref names. |
@@ -122,9 +122,12 @@ Without one a picker closes at once, as headless Chrome's does: the input fires 
 keeps its files, as Chrome does with its `FilePickerEventsFix`, which Chrome 143 does not have
 yet; Chrome 143 clears them, firing `input` and `change`. In a window, `Options.PickFiles` shows
 the program's own picker instead, and a file the user picks fires `input` and `change` even if
-the input had it. `showPicker` is not there yet, and Evaluate is not a user gesture, as it is
-under Playwright, so a script cannot open a picker. `TestUploadChrome` checks all of this against
-Chrome 143 through Playwright 1.58, in process and in a child process.
+the input had it. A script `Evaluate` runs has the user's activation, as under Playwright, so its
+click on a file input, or `showPicker` on one, opens a picker; `showPicker` on a date or color
+input or a select makes Chrome's checks and shows nothing, as headless Chrome shows nothing, and a
+page's own script without the user's activation is refused it. `TestUploadChrome` and
+`TestEvaluateGestureChrome` check all of this against Chrome 143 through Playwright 1.58, in process
+and in a child process.
 
 ## Input
 

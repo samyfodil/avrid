@@ -1271,7 +1271,9 @@ class UserActivation {
 }
 const userActivation = new UserActivation(made);
 
-// showPicker shows no picker here, but asks what Chrome asks first.
+// showPicker asks what Chrome asks first, then shows a file input's
+// picker as a click on it does; avrid has no other pickers, as headless
+// Chrome shows none.
 {
 	const immutable = el => el.matches(':disabled') || el.localName === 'input' && el.hasAttribute('readonly') &&
 		/^(text|search|url|tel|email|password|date|month|week|time|datetime-local|number)$/.test(el.type);
@@ -1281,6 +1283,7 @@ const userActivation = new UserActivation(made);
 			showPicker() {
 				if (immutable(this)) throw new DOMException(what + 'cannot be used on immutable controls.', 'InvalidStateError');
 				if (!h.activation()[1]) throw new DOMException(what + 'requires a user gesture.', 'NotAllowedError');
+				h.showPicker(api.ref(this));
 			},
 		});
 }

@@ -26,6 +26,11 @@ func (p *Page) userActed() {
 	p.userActivated()
 }
 
+// Activate gives the page the user's activation, as a press or a key
+// does, for a program whose scripts act for the user, as Playwright's
+// evaluate runs with a user gesture.
+func (p *Page) Activate() { p.userActed() }
+
 // userActive reports whether the user pressed a button or a key lately
 // enough for the page to open what only the user may ask for.
 func (p *Page) userActive() bool { return p.activated && p.now-p.activatedAt < activationLife }
@@ -68,6 +73,14 @@ func (n Node) IsFileInput() bool {
 	}
 	t, _ := n.Attr("type")
 	return strings.EqualFold(strings.TrimSpace(t), "file")
+}
+
+// ShowPicker shows file input n's picker, as its showPicker method does
+// once it has checked the page may: one shows no other picker.
+func (n Node) ShowPicker() {
+	if n.IsFileInput() {
+		n.p.pickFiles(n)
+	}
 }
 
 // pickFiles asks for files to be picked for file input in, if the user

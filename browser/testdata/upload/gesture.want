@@ -1,0 +1,12 @@
+evaluate [true,true]
+click 1
+filechooser false
+showPicker g ok
+filechooser true
+showPicker t ok
+showPicker s ok
+showPicker c ok
+showPicker d InvalidStateError: Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() cannot be used on immutable controls.
+showPicker f ok
+filechooser false
+log ["load NotAllowedError: Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires a user gesture.","load active false false"]

@@ -58,6 +58,11 @@ func (r *Runtime) Poll(ctx context.Context, doc page.Node, src string, arg []byt
 // evaluate runs src in the window whose document holds in, the page's if
 // in is zero.
 func (r *Runtime) evaluate(ctx context.Context, in page.Node, src string, nodes []page.Node, all, poll bool, arg []byte, done func(result []byte, err error)) {
+	// The script runs with a user gesture, as under Playwright, which its
+	// window and those it is in take, as in Chrome.
+	for w := r; w != nil; w = w.parent {
+		w.page.Activate()
+	}
 	src = strings.TrimSpace(src)
 	if funcLike.MatchString(src) {
 		src = "(" + src + ")"
