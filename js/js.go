@@ -349,6 +349,9 @@ type Runtime struct {
 	firing  int
 	level   int // the nesting level of the timer firing
 	wantRAF bool
+	// catching is set while Advance fires the timers due on its way,
+	// which run at the time they were due rather than at the clock's.
+	catching bool
 	// revealed is set once the page fired pagereveal, as it is first
 	// rendered.
 	revealed bool
@@ -1641,6 +1644,8 @@ func (r *Runtime) Advance(d time.Duration) {
 	r.receive()
 	r.takeMail()
 	var held []timer
+	r.catching = true
+	defer func() { r.catching = false }()
 	for {
 		if len(r.grants) > 0 {
 			r.runGrants()
@@ -1681,6 +1686,7 @@ func (r *Runtime) Advance(d time.Duration) {
 		r.level = outer
 		r.firing--
 	}
+	r.catching = false
 	for _, t := range held {
 		r.timers.add(t)
 	}

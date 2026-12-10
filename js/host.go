@@ -1238,11 +1238,16 @@ func (r *Runtime) host() wjs.Value {
 			q.live = map[int]bool{}
 		}
 		q.live[q.next] = true
+		// The delay counts from now, as in Chrome: from the time scripts
+		// read, but for a timer the timers Advance fires on its way set,
+		// which run at the time they were due, from that time and the time
+		// their task has taken since.
 		due := r.now + d
 		if l := &r.loaf; l.on && l.tasks > 0 {
-			// The delay counts from now, as in Chrome, not from when the
-			// task began, which a long task leaves well behind.
 			due += time.Duration(math.Floor(r.ms()-l.at)) * time.Millisecond
+		}
+		if r.opt.Clock && !r.clock.frozen && !r.catching && !r.stamp.IsZero() {
+			due = max(due, r.base+time.Since(r.stamp)+d)
 		}
 		t := timer{id: q.next, due: due, level: level + 1, user: c.Argument(2).ToBoolean()}
 		if repeat {
