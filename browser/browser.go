@@ -1309,7 +1309,7 @@ func (b *Tab) handle(e window.Event) bool {
 		for in.FocusedFrame() != nil {
 			in = in.FocusedFrame()
 		}
-		if f := in.Focused(); in == p && (f.IsZero() || !f.IsTextField() && f.EditingHost().IsZero()) {
+		if in == p {
 			b.scrollKey(e.Key, e.Mods.Shift)
 		}
 	case window.KeyUp:
@@ -1331,30 +1331,30 @@ func userInput(p *page.Page) {
 	p.UserInput()
 }
 
-// scrollKey scrolls the page for a key that scrolls it outside a text
-// field and editable content.
+// scrollKey scrolls the page, or the about:blank frame whose window has
+// focus, for a key that scrolls it outside a text field and editable
+// content.
 func (b *Tab) scrollKey(key string, shift bool) {
 	p := b.rt.Page()
-	step := p.PageStep()
 	switch key {
 	case "ArrowDown":
-		p.Wheel(0, 40)
+		p.KeyScroll(40, false)
 	case "ArrowUp":
-		p.Wheel(0, -40)
+		p.KeyScroll(-40, false)
 	case "PageDown":
-		p.Wheel(0, step)
+		p.KeyScroll(1, true)
 	case "PageUp":
-		p.Wheel(0, -step)
+		p.KeyScroll(-1, true)
 	case " ":
 		if shift {
-			p.Wheel(0, -step)
+			p.KeyScroll(-1, true)
 		} else {
-			p.Wheel(0, step)
+			p.KeyScroll(1, true)
 		}
 	case "Home":
-		p.Wheel(0, -1<<30)
+		p.KeyScroll(-1<<30, false)
 	case "End":
-		p.Wheel(0, 1<<30)
+		p.KeyScroll(1<<30, false)
 	}
 }
 

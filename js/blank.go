@@ -436,7 +436,13 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		}
 		return r.vm.NewArray(r.val(w), r.val(ht), r.val(sw), r.val(sh))
 	})
-	set("scroll", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray(r.val(0), r.val(0)) })
+	set("scroll", func(wjs.FunctionCall) (wjs.Value, error) {
+		return r.vm.NewArray(r.val(0), r.val(r.page.FrameDocScroll(b.doc)))
+	})
+	set("scrollTo", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.page.ScrollFrameDocTo(b.doc, num(c, 1))
+		return wjs.Value{}, nil
+	})
 	set("elementAt", func(c wjs.FunctionCall) (wjs.Value, error) {
 		x, y, err := point(c)
 		if err != nil {

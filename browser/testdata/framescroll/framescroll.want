@@ -1,0 +1,9 @@
+start 0 0 300 185 b.top 100 at a undefined fixed fx
+scrolled 120 120 300 185 b.top -20 at b undefined fixed fx
+scroll 120
+click b 50 30 150
+scroll 160
+wheel 160 160 300 185 b.top -60 at b undefined fixed fx
+scroll 200
+end 200 200 300 185 b.top -100 at c undefined fixed fx
+page 0

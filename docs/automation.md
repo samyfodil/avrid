@@ -637,7 +637,11 @@ What a frame is:
   its URLs and what it loads resolve against (`TestBlankFrameBaseChrome`), and its links and
   forms navigate the frame, which then shows that document though its iframe has no `src`
   (`TestBlankFrameNavigateChrome`). What the CSSOM makes of its sheets styles it
-  (`TestBlankFrameCSSOMChrome`). It does not scroll yet.
+  (`TestBlankFrameCSSOMChrome`). Taller than its frame, it scrolls under the frame's scroll
+  bar, by `scrollTo` and the wheel, which goes on to the page once it can scroll no further,
+  with scroll events at its document (`TestBlankFrameScrollChrome`); `scrollIntoView` scrolls
+  the frame, then the page (`TestBlankFrameScrollIntoViewChrome`). Boxes in it that scroll
+  their overflow do not scroll yet.
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
   its page's origin, base URL and cookies, and the page's origin as its referrer, or by the
   frame's `referrerpolicy` its URL or none, as in Chrome; one sandboxed

@@ -182,10 +182,15 @@ func (fp *framePainter) baseURL() []byte {
 // laid out at that size: its background over the page's canvas under it
 // (ctx.base), or over nothing.
 func frameCanvas(ctx *frameCtx, list *layout.List, fb []byte, w, h int) {
+	frameCanvasAt(ctx, list, fb, w, h, 0)
+}
+
+// frameCanvasAt is frameCanvas for fb whose row off is the frame's first.
+func frameCanvasAt(ctx *frameCtx, list *layout.List, fb []byte, w, h, off int) {
 	clear(fb)
 	if ctx.base != nil {
 		for y := range h {
-			py := int(ctx.y) + y
+			py := int(ctx.y) + y - off
 			if py < 0 || py >= ctx.h {
 				continue
 			}

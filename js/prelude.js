@@ -1220,7 +1220,9 @@ function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, 
 	}
 	else if (type === 'pagereveal') e = new (eventClass('PageRevealEvent'))(type, { bubbles, cancelable });
 	else e = new Event(type, init);
-	if (trusted && e instanceof MouseEvent) placeMouse(e, h.scroll());
+	// Page coordinates are of the document of the target, whose window may
+	// be a frame's, scrolled apart from this one.
+	if (trusted && e instanceof MouseEvent) placeMouse(e, init.view ? [init.view.scrollX, init.view.scrollY] : h.scroll());
 	const s = state.get(e);
 	s.id = id;
 	s.trusted = trusted;

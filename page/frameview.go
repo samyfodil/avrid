@@ -2,10 +2,12 @@ package page
 
 import (
 	"errors"
+	"math"
 
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/paint"
 )
 
 // The documents of a page's about:blank frames are in its own tree (see
@@ -81,14 +83,27 @@ func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
 	v.matches.Init(&v.matchArena)
 	v.rasters.Init(p.mem)
 	v.opt = p.FrameOptions(el, p.BaseURL())
+	// One that scrolls is laid out scrolled to where it is, its fixed
+	// boxes in place, and painted there.
 	v.opt.MaxHeight = v.opt.Height
-	v.opt.Scrolled = false
+	if v.opt.Scrolled {
+		v.opt.MaxHeight = defaultMaxHeight
+		v.scroll = p.frameDocs[doc].scroll
+	}
 	// What it loads is kept with what its page loads, which a frame of
 	// the page's origin shares.
 	v.opt.cache = p.opt.cache
 	var err error
 	v.in(func() {
-		err = v.renderView()
+		// Content that got shorter than it was scrolled moves it back,
+		// as in Chrome.
+		if err = v.renderView(); err == nil && v.scroll > v.maxScroll() {
+			v.scroll = v.maxScroll()
+			fd := p.frameDocs[doc]
+			fd.scroll, fd.scrolled = v.scroll, true
+			p.frameDocs[doc] = fd
+			err = v.renderView()
+		}
 		v.ungenerate()
 	})
 	if err != nil {
@@ -128,7 +143,31 @@ func (v *Page) paintView(img *layout.Image, pix []byte, ctx *frameCtx) {
 	if v.list == nil {
 		return
 	}
-	v.paintList(v.list, img, pix, ctx)
+	v.paintListAt(v.list, img, pix, ctx, v.scroll)
+	if v.vbar.on {
+		v.paintBar(pix, int(img.W), int(img.H))
+	}
+}
+
+// paintBar paints view v's viewport scroll bar over pix, the w×h image of
+// its frame, rows 4 bytes apart more than its width.
+func (v *Page) paintBar(pix []byte, w, h int) {
+	b := v.bar()
+	bw, x := int(b.Thick), int(b.X)
+	if x < 0 || x+bw > w {
+		return
+	}
+	b.X = 0
+	defer v.scratch.Reset()
+	defer v.barArena.Reset()
+	l := layout.Bars(v.mem, &v.barArena, &v.scratch, bw, []layout.Bar{b})
+	size := uint32(bw * h * 4)
+	fb := v.mem.Slice(v.barArena.Alloc(size, 64), size)
+	paint.Paint(l, v.fc, v.mem, fb, bw, h, &v.scratch, paint.Options{Workers: 1})
+	rb := 4*w + 4
+	for y := range h {
+		copy(pix[y*rb+4*x:][:4*bw], fb[y*4*bw:][:4*bw])
+	}
 }
 
 // viewed is n homed in the view of the about:blank frame whose document
@@ -183,11 +222,11 @@ func (p *Page) shownDoc(el dom.Ref) dom.Ref {
 // the page's: none outside the viewport.
 func (p *Page) ElementAtIn(doc Node, x, y float64) Node {
 	v := p.viewOfDoc(doc)
-	if v == nil || x < 0 || y < 0 || x >= float64(v.opt.Width) || y >= float64(v.opt.Height) {
+	if !v.inClient(x, y) {
 		return Node{}
 	}
 	var n Node
-	v.in(func() { n = v.ElementAt(x, y) })
+	v.in(func() { n = v.ElementAt(x, y+float64(v.scroll)) })
 	return p.node(n.ref())
 }
 
@@ -196,11 +235,21 @@ func (p *Page) ElementAtIn(doc Node, x, y float64) Node {
 // it for the page's.
 func (p *Page) CaretAtIn(doc Node, x, y float64) (n Node, offset int, ok bool) {
 	v := p.viewOfDoc(doc)
-	if v == nil || x < 0 || y < 0 || x >= float64(v.opt.Width) || y >= float64(v.opt.Height) {
+	if !v.inClient(x, y) {
 		return Node{}, 0, false
 	}
-	v.in(func() { n, offset, ok = v.CaretAt(x, y) })
+	v.in(func() { n, offset, ok = v.CaretAt(x, y+float64(v.scroll)) })
 	return p.node(n.ref()), offset, ok
+}
+
+// inClient reports whether view v's viewport, less its scroll bar, holds
+// client point (x, y).
+func (v *Page) inClient(x, y float64) bool {
+	if v == nil {
+		return false
+	}
+	w, h := v.ClientSize()
+	return x >= 0 && y >= 0 && x < float64(w) && y < float64(h)
 }
 
 func (p *Page) viewOfDoc(doc Node) *Page {
@@ -316,4 +365,52 @@ func (p *Page) homeAX(x *AXNode) {
 	for _, c := range x.Children {
 		p.homeAX(c)
 	}
+}
+
+// FrameDocScroll is how far the viewport of document doc, an about:blank
+// frame's, is scrolled down.
+func (p *Page) FrameDocScroll(doc Node) float64 {
+	if doc.p != p {
+		return 0
+	}
+	return float64(p.frameDocs[doc.ref()].scroll)
+}
+
+// ScrollFrameDocTo scrolls the viewport of document doc, an about:blank
+// frame's, to y within its content, as its window's scrollTo does, to the
+// nearest pixel, laying it out first.
+func (p *Page) ScrollFrameDocTo(doc Node, y float64) {
+	if doc.p != p {
+		return
+	}
+	s := 0
+	if v := p.viewFor(doc.ref()); v != nil {
+		s = min(max(int(math.Round(y)), 0), v.maxScroll())
+	}
+	p.setFrameDocScroll(doc.ref(), s)
+}
+
+// setFrameDocScroll scrolls the viewport of document doc to s, which its
+// view is laid out at again.
+func (p *Page) setFrameDocScroll(doc dom.Ref, s int) {
+	fd, ok := p.frameDocs[doc]
+	if !ok || fd.scroll == s {
+		return
+	}
+	fd.scroll, fd.scrolled = s, true
+	p.frameDocs[doc] = fd
+	p.viewsDue = true
+	p.changed()
+}
+
+// FrameDocScrolled reports whether the viewport of document doc scrolled
+// since the last call, for its scroll event.
+func (p *Page) FrameDocScrolled(doc Node) bool {
+	fd, ok := p.frameDocs[doc.ref()]
+	if doc.p != p || !ok || !fd.scrolled {
+		return false
+	}
+	fd.scrolled = false
+	p.frameDocs[doc.ref()] = fd
+	return true
 }

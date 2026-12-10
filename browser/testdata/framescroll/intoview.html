@@ -1,0 +1,24 @@
+<!doctype html><body style="margin:0"><div style="height:400px"></div><iframe id=f style="border:0;width:200px;height:100px;display:block"></iframe><div style="height:400px"></div>
+<script>
+var log = [];
+const d = f.contentDocument;
+d.open(); d.write('<body style="margin:0"><div id=a style="height:100px">a</div><div id=b style="height:100px">b</div><div id=c style="height:100px">c</div><div id=e style="height:30px">e</div>'); d.close();
+const w = f.contentWindow;
+function run(id, how) {
+	scrollTo(0, 0); w.scrollTo(0, 0);
+	const el = d.getElementById(id);
+	if (how === 'ifneeded') el.scrollIntoViewIfNeeded(); else if (how === 'ifneeded0') el.scrollIntoViewIfNeeded(false); else el.scrollIntoView(how);
+	log.push(id + ' ' + JSON.stringify(how) + ' frame ' + w.scrollY + ' page ' + scrollY);
+}
+run('c', undefined);
+run('b', {block: 'center'});
+run('b', {block: 'end'});
+run('b', {block: 'nearest'});
+run('e', {block: 'nearest'});
+run('c', 'ifneeded');
+run('c', 'ifneeded0');
+run('a', undefined);
+scrollTo(0, 380); w.scrollTo(0, 0);
+d.getElementById('b').scrollIntoView({block: 'nearest'});
+log.push('from 380 b nearest frame ' + w.scrollY + ' page ' + scrollY);
+</script>

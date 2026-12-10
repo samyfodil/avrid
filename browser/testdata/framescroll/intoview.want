@@ -1,0 +1,9 @@
+c undefined frame 200 page 400
+b {"block":"center"} frame 100 page 375
+b {"block":"end"} frame 100 page 350
+b {"block":"nearest"} frame 100 page 350
+e {"block":"nearest"} frame 230 page 350
+c "ifneeded" frame 200 page 375
+c "ifneeded0" frame 200 page 350
+a undefined frame 0 page 400
+from 380 b nearest frame 100 page 380

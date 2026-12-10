@@ -25,6 +25,9 @@ import (
 	"github.com/samyfodil/avrid/style"
 )
 
+// defaultMaxHeight is the canvas height cap of Options.MaxHeight 0.
+const defaultMaxHeight = 32768
+
 type Options struct {
 	Width     int // viewport width, px (default 800)
 	Height    int // viewport height, px, for vh units and media queries (default 600)
@@ -555,7 +558,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 		opt.Height = 600
 	}
 	if opt.MaxHeight <= 0 {
-		opt.MaxHeight = 32768
+		opt.MaxHeight = defaultMaxHeight
 	}
 	if opt.MaxMemory <= 0 {
 		opt.MaxMemory = 512 << 20
@@ -891,10 +894,10 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		if p.live || p.view {
 			res.DocSel = p.docSelection()
 		}
-		res.Scrolled, res.Bar = p.live && opt.Scrolled, p.vbar.on
+		res.Scrolled, res.Bar = (p.live || p.view) && opt.Scrolled, p.vbar.on
 		if res.Scrolled {
 			res.ScrollY = p.scroll
-			res.Layers = opt.frame == nil && p.unlayered == 0
+			res.Layers = opt.frame == nil && p.unlayered == 0 && !p.view
 			p.unlayered = max(p.unlayered-1, 0)
 			res.Flat = p.flat
 		}

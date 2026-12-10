@@ -171,6 +171,30 @@ func (p *Page) Wheel(dx, dy float64) {
 // PageStep is how far paging scrolls the viewport, as Chrome pages it.
 func (p *Page) PageStep() float64 { return float64(pageStep(p.opt.Height)) }
 
+// KeyScroll scrolls down by dy, as a key that scrolls does unless the
+// keys go to a text field or editable content, the viewport of the
+// about:blank frame whose window has focus, or if that does not move,
+// the page's; by a page of the one it scrolls, the way of dy, if page.
+func (p *Page) KeyScroll(dy float64, page bool) {
+	if t := p.keyTarget(); t.IsTextField() || !t.EditingHost().IsZero() {
+		return
+	}
+	p.restoring = nil
+	if v := p.viewFor(p.focusFrame); v != nil {
+		d := dy
+		if page {
+			d = math.Copysign(float64(pageStep(v.opt.Height)), dy)
+		}
+		if p.wheelFrameDoc(p.focusFrame, d) {
+			return
+		}
+	}
+	if page {
+		dy = math.Copysign(p.PageStep(), dy)
+	}
+	p.Wheel(0, dy)
+}
+
 // pageStep is how far paging scrolls a scrollport visible long.
 func pageStep(visible int) int {
 	return max(int(float64(visible)*pageFraction), 1)
@@ -573,20 +597,32 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 		c.WheelAt(fx, fy, dx, dy, m)
 		return true
 	}
-	n := p.ElementAt(x, y)
+	n := p.targetAt(x, y)
 	if !n.IsZero() {
 		e := &Event{Type: "wheel", Bubbles: true, Trusted: true, X: x, Y: y, Buttons: p.events.held, Mods: m, DeltaX: dx, DeltaY: dy}
 		e.Cancelable = p.blocking(n, "wheel")
 		if !n.Dispatch(e) {
 			return false
 		}
-		if !n.IsConnected() {
-			n = p.ElementAt(x, y)
+		if !p.connectedAnywhere(n.ref()) {
+			n = p.targetAt(x, y)
 		}
 	}
 	if !n.IsZero() {
 		d := p.doc
-		for a := n.ref(); a != 0 && d.IsElement(a); a = d.Parent(a) {
+		for a := n.ref(); a != 0; a = d.Parent(a) {
+			if !d.IsElement(a) {
+				// The document of an about:blank frame scrolls its
+				// viewport, then the boxes around its iframe.
+				fd, ok := p.frameDocs[a]
+				if !ok {
+					break
+				}
+				if p.wheelFrameDoc(a, dy) {
+					return true
+				}
+				a = fd.el
+			}
 			k := p.scrollerOf(a)
 			if k == nil {
 				continue
@@ -605,6 +641,22 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 	}
 	p.Wheel(dx, dy)
 	return false
+}
+
+// wheelFrameDoc scrolls the viewport of document doc, an about:blank
+// frame's, by dy, as the wheel does, reporting whether it moved.
+func (p *Page) wheelFrameDoc(doc dom.Ref, dy float64) bool {
+	v := p.viewFor(doc)
+	if v == nil || !v.userScrolls() {
+		return false
+	}
+	at := p.frameDocs[doc].scroll
+	s := min(max(int(math.Round(float64(at)+dy)), 0), v.maxScroll())
+	if s == at {
+		return false
+	}
+	p.setFrameDocScroll(doc, s)
+	return true
 }
 
 // userAxis reports whether the user can scroll an axis whose overflow is
@@ -1096,44 +1148,47 @@ const (
 )
 
 // ScrollIntoView scrolls each box around element n that scrolls its
-// overflow, from the innermost, then the viewport, to bring n's box into
-// what it shows as align says, as scrollIntoView and
-// scrollIntoViewIfNeeded do.
+// overflow, from the innermost, then the viewport of its document, to
+// bring n's box into what it shows as align says, as scrollIntoView and
+// scrollIntoViewIfNeeded do. In an about:blank frame it then does the
+// same in the page around the frame's iframe for n's box where the frame
+// shows it, as Chrome does.
 func (n Node) ScrollIntoView(align ScrollAlign) {
 	if n.Type() != ElementNode {
 		return
 	}
 	p := n.p
-	into := func(y, h, top, size float64) float64 {
-		switch align {
-		case ScrollEnd:
-			return y + h - (top + size)
-		case ScrollCenter:
-			return y + h/2 - (top + size/2)
-		case ScrollNearest:
-			switch {
-			case y >= top && y+h <= top+size:
-				return 0
-			case y < top || h > size:
-				return y - top
-			}
-			return y + h - (top + size)
-		case ScrollIfNeeded, ScrollCenterIfNeeded:
-			seen := min(y+h, top+size) - max(y, top)
-			switch {
-			case seen >= h || seen >= size:
-				return 0
-			case seen <= 0 && align == ScrollCenterIfNeeded:
-				return y + h/2 - (top + size/2)
-			case y+h > top+size && h < size:
-				return y + h - (top + size)
-			}
-		}
-		return y - top
+	doc := p.shadowTop(n.ref())
+	if !p.inFrame(doc) {
+		n.scrollIntoView(align, func() (y, h float64, ok bool) {
+			_, y, _, h, ok = n.Bounds()
+			return y, h, ok
+		})
+		return
 	}
-	// box is n's top and height in the viewport.
-	box := func() (y, h float64, ok bool) {
-		_, y, _, h, ok = n.Bounds()
+	_, y, _, h, ok := n.Bounds()
+	if !ok {
+		return
+	}
+	_, vh := n.DocumentViewport()
+	s := p.FrameDocScroll(p.node(doc))
+	if d := align.into(y-s, h, 0, float64(vh)); d != 0 {
+		p.ScrollFrameDocTo(p.node(doc), s+d)
+	}
+	el := p.node(p.frameDocs[doc].el)
+	el.scrollIntoView(align, func() (float64, float64, bool) {
+		_, oy, ok := p.FrameOrigin(el)
+		return oy + y - p.FrameDocScroll(p.node(doc)), h, ok
+	})
+}
+
+// scrollIntoView is ScrollIntoView for element n of the page's document,
+// for the box whose top and height box gives, in px of the page.
+func (n Node) scrollIntoView(align ScrollAlign, box func() (y, h float64, ok bool)) {
+	p := n.p
+	// in is the box's top and height in the viewport.
+	in := func() (y, h float64, ok bool) {
+		y, h, ok = box()
 		_, s := p.ScrollPosition()
 		return y - s, h, ok
 	}
@@ -1143,20 +1198,50 @@ func (n Node) ScrollIntoView(align ScrollAlign) {
 	}
 	for a := n.Parent(); !a.IsZero() && a.Type() == ElementNode && a != view; a = a.Parent() {
 		s, ok := a.ScrollBox()
-		y, h, in := box()
-		if !ok || !in {
+		y, h, ok2 := in()
+		if !ok || !ok2 {
 			continue
 		}
 		_, sy := p.ScrollPosition()
-		a.ScrollBoxTo(float64(s.Left), float64(s.Top)+into(y, h, float64(s.Y)-sy, float64(s.H)))
+		a.ScrollBoxTo(float64(s.Left), float64(s.Top)+align.into(y, h, float64(s.Y)-sy, float64(s.H)))
 	}
-	y, h, ok := box()
+	y, h, ok := in()
 	if !ok {
 		return
 	}
 	_, vh := p.Viewport()
-	if d := into(y, h, 0, float64(vh)); d != 0 {
+	if d := align.into(y, h, 0, float64(vh)); d != 0 {
 		x, s := p.ScrollPosition()
 		p.ScrollTo(x, s+d)
 	}
+}
+
+// into is how far to scroll a scrollport whose top is at top and that
+// shows size, to bring the box at y, h tall, into it as align says.
+func (align ScrollAlign) into(y, h, top, size float64) float64 {
+	switch align {
+	case ScrollEnd:
+		return y + h - (top + size)
+	case ScrollCenter:
+		return y + h/2 - (top + size/2)
+	case ScrollNearest:
+		switch {
+		case y >= top && y+h <= top+size:
+			return 0
+		case y < top || h > size:
+			return y - top
+		}
+		return y + h - (top + size)
+	case ScrollIfNeeded, ScrollCenterIfNeeded:
+		seen := min(y+h, top+size) - max(y, top)
+		switch {
+		case seen >= h || seen >= size:
+			return 0
+		case seen <= 0 && align == ScrollCenterIfNeeded:
+			return y + h/2 - (top + size/2)
+		case y+h > top+size && h < size:
+			return y + h - (top + size)
+		}
+	}
+	return y - top
 }

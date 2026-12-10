@@ -1,0 +1,16 @@
+<!doctype html><body style="margin:0"><iframe id=f style="border:0;width:200px;height:100px"></iframe>
+<script>
+var log = [];
+const d = f.contentDocument;
+d.open(); d.write('<body style="margin:0;font:16px sans-serif"><div id=a style="height:100px;background:rgb(0,200,0)">a</div><div id=b style="height:100px;background:linear-gradient(rgb(0,200,0),rgb(0,0,200))">b</div><div id=c style="height:100px;background:rgb(0,0,200)">c</div><div id=fx style="position:fixed;right:20px;bottom:5px;width:30px;height:20px;background:rgb(200,0,0)"></div>'); d.close();
+const w = f.contentWindow;
+w.addEventListener('scroll', () => log.push('scroll ' + w.scrollY));
+d.addEventListener('click', e => log.push('click ' + e.target.id + ' ' + e.clientX + ' ' + e.clientY + ' ' + e.pageY));
+function state(what) {
+	const r = d.getElementById('b').getBoundingClientRect();
+	log.push(what + ' ' + w.scrollY + ' ' + d.scrollingElement.scrollTop + ' ' + d.documentElement.scrollHeight + ' ' + d.documentElement.clientWidth + ' b.top ' + r.top + ' at ' + d.elementFromPoint(10, 10)?.id + ' ' + d.elementFromPoint(190, 10)?.id + ' fixed ' + d.elementFromPoint(160, 85)?.id);
+}
+state('start');
+w.scrollTo(0, 120);
+state('scrolled');
+</script>

@@ -448,7 +448,8 @@ func TestSrcdocPaintChrome(t *testing.T) {
 // TestBlankFramePaintChrome screenshots about:blank frames that scripts
 // fill, written, built through their DOM, in quirks mode, in design mode,
 // with a style sheet and an image they link to by the page's base URL,
-// and resized after: each painted over the page as Chrome 143 paints it.
+// and resized after: each painted over the page as Chrome 143 paints it
+// with scroll bars shown, the frame its content overflows with its own.
 func TestBlankFramePaintChrome(t *testing.T) {
 	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	if err != nil {
@@ -842,6 +843,99 @@ func TestBlankFrameCSSOMChrome(t *testing.T) {
 	if d := differ(rgba(g), rgba(w)); d != "" {
 		t.Error(d)
 	}
+}
+
+// TestBlankFrameScrollChrome scrolls the viewport of the document of an
+// about:blank frame, taller than the frame, with its window's scrollTo and
+// the wheel, to its end and past, and checks the screenshots, its scroll
+// position, scroll events, client rects, hit tests and a click against
+// Chrome 143's with scroll bars shown: the frame scrolls its document
+// under its fixed box and its scroll bar, and the page does not scroll.
+func TestBlankFrameScrollChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/framescroll/top.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/framescroll/framescroll.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 150}, map[string]string{"/top": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	shot := func(name string) {
+		t.Helper()
+		want, err := os.ReadFile("testdata/framescroll/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.Screenshot(ctx, ScreenshotOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := png.Decode(bytes.NewReader(got))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := png.Decode(bytes.NewReader(want))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := differ(rgba(g), rgba(w)); d != "" {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
+	eval := func(src string) {
+		t.Helper()
+		if _, err := p.Evaluate(ctx, src, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wheel := func(dy float64) {
+		t.Helper()
+		if err := p.Mouse().Wheel(ctx, 0, dy); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	shot("scrolled")
+	if err := p.Mouse().Click(ctx, 50, 30, MouseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Mouse().Move(ctx, 100, 50, MoveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	wheel(40)
+	eval("() => state('wheel')")
+	wheel(400)
+	eval("() => state('end')")
+	shot("end")
+	wheel(100)
+	eval("() => log.push('page ' + scrollY)")
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
+}
+
+// TestBlankFrameScrollIntoViewChrome scrolls elements of the document
+// of an about:blank frame into view with scrollIntoView and
+// scrollIntoViewIfNeeded, aligned each way, and checks where the frame and
+// the page are scrolled to against Chrome 143: the frame for the element,
+// then the page for the element where the frame shows it.
+func TestBlankFrameScrollIntoViewChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/framescroll/intoview.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/framescroll/intoview.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 150}, map[string]string{"/top": string(html)})
+	if _, err := p.Goto(context.Background(), srv.URL+"/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
 }
 
 // TestBlankFrameClickChrome clicks and double clicks in the text of an

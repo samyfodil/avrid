@@ -2130,6 +2130,11 @@ func (r *Runtime) render() error {
 	if r.page.Scrolled() {
 		r.page.Document().Dispatch(&page.Event{Type: "scroll", Bubbles: true, Trusted: true})
 	}
+	for _, b := range r.blanks {
+		if r.page.FrameDocScrolled(b.doc) {
+			b.doc.Dispatch(&page.Event{Type: "scroll", Bubbles: true, Trusted: true})
+		}
+	}
 	r.page.FireFrameEvents()
 	r.page.FireAnimationEvents()
 	r.page.FireContentVisibilityEvents()

@@ -42,6 +42,8 @@ func (f *fakeWindow) SetCursor(c string) error { f.cursor = c; return nil }
 func (f *fakeWindow) Size() (int, int)         { return f.w, f.h }
 
 var pages = map[string]string{
+	"http://test/fk": `<!doctype html><body style="margin:0"><iframe id=f style="border:0;width:200px;height:100px"></iframe><div style="height:600px"></div>
+<script>const d = f.contentDocument; d.open(); d.write('<body style="margin:0"><div style="height:300px"></div>'); d.close();</script>`,
 	"http://test/a": `<!doctype html><title>A</title><body style="margin:0"><a id=link href="b" style="display:block;height:30px">to b</a>`,
 	"http://test/b": `<!doctype html><title>B</title><p>b`,
 	"http://test/c": `<!doctype html><title>C</title><p>c`,
@@ -805,5 +807,35 @@ func TestDropFiles(t *testing.T) {
 	}
 	if want := "dragenter,dragover,dragover 1 note.txt text/plain dropped"; v.String() != want {
 		t.Errorf("title %q, want %q", v.String(), want)
+	}
+}
+
+// TestFrameKeyScroll presses the keys that scroll in an about:blank frame
+// the window's focus went to with a click, and checks how far they scroll
+// the frame and the page against Chrome 143: the frame, a page of it at a
+// time for paging, then the page once the frame can scroll no further.
+func TestFrameKeyScroll(t *testing.T) {
+	b, _ := newTest(t)
+	b.visit("http://test/fk")
+	step(b)
+	y := float64(b.barH()) + 30
+	step(b, window.Event{Kind: window.MouseDown, X: 50, Y: y}, window.Event{Kind: window.MouseUp, X: 50, Y: y})
+	for _, k := range []struct {
+		key   string
+		shift bool
+		want  string
+	}{
+		{"ArrowDown", false, "40 0"}, {"PageDown", false, "127 0"}, {"ArrowUp", false, "87 0"}, {"End", false, "200 0"},
+		{"ArrowDown", false, "200 40"}, {"Home", false, "0 40"}, {" ", false, "87 40"}, {" ", true, "0 40"},
+	} {
+		m := window.Mods{Shift: k.shift}
+		step(b, window.Event{Kind: window.KeyDown, Key: k.key, Mods: m}, window.Event{Kind: window.KeyUp, Key: k.key, Mods: m})
+		got, err := b.rt.Run("keys", "f.contentWindow.scrollY + ' ' + scrollY")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.String() != k.want {
+			t.Errorf("%q shift %v: frame and page scrolled to %s, want %s", k.key, k.shift, got.String(), k.want)
+		}
 	}
 }

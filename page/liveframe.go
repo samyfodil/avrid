@@ -144,20 +144,29 @@ func (p *Page) paintOver(img *layout.Image, pix []byte, ctx *frameCtx) bool {
 // paintList paints list, p's layout, into img, the image of the frame p
 // is shown in, over the page under it as ctx has it.
 func (p *Page) paintList(list *layout.List, img *layout.Image, pix []byte, ctx *frameCtx) {
+	p.paintListAt(list, img, pix, ctx, 0)
+}
+
+// paintListAt is paintList for list scrolled to row scroll: it paints the
+// bands of the rows the frame shows, from the one scroll is in.
+func (p *Page) paintListAt(list *layout.List, img *layout.Image, pix []byte, ctx *frameCtx, scroll int) {
 	w, h := int(img.W), int(img.H)
+	top := scroll / paint.BandRows * paint.BandRows
+	off := scroll - top
+	rows := h + off
 	scratch := &p.scratch
-	fb := p.mem.Slice(scratch.AllocUninit(uint32(4*w*h), 64), uint32(4*w*h))
-	frameCanvas(ctx, list, fb, w, h)
-	popt := paint.Options{Workers: p.opt.Workers, Tile: list.Tile, Over: true, LCD: ctx.lcd && !list.GrayText && !p.opt.GrayText, Shift: [2]int{int(ctx.x), int(ctx.y)}}
+	fb := p.mem.Slice(scratch.AllocUninit(uint32(4*w*rows), 64), uint32(4*w*rows))
+	frameCanvasAt(ctx, list, fb, w, rows, off)
+	popt := paint.Options{Workers: p.opt.Workers, Tile: list.Tile, Over: true, LCD: ctx.lcd && !list.GrayText && !p.opt.GrayText, Shift: [2]int{int(ctx.x), int(ctx.y) - off}, Top: top}
 	if list.Frames.Len() > 0 {
 		fp := &framePainter{doc: p.doc, list: list, mem: p.mem, opt: &p.opt, live: p.liveFrames, ctx: *ctx}
 		fp.tmp.Init(p.mem)
 		popt.Frame = fp.paint
 	}
-	paint.Paint(list, p.fc, p.mem, fb, w, h, scratch, popt)
+	paint.Paint(list, p.fc, p.mem, fb, w, top+rows, scratch, popt)
 	rb := 4 * w
 	for y := range h {
-		copy(pix[y*(rb+4):][:rb], fb[y*rb:][:rb])
+		copy(pix[y*(rb+4):][:rb], fb[(y+off)*rb:][:rb])
 	}
 	scratch.Reset()
 }

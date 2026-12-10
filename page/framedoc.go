@@ -13,6 +13,10 @@ type frameDoc struct {
 	window, el dom.Ref
 	standard   bool
 	sel        docSel
+	// scroll is how far its viewport is scrolled down, and scrolled set
+	// if it scrolled since its last scroll event.
+	scroll   int
+	scrolled bool
 }
 
 // NewFrameDocument makes the document of the window of iframe el that
