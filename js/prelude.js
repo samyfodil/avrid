@@ -6421,8 +6421,8 @@ function lineOf(n, o, b) {
 }
 
 // moveLine moves the nodes of the line that starts at node from to before
-// node ref in parent, dropping the <br> that ends it, and reports whether
-// it moved any.
+// node ref in parent, dropping the <br> that ends it, its first text
+// joining text it lands after, and reports whether it moved any.
 function moveLine(from, parent, ref) {
 	const nodes = [];
 	for (let c = from; c && !isBlock(c);) {
@@ -6435,6 +6435,11 @@ function moveLine(from, parent, ref) {
 		c = next;
 	}
 	for (const c of nodes) parent.insertBefore(c, ref);
+	const t = nodes[0], prev = t?.previousSibling;
+	if (t?.nodeType === 3 && prev?.nodeType === 3) {
+		prev.appendData(t.data);
+		t.remove();
+	}
 	return nodes.length > 0;
 }
 
@@ -6705,9 +6710,10 @@ function deleteBackward(host) {
 		while (prev && !shows(prev)) prev = prev.previousSibling;
 		if (isBlock(prev)) joinInto(b, prev);
 		else if (prev) {
-			const first = b.firstChild;
+			const first = b.firstChild, before = b.previousSibling, end = before?.nodeType === 3 ? before.data.length : 0;
 			const moved = moveLine(first, b.parentNode, b);
-			caretBefore(moved ? first : b);
+			if (moved && !first.isConnected) setCaret(before, end);
+			else caretBefore(moved ? first : b);
 			dropEmpty(b, host);
 		} else return false;
 	}
@@ -7903,63 +7909,327 @@ function endOf(n) {
 }
 
 // insertHTML puts the content of markup html in place of the selection in
-// host, its scripts not run, with the caret after the last of it that
-// shows: text alone into the text there, and blocks as lines, the first
-// and last joining the text they land next to.
+// host, its scripts not run, as insertFragment does.
 function insertHTML(host, html) {
 	if (!collapsed()) deleteSelected(host);
 	const t = document.createElement('template');
 	t.innerHTML = html;
-	const nodes = [...t.content.childNodes];
-	if (!nodes.length) return true;
-	const [n, o] = caret();
-	if (nodes.length === 1 && nodes[0].nodeType === 3) {
-		const s = nodes[0].data;
-		if (n.nodeType === 3) {
-			n.insertData(o, s);
-			setCaret(n, o + s.length);
-		} else {
-			insertAt(nodes[0], n, o);
-			setCaret(nodes[0], s.length);
-		}
-		return true;
-	}
-	if (!nodes.some(isBlock)) {
-		insertAt(t.content, n, o);
-		const last = nodes.findLast(x => x.isConnected && rendered(x));
-		if (last) setCaret(...endOf(last));
-		return true;
-	}
-	const lines = [];
-	let run = null;
-	for (const x of nodes) {
-		if (isBlock(x)) lines.push([...x.childNodes]), run = null;
-		else if (run) run.push(x);
-		else lines.push(run = [x]);
-	}
-	const f = document.createDocumentFragment();
-	lines.forEach((l, i) => {
-		if (i) f.append(document.createElement('br'));
-		f.append(...l);
-	});
-	const head = f.firstChild, tail = f.lastChild;
-	if (!head) return true;
-	insertAt(f, n, o);
-	let [cn, co] = endOf(tail);
-	const join = (a, b) => {
-		if (a?.nodeType !== 3 || b?.nodeType !== 3) return;
-		if (cn === b) cn = a, co += a.data.length;
-		a.appendData(b.data);
-		b.remove();
-	};
-	join(tail, tail.nextSibling);
-	join(head.previousSibling, head);
-	if (lines.length === 1) {
-		const line = lineOf(cn, co, blockOf(cn, host));
-		if (line.last && !line.br) line.last.after(document.createElement('br'));
-	}
-	setCaret(cn, co);
+	insertFragment(host, t.content);
 	return true;
+}
+
+// keptBlocks are the blocks whose lines stay as they are when they go in,
+// never joining the lines they land next to, as Chrome keeps lists,
+// tables, quotes and rules; a heading joins only a heading's.
+const keptBlocks = new Set('blockquote dd dl dt hr li ol table tbody td tfoot th thead tr ul'.split(' '));
+const isHeading = n => /^h[1-6]$/.test(n?.localName);
+// lineHolders are the blocks lines go into rather than split them, with
+// the host.
+const lineHolders = new Set('li td th dd dt'.split(' '));
+// lineHoldersOff has a list item split, for a list that goes into one.
+let lineHoldersOff = false;
+const keepsWhite = n => /^(pre|textarea|listing|plaintext|xmp)$/.test(n.localName);
+
+// cleanFragment drops from fragment f what Chrome does not insert of it:
+// comments, style sheets and what belongs in a head, spans that carry
+// nothing, and white space that does not show at the ends of blocks and
+// between them.
+function cleanFragment(f) {
+	const walk = n => {
+		for (let c = n.firstChild; c;) {
+			const next = c.nextSibling;
+			if (c.nodeType === 8 || c.nodeType === 7) c.remove();
+			else if (c.nodeType === 1) {
+				if (/^(style|meta|title|link|base)$/.test(c.localName)) c.remove();
+				else if (c.localName !== 'template') {
+					walk(c);
+					if (c.localName === 'span' && !c.attributes.length) c.replaceWith(...c.childNodes);
+				}
+			}
+			c = next;
+		}
+	};
+	walk(f);
+	const ws = /^[ \t\n\r\f]*$/;
+	const trim = n => {
+		const blocks = [...n.childNodes].some(isBlock);
+		for (let c = n.firstChild; c;) {
+			const next = c.nextSibling;
+			if (c.nodeType === 3 && ws.test(c.data) && (blocks || n.nodeType === 1)) {
+				const p = c.previousSibling;
+				if (!p || isBlock(p) || !next || isBlock(next)) c.remove();
+			}
+			c = next;
+		}
+		if (n.nodeType === 1 && !keepsWhite(n)) {
+			for (let c = n.firstChild; c; c = c.nextSibling) {
+				if (c.nodeType === 3 && (!c.previousSibling || isBlock(c.previousSibling))) c.data = c.data.replace(/^[ \t\n\r\f]+/, '');
+				if (c.nodeType === 3 && (!c.nextSibling || isBlock(c.nextSibling))) c.data = c.data.replace(/[ \t\n\r\f]+$/, '');
+			}
+			for (let c = n.firstChild; c;) {
+				const next = c.nextSibling;
+				if (c.nodeType === 3 && !c.data) c.remove();
+				c = next;
+			}
+		}
+		for (const c of n.childNodes) if (isBlock(c) && !keepsWhite(c)) trim(c);
+	};
+	trim(f);
+}
+
+// hasLines reports whether fragment f holds a block or, unless blocks is
+// set, a line break.
+function hasLines(f, blocks) {
+	for (let n = f.firstChild; n; n = nextNode(n, f, isAtom(n))) if (isBlock(n) || !blocks && isBr(n)) return true;
+	return false;
+}
+
+// insertionPoint is boundary point (n, o) in block b moved out of the
+// inline elements around it that style it, splitting them, and out of a
+// link at its ends but for text alone, or always for blocks.
+function insertionPoint(n, o, b, single, blocks) {
+	while (n !== b) {
+		if (n.nodeType === 3) {
+			const p = n.parentNode;
+			if (p === b) return [n, o];
+			if (p.localName === 'a' && !blocks && (single || o > 0 && o < n.data.length)) return [n, o];
+			if (o === 0) o = indexOf(n);
+			else if (o === n.data.length) o = indexOf(n) + 1;
+			else {
+				n.splitText(o);
+				o = indexOf(n) + 1;
+			}
+			n = p;
+			continue;
+		}
+		const atStart = !showsBetween(n, 0, n, o), atEnd = !showsBetween(n, o, n, n.childNodes.length);
+		if (n.localName === 'a' && !blocks && (single || !atStart && !atEnd)) return [n, o];
+		const p = n.parentNode, i = indexOf(n);
+		if (atStart) o = i;
+		else if (atEnd) o = i + 1;
+		else {
+			const c = n.cloneNode(false);
+			while (n.childNodes[o]) c.append(n.childNodes[o]);
+			n.after(c);
+			o = i + 1;
+		}
+		n = p;
+	}
+	return [n, o];
+}
+
+// lineDown is the first line down in node x, or with last its last: the
+// run of inline nodes it starts or ends with, down in its first or last
+// blocks, which chain lists, with the <br> that ends it; or null for none.
+function lineDown(x, last) {
+	const chain = [];
+	while (isBlock(x) && !isAtom(x)) {
+		chain.push(x);
+		let c = last ? x.lastChild : x.firstChild;
+		if (last && isBr(c) && c.previousSibling && !isBlock(c.previousSibling) && !isBr(c.previousSibling)) c = c.previousSibling;
+		if (!c) return null;
+		x = c;
+	}
+	if (isBlock(x) || isBr(x)) return null;
+	const inLine = c => c && !isBlock(c) && !isBr(c);
+	let first = x, end = x;
+	if (last) while (inLine(first.previousSibling)) first = first.previousSibling;
+	else while (inLine(end.nextSibling)) end = end.nextSibling;
+	return { first, last: end, br: isBr(end.nextSibling) ? end.nextSibling : null, chain };
+}
+
+// takeLine takes the nodes of line l out of the tree, with the <br> that
+// ends it, but for one that ends what went into c or with keep, and the
+// blocks that leaves empty, reporting them, and the nodes that were around
+// them in c if it was c they left.
+function takeLine(l, c, keep) {
+	const nodes = [];
+	for (let x = l.first; ; x = x.nextSibling) {
+		nodes.push(x);
+		if (x === l.last) break;
+	}
+	let p = l.first.parentNode, prev = l.first.previousSibling, next = l.last.nextSibling;
+	if (l.br && !keep && (l.br.parentNode !== c || l.br.nextSibling)) {
+		if (next === l.br) next = l.br.nextSibling;
+		l.br.remove();
+	}
+	for (const x of nodes) x.remove();
+	while (p !== c && !p.firstChild) {
+		const up = p.parentNode;
+		prev = p.previousSibling, next = p.nextSibling;
+		p.remove();
+		p = up;
+	}
+	return { nodes, prev, next, at: p === c };
+}
+
+// insertFragment puts the nodes of fragment f in place of the caret in
+// host, as Chrome's ReplaceSelectionCommand does, with the caret after
+// the last of them that shows. Text alone goes into the text there, and
+// anything else out of the inline elements around the caret that style
+// it, which it splits. Lines or blocks split the block the caret is in,
+// but for a list item, a cell or host; then the first line of what went
+// in joins the line before the caret, and its last the line after, if
+// the caret was not at the start or end of its own, the blocks they were
+// in left out, but for lists, tables, quotes and rules, and headings
+// that do not land in one; where a block taken out leaves two lines one,
+// a <br> keeps them two.
+function insertFragment(host, f) {
+	if (!f.firstChild) return;
+	const single = f.childNodes.length === 1 && f.firstChild.nodeType === 3;
+	if (!single) cleanFragment(f);
+	if (!f.firstChild) return;
+	let [n, o] = caret();
+	let b = blockOf(n, host);
+	if (b.localName === 'li' && f.childNodes.length === 1 && /^(ul|ol)$/.test(f.firstChild.localName)) {
+		const list = f.firstChild;
+		list.replaceWith(...list.childNodes);
+		lineHoldersOff = true;
+	}
+	const ins = [...f.childNodes];
+	const lone = ins.length === 1 && ins[0].nodeType === 3;
+	const line = lineOf(n, o, b);
+	const ls = line.first ? [b, indexOf(line.first)] : [n, o], le = line.last ? [b, indexOf(line.last) + 1] : [n, o];
+	const atLineStart = !showsBetween(ls[0], ls[1], n, o), atLineEnd = !showsBetween(n, o, le[0], le[1]);
+	if (atLineStart && atLineEnd && line.br && isPlaceholder(line.br)) {
+		if (n === b && o > indexOf(line.br)) o--;
+		line.br.remove();
+	}
+	const lines = !single && hasLines(f);
+	[n, o] = insertionPoint(n, o, b, single, lines && hasLines(f, true));
+	if (lone && n.nodeType === 3) {
+		const s = ins[0].data;
+		n.insertData(o, s);
+		let e = o + s.length;
+		const next = n.nextSibling;
+		if (e === n.data.length && !keepsSpaces(n.parentNode) && (!next || isBlock(next) || isBr(next))) e = Math.min(e, caretMax(n));
+		setCaret(n, e);
+		return;
+	}
+	if (n.nodeType === 3) {
+		if (o === 0) o = indexOf(n);
+		else if (o === n.data.length) o = indexOf(n) + 1;
+		else {
+			n.splitText(o);
+			o = indexOf(n) + 1;
+		}
+		n = n.parentNode;
+	}
+	const split = lines && b !== host && (!lineHolders.has(b.localName) || lineHoldersOff) && n === b && showsBetween(b, 0, b, b.childNodes.length);
+	lineHoldersOff = false;
+	let c = n, ref = n.childNodes[o] ?? null, prevBlock = null, nextBlock = null;
+	if (split) {
+		const before = showsBetween(b, 0, b, o), after = showsBetween(b, o, b, b.childNodes.length);
+		c = b.parentNode;
+		if (!before) ref = nextBlock = b;
+		else if (!after) ref = b.nextSibling, prevBlock = b;
+		else {
+			const nb = b.cloneNode(false);
+			while (b.childNodes[o]) nb.append(b.childNodes[o]);
+			b.after(nb);
+			ref = nextBlock = nb, prevBlock = b;
+			// The split ends the line now, not the <br> it was at.
+			if (isBr(nb.firstChild)) nb.firstChild.remove();
+			else if (isBr(b.lastChild) && !isPlaceholder(b.lastChild)) b.lastChild.remove();
+		}
+	}
+	c.insertBefore(f, ref);
+	const lastShown = ins.findLast(x => x.isConnected && rendered(x)) ?? ins.at(-1);
+	// The end of what went in: a place in text, (en, eo), or else the end
+	// of node endAt, found once all is in place.
+	let en = null, eo = 0, endAt = null;
+	const endAfter = z => {
+		const [p, q] = endOf(z);
+		if (p.nodeType === 3) en = p, eo = q, endAt = null;
+		else endAt = z;
+	};
+	endAfter(lastShown);
+	// join joins text node z to text node a before it, reporting what is
+	// left of them.
+	const join = (a, z) => {
+		if (a?.nodeType !== 3 || z?.nodeType !== 3) return z;
+		const off = a.data.length;
+		a.appendData(z.data);
+		z.remove();
+		if (!endAt && en === z) en = a, eo += off;
+		return a;
+	};
+	const mergeable = l => l.chain.every(x => !keptBlocks.has(x.localName) && (!isHeading(x) || isHeading(b)));
+	const leadsText = x => {
+		while (x.nodeType === 1 && !isAtom(x) && x.firstChild) x = x.firstChild;
+		return x.nodeType === 3;
+	};
+	const inline = x => x && !isBlock(x) && !isBr(x) && shows(x);
+	const fl = lineDown(ins[0], false), ll = isBr(ins.at(-1)) ? null : lineDown(ins.at(-1), true);
+	const oneLine = fl && ll && fl.first === ll.first && fl.last === ll.last;
+	let first = ins[0], moved = null;
+	if (!atLineStart && fl && (fl.chain.length || split) && mergeable(fl) && leadsText(fl.first)) {
+		const endGone = fl.br === lastShown && (fl.br.parentNode !== c || fl.br.nextSibling);
+		const t = takeLine(fl, c);
+		moved = t.nodes;
+		if (split) {
+			const into = lastBlock(prevBlock);
+			if (into.lastChild && isPlaceholder(into.lastChild)) into.lastChild.remove();
+			const prev = into.lastChild;
+			into.append(...moved);
+			moved[0] = first = join(prev, moved[0]);
+		} else {
+			const at = t.at ? t.next : ins[0];
+			for (const x of moved) c.insertBefore(x, at);
+			moved[0] = first = join(moved[0].previousSibling, moved[0]);
+			if (inline(moved.at(-1).nextSibling)) insertAt(document.createElement('br'), ...endOf(moved.at(-1)));
+		}
+		if (oneLine || endGone) endAfter(moved.at(-1));
+	}
+	if (!atLineEnd && ll && mergeable(ll)) {
+		if (oneLine && moved) {
+			const z = moved.at(-1);
+			let next = null, keep = false;
+			if (split) next = nextBlock && lineDown(nextBlock, false);
+			else {
+				const junction = isBr(z.nextSibling) ? z.nextSibling : null;
+				const x = junction ? junction.nextSibling : z.nextSibling;
+				if (inline(x)) next = lineDown(x, false);
+				if (next?.br && junction) junction.remove(), keep = true;
+			}
+			if (next) {
+				const t = takeLine(next, c, keep);
+				z.after(...t.nodes);
+				join(z, t.nodes[0]);
+			}
+		} else if (ll.chain.length || split) {
+			const dest = split ? nextBlock && lineDown(nextBlock, false)?.first : ref;
+			const t = takeLine(ll, c);
+			if (t.at && inline(t.prev) && inline(t.next)) insertAt(document.createElement('br'), ...endOf(t.prev));
+			if (dest?.isConnected) dest.before(...t.nodes);
+			else if (nextBlock?.isConnected) firstBlock(nextBlock).prepend(...t.nodes);
+			else c.append(...t.nodes);
+			const z = t.nodes.at(-1);
+			endAfter(z);
+			if (t.nodes.length === 1) join(z, z.nextSibling);
+		}
+	}
+	if (first?.isConnected) join(first.previousSibling, first);
+	if (!lines && b !== host) {
+		// Inline content that goes into a block's line is that line's
+		// anew, as Chrome moves it there: its scripts are gone and its
+		// texts join.
+		for (const x of ins) {
+			if (x.localName === 'script') x.remove();
+			else if (x.nodeType === 1) for (const s of x.querySelectorAll('script')) s.remove();
+		}
+		let z = null;
+		for (const x of ins) if (x.isConnected) z = join(x.previousSibling, x);
+		if (z) join(z, z.nextSibling);
+	}
+	if (!split && line.br?.isConnected && isBlock(line.br.previousSibling)) line.br.remove();
+	if (endAt) [en, eo] = endAt.isConnected ? endOf(endAt) : caret();
+	if (endAt === lastShown && isBr(lastShown) && lastShown.isConnected) {
+		const br = lastShown, after = br.nextSibling;
+		if (after && shows(after)) [en, eo] = isBlock(after) ? firstPos(firstBlock(after)) : downPos(br.parentNode, indexOf(br) + 1);
+		else [en, eo] = br.previousSibling?.nodeType === 3 ? [br.previousSibling, br.previousSibling.data.length] : [br.parentNode, indexOf(br)];
+	}
+	setCaret(en, eo);
 }
 
 // insertAtom puts element el in place of the selection in host, with the

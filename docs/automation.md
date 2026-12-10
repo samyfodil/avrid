@@ -238,8 +238,12 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   `foreColor`, `fontName` and `fontSize` make `<font>` attributes (`fontSize` takes 1 to 7, or
   a number added to or taken from 3), `backColor` and `hiliteColor` a `background-color`.
   At a caret a style is what the next text typed takes, until the caret moves. `createLink`,
-  `unlink` and `removeFormat` add and take away links and styles; `insertHTML`, `insertImage`
-  and `insertHorizontalRule` put content at the caret, `insertHTML`'s blocks as lines;
+  `unlink` and `removeFormat` add and take away links and styles; `insertImage` and
+  `insertHorizontalRule` put content at the caret, and `insertHTML` puts markup in place of
+  the selection as Chrome's paste does: out of the inline styles around the caret, splitting
+  them, its first line joining the line the caret is on and its last the rest of that line,
+  where lists, tables, quotes and rules stay whole, its comments, style sheets and scripts
+  left out;
   `formatBlock`, `insertOrderedList`, `insertUnorderedList`, `indent`, `outdent` and the
   `justify` commands work on the paragraphs the selection is in, as blocks of one line and
   lines of the rest; `transpose`, `unselect`, `useCSS` and `defaultParagraphSeparator` do as
@@ -256,6 +260,9 @@ Differences from Chrome:
 - Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
   or an inline block, and the caret never lands next to one.
 - There is no paste or clipboard: `execCommand` returns false for `cut`, `copy` and `paste`.
+- `insertHTML` takes `<center>` for an inline element, drops white space between blocks and
+  comments, which Chrome keeps, and differs from Chrome with empty blocks and around a line
+  break in a styled element.
   Control+B, Control+I and Control+U, and the keys that undo and redo, are Linux's and Windows'
   keys, which macOS's Command+B and the rest are not.
 - Typing in a text field goes on in its step when the caret moves away and back between keys,
