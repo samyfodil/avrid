@@ -364,11 +364,17 @@ type Runtime struct {
 	// invalid.
 	pattern wjs.Value
 
-	now     time.Duration
-	timers  timerQueue
-	firing  int
-	level   int // the nesting level of the timer firing
-	wantRAF bool
+	now time.Duration
+	// lead is how far the clock is ahead of the document's timeline,
+	// which animations run on and the program's clock does not move:
+	// it runs on while the clock is paused and stands while a program
+	// moves the clock, as in Chrome under Playwright's clock; tl is the
+	// timeline's time as last read, which never goes back.
+	lead, tl time.Duration
+	timers   timerQueue
+	firing   int
+	level    int // the nesting level of the timer firing
+	wantRAF  bool
 	// catching is set while Advance fires the timers due on its way,
 	// which run at the time they were due rather than at the clock's.
 	catching bool
@@ -1718,6 +1724,7 @@ func (r *Runtime) Advance(d time.Duration) {
 		end = r.now
 		r.tasksPass(d)
 	}
+	r.drift(end, d)
 	if r.opt.Clock && !r.clock.frozen {
 		// The time scripts read is end's now, as d has gone by, or as the
 		// clock says has since it was last stamped if more has.
@@ -1867,6 +1874,7 @@ func (r *Runtime) Pass(d time.Duration) {
 		end = r.now
 		r.tasksPass(d)
 	}
+	r.drift(end, d)
 	if r.opt.Clock && !r.stamp.IsZero() && !r.clock.frozen {
 		end = max(end, r.base+time.Since(r.stamp))
 	}
@@ -2095,7 +2103,7 @@ func (r *Runtime) render() error {
 	r.page.FireContentVisibilityEvents()
 	if r.wantAnim {
 		r.wantAnim = false
-		r.call(r.animations, r.val(float64(r.now)/float64(time.Millisecond)))
+		r.call(r.animations, r.val(float64(r.timeline())/float64(time.Millisecond)))
 	}
 	if r.wantRAF && !r.clock.held {
 		r.wantRAF = false
@@ -2106,7 +2114,7 @@ func (r *Runtime) render() error {
 	if gone := r.page.Disconnected(); len(gone) > 0 {
 		r.handles(r.loosen, gone)
 	}
-	r.page.SetTime(r.now)
+	r.page.SetTime(r.timeline())
 	if err := r.renderFrames(); err != nil {
 		return err
 	}
@@ -2137,6 +2145,24 @@ func (r *Runtime) ms() float64 {
 	}
 	r.read = max(r.read, t)
 	return r.read
+}
+
+// drift moves the clock ahead of the timeline as the clock goes from its
+// time to end, d having gone by: by all of it if a program moves it, by
+// less d if it is paused.
+func (r *Runtime) drift(end, d time.Duration) {
+	switch {
+	case r.clock.driving:
+		r.lead += end - r.now
+	case r.clock.frozen:
+		r.lead -= max(d, 0)
+	}
+}
+
+// timeline is the document timeline's time.
+func (r *Runtime) timeline() time.Duration {
+	r.tl = max(r.tl, r.now-r.lead)
+	return r.tl
 }
 
 // stampClock notes the time scripts read from the clock now, from which

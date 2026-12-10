@@ -436,7 +436,7 @@ func (r *Runtime) webHost() wjs.Value {
 		return wjs.Value{}, nil
 	})
 	set("timelineTime", func(wjs.FunctionCall) (wjs.Value, error) {
-		return r.val(float64(r.now) / float64(time.Millisecond)), nil
+		return r.val(float64(r.timeline()) / float64(time.Millisecond)), nil
 	})
 	set("media", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return r.val(p.MatchMedia(c.Argument(0).String())), nil

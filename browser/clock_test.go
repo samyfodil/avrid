@@ -131,6 +131,84 @@ func TestClockChrome(t *testing.T) {
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), out)
 }
 
+// TestClockAnimationsChrome checks that CSS animations and transitions,
+// and those of scripts, run on the system's time, the clock paused or
+// not, and stand while a program moves the clock, as the document's
+// timeline does, as under Playwright 1.58's clock in Chrome 143
+// (zz_loc/clockanim/anim.mjs, testdata/clock/anim.want).
+func TestClockAnimationsChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/clock/anim.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/clock/anim.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write(html)
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	at := func(s int) time.Time { return time.Date(2024, 1, 1, 0, 0, s, 0, time.UTC) }
+	if err := c.Clock().Install(ctx, ClockOptions{Time: at(0)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Clock().PauseAt(ctx, at(10)); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	eval := func(src string, arg any) string {
+		t.Helper()
+		v, err := p.Evaluate(ctx, src, arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	step := func(name string, lo, hi int, perf [2]int) {
+		t.Helper()
+		out = append(out, name+" "+eval("([lo, hi, perf]) => window.step(lo, hi, perf)", []any{lo, hi, perf}))
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	out = append(out, "paused "+eval("() => window.first()", nil))
+	eval("() => window.start()", nil)
+	time.Sleep(time.Second)
+	step("waited 1s", 700, 2500, [2]int{0, 0})
+	must(c.Clock().RunFor(ctx, 2*time.Second))
+	step("runFor 2s", 0, 300, [2]int{2000, 2000})
+	time.Sleep(time.Second)
+	step("waited 1s more", 700, 2500, [2]int{0, 0})
+	must(c.Clock().FastForward(ctx, 5*time.Second))
+	step("fastForward 5s", 0, 300, [2]int{5000, 5000})
+	must(c.Clock().Resume(ctx))
+	time.Sleep(500 * time.Millisecond)
+	step("resumed 0.5s", 300, 2000, [2]int{300, 2000})
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), out)
+}
+
 // TestClockFrames checks that a page's frames, one with a document of its
 // own, one about:blank and one made while the clock is paused, read the
 // page's clock and wait for it.

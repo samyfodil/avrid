@@ -1,0 +1,6 @@
+paused {"timelineSmall":true,"cssSmall":true,"eventTime":true}
+waited 1s {"timeline":true,"perf":true,"css":true,"events":["animationend s","animationstart d","animationstart s","finished","transitionend t","transitionrun t","transitionstart t"]}
+runFor 2s {"timeline":true,"perf":true,"css":true,"events":[]}
+waited 1s more {"timeline":true,"perf":true,"css":true,"events":[]}
+fastForward 5s {"timeline":true,"perf":true,"css":true,"events":[]}
+resumed 0.5s {"timeline":true,"perf":true,"css":true,"events":[]}

@@ -1,0 +1,35 @@
+<!doctype html>
+<style>
+@keyframes m { from { margin-left: 0 } to { margin-left: 1000px } }
+div { width: 10px; height: 10px; background: red }
+#d { animation: m 10s linear }
+#s.on { animation: m 300ms linear }
+#t { transition: margin-left 300ms linear }
+#t.on { margin-left: 100px }
+</style>
+<div id=d></div><div id=s></div><div id=t></div>
+<script>
+let events = [], last;
+for (const type of ['animationstart', 'animationend', 'transitionrun', 'transitionstart', 'transitionend'])
+  document.addEventListener(type, e => events.push(type + ' ' + e.target.id));
+const read = () => ({ timeline: document.timeline.currentTime, perf: performance.now() });
+const within = (v, [lo, hi]) => v >= lo && v <= hi;
+const margin = () => parseFloat(getComputedStyle(d).marginLeft);
+window.first = () => {
+  last = read();
+  const e = new Event('x');
+  return { timelineSmall: last.timeline < 500, cssSmall: margin() < 50, eventTime: e.timeStamp === performance.now() };
+};
+window.start = () => {
+  s.className = t.className = 'on';
+  window.wa = s.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+  wa.finished.then(() => events.push('finished'));
+};
+window.step = (lo, hi, perf) => {
+  const now = read();
+  const r = { timeline: within(now.timeline - last.timeline, [lo, hi]), perf: within(Math.round(now.perf - last.perf), perf),
+    css: Math.abs(margin() * 10 - now.timeline) < 200, events: events.splice(0).sort() };
+  last = now;
+  return r;
+};
+</script>

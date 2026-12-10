@@ -50,6 +50,9 @@ of its own.
 
 ### Platform APIs
 
+CSS animations and transitions have no `CSSAnimation` and `CSSTransition` objects:
+`getAnimations` gives only the animations of scripts.
+
 Not implemented yet: form-associated custom elements (`ElementInternals`), `CloseWatcher`,
 `URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
 the animated values), `WebSocketStream`, service workers, shared workers, Media Source Extensions

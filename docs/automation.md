@@ -254,13 +254,20 @@ as timers keep firing. A call before `Install` installs it at the system's time,
 cannot go back. A document a page loads, a new page and a frame, `about:blank` too, start from the
 context's clock, as Playwright's clock replays its calls in each. `performance.now` and event
 times follow it, standing still while it is paused. Workers keep the system's time, as under
-Playwright, and so do CSS animations under Playwright, where avrid's stand still with the clock.
+Playwright, and so does the document's timeline, which CSS animations and transitions and the
+animations of scripts run on: they play on while the clock is paused and stand while a program
+moves it, as in Chrome under Playwright.
 
 The `Date` scripts see is a function of avrid's, as Playwright's is a function of its own, but
 named `Date`, and `new` with a subclass makes an instance of the subclass, which Playwright's does
 not. `Intl.DateTimeFormat`'s `format` and `formatToParts` format the clock's time when given none.
-`TestClockChrome` checks each call against Playwright 1.58's clock in Chrome 143, in process and in
-a child process, and `TestClockFrames` the frames.
+Playwright's clock puts an object of its own in place of `performance`, whose `now` counts from the
+clock's install, whose `timeOrigin` is the clock's time then, whose entries are empty and whose
+`mark` and `measure` do nothing, and has an event's `timeStamp` read the time when it is first read;
+avrid keeps the page's `performance`, its `now` and entries counting from the document's start,
+and stamps an event when it is made. `TestClockChrome` checks each call against Playwright 1.58's
+clock in Chrome 143, in process and in a child process, `TestClockFrames` the frames and
+`TestClockAnimationsChrome` the animations.
 
 ## Network
 
