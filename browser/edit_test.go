@@ -288,7 +288,9 @@ func TestEditCommandsChrome(t *testing.T) {
 	p, done := editPage(t, `<!doctype html><div id=e contenteditable>abc</div><input id=i value=xy>`)
 	defer done()
 	names := strings.Fields("backColor bold contentReadOnly copy createLink cut decreaseFontSize defaultParagraphSeparator delete fontName fontSize foreColor formatBlock forwardDelete hiliteColor increaseFontSize indent insertBrOnReturn insertHorizontalRule insertHTML insertImage insertLineBreak insertOrderedList insertParagraph insertText insertUnorderedList italic justifyCenter justifyFull justifyLeft justifyNone justifyRight outdent paste pasteAndMatchStyle print redo removeFormat selectAll strikethrough styleWithCSS subscript superscript transpose underline undo unlink unselect useCSS enableObjectResizing enableInlineTableEditing enableAbsolutePositionEditor alignCenter moveForward deleteBackward selectWord findString nope INSERTTEXT")
+	none := evalString(t, p, "n => JSON.stringify(n.filter(c => document.queryCommandEnabled(c)))", names)
 	got := map[string]string{
+		"enabled none": none,
 		"supported":    evalString(t, p, "n => JSON.stringify(n.filter(c => document.queryCommandSupported(c)))", names),
 		"editable":     evalString(t, p, "n => { const e = document.getElementById('e'); e.focus(); getSelection().collapse(e.firstChild, 1); return JSON.stringify(n.filter(c => document.queryCommandEnabled(c))); }", names),
 		"field":        evalString(t, p, "n => { document.getElementById('i').focus(); return JSON.stringify(n.filter(c => document.queryCommandEnabled(c))); }", names),
@@ -297,8 +299,6 @@ func TestEditCommandsChrome(t *testing.T) {
 		"exec noarg":   evalString(t, p, "() => { try { return document.execCommand(); } catch (e) { return e.message; } }", nil),
 		"state":        evalString(t, p, "() => [document.queryCommandState('bold'), document.queryCommandValue('bold'), document.queryCommandIndeterm('bold'), document.queryCommandValue('nope')].join('|')", nil),
 	}
-	evalString(t, p, "() => { document.activeElement.blur(); getSelection().removeAllRanges(); }", nil)
-	got["enabled none"] = evalString(t, p, "n => JSON.stringify(n.filter(c => document.queryCommandEnabled(c)))", names)
 	want := map[string]string{
 		"supported":    `["backColor","bold","copy","createLink","cut","defaultParagraphSeparator","delete","fontName","fontSize","foreColor","formatBlock","forwardDelete","hiliteColor","indent","insertHorizontalRule","insertHTML","insertImage","insertLineBreak","insertOrderedList","insertParagraph","insertText","insertUnorderedList","italic","justifyCenter","justifyFull","justifyLeft","justifyNone","justifyRight","outdent","pasteAndMatchStyle","print","redo","removeFormat","selectAll","strikethrough","styleWithCSS","subscript","superscript","transpose","underline","undo","unlink","unselect","useCSS","findString","INSERTTEXT"]`,
 		"exec field":   "insertText Q true|deleteContentBackward null true|deleteContentForward null true|true|true|true|true|true|false|x",

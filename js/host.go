@@ -423,6 +423,14 @@ func (r *Runtime) host() wjs.Value {
 	// paintSelection tells the page the document's selection to paint:
 	// its range's boundary points; collapsed, the caret's text or <br>,
 	// offset and affinity; and the last that shows of what it has.
+	// The history of edits, the steps of editing hosts' kept here by id.
+	set("undoPush", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.PushUndo(node(c, 0), int(num(c, 1)))
+		return undef, nil
+	})
+	set("undoTop", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.UndoTop()), nil })
+	set("undo", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.History(c.Argument(0).ToBoolean())), nil })
+	set("canUndo", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.CanUndo(c.Argument(0).ToBoolean())), nil })
 	// cssColor is CSS color s as 0xAARRGGBB, black for currentcolor, or
 	// -1 if it is none.
 	set("cssColor", func(c wjs.FunctionCall) (wjs.Value, error) {

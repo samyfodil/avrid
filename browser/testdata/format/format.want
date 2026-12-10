@@ -26,23 +26,23 @@ link: true -> "a"<a href="http://x.test/">"bc"</a>" def" | 1/0:0 1/0:2 | insertL
 link caret: true -> "a"<a href="http://x.test/">"http://x.test/"</a>"bc" | 1/0:0 1/0:14 | insertLink "http://x.test/"
 link empty: false -> "abc" | 0:1 0:3 | 
 unlink: false -> "a"<a href="http://x.test/">"bc"</a>"d" | 1/0:1 1/0:1 | 
-unlink sel: true -> "a"<a href="http://x.test/">"b"</a>"cd"<a href="http://x.test/">"e"</a>"f" | 2:0 2:2 | 
-html: true -> "a"<i>"X"</i>"Y""c" | 2:1 2:1 | 
-html caret: true -> "a"<b>"X"</b>"bc" | 1/0:1 1/0:1 | 
-html block: true -> "aXbc"<br> | 0:2 0:2 | 
-image: true -> "a"<img src="http://x.test/i.png">"c" | :2 :2 | 
-hr: true -> "a"<hr>"bc" | :2 :2 | 
+unlink sel: true -> "a"<a href="http://x.test/">"b"</a>"cd"<a href="http://x.test/">"e"</a>"f" | 2:0 2:2 | ""
+html: true -> "a"<i>"X"</i>"Y""c" | 2:1 2:1 | ""
+html caret: true -> "a"<b>"X"</b>"bc" | 1/0:1 1/0:1 | ""
+html block: true -> "aXbc"<br> | 0:2 0:2 | ""
+image: true -> "a"<img src="http://x.test/i.png">"c" | :2 :2 | ""
+hr: true -> "a"<hr>"bc" | :2 :2 | ""
 ol: true -> <ol><li>"abc"</li></ol> | 0/0/0:0 0/0/0:0 | insertOrderedList
 ul: true -> <ul><li>"abc"</li></ul> | 0/0/0:0 0/0/0:0 | insertUnorderedList
 ul blocks: true -> <div><ul><li>"ab"</li><li>"cd"</li></ul></div> | 0/0/0/0:1 0/0/1/0:1 | insertUnorderedList
 ul off: true -> "ab" | 0:1 0:1 | insertUnorderedList
 ol to ul: true -> <ul><li>"ab"</li></ul> | 0/0/0:1 0/0/0:1 | insertUnorderedList
-h1: true -> <h1>"abc"</h1> | 0/0:1 0/0:1 | 
-h2 bare: true -> <h2>"abc"</h2> | 0/0:1 0/0:1 | 
-p in div: true -> <div>"ab"</div><p>"cd"</p> | 1/0:1 1/0:1 | 
-pre: true -> <pre>"abc"</pre> | 0/0:1 0/0:1 | 
-blockquote: true -> <blockquote>"abc"</blockquote> | 0/0:1 0/0:1 | 
-bad block: false -> "abc" | 0:1 0:1 | 
+h1: true -> <h1>"abc"</h1> | 0/0:1 0/0:1 | ""
+h2 bare: true -> <h2>"abc"</h2> | 0/0:1 0/0:1 | ""
+p in div: true -> <div>"ab"</div><p>"cd"</p> | 1/0:1 1/0:1 | ""
+pre: true -> <pre>"abc"</pre> | 0/0:1 0/0:1 | ""
+blockquote: true -> <blockquote>"abc"</blockquote> | 0/0:1 0/0:1 | ""
+bad block: false -> "abc" | 0:1 0:1 | ""
 indent: true -> <blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">"abc"</blockquote> | 0/0:1 0/0:1 | formatIndent
 indent twice: [true,true] -> <blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">"abc"</blockquote></blockquote> | 0/0/0:1 0/0/0:1 | formatIndent, formatIndent
 outdent: true -> "abc" | 0:1 0:1 | formatOutdent
@@ -51,14 +51,14 @@ center: true -> <div style="text-align: center;">"abc"</div> | 0/0:1 0/0:1 | for
 right div: true -> <div style="text-align: right;">"ab"</div> | 0/0:1 0/0:1 | formatJustifyRight
 full: true -> <div style="text-align: justify;">"abc"</div> | 0/0:1 0/0:1 | formatJustifyFull
 left back: true -> <div style="text-align: left;">"ab"</div> | 0/0:1 0/0:1 | formatJustifyLeft
-fore: true -> "a"<font color="#ff0000">"bc"</font>" def" | 1/0:0 1/0:2 | 
-fore hex: true -> "a"<font color="#00ff00">"bc"</font>" def" | 1/0:0 1/0:2 | 
-back: true -> "a"<span style="background-color: yellow;">"bc"</span>" def" | 1/0:0 1/0:2 | 
-hilite: true -> "a"<span style="background-color: yellow;">"bc"</span>" def" | 1/0:0 1/0:2 | 
-font name: true -> "a"<font face="serif">"bc"</font>" def" | 1/0:0 1/0:2 | 
-font size: true -> "a"<font size="5">"bc"</font>" def" | 1/0:0 1/0:2 | 
-font size big: true -> "a"<font size="7">"bc"</font>" def" | 1/0:0 1/0:2 | 
-css fore: [true,true,true] -> "a"<span style="color: red;">"bc"</span>" def" | 1/0:0 1/0:2 | 
+fore: true -> "a"<font color="#ff0000">"bc"</font>" def" | 1/0:0 1/0:2 | ""
+fore hex: true -> "a"<font color="#00ff00">"bc"</font>" def" | 1/0:0 1/0:2 | ""
+back: true -> "a"<span style="background-color: yellow;">"bc"</span>" def" | 1/0:0 1/0:2 | ""
+hilite: true -> "a"<span style="background-color: yellow;">"bc"</span>" def" | 1/0:0 1/0:2 | ""
+font name: true -> "a"<font face="serif">"bc"</font>" def" | 1/0:0 1/0:2 | ""
+font size: true -> "a"<font size="5">"bc"</font>" def" | 1/0:0 1/0:2 | ""
+font size big: true -> "a"<font size="7">"bc"</font>" def" | 1/0:0 1/0:2 | ""
+css fore: [true,true,true] -> "a"<span style="color: red;">"bc"</span>" def" | 1/0:0 1/0:2 | ""
 remove: true -> "a""b""c""d""e" | 0:0 4:1 | formatRemove
 remove span: true -> "a""bc""d" | 0:0 2:1 | formatRemove
 remove part: true -> <b>"a"</b>"bc"<b>"d"</b> | 1:0 1:2 | formatRemove
@@ -74,13 +74,13 @@ bold span off: true -> "a""bc""d" | 1:0 1:2 | formatBold
 bold nested off: true -> <b>"a"</b><i style="">"bc"</i><b>"d"</b> | 1/0:0 1/0:2 | formatBold
 bold select all: true -> <b>"ab"<i>"cd"</i></b> | 0/0:0 0/1/0:2 | formatBold
 bold br: true -> "a"<b>"b"<br>"c"</b>"d" | 1/0:0 1/2:1 | formatBold
-fore over font: true -> "a"<font color="#0000ff">"bc"</font>"d" | 1/0:0 1/0:2 | 
-fore part font: true -> "a"<font color="#ff0000">"b"</font><font color="#0000ff">"cd"</font><font color="#ff0000">"e"</font>"f" | 2/0:0 2/0:2 | 
-fore rgb: true -> "a"<font color="#010203">"b"</font>"c" | 1/0:0 1/0:1 | 
-fore bad: true -> "abc" | 0:1 0:2 | 
+fore over font: true -> "a"<font color="#0000ff">"bc"</font>"d" | 1/0:0 1/0:2 | ""
+fore part font: true -> "a"<font color="#ff0000">"b"</font><font color="#0000ff">"cd"</font><font color="#ff0000">"e"</font>"f" | 2/0:0 2/0:2 | ""
+fore rgb: true -> "a"<font color="#010203">"b"</font>"c" | 1/0:0 1/0:1 | ""
+fore bad: true -> "abc" | 0:1 0:2 | ""
 size bad: false -> "abc" | 0:1 0:2 | 
-size zero: true -> "a"<font size="1">"b"</font>"c" | 1/0:0 1/0:1 | 
-size plus: true -> "a"<font size="4">"b"</font>"c" | 1/0:0 1/0:1 | 
+size zero: true -> "a"<font size="1">"b"</font>"c" | 1/0:0 1/0:1 | ""
+size plus: true -> "a"<font size="4">"b"</font>"c" | 1/0:0 1/0:1 | ""
 state back span: "bold=false italic=false underline=false strikethrough=false subscript=false superscript=false foreColor=\"rgb(0, 0, 0)\" backColor=\"rgb(255, 255, 0)\" fontName=\"\\\"Times New Roman\\\"\" fontSize=\"3\" formatBlock=\"\"" -> <span style="background-color: yellow;">"ab"</span> | 0/0:1 0/0:1 | 
 state caret typing: [true,true,"bold=false italic=true underline=false strikethrough=false subscript=false superscript=false foreColor=\"red\" backColor=\"rgba(0, 0, 0, 0)\" fontName=\"\\\"Times New Roman\\\"\" fontSize=\"3\" formatBlock=\"\""] -> "abc" | 0:1 0:1 | 
 state u ancestor: "bold=true italic=false underline=true strikethrough=false subscript=false superscript=false foreColor=\"rgb(0, 0, 0)\" backColor=\"rgba(0, 0, 0, 0)\" fontName=\"\\\"Times New Roman\\\"\" fontSize=\"3\" formatBlock=\"\"" -> <u>"a"<b>"bc"</b></u> | 0/1/0:1 0/1/0:1 | 
@@ -90,15 +90,15 @@ state big: ["bold=false italic=false underline=false strikethrough=false subscri
 state mixed i: "bold=false italic=false~ underline=false strikethrough=false subscript=false superscript=false foreColor=\"rgb(0, 0, 0)\" backColor=\"rgba(0, 0, 0, 0)\" fontName=\"\\\"Times New Roman\\\"\" fontSize=\"3\" formatBlock=\"\"" -> "a"<i>"bc"</i> | 0:0 1/0:2 | 
 link over link: true -> "a"<a href="http://x.test/">"bc"</a>"d" | 1/0:0 1/0:2 | insertLink "http://x.test/"
 link blocks: true -> <div>"a"<a href="http://x.test/">"b"</a></div><div><a href="http://x.test/">"c"</a>"d"</div> | 0/1/0:0 1/0/0:1 | insertLink "http://x.test/"
-html empty: true -> "ac" | 0:1 0:1 | 
-html text: true -> "aX&Ybc" | 0:4 0:4 | 
-html script: true -> "a"<b onclick="f()">"X"</b><script>"1"</script>"bc" | 1/0:1 1/0:1 | 
-html two blocks: true -> "aX"<br>"Ybc" | 2:1 2:1 | 
-image caret: true -> "a"<img src="i.png">"bc" | :2 :2 | 
-image empty: true -> "a"<img>"bc" | :2 :2 | 
+html empty: true -> "ac" | 0:1 0:1 | ""
+html text: true -> "aX&Ybc" | 0:4 0:4 | ""
+html script: true -> "a"<b onclick="f()">"X"</b><script>"1"</script>"bc" | 1/0:1 1/0:1 | ""
+html two blocks: true -> "aX"<br>"Ybc" | 2:1 2:1 | ""
+image caret: true -> "a"<img src="i.png">"bc" | :2 :2 | ""
+image empty: true -> "a"<img>"bc" | :2 :2 | ""
 ol two lines: true -> <ol><li>"ab"</li><li>"cd"</li></ol> | 0/0/0:1 0/1/0:1 | insertOrderedList
-h1 two divs: true -> <h1>"ab"<br>"cd"</h1> | 0/0:1 0/2:1 | 
-h1 off: true -> <div>"ab"</div> | 0/0:1 0/0:1 | 
+h1 two divs: true -> <h1>"ab"<br>"cd"</h1> | 0/0:1 0/2:1 | ""
+h1 off: true -> <div>"ab"</div> | 0/0:1 0/0:1 | ""
 center two: true -> <div style="text-align: center;">"ab"</div><div style="text-align: center;">"cd"</div> | 0/0:1 1/0:1 | formatJustifyCenter
 center br: true -> <div style="text-align: center;">"ab"</div>"cd" | 0/0:1 0/0:1 | formatJustifyCenter
 outdent none: true -> "abc" | 0:1 0:1 | formatOutdent
@@ -109,9 +109,9 @@ css italic: [true,true,true] -> "a"<span style="font-style: italic;">"b"</span>"
 css underline: [true,true,true] -> "a"<span style="text-decoration-line: underline;">"b"</span>"c" | 1/0:0 1/0:1 | formatUnderline
 css strike: [true,true,true] -> "a"<span style="text-decoration-line: line-through;">"b"</span>"c" | 1/0:0 1/0:1 | formatStrikeThrough
 css sub: [true,true,true] -> "a"<span style="vertical-align: sub;">"b"</span>"c" | 1/0:0 1/0:1 | formatSubscript
-css name: [true,true,true] -> "a"<span style="font-family: serif;">"b"</span>"c" | 1/0:0 1/0:1 | 
-css size: [true,true,true] -> "a"<span style="font-size: x-large;">"b"</span>"c" | 1/0:0 1/0:1 | 
-css back: [true,true,true] -> "a"<span style="background-color: red;">"b"</span>"c" | 1/0:0 1/0:1 | 
+css name: [true,true,true] -> "a"<span style="font-family: serif;">"b"</span>"c" | 1/0:0 1/0:1 | ""
+css size: [true,true,true] -> "a"<span style="font-size: x-large;">"b"</span>"c" | 1/0:0 1/0:1 | ""
+css back: [true,true,true] -> "a"<span style="background-color: red;">"b"</span>"c" | 1/0:0 1/0:1 | ""
 css bold off: [true,true,true] -> "a""bc""d" | 1:0 1:2 | formatBold
 css state: [false,true,true,true] -> "abc" | 0:0 0:0 | 
 bold all blocks: true -> <div><b>"ab"</b></div><div><b>"cd"</b></div> | 0/0/0:0 1/0/0:2 | formatBold
@@ -125,22 +125,22 @@ ul div caret: true -> <ul><li>"ab"</li></ul> | 0/0/0:0 0/0/0:0 | insertUnordered
 ul second line: true -> "ab"<br><ul><li>"cd"</li></ul> | 2/0/0:0 2/0/0:0 | insertUnorderedList
 ul first line: true -> <ul><li>"ab"</li></ul>"cd" | 0/0/0:0 0/0/0:0 | insertUnorderedList
 ul off mid: true -> <ul><li>"ab"</li></ul>"cd"<br><ul><li>"ef"</li></ul> | 1:1 1:1 | insertUnorderedList
-h1 second line: true -> "ab"<br><h1>"cd"</h1> | 2/0:1 2/0:1 | 
-h1 first line: true -> <h1>"ab"</h1>"cd" | 0/0:1 0/0:1 | 
-h1 in li: true -> <h1><ul><li>"ab"</li></ul></h1> | 0/0/0/0:1 0/0/0/0:1 | 
+h1 second line: true -> "ab"<br><h1>"cd"</h1> | 2/0:1 2/0:1 | ""
+h1 first line: true -> <h1>"ab"</h1>"cd" | 0/0:1 0/0:1 | ""
+h1 in li: true -> <h1><ul><li>"ab"</li></ul></h1> | 0/0/0/0:1 0/0/0/0:1 | ""
 state div: "div" -> <div>"ab"</div> | 0/0:1 0/0:1 | 
 state li: ["",true,false,true,"true"] -> <ul><li>"ab"</li></ul> | 0/0/0:1 0/0/0:1 | 
 state center: [true,false,"true"] -> <div style="text-align: center;">"ab"</div> | 0/0:1 0/0:1 | 
 state link: [false,"",false] -> "a"<a href="http://x.test/">"bc"</a> | 1/0:1 1/0:1 | 
 bold push elem: true -> <b><i>"x"</i>"y"</b>"z" | 1:0 1:1 | formatBold
-fore push elem: true -> <font color="#ff0000"><i>"x"</i>"y"</font><font color="#0000ff">"z"</font> | 1/0:0 1/0:1 | 
-link push: true -> <a href="http://x.test/"><i>"x"</i>"y"</a>"z" | 1:0 1:1 | 
+fore push elem: true -> <font color="#ff0000"><i>"x"</i>"y"</font><font color="#0000ff">"z"</font> | 1/0:0 1/0:1 | ""
+link push: true -> <a href="http://x.test/"><i>"x"</i>"y"</a>"z" | 1:0 1:1 | ""
 italic caret twice: [true,true,true] -> "aXbc" | 0:2 0:2 | insertText "X"
 fore caret same: [true,true] -> <font color="#ff0000">"aXbc"</font> | 0/0:2 0/0:2 | insertText "X"
 caret all: [true,true,true,true,true,true,true,true,true,true] -> "a"<font color="#ff0000" face="serif" size="5"><span style="background-color: red;"><b><i><u><strike><sup>"X"</sup></strike></u></i></b></span></font>"bc" | 1/0/0/0/0/0/0/0:1 1/0/0/0/0/0/0/0:1 | insertText "X"
 caret sub sup: [true,true,true] -> "a"<sup>"X"</sup>"bc" | 1/0:1 1/0:1 | insertText "X"
 justify none: true -> <div style="text-align: left;">"ab"</div> | 0/0:1 0/0:1 | formatJustifyLeft
-html script ran: [true,"no"] -> "a"<script>"window.ran = 1"</script>"X""bc" | 2:1 2:1 | 
+html script ran: [true,"no"] -> "a"<script>"window.ran = 1"</script>"X""bc" | 2:1 2:1 | ""
 outdent part: true -> <blockquote>"ab"<br></blockquote>"cd" | 1:1 1:1 | formatOutdent
 ul merge prev: true -> <ul><li>"ab"</li><li>"cd"</li></ul> | 0/1/0:0 0/1/0:0 | insertUnorderedList
 separator: ["div",true,"p",true,true] -> "abc"<p><br></p> | 1:0 1:0 | insertParagraph

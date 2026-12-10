@@ -15,14 +15,21 @@ import (
 
 // OnEdit sets fn to edit the content of editing host n as op says, on the
 // document's selection: an edit of the input type op, inserting data for
-// insertText; "focus", which puts the caret at n's start unless the
+// insertText, which fires input at n if it changed the content;
+// "insertLines", which inserts data as insertText does a line at a time,
+// a paragraph between, firing input for each; "historyUndo" and
+// "historyRedo", which undo and redo the step of n numbered data, firing
+// input, and "historyForget", which forgets it; "fieldSelected", which has
+// the document's selection be that of text field n, which took focus;
+// "focus", which puts the caret at n's start unless the
 // selection is in n; "selectAll", which selects all of n; "select", which
 // selects what is in n itself, an editable element in a host; "move",
 // which moves the caret as key data does, extending the selection if
 // data ends in "+shift"; and "place", for a mouse press on n, any node,
 // which puts the caret at point data, "x y" in px of the viewport, or
 // moves the selection's focus there if " 1" follows. fn reports whether
-// an edit changed the content.
+// an edit changed the content. It fires input as each listener's
+// microtasks run when it returns, as for an event the page dispatches.
 func (p *Page) OnEdit(fn func(n Node, op, data string) bool) { p.onEdit = fn }
 
 // EditingHost is the element whose content, with n, is editable by its
@@ -100,8 +107,8 @@ func (p *Page) editKey(t, h Node, key, code string, repeat bool, m Mods) {
 	if (text != "" || key == "Enter") && !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
 		return
 	}
-	if p.beforeEdit(h, typ, text) && p.onEdit(h, typ, text) {
-		h.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ, InputData: text})
+	if p.beforeEdit(h, typ, text) {
+		p.onEdit(h, typ, text)
 	}
 }
 
@@ -120,16 +127,8 @@ func (p *Page) beforeEdit(h Node, typ, data string) bool {
 // where h takes plain text, as Chrome makes one, each part with its input
 // event.
 func (p *Page) insertEdit(h Node, s string) {
-	if !p.beforeEdit(h, "insertText", s) {
-		return
-	}
-	for i, l := range strings.Split(s, "\n") {
-		if i > 0 && p.onEdit(h, "insertParagraph", "") {
-			h.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: "insertText"})
-		}
-		if l != "" && p.onEdit(h, "insertText", l) {
-			h.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: "insertText", InputData: l})
-		}
+	if p.beforeEdit(h, "insertText", s) {
+		p.onEdit(h, "insertLines", s)
 	}
 }
 

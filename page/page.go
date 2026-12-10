@@ -310,6 +310,9 @@ type Page struct {
 	// change, and its value before, which decide whether it fires change
 	// when it loses focus.
 	unchanged editStart
+	// undos and redos are the history of edits: the steps to undo, the
+	// last last, and those undone that can be redone.
+	undos, redos []undoStep
 	// frameDocs are the documents of frames' windows, NewFrameDocument
 	// made, and the event targets of their windows.
 	frameDocs map[dom.Ref]dom.Ref

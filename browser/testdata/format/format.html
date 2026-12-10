@@ -6,8 +6,8 @@ const e = document.getElementById('e');
 const at = p => p === '' ? e : p.split('/').reduce((n, i) => n.childNodes[+i], e);
 const path = n => n === e ? '' : (n.parentNode === e ? '' : path(n.parentNode) + '/') + [...n.parentNode.childNodes].indexOf(n);
 const events = [];
-e.addEventListener('beforeinput', ev => events.push('before ' + ev.inputType + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
-e.addEventListener('input', ev => events.push(ev.inputType + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
+e.addEventListener('beforeinput', ev => events.push('before ' + (ev.inputType || '""') + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
+e.addEventListener('input', ev => events.push((ev.inputType || '""') + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
 // setup puts html in e, focuses it and selects from path sp, offset so to
 // path ep, offset eo.
 function setup(html, sp, so, ep = sp, eo = so) {

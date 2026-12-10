@@ -531,8 +531,12 @@ func (p *Page) setFocus(n Node, visible bool) {
 	}
 	p.doc.Focus, p.doc.Focused, p.doc.FocusVisible = n.ref(), true, visible
 	p.changed()
-	if old != n && p.onEdit != nil && !n.IsZero() && n.EditingHost() == n {
+	switch {
+	case old == n || p.onEdit == nil || n.IsZero():
+	case n.EditingHost() == n:
 		defer p.onEdit(n, "focus", "")
+	case n.IsTextField():
+		defer p.onEdit(n, "fieldSelected", "")
 	}
 	if old == n || p.doc.Blurred {
 		return
@@ -1734,6 +1738,10 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	}
 	if key == "Escape" {
 		p.closeRequest()
+		return
+	}
+	if redo, ok := historyKey(key, m); ok {
+		p.history(redo, true)
 		return
 	}
 	if key == "Enter" && t.isLink() {

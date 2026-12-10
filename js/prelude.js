@@ -3991,11 +3991,13 @@ const htmlClassOf = name => {
 			const [, e, back] = textSelection(this, "Failed to set the 'selectionStart' property");
 			v >>>= 0;
 			h.setSelection(ref(this), v, Math.max(v, e), back);
+			if (focused(this)) fieldSelected(this);
 		},
 		get selectionEnd() { return selectable(this) ? h.selection(ref(this))[1] : null; },
 		set selectionEnd(v) {
 			const [s, , back] = textSelection(this, "Failed to set the 'selectionEnd' property");
 			h.setSelection(ref(this), s, v >>> 0, back);
+			if (focused(this)) fieldSelected(this);
 		},
 		get selectionDirection() {
 			if (!selectable(this)) return null;
@@ -4004,12 +4006,21 @@ const htmlClassOf = name => {
 		set selectionDirection(v) {
 			const [s, e] = textSelection(this, "Failed to set the 'selectionDirection' property");
 			h.setSelection(ref(this), s, e, v === 'backward');
+			if (focused(this)) fieldSelected(this);
 		},
 		setSelectionRange(start, end, direction = undefined) {
 			textSelection(this, "Failed to execute 'setSelectionRange'");
 			h.setSelection(ref(this), start >>> 0, end >>> 0, direction === 'backward');
+			if (focused(this)) fieldSelected(this);
 		},
-		select() { if (h.textField(ref(this))) h.select(ref(this)); },
+		// select selects all of a text field's value and focuses it, as
+		// Chrome's does.
+		select() {
+			if (!h.textField(ref(this))) return;
+			h.select(ref(this));
+			this.focus();
+			if (focused(this)) fieldSelected(this);
+		},
 		// setRangeText replaces the text from start to end, those of the
 		// selection without them, and selects as selectionMode says.
 		setRangeText(replacement, start = undefined, end = undefined, selectionMode = 'preserve') {
@@ -4045,6 +4056,7 @@ const htmlClassOf = name => {
 			}
 			}
 			h.setSelection(ref(this), selStart, selEnd, false);
+			if (focused(this)) fieldSelected(this);
 		},
 	});
 	// failing runs fn, a host call, with the DOMExceptions it throws said
@@ -5982,14 +5994,38 @@ function dataReplaced(n, offset, count, len) {
 }
 
 // The selection is one range at most, which the page paints.
+// recording is the step of the history of edits being made, and
+// openTyping the step typing goes on in, while it is open: a change of
+// the selection but by an edit closes it, as Chrome closes typing.
+let recording = null, openTyping = null;
+
+// selection is the document's selection: its range, which way it was
+// made, and the text field it is in, if it is one's, a caret before it.
 const selection = {
-	r: null, forward: true,
+	r: null, forward: true, field: null,
 	get range() { return this.r; },
 	set range(r) {
 		this.r = r;
+		this.field = null;
+		if (!recording) openTyping = null;
 		syncSelection();
 	},
 };
+
+// fieldSelected has the document's selection be text field f's, as
+// Chrome's is once f is focused or its selection set while it is: a caret
+// before f, or the shadow host it is in, whose type and text are those of
+// f's selection.
+function fieldSelected(f) {
+	let n = f;
+	for (let root = n.getRootNode(); root instanceof ShadowRoot; root = n.getRootNode()) n = root.host;
+	if (!n.parentNode || n.getRootNode() !== document) return;
+	const r = new Range();
+	r.setStart(n.parentNode, indexOf(n));
+	selection.range = r, selection.forward = true;
+	selection.field = f;
+}
+const focused = el => el.getRootNode().activeElement === el;
 
 // selectionTouched paints the selection again if range r is its range.
 function selectionTouched(r) {
@@ -6053,7 +6089,11 @@ class Selection {
 	get focusNode() { const r = selection.range; return r ? selection.forward ? r.endContainer : r.startContainer : null; }
 	get focusOffset() { const r = selection.range; return r ? selection.forward ? r.endOffset : r.startOffset : 0; }
 	get isCollapsed() { return !selection.range || selection.range.collapsed; }
-	get type() { return !selection.range ? 'None' : selection.range.collapsed ? 'Caret' : 'Range'; }
+	get type() {
+		const f = selection.field;
+		if (f) return f.selectionStart === f.selectionEnd ? 'Caret' : 'Range';
+		return !selection.range ? 'None' : selection.range.collapsed ? 'Caret' : 'Range';
+	}
 	get direction() { return !selection.range || selection.range.collapsed ? 'none' : selection.forward ? 'forward' : 'backward'; }
 	getRangeAt(i) {
 		if ((i >>> 0) !== 0 || !selection.range) throw new DOMException('The index provided (' + i + ') is greater than or equal to the maximum bound (' + this.rangeCount + ').', 'IndexSizeError');
@@ -6145,7 +6185,11 @@ class Selection {
 		const r = selection.range;
 		return r ? [new StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset })] : [];
 	}
-	toString() { return selection.range ? selection.range.toString() : ''; }
+	toString() {
+		const f = selection.field;
+		if (f) return f.value.slice(f.selectionStart, f.selectionEnd);
+		return selection.range ? selection.range.toString() : '';
+	}
 }
 const theSelection = Object.create(Selection.prototype);
 
@@ -6997,6 +7041,11 @@ function candidateAfter(n, o) {
 // page.OnEdit has it, reporting whether an edit changed it.
 function editOp(id, op, data) {
 	const n = wrap(id);
+	if (op.startsWith('history')) return history(op, +data);
+	if (op === 'fieldSelected') {
+		fieldSelected(n);
+		return false;
+	}
 	if (op === 'place') {
 		const [x, y, shift] = data.split(' ');
 		placeCaret(n, +x, +y, shift === '1');
@@ -7027,10 +7076,32 @@ function editOp(id, op, data) {
 			if (inHost) moveCaret(host, data.replace('+shift', ''), data.endsWith('+shift'));
 			return false;
 		}
-		return inHost && edit(host, op, data);
+		if (!inHost) return false;
+		if (op === 'insertLines') {
+			const events = [];
+			recorded(host, 'insert', () => {
+				insertLines(host, data, (t, d) => events.push([t, d]));
+				return events.length > 0;
+			});
+			for (const [t, d] of events) fireNative(host, new InputEvent('input', { bubbles: true, inputType: t, data: d }));
+			return events.length > 0;
+		}
+		if (!recorded(host, typingKinds[op], () => edit(host, op, data))) return false;
+		fireNative(host, new InputEvent('input', { bubbles: true, inputType: op, data: op === 'insertText' ? data : null }));
+		return true;
 	} finally {
 		plainEdit = was;
 	}
+}
+
+// insertLines puts text in place of the selection in host a line at a
+// time, a paragraph between, giving fire the input event of each, as
+// Chrome inserts text with line breaks.
+function insertLines(host, text, fire) {
+	text.split('\n').forEach((l, i) => {
+		if (i > 0 && insertParagraph(host)) fire('insertText', null);
+		if (l && insertText(host, l)) fire('insertText', l);
+	});
 }
 
 // edit makes an edit of input type typ, inserting data, at the selection
@@ -7047,6 +7118,195 @@ function edit(host, typ, data) {
 	case 'formatUnderline': return !plainEdit && formatText(host, 'underline');
 	}
 	return false;
+}
+
+// An edit of a host is a step of the page's history of edits, which keeps
+// it with those of text fields (page/undo.go): here are the changes to
+// the DOM it made, in order, as Chrome's undo steps have them — the nodes
+// it moved, from where to where, the text it replaced, the attributes it
+// set — with the selection before and after it, so that undoing it puts
+// all back as it was and redoing it makes it again, the same nodes in
+// place. Typing goes on in the step it started until the selection moves
+// or another step comes: text and line breaks join any typing, and a
+// delete one of deletes the same way.
+
+// undoSteps are the steps of hosts the page's history has, by id.
+const undoSteps = new Map();
+let undoIds = 0;
+// typingKinds are the kinds of typing of the input types that type.
+const typingKinds = { insertText: 'insert', insertParagraph: 'insert', insertLineBreak: 'insert', deleteContentBackward: 'delete', deleteContentForward: 'forwardDelete' };
+
+// The changes to the DOM, recorded while a step is.
+{
+	const { insert, remove, replace, setText, setInnerHTML, setAttr, removeAttr } = h;
+	const at = n => [n.parentNode, n.nextSibling];
+	const nodesOf = n => n.nodeType === 11 ? [...n.childNodes] : [n];
+	// moved records that nodes went from where they were, from, to parent
+	// p before next, or out of the tree with no p.
+	const moved = (nodes, from, p, next) => nodes.length && recording.ops.push({ nodes, from, p, next });
+	Object.assign(h, {
+		insert(p, c, before) {
+			if (!recording) return insert(p, c, before);
+			const nodes = nodesOf(wrap(c)), from = nodes.map(at);
+			insert(p, c, before);
+			moved(nodes, from, wrap(p), before ? wrap(before) : null);
+		},
+		remove(p, c) {
+			if (!recording) return remove(p, c);
+			const n = wrap(c), from = [at(n)];
+			remove(p, c);
+			moved([n], from, null, null);
+		},
+		replace(p, c, old) {
+			if (!recording || c === old) return replace(p, c, old);
+			const cn = wrap(c), on = wrap(old), pn = wrap(p);
+			const nodes = nodesOf(cn), from = nodes.map(at);
+			let next = on.nextSibling;
+			if (next === cn) next = cn.nextSibling;
+			replace(p, c, old);
+			moved(nodes, from, pn, on);
+			moved([on], [[pn, next]], null, null);
+		},
+		setText(n, s) {
+			if (!recording) return setText(n, s);
+			const node = wrap(n);
+			if (isChar(node)) {
+				const was = node.data;
+				setText(n, s);
+				const now = node.data;
+				let i = 0, j = 0;
+				while (i < was.length && i < now.length && was[i] === now[i]) i++;
+				while (j < was.length - i && j < now.length - i && was[was.length - 1 - j] === now[now.length - 1 - j]) j++;
+				if (was !== now) recording.ops.push({ node, at: i, was: was.slice(i, was.length - j), now: now.slice(i, now.length - j) });
+				return;
+			}
+			const kids = [...node.childNodes], from = kids.map(at);
+			setText(n, s);
+			moved(kids, from, null, null);
+			const added = [...node.childNodes];
+			moved(added, added.map(() => [null, null]), node, null);
+		},
+		setInnerHTML(n, s, run, shadows) {
+			if (!recording) return setInnerHTML(n, s, run, shadows);
+			const el = wrap(n), t = el.localName === 'template' && el.content ? el.content : el;
+			const kids = [...t.childNodes], from = kids.map(at);
+			setInnerHTML(n, s, run, shadows);
+			moved(kids, from, null, null);
+			const added = [...t.childNodes];
+			moved(added, added.map(() => [null, null]), t, null);
+		},
+		setAttr(n, name, v) {
+			if (!recording) return setAttr(n, name, v);
+			const was = h.getAttr(n, name);
+			setAttr(n, name, v);
+			recording.ops.push({ el: wrap(n), name, was, now: h.getAttr(n, name) });
+		},
+		removeAttr(n, name) {
+			if (!recording) return removeAttr(n, name);
+			const was = h.getAttr(n, name);
+			removeAttr(n, name);
+			if (was !== null) recording.ops.push({ el: wrap(n), name, was, now: null });
+		},
+	});
+}
+
+// moveTo puts node n in parent p before next, or in p's end if next is no
+// longer in it, or with no p takes it out of the tree.
+function moveTo(n, p, next) {
+	if (!p) n.parentNode?.removeChild(n);
+	else p.insertBefore(n, next?.parentNode === p ? next : null);
+}
+
+// replay puts the changes of step st back as they were, or with redo
+// makes them again: each that the page's scripts left as it found it.
+function replay(st, redo) {
+	const ops = redo ? st.ops : st.ops.toReversed();
+	for (const op of ops) {
+		try {
+			if (op.nodes) {
+				if (redo) for (const n of op.nodes) moveTo(n, op.p, op.next);
+				else for (let i = op.nodes.length - 1; i >= 0; i--) moveTo(op.nodes[i], ...op.from[i]);
+			} else if (op.node) {
+				const [from, to] = redo ? [op.was, op.now] : [op.now, op.was];
+				if (op.node.data.substr(op.at, from.length) === from) op.node.replaceData(op.at, from.length, to);
+			} else {
+				const v = redo ? op.now : op.was;
+				if (v === null) op.el.removeAttribute(op.name);
+				else op.el.setAttribute(op.name, v);
+			}
+		} catch {
+			// A change the page's scripts undid already.
+		}
+	}
+}
+
+// beginStep begins recording an edit of host, of typing kind, if it is
+// typing, as more of the step typing goes on in, if it is host's and
+// still the history's last, or else as a step of its own.
+function beginStep(host, kind) {
+	const t = openTyping;
+	if (kind && t?.host === host && (kind === 'insert' || t.kind === kind) && h.undoTop() === t.id) return recording = t;
+	return recording = { id: 0, host, kind, ops: [], before: saveSelection(), after: null };
+}
+
+// endStep ends recording step st, which the page's history has if its
+// edit was made, typing going on in it if the edit was of typing kind.
+function endStep(st, made, kind) {
+	recording = null;
+	if (!made) return;
+	st.after = saveSelection();
+	st.kind = kind;
+	if (!st.id) {
+		st.id = ++undoIds;
+		undoSteps.set(st.id, st);
+		h.undoPush(ref(st.host), st.id);
+	}
+	openTyping = kind ? st : null;
+}
+
+// recorded makes edit fn of host, of typing kind if it is typing, as a
+// step, which the page's history has if fn reports it made the edit.
+function recorded(host, kind, fn) {
+	const st = beginStep(host, kind);
+	let made = false;
+	try {
+		return made = fn();
+	} finally {
+		endStep(st, made, kind);
+	}
+}
+
+// history undoes step id, or with op historyRedo redoes it, putting the
+// selection where it was before it or after it, or for historyForget
+// forgets it, as the page's history has it.
+function history(op, id) {
+	const st = undoSteps.get(id);
+	if (!st) return false;
+	if (op === 'historyForget') {
+		undoSteps.delete(id);
+		return false;
+	}
+	const redo = op === 'historyRedo';
+	openTyping = typing = null;
+	replay(st, redo);
+	const s = redo ? st.after : st.before;
+	if (s && s[0].isConnected && s[2].isConnected) restoreSelection(s);
+	else if (st.host.isConnected) setCaret(...firstPos(st.host));
+	selectionMoved();
+	(byCommand ? fireTrusted : fireNative)(st.host, new InputEvent('input', { bubbles: true, inputType: op }));
+	return true;
+}
+
+// byCommand is whether execCommand undoes or redoes, which fires input
+// from a script.
+let byCommand = false;
+function undoCommand(redo) {
+	byCommand = true;
+	try {
+		return h.undo(redo);
+	} finally {
+		byCommand = false;
+	}
 }
 
 // Formatting is what the commands of execCommand that style text and
@@ -7712,9 +7972,9 @@ function insertAtom(host, el) {
 }
 
 // transpose swaps the characters on either side of the caret in host,
-// or the two before it at the end of its text, firing beforeinput and
-// input, as Chrome does.
-function transpose(host) {
+// or the two before it at the end of its text, firing beforeinput, and
+// input by fire, as Chrome does.
+function transpose(host, fire) {
 	if (!collapsed()) return false;
 	const [n, o] = caret();
 	if (n.nodeType !== 3) return false;
@@ -7724,7 +7984,7 @@ function transpose(host) {
 	if (!fireTrusted(host, new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertTranspose', data: s }))) return true;
 	n.replaceData(a - 1, 2, s);
 	setCaret(n, a + 1);
-	fireTrusted(host, new InputEvent('input', { bubbles: true, inputType: 'insertTranspose' }));
+	fire('insertTranspose', null);
 	return true;
 }
 
@@ -8128,6 +8388,10 @@ function execCommand(command, value) {
 	case 'unselect':
 		theSelection.removeAllRanges();
 		return true;
+	case 'undo':
+		return undoCommand(false);
+	case 'redo':
+		return undoCommand(true);
 	}
 	const typ = editCommands[c];
 	if (field) {
@@ -8141,64 +8405,93 @@ function execCommand(command, value) {
 	if (!host) return false;
 	const was = plainEdit;
 	plainEdit = editKeyword(host) === 'plaintext-only';
+	const events = [];
+	let ret = false;
 	try {
-		const fire = (t, d) => fireTrusted(host, new InputEvent('input', { bubbles: true, inputType: t, data: d }));
-		if (typ === 'insertText') {
-			value.split('\n').forEach((l, i) => {
-				if (i > 0 && insertParagraph(host)) fire('insertText', null);
-				if (l && insertText(host, l)) fire('insertText', l);
-			});
-			return true;
-		}
-		if (typ) {
-			if (edit(host, typ, '')) fire(typ, null);
-			return true;
-		}
-		if (c === 'transpose') return transpose(host);
-		if (plainEdit) return false;
-		const st = styleCommands[c];
-		if (st) {
-			if (st === 'fontSize' && !sizeValue(value)) return false;
-			if ((st === 'foreColor' || st === 'backColor') && h.cssColor(value) === -1) return true;
-			if (formatText(host, st, value) && textStyles[st].input) fire(textStyles[st].input, null);
-			return true;
-		}
-		switch (c) {
-		case 'createlink':
-			if (!createLink(host, value)) return false;
-			fire('insertLink', value);
-			return true;
-		case 'unlink':
-			return unformat(host, 'link');
-		case 'removeformat':
-			if (!unformat(host, 'removeFormat')) return false;
-			fire('formatRemove', null);
-			return true;
-		case 'inserthtml':
-			return insertHTML(host, value);
-		case 'insertimage': {
-			const img = document.createElement('img');
-			if (value) img.setAttribute('src', value);
-			return insertAtom(host, img);
-		}
-		case 'inserthorizontalrule': {
-			const hr = document.createElement('hr');
-			if (value) hr.id = value;
-			return insertAtom(host, hr);
-		}
-		}
-		const b = blockCommands[c];
-		if (!b || !b(host, value)) return false;
-		if (blockInputs[c]) fire(blockInputs[c], null);
-		return true;
+		recorded(host, typingKinds[typ], () => {
+			ret = hostCommand(host, c, typ, value, (t, d) => events.push([t, d]));
+			return events.length > 0;
+		});
 	} finally {
 		plainEdit = was;
 	}
+	for (const [t, d] of events) fireTrusted(host, new InputEvent('input', { bubbles: true, inputType: t, data: d }));
+	return ret;
+}
+
+// hostCommand runs command c, of input type typ if it is an edit of
+// text, with value in host, reporting what execCommand does, and gives
+// fire the input events it fires, which a step that fires none is not.
+function hostCommand(host, c, typ, value, fire) {
+	if (typ === 'insertText') {
+		insertLines(host, value, fire);
+		return true;
+	}
+	if (typ) {
+		if (edit(host, typ, '')) fire(typ, null);
+		return true;
+	}
+	if (c === 'transpose') return transpose(host, fire);
+	if (plainEdit) return false;
+	const st = styleCommands[c];
+	if (st) {
+		if (st === 'fontSize' && !sizeValue(value)) return false;
+		if ((st === 'foreColor' || st === 'backColor') && h.cssColor(value) === -1) {
+			if (!collapsed()) fire('', null);
+			return true;
+		}
+		if (formatText(host, st, value)) fire(textStyles[st].input ?? '', null);
+		return true;
+	}
+	switch (c) {
+	case 'createlink':
+		if (!createLink(host, value)) return false;
+		fire('insertLink', value);
+		return true;
+	case 'unlink':
+		if (!unformat(host, 'link')) return false;
+		fire('', null);
+		return true;
+	case 'removeformat':
+		if (!unformat(host, 'removeFormat')) return false;
+		fire('formatRemove', null);
+		return true;
+	case 'inserthtml':
+		insertHTML(host, value);
+		fire('', null);
+		return true;
+	case 'insertimage': {
+		const img = document.createElement('img');
+		if (value) img.setAttribute('src', value);
+		insertAtom(host, img);
+		fire('', null);
+		return true;
+	}
+	case 'inserthorizontalrule': {
+		const hr = document.createElement('hr');
+		if (value) hr.id = value;
+		insertAtom(host, hr);
+		fire('', null);
+		return true;
+	}
+	case 'formatblock': {
+		const ok = formatBlock(host, value);
+		// Chrome runs the command for any name, which does nothing
+		// for one formatBlock does not make.
+		if (ok || /^<?[A-Za-z_][\w.-]*>?$/.test(value.trim())) fire('', null);
+		return ok;
+	}
+	}
+	const b = blockCommands[c];
+	if (!b || !b(host, value)) return false;
+	if (blockInputs[c]) fire(blockInputs[c], null);
+	return true;
 }
 
 function queryCommandEnabled(command) {
 	const c = String(command).toLowerCase();
 	if (alwaysCommands.has(c)) return true;
+	if (c === 'undo' || c === 'redo') return h.canUndo(c === 'redo');
 	const { field, host } = commandTarget();
 	if (c === 'unselect') return !!selection.range || !!field;
 	if (field) return !field.readOnly && !field.disabled && (!!editCommands[c] || c === 'inserthtml' || c === 'transpose');

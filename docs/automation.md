@@ -181,7 +181,8 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   of their own. An empty block keeps a `<br>`, which the next text takes the place of.
 - Where white-space collapses spaces, those at a text's ends, and every other one of a run, are
   no-break spaces, as Chrome rebalances them after each edit.
-- Each edit fires a trusted, cancelable `beforeinput`, then `input`, at the host, of Chrome's
+- Each edit fires a trusted, cancelable `beforeinput`, then `input`, at the host, the microtasks
+  an edit queues, as a MutationObserver's records, running after each listener, of Chrome's
   input types: `insertText`, `insertParagraph`, `insertLineBreak`, `deleteContentBackward`,
   `deleteContentForward`. Text with line breaks makes a paragraph of each line, `input` firing
   for each line and each paragraph between.
@@ -213,6 +214,22 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   `insertLineBreak` and `selectAll`, in the host the selection is in or in the focused text
   field, firing `input` but not `beforeinput`. `queryCommandSupported` and
   `queryCommandEnabled` answer as Chrome does.
+- Edits are undone as Chrome undoes them. Text fields and hosts share the document's history
+  of steps, up to 1000: each edit is one, but typing goes on in the step it started until the
+  selection moves, by the user or a script, or another step comes, text and line breaks joining
+  any typing and Backspace or Delete only a run of the same. Control+Z undoes the last step,
+  and Control+Shift+Z or Control+Y redoes the last undone, wherever focus is, firing a
+  cancelable `beforeinput`, then `input`, of input type `historyUndo` or `historyRedo` at the
+  field or host the step was in; `execCommand('undo')` and `redo` do the same, firing `input`
+  alone. Undoing puts back the nodes, text and attributes the step changed, the same nodes in
+  place, and the selection before it, focusing its field or host; redoing makes them again with
+  the selection after. A command that fires `input` makes a step even where it changes nothing,
+  and a new step forgets those undone. `queryCommandEnabled('undo')` and `redo` say whether
+  there is a step.
+- While a text field holds the selection, from taking focus, from a script setting its selection
+  while it has focus, or from `select()`, which focuses it, `getSelection()` is a caret before
+  the field, of type `Caret` or `Range` and the text of the field's selection, until the
+  document's selection moves, as in Chrome.
 - Formatting is Chrome's. `bold`, `italic`, `underline`, `strikethrough`, `subscript` and
   `superscript` wrap the selected text in `<b>`, `<i>`, `<u>`, `<strike>`, `<sub>` and `<sup>`,
   or with `styleWithCSS` in a `<span>` with a style attribute, merged with the same element
@@ -238,9 +255,12 @@ Differences from Chrome:
   fires. `user-select` is not applied.
 - Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
   or an inline block, and the caret never lands next to one.
-- There is no undo or paste: `execCommand` returns false for `undo`, `redo`, `cut`, `copy` and
-  `paste`. Control+B, Control+I and Control+U are Linux's and Windows' keys, which macOS's
-  Command+B and the rest are not.
+- There is no paste or clipboard: `execCommand` returns false for `cut`, `copy` and `paste`.
+  Control+B, Control+I and Control+U, and the keys that undo and redo, are Linux's and Windows'
+  keys, which macOS's Command+B and the rest are not.
+- Typing in a text field goes on in its step when the caret moves away and back between keys,
+  where Chrome starts another, and the records a MutationObserver gets of an undo are of the
+  nodes it moves one at a time, where Chrome's can group them otherwise.
 - Formatting is checked against Chrome on text, inline elements, lines, blocks and lists one
   level deep; in tables and lists nested deeper it may differ.
 - Blocks are HTML's block elements, whatever their `display`.

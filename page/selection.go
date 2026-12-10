@@ -541,11 +541,17 @@ func (p *Page) edit(t Node, text string, del int) bool {
 			return false
 		}
 	}
+	before := fieldState{v, s.start, s.end, s.back}
 	p.noteEdit(t)
 	if t.p.doc.EditValue(t.ref(), []byte(v[:a]+text+v[b:])) {
 		t.p.attrChanged(t.ref(), "value")
 	}
 	s.start, s.end, s.back, s.goal, s.reveal = a+len(text), a+len(text), false, math.NaN(), true
+	kind := "insert"
+	if text == "" {
+		kind = typingKind(del)
+	}
+	p.typed(t, before, kind)
 	return true
 }
 
