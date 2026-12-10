@@ -297,6 +297,10 @@ func (a *ax) implicitRole(e Node) string {
 		return "complementary"
 	case "blockquote":
 		return "blockquote"
+	case "iframe":
+		// Chrome's AXNodeObject gives an iframe kIframe, named by its
+		// title or aria-label.
+		return "iframe"
 	case "button":
 		return "button"
 	case "caption":
