@@ -1,0 +1,187 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><title>XPath</title></head><body>
+<div id=a class="x y" data-n=3><p id=p1>one <b>two</b> three</p><p id=p2 lang=fr>deux<!--c1--></p><span>  sp  ace  </span></div>
+<ul id=u><li>1</li><li class=odd>2</li><li>3</li><li class=odd>4.5</li></ul>
+<svg id=s xmlns="http://www.w3.org/2000/svg"><rect id=r width=10 /><g><circle id=ci /></g></svg>
+<table id=t><tr><td>c</td></tr></table>
+<DIV ID=upper>U</DIV><input id=in value=v><a href=/x id=ln>link</a>
+<script>
+// Each case: [expression, context selector or null for the document, result type, resolver].
+// Each case: [expression, context selector or null for document, result type, resolver kind]
+const C = [
+  ['//p', null, 7], ['//P', null, 7], ['//html:p', null, 7, 'html'], ['count(//*)', null, 1], ['count(//node())', null, 1],
+  ['//li[2]', null, 7], ['//li[last()]', null, 7], ['//li[position() > 2]', null, 7], ['//li[@class="odd"]', null, 7],
+  ['//li[@class="odd"][2]', null, 7], ['(//li)[2]', null, 7], ['//li[. > 2]', null, 7], ['sum(//li)', null, 1], ['sum(//li[1])', null, 1],
+  ['//div/@class', null, 7], ['//@id', null, 7], ['name(//div/@data-n)', null, 2], ['//div[@data-n = 3]/@id', null, 7],
+  ['string(//p[1])', null, 2], ['string(//span)', null, 2], ['normalize-space(//span)', null, 2], ['string-length(//span)', null, 1],
+  ['//text()', '#a', 7], ['.//text()', '#a', 7], ['text()', '#p1', 7], ['//comment()', null, 7], ['//p/node()', null, 7],
+  ['child::*', '#a', 7], ['descendant::*', '#a', 7], ['descendant-or-self::*', '#a', 7], ['parent::*', '#p1', 7],
+  ['ancestor::*', '#p1', 7], ['ancestor-or-self::*', '#p1', 7], ['following-sibling::*', '#p1', 7], ['preceding-sibling::*', '#p2', 7],
+  ['following::*', '#p2', 7], ['preceding::*', '#u', 7], ['self::p', '#p1', 7], ['self::div', '#p1', 7], ['..', '#p1', 7], ['.', '#p1', 7],
+  ['attribute::*', '#a', 7], ['namespace::*', '#a', 7], ['//svg', null, 7], ['//svg:svg', null, 7, 'svg'], ['//svg:rect', null, 7, 'svg'],
+  ['//*[local-name()="rect"]', null, 7], ['//*[name()="rect"]', null, 7], ['name(//body)', null, 2], ['local-name(//body)', null, 2],
+  ['namespace-uri(//body)', null, 2], ['namespace-uri(//*[local-name()="rect"])', null, 2], ['name(//*[local-name()="circle"])', null, 2],
+  ['//DIV', null, 7], ['//div[@ID="upper"]', null, 7], ['//*[@ID]', null, 7], ['//td', null, 7], ['//tbody', null, 7], ['//table/tr', null, 7],
+  ['id("p2")', null, 7], ['id("p1 p2 nope")', null, 7], ['id(//li/@class)', null, 7], ['//p[lang("fr")]', null, 7], ['//p[lang("en")]', null, 7],
+  ['concat("a", 1, true())', null, 2], ['starts-with("abc", "ab")', null, 3], ['contains("abc", "bc")', null, 3], ['substring-before("1999/04/01", "/")', null, 2],
+  ['substring-after("1999/04/01", "/")', null, 2], ['substring("12345", 1.5, 2.6)', null, 2], ['substring("12345", 0, 3)', null, 2], ['substring("12345", 0 div 0, 3)', null, 2],
+  ['substring("12345", 1, 0 div 0)', null, 2], ['substring("12345", -42, 1 div 0)', null, 2], ['substring("12345", -1 div 0, 1 div 0)', null, 2],
+  ['translate("bar","abc","ABC")', null, 2], ['translate("--aaa--","abc-","ABC")', null, 2], ['string(1 div 0)', null, 2], ['string(-1 div 0)', null, 2],
+  ['string(0 div 0)', null, 2], ['string(-0)', null, 2], ['string(1.5)', null, 2], ['string(100000000000000000000)', null, 2], ['string(0.0000001)', null, 2],
+  ['string(1e3)', null, 2], ['number("  12 ")', null, 1], ['number("1e3")', null, 1], ['number("abc")', null, 1], ['number(true())', null, 1],
+  ['floor(-1.5)', null, 1], ['ceiling(-1.5)', null, 1], ['round(-1.5)', null, 1], ['round(2.5)', null, 1], ['round(-0.4)', null, 1], ['string(round(-0.4))', null, 2],
+  ['7 mod 3', null, 1], ['-7 mod 3', null, 1], ['7.5 mod 2', null, 1], ['5 div 2', null, 1], ['1 - - 1', null, 1], ['2 * 3 + 1', null, 1],
+  ['1 = 1.0', null, 3], ['"a" = "a"', null, 3], ['//li = 2', null, 3], ['//li = "4.5"', null, 3], ['//li != 2', null, 3], ['//li < 2', null, 3], ['//li > 4', null, 3],
+  ['//li = //p', null, 3], ['//nothing = //nothing', null, 3], ['//nothing != //nothing', null, 3], ['//li = true()', null, 3], ['//nothing = false()', null, 3],
+  ['true() and false()', null, 3], ['true() or false()', null, 3], ['not(0)', null, 3], ['boolean("")', null, 3], ['boolean(" ")', null, 3], ['boolean(//li)', null, 3],
+  ['//li | //p', null, 7], ['(//p | //li)[1]', null, 7], ['//p[1] | //p[1]', null, 7], ['count(//li[position() mod 2 = 0])', null, 1],
+  ['//li', null, 5], ['//li', null, 4], ['//li', null, 6], ['//li', null, 8], ['//li', null, 9], ['//li', null, 0], ['count(//li)', null, 0], ['"s"', null, 0], ['1 = 1', null, 0],
+  ['//li[1]/text()', null, 9], ['//input/@value', null, 9], ['string(//input/@value)', null, 2], ['//a/@href', null, 9],
+  ['/', '#p1', 7], ['/html', null, 7], ['/html/body/div/p[2]', null, 7], ['//body/*[1]', null, 7], ['//*[self::p or self::li][3]', null, 7],
+  ['//p[b]', null, 7], ['//p[not(b)]', null, 7], ['//*[text()="1"]', null, 7], ['//li[.="2"]', null, 7], ['//li[number(.) = 4.5]', null, 7],
+  ['count(//li/following-sibling::li)', null, 1], ['//li[1]/following-sibling::li[1]', null, 7], ['//li[4]/preceding-sibling::li[1]', null, 7],
+  ['(//li[4]/preceding-sibling::li)[1]', null, 7], ['//li[4]/ancestor::*[1]', null, 7], ['//b/ancestor::*[last()]', null, 7],
+  ['', null, 7], ['//', null, 7], ['//li[', null, 7], ['foo()', null, 7], ['$x', null, 7], ['//li', null, 1], ['count(//li)', null, 7], ['//x:p', null, 7],
+  ['//x:p', null, 7, 'nullres'], ['1 +', null, 1], ['@', null, 7], ['//li)', null, 7], ['//li/', null, 7], ['count()', null, 1], ['substring("a")', null, 2],
+];
+
+const lines = [];
+const reported = [];
+addEventListener('error', e => reported.push(e.message));
+
+const desc = n => {
+	if (n === null) return 'null';
+	if (n.nodeType === 1) return (n.id ? n.localName + '#' + n.id : n.localName) + (n.namespaceURI === 'http://www.w3.org/1999/xhtml' ? '' : '{' + (n.namespaceURI || '') + '}');
+	if (n.nodeType === 2) return '@' + n.name + '=' + JSON.stringify(n.value) + '<' + (n.ownerElement && (n.ownerElement.id || n.ownerElement.localName));
+	if (n.nodeType === 3) return 'text' + JSON.stringify(n.data);
+	if (n.nodeType === 8) return 'comment' + JSON.stringify(n.data);
+	if (n.nodeType === 9) return 'document';
+	return 'node' + n.nodeType;
+};
+const res = { html: () => 'http://www.w3.org/1999/xhtml', svg: p => p === 'svg' ? 'http://www.w3.org/2000/svg' : null, nullres: () => null };
+for (const [x, ctx, type, r] of C) {
+	let s;
+	try {
+		const c = ctx ? document.querySelector(ctx) : document;
+		const v = document.evaluate(x, c, r ? res[r] : null, type, null);
+		const t = v.resultType;
+		if (t === 1) s = 'number ' + (Object.is(v.numberValue, -0) ? '-0' : String(v.numberValue));
+		else if (t === 2) s = 'string ' + JSON.stringify(v.stringValue);
+		else if (t === 3) s = 'boolean ' + v.booleanValue;
+		else if (t === 4 || t === 5) { const a = []; let n; while ((n = v.iterateNext())) a.push(desc(n)); s = 'iter' + t + ' ' + a.join(' '); }
+		else if (t === 6 || t === 7) { const a = []; for (let i = 0; i < v.snapshotLength; i++) a.push(desc(v.snapshotItem(i))); s = 'snap' + t + ' ' + a.join(' ') + ' len' + v.snapshotLength; }
+		else s = 'single' + t + ' ' + desc(v.singleNodeValue);
+	} catch (e) { s = 'throws ' + e.name + ': ' + e.message; }
+	lines.push(JSON.stringify([x, ctx, type, r || '']) + ' => ' + s);
+}
+// The API around it.
+const e = document.createExpression('//li', null);
+lines.push('expr ' + Object.prototype.toString.call(e) + ' ' + e.evaluate(document, 7, null).snapshotLength);
+const it = document.evaluate('//li', document, null, 5, null);
+it.iterateNext();
+document.getElementById('u').append(document.createElement('li'));
+try { it.iterateNext(); lines.push('mutated no throw'); } catch (er) { lines.push('mutated ' + er.name + ': ' + er.message); }
+lines.push('invalidIteratorState ' + it.invalidIteratorState);
+const sn = document.evaluate('//li', document, null, 7, null);
+document.getElementById('u').lastChild.remove();
+lines.push('snapshot after ' + sn.snapshotLength);
+for (const [k, f] of [['numberValue', v => v.numberValue], ['stringValue', v => v.stringValue], ['singleNodeValue', v => v.singleNodeValue], ['snapshotLength', v => v.snapshotLength], ['iterateNext', v => v.iterateNext()]]) {
+	try { f(document.evaluate('//li', document, null, 7, null)); lines.push(k + ' on snapshot ok'); } catch (er) { lines.push(k + ' on snapshot ' + er.name + ': ' + er.message); }
+}
+try { document.evaluate('//li', document, null, 10, null); lines.push('type 10 ok'); } catch (er) { lines.push('type 10 ' + er.name + ': ' + er.message); }
+try { document.evaluate('//li', null, null, 7, null); lines.push('null ctx ok'); } catch (er) { lines.push('null ctx ' + er.name + ': ' + er.message); }
+try { document.evaluate('//li'); lines.push('one arg ok'); } catch (er) { lines.push('one arg ' + er.name + ': ' + er.message); }
+lines.push('XPathResult ' + [XPathResult.ANY_TYPE, XPathResult.FIRST_ORDERED_NODE_TYPE, typeof XPathEvaluator, typeof XPathExpression, typeof document.createNSResolver].join(' '));
+const ev = new XPathEvaluator();
+lines.push('evaluator ' + ev.evaluate('count(//p)', document, null, 1, null).numberValue);
+const nsr = document.createNSResolver(document.documentElement);
+lines.push('nsresolver ' + (nsr === document.documentElement) + ' ' + typeof nsr.lookupNamespaceURI);
+const T = (k, f) => { try { lines.push(k + ' ' + f()); } catch (er) { lines.push(k + ' ' + er.name + ': ' + er.message); } };
+const frag = document.createDocumentFragment(); frag.append(document.createElement('i'), document.createElement('i'));
+T('fragment', () => document.evaluate('count(*)', frag, null, 1, null).numberValue);
+const det = document.createElement('div'); det.innerHTML = '<p>x</p><p>y</p>';
+T('detached', () => document.evaluate('count(//p)', det, null, 1, null).numberValue + ' ' + document.evaluate('count(.//p)', det, null, 1, null).numberValue + ' ' + document.evaluate('name(/*)', det, null, 2, null).stringValue);
+T('attr ctx', () => document.evaluate('name(..)', document.getElementById('a').getAttributeNode('data-n'), null, 2, null).stringValue);
+T('text ctx', () => document.evaluate('name(..)', document.getElementById('p1').firstChild, null, 2, null).stringValue);
+T('comment ctx', () => document.evaluate('name(..)', document.getElementById('p2').lastChild, null, 2, null).stringValue);
+T('other doc', () => { const d = document.implementation.createHTMLDocument('x'); d.body.innerHTML = '<p>1</p>'; return document.evaluate('count(//p)', d, null, 1, null).numberValue + ' ' + d.evaluate('count(//p)', d, null, 1, null).numberValue; });
+T('xml doc', () => { const S = 'http://www.w3.org/2000/svg'; const d = document.implementation.createDocument(S, 'svg'); d.documentElement.append(d.createElementNS(S, 'linearGradient'), d.createElementNS(S, 'rect')); const r = () => S; return [d.contentType, d.evaluate('count(//s:linearGradient)', d, r, 1, null).numberValue, d.evaluate('count(//s:lineargradient)', d, r, 1, null).numberValue, d.evaluate('count(//rect)', d, null, 1, null).numberValue, d.evaluate('count(//s:*)', d, r, 1, null).numberValue, d.evaluate('name(//s:rect)', d, r, 2, null).stringValue, document.evaluate('count(//linearGradient)', d, null, 1, null).numberValue].join(' '); });
+T('resolver obj', () => document.evaluate('count(//s:rect)', document, { lookupNamespaceURI: p => 'http://www.w3.org/2000/svg' }, 1, null).numberValue);
+T('resolver throws', () => document.evaluate('count(//s:rect)', document, () => { throw new Error('boom'); }, 1, null).numberValue);
+T('result reuse', () => { const r = document.evaluate('//li', document, null, 7, null); const r2 = document.evaluate('//p', document, null, 7, r); return (r === r2) + ' ' + r2.snapshotLength; });
+T('toString', () => [Object.prototype.toString.call(document.evaluate('1', document, null, 0, null)), String(XPathResult.prototype.constructor === XPathResult), XPathResult.length, XPathEvaluator.length, document.evaluate.length, document.createExpression.length].join(' '));
+T('XPathResult new', () => new XPathResult());
+T('expr reuse', () => { const e = document.createExpression('count(.//li)'); return e.evaluate(document.getElementById('u')).numberValue + ' ' + e.evaluate(document.getElementById('a')).numberValue; });
+T('number arg types', () => document.evaluate('//li', document, null, '7', null).resultType + ' ' + document.evaluate('//li', document, null, 65543, null).resultType);
+T('order', () => { const r = document.evaluate('//b | //div | //p | //html', document, null, 4, null); const a = []; let n; while ((n = r.iterateNext())) a.push(n.localName); return a.join(','); });
+T('attr order', () => { const r = document.evaluate('//div[@id="a"]/@* | //div[@id="a"]', document, null, 7, null); const a = []; for (let i = 0; i < r.snapshotLength; i++) a.push(r.snapshotItem(i).nodeName); return a.join(','); });
+T('template', () => { document.body.insertAdjacentHTML('beforeend', '<template id=tp><b>in</b></template>'); return document.evaluate('count(//template/b)', document, null, 1, null).numberValue + ' ' + document.evaluate('count(//template/node())', document, null, 1, null).numberValue; });
+T('shadow', () => { const h = document.createElement('div'); document.body.append(h); h.attachShadow({ mode: 'open' }).innerHTML = '<em>s</em>'; return document.evaluate('count(//em)', document, null, 1, null).numberValue + ' ' + document.evaluate('count(.//em)', h.shadowRoot, null, 1, null).numberValue + ' ' + document.evaluate('count(//em)', h.shadowRoot.firstChild, null, 1, null).numberValue; });
+T('cdata like', () => document.evaluate('string(//script[1])', document, null, 2, null).stringValue.length > 0);
+
+// The same on a smaller page.
+{
+document.documentElement.removeAttribute('lang');
+document.head.replaceChildren();
+document.body.innerHTML = '<div id=a title=t><p id=p1>x</p><p id=p2>y</p></div><svg><rect xlink:href="#a" xml:lang="en-US"/></svg>';
+
+const T2 = (k, f) => { try { lines.push(k + ' ' + f()); } catch (e) { lines.push(k + ' ' + e.name + ': ' + e.message); } };
+const it = () => document.evaluate('//p', document, null, 5, null);
+for (const [k, f] of [['setAttribute', () => document.getElementById('a').setAttribute('data-x', '1')], ['text data', () => document.getElementById('p1').firstChild.data = 'z'],
+	['append', () => document.getElementById('a').append('t')], ['classList', () => document.getElementById('a').classList.add('c')],
+	['detached', () => document.createElement('div').append('x')], ['none', () => 0],
+	['removeAttribute', () => document.getElementById('a').removeAttribute('title')]]) {
+	T2('mut ' + k, () => { const r = it(); r.iterateNext(); f(); try { r.iterateNext(); return 'ok ' + r.invalidIteratorState; } catch (e) { return e.name + ' ' + r.invalidIteratorState; } });
+}
+const nums = ['1 div 3', '2 div 3', '123456789', '1234567', '123456', '999999.5', '999999.4', '1000000', '123456.7', '0.000001', '0.0000012345', '-1234567', '1000000000000000000000', '0.1 + 0.2', '1.0000005', '1234565', '0.00001', '0.0001234567', '-0.5', '12345678901234567890', '100', '1 div 1024', '33.333333333', '5e-324 * 1', '0.0000005', '9.999995', '99999.95'];
+for (const n of nums) T2('num ' + n, () => document.evaluate('string(' + n + ')', document, null, 2, null).stringValue);
+for (const s of ['" 1 "', '"1 2"', '"1."', '".5"', '"-.5"', '"."', '"-"', '""', '"--1"', '"1-"', '"+1"', '" 1"', '"　1"', '"\t1\n"', '"0x10"', '"Infinity"', '"1,5"', '"٣"']) T2('tonum ' + s, () => { const v = document.evaluate('number(' + s + ')', document, null, 1, null).numberValue; return Object.is(v, -0) ? '-0' : String(v); });
+T2('res 5', () => document.evaluate('//svg:rect', document, 5, 7, null).snapshotLength);
+T2('res {}', () => document.evaluate('//svg:rect', document, {}, 7, null).snapshotLength);
+T2('res node', () => document.evaluate('//svg:rect', document, document.documentElement, 7, null).snapshotLength);
+T2('res nsnode', () => document.evaluate('count(//svg:rect)', document, document.querySelector('svg'), 1, null).numberValue);
+T2('res null uri', () => document.evaluate('//svg:rect', document, () => null, 7, null).snapshotLength);
+T2('res empty uri', () => document.evaluate('count(//svg:rect)', document, () => '', 1, null).numberValue);
+T2('res calls', () => { const c = []; try { document.evaluate('//a:x[b:y]/c:z[d:w = 1]', document, p => (c.push(p), 'urn:' + p), 7, null); } catch (e) { c.push(e.name); } return c.join(','); });
+T2('res calls fail', () => { const c = []; try { document.evaluate('//a:x[b:y]/c:z', document, p => (c.push(p), p === 'b' ? null : 'urn:' + p), 7, null); } catch (e) { c.push(e.name); } return c.join(','); });
+T2('res calls syntax', () => { const c = []; try { document.evaluate('//a:x/b:y[', document, p => (c.push(p), 'urn:' + p), 7, null); } catch (e) { c.push(e.name); } return c.join(','); });
+T2('res this', () => { let t; document.evaluate('//a:x', document, { lookupNamespaceURI(p) { t = this; return 'u'; } }, 7, null); return t && typeof t; });
+T2('res star', () => document.evaluate('count(//svg:*)', document, () => 'http://www.w3.org/2000/svg', 1, null).numberValue);
+T2('xlink', () => document.evaluate('count(//@xl:href)', document, () => 'http://www.w3.org/1999/xlink', 1, null).numberValue + ' ' + document.evaluate('name(//@*[local-name()="href"])', document, null, 2, null).stringValue + ' ' + document.evaluate('namespace-uri(//@*[local-name()="href"])', document, null, 2, null).stringValue);
+T2('xml:lang', () => document.evaluate('count(//*[lang("en")])', document, null, 1, null).numberValue);
+T2('union err', () => document.evaluate('1 | //p', document, null, 7, null).snapshotLength);
+T2('count err', () => document.evaluate('count("s")', document, null, 1, null).numberValue);
+T2('path err', () => document.evaluate('"s"/p', document, null, 7, null).snapshotLength);
+T2('filter err', () => document.evaluate('"s"[1]', document, null, 2, null).stringValue);
+T2('local-name str', () => document.evaluate('local-name("s")', document, null, 2, null).stringValue);
+T2('sum str', () => document.evaluate('sum("3")', document, null, 1, null).numberValue);
+T2('var', () => document.evaluate('$a:b', document, null, 2, null).stringValue);
+T2('var2', () => document.evaluate('concat($x, "y")', document, null, 2, null).stringValue);
+T2('unordered', () => { const r = document.evaluate('//p/ancestor::* | //p', document, null, 6, null); return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i).localName).join(','); });
+T2('unordered2', () => { const r = document.evaluate('//p/..//p[1]', document, null, 4, null); const a = []; let n; while ((n = r.iterateNext())) a.push(n.id); return a.join(','); });
+T2('unordered3', () => { const r = document.evaluate('//*[1]', document, null, 6, null); return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i).localName).join(','); });
+T2('unordered4', () => { const r = document.evaluate('//p/ancestor::*', document, null, 9, null); return r.singleNodeValue.localName; });
+T2('unordered5', () => { const r = document.evaluate('id("p2 p1 a")', document, null, 4, null); const a = []; let n; while ((n = r.iterateNext())) a.push(n.id); return a.join(','); });
+T2('protos', () => ['XPathResult', 'XPathExpression', 'XPathEvaluator'].map(n => n + ':' + Object.getOwnPropertyNames(window[n].prototype).join('|') + ';' + Object.getOwnPropertyNames(window[n]).join('|')).join(' / '));
+T2('doc protos', () => Object.getOwnPropertyNames(Document.prototype).filter(n => /xpath|evaluate|Expression|NSResolver/i.test(n)).join(','));
+T2('createExpression err', () => document.createExpression('//', null));
+T2('createExpression ns err', () => document.createExpression('//x:y'));
+T2('expr evaluate 0 args', () => document.createExpression('1').evaluate());
+T2('expr evaluate null', () => document.createExpression('1').evaluate(null));
+T2('doctype ctx', () => document.evaluate('1', document.doctype || document.implementation.createDocumentType('a', '', ''), null, 1, null).numberValue);
+T2('window ctx', () => document.evaluate('1', window, null, 1, null).numberValue);
+T2('snapshotItem', () => { const r = document.evaluate('//p', document, null, 7, null); return [r.snapshotItem(5), r.snapshotItem(-1), r.snapshotItem('1').id, r.snapshotItem(4294967297).id].join(','); });
+T2('detached attr', () => { const a = document.createAttribute('q'); a.value = 'v'; return document.evaluate('string(.)', a, null, 2, null).stringValue + '|' + document.evaluate('count(/)', a, null, 1, null).numberValue + '|' + document.evaluate('count(..)', a, null, 1, null).numberValue; });
+T2('attr root', () => { const a = document.getElementById('a').getAttributeNode('id'); return document.evaluate('count(/*)', a, null, 1, null).numberValue + '|' + document.evaluate('name(/)', a, null, 2, null).stringValue + '|' + document.evaluate('string(/)', a, null, 2, null).stringValue; });
+T2('long', () => { const d = document.createElement('div'); d.innerHTML = '<i></i>'.repeat(12000); return document.evaluate('count(.//i | .//i)', d, null, 1, null).numberValue; });
+T2('surrogate', () => document.evaluate('string-length("a😀b")', document, null, 1, null).numberValue + ' ' + document.evaluate('substring("a😀b", 2, 1)', document, null, 2, null).stringValue.length + ' ' + document.evaluate('translate("a😀b", "😀", "xy")', document, null, 2, null).stringValue);
+T2('names', () => ['//_a', '//a.b', '//a-b', '//é', '//a·', '//ǅ', '//ʰa', '//a:', '//a :b', '// a', '/ /a', '//a [1]', 'child :: p', '@ id', '//p[1 ]', '1.', '.5', '1.5.5', '..5', '1 . 5', '-1', '- -1', '//p mod 2', 'div', 'and', '//and', '//p and', '*', '* * *', 'a * b', '//*[*]', 'node()', 'text ()', 'processing-instruction("x")', 'processing-instruction(x)', 'comment(1)', 'last(1)', 'position()', 'true', 'child::text', '$x[1]', '(1)[1]', '(1)', '(//p)/..', '//p/(.)'].map(x => { try { document.evaluate(x, document, null, 0, null); return x + '=ok'; } catch (e) { return x + '=' + e.name; } }).join(' '));
+
+}
+{
+	const ok = s => { try { document.evaluate(s, document, null, 0, null); return 'ok'; } catch (e) { return e.name; } };
+	lines.push('deep ' + ok('('.repeat(30000) + '1' + ')'.repeat(30000)) + ' ' + ok('not('.repeat(30000) + '1' + ')'.repeat(30000)) + ' ' + ok('-'.repeat(30000) + '1') + ' ' + ok('1' + '+1'.repeat(30000)) + ' ' + ok('//p' + '|//p'.repeat(30000)) + ' ' + ok('(//p)' + '[1]'.repeat(30000)));
+}
+lines.push('reported ' + reported.join(' | '));
+fetch('/result', { method: 'POST', body: lines.join('\n') });
+</script>
+</body></html>

@@ -50,11 +50,17 @@ of its own.
 
 ### Platform APIs
 
-Not implemented yet: form-associated custom elements (`ElementInternals`), `CloseWatcher`, XPath
-(`document.evaluate`, and so `xpath=` locators), `URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed
-interfaces (`SVGLength` and the animated values), `WebSocketStream`, service workers, shared
-workers, Media Source Extensions and media playback, Web Audio, WebRTC and the Payment Request
-API.
+Not implemented yet: form-associated custom elements (`ElementInternals`), `CloseWatcher`,
+`URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
+the animated values), `WebSocketStream`, service workers, shared workers, Media Source Extensions
+and media playback, Web Audio, WebRTC and the Payment Request API.
+
+XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
+and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML
+namespaces, `createElement` lowercases names in XML documents too, and `lookupNamespaceURI` finds
+no prefix an attribute declares but `xlink`. XPath iterates as Chrome does, except that a change
+to any document invalidates an XPath iterator, where Chrome counts each document's changes apart,
+and setting an attribute to the value it has does not, where in Chrome it does.
 
 Editing content that is `contenteditable` covers text, paragraphs, line breaks, deleting,
 selecting and `execCommand`'s commands for those, but not formatting, undo or paste, and a click

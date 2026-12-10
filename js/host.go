@@ -1273,6 +1273,7 @@ func (r *Runtime) host() wjs.Value {
 		return undef, nil
 	})
 	r.scriptHost(set)
+	r.xpathHost(set)
 	return h
 }
 

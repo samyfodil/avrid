@@ -51,6 +51,10 @@ const windowRef = ^dom.Ref(0)
 // Document is the page's document node.
 func (p *Page) Document() Node { return p.node(p.doc.Root) }
 
+// TreeVersion is a number that changes whenever the tree of any of the
+// page's documents does, or a name, attribute or text in one.
+func (p *Page) TreeVersion() uint64 { return p.doc.Version() }
+
 // Window is the page's window, as an event target.
 func (p *Page) Window() Node { return p.node(windowRef) }
 

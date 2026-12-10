@@ -1,0 +1,296 @@
+["//p",null,7,""] => snap7 p#p1 p#p2 len2
+["//P",null,7,""] => snap7 p#p1 p#p2 len2
+["//html:p",null,7,"html"] => snap7 p#p1 p#p2 len2
+["count(//*)",null,1,""] => number 27
+["count(//node())",null,1,""] => number 49
+["//li[2]",null,7,""] => snap7 li len1
+["//li[last()]",null,7,""] => snap7 li len1
+["//li[position() > 2]",null,7,""] => snap7 li li len2
+["//li[@class=\"odd\"]",null,7,""] => snap7 li li len2
+["//li[@class=\"odd\"][2]",null,7,""] => snap7 li len1
+["(//li)[2]",null,7,""] => snap7 li len1
+["//li[. > 2]",null,7,""] => snap7 li li len2
+["sum(//li)",null,1,""] => number 10.5
+["sum(//li[1])",null,1,""] => number 1
+["//div/@class",null,7,""] => snap7 @class="x y"<a len1
+["//@id",null,7,""] => snap7 @id="a"<a @id="p1"<p1 @id="p2"<p2 @id="u"<u @id="s"<s @id="r"<r @id="ci"<ci @id="t"<t @id="upper"<upper @id="in"<in @id="ln"<ln len11
+["name(//div/@data-n)",null,2,""] => string "data-n"
+["//div[@data-n = 3]/@id",null,7,""] => snap7 @id="a"<a len1
+["string(//p[1])",null,2,""] => string "one two three"
+["string(//span)",null,2,""] => string "  sp  ace  "
+["normalize-space(//span)",null,2,""] => string "sp ace"
+["string-length(//span)",null,1,""] => number 11
+["//text()","#a",7,""] => snap7 text"XPath" text"\n" text"one " text"two" text" three" text"deux" text"  sp  ace  " text"\n" text"1" text"2" text"3" text"4.5" text"\n" text"\n" text"c" text"\n" text"U" text"link" text"\n" text"\n// Each case: [expression, context selector or null for the document, result type, resolver].\n// Each case: [expression, context selector or null for document, result type, resolver kind]\nconst C = [\n  ['//p', null, 7], ['//P', null, 7], ['//html:p', null, 7, 'html'], ['count(//*)', null, 1], ['count(//node())', null, 1],\n  ['//li[2]', null, 7], ['//li[last()]', null, 7], ['//li[position() > 2]', null, 7], ['//li[@class=\"odd\"]', null, 7],\n  ['//li[@class=\"odd\"][2]', null, 7], ['(//li)[2]', null, 7], ['//li[. > 2]', null, 7], ['sum(//li)', null, 1], ['sum(//li[1])', null, 1],\n  ['//div/@class', null, 7], ['//@id', null, 7], ['name(//div/@data-n)', null, 2], ['//div[@data-n = 3]/@id', null, 7],\n  ['string(//p[1])', null, 2], ['string(//span)', null, 2], ['normalize-space(//span)', null, 2], ['string-length(//span)', null, 1],\n  ['//text()', '#a', 7], ['.//text()', '#a', 7], ['text()', '#p1', 7], ['//comment()', null, 7], ['//p/node()', null, 7],\n  ['child::*', '#a', 7], ['descendant::*', '#a', 7], ['descendant-or-self::*', '#a', 7], ['parent::*', '#p1', 7],\n  ['ancestor::*', '#p1', 7], ['ancestor-or-self::*', '#p1', 7], ['following-sibling::*', '#p1', 7], ['preceding-sibling::*', '#p2', 7],\n  ['following::*', '#p2', 7], ['preceding::*', '#u', 7], ['self::p', '#p1', 7], ['self::div', '#p1', 7], ['..', '#p1', 7], ['.', '#p1', 7],\n  ['attribute::*', '#a', 7], ['namespace::*', '#a', 7], ['//svg', null, 7], ['//svg:svg', null, 7, 'svg'], ['//svg:rect', null, 7, 'svg'],\n  ['//*[local-name()=\"rect\"]', null, 7], ['//*[name()=\"rect\"]', null, 7], ['name(//body)', null, 2], ['local-name(//body)', null, 2],\n  ['namespace-uri(//body)', null, 2], ['namespace-uri(//*[local-name()=\"rect\"])', null, 2], ['name(//*[local-name()=\"circle\"])', null, 2],\n  ['//DIV', null, 7], ['//div[@ID=\"upper\"]', null, 7], ['//*[@ID]', null, 7], ['//td', null, 7], ['//tbody', null, 7], ['//table/tr', null, 7],\n  ['id(\"p2\")', null, 7], ['id(\"p1 p2 nope\")', null, 7], ['id(//li/@class)', null, 7], ['//p[lang(\"fr\")]', null, 7], ['//p[lang(\"en\")]', null, 7],\n  ['concat(\"a\", 1, true())', null, 2], ['starts-with(\"abc\", \"ab\")', null, 3], ['contains(\"abc\", \"bc\")', null, 3], ['substring-before(\"1999/04/01\", \"/\")', null, 2],\n  ['substring-after(\"1999/04/01\", \"/\")', null, 2], ['substring(\"12345\", 1.5, 2.6)', null, 2], ['substring(\"12345\", 0, 3)', null, 2], ['substring(\"12345\", 0 div 0, 3)', null, 2],\n  ['substring(\"12345\", 1, 0 div 0)', null, 2], ['substring(\"12345\", -42, 1 div 0)', null, 2], ['substring(\"12345\", -1 div 0, 1 div 0)', null, 2],\n  ['translate(\"bar\",\"abc\",\"ABC\")', null, 2], ['translate(\"--aaa--\",\"abc-\",\"ABC\")', null, 2], ['string(1 div 0)', null, 2], ['string(-1 div 0)', null, 2],\n  ['string(0 div 0)', null, 2], ['string(-0)', null, 2], ['string(1.5)', null, 2], ['string(100000000000000000000)', null, 2], ['string(0.0000001)', null, 2],\n  ['string(1e3)', null, 2], ['number(\"  12 \")', null, 1], ['number(\"1e3\")', null, 1], ['number(\"abc\")', null, 1], ['number(true())', null, 1],\n  ['floor(-1.5)', null, 1], ['ceiling(-1.5)', null, 1], ['round(-1.5)', null, 1], ['round(2.5)', null, 1], ['round(-0.4)', null, 1], ['string(round(-0.4))', null, 2],\n  ['7 mod 3', null, 1], ['-7 mod 3', null, 1], ['7.5 mod 2', null, 1], ['5 div 2', null, 1], ['1 - - 1', null, 1], ['2 * 3 + 1', null, 1],\n  ['1 = 1.0', null, 3], ['\"a\" = \"a\"', null, 3], ['//li = 2', null, 3], ['//li = \"4.5\"', null, 3], ['//li != 2', null, 3], ['//li < 2', null, 3], ['//li > 4', null, 3],\n  ['//li = //p', null, 3], ['//nothing = //nothing', null, 3], ['//nothing != //nothing', null, 3], ['//li = true()', null, 3], ['//nothing = false()', null, 3],\n  ['true() and false()', null, 3], ['true() or false()', null, 3], ['not(0)', null, 3], ['boolean(\"\")', null, 3], ['boolean(\" \")', null, 3], ['boolean(//li)', null, 3],\n  ['//li | //p', null, 7], ['(//p | //li)[1]', null, 7], ['//p[1] | //p[1]', null, 7], ['count(//li[position() mod 2 = 0])', null, 1],\n  ['//li', null, 5], ['//li', null, 4], ['//li', null, 6], ['//li', null, 8], ['//li', null, 9], ['//li', null, 0], ['count(//li)', null, 0], ['\"s\"', null, 0], ['1 = 1', null, 0],\n  ['//li[1]/text()', null, 9], ['//input/@value', null, 9], ['string(//input/@value)', null, 2], ['//a/@href', null, 9],\n  ['/', '#p1', 7], ['/html', null, 7], ['/html/body/div/p[2]', null, 7], ['//body/*[1]', null, 7], ['//*[self::p or self::li][3]', null, 7],\n  ['//p[b]', null, 7], ['//p[not(b)]', null, 7], ['//*[text()=\"1\"]', null, 7], ['//li[.=\"2\"]', null, 7], ['//li[number(.) = 4.5]', null, 7],\n  ['count(//li/following-sibling::li)', null, 1], ['//li[1]/following-sibling::li[1]', null, 7], ['//li[4]/preceding-sibling::li[1]', null, 7],\n  ['(//li[4]/preceding-sibling::li)[1]', null, 7], ['//li[4]/ancestor::*[1]', null, 7], ['//b/ancestor::*[last()]', null, 7],\n  ['', null, 7], ['//', null, 7], ['//li[', null, 7], ['foo()', null, 7], ['$x', null, 7], ['//li', null, 1], ['count(//li)', null, 7], ['//x:p', null, 7],\n  ['//x:p', null, 7, 'nullres'], ['1 +', null, 1], ['@', null, 7], ['//li)', null, 7], ['//li/', null, 7], ['count()', null, 1], ['substring(\"a\")', null, 2],\n];\n\nconst lines = [];\nconst reported = [];\naddEventListener('error', e => reported.push(e.message));\n\nconst desc = n => {\n\tif (n === null) return 'null';\n\tif (n.nodeType === 1) return (n.id ? n.localName + '#' + n.id : n.localName) + (n.namespaceURI === 'http://www.w3.org/1999/xhtml' ? '' : '{' + (n.namespaceURI || '') + '}');\n\tif (n.nodeType === 2) return '@' + n.name + '=' + JSON.stringify(n.value) + '<' + (n.ownerElement && (n.ownerElement.id || n.ownerElement.localName));\n\tif (n.nodeType === 3) return 'text' + JSON.stringify(n.data);\n\tif (n.nodeType === 8) return 'comment' + JSON.stringify(n.data);\n\tif (n.nodeType === 9) return 'document';\n\treturn 'node' + n.nodeType;\n};\nconst res = { html: () => 'http://www.w3.org/1999/xhtml', svg: p => p === 'svg' ? 'http://www.w3.org/2000/svg' : null, nullres: () => null };\nfor (const [x, ctx, type, r] of C) {\n\tlet s;\n\ttry {\n\t\tconst c = ctx ? document.querySelector(ctx) : document;\n\t\tconst v = document.evaluate(x, c, r ? res[r] : null, type, null);\n\t\tconst t = v.resultType;\n\t\tif (t === 1) s = 'number ' + (Object.is(v.numberValue, -0) ? '-0' : String(v.numberValue));\n\t\telse if (t === 2) s = 'string ' + JSON.stringify(v.stringValue);\n\t\telse if (t === 3) s = 'boolean ' + v.booleanValue;\n\t\telse if (t === 4 || t === 5) { const a = []; let n; while ((n = v.iterateNext())) a.push(desc(n)); s = 'iter' + t + ' ' + a.join(' '); }\n\t\telse if (t === 6 || t === 7) { const a = []; for (let i = 0; i < v.snapshotLength; i++) a.push(desc(v.snapshotItem(i))); s = 'snap' + t + ' ' + a.join(' ') + ' len' + v.snapshotLength; }\n\t\telse s = 'single' + t + ' ' + desc(v.singleNodeValue);\n\t} catch (e) { s = 'throws ' + e.name + ': ' + e.message; }\n\tlines.push(JSON.stringify([x, ctx, type, r || '']) + ' => ' + s);\n}\n// The API around it.\nconst e = document.createExpression('//li', null);\nlines.push('expr ' + Object.prototype.toString.call(e) + ' ' + e.evaluate(document, 7, null).snapshotLength);\nconst it = document.evaluate('//li', document, null, 5, null);\nit.iterateNext();\ndocument.getElementById('u').append(document.createElement('li'));\ntry { it.iterateNext(); lines.push('mutated no throw'); } catch (er) { lines.push('mutated ' + er.name + ': ' + er.message); }\nlines.push('invalidIteratorState ' + it.invalidIteratorState);\nconst sn = document.evaluate('//li', document, null, 7, null);\ndocument.getElementById('u').lastChild.remove();\nlines.push('snapshot after ' + sn.snapshotLength);\nfor (const [k, f] of [['numberValue', v => v.numberValue], ['stringValue', v => v.stringValue], ['singleNodeValue', v => v.singleNodeValue], ['snapshotLength', v => v.snapshotLength], ['iterateNext', v => v.iterateNext()]]) {\n\ttry { f(document.evaluate('//li', document, null, 7, null)); lines.push(k + ' on snapshot ok'); } catch (er) { lines.push(k + ' on snapshot ' + er.name + ': ' + er.message); }\n}\ntry { document.evaluate('//li', document, null, 10, null); lines.push('type 10 ok'); } catch (er) { lines.push('type 10 ' + er.name + ': ' + er.message); }\ntry { document.evaluate('//li', null, null, 7, null); lines.push('null ctx ok'); } catch (er) { lines.push('null ctx ' + er.name + ': ' + er.message); }\ntry { document.evaluate('//li'); lines.push('one arg ok'); } catch (er) { lines.push('one arg ' + er.name + ': ' + er.message); }\nlines.push('XPathResult ' + [XPathResult.ANY_TYPE, XPathResult.FIRST_ORDERED_NODE_TYPE, typeof XPathEvaluator, typeof XPathExpression, typeof document.createNSResolver].join(' '));\nconst ev = new XPathEvaluator();\nlines.push('evaluator ' + ev.evaluate('count(//p)', document, null, 1, null).numberValue);\nconst nsr = document.createNSResolver(document.documentElement);\nlines.push('nsresolver ' + (nsr === document.documentElement) + ' ' + typeof nsr.lookupNamespaceURI);\nconst T = (k, f) => { try { lines.push(k + ' ' + f()); } catch (er) { lines.push(k + ' ' + er.name + ': ' + er.message); } };\nconst frag = document.createDocumentFragment(); frag.append(document.createElement('i'), document.createElement('i'));\nT('fragment', () => document.evaluate('count(*)', frag, null, 1, null).numberValue);\nconst det = document.createElement('div'); det.innerHTML = '<p>x</p><p>y</p>';\nT('detached', () => document.evaluate('count(//p)', det, null, 1, null).numberValue + ' ' + document.evaluate('count(.//p)', det, null, 1, null).numberValue + ' ' + document.evaluate('name(/*)', det, null, 2, null).stringValue);\nT('attr ctx', () => document.evaluate('name(..)', document.getElementById('a').getAttributeNode('data-n'), null, 2, null).stringValue);\nT('text ctx', () => document.evaluate('name(..)', document.getElementById('p1').firstChild, null, 2, null).stringValue);\nT('comment ctx', () => document.evaluate('name(..)', document.getElementById('p2').lastChild, null, 2, null).stringValue);\nT('other doc', () => { const d = document.implementation.createHTMLDocument('x'); d.body.innerHTML = '<p>1</p>'; return document.evaluate('count(//p)', d, null, 1, null).numberValue + ' ' + d.evaluate('count(//p)', d, null, 1, null).numberValue; });\nT('xml doc', () => { const S = 'http://www.w3.org/2000/svg'; const d = document.implementation.createDocument(S, 'svg'); d.documentElement.append(d.createElementNS(S, 'linearGradient'), d.createElementNS(S, 'rect')); const r = () => S; return [d.contentType, d.evaluate('count(//s:linearGradient)', d, r, 1, null).numberValue, d.evaluate('count(//s:lineargradient)', d, r, 1, null).numberValue, d.evaluate('count(//rect)', d, null, 1, null).numberValue, d.evaluate('count(//s:*)', d, r, 1, null).numberValue, d.evaluate('name(//s:rect)', d, r, 2, null).stringValue, document.evaluate('count(//linearGradient)', d, null, 1, null).numberValue].join(' '); });\nT('resolver obj', () => document.evaluate('count(//s:rect)', document, { lookupNamespaceURI: p => 'http://www.w3.org/2000/svg' }, 1, null).numberValue);\nT('resolver throws', () => document.evaluate('count(//s:rect)', document, () => { throw new Error('boom'); }, 1, null).numberValue);\nT('result reuse', () => { const r = document.evaluate('//li', document, null, 7, null); const r2 = document.evaluate('//p', document, null, 7, r); return (r === r2) + ' ' + r2.snapshotLength; });\nT('toString', () => [Object.prototype.toString.call(document.evaluate('1', document, null, 0, null)), String(XPathResult.prototype.constructor === XPathResult), XPathResult.length, XPathEvaluator.length, document.evaluate.length, document.createExpression.length].join(' '));\nT('XPathResult new', () => new XPathResult());\nT('expr reuse', () => { const e = document.createExpression('count(.//li)'); return e.evaluate(document.getElementById('u')).numberValue + ' ' + e.evaluate(document.getElementById('a')).numberValue; });\nT('number arg types', () => document.evaluate('//li', document, null, '7', null).resultType + ' ' + document.evaluate('//li', document, null, 65543, null).resultType);\nT('order', () => { const r = document.evaluate('//b | //div | //p | //html', document, null, 4, null); const a = []; let n; while ((n = r.iterateNext())) a.push(n.localName); return a.join(','); });\nT('attr order', () => { const r = document.evaluate('//div[@id=\"a\"]/@* | //div[@id=\"a\"]', document, null, 7, null); const a = []; for (let i = 0; i < r.snapshotLength; i++) a.push(r.snapshotItem(i).nodeName); return a.join(','); });\nT('template', () => { document.body.insertAdjacentHTML('beforeend', '<template id=tp><b>in</b></template>'); return document.evaluate('count(//template/b)', document, null, 1, null).numberValue + ' ' + document.evaluate('count(//template/node())', document, null, 1, null).numberValue; });\nT('shadow', () => { const h = document.createElement('div'); document.body.append(h); h.attachShadow({ mode: 'open' }).innerHTML = '<em>s</em>'; return document.evaluate('count(//em)', document, null, 1, null).numberValue + ' ' + document.evaluate('count(.//em)', h.shadowRoot, null, 1, null).numberValue + ' ' + document.evaluate('count(//em)', h.shadowRoot.firstChild, null, 1, null).numberValue; });\nT('cdata like', () => document.evaluate('string(//script[1])', document, null, 2, null).stringValue.length > 0);\n\n// The same on a smaller page.\n{\ndocument.documentElement.removeAttribute('lang');\ndocument.head.replaceChildren();\ndocument.body.innerHTML = '<div id=a title=t><p id=p1>x</p><p id=p2>y</p></div><svg><rect xlink:href=\"#a\" xml:lang=\"en-US\"/></svg>';\n\nconst T2 = (k, f) => { try { lines.push(k + ' ' + f()); } catch (e) { lines.push(k + ' ' + e.name + ': ' + e.message); } };\nconst it = () => document.evaluate('//p', document, null, 5, null);\nfor (const [k, f] of [['setAttribute', () => document.getElementById('a').setAttribute('data-x', '1')], ['text data', () => document.getElementById('p1').firstChild.data = 'z'],\n\t['append', () => document.getElementById('a').append('t')], ['classList', () => document.getElementById('a').classList.add('c')],\n\t['detached', () => document.createElement('div').append('x')], ['none', () => 0],\n\t['removeAttribute', () => document.getElementById('a').removeAttribute('title')]]) {\n\tT2('mut ' + k, () => { const r = it(); r.iterateNext(); f(); try { r.iterateNext(); return 'ok ' + r.invalidIteratorState; } catch (e) { return e.name + ' ' + r.invalidIteratorState; } });\n}\nconst nums = ['1 div 3', '2 div 3', '123456789', '1234567', '123456', '999999.5', '999999.4', '1000000', '123456.7', '0.000001', '0.0000012345', '-1234567', '1000000000000000000000', '0.1 + 0.2', '1.0000005', '1234565', '0.00001', '0.0001234567', '-0.5', '12345678901234567890', '100', '1 div 1024', '33.333333333', '5e-324 * 1', '0.0000005', '9.999995', '99999.95'];\nfor (const n of nums) T2('num ' + n, () => document.evaluate('string(' + n + ')', document, null, 2, null).stringValue);\nfor (const s of ['\" 1 \"', '\"1 2\"', '\"1.\"', '\".5\"', '\"-.5\"', '\".\"', '\"-\"', '\"\"', '\"--1\"', '\"1-\"', '\"+1\"', '\" 1\"', '\"　1\"', '\"\\t1\\n\"', '\"0x10\"', '\"Infinity\"', '\"1,5\"', '\"٣\"']) T2('tonum ' + s, () => { const v = document.evaluate('number(' + s + ')', document, null, 1, null).numberValue; return Object.is(v, -0) ? '-0' : String(v); });\nT2('res 5', () => document.evaluate('//svg:rect', document, 5, 7, null).snapshotLength);\nT2('res {}', () => document.evaluate('//svg:rect', document, {}, 7, null).snapshotLength);\nT2('res node', () => document.evaluate('//svg:rect', document, document.documentElement, 7, null).snapshotLength);\nT2('res nsnode', () => document.evaluate('count(//svg:rect)', document, document.querySelector('svg'), 1, null).numberValue);\nT2('res null uri', () => document.evaluate('//svg:rect', document, () => null, 7, null).snapshotLength);\nT2('res empty uri', () => document.evaluate('count(//svg:rect)', document, () => '', 1, null).numberValue);\nT2('res calls', () => { const c = []; try { document.evaluate('//a:x[b:y]/c:z[d:w = 1]', document, p => (c.push(p), 'urn:' + p), 7, null); } catch (e) { c.push(e.name); } return c.join(','); });\nT2('res calls fail', () => { const c = []; try { document.evaluate('//a:x[b:y]/c:z', document, p => (c.push(p), p === 'b' ? null : 'urn:' + p), 7, null); } catch (e) { c.push(e.name); } return c.join(','); });\nT2('res calls syntax', () => { const c = []; try { document.evaluate('//a:x/b:y[', document, p => (c.push(p), 'urn:' + p), 7, null); } catch (e) { c.push(e.name); } return c.join(','); });\nT2('res this', () => { let t; document.evaluate('//a:x', document, { lookupNamespaceURI(p) { t = this; return 'u'; } }, 7, null); return t && typeof t; });\nT2('res star', () => document.evaluate('count(//svg:*)', document, () => 'http://www.w3.org/2000/svg', 1, null).numberValue);\nT2('xlink', () => document.evaluate('count(//@xl:href)', document, () => 'http://www.w3.org/1999/xlink', 1, null).numberValue + ' ' + document.evaluate('name(//@*[local-name()=\"href\"])', document, null, 2, null).stringValue + ' ' + document.evaluate('namespace-uri(//@*[local-name()=\"href\"])', document, null, 2, null).stringValue);\nT2('xml:lang', () => document.evaluate('count(//*[lang(\"en\")])', document, null, 1, null).numberValue);\nT2('union err', () => document.evaluate('1 | //p', document, null, 7, null).snapshotLength);\nT2('count err', () => document.evaluate('count(\"s\")', document, null, 1, null).numberValue);\nT2('path err', () => document.evaluate('\"s\"/p', document, null, 7, null).snapshotLength);\nT2('filter err', () => document.evaluate('\"s\"[1]', document, null, 2, null).stringValue);\nT2('local-name str', () => document.evaluate('local-name(\"s\")', document, null, 2, null).stringValue);\nT2('sum str', () => document.evaluate('sum(\"3\")', document, null, 1, null).numberValue);\nT2('var', () => document.evaluate('$a:b', document, null, 2, null).stringValue);\nT2('var2', () => document.evaluate('concat($x, \"y\")', document, null, 2, null).stringValue);\nT2('unordered', () => { const r = document.evaluate('//p/ancestor::* | //p', document, null, 6, null); return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i).localName).join(','); });\nT2('unordered2', () => { const r = document.evaluate('//p/..//p[1]', document, null, 4, null); const a = []; let n; while ((n = r.iterateNext())) a.push(n.id); return a.join(','); });\nT2('unordered3', () => { const r = document.evaluate('//*[1]', document, null, 6, null); return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i).localName).join(','); });\nT2('unordered4', () => { const r = document.evaluate('//p/ancestor::*', document, null, 9, null); return r.singleNodeValue.localName; });\nT2('unordered5', () => { const r = document.evaluate('id(\"p2 p1 a\")', document, null, 4, null); const a = []; let n; while ((n = r.iterateNext())) a.push(n.id); return a.join(','); });\nT2('protos', () => ['XPathResult', 'XPathExpression', 'XPathEvaluator'].map(n => n + ':' + Object.getOwnPropertyNames(window[n].prototype).join('|') + ';' + Object.getOwnPropertyNames(window[n]).join('|')).join(' / '));\nT2('doc protos', () => Object.getOwnPropertyNames(Document.prototype).filter(n => /xpath|evaluate|Expression|NSResolver/i.test(n)).join(','));\nT2('createExpression err', () => document.createExpression('//', null));\nT2('createExpression ns err', () => document.createExpression('//x:y'));\nT2('expr evaluate 0 args', () => document.createExpression('1').evaluate());\nT2('expr evaluate null', () => document.createExpression('1').evaluate(null));\nT2('doctype ctx', () => document.evaluate('1', document.doctype || document.implementation.createDocumentType('a', '', ''), null, 1, null).numberValue);\nT2('window ctx', () => document.evaluate('1', window, null, 1, null).numberValue);\nT2('snapshotItem', () => { const r = document.evaluate('//p', document, null, 7, null); return [r.snapshotItem(5), r.snapshotItem(-1), r.snapshotItem('1').id, r.snapshotItem(4294967297).id].join(','); });\nT2('detached attr', () => { const a = document.createAttribute('q'); a.value = 'v'; return document.evaluate('string(.)', a, null, 2, null).stringValue + '|' + document.evaluate('count(/)', a, null, 1, null).numberValue + '|' + document.evaluate('count(..)', a, null, 1, null).numberValue; });\nT2('attr root', () => { const a = document.getElementById('a').getAttributeNode('id'); return document.evaluate('count(/*)', a, null, 1, null).numberValue + '|' + document.evaluate('name(/)', a, null, 2, null).stringValue + '|' + document.evaluate('string(/)', a, null, 2, null).stringValue; });\nT2('long', () => { const d = document.createElement('div'); d.innerHTML = '<i></i>'.repeat(12000); return document.evaluate('count(.//i | .//i)', d, null, 1, null).numberValue; });\nT2('surrogate', () => document.evaluate('string-length(\"a😀b\")', document, null, 1, null).numberValue + ' ' + document.evaluate('substring(\"a😀b\", 2, 1)', document, null, 2, null).stringValue.length + ' ' + document.evaluate('translate(\"a😀b\", \"😀\", \"xy\")', document, null, 2, null).stringValue);\nT2('names', () => ['//_a', '//a.b', '//a-b', '//é', '//a·', '//ǅ', '//ʰa', '//a:', '//a :b', '// a', '/ /a', '//a [1]', 'child :: p', '@ id', '//p[1 ]', '1.', '.5', '1.5.5', '..5', '1 . 5', '-1', '- -1', '//p mod 2', 'div', 'and', '//and', '//p and', '*', '* * *', 'a * b', '//*[*]', 'node()', 'text ()', 'processing-instruction(\"x\")', 'processing-instruction(x)', 'comment(1)', 'last(1)', 'position()', 'true', 'child::text', '$x[1]', '(1)[1]', '(1)', '(//p)/..', '//p/(.)'].map(x => { try { document.evaluate(x, document, null, 0, null); return x + '=ok'; } catch (e) { return x + '=' + e.name; } }).join(' '));\n\n}\n{\n\tconst ok = s => { try { document.evaluate(s, document, null, 0, null); return 'ok'; } catch (e) { return e.name; } };\n\tlines.push('deep ' + ok('('.repeat(30000) + '1' + ')'.repeat(30000)) + ' ' + ok('not('.repeat(30000) + '1' + ')'.repeat(30000)) + ' ' + ok('-'.repeat(30000) + '1') + ' ' + ok('1' + '+1'.repeat(30000)) + ' ' + ok('//p' + '|//p'.repeat(30000)) + ' ' + ok('(//p)' + '[1]'.repeat(30000)));\n}\nlines.push('reported ' + reported.join(' | '));\nfetch('/result', { method: 'POST', body: lines.join('\\n') });\n" len20
+[".//text()","#a",7,""] => snap7 text"one " text"two" text" three" text"deux" text"  sp  ace  " len5
+["text()","#p1",7,""] => snap7 text"one " text" three" len2
+["//comment()",null,7,""] => snap7 comment"c1" len1
+["//p/node()",null,7,""] => snap7 text"one " b text" three" text"deux" comment"c1" len5
+["child::*","#a",7,""] => snap7 p#p1 p#p2 span len3
+["descendant::*","#a",7,""] => snap7 p#p1 b p#p2 span len4
+["descendant-or-self::*","#a",7,""] => snap7 div#a p#p1 b p#p2 span len5
+["parent::*","#p1",7,""] => snap7 div#a len1
+["ancestor::*","#p1",7,""] => snap7 html body div#a len3
+["ancestor-or-self::*","#p1",7,""] => snap7 html body div#a p#p1 len4
+["following-sibling::*","#p1",7,""] => snap7 p#p2 span len2
+["preceding-sibling::*","#p2",7,""] => snap7 p#p1 len1
+["following::*","#p2",7,""] => snap7 span ul#u li li li li svg#s{http://www.w3.org/2000/svg} rect#r{http://www.w3.org/2000/svg} g{http://www.w3.org/2000/svg} circle#ci{http://www.w3.org/2000/svg} table#t tbody tr td div#upper input#in a#ln script len18
+["preceding::*","#u",7,""] => snap7 head meta title div#a p#p1 b p#p2 span len8
+["self::p","#p1",7,""] => snap7 p#p1 len1
+["self::div","#p1",7,""] => snap7  len0
+["..","#p1",7,""] => snap7 div#a len1
+[".","#p1",7,""] => snap7 p#p1 len1
+["attribute::*","#a",7,""] => snap7 @id="a"<a @class="x y"<a @data-n="3"<a len3
+["namespace::*","#a",7,""] => snap7  len0
+["//svg",null,7,""] => snap7  len0
+["//svg:svg",null,7,"svg"] => snap7 svg#s{http://www.w3.org/2000/svg} len1
+["//svg:rect",null,7,"svg"] => snap7 rect#r{http://www.w3.org/2000/svg} len1
+["//*[local-name()=\"rect\"]",null,7,""] => snap7 rect#r{http://www.w3.org/2000/svg} len1
+["//*[name()=\"rect\"]",null,7,""] => snap7 rect#r{http://www.w3.org/2000/svg} len1
+["name(//body)",null,2,""] => string "body"
+["local-name(//body)",null,2,""] => string "body"
+["namespace-uri(//body)",null,2,""] => string "http://www.w3.org/1999/xhtml"
+["namespace-uri(//*[local-name()=\"rect\"])",null,2,""] => string "http://www.w3.org/2000/svg"
+["name(//*[local-name()=\"circle\"])",null,2,""] => string "circle"
+["//DIV",null,7,""] => snap7 div#a div#upper len2
+["//div[@ID=\"upper\"]",null,7,""] => snap7 div#upper len1
+["//*[@ID]",null,7,""] => snap7 div#a p#p1 p#p2 ul#u table#t div#upper input#in a#ln len8
+["//td",null,7,""] => snap7 td len1
+["//tbody",null,7,""] => snap7 tbody len1
+["//table/tr",null,7,""] => snap7  len0
+["id(\"p2\")",null,7,""] => snap7 p#p2 len1
+["id(\"p1 p2 nope\")",null,7,""] => snap7 p#p1 p#p2 len2
+["id(//li/@class)",null,7,""] => snap7  len0
+["//p[lang(\"fr\")]",null,7,""] => snap7  len0
+["//p[lang(\"en\")]",null,7,""] => snap7  len0
+["concat(\"a\", 1, true())",null,2,""] => string "a1true"
+["starts-with(\"abc\", \"ab\")",null,3,""] => boolean true
+["contains(\"abc\", \"bc\")",null,3,""] => boolean true
+["substring-before(\"1999/04/01\", \"/\")",null,2,""] => string "1999"
+["substring-after(\"1999/04/01\", \"/\")",null,2,""] => string "04/01"
+["substring(\"12345\", 1.5, 2.6)",null,2,""] => string "234"
+["substring(\"12345\", 0, 3)",null,2,""] => string "12"
+["substring(\"12345\", 0 div 0, 3)",null,2,""] => string ""
+["substring(\"12345\", 1, 0 div 0)",null,2,""] => string ""
+["substring(\"12345\", -42, 1 div 0)",null,2,""] => string "12345"
+["substring(\"12345\", -1 div 0, 1 div 0)",null,2,""] => string ""
+["translate(\"bar\",\"abc\",\"ABC\")",null,2,""] => string "BAr"
+["translate(\"--aaa--\",\"abc-\",\"ABC\")",null,2,""] => string "AAA"
+["string(1 div 0)",null,2,""] => string "Infinity"
+["string(-1 div 0)",null,2,""] => string "-Infinity"
+["string(0 div 0)",null,2,""] => string "NaN"
+["string(-0)",null,2,""] => string "0"
+["string(1.5)",null,2,""] => string "1.5"
+["string(100000000000000000000)",null,2,""] => string "1.00000e+20"
+["string(0.0000001)",null,2,""] => string "1.00000e-7"
+["string(1e3)",null,2,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'string(1e3)' is not a valid XPath expression.
+["number(\"  12 \")",null,1,""] => number 12
+["number(\"1e3\")",null,1,""] => number NaN
+["number(\"abc\")",null,1,""] => number NaN
+["number(true())",null,1,""] => number 1
+["floor(-1.5)",null,1,""] => number -2
+["ceiling(-1.5)",null,1,""] => number -1
+["round(-1.5)",null,1,""] => number -1
+["round(2.5)",null,1,""] => number 3
+["round(-0.4)",null,1,""] => number -0
+["string(round(-0.4))",null,2,""] => string "0"
+["7 mod 3",null,1,""] => number 1
+["-7 mod 3",null,1,""] => number -1
+["7.5 mod 2",null,1,""] => number 1.5
+["5 div 2",null,1,""] => number 2.5
+["1 - - 1",null,1,""] => number 2
+["2 * 3 + 1",null,1,""] => number 7
+["1 = 1.0",null,3,""] => boolean true
+["\"a\" = \"a\"",null,3,""] => boolean true
+["//li = 2",null,3,""] => boolean true
+["//li = \"4.5\"",null,3,""] => boolean true
+["//li != 2",null,3,""] => boolean true
+["//li < 2",null,3,""] => boolean true
+["//li > 4",null,3,""] => boolean true
+["//li = //p",null,3,""] => boolean false
+["//nothing = //nothing",null,3,""] => boolean false
+["//nothing != //nothing",null,3,""] => boolean false
+["//li = true()",null,3,""] => boolean true
+["//nothing = false()",null,3,""] => boolean true
+["true() and false()",null,3,""] => boolean false
+["true() or false()",null,3,""] => boolean true
+["not(0)",null,3,""] => boolean true
+["boolean(\"\")",null,3,""] => boolean false
+["boolean(\" \")",null,3,""] => boolean true
+["boolean(//li)",null,3,""] => boolean true
+["//li | //p",null,7,""] => snap7 p#p1 p#p2 li li li li len6
+["(//p | //li)[1]",null,7,""] => snap7 p#p1 len1
+["//p[1] | //p[1]",null,7,""] => snap7 p#p1 len1
+["count(//li[position() mod 2 = 0])",null,1,""] => number 2
+["//li",null,5,""] => iter5 li li li li
+["//li",null,4,""] => iter4 li li li li
+["//li",null,6,""] => snap6 li li li li len4
+["//li",null,8,""] => single8 li
+["//li",null,9,""] => single9 li
+["//li",null,0,""] => iter4 li li li li
+["count(//li)",null,0,""] => number 4
+["\"s\"",null,0,""] => string "s"
+["1 = 1",null,0,""] => boolean true
+["//li[1]/text()",null,9,""] => single9 text"1"
+["//input/@value",null,9,""] => single9 @value="v"<in
+["string(//input/@value)",null,2,""] => string "v"
+["//a/@href",null,9,""] => single9 @href="/x"<ln
+["/","#p1",7,""] => snap7 document len1
+["/html",null,7,""] => snap7 html len1
+["/html/body/div/p[2]",null,7,""] => snap7 p#p2 len1
+["//body/*[1]",null,7,""] => snap7 div#a len1
+["//*[self::p or self::li][3]",null,7,""] => snap7 li len1
+["//p[b]",null,7,""] => snap7 p#p1 len1
+["//p[not(b)]",null,7,""] => snap7 p#p2 len1
+["//*[text()=\"1\"]",null,7,""] => snap7 li len1
+["//li[.=\"2\"]",null,7,""] => snap7 li len1
+["//li[number(.) = 4.5]",null,7,""] => snap7 li len1
+["count(//li/following-sibling::li)",null,1,""] => number 3
+["//li[1]/following-sibling::li[1]",null,7,""] => snap7 li len1
+["//li[4]/preceding-sibling::li[1]",null,7,""] => snap7 li len1
+["(//li[4]/preceding-sibling::li)[1]",null,7,""] => snap7 li len1
+["//li[4]/ancestor::*[1]",null,7,""] => snap7 ul#u len1
+["//b/ancestor::*[last()]",null,7,""] => snap7 html len1
+["",null,7,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string '' is not a valid XPath expression.
+["//",null,7,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string '//' is not a valid XPath expression.
+["//li[",null,7,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string '//li[' is not a valid XPath expression.
+["foo()",null,7,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'foo()' is not a valid XPath expression.
+["$x",null,7,""] => throws TypeError: Failed to execute 'evaluate' on 'Document': The result is not a node set, and therefore cannot be converted to the desired type.
+["//li",null,1,""] => number 1
+["count(//li)",null,7,""] => throws TypeError: Failed to execute 'evaluate' on 'Document': The result is not a node set, and therefore cannot be converted to the desired type.
+["//x:p",null,7,""] => throws NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//x:p' contains unresolvable namespaces.
+["//x:p",null,7,"nullres"] => throws NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//x:p' contains unresolvable namespaces.
+["1 +",null,1,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string '1 +' is not a valid XPath expression.
+["@",null,7,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string '@' is not a valid XPath expression.
+["//li)",null,7,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string '//li)' is not a valid XPath expression.
+["//li/",null,7,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string '//li/' is not a valid XPath expression.
+["count()",null,1,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'count()' is not a valid XPath expression.
+["substring(\"a\")",null,2,""] => throws SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'substring("a")' is not a valid XPath expression.
+expr [object XPathExpression] 4
+mutated InvalidStateError: Failed to execute 'iterateNext' on 'XPathResult': The document has mutated since the result was returned.
+invalidIteratorState true
+snapshot after 5
+numberValue on snapshot TypeError: Failed to read the 'numberValue' property from 'XPathResult': The result type is not a number.
+stringValue on snapshot TypeError: Failed to read the 'stringValue' property from 'XPathResult': The result type is not a string.
+singleNodeValue on snapshot TypeError: Failed to read the 'singleNodeValue' property from 'XPathResult': The result type is not a single node.
+snapshotLength on snapshot ok
+iterateNext on snapshot TypeError: Failed to execute 'iterateNext' on 'XPathResult': The result type is not an iterator.
+type 10 ok
+null ctx TypeError: Failed to execute 'evaluate' on 'Document': parameter 2 is not of type 'Node'.
+one arg TypeError: Failed to execute 'evaluate' on 'Document': 2 arguments required, but only 1 present.
+XPathResult 0 9 function function function
+evaluator 2
+nsresolver true function
+fragment NotSupportedError: Failed to execute 'evaluate' on 'Document': The node provided is '#document-fragment', which is not a valid context node type.
+detached 2 2 p
+attr ctx div
+text ctx p
+comment ctx p
+other doc 1 1
+xml doc image/svg+xml 1 0 0 3 rect 0
+resolver obj 1
+resolver throws NamespaceError: Failed to execute 'evaluate' on 'Document': The string 'count(//s:rect)' contains unresolvable namespaces.
+result reuse false 2
+toString [object XPathResult] true 0 0 2 1
+XPathResult new TypeError: Failed to construct 'XPathResult': Illegal constructor
+expr reuse 4 0
+number arg types 7 7
+order b,div,div,p,p,html
+attr order DIV,class,data-n,id
+template 0 0
+shadow NotSupportedError: Failed to execute 'evaluate' on 'Document': The node provided is '#document-fragment', which is not a valid context node type.
+cdata like true
+mut setAttribute InvalidStateError true
+mut text data InvalidStateError true
+mut append InvalidStateError true
+mut classList InvalidStateError true
+mut detached InvalidStateError true
+mut none ok false
+mut removeAttribute InvalidStateError true
+num 1 div 3 0.333333
+num 2 div 3 0.666667
+num 123456789 1.23457e+8
+num 1234567 1.23457e+6
+num 123456 123456
+num 999999.5 1.00000e+6
+num 999999.4 999999
+num 1000000 1.00000e+6
+num 123456.7 123457
+num 0.000001 0.000001
+num 0.0000012345 0.0000012345
+num -1234567 -1.23457e+6
+num 1000000000000000000000 1.00000e+21
+num 0.1 + 0.2 0.3
+num 1.0000005 1
+num 1234565 1.23457e+6
+num 0.00001 0.00001
+num 0.0001234567 0.000123457
+num -0.5 -0.5
+num 12345678901234567890 1.23457e+19
+num 100 100
+num 1 div 1024 0.000976563
+num 33.333333333 33.3333
+num 5e-324 * 1 SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'string(5e-324 * 1)' is not a valid XPath expression.
+num 0.0000005 5.00000e-7
+num 9.999995 10
+num 99999.95 99999.9
+tonum " 1 " 1
+tonum "1 2" NaN
+tonum "1." 1
+tonum ".5" 0.5
+tonum "-.5" -0.5
+tonum "." NaN
+tonum "-" NaN
+tonum "" NaN
+tonum "--1" NaN
+tonum "1-" NaN
+tonum "+1" NaN
+tonum " 1" NaN
+tonum "　1" 1
+tonum "	1
+" 1
+tonum "0x10" NaN
+tonum "Infinity" NaN
+tonum "1,5" NaN
+tonum "٣" NaN
+res 5 TypeError: Failed to execute 'evaluate' on 'Document': parameter 3 is not of type 'Object'.
+res {} NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//svg:rect' contains unresolvable namespaces.
+res node NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//svg:rect' contains unresolvable namespaces.
+res nsnode NamespaceError: Failed to execute 'evaluate' on 'Document': The string 'count(//svg:rect)' contains unresolvable namespaces.
+res null uri NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//svg:rect' contains unresolvable namespaces.
+res empty uri 0
+res calls b,a,d,c
+res calls fail b,NamespaceError
+res calls syntax a,SyntaxError
+res this object
+res star 2
+xlink 1 xlink:href http://www.w3.org/1999/xlink
+xml:lang 1
+union err SyntaxError: Failed to execute 'evaluate' on 'Document': Type conversion failed while evaluating the expression.
+count err SyntaxError: Failed to execute 'evaluate' on 'Document': Type conversion failed while evaluating the expression.
+path err SyntaxError: Failed to execute 'evaluate' on 'Document': Type conversion failed while evaluating the expression.
+filter err SyntaxError: Failed to execute 'evaluate' on 'Document': Type conversion failed while evaluating the expression.
+local-name str 
+sum str 0
+var SyntaxError: Failed to execute 'evaluate' on 'Document': The string '$a:b' is not a valid XPath expression.
+var2 y
+unordered div,body,html,p,p
+unordered2 p1
+unordered3 html,head,div,p,rect
+unordered4 html
+unordered5 p2,p1,a
+protos XPathResult:resultType|numberValue|stringValue|booleanValue|singleNodeValue|invalidIteratorState|snapshotLength|ANY_TYPE|NUMBER_TYPE|STRING_TYPE|BOOLEAN_TYPE|UNORDERED_NODE_ITERATOR_TYPE|ORDERED_NODE_ITERATOR_TYPE|UNORDERED_NODE_SNAPSHOT_TYPE|ORDERED_NODE_SNAPSHOT_TYPE|ANY_UNORDERED_NODE_TYPE|FIRST_ORDERED_NODE_TYPE|iterateNext|snapshotItem|constructor;length|name|prototype|ANY_TYPE|NUMBER_TYPE|STRING_TYPE|BOOLEAN_TYPE|UNORDERED_NODE_ITERATOR_TYPE|ORDERED_NODE_ITERATOR_TYPE|UNORDERED_NODE_SNAPSHOT_TYPE|ORDERED_NODE_SNAPSHOT_TYPE|ANY_UNORDERED_NODE_TYPE|FIRST_ORDERED_NODE_TYPE / XPathExpression:evaluate|constructor;length|name|prototype / XPathEvaluator:createExpression|createNSResolver|evaluate|constructor;length|name|prototype
+doc protos createExpression,createNSResolver,evaluate
+createExpression err SyntaxError: Failed to execute 'createExpression' on 'Document': The string '//' is not a valid XPath expression.
+createExpression ns err NamespaceError: Failed to execute 'createExpression' on 'Document': The string '//x:y' contains unresolvable namespaces.
+expr evaluate 0 args TypeError: Failed to execute 'evaluate' on 'XPathExpression': 1 argument required, but only 0 present.
+expr evaluate null TypeError: Failed to execute 'evaluate' on 'XPathExpression': parameter 1 is not of type 'Node'.
+doctype ctx NotSupportedError: Failed to execute 'evaluate' on 'Document': The node provided is 'html', which is not a valid context node type.
+window ctx TypeError: Failed to execute 'evaluate' on 'Document': parameter 2 is not of type 'Node'.
+snapshotItem ,,p2,p2
+detached attr v|1|0
+attr root 0|id|a
+long 12000
+surrogate 4 1 axyb
+names //_a=ok //a.b=ok //a-b=ok //é=ok //a·=SyntaxError //ǅ=ok //ʰa=SyntaxError //a:=SyntaxError //a :b=NamespaceError // a=ok / /a=SyntaxError //a [1]=ok child :: p=ok @ id=ok //p[1 ]=ok 1.=ok .5=ok 1.5.5=SyntaxError ..5=SyntaxError 1 . 5=SyntaxError -1=ok - -1=ok //p mod 2=ok div=ok and=ok //and=ok //p and=SyntaxError *=ok * * *=ok a * b=ok //*[*]=ok node()=ok text ()=ok processing-instruction("x")=ok processing-instruction(x)=SyntaxError comment(1)=SyntaxError last(1)=SyntaxError position()=ok true=ok child::text=ok $x[1]=SyntaxError (1)[1]=SyntaxError (1)=ok (//p)/..=ok //p/(.)=SyntaxError
+deep ok ok ok ok ok ok
+reported Uncaught Error: boom

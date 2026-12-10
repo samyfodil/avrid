@@ -4453,6 +4453,188 @@ function scrollElement(el, left, top, by) {
 	else h.scrollBoxTo(ref(el), l, t);
 }
 
+// XPath, as Chrome's document.evaluate has it: h.xpath compiles an
+// expression and evaluates it, and an XPathResult reads what it came to.
+const xpathKey = Symbol();
+const xpathTypes = ['ANY_TYPE', 'NUMBER_TYPE', 'STRING_TYPE', 'BOOLEAN_TYPE', 'UNORDERED_NODE_ITERATOR_TYPE',
+	'ORDERED_NODE_ITERATOR_TYPE', 'UNORDERED_NODE_SNAPSHOT_TYPE', 'ORDERED_NODE_SNAPSHOT_TYPE', 'ANY_UNORDERED_NODE_TYPE',
+	'FIRST_ORDERED_NODE_TYPE'];
+// xpathFailed rethrows e, an error of h.xpath, as op, "'f' on 'X'", throws it.
+function xpathFailed(e, op) {
+	const m = /^(\w+Error): (.*)$/.exec(e && e.message || '');
+	if (m) throw new DOMException(`Failed to execute ${op}: ${m[2]}`, m[1]);
+	throw e;
+}
+// xpathResolver is the function h.xpath asks for the namespace of a
+// prefix, of resolver r, parameter i of op: one that gives null resolves
+// nothing, as does one that throws, whose exception is reported.
+function xpathResolver(r, op, i) {
+	if (r == null) return undefined;
+	if (typeof r !== 'object' && typeof r !== 'function') throw new TypeError(`Failed to execute ${op}: parameter ${i} is not of type 'Object'.`);
+	return p => {
+		try {
+			let u;
+			if (typeof r === 'function') u = r.call(undefined, p);
+			else {
+				const f = r.lookupNamespaceURI;
+				if (typeof f !== 'function') return undefined;
+				u = f.call(r, p);
+			}
+			return u == null ? undefined : String(u);
+		} catch (e) {
+			reportError(e);
+			return undefined;
+		}
+	};
+}
+// xpathCompile compiles src as op, with resolver r its parameter i, for
+// an XPathExpression: the namespaces resolved, by prefix.
+function xpathCompile(src, r, op, i) {
+	const resolve = xpathResolver(r, op, i);
+	const ns = new Map();
+	try {
+		h.xpath(src, resolve && (p => {
+			const u = resolve(p);
+			ns.set(p, u);
+			return u;
+		}));
+	} catch (e) {
+		xpathFailed(e, op);
+	}
+	return ns;
+}
+// xpathEvaluate evaluates src at node n as op, resolving its prefixes with
+// resolve, into an XPathResult of type.
+function xpathEvaluate(src, n, resolve, type, op) {
+	if (n.nodeType === 10 || n.nodeType === 11)
+		throw new DOMException(`Failed to execute ${op}: The node provided is '${n.nodeName}', which is not a valid context node type.`, 'NotSupportedError');
+	let at = n, attr, value;
+	if (n instanceof Attr) {
+		const s = attrState(n);
+		at = s.el, attr = s.name, value = attrValue(n);
+	}
+	const d = at === null ? document : at.nodeType === 9 ? at : at.ownerDocument;
+	const as = type === 1 || type === 2 || type === 3 ? type : type === 5 || type === 7 || type === 9 ? 4 : 0;
+	let v;
+	try {
+		v = h.xpath(src, resolve, at === null ? 0 : ref(at), attr, value, d.contentType === 'text/html', as);
+	} catch (e) {
+		xpathFailed(e, op);
+	}
+	if (type >= 4 && type <= 9 && v[0] !== 0)
+		throw new TypeError(`Failed to execute ${op}: The result is not a node set, and therefore cannot be converted to the desired type.`);
+	const s = { type: type >= 1 && type <= 9 ? type : v[0] === 0 ? 4 : v[0], value: v[1], nodes: null, pos: 0, version: 0 };
+	if (v[0] === 0) {
+		const hs = v[1], nodes = [];
+		for (let i = 0; i < hs.length; i += 2) nodes.push(hs[i + 1] === '' ? wrap(hs[i]) : hs[i] === 0 ? n : attrNode(wrap(hs[i]), hs[i + 1]));
+		s.nodes = nodes;
+		s.version = h.treeVersion();
+	}
+	return new XPathResult(xpathKey, s);
+}
+const xpathRead = (s, types, prop, what) => {
+	if (!types.includes(s.type)) throw new TypeError(`Failed to read the '${prop}' property from 'XPathResult': The result type is not ${what}.`);
+};
+const xpathIterating = s => (s.type === 4 || s.type === 5) && h.treeVersion() !== s.version;
+class XPathResult {
+	#s;
+	constructor(...a) {
+		if (a[0] !== xpathKey) illegal('XPathResult');
+		this.#s = a[1];
+	}
+	get resultType() { return this.#s.type; }
+	get numberValue() { xpathRead(this.#s, [1], 'numberValue', 'a number'); return this.#s.value; }
+	get stringValue() { xpathRead(this.#s, [2], 'stringValue', 'a string'); return this.#s.value; }
+	get booleanValue() { xpathRead(this.#s, [3], 'booleanValue', 'a boolean'); return this.#s.value; }
+	get singleNodeValue() { xpathRead(this.#s, [8, 9], 'singleNodeValue', 'a single node'); return this.#s.nodes[0] ?? null; }
+	get invalidIteratorState() { return xpathIterating(this.#s); }
+	get snapshotLength() { xpathRead(this.#s, [6, 7], 'snapshotLength', 'a snapshot'); return this.#s.nodes.length; }
+	iterateNext() {
+		const s = this.#s;
+		if (s.type !== 4 && s.type !== 5) throw new TypeError("Failed to execute 'iterateNext' on 'XPathResult': The result type is not an iterator.");
+		if (xpathIterating(s))
+			throw new DOMException("Failed to execute 'iterateNext' on 'XPathResult': The document has mutated since the result was returned.", 'InvalidStateError');
+		return s.pos < s.nodes.length ? s.nodes[s.pos++] : null;
+	}
+	snapshotItem(index) {
+		needs("'snapshotItem' on 'XPathResult'", 1, arguments.length, true);
+		const s = this.#s;
+		if (s.type !== 6 && s.type !== 7) throw new TypeError("Failed to execute 'snapshotItem' on 'XPathResult': The result type is not a snapshot.");
+		return s.nodes[index >>> 0] ?? null;
+	}
+}
+const xpathExpressions = new WeakMap();
+class XPathExpression {
+	constructor(...a) {
+		if (a[0] !== xpathKey) illegal('XPathExpression');
+		xpathExpressions.set(this, { src: a[1], ns: a[2] });
+	}
+	evaluate(contextNode, type = 0, result = null) {
+		const op = "'evaluate' on 'XPathExpression'";
+		const x = xpathExpressions.get(this);
+		if (!x) throw new TypeError('Illegal invocation');
+		needs(op, 1, arguments.length, true);
+		if (!(contextNode instanceof Node)) throw new TypeError(`Failed to execute ${op}: parameter 1 is not of type 'Node'.`);
+		type = xpathType(type);
+		xpathResultArg(result, op, 3);
+		return xpathEvaluate(x.src, contextNode, x.ns.size ? p => x.ns.get(p) : undefined, type, op);
+	}
+}
+// xpathType is type, an unsigned short.
+const xpathType = type => (Number(type) >>> 0) & 0xFFFF;
+const xpathResultArg = (r, op, i) => {
+	if (r != null && !(r instanceof XPathResult)) throw new TypeError(`Failed to execute ${op}: parameter ${i} is not of type 'XPathResult'.`);
+};
+// xpathMethods are XPathEvaluator's, and Document's, as interface name
+// has them.
+const xpathMethods = name => ({
+	createExpression(expression, resolver = null) {
+		const op = `'createExpression' on '${name}'`;
+		needs(op, 1, arguments.length, true);
+		const src = String(expression);
+		return new XPathExpression(xpathKey, src, xpathCompile(src, resolver, op, 2));
+	},
+	createNSResolver(nodeResolver) {
+		const op = `'createNSResolver' on '${name}'`;
+		needs(op, 1, arguments.length, true);
+		if (!(nodeResolver instanceof Node)) throw new TypeError(`Failed to execute ${op}: parameter 1 is not of type 'Node'.`);
+		return nodeResolver;
+	},
+	evaluate(expression, contextNode, resolver = null, type = 0, result = null) {
+		const op = `'evaluate' on '${name}'`;
+		needs(op, 2, arguments.length, true);
+		const src = String(expression);
+		if (!(contextNode instanceof Node)) throw new TypeError(`Failed to execute ${op}: parameter 2 is not of type 'Node'.`);
+		const resolve = xpathResolver(resolver, op, 3);
+		type = xpathType(type);
+		xpathResultArg(result, op, 5);
+		return xpathEvaluate(src, contextNode, resolve, type, op);
+	},
+});
+class XPathEvaluator {}
+// xpathShape gives class C's prototype Chrome's order: its attributes,
+// constants, methods, then its constructor.
+function xpathShape(C, methods, consts = []) {
+	const p = C.prototype;
+	for (const [k, v] of consts) {
+		Object.defineProperty(C, k, { enumerable: true, value: v });
+		Object.defineProperty(p, k, { enumerable: true, value: v });
+	}
+	for (const k of Object.keys(methods)) delete p[k];
+	def(p, methods);
+	const c = Object.getOwnPropertyDescriptor(p, 'constructor');
+	delete p.constructor;
+	Object.defineProperty(p, 'constructor', c);
+	Object.defineProperty(p, Symbol.toStringTag, { value: C.name, configurable: true });
+}
+xpathShape(XPathResult, { iterateNext: XPathResult.prototype.iterateNext, snapshotItem: XPathResult.prototype.snapshotItem },
+	xpathTypes.map((k, i) => [k, i]));
+xpathShape(XPathExpression, { evaluate: XPathExpression.prototype.evaluate });
+{
+	const m = xpathMethods('XPathEvaluator');
+	xpathShape(XPathEvaluator, { createExpression: m.createExpression, createNSResolver: m.createNSResolver, evaluate: m.evaluate });
+}
+
 // inertURL is the URL of each document apart from the page's, which
 // DOMParser and DOMImplementation make: nothing renders them and their
 // scripts do not run.
@@ -4683,6 +4865,7 @@ for (const [p, attr] of [['fgColor', 'text'], ['linkColor', 'link'], ['vlinkColo
 		},
 	}));
 def(Document.prototype, elementsBy);
+def(Document.prototype, xpathMethods('Document'));
 class HTMLDocument extends Document {
 	constructor() { illegal('HTMLDocument'); }
 }
@@ -6710,7 +6893,7 @@ const globals = {
 	FocusEvent, InputEvent, SubmitEvent, ErrorEvent, Node, Attr, NamedNodeMap, CharacterData, Text, Comment, CDATASection, ProcessingInstruction, DocumentType,
 	DocumentFragment, Element, HTMLElement, SVGElement, MathMLElement, Document, DOMException, QuotaExceededError, DOMTokenList,
 	CSSStyleDeclaration, NodeList, HTMLCollection, HTMLOptionsCollection, HTMLFormControlsCollection, RadioNodeList, ValidityState, HTMLAllCollection, DOMRect, DOMRectReadOnly, DOMRectList, DOMPoint, DOMPointReadOnly, DOMQuad, SVGPoint, AbortController, AbortSignal, CSS, HTMLDocument, XMLDocument,
-	NodeFilter, TreeWalker, NodeIterator, StyleSheet, CSSStyleSheet, ShadowRoot, customElements, CustomElementRegistry,
+	NodeFilter, TreeWalker, NodeIterator, XPathResult, XPathExpression, XPathEvaluator, StyleSheet, CSSStyleSheet, ShadowRoot, customElements, CustomElementRegistry,
 	AbstractRange, Range, StaticRange, Selection, PromiseRejectionEvent, IdleDeadline,
 	TaskController, TaskSignal, TaskPriorityChangeEvent, Scheduler, Scheduling, TimeRanges, DOMStringMap,
 	getSelection: () => theSelection,
