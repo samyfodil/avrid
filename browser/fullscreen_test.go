@@ -61,7 +61,11 @@ func fullscreenPage(t *testing.T) (*Tab, *fsWindow, chan string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { b.Close() })
-	b.visit(srv.URL + "/")
+	if underRace {
+		b.visit(srv.URL + "/?slow=20")
+	} else {
+		b.visit(srv.URL + "/")
+	}
 	runUntil(t, b, func() bool { return logged(b, "ready") })
 	return b, win, result
 }

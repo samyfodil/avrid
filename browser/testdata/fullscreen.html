@@ -16,7 +16,10 @@ window.result = () => out.join('\n');
 const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : String(v)).join(' '));
 const err = e => e.name + ': ' + e.message;
 const settle = p => p.then(() => 'ok', err);
-const wait = ms => new Promise(r => setTimeout(r, ms));
+// The test asks a page run under the race detector, which runs it several
+// times as slowly, to wait slow times as long, its frames too.
+const slow = Number(new URLSearchParams(location.search).get('slow')) || 1;
+const wait = ms => new Promise(r => setTimeout(r, ms * slow));
 const pick = (o, re) => Object.getOwnPropertyNames(o).filter(k => re.test(k)).join();
 const name = n => n === null ? 'null' : n === undefined ? 'undefined' : n === window ? 'win' : n === document ? 'doc' : n.id || n.nodeName;
 const html = document.documentElement, body = document.body;
@@ -52,10 +55,10 @@ const enabled = [];
 const frames = { x: document.createElement('iframe'), y: document.createElement('iframe') };
 const there = location.href.replace('127.0.0.1', 'localhost').replace(/[^/]*$/, '');
 frames.x.id = 'x';
-frames.x.src = there + 'frame?x';
+frames.x.src = there + 'frame?x' + (slow > 1 ? '#' + slow : '');
 frames.y.id = 'y';
 frames.y.allowFullscreen = true;
-frames.y.src = there + 'frame?y';
+frames.y.src = there + 'frame?y' + (slow > 1 ? '#' + slow : '');
 let frameDone;
 addEventListener('message', e => {
 	const [who, what, ...rest] = String(e.data).split(' ');

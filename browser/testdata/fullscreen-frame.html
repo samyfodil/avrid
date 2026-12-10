@@ -10,7 +10,7 @@ document.addEventListener('click', async () => {
 	try {
 		await document.getElementById('p').requestFullscreen();
 		say('ok ' + document.getElementById('p').matches(':fullscreen') + ' ' + document.documentElement.matches(':-webkit-full-screen-ancestor'));
-		await new Promise(r => setTimeout(r, 150));
+		await new Promise(r => setTimeout(r, 150 * (Number(location.hash.slice(1)) || 1)));
 		await document.exitFullscreen();
 		say('exited ' + document.fullscreenElement);
 	} catch (e) {
