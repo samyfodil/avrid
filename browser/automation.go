@@ -158,7 +158,7 @@ type Context struct {
 	inits []string
 
 	routes routing
-	net    watchers
+	net    watchers[netEvent]
 }
 
 // NewPage opens a blank page in the context.
@@ -207,7 +207,7 @@ func (c *Context) tabOptions(p *Page) Options {
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
-		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, observe: p.observe, watched: p.watched}
+		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, observe: p.observe, watched: p.watched, chooser: p.fileChooser}
 }
 
 // AddInitScript adds src to the scripts run first in each document each
@@ -308,8 +308,9 @@ type Page struct {
 	errs    atomic.Pointer[func(error)]
 	dialogs atomic.Pointer[func(Dialog) (bool, string)]
 
-	routes routing
-	net    watchers
+	routes   routing
+	net      watchers[netEvent]
+	choosers watchers[*FileChooser]
 }
 
 // A ConsoleMessage is what a page's script wrote to the console, at Level

@@ -1666,6 +1666,10 @@ func (n Node) setChecked(on bool) {
 	n.p.attrChanged(n.ref(), "checked")
 }
 
+// LabelControl is the control label n is for: the element its for
+// attribute names, else the first input inside it.
+func (n Node) LabelControl() Node { return n.labelControl() }
+
 // labelControl is the control label n is for: the element its for
 // attribute names, else the first input inside it.
 func (n Node) labelControl() Node {

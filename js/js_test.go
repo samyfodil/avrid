@@ -497,9 +497,10 @@ for (const t of ['input', 'change', 'cancel']) i.addEventListener(t, e => {
 	p, m := r.Page(), page.Mods{}
 	var picks []string
 	var in page.Node
-	p.OnPickFiles(func(n page.Node, accept string, multiple bool) {
+	p.OnPickFiles(func(n page.Node, accept string, multiple bool) bool {
 		in = n
 		picks = append(picks, fmt.Sprint(accept, " ", multiple))
+		return true
 	})
 	p.MouseMove(50, 50, m)
 	p.MouseDown(50, 50, 0, 1, m)

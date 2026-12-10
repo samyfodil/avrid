@@ -36,7 +36,8 @@ of its own.
   options, hover, fill, press, type, select, check), the mouse and keyboard with click counts,
   context menus, wheel events and word selection as Chrome has them, init scripts, screenshots
   of the viewport, the full page, a clip or an element, as PNG or JPEG, cookies and storage
-  state, request routing, events and extra headers, HTTP credentials and a proxy,
+  state, request routing, events and extra headers, HTTP credentials and a proxy, file
+  uploads and file choosers,
   console messages and dialogs, in process or each context in a child process over ConnectRPC,
   and pages in a window under a chrome of the program's, as `viewer` and `cmd/avrid` are
   ([automation.md](automation.md)).

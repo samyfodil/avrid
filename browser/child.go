@@ -254,6 +254,10 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 		go ch.routed(p, ev, e.Route)
 	case *browserv1.EventsResponse_Net:
 		ch.netEvent(p, e.Net)
+	case *browserv1.EventsResponse_FileChooser:
+		if p != nil {
+			p.choosers.tell(&FileChooser{p: p, ref: e.FileChooser.Ref, multiple: e.FileChooser.Multiple})
+		}
 	case *browserv1.EventsResponse_Fetch:
 		go func() {
 			r := fromFetch(e.Fetch)
@@ -450,6 +454,10 @@ func (ch *child) newPage(c *Context) (*Page, error) {
 	}
 	p := &Page{c: c, id: res.PageId, ended: make(chan struct{}), dead: make(chan struct{})}
 	p.net.on = func(on bool) error { return ch.watch(p, on) }
+	p.choosers.on = func(on bool) error {
+		_, err := act(context.Background(), ch, p, ch.client.WatchFileChooser, &browserv1.WatchFileChooserRequest{PageId: p.id, On: on})
+		return err
+	}
 	ch.mu.Lock()
 	ch.pages[p.id] = p
 	ch.mu.Unlock()

@@ -382,10 +382,20 @@ func (b *Tab) start(to navigation, from string) {
 			opt.Refresh = ""
 			rt, err = js.Parse(crashPage(perr), popt, opt)
 		}
-		if err == nil {
-			if b.opt.PickFiles != nil {
-				rt.Page().OnPickFiles(func(in page.Node, accept string, multiple bool) { b.pickFiles(rt, in, accept, multiple) })
-			}
+		if err == nil && (b.opt.PickFiles != nil || b.opt.chooser != nil) {
+			rt.Page().OnPickFiles(func(in page.Node, accept string, multiple bool) bool {
+				if b.opt.chooser != nil && b.opt.chooser(rt, in, multiple) {
+					return false
+				}
+				if b.opt.PickFiles == nil {
+					// No one is there to pick: the picker closes at once, as
+					// headless Chrome's does.
+					in.SetFiles(nil, true)
+					return false
+				}
+				b.pickFiles(rt, in, accept, multiple)
+				return true
+			})
 		}
 		l.mu.Lock()
 		gone := l.gone

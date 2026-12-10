@@ -38,7 +38,8 @@ png, _ := p.Screenshot(ctx)
 | `Title`, `URL` | The document's title, as `document.title` gives it, and its URL. |
 | `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
 | `Text` | `innerText` of the document, or of the element a ref names. |
-| `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
+| `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView`, `SetInputFiles` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
+| `OnFileChooser`, `ExpectFileChooser` | Take the file pickers a page opens, as described under [Files](#files). |
 | `Mouse`, `Keyboard` | The page's mouse and keyboard, for input at a point or to what has focus, as described under [Input](#input). |
 | `AddInitScript` | Adds a script run first in each document the page, or each page of a `Context`, loads from then on, as described under [Init scripts](#init-scripts). |
 | `Cookies`, `AddCookies`, `ClearCookies`, `StorageState` (on a `Context`) | The context's cookies and localStorage, as described under [Cookies and storage state](#cookies-and-storage-state). |
@@ -79,6 +80,7 @@ after each step of the page, and fails once its timeout passes, naming what it w
 | `Hover` | visible, stable, not covered | moves the mouse there. |
 | `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. |
 | `SelectOption` | visible, enabled, with an option of each value or label | selects those options as a user's choice does: `input` and `change` fire if that changed the selection. |
+| `SetInputFiles` | (no checks) | gives a file input files, as described under [Files](#files). |
 | `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. A `Locator`'s `PressSequentially` types text there instead, as `Keyboard.Type` does. |
 | `ScrollIntoView` | stable | scrolls it into view if it is not all in view. |
 
@@ -96,6 +98,32 @@ element's padding box, `Force` to skip the waits and the check that nothing cove
 
 An action that starts a navigation returns once the navigation commits, so the snapshot after a
 click on a link is of the new document.
+
+`Fill`, `SelectOption` and `SetInputFiles` on an element in a label that is not a control itself,
+the label too, act on the label's control, as Playwright's do.
+
+## Files
+
+`SetInputFiles` gives a file input files as Playwright's `setInputFiles` does. An `InputFile`
+with a `Path` is read from there, named by its base name, typed by its extension and dated by
+its modification time, and the input fires trusted `input` and `change` if those are not the files
+it has, `cancel` if they are, as Chrome does for a file picked. One given whole, by `Name`,
+`MimeType` and `Buffer`, is dated `LastModified` or now, and the input takes it as a script would,
+firing `input` and `change` that are not trusted, even for the same files. No files clear the
+input. An input without `multiple` takes one file. On a text input avrid fails where Playwright
+sets nothing and says nothing.
+
+A page asks for files when the user clicks a file input or its label. With `OnFileChooser` set,
+or while `ExpectFileChooser` waits, the page shows no picker: the handler gets a `FileChooser`
+whose `Element` is the input's ref, which `aria-ref=` locators find, whose `IsMultiple` says
+whether it takes more than one file, and whose `SetFiles` gives it files as `SetInputFiles` does.
+Without one a picker closes at once, as headless Chrome's does: the input fires `cancel` and
+keeps its files, as Chrome does with its `FilePickerEventsFix`, which Chrome 143 does not have
+yet; Chrome 143 clears them, firing `input` and `change`. In a window, `Options.PickFiles` shows
+the program's own picker instead, and a file the user picks fires `input` and `change` even if
+the input had it. `showPicker` is not there yet, and Evaluate is not a user gesture, as it is
+under Playwright, so a script cannot open a picker. `TestUploadChrome` checks all of this against
+Chrome 143 through Playwright 1.58, in process and in a child process.
 
 ## Input
 
@@ -241,7 +269,7 @@ now. `WaitFor` waits until it finds an element attached, visible, none, or none 
 
 | Locator | Finds |
 | --- | --- |
-| `Locator(selector)` | A CSS selector, or Playwright's `text=`, `id=`, `data-testid=`, `nth=` and `visible=` parts, joined by `>>`. CSS and text pierce open shadow roots: elements in tree order, each shadow root's after its host's light tree. `xpath=` fails: avrid has no `document.evaluate`. |
+| `Locator(selector)` | A CSS selector, or Playwright's `text=`, `id=`, `data-testid=`, `nth=`, `visible=` and `aria-ref=` parts, joined by `>>`; `aria-ref=` finds the element a ref names. CSS and text pierce open shadow roots: elements in tree order, each shadow root's after its host's light tree. `xpath=` fails: avrid has no `document.evaluate`. |
 | `GetByText` | The smallest elements whose text matches: their text nodes' text, but for `script`, `style` and `noscript`, an input button's value, with zero-width spaces and soft hyphens dropped and white space collapsed. `Contains` matches any case, `Exact` the whole text, `Regexp` a Go regular expression. |
 | `GetByRole` | Elements of an ARIA role, by Chrome's tree, with `RoleOptions` for the name and the checked, disabled, expanded, pressed and selected states and the level; hidden ones only with `IncludeHidden`. |
 | `GetByLabel` | Elements named by `aria-labelledby`, else `aria-label`, else, for form controls, by their `label` elements. |

@@ -374,7 +374,7 @@ func parseSelector(sel string) ([]locStep, error) {
 				return nil, fmt.Errorf("browser: selector %q: %w", sel, err)
 			}
 			steps = append(steps, locStep{kind: stepText, m: m})
-		case "id", "data-testid", "data-test-id", "data-test":
+		case "id", "data-testid", "data-test-id", "data-test", "aria-ref":
 			steps = append(steps, locStep{kind: stepAttr, sel: engine, m: Match{kind: matchExact, s: unquote(body)}})
 		case "nth":
 			n, err := strconv.Atoi(body)
@@ -610,6 +610,21 @@ type finder struct {
 	strict bool
 	texts  map[page.Node]texts
 	labels map[page.Node]map[page.Node][]page.Node
+	// refs, if set, are the page's, which aria-ref names elements by.
+	refs *refs
+}
+
+// byRef is the element the page's ref names, as aria-ref=ref finds it,
+// if it is in scope.
+func (f *finder) byRef(scope page.Node, ref string) []page.Node {
+	if f.refs == nil || f.refs.rt != f.top {
+		return nil
+	}
+	n, ok := f.refs.node[ref]
+	if !ok || !present(f.top, n) || !scope.Contains(n) {
+		return nil
+	}
+	return []page.Node{n}
 }
 
 // texts are an element's text as it is and normalized.
@@ -763,6 +778,9 @@ func (f *finder) engine(scope page.Node, s locStep) ([]page.Node, error) {
 			return walkOn
 		})
 	case stepAttr:
+		if s.sel == "aria-ref" {
+			return f.byRef(scope, s.m.s), nil
+		}
 		each(scope, func(n page.Node) walk {
 			if v, ok := n.Attr(s.sel); ok && s.m.matchesRaw(v) {
 				out = append(out, n)

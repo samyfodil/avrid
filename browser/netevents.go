@@ -28,47 +28,47 @@ type netEvent struct {
 	err  error
 }
 
-// watchers are told of a page's requests, or a context's pages', in the
-// order they happen, on a goroutine of their own, so that one that takes
-// its time holds up no request.
-type watchers struct {
+// watchers are told of a page's events, or a context's pages', as its
+// requests, in the order they happen, on a goroutine of their own, so
+// that one that takes its time holds up nothing.
+type watchers[E any] struct {
 	mu    sync.Mutex
-	fns   []watcher
+	fns   []watcher[E]
 	next  int
-	queue []netEvent
+	queue []E
 	busy  bool
 	// on, if set, is told when the first watcher comes and the last goes.
 	on func(bool) error
 	// inline, if set, is told of each event at once, on the goroutine it
 	// happens on.
-	inline func(netEvent)
+	inline func(E)
 }
 
 // setInline has fn told of each event at once, or no one if it is nil.
-func (w *watchers) setInline(fn func(netEvent)) {
+func (w *watchers[E]) setInline(fn func(E)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.inline = fn
 }
 
-type watcher struct {
+type watcher[E any] struct {
 	key string
-	fn  func(netEvent)
+	fn  func(E)
 }
 
 // set has fn watch under key, in place of the one that did; nil removes
 // it.
-func (w *watchers) set(key string, fn func(netEvent)) error {
+func (w *watchers[E]) set(key string, fn func(E)) error {
 	w.mu.Lock()
 	was := len(w.fns) > 0
-	i := slices.IndexFunc(w.fns, func(x watcher) bool { return x.key == key })
+	i := slices.IndexFunc(w.fns, func(x watcher[E]) bool { return x.key == key })
 	switch {
 	case fn == nil && i >= 0:
 		w.fns = slices.Delete(w.fns, i, i+1)
 	case fn != nil && i >= 0:
 		w.fns[i].fn = fn
 	case fn != nil:
-		w.fns = append(w.fns, watcher{key, fn})
+		w.fns = append(w.fns, watcher[E]{key, fn})
 	}
 	is, on := len(w.fns) > 0, w.on
 	w.mu.Unlock()
@@ -79,7 +79,7 @@ func (w *watchers) set(key string, fn func(netEvent)) error {
 }
 
 // waiter has fn watch until the func it gives is called.
-func (w *watchers) waiter(fn func(netEvent)) (stop func(), err error) {
+func (w *watchers[E]) waiter(fn func(E)) (stop func(), err error) {
 	w.mu.Lock()
 	w.next++
 	key := "wait " + strconv.Itoa(w.next)
@@ -88,14 +88,14 @@ func (w *watchers) waiter(fn func(netEvent)) (stop func(), err error) {
 }
 
 // active reports whether anything watches.
-func (w *watchers) active() bool {
+func (w *watchers[E]) active() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.fns) > 0 || w.inline != nil
 }
 
 // tell has the watchers told of e.
-func (w *watchers) tell(e netEvent) {
+func (w *watchers[E]) tell(e E) {
 	w.mu.Lock()
 	inline := w.inline
 	if len(w.fns) > 0 {
@@ -115,7 +115,7 @@ func (w *watchers) tell(e netEvent) {
 	}
 }
 
-func (w *watchers) drain() {
+func (w *watchers[E]) drain() {
 	for {
 		w.mu.Lock()
 		if len(w.queue) == 0 {
@@ -124,7 +124,8 @@ func (w *watchers) drain() {
 			return
 		}
 		e := w.queue[0]
-		w.queue[0] = netEvent{}
+		var zero E
+		w.queue[0] = zero
 		w.queue = w.queue[1:]
 		fns := slices.Clone(w.fns)
 		w.mu.Unlock()
@@ -137,7 +138,7 @@ func (w *watchers) drain() {
 	}
 }
 
-func onRequest(w *watchers, kind netKind, key string, fn func(*Request)) error {
+func onRequest(w *watchers[netEvent], kind netKind, key string, fn func(*Request)) error {
 	if fn == nil {
 		return w.set(key, nil)
 	}
@@ -186,7 +187,7 @@ func (c *Context) OnResponse(fn func(*Response)) error { return onResponse(&c.ne
 // OnRequestFailed is Page.OnRequestFailed for the context's pages.
 func (c *Context) OnRequestFailed(fn func(*Request, error)) error { return onFailed(&c.net, fn) }
 
-func onResponse(w *watchers, fn func(*Response)) error {
+func onResponse(w *watchers[netEvent], fn func(*Response)) error {
 	if fn == nil {
 		return w.set("response", nil)
 	}
@@ -197,7 +198,7 @@ func onResponse(w *watchers, fn func(*Response)) error {
 	})
 }
 
-func onFailed(w *watchers, fn func(*Request, error)) error {
+func onFailed(w *watchers[netEvent], fn func(*Request, error)) error {
 	if fn == nil {
 		return w.set("failed", nil)
 	}

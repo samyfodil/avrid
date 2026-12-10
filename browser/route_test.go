@@ -355,7 +355,7 @@ func TestRoutingChrome(t *testing.T) {
 }
 
 // drain waits until w has told its watchers of every event it has.
-func drain(t *testing.T, w *watchers) {
+func drain[E any](t *testing.T, w *watchers[E]) {
 	t.Helper()
 	for range 500 {
 		w.mu.Lock()

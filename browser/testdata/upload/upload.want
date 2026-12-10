@@ -1,0 +1,56 @@
+-- one a: ok
+input one bubbles=true composed=true trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+change one bubbles=true composed=false trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+doc change one
+-- one a again: ok
+input one bubbles=true composed=true trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+change one bubbles=true composed=false trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+doc change one
+-- many a b: ok
+input many bubbles=true composed=true trusted=false files=a.txt:text/plain:5|b.png:image/png:2 value=C:\fakepath\a.txt
+change many bubbles=true composed=false trusted=false files=a.txt:text/plain:5|b.png:image/png:2 value=C:\fakepath\a.txt
+doc change many
+-- one two: err
+-- one none: ok
+input one bubbles=true composed=true trusted=false files= value=
+change one bubbles=true composed=false trusted=false files= value=
+doc change one
+-- one none again: ok
+input one bubbles=true composed=true trusted=false files= value=
+change one bubbles=true composed=false trusted=false files= value=
+doc change one
+-- one path: ok
+input one bubbles=true composed=true trusted=true files=x.png:image/png:7 value=C:\fakepath\x.png
+change one bubbles=true composed=false trusted=true files=x.png:image/png:7 value=C:\fakepath\x.png
+doc change one
+content ["PNGDATA",1767323045000]
+-- one path again: ok
+cancel one bubbles=true composed=false trusted=true files=x.png:image/png:7 value=C:\fakepath\x.png
+-- label: ok
+input one bubbles=true composed=true trusted=false files=b.png:image/png:2 value=C:\fakepath\b.png
+change one bubbles=true composed=false trusted=false files=b.png:image/png:2 value=C:\fakepath\b.png
+doc change one
+buffer lastModified true
+-- div: err
+-- hidden: ok
+input many bubbles=true composed=true trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+change many bubbles=true composed=false trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+doc change many
+-- fill label: ok
+-- select label: ok
+doc change sel
+values ["typed","b"]
+chooser true many
+-- chooser many: ok
+doc change named
+click many bubbles=true composed=true trusted=true files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+input many bubbles=true composed=true trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+change many bubbles=true composed=false trusted=false files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+doc change many
+chooser false one
+chooser err
+-- chooser label: ok
+click one bubbles=true composed=true trusted=true files=b.png:image/png:2 value=C:\fakepath\b.png
+input one bubbles=true composed=true trusted=false files= value=
+change one bubbles=true composed=false trusted=false files= value=
+doc change one

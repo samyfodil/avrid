@@ -33,6 +33,10 @@ const (
 	// forced: with pointer, the element is scrolled into view and acted
 	// at without the check.
 	forced
+	// label: an element in a label that is not a control itself stands
+	// for the label's control, as Playwright's follow-label retargeting
+	// has it.
+	label
 )
 
 // waiting is what an element waits for before an action: what it is not
@@ -67,6 +71,9 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, at
 			}
 			if w != "" {
 				return wait(w)
+			}
+			if checks&label != 0 {
+				n = followLabel(n)
 			}
 			pg := t.rt.Page()
 			if checks&visible != 0 && !shown(n) {
@@ -138,6 +145,23 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, at
 		}
 	}
 	return err
+}
+
+// followLabel is the control of the label element n is in, if n is not a
+// control or a link itself, else n.
+func followLabel(n page.Node) page.Node {
+	if n.IsZero() || n.IsContentEditable() {
+		return n
+	}
+	if ok, _ := n.Matches("a, input, textarea, button, select, [role=link], [role=button], [role=checkbox], [role=switch], [role=radio]"); ok {
+		return n
+	}
+	if l, _ := n.Closest("label"); !l.IsZero() {
+		if c := l.LabelControl(); !c.IsZero() {
+			return c
+		}
+	}
+	return n
 }
 
 // hundredths is v cut to hundredths of a px, as Playwright cuts the point
@@ -347,7 +371,7 @@ func (p *Page) fill(ctx context.Context, tg target, value string) error {
 		_, err := act(ctx, ch, p, ch.client.Fill, &browserv1.FillRequest{PageId: p.id, Target: tg.wire(), Value: value})
 		return err
 	}
-	return p.act(ctx, "fill", tg, visible|editable, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+	return p.act(ctx, "fill", tg, visible|editable|label, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		switch n.LocalName() {
 		case "textarea":
 		case "input":
@@ -437,7 +461,7 @@ func (p *Page) selectOption(ctx context.Context, tg target, values []string) ([]
 		return res.GetValues(), err
 	}
 	var chose []string
-	err := p.act(ctx, "select option", tg, visible|enabled, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+	err := p.act(ctx, "select option", tg, visible|enabled|label, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		if n.LocalName() != "select" {
 			return "", fmt.Errorf("browser: select option %s: not a select", tg)
 		}

@@ -113,6 +113,12 @@ const (
 	// ContextServiceWatchRequestsProcedure is the fully-qualified name of the ContextService's
 	// WatchRequests RPC.
 	ContextServiceWatchRequestsProcedure = "/avrid.browser.v1.ContextService/WatchRequests"
+	// ContextServiceSetInputFilesProcedure is the fully-qualified name of the ContextService's
+	// SetInputFiles RPC.
+	ContextServiceSetInputFilesProcedure = "/avrid.browser.v1.ContextService/SetInputFiles"
+	// ContextServiceWatchFileChooserProcedure is the fully-qualified name of the ContextService's
+	// WatchFileChooser RPC.
+	ContextServiceWatchFileChooserProcedure = "/avrid.browser.v1.ContextService/WatchFileChooser"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -161,6 +167,10 @@ type ContextServiceClient interface {
 	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
+	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
+	// WatchFileChooser has the page's file pickers sent to the parent as
+	// events, in place of closing at once, while on is set.
+	WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -378,6 +388,18 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("WatchRequests")),
 			connect.WithClientOptions(opts...),
 		),
+		setInputFiles: connect.NewClient[v1.SetInputFilesRequest, v1.SetInputFilesResponse](
+			httpClient,
+			baseURL+ContextServiceSetInputFilesProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("SetInputFiles")),
+			connect.WithClientOptions(opts...),
+		),
+		watchFileChooser: connect.NewClient[v1.WatchFileChooserRequest, v1.WatchFileChooserResponse](
+			httpClient,
+			baseURL+ContextServiceWatchFileChooserProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("WatchFileChooser")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -417,6 +439,8 @@ type contextServiceClient struct {
 	unroute             *connect.Client[v1.UnrouteRequest, v1.UnrouteResponse]
 	setExtraHTTPHeaders *connect.Client[v1.SetExtraHTTPHeadersRequest, v1.SetExtraHTTPHeadersResponse]
 	watchRequests       *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
+	setInputFiles       *connect.Client[v1.SetInputFilesRequest, v1.SetInputFilesResponse]
+	watchFileChooser    *connect.Client[v1.WatchFileChooserRequest, v1.WatchFileChooserResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -589,6 +613,16 @@ func (c *contextServiceClient) WatchRequests(ctx context.Context, req *connect.R
 	return c.watchRequests.CallUnary(ctx, req)
 }
 
+// SetInputFiles calls avrid.browser.v1.ContextService.SetInputFiles.
+func (c *contextServiceClient) SetInputFiles(ctx context.Context, req *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error) {
+	return c.setInputFiles.CallUnary(ctx, req)
+}
+
+// WatchFileChooser calls avrid.browser.v1.ContextService.WatchFileChooser.
+func (c *contextServiceClient) WatchFileChooser(ctx context.Context, req *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error) {
+	return c.watchFileChooser.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -635,6 +669,10 @@ type ContextServiceHandler interface {
 	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
+	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
+	// WatchFileChooser has the page's file pickers sent to the parent as
+	// events, in place of closing at once, while on is set.
+	WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -848,6 +886,18 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("WatchRequests")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceSetInputFilesHandler := connect.NewUnaryHandler(
+		ContextServiceSetInputFilesProcedure,
+		svc.SetInputFiles,
+		connect.WithSchema(contextServiceMethods.ByName("SetInputFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceWatchFileChooserHandler := connect.NewUnaryHandler(
+		ContextServiceWatchFileChooserProcedure,
+		svc.WatchFileChooser,
+		connect.WithSchema(contextServiceMethods.ByName("WatchFileChooser")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContextServiceOpenProcedure:
@@ -918,6 +968,10 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceSetExtraHTTPHeadersHandler.ServeHTTP(w, r)
 		case ContextServiceWatchRequestsProcedure:
 			contextServiceWatchRequestsHandler.ServeHTTP(w, r)
+		case ContextServiceSetInputFilesProcedure:
+			contextServiceSetInputFilesHandler.ServeHTTP(w, r)
+		case ContextServiceWatchFileChooserProcedure:
+			contextServiceWatchFileChooserHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1061,4 +1115,12 @@ func (UnimplementedContextServiceHandler) SetExtraHTTPHeaders(context.Context, *
 
 func (UnimplementedContextServiceHandler) WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WatchRequests is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.SetInputFiles is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WatchFileChooser is not implemented"))
 }

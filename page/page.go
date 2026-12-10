@@ -288,7 +288,7 @@ type Page struct {
 	activated   bool
 	picking     bool
 	files       map[dom.Ref]pickedFiles
-	onPickFiles func(in Node, accept string, multiple bool)
+	onPickFiles func(in Node, accept string, multiple bool) bool
 	// onFullscreenRemoved exits fullscreen as the fullscreen element
 	// leaves the document.
 	onFullscreenRemoved func()

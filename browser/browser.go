@@ -122,6 +122,10 @@ type Options struct {
 	intercept func(*Request) *routeAnswer
 	observe   func(netEvent)
 	watched   func() bool
+	// chooser, if set, is told of each file picker a page opens for file
+	// input in, on the page's goroutine, and reports whether it takes it
+	// in place of PickFiles.
+	chooser func(rt *js.Runtime, in page.Node, multiple bool) bool
 }
 
 // FileAccess is which pages may load file: URLs, documents and

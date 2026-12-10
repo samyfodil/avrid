@@ -62,7 +62,7 @@ func (l *Locator) run(t *Tab, strict bool) ([]page.Node, error) {
 		return nil, l.err
 	}
 	f := newFinder(t.rt)
-	f.strict = strict
+	f.strict, f.refs = strict, &l.p.refs
 	return f.find(l.steps)
 }
 

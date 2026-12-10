@@ -7,11 +7,13 @@ import (
 	"github.com/samyfodil/avrid/dom"
 )
 
-// File is a file picked for a file input.
+// File is a file picked for a file input. Path, if set, is where it was
+// read from, which tells whether it is a file the input already has.
 type File struct {
 	Name, Type string
 	Data       []byte
 	Modified   time.Time
+	Path       string
 }
 
 // activationLife is how long a press or a key lets a page do what only
@@ -54,9 +56,10 @@ func (p *Page) UserActivated() bool { return p.activated }
 
 // OnPickFiles sets fn to be called when the page asks for files to be
 // picked for file input in, with what its accept attribute names and
-// whether it takes more than one; the embedder gives them with SetFiles,
-// or nothing if the user picks none.
-func (p *Page) OnPickFiles(fn func(in Node, accept string, multiple bool)) { p.onPickFiles = fn }
+// whether it takes more than one. fn reports whether a picker opened,
+// whose answer the embedder gives with SetFiles; until then the page
+// opens no other.
+func (p *Page) OnPickFiles(fn func(in Node, accept string, multiple bool) bool) { p.onPickFiles = fn }
 
 // IsFileInput reports whether n is an input of type file.
 func (n Node) IsFileInput() bool {
@@ -73,9 +76,8 @@ func (p *Page) pickFiles(in Node) {
 	if p.onPickFiles == nil || p.picking || !p.userActive() {
 		return
 	}
-	p.picking = true
 	accept, _ := in.Attr("accept")
-	p.onPickFiles(in, accept, in.HasAttr("multiple"))
+	p.picking = p.onPickFiles(in, accept, in.HasAttr("multiple"))
 }
 
 // Files are the files picked for file input n, and how many times they
@@ -90,8 +92,10 @@ type pickedFiles struct {
 	gen   int
 }
 
-// SetFiles gives file input n the files picked for it, firing input and
-// change at it unless picked is false, as a script setting them does not.
+// SetFiles gives file input n files. Picked, they are the answer of the
+// picker OnPickFiles opened: none cancels it, firing cancel and keeping
+// the files the input has, and any fire input and change, the same files
+// again too, as Chrome's picker does. Set by a script, they fire nothing.
 func (n Node) SetFiles(files []File, picked bool) {
 	if picked {
 		n.p.picking = false
@@ -103,32 +107,49 @@ func (n Node) SetFiles(files []File, picked bool) {
 		n.Dispatch(&Event{Type: "cancel", Bubbles: true, Trusted: true})
 		return
 	}
-	if n.p.files == nil {
-		n.p.files = map[dom.Ref]pickedFiles{}
-	}
-	f := n.p.files[n.ref()]
-	if picked && sameFiles(f.files, files) {
-		return
-	}
-	f.files = files
-	f.gen++
-	n.p.files[n.ref()] = f
-	n.p.doc.SetHasFiles(n.ref(), len(files) > 0)
-	n.p.attrChanged(n.ref(), "value")
+	n.setFiles(files)
 	if picked {
 		n.Dispatch(&Event{Type: "input", Bubbles: true, Composed: true, Trusted: true})
 		n.fireChange()
 	}
 }
 
-// sameFiles reports whether a and b are the same files, as picking those
-// already picked changes nothing.
+// SetFilesFromPaths gives file input n files read from their paths, as a
+// program does for the user, firing input and change if they are not the
+// files it has, else cancel.
+func (n Node) SetFilesFromPaths(files []File) {
+	if !n.IsFileInput() {
+		return
+	}
+	if sameFiles(n.p.files[n.ref()].files, files) {
+		n.Dispatch(&Event{Type: "cancel", Bubbles: true, Trusted: true})
+		return
+	}
+	n.setFiles(files)
+	n.Dispatch(&Event{Type: "input", Bubbles: true, Composed: true, Trusted: true})
+	n.fireChange()
+}
+
+func (n Node) setFiles(files []File) {
+	if n.p.files == nil {
+		n.p.files = map[dom.Ref]pickedFiles{}
+	}
+	f := n.p.files[n.ref()]
+	f.files = files
+	f.gen++
+	n.p.files[n.ref()] = f
+	n.p.doc.SetHasFiles(n.ref(), len(files) > 0)
+	n.p.attrChanged(n.ref(), "value")
+}
+
+// sameFiles reports whether a and b are the same files read from the same
+// paths.
 func sameFiles(a, b []File) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if a[i].Name != b[i].Name || len(a[i].Data) != len(b[i].Data) || !a[i].Modified.Equal(b[i].Modified) {
+		if a[i].Path == "" || a[i].Path != b[i].Path {
 			return false
 		}
 	}

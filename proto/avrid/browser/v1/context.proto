@@ -54,6 +54,10 @@ service ContextService {
   rpc Unroute(UnrouteRequest) returns (UnrouteResponse);
   rpc SetExtraHTTPHeaders(SetExtraHTTPHeadersRequest) returns (SetExtraHTTPHeadersResponse);
   rpc WatchRequests(WatchRequestsRequest) returns (WatchRequestsResponse);
+  rpc SetInputFiles(SetInputFilesRequest) returns (SetInputFilesResponse);
+  // WatchFileChooser has the page's file pickers sent to the parent as
+  // events, in place of closing at once, while on is set.
+  rpc WatchFileChooser(WatchFileChooserRequest) returns (WatchFileChooserResponse);
 }
 
 // OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
@@ -164,7 +168,15 @@ message EventsResponse {
     FetchRequest fetch = 7;
     RouteAsk route = 8;
     NetEvent net = 9;
+    FileChooser file_chooser = 10;
   }
+}
+
+// FileChooser is a file picker the page opened for the file input ref
+// names.
+message FileChooser {
+  string ref = 1;
+  bool multiple = 2;
 }
 
 // RouteAsk asks the parent's handler of route route_id to answer request.
@@ -690,3 +702,31 @@ message WatchRequestsRequest {
 }
 
 message WatchRequestsResponse {}
+
+// InputFile is a file for a file input. path, if set, is where it was
+// read from.
+message InputFile {
+  string name = 1;
+  string mime_type = 2;
+  bytes data = 3;
+  int64 last_modified_ms = 4;
+  string path = 5;
+}
+
+// SetInputFilesRequest gives the file input target is files, read from
+// their paths if from_paths is set.
+message SetInputFilesRequest {
+  uint64 page_id = 1;
+  Target target = 2;
+  repeated InputFile files = 3;
+  bool from_paths = 4;
+}
+
+message SetInputFilesResponse {}
+
+message WatchFileChooserRequest {
+  uint64 page_id = 1;
+  bool on = 2;
+}
+
+message WatchFileChooserResponse {}
