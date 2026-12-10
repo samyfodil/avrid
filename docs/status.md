@@ -95,8 +95,6 @@ being cut where it is measured.
 
 ### Tests
 
-`TestSandboxStorage` (`js`) and `TestCookieStore` (`browser`) occasionally fail on a heavily
-loaded machine and pass when run again. So does `TestLCP` (`browser`): the browser's tests run
-the runtime's clock 16 ms a step but no slower than real time, so on a loaded machine a page's
-timer can come due before the frame painted ahead of it is shown. A clock that only the tests move
-would fix it.
+`TestSandboxStorage` and `TestDocumentCookie` (`js`), `TestCookieStore` (`browser`) and
+`TestGoHeapIndependentOfImages` (`page`) occasionally fail on a heavily loaded machine, as when
+several packages' tests run at once, and pass when run again.
