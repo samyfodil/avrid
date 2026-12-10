@@ -24,6 +24,12 @@ type engine struct {
 	caretCmd  int                 // 1 + the command drawing its caret, if drawn
 	fields    pagemem.Vec[uint32] // with a focus, the first command of each text field's text
 	sel       Selection           // of the focused text field
+	docSel    *DocSelection       // the document's, to paint
+	docCaret  docCaret            // where its caret goes in the inline content being laid out
+	docRuns   pagemem.Vec[docRun] // its text fragments on the line being placed
+	docBreak  [2]float32          // the highlight of the line's end that is not a fragment's
+	docTop    float32             // the line box's top
+	docH      float32             // and height
 	selPens   pagemem.Vec[selPen]
 	selRuns   pagemem.Vec[selRun] // the text nodes of the focused text area
 	selOrigin [2]float32          // the focused field's border box corner, which stops are from
@@ -507,6 +513,7 @@ func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		e.svgUses = pagemem.NewVec[[2]dom.Ref](frame, 0)
 	}
 	if res != nil && res.Boxes {
+		e.docSel = res.DocSel
 		e.hits, e.textOf = true, pagemem.NewVec[dom.Ref](scratch, 256)
 		e.collapsedOf = pagemem.NewVec[[2]uint32](scratch, 256)
 		l.Boxes = pagemem.NewVec[[4]float32](frame, 256)

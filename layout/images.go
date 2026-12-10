@@ -30,6 +30,8 @@ type Resources struct {
 	Boxes bool
 	// Sel is the selection of the focused text field.
 	Sel Selection
+	// DocSel is the document's selection, painted where Boxes is set.
+	DocSel *DocSelection
 	// Keep, if not nil, holds the mip levels made of images marked Kept,
 	// for the layouts after this one.
 	Keep *pagemem.Arena

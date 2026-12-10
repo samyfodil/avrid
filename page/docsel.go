@@ -1,0 +1,190 @@
+package page
+
+import (
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/layout"
+)
+
+// docSel is the document's selection as scripts keep it, for layout to
+// paint: from (start, so) to (end, eo), UTF-16 offsets in text nodes or
+// child indexes in other nodes; where its caret is when collapsed, in
+// text node or <br> caret at offset caretAt, on the line before a wrap
+// there if upstream; and the last text, <br> or atom it has that shows.
+type docSel struct {
+	start, end, caret, last dom.Ref
+	so, eo, caretAt         int
+	upstream                bool
+}
+
+// shows reports whether layout draws something of selection s.
+func (s docSel) shows() bool {
+	return s.start != 0 && (s.start != s.end || s.so != s.eo) || s.caret != 0
+}
+
+// PaintSelection notes the document's selection, from (start, so) to (end,
+// eo), the boundary points of its range, or none if start is zero; and,
+// collapsed, the text node or <br> caret that its caret is drawn in, at
+// UTF-16 offset caretAt, on the line before a wrap there if upstream, or
+// zero; and last, the last text with a character selected that shows,
+// <br> or atom that it has, past which no line's end is selected. The
+// page is drawn again when what it shows of it changes.
+func (p *Page) PaintSelection(start Node, so int, end Node, eo int, caret Node, caretAt int, upstream bool, last Node) {
+	s := docSel{start: start.ref(), so: so, end: end.ref(), eo: eo, caret: caret.ref(), caretAt: caretAt, upstream: upstream, last: last.ref()}
+	if s.start == 0 {
+		s = docSel{}
+	}
+	if s == p.docSel {
+		return
+	}
+	if s.shows() || p.docSel.shows() {
+		p.changed()
+	}
+	p.docSel = s
+}
+
+// docSelection is what layout paints of the document's selection: the
+// selected bytes of each text node in it, the <br>s it has and the ends
+// of elements before the last of it that shows, or its caret where it is
+// collapsed in the focused editing host of a focused window; nil if
+// nothing.
+func (p *Page) docSelection() *layout.DocSelection {
+	ds := p.selected()
+	if ds == nil || ds.Texts == nil {
+		return ds
+	}
+	d, s := p.doc, p.docSel
+	if !p.alive(s.last) {
+		clear(ds.Ends)
+		return ds
+	}
+	for a := s.last; a != 0; a = d.Parent(a) {
+		delete(ds.Ends, a)
+	}
+	stop := nodeAfter(d, s.end)
+	if d.IsElement(s.end) {
+		if c := childAt(d, s.end, s.eo); c != 0 {
+			stop = c
+		}
+	}
+	for r := nodeAfter(d, s.last); r != 0 && r != stop; r = next(d, r) {
+		delete(ds.Ends, r)
+	}
+	return ds
+}
+
+// nodeAfter is the node after n and what it holds in tree order, or zero.
+func nodeAfter(d *dom.Document, n dom.Ref) dom.Ref {
+	for ; n != 0; n = d.Parent(n) {
+		if s := d.Next(n); s != 0 {
+			return s
+		}
+	}
+	return 0
+}
+
+// selected is docSelection before it leaves out the ends past the last
+// of the selection that shows.
+func (p *Page) selected() *layout.DocSelection {
+	s := p.docSel
+	d := p.doc
+	if !s.shows() || !p.alive(s.start) || !p.alive(s.end) || p.Focused().IsTextField() {
+		return nil
+	}
+	if s.start == s.end && s.so == s.eo {
+		c := p.node(s.caret)
+		if !p.alive(s.caret) || d.Blurred || c.EditingHost().IsZero() || c.EditingHost() != p.Focused() {
+			return nil
+		}
+		ds := &layout.DocSelection{Caret: s.caret, Upstream: s.upstream}
+		if d.Kind(s.caret) == dom.KindText {
+			ds.CaretAt = int32(byteAtUnit(d.Data(s.caret), s.caretAt))
+		}
+		return ds
+	}
+	ds := &layout.DocSelection{Texts: map[dom.Ref][2]int32{}, Ends: map[dom.Ref]bool{}}
+	ends := map[dom.Ref]bool{}
+	for a := s.end; a != 0; a = d.Parent(a) {
+		ends[a] = true
+	}
+	text := func(n dom.Ref, a, b int) {
+		data := d.Data(n)
+		lo, hi := byteAtUnit(data, a), len(data)
+		if b >= 0 {
+			hi = byteAtUnit(data, b)
+		}
+		if lo < hi {
+			ds.Texts[n] = [2]int32{int32(lo), int32(hi)}
+		}
+	}
+	// all adds what node n has, all of it in the selection.
+	all := func(n dom.Ref) {
+		for r := n; r != 0; r = nextNode(d, r, n) {
+			switch {
+			case d.Kind(r) == dom.KindText:
+				text(r, 0, -1)
+			case d.IsHTML(r, dom.TagBr):
+				ds.Texts[r] = [2]int32{0, 1}
+			}
+			if d.IsElement(r) {
+				ds.Ends[r] = true
+			}
+		}
+	}
+	var n, parent dom.Ref
+	if d.Kind(s.start) == dom.KindText {
+		if s.start == s.end {
+			text(s.start, s.so, s.eo)
+			return ds
+		}
+		text(s.start, s.so, -1)
+		n, parent = d.Next(s.start), d.Parent(s.start)
+	} else {
+		n, parent = childAt(d, s.start, s.so), s.start
+	}
+	stop := dom.Ref(0)
+	if parent == s.end {
+		stop = childAt(d, s.end, s.eo)
+	}
+	for steps := 0; steps < 1<<22; steps++ {
+		switch {
+		case n == 0:
+			if parent == s.end || parent == 0 {
+				return ds
+			}
+			ds.Ends[parent] = true
+			n, parent = d.Next(parent), d.Parent(parent)
+			if parent == s.end {
+				stop = childAt(d, s.end, s.eo)
+			}
+			continue
+		case parent == s.end && n == stop:
+			return ds
+		case n == s.end && d.Kind(n) == dom.KindText:
+			text(n, 0, s.eo)
+			return ds
+		case ends[n]:
+			parent, n = n, d.FirstChild(n)
+			if parent == s.end {
+				stop = childAt(d, s.end, s.eo)
+			}
+			continue
+		}
+		all(n)
+		n = d.Next(n)
+	}
+	return ds
+}
+
+// childAt is the child of n at index i, or zero past its last.
+func childAt(d *dom.Document, n dom.Ref, i int) dom.Ref {
+	c := d.FirstChild(n)
+	for ; c != 0 && i > 0; i-- {
+		c = d.Next(c)
+	}
+	return c
+}
+
+// alive reports whether node n is still in the document.
+func (p *Page) alive(n dom.Ref) bool {
+	return n != 0 && p.node(n).IsConnected()
+}

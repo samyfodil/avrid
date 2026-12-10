@@ -1,9 +1,12 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"image/png"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -147,4 +150,71 @@ func TestEditLinesChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}
+
+// TestSelectionPaintChrome sets each selection of testdata/selpaint/
+// sel.html on the page loaded afresh and checks it pixel for pixel
+// against Chrome 143's screenshot with the caret shown, and the same for
+// a click and a Shift click in editable content: the highlight of
+// each text fragment, painted before its text, the selected text in
+// white, unclipped where all of a fragment is selected, the line ends
+// selected before more of the selection that shows, and the caret in
+// editable content, after the words of a wrapped line too. Chrome clips
+// the glyphs at a fractional edge of a selection anti-aliased, where
+// avrid clips them at the highlight's whole pixels: the columns listed
+// for a case may differ.
+func TestSelectionPaintChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/selpaint/sel.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 240}, map[string]string{"/": string(src)})
+	ctx := context.Background()
+	edges := map[string][]int{"within": {28}, "shiftclick": {40}}
+	for _, name := range []string{"within", "blocks", "inline", "all", "element", "caret", "caretbr", "caretend",
+		"caretmid", "caretwrap", "caretup", "caretblock", "edrange", "none", "click", "shiftclick"} {
+		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		m, k := p.Mouse(), p.Keyboard()
+		switch name {
+		case "click":
+			err = m.Click(ctx, 60, 155)
+		case "shiftclick":
+			err = errors.Join(m.Click(ctx, 40, 155), k.Down(ctx, "Shift"), m.Click(ctx, 100, 175), k.Up(ctx, "Shift"))
+		default:
+			_, err = p.Evaluate(ctx, "n => sel(n)", name)
+		}
+		if err == nil && name == "caretup" {
+			err = k.Press(ctx, "End")
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b, err := p.Screenshot(ctx, ScreenshotOptions{Caret: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.ReadFile("testdata/selpaint/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := png.Decode(bytes.NewReader(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := rgba(g), rgba(w)
+		for _, x := range edges[name] {
+			for y := range want.Rect.Dy() {
+				got.SetRGBA(x, y, want.RGBAAt(x, y))
+			}
+		}
+		if d := differ(got, want); d != "" {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
 }

@@ -19,8 +19,8 @@ type ImageOptions struct {
 	// a PNG.
 	JPEG    bool
 	Quality int
-	// Caret shows the caret of a focused text field, which a screenshot
-	// hides, as Playwright's does.
+	// Caret shows the caret of a focused text field or editable content,
+	// which a screenshot hides, as Playwright's does.
 	Caret bool
 }
 
@@ -45,7 +45,8 @@ type ScreenshotOptions struct {
 const defaultMaxHeight = 16384
 
 // Screenshot is the page as it shows it now, its viewport unless the
-// options say otherwise, a PNG or a JPEG.
+// options say otherwise, a PNG or a JPEG: drawn again first if it
+// changed, as Chrome draws a frame for it.
 func (p *Page) Screenshot(ctx context.Context, opts ...ScreenshotOptions) ([]byte, error) {
 	o := first(opts)
 	if ch := p.c.child; ch != nil {
@@ -101,12 +102,19 @@ func (p *Page) elementShot(ctx context.Context, tg target, o ImageOptions) ([]by
 	return encodeShot(img, o)
 }
 
-// shot is the screenshot o asks for, of the page as it shows it now.
+// shot is the screenshot o asks for, of the page as it shows it now,
+// rendered again if it changed.
 func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
 	restore := t.hideCaret(o.Caret)
 	defer restore()
 	pg := t.rt.Page()
 	if !o.FullPage {
+		// Chrome takes it from a frame it draws for it.
+		if t.rt.WantsFrame() {
+			if err := t.rt.Frame(); err != nil {
+				return nil, err
+			}
+		}
 		t.show()
 		t.rt.Presented()
 		w, h := pg.Viewport()
@@ -143,8 +151,8 @@ func (t *Tab) document(r image.Rectangle) *image.RGBA {
 	return crop(full, image.Rect(r.Min.X, 0, r.Max.X, r.Dy()))
 }
 
-// hideCaret hides the caret of a focused text field unless show is set,
-// returning how to show it again.
+// hideCaret hides the caret of a focused text field or editable content
+// unless show is set, returning how to show it again.
 func (t *Tab) hideCaret(show bool) (restore func()) {
 	if show {
 		return func() {}

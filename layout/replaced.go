@@ -869,6 +869,14 @@ func (e *engine) hasValue(n dom.Ref) bool { return len(e.doc.Value(n)) > 0 }
 // caret draws the text caret Chrome shows in a focused text field, at
 // the start of its text: 1px wide, a line high, in caret-color.
 func (e *engine) caret(s *style.Style, x, y, h float32) {
+	i := e.caretRect(s, x, y, h)
+	if !e.dry {
+		e.caretCmd = i + 1
+	}
+}
+
+// caretRect draws a caret from (x, y), h high, and returns its command.
+func (e *engine) caretRect(s *style.Style, x, y, h float32) int {
 	c := s.Color
 	if p := &s.X(e.mem).Paint; p.CaretSet {
 		c = p.Caret
@@ -876,10 +884,7 @@ func (e *engine) caret(s *style.Style, x, y, h float32) {
 	if e.doc.HideCaret {
 		c = 0
 	}
-	i := e.list.add(CmdRect, snap(x), snap(y), 1, snap(y+h)-snap(y), c, 0)
-	if !e.dry {
-		e.caretCmd = i + 1
-	}
+	return e.list.add(CmdRect, snap(x), snap(y), 1, snap(y+h)-snap(y), c, 0)
 }
 
 // editing reports whether text field n shows a caret: focused and not

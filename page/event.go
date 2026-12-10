@@ -578,8 +578,9 @@ func (p *Page) SetWindowFocus(focused bool) {
 	}
 }
 
-// HideCaret draws the caret of a focused text field transparent, as
-// Playwright hides it for a screenshot, or as it is if hide is not set.
+// HideCaret draws the caret of a focused text field or editable content
+// transparent, as Playwright hides it for a screenshot, or as it is if
+// hide is not set.
 func (p *Page) HideCaret(hide bool) {
 	if p.doc.HideCaret == hide {
 		return

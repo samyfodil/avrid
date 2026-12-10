@@ -420,6 +420,13 @@ func (r *Runtime) host() wjs.Value {
 		}
 		return array(handle(n), val(off)), nil
 	})
+	// paintSelection tells the page the document's selection to paint:
+	// its range's boundary points; collapsed, the caret's text or <br>,
+	// offset and affinity; and the last that shows of what it has.
+	set("paintSelection", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.PaintSelection(node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)), node(c, 4), int(num(c, 5)), c.Argument(6).ToBoolean(), node(c, 7))
+		return val(nil), nil
+	})
 	// lineMove is where the caret at a node and offset goes by layout's
 	// lines, as page.LineMove has it: a node, an offset, whether it is on
 	// the line before a wrap there, and the caret's x before; or null.

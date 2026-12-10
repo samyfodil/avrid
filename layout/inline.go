@@ -1205,11 +1205,14 @@ func (l *liner) softBreak(i, to int) float32 {
 	return hw
 }
 
-// breakLine ends the line at a forced break; an empty line takes the
-// height of style record empty.
-func (l *liner) breakLine(empty pagemem.Ref) {
+// breakLine ends the line at forced break item brk-1, once the words
+// before it are placed; an empty line takes the height of style record
+// empty.
+func (l *liner) breakLine(brk int32, empty pagemem.Ref) {
 	l.commit()
+	l.brk = brk
 	l.y += l.e.placeLine(l, l.start, l.e.line.Len(), empty)
+	l.brk = 0
 	l.e.line.Truncate(l.start)
 	l.chunk, l.lineW, l.hasSpace, l.tall = l.start, 0, false, 0
 	l.fl = 0
@@ -1239,11 +1242,15 @@ func (e *engine) inline(container dom.Ref, x, w, y float32, from, to int, first 
 	ubase, pp0 := e.punits.Len(), e.ppara.Len()
 	l.bidi = e.bidiParas(e.styleOf(container), from, to)
 	l.breaks = l.balance(from, to, w)
+	caret := e.docCaret
+	e.docCaret = docCaret{}
 	l.fill(from, to, w)
 	if !l.lineEmpty() {
 		l.last = true
 		l.y += e.placeLine(&l, l.start, e.line.Len(), 0)
 	}
+	e.drawDocCaret()
+	e.docCaret = caret
 	for i := l.lateBase; i < e.late.Len(); i++ {
 		e.placeFloat(*e.late.At(i), l.cx, l.cw, l.y)
 	}
@@ -1304,9 +1311,7 @@ func (l *liner) fill(from, to int, w float32) {
 				}
 			}
 		case itemBreak:
-			l.brk = int32(i) + 1
-			l.breakLine(it.style)
-			l.brk = 0
+			l.breakLine(int32(i)+1, it.style)
 			l.para++
 		case itemWbr:
 			l.hyphen = l.softBreak(i, to)
@@ -2210,13 +2215,19 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	}
 	var selClip [4]int32
 	inSel := e.selField(l.container) && e.doc.IsHTML(l.container, dom.TagTextarea)
+	docIn := e.docSel != nil && !e.dry && !e.doc.IsHTML(l.container, dom.TagTextarea) && !e.doc.IsHTML(l.container, dom.TagInput)
 	if inSel {
 		selClip = e.lineSel(l, frags, dx, exact, top, above+below)
+	} else if docIn {
+		e.docLineSel(l, frags, dx, exact, top, above+below)
 	}
 	for i := range frags {
 		f := &frags[i]
 		s := e.style(f.style)
 		fx := dx + f.x
+		if docIn {
+			e.docRunAt(i)
+		}
 		if turned {
 			switch f.kind {
 			case itemOpen:
@@ -2322,6 +2333,10 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				var end float32
 				if a, b, ok := e.fragSel(f, inSel); ok {
 					end = e.selGlyphs(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx, a, b, selClip)
+				} else if a, b, whole, clip, ok := e.fragDocSel(f, docIn); whole {
+					end = e.selOnly(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx)
+				} else if ok {
+					end = e.selGlyphs(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx, a, b, clip)
 				} else {
 					end = e.textDir(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx)
 				}
@@ -2378,6 +2393,9 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	}
 	if ell != nil && es.Flags&style.Hidden == 0 {
 		e.text(ell, es, dx+ellX, exact+drop)
+	}
+	if docIn {
+		e.docBreakAt()
 	}
 	if e.hits && l.brk > 0 {
 		e.breakBox(l, frags, dx, baseline, top, above+below, shift)
@@ -3160,6 +3178,9 @@ func (e *engine) breakBox(l *liner, frags []frag, dx, baseline, top, h float32, 
 	y := baseline + shift(sr, s) - asc
 	e.addBox(s, x, y, 0, asc+desc, n, false)
 	*e.list.Words.At(e.list.Words.Len() - 1) = Word{Style: sr, Line: e.lines, Top: top - y, Bottom: top + h - y, Break: true}
+	if d := e.docSel; d != nil && d.Caret == n {
+		e.docCaret = docCaret{x: x + 0.5, y: y, h: asc + desc, style: sr, rank: 2}
+	}
 }
 
 func (e *engine) wordBox(f *frag, m dom.Ref, top, bottom float32) {

@@ -201,6 +201,14 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   answer from layout the same way.
 - Focusing a host puts the caret at its start unless the selection is in it, and a script that
   puts the selection in a host focuses it. An empty host is a line tall.
+- The document's selection is painted as Chrome paints it: each text fragment's highlight, in
+  Chrome's #3367d1 and the line box tall, is filled before its text, from where the caret goes
+  before its first selected character to after its last, in whole pixels; its selected glyphs are
+  white, and a fragment selected whole is drawn white without a clip. A line's end is highlighted
+  a space wide where the selection goes on past it to more that shows: a `<br>`, the space a line
+  wraps at, or the end of a block. A collapsed selection in the focused host draws the caret,
+  1 px wide, as high as its font, in `caret-color`, after the host's lines, centered on its place
+  but at the start of a line, and after the last word of a wrapped line when a move left it there.
 - `execCommand` does `insertText`, `delete`, `forwardDelete`, `insertParagraph`,
   `insertLineBreak` and `selectAll`, in the host the selection is in or in the focused text
   field, firing `input` but not `beforeinput`. `queryCommandSupported` answers as Chrome does.
@@ -217,15 +225,18 @@ Differences from Chrome:
   enabled, where Chrome enables them in editable content.
 - Blocks are HTML's block elements, whatever their `display`.
 - Content in a frame with no `src` is not edited.
-- Neither the caret nor the document's selection is painted. Playwright's screenshots hide the
-  caret too.
+- Chrome clips the glyphs at a fractional edge of a selection anti-aliased; avrid clips them at
+  the highlight's whole pixels, so a glyph cut by the edge can differ in that column. The caret
+  does not blink, the selection keeps its colors when the window loses focus, where Chrome greys
+  it, and no caret is drawn in a host with no text or `<br>`.
 
 `TestEditChrome`, `TestEditSpacesChrome`, `TestEditPlainChrome` and `TestEditCommandsChrome` check
 the events, content, selection and focus after each step against Chrome 143 driven by
 Playwright 1.58, in process and in a child process. `TestCaretChrome` checks the client rects
 of ranges in text, `caretPositionFromPoint` and `caretRangeFromPoint` over a grid of points, and
 where clicks put the caret, and `TestEditLinesChrome` the selection after each move by lines, the
-same way.
+same way. `TestSelectionPaintChrome` checks selections and carets pixel for pixel against Chrome's
+screenshots with the caret shown, but for the columns of fractional edges.
 
 ## Init scripts
 
@@ -358,7 +369,9 @@ checks this against Chrome 143 through Playwright 1.58, in process and in a chil
 - with a `Locator`, the element once it is visible, scrolled into view if it is not, the part of
   the page its box covers, widened to whole px.
 
-The caret of a focused text field is hidden unless `Caret` is set, as Playwright hides it. A
+A screenshot of the viewport draws a frame first if the page changed since the last one, as
+Chrome draws one for it. The caret of a focused text field or editable content is hidden unless
+`Caret` is set, as Playwright hides it. A
 `JPEG` is encoded at `Quality` (80 unless set) by Go's encoder, so its bytes differ from Chrome's
 though the pixels it encodes are the same.
 

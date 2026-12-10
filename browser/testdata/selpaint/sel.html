@@ -1,0 +1,38 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px sans-serif }
+div, p { margin: 0 }
+</style>
+<div id=a style="width:150px">One two three four five<br>six<br><br>seven</div>
+<div id=b>eight <b>nine</b> ten</div>
+<p id=c style="line-height:30px">Hello world, wide line</p>
+<div id=ed contenteditable style="width:150px;padding-left:4px">Edit this text that wraps here<br><br>end</div>
+<script>
+const $ = id => document.getElementById(id);
+function range(sn, so, en, eo) {
+	const r = new Range();
+	r.setStart(sn, so);
+	r.setEnd(en, eo);
+	getSelection().removeAllRanges();
+	getSelection().addRange(r);
+}
+const cases = {
+	within: () => range($('c').firstChild, 2, $('c').firstChild, 9),
+	blocks: () => range($('a').firstChild, 2, $('b').querySelector('b').firstChild, 2),
+	inline: () => range($('b').firstChild, 3, $('b').lastChild, 2),
+	all: () => getSelection().selectAllChildren(document.body),
+	element: () => range($('a'), 2, $('b'), 2),
+	caret: () => { $('ed').focus(); getSelection().collapse($('ed').firstChild, 3); },
+	caretbr: () => { $('ed').focus(); getSelection().collapse($('ed'), 2); },
+	caretend: () => { $('ed').focus(); getSelection().collapse($('ed').lastChild, 3); },
+	caretmid: () => { $('ed').focus(); getSelection().collapse($('ed').firstChild, 15); },
+	caretwrap: () => { $('ed').focus(); getSelection().collapse($('ed').firstChild, 20); },
+	caretup: () => { $('ed').focus(); getSelection().collapse($('ed').firstChild, 0); },
+	caretblock: () => { $('ed').focus(); getSelection().collapse($('ed'), 0); },
+	edrange: () => { $('ed').focus(); range($('ed').firstChild, 5, $('ed').lastChild, 1); },
+	none: () => getSelection().removeAllRanges(),
+};
+function sel(name) {
+	cases[name]();
+}
+</script>

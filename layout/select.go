@@ -461,3 +461,302 @@ func (e *engine) caretBox(s *style.Style, exact float32) (top, h float32) {
 	a, d, _ := e.vmetrics(s)
 	return exact - a, a + d
 }
+
+// DocSelection is the document's selection as layout paints it: Texts
+// are the selected bytes [a, b) of each text node it has some of, and
+// [0, 1) of each <br> in it; Ends are the elements whose content's end it
+// has, so that their last line's end is selected. Caret is the text node
+// or <br> a caret is drawn in, before byte CaretAt, on the line before
+// a wrap there with Upstream, for a collapsed selection in focused
+// editable content, or 0.
+type DocSelection struct {
+	Texts    map[dom.Ref][2]int32
+	Ends     map[dom.Ref]bool
+	Caret    dom.Ref
+	CaretAt  int32
+	Upstream bool
+}
+
+// docCaret is where the caret of the document's selection goes in the
+// inline content being laid out: x, top, height, its style, and rank, 0
+// if nowhere yet, 1 at a word's end that the next line may start from, 2
+// if there.
+type docCaret struct {
+	x, y, h float32
+	style   pagemem.Ref
+	rank    int
+}
+
+// fragNode is the text node word or space f is of and its bytes [lo, hi)
+// in it, -1 if not found.
+func (e *engine) fragNode(f *frag) (m dom.Ref, lo, hi int32, ok bool) {
+	if f.kind != itemWord && f.kind != itemSpace {
+		return 0, 0, 0, false
+	}
+	m = *e.textOf.At(int(f.src))
+	if m == 0 || e.doc.Kind(m) != dom.KindText {
+		return 0, 0, 0, false
+	}
+	ref, n := f.text, f.n
+	if f.kind == itemSpace {
+		it := e.items.At(int(f.src))
+		ref, n = it.text, it.n
+		if src := *e.collapsedOf.At(int(f.src)); ref == 0 {
+			ref, n = pagemem.Ref(src[0]), src[1]
+		}
+	}
+	data, k := e.doc.DataRef(m)
+	if ref == 0 || ref < data || ref+pagemem.Ref(n) > data+pagemem.Ref(k) {
+		return m, -1, -1, true
+	}
+	lo = int32(ref - data)
+	return m, lo, lo + int32(n), true
+}
+
+// fragDocSel is the bytes [a, b) of word f that are selected in the
+// document, from its start; whether all of its text fragment is, the run
+// of its text node on the line; and the clip of its selected glyphs,
+// which its others are drawn outside of, when it has some selected.
+func (e *engine) fragDocSel(f *frag, in bool) (a, b int32, whole bool, clip [4]int32, ok bool) {
+	if !in || f.kind != itemWord {
+		return 0, 0, false, clip, false
+	}
+	m, lo, hi, ok := e.fragNode(f)
+	if !ok {
+		return 0, 0, false, clip, false
+	}
+	r, ok := e.docSel.Texts[m]
+	if !ok {
+		return 0, 0, false, clip, false
+	}
+	if k := e.docRunOf(m); k >= 0 {
+		r := e.docRuns.At(k)
+		whole, clip = r.whole, r.clip
+	}
+	if lo < 0 {
+		return 0, int32(f.n), whole, clip, true
+	}
+	a, b = max(r[0], lo), min(r[1], hi)
+	return a - lo, b - lo, whole, clip, a < b || clip[0] < clip[2]
+}
+
+// selOnly draws text t with its pen at (x, baseline) in the selection's
+// text color, as Chrome paints a text fragment that is all selected,
+// unclipped. It returns the pen after it.
+func (e *engine) selOnly(t []byte, s *style.Style, x, baseline float32, rtl bool, ctx uint8) float32 {
+	if rtl {
+		t = e.mirrored(t)
+	}
+	gs := e.shapeText(t, s, rtl, ctx)
+	pen := x
+	for i := range gs {
+		k := i
+		if rtl {
+			k = len(gs) - 1 - i
+		}
+		e.drawGlyph(&gs[k], s, pen, baseline, selText, 0)
+		pen += gs[k].adv
+	}
+	return pen
+}
+
+// docRun is a text fragment of a line as Chrome paints the document's
+// selection in it: the words and spaces of text node m on the line, the
+// first of them frags[first], its bytes [lo, hi), its highlight from x0
+// to x1, whether all of it is selected, and the highlight's rectangle
+// once drawn, which its selected glyphs are clipped to.
+type docRun struct {
+	m      dom.Ref
+	first  int
+	lo, hi int32
+	x0, x1 float32
+	whole  bool
+	clip   [4]int32
+}
+
+func (r *docRun) grow(a, b float32) {
+	if r.x0 == negInf {
+		r.x0, r.x1 = a, b
+		return
+	}
+	r.x0, r.x1 = min(r.x0, a), max(r.x1, b)
+}
+
+// docLineSel lays out the document's selection on line l, its frags
+// placed from dx on baseline exact, its box from top, h high, as Chrome
+// paints it: in each text fragment, from the caret's place before its
+// first selected character to after its last, a space wider where the
+// line's end is selected after it, the line box high, in whole pixels,
+// drawn before the fragment's text; or a space at the end, drawn after
+// the line's text, for a forced break or an end with no text before it.
+// It notes where the caret goes on the line.
+func (e *engine) docLineSel(l *liner, frags []frag, dx, exact, top, h float32) {
+	sel := e.docSel
+	if e.docRuns.Cap() == 0 {
+		e.docRuns = pagemem.NewVec[docRun](e.scratch, 8)
+	}
+	e.docRuns.Truncate(0)
+	e.docTop, e.docH, e.docBreak = top, h, [2]float32{negInf, negInf}
+	end, last := dx, -1
+	for i := range frags {
+		f := &frags[i]
+		m, lo, hi, ok := e.fragNode(f)
+		if !ok {
+			continue
+		}
+		fx := dx + f.x
+		if fx+f.w >= end {
+			end, last = fx+f.w, i
+		}
+		k := e.docRunOf(m)
+		if k < 0 {
+			k = e.docRuns.Len()
+			e.docRuns.Push(docRun{m: m, first: i, lo: lo, hi: hi, x0: negInf, x1: negInf})
+		}
+		run := e.docRuns.At(k)
+		run.lo, run.hi = min(run.lo, lo), max(run.hi, hi)
+		r, in := sel.Texts[m]
+		rank := 0
+		if c := sel.CaretAt; m == sel.Caret && lo >= 0 && lo <= c && c <= hi {
+			rank = 2
+			if c == lo && sel.Upstream || c == hi && !sel.Upstream {
+				rank = 1
+			}
+		}
+		if !in && rank <= e.docCaret.rank || lo < 0 {
+			continue
+		}
+		var pens []selPen
+		if f.kind == itemWord {
+			pens = e.pensOf(e.bytes(f.text, f.n), e.style(f.style), fx, f.level&1 != 0, f.ctx)
+		} else {
+			e.resetPens()
+			e.selPens.Push(selPen{0, fx})
+			e.selPens.Push(selPen{hi - lo, fx + f.w})
+			pens = e.selPens.Slice()
+		}
+		if rank > e.docCaret.rank {
+			ct, ch := e.caretBox(e.style(f.style), exact)
+			e.docCaret = docCaret{x: penAt(pens, sel.CaretAt-lo), y: ct, h: ch, style: f.style, rank: rank}
+		}
+		if a, b := max(r[0], lo), min(r[1], hi); in && a < b {
+			pa, pb := penAt(pens, a-lo), penAt(pens, b-lo)
+			run.grow(min(pa, pb), max(pa, pb))
+		}
+	}
+	runs := e.docRuns.Slice()
+	for k := range runs {
+		run := &runs[k]
+		r, in := sel.Texts[run.m]
+		run.whole = in && run.lo >= 0 && r[0] <= run.lo && run.hi <= r[1]
+	}
+	e.wrapCaret(l, frags, last, end, exact)
+	if !e.lineEndSelected(l, frags, last) {
+		return
+	}
+	s := e.styleOf(l.container)
+	if last >= 0 {
+		s = e.style(frags[last].style)
+	}
+	k := -1
+	if last >= 0 {
+		m, _, _, _ := e.fragNode(&frags[last])
+		k = e.docRunOf(m)
+	}
+	if l.brk > 0 || k < 0 {
+		e.docBreak = [2]float32{end, end + e.spaceWidth(s)}
+		return
+	}
+	e.docRuns.At(k).grow(end, end+e.spaceWidth(s))
+}
+
+// wrapCaret notes the caret where it is on line l before a wrap at the
+// spaces the line ends with, after them; frags[last] is the line's last
+// word or space, which ends at end.
+func (e *engine) wrapCaret(l *liner, frags []frag, last int, end, exact float32) {
+	sel := e.docSel
+	if !sel.Upstream || last < 0 || l.brk > 0 || l.last || e.docCaret.rank == 2 {
+		return
+	}
+	m, _, hi, ok := e.fragNode(&frags[last])
+	if !ok || m != sel.Caret || hi < 0 || hi >= sel.CaretAt {
+		return
+	}
+	data := e.doc.Data(m)
+	if int(sel.CaretAt) > len(data) {
+		return
+	}
+	for _, c := range data[hi:sel.CaretAt] {
+		if !isSpace(c) {
+			return
+		}
+	}
+	f := &frags[last]
+	s := e.style(f.style)
+	ct, ch := e.caretBox(s, exact)
+	e.docCaret = docCaret{x: end, y: ct, h: ch, style: f.style, rank: 2}
+}
+
+// docRunOf is the index of the run of text node m on the line, or -1.
+func (e *engine) docRunOf(m dom.Ref) int {
+	for k, r := range e.docRuns.Slice() {
+		if r.m == m {
+			return k
+		}
+	}
+	return -1
+}
+
+// docRunAt draws the highlight of the run that starts at frag i of the
+// line, if one does, before its text.
+func (e *engine) docRunAt(i int) {
+	runs := e.docRuns.Slice()
+	for k := range runs {
+		if r := &runs[k]; r.first == i && r.x0 != negInf && r.x0 < r.x1 {
+			r.clip = e.highlight(r.x0, r.x1, e.docTop, e.docH)
+		}
+	}
+}
+
+// docBreakAt draws the highlight of the line's selected end that is not
+// a text fragment's, after its text.
+func (e *engine) docBreakAt() {
+	if b := e.docBreak; b[0] != negInf {
+		e.highlight(b[0], b[1], e.docTop, e.docH)
+	}
+}
+
+// lineEndSelected reports whether the document's selection has the end
+// of line l, whose last word or space is frags[last]: its forced break,
+// the space its text wraps at, or the end of its block.
+func (e *engine) lineEndSelected(l *liner, frags []frag, last int) bool {
+	sel := e.docSel
+	if l.brk > 0 {
+		_, ok := sel.Texts[*e.textOf.At(int(l.brk - 1))]
+		return ok
+	}
+	if l.last {
+		return sel.Ends[l.container]
+	}
+	if last < 0 {
+		return false
+	}
+	m, _, hi, ok := e.fragNode(&frags[last])
+	if !ok || hi < 0 {
+		return false
+	}
+	r, ok := sel.Texts[m]
+	data := e.doc.Data(m)
+	return ok && int(hi) < len(data) && isSpace(data[hi]) && r[0] <= int32(hi) && int32(hi) < r[1]
+}
+
+// drawDocCaret draws the caret of the document's selection where the
+// inline content just laid out has it, after all its lines as Chrome
+// paints it, centered on its place, 1px wide and as high as its font.
+func (e *engine) drawDocCaret() {
+	c := e.docCaret
+	if c.rank == 0 || e.dry {
+		return
+	}
+	e.caretRect(e.style(c.style), c.x-0.5, c.y, c.h)
+}

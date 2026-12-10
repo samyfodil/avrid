@@ -262,7 +262,9 @@ type Page struct {
 	// for as long as both stay the same.
 	placer *hitter
 	// shaping shapes the page's words again to find their carets.
-	shaping  textShaping
+	shaping textShaping
+	// docSel is the document's selection, to paint.
+	docSel   docSel
 	lcp      lcpState
 	shift    shiftState
 	placerAt int
@@ -377,6 +379,7 @@ type Page struct {
 	treeSize    [2]int
 	treeSel     layout.Selection
 	treeSelAt   dom.Ref
+	treeDocSel  docSel
 	relayout    bool
 	moves       []move
 	fades       []fade
@@ -667,7 +670,7 @@ func (p *Page) restyle(only bool) *styled {
 	if p.live && opt.frame == nil {
 		sel, selAt = p.selection(), p.Focused().ref()
 	}
-	if only && (!moving || sel != p.treeSel || selAt != p.treeSelAt || !p.retainStyles() ||
+	if only && (!moving || sel != p.treeSel || selAt != p.treeSelAt || p.docSel != p.treeDocSel || !p.retainStyles() ||
 		styleArena.Pages() > 2*p.stylePages+styleSlack || p.sheetKey == 0 || p.sheetsArrived || p.sheetsKey() != p.sheetKey) {
 		return nil
 	}
@@ -695,7 +698,7 @@ func (p *Page) restyle(only bool) *styled {
 	p.relayout = false
 	p.rendered, p.repaint = true, false
 	st := &p.Stats
-	if moving && (sel != p.treeSel || selAt != p.treeSelAt) {
+	if moving && (sel != p.treeSel || selAt != p.treeSelAt || p.docSel != p.treeDocSel) {
 		moving = false
 		p.unlayout()
 	}
@@ -786,7 +789,7 @@ func (p *Page) layOut(sd *styled) error {
 	if p.live && doc.Version() != p.treeVersion {
 		doc.Title = html.Title(doc)
 	}
-	p.treeVersion, p.treeSize, p.treeSel, p.treeSelAt = doc.Version(), [2]int{opt.Width, opt.Height}, sel, selAt
+	p.treeVersion, p.treeSize, p.treeSel, p.treeSelAt, p.treeDocSel = doc.Version(), [2]int{opt.Width, opt.Height}, sel, selAt, p.docSel
 	doc.ForgetChanges(min(p.treeVersion, p.matches.Seen()))
 	p.Title = doc.Title
 	if !same {
@@ -839,6 +842,9 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 			res.Frame = uint8(opt.Frame)
 		}
 		res.Sel = sel
+		if p.live {
+			res.DocSel = p.docSelection()
+		}
 		res.Scrolled, res.Bar = p.live && opt.Scrolled, p.vbar.on
 		if res.Scrolled {
 			res.ScrollY = p.scroll

@@ -5612,12 +5612,14 @@ class Range extends AbstractRange {
 		const b = bounds.get(this);
 		if (node.getRootNode() !== b.sc.getRootNode() || comparePoints(node, offset, b.ec, b.eo) > 0) b.ec = node, b.eo = offset;
 		b.sc = node, b.so = offset;
+		selectionTouched(this);
 	}
 	setEnd(node, offset) {
 		offset = checkPoint(node, offset);
 		const b = bounds.get(this);
 		if (node.getRootNode() !== b.sc.getRootNode() || comparePoints(node, offset, b.sc, b.so) < 0) b.sc = node, b.so = offset;
 		b.ec = node, b.eo = offset;
+		selectionTouched(this);
 	}
 	setStartBefore(node) { this.setStart(parentOf(node), indexOf(node)); }
 	setStartAfter(node) { this.setStart(parentOf(node), indexOf(node) + 1); }
@@ -5627,14 +5629,17 @@ class Range extends AbstractRange {
 		const b = bounds.get(this);
 		if (toStart) b.ec = b.sc, b.eo = b.so;
 		else b.sc = b.ec, b.so = b.eo;
+		selectionTouched(this);
 	}
 	selectNode(node) {
 		const p = parentOf(node), i = indexOf(node);
 		Object.assign(bounds.get(this), { sc: p, so: i, ec: p, eo: i + 1 });
+		selectionTouched(this);
 	}
 	selectNodeContents(node) {
 		checkPoint(node, 0);
 		Object.assign(bounds.get(this), { sc: node, so: 0, ec: node, eo: nodeLength(node) });
+		selectionTouched(this);
 	}
 	compareBoundaryPoints(how, source) {
 		how = Number(how);
@@ -5709,6 +5714,7 @@ class Range extends AbstractRange {
 		const off = (at ? indexOf(at) : nodeLength(p)) + (node.nodeType === 11 ? nodeLength(node) : 1);
 		p.insertBefore(node, at);
 		if (this.collapsed) b.ec = p, b.eo = off;
+		selectionTouched(this);
 	}
 	surroundContents(parent) {
 		if (!(parent instanceof Node)) throw new TypeError("parameter 1 is not of type 'Node'");
@@ -5882,6 +5888,7 @@ function rangeRects(r) {
 // eachBoundary calls f on each boundary point of the live ranges, which
 // returns the point to move it to, or nothing to leave it.
 function eachBoundary(f) {
+	let moved = false;
 	for (const w of liveRanges) {
 		const r = deref(w);
 		if (!r) {
@@ -5892,7 +5899,9 @@ function eachBoundary(f) {
 		const s = f(b.sc, b.so), e = f(b.ec, b.eo);
 		if (s) b.sc = s[0], b.so = s[1];
 		if (e) b.ec = e[0], b.eo = e[1];
+		moved ||= (s || e) && r === selection.range;
 	}
+	if (moved) syncSelection();
 }
 
 // dataReplaced moves the live ranges' boundary points in character data
@@ -5972,8 +5981,69 @@ function dataReplaced(n, offset, count, len) {
 	});
 }
 
-// The selection is one range at most, which nothing draws.
-const selection = { range: null, forward: true };
+// The selection is one range at most, which the page paints.
+const selection = {
+	r: null, forward: true,
+	get range() { return this.r; },
+	set range(r) {
+		this.r = r;
+		syncSelection();
+	},
+};
+
+// selectionTouched paints the selection again if range r is its range.
+function selectionTouched(r) {
+	if (r === selection.range) syncSelection();
+}
+
+// syncSelection has the page paint the selection as it is once the job
+// changing it ends.
+let selectionQueued = false;
+function syncSelection() {
+	if (selectionQueued) return;
+	selectionQueued = true;
+	queueMicrotask(() => {
+		selectionQueued = false;
+		paintSelection();
+	});
+}
+
+// paintSelection tells the page the selection to paint: its range and,
+// collapsed in editable content, where its caret is drawn: in the text
+// or before the <br> at its visible position, on the line before a wrap
+// there when the last move by lines left it there.
+function paintSelection() {
+	const r = selection.range;
+	if (!r) return h.paintSelection(0);
+	let caret = null, up = false;
+	if (r.collapsed && editingHost(r.startContainer)) {
+		let at = [r.startContainer, r.startOffset];
+		up = !!lineNav?.up && lineNav.n === at[0] && lineNav.o === at[1];
+		if (!up) at = visiblePos(...at) ?? at;
+		caret = leafPos(...at);
+	}
+	const last = r.collapsed ? null : lastShown(r);
+	h.paintSelection(ref(r.startContainer), r.startOffset, ref(r.endContainer), r.endOffset, caret ? ref(caret[0]) : 0, caret ? caret[1] : 0, up, last ? ref(last) : 0);
+}
+
+// lastShown is the last text with a character selected that shows, <br>
+// or atom that range r has, past which Chrome paints no line's end
+// selected; or null.
+function lastShown(r) {
+	const sc = r.startContainer, so = r.startOffset, ec = r.endContainer, eo = r.endOffset;
+	const lastIn = n => {
+		while (n.lastChild) n = n.lastChild;
+		return n;
+	};
+	const before = n => n.previousSibling ? lastIn(n.previousSibling) : n.parentNode;
+	let n = ec.nodeType === 1 || ec.nodeType === 9 || ec.nodeType === 11 ? eo > 0 ? lastIn(ec.childNodes[eo - 1]) : before(ec) : ec;
+	for (; n && r.intersectsNode(n); n = before(n)) {
+		if (n.nodeType === 3) {
+			if ((n === sc ? so : 0) < (n === ec ? eo : n.data.length) && rendered(n)) return n;
+		} else if (n.nodeType === 1 && (isBr(n) || isAtom(n)) && rendered(n)) return n;
+	}
+	return null;
+}
 class Selection {
 	get [Symbol.toStringTag]() { return 'Selection'; }
 	constructor() { illegal('Selection'); }
