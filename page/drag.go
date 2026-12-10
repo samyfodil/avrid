@@ -248,6 +248,11 @@ type dragging struct {
 	fromSel     bool
 	host        Node
 	edit        bool
+	// fileInput is the file input that takes the files dragged in from
+	// outside where they are, and refused is set where a file input does
+	// not take them all.
+	fileInput Node
+	refused   bool
 	// onlyOver is set when the target has just changed, for the next
 	// update to fire only dragover, as Chrome does.
 	onlyOver bool
@@ -537,8 +542,16 @@ func (p *Page) dragUpdate(x, y float64, m Mods) {
 // editable and focused and Control is not held, else copies, if the
 // source allows that.
 func (p *Page) editDrag(d *dragging, t Node, x, y float64, canceled bool, m Mods) {
-	d.edit = false
+	d.edit, d.fileInput, d.refused = false, Node{}, false
 	if canceled || t.IsZero() {
+		return
+	}
+	if d.src.IsZero() && t.IsFileInput() {
+		if t.Disabled() || !t.HasAttr("multiple") && len(d.data.files) > 1 {
+			d.refused = true
+		} else {
+			d.op, d.fileInput = "copy", t
+		}
 		return
 	}
 	carries := false
@@ -592,7 +605,10 @@ func (p *Page) DragFiles(x, y float64, files []File, m Mods) {
 }
 
 // DropFiles drops files from outside the page at (x, y), as Chrome
-// does: a last dragover there, and drop if that took them.
+// does: a last dragover there, and drop if that took them. A file input
+// there that is not disabled takes them unless drop is canceled, as files
+// picked for it, if it takes more than one or there is one; one that
+// does not take them gets dragleave in place of drop.
 func (p *Page) DropFiles(x, y float64, files []File, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
@@ -604,7 +620,11 @@ func (p *Page) DropFiles(x, y float64, files []File, m Mods) {
 	}
 	if t := d.target; !t.IsZero() && d.op != "none" {
 		d.data.mode, d.data.effect, d.data.effectSet = transferReadOnly, "none", false
-		t.Dispatch(p.dragEvent("drop", x, y, 0, ev.held, m, Node{}))
+		if t.Dispatch(p.dragEvent("drop", x, y, 0, ev.held, m, Node{})) && !d.fileInput.IsZero() {
+			d.fileInput.SetFilesFromPaths(files)
+		}
+	} else if !t.IsZero() && d.refused {
+		t.Dispatch(p.dragEvent("dragleave", x, y, 0, ev.held, m, Node{}))
 	}
 	ev.drag = nil
 }

@@ -1,0 +1,40 @@
+-- one a
+dragenter one trusted=true types=["Files"] files= value=
+dragover one trusted=true types=["Files"] files= value=
+dragover one trusted=true types=["Files"] files= value=
+drop one trusted=true types=["Files"] files=a.txt:text/plain:5 value=
+input one trusted=true value=C:\fakepath\a.txt
+change one trusted=true value=C:\fakepath\a.txt
+-- one a again
+dragenter one trusted=true types=["Files"] files= value=C:\fakepath\a.txt
+dragover one trusted=true types=["Files"] files= value=C:\fakepath\a.txt
+dragover one trusted=true types=["Files"] files= value=C:\fakepath\a.txt
+drop one trusted=true types=["Files"] files=a.txt:text/plain:5 value=C:\fakepath\a.txt
+cancel one trusted=true value=C:\fakepath\a.txt
+-- many a b
+dragenter many trusted=true types=["Files"] files= value=
+dragover many trusted=true types=["Files"] files= value=
+dragover many trusted=true types=["Files"] files= value=
+drop many trusted=true types=["Files"] files=a.txt:text/plain:5|b.png:image/png:2 value=
+input many trusted=true value=C:\fakepath\a.txt
+change many trusted=true value=C:\fakepath\a.txt
+-- one two
+dragenter one trusted=true types=["Files"] files= value=C:\fakepath\a.txt
+dragover one trusted=true types=["Files"] files= value=C:\fakepath\a.txt
+dragover one trusted=true types=["Files"] files= value=C:\fakepath\a.txt
+dragleave one trusted=true types=["Files"] files= value=C:\fakepath\a.txt
+-- disabled
+dragenter dis trusted=true types=["Files"] files= value=
+dragover dis trusted=true types=["Files"] files= value=
+dragover dis trusted=true types=["Files"] files= value=
+dragleave dis trusted=true types=["Files"] files= value=
+-- zone a b
+dragenter zone trusted=true types=["Files"] files=
+dragover zone trusted=true types=["Files"] files=
+dragover zone trusted=true types=["Files"] files=
+drop zone trusted=true types=["Files"] files=a.txt:text/plain:5|b.png:image/png:2
+-- plain
+dragenter plain trusted=true types=["Files"] files=
+dragover plain trusted=true types=["Files"] files=
+dragover plain trusted=true types=["Files"] files=
+files a.txt a.txt|b.png

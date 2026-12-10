@@ -1,0 +1,10 @@
+<!doctype html><style>body { margin: 0 } input, div { display: block; width: 200px; height: 30px; margin: 0 }</style>
+<input type=file id=one><input type=file id=many multiple><input type=file id=dis disabled><div id=zone>drop here</div><div id=plain>plain</div>
+<script>
+window.log = [];
+for (const t of ['dragenter', 'dragover', 'dragleave', 'drop', 'input', 'change', 'cancel']) document.addEventListener(t, e => {
+  const d = e.dataTransfer;
+  log.push(t + ' ' + (e.target.id || e.target.nodeName) + ' trusted=' + e.isTrusted + (d ? ' types=' + JSON.stringify(d.types) + ' files=' + [...d.files].map(f => f.name + ':' + f.type + ':' + f.size).join('|') : '') + (e.target.files ? ' value=' + e.target.value : ''));
+  if (e.target.id === 'zone' && (t === 'dragover' || t === 'drop')) e.preventDefault();
+}, true);
+</script>

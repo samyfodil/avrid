@@ -38,12 +38,13 @@ png, _ := p.Screenshot(ctx)
 | `Title`, `URL` | The document's title, as `document.title` gives it, and its URL. |
 | `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
 | `Text` | `innerText` of the document, or of the element a ref names. |
-| `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView`, `SetInputFiles` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
+| `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView`, `SetInputFiles`, `DropFiles` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
 | `OnFileChooser`, `ExpectFileChooser` | Take the file pickers a page opens, as described under [Files](#files). |
 | `Clock` (on a `Context` or a `Page`) | The pages' time, as described under [Clock](#clock). |
 | `Mouse`, `Keyboard` | The page's mouse and keyboard, for input at a point or to what has focus, as described under [Input](#input). |
 | `AddInitScript` | Adds a script run first in each document the page, or each page of a `Context`, loads from then on, as described under [Init scripts](#init-scripts). |
 | `Cookies`, `AddCookies`, `ClearCookies`, `StorageState` (on a `Context`) | The context's cookies and localStorage, as described under [Cookies and storage state](#cookies-and-storage-state). |
+| `Clipboard`, `SetClipboard` (on a `Context`) | What the clipboard its pages share holds, as `ClipboardItem`s of a type and data each, and what to have it hold alone, the first of each type, as another program copying would: what the pages then paste and read. |
 | `Route`, `Unroute`, `UnrouteAll`, `SetExtraHTTPHeaders`, `OnRequest`, `OnResponse`, `OnRequestFinished`, `OnRequestFailed` (on a `Page` or a `Context`), `ExpectRequest`, `ExpectResponse` | Routes, extra headers and request events, as described under [Network](#network). |
 | `Locator`, `GetByRole`, `GetByText`, `GetByLabel`, `GetByPlaceholder`, `GetByAltText`, `GetByTitle`, `GetByTestID` | Make a `*Locator`, which finds elements anew each time it is used, as described under [Locators](#locators). |
 | `WaitForSelector` | Waits until the first element a selector finds is visible or attached, or until there is none or the first is hidden, as Playwright's `waitForSelector` does. |
@@ -82,6 +83,7 @@ after each step of the page, and fails once its timeout passes, naming what it w
 | `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. A date, time, color or range input it sets the value of, then fires `input` and `change`, as Playwright does. Editable content it selects, then focuses, as Playwright does, and edits as described under [Editing](#editing). |
 | `SelectOption` | visible, enabled, with an option of each value or label | selects those options as a user's choice does: `input` and `change` fire if that changed the selection. |
 | `SetInputFiles` | (no checks) | gives a file input files, as described under [Files](#files). |
+| `DropFiles` | visible, stable, not covered | drags files in from outside the page and drops them there, as described under [Files](#files). |
 | `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. A `Locator`'s `PressSequentially` types text there instead, as `Keyboard.Type` does. |
 | `ScrollIntoView` | stable | scrolls it into view if it is not all in view. |
 
@@ -128,6 +130,15 @@ input or a select makes Chrome's checks and shows nothing, as headless Chrome sh
 page's own script without the user's activation is refused it. `TestUploadChrome` and
 `TestEvaluateGestureChrome` check all of this against Chrome 143 through Playwright 1.58, in process
 and in a child process.
+
+`DropFiles` drags files onto an element from outside the page, as a user dragging them in from
+another program does, and drops them there: `dragenter` and `dragover`, then `dragover` and
+`drop` where the page takes them, by canceling `dragover`, or a file input does. A file input
+takes them as files picked for it, firing trusted `input` and `change`, or `cancel` for the files
+it has, unless `drop` is canceled; one that is disabled, or without `multiple` for more than one
+file, gets `dragleave` in place of `drop`, and `accept` keeps no file out. Content that does not
+take them gets no `drop`. The `InputFile`s are those of `SetInputFiles`. `TestDropFilesChrome`
+checks this against Chrome 143 with files its DevTools protocol drags in.
 
 ## Input
 
@@ -347,7 +358,8 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   text with its line breaks as it takes them, no more than its `maxlength` lets in. The pages
   of a context share one clipboard, which `navigator.clipboard` and `ClipboardItem` read and
   write as Chrome's do: text, markup, PNG and SVG images and `web ` types, in Chrome's order,
-  read only with the `clipboard-read` permission.
+  read only with the `clipboard-read` permission. The context's `Clipboard` and `SetClipboard`
+  read and set it from Go.
 
 Differences from Chrome:
 

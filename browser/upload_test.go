@@ -188,3 +188,97 @@ func compareSteps(t *testing.T, want, got []string) {
 		}
 	}
 }
+
+// TestDropFilesChrome drops files on file inputs and on elements, and
+// compares the events the page sees with Chrome's for files its DevTools
+// protocol drags in (zz_loc/filedrop/api.mjs).
+func TestDropFilesChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/dropfiles/dropfiles.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/dropfiles/dropfiles.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write(src)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	a, bf := filepath.Join(dir, "a.txt"), filepath.Join(dir, "b.png")
+	if err := os.WriteFile(a, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bf, []byte("xy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eval := func(src string) string {
+		t.Helper()
+		v, err := p.Evaluate(ctx, src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	var out []string
+	step := func(name, sel string, paths ...string) {
+		t.Helper()
+		files := make([]InputFile, len(paths))
+		for i, f := range paths {
+			files[i] = InputFile{Path: f}
+		}
+		if err := p.Locator(sel).DropFiles(ctx, files...); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var lines []string
+		if err := json.Unmarshal([]byte(eval("() => log.splice(0)")), &lines); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, "-- "+name)
+		out = append(out, lines...)
+	}
+	step("one a", "#one", a)
+	step("one a again", "#one", a)
+	step("many a b", "#many", a, bf)
+	step("one two", "#one", a, bf)
+	step("disabled", "#dis", a)
+	step("zone a b", "#zone", a, bf)
+	step("plain", "#plain", a)
+	var names string
+	if err := json.Unmarshal([]byte(eval("() => ['one', 'many'].map(id => [...document.getElementById(id).files].map(f => f.name).join('|')).join(' ')")), &names); err != nil {
+		t.Fatal(err)
+	}
+	out = append(out, "files "+names)
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), out)
+
+	// Files given whole reach the page with their data.
+	eval("() => document.getElementById('zone').addEventListener('drop', async e => log.push(await e.dataTransfer.files[0].text()))")
+	if err := p.Locator("#zone").DropFiles(ctx, InputFile{Name: "w.txt", MimeType: "text/plain", Buffer: []byte("whole")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := eval("() => log.splice(0).at(-1)"); got != `"whole"` {
+		t.Errorf("whole file: got %s", got)
+	}
+	if err := p.Locator("#zone").DropFiles(ctx); err == nil {
+		t.Error("no files: no error")
+	}
+}

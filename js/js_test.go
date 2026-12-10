@@ -864,6 +864,66 @@ for (const t of ['dragenter', 'dragover', 'dragleave', 'drop', 'drag', 'dragstar
 	}
 }
 
+// TestDropFilesInput drops files from outside on file inputs: one that
+// takes them all gets them, as files picked for it, firing input and
+// change, or cancel for the same files; one disabled or without multiple
+// for more than one gets dragleave in place of drop; and accept does not
+// keep a file out, a canceled drop keeps it, and a label does not take
+// them for its control.
+func TestDropFilesInput(t *testing.T) {
+	r, _ := open(t, `<style>body { margin: 0 } input, div, label { display: block; width: 200px; height: 20px; margin: 0 }</style>
+<input type=file id=one><input type=file id=multi multiple><input type=file id=dis disabled><input type=file id=acc accept=".png">
+<input type=file id=can><div id=zone>zone</div><label id=lab for=one>label</label><script>
+var log = [];
+for (const t of ['dragenter', 'dragover', 'dragleave', 'drop', 'input', 'change', 'cancel', 'click']) document.addEventListener(t, e => {
+	log.push(t + '@' + (e.target.id || e.target.nodeName) + (e.dataTransfer ? ' ' + e.dataTransfer.dropEffect + '/' + e.dataTransfer.effectAllowed + ' files=' + e.dataTransfer.files.length : '') + (t === 'drop' ? ' dp=' + e.defaultPrevented : ''));
+	if (e.target.id === 'can' && (t === 'dragover' || t === 'drop')) e.preventDefault();
+}, true);
+const files = id => [...document.getElementById(id).files].map(f => f.name + ':' + f.type + ':' + f.size).join(',');
+function dump() {
+	const out = log.join(', ') + ' | ' + ['one', 'multi', 'dis', 'acc', 'can'].map(id => id + '=[' + files(id) + ']').join(' ');
+	log = [];
+	return out;
+}
+</script>`)
+	p := r.Page()
+	mod := time.UnixMilli(1700000000000)
+	a := page.File{Name: "a.txt", Type: "text/plain", Data: []byte("hello"), Modified: mod, Path: "/x/a.txt"}
+	b := page.File{Name: "b.png", Type: "image/png", Data: []byte("\x89PNG\r\n"), Modified: mod, Path: "/x/b.png"}
+	drop := func(y float64, files ...page.File) string {
+		p.DragFiles(20, y, files, page.Mods{})
+		p.DragFiles(20, y+1, files, page.Mods{})
+		p.DropFiles(20, y+1, files, page.Mods{})
+		r.Advance(10 * time.Millisecond)
+		v, err := r.Run("t", "dump()")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.String()
+	}
+	// As Chrome has them for files dragged in from outside.
+	for _, c := range []struct {
+		name  string
+		y     float64
+		files []page.File
+		want  string
+	}{
+		{"one two files", 5, []page.File{a, b}, "dragenter@one none/copy files=0, dragover@one none/copy files=0, dragover@one none/copy files=0, dragleave@one none/copy files=0 | one=[] multi=[] dis=[] acc=[] can=[]"},
+		{"multi two files", 25, []page.File{a, b}, "dragenter@multi none/copy files=0, dragover@multi none/copy files=0, dragover@multi none/copy files=0, drop@multi none/copy files=2 dp=false, input@multi, change@multi | one=[] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[] can=[]"},
+		{"disabled", 45, []page.File{a}, "dragenter@dis none/copy files=0, dragover@dis none/copy files=0, dragover@dis none/copy files=0, dragleave@dis none/copy files=0 | one=[] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[] can=[]"},
+		{"accept png gets txt", 65, []page.File{a}, "dragenter@acc none/copy files=0, dragover@acc none/copy files=0, dragover@acc none/copy files=0, drop@acc none/copy files=1 dp=false, input@acc, change@acc | one=[] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[a.txt:text/plain:5] can=[]"},
+		{"canceled", 85, []page.File{a}, "dragenter@can none/copy files=0, dragover@can none/copy files=0, dragover@can none/copy files=0, drop@can none/copy files=1 dp=false | one=[] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[a.txt:text/plain:5] can=[]"},
+		{"zone", 105, []page.File{a}, "dragenter@zone none/copy files=0, dragover@zone none/copy files=0, dragover@zone none/copy files=0 | one=[] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[a.txt:text/plain:5] can=[]"},
+		{"label", 125, []page.File{a}, "dragenter@lab none/copy files=0, dragover@lab none/copy files=0, dragover@lab none/copy files=0 | one=[] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[a.txt:text/plain:5] can=[]"},
+		{"one", 5, []page.File{a}, "dragenter@one none/copy files=0, dragover@one none/copy files=0, dragover@one none/copy files=0, drop@one none/copy files=1 dp=false, input@one, change@one | one=[a.txt:text/plain:5] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[a.txt:text/plain:5] can=[]"},
+		{"one same again", 5, []page.File{a}, "dragenter@one none/copy files=0, dragover@one none/copy files=0, dragover@one none/copy files=0, drop@one none/copy files=1 dp=false, cancel@one | one=[a.txt:text/plain:5] multi=[a.txt:text/plain:5,b.png:image/png:6] dis=[] acc=[a.txt:text/plain:5] can=[]"},
+	} {
+		if got := drop(c.y, c.files...); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}
+
 func TestTransitionsSameChange(t *testing.T) {
 	r, l := open(t, `<style>div { width: 10px; height: 10px } .hid { display: none } .fade { transition: opacity 1s linear; opacity: 0 }</style>
 <div id=a></div><div id=h></div><div id=b style="background-color: rgb(0, 0, 200)"></div><div id=c></div><div id=d class=hid></div><div id=e></div><div class=hid><div id=f></div></div><script>

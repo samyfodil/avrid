@@ -55,6 +55,13 @@ service ContextService {
   rpc SetExtraHTTPHeaders(SetExtraHTTPHeadersRequest) returns (SetExtraHTTPHeadersResponse);
   rpc WatchRequests(WatchRequestsRequest) returns (WatchRequestsResponse);
   rpc SetInputFiles(SetInputFilesRequest) returns (SetInputFilesResponse);
+  // DropFiles drags files from outside the page onto the element target
+  // is and drops them there.
+  rpc DropFiles(DropFilesRequest) returns (DropFilesResponse);
+  // Clipboard is what the context's clipboard holds.
+  rpc Clipboard(ClipboardRequest) returns (ClipboardResponse);
+  // SetClipboard has the context's clipboard hold items alone.
+  rpc SetClipboard(SetClipboardRequest) returns (SetClipboardResponse);
   // WatchFileChooser has the page's file pickers sent to the parent as
   // events, in place of closing at once, while on is set.
   rpc WatchFileChooser(WatchFileChooserRequest) returns (WatchFileChooserResponse);
@@ -726,6 +733,33 @@ message SetInputFilesRequest {
 }
 
 message SetInputFilesResponse {}
+
+// DropFilesRequest drops files on the element target is.
+message DropFilesRequest {
+  uint64 page_id = 1;
+  Target target = 2;
+  repeated InputFile files = 3;
+}
+
+message DropFilesResponse {}
+
+// ClipboardItem is data of a type on the clipboard.
+message ClipboardItem {
+  string type = 1;
+  bytes data = 2;
+}
+
+message ClipboardRequest {}
+
+message ClipboardResponse {
+  repeated ClipboardItem items = 1;
+}
+
+message SetClipboardRequest {
+  repeated ClipboardItem items = 1;
+}
+
+message SetClipboardResponse {}
 
 message WatchFileChooserRequest {
   uint64 page_id = 1;

@@ -116,6 +116,15 @@ const (
 	// ContextServiceSetInputFilesProcedure is the fully-qualified name of the ContextService's
 	// SetInputFiles RPC.
 	ContextServiceSetInputFilesProcedure = "/avrid.browser.v1.ContextService/SetInputFiles"
+	// ContextServiceDropFilesProcedure is the fully-qualified name of the ContextService's DropFiles
+	// RPC.
+	ContextServiceDropFilesProcedure = "/avrid.browser.v1.ContextService/DropFiles"
+	// ContextServiceClipboardProcedure is the fully-qualified name of the ContextService's Clipboard
+	// RPC.
+	ContextServiceClipboardProcedure = "/avrid.browser.v1.ContextService/Clipboard"
+	// ContextServiceSetClipboardProcedure is the fully-qualified name of the ContextService's
+	// SetClipboard RPC.
+	ContextServiceSetClipboardProcedure = "/avrid.browser.v1.ContextService/SetClipboard"
 	// ContextServiceWatchFileChooserProcedure is the fully-qualified name of the ContextService's
 	// WatchFileChooser RPC.
 	ContextServiceWatchFileChooserProcedure = "/avrid.browser.v1.ContextService/WatchFileChooser"
@@ -170,6 +179,13 @@ type ContextServiceClient interface {
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
+	// DropFiles drags files from outside the page onto the element target
+	// is and drops them there.
+	DropFiles(context.Context, *connect.Request[v1.DropFilesRequest]) (*connect.Response[v1.DropFilesResponse], error)
+	// Clipboard is what the context's clipboard holds.
+	Clipboard(context.Context, *connect.Request[v1.ClipboardRequest]) (*connect.Response[v1.ClipboardResponse], error)
+	// SetClipboard has the context's clipboard hold items alone.
+	SetClipboard(context.Context, *connect.Request[v1.SetClipboardRequest]) (*connect.Response[v1.SetClipboardResponse], error)
 	// WatchFileChooser has the page's file pickers sent to the parent as
 	// events, in place of closing at once, while on is set.
 	WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error)
@@ -398,6 +414,24 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("SetInputFiles")),
 			connect.WithClientOptions(opts...),
 		),
+		dropFiles: connect.NewClient[v1.DropFilesRequest, v1.DropFilesResponse](
+			httpClient,
+			baseURL+ContextServiceDropFilesProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("DropFiles")),
+			connect.WithClientOptions(opts...),
+		),
+		clipboard: connect.NewClient[v1.ClipboardRequest, v1.ClipboardResponse](
+			httpClient,
+			baseURL+ContextServiceClipboardProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Clipboard")),
+			connect.WithClientOptions(opts...),
+		),
+		setClipboard: connect.NewClient[v1.SetClipboardRequest, v1.SetClipboardResponse](
+			httpClient,
+			baseURL+ContextServiceSetClipboardProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("SetClipboard")),
+			connect.WithClientOptions(opts...),
+		),
 		watchFileChooser: connect.NewClient[v1.WatchFileChooserRequest, v1.WatchFileChooserResponse](
 			httpClient,
 			baseURL+ContextServiceWatchFileChooserProcedure,
@@ -450,6 +484,9 @@ type contextServiceClient struct {
 	setExtraHTTPHeaders *connect.Client[v1.SetExtraHTTPHeadersRequest, v1.SetExtraHTTPHeadersResponse]
 	watchRequests       *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
 	setInputFiles       *connect.Client[v1.SetInputFilesRequest, v1.SetInputFilesResponse]
+	dropFiles           *connect.Client[v1.DropFilesRequest, v1.DropFilesResponse]
+	clipboard           *connect.Client[v1.ClipboardRequest, v1.ClipboardResponse]
+	setClipboard        *connect.Client[v1.SetClipboardRequest, v1.SetClipboardResponse]
 	watchFileChooser    *connect.Client[v1.WatchFileChooserRequest, v1.WatchFileChooserResponse]
 	clock               *connect.Client[v1.ClockRequest, v1.ClockResponse]
 }
@@ -629,6 +666,21 @@ func (c *contextServiceClient) SetInputFiles(ctx context.Context, req *connect.R
 	return c.setInputFiles.CallUnary(ctx, req)
 }
 
+// DropFiles calls avrid.browser.v1.ContextService.DropFiles.
+func (c *contextServiceClient) DropFiles(ctx context.Context, req *connect.Request[v1.DropFilesRequest]) (*connect.Response[v1.DropFilesResponse], error) {
+	return c.dropFiles.CallUnary(ctx, req)
+}
+
+// Clipboard calls avrid.browser.v1.ContextService.Clipboard.
+func (c *contextServiceClient) Clipboard(ctx context.Context, req *connect.Request[v1.ClipboardRequest]) (*connect.Response[v1.ClipboardResponse], error) {
+	return c.clipboard.CallUnary(ctx, req)
+}
+
+// SetClipboard calls avrid.browser.v1.ContextService.SetClipboard.
+func (c *contextServiceClient) SetClipboard(ctx context.Context, req *connect.Request[v1.SetClipboardRequest]) (*connect.Response[v1.SetClipboardResponse], error) {
+	return c.setClipboard.CallUnary(ctx, req)
+}
+
 // WatchFileChooser calls avrid.browser.v1.ContextService.WatchFileChooser.
 func (c *contextServiceClient) WatchFileChooser(ctx context.Context, req *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error) {
 	return c.watchFileChooser.CallUnary(ctx, req)
@@ -686,6 +738,13 @@ type ContextServiceHandler interface {
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
+	// DropFiles drags files from outside the page onto the element target
+	// is and drops them there.
+	DropFiles(context.Context, *connect.Request[v1.DropFilesRequest]) (*connect.Response[v1.DropFilesResponse], error)
+	// Clipboard is what the context's clipboard holds.
+	Clipboard(context.Context, *connect.Request[v1.ClipboardRequest]) (*connect.Response[v1.ClipboardResponse], error)
+	// SetClipboard has the context's clipboard hold items alone.
+	SetClipboard(context.Context, *connect.Request[v1.SetClipboardRequest]) (*connect.Response[v1.SetClipboardResponse], error)
 	// WatchFileChooser has the page's file pickers sent to the parent as
 	// events, in place of closing at once, while on is set.
 	WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error)
@@ -910,6 +969,24 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("SetInputFiles")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceDropFilesHandler := connect.NewUnaryHandler(
+		ContextServiceDropFilesProcedure,
+		svc.DropFiles,
+		connect.WithSchema(contextServiceMethods.ByName("DropFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceClipboardHandler := connect.NewUnaryHandler(
+		ContextServiceClipboardProcedure,
+		svc.Clipboard,
+		connect.WithSchema(contextServiceMethods.ByName("Clipboard")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceSetClipboardHandler := connect.NewUnaryHandler(
+		ContextServiceSetClipboardProcedure,
+		svc.SetClipboard,
+		connect.WithSchema(contextServiceMethods.ByName("SetClipboard")),
+		connect.WithHandlerOptions(opts...),
+	)
 	contextServiceWatchFileChooserHandler := connect.NewUnaryHandler(
 		ContextServiceWatchFileChooserProcedure,
 		svc.WatchFileChooser,
@@ -994,6 +1071,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceWatchRequestsHandler.ServeHTTP(w, r)
 		case ContextServiceSetInputFilesProcedure:
 			contextServiceSetInputFilesHandler.ServeHTTP(w, r)
+		case ContextServiceDropFilesProcedure:
+			contextServiceDropFilesHandler.ServeHTTP(w, r)
+		case ContextServiceClipboardProcedure:
+			contextServiceClipboardHandler.ServeHTTP(w, r)
+		case ContextServiceSetClipboardProcedure:
+			contextServiceSetClipboardHandler.ServeHTTP(w, r)
 		case ContextServiceWatchFileChooserProcedure:
 			contextServiceWatchFileChooserHandler.ServeHTTP(w, r)
 		case ContextServiceClockProcedure:
@@ -1145,6 +1228,18 @@ func (UnimplementedContextServiceHandler) WatchRequests(context.Context, *connec
 
 func (UnimplementedContextServiceHandler) SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.SetInputFiles is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) DropFiles(context.Context, *connect.Request[v1.DropFilesRequest]) (*connect.Response[v1.DropFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.DropFiles is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Clipboard(context.Context, *connect.Request[v1.ClipboardRequest]) (*connect.Response[v1.ClipboardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Clipboard is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) SetClipboard(context.Context, *connect.Request[v1.SetClipboardRequest]) (*connect.Response[v1.SetClipboardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.SetClipboard is not implemented"))
 }
 
 func (UnimplementedContextServiceHandler) WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error) {

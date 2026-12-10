@@ -80,6 +80,65 @@ func (p *Page) giveFiles(ctx context.Context, tg target, files []page.File, from
 	})
 }
 
+// DropFiles drags files from outside the page onto the element ref names
+// and drops them there, as a user dragging them in from another program
+// does, once it is visible, stable and takes pointer events there: it
+// fires dragenter and dragover, then dragover and drop if the page or a
+// file input there takes them, which a file input does as files picked
+// for it, if it is not disabled and takes more than one or there is one,
+// as Chrome does with files dragged in by its DevTools protocol.
+func (p *Page) DropFiles(ctx context.Context, ref string, files ...InputFile) error {
+	return p.dropFiles(ctx, target{ref: ref}, files)
+}
+
+// DropFiles drops files on the element l finds, as Page.DropFiles does.
+func (l *Locator) DropFiles(ctx context.Context, files ...InputFile) error {
+	return l.p.dropFiles(ctx, l.target(), files)
+}
+
+func (p *Page) dropFiles(ctx context.Context, tg target, in []InputFile) error {
+	files, _, err := inputFiles(in)
+	if err != nil {
+		return fmt.Errorf("browser: drop files %s: %w", tg, err)
+	}
+	if ch := p.c.child; ch != nil {
+		ws := make([]*browserv1.InputFile, len(files))
+		for i, f := range files {
+			ws[i] = &browserv1.InputFile{Name: f.Name, MimeType: f.Type, Data: f.Data, LastModifiedMs: f.Modified.UnixMilli(), Path: f.Path}
+		}
+		_, err := act(ctx, ch, p, ch.client.DropFiles, &browserv1.DropFilesRequest{PageId: p.id, Target: tg.wire(), Files: ws})
+		return err
+	}
+	return p.dropGiven(ctx, tg, files)
+}
+
+func (p *Page) dropGiven(ctx context.Context, tg target, files []page.File) error {
+	if len(files) == 0 {
+		return fmt.Errorf("browser: drop files %s: no files", tg)
+	}
+	return p.act(ctx, "drop files", tg, visible|stable|pointer, nil, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
+		pg := t.rt.Page()
+		px, py := t.pagePoint(x, y)
+		m := page.Mods(t.in.mods)
+		pg.DragFiles(px, py, files, m)
+		pg.DragFiles(px, py, files, m)
+		pg.DropFiles(px, py, files, m)
+		return "", nil
+	})
+}
+
+func (s *server) DropFiles(ctx context.Context, req *connect.Request[browserv1.DropFilesRequest]) (*connect.Response[browserv1.DropFilesResponse], error) {
+	m := req.Msg
+	err := s.onTarget(ctx, "DropFiles", req.Header(), m.PageId, m.Target, func(ctx context.Context, p *Page, tg target) error {
+		files := make([]page.File, len(m.Files))
+		for i, f := range m.Files {
+			files[i] = page.File{Name: f.Name, Type: f.MimeType, Data: f.Data, Modified: time.UnixMilli(f.LastModifiedMs), Path: f.Path}
+		}
+		return p.dropGiven(ctx, tg, files)
+	})
+	return reply(s, &browserv1.DropFilesResponse{}, err)
+}
+
 // inputFiles are the files of in for a page, read from their paths if
 // they have them, which they all do or none does.
 func inputFiles(in []InputFile) (_ []page.File, fromPaths bool, _ error) {
