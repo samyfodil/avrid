@@ -2214,6 +2214,40 @@ setTimeout(() => console.log('later', performance.now() >= last), 0);
 	}
 }
 
+// TestClockTimerFromNow checks that with Options.Clock a timer a long task
+// sets waits its delay from when it is set, as in Chrome, not from when
+// the task began, which would have it fire as soon as the task ends.
+func TestClockTimerFromNow(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Clock, opt.Timeout = true, 2*time.Second
+	r, err := Open([]byte(`<body><script>
+globalThis.long = () => {
+	const t = performance.now();
+	while (performance.now() - t < 300) {}
+	const set = performance.now();
+	setTimeout(() => console.log('waited', performance.now() - set >= 100), 200);
+};
+</script>`), page.Options{Width: 320, Height: 200}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	// The long task runs once the clock has caught up with the time the
+	// runtime took to start.
+	r.Advance(time.Millisecond)
+	if _, err := r.Run("t", "setTimeout(long, 0)"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); len(l.out) == 0 && time.Now().Before(end); {
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	if got := strings.Join(l.out, "|"); got != "log: waited true" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestWindowFocus(t *testing.T) {
 	r, l := open(t, `<input id=a><input id=b><script>
 const a = document.getElementById('a'), b = document.getElementById('b'), log = [];

@@ -3,6 +3,7 @@ package js
 import (
 	"bytes"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -1237,7 +1238,13 @@ func (r *Runtime) host() wjs.Value {
 			q.live = map[int]bool{}
 		}
 		q.live[q.next] = true
-		t := timer{id: q.next, due: r.now + d, level: level + 1, user: c.Argument(2).ToBoolean()}
+		due := r.now + d
+		if l := &r.loaf; l.on && l.tasks > 0 {
+			// The delay counts from now, as in Chrome, not from when the
+			// task began, which a long task leaves well behind.
+			due += time.Duration(math.Floor(r.ms()-l.at)) * time.Millisecond
+		}
+		t := timer{id: q.next, due: due, level: level + 1, user: c.Argument(2).ToBoolean()}
 		if repeat {
 			t.every = d
 		}
