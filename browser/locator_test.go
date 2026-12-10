@@ -244,14 +244,15 @@ func TestLocatorRoles(t *testing.T) {
 	}
 }
 
-// TestLocatorSelectors checks selectors Locator refuses.
+// TestLocatorSelectors checks selectors Locator refuses, XPath that is
+// not XPath, names a namespace or selects no nodes among them.
 func TestLocatorSelectors(t *testing.T) {
 	p, srv := newAutomated(t, ContextOptions{}, map[string]string{"/": `<p id=a>a`})
 	ctx := context.Background()
 	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, sel := range []string{"//p", "xpath=//p", "nope=x", "nth=x", "p >>", "> p", "p >", "visible=maybe"} {
+	for _, sel := range []string{"//p[", "xpath=//x:p", "xpath=count(//p)", "nope=x", "nth=x", "p >>", "> p", "p >", "visible=maybe"} {
 		if _, err := p.Locator(sel).Count(ctx); err == nil {
 			t.Errorf("%q: no error", sel)
 		}

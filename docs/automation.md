@@ -342,7 +342,7 @@ now. `WaitFor` waits until it finds an element attached, visible, none, or none 
 
 | Locator | Finds |
 | --- | --- |
-| `Locator(selector)` | A CSS selector, or Playwright's `text=`, `id=`, `data-testid=`, `nth=`, `visible=` and `aria-ref=` parts, joined by `>>`; `aria-ref=` finds the element a ref names. CSS and text pierce open shadow roots: elements in tree order, each shadow root's after its host's light tree. `xpath=` fails: avrid has no `document.evaluate`. |
+| `Locator(selector)` | A CSS selector, or Playwright's `text=`, `id=`, `data-testid=`, `nth=`, `visible=`, `aria-ref=` and `xpath=` parts, joined by `>>`; a part that starts with `//` or `..` is XPath. `aria-ref=` finds the element a ref names. CSS and text pierce open shadow roots: elements in tree order, each shadow root's after its host's light tree. XPath does not pierce them; an expression that starts with `/` finds inside the element the parts before found, as in Playwright, and only the elements it selects are found, in document order. |
 | `GetByText` | The smallest elements whose text matches: their text nodes' text, but for `script`, `style` and `noscript`, an input button's value, with zero-width spaces and soft hyphens dropped and white space collapsed. `Contains` matches any case, `Exact` the whole text, `Regexp` a Go regular expression. |
 | `GetByRole` | Elements of an ARIA role, by Chrome's tree, with `RoleOptions` for the name and the checked, disabled, expanded, pressed and selected states and the level; hidden ones only with `IncludeHidden`. |
 | `GetByLabel` | Elements named by `aria-labelledby`, else `aria-label`, else, for form controls, by their `label` elements. |

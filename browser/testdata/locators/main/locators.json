@@ -83,5 +83,20 @@
  [["locator", "section div"], ["filter", {"hasText": "log"}]],
  [["locator", "section div"], ["filter", {"visible": true}]],
  [["locator", "#s1"], ["getByText", "Log in"]],
- [["locator", "#s1"], ["getByRole", "button"]]
+ [["locator", "#s1"], ["getByRole", "button"]],
+ [["locator", "//li"]],
+ [["locator", "xpath=//li[2]"]],
+ [["locator", "//ul"], ["locator", "//li"]],
+ [["locator", "#ul"], ["locator", "xpath=li[last()]"]],
+ [["locator", "#ul"], ["locator", "xpath=/li"]],
+ [["locator", "#li2"], ["locator", "..//li[@id != 'li2']"]],
+ [["locator", "xpath=//*[@id='s1']/button"]],
+ [["locator", "xpath=//section//text()"]],
+ [["locator", "xpath=//x-host//div"]],
+ [["locator", "xpath=//li | //h1"]],
+ [["locator", "xpath=//li >> nth=1"]],
+ [["locator", "xpath=//section >> text=Log in"]],
+ [["locator", "section"], ["locator", "xpath=./button"]],
+ [["locator", "xpath=//button[contains(., 'Log')]"]],
+ [["locator", "//table//td"]]
 ]

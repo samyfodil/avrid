@@ -137,8 +137,13 @@ func stepsFromWire(ws []*browserv1.Step) ([]locStep, error) {
 		if s.url, err = patternFromWire(w.Glob, w.UrlRegexp); err != nil {
 			return nil, err
 		}
-		if s.kind == stepCSS {
+		switch s.kind {
+		case stepCSS:
 			if s.css, err = parseCSS(s.sel); err != nil {
+				return nil, err
+			}
+		case stepXPath:
+			if s, err = xpathStep(s.sel); err != nil {
 				return nil, err
 			}
 		}

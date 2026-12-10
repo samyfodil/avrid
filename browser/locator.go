@@ -167,6 +167,8 @@ const (
 	stepFrame
 	stepFrameMatch
 	stepOwner
+	// stepXPath finds the elements an XPath expression selects.
+	stepXPath
 )
 
 // A locStep is one of a locator's: what it finds in each element the steps
@@ -182,6 +184,10 @@ type locStep struct {
 	sub  []locStep
 	css  []complexSel
 	url  URLPattern
+	// xpath is an XPath step's expression, and rel the same made relative
+	// to the element it finds inside, as Playwright makes one that starts
+	// with /; nil if it does not.
+	xpath, rel *page.XPath
 }
 
 func (p *Page) root() *Locator { return &Locator{p: p} }
@@ -192,8 +198,8 @@ func (l *Locator) with(s locStep) *Locator {
 
 // Locator finds the elements selector finds: a CSS selector, which
 // pierces open shadow roots, or Playwright's text=, id=, data-testid=,
-// nth= or visible= selector, or several joined with >>, each finding
-// inside what the one before found.
+// nth=, visible= or xpath= selector, or several joined with >>, each
+// finding inside what the one before found.
 func (p *Page) Locator(selector string) *Locator { return p.root().Locator(selector) }
 
 // GetByRole finds elements with ARIA role role, as Playwright computes
@@ -339,6 +345,8 @@ func describeSteps(steps []locStep) string {
 			fmt.Fprintf(&b, "frame(name %q, url %s)", s.sel, s.url)
 		case stepOwner:
 			b.WriteString("owner()")
+		case stepXPath:
+			fmt.Fprintf(&b, "locator(%q)", "xpath="+s.sel)
 		}
 	}
 	return b.String()
@@ -388,7 +396,11 @@ func parseSelector(sel string) ([]locStep, error) {
 			}
 			steps = append(steps, locStep{kind: stepVisible, on: body == "true"})
 		case "xpath":
-			return nil, fmt.Errorf("browser: selector %q: XPath is not supported", sel)
+			s, err := xpathStep(body)
+			if err != nil {
+				return nil, fmt.Errorf("browser: selector %q: %w", sel, err)
+			}
+			steps = append(steps, s)
 		default:
 			return nil, fmt.Errorf("browser: selector %q: no selector engine %q", sel, engine)
 		}
@@ -397,6 +409,19 @@ func parseSelector(sel string) ([]locStep, error) {
 }
 
 var engineName = regexp.MustCompile(`^[a-zA-Z_0-9-]+$`)
+
+// xpathStep is the step of XPath expression src.
+func xpathStep(src string) (locStep, error) {
+	s := locStep{kind: stepXPath, sel: src}
+	var err error
+	if s.xpath, err = page.CompileXPath(src, nil); err != nil {
+		return s, err
+	}
+	if strings.HasPrefix(src, "/") {
+		s.rel, err = page.CompileXPath("."+src, nil)
+	}
+	return s, err
+}
 
 // textBody is the Match of a text= selector's body: a quoted string, its
 // own text exactly; /pattern/flags; or else any part of the text in any
@@ -777,6 +802,23 @@ func (f *finder) engine(scope page.Node, s locStep) ([]page.Node, error) {
 			}
 			return walkOn
 		})
+	case stepXPath:
+		x := s.xpath
+		if s.rel != nil && scope.Type() != page.DocumentNode {
+			x = s.rel
+		}
+		res, err := scope.Page().EvaluateXPath(x, page.XPathNode{Node: scope}, true, page.XPathAsOrdered)
+		if err == nil && res.Kind != page.XPathNodes {
+			err = errors.New("the result is not a node set")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("browser: xpath %q: %w", s.sel, err)
+		}
+		for _, n := range res.Nodes {
+			if n.Attr == "" && n.Node.Type() == page.ElementNode {
+				out = append(out, n.Node)
+			}
+		}
 	case stepAttr:
 		if s.sel == "aria-ref" {
 			return f.byRef(scope, s.m.s), nil

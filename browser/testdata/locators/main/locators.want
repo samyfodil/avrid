@@ -83,3 +83,18 @@
 [["locator","section div"],["filter",{"visible":true}]] => d1 d2 d4 d5
 [["locator","#s1"],["getByText","Log in"]] => b1 d1 sp1 i1 d3 d4 d5
 [["locator","#s1"],["getByRole","button"]] => b1 i1 i2
+[["locator","//li"]] => li1 li2 li3
+[["locator","xpath=//li[2]"]] => li2
+[["locator","//ul"],["locator","//li"]] => li1 li2 li3
+[["locator","#ul"],["locator","xpath=li[last()]"]] => li3
+[["locator","#ul"],["locator","xpath=/li"]] => li1 li2 li3
+[["locator","#li2"],["locator","..//li[@id != 'li2']"]] => li1 li3
+[["locator","xpath=//*[@id='s1']/button"]] => b1 b3
+[["locator","xpath=//section//text()"]] => 
+[["locator","xpath=//x-host//div"]] => 
+[["locator","xpath=//li | //h1"]] => hh1 li1 li2 li3
+[["locator","xpath=//li >> nth=1"]] => li2
+[["locator","xpath=//section >> text=Log in"]] => b1 d1 sp1 i1 d3 d4 d5
+[["locator","section"],["locator","xpath=./button"]] => b1 b3
+[["locator","xpath=//button[contains(., 'Log')]"]] => b1
+[["locator","//table//td"]] => td
