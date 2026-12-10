@@ -40,6 +40,9 @@ png, _ := p.Screenshot(ctx)
 | `Text` | `innerText` of the document, or of the element a ref names. |
 | `Click`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
 | `Locator`, `GetByRole`, `GetByText`, `GetByLabel`, `GetByPlaceholder`, `GetByAltText`, `GetByTitle`, `GetByTestID` | Make a `*Locator`, which finds elements anew each time it is used, as described under [Locators](#locators). |
+| `WaitForSelector` | Waits until the first element a selector finds is visible or attached, or until there is none or the first is hidden, as Playwright's `waitForSelector` does. |
+| `WaitForFunction` | Calls a function at each animation frame of the page until what it gives is truthy, and returns that, settled, as JSON; a script that is not a function is evaluated anew each time. It starts again in each document the page goes to, and what it throws ends it. |
+| `WaitForURL` | Waits until the page is at a URL a `URLPattern` matches, by a navigation of its document or within it, and has loaded as far as `WaitUntil` says. |
 | `Screenshot` | The viewport as a PNG. |
 | `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm`, `prompt` and `beforeunload` dialogs. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer, except that a `beforeunload` one is accepted so that the page goes where it was sent. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
 
@@ -104,6 +107,12 @@ now. `WaitFor` waits until it finds an element attached, visible, none, or none 
 | `Attribute`, `TextContent`, `InnerHTML`, `Text`, `InputValue` | An attribute and whether there is one, `textContent`, `innerHTML`, `innerText`, and the value of an input, text area or select. |
 | `IsVisible`, `IsEnabled`, `IsEditable`, `IsChecked` | Playwright's states: a box with some size and `visibility: visible`; not disabled natively or by `aria-disabled`; a field without `readonly`, an element of a role `aria-readonly` applies to without it, or editable content, and enabled; checked. |
 | `BoundingBox`, `Focus`, `Evaluate`, `EvaluateAll` | The element's box in the viewport, as CDP's `DOM.getBoxModel` gives it; focus; a function called with the element, or an array of them, then the argument. |
+
+A `URLPattern` is a `Glob`, matched against the whole URL, its fragment too, or a `URLRegexp`,
+matched anywhere in it. In a glob `*` matches any run of characters but `/`, `**` any run,
+`{a,b}` either, and `\` makes the next character plain; `?` and `[` are plain. The scheme and
+host of a glob that is an absolute URL are taken in lower case and its path as at least `/`.
+`TestURLPattern` checks globs against Playwright 1.58's answers.
 
 `TestLocators` checks what each locator of `browser/testdata/locators` finds, and in what order,
 against what Playwright 1.58 finds in Chrome 143; `TestLocatorRoles` checks the role each

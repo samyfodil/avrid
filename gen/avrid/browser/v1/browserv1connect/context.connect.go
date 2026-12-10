@@ -80,6 +80,9 @@ const (
 	ContextServiceScrollIntoViewProcedure = "/avrid.browser.v1.ContextService/ScrollIntoView"
 	// ContextServiceElementProcedure is the fully-qualified name of the ContextService's Element RPC.
 	ContextServiceElementProcedure = "/avrid.browser.v1.ContextService/Element"
+	// ContextServiceWaitForURLProcedure is the fully-qualified name of the ContextService's WaitForURL
+	// RPC.
+	ContextServiceWaitForURLProcedure = "/avrid.browser.v1.ContextService/WaitForURL"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -112,6 +115,7 @@ type ContextServiceClient interface {
 	ScrollIntoView(context.Context, *connect.Request[v1.ScrollIntoViewRequest]) (*connect.Response[v1.ScrollIntoViewResponse], error)
 	// Element asks what a locator finds, or about the element a target is.
 	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
+	WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -251,6 +255,12 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("Element")),
 			connect.WithClientOptions(opts...),
 		),
+		waitForURL: connect.NewClient[v1.WaitForURLRequest, v1.WaitForURLResponse](
+			httpClient,
+			baseURL+ContextServiceWaitForURLProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("WaitForURL")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -277,6 +287,7 @@ type contextServiceClient struct {
 	setChecked     *connect.Client[v1.SetCheckedRequest, v1.SetCheckedResponse]
 	scrollIntoView *connect.Client[v1.ScrollIntoViewRequest, v1.ScrollIntoViewResponse]
 	element        *connect.Client[v1.ElementRequest, v1.ElementResponse]
+	waitForURL     *connect.Client[v1.WaitForURLRequest, v1.WaitForURLResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -384,6 +395,11 @@ func (c *contextServiceClient) Element(ctx context.Context, req *connect.Request
 	return c.element.CallUnary(ctx, req)
 }
 
+// WaitForURL calls avrid.browser.v1.ContextService.WaitForURL.
+func (c *contextServiceClient) WaitForURL(ctx context.Context, req *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error) {
+	return c.waitForURL.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -414,6 +430,7 @@ type ContextServiceHandler interface {
 	ScrollIntoView(context.Context, *connect.Request[v1.ScrollIntoViewRequest]) (*connect.Response[v1.ScrollIntoViewResponse], error)
 	// Element asks what a locator finds, or about the element a target is.
 	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
+	WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -549,6 +566,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("Element")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceWaitForURLHandler := connect.NewUnaryHandler(
+		ContextServiceWaitForURLProcedure,
+		svc.WaitForURL,
+		connect.WithSchema(contextServiceMethods.ByName("WaitForURL")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContextServiceOpenProcedure:
@@ -593,6 +616,8 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceScrollIntoViewHandler.ServeHTTP(w, r)
 		case ContextServiceElementProcedure:
 			contextServiceElementHandler.ServeHTTP(w, r)
+		case ContextServiceWaitForURLProcedure:
+			contextServiceWaitForURLHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -684,4 +709,8 @@ func (UnimplementedContextServiceHandler) ScrollIntoView(context.Context, *conne
 
 func (UnimplementedContextServiceHandler) Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Element is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WaitForURL is not implemented"))
 }

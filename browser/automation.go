@@ -511,15 +511,12 @@ func (p *Page) Forward(ctx context.Context, opt GotoOptions) (*Response, error) 
 func (p *Page) navigate(ctx context.Context, opt GotoOptions, start func(t *Tab)) (*Response, error) {
 	ctx, cancel := bounded(ctx, p.c.opt.NavigationTimeout)
 	defer cancel()
-	switch opt.WaitUntil {
-	case "":
-		opt.WaitUntil = WaitLoad
-	case WaitCommit, WaitDOMContentLoaded, WaitLoad, WaitNetworkIdle:
-	default:
-		return nil, fmt.Errorf("browser: no such WaitUntil: %q", opt.WaitUntil)
+	until, err := waitUntil(opt)
+	if err != nil {
+		return nil, err
 	}
 	var l *loading
-	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+	err = p.do(ctx, func(t *Tab) (func() (bool, error), error) {
 		before := t.loading
 		start(t)
 		t.act()
@@ -547,15 +544,7 @@ func (p *Page) navigate(ctx context.Context, opt GotoOptions, start func(t *Tab)
 			if l.failed != nil {
 				return true, fmt.Errorf("browser: navigating to %s: %w", l.url, l.failed)
 			}
-			switch opt.WaitUntil {
-			case WaitDOMContentLoaded:
-				return l.rt.ContentLoaded() || t.rt != l.rt, nil
-			case WaitLoad:
-				return l.rt.Loaded() || t.rt != l.rt, nil
-			case WaitNetworkIdle:
-				return l.rt.Loaded() && t.gate.idle() >= networkIdle || t.rt != l.rt, nil
-			}
-			return true, nil
+			return loadedTo(t, l.rt, until), nil
 		}, nil
 	})
 	if err != nil || l == nil {

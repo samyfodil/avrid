@@ -34,6 +34,17 @@ func (r *Runtime) Evaluate(ctx context.Context, src string, arg []byte, done fun
 // EvaluateOn is Evaluate of a function that takes elements first: the
 // one of nodes, or with all, an array of them, then the value of arg.
 func (r *Runtime) EvaluateOn(ctx context.Context, src string, nodes []page.Node, all bool, arg []byte, done func(result []byte, err error)) {
+	r.evaluate(ctx, src, nodes, all, false, arg, done)
+}
+
+// Poll is Evaluate of src at each animation frame until what it gives is
+// truthy, then settled as Evaluate settles it: a function called with
+// the value of arg, or a script evaluated anew each time.
+func (r *Runtime) Poll(ctx context.Context, src string, arg []byte, done func(result []byte, err error)) {
+	r.evaluate(ctx, src, nil, false, true, arg, done)
+}
+
+func (r *Runtime) evaluate(ctx context.Context, src string, nodes []page.Node, all, poll bool, arg []byte, done func(result []byte, err error)) {
 	src = strings.TrimSpace(src)
 	if funcLike.MatchString(src) {
 		src = "(" + src + ")"
@@ -56,7 +67,9 @@ func (r *Runtime) EvaluateOn(ctx context.Context, src string, nodes []page.Node,
 			a = r.val(string(arg))
 		}
 		mode, els := 0, wjs.Value{}
-		if all || len(nodes) > 0 {
+		if poll {
+			mode, els = 3, r.val(src)
+		} else if all || len(nodes) > 0 {
 			vs := make([]wjs.Value, len(nodes))
 			for i, n := range nodes {
 				if vs[i], err = r.Value(n); err != nil {

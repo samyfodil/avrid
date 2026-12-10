@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -341,6 +342,24 @@ func (s *server) onTarget(ctx context.Context, name string, h http.Header, id ui
 	})
 }
 
+func (s *server) WaitForURL(ctx context.Context, req *connect.Request[browserv1.WaitForURLRequest]) (*connect.Response[browserv1.WaitForURLResponse], error) {
+	err := s.on(ctx, "WaitForURL", req.Header(), req.Msg.PageId, func(ctx context.Context, p *Page) error {
+		var pattern URLPattern
+		switch m := req.Msg; {
+		case m.Glob != "":
+			pattern = Glob(m.Glob)
+		case m.Regexp != "":
+			re, err := regexp.Compile(m.Regexp)
+			if err != nil {
+				return err
+			}
+			pattern = URLRegexp(re)
+		}
+		return p.WaitForURL(ctx, pattern, GotoOptions{WaitUntil: WaitUntil(req.Msg.WaitUntil)})
+	})
+	return reply(s, &browserv1.WaitForURLResponse{}, err)
+}
+
 func (s *server) ClosePage(ctx context.Context, req *connect.Request[browserv1.ClosePageRequest]) (*connect.Response[browserv1.ClosePageResponse], error) {
 	err := s.on(ctx, "ClosePage", req.Header(), req.Msg.PageId, func(_ context.Context, p *Page) error {
 		s.mu.Lock()
@@ -384,6 +403,11 @@ func (s *server) Evaluate(ctx context.Context, req *connect.Request[browserv1.Ev
 		var arg any
 		if len(req.Msg.Arg) > 0 {
 			arg = json.RawMessage(req.Msg.Arg)
+		}
+		if req.Msg.Poll {
+			v, err := p.WaitForFunction(ctx, req.Msg.Source, arg)
+			out.Result = v
+			return err
 		}
 		var tg target
 		if w := req.Msg.Target; w != nil {

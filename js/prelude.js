@@ -8,7 +8,7 @@
 'use strict';
 const S = shared || {};
 const { stringify: toJSON, parse: fromJSON } = JSON;
-const thenOf = Promise.prototype.then, resolved = Promise.resolve.bind(Promise);
+const thenOf = Promise.prototype.then, resolved = Promise.resolve.bind(Promise), globalEval = eval;
 
 const WINDOW = h.window;
 // winRefs is the handle of the event target of each window's global
@@ -6141,27 +6141,54 @@ return {
 	// id'th: called with the value arg, JSON, gives if it is a function,
 	// after els, an element for mode 1 or an array of them for 2, and
 	// awaited, it comes to h.automated as JSON, undefined for undefined,
-	// or what it threw to h.automateFailed as its message and stack.
+	// or what it threw to h.automateFailed as its message and stack. For
+	// mode 3 function v is called at each animation frame until what it
+	// gives is truthy, as Playwright's waitForFunction polls; if v is not a
+	// function, its script, els, is evaluated anew each time after it.
 	automate(v, arg, id, mode, els) {
 		const done = s => h.automated(id, s);
 		const thrown = e => e instanceof Error ? h.automateFailed(id, String(e.message), String(e.stack ?? '')) : h.automateFailed(id, String(e), '');
+		const a = arg === undefined ? undefined : fromJSON(arg);
+		if (mode === 3) {
+			const fn = typeof v === 'function' ? v : null;
+			let first = !fn;
+			const poll = () => {
+				let r;
+				try {
+					if (first) r = v, first = false;
+					else r = fn ? fn(a) : globalEval(els);
+				} catch (e) {
+					thrown(e);
+					return;
+				}
+				if (r) settle(r);
+				else {
+					rafs.frames.set(rafs.next++, poll);
+					h.wantFrame();
+				}
+			};
+			poll();
+			return;
+		}
 		try {
-			const a = arg === undefined ? undefined : fromJSON(arg);
 			if (typeof v === 'function') v = mode ? v(els, a) : v(a);
 		} catch (e) {
 			thrown(e);
 			return;
 		}
-		thenOf.call(resolved(v), x => {
-			let s;
-			try {
-				s = toJSON(x);
-			} catch (e) {
-				thrown(e);
-				return;
-			}
-			done(s);
-		}, thrown);
+		settle(v);
+		function settle(v) {
+			thenOf.call(resolved(v), x => {
+				let s;
+				try {
+					s = toJSON(x);
+				} catch (e) {
+					thrown(e);
+					return;
+				}
+				done(s);
+			}, thrown);
+		}
 	},
 	// moduleFetchFailed is the error of a module whose file at url did not
 	// load, which fires error at the module script whose graph holds it.

@@ -30,8 +30,9 @@ of its own.
 - **Automation.** Contexts and pages that programs drive from Go: navigation with Playwright's
   waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, Playwright's
   locators (CSS piercing open shadow roots, text, role, label and the other `getBy` kinds,
-  filters, strict mode), actions on refs and locators with Playwright's actionability checks
-  (click, hover, fill, press, select, check), screenshots,
+  filters, strict mode), waits for a selector, a function and a URL, actions on refs and
+  locators with Playwright's actionability checks (click, hover, fill, press, select, check),
+  screenshots,
   console messages and dialogs, in process or each context in a child process over ConnectRPC,
   and pages in a window under a chrome of the program's, as `viewer` and `cmd/avrid` are
   ([automation.md](automation.md)).

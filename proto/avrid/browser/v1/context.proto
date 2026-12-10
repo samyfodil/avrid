@@ -38,6 +38,7 @@ service ContextService {
   rpc ScrollIntoView(ScrollIntoViewRequest) returns (ScrollIntoViewResponse);
   // Element asks what a locator finds, or about the element a target is.
   rpc Element(ElementRequest) returns (ElementResponse);
+  rpc WaitForURL(WaitForURLRequest) returns (WaitForURLResponse);
 }
 
 // OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
@@ -212,6 +213,9 @@ message EvaluateRequest {
   bytes arg = 3;
   Target target = 4;
   bool all = 5;
+  // poll has the page call the function at each animation frame until
+  // what it gives is truthy, as Page.WaitForFunction does.
+  bool poll = 6;
 }
 
 message EvaluateResponse {
@@ -351,6 +355,17 @@ message Role {
   int32 level = 7;
   bool include_hidden = 8;
 }
+
+// WaitForURLRequest has a glob, or a regular expression in Go's syntax,
+// or neither for any URL.
+message WaitForURLRequest {
+  uint64 page_id = 1;
+  string glob = 2;
+  string regexp = 3;
+  string wait_until = 4;
+}
+
+message WaitForURLResponse {}
 
 message ElementRequest {
   uint64 page_id = 1;

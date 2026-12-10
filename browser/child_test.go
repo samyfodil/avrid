@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 // again with each context in a child process.
 var childSuite = []string{"TestGoto", "TestWaitUntil", "TestNavigationHook", "TestEvaluate", "TestContexts",
 	"TestConsoleAndDialogs", "TestScreenshot", "TestSnapshot", "TestUnload", "TestBeforeUnload", "TestActionsChrome",
-	"TestActionWaits", "TestActionNavigates", "TestLocators", "TestLocatorRoles", "TestLocatorSelectors", "TestLocatorCalls"}
+	"TestActionWaits", "TestActionNavigates", "TestLocators", "TestLocatorRoles", "TestLocatorSelectors", "TestLocatorCalls", "TestWaitFor"}
 
 // TestInChild runs the tests of the automation API again, each context in
 // a child process: the test binary run again.
