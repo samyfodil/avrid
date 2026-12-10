@@ -331,13 +331,19 @@ func (r *Runtime) framesIn(n page.Node) {
 				break
 			}
 		}
-		if r.showsBlank(el) {
-			was := r.loadingFrame
-			r.loadingFrame = el
-			el.Dispatch(&page.Event{Type: "load", Trusted: true})
-			r.loadingFrame = was
-		}
+		r.loadBlank(el)
 	}
+}
+
+// loadBlank fires the load event of iframe el if it shows about:blank.
+func (r *Runtime) loadBlank(el page.Node) {
+	if !r.showsBlank(el) {
+		return
+	}
+	was := r.loadingFrame
+	r.loadingFrame = el
+	el.Dispatch(&page.Event{Type: "load", Trusted: true})
+	r.loadingFrame = was
 }
 
 // blankHost is the host functions of the prelude in window b: the page's,

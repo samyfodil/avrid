@@ -86,6 +86,17 @@ func (p *Page) CloseFrameDocument(doc Node) {
 	if doc.p != p {
 		return
 	}
+	// Its iframe no longer paints it: a document that loads there, or
+	// nothing.
+	if fd, ok := p.frameDocs[doc.ref()]; ok {
+		if v, ok := p.frameViews[fd.el]; ok {
+			if v != nil {
+				v.closeView()
+			}
+			delete(p.frameViews, fd.el)
+			p.changed()
+		}
+	}
 	delete(p.frameDocs, doc.ref())
 	delete(p.designDocs, doc.ref())
 	if p.focusFrame == doc.ref() {

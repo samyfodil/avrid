@@ -1,0 +1,10 @@
+load url
+remove null
+load about:blank about:blank 0
+frames http://t.test/top about:blank
+back /child
+load url
+frames http://t.test/top http://t.test/child
+empty 
+load about:blank about:blank 0
+frames http://t.test/top about:blank

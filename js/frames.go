@@ -125,10 +125,13 @@ func (r *Runtime) syncFrames() {
 		case u == "" && fd == nil:
 		case fd == nil:
 			r.openFrame(n, u)
-		case u == "" && fd.src == srcdocURL:
-			// An iframe whose srcdoc went shows about:blank, a window of
-			// the page's.
+		case u == "" && fd.src != "":
+			// An iframe whose src or srcdoc went navigates to about:blank,
+			// a window of the page's, whose load event follows in a task,
+			// as in Chrome.
 			fd.src, fd.navigated = "", false
+			el := n
+			r.queueTask(func() { r.loadBlank(el) })
 		case u != fd.src && u != "", u == srcdocURL && srcdocOf(n) != fd.srcdoc:
 			fd.src = u
 			r.loadFrame(fd, u, nil)
@@ -148,8 +151,11 @@ func (r *Runtime) syncFrames() {
 }
 
 // openFrame starts loading the document at u, which frame element el
-// shows, in a window of its own.
+// shows, in a window of its own, in place of the about:blank one it had.
 func (r *Runtime) openFrame(el page.Node, u string) *frameDoc {
+	if b := r.blankFor(el, false); b != nil {
+		r.closeBlank(b)
+	}
 	fd := &frameDoc{el: el, win: r.grp.id(), src: u}
 	r.grp.parents[fd.win] = r.win
 	r.frames = append(r.frames, fd)

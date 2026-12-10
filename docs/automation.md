@@ -623,6 +623,8 @@ What a frame is:
   window is there as soon as a script asks for it, as in Chrome, its document on its way. Its
   request carries, and its document has as its referrer, the page's URL or origin by the frame's
   `referrerpolicy`, strict-origin-when-cross-origin if it has none (`TestFrameReferrerChrome`).
+  An iframe left with neither `src` nor `srcdoc` goes to `about:blank`, and its load event follows
+  in a task (`TestFrameSrcRemovedChrome`).
 - One that shows `about:blank`, as an iframe without a `src` does, has a window in the page's
   runtime, made when a script or a call first reaches it. What scripts write or build in its
   document is laid out and painted as Chrome paints it, in its mode, with its style sheets, at

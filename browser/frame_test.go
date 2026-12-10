@@ -856,6 +856,76 @@ func TestBlankFrameTargetChrome(t *testing.T) {
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
 }
 
+// TestFrameSrcRemovedChrome removes the src of an iframe, sets it again
+// and then empties it, and checks the iframe's load events, the
+// about:blank document it shows, the page's frames and the screenshots
+// against Chrome 143's: an iframe left without a src or srcdoc navigates
+// to about:blank, whose load event follows in a task.
+func TestFrameSrcRemovedChrome(t *testing.T) {
+	top, err := os.ReadFile("testdata/srcremove/top.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/srcremove/srcremove.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 300, Height: 150})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		if strings.HasSuffix(r.Request().URL, "/top") {
+			r.Fulfill(FulfillOptions{ContentType: "text/html", Body: top})
+			return
+		}
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: []byte(`<body style="margin:0;background:rgb(0,200,0)">child`)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.WaitForFunction(ctx, "() => log.length > 0", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"remove", "back", "empty"} {
+		if _, err := p.Evaluate(ctx, "s => step(s)", s); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.WaitForFunction(ctx, "() => log[log.length - 1].startsWith('load')", nil); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := p.Frames(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var urls []string
+		for _, f := range fs {
+			urls = append(urls, f.URL)
+		}
+		if _, err := p.Evaluate(ctx, "u => log.push('frames ' + u)", strings.Join(urls, " ")); err != nil {
+			t.Fatal(err)
+		}
+		shot := s
+		if s == "empty" {
+			shot = "remove"
+		}
+		shotIs(t, p, "testdata/srcremove/"+shot+".png")
+	}
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
+}
+
 // TestBlankFrameCSSOMChrome changes the style sheets of the document of
 // an about:blank frame through the CSSOM, inserting, changing and
 // deleting rules, disabling a sheet and adopting a constructed one, and

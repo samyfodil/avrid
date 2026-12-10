@@ -1,0 +1,12 @@
+<!doctype html><body style="margin:0"><iframe id=f src="/child" style="border:0;width:200px;height:100px"></iframe>
+<script>
+var log = [];
+const blank = () => f.getAttribute('src') ? 'url' : f.contentWindow.location.href + ' ' + f.contentDocument.URL + ' ' + f.contentDocument.body.innerHTML.length;
+f.onload = () => log.push('load ' + blank());
+function step(what) {
+	if (what === 'remove') f.removeAttribute('src');
+	if (what === 'empty') f.src = '';
+	if (what === 'back') f.src = '/child';
+	log.push(what + ' ' + f.getAttribute('src'));
+}
+</script>
