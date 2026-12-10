@@ -388,6 +388,16 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 	set("textRects", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray() })
 	set("lineMove", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	set("paintSelection", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
+	set("cssColor", func(c wjs.FunctionCall) (wjs.Value, error) {
+		col, current, ok := r.page.CanvasColor(c.Argument(0).String())
+		switch {
+		case !ok:
+			return r.val(-1), nil
+		case current:
+			col = 0xff000000
+		}
+		return r.val(float64(col)), nil
+	})
 	set("hasFocus", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(false), nil })
 	set("open", func(wjs.FunctionCall) (wjs.Value, error) {
 		if len(b.writes) == 0 {

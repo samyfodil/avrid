@@ -1944,6 +1944,22 @@ func listBox(d *dom.Document, n dom.Ref) bool {
 }
 
 // svgHints applies the SVG presentation attributes of n.
+// fontFace applies the face attribute of <font> n, a list of families, as
+// font-family.
+func (c *computer) fontFace(n dom.Ref, a *applier) {
+	for _, at := range c.doc.Attrs(n) {
+		if at.NS != dom.NSNone || string(c.doc.AttrName(&at)) != "face" {
+			continue
+		}
+		toks, mark := c.attrTokens(&at)
+		if toks = trimTokens(toks); len(toks) > 0 {
+			a.apply(pFontFamily, c.mem, toks)
+		}
+		c.atoks.Truncate(mark)
+		return
+	}
+}
+
 func (c *computer) svgHints(pass int, n dom.Ref, a *applier) {
 	d := c.doc
 	attrs := d.Attrs(n)
@@ -2136,6 +2152,9 @@ func (c *computer) run(pass int, n dom.Ref, pseudo uint8, a *applier) {
 	}
 	if pseudo == css.PseudoElementNone && pass != passCustom {
 		hints(d, n, d.Tag(n), a.s, a.ps, a.cs)
+		if d.IsHTML(n, dom.TagFont) && inPass(pass, pFontFamily) {
+			c.fontFace(n, a)
+		}
 		switch d.NS(n) {
 		case dom.NSSVG:
 			c.svgHints(pass, n, a)

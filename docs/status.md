@@ -66,9 +66,8 @@ to any document invalidates an XPath iterator, where Chrome counts each document
 and setting an attribute to the value it has does not, where in Chrome it does.
 
 Editing content that is `contenteditable` covers text, paragraphs, line breaks, deleting,
-selecting, placing the caret with the mouse, painting the selection and the caret, and
-`execCommand`'s commands for those, but not
-formatting, undo or paste, and the mouse does not select by dragging or double clicking outside
+selecting, placing the caret with the mouse, painting the selection and the caret, formatting
+by `execCommand` and Control+B, I and U, but not undo or paste, and the mouse does not select by dragging or double clicking outside
 text fields (docs/automation.md, Editing). The document fires no `selectstart` or
 `selectionchange`.
 

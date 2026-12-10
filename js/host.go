@@ -423,6 +423,18 @@ func (r *Runtime) host() wjs.Value {
 	// paintSelection tells the page the document's selection to paint:
 	// its range's boundary points; collapsed, the caret's text or <br>,
 	// offset and affinity; and the last that shows of what it has.
+	// cssColor is CSS color s as 0xAARRGGBB, black for currentcolor, or
+	// -1 if it is none.
+	set("cssColor", func(c wjs.FunctionCall) (wjs.Value, error) {
+		col, current, ok := p.CanvasColor(c.Argument(0).String())
+		switch {
+		case !ok:
+			return val(-1), nil
+		case current:
+			col = 0xff000000
+		}
+		return val(float64(col)), nil
+	})
 	set("paintSelection", func(c wjs.FunctionCall) (wjs.Value, error) {
 		p.PaintSelection(node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)), node(c, 4), int(num(c, 5)), c.Argument(6).ToBoolean(), node(c, 7))
 		return val(nil), nil

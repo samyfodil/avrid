@@ -1,11 +1,9 @@
 package style
 
 import (
-	"bytes"
 	"unicode/utf8"
 
 	"github.com/samyfodil/avrid/dom"
-	"github.com/samyfodil/avrid/font"
 )
 
 // hints applies the presentational attributes the HTML standard's rendering
@@ -252,26 +250,6 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		if v, ok := attr("color"); ok {
 			if c, ok := legacyColor(v); ok {
 				s.Color = c
-			}
-		}
-		if v, ok := attr("face"); ok {
-			if containsFold(v, "mono") || containsFold(v, "courier") {
-				s.Face |= font.Mono
-			} else {
-				s.Face &^= font.Mono
-			}
-			s.Gen = GenSerif
-			for rest := v; len(rest) > 0; {
-				name := rest
-				if i := bytes.IndexByte(rest, ','); i >= 0 {
-					name, rest = rest[:i], rest[i+1:]
-				} else {
-					rest = nil
-				}
-				if g, ok := genOf(bytes.Trim(name, " \t\n\r\f\"'"), true); ok {
-					s.Gen = g
-					break
-				}
 			}
 		}
 		if v, ok := attr("size"); ok {

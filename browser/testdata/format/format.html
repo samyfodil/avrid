@@ -1,0 +1,209 @@
+<!doctype html>
+<div id=e contenteditable></div>
+<script>
+const e = document.getElementById('e');
+// at is the node at path p of child indexes from e, "" for e.
+const at = p => p === '' ? e : p.split('/').reduce((n, i) => n.childNodes[+i], e);
+const path = n => n === e ? '' : (n.parentNode === e ? '' : path(n.parentNode) + '/') + [...n.parentNode.childNodes].indexOf(n);
+const events = [];
+e.addEventListener('beforeinput', ev => events.push('before ' + ev.inputType + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
+e.addEventListener('input', ev => events.push(ev.inputType + (ev.data == null ? '' : ' ' + JSON.stringify(ev.data))));
+// setup puts html in e, focuses it and selects from path sp, offset so to
+// path ep, offset eo.
+function setup(html, sp, so, ep = sp, eo = so) {
+	e.innerHTML = html;
+	e.focus();
+	const r = new Range();
+	r.setStart(at(sp), so);
+	r.setEnd(at(ep), eo);
+	getSelection().removeAllRanges();
+	getSelection().addRange(r);
+	events.length = 0;
+}
+// ser writes n's children, each text node quoted, so where text is split
+// shows.
+const ser = n => [...n.childNodes].map(c => c.nodeType === 3 ? JSON.stringify(c.data) :
+	'<' + c.localName + [...c.attributes].map(a => ' ' + a.name + '="' + a.value + '"').join('') + '>' +
+	(/^(br|hr|img)$/.test(c.localName) ? '' : ser(c) + '</' + c.localName + '>')).join('');
+function dump() {
+	const s = getSelection();
+	const sel = s.rangeCount && e.contains(s.anchorNode) ? path(s.anchorNode) + ':' + s.anchorOffset + ' ' + path(s.focusNode) + ':' + s.focusOffset : 'outside';
+	return ser(e) + ' | ' + sel + ' | ' + events.join(', ');
+}
+const states = 'bold italic underline strikethrough subscript superscript'.split(' ');
+const values = 'foreColor backColor fontName fontSize formatBlock'.split(' ');
+function query() {
+	return states.map(c => c + '=' + document.queryCommandState(c) + (document.queryCommandIndeterm(c) ? '~' : '')).join(' ') + ' ' +
+		values.map(c => c + '=' + JSON.stringify(document.queryCommandValue(c))).join(' ');
+}
+const x = (c, v) => document.execCommand(c, false, v);
+const cases = [
+	['bold mid', 'abc def', '0', 1, '0', 3, () => x('bold')],
+	['bold all', 'abc', '0', 0, '0', 3, () => x('bold')],
+	['bold off', 'a<b>bc</b>d', '1/0', 0, '1/0', 2, () => x('bold')],
+	['bold part off', 'a<b>bcde</b>f', '1/0', 1, '1/0', 3, () => x('bold')],
+	['bold extend', 'a<b>bc</b>de', '1/0', 1, '2', 1, () => x('bold')],
+	['bold merge', '<b>ab</b>cd<b>ef</b>', '0/0', 1, '2/0', 1, () => x('bold')],
+	['bold strong', 'a<strong>bc</strong>d', '1/0', 0, '1/0', 2, () => x('bold')],
+	['bold blocks', '<div>ab</div><div>cd</div>', '0/0', 1, '1/0', 1, () => x('bold')],
+	['bold caret', 'abc', '0', 1, '0', 1, () => [x('bold'), query(), x('insertText', 'X')]],
+	['bold caret twice', 'abc', '0', 1, '0', 1, () => [x('bold'), x('bold'), x('insertText', 'X')]],
+	['bold caret in b', '<b>abc</b>', '0/0', 1, '0/0', 1, () => [x('bold'), x('insertText', 'X')]],
+	['italic', 'abc def', '0', 1, '0', 3, () => x('italic')],
+	['underline', 'abc def', '0', 1, '0', 3, () => x('underline')],
+	['strike', 'abc def', '0', 1, '0', 3, () => x('strikethrough')],
+	['sub', 'abc def', '0', 1, '0', 3, () => x('subscript')],
+	['sup', 'abc def', '0', 1, '0', 3, () => x('superscript')],
+	['sup over sub', 'a<sub>bc</sub>d', '1/0', 0, '1/0', 2, () => x('superscript')],
+	['italic in bold', '<b>abcd</b>', '0/0', 1, '0/0', 3, () => x('italic')],
+	['css bold', 'abc def', '0', 1, '0', 3, () => [x('styleWithCSS', 'true'), x('bold'), x('styleWithCSS', 'false')]],
+	['state b', 'a<b>bc</b>d', '1/0', 1, '1/0', 1, () => query()],
+	['state mixed', 'a<b>bc</b>d', '0', 0, '2', 1, () => query()],
+	['state i u', '<i><u>ab</u></i>', '0/0/0', 1, '0/0/0', 1, () => query()],
+	['state font', '<font color="#ff0000" face="serif" size="5">ab</font>', '0/0', 1, '0/0', 1, () => query()],
+	['state h1', '<h1>ab</h1>', '0/0', 1, '0/0', 1, () => query()],
+	['link', 'abc def', '0', 1, '0', 3, () => x('createLink', 'http://x.test/')],
+	['link caret', 'abc', '0', 1, '0', 1, () => x('createLink', 'http://x.test/')],
+	['link empty', 'abc', '0', 1, '0', 3, () => x('createLink', '')],
+	['unlink', 'a<a href="http://x.test/">bc</a>d', '1/0', 1, '1/0', 1, () => x('unlink')],
+	['unlink sel', 'a<a href="http://x.test/">bcde</a>f', '1/0', 1, '1/0', 3, () => x('unlink')],
+	['html', 'abc', '0', 1, '0', 2, () => x('insertHTML', '<i>X</i>Y')],
+	['html caret', 'abc', '0', 1, '0', 1, () => x('insertHTML', '<b>X</b>')],
+	['html block', 'abc', '0', 1, '0', 1, () => x('insertHTML', '<div>X</div>')],
+	['image', 'abc', '0', 1, '0', 2, () => x('insertImage', 'http://x.test/i.png')],
+	['hr', 'abc', '0', 1, '0', 1, () => x('insertHorizontalRule')],
+	['ol', 'abc', '0', 1, '0', 1, () => x('insertOrderedList')],
+	['ul', 'abc', '0', 1, '0', 1, () => x('insertUnorderedList')],
+	['ul blocks', '<div>ab</div><div>cd</div>', '0/0', 1, '1/0', 1, () => x('insertUnorderedList')],
+	['ul off', '<ul><li>ab</li></ul>', '0/0/0', 1, '0/0/0', 1, () => x('insertUnorderedList')],
+	['ol to ul', '<ol><li>ab</li></ol>', '0/0/0', 1, '0/0/0', 1, () => x('insertUnorderedList')],
+	['h1', 'abc', '0', 1, '0', 1, () => x('formatBlock', '<h1>')],
+	['h2 bare', 'abc', '0', 1, '0', 1, () => x('formatBlock', 'h2')],
+	['p in div', '<div>ab</div><div>cd</div>', '1/0', 1, '1/0', 1, () => x('formatBlock', 'p')],
+	['pre', 'abc', '0', 1, '0', 1, () => x('formatBlock', 'pre')],
+	['blockquote', 'abc', '0', 1, '0', 1, () => x('formatBlock', 'blockquote')],
+	['bad block', 'abc', '0', 1, '0', 1, () => x('formatBlock', 'span')],
+	['indent', 'abc', '0', 1, '0', 1, () => x('indent')],
+	['indent twice', 'abc', '0', 1, '0', 1, () => [x('indent'), x('indent')]],
+	['outdent', '<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">abc</blockquote>', '0/0', 1, '0/0', 1, () => x('outdent')],
+	['indent li', '<ul><li>ab</li><li>cd</li></ul>', '0/1/0', 1, '0/1/0', 1, () => x('indent')],
+	['center', 'abc', '0', 1, '0', 1, () => x('justifyCenter')],
+	['right div', '<div>ab</div>', '0/0', 1, '0/0', 1, () => x('justifyRight')],
+	['full', 'abc', '0', 1, '0', 1, () => x('justifyFull')],
+	['left back', '<div style="text-align: center;">ab</div>', '0/0', 1, '0/0', 1, () => x('justifyLeft')],
+	['fore', 'abc def', '0', 1, '0', 3, () => x('foreColor', 'red')],
+	['fore hex', 'abc def', '0', 1, '0', 3, () => x('foreColor', '#00ff00')],
+	['back', 'abc def', '0', 1, '0', 3, () => x('backColor', 'yellow')],
+	['hilite', 'abc def', '0', 1, '0', 3, () => x('hiliteColor', 'yellow')],
+	['font name', 'abc def', '0', 1, '0', 3, () => x('fontName', 'serif')],
+	['font size', 'abc def', '0', 1, '0', 3, () => x('fontSize', '5')],
+	['font size big', 'abc def', '0', 1, '0', 3, () => x('fontSize', '9')],
+	['css fore', 'abc def', '0', 1, '0', 3, () => [x('styleWithCSS', 'true'), x('foreColor', 'red'), x('styleWithCSS', 'false')]],
+	['remove', 'a<b>b<i>c</i></b><u>d</u>e', '0', 0, '3', 1, () => x('removeFormat')],
+	['remove span', 'a<span style="color: red;">bc</span>d', '0', 0, '2', 1, () => x('removeFormat')],
+	['remove part', '<b>abcd</b>', '0/0', 1, '0/0', 3, () => x('removeFormat')],
+	['bold caret type', 'abc', '0', 1, '0', 1, () => [x('bold'), x('insertText', 'X'), x('insertText', 'Y'), query()]],
+	['bold caret moved', 'abc', '0', 1, '0', 1, () => [x('bold'), getSelection().collapse(e.firstChild, 2), x('insertText', 'X')]],
+	['bold caret italic', 'abc', '0', 1, '0', 1, () => [x('bold'), x('italic'), x('insertText', 'X')]],
+	['bold caret end', 'abc', '0', 3, '0', 3, () => [x('bold'), x('insertText', 'X')]],
+	['bold caret empty', '', '', 0, '', 0, () => [x('bold'), x('insertText', 'X')]],
+	['underline off', 'a<u>bc</u>d', '1/0', 0, '1/0', 2, () => x('underline')],
+	['italic em off', 'a<em>bc</em>d', '1/0', 0, '1/0', 2, () => x('italic')],
+	['strike s off', 'a<s>bc</s>d', '1/0', 0, '1/0', 2, () => x('strikethrough')],
+	['bold span off', 'a<span style="font-weight: bold;">bc</span>d', '1/0', 0, '1/0', 2, () => x('bold')],
+	['bold nested off', '<b>a<i>bc</i>d</b>', '0/1/0', 0, '0/1/0', 2, () => x('bold')],
+	['bold select all', 'ab<i>cd</i>', '', 0, '', 2, () => x('bold')],
+	['bold br', 'ab<br>cd', '0', 1, '2', 1, () => x('bold')],
+	['fore over font', 'a<font color="#ff0000">bc</font>d', '1/0', 0, '1/0', 2, () => x('foreColor', 'blue')],
+	['fore part font', 'a<font color="#ff0000">bcde</font>f', '1/0', 1, '1/0', 3, () => x('foreColor', 'blue')],
+	['fore rgb', 'abc', '0', 1, '0', 2, () => x('foreColor', 'rgb(1, 2, 3)')],
+	['fore bad', 'abc', '0', 1, '0', 2, () => x('foreColor', 'nope')],
+	['size bad', 'abc', '0', 1, '0', 2, () => x('fontSize', 'x')],
+	['size zero', 'abc', '0', 1, '0', 2, () => x('fontSize', '0')],
+	['size plus', 'abc', '0', 1, '0', 2, () => x('fontSize', '+1')],
+	['state back span', '<span style="background-color: yellow;">ab</span>', '0/0', 1, '0/0', 1, () => query()],
+	['state caret typing', 'abc', '0', 1, '0', 1, () => [x('italic'), x('foreColor', 'red'), query()]],
+	['state u ancestor', '<u>a<b>bc</b></u>', '0/1/0', 1, '0/1/0', 1, () => query()],
+	['state sub', 'a<sub>bc</sub>', '1/0', 1, '1/0', 1, () => query()],
+	['state p', '<p>ab</p>', '0/0', 1, '0/0', 1, () => query()],
+	['state big', '<span style="font-size: 20px">ab</span><span style="font-size: 40px">cd</span>', '0/0', 1, '0/0', 1, () => [query(), (getSelection().collapse(at('1/0'), 1), query())]],
+	['state mixed i', 'a<i>bc</i>', '0', 0, '1/0', 2, () => query()],
+	['link over link', 'a<a href="http://y.test/">bc</a>d', '1/0', 0, '1/0', 2, () => x('createLink', 'http://x.test/')],
+	['link blocks', '<div>ab</div><div>cd</div>', '0/0', 1, '1/0', 1, () => x('createLink', 'http://x.test/')],
+	['html empty', 'abc', '0', 1, '0', 2, () => x('insertHTML', '')],
+	['html text', 'abc', '0', 1, '0', 1, () => x('insertHTML', 'X&amp;Y')],
+	['html script', 'abc', '0', 1, '0', 1, () => x('insertHTML', '<b onclick="f()">X</b><script>1<\/script>')],
+	['html two blocks', 'abc', '0', 1, '0', 1, () => x('insertHTML', '<p>X</p><p>Y</p>')],
+	['image caret', 'abc', '0', 1, '0', 1, () => x('insertImage', 'i.png')],
+	['image empty', 'abc', '0', 1, '0', 1, () => x('insertImage', '')],
+	['ol two lines', 'ab<br>cd', '0', 1, '2', 1, () => x('insertOrderedList')],
+	['h1 two divs', '<div>ab</div><div>cd</div>', '0/0', 1, '1/0', 1, () => x('formatBlock', 'h1')],
+	['h1 off', '<h1>ab</h1>', '0/0', 1, '0/0', 1, () => x('formatBlock', 'div')],
+	['center two', '<div>ab</div><div>cd</div>', '0/0', 1, '1/0', 1, () => x('justifyCenter')],
+	['center br', 'ab<br>cd', '0', 1, '0', 1, () => x('justifyCenter')],
+	['outdent none', 'abc', '0', 1, '0', 1, () => x('outdent')],
+	['remove font', 'a<font color="#ff0000">bc</font>d', '0', 0, '2', 1, () => x('removeFormat')],
+	['remove link', 'a<a href="http://x.test/">bc</a>d', '0', 0, '2', 1, () => x('removeFormat')],
+	['remove caret', '<b>abc</b>', '0/0', 1, '0/0', 1, () => x('removeFormat')],
+	['css italic', 'abc', '0', 1, '0', 2, () => [x('styleWithCSS', 'true'), x('italic'), x('styleWithCSS', 'false')]],
+	['css underline', 'abc', '0', 1, '0', 2, () => [x('styleWithCSS', 'true'), x('underline'), x('styleWithCSS', 'false')]],
+	['css strike', 'abc', '0', 1, '0', 2, () => [x('styleWithCSS', 'true'), x('strikethrough'), x('styleWithCSS', 'false')]],
+	['css sub', 'abc', '0', 1, '0', 2, () => [x('styleWithCSS', 'true'), x('subscript'), x('styleWithCSS', 'false')]],
+	['css name', 'abc', '0', 1, '0', 2, () => [x('styleWithCSS', 'true'), x('fontName', 'serif'), x('styleWithCSS', 'false')]],
+	['css size', 'abc', '0', 1, '0', 2, () => [x('styleWithCSS', 'true'), x('fontSize', '5'), x('styleWithCSS', 'false')]],
+	['css back', 'abc', '0', 1, '0', 2, () => [x('styleWithCSS', 'true'), x('backColor', 'red'), x('styleWithCSS', 'false')]],
+	['css bold off', 'a<b>bc</b>d', '1/0', 0, '1/0', 2, () => [x('styleWithCSS', 'true'), x('bold'), x('styleWithCSS', 'false')]],
+	['css state', 'abc', '0', 0, '0', 0, () => [document.queryCommandState('styleWithCSS'), x('styleWithCSS', 'true'), document.queryCommandState('styleWithCSS'), x('styleWithCSS', 'false')]],
+	['bold all blocks', '<div>ab</div><div>cd</div>', '', 0, '', 2, () => x('bold')],
+	['bold h1 off', '<h1>abc</h1>', '0/0', 1, '0/0', 2, () => x('bold')],
+	['italic twice', 'abc', '0', 1, '0', 2, () => [x('italic'), x('italic')]],
+	['indent div', '<div>ab</div>', '0/0', 1, '0/0', 1, () => x('indent')],
+	['indent two lines', 'ab<br>cd', '0', 1, '2', 1, () => x('indent')],
+	['indent second line', 'ab<br>cd', '2', 1, '2', 1, () => x('indent')],
+	['outdent li', '<ul><li>ab</li><ul><li>cd</li></ul></ul>', '0/1/0/0', 1, '0/1/0/0', 1, () => x('outdent')],
+	['ul div caret', '<div>ab</div>', '0/0', 1, '0/0', 1, () => x('insertUnorderedList')],
+	['ul second line', 'ab<br>cd', '2', 1, '2', 1, () => x('insertUnorderedList')],
+	['ul first line', 'ab<br>cd', '0', 1, '0', 1, () => x('insertUnorderedList')],
+	['ul off mid', '<ul><li>ab</li><li>cd</li><li>ef</li></ul>', '0/1/0', 1, '0/1/0', 1, () => x('insertUnorderedList')],
+	['h1 second line', 'ab<br>cd', '2', 1, '2', 1, () => x('formatBlock', 'h1')],
+	['h1 first line', 'ab<br>cd', '0', 1, '0', 1, () => x('formatBlock', 'h1')],
+	['h1 in li', '<ul><li>ab</li></ul>', '0/0/0', 1, '0/0/0', 1, () => x('formatBlock', 'h1')],
+	['state div', '<div>ab</div>', '0/0', 1, '0/0', 1, () => document.queryCommandValue('formatBlock')],
+	['state li', '<ul><li>ab</li></ul>', '0/0/0', 1, '0/0/0', 1, () => [document.queryCommandValue('formatBlock'), document.queryCommandState('insertUnorderedList'), document.queryCommandState('insertOrderedList'), document.queryCommandState('justifyLeft'), document.queryCommandValue('justifyLeft')]],
+	['state center', '<div style="text-align: center;">ab</div>', '0/0', 1, '0/0', 1, () => [document.queryCommandState('justifyCenter'), document.queryCommandState('justifyLeft'), document.queryCommandValue('justifyCenter')]],
+	['state link', 'a<a href="http://x.test/">bc</a>', '1/0', 1, '1/0', 1, () => [document.queryCommandState('createLink'), document.queryCommandValue('createLink'), document.queryCommandEnabled('unlink')]],
+	['bold push elem', '<b><i>x</i>yz</b>', '0/1', 1, '0/1', 2, () => x('bold')],
+	['fore push elem', '<font color="#ff0000"><i>x</i>yz</font>', '0/1', 1, '0/1', 2, () => x('foreColor', 'blue')],
+	['link push', '<a href="http://x.test/"><i>x</i>yz</a>', '0/1', 1, '0/1', 2, () => x('unlink')],
+	['italic caret twice', 'abc', '0', 1, '0', 1, () => [x('italic'), x('italic'), x('insertText', 'X')]],
+	['fore caret same', '<font color="#ff0000">abc</font>', '0/0', 1, '0/0', 1, () => [x('foreColor', 'red'), x('insertText', 'X')]],
+	['caret all', 'abc', '0', 1, '0', 1, () => [x('superscript'), x('strikethrough'), x('underline'), x('italic'), x('bold'), x('backColor', 'red'), x('fontSize', '5'), x('fontName', 'serif'), x('foreColor', 'red'), x('insertText', 'X')]],
+	['caret sub sup', 'abc', '0', 1, '0', 1, () => [x('subscript'), x('superscript'), x('insertText', 'X')]],
+	['justify none', '<div style="text-align: center;">ab</div>', '0/0', 1, '0/0', 1, () => x('justifyNone')],
+	['html script ran', 'abc', '0', 1, '0', 1, () => [x('insertHTML', '<script>window.ran = 1<\/script>X'), window.ran ?? 'no']],
+	['outdent part', '<blockquote>ab<br>cd</blockquote>', '0/2', 1, '0/2', 1, () => x('outdent')],
+	['ul merge prev', '<ul><li>ab</li></ul>cd', '1', 1, '1', 1, () => x('insertUnorderedList')],
+	['separator', 'abc', '0', 3, '0', 3, () => [document.queryCommandValue('defaultParagraphSeparator'), x('defaultParagraphSeparator', 'p'), document.queryCommandValue('defaultParagraphSeparator'), x('insertParagraph'), x('defaultParagraphSeparator', 'div')]],
+	['unselect', 'abc', '0', 1, '0', 2, () => x('unselect')],
+	['bold mixed b', '<b>ab</b>cd<b>ef</b>', '', 0, '', 3, () => x('bold')],
+	['bold in i part', '<i>abcd</i>', '0/0', 0, '0/0', 2, () => x('bold')],
+	['bold space', 'a b', '0', 1, '0', 2, () => x('bold')],
+	['delete sel', 'a<b>bc</b>d', '0', 0, '1/0', 1, () => x('delete')],
+	['transpose', 'abc', '0', 1, '0', 1, () => x('transpose')],
+];
+function run(only) {
+	const out = [];
+	for (const [name, html, sp, so, ep, eo, act] of cases) {
+		if (only && name !== only) continue;
+		setup(html, sp, so, ep, eo);
+		let r;
+		try {
+			r = act();
+		} catch (err) {
+			r = 'threw ' + err.message;
+		}
+		out.push(name + ': ' + JSON.stringify(r) + ' -> ' + dump());
+	}
+	return out.join('\n');
+}
+</script>

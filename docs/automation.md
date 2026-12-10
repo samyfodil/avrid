@@ -211,7 +211,25 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   but at the start of a line, and after the last word of a wrapped line when a move left it there.
 - `execCommand` does `insertText`, `delete`, `forwardDelete`, `insertParagraph`,
   `insertLineBreak` and `selectAll`, in the host the selection is in or in the focused text
-  field, firing `input` but not `beforeinput`. `queryCommandSupported` answers as Chrome does.
+  field, firing `input` but not `beforeinput`. `queryCommandSupported` and
+  `queryCommandEnabled` answer as Chrome does.
+- Formatting is Chrome's. `bold`, `italic`, `underline`, `strikethrough`, `subscript` and
+  `superscript` wrap the selected text in `<b>`, `<i>`, `<u>`, `<strike>`, `<sub>` and `<sup>`,
+  or with `styleWithCSS` in a `<span>` with a style attribute, merged with the same element
+  beside it; where all of the selected text has the style they take it off, splitting the
+  element at the selection's ends and giving the style to the rest of what it held.
+  `foreColor`, `fontName` and `fontSize` make `<font>` attributes (`fontSize` takes 1 to 7, or
+  a number added to or taken from 3), `backColor` and `hiliteColor` a `background-color`.
+  At a caret a style is what the next text typed takes, until the caret moves. `createLink`,
+  `unlink` and `removeFormat` add and take away links and styles; `insertHTML`, `insertImage`
+  and `insertHorizontalRule` put content at the caret, `insertHTML`'s blocks as lines;
+  `formatBlock`, `insertOrderedList`, `insertUnorderedList`, `indent`, `outdent` and the
+  `justify` commands work on the paragraphs the selection is in, as blocks of one line and
+  lines of the rest; `transpose`, `unselect`, `useCSS` and `defaultParagraphSeparator` do as
+  Chrome does. Each fires Chrome's input event, or none where Chrome fires none, and
+  Control+B, Control+I and Control+U fire `beforeinput` and `input` for bold, italic and
+  underline, but nothing in a `plaintext-only` host. `queryCommandState`, `queryCommandValue`
+  and `queryCommandIndeterm` answer from computed style, or the style set at the caret.
 
 Differences from Chrome:
 
@@ -220,9 +238,11 @@ Differences from Chrome:
   fires. `user-select` is not applied.
 - Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
   or an inline block, and the caret never lands next to one.
-- There is no formatting (`bold`, `createLink`, `insertHTML` and the like), undo or paste.
-  `execCommand` returns false for those commands, and `queryCommandEnabled` says they are not
-  enabled, where Chrome enables them in editable content.
+- There is no undo or paste: `execCommand` returns false for `undo`, `redo`, `cut`, `copy` and
+  `paste`. Control+B, Control+I and Control+U are Linux's and Windows' keys, which macOS's
+  Command+B and the rest are not.
+- Formatting is checked against Chrome on text, inline elements, lines, blocks and lists one
+  level deep; in tables and lists nested deeper it may differ.
 - Blocks are HTML's block elements, whatever their `display`.
 - Content in a frame with no `src` is not edited.
 - Chrome clips the glyphs at a fractional edge of a selection anti-aliased; avrid clips them at

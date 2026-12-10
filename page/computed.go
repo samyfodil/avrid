@@ -55,7 +55,7 @@ func styleOnly(prop string) bool {
 	switch prop {
 	case "display", "position", "float", "clear", "visibility", "color", "background-color", "opacity",
 		"z-index", "font-size", "font-weight", "font-style", "font-stretch", "font-variation-settings", "line-height", "text-align", "direction",
-		"unicode-bidi", "white-space", "vertical-align", "text-transform", "list-style-type",
+		"unicode-bidi", "white-space", "vertical-align", "text-transform", "-webkit-text-decorations-in-effect", "list-style-type",
 		"list-style-position", "overflow-x", "overflow-y", "overflow", "box-sizing", "border-collapse",
 		"caption-side", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "row-gap", "column-gap", "gap",
 		"cursor", "pointer-events", "text-overflow", "-webkit-line-clamp", "-webkit-box-orient":
@@ -217,6 +217,20 @@ func (c *computed) value(prop string) string {
 		return [...]string{"baseline", "sub", "super", "top", "middle", "bottom", "text-top", "text-bottom"}[s.VAlign]
 	case "text-transform":
 		return [...]string{"none", "uppercase", "lowercase", "capitalize", "math-auto"}[s.TextTransform]
+	case "-webkit-text-decorations-in-effect":
+		var v []string
+		for _, d := range [...]struct {
+			bit  uint8
+			name string
+		}{{style.DecoUnderline, "underline"}, {style.DecoOverline, "overline"}, {style.DecoStrike, "line-through"}} {
+			if s.Deco&d.bit != 0 {
+				v = append(v, d.name)
+			}
+		}
+		if len(v) == 0 {
+			return "none"
+		}
+		return strings.Join(v, " ")
 	case "list-style-type":
 		return [...]string{"none", "disc", "circle", "square", "decimal", "lower-alpha", "upper-alpha",
 			"lower-roman", "upper-roman", "disclosure-closed", "disclosure-open"}[s.List]

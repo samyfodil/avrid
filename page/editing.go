@@ -78,6 +78,11 @@ func (p *Page) editKey(t, h Node, key, code string, repeat bool, m Mods) {
 	case (key == "a" || key == "A") && (m.Ctrl || m.Meta):
 		p.onEdit(h, "selectAll", "")
 		return
+	case formatKeys[key] != "" && m == Mods{Ctrl: true}:
+		if h.plainOnly() {
+			return
+		}
+		typ = formatKeys[key]
 	case utf8.RuneCountInString(key) == 1 && !m.Ctrl && !m.Meta:
 		typ, text = "insertText", key
 	case key == "Enter":
@@ -99,6 +104,10 @@ func (p *Page) editKey(t, h Node, key, code string, repeat bool, m Mods) {
 		h.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ, InputData: text})
 	}
 }
+
+// formatKeys are the input types of the keys that style text with Ctrl,
+// as Chrome binds them on Linux and Windows.
+var formatKeys = map[string]string{"b": "formatBold", "i": "formatItalic", "u": "formatUnderline"}
 
 // beforeEdit fires beforeinput at editing host h for an edit of type typ
 // inserting data, reporting whether it was not canceled.

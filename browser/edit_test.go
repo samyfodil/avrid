@@ -283,9 +283,7 @@ window.dump = () => { const s = getSelection(); const path = n => n === e ? 'e' 
 // TestEditCommandsChrome checks execCommand and the queries of commands
 // against Chrome 143's answers (zz_loc/edit/cmds.mjs): which commands it
 // takes, which are enabled with no selection, in editable content and in
-// a text field, and what they do to a text field. Chrome enables the
-// commands of formatting in editable content, which avrid does not do, so
-// it does not enable them.
+// a text field, and what they do to a text field.
 func TestEditCommandsChrome(t *testing.T) {
 	p, done := editPage(t, `<!doctype html><div id=e contenteditable>abc</div><input id=i value=xy>`)
 	defer done()
@@ -307,10 +305,9 @@ func TestEditCommandsChrome(t *testing.T) {
 		"exec newline": `insertText "x"|insertText null|insertText "y"|true|abcx<div>y</div>`,
 		"exec noarg":   "Failed to execute 'execCommand' on 'Document': 1 argument required, but only 0 present.",
 		"state":        "false|false|false|",
-		// Chrome's, but for the commands avrid does not do.
-		"enabled none": `["selectAll"]`,
-		"editable":     `["delete","forwardDelete","insertLineBreak","insertParagraph","insertText","selectAll","INSERTTEXT"]`,
-		"field":        `["delete","forwardDelete","insertLineBreak","insertParagraph","insertText","selectAll","INSERTTEXT"]`,
+		"enabled none": `["defaultParagraphSeparator","print","selectAll","styleWithCSS","useCSS","findString"]`,
+		"editable":     `["backColor","bold","createLink","defaultParagraphSeparator","delete","fontName","fontSize","foreColor","formatBlock","forwardDelete","hiliteColor","indent","insertHorizontalRule","insertHTML","insertImage","insertLineBreak","insertOrderedList","insertParagraph","insertText","insertUnorderedList","italic","justifyCenter","justifyFull","justifyLeft","justifyNone","justifyRight","outdent","print","selectAll","strikethrough","styleWithCSS","subscript","superscript","transpose","underline","unselect","useCSS","findString","INSERTTEXT"]`,
+		"field":        `["defaultParagraphSeparator","delete","forwardDelete","insertHTML","insertLineBreak","insertParagraph","insertText","print","selectAll","styleWithCSS","transpose","unselect","useCSS","findString","INSERTTEXT"]`,
 	}
 	for k, w := range want {
 		if got[k] != w {

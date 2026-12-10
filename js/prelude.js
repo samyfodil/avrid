@@ -2134,9 +2134,7 @@ const hasProperty = (t, k) => typeof k !== 'string' || k in t ? Reflect.has(t, k
 // setDeclarations writes back.
 const declarations = el => parseStyle(el.getAttribute('style') || '');
 function setDeclarations(el, m) {
-	const s = [...m].map(([k, v]) => k + ': ' + v.value + (v.important ? ' !important' : '') + ';').join(' ');
-	if (s) el.setAttribute('style', s);
-	else el.removeAttribute('style');
+	el.setAttribute('style', [...m].map(([k, v]) => k + ': ' + v.value + (v.important ? ' !important' : '') + ';').join(' '));
 }
 
 // A CSSStyleDeclaration works on the declarations io gives, as text()
@@ -2165,8 +2163,9 @@ class CSSStyleDeclaration {
 		priority = priority == null ? '' : String(priority);
 		if (priority !== '' && priority.toLowerCase() !== 'important') return;
 		const m = this.#io.map();
-		if (v == null || v === '') m.delete(p);
-		else {
+		if (v == null || v === '') {
+			if (!m.delete(p)) return;
+		} else {
 			v = String(v).trim();
 			if (this.#io.valid && !this.#io.valid(p, v)) return;
 			m.set(p, { value: v, important: priority && 'important' });
@@ -4875,15 +4874,16 @@ class Document extends Node {
 	}
 	queryCommandState(command) {
 		needs("'queryCommandState' on 'Document'", 1, arguments.length, true);
-		return false;
+		return this === document && queryCommandState(command);
 	}
 	queryCommandIndeterm(command) {
 		needs("'queryCommandIndeterm' on 'Document'", 1, arguments.length, true);
-		return false;
+		const st = styleCommands[String(command).toLowerCase()];
+		return this === document && !!st && !textStyles[st].value && stateOf(st) === 'mixed';
 	}
 	queryCommandValue(command) {
 		needs("'queryCommandValue' on 'Document'", 1, arguments.length, true);
-		return stateCommands.has(String(command).toLowerCase()) ? 'false' : '';
+		return this === document ? queryCommandValue(command) : '';
 	}
 }
 def(Document.prototype, parentNode);
@@ -6442,8 +6442,26 @@ function deleteSelected(host) {
 		if (eb !== host && eb.isConnected && !shows(eb)) eb.remove();
 	}
 	tidy(blockOf(caret()[0], host));
+	const [cn, co] = caret();
+	if (cn.nodeType === 1) setCaret(...inText(cn, co));
 	rebalanceCaret();
 	return true;
+}
+
+// inText is boundary point (n, o) in the text next to it in the same line,
+// the text before it if any, as Chrome's canonical positions are, or (n,
+// o).
+function inText(n, o) {
+	const walk = (n, o, up) => {
+		for (;;) {
+			const c = n.childNodes[up ? o - 1 : o];
+			if (!c) return null;
+			if (c.nodeType === 3) return c.data.length ? [c, up ? c.data.length : 0] : null;
+			if (c.nodeType !== 1 || isAtom(c) || isBlock(c)) return null;
+			n = c, o = up ? c.childNodes.length : 0;
+		}
+	};
+	return walk(n, o, true) ?? walk(n, o, false) ?? [n, o];
 }
 
 const collapsed = () => selection.range.collapsed;
@@ -6451,6 +6469,7 @@ const collapsed = () => selection.range.collapsed;
 // insertText puts text in place of the selection in host.
 function insertText(host, text) {
 	if (!collapsed()) deleteSelected(host);
+	const ty = typingAt();
 	let [n, o] = caret();
 	if (n.nodeType === 1) {
 		const before = n.childNodes[o - 1], at = n.childNodes[o];
@@ -6476,6 +6495,7 @@ function insertText(host, text) {
 		rebalance(n, o);
 		setCaret(n, o + text.length);
 	}
+	if (ty) styleTyped(host, ty, n, o, o + text.length);
 	return true;
 }
 
@@ -6521,7 +6541,7 @@ function insertParagraph(host) {
 	const start = line.first ? [b, indexOf(line.first)] : [b, n === b ? o : indexOf(topIn(n, b))];
 	const end = line.last ? [b, indexOf(line.last) + 1] : start;
 	if (!showsBetween(start[0], start[1], n, o) && showsBetween(n, o, end[0], end[1])) {
-		const nb = b === host ? document.createElement('div') : b.cloneNode(false);
+		const nb = b === host ? document.createElement(paragraphTag) : b.cloneNode(false);
 		nb.append(placeholder());
 		if (b !== host) b.before(nb);
 		else b.insertBefore(nb, line.first ?? b.childNodes[start[1]] ?? null);
@@ -6542,7 +6562,7 @@ function insertParagraph(host) {
 	r.setEnd(end[0], end[1]);
 	const top = n === b ? null : topIn(n, b);
 	const frag = r.extractContents();
-	const nd = document.createElement('div');
+	const nd = document.createElement(paragraphTag);
 	nd.append(frag);
 	if (top?.isConnected) top.after(nd);
 	else b.insertBefore(nd, b.childNodes[o] ?? null);
@@ -7022,9 +7042,1042 @@ function edit(host, typ, data) {
 	case 'insertLineBreak': return insertLineBreak(host);
 	case 'deleteContentBackward': return deleteBackward(host);
 	case 'deleteContentForward': return deleteForward(host);
+	case 'formatBold': return !plainEdit && formatText(host, 'bold');
+	case 'formatItalic': return !plainEdit && formatText(host, 'italic');
+	case 'formatUnderline': return !plainEdit && formatText(host, 'underline');
 	}
 	return false;
 }
+
+// Formatting is what the commands of execCommand that style text and
+// shape blocks do to editable content, as Chrome does it. A style of text
+// wraps the selected text in an element, or with styleWithCSS in a span
+// with a style attribute, merged with the same element next to it, and
+// comes off where all of the selected text has it: the element the text
+// at an end of the selection is in is split there, those above give the
+// style to what else they hold instead, and those in the selection lose
+// it. At a caret, a style is what the text typed next takes. The
+// commands of blocks work on the paragraphs the selection is in: blocks
+// of one line, and lines of blocks of more.
+
+let styleWithCSS = false;
+// paragraphTag is the element insertParagraph makes for the line it
+// splits off in a host, which defaultParagraphSeparator sets.
+let paragraphTag = 'div';
+// typing is the style the text typed at the caret takes, set where the
+// caret was: by command, true or false for one turned on or off, or a
+// value.
+let typing = null;
+
+const styleAt = n => g.getComputedStyle(n.nodeType === 1 ? n : n.parentNode);
+const decorations = n => styleAt(n).getPropertyValue('-webkit-text-decorations-in-effect');
+
+// alignOf is the vertical-align text at node n shows in: that of the
+// nearest element up to its block that has one.
+function alignOf(n) {
+	for (let e = n.nodeType === 1 ? n : n.parentNode; e?.nodeType === 1 && !isBlock(e); e = e.parentNode) {
+		const v = g.getComputedStyle(e).verticalAlign;
+		if (v !== 'baseline') return v;
+	}
+	return 'baseline';
+}
+
+// backgroundOf is the background color node n shows on: that of the
+// nearest element that has one.
+function backgroundOf(n) {
+	for (let e = n.nodeType === 1 ? n : n.parentNode; e?.nodeType === 1; e = e.parentNode) {
+		const v = g.getComputedStyle(e).backgroundColor, c = h.cssColor(v);
+		if (c !== -1 && c >>> 24) return v;
+	}
+	return 'rgba(0, 0, 0, 0)';
+}
+
+// legacySize is the font size, 1 to 7, whose px is nearest px.
+const legacyPx = [9, 10, 13, 16, 18, 24, 32, 48];
+function legacySize(px) {
+	px = Math.trunc(px);
+	for (let i = 1; i < 7; i++) if (px * 2 < legacyPx[i] + legacyPx[i + 1]) return i;
+	return 7;
+}
+const sizeKeywords = ['x-small', 'small', 'medium', 'large', 'x-large', 'xx-large', 'xxx-large'];
+
+// sizeValue is the font size, 1 to 7, fontSize takes v for, or 0 if it
+// takes none: a number, or one added to or taken from 3.
+function sizeValue(v) {
+	const m = /^[ \t\n\f\r]*([+-]?)([0-9]+)/.exec(v);
+	if (!m) return 0;
+	const n = m[1] === '+' ? 3 + +m[2] : m[1] === '-' ? 3 - +m[2] : +m[2];
+	return Math.min(7, Math.max(1, n));
+}
+
+// fontColor is CSS color v as the color of a <font> foreColor makes.
+function fontColor(v) {
+	const c = h.cssColor(String(v));
+	const rgb = [c & 255, c >>> 8 & 255, c >>> 16 & 255], a = c >>> 24;
+	if (a === 255) return '#' + rgb.map(x => x.toString(16).padStart(2, '0')).join('');
+	return 'rgba(' + rgb.join(', ') + ', ' + Math.round(a / 255 * 1000) / 1000 + ')';
+}
+const sameColor = (a, b) => h.cssColor(String(a)) === h.cssColor(String(b));
+const familyKey = s => String(s).toLowerCase().replace(/["']/g, '').replace(/\s*,\s*/g, ',').trim();
+
+// textStyles are the styles of the commands of execCommand that style
+// text: tags, the elements that give one, and prop, the property of a
+// style attribute that does, or word, the keyword of it that does; tag,
+// the element made to give it, or attr, the attribute of the <font> made
+// to; css(v), the value of prop for value v; has(n), whether node n has
+// it, or for a style of a value, value(n), its value at n, and same(a,
+// b), whether two values are the same; other, the style it takes the
+// place of; and input, the input type of the input event it fires.
+const textStyles = {
+	bold: { tags: ['b', 'strong'], prop: 'font-weight', tag: 'b', css: v => v ? 'bold' : 'normal', has: n => +styleAt(n).fontWeight >= 600, input: 'formatBold' },
+	italic: { tags: ['i', 'em'], prop: 'font-style', tag: 'i', css: v => v ? 'italic' : 'normal', has: n => /italic|oblique/.test(styleAt(n).fontStyle), input: 'formatItalic' },
+	underline: { tags: ['u'], prop: 'text-decoration-line', word: 'underline', tag: 'u', has: n => decorations(n).includes('underline'), input: 'formatUnderline' },
+	strikethrough: { tags: ['s', 'strike'], prop: 'text-decoration-line', word: 'line-through', tag: 'strike', has: n => decorations(n).includes('line-through'), input: 'formatStrikeThrough' },
+	subscript: { tags: ['sub'], prop: 'vertical-align', word: 'sub', tag: 'sub', has: n => alignOf(n) === 'sub', other: 'superscript', input: 'formatSubscript' },
+	superscript: { tags: ['sup'], prop: 'vertical-align', word: 'super', tag: 'sup', has: n => alignOf(n) === 'super', other: 'subscript', input: 'formatSuperscript' },
+	foreColor: { prop: 'color', attr: 'color', value: n => styleAt(n).color, same: sameColor },
+	backColor: { prop: 'background-color', value: backgroundOf, same: sameColor },
+	fontName: { prop: 'font-family', attr: 'face', value: n => styleAt(n).fontFamily, same: (a, b) => familyKey(a) === familyKey(b) },
+	fontSize: { prop: 'font-size', attr: 'size', css: v => sizeKeywords[v - 1], value: n => legacySize(parseFloat(styleAt(n).fontSize)), same: (a, b) => +a === +b },
+};
+// typingOrder is the order Chrome nests the elements of a typing style
+// in, outermost first.
+const typingOrder = ['foreColor', 'fontName', 'fontSize', 'backColor', 'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript'];
+// removeFormatTags are the elements removeFormat takes away.
+const removeFormatTags = new Set('acronym b bdo big cite code dfn em font i ins kbd nobr q s samp small strike strong sub sup tt u var'.split(' '));
+const cssOf = (c, v) => textStyles[c].css ? textStyles[c].css(v) : textStyles[c].word ?? String(v);
+const decorating = st => st.prop === 'text-decoration-line';
+
+// propOf is the value of the property of element el's style attribute
+// that gives the style of command c, or ''.
+function propOf(el, c) {
+	const st = textStyles[c];
+	if (!el.hasAttribute('style')) return '';
+	const v = el.style.getPropertyValue(st.prop);
+	if (!st.word) return v;
+	const words = (v + ' ' + (decorating(st) ? el.style.getPropertyValue('text-decoration') : '')).split(/\s+/);
+	return words.includes(st.word) ? st.word : '';
+}
+
+// dropProp takes the style of command c out of element el's style
+// attribute.
+function dropProp(el, c) {
+	const st = textStyles[c], s = el.style;
+	if (!decorating(st)) {
+		s.removeProperty(st.prop);
+		return;
+	}
+	for (const p of ['text-decoration-line', 'text-decoration']) {
+		const v = s.getPropertyValue(p);
+		if (!v) continue;
+		const rest = v.split(/\s+/).filter(w => w && w !== st.word);
+		if (rest.length && rest.join(' ') !== 'none') s.setProperty(p, rest.join(' '));
+		else s.removeProperty(p);
+	}
+}
+
+// addProp gives element el the style of command c, of value v, in its
+// style attribute.
+function addProp(el, c, v) {
+	const st = textStyles[c];
+	if (decorating(st)) {
+		const words = el.style.getPropertyValue(st.prop).split(/\s+/).filter(w => w && w !== 'none');
+		if (!words.includes(st.word)) words.push(st.word);
+		el.style.setProperty(st.prop, words.join(' '));
+	} else el.style.setProperty(st.prop, cssOf(c, v));
+}
+
+// gives reports whether element el gives the style of command c: a link,
+// for 'link', and the styles removeFormat takes away, for 'removeFormat'.
+function gives(el, c) {
+	if (el?.nodeType !== 1) return false;
+	if (c === 'link') return el.localName === 'a' && el.hasAttribute('href');
+	if (c === 'removeFormat') return removeFormatTags.has(el.localName) || Object.keys(textStyles).some(k => propOf(el, k));
+	const st = textStyles[c];
+	return !!st.tags?.includes(el.localName) || !!st.attr && el.localName === 'font' && el.hasAttribute(st.attr) || !!propOf(el, c);
+}
+
+// unwrap puts what element el holds in its place.
+const unwrap = el => el.replaceWith(...el.childNodes);
+// bare reports whether element el has no attribute but an empty style.
+const bare = el => [...el.attributes].every(a => a.name === 'style' && !a.value.trim());
+
+// unwrapStyled puts what element el, which gives a style by its tag,
+// holds in its place, or with attributes of its own makes it a span.
+function unwrapStyled(el) {
+	if (bare(el)) return unwrap(el);
+	const s = document.createElement('span');
+	for (const a of el.attributes) s.setAttribute(a.name, a.value);
+	s.append(...el.childNodes);
+	el.replaceWith(s);
+}
+
+// take takes the style of command c off element el, which gives it, and
+// is the value it gave, unwrapping el where its tag gave it, or a span or
+// <font> it leaves with no attribute.
+function take(el, c) {
+	if (c === 'link') {
+		unwrap(el);
+		return true;
+	}
+	let v = true;
+	if (c === 'removeFormat') {
+		if (removeFormatTags.has(el.localName)) {
+			unwrap(el);
+			return v;
+		}
+		for (const k in textStyles) if (propOf(el, k)) dropProp(el, k);
+	} else {
+		const st = textStyles[c];
+		if (st.tags?.includes(el.localName)) {
+			unwrapStyled(el);
+			return v;
+		}
+		if (st.attr && el.localName === 'font' && el.hasAttribute(st.attr)) {
+			v = el.getAttribute(st.attr);
+			if (c === 'fontSize') v = sizeValue(v) || 3;
+			el.removeAttribute(st.attr);
+		}
+		const p = propOf(el, c);
+		if (p) {
+			v = c === 'fontSize' ? sizeKeywords.indexOf(p) + 1 || legacySize(parseFloat(p) || 16) : p;
+			dropProp(el, c);
+		}
+	}
+	if ((el.localName === 'span' || el.localName === 'font') && bare(el)) unwrap(el);
+	return v;
+}
+
+// wrapper is a new element that gives the style of command c with value
+// v: a span with a style attribute with styleWithCSS, for a style turned
+// off, or where no element gives it.
+function wrapper(c, v) {
+	const st = textStyles[c];
+	if (!styleWithCSS && v !== false) {
+		if (st.tag) return document.createElement(st.tag);
+		if (st.attr) {
+			const f = document.createElement('font');
+			f.setAttribute(st.attr, c === 'foreColor' ? fontColor(v) : String(v));
+			return f;
+		}
+	}
+	const s = document.createElement('span');
+	s.setAttribute('style', st.prop + ': ' + cssOf(c, v) + ';');
+	return s;
+}
+
+// identical reports whether a and b are editable elements of the same
+// name and attributes, which an edit merges when they meet.
+function identical(a, b) {
+	if (a?.nodeType !== 1 || b?.nodeType !== 1 || a.localName !== b.localName || a.attributes.length !== b.attributes.length) return false;
+	for (const at of a.attributes) if (b.getAttribute(at.name) !== at.value) return false;
+	return isEditable(a) && isEditable(b);
+}
+
+// surround puts sibling nodes first to last in element el, which it then
+// merges with an identical element on either side, and is where they
+// are.
+function surround(first, last, el) {
+	first.before(el);
+	for (let c = first; c;) {
+		const next = c === last ? null : c.nextSibling;
+		el.append(c);
+		c = next;
+	}
+	const nx = el.nextSibling;
+	if (identical(el, nx)) {
+		nx.prepend(...el.childNodes);
+		el.remove();
+		el = nx;
+	}
+	const pv = el.previousSibling;
+	if (identical(pv, el)) {
+		el.prepend(...pv.childNodes);
+		pv.remove();
+	}
+	return el;
+}
+
+// nextNode is the node after n in tree order in root, past what it holds
+// with skip.
+function nextNode(n, root, skip) {
+	if (!skip && n.firstChild) return n.firstChild;
+	for (; n && n !== root; n = n.parentNode) if (n.nextSibling) return n.nextSibling;
+	return null;
+}
+const isCharData = n => n.nodeType === 3 || n.nodeType === 4 || n.nodeType === 7 || n.nodeType === 8;
+// firstNode is the first node at or after boundary point (n, o), and
+// pastNode the first after the range that ends at it.
+const firstNode = (n, o, root) => isCharData(n) ? (o < nodeLength(n) ? n : nextNode(n, root, true)) : n.childNodes[o] ?? nextNode(n, root, true);
+const pastNode = (n, o, root) => isCharData(n) ? (o > 0 ? nextNode(n, root, true) : n) : n.childNodes[o] ?? nextNode(n, root, true);
+
+// leavesBetween are the text nodes with text and the atoms from (sn, so)
+// to (en, eo) in root.
+function leavesBetween(sn, so, en, eo, root) {
+	const out = [], past = pastNode(en, eo, root);
+	for (let n = firstNode(sn, so, root); n && n !== past; n = nextNode(n, root)) {
+		if (n.nodeType === 3 ? n.data.length > 0 : n.nodeType === 1 && isAtom(n)) out.push(n);
+	}
+	return out;
+}
+
+// leavesUnder are the text nodes with text and the atoms in n or n.
+function leavesUnder(n) {
+	if (n.nodeType === 3) return n.data.length ? [n] : [];
+	if (n.nodeType !== 1) return [];
+	if (isAtom(n)) return [n];
+	const out = [];
+	for (let c = n.firstChild; c; c = c.nextSibling) out.push(...leavesUnder(c));
+	return out;
+}
+
+// splitEnds splits the text at the ends of the range from (sn, so) to
+// (en, eo) where they fall in it, and is the range's ends then.
+function splitEnds(sn, so, en, eo) {
+	if (en.nodeType === 3 && eo > 0 && eo < en.data.length) en.splitText(eo);
+	if (sn.nodeType === 3 && so > 0 && so < sn.data.length) {
+		const t = sn.splitText(so);
+		if (en === sn) en = t, eo -= so;
+		sn = t, so = 0;
+	}
+	return [sn, so, en, eo];
+}
+
+// splitParent splits the element text t is in before t, at the start of
+// a range, or after it, at its end, if it gives the style of command k
+// and holds more.
+function splitParent(t, k, host, atStart) {
+	const p = t.parentNode;
+	if (p === host || isBlock(p) || !gives(p, k) || (atStart ? !t.previousSibling : !t.nextSibling)) return;
+	const q = p.cloneNode(false);
+	p.before(q);
+	if (atStart) while (p.firstChild !== t) q.append(p.firstChild);
+	else for (let c = p.firstChild; ; c = p.firstChild) {
+		q.append(c);
+		if (c === t) break;
+	}
+}
+
+// pushDown takes the style of command k off the elements in host above
+// node n that give it, from the highest of them down, giving it instead
+// to what else they hold: text by wrapping it, an element with what it
+// holds by its style attribute. A link and what removeFormat takes away
+// are given as copies of the element instead.
+function pushDown(n, k, host) {
+	let top = null;
+	for (let a = n.parentNode; a && a !== host; a = a.parentNode) if (gives(a, k)) top = a;
+	for (let cur = top; cur && cur !== n;) {
+		const kids = [...cur.childNodes];
+		let copy = null, v = null;
+		if (gives(cur, k)) {
+			if (k === 'link' || k === 'removeFormat') {
+				copy = cur.cloneNode(false);
+				copy.removeAttribute('id');
+				if (k === 'link') copy.removeAttribute('style');
+			}
+			v = take(cur, k);
+		}
+		let next = null;
+		for (const c of kids) {
+			if (!c.parentNode) continue;
+			const path = c === n || c.contains(n);
+			if (copy) {
+				if (!path) surround(c, c, copy.cloneNode(false));
+			} else if (v !== null && c !== n) give(c, k, v);
+			if (path) next = c;
+		}
+		cur = next;
+	}
+}
+
+// give gives node n the style of command k, of value v, that an element
+// above it pushed down.
+function give(n, k, v) {
+	if (n.nodeType === 3) {
+		if (/[^ \t\n\r\f]/.test(n.data) || keepsSpaces(n.parentNode)) surround(n, n, wrapper(k, v));
+	} else if (n.nodeType === 1) {
+		if (n.firstChild || isBlock(n)) addProp(n, k, v);
+		else surround(n, n, wrapper(k, v));
+	}
+}
+
+// wholeIn are the elements wholly between (sn, so) and (en, eo) in root,
+// in tree order.
+function wholeIn(sn, so, en, eo, root) {
+	const out = [], past = pastNode(en, eo, root);
+	for (let n = firstNode(sn, so, root); n && n !== past; n = nextNode(n, root)) {
+		if (n.nodeType === 1 && comparePoints(sn, so, n.parentNode, indexOf(n)) <= 0 && comparePoints(n.parentNode, indexOf(n) + 1, en, eo) <= 0) out.push(n);
+	}
+	return out;
+}
+
+// wraps reports whether the run of siblings a to b needs wrapping to have
+// the style of command c with value v: whether text or an atom in it
+// lacks it.
+function wraps(a, b, c, v) {
+	const st = textStyles[c];
+	for (let n = a; ; n = n.nextSibling) {
+		for (const l of leavesUnder(n)) if (st.value ? !st.same(st.value(l), v) : st.has(l) !== v) return true;
+		if (n === b) return false;
+	}
+}
+
+// styleRuns wraps the runs of siblings from node from to node past in
+// host that need it in an element that gives the style of command c with
+// value v, or for 'link' in a link to v.
+function styleRuns(host, c, v, from, past) {
+	const runs = [];
+	for (let n = from; n && n !== past;) {
+		if (n.nodeType !== 1 && n.nodeType !== 3) {
+			n = nextNode(n, host, true);
+			continue;
+		}
+		if (n.nodeType === 1 && (isBlock(n) || past && n.contains(past)) || !rendered(n)) {
+			n = nextNode(n, host);
+			continue;
+		}
+		let last = n;
+		for (let s = n.nextSibling; s && s !== past && !(past && s.contains(past)) && !isBlock(s); s = s.nextSibling) last = s;
+		if (c === 'link' || wraps(n, last, c, v)) runs.push([n, last]);
+		n = nextNode(last, host, true);
+	}
+	for (const [a, b] of runs) {
+		let el;
+		if (c === 'link') {
+			el = document.createElement('a');
+			el.setAttribute('href', v);
+		} else el = wrapper(c, v);
+		surround(a, b, el);
+	}
+}
+
+// mergeEnds merges the element text or atom first starts and the one
+// last ends with an identical one next to it.
+function mergeEnds(first, last, host) {
+	let el = first;
+	if (el.nodeType === 3 || isAtom(el)) el = el.previousSibling ? null : el.parentNode;
+	if (el && el !== host && identical(el.previousSibling, el)) el.prepend(...el.previousSibling.childNodes), el.previousSibling.remove();
+	el = last;
+	if (el.nodeType === 3 || isAtom(el)) el = el.nextSibling ? null : el.parentNode;
+	if (el && el !== host && identical(el, el.nextSibling)) el.nextSibling.prepend(...el.childNodes), el.remove();
+}
+
+// restyle gives the text from (sn, so) to (en, eo) in host the style of
+// command c with value v, or with remove takes it away, and is the first
+// and last text or atom it styled. c may be 'link', for a link to v, or
+// 'removeFormat'.
+function restyle(host, c, v, remove, sn, so, en, eo) {
+	const st = textStyles[c], osn = sn;
+	const inText = [sn.nodeType === 3, en.nodeType === 3];
+	[sn, so, en, eo] = splitEnds(sn, so, en, eo);
+	const leaves = leavesBetween(sn, so, en, eo, host);
+	if (!leaves.length) return null;
+	const first = leaves[0], last = leaves.at(-1);
+	const whole = wholeIn(sn, so, en, eo, host);
+	const off = remove ? [c] : st?.other ? [st.other] : st?.value || c === 'link' ? [c] : [];
+	for (const k of off) {
+		if (inText[0]) splitParent(first, k, host, true);
+		if (inText[1]) splitParent(last, k, host, false);
+		pushDown(first, k, host);
+		pushDown(last, k, host);
+	}
+	if (first !== last) for (let n = nextNode(first, host); n && n !== last; n = nextNode(n, host)) if (n.nodeType === 1 && !n.contains(last)) whole.push(n);
+	const takeOff = remove ? [c] : st?.other ? [c, st.other] : [c];
+	for (const el of new Set(whole)) for (const k of takeOff) if (el.isConnected && gives(el, k)) take(el, k);
+	let from = first;
+	if (!inText[0]) while (from.parentNode !== host && !from.previousSibling && !isBlock(from.parentNode) && osn !== from.parentNode && osn.contains(from.parentNode)) from = from.parentNode;
+	const past = nextNode(last, host, true);
+	if (!remove) styleRuns(host, c, v, from, past);
+	else if (st?.css && leaves.some(l => l.nodeType === 3 && st.has(l))) styleRuns(host, c, false, from, past);
+	mergeEnds(first, last, host);
+	return [first, last];
+}
+
+// selectBetween selects from the start of node first to the end of node
+// last.
+function selectBetween(first, last, forward = true) {
+	const r = new Range();
+	if (first.nodeType === 3) r.setStart(first, 0);
+	else r.setStart(first.parentNode, indexOf(first));
+	if (last.nodeType === 3) r.setEnd(last, last.data.length);
+	else r.setEnd(last.parentNode, indexOf(last) + 1);
+	selection.range = r, selection.forward = forward;
+}
+
+// typingAt is the typing style, if the caret is still where it was set.
+function typingAt() {
+	const r = selection.range;
+	if (typing && r?.collapsed && r.startContainer === typing.n && r.startOffset === typing.o) return typing;
+	typing = null;
+	return null;
+}
+
+// setTyping has the text typed at the caret take the style of command c
+// with value v.
+function setTyping(c, v) {
+	const [n, o] = caret();
+	const t = typingAt() ?? (typing = { n, o, styles: new Map() });
+	const other = textStyles[c].other;
+	if (other) t.styles.delete(other);
+	t.styles.set(c, v);
+}
+
+// styleTyped gives text node t, where text was typed from a to b, typing
+// style ty, as Chrome does but for the styles it has there already, bold
+// turned off being never one, in one <font> for those of a <font>.
+function styleTyped(host, ty, t, a, b) {
+	const keep = typingOrder.filter(c => {
+		if (!ty.styles.has(c)) return false;
+		const v = ty.styles.get(c), st = textStyles[c];
+		if (st.value) return !st.same(st.value(t), v);
+		return v ? !st.has(t) : c === 'bold' || st.has(t);
+	});
+	if (!keep.length) {
+		typing = { n: t, o: b, styles: ty.styles };
+		return;
+	}
+	const [x] = splitEnds(t, a, t, b);
+	for (const c of keep) {
+		const v = ty.styles.get(c);
+		restyle(host, c, v, v === false, x, 0, x, x.data.length);
+	}
+	let f = x.parentNode;
+	while (f !== host && f.localName !== 'font') f = f.parentNode;
+	while (f.localName === 'font' && f.parentNode.localName === 'font' && f.parentNode.childNodes.length === 1) {
+		const outer = f.parentNode;
+		for (const at of f.attributes) outer.setAttribute(at.name, at.value);
+		unwrap(f);
+		f = outer;
+	}
+	setCaret(x, x.data.length);
+	typing = { n: x, o: x.data.length, styles: ty.styles };
+}
+
+// stateOf is whether the selected text has the style of command c: true,
+// false or 'mixed'.
+function stateOf(c) {
+	const r = selection.range, st = textStyles[c];
+	if (!r) return false;
+	if (r.collapsed) {
+		const t = typingAt();
+		if (t?.styles.has(c)) return t.styles.get(c);
+		if (st.other && t?.styles.get(st.other)) return false;
+		return st.has(r.startContainer);
+	}
+	const host = editingHost(r.startContainer) ?? document.documentElement;
+	const ls = leavesBetween(r.startContainer, r.startOffset, r.endContainer, r.endOffset, host).filter(l => l.nodeType !== 3 || rendered(l));
+	if (!ls.length) return st.has(r.startContainer);
+	const n = ls.filter(st.has).length;
+	return n === ls.length ? true : n ? 'mixed' : false;
+}
+
+// valueOf is the value of the style of command c where the selection
+// starts.
+function valueOf(c) {
+	const r = selection.range, st = textStyles[c];
+	if (!r) return '';
+	const t = r.collapsed ? typingAt() : null;
+	if (t?.styles.has(c)) return String(t.styles.get(c));
+	let n = r.startContainer;
+	if (!r.collapsed) {
+		const host = editingHost(n) ?? document.documentElement;
+		n = leavesBetween(n, r.startOffset, r.endContainer, r.endOffset, host)[0] ?? n;
+	}
+	return String(st.value(n));
+}
+
+// formatText runs command c, which styles text, with value v, in host,
+// reporting whether it styled text, which a caret does not: it sets the
+// style typed there.
+function formatText(host, c, v) {
+	const st = textStyles[c];
+	if (st.value) {
+		if (c === 'fontSize') v = sizeValue(v);
+		else v = String(v);
+	} else v = stateOf(c) !== true;
+	if (collapsed()) {
+		setTyping(c, v);
+		return false;
+	}
+	const r = selection.range, fwd = selection.forward;
+	const got = restyle(host, c, v, v === false, r.startContainer, r.startOffset, r.endContainer, r.endOffset);
+	if (got) selectBetween(got[0], got[1], fwd);
+	return true;
+}
+
+// createLink links the selected text in host to url, or at a caret puts
+// a link to it with it as its text, reporting whether it did.
+function createLink(host, url) {
+	if (!url) return false;
+	if (collapsed()) {
+		const [n, o] = caret();
+		const a = document.createElement('a');
+		a.setAttribute('href', url);
+		a.append(url);
+		insertAt(a, n, o);
+		selectBetween(a.firstChild, a.firstChild);
+		return true;
+	}
+	const r = selection.range, fwd = selection.forward;
+	const got = restyle(host, 'link', url, false, r.startContainer, r.startOffset, r.endContainer, r.endOffset);
+	if (got) selectBetween(got[0], got[1], fwd);
+	return true;
+}
+
+// unformat takes the links away from the selected text in host, for
+// 'link', or the styles removeFormat does, reporting whether it did,
+// which needs a range selected.
+function unformat(host, c) {
+	if (collapsed()) return false;
+	const r = selection.range, fwd = selection.forward;
+	const got = restyle(host, c, null, true, r.startContainer, r.startOffset, r.endContainer, r.endOffset);
+	if (got) selectBetween(got[0], got[1], fwd);
+	return true;
+}
+
+// endOf is the place right after the content of node n.
+function endOf(n) {
+	if (n.nodeType === 3) return [n, n.data.length];
+	if (n.nodeType !== 1 || isAtom(n) || !n.firstChild) return [n.parentNode, indexOf(n) + 1];
+	return lastPos(n);
+}
+
+// insertHTML puts the content of markup html in place of the selection in
+// host, its scripts not run, with the caret after the last of it that
+// shows: text alone into the text there, and blocks as lines, the first
+// and last joining the text they land next to.
+function insertHTML(host, html) {
+	if (!collapsed()) deleteSelected(host);
+	const t = document.createElement('template');
+	t.innerHTML = html;
+	const nodes = [...t.content.childNodes];
+	if (!nodes.length) return true;
+	const [n, o] = caret();
+	if (nodes.length === 1 && nodes[0].nodeType === 3) {
+		const s = nodes[0].data;
+		if (n.nodeType === 3) {
+			n.insertData(o, s);
+			setCaret(n, o + s.length);
+		} else {
+			insertAt(nodes[0], n, o);
+			setCaret(nodes[0], s.length);
+		}
+		return true;
+	}
+	if (!nodes.some(isBlock)) {
+		insertAt(t.content, n, o);
+		const last = nodes.findLast(x => x.isConnected && rendered(x));
+		if (last) setCaret(...endOf(last));
+		return true;
+	}
+	const lines = [];
+	let run = null;
+	for (const x of nodes) {
+		if (isBlock(x)) lines.push([...x.childNodes]), run = null;
+		else if (run) run.push(x);
+		else lines.push(run = [x]);
+	}
+	const f = document.createDocumentFragment();
+	lines.forEach((l, i) => {
+		if (i) f.append(document.createElement('br'));
+		f.append(...l);
+	});
+	const head = f.firstChild, tail = f.lastChild;
+	if (!head) return true;
+	insertAt(f, n, o);
+	let [cn, co] = endOf(tail);
+	const join = (a, b) => {
+		if (a?.nodeType !== 3 || b?.nodeType !== 3) return;
+		if (cn === b) cn = a, co += a.data.length;
+		a.appendData(b.data);
+		b.remove();
+	};
+	join(tail, tail.nextSibling);
+	join(head.previousSibling, head);
+	if (lines.length === 1) {
+		const line = lineOf(cn, co, blockOf(cn, host));
+		if (line.last && !line.br) line.last.after(document.createElement('br'));
+	}
+	setCaret(cn, co);
+	return true;
+}
+
+// insertAtom puts element el in place of the selection in host, with the
+// caret after it.
+function insertAtom(host, el) {
+	if (!collapsed()) deleteSelected(host);
+	insertAt(el, ...caret());
+	setCaret(el.parentNode, indexOf(el) + 1);
+	return true;
+}
+
+// transpose swaps the characters on either side of the caret in host,
+// or the two before it at the end of its text, firing beforeinput and
+// input, as Chrome does.
+function transpose(host) {
+	if (!collapsed()) return false;
+	const [n, o] = caret();
+	if (n.nodeType !== 3) return false;
+	const a = o === n.data.length ? o - 1 : o;
+	if (a < 1 || a >= n.data.length) return false;
+	const s = n.data[a] + n.data[a - 1];
+	if (!fireTrusted(host, new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertTranspose', data: s }))) return true;
+	n.replaceData(a - 1, 2, s);
+	setCaret(n, a + 1);
+	fireTrusted(host, new InputEvent('input', { bubbles: true, inputType: 'insertTranspose' }));
+	return true;
+}
+
+// The selection as it was, which a command that moves what it is in puts
+// back.
+const saveSelection = () => { const r = selection.range; return r && [r.startContainer, r.startOffset, r.endContainer, r.endOffset, selection.forward]; };
+function restoreSelection(s) {
+	if (!s || !s[0].isConnected || !s[2].isConnected) return;
+	const r = new Range();
+	r.setStart(s[0], Math.min(s[1], nodeLength(s[0])));
+	r.setEnd(s[2], Math.min(s[3], nodeLength(s[2])));
+	selection.range = r, selection.forward = s[4];
+}
+
+// oneLine reports whether block b holds one line: no block, and no <br>
+// but one ending it.
+function oneLine(b) {
+	for (let c = b.firstChild; c; c = c.nextSibling) {
+		if (isBlock(c)) return false;
+		if (isBr(c)) for (let d = c.nextSibling; d; d = d.nextSibling) if (shows(d)) return false;
+	}
+	return true;
+}
+
+// paragraphAt is the paragraph of host boundary point (n, o) is in:
+// {el}, a block of one line, or {box, first, last, br}, a line of block
+// box, its first and last nodes, if any, and the <br> that ends it.
+function paragraphAt(n, o, host) {
+	const b = blockOf(n, host);
+	if (b !== host && oneLine(b)) return { el: b };
+	const l = lineOf(n, o, b);
+	return { box: b, first: l.first, last: l.last, br: l.br, at: [n, o] };
+}
+
+// paragraphs are the paragraphs of host the selection is in.
+function paragraphs(host) {
+	const r = selection.range, out = [];
+	const add = (n, o) => {
+		const p = paragraphAt(n, o, host), q = out.at(-1);
+		if (q && (p.el ? q.el === p.el : q.box === p.box && q.first === p.first && q.last === p.last)) return;
+		out.push(p);
+	};
+	add(r.startContainer, r.startOffset);
+	if (!r.collapsed) for (const l of leavesBetween(r.startContainer, r.startOffset, r.endContainer, r.endOffset, host)) if (!isBr(l) && shows(l)) add(l, 0);
+	return out;
+}
+
+// lineNodes are the nodes of the line of paragraph p.
+function lineNodes(p) {
+	const out = [];
+	for (let c = p.first; c; c = c.nextSibling) {
+		out.push(c);
+		if (c === p.last) break;
+	}
+	return out;
+}
+
+// placeAt puts element el where the line of paragraph p is.
+function placeAt(p, el) {
+	const at = p.first ?? p.br;
+	if (at) at.before(el);
+	else p.box.insertBefore(el, p.at[0] === p.box ? p.box.childNodes[p.at[1]] ?? null : null);
+}
+
+// lineInto moves the line of paragraph p into element el, which takes
+// its place, dropping the <br> that ends it.
+function lineInto(p, el) {
+	placeAt(p, el);
+	contentOf(p, el);
+	if (!el.firstChild) el.append(placeholder());
+}
+
+// contentOf moves what paragraph p holds into element el.
+function contentOf(p, el) {
+	if (p.el) el.append(...p.el.childNodes);
+	else {
+		el.append(...lineNodes(p));
+		p.br?.remove();
+	}
+}
+
+const formatBlockTags = new Set('address article aside blockquote dd div dl dt footer h1 h2 h3 h4 h5 h6 header hgroup main nav p pre section'.split(' '));
+const closestIn = (n, tag, host) => { for (let e = n; e && e !== host; e = e.parentNode) if (e.localName === tag) return e; return null; };
+const isList = n => n?.localName === 'ul' || n?.localName === 'ol';
+const itemOf = (p, host) => closestIn(p.el ?? p.first ?? p.box, 'li', host);
+
+// formatBlock puts the paragraphs of the selection in host in an element
+// named tag, in place of a block they are, or joined by <br>s when more
+// than one, reporting whether tag is one it takes.
+function formatBlock(host, value) {
+	const tag = String(value).trim().replace(/^<(.*)>$/, '$1').toLowerCase();
+	if (!formatBlockTags.has(tag)) return false;
+	const sel = saveSelection(), ps = paragraphs(host);
+	const el = document.createElement(tag);
+	const p0 = ps[0];
+	if (ps.length === 1 && p0.el) {
+		if (formatBlockTags.has(p0.el.localName)) {
+			el.append(...p0.el.childNodes);
+			p0.el.replaceWith(el);
+		} else {
+			const top = topIn(p0.el, host);
+			top.before(el);
+			el.append(top);
+		}
+	} else {
+		if (p0.el) p0.el.before(el);
+		else placeAt(p0, el);
+		ps.forEach((p, i) => {
+			if (i) el.append(document.createElement('br'));
+			contentOf(p, el);
+			if (p.el) p.el.remove();
+		});
+		if (!el.firstChild) el.append(placeholder());
+	}
+	restoreSelection(sel);
+	return true;
+}
+
+// toggleList puts the paragraphs of the selection in host in items of a
+// list named type, or takes them out of one, or makes the lists they are
+// in of type.
+function toggleList(host, type) {
+	const sel = saveSelection(), caretOnly = collapsed(), ps = paragraphs(host);
+	const items = ps.map(p => itemOf(p, host));
+	if (items.every(li => li?.parentNode.localName === type)) {
+		for (const li of new Set(items)) unlist(li);
+		restoreSelection(sel);
+		return true;
+	}
+	if (items.every(li => isList(li?.parentNode))) {
+		for (const l of new Set(items.map(li => li.parentNode))) {
+			const n = document.createElement(type);
+			n.append(...l.childNodes);
+			l.replaceWith(n);
+		}
+		restoreSelection(sel);
+		return true;
+	}
+	const list = document.createElement(type);
+	const p0 = ps[0], inFirst = p0.el && ps.length > 1;
+	if (p0.el) {
+		if (!inFirst) p0.el.before(list);
+	} else placeAt(p0, list);
+	const lis = ps.map(p => {
+		const li = document.createElement('li');
+		contentOf(p, li);
+		if (p.el && !(inFirst && p === p0)) p.el.remove();
+		if (!li.firstChild) li.append(placeholder());
+		list.append(li);
+		return li;
+	});
+	if (inFirst) p0.el.append(list);
+	for (const [a, b] of [[list.previousSibling, list], [list, list.nextSibling]]) {
+		if (a?.localName === type && b?.localName === type && identical(a, b)) {
+			b.prepend(...a.childNodes);
+			a.remove();
+		}
+	}
+	if (caretOnly) setCaret(...firstPos(lis[0]));
+	else restoreSelection(sel);
+	return true;
+}
+
+// unlist takes list item li out of its list, as lines after it, the
+// items after it in a list of their own.
+function unlist(li) {
+	const list = li.parentNode;
+	if (li.nextSibling) {
+		const rest = list.cloneNode(false);
+		while (li.nextSibling) rest.append(li.nextSibling);
+		list.after(rest);
+	}
+	const nodes = [...li.childNodes];
+	li.remove();
+	list.after(...nodes);
+	const last = nodes.at(-1);
+	if (last && !isBlock(last) && !isBr(last) && last.nextSibling) last.after(document.createElement('br'));
+	const first = nodes[0], before = list.firstChild ? list : list.previousSibling;
+	if (first && !isBlock(first) && before && !isBlock(before) && !isBr(before) && shows(before)) first.before(document.createElement('br'));
+	if (!list.firstChild) list.remove();
+}
+
+const indentStyle = 'margin: 0 0 0 40px; border: none; padding: 0px;';
+
+// indent puts the paragraphs of the selection in host in a blockquote,
+// or its list items in a list of their own in their list.
+function indent(host) {
+	const sel = saveSelection(), ps = paragraphs(host);
+	const items = ps.map(p => itemOf(p, host));
+	if (items[0]) {
+		for (const li of new Set(items.filter(Boolean))) {
+			const l = document.createElement(li.parentNode.localName);
+			li.before(l);
+			l.append(li);
+		}
+		restoreSelection(sel);
+		return true;
+	}
+	const bq = () => {
+		const b = document.createElement('blockquote');
+		b.setAttribute('style', indentStyle);
+		return b;
+	};
+	let group = [];
+	const flush = () => {
+		if (!group.length) return;
+		const a = group[0], z = group.at(-1);
+		const first = a.el ?? a.first ?? a.br, last = z.el ?? z.last ?? z.br;
+		const b = bq();
+		if (first) {
+			first.before(b);
+			for (let c = first; c;) {
+				const next = c === last ? null : c.nextSibling;
+				b.append(c);
+				c = next;
+			}
+		} else lineInto(a, b);
+		if (!z.el && z.br && z.br !== last) z.br.remove();
+		group = [];
+	};
+	for (const p of ps) {
+		const box = p.el ? p.el.parentNode : p.box;
+		if (group.length && (group[0].el ? group[0].el.parentNode : group[0].box) !== box) flush();
+		group.push(p);
+	}
+	flush();
+	restoreSelection(sel);
+	return true;
+}
+
+// outdent takes the paragraphs of the selection in host out of the
+// blockquote they are in, and their list items out of their list.
+function outdent(host) {
+	const sel = saveSelection(), ps = paragraphs(host);
+	for (const p of ps) {
+		const li = itemOf(p, host);
+		if (li) {
+			const list = li.parentNode;
+			if (!isList(list.parentNode) && list.parentNode.localName !== 'li') {
+				unlist(li);
+				continue;
+			}
+			if (li.nextSibling) {
+				const rest = list.cloneNode(false);
+				while (li.nextSibling) rest.append(li.nextSibling);
+				list.after(rest);
+			}
+			(list.parentNode.localName === 'li' ? list.parentNode : list).after(li);
+			if (!list.firstChild) list.remove();
+			continue;
+		}
+		const bq = closestIn(p.el ?? p.first ?? p.box, 'blockquote', host);
+		if (!bq) continue;
+		if (bq === p.el) {
+			unwrap(bq);
+			continue;
+		}
+		const nodes = p.el ? [p.el] : lineNodes(p);
+		if (!nodes.length) continue;
+		const top = topIn(nodes[0], bq);
+		const showsOut = (c, step) => { for (c = c[step]; c; c = c[step]) if (shows(c)) return true; return false; };
+		const before = showsOut(top, 'previousSibling'), after = showsOut(topIn(nodes.at(-1), bq), 'nextSibling');
+		if (!before && !after) {
+			unwrap(bq);
+			continue;
+		}
+		if (!p.el) p.br?.remove();
+		if (!after) bq.after(...nodes);
+		else if (!before) bq.before(...nodes);
+		else {
+			const rest = bq.cloneNode(false);
+			for (let c = topIn(nodes.at(-1), bq).nextSibling; c;) {
+				const next = c.nextSibling;
+				rest.append(c);
+				c = next;
+			}
+			bq.after(rest);
+			bq.after(...nodes);
+		}
+	}
+	restoreSelection(sel);
+	return true;
+}
+
+// justify aligns the paragraphs of the selection in host as align, a
+// block of its own by its style attribute, a line in a div made for it.
+function justify(host, align) {
+	const sel = saveSelection();
+	for (const p of paragraphs(host)) {
+		if (p.el) p.el.style.setProperty('text-align', align);
+		else {
+			const d = document.createElement('div');
+			d.setAttribute('style', 'text-align: ' + align + ';');
+			lineInto(p, d);
+		}
+	}
+	restoreSelection(sel);
+	return true;
+}
+
+// alignState is whether the paragraph the selection starts in is
+// aligned as command c, justifyLeft and the rest, has it.
+function alignState(c) {
+	const r = selection.range;
+	if (!r) return false;
+	const n = r.startContainer, host = editingHost(n);
+	const b = host ? blockOf(n, host) : n.nodeType === 1 ? n : n.parentNode;
+	const a = g.getComputedStyle(b).textAlign;
+	switch (c) {
+	case 'justifyleft': return a === 'left' || a === 'start' || a === '-webkit-left';
+	case 'justifycenter': return a === 'center' || a === '-webkit-center';
+	case 'justifyright': return a === 'right' || a === 'end' || a === '-webkit-right';
+	case 'justifyfull': return a === 'justify';
+	}
+	return false;
+}
+
+// listState is whether the selection starts in an item of a list named
+// type.
+function listState(type) {
+	const r = selection.range, host = r && editingHost(r.startContainer);
+	return !!host && closestIn(r.startContainer, 'li', host)?.parentNode.localName === type;
+}
+
+// blockValue is what queryCommandValue('formatBlock') is: the name of the
+// block the selection starts in, if formatBlock makes such blocks.
+function blockValue() {
+	const r = selection.range, host = r && editingHost(r.startContainer);
+	if (!host) return '';
+	const b = blockOf(r.startContainer, host);
+	return b !== host && formatBlockTags.has(b.localName) ? b.localName : '';
+}
+
+// The commands of blocks, by their names in lower case: what they do to
+// the selection in a host, and their input types.
+const blockCommands = {
+	formatblock: (host, v) => formatBlock(host, v),
+	insertorderedlist: host => toggleList(host, 'ol'),
+	insertunorderedlist: host => toggleList(host, 'ul'),
+	indent: host => indent(host),
+	outdent: host => outdent(host),
+	justifyleft: host => justify(host, 'left'),
+	justifynone: host => justify(host, 'left'),
+	justifycenter: host => justify(host, 'center'),
+	justifyright: host => justify(host, 'right'),
+	justifyfull: host => justify(host, 'justify'),
+};
+const blockInputs = { insertorderedlist: 'insertOrderedList', insertunorderedlist: 'insertUnorderedList', indent: 'formatIndent', outdent: 'formatOutdent',
+	justifyleft: 'formatJustifyLeft', justifynone: 'formatJustifyLeft', justifycenter: 'formatJustifyCenter', justifyright: 'formatJustifyRight', justifyfull: 'formatJustifyFull' };
+// styleCommands are the commands of styles of text by their names in
+// lower case.
+const styleCommands = { bold: 'bold', italic: 'italic', underline: 'underline', strikethrough: 'strikethrough', subscript: 'subscript',
+	superscript: 'superscript', forecolor: 'foreColor', backcolor: 'backColor', hilitecolor: 'backColor', fontname: 'fontName', fontsize: 'fontSize' };
 
 // The commands of execCommand: the input types of those avrid does, by
 // their names in lower case, and the names of those Chrome takes.
@@ -7035,8 +8088,10 @@ const knownCommands = new Set(('backColor bold copy createLink cut defaultParagr
 	'insertParagraph insertText insertUnorderedList italic justifyCenter justifyFull justifyLeft justifyNone justifyRight outdent ' +
 	'pasteAndMatchStyle print redo removeFormat selectAll strikethrough styleWithCSS subscript superscript transpose underline undo ' +
 	'unlink unselect useCSS findString').toLowerCase().split(' '));
-// stateCommands are those whose value is their state, false here.
-const stateCommands = new Set('bold italic underline strikethrough subscript superscript'.split(' '));
+// alwaysCommands are enabled anywhere, and richCommands in a host that
+// takes more than plain text.
+const alwaysCommands = new Set('defaultparagraphseparator print selectall stylewithcss usecss findstring'.split(' '));
+const richCommands = new Set([...Object.keys(styleCommands), ...Object.keys(blockCommands), 'createlink', 'inserthtml', 'insertimage', 'inserthorizontalrule']);
 
 // commandTarget is what command c of execCommand would act on: the
 // focused text field, or the editing host of the selection.
@@ -7051,29 +8106,90 @@ function commandTarget() {
 function execCommand(command, value) {
 	const c = String(command).toLowerCase();
 	const { field, host } = commandTarget();
-	if (c === 'selectall') {
+	value = value === undefined ? '' : String(value);
+	switch (c) {
+	case 'selectall':
 		if (field) field.select();
 		else if (host) selectAll(host);
 		else if (document.body) theSelection.selectAllChildren(document.body);
 		return true;
+	case 'stylewithcss':
+		styleWithCSS = value.toLowerCase() !== 'false';
+		return true;
+	case 'usecss':
+		styleWithCSS = value.toLowerCase() === 'false';
+		return true;
+	case 'defaultparagraphseparator': {
+		const v = value.toLowerCase();
+		if (v !== 'div' && v !== 'p') return false;
+		paragraphTag = v;
+		return true;
+	}
+	case 'unselect':
+		theSelection.removeAllRanges();
+		return true;
 	}
 	const typ = editCommands[c];
-	if (!typ) return false;
-	value = value === undefined ? '' : String(value);
-	if (field) return h.execField(ref(field), typ, value);
+	if (field) {
+		if (c === 'inserthtml') {
+			const t = document.createElement('template');
+			t.innerHTML = value;
+			return h.execField(ref(field), 'insertText', t.content.textContent);
+		}
+		return !!typ && h.execField(ref(field), typ, value);
+	}
 	if (!host) return false;
 	const was = plainEdit;
 	plainEdit = editKeyword(host) === 'plaintext-only';
 	try {
 		const fire = (t, d) => fireTrusted(host, new InputEvent('input', { bubbles: true, inputType: t, data: d }));
-		if (typ !== 'insertText') {
+		if (typ === 'insertText') {
+			value.split('\n').forEach((l, i) => {
+				if (i > 0 && insertParagraph(host)) fire('insertText', null);
+				if (l && insertText(host, l)) fire('insertText', l);
+			});
+			return true;
+		}
+		if (typ) {
 			if (edit(host, typ, '')) fire(typ, null);
 			return true;
 		}
-		value.split('\n').forEach((l, i) => {
-			if (i > 0 && insertParagraph(host)) fire('insertText', null);
-			if (l && insertText(host, l)) fire('insertText', l);
-		});
+		if (c === 'transpose') return transpose(host);
+		if (plainEdit) return false;
+		const st = styleCommands[c];
+		if (st) {
+			if (st === 'fontSize' && !sizeValue(value)) return false;
+			if ((st === 'foreColor' || st === 'backColor') && h.cssColor(value) === -1) return true;
+			if (formatText(host, st, value) && textStyles[st].input) fire(textStyles[st].input, null);
+			return true;
+		}
+		switch (c) {
+		case 'createlink':
+			if (!createLink(host, value)) return false;
+			fire('insertLink', value);
+			return true;
+		case 'unlink':
+			return unformat(host, 'link');
+		case 'removeformat':
+			if (!unformat(host, 'removeFormat')) return false;
+			fire('formatRemove', null);
+			return true;
+		case 'inserthtml':
+			return insertHTML(host, value);
+		case 'insertimage': {
+			const img = document.createElement('img');
+			if (value) img.setAttribute('src', value);
+			return insertAtom(host, img);
+		}
+		case 'inserthorizontalrule': {
+			const hr = document.createElement('hr');
+			if (value) hr.id = value;
+			return insertAtom(host, hr);
+		}
+		}
+		const b = blockCommands[c];
+		if (!b || !b(host, value)) return false;
+		if (blockInputs[c]) fire(blockInputs[c], null);
 		return true;
 	} finally {
 		plainEdit = was;
@@ -7082,9 +8198,38 @@ function execCommand(command, value) {
 
 function queryCommandEnabled(command) {
 	const c = String(command).toLowerCase();
-	if (c === 'selectall') return true;
+	if (alwaysCommands.has(c)) return true;
 	const { field, host } = commandTarget();
-	return !!editCommands[c] && (!!host || !!field && !field.readOnly && !field.disabled);
+	if (c === 'unselect') return !!selection.range || !!field;
+	if (field) return !field.readOnly && !field.disabled && (!!editCommands[c] || c === 'inserthtml' || c === 'transpose');
+	if (!host) return false;
+	if (editCommands[c] || c === 'transpose') return true;
+	if (editKeyword(host) === 'plaintext-only') return false;
+	if (c === 'removeformat' || c === 'unlink') return !collapsed();
+	return richCommands.has(c);
+}
+
+// queryCommandState is whether the selection has what command c does.
+function queryCommandState(command) {
+	const c = String(command).toLowerCase(), st = styleCommands[c];
+	if (st) return !textStyles[st].value && stateOf(st) === true;
+	if (c === 'insertorderedlist') return listState('ol');
+	if (c === 'insertunorderedlist') return listState('ul');
+	if (c.startsWith('justify')) return alignState(c);
+	return c === 'stylewithcss' && styleWithCSS;
+}
+
+function queryCommandValue(command) {
+	const c = String(command).toLowerCase(), st = styleCommands[c];
+	if (st) return textStyles[st].value ? valueOf(st) : String(stateOf(st) === true);
+	switch (c) {
+	case 'formatblock': return blockValue();
+	case 'defaultparagraphseparator': return paragraphTag;
+	case 'insertorderedlist': case 'insertunorderedlist': case 'stylewithcss':
+	case 'justifyleft': case 'justifycenter': case 'justifyright': case 'justifyfull':
+		return String(queryCommandState(c));
+	}
+	return '';
 }
 
 // selectionMoved focuses the editing host a script put the selection in,
