@@ -926,6 +926,58 @@ func TestFrameSrcRemovedChrome(t *testing.T) {
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
 }
 
+// TestBlankFrameNestedChrome writes an about:blank frame into the
+// document of another, and checks its window's place among the windows,
+// its layout, style, screenshot and a click in it, then scrolls an element
+// of it into view through both frames, and the wheel over it, against
+// Chrome 143: each frame's document is laid out and painted in its frame,
+// and the mouse's events and scrolls go through both.
+func TestBlankFrameNestedChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/nested/top.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/nested/nested.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 150}, map[string]string{"/top": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eval := func(src string) {
+		t.Helper()
+		if _, err := p.Evaluate(ctx, src, nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	wheel := func(dy float64) {
+		t.Helper()
+		if err := p.Mouse().Wheel(ctx, 0, dy); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	shotIs(t, p, "testdata/nested/nested.png")
+	if err := p.Mouse().Click(ctx, 15, 30, MouseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eval("() => deep()")
+	shotIs(t, p, "testdata/nested/siv.png")
+	eval("() => { g.contentWindow.scrollTo(0, 0); f.contentWindow.scrollTo(0, 0); }")
+	eval("() => state('reset')")
+	if err := p.Mouse().Move(ctx, 20, 38, MoveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	wheel(30)
+	eval("() => state('wheel')")
+	wheel(400)
+	eval("() => state('chain')")
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
+}
+
 // TestBlankFrameCSSOMChrome changes the style sheets of the document of
 // an about:blank frame through the CSSOM, inserting, changing and
 // deleting rules, disabling a sheet and adopting a constructed one, and

@@ -1,0 +1,9 @@
+inner about:blank parent ok true top ok true frameElement true frames 1 true
+rect {"x":0,"y":0,"width":36.453125,"height":17,"top":0,"right":36.453125,"bottom":17,"left":0} g {"x":0,"y":18,"width":154,"height":64,"top":18,"right":154,"bottom":82,"left":0}
+style rgb(255, 230, 200)
+frames true true
+click inner 13 10
+siv inner 176 outer 62 page 0 y 42
+reset inner 0 outer 0 page 0 y 218
+wheel inner 30 outer 0 page 0 y 188
+chain inner 176 outer 0 page 0 y 42

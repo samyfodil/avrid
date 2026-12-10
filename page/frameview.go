@@ -37,20 +37,57 @@ func (p *Page) viewArenas() []*pagemem.Arena {
 
 // layOutFrameDocs lays out views of the documents of the page's
 // about:blank frames shown in its document, at their frames' sizes in
-// the page's last layout, in place of the views it had.
+// the page's last layout, then of those shown in theirs, at their sizes
+// in those views, and so on, in place of the views it had.
 func (p *Page) layOutFrameDocs() {
 	old := p.frameViews
 	p.frameViews = nil
-	for doc, fd := range p.frameDocs {
-		el := p.node(fd.el)
-		if _, _, ok := p.FrameSize(el); !ok || !p.connected(fd.el) || p.doc.FirstChild(doc) == 0 {
-			continue
+	due := make(map[dom.Ref]bool, len(p.frameDocs))
+	for doc := range p.frameDocs {
+		if p.doc.FirstChild(doc) != 0 {
+			due[doc] = true
 		}
-		if p.frameViews == nil {
-			p.frameViews = map[dom.Ref]*Page{}
+	}
+	for range maxFrameDepth {
+		laid := false
+		for doc := range due {
+			fd := p.frameDocs[doc]
+			var opt Options
+			ok := false
+			if p.connected(fd.el) {
+				el := p.node(fd.el)
+				if _, _, ok = p.FrameSize(el); ok {
+					opt = p.FrameOptions(el, p.BaseURL())
+				}
+			} else if out, in := p.frameDocs[p.shadowTop(fd.el)]; in {
+				ov, built := p.frameViews[out.el]
+				if !built {
+					// Its frame's document is not laid out yet.
+					continue
+				}
+				if ov != nil {
+					ov.in(func() {
+						el := Node{ov, p.node(fd.el).h}
+						if _, _, ok = ov.FrameSize(el); ok {
+							opt = ov.FrameOptions(el, p.BaseURL())
+						}
+					})
+				}
+			}
+			delete(due, doc)
+			if !ok {
+				continue
+			}
+			if p.frameViews == nil {
+				p.frameViews = map[dom.Ref]*Page{}
+			}
+			// One that fails is kept as nil, painted as nothing.
+			p.frameViews[fd.el] = p.viewOf(doc, opt)
+			laid = true
 		}
-		// One that fails is kept as nil, painted as nothing.
-		p.frameViews[fd.el] = p.viewOf(doc, el)
+		if !laid {
+			break
+		}
 	}
 	for _, v := range old {
 		if v != nil {
@@ -72,10 +109,10 @@ func (p *Page) frameDocShown(el dom.Ref) bool {
 	return false
 }
 
-// viewOf lays out document doc, which iframe el shows, as a view at the
-// size of el's content box; nil if that fails.
-func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
-	v := &Page{mem: p.mem, fc: p.fc, doc: p.doc, view: true, root: doc, mode: p.frameDocMode(doc), docSel: p.frameDocs[doc].sel, designDocs: p.designDocs, focusFrame: p.focusFrame,
+// viewOf lays out document doc as a view with the options of the iframe
+// that shows it, opt; nil if that fails.
+func (p *Page) viewOf(doc dom.Ref, opt Options) *Page {
+	v := &Page{mem: p.mem, fc: p.fc, doc: p.doc, view: true, host: p, root: doc, mode: p.frameDocMode(doc), docSel: p.frameDocs[doc].sel, designDocs: p.designDocs, focusFrame: p.focusFrame,
 		cssom: p.cssom, sheetEpochs: p.sheetEpochs, constructed: p.constructed, adopted: p.adopted,
 		scrolls: p.frameDocs[doc].boxes, bars: p.frameDocs[doc].bars}
 	for _, a := range v.viewArenas() {
@@ -83,7 +120,7 @@ func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
 	}
 	v.matches.Init(&v.matchArena)
 	v.rasters.Init(p.mem)
-	v.opt = p.FrameOptions(el, p.BaseURL())
+	v.opt = opt
 	// One that scrolls is laid out scrolled to where it is, its fixed
 	// boxes in place, and painted there.
 	v.opt.MaxHeight = v.opt.Height
@@ -267,24 +304,51 @@ func (p *Page) viewOfDoc(doc Node) *Page {
 
 // targetAt is the element at page point (x, y) the mouse's events go to:
 // ElementAt's, or if that is an iframe whose about:blank document a view
-// shows, the element at the point in it.
+// shows, the element at the point in it, and so on down.
 func (p *Page) targetAt(x, y float64) Node {
 	n := p.ElementAt(x, y)
-	if len(p.frameDocs) == 0 || n.IsZero() {
-		return n
-	}
-	doc := p.shownDoc(n.ref())
-	if doc == 0 {
-		return n
-	}
-	ox, oy, ok := p.FrameOrigin(n)
-	if !ok {
-		return n
-	}
-	if in := p.ElementAtIn(p.node(doc), x-ox, y-oy); !in.IsZero() {
-		return in
+	for range maxFrameDepth {
+		if len(p.frameDocs) == 0 || n.IsZero() {
+			break
+		}
+		doc := p.shownDoc(n.ref())
+		if doc == 0 {
+			break
+		}
+		ox, oy, ok := p.docOrigin(doc)
+		if !ok {
+			break
+		}
+		in := p.ElementAtIn(p.node(doc), x-ox, y-oy)
+		if in.IsZero() {
+			break
+		}
+		n = in
 	}
 	return n
+}
+
+// docOrigin is the page point at the corner of the viewport of doc, the
+// document of an about:blank frame: the corner of its iframe's content
+// box, through the frames that iframe is in, as they are scrolled.
+func (p *Page) docOrigin(doc dom.Ref) (x, y float64, ok bool) {
+	for range maxFrameDepth {
+		fd, in := p.frameDocs[doc]
+		if !in {
+			return x, y, true
+		}
+		// The iframe's corner in its document's content.
+		ox, oy, at := p.FrameOrigin(p.node(fd.el))
+		if !at {
+			return 0, 0, false
+		}
+		x, y = x+ox, y+oy
+		doc = p.shadowTop(fd.el)
+		if p.inFrame(doc) {
+			y -= p.FrameDocScroll(p.node(doc))
+		}
+	}
+	return 0, 0, false
 }
 
 // ClientOrigin is the page point at the corner of the viewport of the
@@ -297,8 +361,8 @@ func (n Node) ClientOrigin() (x, y float64) {
 	}
 	p := n.p
 	if len(p.frameDocs) > 0 && n.node() {
-		if fd, ok := p.frameDocs[p.shadowTop(n.ref())]; ok {
-			if x, y, ok := p.FrameOrigin(p.node(fd.el)); ok {
+		if doc := p.shadowTop(n.ref()); p.inFrame(doc) {
+			if x, y, ok := p.docOrigin(doc); ok {
 				return x, y
 			}
 		}

@@ -1,0 +1,24 @@
+<!doctype html><body style="margin:0"><iframe id=f style="border:0;width:260px;height:130px"></iframe>
+<script>
+var log = [];
+const d = f.contentDocument;
+d.open(); d.write('<body style="margin:0;background:rgb(220,220,255)"><p style="margin:0">outer</p><iframe id=g style="border:2px solid rgb(0,0,200);width:150px;height:60px"></iframe>'); d.close();
+const g = d.getElementById('g');
+const gd = g.contentDocument;
+log.push('inner ' + (gd ? gd.URL : 'nodoc') + ' parent ok ' + (g.contentWindow.parent === f.contentWindow) + ' top ok ' + (g.contentWindow.top === window) + ' frameElement ' + (g.contentWindow.frameElement === g) + ' frames ' + f.contentWindow.frames.length + ' ' + (f.contentWindow.frames[0] === g.contentWindow));
+gd.open(); gd.write('<body style="margin:0;background:rgb(255,230,200)"><b id=x>inner</b>'); gd.close();
+gd.getElementById('x').addEventListener('click', e => log.push('click inner ' + e.clientX + ' ' + e.clientY));
+log.push('rect ' + JSON.stringify(gd.getElementById('x').getBoundingClientRect().toJSON()) + ' g ' + JSON.stringify(g.getBoundingClientRect().toJSON()));
+log.push('style ' + g.contentWindow.getComputedStyle(gd.body).backgroundColor);
+log.push('frames ' + (f.contentWindow[0] === g.contentWindow) + ' ' + Object.getOwnPropertyNames(f.contentWindow).includes('0'));
+function deep() {
+	document.body.append(Object.assign(document.createElement('div'), {style: 'height:400px'}));
+	d.body.append(Object.assign(d.createElement('div'), {style: 'height:300px'}));
+	gd.body.append(Object.assign(gd.createElement('div'), {style: 'height:200px'}), Object.assign(gd.createElement('i'), {id: 'y', textContent: 'deep'}));
+	gd.getElementById('y').scrollIntoView();
+	state('siv');
+}
+function state(what) {
+	log.push(what + ' inner ' + g.contentWindow.scrollY + ' outer ' + f.contentWindow.scrollY + ' page ' + scrollY + ' y ' + JSON.stringify(gd.getElementById('y')?.getBoundingClientRect().top));
+}
+</script>

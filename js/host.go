@@ -343,7 +343,7 @@ func (r *Runtime) host() wjs.Value {
 		}
 		if n.Content().IsZero() && r.scripted(n) {
 			r.bindIn(n)
-			if r.page.Document().Contains(n) && hasFrame(n) {
+			if n.IsConnected() && hasFrame(n) {
 				r.framesIn(n)
 			}
 		}

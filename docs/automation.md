@@ -646,6 +646,8 @@ What a frame is:
   with scroll events at its document (`TestBlankFrameScrollChrome`); `scrollIntoView` scrolls
   the frame, then the page (`TestBlankFrameScrollIntoViewChrome`). Boxes in it that scroll
   their overflow scroll as the page's do, with their scroll bars (`TestBlankFrameBoxScrollChrome`).
+  An about:blank frame in its document is one of its window's frames, laid out, painted, hit
+  and scrolled through both, as in Chrome (`TestBlankFrameNestedChrome`).
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
   its page's origin, base URL and cookies, and the page's origin as its referrer, or by the
   frame's `referrerpolicy` its URL or none, as in Chrome; one sandboxed

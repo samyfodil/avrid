@@ -160,6 +160,9 @@ func (p *Page) paintListAt(list *layout.List, img *layout.Image, pix []byte, ctx
 	popt := paint.Options{Workers: p.opt.Workers, Tile: list.Tile, Over: true, LCD: ctx.lcd && !list.GrayText && !p.opt.GrayText, Shift: [2]int{int(ctx.x), int(ctx.y) - off}, Top: top}
 	if list.Frames.Len() > 0 {
 		fp := &framePainter{doc: p.doc, list: list, mem: p.mem, opt: &p.opt, live: p.liveFrames, ctx: *ctx}
+		if h := p.host; h != nil {
+			fp.live, fp.views, fp.page = h.liveFrames, h.frameViews, h
+		}
 		fp.tmp.Init(p.mem)
 		popt.Frame = fp.paint
 	}

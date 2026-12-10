@@ -1190,27 +1190,33 @@ const (
 // overflow, from the innermost, then the viewport of its document, to
 // bring n's box into what it shows as align says, as scrollIntoView and
 // scrollIntoViewIfNeeded do. In an about:blank frame it then does the
-// same in the page around the frame's iframe for n's box where the frame
-// shows it, as Chrome does.
+// same in the document around the frame's iframe, and so on up to the
+// page, for n's box where the frames show it, as Chrome does.
 func (n Node) ScrollIntoView(align ScrollAlign) {
 	if n.Type() != ElementNode {
 		return
 	}
-	n.scrollIntoView(align, func() (y, h float64, ok bool) {
+	p := n.p
+	from := n
+	box := func() (y, h float64, ok bool) {
 		_, y, _, h, ok = n.Bounds()
 		return y, h, ok
-	})
-	p := n.p
-	doc := p.shadowTop(n.ref())
-	if !p.inFrame(doc) {
-		return
 	}
-	el := p.node(p.frameDocs[doc].el)
-	el.scrollIntoView(align, func() (float64, float64, bool) {
-		_, y, _, h, ok := n.Bounds()
-		_, oy, in := p.FrameOrigin(el)
-		return oy + y - p.FrameDocScroll(p.node(doc)), h, ok && in
-	})
+	for range maxFrameDepth {
+		from.scrollIntoView(align, box)
+		doc := p.shadowTop(from.ref())
+		if !p.inFrame(doc) {
+			return
+		}
+		el := p.node(p.frameDocs[doc].el)
+		inner := box
+		box = func() (float64, float64, bool) {
+			y, h, ok := inner()
+			_, oy, in := p.FrameOrigin(el)
+			return oy + y - p.FrameDocScroll(p.node(doc)), h, ok && in
+		}
+		from = el
+	}
 }
 
 // scrollIntoView is ScrollIntoView from element from for the box whose

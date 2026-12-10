@@ -29,8 +29,10 @@ type blankWin struct {
 	g               wjs.Value
 	// host is the host object of its prelude; setCurrent, setReady,
 	// bindInline, reportErr, automate, edit, wrap, linked, imaged and
-	// delayHook are its prelude's, relocate its web.js's.
-	host, setCurrent, setReady, bindInline, reportErr, automate, edit, wrap, linked, imaged, delayHook, relocate wjs.Value
+	// delayHook are its prelude's, relocate and renamed its web.js's.
+	host, setCurrent, setReady, bindInline, reportErr, automate, edit, wrap, linked, imaged, delayHook, relocate, renamed wjs.Value
+	// frameKeys are the properties its global has for its frames.
+	frameKeys []string
 	// stream is the parser document.open made, writes the writes of the
 	// scripts of it running, innermost last, and closing set when one of
 	// them closed the document. url is the document's URL once opened,
@@ -189,6 +191,10 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 		return nil, err
 	}
 	b.relocate = b.relocate.Keep()
+	if b.renamed, err = wout.Get("renamed"); err != nil {
+		return nil, err
+	}
+	b.renamed = b.renamed.Keep()
 	clockDate, err := wout.Get("clockDate")
 	if err != nil {
 		return nil, err
@@ -502,6 +508,8 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 			if b.closing {
 				r.closeDoc(b)
 			}
+			// The frames it wrote are its window's at once.
+			r.renameFrames()
 		}
 		return r.val("parsed"), nil
 	})

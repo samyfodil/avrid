@@ -333,9 +333,11 @@ type Page struct {
 	// made, the event targets of their windows and their iframes.
 	frameDocs map[dom.Ref]frameDoc
 	// frameViews are the views of the frameDocs their iframes show, by
-	// iframe (see layOutFrameDocs); view is set for such a view.
+	// iframe (see layOutFrameDocs); view is set for such a view, and host
+	// is its page, whose views and live frames paint its frames.
 	frameViews map[dom.Ref]*Page
 	view       bool
+	host       *Page
 	// root and mode are a view's document and its mode.
 	root dom.Ref
 	mode dom.Mode

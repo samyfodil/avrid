@@ -163,20 +163,32 @@ func (r *Runtime) openFrame(el page.Node, u string) *frameDoc {
 	return fd
 }
 
-// renameFrames gives the window the properties of its frames, by number
-// and by name, for the iframes its document has now.
+// renameFrames gives the window, and those of its about:blank frames, the
+// properties of their frames, by number and by name, for the iframes
+// their documents have now.
 func (r *Runtime) renameFrames() {
+	if keys := r.frameKeysOf(r.win); !slices.Equal(keys, r.frameKeys) && !r.renamed.IsUndefined() {
+		r.frameKeys = keys
+		r.call(r.renamed, r.val(keys))
+	}
+	for _, b := range r.blanks {
+		if keys := r.frameKeysOf(b.win); !slices.Equal(keys, b.frameKeys) && !b.renamed.IsUndefined() {
+			b.frameKeys = keys
+			r.call(b.renamed, r.val(keys))
+		}
+	}
+}
+
+// frameKeysOf are the properties window id has for its frames.
+func (r *Runtime) frameKeysOf(id int) []string {
 	keys := []string{}
-	for i, el := range r.framesOf(r.win) {
+	for i, el := range r.framesOf(id) {
 		keys = append(keys, strconv.Itoa(i))
 		if name, _ := el.Attr("name"); name != "" {
 			keys = append(keys, name)
 		}
 	}
-	if !slices.Equal(keys, r.frameKeys) && !r.renamed.IsUndefined() {
-		r.frameKeys = keys
-		r.call(r.renamed, r.val(keys))
-	}
+	return keys
 }
 
 // A Window is the window an iframe shows its document in: the document,
