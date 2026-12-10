@@ -62,14 +62,16 @@ func (h Node) plainOnly() bool {
 }
 
 // Select selects all of text field n's value, or what is in editable
-// element n, as a program does before it replaces it.
-func (n Node) Select() {
+// element n, as a program does before it replaces it, reporting whether
+// a text field's selection changed.
+func (n Node) Select() bool {
 	switch {
 	case n.IsTextField():
-		n.SetSelection(0, len(n.Value()), false)
+		return n.SetSelection(0, len(n.Value()), false)
 	case n.p.onEdit != nil && !n.EditingHost().IsZero() && !n.p.doc.IsHTML(n.ref(), dom.TagInput):
 		n.p.onEdit(n, "select", "")
 	}
+	return false
 }
 
 // editKey does what key, pressed at t in editing host h, does there:

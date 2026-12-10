@@ -167,6 +167,7 @@ func (p *Page) restoreField(s undoStep, redo bool) {
 	}
 	sel := p.selOf(t)
 	sel.start, sel.end, sel.back, sel.goal, sel.reveal = to.start, to.end, to.back, math.NaN(), true
+	p.selMoved(sel)
 	t.Focus()
 }
 

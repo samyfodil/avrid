@@ -18,6 +18,19 @@ func (p *Page) queueTask(task func()) {
 	p.onTask(task)
 }
 
+// OnTimerTask sets fn to be given the tasks the page queues to run as a
+// timer set to wait no time does, after the timers set before them, as
+// Chrome runs selectionchange events. Without it they go as OnTask's do.
+func (p *Page) OnTimerTask(fn func(task func())) { p.onTimerTask = fn }
+
+func (p *Page) queueTimerTask(task func()) {
+	if p.onTimerTask == nil {
+		p.queueTask(task)
+		return
+	}
+	p.onTimerTask(task)
+}
+
 // A toggleTask fires a toggle event at an element: one whose state it
 // changed since, going from old.
 type toggleTask struct{ old string }

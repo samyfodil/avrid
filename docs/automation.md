@@ -241,6 +241,16 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   while it has focus, or from `select()`, which focuses it, `getSelection()` is a caret before
   the field, of type `Caret` or `Range` and the text of the field's selection, until the
   document's selection moves, as in Chrome.
+- The selection fires Chrome's events. `selectionchange` fires at the document, or at a text
+  field holding the selection or whose own selection changed, as a task once for all the
+  changes until it runs: a script's, the user's, or an edit of the text the selection is in, but
+  not a node joining or leaving the tree, which moves the selection without one. `selectstart`
+  fires where the user starts to select: at the text or element a mouse press is on outside a
+  text field, at the caret for Shift with a key that moves it, and at the host, the body or the
+  field for Control+A and `selectAll`; canceling it leaves the selection as it was. A script
+  setting a text field's selection fires `select` with the next frame, and Control+A in a
+  field fires it at once. A mouse press over a text field, and `caretRangeFromPoint` there,
+  put the caret before the field, and beside one, before or after it.
 - Formatting is Chrome's. `bold`, `italic`, `underline`, `strikethrough`, `subscript` and
   `superscript` wrap the selected text in `<b>`, `<i>`, `<u>`, `<strike>`, `<sub>` and `<sup>`,
   or with `styleWithCSS` in a `<span>` with a style attribute, merged with the same element
@@ -279,10 +289,10 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
 Differences from Chrome:
 
 - Dragging the mouse does not extend the selection outside text fields, nor does a double or
-  triple click select a word or a paragraph there, and no `selectstart` or `selectionchange`
-  fires. `user-select` is not applied.
+  triple click select a word or a paragraph there. `user-select` is not applied.
 - Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
-  or an inline block, and the caret never lands next to one.
+  or an inline block, and the caret never lands next to one but for a mouse press beside a text
+  field.
 - Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard
   are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
 - `insertHTML` drops white space between blocks and comments, which Chrome keeps, and differs

@@ -1746,7 +1746,42 @@ class Node extends EventTarget {
 		if (this.getRootNode() !== o.getRootNode()) return 33;
 		return h.before(ref(this), ref(o)) ? 4 : 2;
 	}
-	normalize() {}
+	// normalize removes the empty text in this node and joins each run of
+	// adjacent text into its first, the live ranges in those moving there.
+	normalize() {
+		const after = n => {
+			for (; n && n !== this; n = n.parentNode) if (n.nextSibling) return n.nextSibling;
+			return null;
+		};
+		for (let n = this.firstChild; n;) {
+			if (n.nodeType !== 3) {
+				n = n.firstChild ?? after(n);
+				continue;
+			}
+			const next = after(n);
+			if (!n.data.length) {
+				n.remove();
+				n = next;
+				continue;
+			}
+			const run = [];
+			for (let c = n.nextSibling; c?.nodeType === 3; c = c.nextSibling) run.push(c);
+			if (run.length) {
+				let len = n.data.length;
+				n.appendData(run.map(c => c.data).join(''));
+				for (const c of run) {
+					const p = c.parentNode, i = indexOf(c), at = len;
+					if (liveRanges.size) eachBoundary((m, o) => {
+						if (m === c) return [n, o + at];
+						if (m === p && o === i) return [n, at];
+					}, true);
+					len += c.data.length;
+				}
+				for (const c of run) c.remove();
+			}
+			n = after(n);
+		}
+	}
 	lookupNamespaceURI(prefix) {
 		return locateNamespace(this, prefix == null || prefix === '' ? null : String(prefix));
 	}
@@ -1902,7 +1937,7 @@ class Text extends CharacterData {
 				eachBoundary((n, k) => {
 					if (n === this && k > o) return [t, k - o];
 					if (n === p && k === i) return [n, k + 1];
-				});
+				}, true);
 			}
 		}
 		setData(ref(this), d.slice(0, o));
@@ -4061,7 +4096,7 @@ const htmlClassOf = name => {
 			if (start > end) throw new DOMException(`${on}The provided start value (${start}) is larger than the provided end value (${end}).`, 'IndexSizeError');
 			start = Math.min(start, value.length);
 			end = Math.min(end, value.length);
-			this.value = value.slice(0, start) + replacement + value.slice(end);
+			const newValue = value.slice(0, start) + replacement + value.slice(end);
 			const newEnd = start + replacement.length;
 			switch (arguments.length === 1 ? 'preserve' : selectionMode) {
 			case 'select': [selStart, selEnd] = [start, newEnd]; break;
@@ -4075,7 +4110,7 @@ const htmlClassOf = name => {
 				else if (selEnd > start) selEnd = newEnd;
 			}
 			}
-			h.setSelection(ref(this), selStart, selEnd, false);
+			h.setRangeText(ref(this), newValue, selStart, selEnd);
 			if (focused(this)) fieldSelected(this);
 		},
 	});
@@ -5925,8 +5960,10 @@ function rangeRects(r) {
 }
 
 // eachBoundary calls f on each boundary point of the live ranges, which
-// returns the point to move it to, or nothing to leave it.
-function eachBoundary(f) {
+// returns the point to move it to, or nothing to leave it; a move of the
+// selection's is a change selectionchange is for if loud, as for a change
+// of text, and not as for nodes the tree gains or loses.
+function eachBoundary(f, loud = false) {
 	let moved = false;
 	for (const w of liveRanges) {
 		const r = deref(w);
@@ -5940,7 +5977,9 @@ function eachBoundary(f) {
 		if (e) b.ec = e[0], b.eo = e[1];
 		moved ||= (s || e) && r === selection.range;
 	}
-	if (moved) syncSelection();
+	if (!moved) return;
+	syncSelection();
+	selectionNoted(!loud);
 }
 
 // dataReplaced moves the live ranges' boundary points in character data
@@ -5950,7 +5989,7 @@ function dataReplaced(n, offset, count, len) {
 	eachBoundary((c, o) => {
 		if (c !== n || o <= offset) return;
 		return [c, o <= offset + count ? offset : o + len - count];
-	});
+	}, true);
 }
 
 // What moves the live ranges as the tree changes.
@@ -5973,10 +6012,10 @@ function dataReplaced(n, offset, count, len) {
 		const p = h.parent(c);
 		if (p) removing(p, c, kids(p).indexOf(c));
 	};
-	const emptied = p => eachBoundary((n, o) => {
+	const emptied = (p, loud) => eachBoundary((n, o) => {
 		const r = ref(n);
 		if (r === p ? o > 0 : h.contains(p, r)) return [wrap(p), 0];
-	});
+	}, loud);
 	const added = (p, i, count) => eachBoundary((n, o) => {
 		if (ref(n) === p && o > i) return [n, o + count];
 	});
@@ -6007,9 +6046,9 @@ function dataReplaced(n, offset, count, len) {
 			}
 		},
 		// The children go before the new content comes, moving the
-		// boundary points in them to the start.
+		// boundary points in them to the start; in text, a change of it.
 		setText(n, v) {
-			if (liveRanges.size && !quietRanges) emptied(n);
+			if (liveRanges.size && !quietRanges) emptied(n, h.type(n) === 3 || h.type(n) === 8);
 			setText(n, v);
 		},
 		setInnerHTML(n, v, run, shadows) {
@@ -6029,15 +6068,39 @@ let recording = null, openTyping = null;
 // selection is the document's selection: its range, which way it was
 // made, and the text field it is in, if it is one's, a caret before it.
 const selection = {
-	r: null, forward: true, field: null,
+	r: null, f: true, fld: null,
 	get range() { return this.r; },
-	set range(r) {
-		this.r = r;
-		this.field = null;
+	set range(r) { this.set(r, this.f, null); },
+	get forward() { return this.f; },
+	set forward(v) {
+		this.f = v;
+		selectionNoted();
+	},
+	get field() { return this.fld; },
+	set(r, forward, field) {
+		this.r = r, this.f = forward, this.fld = field;
 		if (!recording) openTyping = null;
 		syncSelection();
+		selectionNoted();
 	},
 };
+
+// seen is the selection as selectionchange last had it: its boundary
+// points, its way and its text field.
+let seen = [null, 0, null, 0, true, null];
+
+// selectionNoted queues selectionchange, at the selection's text field if
+// it is one's, else at the document, if the selection changed since it
+// last did, as Chrome does, which queues one for all the changes until it
+// fires; quiet, it takes the selection as it is with none, as Chrome
+// moves it for nodes that leave the tree.
+function selectionNoted(quiet = false) {
+	const r = selection.r;
+	const now = r ? [r.startContainer, r.startOffset, r.endContainer, r.endOffset, r.collapsed || selection.f, selection.fld] : [null, 0, null, 0, true, null];
+	if (now.every((v, i) => v === seen[i])) return;
+	seen = now;
+	if (!quiet) h.selectionChanged(ref(selection.fld ?? document));
+}
 
 // fieldSelected has the document's selection be text field f's, as
 // Chrome's is once f is focused or its selection set while it is: a caret
@@ -6049,14 +6112,15 @@ function fieldSelected(f) {
 	if (!n.parentNode || n.getRootNode() !== document) return;
 	const r = new Range();
 	r.setStart(n.parentNode, indexOf(n));
-	selection.range = r, selection.forward = true;
-	selection.field = f;
+	selection.set(r, true, f);
 }
 const focused = el => el.getRootNode().activeElement === el;
 
 // selectionTouched paints the selection again if range r is its range.
 function selectionTouched(r) {
-	if (r === selection.range) syncSelection();
+	if (r !== selection.range) return;
+	syncSelection();
+	selectionNoted();
 }
 
 // syncSelection has the page paint the selection as it is once the job
@@ -6827,6 +6891,20 @@ function deleteForward(host) {
 	return true;
 }
 
+// selectStarts fires selectstart at node n, where the user starts to
+// select, reporting whether it was not canceled.
+function selectStarts(n) {
+	return fireTrusted(n, new Event('selectstart', { bubbles: true, cancelable: true }));
+}
+
+// userSelectAll selects all of host, or with none of the body, as
+// Control+A and the selectAll command do once selectstart, fired there, is
+// not canceled.
+function userSelectAll(host) {
+	const root = host ?? document.body;
+	if (root && selectStarts(root)) selectAll(root);
+}
+
 // selectAll selects all of host.
 function selectAll(host) {
 	const [an, ao] = firstPos(host), [fn, fo] = lastPos(host);
@@ -6870,6 +6948,7 @@ let lineNav = null;
 // line above or below, by the lines of layout.
 function moveCaret(host, key, extend) {
 	const r = selection.range;
+	if (extend && r.collapsed && !selectStarts(upPos(r.startContainer, r.startOffset)[0])) return;
 	const back = key === 'ArrowLeft' || key === 'Home' || key === 'ArrowUp';
 	const nav = lineNav;
 	lineNav = null;
@@ -6957,6 +7036,8 @@ function mostForward(n, o) {
 // evenly over the line.
 function placeCaret(n, x, y, extend) {
 	const hit = caretAt(x, y);
+	const over = hit?.[0].nodeType === 3 && nodeRects(hit[0]).some(r => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
+	if (!selectStarts(over ? hit[0] : n)) return;
 	const host = editingHost(n);
 	let at = hit && visiblePos(...hit);
 	if (!at && !hit && host) at = nearestIn(host, x, y);
@@ -7126,6 +7207,10 @@ function editOp(id, op, data) {
 		placeCaret(n, +x, +y, shift === '1');
 		return false;
 	}
+	if (op === 'selectAll') {
+		userSelectAll(editingHost(n));
+		return false;
+	}
 	const host = editingHost(n);
 	if (!host) return false;
 	const was = plainEdit;
@@ -7144,9 +7229,6 @@ function editOp(id, op, data) {
 			selectionMoved();
 			return false;
 		}
-		case 'selectAll':
-			selectAll(host);
-			return false;
 		case 'move':
 			if (inHost) moveCaret(host, data.replace('+shift', ''), data.endsWith('+shift'));
 			return false;
@@ -9085,8 +9167,7 @@ function execCommand(command, value) {
 	switch (c) {
 	case 'selectall':
 		if (field) field.select();
-		else if (host) selectAll(host);
-		else if (document.body) theSelection.selectAllChildren(document.body);
+		else userSelectAll(host);
 		return true;
 	case 'stylewithcss':
 		styleWithCSS = value.toLowerCase() !== 'false';

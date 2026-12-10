@@ -207,14 +207,17 @@ func (p *Page) CaretAt(x, y float64) (Node, int, bool) {
 		return Node{}, 0, false
 	}
 	p.ungenerate()
+	if f := p.fieldOf(hit.ref()); f != 0 {
+		return p.node(p.doc.Parent(f)), p.childIndex(f), true
+	}
 	x, y = math.Floor(x*64)/64, math.Floor(y*64)/64
 	b := hit.ref()
 	for b != 0 && p.doc.IsElement(b) && p.inlineLevel(b) {
 		b = p.doc.Parent(b)
 	}
 	for depth := 0; b != 0 && depth < 512; depth++ {
-		if ws := p.lineWords(b); len(ws) > 0 {
-			items := caretItems(ws)
+		ws := p.lineWords(b)
+		if items := p.withFields(b, caretItems(ws)); len(items) > 0 {
 			if depth == 0 {
 				if it, ok := textHit(items, x, y); ok {
 					return p.caretIn(ws, it, x)
@@ -310,7 +313,8 @@ func (p *Page) childIndex(n dom.Ref) int {
 }
 
 // caretItem is a text node's words on a line, Blink's text item: words
-// ws[from:to], with its rect and its line's top and bottom.
+// ws[from:to], with its rect and its line's top and bottom; or a text
+// field on a line, from and to -1.
 type caretItem struct {
 	node                     dom.Ref
 	from, to                 int
@@ -378,19 +382,72 @@ func (p *Page) caretInLines(ws []placedWord, items []caretItem, x, y float64) (N
 		}
 	}
 	if below >= 0 {
-		for _, it := range items {
-			if it.line == items[below].line {
-				return p.caretIn(ws, it, math.Inf(-1))
-			}
-		}
+		return p.caretIn(ws, lineEnd(items, items[below].line, true), math.Inf(-1))
 	}
-	last := -1
+	return p.caretIn(ws, lineEnd(items, items[above].line, false), math.Inf(1))
+}
+
+// lineEnd is the item on line line of items that the caret goes to for a
+// point before the line, if first, or after it: its first text item in
+// layout order, or its last, unless a text field on it is farther out.
+func lineEnd(items []caretItem, line uint32, first bool) caretItem {
+	k := -1
 	for i, it := range items {
-		if it.line == items[above].line {
-			last = i
+		if it.line == line && it.from >= 0 && (!first || k < 0) {
+			k = i
 		}
 	}
-	return p.caretIn(ws, items[last], math.Inf(1))
+	for i, it := range items {
+		if it.line == line && it.from < 0 && (k < 0 || first && it.left < items[k].left || !first && it.right > items[k].right) {
+			k = i
+		}
+	}
+	return items[k]
+}
+
+// fieldOf is text field r, or the one r is in, or 0.
+func (p *Page) fieldOf(r dom.Ref) dom.Ref {
+	for ; r != 0; r = p.doc.Parent(r) {
+		if p.doc.IsElement(r) && p.node(r).IsTextField() {
+			return r
+		}
+	}
+	return 0
+}
+
+// withFields is items with an item for each text field on block b's
+// lines, which the caret goes before or after as a whole, as in Blink: on
+// the line of the text it is level with, or else on one with the fields
+// it is level with, whose boxes make the line's height.
+func (p *Page) withFields(b dom.Ref, items []caretItem) []caretItem {
+	words := len(items)
+	for r := p.doc.FirstChild(b); r != 0; r = nextNode(p.doc, r, b) {
+		if !p.doc.IsElement(r) || !p.node(r).IsTextField() || p.blockOf(r) != b {
+			continue
+		}
+		x, y, w, h, ok := p.node(r).bounds(true)
+		if !ok || w <= 0 || h <= 0 {
+			continue
+		}
+		it := caretItem{node: r, from: -1, to: -1, line: ^uint32(0) - uint32(len(items)), left: x, top: y, right: x + w, bottom: y + h, lineTop: y, lineBottom: y + h}
+		for i, o := range items {
+			if y >= o.lineBottom || y+h <= o.lineTop {
+				continue
+			}
+			it.line, it.lineTop, it.lineBottom = o.line, o.lineTop, o.lineBottom
+			if i >= words {
+				it.lineTop, it.lineBottom = min(o.lineTop, y), max(o.lineBottom, y+h)
+				for k := words; k < len(items); k++ {
+					if items[k].line == it.line {
+						items[k].lineTop, items[k].lineBottom = it.lineTop, it.lineBottom
+					}
+				}
+			}
+			break
+		}
+		items = append(items, it)
+	}
+	return items
 }
 
 // caretOnLine is where the caret goes for x on line line of items: in
@@ -418,8 +475,16 @@ func (p *Page) caretOnLine(ws []placedWord, items []caretItem, line uint32, x fl
 	return p.caretIn(ws, items[before], x)
 }
 
-// caretIn is the place in text item it nearest x.
+// caretIn is the place in text item it nearest x, or before text field
+// item it or after it.
 func (p *Page) caretIn(ws []placedWord, it caretItem, x float64) (Node, int, bool) {
+	if it.from < 0 {
+		i := p.childIndex(it.node)
+		if x >= (it.left+it.right)/2 {
+			i++
+		}
+		return p.node(p.doc.Parent(it.node)), i, true
+	}
 	x = max(it.left, min(it.right, x))
 	off, near := int32(-1), math.Inf(1)
 	for _, w := range ws[it.from:it.to] {

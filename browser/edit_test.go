@@ -363,3 +363,10 @@ func TestEditBlocksChrome(t *testing.T) {
 func TestFrameEditChrome(t *testing.T) {
 	chromeCases(t, "testdata/frameedit/frameedit", nil, ContextOptions{}, "")
 }
+
+// TestSelectionEventsChrome changes the selection of the document and of
+// text fields by script, keys and the mouse, and checks the
+// selectionchange, selectstart and select events Chrome fires for each.
+func TestSelectionEventsChrome(t *testing.T) {
+	chromeCases(t, "testdata/selevents/selevents", nil, ContextOptions{}, "")
+}

@@ -144,6 +144,11 @@ type events struct {
 	// selecting is the text field the main button was pressed in, whose
 	// selection the mouse drags.
 	selecting Node
+	// pressing is set while a mouse press moves focus, and pressFocus is
+	// the editing host it focused, whose caret goes to its start only
+	// once the press placed none in it, as in Chrome.
+	pressing   bool
+	pressFocus Node
 	// over is the element the mouse pointer's events last went to, for
 	// its boundary events; capture is the element that has captured it
 	// and pending the one to have it before its next event.
@@ -533,6 +538,8 @@ func (p *Page) setFocus(n Node, visible bool) {
 	p.changed()
 	switch {
 	case old == n || p.onEdit == nil || n.IsZero():
+	case n.EditingHost() == n && p.events.pressing:
+		p.events.pressFocus = n
 	case n.EditingHost() == n:
 		defer p.onEdit(n, "focus", "")
 	case n.IsTextField():
@@ -1392,7 +1399,9 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 			f = f.Parent()
 		}
 		p.focusFrame = 0
+		p.events.pressing = true
 		p.setFocus(f.orZero(), false)
+		p.events.pressing = false
 		if button == 0 {
 			p.events.dragFrom, p.events.dragAt = p.draggable(t), [2]float64{x, y}
 			switch {
@@ -1406,6 +1415,10 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 			case !t.IsTextField() && p.onEdit != nil:
 				p.placeEdit(t, x, y, m.Shift)
 			}
+		}
+		if h := p.events.pressFocus; !h.IsZero() {
+			p.events.pressFocus = Node{}
+			p.onEdit(h, "focus", "")
 		}
 	}
 	if button == 2 {
@@ -1773,10 +1786,18 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		}
 		return
 	case (key == "a" || key == "A") && (m.Ctrl || m.Meta):
-		if t.IsTextField() {
-			s, e, _ := t.Selection()
+		switch {
+		case t.IsTextField():
+			if t.Value() == "" || !t.Dispatch(&Event{Type: "selectstart", Bubbles: true, Cancelable: true, Trusted: true}) {
+				return
+			}
 			t.Select()
-			p.keySelected(t, s, e)
+			if s, e, _ := t.Selection(); s != e {
+				t.Dispatch(&Event{Type: "select", Bubbles: true, Trusted: true})
+			}
+			p.selectionChanged(t.ref())
+		case p.onEdit != nil:
+			p.onEdit(t, "selectAll", "")
 		}
 		return
 	case utf8.RuneCountInString(key) == 1 && !m.Ctrl && !m.Meta:

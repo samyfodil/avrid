@@ -31,12 +31,20 @@ func TestPasteChrome(t *testing.T) {
 		"() => clip({ 'text/plain': 'INIT' })")
 }
 
+// clickPoint is where a click step ["click", id, dx, dy] presses: dx, dy
+// px from the corner of the element of that id.
+const clickPoint = `([id, dx, dy]) => {
+	const r = document.getElementById(id).getBoundingClientRect();
+	return [r.left + +dx, r.top + +dy];
+}`
+
 // chromeCases runs each case of file name+".json" — a name, then steps:
 // ["js", src] evaluates src, awaiting what it gives, ["press", keys...]
-// presses keys and ["type", s] types s — in a new page of a context with
-// opt that loads name+".html", after evaluating first if set, and
-// compares what the page's dump() gives after, line breaks escaped, with
-// what Chrome 143 gave, in name+".want", but for the cases differs names.
+// presses keys, ["type", s] types s and ["click", id, dx, dy] clicks at
+// clickPoint — in a new page of a context with opt that loads
+// name+".html", after evaluating first if set, and compares what the
+// page's dump() gives after, line breaks escaped, with what Chrome 143
+// gave, in name+".want", but for the cases differs names.
 func chromeCases(t *testing.T, name string, differs map[string]string, opt ContextOptions, first string) {
 	t.Helper()
 	ctx := context.Background()
@@ -106,6 +114,14 @@ func chromeCases(t *testing.T, name string, differs map[string]string, opt Conte
 				for _, key := range args {
 					if err = k.Press(ctx, key); err != nil {
 						break
+					}
+				}
+			case "click":
+				var raw json.RawMessage
+				var at [2]float64
+				if raw, err = p.Evaluate(ctx, clickPoint, args); err == nil {
+					if err = json.Unmarshal(raw, &at); err == nil {
+						err = p.Mouse().Click(ctx, at[0], at[1])
 					}
 				}
 			}

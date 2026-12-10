@@ -17,7 +17,8 @@ import (
 // not focused: [start, end) in bytes of its value, the caret at start if
 // back. scroll is how far an input's line is scrolled, which the next
 // render changes to show the caret if reveal, set when the user moved
-// it; goal is the x a caret moving up and down keeps to, or NaN.
+// it; goal is the x a caret moving up and down keeps to, or NaN. was
+// and wasBack are the selection as selectionchange last had it.
 type fieldSel struct {
 	n          dom.Ref
 	start, end int
@@ -25,6 +26,8 @@ type fieldSel struct {
 	reveal     bool
 	scroll     float32
 	goal       float64
+	was        [2]int
+	wasBack    bool
 }
 
 // IsTextField reports whether n is a text area or a text input.
@@ -65,6 +68,7 @@ func (n Node) SetValue(v string) {
 	v = n.Value()
 	s := n.p.selOf(n)
 	s.start, s.end, s.back = len(v), len(v), false
+	n.p.selMoved(s)
 }
 
 func (n Node) setValue(v string) bool {
@@ -113,15 +117,98 @@ func (n Node) Selection() (start, end int, backward bool) {
 
 // SetSelection selects bytes [start, end) of text field n's value, kept
 // inside it at character boundaries, start moved to end if after it,
-// with the caret at start if backward.
-func (n Node) SetSelection(start, end int, backward bool) {
+// with the caret at start if backward, reporting whether that changed
+// it.
+func (n Node) SetSelection(start, end int, backward bool) bool {
 	if !n.IsTextField() {
-		return
+		return false
 	}
 	s := n.p.selOf(n)
+	v := n.Value()
+	a, b := s.clamped(v)
+	was := [3]int{a, b, boolInt(s.back && a != b)}
 	s.start, s.end, s.back, s.goal = min(start, end), end, backward, math.NaN()
-	s.clamped(n.Value())
+	a, b = s.clamped(v)
 	n.p.changed()
+	n.p.selMoved(s)
+	return was != [3]int{a, b, boolInt(s.back && a != b)}
+}
+
+// SetRangeText sets text field n's value to v, as its setRangeText does,
+// its selection where it was in the text until it selects bytes
+// [start, end) of v, and reports whether that changed it.
+func (n Node) SetRangeText(v string, start, end int) bool {
+	if !n.IsTextField() {
+		return false
+	}
+	s := n.p.selOf(n)
+	a, b := s.clamped(n.Value())
+	back := s.back && a != b
+	n.setValue(v)
+	s.start, s.end, s.back, s.goal = min(start, end), end, false, math.NaN()
+	c, d := s.clamped(n.Value())
+	n.p.changed()
+	n.p.selMoved(s)
+	return a != c || b != d || back
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// selMoved queues selectionchange at the text field of selection s if s
+// changed since the last one queued there.
+func (p *Page) selMoved(s *fieldSel) {
+	back := s.back && s.start != s.end
+	if s.was == [2]int{s.start, s.end} && s.wasBack == back {
+		return
+	}
+	s.was, s.wasBack = [2]int{s.start, s.end}, back
+	p.selectionChanged(s.n)
+}
+
+// SelectionChanged queues a task to fire selectionchange at n, a document
+// whose selection changed or a text field whose did, unless one is
+// queued there, as Chrome has one fire for all the changes until it does:
+// at a field, it bubbles.
+func (n Node) SelectionChanged() {
+	if n.node() {
+		n.p.selectionChanged(n.ref())
+	}
+}
+
+type selChange struct{ field bool }
+
+func (p *Page) selectionChanged(r dom.Ref) {
+	if _, ok := p.selChanges[r]; ok {
+		return
+	}
+	t := &selChange{field: p.node(r).IsTextField()}
+	if p.selChanges == nil {
+		p.selChanges = map[dom.Ref]*selChange{}
+	}
+	p.selChanges[r] = t
+	p.queueTimerTask(func() {
+		for r, o := range p.selChanges {
+			if o == t {
+				delete(p.selChanges, r)
+				p.node(r).Dispatch(&Event{Type: "selectionchange", Bubbles: t.field, Trusted: true})
+				return
+			}
+		}
+	})
+}
+
+// ScriptSelected fires select at text field n, whose selection a script
+// changed, as Chrome does with the next frame.
+func (n Node) ScriptSelected() {
+	if n.IsTextField() {
+		ls := &n.p.toplayer
+		ls.frameEvents = append(ls.frameEvents, frameEvent{r: n.ref(), e: &Event{Type: "select", Bubbles: true, Trusted: true}})
+	}
 }
 
 // selection is the layout's Selection of the focused text field, if
@@ -319,6 +406,7 @@ func (p *Page) moveCaret(t Node, key string, m Mods) {
 	s.setEnds(anchor, caret)
 	s.reveal = true
 	p.changed()
+	p.selMoved(s)
 }
 
 func before(v string, i int) int {
@@ -391,6 +479,7 @@ func (p *Page) selectAround(f Node, clicks int) {
 	s.setEnds(a, b)
 	s.goal, s.reveal = math.NaN(), true
 	p.changed()
+	p.selMoved(s)
 }
 
 // wordAround is the word, run of spaces, or other character that starts
@@ -513,6 +602,7 @@ func (p *Page) placeCaret(t Node, x, y float64, extend bool) {
 	s.setEnds(anchor, o)
 	s.goal, s.reveal = math.NaN(), true
 	p.changed()
+	p.selMoved(s)
 }
 
 // editable reports whether the user can change text field t's value.
@@ -563,6 +653,7 @@ func (p *Page) replace(t Node, text string, del int, step bool) (string, bool) {
 		t.p.attrChanged(t.ref(), "value")
 	}
 	s.start, s.end, s.back, s.goal, s.reveal = a+len(text), a+len(text), false, math.NaN(), true
+	p.selMoved(s)
 	if step {
 		p.pushUndo(undoStep{n: t, before: before, after: p.fieldState(t)})
 		return text, true

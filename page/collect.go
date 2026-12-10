@@ -40,11 +40,14 @@ func (p *Page) Collect() {
 			live = append(live, h)
 		}
 	}
-	roots := make([]dom.Ref, len(live), len(live)+len(p.toggles)+len(p.toplayer.frameEvents))
+	roots := make([]dom.Ref, len(live), len(live)+len(p.toggles)+len(p.selChanges)+len(p.toplayer.frameEvents))
 	for i, h := range live {
 		roots[i] = h.r
 	}
 	for r := range p.toggles {
+		roots = append(roots, r)
+	}
+	for r := range p.selChanges {
 		roots = append(roots, r)
 	}
 	for _, f := range p.toplayer.frameEvents {
@@ -99,6 +102,15 @@ func (p *Page) Collect() {
 			}
 		}
 		p.toggles = toggles
+	}
+	if len(p.selChanges) > 0 {
+		changes := make(map[dom.Ref]*selChange, len(p.selChanges))
+		for r, t := range p.selChanges {
+			if r = fwd(r); r != 0 {
+				changes[r] = t
+			}
+		}
+		p.selChanges = changes
 	}
 	if len(p.files) > 0 {
 		files := make(map[dom.Ref]pickedFiles, len(p.files))

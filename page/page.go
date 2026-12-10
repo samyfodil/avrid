@@ -298,12 +298,16 @@ type Page struct {
 	// onFullscreenRemoved exits fullscreen as the fullscreen element
 	// leaves the document.
 	onFullscreenRemoved func()
-	// onTask takes the tasks the page queues; toggles are the toggle
-	// events queued, by element, and namedDetails is set once a details
-	// element with a name was seen.
+	// onTask and onTimerTask take the tasks the page queues; toggles are
+	// the toggle events queued, by element, and namedDetails is set once
+	// a details element with a name was seen.
 	onTask       func(task func())
+	onTimerTask  func(task func())
 	toggles      map[dom.Ref]*toggleTask
 	namedDetails bool
+	// selChanges are the documents and text fields a selectionchange
+	// event is queued for, each by the task that fires it.
+	selChanges map[dom.Ref]*selChange
 	// toplayer is the state of the dialogs and popovers.
 	toplayer topLayer
 	// unchanged is the text control the user edited since it last fired

@@ -70,8 +70,7 @@ frame's with no `src`, covers text, paragraphs, line breaks, deleting, selecting
 caret with the mouse, painting the selection and the caret, formatting by `execCommand` and
 Control+B, I and U, undo and redo, and copy, cut and paste, but the mouse does not select by
 dragging or double clicking outside text fields, and a frame with no `src` is not laid out
-(docs/automation.md, Editing). The document fires no `selectstart` or
-`selectionchange`.
+(docs/automation.md, Editing).
 
 ### Loading
 
@@ -124,6 +123,6 @@ being cut where it is measured.
 
 ### Tests
 
-`TestSandboxStorage` and `TestDocumentCookie` (`js`), `TestCookieStore` (`browser`) and
-`TestGoHeapIndependentOfImages` (`page`) occasionally fail on a heavily loaded machine, as when
-several packages' tests run at once, and pass when run again.
+`TestSandboxStorage`, `TestDocumentCookie` and `TestStorageEvents` (`js`), `TestCookieStore`
+(`browser`) and `TestGoHeapIndependentOfImages` (`page`) occasionally fail on a heavily loaded
+machine, as when several packages' tests run at once, and pass when run again.

@@ -424,7 +424,8 @@ func (p *Page) requestCloseDialog(r dom.Ref, value string, set bool, source Node
 func (p *Page) FrameEventsQueued() bool { return len(p.toplayer.frameEvents) > 0 }
 
 // FireFrameEvents fires the events queued for the frame being made:
-// dialogs' close events and the Fullscreen API's.
+// dialogs' close events, the Fullscreen API's, and the select events of
+// text fields whose selection a script set.
 func (p *Page) FireFrameEvents() {
 	for len(p.toplayer.frameEvents) > 0 {
 		evs := p.toplayer.frameEvents

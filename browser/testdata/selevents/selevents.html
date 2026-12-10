@@ -1,0 +1,19 @@
+<!doctype html>
+<html id=root>
+<script>
+var log = [];
+const desc = n => !n ? "null" : n.nodeType === 3 ? JSON.stringify(n.data) : n.nodeType === 9 ? (n === document ? "doc" : "framedoc") : n.id || n.localName;
+const at = () => {
+	const s = getSelection();
+	return s.rangeCount ? desc(s.anchorNode) + ":" + s.anchorOffset + (s.isCollapsed ? "" : "-" + desc(s.focusNode) + ":" + s.focusOffset) : "none";
+};
+for (const t of ["selectionchange", "selectstart", "select"])
+	document.addEventListener(t, ev => log.push(t + "@" + desc(ev.target) + (ev.bubbles ? " b" : "") + (ev.cancelable ? " c" : "") + (ev.composed ? " x" : "") + (ev.isTrusted ? " t" : "") + " " + at()), true);
+for (const t of ["mousedown", "focus", "input"]) document.addEventListener(t, ev => log.push(t + "@" + desc(ev.target)), true);
+document.addEventListener("keydown", ev => log.push("keydown " + ev.key), true);
+const flush = () => new Promise(r => setTimeout(r, 30));
+const begin = () => flush().then(() => { log.length = 0; });
+const fields = () => [i, t].map(f => f.selectionStart + "," + f.selectionEnd + "," + f.selectionDirection).join(" ");
+function dump() { return log.join(" | ") + " || " + at() + " || " + fields(); }
+</script>
+<body><p id=p>hello <b>bold</b> world</p><div id=e contenteditable>abc def</div><input id=i value=field><textarea id=t>area</textarea>

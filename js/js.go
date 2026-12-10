@@ -776,6 +776,7 @@ func (r *Runtime) boot() (err error) {
 	vm.TrackPromiseRejections()
 	p.OnCollect(r.collected)
 	p.OnTask(r.queueTask)
+	p.OnTimerTask(r.queueTimerTask)
 	return nil
 }
 
