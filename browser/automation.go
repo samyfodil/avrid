@@ -553,8 +553,8 @@ func (p *Page) navigate(ctx context.Context, opt GotoOptions, start func(t *Tab)
 	return &Response{URL: l.url, Status: l.reply.Status, Header: l.reply.Header}, nil
 }
 
-// ErrContextDestroyed is the error of an Evaluate whose page went to
-// another document before what it ran settled.
+// ErrContextDestroyed is the error of an Evaluate whose page, or frame,
+// went to another document before what it ran settled.
 var ErrContextDestroyed = errors.New("browser: the page went to another document")
 
 // Evaluate runs src in the page: a function, which it calls with arg as
@@ -581,7 +581,8 @@ func (p *Page) evaluate(ctx context.Context, src string, arg any, tg target, all
 	}
 	var out json.RawMessage
 	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
-		var rt *js.Runtime
+		var top, rt *js.Runtime
+		var in page.Node
 		var done bool
 		var result error
 		try := func() (bool, error) {
@@ -601,15 +602,33 @@ func (p *Page) evaluate(ctx context.Context, src string, arg any, tg target, all
 					}
 					nodes = []page.Node{n}
 				}
-				rt = t.rt
-				rt.EvaluateOn(ctx, src, nodes, all, a, func(v []byte, err error) {
-					done, out, result = true, v, err
-				})
+				top, rt = t.rt, t.rt
+				if len(nodes) > 0 {
+					in = nodes[0]
+					var ok bool
+					if rt, ok = scriptedBy(t.rt, in); !ok {
+						return true, ErrContextDestroyed
+					}
+				}
+				settle := func(v []byte, err error) { done, out, result = true, v, err }
+				if !all && !in.IsZero() && in.Type() == page.DocumentNode {
+					rt.EvaluateIn(ctx, in, src, a, settle)
+				} else {
+					rt.EvaluateOn(ctx, src, nodes, all, a, settle)
+				}
 			}
-			if !done && t.rt != rt {
+			if done {
+				return true, result
+			}
+			if t.rt != top {
 				return true, ErrContextDestroyed
 			}
-			return done, result
+			if !in.IsZero() {
+				if now, ok := scriptedBy(t.rt, in); !ok || now != rt {
+					return true, ErrContextDestroyed
+				}
+			}
+			return false, nil
 		}
 		if d, err := try(); d {
 			return nil, err

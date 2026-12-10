@@ -141,7 +141,7 @@ func (l *Locator) InnerHTML(ctx context.Context) (string, error) {
 // as Playwright has it: a box of some size, with visibility visible.
 func (l *Locator) IsVisible(ctx context.Context) (bool, error) {
 	res, err := l.ask(ctx, "visible", "", func(t *Tab, out *browserv1.ElementResponse) (waiting, error) {
-		ns, err := l.query(t)
+		ns, err := l.run(t, true)
 		switch {
 		case err != nil:
 			return "", err
@@ -220,9 +220,14 @@ func (l *Locator) IsChecked(ctx context.Context) (bool, error) {
 
 // Focus focuses the element l finds, once it finds one.
 func (l *Locator) Focus(ctx context.Context) error {
-	_, err := l.on(ctx, "focus", "", func(n page.Node, _ *browserv1.ElementResponse) error {
+	_, err := l.ask(ctx, "focus", "", func(t *Tab, _ *browserv1.ElementResponse) (waiting, error) {
+		n, w, err := l.p.find(t, l.target())
+		if w != "" || err != nil {
+			return w, err
+		}
+		focusFrames(t, n)
 		n.Focus()
-		return nil
+		return "", nil
 	})
 	return err
 }
@@ -238,6 +243,7 @@ func (l *Locator) BoundingBox(ctx context.Context) (Box, bool, error) {
 		}
 		_, sy = t.rt.Page().ScrollPosition()
 		if x, y, width, h, ok := n.Bounds(); ok {
+			x, y = topPoint(t.rt, n, x, y)
 			out.Ok, out.Box = true, []float64{x, y - sy, width, h}
 		}
 		return "", nil
@@ -257,7 +263,7 @@ func (l *Locator) WaitFor(ctx context.Context, state ElementState) error {
 		return fmt.Errorf("browser: no element state %q", state)
 	}
 	_, err := l.ask(ctx, "wait for", string(state), func(t *Tab, _ *browserv1.ElementResponse) (waiting, error) {
-		ns, err := l.query(t)
+		ns, err := l.run(t, true)
 		switch {
 		case err != nil:
 			return "", err

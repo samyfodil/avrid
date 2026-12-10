@@ -145,17 +145,65 @@ func (p *Page) frameAt(x, y float64) (*Page, Node, float64, float64) {
 			return nil, Node{}, 0, 0
 		}
 	}
-	ox, oy, _, _, ok := n.Bounds()
+	ox, oy, ok := p.FrameOrigin(n)
 	if !ok {
 		return nil, Node{}, 0, 0
 	}
-	if r := p.styleOf(n.ref()); r != 0 {
-		s := style.Get(p.mem, r)
-		ox += float64(s.Border[style.Left] + s.Pad[style.Left])
-		oy += float64(s.Border[style.Top] + s.Pad[style.Top])
-	}
 	sx, sy := child.ScrollPosition()
 	return child, n, x - ox + sx, y - oy + sy
+}
+
+// FrameOrigin is the page point where the document frame element n shows
+// live is drawn: the corner of n's content box, as last laid out.
+func (p *Page) FrameOrigin(n Node) (x, y float64, ok bool) {
+	if n.p != p {
+		return 0, 0, false
+	}
+	if x, y, _, _, ok = n.Bounds(); !ok {
+		return 0, 0, false
+	}
+	if r := p.styleOf(n.ref()); r != 0 {
+		s := style.Get(p.mem, r)
+		x += float64(s.Border[style.Left] + s.Pad[style.Left])
+		y += float64(s.Border[style.Top] + s.Pad[style.Top])
+	}
+	return x, y, true
+}
+
+// ElementAtDeep is the element at page point (x, y), or if that is a
+// frame element showing a document live, the element at the point in
+// that document, and so on down.
+func (p *Page) ElementAtDeep(x, y float64) Node {
+	n := p.ElementAt(x, y)
+	if n.IsZero() {
+		return n
+	}
+	c := p.liveFrames[n.ref()]
+	if c == nil {
+		return n
+	}
+	ox, oy, ok := p.FrameOrigin(n)
+	if !ok {
+		return n
+	}
+	sx, sy := c.ScrollPosition()
+	if in := c.ElementAtDeep(x-ox+sx, y-oy+sy); !in.IsZero() {
+		return in
+	}
+	return n
+}
+
+// FocusFrame gives the keys to the document frame element n shows live,
+// as pressing a button in it does.
+func (p *Page) FocusFrame(n Node) {
+	c := p.liveFrames[n.ref()]
+	if n.p != p || n.IsZero() || c == nil || p.events.keyFrame == c {
+		return
+	}
+	if p.events.keyFrame == nil {
+		p.setFocus(Node{}, false)
+	}
+	p.events.keyFrame = c
 }
 
 // intoFrame moves the mouse into live frame child, out of the one it was

@@ -28,26 +28,43 @@ var funcLike = regexp.MustCompile(`^(async)?\s*function(\s|\()`)
 // JSON, nil for undefined, or what it threw as a *Thrown; done is called
 // once, on the page's goroutine, now or as the page runs on.
 func (r *Runtime) Evaluate(ctx context.Context, src string, arg []byte, done func(result []byte, err error)) {
-	r.EvaluateOn(ctx, src, nil, false, arg, done)
+	r.evaluate(ctx, page.Node{}, src, nil, false, false, arg, done)
+}
+
+// EvaluateIn is Evaluate in the window whose document is doc: r's own,
+// or that of one of its about:blank frames.
+func (r *Runtime) EvaluateIn(ctx context.Context, doc page.Node, src string, arg []byte, done func(result []byte, err error)) {
+	r.evaluate(ctx, doc, src, nil, false, false, arg, done)
 }
 
 // EvaluateOn is Evaluate of a function that takes elements first: the
-// one of nodes, or with all, an array of them, then the value of arg.
+// one of nodes, or with all, an array of them, then the value of arg. It
+// runs in the window whose document holds the first.
 func (r *Runtime) EvaluateOn(ctx context.Context, src string, nodes []page.Node, all bool, arg []byte, done func(result []byte, err error)) {
-	r.evaluate(ctx, src, nodes, all, false, arg, done)
+	var in page.Node
+	if len(nodes) > 0 {
+		in = nodes[0]
+	}
+	r.evaluate(ctx, in, src, nodes, all, false, arg, done)
 }
 
-// Poll is Evaluate of src at each animation frame until what it gives is
-// truthy, then settled as Evaluate settles it: a function called with
+// Poll is EvaluateIn of src at each animation frame until what it gives
+// is truthy, then settled as Evaluate settles it: a function called with
 // the value of arg, or a script evaluated anew each time.
-func (r *Runtime) Poll(ctx context.Context, src string, arg []byte, done func(result []byte, err error)) {
-	r.evaluate(ctx, src, nil, false, true, arg, done)
+func (r *Runtime) Poll(ctx context.Context, doc page.Node, src string, arg []byte, done func(result []byte, err error)) {
+	r.evaluate(ctx, doc, src, nil, false, true, arg, done)
 }
 
-func (r *Runtime) evaluate(ctx context.Context, src string, nodes []page.Node, all, poll bool, arg []byte, done func(result []byte, err error)) {
+// evaluate runs src in the window whose document holds in, the page's if
+// in is zero.
+func (r *Runtime) evaluate(ctx context.Context, in page.Node, src string, nodes []page.Node, all, poll bool, arg []byte, done func(result []byte, err error)) {
 	src = strings.TrimSpace(src)
 	if funcLike.MatchString(src) {
 		src = "(" + src + ")"
+	}
+	var b *blankWin
+	if !in.IsZero() {
+		b = r.blankIn(in)
 	}
 	r.evalSeq++
 	id := r.evalSeq
@@ -58,7 +75,15 @@ func (r *Runtime) evaluate(ctx context.Context, src string, nodes []page.Node, a
 	r.taskBegins()
 	defer r.taskEnds()
 	err := r.vm.RunContext(ctx, func() error {
-		v, err := r.vm.RunScript("avrid:evaluate", src)
+		var v wjs.Value
+		var err error
+		automate := r.automate
+		if b != nil {
+			v, err = r.vm.RunScriptInContext(b.g, "avrid:evaluate", src, wjs.Value{})
+			automate = b.automate
+		} else {
+			v, err = r.vm.RunScript("avrid:evaluate", src)
+		}
 		if err != nil {
 			return err
 		}
@@ -85,7 +110,7 @@ func (r *Runtime) evaluate(ctx context.Context, src string, nodes []page.Node, a
 				els = vs[0]
 			}
 		}
-		_, err = r.automate.Call(wjs.Value{}, v, a, r.val(id), r.val(mode), els)
+		_, err = automate.Call(wjs.Value{}, v, a, r.val(id), r.val(mode), els)
 		return err
 	})
 	if err != nil {

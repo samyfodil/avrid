@@ -149,6 +149,76 @@ func (r *Runtime) renameFrames() {
 	}
 }
 
+// A Window is the window an iframe shows its document in: the document,
+// the runtime its scripts run in, and its URL. A document loaded from a
+// URL has a runtime of its own; an about:blank one has a realm of its
+// parent's.
+type Window struct {
+	Document page.Node
+	Runtime  *Runtime
+	URL      string
+}
+
+// FrameWindow is the window of iframe el of a document r scripts, made
+// now, with make, if el shows about:blank and no script has reached it
+// yet; false while its document is on its way, and for an iframe that
+// shows its srcdoc, which is drawn without a window.
+func (r *Runtime) FrameWindow(el page.Node, make bool) (Window, bool) {
+	if el.LocalName() != "iframe" || !el.IsConnected() || el.HasAttr("srcdoc") {
+		return Window{}, false
+	}
+	if fd := r.frameOf(el); fd != nil {
+		if fd.rt == nil {
+			return Window{}, false
+		}
+		return Window{Document: fd.rt.page.Document(), Runtime: fd.rt, URL: fd.rt.docURLOf(fd.rt.win)}, true
+	}
+	if b := r.blankFor(el, make); b != nil {
+		return Window{Document: b.doc, Runtime: r, URL: b.docURL()}, true
+	}
+	return Window{}, false
+}
+
+// Scripts is the runtime, r or that of one of its frames at any depth,
+// whose page is pg; false for none, as for the page of a frame that has
+// gone to another document, whose nodes are not to be touched any more.
+func (r *Runtime) Scripts(pg *page.Page) (*Runtime, bool) {
+	if r.page == pg {
+		return r, true
+	}
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			if rt, ok := fd.rt.Scripts(pg); ok {
+				return rt, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// FrameElement is the iframe whose window's document is doc, and the
+// runtime that scripts the document it is in, looked for in r's frames
+// and theirs; false for none.
+func (r *Runtime) FrameElement(doc page.Node) (page.Node, *Runtime, bool) {
+	for _, b := range r.blanks {
+		if b.doc == doc {
+			return b.el, r, true
+		}
+	}
+	for _, fd := range r.frames {
+		if fd.rt == nil {
+			continue
+		}
+		if fd.rt.page.Document() == doc {
+			return fd.el, r, true
+		}
+		if el, rt, ok := fd.rt.FrameElement(doc); ok {
+			return el, rt, true
+		}
+	}
+	return page.Node{}, nil, false
+}
+
 func (r *Runtime) frameOf(n page.Node) *frameDoc {
 	for _, fd := range r.frames {
 		if fd.el == n {

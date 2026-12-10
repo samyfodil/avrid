@@ -1,0 +1,258 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestFrames checks frames against what Playwright 1.58 gives in Chrome
+// 143 for the same pages: frames listed, found by name and URL, entered
+// by frame locators, and read, acted on and waited for inside, nested
+// too. Playwright lists frames in the order they were made, avrid in
+// tree order; the frames are the same.
+func TestFrames(t *testing.T) {
+	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 600, ActionTimeout: 3 * time.Second, NavigationTimeout: 3 * time.Second}, map[string]string{
+		"/": `<body style="margin:0"><iframe name=one src="/inner" style="position:absolute;left:100px;top:50px;width:300px;height:200px;border:0"></iframe>
+<iframe id=two style="position:absolute;left:100px;top:300px;width:300px;height:100px;border:5px solid;padding:7px"></iframe>
+<iframe id=three srcdoc="<p>srcdoc</p>"></iframe>
+<iframe src="/named" name=four></iframe>
+<script>const d = two.contentDocument; d.body.innerHTML = '<button id=b2>blank</button>';</script>`,
+		"/inner":  `<body style="margin:0"><button id=b1 style="margin:10px" onclick="document.title='clicked '+event.clientX+','+event.clientY">inner</button><iframe src="/deep" name=deep></iframe>`,
+		"/deep":   `<p id=d>deep</p>`,
+		"/named":  `<script>window.name = 'renamed'</script><p>named</p>`,
+		"/two":    `<iframe src="/a"></iframe><iframe src="/b"></iframe><div id=d>x</div>`,
+		"/a":      `<p>a</p>`,
+		"/b":      `<p>b</p><p>b2</p>`,
+		"/keys":   `<body style="margin:0"><input id=top><iframe name=one src="/keyed" style="position:absolute;left:100px;top:50px;width:300px;height:200px;border:0"></iframe>`,
+		"/keyed":  `<body style="margin:0"><input id=i onkeydown="document.title += event.key"><a id=go href="/keyed2">go</a><script>window.later = 0; setTimeout(() => window.later = 5, 100)</script>`,
+		"/keyed2": `<p id=p2>two</p>`,
+	})
+	ctx := context.Background()
+	short := func() context.Context {
+		c, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		t.Cleanup(cancel)
+		return c
+	}
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	b1 := p.FrameLocator("iframe[name=one]").Locator("#b1")
+	if err := b1.WaitFor(ctx, Attached); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Frame(FrameOptions{Name: "deep"}).Locator("#d").WaitFor(ctx, Attached); err != nil {
+		t.Fatal(err)
+	}
+
+	fs, err := p.Frames(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range fs {
+		got = append(got, fmt.Sprintf("%q %s %d", f.Name, strings.Replace(f.URL, srv.URL, "B", 1), f.Parent))
+	}
+	if g, want := strings.Join(got, "\n"), `"" B/ -1
+"one" B/inner 0
+"deep" B/deep 1
+"two" about:blank 0
+"three" about:srcdoc 0
+"four" B/named 0`; g != want {
+		t.Errorf("frames:\n%s\nwant:\n%s", g, want)
+	}
+	if v, err := fs[2].Frame.Locator("#d").TextContent(ctx); err != nil || v != "deep" {
+		t.Errorf("the listed frame deep has %q %v", v, err)
+	}
+
+	for _, c := range []struct {
+		opt   FrameOptions
+		found bool
+	}{
+		{FrameOptions{Name: "one"}, true},
+		{FrameOptions{Name: "two"}, true},
+		{FrameOptions{Name: "four"}, true},
+		{FrameOptions{Name: "renamed"}, false},
+		{FrameOptions{Name: "deep"}, true},
+		{FrameOptions{URL: URLRegexp(regexp.MustCompile(`inner`))}, true},
+		{FrameOptions{URL: Glob("**/deep")}, true},
+		{FrameOptions{URL: Glob(srv.URL + "/deep")}, true},
+		{FrameOptions{Name: "one", URL: Glob("**/deep")}, false},
+	} {
+		n, err := p.Frame(c.opt).Locator("body").Count(ctx)
+		if err != nil || (n == 1) != c.found {
+			t.Errorf("Frame(%+v) has %d bodies %v, want it found %v", c.opt, n, err, c.found)
+		}
+	}
+
+	if err := b1.Click(ctx); err != nil {
+		t.Fatal(err)
+	}
+	one := p.Frame(FrameOptions{Name: "one"})
+	if v, err := one.Title(ctx); err != nil || v != "clicked 32,20" {
+		t.Errorf("the title in one after a click: %q %v", v, err)
+	}
+	if v, err := p.Title(ctx); err != nil || v != "" {
+		t.Errorf("the page's title after a click in one: %q %v", v, err)
+	}
+	if v, err := one.Evaluate(ctx, "() => location.pathname", nil); err != nil || string(v) != `"/inner"` {
+		t.Errorf("one evaluates %s %v", v, err)
+	}
+	if v, err := one.URL(ctx); err != nil || v != srv.URL+"/inner" {
+		t.Errorf("one is at %s %v", v, err)
+	}
+	if v, err := one.Name(ctx); err != nil || v != "one" {
+		t.Errorf("one is named %q %v", v, err)
+	}
+	if v, err := b1.TextContent(ctx); err != nil || v != "inner" {
+		t.Errorf("b1's text %q %v", v, err)
+	}
+	if v, err := p.FrameLocator("iframe[name=one]").FrameLocator("iframe").Locator("#d").TextContent(ctx); err != nil || v != "deep" {
+		t.Errorf("#d of the frame in one: %q %v", v, err)
+	}
+	if b, ok, err := b1.BoundingBox(ctx); err != nil || !ok || b != (Box{110, 60, 45.640625, 21}) {
+		t.Errorf("b1's box %+v %v %v", b, ok, err)
+	}
+	if v, err := p.FrameLocator("#two").Locator("#b2").TextContent(ctx); err != nil || v != "blank" {
+		t.Errorf("#b2 of the about:blank frame: %q %v", v, err)
+	}
+	if n, err := p.Locator("#two").ContentFrame().Locator("#b2").Count(ctx); err != nil || n != 1 {
+		t.Errorf("ContentFrame finds %d %v", n, err)
+	}
+	if v, _, err := p.FrameLocator("#two").Owner().Attribute(ctx, "id"); err != nil || v != "two" {
+		t.Errorf("the owner of #two's frame: %q %v", v, err)
+	}
+	if n, err := p.Locator("#b1").Count(ctx); err != nil || n != 0 {
+		t.Errorf("the page's locator finds %d in its frames %v", n, err)
+	}
+	two := p.Frame(FrameOptions{Name: "two"})
+	if v, err := two.Evaluate(ctx, "() => document.body.innerHTML", nil); err != nil || string(v) != `"<button id=\"b2\">blank</button>"` {
+		t.Errorf("two evaluates %s %v", v, err)
+	}
+	if v, err := two.Name(ctx); err != nil || v != "two" {
+		t.Errorf("two is named %q %v", v, err)
+	}
+	if _, err := p.FrameLocator("iframe").Locator("p").TextContent(short()); !errors.Is(err, ErrStrict) {
+		t.Errorf("a frame locator of four iframes: %v", err)
+	}
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := regexp.MustCompile(`(?m)^  - button "inner"[^\n]* \[ref=(e\d+)\]$`).FindStringSubmatch(snap)
+	if ref == nil || !regexp.MustCompile(`(?m)^- iframe \[ref=e\d+\]:\n  - button "inner"`).MatchString(snap) ||
+		!regexp.MustCompile(`(?m)^  - iframe \[ref=e\d+\]:\n    - paragraph \[ref=e\d+\]: deep$`).MatchString(snap) {
+		t.Fatalf("the snapshot does not show the frames' content:\n%s", snap)
+	}
+	if _, err := p.Evaluate(ctx, "() => document.title = ''", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Click(ctx, ref[1]); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := one.Title(ctx); err != nil || v != "clicked 32,20" {
+		t.Errorf("the title in one after a click by ref: %q %v", v, err)
+	}
+	if _, err := p.Evaluate(ctx, "() => document.querySelector('iframe[name=one]').remove()", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := one.Evaluate(short(), "() => 1", nil); err == nil {
+		t.Error("a removed frame evaluates")
+	}
+	if err := p.Click(ctx, ref[1]); !errors.Is(err, ErrStaleRef) {
+		t.Errorf("a click by the ref of a removed frame's button: %v", err)
+	}
+
+	if _, err := p.Goto(ctx, srv.URL+"/two", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		l    *Locator
+		n    int
+	}{
+		{"count", p.FrameLocator("iframe").Locator("p"), 1},
+		{"last", p.Locator("iframe").Last().ContentFrame().Locator("p"), 2},
+		{"none", p.FrameLocator("#nope").Locator("p"), 0},
+	} {
+		if err := p.Locator("iframe").Last().ContentFrame().Locator("p").First().WaitFor(ctx, Attached); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := c.l.Count(ctx); err != nil || n != c.n {
+			t.Errorf("%s: %d %v, want %d", c.name, n, err, c.n)
+		}
+	}
+	if _, err := p.FrameLocator("iframe").Locator("p").IsVisible(ctx); !errors.Is(err, ErrStrict) {
+		t.Errorf("IsVisible through two iframes: %v", err)
+	}
+	if _, err := p.Locator("iframe").Last().ContentFrame().Locator("p").TextContent(short()); !errors.Is(err, ErrStrict) {
+		t.Errorf("TextContent of two: %v", err)
+	}
+	if _, err := p.FrameLocator("#d").Locator("p").Count(ctx); err == nil || !strings.Contains(err.Error(), "not an iframe") {
+		t.Errorf("a frame locator of a div: %v", err)
+	}
+	if _, err := p.FrameLocator("#nope").Locator("p").TextContent(short()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a frame locator of nothing: %v", err)
+	}
+
+	if _, err := p.Goto(ctx, srv.URL+"/keys", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	f := p.FrameLocator("iframe")
+	keyed := p.Frame(FrameOptions{Name: "one"})
+	if err := f.Locator("#i").Fill(ctx, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Locator("#i").Press(ctx, "!"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := f.Locator("#i").InputValue(ctx); err != nil || v != "hello!" {
+		t.Errorf("the frame's input after fill and press: %q %v", v, err)
+	}
+	if v, err := keyed.Title(ctx); err != nil || v != "!" {
+		t.Errorf("the frame's title after fill and press: %q %v", v, err)
+	}
+	if err := p.Locator("#top").Fill(ctx, "top"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Locator("#top").Press(ctx, "?"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := p.Locator("#top").InputValue(ctx); err != nil || v != "top?" {
+		t.Errorf("the page's input after fill and press: %q %v", v, err)
+	}
+	if v, err := f.Locator("#i").InputValue(ctx); err != nil || v != "hello!" {
+		t.Errorf("the frame's input after the page's fill and press: %q %v", v, err)
+	}
+	if v, err := p.Evaluate(ctx, "() => document.activeElement.id", nil); err != nil || string(v) != `"top"` {
+		t.Errorf("the page's active element %s %v", v, err)
+	}
+	if v, err := keyed.WaitForFunction(ctx, "() => window.later", nil); err != nil || string(v) != "5" {
+		t.Errorf("WaitForFunction in the frame: %s %v", v, err)
+	}
+	if err := f.Locator("#go").Click(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyed.WaitForURL(ctx, Glob("**/keyed2"), GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := keyed.URL(ctx); err != nil || v != srv.URL+"/keyed2" {
+		t.Errorf("the frame is at %s %v", v, err)
+	}
+	if v, err := f.Locator("#p2").TextContent(ctx); err != nil || v != "two" {
+		t.Errorf("#p2 in the frame: %q %v", v, err)
+	}
+	if v, err := p.URL(ctx); err != nil || v != srv.URL+"/keys" {
+		t.Errorf("the page is at %s %v", v, err)
+	}
+	if v, err := keyed.Text(ctx); err != nil || v != "two" {
+		t.Errorf("the frame's text %q %v", v, err)
+	}
+	if err := keyed.WaitForSelector(ctx, "#p2", Visible); err != nil {
+		t.Errorf("WaitForSelector in the frame: %v", err)
+	}
+}

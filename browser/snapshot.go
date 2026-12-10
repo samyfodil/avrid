@@ -38,18 +38,25 @@ func (r *refs) refOf(n page.Node) string {
 }
 
 // forDocument clears the refs if rt's document is not the one they are
-// of, and drops those of elements no longer in it.
+// of, and drops those of elements no longer in it or its frames.
 func (r *refs) forDocument(rt *js.Runtime) {
 	if r.rt != rt {
 		r.rt, r.node, r.ref = rt, map[string]page.Node{}, map[page.Node]string{}
 		return
 	}
 	for s, n := range r.node {
-		if !n.IsConnected() {
+		if !present(rt, n) {
 			delete(r.node, s)
 			delete(r.ref, n)
 		}
 	}
+}
+
+// present reports whether node n, found before, is still in the document
+// of top or of one of its frames.
+func present(top *js.Runtime, n page.Node) bool {
+	_, ok := scriptedBy(top, n)
+	return ok && n.IsConnected()
 }
 
 // resolve is the element ref names in t's page.
@@ -61,7 +68,7 @@ func (p *Page) resolve(t *Tab, ref string) (page.Node, error) {
 		return page.Node{}, fmt.Errorf("%w: %s is of a document the page has left", ErrStaleRef, ref)
 	case !ok:
 		return page.Node{}, fmt.Errorf("browser: no element has ref %q", ref)
-	case !n.IsConnected():
+	case !present(t.rt, n):
 		return page.Node{}, fmt.Errorf("%w: %s has left the document", ErrStaleRef, ref)
 	}
 	return n, nil
@@ -86,7 +93,7 @@ func (p *Page) Snapshot(ctx context.Context) (string, error) {
 		p.refs.forDocument(t.rt)
 		root := t.rt.Page().AXTree()
 		var b strings.Builder
-		for _, n := range shape(root.Children, false) {
+		for _, n := range shape(root.Children, false, framed(t.rt)) {
 			p.write(&b, n, 0)
 		}
 		s = b.String()
@@ -110,6 +117,8 @@ func (p *Page) text(ctx context.Context, tg target) (string, error) {
 	err := p.act(ctx, "text", tg, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
 		if tg.none() {
 			n = t.rt.Page().Body()
+		} else if n.Type() == page.DocumentNode {
+			n = bodyOf(n)
 		}
 		if !n.IsZero() {
 			s = n.InnerText()
@@ -137,7 +146,7 @@ var transparent = map[string]bool{"generic": true, "emphasis": true, "strong": t
 // replaced by what they hold, the runs of text next to each other joined,
 // and an element that holds only text showing it on its line. Nodes in an
 // element that shows the pointer show it if pointer.
-func shape(nodes []*page.AXNode, pointer bool) []*snap {
+func shape(nodes []*page.AXNode, pointer bool, inner func(page.Node) []*page.AXNode) []*snap {
 	var out []*snap
 	for _, x := range nodes {
 		if x.Role == "text" {
@@ -145,7 +154,10 @@ func shape(nodes []*page.AXNode, pointer bool) []*snap {
 			continue
 		}
 		hand := x.Node.ComputedStyle("cursor") == "pointer"
-		kids := shape(x.Children, hand)
+		kids := shape(x.Children, hand, inner)
+		if x.Role == "iframe" {
+			kids = append(kids, shape(inner(x.Node), false, inner)...)
+		}
 		if transparent[x.Role] && x.Name == "" && !x.Node.Focusable() && (!hand || pointer) {
 			if block(x.Node) {
 				out = append(out, &snap{brk: true})
@@ -166,6 +178,46 @@ func shape(nodes []*page.AXNode, pointer bool) []*snap {
 		out = append(out, s)
 	}
 	return out
+}
+
+// framed gives the nodes of the accessibility tree of the document a
+// frame element shows, of top's page or of a frame's, for the snapshot
+// to take them in under the frame, as Playwright MCP's snapshot does: one
+// shown from a URL. An about:blank one's is not laid out, and a srcdoc
+// one has none to give.
+func framed(top *js.Runtime) func(page.Node) []*page.AXNode {
+	return func(el page.Node) []*page.AXNode {
+		rt, ok := scriptedBy(top, el)
+		if !ok {
+			return nil
+		}
+		w, ok := rt.FrameWindow(el, false)
+		if !ok || w.Runtime == rt {
+			return nil
+		}
+		return w.Runtime.Page().AXTree().Children
+	}
+}
+
+// bodyOf is the body element of document doc, or doc if it has none.
+func bodyOf(doc page.Node) page.Node {
+	if doc == doc.Page().Document() {
+		if b := doc.Page().Body(); !b.IsZero() {
+			return b
+		}
+		return doc
+	}
+	for e := doc.FirstChild(); !e.IsZero(); e = e.NextSibling() {
+		if e.Type() != page.ElementNode {
+			continue
+		}
+		for c := e.FirstChild(); !c.IsZero(); c = c.NextSibling() {
+			if c.LocalName() == "body" && c.Namespace() == nsHTML {
+				return c
+			}
+		}
+	}
+	return doc
 }
 
 // block reports whether element n is laid out as a block, which sets the

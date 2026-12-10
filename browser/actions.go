@@ -75,12 +75,20 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, fn
 			if checks&editable != 0 && readOnly(n) {
 				return wait("not editable")
 			}
+			var hops []page.Node
+			if !n.IsZero() {
+				hops, _ = frameHops(t.rt, n)
+			}
 			if checks&pointer != 0 {
 				n.ScrollIntoView(page.ScrollCenterIfNeeded)
+				for i := len(hops) - 1; i >= 0; i-- {
+					hops[i].ScrollIntoView(page.ScrollCenterIfNeeded)
+				}
 			}
 			var x, y float64
 			if !n.IsZero() {
-				x, y = point(pg, n)
+				x, y = point(n.Page(), n)
+				x, y = topPoint(t.rt, n, x, y)
 			}
 			if checks&stable != 0 {
 				bx, by, bw, bh, _ := n.Bounds()
@@ -95,7 +103,7 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, fn
 			}
 			_, sy := pg.ScrollPosition()
 			if checks&pointer != 0 {
-				if hit := pg.ElementAt(x, y); !within(hit, n) {
+				if hit := pg.ElementAtDeep(x, y); !within(hit, n) {
 					return wait(waiting(describe(hit) + " intercepts pointer events"))
 				}
 			}
@@ -285,6 +293,7 @@ func (p *Page) fill(ctx context.Context, tg target, value string) error {
 			}
 			return "", fmt.Errorf("browser: fill %s: not an input or a text area", tg)
 		}
+		focusFrames(t, n)
 		n.Focus()
 		n.Select()
 		if value == "" {
@@ -317,8 +326,11 @@ func (p *Page) press(ctx context.Context, tg target, key string) error {
 		return err
 	}
 	return p.act(ctx, "press", tg, 0, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
-		if !n.IsZero() && t.rt.Page().ActiveElement() != n {
-			n.Focus()
+		if !n.IsZero() {
+			focusFrames(t, n)
+			if n.Page().ActiveElement() != n {
+				n.Focus()
+			}
 		}
 		for _, e := range k.events() {
 			t.handle(e)
@@ -349,7 +361,7 @@ func (p *Page) selectOption(ctx context.Context, tg target, values []string) ([]
 		if _, multiple := n.Attr("multiple"); !multiple && len(values) > 1 {
 			return "", fmt.Errorf("browser: select option %s: a select without multiple takes one value, not %d", tg, len(values))
 		}
-		pg := t.rt.Page()
+		pg := n.Page()
 		var opts []page.Node
 		for _, v := range values {
 			var o page.Node

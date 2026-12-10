@@ -39,6 +39,7 @@ service ContextService {
   // Element asks what a locator finds, or about the element a target is.
   rpc Element(ElementRequest) returns (ElementResponse);
   rpc WaitForURL(WaitForURLRequest) returns (WaitForURLResponse);
+  rpc Frames(FramesRequest) returns (FramesResponse);
 }
 
 // OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
@@ -335,6 +336,9 @@ message Step {
   bool on = 5;
   Role role = 6;
   repeated Step sub = 7;
+  // glob or url_regexp is the URLPattern of a step that picks a frame.
+  string glob = 8;
+  string url_regexp = 9;
 }
 
 // A Match is a browser.Match: its kind, and its text or, for a regular
@@ -363,9 +367,30 @@ message WaitForURLRequest {
   string glob = 2;
   string regexp = 3;
   string wait_until = 4;
+  // target finds the document of a frame to wait for, none for the
+  // page's own.
+  Target target = 5;
 }
 
 message WaitForURLResponse {}
+
+message FramesRequest {
+  uint64 page_id = 1;
+}
+
+// A FrameInfo is a browser.FrameInfo: parent is the index of the frame
+// it is in, -1 for the main frame, and nth its iframe's among the
+// iframes of that frame's document.
+message FrameInfo {
+  string name = 1;
+  string url = 2;
+  int32 parent = 3;
+  int32 nth = 4;
+}
+
+message FramesResponse {
+  repeated FrameInfo frames = 1;
+}
 
 message ElementRequest {
   uint64 page_id = 1;

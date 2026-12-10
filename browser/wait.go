@@ -7,6 +7,7 @@ import (
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
 )
 
 // WaitForSelector waits until the first element selector finds is as
@@ -26,6 +27,18 @@ func (p *Page) WaitForSelector(ctx context.Context, selector string, state Eleme
 // document the page goes to; what it throws ends it. ctx and the
 // context's ActionTimeout bound it.
 func (p *Page) WaitForFunction(ctx context.Context, src string, arg any) (json.RawMessage, error) {
+	return p.waitForFunction(ctx, target{}, src, arg)
+}
+
+// WaitForFunction is the page's WaitForFunction in f's window, started
+// again in each document the frame goes to.
+func (f *Frame) WaitForFunction(ctx context.Context, src string, arg any) (json.RawMessage, error) {
+	return f.p.waitForFunction(ctx, f.target(), src, arg)
+}
+
+// waitForFunction is WaitForFunction in the window of the document tg
+// finds, or the page's for none.
+func (p *Page) waitForFunction(ctx context.Context, tg target, src string, arg any) (json.RawMessage, error) {
 	var a []byte
 	if arg != nil {
 		var err error
@@ -34,7 +47,7 @@ func (p *Page) WaitForFunction(ctx context.Context, src string, arg any) (json.R
 		}
 	}
 	if ch := p.c.child; ch != nil {
-		res, err := act(ctx, ch, p, ch.client.Evaluate, &browserv1.EvaluateRequest{PageId: p.id, Source: src, Arg: a, Poll: true})
+		res, err := act(ctx, ch, p, ch.client.Evaluate, &browserv1.EvaluateRequest{PageId: p.id, Source: src, Arg: a, Target: tg.wire(), Poll: true})
 		return res.GetResult(), err
 	}
 	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
@@ -42,14 +55,25 @@ func (p *Page) WaitForFunction(ctx context.Context, src string, arg any) (json.R
 	var out json.RawMessage
 	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
 		var rt *js.Runtime
+		var at page.Node
 		var done bool
 		var result error
 		try := func() (bool, error) {
-			if t.rt != rt {
-				rt = t.rt
-				in := rt
-				rt.Poll(ctx, src, a, func(v []byte, err error) {
-					if in == rt {
+			now, doc := t.rt, page.Node{}
+			if !tg.none() {
+				n, w, err := p.find(t, tg)
+				if err != nil || w != "" {
+					return err != nil, err
+				}
+				if now, doc = scriptedOrTop(t.rt, n), n; doc == now.Page().Document() {
+					doc = page.Node{}
+				}
+			}
+			if now != rt || doc != at {
+				rt, at = now, doc
+				in, inDoc := rt, doc
+				rt.Poll(ctx, doc, src, a, func(v []byte, err error) {
+					if in == rt && inDoc == at {
 						done, out, result = true, v, err
 					}
 				})
@@ -70,11 +94,23 @@ func (p *Page) WaitForFunction(ctx context.Context, src string, arg any) (json.R
 // within it, takes it there. ctx and the context's NavigationTimeout
 // bound it.
 func (p *Page) WaitForURL(ctx context.Context, pattern URLPattern, opt GotoOptions) error {
+	return p.waitForURL(ctx, target{}, pattern, opt)
+}
+
+// WaitForURL is the page's WaitForURL for f's document.
+func (f *Frame) WaitForURL(ctx context.Context, pattern URLPattern, opt GotoOptions) error {
+	return f.p.waitForURL(ctx, f.target(), pattern, opt)
+}
+
+// WaitForSelector is the page's WaitForSelector in f's document.
+func (f *Frame) WaitForSelector(ctx context.Context, selector string, state ElementState) error {
+	return f.Locator(selector).First().WaitFor(ctx, state)
+}
+
+func (p *Page) waitForURL(ctx context.Context, tg target, pattern URLPattern, opt GotoOptions) error {
 	if ch := p.c.child; ch != nil {
-		req := &browserv1.WaitForURLRequest{PageId: p.id, Glob: pattern.glob, WaitUntil: string(opt.WaitUntil)}
-		if pattern.glob == "" && pattern.re != nil {
-			req.Regexp = pattern.re.String()
-		}
+		req := &browserv1.WaitForURLRequest{PageId: p.id, WaitUntil: string(opt.WaitUntil), Target: tg.wire()}
+		req.Glob, req.Regexp = pattern.wire()
 		ctx, cancel := bounded(ctx, ch.opt.NavigationTimeout)
 		defer cancel()
 		_, err := call(ctx, ch, p, ch.client.WaitForURL, req)
@@ -88,10 +124,18 @@ func (p *Page) WaitForURL(ctx context.Context, pattern URLPattern, opt GotoOptio
 	defer cancel()
 	return p.do(ctx, func(t *Tab) (func() (bool, error), error) {
 		there := func() (bool, error) {
-			if t.rt == nil || !pattern.Match(t.url) {
+			if t.rt == nil {
 				return false, nil
 			}
-			return loadedTo(t, t.rt, until), nil
+			if tg.none() {
+				return pattern.Match(t.url) && reached(t, t.rt, until), nil
+			}
+			n, w, err := p.find(t, tg)
+			if err != nil || w != "" {
+				return err != nil, err
+			}
+			rt := scriptedOrTop(t.rt, n)
+			return pattern.Match(docURL(t, n)) && reached(t, rt, until), nil
 		}
 		if d, err := there(); d {
 			return nil, err
@@ -114,13 +158,20 @@ func waitUntil(opt GotoOptions) (WaitUntil, error) {
 // loadedTo reports whether document rt of tab t has loaded as far as
 // until says, or is not t's any more.
 func loadedTo(t *Tab, rt *js.Runtime, until WaitUntil) bool {
+	return reached(t, rt, until) || t.rt != rt
+}
+
+// reached reports whether the document of rt, t's or a frame's, has
+// loaded as far as until says: the network is idle when none of t's
+// page, its frames too, has been asked for in a while.
+func reached(t *Tab, rt *js.Runtime, until WaitUntil) bool {
 	switch until {
 	case WaitDOMContentLoaded:
-		return rt.ContentLoaded() || t.rt != rt
+		return rt.ContentLoaded()
 	case WaitLoad:
-		return rt.Loaded() || t.rt != rt
+		return rt.Loaded()
 	case WaitNetworkIdle:
-		return rt.Loaded() && t.gate.idle() >= networkIdle || t.rt != rt
+		return rt.Loaded() && t.gate.idle() >= networkIdle
 	}
 	return true
 }

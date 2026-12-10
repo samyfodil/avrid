@@ -482,6 +482,9 @@ func (n Node) Blur() {
 // as Chrome shows focus that the keyboard moved, or that moved to where
 // the keyboard is used next.
 func (p *Page) setFocus(n Node, visible bool) {
+	if !n.IsZero() {
+		p.events.keyFrame = nil
+	}
 	old := p.Focused()
 	visible = visible || !n.IsZero() && (p.doc.IsHTML(n.ref(), dom.TagTextarea) ||
 		p.doc.IsHTML(n.ref(), dom.TagInput) && textField(n) || n.HasAttr("contenteditable"))

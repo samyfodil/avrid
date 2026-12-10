@@ -41,7 +41,7 @@ func (p *Page) find(t *Tab, tg target) (page.Node, waiting, error) {
 		n, err := p.resolve(t, tg.ref)
 		return n, "", err
 	}
-	ns, err := tg.loc.query(t)
+	ns, err := tg.loc.run(t, true)
 	switch {
 	case err != nil:
 		return page.Node{}, "", err
@@ -54,15 +54,23 @@ func (p *Page) find(t *Tab, tg target) (page.Node, waiting, error) {
 }
 
 // query is what l finds in t's page.
-func (l *Locator) query(t *Tab) ([]page.Node, error) {
+func (l *Locator) query(t *Tab) ([]page.Node, error) { return l.run(t, false) }
+
+// run is what l finds in t's page, strictly, for a call on one element.
+func (l *Locator) run(t *Tab, strict bool) ([]page.Node, error) {
 	if l.err != nil {
 		return nil, l.err
 	}
-	return newFinder(t.rt.Page()).find(l.steps)
+	f := newFinder(t.rt)
+	f.strict = strict
+	return f.find(l.steps)
 }
 
 // strict is ErrStrict for l, which found ns.
-func strict(l *Locator, ns []page.Node) error {
+func strict(l *Locator, ns []page.Node) error { return strictSteps(l.steps, ns) }
+
+// strictSteps is ErrStrict for a locator of steps, which found ns.
+func strictSteps(steps []locStep, ns []page.Node) error {
 	var b strings.Builder
 	for i, n := range ns[:min(len(ns), 5)] {
 		if i > 0 {
@@ -73,7 +81,7 @@ func strict(l *Locator, ns []page.Node) error {
 	if len(ns) > 5 {
 		b.WriteString(", …")
 	}
-	return fmt.Errorf("%w: %s finds %d: %s", ErrStrict, l, len(ns), b.String())
+	return fmt.Errorf("%w: %s finds %d: %s", ErrStrict, describeSteps(steps), len(ns), b.String())
 }
 
 // wire is tg as the child's service takes it.
@@ -88,6 +96,7 @@ func wireSteps(steps []locStep) []*browserv1.Step {
 	out := make([]*browserv1.Step, len(steps))
 	for i, s := range steps {
 		w := &browserv1.Step{Kind: int32(s.kind), Sel: s.sel, Match: wireMatch(s.m), N: int64(s.n), On: s.on, Sub: wireSteps(s.sub)}
+		w.Glob, w.UrlRegexp = s.url.wire()
 		if s.kind == stepRole {
 			o := s.role
 			w.Role = &browserv1.Role{Name: wireMatch(o.Name), Checked: o.Checked, Disabled: o.Disabled, Expanded: o.Expanded,
@@ -123,6 +132,9 @@ func stepsFromWire(ws []*browserv1.Step) ([]locStep, error) {
 			return nil, err
 		}
 		if s.sub, err = stepsFromWire(w.Sub); err != nil {
+			return nil, err
+		}
+		if s.url, err = patternFromWire(w.Glob, w.UrlRegexp); err != nil {
 			return nil, err
 		}
 		if s.kind == stepCSS {

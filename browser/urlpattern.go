@@ -130,3 +130,24 @@ func normalizeGlob(glob string) string {
 }
 
 var urlScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
+
+// wire is the pattern as a glob or a regular expression in Go's syntax,
+// or neither for any URL.
+func (m URLPattern) wire() (glob, re string) {
+	if m.glob == "" && m.re != nil {
+		return "", m.re.String()
+	}
+	return m.glob, ""
+}
+
+// patternFromWire is the URLPattern wire gave.
+func patternFromWire(glob, re string) (URLPattern, error) {
+	switch {
+	case glob != "":
+		return Glob(glob), nil
+	case re != "":
+		r, err := regexp.Compile(re)
+		return URLPattern{re: r}, err
+	}
+	return URLPattern{}, nil
+}

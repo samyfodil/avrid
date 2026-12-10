@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 )
 
@@ -160,6 +161,12 @@ const (
 	stepHasNot
 	stepHasText
 	stepHasNotText
+	// stepFrame finds the document of the frame of each iframe found,
+	// stepFrameMatch the first frame inside that sel names and url
+	// matches, stepOwner the iframe of each frame's document.
+	stepFrame
+	stepFrameMatch
+	stepOwner
 )
 
 // A locStep is one of a locator's: what it finds in each element the steps
@@ -174,6 +181,7 @@ type locStep struct {
 	role RoleOptions
 	sub  []locStep
 	css  []complexSel
+	url  URLPattern
 }
 
 func (p *Page) root() *Locator { return &Locator{p: p} }
@@ -325,6 +333,12 @@ func describeSteps(steps []locStep) string {
 			fmt.Fprintf(&b, "filter(has %v %s)", s.kind == stepHas, describeSteps(s.sub))
 		case stepHasText, stepHasNotText:
 			fmt.Fprintf(&b, "filter(has text %v %s)", s.kind == stepHasText, s.m)
+		case stepFrame:
+			b.WriteString("contentFrame()")
+		case stepFrameMatch:
+			fmt.Fprintf(&b, "frame(name %q, url %s)", s.sel, s.url)
+		case stepOwner:
+			b.WriteString("owner()")
 		}
 	}
 	return b.String()
@@ -589,7 +603,11 @@ func newCompound(s string) compound {
 // A finder runs locators on a page, keeping what it learns of the page
 // for the steps after.
 type finder struct {
-	pg     *page.Page
+	top *js.Runtime
+	// strict has a step into a frame fail if what the steps before it
+	// found is more than one iframe, as for a call on one element; else
+	// it takes the first.
+	strict bool
 	texts  map[page.Node]texts
 	labels map[page.Node]map[page.Node][]page.Node
 }
@@ -597,8 +615,9 @@ type finder struct {
 // texts are an element's text as it is and normalized.
 type texts struct{ raw, norm string }
 
-func newFinder(pg *page.Page) *finder {
-	return &finder{pg: pg, texts: map[page.Node]texts{}, labels: map[page.Node]map[page.Node][]page.Node{}}
+// newFinder is a finder in the page top scripts, and its frames.
+func newFinder(top *js.Runtime) *finder {
+	return &finder{top: top, texts: map[page.Node]texts{}, labels: map[page.Node]map[page.Node][]page.Node{}}
 }
 
 // textMatches reports whether m matches element n's text.
@@ -609,13 +628,13 @@ func (f *finder) textMatches(m Match, n page.Node) bool {
 
 // find is the elements steps find, in order, from the page's document.
 func (f *finder) find(steps []locStep) ([]page.Node, error) {
-	return f.run([]page.Node{f.pg.Document()}, steps)
+	return f.run([]page.Node{f.top.Page().Document()}, steps)
 }
 
 // run is the elements steps find from scopes.
 func (f *finder) run(scopes []page.Node, steps []locStep) ([]page.Node, error) {
 	cur := scopes
-	for _, s := range steps {
+	for i, s := range steps {
 		var next []page.Node
 		switch s.kind {
 		case stepNth:
@@ -625,6 +644,34 @@ func (f *finder) run(scopes []page.Node, steps []locStep) ([]page.Node, error) {
 			}
 			if i >= 0 && i < len(cur) {
 				next = []page.Node{cur[i]}
+			}
+		case stepFrame:
+			if len(cur) > 1 {
+				if f.strict {
+					return nil, strictSteps(steps[:i], cur)
+				}
+				cur = cur[:1]
+			}
+			for _, n := range cur {
+				if n.LocalName() != "iframe" || n.Namespace() != nsHTML {
+					return nil, fmt.Errorf("browser: %s finds %s, not an iframe", describeSteps(steps[:i]), describe(n))
+				}
+				if w, ok := f.window(n, true); ok {
+					next = append(next, w.Document)
+				}
+			}
+		case stepFrameMatch:
+			for _, n := range cur {
+				if d, ok := f.frameMatch(n, s); ok {
+					next = []page.Node{d}
+					break
+				}
+			}
+		case stepOwner:
+			for _, n := range cur {
+				if el, _, ok := f.top.FrameElement(n); ok {
+					next = append(next, el)
+				}
 			}
 		case stepVisible, stepHasText, stepHasNotText, stepHas, stepHasNot:
 			for _, n := range cur {
@@ -812,7 +859,8 @@ func (f *finder) css(scope page.Node, sels []complexSel) ([]page.Node, error) {
 	}
 	scopeEl := scope
 	if scope.Type() != page.ElementNode {
-		scopeEl = f.pg.DocumentElement()
+		for scopeEl = scope.FirstChild(); !scopeEl.IsZero() && scopeEl.Type() != page.ElementNode; scopeEl = scopeEl.NextSibling() {
+		}
 	}
 	matched := map[string][]bool{}
 	matches := func(c compound, n page.Node) (bool, error) {
@@ -833,7 +881,7 @@ func (f *finder) css(scope page.Node, sels []complexSel) ([]page.Node, error) {
 		ok, done := matched[c.rest]
 		if !done {
 			var err error
-			if ok, err = f.pg.MatchEach(c.rest, all); err != nil {
+			if ok, err = scope.Page().MatchEach(c.rest, all); err != nil {
 				return false, fmt.Errorf("browser: the selector %q: %w", c.rest, err)
 			}
 			matched[c.rest] = ok

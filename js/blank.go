@@ -27,9 +27,9 @@ type blankWin struct {
 	el, doc, target page.Node
 	win, parent     int
 	g               wjs.Value
-	// setCurrent, setReady, bindInline and reportErr are its prelude's,
-	// relocate its web.js's.
-	setCurrent, setReady, bindInline, reportErr, relocate wjs.Value
+	// setCurrent, setReady, bindInline, reportErr and automate are its
+	// prelude's, relocate its web.js's.
+	setCurrent, setReady, bindInline, reportErr, automate, relocate wjs.Value
 	// stream is the parser document.open made, writes the writes of the
 	// scripts of it running, innermost last, and closing set when one of
 	// them closed the document. url is the document's URL once opened,
@@ -157,7 +157,7 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr} {
+	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr, "automate": &b.automate} {
 		if *v, err = out.Get(name); err != nil {
 			return nil, err
 		}

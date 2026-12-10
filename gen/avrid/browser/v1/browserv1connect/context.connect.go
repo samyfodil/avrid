@@ -83,6 +83,8 @@ const (
 	// ContextServiceWaitForURLProcedure is the fully-qualified name of the ContextService's WaitForURL
 	// RPC.
 	ContextServiceWaitForURLProcedure = "/avrid.browser.v1.ContextService/WaitForURL"
+	// ContextServiceFramesProcedure is the fully-qualified name of the ContextService's Frames RPC.
+	ContextServiceFramesProcedure = "/avrid.browser.v1.ContextService/Frames"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -116,6 +118,7 @@ type ContextServiceClient interface {
 	// Element asks what a locator finds, or about the element a target is.
 	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
 	WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error)
+	Frames(context.Context, *connect.Request[v1.FramesRequest]) (*connect.Response[v1.FramesResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -261,6 +264,12 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("WaitForURL")),
 			connect.WithClientOptions(opts...),
 		),
+		frames: connect.NewClient[v1.FramesRequest, v1.FramesResponse](
+			httpClient,
+			baseURL+ContextServiceFramesProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Frames")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -288,6 +297,7 @@ type contextServiceClient struct {
 	scrollIntoView *connect.Client[v1.ScrollIntoViewRequest, v1.ScrollIntoViewResponse]
 	element        *connect.Client[v1.ElementRequest, v1.ElementResponse]
 	waitForURL     *connect.Client[v1.WaitForURLRequest, v1.WaitForURLResponse]
+	frames         *connect.Client[v1.FramesRequest, v1.FramesResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -400,6 +410,11 @@ func (c *contextServiceClient) WaitForURL(ctx context.Context, req *connect.Requ
 	return c.waitForURL.CallUnary(ctx, req)
 }
 
+// Frames calls avrid.browser.v1.ContextService.Frames.
+func (c *contextServiceClient) Frames(ctx context.Context, req *connect.Request[v1.FramesRequest]) (*connect.Response[v1.FramesResponse], error) {
+	return c.frames.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -431,6 +446,7 @@ type ContextServiceHandler interface {
 	// Element asks what a locator finds, or about the element a target is.
 	Element(context.Context, *connect.Request[v1.ElementRequest]) (*connect.Response[v1.ElementResponse], error)
 	WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error)
+	Frames(context.Context, *connect.Request[v1.FramesRequest]) (*connect.Response[v1.FramesResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -572,6 +588,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("WaitForURL")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceFramesHandler := connect.NewUnaryHandler(
+		ContextServiceFramesProcedure,
+		svc.Frames,
+		connect.WithSchema(contextServiceMethods.ByName("Frames")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContextServiceOpenProcedure:
@@ -618,6 +640,8 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceElementHandler.ServeHTTP(w, r)
 		case ContextServiceWaitForURLProcedure:
 			contextServiceWaitForURLHandler.ServeHTTP(w, r)
+		case ContextServiceFramesProcedure:
+			contextServiceFramesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -713,4 +737,8 @@ func (UnimplementedContextServiceHandler) Element(context.Context, *connect.Requ
 
 func (UnimplementedContextServiceHandler) WaitForURL(context.Context, *connect.Request[v1.WaitForURLRequest]) (*connect.Response[v1.WaitForURLResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WaitForURL is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Frames(context.Context, *connect.Request[v1.FramesRequest]) (*connect.Response[v1.FramesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Frames is not implemented"))
 }

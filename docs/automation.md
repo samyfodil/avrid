@@ -43,6 +43,7 @@ png, _ := p.Screenshot(ctx)
 | `WaitForSelector` | Waits until the first element a selector finds is visible or attached, or until there is none or the first is hidden, as Playwright's `waitForSelector` does. |
 | `WaitForFunction` | Calls a function at each animation frame of the page until what it gives is truthy, and returns that, settled, as JSON; a script that is not a function is evaluated anew each time. It starts again in each document the page goes to, and what it throws ends it. |
 | `WaitForURL` | Waits until the page is at a URL a `URLPattern` matches, by a navigation of its document or within it, and has loaded as far as `WaitUntil` says. |
+| `MainFrame`, `Frame`, `FrameLocator`, `Frames` | Address the page's frames, as described under [Frames](#frames). |
 | `Screenshot` | The viewport as a PNG. |
 | `OnConsole`, `OnError`, `OnDialog` | Handlers for console messages, errors the page does not catch, and `alert`, `confirm`, `prompt` and `beforeunload` dialogs. With no dialog handler each dialog is dismissed, as Chrome dismisses them with no one to answer, except that a `beforeunload` one is accepted so that the page goes where it was sent. Handlers run on the page's goroutine, which waits for them, so they must not call the page's methods. |
 
@@ -56,9 +57,11 @@ level and focused. It leaves out what is not rendered, hidden by `visibility`, `
 `inert`, inside a closed `details`, or presentational. `TestAX` compares each element of the
 pages in `page/testdata/ax` with Chrome 143's tree from CDP's `Accessibility.getFullAXTree`.
 
-A ref names an element of the document the snapshot was taken of. Refs come from a counter that
-only grows, an element keeps its ref from one snapshot to the next, and a call on a ref whose
-element left the document, or whose page went to another, fails with `ErrStaleRef`.
+A ref names an element of the document the snapshot was taken of, or of a frame in it: the
+snapshot takes in, under each iframe, the tree of the document it shows from a URL, as
+Playwright MCP's does. Refs come from a counter that only grows, an element keeps its ref from
+one snapshot to the next, and a call on a ref whose element left the document, or whose page or
+frame went to another, fails with `ErrStaleRef`.
 
 ## Actions
 
@@ -135,6 +138,40 @@ dispatches have their coordinates as Chrome gives them: a float for the point, w
 for a `MouseEvent` and for a click, `auxclick` or `contextmenu`, fractions for other pointer
 events, and the offset from the target's padding edge. `TestEventCoordinates` checks them, and
 those of events scripts make, against Chrome's. `layerX` and `layerY` are not there yet.
+
+## Frames
+
+A `*Frame` is a frame of the page, its own document or an iframe's, found anew each time it is
+used, as a locator finds its element:
+
+- `MainFrame` is the page's own;
+- `Frame(FrameOptions{Name, URL})` is the first frame, in tree order and nested ones after the
+  frame they are in, whose name (its iframe's `name`, or else `id`) and URL match;
+- `FrameLocator(selector)` and `Locator.ContentFrame` are the frame of the iframe a locator
+  finds. For a call on one element that must be one iframe (`ErrStrict` otherwise); `Count` and
+  the other calls on all take the first. A locator that finds an element that is not an iframe
+  fails.
+- `Frames` lists the frames, the page's first, in tree order, with their names, URLs, the frame
+  each is in and a `*Frame` for each. Playwright lists them in the order they were made.
+
+A frame has the page's locators and `GetBy` calls, which find inside its document, and every
+call on them; `Evaluate`, `WaitForFunction`, `WaitForSelector` and `WaitForURL` run in its
+window; `Text`, `Title`, `URL` and `Name` read it; `Owner` is the locator of its iframe. A
+page's own locators do not find inside its frames. Actions in a frame scroll it and the iframe
+into view, act at the point in the page's viewport, and give the keys to the frame.
+
+What a frame is:
+
+- One shown from a URL has a document and a runtime of its own. A frame of another origin is not
+  the page's scripts' to reach, but it is a program's to automate, as in Playwright.
+- One that shows `about:blank`, as an iframe without a `src` does, has a window in the page's
+  runtime, made when a script or a call first reaches it. Its document is not laid out yet, so
+  actions that need an element visible wait in it, and the snapshot leaves it out.
+- One that shows its `srcdoc` is drawn without a document: a locator finds nothing in it, and it
+  runs no scripts, which Chrome's does. That is a gap for later.
+
+`Frame.Goto` is not there yet. `TestFrames` checks all of this against Playwright 1.58 in
+Chrome 143.
 
 ## Navigation hook
 
