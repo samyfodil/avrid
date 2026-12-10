@@ -526,7 +526,11 @@ func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &js.Response{Status: rep.Status, Header: rep.Header, Body: body, URL: rep.URL, Timing: *r.Timing}, nil
+	typ := r.cors.typ()
+	if typ == "opaque" {
+		return &js.Response{Type: typ, Header: http.Header{}, Timing: *r.Timing}, nil
+	}
+	return &js.Response{Type: typ, Status: rep.Status, Header: corsFiltered(rep.Header, typ, r.cors), Body: body, URL: rep.URL, Timing: *r.Timing}, nil
 }
 
 // scriptRequest is the request req, of a script of the page at from.
@@ -535,6 +539,18 @@ func scriptRequest(req *js.Request, from string) *Request {
 	for k, vs := range req.Header {
 		if k = http.CanonicalHeaderKey(k); !forbiddenHeader(k) {
 			h[k] = append(h[k], vs...)
+		}
+	}
+	// A request in no-cors mode sends only the headers a form could.
+	if req.Mode == "no-cors" {
+		for k, vs := range h {
+			switch name := strings.ToLower(k); name {
+			case "accept", "accept-language", "content-language", "content-type":
+				if safelistedHeader(name, strings.Join(vs, ", ")) {
+					continue
+				}
+			}
+			delete(h, k)
 		}
 	}
 	kind := page.KindOther

@@ -1,6 +1,7 @@
 package js
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -46,6 +47,34 @@ type Response struct {
 	URL string
 	// Timing is how the response was fetched, as the page may see it.
 	Timing page.Timing
+	// Type is the response's type, as the Fetch standard names it: basic,
+	// if empty, cors for one CORS let the page read from another origin,
+	// or opaque for one from another origin it may not read, which has no
+	// status, headers or body.
+	Type string
+}
+
+// Blocked is the error of a request the browser kept a page from making,
+// or from reading the response of, as CORS has it: Message is what Chrome
+// logs to the console for it, then, if Failed, that it failed to load.
+type Blocked struct {
+	Message string
+	Failed  bool
+}
+
+func (e *Blocked) Error() string { return e.Message }
+
+// LogBlocked gives console what Chrome logs for err, if it is a request's
+// that was blocked.
+func LogBlocked(console func(level, msg string), err error) {
+	var b *Blocked
+	if console == nil || !errors.As(err, &b) {
+		return
+	}
+	console("error", b.Message)
+	if b.Failed {
+		console("error", "Failed to load resource: net::ERR_FAILED")
+	}
 }
 
 // fetch answers req: a data: or blob: URL from itself; others through
@@ -206,6 +235,7 @@ func (r *Runtime) request(c wjs.FunctionCall) (*Request, error) {
 // the page's.
 func (r *Runtime) response(req *Request, initiator string, resp *Response, err error) (wjs.Value, error) {
 	if err != nil {
+		LogBlocked(r.opt.Console, err)
 		return r.val(err.Error()), nil
 	}
 	r.timed(page.Timed{URL: req.URL, Initiator: page.Initiator{Type: initiator}, Timing: resp.Timing})
@@ -220,6 +250,13 @@ func (r *Runtime) response(req *Request, initiator string, resp *Response, err e
 	u := resp.URL
 	if u == "" {
 		u = req.URL
+	}
+	typ := resp.Type
+	switch typ {
+	case "":
+		typ = "basic"
+	case "opaque":
+		status, text, u = 0, "", ""
 	}
 	var hs []wjs.Value
 	for k, vs := range resp.Header {
@@ -244,7 +281,7 @@ func (r *Runtime) response(req *Request, initiator string, resp *Response, err e
 		return wjs.Value{}, err
 	}
 	for k, v := range map[string]wjs.Value{"status": r.val(status), "statusText": r.val(text), "url": r.val(u),
-		"headers": headers, "body": body} {
+		"headers": headers, "body": body, "type": r.val(typ)} {
 		if err := o.Set(k, v); err != nil {
 			return wjs.Value{}, err
 		}

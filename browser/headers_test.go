@@ -193,6 +193,8 @@ func TestFetchSite(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.add(r)
 		if r.URL.Path == "/hop" {
+			// The fetch goes on from another origin only if CORS lets it.
+			w.Header().Set("Access-Control-Allow-Origin", "*")
 			http.Redirect(w, r, "http://localhost:"+r.URL.Query().Get("port")+"/back", http.StatusFound)
 		}
 	}))

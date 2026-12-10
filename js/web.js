@@ -2998,6 +2998,9 @@ function requestBody(r) {
 	const q = requests.get(r);
 	return new g.Response(q.body, { headers: q.headers });
 }
+// requestFrom is what fails as a Request is constructed, in its errors:
+// the constructor, or fetch, which makes one.
+let requestFrom = "Failed to construct 'Request'";
 class Request {
 	constructor(input, init) {
 		needs('Request', 1, arguments.length);
@@ -3005,16 +3008,19 @@ class Request {
 		const from = input instanceof Request ? requests.get(input) : null;
 		const url = from ? from.url : new g.URL(String(input), h.base());
 		if (url.username || url.password)
-			throw new TypeError(`Failed to construct 'Request': Request cannot be constructed from a URL that includes credentials: ${url.href}`);
+			throw new TypeError(`${requestFrom}: Request cannot be constructed from a URL that includes credentials: ${url.href}`);
 		const m = init.method !== undefined ? method(init.method) : from?.method ?? 'GET';
 		const body = init.body !== undefined ? init.body : from?.body ?? null;
 		if (body != null && (m === 'GET' || m === 'HEAD'))
-			throw new TypeError("Failed to construct 'Request': Request with GET/HEAD method cannot have body.");
+			throw new TypeError(`${requestFrom}: Request with GET/HEAD method cannot have body.`);
+		const mode = init.mode ?? from?.mode ?? 'cors';
+		if (mode === 'no-cors' && !['GET', 'HEAD', 'POST'].includes(m))
+			throw new TypeError(`${requestFrom}: '${m}' is unsupported in no-cors mode.`);
 		requests.set(this, {
 			url, method: m, body,
 			headers: new g.Headers(init.headers ?? from?.headers),
 			signal: init.signal ?? from?.signal ?? new api.AbortController().signal,
-			mode: init.mode ?? from?.mode ?? 'cors',
+			mode,
 			credentials: init.credentials ?? from?.credentials ?? 'same-origin',
 			cache: init.cache ?? from?.cache ?? 'default',
 			redirect: init.redirect ?? from?.redirect ?? 'follow',
@@ -3053,15 +3059,21 @@ function send(m, url, headers, bytes, type, mode, credentials, initiator, done) 
 }
 
 function response(res, req) {
-	const empty = req.method === 'HEAD' || [101, 103, 204, 205, 304].includes(res.status);
+	const empty = res.type === 'opaque' || req.method === 'HEAD' || [101, 103, 204, 205, 304].includes(res.status);
 	load('fetch');
-	const urls = res.url !== req.url.href ? [req.url.href, res.url] : [res.url];
+	const urls = res.type === 'opaque' ? [] : res.url !== req.url.href ? [req.url.href, res.url] : [res.url];
 	return shared.response(res, empty ? null : res.body, res.url, urls);
 }
 
 define('fetch', { fetch(input, init = undefined) {
 	return new Promise((resolve, reject) => {
-		const req = requests.get(new Request(input, init));
+		let req;
+		requestFrom = `Failed to execute 'fetch' on '${scope === null ? 'Window' : 'WorkerGlobalScope'}'`;
+		try {
+			req = requests.get(new Request(input, init));
+		} finally {
+			requestFrom = "Failed to construct 'Request'";
+		}
 		const signal = req.signal;
 		if (signal.aborted) throw signal.reason;
 		let done = false;
@@ -3076,7 +3088,7 @@ define('fetch', { fetch(input, init = undefined) {
 			if (done) return;
 			done = true;
 			signal.removeEventListener('abort', abort);
-			if (typeof res === 'string' || res.status < 200 || res.status > 599) reject(new TypeError('Failed to fetch'));
+			if (typeof res === 'string' || res.type !== 'opaque' && (res.status < 200 || res.status > 599)) reject(new TypeError('Failed to fetch'));
 			else resolve(response(res, req));
 		};
 		bodyOf(req.body).then(({ bytes, type }) => {

@@ -117,9 +117,11 @@ type Options struct {
 	// the one the environment names.
 	Proxy *Proxy
 
-	// intercept, if set, routes each request; observe is told what
-	// happens to each while watched reports true.
+	// intercept, if set, routes each request, and routed reports whether
+	// any route is set up; observe is told what happens to each request
+	// while watched reports true.
 	intercept func(*Request) *routeAnswer
+	routed    func() bool
 	observe   func(netEvent)
 	watched   func() bool
 	// chooser, if set, is told of each file picker a page opens for file

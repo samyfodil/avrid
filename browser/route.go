@@ -270,6 +270,12 @@ func (g *routing) remove(pattern URLPattern, all bool) []uint64 {
 	return ids
 }
 
+func (g *routing) any() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.routes) > 0
+}
+
 // matching are the routes that match u, newest first.
 func (g *routing) matching(u string) []*route {
 	g.mu.Lock()
@@ -379,6 +385,11 @@ func (c *Context) SetExtraHTTPHeaders(ctx context.Context, h http.Header) error 
 	}
 	return nil
 }
+
+// routed reports whether the page or its context has a route set up, from
+// when Playwright, whose routes Chrome's requests all go through then,
+// answers their CORS preflights itself.
+func (p *Page) routed() bool { return p.routes.any() || p.c.routes.any() }
 
 // intercept gives request r of the page the extra headers, then has the
 // routes that match it answer it: how, and what the ones that fell back

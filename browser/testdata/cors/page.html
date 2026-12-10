@@ -1,0 +1,160 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>cors</title>
+<script>
+window.log = [];
+const P = location.port, Q = new URLSearchParams(location.search).get('q');
+const A = location.origin, B = 'http://localhost:' + P, C = 'http://localhost:' + Q;
+const norm = s => String(s).split(P).join('P').split(Q).join('Q');
+const enc = encodeURIComponent;
+const skip = ['date', 'keep-alive', 'connection'];
+const out = [];
+async function f(name, url, opt) {
+	try {
+		const r = await fetch(url, opt);
+		const hs = [...r.headers].filter(([k]) => !skip.includes(k));
+		out.push(`${name}: ${r.type} ${r.status} ${JSON.stringify(r.statusText)} ${norm(r.url)} ${JSON.stringify(hs)} ${JSON.stringify(norm(await r.text()))}`);
+	} catch (e) {
+		out.push(`${name}: ${e.name}: ${norm(e.message)}`);
+	}
+}
+function x(name, url, method = 'GET', cred = false, headers = {}) {
+	return new Promise(done => {
+		const r = new XMLHttpRequest();
+		const seen = [];
+		for (const t of ['load', 'error', 'abort']) r.addEventListener(t, () => seen.push(t));
+		r.addEventListener('loadend', () => {
+			const hs = r.getAllResponseHeaders().split('\r\n').filter(l => l && !skip.includes(l.split(':')[0])).join('|');
+			out.push(`${name}: ${seen.join(',')} ${r.readyState} ${r.status} ${JSON.stringify(r.statusText)} ${norm(r.responseURL)} ${JSON.stringify(hs)} ${JSON.stringify(norm(r.responseText))}`);
+			done();
+		});
+		r.open(method, url);
+		r.withCredentials = cred;
+		for (const [k, v] of Object.entries(headers)) r.setRequestHeader(k, v);
+		r.send();
+	});
+}
+function el(name, tag, attrs) {
+	return new Promise(done => {
+		const e = document.createElement(tag);
+		const end = what => { out.push(`${name}: ${what}`); done(); };
+		e.onload = () => end('load');
+		e.onerror = () => end('error');
+		for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+		(tag === 'img' ? document.body : document.head).append(e);
+	});
+}
+function es(name, url, withCredentials = false) {
+	return new Promise(done => {
+		const e = new EventSource(url, { withCredentials });
+		e.onmessage = m => { out.push(`${name}: message ${m.data} ${norm(m.origin)}`); e.close(); done(); };
+		e.onerror = () => { out.push(`${name}: error ${e.readyState}`); e.close(); done(); };
+	});
+}
+async function font(name, url) {
+	const ff = new FontFace(name.replace(/\W/g, ''), `url(${url})`);
+	try {
+		await ff.load();
+	} catch (e) {}
+	out.push(`${name}: ${ff.status}`);
+}
+async function requests() {
+	await f('no acao', B + '/api?n=1');
+	await f('acao *', B + '/api?n=2&acao=*');
+	await f('acao echo', B + '/api?n=3&acao=echo');
+	await f('acao wrong', B + '/api?n=4&acao=http://nope.test');
+	await f('acao slash', B + '/api?n=5&acao=' + enc(A + '/'));
+	await f('expose x-a', B + '/api?n=6&acao=*&expose=X-A');
+	await f('expose *', B + '/api?n=7&acao=*&expose=*');
+	await f('cred *', B + '/api?n=8&acao=*', { credentials: 'include' });
+	await f('cred echo', B + '/api?n=9&acao=echo', { credentials: 'include' });
+	await f('cred echo acac', B + '/api?n=10&acao=echo&acac=true', { credentials: 'include' });
+	await f('cred expose *', B + '/api?n=11&acao=echo&acac=true&expose=*', { credentials: 'include' });
+	await f('cred acac TRUE', B + '/api?n=12&acao=echo&acac=TRUE', { credentials: 'include' });
+	await f('omit *', B + '/api?n=13&acao=*', { credentials: 'omit' });
+	await f('put no methods', B + '/api?n=14&acao=*', { method: 'PUT' });
+	await f('put methods', B + '/api?n=15&acao=*&methods=PUT', { method: 'PUT' });
+	await f('put methods *', B + '/api?n=16&acao=*&methods=*', { method: 'PUT' });
+	await f('put methods * cred', B + '/api?n=17&acao=echo&acac=true&methods=*', { method: 'PUT', credentials: 'include' });
+	await f('put lower', B + '/api?n=18&acao=*&methods=put', { method: 'put' });
+	await f('patch upper', B + '/api?n=20&acao=*&methods=PATCH', { method: 'patch' });
+	await f('header no allow', B + '/api?n=21&acao=*', { headers: { 'X-Custom': 'c' } });
+	await f('header allow', B + '/api?n=22&acao=*&headers=x-custom', { headers: { 'X-Custom': 'c' } });
+	await f('header allow upper', B + '/api?n=23&acao=*&headers=X-CUSTOM,%20x-other', { headers: { 'X-Custom': 'c', 'X-Other': 'o' } });
+	await f('header allow *', B + '/api?n=24&acao=*&headers=*', { headers: { 'X-Custom': 'c' } });
+	await f('authorization *', B + '/api?n=25&acao=*&headers=*', { headers: { Authorization: 'x' } });
+	await f('json', B + '/api?n=26&acao=*', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+	await f('json allowed', B + '/api?n=27&acao=*&headers=content-type', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+	await f('text post', B + '/api?n=28&acao=*', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: 'x' });
+	await f('safelisted accept', B + '/api?n=29&acao=*', { headers: { Accept: 'text/plain', 'Accept-Language': 'fr', 'Content-Language': 'fr' } });
+	await f('long accept', B + '/api?n=30&acao=*', { headers: { Accept: 'x'.repeat(200) } });
+	await f('preflight 404', B + '/api?n=31&acao=*&methods=PUT&pstatus=404', { method: 'PUT' });
+	await f('preflight 301', B + '/api?n=32&acao=*&methods=PUT&pstatus=301', { method: 'PUT' });
+	await f('preflight no acao', B + '/api?n=33&acao=*&pacao=none&methods=PUT', { method: 'PUT' });
+	await f('preflight cred no acac', B + '/api?n=34&acao=echo&acac=true&pacac=none&methods=PUT', { method: 'PUT', credentials: 'include' });
+	await f('cached 1', B + '/api?n=35&acao=*&methods=PUT&maxage=60', { method: 'PUT' });
+	await f('cached 2', B + '/api?n=35&acao=*&methods=PUT&maxage=60', { method: 'PUT' });
+	await f('cached header', B + '/api?n=35&acao=*&methods=PUT&maxage=60', { method: 'PUT', headers: { 'X-Custom': 'c' } });
+	await f('cached 0', B + '/api?n=36&acao=*&methods=PUT&maxage=0', { method: 'PUT' });
+	await f('cached 0 again', B + '/api?n=36&acao=*&methods=PUT&maxage=0', { method: 'PUT' });
+	await f('no-cors', B + '/api?n=37&acao=*', { mode: 'no-cors' });
+	await f('no-cors none', B + '/api?n=38', { mode: 'no-cors' });
+	await f('no-cors put', B + '/api?n=39', { mode: 'no-cors', method: 'PUT' });
+	await f('no-cors header', B + '/api?n=40', { mode: 'no-cors', headers: { 'X-Custom': 'c' } });
+	await f('no-cors same', A + '/api?n=41', { mode: 'no-cors' });
+	await f('same-origin mode', B + '/api?n=42&acao=*', { mode: 'same-origin' });
+	await f('redirect same', B + '/api?n=43&acao=*&to=' + enc(B + '/api?n=44&acao=*'));
+	await f('redirect cross echo', B + '/api?n=45&acao=*&to=' + enc(C + '/api?n=46&acao=echo'));
+	await f('redirect cross *', B + '/api?n=47&acao=*&to=' + enc(C + '/api?n=48&acao=*'));
+	await f('redirect no acao', B + '/api?n=49&to=' + enc(B + '/api?n=50&acao=*'));
+	await f('redirect to A', B + '/api?n=51&acao=*&to=' + enc(A + '/api?n=52'));
+	await f('redirect to A acao', B + '/api?n=53&acao=*&to=' + enc(A + '/api?n=54&acao=*'));
+	await f('redirect A to B', A + '/api?n=55&to=' + enc(B + '/api?n=56&acao=echo'));
+	await f('redirect userinfo', B + '/api?n=57&acao=*&to=' + enc('http://u:p@localhost:' + P + '/api?n=58&acao=*'));
+	await f('redirect put', B + '/api?n=59&acao=*&methods=PUT&to=' + enc(B + '/api?n=60&acao=*'), { method: 'PUT' });
+	await f('same-origin', A + '/api?n=61');
+	await f('same-origin put', A + '/api?n=62', { method: 'PUT', headers: { 'X-Custom': 'c' } });
+	await x('xhr no acao', B + '/api?n=63');
+	await x('xhr acao *', B + '/api?n=64&acao=*&expose=X-A');
+	await x('xhr cred *', B + '/api?n=65&acao=*', 'GET', true);
+	await x('xhr cred echo', B + '/api?n=66&acao=echo&acac=true', 'GET', true);
+	await x('xhr put', B + '/api?n=67&acao=*&methods=PUT', 'PUT');
+	await x('xhr header', B + '/api?n=68&acao=*', 'GET', false, { 'X-Custom': 'c' });
+	await x('xhr same', A + '/api?n=69');
+	await es('es no acao', B + '/es?n=85');
+	await es('es acao', B + '/es?n=86&acao=*');
+	await es('es cred *', B + '/es?n=87&acao=*', true);
+	await es('es cred echo', B + '/es?n=88&acao=echo&acac=true', true);
+	return out.splice(0);
+}
+async function elements() {
+	await el('module none', 'script', { type: 'module', src: B + '/mod.js?n=70' });
+	await el('module acao', 'script', { type: 'module', src: B + '/mod.js?n=71&acao=*' });
+	await el('module cred *', 'script', { type: 'module', src: B + '/mod.js?n=72&acao=*', crossorigin: 'use-credentials' });
+	await el('classic crossorigin none', 'script', { src: B + '/s.js?n=73', crossorigin: '' });
+	await el('classic crossorigin acao', 'script', { src: B + '/s.js?n=74&acao=*', crossorigin: 'anonymous' });
+	await el('classic none', 'script', { src: B + '/s.js?n=75' });
+	await el('img crossorigin none', 'img', { src: B + '/i.png?n=76', crossorigin: '' });
+	await el('img crossorigin acao', 'img', { src: B + '/i.png?n=77&acao=*', crossorigin: '' });
+	await el('img none', 'img', { src: B + '/i.png?n=78' });
+	await el('css crossorigin none', 'link', { rel: 'stylesheet', href: B + '/c.css?n=79', crossorigin: '' });
+	await el('css crossorigin acao', 'link', { rel: 'stylesheet', href: B + '/c.css?n=80&acao=*', crossorigin: '' });
+	await el('css none', 'link', { rel: 'stylesheet', href: B + '/c.css?n=81' });
+	await font('font none', B + '/f.woff?n=82');
+	await font('font acao', B + '/f.woff?n=83&acao=*');
+	await font('font same', A + '/f.woff?n=84');
+	out.push('log ' + JSON.stringify(log));
+	return out.splice(0);
+}
+async function routed() {
+	await f('routed', B + '/routed?n=90');
+	await f('routed put', B + '/routed?n=91', { method: 'PUT', headers: { 'X-Custom': 'c' } });
+	await f('routed own acao', B + '/routed-acao?n=92');
+	await f('routed cred', B + '/routed?n=93', { credentials: 'include' });
+	await f('unrouted put', B + '/api?n=94&acao=*', { method: 'PUT' });
+	await f('unrouted no acao', B + '/api?n=95');
+	await f('routed same', A + '/routed?n=96');
+	await f('continued', B + '/continued?n=97&acao=*', { method: 'PUT' });
+	return out.splice(0);
+}
+</script>

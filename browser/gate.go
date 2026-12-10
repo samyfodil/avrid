@@ -31,6 +31,8 @@ type gate struct {
 	inFlight int
 	// quiet is when the last request in flight ended.
 	quiet time.Time
+	// preflights are the answers to CORS preflights the gate keeps.
+	preflights preflights
 }
 
 // newGate is the gate of a browser with options opt, whose requests go
@@ -72,14 +74,30 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 	if err := g.allow(r, r.URL); err != nil {
 		return nil, err
 	}
+	// A request in same-origin mode to another origin is not made.
+	if err := g.corsBegin(r); err != nil {
+		return nil, err
+	}
 	defer g.begin()()
 	defer panics.Catch(&err)
 	if r.got == nil {
 		r.got = new(Reply)
 	}
+	// A preflight goes before the routes see the request.
+	if err := g.preflight(r); err != nil {
+		g.tell(netEvent{kind: netRequest, req: r})
+		g.tell(netEvent{kind: netFailed, req: r, err: err})
+		return nil, err
+	}
 	a := g.intercept(r)
 	g.tell(netEvent{kind: netRequest, req: r})
 	body, err = g.answer(r, a)
+	if err == nil || r.got.Status != 0 {
+		if cerr := g.corsResponse(r, *r.got); cerr != nil {
+			g.tell(netEvent{kind: netFailed, req: r.last(), err: cerr})
+			return nil, cerr
+		}
+	}
 	// A response with an error status, or of a type the request cannot
 	// take, still finished, as in Chrome.
 	switch last := r.last(); {
@@ -112,6 +130,7 @@ func (g *gate) answer(r *Request, a *routeAnswer) ([]byte, error) {
 		return nil, a.err
 	case routeFulfill:
 		rep := fulfilled(r, a.ful)
+		corsFulfilled(r, &rep)
 		if to := redirectTo(r.URL, rep.Status, rep.Header); to != "" {
 			return g.redirect(r, rep, to)
 		}
@@ -139,6 +158,9 @@ func (g *gate) redirect(r *Request, rep Reply, to string) ([]byte, error) {
 	if err := g.allow(r, to); err != nil {
 		return nil, err
 	}
+	if err := g.corsRedirect(r, rep.Status, rep.Header, to, nil); err != nil {
+		return nil, err
+	}
 	cur := r.last()
 	g.responded(cur, rep, nil, true)
 	n := hop(cur, to, rep.Status)
@@ -150,8 +172,12 @@ func (g *gate) redirect(r *Request, rep Reply, to string) ([]byte, error) {
 }
 
 // hopped tells the page's watchers of a redirect the network follows for
-// r: the response that sends it, and the request it makes.
-func (g *gate) hopped(r *Request, resp *http.Response, next *http.Request) {
+// r, the response that sends it and the request it makes, once CORS lets
+// it make it.
+func (g *gate) hopped(r *Request, resp *http.Response, next *http.Request) error {
+	if err := g.corsRedirect(r, resp.StatusCode, resp.Header, next.URL.String(), next.Header); err != nil {
+		return err
+	}
 	base := r.self()
 	cur := base.last()
 	g.responded(cur, Reply{Status: resp.StatusCode, StatusText: statusText(resp), Header: resp.Header, URL: cur.URL}, nil, true)
@@ -159,6 +185,7 @@ func (g *gate) hopped(r *Request, resp *http.Response, next *http.Request) {
 	n.Method = next.Method
 	base.hop = n
 	g.tell(netEvent{kind: netRequest, req: n})
+	return nil
 }
 
 // hop is the request a redirect of r with status to `to` makes: a GET,
@@ -166,8 +193,8 @@ func (g *gate) hopped(r *Request, resp *http.Response, next *http.Request) {
 func hop(r *Request, to string, status int) *Request {
 	n := *r
 	n.URL, n.from, n.hop, n.orig, n.got = to, r, nil, nil, nil
-	if status == 303 && r.Method != http.MethodHead || (status == 301 || status == 302) && r.Method == http.MethodPost {
-		n.Method, n.Body = http.MethodGet, nil
+	if m := redirectMethod(requestMethod(r), status); m != requestMethod(r) {
+		n.Method, n.Body = m, nil
 	}
 	return &n
 }
@@ -212,8 +239,11 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	if err := g.allow(r, r.URL); err != nil {
 		return nil, err
 	}
-	end := g.begin()
 	r.initiator = "eventsource"
+	if err := g.corsBegin(r); err != nil {
+		return nil, err
+	}
+	end := g.begin()
 	a := g.intercept(r)
 	g.tell(netEvent{kind: netRequest, req: r})
 	err = panics.Try(func() (err error) {
@@ -224,6 +254,7 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 			err = a.err
 		case a.kind == routeFulfill:
 			rep := fulfilled(r, a.ful)
+			corsFulfilled(r, &rep)
 			s = &js.Stream{Status: rep.Status, Header: rep.Header, URL: r.URL, Body: io.NopCloser(bytes.NewReader(a.ful.Body))}
 		default:
 			s, err = g.net.stream(ctx, changed(r, a.over))
@@ -231,6 +262,12 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 		return err
 	})
 	if err != nil {
+		end()
+		g.tell(netEvent{kind: netFailed, req: r.last(), err: err})
+		return nil, err
+	}
+	if err := g.corsResponse(r, Reply{Status: s.Status, Header: s.Header, URL: s.URL}); err != nil {
+		s.Body.Close()
 		end()
 		g.tell(netEvent{kind: netFailed, req: r.last(), err: err})
 		return nil, err

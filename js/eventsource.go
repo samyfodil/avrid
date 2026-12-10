@@ -3,6 +3,7 @@ package js
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -79,6 +80,12 @@ func (r *Runtime) streamHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 // readStream reads the stream req asks for, as it comes.
 func (r *Runtime) readStream(ctx context.Context, s *stream, req *Request) {
 	resp, err := r.opt.Stream(ctx, req)
+	if b := (*Blocked)(nil); errors.As(err, &b) {
+		// A stream CORS blocks is not asked for again, as in Chrome.
+		r.toMail(func() { LogBlocked(r.opt.Console, err) })
+		r.streamEvent(s, "fail")
+		return
+	}
 	if err != nil {
 		r.streamEvent(s, "end", true)
 		return

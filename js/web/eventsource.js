@@ -91,7 +91,7 @@ function reconnect(es, s) {
 }
 
 // came takes what came of es's stream: its response, its status, type
-// and URL, a chunk of its body, or its end.
+// and URL, a chunk of its body, its end, or its failing for good.
 function came(es, s, kind, a, b, c) {
 	switch (kind) {
 	case 'response': {
@@ -113,6 +113,9 @@ function came(es, s, kind, a, b, c) {
 		return;
 	case 'end':
 		reconnect(es, s);
+		return;
+	case 'fail':
+		failConnection(es, s);
 	}
 }
 

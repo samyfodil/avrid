@@ -1,0 +1,280 @@
+requests [
+ no acao: TypeError: Failed to fetch
+ acao *: cors 200 "OK" http://localhost:P/api?n=2&acao=* [["content-length","11"],["content-type","text/plain"]] "api GET n=2"
+ acao echo: cors 200 "OK" http://localhost:P/api?n=3&acao=echo [["content-length","11"],["content-type","text/plain"]] "api GET n=3"
+ acao wrong: TypeError: Failed to fetch
+ acao slash: TypeError: Failed to fetch
+ expose x-a: cors 200 "OK" http://localhost:P/api?n=6&acao=*&expose=X-A [["content-length","11"],["content-type","text/plain"],["x-a","1"]] "api GET n=6"
+ expose *: cors 200 "OK" http://localhost:P/api?n=7&acao=*&expose=* [["access-control-allow-origin","*"],["access-control-expose-headers","*"],["content-length","11"],["content-type","text/plain"],["x-a","1"]] "api GET n=7"
+ cred *: TypeError: Failed to fetch
+ cred echo: TypeError: Failed to fetch
+ cred echo acac: cors 200 "OK" http://localhost:P/api?n=10&acao=echo&acac=true [["content-length","12"],["content-type","text/plain"]] "api GET n=10"
+ cred expose *: cors 200 "OK" http://localhost:P/api?n=11&acao=echo&acac=true&expose=* [["content-length","12"],["content-type","text/plain"]] "api GET n=11"
+ cred acac TRUE: TypeError: Failed to fetch
+ omit *: cors 200 "OK" http://localhost:P/api?n=13&acao=* [["content-length","12"],["content-type","text/plain"]] "api GET n=13"
+ put no methods: TypeError: Failed to fetch
+ put methods: cors 200 "OK" http://localhost:P/api?n=15&acao=*&methods=PUT [["content-length","12"],["content-type","text/plain"]] "api PUT n=15"
+ put methods *: cors 200 "OK" http://localhost:P/api?n=16&acao=*&methods=* [["content-length","12"],["content-type","text/plain"]] "api PUT n=16"
+ put methods * cred: TypeError: Failed to fetch
+ put lower: TypeError: Failed to fetch
+ patch upper: TypeError: Failed to fetch
+ header no allow: TypeError: Failed to fetch
+ header allow: cors 200 "OK" http://localhost:P/api?n=22&acao=*&headers=x-custom [["content-length","12"],["content-type","text/plain"]] "api GET n=22"
+ header allow upper: cors 200 "OK" http://localhost:P/api?n=23&acao=*&headers=X-CUSTOM,%20x-other [["content-length","12"],["content-type","text/plain"]] "api GET n=23"
+ header allow *: cors 200 "OK" http://localhost:P/api?n=24&acao=*&headers=* [["content-length","12"],["content-type","text/plain"]] "api GET n=24"
+ authorization *: cors 200 "OK" http://localhost:P/api?n=25&acao=*&headers=* [["content-length","12"],["content-type","text/plain"]] "api GET n=25"
+ json: TypeError: Failed to fetch
+ json allowed: cors 200 "OK" http://localhost:P/api?n=27&acao=*&headers=content-type [["content-length","13"],["content-type","text/plain"]] "api POST n=27"
+ text post: cors 200 "OK" http://localhost:P/api?n=28&acao=* [["content-length","13"],["content-type","text/plain"]] "api POST n=28"
+ safelisted accept: cors 200 "OK" http://localhost:P/api?n=29&acao=* [["content-length","12"],["content-type","text/plain"]] "api GET n=29"
+ long accept: TypeError: Failed to fetch
+ preflight 404: TypeError: Failed to fetch
+ preflight 301: TypeError: Failed to fetch
+ preflight no acao: TypeError: Failed to fetch
+ preflight cred no acac: TypeError: Failed to fetch
+ cached 1: cors 200 "OK" http://localhost:P/api?n=35&acao=*&methods=PUT&maxage=60 [["content-length","12"],["content-type","text/plain"]] "api PUT n=35"
+ cached 2: cors 200 "OK" http://localhost:P/api?n=35&acao=*&methods=PUT&maxage=60 [["content-length","12"],["content-type","text/plain"]] "api PUT n=35"
+ cached header: TypeError: Failed to fetch
+ cached 0: cors 200 "OK" http://localhost:P/api?n=36&acao=*&methods=PUT&maxage=0 [["content-length","12"],["content-type","text/plain"]] "api PUT n=36"
+ cached 0 again: cors 200 "OK" http://localhost:P/api?n=36&acao=*&methods=PUT&maxage=0 [["content-length","12"],["content-type","text/plain"]] "api PUT n=36"
+ no-cors: opaque 0 ""  [] ""
+ no-cors none: opaque 0 ""  [] ""
+ no-cors put: TypeError: Failed to execute 'fetch' on 'Window': 'PUT' is unsupported in no-cors mode.
+ no-cors header: opaque 0 ""  [] ""
+ no-cors same: basic 200 "OK" http://127.0.0.1:P/api?n=41 [["content-length","12"],["content-type","text/plain"],["x-a","1"]] "api GET n=41"
+ same-origin mode: TypeError: Failed to fetch
+ redirect same: cors 200 "OK" http://localhost:P/api?n=44&acao=* [["content-length","12"],["content-type","text/plain"]] "api GET n=44"
+ redirect cross echo: cors 200 "OK" http://localhost:Q/api?n=46&acao=echo [["content-length","12"],["content-type","text/plain"]] "api GET n=46"
+ redirect cross *: cors 200 "OK" http://localhost:Q/api?n=48&acao=* [["content-length","12"],["content-type","text/plain"]] "api GET n=48"
+ redirect no acao: TypeError: Failed to fetch
+ redirect to A: TypeError: Failed to fetch
+ redirect to A acao: cors 200 "OK" http://127.0.0.1:P/api?n=54&acao=* [["content-length","12"],["content-type","text/plain"]] "api GET n=54"
+ redirect A to B: cors 200 "OK" http://localhost:P/api?n=56&acao=echo [["content-length","12"],["content-type","text/plain"]] "api GET n=56"
+ redirect userinfo: TypeError: Failed to fetch
+ redirect put: TypeError: Failed to fetch
+ same-origin: basic 200 "OK" http://127.0.0.1:P/api?n=61 [["content-length","12"],["content-type","text/plain"],["x-a","1"]] "api GET n=61"
+ same-origin put: basic 200 "OK" http://127.0.0.1:P/api?n=62 [["content-length","12"],["content-type","text/plain"],["x-a","1"]] "api PUT n=62"
+ xhr no acao: error 4 0 ""  "" ""
+ xhr acao *: load 4 200 "OK" http://localhost:P/api?n=64&acao=*&expose=X-A "content-length: 12|content-type: text/plain|x-a: 1" "api GET n=64"
+ xhr cred *: error 4 0 ""  "" ""
+ xhr cred echo: load 4 200 "OK" http://localhost:P/api?n=66&acao=echo&acac=true "content-length: 12|content-type: text/plain" "api GET n=66"
+ xhr put: load 4 200 "OK" http://localhost:P/api?n=67&acao=*&methods=PUT "content-length: 12|content-type: text/plain" "api PUT n=67"
+ xhr header: error 4 0 ""  "" ""
+ xhr same: load 4 200 "OK" http://127.0.0.1:P/api?n=69 "content-length: 12|content-type: text/plain|x-a: 1" "api GET n=69"
+ es no acao: error 2
+ es acao: message hi http://localhost:P
+ es cred *: error 2
+ es cred echo: message hi http://localhost:P
+]
+requests console [
+ error Access to fetch at 'http://localhost:P/api?n=1' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=4&acao=http://nope.test' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'http://nope.test' that is not equal to the supplied origin. Have the server send the header with a valid value.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=5&acao=http%3A%2F%2F127.0.0.1%3AP%2F' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'http://127.0.0.1:P/' that is not equal to the supplied origin. Have the server send the header with a valid value.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=8&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=9&acao=echo' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The value of the 'Access-Control-Allow-Credentials' header in the response is '' which must be 'true' when the request's credentials mode is 'include'.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=12&acao=echo&acac=TRUE' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The value of the 'Access-Control-Allow-Credentials' header in the response is 'TRUE' which must be 'true' when the request's credentials mode is 'include'.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=14&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Method PUT is not allowed by Access-Control-Allow-Methods in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=17&acao=echo&acac=true&methods=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Method PUT is not allowed by Access-Control-Allow-Methods in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=18&acao=*&methods=put' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Method PUT is not allowed by Access-Control-Allow-Methods in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=20&acao=*&methods=PATCH' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Method patch is not allowed by Access-Control-Allow-Methods in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=21&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Request header field x-custom is not allowed by Access-Control-Allow-Headers in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=26&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Request header field content-type is not allowed by Access-Control-Allow-Headers in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=30&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Request header field accept is not allowed by Access-Control-Allow-Headers in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=31&acao=*&methods=PUT&pstatus=404' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: It does not have HTTP ok status.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=32&acao=*&methods=PUT&pstatus=301' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: Redirect is not allowed for a preflight request.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=33&acao=*&pacao=none&methods=PUT' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=34&acao=echo&acac=true&pacac=none&methods=PUT' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: The value of the 'Access-Control-Allow-Credentials' header in the response is '' which must be 'true' when the request's credentials mode is 'include'.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=35&acao=*&methods=PUT&maxage=60' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Request header field x-custom is not allowed by Access-Control-Allow-Headers in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Fetch API cannot load http://localhost:P/api?n=42&acao=*. Request mode is "same-origin" but the URL's origin is not same as the request origin http://127.0.0.1:P.
+ error Access to fetch at 'http://localhost:P/api?n=49&to=http%3A%2F%2Flocalhost%3AP%2Fapi%3Fn%3D50%26acao%3D*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://127.0.0.1:P/api?n=52' (redirected from 'http://localhost:P/api?n=51&acao=*&to=http%3A%2F%2F127.0.0.1%3AP%2Fapi%3Fn%3D52') from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=57&acao=*&to=http%3A%2F%2Fu%3Ap%40localhost%3AP%2Fapi%3Fn%3D58%26acao%3D*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Redirect location '' contains a username and password, which is disallowed for cross-origin requests.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=60&acao=*' (redirected from 'http://localhost:P/api?n=59&acao=*&methods=PUT&to=http%3A%2F%2Flocalhost%3AP%2Fapi%3Fn%3D60%26acao%3D*') from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Method PUT is not allowed by Access-Control-Allow-Methods in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to XMLHttpRequest at 'http://localhost:P/api?n=63' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to XMLHttpRequest at 'http://localhost:P/api?n=65&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'. The credentials mode of requests initiated by the XMLHttpRequest is controlled by the withCredentials attribute.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to XMLHttpRequest at 'http://localhost:P/api?n=68&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Request header field x-custom is not allowed by Access-Control-Allow-Headers in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to resource at 'http://localhost:P/es?n=85' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to resource at 'http://localhost:P/es?n=87&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'.
+ error Failed to load resource: net::ERR_FAILED
+]
+requests seen [
+ B GET /api?n=1 origin=http://127.0.0.1:P
+ B GET /api?n=2 origin=http://127.0.0.1:P
+ B GET /api?n=3 origin=http://127.0.0.1:P
+ B GET /api?n=4 origin=http://127.0.0.1:P
+ B GET /api?n=5 origin=http://127.0.0.1:P
+ B GET /api?n=6 origin=http://127.0.0.1:P
+ B GET /api?n=7 origin=http://127.0.0.1:P
+ B GET /api?n=8 origin=http://127.0.0.1:P
+ B GET /api?n=9 origin=http://127.0.0.1:P
+ B GET /api?n=10 origin=http://127.0.0.1:P
+ B GET /api?n=11 origin=http://127.0.0.1:P
+ B GET /api?n=12 origin=http://127.0.0.1:P
+ B GET /api?n=13 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=14 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=15 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B PUT /api?n=15 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=16 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B PUT /api?n=16 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=17 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=18 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=20 origin=http://127.0.0.1:P acrm=patch acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=21 origin=http://127.0.0.1:P acrm=GET acrh=x-custom mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=22 origin=http://127.0.0.1:P acrm=GET acrh=x-custom mode=cors dest=empty accept=*/* cookie=0
+ B GET /api?n=22 origin=http://127.0.0.1:P x-custom=c
+ B OPTIONS /api?n=23 origin=http://127.0.0.1:P acrm=GET acrh=x-custom,x-other mode=cors dest=empty accept=*/* cookie=0
+ B GET /api?n=23 origin=http://127.0.0.1:P x-custom=c
+ B OPTIONS /api?n=24 origin=http://127.0.0.1:P acrm=GET acrh=x-custom mode=cors dest=empty accept=*/* cookie=0
+ B GET /api?n=24 origin=http://127.0.0.1:P x-custom=c
+ B OPTIONS /api?n=25 origin=http://127.0.0.1:P acrm=GET acrh=authorization mode=cors dest=empty accept=*/* cookie=0
+ B GET /api?n=25 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=26 origin=http://127.0.0.1:P acrm=POST acrh=content-type mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=27 origin=http://127.0.0.1:P acrm=POST acrh=content-type mode=cors dest=empty accept=*/* cookie=0
+ B POST /api?n=27 origin=http://127.0.0.1:P
+ B POST /api?n=28 origin=http://127.0.0.1:P
+ B GET /api?n=29 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=30 origin=http://127.0.0.1:P acrm=GET acrh=accept mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=31 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=32 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=33 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=34 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=35 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B PUT /api?n=35 origin=http://127.0.0.1:P
+ B PUT /api?n=35 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=35 origin=http://127.0.0.1:P acrm=PUT acrh=x-custom mode=cors dest=empty accept=*/* cookie=0
+ B OPTIONS /api?n=36 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B PUT /api?n=36 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=36 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B PUT /api?n=36 origin=http://127.0.0.1:P
+ B GET /api?n=37 origin=-
+ B GET /api?n=38 origin=-
+ B GET /api?n=40 origin=-
+ A GET /api?n=41 origin=-
+ B GET /api?n=43 origin=http://127.0.0.1:P
+ B GET /api?n=44 origin=http://127.0.0.1:P
+ B GET /api?n=45 origin=http://127.0.0.1:P
+ C GET /api?n=46 origin=null
+ B GET /api?n=47 origin=http://127.0.0.1:P
+ C GET /api?n=48 origin=null
+ B GET /api?n=49 origin=http://127.0.0.1:P
+ B GET /api?n=51 origin=http://127.0.0.1:P
+ A GET /api?n=52 origin=null
+ B GET /api?n=53 origin=http://127.0.0.1:P
+ A GET /api?n=54 origin=null
+ A GET /api?n=55 origin=-
+ B GET /api?n=56 origin=http://127.0.0.1:P
+ B GET /api?n=57 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=59 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B PUT /api?n=59 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=60 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ A GET /api?n=61 origin=-
+ A PUT /api?n=62 origin=http://127.0.0.1:P x-custom=c
+ B GET /api?n=63 origin=http://127.0.0.1:P
+ B GET /api?n=64 origin=http://127.0.0.1:P
+ B GET /api?n=65 origin=http://127.0.0.1:P
+ B GET /api?n=66 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=67 origin=http://127.0.0.1:P acrm=PUT acrh=- mode=cors dest=empty accept=*/* cookie=0
+ B PUT /api?n=67 origin=http://127.0.0.1:P
+ B OPTIONS /api?n=68 origin=http://127.0.0.1:P acrm=GET acrh=x-custom mode=cors dest=empty accept=*/* cookie=0
+ A GET /api?n=69 origin=-
+ B GET /es?n=85 origin=http://127.0.0.1:P
+ B GET /es?n=86 origin=http://127.0.0.1:P
+ B GET /es?n=87 origin=http://127.0.0.1:P
+ B GET /es?n=88 origin=http://127.0.0.1:P
+]
+elements [
+ module none: error
+ module acao: load
+ module cred *: error
+ classic crossorigin none: error
+ classic crossorigin acao: load
+ classic none: load
+ img crossorigin none: error
+ img crossorigin acao: load
+ img none: load
+ css crossorigin none: error
+ css crossorigin acao: load
+ css none: load
+ font none: error
+ font acao: loaded
+ font same: loaded
+ log ["mod 71","s 74","s 75"]
+]
+elements console [
+ error Access to script at 'http://localhost:P/mod.js?n=70' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to script at 'http://localhost:P/mod.js?n=72&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to script at 'http://localhost:P/s.js?n=73' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to image at 'http://localhost:P/i.png?n=76' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to CSS stylesheet at 'http://localhost:P/c.css?n=79' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to font at 'http://localhost:P/f.woff?n=82' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+]
+elements seen [
+ B GET /mod.js?n=70 origin=http://127.0.0.1:P
+ B GET /mod.js?n=71 origin=http://127.0.0.1:P
+ B GET /mod.js?n=72 origin=http://127.0.0.1:P
+ B GET /s.js?n=73 origin=http://127.0.0.1:P
+ B GET /s.js?n=74 origin=http://127.0.0.1:P
+ B GET /s.js?n=75 origin=-
+ B GET /i.png?n=76 origin=http://127.0.0.1:P
+ B GET /i.png?n=77 origin=http://127.0.0.1:P
+ B GET /i.png?n=78 origin=-
+ B GET /c.css?n=79 origin=http://127.0.0.1:P
+ B GET /c.css?n=80 origin=http://127.0.0.1:P
+ B GET /c.css?n=81 origin=-
+ B GET /f.woff?n=82 origin=http://127.0.0.1:P
+ B GET /f.woff?n=83 origin=http://127.0.0.1:P
+ A GET /f.woff?n=84 origin=http://127.0.0.1:P
+]
+routed [
+ routed: cors 200 "OK" http://localhost:P/routed?n=90 [["content-length","6"]] "routed"
+ routed put: cors 200 "OK" http://localhost:P/routed?n=91 [["content-length","6"]] "routed"
+ routed own acao: TypeError: Failed to fetch
+ routed cred: cors 200 "OK" http://localhost:P/routed?n=93 [["content-length","6"]] "routed"
+ unrouted put: cors 200 "OK" http://localhost:P/api?n=94&acao=* [["content-length","12"],["content-type","text/plain"]] "api PUT n=94"
+ unrouted no acao: TypeError: Failed to fetch
+ routed same: basic 200 "OK" http://127.0.0.1:P/routed?n=96 [["content-length","6"],["x-r","1"]] "routed"
+ continued: cors 200 "OK" http://localhost:P/continued?n=97&acao=* [["content-length","18"],["content-type","text/plain"]] "continued PUT n=97"
+]
+routed console [
+ error Access to fetch at 'http://localhost:P/routed-acao?n=92' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'http://nope.test' that is not equal to the supplied origin. Have the server send the header with a valid value.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:P/api?n=95' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+]
+routed seen [
+ B PUT /api?n=94 origin=http://127.0.0.1:P
+ B GET /api?n=95 origin=http://127.0.0.1:P
+ B PUT /continued?n=97 origin=http://127.0.0.1:P
+]

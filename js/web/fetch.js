@@ -452,7 +452,7 @@ internal.response = (res, body, url, urls) => {
 	for (const [k, v] of res.headers) headerLists.get(b.headers).list.push([String(k).toLowerCase(), String(v)]);
 	immutable(b.headers);
 	b.bytes = body ? new Uint8Array(body) : null;
-	b.type = 'basic';
+	b.type = res.type ?? 'basic';
 	b.url = url;
 	b.urls = urls;
 	return r;

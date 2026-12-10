@@ -73,7 +73,12 @@ puts the caret only roughly between characters (docs/automation.md, Editing).
   on its way.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
-- CORS preflight requests are not sent.
+- Answers to CORS preflights are kept for each page, where Chrome keeps them for the profile, so
+  another page asks again. Of the failed loads Chrome logs to the console, avrid logs those CORS
+  blocks, not those that fail otherwise or get an error status. Images from other origins do not
+  taint a canvas they are drawn on: a page reads their pixels, where Chrome refuses. A document
+  that loads a URL with and without CORS, or with other credentials, gets the first load's
+  response both times, where Chrome fetches it again.
 - An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
   only a page navigated away from or closed, with its frames, does.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame

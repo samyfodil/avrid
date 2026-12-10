@@ -299,10 +299,18 @@ routes, extra headers and request events sit, so documents, subresources, `fetch
 
 `Request.Header` holds the headers the page set and the extra headers, not the ones the network
 adds itself (`User-Agent`, `Accept`, `Referer`, client hints) that Playwright's `headers()` also
-lists. avrid enforces no CORS: a cross-origin `fetch` is neither preflighted nor checked, so the
-preflight Chrome sends for one with extra headers does not happen. WebSocket routing
-(`routeWebSocket`) and `Route.Fetch` are not there yet. `TestRoutingChrome` checks all of the above
-against Chrome 143 through Playwright 1.58, in process and in a child process.
+lists. WebSocket routing (`routeWebSocket`) and `Route.Fetch` are not there yet.
+`TestRoutingChrome` checks all of the above against Chrome 143 through Playwright 1.58, in process
+and in a child process.
+
+avrid enforces CORS on a page's http and https requests as Chrome does. While any route is set up
+it does as Playwright has Chrome do: a request that needs a preflight is let through without one
+reaching the routes or the server, and `Route.Fulfill` of a cross-origin request that carries an
+`Origin` adds `Access-Control-Allow-Origin` with that origin and allows credentials, unless the
+route sets the header itself. A response CORS blocks fails the request, and the page's console
+gets Chrome's lines for it. `TestCORSChrome` checks `fetch`, `XMLHttpRequest` and
+`EventSource`, through redirects and with routes, against Chrome 143 through
+Playwright 1.58, in process and in a child process.
 
 ## Screenshots
 

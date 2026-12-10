@@ -72,6 +72,10 @@ type Request struct {
 	from, hop, orig *Request
 	// got, if set, takes what came back, whatever Reply takes.
 	got *Reply
+	// cors is how CORS goes for the request, nil if it is not held to it;
+	// preflight is set for a preflight, which follows no redirect.
+	cors      *corsFlight
+	preflight bool
 }
 
 // Reply is what came back for a Request besides its body.
@@ -141,9 +145,9 @@ type network struct {
 	proxy *proxying
 	// allow, if set, reports why a request may not go where a redirect
 	// sends it, and hopped is told of each redirect, the response that
-	// sends it and the request it makes.
+	// sends it and the request it makes, and why that may not be made.
 	allow  func(r *Request, u string) error
-	hopped func(r *Request, resp *http.Response, next *http.Request)
+	hopped func(r *Request, resp *http.Response, next *http.Request) error
 }
 
 // fetch loads the resource r asks for: a file: URL from disk, http and
@@ -266,7 +270,7 @@ func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error
 	}
 	req = req.WithContext(ctx)
 	h := req.Header
-	d, m := dest(r), mode(r)
+	m := mode(r)
 	sent := n.hints.add(h, p, r.Referrer, topLevel(r))
 	if m == "navigate" {
 		h.Set("Upgrade-Insecure-Requests", "1")
@@ -279,8 +283,7 @@ func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error
 	h.Set("Accept", a)
 	// Elements that fetch with CORS name their origin even to their own,
 	// as Blink has them; fetch and XMLHttpRequest only to another.
-	if o := originOf(r.Referrer); o != "" && (method != http.MethodGet && method != http.MethodHead ||
-		m == "cors" && (d != "empty" || o != p.Scheme+"://"+p.Host)) {
+	if o := originHeader(r, p); o != "" {
 		h.Set("Origin", o)
 	}
 	secFetch(h, r, p, fetchSite(r.Referrer, p))
@@ -406,13 +409,29 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 		return nil
 	}
 	r := f.r
+	if r.preflight {
+		return http.ErrUseLastResponse
+	}
 	if n.allow != nil {
 		if err := n.allow(r, req.URL.String()); err != nil {
 			return err
 		}
 	}
+	// A redirect changes the method as fetch has it, keeping a PUT where
+	// a 302 has Go send a GET.
+	if resp := req.Response; resp != nil {
+		if m := redirectMethod(via[len(via)-1].Method, resp.StatusCode); m != req.Method {
+			req.Method = m
+			if len(r.Body) > 0 {
+				req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(r.Body)), int64(len(r.Body))
+				req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(r.Body)), nil }
+			}
+		}
+	}
 	if n.hopped != nil && req.Response != nil {
-		n.hopped(r, req.Response, req)
+		if err := n.hopped(r, req.Response, req); err != nil {
+			return err
+		}
 	}
 	if req.Response != nil {
 		n.takeCookies(f, req.Response)
