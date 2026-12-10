@@ -244,6 +244,16 @@ func (c *computed) more1(prop string) (string, bool) {
 			return "auto", true
 		}
 		return [...]string{"start", "left", "center", "right", "end", "justify"}[min(s.AlignLast-1, style.AlignJustify)], true
+	case "user-select", "-webkit-user-select":
+		switch x.Paint.Flags & style.UserSelectMask {
+		case style.UserSelectText:
+			return "text", true
+		case style.UserSelectNone:
+			return "none", true
+		case style.UserSelectAll:
+			return "all", true
+		}
+		return "auto", true
 	case "writing-mode":
 		return [...]string{"horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"}[s.Writing&style.WritingMode], true
 	case "filter":
@@ -640,7 +650,7 @@ var unmodeled = map[string]string{
 	"view-timeline-axis": "block", "view-timeline-inset": "auto", "view-timeline-name": "none",
 	"view-transition-class": "none", "view-transition-group": "normal", "view-transition-name": "none",
 	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
-	"text-overflow": "clip", "user-select": "auto", "touch-action": "auto", "text-rendering": "auto",
+	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto",
 	"transition-behavior": "normal", "transition-delay": "0s", "transition-duration": "0s",
 	"transition-property": "all", "transition-timing-function": "ease", "text-decoration-skip-ink": "auto",
 	"overscroll-behavior-block": "auto", "overscroll-behavior-inline": "auto", "baseline-shift": "0px",

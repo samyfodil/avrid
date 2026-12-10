@@ -287,6 +287,24 @@ func nearest(stops []layout.Stop, x, y float64) (int, bool) {
 	return int(best.Off), true
 }
 
+// pastLines is the first of stops' offsets if y is above their lines,
+// the last if below them, or else o.
+func pastLines(stops []layout.Stop, y float64, o int) int {
+	top, bottom := float32(math.Inf(1)), float32(math.Inf(-1))
+	first, last := int32(math.MaxInt32), int32(-1)
+	for _, s := range stops {
+		top, bottom = min(top, s.Y), max(bottom, s.Y+s.H)
+		first, last = min(first, s.Off), max(last, s.Off)
+	}
+	switch {
+	case y < float64(top):
+		return int(first)
+	case y >= float64(bottom):
+		return int(last)
+	}
+	return o
+}
+
 // lineStops is the offset at the start or end of the line of the caret
 // stop before off, or up or down a line (dir -1 or 1) the offset nearest
 // x there; ok is false if there is no such line.
@@ -583,15 +601,20 @@ func (p *Page) local(n Node, x, y float64) (lx, ly float64, ok bool) {
 
 // placeCaret puts the caret of focused text field t at the stop nearest
 // (x, y) of the viewport, or with extend, moves the selection's caret
-// end there.
+// end there, to the start of t's text above its lines and the end below
+// them, as Chrome's drag does.
 func (p *Page) placeCaret(t Node, x, y float64, extend bool) {
 	lx, ly, ok := p.local(t, x, y)
 	if !ok {
 		return
 	}
-	o, ok := nearest(p.stops(t), lx, ly)
+	stops := p.stops(t)
+	o, ok := nearest(stops, lx, ly)
 	if !ok {
 		return
+	}
+	if extend {
+		o = pastLines(stops, ly, o)
 	}
 	s := p.selOf(t)
 	s.clamped(t.Value())

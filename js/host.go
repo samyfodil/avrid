@@ -510,8 +510,12 @@ func (r *Runtime) host() wjs.Value {
 		return val(node(c, 0).InnerText()), nil
 	})
 	set("boxLevel", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).BoxLevel()), nil })
-	set("rangeText", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return val(p.RangeText(node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)))), nil
+	set("copiedText", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(p.CopiedText(node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)))), nil
+	})
+	set("fontSizeKeyword", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).FontSizeKeyword()), nil })
+	set("plainText", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(p.PlainText(node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)))), nil
 	})
 	set("isProperty", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(page.IsProperty(str(c, 0))), nil
@@ -1242,6 +1246,10 @@ func (r *Runtime) host() wjs.Value {
 		if n.SetRangeText(v, byteAt(v, num(c, 2)), byteAt(v, num(c, 3))) {
 			n.ScriptSelected()
 		}
+		return undef, nil
+	})
+	set("dragSelection", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).DragSelection(str(c, 1), str(c, 2))
 		return undef, nil
 	})
 	set("selectionChanged", func(c wjs.FunctionCall) (wjs.Value, error) {

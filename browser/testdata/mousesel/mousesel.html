@@ -1,0 +1,12 @@
+<!doctype html><html id=root><head><style>body{font:16px/20px sans-serif;margin:8px}p,div{margin:0 0 10px}</style>
+<script>
+const log = [];
+const desc = n => !n ? 'null' : n.nodeType === 3 ? JSON.stringify(n.data.slice(0, 6)) : n.nodeType === 9 ? 'doc' : n.id || n.nodeName;
+const at = () => { const s = getSelection(); return s.rangeCount ? desc(s.anchorNode) + ':' + s.anchorOffset + '-' + desc(s.focusNode) + ':' + s.focusOffset : 'none'; };
+document.addEventListener('selectstart', e => log.push('selectstart@' + desc(e.target)), true);
+document.addEventListener('selectionchange', () => { if (log[log.length - 1] !== 'selectionchange') log.push('selectionchange'); });
+document.addEventListener('dragstart', e => log.push('dragstart@' + desc(e.target) + ' ' + e.dataTransfer.types.join(',') + ' ' + JSON.stringify(e.dataTransfer.getData('text/plain')) + ' ' + JSON.stringify(e.dataTransfer.getData('text/html'))), true);
+for (const t of ['mousedown', 'mouseup', 'click', 'dblclick']) document.addEventListener(t, e => log.push(t + e.detail), true);
+function flush() { return new Promise(r => setTimeout(r, 30)); }
+function dump() { return log.join(' ') + ' || ' + at() + ' || ' + JSON.stringify(getSelection().toString()) + ' || ' + (document.activeElement?.id || document.activeElement?.nodeName); }
+</script></head><body><p id=a>alpha beta, gamma-delta <b id=bb>bold</b> end.</p><p id=b>second  paragraph here<br>next line</p><div id=e contenteditable>edit me now</div><p id=c>has <a id=l href="#x">a link</a> in it</p><p id=d>x <input id=i value=field> y</p><div id=n style="user-select:none">none sel</div><p id=f>last para</p><div id=g><div id=g1>inner one</div>tail text</div><ul id=u><li id=li1>item one</li><li id=li2>item two</li></ul><p id=z>end <span id=zs>span</span>s here</p></body></html>

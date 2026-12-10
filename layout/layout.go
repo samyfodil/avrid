@@ -25,6 +25,7 @@ type engine struct {
 	fields    pagemem.Vec[uint32] // with a focus, the first command of each text field's text
 	sel       Selection           // of the focused text field
 	docSel    *DocSelection       // the document's, to paint
+	lineNext  dom.Ref             // the block the next lines laid out are before, which they take
 	docCaret  docCaret            // where its caret goes in the inline content being laid out
 	docRuns   pagemem.Vec[docRun] // its text fragments on the line being placed
 	docBreak  [2]float32          // the highlight of the line's end that is not a fragment's
@@ -926,7 +927,7 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 				}
 			}
 			e.clamp.next = c
-			y = e.inlineRun(n, x, w, y, st, base, &first, &counter)
+			y = e.inlineRun(n, c, x, w, y, st, base, &first, &counter)
 			e.items.Truncate(base)
 			continue
 		}
@@ -995,8 +996,9 @@ func (e *engine) outOfFlow(s *style.Style) bool {
 }
 
 // inlineRun lays out items [base, len) collected from consecutive
-// inline-level children; block boxes inside inlines split it.
-func (e *engine) inlineRun(n dom.Ref, x, w, y float32, st *strut, base int, first *bool, counter *listCounter) float32 {
+// inline-level children of n before its child after, or zero at its end;
+// block boxes inside inlines split it.
+func (e *engine) inlineRun(n, after dom.Ref, x, w, y float32, st *strut, base int, first *bool, counter *listCounter) float32 {
 	end := e.items.Len()
 	for i := base; i < end; {
 		j := i
@@ -1005,6 +1007,10 @@ func (e *engine) inlineRun(n dom.Ref, x, w, y float32, st *strut, base int, firs
 		}
 		if e.hasContent(i, j) {
 			y = e.resolve(st, y)
+			e.lineNext = after
+			if j < end {
+				e.lineNext = e.items.At(j).text
+			}
 			y = e.inline(n, x, w, y, i, j, *first)
 			*first = false
 		} else {

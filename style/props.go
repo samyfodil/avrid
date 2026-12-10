@@ -234,6 +234,7 @@ const (
 	pTextWrapStyle
 	pFontVariationSettings
 	pInteractivity
+	pUserSelect
 
 	numLonghands
 )
@@ -341,7 +342,8 @@ var propNames = map[string]Prop{
 	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap,
 	"writing-mode": pWritingMode, "-webkit-writing-mode": pWritingMode, "text-orientation": pTextOrientation, "-webkit-text-orientation": pTextOrientation,
 	"math-style": pMathStyle, "math-shift": pMathShift, "math-depth": pMathDepth,
-	"cursor": pCursor, "pointer-events": pPointerEvents, "interactivity": pInteractivity, "flex-direction": pFlexDirection, "flex-wrap": pFlexWrap,
+	"cursor": pCursor, "pointer-events": pPointerEvents, "interactivity": pInteractivity,
+	"user-select": pUserSelect, "-webkit-user-select": pUserSelect, "flex-direction": pFlexDirection, "flex-wrap": pFlexWrap,
 	"aspect-ratio": pAspectRatio, "object-fit": pObjectFit, "object-position": pObjectPosition, "flex-grow": pFlexGrow, "flex-shrink": pFlexShrink, "flex-basis": pFlexBasis, "order": pOrder,
 	"justify-content": pJustifyContent, "align-items": pAlignItems, "align-self": pAlignSelf,
 	"align-content": pAlignContent, "row-gap": pRowGap, "column-gap": pColumnGap,
@@ -514,7 +516,7 @@ var inheritedProps = [numLonghands]bool{
 	pLineHeight: true, pTextAlign: true, pTextAlignLast: true, pFontKerning: true, pFontFeatureSettings: true, pFontVariantLigatures: true, pTextIndent: true, pWhiteSpace: true,
 	pListStyleType: true, pListStylePosition: true, pListStyleImage: true, pVisibility: true,
 	pBorderSpacing: true, pLetterSpacing: true, pWordSpacing: true, pTextTransform: true,
-	pQuotes: true, pCursor: true, pPointerEvents: true, pInteractivity: true, pDirection: true, pWritingMode: true, pTextOrientation: true, pBorderCollapse: true, pCaptionSide: true, pFontVariant: true,
+	pQuotes: true, pCursor: true, pPointerEvents: true, pInteractivity: true, pUserSelect: true, pDirection: true, pWritingMode: true, pTextOrientation: true, pBorderCollapse: true, pCaptionSide: true, pFontVariant: true,
 	pFontStretch: true, pFontVariationSettings: true, pTextShadow: true, pFill: true, pStroke: true, pStrokeWidth: true,
 	pFillOpacity: true, pStrokeOpacity: true, pFillRule: true, pStrokeLinecap: true, pStrokeLinejoin: true,
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
@@ -706,6 +708,8 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Paint.Flags = dst.Paint.Flags&^PointerNone | src.Paint.Flags&PointerNone
 	case pInteractivity:
 		dst.Paint.Flags = dst.Paint.Flags&^InteractivityInert | src.Paint.Flags&InteractivityInert
+	case pUserSelect:
+		dst.Paint.Flags = dst.Paint.Flags&^UserSelectMask | src.Paint.Flags&UserSelectMask
 	case pCursor:
 		dst.Paint.Cursor = src.Paint.Cursor
 	case pClipPath:

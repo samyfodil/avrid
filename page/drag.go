@@ -226,7 +226,14 @@ func (p *Page) dragMoved(x, y float64, m Mods) {
 	if href := p.dragURL(src); href != "" {
 		d.data.SetData("text/uri-list", href)
 		d.data.SetData("text/plain", href)
+		if p.doc.IsHTML(src.ref(), dom.TagA) {
+			d.data.SetData("text/html", linkMarkup(src, href))
+		}
 	}
+	for _, kv := range ev.dragData {
+		d.data.SetData(kv[0], kv[1])
+	}
+	ev.dragData = nil
 	ev.drag = d
 	if !src.Dispatch(p.dragEvent("dragstart", ev.dragAt[0], ev.dragAt[1], 0, ev.held, m, Node{})) {
 		ev.drag = nil
@@ -240,6 +247,24 @@ func (p *Page) dragMoved(x, y float64, m Mods) {
 	}
 	p.dragUpdate(x, y, m)
 	p.dragUpdate(x, y, m)
+}
+
+// linkMarkup is the markup dragging link n carries, as Chrome makes it:
+// the link with its address href.
+func linkMarkup(n Node, href string) string {
+	var b strings.Builder
+	b.WriteString("<a")
+	for _, a := range n.Attrs() {
+		v := a.Value
+		if a.Name == "href" {
+			v = href
+		}
+		b.WriteString(" " + a.Name + `="`)
+		escape(&b, []byte(v), true)
+		b.WriteByte('"')
+	}
+	b.WriteString(">" + n.InnerHTML() + "</a>")
+	return b.String()
 }
 
 // dragURL is the address dragging n carries, if it is a link or an

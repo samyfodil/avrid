@@ -251,6 +251,21 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   setting a text field's selection fires `select` with the next frame, and Control+A in a
   field fires it at once. A mouse press over a text field, and `caretRangeFromPoint` there,
   put the caret before the field, and beside one, before or after it.
+- The mouse selects outside text fields as in Chrome:
+  - A press puts the caret where it is, after the first of a run of spaces that collapse.
+  - A drag moves the selection's focus with the mouse.
+  - A double click selects the word there, as `Intl.Segmenter` breaks words, without the space
+    after it. A triple click selects the paragraph, with the line break that ends it.
+  - A drag after a double or triple click goes on by words or paragraphs. A click with Shift
+    extends the selection by the granularity that made it.
+  - A selection that starts in an editing host stays in it and focuses it. One that starts
+    outside a host does not go into one.
+  - A press on a link, on a control other than a text field, or on content that
+    `user-select: none` keeps from being selected starts no selection. A selection's ends pass
+    over such content, and its text is not painted as selected.
+  - A press inside a range leaves the range as it is. Dragging from there drags the selection,
+    with its markup and text, and releasing where it was pressed clears it, or in editable
+    content puts the caret there. A dragged link carries its markup as well as its address.
 - Formatting is Chrome's. `bold`, `italic`, `underline`, `strikethrough`, `subscript` and
   `superscript` wrap the selected text in `<b>`, `<i>`, `<u>`, `<strike>`, `<sub>` and `<sup>`,
   or with `styleWithCSS` in a `<span>` with a style attribute, merged with the same element
@@ -277,8 +292,13 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   the user's activation lasts (`paste` returns false). `copy`, `cut` and `paste` fire at the
   focused field or the selection with a `clipboardData` that a copy listener may fill and cancel
   to put that on the clipboard; then cut and paste fire `beforeinput` and `input`
-  (`deleteByCut`, `insertFromPaste`), each its own undo step. Copying puts the text the selection
-  shows on the clipboard and, from content, its markup with the style it shows in; pasting into
+  (`deleteByCut`, `insertFromPaste`), each its own undo step. Copying puts the selection's text
+  on the clipboard as Chrome's text iterator takes it: a line break before and after each block,
+  two after a paragraph, each text field's value on a line of its own, an image's alt text,
+  text before `text-transform`, and none of what `user-select: none` keeps from being selected.
+  `getSelection().toString()` gives the text the same way, but transformed, without the fields,
+  the images or the unselectable text left out. From content, copying also puts the markup with
+  the style it shows in; pasting into
   content puts that markup, its style where it changes nothing left out, else an image, else the
   text, its lines paragraphs as Chrome makes them; a text field takes the text with its line
   breaks as it takes them, no more than its `maxlength` lets in. The pages of a context share
@@ -288,8 +308,10 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
 
 Differences from Chrome:
 
-- Dragging the mouse does not extend the selection outside text fields, nor does a double or
-  triple click select a word or a paragraph there. `user-select` is not applied.
+- A double click selects a word as `Intl.Segmenter` breaks words, so in Chinese or Japanese it
+  selects one character, where Chrome's dictionary finds the word.
+- A selection, link or image dropped on editable content or a text field is not inserted there,
+  where Chrome inserts it, and moves a selection dragged out of editable content.
 - Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
   or an inline block, and the caret never lands next to one but for a mouse press beside a text
   field.

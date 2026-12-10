@@ -3,9 +3,8 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -38,11 +37,26 @@ const clickPoint = `([id, dx, dy]) => {
 	return [r.left + +dx, r.top + +dy];
 }`
 
+// stepCount is the count at args[i], 1 if there is none.
+func stepCount(args []string, i int) int {
+	if i < len(args) {
+		if n, err := strconv.Atoi(args[i]); err == nil {
+			return n
+		}
+	}
+	return 1
+}
+
 // chromeCases runs each case of file name+".json" — a name, then steps:
 // ["js", src] evaluates src, awaiting what it gives, ["press", keys...]
-// presses keys, ["type", s] types s and ["click", id, dx, dy] clicks at
-// clickPoint — in a new page of a context with opt that loads
-// name+".html", after evaluating first if set, and compares what the
+// presses keys, ["type", s] types s, ["hold", key] and ["release", key]
+// hold a key down and let it go, ["click", id, dx, dy, count] clicks
+// count times, 1 if left out, at clickPoint, ["down", id, dx, dy, count]
+// moves the mouse there and presses its button, as the count-th press
+// in a row, ["move", id, dx, dy] moves it there and ["up", count]
+// releases it — in a new page of a context with opt that loads
+// name+".html" from https://x.test/, as the oracle does, after
+// evaluating first if set, and compares what the
 // page's dump() gives after, line breaks escaped, with what Chrome 143
 // gave, in name+".want", but for the cases differs names.
 func chromeCases(t *testing.T, name string, differs map[string]string, opt ContextOptions, first string) {
@@ -60,17 +74,18 @@ func chromeCases(t *testing.T, name string, differs map[string]string, opt Conte
 	if err := json.Unmarshal(src, &cases); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		w.Write(html)
-	}))
-	defer srv.Close()
 	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
 	c, err := b.NewContext(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.Route(ctx, Glob("https://x.test/"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +106,7 @@ func chromeCases(t *testing.T, name string, differs map[string]string, opt Conte
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		if _, err := p.Goto(ctx, "https://x.test/", GotoOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		if first != "" {
@@ -116,12 +131,28 @@ func chromeCases(t *testing.T, name string, differs map[string]string, opt Conte
 						break
 					}
 				}
-			case "click":
+			case "hold":
+				err = k.Down(ctx, args[0])
+			case "release":
+				err = k.Up(ctx, args[0])
+			case "up":
+				err = p.Mouse().Up(ctx, MouseOptions{ClickCount: stepCount(args, 0)})
+			case "click", "down", "move":
 				var raw json.RawMessage
 				var at [2]float64
-				if raw, err = p.Evaluate(ctx, clickPoint, args); err == nil {
+				if raw, err = p.Evaluate(ctx, clickPoint, args[:3]); err == nil {
 					if err = json.Unmarshal(raw, &at); err == nil {
-						err = p.Mouse().Click(ctx, at[0], at[1])
+						n := MouseOptions{ClickCount: stepCount(args, 3)}
+						switch op {
+						case "click":
+							err = p.Mouse().Click(ctx, at[0], at[1], n)
+						case "move":
+							err = p.Mouse().Move(ctx, at[0], at[1])
+						default:
+							if err = p.Mouse().Move(ctx, at[0], at[1]); err == nil {
+								err = p.Mouse().Down(ctx, n)
+							}
+						}
 					}
 				}
 			}

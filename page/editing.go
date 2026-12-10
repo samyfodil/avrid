@@ -26,11 +26,15 @@ import (
 // selection is in n; "selectAll", which selects all of n; "select", which
 // selects what is in n itself, an editable element in a host; "move",
 // which moves the caret as key data does, extending the selection if
-// data ends in "+shift"; and "place", for a mouse press on n, any node,
-// which puts the caret at point data, "x y" in px of the viewport, or
-// moves the selection's focus there if " 1" follows. fn reports whether
-// an edit changed the content. It fires input as each listener's
-// microtasks run when it returns, as for an event the page dispatches.
+// data ends in "+shift"; "press", for a press of the main button on n,
+// any node, at point data, "x y" in px of the viewport, then 1 with Shift
+// or 0, then the clicks in a row, which selects there as Chrome does and
+// reports whether a drag may go on to select; "drag", which moves the
+// focus of a selection that press began to point data; and "release",
+// which ends it at point data over n. fn reports whether an edit changed
+// the content, or for "press" what it reports. It fires input as each
+// listener's microtasks run when it returns, as for an event the page
+// dispatches.
 func (p *Page) OnEdit(fn func(n Node, op, data string) bool) { p.onEdit = fn }
 
 // EditingHost is the element whose content, with n, is editable by its
@@ -136,14 +140,30 @@ func (p *Page) insertEdit(h Node, s string) {
 	}
 }
 
-// placeEdit puts the caret where the user pressed the mouse at x, y on
-// node n, or with extend moves the selection's focus there.
-func (p *Page) placeEdit(n Node, x, y float64, extend bool) {
-	data := strconv.FormatFloat(x, 'g', -1, 64) + " " + strconv.FormatFloat(y, 'g', -1, 64)
+// pressEdit selects as the main button's press, its clicks-th in a row,
+// at x, y on node n does, with Shift if extend, and reports whether the
+// press may go on to select as the mouse drags.
+func (p *Page) pressEdit(n Node, x, y float64, extend bool, clicks int) bool {
+	shift := " 0 "
 	if extend {
-		data += " 1"
+		shift = " 1 "
 	}
-	p.onEdit(n, "place", data)
+	return p.onEdit(n, "press", pointData(x, y)+shift+strconv.Itoa(clicks))
+}
+
+func pointData(x, y float64) string {
+	return strconv.FormatFloat(x, 'g', -1, 64) + " " + strconv.FormatFloat(y, 'g', -1, 64)
+}
+
+// DragSelection has the main button's press in the selection drag it, if
+// the mouse moves far enough: from node n, carrying html and text as its
+// markup and text.
+func (n Node) DragSelection(html, text string) {
+	p := n.p
+	if !p.events.dragFrom.IsZero() || p.events.held&1 == 0 {
+		return
+	}
+	p.events.dragFrom, p.events.dragData = n, [][2]string{{"text/html", html}, {"text/plain", text}}
 }
 
 // BoxLevel is what element n's box is to editing, as Chrome has it: 2 if

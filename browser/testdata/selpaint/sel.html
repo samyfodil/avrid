@@ -7,6 +7,7 @@ div, p { margin: 0 }
 <div id=b>eight <b>nine</b> ten</div>
 <p id=c style="line-height:30px">Hello world, wide line</p>
 <div id=ed contenteditable style="width:150px;padding-left:4px">Edit this text that wraps here<br><br>end</div>
+<div id=un style="display:none;position:absolute;left:170px;top:20px">a <span style="user-select:none">no</span> b<div style="user-select:none">none <span contenteditable>ed</span></div>c</div>
 <script>
 const $ = id => document.getElementById(id);
 function range(sn, so, en, eo) {
@@ -31,6 +32,7 @@ const cases = {
 	caretblock: () => { $('ed').focus(); getSelection().collapse($('ed'), 0); },
 	edrange: () => { $('ed').focus(); range($('ed').firstChild, 5, $('ed').lastChild, 1); },
 	none: () => getSelection().removeAllRanges(),
+	unselectable: () => { $('un').style.display = 'block'; getSelection().selectAllChildren($('un')); },
 };
 function sel(name) {
 	cases[name]();

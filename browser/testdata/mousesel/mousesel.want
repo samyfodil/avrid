@@ -1,0 +1,74 @@
+click: mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange || "alpha ":3-"alpha ":3 || "" || BODY
+drag chars: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":3-"alpha ":15 || "ha beta, gam" || BODY
+drag back: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":15-"alpha ":3 || "ha beta, gam" || BODY
+drag held: mousedown1 selectstart@"alpha " selectionchange || "alpha ":3-"alpha ":15 || "ha beta, gam" || BODY
+drag across paragraphs: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":8-"second":4 || "ta, gamma-delta bold end.\n\nseco" || BODY
+drag below all: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":8-"s here":6 || "ta, gamma-delta bold end.\n\nsecond paragraph here\nnext line\n\nedit me now\nhas a link in it\n\nx  y\n\nnone sel\nlast para\n\ninner one\ntail text\nitem one\nitem two\nend spans here" || BODY
+drag above all: mousedown1 selectstart@"second" selectionchange mouseup1 click1 || "second":7-"alpha ":0 || "alpha beta, gamma-delta bold end.\n\nsecond " || BODY
+drag right of line: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":3-" end.":5 || "ha beta, gamma-delta bold end." || BODY
+drag left of line: mousedown1 selectstart@b selectionchange mouseup1 click1 || "next l":9-"second":0 || "second paragraph here\nnext line" || BODY
+drag into bold: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":3-"bold":2 || "ha beta, gamma-delta bo" || BODY
+drag past then back: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":8-"alpha ":1 || "lpha be" || BODY
+drag across br: mousedown1 selectstart@"second" selectionchange mouseup1 click1 || "second":14-"next l":2 || "aph here\nne" || BODY
+dblclick word: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 selectionchange || "alpha ":6-"alpha ":10 || "beta" || BODY
+dblclick hyphen word: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 selectionchange || "alpha ":12-"alpha ":17 || "gamma" || BODY
+dblclick after hyphen: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 selectionchange || "alpha ":18-"alpha ":23 || "delta" || BODY
+dblclick space: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 selectionchange || "alpha ":6-"alpha ":10 || "beta" || BODY
+dblclick double space: mousedown1 selectstart@"second" mouseup1 click1 mousedown2 selectstart@"second" mouseup2 click2 dblclick2 selectionchange || "second":6-"second":7 || " " || BODY
+dblclick comma: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 selectionchange || "alpha ":11-"alpha ":12 || " " || BODY
+dblclick period: mousedown1 selectstart@" end." mouseup1 click1 mousedown2 selectstart@" end." mouseup2 click2 dblclick2 selectionchange || " end.":4-" end.":5 || "." || BODY
+dblclick bold: mousedown1 selectstart@"bold" mouseup1 click1 mousedown2 selectstart@"bold" mouseup2 click2 dblclick2 selectionchange || "bold":0-"bold":4 || "bold" || BODY
+dblclick line end: mousedown1 selectstart@a mouseup1 click1 mousedown2 selectstart@a mouseup2 click2 dblclick2 selectionchange || " end.":5-b:0 || "\n" || BODY
+dblclick below: mousedown1 selectstart@root mouseup1 click1 mousedown2 selectstart@root mouseup2 click2 dblclick2 selectionchange || "s here":2-"s here":6 || "here" || BODY
+dblclick link: mousedown1 mouseup1 click1 mousedown2 mouseup2 click2 dblclick2 || none || "" || l
+dblclick editable: mousedown1 selectstart@"edit m" mouseup1 click1 mousedown2 selectstart@"edit m" mouseup2 click2 dblclick2 selectionchange || "edit m":5-"edit m":7 || "me" || e
+tripleclick paragraph: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 mousedown3 selectstart@"alpha " mouseup3 click3 selectionchange || "alpha ":0-b:0 || "alpha beta, gamma-delta bold end.\n\n" || BODY
+tripleclick bold: mousedown1 selectstart@"bold" mouseup1 click1 mousedown2 selectstart@"bold" mouseup2 click2 dblclick2 mousedown3 selectstart@"bold" mouseup3 click3 selectionchange || "alpha ":0-b:0 || "alpha beta, gamma-delta bold end.\n\n" || BODY
+tripleclick after br: mousedown1 selectstart@"next l" mouseup1 click1 mousedown2 selectstart@"next l" mouseup2 click2 dblclick2 mousedown3 selectstart@"next l" mouseup3 click3 selectionchange || "next l":0-e:0 || "next line\n\n" || BODY
+tripleclick before br: mousedown1 selectstart@"second" mouseup1 click1 mousedown2 selectstart@"second" mouseup2 click2 dblclick2 mousedown3 selectstart@"second" mouseup3 click3 selectionchange || "second":0-b:2 || "second paragraph here\n" || BODY
+tripleclick editable: mousedown1 selectstart@"edit m" mouseup1 click1 mousedown2 selectstart@"edit m" mouseup2 click2 dblclick2 mousedown3 selectstart@"edit m" mouseup3 click3 selectionchange || "edit m":0-"edit m":11 || "edit me now" || e
+tripleclick last: mousedown1 selectstart@"last p" mouseup1 click1 mousedown2 selectstart@"last p" mouseup2 click2 dblclick2 mousedown3 selectstart@"last p" mouseup3 click3 selectionchange || "last p":0-g1:0 || "last para\n\n" || BODY
+tripleclick input para: mousedown1 selectstart@"x " mouseup1 click1 mousedown2 selectstart@"x " mouseup2 click2 dblclick2 mousedown3 selectstart@"x " mouseup3 click3 selectionchange || "x ":0-f:0 || "x  y\n\nnone sel\n" || BODY
+dblclick drag: mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange mousedown2 selectstart@"alpha " selectionchange mouseup2 click2 dblclick2 || "alpha ":6-"alpha ":17 || "beta, gamma" || BODY
+dblclick drag back: mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange mousedown2 selectstart@"alpha " selectionchange mouseup2 click2 dblclick2 || "alpha ":17-"alpha ":0 || "alpha beta, gamma" || BODY
+dblclick drag across: mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange mousedown2 selectstart@"alpha " selectionchange mouseup2 click2 dblclick2 || "alpha ":6-"second":17 || "beta, gamma-delta bold end.\n\nsecond paragraph" || BODY
+tripleclick drag: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 selectionchange mousedown3 selectstart@"alpha " selectionchange mouseup3 click3 || "alpha ":0-e:0 || "alpha beta, gamma-delta bold end.\n\nsecond paragraph here\nnext line\n\n" || BODY
+shift click: mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange || "alpha ":3-"alpha ":15 || "ha beta, gam" || BODY
+shift click back: mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange || "alpha ":15-"alpha ":3 || "ha beta, gam" || BODY
+shift click after dblclick: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 selectionchange mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange || "alpha ":6-"alpha ":17 || "beta, gamma" || BODY
+shift drag: mousedown1 selectstart@"alpha " mouseup1 click1 selectionchange mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":3-"alpha ":15 || "ha beta, gam" || BODY
+drag link: mousedown1 dragstart@l text/uri-list,text/plain,text/html "https://x.test/#x" "<a id=\"l\" href=\"https://x.test/#x\">a link</a>" || none || "" || l
+drag editable: mousedown1 selectstart@"edit m" selectionchange mouseup1 click1 || "edit m":1-"edit m":8 || "dit me " || e
+drag out of editable: mousedown1 selectstart@"edit m" selectionchange mouseup1 click1 || "edit m":1-"edit m":11 || "dit me now" || e
+drag out of editable up: mousedown1 selectstart@"edit m" selectionchange mouseup1 click1 || "edit m":6-"edit m":0 || "edit m" || e
+drag into editable: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":3-e:0 || "ha beta, gamma-delta bold end.\n\nsecond paragraph here\nnext line\n\n" || BODY
+drag across editable: mousedown1 selectstart@"next l" selectionchange mouseup1 click1 || "next l":2-"has ":4 || "xt line\n\nedit me now\nhas " || BODY
+drag over input: mousedown1 selectstart@"x " selectionchange mouseup1 click1 || "x ":0-" y":2 || "x  y" || BODY
+drag onto input: mousedown1 selectstart@"x " selectionchange mouseup1 click1 || "x ":0-"x ":2 || "x " || BODY
+drag from input: mousedown1 selectionchange mouseup1 click1 || d:1-d:1 || "eld" || i
+drag user-select none: mousedown1 mouseup1 click1 || none || "" || BODY
+drag from none: mousedown1 mouseup1 click1 || none || "" || BODY
+drag over none: mousedown1 selectstart@d selectionchange mouseup1 click1 || " y":2-"last p":5 || "\nnone sel\nlast " || BODY
+dblclick none: mousedown1 mouseup1 click1 mousedown2 mouseup2 click2 dblclick2 || none || "" || BODY
+selectstart canceled: mousedown1 selectstart@"alpha " mouseup1 click1 || none || "" || BODY
+mousedown canceled: mousedown1 mouseup1 click1 || none || "" || BODY
+dblclick selectstart canceled: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 || none || "" || BODY
+dblclick mousedown canceled: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 mouseup2 click2 dblclick2 selectionchange || "alpha ":8-"alpha ":8 || "" || BODY
+drag then click: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 mousedown1 selectstart@"second" mouseup1 click1 selectionchange || "second":4-"second":4 || "" || BODY
+click in selection: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 mousedown1 mouseup1 click1 selectionchange || none || "" || BODY
+drag selection: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 mousedown1 dragstart@"alpha " text/html,text/plain "ha beta, gam" "<span style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\">ha beta, gam</span>" || "alpha ":3-"alpha ":15 || "ha beta, gam" || BODY
+drag into editable from below: mousedown1 selectstart@"has " selectionchange mouseup1 click1 || "has ":2-e:1 || "\nha" || e
+drag into none: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 || "alpha ":3-f:0 || "ha beta, gamma-delta bold end.\n\nsecond paragraph here\nnext line\n\nedit me now\nhas a link in it\n\nx  y\n\nnone sel\n" || BODY
+drag into none from below: mousedown1 selectstart@"last p" selectionchange mouseup1 click1 || "last p":5-"last p":0 || "last " || BODY
+dblclick before br: mousedown1 selectstart@b mouseup1 click1 mousedown2 selectstart@b mouseup2 click2 dblclick2 selectionchange || b:1-b:2 || "\n" || BODY
+dblclick next to input: mousedown1 selectstart@"x " mouseup1 click1 mousedown2 selectstart@"x " mouseup2 click2 dblclick2 selectionchange || "x ":1-"x ":2 || " " || BODY
+tripleclick nested inner: mousedown1 selectstart@"inner " mouseup1 click1 mousedown2 selectstart@"inner " mouseup2 click2 dblclick2 mousedown3 selectstart@"inner " mouseup3 click3 selectionchange || "inner ":0-"tail t":0 || "inner one\n" || BODY
+tripleclick nested tail: mousedown1 selectstart@g mouseup1 click1 mousedown2 selectstart@g mouseup2 click2 dblclick2 mousedown3 selectstart@g mouseup3 click3 selectionchange || "tail t":0-li1:0 || "tail text\n" || BODY
+tripleclick li: mousedown1 selectstart@"item o" mouseup1 click1 mousedown2 selectstart@"item o" mouseup2 click2 dblclick2 mousedown3 selectstart@"item o" mouseup3 click3 selectionchange || "item o":0-li2:0 || "item one\n" || BODY
+tripleclick last li: mousedown1 selectstart@"item t" mouseup1 click1 mousedown2 selectstart@"item t" mouseup2 click2 dblclick2 mousedown3 selectstart@"item t" mouseup3 click3 selectionchange || "item t":0-z:0 || "item two\n" || BODY
+dblclick across inline: mousedown1 selectstart@"span" mouseup1 click1 mousedown2 selectstart@"span" mouseup2 click2 dblclick2 selectionchange || "span":0-"s here":1 || "spans" || BODY
+dblclick before inline: mousedown1 selectstart@"end " mouseup1 click1 mousedown2 selectstart@"end " mouseup2 click2 dblclick2 selectionchange || "end ":0-"end ":3 || "end" || BODY
+click in editable selection: mousedown1 selectstart@"edit m" selectionchange mouseup1 click1 mousedown1 mouseup1 click1 selectionchange || "edit m":5-"edit m":5 || "" || e
+drag selection far: mousedown1 selectstart@"alpha " selectionchange mouseup1 click1 mousedown1 dragstart@"alpha " text/html,text/plain "ha beta, gam" "<span style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\">ha beta, gam</span>" || "alpha ":3-"alpha ":15 || "ha beta, gam" || BODY
+tripleclick then shift click: mousedown1 selectstart@"alpha " mouseup1 click1 mousedown2 selectstart@"alpha " mouseup2 click2 dblclick2 mousedown3 selectstart@"alpha " mouseup3 click3 selectionchange mousedown1 selectstart@"next l" mouseup1 click1 selectionchange || "alpha ":0-e:0 || "alpha beta, gamma-delta bold end.\n\nsecond paragraph here\nnext line\n\n" || BODY
+drag up from nested: mousedown1 selectstart@g selectionchange mouseup1 click1 || "tail t":4-"item o":3 || " text\nite" || BODY

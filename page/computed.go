@@ -16,16 +16,45 @@ import (
 // It is "" for a property it doesn't know and for an element not in the
 // document. A changed document is rendered first.
 func (n Node) ComputedStyle(prop string) string {
-	if !n.node() || !n.p.doc.IsElement(n.ref()) {
+	c, ok := n.computed(prop)
+	if !ok {
 		return ""
+	}
+	if strings.HasPrefix(prop, "--") {
+		return n.p.customStyle(n.ref(), prop)
+	}
+	return c.value(strings.ToLower(strings.TrimSpace(prop)))
+}
+
+// FontSizeKeyword is the font-size keyword element n's size comes from,
+// set or inherited, as Chrome copies its style, or "" if a length or a
+// relative size set it.
+func (n Node) FontSizeKeyword() string {
+	c, ok := n.computed("font-size")
+	if !ok {
+		return ""
+	}
+	k := c.s.FontBits >> style.FontKeywordShift
+	if k == 0 || int(k) > len(sizeKeywords) {
+		return ""
+	}
+	return sizeKeywords[k-1]
+}
+
+var sizeKeywords = []string{"xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"}
+
+// computed is element n's computed style, brought up to date for prop.
+func (n Node) computed(prop string) (computed, bool) {
+	if !n.node() || !n.p.doc.IsElement(n.ref()) {
+		return computed{}, false
 	}
 	p := n.p
 	if strings.HasPrefix(prop, "--") {
 		if !n.inPage() || !p.styledFor(n.ref()) && !p.styleNow() {
-			return ""
+			return computed{}, false
 		}
 		p.ungenerate()
-		return p.customStyle(n.ref(), prop)
+		return computed{}, true
 	}
 	prop = strings.ToLower(strings.TrimSpace(prop))
 	now := p.layoutNow
@@ -33,7 +62,7 @@ func (n Node) ComputedStyle(prop string) string {
 		now = func() bool { return p.styledFor(n.ref()) || p.styleNow() }
 	}
 	if !now() {
-		return ""
+		return computed{}, false
 	}
 	p.ungenerate()
 	r := p.styleOf(n.ref())
@@ -41,11 +70,11 @@ func (n Node) ComputedStyle(prop string) string {
 		r = p.hiddenStyle(n.ref())
 	}
 	if r == 0 {
-		return ""
+		return computed{}, false
 	}
 	c := computed{n: n, s: style.Get(p.mem, r)}
 	c.x = c.s.X(p.mem)
-	return c.value(prop)
+	return c, true
 }
 
 // styleOnly reports whether the value of computed property prop is the

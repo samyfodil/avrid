@@ -742,6 +742,7 @@ func sideWidth(s *style.Style, side int) float32 {
 type liner struct {
 	e         *engine
 	container dom.Ref
+	next      dom.Ref // the block the lines are before in container, or zero at its end
 	brk       int32   // 1 + the item of the forced break that ends the line, or 0
 	x, w, y   float32 // the current line's left edge and width, beside floats
 	cx, cw    float32 // the containing block
@@ -1228,8 +1229,9 @@ func (e *engine) inline(container dom.Ref, x, w, y float32, from, to int, first 
 	e.colPara++
 	fills := e.fillBoxes.Len()
 	_, _, lh := e.vmetrics(e.styleOf(container))
-	l := liner{e: e, container: container, x: x, w: w, y: y, cx: x, cw: w, lh: lh, start: e.line.Len(),
+	l := liner{e: e, container: container, next: e.lineNext, x: x, w: w, y: y, cx: x, cw: w, lh: lh, start: e.line.Len(),
 		spanBase: e.spans.Len(), lateBase: e.late.Len(), flBase: e.flMap.Len()}
+	e.lineNext = 0
 	l.chunk = l.start
 	l.around, e.around = e.around, 0
 	l.fit()

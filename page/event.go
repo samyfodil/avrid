@@ -157,10 +157,15 @@ type events struct {
 	// pointerdown are held: the mouse events they would fire are not.
 	noMouse bool
 	// dragFrom is what the main button pressed at dragAt would drag if
-	// the mouse moved far enough, and drag the drag in progress.
+	// the mouse moved far enough, with dragData, for the selection, the
+	// data it carries, and drag the drag in progress.
 	dragFrom Node
+	dragData [][2]string
 	dragAt   [2]float64
 	drag     *dragging
+	// docSelecting is set while the main button pressed outside a text
+	// field may select by dragging.
+	docSelecting bool
 	// inputs is how deep the page is in its input methods, and stamp the
 	// time the outermost one's input came, once one of its events took it.
 	inputs int
@@ -1212,6 +1217,9 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 		p.placeCaret(f, x, y, true)
 		p.mouseSelected(f)
 	}
+	if p.events.docSelecting && p.events.held&1 != 0 && p.onEdit != nil {
+		p.onEdit(p.events.down.orZero(), "drag", pointData(x, y))
+	}
 	if c, n, fx, fy := p.frameAt(x, y); c != nil {
 		p.moveOver(p.pointerAt(n), x, y, -1, m)
 		p.intoFrame(c, m)
@@ -1403,7 +1411,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		p.setFocus(f.orZero(), false)
 		p.events.pressing = false
 		if button == 0 {
-			p.events.dragFrom, p.events.dragAt = p.draggable(t), [2]float64{x, y}
+			p.events.dragFrom, p.events.dragData, p.events.dragAt = p.draggable(t), nil, [2]float64{x, y}
 			switch {
 			case f.IsTextField() && p.Focused() == f:
 				p.placeCaret(f, x, y, m.Shift)
@@ -1413,7 +1421,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 				p.events.selecting = f
 				p.mouseSelected(f)
 			case !t.IsTextField() && p.onEdit != nil:
-				p.placeEdit(t, x, y, m.Shift)
+				p.events.docSelecting = p.pressEdit(t, x, y, m.Shift, p.events.clicks)
 			}
 		}
 		if h := p.events.pressFocus; !h.IsZero() {
@@ -1448,6 +1456,7 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 			p.events.held &^= 1
 			p.setState(&p.doc.Active, Node{})
 			p.events.selecting, p.events.down, p.events.noMouse = Node{}, Node{}, false
+			p.events.docSelecting = false
 			p.dragEnd(x, y, m, true)
 		}
 		return
@@ -1461,7 +1470,7 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		return
 	}
 	if button == 0 {
-		p.events.dragFrom = Node{}
+		p.events.dragFrom, p.events.dragData = Node{}, nil
 	}
 	if button == 0 && p.barMouse(x, y, false, true) {
 		return
@@ -1487,6 +1496,10 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		if !p.events.noMouse {
 			t.Dispatch(p.mouse("mouseup", x, y, button, m, Node{}, true))
 		}
+	}
+	if button == 0 && p.events.docSelecting {
+		p.events.docSelecting = false
+		p.onEdit(hit, "release", pointData(x, y))
 	}
 	if last {
 		p.events.noMouse = false

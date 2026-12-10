@@ -470,8 +470,11 @@ func (e *engine) caretBox(s *style.Style, exact float32) (top, h float32) {
 // a wrap there with Upstream, for a collapsed selection in focused
 // editable content, or 0.
 type DocSelection struct {
-	Texts    map[dom.Ref][2]int32
-	Ends     map[dom.Ref]bool
+	Texts map[dom.Ref][2]int32
+	Ends  map[dom.Ref]bool
+	// Starts are the elements whose start the selection has, before the
+	// last of it that shows.
+	Starts   map[dom.Ref]bool
 	Caret    dom.Ref
 	CaretAt  int32
 	Upstream bool
@@ -728,12 +731,16 @@ func (e *engine) docBreakAt() {
 
 // lineEndSelected reports whether the document's selection has the end
 // of line l, whose last word or space is frags[last]: its forced break,
-// the space its text wraps at, or the end of its block.
+// the space its text wraps at, the start of the block it is before, or
+// the end of its block.
 func (e *engine) lineEndSelected(l *liner, frags []frag, last int) bool {
 	sel := e.docSel
 	if l.brk > 0 {
 		_, ok := sel.Texts[*e.textOf.At(int(l.brk - 1))]
 		return ok
+	}
+	if l.last && l.next != 0 {
+		return sel.Starts[l.next]
 	}
 	if l.last {
 		return sel.Ends[l.container]

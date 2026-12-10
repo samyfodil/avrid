@@ -1,0 +1,14 @@
+[
+["div p div", ["js", "pick('d1', 0, 0, 'd2', 0, 3)"], ["press", "Control+c"]],
+["fields", ["js", "whole('p2')"], ["press", "Control+c"]],
+["user-select none", ["js", "whole('p3')"], ["press", "Control+c"]],
+["uppercase", ["js", "whole('p4')"], ["press", "Control+c"]],
+["table", ["js", "whole('tb')"], ["press", "Control+c"]],
+["lists", ["js", "whole('ul')"], ["press", "Control+c"]],
+["pre", ["js", "whole('pr')"], ["press", "Control+c"]],
+["hidden", ["js", "whole('p5')"], ["press", "Control+c"]],
+["nested block", ["js", "whole('d3')"], ["press", "Control+c"]],
+["from block end", ["js", "pick('d1', 0, 7, 'p1', 0, 4)"], ["press", "Control+c"]],
+["to block start", ["js", "getSelection().setBaseAndExtent(leaf('d1', 0), 0, document.getElementById('p1'), 0)"], ["press", "Control+c"]],
+["all", ["js", "whole('d1'); getSelection().selectAllChildren(document.body)"], ["press", "Control+c"]]
+]

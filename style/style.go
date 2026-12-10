@@ -1207,9 +1207,17 @@ const (
 	// modal dialog while one is open.
 	Inert
 
+	// UserSelectText, UserSelectNone and UserSelectAll are user-select:
+	// text, none and all; auto is none of them.
+	UserSelectText
+	UserSelectNone
+	UserSelectAll
+
 	CapMask    = CapRound | CapSquare
 	JoinMask   = JoinRound | JoinBevel
 	AnchorMask = AnchorMiddle | AnchorEnd
+
+	UserSelectMask = UserSelectText | UserSelectNone | UserSelectAll
 )
 
 // Baseline values of dominant-baseline and alignment-baseline.
@@ -1321,7 +1329,7 @@ func Of(d *dom.Document, n dom.Ref) *Style { return Get(d.Mem, d.Aux(n)) }
 
 // Root is the style of the document itself.
 func Root() Style {
-	s := Style{Display: DisplayBlock, Size: 16, Color: 0xff000000, List: ListDisc, Weight: 400}
+	s := Style{Display: DisplayBlock, Size: 16, Color: 0xff000000, List: ListDisc, Weight: 400, FontBits: fontKeywords["medium"] << FontKeywordShift}
 	s.reset()
 	return s
 }

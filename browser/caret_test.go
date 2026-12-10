@@ -158,8 +158,9 @@ func TestEditLinesChrome(t *testing.T) {
 // a click and a Shift click in editable content: the highlight of
 // each text fragment, painted before its text, the selected text in
 // white, unclipped where all of a fragment is selected, the line ends
-// selected before more of the selection that shows, and the caret in
-// editable content, after the words of a wrapped line too. Chrome clips
+// selected before more of the selection that shows, text user-select:
+// none keeps unselected, and the caret in editable content, after the
+// words of a wrapped line too. Chrome clips
 // the glyphs at a fractional edge of a selection anti-aliased, where
 // avrid clips them at the highlight's whole pixels: the columns listed
 // for a case may differ.
@@ -170,9 +171,9 @@ func TestSelectionPaintChrome(t *testing.T) {
 	}
 	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 240}, map[string]string{"/": string(src)})
 	ctx := context.Background()
-	edges := map[string][]int{"within": {28}, "shiftclick": {40}}
+	edges := map[string][]int{"within": {28}, "shiftclick": {40}, "unselectable": {201}}
 	for _, name := range []string{"within", "blocks", "inline", "all", "element", "caret", "caretbr", "caretend",
-		"caretmid", "caretwrap", "caretup", "caretblock", "edrange", "none", "click", "shiftclick"} {
+		"caretmid", "caretwrap", "caretup", "caretblock", "edrange", "none", "click", "shiftclick", "unselectable"} {
 		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
 			t.Fatal(err)
 		}

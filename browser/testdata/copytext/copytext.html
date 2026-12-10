@@ -1,0 +1,21 @@
+<!doctype html><html><head><style>body{font:16px sans-serif}</style>
+<script>
+function leaf(id, k) {
+	const w = document.createTreeWalker(document.getElementById(id), NodeFilter.SHOW_TEXT);
+	for (let i = 0; i <= k; i++) w.nextNode();
+	return w.currentNode;
+}
+function pick(a, k, ao, b, j, bo) { getSelection().setBaseAndExtent(leaf(a, k), ao, leaf(b, j), bo); }
+function whole(id) { getSelection().selectAllChildren(document.getElementById(id)); }
+function dump() { return navigator.clipboard.readText().then(t => JSON.stringify(getSelection().toString()) + ' || ' + JSON.stringify(t)); }
+</script></head><body><div id=d1>div one</div><p id=p1>para one</p><div id=d2>div two</div>
+<p id=p2>x <input id=i value=field> y <textarea id=ta>area</textarea> z</p>
+<p id=p3>keep <span style="user-select:none">none</span> it</p>
+<p id=p4 style="text-transform:uppercase">upper case</p>
+<table id=tb><tr><td>c1</td><td>c2</td></tr><tr><td>c3</td><td>c4</td></tr></table>
+<ul id=ul><li>li one<ul><li>nested</li></ul></li><li>li two</li></ul>
+<pre id=pr>pre  line
+two</pre>
+<p id=p5>a<span style="display:none">hidden</span>b <span style="visibility:hidden">vis</span> c <span style="display:inline-block">ib</span> d <img alt=ALT> e<br>f   g</p>
+<div id=d3>tail <b>bold</b><div>inner</div>after</div>
+</body></html>

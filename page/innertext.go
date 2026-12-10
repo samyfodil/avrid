@@ -3,7 +3,6 @@ package page
 import (
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/layout"
@@ -34,40 +33,6 @@ func (n Node) InnerText() string {
 	}
 	c := textCollector{p: p, d: p.doc, levels: make([]textLevel, 1, 4)}
 	c.children(n.ref())
-	c.flush()
-	return joinText(c.levels[0].out)
-}
-
-// RangeText is the text of the part of the document from boundary point
-// (sn, so) to (en, eo), offsets in UTF-16 code units, as innerText has the
-// text of an element: the text a selection copies.
-func (p *Page) RangeText(sn Node, so int, en Node, eo int) string {
-	if !sn.node() || !en.node() || !p.styleNow() {
-		return ""
-	}
-	d := p.doc
-	sp := &textSpan{sn: sn.ref(), en: en.ref(), so: so, eo: eo}
-	if d.Kind(sp.sn) == dom.KindText {
-		sp.so = byteAtUnit(d.Data(sp.sn), so)
-	}
-	if d.Kind(sp.en) == dom.KindText {
-		sp.eo = byteAtUnit(d.Data(sp.en), eo)
-	}
-	if sp.sn == sp.en && sp.so >= sp.eo {
-		return ""
-	}
-	sp.from, sp.to = boundary(d, sp.sn, sp.so), boundary(d, sp.en, sp.eo)
-	// The element the range is in, whose text is collected within it.
-	e := sp.en
-	for e != 0 && !(d.IsElement(e) && hasKey(sp.from, e)) {
-		e = d.Parent(e)
-	}
-	if e == 0 {
-		return ""
-	}
-	p.ungenerate()
-	c := textCollector{p: p, d: d, levels: make([]textLevel, 1, 4), span: sp}
-	c.children(e)
 	c.flush()
 	return joinText(c.levels[0].out)
 }
@@ -120,52 +85,6 @@ type textCollector struct {
 	p      *Page
 	d      *dom.Document
 	levels []textLevel
-	// span, if set, bounds what is collected to a range of the document.
-	span *textSpan
-}
-
-// textSpan is a range: the nodes and offsets, bytes in text, of its
-// ends, and the boundaries of the elements its ends are in.
-type textSpan struct {
-	sn, en   dom.Ref
-	so, eo   int
-	from, to map[dom.Ref]int
-}
-
-// boundary is where boundary point (n, o) is among the children of each
-// element it is in, in half steps: 2i+1 for child i that holds it, 2o for
-// the place o it is at in n's.
-func boundary(d *dom.Document, n dom.Ref, o int) map[dom.Ref]int {
-	at := map[dom.Ref]int{}
-	if d.Kind(n) == dom.KindElement {
-		at[n] = 2 * o
-	}
-	for p := d.Parent(n); p != 0; n, p = p, d.Parent(p) {
-		i := 0
-		for k := d.FirstChild(p); k != 0 && k != n; k = d.Next(k) {
-			i++
-		}
-		at[p] = 2*i + 1
-	}
-	return at
-}
-
-func hasKey(m map[dom.Ref]int, k dom.Ref) bool {
-	_, ok := m[k]
-	return ok
-}
-
-// within reports whether child i of element e is in the span, at least
-// in part.
-func (t *textSpan) within(e dom.Ref, i int) bool {
-	k := 2*i + 1
-	if f, ok := t.from[e]; ok && k < f {
-		return false
-	}
-	if to, ok := t.to[e]; ok && k > to {
-		return false
-	}
-	return true
 }
 
 func (c *textCollector) cur() *textLevel { return &c.levels[len(c.levels)-1] }
@@ -173,10 +92,8 @@ func (c *textCollector) cur() *textLevel { return &c.levels[len(c.levels)-1] }
 func (c *textCollector) children(e dom.Ref) {
 	d := c.d
 	_, host := d.ShadowRoot(e)
-	i := -1
 	for k := d.FirstChild(e); k != 0; k = d.Next(k) {
-		i++
-		if host && d.AssignedSlot(k) == 0 || c.span != nil && !c.span.within(e, i) {
+		if host && d.AssignedSlot(k) == 0 {
 			continue
 		}
 		switch d.Kind(k) {
@@ -195,26 +112,9 @@ func (c *textCollector) text(k, parent dom.Ref) {
 	}
 	l := c.cur()
 	b := c.d.Data(k)
-	prev := rune(-1)
-	if sp := c.span; sp != nil {
-		from, to := 0, len(b)
-		if k == sp.en {
-			to = min(sp.eo, len(b))
-		}
-		if k == sp.sn {
-			from = min(sp.so, to)
-		}
-		if from > 0 {
-			prev, _ = utf8.DecodeLastRune(b[:from])
-		}
-		b = b[from:to]
-	}
 	switch t := s.TextTransform; t {
 	case style.TransformCapitalize:
-		if prev < 0 {
-			prev = layout.PrevChar(c.d, c.p.renderedStyle, k)
-		}
-		b = layout.CaseText(nil, b, t, prev)
+		b = layout.CaseText(nil, b, t, layout.PrevChar(c.d, c.p.renderedStyle, k))
 	case style.TransformUppercase, style.TransformLowercase:
 		b = layout.CaseText(nil, b, t, ' ')
 	}

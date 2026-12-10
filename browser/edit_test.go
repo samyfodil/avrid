@@ -370,3 +370,20 @@ func TestFrameEditChrome(t *testing.T) {
 func TestSelectionEventsChrome(t *testing.T) {
 	chromeCases(t, "testdata/selevents/selevents", nil, ContextOptions{}, "")
 }
+
+// TestMouseSelectionChrome checks the selection the mouse makes outside
+// text fields against Chrome's: pressing, dragging, double and triple
+// clicks and their drags, Shift with a click, editing hosts, links and
+// user-select: none, a press in the selection, which drags it or clears
+// it, and the events each fires.
+func TestMouseSelectionChrome(t *testing.T) {
+	chromeCases(t, "testdata/mousesel/mousesel", nil, ContextOptions{}, "")
+}
+
+// TestCopyTextChrome checks a selection's toString and the text copying
+// it puts on the clipboard against Chrome's: across blocks and paragraphs,
+// text fields, user-select: none, text-transform, a table, lists, pre,
+// hidden content and images.
+func TestCopyTextChrome(t *testing.T) {
+	chromeCases(t, "testdata/copytext/copytext", nil, ContextOptions{Permissions: []string{"clipboard-read"}}, "")
+}

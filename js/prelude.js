@@ -6279,7 +6279,10 @@ class Selection {
 	toString() {
 		const f = selection.field;
 		if (f) return f.value.slice(f.selectionStart, f.selectionEnd);
-		return selection.range ? selection.range.toString() : '';
+		const r = selection.range;
+		if (!r || r.collapsed) return '';
+		const [a, b] = textEnds(r);
+		return h.plainText(ref(a[0]), a[1], ref(b[0]), b[1]);
 	}
 }
 const theSelection = Object.create(Selection.prototype);
@@ -7027,30 +7030,320 @@ function mostForward(n, o) {
 	return besideAfter(n, o, blockAround(n), editingHost(n)) ?? [n, o];
 }
 
-// placeCaret puts the caret where the user pressed at x, y, in px of the
-// viewport, on node n, as Chrome does: at the place layout has there, as
-// a place the caret shows at, or failing that the first such place in n;
-// with extend, it moves the selection's focus there instead. In an
-// editing host layout has no place in, it goes at the end of the text
-// nearest the point on its line, or between its characters, spread
-// evenly over the line.
-function placeCaret(n, x, y, extend) {
+// textEnds are the ends of range r that Chrome takes the text of a
+// selection between: each at its visible position, or before or after a
+// table it is at the edge of, then its start moved on and its end back
+// past what does not show; or r's own if they cross.
+function textEnds(r) {
+	const at = (n, o, end) => {
+		if (n.nodeType === 1 && /^(table|inline-table)$/.test(g.getComputedStyle(n).display) && o === (end ? n.childNodes.length : 0) && n.parentNode)
+			return [n.parentNode, indexOf(n) + (end ? 1 : 0)];
+		return visiblePos(n, o) ?? [n, o];
+	};
+	const s = mostForward(...at(r.startContainer, r.startOffset, false)), e = mostBackward(...at(r.endContainer, r.endOffset, true));
+	return comparePoints(...s, ...e) < 0 ? [s, e] : [[r.startContainer, r.startOffset], [r.endContainer, r.endOffset]];
+}
+
+// mouseSel is the main button's selecting outside text fields, as
+// Blink's SelectionController keeps it: gran, the granularity, 'word' or
+// 'paragraph', of the selection a double or triple click made, made,
+// which a drag and a click with Shift extend by while it stays; held
+// while the button that pressed to select is down, extended once its
+// drag or a double click over a range kept the selection, and inSel, the
+// point it was pressed at inside a range, which a release there clears.
+const mouseSel = { gran: null, made: null, held: false, extended: false, inSel: null };
+
+// granularity is the granularity the mouse extends the selection by: by
+// words or paragraphs if a double or triple click made it, else null.
+function granularity() {
+	const r = selection.range, m = mouseSel.made;
+	return r && m && r.startContainer === m[0] && r.startOffset === m[1] && r.endContainer === m[2] && r.endOffset === m[3] ? mouseSel.gran : null;
+}
+
+// startsSelection reports whether a mouse press on node n may select, as
+// Blink's Node::CanStartSelection has it: in editable content, or else
+// not in a link, a control but a text field, or user-select: none, up to
+// an element whose user-select is text or all.
+function startsSelection(n) {
+	for (let e = n?.nodeType === 1 ? n : n?.parentNode; e;) {
+		if (e.nodeType === 11) {
+			e = e.host;
+			continue;
+		}
+		if (e.nodeType !== 1 || isEditable(e)) return true;
+		if ((e.localName === 'a' || e.localName === 'area') && e.namespaceURI === xhtml && e.hasAttribute('href')) return false;
+		if (e.localName === 'input' && e.namespaceURI === xhtml && !h.textField(ref(e))) return false;
+		const us = g.getComputedStyle(e).userSelect;
+		if (us === 'none') return false;
+		if (us === 'text' || us === 'all') return true;
+		e = e.assignedSlot ?? e.parentNode;
+	}
+	return true;
+}
+
+// unselectable is the outermost element around node n that cannot be
+// selected, by user-select: none outside editable content, or null.
+function unselectable(n) {
+	let top = null;
+	for (let e = n.nodeType === 1 ? n : n.parentNode; e?.nodeType === 1 && !isEditable(e) && g.getComputedStyle(e).userSelect === 'none'; e = e.parentNode) top = e;
+	return top;
+}
+
+// pointPos is where a mouse press at x, y, in px of the viewport, on node
+// n puts the caret, as Chrome does: at the place layout has there, as a
+// place the caret shows at, or failing that the first such place in n,
+// after content that cannot be selected rather than in it. In an editing
+// host layout has no place in, it goes at the end of the text nearest
+// the point on its line, or between its characters, spread evenly over
+// the line.
+function pointPos(n, x, y) {
 	const hit = caretAt(x, y);
-	const over = hit?.[0].nodeType === 3 && nodeRects(hit[0]).some(r => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
-	if (!selectStarts(over ? hit[0] : n)) return;
 	const host = editingHost(n);
 	let at = hit && visiblePos(...hit);
 	if (!at && !hit && host) at = nearestIn(host, x, y);
 	at ??= visiblePos(n, 0);
-	if (extend && selection.range) {
-		if (at) theSelection.extend(...at);
-		return;
+	const top = at && unselectable(at[0]);
+	return top ? visiblePos(top.parentNode, indexOf(top) + 1) : at;
+}
+
+// dragPos is where a drag of the mouse to x, y moves the selection's
+// focus: in the editing host the selection starts in, if it does, as
+// Blink hit-tests the host, at its start above it and its end below.
+function dragPos(x, y) {
+	const r = selection.range, host = editingHost(r.startContainer);
+	const t = elementAt(document, x, y) ?? document.documentElement;
+	if (!host || host.contains(t)) return pointPos(t, x, y);
+	const b = host.getBoundingClientRect();
+	if (y < b.top) return firstPos(host);
+	if (y >= b.bottom) return lastPos(host);
+	const q = caretAt(Math.min(Math.max(x, b.left), b.right - 1), y);
+	return q && host.contains(q[0]) ? visiblePos(...q) : nearestIn(host, x, y);
+}
+
+// runAt is the run of inline content that boundary point p is in or at
+// the edge of, between the blocks and line breaks of its block around
+// it: s, its text as it shows, its spaces collapsed and its atoms U+FFFC,
+// with for each character at, the text node and offset, or the atom, it
+// comes from; br, the line break that ends it, if one does; and i, p's
+// index in s. It is null where no text or atom is beside p.
+function runAt(p) {
+	let leaf = null;
+	if (p[0].nodeType === 3) leaf = p[0];
+	else {
+		const u = upPos(...p), d = downPos(...p);
+		if (u[0].nodeType === 3) leaf = u[0];
+		else if (d[0].nodeType === 3) leaf = d[0];
+		else leaf = [u[0].childNodes[u[1] - 1], d[0].childNodes[d[1]]].find(c => isAtom(c)) ?? null;
 	}
-	if (!at) {
-		selection.range = null;
-		return;
+	if (!leaf) return null;
+	const runs = [{ leaves: [], br: null }];
+	const walk = e => {
+		for (let c = e.firstChild; c; c = c.nextSibling) {
+			if (c.nodeType === 3) runs.at(-1).leaves.push(c);
+			else if (c.nodeType !== 1 || hidden(c)) continue;
+			else if (isBr(c)) runs.at(-1).br = c, runs.push({ leaves: [], br: null });
+			else if (isBlock(c)) runs.push({ leaves: [], br: null });
+			else if (isAtom(c)) runs.at(-1).leaves.push(c);
+			else walk(c);
+		}
+	};
+	walk(blockAround(leaf));
+	const run = runs.find(r => r.leaves.includes(leaf) || r.br === leaf);
+	if (!run) return null;
+	let s = '';
+	const at = [];
+	for (const c of run.leaves) {
+		if (c.nodeType === 1) {
+			s += '\ufffc', at.push([c, -1]);
+			continue;
+		}
+		if (!rendered(c)) continue;
+		const keep = keepsSpaces(c.parentNode);
+		for (let k = 0; k < c.data.length; k++) {
+			const ch = c.data[k];
+			if (!keep && /[ \t\n\r\f]/.test(ch)) {
+				if (s === '' || s.endsWith(' ')) continue;
+				s += ' ';
+			} else s += ch;
+			at.push([c, k]);
+		}
 	}
-	setCaret(...at);
+	if (s.endsWith(' ') && at.at(-1)[1] >= 0 && !keepsSpaces(at.at(-1)[0].parentNode)) s = s.slice(0, -1), at.pop();
+	let i = 0, seen = false;
+	for (; i < at.length; i++) {
+		const [c, k] = at[i];
+		if (c === p[0]) {
+			seen = true;
+			if (k >= p[1]) break;
+		} else if (seen || p[0].nodeType !== 3 && comparePoints(...(k < 0 ? [c.parentNode, indexOf(c)] : [c, k]), ...p) >= 0) break;
+	}
+	return { s, at, br: run.br, i };
+}
+
+// runStart and runEnd are the boundary points before character i of run
+// r and after character j - 1.
+function runStart(r, i) {
+	if (i >= r.at.length) return runEnd(r, r.at.length);
+	const [c, k] = r.at[i];
+	return k < 0 ? [c.parentNode, indexOf(c)] : [c, k];
+}
+function runEnd(r, j) {
+	if (j <= 0) return runStart(r, 0);
+	const [c, k] = r.at[j - 1];
+	return k < 0 ? [c.parentNode, indexOf(c) + 1] : [c, k + 1];
+}
+
+// afterRun is the place after the end of run r: past the line break that
+// ends it, or the first place the caret shows at after it in a block on,
+// past content that cannot be selected; or null.
+function afterRun(r) {
+	if (r.br) return [r.br.parentNode, indexOf(r.br) + 1];
+	let q = candidateAfter(...runEnd(r, r.at.length));
+	for (let top; q && (top = unselectable(q[0]));) q = candidateAfter(top.parentNode, indexOf(top) + 1);
+	return q;
+}
+
+// wordSegments segments text into words as Blink's word breaker does.
+let wordSegments;
+function wordAround(s, i) {
+	wordSegments ??= new Intl.Segmenter('en', { granularity: 'word' });
+	const w = wordSegments.segment(s).containing(i);
+	return w ? [w.index, w.index + w.segment.length] : [i, i];
+}
+
+// wordBefore reports whether Blink takes the word before boundary point
+// p, at a boundary, rather than the one after: at the end of the content
+// of the document, or of the editing host p is in.
+function wordBefore(p, r) {
+	if (r.i < r.s.length) return false;
+	const q = afterRun(r);
+	return !q || editingHost(q[0]) !== editingHost(p[0]);
+}
+
+// startBy and endBy are boundary point p moved to the start and to the
+// end of its word, or its paragraph, by gran, as Blink's mouse extends a
+// selection; a paragraph's end, and a word's that ends one, is the start
+// of the next one.
+function startBy(p, gran) {
+	if (!gran) return p;
+	const r = runAt(p);
+	if (!r) return p;
+	if (gran === 'paragraph') return runStart(r, 0);
+	if (wordBefore(p, r)) return r.i > 0 ? runStart(r, wordAround(r.s, r.i - 1)[0]) : p;
+	return r.i < r.s.length ? runStart(r, wordAround(r.s, r.i)[0]) : p;
+}
+function endBy(p, gran) {
+	if (!gran) return p;
+	const r = runAt(p);
+	if (!r) return p;
+	if (gran === 'paragraph' || r.i >= r.s.length) return afterRun(r) ?? runEnd(r, r.at.length);
+	return runEnd(r, wordAround(r.s, r.i)[1]);
+}
+
+// prevPos is the place the caret shows at before boundary point p.
+function prevPos(p) {
+	const [n, o] = p;
+	if (n.nodeType === 3 && o > caretMin(n)) return [n, o - (o > 1 && pairAt(n.data, o - 2) ? 2 : 1)];
+	return candidateBefore(n, o);
+}
+
+// selectFrom selects from boundary point base to extent as Blink's mouse
+// selects, by granularity gran: its start moved on past what does not
+// show and its end back, and its focus kept in the editing host of its
+// anchor, or out of the one it went into.
+function selectFrom(base, extent, gran) {
+	const hb = editingHost(base[0]), he = editingHost(extent[0]);
+	const fwd = comparePoints(...base, ...extent) <= 0;
+	if (hb !== he && !(hb && he && hb.contains(he))) {
+		if (hb) extent = fwd ? lastPos(hb) : firstPos(hb);
+		else extent = fwd ? [he, 0] : [he, he.childNodes.length];
+	}
+	let [s, e] = fwd ? [base, extent] : [extent, base];
+	if (comparePoints(...s, ...e) < 0) {
+		const s2 = mostForward(...s), e2 = mostBackward(...e);
+		if (comparePoints(...s2, ...e2) < 0) s = s2, e = e2;
+	}
+	const r = new Range();
+	r.setStart(...s);
+	r.setEnd(...e);
+	selection.set(r, fwd, null);
+	mouseSel.gran = gran, mouseSel.made = [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+	selectionMoved();
+}
+
+// extendTo extends the selection to boundary point p as Blink's mouse
+// does, by granularity gran: back, from p's word or paragraph to its
+// anchor, or the end of the anchor's word or paragraph if the anchor came
+// first; on, from its anchor, or the start of the word or paragraph
+// before it, to the end of p's.
+function extendTo(p, gran) {
+	const s = theSelection, anchor = [s.anchorNode, s.anchorOffset];
+	const first = selection.range.collapsed || selection.forward;
+	if (comparePoints(...p, ...anchor) < 0) selectFrom(first ? endBy(anchor, gran) : anchor, startBy(p, gran), gran);
+	else selectFrom(first || !gran ? anchor : startBy(prevPos(anchor) ?? anchor, gran), endBy(p, gran), gran);
+}
+
+// mousePress selects as a press of the main button with clicks clicks in
+// a row at x, y on node n does in Chrome, with Shift if shift: a caret
+// there, or the selection extended there, or a word or a paragraph, each
+// once selectstart, fired at the text there or else at n, is not
+// canceled; nothing in a range, which the press may drag. It reports
+// whether the press may go on to select by dragging.
+function mousePress(n, x, y, shift, clicks) {
+	mouseSel.held = mouseSel.extended = false, mouseSel.inSel = null;
+	if (!startsSelection(n)) return false;
+	const hit = caretAt(x, y);
+	const over = hit?.[0].nodeType === 3 && nodeRects(hit[0]).some(r => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
+	const target = over ? hit[0] : n;
+	const at = pointPos(n, x, y);
+	const r = selection.range;
+	mouseSel.held = true;
+	if (clicks === 2 && r && !r.collapsed) {
+		mouseSel.extended = true;
+		return true;
+	}
+	if (clicks >= 2) {
+		const gran = clicks === 2 ? 'word' : 'paragraph';
+		if (at && selectStarts(target)) selectFrom(startBy(at, gran), endBy(at, gran), gran);
+		return true;
+	}
+	if (shift && r) {
+		if (at && selectStarts(target)) extendTo(at, granularity());
+		return true;
+	}
+	if (r && !r.collapsed && hit && comparePoints(r.startContainer, r.startOffset, ...hit) <= 0 && comparePoints(...hit, r.endContainer, r.endOffset) <= 0) {
+		mouseSel.inSel = [x, y];
+		const data = copied(null);
+		if (data) h.dragSelection(ref(target), data[1][1], data[0][1]);
+		return true;
+	}
+	if (!selectStarts(target)) return mouseSel.held = false;
+	if (at) setCaret(...at);
+	else selection.range = null;
+	return true;
+}
+
+// mouseDrag moves the selection's focus to x, y as a drag of the button
+// that pressed to select does, by the granularity of the selection.
+function mouseDrag(x, y) {
+	if (!mouseSel.held || mouseSel.inSel || !selection.range) return;
+	const p = dragPos(x, y);
+	if (!p) return;
+	mouseSel.extended = true;
+	extendTo(p, granularity());
+}
+
+// mouseRelease ends the press, at x, y on node n: a press in a range that
+// did not move, released there, clears it, or puts the caret there in
+// editable content.
+function mouseRelease(n, x, y) {
+	const at = mouseSel.inSel, kept = mouseSel.extended;
+	mouseSel.held = false, mouseSel.inSel = null;
+	const r = selection.range;
+	if (!at || kept || Math.floor(at[0]) !== Math.floor(x) || Math.floor(at[1]) !== Math.floor(y) || !r || r.collapsed) return;
+	const p = isEditable(n.nodeType === 1 ? n : n.parentNode) && pointPos(n, x, y);
+	if (p) setCaret(...p);
+	else selection.range = null;
 }
 
 // nearestIn is the place in host for x, y by the rects of its text.
@@ -7096,7 +7389,7 @@ function nearestIn(host, x, y) {
 // editing host, or in the same block if both are; or null.
 function visiblePos(n, o) {
 	const host = editingHost(n), b = blockAround(n);
-	if (n.nodeType === 3 && o > 0 && rendered(n) && o >= caretMin(n)) return [n, Math.min(o, n.data.length)];
+	if (n.nodeType === 3 && o > 0 && rendered(n) && o >= caretMin(n)) return [n, Math.min(spacesBack(n, o), n.data.length)];
 	const back = besideBefore(n, o, b, host);
 	if (back) return back;
 	if (n.nodeType === 3 && rendered(n)) return [n, Math.max(o, caretMin(n))];
@@ -7107,6 +7400,15 @@ function visiblePos(n, o) {
 	if (ps !== ns) return ps ? prev : next;
 	if (!ps) return null;
 	return !b.contains(next[0]) && b.contains(prev[0]) ? prev : next;
+}
+
+// spacesBack is offset o in text t moved back over the spaces that
+// collapse away before it, to just after the one that shows.
+function spacesBack(t, o) {
+	if (keepsSpaces(t.parentNode)) return o;
+	const ws = c => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+	while (o > 1 && ws(t.data[o - 1]) && ws(t.data[o - 2])) o--;
+	return o;
 }
 
 // blockAround is the block n is in, or is: where the caret stops going
@@ -7202,9 +7504,14 @@ function editOp(id, op, data) {
 		fieldSelected(n);
 		return false;
 	}
-	if (op === 'place') {
-		const [x, y, shift] = data.split(' ');
-		placeCaret(n, +x, +y, shift === '1');
+	if (op === 'press') {
+		const [x, y, shift, clicks] = data.split(' ');
+		return mousePress(n, +x, +y, shift === '1', +clicks);
+	}
+	if (op === 'drag' || op === 'release') {
+		const [x, y] = data.split(' ');
+		if (op === 'drag') mouseDrag(+x, +y);
+		else mouseRelease(n, +x, +y);
 		return false;
 	}
 	if (op === 'selectAll') {
@@ -7220,7 +7527,7 @@ function editOp(id, op, data) {
 		const inHost = r && host.contains(r.startContainer) && host.contains(r.endContainer);
 		switch (op) {
 		case 'focus':
-			if (!inHost) setCaret(...firstPos(host));
+			if (!inHost && !focusingSelection) setCaret(...firstPos(host));
 			return false;
 		case 'select': {
 			const s = new Range();
@@ -8851,7 +9158,8 @@ function copied(field) {
 	}
 	const r = selection.range;
 	if (!r || r.collapsed) return null;
-	const text = h.rangeText(ref(r.startContainer), r.startOffset, ref(r.endContainer), r.endOffset).replace(/\u00a0/g, ' ');
+	const [a, b] = textEnds(r);
+	const text = h.copiedText(ref(a[0]), a[1], ref(b[0]), b[1]).replace(/\u00a0/g, ' ');
 	return [['text/plain', text], ['text/html', styledMarkup(r)]];
 }
 
@@ -9065,7 +9373,7 @@ function styledMarkup(r) {
 		for (const p of copiedStyles) {
 			if (p === skip || ownProps.has(p)) continue;
 			let v = cs.getPropertyValue(p) || initialStyles[p] || '';
-			if (p === 'font-size' && v === '16px') v = 'medium';
+			if (p === 'font-size') v = h.fontSizeKeyword(ref(el)) || v;
 			if (v) out += `${p}: ${v}; `;
 		}
 		out += 'text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;';
@@ -9333,12 +9641,20 @@ function queryCommandValue(command) {
 	return '';
 }
 
-// selectionMoved focuses the editing host a script put the selection in,
-// as Chrome does.
+// selectionMoved focuses the editing host a script or the mouse put the
+// start of the selection in, as Chrome does, leaving the selection as it
+// is.
+let focusingSelection = false;
 function selectionMoved() {
 	const r = selection.range;
 	const host = r && editingHost(r.startContainer);
-	if (host && document.activeElement !== host) host.focus({ preventScroll: true });
+	if (!host || document.activeElement === host) return;
+	focusingSelection = true;
+	try {
+		host.focus({ preventScroll: true });
+	} finally {
+		focusingSelection = false;
+	}
 }
 
 class PromiseRejectionEvent extends Event {

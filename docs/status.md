@@ -28,20 +28,19 @@ of its own.
   Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
   contentful paint, element, layout shift, event and long animation frame entries).
 - **Automation.** Contexts and pages that programs drive from Go: navigation with Playwright's
-  waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, Playwright's
-  locators (CSS piercing open shadow roots, text, role, label and the other `getBy` kinds,
-  filters, strict mode), frames (by name, URL or frame locator, nested, with reads, actions,
-  waits and snapshots inside), waits for a selector, a function and a URL, actions on refs and
-  locators with Playwright's actionability checks (click and double click with Playwright's
-  options, hover, fill, press, type, select, check), the mouse and keyboard with click counts,
-  context menus, wheel events and word selection as Chrome has them, init scripts, screenshots
-  of the viewport, the full page, a clip or an element, as PNG or JPEG, cookies and storage
-  state, request routing, events and extra headers, HTTP credentials and a proxy, file
-  uploads and file choosers, a clock that pauses and runs on as Playwright's does, editing
-  content that is `contenteditable`,
-  console messages and dialogs, in process or each context in a child process over ConnectRPC,
-  and pages in a window under a chrome of the program's, as `viewer` and `cmd/avrid` are
-  ([automation.md](automation.md)).
+  waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, Playwright's locators
+  (CSS piercing open shadow roots, text, role, label and the other `getBy` kinds, filters, strict
+  mode), frames (by name, URL or frame locator, nested, with reads, actions, waits and snapshots
+  inside), waits for a selector, a function and a URL, actions on refs and locators with
+  Playwright's actionability checks (click and double click with Playwright's options, hover,
+  fill, press, type, select, check), the mouse and keyboard with click counts, context menus,
+  wheel events and selecting with the mouse as Chrome has them, init scripts, screenshots of the
+  viewport, the full page, a clip or an element, as PNG or JPEG, cookies and storage state,
+  request routing, events and extra headers, HTTP credentials and a proxy, file uploads and file
+  choosers, a clock that pauses and runs on as Playwright's does, editing content that is
+  `contenteditable`, console messages and dialogs, in process or each context in a child process
+  over ConnectRPC, and pages in a window under a chrome of the program's, as `viewer` and
+  `cmd/avrid` are ([automation.md](automation.md)).
 - **Browser.** Navigation and session history, Chrome's request headers with Fetch Metadata and
   User-Agent Client Hints, cookies as Chrome keeps them, the preload scanner, native windows on
   Linux (X11 and Wayland), macOS and Windows, and GPU compositing.
@@ -66,11 +65,11 @@ to any document invalidates an XPath iterator, where Chrome counts each document
 and setting an attribute to the value it has does not, where in Chrome it does.
 
 Editing content that is `contenteditable`, or a document in design mode, the page's or a
-frame's with no `src`, covers text, paragraphs, line breaks, deleting, selecting, placing the
-caret with the mouse, painting the selection and the caret, formatting by `execCommand` and
-Control+B, I and U, undo and redo, and copy, cut and paste, but the mouse does not select by
-dragging or double clicking outside text fields, and a frame with no `src` is not laid out
-(docs/automation.md, Editing).
+frame's with no `src`, covers text, paragraphs, line breaks, deleting, selecting with the keys
+and the mouse, painting the selection and the caret, formatting by `execCommand` and Control+B,
+I and U, undo and redo, and copy, cut and paste. Gaps remain: what is dropped on editable
+content is not inserted, and a frame with no `src` is not laid out (docs/automation.md,
+Editing).
 
 ### Loading
 

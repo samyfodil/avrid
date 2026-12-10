@@ -3,6 +3,7 @@ package page
 import (
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/layout"
+	"github.com/samyfodil/avrid/style"
 )
 
 // docSel is the document's selection as scripts keep it, for layout to
@@ -43,8 +44,8 @@ func (p *Page) PaintSelection(start Node, so int, end Node, eo int, caret Node, 
 }
 
 // docSelection is what layout paints of the document's selection: the
-// selected bytes of each text node in it, the <br>s it has and the ends
-// of elements before the last of it that shows, or its caret where it is
+// selected bytes of each text node in it, the <br>s it has and the
+// starts and ends of elements before the last of it that shows, or its caret where it is
 // collapsed in the focused editing host of a focused window; nil if
 // nothing.
 func (p *Page) docSelection() *layout.DocSelection {
@@ -55,6 +56,7 @@ func (p *Page) docSelection() *layout.DocSelection {
 	d, s := p.doc, p.docSel
 	if !p.alive(s.last) {
 		clear(ds.Ends)
+		clear(ds.Starts)
 		return ds
 	}
 	for a := s.last; a != 0; a = d.Parent(a) {
@@ -68,6 +70,7 @@ func (p *Page) docSelection() *layout.DocSelection {
 	}
 	for r := nodeAfter(d, s.last); r != 0 && r != stop; r = next(d, r) {
 		delete(ds.Ends, r)
+		delete(ds.Starts, r)
 	}
 	return ds
 }
@@ -101,12 +104,15 @@ func (p *Page) selected() *layout.DocSelection {
 		}
 		return ds
 	}
-	ds := &layout.DocSelection{Texts: map[dom.Ref][2]int32{}, Ends: map[dom.Ref]bool{}}
+	ds := &layout.DocSelection{Texts: map[dom.Ref][2]int32{}, Ends: map[dom.Ref]bool{}, Starts: map[dom.Ref]bool{}}
 	ends := map[dom.Ref]bool{}
 	for a := s.end; a != 0; a = d.Parent(a) {
 		ends[a] = true
 	}
 	text := func(n dom.Ref, a, b int) {
+		if p.unselectable(n) {
+			return
+		}
 		data := d.Data(n)
 		lo, hi := byteAtUnit(data, a), len(data)
 		if b >= 0 {
@@ -122,11 +128,11 @@ func (p *Page) selected() *layout.DocSelection {
 			switch {
 			case d.Kind(r) == dom.KindText:
 				text(r, 0, -1)
-			case d.IsHTML(r, dom.TagBr):
+			case d.IsHTML(r, dom.TagBr) && !p.unselectable(r):
 				ds.Texts[r] = [2]int32{0, 1}
 			}
 			if d.IsElement(r) {
-				ds.Ends[r] = true
+				ds.Ends[r], ds.Starts[r] = true, true
 			}
 		}
 	}
@@ -163,6 +169,7 @@ func (p *Page) selected() *layout.DocSelection {
 			text(n, 0, s.eo)
 			return ds
 		case ends[n]:
+			ds.Starts[n] = true
 			parent, n = n, d.FirstChild(n)
 			if parent == s.end {
 				stop = childAt(d, s.end, s.eo)
@@ -173,6 +180,18 @@ func (p *Page) selected() *layout.DocSelection {
 		n = d.Next(n)
 	}
 	return ds
+}
+
+// unselectable reports whether user-select: none keeps text or <br> n
+// from being selected, outside editable content, so that its selection
+// is not painted.
+func (p *Page) unselectable(n dom.Ref) bool {
+	e := p.doc.Parent(n)
+	r := p.styleOf(e)
+	if r == 0 || style.Get(p.mem, r).X(p.mem).Paint.Flags&style.UserSelectNone == 0 {
+		return false
+	}
+	return p.node(e).EditingHost().IsZero()
 }
 
 // childAt is the child of n at index i, or zero past its last.

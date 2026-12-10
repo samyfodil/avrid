@@ -1540,6 +1540,25 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			x.Paint.Flags &^= PointerNone
 		}
 		return true
+	case pUserSelect:
+		w, ok := r.ident()
+		if !ok || !r.done() {
+			return false
+		}
+		var f uint32
+		switch {
+		case equalFold(w, "text"):
+			f = UserSelectText
+		case equalFold(w, "none"):
+			f = UserSelectNone
+		case equalFold(w, "all"):
+			f = UserSelectAll
+		case !equalFold(w, "auto"):
+			return false
+		}
+		x := a.ext()
+		x.Paint.Flags = x.Paint.Flags&^UserSelectMask | f
+		return true
 	case pInteractivity:
 		w, ok := r.ident()
 		if !ok || !r.done() {
