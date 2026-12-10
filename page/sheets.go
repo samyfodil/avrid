@@ -343,7 +343,9 @@ type sheetInputs struct {
 // sheetsKey is the function sheetsKey for the page's document, hashed
 // again only once what it reads changed, its elements into p.sheetEls.
 func (p *Page) sheetsKey() uint64 {
-	if len(p.cssom) > 0 {
+	// A view sees only its frame's document, not the page's elements
+	// whose sheets it shares.
+	if len(p.cssom) > 0 && !p.view {
 		p.pruneCSSOM()
 	}
 	in := sheetInputs{p.doc, p.doc.SheetVersion(), p.opt.Width, p.opt.Height, p.opt.screen().Size, p.opt.BaseURL, p.cssomVersion}

@@ -62,7 +62,7 @@ func (n Node) SheetSource() uint64 {
 // disabled. It does nothing for an element out of the document, whose
 // sheet styles nothing, or whose source is no longer src.
 func (n Node) SetSheetRules(src uint64, rules []string, disabled bool) {
-	if !n.node() || !n.p.connected(n.ref()) || n.SheetSource() != src {
+	if !n.node() || !n.p.connectedAnywhere(n.ref()) || n.SheetSource() != src {
 		return
 	}
 	p := n.p
@@ -119,10 +119,10 @@ func (p *Page) cssomVersionOf(n dom.Ref) uint64 {
 }
 
 // pruneCSSOM forgets what the CSSOM made of the sheets of elements no
-// longer in the document.
+// longer in the document or that of a frame's window.
 func (p *Page) pruneCSSOM() {
 	for r := range p.cssom {
-		if !p.connected(r) {
+		if !p.connectedAnywhere(r) {
 			p.forgetCSSOM(r)
 		}
 	}

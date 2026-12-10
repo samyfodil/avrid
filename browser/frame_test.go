@@ -784,6 +784,66 @@ func TestBlankFrameNavigateChrome(t *testing.T) {
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
 }
 
+// TestBlankFrameCSSOMChrome changes the style sheets of the document of
+// an about:blank frame through the CSSOM, inserting, changing and
+// deleting rules, disabling a sheet and adopting a constructed one, and
+// checks computed styles and the screenshot against Chrome 143's: the
+// frame is styled and painted by what the CSSOM made of its sheets.
+func TestBlankFrameCSSOMChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/framecssom/top.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/framecssom/framecssom.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shot, err := os.ReadFile("testdata/framecssom/framecssom.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 300, Height: 150})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, w := evalString(t, p, "() => log.join('\\n')", nil), strings.TrimRight(string(want), "\n"); got != w {
+		t.Errorf("computed styles %q, want %q", got, w)
+	}
+	got, err := p.Screenshot(ctx, ScreenshotOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := png.Decode(bytes.NewReader(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := png.Decode(bytes.NewReader(shot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := differ(rgba(g), rgba(w)); d != "" {
+		t.Error(d)
+	}
+}
+
 // TestBlankFrameClickChrome clicks and double clicks in the text of an
 // editing host in the document of an about:blank frame, and in the frame
 // in design mode, then types, and checks the content, the frame's

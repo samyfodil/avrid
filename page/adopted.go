@@ -27,7 +27,7 @@ func (n Node) SetAdoptedSheets(ids []uint32) (missing []uint32) {
 		return nil
 	}
 	p, r := n.p, n.ref()
-	if r != p.doc.Root && p.doc.ShadowHost(r) == 0 {
+	if r != p.doc.Root && p.doc.ShadowHost(r) == 0 && !p.inFrame(r) {
 		return nil
 	}
 	for _, id := range p.adopted[r] {

@@ -1,0 +1,16 @@
+<!doctype html><body style="margin:0"><iframe id=f style="border:0;width:200px;height:100px"></iframe>
+<script>
+var log = [];
+const d = f.contentDocument;
+d.open(); d.write('<style id=s>p { color: rgb(1, 2, 3) } i { color: rgb(7, 8, 9) }</style><style id=off>p { border: 9px solid red }</style><body style="margin:0"><p id=p style="margin:0">t <i id=i>i</i></p>'); d.close();
+const sh = d.getElementById('s').sheet;
+sh.insertRule('p { background: rgb(0, 200, 0); height: 50px }', 2);
+sh.cssRules[0].style.color = 'rgb(4, 5, 6)';
+sh.deleteRule(1);
+d.getElementById('off').sheet.disabled = true;
+const c = new f.contentWindow.CSSStyleSheet();
+c.replaceSync('body { background: rgb(0, 0, 200) }');
+d.adoptedStyleSheets = [c];
+const w = f.contentWindow, cs = w.getComputedStyle(d.getElementById('p'));
+log.push(cs.color + ' ' + cs.backgroundColor + ' ' + cs.borderTopWidth + ' ' + w.getComputedStyle(d.getElementById('i')).color + ' ' + w.getComputedStyle(d.body).backgroundColor);
+</script>

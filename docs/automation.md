@@ -636,8 +636,8 @@ What a frame is:
   (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). A `<base>` of its own is what
   its URLs and what it loads resolve against (`TestBlankFrameBaseChrome`), and its links and
   forms navigate the frame, which then shows that document though its iframe has no `src`
-  (`TestBlankFrameNavigateChrome`). It does not scroll yet, and what the CSSOM made of its sheets
-  is not shown.
+  (`TestBlankFrameNavigateChrome`). What the CSSOM makes of its sheets styles it
+  (`TestBlankFrameCSSOMChrome`). It does not scroll yet.
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
   its page's origin, base URL and cookies, and the page's origin as its referrer, or by the
   frame's `referrerpolicy` its URL or none, as in Chrome; one sandboxed
