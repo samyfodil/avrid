@@ -384,14 +384,18 @@ func (p *Page) fill(ctx context.Context, tg target, value string) error {
 				}
 			}
 		default:
-			if n.IsContentEditable() {
-				return "", fmt.Errorf("browser: fill %s: filling editable content is not supported yet", tg)
+			if !n.IsContentEditable() {
+				return "", fmt.Errorf("browser: fill %s: not an input, a text area or editable content", tg)
 			}
-			return "", fmt.Errorf("browser: fill %s: not an input or a text area", tg)
 		}
 		focusFrames(t, n)
-		n.Focus()
-		n.Select()
+		if n.IsTextField() {
+			n.Focus()
+			n.Select()
+		} else {
+			n.Select()
+			n.Focus()
+		}
 		if value == "" {
 			t.press(press{key: keys["Delete"]})
 			return "", nil

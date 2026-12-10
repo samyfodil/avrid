@@ -148,8 +148,10 @@ setTimeout(() => cover.remove(), 300);
 	if err := p.Check(ctx, refNamed(t, snap, `button "Late"`)); err == nil || !strings.Contains(err.Error(), "not a checkbox") {
 		t.Errorf("checking a button: %v", err)
 	}
-	if err := p.Fill(ctx, refNamed(t, snap, `textbox "Editor"`), "x"); err == nil || !strings.Contains(err.Error(), "not supported") {
+	if err := p.Fill(ctx, refNamed(t, snap, `textbox "Editor"`), "x"); err != nil {
 		t.Errorf("filling editable content: %v", err)
+	} else if got := eval(t, p, "document.querySelector('[contenteditable]').innerHTML"); got != `"x"` {
+		t.Errorf("editable content filled with x: %s", got)
 	}
 	if err := p.Fill(ctx, refNamed(t, snap, `button "File"`), "x"); err == nil || !strings.Contains(err.Error(), "cannot be filled") {
 		t.Errorf("filling a file input: %v", err)

@@ -3,6 +3,7 @@ package layout
 import (
 	"github.com/samyfodil/avrid/css"
 	"math"
+	"strings"
 	"sync"
 
 	"github.com/samyfodil/avrid/dom"
@@ -875,6 +876,14 @@ func (e *engine) flow(n dom.Ref, x, w, y float32, st *strut) float32 {
 }
 
 func (e *engine) flowContent(n dom.Ref, x, w, y float32, st *strut) float32 {
+	end := e.flowChildren(n, x, w, y, st)
+	if end == y && e.editingRoot(n) {
+		end = e.resolve(st, end) + e.lineHeight(e.styleOf(n))
+	}
+	return end
+}
+
+func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 	if e.isElement(n) && e.styleOf(n).Flags&style.FlexBox != 0 {
 		ib := e.inlineBase
 		e.inlineBase = false
@@ -932,6 +941,37 @@ func (e *engine) flowContent(n dom.Ref, x, w, y float32, st *strut) float32 {
 }
 
 func (e *engine) isElement(n dom.Ref) bool { return e.doc.Kind(n) == dom.KindElement }
+
+// editingRoot reports whether n is an element a contenteditable attribute
+// makes editable that is not in another such, which Chrome gives a line
+// for the caret even when it is empty.
+func (e *engine) editingRoot(n dom.Ref) bool {
+	editable := func(n dom.Ref) (bool, bool) {
+		v, ok := e.doc.Attr(n, "contenteditable")
+		if !ok {
+			return false, false
+		}
+		switch strings.ToLower(strings.TrimSpace(string(v))) {
+		case "", "true", "plaintext-only":
+			return true, true
+		case "false":
+			return false, true
+		}
+		return false, false
+	}
+	if !e.isElement(n) {
+		return false
+	}
+	if on, ok := editable(n); !on || !ok {
+		return false
+	}
+	for p := e.doc.Parent(n); p != 0 && e.isElement(p); p = e.doc.Parent(p) {
+		if on, ok := editable(p); ok {
+			return !on
+		}
+	}
+	return true
+}
 
 // outOfFlow reports whether a box with style s is a float or absolutely
 // positioned.

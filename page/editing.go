@@ -1,0 +1,162 @@
+package page
+
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/samyfodil/avrid/dom"
+)
+
+// The content a contenteditable attribute makes editable, unlike a text
+// field's value, is edited by the page's scripts (js/prelude.js), as the
+// document's selection is theirs; the page has them do what the user
+// does.
+
+// OnEdit sets fn to edit the content of editing host n as op says, on the
+// document's selection: an edit of the input type op, inserting data for
+// insertText; "focus", which puts the caret at n's start unless the
+// selection is in n; "selectAll", which selects all of n; "select", which
+// selects what is in n itself, an editable element in a host; "move",
+// which moves the caret as key data does, extending the selection if
+// data ends in "+shift"; and "place", which puts the caret nearest to
+// point data, "x y" in px of the viewport. fn reports whether an edit
+// changed the content.
+func (p *Page) OnEdit(fn func(n Node, op, data string) bool) { p.onEdit = fn }
+
+// EditingHost is the element whose content, with n, is editable by its
+// contenteditable attribute: the farthest from n of the editable elements
+// it is in or is, if it is in one and is not a text field.
+func (n Node) EditingHost() Node {
+	if !n.node() {
+		return Node{}
+	}
+	e := n
+	if e.Type() != ElementNode {
+		e = e.Parent()
+	}
+	if e.IsZero() || n.IsTextField() || !e.IsContentEditable() {
+		return Node{}
+	}
+	for p := e.Parent(); !p.IsZero() && p.Type() == ElementNode && p.IsContentEditable(); p = p.Parent() {
+		e = p
+	}
+	return e
+}
+
+// plainOnly reports whether editing host h takes plain text alone, its
+// line breaks as characters.
+func (h Node) plainOnly() bool {
+	v, _ := h.Attr("contenteditable")
+	return strings.EqualFold(strings.TrimSpace(v), "plaintext-only")
+}
+
+// Select selects all of text field n's value, or what is in editable
+// element n, as a program does before it replaces it.
+func (n Node) Select() {
+	switch {
+	case n.IsTextField():
+		n.SetSelection(0, len(n.Value()), false)
+	case n.p.onEdit != nil && !n.EditingHost().IsZero() && !n.p.doc.IsHTML(n.ref(), dom.TagInput):
+		n.p.onEdit(n, "select", "")
+	}
+}
+
+// editKey does what key, pressed at t in editing host h, does there:
+// moves the caret, selects all, or edits as the input type it stands
+// for, as Chrome does.
+func (p *Page) editKey(t, h Node, key, code string, repeat bool, m Mods) {
+	typ, text := "", ""
+	switch {
+	case key == "ArrowLeft" || key == "ArrowRight" || key == "ArrowUp" || key == "ArrowDown" || key == "Home" || key == "End":
+		if m.Shift {
+			key += "+shift"
+		}
+		p.onEdit(h, "move", key)
+		return
+	case (key == "a" || key == "A") && (m.Ctrl || m.Meta):
+		p.onEdit(h, "selectAll", "")
+		return
+	case utf8.RuneCountInString(key) == 1 && !m.Ctrl && !m.Meta:
+		typ, text = "insertText", key
+	case key == "Enter":
+		typ = "insertParagraph"
+		if m.Shift || h.plainOnly() {
+			typ = "insertLineBreak"
+		}
+	case key == "Backspace":
+		typ = "deleteContentBackward"
+	case key == "Delete":
+		typ = "deleteContentForward"
+	default:
+		return
+	}
+	if (text != "" || key == "Enter") && !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
+		return
+	}
+	if p.beforeEdit(h, typ, text) && p.onEdit(h, typ, text) {
+		h.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ, InputData: text})
+	}
+}
+
+// beforeEdit fires beforeinput at editing host h for an edit of type typ
+// inserting data, reporting whether it was not canceled.
+func (p *Page) beforeEdit(h Node, typ, data string) bool {
+	return h.Dispatch(&Event{Type: "beforeinput", Bubbles: true, Cancelable: true, Trusted: true, InputType: typ, InputData: data})
+}
+
+// insertEdit puts s in place of the selection in editing host h, as
+// InsertText does in a text area: a paragraph for each line break, even
+// where h takes plain text, as Chrome makes one, each part with its input
+// event.
+func (p *Page) insertEdit(h Node, s string) {
+	if !p.beforeEdit(h, "insertText", s) {
+		return
+	}
+	for i, l := range strings.Split(s, "\n") {
+		if i > 0 && p.onEdit(h, "insertParagraph", "") {
+			h.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: "insertText"})
+		}
+		if l != "" && p.onEdit(h, "insertText", l) {
+			h.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: "insertText", InputData: l})
+		}
+	}
+}
+
+// placeEdit puts the caret of editing host h nearest to x, y, where the
+// user pressed the mouse in it.
+func (p *Page) placeEdit(h Node, x, y float64) {
+	p.onEdit(h, "place", strconv.FormatFloat(x, 'g', -1, 64)+" "+strconv.FormatFloat(y, 'g', -1, 64))
+}
+
+// ExecEdit makes the edit of input type typ, inserting data, that
+// document.execCommand asks of text field n, which it reports whether it
+// takes: with no beforeinput, and input if the value changed.
+func (n Node) ExecEdit(typ, data string) bool {
+	if !n.IsTextField() || !n.editable() {
+		return false
+	}
+	p := n.p
+	text, del := data, 0
+	switch typ {
+	case "insertText":
+	case "deleteContentBackward":
+		text, del = "", -1
+	case "deleteContentForward":
+		text, del = "", 1
+	case "insertLineBreak", "insertParagraph":
+		if !p.doc.IsHTML(n.ref(), dom.TagTextarea) {
+			return true
+		}
+		text = "\n"
+	default:
+		return false
+	}
+	if p.edit(n, text, del) {
+		if typ != "insertText" {
+			data = ""
+		}
+		n.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ, InputData: data})
+	}
+	return true
+}

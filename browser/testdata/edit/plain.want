@@ -1,0 +1,10 @@
+enter end ["abc","\n","\n"] sel e/2:0
+then d ["abc","\n","d"] sel e/2:1
+enter mid ["a","\n","bc"] sel e/2:0
+shift enter end ["abc","\n","\n"] sel e/2:0
+fill a\nb ["a","<div>"] sel e/1/0:1
+type a b ["a b "] sel e/0:4
+backspace newline ["ab"] sel e/0:1
+focus empty [] sel e:0
+type empty ["x"] sel e/0:1
+backspace to empty ["<br>"] sel e:0

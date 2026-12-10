@@ -226,6 +226,9 @@ type Runtime struct {
 	// reportErr, fetchFailed, metaResolve, mapError and fireLater are the
 	// prelude's, for the errors of scripts and modules and import.meta.
 	reportErr, fetchFailed, metaResolve, mapError, fireLater wjs.Value
+	// edit is the prelude's editing of content a contenteditable
+	// attribute makes editable.
+	edit wjs.Value
 
 	linked, imaged, delayHook wjs.Value
 	rejections                wjs.Value
@@ -671,7 +674,7 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 		"settle": &r.settle, "reportError": &r.reportErr, "moduleFetchFailed": &r.fetchFailed, "metaResolve": &r.metaResolve,
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
 		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
-		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate,
+		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "edit": &r.edit,
 	} {
 		if *v, err = out.Get(name); err != nil {
 			return nil, err
@@ -695,6 +698,7 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 	r.navigated()
 	r.loaf.on = opt.Clock && !worker
 	p.SetEventTiming(r.ms, r.eventTimed, r.inputTask)
+	p.OnEdit(r.edited)
 	p.SetValidators(r.matchPattern, func(v []byte) bool {
 		u, ok := parseURL(string(v), nil, nil, stNone)
 		return ok && u != nil
@@ -2143,7 +2147,7 @@ func (r *Runtime) object(ev *page.Event) *ringEntry {
 	obj, err := r.mkEvent.Call(wjs.Value{}, n(float64(x.id)), r.val(ev.Type), b(ev.Bubbles), b(ev.Cancelable),
 		b(ev.Trusted), n(ev.X-sx), n(ev.Y-sy), n(float64(ev.Button)), n(float64(ev.Buttons)), n(float64(ev.Detail)),
 		n(float64(r.give(ev.RelatedTarget))), r.val(ev.Key), r.val(ev.Code), b(ev.Repeat),
-		b(ev.Alt), b(ev.Ctrl), b(ev.Meta), b(ev.Shift), b(ev.IsComposed()), b(ev.Type == "input" && !ev.Target.IsTextField()),
+		b(ev.Alt), b(ev.Ctrl), b(ev.Meta), b(ev.Shift), b(ev.IsComposed()), b(ev.Type == "input" && ev.InputType == "" && !ev.Target.IsTextField()),
 		r.val(ev.Name), n(ev.Elapsed), n(float64(r.give(r.viewOf(ev.Target)))), r.val(ev.OldState), r.val(ev.NewState), n(ev.Stamp),
 		r.val(ev.InputType), r.val(ev.InputData), n(ev.DeltaX), n(ev.DeltaY))
 	if err != nil {

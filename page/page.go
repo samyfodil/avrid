@@ -289,6 +289,8 @@ type Page struct {
 	picking     bool
 	files       map[dom.Ref]pickedFiles
 	onPickFiles func(in Node, accept string, multiple bool) bool
+	// onEdit edits content a contenteditable attribute makes editable.
+	onEdit func(n Node, op, data string) bool
 	// onFullscreenRemoved exits fullscreen as the fullscreen element
 	// leaves the document.
 	onFullscreenRemoved func()

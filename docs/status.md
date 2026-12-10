@@ -37,7 +37,8 @@ of its own.
   context menus, wheel events and word selection as Chrome has them, init scripts, screenshots
   of the viewport, the full page, a clip or an element, as PNG or JPEG, cookies and storage
   state, request routing, events and extra headers, HTTP credentials and a proxy, file
-  uploads and file choosers, a clock that pauses and runs on as Playwright's does,
+  uploads and file choosers, a clock that pauses and runs on as Playwright's does, editing
+  content that is `contenteditable`,
   console messages and dialogs, in process or each context in a child process over ConnectRPC,
   and pages in a window under a chrome of the program's, as `viewer` and `cmd/avrid` are
   ([automation.md](automation.md)).
@@ -55,8 +56,9 @@ interfaces (`SVGLength` and the animated values), `WebSocketStream`, service wor
 workers, Media Source Extensions and media playback, Web Audio, WebRTC and the Payment Request
 API.
 
-Editing content that is `contenteditable` (typing into it, `execCommand`) is missing, and mouse
-presses are not counted: every one is a first click, so no `dblclick` fires.
+Editing content that is `contenteditable` covers text, paragraphs, line breaks, deleting,
+selecting and `execCommand`'s commands for those, but not formatting, undo or paste, and a click
+puts the caret only roughly between characters (docs/automation.md, Editing).
 
 ### Loading
 

@@ -121,9 +121,6 @@ func (n Node) SetSelection(start, end int, backward bool) {
 	n.p.changed()
 }
 
-// Select selects all of text field n's value.
-func (n Node) Select() { n.SetSelection(0, len(n.Value()), false) }
-
 // selection is the layout's Selection of the focused text field, if
 // one is.
 func (p *Page) selection() layout.Selection {

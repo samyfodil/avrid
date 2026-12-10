@@ -1155,6 +1155,9 @@ func (r *Runtime) host() wjs.Value {
 		n.SetSelection(byteAt(v, num(c, 1)), byteAt(v, num(c, 2)), c.Argument(3).ToBoolean())
 		return undef, nil
 	})
+	set("execField", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).ExecEdit(str(c, 1), str(c, 2))), nil
+	})
 	set("select", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).Select()
 		return undef, nil

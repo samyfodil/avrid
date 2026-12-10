@@ -117,6 +117,15 @@ p(err);
 const st = new StaticRange({ startContainer: hello, startOffset: 1, endContainer: hello, endOffset: 0 });
 p([st.startOffset, st.endOffset, st.collapsed, st instanceof AbstractRange, typeof st.setStart]);
 p(Object.prototype.toString.call(new Range()) + ' ' + Range.END_TO_START + ' ' + r.END_TO_END);
+box.innerHTML = '<i>one</i>two';
+const gone = document.createRange();
+gone.setStart(box.firstChild.firstChild, 2);
+gone.setEnd(box.lastChild, 1);
+box.innerHTML = '<b>new</b>';
+p([gone.startContainer === box, gone.startOffset, gone.endContainer === box, gone.endOffset]);
+gone.setStart(box.firstChild.firstChild, 1);
+box.textContent = 'plain';
+p([gone.startContainer === box, gone.startOffset, gone.collapsed]);
 return out.join('\n');
 })()`
 
@@ -151,4 +160,6 @@ ne,3,1,backward,1
 IndexSizeError
 IndexSizeError
 1,0,false,true,undefined
-[object Range] 3 2`
+[object Range] 3 2
+true,0,true,0
+true,0,true`

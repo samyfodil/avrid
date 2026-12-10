@@ -79,7 +79,7 @@ after each step of the page, and fails once its timeout passes, naming what it w
 | --- | --- | --- |
 | `Click`, `DblClick`, `Check`, `Uncheck` | visible, stable, enabled, and not covered at the point to click | moves the mouse there and presses and releases the button, as many times as the click count says, 2 for `DblClick`. `Check` and `Uncheck` click only to change the state, and fail if the click leaves it as it was. |
 | `Hover` | visible, stable, not covered | moves the mouse there. |
-| `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. |
+| `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. Editable content it selects, then focuses, as Playwright does, and edits as described under [Editing](#editing). |
 | `SelectOption` | visible, enabled, with an option of each value or label | selects those options as a user's choice does: `input` and `change` fire if that changed the selection. |
 | `SetInputFiles` | (no checks) | gives a file input files, as described under [Files](#files). |
 | `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. A `Locator`'s `PressSequentially` types text there instead, as `Keyboard.Type` does. |
@@ -164,6 +164,51 @@ keeps fractions.
 option, the mouse and the keyboard, and checks each event the page receives and its state after
 each step against Chrome 143 sent the same input by Playwright 1.58. `TestClickOptions` checks
 `Trial` and `Force`.
+
+## Editing
+
+Content a `contenteditable` attribute makes editable is edited at the document's selection as
+Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
+
+- Text goes in at the caret in place of what is selected. Backspace and Delete delete the
+  character before or after it, and at the edge of a line or a paragraph join it to the one
+  before or after. Enter ends the paragraph: it splits its block, or puts the rest of a line of
+  the host's own in a `<div>`, and at a paragraph's start puts an empty one before it.
+  Shift+Enter puts a `<br>`. A host that is `plaintext-only` takes line breaks as `"\n"` text
+  of their own. An empty block keeps a `<br>`, which the next text takes the place of.
+- Where white-space collapses spaces, those at a text's ends, and every other one of a run, are
+  no-break spaces, as Chrome rebalances them after each edit.
+- Each edit fires a trusted, cancelable `beforeinput`, then `input`, at the host, of Chrome's
+  input types: `insertText`, `insertParagraph`, `insertLineBreak`, `deleteContentBackward`,
+  `deleteContentForward`. Text with line breaks makes a paragraph of each line, `input` firing
+  for each line and each paragraph between.
+- Control+A selects all of the host. ArrowLeft and ArrowRight move the caret a character, over
+  a line's or a block's edge in one step, Home and End to its line's ends, and with Shift extend
+  the selection.
+- Focusing a host puts the caret at its start unless the selection is in it, and a script that
+  puts the selection in a host focuses it. An empty host is a line tall.
+- `execCommand` does `insertText`, `delete`, `forwardDelete`, `insertParagraph`,
+  `insertLineBreak` and `selectAll`, in the host the selection is in or in the focused text
+  field, firing `input` but not `beforeinput`. `queryCommandSupported` answers as Chrome does.
+
+Differences from Chrome:
+
+- A click puts the caret at the start or end of the nearest text on its line, or between its
+  characters as if they were spread evenly over it, as layout does not give where each character
+  is.
+- Lines are the document's, not layout's: ArrowUp and ArrowDown do nothing, and Home and End go
+  to the ends of the line a `<br>` or a block ends, not to where it wraps.
+- There is no formatting (`bold`, `createLink`, `insertHTML` and the like), undo or paste.
+  `execCommand` returns false for those commands, and `queryCommandEnabled` says they are not
+  enabled, where Chrome enables them in editable content.
+- Blocks are HTML's block elements, whatever their `display`.
+- Content in a frame with no `src` is not edited.
+- Neither the caret nor the document's selection is painted. Playwright's screenshots hide the
+  caret too.
+
+`TestEditChrome`, `TestEditSpacesChrome`, `TestEditPlainChrome` and `TestEditCommandsChrome` check
+the events, content, selection and focus after each step against Chrome 143 driven by
+Playwright 1.58, in process and in a child process.
 
 ## Init scripts
 
@@ -325,8 +370,8 @@ Playwright:
   selection changes, and trusted; Playwright fires them from a script every time.
 - `Fill` fires no `select` event, which Playwright's `select()` call fires in Chrome some time
   later.
-- `Fill` refuses inputs that take no text (date, color, file and the like) and editable
-  content (`contenteditable`), which Playwright fills; both are gaps for later.
+- `Fill` refuses inputs that take no text (date, color, file and the like), which Playwright
+  fills; a gap for later.
 
 An action's point is cut to hundredths of a pixel, as Playwright cuts it. The events it
 dispatches have their coordinates as Chrome gives them: a float for the point, whole numbers

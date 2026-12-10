@@ -531,6 +531,9 @@ func (p *Page) setFocus(n Node, visible bool) {
 	}
 	p.doc.Focus, p.doc.Focused, p.doc.FocusVisible = n.ref(), true, visible
 	p.changed()
+	if old != n && p.onEdit != nil && !n.IsZero() && n.EditingHost() == n {
+		defer p.onEdit(n, "focus", "")
+	}
 	if old == n || p.doc.Blurred {
 		return
 	}
@@ -1386,6 +1389,9 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		p.setFocus(f.orZero(), false)
 		if button == 0 {
 			p.events.dragFrom, p.events.dragAt = p.draggable(t), [2]float64{x, y}
+			if h := f.EditingHost(); !h.IsZero() && h == f && p.Focused() == f && p.onEdit != nil {
+				p.placeEdit(h, x, y)
+			}
 			if f.IsTextField() && p.Focused() == f {
 				p.placeCaret(f, x, y, m.Shift)
 				if clicks >= 2 {
@@ -1737,6 +1743,10 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		p.events.spaceDown = t
 		p.setState(&p.doc.Active, t)
 	}
+	if h := t.EditingHost(); !h.IsZero() && p.onEdit != nil {
+		p.editKey(t, h, key, code, repeat, m)
+		return
+	}
 	text, del := "", 0
 	switch {
 	case key == "ArrowLeft" || key == "ArrowRight" || key == "ArrowUp" || key == "ArrowDown" || key == "Home" || key == "End":
@@ -1943,6 +1953,10 @@ func (p *Page) InsertText(s string) {
 		return
 	}
 	t := p.ActiveElement()
+	if h := t.EditingHost(); !h.IsZero() && s != "" && p.onEdit != nil {
+		p.insertEdit(h, s)
+		return
+	}
 	if t.IsZero() || s == "" || !p.beforeInput(t, "insertText", s) {
 		return
 	}

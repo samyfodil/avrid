@@ -2991,10 +2991,7 @@ class HTMLElement extends Element {
 	focus(options = undefined) { h.focus(ref(this), focusOptions('HTMLElement', options)); }
 	blur() { h.blur(ref(this)); }
 	click() { h.click(ref(this)); }
-	get isContentEditable() {
-		const v = this.getAttribute('contenteditable');
-		return v !== null && v.toLowerCase() !== 'false';
-	}
+	get isContentEditable() { return isEditable(this); }
 	get popover() {
 		const v = this.getAttribute('popover');
 		if (v === null) return null;
@@ -4647,7 +4644,30 @@ class Document extends Node {
 		return this;
 	}
 	close() { if (this === document) h.close(); }
-	execCommand(command) { return false; }
+	execCommand(command, showUI = false, value = undefined) {
+		needs("'execCommand' on 'Document'", 1, arguments.length, true);
+		return this === document && execCommand(command, value);
+	}
+	queryCommandSupported(command) {
+		needs("'queryCommandSupported' on 'Document'", 1, arguments.length, true);
+		return knownCommands.has(String(command).toLowerCase());
+	}
+	queryCommandEnabled(command) {
+		needs("'queryCommandEnabled' on 'Document'", 1, arguments.length, true);
+		return this === document && queryCommandEnabled(command);
+	}
+	queryCommandState(command) {
+		needs("'queryCommandState' on 'Document'", 1, arguments.length, true);
+		return false;
+	}
+	queryCommandIndeterm(command) {
+		needs("'queryCommandIndeterm' on 'Document'", 1, arguments.length, true);
+		return false;
+	}
+	queryCommandValue(command) {
+		needs("'queryCommandValue' on 'Document'", 1, arguments.length, true);
+		return stateCommands.has(String(command).toLowerCase()) ? 'false' : '';
+	}
 }
 def(Document.prototype, parentNode);
 // The colours of the document's body, as its attributes give them.
@@ -5711,14 +5731,16 @@ function dataReplaced(n, offset, count, len) {
 				added(p, i, count);
 			}
 		},
+		// The children go before the new content comes, moving the
+		// boundary points in them to the start.
 		setText(n, v) {
-			setText(n, v);
 			if (liveRanges.size && !quietRanges) emptied(n);
+			setText(n, v);
 		},
 		setInnerHTML(n, v, run, shadows) {
 			const t = h.local(n) === 'template' && h.ns(n) === 'http://www.w3.org/1999/xhtml' ? h.content(n) : n;
-			setInnerHTML(n, v, run, shadows);
 			if (liveRanges.size) emptied(t);
+			setInnerHTML(n, v, run, shadows);
 		},
 	});
 }
@@ -5744,6 +5766,7 @@ class Selection {
 		if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
 		if (selection.range || r.startContainer.getRootNode() !== document) return;
 		selection.range = r, selection.forward = true;
+		selectionMoved();
 	}
 	removeRange(r) {
 		if (r !== selection.range) throw new DOMException('The given range isn\'t in document.', 'NotFoundError');
@@ -5760,17 +5783,20 @@ class Selection {
 		r.setStart(node, offset);
 		if (node.getRootNode() !== document) return;
 		selection.range = r, selection.forward = true;
+		selectionMoved();
 	}
 	setPosition(node, offset = undefined) { this.collapse(node, offset); }
 	collapseToStart() {
 		const r = this.getRangeAt(0).cloneRange();
 		r.collapse(true);
 		selection.range = r;
+		selectionMoved();
 	}
 	collapseToEnd() {
 		const r = this.getRangeAt(0).cloneRange();
 		r.collapse(false);
 		selection.range = r;
+		selectionMoved();
 	}
 	extend(node, offset = 0) {
 		const old = selection.range;
@@ -5789,6 +5815,7 @@ class Selection {
 			selection.forward = false;
 		}
 		selection.range = r;
+		selectionMoved();
 	}
 	setBaseAndExtent(an, ao, fn, fo) {
 		ao = checkPoint(an, ao);
@@ -5799,6 +5826,7 @@ class Selection {
 		r.setStart(forward ? an : fn, forward ? ao : fo);
 		r.setEnd(forward ? fn : an, forward ? fo : ao);
 		selection.range = r, selection.forward = forward;
+		selectionMoved();
 	}
 	selectAllChildren(node) {
 		if (node.nodeType === 10) throw new DOMException('The node provided is of type DocumentType', 'InvalidNodeTypeError');
@@ -5806,6 +5834,7 @@ class Selection {
 		const r = new Range();
 		r.selectNodeContents(node);
 		selection.range = r, selection.forward = true;
+		selectionMoved();
 	}
 	deleteFromDocument() { if (selection.range) selection.range.deleteContents(); }
 	containsNode(node, partial = false) {
@@ -5822,6 +5851,772 @@ class Selection {
 	toString() { return selection.range ? selection.range.toString() : ''; }
 }
 const theSelection = Object.create(Selection.prototype);
+
+// Editing is what the user's keys and document.execCommand do to content a
+// contenteditable attribute makes editable, at the selection, as Chrome
+// does it, as far as it goes here: text, paragraphs and line breaks,
+// deleting, selecting and moving the caret, with no formatting and no
+// undo. An empty line keeps a placeholder, as in Chrome: a <br>, or in a
+// host that takes plain text, a last line break of its own.
+
+// editKeyword is what element el's contenteditable attribute makes of its
+// content: 'true', 'plaintext-only', 'false', or '' to inherit.
+function editKeyword(el) {
+	const v = el.getAttribute('contenteditable');
+	if (v === null) return '';
+	const k = v.trim().toLowerCase();
+	return k === '' ? 'true' : k === 'true' || k === 'false' || k === 'plaintext-only' ? k : '';
+}
+
+// isEditable reports whether element el's content is editable.
+function isEditable(el) {
+	for (let e = el; e?.nodeType === 1; e = e.parentNode) {
+		const k = editKeyword(e);
+		if (k) return k !== 'false';
+	}
+	return false;
+}
+
+// editingHost is the element whose editable content n is in, the farthest
+// up so editable, if n is in such content of the document.
+function editingHost(n) {
+	let e = n?.nodeType === 1 ? n : n?.parentNode;
+	if (e?.nodeType !== 1 || e.ownerDocument !== document || !isEditable(e)) return null;
+	for (let p = e.parentNode; p?.nodeType === 1 && isEditable(p); p = p.parentNode) e = p;
+	return e;
+}
+
+const blockTags = new Set(('address article aside blockquote dd details dialog div dl dt fieldset figcaption figure footer form ' +
+	'h1 h2 h3 h4 h5 h6 header hgroup hr li main nav ol p pre section summary table tbody td tfoot th thead tr ul').split(' '));
+const atomTags = new Set('br img input textarea select button hr video audio canvas iframe embed object svg math meter progress'.split(' '));
+const isBlock = n => n?.nodeType === 1 && blockTags.has(n.localName);
+const isAtom = n => n?.nodeType === 1 && atomTags.has(n.localName);
+const isBr = n => n?.nodeType === 1 && n.localName === 'br';
+
+// plainEdit is set while a host that takes plain text is edited, whose
+// line breaks are characters.
+let plainEdit = false;
+
+// keepsSpaces reports whether the text of element el keeps its spaces, and
+// keepsBreaks its line breaks, by its white-space.
+function whiteSpace(el) {
+	if (el?.nodeType !== 1) return 'normal';
+	return g.getComputedStyle(el).whiteSpace;
+}
+const keepsSpaces = el => /^(pre|pre-wrap|break-spaces)$/.test(whiteSpace(el));
+const keepsBreaks = el => /^(pre|pre-wrap|pre-line|break-spaces)$/.test(whiteSpace(el));
+
+// shows reports whether node n has something a caret goes by: text that
+// is not only spaces that collapse away, a line break, or an image or
+// another element of no editable content of its own.
+function shows(n) {
+	if (n.nodeType === 3) return n.data.length > 0 && (plainEdit || /[^ \t\n\r\f]/.test(n.data) || keepsSpaces(n.parentNode));
+	if (n.nodeType !== 1 && n.nodeType !== 11) return false;
+	if (isAtom(n)) return true;
+	for (let c = n.firstChild; c; c = c.nextSibling) if (shows(c)) return true;
+	return false;
+}
+
+// showsBetween reports whether something shows between boundary points
+// (an, ao) and (bn, bo).
+function showsBetween(an, ao, bn, bo) {
+	const r = new Range();
+	r.setStart(an, ao);
+	r.setEnd(bn, bo);
+	return shows(r.cloneContents());
+}
+
+// firstPos and lastPos are the first and last places for the caret in n,
+// down in what it holds.
+function firstPos(n) {
+	for (;;) {
+		const c = n.firstChild;
+		if (!c) return [n, 0];
+		if (c.nodeType === 3) return [c, 0];
+		if (c.nodeType !== 1 || isAtom(c)) return [n, 0];
+		n = c;
+	}
+}
+function lastPos(n) {
+	for (;;) {
+		const c = n.lastChild;
+		if (!c) return [n, 0];
+		if (c.nodeType === 3) return [c, c.data.length];
+		if (c.nodeType !== 1 || isAtom(c)) return [n, n.childNodes.length];
+		n = c;
+	}
+}
+
+// downPos and upPos are boundary point (n, o) moved down into the node
+// after it and before it, as far as text or an atom.
+function downPos(n, o) {
+	while (n.nodeType === 1 && o < n.childNodes.length) {
+		const c = n.childNodes[o];
+		if (c.nodeType === 3) return [c, 0];
+		if (c.nodeType !== 1 || isAtom(c)) break;
+		n = c, o = 0;
+	}
+	return [n, o];
+}
+function upPos(n, o) {
+	while (n.nodeType === 1 && o > 0) {
+		const c = n.childNodes[o - 1];
+		if (c.nodeType === 3) return [c, c.data.length];
+		if (c.nodeType !== 1 || isAtom(c)) break;
+		n = c, o = c.childNodes.length;
+	}
+	return [n, o];
+}
+
+// blockOf is the block n is in, in host, or host.
+function blockOf(n, host) {
+	let e = n.nodeType === 1 ? n : n.parentNode;
+	while (e !== host && !isBlock(e)) e = e.parentNode;
+	return e;
+}
+
+// topIn is the child of b that n is in, or is.
+function topIn(n, b) {
+	while (n.parentNode !== b) n = n.parentNode;
+	return n;
+}
+
+const caret = () => [selection.range.startContainer, selection.range.startOffset];
+function setCaret(n, o) {
+	const r = new Range();
+	r.setStart(n, o);
+	selection.range = r, selection.forward = true;
+}
+// caretBefore puts the caret right before node n: at the end of the text
+// before it, if any.
+function caretBefore(n) {
+	const p = n.previousSibling;
+	if (p?.nodeType === 3) setCaret(p, p.data.length);
+	else setCaret(n.parentNode, indexOf(n));
+}
+
+// placeholder is what keeps an empty block open.
+const placeholder = () => document.createElement('br');
+
+// isPlaceholder reports whether n keeps an empty line open: a <br>
+// alone on its line, or a host's last line break that ends a line break.
+function isPlaceholder(n) {
+	const after = s => { for (; s; s = s.nextSibling) if (shows(s)) return s; return null; };
+	const before = s => { for (; s; s = s.previousSibling) if (shows(s)) return s; return null; };
+	if (isBr(n)) {
+		const p = before(n.previousSibling), q = after(n.nextSibling);
+		return (!p || isBr(p) || isBlock(p)) && (!q || isBlock(q));
+	}
+	if (n.nodeType === 3 && n.data === '\n' && plainEdit) {
+		const p = n.previousSibling;
+		return !after(n.nextSibling) && p?.nodeType === 3 && p.data.endsWith('\n');
+	}
+	return false;
+}
+
+// tidy removes from block b the empty text and inline elements an edit
+// left in it, then if nothing in it shows, puts a placeholder in it.
+function tidy(b) {
+	const sweep = n => {
+		for (let c = n.firstChild; c;) {
+			const next = c.nextSibling;
+			if (c.nodeType === 3 && !c.data.length) c.remove();
+			else if (c.nodeType === 1 && !isAtom(c) && !isBlock(c)) {
+				sweep(c);
+				if (!c.firstChild) c.remove();
+			}
+			c = next;
+		}
+	};
+	sweep(b);
+	if (!shows(b)) b.replaceChildren(placeholder());
+}
+
+// rebalance has the run of spaces around offset in text node t alternate
+// between spaces and no-break spaces, with no-break spaces at its ends if
+// they are the text's, so that none collapses away, as Chrome's
+// RebalanceWhitespaceAt does where white-space collapses.
+function rebalance(t, offset) {
+	if (plainEdit || t?.nodeType !== 3 || !t.data.length || keepsSpaces(t.parentNode)) return;
+	const s = t.data;
+	const ws = c => c === ' ' || c === ' ' || c === '\n' || c === '\t';
+	if (!ws(s[offset]) && !ws(s[offset - 1])) return;
+	const breaks = !keepsBreaks(t.parentNode);
+	const run = c => c === '\n' ? breaks : ws(c);
+	let up = offset, down = offset;
+	while (up > 0 && run(s[up - 1])) up--;
+	while (down < s.length && run(s[down])) down++;
+	if (up === down) return;
+	const nx = t.nextSibling;
+	const textAfter = nx?.nodeType === 3 && nx.data.length > 0 && !ws(nx.data[0]);
+	const end = down === s.length && !textAfter;
+	let out = '', prev = '';
+	for (let i = up; i < down; i++) {
+		let c;
+		if (i === up && up === 0 || i + 1 === down && end || prev === ' ') c = ' ';
+		else if (prev === ' ') c = ' ';
+		else c = i + 1 < down && ws(s[i + 1]) ? ' ' : ' ';
+		out += c, prev = c;
+	}
+	if (out === s.slice(up, down)) return;
+	const [cn, co] = caret();
+	t.replaceData(up, down - up, out);
+	setCaret(cn, co);
+}
+const rebalanceCaret = () => { const [n, o] = caret(); if (n.nodeType === 3) rebalance(n, o); };
+
+// lineOf is the first and last nodes of the line of block b that boundary
+// point (n, o) is on, of b's children, with the <br> that ends it, if any.
+function lineOf(n, o, b) {
+	let at, before;
+	if (n === b) at = b.childNodes[o] ?? null, before = b.childNodes[o - 1] ?? null;
+	else at = before = topIn(n, b);
+	const inLine = c => c && !isBlock(c) && !isBr(c);
+	let first = inLine(before) ? before : null, last = inLine(at) ? at : null;
+	while (inLine(first?.previousSibling)) first = first.previousSibling;
+	while (inLine(last?.nextSibling)) last = last.nextSibling;
+	const end = last ? last.nextSibling : at;
+	return { first: first ?? (inLine(at) ? at : null), last: last ?? (inLine(before) ? before : null), br: isBr(end) ? end : null };
+}
+
+// moveLine moves the nodes of the line that starts at node from to before
+// node ref in parent, dropping the <br> that ends it, and reports whether
+// it moved any.
+function moveLine(from, parent, ref) {
+	const nodes = [];
+	for (let c = from; c && !isBlock(c);) {
+		const next = c.nextSibling;
+		if (isBr(c)) {
+			c.remove();
+			break;
+		}
+		nodes.push(c);
+		c = next;
+	}
+	for (const c of nodes) parent.insertBefore(c, ref);
+	return nodes.length > 0;
+}
+
+// lastBlock is the last block down in block b, where its last line is.
+function lastBlock(b) {
+	for (let c = b.lastChild; c; c = b.lastChild) {
+		while (c && !shows(c)) c = c.previousSibling;
+		if (!isBlock(c)) return b;
+		b = c;
+	}
+	return b;
+}
+
+// joinInto moves the first line of block b to the end of block p,
+// leaving the caret where they meet.
+function joinInto(b, p) {
+	p = lastBlock(p);
+	const last = p.lastChild;
+	if (last && isPlaceholder(last)) last.remove();
+	const [n, o] = lastPos(p);
+	moveLine(b.firstChild, p, null);
+	setCaret(n, o);
+	if (!shows(b)) b.remove();
+}
+
+// deleteSelected deletes what is selected in host, joining the lines it
+// ends on, as Chrome does, reporting whether it deleted something.
+function deleteSelected(host) {
+	const r = selection.range;
+	const [sn, so] = downPos(r.startContainer, r.startOffset), [en, eo] = upPos(r.endContainer, r.endOffset);
+	if (comparePoints(sn, so, en, eo) >= 0) {
+		setCaret(r.startContainer, r.startOffset);
+		return false;
+	}
+	const sb = blockOf(sn, host), eb = blockOf(en, host);
+	const d = new Range();
+	d.setStart(sn, so);
+	d.setEnd(en, eo);
+	d.deleteContents();
+	if (sn.isConnected) setCaret(sn, Math.min(so, nodeLength(sn)));
+	else setCaret(d.startContainer, d.startOffset);
+	if (sb !== eb) {
+		const from = eb !== host ? eb.isConnected && eb.firstChild : sb.isConnected && topIn(sb, host).nextSibling;
+		const [n, o] = caret();
+		if (from) {
+			if (n.nodeType === 3) moveLine(from, n.parentNode, n.nextSibling);
+			else moveLine(from, n, n.childNodes[o] ?? null);
+		}
+		if (eb !== host && eb.isConnected && !shows(eb)) eb.remove();
+	}
+	tidy(blockOf(caret()[0], host));
+	rebalanceCaret();
+	return true;
+}
+
+const collapsed = () => selection.range.collapsed;
+
+// insertText puts text in place of the selection in host.
+function insertText(host, text) {
+	if (!collapsed()) deleteSelected(host);
+	let [n, o] = caret();
+	if (n.nodeType === 1) {
+		const before = n.childNodes[o - 1], at = n.childNodes[o];
+		if (at && isPlaceholder(at)) {
+			const t = document.createTextNode('');
+			at.replaceWith(t);
+			n = t, o = 0;
+		} else if (before?.nodeType === 3) n = before, o = before.data.length;
+		else if (at?.nodeType === 3) n = at, o = 0;
+		else {
+			const t = document.createTextNode('');
+			n.insertBefore(t, at ?? null);
+			n = t, o = 0;
+		}
+	} else if (isPlaceholder(n)) {
+		n.data = '';
+		o = 0;
+	}
+	n.insertData(o, text);
+	setCaret(n, o + text.length);
+	rebalance(n, o + text.length);
+	if (/[^ \t\n ]/.test(text)) {
+		rebalance(n, o);
+		setCaret(n, o + text.length);
+	}
+	return true;
+}
+
+// insertAt puts node c at boundary point (n, o), splitting text there.
+function insertAt(c, n, o) {
+	if (n.nodeType !== 3) n.insertBefore(c, n.childNodes[o] ?? null);
+	else if (o === 0) n.before(c);
+	else if (o === n.data.length) n.after(c);
+	else n.splitText(o).before(c);
+}
+
+// insertLineBreak puts a line break in place of the selection in host: a
+// <br>, or a line break character where it takes plain text, with a
+// placeholder after it if it ends its block.
+function insertLineBreak(host) {
+	if (!collapsed()) deleteSelected(host);
+	const [n, o] = caret();
+	const b = blockOf(n, host);
+	const br = plainEdit ? document.createTextNode('\n') : document.createElement('br');
+	insertAt(br, n, o);
+	if (!showsBetween(br.parentNode, indexOf(br) + 1, b, b.childNodes.length)) {
+		const ph = plainEdit ? document.createTextNode('\n') : document.createElement('br');
+		br.after(ph);
+		if (plainEdit) setCaret(ph, 0);
+		else setCaret(br.parentNode, indexOf(br) + 1);
+		return true;
+	}
+	const next = br.nextSibling;
+	if (next?.nodeType === 3) setCaret(next, 0);
+	else setCaret(br.parentNode, indexOf(br) + 1);
+	return true;
+}
+
+// insertParagraph ends the paragraph at the selection in host, as Enter
+// does: the rest of it goes to a new one after it, a block like its own,
+// or a <div> for a line of host's own; at the start of one, an empty one
+// goes before it.
+function insertParagraph(host) {
+	if (!collapsed()) deleteSelected(host);
+	const [n, o] = caret();
+	const b = blockOf(n, host);
+	const line = lineOf(n, o, b);
+	const start = line.first ? [b, indexOf(line.first)] : [b, n === b ? o : indexOf(topIn(n, b))];
+	const end = line.last ? [b, indexOf(line.last) + 1] : start;
+	if (!showsBetween(start[0], start[1], n, o) && showsBetween(n, o, end[0], end[1])) {
+		const nb = b === host ? document.createElement('div') : b.cloneNode(false);
+		nb.append(placeholder());
+		if (b !== host) b.before(nb);
+		else b.insertBefore(nb, line.first ?? b.childNodes[start[1]] ?? null);
+		return true;
+	}
+	const r = new Range();
+	r.setStart(n, o);
+	if (b !== host) {
+		r.setEnd(b, b.childNodes.length);
+		const nb = b.cloneNode(false);
+		nb.append(r.extractContents());
+		b.after(nb);
+		tidy(b);
+		tidy(nb);
+		setCaret(...firstPos(nb));
+		return true;
+	}
+	r.setEnd(end[0], end[1]);
+	const top = n === b ? null : topIn(n, b);
+	const frag = r.extractContents();
+	const nd = document.createElement('div');
+	nd.append(frag);
+	if (top?.isConnected) top.after(nd);
+	else b.insertBefore(nd, b.childNodes[o] ?? null);
+	line.br?.remove();
+	tidy(nd);
+	for (let c = b.firstChild; c;) {
+		const next = c.nextSibling;
+		if (c.nodeType === 3 && !c.data.length) c.remove();
+		c = next;
+	}
+	setCaret(...firstPos(nd));
+	return true;
+}
+
+// pairAt reports whether a surrogate pair starts at i in s.
+const pairAt = (s, i) => /[\ud800-\udbff]/.test(s[i] ?? '') && /[\udc00-\udfff]/.test(s[i + 1] ?? '');
+
+// prevOut and nextOut are the nodes before and after x in block b, in tree
+// order but for what is in x: x's sibling, or its nearest ancestor's.
+function prevOut(x, b) {
+	while (x !== b && !x.previousSibling) x = x.parentNode;
+	return x === b ? null : x.previousSibling;
+}
+function nextOut(x, b) {
+	while (x !== b && !x.nextSibling) x = x.parentNode;
+	return x === b ? null : x.nextSibling;
+}
+
+// leafBefore and leafAfter are what shows next to boundary point (n, o)
+// in block b, going back or on: text, an atom or a block, or null at the
+// edge of b. A text node n is left from its start or its end.
+function leafBefore(n, o, b) {
+	let c = n.nodeType === 1 && o > 0 ? n.childNodes[o - 1] : prevOut(n, b);
+	while (c) {
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild) c = c.lastChild;
+		if (isBlock(c) || isAtom(c) || shows(c)) return c;
+		c = prevOut(c, b);
+	}
+	return null;
+}
+function leafAfter(n, o, b) {
+	let c = n.nodeType === 1 && o < n.childNodes.length ? n.childNodes[o] : nextOut(n, b);
+	while (c) {
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild) c = c.firstChild;
+		if (isBlock(c) || isAtom(c) || shows(c)) return c;
+		c = nextOut(c, b);
+	}
+	return null;
+}
+
+// firstBlock is the first block down in block b, where its first line is.
+function firstBlock(b) {
+	for (let c = b.firstChild; c; c = b.firstChild) {
+		while (c && !shows(c)) c = c.nextSibling;
+		if (!isBlock(c)) return b;
+		b = c;
+	}
+	return b;
+}
+
+// dropEmpty removes block b and then those it was in, up to but not
+// including host, while nothing in them shows.
+function dropEmpty(b, host) {
+	while (b !== host && b.isConnected && !shows(b)) {
+		const p = b.parentNode;
+		b.remove();
+		b = p;
+	}
+}
+
+// deleteBackward deletes what is selected in host, or the character
+// before the caret, joining its line to the one before at a line's start.
+function deleteBackward(host) {
+	if (!collapsed()) return deleteSelected(host);
+	const [n, o] = upPos(...caret());
+	const b = blockOf(n, host);
+	const c = n.nodeType === 3 && o > 0 ? n : leafBefore(n, o, b);
+	if (c?.nodeType === 3) {
+		const e = c === n ? o : c.data.length, k = e >= 2 && pairAt(c.data, e - 2) ? e - 2 : e - 1;
+		c.deleteData(k, e - k);
+		setCaret(c, k);
+	} else if (isBlock(c)) {
+		// The caret's line joins the last of the block before it.
+		const p = lastBlock(c);
+		if (p.lastChild && isPlaceholder(p.lastChild)) p.lastChild.remove();
+		const [pn, po] = lastPos(p);
+		moveLine(lineOf(n, o, b).first, p, null);
+		setCaret(pn, po);
+	} else if (c) {
+		caretBefore(c);
+		c.remove();
+	} else {
+		// At the start of b, its first line joins the line before b.
+		if (b === host) return false;
+		let prev = b.previousSibling;
+		while (prev && !shows(prev)) prev = prev.previousSibling;
+		if (isBlock(prev)) joinInto(b, prev);
+		else if (prev) {
+			const first = b.firstChild;
+			const moved = moveLine(first, b.parentNode, b);
+			caretBefore(moved ? first : b);
+			dropEmpty(b, host);
+		} else return false;
+	}
+	tidy(blockOf(caret()[0], host));
+	rebalanceCaret();
+	return true;
+}
+
+// deleteForward deletes what is selected in host, or the character after
+// the caret, joining the next line to its own at a line's end.
+function deleteForward(host) {
+	if (!collapsed()) return deleteSelected(host);
+	const [n, o] = downPos(...caret());
+	const b = blockOf(n, host);
+	const c = n.nodeType === 3 && o < n.data.length ? n : leafAfter(n, o, b);
+	if (c?.nodeType === 3) {
+		const k = c === n ? o : 0;
+		c.deleteData(k, pairAt(c.data, k) ? 2 : 1);
+		setCaret(c, k);
+	} else if (isBlock(c)) {
+		// The first line of the block after the caret's line joins it.
+		const f = firstBlock(c);
+		if (n.nodeType === 3) moveLine(f.firstChild, n.parentNode, n.nextSibling);
+		else moveLine(f.firstChild, n, n.childNodes[o] ?? null);
+		setCaret(n, o);
+		dropEmpty(f, b);
+	} else if (c && !isPlaceholder(c)) {
+		c.remove();
+		setCaret(n, o);
+	} else {
+		// At the end of b, the line after b joins its last.
+		if (b === host) return false;
+		let next = b.nextSibling;
+		while (next && !shows(next)) next = next.nextSibling;
+		if (!next) return false;
+		c?.remove();
+		const [cn, co] = lastPos(b);
+		if (isBlock(next)) {
+			const f = firstBlock(next);
+			moveLine(f.firstChild, b, null);
+			dropEmpty(f, host);
+		} else moveLine(next, b, null);
+		setCaret(cn, co);
+	}
+	tidy(blockOf(caret()[0], host));
+	rebalanceCaret();
+	return true;
+}
+
+// selectAll selects all of host.
+function selectAll(host) {
+	const [an, ao] = firstPos(host), [fn, fo] = lastPos(host);
+	const r = new Range();
+	r.setStart(an, ao);
+	r.setEnd(fn, fo);
+	selection.range = r, selection.forward = true;
+}
+
+// stepBack and stepOn are where the caret goes from (n, o) in block b of
+// host by a character: within text, past an atom, or over the edge of a
+// line or a block, which is a step of its own.
+function stepBack(n, o, b, host) {
+	[n, o] = upPos(n, o);
+	if (n.nodeType === 3 && o > 0) return [n, o >= 2 && pairAt(n.data, o - 2) ? o - 2 : o - 1];
+	let c = leafBefore(n, o, b), edge = false;
+	if (!c && b !== host) c = leafBefore(b.parentNode, indexOf(b), blockOf(b.parentNode, host)), edge = true;
+	if (!c) return null;
+	if (c.nodeType === 3) return [c, edge ? c.data.length : c.data.length >= 2 && pairAt(c.data, c.data.length - 2) ? c.data.length - 2 : c.data.length - 1];
+	if (isBlock(c)) return lastPos(lastBlock(c));
+	return upPos(c.parentNode, indexOf(c));
+}
+function stepOn(n, o, b, host) {
+	[n, o] = downPos(n, o);
+	if (n.nodeType === 3 && o < n.data.length) return [n, o + (pairAt(n.data, o) ? 2 : 1)];
+	let c = leafAfter(n, o, b), edge = false;
+	if (!c && b !== host) c = leafAfter(b.parentNode, indexOf(b) + 1, blockOf(b.parentNode, host)), edge = true;
+	if (!c) return null;
+	if (c.nodeType === 3) return [c, edge ? 0 : pairAt(c.data, 0) ? 2 : 1];
+	if (isBlock(c)) return firstPos(firstBlock(c));
+	return downPos(c.parentNode, indexOf(c) + 1);
+}
+
+// moveCaret moves the caret, or with extend the selection's focus, as key
+// does: a character back or on, or to its line's start or end. Lines are
+// those of the document, not of layout, so ArrowUp and ArrowDown do
+// nothing.
+function moveCaret(host, key, extend) {
+	const r = selection.range;
+	const back = key === 'ArrowLeft' || key === 'Home';
+	if (!extend && !r.collapsed && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+		if (back) setCaret(r.startContainer, r.startOffset);
+		else setCaret(r.endContainer, r.endOffset);
+		return;
+	}
+	let at = extend ? [theSelection.focusNode, theSelection.focusOffset] : back ? [r.startContainer, r.startOffset] : [r.endContainer, r.endOffset];
+	const b = blockOf(at[0], host);
+	if (key === 'ArrowLeft') at = stepBack(...at, b, host);
+	else if (key === 'ArrowRight') at = stepOn(...at, b, host);
+	else if (key === 'Home' || key === 'End') {
+		const line = lineOf(...at, b);
+		if (key === 'Home' && line.first) at = downPos(b, indexOf(line.first));
+		if (key === 'End' && line.last) at = upPos(b, indexOf(line.last) + 1);
+	} else return;
+	if (!at) return;
+	if (extend) theSelection.extend(...at);
+	else setCaret(...at);
+}
+
+// placeCaret puts the caret in host nearest to x, y, in px of the
+// viewport, where the user pressed: at the end of the text nearest it on
+// its line, or between its characters, spread evenly over the line.
+function placeCaret(host, x, y) {
+	let best = null, far = Infinity;
+	const look = n => {
+		for (let c = n.firstChild; c; c = c.nextSibling) {
+			if (c.nodeType === 1 && !isAtom(c)) {
+				look(c);
+				continue;
+			}
+			if (!shows(c)) continue;
+			const rects = c.nodeType === 3 ? nodeRects(c) : [...c.getClientRects()];
+			let before = 0;
+			const total = rects.reduce((w, r) => w + r.width, 0);
+			for (const r of rects) {
+				const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+				const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+				const d = dy * 1e6 + dx;
+				if (d < far) far = d, best = { c, r, before, total };
+				before += r.width;
+			}
+		}
+	};
+	look(host);
+	if (!best) {
+		setCaret(...firstPos(host));
+		return;
+	}
+	const { c, r, before, total } = best;
+	if (c.nodeType !== 3) {
+		const after = !isBr(c) && x > r.left + r.width / 2;
+		setCaret(c.parentNode, indexOf(c) + (after ? 1 : 0));
+		return;
+	}
+	const at = before + Math.min(Math.max(x - r.left, 0), r.width);
+	let o = total > 0 ? Math.round(at / total * c.data.length) : 0;
+	if (o > 0 && o < c.data.length && /[\udc00-\udfff]/.test(c.data[o])) o--;
+	setCaret(c, o);
+}
+
+// editOp is what the page has the user do in editing host n, by op, as
+// page.OnEdit has it, reporting whether an edit changed it.
+function editOp(id, op, data) {
+	const n = wrap(id);
+	const host = editingHost(n);
+	if (!host) return false;
+	const was = plainEdit;
+	plainEdit = editKeyword(host) === 'plaintext-only';
+	try {
+		const r = selection.range;
+		const inHost = r && host.contains(r.startContainer) && host.contains(r.endContainer);
+		switch (op) {
+		case 'focus':
+			if (!inHost) setCaret(...firstPos(host));
+			return false;
+		case 'select': {
+			const s = new Range();
+			s.selectNodeContents(n);
+			selection.range = s, selection.forward = true;
+			selectionMoved();
+			return false;
+		}
+		case 'selectAll':
+			selectAll(host);
+			return false;
+		case 'move':
+			if (inHost) moveCaret(host, data.replace('+shift', ''), data.endsWith('+shift'));
+			return false;
+		case 'place': {
+			const [x, y] = data.split(' ').map(Number);
+			placeCaret(host, x, y);
+			return false;
+		}
+		}
+		return inHost && edit(host, op, data);
+	} finally {
+		plainEdit = was;
+	}
+}
+
+// edit makes an edit of input type typ, inserting data, at the selection
+// in host.
+function edit(host, typ, data) {
+	switch (typ) {
+	case 'insertText': return insertText(host, data);
+	case 'insertParagraph': return insertParagraph(host);
+	case 'insertLineBreak': return insertLineBreak(host);
+	case 'deleteContentBackward': return deleteBackward(host);
+	case 'deleteContentForward': return deleteForward(host);
+	}
+	return false;
+}
+
+// The commands of execCommand: the input types of those avrid does, by
+// their names in lower case, and the names of those Chrome takes.
+const editCommands = { inserttext: 'insertText', delete: 'deleteContentBackward', forwarddelete: 'deleteContentForward',
+	insertparagraph: 'insertParagraph', insertlinebreak: 'insertLineBreak' };
+const knownCommands = new Set(('backColor bold copy createLink cut defaultParagraphSeparator delete fontName fontSize foreColor ' +
+	'formatBlock forwardDelete hiliteColor indent insertHorizontalRule insertHTML insertImage insertLineBreak insertOrderedList ' +
+	'insertParagraph insertText insertUnorderedList italic justifyCenter justifyFull justifyLeft justifyNone justifyRight outdent ' +
+	'pasteAndMatchStyle print redo removeFormat selectAll strikethrough styleWithCSS subscript superscript transpose underline undo ' +
+	'unlink unselect useCSS findString').toLowerCase().split(' '));
+// stateCommands are those whose value is their state, false here.
+const stateCommands = new Set('bold italic underline strikethrough subscript superscript'.split(' '));
+
+// commandTarget is what command c of execCommand would act on: the
+// focused text field, or the editing host of the selection.
+function commandTarget() {
+	const a = document.activeElement;
+	if (a && h.textField(ref(a))) return { field: a };
+	const r = selection.range;
+	const host = r && editingHost(r.startContainer);
+	return host && host.contains(r.endContainer) ? { host } : {};
+}
+
+function execCommand(command, value) {
+	const c = String(command).toLowerCase();
+	const { field, host } = commandTarget();
+	if (c === 'selectall') {
+		if (field) field.select();
+		else if (host) selectAll(host);
+		else if (document.body) theSelection.selectAllChildren(document.body);
+		return true;
+	}
+	const typ = editCommands[c];
+	if (!typ) return false;
+	value = value === undefined ? '' : String(value);
+	if (field) return h.execField(ref(field), typ, value);
+	if (!host) return false;
+	const was = plainEdit;
+	plainEdit = editKeyword(host) === 'plaintext-only';
+	try {
+		const fire = (t, d) => fireTrusted(host, new InputEvent('input', { bubbles: true, inputType: t, data: d }));
+		if (typ !== 'insertText') {
+			if (edit(host, typ, '')) fire(typ, null);
+			return true;
+		}
+		value.split('\n').forEach((l, i) => {
+			if (i > 0 && insertParagraph(host)) fire('insertText', null);
+			if (l && insertText(host, l)) fire('insertText', l);
+		});
+		return true;
+	} finally {
+		plainEdit = was;
+	}
+}
+
+function queryCommandEnabled(command) {
+	const c = String(command).toLowerCase();
+	if (c === 'selectall') return true;
+	const { field, host } = commandTarget();
+	return !!editCommands[c] && (!!host || !!field && !field.readOnly && !field.disabled);
+}
+
+// selectionMoved focuses the editing host a script put the selection in,
+// as Chrome does.
+function selectionMoved() {
+	const r = selection.range;
+	const host = r && editingHost(r.startContainer);
+	if (host && document.activeElement !== host) host.focus({ preventScroll: true });
+}
 
 class PromiseRejectionEvent extends Event {
 	#promise; #reason;
@@ -6262,5 +7057,6 @@ return {
 	metaResolve: key => ({ resolve(specifier) { return h.resolveSpecifier(key, String(specifier)); } }).resolve,
 	importMapError: (syntax, msg) => reportError(new (syntax ? SyntaxError : TypeError)(msg)),
 	fireLater: (s, type) => setTimer(() => fireNative(wrap(s), new Event(type)), 0, []),
+	edit: editOp,
 };
 })

@@ -1,0 +1,189 @@
+-- focus
+html abc
+sel e/0:0
+focus e
+-- fill
+beforeinput insertText "new" true true InputEvent
+input insertText "new" true false InputEvent
+html new
+sel e/0:3
+focus e
+-- fill empty
+beforeinput deleteContentForward null true true InputEvent
+input deleteContentForward null true false InputEvent
+html <br>
+sel e:0
+focus e
+-- fill paragraphs
+beforeinput insertText "new" true true InputEvent
+input insertText "new" true false InputEvent
+html <p>new</p>
+sel e/0/0:3
+focus e
+-- fill newline
+beforeinput insertText "a\nb" true true InputEvent
+input insertText "a" true false InputEvent
+input insertText null true false InputEvent
+input insertText "b" true false InputEvent
+html a<div>b</div>
+sel e/1/0:1
+focus e
+-- type
+beforeinput insertText "h" true true InputEvent
+input insertText "h" true false InputEvent
+beforeinput insertText "i" true true InputEvent
+input insertText "i" true false InputEvent
+html hi
+sel e/0:2
+focus e
+-- backspace
+beforeinput deleteContentBackward null true true InputEvent
+input deleteContentBackward null true false InputEvent
+html h
+sel e/0:1
+focus e
+-- enter
+beforeinput insertParagraph null true true InputEvent
+input insertParagraph null true false InputEvent
+html h<div><br></div>
+sel e/1:0
+focus e
+-- type after enter
+beforeinput insertText "x" true true InputEvent
+input insertText "x" true false InputEvent
+html h<div>x</div>
+sel e/1/0:1
+focus e
+-- shift enter
+beforeinput insertLineBreak null true true InputEvent
+input insertLineBreak null true false InputEvent
+html h<div>x<br><br></div>
+sel e/1:2
+focus e
+-- type after shift enter
+beforeinput insertText "y" true true InputEvent
+input insertText "y" true false InputEvent
+html h<div>x<br>y</div>
+sel e/1/2:1
+focus e
+-- arrow left
+beforeinput insertText "L" true true InputEvent
+input insertText "L" true false InputEvent
+html h<div>x<br>Ly</div>
+sel e/1/2:1
+focus e
+-- backspace across block
+beforeinput deleteContentBackward null true true InputEvent
+input deleteContentBackward null true false InputEvent
+html hx<div>Ly</div>
+sel e/0:1
+focus e
+-- select all type
+beforeinput insertText "z" true true InputEvent
+input insertText "z" true false InputEvent
+html z
+sel e/0:1
+focus e
+-- delete forward
+beforeinput deleteContentForward null true true InputEvent
+input deleteContentForward null true false InputEvent
+html ac
+sel e/0:1
+focus e
+-- enter middle
+beforeinput insertParagraph null true true InputEvent
+input insertParagraph null true false InputEvent
+html a<div>bc</div>
+sel e/1/0:0
+focus e
+-- enter in p
+beforeinput insertParagraph null true true InputEvent
+input insertParagraph null true false InputEvent
+beforeinput insertText "d" true true InputEvent
+input insertText "d" true false InputEvent
+html <p>abc</p><p>d</p>
+sel e/1/0:1
+focus e
+-- backspace all
+beforeinput deleteContentBackward null true true InputEvent
+input deleteContentBackward null true false InputEvent
+html <br>
+sel e:0
+focus e
+-- prevented
+beforeinput insertText "q" true true InputEvent
+html abc
+sel e/0:0
+focus e
+ret true
+-- exec insertText
+input insertText "de" true false InputEvent
+html abcde
+sel e/0:5
+focus e
+ret true
+-- exec delete
+input deleteContentBackward null true false InputEvent
+html abcd
+sel e/0:4
+focus e
+ret true
+-- exec forwardDelete
+input deleteContentForward null true false InputEvent
+html bcd
+sel e/0:0
+focus e
+ret true
+-- exec insertParagraph
+input insertParagraph null true false InputEvent
+html <div><br></div>bcd
+sel e/1:0
+focus e
+ret true
+-- exec insertLineBreak
+input insertLineBreak null true false InputEvent
+html <div><br></div><br>bcd
+sel e/2:0
+focus e
+ret true
+-- exec selectAll
+html <div><br></div><br>bcd
+sel e/0:0 to e/2:3
+focus e
+ret true x
+-- exec outside
+html abc
+sel outside
+focus other
+ret true
+-- exec no focus
+input insertText "x" true false InputEvent
+html axbc
+sel e/0:2
+focus e
+ret true/false true/false true/false false/false
+-- query
+html abc
+sel outside
+focus body
+-- click type
+beforeinput insertText "Q" true true InputEvent
+input insertText "Q" true false InputEvent
+html abcQ
+sel e/0:4
+focus e
+-- fill inner
+beforeinput insertText "new" true true InputEvent
+input insertText "new" true false InputEvent
+html <p id="inner">new</p><p>two</p>
+sel e/0/0:3
+focus e
+-- plaintext-only
+beforeinput insertLineBreak null true true InputEvent
+input insertLineBreak null true false InputEvent
+beforeinput insertText "d" true true InputEvent
+input insertText "d" true false InputEvent
+html abc
+d
+sel e/2:1
+focus e
