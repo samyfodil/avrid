@@ -76,7 +76,8 @@ func (p *Page) frameDocShown(el dom.Ref) bool {
 // size of el's content box; nil if that fails.
 func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
 	v := &Page{mem: p.mem, fc: p.fc, doc: p.doc, view: true, root: doc, mode: p.frameDocMode(doc), docSel: p.frameDocs[doc].sel, designDocs: p.designDocs, focusFrame: p.focusFrame,
-		cssom: p.cssom, sheetEpochs: p.sheetEpochs, constructed: p.constructed, adopted: p.adopted}
+		cssom: p.cssom, sheetEpochs: p.sheetEpochs, constructed: p.constructed, adopted: p.adopted,
+		scrolls: p.frameDocs[doc].boxes, bars: p.frameDocs[doc].bars}
 	for _, a := range v.viewArenas() {
 		a.Init(p.mem)
 	}
@@ -106,6 +107,10 @@ func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
 		}
 		v.ungenerate()
 	})
+	for _, r := range v.boxScrolled {
+		p.boxMoved(r)
+	}
+	v.boxScrolled = v.boxScrolled[:0]
 	if err != nil {
 		v.closeView()
 		return nil

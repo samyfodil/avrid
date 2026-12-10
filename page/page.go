@@ -962,7 +962,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	}
 	// Boxes whose overflow auto overflows show scroll bars, whose room
 	// lays them out again.
-	for i := 0; i < maxBarPasses && p.live && p.wantBars(list); i++ {
+	for i := 0; i < maxBarPasses && (p.live || p.view) && p.wantBars(list); i++ {
 		env.Bars = p.bars
 		style.Ungenerate(doc)
 		st.Styles = p.styler.Compute(doc, styleArena, scratch, env)

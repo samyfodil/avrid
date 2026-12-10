@@ -1,0 +1,7 @@
+start 0 180 135 80 t.top 60 at a frame 0
+set 30 180 135 80 t.top 30 at a frame 0
+box scroll 30
+box scroll 70
+wheel 70 180 135 80 t.top -10 at t frame 0
+box scroll 60
+siv 60 180 135 80 t.top 0 at t frame 0

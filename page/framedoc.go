@@ -17,6 +17,11 @@ type frameDoc struct {
 	// if it scrolled since its last scroll event.
 	scroll   int
 	scrolled bool
+	// boxes is where the boxes in it that scroll their overflow are
+	// scrolled to, and bars which of those whose overflow is auto show
+	// scroll bars, which its view lays it out with.
+	boxes map[dom.Ref][2]int32
+	bars  map[dom.Ref]uint8
 }
 
 // NewFrameDocument makes the document of the window of iframe el that
@@ -31,7 +36,7 @@ func (p *Page) NewFrameDocument(el Node) (doc, window Node) {
 		p.frameDocs = map[dom.Ref]frameDoc{}
 		p.doc.FrameOwner = p.frameOwner
 	}
-	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref()}
+	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref(), boxes: map[dom.Ref][2]int32{}, bars: map[dom.Ref]uint8{}}
 	return doc, window
 }
 
@@ -143,6 +148,7 @@ func (p *Page) forwardFrames(fwd func(dom.Ref) dom.Ref) {
 	for d, f := range p.frameDocs {
 		if d, f.window, f.el = fwd(d), fwd(f.window), fwd(f.el); d != 0 && f.window != 0 {
 			f.sel = f.sel.forward(fwd)
+			f.boxes, f.bars = forwardKeys(f.boxes, fwd), forwardKeys(f.bars, fwd)
 			m[d] = f
 		}
 	}
@@ -154,6 +160,28 @@ func (p *Page) forwardFrames(fwd func(dom.Ref) dom.Ref) {
 func (p *Page) docOf(n Node) Node { return p.node(p.shadowTop(n.ref())) }
 
 // bodyOf is the body of document doc, the page's or a frame's.
+// viewportElement is the element whose box the viewport of the document
+// n is in scrolls, the page's or an about:blank frame's: its root, or in
+// quirks mode its body.
+func (p *Page) viewportElement(n Node) Node {
+	doc := p.shadowTop(n.ref())
+	if !p.inFrame(doc) {
+		if p.Quirks() {
+			return p.Body()
+		}
+		return p.DocumentElement()
+	}
+	if !p.frameDocs[doc].standard {
+		return p.bodyOf(doc)
+	}
+	for c := p.doc.FirstChild(doc); c != 0; c = p.doc.Next(c) {
+		if p.doc.IsElement(c) {
+			return p.node(c)
+		}
+	}
+	return Node{}
+}
+
 func (p *Page) bodyOf(doc dom.Ref) Node {
 	d := p.doc
 	for c := d.FirstChild(doc); c != 0; c = d.Next(c) {

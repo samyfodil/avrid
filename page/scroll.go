@@ -558,6 +558,11 @@ type ScrollBox struct {
 
 // ScrollBox is how n's box scrolls its overflow, if it does.
 func (n Node) ScrollBox() (ScrollBox, bool) {
+	if m, ok := n.viewed(); ok {
+		var b ScrollBox
+		m.p.in(func() { b, ok = m.ScrollBox() })
+		return b, ok
+	}
 	if !n.node() || !n.p.layoutNow() {
 		return ScrollBox{}, false
 	}
@@ -578,6 +583,27 @@ func (n Node) ScrollBoxTo(left, top float64) {
 	if n.node() && n.p.layoutNow() {
 		n.p.scrollBox(n.ref(), int32(math.Round(left)), int32(math.Round(top)))
 	}
+}
+
+// inView runs fn with the view of the about:blank frame document box n
+// is in, if it is in one, and then has the page lay that out again if fn
+// reports it scrolled n, which it notes for n's scroll event. It reports
+// whether n is in one, and moved whether it scrolled.
+func (p *Page) inView(n dom.Ref, fn func(v *Page) bool) (in, moved bool) {
+	if p.view || len(p.frameDocs) == 0 || !p.inFrame(p.shadowTop(n)) {
+		return false, false
+	}
+	m, ok := p.node(n).viewed()
+	if !ok {
+		return false, false
+	}
+	m.p.in(func() { moved = fn(m.p) })
+	if moved {
+		p.boxMoved(n)
+		p.viewsDue = true
+		p.changed()
+	}
+	return true, moved
 }
 
 // WheelAt turns the wheel at page point (x, y) by (dx, dy) px with
@@ -623,24 +649,34 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 				}
 				a = fd.el
 			}
-			k := p.scrollerOf(a)
-			if k == nil {
-				continue
-			}
-			at := p.scrolls[a]
-			if userAxis(k.OverflowX) {
-				at[0] += int32(dx)
-			}
-			if userAxis(k.OverflowY) {
-				at[1] += int32(dy)
-			}
-			if p.scrollBox(a, at[0], at[1]) {
+			if p.wheelBox(a, dx, dy) {
 				return true
 			}
 		}
 	}
 	p.Wheel(dx, dy)
 	return false
+}
+
+// wheelBox scrolls box n by (dx, dy) as the wheel does, if it scrolls its
+// overflow, along the axes the user may scroll it, reporting whether it
+// moved.
+func (p *Page) wheelBox(n dom.Ref, dx, dy float64) bool {
+	if in, moved := p.inView(n, func(v *Page) bool { return v.wheelBox(n, dx, dy) }); in {
+		return moved
+	}
+	k := p.scrollerOf(n)
+	if k == nil {
+		return false
+	}
+	at := p.scrolls[n]
+	if userAxis(k.OverflowX) {
+		at[0] += int32(dx)
+	}
+	if userAxis(k.OverflowY) {
+		at[1] += int32(dy)
+	}
+	return p.scrollBox(n, at[0], at[1])
 }
 
 // wheelFrameDoc scrolls the viewport of document doc, an about:blank
@@ -685,6 +721,9 @@ func (p *Page) scrollerOf(n dom.Ref) *layout.Scroller {
 // scrollBox scrolls box n to (left, top) within its content, reporting
 // whether it moved.
 func (p *Page) scrollBox(n dom.Ref, left, top int32) bool {
+	if in, moved := p.inView(n, func(v *Page) bool { return v.scrollBox(n, left, top) }); in {
+		return moved
+	}
 	k := p.scrollerOf(n)
 	if k == nil {
 		return false
@@ -1157,62 +1196,56 @@ func (n Node) ScrollIntoView(align ScrollAlign) {
 	if n.Type() != ElementNode {
 		return
 	}
+	n.scrollIntoView(align, func() (y, h float64, ok bool) {
+		_, y, _, h, ok = n.Bounds()
+		return y, h, ok
+	})
 	p := n.p
 	doc := p.shadowTop(n.ref())
 	if !p.inFrame(doc) {
-		n.scrollIntoView(align, func() (y, h float64, ok bool) {
-			_, y, _, h, ok = n.Bounds()
-			return y, h, ok
-		})
 		return
-	}
-	_, y, _, h, ok := n.Bounds()
-	if !ok {
-		return
-	}
-	_, vh := n.DocumentViewport()
-	s := p.FrameDocScroll(p.node(doc))
-	if d := align.into(y-s, h, 0, float64(vh)); d != 0 {
-		p.ScrollFrameDocTo(p.node(doc), s+d)
 	}
 	el := p.node(p.frameDocs[doc].el)
 	el.scrollIntoView(align, func() (float64, float64, bool) {
-		_, oy, ok := p.FrameOrigin(el)
-		return oy + y - p.FrameDocScroll(p.node(doc)), h, ok
+		_, y, _, h, ok := n.Bounds()
+		_, oy, in := p.FrameOrigin(el)
+		return oy + y - p.FrameDocScroll(p.node(doc)), h, ok && in
 	})
 }
 
-// scrollIntoView is ScrollIntoView for element n of the page's document,
-// for the box whose top and height box gives, in px of the page.
-func (n Node) scrollIntoView(align ScrollAlign, box func() (y, h float64, ok bool)) {
-	p := n.p
+// scrollIntoView is ScrollIntoView from element from for the box whose
+// top and height box gives, in px of from's document, which it scrolls the
+// boxes around from and the viewport of that document to bring in.
+func (from Node) scrollIntoView(align ScrollAlign, box func() (y, h float64, ok bool)) {
+	p := from.p
 	// in is the box's top and height in the viewport.
 	in := func() (y, h float64, ok bool) {
 		y, h, ok = box()
-		_, s := p.ScrollPosition()
+		_, s := from.DocumentScroll()
 		return y - s, h, ok
 	}
-	view := p.DocumentElement()
-	if p.Quirks() {
-		view = p.Body()
-	}
-	for a := n.Parent(); !a.IsZero() && a.Type() == ElementNode && a != view; a = a.Parent() {
+	view := p.viewportElement(from)
+	for a := from.Parent(); !a.IsZero() && a.Type() == ElementNode && a != view; a = a.Parent() {
 		s, ok := a.ScrollBox()
 		y, h, ok2 := in()
 		if !ok || !ok2 {
 			continue
 		}
-		_, sy := p.ScrollPosition()
+		_, sy := from.DocumentScroll()
 		a.ScrollBoxTo(float64(s.Left), float64(s.Top)+align.into(y, h, float64(s.Y)-sy, float64(s.H)))
 	}
 	y, h, ok := in()
 	if !ok {
 		return
 	}
-	_, vh := p.Viewport()
+	_, vh := from.DocumentViewport()
 	if d := align.into(y, h, 0, float64(vh)); d != 0 {
-		x, s := p.ScrollPosition()
-		p.ScrollTo(x, s+d)
+		x, s := from.DocumentScroll()
+		if doc := p.shadowTop(from.ref()); p.inFrame(doc) {
+			p.ScrollFrameDocTo(p.node(doc), s+d)
+		} else {
+			p.ScrollTo(x, s+d)
+		}
 	}
 }
 

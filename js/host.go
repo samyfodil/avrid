@@ -480,11 +480,12 @@ func (r *Runtime) host() wjs.Value {
 		return undef, nil
 	})
 	set("scrollBox", func(c wjs.FunctionCall) (wjs.Value, error) {
-		b, ok := node(c, 0).ScrollBox()
+		n := node(c, 0)
+		b, ok := n.ScrollBox()
 		if !ok {
 			return val(nil), nil
 		}
-		sx, sy := p.ScrollPosition()
+		sx, sy := n.DocumentScroll()
 		return array(val(b.Left), val(b.Top), val(b.W), val(b.H), val(b.ScrollW), val(b.ScrollH),
 			val(float64(b.X)-sx), val(float64(b.Y)-sy)), nil
 	})

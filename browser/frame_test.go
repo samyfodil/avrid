@@ -867,25 +867,7 @@ func TestBlankFrameScrollChrome(t *testing.T) {
 	}
 	shot := func(name string) {
 		t.Helper()
-		want, err := os.ReadFile("testdata/framescroll/" + name + ".png")
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := p.Screenshot(ctx, ScreenshotOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		g, err := png.Decode(bytes.NewReader(got))
-		if err != nil {
-			t.Fatal(err)
-		}
-		w, err := png.Decode(bytes.NewReader(want))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if d := differ(rgba(g), rgba(w)); d != "" {
-			t.Errorf("%s: %s", name, d)
-		}
+		shotIs(t, p, "testdata/framescroll/"+name+".png")
 	}
 	eval := func(src string) {
 		t.Helper()
@@ -915,6 +897,71 @@ func TestBlankFrameScrollChrome(t *testing.T) {
 	wheel(100)
 	eval("() => log.push('page ' + scrollY)")
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
+}
+
+// TestBlankFrameBoxScrollChrome scrolls a box whose overflow is auto in
+// the document of an about:blank frame by its scrollTop, the wheel and
+// scrollIntoView, and checks its sizes, client rects, hit tests, scroll
+// events and screenshots against Chrome 143's: it shows its scroll bar,
+// and the frame does not scroll.
+func TestBlankFrameBoxScrollChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/framescroll/box.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/framescroll/box.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 150}, map[string]string{"/top": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eval := func(src string) {
+		t.Helper()
+		if _, err := p.Evaluate(ctx, src, nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	shotIs(t, p, "testdata/framescroll/boxset.png")
+	if err := p.Mouse().Move(ctx, 50, 40, MoveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Mouse().Wheel(ctx, 0, 40); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	eval("() => state('wheel')")
+	eval("() => d.getElementById('t').scrollIntoView()")
+	eval("() => state('siv')")
+	shotIs(t, p, "testdata/framescroll/boxsiv.png")
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
+}
+
+// shotIs checks a screenshot of page p against the PNG file want.
+func shotIs(t *testing.T, p *Page, want string) {
+	t.Helper()
+	w, err := os.ReadFile(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Screenshot(context.Background(), ScreenshotOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gi, err := png.Decode(bytes.NewReader(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wi, err := png.Decode(bytes.NewReader(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := differ(rgba(gi), rgba(wi)); d != "" {
+		t.Errorf("%s: %s", want, d)
+	}
 }
 
 // TestBlankFrameScrollIntoViewChrome scrolls elements of the document

@@ -1,0 +1,14 @@
+<!doctype html><body style="margin:0"><iframe id=f style="border:0;width:200px;height:120px"></iframe>
+<script>
+var log = [];
+const d = f.contentDocument;
+d.open(); d.write('<body style="margin:0;font:16px sans-serif"><div id=s style="overflow:auto;height:80px;width:150px"><div style="height:60px;background:rgb(0,200,0)">a</div><div id=t style="height:60px;background:rgb(0,0,200)">t</div><div style="height:60px;background:rgb(200,0,0)">c</div></div>'); d.close();
+const s = d.getElementById('s');
+s.addEventListener('scroll', () => log.push('box scroll ' + s.scrollTop));
+function state(what) {
+	log.push(what + ' ' + s.scrollTop + ' ' + s.scrollHeight + ' ' + s.clientWidth + ' ' + s.clientHeight + ' t.top ' + d.getElementById('t').getBoundingClientRect().top + ' at ' + d.elementFromPoint(10, 10)?.textContent?.slice(0, 1) + ' frame ' + f.contentWindow.scrollY);
+}
+state('start');
+s.scrollTop = 30;
+state('set');
+</script>
