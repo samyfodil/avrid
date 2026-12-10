@@ -180,3 +180,63 @@ func TestCollectForwardsSelection(t *testing.T) {
 		t.Fatalf("selection at %d %d %d after Collect, want the text at %d", s.start, s.end, s.caret, last.ref())
 	}
 }
+
+// TestCollectForwardsCSSOM sets the rules of a style element's sheet, as
+// the CSSOM does, and collects: the rules still style the page, as the
+// element was moved, not taken out.
+func TestCollectForwardsCSSOM(t *testing.T) {
+	p := openLive(t, `<body><div id=junk>`+strings.Repeat("<i>x</i>", 200)+`</div><style id=s>p { color: rgb(1, 2, 3) }</style><p id=p>t</p></body>`)
+	s := p.ElementByID("s")
+	s.SetSheetRules(s.SheetSource(), []string{"p { color: rgb(4, 5, 6) }"}, false)
+	color := func() string {
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		return p.ElementByID("p").ComputedStyle("color")
+	}
+	if c := color(); c != "rgb(4, 5, 6)" {
+		t.Fatalf("color %s before Collect, want rgb(4, 5, 6)", c)
+	}
+	p.ElementByID("junk").Remove()
+	runtime.GC()
+	before := s.ref()
+	p.Collect()
+	if s.ref() == before {
+		t.Fatal("Collect left the style element where it was")
+	}
+	if c := color(); c != "rgb(4, 5, 6)" {
+		t.Fatalf("color %s after Collect, want rgb(4, 5, 6)", c)
+	}
+}
+
+// TestCollectForwardsBoxScrolls scrolls a box that scrolls its overflow
+// and a frame shown live, and collects: the box stays scrolled and the
+// frame shown, as their elements were moved, not taken out.
+func TestCollectForwardsBoxScrolls(t *testing.T) {
+	p := openLive(t, `<body><div id=junk>`+strings.Repeat("<i>x</i>", 200)+`</div><div id=s style="overflow:auto;height:50px"><div style="height:500px"></div></div><iframe id=f></iframe></body>`)
+	child := openLive(t, `<p>child</p>`)
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	s, f := p.ElementByID("s"), p.ElementByID("f")
+	s.ScrollBoxTo(0, 120)
+	p.SetFrame(f, child)
+	p.ElementByID("junk").Remove()
+	runtime.GC()
+	before := s.ref()
+	p.Collect()
+	if s.ref() == before {
+		t.Fatal("Collect left the box where it was")
+	}
+	// A layout of its own, not the one before Collect.
+	p.ElementByID("s").FirstChild().SetAttr("style", "height:600px")
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := s.ScrollBox(); !ok || b.Top != 120 {
+		t.Errorf("box scrolled to %v after Collect, want 120", b.Top)
+	}
+	if p.liveFrames[f.ref()] != child {
+		t.Error("frame no longer shows its page after Collect")
+	}
+}

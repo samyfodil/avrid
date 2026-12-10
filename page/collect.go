@@ -86,13 +86,21 @@ func (p *Page) Collect() {
 	p.sels = sels
 	p.unchanged.n = fwd(p.unchanged.n)
 	p.docSel, p.treeDocSel = p.docSel.forward(fwd), p.treeDocSel.forward(fwd)
-	if len(p.adopted) > 0 {
-		adopted := make(map[dom.Ref][]uint32, len(p.adopted))
-		for r, ids := range p.adopted {
-			adopted[fwd(r)] = ids
+	p.adopted = forwardKeys(p.adopted, fwd)
+	p.cssom = forwardKeys(p.cssom, fwd)
+	p.sheetEpochs = forwardKeys(p.sheetEpochs, fwd)
+	p.liveFrames = forwardKeys(p.liveFrames, fwd)
+	p.scrolls = forwardKeys(p.scrolls, fwd)
+	p.flat = forwardKeys(p.flat, fwd)
+	p.bars = forwardKeys(p.bars, fwd)
+	p.scrollerAt = nil
+	moved := p.boxScrolled[:0]
+	for _, r := range p.boxScrolled {
+		if r = fwd(r); r != 0 {
+			moved = append(moved, r)
 		}
-		p.adopted = adopted
 	}
+	p.boxScrolled = moved
 	p.forwardFrames(fwd)
 	p.forwardLayers(fwd)
 	if len(p.toggles) > 0 {
