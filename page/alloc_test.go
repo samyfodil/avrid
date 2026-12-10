@@ -94,9 +94,17 @@ func testImages(t *testing.T) map[string][]byte {
 
 var errMissing = errors.New("missing")
 
+// underRace is set when the tests run under the race detector, whose
+// sync.Pool drops some of what it is given, so that what is pooled is
+// allocated again and allocations cannot be counted.
+var underRace bool
+
 // Decoding images works in page memory too: a page with many large images
 // allocates no more on the Go heap than one with a single small image.
 func TestGoHeapIndependentOfImages(t *testing.T) {
+	if underRace {
+		t.Skip("allocations are not counted under the race detector")
+	}
 	files := testImages(t)
 	res := func(u string, _ Kind) ([]byte, error) {
 		if b, ok := files[u]; ok {
