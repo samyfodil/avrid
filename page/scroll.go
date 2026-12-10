@@ -58,9 +58,10 @@ type barState struct {
 func (p *Page) ScrollPosition() (x, y float64) { return 0, float64(p.scroll) }
 
 // ScrollTo scrolls the viewport to (x, y), within the content, as
-// window.scrollTo does; the next Scrolled reports it.
+// window.scrollTo does, to the nearest pixel, as Chrome snaps a scroll
+// offset; the next Scrolled reports it.
 func (p *Page) ScrollTo(x, y float64) {
-	s := min(max(int(y), 0), p.maxScroll())
+	s := min(max(int(math.Round(y)), 0), p.maxScroll())
 	if s != p.scroll {
 		p.scrolledUp = s < p.scroll
 		p.scroll, p.scrolled = s, true
@@ -502,10 +503,11 @@ func (n Node) ScrollBox() (ScrollBox, bool) {
 }
 
 // ScrollBoxTo scrolls n's box, if it scrolls its overflow, to (left, top)
-// within its content, as setting its scrollLeft and scrollTop does.
+// within its content, to the nearest pixel, as setting its scrollLeft
+// and scrollTop does.
 func (n Node) ScrollBoxTo(left, top float64) {
 	if n.node() && n.p.layoutNow() {
-		n.p.scrollBox(n.ref(), int32(left), int32(top))
+		n.p.scrollBox(n.ref(), int32(math.Round(left)), int32(math.Round(top)))
 	}
 }
 
