@@ -1,0 +1,60 @@
+enter end of bold: <p>Editable <b>text</b></p><p><b><br></b></p> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold, type: <p>Editable <b>text</b></p><p><b>x</b></p> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold in host: Editable <b>text</b><div><b><br></b></div> | e/2/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold in host, type: Editable <b>text</b><div><b>x</b></div> | e/2/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of italic in color span: <p>a <span style="color: red"><i>it</i></span></p><p><span style="color: red"><i><br></i></span></p> | e/1/0/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of italic in color span, type: <p>a <span style="color: red"><i>it</i></span></p><p><span style="color: red"><i>x</i></span></p> | e/1/0/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of link: <p>a <a href="#x">link</a></p><p><br></p> | e/1:0 | beforeinput insertParagraph, input insertParagraph
+enter end of link, type: <p>a <a href="#x">link</a></p><p>x</p> | e/1/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter middle of bold: <p>Edi<b>ta</b></p><p><b>ble</b> x</p> | e/1/0/0:0 | beforeinput insertParagraph, input insertParagraph
+enter middle of bold, type: <p>Edi<b>ta</b></p><p><b>xble</b> x</p> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold before text: <p><b>bold</b></p><p> after</p> | e/1/0:1 | beforeinput insertParagraph, input insertParagraph
+enter end of bold before text, type: <p><b>bold</b></p><p>xafter</p> | e/1/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold before br: <p><b>text</b><br></p><p><b><br></b></p> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold before br, type: <p><b>text</b><br></p><p><b>x</b></p> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold in underline: <div><u>under <b>both</b></u></div><div><u><b><br></b></u></div> | e/1/0/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold in underline, type: <div><u>under <b>both</b></u></div><div><u><b>x</b></u></div> | e/1/0/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold before spaces: <p><b>t</b>   </p><p><b><br></b></p> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold before spaces, type: <p><b>t</b>   </p><p><b>x</b></p> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of italic in h1: <h1>Head <i>it</i></h1><div><i><br></i></div> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of italic in h1, type: <h1>Head <i>it</i></h1><div><i>x</i></div> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold in li: <ul><li>one <b>bo</b></li><li><b><br></b></li></ul> | e/0/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold in li, type: <ul><li>one <b>bo</b></li><li><b>x</b></li></ul> | e/0/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter start of bold: <p><b><br></b></p><p><b>text</b></p> | e/1/0/0:0 | beforeinput insertParagraph, input insertParagraph
+enter start of bold, type: <p><b><br></b></p><p><b>xtext</b></p> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter start of bold in host: <div><b><br></b></div><b>text</b> more | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter start of bold in host, type: <div><b><br></b></div><b>xtext</b> more | e/1/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter start of link: <p><br></p><p><a href="#x">link</a> b</p> | e/1/0/0:0 | beforeinput insertParagraph, input insertParagraph
+enter start of link, type: <p><br></p><p>x<a href="#x">link</a> b</p> | e/1/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter start of h2: <h2><br></h2><h2>Head</h2> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter start of h2, type: <h2><br></h2><h2>xHead</h2> | e/1/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold in h6: <h6>Six <b>it</b></h6><h6><b><br></b></h6> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold in h6, type: <h6>Six <b>it</b></h6><h6><b>x</b></h6> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of bold with ids: <p id="pp"><b id="bb">bold</b></p><p id="pp"><b><br></b></p> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of bold with ids, type: <p id="pp"><b id="bb">bold</b></p><p id="pp"><b>x</b></p> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of link in bold: <p><b><a href="#x">link</a></b></p><p><br></p> | e/1:0 | beforeinput insertParagraph, input insertParagraph
+enter end of link in bold, type: <p><b><a href="#x">link</a></b></p><p>x</p> | e/1/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of nested div: <div><div><i>deep</i></div></div><div><i><br></i></div> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of nested div, type: <div><div><i>deep</i></div></div><div><i>x</i></div> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of nested div with class: <div><div class="c"><i>deep</i></div></div><div class="c"><i><br></i></div> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter end of nested div with class, type: <div><div class="c"><i>deep</i></div></div><div class="c"><i>x</i></div> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter end of plain p: <p>plain</p><p><br></p><p>next</p> | e/1:0 | beforeinput insertParagraph, input insertParagraph
+enter end of plain p, type: <p>plain</p><p>x</p><p>next</p> | e/1/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+enter after image in span: <p><span>a <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10"></span></p><p><span><br></span></p> | e/1/0:0 | beforeinput insertParagraph, input insertParagraph
+enter after image in span, type: <p><span>a <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10"></span></p><p><span>x</span></p> | e/1/0/0:1 | beforeinput insertParagraph, input insertParagraph, beforeinput insertText, input insertText
+type at link start: <p>x<a href="#x">link</a> b</p> | e/0/0:1 | beforeinput insertText, input insertText
+type at link end: <p>a <a href="#x">link</a>x</p> | e/0/2:1 | beforeinput insertText, input insertText
+type at link end before text: <p>a <a href="#x">link</a>x b</p> | e/0/2:1 | beforeinput insertText, input insertText
+type in link: <p>a <a href="#x">lixnk</a></p> | e/0/1/0:3 | beforeinput insertText, input insertText
+type before link: <p>x<a href="#x">link</a></p> | e/0/1:1 | beforeinput insertText, input insertText
+type after leading space: <p>xafter</p> | e/0/0:1 | beforeinput insertText, input insertText
+type before leading space: <p>xafter</p> | e/0/0:1 | beforeinput insertText, input insertText
+type after two spaces: <p>a xb</p> | e/0/0:3 | beforeinput insertText, input insertText
+type after a space: <p>a xb</p> | e/0/0:3 | beforeinput insertText, input insertText
+type before a space: <p>ax b</p> | e/0/0:2 | beforeinput insertText, input insertText
+type after leading line break: <p>xtext\n</p> | e/0/0:1 | beforeinput insertText, input insertText
+type before leading line break: <p>xtext\n</p> | e/0/0:1 | beforeinput insertText, input insertText
+type before trailing spaces: <p>textx</p> | e/0/0:5 | beforeinput insertText, input insertText
+type after bold before space: <p><b>boldx</b> after</p> | e/0/0/0:5 | beforeinput insertText, input insertText
+type after bold and space: <p><b>bold</b>&nbsp;xafter</p> | e/0/1:2 | beforeinput insertText, input insertText
+type end of bold before space: <p><b>boldx</b> after</p> | e/0/0/0:5 | beforeinput insertText, input insertText

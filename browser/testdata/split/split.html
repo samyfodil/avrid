@@ -1,0 +1,32 @@
+<!doctype html>
+<style>body { margin: 8px; font: 15px sans-serif }</style>
+<div id=e contenteditable></div>
+<script>
+var log = [];
+const e = document.getElementById('e');
+for (const t of ['beforeinput', 'input']) e.addEventListener(t, ev => log.push(t + ' ' + ev.inputType));
+// put puts html in e with the caret where the first | in its text was.
+function put(html) {
+	e.innerHTML = html;
+	e.focus();
+	const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+	for (let t; (t = w.nextNode());) {
+		const k = t.data.indexOf('|');
+		if (k < 0) continue;
+		t.deleteData(k, 1);
+		getSelection().collapse(t, k);
+		break;
+	}
+	log.length = 0;
+}
+function path(n) {
+	const p = [];
+	for (; n && n !== e; n = n.parentNode) p.unshift([...n.parentNode.childNodes].indexOf(n));
+	return n ? 'e' + p.map(i => '/' + i).join('') : 'outside';
+}
+function dump() {
+	const s = getSelection();
+	const at = s.rangeCount ? path(s.anchorNode) + ':' + s.anchorOffset : 'none';
+	return [e.innerHTML, at, log.join(', ')].join(' | ');
+}
+</script>

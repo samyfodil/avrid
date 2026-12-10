@@ -6694,6 +6694,20 @@ function insertText(host, text) {
 	if (!collapsed()) deleteSelected(host);
 	const ty = typingAt();
 	let [n, o] = caret();
+	// Text goes in at the leftmost place the caret shows at, as Blink
+	// inserts at the most backward caret position: at the end of the text
+	// before, past what does not show, rather than at the start of a text
+	// or in an empty one.
+	if (n.nodeType === 3 && !plainEdit) {
+		if (!n.data.length) {
+			const at = visiblePos(n, o);
+			if (at?.[0].nodeType === 3) [n, o] = at;
+		}
+		if (o === 0) {
+			const back = besideBefore(n, 0, blockAround(n), host);
+			if (back?.[0].nodeType === 3) [n, o] = back;
+		}
+	}
 	if (n.nodeType === 1) {
 		const before = n.childNodes[o - 1], at = n.childNodes[o];
 		if (at && isPlaceholder(at)) {
@@ -6711,6 +6725,8 @@ function insertText(host, text) {
 		n.data = '';
 		o = 0;
 	}
+	o = dropCollapsed(n, o, blockOf(n, host));
+	[n, o] = outOfLink(n, o, host);
 	n.insertData(o, text);
 	setCaret(n, o + text.length);
 	rebalance(n, o + text.length);
@@ -6720,6 +6736,42 @@ function insertText(host, text) {
 	}
 	if (ty) styleTyped(host, ty, n, o, o + text.length);
 	return true;
+}
+
+// dropCollapsed removes from text t the white space around offset o that
+// collapses away, as Blink deletes insignificant text where it inserts:
+// a run's at the start or end of its line, or after its first space,
+// which shows. It returns o where it lands.
+function dropCollapsed(t, o, b) {
+	if (plainEdit || keepsSpaces(t.parentNode)) return o;
+	const s = t.data, br = keepsBreaks(t.parentNode);
+	const ws = c => c === ' ' || c === '\t' || c === '\r' || c === '\f' || c === '\n' && !br;
+	let up = o, down = o;
+	while (up > 0 && ws(s[up - 1])) up--;
+	while (down < s.length && ws(s[down])) down++;
+	if (up === down) return o;
+	const inLine = c => !!c && !isBlock(c) && !isBr(c);
+	const prev = up > 0 ? null : leafBefore(t, 0, b), next = down < s.length ? null : leafAfter(t, s.length, b);
+	const before = up > 0 || inLine(prev) && !(prev.nodeType === 3 && ws(prev.data.at(-1)));
+	const after = down < s.length || inLine(next);
+	const from = before && after ? up + 1 : up;
+	if (from >= down || o < from) return o;
+	t.deleteData(from, down - from);
+	return from;
+}
+
+// outOfLink is boundary point (n, o) in text n moved out of the link it is
+// at the start or end of, to a new text node before or after it, as Blink
+// inserts text outside a link at its edge; or (n, o).
+function outOfLink(n, o, host) {
+	const a = n.parentNode;
+	if (a?.localName !== 'a' || a.namespaceURI !== xhtml || !a.hasAttribute('href') || isBlock(a) || a === host || !host.contains(a)) return [n, o];
+	const atEnd = !showsBetween(n, o, a, a.childNodes.length), atStart = !showsBetween(a, 0, n, o);
+	if (atEnd === atStart) return [n, o];
+	const t = document.createTextNode('');
+	if (atEnd) a.after(t);
+	else a.before(t);
+	return [t, 0];
 }
 
 // insertAt puts node c at boundary point (n, o), splitting text there.
@@ -6754,8 +6806,9 @@ function insertLineBreak(host) {
 
 // insertParagraph ends the paragraph at the selection in host, as Enter
 // does: the rest of it goes to a new one after it, a block like its own,
-// or a <div> for a line of host's own; at the start of one, an empty one
-// goes before it.
+// or a <div> for a line of host's own or after a heading's end; at the
+// start of one, an empty one goes before it. A new empty paragraph has
+// the inline elements the caret was in, as Blink recreates them.
 function insertParagraph(host) {
 	if (!collapsed()) deleteSelected(host);
 	const [n, o] = caret();
@@ -6763,9 +6816,20 @@ function insertParagraph(host) {
 	const line = lineOf(n, o, b);
 	const start = line.first ? [b, indexOf(line.first)] : [b, n === b ? o : indexOf(topIn(n, b))];
 	const end = line.last ? [b, indexOf(line.last) + 1] : start;
+	if (b !== host ? endsBlock(n, o, b) : !showsBetween(n, o, b, b.childNodes.length) && !line.br) {
+		const leaf = n.nodeType === 3 && o > 0 ? n : leafBefore(n, o, b) ?? (n.nodeType === 1 ? n.childNodes[o] : null) ?? n;
+		const nb = b === host || /^h[1-5]$/.test(b.localName) && b.namespaceURI === xhtml ? document.createElement(paragraphTag) : b.cloneNode(false);
+		const at = splitClones(nb, leaf, b);
+		at.append(placeholder());
+		if (b === host) b.append(nb);
+		else (nb.localName === 'div' ? equivalentDiv(b, host) : b).after(nb);
+		setCaret(at, 0);
+		return true;
+	}
 	if (!showsBetween(start[0], start[1], n, o) && showsBetween(n, o, end[0], end[1])) {
+		const leaf = n.nodeType === 3 && o < n.data.length ? n : leafAfter(n, o, b) ?? n;
 		const nb = b === host ? document.createElement(paragraphTag) : b.cloneNode(false);
-		nb.append(placeholder());
+		splitClones(nb, leaf, b).append(placeholder());
 		if (b !== host) b.before(nb);
 		else {
 			b.insertBefore(nb, line.first ?? b.childNodes[start[1]] ?? null);
@@ -6782,7 +6846,7 @@ function insertParagraph(host) {
 		b.after(nb);
 		tidy(b);
 		tidy(nb);
-		setCaret(...firstPos(nb));
+		setCaret(...visiblePos(...firstPos(nb)) ?? firstPos(nb));
 		return true;
 	}
 	r.setEnd(end[0], end[1]);
@@ -6801,6 +6865,46 @@ function insertParagraph(host) {
 	}
 	setCaret(...firstPos(nd));
 	return true;
+}
+
+// endsBlock reports whether nothing shows after boundary point (n, o) in
+// block b, but a <br> that ends its last line, as Blink's end of a block.
+function endsBlock(n, o, b) {
+	if (!showsBetween(n, o, b, b.childNodes.length)) return true;
+	if (n.nodeType === 3 && showsBetween(n, o, n, n.data.length)) return false;
+	const c = leafAfter(n, o, b);
+	return isBr(c) && !showsBetween(c.parentNode, indexOf(c) + 1, b, b.childNodes.length);
+}
+
+// splitClones puts in nb, a new block for a paragraph split at the edge
+// of block b, clones of the elements between b and leaf, what shows at
+// the split, as Blink recreates them: from leaf's parent out, or for a
+// leaf in a link, which the split moves out of, from the link's parent's
+// parent, their ids left out. It returns the innermost, or nb.
+function splitClones(nb, leaf, b) {
+	let x = leaf;
+	for (let a = leaf; a && a !== b; a = a.parentNode) {
+		if (a.nodeType === 1 && a.localName === 'a' && a.namespaceURI === xhtml && a.hasAttribute('href') && !isBlock(a)) x = a.parentNode;
+	}
+	const chain = [];
+	if (x !== b) for (let a = x.parentNode; a && a !== b; a = a.parentNode) chain.push(a);
+	let at = nb;
+	for (let i = chain.length - 1; i >= 0; i--) {
+		const c = chain[i].cloneNode(false);
+		c.removeAttribute('id');
+		at.append(c);
+		at = c;
+	}
+	return at;
+}
+
+// equivalentDiv is the highest div that block b is the last child of, or
+// whose last child that is, but for host and divs with attributes, which
+// a <div> after b goes after, as Blink keeps divs from nesting.
+function equivalentDiv(b, host) {
+	let x = b;
+	for (let p = x.parentNode; !x.nextSibling && p !== host && p?.localName === 'div' && p.namespaceURI === xhtml && p.parentNode && !p.attributes.length; p = x.parentNode) x = p;
+	return x;
 }
 
 // pairAt reports whether a surrogate pair starts at i in s.

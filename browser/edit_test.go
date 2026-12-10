@@ -355,6 +355,15 @@ func TestEditBlocksChrome(t *testing.T) {
 	chromeCases(t, "testdata/blocks/blocks", nil, ContextOptions{}, "")
 }
 
+// TestEditSplitChrome presses Enter at the ends, starts and middles of
+// paragraphs in inline elements, links, headings, list items and nested
+// divs, then types, and types at links' edges and by white space that
+// collapses away, and checks the content, the caret and the events
+// against Chrome's.
+func TestEditSplitChrome(t *testing.T) {
+	chromeCases(t, "testdata/split/split", nil, ContextOptions{}, "")
+}
+
 // TestImageCaretChrome moves the caret by characters, lines and their
 // ends, clicks and edits around images, alone on their lines and among
 // text, and checks the selection and content after each step against
