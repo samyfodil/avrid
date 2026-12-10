@@ -408,7 +408,7 @@ func (r *Runtime) arrivedFrames() {
 				r.loadFrame(fd, to, &posted{typ, body})
 			}
 		}
-		opt.URLChanged, opt.Traverse, opt.History, opt.parent = nil, nil, History{}, r
+		opt.URLChanged, opt.Traverse, opt.History, opt.Loaded, opt.parent = nil, nil, History{}, nil, r
 		child, err := parse(l.src, popt, opt, r.grp, fd.win)
 		if err != nil {
 			r.report(err)

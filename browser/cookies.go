@@ -29,6 +29,12 @@ type flight struct {
 	crossed bool
 	// clock times the flight, if its request asks for its timing.
 	clock *clock
+	// cacheMode is how the flight's request uses the HTTP cache;
+	// refetch is set for one sent again, which does not read it.
+	// fromCache is set once the cache answered it, revalidated once a
+	// server said what the cache kept is still good.
+	cacheMode                       string
+	refetch, fromCache, revalidated bool
 	// authOrigin is the origin that asked for the credentials, which the
 	// flight then sends it; proxyAsked is set once the proxy asked for
 	// its own.

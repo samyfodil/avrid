@@ -312,6 +312,18 @@ gets Chrome's lines for it. `TestCORSChrome` checks `fetch`, `XMLHttpRequest`,
 `EventSource` and elements' loads, through redirects and with routes, against Chrome 143 through
 Playwright 1.58, in process and in a child process.
 
+A context's pages share an HTTP cache, kept in memory as Chrome keeps the one of a Playwright
+context: responses to GET requests, by the sites of the top-level document and of the frame that
+asked and by URL, 50 MB at most and an eighth of that for one response. A fresh response is used
+again, fresh by its `max-age`, its `Expires`, or a tenth of its age when it came since its
+`Last-Modified`, and a stale one revalidated if it has an `ETag` or a `Last-Modified`, as Chrome
+reckons them; `fetch` takes its cache modes, and a POST, PUT, DELETE or PATCH that succeeds makes
+what was kept for its URL go. Back and Forward load the page, and what it asks for until its load
+event has fired, from the cache whether fresh or not, and Reload has the page revalidated. While
+any route is set up, requests skip what is kept and send `Cache-Control: no-cache` and
+`Pragma: no-cache`, and what comes back is kept, as Playwright has Chrome do. `TestHTTPCacheChrome`
+checks this against Chrome 143 through Playwright 1.58, in process and in a child process.
+
 ## Screenshots
 
 `Screenshot` takes what Playwright's `screenshot` takes:

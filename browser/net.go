@@ -61,6 +61,10 @@ type Request struct {
 	// document asking for it may see, for one that got a response; a
 	// navigation's that began before it was fetched has Start set.
 	Timing *page.Timing
+	// Cache is how the request uses the HTTP cache, as the Fetch standard
+	// names the modes: default if empty, no-store, reload, no-cache,
+	// force-cache or only-if-cached.
+	Cache string
 
 	// script is set for a request a script makes, and initiator to the
 	// API it made it with: fetch, xmlhttprequest or eventsource.
@@ -148,6 +152,9 @@ type network struct {
 	// sends it and the request it makes, and why that may not be made.
 	allow  func(r *Request, u string) error
 	hopped func(r *Request, resp *http.Response, next *http.Request) error
+	// routed reports whether a route is set up, while which requests
+	// bypass the cache.
+	routed func() bool
 }
 
 // fetch loads the resource r asks for: a file: URL from disk, http and
@@ -209,6 +216,7 @@ func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
 		return nil, nil, errUnsafePort
 	}
 	f := newFlight(r, p)
+	f.cacheMode = cacheMode(r)
 	if r.Timing != nil {
 		f.clock = newClock(r.Timing.Start)
 	}
@@ -234,6 +242,7 @@ func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
 		}
 		if topLevel(r) && n.hints.accept(resp.Request.URL, resp.Header, sent) && try == 0 {
 			resp.Body.Close()
+			f.refetch = true
 			if f.clock != nil {
 				f.clock.again(false)
 			}
@@ -294,6 +303,11 @@ func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error
 	h.Set("Accept-Language", n.langs)
 	for k, vs := range r.Header {
 		h[k] = vs
+	}
+	if n.routed != nil && n.routed() {
+		cacheHeaders(h, "reload")
+	} else {
+		cacheHeaders(h, r.Cache)
 	}
 	n.authorize(f, p, h)
 	n.sendCookies(f, req)
@@ -517,7 +531,12 @@ func newNetwork(opt *Options, jar *cookies.Jar) *network {
 	if c := opt.HTTPCredentials; c != nil {
 		n.auth = &authCache{creds: c}
 	}
-	n.client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: n.redirect}
+	n.routed = opt.routed
+	cache := &cacheTransport{cache: opt.httpCache, next: http.DefaultTransport, bypass: n.routed}
+	if cache.cache == nil {
+		cache.cache = newHTTPCache()
+	}
+	n.client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: n.redirect, Transport: cache}
 	// A stream may last as long as the page wants it, but its response
 	// must start coming as soon as another's.
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -537,7 +556,7 @@ func newNetwork(opt *Options, jar *cookies.Jar) *network {
 				return http.Header{"Proxy-Authorization": {basicAuth(x.p.Username, x.p.Password)}}, nil
 			}
 		}
-		n.client.Transport = ct
+		cache.next = ct
 	}
 	return n
 }

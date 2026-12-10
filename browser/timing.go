@@ -141,6 +141,14 @@ func (c *clock) done(f *flight, resp *http.Response, encoded, decoded int) page.
 	}
 	t.Protocol = protocol(resp.Proto)
 	t.Encoded, t.Decoded, t.Transfer = int64(encoded), int64(decoded), int64(encoded)+transferHeader
+	// What the cache answered came over no network, what a server said
+	// the cache keeps is good, as only its headers.
+	switch {
+	case f.fromCache:
+		t.Transfer = 0
+	case f.revalidated:
+		t.Transfer = transferHeader
+	}
 	if cs := headerTokens(resp.Header.Values("Content-Encoding")); len(cs) > 0 {
 		switch e := cs[len(cs)-1]; e {
 		case "gzip", "deflate", "br", "zstd":

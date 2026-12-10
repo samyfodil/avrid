@@ -33,6 +33,10 @@ type Request struct {
 	// Initiator is the API a script made the request with: fetch or
 	// xmlhttprequest.
 	Initiator string
+	// Cache is how the request uses the HTTP cache, as the Fetch standard
+	// names the modes: default if empty, no-store, reload, no-cache,
+	// force-cache or only-if-cached.
+	Cache string
 }
 
 // Response answers a Request.
@@ -136,8 +140,24 @@ func (r *Runtime) fetchHost(c wjs.FunctionCall) (wjs.Value, error) {
 	if err != nil {
 		return wjs.Value{}, err
 	}
+	r.cacheMode(req, c.Argument(7).String())
 	resp, err := r.fetch(req)
 	return r.response(req, c.Argument(6).String(), resp, err)
+}
+
+// cacheMode gives req the cache mode a script asked for, or, while a
+// document a traversal of the session history loads has not fired load,
+// force-cache, as Chrome loads what such a document asks for from its
+// cache whether fresh or not.
+func (r *Runtime) cacheMode(req *Request, asked string) {
+	switch asked {
+	case "no-store", "reload", "no-cache", "force-cache", "only-if-cached":
+		req.Cache = asked
+	default:
+		if r.opt.History.How == Traverse && !r.fired {
+			req.Cache = "force-cache"
+		}
+	}
 }
 
 // fetchAsync is fetchHost for a request whose response comes in a task,
@@ -151,6 +171,7 @@ func (r *Runtime) fetchAsync(c wjs.FunctionCall) (wjs.Value, error) {
 		return wjs.Value{}, err
 	}
 	initiator, done := c.Argument(6).String(), c.Argument(7).Keep()
+	r.cacheMode(req, c.Argument(8).String())
 	deliver := func(resp *Response, err error) {
 		v, err := r.response(req, initiator, resp, err)
 		if err != nil {

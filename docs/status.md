@@ -79,6 +79,10 @@ puts the caret only roughly between characters (docs/automation.md, Editing).
   taint a canvas they are drawn on: a page reads their pixels, where Chrome refuses. A document
   that loads a URL with and without CORS, or with other credentials, gets the first load's
   response both times, where Chrome fetches it again.
+- The HTTP cache revalidates a response that `stale-while-revalidate` lets it use before using
+  it, where Chrome uses it and revalidates it in the background. It keeps no partial (206)
+  response and no response to a POST, so going back to a page a form posted posts it again,
+  where Chrome loads it from its cache, and it answers no HEAD request from a GET's response.
 - An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
   only a page navigated away from or closed, with its frames, does.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame

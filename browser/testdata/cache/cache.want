@@ -1,0 +1,301 @@
+rounds [
+ none: 200 none #1 | 200 none #2
+ max-age: 200 max-age #1 | 200 max-age #1
+ max-age0-etag: 200 max-age0-etag #1 | 200 max-age0-etag #1
+ no-cache-etag: 200 no-cache-etag #1 | 200 no-cache-etag #1
+ no-store: 200 no-store #1 | 200 no-store #2
+ lm-old: 200 lm-old #1 | 200 lm-old #1
+ expires-future: 200 expires-future #1 | 200 expires-future #1
+ expires-past: 200 expires-past #1 | 200 expires-past #2
+ private: 200 private #1 | 200 private #1
+ pragma: 200 pragma #1 | 200 pragma #2
+ immutable: 200 immutable #1 | 200 immutable #1
+ s-maxage: 200 s-maxage #1 | 200 s-maxage #2
+ 404-max-age: 404 404-max-age #1 | 404 404-max-age #1
+ 500-max-age: 500 500-max-age #1 | 500 500-max-age #1
+ 301-max-age: 200 none #1 | 200 none #2
+ etag: 200 etag #1 | 200 etag #1
+ age-over: 200 age-over #1 | 200 age-over #2
+]
+rounds seen [
+ GET /r?k=none
+ GET /r?k=none
+ GET /r?k=max-age
+ GET /r?k=max-age0-etag
+ GET /r?k=max-age0-etag if-none-match="e"
+ GET /r?k=no-cache-etag
+ GET /r?k=no-cache-etag if-none-match="e"
+ GET /r?k=no-store
+ GET /r?k=no-store
+ GET /r?k=lm-old
+ GET /r?k=expires-future
+ GET /r?k=expires-past
+ GET /r?k=expires-past
+ GET /r?k=private
+ GET /r?k=pragma
+ GET /r?k=pragma
+ GET /r?k=immutable
+ GET /r?k=s-maxage
+ GET /r?k=s-maxage
+ GET /r?k=404-max-age
+ GET /r?k=500-max-age
+ GET /r?k=301-max-age
+ GET /r?k=none&from=301
+ GET /r?k=none&from=301
+ GET /r?k=etag
+ GET /r?k=etag if-none-match="e"
+ GET /r?k=age-over
+ GET /r?k=age-over
+]
+modes [
+ default max-age: 200 max-age #1 | 200 max-age #1 | 200 max-age #1
+ default none: 200 none #1 | 200 none #2 | 200 none #3
+ default max-age0-etag: 200 max-age0-etag #1 | 200 max-age0-etag #1 | 200 max-age0-etag #1
+ no-store max-age: 200 max-age #1 | 200 max-age #2 | 200 max-age #1
+ no-store none: 200 none #1 | 200 none #2 | 200 none #3
+ no-store max-age0-etag: 200 max-age0-etag #1 | 200 max-age0-etag #2 | 200 max-age0-etag #1
+ reload max-age: 200 max-age #1 | 200 max-age #2 | 200 max-age #2
+ reload none: 200 none #1 | 200 none #2 | 200 none #3
+ reload max-age0-etag: 200 max-age0-etag #1 | 200 max-age0-etag #2 | 200 max-age0-etag #2
+ no-cache max-age: 200 max-age #1 | 200 max-age #2 | 200 max-age #2
+ no-cache none: 200 none #1 | 200 none #2 | 200 none #3
+ no-cache max-age0-etag: 200 max-age0-etag #1 | 200 max-age0-etag #1 | 200 max-age0-etag #1
+ force-cache max-age: 200 max-age #1 | 200 max-age #1 | 200 max-age #1
+ force-cache none: 200 none #1 | 200 none #1 | 200 none #2
+ force-cache max-age0-etag: 200 max-age0-etag #1 | 200 max-age0-etag #1 | 200 max-age0-etag #1
+ only-if-cached max-age: 200 max-age #1 | 200 max-age #1 | 200 max-age #1
+ only-if-cached none: 200 none #1 | 200 none #1 | 200 none #2
+ only-if-cached max-age0-etag: 200 max-age0-etag #1 | 200 max-age0-etag #1 | 200 max-age0-etag #1
+]
+modes seen [
+ GET /r?k=max-age&m=default
+ GET /r?k=none&m=default
+ GET /r?k=none&m=default
+ GET /r?k=none&m=default
+ GET /r?k=max-age0-etag&m=default
+ GET /r?k=max-age0-etag&m=default if-none-match="e"
+ GET /r?k=max-age0-etag&m=default if-none-match="e"
+ GET /r?k=max-age&m=no-store
+ GET /r?k=max-age&m=no-store
+ GET /r?k=none&m=no-store
+ GET /r?k=none&m=no-store
+ GET /r?k=none&m=no-store
+ GET /r?k=max-age0-etag&m=no-store
+ GET /r?k=max-age0-etag&m=no-store
+ GET /r?k=max-age0-etag&m=no-store if-none-match="e"
+ GET /r?k=max-age&m=reload
+ GET /r?k=max-age&m=reload cache-control=no-cache pragma=no-cache
+ GET /r?k=none&m=reload
+ GET /r?k=none&m=reload cache-control=no-cache pragma=no-cache
+ GET /r?k=none&m=reload
+ GET /r?k=max-age0-etag&m=reload
+ GET /r?k=max-age0-etag&m=reload cache-control=no-cache pragma=no-cache
+ GET /r?k=max-age0-etag&m=reload if-none-match="e"
+ GET /r?k=max-age&m=no-cache
+ GET /r?k=max-age&m=no-cache cache-control=max-age=0
+ GET /r?k=none&m=no-cache
+ GET /r?k=none&m=no-cache cache-control=max-age=0
+ GET /r?k=none&m=no-cache
+ GET /r?k=max-age0-etag&m=no-cache
+ GET /r?k=max-age0-etag&m=no-cache cache-control=max-age=0 if-none-match="e"
+ GET /r?k=max-age0-etag&m=no-cache if-none-match="e"
+ GET /r?k=max-age&m=force-cache
+ GET /r?k=none&m=force-cache
+ GET /r?k=none&m=force-cache
+ GET /r?k=max-age0-etag&m=force-cache
+ GET /r?k=max-age0-etag&m=force-cache if-none-match="e"
+ GET /r?k=max-age&m=only-if-cached
+ GET /r?k=none&m=only-if-cached
+ GET /r?k=none&m=only-if-cached
+ GET /r?k=max-age0-etag&m=only-if-cached
+ GET /r?k=max-age0-etag&m=only-if-cached if-none-match="e"
+]
+others [
+ vary: 200 vary #1 | 200 vary #1 | 200 vary #2 | 200 vary #3 | 200 vary #4
+ POST: 200 max-age #1 | 200 max-age #1 | 200 max-age #2
+ PUT: 200 max-age #1 | 200 max-age #1 | 200 max-age #1
+ DELETE: 200 max-age #1 | 200 max-age #1 | 200 max-age #2
+ post twice: 200 max-age #1 | 200 max-age #2 | 200 max-age #1
+ req no-cache: 200 max-age #1 | 200 max-age #2 | 200 max-age #2
+ req max-age0: 200 max-age #1 | 200 max-age #2 | 200 max-age #2
+ req pragma: 200 max-age #1 | 200 max-age #2 | 200 max-age #2
+ req no-store: 200 max-age #1 | 200 max-age #1 | 200 max-age #1
+ request only-if-cached: TypeError Failed to construct 'Request': 'only-if-cached' can be set only with 'same-origin' mode
+ fetch only-if-cached: TypeError Failed to execute 'fetch' on 'Window': 'only-if-cached' can be set only with 'same-origin' mode
+ only-if-cached miss: error TypeError
+ xhr: 200 max-age #1
+]
+others seen [
+ GET /r?k=vary x-v=1
+ GET /r?k=vary x-v=2
+ GET /r?k=vary x-v=1
+ GET /r?k=vary
+ GET /r?k=max-age&u=POST
+ POST /r?k=max-age&u=POST
+ GET /r?k=max-age&u=POST
+ GET /r?k=max-age&u=PUT
+ PUT /r?k=max-age&u=PUT
+ GET /r?k=max-age&u=DELETE
+ DELETE /r?k=max-age&u=DELETE
+ GET /r?k=max-age&u=DELETE
+ POST /r?k=max-age&u=post-cached
+ POST /r?k=max-age&u=post-cached
+ GET /r?k=max-age&u=post-cached
+ GET /r?k=max-age&u=req-no-cache
+ GET /r?k=max-age&u=req-no-cache cache-control=no-cache
+ GET /r?k=max-age&u=req-max-age0
+ GET /r?k=max-age&u=req-max-age0 cache-control=max-age=0
+ GET /r?k=max-age&u=req-pragma
+ GET /r?k=max-age&u=req-pragma pragma=no-cache
+ GET /r?k=max-age&u=req-no-store
+ GET /r?k=max-age&u=xhr
+]
+routed [
+ 200 max-age #1
+ 200 max-age #2
+ 200 max-age #3
+]
+routed seen [
+ GET /r?k=max-age&u=routed cache-control=no-cache pragma=no-cache
+ GET /r?k=max-age&u=routed cache-control=no-cache pragma=no-cache
+ GET /r?k=max-age&u=routed cache-control=no-cache pragma=no-cache
+]
+unrouted [
+ 200 max-age #3
+ 200 max-age #1
+ 200 max-age #1
+]
+unrouted seen [
+ GET /r?k=max-age&u=unrouted
+]
+goto none [
+ 200 /doc?k=none none #1
+ GET /doc?k=none sec-fetch-site=none sec-fetch-user=?1
+]
+away none [
+ 200 /doc?k=max-age&u=away max-age #1
+ GET /doc?k=max-age&u=away sec-fetch-site=none sec-fetch-user=?1
+]
+again none [
+ 200 /doc?k=none none #2
+ GET /doc?k=none sec-fetch-site=none sec-fetch-user=?1
+]
+back none [
+ 200 /doc?k=max-age&u=away max-age #1
+]
+forward none [
+ 200 /doc?k=none none #2
+]
+reload none [
+ 200 /doc?k=none none #3
+ GET /doc?k=none cache-control=max-age=0 sec-fetch-site=none sec-fetch-user=?1
+]
+goto max-age [
+ 200 /doc?k=max-age max-age #1
+ GET /doc?k=max-age sec-fetch-site=none sec-fetch-user=?1
+]
+away max-age [
+ 200 /doc?k=max-age&u=away max-age #2
+ GET /doc?k=max-age&u=away sec-fetch-site=none sec-fetch-user=?1
+]
+again max-age [
+ 200 /doc?k=max-age max-age #1
+]
+back max-age [
+ 200 /doc?k=max-age&u=away max-age #2
+]
+forward max-age [
+ 200 /doc?k=max-age max-age #1
+]
+reload max-age [
+ 200 /doc?k=max-age max-age #2
+ GET /doc?k=max-age cache-control=max-age=0 sec-fetch-site=none sec-fetch-user=?1
+]
+goto no-cache-etag [
+ 200 /doc?k=no-cache-etag no-cache-etag #1
+ GET /doc?k=no-cache-etag sec-fetch-site=none sec-fetch-user=?1
+]
+away no-cache-etag [
+ 200 /doc?k=max-age&u=away max-age #3
+ GET /doc?k=max-age&u=away sec-fetch-site=none sec-fetch-user=?1
+]
+again no-cache-etag [
+ 200 /doc?k=no-cache-etag no-cache-etag #1
+ GET /doc?k=no-cache-etag if-none-match="e" sec-fetch-site=none sec-fetch-user=?1
+]
+back no-cache-etag [
+ 200 /doc?k=max-age&u=away max-age #3
+]
+forward no-cache-etag [
+ 200 /doc?k=no-cache-etag no-cache-etag #1
+]
+reload no-cache-etag [
+ 200 /doc?k=no-cache-etag no-cache-etag #1
+ GET /doc?k=no-cache-etag cache-control=max-age=0 if-none-match="e" sec-fetch-site=none sec-fetch-user=?1
+]
+goto no-store [
+ 200 /doc?k=no-store no-store #1
+ GET /doc?k=no-store sec-fetch-site=none sec-fetch-user=?1
+]
+away no-store [
+ 200 /doc?k=max-age&u=away max-age #4
+ GET /doc?k=max-age&u=away sec-fetch-site=none sec-fetch-user=?1
+]
+again no-store [
+ 200 /doc?k=no-store no-store #2
+ GET /doc?k=no-store sec-fetch-site=none sec-fetch-user=?1
+]
+back no-store [
+ 200 /doc?k=max-age&u=away max-age #4
+]
+forward no-store [
+ 200 /doc?k=no-store no-store #3
+ GET /doc?k=no-store sec-fetch-site=none sec-fetch-user=?1
+]
+reload no-store [
+ 200 /doc?k=no-store no-store #4
+ GET /doc?k=no-store cache-control=max-age=0 sec-fetch-site=none sec-fetch-user=?1
+]
+goto lm-old [
+ 200 /doc?k=lm-old lm-old #1
+ GET /doc?k=lm-old sec-fetch-site=none sec-fetch-user=?1
+]
+away lm-old [
+ 200 /doc?k=max-age&u=away max-age #5
+ GET /doc?k=max-age&u=away sec-fetch-site=none sec-fetch-user=?1
+]
+again lm-old [
+ 200 /doc?k=lm-old lm-old #1
+]
+back lm-old [
+ 200 /doc?k=max-age&u=away max-age #5
+]
+forward lm-old [
+ 200 /doc?k=lm-old lm-old #1
+]
+reload lm-old [
+ 200 /doc?k=lm-old lm-old #1
+ GET /doc?k=lm-old cache-control=max-age=0 if-modified-since=old sec-fetch-site=none sec-fetch-user=?1
+]
+goto etag [
+ 200 /doc?k=etag etag #1
+ GET /doc?k=etag sec-fetch-site=none sec-fetch-user=?1
+]
+away etag [
+ 200 /doc?k=max-age&u=away max-age #6
+ GET /doc?k=max-age&u=away sec-fetch-site=none sec-fetch-user=?1
+]
+again etag [
+ 200 /doc?k=etag etag #1
+ GET /doc?k=etag if-none-match="e" sec-fetch-site=none sec-fetch-user=?1
+]
+back etag [
+ 200 /doc?k=max-age&u=away max-age #6
+]
+forward etag [
+ 200 /doc?k=etag etag #1
+]
+reload etag [
+ 200 /doc?k=etag etag #1
+ GET /doc?k=etag cache-control=max-age=0 if-none-match="e" sec-fetch-site=none sec-fetch-user=?1
+]

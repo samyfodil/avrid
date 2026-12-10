@@ -1,0 +1,69 @@
+<!doctype html><meta charset=utf-8><title>cache</title>
+<script>
+const keys = ['none', 'max-age', 'max-age0-etag', 'no-cache-etag', 'no-store', 'lm-old', 'expires-future', 'expires-past',
+	'private', 'pragma', 'immutable', 's-maxage', '404-max-age', '500-max-age', '301-max-age', 'etag', 'age-over'];
+async function get(u, o) {
+	try {
+		const r = await fetch(u, o);
+		return r.status + ' ' + (await r.text());
+	} catch (e) {
+		return 'error ' + e.name;
+	}
+}
+// rounds fetches each key's URL twice, as a script would.
+async function rounds() {
+	const out = [];
+	for (const k of keys) {
+		const u = '/r?k=' + k;
+		out.push(k + ': ' + await get(u) + ' | ' + await get(u));
+	}
+	return out;
+}
+// modes fetches with each cache mode a URL fetched once before.
+async function modes() {
+	const out = [];
+	for (const m of ['default', 'no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached']) {
+		for (const k of ['max-age', 'none', 'max-age0-etag']) {
+			const u = '/r?k=' + k + '&m=' + m;
+			const o = { cache: m };
+			if (m === 'only-if-cached') o.mode = 'same-origin';
+			out.push(m + ' ' + k + ': ' + await get(u) + ' | ' + await get(u, o) + ' | ' + await get(u));
+		}
+	}
+	return out;
+}
+// others has a response vary, a POST, PUT and DELETE meet a fresh
+// response, and a request carry its own cache headers.
+async function others() {
+	const out = [];
+	const v = '/r?k=vary';
+	out.push('vary: ' + await get(v, { headers: { 'x-v': '1' } }) + ' | ' + await get(v, { headers: { 'x-v': '1' } }) + ' | ' +
+		await get(v, { headers: { 'x-v': '2' } }) + ' | ' + await get(v, { headers: { 'x-v': '1' } }) + ' | ' + await get(v));
+	for (const m of ['POST', 'PUT', 'DELETE']) {
+		const u = '/r?k=max-age&u=' + m;
+		out.push(m + ': ' + await get(u) + ' | ' + await get(u, { method: m }) + ' | ' + await get(u));
+	}
+	const p = '/r?k=max-age&u=post-cached';
+	out.push('post twice: ' + await get(p, { method: 'POST', body: 'x' }) + ' | ' + await get(p, { method: 'POST', body: 'x' }) + ' | ' + await get(p));
+	for (const [n, h] of [['req no-cache', { 'cache-control': 'no-cache' }], ['req max-age0', { 'cache-control': 'max-age=0' }],
+		['req pragma', { pragma: 'no-cache' }], ['req no-store', { 'cache-control': 'no-store' }]]) {
+		const u = '/r?k=max-age&u=' + n.replace(' ', '-');
+		out.push(n + ': ' + await get(u) + ' | ' + await get(u, { headers: h }) + ' | ' + await get(u));
+	}
+	try {
+		new Request('/r?k=none&u=oic', { cache: 'only-if-cached' });
+		out.push('request only-if-cached: ok');
+	} catch (e) {
+		out.push('request only-if-cached: ' + e.name + ' ' + e.message);
+	}
+	out.push('fetch only-if-cached: ' + await fetch('/r?k=none&u=oic', { cache: 'only-if-cached' }).then(() => 'ok', e => e.name + ' ' + e.message));
+	out.push('only-if-cached miss: ' + await get('/r?k=none&u=oic-miss', { cache: 'only-if-cached', mode: 'same-origin' }));
+	const x = '/r?k=max-age&u=xhr';
+	await get(x);
+	const xhr = new XMLHttpRequest();
+	xhr.open('GET', x, false);
+	xhr.send();
+	out.push('xhr: ' + xhr.status + ' ' + xhr.responseText);
+	return out;
+}
+</script>

@@ -3016,13 +3016,16 @@ class Request {
 		const mode = init.mode ?? from?.mode ?? 'cors';
 		if (mode === 'no-cors' && !['GET', 'HEAD', 'POST'].includes(m))
 			throw new TypeError(`${requestFrom}: '${m}' is unsupported in no-cors mode.`);
+		const cache = init.cache ?? from?.cache ?? 'default';
+		if (cache === 'only-if-cached' && mode !== 'same-origin')
+			throw new TypeError(`${requestFrom}: 'only-if-cached' can be set only with 'same-origin' mode`);
 		requests.set(this, {
 			url, method: m, body,
 			headers: new g.Headers(init.headers ?? from?.headers),
 			signal: init.signal ?? from?.signal ?? new api.AbortController().signal,
 			mode,
 			credentials: init.credentials ?? from?.credentials ?? 'same-origin',
-			cache: init.cache ?? from?.cache ?? 'default',
+			cache,
 			redirect: init.redirect ?? from?.redirect ?? 'follow',
 			referrer: init.referrer ?? from?.referrer ?? 'about:client',
 			integrity: init.integrity ?? from?.integrity ?? '',
@@ -3050,12 +3053,12 @@ define('Request', Request);
 // a response record, or a string, why there is none. With done, the
 // response comes in a task, done called with it, the page running on
 // meanwhile, as it does for an asynchronous request.
-function send(m, url, headers, bytes, type, mode, credentials, initiator, done) {
+function send(m, url, headers, bytes, type, mode, credentials, initiator, done, cache = 'default') {
 	const pairs = [];
 	for (const [k, v] of headers) pairs.push([k, v]);
 	if (type && !pairs.some(([k]) => k.toLowerCase() === 'content-type')) pairs.push(['content-type', type]);
-	if (done) return h.fetchAsync(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator, done);
-	return h.fetch(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator);
+	if (done) return h.fetchAsync(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator, done, cache);
+	return h.fetch(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator, cache);
 }
 
 function response(res, req) {
@@ -3094,7 +3097,7 @@ define('fetch', { fetch(input, init = undefined) {
 		bodyOf(req.body).then(({ bytes, type }) => {
 			if (done) return;
 			if (typeof req.body?.pipeTo === 'function') task(() => take('a stream body'));
-			else send(req.method, req.url.href, req.headers, bytes, type, req.mode, req.credentials, 'fetch', take);
+			else send(req.method, req.url.href, req.headers, bytes, type, req.mode, req.credentials, 'fetch', take, req.cache);
 		}, e => {
 			done = true;
 			reject(e);

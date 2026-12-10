@@ -131,6 +131,9 @@ type Options struct {
 	// clock, if set, is the clock a new document starts with, if any, and
 	// whether it is paused.
 	clock func() (*js.FakeTime, bool)
+	// httpCache is the HTTP cache the tab shares with the other pages of
+	// its context; nil gives it one of its own.
+	httpCache *httpCache
 }
 
 // FileAccess is which pages may load file: URLs, documents and

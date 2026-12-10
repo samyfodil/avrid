@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/samyfodil/avrid/js"
@@ -271,8 +272,16 @@ func (b *Tab) start(to navigation, from string) {
 		l.mu.Unlock()
 	}
 	began := time.Now()
+	// forced is set while a page a traversal of the session history loads
+	// has not fired load, during which what it and its frames ask for
+	// comes from the cache whether fresh or not, as in Chrome.
+	var forced atomic.Bool
+	forced.Store(to.how == js.Traverse)
 	sub := func(s string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
 		r := &Request{URL: s, Kind: kind, Referrer: u, Timing: new(page.Timing)}
+		if forced.Load() {
+			r.Cache = "force-cache"
+		}
 		if a.url != "" {
 			r.Referrer, r.Isolation = a.url, a.iso
 		}
@@ -318,6 +327,7 @@ func (b *Tab) start(to navigation, from string) {
 	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
 		InitScripts: slices.Clip(b.opt.InitScripts),
 		Fetch:       func(req *js.Request) (*js.Response, error) { return b.scriptFetch(req, u) },
+		Loaded:      func() { forced.Store(false) },
 		Wake: func() {
 			select {
 			case b.wake <- struct{}{}:
@@ -421,6 +431,14 @@ func (b *Tab) start(to navigation, from string) {
 // from, and sets its navigation timing and its refresh in opt.
 func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *loading, opt *js.Options) ([]byte, string) {
 	req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, User: to.user}
+	// A traversal loads the document from the cache whether fresh or not,
+	// a reload has it validated, as in Chrome.
+	switch to.how {
+	case js.Traverse:
+		req.Cache = "force-cache"
+	case js.Reload:
+		req.Cache = "no-cache"
+	}
 	if post := to.post; post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
 	}
@@ -576,7 +594,7 @@ func scriptRequest(req *js.Request, from string) *Request {
 		from = req.Referrer
 	}
 	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, Header: h, Method: req.Method, Body: req.Body,
-		Credentials: req.Credentials, Isolation: req.Isolation, script: true, initiator: req.Initiator}
+		Credentials: req.Credentials, Isolation: req.Isolation, Cache: req.Cache, script: true, initiator: req.Initiator}
 }
 
 // forbiddenHeader reports whether the Fetch standard keeps scripts from

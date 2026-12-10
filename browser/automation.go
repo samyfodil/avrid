@@ -69,7 +69,7 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	}
 	c := &Context{b: b, opt: opt, pages: map[*Page]bool{}}
 	if !b.opt.Process {
-		c.jar, c.origins = cookies.New(), js.NewOrigins()
+		c.jar, c.origins, c.cache = cookies.New(), js.NewOrigins(), newHTTPCache()
 		if err := c.restore(opt.StorageState); err != nil {
 			return nil, err
 		}
@@ -142,12 +142,13 @@ type ContextOptions struct {
 	Proxy           *Proxy
 }
 
-// A Context holds pages that share cookies and storage.
+// A Context holds pages that share cookies, storage and an HTTP cache.
 type Context struct {
 	b       *Browser
 	opt     ContextOptions
 	jar     *cookies.Jar
 	origins *js.Origins
+	cache   *httpCache
 	// child is the process the context runs in, if it runs in one.
 	child *child
 
@@ -209,7 +210,8 @@ func (c *Context) tabOptions(p *Page) Options {
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
-		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, observe: p.observe, watched: p.watched, chooser: p.fileChooser, clock: c.startClock}
+		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, observe: p.observe, watched: p.watched, chooser: p.fileChooser, clock: c.startClock,
+		httpCache: c.cache}
 }
 
 // AddInitScript adds src to the scripts run first in each document each

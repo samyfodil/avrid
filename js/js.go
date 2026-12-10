@@ -149,6 +149,9 @@ type Options struct {
 	// fetch's, with the body read as it comes, until ctx is done; without
 	// it the body comes whole, through Fetch.
 	Stream func(ctx context.Context, req *Request) (*Stream, error)
+	// Loaded, if set, is called once the load event has fired at the
+	// window, on the page's goroutine.
+	Loaded func()
 	// Wake, if set, is called, from any goroutine, as something comes for
 	// the page's scripts from elsewhere, such as a message on a
 	// WebSocket, for its tasks to be run.
@@ -1040,6 +1043,9 @@ func (r *Runtime) loadWhenReady() {
 	r.fired = true
 	if r.onLoaded != nil {
 		r.onLoaded()
+	}
+	if r.opt.Loaded != nil {
+		r.opt.Loaded()
 	}
 }
 
