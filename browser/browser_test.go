@@ -630,12 +630,16 @@ func TestGPUFallback(t *testing.T) {
 	}
 
 	b := newB(&handleWindow{fakeWindow: fakeWindow{w: 64, h: 48}, err: window.ErrUnsupported}, GPUAuto)
+	b.show()
 	if b.gpu != nil || b.opt.GPU != GPUOff || len(warns) != 0 {
 		t.Fatalf("a window without a handle: gpu %v, mode %v, warnings %q", b.gpu, b.opt.GPU, warns)
 	}
 
 	win := &handleWindow{fakeWindow: fakeWindow{w: 64, h: 48}, err: errors.New("no surface")}
 	b = newB(win, GPUAuto)
+	if win.n != 0 {
+		t.Fatalf("%d tries before the first frame, whose outcome a console set after the tab is made misses", win.n)
+	}
 	b.show()
 	b.show()
 	if win.n != 1 || b.gpuWait != gpuRetry || len(warns) != 1 {
