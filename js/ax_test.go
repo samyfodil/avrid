@@ -14,9 +14,9 @@ import (
 // TestAX checks the role, name and states of each element with an id in
 // testdata/ax's pages against Chrome 143's accessibility tree, as CDP's
 // Accessibility.getFullAXTree gives it: "-" for an element the tree
-// leaves out or ignores. Chrome names two roles its own way: img is its
-// image, and a details element's summary, a button here, its
-// DisclosureTriangle.
+// leaves out or ignores. Chrome names three roles its own way: img is its
+// image, MathML's math its MathMLMath, and a details element's summary,
+// a button here, its DisclosureTriangle.
 func TestAX(t *testing.T) {
 	files, _ := filepath.Glob("../page/testdata/ax/*.html")
 	if len(files) == 0 {

@@ -255,6 +255,11 @@ func (a *ax) role(e Node) string {
 // implicitRole is the role HTML-AAM maps element e to, as Chrome does.
 func (a *ax) implicitRole(e Node) string {
 	if !e.isHTML() {
+		// Chrome's AXNodeObject gives MathML's math element kMathMLMath,
+		// ARIA's math.
+		if e.p.doc.NS(e.ref()) == dom.NSMathML && e.LocalName() == "math" {
+			return "math"
+		}
 		return "generic"
 	}
 	switch e.LocalName() {
@@ -324,8 +329,6 @@ func (a *ax) implicitRole(e Node) string {
 		return "listitem"
 	case "main":
 		return "main"
-	case "math":
-		return "math"
 	case "menu", "ol", "ul":
 		return "list"
 	case "meter":
@@ -371,6 +374,9 @@ func (a *ax) implicitRole(e Node) string {
 	case "tbody", "thead", "tfoot":
 		return "rowgroup"
 	case "td":
+		if grid(e) {
+			return "gridcell"
+		}
 		return "cell"
 	case "textarea":
 		return "textbox"
@@ -458,6 +464,37 @@ func (a *ax) inputRole(e Node) string {
 	return "textbox"
 }
 
+// grid reports whether table cell e is in a table whose role is grid or
+// treegrid, whose cells are a grid's, as Chrome has them.
+func grid(e Node) bool {
+	for t := e.Parent(); !t.IsZero() && t.Type() == ElementNode; t = t.Parent() {
+		if t.LocalName() == "table" {
+			r, _ := t.Attr("role")
+			for _, f := range strings.Fields(strings.ToLower(r)) {
+				if ariaRoles[f] {
+					return f == "grid" || f == "treegrid"
+				}
+			}
+			return false
+		}
+	}
+	return false
+}
+
+// inGrid reports whether row e is a grid's or a treegrid's, rather than
+// a table's, whose rows Chrome names from what they hold.
+func (a *ax) inGrid(e Node) bool {
+	for t := e.Parent(); !t.IsZero() && t.Type() == ElementNode; t = t.Parent() {
+		switch a.role(t) {
+		case "grid", "treegrid":
+			return true
+		case "table":
+			return false
+		}
+	}
+	return false
+}
+
 // headerRole is th element e's role: a column's header, or a row's, as
 // its scope says or, without one, as Chrome guesses: a row's if the row
 // has cells that are not headers.
@@ -540,7 +577,7 @@ func (a *ax) name(e Node, mode nameMode, seen map[Node]bool) string {
 		return collapse(s, false)
 	}
 	// 2F: what it holds.
-	if mode != nameRoot || fromContent[role] {
+	if mode != nameRoot || fromContent[role] || role == "row" && a.inGrid(e) {
 		if s := a.content(e, mode, seen); strings.TrimSpace(s) != "" {
 			return collapse(s, false)
 		}
