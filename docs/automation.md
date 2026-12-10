@@ -240,10 +240,10 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
 - Edits are undone as Chrome undoes them. Text fields and hosts share the document's history
   of steps, up to 1000: each edit is one, but typing goes on in the step it started until the
   selection is set, by the user or a script, even where it was, focus moves, or another step
-  comes, text and line breaks joining
-  any typing and Backspace or Delete only a run of the same. Control+Z undoes the last step,
-  and Control+Shift+Z or Control+Y redoes the last undone, wherever focus is, firing a
-  cancelable `beforeinput`, then `input`, of input type `historyUndo` or `historyRedo` at the
+  comes, text and line breaks joining any typing and Backspace or Delete only a run of the
+  same. Control+Z undoes the last step, and Control+Shift+Z or Control+Y redoes the last
+  undone, wherever focus is, firing a cancelable `beforeinput`, then `input`, of input type
+  `historyUndo` or `historyRedo` at the
   field or host the step was in; `execCommand('undo')` and `redo` do the same, firing `input`
   alone. Undoing puts back the nodes, text and attributes the step changed, the same nodes in
   place, and the selection before it, focusing its field or host; redoing makes them again with
@@ -286,8 +286,14 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   Dragging the selection of the focused content or text field moves it, unless Control is
   held; any other drag copies. What goes in, then selected, is the drag's markup, else a link
   to its URL, else its text; a text field or a `plaintext-only` host takes only text. Text
-  copied into rich content gets the spaces around it that Chrome's smart replace adds. Undo
-  takes back a move in one step.
+  copied into rich content gets the spaces around it that Chrome's smart replace adds. A drop
+  is one step of the history, its move and what went in, between fields and hosts alike.
+  Undoing it fires `beforeinput` where the selection was before it, if that was a field or a
+  host, and none if it was other content, then `input` there and where it went in, and puts
+  that selection back; redoing selects what went in.
+- A text field that has focus while the document's selection is elsewhere, as a script or
+  undoing a drop from other content leaves it, reads its selection as 0 to 0 and takes nothing
+  typed, as in Chrome, until its selection is set or it is focused again.
 - A dragged image carries the address of the link it is in or its own, its markup and its
   file. The file reaches the page's `dragstart`, `drag` and `dragend` but not what it is
   dropped on, as in Chrome driven by Playwright, whose drags carry no file data. A script
@@ -340,9 +346,6 @@ Differences from Chrome:
 
 - A double click selects a word as `Intl.Segmenter` breaks words, so in Chinese or Japanese it
   selects one character, where Chrome's dictionary finds the word.
-- Undoing a drop into a text field fires `beforeinput` at the field and puts its selection back.
-  Chrome fires none, puts back the document's selection from before the drop and leaves the
-  field's selection at its start.
 - The caret passes the edge of an inline block as it does an inline element's, where Chrome
   takes it for a step of its own, as a block's, and stops in an empty one.
 - Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard

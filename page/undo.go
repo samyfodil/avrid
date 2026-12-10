@@ -19,14 +19,27 @@ import (
 const maxUndo = 1000
 
 // undoStep is a step: of text field n, its state before and after it, or
-// of editing host n, the step its scripts keep as id. typing is the kind
-// of typing that goes on in it while it is open: "insert", "delete" or
-// "forwardDelete".
+// of editing host n, the step its scripts keep as id, or a drag and
+// drop's onto n, which drop has, its scripts keeping its selection as
+// id. typing is the kind of typing that goes on in it while it is open:
+// "insert", "delete" or "forwardDelete".
 type undoStep struct {
 	n             Node
 	id            int
 	before, after fieldState
 	typing        string
+	drop          *dropStep
+}
+
+// dropStep is what a drag and drop changes, as Chrome makes it one step:
+// the steps of its edits, in order, the field or host the selection was
+// in before it, where undoing and redoing it fire beforeinput, if it was
+// in one, and the one it went in, with their states, of those that are
+// fields.
+type dropStep struct {
+	parts         []undoStep
+	start, end    Node
+	before, after fieldState
 }
 
 // fieldState is a text field's value and selection.
@@ -83,6 +96,10 @@ func (p *Page) PushUndo(n Node, id int) {
 }
 
 func (p *Page) pushUndo(s undoStep) {
+	if p.dropping != nil {
+		p.dropping.parts = append(p.dropping.parts, s)
+		return
+	}
 	p.forget(p.redos)
 	p.redos = nil
 	if len(p.undos) == maxUndo {
@@ -98,6 +115,9 @@ func (p *Page) forget(steps []undoStep) {
 	for _, s := range steps {
 		if s.id != 0 && p.onEdit != nil {
 			p.onEdit(s.n, "historyForget", strconv.Itoa(s.id))
+		}
+		if s.drop != nil {
+			p.forget(s.drop.parts)
 		}
 	}
 }
@@ -137,7 +157,11 @@ func (p *Page) history(redo, key bool) bool {
 		return false
 	}
 	s := (*from)[n-1]
-	if key && !s.n.Dispatch(&Event{Type: "beforeinput", Bubbles: true, Cancelable: true, Trusted: true, InputType: typ}) {
+	at := s.n
+	if s.drop != nil {
+		at = s.drop.start
+	}
+	if key && !at.IsZero() && !at.Dispatch(&Event{Type: "beforeinput", Bubbles: true, Cancelable: true, Trusted: true, InputType: typ}) {
 		return true
 	}
 	if n = len(*from); n == 0 || (*from)[n-1] != s {
@@ -146,6 +170,10 @@ func (p *Page) history(redo, key bool) bool {
 	*from = (*from)[:n-1]
 	s.typing = ""
 	*to = append(*to, s)
+	if s.drop != nil {
+		p.replayDrop(s, redo, typ)
+		return true
+	}
 	if s.id != 0 {
 		if p.onEdit != nil {
 			p.onEdit(s.n, typ, strconv.Itoa(s.id))
@@ -161,22 +189,129 @@ func (p *Page) history(redo, key bool) bool {
 // with redo after it, and focuses it, if its value is still what the
 // step left: one a script set since keeps its value.
 func (p *Page) restoreField(s undoStep, redo bool) {
+	if !p.restoreValue(s, redo) {
+		return
+	}
+	to := s.before
+	if redo {
+		to = s.after
+	}
+	p.selectIn(s.n, to)
+}
+
+// restoreValue puts the value of text field step s's field as it was
+// before it, or with redo after it, if it is still what the step left,
+// reporting whether it was.
+func (p *Page) restoreValue(s undoStep, redo bool) bool {
 	from, to := s.after, s.before
 	if redo {
 		from, to = s.before, s.after
 	}
 	t := s.n
 	if !t.IsConnected() || t.Value() != from.v {
-		return
+		return false
 	}
 	p.noteEdit(t)
 	if p.doc.EditValue(t.ref(), []byte(to.v)) {
 		p.attrChanged(t.ref(), "value")
 	}
+	return true
+}
+
+// selectIn selects in text field t as state st has it and focuses it,
+// the document's selection its own.
+func (p *Page) selectIn(t Node, st fieldState) {
 	sel := p.selOf(t)
-	sel.start, sel.end, sel.back, sel.goal, sel.reveal = to.start, to.end, to.back, math.NaN(), true
+	sel.start, sel.end, sel.back, sel.goal, sel.reveal = st.start, st.end, st.back, math.NaN(), true
 	p.selMoved(sel)
+	p.holdSelection(t)
+}
+
+// holdSelection focuses text field t, the document's selection its own,
+// as setting the selection in it does.
+func (p *Page) holdSelection(t Node) {
 	t.Focus()
+	if p.onEdit != nil && p.Focused() == t {
+		p.onEdit(t, "fieldSelected", "")
+	}
+}
+
+// beginDrop begins the step a drag and drop onto t makes of its edits,
+// from the selection where it is, returning what ends it, which adds
+// the step to the history if the drop made an edit.
+func (p *Page) beginDrop(t Node) func() {
+	g := &dropStep{}
+	s := undoStep{n: t, drop: g}
+	p.dropping = g
+	p.onEdit(t, "dropBegins", "")
+	s.id = p.dropID
+	return func() {
+		p.dropping = nil
+		if len(g.parts) == 0 {
+			p.forget([]undoStep{s})
+			return
+		}
+		p.onEdit(t, "dropEnds", strconv.Itoa(s.id))
+		g.end = t
+		if t.IsTextField() {
+			g.after = p.fieldState(t)
+		} else {
+			g.end = t.EditingHost()
+		}
+		p.pushUndo(s)
+	}
+}
+
+// DropBegins is told by the page's scripts, as a drag and drop begins,
+// the id they keep the selection as and the field or host it is in, if
+// it is in one.
+func (p *Page) DropBegins(id int, start Node) {
+	if g := p.dropping; g != nil {
+		p.dropID, g.start = id, start
+		if start.IsTextField() {
+			g.before = p.fieldState(start)
+		}
+	}
+}
+
+// replayDrop undoes drag and drop step s, or with redo redoes it, as
+// Chrome does: the steps it is made of, the selection put back where it
+// was before it, or after, and input of type typ at the field or host
+// it was in, then at the one it went in.
+func (p *Page) replayDrop(s undoStep, redo bool, typ string) {
+	g, op, sel := s.drop, "historyReplayUndo", "historySelectUndo"
+	if redo {
+		op, sel = "historyReplayRedo", "historySelectRedo"
+	}
+	for i := range g.parts {
+		part := g.parts[len(g.parts)-1-i]
+		if redo {
+			part = g.parts[i]
+		}
+		if part.id != 0 {
+			p.onEdit(part.n, op, strconv.Itoa(part.id))
+		} else {
+			p.restoreValue(part, redo)
+		}
+	}
+	at, st := g.start, g.before
+	if redo {
+		at, st = g.end, g.after
+	}
+	switch {
+	case !at.IsTextField() || !at.IsConnected():
+		p.onEdit(s.n, sel, strconv.Itoa(s.id))
+	case at.Value() == st.v:
+		p.selectIn(at, st)
+	default:
+		p.holdSelection(at)
+	}
+	if !g.start.IsZero() {
+		g.start.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ})
+	}
+	if !g.end.IsZero() && g.end != g.start {
+		g.end.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ})
+	}
 }
 
 // historyKey reports whether key with modifiers m undoes or redoes, as

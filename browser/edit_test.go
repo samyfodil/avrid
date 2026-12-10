@@ -401,22 +401,12 @@ func TestEditStyleChrome(t *testing.T) {
 	chromeCases(t, "testdata/editstyle/editstyle", nil, ContextOptions{}, "")
 }
 
-// dropDiffers are the cases of testdata/drop/drop.json whose result
-// differs from Chrome's, by why.
-var dropDiffers = map[string]string{
-	// Undoing a drop into a text field, Chrome fires no beforeinput, puts
-	// back the document's selection from before the drop, and leaves the
-	// field's at its start; avrid undoes it as a step of the field's.
-	"undo field drop": "field undo",
-}
-
 // TestDropChrome drags as each case of testdata/drop/drop.json does, the
 // selection, a text field's selection and a link, onto editable content
-// and text fields, and compares the events, the content, the fields, the
-// selection and focus after with Chrome's, but for the cases dropDiffers
-// names.
+// and text fields, then undoes and redoes some, and compares the events,
+// the content, the fields, the selection and focus after with Chrome's.
 func TestDropChrome(t *testing.T) {
-	chromeCases(t, "testdata/drop/drop", dropDiffers, ContextOptions{}, "")
+	chromeCases(t, "testdata/drop/drop", nil, ContextOptions{}, "")
 }
 
 // TestCopyTextChrome checks a selection's toString and the text copying

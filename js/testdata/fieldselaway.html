@@ -1,0 +1,17 @@
+<!doctype html><p id=a>alpha beta</p><input id=i value="field text"><div id=e contenteditable>edit</div>
+<!-- A focused text field reads its selection as none at its start while the document's selection is elsewhere, and its own again once it is set or focused. -->
+<script>
+const i = document.getElementById('i'), a = document.getElementById('a'), e = document.getElementById('e');
+const r = [];
+const st = () => (document.activeElement.id || document.activeElement.nodeName) + ' ' + i.selectionStart + '-' + i.selectionEnd + ' ' + getSelection().anchorNode?.nodeName + ':' + getSelection().anchorOffset;
+i.focus(); i.setSelectionRange(3, 5); r.push(st());
+getSelection().setBaseAndExtent(a.firstChild, 1, a.firstChild, 3); r.push(st());
+i.setSelectionRange(2, 4); r.push(st());
+getSelection().setBaseAndExtent(a.firstChild, 1, a.firstChild, 3); r.push(st());
+i.blur(); r.push(st());
+i.focus(); r.push(st());
+getSelection().collapse(e.firstChild, 2); r.push(st());
+getSelection().removeAllRanges(); r.push(st());
+i.focus(); r.push(st());
+window.result = r.join("\n");
+</script>

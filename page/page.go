@@ -317,6 +317,11 @@ type Page struct {
 	// undos and redos are the history of edits: the steps to undo, the
 	// last last, and those undone that can be redone.
 	undos, redos []undoStep
+	// dropping is the step a drag and drop makes, while it does, of
+	// the steps of its edits, and dropID the id the scripts keep its
+	// selection as.
+	dropping *dropStep
+	dropID   int
 	// frameDocs are the documents of frames' windows, NewFrameDocument
 	// made, the event targets of their windows and their iframes.
 	frameDocs map[dom.Ref]frameDoc

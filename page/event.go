@@ -1874,6 +1874,9 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	if text != "" && !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
 		return
 	}
+	if t.IsTextField() && t.selectionAway() {
+		return
+	}
 	typ := "insertText"
 	switch {
 	case text == "\n":

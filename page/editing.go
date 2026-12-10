@@ -184,6 +184,7 @@ func (p *Page) dropEdit(d *dragging, t Node, x, y float64, move bool) {
 	if p.onEdit == nil {
 		return
 	}
+	defer p.beginDrop(t)()
 	if !t.IsTextField() {
 		p.onEdit(t, "drop", pointData(x, y)+" "+strconv.Itoa(boolInt(move))+" "+strconv.Itoa(boolInt(d.src.IsTextField())))
 		return

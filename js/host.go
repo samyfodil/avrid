@@ -1259,6 +1259,14 @@ func (r *Runtime) host() wjs.Value {
 		p.DeleteDragged()
 		return undef, nil
 	})
+	set("dropBegins", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.DropBegins(int(num(c, 0)), node(c, 1))
+		return undef, nil
+	})
+	set("selectionAway", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SelectionAway(c.Argument(1).ToBoolean())
+		return undef, nil
+	})
 	set("selectionChanged", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).SelectionChanged()
 		return undef, nil

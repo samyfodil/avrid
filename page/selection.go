@@ -28,6 +28,9 @@ type fieldSel struct {
 	goal       float64
 	was        [2]int
 	wasBack    bool
+	// away is set while the document's selection is not the field's,
+	// once it was.
+	away bool
 }
 
 // IsTextField reports whether n is a text area or a text input.
@@ -105,12 +108,17 @@ func (s *fieldSel) clamped(v string) (start, end int) {
 }
 
 // Selection is the selection of text field n, in bytes of its value:
-// [start, end), with the caret at start if backward.
+// [start, end), with the caret at start if backward, or none at its
+// start while it has focus and the document's selection is elsewhere,
+// as Chrome's reads.
 func (n Node) Selection() (start, end int, backward bool) {
 	if !n.IsTextField() {
 		return 0, 0, false
 	}
 	s := n.p.selOf(n)
+	if n.selectionAway() {
+		return 0, 0, false
+	}
 	start, end = s.clamped(n.Value())
 	return start, end, s.back
 }
@@ -157,6 +165,20 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// SelectionAway notes that the document's selection, which the page's
+// scripts keep, left text field n, or with away false that it is n's.
+func (n Node) SelectionAway(away bool) {
+	if n.IsTextField() {
+		n.p.selOf(n).away = away
+	}
+}
+
+// selectionAway reports whether text field n has focus and the
+// document's selection is elsewhere, which nothing typed goes in.
+func (n Node) selectionAway() bool {
+	return n.p.Focused() == n && n.p.selOf(n).away
 }
 
 // selMoved notes that text field selection s was set but by an edit,

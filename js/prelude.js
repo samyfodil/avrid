@@ -6118,9 +6118,13 @@ const selection = {
 	},
 	get field() { return this.fld; },
 	set(r, forward, field) {
-		const old = this.r;
+		const old = this.r, was = this.fld;
 		if (r) keepLive(r);
 		this.r = r, this.f = forward, this.fld = field;
+		if (was !== field) {
+			if (was) h.selectionAway(ref(was), true);
+			if (field) h.selectionAway(ref(field), false);
+		}
 		if (old && old !== r && ownRanges.has(old) && !shownRanges.has(old)) dropLive(old);
 		if (!recording) openTyping = null;
 		syncSelection();
@@ -7439,6 +7443,17 @@ function quiet(fn) {
 
 const staticOf = r => new StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset });
 
+// dropBegins keeps the selection as a drag and drop begins, as the step
+// of the page's history it makes, telling the page the field or host
+// the selection is in, if it is in one.
+function dropBegins() {
+	const r = selection.range, root = selection.field ?? (r && editingHost(r.startContainer));
+	const st = { id: ++undoIds, host: root, ops: [], before: saveSelection(), after: null };
+	undoSteps.set(st.id, st);
+	h.dropBegins(st.id, root ? ref(root) : 0);
+	return false;
+}
+
 // dragDelete takes the selection, in host, from where it is, as dropping
 // it elsewhere moves it: beforeinput deleteByDrag at the element it
 // starts in, which can cancel it, then input at host; a step of its own
@@ -7750,6 +7765,12 @@ function candidateAfter(n, o) {
 function editOp(id, op, data) {
 	const n = wrap(id);
 	if (op.startsWith('history')) return history(op, +data);
+	if (op === 'dropBegins') return dropBegins();
+	if (op === 'dropEnds') {
+		const st = undoSteps.get(+data);
+		if (st) st.after = saveSelection();
+		return false;
+	}
 	if (op === 'copy' || op === 'cut' || op === 'paste' || op === 'pastePlain') return clipboardOp(op, false);
 	if (op === 'fieldSelected') {
 		fieldSelected(n);
@@ -8007,8 +8028,21 @@ function history(op, id) {
 		undoSteps.delete(id);
 		return false;
 	}
-	const redo = op === 'historyRedo';
+	const redo = op.endsWith('Redo');
 	openTyping = typing = null;
+	// A drag and drop's step has the page replay the steps it is made of,
+	// then put back the selection of its own.
+	if (op.startsWith('historyReplay')) {
+		replay(st, redo);
+		return true;
+	}
+	if (op.startsWith('historySelect')) {
+		const s = redo ? st.after : st.before;
+		if (!s) selection.range = null;
+		else if (s[0].isConnected && s[2].isConnected) restoreSelection(s);
+		selectionMoved();
+		return true;
+	}
 	replay(st, redo);
 	const s = redo ? st.after : st.before;
 	if (s && s[0].isConnected && s[2].isConnected) restoreSelection(s);

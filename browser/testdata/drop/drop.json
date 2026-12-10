@@ -45,5 +45,15 @@
 ["click image keeps selection", ["js", "sel('a', 6, 10)"], ["click", "g", "10", "10"], ["js", "flush()"]],
 ["click broken image", ["click", "bk", "10", "10"], ["js", "flush()"]],
 ["click editable image", ["click", "qi", "15", "10"], ["js", "flush()"]],
-["click editable image keeps selection", ["js", "sel('q', 1, 2)"], ["click", "qi", "15", "10"], ["js", "flush()"]]
+["click editable image keeps selection", ["js", "sel('q', 1, 2)"], ["click", "qi", "15", "10"], ["js", "flush()"]],
+["undo copy into host", ["js", "sel('a', 6, 10)"], ["down", "a", "60", "10"], ["move", "e", "300", "10"], ["up"], ["press", "Control+z"], ["js", "flush()"]],
+["undo field to textarea", ["js", "field('i', 6, 10)"], ["down", "i", "60", "10"], ["move", "t", "120", "10"], ["up"], ["press", "Control+z"], ["js", "flush()"]],
+["undo field to itself", ["js", "field('i', 0, 5)"], ["down", "i", "20", "10"], ["move", "i", "150", "10"], ["up"], ["press", "Control+z"], ["js", "flush()"]],
+["undo field to host", ["js", "field('i', 0, 5)"], ["down", "i", "20", "10"], ["move", "e", "300", "10"], ["up"], ["press", "Control+z"], ["js", "flush()"]],
+["undo host to field", ["js", "sel('e', 5, 8)"], ["down", "e", "45", "10"], ["move", "i", "150", "10"], ["up"], ["press", "Control+z"], ["js", "flush()"]],
+["redo field drop", ["js", "sel('a', 6, 10)"], ["down", "a", "60", "10"], ["move", "i", "150", "10"], ["up"], ["press", "Control+z"], ["js", "flush()"], ["press", "Control+Shift+z"], ["js", "flush()"]],
+["redo field to textarea", ["js", "field('i', 6, 10)"], ["down", "i", "60", "10"], ["move", "t", "120", "10"], ["up"], ["press", "Control+z"], ["js", "flush()"], ["press", "Control+Shift+z"], ["js", "flush()"]],
+["undo field drop then type", ["js", "sel('a', 6, 10)"], ["down", "a", "60", "10"], ["move", "i", "150", "10"], ["up"], ["press", "Control+z"], ["type", "x"], ["js", "flush()"]],
+["undo field drop then blur", ["js", "sel('a', 6, 10)"], ["down", "a", "60", "10"], ["move", "i", "150", "10"], ["up"], ["press", "Control+z"], ["js", "i.blur()"], ["js", "flush()"]],
+["exec undo field drop", ["js", "sel('a', 6, 10)"], ["down", "a", "60", "10"], ["move", "i", "150", "10"], ["up"], ["js", "document.execCommand('undo')"], ["js", "flush()"]]
 ]

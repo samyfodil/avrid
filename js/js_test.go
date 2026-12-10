@@ -3095,6 +3095,12 @@ func TestCSSOM(t *testing.T) {
 	}
 }
 
+// TestFieldSelectionAway: a focused text field reads its selection as
+// none at its start while the document's selection is elsewhere, and its
+// own once the selection is set in it or it is focused again, as Chrome's
+// does.
+func TestFieldSelectionAway(t *testing.T) { chromePage(t, "fieldselaway") }
+
 // TestPerformanceTimingNames: measure takes the names of the legacy
 // timing's attributes as marks, as Chrome does, an error for those not
 // reached, and mark refuses them; mui.com measures from navigationStart.
