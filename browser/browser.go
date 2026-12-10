@@ -126,6 +126,9 @@ type Options struct {
 	// input in, on the page's goroutine, and reports whether it takes it
 	// in place of PickFiles.
 	chooser func(rt *js.Runtime, in page.Node, multiple bool) bool
+	// clock, if set, is the clock a new document starts with, if any, and
+	// whether it is paused.
+	clock func() (*js.FakeTime, bool)
 }
 
 // FileAccess is which pages may load file: URLs, documents and

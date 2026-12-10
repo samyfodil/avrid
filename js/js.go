@@ -182,6 +182,10 @@ type Options struct {
 	// do; without it they read that clock alone, which stands still while
 	// a task runs.
 	Clock bool
+	// Time, if set, is the time Date reads in place of the system's, as
+	// SetTime sets it; Paused starts the clock paused, as Pause does.
+	Time   *FakeTime
+	Paused bool
 
 	// parent is the runtime of the page a frame's window is in, which the
 	// window has from the start, as its parser's scripts may ask.
@@ -228,6 +232,10 @@ type Runtime struct {
 	sweep, loosen             wjs.Value
 	// handlerSel selects the elements with event handler attributes.
 	handlerSel string
+	// clock is how a program controls the page's time, and clockDates the
+	// functions of the page's windows that have Date read it.
+	clock      clockState
+	clockDates []wjs.Value
 	// tick is web.js's, which Frame calls after it renders, and resized
 	// its resize steps, which Frame runs first; told is the viewport's
 	// size as they last saw it, a frame wanted once it is not.
@@ -629,6 +637,7 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 		r.now = max(time.Since(t.Start), 0)
 	}
 	r.stampClock()
+	r.startClock()
 	vm.OnGC(func(start bool) {
 		if !start {
 			r.collections++
@@ -1555,7 +1564,12 @@ func (r *Runtime) Now() time.Duration { return r.now }
 func (r *Runtime) Advance(d time.Duration) {
 	defer r.guard()
 	end := r.now + max(d, 0)
-	if r.opt.Clock {
+	if r.clock.frozen && !r.clock.driving {
+		// A paused clock stands still, but for the page's own tasks.
+		end = r.now
+		r.tasksPass(d)
+	}
+	if r.opt.Clock && !r.clock.frozen {
 		// The time scripts read is end's now, as d has gone by, or as the
 		// clock says has since it was last stamped if more has.
 		if !r.stamp.IsZero() {
@@ -1579,6 +1593,7 @@ func (r *Runtime) Advance(d time.Duration) {
 	r.startScript()
 	r.receive()
 	r.takeMail()
+	var held []timer
 	for {
 		if len(r.grants) > 0 {
 			r.runGrants()
@@ -1589,6 +1604,10 @@ func (r *Runtime) Advance(d time.Duration) {
 			break
 		}
 		r.timers.pop()
+		if t.user && r.clock.held {
+			held = append(held, t)
+			continue
+		}
 		r.now = max(r.now, t.due)
 		if t.run != nil {
 			delete(r.timers.live, t.id)
@@ -1614,6 +1633,9 @@ func (r *Runtime) Advance(d time.Duration) {
 		r.task(func() { r.call(r.fire, r.val(t.id)) })
 		r.level = outer
 		r.firing--
+	}
+	for _, t := range held {
+		r.timers.add(t)
 	}
 	r.now = end
 	r.rejected()
@@ -1684,13 +1706,17 @@ func (r *Runtime) rejected() {
 // runtime was made and before the browser first moves it.
 func (r *Runtime) Pass(d time.Duration) {
 	end := r.now + max(d, 0)
-	if r.opt.Clock && !r.stamp.IsZero() {
+	if r.clock.frozen && !r.clock.driving {
+		end = r.now
+		r.tasksPass(d)
+	}
+	if r.opt.Clock && !r.stamp.IsZero() && !r.clock.frozen {
 		end = max(end, r.base+time.Since(r.stamp))
 	}
 	q := &r.timers
 	var late []int
 	for i := range q.h {
-		if q.h[i].due <= end {
+		if q.h[i].due <= end && (!q.h[i].user || !r.clock.held) {
 			late = append(late, i)
 		}
 	}
@@ -1746,6 +1772,9 @@ func (r *Runtime) NextTimer() (time.Duration, bool) {
 // ownTimer is NextTimer for the runtime's own timers.
 func (r *Runtime) ownTimer() (time.Duration, bool) {
 	t, ok := r.timers.peek()
+	if ok && r.clock.held {
+		t, ok = r.timers.firstTask()
+	}
 	if (len(r.fetching) > 0 || r.inflight > 0) && (!ok || t.due-r.now > fetchPoll) {
 		return fetchPoll, true
 	}
@@ -1772,7 +1801,7 @@ func (r *Runtime) needsFrame() bool {
 	if r.hidden {
 		return false
 	}
-	if r.wantRAF || r.wantAnim || r.page.Dirty() || r.page.Animating() || r.page.ScrollPending() || r.page.FrameEventsQueued() {
+	if r.wantRAF && !r.clock.held || r.wantAnim || r.page.Dirty() || r.page.Animating() || r.page.ScrollPending() || r.page.FrameEventsQueued() {
 		return true
 	}
 	if w, h := r.page.Viewport(); w != r.told[0] || h != r.told[1] {
@@ -1908,7 +1937,7 @@ func (r *Runtime) render() error {
 		r.wantAnim = false
 		r.call(r.animations, r.val(float64(r.now)/float64(time.Millisecond)))
 	}
-	if r.wantRAF {
+	if r.wantRAF && !r.clock.held {
 		r.wantRAF = false
 		r.call(r.frame, r.val(float64(r.now)/float64(time.Millisecond)))
 	}
@@ -1943,7 +1972,7 @@ func (r *Runtime) ms() float64 {
 	if !r.opt.Clock {
 		return t
 	}
-	if !r.stamp.IsZero() {
+	if !r.stamp.IsZero() && !r.clock.frozen {
 		t = max(t, float64(r.base+time.Since(r.stamp))/float64(time.Millisecond))
 	}
 	r.read = max(r.read, t)
@@ -1969,6 +1998,9 @@ type timer struct {
 	level int
 	// run is the task of the page a timer with no script's callback runs.
 	run func()
+	// user is set for a timer a script set with setTimeout, setInterval
+	// or requestIdleCallback, which a paused clock holds.
+	user bool
 }
 
 // timerQueue is a min-heap of timers by when they are due, then by when
@@ -1988,6 +2020,11 @@ func (q *timerQueue) less(i, j int) bool {
 func (q *timerQueue) push(t timer) {
 	q.seq++
 	t.seq = q.seq
+	q.add(t)
+}
+
+// add puts t in the heap as it is.
+func (q *timerQueue) add(t timer) {
 	q.h = append(q.h, t)
 	for i := len(q.h) - 1; i > 0; {
 		p := (i - 1) / 2
@@ -2000,6 +2037,18 @@ func (q *timerQueue) push(t timer) {
 }
 
 // peek is the next live timer, dropping the cleared ones before it.
+// firstTask is the first live timer due that is not a script's.
+func (q *timerQueue) firstTask() (timer, bool) {
+	var first timer
+	found := false
+	for _, t := range q.h {
+		if q.live[t.id] && !t.user && (!found || t.due < first.due || t.due == first.due && t.seq < first.seq) {
+			first, found = t, true
+		}
+	}
+	return first, found
+}
+
 func (q *timerQueue) peek() (timer, bool) {
 	for len(q.h) > 0 {
 		if q.live[q.h[0].id] {

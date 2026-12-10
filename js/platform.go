@@ -120,6 +120,11 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.tick, err = out.Get("tick"); err != nil {
 		return err
 	}
+	clockDate, err := out.Get("clockDate")
+	if err != nil {
+		return err
+	}
+	r.clockDates = append(r.clockDates, clockDate.Keep())
 	if r.resized, err = out.Get("resized"); err != nil {
 		return err
 	}
@@ -224,6 +229,7 @@ func (r *Runtime) webHost() wjs.Value {
 			panic(err)
 		}
 	}
+	r.clockHost(set)
 	set("agent", func(c wjs.FunctionCall) (wjs.Value, error) {
 		ua, langs := r.opt.UserAgent, r.opt.Languages
 		if ua == "" {

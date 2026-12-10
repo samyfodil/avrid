@@ -1234,7 +1234,7 @@ func (r *Runtime) host() wjs.Value {
 			q.live = map[int]bool{}
 		}
 		q.live[q.next] = true
-		t := timer{id: q.next, due: r.now + d, level: level + 1}
+		t := timer{id: q.next, due: r.now + d, level: level + 1, user: c.Argument(2).ToBoolean()}
 		if repeat {
 			t.every = d
 		}

@@ -119,6 +119,8 @@ const (
 	// ContextServiceWatchFileChooserProcedure is the fully-qualified name of the ContextService's
 	// WatchFileChooser RPC.
 	ContextServiceWatchFileChooserProcedure = "/avrid.browser.v1.ContextService/WatchFileChooser"
+	// ContextServiceClockProcedure is the fully-qualified name of the ContextService's Clock RPC.
+	ContextServiceClockProcedure = "/avrid.browser.v1.ContextService/Clock"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -171,6 +173,8 @@ type ContextServiceClient interface {
 	// WatchFileChooser has the page's file pickers sent to the parent as
 	// events, in place of closing at once, while on is set.
 	WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error)
+	// Clock makes a call on the context's clock.
+	Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -400,6 +404,12 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("WatchFileChooser")),
 			connect.WithClientOptions(opts...),
 		),
+		clock: connect.NewClient[v1.ClockRequest, v1.ClockResponse](
+			httpClient,
+			baseURL+ContextServiceClockProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("Clock")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -441,6 +451,7 @@ type contextServiceClient struct {
 	watchRequests       *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
 	setInputFiles       *connect.Client[v1.SetInputFilesRequest, v1.SetInputFilesResponse]
 	watchFileChooser    *connect.Client[v1.WatchFileChooserRequest, v1.WatchFileChooserResponse]
+	clock               *connect.Client[v1.ClockRequest, v1.ClockResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -623,6 +634,11 @@ func (c *contextServiceClient) WatchFileChooser(ctx context.Context, req *connec
 	return c.watchFileChooser.CallUnary(ctx, req)
 }
 
+// Clock calls avrid.browser.v1.ContextService.Clock.
+func (c *contextServiceClient) Clock(ctx context.Context, req *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error) {
+	return c.clock.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -673,6 +689,8 @@ type ContextServiceHandler interface {
 	// WatchFileChooser has the page's file pickers sent to the parent as
 	// events, in place of closing at once, while on is set.
 	WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error)
+	// Clock makes a call on the context's clock.
+	Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -898,6 +916,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("WatchFileChooser")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceClockHandler := connect.NewUnaryHandler(
+		ContextServiceClockProcedure,
+		svc.Clock,
+		connect.WithSchema(contextServiceMethods.ByName("Clock")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContextServiceOpenProcedure:
@@ -972,6 +996,8 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceSetInputFilesHandler.ServeHTTP(w, r)
 		case ContextServiceWatchFileChooserProcedure:
 			contextServiceWatchFileChooserHandler.ServeHTTP(w, r)
+		case ContextServiceClockProcedure:
+			contextServiceClockHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1123,4 +1149,8 @@ func (UnimplementedContextServiceHandler) SetInputFiles(context.Context, *connec
 
 func (UnimplementedContextServiceHandler) WatchFileChooser(context.Context, *connect.Request[v1.WatchFileChooserRequest]) (*connect.Response[v1.WatchFileChooserResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WatchFileChooser is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Clock is not implemented"))
 }

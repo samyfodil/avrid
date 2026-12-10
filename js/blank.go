@@ -175,6 +175,11 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 		return nil, err
 	}
 	b.relocate = b.relocate.Keep()
+	clockDate, err := wout.Get("clockDate")
+	if err != nil {
+		return nil, err
+	}
+	r.clockDates = append(r.clockDates, clockDate.Keep())
 	for _, src := range r.opt.InitScripts {
 		r.taskBegins()
 		if _, err := r.vm.RunScriptInContext(b.g, "", src, wjs.Value{}); err != nil {

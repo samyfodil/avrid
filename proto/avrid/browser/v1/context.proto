@@ -58,6 +58,8 @@ service ContextService {
   // WatchFileChooser has the page's file pickers sent to the parent as
   // events, in place of closing at once, while on is set.
   rpc WatchFileChooser(WatchFileChooserRequest) returns (WatchFileChooserResponse);
+  // Clock makes a call on the context's clock.
+  rpc Clock(ClockRequest) returns (ClockResponse);
 }
 
 // OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
@@ -730,3 +732,23 @@ message WatchFileChooserRequest {
 }
 
 message WatchFileChooserResponse {}
+
+// ClockRequest is a call on the context's clock, value its time in ms
+// since the epoch, or for OP_RUN_FOR and OP_FAST_FORWARD how far to move
+// it, in ms.
+message ClockRequest {
+  enum Op {
+    OP_UNSPECIFIED = 0;
+    OP_INSTALL = 1;
+    OP_PAUSE_AT = 2;
+    OP_RESUME = 3;
+    OP_RUN_FOR = 4;
+    OP_FAST_FORWARD = 5;
+    OP_SET_FIXED_TIME = 6;
+    OP_SET_SYSTEM_TIME = 7;
+  }
+  Op op = 1;
+  double value = 2;
+}
+
+message ClockResponse {}

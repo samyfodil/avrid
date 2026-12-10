@@ -1,0 +1,15 @@
+installed true
+paused 1706868000000|2024-02-02T10:00:00.000Z|string|true|1970-01-01T00:00:00.000Z|1577836800000|1577836800000|7|true|true|true|2024
+waited {"log":["microtask","message","fetched"],"rafs":0,"now":"2024-02-02T10:00:00.000Z","perf":0}
+runFor 2000 {"log":["timeout0 2024-02-02T10:00:00.000Z","timeout100 2024-02-02T10:00:00.100Z","interval 2024-02-02T10:00:01.000Z","interval 2024-02-02T10:00:02.000Z"],"rafs":125,"now":"2024-02-02T10:00:02.000Z","perf":2000}
+fastForward 5000 {"log":["interval 2024-02-02T10:00:07.000Z"],"rafs":126,"now":"2024-02-02T10:00:07.000Z","perf":7000}
+setSystemTime {"log":[],"rafs":126,"now":"2030-01-01T00:00:00.000Z","perf":7000}
+runFor 1008 {"log":["interval 2030-01-01T00:00:01.000Z"],"rafs":189,"now":"2030-01-01T00:00:01.008Z","perf":8008}
+fixed runFor 1008 {"log":["interval 2031-01-01T00:00:00.000Z"],"rafs":252,"now":"2031-01-01T00:00:00.000Z","perf":9016}
+resumed fixed true
+running true
+navigated 2033-01-01T00:00:00.000Z|true
+nav waited {"log":[],"rafs":0,"now":"2033-01-01T00:00:00.000Z","perf":0}
+nav runFor 50 {"log":["nav timeout 2033-01-01T00:00:00.050Z"],"rafs":0,"now":"2033-01-01T00:00:00.050Z","perf":0}
+new page 2033-01-01T00:00:00.050Z
+past err

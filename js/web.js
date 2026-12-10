@@ -19,6 +19,35 @@ const defineAll = (o, props, enumerable = true) => {
 	for (const k of Reflect.ownKeys(props)) Object.defineProperty(o, k, { ...Object.getOwnPropertyDescriptor(props, k), enumerable });
 };
 
+// clockDate has Date, and the date Intl.DateTimeFormat formats by
+// default, read the page's clock (js/clock.go) in place of the system's,
+// as Playwright's clock has them.
+function clockDate() {
+	if (g.Date.isFake) return;
+	const NativeDate = g.Date;
+	const { now } = { now() { return Math.floor(h.wallNow()); } };
+	function Date(year, month, date, hours, minutes, seconds, ms) {
+		if (new.target === undefined) return new NativeDate(now()).toString();
+		return Reflect.construct(NativeDate, arguments.length ? arguments : [now()], new.target);
+	}
+	for (const k of Reflect.ownKeys(NativeDate)) {
+		if (k !== 'length' && k !== 'name' && k !== 'prototype') Object.defineProperty(Date, k, Object.getOwnPropertyDescriptor(NativeDate, k));
+	}
+	Object.defineProperty(Date, 'prototype', { value: NativeDate.prototype });
+	Object.defineProperty(Date, 'now', { value: now, writable: true, configurable: true });
+	Object.defineProperty(Date, 'isFake', { value: true, writable: true, configurable: true });
+	define('Date', Date);
+	const dtf = g.Intl.DateTimeFormat.prototype;
+	const format = Object.getOwnPropertyDescriptor(dtf, 'format').get;
+	Object.defineProperty(dtf, 'format', { configurable: true, get: Object.getOwnPropertyDescriptor({ get format() {
+		const f = format.call(this);
+		return d => f(d === undefined ? now() : d);
+	} }, 'format').get });
+	const parts = dtf.formatToParts;
+	Object.defineProperty(dtf, 'formatToParts', { configurable: true, writable: true, value: { formatToParts(d) { return parts.call(this, d === undefined ? now() : d); } }.formatToParts });
+}
+if (h.fakeClock()) clockDate();
+
 // made is the key that makes the instances of interfaces scripts may not
 // construct.
 const made = Symbol();
@@ -5427,6 +5456,6 @@ function plan(form, go, drop = () => {}) {
 	});
 }
 
-return { tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
+return { clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
 	historyAt, go, indicate, refresh, loaded };
 })

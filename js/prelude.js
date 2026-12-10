@@ -4916,7 +4916,7 @@ const timers = S.timers ??= new Map();
 // if repeat. A script's names invoker, the API it set it with, and user,
 // the callback it gave it.
 function setTimer(fn, ms, args, repeat, invoker = '', user = fn) {
-	const id = h.timer(+ms || 0, repeat);
+	const id = h.timer(+ms || 0, repeat, invoker !== '');
 	timers.set(id, { fn, args, repeat, win: WINDOW, F: Function, invoker, user });
 	return id;
 }

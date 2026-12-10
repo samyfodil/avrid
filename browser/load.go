@@ -350,6 +350,9 @@ func (b *Tab) start(to navigation, from string) {
 			return b.gate.stream(ctx, scriptRequest(req, u))
 		}
 	}
+	if b.opt.clock != nil {
+		opt.Time, opt.Paused = b.opt.clock()
+	}
 	after := slices.Clone(b.forward)
 	slices.Reverse(after)
 	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how}

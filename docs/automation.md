@@ -40,6 +40,7 @@ png, _ := p.Screenshot(ctx)
 | `Text` | `innerText` of the document, or of the element a ref names. |
 | `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView`, `SetInputFiles` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
 | `OnFileChooser`, `ExpectFileChooser` | Take the file pickers a page opens, as described under [Files](#files). |
+| `Clock` (on a `Context` or a `Page`) | The pages' time, as described under [Clock](#clock). |
 | `Mouse`, `Keyboard` | The page's mouse and keyboard, for input at a point or to what has focus, as described under [Input](#input). |
 | `AddInitScript` | Adds a script run first in each document the page, or each page of a `Context`, loads from then on, as described under [Init scripts](#init-scripts). |
 | `Cookies`, `AddCookies`, `ClearCookies`, `StorageState` (on a `Context`) | The context's cookies and localStorage, as described under [Cookies and storage state](#cookies-and-storage-state). |
@@ -188,6 +189,30 @@ without an error, as Chrome drops it. Expiry is capped at 400 days, as Chrome ca
 Playwright's JSON shape, so `encoding/json` saves it and loads it, and a Playwright file loads.
 `ContextOptions.StorageState` starts a context with one. IndexedDB is not part of it yet.
 `TestCookiesChrome` checks all of that against Chrome 143 through Playwright 1.58.
+
+## Clock
+
+`Context.Clock`, which `Page.Clock` is too, is Playwright's clock, on the runtime's own clock
+rather than on timers a script fakes. Until a call installs it, pages read the system's time.
+`Install` has their `Date` read its time, from the time given or now, running on with the
+system's. `PauseAt` moves it on to a time, the timers due before then firing once each, and pauses
+it: from then on it moves only as the program moves it, and the timers of scripts
+(`setTimeout`, `setInterval`, `requestIdleCallback`) and animation frames wait, while the rest of
+the page, its network, messages, promises and its own tasks, runs on. `RunFor` moves it on, firing
+the timers due on the way in order and an animation frame at each 16 ms; `FastForward` moves it
+on with the timers due meanwhile firing once each; `Resume` has it run on with the system's again;
+`SetSystemTime` sets the time `Date` reads, firing nothing; `SetFixedTime` has `Date` read one time
+as timers keep firing. A call before `Install` installs it at the system's time, so `PauseAt`
+cannot go back. A document a page loads, a new page and a frame, `about:blank` too, start from the
+context's clock, as Playwright's clock replays its calls in each. `performance.now` and event
+times follow it, standing still while it is paused. Workers keep the system's time, as under
+Playwright, and so do CSS animations under Playwright, where avrid's stand still with the clock.
+
+The `Date` scripts see is a function of avrid's, as Playwright's is a function of its own, but
+named `Date`, and `new` with a subclass makes an instance of the subclass, which Playwright's does
+not. `Intl.DateTimeFormat`'s `format` and `formatToParts` format the clock's time when given none.
+`TestClockChrome` checks each call against Playwright 1.58's clock in Chrome 143, in process and in
+a child process, and `TestClockFrames` the frames.
 
 ## Network
 
