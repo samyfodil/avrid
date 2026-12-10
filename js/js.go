@@ -139,6 +139,14 @@ type Options struct {
 	// page and its frames and workers take theirs from; nil gives the page
 	// its own.
 	Origins *Origins
+	// Clipboard is what the page and its frames copy to and paste from;
+	// nil gives the page its own.
+	Clipboard *Clipboard
+	// Permissions are the names of the permissions the page has in a
+	// secure context, as navigator.permissions names them, beyond those
+	// Chrome grants without asking: "clipboard-read" lets its scripts
+	// read the clipboard.
+	Permissions []string
 	// Tab keeps sessionStorage for each origin in the tab the page is in,
 	// which the page and its frames take theirs from; nil gives the page
 	// its own.
@@ -657,6 +665,9 @@ func shell(p *page.Page, opt Options, grp *group, worker bool, name string, win 
 	r.opt.parent = nil
 	if r.opt.Origins == nil {
 		r.opt.Origins = NewOrigins()
+	}
+	if r.opt.Clipboard == nil {
+		r.opt.Clipboard = NewClipboard()
 	}
 	if r.opt.Tab == nil {
 		r.opt.Tab = NewTab()

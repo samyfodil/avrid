@@ -116,6 +116,9 @@ type Options struct {
 	// Proxy, if set, is the proxy server requests go through, in place of
 	// the one the environment names.
 	Proxy *Proxy
+	// Permissions are the permissions pages have, as js.Options has them:
+	// "clipboard-read" lets their scripts read the clipboard.
+	Permissions []string
 
 	// intercept, if set, routes each request, and routed reports whether
 	// any route is set up; observe is told what happens to each request
@@ -134,6 +137,9 @@ type Options struct {
 	// httpCache is the HTTP cache the tab shares with the other pages of
 	// its context; nil gives it one of its own.
 	httpCache *httpCache
+	// clipboard is the clipboard the tab shares with the other pages of
+	// its context; nil gives it one of its own.
+	clipboard *js.Clipboard
 	// blankEntry is set for a page whose about:blank is an entry of its
 	// session history, as Playwright has Chrome open a page; otherwise
 	// the first page takes the blank one's place.
@@ -322,6 +328,9 @@ func New(win Window, opt Options) (*Tab, error) {
 func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {
 	w, h := win.Size()
 	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: js.NewTab(), cookies: jar, born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+	if b.opt.clipboard == nil {
+		b.opt.clipboard = js.NewClipboard()
+	}
 	if c := opt.Chrome; c != nil {
 		b.chrome = c
 		b.h = max(b.h, c.Height()+1)

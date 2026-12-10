@@ -818,13 +818,23 @@ const liveTransfers = S.liveTransfers ??= new WeakSet(); // those of drags the u
 
 // The drag data stores of the DataTransfers scripts make: their items in
 // order, each { kind, type, data }, data a string or a File, and the
-// FileList of their files.
+// FileList of their files; and the mode of one a clipboard event carries:
+// 'rw' as a copy writes it, 'ro' as a paste reads it, 'off' once the
+// event is over.
 const dtStores = S.dtStores ??= new WeakMap();
 const storeOf = dt => {
 	let s = dtStores.get(dt);
-	if (!s) dtStores.set(dt, s = { items: [], files: null });
+	if (!s) dtStores.set(dt, s = { items: [], files: null, mode: '' });
 	return s;
 };
+const readOnly = dt => { const m = storeOf(dt).mode; return m === 'ro' || m === 'off'; };
+// clipTransfer is a DataTransfer of a clipboard event, in mode, holding
+// items.
+function clipTransfer(mode, items) {
+	const dt = new DataTransfer();
+	Object.assign(storeOf(dt), { items, mode });
+	return dt;
+}
 // filesChanged keeps the FileList of store s, and the inputs given it,
 // holding its files.
 function filesChanged(s) {
@@ -839,6 +849,7 @@ function filesChanged(s) {
 // dtItems are the items of DataTransfer dt, each { kind, type, data() }:
 // a drag's its data by format, then the files it carries.
 const dtItems = dt => {
+	if (storeOf(dt).mode === 'off') return [];
 	if (!liveTransfers.has(dt)) return storeOf(dt).items.map(i => ({ kind: i.kind, type: i.type, data: () => i.data }));
 	const strings = dt.types.filter(t => t !== 'Files').map(type => ({ kind: 'string', type, data: () => dt.getData(type) }));
 	return strings.concat(h.dt('fileTypes').map((type, i) => ({ kind: 'file', type, data: () => dt.files[i] ?? null })));
@@ -878,6 +889,7 @@ class DataTransferItemList {
 		needs("'add' on 'DataTransferItemList'", 1, arguments.length, true);
 		if (arguments.length < 2 && !(data instanceof g.File)) throw new TypeError(what + "parameter 1 is not of type 'File'.");
 		const dt = itemLists.get(this);
+		if (readOnly(dt)) return null;
 		if (liveTransfers.has(dt)) {
 			if (arguments.length < 2) return null;
 			dt.setData(type, data);
@@ -901,6 +913,7 @@ class DataTransferItemList {
 	}
 	clear() {
 		const dt = itemLists.get(this);
+		if (readOnly(dt)) return;
 		if (liveTransfers.has(dt)) return void dt.clearData();
 		const s = storeOf(dt);
 		s.items = [];
@@ -909,6 +922,7 @@ class DataTransferItemList {
 	remove(i) {
 		const dt = itemLists.get(this);
 		i = i >>> 0;
+		if (readOnly(dt)) return;
 		if (liveTransfers.has(dt)) {
 			const t = dt.types[i];
 			if (t !== undefined) dt.clearData(t);
@@ -944,13 +958,14 @@ class DataTransfer {
 		v = String(v);
 		if (liveTransfers.has(this) && dropEffects.includes(v)) h.dt('setEffect', v);
 	}
-	get effectAllowed() { return liveTransfers.has(this) ? h.dt('allowed') : 'none'; }
+	get effectAllowed() { return liveTransfers.has(this) ? h.dt('allowed') : storeOf(this).mode ? 'uninitialized' : 'none'; }
 	set effectAllowed(v) {
 		v = String(v);
 		if (liveTransfers.has(this) && allowedEffects.includes(v)) h.dt('setAllowed', v);
 	}
 	get types() {
 		if (liveTransfers.has(this)) return Object.freeze(h.dt('types'));
+		if (storeOf(this).mode === 'off') return Object.freeze([]);
 		const items = storeOf(this).items;
 		const out = items.filter(i => i.kind === 'string').map(i => i.type);
 		if (items.some(i => i.kind === 'file')) out.push('Files');
@@ -959,6 +974,7 @@ class DataTransfer {
 	get files() {
 		if (!liveTransfers.has(this)) {
 			const s = storeOf(this);
+			if (s.mode === 'off') return fileList([]);
 			return s.files ??= fileList(s.items.filter(i => i.kind === 'file').map(i => i.data));
 		}
 		const fs = h.dt('files');
@@ -970,6 +986,7 @@ class DataTransfer {
 	setData(format, data) {
 		if (arguments.length < 2) throw new TypeError(`Failed to execute 'setData' on 'DataTransfer': 2 arguments required, but only ${arguments.length} present.`);
 		const f = dragFormat(format), v = String(data);
+		if (readOnly(this)) return;
 		if (liveTransfers.has(this)) return void h.dt('set', f, v);
 		const s = storeOf(this);
 		s.items = s.items.filter(i => i.kind !== 'string' || i.type !== f);
@@ -980,12 +997,14 @@ class DataTransfer {
 		const f = dragFormat(format);
 		let v;
 		if (liveTransfers.has(this)) v = h.dt('get', f);
+		else if (storeOf(this).mode === 'off') v = '';
 		else v = storeOf(this).items.find(i => i.kind === 'string' && i.type === f)?.data ?? '';
 		if (String(format).toLowerCase() === 'url') v = v.split(/\r?\n/).find(l => l && l[0] !== '#') ?? '';
 		return v;
 	}
 	clearData(format = undefined) {
 		const f = format === undefined ? '' : dragFormat(format);
+		if (readOnly(this)) return;
 		if (liveTransfers.has(this)) return void h.dt('clear', f);
 		const s = storeOf(this);
 		s.items = s.items.filter(i => i.kind !== 'string' || f && i.type !== f);
@@ -2133,8 +2152,9 @@ const hasProperty = (t, k) => typeof k !== 'string' || k in t ? Reflect.has(t, k
 // declarations are the declarations of el's style attribute, which
 // setDeclarations writes back.
 const declarations = el => parseStyle(el.getAttribute('style') || '');
+const declText = m => [...m].map(([k, v]) => k + ': ' + v.value + (v.important ? ' !important' : '') + ';').join(' ');
 function setDeclarations(el, m) {
-	el.setAttribute('style', [...m].map(([k, v]) => k + ': ' + v.value + (v.important ? ' !important' : '') + ';').join(' '));
+	el.setAttribute('style', declText(m));
 }
 
 // A CSSStyleDeclaration works on the declarations io gives, as text()
@@ -2180,7 +2200,7 @@ class CSSStyleDeclaration {
 }
 
 const attrStyle = el => ({
-	text: () => el.getAttribute('style') || '',
+	text: () => declText(declarations(el)),
 	setText: v => el.setAttribute('style', v),
 	map: () => declarations(el),
 	setMap: m => setDeclarations(el, m),
@@ -6469,11 +6489,16 @@ function joinInto(b, p) {
 // ends on, as Chrome does, reporting whether it deleted something.
 function deleteSelected(host) {
 	const r = selection.range;
-	const [sn, so] = downPos(r.startContainer, r.startOffset), [en, eo] = upPos(r.endContainer, r.endOffset);
+	let [sn, so] = downPos(r.startContainer, r.startOffset), [en, eo] = upPos(r.endContainer, r.endOffset);
 	if (comparePoints(sn, so, en, eo) >= 0) {
 		setCaret(r.startContainer, r.startOffset);
 		return false;
 	}
+	// What starts at the start of an inline element goes from the end of
+	// the text before it on its line, the element with it, as Chrome
+	// deletes.
+	const before = sn.nodeType === 3 && so === 0 && lineLeaf(sn, true);
+	if (before?.nodeType === 3) sn = before, so = before.data.length;
 	const sb = blockOf(sn, host), eb = blockOf(en, host);
 	const d = new Range();
 	d.setStart(sn, so);
@@ -7048,6 +7073,7 @@ function candidateAfter(n, o) {
 function editOp(id, op, data) {
 	const n = wrap(id);
 	if (op.startsWith('history')) return history(op, +data);
+	if (op === 'copy' || op === 'cut' || op === 'paste' || op === 'pastePlain') return clipboardOp(op, false);
 	if (op === 'fieldSelected') {
 		fieldSelected(n);
 		return false;
@@ -8073,8 +8099,9 @@ function takeLine(l, c, keep) {
 // the caret was not at the start or end of its own, the blocks they were
 // in left out, but for lists, tables, quotes and rules, and headings
 // that do not land in one; where a block taken out leaves two lines one,
-// a <br> keeps them two.
-function insertFragment(host, f) {
+// a <br> keeps them two. With endBreak, as for pasted text that ends in a
+// line break, its last line joins none, and endLine ends it.
+function insertFragment(host, f, endBreak = false) {
 	if (!f.firstChild) return;
 	const single = f.childNodes.length === 1 && f.firstChild.nodeType === 3;
 	if (!single) cleanFragment(f);
@@ -8181,7 +8208,7 @@ function insertFragment(host, f) {
 		}
 		if (oneLine || endGone) endAfter(moved.at(-1));
 	}
-	if (!atLineEnd && ll && mergeable(ll)) {
+	if (!endBreak && !atLineEnd && ll && mergeable(ll)) {
 		if (oneLine && moved) {
 			const z = moved.at(-1);
 			let next = null, keep = false;
@@ -8230,6 +8257,7 @@ function insertFragment(host, f) {
 		else [en, eo] = br.previousSibling?.nodeType === 3 ? [br.previousSibling, br.previousSibling.data.length] : [br.parentNode, indexOf(br)];
 	}
 	setCaret(en, eo);
+	if (endBreak) endLine(host, atLineEnd);
 }
 
 // insertAtom puts element el in place of the selection in host, with the
@@ -8633,6 +8661,380 @@ function commandTarget() {
 	return host && host.contains(r.endContainer) ? { host } : {};
 }
 
+// The clipboard: what copy and cut put on it and paste takes from it, of
+// the focused text field or the selection, as Chrome does it for the
+// user's keys and execCommand.
+
+// clipTarget is the element the clipboard's events fire at: the focused
+// text field, else the element the selection starts in, or the body.
+function clipTarget(field) {
+	if (field) return field;
+	const n = selection.range?.startContainer;
+	return (n?.nodeType === 1 ? n : n?.parentNode?.nodeType === 1 ? n.parentNode : null) ?? document.body ?? document.documentElement;
+}
+
+// clipboardOp does op: copy, cut, paste or pastePlain, which pastes only
+// text, as a key does, or as execCommand does if exec.
+function clipboardOp(op, exec) {
+	const { field, host } = commandTarget();
+	const target = clipTarget(field), fire = exec ? fireTrusted : fireNative;
+	if (op === 'paste' || op === 'pastePlain') return pasteOp(target, field, host, op === 'pastePlain', fire);
+	const dt = clipTransfer('rw', []);
+	const go = fire(target, new g.ClipboardEvent(op, { bubbles: true, cancelable: true, composed: true, clipboardData: dt }));
+	const set = storeOf(dt).items.filter(i => i.kind === 'string');
+	storeOf(dt).mode = 'off';
+	if (!go) {
+		if (set.length) h.clipWrite(set.map(i => [i.type, i.data]));
+		return true;
+	}
+	const data = copied(field);
+	if (!data || op === 'cut' && !(field ? !field.readOnly && !field.disabled : host)) return true;
+	h.clipWrite(data);
+	if (op === 'copy') return true;
+	if (field) {
+		h.clipField(ref(field), 'deleteByCut', '', exec);
+		return true;
+	}
+	if (!exec && !fire(target, new InputEvent('beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: 'deleteByCut' }))) return true;
+	editIn(host, () => recorded(host, undefined, () => {
+		deleteSelected(host);
+		return true;
+	}));
+	fire(host, new InputEvent('input', { bubbles: true, composed: true, inputType: 'deleteByCut' }));
+	return true;
+}
+
+// editIn runs fn with plainEdit as host has it.
+function editIn(host, fn) {
+	const was = plainEdit;
+	plainEdit = editKeyword(host) === 'plaintext-only';
+	try {
+		return fn();
+	} finally {
+		plainEdit = was;
+	}
+}
+
+// copied is the items copying puts on the clipboard, each [type, data]:
+// the text selected in the focused text field, or the text the selection
+// shows and its markup with the style it shows in; or null if nothing is
+// selected.
+function copied(field) {
+	if (field) {
+		const s = field.type === 'password' ? '' : field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
+		return s ? [['text/plain', s]] : null;
+	}
+	const r = selection.range;
+	if (!r || r.collapsed) return null;
+	const text = h.rangeText(ref(r.startContainer), r.startOffset, ref(r.endContainer), r.endOffset).replace(/\u00a0/g, ' ');
+	return [['text/plain', text], ['text/html', styledMarkup(r)]];
+}
+
+// pasteOp fires paste at target, then puts what the clipboard holds in
+// the focused text field, or in place of the selection in host, only its
+// text if plain.
+function pasteOp(target, field, host, plain, fire) {
+	const items = pasteItems(h.clipRead(), plain);
+	const dt = clipTransfer('ro', items);
+	const go = fire(target, new g.ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true, clipboardData: dt }));
+	storeOf(dt).mode = 'off';
+	if (!go) return true;
+	const text = items.find(i => i.type === 'text/plain')?.data ?? null;
+	if (field) {
+		h.clipField(ref(field), 'insertFromPaste', text ?? '', false);
+		return true;
+	}
+	if (!host) return true;
+	const plainHost = editKeyword(host) === 'plaintext-only';
+	const data = plainHost ? text : null;
+	const transfer = () => plainHost ? null : clipTransfer('ro', items);
+	if (!fire(target, new InputEvent('beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: 'insertFromPaste', data, dataTransfer: transfer() }))) return true;
+	editIn(host, () => recorded(host, undefined, () => pasteInto(host, items, plain)));
+	fire(host, new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertFromPaste', data, dataTransfer: plain ? null : transfer() }));
+	return true;
+}
+
+// clipTypes are the types the clipboard's scripts read and write, but for
+// their own, named "web " and a type.
+const clipTypes = ['text/plain', 'text/html', 'image/png', 'image/svg+xml'];
+
+// pasteItems are the items of a paste's DataTransfer of what the
+// clipboard holds, held: its text, its markup, then the types scripts set
+// on a copy, then its image as a file; only its text if plain.
+function pasteItems(held, plain) {
+	const items = [], of = t => held.find(x => x[0] === t);
+	for (const t of plain ? ['text/plain'] : ['text/plain', 'text/html']) {
+		const x = of(t);
+		if (x) items.push({ kind: 'string', type: t, data: x[1] });
+	}
+	if (plain) return items;
+	for (const [t, v] of held) if (!clipTypes.includes(t) && !t.startsWith('web ') && !t.startsWith('image/')) items.push({ kind: 'string', type: t, data: v });
+	const png = of('image/png');
+	if (png) items.push({ kind: 'file', type: 'image/png', data: new g.File([png[1]], 'image.png', { type: 'image/png' }), bytes: png[1] });
+	return items;
+}
+
+// pasteInto puts in place of the selection in host what a paste takes of
+// items: its markup, else its image, else its text, only its text if
+// plain, or where host takes only text, that as it is.
+function pasteInto(host, items, plain) {
+	const of = t => items.find(i => i.type === t);
+	const text = of('text/plain')?.data.replace(/\r\n?/g, '\n');
+	if (plainEdit) return !!text && insertText(host, text);
+	const html = !plain && of('text/html'), png = !plain && of('image/png');
+	if (!html && !png && !text) return false;
+	if (!collapsed()) deleteSelected(host);
+	if (html) pasteHTML(host, html.data);
+	else if (png) {
+		const img = document.createElement('img');
+		let s = '';
+		for (const b of new Uint8Array(png.bytes)) s += String.fromCharCode(b);
+		img.setAttribute('src', 'data:image/png;base64,' + g.btoa(s));
+		img.setAttribute('alt', '');
+		insertAtom(host, img);
+	} else insertFragment(host, textFragment(text, blockOf(caret()[0], host), host), text.includes('\n') && text.endsWith('\n'));
+	return true;
+}
+
+// pasteHTML puts the content of markup in place of the caret in host, as
+// Chrome pastes it: a space Chrome copies in a span of its own a no-break
+// space, then the properties of the style of what went in that change
+// nothing where it is gone, and spans that are left with no attributes.
+function pasteHTML(host, markup) {
+	const t = document.createElement('template');
+	t.innerHTML = markup;
+	for (const s of [...t.content.querySelectorAll('span')])
+		if (!s.attributes.length && s.childNodes.length === 1 && /^[ \u00a0]$/.test(s.textContent)) s.replaceWith('\u00a0');
+	const before = new Set(host.querySelectorAll('*'));
+	insertFragment(host, t.content);
+	let [cn, co] = caret();
+	const added = [...host.querySelectorAll('*')].filter(e => !before.has(e));
+	for (const e of added) {
+		if (!e.hasAttribute('style')) continue;
+		const st = e.style;
+		for (const p of Array.from({ length: st.length }, (_, i) => st.item(i))) {
+			const v = st.getPropertyValue(p), pri = st.getPropertyPriority(p), was = g.getComputedStyle(e).getPropertyValue(p);
+			st.removeProperty(p);
+			if (g.getComputedStyle(e).getPropertyValue(p) !== was) st.setProperty(p, v, pri);
+		}
+		if (!st.length) e.removeAttribute('style');
+	}
+	const join = (a, z) => {
+		if (a?.nodeType !== 3 || z?.nodeType !== 3) return;
+		if (cn === z) cn = a, co += a.data.length;
+		a.appendData(z.data);
+		z.remove();
+	};
+	for (const e of added) {
+		if (e.localName !== 'span' || e.attributes.length || !e.isConnected) continue;
+		const kids = [...e.childNodes];
+		if (cn === e) [cn, co] = [e.parentNode, indexOf(e) + co];
+		e.replaceWith(...kids);
+		if (kids.length) {
+			join(kids.at(-1), kids.at(-1).nextSibling);
+			join(kids[0].previousSibling, kids[0]);
+		}
+	}
+	setCaret(cn, co);
+}
+
+// textFragment is plain text as Chrome pastes it in block b of host: as
+// it is if it has no line break, else each line a paragraph of its own,
+// a copy of b if b is not the host, and the line break at its end none;
+// its tabs in spans that keep them, and its spaces such that they show.
+function textFragment(text, b, host) {
+	const f = document.createDocumentFragment();
+	const fill = (p, s) => {
+		if (!s) return void p.append(placeholder());
+		const parts = s.split(/(\t+)/).filter(Boolean);
+		parts.forEach((x, i) => {
+			if (x[0] !== '\t') return void p.append(spacedOut(x, i === 0, i === parts.length - 1));
+			const span = document.createElement('span');
+			span.setAttribute('style', 'white-space:pre');
+			span.textContent = x;
+			p.append(span);
+		});
+	};
+	const lines = text.split('\n');
+	if (lines.length === 1) {
+		fill(f, text);
+		return f;
+	}
+	if (lines.at(-1) === '') lines.pop();
+	for (const l of lines) {
+		const p = b !== host && b !== document.body ? b.cloneNode(false) : document.createElement(paragraphTag);
+		fill(p, l);
+		f.append(p);
+	}
+	return f;
+}
+
+// spacedOut is text s with each space a space would collapse with, or
+// that is at an end of a line, first or last, a no-break space, the rest
+// spaces, as Chrome pastes text.
+function spacedOut(s, first, last) {
+	let out = '';
+	for (let i = 0; i < s.length; i++) {
+		const c = s[i], prev = out.at(-1);
+		if (c !== ' ') out += c;
+		else if (i === 0 && first || i === s.length - 1 && last || prev === ' ') out += '\u00a0';
+		else if (prev === '\u00a0') out += ' ';
+		else out += s[i + 1] === ' ' ? '\u00a0' : ' ';
+	}
+	return out;
+}
+
+// endLine ends the line that pasted text ending in a line break went
+// into, the caret at the end of what went in: at what was the end of a
+// line, with a paragraph of its own after it, the caret in it, unless the
+// caret starts a line; else the caret goes to the start of the next line,
+// which a <br> starts if the line goes on.
+function endLine(host, wasEnd) {
+	const [n, o] = caret();
+	const b = blockOf(n, host), line = lineOf(n, o, b);
+	const ls = line.first ? [b, indexOf(line.first)] : [n, o], le = line.last ? [b, indexOf(line.last) + 1] : [n, o];
+	if (wasEnd) {
+		if (showsBetween(...ls, n, o)) insertParagraph(host);
+		return;
+	}
+	if (showsBetween(n, o, ...le)) {
+		const br = document.createElement('br');
+		insertAt(br, n, o);
+		setCaret(...downPos(br.parentNode, indexOf(br) + 1));
+		return;
+	}
+	let x = line.br ?? line.last ?? (n.nodeType === 3 ? n : n.childNodes[o - 1] ?? n);
+	for (;;) {
+		while (x !== host && !x.nextSibling) x = x.parentNode;
+		if (x === host) return void insertParagraph(host);
+		x = x.nextSibling;
+		if (isBr(x) || shows(x)) break;
+	}
+	setCaret(...(isBlock(x) ? firstPos(firstBlock(x)) : downPos(x.parentNode, indexOf(x))));
+}
+
+// copiedStyles are the properties of the style Chrome copies with each
+// node at the top of what it copies, in its order, as computed; and
+// impliedStyles those an element's own name gives.
+const copiedStyles = ['color', 'font-family', 'font-size', 'font-style', 'font-variant-ligatures', 'font-variant-caps', 'font-weight',
+	'letter-spacing', 'orphans', 'text-align', 'text-indent', 'text-transform', 'widows', 'word-spacing', '-webkit-text-stroke-width', 'white-space'];
+const impliedStyles = { b: 'font-weight', strong: 'font-weight', i: 'font-style', em: 'font-style' };
+// initialStyles are the values of the copied properties avrid does not
+// compute, which are their initial values.
+const initialStyles = { 'font-variant-ligatures': 'normal', 'font-variant-caps': 'normal', orphans: '2', widows: '2', '-webkit-text-stroke-width': '0px' };
+// wrapTags are the elements Chrome copies around what it copies in them.
+const wrapTags = new Set('a b em i s strike strong u'.split(' '));
+const wrapBlocks = new Set('h1 h2 h3 h4 h5 h6 listing ol pre table ul xmp'.split(' '));
+const voidTags = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
+
+// styledMarkup is the markup Chrome copies of range r: what r holds, the
+// elements it is in that style or hold it around it, and the nodes at the
+// top with the style they show in, as attributes.
+function styledMarkup(r) {
+	const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	const attr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\u00a0/g, '&nbsp;');
+	const styleOf = (el, own) => {
+		const cs = g.getComputedStyle(el), skip = own ? impliedStyles[el.localName] : null;
+		const st = own ? el.style : null, ownProps = new Set(st ? Array.from({ length: st.length }, (_, i) => st.item(i)) : []);
+		let out = '';
+		for (const p of copiedStyles) {
+			if (p === skip || ownProps.has(p)) continue;
+			let v = cs.getPropertyValue(p) || initialStyles[p] || '';
+			if (p === 'font-size' && v === '16px') v = 'medium';
+			if (v) out += `${p}: ${v}; `;
+		}
+		out += 'text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;';
+		const css = st?.cssText;
+		return css ? out + ' ' + css : out;
+	};
+	const tag = (el, style) => {
+		let s = '<' + el.localName;
+		for (const a of el.attributes) if (style === null || a.name !== 'style') s += ` ${a.name}="${attr(a.value)}"`;
+		if (style !== null) s += ` style="${attr(style)}"`;
+		return s + '>';
+	};
+	const close = el => voidTags.has(el.localName) ? '' : `</${el.localName}>`;
+	const text = (t, a, b) => esc(shownText(t, a, b)).replace(/^ | $/g, '<span>\u00a0</span>');
+	// inner is the markup of node n, of what of it r holds.
+	const inner = n => {
+		if (n.nodeType === 3) return text(n, n === r.startContainer ? r.startOffset : 0, n === r.endContainer ? r.endOffset : n.data.length);
+		if (n.nodeType !== 1 || /^(script|style|template)$/.test(n.localName)) return '';
+		return tag(n, null) + kids(n) + close(n);
+	};
+	const kids = n => {
+		let s = '';
+		for (const c of n.childNodes) if (r.intersectsNode(c)) s += inner(c);
+		return s;
+	};
+	const top = n => {
+		if (n.nodeType === 3) {
+			const s = inner(n);
+			return s && `<span style="${attr(styleOf(n.parentNode, false) + ' display: inline !important; float: none;')}">${s}</span>`;
+		}
+		if (n.nodeType !== 1 || /^(script|style|template)$/.test(n.localName)) return '';
+		return tag(n, styleOf(n, true)) + kids(n) + close(n);
+	};
+	let ca = r.commonAncestorContainer;
+	const host = editingHost(ca) ?? document.body;
+	let wrap = null;
+	for (let e = ca.nodeType === 1 ? ca : ca.parentNode; e && e !== host && e.nodeType === 1; e = e.parentNode) {
+		const name = e.localName === 'tbody' || e.localName === 'tr' ? 'table' : e.localName;
+		if (wrapTags.has(name) || wrapBlocks.has(name)) wrap = e.localName === name ? e : e.closest('table');
+	}
+	if (wrap) {
+		let s = ca.nodeType === 1 ? kids(ca) : inner(ca);
+		for (let e = ca.nodeType === 1 ? ca : ca.parentNode; e !== wrap; e = e.parentNode) s = tag(e, null) + s + close(e);
+		return tag(wrap, styleOf(wrap, true)) + s + close(wrap);
+	}
+	if (ca.nodeType !== 1) return top(ca);
+	let s = '';
+	for (const c of ca.childNodes) if (r.intersectsNode(c)) s += top(c);
+	return s;
+}
+
+// shownText is the text of text node t from a to b as it shows: its white
+// space collapsed, with what is before and after it on its line.
+function shownText(t, a, b) {
+	const s = t.data;
+	if (keepsSpaces(t.parentNode)) return s.slice(a, b);
+	const ws = c => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+	let space = true;
+	for (let p = lineLeaf(t, true); p; p = lineLeaf(p, true)) {
+		if (p.nodeType === 3 && !p.data) continue;
+		space = p.nodeType === 3 && ws(p.data.at(-1));
+		break;
+	}
+	let out = '';
+	for (let i = 0; i < s.length; i++) {
+		const c = s[i], w = ws(c);
+		if (i >= a && i < b && !(w && space)) out += w ? ' ' : c;
+		space = w;
+	}
+	if (out.endsWith(' ') && !/[^ \t\n\r\f]/.test(s.slice(b))) {
+		let after = false;
+		for (let p = lineLeaf(t, false); p && !after; p = lineLeaf(p, false)) after = p.nodeType !== 3 || /[^ \t\n\r\f]/.test(p.data);
+		if (!after) out = out.slice(0, -1);
+	}
+	return out;
+}
+
+// lineLeaf is the text or atom before node x, if back, or after it, on its
+// line, or null if the line ends first.
+function lineLeaf(x, back) {
+	for (;;) {
+		let y = back ? x.previousSibling : x.nextSibling;
+		while (!y) {
+			x = x.parentNode;
+			if (x?.nodeType !== 1 || isBlock(x) || x === document.body || x === editingHost(x)) return null;
+			y = back ? x.previousSibling : x.nextSibling;
+		}
+		while (y.nodeType === 1 && !isAtom(y) && !isBlock(y) && (back ? y.lastChild : y.firstChild)) y = back ? y.lastChild : y.firstChild;
+		if (isBr(y) || isBlock(y)) return null;
+		if (y.nodeType === 3 || isAtom(y)) return y;
+		x = y;
+	}
+}
+
 function execCommand(command, value) {
 	const c = String(command).toLowerCase();
 	const { field, host } = commandTarget();
@@ -8662,6 +9064,13 @@ function execCommand(command, value) {
 		return undoCommand(false);
 	case 'redo':
 		return undoCommand(true);
+	case 'copy':
+	case 'cut':
+		// Scripts copy and cut only for the user.
+		return h.userActive() && clipboardOp(c, true);
+	case 'paste':
+	case 'pasteandmatchstyle':
+		return false;
 	}
 	const typ = editCommands[c];
 	if (field) {
@@ -8764,6 +9173,11 @@ function queryCommandEnabled(command) {
 	if (c === 'undo' || c === 'redo') return h.canUndo(c === 'redo');
 	const { field, host } = commandTarget();
 	if (c === 'unselect') return !!selection.range || !!field;
+	if (c === 'copy' || c === 'cut') {
+		const some = field ? field.selectionStart !== field.selectionEnd : !!selection.range && !collapsed();
+		return some && (c === 'copy' || (field ? !field.readOnly && !field.disabled : !!host));
+	}
+	if (c === 'paste' || c === 'pasteandmatchstyle') return false;
 	if (field) return !field.readOnly && !field.disabled && (!!editCommands[c] || c === 'inserthtml' || c === 'transpose');
 	if (!host) return false;
 	if (editCommands[c] || c === 'transpose') return true;

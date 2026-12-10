@@ -69,7 +69,7 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	}
 	c := &Context{b: b, opt: opt, pages: map[*Page]bool{}}
 	if !b.opt.Process {
-		c.jar, c.origins, c.cache = cookies.New(), js.NewOrigins(), newHTTPCache()
+		c.jar, c.origins, c.cache, c.clip = cookies.New(), js.NewOrigins(), newHTTPCache(), js.NewClipboard()
 		if err := c.restore(opt.StorageState); err != nil {
 			return nil, err
 		}
@@ -140,6 +140,8 @@ type ContextOptions struct {
 	// HTTPCredentials and Proxy are as Options has them, for each page.
 	HTTPCredentials *HTTPCredentials
 	Proxy           *Proxy
+	// Permissions are the permissions the pages have, as Options has them.
+	Permissions []string
 }
 
 // A Context holds pages that share cookies, storage and an HTTP cache.
@@ -149,6 +151,7 @@ type Context struct {
 	jar     *cookies.Jar
 	origins *js.Origins
 	cache   *httpCache
+	clip    *js.Clipboard
 	// child is the process the context runs in, if it runs in one.
 	child *child
 
@@ -211,7 +214,7 @@ func (c *Context) tabOptions(p *Page) Options {
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, observe: p.observe, watched: p.watched, chooser: p.fileChooser, clock: c.startClock,
-		httpCache: c.cache, blankEntry: true}
+		httpCache: c.cache, clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
 }
 
 // AddInitScript adds src to the scripts run first in each document each

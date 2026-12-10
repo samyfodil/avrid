@@ -136,7 +136,7 @@ func (ch *child) open() error {
 		Dark: o.Dark, MaxMemory: int64(o.MaxMemory), ScriptTimeout: int64(o.ScriptTimeout), Files: int32(o.Files),
 		CjkRegular: o.CJKFonts[0], CjkBold: o.CJKFonts[1], Navigation: o.Navigation != nil, Fetch: o.Fetch != nil,
 		NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
-		TestIdAttribute: o.TestIDAttribute, StorageState: stateWire(o.StorageState)}
+		TestIdAttribute: o.TestIDAttribute, StorageState: stateWire(o.StorageState), Permissions: o.Permissions}
 	if c := o.HTTPCredentials; c != nil {
 		req.HttpCredentials = &browserv1.HTTPCredentials{Username: c.Username, Password: c.Password, Origin: c.Origin}
 	}

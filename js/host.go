@@ -509,6 +509,9 @@ func (r *Runtime) host() wjs.Value {
 	set("innerText", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(node(c, 0).InnerText()), nil
 	})
+	set("rangeText", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(p.RangeText(node(c, 0), int(num(c, 1)), node(c, 2), int(num(c, 3)))), nil
+	})
 	set("isProperty", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(page.IsProperty(str(c, 0))), nil
 	})
@@ -1324,6 +1327,13 @@ func (r *Runtime) host() wjs.Value {
 	})
 	r.scriptHost(set)
 	r.xpathHost(set)
+	r.clipboardHost(set)
+	// userActive is whether the user's activation is transient, and clipField
+	// cuts from or pastes in a text field.
+	set("userActive", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.UserActive()), nil })
+	set("clipField", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).ClipboardEdit(str(c, 1), str(c, 2), c.Argument(3).ToBoolean())), nil
+	})
 	return h
 }
 

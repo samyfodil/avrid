@@ -251,6 +251,19 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   Control+B, Control+I and Control+U fire `beforeinput` and `input` for bold, italic and
   underline, but nothing in a `plaintext-only` host. `queryCommandState`, `queryCommandValue`
   and `queryCommandIndeterm` answer from computed style, or the style set at the caret.
+- Copy, cut and paste are Chrome's, from Control+C, X and V, Control+Insert, Shift+Delete and
+  Shift+Insert, Control+Shift+V pasting only text, and from `execCommand('copy')` and `cut` while
+  the user's activation lasts (`paste` returns false). `copy`, `cut` and `paste` fire at the
+  focused field or the selection with a `clipboardData` that a copy listener may fill and cancel
+  to put that on the clipboard; then cut and paste fire `beforeinput` and `input`
+  (`deleteByCut`, `insertFromPaste`), each its own undo step. Copying puts the text the selection
+  shows on the clipboard and, from content, its markup with the style it shows in; pasting into
+  content puts that markup, its style where it changes nothing left out, else an image, else the
+  text, its lines paragraphs as Chrome makes them; a text field takes the text with its line
+  breaks as it takes them, no more than its `maxlength` lets in. The pages of a context share
+  one clipboard, which `navigator.clipboard` and `ClipboardItem` read and write as Chrome's do:
+  text, markup, PNG and SVG images and `web ` types, read only with the `clipboard-read`
+  permission.
 
 Differences from Chrome:
 
@@ -259,12 +272,14 @@ Differences from Chrome:
   fires. `user-select` is not applied.
 - Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
   or an inline block, and the caret never lands next to one.
-- There is no paste or clipboard: `execCommand` returns false for `cut`, `copy` and `paste`.
+- Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard
+  are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
 - `insertHTML` takes `<center>` for an inline element, drops white space between blocks and
   comments, which Chrome keeps, and differs from Chrome with empty blocks and around a line
   break in a styled element.
-  Control+B, Control+I and Control+U, and the keys that undo and redo, are Linux's and Windows'
-  keys, which macOS's Command+B and the rest are not.
+- Text pasted with a tab is not put in the span setting `white-space: normal` that Chrome puts
+  it in, and a `plaintext-only` host keeps the `white-space` it has, where Chrome's is
+  `pre-wrap`, which shows in the style a copy of its text carries.
 - Typing in a text field goes on in its step when the caret moves away and back between keys,
   where Chrome starts another, and the records a MutationObserver gets of an undo are of the
   nodes it moves one at a time, where Chrome's can group them otherwise.
@@ -370,6 +385,9 @@ routes, extra headers and request events sit, so documents, subresources, `fetch
   server's, the request fails with `net::ERR_INVALID_AUTH_CREDENTIALS`, as under Playwright.
   Without credentials avrid shows the 401's page, where Chrome under Playwright fails a document
   with that error and leaves a `fetch` waiting.
+- `ContextOptions.Permissions` gives the pages permissions beyond those Chrome gives unasked, as
+  Playwright's `permissions` does: `clipboard-read` lets their scripts read the clipboard, and
+  `navigator.permissions` and `Notification.permission` answer `granted` for each.
 - `ContextOptions.Proxy` sends the context's requests through an HTTP or SOCKS5 proxy, loopback
   addresses too, as Playwright has Chrome do, but for the hosts its `Bypass` rules name. A proxy
   that asks for credentials in a 407 gets them, and from then on unasked; without them the

@@ -250,6 +250,7 @@ func (r *Runtime) webHost() wjs.Value {
 		return r.vm.ToValue([]int{s.Size.X, s.Size.Y, s.Avail.Min.X, s.Avail.Min.Y, s.Avail.Dx(), s.Avail.Dy(),
 			s.Window.Min.X, s.Window.Min.Y, s.Window.Dx(), s.Window.Dy()})
 	})
+	set("granted", func(c wjs.FunctionCall) (wjs.Value, error) { return r.vm.ToValue(r.opt.Permissions) })
 	set("activation", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return r.vm.ToValue([]bool{r.page.UserActivated(), r.page.UserActive()})
 	})
@@ -353,6 +354,7 @@ func (r *Runtime) webHost() wjs.Value {
 		return r.vm.RunScript("avrid:"+name, string(src))
 	})
 	r.platformHost(set)
+	r.clipboardHost(set)
 	r.messageHost(set)
 	r.frameHost(set)
 	r.canvasHost(set)

@@ -324,7 +324,7 @@ func (b *Tab) start(to navigation, from string) {
 			}
 		})
 	}
-	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
+	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, Clipboard: b.opt.clipboard, Permissions: b.opt.Permissions, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
 		InitScripts: slices.Clip(b.opt.InitScripts),
 		Fetch:       func(req *js.Request) (*js.Response, error) { return b.scriptFetch(req, u) },
 		Loaded:      func() { forced.Store(false) },

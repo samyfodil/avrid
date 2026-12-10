@@ -2,7 +2,10 @@ package page
 
 import (
 	"math"
+	"strconv"
+	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/samyfodil/avrid/css"
@@ -525,12 +528,25 @@ func (t Node) editable() bool {
 // it (del < 0) or after it (del > 0); it reports whether the value
 // changed. There is no undo.
 func (p *Page) edit(t Node, text string, del int) bool {
+	_, ok := p.replace(t, text, del, false)
+	return ok
+}
+
+// replace is edit, giving what of text went in, as much as t's maxlength
+// lets in, which with step is a step of its own in the history.
+func (p *Page) replace(t Node, text string, del int, step bool) (string, bool) {
 	if !t.IsTextField() || !t.editable() {
-		return false
+		return "", false
 	}
 	v := t.Value()
 	s := p.selOf(t)
 	a, b := s.clamped(v)
+	if max, ok := t.maxLength(); ok && text != "" {
+		text = cutUTF16(text, max-(utf16Len(v)-utf16Len(v[a:b])))
+		if text == "" {
+			return "", false
+		}
+	}
 	if text == "" && a == b {
 		switch {
 		case del < 0 && a > 0:
@@ -538,7 +554,7 @@ func (p *Page) edit(t Node, text string, del int) bool {
 		case del > 0 && b < len(v):
 			b = after(v, b)
 		default:
-			return false
+			return "", false
 		}
 	}
 	before := fieldState{v, s.start, s.end, s.back}
@@ -547,12 +563,38 @@ func (p *Page) edit(t Node, text string, del int) bool {
 		t.p.attrChanged(t.ref(), "value")
 	}
 	s.start, s.end, s.back, s.goal, s.reveal = a+len(text), a+len(text), false, math.NaN(), true
+	if step {
+		p.pushUndo(undoStep{n: t, before: before, after: p.fieldState(t)})
+		return text, true
+	}
 	kind := "insert"
 	if text == "" {
 		kind = typingKind(del)
 	}
 	p.typed(t, before, kind)
-	return true
+	return text, true
+}
+
+// maxLength is text field t's maxlength attribute, if it has one that
+// holds a number not below 0.
+func (t Node) maxLength() (int, bool) {
+	v, ok := t.Attr("maxlength")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	return n, err == nil && n >= 0
+}
+
+// cutUTF16 is as much of s from its start as fits in n UTF-16 code units,
+// none of its characters cut.
+func cutUTF16(s string, n int) string {
+	for i, r := range s {
+		if n -= utf16.RuneLen(r); n < 0 {
+			return s[:i]
+		}
+	}
+	return s
 }
 
 // editStart is a text control and its value before the user's first edit

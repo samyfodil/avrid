@@ -142,6 +142,60 @@ func (p *Page) placeEdit(n Node, x, y float64, extend bool) {
 	p.onEdit(n, "place", data)
 }
 
+// clipboardKey is the clipboard's op that key with modifiers m does, as
+// Chrome binds them on Linux and Windows: Control+C and Control+Insert
+// copy, Control+X and Shift+Delete cut, Control+V and Shift+Insert paste,
+// and Control+Shift+V pastes plain text.
+func clipboardKey(key string, m Mods) string {
+	ctrl, shift := m == Mods{Ctrl: true}, m == Mods{Shift: true}
+	switch {
+	case ctrl && (key == "c" || key == "C" || key == "Insert"):
+		return "copy"
+	case ctrl && (key == "x" || key == "X"), shift && key == "Delete":
+		return "cut"
+	case ctrl && (key == "v" || key == "V"), shift && key == "Insert":
+		return "paste"
+	case m == Mods{Ctrl: true, Shift: true} && (key == "v" || key == "V"):
+		return "pastePlain"
+	}
+	return ""
+}
+
+// ClipboardEdit makes the edit of text field n that a cut or a paste
+// asks, of input type typ: deleteByCut deleting the selection, or
+// insertFromPaste putting text data in its place, its line breaks as the
+// field takes them and as much of it as the field's maxlength lets in,
+// each a step of its own in the history. Unless quiet, as for
+// execCommand, beforeinput fires first, which can cancel it; input fires
+// after. It reports whether n is a field the user can edit.
+func (n Node) ClipboardEdit(typ, data string, quiet bool) bool {
+	if !n.IsTextField() || !n.editable() {
+		return false
+	}
+	p := n.p
+	if !quiet {
+		d := data
+		if typ != "insertFromPaste" {
+			d = ""
+		}
+		if !n.Dispatch(&Event{Type: "beforeinput", Bubbles: true, Cancelable: true, Trusted: true, InputType: typ, InputData: d}) {
+			return true
+		}
+	}
+	text := ""
+	if typ == "insertFromPaste" {
+		text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(data)
+		if !p.doc.IsHTML(n.ref(), dom.TagTextarea) {
+			text = strings.ReplaceAll(text, "\n", " ")
+		}
+	}
+	text, ok := p.replace(n, text, 0, true)
+	if ok || typ == "insertFromPaste" {
+		n.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ, InputData: text})
+	}
+	return true
+}
+
 // ExecEdit makes the edit of input type typ, inserting data, that
 // document.execCommand asks of text field n, which it reports whether it
 // takes: with no beforeinput, and input if the value changed.

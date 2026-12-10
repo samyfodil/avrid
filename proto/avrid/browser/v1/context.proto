@@ -90,6 +90,7 @@ message OpenRequest {
   StorageState storage_state = 17;
   HTTPCredentials http_credentials = 18;
   ProxyOptions proxy = 19;
+  repeated string permissions = 20;
 }
 
 message HTTPCredentials {

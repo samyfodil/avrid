@@ -1744,6 +1744,12 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		p.history(redo, true)
 		return
 	}
+	if op := clipboardKey(key, m); op != "" {
+		if p.onEdit != nil {
+			p.onEdit(t, op, "")
+		}
+		return
+	}
 	if key == "Enter" && t.isLink() {
 		p.keyClick(t)
 		return

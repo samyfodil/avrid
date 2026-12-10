@@ -367,6 +367,7 @@ type OpenRequest struct {
 	StorageState    *StorageState    `protobuf:"bytes,17,opt,name=storage_state,json=storageState,proto3" json:"storage_state,omitempty"`
 	HttpCredentials *HTTPCredentials `protobuf:"bytes,18,opt,name=http_credentials,json=httpCredentials,proto3" json:"http_credentials,omitempty"`
 	Proxy           *ProxyOptions    `protobuf:"bytes,19,opt,name=proxy,proto3" json:"proxy,omitempty"`
+	Permissions     []string         `protobuf:"bytes,20,rep,name=permissions,proto3" json:"permissions,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -530,6 +531,13 @@ func (x *OpenRequest) GetHttpCredentials() *HTTPCredentials {
 func (x *OpenRequest) GetProxy() *ProxyOptions {
 	if x != nil {
 		return x.Proxy
+	}
+	return nil
+}
+
+func (x *OpenRequest) GetPermissions() []string {
+	if x != nil {
+		return x.Permissions
 	}
 	return nil
 }
@@ -6449,7 +6457,7 @@ var File_avrid_browser_v1_context_proto protoreflect.FileDescriptor
 
 const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\n" +
-	"\x1eavrid/browser/v1/context.proto\x12\x10avrid.browser.v1\"\xc6\x05\n" +
+	"\x1eavrid/browser/v1/context.proto\x12\x10avrid.browser.v1\"\xe8\x05\n" +
 	"\vOpenRequest\x12\x14\n" +
 	"\x05width\x18\x01 \x01(\x05R\x05width\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\x05R\x06height\x12\x1d\n" +
@@ -6476,7 +6484,8 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\x11test_id_attribute\x18\x10 \x01(\tR\x0ftestIdAttribute\x12C\n" +
 	"\rstorage_state\x18\x11 \x01(\v2\x1e.avrid.browser.v1.StorageStateR\fstorageState\x12L\n" +
 	"\x10http_credentials\x18\x12 \x01(\v2!.avrid.browser.v1.HTTPCredentialsR\x0fhttpCredentials\x124\n" +
-	"\x05proxy\x18\x13 \x01(\v2\x1e.avrid.browser.v1.ProxyOptionsR\x05proxy\"a\n" +
+	"\x05proxy\x18\x13 \x01(\v2\x1e.avrid.browser.v1.ProxyOptionsR\x05proxy\x12 \n" +
+	"\vpermissions\x18\x14 \x03(\tR\vpermissions\"a\n" +
 	"\x0fHTTPCredentials\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x16\n" +

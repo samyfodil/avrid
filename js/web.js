@@ -1129,14 +1129,109 @@ const argsNeeded = (iface, op, n, got) => {
 	throw new TypeError(`Failed to ${what}: ${n} argument${n > 1 ? 's' : ''} required, but only ${got} present.`);
 };
 
-let clip = '';
+// The async clipboard: what navigator.clipboard reads and writes of the
+// page's clipboard, which it shares with copy and paste (js/clipboard.go),
+// as Chrome has it: text, markup, PNG and SVG images, and types of the
+// page's own, named "web " and a MIME type.
+const clipFail = (op, msg, name) => name ? new DOMException(`Failed to execute '${op}' on 'Clipboard': ${msg}`, name)
+	: new TypeError(`Failed to execute '${op}' on 'Clipboard': ${msg}`);
+const clipKinds = ['text/plain', 'text/html', 'image/png', 'image/svg+xml'];
+const webType = t => /^web [!#$%&'*+.^_`|~0-9a-z-]+\/[!#$%&'*+.^_`|~0-9a-z-]+$/.test(t);
+const itemData = new WeakMap();
+class ClipboardItem {
+	constructor(items, options) {
+		argsNeeded('ClipboardItem', 'constructor', 1, arguments.length);
+		if (items === null || typeof items !== 'object' && typeof items !== 'function') throw new TypeError("Failed to construct 'ClipboardItem': The provided value is not of type '(record<DOMString, (Blob or DOMString or Promise<Blob or DOMString>)>)'.");
+		const data = new Map();
+		for (const k of Object.keys(items)) data.set(k, items[k]);
+		if (!data.size) throw new TypeError("Failed to construct 'ClipboardItem': Empty dictionary argument");
+		itemData.set(this, { data, types: Object.freeze([...data.keys()]) });
+	}
+	get types() { return itemOf(this).types; }
+	getType(type) {
+		const it = itemOf(this);
+		argsNeeded('ClipboardItem', 'getType', 1, arguments.length);
+		type = String(type);
+		if (!it.data.has(type)) return Promise.reject(new DOMException("Failed to execute 'getType' on 'ClipboardItem': The type was not found", 'NotFoundError'));
+		return Promise.resolve(it.data.get(type)).then(v => v instanceof g.Blob ? v : new g.Blob([String(v)], { type }));
+	}
+	static supports(type) {
+		argsNeeded('ClipboardItem', 'supports', 1, arguments.length);
+		type = String(type);
+		return clipKinds.includes(type) || webType(type);
+	}
+}
+const itemOf = o => {
+	const it = itemData.get(o);
+	if (!it) throw new TypeError('Illegal invocation');
+	return it;
+};
+// readable reports whether the page may read the clipboard, or rejects
+// op.
+const readable = op => permissionState('clipboard-read') === 'granted' ? null : Promise.reject(clipFail(op, 'Read permission denied.', 'NotAllowedError'));
+// htmlDocument is markup as a document of its own serializes it.
+const htmlDocument = s => new g.DOMParser().parseFromString(s, 'text/html').documentElement.outerHTML;
 class Clipboard extends EventTarget {
 	constructor(key) {
 		if (key !== made) illegal('Clipboard');
 		super();
 	}
-	async writeText(t) { clip = String(t); }
-	async readText() { return clip; }
+	read(options) {
+		return readable('read') ?? Promise.resolve().then(() => {
+			const raw = new Set(options?.unsanitized ?? []);
+			const data = new Map();
+			for (const [t, v] of h.clipRead()) {
+				if (!clipKinds.includes(t) && !webType(t)) continue;
+				let x = v;
+				if (t === 'text/html' && !raw.has(t)) x = sanitized(v);
+				data.set(t, new g.Blob([x], { type: t.startsWith('web ') ? t.slice(4) : t }));
+			}
+			if (!data.size) return [];
+			const it = Object.create(ClipboardItem.prototype);
+			itemData.set(it, { data, types: Object.freeze([...data.keys()]) });
+			return [it];
+		});
+	}
+	readText() {
+		return readable('readText') ?? Promise.resolve(h.clipRead().find(x => x[0] === 'text/plain')?.[1] ?? '');
+	}
+	write(items) {
+		if (arguments.length < 1) return Promise.reject(clipFail('write', '1 argument required, but only 0 present.'));
+		let list;
+		try {
+			list = Array.from(items, x => {
+				if (!itemData.has(x)) throw clipFail('write', "Failed to convert value to 'ClipboardItem'.");
+				return x;
+			});
+		} catch (e) {
+			return Promise.reject(e instanceof TypeError && e.message.startsWith('Failed') ? e : clipFail('write', "The provided value cannot be converted to a sequence."));
+		}
+		if (!list.length) return Promise.resolve();
+		if (list.length > 1) return Promise.reject(clipFail('write', 'Support for multiple ClipboardItems is not implemented.', 'NotAllowedError'));
+		const { data } = itemData.get(list[0]);
+		for (const t of data.keys()) if (!clipKinds.includes(t) && !webType(t)) return Promise.reject(clipFail('write', `Type ${t} not supported on write.`, 'NotAllowedError'));
+		return Promise.all([...data].map(([t, v]) => Promise.resolve(v).then(async x => {
+			const want = t.startsWith('web ') ? t.slice(4) : t;
+			if (x instanceof g.Blob) {
+				if (x.type !== want) throw clipFail('write', `Type ${t} does not match the blob's type ${x.type}`, 'NotAllowedError');
+				x = t.startsWith('image/') ? await x.arrayBuffer() : await x.text();
+			} else x = String(x);
+			return [t, t === 'text/html' ? htmlDocument(x) : x];
+		}))).then(all => { h.clipWrite(all); });
+	}
+	writeText(data) {
+		if (arguments.length < 1) return Promise.reject(clipFail('writeText', '1 argument required, but only 0 present.'));
+		h.clipWrite([['text/plain', String(data)]]);
+		return Promise.resolve();
+	}
+}
+// sanitized is markup as the clipboard's scripts read it: its body's
+// content, with no scripts and no event handlers.
+function sanitized(s) {
+	const d = new g.DOMParser().parseFromString(s, 'text/html');
+	for (const x of [...d.querySelectorAll('script')]) x.remove();
+	for (const x of d.querySelectorAll('*')) for (const a of [...x.attributes]) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
+	return d.body?.innerHTML ?? '';
 }
 const clipboard = new Clipboard(made);
 
@@ -1220,10 +1315,13 @@ const permissionsOff = {
 	'speaker-selection': 'The Speaker Selection API is not enabled.', 'system-wake-lock': 'System Wake Lock is not enabled.',
 	'web-app-installation': 'The Web App Install API is not enabled.',
 };
-let notifications = secure ? 'default' : 'denied';
+// granted are the permissions the page was given beyond Chrome's own.
+const granted = new Set(secure ? h.granted() ?? [] : []);
+let notifications = secure ? granted.has('notifications') ? 'granted' : 'default' : 'denied';
 const permissionState = name => {
 	const [chromeName, state] = permissionStates[name];
 	if (chromeName === 'notifications') return { default: 'prompt', denied: 'denied', granted: 'granted' }[notifications];
+	if (granted.has(name)) return 'granted';
 	return secure || name === 'local-network-access' ? state : 'denied';
 };
 
@@ -1368,8 +1466,8 @@ function corsSafeType(t) {
 }
 // What only a secure context has.
 if (!secure) for (const k of ['deviceMemory', 'clipboard', 'gpu']) delete Navigator.prototype[k];
-iface(Navigator, Clipboard, PluginArray, MimeTypeArray, Plugin, MimeType, NetworkInformation, PermissionStatus, Permissions, UserActivation);
-if (!secure) delete g.Clipboard;
+iface(Navigator, Clipboard, ClipboardItem, PluginArray, MimeTypeArray, Plugin, MimeType, NetworkInformation, PermissionStatus, Permissions, UserActivation);
+if (!secure) delete g.Clipboard, delete g.ClipboardItem;
 define('navigator', new Navigator(made));
 
 // ── the screen and the window on it ─────────────────────────────────────

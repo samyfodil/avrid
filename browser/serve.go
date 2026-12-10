@@ -192,7 +192,8 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 	opt := ContextOptions{Width: int(m.Width), Height: int(m.Height), UserAgent: m.UserAgent, Languages: m.Languages,
 		Dark: m.Dark, MaxMemory: int(m.MaxMemory), ScriptTimeout: time.Duration(m.ScriptTimeout), Files: FileAccess(m.Files),
 		CJKFonts: [2][]byte{m.CjkRegular, m.CjkBold}, NavigationTimeout: time.Duration(m.NavigationTimeout),
-		ActionTimeout: time.Duration(m.ActionTimeout), TestIDAttribute: m.TestIdAttribute, StorageState: stateFromWire(m.StorageState)}
+		ActionTimeout: time.Duration(m.ActionTimeout), TestIDAttribute: m.TestIdAttribute, StorageState: stateFromWire(m.StorageState),
+		Permissions: m.Permissions}
 	if c := m.HttpCredentials; c != nil {
 		opt.HTTPCredentials = &HTTPCredentials{Username: c.Username, Password: c.Password, Origin: c.Origin}
 	}

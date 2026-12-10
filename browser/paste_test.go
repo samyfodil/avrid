@@ -1,0 +1,113 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+// pasteDiffers are the cases of testdata/paste/paste.json whose result
+// differs from Chrome's, by why.
+var pasteDiffers = map[string]string{
+	// Chrome has white space not collapse in a host that takes only
+	// text, white-space: pre-wrap, which avrid's style does not.
+	"cut plaintext": "plaintext-only",
+	// Chrome puts text with tabs in a span that sets white-space: normal.
+	"paste tabs": "tabs",
+}
+
+// TestPasteChrome copies, cuts and pastes as each case of
+// testdata/paste/paste.json does, by keys, execCommand and
+// navigator.clipboard, in a new page of a context whose pages may read
+// the clipboard, which holds "INIT" first, and compares the content, the
+// selection, the events and the clipboard after, line breaks escaped,
+// with Chrome 143's (zz_loc/paste/oracle.mjs), but for the cases
+// pasteDiffers names.
+func TestPasteChrome(t *testing.T) {
+	ctx := context.Background()
+	html, err := os.ReadFile("testdata/paste/paste.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("testdata/paste/paste.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases [][]json.RawMessage
+	if err := json.Unmarshal(src, &cases); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write(html)
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Permissions: []string{"clipboard-read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/paste/paste.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants := strings.Split(strings.TrimSuffix(string(want), "\n"), "\n")
+	if len(wants) != len(cases) {
+		t.Fatalf("%d results for %d cases", len(wants), len(cases))
+	}
+	for i, cs := range cases {
+		var name string
+		if err := json.Unmarshal(cs[0], &name); err != nil {
+			t.Fatal(err)
+		}
+		p, err := c.NewPage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Evaluate(ctx, "() => clip({ 'text/plain': 'INIT' })", nil); err != nil {
+			t.Fatal(err)
+		}
+		k := p.Keyboard()
+		for _, raw := range cs[1:] {
+			var step []string
+			if err := json.Unmarshal(raw, &step); err != nil {
+				t.Fatal(err)
+			}
+			switch op, args := step[0], step[1:]; op {
+			case "js":
+				_, err = p.Evaluate(ctx, "src => (0, eval)(src)", args[0])
+			case "type":
+				err = k.Type(ctx, args[0])
+			case "press":
+				for _, key := range args {
+					if err = k.Press(ctx, key); err != nil {
+						break
+					}
+				}
+			}
+			if err != nil {
+				t.Fatalf("%s: %v: %v", name, step, err)
+			}
+		}
+		got := name + ": " + strings.ReplaceAll(evalString(t, p, "() => dump()", nil), "\n", `\n`)
+		p.Close()
+		_, known := pasteDiffers[name]
+		switch {
+		case got != wants[i] && !known:
+			t.Errorf("got  %s\nwant %s", got, wants[i])
+		case got == wants[i] && known:
+			t.Errorf("%s: as Chrome has it, no longer to be in pasteDiffers", name)
+		}
+	}
+}
