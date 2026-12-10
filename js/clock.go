@@ -100,6 +100,24 @@ func (r *Runtime) Pause() {
 		r.Pass(0)
 	}
 	r.setClock(true, true, false)
+	r.alignFrames()
+}
+
+// alignFrames has the frames' Date read the page's time, as Playwright's
+// one clock has every frame read, rather than each its own, read a moment
+// apart from the page's, which once paused could stand a part of a
+// millisecond behind.
+func (r *Runtime) alignFrames() {
+	t, ok := r.Time()
+	if !ok {
+		return
+	}
+	for _, fd := range r.frames {
+		if c := fd.rt; c != nil {
+			c.clock.fake, c.clock.at = &FakeTime{Wall: t.Wall, Fixed: t.Fixed}, c.ms()
+			c.alignFrames()
+		}
+	}
 }
 
 // Resume has the page's clock follow the system's again from where it is.
