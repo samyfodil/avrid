@@ -9,21 +9,40 @@ import (
 	"testing"
 )
 
-// pasteDiffers are the cases of testdata/paste/paste.json whose result
-// differs from Chrome's, by why.
-var pasteDiffers = map[string]string{
-	// Chrome puts text with tabs in a span that sets white-space: normal.
-	"paste tabs": "tabs",
-}
-
 // TestPasteChrome copies, cuts and pastes as each case of
 // testdata/paste/paste.json does, by keys, execCommand and
 // navigator.clipboard, in a new page of a context whose pages may read
 // the clipboard, which holds "INIT" first, and compares the content, the
 // selection, the events and the clipboard after with Chrome 143's
-// (zz_loc/paste/oracle.mjs), but for the cases pasteDiffers names.
+// (zz_loc/paste/oracle.mjs).
 func TestPasteChrome(t *testing.T) {
-	chromeCases(t, "testdata/paste/paste", pasteDiffers, ContextOptions{Permissions: []string{"clipboard-read"}},
+	chromeCases(t, "testdata/paste/paste", nil, ContextOptions{Permissions: []string{"clipboard-read"}},
+		"() => clip({ 'text/plain': 'INIT' })")
+}
+
+// pasteTextDiffers are the cases of testdata/paste/text.json whose
+// result differs from Chrome's, by why.
+var pasteTextDiffers = map[string]string{
+	// Chrome writes white-space as its longhands, which a style
+	// attribute here keeps whole.
+	"tab nowrap": "longhands",
+	// Chrome leaves another line break, and in the middle of the bold,
+	// the caret before it.
+	"lines end of bold":    "lines in bold",
+	"lines middle of bold": "lines in bold",
+	// Chrome puts the tab alone in the span of white space, and the text
+	// after it in the color after.
+	"tab middle of color span": "tab in color",
+}
+
+// TestPasteTextChrome pastes plain text as each case of
+// testdata/paste/text.json does, with tabs, lines, and spaces, where
+// white space keeps them or not, and at the ends and in the middle of
+// links and elements that style text, whose node of text each piece is
+// in the page shows, as TestPasteChrome does, but for the cases
+// pasteTextDiffers names.
+func TestPasteTextChrome(t *testing.T) {
+	chromeCases(t, "testdata/paste/text", pasteTextDiffers, ContextOptions{Permissions: []string{"clipboard-read"}},
 		"() => clip({ 'text/plain': 'INIT' })")
 }
 

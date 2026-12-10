@@ -35,10 +35,9 @@ var insertDiffers = map[string]string{
 	`"<style>b{}</style>X" @ "abc" t0:1`:              "text",
 	`"<span>X</span>" @ "<a href=\"#\">abc</a>" t0:1`: "text",
 	// Chrome puts blocks in a link as inline blocks in links of their
-	// own, and writes a split element's style attribute anew.
-	`"<div>X</div>" @ "<a href=\"#\">abc</a>" t0:1`:                "link",
-	`"<div>X</div><div>Y</div>" @ "<a href=\"#\">abc</a>" t0:1`:    "link",
-	`"<div>X</div>" @ "<span style=\"color:red\">abc</span>" t0:1`: "style",
+	// own.
+	`"<div>X</div>" @ "<a href=\"#\">abc</a>" t0:1`:             "link",
+	`"<div>X</div><div>Y</div>" @ "<a href=\"#\">abc</a>" t0:1`: "link",
 	// Chrome selects the text after a script it drops.
 	`"X<script>window.ran=1</script>Y" @ "<div>abc</div>" t0:1`: "script",
 	// Empty blocks.

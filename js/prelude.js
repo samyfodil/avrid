@@ -2237,6 +2237,7 @@ class CSSStyleDeclaration {
 		this.setProperty(p, '');
 		return v;
 	}
+	[Symbol.iterator]() { return [...this.#io.map().keys()][Symbol.iterator](); }
 }
 
 const attrStyle = el => ({
@@ -2246,15 +2247,18 @@ const attrStyle = el => ({
 	setMap: m => setDeclarations(el, m),
 });
 const styleProxy = el => declProxy(attrStyle(el));
+// isIndex reports whether property key k is an array index.
+const isIndex = k => typeof k === 'string' && /^(0|[1-9]\d*)$/.test(k) && +k < 2 ** 32 - 1;
 const declProxy = io => new Proxy(new CSSStyleDeclaration(made, io), {
 	get(t, k, recv) {
 		if (typeof k !== 'string' || k in t) {
 			const v = Reflect.get(t, k, t);
 			return typeof v === 'function' ? v.bind(t) : v;
 		}
+		if (isIndex(k)) return +k < t.length ? t.item(+k) : undefined;
 		return t.getPropertyValue(kebab(k));
 	},
-	has: hasProperty,
+	has: (t, k) => isIndex(k) ? +k < t.length : hasProperty(t, k),
 	set(t, k, v) {
 		if (typeof k !== 'string' || k in t) return Reflect.set(t, k, v, t);
 		t.setProperty(kebab(k), v);
@@ -8765,7 +8769,11 @@ function takeLine(l, c, keep) {
 		if (next === l.br) next = l.br.nextSibling;
 		l.br.remove();
 	}
-	for (const x of nodes) x.remove();
+	for (const x of nodes) {
+		x.remove();
+		// Chrome moves a line as markup it writes anew.
+		if (x.nodeType === 1) for (const el of [x, ...x.querySelectorAll('[style]')]) if (el.hasAttribute('style')) el.setAttribute('style', el.style.cssText);
+	}
 	while (p !== c && !p.firstChild) {
 		const up = p.parentNode;
 		prev = p.previousSibling, next = p.nextSibling;
@@ -9352,10 +9360,12 @@ function commandTarget() {
 // user's keys and execCommand.
 
 // clipTarget is the element the clipboard's events fire at: the focused
-// text field, else the element the selection starts in, or the body.
+// text field, else the element the selection starts in, a caret where
+// Chrome canonically has it, or the body.
 function clipTarget(field) {
 	if (field) return field;
-	const n = selection.range?.startContainer;
+	const r = selection.range;
+	const n = r?.collapsed ? (visiblePos(r.startContainer, r.startOffset) ?? [r.startContainer])[0] : r?.startContainer;
 	return (n?.nodeType === 1 ? n : n?.parentNode?.nodeType === 1 ? n.parentNode : null) ?? document.body ?? document.documentElement;
 }
 
@@ -9479,8 +9489,224 @@ function pasteInto(host, items, plain) {
 		img.setAttribute('src', 'data:image/png;base64,' + g.btoa(s));
 		img.setAttribute('alt', '');
 		insertAtom(host, img);
-	} else insertFragment(host, textFragment(text, blockOf(caret()[0], host), host), text.includes('\n') && text.endsWith('\n'));
+	} else pasteText(host, text);
 	return true;
+}
+
+// pasteText puts plain text in place of the caret in host as Chrome
+// pastes it: as it is where white space keeps line breaks; else a line
+// as pasteLine has it, or lines each a paragraph of their own, in which
+// a run of what went in that starts with a tab and so lacks the white
+// space there is put in a span that gives it.
+function pasteText(host, text) {
+	const [n] = caret();
+	const ws = g.getComputedStyle(n.nodeType === 3 ? n.parentNode : n).whiteSpace;
+	if (/^(pre|pre-wrap|pre-line|break-spaces)$/.test(ws)) return pasteRaw(host, text);
+	if (!text.includes('\n')) return pasteLine(host, text, ws);
+	const f = textFragment(text, blockOf(n, host), host);
+	const tabs = [...f.childNodes].map(p => p.firstChild).filter(isTabSpan);
+	insertFragment(host, f, text.endsWith('\n'));
+	// Chrome's match of the style splits the text at the end of what went in.
+	const [cn, co] = caret();
+	if (cn.nodeType === 3 && co > 0 && co < cn.data.length) cn.splitText(co);
+	for (const t of tabs) if (t.isConnected) wrapRun(t, ws);
+}
+
+const isTabSpan = n => n?.localName === 'span' && n.getAttribute('style') === 'white-space:pre';
+
+// wrapRun puts the run of inline nodes that tab span t starts, to a block
+// or the caret, in a span of white space ws, as Chrome matches the style
+// where text goes, if t lacks it: the span t is if it is alone.
+function wrapRun(t, ws) {
+	const css = wsChange(ws, g.getComputedStyle(t).whiteSpace);
+	if (!css) return;
+	const [cn, co] = caret(), run = [t];
+	for (let x = t.nextSibling; x && !isBlock(x); x = x.nextSibling) {
+		if (x === cn || x.contains(cn)) {
+			if (cn.nodeType === 3 && co < cn.data.length) cn.splitText(co);
+			if (cn !== x || co > 0) run.push(x);
+			break;
+		}
+		run.push(x);
+	}
+	if (run.length === 1) return void t.setAttribute('style', t.style.cssText + ' ' + css);
+	const sp = document.createElement('span');
+	sp.setAttribute('style', css);
+	t.before(sp);
+	sp.append(...run);
+	setCaret(cn, co);
+}
+
+// wsChange is the declaration that gives text of white space have the
+// white space want, or '' if it has it.
+function wsChange(want, have) {
+	return want === have ? '' : 'white-space: ' + want + ';';
+}
+
+// pasteRaw puts text as it is in place of the caret in host, into the
+// text there, or for text that ends in a line break, in a text node of
+// its own after the text before it, the caret after it.
+function pasteRaw(host, text) {
+	if (!text.endsWith('\n')) {
+		const f = document.createDocumentFragment();
+		f.append(text);
+		return insertFragment(host, f);
+	}
+	const t = document.createTextNode(text);
+	insertAt(t, ...caret());
+	const prev = t.previousSibling, next = t.nextSibling;
+	if (prev?.nodeType === 3) {
+		prev.appendData(text);
+		t.remove();
+		return setCaret(...(next?.nodeType === 3 ? [next, 0] : [prev, prev.data.length]));
+	}
+	setCaret(...(next?.nodeType === 3 ? [next, 0] : [t, text.length]));
+}
+
+// styledTag reports whether element e gives text a style as an element
+// Chrome's editing knows does, or as a span with a style attribute alone.
+const styledTag = e => /^(b|strong|i|em|u|s|strike|sub|sup|font)$/.test(e.localName) || e.localName === 'span' && e.attributes.length === 1 && e.hasAttribute('style');
+
+// pushedDown reports whether Chrome's paste takes the style of styled
+// element e off it to put it back on all but what went in: a <b>, whose
+// weight in the style it matches is a number, not "bold", or an element
+// whose style attribute sets a style of text.
+const pushedDown = e => /^(b|strong)$/.test(e.localName) || !!e.getAttribute?.('style') && ['color', 'font-weight', 'font-style', 'font-family', 'font-size'].some(p => e.style.getPropertyValue(p));
+
+// pasteLine puts text of one line in place of the caret in host as
+// Chrome's paste matches the style of where it goes, whose white space is
+// ws: into the text at the caret where no element that styles text holds
+// it; else where the caret is but after elements it is at the end of,
+// out of a link at its edge, what goes in then in elements that give it
+// the styles of text where it went that it lacks at its start, those of a
+// <font> in one, the white space outside the others, the outermost
+// merged with one like it beside it, or if an element Chrome pushes its
+// style down from holds it, in it, which a run with a tab that lacks the
+// white space splits, the caret at its end.
+function pasteLine(host, text, ws) {
+	let [n, o] = caret();
+	[n, o] = visiblePos(n, o) ?? [n, o];
+	setCaret(n, o);
+	const b = blockOf(n, host), f = textFragment(text, b, host);
+	const styledAt = (n, o) => {
+		let top = null;
+		for (let e = n.nodeType === 3 ? n.parentNode : n; e && e !== b && e !== host; e = e.parentNode) if (styledTag(e)) top = e;
+		return top;
+	};
+	if (f.childNodes.length === 1 && f.firstChild.nodeType === 3 && !styledAt(n, o)) return insertFragment(host, f);
+	const at0 = n.nodeType === 3 ? n.parentNode : n;
+	const want = new Map(typingOrder.filter(c => c !== 'backColor').map(c => [c, textStyles[c].value ? valueOf(c) : stateOf(c)]));
+	for (let e = at0; e !== b && e; e = e.parentNode) {
+		if (e.localName !== 'a') continue;
+		if (!showsBetween(e, 0, n, o)) [n, o] = [e.parentNode, indexOf(e)];
+		else if (!showsBetween(n, o, e, e.childNodes.length)) [n, o] = [e.parentNode, indexOf(e) + 1];
+		break;
+	}
+	while (n !== b && !isBr(n.childNodes?.[o]) && !showsBetween(n, o, n, nodeLength(n))) [n, o] = [n.parentNode, indexOf(n) + 1];
+	let pushed = null;
+	for (let e = n.nodeType === 3 ? n.parentNode : n; e && e !== b; e = e.parentNode) if (styledTag(e) && pushedDown(e)) pushed = e;
+	if (n.nodeType === 3) {
+		if (o === 0) o = indexOf(n);
+		else if (o === n.data.length) o = indexOf(n) + 1;
+		else {
+			n.splitText(o);
+			o = indexOf(n) + 1;
+		}
+		n = n.parentNode;
+	}
+	const ph = n.childNodes[o];
+	if (ph && isPlaceholder(ph)) ph.remove();
+	const ins = [...f.childNodes];
+	n.insertBefore(f, n.childNodes[o] ?? null);
+	const first = ins[0], last = ins.at(-1);
+	const tabFirst = isTabSpan(first) && !!wsChange(ws, g.getComputedStyle(first).whiteSpace);
+	if (pushed) return pushInto(pushed, ins, tabFirst ? ws : '');
+	const lead = first.nodeType === 3 ? first : first.firstChild;
+	const add = typingOrder.filter(c => {
+		const st = textStyles[c], v = want.get(c);
+		if (!want.has(c)) return false;
+		return st.value ? !st.same(st.value(lead), v) : v === true && !st.has(lead);
+	});
+	let outer = null, inner = null;
+	const nest = el => {
+		if (inner) inner.append(el);
+		else outer = el;
+		inner = el;
+	};
+	const fonts = add.filter(c => textStyles[c].attr);
+	if (fonts.length) {
+		const ft = document.createElement('font');
+		for (const c of fonts) ft.setAttribute(textStyles[c].attr, c === 'foreColor' ? fontColor(want.get(c)) : String(want.get(c)));
+		nest(ft);
+	}
+	if (tabFirst) {
+		if (ins.length === 1) first.setAttribute('style', first.style.cssText + ' ' + wsChange(ws, g.getComputedStyle(first).whiteSpace));
+		else {
+			const sp = document.createElement('span');
+			sp.setAttribute('style', wsChange(ws, g.getComputedStyle(first).whiteSpace));
+			nest(sp);
+		}
+	}
+	for (const c of add) if (textStyles[c].tag) nest(document.createElement(textStyles[c].tag));
+	if (outer) {
+		first.before(outer);
+		inner.append(...ins);
+		let w = outer;
+		if (identical(w, w.nextSibling)) {
+			const nx = w.nextSibling;
+			nx.prepend(...w.childNodes);
+			w.remove();
+			w = nx;
+		}
+		if (identical(w.previousSibling, w)) {
+			const pv = w.previousSibling;
+			w.prepend(...pv.childNodes);
+			pv.remove();
+		}
+		return setCaret(...endOf(last));
+	}
+	const end = endOf(last);
+	if (first.nodeType === 3 && first.previousSibling?.nodeType === 3) {
+		const pv = first.previousSibling;
+		if (end[0] === first) end[0] = pv, end[1] += pv.data.length;
+		pv.appendData(first.data);
+		first.remove();
+	}
+	setCaret(...end);
+}
+
+// pushInto finishes putting nodes ins in element e, whose style Chrome's
+// paste pushes down off them and puts back: the text around them stays
+// apart, their style attributes are written anew, and e becomes the
+// element that gives its style; with a run that lacks white space ws,
+// that element splits around them, which go in a span of ws holding
+// another, and the caret lands at the end of e, where Chrome's paste
+// leaves it.
+function pushInto(e, ins, ws) {
+	for (const x of ins) if (x.nodeType === 1) for (const el of [x, ...x.querySelectorAll('[style]')]) if (el.hasAttribute('style')) el.setAttribute('style', el.style.cssText);
+	let el = e;
+	if (!/^(b|strong)$/.test(e.localName)) {
+		const c = e.style.getPropertyValue('color');
+		if (!c || e.style.length !== 1) return void setCaret(...lastPos(e));
+		el = document.createElement('font');
+		el.setAttribute('color', fontColor(c));
+		e.replaceWith(el);
+		el.append(...e.childNodes);
+	} else if (e.localName === 'strong') {
+		el = document.createElement('b');
+		e.replaceWith(el);
+		el.append(...e.childNodes);
+	}
+	if (ws && ins[0].parentNode === el) {
+		const after = el.cloneNode(false), mid = el.cloneNode(false), sp = document.createElement('span');
+		sp.setAttribute('style', wsChange(ws, g.getComputedStyle(ins[0]).whiteSpace));
+		while (ins.at(-1).nextSibling) after.append(ins.at(-1).nextSibling);
+		mid.append(...ins);
+		sp.append(mid);
+		el.after(sp, after);
+		el = after;
+	}
+	setCaret(...lastPos(el));
 }
 
 // pasteHTML puts the content of markup in place of the caret in host, as

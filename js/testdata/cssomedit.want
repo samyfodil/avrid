@@ -33,3 +33,4 @@ mediamut=@media screen, print {
   .y { color: rgb(2, 2, 2); }
 } | screen, print | screen, print | rgb(7, 8, 9)
 csstextset=@media screen, print
+index=color | top |  | true | false | color,top | 2

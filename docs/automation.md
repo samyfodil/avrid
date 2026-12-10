@@ -325,11 +325,15 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   the images or the unselectable text left out. From content, copying also puts the markup with
   the style it shows in; pasting into
   content puts that markup, its style where it changes nothing left out, else an image, else the
-  text, its lines paragraphs as Chrome makes them; a text field takes the text with its line
-  breaks as it takes them, no more than its `maxlength` lets in. The pages of a context share
-  one clipboard, which `navigator.clipboard` and `ClipboardItem` read and write as Chrome's do:
-  text, markup, PNG and SVG images and `web ` types, read only with the `clipboard-read`
-  permission.
+  text, its lines paragraphs as Chrome makes them, its tabs in spans that keep them, as it is
+  where white space keeps line breaks, and with the style of where it goes as Chrome matches
+  it: after styled elements the caret is at the end of, in elements that give the text their
+  style, a run that starts with a tab in a span of the white space there, and in the middle of
+  bold or colored text, the caret left at its end as Chrome leaves it. A text field takes the
+  text with its line breaks as it takes them, no more than its `maxlength` lets in. The pages
+  of a context share one clipboard, which `navigator.clipboard` and `ClipboardItem` read and
+  write as Chrome's do: text, markup, PNG and SVG images and `web ` types, in Chrome's order,
+  read only with the `clipboard-read` permission.
 
 Differences from Chrome:
 
@@ -344,8 +348,10 @@ Differences from Chrome:
   are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
 - `insertHTML` drops white space between blocks and comments, which Chrome keeps, and differs
   from Chrome with empty blocks and around a line break in a styled element.
-- Text pasted with a tab is not put in the span setting `white-space: normal` that Chrome puts
-  it in.
+- Plain text pasted where white space is `nowrap` keeps `white-space` whole in the style
+  attributes it gets, where Chrome writes `white-space-collapse`; lines of it pasted into bold
+  text leave one line break where Chrome leaves two, and a tab pasted into the middle of a span
+  that colors text goes in other elements than Chrome's.
 - Typing in a text field goes on in its step when the caret moves away and back between keys,
   where Chrome starts another, and the records a MutationObserver gets of an undo are of the
   nodes it moves one at a time, where Chrome's can group them otherwise.

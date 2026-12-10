@@ -1,0 +1,85 @@
+<!doctype html>
+<div id=e contenteditable>a<b>b</b>c<div>red <i>it</i></div></div>
+<div id=f contenteditable>xyz</div>
+<div id=w contenteditable style="white-space:pre-wrap">xyz</div>
+<div id=s contenteditable>x<b>y</b>z</div>
+<div id=u contenteditable style="color:blue">xyz</div>
+<div id=o contenteditable style="white-space:nowrap">xyz</div>
+<div id=k contenteditable>x<a href="#">y</a>z</div>
+<div id=v contenteditable>x<b>yy</b>z</div>
+<div id=ib contenteditable>x<i><b>y</b></i>z</div>
+<div id=cs contenteditable>x<span style="color:red">y</span>z</div>
+<div id=cm contenteditable>x<span style="color:red">yy</span>z</div>
+<div id=ibm contenteditable>x<i><b>yy</b></i>z</div>
+<div id=um contenteditable>x<u>yy</u>z</div>
+<div id=g contenteditable=plaintext-only>pt</div>
+<div id=n contenteditable>a&nbsp;b c<br>d</div>
+<input id=i value="hello world">
+<textarea id=t>ta</textarea>
+<input id=r readonly value=ro>
+<input id=m maxlength=6 value=abc>
+<p id=q>pl <span style="color:red">red</span> x</p>
+<script>
+var log = [];
+const name = n => n ? n.id || n.nodeName : 'null';
+const dtText = d => d ? ' dt=' + JSON.stringify(d.types) + JSON.stringify(d.getData('text/plain')) + JSON.stringify(d.getData('text/html')) : '';
+for (const t of ['copy', 'cut', 'paste', 'beforeinput', 'input']) document.addEventListener(t, e => {
+	let s = t + '@' + name(e.target);
+	if (e.clipboardData !== undefined) {
+		const d = e.clipboardData;
+		s += ' ' + e.constructor.name + ' ' + e.isTrusted + ' ' + e.bubbles + ' ' + e.cancelable + ' ' + e.composed;
+		s += ' ' + JSON.stringify(d.types) + ' ' + d.types.map(x => x === 'Files' ? 'files ' + [...d.files].map(f => f.name + ' ' + f.type).join() : JSON.stringify(d.getData(x))).join(' ');
+	}
+	if (e.inputType !== undefined) s += ' ' + e.inputType + ' ' + JSON.stringify(e.data) + dtText(e.dataTransfer) + ' ' + e.cancelable;
+	log.push(s);
+}, true);
+// leaf is the text leaf k of element id, in document order.
+function leaf(id, k) {
+	const w = document.createTreeWalker(document.getElementById(id), NodeFilter.SHOW_TEXT);
+	for (let i = 0; i <= k; i++) w.nextNode();
+	return w.currentNode;
+}
+// sel selects in content from "tK:o" to another, focusing its host.
+function sel(id, a, b = a) {
+	document.getElementById(id).focus();
+	const [x, y] = [a, b].map(s => s.slice(1).split(':').map(Number));
+	getSelection().setBaseAndExtent(leaf(id, x[0]), x[1], leaf(id, y[0]), y[1]);
+}
+function fld(id, a, b = a) {
+	const f = document.getElementById(id);
+	f.focus();
+	f.setSelectionRange(a, b);
+}
+function none() {
+	document.activeElement.blur();
+	getSelection().removeAllRanges();
+}
+// clip writes items, type to text, to the clipboard.
+function clip(items) {
+	const o = {};
+	for (const [k, v] of Object.entries(items)) o[k] = new Blob([v], { type: k.replace(/^web /, '') });
+	return navigator.clipboard.write([new ClipboardItem(o)]);
+}
+function path(n) {
+	const p = [];
+	for (; n && n !== document.body; n = n.parentNode) p.unshift(n.id || [...n.parentNode.childNodes].indexOf(n));
+	return p.join('/');
+}
+// tree is element e's content with its text nodes each in brackets.
+function tree(e) {
+	return [...e.childNodes].map(n => n.nodeType === 3 ? '[' + n.data + ']' : n.nodeType === 1 ? n.outerHTML.slice(0, n.outerHTML.indexOf('>') + 1) + tree(n) + '</' + n.localName + '>' : '').join('');
+}
+async function dump() {
+	const s = getSelection();
+	const at = s.rangeCount ? path(s.anchorNode) + ':' + s.anchorOffset + (s.isCollapsed ? '' : ' ' + path(s.focusNode) + ':' + s.focusOffset) : 'none';
+	const items = await navigator.clipboard.read({ unsanitized: ['text/html'] });
+	const c = [];
+	for (const it of items) for (const t of it.types) {
+		const b = await it.getType(t);
+		c.push(t + '=' + (t.startsWith('image/') ? b.size + ' bytes' : JSON.stringify(await b.text())));
+	}
+	return [['f', 'w', 's', 'u', 'o', 'k', 'v', 'ib', 'cs', 'cm', 'ibm', 'um', 'g'].map(id => tree(document.getElementById(id))).join(' # '),
+		['i', 't', 'r', 'm'].map(id => JSON.stringify(document.getElementById(id).value)).join(' '),
+		at, log.join(', '), c.join(' ')].join(' | ');
+}
+</script>

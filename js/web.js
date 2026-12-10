@@ -1180,7 +1180,10 @@ class Clipboard extends EventTarget {
 		return readable('read') ?? Promise.resolve().then(() => {
 			const raw = new Set(options?.unsanitized ?? []);
 			const data = new Map();
-			for (const [t, v] of h.clipRead()) {
+			// Chrome reads the page's own types first, then the system's in
+			// an order of its own.
+			const rank = t => ['text/plain', 'text/html', 'image/svg+xml', 'image/png'].indexOf(t);
+			for (const [t, v] of h.clipRead().sort((a, b) => rank(a[0]) - rank(b[0]))) {
 				if (!clipKinds.includes(t) && !webType(t)) continue;
 				let x = v;
 				if (t === 'text/html' && !raw.has(t)) x = sanitized(v);

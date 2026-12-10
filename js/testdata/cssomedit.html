@@ -33,5 +33,6 @@ t('kfmut', () => { sh2.insertRule('@keyframes k { from { top: 0px } }', 0); cons
 t('kfbad', () => sh2.cssRules[0].appendRule('bogus'));
 t('mediamut', () => { sh2.insertRule('@media screen { }', 0); const m = sh2.cssRules[0]; m.insertRule('.y { color: rgb(2, 2, 2) }', 0); m.media.appendMedium('print'); return [m.cssText, m.media.mediaText, m.conditionText, cs(d)].join(' | '); });
 t('csstextset', () => { const r = sh2.cssRules[0]; r.cssText = '.zz {}'; return r.cssText.slice(0, 20); });
+t('index', () => { const s = d.style; s.cssText = 'color: red; top: 1px'; return [s[0], s[1], s[2], 0 in s, 2 in s, [...s].join(), s.length].join(' | '); });
 window.result = out.join('\n');
 </script></body></html>
