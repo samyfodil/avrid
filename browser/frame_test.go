@@ -785,6 +785,77 @@ func TestBlankFrameNavigateChrome(t *testing.T) {
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
 }
 
+// TestBlankFrameTargetChrome follows links in the document of an
+// about:blank frame with a <base target> of its own, and one the page
+// has, and submits a form of the page with no action and a <base href>,
+// and checks the URLs of the page and its frames after against Chrome
+// 143's: a frame document's links take its own base target, not the
+// page's, and a form with no action goes to its document's URL.
+func TestBlankFrameTargetChrome(t *testing.T) {
+	top, err := os.ReadFile("testdata/blanknav/target.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/blanknav/target.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 400, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		if u, err := url.Parse(r.Request().URL); err == nil && u.Path != "/top" {
+			r.Fulfill(FulfillOptions{ContentType: "text/html", Body: []byte(`<body style="margin:0;background:rgb(0,200,0)">landed`)})
+			return
+		}
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: top})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, cs := range []string{"frametop", "pagebase", "emptyaction"} {
+		if _, err := p.Goto(ctx, "http://t.test/top?case="+cs+"#frag", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if cs == "emptyaction" {
+			_, err = p.Evaluate(ctx, "() => pf.submit()", nil)
+		} else {
+			err = p.Mouse().Click(ctx, 20, 20, MouseOptions{})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var urls []string
+		for range 50 {
+			fs, err := p.Frames(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			urls = urls[:0]
+			for _, f := range fs {
+				urls = append(urls, f.URL)
+			}
+			if !strings.HasSuffix(urls[0], "#frag") || len(urls) > 1 && strings.HasSuffix(urls[1], "/next") {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		got = append(got, cs+": "+strings.Join(urls, " "))
+	}
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}
+
 // TestBlankFrameCSSOMChrome changes the style sheets of the document of
 // an about:blank frame through the CSSOM, inserting, changing and
 // deleting rules, disabling a sheet and adopting a constructed one, and

@@ -1764,10 +1764,15 @@ func (p *Page) activate(t Node, e *Event) {
 // for the embedder to load in the navigable the target chooses.
 func (p *Page) OnNavigate(fn func(from Node, url, target string)) { p.onNavigate = fn }
 
-// baseTarget is the target of the document's first base element with
-// one, the target of the links and forms that name none.
-func (p *Page) baseTarget() string {
-	b, _ := p.Document().QuerySelector("base[target]")
+// baseTarget is the target of the first base element with one in the
+// document node n is in, the page's or an about:blank frame's, the
+// target of its links and forms that name none.
+func (p *Page) baseTarget(n dom.Ref) string {
+	doc := p.Document()
+	if d := p.shadowTop(n); p.inFrame(d) {
+		doc = p.node(d)
+	}
+	b, _ := doc.QuerySelector("base[target]")
 	if b.IsZero() {
 		return ""
 	}
@@ -1796,7 +1801,7 @@ func (p *Page) follow(t Node) {
 		}
 		target, ok := a.Attr("target")
 		if !ok {
-			target = p.baseTarget()
+			target = p.baseTarget(a.ref())
 		}
 		p.onNavigate(a, u, target)
 		return

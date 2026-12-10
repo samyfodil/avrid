@@ -1,0 +1,3 @@
+frametop: http://t.test/in/next
+pagebase: http://t.test/top?case=pagebase#frag http://t.test/in/next
+emptyaction: http://t.test/top?x=1#frag http://t.test/top?x=1

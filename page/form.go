@@ -3,6 +3,7 @@ package page
 import (
 	"hash/maphash"
 	"math/rand/v2"
+	"net/url"
 	"strings"
 
 	"github.com/samyfodil/avrid/css"
@@ -438,7 +439,7 @@ func (p *Page) submit(f, s Node, event, user bool) {
 	}
 	if !ok {
 		if target, ok = f.Attr("target"); !ok {
-			target = p.baseTarget()
+			target = p.baseTarget(f.ref())
 		}
 	}
 	if method == "dialog" {
@@ -448,12 +449,22 @@ func (p *Page) submit(f, s Node, event, user bool) {
 	if method == "post" && p.onPost == nil || method != "post" && p.onNavigate == nil {
 		return
 	}
+	// No action is the document's URL, not its base, as HTML has it.
 	action := strings.TrimSpace(attr("formaction", "action"))
 	base := p.baseOf(f.ref())
-	if base == nil {
-		return
+	if action == "" {
+		base, action = nil, "about:blank"
+		if !p.inFrame(p.shadowTop(f.ref())) {
+			action = p.DocumentURL()
+		}
 	}
-	u, err := base.Parse(action)
+	var u *url.URL
+	var err error
+	if base != nil {
+		u, err = base.Parse(action)
+	} else {
+		u, err = url.Parse(action)
+	}
 	if err != nil {
 		return
 	}

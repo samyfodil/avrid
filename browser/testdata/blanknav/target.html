@@ -1,0 +1,9 @@
+<!doctype html><body style="margin:0"><script>
+const c = location.search.slice(6);
+if (c === 'pagebase') document.write('<base target=_top>');
+if (c === 'emptyaction') document.write('<base href="/b/"><form id=pf><input name=x value=1></form>');
+</script><iframe id=f style="border:0;width:300px;height:100px"></iframe>
+<script>
+const d = f.contentDocument;
+d.open(); d.write((c === 'frametop' ? '<base target=_top>' : '') + '<base href="/in/"><body style="margin:0"><a id=a href="next" style="font-size:40px">go</a>'); d.close();
+</script>

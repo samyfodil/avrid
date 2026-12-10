@@ -574,7 +574,7 @@ func (b *blankWin) docURL() string {
 // openDoc empties b's document for a new parser, as document.open does
 // outside the scripts of the parser it has: the document and the window
 // lose their listeners, the document takes the URL of the page whose
-// script opened it, and is loading.
+// script opened it, less its fragment as in Chrome, and is loading.
 func (r *Runtime) openDoc(b *blankWin) {
 	if b.stream != nil {
 		b.stream.Abandon()
@@ -587,7 +587,8 @@ func (r *Runtime) openDoc(b *blankWin) {
 		r.report(err)
 		return
 	}
-	b.stream, b.url, b.closing = s, r.page.URL(), false
+	u, _, _ := strings.Cut(r.page.URL(), "#")
+	b.stream, b.url, b.closing = s, u, false
 	r.call(b.relocate)
 	if b.el == r.loadingFrame {
 		b.mute = true

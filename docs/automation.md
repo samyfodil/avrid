@@ -636,7 +636,9 @@ What a frame is:
   (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). A `<base>` of its own is what
   its URLs and what it loads resolve against (`TestBlankFrameBaseChrome`), and its links and
   forms navigate the frame, which then shows that document though its iframe has no `src`
-  (`TestBlankFrameNavigateChrome`). What the CSSOM makes of its sheets styles it
+  (`TestBlankFrameNavigateChrome`), unless its own `<base target>`, not the page's, names
+  another; a form with no action, there or in the page, goes to its document's URL
+  (`TestBlankFrameTargetChrome`). What the CSSOM makes of its sheets styles it
   (`TestBlankFrameCSSOMChrome`). Taller than its frame, it scrolls under the frame's scroll
   bar, by `scrollTo` and the wheel, which goes on to the page once it can scroll no further,
   with scroll events at its document (`TestBlankFrameScrollChrome`); `scrollIntoView` scrolls
