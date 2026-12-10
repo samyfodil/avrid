@@ -384,6 +384,8 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 	})
 	set("scroll", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray(r.val(0), r.val(0)) })
 	set("elementAt", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(0), nil })
+	set("caretAt", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
+	set("textRects", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray() })
 	set("hasFocus", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(false), nil })
 	set("open", func(wjs.FunctionCall) (wjs.Value, error) {
 		if len(b.writes) == 0 {

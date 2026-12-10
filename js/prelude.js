@@ -1987,6 +1987,26 @@ function retargetIn(n, root) {
 const retargetTo = (n, root) => retargetIn(n, root) ?? n;
 // elementAt is the element at point (x, y) of the viewport as tree root
 // sees it; elementsAt those there from the innermost out, once each.
+// caretAt is where the caret goes for point (x, y) of the viewport: a node
+// and an offset in it, or null.
+const caretAt = (x, y) => {
+	const a = h.caretAt(+x || 0, +y || 0);
+	return a ? [wrap(a[0]), a[1]] : null;
+};
+// A CaretPosition is where the caret goes for a point, as
+// caretPositionFromPoint has it.
+const caretPositions = new WeakMap();
+class CaretPosition {
+	constructor() { illegal('CaretPosition'); }
+	get [Symbol.toStringTag]() { return 'CaretPosition'; }
+	get offsetNode() { return caretPositions.get(this)[0]; }
+	get offset() { return caretPositions.get(this)[1]; }
+	getClientRect() {
+		const r = new Range();
+		r.setStart(...caretPositions.get(this));
+		return r.getBoundingClientRect();
+	}
+}
 const elementAt = (root, x, y) => {
 	const n = wrap(h.elementAt(+x || 0, +y || 0));
 	return n && retargetTo(n, root);
@@ -4802,6 +4822,21 @@ class Document extends Node {
 	getElementsByName(name) { return live(this, 'name', String(name)); }
 	elementFromPoint(x, y) { return this !== document ? null : elementAt(this, x, y); }
 	elementsFromPoint(x, y) { return this !== document ? [] : elementsAt(this, x, y); }
+	caretPositionFromPoint(x, y, options = undefined) {
+		needs("'caretPositionFromPoint' on 'Document'", 2, arguments.length, true);
+		const at = this === document && caretAt(x, y);
+		if (!at) return null;
+		const p = Object.create(CaretPosition.prototype);
+		caretPositions.set(p, at);
+		return p;
+	}
+	caretRangeFromPoint(x = undefined, y = undefined) {
+		const at = this === document && caretAt(x, y);
+		if (!at) return null;
+		const r = new Range();
+		r.setStart(...at);
+		return r;
+	}
 	write(...s) {
 		if (this !== document) return;
 		const t = s.join('');
@@ -5810,28 +5845,37 @@ function carve(r, extract) {
 // nodeRects is the client rects of node n: its boxes', one for each line
 // an inline box or text is on.
 function nodeRects(n) {
-	const a = h.rects(ref(n)) || [];
+	return domRects(h.rects(ref(n)));
+}
+
+// textRects is the client rects of the characters of text n from offset s
+// to e, one for each line they are on.
+function textRects(n, s, e) {
+	return s === 0 && e === n.data.length ? nodeRects(n) : domRects(h.textRects(ref(n), s, e));
+}
+
+function domRects(a) {
 	const out = [];
-	for (let i = 0; i + 3 < a.length; i += 4) out.push(new DOMRect(a[i], a[i + 1], a[i + 2], a[i + 3]));
+	for (let i = 0; a && i + 3 < a.length; i += 4) out.push(new DOMRect(a[i], a[i + 1], a[i + 2], a[i + 3]));
 	return out;
 }
 
 function rangeRects(r) {
 	const b = bounds.get(r);
 	const out = [];
-	const text = t => out.push(...nodeRects(t));
+	const text = (t, s = 0, e = t.data.length) => out.push(...textRects(t, s, e));
 	if (b.sc === b.ec && isChar(b.sc)) {
-		if (b.sc.nodeType === 3) text(b.sc);
+		if (b.sc.nodeType === 3) text(b.sc, b.so, b.eo);
 		return out;
 	}
-	if (b.sc.nodeType === 3) text(b.sc);
+	if (b.sc.nodeType === 3) text(b.sc, b.so);
 	walkContained(b, r.commonAncestorContainer, n => {
 		if (n.nodeType === 3) text(n);
 		if (n.nodeType !== 1) return;
 		out.push(...n.getClientRects());
 		for (const t of textsIn(n)) out.push(...nodeRects(t));
 	});
-	if (b.ec.nodeType === 3 && b.ec !== b.sc) text(b.ec);
+	if (b.ec.nodeType === 3 && b.ec !== b.sc) text(b.ec, 0, b.eo);
 	return out;
 }
 
@@ -6638,10 +6682,32 @@ function moveCaret(host, key, extend) {
 	else setCaret(...at);
 }
 
-// placeCaret puts the caret in host nearest to x, y, in px of the
-// viewport, where the user pressed: at the end of the text nearest it on
-// its line, or between its characters, spread evenly over the line.
-function placeCaret(host, x, y) {
+// placeCaret puts the caret where the user pressed at x, y, in px of the
+// viewport, on node n, as Chrome does: at the place layout has there, as
+// a place the caret shows at, or failing that the first such place in n;
+// with extend, it moves the selection's focus there instead. In an
+// editing host layout has no place in, it goes at the end of the text
+// nearest the point on its line, or between its characters, spread
+// evenly over the line.
+function placeCaret(n, x, y, extend) {
+	const hit = caretAt(x, y);
+	const host = editingHost(n);
+	let at = hit && visiblePos(...hit);
+	if (!at && !hit && host) at = nearestIn(host, x, y);
+	at ??= visiblePos(n, 0);
+	if (extend && selection.range) {
+		if (at) theSelection.extend(...at);
+		return;
+	}
+	if (!at) {
+		selection.range = null;
+		return;
+	}
+	setCaret(...at);
+}
+
+// nearestIn is the place in host for x, y by the rects of its text.
+function nearestIn(host, x, y) {
 	let best = null, far = Infinity;
 	const look = n => {
 		for (let c = n.firstChild; c; c = c.nextSibling) {
@@ -6663,26 +6729,127 @@ function placeCaret(host, x, y) {
 		}
 	};
 	look(host);
-	if (!best) {
-		setCaret(...firstPos(host));
-		return;
-	}
+	if (!best) return firstPos(host);
 	const { c, r, before, total } = best;
 	if (c.nodeType !== 3) {
 		const after = !isBr(c) && x > r.left + r.width / 2;
-		setCaret(c.parentNode, indexOf(c) + (after ? 1 : 0));
-		return;
+		return [c.parentNode, indexOf(c) + (after ? 1 : 0)];
 	}
 	const at = before + Math.min(Math.max(x - r.left, 0), r.width);
 	let o = total > 0 ? Math.round(at / total * c.data.length) : 0;
 	if (o > 0 && o < c.data.length && /[\udc00-\udfff]/.test(c.data[o])) o--;
-	setCaret(c, o);
+	return [c, o];
 }
+
+// visiblePos is boundary point (n, o) as a place the caret shows at, as
+// Blink makes a position canonical: the end of the text before it, or
+// else the start of the text after it, if only what does not show is
+// between them in their block and they are as editable; or else of the
+// nearest text before and after it in the document, the one in the same
+// editing host, or in the same block if both are; or null.
+function visiblePos(n, o) {
+	const host = editingHost(n), b = blockAround(n);
+	if (n.nodeType === 3 && o > 0 && rendered(n) && o >= caretMin(n)) return [n, Math.min(o, n.data.length)];
+	const back = besideBefore(n, o, b, host);
+	if (back) return back;
+	if (n.nodeType === 3 && rendered(n)) return [n, Math.max(o, caretMin(n))];
+	const on = besideAfter(n, o, b, host);
+	if (on) return on;
+	const prev = candidateBefore(n, o), next = candidateAfter(n, o);
+	const ps = !!prev && editingHost(prev[0]) === host, ns = !!next && editingHost(next[0]) === host;
+	if (ps !== ns) return ps ? prev : next;
+	if (!ps) return null;
+	return !b.contains(next[0]) && b.contains(prev[0]) ? prev : next;
+}
+
+// blockAround is the block n is in, or is: where the caret stops going
+// back or on without passing what shows.
+function blockAround(n) {
+	let e = n.nodeType === 1 ? n : n.parentNode;
+	while (e.parentNode?.nodeType === 1 && !isBlock(e) && editingHost(e) !== e) e = e.parentNode;
+	return e;
+}
+
+// rendered reports whether text or atom n has a box: text that shows, or
+// spaces that do not collapse away.
+function rendered(n) {
+	if (n.nodeType === 3 && !shows(n) && !/^[ \t\n\r\f]+$/.test(n.data)) return false;
+	const rs = n.nodeType === 3 ? nodeRects(n) : [...n.getClientRects()];
+	return rs.length > 0 && (n.nodeType !== 3 || shows(n) || rs.some(r => r.width > 0));
+}
+
+// caretMin and caretMax are the first and last places for the caret in
+// text t past spaces that collapse away, the last with one space kept
+// where something shows after it on its line.
+function caretMin(t) {
+	return keepsSpaces(t.parentNode) ? 0 : /^[ \t\n\r\f]*/.exec(t.data)[0].length;
+}
+function caretMax(t, spaced) {
+	if (keepsSpaces(t.parentNode)) return t.data.length;
+	const m = /[ \t\n\r\f]+$/.exec(t.data);
+	return m ? m.index + (spaced ? 1 : 0) : t.data.length;
+}
+
+// besideBefore and besideAfter are the place in block b at the end of
+// the text or atom before (n, o), or the start of that after it, with
+// only what does not show between, as editable as host has it; or null.
+function besideBefore(n, o, b, host) {
+	let c = n.nodeType === 1 && o > 0 ? n.childNodes[o - 1] : prevOut(n, b);
+	while (c) {
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild) c = c.lastChild;
+		if (isBlock(c) || isBr(c) || editingHost(c) !== host) return null;
+		if (isAtom(c)) return rendered(c) ? [c.parentNode, indexOf(c) + 1] : null;
+		if (c.nodeType === 3 && rendered(c)) return [c, caretMax(c, true)];
+		c = prevOut(c, b);
+	}
+	return null;
+}
+function besideAfter(n, o, b, host) {
+	let c = n.nodeType === 1 && o < n.childNodes.length ? n.childNodes[o] : nextOut(n, b);
+	while (c) {
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild) c = c.firstChild;
+		if (isBlock(c) || editingHost(c) !== host) return null;
+		if (isAtom(c)) return rendered(c) ? [c.parentNode, indexOf(c)] : null;
+		if (c.nodeType === 3 && rendered(c)) return [c, caretMin(c)];
+		c = nextOut(c, b);
+	}
+	return null;
+}
+
+// candidateBefore and candidateAfter are the nearest place for the caret
+// before and after (n, o) in the document, past blocks.
+function candidateBefore(n, o) {
+	let c = n.nodeType === 1 && o > 0 ? n.childNodes[o - 1] : prevOut(n, null);
+	while (c) {
+		while (c.nodeType === 1 && !isAtom(c) && c.lastChild) c = c.lastChild;
+		if (isAtom(c) && !isBr(c) && rendered(c)) return [c.parentNode, indexOf(c) + 1];
+		if (c.nodeType === 3 && rendered(c)) return [c, caretMax(c, false)];
+		c = prevOut(c, null);
+	}
+	return null;
+}
+function candidateAfter(n, o) {
+	let c = n.nodeType === 1 && o < n.childNodes.length ? n.childNodes[o] : nextOut(n, null);
+	while (c) {
+		while (c.nodeType === 1 && !isAtom(c) && c.firstChild) c = c.firstChild;
+		if (isAtom(c) && rendered(c)) return [c.parentNode, indexOf(c)];
+		if (c.nodeType === 3 && rendered(c)) return [c, caretMin(c)];
+		c = nextOut(c, null);
+	}
+	return null;
+}
+
+
 
 // editOp is what the page has the user do in editing host n, by op, as
 // page.OnEdit has it, reporting whether an edit changed it.
 function editOp(id, op, data) {
 	const n = wrap(id);
+	if (op === 'place') {
+		const [x, y, shift] = data.split(' ');
+		placeCaret(n, +x, +y, shift === '1');
+		return false;
+	}
 	const host = editingHost(n);
 	if (!host) return false;
 	const was = plainEdit;
@@ -6707,11 +6874,6 @@ function editOp(id, op, data) {
 		case 'move':
 			if (inHost) moveCaret(host, data.replace('+shift', ''), data.endsWith('+shift'));
 			return false;
-		case 'place': {
-			const [x, y] = data.split(' ').map(Number);
-			placeCaret(host, x, y);
-			return false;
-		}
 		}
 		return inHost && edit(host, op, data);
 	} finally {
@@ -6894,7 +7056,7 @@ const globals = {
 	DocumentFragment, Element, HTMLElement, SVGElement, MathMLElement, Document, DOMException, QuotaExceededError, DOMTokenList,
 	CSSStyleDeclaration, NodeList, HTMLCollection, HTMLOptionsCollection, HTMLFormControlsCollection, RadioNodeList, ValidityState, HTMLAllCollection, DOMRect, DOMRectReadOnly, DOMRectList, DOMPoint, DOMPointReadOnly, DOMQuad, SVGPoint, AbortController, AbortSignal, CSS, HTMLDocument, XMLDocument,
 	NodeFilter, TreeWalker, NodeIterator, XPathResult, XPathExpression, XPathEvaluator, StyleSheet, CSSStyleSheet, ShadowRoot, customElements, CustomElementRegistry,
-	AbstractRange, Range, StaticRange, Selection, PromiseRejectionEvent, IdleDeadline,
+	AbstractRange, Range, StaticRange, Selection, CaretPosition, PromiseRejectionEvent, IdleDeadline,
 	TaskController, TaskSignal, TaskPriorityChangeEvent, Scheduler, Scheduling, TimeRanges, DOMStringMap,
 	getSelection: () => theSelection,
 	setTimeout(handler, timeout = 0, ...args) { return setTimer(handler, timeout, args, false, 'TimerHandler:setTimeout'); },

@@ -1,0 +1,431 @@
+package page
+
+import (
+	"math"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/layout"
+	"github.com/samyfodil/avrid/style"
+)
+
+// textShaping is what the page shapes its text with again, to find where
+// the caret goes in a word layout placed: the fonts of its last layout.
+type textShaping struct {
+	res    layout.Resources
+	shaper *layout.TextShaper
+	pens   []layout.Pen
+}
+
+// placedWord is a word or space of a text node on a line, as layout placed
+// it: its box, unsnapped, in px of the page, and its line's top and bottom.
+type placedWord struct {
+	cmd         int32
+	node        dom.Ref
+	w           layout.Word
+	x, y, wd, h float64
+	top, bottom float64
+	line        uint32
+}
+
+// words calls f on each word and space of text node n, or of the text in
+// n if it is an element, as layout placed them, in the order it laid them
+// out.
+func (p *Page) words(n dom.Ref, f func(pw placedWord)) {
+	if p.list == nil || p.list.Words.Len() == 0 {
+		return
+	}
+	cmds := p.list.Cmds.Slice()
+	var ht *hitter
+	each := func(r dom.Ref) {
+		for _, i := range p.boxesOf(r) {
+			c := &cmds[i]
+			if c.Color&layout.BoxGenerated != 0 {
+				continue
+			}
+			w := *p.list.Words.At(int(c.Color >> 2))
+			if w.Style == 0 || w.Off < 0 {
+				continue
+			}
+			g := p.list.Box(c)
+			box := [4]float64{float64(g[0]), float64(g[1]), float64(g[0] + g[2]), float64(g[1] + g[3])}
+			line := [4]float64{box[0], float64(g[1] + w.Top), box[2], float64(g[1] + w.Bottom)}
+			if len(p.list.Spaces.Slice()) > 0 || p.list.Fixed.Len() > 0 || p.list.Stickies.Len() > 0 {
+				if ht == nil {
+					ht = p.placing()
+				}
+				box, line = ht.place(uint32(i), box), ht.place(uint32(i), line)
+			}
+			f(placedWord{cmd: i, node: r, w: w, x: box[0], y: box[1], wd: box[2] - box[0], h: box[3] - box[1],
+				top: line[1], bottom: line[3], line: w.Line})
+		}
+	}
+	if p.doc.Kind(n) == dom.KindText {
+		each(n)
+		return
+	}
+	for r := n; r != 0; r = nextNode(p.doc, r, n) {
+		if p.doc.Kind(r) == dom.KindText {
+			each(r)
+		}
+	}
+}
+
+// pensOf are where the caret goes in word pw, px from its box's left, at
+// byte offsets of its node: a collapsed space is one space wide, the
+// offsets past its first after it.
+func (p *Page) pensOf(pw placedWord) []layout.Pen {
+	w := pw.w
+	if w.Space {
+		return append(p.shaping.pens[:0], layout.Pen{Off: w.Off}, layout.Pen{Off: w.Off + 1, X: float32(pw.wd)})
+	}
+	data := p.doc.Data(pw.node)
+	if int(w.Off)+int(w.N) > len(data) {
+		return nil
+	}
+	if p.shaping.shaper == nil {
+		p.shaping.shaper = layout.NewTextShaper(p.fc, &p.shaping.res, &p.scratch)
+	}
+	pens := p.shaping.shaper.Pens(p.shaping.pens[:0], data[w.Off:w.Off+int32(w.N)], style.Get(p.mem, w.Style), w.Level&1 != 0, w.Ctx)
+	for i := range pens {
+		pens[i].Off += w.Off
+	}
+	p.shaping.pens = pens
+	return pens
+}
+
+// penX is the caret's x in pens before byte off, or the last before it.
+func penX(pens []layout.Pen, off int32) float64 {
+	x := pens[0].X
+	for _, q := range pens {
+		if q.Off > off {
+			break
+		}
+		x = q.X
+	}
+	return float64(x)
+}
+
+// TextRects are the client rects of the characters of text node n from
+// UTF-16 offset start to end, as a range's are: one on each line they are
+// on, from the caret's place before the first to its place after the last,
+// its edges on 64ths of a pixel outside them, as tall as the text's
+// font. A changed document is laid out first.
+func (n Node) TextRects(start, end int) [][4]float64 {
+	if !n.node() || n.p.doc.Kind(n.ref()) != dom.KindText || !n.p.layoutNow() {
+		return nil
+	}
+	p := n.p
+	p.ungenerate()
+	data := p.doc.Data(n.ref())
+	a, b := int32(byteAtUnit(data, start)), int32(byteAtUnit(data, end))
+	var out [][4]float64
+	line := uint32(0)
+	p.words(n.ref(), func(pw placedWord) {
+		lo, hi := pw.w.Off, pw.w.Off+int32(pw.w.N)
+		if hi < a || lo > b || a < b && (hi == a || lo == b) {
+			return
+		}
+		pens := p.pensOf(pw)
+		if len(pens) == 0 {
+			return
+		}
+		x0, x1 := pw.x+penX(pens, max(a, lo)), pw.x+penX(pens, min(b, hi))
+		x0, x1 = min(x0, x1), max(x0, x1)
+		if k := len(out); k > 0 && line == pw.line {
+			r := &out[k-1]
+			r[0], r[2] = min(r[0], x0), max(r[2], x1)
+			return
+		}
+		if a == b && len(out) > 0 {
+			return
+		}
+		line = pw.line
+		out = append(out, [4]float64{x0, pw.y, x1, pw.y + pw.h})
+	})
+	for i, r := range out {
+		l, rt := math.Floor(r[0]*64)/64, math.Ceil(r[2]*64-1e-6)/64
+		out[i] = [4]float64{l, r[1], rt - l, r[3] - r[1]}
+	}
+	return out
+}
+
+// byteAtUnit is the byte offset in UTF-8 text t of UTF-16 offset u, at
+// the start of the character it is in, or the end.
+func byteAtUnit(t []byte, u int) int {
+	for i := 0; i < len(t); {
+		r, sz := utf8.DecodeRune(t[i:])
+		k := utf16.RuneLen(r)
+		if k < 0 {
+			k = 1
+		}
+		if u < k {
+			return i
+		}
+		u -= k
+		i += sz
+	}
+	return len(t)
+}
+
+// unitAtByte is the UTF-16 offset in UTF-8 text t of byte offset b.
+func unitAtByte(t []byte, b int) int {
+	u := 0
+	for i := 0; i < len(t) && i < b; {
+		r, sz := utf8.DecodeRune(t[i:])
+		k := utf16.RuneLen(r)
+		if k < 0 {
+			k = 1
+		}
+		u += k
+		i += sz
+	}
+	return u
+}
+
+// CaretAt is where the caret goes for point (x, y) of the page, as
+// document.caretPositionFromPoint has it in Chrome. Text whose rect, on
+// whole pixels, a pixel at the point overlaps, and whose rect grown out to
+// whole pixels holds the point, takes it, as Blink hit tests text.
+// Otherwise the block the element there is in does, or in it the block
+// beside or above the point, or before or after it where one of them is
+// editable and the other is not; and in a block's lines, the line the
+// point is on, or the start of the next one below it, or the end of the
+// one above; and on a line, the text over the point, or the nearest after
+// it or before it. In text, the caret goes between the characters
+// nearest the point. It is the text node and its UTF-16 offset, or a node
+// and the index of a child in it.
+func (p *Page) CaretAt(x, y float64) (Node, int, bool) {
+	hit := p.ElementAt(x, y)
+	if hit.IsZero() || !p.layoutNow() {
+		return Node{}, 0, false
+	}
+	p.ungenerate()
+	x, y = math.Floor(x*64)/64, math.Floor(y*64)/64
+	b := hit.ref()
+	for b != 0 && p.doc.IsElement(b) && p.inlineLevel(b) {
+		b = p.doc.Parent(b)
+	}
+	for depth := 0; b != 0 && depth < 512; depth++ {
+		if ws := p.lineWords(b); len(ws) > 0 {
+			items := caretItems(ws)
+			if depth == 0 {
+				if it, ok := textHit(items, x, y); ok {
+					return p.caretIn(ws, it, x)
+				}
+			}
+			return p.caretInLines(ws, items, x, y)
+		}
+		c := p.childBlockAt(b, y)
+		if c == 0 {
+			return p.node(b), 0, true
+		}
+		if b != p.DocumentElement().ref() && p.node(c).IsContentEditable() != p.node(b).IsContentEditable() {
+			i := p.childIndex(c)
+			if bx, _, bw, _, ok := p.node(c).bounds(true); ok && x-bx >= bw/2 {
+				i++
+			}
+			return p.node(b), i, true
+		}
+		b = c
+	}
+	return Node{}, 0, false
+}
+
+// inlineLevel reports whether element n lays out in its parent's lines.
+func (p *Page) inlineLevel(n dom.Ref) bool {
+	r := p.styleOf(n)
+	if r == 0 {
+		return false
+	}
+	switch style.Get(p.mem, r).Display {
+	case style.DisplayInline, style.DisplayContents:
+		return true
+	}
+	return false
+}
+
+// blockOf is the block whose lines text node or element n is on.
+func (p *Page) blockOf(n dom.Ref) dom.Ref {
+	b := p.doc.Parent(n)
+	for b != 0 && p.doc.IsElement(b) && p.inlineLevel(b) {
+		b = p.doc.Parent(b)
+	}
+	return b
+}
+
+// lineWords are the words on the lines of block b.
+func (p *Page) lineWords(b dom.Ref) []placedWord {
+	var ws []placedWord
+	p.words(b, func(pw placedWord) {
+		if p.blockOf(pw.node) == b {
+			ws = append(ws, pw)
+		}
+	})
+	return ws
+}
+
+// childBlockAt is the child box of block b whose content point y goes
+// in, as Blink has it: the first whose bottom is below y, or else the
+// last; 0 if b has none that is shown.
+func (p *Page) childBlockAt(b dom.Ref, y float64) dom.Ref {
+	last := dom.Ref(0)
+	for c := p.doc.FirstChild(b); c != 0; c = p.doc.Next(c) {
+		if !p.doc.IsElement(c) {
+			continue
+		}
+		r := p.styleOf(c)
+		if r == 0 {
+			continue
+		}
+		s := style.Get(p.mem, r)
+		if s.Float != style.FloatNone || s.Position == style.PosAbsolute || s.Position == style.PosFixed || s.Flags&style.Hidden != 0 {
+			continue
+		}
+		_, by, _, bh, ok := p.node(c).bounds(true)
+		if !ok || bh <= 0 {
+			continue
+		}
+		if y < by+bh {
+			return c
+		}
+		last = c
+	}
+	return last
+}
+
+// childIndex is the index of node n among its parent's children.
+func (p *Page) childIndex(n dom.Ref) int {
+	i := 0
+	for c := p.doc.FirstChild(p.doc.Parent(n)); c != 0 && c != n; c = p.doc.Next(c) {
+		i++
+	}
+	return i
+}
+
+// caretItem is a text node's words on a line, Blink's text item: words
+// ws[from:to], with its rect and its line's top and bottom.
+type caretItem struct {
+	node                     dom.Ref
+	from, to                 int
+	line                     uint32
+	left, top, right, bottom float64
+	lineTop, lineBottom      float64
+}
+
+// caretItems are the text items of words ws, in the order laid out.
+func caretItems(ws []placedWord) []caretItem {
+	lu := func(v float64) float64 { return math.Round(v*64) / 64 }
+	var items []caretItem
+	for i, w := range ws {
+		l, t, r, b := lu(w.x), lu(w.y), lu(w.x+w.wd), lu(w.y+w.h)
+		if k := len(items) - 1; k >= 0 && items[k].node == w.node && items[k].line == w.line && items[k].to == i {
+			it := &items[k]
+			it.to = i + 1
+			it.left, it.top, it.right, it.bottom = min(it.left, l), min(it.top, t), max(it.right, r), max(it.bottom, b)
+			continue
+		}
+		items = append(items, caretItem{node: w.node, from: i, to: i + 1, line: w.line, left: l, top: t, right: r, bottom: b,
+			lineTop: lu(w.top), lineBottom: lu(w.bottom)})
+	}
+	return items
+}
+
+// textHit is the text item that takes point (x, y), as Blink hit tests
+// text: of the last items whose rect on whole pixels a pixel at the point
+// overlaps, the first of its node's whose rect out to whole pixels holds
+// the point.
+func textHit(items []caretItem, x, y float64) (caretItem, bool) {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		l, t, r, b := math.Round(it.left), math.Round(it.top), math.Round(it.right), math.Round(it.bottom)
+		if l >= r || t >= b || x+1 <= l || x >= r || y+1 <= t || y >= b {
+			continue
+		}
+		fx, fy := math.Floor(x), math.Floor(y)
+		for _, o := range items {
+			if o.node == it.node && fx >= math.Floor(o.left) && fx < math.Ceil(o.right) && fy >= math.Floor(o.top) && fy < math.Ceil(o.bottom) {
+				return o, true
+			}
+		}
+		break
+	}
+	return caretItem{}, false
+}
+
+// caretInLines is where the caret goes for point (x, y) in the lines of
+// words ws, laid out as items.
+func (p *Page) caretInLines(ws []placedWord, items []caretItem, x, y float64) (Node, int, bool) {
+	below, above := -1, -1
+	for i, it := range items {
+		switch {
+		case y < it.lineTop:
+			if below < 0 || it.lineTop < items[below].lineTop {
+				below = i
+			}
+		case y >= it.lineBottom:
+			if above < 0 || it.lineBottom > items[above].lineBottom {
+				above = i
+			}
+		default:
+			return p.caretOnLine(ws, items, it.line, x)
+		}
+	}
+	if below >= 0 {
+		for _, it := range items {
+			if it.line == items[below].line {
+				return p.caretIn(ws, it, math.Inf(-1))
+			}
+		}
+	}
+	last := -1
+	for i, it := range items {
+		if it.line == items[above].line {
+			last = i
+		}
+	}
+	return p.caretIn(ws, items[last], math.Inf(1))
+}
+
+// caretOnLine is where the caret goes for x on line line of items: in
+// the item x is in, or the nearest after it, or before it.
+func (p *Page) caretOnLine(ws []placedWord, items []caretItem, line uint32, x float64) (Node, int, bool) {
+	after, before := -1, -1
+	for i, it := range items {
+		switch {
+		case it.line != line:
+		case x < it.left:
+			if after < 0 || it.left < items[after].left {
+				after = i
+			}
+		case x >= it.right:
+			if before < 0 || it.right > items[before].right {
+				before = i
+			}
+		default:
+			return p.caretIn(ws, it, x)
+		}
+	}
+	if after >= 0 {
+		return p.caretIn(ws, items[after], x)
+	}
+	return p.caretIn(ws, items[before], x)
+}
+
+// caretIn is the place in text item it nearest x.
+func (p *Page) caretIn(ws []placedWord, it caretItem, x float64) (Node, int, bool) {
+	x = max(it.left, min(it.right, x))
+	off, near := int32(-1), math.Inf(1)
+	for _, w := range ws[it.from:it.to] {
+		for _, q := range p.pensOf(w) {
+			if d := math.Abs(w.x + float64(q.X) - x); d < near || off < 0 {
+				off, near = q.Off, d
+			}
+		}
+	}
+	if off < 0 {
+		off = ws[it.from].w.Off
+	}
+	return p.node(it.node), unitAtByte(p.doc.Data(it.node), int(off)), true
+}

@@ -133,19 +133,24 @@ type engine struct {
 	// hits is set when the layout adds CmdBox records; textOf is then the
 	// text node each item came from, by index, and inText the text whose
 	// items collect adds.
-	hits    bool
-	textOf  pagemem.Vec[dom.Ref]
-	inText  dom.Ref
-	floats  pagemem.Vec[flt]
-	bfc     bfc
-	late    pagemem.Vec[floatBox] // floats waiting for the next line
-	waiting pagemem.Vec[waitFloat]
-	pend    pagemem.Vec[pending] // absolute boxes waiting for their containing block
-	icbs    pagemem.Vec[inlineCB]
-	binds   pagemem.Vec[binding]
-	edges   pagemem.Vec[edge]  // collapsed table borders, made with the first such table
-	slots   pagemem.Vec[int32] // the cell in each slot of a collapsed table
-	vh, vw  float32            // viewport height and width
+	hits   bool
+	lines  uint32 // the lines laid out, with hits
+	textOf pagemem.Vec[dom.Ref]
+	// collapsedOf is, by index as textOf, the bytes [0]+[1] of its text a
+	// collapsible space collapses, and collapsedAt those of the one push adds.
+	collapsedOf pagemem.Vec[[2]uint32]
+	collapsedAt [2]uint32
+	inText      dom.Ref
+	floats      pagemem.Vec[flt]
+	bfc         bfc
+	late        pagemem.Vec[floatBox] // floats waiting for the next line
+	waiting     pagemem.Vec[waitFloat]
+	pend        pagemem.Vec[pending] // absolute boxes waiting for their containing block
+	icbs        pagemem.Vec[inlineCB]
+	binds       pagemem.Vec[binding]
+	edges       pagemem.Vec[edge]  // collapsed table borders, made with the first such table
+	slots       pagemem.Vec[int32] // the cell in each slot of a collapsed table
+	vh, vw      float32            // viewport height and width
 	// turn is how the frame being laid out turns (see turnOf), its
 	// styles turned to match (rots maps them, rotUsed of its entries
 	// set); turnRoot is the box whose lines cross its parent's that
@@ -503,7 +508,9 @@ func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	}
 	if res != nil && res.Boxes {
 		e.hits, e.textOf = true, pagemem.NewVec[dom.Ref](scratch, 256)
+		e.collapsedOf = pagemem.NewVec[[2]uint32](scratch, 256)
 		l.Boxes = pagemem.NewVec[[4]float32](frame, 256)
+		l.Words = pagemem.NewVec[Word](frame, 256)
 		l.Spaces = pagemem.NewVec[pagemem.Ref](frame, 0)
 		l.Moved = pagemem.NewVec[Moved](frame, 0)
 		l.Media = pagemem.NewVec[Media](frame, 0)

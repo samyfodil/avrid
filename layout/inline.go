@@ -93,6 +93,9 @@ func (e *engine) push(it item) {
 	if e.hits {
 		e.textOf.Truncate(e.items.Len())
 		e.textOf.Push(e.inText)
+		e.collapsedOf.Truncate(e.items.Len())
+		e.collapsedOf.Push(e.collapsedAt)
+		e.collapsedAt = [2]uint32{}
 	}
 	e.items.Push(it)
 	if it.kind != itemOpen && it.kind != itemClose {
@@ -413,6 +416,7 @@ func (e *engine) words(ref pagemem.Ref, n uint32, sr pagemem.Ref) {
 					}
 				}
 			} else if !e.inSpace {
+				e.collapsedAt = [2]uint32{uint32(at(i)), uint32(j - i)}
 				e.push(item{kind: itemSpace, style: sr})
 			}
 		} else {
@@ -1886,6 +1890,9 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		return 0
 	}
 	e.fl = 0
+	if e.hits {
+		e.lines++
+	}
 	v0 := e.vline.Len()
 	c0 := e.list.Cmds.Len()
 	var trail float32
@@ -2231,7 +2238,11 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		if e.hits && (f.kind == itemWord || f.kind == itemSpace) && f.w > 0 {
 			m := *e.textOf.At(int(f.src))
 			asc, desc, _ := e.vmetrics(s)
-			e.addBox(s, fx, baseline+shift(f.style, s)-asc, f.w, asc+desc, m, m != 0 && e.doc.Kind(m) != dom.KindText)
+			y := baseline + shift(f.style, s) - asc
+			e.addBox(s, fx, y, f.w, asc+desc, m, m != 0 && e.doc.Kind(m) != dom.KindText)
+			if m != 0 && e.doc.Kind(m) == dom.KindText {
+				e.wordBox(f, m, top-y, top+above+below-y)
+			}
 		}
 		switch f.kind {
 		case itemOpen:
@@ -3116,4 +3127,24 @@ func (e *engine) webFaces(s *style.Style) (faces [3][]WebFace) {
 		}
 	}
 	return faces
+}
+
+// wordBox fills the Word of the box just added for word or space f of
+// text node m, on a line reaching from top to bottom px below its top.
+func (e *engine) wordBox(f *frag, m dom.Ref, top, bottom float32) {
+	ref, n := f.text, f.n
+	if f.kind == itemSpace {
+		it := e.items.At(int(f.src))
+		ref, n = it.text, it.n
+		if src := *e.collapsedOf.At(int(f.src)); ref == 0 {
+			ref, n = pagemem.Ref(src[0]), src[1]
+		}
+	}
+	data, k := e.doc.DataRef(m)
+	off := int32(-1)
+	if ref != 0 && ref >= data && ref+pagemem.Ref(n) <= data+pagemem.Ref(k) {
+		off = int32(ref - data)
+	}
+	*e.list.Words.At(e.list.Words.Len() - 1) = Word{Off: off, N: n, Style: f.style, Line: e.lines, Top: top, Bottom: bottom,
+		Ctx: f.ctx, Level: f.level, Space: f.kind == itemSpace}
 }

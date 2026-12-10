@@ -406,6 +406,31 @@ func (r *Runtime) host() wjs.Value {
 		x, y := p.ScrollPosition()
 		return array(val(x), val(y)), nil
 	})
+	// caretAt is where the caret goes for a point of the viewport: a node
+	// and an offset in it, or null.
+	set("caretAt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y := num(c, 0), num(c, 1)
+		if w, ht := p.ClientSize(); x < 0 || y < 0 || x >= float64(w) || y >= float64(ht) {
+			return val(nil), nil
+		}
+		sx, sy := p.ScrollPosition()
+		n, off, ok := p.CaretAt(x+sx, y+sy)
+		if !ok {
+			return val(nil), nil
+		}
+		return array(handle(n), val(off)), nil
+	})
+	// textRects are the client rects of a text node's characters from
+	// one UTF-16 offset to another.
+	set("textRects", func(c wjs.FunctionCall) (wjs.Value, error) {
+		rs := node(c, 0).TextRects(int(num(c, 1)), int(num(c, 2)))
+		sx, sy := p.ScrollPosition()
+		vs := make([]wjs.Value, 0, 4*len(rs))
+		for _, r := range rs {
+			vs = append(vs, val(r[0]-sx), val(r[1]-sy), val(r[2]), val(r[3]))
+		}
+		return array(vs...), nil
+	})
 	// windowAt is where the window is on the screen, window.screenX and
 	// screenY.
 	set("windowAt", func(wjs.FunctionCall) (wjs.Value, error) {

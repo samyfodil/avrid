@@ -101,6 +101,7 @@ func (e *engine) addBox(s *style.Style, x, y, w, h float32, n dom.Ref, gen bool)
 		c |= BoxGenerated
 	}
 	e.list.Boxes.Push([4]float32{x - float32(snap(x)), y - float32(snap(y)), w, h})
+	e.list.Words.Push(Word{})
 	return e.list.add(CmdBox, snap(x), snap(y), snap(x+w)-snap(x), snap(y+h)-snap(y), c, n)
 }
 

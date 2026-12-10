@@ -19,9 +19,10 @@ import (
 // selection is in n; "selectAll", which selects all of n; "select", which
 // selects what is in n itself, an editable element in a host; "move",
 // which moves the caret as key data does, extending the selection if
-// data ends in "+shift"; and "place", which puts the caret nearest to
-// point data, "x y" in px of the viewport. fn reports whether an edit
-// changed the content.
+// data ends in "+shift"; and "place", for a mouse press on n, any node,
+// which puts the caret at point data, "x y" in px of the viewport, or
+// moves the selection's focus there if " 1" follows. fn reports whether
+// an edit changed the content.
 func (p *Page) OnEdit(fn func(n Node, op, data string) bool) { p.onEdit = fn }
 
 // EditingHost is the element whose content, with n, is editable by its
@@ -123,10 +124,14 @@ func (p *Page) insertEdit(h Node, s string) {
 	}
 }
 
-// placeEdit puts the caret of editing host h nearest to x, y, where the
-// user pressed the mouse in it.
-func (p *Page) placeEdit(h Node, x, y float64) {
-	p.onEdit(h, "place", strconv.FormatFloat(x, 'g', -1, 64)+" "+strconv.FormatFloat(y, 'g', -1, 64))
+// placeEdit puts the caret where the user pressed the mouse at x, y on
+// node n, or with extend moves the selection's focus there.
+func (p *Page) placeEdit(n Node, x, y float64, extend bool) {
+	data := strconv.FormatFloat(x, 'g', -1, 64) + " " + strconv.FormatFloat(y, 'g', -1, 64)
+	if extend {
+		data += " 1"
+	}
+	p.onEdit(n, "place", data)
 }
 
 // ExecEdit makes the edit of input type typ, inserting data, that

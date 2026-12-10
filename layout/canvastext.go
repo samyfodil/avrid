@@ -46,6 +46,27 @@ func (t *TextShaper) Shape(dst []TextGlyph, text []byte, s *style.Style, rtl boo
 	return dst
 }
 
+// A Pen is where the caret goes before byte Off of a run of text, X px
+// from where the run is drawn from.
+type Pen struct {
+	Off int32
+	X   float32
+}
+
+// Pens are the caret's places in text drawn in style s as layout draws a
+// word with the spaces ctx of a Word: before each character, in order of
+// offset, then after the last, the characters of a cluster of several
+// sharing its advance evenly. They are dst's, appended to.
+func (t *TextShaper) Pens(dst []Pen, text []byte, s *style.Style, rtl bool, ctx uint8) []Pen {
+	if rtl {
+		text = t.e.mirrored(text)
+	}
+	for _, p := range t.e.pensFrom(t.e.shapeUncached(text, s, rtl, ctx), text, 0, rtl) {
+		dst = append(dst, Pen{p.off, p.x})
+	}
+	return dst
+}
+
 // TextMetrics are the vertical metrics of a style's primary font, px: its
 // ascent and descent as Blink rounds them, and its em box, the OS/2 typo
 // ascent and descent scaled to sum to the font size.

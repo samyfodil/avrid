@@ -1389,16 +1389,16 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		p.setFocus(f.orZero(), false)
 		if button == 0 {
 			p.events.dragFrom, p.events.dragAt = p.draggable(t), [2]float64{x, y}
-			if h := f.EditingHost(); !h.IsZero() && h == f && p.Focused() == f && p.onEdit != nil {
-				p.placeEdit(h, x, y)
-			}
-			if f.IsTextField() && p.Focused() == f {
+			switch {
+			case f.IsTextField() && p.Focused() == f:
 				p.placeCaret(f, x, y, m.Shift)
 				if clicks >= 2 {
 					p.selectAround(f, clicks)
 				}
 				p.events.selecting = f
 				p.mouseSelected(f)
+			case !t.IsTextField() && p.onEdit != nil:
+				p.placeEdit(t, x, y, m.Shift)
 			}
 		}
 	}

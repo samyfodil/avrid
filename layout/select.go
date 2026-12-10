@@ -59,11 +59,15 @@ func (e *engine) selField(n dom.Ref) bool {
 // order of offset, then after its last: within a cluster of several, the
 // cluster's advance is shared out evenly.
 func (e *engine) pensOf(t []byte, s *style.Style, x float32, rtl bool, ctx uint8) []selPen {
-	e.resetPens()
 	if rtl {
 		t = e.mirrored(t)
 	}
-	gs := e.shapeText(t, s, rtl, ctx)
+	return e.pensFrom(e.shapeText(t, s, rtl, ctx), t, x, rtl)
+}
+
+// pensFrom is pensOf with t's glyphs gs.
+func (e *engine) pensFrom(gs []shaped, t []byte, x float32, rtl bool) []selPen {
+	e.resetPens()
 	var total float32
 	for i := range gs {
 		total += gs[i].adv

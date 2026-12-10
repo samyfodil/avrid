@@ -66,8 +66,10 @@ to any document invalidates an XPath iterator, where Chrome counts each document
 and setting an attribute to the value it has does not, where in Chrome it does.
 
 Editing content that is `contenteditable` covers text, paragraphs, line breaks, deleting,
-selecting and `execCommand`'s commands for those, but not formatting, undo or paste, and a click
-puts the caret only roughly between characters (docs/automation.md, Editing).
+selecting, placing the caret with the mouse and `execCommand`'s commands for those, but not
+formatting, undo or paste, and the mouse does not select by dragging or double clicking outside
+text fields (docs/automation.md, Editing). The document fires no `selectstart` or
+`selectionchange`.
 
 ### Loading
 
@@ -98,6 +100,10 @@ puts the caret only roughly between characters (docs/automation.md, Editing).
 
 - Hover and active changes restyle the whole page, where Chrome restyles only the
   elements their selectors can reach.
+- Emoji take the advance and line height Noto Color Emoji gives them on Chrome on Linux, but
+  with no color emoji font they are drawn as the face's missing glyph, and a sequence with a
+  skin tone modifier or a zero width joiner takes the advance of each emoji in it, where Chrome
+  draws one.
 - CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about
   2000 deep runs out of page memory, one Chrome parses 5000 deep.

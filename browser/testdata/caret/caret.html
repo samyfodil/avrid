@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset=utf-8>
+<style>
+body { margin: 8px; font: 16px sans-serif }
+p { margin: 0 0 10px; width: 300px }
+#w { width: 120px }
+#ls { letter-spacing: 3px }
+#ed { border: 1px solid; padding: 4px; width: 260px }
+</style>
+<p id=a>Hello world, this is plain text.</p>
+<p id=b>Some <b>bold</b> and <i>italic</i> words, <span style="font-size:24px">big</span> too.</p>
+<p id=w>A paragraph narrow enough that its words wrap over several lines.</p>
+<p id=c>Ligature fi ffl, café, e&#769;t&eacute;, end</p>
+<p id=e>An 😀 emoji</p>
+<p id=ls>Spaced out</p>
+<div id=ed contenteditable>Edit me here, then <b>bold</b> and more text that wraps onto a second line.</div>
+<script>
+window.texts = () => {
+  const out = [];
+  const walk = n => { for (let c = n.firstChild; c; c = c.nextSibling) c.nodeType === 3 ? (c.data.trim() && out.push(c)) : walk(c); };
+  walk(document.body);
+  return out;
+};
+const f = v => Math.round(v * 100) / 100;
+const rect = r => [r.left, r.top, r.width, r.height].map(f).join(',');
+const name = n => (n.nodeType === 3 ? n.parentNode.id || n.parentNode.localName : n.id || n.localName) + (n.nodeType === 3 ? '#' + [...n.parentNode.childNodes].indexOf(n) : '');
+window.rangeRects = () => {
+  const out = [];
+  for (const t of texts()) {
+    if (t.parentNode.id === 'e') continue;
+    const L = t.data.length;
+    for (const [s, e] of [[0, 1], [1, 3], [0, L], [Math.floor(L / 2), L], [2, 2], [L, L]]) {
+      if (e > L || s > e) continue;
+      const r = new Range();
+      r.setStart(t, s); r.setEnd(t, e);
+      out.push(name(t) + ' ' + s + '-' + e + ' ' + [...r.getClientRects()].map(rect).join(';') + ' | ' + rect(r.getBoundingClientRect()));
+    }
+  }
+  return out;
+};
+window.carets = () => {
+  const out = [];
+  for (const id of ['a', 'b', 'w', 'c', 'e', 'ls', 'ed']) {
+    const b = document.getElementById(id).getBoundingClientRect();
+    for (let y = b.top + 3; y < b.bottom; y += 9)
+      for (let x = b.left - 4; x < b.right + 8; x += 7) {
+        const p = document.caretPositionFromPoint(x, y), r = document.caretRangeFromPoint(x, y);
+        out.push(id + ' ' + f(x) + ',' + f(y) + ' ' + (p ? name(p.offsetNode) + ':' + p.offset : 'null') + ' ' + (r ? name(r.startContainer) + ':' + r.startOffset : 'null'));
+      }
+  }
+  return out;
+};
+window.sel = () => { const s = getSelection(); return s.rangeCount ? name(s.anchorNode) + ':' + s.anchorOffset + ' ' + name(s.focusNode) + ':' + s.focusOffset : 'none'; };
+</script>

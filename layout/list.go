@@ -85,6 +85,23 @@ const (
 	CmdBox
 )
 
+// A Word is what the CmdBox of a word or a space of a text node holds:
+// the node's bytes [Off, Off+N), Off -1 if it shows bytes of its own, as
+// a transformed text does; the style it is drawn in, and for a word the
+// spaces ctx it is shaped with and its bidirectional level; and its line,
+// Line counting the lines laid out from 1, whose box reaches from Top to
+// Bottom px below the word's box's top. A space is drawn as one, however
+// many bytes it collapses. Style is 0 for any other box.
+type Word struct {
+	Off         int32
+	N           uint32
+	Style       pagemem.Ref
+	Line        uint32
+	Top, Bottom float32
+	Ctx, Level  uint8
+	Space       bool
+}
+
 // Box is CmdBox record c's box, unsnapped: x, y, width and height, px.
 func (l *List) Box(c *Cmd) [4]float32 {
 	x, y, w, h := float32(c.X), float32(c.Y), float32(c.W), float32(c.H)
@@ -631,6 +648,9 @@ type List struct {
 	// Boxes are the CmdBox records' unsnapped boxes: x and y less the
 	// record's, then width and height, px (see Box).
 	Boxes pagemem.Vec[[4]float32]
+	// Words are, at the same index as Boxes, what the box of a word or a
+	// space of a text node holds.
+	Words pagemem.Vec[Word]
 	// Moved, with Boxes, are the boxes whose transforms moved them by
 	// whole pixels where layout placed them, and by how much.
 	Moved pagemem.Vec[Moved]

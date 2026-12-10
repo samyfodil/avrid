@@ -260,7 +260,9 @@ type Page struct {
 	hitOrder  [2][]int32
 	// placer places boxes as the list, scrolled to placerAt, has them,
 	// for as long as both stay the same.
-	placer   *hitter
+	placer *hitter
+	// shaping shapes the page's words again to find their carets.
+	shaping  textShaping
 	lcp      lcpState
 	shift    shiftState
 	placerAt int
@@ -824,6 +826,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	}
 	if res != nil {
 		res.Fonts, res.CJK, res.Boxes = faces, cjk, p.live
+		p.shaping.res.Fonts, p.shaping.res.CJK = faces, cjk
 		if p.live {
 			res.Keep = &p.cacheArena
 		}
