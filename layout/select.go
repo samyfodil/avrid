@@ -455,6 +455,41 @@ func (e *engine) areaCaret(n dom.Ref, s *style.Style, cx, cy float32) {
 	}
 }
 
+// emptyCaret draws the caret of the document's selection in an empty
+// editing root of style s, whose content box reaches from x, w wide, its
+// line from top, as Blink places it: as high as its font, in the middle
+// of the line, past the indent at the start of the box, or in its middle
+// or at its end as text-align has it.
+func (e *engine) emptyCaret(s *style.Style, x, w, top float32) {
+	asc, desc, lh := e.vmetrics(s)
+	indent := s.TextIndent + s.IndentPct*w/100
+	rtl := s.RTL()
+	end := x + max(w-1, 0)
+	cx := x
+	switch a := s.Align & style.AlignText; {
+	case a == style.AlignCenter:
+		cx = x + w/2
+		if rtl {
+			cx -= indent / 2
+		} else {
+			cx += indent / 2
+		}
+	case a == style.AlignRight, a == style.AlignEnd && !rtl, (a == style.AlignStart || a == style.AlignJustify) && rtl:
+		cx = end
+		if rtl {
+			cx -= indent
+		}
+	case !rtl:
+		cx += indent
+	}
+	e.caret(s, min(cx, end), top+fixedHalf(lh-asc-desc), asc+desc)
+}
+
+// fixedHalf is half of v cut to the 64ths of a px Blink keeps lengths in.
+func fixedHalf(v float32) float32 {
+	return float32(math.Trunc(float64(v)*32) / 64)
+}
+
 // caretBox is the top and height of the caret in text of style s on
 // baseline exact: its ascent and descent.
 func (e *engine) caretBox(s *style.Style, exact float32) (top, h float32) {
@@ -766,5 +801,5 @@ func (e *engine) drawDocCaret() {
 	if c.rank == 0 || e.dry {
 		return
 	}
-	e.caretRect(e.style(c.style), c.x-0.5, c.y, c.h)
+	e.caret(e.style(c.style), c.x-0.5, c.y, c.h)
 }

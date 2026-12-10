@@ -6186,7 +6186,8 @@ function paintSelection() {
 		let at = [r.startContainer, r.startOffset];
 		up = !!lineNav?.up && lineNav.n === at[0] && lineNav.o === at[1];
 		if (!up) at = visiblePos(...at) ?? at;
-		caret = leafPos(...at);
+		// An empty host is a line tall, which layout draws the caret on.
+		caret = leafPos(...at) ?? (at[0].nodeType === 1 && !at[0].firstChild ? [at[0], 0] : null);
 	}
 	const last = r.collapsed ? null : lastShown(r);
 	h.paintSelection(ref(r.startContainer), r.startOffset, ref(r.endContainer), r.endOffset, caret ? ref(caret[0]) : 0, caret ? caret[1] : 0, up, last ? ref(last) : 0);

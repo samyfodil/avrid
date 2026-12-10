@@ -160,8 +160,9 @@ func TestEditLinesChrome(t *testing.T) {
 // white, unclipped where all of a fragment is selected, the line ends
 // selected before more of the selection that shows, text user-select:
 // none keeps unselected, and the caret in editable content, after the
-// words of a wrapped line too, and before and after the images of
-// testdata/selpaint/img.html, as high as their lines. Chrome clips
+// words of a wrapped line too, before and after the images of
+// testdata/selpaint/img.html, as high as their lines, and in the empty
+// hosts of testdata/selpaint/empty.html. Chrome clips
 // the glyphs at a fractional edge of a selection anti-aliased, where
 // avrid clips them at the highlight's whole pixels: the columns listed
 // for a case may differ.
@@ -174,7 +175,11 @@ func TestSelectionPaintChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 240}, map[string]string{"/": string(src), "/img": string(img)})
+	empty, err := os.ReadFile("testdata/selpaint/empty.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 240}, map[string]string{"/": string(src), "/img": string(img), "/empty": string(empty)})
 	ctx := context.Background()
 	edges := map[string][]int{"within": {28}, "shiftclick": {40}, "unselectable": {201}}
 	names := []string{"within", "blocks", "inline", "all", "element", "caret", "caretbr", "caretend",
@@ -182,10 +187,13 @@ func TestSelectionPaintChrome(t *testing.T) {
 	for _, n := range []string{"before", "after", "alonebefore", "aloneafter", "onlybefore", "onlyafter"} {
 		names = append(names, "img-"+n)
 	}
+	for _, n := range "abcdefghi" {
+		names = append(names, "empty-"+string(n))
+	}
 	for _, name := range names {
 		path, sel := "/", name
-		if n, ok := strings.CutPrefix(name, "img-"); ok {
-			path, sel = "/img", n
+		if page, n, ok := strings.Cut(name, "-"); ok {
+			path, sel = "/"+page, n
 		}
 		if _, err := p.Goto(ctx, srv.URL+path, GotoOptions{}); err != nil {
 			t.Fatal(err)

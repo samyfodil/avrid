@@ -218,7 +218,9 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   selection's focus goes there. `document.caretPositionFromPoint` and `caretRangeFromPoint`
   answer from layout the same way.
 - Focusing a host puts the caret at its start unless the selection is in it, and a script that
-  puts the selection in a host focuses it. An empty host is a line tall.
+  puts the selection in a host focuses it. An empty host is a line tall, its baseline the
+  font's in the middle of that line, and the margins above it collapse with those below it,
+  as Chrome lays it out.
 - The document's selection is painted as Chrome paints it: each text fragment's highlight, in
   Chrome's #3367d1 and the line box tall, is filled before its text, from where the caret goes
   before its first selected character to after its last, in whole pixels; its selected glyphs are
@@ -228,7 +230,9 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   1 px wide, as high as its font, in `caret-color`, after the host's lines, centered on its place
   but at the start of a line, and after the last word of a wrapped line when a move left it there;
   beside an atom, as high as the line, at the atom's left edge before it and inside its right
-  edge after it.
+  edge after it; in an empty host, in the middle of its line, at its start past the indent, or
+  in its middle or at its end as `text-align` has it. Text painted after the caret is drawn
+  grayscale, as Chrome draws it in a layer of its own.
 - `execCommand` does `insertText`, `delete`, `forwardDelete`, `insertParagraph`,
   `insertLineBreak` and `selectAll`, in the host the selection is in or in the focused text
   field, firing `input` but not `beforeinput`. `queryCommandSupported` and
@@ -353,8 +357,8 @@ Differences from Chrome:
   it is hidden.
 - Chrome clips the glyphs at a fractional edge of a selection anti-aliased; avrid clips them at
   the highlight's whole pixels, so a glyph cut by the edge can differ in that column. The caret
-  does not blink, the selection keeps its colors when the window loses focus, where Chrome greys
-  it, and no caret is drawn in a host with nothing in it.
+  does not blink, and the selection keeps its colors when the window loses focus, where Chrome
+  greys it.
 
 `TestEditChrome`, `TestEditSpacesChrome`, `TestEditPlainChrome` and `TestEditCommandsChrome` check
 the events, content, selection and focus after each step against Chrome 143 driven by

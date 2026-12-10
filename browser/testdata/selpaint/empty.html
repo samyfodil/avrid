@@ -1,0 +1,17 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px sans-serif }
+div { margin: 0 0 4px; width: 200px; outline: 1px solid #ddd }
+</style>
+<div id=a contenteditable></div>
+<div id=b contenteditable style="line-height:26px"></div>
+<div id=c contenteditable style="padding:5px 7px"></div>
+<div id=d contenteditable style="text-align:center"></div>
+<div id=e contenteditable style="text-align:right"></div>
+<div id=f contenteditable style="font-size:20px;caret-color:red"></div>
+<div id=g contenteditable style="text-indent:20px;font-family:serif"></div>
+<p style="margin:0 0 4px">x <span id=i contenteditable style="display:inline-block;width:50px;background:#efe"></span> y</p>
+<div id=h contenteditable style="background:#eef;width:120px;float:left"></div>
+<script>
+function sel(id) { document.getElementById(id).focus(); }
+</script>

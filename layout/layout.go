@@ -893,7 +893,20 @@ func (e *engine) flow(n dom.Ref, x, w, y float32, st *strut) float32 {
 func (e *engine) flowContent(n dom.Ref, x, w, y float32, st *strut) float32 {
 	end := e.flowChildren(n, x, w, y, st)
 	if end == y && e.editingRoot(n) {
-		end = e.resolve(st, end) + e.lineHeight(e.styleOf(n))
+		// Blink gives the empty root its line but collapses the margins
+		// above it with those below it all the same.
+		pos, neg := st.pos, st.neg
+		top := e.resolve(st, end)
+		st.pos, st.neg = pos, neg
+		s := e.styleOf(n)
+		asc, desc, lh := e.vmetrics(s)
+		end = top + lh
+		// Its baseline is the font's, the line's leading split around it,
+		// in whole px.
+		e.base, e.hasBase = top+float32(math.Trunc(float64(asc+fixedHalf(lh-asc-desc)))), true
+		if d := e.docSel; d != nil && d.Caret == n && !e.dry {
+			e.emptyCaret(s, x, w, top)
+		}
 	}
 	return end
 }

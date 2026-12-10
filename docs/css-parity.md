@@ -391,11 +391,11 @@ Each test:
   focusable one) matches `:focus`, `:focus-visible` and, with its ancestors,
   `:focus-within`. It shows Chrome's focus ring for `outline: auto` (two
   2px strokes, white outside, with the theme's corners on a native control)
-  and, in a text field that isn't read-only, a 1px caret in `caret-color`.
-  Text painted after the caret is drawn grayscale, as Chrome draws it in a
-  layer of its own, unless a text field comes first; Chrome sometimes puts
-  later text back on the LCD layer (after a form holding another field) and
-  avrid doesn't. `contenteditable` elements show no caret. `:visited`,
+  and, in a text field that isn't read-only or in focused editable content, a
+  1px caret in `caret-color`. Text painted after the caret is drawn
+  grayscale, as Chrome draws it in a layer of its own, unless a text field
+  comes first; Chrome sometimes puts later text back on the LCD layer (after
+  a form holding another field) and avrid doesn't. `:visited`,
   `:hover`, `:active` and the other dynamic pseudo-classes never match.
 - `<link>`, `@import`, images and fonts load through `Options.Resources`, which
   `data:` URLs skip: they are decoded in place.

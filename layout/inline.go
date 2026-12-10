@@ -3190,7 +3190,8 @@ func (e *engine) breakBox(l *liner, frags []frag, dx, baseline, top, h float32, 
 // down from its place on its line, which reaches from top to h px below
 // it, the Word of that line, and has the caret of the document's
 // selection go before it or after it, as Blink draws it: as high as the
-// line, its left edge at the box's, or its right edge at the box's.
+// line, its left edge at the box's, or its right edge at the box's; an
+// empty editing root draws the caret in it itself.
 func (e *engine) atomPlaced(f *frag, top, h, dy float32) {
 	cmds := e.list.Cmds.Slice()
 	for c := int(f.n); c < int(f.c1) && c < len(cmds); c++ {
@@ -3202,7 +3203,7 @@ func (e *engine) atomPlaced(f *frag, top, h, dy float32) {
 			y := g[1] - dy
 			*e.list.Words.At(int(cmds[c].Color >> 2)) = Word{N: 1, Style: f.style, Line: e.lines, Top: top - y, Bottom: top + h - y, Kind: WordAtom}
 		}
-		if d := e.docSel; d != nil && d.Caret == dom.Ref(f.text) {
+		if d := e.docSel; d != nil && d.Caret == dom.Ref(f.text) && !e.editingRoot(d.Caret) {
 			x := g[0]
 			if d.CaretAt > 0 {
 				x += g[2] - 1
