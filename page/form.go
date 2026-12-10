@@ -728,5 +728,11 @@ func (n Node) IsContentEditable() bool {
 			}
 		}
 	}
-	return len(n.p.designDocs) > 0 && n.p.designDocs[n.p.shadowTop(n.ref())]
+	return n.p.designing(n.ref())
+}
+
+// designing reports whether the document node n is in, the page's or a
+// frame's, is in design mode.
+func (p *Page) designing(n dom.Ref) bool {
+	return len(p.designDocs) > 0 && p.designDocs[p.shadowTop(n)]
 }

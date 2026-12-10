@@ -364,6 +364,15 @@ func TestEditSplitChrome(t *testing.T) {
 	chromeCases(t, "testdata/split/split", nil, ContextOptions{}, "")
 }
 
+// TestEditHostsChrome clicks in, focuses and types in editing hosts in
+// editing hosts, in one in an element whose content is not editable, in
+// the page in design mode, and in a host scrolled to, and reads elements'
+// tabIndex, against Chrome's: only an editing host is focusable for being
+// editable, and the mouse places the caret by the point it is at.
+func TestEditHostsChrome(t *testing.T) {
+	chromeCases(t, "testdata/hosts/hosts", nil, ContextOptions{}, "")
+}
+
 // TestImageCaretChrome moves the caret by characters, lines and their
 // ends, clicks and edits around images, alone on their lines and among
 // text, and checks the selection and content after each step against

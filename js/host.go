@@ -854,7 +854,6 @@ func (r *Runtime) host() wjs.Value {
 	})
 
 	// Focus and activation.
-	get("focusable", func(n page.Node) any { return n.Focusable() })
 	set("target", func(c wjs.FunctionCall) (wjs.Value, error) {
 		p.SetTarget(node(c, 0))
 		return undef, nil

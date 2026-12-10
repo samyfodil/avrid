@@ -572,7 +572,7 @@ func (p *Page) editDrag(d *dragging, t Node, x, y float64, canceled bool, m Mods
 				}
 			}
 		}
-	} else if p.onEdit == nil || !p.onEdit(t, "dropAt", pointData(x, y)+" "+strconv.Itoa(boolInt(d.fromSel))) {
+	} else if p.onEdit == nil || !p.onEdit(t, "dropAt", editPoint(t, x, y)+" "+strconv.Itoa(boolInt(d.fromSel))) {
 		return
 	}
 	op := "copy"

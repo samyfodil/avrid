@@ -555,6 +555,67 @@ func TestBlankFrameSelectionChrome(t *testing.T) {
 	}
 }
 
+// TestBlankFrameClickChrome clicks and double clicks in the text of an
+// editing host in the document of an about:blank frame, and in the frame
+// in design mode, then types, and checks the content, the frame's
+// selection and where focus is against Chrome 143's: the caret goes where
+// the mouse is in the frame.
+func TestBlankFrameClickChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/blanksel/sel.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/blanksel/click.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 330, Height: 150})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, cs := range []struct {
+		name, setup string
+		x, y        float64
+		clicks      int
+	}{{"click", "", 60, 25, 1}, {"click2", "", 45, 50, 1}, {"design", "d.designMode = 'on'", 60, 50, 1}, {"dblclick", "", 80, 25, 2}} {
+		if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if cs.setup != "" {
+			if _, err := p.Evaluate(ctx, "s => (0, eval)(s)", cs.setup); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Chrome's oracle double clicks twice.
+		for range cs.clicks {
+			if err := p.Mouse().Click(ctx, cs.x, cs.y, MouseOptions{ClickCount: cs.clicks}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := p.Keyboard().Type(ctx, "Z"); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, cs.name+": "+evalString(t, p, "() => { const s = d.getSelection(); return e.innerHTML + ' | ' + (s.anchorNode?.nodeName ?? 'none') + ':' + s.anchorOffset + ' | ' + d.activeElement?.nodeName + ' ' + document.activeElement?.nodeName; }", nil))
+	}
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}
+
 // TestBlankFrameGeometryChrome measures, hit tests and clicks what is in
 // the document of an about:blank frame against Chrome 143: boxes are in
 // the frame's viewport, which the page's scroll does not move, the frame

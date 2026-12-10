@@ -107,6 +107,10 @@ type Document struct {
 	// go up from an element of such a document to its frame element, as
 	// in Chrome.
 	FrameOwner func(doc Ref) Ref
+	// Designing reports whether the document node n is in, its own or a
+	// frame's, is in design mode, all of its content editable; nil for
+	// none.
+	Designing func(n Ref) bool
 	// Target is the element the fragment of the document's URL indicates,
 	// for :target; 0 for none.
 	Target Ref

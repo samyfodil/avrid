@@ -1,0 +1,26 @@
+<!doctype html>
+<style>body { margin: 0; font: 20px sans-serif } div { margin: 4px } #e { outline: none; margin: 8px }</style>
+<div id=o contenteditable>outer <div id=i contenteditable>inner text</div> tail</div>
+<div id=f contenteditable=false>off <div id=g contenteditable>on again</div></div>
+<div style="height: 1000px"></div>
+<div id=e contenteditable>Edit here<br>and there</div>
+<div style="height: 1000px"></div>
+<a id=a0>x</a><a id=a1 href=#>x</a><map><area id=ar></map><button id=bd disabled></button><input id=ih type=hidden><select id=se></select><textarea id=ta></textarea>
+<iframe id=if></iframe><object id=ob></object><details><summary id=su>s</summary><summary id=su3>t</summary></details><summary id=su2>s</summary>
+<span id=sp tabindex=" 5x"></span><span id=sn tabindex="x"></span><span id=sneg tabindex="-3"></span><span id=spl tabindex="+7"></span>
+<audio id=au controls></audio><audio id=au2></audio><video id=vi></video><embed id=em><img id=im><label id=lb>l</label><fieldset id=fs></fieldset><dialog id=dl></dialog>
+<svg><a id=sa href="#"><rect id=sr width=5 height=5 /></a><a id=sa0><text>t</text></a></svg><math id=mt><mi id=mi>x</mi></math>
+<script>
+var extra = '';
+// tabs is the tabIndex of each element with an id.
+const tabs = () => [...document.querySelectorAll('[id]')].map(e => e.id + '=' + e.tabIndex).join(' ');
+function path(n) {
+	const p = [];
+	for (; n && n !== document.body; n = n.parentNode) p.unshift([...n.parentNode.childNodes].indexOf(n));
+	return n ? 'body' + p.map(i => '/' + i).join('') : 'outside';
+}
+function dump() {
+	const a = document.activeElement, s = getSelection();
+	return [a.id || a.nodeName, o.innerHTML, e.innerHTML, s.rangeCount ? path(s.anchorNode) + ':' + s.anchorOffset : 'none', extra].join(' | ');
+}
+</script>

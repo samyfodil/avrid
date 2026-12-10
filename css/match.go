@@ -1,6 +1,7 @@
 package css
 
 import (
+	"bytes"
 	"strings"
 	"unicode/utf8"
 	"unsafe"
@@ -1198,7 +1199,36 @@ func focusable(d *dom.Document, n dom.Ref) bool {
 		return true
 	}
 	v, ok := d.Attr(n, "contenteditable")
-	return ok && !equalFold(v, "false")
+	return ok && editState(v) > 0 && !editableIn(d, n)
+}
+
+// editState is what contenteditable value v makes of an element's
+// content: 1 editable, 0 not, -1 as its parent's.
+func editState(v []byte) int {
+	v = bytes.TrimSpace(v)
+	switch {
+	case len(v) == 0 || equalFold(v, "true") || equalFold(v, "plaintext-only"):
+		return 1
+	case equalFold(v, "false"):
+		return 0
+	}
+	return -1
+}
+
+// editableIn reports whether the content of element n's parent is
+// editable, by the contenteditable attribute of the nearest element
+// around n that has one that decides it, or else by its document's design
+// mode: n, editable itself, is then no editing host, and so not focusable
+// for being editable, as Blink has it.
+func editableIn(d *dom.Document, n dom.Ref) bool {
+	for e := d.Parent(n); e != 0 && d.IsElement(e); e = d.Parent(e) {
+		if v, ok := d.Attr(e, "contenteditable"); ok {
+			if s := editState(v); s >= 0 {
+				return s > 0
+			}
+		}
+	}
+	return d.Designing != nil && d.Designing(n)
 }
 
 // matcherAttrs are the attributes matching reads other than those

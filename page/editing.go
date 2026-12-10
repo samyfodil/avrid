@@ -148,10 +148,15 @@ func (p *Page) pressEdit(n Node, x, y float64, extend bool, clicks int) bool {
 	if extend {
 		shift = " 1 "
 	}
-	return p.onEdit(n, "press", pointData(x, y)+shift+strconv.Itoa(clicks))
+	return p.onEdit(n, "press", editPoint(n, x, y)+shift+strconv.Itoa(clicks))
 }
 
-func pointData(x, y float64) string {
+// editPoint is page point (x, y) in the client coordinates of the
+// document n is in, as its editing takes points: from the corner of its
+// viewport, the page's or an about:blank frame's.
+func editPoint(n Node, x, y float64) string {
+	ox, oy := n.ClientOrigin()
+	x, y = x-ox, y-oy
 	return strconv.FormatFloat(x, 'g', -1, 64) + " " + strconv.FormatFloat(y, 'g', -1, 64)
 }
 
@@ -186,7 +191,7 @@ func (p *Page) dropEdit(d *dragging, t Node, x, y float64, move bool) {
 	}
 	defer p.beginDrop(t)()
 	if !t.IsTextField() {
-		p.onEdit(t, "drop", pointData(x, y)+" "+strconv.Itoa(boolInt(move))+" "+strconv.Itoa(boolInt(d.src.IsTextField())))
+		p.onEdit(t, "drop", editPoint(t, x, y)+" "+strconv.Itoa(boolInt(move))+" "+strconv.Itoa(boolInt(d.src.IsTextField())))
 		return
 	}
 	text := d.data.Data("text/plain")

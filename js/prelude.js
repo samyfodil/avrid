@@ -3066,10 +3066,7 @@ class HTMLElement extends Element {
 	get offsetLeft() { return Math.round(h.offset(ref(this))[1]); }
 	get offsetTop() { return Math.round(h.offset(ref(this))[2]); }
 	get offsetParent() { const p = h.offset(ref(this))[0]; return p ? wrap(p) : null; }
-	get tabIndex() {
-		const v = this.getAttribute('tabindex');
-		return v === null ? (h.focusable(ref(this)) ? 0 : -1) : v | 0;
-	}
+	get tabIndex() { return tabIndexOf(this); }
 	set tabIndex(v) { this.setAttribute('tabindex', v | 0); }
 	focus(options = undefined) { h.focus(ref(this), focusOptions('HTMLElement', options)); }
 	blur() { h.blur(ref(this)); }
@@ -3247,6 +3244,24 @@ class MathMLElement extends Element {
 }
 // svgAncestor is the nearest SVG element of one of names that holds el,
 // in its tree or as its shadow tree's host.
+// tabIndex is el's tabindex attribute as an integer, by the HTML
+// standard's rules for parsing one, or if it has none that parses, 0 for
+// the elements the standard has at 0 and media elements, as Chrome has
+// them, and -1 for the others.
+const tabbedAt0 = new Set(['a', 'area', 'button', 'frame', 'iframe', 'input', 'object', 'select', 'textarea', 'audio', 'video']);
+function tabIndexOf(el) {
+	const m = /^[\t\n\f\r ]*([+-]?[0-9]+)/.exec(el.getAttribute('tabindex') ?? '');
+	if (m) return +m[1] | 0;
+	switch (el.namespaceURI) {
+	case 'http://www.w3.org/1999/xhtml':
+		if (tabbedAt0.has(el.localName)) return 0;
+		return el.localName === 'summary' && el.parentNode?.localName === 'details' && el.parentNode.namespaceURI === el.namespaceURI &&
+			[...el.parentNode.children].find(c => c.localName === 'summary' && c.namespaceURI === el.namespaceURI) === el ? 0 : -1;
+	case 'http://www.w3.org/2000/svg':
+		return el.localName === 'a' ? 0 : -1;
+	}
+	return -1;
+}
 const svgAncestor = (el, names) => {
 	for (let r = h.parent(ref(el)) || h.host(ref(el)); r; r = h.parent(r) || h.host(r))
 		if (h.ns(r) === 'http://www.w3.org/2000/svg' && names.includes(h.local(r))) return wrap(r);
@@ -3254,10 +3269,7 @@ const svgAncestor = (el, names) => {
 };
 for (const C of [SVGElement, MathMLElement]) {
 	Object.defineProperty(C.prototype, 'tabIndex', accessors({
-		get tabIndex() {
-			const v = this.getAttribute('tabindex');
-			return v === null ? (h.focusable(ref(this)) ? 0 : -1) : v | 0;
-		},
+		get tabIndex() { return tabIndexOf(this); },
 		set tabIndex(v) { this.setAttribute('tabindex', v | 0); },
 	}));
 	reflectBool(C.prototype, 'autofocus');

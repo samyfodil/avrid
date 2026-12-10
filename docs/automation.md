@@ -628,8 +628,11 @@ What a frame is:
   rects, offsets, used styles and `innerText` are its layout's, in the frame's viewport;
   `elementFromPoint` hits in it, the mouse's events and actions go to its elements with client
   coordinates in the frame, and the snapshot takes it in under its iframe
-  (`TestBlankFrameGeometryChrome`). It does not scroll yet, what the CSSOM made of its sheets is
-  not shown, and editing in it places the caret without its layout.
+  (`TestBlankFrameGeometryChrome`). Its style sheets and images delay its load event and the
+  page's (`TestBlankFrameLoadChrome`). The mouse places the caret in it by its layout, which
+  paints its caret and selection, and the keys move the caret by its lines
+  (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). It does not scroll yet, what
+  the CSSOM made of its sheets is not shown, and a `<base>` of its own is not followed.
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
   its page's origin, base URL and cookies and the page's URL as its referrer; one sandboxed
   without `allow-same-origin` has an opaque origin. Its scripts run, its load event comes before

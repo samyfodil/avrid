@@ -1,0 +1,9 @@
+click in a host in a host: o | outer <div id="i" contenteditable="">inZner text</div> tail | Edit here<br>and there | body/0/1/0:3 | 
+focus a host in a host: BODY | outer <div id="i" contenteditable="">inner text</div> tail | Edit here<br>and there | none | 
+click in a host in a host not editable: g | outer <div id="i" contenteditable="">inner text</div> tail | Edit here<br>and there | body/2/1/0:3 | 
+click in a host in design mode: BODY | outer <div id="i" contenteditable="">inZner text</div> tail | Edit here<br>and there | body/0/1/0:3 | 
+focus a host in design mode: BODY | outer <div id="i" contenteditable="">inner text</div> tail | Edit here<br>and there | none | 
+focus the outer host in design mode: BODY | outer <div id="i" contenteditable="">inner text</div> tail | Edit here<br>and there | none | 
+click a scrolled host's first line: e | outer <div id="i" contenteditable="">inner text</div> tail | Edit Zhere<br>and there | body/6/0:6 | 
+click a scrolled host's last line: e | outer <div id="i" contenteditable="">inner text</div> tail | Edit here<br>and Zthere | body/6/2:5 | 
+tabIndex: BODY | outer <div id="i" contenteditable="">inner text</div> tail | Edit here<br>and there | none | o=-1 i=-1 f=-1 g=-1 e=-1 a0=0 a1=0 ar=0 bd=0 ih=0 se=0 ta=0 if=0 ob=0 su=0 su3=-1 su2=-1 sp=5 sn=-1 sneg=-3 spl=7 au=0 au2=0 vi=0 em=-1 im=-1 lb=-1 fs=-1 dl=-1 sa=0 sr=-1 sa0=0 mt=-1 mi=-1

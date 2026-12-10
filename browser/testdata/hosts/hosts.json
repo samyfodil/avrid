@@ -1,0 +1,11 @@
+[
+["click in a host in a host", ["click", "i", "20", "10"], ["type", "Z"]],
+["focus a host in a host", ["js", "i.focus()"]],
+["click in a host in a host not editable", ["click", "g", "20", "10"], ["type", "Z"]],
+["click in a host in design mode", ["js", "document.designMode = 'on'"], ["click", "i", "20", "10"], ["type", "Z"]],
+["focus a host in design mode", ["js", "document.designMode = 'on'; i.focus()"]],
+["focus the outer host in design mode", ["js", "document.designMode = 'on'; o.focus()"]],
+["click a scrolled host's first line", ["js", "scrollTo(0, 950)"], ["click", "e", "45", "10"], ["type", "Z"]],
+["click a scrolled host's last line", ["js", "scrollTo(0, 950)"], ["click", "e", "37", "35"], ["type", "Z"]],
+["tabIndex", ["js", "extra = tabs()"]]
+]

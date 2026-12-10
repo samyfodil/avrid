@@ -1278,7 +1278,7 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 		p.mouseSelected(f)
 	}
 	if p.events.docSelecting && p.events.held&1 != 0 && p.onEdit != nil {
-		p.onEdit(p.events.down.orZero(), "drag", pointData(x, y))
+		p.onEdit(p.events.down.orZero(), "drag", editPoint(p.events.down, x, y))
 	}
 	if c, n, fx, fy := p.frameAt(x, y); c != nil {
 		p.moveOver(p.pointerAt(n), x, y, -1, m)
@@ -1507,6 +1507,11 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		p.events.pressing = true
 		p.setFocus(f.orZero(), false)
 		p.events.pressing = false
+		// A press on nothing focusable in a frame's document gives its
+		// window focus, as in Chrome.
+		if doc := p.shadowTop(t.ref()); f.IsZero() && p.inFrame(doc) {
+			p.FocusWindow(p.node(doc))
+		}
 		if button == 0 {
 			p.events.dragFrom, p.events.dragData, p.events.dragAt = p.draggable(t), nil, [2]float64{x, y}
 			p.events.dragHost, p.events.inFieldSel = Node{}, false
@@ -1603,7 +1608,7 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 	}
 	if button == 0 && p.events.docSelecting {
 		p.events.docSelecting = false
-		p.onEdit(hit, "release", pointData(x, y))
+		p.onEdit(hit, "release", editPoint(hit, x, y))
 	}
 	if f := p.Focused(); inFieldSel && f.IsTextField() {
 		p.placeCaret(f, x, y, false)

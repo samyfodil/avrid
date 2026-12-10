@@ -265,6 +265,7 @@ func (p *Page) SetDesignMode(doc Node, on bool) {
 	}
 	if p.designDocs == nil {
 		p.designDocs = map[dom.Ref]bool{}
+		p.doc.Designing = p.designing
 	}
 	p.designDocs[doc.ref()] = true
 }
