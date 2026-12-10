@@ -406,6 +406,12 @@ func (r *Runtime) host() wjs.Value {
 		x, y := p.ScrollPosition()
 		return array(val(x), val(y)), nil
 	})
+	// windowAt is where the window is on the screen, window.screenX and
+	// screenY.
+	set("windowAt", func(wjs.FunctionCall) (wjs.Value, error) {
+		w := p.Screen().Window
+		return array(val(float64(w.Min.X)), val(float64(w.Min.Y))), nil
+	})
 	set("scrollTo", func(c wjs.FunctionCall) (wjs.Value, error) {
 		p.ScrollTo(num(c, 0), num(c, 1))
 		return undef, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -99,7 +100,7 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, fn
 				}
 			}
 			before := t.loading
-			w, err = fn(t, n, x, y-sy)
+			w, err = fn(t, n, hundredths(x), hundredths(y-sy))
 			if w != "" && err == nil {
 				return wait(w)
 			}
@@ -122,6 +123,11 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, fn
 	}
 	return err
 }
+
+// hundredths is v cut to hundredths of a px, as Playwright cuts the point
+// it acts at (roundPoint in its server's dom.ts), which events in Chrome
+// then have, as floats.
+func hundredths(v float64) float64 { return math.Trunc(v*100) / 100 }
 
 // committed reports whether navigation l has committed or ended.
 func committed(t *Tab, l *loading) (bool, error) {

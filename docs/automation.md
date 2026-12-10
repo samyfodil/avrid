@@ -130,6 +130,12 @@ Playwright:
   content (`contenteditable`), which Playwright fills; both are gaps for later.
 - Each press counts as a first click: a second click in quick succession is not a double click.
 
+An action's point is cut to hundredths of a pixel, as Playwright cuts it. The events it
+dispatches have their coordinates as Chrome gives them: a float for the point, whole numbers
+for a `MouseEvent` and for a click, `auxclick` or `contextmenu`, fractions for other pointer
+events, and the offset from the target's padding edge. `TestEventCoordinates` checks them, and
+those of events scripts make, against Chrome's. `layerX` and `layerY` are not there yet.
+
 ## Navigation hook
 
 `ContextOptions.Navigation` is asked before each navigation to another document, whatever starts

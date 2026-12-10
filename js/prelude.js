@@ -627,7 +627,7 @@ const createdBy = S.createdBy ??= new WeakMap();
 
 // A UIEvent's which is its key's code for a KeyboardEvent, its button
 // counted from 1 for a MouseEvent, else 0, as Chrome has it.
-let keyWhich, mouseWhich;
+let keyWhich, mouseWhich, placeMouse;
 class UIEvent extends Event {
 	#detail; #view; #caps;
 	constructor(type, init) {
@@ -673,41 +673,62 @@ const modProps = {
 	},
 };
 
+// A MouseEvent's coordinates are whole, as Blink's MouseEvent floors them
+// and rounds its offset, but for a PointerEvent other than a click,
+// auxclick or contextmenu (PointerEvent::ShouldHaveIntegerCoordinates).
+// One the page dispatches has its point as a float, as Blink has a
+// pointer's, its page coordinates are the point scrolled and its screen
+// ones the point moved by the window's place on the screen; one a script
+// makes has its page coordinates at its client ones, and its screen ones
+// as it says. Its offset is from the padding edge of its target, worked
+// out in floats as Blink's MouseEvent::ComputeRelativePosition does.
+const integralPointer = /^(click|auxclick|contextmenu)$/;
 class MouseEvent extends UIEvent {
-	#x; #y; #px; #py; #button; #buttons; #related;
+	#x; #y; #px; #py; #sx; #sy; #ua = false; #button; #buttons; #related;
 	constructor(type, init) {
 		needs('MouseEvent', 1, arguments.length);
 		super(type, init);
 		init = init || {};
 		this.#x = +init.clientX || 0; this.#y = +init.clientY || 0;
-		const sc = h.scroll();
-		this.#px = this.#x + sc[0]; this.#py = this.#y + sc[1];
+		this.#px = this.#x; this.#py = this.#y;
+		this.#sx = +init.screenX || 0; this.#sy = +init.screenY || 0;
 		this.#button = init.button | 0; this.#buttons = init.buttons | 0;
 		this.#related = init.relatedTarget || null;
 		mods(this, init);
 	}
-	get clientX() { return this.#x; }
-	get clientY() { return this.#y; }
-	get x() { return this.#x; }
-	get y() { return this.#y; }
-	get pageX() { return this.#px; }
-	get pageY() { return this.#py; }
-	get screenX() { return this.#x; }
-	get screenY() { return this.#y; }
-	get offsetX() {
+	#whole(v, to) { return this instanceof PointerEvent && !integralPointer.test(this.type) ? v : to(v); }
+	#offset(i) {
 		const t = this.target;
-		return t && t.getBoundingClientRect ? this.#x - t.getBoundingClientRect().left : this.#x;
+		if (!(t instanceof Element)) return i ? this.#py : this.#px;
+		const sc = h.scroll()[i], r = t.getBoundingClientRect(), cs = getComputedStyle(t);
+		const edge = (i ? r.top : r.left) + sc + (parseFloat(i ? cs.borderTopWidth : cs.borderLeftWidth) || 0);
+		const at = Math.fround(i ? this.#y : this.#x) + sc;
+		return Math.fround((this.#ua ? at : Math.fround(at)) - edge);
 	}
-	get offsetY() {
-		const t = this.target;
-		return t && t.getBoundingClientRect ? this.#y - t.getBoundingClientRect().top : this.#y;
-	}
+	get clientX() { return this.#whole(this.#x, Math.floor); }
+	get clientY() { return this.#whole(this.#y, Math.floor); }
+	get x() { return this.clientX; }
+	get y() { return this.clientY; }
+	get pageX() { return this.#whole(this.#px, Math.floor); }
+	get pageY() { return this.#whole(this.#py, Math.floor); }
+	get screenX() { return this.#whole(this.#sx, Math.floor); }
+	get screenY() { return this.#whole(this.#sy, Math.floor); }
+	get offsetX() { return this.#whole(this.#offset(0), Math.round); }
+	get offsetY() { return this.#whole(this.#offset(1), Math.round); }
 	get movementX() { return 0; }
 	get movementY() { return 0; }
 	get button() { return this.#button; }
 	get buttons() { return this.#buttons; }
 	get relatedTarget() { return this.#related; }
-	static { mouseWhich = e => #button in e ? e.#button + 1 : undefined; }
+	static {
+		mouseWhich = e => #button in e ? e.#button + 1 : undefined;
+		placeMouse = (e, sc) => {
+			e.#ua = true;
+			e.#px = e.#x + sc[0]; e.#py = e.#y + sc[1];
+			const at = h.windowAt();
+			e.#sx = e.#x + at[0]; e.#sy = e.#y + at[1];
+		};
+	}
 }
 def(MouseEvent.prototype, modProps);
 
@@ -1113,6 +1134,7 @@ class InputEvent extends UIEvent {
 
 // mkEvent makes the object of an event the page dispatches.
 function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, detail, related, key, code, repeat, alt, ctrl, meta, shift, composed, plain, name, elapsed, view, oldState, newState, stamp, inputType, data) {
+	if (trusted) x = Math.fround(x), y = Math.fround(y);
 	const init = { bubbles, cancelable, composed, detail, clientX: x, clientY: y, button, buttons, relatedTarget: wrap(related),
 		key, code, repeat, altKey: alt, ctrlKey: ctrl, metaKey: meta, shiftKey: shift, view: winOf.get(view) ?? null };
 	let e;
@@ -1146,6 +1168,7 @@ function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, 
 	}
 	else if (type === 'pagereveal') e = new (eventClass('PageRevealEvent'))(type, { bubbles, cancelable });
 	else e = new Event(type, init);
+	if (trusted && e instanceof MouseEvent) placeMouse(e, h.scroll());
 	const s = state.get(e);
 	s.id = id;
 	s.trusted = trusted;
