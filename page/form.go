@@ -401,7 +401,7 @@ func (n Node) Submit(submitter Node, event bool) {
 // submit submits form f as submitter s does, as Submit, user set when the
 // user's own action submits it, with no script running.
 func (p *Page) submit(f, s Node, event, user bool) {
-	if !f.inPage() || p.constructing[f.ref()] {
+	if !f.node() || !p.connectedAnywhere(f.ref()) || p.constructing[f.ref()] {
 		return
 	}
 	if event {
@@ -449,7 +449,7 @@ func (p *Page) submit(f, s Node, event, user bool) {
 		return
 	}
 	action := strings.TrimSpace(attr("formaction", "action"))
-	base := documentBase(p.doc, &p.opt)
+	base := p.baseOf(f.ref())
 	if base == nil {
 		return
 	}

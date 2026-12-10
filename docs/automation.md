@@ -633,8 +633,11 @@ What a frame is:
   (`TestBlankFrameGeometryChrome`). Its style sheets and images delay its load event and the
   page's (`TestBlankFrameLoadChrome`). The mouse places the caret in it by its layout, which
   paints its caret and selection, and the keys move the caret by its lines
-  (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). It does not scroll yet, what
-  the CSSOM made of its sheets is not shown, and a `<base>` of its own is not followed.
+  (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). A `<base>` of its own is what
+  its URLs and what it loads resolve against (`TestBlankFrameBaseChrome`), and its links and
+  forms navigate the frame, which then shows that document though its iframe has no `src`
+  (`TestBlankFrameNavigateChrome`). It does not scroll yet, and what the CSSOM made of its sheets
+  is not shown.
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
   its page's origin, base URL and cookies, and the page's origin as its referrer, or by the
   frame's `referrerpolicy` its URL or none, as in Chrome; one sandboxed

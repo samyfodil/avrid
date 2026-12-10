@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -697,6 +698,89 @@ func TestBlankFrameBaseChrome(t *testing.T) {
 	got = append(got, asked...)
 	mu.Unlock()
 	got = append(got, strings.Split(evalString(t, p, "() => late()", nil), "\n")...)
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}
+
+// TestBlankFrameNavigateChrome follows a link and submits a form in the
+// document of an about:blank frame, which has a base element of its own,
+// and checks the page's URL, the document the frame then shows, its
+// referrer and the page's frames against Chrome 143's: the frame, not the
+// page, goes to the URL resolved against the frame's base, and stays there
+// though its iframe has no src.
+func TestBlankFrameNavigateChrome(t *testing.T) {
+	top, err := os.ReadFile("testdata/blanknav/top.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/blanknav/blanknav.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 400, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		u, err := url.Parse(r.Request().URL)
+		if err != nil || u.Path == "/top" {
+			r.Fulfill(FulfillOptions{ContentType: "text/html", Body: top})
+			return
+		}
+		at := u.Path
+		if u.RawQuery != "" {
+			at += "?" + u.RawQuery
+		}
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: []byte(`<body style="margin:0;background:rgb(0,200,0)"><script>parent.postMessage('` + at + ` ' + document.referrer, '*')</script>`)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, how := range []string{"click", "submit"} {
+		if _, err := p.Goto(ctx, "http://t.test/top", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if how == "click" {
+			err = p.Mouse().Click(ctx, 20, 20, MouseOptions{})
+		} else {
+			_, err = p.Evaluate(ctx, "() => f.contentDocument.getElementById('fm').submit()", nil)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.WaitForFunction(ctx, "() => log.length > 0", nil); err != nil {
+			t.Fatal(err)
+		}
+		at, err := p.URL(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var urls []string
+		for range 50 {
+			fs, err := p.Frames(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			urls = urls[:0]
+			for _, f := range fs {
+				urls = append(urls, f.URL)
+			}
+			if len(urls) == 2 && urls[1] != "" && urls[1] != "about:blank" {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		got = append(got, how+": "+at+" | "+evalString(t, p, "() => log.join(', ')", nil)+" | "+strings.Join(urls, " "))
+	}
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
 }
 

@@ -1789,7 +1789,7 @@ func (p *Page) follow(t Node) {
 			return
 		}
 		u := strings.TrimSpace(href)
-		if base := documentBase(p.doc, &p.opt); base != nil {
+		if base := p.baseOf(a.ref()); base != nil {
 			if v, err := base.Parse(u); err == nil {
 				u = v.String()
 			}

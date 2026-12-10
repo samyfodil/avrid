@@ -1,0 +1,2 @@
+click: http://t.test/top | /in/next http://t.test/top | http://t.test/top http://t.test/in/next
+submit: http://t.test/top | /in/sent?q=1 http://t.test/top | http://t.test/top http://t.test/in/sent?q=1

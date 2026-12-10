@@ -242,6 +242,7 @@ func (r *Runtime) navigateFrame(el page.Node, u string, post *posted) {
 		r.grp.parents[fd.win] = r.win
 		r.frames = append(r.frames, fd)
 	}
+	fd.navigated = true
 	r.loadFrame(fd, u, post)
 }
 

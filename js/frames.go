@@ -41,6 +41,9 @@ type frameDoc struct {
 	loaded bool
 	// srcdoc is the srcdoc the element's document was last loaded from.
 	srcdoc string
+	// navigated is set once a navigation, not the element's src, loaded
+	// its document: it stays without one, as in Chrome.
+	navigated bool
 }
 
 // frameLoad is a frame's document src, from url after redirects, or why
@@ -125,7 +128,7 @@ func (r *Runtime) syncFrames() {
 		case u == "" && fd.src == srcdocURL:
 			// An iframe whose srcdoc went shows about:blank, a window of
 			// the page's.
-			fd.src = ""
+			fd.src, fd.navigated = "", false
 		case u != fd.src && u != "", u == srcdocURL && srcdocOf(n) != fd.srcdoc:
 			fd.src = u
 			r.loadFrame(fd, u, nil)
@@ -133,7 +136,7 @@ func (r *Runtime) syncFrames() {
 	}
 	keep := r.frames[:0]
 	for _, fd := range r.frames {
-		if fd.el.IsConnected() && fd.src != "" {
+		if fd.el.IsConnected() && (fd.src != "" || fd.navigated) {
 			keep = append(keep, fd)
 			continue
 		}
