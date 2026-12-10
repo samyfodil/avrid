@@ -118,6 +118,29 @@ const (
 	KindCSSModule  // a CSS module script, fetched with CORS
 )
 
+// KindCORS and KindCredentials mark the kind of a resource an element's
+// crossorigin attribute has it fetch with CORS: anonymous, sending
+// credentials to its own origin only, or use-credentials, to any.
+const (
+	KindCORS        Kind = 1 << 6
+	KindCredentials Kind = 1 << 7
+)
+
+// Base is k without KindCORS and KindCredentials.
+func (k Kind) Base() Kind { return k &^ (KindCORS | KindCredentials) }
+
+// CrossOrigin is what an element's crossorigin attribute, of value v if
+// it has one, adds to the kind of what it fetches.
+func CrossOrigin(v string, has bool) Kind {
+	switch {
+	case !has:
+		return 0
+	case strings.EqualFold(v, "use-credentials"):
+		return KindCORS | KindCredentials
+	}
+	return KindCORS
+}
+
 // load is the package's load through the cache: u's bytes, kept in page
 // memory.
 func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kind, by Initiator) ([]byte, error) {
@@ -130,7 +153,7 @@ func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kin
 	b, err := fetchURL(opt, scratch, u, kind)
 	if errors.Is(err, ErrPending) {
 		c.pending = true
-		c.waiting |= 1 << kind
+		c.waiting |= 1 << kind.Base()
 		return nil, err
 	}
 	end := c.time(opt, u, by)

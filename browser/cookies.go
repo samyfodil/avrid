@@ -69,7 +69,7 @@ func webOrigin(u *url.URL) string {
 // credentials reports whether the flight sends cookies to u, and keeps
 // those its response there sets, by its credentials mode.
 func (f *flight) credentials(u *url.URL) bool {
-	c := f.r.Credentials
+	c := credentialsMode(f.r)
 	if c == "" {
 		c = "include"
 		if m := mode(f.r); m == "cors" || m == "same-origin" {

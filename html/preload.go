@@ -19,6 +19,17 @@ const (
 	PreloadModule // a module script, which is fetched with CORS
 )
 
+// PreloadCORS and PreloadCredentials mark a resource the crossorigin
+// attribute of its element has fetched with CORS: anonymous, or
+// use-credentials.
+const (
+	PreloadCORS        Preload = 1 << 6
+	PreloadCredentials Preload = 1 << 7
+)
+
+// Base is k without PreloadCORS and PreloadCredentials.
+func (k Preload) Base() Preload { return k &^ (PreloadCORS | PreloadCredentials) }
+
 // Scan calls f with each URL, as written, of the resources the tags of src
 // fetch as it is parsed, in document order: scripts' and images' src and
 // stylesheets' and preloads' href, as Chrome's preload scanner finds them
@@ -33,6 +44,17 @@ func Scan(src []byte, scratch *pagemem.Arena, f func(u string, kind Preload)) {
 			}
 		}
 		return nil, false
+	}
+	// cors is what the tag's crossorigin attribute adds to the kind.
+	cors := func() Preload {
+		v, ok := attr("crossorigin")
+		switch {
+		case !ok:
+			return 0
+		case bytes.EqualFold(v, []byte("use-credentials")):
+			return PreloadCORS | PreloadCredentials
+		}
+		return PreloadCORS
 	}
 	for {
 		switch t.next() {
@@ -54,13 +76,13 @@ func Scan(src []byte, scratch *pagemem.Arena, f func(u string, kind Preload)) {
 					if bytes.EqualFold(typ, []byte("module")) {
 						k = PreloadModule
 					}
-					f(string(s), k)
+					f(string(s), k|cors())
 				}
 			}
 			t.switchTo(sScriptData)
 		case dom.TagImg:
 			if s, ok := attr("src"); ok && len(s) > 0 {
-				f(string(s), PreloadImage)
+				f(string(s), PreloadImage|cors())
 			}
 		case dom.TagLink:
 			h, ok := attr("href")
@@ -69,22 +91,23 @@ func Scan(src []byte, scratch *pagemem.Arena, f func(u string, kind Preload)) {
 			}
 			rel, _ := attr("rel")
 			as, _ := attr("as")
+			c := cors()
 			for r := range bytes.FieldsSeq(bytes.ToLower(rel)) {
 				switch string(r) {
 				case "stylesheet":
-					f(string(h), PreloadStyle)
+					f(string(h), PreloadStyle|c)
 				case "modulepreload":
-					f(string(h), PreloadModule)
+					f(string(h), PreloadModule|c)
 				case "preload":
 					switch string(bytes.ToLower(as)) {
 					case "script":
-						f(string(h), PreloadScript)
+						f(string(h), PreloadScript|c)
 					case "style":
-						f(string(h), PreloadStyle)
+						f(string(h), PreloadStyle|c)
 					case "image":
-						f(string(h), PreloadImage)
+						f(string(h), PreloadImage|c)
 					case "font":
-						f(string(h), PreloadFont)
+						f(string(h), PreloadFont|c)
 					}
 				}
 			}

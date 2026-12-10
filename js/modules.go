@@ -125,7 +125,7 @@ func moduleType(attrs map[string]string) (string, error) {
 func ModuleMIME(kind page.Kind, typ string) bool {
 	essence, _, _ := strings.Cut(typ, ";")
 	essence = strings.ToLower(strings.TrimSpace(essence))
-	switch kind {
+	switch kind.Base() {
 	case page.KindModule:
 		switch essence {
 		case "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript",

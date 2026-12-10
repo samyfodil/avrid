@@ -36,8 +36,15 @@ func preload(src []byte, u string, r *resources) {
 			base = v
 			return
 		}
+		k := kinds[kind.Base()]
+		if kind&html.PreloadCORS != 0 {
+			k |= page.KindCORS
+		}
+		if kind&html.PreloadCredentials != 0 {
+			k |= page.KindCredentials
+		}
 		if v.Scheme == "http" || v.Scheme == "https" {
-			r.prefetch(asker{}, v.String(), kinds[kind])
+			r.prefetch(asker{}, v.String(), k)
 		}
 	})
 }

@@ -308,8 +308,8 @@ it does as Playwright has Chrome do: a request that needs a preflight is let thr
 reaching the routes or the server, and `Route.Fulfill` of a cross-origin request that carries an
 `Origin` adds `Access-Control-Allow-Origin` with that origin and allows credentials, unless the
 route sets the header itself. A response CORS blocks fails the request, and the page's console
-gets Chrome's lines for it. `TestCORSChrome` checks `fetch`, `XMLHttpRequest` and
-`EventSource`, through redirects and with routes, against Chrome 143 through
+gets Chrome's lines for it. `TestCORSChrome` checks `fetch`, `XMLHttpRequest`,
+`EventSource` and elements' loads, through redirects and with routes, against Chrome 143 through
 Playwright 1.58, in process and in a child process.
 
 ## Screenshots

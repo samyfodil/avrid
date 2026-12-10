@@ -25,7 +25,7 @@ func TestPreload(t *testing.T) {
 	r := newResources(func(u string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
 		b, err := fetch(u, kind, a)
 		return b, page.Timing{}, err
-	})
+	}, nil)
 	preload([]byte(`<link rel=stylesheet href=css/site.css><script src=/app.js></script><img src=logo.png><script src="data:text/javascript,1"></script>`), "https://a.example/index.html", r)
 	for _, u := range []string{"https://a.example/css/site.css", "https://a.example/app.js", "https://a.example/css/base.css"} {
 		if _, err := r.get(u, page.KindScript); err != nil {

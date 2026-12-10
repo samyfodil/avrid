@@ -390,6 +390,9 @@ type Runtime struct {
 	inflight int
 	// inline is the text of each inline module script, by its key.
 	inline map[string]string
+	// withCredentials are the keys of the modules fetched with
+	// credentials to any origin.
+	withCredentials map[string]bool
 	// imports is the window's import map.
 	imports importMap
 	// cv are the canvas objects scripts made.
@@ -1280,13 +1283,17 @@ func (r *Runtime) exec(s page.Node) {
 		}
 		name, src = u, string(b.body)
 	} else if external {
-		b, err := r.page.Fetch(u, page.KindScript, page.Initiator{Type: "script", Blocking: len(r.writes) > 0 && inHead(s)})
+		kind := page.KindScript | page.CrossOrigin(s.Attr("crossorigin"))
+		b, err := r.page.Fetch(u, kind, page.Initiator{Type: "script", Blocking: len(r.writes) > 0 && inHead(s)})
 		if errors.Is(err, page.ErrPending) {
 			r.fetching = append(r.fetching, s)
 			return
 		}
 		if err != nil {
-			r.report(fmt.Errorf("js: loading script %s: %w", u, err))
+			// What CORS blocks Chrome logs as it fetches.
+			if b := (*Blocked)(nil); !errors.As(err, &b) {
+				r.report(fmt.Errorf("js: loading script %s: %w", u, err))
+			}
 			s.Dispatch(&page.Event{Type: "error", Trusted: true})
 			return
 		}
@@ -1348,6 +1355,9 @@ func (r *Runtime) runModule(s page.Node, src string, external bool) {
 	} else {
 		r.inline[key] = s.Text()
 	}
+	if page.CrossOrigin(s.Attr("crossorigin"))&page.KindCredentials != 0 {
+		r.credentialed(key)
+	}
 	p, err := r.vm.ImportModule("", key, nil)
 	if err != nil {
 		r.report(err)
@@ -1393,7 +1403,21 @@ func (r *Runtime) resolveModule(req wjs.ModuleRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return moduleKey(u, typ), nil
+	key := moduleKey(u, typ)
+	if r.withCredentials[req.Referrer] {
+		r.credentialed(key)
+	}
+	return key, nil
+}
+
+// credentialed has the module at key, and those it imports, fetched with
+// credentials to any origin, as a module script whose crossorigin
+// attribute is use-credentials is.
+func (r *Runtime) credentialed(key string) {
+	if r.withCredentials == nil {
+		r.withCredentials = map[string]bool{}
+	}
+	r.withCredentials[key] = true
 }
 
 // registerImportMap adds the import map of script element s to the
@@ -1479,10 +1503,14 @@ func (r *Runtime) loadProgram(key string) (*wjs.Program, error) {
 // for.
 func (r *Runtime) fetchModule(key string) (string, error) {
 	u, kind := moduleOf(key)
-	b, err := r.page.Fetch(u, kind, page.Initiator{Type: "script"})
+	as := kind
+	if r.withCredentials[key] {
+		as |= page.KindCORS | page.KindCredentials
+	}
+	b, err := r.page.Fetch(u, as, page.Initiator{Type: "script"})
 	for errors.Is(err, page.ErrPending) {
 		time.Sleep(fetchPoll)
-		b, err = r.page.Fetch(u, kind, page.Initiator{Type: "script"})
+		b, err = r.page.Fetch(u, as, page.Initiator{Type: "script"})
 	}
 	if err != nil || local(u) && !isBlobURL(u) && !ModuleMIME(kind, dataMIME(u)) {
 		return "", r.vm.Throw(r.call(r.fetchFailed, r.val(u)))

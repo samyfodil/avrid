@@ -51,7 +51,7 @@ func (g *gate) corsBegin(r *Request) error {
 	if o == "" || err != nil || u.Scheme != "http" && u.Scheme != "https" {
 		return nil
 	}
-	c := &corsFlight{mode: m, origin: o, first: r.URL, at: r.URL, method: requestMethod(r), include: r.Credentials == "include", what: corsWhat(r)}
+	c := &corsFlight{mode: m, origin: o, first: r.URL, at: r.URL, method: requestMethod(r), include: credentialsMode(r) == "include", what: corsWhat(r)}
 	r.cors = c
 	if m == "no-cors" {
 		return nil
@@ -99,7 +99,7 @@ func corsWhat(r *Request) string {
 	case "eventsource":
 		return "resource"
 	}
-	switch r.Kind {
+	switch r.Kind.Base() {
 	case page.KindImage:
 		return "image"
 	case page.KindStyle, page.KindCSSModule:

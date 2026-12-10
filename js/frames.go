@@ -283,7 +283,8 @@ func prefetch(src []byte, u string, iso Isolation, fetch func(*Request) (*Respon
 	}
 	defer m.Close()
 	// reqs are the requests for the scripts and style sheets, which fetch
-	// with CORS only a module script.
+	// with CORS only a module script; those whose crossorigin attribute
+	// asks for CORS of another kind the document fetches itself.
 	var reqs []Request
 	html.Scan(src, pagemem.NewArena(m), func(s string, kind html.Preload) {
 		v, err := base.Parse(s)
@@ -296,7 +297,7 @@ func prefetch(src []byte, u string, iso Isolation, fetch func(*Request) (*Respon
 		case v.Scheme != "http" && v.Scheme != "https":
 		case kind == html.PreloadScript:
 			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "no-cors"})
-		case kind == html.PreloadModule:
+		case kind == html.PreloadModule, kind == html.PreloadModule|html.PreloadCORS:
 			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "cors"})
 		case kind == html.PreloadStyle:
 			reqs = append(reqs, Request{URL: v.String(), Dest: "style", Mode: "no-cors"})

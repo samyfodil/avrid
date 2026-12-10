@@ -277,8 +277,8 @@ func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error
 	}
 	h.Set("User-Agent", n.ua)
 	a := accept[page.KindOther]
-	if int(r.Kind) < len(accept) {
-		a = accept[r.Kind]
+	if k := r.Kind.Base(); int(k) < len(accept) {
+		a = accept[k]
 	}
 	h.Set("Accept", a)
 	// Elements that fetch with CORS name their origin even to their own,
@@ -355,8 +355,8 @@ func dest(r *Request) string {
 	if r.Dest != "" {
 		return r.Dest
 	}
-	if int(r.Kind) < len(fetchDest) {
-		return fetchDest[r.Kind]
+	if k := r.Kind.Base(); int(k) < len(fetchDest) {
+		return fetchDest[k]
 	}
 	return fetchDest[page.KindOther]
 }
@@ -366,10 +366,22 @@ func mode(r *Request) string {
 	if r.Mode != "" {
 		return r.Mode
 	}
-	if int(r.Kind) < len(fetchMode) {
-		return fetchMode[r.Kind]
+	if r.Kind&page.KindCORS != 0 {
+		return "cors"
+	}
+	if k := r.Kind.Base(); int(k) < len(fetchMode) {
+		return fetchMode[k]
 	}
 	return fetchMode[page.KindOther]
+}
+
+// credentialsMode is r's credentials mode: include for a resource an
+// element's crossorigin attribute asks it of, "" for its mode's.
+func credentialsMode(r *Request) string {
+	if r.Credentials == "" && r.Kind&page.KindCredentials != 0 {
+		return "include"
+	}
+	return r.Credentials
 }
 
 // topLevel reports whether r is for a page in a tab of its own.

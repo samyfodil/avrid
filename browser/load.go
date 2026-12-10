@@ -25,7 +25,10 @@ const maxFetches = 8
 // Each is fetched for the document that asks for it, the page's own or
 // a frame's.
 type resources struct {
-	fetch   func(string, page.Kind, asker) ([]byte, page.Timing, error)
+	fetch func(string, page.Kind, asker) ([]byte, page.Timing, error)
+	// console takes what Chrome logs of the loads CORS blocks, as the
+	// documents take them.
+	console func(level, msg string)
 	slots   chan struct{}
 	mu      sync.Mutex
 	shown   bool
@@ -63,17 +66,17 @@ type fetched struct {
 	err error
 }
 
-func newResources(fetch func(string, page.Kind, asker) ([]byte, page.Timing, error)) *resources {
-	r := &resources{slots: make(chan struct{}, maxFetches), pending: map[resKey]bool{},
+func newResources(fetch func(string, page.Kind, asker) ([]byte, page.Timing, error), console func(level, msg string)) *resources {
+	r := &resources{console: console, slots: make(chan struct{}, maxFetches), pending: map[resKey]bool{},
 		done: map[resKey]fetched{}, given: map[resKey]bool{}, arrived: make(chan struct{}, 1), timed: map[resKey]page.Timing{}}
 	r.came.L = &r.mu
 	r.fetch = func(u string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
 		b, t, err := fetch(u, kind, a)
 		switch {
 		case err != nil:
-		case kind == page.KindStyle:
+		case kind.Base() == page.KindStyle:
 			preloadSheet(b, u, r, a)
-		case kind == page.KindModule:
+		case kind.Base() == page.KindModule:
 			// A preload that fails costs only the time it would save: the
 			// page loads the module itself.
 			panics.Go(func() { preloadModule(b, u, r, a) }, func(error) {})
@@ -110,6 +113,7 @@ func (r *resources) give(k resKey, f fetched) ([]byte, error) {
 		k.u = strings.Clone(k.u)
 		r.timed[k] = f.t
 	}
+	js.LogBlocked(r.console, f.err)
 	return f.b, f.err
 }
 
@@ -120,10 +124,10 @@ func (r *resources) load(a asker, u string, kind page.Kind) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	k := resKey{a, u}
-	if kind == page.KindModule {
+	if kind.Base() == page.KindModule {
 		r.given[k] = true
 	}
-	if !r.shown && kind != page.KindImage {
+	if !r.shown && kind.Base() != page.KindImage {
 		for r.pending[k] {
 			r.came.Wait()
 		}
@@ -281,7 +285,7 @@ func (b *Tab) start(to navigation, from string) {
 	// rt is the page's runtime once it is parsed, whose user activation
 	// the navigations it asks for carry.
 	var rt *js.Runtime
-	l := &loading{url: u, res: newResources(sub), done: make(chan loaded, 1), before: b.before}
+	l := &loading{url: u, res: newResources(sub, b.opt.Console), done: make(chan loaded, 1), before: b.before}
 	b.loading = l
 	vh := b.viewHeight()
 	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Timing: l.res.timing(asker{}),

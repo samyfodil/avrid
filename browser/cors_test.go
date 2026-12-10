@@ -17,8 +17,8 @@ import (
 )
 
 // TestCORSChrome has a page at one origin fetch, with fetch,
-// XMLHttpRequest and EventSource, from another origin, a third and its
-// own, through redirects among them, in each mode and credentials
+// XMLHttpRequest, EventSource and elements, from another origin, a third
+// and its own, through redirects among them, in each mode and credentials
 // mode, with and without each header CORS asks the server for, then with
 // routes, as testdata/cors/cors.want has Chrome 143 do through Playwright
 // 1.58 (zz_loc/cors/cors.mjs): what the page reads of each response, what
@@ -239,6 +239,7 @@ func TestCORSChrome(t *testing.T) {
 		con, seen = nil, nil
 	}
 	run("requests")
+	run("elements")
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

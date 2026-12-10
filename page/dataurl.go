@@ -10,6 +10,9 @@ import (
 // load fetches url through opt.Resources, decoding a data: URL (RFC 2397)
 // itself into arena a.
 func load(opt *Options, a *pagemem.Arena, url string, kind Kind, by Initiator) ([]byte, error) {
+	if kind == KindImage || kind == KindStyle {
+		kind |= by.cors
+	}
 	if opt.cache != nil {
 		opt.cache.pending = false
 		return opt.cache.load(opt, a, url, kind, by)
