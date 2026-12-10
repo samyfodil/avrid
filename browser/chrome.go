@@ -90,6 +90,9 @@ func (c *Context) NewWindowPage(win Window, opt WindowOptions) (*Page, error) {
 	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
 	o := c.tabOptions(p)
 	o.Chrome, o.GPU, o.Frames, o.PickFiles = opt.Chrome, opt.GPU, opt.Frames, opt.PickFiles
+	// A window's first page takes the place of its blank one, as a
+	// browser's does.
+	o.blankEntry = false
 	t, err := newTab(win, o, c.jar, c.origins)
 	if err != nil {
 		return nil, err

@@ -52,8 +52,44 @@ type barState struct {
 	next time.Duration
 }
 
-// ScrollPosition is how far the viewport is scrolled, in px.
-func (p *Page) ScrollPosition() (x, y float64) { return 0, float64(p.scroll) }
+// ScrollPosition is how far the viewport is scrolled, in px: laid out
+// first while a position RestoreScroll asked for waits for a layout.
+func (p *Page) ScrollPosition() (x, y float64) {
+	if p.restoring != nil {
+		p.layoutNow()
+	}
+	return 0, float64(p.scroll)
+}
+
+// RestoreScroll has the viewport scrolled to (x, y), a position a session
+// history entry kept, as Chrome restores one: at the first layout that
+// lets it scroll that far, else as far as it can once EndRestore says the
+// page has loaded, unless the user scrolls it before.
+func (p *Page) RestoreScroll(x, y float64) {
+	p.restoring = &[2]float64{x, y}
+	p.restoreScroll(false)
+}
+
+// EndRestore scrolls the viewport as far toward the position RestoreScroll
+// asked for as it can, if it has not got there, as once a page has
+// loaded.
+func (p *Page) EndRestore() {
+	if p.restoring != nil && p.layoutNow() {
+		p.restoreScroll(true)
+	}
+	p.restoring = nil
+}
+
+// restoreScroll scrolls the viewport to the position RestoreScroll asked
+// for, if the layout lets it get there or it is to go as far as it can.
+func (p *Page) restoreScroll(clamp bool) {
+	r := p.restoring
+	if r == nil || p.list == nil || !clamp && int(math.Round(r[1])) > p.maxScroll() {
+		return
+	}
+	p.restoring = nil
+	p.ScrollTo(r[0], r[1])
+}
 
 // ScrollTo scrolls the viewport to (x, y), within the content, as
 // window.scrollTo does, to the nearest pixel, as Chrome snaps a scroll
@@ -117,6 +153,7 @@ func (p *Page) ScrollBy(dx, dy float64) { p.ScrollTo(0, float64(p.scroll)+dy) }
 // Wheel scrolls by (dx, dy) as the user does with the wheel or the
 // keyboard, which a viewport whose overflow is hidden does not let them.
 func (p *Page) Wheel(dx, dy float64) {
+	p.restoring = nil
 	if p.userScrolls() {
 		p.ScrollBy(dx, dy)
 	}
@@ -411,6 +448,7 @@ func (p *Page) barStep() {
 // vertical or horizontal bar.
 func (p *Page) scrollAlong(box dom.Ref, vert bool, pos int32) {
 	if box == 0 {
+		p.restoring = nil
 		p.ScrollTo(0, float64(pos))
 		return
 	}

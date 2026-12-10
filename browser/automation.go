@@ -211,7 +211,7 @@ func (c *Context) tabOptions(p *Page) Options {
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, observe: p.observe, watched: p.watched, chooser: p.fileChooser, clock: c.startClock,
-		httpCache: c.cache}
+		httpCache: c.cache, blankEntry: true}
 }
 
 // AddInitScript adds src to the scripts run first in each document each

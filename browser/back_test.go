@@ -1,0 +1,310 @@
+package browser
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// TestBackChrome has a page whose form a user fills in, whose history
+// entry a script gives a state and which is scrolled, go to another page
+// and back, forward and back again, then reload, served with no cache
+// headers, no-cache and no-store, as testdata/back/back.want has Chrome
+// 143 do through Playwright 1.58 (zz_loc/back/back.mjs), which turns the
+// back/forward cache off: what the servers were asked, what the page logs
+// of its navigation, its controls and its scroll position as it loads,
+// and what each navigation returns.
+func TestBackChrome(t *testing.T) {
+	want, err := os.ReadFile("testdata/back/back.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageA, err := os.ReadFile("testdata/back/a.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var seen []string
+	origin := regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := r.URL.Query().Get("c")
+		send := func(ct string, b []byte) {
+			w.Header().Set("Content-Type", ct)
+			w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+			if c != "" {
+				w.Header().Set("Cache-Control", c)
+			}
+			w.Write(b)
+		}
+		if r.URL.Path == "/favicon.ico" {
+			http.NotFound(w, r)
+			return
+		}
+		line := r.Method + " " + r.URL.RequestURI()
+		for _, k := range []string{"cache-control", "pragma", "if-none-match", "if-modified-since", "sec-fetch-mode", "sec-fetch-dest", "sec-fetch-site", "sec-fetch-user", "referer"} {
+			if v := r.Header.Get(k); v != "" {
+				line += " " + k + "=" + origin.ReplaceAllString(v, "")
+			}
+		}
+		mu.Lock()
+		seen = append(seen, line)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/a":
+			send("text/html", pageA)
+		case "/b":
+			send("text/html", []byte("<!doctype html><title>b</title><p>b"))
+		case "/s.js":
+			send("text/javascript", []byte("log.push('s.js')"))
+		case "/i.png":
+			send("image/png", png)
+		case "/data":
+			send("text/plain", []byte("data"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	sections := map[string][]string{}
+	var name string
+	for _, l := range strings.Split(strings.TrimRight(string(want), "\n"), "\n") {
+		switch {
+		case strings.HasSuffix(l, " ["):
+			name = strings.TrimSuffix(l, " [")
+		case l != "]":
+			sections[name] = append(sections[name], strings.TrimPrefix(l, " "))
+		}
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []string{"", "no-cache", "no-store"} {
+		bc, err := b.NewContext(ContextOptions{})
+		must(err)
+		p, err := bc.NewPage()
+		must(err)
+		q := ""
+		if c != "" {
+			q = "?c=" + c
+		}
+		step := func(name string, f func() (*Response, error), nav bool) {
+			t.Helper()
+			mu.Lock()
+			seen = nil
+			mu.Unlock()
+			r, err := f()
+			must(err)
+			v, err := p.Evaluate(ctx, `new Promise(r => setTimeout(r, 300)).then(() => window.log ? window.log.splice(0) : [document.title])`, nil)
+			must(err)
+			var got []string
+			if nav {
+				if r == nil {
+					got = append(got, "response null")
+				} else {
+					got = append(got, "response "+strconv.Itoa(r.Status)+" "+strings.TrimPrefix(r.URL, srv.URL))
+				}
+			}
+			mu.Lock()
+			slices.Sort(seen)
+			for _, l := range seen {
+				got = append(got, "seen "+l)
+			}
+			mu.Unlock()
+			var l []string
+			if err := json.Unmarshal(v, &l); err != nil {
+				t.Fatalf("%s: %s", name, v)
+			}
+			got = append(got, l...)
+			if c != "" {
+				name += " " + c
+			}
+			w := sections[name]
+			for i := range max(len(got), len(w)) {
+				var a, b string
+				if i < len(got) {
+					a = got[i]
+				}
+				if i < len(w) {
+					b = w[i]
+				}
+				if a != b {
+					t.Errorf("%s, line %d:\n got %q\nwant %q", name, i+1, a, b)
+				}
+			}
+		}
+		step("goto", func() (*Response, error) { return p.Goto(ctx, srv.URL+"/a"+q, GotoOptions{}) }, true)
+		step("edit", func() (*Response, error) {
+			for _, f := range [][2]string{{"#t", "typed"}, {"#t2", "two"}} {
+				must(p.Locator(f[0]).Fill(ctx, f[1]))
+			}
+			must(p.Locator("#cb").Check(ctx))
+			must(p.Locator("#r2").Check(ctx))
+			_, err := p.Locator("#s").SelectOption(ctx, "z")
+			must(err)
+			_, err = p.Locator("#m").SelectOption(ctx, "p", "r")
+			must(err)
+			for _, f := range [][2]string{{"#ta", "area"}, {"#off", "offv"}, {"#pw", "secret"}, {"#num", "42"}, {"#col", "#ff0000"},
+				{"#dt", "2020-02-03"}, {"#named", "nm"}, {"#goff", "goffv"}, {"#loose", "loosev"}, {"#dyn", "dynv"}} {
+				must(p.Locator(f[0]).Fill(ctx, f[1]))
+			}
+			_, err = p.Evaluate(ctx, `() => {
+				document.getElementById('h').value = 'h1';
+				document.getElementById('rng').value = '80';
+				document.getElementById('ce').textContent = 'ce1';
+				history.replaceState({ k: 'v' }, '');
+				scrollTo(0, 1500);
+			}`, nil)
+			return nil, err
+		}, false)
+		step("away", func() (*Response, error) { return p.Goto(ctx, srv.URL+"/b"+q, GotoOptions{}) }, true)
+		step("back", func() (*Response, error) { return p.Back(ctx, GotoOptions{}) }, true)
+		step("forward", func() (*Response, error) { return p.Forward(ctx, GotoOptions{}) }, true)
+		step("back2", func() (*Response, error) { return p.Back(ctx, GotoOptions{}) }, true)
+		step("edit2", func() (*Response, error) {
+			must(p.Locator("#t").Fill(ctx, "again"))
+			_, err := p.Evaluate(ctx, `() => { scrollTo(0, 700) }`, nil)
+			return nil, err
+		}, false)
+		step("reload", func() (*Response, error) { return p.Reload(ctx, GotoOptions{}) }, true)
+		must(bc.Close())
+	}
+}
+
+// TestBackReferrerChrome has a page a link made go elsewhere and back, be
+// reloaded by the user and by itself, and go back and forward again, as
+// testdata/back/ref.want has Chrome 143 do through Playwright 1.58
+// (zz_loc/back/ref.mjs): each entry keeps the referrer its document had,
+// which going back to it and the user's reload give it again, and the
+// origin that made it, which Sec-Fetch-Site is reckoned from, while a page
+// that reloads itself is its own referrer from then on.
+func TestBackReferrerChrome(t *testing.T) {
+	want, err := os.ReadFile("testdata/back/ref.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var seen []string
+	origin := regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/favicon.ico" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		seen = append(seen, r.URL.RequestURI()+" referer="+origin.ReplaceAllString(r.Referer(), "")+" site="+r.Header.Get("Sec-Fetch-Site")+
+			" user="+r.Header.Get("Sec-Fetch-User"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/a" {
+			w.Write([]byte(`<title>a</title><a id=l href="/c">c</a>`))
+			return
+		}
+		w.Write([]byte(`<title>x</title><script>document.title = location.pathname + ' ref=' + document.referrer.replace(location.origin, '')</script>`))
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var got []string
+	step := func(name string, f func() error) {
+		t.Helper()
+		mu.Lock()
+		seen = nil
+		mu.Unlock()
+		if err := f(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		title, err := p.Title(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		s, err := json.Marshal(append([]string{}, seen...))
+		mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := json.Marshal(title)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, name+" "+string(q)+" "+string(s))
+	}
+	nav := func(f func(context.Context, GotoOptions) (*Response, error)) func() error {
+		return func() error {
+			_, err := f(ctx, GotoOptions{})
+			return err
+		}
+	}
+	step("goto a", func() error {
+		_, err := p.Goto(ctx, srv.URL+"/a", GotoOptions{})
+		return err
+	})
+	step("click", func() error {
+		if err := p.Locator("#l").Click(ctx); err != nil {
+			return err
+		}
+		return p.WaitForURL(ctx, Glob("**/c"), GotoOptions{})
+	})
+	step("goto b", func() error {
+		_, err := p.Goto(ctx, srv.URL+"/b", GotoOptions{})
+		return err
+	})
+	step("back", nav(p.Back))
+	step("reload", nav(p.Reload))
+	step("script reload", func() error {
+		if _, err := p.Evaluate(ctx, "() => { window.old = 1; location.reload(); }", nil); err != nil {
+			return err
+		}
+		_, err := p.WaitForFunction(ctx, "() => !window.old && document.readyState === 'complete'", nil)
+		return err
+	})
+	step("back2", nav(p.Back))
+	step("forward", nav(p.Forward))
+	w := strings.Split(strings.TrimRight(string(want), "\n"), "\n")
+	for i := range max(len(got), len(w)) {
+		var a, b string
+		if i < len(got) {
+			a = got[i]
+		}
+		if i < len(w) {
+			b = w[i]
+		}
+		if a != b {
+			t.Errorf("line %d:\n got %s\nwant %s", i+1, a, b)
+		}
+	}
+}

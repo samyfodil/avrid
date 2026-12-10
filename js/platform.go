@@ -392,6 +392,13 @@ func (r *Runtime) webHost() wjs.Value {
 		return wjs.Value{}, nil
 	})
 	set("history", r.historyJSON)
+	set("historyState", r.historyState)
+	// undelayed is called as an image or style sheet that delayed the load
+	// event is done.
+	set("undelayed", func(wjs.FunctionCall) (wjs.Value, error) {
+		r.loadDue = r.loaded && !r.fired
+		return wjs.Value{}, nil
+	})
 	set("traverse", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if d, _ := c.Argument(0).ToNumber(); r.opt.Traverse != nil && d != 0 {
 			r.opt.Traverse(int(d))

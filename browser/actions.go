@@ -360,8 +360,10 @@ func (p *Page) hover(ctx context.Context, tg target, o HoverOptions) error {
 // Fill puts value in the input or text area ref names in place of what
 // is in it, once it is visible, enabled and editable: it focuses it and
 // selects all of it, then commits value as an input method commits text,
-// or with value empty, presses Delete, as Playwright fills a field. Input
-// types without text, and editable content, are refused.
+// or with value empty, presses Delete, as Playwright fills a field. A
+// date, time, color or range input gets value set, then input and change
+// events, as Playwright sets them; other input types without text are
+// refused.
 func (p *Page) Fill(ctx context.Context, ref, value string) error {
 	return p.fill(ctx, target{ref: ref}, value)
 }
@@ -375,13 +377,30 @@ func (p *Page) fill(ctx context.Context, tg target, value string) error {
 		switch n.LocalName() {
 		case "textarea":
 		case "input":
-			if !n.IsTextField() {
-				return "", fmt.Errorf("browser: fill %s: an input of type %q cannot be filled", tg, n.InputType())
-			}
-			if n.InputType() == "number" && strings.TrimSpace(value) != "" {
-				if _, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err != nil {
+			switch typ := n.InputType(); typ {
+			case "color", "date", "time", "datetime-local", "month", "range", "week":
+				// These Playwright sets the value of rather than typing it.
+				value = strings.TrimSpace(value)
+				if typ == "color" {
+					value = strings.ToLower(value)
+				}
+				focusFrames(t, n)
+				n.Focus()
+				n.SetValue(value)
+				if n.ControlValue() != value {
+					return "", fmt.Errorf("browser: fill %s: malformed value %q", tg, value)
+				}
+				n.Dispatch(&page.Event{Type: "input", Bubbles: true, Composed: true})
+				n.Dispatch(&page.Event{Type: "change", Bubbles: true})
+				return "", nil
+			case "number":
+				value = strings.TrimSpace(value)
+				if _, err := strconv.ParseFloat(value, 64); err != nil && value != "" {
 					return "", fmt.Errorf("browser: fill %s: %q is not a number", tg, value)
 				}
+			}
+			if !n.IsTextField() {
+				return "", fmt.Errorf("browser: fill %s: an input of type %q cannot be filled", tg, n.InputType())
 			}
 		default:
 			if !n.IsContentEditable() {

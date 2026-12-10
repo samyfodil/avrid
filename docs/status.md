@@ -83,6 +83,9 @@ puts the caret only roughly between characters (docs/automation.md, Editing).
   it, where Chrome uses it and revalidates it in the background. It keeps no partial (206)
   response and no response to a POST, so going back to a page a form posted posts it again,
   where Chrome loads it from its cache, and it answers no HEAD request from a GET's response.
+- Going back gives no file input back its files, which Chrome does, and runs the task that gives
+  the form controls back their state after the timers the page set as it was parsed, where
+  Chrome runs it before them.
 - An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
   only a page navigated away from or closed, with its frames, does.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame

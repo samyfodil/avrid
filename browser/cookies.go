@@ -64,6 +64,16 @@ func newFlight(r *Request, p *url.URL) *flight {
 	return f
 }
 
+// initiatorOf is the origin of the page at URL u, as a navigation it
+// starts names its initiator.
+func initiatorOf(u string) string {
+	p, err := url.Parse(u)
+	if err != nil {
+		return "null"
+	}
+	return webOrigin(p)
+}
+
 // webOrigin is u's origin, "null" for a URL not on the web.
 func webOrigin(u *url.URL) string {
 	if u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {

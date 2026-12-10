@@ -124,8 +124,10 @@ func TestGoto(t *testing.T) {
 	if _, err := p.Reload(ctx, GotoOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := eval(t, p, "sessionStorage.n + ' ' + history.length"); got != `"2 3"` {
-		t.Errorf("after a reload, runs and entries %s, want 2 3", got)
+	// The page's about:blank is an entry, as Playwright has Chrome open
+	// a page.
+	if got := eval(t, p, "sessionStorage.n + ' ' + history.length"); got != `"2 4"` {
+		t.Errorf("after a reload, runs and entries %s, want 2 4", got)
 	}
 	if _, err := p.Goto(ctx, srv.URL+"/none", GotoOptions{}); err != nil {
 		t.Errorf("a 404: %v", err)
@@ -248,13 +250,13 @@ func TestNavigationHook(t *testing.T) {
 	}
 	// The refresh is due once the page has loaded.
 	time.Sleep(200 * time.Millisecond)
-	if got := eval(t, p, "location.pathname + ' ' + history.length"); got != `"/refresh 2"` {
-		t.Errorf("after the refused navigations, the page is at %s, want /refresh with 2 entries", got)
+	if got := eval(t, p, "location.pathname + ' ' + history.length"); got != `"/refresh 3"` {
+		t.Errorf("after the refused navigations, the page is at %s, want /refresh with 3 entries, about:blank's too", got)
 	}
 	if _, err := p.Back(ctx, GotoOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := eval(t, p, "location.pathname + ' ' + history.length"); got != `"/a 2"` {
+	if got := eval(t, p, "location.pathname + ' ' + history.length"); got != `"/a 3"` {
 		t.Errorf("back past the refused navigations, the page is at %s", got)
 	}
 	mu.Lock()

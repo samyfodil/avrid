@@ -134,6 +134,10 @@ type Options struct {
 	// httpCache is the HTTP cache the tab shares with the other pages of
 	// its context; nil gives it one of its own.
 	httpCache *httpCache
+	// blankEntry is set for a page whose about:blank is an entry of its
+	// session history, as Playwright has Chrome open a page; otherwise
+	// the first page takes the blank one's place.
+	blankEntry bool
 }
 
 // FileAccess is which pages may load file: URLs, documents and
@@ -724,7 +728,7 @@ func (b *Tab) visitFrom(to navigation, from string) {
 	case !b.allowed(to.url, from):
 		return
 	}
-	at, here := b.entries()
+	at, here := b.leaving()
 	if len(here) > 0 {
 		to.came = here[at]
 	}
@@ -774,7 +778,7 @@ func (b *Tab) goForward() {
 // which it is at; none while another page loads.
 func (b *Tab) entries() (at int, here []js.Entry) {
 	switch {
-	case b.loading != nil || b.url == "" || b.url == "about:blank":
+	case b.loading != nil || b.url == "" || b.url == "about:blank" && !b.opt.blankEntry:
 		return 0, nil
 	case b.rt == nil:
 		return 0, []js.Entry{{URL: b.url}}
@@ -782,11 +786,21 @@ func (b *Tab) entries() (at int, here []js.Entry) {
 	return b.rt.History()
 }
 
+// leaving is entries for a page about to be left, the entry it is at
+// keeping the state of its form controls, as in Chrome.
+func (b *Tab) leaving() (at int, here []js.Entry) {
+	at, here = b.entries()
+	if len(here) > 0 && b.rt != nil && b.loading == nil {
+		here[at].Form = b.rt.FormState()
+	}
+	return at, here
+}
+
 // traverse goes to the page delta entries of the session history back, if
 // negative, from the page shown's first, or forward from its last, if
 // there is one.
 func (b *Tab) traverse(delta int) {
-	at, here := b.entries()
+	at, here := b.leaving()
 	to := navigation{user: true, how: js.Traverse}
 	if len(here) > 0 {
 		to.came = here[at]
@@ -838,6 +852,10 @@ func (b *Tab) reloadFrom(user bool, from string) {
 		b.back = append(b.back, here[:at]...)
 		b.forward = append(b.forward, later...)
 		to.entry, to.came = here[at], here[at]
+	}
+	if from != "" {
+		// A page that reloads itself made the entry it reloads.
+		to.entry.Initiator = initiatorOf(from)
 	}
 	b.open(to, from)
 	b.location()

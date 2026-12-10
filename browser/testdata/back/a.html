@@ -1,0 +1,56 @@
+<!doctype html><meta charset=utf-8><title>a</title>
+<body style="height:5000px;margin:0">
+<form id=f>
+<input id=t value=init>
+<input id=t2>
+<input id=cb type=checkbox>
+<input name=r id=r1 type=radio value=1 checked><input name=r id=r2 type=radio value=2>
+<select id=s><option>x<option>y<option>z</select>
+<select id=m multiple><option>p<option>q<option>r</select>
+<textarea id=ta>init</textarea>
+<input id=off autocomplete=off>
+<input id=pw type=password>
+<input id=h type=hidden value=h0>
+<input id=num type=number>
+<input id=rng type=range>
+<input id=col type=color>
+<input id=dt type=date>
+<input id=named name=named>
+</form>
+<form id=g autocomplete=off><input id=goff></form>
+<input id=loose>
+<div id=ce contenteditable>ce0</div>
+<script>
+const ids = ['t', 't2', 'cb', 'r1', 'r2', 's', 'm', 'ta', 'off', 'pw', 'h', 'num', 'rng', 'col', 'dt', 'named', 'goff', 'loose', 'ce', 'dyn'];
+function snap() {
+	return ids.map(id => {
+		const e = document.getElementById(id);
+		if (!e) return id + '=-';
+		if (e.type === 'checkbox' || e.type === 'radio') return id + '=' + e.checked;
+		if (e.multiple) return id + '=' + [...e.selectedOptions].map(o => o.text).join('+');
+		if (e.isContentEditable) return id + '=' + e.textContent;
+		return id + '=' + e.value;
+	}).join(' ');
+}
+const log = window.log = [];
+const nav = performance.getEntriesByType('navigation')[0];
+log.push('nav ' + nav.type + ' len=' + history.length + ' state=' + JSON.stringify(history.state) + ' ref=' + document.referrer.replace(location.origin, ''));
+log.push('inline ' + snap() + ' y=' + scrollY);
+const d = document.createElement('input');
+d.id = 'dyn';
+document.getElementById('f').append(d);
+for (const id of ids) {
+	const e = document.getElementById(id);
+	for (const t of ['input', 'change']) e.addEventListener(t, () => log.push('event ' + t + ' ' + id));
+}
+addEventListener('DOMContentLoaded', () => log.push('dcl ' + snap() + ' y=' + scrollY));
+addEventListener('load', () => {
+	log.push('load ' + snap() + ' y=' + scrollY);
+	fetch('/data');
+	requestAnimationFrame(() => setTimeout(() => log.push('later ' + snap() + ' y=' + scrollY + ' state=' + JSON.stringify(history.state)), 0));
+});
+addEventListener('pageshow', e => log.push('pageshow persisted=' + e.persisted));
+addEventListener('popstate', e => log.push('popstate ' + JSON.stringify(e.state)));
+</script>
+<script src=/s.js></script>
+<img src=/i.png>

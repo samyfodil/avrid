@@ -79,7 +79,7 @@ after each step of the page, and fails once its timeout passes, naming what it w
 | --- | --- | --- |
 | `Click`, `DblClick`, `Check`, `Uncheck` | visible, stable, enabled, and not covered at the point to click | moves the mouse there and presses and releases the button, as many times as the click count says, 2 for `DblClick`. `Check` and `Uncheck` click only to change the state, and fail if the click leaves it as it was. |
 | `Hover` | visible, stable, not covered | moves the mouse there. |
-| `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. Editable content it selects, then focuses, as Playwright does, and edits as described under [Editing](#editing). |
+| `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. A date, time, color or range input it sets the value of, then fires `input` and `change`, as Playwright does. Editable content it selects, then focuses, as Playwright does, and edits as described under [Editing](#editing). |
 | `SelectOption` | visible, enabled, with an option of each value or label | selects those options as a user's choice does: `input` and `change` fire if that changed the selection. |
 | `SetInputFiles` | (no checks) | gives a file input files, as described under [Files](#files). |
 | `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. A `Locator`'s `PressSequentially` types text there instead, as `Keyboard.Type` does. |
@@ -435,6 +435,25 @@ What a frame is:
 
 `Frame.Goto` is not there yet. `TestFrames` checks all of this against Playwright 1.58 in
 Chrome 143.
+
+## Back, forward and reload
+
+avrid has no back/forward cache: `Back` and `Forward` load the page again, as Chrome does under
+Playwright, which turns its cache off, and avrid restores what Chrome restores. The page, and
+what it asks for until its load event has fired, come from the HTTP cache whether fresh or not.
+`history.state` and the navigation API's state come back. The scroll position is restored at the
+first layout that can reach it, or as far as the page goes once it has loaded, unless the user
+scrolled first or `history.scrollRestoration` is `manual`. Once the page is parsed, a task gives
+its form controls back what they held, kept by form and by each control's name and type as
+Chrome keeps them, with no events: not passwords, hidden or file inputs, nor controls
+autocomplete is off for, nor those disabled, read-only or changed by the user meanwhile. A
+reload restores the states and the scroll position but not the form, and has the page
+revalidated. Going back and the user's reload send the entry's referrer again and reckon
+Sec-Fetch-Site from the origin of the page that made the entry; a page that reloads itself is
+its own referrer. A page `NewPage` makes starts at an `about:blank` that is an entry of its own,
+as Playwright's pages do; a window's first page takes its blank one's place. `TestBackChrome` and
+`TestBackReferrerChrome` check this against Chrome 143 through Playwright 1.58, in process and in
+a child process.
 
 ## Navigation hook
 

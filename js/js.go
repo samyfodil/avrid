@@ -20,6 +20,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -57,6 +58,22 @@ type Entry struct {
 	URL string `json:"url"`
 	Key string `json:"key,omitempty"`
 	ID  string `json:"id,omitempty"`
+	// Scroll is where the document was scrolled to at the entry, and
+	// Restoration whether that is restored: "auto", as if empty, or
+	// "manual".
+	Scroll      *[2]float64 `json:"scroll,omitempty"`
+	Restoration string      `json:"restoration,omitempty"`
+	// Initiator is the origin of the document that made the entry, empty
+	// for one the user made, and Referrer the referrer its document was
+	// loaded with.
+	Initiator string `json:"initiator,omitempty"`
+	Referrer  string `json:"referrer,omitempty"`
+	// State and NavState are the entry's classic and navigation API
+	// states, serialized, and Form the state of its document's form
+	// controls, as Page.FormState gives it.
+	State    []byte `json:"-"`
+	NavState []byte `json:"-"`
+	Form     []byte `json:"-"`
 }
 
 // History is the session history a page loads into: the entries of other
@@ -373,6 +390,10 @@ type Runtime struct {
 	// onLoaded is called then.
 	fired    bool
 	onLoaded func()
+	// loadPolled is set while loadWhenReady waits to look again, and
+	// loadDue once an image or style sheet that delayed the load event is
+	// done, for it to look again as the task ends.
+	loadPolled, loadDue bool
 	// started is set once a script has run: from then on, scripts put in
 	// the document run.
 	started bool
@@ -596,6 +617,7 @@ func newWindow(p *page.Page, opt Options, grp *group, win int) (*Runtime, error)
 		delete(grp.wins, win)
 		return nil, err
 	}
+	r.restoreHistory(false)
 	p.OnNavigate(r.followFrom)
 	p.OnPost(r.postFrom)
 	return r, nil
@@ -746,17 +768,38 @@ func (r *Runtime) queueTask(task func()) { r.queueTaskIn(0, task) }
 
 // queueTaskIn runs task, one of the page's, d from now, after the tasks
 // and timers due before then.
-func (r *Runtime) queueTaskIn(d time.Duration, task func()) {
+func (r *Runtime) queueTaskIn(d time.Duration, task func()) { r.pushTask(r.now+d, task) }
+
+// queueTimerTask runs task, one of the page's, as a timer a script sets
+// now to wait no time runs: after those set before it.
+func (r *Runtime) queueTimerTask(task func()) { r.pushTask(r.timerDue(0), task) }
+
+func (r *Runtime) pushTask(due time.Duration, task func()) {
 	q := &r.timers
 	q.next++
 	if q.live == nil {
 		q.live = map[int]bool{}
 	}
 	q.live[q.next] = true
-	q.push(timer{id: q.next, due: r.now + d, run: func() {
+	q.push(timer{id: q.next, due: due, run: func() {
 		defer r.guard()
 		task()
 	}})
+}
+
+// timerDue is when a timer set now to wait d is due. The delay counts
+// from now, as in Chrome: from the time scripts read, but for a timer the
+// timers Advance fires on its way set, which run at the time they were
+// due, from that time and the time their task has taken since.
+func (r *Runtime) timerDue(d time.Duration) time.Duration {
+	due := r.now + d
+	if l := &r.loaf; l.on && l.tasks > 0 {
+		due += time.Duration(math.Floor(r.ms()-l.at)) * time.Millisecond
+	}
+	if r.opt.Clock && !r.clock.frozen && !r.catching && !r.stamp.IsZero() {
+		due = max(due, r.base+time.Since(r.stamp)+d)
+	}
+	return due
 }
 
 // val is x as a JS value. Making one fails only when the JS heap is full:
@@ -1010,6 +1053,7 @@ func (r *Runtime) Load() error {
 		r.runScript(s)
 	}
 	r.bindNew()
+	r.restoreHistory(true)
 	r.task(func() {
 		r.call(r.timing, r.val("domContentLoadedEventStart"))
 		doc.Dispatch(&page.Event{Type: "DOMContentLoaded", Bubbles: true, Trusted: true})
@@ -1024,10 +1068,21 @@ func (r *Runtime) Load() error {
 // loadWhenReady fires the load event at the window once nothing that
 // delays it is on its way: the document's images, style sheets, scripts
 // and frames, as the HTML standard has them delay it, and the web fonts it
-// uses, as in Chrome. What scripts fetch does not.
+// uses, as in Chrome. What scripts fetch does not. It looks again every
+// loadPoll, and as each image or style sheet is done, firing it in the
+// task in which the last of them is done, as Chrome does.
 func (r *Runtime) loadWhenReady() {
+	if r.fired {
+		return
+	}
 	if r.loadDelayed() {
-		r.queueTaskIn(loadPoll, r.loadWhenReady)
+		if !r.loadPolled {
+			r.loadPolled = true
+			r.queueTaskIn(loadPoll, func() {
+				r.loadPolled = false
+				r.loadWhenReady()
+			})
+		}
 		return
 	}
 	doc := r.page.Document()
@@ -1037,6 +1092,7 @@ func (r *Runtime) loadWhenReady() {
 		r.call(r.timing, r.val("loadEventStart"))
 		r.page.Window().Dispatch(&page.Event{Type: "load", Trusted: true, TargetDocument: true})
 		r.call(r.timing, r.val("loadEventEnd"))
+		r.page.EndRestore()
 		r.page.Window().Dispatch(&page.Event{Type: "pageshow", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
 		r.call(r.loadedHook)
 	})
@@ -1046,6 +1102,15 @@ func (r *Runtime) loadWhenReady() {
 	}
 	if r.opt.Loaded != nil {
 		r.opt.Loaded()
+	}
+}
+
+// loadIfDue fires the load event, as the task ends in which the last
+// image or style sheet that delayed it is done, as Chrome does.
+func (r *Runtime) loadIfDue() {
+	if r.loadDue {
+		r.loadDue = false
+		r.loadWhenReady()
 	}
 }
 
@@ -1698,6 +1763,7 @@ func (r *Runtime) Advance(d time.Duration) {
 		if t.run != nil {
 			delete(r.timers.live, t.id)
 			r.task(t.run)
+			r.loadIfDue()
 			continue
 		}
 		level := t.level
@@ -1719,6 +1785,7 @@ func (r *Runtime) Advance(d time.Duration) {
 		r.task(func() { r.call(r.fire, r.val(t.id)) })
 		r.level = outer
 		r.firing--
+		r.loadIfDue()
 	}
 	r.catching = false
 	for _, t := range held {

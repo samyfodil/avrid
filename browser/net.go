@@ -80,6 +80,20 @@ type Request struct {
 	// preflight is set for a preflight, which follows no redirect.
 	cors      *corsFlight
 	preflight bool
+	// entry is set for a navigation to an entry of the session history
+	// again, back, forward or a reload, whose Sec-Fetch-Site is reckoned
+	// from entryFrom, the origin of the document that made the entry, ""
+	// if the user did, rather than from Referrer, as in Chrome.
+	entry     bool
+	entryFrom string
+}
+
+// siteFrom is what the Sec-Fetch-Site of r is reckoned from.
+func siteFrom(r *Request) string {
+	if r.entry {
+		return r.entryFrom
+	}
+	return r.Referrer
 }
 
 // Reply is what came back for a Request besides its body.
@@ -295,7 +309,7 @@ func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error
 	if o := originHeader(r, p); o != "" {
 		h.Set("Origin", o)
 	}
-	secFetch(h, r, p, fetchSite(r.Referrer, p))
+	secFetch(h, r, p, fetchSite(siteFrom(r), p))
 	if ref := referrer(r.Referrer, p); ref != "" {
 		h.Set("Referer", ref)
 	}
@@ -477,9 +491,9 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 		}
 	}
 	n.hints.add(h, req.URL, r.Referrer, topLevel(r))
-	site := fetchSite(r.Referrer, req.URL)
+	site := fetchSite(siteFrom(r), req.URL)
 	for _, v := range via {
-		site = widerSite(site, fetchSite(r.Referrer, v.URL))
+		site = widerSite(site, fetchSite(siteFrom(r), v.URL))
 	}
 	secFetch(h, r, req.URL, site)
 	return nil

@@ -1,0 +1,8 @@
+goto a "a" ["/a referer= site=none user=?1"]
+click "/c ref=/a" ["/c referer=/a site=same-origin user=?1"]
+goto b "/b ref=" ["/b referer= site=none user=?1"]
+back "/c ref=/a" []
+reload "/c ref=/a" ["/c referer=/a site=same-origin user=?1"]
+script reload "/c ref=/c" ["/c referer=/c site=same-origin user=?1"]
+back2 "a" []
+forward "/c ref=/c" []

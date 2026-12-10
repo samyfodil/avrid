@@ -369,6 +369,21 @@ func (b *Tab) start(to navigation, from string) {
 	}
 	after := slices.Clone(b.forward)
 	slices.Reverse(after)
+	// Going back or forward to an entry of the session history, or the
+	// user's reload of it, keeps the referrer it had; a page that reloads
+	// itself is the referrer, as in Chrome; another navigation makes its
+	// entry with that of the page at from, which made it.
+	switch {
+	case to.how == js.Traverse || to.how == js.Reload && from == "":
+		from = to.entry.Referrer
+	case to.how == js.Reload:
+		to.entry.Referrer = from
+	default:
+		to.entry.Initiator, to.entry.Referrer = "", from
+		if from != "" {
+			to.entry.Initiator = initiatorOf(from)
+		}
+	}
 	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how}
 	if to, err := url.Parse(u); err == nil {
 		opt.Referrer = referrer(from, to)
@@ -435,9 +450,9 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	// a reload has it validated, as in Chrome.
 	switch to.how {
 	case js.Traverse:
-		req.Cache = "force-cache"
+		req.Cache, req.entry, req.entryFrom = "force-cache", true, to.entry.Initiator
 	case js.Reload:
-		req.Cache = "no-cache"
+		req.Cache, req.entry, req.entryFrom = "no-cache", true, to.entry.Initiator
 	}
 	if post := to.post; post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}

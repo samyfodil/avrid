@@ -446,6 +446,8 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 	set("navigate", none)
 	set("traverse", none)
 	set("history", r.historyJSON)
+	set("historyState", r.historyState)
+	set("undelayed", none)
 	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
 		w, ht := b.el.Client()
 		return r.val(fmt.Sprint(w, "x", ht)), nil

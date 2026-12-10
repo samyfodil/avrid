@@ -828,3 +828,6 @@ func (d *Document) RadioGroupMissing(n Ref) bool {
 	}
 	return required
 }
+
+// UserChanged reports whether the user changed control n.
+func (d *Document) UserChanged(n Ref) bool { return d.ctl[n].user != 0 }

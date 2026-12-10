@@ -289,7 +289,8 @@ func TestSessionHistory(t *testing.T) {
 	// loaded again too.
 	goBack(b)
 	check("http://test/h?p", true, true)
-	if v, err := b.rt.Run("t", "history.length + ' ' + history.state"); err != nil || v.String() != "4 null" {
+	// The entry keeps the state it was pushed with.
+	if v, err := b.rt.Run("t", "history.length + ' ' + history.state"); err != nil || v.String() != "4 1" {
 		t.Errorf("history.length %v %v", v, err)
 	}
 	goBack(b)

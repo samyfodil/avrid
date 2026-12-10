@@ -7,6 +7,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/url"
+	"strconv"
 	"strings"
 
 	wjs "github.com/samyfodil/warp/js"
@@ -261,10 +262,84 @@ func (r *Runtime) History() (at int, entries []Entry) {
 		At      int     `json:"at"`
 		Entries []Entry `json:"entries"`
 	}
-	if json.Unmarshal([]byte(r.call(r.historyAt).String()), &h) != nil {
+	v := r.call(r.historyAt)
+	j, err := v.Get("0")
+	if err != nil || json.Unmarshal([]byte(j.String()), &h) != nil {
 		return 0, nil
 	}
+	states, err := v.Get("1")
+	if err != nil {
+		return h.At, h.Entries
+	}
+	for i := range h.Entries {
+		s, err := states.Get(strconv.Itoa(i))
+		if err != nil {
+			continue
+		}
+		h.Entries[i].State, h.Entries[i].NavState = r.serialized(s, "0"), r.serialized(s, "1")
+	}
 	return h.At, h.Entries
+}
+
+// serialized is property k of v serialized, nil if it is undefined or
+// null, which a state that is none is.
+func (r *Runtime) serialized(v wjs.Value, k string) []byte {
+	s, err := v.Get(k)
+	if err != nil || s.IsUndefined() || s.IsNull() {
+		return nil
+	}
+	b, _, err := r.serialize(s, wjs.Value{})
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// historyState is web.js's host function that gives the classic state of
+// the entry the document loads as, for argument 0 of 0, or its navigation
+// API state, for 1: those it kept, for a document a traversal of the
+// session history or a reload loads, else undefined.
+func (r *Runtime) historyState(c wjs.FunctionCall) (wjs.Value, error) {
+	h := r.opt.History
+	s := h.Entry.State
+	if n, _ := c.Argument(0).ToNumber(); n == 1 {
+		s = h.Entry.NavState
+	}
+	if len(s) == 0 || h.How != Traverse && h.How != Reload {
+		return wjs.Value{}, nil
+	}
+	return r.deserialize(s, nil, wjs.Value{})
+}
+
+// FormState is the state of the document's form controls, which the
+// session history entry it is at keeps as it is left, as
+// page.Page.FormState gives it.
+func (r *Runtime) FormState() []byte {
+	defer r.guard()
+	return r.page.FormState()
+}
+
+// restoreHistory has the document restore what the entry of the session
+// history it loads as kept, for one a traversal or a reload loads, as
+// Chrome restores it: its scroll position, unless its scroll restoration
+// is manual, from its first layout that lets it get there; and, for a
+// traversal, the state of its form controls in a task once it is parsed.
+func (r *Runtime) restoreHistory(parsed bool) {
+	h := r.opt.History
+	if h.How != Traverse && h.How != Reload {
+		return
+	}
+	if !parsed {
+		if s := h.Entry.Scroll; s != nil && h.Entry.Restoration != "manual" {
+			r.page.RestoreScroll(s[0], s[1])
+		}
+		return
+	}
+	if form := h.Entry.Form; h.How == Traverse && len(form) > 0 {
+		// In turn with the load events of the images the parser made,
+		// which come first, as Chrome posts them.
+		r.queueTimerTask(func() { r.page.RestoreFormState(form) })
+	}
 }
 
 // historyJSON is web.js's host function that gives the session history

@@ -1,0 +1,282 @@
+goto [
+ response 200 /a
+ seen GET /a sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=none sec-fetch-user=?1
+ seen GET /data sec-fetch-mode=cors sec-fetch-dest=empty sec-fetch-site=same-origin referer=/a
+ seen GET /i.png sec-fetch-mode=no-cors sec-fetch-dest=image sec-fetch-site=same-origin referer=/a
+ seen GET /s.js sec-fetch-mode=no-cors sec-fetch-dest=script sec-fetch-site=same-origin referer=/a
+ nav navigate len=2 state=null ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=0
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0
+ pageshow persisted=false
+ later t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0 state=null
+]
+edit [
+ event input t
+ event change t
+ event input t2
+ event change t2
+ event input cb
+ event change cb
+ event input r2
+ event change r2
+ event input s
+ event change s
+ event input m
+ event change m
+ event input ta
+ event change ta
+ event input off
+ event change off
+ event input pw
+ event change pw
+ event input num
+ event change num
+ event input col
+ event change col
+ event input dt
+ event change dt
+ event input named
+ event change named
+ event input goff
+ event change goff
+ event input loose
+ event change loose
+ event input dyn
+]
+away [
+ response 200 /b
+ seen GET /b sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=none sec-fetch-user=?1
+ b
+]
+back [
+ response 200 /a
+ nav back_forward len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=1500
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ pageshow persisted=false
+ later t=typed t2=two cb=true r1=false r2=true s=z m=p+r ta=area off= pw= h=h0 num=42 rng=80 col=#ff0000 dt=2020-02-03 named=nm goff= loose=loosev ce=ce0 dyn=dynv y=1500 state={"k":"v"}
+]
+forward [
+ response 200 /b
+ b
+]
+back2 [
+ response 200 /a
+ nav back_forward len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=1500
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ pageshow persisted=false
+ later t=typed t2=two cb=true r1=false r2=true s=z m=p+r ta=area off= pw= h=h0 num=42 rng=80 col=#ff0000 dt=2020-02-03 named=nm goff= loose=loosev ce=ce0 dyn=dynv y=1500 state={"k":"v"}
+]
+edit2 [
+ event input t
+]
+reload [
+ response 200 /a
+ seen GET /a cache-control=max-age=0 sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=same-origin sec-fetch-user=?1
+ seen GET /data sec-fetch-mode=cors sec-fetch-dest=empty sec-fetch-site=same-origin referer=/a
+ seen GET /i.png sec-fetch-mode=no-cors sec-fetch-dest=image sec-fetch-site=same-origin referer=/a
+ seen GET /s.js sec-fetch-mode=no-cors sec-fetch-dest=script sec-fetch-site=same-origin referer=/a
+ nav reload len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=700
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700
+ pageshow persisted=false
+ later t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700 state={"k":"v"}
+]
+goto no-cache [
+ response 200 /a?c=no-cache
+ seen GET /a?c=no-cache sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=none sec-fetch-user=?1
+ seen GET /data sec-fetch-mode=cors sec-fetch-dest=empty sec-fetch-site=same-origin referer=/a?c=no-cache
+ seen GET /i.png sec-fetch-mode=no-cors sec-fetch-dest=image sec-fetch-site=same-origin referer=/a?c=no-cache
+ seen GET /s.js sec-fetch-mode=no-cors sec-fetch-dest=script sec-fetch-site=same-origin referer=/a?c=no-cache
+ nav navigate len=2 state=null ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=0
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0
+ pageshow persisted=false
+ later t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0 state=null
+]
+edit no-cache [
+ event input t
+ event change t
+ event input t2
+ event change t2
+ event input cb
+ event change cb
+ event input r2
+ event change r2
+ event input s
+ event change s
+ event input m
+ event change m
+ event input ta
+ event change ta
+ event input off
+ event change off
+ event input pw
+ event change pw
+ event input num
+ event change num
+ event input col
+ event change col
+ event input dt
+ event change dt
+ event input named
+ event change named
+ event input goff
+ event change goff
+ event input loose
+ event change loose
+ event input dyn
+]
+away no-cache [
+ response 200 /b?c=no-cache
+ seen GET /b?c=no-cache sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=none sec-fetch-user=?1
+ b
+]
+back no-cache [
+ response 200 /a?c=no-cache
+ nav back_forward len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=1500
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ pageshow persisted=false
+ later t=typed t2=two cb=true r1=false r2=true s=z m=p+r ta=area off= pw= h=h0 num=42 rng=80 col=#ff0000 dt=2020-02-03 named=nm goff= loose=loosev ce=ce0 dyn=dynv y=1500 state={"k":"v"}
+]
+forward no-cache [
+ response 200 /b?c=no-cache
+ b
+]
+back2 no-cache [
+ response 200 /a?c=no-cache
+ nav back_forward len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=1500
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ pageshow persisted=false
+ later t=typed t2=two cb=true r1=false r2=true s=z m=p+r ta=area off= pw= h=h0 num=42 rng=80 col=#ff0000 dt=2020-02-03 named=nm goff= loose=loosev ce=ce0 dyn=dynv y=1500 state={"k":"v"}
+]
+edit2 no-cache [
+ event input t
+]
+reload no-cache [
+ response 200 /a?c=no-cache
+ seen GET /a?c=no-cache cache-control=max-age=0 sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=same-origin sec-fetch-user=?1
+ seen GET /data sec-fetch-mode=cors sec-fetch-dest=empty sec-fetch-site=same-origin referer=/a?c=no-cache
+ seen GET /i.png sec-fetch-mode=no-cors sec-fetch-dest=image sec-fetch-site=same-origin referer=/a?c=no-cache
+ seen GET /s.js sec-fetch-mode=no-cors sec-fetch-dest=script sec-fetch-site=same-origin referer=/a?c=no-cache
+ nav reload len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=700
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700
+ pageshow persisted=false
+ later t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700 state={"k":"v"}
+]
+goto no-store [
+ response 200 /a?c=no-store
+ seen GET /a?c=no-store sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=none sec-fetch-user=?1
+ seen GET /data sec-fetch-mode=cors sec-fetch-dest=empty sec-fetch-site=same-origin referer=/a?c=no-store
+ seen GET /i.png sec-fetch-mode=no-cors sec-fetch-dest=image sec-fetch-site=same-origin referer=/a?c=no-store
+ seen GET /s.js sec-fetch-mode=no-cors sec-fetch-dest=script sec-fetch-site=same-origin referer=/a?c=no-store
+ nav navigate len=2 state=null ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=0
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0
+ pageshow persisted=false
+ later t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=0 state=null
+]
+edit no-store [
+ event input t
+ event change t
+ event input t2
+ event change t2
+ event input cb
+ event change cb
+ event input r2
+ event change r2
+ event input s
+ event change s
+ event input m
+ event change m
+ event input ta
+ event change ta
+ event input off
+ event change off
+ event input pw
+ event change pw
+ event input num
+ event change num
+ event input col
+ event change col
+ event input dt
+ event change dt
+ event input named
+ event change named
+ event input goff
+ event change goff
+ event input loose
+ event change loose
+ event input dyn
+]
+away no-store [
+ response 200 /b?c=no-store
+ seen GET /b?c=no-store sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=none sec-fetch-user=?1
+ b
+]
+back no-store [
+ response 200 /a?c=no-store
+ seen GET /a?c=no-store sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=same-origin sec-fetch-user=?1
+ nav back_forward len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=1500
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ pageshow persisted=false
+ later t=typed t2=two cb=true r1=false r2=true s=z m=p+r ta=area off= pw= h=h0 num=42 rng=80 col=#ff0000 dt=2020-02-03 named=nm goff= loose=loosev ce=ce0 dyn=dynv y=1500 state={"k":"v"}
+]
+forward no-store [
+ response 200 /b?c=no-store
+ seen GET /b?c=no-store sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=none sec-fetch-user=?1
+ b
+]
+back2 no-store [
+ response 200 /a?c=no-store
+ seen GET /a?c=no-store sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=same-origin sec-fetch-user=?1
+ nav back_forward len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=1500
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=1500
+ pageshow persisted=false
+ later t=typed t2=two cb=true r1=false r2=true s=z m=p+r ta=area off= pw= h=h0 num=42 rng=80 col=#ff0000 dt=2020-02-03 named=nm goff= loose=loosev ce=ce0 dyn=dynv y=1500 state={"k":"v"}
+]
+edit2 no-store [
+ event input t
+]
+reload no-store [
+ response 200 /a?c=no-store
+ seen GET /a?c=no-store cache-control=max-age=0 sec-fetch-mode=navigate sec-fetch-dest=document sec-fetch-site=same-origin sec-fetch-user=?1
+ seen GET /data sec-fetch-mode=cors sec-fetch-dest=empty sec-fetch-site=same-origin referer=/a?c=no-store
+ seen GET /i.png sec-fetch-mode=no-cors sec-fetch-dest=image sec-fetch-site=same-origin referer=/a?c=no-store
+ seen GET /s.js sec-fetch-mode=no-cors sec-fetch-dest=script sec-fetch-site=same-origin referer=/a?c=no-store
+ nav reload len=3 state={"k":"v"} ref=
+ inline t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn=- y=700
+ s.js
+ dcl t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700
+ load t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700
+ pageshow persisted=false
+ later t=init t2= cb=false r1=true r2=false s=x m= ta=init off= pw= h=h0 num= rng=50 col=#000000 dt= named= goff= loose= ce=ce0 dyn= y=700 state={"k":"v"}
+]

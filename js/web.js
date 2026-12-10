@@ -613,7 +613,8 @@ const here = () => url || (url = new g.URL(h.url()));
 // first, the entry it loads as and the one it came from, and how.
 const session = JSON.parse(h.history());
 const before = session.before ?? [], after = session.after ?? [];
-const entries = [{ url: h.url(), state: null, key: session.entry.key || uuid(), id: session.entry.id || uuid() }];
+const entries = [{ url: h.url(), state: h.historyState(0) ?? null, navState: h.historyState(1), key: session.entry.key || uuid(), id: session.entry.id || uuid(),
+	restoration: session.entry.restoration, initiator: session.entry.initiator, referrer: session.entry.referrer }];
 const activated = entries[0];
 const ours = new WeakSet(entries);
 let current = 0;
@@ -653,12 +654,13 @@ function commit(kind, to, o = {}) {
 	} else if (kind === 'push') {
 		leave();
 		dropped = [...entries.splice(current + 1), ...after.splice(0)];
-		entries.push({ url: to.href, state: o.state ?? null, restoration: from.restoration, key: uuid(), id: uuid(), navState: o.navState });
+		entries.push({ url: to.href, state: o.state ?? null, restoration: from.restoration, key: uuid(), id: uuid(), navState: o.navState, initiator: here().origin,
+			referrer: from.referrer });
 		current++;
 	} else if (kind === 'reload') {
 		from.navState = o.navState;
 	} else {
-		entries[current] = { ...from, url: to.href, state: o.state ?? null, id: uuid(), navState: o.navState };
+		entries[current] = { ...from, url: to.href, state: o.state ?? null, id: uuid(), navState: o.navState, initiator: here().origin };
 		dropped = [from];
 	}
 	ours.add(entries[current]);
@@ -696,6 +698,7 @@ function navigate(u, replace, how = {}) {
 		return;
 	}
 	if (!same) {
+		if (kind === 'reload' && how.navState !== undefined) entries[current].navState = how.navState;
 		if (how.form) h.post(how.form.id, to.href);
 		else h.navigate(to.href, kind);
 		return;
@@ -3760,6 +3763,7 @@ function imageChanged(el) {
 		if (!el.hasAttribute('src') && !el.hasAttribute('srcset')) {
 			st.pending = false;
 			delaying.delete(el);
+			h.undelayed();
 			return;
 		}
 		const size = imageSize(el);
@@ -3770,6 +3774,7 @@ function imageChanged(el) {
 		st.pending = false;
 		delaying.delete(el);
 		api.fireNative(el, new Event(size ? 'load' : 'error'));
+		h.undelayed();
 	};
 	task(settle);
 }
@@ -3787,13 +3792,18 @@ function linkChanged(el) {
 	delaying.add(el);
 	const settle = () => {
 		if (links.get(el) !== st) return;
-		if (!H.connected(api.ref(el))) return void delaying.delete(el);
+		if (!H.connected(api.ref(el))) {
+			delaying.delete(el);
+			return void h.undelayed();
+		}
 		const r = H.linkSheet(api.ref(el));
 		if (r === 'pending') return setTimer(settle, imagePoll, [], false);
 		delaying.delete(el);
-		if (r === null) return;
-		st.loaded = r;
-		api.fireNative(el, new Event(r ? 'load' : 'error'));
+		if (r !== null) {
+			st.loaded = r;
+			api.fireNative(el, new Event(r ? 'load' : 'error'));
+		}
+		h.undelayed();
 	};
 	task(settle);
 }
@@ -5438,9 +5448,16 @@ function formdata(form, list, user) {
 }
 
 // historyAt is the document's own entries of the session history and
-// which is current, as JSON; go traverses them to entry i, as the
-// browser's back and forward buttons do, which the user does.
-const historyAt = () => JSON.stringify({ at: current, entries: entries.map(e => ({ url: e.url, key: e.key, id: e.id })) });
+// which is current, as JSON, the current one where the document is
+// scrolled to now, and their classic and navigation API states; go
+// traverses them to entry i, as the browser's back and forward buttons do,
+// which the user does.
+const historyAt = () => {
+	const at = [g.scrollX, g.scrollY];
+	const list = entries.map((e, i) => ({ url: e.url, key: e.key, id: e.id, scroll: i === current ? at : e.scroll, restoration: e.restoration, initiator: e.initiator,
+		referrer: e.referrer }));
+	return [JSON.stringify({ at: current, entries: list }), entries.map(e => [e.state, e.navState])];
+};
 const go = i => traverse(i, { user: true });
 const indicate = () => {
 	if (here().href.includes('#')) scrollToFragment(here().hash.slice(1), false);

@@ -395,8 +395,10 @@ type Page struct {
 	// in barArena.
 	scroll   int
 	scrolled bool
-	vbar     barState
-	barArena pagemem.Arena
+	// restoring is where RestoreScroll has the viewport go, until it has.
+	restoring *[2]float64
+	vbar      barState
+	barArena  pagemem.Arena
 	// pinScroll is set when the viewport, or a box that scrolls its
 	// overflow, scrolled since the boxes were placed.
 	pinScroll bool
@@ -789,6 +791,7 @@ func (p *Page) layOut(sd *styled) error {
 		p.setList(list)
 	}
 	p.keepScroll()
+	p.restoreScroll(false)
 	p.keepBoxScrolls()
 	if sel.On {
 		s := p.selOf(p.node(selAt))
