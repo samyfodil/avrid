@@ -159,9 +159,17 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// selMoved queues selectionchange at the text field of selection s if s
-// changed since the last one queued there.
+// selMoved notes that text field selection s was set but by an edit,
+// which ends the typing going on, as Chrome's selection does when it is
+// set, even where it was.
 func (p *Page) selMoved(s *fieldSel) {
+	p.closeTyping()
+	p.selNoted(s)
+}
+
+// selNoted queues selectionchange at the text field of selection s if s
+// changed since the last one queued there.
+func (p *Page) selNoted(s *fieldSel) {
 	back := s.back && s.start != s.end
 	if s.was == [2]int{s.start, s.end} && s.wasBack == back {
 		return
@@ -722,7 +730,7 @@ func (p *Page) replace(t Node, text string, del int, step bool) (string, bool) {
 		t.p.attrChanged(t.ref(), "value")
 	}
 	s.start, s.end, s.back, s.goal, s.reveal = a+len(text), a+len(text), false, math.NaN(), true
-	p.selMoved(s)
+	p.selNoted(s)
 	if step {
 		p.pushUndo(undoStep{n: t, before: before, after: p.fieldState(t)})
 		return text, true

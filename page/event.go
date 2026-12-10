@@ -545,6 +545,9 @@ func (p *Page) setFocus(n Node, visible bool) {
 		return
 	}
 	p.doc.Focus, p.doc.Focused, p.doc.FocusVisible = n.ref(), true, visible
+	if old != n {
+		p.closeTyping()
+	}
 	p.changed()
 	switch {
 	case old == n || p.onEdit == nil || n.IsZero():

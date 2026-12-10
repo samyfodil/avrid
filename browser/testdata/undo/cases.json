@@ -61,5 +61,10 @@
 ["host then field undo", ["at", "e", 3], ["type", "d"], ["at", "i", 2], ["type", "a"], ["at", "e", 4], ["press", "Control+z"]],
 ["value set undo", ["at", "i", 2], ["type", "a"], ["eval", "document.getElementById('i').value = 'new'"], ["press", "Control+z"]],
 ["meta z", ["at", "e", 3], ["type", "x"], ["press", "Meta+z"]],
-["undo records", ["at", "e", 3], ["type", "x"], ["eval", "window.mo = new MutationObserver(rs => log.push(rs.map(r => r.type + ':' + r.addedNodes.length + '/' + r.removedNodes.length + (r.oldValue != null ? ':' + r.oldValue : '')).join(';'))); mo.observe(e, { subtree: true, childList: true, characterData: true, characterDataOldValue: true })"], ["press", "Control+z"], ["eval", "new Promise(r => setTimeout(r, 0))"]]
+["undo records", ["at", "e", 3], ["type", "x"], ["eval", "window.mo = new MutationObserver(rs => log.push(rs.map(r => r.type + ':' + r.addedNodes.length + '/' + r.removedNodes.length + (r.oldValue != null ? ':' + r.oldValue : '')).join(';'))); mo.observe(e, { subtree: true, childList: true, characterData: true, characterDataOldValue: true })"], ["press", "Control+z"], ["eval", "new Promise(r => setTimeout(r, 0))"]],
+["field away back undo", ["at", "i", 2], ["type", "x"], ["press", "ArrowLeft", "ArrowRight"], ["type", "y"], ["press", "Control+z"]],
+["field script away back undo", ["at", "i", 2], ["type", "x"], ["eval", "const i = document.getElementById('i'); i.setSelectionRange(0, 0); i.setSelectionRange(3, 3)"], ["type", "y"], ["press", "Control+z"]],
+["field same place undo", ["at", "i", 2], ["type", "x"], ["eval", "document.getElementById('i').setSelectionRange(3, 3)"], ["type", "y"], ["press", "Control+z"]],
+["field blur back undo", ["at", "i", 2], ["type", "x"], ["eval", "document.getElementById('i').blur(); document.getElementById('i').focus()"], ["type", "y"], ["press", "Control+z"]],
+["field away back delete undo", ["at", "i", 2], ["press", "Backspace"], ["press", "ArrowLeft", "ArrowRight"], ["press", "Backspace"], ["press", "Control+z"]]
 ]

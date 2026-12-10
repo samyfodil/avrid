@@ -8,12 +8,13 @@ import (
 // The edits a user can undo are a page's history of steps, as Chrome
 // keeps them for a document: each edit of a text field, or of content a
 // contenteditable attribute makes editable, is a step, typing going on in
-// the step it started until the selection moves or another step comes,
-// up to 1000 steps. Undoing a step puts back what it changed and the
-// selection before it, and redoing it makes the change again with the
-// selection after it. A text field's step is its value and selection; an
-// editing host's is kept by the page's scripts (js/prelude.js), which the
-// page has undo and redo it by OnEdit.
+// the step it started until the selection is set, even where it was,
+// focus moves or another step comes, up to 1000 steps. Undoing a step
+// puts back what it changed and the selection before it, and redoing it
+// makes the change again with the selection after it. A text field's
+// step is its value and selection; an editing host's is kept by the
+// page's scripts (js/prelude.js), which the page has undo and redo it by
+// OnEdit.
 
 const maxUndo = 1000
 
@@ -66,6 +67,13 @@ func (p *Page) typed(t Node, before fieldState, kind string) {
 		}
 	}
 	p.pushUndo(undoStep{n: t, before: before, after: after, typing: kind})
+}
+
+// closeTyping ends the typing that goes on in the history's last step.
+func (p *Page) closeTyping() {
+	if n := len(p.undos); n > 0 {
+		p.undos[n-1].typing = ""
+	}
 }
 
 // PushUndo adds the step editing host n's scripts keep as id to the

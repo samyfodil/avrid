@@ -239,7 +239,8 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   `queryCommandEnabled` answer as Chrome does.
 - Edits are undone as Chrome undoes them. Text fields and hosts share the document's history
   of steps, up to 1000: each edit is one, but typing goes on in the step it started until the
-  selection moves, by the user or a script, or another step comes, text and line breaks joining
+  selection is set, by the user or a script, even where it was, focus moves, or another step
+  comes, text and line breaks joining
   any typing and Backspace or Delete only a run of the same. Control+Z undoes the last step,
   and Control+Shift+Z or Control+Y redoes the last undone, wherever focus is, firing a
   cancelable `beforeinput`, then `input`, of input type `historyUndo` or `historyRedo` at the
@@ -352,9 +353,8 @@ Differences from Chrome:
   attributes it gets, where Chrome writes `white-space-collapse`; lines of it pasted into bold
   text leave one line break where Chrome leaves two, and a tab pasted into the middle of a span
   that colors text goes in other elements than Chrome's.
-- Typing in a text field goes on in its step when the caret moves away and back between keys,
-  where Chrome starts another, and the records a MutationObserver gets of an undo are of the
-  nodes it moves one at a time, where Chrome's can group them otherwise.
+- The records a MutationObserver gets of an undo are of the nodes it moves one at a time,
+  where Chrome's can group them otherwise.
 - Formatting is checked against Chrome on text, inline elements, lines, blocks and lists one
   level deep; in tables and lists nested deeper it may differ.
 - A frame with no `src` is not laid out, so in it a mouse press puts no caret, ArrowUp,

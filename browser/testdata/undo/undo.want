@@ -61,3 +61,8 @@ host then field undo: abcd # xyz # io[2,2] # ta | :2 :2 | e before insertText d,
 value set undo: abc # xyz # new[3,3] # ta | :2 :2 | i before insertText a, i insertText a, i before historyUndo null, i historyUndo null | false,true
 meta z: abcx # xyz # io # ta | e/0:4 e/0:4 | e before insertText x, e insertText x | true,false
 undo records: abc # xyz # io # ta | e/0:3 e/0:3 | e before insertText x, e insertText x, e before historyUndo null, e historyUndo null, characterData:0/0:abcx | false,true
+field away back undo: abc # xyz # iox[3,3] # ta | :2 :2 | i before insertText x, i insertText x, i before insertText y, i insertText y, i before historyUndo null, i historyUndo null | true,true
+field script away back undo: abc # xyz # iox[3,3] # ta | :2 :2 | i before insertText x, i insertText x, i before insertText y, i insertText y, i before historyUndo null, i historyUndo null | true,true
+field same place undo: abc # xyz # iox[3,3] # ta | :2 :2 | i before insertText x, i insertText x, i before insertText y, i insertText y, i before historyUndo null, i historyUndo null | true,true
+field blur back undo: abc # xyz # iox[3,3] # ta | :2 :2 | i before insertText x, i insertText x, i before insertText y, i insertText y, i before historyUndo null, i historyUndo null | true,true
+field away back delete undo: abc # xyz # i[1,1] # ta | :2 :2 | i before deleteContentBackward null, i deleteContentBackward null, i before deleteContentBackward null, i deleteContentBackward null, i before historyUndo null, i historyUndo null | true,true
