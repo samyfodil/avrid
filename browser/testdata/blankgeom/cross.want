@@ -1,0 +1,25 @@
+== 30,20
+mouseover a
+mouseenter HTML
+mouseenter BODY
+mouseenter a
+== 70,80
+mouseout a rel f
+mouseleave a rel f
+mouseover f rel a
+mouseenter f rel a
+mouseover f:b
+mouseenter f:HTML
+mouseenter f:BODY
+mouseenter f:b
+== 60,70
+
+== 30,20
+mouseout f:b
+mouseleave f:b
+mouseleave f:BODY
+mouseleave f:HTML
+mouseout f rel a
+mouseleave f rel a
+mouseover a rel f
+mouseenter a rel f

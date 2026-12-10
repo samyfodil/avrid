@@ -333,6 +333,9 @@ type Page struct {
 	// iframe (see layOutFrameDocs); view is set for such a view.
 	frameViews map[dom.Ref]*Page
 	view       bool
+	// root and mode are a view's document and its mode.
+	root dom.Ref
+	mode dom.Mode
 	// viewsStale is set by a paint that found a frame's view missing or
 	// laid out at another size: the page renders again. viewsDue is set
 	// by a layout a script forced, which left the views to the next.
@@ -867,11 +870,11 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	}
 	res := loadImages(doc, images, scratch, opt, &p.svgs)
 	cjk := cjkFaces(fc, opt)
-	if res == nil && (cjk != [2]int{} || opt.frame != nil || p.live || p.content.shown != nil) {
+	if res == nil && (cjk != [2]int{} || opt.frame != nil || p.live || p.view || p.content.shown != nil) {
 		res = &layout.Resources{}
 	}
 	if res != nil {
-		res.Fonts, res.CJK, res.Boxes = faces, cjk, p.live
+		res.Fonts, res.CJK, res.Boxes = faces, cjk, p.live || p.view
 		p.shaping.res.Fonts, p.shaping.res.CJK = faces, cjk
 		if p.live {
 			res.Keep = &p.cacheArena

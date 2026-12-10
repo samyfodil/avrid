@@ -153,6 +153,11 @@ type events struct {
 	// its boundary events; capture is the element that has captured it
 	// and pending the one to have it before its next event.
 	over, capture, pending Node
+	// innerOver and innerHover are the elements of the document of an
+	// about:blank frame the pointer's and the mouse's events last went
+	// to, its own boundary events' as Chrome has them, over and hover
+	// then being the frame's.
+	innerOver, innerHover Node
 	// noMouse is set while the buttons pressed since a canceled
 	// pointerdown are held: the mouse events they would fire are not.
 	noMouse bool
@@ -1028,21 +1033,55 @@ func (h *hitter) clipped(clip uint32) bool {
 // transforms place it: the smallest rectangle around it, as
 // getBoundingClientRect gives; ok is false if n has none. A changed
 // document is rendered first.
-func (n Node) Bounds() (x, y, w, h float64, ok bool) { return n.bounds(true) }
+func (n Node) Bounds() (x, y, w, h float64, ok bool) {
+	if m, in := n.viewed(); in {
+		m.p.in(func() { x, y, w, h, ok = m.bounds(true) })
+		return
+	}
+	return n.bounds(true)
+}
 
 // LayoutBounds is Bounds as layout places n's box, before transforms
 // move it, as offsetWidth and offsetLeft see it.
-func (n Node) LayoutBounds() (x, y, w, h float64, ok bool) { return n.bounds(false) }
+func (n Node) LayoutBounds() (x, y, w, h float64, ok bool) {
+	if m, in := n.viewed(); in {
+		m.p.in(func() { x, y, w, h, ok = m.bounds(false) })
+		return
+	}
+	return n.bounds(false)
+}
 
 func (n Node) bounds(placed bool) (x, y, w, h float64, ok bool) {
 	var b [4]float64
-	n.eachBox(placed, false, func(r [4]float64) {
+	add := func(r [4]float64) {
 		if !ok {
 			b, ok = r, true
 			return
 		}
 		b = [4]float64{min(b[0], r[0]), min(b[1], r[1]), max(b[2], r[2]), max(b[3], r[3])}
-	})
+	}
+	if !placed || !n.node() || n.p.doc.Kind(n.ref()) != dom.KindElement || n.eachBox(true, true, add) {
+		if !ok {
+			n.eachBox(placed, false, add)
+		}
+		return b[0], b[1], b[2] - b[0], b[3] - b[1], ok
+	}
+	if r := n.p.styleOf(n.ref()); r != 0 && style.Get(n.p.mem, r).Display == style.DisplayContents {
+		return 0, 0, 0, 0, false
+	}
+	// An element with no box of its own is around its client rects, as
+	// getBoundingClientRect is: its text's as wide as Blink sizes a text
+	// fragment, and only those with an area unless none has.
+	rs := n.rects()
+	for _, r := range rs {
+		if r[2] != 0 || r[3] != 0 {
+			add([4]float64{r[0], r[1], r[0] + r[2], r[1] + r[3]})
+		}
+	}
+	if !ok && len(rs) > 0 {
+		r := rs[0]
+		b, ok = [4]float64{r[0], r[1], r[0] + r[2], r[1] + r[3]}, true
+	}
 	return b[0], b[1], b[2] - b[0], b[3] - b[1], ok
 }
 
@@ -1054,6 +1093,11 @@ func (n Node) bounds(placed bool) (x, y, w, h float64, ok bool) {
 // a line has one around what is in it. A changed document is rendered
 // first.
 func (n Node) Rects() [][4]float64 {
+	if m, ok := n.viewed(); ok {
+		var out [][4]float64
+		m.p.in(func() { out = m.Rects() })
+		return out
+	}
 	if !n.node() || !n.p.layoutNow() {
 		return nil
 	}
@@ -1244,7 +1288,7 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	}
 	p.intoFrame(nil, m)
 	p.captured(x, y, -1, m)
-	pt := p.pointerAt(p.ElementAt(x, y))
+	pt := p.pointerAt(p.targetAt(x, y))
 	p.moveOver(pt, x, y, -1, m)
 	if !pt.IsZero() {
 		pt.Dispatch(p.mouse("pointermove", x, y, -1, m, Node{}, true))
@@ -1259,9 +1303,45 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 // over and enter events, the pointer's with the button of the event that
 // moved it, and t hovered.
 func (p *Page) moveOver(t Node, x, y float64, button int, m Mods) {
-	p.cross("pointer", &p.events.over, t, x, y, button, m)
+	outer, inner := t, Node{}
+	if el := p.frameOf(t); el != 0 {
+		outer, inner = p.node(el), t
+	}
+	// The boundary events of a frame's document come after the page's as
+	// the mouse goes into it, and before them as it goes out.
+	if inner.IsZero() {
+		p.crossInner(Node{}, x, y, button, m)
+	}
+	p.cross("pointer", &p.events.over, outer, x, y, button, m)
 	p.setState(&p.doc.Hover, t)
-	p.cross("mouse", &p.events.hover, t, x, y, 0, m)
+	p.cross("mouse", &p.events.hover, outer, x, y, 0, m)
+	if !inner.IsZero() {
+		p.crossInner(inner, x, y, button, m)
+	}
+}
+
+// crossInner moves innerOver and innerHover to t, of the document of an
+// about:blank frame, or to none: the boundary events of a document go to
+// its elements, with no related target in another.
+func (p *Page) crossInner(t Node, x, y float64, button int, m Mods) {
+	for _, at := range []struct {
+		kind   string
+		n      *Node
+		button int
+	}{{"pointer", &p.events.innerOver, button}, {"mouse", &p.events.innerHover, 0}} {
+		if old := *at.n; !old.IsZero() && !t.IsZero() && p.frameOf(old) != p.frameOf(t) {
+			p.cross(at.kind, at.n, Node{}, x, y, at.button, m)
+		}
+		p.cross(at.kind, at.n, t, x, y, at.button, m)
+	}
+}
+
+// frameOf is the iframe whose about:blank document n is in, or 0.
+func (p *Page) frameOf(n Node) dom.Ref {
+	if len(p.frameDocs) == 0 || n.p != p || !n.node() {
+		return 0
+	}
+	return p.frameOwner(p.shadowTop(n.ref()))
 }
 
 // cross moves what *at is, the element the pointer's or the mouse's
@@ -1350,6 +1430,7 @@ func (n Node) HasPointerCapture() bool {
 // leave moves the mouse out of the element it is over, onto none, as over
 // a scroll bar.
 func (p *Page) leave(x, y float64, m Mods) {
+	p.crossInner(Node{}, x, y, -1, m)
 	p.cross("pointer", &p.events.over, p.pointerAt(Node{}), x, y, -1, m)
 	if p.events.hover.IsZero() {
 		return
@@ -1395,7 +1476,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	}
 	p.events.keyFrame = nil
 	p.events.clicks = max(clicks, 1)
-	t := p.ElementAt(x, y)
+	t := p.targetAt(x, y)
 	first := p.events.held == 0
 	p.events.held |= buttonBit(button)
 	p.events.pointer = true
@@ -1499,7 +1580,7 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		return
 	}
 	defer p.fireSelect()
-	hit := p.ElementAt(x, y)
+	hit := p.targetAt(x, y)
 	p.events.held &^= buttonBit(button)
 	if button == 0 {
 		p.setState(&p.doc.Active, Node{})

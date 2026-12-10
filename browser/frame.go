@@ -22,8 +22,7 @@ import (
 // scripts of its own, as a frame of another origin is not the page's to
 // script but is a program's to automate. One that shows about:blank, as
 // an iframe without a src does, has a window of the page's; its document
-// is painted, but its boxes are not looked up, so actions that need an
-// element visible wait in it.
+// is laid out at the frame's size, measured, hit and acted in there.
 type Frame struct {
 	p *Page
 	// steps find the frame's document: none for the page's own.
@@ -227,13 +226,13 @@ func (f *finder) frameMatch(scope page.Node, s locStep) (page.Node, bool) {
 // of top's document, through the frames n is in.
 func topPoint(top *js.Runtime, n page.Node, x, y float64) (float64, float64) {
 	hops, _ := frameHops(top, n)
-	inner := n.Page()
+	in := n
 	for i := len(hops) - 1; i >= 0; i-- {
 		el := hops[i]
 		ox, oy, _ := el.Page().FrameOrigin(el)
-		sx, sy := inner.ScrollPosition()
+		sx, sy := in.DocumentScroll()
 		x, y = ox+x-sx, oy+y-sy
-		inner = el.Page()
+		in = el
 	}
 	return x, y
 }

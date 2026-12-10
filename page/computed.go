@@ -16,6 +16,11 @@ import (
 // It is "" for a property it doesn't know and for an element not in the
 // document. A changed document is rendered first.
 func (n Node) ComputedStyle(prop string) string {
+	if m, ok := n.viewed(); ok {
+		var out string
+		m.p.in(func() { out = m.ComputedStyle(prop) })
+		return out
+	}
 	c, ok := n.computed(prop)
 	if !ok {
 		return ""
@@ -529,6 +534,10 @@ func (c *computed) rawPad(side int) float32 {
 // before transforms, and its left and top padding; ok is false for no box
 // or an inline box that is not replaced.
 func (n Node) Boxes() (border, content [2]float64, left, top float64, ok bool) {
+	if m, in := n.viewed(); in {
+		m.p.in(func() { border, content, left, top, ok = m.Boxes() })
+		return
+	}
 	if n.Type() != ElementNode {
 		return
 	}

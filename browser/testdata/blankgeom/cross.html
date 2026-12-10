@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><style>
+body { margin: 10px; }
+iframe { margin-left: 20px; border: 3px solid gray; padding: 5px; width: 300px; height: 200px; }
+</style></head><body>
+<p id="a">Above the frame</p>
+<iframe id="f"></iframe>
+<script>
+const f = document.getElementById('f');
+const d = f.contentDocument;
+d.open();
+d.write('<!DOCTYPE html><body style="margin:6px"><button id="b">Press</button></body>');
+d.close();
+const log = [];
+const name = t => t === document ? 'doc' : t === d ? 'fdoc' : (t.ownerDocument === d ? 'f:' : '') + (t.id || t.tagName);
+for (const t of [document.documentElement, document.body, f, document.getElementById('a'), d.documentElement, d.body, d.getElementById('b')])
+	for (const ty of ['mouseover', 'mouseout', 'mouseenter', 'mouseleave'])
+		t.addEventListener(ty, e => { if (e.eventPhase === 2) log.push(ty + ' ' + name(t) + (e.relatedTarget ? ' rel ' + name(e.relatedTarget) : '')); });
+function run() { return log.splice(0).join('\n'); }
+</script>
+</body></html>

@@ -102,6 +102,11 @@ type Document struct {
 	// Hover is the element under the mouse, and Active the one it is
 	// pressed on, for :hover and :active; 0 for none.
 	Hover, Active Ref
+	// FrameOwner is the frame element that shows document node doc, a
+	// document of the tree other than Root's, or 0. :hover and :active
+	// go up from an element of such a document to its frame element, as
+	// in Chrome.
+	FrameOwner func(doc Ref) Ref
 	// Target is the element the fragment of the document's URL indicates,
 	// for :target; 0 for none.
 	Target Ref

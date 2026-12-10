@@ -10641,7 +10641,9 @@ const globals = {
 	confirm(message = '') { return h.dialog('confirm', String(message), '') !== null; },
 	prompt(message = '', defaultValue = '') { return h.dialog('prompt', String(message), String(defaultValue)); },
 	getComputedStyle: el => {
-		if (!(el instanceof Element)) throw new TypeError("getComputedStyle's argument is not an Element");
+		// An element of any window's realm, as WebIDL checks its brand.
+		const r = refs.get(el);
+		if (r === undefined || h.type(r) !== 1) throw new TypeError("getComputedStyle's argument is not an Element");
 		return computedProxy(el);
 	},
 	scrollTo() { scrollViewport(arguments[0], arguments[1], false); },

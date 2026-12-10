@@ -624,9 +624,12 @@ What a frame is:
 - One that shows `about:blank`, as an iframe without a `src` does, has a window in the page's
   runtime, made when a script or a call first reaches it. What scripts write or build in its
   document is laid out and painted as Chrome paints it, in its mode, with its style sheets, at
-  the frame's size, and screenshots show it (`TestBlankFramePaintChrome`); but its boxes are not
-  looked up yet, so actions that need an element visible wait in it, the snapshot leaves it out,
-  it does not scroll, and what the CSSOM made of its sheets is not shown.
+  the frame's size, and screenshots show it (`TestBlankFramePaintChrome`). Its boxes, client
+  rects, offsets, used styles and `innerText` are its layout's, in the frame's viewport;
+  `elementFromPoint` hits in it, the mouse's events and actions go to its elements with client
+  coordinates in the frame, and the snapshot takes it in under its iframe
+  (`TestBlankFrameGeometryChrome`). It does not scroll yet, what the CSSOM made of its sheets is
+  not shown, and editing in it places the caret without its layout.
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
   its page's origin, base URL and cookies and the page's URL as its referrer; one sandboxed
   without `allow-same-origin` has an opaque origin. Its scripts run, its load event comes before

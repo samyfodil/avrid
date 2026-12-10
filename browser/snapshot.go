@@ -182,9 +182,7 @@ func shape(nodes []*page.AXNode, pointer bool, inner func(page.Node) []*page.AXN
 
 // framed gives the nodes of the accessibility tree of the document a
 // frame element shows, of top's page or of a frame's, for the snapshot
-// to take them in under the frame, as Playwright MCP's snapshot does: one
-// shown from a URL or a srcdoc. An about:blank one's boxes are not looked
-// up.
+// to take them in under the frame, as Playwright MCP's snapshot does.
 func framed(top *js.Runtime) func(page.Node) []*page.AXNode {
 	return func(el page.Node) []*page.AXNode {
 		rt, ok := scriptedBy(top, el)
@@ -192,7 +190,14 @@ func framed(top *js.Runtime) func(page.Node) []*page.AXNode {
 			return nil
 		}
 		w, ok := rt.FrameWindow(el, false)
-		if !ok || w.Runtime == rt {
+		switch {
+		case !ok:
+			return nil
+		case w.Runtime == rt:
+			// An about:blank frame's document is in its page's tree.
+			if x := el.Page().AXTreeIn(w.Document); x != nil {
+				return x.Children
+			}
 			return nil
 		}
 		return w.Runtime.Page().AXTree().Children

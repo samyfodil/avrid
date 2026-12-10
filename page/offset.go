@@ -15,6 +15,10 @@ import (
 // parent is the body and not positioned, or for a fixed box without a
 // parent of the viewport, and ignores transforms and scrolling.
 func (n Node) Offset() (parent Node, x, y, w, h float64) {
+	if m, ok := n.viewed(); ok {
+		m.p.in(func() { parent, x, y, w, h = m.Offset() })
+		return n.p.node(parent.ref()), x, y, w, h
+	}
 	if n.Type() != ElementNode {
 		return Node{}, 0, 0, 0, 0
 	}
@@ -114,6 +118,10 @@ func (p *Page) holdsFixed(s *style.Style) bool {
 // scroll its overflow: its padding box; zero for an inline box that is
 // not replaced or for no box.
 func (n Node) Client() (w, h float64) {
+	if m, ok := n.viewed(); ok {
+		m.p.in(func() { w, h = m.Client() })
+		return
+	}
 	w, h, _, _ = n.clientBox()
 	return w, h
 }
@@ -121,6 +129,10 @@ func (n Node) Client() (w, h float64) {
 // ClientEdges is the width of an element's left and top borders, which
 // its clientLeft and clientTop are: zero for an inline box or none.
 func (n Node) ClientEdges() (left, top float64) {
+	if m, ok := n.viewed(); ok {
+		m.p.in(func() { left, top = m.ClientEdges() })
+		return
+	}
 	_, _, left, top = n.clientBox()
 	return left, top
 }

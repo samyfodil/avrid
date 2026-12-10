@@ -359,6 +359,12 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		put(name, f)
 	}
 	handle := func(n page.Node) wjs.Value { return r.val(r.give(n)) }
+	point := func(c wjs.FunctionCall) (x, y float64, err error) {
+		if x, err = c.Argument(0).ToNumber(); err == nil {
+			y, err = c.Argument(1).ToNumber()
+		}
+		return
+	}
 	set("target", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	put("window", r.give(b.target))
 	put("document", r.give(b.doc))
@@ -405,13 +411,37 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 	})
 	set("referrer", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.URL()), nil })
 	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
-		w, ht := b.el.Client()
+		w, ht := r.frameViewport(b)
 		return r.vm.NewArray(r.val(w), r.val(ht))
 	})
+	set("viewportSize", func(wjs.FunctionCall) (wjs.Value, error) {
+		w, ht := r.frameViewport(b)
+		sw, sh := w, ht
+		if r.page.FrameDocumentShown(b.el) {
+			iw, ih := b.doc.DocumentScrollSize()
+			sw, sh = float64(iw), float64(ih)
+		}
+		return r.vm.NewArray(r.val(w), r.val(ht), r.val(sw), r.val(sh))
+	})
 	set("scroll", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray(r.val(0), r.val(0)) })
-	set("elementAt", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(0), nil })
-	set("caretAt", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
-	set("textRects", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray() })
+	set("elementAt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y, err := point(c)
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		return handle(r.page.ElementAtIn(b.doc, x, y)), nil
+	})
+	set("caretAt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y, err := point(c)
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		n, off, ok := r.page.CaretAtIn(b.doc, x, y)
+		if !ok {
+			return wjs.Value{}, nil
+		}
+		return r.vm.NewArray(handle(n), r.val(off))
+	})
 	set("lineMove", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	set("paintSelection", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	set("cssColor", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -489,7 +519,7 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 	set("historyState", r.historyState)
 	set("undelayed", none)
 	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
-		w, ht := b.el.Client()
+		w, ht := r.frameViewport(b)
 		return r.val(fmt.Sprint(w, "x", ht)), nil
 	})
 	set("window", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.win), nil })
@@ -499,6 +529,15 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 	})
 	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.give(b.el)), nil })
 	return h
+}
+
+// frameViewport is the size of the viewport of b's document: its
+// iframe's content box as last laid out, or its client size before.
+func (r *Runtime) frameViewport(b *blankWin) (w, h float64) {
+	if fw, fh, ok := r.page.FrameSize(b.el); ok {
+		return float64(fw), float64(fh)
+	}
+	return b.el.Client()
 }
 
 // docURL is the URL of b's document: about:blank until it is opened.

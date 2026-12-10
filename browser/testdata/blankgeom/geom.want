@@ -1,0 +1,14 @@
+span 52.25,45,70.25,17
+spanRects 52.25,45,70.25,17
+range 52.25,45,23.13,17
+offset 6,45,288,18,BODY
+client 288,300,200,300,200
+style 20px,rgb(200, 0, 0),288px,18px
+text "Title\n\nSome red words here\n\nPress"
+at h,BODY,HTML,null,null,HTML
+top at f
+scrolled span 52.25,45,70.25,17 frame 30,0,316,216
+changed 6,45,271.23,35 rects 2
+narrow 6,45,175.22,53 rects 3 200
+clicks down b; b 61 89 true true
+box 74,137,50.078125,21

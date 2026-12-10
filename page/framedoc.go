@@ -24,9 +24,19 @@ func (p *Page) NewFrameDocument(el Node) (doc, window Node) {
 	window = p.node(p.doc.NewDocument())
 	if p.frameDocs == nil {
 		p.frameDocs = map[dom.Ref]frameDoc{}
+		p.doc.FrameOwner = p.frameOwner
 	}
 	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref()}
 	return doc, window
+}
+
+// frameOwner is the iframe that shows doc, a document NewFrameDocument
+// made, or 0.
+func (p *Page) frameOwner(doc dom.Ref) dom.Ref {
+	if fd, ok := p.frameDocs[doc]; ok {
+		return fd.el
+	}
+	return 0
 }
 
 // SetFrameDocumentQuirks sets the mode of doc, a document NewFrameDocument

@@ -688,10 +688,15 @@ func (m *Matcher) pseudo(s *Sel, e dom.Ref) bool {
 			return false
 		}
 		m.Positional = true
-		for ; f != 0; f = m.parent(f) {
+		for f != 0 {
 			if f == e {
 				return true
 			}
+			next := m.parent(f)
+			if next == 0 && d.FrameOwner != nil {
+				next = d.FrameOwner(d.Parent(f))
+			}
+			f = next
 		}
 		return false
 	case PseudoFocus, PseudoFocusVisible, PseudoFocusWithin:

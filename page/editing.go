@@ -239,6 +239,11 @@ func (p *Page) dropEdit(d *dragging, t Node, x, y float64, move bool) {
 // or display: contents, 0 if n is not rendered, and -1 if n is not in the
 // page for its style to say.
 func (n Node) BoxLevel() int {
+	if m, ok := n.viewed(); ok {
+		var out int
+		m.p.in(func() { out = m.BoxLevel() })
+		return out
+	}
 	if !n.inPage() || !n.p.doc.IsElement(n.ref()) || !n.p.styleNow() {
 		return -1
 	}

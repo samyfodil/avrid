@@ -2343,6 +2343,9 @@ func (r *Runtime) object(ev *page.Event) *ringEntry {
 	b := func(v bool) wjs.Value { return r.val(v) }
 	n := func(v float64) wjs.Value { return r.val(v) }
 	sx, sy := r.page.ScrollPosition()
+	if !ev.Target.IsZero() {
+		sx, sy = ev.Target.ClientOrigin()
+	}
 	obj, err := r.mkEvent.Call(wjs.Value{}, n(float64(x.id)), r.val(ev.Type), b(ev.Bubbles), b(ev.Cancelable),
 		b(ev.Trusted), n(ev.X-sx), n(ev.Y-sy), n(float64(ev.Button)), n(float64(ev.Buttons)), n(float64(ev.Detail)),
 		n(float64(r.give(ev.RelatedTarget))), r.val(ev.Key), r.val(ev.Code), b(ev.Repeat),

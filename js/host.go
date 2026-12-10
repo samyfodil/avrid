@@ -460,8 +460,9 @@ func (r *Runtime) host() wjs.Value {
 	// textRects are the client rects of a text node's characters from
 	// one UTF-16 offset to another.
 	set("textRects", func(c wjs.FunctionCall) (wjs.Value, error) {
-		rs := node(c, 0).TextRects(int(num(c, 1)), int(num(c, 2)))
-		sx, sy := p.ScrollPosition()
+		n := node(c, 0)
+		rs := n.TextRects(int(num(c, 1)), int(num(c, 2)))
+		sx, sy := n.DocumentScroll()
 		vs := make([]wjs.Value, 0, 4*len(rs))
 		for _, r := range rs {
 			vs = append(vs, val(r[0]-sx), val(r[1]-sy), val(r[2]), val(r[3]))
@@ -712,19 +713,21 @@ func (r *Runtime) host() wjs.Value {
 		return val(false), nil
 	})
 	set("bounds", func(c wjs.FunctionCall) (wjs.Value, error) {
-		x, y, w, ht, ok := node(c, 0).Bounds()
+		n := node(c, 0)
+		x, y, w, ht, ok := n.Bounds()
 		if !ok {
 			return val(nil), nil
 		}
-		sx, sy := p.ScrollPosition()
+		sx, sy := n.DocumentScroll()
 		return array(val(x-sx), val(y-sy), val(w), val(ht)), nil
 	})
 	set("rects", func(c wjs.FunctionCall) (wjs.Value, error) {
-		rs := node(c, 0).Rects()
+		n := node(c, 0)
+		rs := n.Rects()
 		if rs == nil {
 			return val(nil), nil
 		}
-		sx, sy := p.ScrollPosition()
+		sx, sy := n.DocumentScroll()
 		vs := make([]wjs.Value, 0, 4*len(rs))
 		for _, r := range rs {
 			vs = append(vs, val(r[0]-sx), val(r[1]-sy), val(r[2]), val(r[3]))

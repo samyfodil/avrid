@@ -142,6 +142,11 @@ func penX(pens []layout.Pen, off int32) float64 {
 // its edges on 64ths of a pixel outside them, as tall as the text's
 // font. A changed document is laid out first.
 func (n Node) TextRects(start, end int) [][4]float64 {
+	if m, ok := n.viewed(); ok {
+		var out [][4]float64
+		m.p.in(func() { out = m.TextRects(start, end) })
+		return out
+	}
 	if !n.node() || n.p.doc.Kind(n.ref()) != dom.KindText || !n.p.layoutNow() {
 		return nil
 	}

@@ -33,6 +33,13 @@ type AXNode struct {
 // not rendered, with display: none or inside a closed details element;
 // hidden by visibility, aria-hidden or inert; or not an element.
 func (n Node) AX() (AXNode, bool) {
+	if m, in := n.viewed(); in {
+		var x AXNode
+		var ok bool
+		m.p.in(func() { x, ok = m.AX() })
+		x.Node = n.p.node(x.Node.ref())
+		return x, ok
+	}
 	if !n.node() || n.Type() != ElementNode || n.axHiddenAbove() {
 		return AXNode{}, false
 	}
@@ -50,6 +57,11 @@ func (n Node) AX() (AXNode, bool) {
 // AXRole is element n's role in the accessibility tree, as AX has it,
 // whether or not the tree leaves n out.
 func (n Node) AXRole() string {
+	if m, in := n.viewed(); in {
+		var role string
+		m.p.in(func() { role = m.AXRole() })
+		return role
+	}
 	if !n.node() || n.Type() != ElementNode {
 		return ""
 	}
@@ -61,6 +73,11 @@ func (n Node) AXRole() string {
 // whether it is hidden: not rendered, hidden by visibility, aria-hidden
 // or inert, or in a closed details element.
 func (n Node) AXEvenHidden() (x AXNode, hidden bool) {
+	if m, in := n.viewed(); in {
+		m.p.in(func() { x, hidden = m.AXEvenHidden() })
+		x.Node = n.p.node(x.Node.ref())
+		return x, hidden
+	}
 	if !n.node() || n.Type() != ElementNode {
 		return AXNode{}, true
 	}

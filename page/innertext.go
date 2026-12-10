@@ -19,6 +19,11 @@ import (
 // table's last, and a select's options on lines of their own. An element
 // that is not rendered gives its textContent.
 func (n Node) InnerText() string {
+	if m, ok := n.viewed(); ok {
+		var out string
+		m.p.in(func() { out = m.InnerText() })
+		return out
+	}
 	if !n.node() || !n.p.doc.IsElement(n.ref()) {
 		return n.Text()
 	}

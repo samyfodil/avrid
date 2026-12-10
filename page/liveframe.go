@@ -225,7 +225,7 @@ func (p *Page) origin(n Node, content bool) (x, y float64, ok bool) {
 // frame element showing a document live, the element at the point in
 // that document, and so on down.
 func (p *Page) ElementAtDeep(x, y float64) Node {
-	n := p.ElementAt(x, y)
+	n := p.targetAt(x, y)
 	if n.IsZero() {
 		return n
 	}

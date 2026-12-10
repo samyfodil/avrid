@@ -101,7 +101,7 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, at
 					ox, oy, _ := n.Page().PaddingOrigin(n)
 					x, y = ox+at.X, oy+at.Y
 				} else {
-					x, y = point(n.Page(), n)
+					x, y = point(n)
 				}
 				x, y = topPoint(t.rt, n, x, y)
 			}
@@ -208,9 +208,9 @@ func readOnly(n page.Node) bool {
 // point is where an action on element n acts, in px of the page: the
 // center of the first of its boxes, as much of it as shows in the
 // viewport.
-func point(pg *page.Page, n page.Node) (x, y float64) {
-	_, sy := pg.ScrollPosition()
-	vw, vh := pg.Viewport()
+func point(n page.Node) (x, y float64) {
+	_, sy := n.DocumentScroll()
+	vw, vh := n.DocumentViewport()
 	r := [4]float64{}
 	for _, b := range n.Rects() {
 		if b[2]*b[3] >= 1 {

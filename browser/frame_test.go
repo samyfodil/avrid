@@ -435,3 +435,136 @@ func TestBlankFramePaintChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestBlankFrameGeometryChrome measures, hit tests and clicks what is in
+// the document of an about:blank frame against Chrome 143: boxes are in
+// the frame's viewport, which the page's scroll does not move, the frame
+// is hit at its own points, and a click lands on its button with client
+// coordinates in the frame.
+func TestBlankFrameGeometryChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/blankgeom/geom.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/blankgeom/geom.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 800, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	btn := p.FrameLocator("#f").Locator("#b")
+	if err := btn.Click(ctx); err != nil {
+		t.Fatal(err)
+	}
+	box, ok, err := btn.BoundingBox(ctx)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	got := evalString(t, p, "() => run()", nil) + fmt.Sprintf("\nbox %v,%v,%v,%v", box.X, box.Y, box.Width, box.Height)
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(got, "\n"))
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := regexp.MustCompile(`(?m)^- iframe \[ref=e\d+\]:\n  - heading "Title" \[level=1\] \[ref=e\d+\]\n  - paragraph \[ref=e\d+\]: Some red words here\n  - button "Press" \[focused\] \[ref=(e\d+)\]$`).FindStringSubmatch(snap)
+	if ref == nil {
+		t.Fatalf("the snapshot does not show the frame's document:\n%s", snap)
+	}
+	if err := p.Click(ctx, ref[1]); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := p.FrameLocator("#f").GetByRole("button", RoleOptions{Name: Exact("Press")}).Count(ctx); err != nil || n != 1 {
+		t.Errorf("buttons named Press: %d %v", n, err)
+	}
+	if got := evalString(t, p, "() => f.contentWindow.clicks.join('; ')", nil); got != "down b; b 61 89 true true; down b; b 61 89 true true" {
+		t.Errorf("clicks: %q", got)
+	}
+	// What is hovered and active in each document, as Chrome has them
+	// with the mouse over the frame's button, held and released.
+	states := "() => [':hover', ':active'].map(s => [document, d].map(doc => [...doc.querySelectorAll(s)].map(e => e.tagName).join('>')).join(' ')).join(' | ') + ' ' + getComputedStyle(d.getElementById('b')).color"
+	m := p.Mouse()
+	for i, want := range []string{
+		"HTML>BODY>IFRAME HTML>BODY>BUTTON |   rgb(0, 128, 0)",
+		"HTML>BODY>IFRAME HTML>BODY>BUTTON | HTML>BODY>IFRAME HTML>BODY>BUTTON rgb(0, 128, 0)",
+		"HTML>BODY>IFRAME HTML>BODY>BUTTON |   rgb(0, 128, 0)",
+	} {
+		switch i {
+		case 1:
+			err = m.Down(ctx, MouseOptions{})
+		case 2:
+			err = m.Up(ctx, MouseOptions{})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := evalString(t, p, states, nil); got != want {
+			t.Errorf("states %d: %q, want %q", i, got, want)
+		}
+	}
+}
+
+// TestBlankFrameCrossingChrome moves the mouse into the document of an
+// about:blank frame and out against Chrome 143: the page's boundary
+// events end at the iframe, and the frame's document has its own, with
+// no related target in the page, after the page's going in and before
+// them going out.
+func TestBlankFrameCrossingChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/blankgeom/cross.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/blankgeom/cross.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 800, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, pt := range [][2]float64{{30, 20}, {70, 80}, {60, 70}, {30, 20}} {
+		if err := p.Mouse().Move(ctx, pt[0], pt[1]); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("== %v,%v", pt[0], pt[1]), evalString(t, p, "() => run()", nil))
+	}
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(strings.Join(got, "\n"), "\n"))
+}

@@ -23,8 +23,9 @@ import (
 // frames, which paints nothing and leaves the views to the next render.
 // What it loads is kept in its page's cache. It is not live: it has no
 // scroll position, selection or layers, and what the CSSOM made of its
-// sheets is not read. Its boxes are not looked up yet: what is in it is
-// not hit, measured or found visible.
+// sheets is not read. What its document's nodes are measured as is its
+// layout's, in the frame's viewport (see viewed), and the mouse's events
+// at the frame go to what is there in it.
 
 // viewArenas are the arenas of a view of a frame's document: its
 // docArena holds what it decodes, not the tree, which is its page's.
@@ -56,8 +57,10 @@ func (p *Page) layOutFrameDocs() {
 	}
 }
 
-// frameDocShown reports whether iframe el shows a document of the page's
-// that has something in it.
+// FrameDocumentShown reports whether iframe el shows a document of the
+// page's that has something in it, laid out as the page is.
+func (p *Page) FrameDocumentShown(el Node) bool { return el.p == p && p.frameDocShown(el.ref()) }
+
 func (p *Page) frameDocShown(el dom.Ref) bool {
 	for doc, fd := range p.frameDocs {
 		if fd.el == el && p.doc.FirstChild(doc) != 0 {
@@ -70,7 +73,7 @@ func (p *Page) frameDocShown(el dom.Ref) bool {
 // viewOf lays out document doc, which iframe el shows, as a view at the
 // size of el's content box; nil if that fails.
 func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
-	v := &Page{mem: p.mem, fc: p.fc, doc: p.doc, view: true}
+	v := &Page{mem: p.mem, fc: p.fc, doc: p.doc, view: true, root: doc, mode: p.frameDocMode(doc)}
 	for _, a := range v.viewArenas() {
 		a.Init(p.mem)
 	}
@@ -82,16 +85,15 @@ func (p *Page) viewOf(doc dom.Ref, el Node) *Page {
 	// What it loads is kept with what its page loads, which a frame of
 	// the page's origin shares.
 	v.opt.cache = p.opt.cache
-	d := p.doc
-	root, mode := d.Root, d.Mode
-	d.Root, d.Mode = doc, p.frameDocMode(doc)
-	defer func() { d.Root, d.Mode = root, mode }()
-	if err := v.renderView(); err != nil {
+	var err error
+	v.in(func() {
+		err = v.renderView()
 		v.ungenerate()
+	})
+	if err != nil {
 		v.closeView()
 		return nil
 	}
-	v.ungenerate()
 	return v
 }
 
@@ -126,4 +128,191 @@ func (v *Page) paintView(img *layout.Image, pix []byte, ctx *frameCtx) {
 		return
 	}
 	v.paintList(v.list, img, pix, ctx)
+}
+
+// viewed is n homed in the view of the about:blank frame whose document
+// holds it, laid out now if a layout a script forced left it to the next
+// render; false for a node of the page's own document, or of a document
+// no view shows. What is measured of it is in the frame's viewport, which
+// does not scroll.
+func (n Node) viewed() (Node, bool) {
+	p := n.p
+	if p == nil || p.view || len(p.frameDocs) == 0 || n.ref() == 0 || n.ref() == windowRef {
+		return n, false
+	}
+	p.ungenerate()
+	v := p.viewFor(p.shadowTop(n.ref()))
+	if v == nil {
+		return n, false
+	}
+	return Node{v, n.h}, true
+}
+
+// viewFor is the view of document doc, the document of an about:blank
+// frame, laid out now if a layout a script forced left it to the next
+// render; nil if no view shows it.
+func (p *Page) viewFor(doc dom.Ref) *Page {
+	if p.view {
+		return nil
+	}
+	fd, ok := p.frameDocs[doc]
+	if !ok || !p.layoutNow() {
+		return nil
+	}
+	if p.viewsDue {
+		p.ungenerate()
+		p.layOutFrameDocs()
+		p.viewsDue = false
+	}
+	return p.frameViews[fd.el]
+}
+
+// shownDoc is the document of the page's that iframe el shows, or 0.
+func (p *Page) shownDoc(el dom.Ref) dom.Ref {
+	for doc, fd := range p.frameDocs {
+		if fd.el == el {
+			return doc
+		}
+	}
+	return 0
+}
+
+// ElementAtIn is the element at point (x, y) of the viewport of doc, the
+// document of an about:blank frame of the page, as ElementAt has it for
+// the page's: none outside the viewport.
+func (p *Page) ElementAtIn(doc Node, x, y float64) Node {
+	v := p.viewOfDoc(doc)
+	if v == nil || x < 0 || y < 0 || x >= float64(v.opt.Width) || y >= float64(v.opt.Height) {
+		return Node{}
+	}
+	var n Node
+	v.in(func() { n = v.ElementAt(x, y) })
+	return p.node(n.ref())
+}
+
+// CaretAtIn is where the caret goes for point (x, y) of the viewport of
+// doc, the document of an about:blank frame of the page, as CaretAt has
+// it for the page's.
+func (p *Page) CaretAtIn(doc Node, x, y float64) (n Node, offset int, ok bool) {
+	v := p.viewOfDoc(doc)
+	if v == nil || x < 0 || y < 0 || x >= float64(v.opt.Width) || y >= float64(v.opt.Height) {
+		return Node{}, 0, false
+	}
+	v.in(func() { n, offset, ok = v.CaretAt(x, y) })
+	return p.node(n.ref()), offset, ok
+}
+
+func (p *Page) viewOfDoc(doc Node) *Page {
+	if doc.p != p || doc.ref() == 0 {
+		return nil
+	}
+	p.ungenerate()
+	return p.viewFor(doc.ref())
+}
+
+// targetAt is the element at page point (x, y) the mouse's events go to:
+// ElementAt's, or if that is an iframe whose about:blank document a view
+// shows, the element at the point in it.
+func (p *Page) targetAt(x, y float64) Node {
+	n := p.ElementAt(x, y)
+	if len(p.frameDocs) == 0 || n.IsZero() {
+		return n
+	}
+	doc := p.shownDoc(n.ref())
+	if doc == 0 {
+		return n
+	}
+	ox, oy, ok := p.FrameOrigin(n)
+	if !ok {
+		return n
+	}
+	if in := p.ElementAtIn(p.node(doc), x-ox, y-oy); !in.IsZero() {
+		return in
+	}
+	return n
+}
+
+// ClientOrigin is the page point at the corner of the viewport of the
+// document n is in, from which the client coordinates of its events are
+// measured: the page's scroll position, or the corner of the content box
+// of the about:blank frame that shows it.
+func (n Node) ClientOrigin() (x, y float64) {
+	if n.p == nil {
+		return 0, 0
+	}
+	p := n.p
+	if len(p.frameDocs) > 0 && n.node() {
+		if fd, ok := p.frameDocs[p.shadowTop(n.ref())]; ok {
+			if x, y, ok := p.FrameOrigin(p.node(fd.el)); ok {
+				return x, y
+			}
+		}
+	}
+	return p.ScrollPosition()
+}
+
+// in runs fn with the tree's root and mode those of v's document, as v
+// is rendered with.
+func (v *Page) in(fn func()) {
+	d := v.doc
+	root, mode := d.Root, d.Mode
+	d.Root, d.Mode = v.root, v.mode
+	defer func() { d.Root, d.Mode = root, mode }()
+	fn()
+}
+
+// DocumentScroll is the scroll position of the viewport of the document n
+// is in: its page's, or 0 in an about:blank frame's.
+func (n Node) DocumentScroll() (x, y float64) {
+	if m, ok := n.viewed(); ok {
+		return m.p.ScrollPosition()
+	}
+	return n.p.ScrollPosition()
+}
+
+// DocumentViewport is the size of the viewport of the document n is in:
+// its page's, or an about:blank frame's.
+func (n Node) DocumentViewport() (w, h int) {
+	if m, ok := n.viewed(); ok {
+		return m.p.Viewport()
+	}
+	return n.p.Viewport()
+}
+
+// DocumentScrollSize is the size of the content the viewport of the
+// document n is in scrolls, as its root element's scrollWidth and
+// scrollHeight are: the page's, or an about:blank frame's.
+func (n Node) DocumentScrollSize() (w, h int) {
+	if m, ok := n.viewed(); ok {
+		m.p.in(func() { w, h = m.p.ScrollSize() })
+		return w, h
+	}
+	return n.p.ScrollSize()
+}
+
+// AXTreeIn is the accessibility tree of doc, the document of an
+// about:blank frame of the page, as AXTree has the page's; nil if no view
+// shows it.
+func (p *Page) AXTreeIn(doc Node) *AXNode {
+	v := p.viewOfDoc(doc)
+	if v == nil {
+		return nil
+	}
+	var root *AXNode
+	v.in(func() {
+		a := newAX(v)
+		a.focused = v.node(p.Focused().ref())
+		root = &AXNode{Node: v.Document(), Role: "document", Name: v.DocumentTitle()}
+		a.children(v.Document(), root)
+	})
+	p.homeAX(root)
+	return root
+}
+
+// homeAX gives the nodes of x, of a view's tree, to the page.
+func (p *Page) homeAX(x *AXNode) {
+	x.Node = p.node(x.Node.ref())
+	for _, c := range x.Children {
+		p.homeAX(c)
+	}
 }

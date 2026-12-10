@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html><head><style>
+body { margin: 10px; height: 2000px; }
+iframe { margin-left: 20px; border: 3px solid gray; padding: 5px; width: 300px; height: 200px; }
+</style></head><body>
+<p>Above the frame</p>
+<iframe id="f"></iframe>
+<script>
+const f = document.getElementById('f');
+const d = f.contentDocument;
+d.open();
+d.write(`<!DOCTYPE html><html><head><style>
+body { margin: 6px; font: 16px sans-serif; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+#s { color: rgb(200, 0, 0); }
+#hid { display: none; }
+#b { margin-left: 30px; }
+#b:hover { color: rgb(0, 128, 0); }
+</style></head><body>
+<h1 id="h">Title</h1>
+<p id="p">Some <span id="s">red words</span> here</p>
+<div id="hid">hidden</div>
+<button id="b">Press</button>
+</body></html>`);
+d.close();
+const w = f.contentWindow;
+w.clicks = [];
+d.getElementById('b').addEventListener('click', e => w.clicks.push([e.target.id, e.clientX, e.clientY, e.offsetX > 0, e.view === w].join(' ')));
+d.addEventListener('mousedown', e => w.clicks.push('down ' + e.target.id));
+function rect(r) { return [r.x, r.y, r.width, r.height].map(v => Math.round(v * 100) / 100).join(','); }
+function run() {
+	const out = [];
+	const s = d.getElementById('s'), p = d.getElementById('p'), h = d.getElementById('h');
+	out.push('span ' + rect(s.getBoundingClientRect()));
+	out.push('spanRects ' + [...s.getClientRects()].map(rect).join(' '));
+	const r = d.createRange();
+	r.setStart(s.firstChild, 0);
+	r.setEnd(s.firstChild, 3);
+	out.push('range ' + [...r.getClientRects()].map(rect).join(' '));
+	out.push('offset ' + [p.offsetLeft, p.offsetTop, p.offsetWidth, p.offsetHeight, p.offsetParent && p.offsetParent.tagName].join(','));
+	out.push('client ' + [d.body.clientWidth, d.documentElement.clientWidth, d.documentElement.clientHeight, w.innerWidth, w.innerHeight].join(','));
+	out.push('style ' + [getComputedStyle(h).fontSize, w.getComputedStyle(s).color, w.getComputedStyle(p).width, w.getComputedStyle(p).height].join(','));
+	out.push('text ' + JSON.stringify(d.body.innerText));
+	const at = (x, y) => { const e = d.elementFromPoint(x, y); return e ? e.id || e.tagName : 'null'; };
+	out.push('at ' + [at(10, 10), at(40, 40), at(1, 199), at(-1, 5), at(400, 5), at(60, 100)].join(','));
+	out.push('top at ' + (document.elementFromPoint(60, 80) || {}).id);
+	scrollTo(0, 50);
+	out.push('scrolled span ' + rect(s.getBoundingClientRect()) + ' frame ' + rect(f.getBoundingClientRect()));
+	scrollTo(0, 0);
+	s.textContent = 'many more red words that wrap onto the next line of the frame';
+	out.push('changed ' + rect(s.getBoundingClientRect()) + ' rects ' + s.getClientRects().length);
+	f.style.width = '200px';
+	out.push('narrow ' + rect(s.getBoundingClientRect()) + ' rects ' + s.getClientRects().length + ' ' + w.innerWidth);
+	f.style.width = '';
+	s.textContent = 'red words';
+	out.push('clicks ' + w.clicks.join('; '));
+	return out.join('\n');
+}
+</script>
+</body></html>
