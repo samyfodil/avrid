@@ -2723,11 +2723,6 @@ func TestDataTransfers(t *testing.T) {
 	}
 }
 
-// chromeDrive opens testdata/name.html, runs the steps of name.steps.json
-// as testdata's CDP driver runs them in Chrome, rendering every 16ms, and
-// checks window.result, or what it returns, against name.want: ["eval",
-// js], ["key", "Enter" | "Space" | "Escape"], ["click", x, y], ["clickel",
-// id] and ["wait", ms], each followed by 100ms.
 // testdataFetch answers the requests to origin with the files of testdata,
 // as the server the pages are checked against in Chrome does: 404 for
 // none, a type by extension.
@@ -2757,6 +2752,13 @@ func testdataFetch(origin string) func(*Request) (*Response, error) {
 	}
 }
 
+// chromeDrive opens testdata/name.html, runs the steps of name.steps.json
+// as testdata's CDP driver runs them in Chrome, rendering every 16ms, a
+// frame's document there before the time moves on, as fast as Chrome
+// loads it from its local server, and checks window.result, or what it
+// returns, against name.want: ["eval", js], ["key", "Enter" | "Space" |
+// "Escape"], ["click", x, y], ["clickel", id] and ["wait", ms], each
+// followed by 100ms.
 func chromeDrive(t *testing.T, name string) {
 	t.Helper()
 	name, frag, ok := strings.Cut(name, "#")
@@ -2799,6 +2801,7 @@ func chromeDrive(t *testing.T, name string) {
 	run := func(d time.Duration) {
 		for range d / (16 * time.Millisecond) {
 			booted(t, r)
+			landed(t, r)
 			r.Advance(16 * time.Millisecond)
 			if err := r.Frame(); err != nil {
 				t.Fatal(err)

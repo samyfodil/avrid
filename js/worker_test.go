@@ -57,6 +57,26 @@ console.log('sync', typeof Worker);
 // booted waits for the workers r and its frames and workers started to
 // be made, which they are on goroutines of their own as the page runs on,
 // for tests that move the page's clock on faster than time goes by.
+// landed waits for the documents r's frames, and theirs, are loading to
+// arrive, so that the time Advance moves does not run on past a load the
+// machine is slow to finish.
+func landed(t *testing.T, r *Runtime) {
+	t.Helper()
+	for _, fd := range r.frames {
+		if fd.ready != nil {
+			select {
+			case l := <-fd.ready:
+				fd.ready <- l
+			case <-time.After(time.Minute):
+				t.Fatal("a frame's document never arrived")
+			}
+		}
+		if fd.rt != nil {
+			landed(t, fd.rt)
+		}
+	}
+}
+
 func booted(t *testing.T, r *Runtime) {
 	t.Helper()
 	for _, k := range r.kids {
