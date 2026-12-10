@@ -60,6 +60,17 @@ type formList struct {
 	setIndex wjs.Value
 	past     map[string]page.Node
 	coll     *page.Collection
+	// wrap is the wrap of the realm whose object this is, which makes
+	// the objects of its nodes; undefined for the page's.
+	wrap wjs.Value
+}
+
+// value is the object of node n in the realm of l.
+func (l *formList) value(n page.Node) (wjs.Value, error) {
+	if l.wrap.IsUndefined() {
+		return l.r.Value(n)
+	}
+	return l.wrap.Call(wjs.Value{}, l.r.val(l.r.give(n)))
 }
 
 // formObject is h.formObject(form, proto, resolve): the object of form
@@ -84,9 +95,9 @@ func (r *Runtime) radioNodes(form page.Node, name string, proto wjs.Value) (wjs.
 }
 
 // collectionObject is the HTMLCollection, or NodeList, of c, of prototype
-// proto.
-func (r *Runtime) collectionObject(c *page.Collection, nodes bool, proto wjs.Value) (wjs.Value, error) {
-	l := &formList{r: r, kind: collection, iface: "HTMLCollection", coll: c}
+// proto, whose items wrap makes, or the page's wrap if it is undefined.
+func (r *Runtime) collectionObject(c *page.Collection, nodes bool, proto, wrap wjs.Value) (wjs.Value, error) {
+	l := &formList{r: r, kind: collection, iface: "HTMLCollection", coll: c, wrap: wrap}
 	if nodes {
 		l.kind, l.iface = nodeList, "NodeList"
 	}
@@ -211,7 +222,7 @@ func (h formNamed) Get(o, key wjs.Value) (wjs.Value, bool, error) {
 		return wjs.Value{}, false, err
 	}
 	if l.resolve.IsUndefined() {
-		v, err := r.Value(ns[0])
+		v, err := l.value(ns[0])
 		clear(ns)
 		return v, err == nil, err
 	}
@@ -319,7 +330,7 @@ func (h formIndexed) Get(_, key wjs.Value) (wjs.Value, bool, error) {
 	if !ok {
 		return wjs.Value{}, false, nil
 	}
-	v, err := h.l.r.Value(n)
+	v, err := h.l.value(n)
 	return v, err == nil, err
 }
 

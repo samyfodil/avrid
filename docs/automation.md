@@ -170,8 +170,9 @@ each step against Chrome 143 sent the same input by Playwright 1.58. `TestClickO
 
 ## Editing
 
-Content a `contenteditable` attribute makes editable is edited at the document's selection as
-Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
+Content a `contenteditable` attribute makes editable, and all of a document whose `designMode`
+is `on`, is edited at the document's selection as Chrome edits it, from keys, `Fill`,
+`InsertText` and `document.execCommand`:
 
 - Text goes in at the caret in place of what is selected. Backspace and Delete delete the
   character before or after it, and at the edge of a line or a paragraph join it to the one
@@ -182,7 +183,13 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
 - A block is what its `display` makes one, block-level or a table's part, as in Chrome: a
   `<span>` with `display: block` splits on Enter, and a `<div>` with `display: inline` or
   `contents` is split as inline content is. What is not rendered, `display: none`, the caret
-  steps over and a delete next to it takes with what it deletes.
+  steps over and a delete next to it takes with what it deletes; an element that is not
+  editable, `contenteditable="false"`, it steps over whole and a delete takes whole.
+- In design mode the body is the editing host, which edits' events go to. Content in a frame
+  with no `src` is edited as the page's is: its window's `focus()`, or focusing an element in
+  it, gives it the keys, with the frame's `<iframe>` the page's `activeElement`, and its
+  window's focus puts the caret at the start of a body that is editable; undo and redo take
+  its steps in the page's one history, as Chrome's do.
 - Where white-space collapses spaces, those at a text's ends, and every other one of a run, are
   no-break spaces, as Chrome rebalances them after each edit.
 - Each edit fires a trusted, cancelable `beforeinput`, then `input`, at the host, the microtasks
@@ -288,8 +295,9 @@ Differences from Chrome:
   nodes it moves one at a time, where Chrome's can group them otherwise.
 - Formatting is checked against Chrome on text, inline elements, lines, blocks and lists one
   level deep; in tables and lists nested deeper it may differ.
-- Blocks are HTML's block elements, whatever their `display`.
-- Content in a frame with no `src` is not edited.
+- A frame with no `src` is not laid out, so in it a mouse press puts no caret, ArrowUp,
+  ArrowDown, Home and End do not move it, its selection is not painted, and text is taken to
+  show where white space does not collapse it away.
 - Chrome clips the glyphs at a fractional edge of a selection anti-aliased; avrid clips them at
   the highlight's whole pixels, so a glyph cut by the edge can differ in that column. The caret
   does not blink, the selection keeps its colors when the window loses focus, where Chrome greys

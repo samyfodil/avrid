@@ -251,8 +251,8 @@ func (n Node) Dispatch(e *Event) bool {
 		}
 		if last := path[len(path)-1].ref(); last == p.doc.Root {
 			path = append(path, p.Window())
-		} else if w, ok := p.frameDocs[last]; ok {
-			path = append(path, p.node(w))
+		} else if f, ok := p.frameDocs[last]; ok {
+			path = append(path, p.node(f.window))
 		}
 	}
 	if e.Trusted && p.events.clock != nil {
@@ -477,14 +477,9 @@ func (n Node) orZero() Node {
 	return n
 }
 
-// ActiveElement is the DOM's activeElement: the focused element, or the
-// body.
-func (p *Page) ActiveElement() Node {
-	if f := p.Focused(); !f.IsZero() {
-		return f
-	}
-	return p.Body()
-}
+// ActiveElement is the DOM's activeElement: the focused element, the
+// iframe whose document has focus, or the body.
+func (p *Page) ActiveElement() Node { return p.ActiveIn(p.node(p.doc.Root)) }
 
 // Focus focuses element n if it can take focus, firing blur and focusout
 // at the element focused before, then focus and focusin at n, and
@@ -524,6 +519,11 @@ func (p *Page) setFocus(n Node, visible bool) {
 		p.events.keyFrame = nil
 	}
 	old := p.Focused()
+	if !n.IsZero() {
+		if p.focusFrame = p.shadowTop(n.ref()); !p.inFrame(p.focusFrame) {
+			p.focusFrame = 0
+		}
+	}
 	visible = visible || !n.IsZero() && (p.doc.IsHTML(n.ref(), dom.TagTextarea) ||
 		p.doc.IsHTML(n.ref(), dom.TagInput) && textField(n) || n.HasAttr("contenteditable"))
 	if old == n && (p.doc.FocusVisible == visible || n.IsZero()) {
@@ -1391,6 +1391,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		for !f.IsZero() && (f.Type() != ElementNode || !css.Focusable(p.doc, f.ref())) {
 			f = f.Parent()
 		}
+		p.focusFrame = 0
 		p.setFocus(f.orZero(), false)
 		if button == 0 {
 			p.events.dragFrom, p.events.dragAt = p.draggable(t), [2]float64{x, y}
@@ -1724,7 +1725,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		}
 		return
 	}
-	t := p.ActiveElement()
+	t := p.keyTarget()
 	if t.IsZero() {
 		return
 	}
@@ -1908,7 +1909,7 @@ func (p *Page) KeyUp(key, code string, m Mods) {
 	} else {
 		delete(p.events.keys, key)
 	}
-	t := p.ActiveElement()
+	t := p.keyTarget()
 	if t.IsZero() {
 		return
 	}
@@ -1967,7 +1968,7 @@ func (p *Page) InsertText(s string) {
 		c.InsertText(s)
 		return
 	}
-	t := p.ActiveElement()
+	t := p.keyTarget()
 	if h := t.EditingHost(); !h.IsZero() && s != "" && p.onEdit != nil {
 		p.insertEdit(h, s)
 		return

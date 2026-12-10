@@ -65,10 +65,12 @@ no prefix an attribute declares but `xlink`. XPath iterates as Chrome does, exce
 to any document invalidates an XPath iterator, where Chrome counts each document's changes apart,
 and setting an attribute to the value it has does not, where in Chrome it does.
 
-Editing content that is `contenteditable` covers text, paragraphs, line breaks, deleting,
-selecting, placing the caret with the mouse, painting the selection and the caret, formatting
-by `execCommand` and Control+B, I and U, undo and redo, and copy, cut and paste, but the mouse does not select by dragging or double clicking outside
-text fields (docs/automation.md, Editing). The document fires no `selectstart` or
+Editing content that is `contenteditable`, or a document in design mode, the page's or a
+frame's with no `src`, covers text, paragraphs, line breaks, deleting, selecting, placing the
+caret with the mouse, painting the selection and the caret, formatting by `execCommand` and
+Control+B, I and U, undo and redo, and copy, cut and paste, but the mouse does not select by
+dragging or double clicking outside text fields, and a frame with no `src` is not laid out
+(docs/automation.md, Editing). The document fires no `selectstart` or
 `selectionchange`.
 
 ### Loading

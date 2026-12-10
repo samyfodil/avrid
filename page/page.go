@@ -314,8 +314,14 @@ type Page struct {
 	// last last, and those undone that can be redone.
 	undos, redos []undoStep
 	// frameDocs are the documents of frames' windows, NewFrameDocument
-	// made, and the event targets of their windows.
-	frameDocs map[dom.Ref]dom.Ref
+	// made, the event targets of their windows and their iframes.
+	frameDocs map[dom.Ref]frameDoc
+	// designDocs are the documents, the page's or frames', in design
+	// mode.
+	designDocs map[dom.Ref]bool
+	// focusFrame is the document of the frame whose window has focus
+	// while no element of it does, 0 for the page's own.
+	focusFrame dom.Ref
 	// visible are the rows of a live page's image SetVisible asks for.
 	visible [2]int
 	// ahead is how many rows above and below the viewport ViewportLayers

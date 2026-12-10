@@ -112,7 +112,7 @@ for (const [i, k] of ['INDEX_SIZE_ERR', 'DOMSTRING_SIZE_ERR', 'HIERARCHY_REQUEST
 // with a DOMException name, into DOMExceptions.
 function call(fn, ...args) {
 	try {
-		return fn(...args);
+		return fn.apply(h, args);
 	} catch (e) {
 		const m = /^(\w+Error): (.*)$/.exec(e && e.message || '');
 		if (m && m[1] !== 'TypeError') throw new DOMException(m[2], m[1]);
@@ -4785,6 +4785,13 @@ class Document extends Node {
 	get plugins() { return live(this, 'embeds'); }
 	get applets() { return live(this, 'none'); }
 	hasFocus() { return this === document && h.hasFocus(); }
+	get designMode() { return this === document && designOn ? 'on' : 'off'; }
+	set designMode(v) {
+		const k = String(v).toLowerCase();
+		if (this !== document || k !== 'on' && k !== 'off' || designOn === (k === 'on')) return;
+		designOn = k === 'on';
+		h.setDesignMode(designOn);
+	}
 	createElement(name, o = undefined) {
 		name = String(name);
 		if (ceDefs.size) {
@@ -6229,21 +6236,26 @@ function editKeyword(el) {
 	return k === '' ? 'true' : k === 'true' || k === 'false' || k === 'plaintext-only' ? k : '';
 }
 
+// designOn is whether the document is in design mode, all of its content
+// editable.
+let designOn = false;
+
 // isEditable reports whether element el's content is editable.
 function isEditable(el) {
 	for (let e = el; e?.nodeType === 1; e = e.parentNode) {
 		const k = editKeyword(e);
 		if (k) return k !== 'false';
 	}
-	return false;
+	return designOn && el?.ownerDocument === document && el.getRootNode({ composed: true }) === document;
 }
 
 // editingHost is the element whose editable content n is in, the farthest
-// up so editable, if n is in such content of the document.
+// up so editable but no farther than the body, if n is in such content of
+// the document.
 function editingHost(n) {
 	let e = n?.nodeType === 1 ? n : n?.parentNode;
 	if (e?.nodeType !== 1 || e.ownerDocument !== document || !isEditable(e)) return null;
-	for (let p = e.parentNode; p?.nodeType === 1 && isEditable(p); p = p.parentNode) e = p;
+	for (let p = e.parentNode; e !== document.body && p?.nodeType === 1 && isEditable(p); p = p.parentNode) e = p;
 	return e;
 }
 
@@ -6678,15 +6690,15 @@ function nextOut(x, b) {
 // leafBefore and leafAfter are what shows next to boundary point (n, o)
 // in block b, going back or on: text, an atom or a block, or null at the
 // edge of b. A text node n is left from its start or its end.
-// leafBefore is the leaf that shows before (n, o) in b, a block, an atom
-// or text, adding the elements it steps over that are not rendered to
-// skipped, if given.
+// leafBefore is the leaf that shows before (n, o) in b, a block, an atom,
+// an element that is not editable, which is one, or text, adding the
+// elements it steps over that are not rendered to skipped, if given.
 function leafBefore(n, o, b, skipped) {
 	let c = n.nodeType === 1 && o > 0 ? n.childNodes[o - 1] : prevOut(n, b);
 	while (c) {
-		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild && !hidden(c)) c = c.lastChild;
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.lastChild && !hidden(c) && isEditable(c)) c = c.lastChild;
 		if (hidden(c)) skipped?.push(c);
-		else if (isBlock(c) || isAtom(c) || shows(c)) return c;
+		else if (isBlock(c) || isAtom(c) || shows(c) || c.nodeType === 1 && c.firstChild && !isEditable(c)) return c;
 		c = prevOut(c, b);
 	}
 	return null;
@@ -6694,9 +6706,9 @@ function leafBefore(n, o, b, skipped) {
 function leafAfter(n, o, b, skipped) {
 	let c = n.nodeType === 1 && o < n.childNodes.length ? n.childNodes[o] : nextOut(n, b);
 	while (c) {
-		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild && !hidden(c)) c = c.firstChild;
+		while (c.nodeType === 1 && !isAtom(c) && !isBlock(c) && c.firstChild && !hidden(c) && isEditable(c)) c = c.firstChild;
 		if (hidden(c)) skipped?.push(c);
-		else if (isBlock(c) || isAtom(c) || shows(c)) return c;
+		else if (isBlock(c) || isAtom(c) || shows(c) || c.nodeType === 1 && c.firstChild && !isEditable(c)) return c;
 		c = nextOut(c, b);
 	}
 	return null;
@@ -7028,6 +7040,10 @@ function blockAround(n) {
 // spaces that do not collapse away.
 function rendered(n) {
 	if (n.nodeType === 3 && !shows(n) && !/^[ \t\n\r\f]+$/.test(n.data)) return false;
+	// Content the page does not lay out, a frame's with no src, is taken
+	// to be rendered where it shows.
+	const e = n.nodeType === 1 ? n : n.parentNode;
+	if (e?.nodeType === 1 && h.boxLevel(ref(e)) < 0) return n.nodeType !== 3 || shows(n);
 	const rs = n.nodeType === 3 ? nodeRects(n) : [...n.getClientRects()];
 	return rs.length > 0 && (n.nodeType !== 3 || shows(n) || rs.some(r => r.width > 0));
 }
@@ -9373,7 +9389,7 @@ const globals = {
 	scrollTo() { scrollViewport(arguments[0], arguments[1], false); },
 	scroll() { scrollViewport(arguments[0], arguments[1], false); },
 	scrollBy() { scrollViewport(arguments[0], arguments[1], true); },
-	focus() {}, blur() {},
+	focus() { h.focusWindow(); }, blur() {},
 	devicePixelRatio: 1,
 };
 for (const [k, i] of [['scrollX', 0], ['scrollY', 1], ['pageXOffset', 0], ['pageYOffset', 1]]) {

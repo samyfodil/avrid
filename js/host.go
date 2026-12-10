@@ -963,7 +963,7 @@ func (r *Runtime) host() wjs.Value {
 	// root of page.CollectionKind kind, a NodeList if nodes.
 	set("collection", func(c wjs.FunctionCall) (wjs.Value, error) {
 		coll := node(c, 0).NewCollection(page.CollectionKind(num(c, 1)), str(c, 2))
-		return r.collectionObject(coll, c.Argument(3).ToBoolean(), c.Argument(4))
+		return r.collectionObject(coll, c.Argument(3).ToBoolean(), c.Argument(4), r.wrapIn(c.This))
 	})
 	// staticList(handles, nodes, proto) is a collection of the nodes of
 	// handles that never changes, a NodeList if nodes.
@@ -972,7 +972,7 @@ func (r *Runtime) host() wjs.Value {
 		if err != nil {
 			return undef, err
 		}
-		return r.collectionObject(p.NewStatic(ns), c.Argument(1).ToBoolean(), c.Argument(2))
+		return r.collectionObject(p.NewStatic(ns), c.Argument(1).ToBoolean(), c.Argument(2), r.wrapIn(c.This))
 	})
 	// qsaList(root, selectors, proto) is the NodeList querySelectorAll
 	// gives.
@@ -981,7 +981,7 @@ func (r *Runtime) host() wjs.Value {
 		if err != nil {
 			return undef, err
 		}
-		return r.collectionObject(p.NewStatic(ns), true, c.Argument(2))
+		return r.collectionObject(p.NewStatic(ns), true, c.Argument(2), r.wrapIn(c.This))
 	})
 	set("selectObject", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return r.selectObject(node(c, 0), c.Argument(1), c.Argument(2))
@@ -1033,6 +1033,11 @@ func (r *Runtime) host() wjs.Value {
 		return undef, nil
 	})
 	set("active", func(wjs.FunctionCall) (wjs.Value, error) { return handle(p.ActiveElement()), nil })
+	set("focusWindow", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
+	set("setDesignMode", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.SetDesignMode(p.Document(), c.Argument(0).ToBoolean())
+		return wjs.Value{}, nil
+	})
 	set("hasFocus", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.HasFocus()), nil })
 	set("capture", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if c.Argument(1).ToBoolean() {

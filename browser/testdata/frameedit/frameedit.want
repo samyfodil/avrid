@@ -1,0 +1,31 @@
+not editable: abc | b/0:1 | keydown Q body | active iframe/body true | off false | main
+design mode values:  | none | on, on, off, off | active body/body false | off false | main
+design type: aXYbc | b/0:3 | keydown X body, beforeinput insertText body, input insertText body, keydown Y body, beforeinput insertText body, input insertText body | active iframe/body true | on true | main
+design focus then type: Qabc | b/0:1 | keydown Q body, beforeinput insertText body, input insertText body | active iframe/body true | on true | main
+design no focus type: abc | b/0:1 | parent keydown Q | active body/body false | on true | main
+design enter: a<div>Zbc</div> | b/1/0:1 | keydown Enter body, beforeinput insertParagraph body, input insertParagraph body, keydown Z body, beforeinput insertText body, input insertText body | active iframe/body true | on true | main
+design shift enter: a<br>bc | b/2:0 | keydown Shift body, keydown Enter body, beforeinput insertLineBreak body, input insertLineBreak body | active iframe/body true | on true | main
+design backspace joins: <div>abcd</div> | b/0/0:2 | keydown Backspace body, beforeinput deleteContentBackward body, input deleteContentBackward body | active iframe/body true | on true | main
+design delete: ac | b/0:1 | keydown Delete body, beforeinput deleteContentForward body, input deleteContentForward body | active iframe/body true | on true | main
+design select all delete: <p><br></p> | b/0:0 | keydown Control body, keydown A body, keydown Backspace body, beforeinput deleteContentBackward body, input deleteContentBackward body | active iframe/body true | on true | main
+design arrows: abQc | b/0:3 | keydown ArrowRight body, keydown ArrowRight body, keydown ArrowLeft body, keydown Q body, beforeinput insertText body, input insertText body | active iframe/body true | on true | main
+design bold command: a<b>b</b>c | b/1/0:0 b/1/0:1 | input formatBold body, true | active iframe/body true | on true | main
+design bold key: a<b>Q</b>bc | b/1/0:1 | keydown Control body, keydown b body, beforeinput formatBold body, keydown Q body, beforeinput insertText body, input insertText body | active iframe/body true | on true | main
+design insertText command: ahibc | b/0:3 | input insertText body, true | active body/body false | on true | main
+design insertHTML command: abc<b>x</b>y | b/2:1 | input  body, true | active body/body false | on true | main
+design query commands: abc | b/0:1 | true, true, false | active body/body false | on true | main
+off query commands: abc | b/0:1 | false, false | active body/body false | off false | main
+design undo: abc | b/0:3 | keydown X body, beforeinput insertText body, input insertText body, keydown Y body, beforeinput insertText body, input insertText body, keydown Control body, keydown z body, beforeinput historyUndo body, input historyUndo body | active iframe/body true | on true | main
+design undo command: abc | b/0:3 | keydown X body, beforeinput insertText body, input insertText body, keydown Y body, beforeinput insertText body, input insertText body, input historyUndo body, true | active iframe/body true | on true | main
+design noneditable island: ac | b/0:1 | keydown Backspace body, beforeinput deleteContentBackward body, input deleteContentBackward body | active iframe/body true | on true | main
+design off again: aXbc | b/0:2 | keydown X body, beforeinput insertText body, input insertText body, keydown Y body | active iframe/body true | off false | main
+design keydown prevented: abc | b/0:1 | keydown Q body | active iframe/body true | on true | main
+design beforeinput prevented: abc | b/0:1 | keydown Q body, beforeinput insertText body | active iframe/body true | on true | main
+body host type: aXY<div>bc</div> | b/1/0:0 | keydown X body, beforeinput insertText body, input insertText body, keydown Y body, beforeinput insertText body, input insertText body, keydown Enter body, beforeinput insertParagraph body, input insertParagraph body | active iframe/body true | off true | main
+body host focus: Qabc | b/0:1 | keydown Q body, beforeinput insertText body, input insertText body | active iframe/body true | off true | main
+div host type: <div id="e" contenteditable="">abcZ<div>W</div></div> | b/0/1/0:1 | keydown Z div, beforeinput insertText div, input insertText div, keydown Enter div, beforeinput insertParagraph div, input insertParagraph div, keydown W div, beforeinput insertText div, input insertText div | active iframe/div true | off false | main
+div host focus: <div id="e" contenteditable="">Qabc</div> | b/0/0:1 | keydown Q div, beforeinput insertText div, input insertText div | active iframe/div true | off false | main
+div host blur: <div id="e" contenteditable="">abc</div> | b/0/0:1 | keydown Q body | active iframe/body true | off false | main
+main design type:  | none | parent keydown Q, parent keydown Enter | active body/body false | off false | maQ
+main design values:  | none | on, true, true, true, false | active body/body false | off false | main
+frame text field: <input id="i" value="ab"> | b:0 | keydown Q input, beforeinput insertText input, input insertText input, input aQb, aQb | active iframe/input true | off false | main

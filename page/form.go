@@ -728,5 +728,5 @@ func (n Node) IsContentEditable() bool {
 			}
 		}
 	}
-	return false
+	return len(n.p.designDocs) > 0 && n.p.designDocs[n.p.shadowTop(n.ref())]
 }

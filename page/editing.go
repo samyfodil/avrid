@@ -34,8 +34,9 @@ import (
 func (p *Page) OnEdit(fn func(n Node, op, data string) bool) { p.onEdit = fn }
 
 // EditingHost is the element whose content, with n, is editable by its
-// contenteditable attribute: the farthest from n of the editable elements
-// it is in or is, if it is in one and is not a text field.
+// contenteditable attribute or its document's design mode: the farthest
+// from n of the editable elements it is in or is, but no farther than
+// the body, as in Chrome, if it is in one and is not a text field.
 func (n Node) EditingHost() Node {
 	if !n.node() {
 		return Node{}
@@ -47,7 +48,7 @@ func (n Node) EditingHost() Node {
 	if e.IsZero() || n.IsTextField() || !e.IsContentEditable() {
 		return Node{}
 	}
-	for p := e.Parent(); !p.IsZero() && p.Type() == ElementNode && p.IsContentEditable(); p = p.Parent() {
+	for p := e.Parent(); !p.IsZero() && p.Type() == ElementNode && !n.p.doc.IsHTML(e.ref(), dom.TagBody) && p.IsContentEditable(); p = p.Parent() {
 		e = p
 	}
 	return e

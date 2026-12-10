@@ -27,9 +27,10 @@ type blankWin struct {
 	el, doc, target page.Node
 	win, parent     int
 	g               wjs.Value
-	// setCurrent, setReady, bindInline, reportErr and automate are its
-	// prelude's, relocate its web.js's.
-	setCurrent, setReady, bindInline, reportErr, automate, relocate wjs.Value
+	// host is the host object of its prelude; setCurrent, setReady,
+	// bindInline, reportErr, automate, edit and wrap are its prelude's,
+	// relocate its web.js's.
+	host, setCurrent, setReady, bindInline, reportErr, automate, edit, wrap, relocate wjs.Value
 	// stream is the parser document.open made, writes the writes of the
 	// scripts of it running, innermost last, and closing set when one of
 	// them closed the document. url is the document's URL once opened,
@@ -90,6 +91,17 @@ func (r *Runtime) blankFor(el page.Node, make bool) *blankWin {
 	return b
 }
 
+// wrapIn is the wrap of the realm whose host object is h, which makes
+// the objects of nodes there; undefined for the page's own.
+func (r *Runtime) wrapIn(h wjs.Value) wjs.Value {
+	for _, b := range r.blanks {
+		if b.host.StrictEquals(h) {
+			return b.wrap
+		}
+	}
+	return wjs.Value{}
+}
+
 // windowIn is the id of the window whose document holds node n.
 func (r *Runtime) windowIn(n page.Node) int {
 	if b := r.blankIn(n); b != nil {
@@ -128,7 +140,7 @@ func (r *Runtime) viewOf(n page.Node) page.Node {
 
 // openBlank makes the window of iframe el, which shows about:blank.
 func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
-	doc, target := r.page.NewFrameDocument()
+	doc, target := r.page.NewFrameDocument(el)
 	b := &blankWin{el: el, doc: doc, target: target, win: r.grp.id(), parent: r.windowIn(el), quirks: true}
 	r.blanks = append(r.blanks, b)
 	r.grp.blanks[b.win] = b
@@ -149,7 +161,8 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := fn.Call(wjs.Value{}, r.blankHost(b), b.g, r.shared)
+	b.host = r.blankHost(b).Keep()
+	out, err := fn.Call(wjs.Value{}, b.host, b.g, r.shared)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +170,7 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr, "automate": &b.automate} {
+	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr, "automate": &b.automate, "edit": &b.edit, "wrap": &b.wrap} {
 		if *v, err = out.Get(name); err != nil {
 			return nil, err
 		}
@@ -365,7 +378,15 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 	set("documentElement", func(wjs.FunctionCall) (wjs.Value, error) { return handle(root()), nil })
 	set("head", func(wjs.FunctionCall) (wjs.Value, error) { return handle(child("head")), nil })
 	set("body", func(wjs.FunctionCall) (wjs.Value, error) { return handle(child("body", "frameset")), nil })
-	set("active", func(wjs.FunctionCall) (wjs.Value, error) { return handle(child("body", "frameset")), nil })
+	set("active", func(wjs.FunctionCall) (wjs.Value, error) { return handle(r.page.ActiveIn(b.doc)), nil })
+	set("focusWindow", func(wjs.FunctionCall) (wjs.Value, error) {
+		r.page.FocusWindow(b.doc)
+		return wjs.Value{}, nil
+	})
+	set("setDesignMode", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.page.SetDesignMode(b.doc, c.Argument(0).ToBoolean())
+		return wjs.Value{}, nil
+	})
 	set("byId", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return handle(elementByID(b.doc, c.Argument(0).String())), nil
 	})
@@ -388,10 +409,6 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 	set("textRects", func(wjs.FunctionCall) (wjs.Value, error) { return r.vm.NewArray() })
 	set("lineMove", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	set("paintSelection", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
-	set("undoPush", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
-	set("undoTop", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(0), nil })
-	set("undo", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(false), nil })
-	set("canUndo", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(false), nil })
 	set("cssColor", func(c wjs.FunctionCall) (wjs.Value, error) {
 		col, current, ok := r.page.CanvasColor(c.Argument(0).String())
 		switch {
@@ -402,7 +419,7 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		}
 		return r.val(float64(col)), nil
 	})
-	set("hasFocus", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(false), nil })
+	set("hasFocus", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.HasFocusIn(b.doc)), nil })
 	set("open", func(wjs.FunctionCall) (wjs.Value, error) {
 		if len(b.writes) == 0 {
 			r.openDoc(b)

@@ -354,3 +354,12 @@ func TestEditKeysChrome(t *testing.T) {
 func TestEditBlocksChrome(t *testing.T) {
 	chromeCases(t, "testdata/blocks/blocks", nil, ContextOptions{}, "")
 }
+
+// TestFrameEditChrome edits the content of a frame with no src, in design
+// mode or in a host, and of the page in design mode, as each case of
+// testdata/frameedit/frameedit.json does, and compares the frame's
+// content, its selection, the events and where focus is after with
+// Chrome 143's (zz_loc/cases.mjs).
+func TestFrameEditChrome(t *testing.T) {
+	chromeCases(t, "testdata/frameedit/frameedit", nil, ContextOptions{}, "")
+}

@@ -6,18 +6,22 @@ import (
 	"github.com/samyfodil/avrid/pagemem"
 )
 
-// NewFrameDocument makes the document of a frame's window that shows
-// about:blank, empty until FillFrameDocument, apart from the page's, and
-// the event target of its window, at which the events of its nodes end
-// their path as the page's end at the page's window. Its nodes are
-// connected, as the page's are, until CloseFrameDocument.
-func (p *Page) NewFrameDocument() (doc, window Node) {
+// frameDoc is what the page keeps of the document of a frame's window:
+// the event target of its window and the iframe that shows it.
+type frameDoc struct{ window, el dom.Ref }
+
+// NewFrameDocument makes the document of the window of iframe el that
+// shows about:blank, empty until FillFrameDocument, apart from the
+// page's, and the event target of its window, at which the events of its
+// nodes end their path as the page's end at the page's window. Its nodes
+// are connected, as the page's are, until CloseFrameDocument.
+func (p *Page) NewFrameDocument(el Node) (doc, window Node) {
 	doc = p.node(p.doc.NewDocument())
 	window = p.node(p.doc.NewDocument())
 	if p.frameDocs == nil {
-		p.frameDocs = map[dom.Ref]dom.Ref{}
+		p.frameDocs = map[dom.Ref]frameDoc{}
 	}
-	p.frameDocs[doc.ref()] = window.ref()
+	p.frameDocs[doc.ref()] = frameDoc{window.ref(), el.ref()}
 	return doc, window
 }
 
@@ -36,8 +40,13 @@ func (p *Page) FillFrameDocument(doc Node) {
 // of the page's frames: its nodes are no longer connected, nor do its
 // events reach its window.
 func (p *Page) CloseFrameDocument(doc Node) {
-	if doc.p == p {
-		delete(p.frameDocs, doc.ref())
+	if doc.p != p {
+		return
+	}
+	delete(p.frameDocs, doc.ref())
+	delete(p.designDocs, doc.ref())
+	if p.focusFrame == doc.ref() {
+		p.focusFrame = 0
 	}
 }
 
@@ -73,16 +82,150 @@ func (p *Page) shadowTop(r dom.Ref) dom.Ref {
 // forwardFrames follows the frames' documents and windows to where a
 // compaction moved them, forgetting those it let go.
 func (p *Page) forwardFrames(fwd func(dom.Ref) dom.Ref) {
+	p.focusFrame = fwd(p.focusFrame)
+	if len(p.designDocs) > 0 {
+		m := make(map[dom.Ref]bool, len(p.designDocs))
+		for d := range p.designDocs {
+			if d = fwd(d); d != 0 {
+				m[d] = true
+			}
+		}
+		p.designDocs = m
+	}
 	if len(p.frameDocs) == 0 {
 		return
 	}
-	m := make(map[dom.Ref]dom.Ref, len(p.frameDocs))
-	for d, w := range p.frameDocs {
-		if d, w = fwd(d), fwd(w); d != 0 && w != 0 {
-			m[d] = w
+	m := make(map[dom.Ref]frameDoc, len(p.frameDocs))
+	for d, f := range p.frameDocs {
+		if d, f.window, f.el = fwd(d), fwd(f.window), fwd(f.el); d != 0 && f.window != 0 {
+			m[d] = f
 		}
 	}
 	p.frameDocs = m
+}
+
+// docOf is the document that holds node n, the page's or a frame's, or
+// the root of the tree it is in.
+func (p *Page) docOf(n Node) Node { return p.node(p.shadowTop(n.ref())) }
+
+// bodyOf is the body of document doc, the page's or a frame's.
+func (p *Page) bodyOf(doc dom.Ref) Node {
+	d := p.doc
+	for c := d.FirstChild(doc); c != 0; c = d.Next(c) {
+		if d.IsElement(c) {
+			for b := d.FirstChild(c); b != 0; b = d.Next(b) {
+				if d.IsHTML(b, dom.TagBody) || d.IsHTML(b, dom.TagFrameset) {
+					return p.node(b)
+				}
+			}
+			break
+		}
+	}
+	return Node{}
+}
+
+// focusPoint is where focus is: the focused element, or the document of
+// the frame whose window has focus, or 0 for the page's document.
+func (p *Page) focusPoint() dom.Ref {
+	if f := p.Focused(); !f.IsZero() {
+		return f.ref()
+	}
+	return p.focusFrame
+}
+
+// ActiveIn is the activeElement of document doc, the page's or a
+// frame's: its element that has focus, or the iframe whose document has
+// it, or else its body.
+func (p *Page) ActiveIn(doc Node) Node {
+	for x := p.focusPoint(); x != 0; {
+		top := p.shadowTop(x)
+		if top == doc.ref() {
+			if x != top {
+				return p.node(x)
+			}
+			break
+		}
+		f, ok := p.frameDocs[top]
+		if !ok {
+			break
+		}
+		x = f.el
+	}
+	return p.bodyOf(doc.ref())
+}
+
+// HasFocusIn reports whether document doc, the page's or a frame's, has
+// focus: the window has it, and it is where focus is or holds the iframe
+// whose document is.
+func (p *Page) HasFocusIn(doc Node) bool {
+	if p.doc.Blurred {
+		return false
+	}
+	x := p.focusPoint()
+	if x == 0 {
+		return doc.ref() == p.doc.Root
+	}
+	for x != 0 {
+		top := p.shadowTop(x)
+		if top == doc.ref() {
+			return true
+		}
+		f, ok := p.frameDocs[top]
+		if !ok {
+			return false
+		}
+		x = f.el
+	}
+	return false
+}
+
+// FocusWindow gives focus to the window of frame document doc, as its
+// window.focus() does: an element focused elsewhere loses it, and the
+// keys go to its body, whose content, editable, has the caret at its
+// start unless the selection is in it.
+func (p *Page) FocusWindow(doc Node) {
+	if doc.p != p || !p.inFrame(doc.ref()) {
+		return
+	}
+	if f := p.Focused(); !f.IsZero() && p.shadowTop(f.ref()) != doc.ref() {
+		p.setFocus(Node{}, false)
+	}
+	if p.focusFrame == doc.ref() && !p.Focused().IsZero() {
+		return
+	}
+	p.focusFrame = doc.ref()
+	if b := p.bodyOf(doc.ref()); !b.IsZero() && p.onEdit != nil && p.Focused().IsZero() && b.EditingHost() == b {
+		p.onEdit(b, "focus", "")
+	}
+}
+
+// keyTarget is the element the keys go to: the focused element, or the
+// body of the document whose window has focus.
+func (p *Page) keyTarget() Node {
+	if f := p.Focused(); !f.IsZero() {
+		return f
+	}
+	if p.focusFrame != 0 {
+		return p.bodyOf(p.focusFrame)
+	}
+	return p.Body()
+}
+
+// SetDesignMode turns design mode on or off in document doc, the page's
+// or a frame's, as its designMode does: on, all of its content is
+// editable, as if its body were an editing host.
+func (p *Page) SetDesignMode(doc Node, on bool) {
+	if doc.p != p {
+		return
+	}
+	if !on {
+		delete(p.designDocs, doc.ref())
+		return
+	}
+	if p.designDocs == nil {
+		p.designDocs = map[dom.Ref]bool{}
+	}
+	p.designDocs[doc.ref()] = true
 }
 
 // DocStream is the parser document.open makes for the document of a

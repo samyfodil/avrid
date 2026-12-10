@@ -34,3 +34,8 @@ delete into bold: abc<b>ef</b> | e/0:3 | beforeinput deleteContentForward, input
 delete into bold then type: abcQ<b>ef</b> | e/0:4 | beforeinput deleteContentForward, input deleteContentForward, beforeinput insertText, input insertText
 delete before hidden span then type: abcQef | e/0:4 | beforeinput deleteContentForward, input deleteContentForward, beforeinput insertText, input insertText
 backspace out of bold: <b>abQ</b>def | e/0/0:3 | beforeinput deleteContentBackward, input deleteContentBackward, beforeinput insertText, input insertText
+backspace after noneditable island: ac | e/0:1 | beforeinput deleteContentBackward, input deleteContentBackward
+backspace after noneditable island then type: aQc | e/0:2 | beforeinput deleteContentBackward, input deleteContentBackward, beforeinput insertText, input insertText
+delete before noneditable island: aQc | e/0:2 | beforeinput deleteContentForward, input deleteContentForward, beforeinput insertText, input insertText
+arrow right over noneditable island: a<span contenteditable="false">bb</span>Qc | e/2:1 | beforeinput insertText, input insertText
+arrow left over noneditable island: aQ<span contenteditable="false">bb</span>c | e/0:2 | beforeinput insertText, input insertText

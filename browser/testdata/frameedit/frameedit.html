@@ -1,0 +1,44 @@
+<!doctype html>
+<p id=m>main</p>
+<iframe id=f></iframe>
+<script>
+var log = [];
+const f = document.getElementById('f'), m = document.getElementById('m');
+document.addEventListener('keydown', e => log.push('parent keydown ' + e.key));
+let d = f.contentDocument, host = null;
+// init has the frame's content edited as mode says: "design" turns
+// designMode on, "body" makes the body a host, "div" puts a host in it;
+// html is what the host holds.
+function init(mode, html = '') {
+	d = f.contentDocument;
+	if (mode === 'design') d.designMode = 'on';
+	if (mode === 'body') d.body.contentEditable = 'true';
+	if (mode === 'div') d.body.innerHTML = '<div id=e contenteditable></div>';
+	host = mode === 'div' ? d.getElementById('e') : d.body;
+	host.innerHTML = html;
+	for (const t of ['beforeinput', 'input']) d.addEventListener(t, ev => log.push(t + ' ' + ev.inputType + ' ' + ev.target.localName), true);
+	d.addEventListener('keydown', ev => log.push('keydown ' + ev.key + ' ' + ev.target.localName));
+}
+function leaf(k) {
+	const w = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT);
+	for (let i = 0; i <= k; i++) w.nextNode();
+	return w.currentNode;
+}
+// sel selects from "tK:o" to another, K a text leaf of the frame's body
+// in document order.
+function sel(a, b = a) {
+	const [x, y] = [a, b].map(s => s.slice(1).split(':').map(Number));
+	d.getSelection().setBaseAndExtent(leaf(x[0]), x[1], leaf(y[0]), y[1]);
+}
+function path(n) {
+	const p = [];
+	for (; n && n !== d.body; n = n.parentNode) p.unshift([...n.parentNode?.childNodes ?? []].indexOf(n));
+	return n ? 'b' + p.map(i => '/' + i).join('') : 'outside';
+}
+function dump() {
+	const s = d.getSelection();
+	const at = s.rangeCount ? path(s.anchorNode) + ':' + s.anchorOffset + (s.isCollapsed ? '' : ' ' + path(s.focusNode) + ':' + s.focusOffset) : 'none';
+	return [d.body.innerHTML, at, log.join(', '), 'active ' + document.activeElement?.localName + '/' + d.activeElement?.localName + ' ' + d.hasFocus(),
+		d.designMode + ' ' + d.body.isContentEditable, m.innerHTML].join(' | ');
+}
+</script>

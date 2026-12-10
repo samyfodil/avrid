@@ -34,5 +34,10 @@
 ["delete into bold", ["js", "set('abc<b>def</b>', 't0:3')"], ["press", "Delete"]],
 ["delete into bold then type", ["js", "set('abc<b>def</b>', 't0:3')"], ["press", "Delete"], ["type", "Q"]],
 ["delete before hidden span then type", ["js", "set('abc<span class=n>hid</span>def', 't0:3')"], ["press", "Delete"], ["type", "Q"]],
-["backspace out of bold", ["js", "set('<b>abc</b>def', 't1:0')"], ["press", "Backspace"], ["type", "Q"]]
+["backspace out of bold", ["js", "set('<b>abc</b>def', 't1:0')"], ["press", "Backspace"], ["type", "Q"]],
+["backspace after noneditable island", ["js", "set('a<span contenteditable=false>b</span>c', 't2:0')"], ["press", "Backspace"]],
+["backspace after noneditable island then type", ["js", "set('a<span contenteditable=false>b</span>c', 't2:0')"], ["press", "Backspace"], ["type", "Q"]],
+["delete before noneditable island", ["js", "set('a<span contenteditable=false>b</span>c', 't0:1')"], ["press", "Delete"], ["type", "Q"]],
+["arrow right over noneditable island", ["js", "set('a<span contenteditable=false>bb</span>c', 't0:1')"], ["press", "ArrowRight"], ["type", "Q"]],
+["arrow left over noneditable island", ["js", "set('a<span contenteditable=false>bb</span>c', 't2:0')"], ["press", "ArrowLeft"], ["type", "Q"]]
 ]
