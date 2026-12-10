@@ -205,7 +205,11 @@ func (e *engine) collect(n dom.Ref) {
 	if d.NS(n) == dom.NSHTML {
 		switch d.Tag(n) {
 		case dom.TagBr:
+			if e.hits {
+				e.inText = n
+			}
 			e.push(item{kind: itemBreak, style: sr})
+			e.inText = 0
 			return
 		case dom.TagWbr:
 			e.push(item{kind: itemWbr, style: sr})
@@ -2375,6 +2379,9 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	if ell != nil && es.Flags&style.Hidden == 0 {
 		e.text(ell, es, dx+ellX, exact+drop)
 	}
+	if e.hits && l.brk > 0 {
+		e.breakBox(l, frags, dx, baseline, top, above+below, shift)
+	}
 	for i := l.spanBase; i < e.spans.Len(); i++ {
 		if sp := e.spans.At(i); positioned(e.style(sp.style)) {
 			e.endICB(sp.n, e.style(sp.style), dx+lineW, baseline)
@@ -3131,6 +3138,30 @@ func (e *engine) webFaces(s *style.Style) (faces [3][]WebFace) {
 
 // wordBox fills the Word of the box just added for word or space f of
 // text node m, on a line reaching from top to bottom px below its top.
+// breakBox gives the <br> that ends a line a box as Chrome gives it its
+// client rect, empty, at the line's end, its font's ascent above the
+// baseline and descent below, and a word for the caret.
+func (e *engine) breakBox(l *liner, frags []frag, dx, baseline, top, h float32, shift func(pagemem.Ref, *style.Style) float32) {
+	n := *e.textOf.At(int(l.brk - 1))
+	if n == 0 || !e.doc.IsHTML(n, dom.TagBr) {
+		return
+	}
+	sr := e.items.At(int(l.brk - 1)).style
+	s := e.style(sr)
+	x := dx
+	for i := range frags {
+		if k := frags[i].kind; k != itemOpen && k != itemClose && k != itemAbs && k != itemFloat {
+			x = max(x, dx+frags[i].x+frags[i].w)
+		}
+	}
+	// Blink's text items end on LayoutUnits, their widths rounded up.
+	x = float32(math.Ceil(float64(x)*64) / 64)
+	asc, desc, _ := e.vmetrics(s)
+	y := baseline + shift(sr, s) - asc
+	e.addBox(s, x, y, 0, asc+desc, n, false)
+	*e.list.Words.At(e.list.Words.Len() - 1) = Word{Style: sr, Line: e.lines, Top: top - y, Bottom: top + h - y, Break: true}
+}
+
 func (e *engine) wordBox(f *frag, m dom.Ref, top, bottom float32) {
 	ref, n := f.text, f.n
 	if f.kind == itemSpace {

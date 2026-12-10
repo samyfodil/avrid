@@ -186,8 +186,12 @@ Chrome edits it, from keys, `Fill`, `InsertText` and `document.execCommand`:
   `deleteContentForward`. Text with line breaks makes a paragraph of each line, `input` firing
   for each line and each paragraph between.
 - Control+A selects all of the host. ArrowLeft and ArrowRight move the caret a character, over
-  a line's or a block's edge in one step, Home and End to its line's ends, and with Shift extend
-  the selection. None of the keys that scroll the page scrolls it while a host has focus.
+  a line's or a block's edge in one step. Home and End move it to the ends of the line layout
+  has it on, End at a wrap to the end of the line before it, past its spaces. ArrowUp and
+  ArrowDown move it to the line above or below, the nearest place to the x the first of them
+  started from, and past the first or last line to the host's start or end. With Shift they
+  extend the selection, whose start then moves on and end back past what does not show, as
+  Chrome adjusts them. None of the keys that scroll the page scrolls it while a host has focus.
 - A press of the mouse puts the caret where layout has it, in any content, as Chrome does: in the
   text under the point, between the characters nearest it, or else on the line the point is on,
   or the start of the line below it, or the end of the line above, and before or after a block
@@ -205,10 +209,9 @@ Differences from Chrome:
 
 - Dragging the mouse does not extend the selection outside text fields, nor does a double or
   triple click select a word or a paragraph there, and no `selectstart` or `selectionchange`
-  fires. `user-select` is not applied. The caret never lands next to an image, an inline block
-  or other atomic inline of a line: only in its text.
-- Lines are the document's, not layout's: ArrowUp and ArrowDown do nothing, and Home and End go
-  to the ends of the line a `<br>` or a block ends, not to where it wraps.
+  fires. `user-select` is not applied.
+- Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
+  or an inline block, and the caret never lands next to one.
 - There is no formatting (`bold`, `createLink`, `insertHTML` and the like), undo or paste.
   `execCommand` returns false for those commands, and `queryCommandEnabled` says they are not
   enabled, where Chrome enables them in editable content.
@@ -221,7 +224,8 @@ Differences from Chrome:
 the events, content, selection and focus after each step against Chrome 143 driven by
 Playwright 1.58, in process and in a child process. `TestCaretChrome` checks the client rects
 of ranges in text, `caretPositionFromPoint` and `caretRangeFromPoint` over a grid of points, and
-where clicks put the caret, the same way.
+where clicks put the caret, and `TestEditLinesChrome` the selection after each move by lines, the
+same way.
 
 ## Init scripts
 

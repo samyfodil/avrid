@@ -95,3 +95,56 @@ func TestCaretChrome(t *testing.T) {
 	}
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
 }
+
+// TestEditLinesChrome moves the caret in editable content by the lines
+// layout wraps it in, with ArrowUp and ArrowDown, which keep to the x they
+// start from, Home and End, the last at a wrap leaving the caret on the
+// line before it, with and without Shift, and checks the selection after
+// each key against Chrome 143 through Playwright 1.58
+// (zz_loc/lines/lines.mjs, testdata/caret/lines.want).
+func TestEditLinesChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/caret/lines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := os.ReadFile("testdata/caret/lines.steps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, done := editPage(t, string(html))
+	defer done()
+	ctx := context.Background()
+	var got []string
+	for _, s := range strings.Split(strings.TrimSpace(string(steps)), "\n") {
+		f := strings.Fields(s)
+		key, n := f[0], 1
+		if k, times, ok := strings.Cut(key, "*"); ok {
+			key = k
+			fmt.Sscan(times, &n)
+		}
+		for i := range n {
+			var err error
+			switch key {
+			case "focus":
+				err = p.Locator("#ed").Focus(ctx)
+			case "at":
+				evalString(t, p, `a => at(a[0], +a[1], +a[2])`, f[1:])
+			default:
+				err = p.Keyboard().Press(ctx, key)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := s
+			if n > 1 {
+				step += fmt.Sprintf(" #%d", i+1)
+			}
+			got = append(got, step+" -> "+evalString(t, p, `() => sel()`, nil))
+		}
+	}
+	want, err := os.ReadFile("testdata/caret/lines.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}

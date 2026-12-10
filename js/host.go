@@ -420,6 +420,16 @@ func (r *Runtime) host() wjs.Value {
 		}
 		return array(handle(n), val(off)), nil
 	})
+	// lineMove is where the caret at a node and offset goes by layout's
+	// lines, as page.LineMove has it: a node, an offset, whether it is on
+	// the line before a wrap there, and the caret's x before; or null.
+	set("lineMove", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n, off, up, x, ok := p.LineMove(node(c, 0), int(num(c, 1)), c.Argument(2).ToBoolean(), int(num(c, 3)), num(c, 4))
+		if !ok {
+			return val(nil), nil
+		}
+		return array(handle(n), val(off), val(up), val(x)), nil
+	})
 	// textRects are the client rects of a text node's characters from
 	// one UTF-16 offset to another.
 	set("textRects", func(c wjs.FunctionCall) (wjs.Value, error) {

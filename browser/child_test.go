@@ -50,7 +50,7 @@ func TestMain(m *testing.M) {
 var childSuite = []string{"TestGoto", "TestWaitUntil", "TestNavigationHook", "TestEvaluate", "TestContexts",
 	"TestConsoleAndDialogs", "TestScreenshot", "TestSnapshot", "TestUnload", "TestBeforeUnload", "TestActionsChrome",
 	"TestActionWaits", "TestActionNavigates", "TestLocators", "TestLocatorRoles", "TestLocatorSelectors", "TestLocatorCalls", "TestWaitFor", "TestFrames", "TestEventCoordinates",
-	"TestInputChrome", "TestClickOptions", "TestInitScripts", "TestScreenshotsChrome", "TestCookiesChrome", "TestRoutingChrome", "TestCORSChrome", "TestHTTPCacheChrome", "TestBackChrome", "TestBackReferrerChrome", "TestProxyTunnel", "TestUploadChrome", "TestClockChrome", "TestClockAnimationsChrome", "TestClockFrames", "TestEditChrome", "TestEditSpacesChrome", "TestEditPlainChrome", "TestEditCommandsChrome", "TestEditKeysChrome", "TestCaretChrome", "TestEvaluateGestureChrome"}
+	"TestInputChrome", "TestClickOptions", "TestInitScripts", "TestScreenshotsChrome", "TestCookiesChrome", "TestRoutingChrome", "TestCORSChrome", "TestHTTPCacheChrome", "TestBackChrome", "TestBackReferrerChrome", "TestProxyTunnel", "TestUploadChrome", "TestClockChrome", "TestClockAnimationsChrome", "TestClockFrames", "TestEditChrome", "TestEditSpacesChrome", "TestEditPlainChrome", "TestEditCommandsChrome", "TestEditKeysChrome", "TestCaretChrome", "TestEditLinesChrome", "TestEvaluateGestureChrome"}
 
 // TestInChild runs the tests of the automation API again, each context in
 // a child process: the test binary run again.

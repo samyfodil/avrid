@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset=utf-8>
+<style>
+body { margin: 8px; font: 16px sans-serif }
+#ed { width: 220px; border: 1px solid; padding: 4px }
+</style>
+<div id=ed contenteditable>First line of text that wraps over a few lines in this box<br>after a break, <b id=b>bold</b> words that wrap too and go on<div id=d>A block of its own that also wraps around here</div>Short<div id=em><br></div><div id=l>last line of it all</div></div>
+<script>
+const name = n => n.nodeType === 3 ? (n.parentNode.id || n.parentNode.localName) + '#' + [...n.parentNode.childNodes].indexOf(n) : n.id || n.localName;
+window.sel = () => { const s = getSelection(); return s.rangeCount ? name(s.anchorNode) + ':' + s.anchorOffset + (s.isCollapsed ? '' : ' ' + name(s.focusNode) + ':' + s.focusOffset) : 'none'; };
+window.at = (id, i, o) => getSelection().collapse(document.getElementById(id).childNodes[i], o);
+</script>

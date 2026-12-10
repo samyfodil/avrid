@@ -6656,13 +6656,19 @@ function stepOn(n, o, b, host) {
 	return downPos(c.parentNode, indexOf(c) + 1);
 }
 
+// lineNav is where the last move by lines left the selection's focus,
+// whether it is on the line before a wrap there, and the x that moves up
+// and down keep to while they follow each other.
+let lineNav = null;
+
 // moveCaret moves the caret, or with extend the selection's focus, as key
-// does: a character back or on, or to its line's start or end. Lines are
-// those of the document, not of layout, so ArrowUp and ArrowDown do
-// nothing.
+// does: a character back or on, to its line's start or end, or to the
+// line above or below, by the lines of layout.
 function moveCaret(host, key, extend) {
 	const r = selection.range;
-	const back = key === 'ArrowLeft' || key === 'Home';
+	const back = key === 'ArrowLeft' || key === 'Home' || key === 'ArrowUp';
+	const nav = lineNav;
+	lineNav = null;
 	if (!extend && !r.collapsed && (key === 'ArrowLeft' || key === 'ArrowRight')) {
 		if (back) setCaret(r.startContainer, r.startOffset);
 		else setCaret(r.endContainer, r.endOffset);
@@ -6670,16 +6676,72 @@ function moveCaret(host, key, extend) {
 	}
 	let at = extend ? [theSelection.focusNode, theSelection.focusOffset] : back ? [r.startContainer, r.startOffset] : [r.endContainer, r.endOffset];
 	const b = blockOf(at[0], host);
+	const dir = { ArrowUp: -1, ArrowDown: 1, Home: -2, End: 2 }[key];
 	if (key === 'ArrowLeft') at = stepBack(...at, b, host);
 	else if (key === 'ArrowRight') at = stepOn(...at, b, host);
-	else if (key === 'Home' || key === 'End') {
-		const line = lineOf(...at, b);
-		if (key === 'Home' && line.first) at = downPos(b, indexOf(line.first));
-		if (key === 'End' && line.last) at = upPos(b, indexOf(line.last) + 1);
+	else if (dir) {
+		const kept = nav && nav.n === at[0] && nav.o === at[1] ? nav : null;
+		const leaf = leafPos(...at);
+		const m = leaf && h.lineMove(ref(leaf[0]), leaf[1], !!kept?.up, dir, Math.abs(dir) === 1 ? kept?.x : undefined);
+		if (m) {
+			const [n, o, up, x] = [wrap(m[0]), m[1], m[2], m[3]];
+			at = up ? [n, o] : visiblePos(n, o) ?? [n, o];
+			lineNav = { n: at[0], o: at[1], up, x: Math.abs(dir) === 1 ? x : undefined };
+		} else if (dir === -2 || dir === 2) {
+			const line = lineOf(...at, b);
+			if (dir < 0 && line.first) at = downPos(b, indexOf(line.first));
+			if (dir > 0 && line.last) at = upPos(b, indexOf(line.last) + 1);
+		} else return;
 	} else return;
 	if (!at) return;
-	if (extend) theSelection.extend(...at);
-	else setCaret(...at);
+	if (extend) {
+		theSelection.extend(...at);
+		adjustRange();
+	} else setCaret(...at);
+	if (lineNav) lineNav.n = theSelection.focusNode, lineNav.o = theSelection.focusOffset;
+}
+
+// leafPos is boundary point (n, o) in the text or before the <br> it is
+// next to, as layout has the caret's lines; or null.
+function leafPos(n, o) {
+	if (n.nodeType === 3) return [n, o];
+	if (isBr(n)) return [n, 0];
+	if (isBr(n.childNodes[o])) return [n.childNodes[o], 0];
+	const [dn, d] = downPos(n, o);
+	if (dn.nodeType === 3) return [dn, d];
+	if (isBr(dn.childNodes[d])) return [dn.childNodes[d], 0];
+	const [un, u] = upPos(n, o);
+	return un.nodeType === 3 ? [un, u] : null;
+}
+
+// adjustRange moves the start of the selection on and its end back past
+// what does not show, as Chrome adjusts a selection the keyboard extends.
+function adjustRange() {
+	const r = selection.range;
+	if (!r || r.collapsed) return;
+	const s = mostForward(r.startContainer, r.startOffset), e = mostBackward(r.endContainer, r.endOffset);
+	const a = new Range();
+	a.setStart(...s);
+	a.setEnd(...e);
+	if (!a.collapsed) selection.range = a;
+}
+
+// mostBackward and mostForward are boundary point (n, o) moved back or on
+// past what does not show in its block: back to the end of the text
+// before it, or to the start of the outermost node it starts, up to the
+// block; on to the start of the text after it.
+function mostBackward(n, o) {
+	if (n.nodeType === 3 && o > caretMin(n) && rendered(n)) return [n, o];
+	const b = blockAround(n);
+	const back = besideBefore(n, o, b, editingHost(n));
+	if (back) return back;
+	if (o > 0 && n.nodeType === 1) return [n, o];
+	while (n !== b && !n.previousSibling && n.parentNode) n = n.parentNode;
+	return [n, 0];
+}
+function mostForward(n, o) {
+	if (n.nodeType === 3 && o < n.data.length && rendered(n)) return [n, o];
+	return besideAfter(n, o, blockAround(n), editingHost(n)) ?? [n, o];
 }
 
 // placeCaret puts the caret where the user pressed at x, y, in px of the

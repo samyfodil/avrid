@@ -1,0 +1,71 @@
+focus -> ed#0:0
+at ed 0 10 -> ed#0:10
+ArrowDown*10 #1 -> ed#0:39
+ArrowDown*10 #2 -> ed#2:9
+ArrowDown*10 #3 -> ed#4:20
+ArrowDown*10 #4 -> d#0:8
+ArrowDown*10 #5 -> d#0:37
+ArrowDown*10 #6 -> ed#6:5
+ArrowDown*10 #7 -> em:0
+ArrowDown*10 #8 -> l#0:10
+ArrowDown*10 #9 -> l#0:19
+ArrowDown*10 #10 -> l#0:19
+ArrowUp*10 #1 -> em:0
+ArrowUp*10 #2 -> ed#6:5
+ArrowUp*10 #3 -> d#0:37
+ArrowUp*10 #4 -> d#0:8
+ArrowUp*10 #5 -> ed#4:20
+ArrowUp*10 #6 -> ed#2:9
+ArrowUp*10 #7 -> ed#0:39
+ArrowUp*10 #8 -> ed#0:10
+ArrowUp*10 #9 -> ed#0:0
+ArrowUp*10 #10 -> ed#0:0
+at ed 0 30 -> ed#0:30
+End -> ed#0:58
+End -> ed#0:58
+Home -> ed#0:30
+Home -> ed#0:30
+ArrowRight -> ed#0:31
+End -> ed#0:58
+ArrowRight -> ed#2:0
+ArrowLeft -> ed#0:58
+Shift+Home -> ed#0:58 ed#0:30
+Shift+End -> ed#0:58
+at ed 0 55 -> ed#0:55
+ArrowDown*6 #1 -> ed#4:4
+ArrowDown*6 #2 -> ed#4:30
+ArrowDown*6 #3 -> d#0:24
+ArrowDown*6 #4 -> d#0:46
+ArrowDown*6 #5 -> ed#6:5
+ArrowDown*6 #6 -> em:0
+at d 0 5 -> d#0:5
+Shift+ArrowDown*3 #1 -> d#0:5 d#0:33
+Shift+ArrowDown*3 #2 -> d#0:5 ed#6:4
+Shift+ArrowDown*3 #3 -> d#0:5 em:0
+Shift+ArrowUp*5 #1 -> d#0:5 ed#6:4
+Shift+ArrowUp*5 #2 -> d#0:5 d#0:33
+Shift+ArrowUp*5 #3 -> d#0:5
+Shift+ArrowUp*5 #4 -> d#0:5 ed#4:16
+Shift+ArrowUp*5 #5 -> d#0:5 ed#2:6
+at ed 0 2 -> ed#0:2
+ArrowUp -> ed#0:0
+at l 0 3 -> l#0:3
+ArrowDown -> l#0:19
+End -> l#0:19
+at b 0 2 -> b#0:2
+ArrowDown -> ed#4:28
+ArrowUp -> b#0:2
+ArrowUp -> ed#0:48
+at ed 2 9 -> ed#2:9
+Home -> ed#2:0
+End -> ed#4:12
+ArrowDown -> ed#4:30
+Home -> ed#4:12
+End -> ed#4:30
+ArrowUp -> ed#4:1
+at em 0 0 -> br:0
+ArrowUp -> ed#6:0
+ArrowDown*2 #1 -> em:0
+ArrowDown*2 #2 -> l#0:0
+Shift+ArrowUp*2 #1 -> l:0 em:0
+Shift+ArrowUp*2 #2 -> l:0 ed#6:0

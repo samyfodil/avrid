@@ -1,7 +1,9 @@
 package page
 
 import (
+	"bytes"
 	"math"
+	"slices"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -66,7 +68,7 @@ func (p *Page) words(n dom.Ref, f func(pw placedWord)) {
 		return
 	}
 	for r := n; r != 0; r = nextNode(p.doc, r, n) {
-		if p.doc.Kind(r) == dom.KindText {
+		if p.doc.Kind(r) == dom.KindText || p.doc.IsHTML(r, dom.TagBr) {
 			each(r)
 		}
 	}
@@ -77,6 +79,9 @@ func (p *Page) words(n dom.Ref, f func(pw placedWord)) {
 // offsets past its first after it.
 func (p *Page) pensOf(pw placedWord) []layout.Pen {
 	w := pw.w
+	if w.Break {
+		return append(p.shaping.pens[:0], layout.Pen{})
+	}
 	if w.Space {
 		return append(p.shaping.pens[:0], layout.Pen{Off: w.Off}, layout.Pen{Off: w.Off + 1, X: float32(pw.wd)})
 	}
@@ -427,5 +432,173 @@ func (p *Page) caretIn(ws []placedWord, it caretItem, x float64) (Node, int, boo
 	if off < 0 {
 		off = ws[it.from].w.Off
 	}
-	return p.node(it.node), unitAtByte(p.doc.Data(it.node), int(off)), true
+	return p.place(it.node, off)
+}
+
+// place is the caret's place at byte off of text node n, or before n if
+// it is an element.
+func (p *Page) place(n dom.Ref, off int32) (Node, int, bool) {
+	if p.doc.IsElement(n) {
+		return p.node(p.doc.Parent(n)), p.childIndex(n), true
+	}
+	return p.node(n), unitAtByte(p.doc.Data(n), int(off)), true
+}
+
+// LineMove is where the caret at UTF-16 offset off of text node n, or
+// before <br> n, goes by the lines layout has in its editing host, or the
+// document: on the line before if dir is -1 or after if 1, at x, or at
+// the caret's own x if x is NaN; or at the start of its line if dir is
+// -2, or the end if 2. The caret is on the line a wrap ends, not the one
+// it starts, if upstream. Past the first or last line it goes to the
+// start or end of the host. It is the node and offset, or a node and the
+// index of a child in it, whether the caret is on the line before a wrap
+// there, and the caret's x before the move.
+func (p *Page) LineMove(n Node, off int, upstream bool, dir int, x float64) (Node, int, bool, float64, bool) {
+	if n.IsZero() || !p.layoutNow() {
+		return Node{}, 0, false, 0, false
+	}
+	p.ungenerate()
+	root := n.EditingHost()
+	if root.IsZero() {
+		root = p.DocumentElement()
+	}
+	var ws []placedWord
+	p.words(root.ref(), func(pw placedWord) { ws = append(ws, pw) })
+	b := int32(0)
+	if p.doc.Kind(n.ref()) == dom.KindText {
+		b = int32(byteAtUnit(p.doc.Data(n.ref()), off))
+	}
+	at := caretWord(ws, n.ref(), b, upstream)
+	if at < 0 {
+		return Node{}, 0, false, 0, false
+	}
+	pw := ws[at]
+	if pens := p.pensOf(pw); math.IsNaN(x) && len(pens) > 0 {
+		x = pw.x + penX(pens, b)
+	}
+	items := caretItems(ws)
+	lines := lineOrder(ws)
+	k := slices.Index(lines, pw.line)
+	switch dir {
+	case -2, 2:
+		var first, last int = -1, -1
+		for i, it := range items {
+			if it.line == pw.line {
+				if first < 0 {
+					first = i
+				}
+				last = i
+			}
+		}
+		if dir < 0 {
+			rn, ro, ok := p.caretIn(ws, items[first], math.Inf(-1))
+			return rn, ro, false, x, ok
+		}
+		rn, ro, up := p.lineEnd(ws, items, lines, k, last)
+		return rn, ro, up, x, true
+	}
+	if k+dir < 0 {
+		return root, 0, false, x, true
+	}
+	if k+dir >= len(lines) {
+		kids := 0
+		for c := p.doc.FirstChild(root.ref()); c != 0; c = p.doc.Next(c) {
+			kids++
+		}
+		return root, kids, false, x, true
+	}
+	rn, ro, ok := p.caretOnLine(ws, items, lines[k+dir], x)
+	return rn, ro, ok && p.wrapsAt(ws, lines, k+dir, rn.ref(), ro), x, ok
+}
+
+// caretWord is the index of the word in ws the caret at byte b of node n
+// is in or by: the word it is in, or the one it starts if downstream, or
+// ends if upstream; failing those, if upstream, the last that ends before
+// it, or else one it starts or ends, or the last that ends before it.
+func caretWord(ws []placedWord, n dom.Ref, b int32, upstream bool) int {
+	in, before := -1, -1
+	for i, w := range ws {
+		if w.node != n {
+			continue
+		}
+		if w.w.Break {
+			return i
+		}
+		lo, hi := w.w.Off, w.w.Off+int32(w.w.N)
+		switch {
+		case b > lo && b < hi, b == lo && !upstream, b == hi && upstream:
+			return i
+		case b >= lo && b <= hi:
+			if in < 0 {
+				in = i
+			}
+		case hi < b:
+			before = i
+		}
+	}
+	if upstream && before >= 0 {
+		return before
+	}
+	if in >= 0 {
+		return in
+	}
+	if before >= 0 {
+		return before
+	}
+	for i, w := range ws {
+		if w.node == n {
+			return i
+		}
+	}
+	return -1
+}
+
+// lineOrder are the lines of words ws in the order layout made them.
+func lineOrder(ws []placedWord) []uint32 {
+	var lines []uint32
+	for _, w := range ws {
+		lines = append(lines, w.line)
+	}
+	slices.Sort(lines)
+	return slices.Compact(lines)
+}
+
+// lineEnd is the end of line lines[k], whose last item is items[last]:
+// past the spaces its text wraps after, the place the next line starts,
+// on the line before it.
+func (p *Page) lineEnd(ws []placedWord, items []caretItem, lines []uint32, k, last int) (Node, int, bool) {
+	it := items[last]
+	rn, ro, _ := p.caretIn(ws, it, math.Inf(1))
+	if p.doc.IsElement(it.node) || k+1 >= len(lines) {
+		return rn, ro, false
+	}
+	for _, w := range ws {
+		if w.line != lines[k+1] {
+			continue
+		}
+		if w.node != it.node {
+			break
+		}
+		data := p.doc.Data(it.node)
+		from := byteAtUnit(data, ro)
+		if int(w.w.Off) > from && len(bytes.TrimLeft(data[from:w.w.Off], " \t\n\r\f")) == 0 {
+			return rn, unitAtByte(data, int(w.w.Off)), true
+		}
+		break
+	}
+	return rn, ro, false
+}
+
+// wrapsAt reports whether (n, off) is where line lines[k] wraps into the
+// next: the start of the next line's first word.
+func (p *Page) wrapsAt(ws []placedWord, lines []uint32, k int, n dom.Ref, off int) bool {
+	if k+1 >= len(lines) || p.doc.Kind(n) != dom.KindText {
+		return false
+	}
+	for _, w := range ws {
+		if w.line == lines[k+1] {
+			return w.node == n && !w.w.Break && unitAtByte(p.doc.Data(n), int(w.w.Off)) == off
+		}
+	}
+	return false
 }

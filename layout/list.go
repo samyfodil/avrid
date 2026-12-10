@@ -91,15 +91,16 @@ const (
 // spaces ctx it is shaped with and its bidirectional level; and its line,
 // Line counting the lines laid out from 1, whose box reaches from Top to
 // Bottom px below the word's box's top. A space is drawn as one, however
-// many bytes it collapses. Style is 0 for any other box.
+// many bytes it collapses. The empty box of a <br> that ends a line holds
+// a Word too, with Break set and no bytes. Style is 0 for any other box.
 type Word struct {
-	Off         int32
-	N           uint32
-	Style       pagemem.Ref
-	Line        uint32
-	Top, Bottom float32
-	Ctx, Level  uint8
-	Space       bool
+	Off          int32
+	N            uint32
+	Style        pagemem.Ref
+	Line         uint32
+	Top, Bottom  float32
+	Ctx, Level   uint8
+	Space, Break bool
 }
 
 // Box is CmdBox record c's box, unsnapped: x, y, width and height, px.

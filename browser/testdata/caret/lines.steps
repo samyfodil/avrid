@@ -1,0 +1,40 @@
+focus
+at ed 0 10
+ArrowDown*10
+ArrowUp*10
+at ed 0 30
+End
+End
+Home
+Home
+ArrowRight
+End
+ArrowRight
+ArrowLeft
+Shift+Home
+Shift+End
+at ed 0 55
+ArrowDown*6
+at d 0 5
+Shift+ArrowDown*3
+Shift+ArrowUp*5
+at ed 0 2
+ArrowUp
+at l 0 3
+ArrowDown
+End
+at b 0 2
+ArrowDown
+ArrowUp
+ArrowUp
+at ed 2 9
+Home
+End
+ArrowDown
+Home
+End
+ArrowUp
+at em 0 0
+ArrowUp
+ArrowDown*2
+Shift+ArrowUp*2
