@@ -1,0 +1,19 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px sans-serif }
+div { margin: 0 0 6px }
+</style>
+<div id=im contenteditable spellcheck=false style="width:150px">ab<img id=g1 width=20 height=20 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='20' fill='%2399c'/%3E%3C/svg%3E">cd<br><img id=g2 width=24 height=30 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='30'%3E%3Crect width='24' height='30' fill='%23c96'/%3E%3C/svg%3E"><br>ef</div>
+<div id=ik contenteditable spellcheck=false><img id=g3 width=20 height=20 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='20' fill='%2399c'/%3E%3C/svg%3E"></div>
+<script>
+const $ = id => document.getElementById(id);
+const cases = {
+	before: () => { $('im').focus(); getSelection().collapse($('im'), 1); },
+	after: () => { $('im').focus(); getSelection().collapse($('im'), 2); },
+	alonebefore: () => { $('im').focus(); getSelection().collapse($('im'), 4); },
+	aloneafter: () => { $('im').focus(); getSelection().collapse($('im'), 5); },
+	onlybefore: () => { $('ik').focus(); getSelection().collapse($('ik'), 0); },
+	onlyafter: () => { $('ik').focus(); getSelection().collapse($('ik'), 1); },
+};
+function sel(name) { cases[name](); }
+</script>

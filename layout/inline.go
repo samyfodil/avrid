@@ -2312,6 +2312,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			if d := lift(f, s); d != 0 {
 				e.shiftY(int(f.notes.c0), int(f.notes.c1), -d)
 			}
+			e.atomPlaced(f, top, above+below, float32(oy))
 			continue
 		case itemAbs:
 			if s.Flags&style.InlineStatic != 0 {
@@ -3179,9 +3180,36 @@ func (e *engine) breakBox(l *liner, frags []frag, dx, baseline, top, h float32, 
 	asc, desc, _ := e.vmetrics(s)
 	y := baseline + shift(sr, s) - asc
 	e.addBox(s, x, y, 0, asc+desc, n, false)
-	*e.list.Words.At(e.list.Words.Len() - 1) = Word{Style: sr, Line: e.lines, Top: top - y, Bottom: top + h - y, Break: true}
+	*e.list.Words.At(e.list.Words.Len() - 1) = Word{Style: sr, Line: e.lines, Top: top - y, Bottom: top + h - y, Kind: WordBreak}
 	if d := e.docSel; d != nil && d.Caret == n {
 		e.docCaret = docCaret{x: x + 0.5, y: y, h: asc + desc, style: sr, rank: 2}
+	}
+}
+
+// atomPlaced gives the box of atomic inline f, laid out and moved dy px
+// down from its place on its line, which reaches from top to h px below
+// it, the Word of that line, and has the caret of the document's
+// selection go before it or after it, as Blink draws it: as high as the
+// line, its left edge at the box's, or its right edge at the box's.
+func (e *engine) atomPlaced(f *frag, top, h, dy float32) {
+	cmds := e.list.Cmds.Slice()
+	for c := int(f.n); c < int(f.c1) && c < len(cmds); c++ {
+		if cmds[c].Kind != CmdBox || cmds[c].Mask != f.text {
+			continue
+		}
+		g := e.list.Box(&cmds[c])
+		if e.hits {
+			y := g[1] - dy
+			*e.list.Words.At(int(cmds[c].Color >> 2)) = Word{N: 1, Style: f.style, Line: e.lines, Top: top - y, Bottom: top + h - y, Kind: WordAtom}
+		}
+		if d := e.docSel; d != nil && d.Caret == dom.Ref(f.text) {
+			x := g[0]
+			if d.CaretAt > 0 {
+				x += g[2] - 1
+			}
+			e.docCaret = docCaret{x: x + 0.5, y: top, h: h, style: f.style, rank: 2}
+		}
+		return
 	}
 }
 
@@ -3199,6 +3227,10 @@ func (e *engine) wordBox(f *frag, m dom.Ref, top, bottom float32) {
 	if ref != 0 && ref >= data && ref+pagemem.Ref(n) <= data+pagemem.Ref(k) {
 		off = int32(ref - data)
 	}
+	kind := WordText
+	if f.kind == itemSpace {
+		kind = WordSpace
+	}
 	*e.list.Words.At(e.list.Words.Len() - 1) = Word{Off: off, N: n, Style: f.style, Line: e.lines, Top: top, Bottom: bottom,
-		Ctx: f.ctx, Level: f.level, Space: f.kind == itemSpace}
+		Ctx: f.ctx, Level: f.level, Kind: kind}
 }

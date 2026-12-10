@@ -6747,7 +6747,10 @@ function insertParagraph(host) {
 		const nb = b === host ? document.createElement(paragraphTag) : b.cloneNode(false);
 		nb.append(placeholder());
 		if (b !== host) b.before(nb);
-		else b.insertBefore(nb, line.first ?? b.childNodes[start[1]] ?? null);
+		else {
+			b.insertBefore(nb, line.first ?? b.childNodes[start[1]] ?? null);
+			if (n === b) setCaret(b, o + 1);
+		}
 		return true;
 	}
 	const r = newRange();
@@ -7003,9 +7006,10 @@ function moveCaret(host, key, extend) {
 	let at = extend ? [theSelection.focusNode, theSelection.focusOffset] : back ? [r.startContainer, r.startOffset] : [r.endContainer, r.endOffset];
 	const b = blockOf(at[0], host);
 	const dir = { ArrowUp: -1, ArrowDown: 1, Home: -2, End: 2 }[key];
-	if (key === 'ArrowLeft') at = stepBack(...at, b, host);
-	else if (key === 'ArrowRight') at = stepOn(...at, b, host);
-	else if (dir) {
+	if (key === 'ArrowLeft' || key === 'ArrowRight') {
+		at = key === 'ArrowLeft' ? stepBack(...at, b, host) : stepOn(...at, b, host);
+		if (at) at = visiblePos(...at) ?? at;
+	} else if (dir) {
 		const kept = nav && nav.n === at[0] && nav.o === at[1] ? nav : null;
 		const leaf = leafPos(...at);
 		const m = leaf && h.lineMove(ref(leaf[0]), leaf[1], !!kept?.up, dir, Math.abs(dir) === 1 ? kept?.x : undefined);
@@ -7027,17 +7031,25 @@ function moveCaret(host, key, extend) {
 	if (lineNav) lineNav.n = theSelection.focusNode, lineNav.o = theSelection.focusOffset;
 }
 
-// leafPos is boundary point (n, o) in the text or before the <br> it is
-// next to, as layout has the caret's lines; or null.
+// leafPos is boundary point (n, o) after the atom right before it, (atom,
+// 1), as Blink draws the caret there; or else in the text or before the
+// <br> it is next to, or else before the atom after it, (atom, 0), or
+// after the one before it, as layout has the caret's lines; or null.
 function leafPos(n, o) {
 	if (n.nodeType === 3) return [n, o];
 	if (isBr(n)) return [n, 0];
+	const prev = n.childNodes[o - 1];
+	if (isAtom(prev) && !isBr(prev)) return [prev, 1];
 	if (isBr(n.childNodes[o])) return [n.childNodes[o], 0];
 	const [dn, d] = downPos(n, o);
 	if (dn.nodeType === 3) return [dn, d];
 	if (isBr(dn.childNodes[d])) return [dn.childNodes[d], 0];
 	const [un, u] = upPos(n, o);
-	return un.nodeType === 3 ? [un, u] : null;
+	if (un.nodeType === 3) return [un, u];
+	const a = dn.childNodes[d], z = un.childNodes[u - 1];
+	if (isAtom(a) && !isBr(a)) return [a, 0];
+	if (isAtom(z) && !isBr(z)) return [z, 1];
+	return null;
 }
 
 // adjustRange moves the start of the selection on and its end back past

@@ -99,8 +99,11 @@ func (p *Page) selected() *layout.DocSelection {
 			return nil
 		}
 		ds := &layout.DocSelection{Caret: s.caret, Upstream: s.upstream}
-		if d.Kind(s.caret) == dom.KindText {
+		switch {
+		case d.Kind(s.caret) == dom.KindText:
 			ds.CaretAt = int32(byteAtUnit(d.Data(s.caret), s.caretAt))
+		case p.atomic(s.caret):
+			ds.CaretAt = int32(min(s.caretAt, 1))
 		}
 		return ds
 	}

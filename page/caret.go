@@ -32,8 +32,8 @@ type placedWord struct {
 }
 
 // words calls f on each word and space of text node n, or of the text in
-// n if it is an element, as layout placed them, in the order it laid them
-// out.
+// n if it is an element, and on its <br>s and the atoms on its lines but
+// text fields, as layout placed them, in the order it laid them out.
 func (p *Page) words(n dom.Ref, f func(pw placedWord)) {
 	if p.list == nil || p.list.Words.Len() == 0 {
 		return
@@ -68,21 +68,45 @@ func (p *Page) words(n dom.Ref, f func(pw placedWord)) {
 		return
 	}
 	for r := n; r != 0; r = nextNode(p.doc, r, n) {
-		if p.doc.Kind(r) == dom.KindText || p.doc.IsHTML(r, dom.TagBr) {
+		if p.doc.Kind(r) == dom.KindText || p.doc.IsHTML(r, dom.TagBr) || p.atomic(r) && !p.node(r).IsTextField() {
 			each(r)
 		}
 	}
 }
 
+// atomic reports whether element r is one the caret goes before or after
+// as a whole, as the prelude's atoms are: an image, a control, a media
+// element, a frame, a plugin, a meter or progress, or <svg> or <math>.
+func (p *Page) atomic(r dom.Ref) bool {
+	d := p.doc
+	if !d.IsElement(r) {
+		return false
+	}
+	switch d.NS(r) {
+	case dom.NSHTML:
+		switch d.Tag(r) {
+		case dom.TagImg, dom.TagInput, dom.TagTextarea, dom.TagSelect, dom.TagButton, dom.TagVideo, dom.TagAudio,
+			dom.TagCanvas, dom.TagIframe, dom.TagEmbed, dom.TagObject, dom.TagMeter, dom.TagProgress:
+			return true
+		}
+	case dom.NSSVG:
+		return d.Tag(r) == dom.TagSvg
+	case dom.NSMathML:
+		return d.Tag(r) == dom.TagMath
+	}
+	return false
+}
+
 // pensOf are where the caret goes in word pw, px from its box's left, at
 // byte offsets of its node: a collapsed space is one space wide, the
-// offsets past its first after it.
+// offsets past its first after it, and an atom has its start at its left
+// and its end at its right.
 func (p *Page) pensOf(pw placedWord) []layout.Pen {
 	w := pw.w
-	if w.Break {
+	switch w.Kind {
+	case layout.WordBreak:
 		return append(p.shaping.pens[:0], layout.Pen{})
-	}
-	if w.Space {
+	case layout.WordSpace, layout.WordAtom:
 		return append(p.shaping.pens[:0], layout.Pen{Off: w.Off}, layout.Pen{Off: w.Off + 1, X: float32(pw.wd)})
 	}
 	data := p.doc.Data(pw.node)
@@ -378,7 +402,7 @@ func (p *Page) caretInLines(ws []placedWord, items []caretItem, x, y float64) (N
 				above = i
 			}
 		default:
-			return p.caretOnLine(ws, items, it.line, x)
+			return p.caretOnLine(ws, items, it.line, x, false)
 		}
 	}
 	if below >= 0 {
@@ -451,8 +475,15 @@ func (p *Page) withFields(b dom.Ref, items []caretItem) []caretItem {
 }
 
 // caretOnLine is where the caret goes for x on line line of items: in
-// the item x is in, or the nearest after it, or before it.
-func (p *Page) caretOnLine(ws []placedWord, items []caretItem, line uint32, x float64) (Node, int, bool) {
+// the item x is in, or the nearest after it, or before it; before it if
+// it is an atom and the caret moves there by lines, as Blink has it.
+func (p *Page) caretOnLine(ws []placedWord, items []caretItem, line uint32, x float64, move bool) (Node, int, bool) {
+	in := func(it caretItem) (Node, int, bool) {
+		if move && it.from >= 0 && ws[it.from].w.Kind == layout.WordAtom {
+			return p.place(it.node, 0)
+		}
+		return p.caretIn(ws, it, x)
+	}
 	after, before := -1, -1
 	for i, it := range items {
 		switch {
@@ -466,13 +497,13 @@ func (p *Page) caretOnLine(ws []placedWord, items []caretItem, line uint32, x fl
 				before = i
 			}
 		default:
-			return p.caretIn(ws, it, x)
+			return in(it)
 		}
 	}
 	if after >= 0 {
-		return p.caretIn(ws, items[after], x)
+		return in(items[after])
 	}
-	return p.caretIn(ws, items[before], x)
+	return in(items[before])
 }
 
 // caretIn is the place in text item it nearest x, or before text field
@@ -501,17 +532,18 @@ func (p *Page) caretIn(ws []placedWord, it caretItem, x float64) (Node, int, boo
 }
 
 // place is the caret's place at byte off of text node n, or before n if
-// it is an element.
+// it is an element, or after it if an atom and off is 1.
 func (p *Page) place(n dom.Ref, off int32) (Node, int, bool) {
 	if p.doc.IsElement(n) {
-		return p.node(p.doc.Parent(n)), p.childIndex(n), true
+		return p.node(p.doc.Parent(n)), p.childIndex(n) + int(off), true
 	}
 	return p.node(n), unitAtByte(p.doc.Data(n), int(off)), true
 }
 
 // LineMove is where the caret at UTF-16 offset off of text node n, or
-// before <br> n, goes by the lines layout has in its editing host, or the
-// document: on the line before if dir is -1 or after if 1, at x, or at
+// before <br> n, or before atom n if off is 0 or after it if 1, goes by
+// the lines layout has in its editing host, or the document: on the line
+// before if dir is -1 or after if 1, at x, or at
 // the caret's own x if x is NaN; or at the start of its line if dir is
 // -2, or the end if 2. The caret is on the line a wrap ends, not the one
 // it starts, if upstream. Past the first or last line it goes to the
@@ -530,8 +562,11 @@ func (p *Page) LineMove(n Node, off int, upstream bool, dir int, x float64) (Nod
 	var ws []placedWord
 	p.words(root.ref(), func(pw placedWord) { ws = append(ws, pw) })
 	b := int32(0)
-	if p.doc.Kind(n.ref()) == dom.KindText {
+	switch {
+	case p.doc.Kind(n.ref()) == dom.KindText:
 		b = int32(byteAtUnit(p.doc.Data(n.ref()), off))
+	case p.atomic(n.ref()):
+		b = int32(min(off, 1))
 	}
 	at := caretWord(ws, n.ref(), b, upstream)
 	if at < 0 {
@@ -572,7 +607,7 @@ func (p *Page) LineMove(n Node, off int, upstream bool, dir int, x float64) (Nod
 		}
 		return root, kids, false, x, true
 	}
-	rn, ro, ok := p.caretOnLine(ws, items, lines[k+dir], x)
+	rn, ro, ok := p.caretOnLine(ws, items, lines[k+dir], x, true)
 	return rn, ro, ok && p.wrapsAt(ws, lines, k+dir, rn.ref(), ro), x, ok
 }
 
@@ -586,7 +621,7 @@ func caretWord(ws []placedWord, n dom.Ref, b int32, upstream bool) int {
 		if w.node != n {
 			continue
 		}
-		if w.w.Break {
+		if w.w.Kind == layout.WordBreak {
 			return i
 		}
 		lo, hi := w.w.Off, w.w.Off+int32(w.w.N)
@@ -662,7 +697,7 @@ func (p *Page) wrapsAt(ws []placedWord, lines []uint32, k int, n dom.Ref, off in
 	}
 	for _, w := range ws {
 		if w.line == lines[k+1] {
-			return w.node == n && !w.w.Break && unitAtByte(p.doc.Data(n), int(w.w.Off)) == off
+			return w.node == n && w.w.Kind != layout.WordBreak && unitAtByte(p.doc.Data(n), int(w.w.Off)) == off
 		}
 	}
 	return false

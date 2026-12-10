@@ -1,0 +1,19 @@
+<!doctype html><html><head><style>body{font:16px/20px sans-serif;margin:8px}div{margin:0 0 10px;width:300px}img{vertical-align:baseline}</style>
+<script>
+const log = [];
+const desc = n => !n ? 'null' : n.nodeType === 3 ? JSON.stringify(n.data.slice(0, 4)) : n.id || n.nodeName;
+const at = () => { const s = getSelection(); return s.rangeCount ? desc(s.anchorNode) + ':' + s.anchorOffset + (s.isCollapsed ? '' : '-' + desc(s.focusNode) + ':' + s.focusOffset) : 'none'; };
+document.addEventListener('keyup', e => { if (e.key !== 'Shift') log.push(e.key.replace('Arrow', '') + '>' + at()); });
+function caret(id, k) { const n = document.getElementById(id); n.focus(); getSelection().collapse(n, k); log.length = 0; }
+function text(id, i, o) { const n = document.getElementById(id); n.focus(); const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; for (let j = 0; j <= i; j++) t = w.nextNode(); getSelection().collapse(t, o); log.length = 0; }
+function dump() { return log.join(' ') + ' || ' + ['e', 'f', 'h', 'k', 'm', 'n', 'o', 'q'].map(i => document.getElementById(i).innerHTML.replace(/ (width|height)="20"/g, '')).join(' | ') + ' || ' + at() + ' || ' + document.activeElement.id; }
+</script></head><body>
+<div id=e contenteditable>ab<br><img id=i1 width=20 height=20><br>cd</div>
+<div id=f contenteditable>x<img id=i2 width=20 height=20>y</div>
+<div id=h contenteditable>p<span id=ib style="display:inline-block;width:30px;height:15px;background:#ccc"></span>q</div>
+<div id=k contenteditable><img id=i3 width=20 height=20></div>
+<div id=m contenteditable>x<img id=i4 width=20 height=20></div>
+<div id=n contenteditable>a<b>b</b>c</div>
+<div id=o contenteditable><img id=i5 width=20 height=20><img id=i6 width=20 height=20></div>
+<div id=q contenteditable>x<b><img id=i7 width=20 height=20></b>y</div>
+</body></html>

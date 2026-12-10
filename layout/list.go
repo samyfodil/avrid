@@ -92,16 +92,28 @@ const (
 // Line counting the lines laid out from 1, whose box reaches from Top to
 // Bottom px below the word's box's top. A space is drawn as one, however
 // many bytes it collapses. The empty box of a <br> that ends a line holds
-// a Word too, with Break set and no bytes. Style is 0 for any other box.
+// a Word too, of kind WordBreak with no bytes, and the box of an atomic
+// inline one of kind WordAtom, one byte long, whose start is before it and
+// end after it. Style is 0 for any other box.
 type Word struct {
-	Off          int32
-	N            uint32
-	Style        pagemem.Ref
-	Line         uint32
-	Top, Bottom  float32
-	Ctx, Level   uint8
-	Space, Break bool
+	Off         int32
+	N           uint32
+	Style       pagemem.Ref
+	Line        uint32
+	Top, Bottom float32
+	Ctx, Level  uint8
+	Kind        WordKind
 }
+
+// WordKind is what a Word is of: text, a space, a <br> or an atomic inline.
+type WordKind uint8
+
+const (
+	WordText WordKind = iota
+	WordSpace
+	WordBreak
+	WordAtom
+)
 
 // Box is CmdBox record c's box, unsnapped: x, y, width and height, px.
 func (l *List) Box(c *Cmd) [4]float32 {

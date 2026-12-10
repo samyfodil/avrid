@@ -355,6 +355,21 @@ func TestEditBlocksChrome(t *testing.T) {
 	chromeCases(t, "testdata/blocks/blocks", nil, ContextOptions{}, "")
 }
 
+// TestImageCaretChrome moves the caret by characters, lines and their
+// ends, clicks and edits around images, alone on their lines and among
+// text, and checks the selection and content after each step against
+// Chrome's, but where imageCaretDiffers names a difference.
+func TestImageCaretChrome(t *testing.T) {
+	chromeCases(t, "testdata/imgcaret/imgcaret", imageCaretDiffers, ContextOptions{}, "")
+}
+
+// imageCaretDiffers are the cases avrid is known to differ from Chrome
+// in: Chrome takes the edge of an inline block for a step of its own and
+// stops in an empty one, as at a block's edge.
+var imageCaretDiffers = map[string]string{
+	"right over inline block": "inline block",
+}
+
 // TestFrameEditChrome edits the content of a frame with no src, in design
 // mode or in a host, and of the page in design mode, as each case of
 // testdata/frameedit/frameedit.json does, and compares the frame's

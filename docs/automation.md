@@ -200,15 +200,19 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   `deleteContentForward`. Text with line breaks makes a paragraph of each line, `input` firing
   for each line and each paragraph between.
 - Control+A selects all of the host. ArrowLeft and ArrowRight move the caret a character, over
-  a line's or a block's edge in one step. Home and End move it to the ends of the line layout
-  has it on, End at a wrap to the end of the line before it, past its spaces. ArrowUp and
-  ArrowDown move it to the line above or below, the nearest place to the x the first of them
-  started from, and past the first or last line to the host's start or end. With Shift they
+  an image or another atom, a line's or a block's edge in one step, to the place Chrome's
+  positions take: after an atom rather than at the start of the text after it, at the end of
+  the text before an inline element's rather than at its start. Home and End move it to the
+  ends of the line layout has it on, End at a wrap to the end of the line before it, past its
+  spaces. ArrowUp and ArrowDown move it to the line above or below, the nearest place to the x
+  the first of them started from, before an atom there, and past the first or last line to the
+  host's start or end. With Shift they
   extend the selection, whose start then moves on and end back past what does not show, as
   Chrome adjusts them. None of the keys that scroll the page scrolls it while a host has focus.
 - A press of the mouse puts the caret where layout has it, in any content, as Chrome does: in the
   text under the point, between the characters nearest it, or else on the line the point is on,
-  or the start of the line below it, or the end of the line above, and before or after a block
+  or the start of the line below it, or the end of the line above, before or after the atom
+  nearest the point as it is on the atom's left or right half, and before or after a block
   whose editability differs from what it is in. The caret goes at the end of the text before
   that place, if nothing shows between them, as Chrome's positions do; with Shift, the
   selection's focus goes there. `document.caretPositionFromPoint` and `caretRangeFromPoint`
@@ -222,7 +226,9 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   a space wide where the selection goes on past it to more that shows: a `<br>`, the space a line
   wraps at, or the end of a block. A collapsed selection in the focused host draws the caret,
   1 px wide, as high as its font, in `caret-color`, after the host's lines, centered on its place
-  but at the start of a line, and after the last word of a wrapped line when a move left it there.
+  but at the start of a line, and after the last word of a wrapped line when a move left it there;
+  beside an atom, as high as the line, at the atom's left edge before it and inside its right
+  edge after it.
 - `execCommand` does `insertText`, `delete`, `forwardDelete`, `insertParagraph`,
   `insertLineBreak` and `selectAll`, in the host the selection is in or in the focused text
   field, firing `input` but not `beforeinput`. `queryCommandSupported` and
@@ -328,9 +334,8 @@ Differences from Chrome:
 - Undoing a drop into a text field fires `beforeinput` at the field and puts its selection back.
   Chrome fires none, puts back the document's selection from before the drop and leaves the
   field's selection at its start.
-- Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
-  or an inline block, and the caret never lands next to one but for a mouse press beside a text
-  field.
+- The caret passes the edge of an inline block as it does an inline element's, where Chrome
+  takes it for a step of its own, as a block's, and stops in an empty one.
 - Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard
   are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
 - `insertHTML` drops white space between blocks and comments, which Chrome keeps, and differs
@@ -349,14 +354,15 @@ Differences from Chrome:
 - Chrome clips the glyphs at a fractional edge of a selection anti-aliased; avrid clips them at
   the highlight's whole pixels, so a glyph cut by the edge can differ in that column. The caret
   does not blink, the selection keeps its colors when the window loses focus, where Chrome greys
-  it, and no caret is drawn in a host with no text or `<br>`.
+  it, and no caret is drawn in a host with nothing in it.
 
 `TestEditChrome`, `TestEditSpacesChrome`, `TestEditPlainChrome` and `TestEditCommandsChrome` check
 the events, content, selection and focus after each step against Chrome 143 driven by
 Playwright 1.58, in process and in a child process. `TestCaretChrome` checks the client rects
 of ranges in text, `caretPositionFromPoint` and `caretRangeFromPoint` over a grid of points, and
-where clicks put the caret, and `TestEditLinesChrome` the selection after each move by lines, the
-same way. `TestSelectionPaintChrome` checks selections and carets pixel for pixel against Chrome's
+where clicks put the caret, `TestEditLinesChrome` the selection after each move by lines, and
+`TestImageCaretChrome` the moves, clicks and edits around images, the same way.
+`TestSelectionPaintChrome` checks selections and carets pixel for pixel against Chrome's
 screenshots with the caret shown, but for the columns of fractional edges.
 
 ## Init scripts

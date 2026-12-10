@@ -467,8 +467,9 @@ func (e *engine) caretBox(s *style.Style, exact float32) (top, h float32) {
 // [0, 1) of each <br> in it; Ends are the elements whose content's end it
 // has, so that their last line's end is selected. Caret is the text node
 // or <br> a caret is drawn in, before byte CaretAt, on the line before
-// a wrap there with Upstream, for a collapsed selection in focused
-// editable content, or 0.
+// a wrap there with Upstream, or the atomic inline it is drawn before, or
+// after if CaretAt is 1, for a collapsed selection in focused editable
+// content, or 0.
 type DocSelection struct {
 	Texts map[dom.Ref][2]int32
 	Ends  map[dom.Ref]bool
