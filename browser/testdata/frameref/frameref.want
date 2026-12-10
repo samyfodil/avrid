@@ -1,0 +1,21 @@
+Referer t.test/bogus http://t.test/top?q=2
+Referer t.test/child http://t.test/top?q=2
+Referer t.test/nr 
+Referer t.test/or http://t.test/
+Referer t.test/so http://t.test/top?q=2
+Referer t.test/uu http://t.test/top?q=2
+Referer u.test/child http://t.test/
+Referer u.test/so 
+Referer u.test/uu http://t.test/top?q=2
+srcdoc http://t.test/
+srcdoc nr 
+srcdoc uu http://t.test/top?q=2
+t.test/bogus http://t.test/top?q=2
+t.test/child http://t.test/top?q=2
+t.test/nr 
+t.test/or http://t.test/
+t.test/so http://t.test/top?q=2
+t.test/uu http://t.test/top?q=2
+u.test/child http://t.test/
+u.test/so 
+u.test/uu http://t.test/top?q=2

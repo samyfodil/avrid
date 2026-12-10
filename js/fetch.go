@@ -2,7 +2,9 @@ package js
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/samyfodil/avrid/page"
@@ -19,6 +21,9 @@ type Request struct {
 	// Document is set for a frame's document.
 	Document bool
 	Referrer string
+	// ReferrerPolicy is the referrer policy the Referer it carries is
+	// determined by, as Referrer has it: "" for the default.
+	ReferrerPolicy string
 	// Dest and Mode are the request's destination and mode, as the Fetch
 	// standard names them: "" and cors for a script's fetch, iframe and
 	// navigate for a Document.
@@ -37,6 +42,83 @@ type Request struct {
 	// names the modes: default if empty, no-store, reload, no-cache,
 	// force-cache or only-if-cached.
 	Cache string
+}
+
+// Referrer is the referrer a request to `to` from the page at from
+// carries, by referrer policy policy, as the Referrer Policy standard
+// determines it: the page's URL without its fragment and credentials, its
+// origin, or nothing; nothing from a page not on the web. The default
+// policy, for "" or one it does not know, is
+// strict-origin-when-cross-origin: the URL to the page's own origin, its
+// origin elsewhere, and nothing from https to a URL not secure.
+func Referrer(from string, to *url.URL, policy string) string {
+	if from == "" {
+		return ""
+	}
+	f, err := url.Parse(from)
+	if err != nil || f.Scheme != "http" && f.Scheme != "https" {
+		return ""
+	}
+	f.User, f.Fragment, f.RawFragment = nil, "", ""
+	full, origin := f.String(), f.Scheme+"://"+f.Host+"/"
+	if len(full) > 4096 {
+		full = origin
+	}
+	same := f.Scheme == to.Scheme && f.Host == to.Host
+	down := f.Scheme == "https" && !trustworthy(to)
+	switch strings.ToLower(policy) {
+	case "no-referrer":
+		return ""
+	case "origin":
+		return origin
+	case "unsafe-url":
+		return full
+	case "same-origin":
+		if same {
+			return full
+		}
+		return ""
+	case "origin-when-cross-origin":
+		if same {
+			return full
+		}
+		return origin
+	case "strict-origin":
+		if down {
+			return ""
+		}
+		return origin
+	case "no-referrer-when-downgrade":
+		if down {
+			return ""
+		}
+		return full
+	}
+	switch {
+	case down:
+		return ""
+	case same:
+		return full
+	}
+	return origin
+}
+
+// trustworthy reports whether URL u is potentially trustworthy, as the
+// Secure Contexts standard has it: over https or wss, about:blank or
+// about:srcdoc, a file, or on the local host.
+func trustworthy(u *url.URL) bool {
+	switch u.Scheme {
+	case "https", "wss", "file":
+		return true
+	case "about":
+		return u.Opaque == "blank" || u.Opaque == "srcdoc"
+	}
+	h := u.Hostname()
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Response answers a Request.

@@ -41,9 +41,12 @@ type Request struct {
 	// on a page while it had their transient activation.
 	User     bool
 	Referrer string
-	Header   http.Header
-	Method   string
-	Body     []byte
+	// ReferrerPolicy is the referrer policy the Referer it carries is
+	// determined by, "" for the default.
+	ReferrerPolicy string
+	Header         http.Header
+	Method         string
+	Body           []byte
 	// Credentials is the request's credentials mode, whether it sends and
 	// takes cookies: omit, same-origin or include; "" for its mode's,
 	// same-origin for cors and same-origin, else include.
@@ -310,7 +313,7 @@ func (n *network) request(f *flight, p *url.URL) (*http.Request, []string, error
 		h.Set("Origin", o)
 	}
 	secFetch(h, r, p, fetchSite(siteFrom(r), p))
-	if ref := referrer(r.Referrer, p); ref != "" {
+	if ref := js.Referrer(r.Referrer, p, r.ReferrerPolicy); ref != "" {
 		h.Set("Referer", ref)
 	}
 	h.Set("Accept-Encoding", acceptEncoding)
@@ -497,25 +500,6 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 	}
 	secFetch(h, r, req.URL, site)
 	return nil
-}
-
-// referrer is the Referer a request to `to` from the page at from
-// carries, by the default policy, strict-origin-when-cross-origin: the
-// page's URL to its own origin, its origin elsewhere, and nothing from
-// https to http or from a page not on the web.
-func referrer(from string, to *url.URL) string {
-	if from == "" {
-		return ""
-	}
-	f, err := url.Parse(from)
-	if err != nil || f.Scheme != "http" && f.Scheme != "https" || f.Scheme == "https" && to.Scheme != "https" {
-		return ""
-	}
-	if f.Scheme == to.Scheme && f.Host == to.Host {
-		f.User, f.Fragment, f.RawFragment = nil, "", ""
-		return f.String()
-	}
-	return f.Scheme + "://" + f.Host + "/"
 }
 
 // originOf is the origin of the page at from, which a request other than

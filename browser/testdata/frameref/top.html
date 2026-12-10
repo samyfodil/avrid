@@ -1,0 +1,13 @@
+<!doctype html><script>var log = []; addEventListener('message', e => log.push(e.data));</script>
+<iframe src="/child?a=1#h"></iframe>
+<iframe src="http://u.test/child"></iframe>
+<iframe src="/nr" referrerpolicy="no-referrer"></iframe>
+<iframe src="/uu" referrerpolicy="unsafe-url"></iframe>
+<iframe src="http://u.test/uu" referrerpolicy="unsafe-url"></iframe>
+<iframe src="/so" referrerpolicy="same-origin"></iframe>
+<iframe src="http://u.test/so" referrerpolicy="same-origin"></iframe>
+<iframe src="/or" referrerpolicy="ORIGIN"></iframe>
+<iframe src="/bogus" referrerpolicy="bogus"></iframe>
+<iframe srcdoc="<script>parent.postMessage('srcdoc ' + document.referrer, '*')</script>"></iframe>
+<iframe srcdoc="<script>parent.postMessage('srcdoc nr ' + document.referrer, '*')</script>" referrerpolicy="no-referrer"></iframe>
+<iframe srcdoc="<script>parent.postMessage('srcdoc uu ' + document.referrer, '*')</script>" referrerpolicy="unsafe-url"></iframe>

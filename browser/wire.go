@@ -176,12 +176,12 @@ func fromHeaders(hs []*browserv1.Header) http.Header {
 
 func toFetch(r *Request) *browserv1.FetchRequest {
 	return &browserv1.FetchRequest{Url: r.URL, Kind: int32(r.Kind), Dest: r.Dest, Mode: r.Mode, User: r.User,
-		Referrer: r.Referrer, Header: toHeaders(r.Header), Method: r.Method, Body: r.Body, Credentials: r.Credentials,
+		Referrer: r.Referrer, ReferrerPolicy: r.ReferrerPolicy, Header: toHeaders(r.Header), Method: r.Method, Body: r.Body, Credentials: r.Credentials,
 		WantsReply: r.Reply != nil}
 }
 
 func fromFetch(f *browserv1.FetchRequest) *Request {
-	r := &Request{URL: f.Url, Kind: page.Kind(f.Kind), Dest: f.Dest, Mode: f.Mode, User: f.User, Referrer: f.Referrer,
+	r := &Request{URL: f.Url, Kind: page.Kind(f.Kind), Dest: f.Dest, Mode: f.Mode, User: f.User, Referrer: f.Referrer, ReferrerPolicy: f.ReferrerPolicy,
 		Header: fromHeaders(f.Header), Method: f.Method, Body: f.Body, Credentials: f.Credentials}
 	if f.WantsReply {
 		r.Reply = &Reply{}

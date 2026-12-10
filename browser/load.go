@@ -386,7 +386,7 @@ func (b *Tab) start(to navigation, from string) {
 	}
 	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how}
 	if to, err := url.Parse(u); err == nil {
-		opt.Referrer = referrer(from, to)
+		opt.Referrer = js.Referrer(from, to, "")
 	}
 	panics.Go(func() {
 		var err error
@@ -608,7 +608,7 @@ func scriptRequest(req *js.Request, from string) *Request {
 	if req.Referrer != "" {
 		from = req.Referrer
 	}
-	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, Header: h, Method: req.Method, Body: req.Body,
+	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, ReferrerPolicy: req.ReferrerPolicy, Header: h, Method: req.Method, Body: req.Body,
 		Credentials: req.Credentials, Isolation: req.Isolation, Cache: req.Cache, script: true, initiator: req.Initiator}
 }
 

@@ -271,7 +271,8 @@ func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 	fetch := r.opt.Fetch
 	iso := r.isolation()
 	opaque := sandboxedFrame(fd.el, "allow-same-origin")
-	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), Dest: "iframe", Mode: "navigate",
+	pol, _ := fd.el.Attr("referrerpolicy")
+	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), ReferrerPolicy: pol, Dest: "iframe", Mode: "navigate",
 		Credentials: "include", Isolation: iso}
 	if post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
@@ -429,9 +430,8 @@ func (r *Runtime) arrivedFrames() {
 			}
 		}
 		opt := r.opt
-		if l.srcdoc {
-			opt.Referrer, _, _ = strings.Cut(r.page.URL(), "#")
-		} else {
+		opt.Referrer = frameReferrer(r.page.URL(), fd.el, l)
+		if !l.srcdoc {
 			r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
 		}
 		opt.Navigation, opt.Refresh = &l.timing, l.refresh
@@ -617,6 +617,26 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 }
 
 // srcdocOf is iframe el's srcdoc.
+// frameReferrer is the referrer of the document frame el shows from load
+// l, as the page at from fetched it by the frame's referrer policy: again
+// against where a redirect took it, from the referrer it had.
+func frameReferrer(from string, el page.Node, l frameLoad) string {
+	pol, _ := el.Attr("referrerpolicy")
+	asked := l.asked
+	if l.srcdoc {
+		asked = l.url
+	}
+	to, err := url.Parse(asked)
+	if err != nil {
+		return ""
+	}
+	ref := Referrer(from, to, pol)
+	if at, err := url.Parse(l.url); err == nil && !l.srcdoc && at.Scheme+"://"+at.Host != to.Scheme+"://"+to.Host {
+		ref = Referrer(ref, at, pol)
+	}
+	return ref
+}
+
 func srcdocOf(el page.Node) string {
 	s, _ := el.Attr("srcdoc")
 	return s

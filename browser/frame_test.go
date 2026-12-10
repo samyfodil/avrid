@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -258,6 +262,81 @@ func TestFrames(t *testing.T) {
 	if err := keyed.WaitForSelector(ctx, "#p2", Visible); err != nil {
 		t.Errorf("WaitForSelector in the frame: %v", err)
 	}
+}
+
+// TestFrameReferrerChrome loads frames from URLs of the page's origin
+// and another's, and from srcdoc, with and without referrer policies, and
+// checks the Referer each frame's request carries and each document's
+// referrer against Chrome 143's: the page's URL without its fragment or
+// its origin, by the frame's policy and where the frame goes.
+func TestFrameReferrerChrome(t *testing.T) {
+	top, err := os.ReadFile("testdata/frameref/top.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/frameref/frameref.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var mu sync.Mutex
+	var sent []string
+	var other string
+	serve := func(name string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			if r.URL.Path == "/top" {
+				w.Write(bytes.ReplaceAll(top, []byte("http://u.test"), []byte(other)))
+				return
+			}
+			mu.Lock()
+			sent = append(sent, "Referer "+name+r.URL.Path+" "+r.Referer())
+			mu.Unlock()
+			fmt.Fprintf(w, "<script>parent.postMessage('%s%s ' + document.referrer, '*')</script>", name, r.URL.Path)
+		}))
+	}
+	t1, u1 := serve("t.test"), serve("u.test")
+	defer t1.Close()
+	defer u1.Close()
+	other = u1.URL
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, t1.URL+"/top?q=2#frag", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(string(want), "\n"), "\n")
+	docs := 0
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "Referer ") {
+			docs++
+		}
+	}
+	var got []string
+	for range 100 {
+		if got = strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"); len(got) >= docs {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	got = append(got, sent...)
+	mu.Unlock()
+	for i, l := range got {
+		got[i] = strings.ReplaceAll(strings.ReplaceAll(l, t1.URL, "http://t.test"), u1.URL, "http://u.test")
+	}
+	slices.Sort(got)
+	compareSteps(t, lines, got)
 }
 
 // TestSrcdocChrome loads iframes' srcdoc as Chrome does: a document at

@@ -1829,6 +1829,7 @@ type FetchRequest struct {
 	// redirected_from is the id of the request this one is a redirect of,
 	// in a NetEvent.
 	RedirectedFrom uint64 `protobuf:"varint,13,opt,name=redirected_from,json=redirectedFrom,proto3" json:"redirected_from,omitempty"`
+	ReferrerPolicy string `protobuf:"bytes,14,opt,name=referrer_policy,json=referrerPolicy,proto3" json:"referrer_policy,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1952,6 +1953,13 @@ func (x *FetchRequest) GetRedirectedFrom() uint64 {
 		return x.RedirectedFrom
 	}
 	return 0
+}
+
+func (x *FetchRequest) GetReferrerPolicy() string {
+	if x != nil {
+		return x.ReferrerPolicy
+	}
+	return ""
 }
 
 type Reply struct {
@@ -6891,7 +6899,7 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\bredirect\x18\x03 \x01(\bR\bredirect\"4\n" +
 	"\x06Header\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06values\x18\x02 \x03(\tR\x06values\"\xf4\x02\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"\x9d\x03\n" +
 	"\fFetchRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\x05R\x04kind\x12\x12\n" +
@@ -6907,7 +6915,8 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\vwants_reply\x18\v \x01(\bR\n" +
 	"wantsReply\x12\x1c\n" +
 	"\tinitiator\x18\f \x01(\tR\tinitiator\x12'\n" +
-	"\x0fredirected_from\x18\r \x01(\x04R\x0eredirectedFrom\"c\n" +
+	"\x0fredirected_from\x18\r \x01(\x04R\x0eredirectedFrom\x12'\n" +
+	"\x0freferrer_policy\x18\x0e \x01(\tR\x0ereferrerPolicy\"c\n" +
 	"\x05Reply\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x120\n" +
 	"\x06header\x18\x02 \x03(\v2\x18.avrid.browser.v1.HeaderR\x06header\x12\x10\n" +

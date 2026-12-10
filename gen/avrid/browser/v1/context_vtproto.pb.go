@@ -1487,6 +1487,13 @@ func (m *FetchRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if len(m.ReferrerPolicy) > 0 {
+		i -= len(m.ReferrerPolicy)
+		copy(dAtA[i:], m.ReferrerPolicy)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ReferrerPolicy)))
+		i--
+		dAtA[i] = 0x72
+	}
 	if m.RedirectedFrom != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.RedirectedFrom))
 		i--
@@ -6681,6 +6688,10 @@ func (m *FetchRequest) SizeVT() (n int) {
 	}
 	if m.RedirectedFrom != 0 {
 		n += 1 + protohelpers.SizeOfVarint(uint64(m.RedirectedFrom))
+	}
+	l = len(m.ReferrerPolicy)
+	if l > 0 {
+		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
 	n += len(m.unknownFields)
 	return n
@@ -12112,6 +12123,38 @@ func (m *FetchRequest) UnmarshalVT(dAtA []byte) error {
 					break
 				}
 			}
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReferrerPolicy", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ReferrerPolicy = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])

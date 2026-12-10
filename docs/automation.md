@@ -620,7 +620,9 @@ What a frame is:
 
 - One shown from a URL has a document and a runtime of its own. A frame of another origin is not
   the page's scripts' to reach, but it is a program's to automate, as in Playwright. A frame's
-  window is there as soon as a script asks for it, as in Chrome, its document on its way.
+  window is there as soon as a script asks for it, as in Chrome, its document on its way. Its
+  request carries, and its document has as its referrer, the page's URL or origin by the frame's
+  `referrerpolicy`, strict-origin-when-cross-origin if it has none (`TestFrameReferrerChrome`).
 - One that shows `about:blank`, as an iframe without a `src` does, has a window in the page's
   runtime, made when a script or a call first reaches it. What scripts write or build in its
   document is laid out and painted as Chrome paints it, in its mode, with its style sheets, at
@@ -634,7 +636,8 @@ What a frame is:
   (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). It does not scroll yet, what
   the CSSOM made of its sheets is not shown, and a `<base>` of its own is not followed.
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
-  its page's origin, base URL and cookies and the page's URL as its referrer; one sandboxed
+  its page's origin, base URL and cookies, and the page's origin as its referrer, or by the
+  frame's `referrerpolicy` its URL or none, as in Chrome; one sandboxed
   without `allow-same-origin` has an opaque origin. Its scripts run, its load event comes before
   the page's, after what it posted before the task its own load event fired in, and a new
   `srcdoc` loads it again, as in Chrome. As with a frame shown from a URL of the page's origin,

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -570,26 +569,6 @@ fetch('/f', {headers: {'Sec-Fetch-Mode': 'x', 'User-Agent': 'x', 'X-Two': 'b'}})
 			if h.Get(k) != v {
 				t.Errorf("%s: %s %q, want %q", path, k, h.Get(k), v)
 			}
-		}
-	}
-}
-
-func TestReferrer(t *testing.T) {
-	for _, c := range []struct{ from, to, want string }{
-		{"https://a.test/p?q#f", "https://a.test/x", "https://a.test/p?q"},
-		{"https://u:p@a.test/p", "https://a.test/x", "https://a.test/p"},
-		{"https://a.test/p?q", "https://b.test/x", "https://a.test/"},
-		{"https://a.test/p", "http://a.test/x", ""},
-		{"http://a.test/p", "https://b.test/x", "http://a.test/"},
-		{"file:///tmp/a.html", "https://b.test/x", ""},
-		{"", "https://b.test/x", ""},
-	} {
-		to, err := url.Parse(c.to)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := referrer(c.from, to); got != c.want {
-			t.Errorf("referrer(%q, %q) = %q, want %q", c.from, c.to, got, c.want)
 		}
 	}
 }

@@ -256,6 +256,7 @@ message FetchRequest {
   // redirected_from is the id of the request this one is a redirect of,
   // in a NetEvent.
   uint64 redirected_from = 13;
+  string referrer_policy = 14;
 }
 
 message Reply {
