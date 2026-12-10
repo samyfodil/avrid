@@ -62,6 +62,14 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 			clear(pix)
 			return
 		}
+		// One of the page's origin drawn in its layer is painted over the
+		// page, as the page's own content is.
+		if fb != nil && sameOrigin(fp.ctx.origin, []byte(c.URL())) {
+			ctx := frameCtx{depth: fp.ctx.depth + 1, urls: fp.ctx.urls, origin: []byte(c.URL()), same: true, base: fb, w: w, h: h, x: x, y: y, lcd: lcd}
+			if c.paintOver(img, pix, &ctx) {
+				return
+			}
+		}
 		paintLive(c, img, pix)
 		return
 	}
@@ -87,7 +95,7 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 	opt := *fp.opt
 	opt.Width, opt.Height = int(img.W), int(img.H)
 	opt.MinHeight, opt.MaxHeight = int(img.H), int(img.H)
-	opt.BaseURL, opt.Charset = string(base), ""
+	opt.BaseURL, opt.DocumentURL, opt.Charset = string(base), "", ""
 	opt.frame = &ctx
 	p, err := Load(src, opt)
 	if err != nil {

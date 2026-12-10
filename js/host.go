@@ -131,7 +131,7 @@ func (r *Runtime) host() wjs.Value {
 		return array(val(w), val(ht)), nil
 	})
 	set("url", func(wjs.FunctionCall) (wjs.Value, error) {
-		if u := p.URL(); u != "" {
+		if u := p.DocumentURL(); u != "" {
 			return val(u), nil
 		}
 		return val("about:blank"), nil

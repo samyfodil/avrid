@@ -1,9 +1,12 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image/png"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -254,5 +257,110 @@ func TestFrames(t *testing.T) {
 	}
 	if err := keyed.WaitForSelector(ctx, "#p2", Visible); err != nil {
 		t.Errorf("WaitForSelector in the frame: %v", err)
+	}
+}
+
+// TestSrcdocChrome loads iframes' srcdoc as Chrome does: a document at
+// about:srcdoc, of its parent's origin and base URL, whose scripts run
+// and whose load events and messages come in Chrome's order, again when
+// the srcdoc changes; and a program finds, clicks and measures what is
+// in it, as Playwright 1.58 does in Chrome 143 (zz_loc/srcdoc).
+func TestSrcdocChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/srcdoc/srcdoc.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/srcdoc/srcdoc.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	btn := p.FrameLocator("#c").Locator("#b")
+	if err := btn.Click(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := btn.TextContent(ctx); err != nil || got != "clicked true" {
+		t.Errorf("clicked: %q %v", got, err)
+	}
+	if box, ok, err := btn.BoundingBox(ctx); err != nil || !ok || box.X != 8 || box.Y != 128 || box.Height != 21 {
+		t.Errorf("box: %+v %v %v", box, ok, err)
+	}
+	if u, err := p.Frame(FrameOptions{Name: "c"}).URL(ctx); err != nil || u != "about:srcdoc" {
+		t.Errorf("frame URL: %q %v", u, err)
+	}
+	got := evalString(t, p, "() => run()", nil)
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(got, "\n"))
+}
+
+// TestSrcdocPaintChrome screenshots srcdoc frames, a transparent one over
+// the page's background and an opaque one, against Chrome 143's: the
+// transparent one's text is LCD antialiased over the page as Chrome
+// paints a frame of the page's origin in the page's layer.
+func TestSrcdocPaintChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/srcdoc/paint.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/srcdoc/paint.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 400, Height: 260})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.Route(ctx, Glob("http://t.test/**"), func(r *Route) {
+		r.Fulfill(FulfillOptions{ContentType: "text/html", Body: html})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, "http://t.test/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Screenshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := png.Decode(bytes.NewReader(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := png.Decode(bytes.NewReader(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := differ(rgba(g), rgba(w)); d != "" {
+		t.Error(d)
 	}
 }

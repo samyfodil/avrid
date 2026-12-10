@@ -266,7 +266,10 @@ Each test:
   (`srcdoc`, or the same scheme, host and port) is painted in the page's
   layer, its text LCD antialiased where the page's is. A frame of another
   origin (including every `file:` and `data:` URL) is composited apart,
-  its text LCD antialiased only over an opaque canvas. Frames nest eight
+  its text LCD antialiased only over an opaque canvas. A frame whose
+  document is live, its scripts running, is painted so too, but one
+  scrolled or with layers of its own is drawn as painted apart, over
+  nothing. Frames nest eight
   deep, and a frame of a document above its own is not loaded. A
   same-origin frame's paths are cut at its own 256px raster tiles, not
   the page's, so their antialiasing can differ where they cross one.

@@ -18,12 +18,11 @@ import (
 // Locator.ContentFrame make one; what a Frame's locators find, and what
 // its calls read and act on, is inside its document.
 //
-// A frame shown from a URL has a document and scripts of its own, as a
-// frame of another origin is not the page's to script but is a program's
-// to automate. One that shows about:blank, as an iframe without a src
-// does, has a window of the page's; its document is not laid out, so
-// actions that need an element visible wait in it. One that shows its
-// srcdoc is drawn without a document to find anything in.
+// A frame shown from a URL or from its iframe's srcdoc has a document and
+// scripts of its own, as a frame of another origin is not the page's to
+// script but is a program's to automate. One that shows about:blank, as
+// an iframe without a src does, has a window of the page's; its document
+// is not laid out, so actions that need an element visible wait in it.
 type Frame struct {
 	p *Page
 	// steps find the frame's document: none for the page's own.

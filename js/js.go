@@ -401,9 +401,10 @@ type Runtime struct {
 	// failed is what failed the runtime, if anything did.
 	failed error
 	// fired is set once the load event has fired at the window, and
-	// onLoaded is called then.
-	fired    bool
-	onLoaded func()
+	// onLoaded is called then; onLoad is called as it is about to in a
+	// task after the one that parsed the document.
+	fired            bool
+	onLoad, onLoaded func()
 	// loadPolled is set while loadWhenReady waits to look again, and
 	// loadDue once an image or style sheet that delayed the load event is
 	// done, for it to look again as the task ends.
@@ -1079,7 +1080,7 @@ func (r *Runtime) Load() error {
 	})
 	r.call(r.indicate)
 	r.syncFrames()
-	r.loadWhenReady()
+	r.loadWhenReady(false)
 	return nil
 }
 
@@ -1088,8 +1089,9 @@ func (r *Runtime) Load() error {
 // and frames, as the HTML standard has them delay it, and the web fonts it
 // uses, as in Chrome. What scripts fetch does not. It looks again every
 // loadPoll, and as each image or style sheet is done, firing it in the
-// task in which the last of them is done, as Chrome does.
-func (r *Runtime) loadWhenReady() {
+// task in which the last of them is done, as Chrome does. later is set
+// in a task after the one that parsed the document.
+func (r *Runtime) loadWhenReady(later bool) {
 	if r.fired {
 		return
 	}
@@ -1098,12 +1100,15 @@ func (r *Runtime) loadWhenReady() {
 			r.loadPolled = true
 			r.queueTaskIn(loadPoll, func() {
 				r.loadPolled = false
-				r.loadWhenReady()
+				r.loadWhenReady(true)
 			})
 		}
 		return
 	}
 	doc := r.page.Document()
+	if later && r.onLoad != nil {
+		r.onLoad()
+	}
 	r.task(func() {
 		r.readiness(r.setReady, doc, "complete")
 		r.call(r.timing, r.val("domComplete"))
@@ -1128,7 +1133,7 @@ func (r *Runtime) loadWhenReady() {
 func (r *Runtime) loadIfDue() {
 	if r.loadDue {
 		r.loadDue = false
-		r.loadWhenReady()
+		r.loadWhenReady(true)
 	}
 }
 

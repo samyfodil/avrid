@@ -367,7 +367,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.opfsHost(set)
 	p := r.page
 	set("url", func(wjs.FunctionCall) (wjs.Value, error) {
-		if u := p.URL(); u != "" {
+		if u := p.DocumentURL(); u != "" {
 			return r.val(u), nil
 		}
 		return r.val("about:blank"), nil
@@ -466,6 +466,9 @@ func (r *Runtime) webHost() wjs.Value {
 	set("origin", func(wjs.FunctionCall) (wjs.Value, error) {
 		if r.sandboxed("allow-same-origin") {
 			return r.val("null"), nil
+		}
+		if p.DocumentURL() != p.URL() {
+			return r.val(r.origin()), nil
 		}
 		return r.val(""), nil
 	})

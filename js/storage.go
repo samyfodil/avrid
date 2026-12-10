@@ -246,7 +246,7 @@ func (r *Runtime) docURLOf(win int) string {
 	if b := r.grp.blanks[win]; b != nil {
 		return b.docURL()
 	}
-	if u := r.page.URL(); u != "" {
+	if u := r.page.DocumentURL(); u != "" {
 		return u
 	}
 	return "about:blank"

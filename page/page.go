@@ -61,6 +61,10 @@ type Options struct {
 	// scripts (TakeTimed).
 	Timing  func(url string) (Timing, bool)
 	BaseURL string
+	// DocumentURL is the document's URL when BaseURL is not it, as
+	// about:srcdoc is not the URL a srcdoc document's relative URLs
+	// resolve against or its origin comes from.
+	DocumentURL string
 	// Charset is the encoding label the document came with, as an HTTP
 	// Content-Type charset, if any. It overrides a <meta charset>.
 	Charset string

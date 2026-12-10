@@ -39,6 +39,8 @@ type frameDoc struct {
 	// loaded is set once the element's load event has fired for the
 	// document it shows.
 	loaded bool
+	// srcdoc is the srcdoc the element's document was last loaded from.
+	srcdoc string
 }
 
 // frameLoad is a frame's document src, from url after redirects, or why
@@ -55,6 +57,8 @@ type frameLoad struct {
 	timing page.Timing
 	// refresh is the response's Refresh header.
 	refresh string
+	// srcdoc is set for an iframe's srcdoc, shown at about:srcdoc.
+	srcdoc bool
 }
 
 // prefetched is a resource a frame's document was prefetched with, and
@@ -64,12 +68,18 @@ type prefetched struct {
 	t page.Timing
 }
 
+// srcdocURL is the URL of the document of an iframe's srcdoc.
+const srcdocURL = "about:srcdoc"
+
 // frameURL is the URL frame element n shows a document of its own from,
-// or "" for none: an iframe's src, not when it has a srcdoc, which is
-// drawn as it is, nor an about: or javascript: URL.
+// or "" for none: an iframe's srcdoc, at srcdocURL, or its src, not an
+// about: or javascript: URL.
 func (r *Runtime) frameURL(n page.Node) string {
-	if n.LocalName() != "iframe" || n.HasAttr("srcdoc") {
+	if n.LocalName() != "iframe" {
 		return ""
+	}
+	if n.HasAttr("srcdoc") {
+		return srcdocURL
 	}
 	src, ok := n.Attr("src")
 	src = strings.TrimSpace(src)
@@ -111,18 +121,19 @@ func (r *Runtime) syncFrames() {
 		switch {
 		case u == "" && fd == nil:
 		case fd == nil:
-			fd = &frameDoc{el: n, win: r.grp.id(), src: u}
-			r.grp.parents[fd.win] = r.win
-			r.frames = append(r.frames, fd)
-			r.loadFrame(fd, u, nil)
-		case u != fd.src && u != "":
+			r.openFrame(n, u)
+		case u == "" && fd.src == srcdocURL:
+			// An iframe whose srcdoc went shows about:blank, a window of
+			// the page's.
+			fd.src = ""
+		case u != fd.src && u != "", u == srcdocURL && srcdocOf(n) != fd.srcdoc:
 			fd.src = u
 			r.loadFrame(fd, u, nil)
 		}
 	}
 	keep := r.frames[:0]
 	for _, fd := range r.frames {
-		if fd.el.IsConnected() {
+		if fd.el.IsConnected() && fd.src != "" {
 			keep = append(keep, fd)
 			continue
 		}
@@ -131,6 +142,16 @@ func (r *Runtime) syncFrames() {
 	clear(r.frames[len(keep):])
 	r.frames = keep
 	r.renameFrames()
+}
+
+// openFrame starts loading the document at u, which frame element el
+// shows, in a window of its own.
+func (r *Runtime) openFrame(el page.Node, u string) *frameDoc {
+	fd := &frameDoc{el: el, win: r.grp.id(), src: u}
+	r.grp.parents[fd.win] = r.win
+	r.frames = append(r.frames, fd)
+	r.loadFrame(fd, u, nil)
+	return fd
 }
 
 // renameFrames gives the window the properties of its frames, by number
@@ -161,10 +182,9 @@ type Window struct {
 
 // FrameWindow is the window of iframe el of a document r scripts, made
 // now, with make, if el shows about:blank and no script has reached it
-// yet; false while its document is on its way, and for an iframe that
-// shows its srcdoc, which is drawn without a window.
+// yet; false while its document is on its way.
 func (r *Runtime) FrameWindow(el page.Node, make bool) (Window, bool) {
-	if el.LocalName() != "iframe" || !el.IsConnected() || el.HasAttr("srcdoc") {
+	if el.LocalName() != "iframe" || !el.IsConnected() {
 		return Window{}, false
 	}
 	if fd := r.frameOf(el); fd != nil {
@@ -243,6 +263,11 @@ func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 	r.page.FrameLoading(fd.el)
 	ch := make(chan frameLoad, 1)
 	fd.ready, fd.loaded = ch, false
+	if u == srcdocURL {
+		fd.srcdoc = srcdocOf(fd.el)
+		ch <- frameLoad{src: []byte(fd.srcdoc), url: u, srcdoc: true}
+		return
+	}
 	fetch := r.opt.Fetch
 	iso := r.isolation()
 	opaque := sandboxedFrame(fd.el, "allow-same-origin")
@@ -365,12 +390,20 @@ func (r *Runtime) arrivedFrames() {
 		if l.url != "" {
 			fd.url = l.url
 		}
-		popt := r.page.FrameOptions(fd.el, fd.url)
+		// A srcdoc document has its parent's base URL and origin.
+		at := fd.url
+		if l.srcdoc {
+			at = r.page.BaseURL()
+		}
+		popt := r.page.FrameOptions(fd.el, at)
+		if l.srcdoc {
+			popt.DocumentURL = srcdocURL
+		}
 		if r.opt.FrameResources != nil {
-			popt.Resources = r.opt.FrameResources(fd.url, r.isolation().frame(fd.url, sandboxedFrame(fd.el, "allow-same-origin")))
+			popt.Resources = r.opt.FrameResources(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
 		}
 		if r.opt.FrameTiming != nil {
-			popt.Timing = r.opt.FrameTiming(fd.url, r.isolation().frame(fd.url, sandboxedFrame(fd.el, "allow-same-origin")))
+			popt.Timing = r.opt.FrameTiming(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
 		}
 		if res := popt.Resources; res != nil {
 			pre := l.pre
@@ -395,8 +428,12 @@ func (r *Runtime) arrivedFrames() {
 				return timing(u)
 			}
 		}
-		r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
 		opt := r.opt
+		if l.srcdoc {
+			opt.Referrer, _, _ = strings.Cut(r.page.URL(), "#")
+		} else {
+			r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
+		}
 		opt.Navigation, opt.Refresh = &l.timing, l.refresh
 		opt.Navigate = func(to string, how Handling) {
 			if fd.rt != nil {
@@ -418,10 +455,20 @@ func (r *Runtime) arrivedFrames() {
 		r.page.SetFrame(fd.el, child.page)
 		// The element's load event follows its document's, before the
 		// page's next task, as in Chrome.
+		// What the document posted before the task its load event fires in
+		// comes before the element's load event.
+		child.onLoad = func() {
+			if fd.rt == child {
+				r.receive()
+			}
+		}
 		child.onLoaded = func() {
 			if fd.rt == child {
 				fd.loaded = true
 				fd.el.Dispatch(&page.Event{Type: "load", Trusted: true})
+				if r.loaded {
+					r.loadWhenReady(true)
+				}
 			}
 		}
 		if err := child.Load(); err != nil {
@@ -567,4 +614,10 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	set("postWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return undef, r.post(r.grp.wins[num(c, 0)], toGlobal, r.win, c.Argument(1), c.Argument(2).String(), c.Argument(3), c.Argument(4))
 	})
+}
+
+// srcdocOf is iframe el's srcdoc.
+func srcdocOf(el page.Node) string {
+	s, _ := el.Attr("srcdoc")
+	return s
 }

@@ -1,0 +1,9 @@
+cw true frames 3
+msg a http://t.test {"url":"about:srcdoc","href":"about:srcdoc","lorigin":"null","origin":"http://t.test","base":"http://t.test/sub/","ref":"http://t.test/","img":"http://t.test/sub/img.png","cookie":"c=1","title":"","ready":"loading"}
+iframe load
+parent load
+msg a http://t.test child load
+ls from srcdoc
+iframe load
+msg a http://t.test second about:srcdoc
+msg s null {"sorigin":"null","shref":"about:srcdoc"}

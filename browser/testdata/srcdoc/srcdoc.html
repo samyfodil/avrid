@@ -1,0 +1,28 @@
+<!doctype html><base href="http://t.test/sub/"><style>body { margin: 0 } iframe { display: block; border: 0; width: 200px; height: 60px }</style>
+<iframe id=a srcdoc="<!doctype html><style>body{margin:0;background:#cfc}</style><p id=p>static</p><script>
+document.getElementById('p').textContent = 'scripted';
+const i = new Image(); i.src = 'img.png';
+localStorage.setItem('k', 'from srcdoc');
+parent.postMessage(JSON.stringify({url: document.URL, href: location.href, lorigin: location.origin, origin: self.origin, base: document.baseURI, ref: document.referrer, img: i.src, cookie: document.cookie, title: document.title, ready: document.readyState}), '*');
+addEventListener('load', () => parent.postMessage('child load', '*'));
+</script>"></iframe>
+<iframe id=s sandbox="allow-scripts" srcdoc="<script>parent.postMessage(JSON.stringify({sorigin: self.origin, shref: location.href}), '*')</script>"></iframe>
+<iframe id=c srcdoc="<button id=b onclick=&quot;this.textContent = 'clicked ' + event.isTrusted&quot;>go</button>"></iframe>
+<title>parent title</title>
+<script>
+document.cookie = 'c=1';
+window.log = [];
+const a = document.getElementById('a');
+log.push('cw ' + (a.contentWindow !== null) + ' frames ' + frames.length);
+a.addEventListener('load', () => log.push('iframe load'));
+window.slog = [];
+addEventListener('message', e => (e.source === document.getElementById('s').contentWindow ? slog : log).push('msg ' + (e.source === a.contentWindow ? 'a' : e.source === document.getElementById('s').contentWindow ? 's' : '?') + ' ' + e.origin + ' ' + e.data));
+addEventListener('load', () => log.push('parent load'));
+function run() {
+  return new Promise(res => setTimeout(() => {
+    log.push('ls ' + localStorage.getItem('k'));
+    a.srcdoc = '<script>parent.postMessage(\'second \' + document.URL, \'*\')<\/script>';
+    setTimeout(() => res(log.concat(slog).join('\n')), 300);
+  }, 300));
+}
+</script>

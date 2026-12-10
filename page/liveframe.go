@@ -3,6 +3,7 @@ package page
 import (
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/layout"
+	"github.com/samyfodil/avrid/paint"
 	"github.com/samyfodil/avrid/style"
 )
 
@@ -88,7 +89,7 @@ func (p *Page) FrameOptions(n Node, url string) Options {
 		w, h = 300, 150
 	}
 	o.Width, o.Height, o.MinHeight, o.MaxHeight = w, h, h, 0
-	o.BaseURL, o.Charset, o.Script, o.frame, o.cache = url, "", nil, nil, nil
+	o.BaseURL, o.DocumentURL, o.Charset, o.Script, o.frame, o.cache = url, "", "", nil, nil, nil
 	sc, _ := n.Attr("scrolling")
 	o.Scrolled = !equalFoldStr(sc, "no")
 	o.Frame = layout.FrameLight
@@ -119,6 +120,39 @@ func paintLive(child *Page, img *layout.Image, pix []byte) {
 		copy(pix[y*(rb+4):][:n], ci.Pix[cy*ci.Stride:][:n])
 		clear(pix[y*(rb+4)+n:][:rb-n])
 	}
+}
+
+// paintOver paints p, the page of a frame of its page's origin, into img,
+// the image of the frame, over the page under it as ctx has it, as a
+// frame loaded for a paint is. It does not for a page scrolled or with
+// layers of its own, reporting whether it did.
+func (p *Page) paintOver(img *layout.Image, pix []byte, ctx *frameCtx) bool {
+	w, h := int(img.W), int(img.H)
+	p.SetViewport(w, h)
+	if p.Render() != nil {
+		return false
+	}
+	sx, sy := p.ScrollPosition()
+	list := p.list
+	if sx != 0 || sy != 0 || list == nil || list.Planes.Len()+list.FixedLayers.Len() > 0 || list.Composited.Len() > 0 {
+		return false
+	}
+	scratch := &p.scratch
+	fb := p.mem.Slice(scratch.AllocUninit(uint32(4*w*h), 64), uint32(4*w*h))
+	frameCanvas(ctx, list, fb, w, h)
+	popt := paint.Options{Workers: p.opt.Workers, Tile: list.Tile, Over: true, LCD: ctx.lcd && !list.GrayText && !p.opt.GrayText, Shift: [2]int{int(ctx.x), int(ctx.y)}}
+	if list.Frames.Len() > 0 {
+		fp := &framePainter{doc: p.doc, list: list, mem: p.mem, opt: &p.opt, live: p.liveFrames, ctx: *ctx}
+		fp.tmp.Init(p.mem)
+		popt.Frame = fp.paint
+	}
+	paint.Paint(list, p.fc, p.mem, fb, w, h, scratch, popt)
+	rb := 4 * w
+	for y := range h {
+		copy(pix[y*(rb+4):][:rb], fb[y*rb:][:rb])
+	}
+	scratch.Reset()
+	return true
 }
 
 // frameAt is the live frame whose content box holds page point (x, y),

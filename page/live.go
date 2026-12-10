@@ -295,9 +295,18 @@ func (p *Page) Quirks() bool { return p.doc.Mode == dom.Quirks }
 // URL is the document's URL, Options.BaseURL.
 func (p *Page) URL() string { return p.opt.BaseURL }
 
+// DocumentURL is the document's URL as its scripts see it: URL, but for
+// a document whose Options.DocumentURL sets another.
+func (p *Page) DocumentURL() string {
+	if p.opt.DocumentURL != "" {
+		return p.opt.DocumentURL
+	}
+	return p.opt.BaseURL
+}
+
 // SetURL sets the document's URL, as history.pushState does: relative
 // references resolve against it from then on.
-func (p *Page) SetURL(u string) { p.opt.BaseURL = u }
+func (p *Page) SetURL(u string) { p.opt.BaseURL, p.opt.DocumentURL = u, "" }
 
 // MatchMedia reports whether media query list q matches the page, as
 // window.matchMedia answers: in its viewport, with a fine pointer that

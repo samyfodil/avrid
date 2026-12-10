@@ -619,12 +619,18 @@ into view, act at the point in the page's viewport, and give the keys to the fra
 What a frame is:
 
 - One shown from a URL has a document and a runtime of its own. A frame of another origin is not
-  the page's scripts' to reach, but it is a program's to automate, as in Playwright.
+  the page's scripts' to reach, but it is a program's to automate, as in Playwright. A frame's
+  window is there as soon as a script asks for it, as in Chrome, its document on its way.
 - One that shows `about:blank`, as an iframe without a `src` does, has a window in the page's
   runtime, made when a script or a call first reaches it. Its document is not laid out yet, so
   actions that need an element visible wait in it, and the snapshot leaves it out.
-- One that shows its `srcdoc` is drawn without a document: a locator finds nothing in it, and it
-  runs no scripts, which Chrome's does. That is a gap for later.
+- One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
+  its page's origin, base URL and cookies and the page's URL as its referrer; one sandboxed
+  without `allow-same-origin` has an opaque origin. Its scripts run, its load event comes before
+  the page's, after what it posted before the task its own load event fired in, and a new
+  `srcdoc` loads it again, as in Chrome. As with a frame shown from a URL of the page's origin,
+  the page's scripts and its own reach each other only with `postMessage`, where Chrome lets
+  them reach into each other's documents. `TestSrcdocChrome` checks this against Chrome 143.
 
 `Frame.Goto` is not there yet. `TestFrames` checks all of this against Playwright 1.58 in
 Chrome 143.

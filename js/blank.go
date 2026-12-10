@@ -302,6 +302,11 @@ func (r *Runtime) frameWindowOf(el page.Node) int {
 	if b := r.blankFor(el, true); b != nil {
 		return b.win
 	}
+	// A frame's window is there once its element is in the document, as
+	// in Chrome, before layout would start loading its document.
+	if u := r.frameURL(el); u != "" && r.opt.Fetch != nil && el.IsConnected() {
+		return r.openFrame(el, u).win
+	}
 	return 0
 }
 
