@@ -8629,7 +8629,23 @@ function insertHTML(host, html) {
 	if (!collapsed()) deleteSelected(host);
 	const t = document.createElement('template');
 	t.innerHTML = html;
-	insertFragment(host, t.content);
+	const f = t.content, z = f.lastChild;
+	if (z?.nodeType === 3 && !z.data.trim() && isBlock(z.previousSibling) && failsAtEnd(host, f)) return false;
+	insertFragment(host, f);
+	return true;
+}
+
+// failsAtEnd puts what fragment f holds after the line in host the caret
+// ends, as it is, reporting whether it did: Chrome's insertion of markup
+// that ends in white space after a block fails at the end of a line,
+// after it has put its blocks there, the caret where it was.
+function failsAtEnd(host, f) {
+	const [n, o] = caret(), b = blockOf(n, host), line = lineOf(n, o, b);
+	const le = line.last ? [b, indexOf(line.last) + 1] : [n, o];
+	if (showsBetween(n, o, ...le)) return false;
+	cleanFragment(f);
+	if (b !== host) b.after(f);
+	else insertAt(f, ...le);
 	return true;
 }
 
@@ -8672,7 +8688,8 @@ function cleanFragment(f) {
 			const next = c.nextSibling;
 			if (c.nodeType === 3 && ws.test(c.data) && (blocks || n.nodeType === 1)) {
 				const p = c.previousSibling;
-				if (!p || isBlock(p) || !next || isBlock(next)) c.remove();
+				// Chrome keeps it between the blocks of what goes in.
+				if (!p || !next || n !== f && (isBlock(p) || isBlock(next))) c.remove();
 			}
 			c = next;
 		}
@@ -8921,12 +8938,26 @@ function insertFragment(host, f, endBreak = false) {
 		} else if (ll.chain.length || split) {
 			const dest = split ? nextBlock && lineDown(nextBlock, false)?.first : ref;
 			const t = takeLine(ll, c);
-			if (t.at && inline(t.prev) && inline(t.next)) insertAt(document.createElement('br'), ...endOf(t.prev));
+			let prev = t.prev;
+			// White space kept between blocks that leaves two lines one goes,
+			// as Chrome has a line break there.
+			if (t.at && prev?.nodeType === 3 && !prev.data.trim() && inline(prev.previousSibling) && inline(t.next)) {
+				const p = prev.previousSibling;
+				prev.remove();
+				prev = p;
+			}
+			if (t.at && inline(prev) && inline(t.next)) insertAt(document.createElement('br'), ...endOf(prev));
 			if (dest?.isConnected) dest.before(...t.nodes);
 			else if (nextBlock?.isConnected) firstBlock(nextBlock).prepend(...t.nodes);
 			else c.append(...t.nodes);
-			const z = t.nodes.at(-1);
+			let z = t.nodes.at(-1);
 			endAfter(z);
+			// White space kept between blocks joins the line that lands after it.
+			const pw = t.nodes[0].previousSibling;
+			if (pw?.nodeType === 3 && !pw.data.trim()) {
+				const j = join(pw, t.nodes[0]);
+				if (t.nodes.length === 1) z = j;
+			}
 			if (t.nodes.length === 1) join(z, z.nextSibling);
 		}
 	}
@@ -10047,10 +10078,12 @@ function hostCommand(host, c, typ, value, fire) {
 		if (!unformat(host, 'removeFormat')) return false;
 		fire('formatRemove', null);
 		return true;
-	case 'inserthtml':
-		insertHTML(host, value);
+	case 'inserthtml': {
+		// Chrome fires input for its insertion that fails all the same.
+		const ok = insertHTML(host, value);
 		fire('', null);
-		return true;
+		return ok;
+	}
 	case 'insertimage': {
 		const img = document.createElement('img');
 		if (value) img.setAttribute('src', value);

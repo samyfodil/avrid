@@ -11,17 +11,6 @@ import (
 // insertDiffers are the cases of testdata/paste/insert.json whose
 // result differs from Chrome's, by why.
 var insertDiffers = map[string]string{
-	// Chrome keeps line breaks between blocks as text, and fails some.
-	`"<div>X</div>\n<div>Y</div>\n" @ "abc" t0:0`:                        "white space",
-	`"<div>X</div>\n<div>Y</div>\n" @ "abc" t0:3`:                        "white space",
-	`"<div>X</div>\n<div>Y</div>\n" @ "<div>abc</div>" t0:1`:             "white space",
-	`"<div>X</div>\n<div>Y</div>\n" @ "<div>abc</div>" t0:3`:             "white space",
-	`"<div>X</div>\n<div>Y</div>\n" @ "<div>abc</div>" t0:0`:             "white space",
-	`"<div>X</div>\n<div>Y</div>\n" @ "ab<div>cd</div>" t1:2`:            "white space",
-	`"<div>X</div>\n<div>Y</div>\n" @ "<div>ab</div><div>cd</div>" t1:0`: "white space",
-	`"\n<p>X</p>\n" @ "abc" t0:3`:                                        "white space",
-	`"\n<p>X</p>\n" @ "<div>abc</div>" t0:3`:                             "white space",
-	`"\n<p>X</p>\n" @ "ab<div>cd</div>" t1:2`:                            "white space",
 	// Chrome keeps comments, in places of their own.
 	`"<!--c-->X" @ "abc" t0:0`:                        "comment",
 	`"<!--c-->X" @ "abc" t0:1`:                        "comment",

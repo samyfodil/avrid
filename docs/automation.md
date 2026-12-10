@@ -346,8 +346,8 @@ Differences from Chrome:
   takes it for a step of its own, as a block's, and stops in an empty one.
 - Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard
   are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
-- `insertHTML` drops white space between blocks and comments, which Chrome keeps, and differs
-  from Chrome with empty blocks and around a line break in a styled element.
+- `insertHTML` drops comments, which Chrome keeps in places of their own, and differs from
+  Chrome with empty blocks and around a line break in a styled element.
 - Plain text pasted where white space is `nowrap` keeps `white-space` whole in the style
   attributes it gets, where Chrome writes `white-space-collapse`; lines of it pasted into bold
   text leave one line break where Chrome leaves two, and a tab pasted into the middle of a span
