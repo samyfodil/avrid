@@ -194,10 +194,8 @@ func (p *Page) clock(ctx context.Context, op clockOp, v, was float64) error {
 		if rt == nil {
 			return nil, nil
 		}
-		cur, ok := rt.Time()
-		if !ok {
-			cur = js.FakeTime{Wall: was}
-			rt.SetTime(cur)
+		if _, ok := rt.Time(); !ok {
+			rt.SetTime(js.FakeTime{Wall: was})
 		}
 		var err error
 		switch op {
@@ -206,11 +204,7 @@ func (p *Page) clock(ctx context.Context, op clockOp, v, was float64) error {
 		case clockSetFixed:
 			rt.SetTime(js.FakeTime{Wall: v, Fixed: true})
 		case clockPauseAt:
-			rt.Pause()
-			cur, _ = rt.Time()
-			if d := v - cur.Wall; d > 0 {
-				err = rt.FastForward(msDur(d))
-			}
+			err = rt.PauseAt(v)
 		case clockResume:
 			rt.Resume()
 		case clockRunFor:

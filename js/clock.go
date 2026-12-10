@@ -168,8 +168,37 @@ func (r *Runtime) RunFor(d, frame time.Duration) error {
 // frame, as Playwright's clock's fastForward does.
 func (r *Runtime) FastForward(d time.Duration) error {
 	defer r.guard()
+	return r.fastForward(d, nil)
+}
+
+// PauseAt pauses the page's clock, as Pause does, and moves it on to
+// wall, as FastForward does, Date then reading wall itself rather than
+// the sum of its time and the time gone by, which, a float, can fall a
+// part of a millisecond short and floor to the one before. A fixed time
+// stays as it is.
+func (r *Runtime) PauseAt(wall float64) error {
+	r.Pause()
+	defer r.guard()
+	t, ok := r.Time()
+	d := wall - t.Wall
+	if !ok || d <= 0 {
+		return nil
+	}
+	var land *FakeTime
+	if !t.Fixed {
+		land = &FakeTime{Wall: wall}
+	}
+	return r.fastForward(time.Duration(d*float64(time.Millisecond)), land)
+}
+
+// fastForward is FastForward, Date reading land, if set, once the time
+// has passed.
+func (r *Runtime) fastForward(d time.Duration, land *FakeTime) error {
 	return r.ahead(func() error {
 		r.Pass(d)
+		if land != nil {
+			r.setTime(*land)
+		}
 		r.Advance(0)
 		if r.WantsFrame() {
 			return r.Frame()
