@@ -88,13 +88,22 @@ func (p *Page) restoreScroll(clamp bool) {
 		return
 	}
 	p.restoring = nil
-	p.ScrollTo(r[0], r[1])
+	p.scrollTo(r[1])
 }
 
 // ScrollTo scrolls the viewport to (x, y), within the content, as
 // window.scrollTo does, to the nearest pixel, as Chrome snaps a scroll
 // offset; the next Scrolled reports it.
 func (p *Page) ScrollTo(x, y float64) {
+	// The page is laid out first, as Blink lays it out before it clamps a
+	// scroll, so that one a script asks for before the first render is
+	// clamped to the page's height then.
+	p.layoutNow()
+	p.scrollTo(y)
+}
+
+// scrollTo is ScrollTo to y by the layout there is, as a render scrolls.
+func (p *Page) scrollTo(y float64) {
 	s := min(max(int(math.Round(y)), 0), p.maxScroll())
 	if s != p.scroll {
 		p.scrolledUp = s < p.scroll

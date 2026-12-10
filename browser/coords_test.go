@@ -87,3 +87,21 @@ func wantLog(t *testing.T, p *Page, name string, want ...string) {
 		t.Errorf("%s:\n%s\nwant:\n%s", name, g, w)
 	}
 }
+
+// TestScrollWhileParsingChrome scrolls the viewport from a script the
+// parser runs, before the page has been rendered, and checks scrollY
+// then, at the load event and after against Chrome 143: the page is laid
+// out for the scroll, which is not clamped to nothing.
+func TestScrollWhileParsingChrome(t *testing.T) {
+	p, srv := newAutomated(t, ContextOptions{Width: 330, Height: 150}, map[string]string{
+		"/": `<!doctype html><body style="margin:0"><div style="height:1000px"></div><p>text</p><div style="height:1000px"></div>
+<script>var log = [scrollY]; scrollTo(0, 950); log.push(scrollY); addEventListener('load', () => log.push('load ' + scrollY));</script>`,
+	})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := evalString(t, p, "() => log.join(', ') + ' | ' + scrollY", nil), "0, 950, load 950 | 950"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
