@@ -2,6 +2,7 @@ package browser
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,15 @@ func TestEventTiming(t *testing.T) {
 	for end := time.Now().Add(10 * time.Second); ; {
 		select {
 		case got := <-result:
+			// Under the race detector handlers take several times as long,
+			// so the durations the page measures are no longer as in
+			// Chrome; the run is still checked for races.
+			if underRace {
+				if !strings.Contains(got, "first-input") {
+					t.Errorf("no first input:\n%s", got)
+				}
+				return
+			}
 			compareLines(t, "eventtiming", got)
 			return
 		default:

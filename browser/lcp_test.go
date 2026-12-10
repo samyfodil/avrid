@@ -129,9 +129,12 @@ func TestLayoutShift(t *testing.T) { paintTest(t, "layoutshift", 700, 550, 2500*
 func TestFontFaceSet(t *testing.T) { pageTest(t, "fonts", nil) }
 
 // paintTest visits page name, clicks it at x, y as Chrome's driver does,
-// wait after it loaded, and compares its result with Chrome's.
+// wait after it loaded, and compares its result with Chrome's. Under the
+// race detector frames take several times as long, so which elements
+// paint in a frame of their own, and when, are no longer as in Chrome;
+// the run is still checked for races, and for a result.
 func paintTest(t *testing.T, name string, x, y float64, wait time.Duration) {
-	pageTest(t, name, func(b *Tab) {
+	got := visitResult(t, name, func(b *Tab) {
 		for end := time.Now().Add(30 * time.Second); ; {
 			runFor(t, b, 20*time.Millisecond)
 			if v, err := b.rt.Run("loaded", "document.readyState === 'complete'"); err == nil && v.ToBoolean() {
@@ -144,11 +147,25 @@ func paintTest(t *testing.T, name string, x, y float64, wait time.Duration) {
 		runFor(t, b, wait)
 		step(b, click(x, y+float64(b.barH()))...)
 	})
+	if underRace {
+		if got == "" {
+			t.Error("no result")
+		}
+		return
+	}
+	compareLines(t, name, got)
 }
 
 // pageTest visits page name, does act to it unless act is nil, and
 // compares its result with Chrome's.
 func pageTest(t *testing.T, name string, act func(*Tab)) {
+	compareLines(t, name, visitResult(t, name, act))
+}
+
+// visitResult visits page name, does act to it unless act is nil, and is
+// the result the page posts.
+func visitResult(t *testing.T, name string, act func(*Tab)) string {
+	t.Helper()
 	result := make(chan string, 1)
 	srv := httptest.NewServer(paintServer(t, name, result))
 	defer srv.Close()
@@ -165,11 +182,11 @@ func pageTest(t *testing.T, name string, act func(*Tab)) {
 	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
 		select {
 		case got := <-result:
-			compareLines(t, name, got)
-			return
+			return got
 		default:
 		}
 		runFor(t, b, 10*time.Millisecond)
 	}
 	t.Fatal("no result")
+	return ""
 }

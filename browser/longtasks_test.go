@@ -58,6 +58,15 @@ func TestLongTasks(t *testing.T) {
 	for end := time.Now().Add(10 * time.Second); ; {
 		select {
 		case got := <-result:
+			// Under the race detector scripts take several times as long, so
+			// which run past the 5 and 50 ms marks and which share a frame
+			// are no longer as in Chrome; the run is still checked for races.
+			if underRace {
+				if !strings.Contains(got, "frame ") {
+					t.Errorf("no long animation frames:\n%s", got)
+				}
+				return
+			}
 			compareLines(t, "longtasks", got)
 			return
 		default:
