@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// underRace is set when the tests run under the race detector, which
+// slows what they time several times over.
+var underRace bool
+
 // workersServer serves the workers page, the scripts it starts workers
 // with, good and bad, and takes its result.
 func workersServer(t *testing.T, result chan<- string) http.Handler {
@@ -88,8 +92,14 @@ func TestWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	b.visit(srv.URL + "/")
-	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); {
+	// Under the race detector a worker takes longer to start than the
+	// page waits for one to say something.
+	if underRace {
+		b.visit(srv.URL + "/?still=1500")
+	} else {
+		b.visit(srv.URL + "/")
+	}
+	for end := time.Now().Add(120 * time.Second); time.Now().Before(end); {
 		select {
 		case got := <-result:
 			compareLines(t, "workers", got)

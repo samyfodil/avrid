@@ -39,7 +39,9 @@ With none running, the next task fails instead.
 A window and the dedicated workers it starts form a group that runs on one goroutine, each in a
 runtime of its own. What one posts is serialized as `structuredClone` serializes it and waits in
 the other's inbox until that one runs its tasks. `MessageChannel`, `BroadcastChannel` and
-transferable streams go through the same inboxes.
+transferable streams go through the same inboxes. A worker's runtime is made on a goroutine of its
+own while its script loads, as Chrome starts a worker's thread, so `new Worker` returns at once and
+the window goes on; the worker runs in the group once it has booted.
 
 ## Network and storage
 

@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
 )
 
 // A group is the runtimes that message each other: a page's window and
-// the workers it starts. They run on one goroutine: what one posts waits
+// the workers it starts. They run on one goroutine, a worker once it is
+// made on its own (startWorker): what one posts waits
 // in the other's inbox until that runs its tasks, its value serialized
 // as structuredClone has it.
 type group struct {
@@ -227,8 +229,9 @@ func (r *Runtime) closePort(end int) {
 
 // startWorker starts a worker of the script at u, a module if module,
 // named name, and gives its id. The runtime fetches its script, with
-// credentials, as it runs on; the worker runs it once it is in, or if it
-// does not load, error is fired at its Worker.
+// credentials, as it runs on, while the worker's runtime is made; the
+// worker runs it once both are done, or if either fails, error is fired
+// at its Worker.
 func (r *Runtime) startWorker(u string, module bool, name, credentials string) (int, error) {
 	p, err := page.Open([]byte("<!doctype html>"), page.Options{Width: 1, Height: 1, BaseURL: u})
 	if err != nil {
@@ -236,20 +239,43 @@ func (r *Runtime) startWorker(u string, module bool, name, credentials string) (
 	}
 	opt := r.opt
 	opt.Navigate, opt.Post, opt.URLChanged, opt.Traverse, opt.Navigation = nil, nil, nil, nil, nil
-	w, err := newRuntime(p, opt, r.grp, true, name, 0)
-	if err != nil {
-		p.Close()
-		return 0, err
-	}
+	w := shell(p, opt, r.grp, true, name, 0)
 	w.owner = r
 	w.module, w.loading = module, true
 	id := r.grp.id()
 	w.self = id
+	booting := make(chan struct{})
+	w.booting = booting
+	done := func(err error) {
+		w.bootErr = err
+		close(booting)
+		if wake := w.opt.Wake; wake != nil {
+			wake()
+		}
+	}
+	panics.Go(func() { done(w.boot()) }, done)
 	r.kids = append(r.kids, kid{id, w})
 	l := &workerLoad{owner: r, w: w, id: id, credentials: credentials, fetched: map[string]fetchedModule{}}
 	l.fetch(u, true)
 	return id, nil
 }
+
+// booted reports whether the runtime is made and ready to run, which a
+// worker's is not while it boots or if it failed to.
+func (r *Runtime) booted() bool {
+	if r.booting != nil {
+		select {
+		case <-r.booting:
+			r.booting = nil
+		default:
+			return false
+		}
+	}
+	return r.bootErr == nil
+}
+
+// bootFailed reports whether the runtime failed to boot.
+func (r *Runtime) bootFailed() bool { return !r.booted() && r.booting == nil }
 
 // workerLoad is the script of a worker on its way: its classic script,
 // or the module graph its module script is the root of, which the
@@ -379,15 +405,25 @@ func (r *Runtime) worker(id int) *Runtime {
 	return nil
 }
 
-// runKids runs the tasks of the workers the runtime started, by d.
+// runKids runs the tasks of the workers the runtime started, by d, and
+// ends those that failed to boot.
 func (r *Runtime) runKids(d time.Duration) {
-	for _, k := range r.kids {
+	for _, k := range slices.Clone(r.kids) {
+		if k.rt.bootFailed() {
+			r.report(k.rt.bootErr)
+			r.stopWorker(k.id)
+			r.inbox = append(r.inbox, delivery{kind: toError, to: k.id})
+			continue
+		}
 		k.rt.Advance(d)
 	}
 }
 
 // busy reports whether the runtime or a worker of it has messages to take.
 func (r *Runtime) busy() bool {
+	if !r.booted() {
+		return r.bootFailed()
+	}
 	if len(r.inbox) > 0 || r.run || r.mail.waiting() || len(r.grants) > 0 {
 		return true
 	}

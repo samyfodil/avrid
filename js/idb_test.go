@@ -118,6 +118,7 @@ w.onmessage = e => {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	booted(t, r)
 	for range 50 {
 		r.Advance(time.Millisecond)
 	}

@@ -452,6 +452,11 @@ type Runtime struct {
 	module       bool
 	loading, run bool
 	fetched      map[string]fetchedModule
+	// A worker's runtime is made, its VM and its scripts' globals, on a
+	// goroutine of its own while its script loads, as Chrome starts a
+	// worker's thread, booting until then, and bootErr if it failed.
+	booting chan struct{}
+	bootErr error
 	// A window has its id in the group, win, the runtime of the page it is
 	// a frame of, parent, and the documents of its own frames.
 	win    int
@@ -600,7 +605,34 @@ const HeapLimit = 4294967296
 
 // newRuntime makes a window for p, its id win in group grp, or if worker
 // the global scope of a worker named name there.
-func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string, win int) (_ *Runtime, err error) {
+func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string, win int) (*Runtime, error) {
+	r := shell(p, opt, grp, worker, name, win)
+	if err := r.boot(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// shell is the runtime of page p before it is booted.
+func shell(p *page.Page, opt Options, grp *group, worker bool, name string, win int) *Runtime {
+	r := &Runtime{page: p, opt: opt, inline: map[string]string{}, given: map[uint32]page.Node{},
+		grp: grp, isWorker: worker, name: name, win: win, parent: opt.parent}
+	r.opt.parent = nil
+	if r.opt.Origins == nil {
+		r.opt.Origins = NewOrigins()
+	}
+	if r.opt.Tab == nil {
+		r.opt.Tab = NewTab()
+	}
+	if r.opt.Cookies == nil {
+		r.opt.Cookies = cookies.New()
+	}
+	return r
+}
+
+// boot makes the runtime's VM and runs the prelude in it.
+func (r *Runtime) boot() (err error) {
+	opt, p, grp, worker := r.opt, r.page, r.grp, r.isWorker
 	// Pages are written against V8's stack of 984 KiB, not warp's default.
 	// Functions run as bytecode until they are hot, as V8's tiers run them,
 	// rather than each linking its machine code and inline caches when its
@@ -616,25 +648,14 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 	}
 	vm, err := wjs.New(append(eo, wjs.WithHost(sandbox()))...)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	r := &Runtime{page: p, vm: vm, opt: opt, inline: map[string]string{}, given: map[uint32]page.Node{},
-		grp: grp, isWorker: worker, name: name, win: win, parent: opt.parent}
-	r.opt.parent = nil
+	r.vm = vm
 	if !worker {
-		grp.wins[win] = r
+		grp.wins[r.win] = r
 		grp.mu.Lock()
 		grp.vms[vm] = true
 		grp.mu.Unlock()
-	}
-	if r.opt.Origins == nil {
-		r.opt.Origins = NewOrigins()
-	}
-	if r.opt.Tab == nil {
-		r.opt.Tab = NewTab()
-	}
-	if r.opt.Cookies == nil {
-		r.opt.Cookies = cookies.New()
 	}
 	if t := opt.Navigation; opt.Clock && t != nil && !t.Start.IsZero() {
 		r.now = max(time.Since(t.Start), 0)
@@ -657,16 +678,16 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 	r.events.init()
 	fn, err := vm.RunScript("avrid:prelude", prelude)
 	if err != nil {
-		return nil, fmt.Errorf("js: prelude: %w", err)
+		return fmt.Errorf("js: prelude: %w", err)
 	}
 	g, err := vm.GlobalObject()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	r.hostObj = r.host()
 	out, err := fn.Call(wjs.Value{}, r.hostObj, g)
 	if err != nil {
-		return nil, fmt.Errorf("js: prelude: %w", err)
+		return fmt.Errorf("js: prelude: %w", err)
 	}
 	for name, v := range map[string]*wjs.Value{
 		"wrap": &r.wrap, "refOf": &r.refOf, "invoke": &r.invoke, "mkEvent": &r.mkEvent, "fire": &r.fire,
@@ -677,23 +698,23 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "edit": &r.edit,
 	} {
 		if *v, err = out.Get(name); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	api, err := out.Get("api")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if r.shared, err = api.Get("shared"); err != nil {
-		return nil, err
+		return err
 	}
 	inline, err := out.Get("inline")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	r.handlerSel = inline.String()
 	if err := r.web(g, api); err != nil {
-		return nil, err
+		return err
 	}
 	r.navigated()
 	r.loaf.on = opt.Clock && !worker
@@ -707,7 +728,7 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 	vm.TrackPromiseRejections()
 	p.OnCollect(r.collected)
 	p.OnTask(r.queueTask)
-	return r, nil
+	return nil
 }
 
 // queueTask runs task, one of the page's, after the tasks and timers due
@@ -821,8 +842,27 @@ func (r *Runtime) try(fetch func(*Request) (*Response, error), req *Request) (re
 	return resp, err
 }
 
-// Close releases the runtime and its page.
+// Close releases the runtime and its page, a worker's still booting once
+// it has booted.
 func (r *Runtime) Close() error {
+	if b := r.booting; b != nil {
+		select {
+		case <-b:
+		default:
+			panics.Go(func() {
+				<-b
+				r.close()
+			}, func(error) {})
+			return nil
+		}
+	}
+	return r.close()
+}
+
+func (r *Runtime) close() error {
+	if r.bootErr != nil {
+		return r.page.Close()
+	}
 	for _, k := range r.kids {
 		k.rt.Close()
 	}
@@ -1566,6 +1606,9 @@ func (r *Runtime) Now() time.Duration { return r.now }
 // Advance moves the clock on by d, firing the timers due on the way, in
 // the order they are due.
 func (r *Runtime) Advance(d time.Duration) {
+	if !r.booted() {
+		return
+	}
 	defer r.guard()
 	end := r.now + max(d, 0)
 	if r.clock.frozen && !r.clock.driving {
@@ -1709,6 +1752,9 @@ func (r *Runtime) rejected() {
 // the time that went by since it was last stamped, as it does since the
 // runtime was made and before the browser first moves it.
 func (r *Runtime) Pass(d time.Duration) {
+	if !r.booted() {
+		return
+	}
 	end := r.now + max(d, 0)
 	if r.clock.frozen && !r.clock.driving {
 		end = r.now
@@ -1752,6 +1798,9 @@ const nestedDelay = 4 * time.Millisecond
 // NextTimer is how long until the next timer is due, if one is set, or
 // until a script on its way is looked for again.
 func (r *Runtime) NextTimer() (time.Duration, bool) {
+	if !r.booted() && !r.bootFailed() {
+		return fetchPoll, true
+	}
 	if r.busy() {
 		return 0, true
 	}

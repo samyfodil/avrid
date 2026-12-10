@@ -2358,6 +2358,7 @@ func TestMessageTrust(t *testing.T) {
 	}
 	r, l := open(t, string(src))
 	for range 10 {
+		booted(t, r)
 		r.Advance(50 * time.Millisecond)
 	}
 	if got, want := strings.Join(l.out, "|"), "log: bc:true,port:true,win:true,worker:true"; got != want {
@@ -2748,6 +2749,7 @@ func chromeDrive(t *testing.T, name string) {
 	}
 	run := func(d time.Duration) {
 		for range d / (16 * time.Millisecond) {
+			booted(t, r)
 			r.Advance(16 * time.Millisecond)
 			if err := r.Frame(); err != nil {
 				t.Fatal(err)

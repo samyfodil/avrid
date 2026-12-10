@@ -44,11 +44,36 @@ console.log('sync', typeof Worker);
 		t.Fatal(err)
 	}
 	defer r.Close()
+	booted(t, r)
 	for range 10 {
 		r.Advance(time.Millisecond)
 	}
 	want := "log: sync function|log: from worker 42 undefined undefined true /d/w.js wk|log: port pong ping"
 	if got := strings.Join(l.out, "|"); got != want {
 		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// booted waits for the workers r and its frames and workers started to
+// be made, which they are on goroutines of their own as the page runs on,
+// for tests that move the page's clock on faster than time goes by.
+func booted(t *testing.T, r *Runtime) {
+	t.Helper()
+	for _, k := range r.kids {
+		if b := k.rt.booting; b != nil {
+			select {
+			case <-b:
+			case <-time.After(time.Minute):
+				t.Fatal("a worker was never made")
+			}
+		}
+		if k.rt.booted() {
+			booted(t, k.rt)
+		}
+	}
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			booted(t, fd.rt)
+		}
 	}
 }
