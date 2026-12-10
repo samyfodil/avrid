@@ -413,7 +413,9 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		return handle(elementByID(b.doc, c.Argument(0).String())), nil
 	})
 	set("url", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.docURL()), nil })
-	set("base", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.BaseURLIn(b.doc, r.inheritedBase())), nil })
+	set("base", func(wjs.FunctionCall) (wjs.Value, error) {
+		return r.val(r.page.BaseURLIn(b.doc, r.inheritedBase())), nil
+	})
 	set("quirks", func(wjs.FunctionCall) (wjs.Value, error) {
 		if b.stream != nil {
 			return r.val(b.stream.Quirks()), nil
@@ -523,7 +525,9 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 	}
 	none := func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil }
 	set("url", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.docURL()), nil })
-	set("base", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.BaseURLIn(b.doc, r.inheritedBase())), nil })
+	set("base", func(wjs.FunctionCall) (wjs.Value, error) {
+		return r.val(r.page.BaseURLIn(b.doc, r.inheritedBase())), nil
+	})
 	set("origin", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.origin()), nil })
 	set("setURL", none)
 	set("navigate", none)
