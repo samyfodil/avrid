@@ -1117,7 +1117,7 @@ func (r *Runtime) host() wjs.Value {
 	set("dt", func(c wjs.FunctionCall) (wjs.Value, error) {
 		d := p.Drag()
 		if d == nil {
-			if k := str(c, 0); k == "types" || k == "files" || k == "fileTypes" {
+			if k := str(c, 0); k == "types" || k == "items" || k == "files" || k == "fileTypes" {
 				return array(), nil
 			}
 			return val(""), nil
@@ -1131,8 +1131,11 @@ func (r *Runtime) host() wjs.Value {
 			return val(d.EffectAllowed()), nil
 		case "setAllowed":
 			d.SetEffectAllowed(str(c, 1))
-		case "types":
+		case "types", "items":
 			ts := d.Types()
+			if str(c, 0) == "items" {
+				ts = d.Items()
+			}
 			vs := make([]wjs.Value, len(ts))
 			for i, t := range ts {
 				vs[i] = val(t)
@@ -1249,7 +1252,11 @@ func (r *Runtime) host() wjs.Value {
 		return undef, nil
 	})
 	set("dragSelection", func(c wjs.FunctionCall) (wjs.Value, error) {
-		node(c, 0).DragSelection(str(c, 1), str(c, 2))
+		node(c, 0).DragSelection(str(c, 1), str(c, 2), node(c, 3))
+		return undef, nil
+	})
+	set("deleteDragged", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.DeleteDragged()
 		return undef, nil
 	})
 	set("selectionChanged", func(c wjs.FunctionCall) (wjs.Value, error) {

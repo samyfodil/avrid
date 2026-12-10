@@ -157,13 +157,80 @@ func pointData(x, y float64) string {
 
 // DragSelection has the main button's press in the selection drag it, if
 // the mouse moves far enough: from node n, carrying html and text as its
-// markup and text.
-func (n Node) DragSelection(html, text string) {
+// markup and text, the selection in editing host host, if it is not
+// zero.
+func (n Node) DragSelection(html, text string, host Node) {
 	p := n.p
 	if !p.events.dragFrom.IsZero() || p.events.held&1 == 0 {
 		return
 	}
-	p.events.dragFrom, p.events.dragData = n, [][2]string{{"text/html", html}, {"text/plain", text}}
+	p.events.dragFrom, p.events.dragData, p.events.dragHost = n, [][2]string{{"text/html", html}, {"text/plain", text}}, host
+}
+
+// DeleteDragged takes the selection of the text field the drag in
+// progress is from out of it, as dropping it elsewhere moves it.
+func (p *Page) DeleteDragged() {
+	if d := p.events.drag; d != nil && d.fromSel && d.src.IsTextField() {
+		d.src.ClipboardEdit("deleteByDrag", "", false)
+	}
+}
+
+// dropEdit makes the edit of dropping drag d at (x, y) on t, which takes
+// it, as Chrome concludes an edit drag: textInput, which can cancel it,
+// at a text field t, then if move, the selection dragged taken from
+// where it was, then the text d carries, if it carries any, put at the
+// point, selected; in content, what the page's scripts make of it.
+func (p *Page) dropEdit(d *dragging, t Node, x, y float64, move bool) {
+	if p.onEdit == nil {
+		return
+	}
+	if !t.IsTextField() {
+		p.onEdit(t, "drop", pointData(x, y)+" "+strconv.Itoa(boolInt(move))+" "+strconv.Itoa(boolInt(d.src.IsTextField())))
+		return
+	}
+	text := d.data.Data("text/plain")
+	if !p.onEdit(t, "textInput", text) || text == "" {
+		return
+	}
+	at := -1
+	switch {
+	case move && d.src.IsTextField():
+		if d.src == t {
+			at, _ = p.fieldOffsetAt(t, x, y)
+		}
+		a, b, _ := d.src.Selection()
+		d.src.ClipboardEdit("deleteByDrag", "", false)
+		if at >= b {
+			at -= b - a
+		}
+	case move && !d.host.IsZero():
+		p.onEdit(d.host, "dragDelete", "")
+	}
+	if at < 0 {
+		p.setFocus(t, false)
+		o, ok := p.fieldOffsetAt(t, x, y)
+		if !ok {
+			return
+		}
+		at = o
+	}
+	if !t.IsConnected() || !t.editable() {
+		return
+	}
+	p.selectField(t, at, at)
+	if !t.Dispatch(&Event{Type: "beforeinput", Bubbles: true, Cancelable: true, Trusted: true, InputType: "insertFromDrop", InputData: text}) || !t.IsConnected() {
+		return
+	}
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+	if !p.doc.IsHTML(t.ref(), dom.TagTextarea) {
+		text = strings.ReplaceAll(text, "\n", " ")
+	}
+	in, ok := p.replace(t, text, 0, true)
+	if !ok {
+		return
+	}
+	p.selectField(t, at, at+len(in))
+	t.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: "insertFromDrop", InputData: in})
 }
 
 // BoxLevel is what element n's box is to editing, as Chrome has it: 2 if

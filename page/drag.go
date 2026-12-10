@@ -1,12 +1,17 @@
 package page
 
 import (
+	"bytes"
 	"math"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/imgdec"
 )
 
 // DataTransfer is what a drag carries, as a drag event's dataTransfer
@@ -19,21 +24,41 @@ type DataTransfer struct {
 	// effectSet is set once the event being dispatched set the effect.
 	effectSet bool
 	mode      uint8
+	// atTarget is set while an event at the drag's target is dispatched,
+	// which sees the data as Chrome passes it to a target.
+	atTarget bool
 	// files are those dragged from outside the page, whose data is read
-	// only once they are dropped.
-	files []File
+	// only once they are dropped, or the file of an image dragged in the
+	// page, which its dragstart reads but for sealed, an image the page
+	// may not read, and which, inPage, reaches no target, as none does
+	// in Chrome driven by Playwright, whose drags carry no file data.
+	files  []File
+	sealed bool
+	inPage bool
 }
 
 // Files are the files the drag carries, their data and names readable
 // only by the drop, and the types of all of them.
 func (d *DataTransfer) Files() (readable []File, types []string) {
+	if d.atTarget && d.inPage {
+		return nil, nil
+	}
 	for _, f := range d.files {
 		types = append(types, f.Type)
 	}
-	if d.mode == transferProtected {
+	if d.mode == transferProtected || d.sealed {
 		return nil, types
 	}
 	return d.files, types
+}
+
+// addFile adds file f, of an image the page may read unless sealed.
+func (d *DataTransfer) addFile(f File, sealed bool) {
+	if !slices.Contains(d.types, "Files") {
+		d.types = append(d.types, "Files")
+		d.values = append(d.values, "")
+	}
+	d.files, d.sealed = append(d.files, f), sealed
 }
 
 // What a drag event may do with its DataTransfer: dragstart change it,
@@ -69,13 +94,17 @@ func (d *DataTransfer) Data(format string) string {
 }
 
 // ClearData drops the data of format, or all of it if format is "", if
-// the event may change it.
+// the event may change it; files stay.
 func (d *DataTransfer) ClearData(format string) {
-	if d.mode != transferReadWrite {
+	if d.mode != transferReadWrite || format == "Files" {
 		return
 	}
 	if format == "" {
+		i := slices.Index(d.types, "Files")
 		d.types, d.values = nil, nil
+		if i >= 0 {
+			d.types, d.values = []string{"Files"}, []string{""}
+		}
 		return
 	}
 	if i := slices.Index(d.types, format); i >= 0 {
@@ -84,12 +113,57 @@ func (d *DataTransfer) ClearData(format string) {
 	}
 }
 
-// Types are the formats the drag has data in, in the order they were set.
-func (d *DataTransfer) Types() []string { return slices.Clone(d.types) }
+// Types are the formats the drag has data in: at its source in the order
+// they were set, at its target as Chrome passes them there, text, then
+// a URL, then markup, then the rest; then Files if it carries files.
+func (d *DataTransfer) Types() []string {
+	ts := d.Items()
+	if i := slices.Index(ts, "Files"); i >= 0 {
+		ts = append(slices.Delete(ts, i, i+1), "Files")
+	}
+	return ts
+}
+
+// Items are the formats of the drag's items in their order, its files
+// where they were added as Files.
+func (d *DataTransfer) Items() []string {
+	ts := slices.Clone(d.types)
+	if d.atTarget && d.inPage {
+		ts = slices.DeleteFunc(ts, func(t string) bool { return t == "Files" })
+	}
+	if d.atTarget {
+		rank := func(t string) int {
+			if i := slices.Index([]string{"text/plain", "text/uri-list", "text/html"}, t); i >= 0 {
+				return i
+			}
+			return 3
+		}
+		slices.SortStableFunc(ts, func(a, b string) int { return rank(a) - rank(b) })
+	}
+	return ts
+}
 
 // EffectAllowed is the operations the source allows, as effectAllowed
+// names them, at the target as the mask of them Chrome passes there
 // names them.
-func (d *DataTransfer) EffectAllowed() string { return d.allowed }
+func (d *DataTransfer) EffectAllowed() string {
+	if !d.atTarget {
+		return d.allowed
+	}
+	switch ops := opsOf(d.allowed); ops {
+	case opCopy | opLink | opMove:
+		return "all"
+	case 0:
+		return "none"
+	default:
+		for _, v := range []string{"copy", "link", "move", "copyLink", "copyMove", "linkMove"} {
+			if opsOf(v) == ops {
+				return v
+			}
+		}
+	}
+	return "none"
+}
 
 // SetEffectAllowed sets the operations the source allows, in dragstart.
 func (d *DataTransfer) SetEffectAllowed(v string) {
@@ -164,9 +238,16 @@ func (d *DataTransfer) operation(canceled bool) string {
 }
 
 // dragging is a drag in progress: from src, over target, which picked op.
+// fromSel is set for a drag of the selection, the document's or a text
+// field's, and host is the editing host the document's is in, if it is.
+// edit is set when the target's editable content takes the drag where
+// its events let it.
 type dragging struct {
 	src, target Node
 	op          string
+	fromSel     bool
+	host        Node
+	edit        bool
 	// onlyOver is set when the target has just changed, for the next
 	// update to fire only dragover, as Chrome does.
 	onlyOver bool
@@ -218,22 +299,27 @@ func (p *Page) dragMoved(x, y float64, m Mods) {
 	if src.IsZero() || ev.held&1 == 0 || math.Abs(x-ev.dragAt[0]) <= dragThreshold && math.Abs(y-ev.dragAt[1]) <= dragThreshold {
 		return
 	}
-	ev.dragFrom = Node{}
+	ev.dragFrom, ev.inFieldSel = Node{}, false
 	if !src.inPage() {
 		return
 	}
 	d := &dragging{src: src, op: "none", data: DataTransfer{allowed: "uninitialized", effect: "none", mode: transferReadWrite}}
-	if href := p.dragURL(src); href != "" {
+	switch href := p.dragURL(src); {
+	case href != "" && p.doc.IsHTML(src.ref(), dom.TagImg):
+		p.dragImage(&d.data, src, href)
+	case href != "":
 		d.data.SetData("text/uri-list", href)
 		d.data.SetData("text/plain", href)
 		if p.doc.IsHTML(src.ref(), dom.TagA) {
 			d.data.SetData("text/html", linkMarkup(src, href))
 		}
 	}
+	d.data.inPage = true
 	for _, kv := range ev.dragData {
 		d.data.SetData(kv[0], kv[1])
 	}
-	ev.dragData = nil
+	d.fromSel, d.host = ev.dragData != nil, ev.dragHost
+	ev.dragData, ev.dragHost = nil, Node{}
 	ev.drag = d
 	if !src.Dispatch(p.dragEvent("dragstart", ev.dragAt[0], ev.dragAt[1], 0, ev.held, m, Node{})) {
 		ev.drag = nil
@@ -267,6 +353,107 @@ func linkMarkup(n Node, href string) string {
 	return b.String()
 }
 
+// dragImage puts what dragging image n, from src, carries in d, as
+// Chrome does: the address of the link it is in, else src, the image's
+// file once it has loaded, and its markup.
+func (p *Page) dragImage(d *DataTransfer, n Node, src string) {
+	u := src
+	for a := n.Parent(); !a.IsZero(); a = a.Parent() {
+		if p.doc.IsHTML(a.ref(), dom.TagA) && a.HasAttr("href") {
+			if h := p.dragURL(a); h != "" {
+				u = h
+			}
+			break
+		}
+	}
+	d.SetData("text/uri-list", u)
+	if f, ok := p.imageFile(n, src); ok {
+		d.addFile(f, !strings.HasPrefix(src, "data:") && !strings.HasPrefix(src, "blob:") &&
+			!sameOrigin([]byte(src), []byte(p.URL())) && !n.HasAttr("crossorigin"))
+	}
+	var b strings.Builder
+	b.WriteString("<img")
+	for _, a := range n.Attrs() {
+		v := a.Value
+		if a.Name == "src" {
+			v = src
+		}
+		b.WriteString(" " + a.Name + `="`)
+		escape(&b, []byte(v), true)
+		b.WriteByte('"')
+	}
+	b.WriteByte('>')
+	d.SetData("text/html", b.String())
+}
+
+// imageFile is the file of image n, from src, if it has loaded and is
+// of a format it decodes, as Chrome puts it in a drag: named by the last
+// segment of src's path, unescaped.
+func (p *Page) imageFile(n Node, src string) (File, bool) {
+	if p.opt.Resources == nil {
+		return File{}, false
+	}
+	defer p.scratch.Reset()
+	md := p.opt.media()
+	at, _, found := imageSource(p.doc, n.ref(), &md, &p.scratch)
+	base := documentBase(p.doc, &p.opt)
+	if !found || base == nil {
+		return File{}, false
+	}
+	b, err := load(&p.opt, &p.scratch, string(resolve(&p.scratch, []byte(base.String()), at)), KindImage, byElement(p.doc, n.ref(), false))
+	if err != nil || len(b) == 0 {
+		return File{}, false
+	}
+	typ := imgdec.Type(b)
+	if typ == "" && isSVG(b) {
+		typ = "image/svg+xml"
+	}
+	if typ == "" {
+		return File{}, false
+	}
+	return File{Name: fileName(src), Type: typ, Data: bytes.Clone(b), Modified: time.Now()}, true
+}
+
+// fileName is the name Chrome gives a file from address u: the last
+// segment of its path, to a ';', with its escapes decoded as UTF-8, or
+// byte for byte if they are not UTF-8.
+func fileName(u string) string {
+	if i := strings.IndexAny(u, "?#"); i >= 0 {
+		u = u[:i]
+	}
+	if i := strings.Index(u, "://"); i >= 0 {
+		j := strings.IndexByte(u[i+3:], '/')
+		if j < 0 {
+			return ""
+		}
+		u = u[i+3+j:]
+	} else if i := strings.IndexByte(u, ':'); i >= 0 {
+		u = u[i+1:]
+	}
+	u = strings.TrimSuffix(u, "/")
+	u = u[strings.LastIndexByte(u, '/')+1:]
+	if i := strings.IndexByte(u, ';'); i >= 0 {
+		u = u[:i]
+	}
+	var b []byte
+	for i := 0; i < len(u); i++ {
+		if u[i] == '%' && i+2 < len(u) && isHex(u[i+1]) && isHex(u[i+2]) {
+			b = append(b, unhex(u[i+1])<<4|unhex(u[i+2]))
+			i += 2
+			continue
+		}
+		b = append(b, u[i])
+	}
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	r := make([]rune, len(b))
+	for i, c := range b {
+		r[i] = rune(c)
+	}
+	return string(r)
+}
+
 // dragURL is the address dragging n carries, if it is a link or an
 // image.
 func (p *Page) dragURL(n Node) string {
@@ -297,6 +484,9 @@ func (p *Page) dragURL(n Node) string {
 // dragEvent is drag event typ at (x, y).
 func (p *Page) dragEvent(typ string, x, y float64, button, buttons int, m Mods, related Node) *Event {
 	cancelable := typ != "dragleave" && typ != "dragend"
+	if d := p.events.drag; d != nil {
+		d.data.atTarget = typ != "dragstart" && typ != "drag" && typ != "dragend"
+	}
 	return &Event{Type: typ, Bubbles: true, Cancelable: cancelable, Trusted: true, X: x, Y: y,
 		Button: button, Buttons: buttons, RelatedTarget: related, Mods: m}
 }
@@ -324,6 +514,7 @@ func (p *Page) dragUpdate(x, y float64, m Mods) {
 		}
 		d.target, d.onlyOver = t, !t.IsZero()
 		d.op = d.data.operation(canceled && !t.IsZero())
+		p.editDrag(d, t, x, y, canceled, m)
 		return
 	}
 	if t.IsZero() {
@@ -333,7 +524,52 @@ func (p *Page) dragUpdate(x, y float64, m Mods) {
 		at("drag", d.src, Node{})
 	}
 	d.onlyOver = false
-	d.op = d.data.operation(!at("dragover", t, Node{}))
+	canceled := !at("dragover", t, Node{})
+	d.op = d.data.operation(canceled)
+	p.editDrag(d, t, x, y, canceled, m)
+}
+
+// editDrag has editable content at (x, y) on t take drag d where its
+// events left it to Chrome, unless they were canceled: a text field
+// that can be edited, but not where its own selection being dragged is,
+// or content the page's scripts say takes it there, if d carries text,
+// a URL or markup. It moves the selection being dragged, if that is
+// editable and focused and Control is not held, else copies, if the
+// source allows that.
+func (p *Page) editDrag(d *dragging, t Node, x, y float64, canceled bool, m Mods) {
+	d.edit = false
+	if canceled || t.IsZero() {
+		return
+	}
+	carries := false
+	for _, f := range []string{"text/plain", "text/uri-list", "text/html"} {
+		carries = carries || slices.Contains(d.data.types, f)
+	}
+	if !carries {
+		return
+	}
+	if t.IsTextField() {
+		if !t.editable() {
+			return
+		}
+		if d.fromSel && d.src == t {
+			if o, ok := p.fieldOffsetAt(t, x, y); ok {
+				if a, b, _ := t.Selection(); o > a && o < b {
+					return
+				}
+			}
+		}
+	} else if p.onEdit == nil || !p.onEdit(t, "dropAt", pointData(x, y)+" "+strconv.Itoa(boolInt(d.fromSel))) {
+		return
+	}
+	op := "copy"
+	if f := p.Focused(); d.fromSel && !m.Ctrl && !f.IsZero() && (d.src.IsTextField() && f == d.src && d.src.editable() || !d.host.IsZero() && f == d.host) {
+		op = "move"
+	}
+	if opsOf(d.data.allowed)&opsOf(op) == 0 {
+		op = "none"
+	}
+	d.op, d.edit = op, op != "none"
 }
 
 // DragFiles moves a drag of files from outside the page, as the system
@@ -400,7 +636,13 @@ func (p *Page) dragEnd(x, y float64, m Mods, dropped bool) {
 		if dropped && d.op != "none" {
 			op = d.op
 			d.data.mode, d.data.effect, d.data.effectSet = transferReadOnly, "none", false
-			t.Dispatch(p.dragEvent("drop", x, y, 0, ev.held|1, m, Node{}))
+			if t.Dispatch(p.dragEvent("drop", x, y, 0, ev.held|1, m, Node{})) && d.edit {
+				d.data.atTarget = true
+				p.dropEdit(d, t, x, y, op == "move")
+			}
+			if !d.src.IsConnected() && !d.host.IsZero() {
+				d.src = d.host
+			}
 		} else {
 			t.Dispatch(p.dragEvent("dragleave", x, y, 0, ev.held|1, m, Node{}))
 		}

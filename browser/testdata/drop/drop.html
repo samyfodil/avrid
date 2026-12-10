@@ -1,0 +1,22 @@
+<!doctype html><html id=root><head><style>body{font:16px/20px sans-serif;margin:8px}p,div{margin:0 0 10px}input,textarea{font:16px sans-serif}</style>
+<script>
+const log = [];
+const desc = n => !n ? 'null' : n.nodeType === 3 ? JSON.stringify(n.data.slice(0, 6)) : n.nodeType === 9 ? 'doc' : n.id || n.nodeName;
+const at = () => { const s = getSelection(); return s.rangeCount ? desc(s.anchorNode) + ':' + s.anchorOffset + '-' + desc(s.focusNode) + ':' + s.focusOffset : 'none'; };
+const dt = d => d ? ' ' + d.types.join(',') + ' ' + JSON.stringify(d.getData('text/plain')) + ' ' + d.effectAllowed + '/' + d.dropEffect : '';
+const files = d => d.files.length ? ' ' + [...d.items].map(i => i.kind + ':' + i.type).join() + ' ' + [...d.files].map(f => f.name + ':' + f.type + ':' + f.size).join() : '';
+document.addEventListener('dragstart', e => log.push('dragstart@' + desc(e.target) + ' ' + e.dataTransfer.types.join(',') + files(e.dataTransfer)), true);
+document.addEventListener('dragenter', e => { if (e.target.closest?.('[contenteditable],input,textarea')) log.push('dragenter@' + desc(e.target)); }, true);
+document.addEventListener('drop', e => log.push('drop@' + desc(e.target) + dt(e.dataTransfer)), true);
+document.addEventListener('dragend', e => log.push('dragend@' + desc(e.target) + ' ' + e.dataTransfer.dropEffect), true);
+document.addEventListener('textInput', e => log.push('textInput@' + desc(e.target) + ' ' + JSON.stringify(e.data)), true);
+document.addEventListener('beforeinput', e => log.push('beforeinput@' + desc(e.target) + ' ' + e.inputType + ' ' + JSON.stringify(e.data) + dt(e.dataTransfer) + ' ' + e.getTargetRanges().map(r => desc(r.startContainer) + ':' + r.startOffset + '-' + desc(r.endContainer) + ':' + r.endOffset).join()), true);
+document.addEventListener('input', e => log.push('input@' + desc(e.target) + ' ' + e.inputType + ' ' + JSON.stringify(e.data) + (e.dataTransfer ? ' dt' : '')), true);
+document.addEventListener('selectionchange', () => { if (log[log.length - 1] !== 'selectionchange') log.push('selectionchange'); });
+function flush() { return new Promise(r => setTimeout(r, 30)); }
+function sel(id, a, b, id2) { const n = document.getElementById(id), m = document.getElementById(id2 || id); const t = x => { const w = document.createTreeWalker(x, NodeFilter.SHOW_TEXT); return w.nextNode(); }; getSelection().setBaseAndExtent(t(n), a, t(m), b); log.length = 0; }
+function field(id, a, b) { const f = document.getElementById(id); f.focus(); f.setSelectionRange(a, b); log.length = 0; }
+function stop(id, type) { document.getElementById(id).addEventListener(type, e => e.preventDefault()); }
+const ids = ['e', 'f', 'p'];
+function dump() { return log.join(' ') + ' || ' + ids.map(i => document.getElementById(i).innerHTML).join(' | ') + ' | ' + i.value + ' | ' + t.value + ' || ' + at() + ' || ' + (document.activeElement?.id || document.activeElement?.nodeName) + (document.activeElement?.selectionStart != null ? ':' + document.activeElement.selectionStart + '-' + document.activeElement.selectionEnd : ''); }
+</script></head><body><p id=a>alpha beta gamma</p><div id=e contenteditable>edit one two</div><div id=f contenteditable><b id=fb>bold</b> plain end</div><p id=m>one <i>two</i><span id=mt> three</span></p><p id=c>has <a id=l href="#x">a link</a> in it</p><p><input id=i value="field text"></p><p><textarea id=t>area text</textarea></p><div id=p contenteditable=plaintext-only>plain host</div><p id=z>last <img id=g src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2220%22 height=%2220%22%3E%3Crect width=%2220%22 height=%2220%22 fill=%22red%22/%3E%3C/svg%3E" alt=pic> <a id=la href="#y"><img id=gl src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2220%22 height=%2220%22%3E%3Crect width=%2220%22 height=%2220%22 fill=%22blue%22/%3E%3C/svg%3E"></a></p></body></html>

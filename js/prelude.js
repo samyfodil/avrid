@@ -847,12 +847,12 @@ function filesChanged(s) {
 }
 
 // dtItems are the items of DataTransfer dt, each { kind, type, data() }:
-// a drag's its data by format, then the files it carries.
+// a drag's its data by format and the files it carries, in their order.
 const dtItems = dt => {
 	if (storeOf(dt).mode === 'off') return [];
 	if (!liveTransfers.has(dt)) return storeOf(dt).items.map(i => ({ kind: i.kind, type: i.type, data: () => i.data }));
-	const strings = dt.types.filter(t => t !== 'Files').map(type => ({ kind: 'string', type, data: () => dt.getData(type) }));
-	return strings.concat(h.dt('fileTypes').map((type, i) => ({ kind: 'file', type, data: () => dt.files[i] ?? null })));
+	const files = h.dt('fileTypes').map((type, i) => ({ kind: 'file', type, data: () => dt.files[i] ?? null }));
+	return h.dt('items').flatMap(type => type === 'Files' ? files : [{ kind: 'string', type, data: () => dt.getData(type) }]);
 };
 
 const itemData = S.itemData ??= new WeakMap(); // DataTransferItem → its item
@@ -958,7 +958,7 @@ class DataTransfer {
 		v = String(v);
 		if (liveTransfers.has(this) && dropEffects.includes(v)) h.dt('setEffect', v);
 	}
-	get effectAllowed() { return liveTransfers.has(this) ? h.dt('allowed') : storeOf(this).mode ? 'uninitialized' : 'none'; }
+	get effectAllowed() { return liveTransfers.has(this) ? h.dt('allowed') : storeOf(this).allowed ?? (storeOf(this).mode ? 'uninitialized' : 'none'); }
 	set effectAllowed(v) {
 		v = String(v);
 		if (liveTransfers.has(this) && allowedEffects.includes(v)) h.dt('setAllowed', v);
@@ -1200,7 +1200,12 @@ function mkEvent(id, type, bubbles, cancelable, trusted, x, y, button, buttons, 
 	}
 	else if (/^key(down|up|press)$/.test(type)) e = new KeyboardEvent(type, trusted ? { ...init, ...keyFields(type, key, code) } : init);
 	else if (/^(focus|blur|focusin|focusout)$/.test(type)) e = new FocusEvent(type, init);
-	else if (type === 'input' && !plain || type === 'beforeinput') e = new InputEvent(type, { ...init, inputType, data: data || null });
+	else if (type === 'input' && !plain || type === 'beforeinput') {
+		// An undo or redo's are the selection, where it is editable.
+		const r = type === 'beforeinput' && /^history/.test(inputType) && selection.range;
+		const ranges = r && isEditable(r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode) ? [staticOf(r)] : [];
+		e = new InputEvent(type, { ...init, inputType, data: data || null, targetRanges: ranges });
+	}
 	else if (type === 'submit') e = new SubmitEvent(type, { bubbles, cancelable, submitter: wrap(related) });
 	else if (/^transition(run|start|end|cancel)$/.test(type)) e = new TransitionEvent(type, { bubbles, cancelable, propertyName: name, elapsedTime: elapsed });
 	else if (/^animation(start|end|iteration|cancel)$/.test(type)) e = new AnimationEvent(type, { bubbles, cancelable, animationName: name, elapsedTime: elapsed });
@@ -7061,10 +7066,12 @@ function granularity() {
 }
 
 // startsSelection reports whether a mouse press on node n may select, as
-// Blink's Node::CanStartSelection has it: in editable content, or else
-// not in a link, a control but a text field, or user-select: none, up to
-// an element whose user-select is text or all.
+// Blink's Node::CanStartSelection has it: not on an image but a broken
+// one, and in editable content, or else not in a link, a control but a
+// text field, or user-select: none, up to an element whose user-select
+// is text or all.
 function startsSelection(n) {
+	if (n?.localName === 'img' && n.namespaceURI === xhtml && !(n.complete && !n.naturalWidth)) return false;
 	for (let e = n?.nodeType === 1 ? n : n?.parentNode; e;) {
 		if (e.nodeType === 11) {
 			e = e.host;
@@ -7313,8 +7320,8 @@ function mousePress(n, x, y, shift, clicks) {
 	}
 	if (r && !r.collapsed && hit && comparePoints(r.startContainer, r.startOffset, ...hit) <= 0 && comparePoints(...hit, r.endContainer, r.endOffset) <= 0) {
 		mouseSel.inSel = [x, y];
-		const data = copied(null);
-		if (data) h.dragSelection(ref(target), data[1][1], data[0][1]);
+		const data = copied(null), host = editingHost(r.startContainer);
+		if (data) h.dragSelection(ref(target), data[1][1], data[0][1], host ? ref(host) : 0);
 		return true;
 	}
 	if (!selectStarts(target)) return mouseSel.held = false;
@@ -7344,6 +7351,197 @@ function mouseRelease(n, x, y) {
 	const p = isEditable(n.nodeType === 1 ? n : n.parentNode) && pointPos(n, x, y);
 	if (p) setCaret(...p);
 	else selection.range = null;
+}
+
+// The drop of a drag on editable content is Chrome's: DragController
+// concluding an edit drag.
+
+// dropTakes reports whether editable content takes a drop at x, y on
+// element n: where n is editable, and for a drag of the selection, fromSel,
+// not over the selection.
+function dropTakes(n, x, y, fromSel) {
+	if (n.nodeType !== 1 || !isEditable(n)) return false;
+	const r = selection.range, hit = fromSel && r && !r.collapsed && caretAt(x, y);
+	return !hit || comparePoints(r.startContainer, r.startOffset, ...hit) >= 0 || comparePoints(...hit, r.endContainer, r.endOffset) >= 0;
+}
+
+// textInputAt fires textInput with data at n, as Chrome does before it
+// drops text there, reporting whether it was not canceled.
+function textInputAt(n, data) {
+	const e = document.createEvent('TextEvent');
+	e.initTextEvent('textInput', true, true, g, data);
+	return fireNative(n, e);
+}
+
+// quiet runs fn, which fires events, so that what their listeners change
+// is no part of the step being recorded.
+function quiet(fn) {
+	const r = recording;
+	recording = null;
+	try {
+		return fn();
+	} finally {
+		recording = r;
+	}
+}
+
+const staticOf = r => new StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset });
+
+// dragDelete takes the selection, in host, from where it is, as dropping
+// it elsewhere moves it: beforeinput deleteByDrag at the element it
+// starts in, which can cancel it, then input at host; a step of its own
+// unless one is being recorded, and a host it empties left empty. It
+// reports whether it took it.
+function dragDelete(host) {
+	const r = selection.range;
+	if (!r || r.collapsed || !host.isConnected) return false;
+	const at = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode;
+	const go = quiet(() => fireNative(at, new InputEvent('beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: 'deleteByDrag', targetRanges: [staticOf(r)] })));
+	if (!go || !host.isConnected) return false;
+	const del = () => {
+		deleteSelected(host);
+		// Chrome's delete for a move leaves no placeholder in the host.
+		if (host.childNodes.length === 1 && isPlaceholder(host.firstChild)) host.firstChild.remove();
+		return true;
+	};
+	editIn(host, () => recording ? del() : recorded(host, undefined, del));
+	quiet(() => fireNative(host, new InputEvent('input', { bubbles: true, composed: true, inputType: 'deleteByDrag' })));
+	return true;
+}
+
+// dropOp drops what the drag carries at x, y on element n, in editable
+// content: textInput at the element of the place there, which can cancel
+// it, with the text if the content takes only text; if move, the
+// selection dragged taken from where it was, in a text field if
+// fromField; the caret put at the place; beforeinput insertFromDrop at
+// n, which can cancel it; what the drag carries put there and selected,
+// for a copy of a selection's text with spaces around it as Chrome's
+// smart replace adds them; and input at the host. A move between hosts
+// is one step of the history, which undoing fires input at both.
+function dropOp(n, x, y, move, fromField) {
+	const at = pointPos(n, x, y);
+	const el = at && (at[0].nodeType === 1 ? at[0] : at[0].parentNode);
+	if (!el || !isEditable(el)) return false;
+	const types = h.dt('types').filter(t => t !== 'Files');
+	const items = types.map(type => ({ kind: 'string', type, data: h.dt('get', type) }));
+	const text = items.find(i => i.type === 'text/plain')?.data ?? '';
+	const allowed = h.dt('allowed');
+	const host = editingHost(el), rich = editKeyword(host) !== 'plaintext-only';
+	if (!textInputAt(el, rich ? '' : text) || !rich && !text) return true;
+	const place = new Range();
+	place.setStart(...at);
+	const src = move && !fromField && selection.range ? editingHost(selection.range.startContainer) : null;
+	const st = beginStep(src ?? host);
+	let made = false;
+	try {
+		if (move && fromField) quiet(() => h.deleteDragged());
+		else if (src) made = dragDelete(src);
+		setCaret(place.startContainer, place.startOffset);
+		selectionMoved();
+		const transfer = () => {
+			const dt = clipTransfer('ro', items);
+			storeOf(dt).allowed = allowed;
+			return dt;
+		};
+		const init = rich ? { data: null, dataTransfer: transfer(), targetRanges: [staticOf(place)] } : { data: text, dataTransfer: null };
+		if (!quiet(() => fireNative(n, new InputEvent('beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: 'insertFromDrop', ...init }))) || !host.isConnected) return true;
+		const smart = rich && !move && types.includes('text/plain') && !types.includes('text/uri-list');
+		if (editIn(host, () => dropInto(host, items, text, smart))) made = true;
+		if (src && src !== host) st.also = [host];
+		quiet(() => fireNative(host, new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertFromDrop', data: null, dataTransfer: transfer() })));
+		return true;
+	} finally {
+		endStep(st, made, undefined);
+	}
+}
+
+// dropping is set while a drop puts what it carries in place.
+let dropping = false;
+
+// dropInto puts what a drop carries, items, at the caret in host and
+// selects it: its markup, else a link to its URL, named by its text,
+// else its text, or the text where host takes only text; with smart,
+// with spaces around it as smartSpaces adds them.
+function dropInto(host, items, text, smart) {
+	text = text.replace(/\r\n?/g, '\n');
+	const [sn, so] = caret();
+	const before = new Range();
+	before.setStart(host, 0);
+	before.setEnd(sn, so);
+	const k = before.toString().length;
+	if (plainEdit) {
+		if (!text || !insertText(host, text)) return false;
+	} else {
+		const html = items.find(i => i.type === 'text/html')?.data;
+		const url = items.find(i => i.type === 'text/uri-list')?.data.split(/\r?\n/).find(l => l && l[0] !== '#');
+		if (!html && !url && !text) return false;
+		dropping = true;
+		try {
+			if (html) pasteHTML(host, html);
+			else if (url) {
+				const f = document.createDocumentFragment(), a = f.appendChild(document.createElement('a'));
+				a.href = url, a.textContent = text || url;
+				insertFragment(host, f, false);
+			} else insertFragment(host, textFragment(text, blockOf(sn, host), host), text.includes('\n') && text.endsWith('\n'));
+		} finally {
+			dropping = false;
+		}
+	}
+	const r = new Range();
+	r.setStart(...mostForward(...textPlace(host, k)));
+	r.setEnd(...caret());
+	if (smart) smartSpaces(r);
+	selection.range = r, selection.forward = true;
+	selectionMoved();
+	return true;
+}
+
+// textPlace is the place k characters of text into host's text nodes,
+// at the end of a text node rather than the start of the one after.
+function textPlace(host, k) {
+	const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+	let last = null;
+	for (let t = w.nextNode(); t; t = w.nextNode()) {
+		if (k <= t.data.length) return [t, k];
+		k -= t.data.length, last = t;
+	}
+	return last ? [last, last.data.length] : [host, 0];
+}
+
+// smartSpaces adds a space before range r of what went in, unless it
+// starts a paragraph or is after white space or what opens, and after
+// it, unless it ends one or is before white space or punctuation, as
+// Chrome's smart replace does: a no-break space where white space
+// collapses, but a space for the one after between two other
+// characters of a text node. r takes them in.
+function smartSpaces(r) {
+	const cjk = c => /[\u1100-\u1200\u2e80-\u2fe0\u2ff0-\u31c0\u3200-\ua4d0\uac00-\ud7af\uf900-\ufa60\ufe30-\ufe50\uff00-\ufff0]/.test(c);
+	const exempt = (c, before) => /\s/.test(c) || cjk(c) || (before ? '(["\'#$/-`{' : ')].,;:?\'!"%*-/}').includes(c) || !before && /\p{P}/u.test(c);
+	const sp = n => keepsSpaces(n.nodeType === 1 ? n : n.parentNode) ? ' ' : '\u00a0';
+	const after = runAt([r.endContainer, r.endOffset]);
+	if (after && after.i < after.s.length && !exempt(after.s[after.i], false)) {
+		let [n, o] = mostBackward(r.endContainer, r.endOffset);
+		if (n.nodeType !== 3 && n.childNodes[o - 1]?.nodeType === 3) n = n.childNodes[o - 1], o = n.data.length;
+		if (n.nodeType === 3) {
+			const between = o > 0 && o < n.data.length && !/\s/.test(n.data[o - 1]) && !/\s/.test(n.data[o]);
+			n.insertData(o, between ? ' ' : sp(n));
+			r.setEnd(n, o + 1);
+		} else {
+			const t = document.createTextNode(sp(n));
+			n.insertBefore(t, n.childNodes[o] ?? null);
+			r.setEnd(t, 1);
+		}
+	}
+	const before = runAt([r.startContainer, r.startOffset]);
+	if (before && before.i > 0 && !exempt(before.s[before.i - 1], true)) {
+		const [n, o] = mostForward(r.startContainer, r.startOffset);
+		if (n.nodeType === 3) n.insertData(o, sp(n));
+		else {
+			const t = document.createTextNode(sp(n));
+			n.insertBefore(t, n.childNodes[o] ?? null);
+			r.setStart(t, 0);
+		}
+	}
 }
 
 // nearestIn is the place in host for x, y by the rects of its text.
@@ -7518,6 +7716,12 @@ function editOp(id, op, data) {
 		userSelectAll(editingHost(n));
 		return false;
 	}
+	if (op === 'dropAt' || op === 'drop') {
+		const [x, y, a, b] = data.split(' ');
+		return op === 'dropAt' ? dropTakes(n, +x, +y, a === '1') : dropOp(n, +x, +y, a === '1', b === '1');
+	}
+	if (op === 'textInput') return textInputAt(n, data);
+	if (op === 'dragDelete') return dragDelete(n);
 	const host = editingHost(n);
 	if (!host) return false;
 	const was = plainEdit;
@@ -7757,7 +7961,7 @@ function history(op, id) {
 	if (s && s[0].isConnected && s[2].isConnected) restoreSelection(s);
 	else if (st.host.isConnected) setCaret(...firstPos(st.host));
 	selectionMoved();
-	(byCommand ? fireTrusted : fireNative)(st.host, new InputEvent('input', { bubbles: true, inputType: op }));
+	for (const host of [st.host, ...st.also ?? []]) (byCommand ? fireTrusted : fireNative)(host, new InputEvent('input', { bubbles: true, inputType: op }));
 	return true;
 }
 
@@ -8444,12 +8648,13 @@ function hasLines(f, blocks) {
 
 // insertionPoint is boundary point (n, o) in block b moved out of the
 // inline elements around it that style it, splitting them, and out of a
-// link at its ends but for text alone, or always for blocks.
+// link at its ends but for text alone, or always for blocks; for a drop,
+// only out of those it is at an end of.
 function insertionPoint(n, o, b, single, blocks) {
 	while (n !== b) {
 		if (n.nodeType === 3) {
 			const p = n.parentNode;
-			if (p === b) return [n, o];
+			if (p === b || dropping && !blocks && o > 0 && o < n.data.length) return [n, o];
 			if (p.localName === 'a' && !blocks && (single || o > 0 && o < n.data.length)) return [n, o];
 			if (o === 0) o = indexOf(n);
 			else if (o === n.data.length) o = indexOf(n) + 1;
@@ -8461,7 +8666,7 @@ function insertionPoint(n, o, b, single, blocks) {
 			continue;
 		}
 		const atStart = !showsBetween(n, 0, n, o), atEnd = !showsBetween(n, o, n, n.childNodes.length);
-		if (n.localName === 'a' && !blocks && (single || !atStart && !atEnd)) return [n, o];
+		if ((n.localName === 'a' || dropping) && !blocks && (single || !atStart && !atEnd)) return [n, o];
 		const p = n.parentNode, i = indexOf(n);
 		if (atStart) o = i;
 		else if (atEnd) o = i + 1;

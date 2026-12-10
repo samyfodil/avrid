@@ -158,11 +158,16 @@ type events struct {
 	noMouse bool
 	// dragFrom is what the main button pressed at dragAt would drag if
 	// the mouse moved far enough, with dragData, for the selection, the
-	// data it carries, and drag the drag in progress.
-	dragFrom Node
-	dragData [][2]string
-	dragAt   [2]float64
-	drag     *dragging
+	// data it carries, and dragHost the editing host it is in, if it is,
+	// and drag the drag in progress. inFieldSel is set while the press
+	// in a text field's selection may drag it, which a release with no
+	// drag ends with the caret where it is released.
+	dragFrom   Node
+	dragData   [][2]string
+	dragHost   Node
+	inFieldSel bool
+	dragAt     [2]float64
+	drag       *dragging
 	// docSelecting is set while the main button pressed outside a text
 	// field may select by dragging.
 	docSelecting bool
@@ -1412,7 +1417,12 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		p.events.pressing = false
 		if button == 0 {
 			p.events.dragFrom, p.events.dragData, p.events.dragAt = p.draggable(t), nil, [2]float64{x, y}
+			p.events.dragHost, p.events.inFieldSel = Node{}, false
 			switch {
+			case f.IsTextField() && p.Focused() == f && clicks == 1 && !m.Shift && p.inFieldSelection(f, x, y):
+				a, b, _ := f.Selection()
+				p.events.dragFrom, p.events.dragData = f, [][2]string{{"text/plain", f.Value()[a:b]}}
+				p.events.inFieldSel = true
 			case f.IsTextField() && p.Focused() == f:
 				p.placeCaret(f, x, y, m.Shift)
 				if clicks >= 2 {
@@ -1469,8 +1479,10 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		}
 		return
 	}
+	inFieldSel := false
 	if button == 0 {
-		p.events.dragFrom, p.events.dragData = Node{}, nil
+		inFieldSel = p.events.inFieldSel
+		p.events.dragFrom, p.events.dragData, p.events.dragHost, p.events.inFieldSel = Node{}, nil, Node{}, false
 	}
 	if button == 0 && p.barMouse(x, y, false, true) {
 		return
@@ -1500,6 +1512,10 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 	if button == 0 && p.events.docSelecting {
 		p.events.docSelecting = false
 		p.onEdit(hit, "release", pointData(x, y))
+	}
+	if f := p.Focused(); inFieldSel && f.IsTextField() {
+		p.placeCaret(f, x, y, false)
+		p.mouseSelected(f)
 	}
 	if last {
 		p.events.noMouse = false

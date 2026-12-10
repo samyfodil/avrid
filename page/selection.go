@@ -628,6 +628,52 @@ func (p *Page) placeCaret(t Node, x, y float64, extend bool) {
 	p.selMoved(s)
 }
 
+// fieldOffsetAt is the byte offset of focused text field t's value at
+// the caret stop nearest the point (x, y), px of the viewport.
+func (p *Page) fieldOffsetAt(t Node, x, y float64) (int, bool) {
+	lx, ly, ok := p.local(t, x, y)
+	if !ok {
+		return 0, false
+	}
+	return nearest(p.stops(t), lx, ly)
+}
+
+// inFieldSelection reports whether the point (x, y) is over text that
+// focused text field t has selected.
+func (p *Page) inFieldSelection(t Node, x, y float64) bool {
+	a, b, _ := t.Selection()
+	lx, ly, ok := p.local(t, x, y)
+	if a == b || !ok {
+		return false
+	}
+	stops := p.stops(t)
+	for _, s := range stops {
+		if int(s.Off) < a || int(s.Off) >= b || ly < float64(s.Y) || ly >= float64(s.Y+s.H) {
+			continue
+		}
+		next := float32(math.Inf(1))
+		for _, n := range stops {
+			if n.Y == s.Y && n.Off > s.Off && int(n.Off) <= b && n.X > s.X {
+				next = min(next, n.X)
+			}
+		}
+		if lx >= float64(s.X) && lx < float64(next) && !math.IsInf(float64(next), 1) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectField selects bytes [anchor, caret) of text field t's value as
+// the user does.
+func (p *Page) selectField(t Node, anchor, caret int) {
+	s := p.selOf(t)
+	s.setEnds(anchor, caret)
+	s.goal, s.reveal = math.NaN(), true
+	p.changed()
+	p.selMoved(s)
+}
+
 // editable reports whether the user can change text field t's value.
 func (t Node) editable() bool {
 	if _, ro := t.Attr("readonly"); ro {

@@ -70,6 +70,22 @@ func DecodeScaled(src []byte, out, scratch *pagemem.Arena, maxPixels, shift int)
 	return decodeJPEGProbe(src, dst{out: out, scratch: scratch, max: maxPixels}, nil, 8>>shift)
 }
 
+// Type is the MIME type of image file src, of the formats Decode
+// decodes, or "" if it is none of them.
+func Type(src []byte) string {
+	switch {
+	case len(src) >= 8 && string(src[:8]) == pngSig:
+		return "image/png"
+	case IsJPEG(src):
+		return "image/jpeg"
+	case len(src) >= 6 && (string(src[:6]) == "GIF87a" || string(src[:6]) == "GIF89a"):
+		return "image/gif"
+	case isWebP(src):
+		return "image/webp"
+	}
+	return ""
+}
+
 // IsJPEG reports whether src looks like a JPEG file.
 func IsJPEG(src []byte) bool {
 	return len(src) >= 3 && src[0] == 0xff && src[1] == 0xd8 && src[2] == 0xff

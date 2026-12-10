@@ -260,12 +260,24 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
     extends the selection by the granularity that made it.
   - A selection that starts in an editing host stays in it and focuses it. One that starts
     outside a host does not go into one.
-  - A press on a link, on a control other than a text field, or on content that
-    `user-select: none` keeps from being selected starts no selection. A selection's ends pass
+  - A press on a link, on an image that is not broken, on a control other than a text field,
+    or on content that `user-select: none` keeps from being selected starts no selection. A selection's ends pass
     over such content, and its text is not painted as selected.
   - A press inside a range leaves the range as it is. Dragging from there drags the selection,
     with its markup and text, and releasing where it was pressed clears it, or in editable
     content puts the caret there. A dragged link carries its markup as well as its address.
+- A drop on editable content or a text field is Chrome's. Unless `dragover` or `drop` is
+  canceled, it fires `textInput`, then for a move `beforeinput` and `input` `deleteByDrag`
+  where the selection was, then `beforeinput` and `input` `insertFromDrop` where it lands.
+  Dragging the selection of the focused content or text field moves it, unless Control is
+  held; any other drag copies. What goes in, then selected, is the drag's markup, else a link
+  to its URL, else its text; a text field or a `plaintext-only` host takes only text. Text
+  copied into rich content gets the spaces around it that Chrome's smart replace adds. Undo
+  takes back a move in one step.
+- A dragged image carries the address of the link it is in or its own, its markup and its
+  file. The file reaches the page's `dragstart`, `drag` and `dragend` but not what it is
+  dropped on, as in Chrome driven by Playwright, whose drags carry no file data. A script
+  cannot read the file of an image from another origin loaded without `crossorigin`.
 - Formatting is Chrome's. `bold`, `italic`, `underline`, `strikethrough`, `subscript` and
   `superscript` wrap the selected text in `<b>`, `<i>`, `<u>`, `<strike>`, `<sub>` and `<sup>`,
   or with `styleWithCSS` in a `<span>` with a style attribute, merged with the same element
@@ -310,8 +322,9 @@ Differences from Chrome:
 
 - A double click selects a word as `Intl.Segmenter` breaks words, so in Chinese or Japanese it
   selects one character, where Chrome's dictionary finds the word.
-- A selection, link or image dropped on editable content or a text field is not inserted there,
-  where Chrome inserts it, and moves a selection dragged out of editable content.
+- Undoing a drop into a text field fires `beforeinput` at the field and puts its selection back.
+  Chrome fires none, puts back the document's selection from before the drop and leaves the
+  field's selection at its start.
 - Lines are made of text and `<br>`s: ArrowUp and ArrowDown pass a line that holds only an image
   or an inline block, and the caret never lands next to one but for a mouse press beside a text
   field.

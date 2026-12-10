@@ -67,9 +67,8 @@ and setting an attribute to the value it has does not, where in Chrome it does.
 Editing content that is `contenteditable`, or a document in design mode, the page's or a
 frame's with no `src`, covers text, paragraphs, line breaks, deleting, selecting with the keys
 and the mouse, painting the selection and the caret, formatting by `execCommand` and Control+B,
-I and U, undo and redo, and copy, cut and paste. Gaps remain: what is dropped on editable
-content is not inserted, and a frame with no `src` is not laid out (docs/automation.md,
-Editing).
+I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a frame with no
+`src` is not laid out (docs/automation.md, Editing).
 
 ### Loading
 
