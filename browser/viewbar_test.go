@@ -50,6 +50,7 @@ func TestViewportOverflowChrome(t *testing.T) {
 		{"across", `<div style="width:600px;height:260px"></div>`, "420 265 600 265"},
 		{"hidden", `<style>html{overflow-x:hidden}</style><div style="width:600px;` + box + `"></div>`, "420 280 600 280"},
 		{"body hidden", `<style>body{overflow-x:hidden}</style><div style="width:600px;` + box + `"></div>`, "420 280 600 280"},
+		{"ltr body", `<html dir=rtl><body dir=ltr><div style="width:600px;` + box + `"></div>`, "420 265 600 265"},
 	} {
 		p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": style + c.body})
 		if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {

@@ -606,11 +606,12 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		l.setKey(phaseInline)
 	}
 	e.viewportScroller, e.viewportBody = e.viewportElements()
+	rtl := false
 	if e.root != 0 {
-		e.rootWM = e.styleOf(e.root).Writing
+		e.rootWM, rtl = e.styleOf(e.root).Writing, e.styleOf(e.root).RTL()
 		for b := d.FirstChild(e.root); b != 0; b = d.Next(b) {
 			if d.IsHTML(b, dom.TagBody) && d.IsHTML(e.root, dom.TagHTML) {
-				e.rootWM = e.styleOf(b).Writing
+				e.rootWM, rtl = e.styleOf(b).Writing, e.styleOf(b).RTL()
 				break
 			}
 		}
@@ -634,7 +635,12 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	e.placePending(0, true, 0, 0, vw, e.vh)
 	e.pinning = false
 	e.placeSticky(vw, e.vh, e.scrollX(), e.scrollY())
-	l.ScrollW = max(int(math.Round(float64(e.right))), int(vw))
+	// A right-to-left viewport scrolls across what reaches past its left
+	// edge, which the canvas does not hold: it does not scroll across.
+	l.ScrollW = int(vw)
+	if !rtl {
+		l.ScrollW = max(int(math.Round(float64(e.right))), int(vw))
+	}
 	l.Pinned = l.Pinned || e.pins.Len() > 0 && !e.layered
 	l.Height = int(math.Round(float64(y + max(st.sum(), 0)))) // as Chrome rounds scrollHeight
 	e.viewportBars(float32(width), float32(height), gx, gy, float32(l.Height))

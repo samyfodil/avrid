@@ -580,7 +580,9 @@ child process. Differences from Chrome:
   them, as Blink decides (`TestViewportOverflowChrome`). It scrolls across as Chrome's does, by
   scripts, the wheel (turned down with Shift held, but on macOS), the keys, the bar, clicks,
   fragments and `scrollIntoView` (`TestViewportScrollAcrossChrome`). The page's canvas is as wide
-  as what it scrolls across, up to half of `MaxMemory`; content past that shows blank;
+  as what it scrolls across, up to half of `MaxMemory`; content past that shows blank. A
+  right-to-left viewport (body's direction, or the root's without a body) does not scroll across
+  yet: Chrome scrolls it across what reaches past its left edge, `scrollX` from 0 down;
 - with `FullPage`, the whole document, as wide as its `scrollWidth` and as tall as its
   `scrollHeight` measured first, up to `MaxHeight` (16384 px unless set): the page as it shows
   it scrolled where it is, laid out again without its scroll bars, as Chrome lays it out to take
