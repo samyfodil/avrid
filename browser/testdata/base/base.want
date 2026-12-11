@@ -129,3 +129,6 @@ frozen reset http://t.test/s/t/f/
 frozen again http://t.test/s/t/f/
 frozen gone http://t.test/v/w
 asked /v/k.png
+scheme data http://t.test/v/w http://t.test/v/x.html?q#h
+scheme javascript http://t.test/v/w http://t.test/v/x.html?q#h
+scheme spaces http://t.test/sp/

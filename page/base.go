@@ -219,3 +219,9 @@ func withoutHash(u string) string {
 	s, _, _ := strings.Cut(u, "#")
 	return s
 }
+
+// hasScheme reports whether URL u starts with scheme, its colon included,
+// in any case.
+func hasScheme(u []byte, scheme string) bool {
+	return len(u) >= len(scheme) && bytes.EqualFold(u[:len(scheme)], []byte(scheme))
+}

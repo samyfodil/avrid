@@ -75,8 +75,10 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 				if f := opt.baseFrom(d); f != opt.BaseURL {
 					from = cleanURL(bytesIn(scratch, 3*len(f)), unsafe.Slice(unsafe.StringData(f), len(f)))
 				}
-				u := resolve(scratch, from, href)
-				base = append(bytesIn(a, len(u)), u...)
+				// A data: or javascript: URL is no base URL, as in Chrome.
+				if u := resolve(scratch, from, href); !hasScheme(u, "data:") && !hasScheme(u, "javascript:") {
+					base = append(bytesIn(a, len(u)), u...)
+				}
 				scratch.Reset()
 			}
 		case t == dom.TagImg:

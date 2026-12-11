@@ -540,7 +540,8 @@ A document's base URL is that of its first `<base href>` as the document is now,
 `baseURI`, the URLs of its links, images, scripts and forms, and what it loads from then on,
 `fetch` and `XMLHttpRequest` too, follow a base element put in, changed or taken out, and a URL
 `history.pushState` pushes. A base element's `href` resolves against the document's URL as it
-was when a base element last changed, which a URL pushed since does not change. What the
+was when a base element last changed, which a URL pushed since does not change, and one that
+resolves to a `data:` or `javascript:` URL gives the document's URL instead. What the
 document loaded before stays as Chrome keeps it: an image until its source is set again, even
 to what it was, a style sheet link until its `href` or `rel` changes or it is put in the
 document again, a style element's sheet, the rules the CSSOM adds to it too, until its text

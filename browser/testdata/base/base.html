@@ -136,6 +136,18 @@ function phase(n) {
 		r.push(n + ' gone ' + document.baseURI);
 		return r.join('\n');
 	}
+	case 'scheme': {
+		const u = document.createElement('base');
+		u.href = 'data:text/html,x';
+		document.head.prepend(u);
+		const r = [n + ' data ' + document.baseURI + ' ' + a.href];
+		u.href = 'javascript:void(0)';
+		r.push(n + ' javascript ' + document.baseURI + ' ' + a.href);
+		u.href = ' /sp/ ';
+		r.push(n + ' spaces ' + document.baseURI);
+		u.remove();
+		return r.join('\n');
+	}
 	}
 }
 </script>

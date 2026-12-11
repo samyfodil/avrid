@@ -43,7 +43,8 @@ func baseIn(d *dom.Document, root dom.Ref, fallback string) *url.URL {
 }
 
 // baseFor is the base URL base element n, if not 0, gives, its href
-// resolved against from, or from.
+// resolved against from, or from. A data: or javascript: URL gives from,
+// as in Chrome.
 func baseFor(d *dom.Document, n dom.Ref, from string) *url.URL {
 	base, err := url.Parse(from)
 	if err != nil {
@@ -53,7 +54,7 @@ func baseFor(d *dom.Document, n dom.Ref, from string) *url.URL {
 		return base
 	}
 	href, _ := d.Attr(n, "href")
-	if u, err := base.Parse(strings.TrimSpace(string(href))); err == nil {
+	if u, err := base.Parse(strings.TrimSpace(string(href))); err == nil && u.Scheme != "data" && u.Scheme != "javascript" {
 		return u
 	}
 	return base
