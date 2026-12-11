@@ -317,8 +317,9 @@ const propertyValid = (name, value) => name.startsWith('--') || H.supportsDecl(n
 // declarations, the ones valid(name, value) refuses left out, and, if
 // rules is given, its nested rules and the declarations after them.
 function declarations(toks, a, b, m, valid, cx, rules = null) {
-	let decls = new Map();
-	const out = decls;
+	const props = valid === propertyValid || valid === keyframeValid;
+	let decls = new Map(), raw = [];
+	const out = decls, groups = [[decls, raw]];
 	for (let i = a; i < b;) {
 		const t = toks[i];
 		if (t.t === 'ws' || t.t === ';') { i++; continue; }
@@ -350,16 +351,25 @@ function declarations(toks, a, b, m, valid, cx, rules = null) {
 			i = m[j] + 1;
 			continue;
 		}
-		const d = declaration(toks, i, j, valid);
+		const d = declaration(toks, i, j, props ? null : valid);
 		if (d) {
 			if (!decls) {
 				decls = new Map();
+				groups.push([decls, raw = []]);
 				rules.push(ruleOf(CSSNestedDeclarations, { kind: 'nested-decls', decls, src: null }));
 			}
-			decls.delete(d[0]);
-			decls.set(d[0], d[1]);
+			if (props) raw.push([d[0], d[1].value, !!d[1].important]);
+			else {
+				decls.delete(d[0]);
+				decls.set(d[0], d[1]);
+			}
 		}
 		i = j + 1;
+	}
+	if (props) {
+		for (const [map, list] of groups) {
+			for (const [k, v] of api.declBlock(list, valid === keyframeValid)) map.set(k, v);
+		}
 	}
 	return out;
 }
@@ -591,7 +601,7 @@ function parseOne(src, cx) {
 
 // ── serializing ─────────────────────────────────────────────────────────
 
-const declText = d => [...d].map(([k, v]) => `${k}: ${v.value}${v.important ? ' !important' : ''};`).join(' ');
+const declText = d => api.declText(d);
 const blockOf = (head, d) => { const t = declText(d); return `${head} { ${t ? t + ' ' : ''}}`; };
 const groupOf = (head, rules, go) => `${head} {\n${rules.map(r => '  ' + cssText(r, go) + '\n').join('')}}`;
 
@@ -933,6 +943,8 @@ function styleOf(r, C, valid = propertyValid) {
 			s.decls = m;
 			changed(r);
 		},
+		props: valid === propertyValid || valid === keyframeValid,
+		noImportant: valid === keyframeValid,
 		valid: (p, v) => valid(p, v, ''),
 	});
 }

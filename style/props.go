@@ -232,6 +232,7 @@ const (
 	pScrollbarWidth
 	pTextWrapMode
 	pTextWrapStyle
+	pWhiteSpaceCollapse
 	pFontVariationSettings
 	pInteractivity
 	pUserSelect
@@ -339,7 +340,7 @@ var propNames = map[string]Prop{
 	"background-clip": pBackgroundClip, "-webkit-background-clip": pBackgroundClip, "font-variant": pFontVariant,
 	"font-stretch": pFontStretch, "font-variation-settings": pFontVariationSettings, "border-collapse": pBorderCollapse, "caption-side": pCaptionSide,
 	"table-layout": pTableLayout, "direction": pDirection, "unicode-bidi": pUnicodeBidi, "scrollbar-width": pScrollbarWidth,
-	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap,
+	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap, "white-space-collapse": pWhiteSpaceCollapse,
 	"writing-mode": pWritingMode, "-webkit-writing-mode": pWritingMode, "text-orientation": pTextOrientation, "-webkit-text-orientation": pTextOrientation,
 	"math-style": pMathStyle, "math-shift": pMathShift, "math-depth": pMathDepth,
 	"cursor": pCursor, "pointer-events": pPointerEvents, "interactivity": pInteractivity,
@@ -455,6 +456,9 @@ func lookupProp(name []byte) (uint16, bool) {
 }
 
 func validProp(prop uint16, mem *pagemem.Memory, toks []css.Token) bool {
+	if globalKeyword(mem, toks) != kwNone {
+		return true
+	}
 	var s Style
 	ps := Root()
 	s = inherit(&ps)
@@ -521,7 +525,7 @@ var inheritedProps = [numLonghands]bool{
 	pFillOpacity: true, pStrokeOpacity: true, pFillRule: true, pStrokeLinecap: true, pStrokeLinejoin: true,
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
 	pAccentColor: true, pCaretColor: true, pMarkerStart: true, pMarkerMid: true, pMarkerEnd: true, pDominantBaseline: true,
-	pOrphans: true, pWidows: true, pMathStyle: true, pMathShift: true, pMathDepth: true, pTextWrapMode: true, pTextWrapStyle: true,
+	pOrphans: true, pWidows: true, pMathStyle: true, pMathShift: true, pMathDepth: true, pTextWrapMode: true, pTextWrapStyle: true, pWhiteSpaceCollapse: true,
 }
 
 // longhands lists the longhands a shorthand sets.
@@ -995,6 +999,8 @@ func copyProp(p Prop, dst, src *Style) {
 		dst.Bars = src.Bars
 	case pTextWrapMode:
 		dst.WhiteSpace = dst.WhiteSpace.withWrap(src.WhiteSpace.Wrap())
+	case pWhiteSpaceCollapse:
+		dst.WhiteSpace = src.WhiteSpace.withWrap(dst.WhiteSpace.Wrap())
 	case pTextWrapStyle:
 		dst.WrapStyle = src.WrapStyle
 	case pTextDecorationLine:

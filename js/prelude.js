@@ -2143,10 +2143,10 @@ const tokenList = (el, attr, supported) => {
 	return m[attr] ??= new DOMTokenList(made, el, attr, supported);
 };
 
-// parseStyle splits a style attribute into its declarations, in order,
-// minding strings and brackets.
+// parseStyle splits declaration text into its declarations, in order,
+// minding strings and brackets: [name, value, important] each.
 function parseStyle(s) {
-	const out = new Map();
+	const out = [];
 	let i = 0;
 	while (i < s.length) {
 		let j = i, depth = 0, quote = '';
@@ -2165,13 +2165,10 @@ function parseStyle(s) {
 		if (k > 0) {
 			const name = propName(decl.slice(0, k).trim());
 			let value = decl.slice(k + 1).trim();
-			let important = '';
+			let important = false;
 			const m = /\s*!\s*important$/i.exec(value);
-			if (m) { important = 'important'; value = value.slice(0, m.index); }
-			if (name) {
-				out.delete(name);
-				out.set(name, { value, important });
-			}
+			if (m) { important = true; value = value.slice(0, m.index); }
+			if (name) out.push([name, value, important]);
 		}
 		i = j + 1;
 	}
@@ -2191,17 +2188,80 @@ const kebab = p => p === 'cssFloat' ? 'float' : p.startsWith('--') ? p :
 const hasProperty = (t, k) => typeof k !== 'string' || k in t ? Reflect.has(t, k) :
 	!k.startsWith('--') && h.isProperty(kebab(k));
 
-// declarations are the declarations of el's style attribute, which
-// setDeclarations writes back.
-const declarations = el => parseStyle(el.getAttribute('style') || '');
-const declText = m => [...m].map(([k, v]) => k + ': ' + v.value + (v.important ? ' !important' : '') + ';').join(' ');
-function setDeclarations(el, m) {
-	el.setAttribute('style', declText(m));
+// A declaration block maps each property to its declaration, {value,
+// important, sub}: a shorthand is kept as its longhands, and sub names
+// the shorthand whose value, with var() in it, a longhand waits for.
+let shorthandSet = null;
+const isShorthand = p => (shorthandSet ??= new Set(h.declShorthands().split('\0'))).has(p);
+const longhandLists = new Map();
+function longhands(p) {
+	let l = longhandLists.get(p);
+	if (l === undefined) {
+		const t = h.declLonghands(p);
+		longhandLists.set(p, l = t ? t.split('\0') : null);
+	}
+	return l;
 }
 
-// A CSSStyleDeclaration works on the declarations io gives, as text()
-// and map(), and takes, as setText(text) and setMap(map), which the
-// declarations a value io.valid(name, value) refuses keep out of.
+// expanded is the declarations, [name, declaration] each, that
+// declaration name: value gives a block, null if it is not valid.
+function expanded(name, value, important) {
+	const t = h.declExpand(name, value, important);
+	if (t === null) return null;
+	const f = t.split('\0'), out = [];
+	for (let i = 0; i + 3 < f.length; i += 4) out.push([f[i], { value: f[i + 1], important: f[i + 2] ? 'important' : '', sub: f[i + 3] }]);
+	return out;
+}
+
+// declBlock is the block that declarations ds, [name, value, important]
+// each, give as Chrome parses them: the last declaration of a property
+// wins, an important one over the others, and the important ones come
+// last; noImportant leaves those out.
+function declBlock(ds, noImportant = false) {
+	const all = [];
+	for (const [name, value, important] of ds) {
+		if (important && noImportant) continue;
+		const e = expanded(name, value, important);
+		if (e) all.push(...e);
+	}
+	const seen = new Set(), imp = [], rest = [];
+	for (let i = all.length - 1; i >= 0; i--) {
+		const [n, d] = all[i];
+		if (d.important && !seen.has(n)) { seen.add(n); imp.push(all[i]); }
+	}
+	for (let i = all.length - 1; i >= 0; i--) {
+		const [n, d] = all[i];
+		if (!d.important && !seen.has(n)) { seen.add(n); rest.push(all[i]); }
+	}
+	return new Map([...rest.reverse(), ...imp.reverse()]);
+}
+
+const flat = m => [...m].map(([k, d]) => k + '\0' + d.value + '\0' + (d.important ? '1' : '') + '\0' + (d.sub || '')).join('\0');
+// blockText is block m's text as Chrome serializes it.
+const blockText = m => m.size ? h.declText(flat(m)) : '';
+
+// declarations are the block of el's style attribute, which
+// setDeclarations writes back.
+const styleBlocks = new WeakMap();
+function declarations(el) {
+	const src = el.getAttribute('style') || '';
+	const c = styleBlocks.get(el);
+	if (c && c.src === src) return new Map(c.m);
+	const m = declBlock(parseStyle(src));
+	styleBlocks.set(el, { src, m: new Map(m) });
+	return m;
+}
+function setDeclarations(el, m) {
+	const src = blockText(m);
+	el.setAttribute('style', src);
+	styleBlocks.set(el, { src, m: new Map(m) });
+}
+
+// A CSSStyleDeclaration works on the block io gives, as text() and map(),
+// and takes, as setText(text) and setMap(map). If io.props, its
+// declarations are of properties, shorthands kept as longhands, and
+// io.noImportant keeps important ones out; else they are descriptors,
+// io.valid(name, value) refusing those that are not.
 class CSSStyleDeclaration {
 	#io;
 	constructor(key, io) {
@@ -2213,38 +2273,64 @@ class CSSStyleDeclaration {
 	get length() { return this.#io.map().size; }
 	item(i) { return [...this.#io.map().keys()][i] || ''; }
 	getPropertyValue(p) {
-		const d = this.#io.map().get(propName(p));
-		return d ? d.value : '';
+		p = propName(p);
+		const m = this.#io.map(), d = m.get(p);
+		if (d) return d.sub ? '' : d.value;
+		return this.#io.props && isShorthand(p) ? h.declValue(flat(m), p) : '';
 	}
 	getPropertyPriority(p) {
-		const d = this.#io.map().get(propName(p));
-		return d ? d.important : '';
+		p = propName(p);
+		const m = this.#io.map(), d = m.get(p);
+		if (d) return d.important;
+		const ls = this.#io.props && longhands(p);
+		return ls && ls.every(l => m.get(l)?.important) ? 'important' : '';
 	}
 	setProperty(p, v, priority = undefined) {
 		p = propName(p);
 		priority = priority == null ? '' : String(priority);
 		if (priority !== '' && priority.toLowerCase() !== 'important') return;
-		const m = this.#io.map();
-		if (v == null || v === '') {
-			if (!m.delete(p)) return;
-		} else {
-			v = String(v).trim();
-			if (this.#io.valid && !this.#io.valid(p, v)) return;
-			m.set(p, { value: v, important: priority && 'important' });
+		const important = priority && 'important';
+		if (v == null || (v = String(v)) === '') {
+			this.removeProperty(p);
+			return;
 		}
-		this.#io.setMap(m);
+		let ds;
+		if (this.#io.props) {
+			if (important && this.#io.noImportant) return;
+			ds = expanded(p, v, !!important);
+			if (!ds) return;
+		} else {
+			v = v.trim();
+			if (this.#io.valid && !this.#io.valid(p, v)) return;
+			ds = [[p, { value: v, important, sub: '' }]];
+		}
+		const m = this.#io.map();
+		let changed = false;
+		for (const [n, d] of ds) {
+			const o = m.get(n);
+			if (o && o.value === d.value && o.important === d.important && (o.sub || '') === d.sub) continue;
+			m.set(n, d);
+			changed = true;
+		}
+		if (changed) this.#io.setMap(m);
 	}
+	// removeProperty is, as Chrome's, "" for a shorthand.
 	removeProperty(p) {
-		const v = this.getPropertyValue(p);
-		this.setProperty(p, '');
+		p = propName(p);
+		const ls = this.#io.props && longhands(p), m = this.#io.map();
+		const v = ls ? '' : this.getPropertyValue(p);
+		let changed = false;
+		for (const n of ls || [p]) changed = m.delete(n) || changed;
+		if (changed) this.#io.setMap(m);
 		return v;
 	}
 	[Symbol.iterator]() { return [...this.#io.map().keys()][Symbol.iterator](); }
 }
 
 const attrStyle = el => ({
-	text: () => declText(declarations(el)),
-	setText: v => el.setAttribute('style', v),
+	props: true,
+	text: () => blockText(declarations(el)),
+	setText: v => setDeclarations(el, declBlock(parseStyle(v))),
 	map: () => declarations(el),
 	setMap: m => setDeclarations(el, m),
 });
@@ -10936,7 +11022,7 @@ return {
 		listenersThrew: ev => !!state.get(ev)?.threw,
 		dispatching: ev => !!state.get(ev)?.dispatching,
 		isWindow: o => winRefs.has(o),
-		wrap, AbortController, weak, deref, scheduler, scheduling, eventCounts, host: h, ref: o => refs.get(o) || 0, declarations: declProxy,
+		wrap, AbortController, weak, deref, scheduler, scheduling, eventCounts, host: h, ref: o => refs.get(o) || 0, declarations: declProxy, declBlock, declText: blockText,
 		peek: r => nodes.get(r) || (loose.has(r) ? deref(loose.get(r)) : undefined),
 		onLink: f => { linkHook = f; },
 		filesOf: input => pickedFiles(input).list,

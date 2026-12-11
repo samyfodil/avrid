@@ -1076,7 +1076,7 @@ func (c *computer) withMarker(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref 
 func markerProp(p Prop) bool {
 	switch p {
 	case pColor, pFont, pFontSize, pFontWeight, pFontStyle, pFontFamily, pFontVariant, pFontStretch, pFontVariationSettings,
-		pFontKerning, pFontFeatureSettings, pFontVariantLigatures, pContent, pWhiteSpace,
+		pFontKerning, pFontFeatureSettings, pFontVariantLigatures, pContent, pWhiteSpace, pWhiteSpaceCollapse, pTextWrapMode,
 		pLineHeight, pLetterSpacing, pWordSpacing, pTextTransform, pDirection, pUnicodeBidi:
 		return true
 	}

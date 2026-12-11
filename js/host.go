@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/samyfodil/avrid/cssom"
 	"github.com/samyfodil/avrid/page"
 	wjs "github.com/samyfodil/warp/js"
 	"golang.org/x/net/publicsuffix"
@@ -595,6 +596,29 @@ func (r *Runtime) host() wjs.Value {
 	set("validSelector", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.ValidSelector(str(c, 0))), nil })
 	set("supportsDecl", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(p.SupportsDecl(str(c, 0), str(c, 1))), nil
+	})
+	// declExpand(name, value, important) is the declarations, in the form
+	// js/decls.go gives, that declaration name: value gives a block, null
+	// if it is not valid; declText(decls) and declValue(decls, name) are
+	// a block's text and a property's value in it, declLonghands(name) a
+	// shorthand's longhands, NUL-separated, and declShorthands() the
+	// shorthands made from their longhands.
+	set("declExpand", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ds, ok := cssom.Expand(str(c, 0), str(c, 1), c.Argument(2).ToBoolean(), p.SupportsDecl)
+		if !ok {
+			return val(nil), nil
+		}
+		return val(declsText(ds)), nil
+	})
+	set("declText", func(c wjs.FunctionCall) (wjs.Value, error) { return val(cssom.Text(declsOf(str(c, 0)))), nil })
+	set("declValue", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(cssom.Value(declsOf(str(c, 0)), str(c, 1))), nil
+	})
+	set("declLonghands", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(strings.Join(cssom.Longhands(str(c, 0)), "\x00")), nil
+	})
+	set("declShorthands", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(strings.Join(cssom.Shorthands(), "\x00")), nil
 	})
 	set("imageURL", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).ImageURL()), nil })
 	// The document's font faces, by the ids page.FontFace gives them, and

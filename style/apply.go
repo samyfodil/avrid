@@ -444,26 +444,8 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		s.TextIndent, s.IndentPct = v.px, v.pct
 		return true
-	case pWhiteSpace:
-		w, ok := r.ident()
-		if !ok || !r.done() {
-			return false
-		}
-		switch {
-		case equalFold(w, "normal"):
-			s.WhiteSpace = WSNormal
-		case equalFold(w, "nowrap"):
-			s.WhiteSpace = WSNoWrap
-		case equalFold(w, "pre"):
-			s.WhiteSpace = WSPre
-		case equalFold(w, "pre-wrap"), equalFold(w, "break-spaces"):
-			s.WhiteSpace = WSPreWrap
-		case equalFold(w, "pre-line"):
-			s.WhiteSpace = WSPreLine
-		default:
-			return false
-		}
-		return true
+	case pWhiteSpace, pWhiteSpaceCollapse:
+		return a.whiteSpace(p, &r)
 	case pVerticalAlign:
 		if w, ok := r.ident(); ok {
 			v, ok := valign(w)
@@ -1998,6 +1980,69 @@ func flexBit(bit uint8, on bool) uint8 {
 // flexFlow reads flex-direction, flex-wrap or the flex-flow shorthand.
 // textWrap applies text-wrap, or its longhand p, from r: the mode sets
 // whether s.WhiteSpace wraps.
+// whiteSpace applies white-space, a keyword of it or its collapse and
+// wrap mode in either order, or white-space-collapse, which keeps the
+// wrap mode.
+func (a *applier) whiteSpace(p Prop, r *reader) bool {
+	s := a.s
+	if p == pWhiteSpace {
+		save := r.i
+		if w, ok := r.ident(); ok && r.done() {
+			for _, k := range [...]struct {
+				name string
+				ws   WhiteSpace
+			}{{"normal", WSNormal}, {"nowrap", WSNoWrap}, {"pre", WSPre}, {"pre-wrap", WSPreWrap}, {"break-spaces", WSPreWrap}, {"pre-line", WSPreLine}} {
+				if equalFold(w, k.name) {
+					s.WhiteSpace = k.ws
+					return true
+				}
+			}
+		}
+		r.i = save
+	}
+	collapse, wrap := WhiteSpace(255), -1
+	for !r.done() {
+		w, ok := r.ident()
+		if !ok {
+			return false
+		}
+		c, m := WhiteSpace(255), -1
+		switch {
+		case equalFold(w, "collapse"):
+			c = WSNormal
+		case equalFold(w, "preserve"), equalFold(w, "break-spaces"):
+			c = WSPreWrap
+		case equalFold(w, "preserve-breaks"):
+			c = WSPreLine
+		case equalFold(w, "wrap"):
+			m = 1
+		case equalFold(w, "nowrap"):
+			m = 0
+		default:
+			return false
+		}
+		switch {
+		case c != 255 && collapse == 255:
+			collapse = c
+		case m >= 0 && wrap < 0 && p == pWhiteSpace:
+			wrap = m
+		default:
+			return false
+		}
+	}
+	switch {
+	case collapse == 255 && wrap < 0:
+		return false
+	case p == pWhiteSpaceCollapse:
+		s.WhiteSpace = collapse.withWrap(s.WhiteSpace.Wrap())
+		return true
+	case collapse == 255:
+		collapse = WSNormal
+	}
+	s.WhiteSpace = collapse.withWrap(wrap != 0)
+	return true
+}
+
 func (a *applier) textWrap(p Prop, r *reader) bool {
 	mode, ws := -1, -1
 	for !r.done() {

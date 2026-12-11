@@ -1,0 +1,202 @@
+package cssom
+
+import (
+	"math"
+	"strconv"
+	"strings"
+)
+
+// canon is longhand name's value v as Chrome writes a declared value, in
+// the parts this package knows: numbers and units, a length 0 with its
+// unit, colors in rgb(), color keywords in lower case.
+func canon(name, v string, ok Valid) string {
+	ps := split(v)
+	color := strings.HasSuffix(name, "color")
+	for i, p := range ps {
+		switch {
+		case p == "/" || p == ",":
+		case p[0] == '#':
+			if c, good := hexColor(p[1:]); good {
+				ps[i] = c
+			}
+		case strings.HasSuffix(p, ")"):
+			ps[i] = canonFunc(p)
+		default:
+			if n, good := canonNumber(p); good {
+				ps[i] = n
+				if n == "0" && !ok(name, "1") && ok(name, "0px") {
+					ps[i] = "0px"
+				}
+			} else if color && ident(p) {
+				ps[i] = strings.ToLower(p)
+			}
+		}
+	}
+	return join(ps)
+}
+
+// canonNumber is number or dimension p as Chrome writes it.
+func canonNumber(p string) (string, bool) {
+	end := 0
+	for end < len(p) && (p[end] >= '0' && p[end] <= '9' || p[end] == '.' || p[end] == '+' || p[end] == '-' ||
+		(p[end] == 'e' || p[end] == 'E') && end+1 < len(p) && (p[end+1] >= '0' && p[end+1] <= '9' || p[end+1] == '-' || p[end+1] == '+')) {
+		end++
+	}
+	if end == 0 {
+		return "", false
+	}
+	f, err := strconv.ParseFloat(p[:end], 64)
+	if err != nil {
+		return "", false
+	}
+	unit := p[end:]
+	for i := 0; i < len(unit); i++ {
+		if c := unit[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '%') {
+			return "", false
+		}
+	}
+	return formatNumber(f) + strings.ToLower(unit), true
+}
+
+// formatNumber is f with at most six significant digits, as Chrome writes
+// numbers.
+func formatNumber(f float64) string {
+	if f == 0 {
+		return "0"
+	}
+	s := strconv.FormatFloat(f, 'g', 6, 64)
+	if strings.ContainsAny(s, "e") {
+		s = strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return s
+}
+
+// canonFunc is function p with its name in lower case and the numbers of
+// its arguments as Chrome writes them; rgb() and rgba() are written as
+// Chrome writes colors, and math functions as they are.
+func canonFunc(p string) string {
+	open := strings.IndexByte(p, '(')
+	if open <= 0 {
+		return p
+	}
+	name := strings.ToLower(p[:open])
+	switch name {
+	case "url", "var", "env", "attr", "calc", "min", "max", "clamp", "format", "local":
+		return p
+	}
+	args := split(p[open+1 : len(p)-1])
+	if name == "rgb" || name == "rgba" {
+		if c, good := rgbColor(args); good {
+			return c
+		}
+	}
+	for i, a := range args {
+		switch {
+		case strings.HasSuffix(a, ")"):
+			args[i] = canonFunc(a)
+		default:
+			if n, good := canonNumber(a); good {
+				args[i] = n
+			}
+		}
+	}
+	return name + "(" + join(args) + ")"
+}
+
+// hexColor is the rgb() or rgba() of hex color digits h.
+func hexColor(h string) (string, bool) {
+	var c [4]int
+	c[3] = 255
+	digit := func(i int) (int, bool) {
+		v, err := strconv.ParseUint(h[i:i+1], 16, 8)
+		return int(v), err == nil
+	}
+	switch len(h) {
+	case 3, 4:
+		for i := range len(h) {
+			d, good := digit(i)
+			if !good {
+				return "", false
+			}
+			c[i] = d * 17
+		}
+	case 6, 8:
+		for i := 0; i < len(h); i += 2 {
+			v, err := strconv.ParseUint(h[i:i+2], 16, 8)
+			if err != nil {
+				return "", false
+			}
+			c[i/2] = int(v)
+		}
+	default:
+		return "", false
+	}
+	alpha := ""
+	if c[3] != 255 {
+		alpha = alphaText(c[3])
+	}
+	return colorText(c[0], c[1], c[2], alpha), true
+}
+
+// colorText is a color of channels r, g and b, 0 to 255, and alpha, ""
+// for opaque, as Chrome writes it.
+func colorText(r, g, b int, alpha string) string {
+	rgb := strconv.Itoa(r) + ", " + strconv.Itoa(g) + ", " + strconv.Itoa(b)
+	if alpha == "" {
+		return "rgb(" + rgb + ")"
+	}
+	return "rgba(" + rgb + ", " + alpha + ")"
+}
+
+// alphaText is alpha a, 0 to 255, with two decimals if they give a back,
+// or else three.
+func alphaText(a int) string {
+	f := float64(a) / 255
+	two := math.Round(f*100) / 100
+	if int(math.Round(two*255)) == a {
+		return strconv.FormatFloat(two, 'f', -1, 64)
+	}
+	return strconv.FormatFloat(math.Round(f*1000)/1000, 'f', -1, 64)
+}
+
+// rgbColor is the color of rgb() or rgba() arguments args, if they are
+// numbers or percentages.
+func rgbColor(args []string) (string, bool) {
+	var vs []string
+	slash := false
+	for _, a := range args {
+		switch a {
+		case ",":
+		case "/":
+			slash = true
+		default:
+			vs = append(vs, a)
+		}
+	}
+	if len(vs) != 3 && len(vs) != 4 || slash && len(vs) != 4 {
+		return "", false
+	}
+	var c [3]int
+	alpha := ""
+	for i, v := range vs {
+		pct := strings.HasSuffix(v, "%")
+		f, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64)
+		if err != nil {
+			return "", false
+		}
+		if i == 3 {
+			if pct {
+				f /= 100
+			}
+			if f = math.Max(0, math.Min(1, f)); f < 1 {
+				alpha = formatNumber(f)
+			}
+			continue
+		}
+		if pct {
+			f = f / 100 * 255
+		}
+		c[i] = int(math.Round(math.Max(0, math.Min(255, f))))
+	}
+	return colorText(c[0], c[1], c[2], alpha), true
+}

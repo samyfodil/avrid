@@ -1,0 +1,152 @@
+margin: 1px => "margin: 1px;" | margin-top=1px, margin-right=1px, margin-bottom=1px, margin-left=1px
+margin: 1px 2px => "margin: 1px 2px;" | margin-top=1px, margin-right=2px, margin-bottom=1px, margin-left=2px
+margin: 1px 2px 3px => "margin: 1px 2px 3px;" | margin-top=1px, margin-right=2px, margin-bottom=3px, margin-left=2px
+margin: 1px 2px 3px 4px => "margin: 1px 2px 3px 4px;" | margin-top=1px, margin-right=2px, margin-bottom=3px, margin-left=4px
+margin: 1px 1px 1px 1px => "margin: 1px;" | margin-top=1px, margin-right=1px, margin-bottom=1px, margin-left=1px
+margin: auto 0 => "margin: auto 0px;" | margin-top=auto, margin-right=0px, margin-bottom=auto, margin-left=0px
+padding: 1em 0 => "padding: 1em 0px;" | padding-top=1em, padding-right=0px, padding-bottom=1em, padding-left=0px
+inset: 0 => "inset: 0px;" | top=0px, right=0px, bottom=0px, left=0px
+inset: 1px auto => "inset: 1px auto;" | top=1px, right=auto, bottom=1px, left=auto
+gap: 4px => "gap: 4px;" | row-gap=4px, column-gap=4px
+gap: 4px 8px => "gap: 4px 8px;" | row-gap=4px, column-gap=8px
+overflow: hidden => "overflow: hidden;" | overflow-x=hidden, overflow-y=hidden
+overflow: hidden auto => "overflow: hidden auto;" | overflow-x=hidden, overflow-y=auto
+border: 1px solid red => "border: 1px solid red;" | border-top-width=1px, border-right-width=1px, border-bottom-width=1px, border-left-width=1px, border-top-style=solid, border-right-style=solid, border-bottom-style=solid, border-left-style=solid, border-top-color=red, border-right-color=red, border-bottom-color=red, border-left-color=red, border-image-source=initial, border-image-slice=initial, border-image-width=initial, border-image-outset=initial, border-image-repeat=initial
+border: solid => "border: solid;" | border-top-width=initial, border-right-width=initial, border-bottom-width=initial, border-left-width=initial, border-top-style=solid, border-right-style=solid, border-bottom-style=solid, border-left-style=solid, border-top-color=initial, border-right-color=initial, border-bottom-color=initial, border-left-color=initial, border-image-source=initial, border-image-slice=initial, border-image-width=initial, border-image-outset=initial, border-image-repeat=initial
+border: 2px => "border: 2px;" | border-top-width=2px, border-right-width=2px, border-bottom-width=2px, border-left-width=2px, border-top-style=initial, border-right-style=initial, border-bottom-style=initial, border-left-style=initial, border-top-color=initial, border-right-color=initial, border-bottom-color=initial, border-left-color=initial, border-image-source=initial, border-image-slice=initial, border-image-width=initial, border-image-outset=initial, border-image-repeat=initial
+border-top: 1px dashed => "border-top: 1px dashed;" | border-top-width=1px, border-top-style=dashed, border-top-color=initial
+border-width: 1px 2px => "border-width: 1px 2px;" | border-top-width=1px, border-right-width=2px, border-bottom-width=1px, border-left-width=2px
+border-style: solid => "border-style: solid;" | border-top-style=solid, border-right-style=solid, border-bottom-style=solid, border-left-style=solid
+border-color: red blue => "border-color: red blue;" | border-top-color=red, border-right-color=blue, border-bottom-color=red, border-left-color=blue
+border-radius: 4px => "border-radius: 4px;" | border-top-left-radius=4px, border-top-right-radius=4px, border-bottom-right-radius=4px, border-bottom-left-radius=4px
+border-radius: 1px 2px 3px 4px / 5px => "border-radius: 1px 2px 3px 4px / 5px;" | border-top-left-radius=1px 5px, border-top-right-radius=2px 5px, border-bottom-right-radius=3px 5px, border-bottom-left-radius=4px 5px
+border-radius: 1px / 2px => "border-radius: 1px / 2px;" | border-top-left-radius=1px 2px, border-top-right-radius=1px 2px, border-bottom-right-radius=1px 2px, border-bottom-left-radius=1px 2px
+outline: 1px solid red => "outline: red solid 1px;" | outline-color=red, outline-style=solid, outline-width=1px
+outline: auto => "outline: auto;" | outline-color=initial, outline-style=auto, outline-width=initial
+background: red => "background: red;" | background-image=initial, background-position-x=initial, background-position-y=initial, background-size=initial, background-repeat=initial, background-attachment=initial, background-origin=initial, background-clip=initial, background-color=red
+background: url(a.png) no-repeat center / cover => "background: url(\"a.png\") center center / cover no-repeat;" | background-image=url("a.png"), background-position-x=center, background-position-y=center, background-size=cover, background-repeat=no-repeat, background-attachment=initial, background-origin=initial, background-clip=initial, background-color=initial
+background: none => "background: none;" | background-image=none, background-position-x=initial, background-position-y=initial, background-size=initial, background-repeat=initial, background-attachment=initial, background-origin=initial, background-clip=initial, background-color=initial
+background: url(a.png), red => "background: url(\"a.png\"), red;" | background-image=url("a.png"), initial, background-position-x=initial, initial, background-position-y=initial, initial, background-size=initial, initial, background-repeat=initial, initial, background-attachment=initial, initial, background-origin=initial, initial, background-clip=initial, initial, background-color=red
+font: 12px Arial => "font: 12px Arial;" | font-style=normal, font-variant-caps=normal, font-variant-ligatures=normal, font-variant-numeric=normal, font-variant-east-asian=normal, font-variant-alternates=normal, font-size-adjust=none, font-language-override=normal, font-kerning=auto, font-optical-sizing=auto, font-feature-settings=normal, font-variation-settings=normal, font-variant-position=normal, font-variant-emoji=normal, font-weight=normal, font-stretch=normal, font-size=12px, line-height=normal, font-family=Arial
+font: bold italic 12px/1.5 Arial, sans-serif => "font: italic bold 12px / 1.5 Arial, sans-serif;" | font-style=italic, font-variant-caps=normal, font-variant-ligatures=normal, font-variant-numeric=normal, font-variant-east-asian=normal, font-variant-alternates=normal, font-size-adjust=none, font-language-override=normal, font-kerning=auto, font-optical-sizing=auto, font-feature-settings=normal, font-variation-settings=normal, font-variant-position=normal, font-variant-emoji=normal, font-weight=bold, font-stretch=normal, font-size=12px, line-height=1.5, font-family=Arial, sans-serif
+font: caption => "font: caption;" | font-style=, font-variant-ligatures=, font-variant-caps=, font-variant-numeric=, font-variant-east-asian=, font-variant-alternates=, font-variant-position=, font-variant-emoji=, font-weight=, font-stretch=, font-size=, line-height=, font-family=, font-optical-sizing=, font-size-adjust=, font-kerning=, font-feature-settings=, font-variation-settings=, font-language-override=
+flex: 1 => "flex: 1 1 0%;" | flex-grow=1, flex-shrink=1, flex-basis=0%
+flex: auto => "flex: 1 1 auto;" | flex-grow=1, flex-shrink=1, flex-basis=auto
+flex: none => "flex: 0 0 auto;" | flex-grow=0, flex-shrink=0, flex-basis=auto
+flex: 1 1 0% => "flex: 1 1 0%;" | flex-grow=1, flex-shrink=1, flex-basis=0%
+flex: 2 3 10px => "flex: 2 3 10px;" | flex-grow=2, flex-shrink=3, flex-basis=10px
+flex-flow: row wrap => "flex-flow: wrap;" | flex-direction=row, flex-wrap=wrap
+flex-flow: column => "flex-flow: column;" | flex-direction=column, flex-wrap=nowrap
+grid-area: a => "grid-area: a;" | grid-row-start=a, grid-column-start=a, grid-row-end=a, grid-column-end=a
+grid-area: 1 / 2 / 3 / 4 => "grid-area: 1 / 2 / 3 / 4;" | grid-row-start=1, grid-column-start=2, grid-row-end=3, grid-column-end=4
+grid-row: 1 / 3 => "grid-row: 1 / 3;" | grid-row-start=1, grid-row-end=3
+grid-column: span 2 => "grid-column: span 2;" | grid-column-start=span 2, grid-column-end=auto
+place-items: center => "place-items: center;" | align-items=center, justify-items=center
+place-content: center start => "place-content: center start;" | align-content=center, justify-content=start
+place-self: auto => "place-self: auto;" | align-self=auto, justify-self=auto
+transition: opacity 1s => "transition: opacity 1s;" | transition-behavior=normal, transition-duration=1s, transition-timing-function=ease, transition-delay=0s, transition-property=opacity
+transition: all 0.3s ease-in-out 1s, color 2s => "transition: 0.3s ease-in-out 1s, color 2s;" | transition-behavior=normal, normal, transition-duration=0.3s, 2s, transition-timing-function=ease-in-out, ease, transition-delay=1s, 0s, transition-property=all, color
+transition: none => "transition: none;" | transition-behavior=normal, transition-duration=0s, transition-timing-function=ease, transition-delay=0s, transition-property=none
+animation: spin 1s linear infinite => "animation: 1s linear 0s infinite normal none running spin;" | animation-duration=1s, animation-timing-function=linear, animation-delay=0s, animation-iteration-count=infinite, animation-direction=normal, animation-fill-mode=none, animation-play-state=running, animation-name=spin, animation-timeline=auto, animation-range-start=normal, animation-range-end=normal
+animation: none => "animation: auto ease 0s 1 normal none running none;" | animation-duration=auto, animation-timing-function=ease, animation-delay=0s, animation-iteration-count=1, animation-direction=normal, animation-fill-mode=none, animation-play-state=running, animation-name=none, animation-timeline=auto, animation-range-start=normal, animation-range-end=normal
+text-decoration: underline => "text-decoration: underline;" | text-decoration-line=underline, text-decoration-thickness=initial, text-decoration-style=initial, text-decoration-color=initial
+text-decoration: underline dotted red => "text-decoration: underline dotted red;" | text-decoration-line=underline, text-decoration-thickness=initial, text-decoration-style=dotted, text-decoration-color=red
+list-style: none => "list-style: none;" | list-style-position=initial, list-style-image=initial, list-style-type=none
+list-style: square inside => "list-style: inside square;" | list-style-position=inside, list-style-image=initial, list-style-type=square
+columns: 2 => "columns: 2;" | column-width=auto, column-count=2
+columns: 10em 3 => "columns: 10em 3;" | column-width=10em, column-count=3
+column-rule: 1px solid => "column-rule: 1px solid;" | column-rule-width=1px, column-rule-style=solid, column-rule-color=initial
+margin-block: 1px 2px => "margin-block: 1px 2px;" | margin-block-start=1px, margin-block-end=2px
+margin-inline: 3px => "margin-inline: 3px;" | margin-inline-start=3px, margin-inline-end=3px
+padding-inline: 1px 2px => "padding-inline: 1px 2px;" | padding-inline-start=1px, padding-inline-end=2px
+inset-block: 0 => "inset-block: 0px;" | inset-block-start=0px, inset-block-end=0px
+border-block: 1px solid => "border-block: 1px solid;" | border-block-start-width=1px, border-block-end-width=1px, border-block-start-style=solid, border-block-end-style=solid, border-block-start-color=initial, border-block-end-color=initial
+border-inline-start: 2px dotted blue => "border-inline-start: 2px dotted blue;" | border-inline-start-width=2px, border-inline-start-style=dotted, border-inline-start-color=blue
+container: a / inline-size => "container: a / inline-size;" | container-name=a, container-type=inline-size
+margin: var(--x) => "margin: var(--x);" | margin-top=, margin-right=, margin-bottom=, margin-left=
+margin: 1px !important => "margin: 1px !important;" | margin-top=1px!, margin-right=1px!, margin-bottom=1px!, margin-left=1px!
+margin: inherit => "margin: inherit;" | margin-top=inherit, margin-right=inherit, margin-bottom=inherit, margin-left=inherit
+margin: initial => "margin: initial;" | margin-top=initial, margin-right=initial, margin-bottom=initial, margin-left=initial
+border: inherit => "border: inherit;" | border-top-color=inherit, border-top-style=inherit, border-top-width=inherit, border-right-color=inherit, border-right-style=inherit, border-right-width=inherit, border-bottom-color=inherit, border-bottom-style=inherit, border-bottom-width=inherit, border-left-color=inherit, border-left-style=inherit, border-left-width=inherit, border-image-source=inherit, border-image-slice=inherit, border-image-width=inherit, border-image-outset=inherit, border-image-repeat=inherit
+background: initial => "background: initial;" | background-image=initial, background-position-x=initial, background-position-y=initial, background-size=initial, background-repeat=initial, background-attachment=initial, background-origin=initial, background-clip=initial, background-color=initial
+margin-top: 1px; margin-right: 2px; margin-bottom: 1px; margin-left: 2px => "margin: 1px 2px;" | margin-top=1px, margin-right=2px, margin-bottom=1px, margin-left=2px
+margin-top: 1px; margin-right: 2px; margin-bottom: 1px => "margin-top: 1px; margin-right: 2px; margin-bottom: 1px;" | margin-top=1px, margin-right=2px, margin-bottom=1px
+margin-top: 1px !important; margin-right: 2px; margin-bottom: 1px; margin-left: 2px => "margin-right: 2px; margin-bottom: 1px; margin-left: 2px; margin-top: 1px !important;" | margin-right=2px, margin-bottom=1px, margin-left=2px, margin-top=1px!
+color: RED; width: 10PX => "color: red; width: 10px;" | color=red, width=10px
+color: #FFF => "color: rgb(255, 255, 255);" | color=rgb(255, 255, 255)
+color: #0000ff80 => "color: rgba(0, 0, 255, 0.5);" | color=rgba(0, 0, 255, 0.5)
+color: rgba(0,0,0,.5) => "color: rgba(0, 0, 0, 0.5);" | color=rgba(0, 0, 0, 0.5)
+width: 0 => "width: 0px;" | width=0px
+line-height: 0 => "line-height: 0;" | line-height=0
+opacity: .5 => "opacity: 0.5;" | opacity=0.5
+transform: rotate(45deg) => "transform: rotate(45deg);" | transform=rotate(45deg)
+background-color: red; background-image: none => "background-color: red; background-image: none;" | background-color=red, background-image=none
+white-space: pre => "white-space: pre;" | white-space-collapse=preserve, text-wrap-mode=nowrap
+white-space: pre-line => "white-space: pre-line;" | white-space-collapse=preserve-breaks, text-wrap-mode=wrap
+white-space: break-spaces => "white-space: break-spaces;" | white-space-collapse=break-spaces, text-wrap-mode=wrap
+white-space: preserve nowrap => "white-space: pre;" | white-space-collapse=preserve, text-wrap-mode=nowrap
+white-space: collapse => "white-space: normal;" | white-space-collapse=collapse, text-wrap-mode=initial
+white-space: wrap => "white-space: normal;" | white-space-collapse=initial, text-wrap-mode=wrap
+white-space: break-spaces nowrap => "white-space: break-spaces nowrap;" | white-space-collapse=break-spaces, text-wrap-mode=nowrap
+white-space: preserve-breaks nowrap => "white-space: preserve-breaks nowrap;" | white-space-collapse=preserve-breaks, text-wrap-mode=nowrap
+white-space: nowrap preserve => "white-space: pre;" | white-space-collapse=preserve, text-wrap-mode=nowrap
+white-space: bogus => "" | 
+white-space-collapse: preserve => "white-space-collapse: preserve;" | white-space-collapse=preserve
+white-space-collapse: preserve; text-wrap-mode: nowrap => "white-space: pre;" | white-space-collapse=preserve, text-wrap-mode=nowrap
+white-space: pre; text-wrap-style: balance => "white-space: pre; text-wrap-style: balance;" | white-space-collapse=preserve, text-wrap-mode=nowrap, text-wrap-style=balance
+white-space: pre; white-space-collapse: collapse => "white-space: nowrap;" | text-wrap-mode=nowrap, white-space-collapse=collapse
+text-wrap-mode: nowrap; color: red; white-space-collapse: preserve => "white-space: pre; color: red;" | text-wrap-mode=nowrap, color=red, white-space-collapse=preserve
+white-space-collapse: preserve !important; text-wrap-mode: nowrap => "text-wrap-mode: nowrap; white-space-collapse: preserve !important;" | text-wrap-mode=nowrap, white-space-collapse=preserve!
+text-wrap: wrap => "text-wrap: wrap;" | text-wrap-mode=wrap, text-wrap-style=initial
+text-wrap: nowrap => "text-wrap: nowrap;" | text-wrap-mode=nowrap, text-wrap-style=initial
+text-wrap: balance => "text-wrap: balance;" | text-wrap-mode=initial, text-wrap-style=balance
+text-wrap: stable nowrap => "text-wrap: nowrap stable;" | text-wrap-mode=nowrap, text-wrap-style=stable
+text-wrap: auto => "text-wrap: wrap;" | text-wrap-mode=initial, text-wrap-style=auto
+text-wrap-style: pretty; text-wrap-mode: nowrap => "text-wrap: nowrap pretty;" | text-wrap-style=pretty, text-wrap-mode=nowrap
+--x: 1px; margin: 2px => "--x: 1px; margin: 2px;" | --x=1px, margin-top=2px, margin-right=2px, margin-bottom=2px, margin-left=2px
+GET margin: 1px !important => margin="1px"! border="" border-top="" background="" font="" white-space="" text-wrap="" transition="" flex=""
+GET border: 1px solid red => margin="" border="1px solid red" border-top="1px solid red" background="" font="" white-space="" text-wrap="" transition="" flex=""
+GET font: caption => margin="" border="" border-top="" background="" font="caption" white-space="" text-wrap="" transition="" flex=""
+GET margin: var(--x) => margin="var(--x)" border="" border-top="" background="" font="" white-space="" text-wrap="" transition="" flex=""
+GET white-space: pre; text-wrap-style: balance => margin="" border="" border-top="" background="" font="" white-space="pre" text-wrap="nowrap balance" transition="" flex=""
+MUT margin: 1px 2px s => s.marginTop = '5px' => "5px" "margin: 5px 2px 1px;" | margin-top=5px, margin-right=2px, margin-bottom=1px, margin-left=2px
+MUT margin: 1px 2px s => s.removeProperty('margin-left') => "2px" "margin-top: 1px; margin-right: 2px; margin-bottom: 1px;" | margin-top=1px, margin-right=2px, margin-bottom=1px
+MUT border: 1px solid red s => s.borderTopColor = 'blue' => "blue" "border-width: 1px; border-style: solid; border-color: blue red red; border-image: initial;" | border-top-width=1px, border-right-width=1px, border-bottom-width=1px, border-left-width=1px, border-top-style=solid, border-right-style=solid, border-bottom-style=solid, border-left-style=solid, border-top-color=blue, border-right-color=red, border-bottom-color=red, border-left-color=red, border-image-source=initial, border-image-slice=initial, border-image-width=initial, border-image-outset=initial, border-image-repeat=initial
+MUT border: 1px solid red s => s.borderLeftWidth = '1px' => "1px" "border: 1px solid red" | border-top-width=1px, border-right-width=1px, border-bottom-width=1px, border-left-width=1px, border-top-style=solid, border-right-style=solid, border-bottom-style=solid, border-left-style=solid, border-top-color=red, border-right-color=red, border-bottom-color=red, border-left-color=red, border-image-source=initial, border-image-slice=initial, border-image-width=initial, border-image-outset=initial, border-image-repeat=initial
+MUT background: red s => s.backgroundImage = 'url(b.png)' => "url(b.png)" "background: url(\"b.png\") red;" | background-image=url("b.png"), background-position-x=initial, background-position-y=initial, background-size=initial, background-repeat=initial, background-attachment=initial, background-origin=initial, background-clip=initial, background-color=red
+MUT font: 12px Arial s => s.fontWeight = 'bold' => "bold" "font: bold 12px Arial;" | font-style=normal, font-variant-caps=normal, font-variant-ligatures=normal, font-variant-numeric=normal, font-variant-east-asian=normal, font-variant-alternates=normal, font-size-adjust=none, font-language-override=normal, font-kerning=auto, font-optical-sizing=auto, font-feature-settings=normal, font-variation-settings=normal, font-variant-position=normal, font-variant-emoji=normal, font-weight=bold, font-stretch=normal, font-size=12px, line-height=normal, font-family=Arial
+MUT flex: 1 s => s.flexBasis = 'auto' => "auto" "flex: 1 1 auto;" | flex-grow=1, flex-shrink=1, flex-basis=auto
+MUT transition: opacity 1s s => s.transitionDelay = '2s' => "2s" "transition: opacity 1s 2s;" | transition-behavior=normal, transition-duration=1s, transition-timing-function=ease, transition-delay=2s, transition-property=opacity
+MUT color: red s => s.margin = '1px 2px' => "1px 2px" "color: red; margin: 1px 2px;" | color=red, margin-top=1px, margin-right=2px, margin-bottom=1px, margin-left=2px
+MUT color: red s => s.setProperty('margin', '1px', 'important') => null "color: red; margin: 1px !important;" | color=red, margin-top=1px!, margin-right=1px!, margin-bottom=1px!, margin-left=1px!
+MUT margin: 1px s => s.margin = '' => "" "" | 
+MUT margin: 1px s => s.margin = 'bogus' => "bogus" "margin: 1px" | margin-top=1px, margin-right=1px, margin-bottom=1px, margin-left=1px
+MUT color: red s => s.width = 'bogus' => "bogus" "color: red" | color=red
+MUT margin: 1px; color: red s => s.marginTop = '2px' => "2px" "margin: 2px 1px 1px; color: red;" | margin-top=2px, margin-right=1px, margin-bottom=1px, margin-left=1px, color=red
+MUT color: red s => s.cssText = 'margin: 1px; margin-top: 2px' => "margin: 1px; margin-top: 2px" "margin: 2px 1px 1px;" | margin-right=1px, margin-bottom=1px, margin-left=1px, margin-top=2px
+MUT padding: 1px s => s.removeProperty('padding') => "" "" | 
+MUT white-space: pre; color: red s => s.removeProperty('white-space') => "" "color: red;" | color=red
+MUT white-space: pre-wrap s => s.removeProperty('text-wrap-mode') => "wrap" "white-space-collapse: preserve;" | white-space-collapse=preserve
+MUT color: red; white-space: pre s => s.setProperty('text-wrap-mode', 'wrap') => null "color: red; white-space: pre-wrap;" | color=red, white-space-collapse=preserve, text-wrap-mode=wrap
+MUT color: red; white-space: pre s => s.setProperty('white-space', 'nowrap', 'important') => null "color: red; white-space: nowrap !important;" | color=red, white-space-collapse=collapse!, text-wrap-mode=nowrap!
+MUT color: red; white-space: nowrap !important s => s.textWrap = 'balance' => "balance" "color: red; white-space-collapse: collapse !important; text-wrap: balance;" | color=red, white-space-collapse=collapse!, text-wrap-mode=initial, text-wrap-style=balance
+MUT margin: var(--x) s => s.marginLeft = '1px' => "1px" "margin-top: ; margin-right: ; margin-bottom: ; margin-left: 1px;" | margin-top=, margin-right=, margin-bottom=, margin-left=1px
+MUT color: red s => s.whiteSpace = 'preserve-breaks' => "preserve-breaks" "color: red; white-space: pre-line;" | color=red, white-space-collapse=preserve-breaks, text-wrap-mode=initial
+MUT color: red s => s.color = 'inherit' => "inherit" "color: inherit;" | color=inherit
+RULE #a { margin: 1px 2px; color: red; padding: 0px; } | margin-top=1px, margin-right=2px, margin-bottom=1px, margin-left=2px, color=red, padding-top=0px, padding-right=0px, padding-bottom=0px, padding-left=0px
+RULE #b { white-space: pre-wrap; text-wrap-style: balance; } | white-space-collapse=preserve, text-wrap-mode=initial, text-wrap-style=balance
+RULE #c { text-wrap: nowrap balance; white-space-collapse: collapse; } | text-wrap-style=balance, white-space-collapse=collapse, text-wrap-mode=nowrap
+RULE #d { white-space: pre; } | white-space-collapse=preserve, text-wrap-mode=nowrap
+RULE #e { border-width: 1px; border-style: solid; border-right-color: initial; border-bottom-color: initial; border-left-color: initial; border-image: initial; border-top-color: blue; } | border-top-width=1px, border-right-width=1px, border-bottom-width=1px, border-left-width=1px, border-top-style=solid, border-right-style=solid, border-bottom-style=solid, border-left-style=solid, border-right-color=initial, border-bottom-color=initial, border-left-color=initial, border-image-source=initial, border-image-slice=initial, border-image-width=initial, border-image-outset=initial, border-image-repeat=initial, border-top-color=blue
+RULE #f { background: url("a.png") no-repeat; font: bold 12px / 1.5 Arial, sans-serif; } | background-image=url("a.png"), background-position-x=initial, background-position-y=initial, background-size=initial, background-repeat=no-repeat, background-attachment=initial, background-origin=initial, background-clip=initial, background-color=initial, font-style=normal, font-variant-caps=normal, font-variant-ligatures=normal, font-variant-numeric=normal, font-variant-east-asian=normal, font-variant-alternates=normal, font-size-adjust=none, font-language-override=normal, font-kerning=auto, font-optical-sizing=auto, font-feature-settings=normal, font-variation-settings=normal, font-variant-position=normal, font-variant-emoji=normal, font-weight=bold, font-stretch=normal, font-size=12px, line-height=1.5, font-family=Arial, sans-serif
+RULE #g { transition: opacity 1s, color 2s ease-in; flex: 1 1 0%; } | transition-behavior=normal, normal, transition-duration=1s, 2s, transition-timing-function=ease, ease-in, transition-delay=0s, 0s, transition-property=opacity, color, flex-grow=1, flex-shrink=1, flex-basis=0%
+RULE #h { margin: 1px !important; } | margin-top=1px!, margin-right=1px!, margin-bottom=1px!, margin-left=1px!
+RULE #i { color: inherit; margin: initial; padding: var(--p); } | color=inherit, margin-top=initial, margin-right=initial, margin-bottom=initial, margin-left=initial, padding-top=, padding-right=, padding-bottom=, padding-left=
+RULE @keyframes k { \n  0% { margin: 1px 2px; }\n  100% { inset: 0px; transform: none; }\n} | 
+KEY 0% { margin: 1px 2px; } | margin-top=1px, margin-right=2px, margin-bottom=1px, margin-left=2px
+KEY 100% { inset: 0px; transform: none; } | top=0px, right=0px, bottom=0px, left=0px, transform=none
+EDITED #a { margin: 1px 2px 1px 3px; color: red; padding: 0px; } | margin-top=1px, margin-right=2px, margin-bottom=1px, margin-left=3px, color=red, padding-top=0px, padding-right=0px, padding-bottom=0px, padding-left=0px
+EDITED #b { text-wrap-style: balance; } | text-wrap-style=balance
+EDITED #e { border-width: 1px; border-style: solid; border-right-color: initial; border-bottom-color: initial; border-left-color: initial; border-image: initial; border-top-color: blue; } | border-top-width=1px, border-right-width=1px, border-bottom-width=1px, border-left-width=1px, border-top-style=solid, border-right-style=solid, border-bottom-style=solid, border-left-style=solid, border-right-color=initial, border-bottom-color=initial, border-left-color=initial, border-image-source=initial, border-image-slice=initial, border-image-width=initial, border-image-outset=initial, border-image-repeat=initial, border-top-color=blue
+EDITED #h { } | 
+SUPPORTS true true true true

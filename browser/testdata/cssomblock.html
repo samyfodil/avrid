@@ -1,0 +1,88 @@
+<!doctype html>
+<html><head>
+<style id=st>
+#a { margin: 1px 2px; color: red; padding: 0 }
+#b { white-space: pre-wrap; text-wrap: balance }
+#c { text-wrap: balance; white-space: nowrap }
+#d { white-space-collapse: preserve; text-wrap-mode: nowrap }
+#e { border: 1px solid; border-top-color: blue }
+#f { background: url(a.png) no-repeat; font: bold 12px/1.5 Arial, sans-serif }
+#g { transition: opacity 1s, color 2s ease-in; flex: 1 }
+#h { margin: 1px !important; margin-top: 2px }
+#i { color: inherit; margin: initial; padding: var(--p) }
+@keyframes k { from { margin: 1px 2px } to { inset: 0; transform: none } }
+</style>
+</head><body>
+<div id=d1></div>
+<script>
+const lines = [];
+const d = document.getElementById('d1');
+const items = s => [...s].map(k => k + '=' + s.getPropertyValue(k) + (s.getPropertyPriority(k) ? '!' : '')).join(', ');
+const inline = [
+  'margin: 1px', 'margin: 1px 2px', 'margin: 1px 2px 3px', 'margin: 1px 2px 3px 4px', 'margin: 1px 1px 1px 1px', 'margin: auto 0',
+  'padding: 1em 0', 'inset: 0', 'inset: 1px auto', 'gap: 4px', 'gap: 4px 8px', 'overflow: hidden', 'overflow: hidden auto',
+  'border: 1px solid red', 'border: solid', 'border: 2px', 'border-top: 1px dashed', 'border-width: 1px 2px', 'border-style: solid',
+  'border-color: red blue', 'border-radius: 4px', 'border-radius: 1px 2px 3px 4px / 5px', 'border-radius: 1px / 2px',
+  'outline: 1px solid red', 'outline: auto', 'background: red', 'background: url(a.png) no-repeat center / cover', 'background: none',
+  'background: url(a.png), red', 'font: 12px Arial', 'font: bold italic 12px/1.5 Arial, sans-serif', 'font: caption',
+  'flex: 1', 'flex: auto', 'flex: none', 'flex: 1 1 0%', 'flex: 2 3 10px', 'flex-flow: row wrap', 'flex-flow: column',
+  'grid-area: a', 'grid-area: 1 / 2 / 3 / 4', 'grid-row: 1 / 3', 'grid-column: span 2', 'place-items: center',
+  'place-content: center start', 'place-self: auto', 'transition: opacity 1s', 'transition: all 0.3s ease-in-out 1s, color 2s',
+  'transition: none', 'animation: spin 1s linear infinite', 'animation: none', 'text-decoration: underline',
+  'text-decoration: underline dotted red', 'list-style: none', 'list-style: square inside', 'columns: 2', 'columns: 10em 3',
+  'column-rule: 1px solid', 'margin-block: 1px 2px', 'margin-inline: 3px', 'padding-inline: 1px 2px', 'inset-block: 0',
+  'border-block: 1px solid', 'border-inline-start: 2px dotted blue', 'container: a / inline-size', 'margin: var(--x)',
+  'margin: 1px !important', 'margin: inherit', 'margin: initial', 'border: inherit', 'background: initial',
+  'margin-top: 1px; margin-right: 2px; margin-bottom: 1px; margin-left: 2px', 'margin-top: 1px; margin-right: 2px; margin-bottom: 1px',
+  'margin-top: 1px !important; margin-right: 2px; margin-bottom: 1px; margin-left: 2px', 'color: RED; width: 10PX', 'color: #FFF',
+  'color: #0000ff80', 'color: rgba(0,0,0,.5)', 'width: 0', 'line-height: 0', 'opacity: .5', 'transform: rotate(45deg)',
+  'background-color: red; background-image: none', 'white-space: pre', 'white-space: pre-line', 'white-space: break-spaces',
+  'white-space: preserve nowrap', 'white-space: collapse', 'white-space: wrap', 'white-space: break-spaces nowrap',
+  'white-space: preserve-breaks nowrap', 'white-space: nowrap preserve', 'white-space: bogus', 'white-space-collapse: preserve',
+  'white-space-collapse: preserve; text-wrap-mode: nowrap', 'white-space: pre; text-wrap-style: balance',
+  'white-space: pre; white-space-collapse: collapse', 'text-wrap-mode: nowrap; color: red; white-space-collapse: preserve',
+  'white-space-collapse: preserve !important; text-wrap-mode: nowrap', 'text-wrap: wrap', 'text-wrap: nowrap', 'text-wrap: balance',
+  'text-wrap: stable nowrap', 'text-wrap: auto', 'text-wrap-style: pretty; text-wrap-mode: nowrap', '--x: 1px; margin: 2px',
+];
+for (const c of inline) {
+  d.setAttribute('style', c);
+  lines.push(c + ' => ' + JSON.stringify(d.style.cssText) + ' | ' + items(d.style));
+}
+const shorts = ['margin', 'border', 'border-top', 'background', 'font', 'white-space', 'text-wrap', 'transition', 'flex'];
+for (const c of ['margin: 1px !important', 'border: 1px solid red', 'font: caption', 'margin: var(--x)', 'white-space: pre; text-wrap-style: balance']) {
+  d.setAttribute('style', c);
+  lines.push('GET ' + c + ' => ' + shorts.map(p => p + '=' + JSON.stringify(d.style.getPropertyValue(p)) + (d.style.getPropertyPriority(p) ? '!' : '')).join(' '));
+}
+const muts = [
+  ['margin: 1px 2px', s => s.marginTop = '5px'], ['margin: 1px 2px', s => s.removeProperty('margin-left')],
+  ['border: 1px solid red', s => s.borderTopColor = 'blue'], ['border: 1px solid red', s => s.borderLeftWidth = '1px'],
+  ['background: red', s => s.backgroundImage = 'url(b.png)'], ['font: 12px Arial', s => s.fontWeight = 'bold'],
+  ['flex: 1', s => s.flexBasis = 'auto'], ['transition: opacity 1s', s => s.transitionDelay = '2s'],
+  ['color: red', s => s.margin = '1px 2px'], ['color: red', s => s.setProperty('margin', '1px', 'important')],
+  ['margin: 1px', s => s.margin = ''], ['margin: 1px', s => s.margin = 'bogus'], ['color: red', s => s.width = 'bogus'],
+  ['margin: 1px; color: red', s => s.marginTop = '2px'], ['color: red', s => s.cssText = 'margin: 1px; margin-top: 2px'],
+  ['padding: 1px', s => s.removeProperty('padding')], ['white-space: pre; color: red', s => s.removeProperty('white-space')],
+  ['white-space: pre-wrap', s => s.removeProperty('text-wrap-mode')], ['color: red; white-space: pre', s => s.setProperty('text-wrap-mode', 'wrap')],
+  ['color: red; white-space: pre', s => s.setProperty('white-space', 'nowrap', 'important')],
+  ['color: red; white-space: nowrap !important', s => s.textWrap = 'balance'], ['margin: var(--x)', s => s.marginLeft = '1px'],
+  ['color: red', s => s.whiteSpace = 'preserve-breaks'], ['color: red', s => s.color = 'inherit'],
+];
+for (const [init, f] of muts) {
+  d.setAttribute('style', init);
+  const r = f(d.style);
+  lines.push('MUT ' + init + ' ' + f.toString() + ' => ' + JSON.stringify(r ?? null) + ' ' + JSON.stringify(d.getAttribute('style')) + ' | ' + items(d.style));
+}
+for (const r of document.getElementById('st').sheet.cssRules) {
+  lines.push('RULE ' + r.cssText.replace(/\n/g, '\\n') + ' | ' + (r.style ? items(r.style) : ''));
+  if (r.cssRules) for (const k of r.cssRules) lines.push('KEY ' + k.cssText + ' | ' + items(k.style));
+}
+const rules = document.getElementById('st').sheet.cssRules;
+rules[0].style.marginLeft = '3px';
+rules[1].style.removeProperty('white-space');
+rules[4].style.setProperty('border-left-width', '1px');
+rules[7].style.margin = '';
+for (const i of [0, 1, 4, 7]) lines.push('EDITED ' + rules[i].cssText + ' | ' + items(rules[i].style));
+lines.push('SUPPORTS ' + ['color: inherit', 'margin: unset', 'white-space: preserve nowrap', 'white-space-collapse: preserve-breaks'].map(c => CSS.supports(c)).join(' '));
+fetch('/result', { method: 'POST', body: lines.join('\n') });
+</script>
+</body></html>
