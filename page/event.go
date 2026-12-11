@@ -139,6 +139,11 @@ type events struct {
 	hover Node
 	down  Node
 	held  int
+	// pressed is the node the mouse was last pressed on, where keys
+	// scroll from while nothing has focus, and unscrolled the scroll the
+	// last key asked for that nothing in the page took.
+	pressed    Node
+	unscrolled *keyStep
 	// pointer is set once the mouse was pressed, until a key is.
 	pointer bool
 	// selecting is the text field the main button was pressed in, whose
@@ -1477,6 +1482,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	p.events.keyFrame = nil
 	p.events.clicks = max(clicks, 1)
 	t := p.targetAt(x, y)
+	p.events.pressed = t
 	first := p.events.held == 0
 	p.events.held |= buttonBit(button)
 	p.events.pointer = true
@@ -1846,8 +1852,18 @@ func (n Node) labelControl() Node {
 func (p *Page) KeyDown(key, code string, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
+	p.events.unscrolled = nil
 	if c := p.events.keyFrame; c != nil {
 		c.KeyDown(key, code, m)
+		if s := c.events.unscrolled; s != nil {
+			// What the frame's page cannot scroll, the boxes around
+			// the frame do, as in Chrome.
+			for el, f := range p.liveFrames {
+				if f == c {
+					p.keyScrollFrom(el, *s)
+				}
+			}
+		}
 		return
 	}
 	id := code
@@ -1914,6 +1930,14 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 			s, e, _ := t.Selection()
 			p.moveCaret(t, key, m)
 			p.keySelected(t, s, e)
+			return
+		}
+		p.scrollByKey(t, key, m)
+		return
+	case key == "PageUp" || key == "PageDown":
+		// A field of one line leaves them to the page, as in Chrome.
+		if !p.doc.IsHTML(t.ref(), dom.TagTextarea) {
+			p.scrollByKey(t, key, m)
 		}
 		return
 	case (key == "a" || key == "A") && (m.Ctrl || m.Meta):
@@ -1965,6 +1989,13 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	if text != "" && !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
 		return
 	}
+	if key == " " && !t.IsTextField() {
+		// Space pages, back with Shift, from what does not take it.
+		if !m.Alt && !t.clicksBySpace() && !t.keepsKey(key) {
+			p.keyScroll(t, keyStep{back: m.Shift, by: byPage})
+		}
+		return
+	}
 	if t.IsTextField() && t.selectionAway() {
 		return
 	}
@@ -1999,6 +2030,33 @@ func (p *Page) beforeInput(t Node, typ, data string) bool {
 		return false
 	}
 	return t.Dispatch(&Event{Type: "beforeinput", Bubbles: true, Cancelable: true, Trusted: true, InputType: typ, InputData: data})
+}
+
+// scrollByKey scrolls as key with modifiers m does when it goes to t,
+// unless t is editable or a control that takes the key itself.
+func (p *Page) scrollByKey(t Node, key string, m Mods) {
+	if s, ok := scrollKey(key, m); ok && t.EditingHost().IsZero() && !t.keepsKey(key) {
+		p.keyScroll(t, s)
+	}
+}
+
+// keepsKey reports whether control n takes key, one that scrolls, for
+// itself, as a select does them all, a radio button its arrows and a
+// range all but Space.
+func (n Node) keepsKey(key string) bool {
+	d := n.p.doc
+	switch {
+	case d.IsHTML(n.ref(), dom.TagSelect):
+		return true
+	case d.IsHTML(n.ref(), dom.TagInput):
+		switch n.InputType() {
+		case "radio":
+			return strings.HasPrefix(key, "Arrow")
+		case "range":
+			return key != " "
+		}
+	}
+	return false
 }
 
 // tab moves focus from t to the next element in tree order that takes it

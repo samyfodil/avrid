@@ -1,0 +1,61 @@
+page ArrowDown 40 box 0 plain 0 shadow 0
+page ArrowDown 80 box 0 plain 0 shadow 0
+page PageDown 255 box 0 plain 0 shadow 0
+page Space 430 box 0 plain 0 shadow 0
+page Shift+Space 255 box 0 plain 0 shadow 0
+page ArrowUp 215 box 0 plain 0 shadow 0
+page End 2800 box 0 plain 0 shadow 0
+page Home 0 box 0 plain 0 shadow 0
+page PageUp 0 box 0 plain 0 shadow 0
+page ArrowRight 0 box 0 plain 0 shadow 0
+- Control+ArrowDown 0 box 0 plain 0 shadow 0
+- Shift+ArrowDown 0 box 0 plain 0 shadow 0
+- Alt+ArrowDown 175 box 0 plain 0 shadow 0
+- Control+End 2800 box 0 plain 0 shadow 0
+- Shift+PageDown 0 box 0 plain 0 shadow 0
+- Control+Space 0 box 0 plain 0 shadow 0
+-down PageDown 0 box 0 plain 0 shadow 0
+-down Space 0 box 0 plain 0 shadow 0
+-press Space 0 box 0 plain 0 shadow 0
+-press PageDown 175 box 0 plain 0 shadow 0
+in PageDown 175 box 0 plain 0 shadow 0
+in Space 0 box 0 plain 0 shadow 0
+in ArrowDown 0 box 0 plain 0 shadow 0
+in End 0 box 0 plain 0 shadow 0
+ta PageDown 0 box 0 plain 0 shadow 0
+ta ArrowDown 0 box 0 plain 0 shadow 0
+ta Space 0 box 0 plain 0 shadow 0
+ed PageDown 0 box 0 plain 0 shadow 0
+ed ArrowDown 0 box 0 plain 0 shadow 0
+ed Space 0 box 0 plain 0 shadow 0
+cb Space 0 box 0 plain 0 shadow 0
+cb ArrowDown 40 box 0 plain 0 shadow 0
+bt Space 0 box 0 plain 0 shadow 0
+bt PageDown 175 box 0 plain 0 shadow 0
+se ArrowDown 0 box 0 plain 0 shadow 0
+se PageDown 0 box 0 plain 0 shadow 0
+se Space 0 box 0 plain 0 shadow 0
+ra ArrowDown 0 box 0 plain 0 shadow 0
+ra PageDown 175 box 0 plain 0 shadow 0
+ra Space 0 box 0 plain 0 shadow 0
+rg ArrowDown 0 box 0 plain 0 shadow 0
+rg PageDown 0 box 0 plain 0 shadow 0
+rg End 0 box 0 plain 0 shadow 0
+rg Space 175 box 0 plain 0 shadow 0
+ln Space 175 box 0 plain 0 shadow 0
+ln ArrowDown 40 box 0 plain 0 shadow 0
+shb ArrowDown 0 box 0 plain 0 shadow 40
+shb PageDown 0 box 0 plain 0 shadow 26
+shb Space 0 box 0 plain 0 shadow 0
+sc ArrowDown 0 box 40 plain 0 shadow 0
+sc PageDown 0 box 26 plain 0 shadow 0
+sc End 0 box 170 plain 0 shadow 0
+sc Space 0 box 26 plain 0 shadow 0
+clicked plain BODY 0 box 0 plain 0 shadow 0
+plain ArrowDown 0 box 0 plain 40 shadow 0
+plain PageDown 0 box 0 plain 66 shadow 0
+plain End 0 box 0 plain 170 shadow 0
+plain at end ArrowDown 40 box 0 plain 170 shadow 0
+focused box at end ArrowDown 40 box 170 plain 0 shadow 0
+focused box at end Home 40 box 0 plain 0 shadow 0
+clicked page ArrowDown 40 box 0 plain 0 shadow 0

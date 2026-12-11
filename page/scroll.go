@@ -171,28 +171,160 @@ func (p *Page) Wheel(dx, dy float64) {
 // PageStep is how far paging scrolls the viewport, as Chrome pages it.
 func (p *Page) PageStep() float64 { return float64(pageStep(p.opt.Height)) }
 
-// KeyScroll scrolls down by dy, as a key that scrolls does unless the
-// keys go to a text field or editable content, the viewport of the
-// about:blank frame whose window has focus, or if that does not move,
-// the page's; by a page of the one it scrolls, the way of dy, if page.
-func (p *Page) KeyScroll(dy float64, page bool) {
-	if t := p.keyTarget(); t.IsTextField() || !t.EditingHost().IsZero() {
-		return
+// A keyStep is the scroll a key asks for: by a line or a page of the
+// scrollport it moves, or to its start or end, along x or y, back or on.
+type keyStep struct {
+	x, back bool
+	by      uint8
+}
+
+const (
+	byLine uint8 = iota
+	byPage
+	byEnd
+)
+
+// delta is how far s scrolls a scrollport visible long.
+func (s keyStep) delta(visible int) float64 {
+	d := float64(lineStep)
+	switch s.by {
+	case byPage:
+		d = float64(pageStep(visible))
+	case byEnd:
+		d = 1 << 30
 	}
+	if s.back {
+		return -d
+	}
+	return d
+}
+
+// scrollKey is the scroll key asks for with modifiers m, as Chrome maps
+// keys to scrolls: none with Shift or Meta, with Control only Home's and
+// End's, and with Alt, the arrows up and down page.
+func scrollKey(key string, m Mods) (keyStep, bool) {
+	if m.Shift || m.Meta {
+		return keyStep{}, false
+	}
+	if m.Alt {
+		switch key {
+		case "ArrowUp":
+			key = "PageUp"
+		case "ArrowDown":
+			key = "PageDown"
+		default:
+			return keyStep{}, false
+		}
+	}
+	if m.Ctrl && key != "Home" && key != "End" {
+		return keyStep{}, false
+	}
+	switch key {
+	case "ArrowUp":
+		return keyStep{back: true}, true
+	case "ArrowDown":
+		return keyStep{}, true
+	case "ArrowLeft":
+		return keyStep{x: true, back: true}, true
+	case "ArrowRight":
+		return keyStep{x: true}, true
+	case "PageUp":
+		return keyStep{back: true, by: byPage}, true
+	case "PageDown":
+		return keyStep{by: byPage}, true
+	case "Home":
+		return keyStep{back: true, by: byEnd}, true
+	case "End":
+		return keyStep{by: byEnd}, true
+	}
+	return keyStep{}, false
+}
+
+// keyScroll scrolls as s asks for key target t: from t if it has focus,
+// or else from the node the mouse was last pressed on in its document,
+// as in Chrome.
+func (p *Page) keyScroll(t Node, s keyStep) {
+	from := t.ref()
+	if p.Focused().IsZero() {
+		if n := p.events.pressed; !n.IsZero() && p.connectedAnywhere(n.ref()) && p.shadowTop(n.ref()) == p.shadowTop(from) {
+			from = n.ref()
+		}
+	}
+	p.keyScrollFrom(from, s)
+}
+
+// keyScrollFrom scrolls the first box from node from up that moves as s
+// asks, or viewport of the about:blank frames it is in, or the page's
+// viewport. A scroll none of them takes is left in events.unscrolled
+// for the page this one is shown in.
+func (p *Page) keyScrollFrom(from dom.Ref, s keyStep) {
 	p.restoring = nil
-	if v := p.viewFor(p.focusFrame); v != nil {
-		d := dy
-		if page {
-			d = math.Copysign(float64(pageStep(v.opt.Height)), dy)
+	moved := p.layoutNow() && p.scrollChain(from, func(a dom.Ref, doc bool) bool {
+		if doc {
+			v := p.viewFor(a)
+			return !s.x && v != nil && p.wheelFrameDoc(a, s.delta(v.opt.Height))
 		}
-		if p.wheelFrameDoc(p.focusFrame, d) {
-			return
+		return p.keyBox(a, s)
+	})
+	if !moved && !s.x && p.userScrolls() {
+		was := p.scroll
+		p.ScrollBy(0, s.delta(p.opt.Height))
+		moved = p.scroll != was
+	}
+	if !moved {
+		p.events.unscrolled = &s
+	}
+}
+
+// keyBox scrolls box n as s asks, along an axis the user may scroll it,
+// reporting whether it moved.
+func (p *Page) keyBox(n dom.Ref, s keyStep) bool {
+	if in, moved := p.inView(n, func(v *Page) bool { return v.keyBox(n, s) }); in {
+		return moved
+	}
+	k := p.scrollerOf(n)
+	if k == nil {
+		return false
+	}
+	at := p.scrolls[n]
+	switch {
+	case s.x && userAxis(k.OverflowX):
+		at[0] += int32(s.delta(int(k.W)))
+	case !s.x && userAxis(k.OverflowY):
+		at[1] += int32(s.delta(int(k.H)))
+	default:
+		return false
+	}
+	return p.scrollBox(n, at[0], at[1])
+}
+
+// scrollChain calls fn for the elements from node from up, across shadow
+// roots, and for the documents of the about:blank frames it goes up
+// through, each before its iframe, until fn reports that one scrolled.
+func (p *Page) scrollChain(from dom.Ref, fn func(a dom.Ref, doc bool) bool) bool {
+	d := p.doc
+	for a := from; a != 0; {
+		if d.IsElement(a) {
+			if fn(a, false) {
+				return true
+			}
+			a = d.Parent(a)
+			continue
 		}
+		if fd, ok := p.frameDocs[a]; ok {
+			if fn(a, true) {
+				return true
+			}
+			a = fd.el
+			continue
+		}
+		if h := d.ShadowHost(a); h != 0 {
+			a = h
+			continue
+		}
+		a = d.Parent(a)
 	}
-	if page {
-		dy = math.Copysign(p.PageStep(), dy)
-	}
-	p.Wheel(0, dy)
+	return false
 }
 
 // pageStep is how far paging scrolls a scrollport visible long.
@@ -634,25 +766,13 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 			n = p.targetAt(x, y)
 		}
 	}
-	if !n.IsZero() {
-		d := p.doc
-		for a := n.ref(); a != 0; a = d.Parent(a) {
-			if !d.IsElement(a) {
-				// The document of an about:blank frame scrolls its
-				// viewport, then the boxes around its iframe.
-				fd, ok := p.frameDocs[a]
-				if !ok {
-					break
-				}
-				if p.wheelFrameDoc(a, dy) {
-					return true
-				}
-				a = fd.el
-			}
-			if p.wheelBox(a, dx, dy) {
-				return true
-			}
+	if !n.IsZero() && p.scrollChain(n.ref(), func(a dom.Ref, doc bool) bool {
+		if doc {
+			return p.wheelFrameDoc(a, dy)
 		}
+		return p.wheelBox(a, dx, dy)
+	}) {
+		return true
 	}
 	p.Wheel(dx, dy)
 	return false

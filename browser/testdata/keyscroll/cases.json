@@ -1,0 +1,12 @@
+[
+ ["", "ArrowDown"], ["", "ArrowDown"], ["", "PageDown"], ["", "Space"], ["", "Shift+Space"], ["", "ArrowUp"], ["", "End"], ["", "Home"], ["", "PageUp"], ["", "ArrowRight"],
+ ["-", "Control+ArrowDown"], ["-", "Shift+ArrowDown"], ["-", "Alt+ArrowDown"], ["-", "Control+End"], ["-", "Shift+PageDown"], ["-", "Control+Space"],
+ ["-down", "PageDown"], ["-down", "Space"], ["-press", "Space"], ["-press", "PageDown"],
+ ["in", "PageDown"], ["in", "Space"], ["in", "ArrowDown"], ["in", "End"],
+ ["ta", "PageDown"], ["ta", "ArrowDown"], ["ta", "Space"],
+ ["ed", "PageDown"], ["ed", "ArrowDown"], ["ed", "Space"],
+ ["cb", "Space"], ["cb", "ArrowDown"], ["bt", "Space"], ["bt", "PageDown"], ["se", "ArrowDown"], ["se", "PageDown"], ["se", "Space"],
+ ["ra", "ArrowDown"], ["ra", "PageDown"], ["ra", "Space"], ["rg", "ArrowDown"], ["rg", "PageDown"], ["rg", "End"], ["rg", "Space"],
+ ["ln", "Space"], ["ln", "ArrowDown"], ["shb", "ArrowDown"], ["shb", "PageDown"], ["shb", "Space"],
+ ["sc", "ArrowDown"], ["sc", "PageDown"], ["sc", "End"], ["sc", "Space"]
+]

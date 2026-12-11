@@ -1,0 +1,30 @@
+<!doctype html>
+<body style="margin:0">
+<div style="height:3000px;background:linear-gradient(#fff,#88f)">tall</div>
+<div style="position:fixed;top:0;left:0;background:#fff">
+<input id=in><br>
+<textarea id=ta rows=2>1
+2
+3
+4
+5
+6
+7
+8</textarea><br>
+<div id=ed contenteditable style="width:100px;height:20px;background:#eee">edit</div>
+<input id=cb type=checkbox><button id=bt>b</button><select id=se><option>a<option>b<option>c</select>
+<div id=sc tabindex=0 style="width:80px;height:30px;overflow:auto"><div style="height:200px">box</div></div>
+<div id=nf style="width:80px;height:30px;overflow:auto"><div style="height:200px">plain</div></div>
+</div>
+<div style="position:fixed;top:0;left:150px;background:#fff">
+<input id=ra type=radio name=r><input type=radio name=r><input id=rg type=range><a id=ln href="#x">link</a>
+<div id=sh style="width:80px;height:30px;overflow:auto"></div>
+</div>
+<script>
+{ const h = document.createElement('div'); h.style.height = '200px'; h.attachShadow({mode: 'open'}).innerHTML = '<button>in</button>'; sh.append(h); }
+var log = [], stopDown = false, stopPress = false;
+addEventListener('keydown', e => { if (stopDown) e.preventDefault(); });
+addEventListener('keypress', e => { if (stopPress) e.preventDefault(); });
+function at(what) { log.push(what + ' ' + scrollY + ' box ' + sc.scrollTop + ' plain ' + nf.scrollTop + ' shadow ' + sh.scrollTop); }
+function reset(id) { scrollTo(0, 0); sc.scrollTop = 0; nf.scrollTop = 0; sh.scrollTop = 0; if (id == 'shb') sh.firstChild.shadowRoot.querySelector('button').focus(); else if (id) document.getElementById(id).focus(); else if (document.activeElement) document.activeElement.blur(); }
+</script>

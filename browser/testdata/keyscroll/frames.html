@@ -1,0 +1,9 @@
+<!doctype html>
+<body style="margin:0">
+<iframe id=tall src="/tall" style="width:200px;height:60px;border:0;display:block"></iframe>
+<iframe id=short src="/short" style="width:200px;height:60px;border:0;display:block"></iframe>
+<div style="height:3000px">page</div>
+<script>
+var log = [];
+function at(what) { log.push(what + ' page ' + scrollY + ' tall ' + tall.contentWindow.scrollY + ' short ' + short.contentWindow.scrollY); }
+</script>

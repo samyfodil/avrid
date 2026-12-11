@@ -166,6 +166,15 @@ The page then does what Chrome does with that input:
   canceled one does not scroll.
 - Key events carry Chrome's `keyCode`, `charCode`, `which` and `location`, and `repeat` for a key
   pressed again while held.
+- The arrows, `PageUp`, `PageDown`, `Home`, `End` and Space scroll unless the `keydown` (for Space
+  the `keypress`) is canceled: the first box around the focused element, or around the node last
+  clicked if nothing has focus, that can move, then the frame's viewport, then the page's, a line
+  40px and a page 87.5% of what scrolls. Shift and Meta keep them from scrolling, and Control
+  all but `Home` and `End`; Alt turns the arrows up and down into pages, as Chrome maps keys
+  that the operating system does not take first. Text fields keep the keys that move their caret,
+  a field of one line letting the page have `PageUp` and `PageDown`; editable content keeps them
+  all, a `select` too, a radio button its arrows, a range all but Space, and what Space clicks
+  keeps Space (`TestKeyScrollChrome`, `TestKeyScrollFramesChrome`).
 
 In a window the viewer counts presses as Chrome does: the same button within 500 ms and 2 px of
 the last press, up to 3. Words in a text field are runs of letters, digits and underscores with

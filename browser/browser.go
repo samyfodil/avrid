@@ -1305,13 +1305,6 @@ func (b *Tab) handle(e window.Event) bool {
 		userInput(p)
 		p.KeyPressed()
 		p.KeyDown(e.Key, e.Code, m)
-		in := p
-		for in.FocusedFrame() != nil {
-			in = in.FocusedFrame()
-		}
-		if in == p {
-			b.scrollKey(e.Key, e.Mods.Shift)
-		}
 	case window.KeyUp:
 		if b.inBar {
 			b.chrome.Page().KeyUp(e.Key, e.Code, m)
@@ -1329,33 +1322,6 @@ func userInput(p *page.Page) {
 		p = p.FocusedFrame()
 	}
 	p.UserInput()
-}
-
-// scrollKey scrolls the page, or the about:blank frame whose window has
-// focus, for a key that scrolls it outside a text field and editable
-// content.
-func (b *Tab) scrollKey(key string, shift bool) {
-	p := b.rt.Page()
-	switch key {
-	case "ArrowDown":
-		p.KeyScroll(40, false)
-	case "ArrowUp":
-		p.KeyScroll(-40, false)
-	case "PageDown":
-		p.KeyScroll(1, true)
-	case "PageUp":
-		p.KeyScroll(-1, true)
-	case " ":
-		if shift {
-			p.KeyScroll(-1, true)
-		} else {
-			p.KeyScroll(1, true)
-		}
-	case "Home":
-		p.KeyScroll(-1<<30, false)
-	case "End":
-		p.KeyScroll(1<<30, false)
-	}
 }
 
 // URL is what is typed into an address field, or given on a command line,

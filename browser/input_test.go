@@ -160,3 +160,138 @@ for (const type of ['mousedown', 'click']) addEventListener(type, e => log.push(
 	}
 	wantLog(t, p, "log", "mousedown cover", "click cover")
 }
+
+// TestKeyScrollChrome presses the keys that scroll, with modifiers, with
+// keydown or keypress canceled, and with each kind of control, editable
+// content, link, element in a shadow tree and scrolling box focused, of
+// testdata/keyscroll/cases.json, then with a scrolling box last clicked
+// and nothing focused, and checks how far the page and the boxes scroll
+// against Chrome 143: a line is 40px, a page 87.5% of what scrolls, the
+// first box around the focused element or the node last clicked that
+// can move scrolls, then the page; what a control or editing takes, or a
+// listener cancels, scrolls nothing.
+func TestKeyScrollChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/keyscroll/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cj, err := os.ReadFile("testdata/keyscroll/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases [][2]string
+	if err := json.Unmarshal(cj, &cases); err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/keyscroll/keyscroll.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 200}, map[string]string{"/top": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eval := func(src string, arg any) {
+		t.Helper()
+		if _, err := p.Evaluate(ctx, src, arg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func(k, what string) {
+		t.Helper()
+		if err := p.Keyboard().Press(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+		eval("s => at(s)", what+" "+k)
+	}
+	click := func(x, y float64) {
+		t.Helper()
+		if err := p.Mouse().Click(ctx, x, y, MouseOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range cases {
+		where := c[0]
+		if where != "" {
+			eval("w => { stopDown = w === '-down'; stopPress = w === '-press'; reset(w.startsWith('-') ? '' : w); }", where)
+		} else {
+			where = "page"
+		}
+		key(c[1], where)
+	}
+	eval("() => reset('')", nil)
+	click(10, 143)
+	eval("() => at('clicked plain ' + document.activeElement.tagName)", nil)
+	key("ArrowDown", "plain")
+	key("PageDown", "plain")
+	key("End", "plain")
+	key("ArrowDown", "plain at end")
+	eval("() => { reset('sc'); sc.scrollTop = 1000; }", nil)
+	key("ArrowDown", "focused box at end")
+	key("Home", "focused box at end")
+	eval("() => reset('')", nil)
+	click(250, 100)
+	key("ArrowDown", "clicked page")
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n"))
+}
+
+// TestKeyScrollFramesChrome clicks into a frame that scrolls and one
+// that does not, each showing its own URL, and presses keys that scroll,
+// against Chrome 143: the frame scrolls, and what it cannot scroll the
+// page around it does. Each frame's scroll is read in the frame, as the
+// page cannot reach a frame that shows a URL yet.
+func TestKeyScrollFramesChrome(t *testing.T) {
+	files := map[string]string{}
+	for path, f := range map[string]string{"/top": "frames.html", "/tall": "tall.html", "/short": "short.html"} {
+		b, err := os.ReadFile("testdata/keyscroll/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = string(b)
+	}
+	want, err := os.ReadFile("testdata/keyscroll/frames.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 200}, files)
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/top", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	scrollY := func(f *Frame) string {
+		t.Helper()
+		v, err := f.Evaluate(ctx, "() => scrollY", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	key := func(k, what string) {
+		t.Helper()
+		if err := p.Keyboard().Press(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		got = append(got, what+" "+k+" page "+scrollY(p.MainFrame())+" tall "+scrollY(p.FrameLocator("#tall"))+" short "+scrollY(p.FrameLocator("#short")))
+	}
+	click := func(x, y float64) {
+		t.Helper()
+		if err := p.Mouse().Click(ctx, x, y, MouseOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click(20, 20)
+	key("ArrowDown", "tall")
+	key("End", "tall")
+	key("ArrowDown", "tall at end")
+	key("Home", "tall")
+	if _, err := p.Evaluate(ctx, "() => scrollTo(0, 0)", nil); err != nil {
+		t.Fatal(err)
+	}
+	click(20, 80)
+	key("ArrowDown", "short")
+	key("PageDown", "short")
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}
