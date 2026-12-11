@@ -54,9 +54,9 @@ rounded one. Table rows and row groups have boxes that take no hits, as Chrome h
 only through their cells. A text node has a client rect for each line, in the order its lines
 are laid out, along it as long as its text in 64ths rounded up. Still measured differently from
 Chrome: boxes in vertical writing modes, moved by whole pixels, and the offsets of inline boxes
-in them; the last of three or more columns of a multi-column box; table columns narrowed below
-their auto columns' minimum, or fixed columns widened with no auto ones, which share their room
-in floats rather than in 64ths; and `vertical-align` lengths and `ch`, not cut to 64ths.
+in them; the third and later columns of a multi-column box, a 64th off; table columns narrowed
+below their auto columns' minimum, or fixed columns widened with no auto ones, which share their
+room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th off.
 
 ## Fonts
 

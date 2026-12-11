@@ -1899,15 +1899,17 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		scrollBars(out, c.env.Bars[n])
 	}
 	if inlineLevel(out.Display) {
-		out.Shift -= a.valign
+		v := a.valign
 		// A percentage of a normal line height, which the font sets, is
 		// left out.
 		if lh := out.LineHeight; lh > 0 && a.valignPct != 0 {
 			if out.Flags&LineHeightPx == 0 {
 				lh *= out.Size
 			}
-			out.Shift -= a.valignPct * lh / 100
+			v += a.valignPct * lh / 100
 		}
+		// Blink keeps it in 64ths of a pixel, cut toward zero.
+		out.Shift -= float32(math.Trunc(float64(v)*64) / 64)
 	}
 	if own&^DecoStyles != 0 {
 		d := Decoration{Lines: own &^ DecoStyles, Style: own & DecoStyles, Color: c.outX.DecoColor, Thickness: c.outX.DecoThick,
