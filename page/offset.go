@@ -36,7 +36,7 @@ func (n Node) Offset() (parent Node, x, y, w, h float64) {
 		return Node{}, 0, 0, 0, 0
 	}
 	first := true
-	n.eachBox(false, true, func(b [4]float64) {
+	n.eachBox(false, true, func(_ int, b [4]float64) {
 		if first {
 			x, y, first = b[0], b[1], false
 		}

@@ -1058,7 +1058,7 @@ func (n Node) LayoutBounds() (x, y, w, h float64, ok bool) {
 
 func (n Node) bounds(placed bool) (x, y, w, h float64, ok bool) {
 	var b [4]float64
-	add := func(r [4]float64) {
+	add := func(_ int, r [4]float64) {
 		if !ok {
 			b, ok = r, true
 			return
@@ -1080,7 +1080,7 @@ func (n Node) bounds(placed bool) (x, y, w, h float64, ok bool) {
 	rs := n.rects()
 	for _, r := range rs {
 		if r[2] != 0 || r[3] != 0 {
-			add([4]float64{r[0], r[1], r[0] + r[2], r[1] + r[3]})
+			add(0, [4]float64{r[0], r[1], r[0] + r[2], r[1] + r[3]})
 		}
 	}
 	if !ok && len(rs) > 0 {
@@ -1122,7 +1122,11 @@ func (n Node) Rects() [][4]float64 {
 // Chrome culls as it has nothing to paint, the rects of what is in it.
 func (n Node) rects() [][4]float64 {
 	var out [][4]float64
-	own := n.eachBox(true, true, func(r [4]float64) { out = append(out, r) })
+	var lines []uint32
+	own := n.eachBox(true, true, func(i int, r [4]float64) {
+		out = append(out, r)
+		lines = append(lines, n.p.list.Words.At(int(n.p.list.Cmds.At(i).Color>>2)).Line)
+	})
 	if !own {
 		if n.p.doc.Kind(n.ref()) != dom.KindElement {
 			return nil
@@ -1132,43 +1136,58 @@ func (n Node) rects() [][4]float64 {
 		}
 		return out
 	}
-	// A text node's words and spaces on a line make one box, as wide as
+	// A text node's words and spaces on a line make one box, as long as
 	// they are in 64ths of a pixel rounded up, as Blink sizes a text
-	// fragment.
+	// fragment, and the boxes come in the order of their lines.
 	text := n.p.doc.Kind(n.ref()) == dom.KindText
+	var tall []bool
 	if text && len(out) > 1 {
-		slices.SortStableFunc(out, func(a, b [4]float64) int {
-			if c := cmp.Compare(a[1], b[1]); c != 0 {
-				return c
-			}
-			return cmp.Compare(a[0], b[0])
+		type lineRect struct {
+			line uint32
+			r    [4]float64
+		}
+		ls := make([]lineRect, len(out))
+		for i, r := range out {
+			ls[i] = lineRect{lines[i], r}
+		}
+		slices.SortStableFunc(ls, func(a, b lineRect) int {
+			return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.r[1], b.r[1]), cmp.Compare(a.r[0], b.r[0]))
 		})
-		k := 0
-		for _, r := range out[1:] {
-			if q := &out[k]; q[1] == r[1] && q[3] == r[3] && r[0] <= q[2]+0.5 {
+		out, tall = out[:1], []bool{false}
+		out[0] = ls[0].r
+		for i, l := range ls[1:] {
+			q, r := &out[len(out)-1], l.r
+			switch {
+			case l.line != ls[i].line:
+			case q[1] == r[1] && q[3] == r[3] && r[0] <= q[2]+0.5:
 				q[2] = max(q[2], r[2])
 				continue
+			case q[0] == r[0] && q[2] == r[2] && r[1] <= q[3]+0.5:
+				// A vertical line's.
+				q[3], tall[len(tall)-1] = max(q[3], r[3]), true
+				continue
 			}
-			k++
-			out[k] = r
+			out, tall = append(out, l.r), append(tall, false)
 		}
-		out = out[:k+1]
 	}
 	for i, r := range out {
-		w := r[2] - r[0]
+		w, h := r[2]-r[0], r[3]-r[1]
 		if text {
 			w = math.Ceil(w*64-1e-3) / 64
+			if tall != nil && tall[i] {
+				h = math.Ceil(h*64-1e-3) / 64
+			}
 		}
-		out[i] = [4]float64{r[0], r[1], w, r[3] - r[1]}
+		out[i] = [4]float64{r[0], r[1], w, h}
 	}
 	return out
 }
 
-// eachBox calls f on the box of each of n's CmdBox records, x0, y0, x1
-// and y1, placed by transforms if placed, or if it has none and not
-// ownOnly, on those of what is in it. It reports whether n has boxes of
+// eachBox calls f on the stream index and box of each of n's CmdBox
+// records, x0, y0, x1 and y1, placed by transforms if placed, or if it
+// has none and not ownOnly, on those of what is in it. It reports whether n has boxes of
 // its own.
-func (n Node) eachBox(placed, ownOnly bool, f func([4]float64)) bool {
+func (n Node) eachBox(placed, ownOnly bool, f func(int, [4]float64)) bool {
 	if !n.node() || !n.p.layoutNow() {
 		return false
 	}
@@ -1197,7 +1216,7 @@ func (n Node) eachBox(placed, ownOnly bool, f func([4]float64)) bool {
 				}
 			}
 		}
-		f(r)
+		f(i, r)
 	}
 	own := false
 	for _, i := range p.boxesOf(n.ref()) {

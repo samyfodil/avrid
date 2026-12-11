@@ -51,12 +51,13 @@ Chrome reports its LayoutUnits. A float, inline block, or positioned, flex or ta
 out at the origin and moved into place by whole pixels, its glyphs and boxes by the fraction
 left; a line's text boxes stand on its exact baseline while its glyphs are drawn from the
 rounded one. Table rows and row groups have boxes that take no hits, as Chrome hit tests them
-only through their cells. Still measured differently from Chrome: boxes in vertical writing
-modes, moved by whole pixels, whose lines side by side merge into one client rect; the lines of
-a multi-column box, whose client rects come row by row rather than column by column; table
-columns narrowed below their auto columns' minimum, or fixed columns widened with no auto ones,
-which share their room in floats rather than in 64ths; and `text-indent`, `vertical-align`
-lengths and `ch`, not cut to 64ths.
+only through their cells. A text node has a client rect for each line, in the order its lines
+are laid out, along it as long as its text in 64ths rounded up. Still measured differently from
+Chrome: boxes in vertical writing modes, moved by whole pixels, and the offsets of inline boxes
+in them; the last of three or more columns of a multi-column box; table columns narrowed below
+their auto columns' minimum, or fixed columns widened with no auto ones, which share their room
+in floats rather than in 64ths; and `text-indent`, `vertical-align` lengths and `ch`, not cut to
+64ths.
 
 ## Fonts
 
