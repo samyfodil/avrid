@@ -2374,7 +2374,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				}
 			}
 			ox, oy := rel.offset()
-			e.moveBy(int(f.n), int(f.c1), fx+float32(ox), y+float32(oy))
+			e.moveBy(int(f.n), int(f.c1), fx+ox, y+oy)
 			if d := lift(f, s); d != 0 {
 				e.shiftY(int(f.notes.c0), int(f.notes.c1), -d)
 			}
@@ -2616,17 +2616,16 @@ type relStack struct {
 type relSpan struct {
 	style          pagemem.Ref
 	c0             int
-	dx, dy         int32
-	fx, fy         float32 // the fraction of a pixel rounded off dx, dy
+	dx, dy         float32
 	group, sc, key uint32
-	ox, oy         int32 // the offset of the enclosing boxes
+	ox, oy         float32 // the offset of the enclosing boxes
 	// xform and backdrop are 1 + the stream indices of its cmdXform and
 	// cmdBackdrop, if it is filtered or has a backdrop filter.
 	xform, backdrop int32
 	box             [4]int32 // its border box on the line, before it moves
 }
 
-func (r *relStack) offset() (dx, dy int32) {
+func (r *relStack) offset() (dx, dy float32) {
 	if r.n == 0 {
 		return 0, 0
 	}
@@ -2646,8 +2645,8 @@ func (r *relStack) open(e *engine, sr pagemem.Ref, cbw float32) bool {
 		dx, dy = relOffset(s, s.RTL(), cbw, e.cbh)
 	}
 	ox, oy := r.offset()
-	r.s[r.n] = relSpan{style: sr, c0: e.list.Cmds.Len(), dx: snap(dx), dy: snap(dy),
-		fx: dx - float32(snap(dx)), fy: dy - float32(snap(dy)), group: e.group, sc: e.sc, key: e.list.key, ox: ox, oy: oy}
+	r.s[r.n] = relSpan{style: sr, c0: e.list.Cmds.Len(), dx: dx, dy: dy,
+		group: e.group, sc: e.sc, key: e.list.key, ox: ox, oy: oy}
 	r.n++
 	z, phase := int32(0), uint8(phasePos)
 	if s.Flags&style.ZAuto == 0 {
@@ -2690,8 +2689,7 @@ func (r *relStack) close(e *engine, sr pagemem.Ref) {
 	}
 	r.n--
 	t := r.s[r.n]
-	e.list.translate(t.c0, e.list.Cmds.Len(), t.dx, t.dy)
-	e.repenHits(t.c0, e.list.Cmds.Len(), t.fx, t.fy)
+	e.moveBy(t.c0, e.list.Cmds.Len(), t.dx, t.dy)
 	if t.xform != 0 || t.backdrop != 0 {
 		e.inlineLayer(e.style(sr), &t)
 	}
@@ -2704,7 +2702,8 @@ func (r *relStack) close(e *engine, sr pagemem.Ref) {
 // and what the part draws.
 func (e *engine) inlineLayer(s *style.Style, t *relSpan) {
 	b := t.box
-	b = [4]int32{b[0] + t.dx, b[1] + t.dy, b[2] + t.dx, b[3] + t.dy}
+	dx, dy := snap(t.dx), snap(t.dy)
+	b = [4]int32{b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy}
 	if t.backdrop != 0 && s.Flags&style.Hidden == 0 && b[2] > b[0] && b[3] > b[1] {
 		c := e.list.Cmds.At(int(t.backdrop - 1))
 		c.X, c.Y, c.W, c.H = b[0], b[1], b[2]-b[0], b[3]-b[1]

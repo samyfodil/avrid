@@ -43,6 +43,8 @@ body { margin: 8px; font: 16px Arial }
 <div id=g5><select id=g5a size=3 style="font-size:16px"><option>a<option>bb<option>ccc</select><select id=g5b size=2 style="font-size:13.3333px"><option>Hello<option>x</select></div>
 <div id=h1 style="height:10.5px"></div><div id=h2><span id=h2a>x</span><select id=h2b><option>abc</select><span id=h2c>y</span><button id=h2d>OK</button><span id=h2e style="border:1px solid">z</span></div><div id=h3 style="height:0.25px"></div><div id=h4 style="font-size:13.3333px"><span id=h4a>w</span><input id=h4b size=3><span id=h4c>v</span></div><div id=h5 style="height:0.25px"></div>
 <div id=h6><select id=h6a style="height:40px;font-size:16px"><option>abc</select><span id=h6b>x</span><select id=h6c size=3 style="font-size:16px"><option>a<option>b<option>c</select><span id=h6d>y</span></div>
+<div id=k1>ab<span id=k1a style="position:relative;left:0.5px;top:0.25px">xy</span><span id=k1b style="position:relative;left:0.3px;background:#fc8">z w</span>w<b id=k1c style="display:inline-block;position:relative;left:.5px">q</b><button id=k1d style="position:relative;left:0.25px">o</button></div>
+<div id=k2 style="font-size:13.3333px"><span id=k2a style="position:relative;left:0.7px;top:0.4px"><span id=k2b style="position:relative;left:0.6px">nested</span> one<input id=k2c size=2></span> tail</div>
 <script>
 function probe() {
   return [...document.querySelectorAll('[id]')].map(e => {
