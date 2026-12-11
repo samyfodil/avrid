@@ -58,7 +58,7 @@ func (p *Page) rebase(old string, parsing bool) {
 		if loadsURL(d, n) {
 			p.holdBase(heldKey{n, heldLoad}, old)
 		}
-		if s, ok := d.Attr(n, "style"); ok && bytes.Contains(bytes.ToLower(s), []byte("url(")) {
+		if s, ok := d.Attr(n, "style"); ok && hasURL(s) {
 			p.holdBase(heldKey{n, heldStyle}, old)
 		}
 	}
@@ -224,4 +224,14 @@ func withoutHash(u string) string {
 // in any case.
 func hasScheme(u []byte, scheme string) bool {
 	return len(u) >= len(scheme) && bytes.EqualFold(u[:len(scheme)], []byte(scheme))
+}
+
+// hasURL reports whether CSS text s has a url( in any case.
+func hasURL(s []byte) bool {
+	for i := 0; i+4 <= len(s); i++ {
+		if s[i+3] == '(' && s[i]|0x20 == 'u' && s[i+1]|0x20 == 'r' && s[i+2]|0x20 == 'l' {
+			return true
+		}
+	}
+	return false
 }
