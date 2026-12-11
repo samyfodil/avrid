@@ -521,13 +521,15 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		if !ok || pct || v < 0 {
 			return false
 		}
+		v2 := v
 		if !r.done() {
-			v2, pct2, ok := l.length(&r)
+			var pct2 bool
+			v2, pct2, ok = l.length(&r)
 			if !ok || pct2 || v2 < 0 || !r.done() {
 				return false
 			}
 		}
-		s.Spacing = v
+		s.Spacing = [2]float32{v, v2}
 		return true
 	case pMarginTop, pMarginRight, pMarginBottom, pMarginLeft:
 		return a.margin(int(p-pMarginTop), &r) && r.done()

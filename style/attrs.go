@@ -197,7 +197,7 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		}
 		if v, ok := attr("cellspacing"); ok {
 			if px, ok := nonNegative(v); ok {
-				s.Spacing = px
+				s.Spacing = [2]float32{px, px}
 			}
 		}
 		if v, ok := attr("align"); ok {

@@ -86,7 +86,7 @@ func (g *grid) vEdge(e *engine, r, j int) *edge {
 // drawn by drawEdges.
 func (e *engine) collapse(g *grid) {
 	g.collapse = true
-	g.spacing = 0
+	g.spacing, g.vspacing = 0, 0
 	if e.edges.Cap() == 0 {
 		e.edges = pagemem.NewVec[edge](e.scratch, 64)
 		e.slots = pagemem.NewVec[int32](e.scratch, 64)
@@ -214,7 +214,7 @@ func (e *engine) collapse(g *grid) {
 	g.bmark = e.binds.Len()
 	t := e.style(g.styles)
 	*t = *ts
-	t.Pad, t.Spacing = [4]float32{}, 0
+	t.Pad, t.Spacing = [4]float32{}, [2]float32{}
 	if nr > 0 && nc > 0 {
 		t.Border = [4]float32{}
 		for c := range nc {

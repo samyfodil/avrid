@@ -499,8 +499,8 @@ type Style struct {
 
 	TextIndent float32 // px, plus IndentPct percent of the containing block's width
 	IndentPct  float32
-	Shift      float32 // baseline offset from the block's baseline (sub, super), px
-	Spacing    float32 // border-spacing, px
+	Shift      float32    // baseline offset from the block's baseline (sub, super), px
+	Spacing    [2]float32 // border-spacing, px: horizontal, vertical
 
 	// DecoSize and DecoShift are the font size and Shift of the box whose
 	// text-decoration-line the decorations come from, Blink's decorating

@@ -56,7 +56,7 @@ type grid struct {
 	cell0, col0, row0  int
 	ncells, ncols, nrs int
 	w                  float32 // border-box width
-	spacing            float32
+	spacing, vspacing  float32 // border-spacing between columns and between rows
 	// In the collapsing border model, the grid's edges in e.edges from
 	// edge0, and the styles the table and its cells are laid out with,
 	// bound from binds[bmark].
@@ -235,7 +235,7 @@ func spanAttr(d *dom.Document, n dom.Ref, name string, def, limit int) int {
 func (e *engine) tableGrid(n dom.Ref, cw float32) grid {
 	d := e.doc
 	s := e.styleOf(n)
-	g := grid{n: n, s: s, cell0: e.cells.Len(), col0: e.cols.Len(), row0: e.rows.Len(), spacing: s.Spacing}
+	g := grid{n: n, s: s, cell0: e.cells.Len(), col0: e.cols.Len(), row0: e.rows.Len(), spacing: s.Spacing[0], vspacing: s.Spacing[1]}
 	var group dom.Ref
 	e.rowGroups(n, func(gr, r dom.Ref) {
 		if e.rows.Len() > g.row0 && gr != group {
@@ -805,7 +805,7 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		if c.rows < 2 {
 			continue
 		}
-		total := g.spacing * float32(c.rows-1)
+		total := g.vspacing * float32(c.rows-1)
 		for k := c.row; k < c.row+c.rows; k++ {
 			total += g.row(e, int(k)).h
 		}
@@ -815,7 +815,7 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 	}
 	rowsH := float32(0)
 	if g.nrs > 0 {
-		rowsH = g.spacing * float32(g.nrs+1)
+		rowsH = g.vspacing * float32(g.nrs+1)
 	}
 	for ri := range g.nrs {
 		rowsH += g.row(e, ri).h
@@ -830,16 +830,16 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		for ri := range g.nrs {
 			r := g.row(e, ri)
 			if rowsH > 0 {
-				r.h += extra * r.h / max(rowsH-mul(g.spacing, float32(g.nrs+1)), 1e-6)
+				r.h += extra * r.h / max(rowsH-mul(g.vspacing, float32(g.nrs+1)), 1e-6)
 			}
 		}
 		rowsH = inner
 	}
-	ry := tableTop + s.Border[style.Top] + s.Pad[style.Top] + g.spacing
+	ry := tableTop + s.Border[style.Top] + s.Pad[style.Top] + g.vspacing
 	for ri := range g.nrs {
 		r := g.row(e, ri)
 		r.y = ry
-		ry += r.h + g.spacing
+		ry += r.h + g.vspacing
 		gx, gy := e.partOffset(r.group, g.w, fixedHeight(s))
 		r.dx, r.dy = e.partOffset(r.node, g.w, e.partHeight(r.group))
 		r.dx, r.dy = r.dx+gx, r.dy+gy
