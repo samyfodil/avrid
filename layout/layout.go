@@ -634,6 +634,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	e.placePending(0, true, 0, 0, vw, e.vh)
 	e.pinning = false
 	e.placeSticky(vw, e.vh, e.scrollY())
+	l.ScrollW = max(int(math.Round(float64(e.right))), int(vw))
 	l.Pinned = l.Pinned || e.pins.Len() > 0 && !e.layered
 	l.Height = int(math.Round(float64(y + max(st.sum(), 0)))) // as Chrome rounds scrollHeight
 	e.viewportBars(float32(width), float32(height), gx, gy, float32(l.Height))
@@ -691,8 +692,9 @@ func (e *engine) finish() {
 	}
 	e.order(e.frame)
 	e.list.Layers += e.borderDepth
-	// Boxes under transforms may have made the page taller.
-	g := pageGrid(e.list.Width, e.list.Height, e.viewH)
+	// Boxes under transforms may have made the page taller, and what the
+	// viewport scrolls is wider than it where it overflows it.
+	g := pageGrid(max(e.list.Width, e.list.ScrollW), e.list.Height, e.viewH)
 	e.list.Tile = [2]int{g.TW, g.TH}
 	moved = moved || g != pre
 	if l := e.list; moved || l.FixedLayers.Len()+l.Composited.Len() > 0 {
@@ -1954,7 +1956,7 @@ func (e *engine) viewportGutters() (gx, gy float32) {
 		return 0, 0
 	}
 	s := e.styleOf(n)
-	e.list.OverflowY = s.OverflowY()
+	e.list.OverflowX, e.list.OverflowY = s.OverflowX(), s.OverflowY()
 	// The root's scrollbar-width sets them, not body's.
 	bw := e.styleOf(e.viewportScroller).BarWidth()
 	e.list.BarWidth = int32(bw)
@@ -1962,7 +1964,8 @@ func (e *engine) viewportGutters() (gx, gy float32) {
 		e.res != nil && e.res.Scrolled && e.res.Bar && (y == style.OverflowAuto || y == style.OverflowVisible) {
 		gx = bw
 	}
-	if s.OverflowX() == style.OverflowScroll {
+	if x := s.OverflowX(); x == style.OverflowScroll ||
+		e.res != nil && e.res.Scrolled && e.res.HBar && (x == style.OverflowAuto || x == style.OverflowVisible) {
 		gy = bw
 	}
 	return gx, gy

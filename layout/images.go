@@ -43,9 +43,11 @@ type Resources struct {
 	Flow *Flow
 	// Scrolled lays the page out to be shown through its viewport, which
 	// draws its scroll bars over it: it leaves room for a vertical bar if
-	// the viewport's overflow is scroll, or auto (as visible is) and Bar
-	// is set, and draws none. Its fixed boxes add nothing to its height.
-	Scrolled, Bar bool
+	// the viewport's overflow-y is scroll, or auto (as visible is) and Bar
+	// is set, and for a horizontal one if its overflow-x is scroll, or
+	// auto and HBar is set, and draws none. Its fixed boxes add nothing to
+	// its height.
+	Scrolled, Bar, HBar bool
 	// ScrollY is how far down the viewport is scrolled, px: its fixed
 	// boxes are placed there, and its sticky ones stick to it.
 	ScrollY int

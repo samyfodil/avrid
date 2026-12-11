@@ -574,7 +574,11 @@ child process. Differences from Chrome:
 - the viewport, with its scroll bar, which the first layout of a document with a body leaves room
   for, as Chrome's does, and the layouts after it take away or put back as the content fits beside
   it or overflows, so content that overflows only once the bar takes its room keeps it
-  (`TestFirstLayoutBarChrome`);
+  (`TestFirstLayoutBarChrome`); and its horizontal bar where the content is wider than it, as
+  wide as the boxes and lines laid out reach, moved by their offsets and transforms, but not
+  empty ones, those a box clips or fixed ones, both bars gone where the content would fit without
+  them, as Blink decides (`TestViewportOverflowChrome`). The viewport does not scroll across yet;
+  a `FullPage` shot of content wider than it is as wide as it;
 - with `FullPage`, the whole document, as wide as its `scrollWidth` and as tall as its
   `scrollHeight`, up to `MaxHeight` (16384 px unless set): the page as it shows it scrolled where
   it is, its fixed and sticky boxes where the viewport puts them, and no scroll bar;

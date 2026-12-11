@@ -31,8 +31,9 @@ const (
 // barState is the state of the scroll bars the mouse works.
 type barState struct {
 	// on is set when the last layout left room for the viewport's bar,
-	// bodied once the document was laid out with a body.
-	on, bodied bool
+	// hon for its horizontal one, bodied once the document was laid out
+	// with a body.
+	on, hon, bodied bool
 	// press is the part pressed, while the mouse button is held, of the
 	// vertical bar if vert, else the horizontal one, of box, or of the
 	// viewport if box is 0; grab is where along the thumb it was pressed,
@@ -354,7 +355,19 @@ func (p *Page) maxScroll() int {
 	if p.list == nil || !p.opt.Scrolled {
 		return 0
 	}
-	return max(p.canvasHeight()-p.opt.Height, 0)
+	_, ch := p.ClientSize()
+	return max(p.docHeight()-ch, 0)
+}
+
+// docHeight is how tall the content the viewport scrolls is: the page's
+// height, at least MinHeight less the room its horizontal bar takes, at
+// most MaxHeight.
+func (p *Page) docHeight() int {
+	h := p.canvasHeight()
+	if p.vbar.hon {
+		h = min(max(p.list.Height, p.opt.MinHeight-p.barWidth(), 1), p.opt.MaxHeight)
+	}
+	return h
 }
 
 // UserScroll is how far the viewport scrolls and whether the user can
@@ -380,7 +393,7 @@ func (p *Page) keepScroll() {
 
 // wantsBar reports whether the viewport shows a vertical scroll bar for
 // list: with overflow-y scroll, or auto or visible when list overflows
-// it.
+// it, less the room its horizontal bar takes.
 func (p *Page) wantsBar(list *layout.List) bool {
 	if list.BarWidth == 0 {
 		return false
@@ -391,7 +404,44 @@ func (p *Page) wantsBar(list *layout.List) bool {
 	case style.OverflowHidden, style.OverflowClip:
 		return false
 	}
-	return list.Height > p.opt.Height
+	h := p.opt.Height
+	if p.vbar.hon {
+		h -= int(list.BarWidth)
+	}
+	return list.Height > h
+}
+
+// viewBars reports whether the viewport shows its vertical and
+// horizontal scroll bars for list, laid out with those it shows, as Blink
+// decides: none where both may come and go and the content fits the
+// viewport without them.
+func (p *Page) viewBars(list *layout.List) (v, h bool) {
+	v, h = p.wantsBar(list), p.wantsHBar(list)
+	auto := func(o uint8) bool { return o == style.OverflowAuto || o == style.OverflowVisible }
+	if (v || h) && auto(list.OverflowX) && auto(list.OverflowY) && list.ScrollW <= p.opt.Width && list.Height <= p.opt.Height {
+		return false, false
+	}
+	return v, h
+}
+
+// wantsHBar reports whether the viewport shows a horizontal scroll bar
+// for list: with overflow-x scroll, or auto or visible when list
+// overflows it, less the room its vertical bar takes.
+func (p *Page) wantsHBar(list *layout.List) bool {
+	if list.BarWidth == 0 {
+		return false
+	}
+	switch list.OverflowX {
+	case style.OverflowScroll:
+		return true
+	case style.OverflowHidden, style.OverflowClip:
+		return false
+	}
+	w := p.opt.Width
+	if p.vbar.on {
+		w -= int(list.BarWidth)
+	}
+	return list.ScrollW > w
 }
 
 // barWidth is the thickness of the viewport's scroll bar, which the
@@ -406,9 +456,23 @@ func (p *Page) barWidth() int {
 // bar is the viewport's vertical scroll bar, in the viewport.
 func (p *Page) bar() layout.Bar {
 	bw := p.barWidth()
-	b := layout.Bar{X: int32(p.opt.Width - bw), Length: int32(p.opt.Height), Thick: int32(bw),
-		Vertical: true, Visible: int32(p.opt.Height), Total: int32(p.canvasHeight()), Pos: int32(p.scroll)}
+	_, ch := p.ClientSize()
+	b := layout.Bar{X: int32(p.opt.Width - bw), Length: int32(ch), Thick: int32(bw),
+		Vertical: true, Visible: int32(ch), Total: int32(p.docHeight()), Pos: int32(p.scroll)}
 	b.Hover, b.Press = p.vbar.viewLook()
+	return b
+}
+
+// hbar is the viewport's horizontal scroll bar, in the viewport.
+func (p *Page) hbar() layout.Bar {
+	bw := p.barWidth()
+	cw, _ := p.ClientSize()
+	sw, _ := p.scrollSize()
+	b := layout.Bar{Y: int32(p.opt.Height - bw), Length: int32(cw), Thick: int32(bw),
+		Visible: int32(cw), Total: int32(sw)}
+	if p.vbar.on {
+		b.Corner = int32(bw)
+	}
 	return b
 }
 
@@ -1029,6 +1093,8 @@ const (
 	// LayerFader, plus a plane's index, is the layer of a box drawn apart
 	// for its opacity (see layout.List.Planes).
 	LayerFader = 1 << 20
+	// LayerHBar is the layer of the viewport's horizontal scroll bar.
+	LayerHBar = LayerFader - 1
 )
 
 // ViewportLayers appends to into the layers that show the viewport, its
@@ -1047,8 +1113,14 @@ func (p *Page) ViewportLayers(at image.Point, into []compose.Layer) []compose.La
 	p.barArena.Reset()
 	into = p.contentLayers(at, p.scroll, h, true, into)
 	into = p.planeLayers(at, p.scroll, h, -1, true, into)
-	if p.vbar.on && p.list != nil && p.failed == nil {
-		into = append(into, p.barLayer(at, image.Rect(at.X, at.Y, at.X+w, at.Y+h)))
+	if p.list != nil && p.failed == nil {
+		view := image.Rect(at.X, at.Y, at.X+w, at.Y+h)
+		if p.vbar.on {
+			into = append(into, p.barLayer(at, view, p.bar(), LayerBar))
+		}
+		if p.vbar.hon {
+			into = append(into, p.barLayer(at, view, p.hbar(), LayerHBar))
+		}
 	}
 	return into
 }
@@ -1224,20 +1296,22 @@ func (p *Page) planeLayer(at image.Point, view image.Rectangle, q *plane) (compo
 	return pl, true
 }
 
-// barLayer is the layer of the viewport's scroll bar, painted in
+// barLayer is the layer id of the viewport's scroll bar b, painted in
 // barArena, the viewport view, its top left at at.
-func (p *Page) barLayer(at image.Point, view image.Rectangle) compose.Layer {
-	b := p.bar()
-	bw, h := int(b.Thick), p.opt.Height
-	x := at.X + int(b.X)
-	b.X = 0
+func (p *Page) barLayer(at image.Point, view image.Rectangle, b layout.Bar, id uint64) compose.Layer {
+	w, h := int(b.Thick), int(b.Length)
+	if !b.Vertical {
+		w, h = int(b.Length+b.Corner), int(b.Thick)
+	}
+	x, y := at.X+int(b.X), at.Y+int(b.Y)
+	b.X, b.Y = 0, 0
 	defer p.scratch.Reset()
-	l := layout.Bars(p.mem, &p.barArena, &p.scratch, bw, []layout.Bar{b})
-	size := uint32(bw * h * 4)
+	l := layout.Bars(p.mem, &p.barArena, &p.scratch, w, []layout.Bar{b})
+	size := uint32(w * h * 4)
 	fb := p.mem.Slice(p.barArena.Alloc(size, 64), size)
-	paint.Paint(l, p.fc, p.mem, fb, bw, h, &p.scratch, paint.Options{Workers: 1})
-	r := image.Rect(x, at.Y, x+bw, at.Y+h).Intersect(view)
-	return compose.Layer{Pix: fb, Stride: 4 * bw, W: bw, H: h, Src: r.Sub(image.Pt(x, at.Y)), At: r.Min, ID: LayerBar}
+	paint.Paint(l, p.fc, p.mem, fb, w, h, &p.scratch, paint.Options{Workers: 1})
+	r := image.Rect(x, y, x+w, y+h).Intersect(view)
+	return compose.Layer{Pix: fb, Stride: 4 * w, W: w, H: h, Src: r.Sub(image.Pt(x, y)), At: r.Min, ID: id}
 }
 
 // held reports whether an arrow or the track of b is held.
@@ -1246,20 +1320,30 @@ func (b *barState) held() bool { return b.press != layout.BarNone && b.press != 
 // ClientSize is the size of the viewport less its scroll bar, as the
 // root element's clientWidth and clientHeight are.
 func (p *Page) ClientSize() (w, h int) {
-	w = p.opt.Width
+	w, h = p.opt.Width, p.opt.Height
 	if p.vbar.on {
 		w -= p.barWidth()
 	}
-	return max(w, 0), p.opt.Height
+	if p.vbar.hon {
+		h -= p.barWidth()
+	}
+	return max(w, 0), max(h, 0)
 }
 
 // ScrollSize is the size of the content the viewport scrolls, as the
 // root element's scrollWidth and scrollHeight are.
 func (p *Page) ScrollSize() (w, h int) {
-	laid := p.layoutNow()
+	if !p.layoutNow() {
+		return p.ClientSize()
+	}
+	return p.scrollSize()
+}
+
+// scrollSize is ScrollSize by the layout there is.
+func (p *Page) scrollSize() (w, h int) {
 	w, h = p.ClientSize()
-	if laid {
-		h = max(h, p.canvasHeight())
+	if p.list != nil {
+		w, h = max(w, p.list.ScrollW), max(h, p.docHeight())
 	}
 	return w, h
 }

@@ -249,6 +249,9 @@ type Bar struct {
 	X, Y, Length, Thick int32
 	Vertical            bool
 	Visible, Total, Pos int32
+	// Corner, for a horizontal bar, is how wide the corner past its end
+	// that Bars fills, where it meets a vertical one.
+	Corner int32
 	// Hover and Press are its parts the mouse is over and presses.
 	Hover, Press BarPart
 }
@@ -354,6 +357,9 @@ func Bars(mem *pagemem.Memory, frame, scratch *pagemem.Arena, w int, bars []Bar)
 	l.runs.Push(run{key: l.key})
 	for _, b := range bars {
 		e.scrollBar(b.X, b.Y, b.Length, b.Thick, b.Vertical, b.Visible, b.Total, b.Pos, b.Hover, b.Press)
+		if b.Corner > 0 && !b.Vertical {
+			e.rect(float32(b.X+b.Length), float32(b.Y), float32(b.Corner), float32(b.Thick), barTrack)
+		}
 	}
 	e.finish()
 	return l

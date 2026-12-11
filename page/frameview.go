@@ -188,28 +188,34 @@ func (v *Page) paintView(img *layout.Image, pix []byte, ctx *frameCtx) {
 	}
 	v.paintListAt(v.list, img, pix, ctx, v.scroll)
 	if v.vbar.on {
-		v.paintBar(pix, int(img.W), int(img.H))
+		v.paintBar(pix, int(img.W), int(img.H), v.bar())
+	}
+	if v.vbar.hon {
+		v.paintBar(pix, int(img.W), int(img.H), v.hbar())
 	}
 }
 
-// paintBar paints view v's viewport scroll bar over pix, the w×h image of
-// its frame, rows 4 bytes apart more than its width.
-func (v *Page) paintBar(pix []byte, w, h int) {
-	b := v.bar()
-	bw, x := int(b.Thick), int(b.X)
-	if x < 0 || x+bw > w {
+// paintBar paints view v's viewport scroll bar b over pix, the w×h image
+// of its frame, rows 4 bytes apart more than its width.
+func (v *Page) paintBar(pix []byte, w, h int, b layout.Bar) {
+	bw, bh := int(b.Thick), int(b.Length)
+	if !b.Vertical {
+		bw, bh = int(b.Length+b.Corner), int(b.Thick)
+	}
+	x, y := int(b.X), int(b.Y)
+	if x < 0 || y < 0 || x+bw > w || y+bh > h {
 		return
 	}
-	b.X = 0
+	b.X, b.Y = 0, 0
 	defer v.scratch.Reset()
 	defer v.barArena.Reset()
 	l := layout.Bars(v.mem, &v.barArena, &v.scratch, bw, []layout.Bar{b})
-	size := uint32(bw * h * 4)
+	size := uint32(bw * bh * 4)
 	fb := v.mem.Slice(v.barArena.Alloc(size, 64), size)
-	paint.Paint(l, v.fc, v.mem, fb, bw, h, &v.scratch, paint.Options{Workers: 1})
+	paint.Paint(l, v.fc, v.mem, fb, bw, bh, &v.scratch, paint.Options{Workers: 1})
 	rb := 4*w + 4
-	for y := range h {
-		copy(pix[y*rb+4*x:][:4*bw], fb[y*4*bw:][:4*bw])
+	for r := range bh {
+		copy(pix[(y+r)*rb+4*x:][:4*bw], fb[r*4*bw:][:4*bw])
 	}
 }
 

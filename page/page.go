@@ -927,7 +927,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 			// take out the anonymous boxes the styles just put in.
 			p.vbar.on, p.vbar.bodied = true, true
 		}
-		res.Bar = p.vbar.on
+		res.Bar, res.HBar = p.vbar.on, p.vbar.hon
 		if res.Scrolled {
 			res.ScrollY = p.scroll
 			res.Layers = opt.frame == nil && p.unlayered == 0 && !p.view
@@ -1005,10 +1005,11 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		scratch.Reset()
 	}
 	if res != nil && res.Scrolled {
-		// Room for the viewport's scroll bar narrows it: lay out again if
-		// that changes whether the content overflows it.
-		if on := p.wantsBar(list); on != p.vbar.on {
-			p.vbar.on, res.Bar = on, on
+		// Room for the viewport's scroll bars narrows and shortens it: lay
+		// out again, once, if that changes which it shows, as Blink lays
+		// out again with them frozen.
+		if v, h := p.viewBars(list); v != p.vbar.on || h != p.vbar.hon {
+			p.vbar.on, p.vbar.hon, res.Bar, res.HBar = v, h, v, h
 			frameArena.Reset()
 			list = layout.Layout(doc, fc, frameArena, scratch, opt.Width, opt.Height, res)
 			scratch.Reset()

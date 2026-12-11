@@ -197,7 +197,9 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	themed := e.themed
 	e.themed = false
 	bg, box := e.fillBox(bg, x, y, w, h)
-	if !e.dry {
+	// What the viewport scrolls takes in no empty box, but for its
+	// children a scroll container takes in their boxes even empty.
+	if !e.dry && (w > 0 && h > 0 || e.port >= 0) {
 		e.left, e.right = min(e.left, x), max(e.right, x+w)
 	}
 	if s.Ext != 0 && e.persps.Len() > 0 && s.X(e.mem).Persp > 0 {

@@ -40,6 +40,10 @@ type boxState struct {
 	cbRTL               bool    // its containing block has direction: rtl
 	extent              float32 // the height of its content, for its scroll bars
 	left, right         float32 // the content's left and right edges around it, if it clips
+	// outer, if moves, is the left and right edges around a box that its
+	// relative offset or transforms move, its own taken apart to be moved.
+	outer [2]float32
+	moves bool
 	// fl and flOwner are the first-line style pending around it; flows
 	// reports whether the box is an in-flow block, whose lines are its
 	// parent's.
@@ -179,6 +183,10 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 		i := e.list.add(cmdXform, 0, 0, 0, 0, 0, 0)
 		e.groups.At(int(e.group)).xform = uint32(i + 1)
 		e.xformRec, e.xformS, e.xformN, e.xformP = int32(i+1), s, n, bs.proj
+	}
+	if !e.dry && (s.Position == style.PosRelative || transformed) {
+		bs.moves, bs.outer = true, [2]float32{e.left, e.right}
+		e.left, e.right = posInf, negInf
 	}
 	// A transformed or filtered box is the containing block of its
 	// absolute and fixed descendants, so that they move with it, and so is
@@ -413,6 +421,9 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 			e.list.Moved.Push(Moved{bs.node, tx, ty})
 		}
 	}
+	if bs.moves {
+		e.moveEdges(bs, dx)
+	}
 	if e.hits && e.xformRec != bs.xrec {
 		if c := e.list.Cmds.At(int(e.xformRec - 1)); c.Mask != 0 {
 			xf := (*Xform)(e.mem.Ptr(c.Mask))
@@ -444,6 +455,28 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 	}
 	e.group, e.sc, e.own, e.list.clip = bs.group, bs.sc, bs.own, bs.clip
 	e.list.setKey(bs.key)
+}
+
+// moveEdges adds the left and right edges of what is laid out in the box
+// bs ends to those around it, moved by dx, or where it is turned, by its
+// matrix about its border box.
+func (e *engine) moveEdges(bs *boxState, dx float32) {
+	l, r := e.left+dx, e.right+dx
+	if e.xformRec != bs.xrec && l <= r {
+		if c := e.list.Cmds.At(int(e.xformRec - 1)); c.Mask != 0 {
+			m := (*Xform)(e.mem.Ptr(c.Mask)).M
+			x0 := float32(c.X)
+			ys := [2]float32{0, float32(c.H)}
+			l, r = posInf, negInf
+			for _, x := range [2]float32{e.left - x0, e.right - x0} {
+				for _, y := range ys {
+					mx := x0 + m[0]*x + m[2]*y + m[4] + dx
+					l, r = min(l, mx), max(r, mx)
+				}
+			}
+		}
+	}
+	e.left, e.right = min(bs.outer[0], l), max(bs.outer[1], r)
 }
 
 // backdropRoot gives a box with opacity or a backdrop-filter that has
@@ -631,7 +664,10 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 		defer func() { e.pinning = true }()
 		if p.fixed {
 			// Its containing block is the viewport, and its static
-			// position in it, where it is scrolled to.
+			// position in it, where it is scrolled to. It adds nothing to
+			// what the viewport scrolls.
+			left, right := e.left, e.right
+			defer func() { e.left, e.right = left, right }()
 			dy := e.pinY()
 			cby, sy = cby+dy, sy+dy
 			c0 := uint32(e.list.Cmds.Len())

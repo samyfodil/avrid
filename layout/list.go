@@ -795,9 +795,15 @@ type List struct {
 	// far its line is scrolled if it is an input.
 	Stops  pagemem.Vec[Stop]
 	Scroll float32
-	// OverflowY is the viewport's overflow-y, the root's or body's that
-	// it takes.
-	OverflowY uint8
+	// OverflowX and OverflowY are the viewport's overflow-x and
+	// overflow-y, the root's or body's that it takes.
+	OverflowX, OverflowY uint8
+	// ScrollW is how wide the content the viewport scrolls is, as the
+	// root element's scrollWidth is: from the page's left to the right
+	// edge of the boxes and lines laid out in it, not in a box that clips
+	// them nor fixed in the viewport, where their offsets and transforms
+	// move them, rounded.
+	ScrollW int
 	// BarWidth is the thickness of the viewport's scroll bars, which the
 	// root's scrollbar-width sets.
 	BarWidth int32
