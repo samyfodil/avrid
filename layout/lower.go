@@ -56,6 +56,9 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 	if !e.canLower(src, runs, ri, m, clips, defs) {
 		return false
 	}
+	e.liveClipRuns(src, runs, m, defs, frame)
+	var groupRun *clipRun
+	defer e.fillThrough(nil)
 	pens := e.pens.Slice()
 	var group *Cmd
 	var sides lowSides
@@ -76,9 +79,24 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				continue
 			}
 			mm, d := defs.of(i, m)
+			// A clip run stands for the overflow clip the command was
+			// cut to, which goes.
+			kept := c.Clip
+			if clip == keepClip && e.clipsRun(src, runs, i, c.Clip) {
+				kept = 0
+			}
+			// Skia fills what it draws through an antialiased clip in
+			// runs.
+			cr := e.rleAt(i)
+			if group != nil && cr != groupRun {
+				e.fillThrough(groupRun)
+				group = e.lowerRects(group, &sides, frame)
+			}
+			e.fillThrough(cr)
 			if ds := e.dashSideAt(src, i); ds != nil && ds.hi <= r.Hi {
 				group = e.lowerRects(group, &sides, frame)
 				e.lowerDashes(src, ds, &mm, frame)
+				c.Clip = kept
 				if clip != keepClip {
 					c.Clip = clip
 				}
@@ -126,6 +144,8 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 					e.turnMask(c, &mm, frame)
 				} else if moveOnly(&mm) {
 					e.moveMask(c, &mm, frame)
+				} else if rf := e.liftedRefill(src, i); rf != nil {
+					e.lowerRefill(c, rf, &mm, frame)
 				} else if q := e.sideQuadOf(c); q != nil {
 					e.lowerSide(c, q, &mm, frame)
 				} else {
@@ -166,7 +186,7 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				case group != nil:
 					c.W, c.H = 0, 0
 				case borderFrame(src, i, r.Hi):
-					group, gdef = c, d
+					group, gdef, groupRun = c, d, cr
 				default:
 					e.lowerRects(c, &sides, frame)
 				}
@@ -174,12 +194,16 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				group = e.lowerRects(group, &sides, frame)
 				e.lowerGlyph(c, penOf(pens, i), &mm)
 			}
+			c.Clip = kept
 			if clip != keepClip {
 				c.Clip = clip
 			}
 		}
 	}
+	e.fillThrough(groupRun)
 	e.lowerRects(group, &sides, frame)
+	e.fillThrough(nil)
+	e.clipLowered(src, runs, m, defs, frame)
 	return true
 }
 
@@ -214,7 +238,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 			c := &src[i]
 			mm, _ := defs.of(i, m)
 			if ds := e.dashSideAt(src, i); ds != nil && ds.hi <= r.Hi && i != ri {
-				if !inRounded(c.Clip) || !invertible(mm) || !fits(&mm, &Cmd{X: ds.x, Y: ds.y, W: ds.w, H: ds.h}, 1<<14, maxLowered/4) {
+				if !inRounded(c.Clip) && !e.clipsRun(src, runs, i, c.Clip) || !invertible(mm) || !fits(&mm, &Cmd{X: ds.x, Y: ds.y, W: ds.w, H: ds.h}, 1<<14, maxLowered/4) {
 					return false
 				}
 				i = ds.hi - 1
@@ -225,7 +249,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 			case c.Kind == CmdXform:
 				return false
 			case !c.Draws():
-			case !inRounded(c.Clip):
+			case !inRounded(c.Clip) && !e.clipsRun(src, runs, i, c.Clip):
 				return false
 			case c.Kind == CmdShape || c.Kind == CmdShadow:
 				if c.Kind == CmdShape {
@@ -266,7 +290,8 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 					return false
 				}
 			case c.Kind == CmdMask || c.Kind == CmdMaskTwo || c.Kind == CmdMaskPipe:
-				if !quarterTurn(&mm) && !((moveOnly(&mm) || c.Kind == CmdMask && invertible(mm) && e.sideQuadOf(c) != nil) && fits(&mm, c, 1<<14, maxLowered/4)) {
+				refill := c.Kind != CmdMaskPipe && e.liftedRefill(src, i) != nil
+				if !quarterTurn(&mm) && !((moveOnly(&mm) || (c.Kind == CmdMask && e.sideQuadOf(c) != nil || refill) && invertible(mm)) && fits(&mm, c, 1<<14, maxLowered/4)) {
 					return false
 				}
 			case c.Kind == CmdImage:
@@ -479,6 +504,40 @@ func (e *engine) lowerSide(c *Cmd, q *sidePoly, m *[6]float32, frame *pagemem.Ar
 	p.Close()
 	p.Transform(*m)
 	mask, mx, my, w, h := e.lowerFill(scan.NonZero, true, frame)
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMaskTwo, mx, my, w, h, mask
+}
+
+// liftedRefill is the kept path of SVG mask command i of src, if lowering
+// can fill it again whole: a path its viewport's clip cuts nothing of,
+// or one a clip run cuts as Skia clips it.
+func (e *engine) liftedRefill(src []Cmd, i uint32) *svgRefill {
+	c := &src[i]
+	r := e.refillOf(c)
+	if r == nil || !r.plain || r.region != 0 || r.hair || r.w != c.W || r.h != c.H || r.nv == 0 {
+		return nil
+	}
+	cl := r.clip
+	if cl[0] <= r.x-1 && cl[1] <= r.y-1 && cl[2] >= r.x+r.w+1 && cl[3] >= r.y+r.h+1 {
+		return r
+	}
+	if cr := e.clipRunOf(src, i); cr != nil && cr.hasAA {
+		return r
+	}
+	return nil
+}
+
+// lowerRefill fills SVG mask command c again from its kept path r under
+// m, as Skia fills the shape on the canvas.
+func (e *engine) lowerRefill(c *Cmd, r *svgRefill, m *[6]float32, frame *pagemem.Arena) {
+	p, rule := e.refillPath(r)
+	p.ScaleTranslate(1, 1, float32(c.X-r.x), float32(c.Y-r.y))
+	p.Transform(*m)
+	if r.rect && m[1] == 0 && m[2] == 0 {
+		mask, mx, my, w, h := e.lowerUpright(frame)
+		c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMask, mx, my, w, h, mask
+		return
+	}
+	mask, mx, my, w, h := e.lowerFill(rule, true, frame)
 	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMaskTwo, mx, my, w, h, mask
 }
 

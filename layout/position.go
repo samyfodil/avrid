@@ -329,6 +329,11 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 		if skips {
 			c.W, c.H = 0, 0
 		}
+		if bs.maskAt < 0 && !skips && left == 0 && top == 0 && x1-x0 < 1<<28 && y1-y0 < 1<<28 {
+			// Under a transform Blink clips to the padding box
+			// antialiased, even where it cuts nothing untransformed.
+			e.addClipRun(int(bs.clipAt)+1, e.list.Cmds.Len(), clipRun{aa: [4]float32{px, py, px + pw, py + ph}, hasAA: true, clip: uint32(bs.clipAt) + 1})
+		}
 		if bs.maskAt >= 0 {
 			// The padding box, its radii those of the border box less
 			// the borders.

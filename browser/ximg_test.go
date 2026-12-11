@@ -112,6 +112,19 @@ func TestXformTextChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{{"xformtext", nil}})
 }
 
+// TestXformClipsChrome draws clipped content under transforms. Blink
+// clips an SVG <img> to its content box's pixels without antialiasing and
+// to its viewport with, an <img>'s background and border to its border
+// box, and overflow:hidden content to the padding box, even where those
+// cut nothing untransformed. Skia makes the antialiased clip within the
+// bounds of the one before, cutting the edges of its path there and of
+// each path filled through it at its own, and multiplies the coverages.
+// SVG shapes are filled again under the device matrix, rectangles kept
+// upright by their area.
+func TestXformClipsChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"xformclips", nil}})
+}
+
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
 // and where it may be off.
 type ximgCase struct {

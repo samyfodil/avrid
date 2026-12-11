@@ -224,6 +224,9 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 			e.textBox(s, [4]int32{x0, y0, x1, y1}, &r, 0)
 		}
 	}
+	if bg >= 0 && e.clipDeco && !round && (s.Background>>24 != 0 || s.BgImage != 0) {
+		e.addClipRun(bg, bg+1, clipRun{aa: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, hasAA: true})
+	}
 	if e.xformRec != 0 && e.xformS == s {
 		e.xformBox(ex, x0, y0, x1, y1, w, h, &r, s.Flags&style.Hidden != 0)
 		if e.masked(s) {
@@ -298,6 +301,9 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 			edges[0] = e.list.Cmds.Len()
 			e.placedBorders(&s.SideStyle, s.BorderRGBA(), x0, y0, x1, y1, bw, &r)
 			edges[1] = e.list.Cmds.Len()
+		}
+		if e.clipDeco && !round && (s.Background>>24 != 0 || s.BgImage != 0) {
+			e.addClipRun(lo, e.list.Cmds.Len(), clipRun{aa: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, hasAA: true})
 		}
 		e.list.after(bg, lo)
 		e.list.setKey(key)

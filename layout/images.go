@@ -364,6 +364,12 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 		}
 		e.svgAt(root, x, y, w, h, vw, vh, true)
 		e.markImage(c0)
+		// Blink clips an SVG image to the content box's pixels without
+		// antialiasing, and the image's paint to its viewport with.
+		e.endClipRun(c0, clipRun{
+			hard: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, hasHard: true,
+			aa: [4]float32{x, y, x + w, y + h}, hasAA: true,
+		})
 		return
 	}
 	if ref, img, density := e.loadedAt(n); img != nil {

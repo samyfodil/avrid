@@ -1703,7 +1703,7 @@ func (o *orderer) put(r Run, pos bool) {
 			case x1 <= x0 || y1 <= y0:
 				d.W, d.H, d.Clip = 0, 0, 0
 				continue
-			case d.Kind == CmdRect:
+			case d.Kind == CmdRect && !o.e.runClip(o.src, d.Clip):
 				d.X, d.Y, d.W, d.H, d.Clip = x0, y0, x1-x0, y1-y0, 0
 			case x0 == d.X && y0 == d.Y && x1 == d.X+d.W && y1 == d.Y+d.H:
 				d.Clip = 0

@@ -244,9 +244,18 @@ type engine struct {
 	// boxes, for a transform to stroke them again.
 	dashSides pagemem.Vec[dashSide]
 	dashPts   pagemem.Vec[float32]
-	shaper    font.Shaper
-	shapeTmp  [maxFonts]pagemem.Vec[font.Shaped]
-	ctxText   pagemem.Vec[byte]
+	// clipRuns are runs of commands in transformed boxes clipped as
+	// Chrome clips them only once transformed.
+	clipRuns pagemem.Vec[clipRun]
+	// lowClip, if set, are the bounds of the antialiased clip lowered
+	// fills are drawn through, which Skia cuts their paths at.
+	lowClip *[4]int32
+	// clipDeco has decorate clip the box's background and border to its
+	// border box, antialiased, under a transform, if it has a background.
+	clipDeco bool
+	shaper   font.Shaper
+	shapeTmp [maxFonts]pagemem.Vec[font.Shaped]
+	ctxText  pagemem.Vec[byte]
 	// capsText is a run of text case mapped for small caps, and capsAt
 	// the offset in the text it came from of each of its bytes.
 	capsText pagemem.Vec[byte]
@@ -807,6 +816,13 @@ func (e *engine) fillClipped(p *scan.Path, rule scan.FillRule, dst []byte, w, h,
 	var rs *Rasters
 	var k rasterKey
 	n := int(w) * int(h)
+	if b := e.lowClip; b != nil {
+		clip = [4]int32{max(clip[0], b[0]), max(clip[1], b[1]), min(clip[2], b[2]), min(clip[3], b[3])}
+		if clip[2] <= clip[0] || clip[3] <= clip[1] {
+			clip = [4]int32{x0, y0, x0, y0}
+		}
+	}
+	cut := whole && e.lowClip != nil
 	marks := f.Marks()
 	if e.res != nil && e.res.Rasters != nil && (marks == nil || len(marks) == n) && !f.Starting() && f.Layer == [4]int{} {
 		rs = e.res.Rasters
@@ -829,7 +845,11 @@ func (e *engine) fillClipped(p *scan.Path, rule scan.FillRule, dst []byte, w, h,
 			return
 		}
 	}
-	if whole {
+	if cut {
+		c := [4]int{int(clip[0]), int(clip[1]), int(clip[2]), int(clip[3])}
+		f.FillIn(p, rule, false, dst, int(w), int(h), int(w), int(x0), int(y0), c)
+		p.ScaleTranslate(1, 1, -float32(x0), -float32(y0))
+	} else if whole {
 		p.ScaleTranslate(1, 1, -float32(x0), -float32(y0))
 		f.Fill(p, rule, dst, int(w), int(h), int(w))
 	} else {

@@ -700,7 +700,11 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		return w, h, asc
 	case dom.TagImg, dom.TagVideo:
 		e.image(n, s, cx, cy, cw, ch)
+		// Blink always clips an image's background to its border box
+		// (LayoutImage::BackgroundShouldAlwaysBeClipped), a video's not.
+		e.clipDeco = d.Tag(n) == dom.TagImg
 		e.decorate(s, bg, x0, y0, bw, bh)
+		e.clipDeco = false
 		if e.brokenLabel(n) != nil {
 			asc = e.brokenBase(s, cy, ch)
 		}

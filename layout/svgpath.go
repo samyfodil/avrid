@@ -724,6 +724,9 @@ type svgRefill struct {
 	// plain is set for a mask filled in a transformed box, without
 	// Chrome's tiles, which lowering it fills again in place.
 	plain bool
+	// rect is set for a rectangle Skia fills by its area where its matrix
+	// keeps it upright.
+	rect bool
 	// hair is set for a hairline with cap and alpha, over the mask of its
 	// pixels' second blends, if it has one.
 	hair       bool
@@ -900,7 +903,20 @@ func (e *engine) svgAntiRect(t svgXform) (svgMask, bool) {
 	}
 	x0, y0 := int32(max(math.Floor(float64(r[0])), float64(b[0]))), int32(max(math.Floor(float64(r[1])), float64(b[1])))
 	x1, y1 := int32(min(math.Ceil(float64(r[2])), float64(b[2]))), int32(min(math.Ceil(float64(r[3])), float64(b[3])))
-	return e.antiRect(r, x0, y0, x1, y1), true
+	m := e.antiRect(r, x0, y0, x1, y1)
+	if m.ok && e.tileOrigin(0, 0).plain && e.svgKeepsMask() {
+		// Lowering fills it again under the transform.
+		p := &e.rast().path
+		p.Reset()
+		p.MoveTo(r[0], r[1])
+		p.LineTo(r[2], r[1])
+		p.LineTo(r[2], r[3])
+		p.LineTo(r[0], r[3])
+		p.Close()
+		e.svgKeep(m, p, false, nil)
+		e.svgRefills.At(e.svgRefills.Len() - 1).rect = true
+	}
+	return m, true
 }
 
 // svgRaster rasterizes the closed polygons pts[s.lo:s.hi] of subs under
