@@ -587,6 +587,15 @@ type Ext struct {
 	Contain        uint8
 	Container      uint8
 	ContainerNames [4]uint32
+	// Anims and Trans are the text of the element's computed animation
+	// and transition properties (see AnimText), 0 for their initial
+	// values.
+	Anims, Trans pagemem.Ref
+	// DecoOwn is the element's own text-decoration line and style bits,
+	// before those of its ancestors are added, and DecoColor its
+	// text-decoration-color, 0 for currentColor.
+	DecoOwn   uint8
+	DecoColor uint32
 	// Intrinsic is contain-intrinsic-width and -height, px, or Auto for
 	// none; IntrinsicAuto has bit 0 or 1 if the width or height is auto,
 	// which takes the size last laid out while it was not skipped.

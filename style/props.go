@@ -670,6 +670,10 @@ func calcSlot(p Prop) (int, bool) {
 // copyExt copies the part of longhand p's computed value that is in Ext
 // from src to dst, and reports whether it has one.
 func copyExt(p Prop, dst, src *Ext) bool {
+	if p == pTextDecorationColor {
+		dst.DecoColor = src.DecoColor
+		return true
+	}
 	if slot, ok := calcSlot(p); ok {
 		bit := uint32(1) << slot
 		fn := slot <= SlotMaxHeight && (dst.SizeFn[slot]|src.SizeFn[slot]) != 0

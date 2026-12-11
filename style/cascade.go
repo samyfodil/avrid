@@ -1861,6 +1861,9 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		}
 	}
 	decorates := out.Deco&^DecoStyles != 0
+	if out.Deco != 0 {
+		c.outX.DecoOwn, a.xset = out.Deco, true
+	}
 	switch out.Display {
 	case DisplayInlineBlock, DisplayInlineTable:
 	default:
@@ -2179,6 +2182,9 @@ func (c *computer) run(pass int, n dom.Ref, pseudo uint8, a *applier) {
 	if pseudo == css.PseudoElementNone {
 		c.applyInline(pass, false, a)
 	}
+	if pass == passLate && a.nanims > 0 {
+		a.ext().Anims = a.text(animText(a.anims[:a.nanims]))
+	}
 	if a.nanims > 0 && c.author != nil && c.author.Keyframes.Len() > 0 && pass != passCustom {
 		c.animate(pass, pseudo, a)
 	}
@@ -2206,6 +2212,9 @@ func (c *computer) run(pass int, n dom.Ref, pseudo uint8, a *applier) {
 		if ms[j].pseudo == pseudo {
 			c.applyRule(pass, c.ua, &ms[j], true, a)
 		}
+	}
+	if pass == passLate && a.ntrans > 0 {
+		a.ext().Trans = a.text(transText(a.trans[:a.ntrans]))
 	}
 	if c.author != nil && (a.ntrans > 0 || c.trans[n] != nil) {
 		c.transition(pass, n, pseudo, a)

@@ -1,0 +1,56 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><title>Computed shorthands</title>
+<style>
+body { margin: 8px; font: 16px Arial }
+@keyframes spin { to { transform: rotate(1turn) } }
+#a { font: italic bold 20px/1.5 Georgia, serif; margin: 1px 2px 3px 4px; padding: 5px; border: 2px dashed red;
+  border-radius: 3px 4px; background: url(x.png) no-repeat 10px 20px / 30px #eee; outline: 1px solid blue; inset: 1px 2px;
+  gap: 3px 4px; overflow: hidden auto; text-decoration: underline dotted red; columns: 2 100px; flex: 1 2 30px;
+  place-items: center start; transition: opacity 1s ease-in 2s; list-style: square inside; grid-area: 1 / 2 / 3 / 4 }
+#b { font: 300 condensed 16px/20px "Times New Roman"; border-top: 1px solid; border-radius: 1px 2px 3px 4px / 5px;
+  grid-column: 2 / span 3; text-decoration-line: line-through; text-decoration-color: green; columns: 50px;
+  mask: url(m.svg) 1px 2px / 3px no-repeat content-box; inset-inline: 3px 5%; margin-block: 4px; padding-inline: 1px 2px }
+#c { animation: spin 500ms ease-in-out 200ms 3 alternate both paused, fade 2s steps(4); text-wrap: balance;
+  transition: opacity 0.3s, transform 150ms cubic-bezier(0.4, 0, 0.2, 1); container-type: inline-size }
+#d { animation: step-start 1s; transition: color 1s allow-discrete, --foo 2s, WIDTH 1s linear(0, 0.25 75%, 1);
+  flex-flow: column wrap; place-content: space-between; place-self: end; border: 1px solid; border-left-width: 2px }
+#e { animation-name: spin, fade, x; animation-duration: 1s, 2s; transition-property: opacity, color;
+  transition-duration: 1s; position: relative; top: 5%; text-wrap-mode: nowrap }
+table { border-spacing: 3px 11px }
+#t2 { border-spacing: 6px }
+td { padding: 1px; width: 10px; height: 10px }
+</style></head><body>
+<div id=a>a</div><div id=b>b</div><div id=c>c</div><div id=d>d</div><div id=e>e</div><p id=p>p</p>
+<table id=t1><tr><td id=c11><td id=c12></tr><tr><td id=c21 rowspan=2><td id=c22></tr><tr><td id=c32></tr></table>
+<table id=t2><tr><td id=c13><td id=c14></tr></table>
+<table id=t3 cellspacing=4><tr><td id=c15></tr><tr><td id=c16></tr></table>
+<div style="position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden"><button id=btn>x</button><input id=in><input id=cb type=checkbox><input id=rg type=range><img id=im alt=""><iframe id=fr></iframe><canvas id=cv></canvas><video id=vd></video><object id=ob></object><embed id=em></div>
+<script>
+const props = `font border border-top border-bottom border-radius outline inset inset-inline margin-block padding-inline
+flex flex-flow place-content place-items place-self columns grid-row grid-column grid-area text-emphasis text-wrap
+container background mask text-decoration text-decoration-line text-decoration-style text-decoration-color list-style
+column-rule font-variant font-synthesis scroll-margin scroll-padding overscroll-behavior offset border-image grid-template
+grid -webkit-text-stroke animation animation-name animation-duration animation-timing-function animation-delay
+animation-iteration-count animation-direction animation-fill-mode animation-play-state transition transition-property
+transition-duration transition-timing-function transition-delay transition-behavior top left border-spacing
+background-position-x background-position-y mask-position mask-size mask-repeat mask-origin mask-clip overflow`.split(/\s+/);
+const lines = [];
+for (const e of document.querySelectorAll('div[id], p, button, input, table, img, iframe, canvas, video, object, embed')) {
+  const cs = getComputedStyle(e);
+  for (const k of props) {
+    if (e.id == 'rg' && k == 'background') continue;
+    let v = cs.getPropertyValue(k);
+    v = v.replace(location.origin, 'ORIGIN');
+    lines.push(e.id + ' ' + k + ' = ' + JSON.stringify(v));
+  }
+}
+for (const c of document.querySelectorAll('td')) {
+  const r = c.getBoundingClientRect();
+  lines.push(c.id + ' ' + [r.x, r.y, r.width, r.height].join(' '));
+}
+for (const t of document.querySelectorAll('table')) {
+  const r = t.getBoundingClientRect();
+  lines.push(t.id + ' ' + [r.x, r.y, r.width, r.height].join(' '));
+}
+fetch('/result', { method: 'POST', body: lines.join('\n') });
+</script>
+</body></html>

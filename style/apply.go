@@ -429,8 +429,12 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		s.Deco = s.Deco&^DecoStyles | d
 		return true
 	case pTextDecorationColor:
-		_, _, ok := l.color(&r)
-		return ok && r.done()
+		c, ok := a.borderColor(&r)
+		if !ok || !r.done() {
+			return false
+		}
+		a.ext().DecoColor = c
+		return true
 	case pTextDecoration:
 		return a.textDecoration(&r)
 	case pTextIndent:
@@ -2807,6 +2811,7 @@ func decoStyle(r *reader) (uint8, bool) {
 func (a *applier) textDecoration(r *reader) bool {
 	s := a.s
 	var line, style uint8
+	var color uint32
 	l := a.lengths(a.emSize())
 	var haveLine, haveStyle, haveColor, haveThick bool
 	for !r.done() {
@@ -2836,14 +2841,17 @@ func (a *applier) textDecoration(r *reader) bool {
 			r.i = save
 		}
 		if !haveColor {
-			if _, _, ok := l.color(r); ok {
-				haveColor = true
+			if c, ok := a.borderColor(r); ok {
+				color, haveColor = c, true
 				continue
 			}
 		}
 		return false
 	}
 	s.Deco = line | style
+	if color != a.x.DecoColor {
+		a.ext().DecoColor = color
+	}
 	return true
 }
 

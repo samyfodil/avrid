@@ -252,19 +252,7 @@ func (c *computed) value(prop string) string {
 	case "text-transform":
 		return [...]string{"none", "uppercase", "lowercase", "capitalize", "math-auto"}[s.TextTransform]
 	case "-webkit-text-decorations-in-effect":
-		var v []string
-		for _, d := range [...]struct {
-			bit  uint8
-			name string
-		}{{style.DecoUnderline, "underline"}, {style.DecoOverline, "overline"}, {style.DecoStrike, "line-through"}} {
-			if s.Deco&d.bit != 0 {
-				v = append(v, d.name)
-			}
-		}
-		if len(v) == 0 {
-			return "none"
-		}
-		return strings.Join(v, " ")
+		return decoLines(s.Deco)
 	case "list-style-type":
 		return [...]string{"none", "disc", "circle", "square", "decimal", "lower-alpha", "upper-alpha",
 			"lower-roman", "upper-roman", "disclosure-closed", "disclosure-open"}[s.List]
@@ -372,6 +360,23 @@ func (c *computed) value(prop string) string {
 	}
 	v, _ := c.more(prop)
 	return v
+}
+
+// decoLines is the text-decoration lines of decoration bits deco.
+func decoLines(deco uint8) string {
+	var v []string
+	for _, d := range [...]struct {
+		bit  uint8
+		name string
+	}{{style.DecoUnderline, "underline"}, {style.DecoOverline, "overline"}, {style.DecoStrike, "line-through"}} {
+		if deco&d.bit != 0 {
+			v = append(v, d.name)
+		}
+	}
+	if len(v) == 0 {
+		return "none"
+	}
+	return strings.Join(v, " ")
 }
 
 // sideOf is the side prop names between pre and post, as in
@@ -593,7 +598,7 @@ func (c *computed) inset(side int) string {
 	s := c.s
 	switch s.Position {
 	case style.PosStatic:
-		return "auto"
+		return c.staticInset(side)
 	case style.PosAbsolute, style.PosFixed:
 		if s.Flags&(style.AutoTop<<side) != 0 {
 			return c.placed(side)

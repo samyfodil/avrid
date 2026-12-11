@@ -12,6 +12,9 @@ import (
 // it is one known.
 func (c *computed) more(prop string) (string, bool) {
 	v, ok := c.more1(prop)
+	if !ok {
+		return c.shorthand(prop)
+	}
 	if ok && strings.HasPrefix(prop, "background-") && prop != "background-color" && prop != "background-image" {
 		n := 0
 		for ref := c.s.BgImage; ref != 0; ref = c.imageNext(ref) {
@@ -256,6 +259,79 @@ func (c *computed) more1(prop string) (string, bool) {
 		return "auto", true
 	case "writing-mode":
 		return [...]string{"horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"}[s.Writing&style.WritingMode], true
+	case "border-spacing":
+		if s.Spacing[0] == s.Spacing[1] {
+			return px(s.Spacing[0]), true
+		}
+		return px(s.Spacing[0]) + " " + px(s.Spacing[1]), true
+	case "text-decoration-line":
+		return decoLines(x.DecoOwn), true
+	case "text-decoration-style":
+		switch {
+		case x.DecoOwn&style.DecoDotted != 0:
+			return "dotted", true
+		case x.DecoOwn&style.DecoDashed != 0:
+			return "dashed", true
+		case x.DecoOwn&style.DecoDouble != 0:
+			return "double", true
+		}
+		return "solid", true
+	case "text-decoration-color":
+		if x.DecoColor == 0 {
+			return c.color(s.Color), true
+		}
+		return c.color(x.DecoColor), true
+	case "background-position-x", "background-position-y", "mask-position-x", "mask-position-y":
+		l := style.Layers{Pos: x.BgPos, PosPct: x.BgPosPct, Lists: x.BgLists}
+		if strings.HasPrefix(prop, "mask-") {
+			l = x.Mask
+		}
+		if l.Lists[0] != 0 {
+			return "", false
+		}
+		i := 0
+		if strings.HasSuffix(prop, "-y") {
+			i = 1
+		}
+		return lengthPct(l.Pos[i], l.PosPct[i], true), true
+	case "mask-position":
+		if x.Mask.Lists[0] != 0 {
+			return "", false
+		}
+		return lengthPct(x.Mask.Pos[0], x.Mask.PosPct[0], true) + " " + lengthPct(x.Mask.Pos[1], x.Mask.PosPct[1], true), true
+	case "mask-size":
+		if x.Mask.Lists[1] != 0 {
+			return "", false
+		}
+		return bgSize(x.Mask.Flags, x.Mask.Size, x.Mask.SizePct), true
+	case "mask-repeat":
+		if x.Mask.Lists[2] != 0 {
+			return "", false
+		}
+		return repeat(x.Mask.Flags), true
+	case "mask-origin":
+		switch {
+		case x.Mask.Flags&style.BgOriginBorder != 0:
+			return "border-box", true
+		case x.Mask.Flags&style.BgOriginContent != 0:
+			return "content-box", true
+		}
+		return "padding-box", true
+	case "mask-clip":
+		switch {
+		case x.Mask.Flags&style.MaskNoClip != 0:
+			return "no-clip", true
+		case x.Mask.Flags&style.BgClipPadding != 0:
+			return "padding-box", true
+		case x.Mask.Flags&style.BgClipContent != 0:
+			return "content-box", true
+		}
+		return "border-box", true
+	case "mask-mode":
+		if x.Mask.Flags&style.MaskLuminance != 0 {
+			return "luminance", true
+		}
+		return "match-source", true
 	case "filter":
 		return c.filters(x.Filter), true
 	case "backdrop-filter":
@@ -651,8 +727,21 @@ var unmodeled = map[string]string{
 	"view-transition-class": "none", "view-transition-group": "normal", "view-transition-name": "none",
 	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
 	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto",
-	"transition-behavior": "normal", "transition-delay": "0s", "transition-duration": "0s",
-	"transition-property": "all", "transition-timing-function": "ease", "text-decoration-skip-ink": "auto",
+	"text-decoration-skip-ink": "auto", "text-decoration-thickness": "auto",
+	"font-variant-caps": "normal", "font-variant-numeric": "normal", "font-variant-east-asian": "normal",
+	"font-variant-alternates": "normal", "font-variant-position": "normal", "font-variant-emoji": "normal",
+	"font-variant-ligatures": "normal", "font-feature-settings": "normal",
+	"font-synthesis-weight": "auto", "font-synthesis-style": "auto", "font-synthesis-small-caps": "auto",
+	"overscroll-behavior-x": "auto", "overscroll-behavior-y": "auto",
+	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",
+	"offset-anchor": "auto", "animation-timeline": "auto", "animation-range-start": "normal",
+	"animation-range-end": "normal", "list-style-image": "none", "background-attachment": "scroll",
+	"mask-composite": "add", "-webkit-text-stroke-width": "0px",
+	"scroll-margin-top": "0px", "scroll-margin-right": "0px", "scroll-margin-bottom": "0px", "scroll-margin-left": "0px",
+	"scroll-margin-block-start": "0px", "scroll-margin-block-end": "0px", "scroll-margin-inline-start": "0px",
+	"scroll-margin-inline-end": "0px", "scroll-padding-top": "auto", "scroll-padding-right": "auto",
+	"scroll-padding-bottom": "auto", "scroll-padding-left": "auto", "scroll-padding-block-start": "auto",
+	"scroll-padding-block-end": "auto", "scroll-padding-inline-start": "auto", "scroll-padding-inline-end": "auto",
 	"overscroll-behavior-block": "auto", "overscroll-behavior-inline": "auto", "baseline-shift": "0px",
 }
 
