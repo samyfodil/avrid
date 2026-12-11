@@ -93,11 +93,6 @@ func (e *engine) turned(r pagemem.Ref) pagemem.Ref {
 		// Shift becomes the offset of the box's alphabetic baseline from
 		// its block's central one.
 		u.Shift += e.lift(u)
-		if u.DecoSize > 0 {
-			d := *u
-			d.Size = u.DecoSize
-			u.DecoShift += e.lift(&d)
-		}
 	}
 	e.rotUsed++
 	if e.rotUsed*2 > e.rots.Len() {

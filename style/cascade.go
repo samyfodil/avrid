@@ -1861,14 +1861,9 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			out.WhiteSpace = WSPre
 		}
 	}
-	decorates := out.Deco&^DecoStyles != 0
-	if out.Deco != 0 {
-		c.outX.DecoOwn, a.xset = out.Deco, true
-	}
-	switch out.Display {
-	case DisplayInlineBlock, DisplayInlineTable:
-	default:
-		out.Deco |= inheritedDeco
+	own := out.Deco
+	if own != 0 {
+		c.outX.DecoOwn, a.xset = own, true
 	}
 	if pseudo == css.PseudoFirstLetter {
 		out.Position = PosStatic
@@ -1886,6 +1881,18 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	if out.Display == DisplayContents {
 		c.contents = true
 	}
+	// Decorations are drawn across the text of the boxes in the
+	// decorating box's flow, not of atomic inlines, floats or absolutely
+	// positioned boxes, which start their own.
+	if out.Display == DisplayInlineBlock || out.Display == DisplayInlineTable || out.Float != FloatNone ||
+		out.Position == PosAbsolute || out.Position == PosFixed {
+		out.Decos = 0
+	} else {
+		out.Deco |= inheritedDeco
+		if ps.Display != DisplayInline {
+			out.Decos = a.decorations(out.Decos, nil)
+		}
+	}
 	if pseudo != css.PseudoElementNone {
 		scrollBars(out, 0)
 	} else if !c.viewportOverflow(n, out) {
@@ -1902,8 +1909,13 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			out.Shift -= a.valignPct * lh / 100
 		}
 	}
-	if decorates {
-		out.DecoSize, out.DecoShift = out.Size, out.Shift
+	if own&^DecoStyles != 0 {
+		d := Decoration{Lines: own &^ DecoStyles, Style: own & DecoStyles, Color: c.outX.DecoColor, Thickness: c.outX.DecoThick,
+			Underline: out.Underline, Offset: out.UnderlineOffset, Size: out.Size, Shift: out.Shift}
+		if d.Color == 0 {
+			d.Color = out.Color
+		}
+		out.Decos = a.decorations(out.Decos, &d)
 	}
 	out.Flags &^= Calc
 	if a.xset {
@@ -2376,10 +2388,11 @@ func (c *computer) copyFrom(q Prop, a *applier, src *Style, srcX *Ext) {
 		a.counterIncrement = tokens{}
 	case pCounterSet:
 		a.counterSet = tokens{}
-	case pTextDecorationLine:
+	case pTextDecorationLine, pTextDecorationStyle:
 		if src == a.ps {
-			// inherit: the parent's own lines become this element's.
-			a.s.Deco = a.s.Deco&DecoStyles | src.Deco&^DecoStyles
+			// inherit: the parent's own values become this element's.
+			own := Style{Deco: srcX.DecoOwn}
+			copyProp(q, a.s, &own)
 			return
 		}
 	}

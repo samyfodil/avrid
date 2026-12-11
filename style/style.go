@@ -312,8 +312,19 @@ const (
 	DecoDotted    = 8
 	DecoDashed    = 16
 	DecoDouble    = 32
+	DecoWavy      = 64
 	// DecoStyles are the bits of text-decoration-style.
-	DecoStyles = DecoDotted | DecoDashed | DecoDouble
+	DecoStyles = DecoDotted | DecoDashed | DecoDouble | DecoWavy
+)
+
+// DecoFromFont is text-decoration-thickness: from-font.
+const DecoFromFont = -2
+
+// The bits of Style.Underline: text-underline-offset is a length or a
+// percentage of the font size, not auto.
+const (
+	UnderlineLength = 1 << iota
+	UnderlinePct
 )
 
 type ListStyle uint8
@@ -581,6 +592,7 @@ type Style struct {
 	PlainEdit     bool     // in contenteditable="plaintext-only" content, whose white space Chrome keeps
 	Caps          uint8    // font-variant-caps: a Caps value, 0 for normal
 	FontFeat      bool     // Paint sets font features besides caps, kerning and common ligatures
+	Underline     uint8    // UnderlineLength or UnderlinePct when text-underline-offset is UnderlineOffset, 0 for auto
 	Flags         uint32
 	Size          float32   // font size, px
 	LineHeight    float32   // multiple of Size (or px, see LineHeightPx); 0 is normal (the font's own line spacing)
@@ -600,10 +612,7 @@ type Style struct {
 	Shift      float32    // baseline offset from the block's baseline (sub, super), px
 	Spacing    [2]float32 // border-spacing, px: horizontal, vertical
 
-	// DecoSize and DecoShift are the font size and Shift of the box whose
-	// text-decoration-line the decorations come from, Blink's decorating
-	// box.
-	DecoSize, DecoShift float32
+	UnderlineOffset float32 // text-underline-offset (see Underline)
 
 	Inset         [4]float32 // top, right, bottom, left: px or percentages (see Flags)
 	ZIndex        int32
@@ -621,6 +630,34 @@ type Style struct {
 	// Family is the font-family list as getComputedStyle prints it: a
 	// uint32 length, then the text; 0 for the default family.
 	Family pagemem.Ref
+	// Decos is the list of the decorations drawn across the box's text
+	// (see Decorations); 0: none.
+	Decos pagemem.Ref
+}
+
+// Decoration is a text decoration a decorating box draws across the text
+// inside it, its descendants' included: the box's text-decoration-line,
+// -style, -color and -thickness and its text-underline-offset, with its
+// font size and baseline offset (see Style.Shift), which place the lines.
+type Decoration struct {
+	Lines     uint8 // DecoUnderline | DecoStrike | DecoOverline
+	Style     uint8 // one of DecoStyles, 0 for solid
+	Underline uint8 // as Style.Underline
+	_         uint8
+	Color     uint32  // RGBA
+	Thickness float32 // px, or Auto or DecoFromFont
+	Offset    float32 // as Style.UnderlineOffset
+	Size      float32
+	Shift     float32
+}
+
+// Decorations is the decoration list at ref, in m, the outermost
+// decorating box's first.
+func Decorations(m *pagemem.Memory, ref pagemem.Ref) []Decoration {
+	if ref == 0 {
+		return nil
+	}
+	return unsafe.Slice((*Decoration)(m.Ptr(ref+4)), m.U32(ref))
 }
 
 // Ext holds the properties few elements set, out of line so that Style,
@@ -692,10 +729,12 @@ type Ext struct {
 	// values.
 	Anims, Trans pagemem.Ref
 	// DecoOwn is the element's own text-decoration line and style bits,
-	// before those of its ancestors are added, and DecoColor its
-	// text-decoration-color, 0 for currentColor.
+	// before those of its ancestors are added, DecoColor its
+	// text-decoration-color, 0 for currentColor, and DecoThick its
+	// text-decoration-thickness, px, or Auto or DecoFromFont.
 	DecoOwn   uint8
 	DecoColor uint32
+	DecoThick float32
 	// Intrinsic is contain-intrinsic-width and -height, px, or Auto for
 	// none; IntrinsicAuto has bit 0 or 1 if the width or height is auto,
 	// which takes the size last laid out while it was not skipped.
@@ -1368,7 +1407,7 @@ const (
 	BaselineBaseline // alignment-baseline: baseline
 )
 
-var initialExt = Ext{MathLen: [mathLens]float32{Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto}, Shrink: 1, Basis: Auto, OutlineWidth: 3, Intrinsic: [2]float32{Auto, Auto},
+var initialExt = Ext{MathLen: [mathLens]float32{Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto}, Shrink: 1, Basis: Auto, OutlineWidth: 3, Intrinsic: [2]float32{Auto, Auto}, DecoThick: Auto,
 	ColumnWidth: Auto, RuleWidth: 3, Orphans: 2, Widows: 2,
 	Linear: [4]float32{1, 0, 0, 1}, Scale: [2]float32{1, 1}, ScaleZ: 1, OriginPct: [2]float32{50, 50}, PerspOriginPct: [2]float32{50, 50},
 	Paint: Paint{Fill: 0xff000000, StrokeWidth: 1, FillOpacity: 1, StrokeOpacity: 1, MiterLimit: 4,
@@ -1755,13 +1794,13 @@ func inherit(p *Style) Style {
 	s := Style{
 		Face: p.Face, Gen: p.Gen, MoreFaces: p.MoreFaces, FontBits: p.FontBits, Align: p.Align, AlignLast: p.AlignLast, WhiteSpace: p.WhiteSpace, Deco: p.Deco, Size: p.Size,
 		LineHeight: p.LineHeight, Color: p.Color, List: p.List, ListImage: p.ListImage, TextIndent: p.TextIndent, IndentPct: p.IndentPct,
-		Shift: p.Shift, DecoSize: p.DecoSize, DecoShift: p.DecoShift, Spacing: p.Spacing, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
+		Shift: p.Shift, Spacing: p.Spacing, Underline: p.Underline, UnderlineOffset: p.UnderlineOffset, Decos: p.Decos, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
 		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
 		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,
 		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit, Caps: p.Caps, FontFeat: p.FontFeat,
 	}
 	if p.Display != DisplayInline {
-		s.Shift, s.DecoShift = 0, 0 // inside an inline-block, lines start from its baseline
+		s.Shift = 0 // inside an inline-block, lines start from its baseline
 	}
 	s.reset()
 	return s

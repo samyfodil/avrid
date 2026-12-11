@@ -297,8 +297,26 @@ func (c *computed) more1(prop string) (string, bool) {
 			return "dashed", true
 		case x.DecoOwn&style.DecoDouble != 0:
 			return "double", true
+		case x.DecoOwn&style.DecoWavy != 0:
+			return "wavy", true
 		}
 		return "solid", true
+	case "text-decoration-thickness":
+		switch x.DecoThick {
+		case style.Auto:
+			return "auto", true
+		case style.DecoFromFont:
+			return "from-font", true
+		}
+		return px(x.DecoThick), true
+	case "text-underline-offset":
+		switch s.Underline {
+		case style.UnderlineLength:
+			return px(s.UnderlineOffset), true
+		case style.UnderlinePct:
+			return num(s.UnderlineOffset) + "%", true
+		}
+		return "auto", true
 	case "text-decoration-color":
 		if x.DecoColor == 0 {
 			return c.color(s.Color), true
@@ -792,14 +810,13 @@ var unmodeled = map[string]string{
 	"view-timeline-axis": "block", "view-timeline-inset": "auto", "view-timeline-name": "none",
 	"view-transition-class": "none", "view-transition-group": "normal", "view-transition-name": "none",
 	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
-	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto",
-	"text-decoration-skip-ink": "auto", "text-decoration-thickness": "auto",
+	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto", "text-decoration-skip-ink": "auto",
 	"font-synthesis-weight": "auto", "font-synthesis-style": "auto", "font-synthesis-small-caps": "auto",
 	"overscroll-behavior-x": "auto", "overscroll-behavior-y": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",
 	"offset-anchor": "auto", "animation-timeline": "auto", "animation-range-start": "normal",
 	"animation-range-end": "normal",
-	"mask-composite": "add", "-webkit-text-stroke-width": "0px",
+	"mask-composite":      "add", "-webkit-text-stroke-width": "0px",
 	"scroll-margin-top": "0px", "scroll-margin-right": "0px", "scroll-margin-bottom": "0px", "scroll-margin-left": "0px",
 	"scroll-margin-block-start": "0px", "scroll-margin-block-end": "0px", "scroll-margin-inline-start": "0px",
 	"scroll-margin-inline-end": "0px", "scroll-padding-top": "auto", "scroll-padding-right": "auto",

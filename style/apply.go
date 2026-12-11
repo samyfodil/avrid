@@ -455,6 +455,28 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return true
 	case pTextDecoration:
 		return a.textDecoration(&r)
+	case pTextDecorationThickness:
+		v, ok := a.decoThickness(&r)
+		if !ok || !r.done() {
+			return false
+		}
+		a.ext().DecoThick = v
+		return true
+	case pTextUnderlineOffset:
+		if r.keyword("auto") {
+			s.Underline, s.UnderlineOffset = 0, 0
+			return r.done()
+		}
+		l := a.lengths(a.emSize())
+		v, pct, ok := l.length(&r)
+		if !ok || !r.done() {
+			return false
+		}
+		s.Underline, s.UnderlineOffset = UnderlineLength, v
+		if pct {
+			s.Underline = UnderlinePct
+		}
+		return true
 	case pTextIndent:
 		v, ok := l.lengthPct(&r, false)
 		if !ok || v.prog != nil || !r.done() {
@@ -2873,17 +2895,76 @@ func decoStyle(r *reader) (uint8, bool) {
 		return DecoDashed, true
 	case r.keyword("double"):
 		return DecoDouble, true
-	case r.keyword("solid"), r.keyword("wavy"):
+	case r.keyword("wavy"):
+		return DecoWavy, true
+	case r.keyword("solid"):
 		return 0, true
 	}
 	return 0, false
+}
+
+// decorations is the decoration list base with d added after it, if not
+// nil. Without d it is base for a box laid out on lines of its own, whose
+// baseline the decorations' offsets then count from.
+func (a *applier) decorations(base pagemem.Ref, d *Decoration) pagemem.Ref {
+	if a.arena == nil {
+		return base
+	}
+	old := Decorations(a.arena.Memory(), base)
+	n := uint32(len(old))
+	if d != nil {
+		n++
+	} else {
+		shifted := false
+		for _, o := range old {
+			shifted = shifted || o.Shift != 0
+		}
+		if !shifted {
+			return base
+		}
+	}
+	size := 4 + n*uint32(unsafe.Sizeof(Decoration{}))
+	ref := a.alloc(size)
+	m := a.arena.Memory()
+	m.SetU32(ref, n)
+	list := unsafe.Slice((*Decoration)(m.Ptr(ref+4)), n)
+	copy(list, Decorations(m, base))
+	if d != nil {
+		list[n-1] = *d
+	} else {
+		for i := range list {
+			list[i].Shift = 0
+		}
+	}
+	return a.kept(ref, size)
+}
+
+// decoThickness reads a text-decoration-thickness: px, a percentage
+// resolved against the font size, Auto or DecoFromFont.
+func (a *applier) decoThickness(r *reader) (float32, bool) {
+	switch {
+	case r.keyword("auto"):
+		return Auto, true
+	case r.keyword("from-font"):
+		return DecoFromFont, true
+	}
+	em := a.emSize()
+	l := a.lengths(em)
+	v, pct, ok := l.length(r)
+	if !ok || v < 0 {
+		return 0, false
+	}
+	if pct {
+		v *= em / 100
+	}
+	return v, true
 }
 
 func (a *applier) textDecoration(r *reader) bool {
 	s := a.s
 	var line, style uint8
 	var color uint32
-	l := a.lengths(a.emSize())
+	thick := float32(Auto)
 	var haveLine, haveStyle, haveColor, haveThick bool
 	for !r.done() {
 		save := r.i
@@ -2901,12 +2982,8 @@ func (a *applier) textDecoration(r *reader) bool {
 			}
 		}
 		if !haveThick {
-			if r.keyword("auto") || r.keyword("from-font") {
-				haveThick = true
-				continue
-			}
-			if _, _, ok := l.length(r); ok {
-				haveThick = true
+			if v, ok := a.decoThickness(r); ok {
+				thick, haveThick = v, true
 				continue
 			}
 			r.i = save
@@ -2922,6 +2999,9 @@ func (a *applier) textDecoration(r *reader) bool {
 	s.Deco = line | style
 	if color != a.x.DecoColor {
 		a.ext().DecoColor = color
+	}
+	if thick != a.x.DecoThick {
+		a.ext().DecoThick = thick
 	}
 	return true
 }

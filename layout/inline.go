@@ -1189,6 +1189,9 @@ func (l *liner) firstLine(ref pagemem.Ref) pagemem.Ref {
 		v.TextShadow = fs.TextShadow
 	}
 	v.Deco |= fs.Deco
+	if fs.Decos != bs.Decos {
+		v.Decos = e.firstLineDecos(v.Decos, bs.Decos, fs.Decos)
+	}
 	if ref == cref {
 		v.Shift = 0
 	}
@@ -2227,6 +2230,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		}
 	}
 	var selClip [4]int32
+	var runs [][2]float32
 	inSel := e.selField(l.container) && e.doc.IsHTML(l.container, dom.TagTextarea)
 	docIn := e.docSel != nil && !e.dry && !e.doc.IsHTML(l.container, dom.TagTextarea) && !e.doc.IsHTML(l.container, dom.TagInput)
 	if inSel {
@@ -2270,6 +2274,29 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			e.addBox(s, fx, y, f.w, asc+desc, m, m != 0 && e.doc.Kind(m) != dom.KindText)
 			if m != 0 && e.doc.Kind(m) == dom.KindText {
 				e.wordBox(f, m, top-y, top+above+below-y)
+			}
+		}
+		// Chrome paints a text fragment's underline and overline under its
+		// text and its line-through over it, one fragment after the other.
+		// A space is stored after the word that follows it: the word paints
+		// it, before itself if it starts a fragment of its own.
+		decorate := func(lines uint8) {
+			if f.kind == itemSpace && (joined(frags, i, true, itemWord) >= 0 || wordRight(frags, i) >= 0) {
+				return
+			}
+			if f.kind == itemWord && lines&style.DecoStrike == 0 {
+				if j := spaceLeft(frags, i); j >= 0 && e.style(frags[j].style).Flags&style.Hidden == 0 {
+					e.decorateFrag(frags, &runs, j, style.DecoUnderline|style.DecoStrike|style.DecoOverline, dx, baseline, top+above, shift)
+				}
+			}
+			if s.Decos == 0 || s.Flags&style.Hidden != 0 {
+				return
+			}
+			e.decorateFrag(frags, &runs, i, lines, dx, baseline, top+above, shift)
+			if f.kind == itemWord {
+				if j := joined(frags, i, false, itemSpace); j >= 0 {
+					e.decorateFrag(frags, &runs, j, lines, dx, baseline, top+above, shift)
+				}
 			}
 		}
 		switch f.kind {
@@ -2349,6 +2376,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			}
 			continue
 		case itemWord:
+			decorate(style.DecoUnderline | style.DecoOverline)
 			if s.Flags&style.Hidden == 0 {
 				t := e.bytes(f.text, f.n)
 				// Blink's text sits at its fragment's fractional baseline,
@@ -2368,50 +2396,10 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				}
 			}
 		}
-		if s.Deco != 0 && s.Flags&style.Hidden == 0 {
-			var t []byte
-			if f.kind == itemWord {
-				t = e.bytes(f.text, f.n)
-			}
-			sh := float32(math.Round(float64(shift(f.style, s))))
-			// The words and spaces of one text fragment: the same style and
-			// level, side by side. A space is stored after the word that
-			// follows it, so a neighbor can be a few frags away.
-			joins := func(left bool) bool {
-				if f.kind != itemWord && f.kind != itemSpace {
-					return false
-				}
-				for j := max(0, i-4); j < min(len(frags), i+5); j++ {
-					if j == i {
-						continue
-					}
-					g := &frags[j]
-					if (g.kind == itemWord || g.kind == itemSpace) && g.style == f.style && g.level == f.level &&
-						(left && g.x+g.w == f.x || !left && f.x+f.w == g.x) {
-						return true
-					}
-				}
-				return false
-			}
-			// A dotted or dashed line is stroked along the whole fragment.
-			rx, rw := f.x, f.w
-			if s.Deco&(style.DecoDotted|style.DecoDashed) != 0 && (f.kind == itemWord || f.kind == itemSpace) {
-				for grew := true; grew; {
-					grew = false
-					for j := range frags {
-						g := &frags[j]
-						if (g.kind != itemWord && g.kind != itemSpace) || g.style != f.style || g.level != f.level {
-							continue
-						}
-						if g.w > 0 && g.x+g.w == rx {
-							rx, rw, grew = g.x, rw+g.w, true
-						} else if g.w > 0 && rx+rw == g.x {
-							rw, grew = rw+g.w, true
-						}
-					}
-				}
-			}
-			e.decoration(s, fx, f.w, baseline+sh, top+above+shift(f.style, s), t, f.level&1 != 0, f.ctx, joins(true), joins(false), dx+rx, rw)
+		if f.kind == itemWord {
+			decorate(style.DecoStrike)
+		} else {
+			decorate(style.DecoUnderline | style.DecoStrike | style.DecoOverline)
 		}
 	}
 	if ell != nil && es.Flags&style.Hidden == 0 {
@@ -2785,120 +2773,297 @@ func (e *engine) spanBox(sp span, x1, baseline float32, closed bool) {
 	}
 }
 
-// decoration draws underline, overline and line-through for a run of width
-// w, of text drawn from x in direction rtl and context ctx, if any, on
-// baseline, rounded from exact, as Blink's TextDecorationInfo places them
-// and DecorationLinePainter paints them. As Chrome skips ink, underline
-// and overline leave gaps where the glyphs cross them. contL and contR say
-// the run's line goes on past its left or right end, into a neighbor of
-// the same text fragment; a dotted or dashed line is stroked once along
-// that whole fragment, from fx fw wide.
-func (e *engine) decoration(s *style.Style, x, w, baseline, exact float32, text []byte, rtl bool, ctx uint8, contL, contR bool, fx, fw float32) {
-	// The thickness and the underline come from the decorating box: its
-	// font and its baseline.
-	box := *s
-	if box.DecoSize > 0 {
-		box.Size = box.DecoSize
+// joined is the frag of kind k beside frags[i] on its left, or on its
+// right, of the same style and level, or -1. A space is stored after the
+// word that follows it, so a neighbor can be a few frags away.
+func joined(frags []frag, i int, left bool, k itemKind) int {
+	f := &frags[i]
+	for j := max(0, i-4); j < min(len(frags), i+5); j++ {
+		g := &frags[j]
+		if j != i && g.kind == k && g.style == f.style && g.level == f.level &&
+			(left && g.x+g.w == f.x || !left && f.x+f.w == g.x) {
+			return j
+		}
 	}
-	t := max(1, box.Size/10)
-	th := int32(max(1, math.Floor(float64(t))))
-	asc, _, _ := e.vmetrics(s)
-	boxAsc, _, _ := e.vmetrics(&box)
+	return -1
+}
+
+// spaceLeft is the space on frags[i]'s left, stored after it, that no
+// word of its own style takes, or -1.
+func spaceLeft(frags []frag, i int) int {
+	f := &frags[i]
+	for j := i + 1; j < min(len(frags), i+5); j++ {
+		if g := &frags[j]; g.kind == itemSpace && g.level == f.level && g.x+g.w == f.x && joined(frags, j, true, itemWord) < 0 {
+			return j
+		}
+	}
+	return -1
+}
+
+// wordRight is the word on space frags[i]'s right whose spaceLeft it is,
+// or -1.
+func wordRight(frags []frag, i int) int {
+	f := &frags[i]
+	for k := max(0, i-4); k < i; k++ {
+		if g := &frags[k]; g.kind == itemWord && g.level == f.level && f.x+f.w == g.x {
+			return k
+		}
+	}
+	return -1
+}
+
+// decorateFrag draws the lines of frags[i]'s decorations that are in
+// lines, on the line whose baseline is baseline, rounded from exact, from
+// which shift offsets a style's. runs holds the line's fragRuns once
+// made.
+func (e *engine) decorateFrag(frags []frag, runs *[][2]float32, i int, lines uint8, dx, baseline, exact float32, shift func(pagemem.Ref, *style.Style) float32) {
+	f := &frags[i]
+	s := e.style(f.style)
+	var t []byte
+	if f.kind == itemWord {
+		t = e.bytes(f.text, f.n)
+	}
+	sh := float32(math.Round(float64(shift(f.style, s))))
+	words := f.kind == itemWord || f.kind == itemSpace
+	joins := func(left bool) bool {
+		return words && (joined(frags, i, left, itemWord) >= 0 || joined(frags, i, left, itemSpace) >= 0)
+	}
+	// The whole fragment ends its last line, and a dotted or dashed one
+	// is stroked along it.
+	if *runs == nil {
+		*runs = e.fragRuns(frags)
+	}
+	run := (*runs)[i]
+	e.decoration(s, lines, dx+f.x, f.w, baseline+sh, exact+shift(f.style, s), t, f.level&1 != 0, f.ctx, joins(true), joins(false), dx+run[0], run[1])
+}
+
+// fragRuns is, for each of a line's frags, the left end and the width of
+// its text fragment: the words and spaces of one style and level side by
+// side.
+func (e *engine) fragRuns(frags []frag) [][2]float32 {
+	ref := e.frame.Alloc(uint32(len(frags))*8, 4)
+	runs := unsafe.Slice((*[2]float32)(e.mem.Ptr(ref)), len(frags))
+	next := func(i int, left bool) int {
+		f := &frags[i]
+		if f.kind != itemWord && f.kind != itemSpace || f.w <= 0 {
+			return -1
+		}
+		for j := max(0, i-4); j < min(len(frags), i+5); j++ {
+			g := &frags[j]
+			if j != i && (g.kind == itemWord || g.kind == itemSpace) && g.w > 0 && g.style == f.style && g.level == f.level &&
+				(left && g.x+g.w == f.x || !left && f.x+f.w == g.x) {
+				return j
+			}
+		}
+		return -1
+	}
+	for i := range frags {
+		runs[i] = [2]float32{frags[i].x, frags[i].w}
+	}
+	for i := range frags {
+		if frags[i].w <= 0 || next(i, true) >= 0 {
+			continue
+		}
+		w := frags[i].w
+		for k, n := next(i, false), 0; k >= 0 && n < len(frags); k, n = next(k, false), n+1 {
+			w += frags[k].w
+		}
+		runs[i][1] = w
+		for k, n := next(i, false), 0; k >= 0 && n < len(frags); k, n = next(k, false), n+1 {
+			runs[k] = runs[i]
+		}
+	}
+	return runs
+}
+
+// decoration draws the lines of the decorations of style s that are in
+// lines, each in its decorating box's color, style and thickness, for a
+// run of width w, of text drawn from x in direction rtl and context ctx,
+// if any, on baseline, rounded from exact, as Blink's TextDecorationInfo
+// places them and DecorationLinePainter paints them. As Chrome skips ink,
+// underline and overline leave gaps where the glyphs cross them. contL
+// and contR say the run's line goes on past its left or right end, into a
+// neighbor of the same text fragment; a dotted or dashed line is stroked
+// once along that whole fragment, from fx fw wide.
+func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact float32, text []byte, rtl bool, ctx uint8, contL, contR bool, fx, fw float32) {
 	// Chrome draws a solid line for each text fragment as an antialiased
 	// rectangle, which Skia fills with its ends in 256ths of a pixel. A
 	// pixel two runs of a fragment share is the left one's.
+	// Blink's text fragment is as wide as its text, ceiled to 64ths.
 	l, r := fdot8(x), fdot8(x+w)
+	if !contR {
+		r = fdot8(fx + float32(math.Ceil(float64(fw)*64))/64)
+	}
 	x0, x1 := l>>8, (r+255)>>8
 	if contL && l&0xff != 0 {
 		x0++
 	}
-	cover := func(c int32) int32 {
+	// A line one pixel high is filled as one scanline, its ends' coverage
+	// scaled by 255/256.
+	cover := func(c, th int32) int32 {
 		left, right := !contL && c == l>>8 && l&0xff != 0, !contR && c == r>>8
+		a := int32(255)
 		switch {
 		case !contL && !contR && l>>8 == (r-1)>>8:
+			if th == 1 {
+				return 255 * (r - l) >> 8
+			}
 			return r - l - 1
 		case left:
-			return 256 - l&0xff
+			a = 256 - l&0xff
 		case right:
-			return r & 0xff
+			a = r & 0xff
+		default:
+			return 255
 		}
-		return 255
-	}
-	fill := func(from, to, y int32) {
-		for c := from; c < to; {
-			if a := cover(c); a < 255 {
-				if a > 0 {
-					ref := e.frame.Alloc(uint32(th), 16)
-					m := e.mem.Slice(ref, uint32(th))
-					for i := range m {
-						m[i] = byte(a)
-					}
-					e.list.add(CmdMask, c, y, 1, th, s.Color, ref)
-				}
-				c++
-				continue
-			}
-			end := c + 1
-			for end < to && cover(end) == 255 {
-				end++
-			}
-			e.list.add(CmdRect, c, y, end-c, th, s.Color, 0)
-			c = end
+		if th == 1 {
+			a = 255 * a >> 8
 		}
+		return a
 	}
 	snapY := func(y float32) int32 { return int32(math.Floor(float64(y + 0.5))) }
-	line := func(y, double float32, skip bool) {
-		var gaps [][2]int32
-		if skip && len(text) > 0 {
-			top, bot := snapY(y), snapY(y)+th
-			if s.Deco&style.DecoDouble != 0 {
-				top, bot = min(top, snapY(y+double)), max(bot, snapY(y+double)+th)
-			}
-			gaps = e.inkGapsOf(text, s, x, baseline, rtl, ctx, float32(top)+0.5, float32(bot)-0.5, th)
-		}
-		if s.Deco&(style.DecoDotted|style.DecoDashed) != 0 {
-			e.decoStroke(s, t, y, fx, fw, x0, x1, gaps)
-			return
-		}
-		solid := func(y int32) {
-			from := x0
-			for _, g := range gaps {
-				if g[0] > from {
-					fill(from, min(g[0], x1), y)
-				}
-				from = max(from, g[1])
-				if from >= x1 {
-					return
-				}
-			}
-			if from < x1 {
-				fill(from, x1, y)
-			}
-		}
-		solid(snapY(y))
-		if s.Deco&style.DecoDouble != 0 {
-			solid(snapY(y + double))
-		}
-	}
-	if s.Deco&style.DecoUnderline != 0 {
-		gap := max(1, float32(math.Ceil(float64(t/2))))
-		line(exact+s.DecoShift-s.Shift+gap, t+1, true)
-	}
+	asc, _, _ := e.vmetrics(s)
 	// Blink's text painter rounds the text's top, from which it puts
 	// line-through and overline.
 	top := float32(math.Floor(float64(exact - asc + 0.5)))
-	if s.Deco&style.DecoStrike != 0 {
-		line(top+2*boxAsc/3-t/2, float32(math.Floor(float64(t+1))), false)
+	for _, d := range style.Decorations(e.mem, s.Decos) {
+		if d.Lines&lines == 0 {
+			continue
+		}
+		// The thickness and the underline come from the decorating box:
+		// its font and its baseline.
+		box := *s
+		box.Size = d.Size
+		t := e.decoThickness(&d, &box)
+		th := int32(max(1, math.Floor(float64(t))))
+		boxAsc, _, _ := e.vmetrics(&box)
+		shift := d.Shift
+		if e.central {
+			shift += e.lift(&box)
+		}
+		fill := func(from, to, y int32) {
+			for c := from; c < to; {
+				if a := cover(c, th); a < 255 {
+					if a > 0 {
+						ref := e.frame.Alloc(uint32(th), 16)
+						m := e.mem.Slice(ref, uint32(th))
+						for i := range m {
+							m[i] = byte(a)
+						}
+						e.list.add(CmdMask, c, y, 1, th, d.Color, ref)
+					}
+					c++
+					continue
+				}
+				end := c + 1
+				for end < to && cover(end, th) == 255 {
+					end++
+				}
+				e.list.add(CmdRect, c, y, end-c, th, d.Color, 0)
+				c = end
+			}
+		}
+		line := func(y, double float32, skip bool) {
+			var gaps [][2]int32
+			if skip && len(text) > 0 {
+				top, bot := snapY(y), snapY(y)+th
+				if d.Style == style.DecoDouble {
+					top, bot = min(top, snapY(y+double)), max(bot, snapY(y+double)+th)
+				}
+				gaps = e.inkGapsOf(text, s, x, baseline, rtl, ctx, float32(top)+0.5, float32(bot)-0.5, th)
+			}
+			if d.Style == style.DecoDotted || d.Style == style.DecoDashed {
+				e.decoStroke(d.Style, d.Color, t, y, fx, fw, x0, x1, gaps)
+				return
+			}
+			solid := func(y int32) {
+				from := x0
+				for _, g := range gaps {
+					if g[0] > from {
+						fill(from, min(g[0], x1), y)
+					}
+					from = max(from, g[1])
+					if from >= x1 {
+						return
+					}
+				}
+				if from < x1 {
+					fill(from, x1, y)
+				}
+			}
+			solid(snapY(y))
+			if d.Style == style.DecoDouble {
+				solid(snapY(y + double))
+			}
+		}
+		if d.Lines&lines&style.DecoUnderline != 0 {
+			gap := max(1, float32(math.Ceil(float64(t/2))))
+			if d.Underline != 0 {
+				off := d.Offset
+				if d.Underline == style.UnderlinePct {
+					off *= d.Size / 100
+				}
+				gap = float32(math.Round(float64(off)))
+			}
+			line(exact+shift-s.Shift+gap, t+1, true)
+		}
+		if d.Lines&lines&style.DecoStrike != 0 {
+			line(top+2*boxAsc/3-t/2, float32(math.Floor(float64(t+1))), false)
+		}
+		if d.Lines&lines&style.DecoOverline != 0 {
+			line(top-float32(math.Floor(float64(t))), -(t + 1), true)
+		}
 	}
-	if s.Deco&style.DecoOverline != 0 {
-		line(top-float32(math.Floor(float64(t))), -(t + 1), true)
+}
+
+// firstLineDecos is the decoration list of a box on the first line of a
+// block whose list is decos, block the block's and line its ::first-line
+// style's: the first line's, then those the box adds inside the block.
+func (e *engine) firstLineDecos(decos, block, line pagemem.Ref) pagemem.Ref {
+	if decos == block {
+		return line
 	}
+	own, outer := style.Decorations(e.mem, decos), style.Decorations(e.mem, block)
+	if len(outer) > len(own) {
+		return decos
+	}
+	for i := range outer {
+		if own[i] != outer[i] {
+			return decos
+		}
+	}
+	own = own[len(outer):]
+	fl := style.Decorations(e.mem, line)
+	n := uint32(len(fl) + len(own))
+	size := 4 + n*uint32(unsafe.Sizeof(style.Decoration{}))
+	ref := e.frame.Alloc(size, 4)
+	e.mem.SetU32(ref, n)
+	list := unsafe.Slice((*style.Decoration)(e.mem.Ptr(ref+4)), n)
+	copy(list, fl)
+	copy(list[len(fl):], own)
+	return ref
+}
+
+// decoThickness is the thickness of decoration d, whose decorating box
+// has style box, as Blink resolves it: auto is a tenth of the font size,
+// from-font the font's own, a length is rounded; at least 1px.
+func (e *engine) decoThickness(d *style.Decoration, box *style.Style) float32 {
+	t := box.Size / 10
+	switch {
+	case d.Thickness == style.DecoFromFont:
+		if f := e.fc.Face(e.face(box)); f.UnderlineThickness > 0 {
+			t = f.UnderlineThickness * fontPx(box.Size) / f.UnitsPerEm
+		}
+	case d.Thickness >= 0:
+		t = float32(math.Round(float64(d.Thickness)))
+	}
+	return max(1, t)
 }
 
 // decoStroke paints a dotted or dashed decoration line t thick at y along
 // the fragment from fx fw wide as Blink's DrawLineAsStroke strokes it, in
 // the columns [x0, x1) less the ink gaps.
-func (e *engine) decoStroke(s *style.Style, t, y, fx, fw float32, x0, x1 int32, gaps [][2]int32) {
+func (e *engine) decoStroke(ds uint8, color uint32, t, y, fx, fw float32, x0, x1 int32, gaps [][2]int32) {
 	if x1 <= x0 {
 		return
 	}
@@ -2911,7 +3076,7 @@ func (e *engine) decoStroke(s *style.Style, t, y, fx, fw float32, x0, x1 int32, 
 		midY += 0.5
 	}
 	bs := style.BorderDotted
-	if s.Deco&style.DecoDashed != 0 {
+	if ds == style.DecoDashed {
 		bs = style.BorderDashed
 	}
 	intervals, ok := dashIntervals(bs, it, ex-sx, false)
@@ -2985,7 +3150,7 @@ func (e *engine) decoStroke(s *style.Style, t, y, fx, fw float32, x0, x1 int32, 
 			}
 		}
 	}
-	e.list.add(CmdMask, x0, oy, w, h, s.Color, ref)
+	e.list.add(CmdMask, x0, oy, w, h, color, ref)
 }
 
 // fdot8 is v in Skia's 24.8 fixed point, from 16.16 rounded, kept where

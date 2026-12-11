@@ -242,6 +242,8 @@ const (
 	pFontVariantAlternates
 	pFontVariantPosition
 	pFontVariantEmoji
+	pTextDecorationThickness
+	pTextUnderlineOffset
 
 	numLonghands
 )
@@ -321,7 +323,8 @@ var propNames = map[string]Prop{
 	"font-variant-numeric": pFontVariantNumeric, "font-variant-east-asian": pFontVariantEastAsian,
 	"font-variant-alternates": pFontVariantAlternates, "font-variant-position": pFontVariantPosition, "font-variant-emoji": pFontVariantEmoji,
 	"text-decoration-line": pTextDecorationLine, "text-decoration-style": pTextDecorationStyle,
-	"text-decoration-color": pTextDecorationColor, "text-indent": pTextIndent,
+	"text-decoration-color": pTextDecorationColor, "text-decoration-thickness": pTextDecorationThickness,
+	"text-underline-offset": pTextUnderlineOffset, "text-indent": pTextIndent,
 	"white-space": pWhiteSpace, "vertical-align": pVerticalAlign,
 	"list-style-type": pListStyleType, "list-style-position": pListStylePosition,
 	"list-style-image": pListStyleImage, "visibility": pVisibility, "box-sizing": pBoxSizing,
@@ -536,6 +539,7 @@ var inheritedProps = [numLonghands]bool{
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
 	pAccentColor: true, pCaretColor: true, pMarkerStart: true, pMarkerMid: true, pMarkerEnd: true, pDominantBaseline: true,
 	pOrphans: true, pWidows: true, pMathStyle: true, pMathShift: true, pMathDepth: true, pTextWrapMode: true, pTextWrapStyle: true, pWhiteSpaceCollapse: true,
+	pTextUnderlineOffset: true,
 }
 
 // longhands lists the longhands a shorthand sets.
@@ -599,7 +603,7 @@ func longhands(p Prop, buf *[16]Prop) []Prop {
 	case pListStyle:
 		add(pListStyleType, pListStylePosition, pListStyleImage)
 	case pTextDecoration:
-		add(pTextDecorationLine, pTextDecorationStyle, pTextDecorationColor)
+		add(pTextDecorationLine, pTextDecorationThickness, pTextDecorationStyle, pTextDecorationColor)
 	case pOverflow:
 		add(pOverflowX, pOverflowY)
 	case pInset:
@@ -689,8 +693,12 @@ func calcSlot(p Prop) (int, bool) {
 // copyExt copies the part of longhand p's computed value that is in Ext
 // from src to dst, and reports whether it has one.
 func copyExt(p Prop, dst, src *Ext) bool {
-	if p == pTextDecorationColor {
+	switch p {
+	case pTextDecorationColor:
 		dst.DecoColor = src.DecoColor
+		return true
+	case pTextDecorationThickness:
+		dst.DecoThick = src.DecoThick
 		return true
 	}
 	if slot, ok := calcSlot(p); ok {
@@ -1030,6 +1038,8 @@ func copyProp(p Prop, dst, src *Style) {
 		dst.Deco = dst.Deco&DecoStyles | src.Deco&^DecoStyles
 	case pTextDecorationStyle:
 		dst.Deco = dst.Deco&^DecoStyles | src.Deco&DecoStyles
+	case pTextUnderlineOffset:
+		dst.Underline, dst.UnderlineOffset = src.Underline, src.UnderlineOffset
 	case pTextIndent:
 		dst.TextIndent, dst.IndentPct = src.TextIndent, src.IndentPct
 	case pWhiteSpace:
