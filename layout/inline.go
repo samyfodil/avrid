@@ -2852,27 +2852,41 @@ func (e *engine) decorateFrag(frags []frag, links []fragLink, i int, lines uint8
 	if s.Decos == 0 || s.Flags&style.Hidden != 0 {
 		return
 	}
-	var t []byte
-	if f.kind == itemWord {
-		t = e.bytes(f.text, f.n)
-	}
 	sh := float32(math.Round(float64(shift(f.style, s))))
 	l := &links[i]
+	// Ink is skipped over the whole fragment, so the glyphs of the words
+	// beside a frag in its fragment can cut its line too.
+	var ink [3]inkText
+	n := 0
+	for _, j := range [3]int32{l.left, int32(i), l.right} {
+		if g := &frags[max(j, 0)]; j >= 0 && g.kind == itemWord {
+			ink[n] = inkText{e.bytes(g.text, g.n), dx + g.x, g.ctx}
+			n++
+		}
+	}
 	// The whole fragment ends its last line, and a dotted or dashed one
 	// is stroked along it.
-	e.decoration(s, lines, dx+f.x, f.w, baseline+sh, exact+shift(f.style, s), t, f.level&1 != 0, f.ctx, l.left >= 0, l.right >= 0, dx+l.x, l.w)
+	e.decoration(s, lines, dx+f.x, f.w, baseline+sh, exact+shift(f.style, s), ink[:n], f.level&1 != 0, l.left >= 0, l.right >= 0, dx+l.x, l.w)
+}
+
+// inkText is a word whose glyphs a decoration skips, drawn from x with
+// the spaces ctx.
+type inkText struct {
+	text []byte
+	x    float32
+	ctx  uint8
 }
 
 // decoration draws the lines of the decorations of style s that are in
 // lines, each in its decorating box's color, style and thickness, for a
-// run of width w, of text drawn from x in direction rtl and context ctx,
-// if any, on baseline, rounded from exact, as Blink's TextDecorationInfo
-// places them and DecorationLinePainter paints them. As Chrome skips ink,
-// underline and overline leave gaps where the glyphs cross them. contL
+// run from x of width w, of text in direction rtl on baseline, rounded
+// from exact, as Blink's TextDecorationInfo places them and
+// DecorationLinePainter paints them. As Chrome skips ink, underline and
+// overline leave gaps where the glyphs of ink cross them. contL
 // and contR say the run's line goes on past its left or right end, into a
 // neighbor of the same text fragment; a dotted or dashed line is stroked
 // once along that whole fragment, from fx fw wide.
-func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact float32, text []byte, rtl bool, ctx uint8, contL, contR bool, fx, fw float32) {
+func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact float32, ink []inkText, rtl bool, contL, contR bool, fx, fw float32) {
 	// Chrome draws a solid line for each text fragment as an antialiased
 	// rectangle, which Skia fills with its ends in 256ths of a pixel. A
 	// pixel two runs of a fragment share is the left one's.
@@ -2952,12 +2966,22 @@ func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact f
 		}
 		line := func(y, double float32, skip bool) {
 			var gaps [][2]int32
-			if skip && len(text) > 0 {
-				top, bot := snapY(y), snapY(y)+th
-				if d.Style == style.DecoDouble {
-					top, bot = min(top, snapY(y+double)), max(bot, snapY(y+double)+th)
+			if skip && len(ink) > 0 {
+				// Glyphs are cut by the line's unsnapped bounds less half a
+				// pixel above and below.
+				top, bot := y, y+t
+				switch d.Style {
+				case style.DecoDouble:
+					top, bot = min(top, y+double), max(bot, y+double+t)
+				case style.DecoDotted, style.DecoDashed:
+					r := float32(math.Round(float64(t)))
+					mid := float32(math.Floor(float64(y + max(t/2, 0.5))))
+					top, bot = mid-r/2, mid+r/2
 				}
-				gaps = e.inkGapsOf(text, s, x, baseline, rtl, ctx, float32(top)+0.5, float32(bot)-0.5, th)
+				e.inkGaps.Truncate(0)
+				for _, k := range ink {
+					gaps = e.inkGapsOf(k.text, s, k.x, baseline, rtl, k.ctx, top+0.5, bot-0.5, t)
+				}
 			}
 			if d.Style == style.DecoDotted || d.Style == style.DecoDashed {
 				e.decoStroke(d.Style, d.Color, t, y, fx, fw, x0, x1, gaps)
@@ -3179,17 +3203,17 @@ func (e *engine) glyphHeight(fi int32, f *font.Font, g uint16) (lo, hi float32) 
 	return lo, hi
 }
 
-// inkGapsOf is where the glyphs of text, drawn from x on baseline, cross
-// the band from top to bot, in whole pixels sorted from the left: Blink
-// takes each glyph's outline within the band, widens it by the line's
-// thickness th and clips it out of the line on whole pixels.
-func (e *engine) inkGapsOf(text []byte, s *style.Style, x, baseline float32, rtl bool, ctx uint8, top, bot float32, th int32) [][2]int32 {
+// inkGapsOf adds to inkGaps where the glyphs of text, drawn from x on
+// baseline, cross the band from top to bot, and is them all in whole
+// pixels sorted from the left: Blink takes each glyph's outline within
+// the band, widens it by the line's thickness t, at most 13, and clips it
+// out of the line with an aliased clip, on the nearest pixel edges.
+func (e *engine) inkGapsOf(text []byte, s *style.Style, x, baseline float32, rtl bool, ctx uint8, top, bot, t float32) [][2]int32 {
 	if e.inkGaps.Cap() == 0 {
 		e.inkGaps = pagemem.NewVec[[2]int32](e.scratch, 16)
 		e.inkOut = font.NewOutliner(e.scratch)
 	}
-	e.inkGaps.Truncate(0)
-	dil := float64(min(th, 13))
+	dil := float64(min(t, 13))
 	gs := e.shapeText(text, s, rtl, ctx)
 	pen := x
 	for k := range gs {
@@ -3252,7 +3276,7 @@ func (e *engine) inkGapsOf(text []byte, s *style.Style, x, baseline float32, rtl
 			}
 		}
 		if lo <= hi {
-			e.inkGaps.Push([2]int32{int32(math.Floor(float64(lo) - dil)), int32(math.Ceil(float64(hi) + dil))})
+			e.inkGaps.Push([2]int32{int32(math.Floor(float64(lo) - dil + 0.5)), int32(math.Floor(float64(hi) + dil + 0.5))})
 		}
 	}
 	gaps := e.inkGaps.Slice()
