@@ -158,16 +158,17 @@ func TestDottedSidesChrome(t *testing.T) {
 }
 
 // TestRoundStripesChrome draws rounded double, groove, ridge, inset and
-// mixed borders. Translucent ones Blink paints in the bleed layer, the
-// outer stripe of a double border filled out to its edge and the inner
-// stripe rounded. Where sides of two colors meet at a rounded corner the
-// soft miter is a few pixels off.
+// mixed borders, some translucent. Blink paints a translucent border in a
+// layer drawn through the border's rounded clip, the sides in it not
+// clipped by it; in a bleed layer, the outer stripe of a double border is
+// filled out to its edge and the inner stripe rounded. Where sides of two
+// colors meet at a rounded corner the soft miter is a few pixels off.
 func TestRoundStripesChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{{"roundstripes", []nearBox{
 		{[4]int{302, 23, 387, 59}, 25},
-		{[4]int{23, 113, 109, 149}, 10},
+		{[4]int{23, 113, 109, 149}, 5},
 		{[4]int{163, 113, 249, 149}, 7},
-		{[4]int{23, 203, 109, 236}, 15},
+		{[4]int{23, 203, 109, 207}, 5},
 		{[4]int{163, 203, 247, 237}, 5},
 	}}})
 }

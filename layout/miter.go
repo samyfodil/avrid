@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"unsafe"
 
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/scan"
@@ -174,12 +175,31 @@ func (e *engine) mitered(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 		return noMiter
 	}
 	gs := opacityGroups(order[:n], color)
+	base := g.base
+	gs.top = -1
+	if round && e.xformRec == 0 && e.svgPatterns == 0 && e.svgFilters == 0 {
+		// Blink clips to the border's rounded edges before it opens the
+		// layers, so the outermost is drawn through that clip and what is
+		// drawn in it is not clipped by it.
+		for k := gs.n - 1; k >= 0; k-- {
+			if gs.layer[k] != 0 {
+				gs.top, gs.clip, gs.box = k, base, g.box
+				break
+			}
+		}
+	}
 	e.openBorderLayers(&gs)
 	for k, i := range order[:n] {
 		gs.start[k] = e.list.Cmds.Len()
 		if k > 0 && gs.of[k] != gs.of[k-1] {
 			e.closeBorderLayer(&gs, k-1, round)
 			gs.start[k] = e.list.Cmds.Len()
+		}
+		if gs.top >= 0 {
+			g.base = nil
+			if int(gs.of[k]) > gs.top {
+				g.base = base
+			}
 		}
 		paint := color[i]&0xffffff | gs.alpha[gs.of[k]]<<24
 		a1, a2 := style.Left, style.Right
@@ -247,6 +267,9 @@ type borderGroups struct {
 	n     int
 	open  [4]int // each group's CmdLayer
 	start [4]int // the first command of each side painted
+	top   int    // the group of the outermost layer drawn through clip, or -1
+	clip  []byte // the border's rounded clip's coverage of box
+	box   [4]int32
 }
 
 // opacityGroups is the groups of the sides painted in order, of ascending
@@ -296,7 +319,11 @@ func (e *engine) openBorderLayers(gs *borderGroups) {
 	depth := 0
 	for g := gs.n - 1; g >= 0; g-- {
 		if gs.layer[g] != 0 {
-			gs.open[g] = e.list.add(CmdLayer, 0, 0, 0, 0, gs.layer[g]<<24, 0)
+			c := gs.layer[g] << 24
+			if g == gs.top {
+				c |= LayerBleed
+			}
+			gs.open[g] = e.list.add(CmdLayer, 0, 0, 0, 0, c, 0)
 			depth++
 		}
 	}
@@ -368,6 +395,12 @@ func (e *engine) closeBorderLayer(gs *borderGroups, k int, clipped bool) {
 	}
 	l.X, l.Y, l.W, l.H = box[0], box[1], box[2]-box[0], box[3]-box[1]
 	end.X, end.Y, end.W, end.H = l.X, l.Y, l.W, l.H
+	if int(g) == gs.top {
+		l.Mask = e.borderClipMask(gs, box)
+		end.Mask = l.Mask
+		e.list.Cmds.Push(end)
+		return
+	}
 	if nops >= 2 && !clipped {
 		ref := e.frame.Alloc(uint32(4+16*nops), 4)
 		*(*uint32)(e.mem.Ptr(ref)) = uint32(nops)
@@ -379,6 +412,21 @@ func (e *engine) closeBorderLayer(gs *borderGroups, k int, clipped bool) {
 		end.Mask = ref
 	}
 	e.list.Cmds.Push(end)
+}
+
+// borderClipMask is the LayerMask of the outermost layer of gs, of bounds
+// box: the coverage of the border's rounded clip.
+func (e *engine) borderClipMask(gs *borderGroups, box [4]int32) pagemem.Ref {
+	b := gs.box
+	n := uint32((b[2] - b[0]) * (b[3] - b[1]))
+	cov := e.frame.Alloc(n, 16)
+	copy(e.mem.Slice(cov, n), gs.clip)
+	ref := e.frame.Alloc(uint32(unsafe.Sizeof(LayerMask{})), 4)
+	*(*LayerMask)(e.mem.Ptr(ref)) = LayerMask{
+		Box: [4]float32{float32(box[0]), float32(box[1]), float32(box[2]), float32(box[3])},
+		Cov: cov, CovRect: b,
+	}
+	return ref
 }
 
 // borderGeom is a border's outer and inner edges (left, top, right,

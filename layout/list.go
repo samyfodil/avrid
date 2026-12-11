@@ -175,11 +175,12 @@ const LayerSurface = 32
 const LayerInit = 16
 
 // LayerBleed, in a CmdLayer's and its CmdLayerEnd's Color, with the
-// LayerMask in both Masks, says the layer is the one Blink paints a
-// rounded box's background and borders in when its borders do not hide
-// the background's edge: it starts empty, what is drawn in it is not
-// clipped, and at its end it is blended through the mask as Skia
-// restores a layer through an antialiased clip.
+// LayerMask in both Masks, says the layer is one Blink opens inside an
+// antialiased clip: the one it paints a rounded box's background and
+// borders in when its borders do not hide the background's edge, or the
+// outermost of a rounded border's opacity groups. It starts empty, what
+// is drawn in it is not clipped, and at its end it is blended with its
+// opacity through the mask as Skia restores a layer through such a clip.
 const LayerBleed = 64
 
 // LayerFold, in a CmdLayer's and its CmdLayerEnd's Color, says the layer

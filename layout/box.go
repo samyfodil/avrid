@@ -1115,7 +1115,7 @@ func (e *engine) retileCmd(c *Cmd, force bool) {
 			b.tiled = e.tileOrigin(c.X, c.Y)
 		}
 	case CmdLayer:
-		if c.Color&LayerBleed == 0 {
+		if c.Color&LayerBleed == 0 || c.Mask == 0 {
 			break
 		}
 		lm := (*LayerMask)(e.mem.Ptr(c.Mask))

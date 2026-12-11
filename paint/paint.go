@@ -733,7 +733,7 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			if c.Mask != 0 {
 				lm := (*layout.LayerMask)(mem.Ptr(c.Mask))
 				if c.Color&layout.LayerBleed != 0 {
-					bled(lm, mem, dst, src, stride, y0, x0, x1, r0, r1, acc)
+					bled(lm, mem, dst, src, stride, y0, x0, x1, r0, r1, c.Color>>24, acc)
 					continue
 				}
 				if c.Color>>24 == 255 {
