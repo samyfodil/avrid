@@ -1,7 +1,6 @@
 package page
 
 import (
-	"bytes"
 	"net/url"
 	"strings"
 	"unsafe"
@@ -95,6 +94,15 @@ func (p *Page) hold(root dom.Ref, old string, parsing bool) {
 		if s, ok := d.Attr(n, "style"); ok && hasURL(s) {
 			p.holdBase(heldKey{n, heldStyle}, old)
 		}
+	}
+}
+
+// StyleSetAgain notes that a declaration in element n's style attribute
+// was set to what it was: its url()s then resolve against the document's
+// base URL as it is, as Chrome reads the value again.
+func (n Node) StyleSetAgain() {
+	if n.node() {
+		n.p.reload(n.ref(), "style", false)
 	}
 }
 
@@ -226,9 +234,13 @@ func (p *Page) reload(r dom.Ref, name string, changed bool) {
 // sheetText notes that the text of element r changed: a style element's
 // sheet is then read against the document's base URL, as in Chrome.
 func (p *Page) sheetText(r dom.Ref) {
-	if len(p.opt.bases) > 0 && r != 0 && p.doc.Tag(r) == dom.TagStyle && p.doc.Kind(r) == dom.KindElement {
-		delete(p.opt.bases, heldKey{r, heldLoad})
+	if r == 0 || p.doc.Tag(r) != dom.TagStyle || p.doc.Kind(r) != dom.KindElement {
+		return
 	}
+	// Its text set, even to what it was, makes a new sheet, without the
+	// CSSOM's changes, as Chrome makes it.
+	p.forgetCSSOM(r)
+	delete(p.opt.bases, heldKey{r, heldLoad})
 }
 
 // heldBase is base, or, cleaned in a, the base URL what of element n
@@ -290,12 +302,6 @@ func firstBase(d *dom.Document, root dom.Ref) dom.Ref {
 func withoutHash(u string) string {
 	s, _, _ := strings.Cut(u, "#")
 	return s
-}
-
-// hasScheme reports whether URL u starts with scheme, its colon included,
-// in any case.
-func hasScheme(u []byte, scheme string) bool {
-	return len(u) >= len(scheme) && bytes.EqualFold(u[:len(scheme)], []byte(scheme))
 }
 
 // hasURL reports whether CSS text s has a url( in any case.

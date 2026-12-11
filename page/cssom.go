@@ -110,12 +110,13 @@ func (p *Page) appended(e sheetEl) bool {
 }
 
 // cssomVersionOf numbers the changes the CSSOM made to the sheet of
-// element n, 0 if none.
+// element n, 0 if none, and the new sheets made of it.
 func (p *Page) cssomVersionOf(n dom.Ref) uint64 {
+	v := uint64(p.sheetEpochs[n]) << 40
 	if o := p.cssom[n]; o != nil {
-		return o.version
+		v += o.version
 	}
-	return 0
+	return v
 }
 
 // pruneCSSOM forgets what the CSSOM made of the sheets of elements no

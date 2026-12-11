@@ -2313,6 +2313,7 @@ class CSSStyleDeclaration {
 			changed = true;
 		}
 		if (changed) this.#io.setMap(m);
+		else if (this.#io.again && ds.some(([, d]) => /url\(/i.test(d.value))) this.#io.again();
 	}
 	// removeProperty is, as Chrome's, "" for a shorthand.
 	removeProperty(p) {
@@ -2333,6 +2334,8 @@ const attrStyle = el => ({
 	setText: v => setDeclarations(el, declBlock(parseStyle(v))),
 	map: () => declarations(el),
 	setMap: m => setDeclarations(el, m),
+	// A url() set again resolves against the base URL as it is.
+	again: () => h.styleAgain(ref(el)),
 });
 const styleProxy = el => declProxy(attrStyle(el));
 // isIndex reports whether property key k is an array index.

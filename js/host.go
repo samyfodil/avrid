@@ -622,6 +622,10 @@ func (r *Runtime) host() wjs.Value {
 		return val(strings.Join(cssom.Shorthands(), "\x00")), nil
 	})
 	set("imageURL", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).ImageURL()), nil })
+	set("styleAgain", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).StyleSetAgain()
+		return undef, nil
+	})
 	set("imagePending", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).ImagePending(c.Argument(1).ToBoolean())
 		return undef, nil

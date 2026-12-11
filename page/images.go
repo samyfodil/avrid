@@ -23,8 +23,11 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 	res := &layout.Resources{Images: pagemem.NewVec[layout.ImageEntry](a, 8), Backgrounds: pagemem.NewVec[layout.BgEntry](a, 4)}
 	svgs.res = res
 	bgs := bgLoad{seen: map[pagemem.Ref]bool{}, urls: map[uint64]urlEntry{}}
-	base := cleanURL(bytesIn(a, 3*len(opt.BaseURL)), unsafe.Slice(unsafe.StringData(opt.BaseURL), len(opt.BaseURL)))
-	seenBase := false
+	// What loaded before the base URL changed keeps the one it had (see
+	// heldBase); the rest resolves against the document's, wherever its
+	// base element is, as in Chrome.
+	b := documentBase(d, opt).String()
+	base := cleanURL(bytesIn(a, 3*len(b)), unsafe.Slice(unsafe.StringData(b), len(b)))
 	md := opt.media()
 	for n := d.FirstChild(d.Root); n != 0; n = next(d, n) {
 		if d.IsElement(n) && d.NS(n) == dom.NSSVG && string(d.Name(n)) == "image" {
@@ -67,20 +70,6 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 			continue
 		}
 		switch t := d.Tag(n); {
-		case t == dom.TagBase:
-			// Only the first <base href> counts.
-			if href, ok := d.Attr(n, "href"); ok && !seenBase {
-				seenBase = true
-				from := base
-				if f := opt.baseFrom(d); f != opt.BaseURL {
-					from = cleanURL(bytesIn(scratch, 3*len(f)), unsafe.Slice(unsafe.StringData(f), len(f)))
-				}
-				// A data: or javascript: URL is no base URL, as in Chrome.
-				if u := resolve(scratch, from, href); !hasScheme(u, "data:") && !hasScheme(u, "javascript:") {
-					base = append(bytesIn(a, len(u)), u...)
-				}
-				scratch.Reset()
-			}
 		case t == dom.TagImg:
 			src, density, ok := imageSource(d, n, &md, scratch)
 			if !ok {
