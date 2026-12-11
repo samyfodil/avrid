@@ -31,7 +31,7 @@ func TestControlRowChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 1400}, map[string]string{"/": string(src)})
+	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 1600}, map[string]string{"/": string(src)})
 	ctx := context.Background()
 	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
 		t.Fatal(err)

@@ -483,7 +483,7 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 	bg := e.background(n, s)
 	textBaseIn := func(lh float32) float32 {
 		a, desc, _ := e.vmetrics(s)
-		return cy + (ch-lh)/2 + float32(math.Floor(float64((lh-a-desc)/2))) + a
+		return cy + lu((ch-lh)/2) + float32(math.Floor(float64((lh-a-desc)/2))) + a
 	}
 	textBase := func() float32 {
 		_, _, lh := e.vmetrics(s)
