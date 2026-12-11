@@ -1,0 +1,8 @@
+a fixed | rgba(0, 0, 0, 0) linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) repeat fixed 0% 0% / auto padding-box border-box
+b fixed | rgba(0, 0, 0, 0) repeating-linear-gradient(45deg, rgb(0, 170, 0) 0px, rgb(0, 170, 0) 10px, rgb(255, 255, 255) 10px, rgb(255, 255, 255) 20px) repeat fixed 0% 0% / 40% 25% padding-box border-box
+c fixed, scroll | radial-gradient(circle, rgb(255, 255, 0), rgb(0, 128, 0)) no-repeat fixed 50% 50% / 60px 60px padding-box border-box, rgba(0, 0, 0, 0) linear-gradient(90deg, rgb(204, 204, 204), rgb(51, 51, 51)) repeat scroll 0% 0% / auto padding-box border-box
+d fixed | rgba(0, 0, 0, 0) url("http://t.test/img.png") repeat fixed 30px 40px / auto content-box padding-box
+e fixed, scroll | linear-gradient(rgb(255, 165, 0), rgb(128, 0, 128)) repeat fixed 0px 0px / 100% 60px padding-box border-box, rgb(255, 255, 0) none repeat scroll 0% 0% / auto padding-box border-box
+f fixed | rgba(0, 0, 0, 0) linear-gradient(rgb(255, 0, 255), rgb(0, 255, 255)) repeat fixed 0% 0% / auto padding-box border-box
+g fixed | rgba(0, 0, 0, 0) linear-gradient(90deg, rgb(0, 0, 0), rgb(255, 255, 255)) repeat fixed 0% 0% / cover padding-box border-box
+h fixed | rgba(0, 0, 0, 0) linear-gradient(rgb(0, 255, 0), rgb(0, 0, 128)) repeat fixed 0% 0% / auto padding-box border-box

@@ -542,10 +542,10 @@ type Ext struct {
 	BgSize    [2]float32
 	BgSizePct [2]float32
 	BgFlags   uint32
-	// BgLists holds background-position, -size and -repeat when they list
-	// more than one layer: a uint32 count, then that many BgItems. The
-	// fields above are the first.
-	BgLists [3]pagemem.Ref
+	// BgLists holds background-position, -size, -repeat and -attachment
+	// when they list more than one layer: a uint32 count, then that many
+	// BgItems. The fields above are the first.
+	BgLists [4]pagemem.Ref
 	// Mask is the mask-image layers and their mask-position, -size,
 	// -repeat, -origin, -clip and -mode, kept as the background's are.
 	Mask Layers
@@ -1260,18 +1260,18 @@ func (s *Style) X(m *pagemem.Memory) *Ext {
 }
 
 // Layers is a list of image layers, Image the top one's (0: none), with
-// the position, size and repeat of each, the first in the fields, all in
-// Lists when there are more, and the flags of the first.
+// the position, size, repeat and attachment of each, the first in the
+// fields, all in Lists when there are more, and the flags of the first.
 type Layers struct {
 	Image         pagemem.Ref
 	Pos, PosPct   [2]float32
 	Size, SizePct [2]float32
 	Flags         uint32
-	Lists         [3]pagemem.Ref
+	Lists         [4]pagemem.Ref
 }
 
 // Layer is the item of layer i for list k (0: position, 1: size, 2:
-// repeat).
+// repeat, 3: attachment).
 func (l *Layers) Layer(m *pagemem.Memory, k, i int) BgItem {
 	if ref := l.Lists[k]; ref != 0 {
 		n := int(m.U32(ref))
@@ -1285,14 +1285,15 @@ func (s *Ext) Bg(image pagemem.Ref) Layers {
 	return Layers{Image: image, Pos: s.BgPos, PosPct: s.BgPosPct, Size: s.BgSize, SizePct: s.BgSizePct, Flags: s.BgFlags, Lists: s.BgLists}
 }
 
-// BgItem is one layer's background-position, -size or -repeat.
+// BgItem is one layer's background-position, -size, -repeat or
+// -attachment.
 type BgItem struct {
 	Pos, Pct, Size, SizePct [2]float32
 	Flags                   uint32
 }
 
 // Layer is the background item of layer i for list k (0: position, 1: size,
-// 2: repeat): from BgLists[k], cycling, or the fields of x.
+// 2: repeat, 3: attachment): from BgLists[k], cycling, or the fields of x.
 func (s *Ext) Layer(m *pagemem.Memory, k, i int) BgItem {
 	l := s.Bg(0)
 	return l.Layer(m, k, i)
@@ -1319,11 +1320,15 @@ const (
 	// no-clip.
 	MaskLuminance
 	MaskNoClip
+	// BgFixed is background-attachment: fixed, BgLocal local.
+	BgFixed
+	BgLocal
 
 	bgRepeat = BgNoRepeatX | BgNoRepeatY
 	bgSize   = BgSizePxX | BgSizePctX | BgSizePxY | BgSizePctY | BgCover | BgContain
 	bgOrigin = BgOriginBorder | BgOriginContent
 	bgClip   = BgClipPadding | BgClipContent | BgClipText | MaskNoClip
+	bgAttach = BgFixed | BgLocal
 )
 
 const recordSize = uint32(unsafe.Sizeof(Style{}))

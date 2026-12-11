@@ -425,8 +425,12 @@ Each test:
   the margin box ignores `auto` margins, and a box moved by a fractional
   `translate` keeps its clip on whole pixels. `url()` references clip only
   elements inside an SVG.
-- Background images and gradients are drawn; `background-attachment: fixed` scrolls
-  like `scroll`, and `space` and `round` repeat. `word-spacing` takes lengths, not percentages.
+- Background images and gradients are drawn; `background-attachment: fixed`
+  places a layer in the viewport, as `scroll` inside a transformed box, `local`
+  scrolls like `scroll`, and `space` and `round` repeat. A gradient tile of a
+  fractional size is drawn on whole pixels, where Chrome blends its seams, and
+  a layer without an image is not kept, so a later layer takes its position,
+  size, repeat and attachment. `word-spacing` takes lengths, not percentages.
   `background-clip: text` (and `-webkit-background-clip`) paints the color and
   the top gradient layer through the gray coverage of the text's glyphs, an
   inline box's fragments laid side by side as `box-decoration-break: slice`

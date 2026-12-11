@@ -185,7 +185,7 @@ func (a *applier) mask(r *reader) bool {
 	top := &ls[0]
 	m.Pos, m.PosPct, m.Size, m.SizePct, m.Flags = top.pos, top.pct, top.size, top.sizePct, top.flags
 	items := a.bgItems(ls[:min(n, len(ls))])
-	m.Lists = [3]pagemem.Ref{items, items, items}
+	m.Lists = [4]pagemem.Ref{items, items, items}
 	x.Paint.Mask = 0
 	return true
 }

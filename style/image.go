@@ -628,6 +628,8 @@ func (a *applier) bgList(p Prop, r *reader, ls *[8]bgLayer) (int, bool) {
 			ok = a.bgSize(r, dst)
 		case pBackgroundRepeat:
 			ok = readRepeat(r, dst)
+		case pBackgroundAttachment:
+			ok = readAttachment(r, dst)
 		case pBackgroundOrigin:
 			ok = bgBox(r, dst, false)
 		case pBackgroundClip:
@@ -835,6 +837,22 @@ func (a *applier) bgSize(r *reader, l *bgLayer) bool {
 		n++
 	}
 	return n > 0
+}
+
+// readAttachment reads a background-attachment.
+func readAttachment(r *reader, l *bgLayer) bool {
+	var f uint32
+	switch {
+	case r.keyword("scroll"):
+	case r.keyword("fixed"):
+		f = BgFixed
+	case r.keyword("local"):
+		f = BgLocal
+	default:
+		return false
+	}
+	l.flags, l.attachment = l.flags&^bgAttach|f, true
+	return true
 }
 
 // readRepeat reads a background-repeat. space and round repeat.

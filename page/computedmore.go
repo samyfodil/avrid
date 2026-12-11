@@ -15,14 +15,33 @@ func (c *computed) more(prop string) (string, bool) {
 	if !ok {
 		return c.shorthand(prop)
 	}
-	if ok && strings.HasPrefix(prop, "background-") && prop != "background-color" && prop != "background-image" {
+	switch prop {
+	case "background-color", "background-image", "background-position", "background-size", "background-repeat", "background-attachment":
+		return v, true
+	}
+	if strings.HasPrefix(prop, "background-") {
 		n := 0
 		for ref := c.s.BgImage; ref != 0; ref = c.imageNext(ref) {
 			n++
 		}
 		v = strings.Repeat(v+", ", max(n, 1)-1) + v
 	}
-	return v, ok
+	return v, true
+}
+
+// bgLayers is background list k (0: position, 1: size, 2: repeat, 3:
+// attachment), each image layer's item as v gives it.
+func (c *computed) bgLayers(k int, v func(style.BgItem) string) string {
+	n := 0
+	for ref := c.s.BgImage; ref != 0; ref = c.imageNext(ref) {
+		n++
+	}
+	l := c.x.Bg(c.s.BgImage)
+	items := make([]string, max(n, 1))
+	for i := range items {
+		items[i] = v(l.Layer(c.n.p.mem, k, i))
+	}
+	return strings.Join(items, ", ")
 }
 
 func (c *computed) imageNext(ref pagemem.Ref) pagemem.Ref {
@@ -336,11 +355,18 @@ func (c *computed) more1(prop string) (string, bool) {
 		return c.filters(x.Filter), true
 	case "backdrop-filter":
 		return c.filters(x.Backdrop), true
+	case "background-attachment":
+		return c.bgLayers(3, func(it style.BgItem) string {
+			switch {
+			case it.Flags&style.BgFixed != 0:
+				return "fixed"
+			case it.Flags&style.BgLocal != 0:
+				return "local"
+			}
+			return "scroll"
+		}), true
 	case "background-repeat":
-		if x.BgLists[2] != 0 {
-			return "", false
-		}
-		return repeat(x.BgFlags), true
+		return c.bgLayers(2, func(it style.BgItem) string { return repeat(it.Flags) }), true
 	case "background-origin":
 		switch {
 		case x.BgFlags&style.BgOriginBorder != 0:
@@ -361,15 +387,11 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return "border-box", true
 	case "background-position":
-		if x.BgLists[0] != 0 {
-			return "", false
-		}
-		return lengthPct(x.BgPos[0], x.BgPosPct[0], true) + " " + lengthPct(x.BgPos[1], x.BgPosPct[1], true), true
+		return c.bgLayers(0, func(it style.BgItem) string {
+			return lengthPct(it.Pos[0], it.Pct[0], true) + " " + lengthPct(it.Pos[1], it.Pct[1], true)
+		}), true
 	case "background-size":
-		if x.BgLists[1] != 0 {
-			return "", false
-		}
-		return bgSize(x.BgFlags, x.BgSize, x.BgSizePct), true
+		return c.bgLayers(1, func(it style.BgItem) string { return bgSize(it.Flags, it.Size, it.SizePct) }), true
 	case "fill":
 		return c.paint(x.Paint.Fill, x.Paint.FillServer), true
 	case "stroke":
@@ -735,7 +757,7 @@ var unmodeled = map[string]string{
 	"overscroll-behavior-x": "auto", "overscroll-behavior-y": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",
 	"offset-anchor": "auto", "animation-timeline": "auto", "animation-range-start": "normal",
-	"animation-range-end": "normal", "list-style-image": "none", "background-attachment": "scroll",
+	"animation-range-end": "normal", "list-style-image": "none",
 	"mask-composite": "add", "-webkit-text-stroke-width": "0px",
 	"scroll-margin-top": "0px", "scroll-margin-right": "0px", "scroll-margin-bottom": "0px", "scroll-margin-left": "0px",
 	"scroll-margin-block-start": "0px", "scroll-margin-block-end": "0px", "scroll-margin-inline-start": "0px",

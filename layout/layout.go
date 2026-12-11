@@ -63,6 +63,9 @@ type engine struct {
 	// box being laid out, whose style is xformS; 0 if none.
 	xformRec int32
 	xformS   *style.Style
+	// xformed is set while a transformed box and what is in it are laid
+	// out.
+	xformed bool
 	// inlineBase is set while an inline-block's content is laid out in
 	// block flow, whose last baseline is the inline-block's.
 	inlineBase bool
@@ -86,8 +89,15 @@ type engine struct {
 	redecos     pagemem.Vec[redeco]
 	decoN       dom.Ref
 	// bgBox is, as decorate paints backgrounds, 1 + the index of the
-	// CmdBox of their element, or 0.
-	bgBox int
+	// CmdBox of their element, or 0, and bgCmd 1 + the index of their
+	// background color's command.
+	bgBox, bgCmd int
+	// fixedBgs are, for each background layer fixed in the viewport in
+	// the order they are painted, the background color's command of their
+	// box and where it was then; fixedShift, in a second layout, is how far
+	// the first moved each after.
+	fixedBgs   pagemem.Vec[fixedBg]
+	fixedShift [][2]int32
 	// shifts are the boxes whose transforms move them by whole pixels,
 	// for Flow.Move.
 	shifts pagemem.Vec[shift]
@@ -453,7 +463,23 @@ func (s *strut) resolve(y float32) float32 {
 // Layout lays the document out for a viewport of width by height pixels.
 // The list is allocated in frame; scratch holds working state and may be
 // reset after. res supplies decoded images; nil lays images out as unloaded.
+//
+// A background fixed in the viewport is placed where the viewport is
+// when its box is painted, which boxes laid out first and moved after,
+// as positioned boxes, floats and flex items are, are not yet. If any
+// moved, the document is laid out again with each placed that much less.
 func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, width, height int, res *Resources) *List {
+	fm, sm := frame.Mark(), scratch.Mark()
+	l, again := layout(d, fc, frame, scratch, width, height, res, nil)
+	if again != nil {
+		frame.Release(fm)
+		scratch.Release(sm)
+		l, _ = layout(d, fc, frame, scratch, width, height, res, again)
+	}
+	return l
+}
+
+func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, width, height int, res *Resources, fixedShift [][2]int32) (*List, [][2]int32) {
 	f := res.flow()
 	if f != nil {
 		scratch = f.begin(frame)
@@ -478,25 +504,27 @@ func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		fitems: pagemem.NewVec[flexItem](scratch, 16),
 		flines: pagemem.NewVec[flexLine](scratch, 4),
 
-		groups:   pagemem.NewVec[group](scratch, 16),
-		floats:   pagemem.NewVec[flt](scratch, 16),
-		late:     pagemem.NewVec[floatBox](scratch, 4),
-		waiting:  pagemem.NewVec[waitFloat](scratch, 4),
-		pend:     pagemem.NewVec[pending](scratch, 4),
-		icbs:     pagemem.NewVec[inlineCB](scratch, 4),
-		binds:    pagemem.NewVec[binding](scratch, 4),
-		stickies: pagemem.NewVec[sticky](scratch, 0),
-		unplaced: pagemem.NewVec[int32](scratch, 0),
-		pins:     pagemem.NewVec[[2]uint32](scratch, 0),
-		rclips:   pagemem.NewVec[roundClip](scratch, 0),
-		rwraps:   pagemem.NewVec[int32](scratch, 0),
-		ports:    pagemem.NewVec[scrollPort](scratch, 0),
-		fields:   pagemem.NewVec[uint32](scratch, 0),
-		port:     -1,
-		focus:    css.Autofocus(d),
-		vh:       float32(height),
-		viewH:    height,
-		bfc:      bfc{top: negInf},
+		groups:     pagemem.NewVec[group](scratch, 16),
+		floats:     pagemem.NewVec[flt](scratch, 16),
+		late:       pagemem.NewVec[floatBox](scratch, 4),
+		waiting:    pagemem.NewVec[waitFloat](scratch, 4),
+		pend:       pagemem.NewVec[pending](scratch, 4),
+		icbs:       pagemem.NewVec[inlineCB](scratch, 4),
+		binds:      pagemem.NewVec[binding](scratch, 4),
+		stickies:   pagemem.NewVec[sticky](scratch, 0),
+		unplaced:   pagemem.NewVec[int32](scratch, 0),
+		pins:       pagemem.NewVec[[2]uint32](scratch, 0),
+		rclips:     pagemem.NewVec[roundClip](scratch, 0),
+		rwraps:     pagemem.NewVec[int32](scratch, 0),
+		ports:      pagemem.NewVec[scrollPort](scratch, 0),
+		fields:     pagemem.NewVec[uint32](scratch, 0),
+		fixedBgs:   pagemem.NewVec[fixedBg](scratch, 0),
+		port:       -1,
+		focus:      css.Autofocus(d),
+		vh:         float32(height),
+		viewH:      height,
+		bfc:        bfc{top: negInf},
+		fixedShift: fixedShift,
 	}
 	if res != nil && res.Rasters != nil {
 		res.Rasters.begin()
@@ -577,6 +605,10 @@ func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	if canvasBg >= 0 {
 		e.canvasImages(canvasBg, int32(width), int32(max(l.Height, height)))
 	}
+	var again [][2]int32
+	if fixedShift == nil {
+		again = e.fixedMoves()
+	}
 	if f != nil {
 		// Kept filled again where boxes were moved after their tiles were
 		// filled, which ordering the boxes again then need not do.
@@ -584,7 +616,7 @@ func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		f.save(&e)
 	}
 	e.finish()
-	return l
+	return l, again
 }
 
 // scrollY is how far down the viewport is scrolled.

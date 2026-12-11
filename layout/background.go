@@ -91,6 +91,16 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 		var pix pagemem.Ref
 		var svg dom.Ref
 		var nw, nh float32
+		origin, dest := origin, dest
+		if x.Layer(e.mem, 3, i).Flags&style.BgFixed != 0 && !e.xformed {
+			// Chrome paints it only in the viewport, and fixes it there only
+			// outside transformed boxes.
+			origin = e.fixedArea()
+			dest = [4]int32{max(clip[0], origin[0]), max(clip[1], origin[1]), min(clip[2], origin[2]), min(clip[3], origin[3])}
+			if dest[2] <= dest[0] || dest[3] <= dest[1] {
+				continue
+			}
+		}
 		ow, oh := float32(origin[2]-origin[0]), float32(origin[3]-origin[1])
 		if img.Kind == style.ImageURL {
 			ref, im, root := e.bgLoaded(layers[i])
@@ -153,6 +163,60 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 			sh.Repeated = 1
 		}
 	}
+}
+
+// fixedArea is the positioning area of a background fixed in the
+// viewport: the viewport where it is scrolled to, without its scroll
+// bars, less how far its box is moved after it is painted (see Layout).
+// A scroll paints it again, which a layout with layers leaves to one
+// without, as Chrome paints it.
+func (e *engine) fixedArea() [4]int32 {
+	if e.layered {
+		e.list.Unlayered = true
+	}
+	e.list.FixedBg = true
+	k := e.fixedBgs.Len()
+	f := fixedBg{c: e.bgCmd - 1}
+	if f.c >= 0 {
+		c := e.list.Cmds.At(f.c)
+		f.x, f.y = c.X, c.Y
+	}
+	e.fixedBgs.Push(f)
+	y := snap(e.scrollY())
+	a := [4]int32{0, y, snap(e.vw), y + snap(e.vh)}
+	if k < len(e.fixedShift) {
+		d := e.fixedShift[k]
+		a = [4]int32{a[0] - d[0], a[1] - d[1], a[2] - d[0], a[3] - d[1]}
+	}
+	return a
+}
+
+// fixedBg is where the box of a background fixed in the viewport was
+// when it was painted: its background color's command c (-1 for the
+// canvas's) at x, y.
+type fixedBg struct {
+	c    int
+	x, y int32
+}
+
+// fixedMoves is how far each box painted with backgrounds fixed in the
+// viewport was moved after, in the order they were painted, or nil if
+// none was.
+func (e *engine) fixedMoves() [][2]int32 {
+	var d [][2]int32
+	for k := range e.fixedBgs.Len() {
+		f := e.fixedBgs.At(k)
+		if f.c < 0 || f.c >= e.list.Cmds.Len() {
+			continue
+		}
+		if c := e.list.Cmds.At(f.c); c.X != f.x || c.Y != f.y {
+			if d == nil {
+				d = make([][2]int32, e.fixedBgs.Len())
+			}
+			d[k] = [2]int32{c.X - f.x, c.Y - f.y}
+		}
+	}
+	return d
 }
 
 // imageLayer draws image pix of natural size nw×nh as a background layer

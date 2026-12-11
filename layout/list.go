@@ -683,6 +683,9 @@ type List struct {
 	// Pinned is set when the list holds boxes fixed or sticky in the
 	// viewport, which scrolling it moves.
 	Pinned bool
+	// FixedBg is set when the list paints backgrounds fixed in the
+	// viewport, where it is scrolled to, which scrolling paints again.
+	FixedBg bool
 	// Fixed, for a layout with Resources.Layers, are the commands of each
 	// box fixed in the viewport, [c0, c1), placed in it as if it were not
 	// scrolled, to be painted apart and drawn over what is under them

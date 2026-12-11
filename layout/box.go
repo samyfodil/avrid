@@ -249,9 +249,9 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 			}
 		}
 		if images {
-			e.bgBox = box + 1
+			e.bgBox, e.bgCmd = box+1, bg+1
 			e.bgImages(s, x0, y0, x1, y1, &r)
-			e.bgBox = 0
+			e.bgBox, e.bgCmd = 0, 0
 		}
 		e.shapeInset = [4]float32{}
 		if inset {

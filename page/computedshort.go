@@ -381,7 +381,7 @@ func (c *computed) textWrap() string {
 func (c *computed) background() string {
 	lists := map[string][]string{}
 	n := 0
-	for _, p := range [...]string{"background-image", "background-repeat", "background-position", "background-size", "background-origin", "background-clip"} {
+	for _, p := range [...]string{"background-image", "background-repeat", "background-attachment", "background-position", "background-size", "background-origin", "background-clip"} {
 		v := c.value(p)
 		if v == "" {
 			return ""
@@ -399,9 +399,7 @@ func (c *computed) background() string {
 		if i == n-1 {
 			v = c.value("background-color") + " "
 		}
-		// Backgrounds are attached as the page scrolls: fixed is not
-		// kept, as it is not drawn.
-		layers[i] = v + at("background-image", i) + " " + at("background-repeat", i) + " scroll " + at("background-position", i) +
+		layers[i] = v + at("background-image", i) + " " + at("background-repeat", i) + " " + at("background-attachment", i) + " " + at("background-position", i) +
 			" / " + at("background-size", i) + " " + at("background-origin", i) + " " + at("background-clip", i)
 	}
 	return strings.Join(layers, ", ")

@@ -118,7 +118,7 @@ func (p *Page) scrollTo(y float64) {
 // repin has the next render move the boxes fixed or sticky in the
 // viewport to where it is scrolled to now, if it has any.
 func (p *Page) repin() {
-	if p.list != nil && p.list.Pinned {
+	if p.list != nil && (p.list.Pinned || p.list.FixedBg) {
 		p.pinScroll = true
 	}
 }
@@ -126,9 +126,13 @@ func (p *Page) repin() {
 // rescroll moves the content of the boxes that scroll their overflow,
 // and the boxes fixed and sticky in the viewport, to where they are
 // scrolled to in the layout kept, with what moved in it since, or lays
-// the page out again if none is kept.
+// the page out again if none is kept or it paints backgrounds fixed in
+// the viewport.
 func (p *Page) rescroll() error {
 	p.pinScroll = false
+	if p.list != nil && p.list.FixedBg {
+		p.unlayout()
+	}
 	if !p.flow.Kept() || p.list == nil || !p.redrawKept(!p.redraw) {
 		p.changed()
 		p.dirty = false

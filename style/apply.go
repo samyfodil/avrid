@@ -1435,7 +1435,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			s.BgImage = ref
 		}
 		return ok
-	case pBackgroundPosition, pBackgroundSize, pBackgroundRepeat, pBackgroundOrigin, pBackgroundClip:
+	case pBackgroundPosition, pBackgroundSize, pBackgroundRepeat, pBackgroundAttachment, pBackgroundOrigin, pBackgroundClip:
 		var ls [8]bgLayer
 		n, ok := a.bgList(p, &r, &ls)
 		if !ok {
@@ -1453,6 +1453,9 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		case pBackgroundRepeat:
 			ex.BgFlags = ex.BgFlags&^bgRepeat | l.flags&bgRepeat
 			ex.BgLists[2] = a.bgItems(ls[:n])
+		case pBackgroundAttachment:
+			ex.BgFlags = ex.BgFlags&^bgAttach | l.flags&bgAttach
+			ex.BgLists[3] = a.bgItems(ls[:n])
 		case pBackgroundOrigin:
 			ex.BgFlags = ex.BgFlags&^bgOrigin | l.flags&bgOrigin
 		case pBackgroundClip:
@@ -1487,7 +1490,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			return false
 		}
 		return true
-	case pBackgroundAttachment, pFontVariant:
+	case pFontVariant:
 		return lenient(&r)
 	case pFontStretch:
 		v, ok := fontStretch(&l, &r)
@@ -4397,7 +4400,7 @@ func (a *applier) background(r *reader) bool {
 	ex.BgPos, ex.BgPosPct, ex.BgSize, ex.BgSizePct = top.pos, top.pct, top.size, top.sizePct
 	ex.BgFlags = top.flags
 	items := a.bgItems(ls[:min(n, len(ls))])
-	ex.BgLists = [3]pagemem.Ref{items, items, items}
+	ex.BgLists = [4]pagemem.Ref{items, items, items, items}
 	return true
 }
 
@@ -4438,8 +4441,7 @@ func (a *applier) bgLayer(r *reader, l *bgLayer) bool {
 			}
 			r.i, l.flags, l.repeatSet = save, flags, false
 		}
-		if !l.attachment && (r.keyword("scroll") || r.keyword("fixed") || r.keyword("local")) {
-			l.attachment = true
+		if !l.attachment && readAttachment(r, l) {
 			continue
 		}
 		if !l.clipSet {

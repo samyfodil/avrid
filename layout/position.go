@@ -45,6 +45,7 @@ type boxState struct {
 	fl, flOwner pagemem.Ref
 	flows       bool
 	xrec        int32 // the transformed box around it
+	xformed     bool
 	xs          *style.Style
 	xn          dom.Ref
 	xp          bool
@@ -153,7 +154,8 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 	}
 	e.list.setKey(e.group*nPhases + phaseInline)
 	bs.xrec, bs.xs, bs.brec, bs.bs = e.xformRec, e.xformS, e.backdropRec, e.backdropS
-	bs.xn, bs.xp = e.xformN, e.xformP
+	bs.xn, bs.xp, bs.xformed = e.xformN, e.xformP, e.xformed
+	e.xformed = e.xformed || transformed
 	bs.crec, bs.cs = e.clipRec, e.clipS
 	if clipped {
 		i := e.list.add(cmdMask, 0, 0, 0, 0, 0, e.frame.Alloc(uint32(unsafe.Sizeof(LayerMask{})), 4))
@@ -409,7 +411,7 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 		}
 	}
 	e.xformRec, e.xformS, e.backdropRec, e.backdropS = bs.xrec, bs.xs, bs.brec, bs.bs
-	e.xformN, e.xformP = bs.xn, bs.xp
+	e.xformN, e.xformP, e.xformed = bs.xn, bs.xp, bs.xformed
 	e.clipRec, e.clipS = bs.crec, bs.cs
 	e.backdropRoot(bs, s)
 	if bs.proj {

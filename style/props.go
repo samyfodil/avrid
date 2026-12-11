@@ -817,6 +817,9 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pBackgroundRepeat:
 		dst.BgFlags = dst.BgFlags&^bgRepeat | src.BgFlags&bgRepeat
 		dst.BgLists[2] = src.BgLists[2]
+	case pBackgroundAttachment:
+		dst.BgFlags = dst.BgFlags&^bgAttach | src.BgFlags&bgAttach
+		dst.BgLists[3] = src.BgLists[3]
 	case pBackgroundOrigin:
 		dst.BgFlags = dst.BgFlags&^bgOrigin | src.BgFlags&bgOrigin
 	case pBackgroundClip:
