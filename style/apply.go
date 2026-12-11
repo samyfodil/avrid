@@ -593,6 +593,17 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return a.boxSides(p, &r)
 	case pScrollMargin, pScrollMarginBlock, pScrollMarginInline, pScrollPadding, pScrollPaddingBlock, pScrollPaddingInline:
 		return a.boxSides(p, &r)
+	case pBackgroundPositionX, pBackgroundPositionY:
+		x := a.ext()
+		l := x.Bg(0)
+		if !a.positionAxis(&r, int(p-pBackgroundPositionX), &l) {
+			return false
+		}
+		x.BgPos, x.BgPosPct, x.BgLists[0] = l.Pos, l.PosPct, l.Lists[0]
+		x.BgFlags = x.BgFlags&^bgPos | l.Flags&bgPos
+		return true
+	case pMaskPositionX, pMaskPositionY:
+		return a.positionAxis(&r, int(p-pMaskPositionX), &a.ext().Mask)
 	case pOverscrollBehaviorX, pOverscrollBehaviorY, pOverscrollBehavior:
 		var v [2]uint8
 		n := 0

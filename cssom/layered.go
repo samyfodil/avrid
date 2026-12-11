@@ -522,6 +522,23 @@ func mask() *shorthand {
 	}
 }
 
+// axisPercents is a list of background-position-x or -y values with
+// their keywords as the percentages Chrome writes them as.
+func axisPercents(v string) string {
+	ps := split(v)
+	for i, p := range ps {
+		switch {
+		case is(p, "left", "top"):
+			ps[i] = "0%"
+		case is(p, "center"):
+			ps[i] = "50%"
+		case is(p, "right", "bottom"):
+			ps[i] = "100%"
+		}
+	}
+	return join(ps)
+}
+
 // positions is the shorthand name of a list of positions, made of
 // longhands x and y.
 func positions(name, x, y string) *shorthand {

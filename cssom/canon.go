@@ -11,10 +11,6 @@ import (
 // unit, colors in rgb(), color and font-variant keywords in lower case.
 func canon(name, v string, ok Valid) string {
 	ps := split(v)
-	valid := name
-	if is(name, "background-position-x", "background-position-y", "-webkit-mask-position-x", "-webkit-mask-position-y") {
-		valid = "background-position"
-	}
 	if has(variantLongs, name) {
 		variantKeywords(name, ps)
 	}
@@ -31,7 +27,7 @@ func canon(name, v string, ok Valid) string {
 		default:
 			if n, good := canonNumber(p); good {
 				ps[i] = n
-				if n == "0" && !ok(valid, "1") && ok(valid, "0px") {
+				if n == "0" && !ok(name, "1") && ok(name, "0px") {
 					ps[i] = "0px"
 				}
 			} else if color && ident(p) {

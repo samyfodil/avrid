@@ -254,6 +254,10 @@ const (
 	pScrollPaddingLeft
 	pOverscrollBehaviorX
 	pOverscrollBehaviorY
+	pBackgroundPositionX
+	pBackgroundPositionY
+	pMaskPositionX
+	pMaskPositionY
 
 	numLonghands
 )
@@ -340,6 +344,8 @@ var propNames = map[string]Prop{
 	"scroll-padding-block": pScrollPaddingBlock, "scroll-padding-inline": pScrollPaddingInline,
 	"overscroll-behavior": pOverscrollBehavior, "overscroll-behavior-x": pOverscrollBehaviorX, "overscroll-behavior-y": pOverscrollBehaviorY,
 	"overscroll-behavior-inline": pOverscrollBehaviorX | propLogical, "overscroll-behavior-block": pOverscrollBehaviorY | propLogical,
+	"background-position-x": pBackgroundPositionX, "background-position-y": pBackgroundPositionY,
+	"-webkit-mask-position-x": pMaskPositionX, "-webkit-mask-position-y": pMaskPositionY,
 	"display": pDisplay, "color": pColor, "color-scheme": pColorScheme, "background-color": pBackgroundColor,
 	"column-count": pColumnCount, "column-width": pColumnWidth, "column-rule-color": pColumnRuleColor,
 	"column-rule-style": pColumnRuleStyle, "column-rule-width": pColumnRuleWidth, "column-fill": pColumnFill,
@@ -751,6 +757,27 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		i := p - pScrollPaddingTop
 		dst.ScrollPad[i], dst.ScrollPadPct[i] = src.ScrollPad[i], src.ScrollPadPct[i]
 		dst.ScrollPadSet = dst.ScrollPadSet&^(1<<i) | src.ScrollPadSet&(1<<i)
+		return true
+	case p >= pBackgroundPositionX && p <= pMaskPositionY:
+		i := (p - pBackgroundPositionX) % 2
+		d, s := dst.Bg(0), src.Bg(0)
+		if p >= pMaskPositionX {
+			d, s = dst.Mask, src.Mask
+		}
+		if d.Lists[0] != 0 || s.Lists[0] != 0 {
+			// An axis of a list is copied with the other.
+			d.Pos, d.PosPct, d.Lists[0] = s.Pos, s.PosPct, s.Lists[0]
+			d.Flags = d.Flags&^bgPos | s.Flags&bgPos
+		} else {
+			d.Pos[i], d.PosPct[i] = s.Pos[i], s.PosPct[i]
+			d.Flags = d.Flags&^(BgPosLenX<<i) | s.Flags&(BgPosLenX<<i)
+		}
+		if p >= pMaskPositionX {
+			dst.Mask = d
+		} else {
+			dst.BgPos, dst.BgPosPct, dst.BgLists[0] = d.Pos, d.PosPct, d.Lists[0]
+			dst.BgFlags = dst.BgFlags&^bgPos | d.Flags&bgPos
+		}
 		return true
 	case p == pOverscrollBehaviorX || p == pOverscrollBehaviorY:
 		i := p - pOverscrollBehaviorX

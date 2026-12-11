@@ -84,6 +84,9 @@ func Expand(name, v string, important bool, valid Valid) ([]Decl, bool) {
 			v = strings.ToLower(v)
 		} else if !pending(v) {
 			v = canon(name, v, valid)
+			if is(name, "background-position-x", "background-position-y", "-webkit-mask-position-x", "-webkit-mask-position-y") {
+				v = axisPercents(v)
+			}
 		}
 		return []Decl{{Name: name, Value: join(split(v)), Important: important}}, true
 	}

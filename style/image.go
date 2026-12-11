@@ -823,6 +823,75 @@ done:
 	return true
 }
 
+// positionAxis reads a list of background-position-x values, or -y
+// ones for axis 1, into the positions of l, each list cycling over the
+// layers as it does alone.
+func (a *applier) positionAxis(r *reader, axis int, l *Layers) bool {
+	start, end := "left", "right"
+	if axis == 1 {
+		start, end = "top", "bottom"
+	}
+	var vs [8]posItem
+	n := 0
+	lens := a.lengths(a.emSize())
+	for {
+		var v posItem
+		switch {
+		case r.keyword(start):
+		case r.keyword("center"):
+			v.pct = 50
+		case r.keyword(end):
+			v.pct = 100
+		default:
+			lp, ok := lens.lengthPct(r, false)
+			if !ok {
+				return false
+			}
+			v.px, v.pct, v.length = lp.px, lp.pct, !lp.has
+		}
+		if n < len(vs) {
+			vs[n] = v
+			n++
+		}
+		if r.done() {
+			break
+		}
+		if !r.comma() {
+			return false
+		}
+	}
+	if a.arena == nil {
+		return true
+	}
+	m := a.arena.Memory()
+	n0 := 1
+	if l.Lists[0] != 0 {
+		n0 = int(m.U32(l.Lists[0]))
+	}
+	ls := make([]bgLayer, n0*n/gcd(n0, n))
+	bit := uint32(BgPosLenX) << axis
+	for i := range ls {
+		it, v := l.Layer(m, 0, i), vs[i%n]
+		it.Pos[axis], it.Pct[axis] = v.px, v.pct
+		it.Flags &^= bit
+		if v.length {
+			it.Flags |= bit
+		}
+		ls[i] = bgLayer{pos: it.Pos, pct: it.Pct, flags: it.Flags}
+	}
+	l.Pos, l.PosPct = ls[0].pos, ls[0].pct
+	l.Flags = l.Flags&^bgPos | ls[0].flags&bgPos
+	l.Lists[0] = a.bgItems(ls)
+	return true
+}
+
+func gcd(a, b int) int {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
+}
+
 // bgSize reads a background-size.
 func (a *applier) bgSize(r *reader, l *bgLayer) bool {
 	l.sizeSet = true

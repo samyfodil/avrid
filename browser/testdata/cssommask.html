@@ -3,9 +3,11 @@
 <style id=st>
 #a { mask: url(a.png) center / 10px no-repeat content-box; mask-mode: alpha }
 #b { background-position: 1px 2px; mask-position: right 3px bottom 4px }
+.k { background-position-x: 7px } #c { background-position: 1px 2px }
+#c2 { background-position-x: 7px } .k2 { background-position: 1px 2px }
 </style>
 </head><body>
-<div id=d1></div>
+<div id=d1></div><div id=c class=k></div><div id=c2 class=k2></div>
 <script>
 const lines = [];
 const d = document.getElementById('d1');
@@ -27,6 +29,9 @@ const inline = [
   'background: url(a.png) 1px 2px; background-position: 3px',
   'background-repeat: repeat no-repeat', 'background-repeat: space space, no-repeat repeat', 'mask-repeat: repeat no-repeat',
   'object-position: 10px', 'object-position: right 10px top',
+  'background-position-x: left', 'background-position-x: right, 10px', 'background-position-y: bottom', 'background-position-x: right 3px',
+  'background-position-x: top', '-webkit-mask-position-x: right', '-webkit-mask-position-y: 0', 'background-position-x: 0',
+  'background-position: 1px 2px; background-position-x: 5px', 'mask: url(a.png); -webkit-mask-position-x: 5px',
 ];
 for (const c of inline) {
   d.setAttribute('style', c);
@@ -44,11 +49,17 @@ for (const [c, f] of muts) {
   f(d.style);
   lines.push('MUT ' + c + ' ' + f + ' => ' + JSON.stringify(d.getAttribute('style')) + ' | ' + items(d.style));
 }
-for (const c of ['mask: linear-gradient(red, red) no-clip content-box', 'mask: linear-gradient(red, red) 1px 2px / 10px no-repeat content-box; mask-mode: luminance', 'mask: linear-gradient(red, red); mask-position: 3px 4px', 'mask-position: right 3px bottom 4px; mask-image: linear-gradient(red, red)', 'background: linear-gradient(red, red); background-position: 5px 6px']) {
+for (const c of ['mask: linear-gradient(red, red) no-clip content-box', 'mask: linear-gradient(red, red) 1px 2px / 10px no-repeat content-box; mask-mode: luminance', 'mask: linear-gradient(red, red); mask-position: 3px 4px', 'mask-position: right 3px bottom 4px; mask-image: linear-gradient(red, red)', 'background: linear-gradient(red, red); background-position: 5px 6px',
+  'background-image: linear-gradient(red, red), none, none; background-position-x: 1px, 2px; background-position-y: 3px',
+  'background-image: linear-gradient(red, red), none, none; background-position: 1px 2px, 3px 4px; background-position-x: 9px',
+  'mask-image: linear-gradient(red, red), none; mask-position: 1px 2px; -webkit-mask-position-x: right, 5%',
+  'background-position: 1px 2px; background-position-x: inherit', 'background-position: 1px 2px; background-position-y: initial',
+  'background-position-x: 0; background-position-y: bottom', 'mask: linear-gradient(red, red) right 3px bottom 4px; -webkit-mask-position-y: 1em']) {
   d.setAttribute('style', c);
   const cs = getComputedStyle(d);
-  lines.push('COMPUTED ' + c + ' => ' + ['mask-image', 'mask-position', 'mask-size', 'mask-repeat', 'mask-origin', 'mask-clip', 'mask-mode', 'background-position'].map(p => p + '=' + cs.getPropertyValue(p)).join(', '));
+  lines.push('COMPUTED ' + c + ' => ' + ['mask-image', 'mask-position', 'mask-size', 'mask-repeat', 'mask-origin', 'mask-clip', 'mask-mode', 'background-position', 'background-position-x', 'background-position-y'].map(p => p + '=' + cs.getPropertyValue(p)).join(', '));
 }
+for (const id of ['c', 'c2']) lines.push('CASCADE ' + id + ' => ' + getComputedStyle(document.getElementById(id)).backgroundPosition);
 for (const r of document.getElementById('st').sheet.cssRules) lines.push('RULE ' + r.cssText + ' | ' + items(r.style));
 fetch('/result', { method: 'POST', body: lines.join('\n') });
 </script>

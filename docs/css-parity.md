@@ -563,9 +563,12 @@ Each test:
   layers or with a position, size or repeat, where Chrome draws the mask
   element as that layer's image. A declaration block keeps the `mask`
   shorthand as its longhands, and `background-position` and `mask-position`
-  as their x and y, as Chrome does (`TestCSSOMMaskChrome`), but the styles
-  take no `background-position-x` or `-y` or `-webkit-mask-position-x` or
-  `-y` alone. Group opacity multiplies into
+  as their x and y, as Chrome does, and the styles take those x and y
+  (`background-position-x` and `-y`, `-webkit-mask-position-x` and `-y`)
+  alone, each list cycling over the layers on its own
+  (`TestCSSOMMaskChrome`). A block whose x and y lists differ in length is
+  written as those longhands, where Chrome writes a `background-position`
+  that would read back differently. Group opacity multiplies into
   each shape's colors. A shape other than an axis-aligned rectangle or
   ellipse is rasterized into a mask of its bounding box at layout time,
   and one whose box clipped to the viewport is over 4M pixels
