@@ -2172,7 +2172,8 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		}
 	}
 	if m := &e.marker; m.active && !m.inside && len(frags) > 0 {
-		e.outsideMarker(baseline)
+		above, _ := e.markerMetrics()
+		e.outsideMarker(baseline, e.floatIn(baseline-above))
 	}
 	var rel relStack
 	var carried [len(rel.s)]span

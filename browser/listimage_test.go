@@ -25,10 +25,12 @@ import (
 // item's lines takes on the first baseline of its table, flex or grid
 // content, a table's being its first row's, as it is for a flex item or
 // cell holding one, or else at the top of its content, which grows to
-// hold it; and floated items' markers, the items numbered with the
-// others. It checks each page pixel for pixel, the boxes of the items and
-// their text, the computed list-style-image and list-style, and
-// list-style as the CSSOM sets and serializes it against Chrome's.
+// hold it; an outside marker moved in by a float before the item beside
+// its line, but not by the item's own floats; and floated items' markers,
+// the items numbered with the others. It checks each page pixel for
+// pixel, the boxes of the items and their text, the computed
+// list-style-image and list-style, and list-style as the CSSOM sets and
+// serializes it against Chrome's.
 func TestListImageChrome(t *testing.T) {
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,16 +65,18 @@ func TestListImageChrome(t *testing.T) {
 	defer srv.Close()
 	defer close(done)
 	ctx := context.Background()
+	// The load event does not wait for CSS images, as Chrome's does.
 	for _, c := range []struct {
 		name, path string
 		h          int
 		wait       WaitUntil
 	}{
-		{"listimage", "/", 520, WaitLoad},
-		{"more", "/more", 360, WaitLoad},
+		{"listimage", "/", 520, WaitNetworkIdle},
+		{"more", "/more", 360, WaitNetworkIdle},
 		{"pending", "/pending", 160, WaitDOMContentLoaded},
-		{"empty", "/empty", 540, WaitLoad},
-		{"blocks", "/blocks", 440, WaitLoad},
+		{"empty", "/empty", 540, WaitNetworkIdle},
+		{"blocks", "/blocks", 440, WaitNetworkIdle},
+		{"floats", "/floats", 400, WaitNetworkIdle},
 	} {
 		p, _ := newAutomated(t, ContextOptions{Width: 300, Height: c.h}, nil)
 		if _, err := p.Goto(ctx, srv.URL+c.path, GotoOptions{WaitUntil: c.wait}); err != nil {

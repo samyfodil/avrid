@@ -251,7 +251,9 @@ Each test:
   item's lines takes stands on the first baseline of a table, flex or
   grid container in it (without moving it down when taller), or else, as
   an empty item's, at the top of its content, which grows to hold it.
-  Floated list items have markers too.
+  Floated list items have markers too, and an outside marker moves in
+  beside a float that comes before its item, though not for the item's
+  own floats.
 - `@counter-style` rules (top level, in `@media` and `@supports`) with the
   cyclic, numeric, alphabetic, symbolic, additive, fixed and extends systems
   and the symbols, additive-symbols, negative, prefix, suffix, range, pad and

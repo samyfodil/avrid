@@ -1,0 +1,27 @@
+<!doctype html><html><head><style>
+body{margin:8px;font:16px sans-serif}
+ul{margin:0 0 4px;padding:0 0 0 40px}
+.f{float:left;width:60px;height:50px;background:#9cf}
+</style>
+<script>
+function probe() {
+  return [...document.querySelectorAll('li')].map(l => { const r = document.createRange(); r.selectNodeContents(document.createTreeWalker(l, NodeFilter.SHOW_TEXT).nextNode()); const b = r.getClientRects()[0]; return b.left + ',' + b.top; });
+}
+</script></head><body>
+<div class=f></div>
+<ul><li>one<li>two</ul>
+<ul style="list-style-image:url(i/sq.png)"><li>three<li>four</ul>
+<div style="clear:both"></div>
+<div class=f style="width:20px"></div>
+<ul><li>narrow</ul>
+<div style="clear:both"></div>
+<div class=f style="float:right"></div>
+<ul dir=rtl style="padding:0 40px 0 0"><li>rtl</ul>
+<div style="clear:both"></div>
+<ul><li><div class=f style="width:30px;height:20px"></div>inner float<li>next</ul>
+<ul style="list-style-image:url(i/sq.png)"><li><div class=f style="float:right;width:30px;height:20px"></div>right float<li><div class=f style="width:30px;height:20px;margin-left:-20px"></div>neg</ul>
+<ul dir=rtl style="padding:0 40px 0 0"><li><div class=f style="float:right;width:30px;height:20px"></div>rtl</ul>
+<div style="clear:both"></div>
+<div class=f style="height:80px"></div>
+<ul><li><div style="display:flex">flex</div><li><table style="border-spacing:0"><tr><td>table</table><li style="list-style-image:url(i/sq.png)"><div style="display:grid">grid</div></ul>
+</body></html>

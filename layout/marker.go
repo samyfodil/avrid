@@ -20,7 +20,8 @@ import (
 func (e *engine) setMarker(l style.ListStyle, ordinal int, s pagemem.Ref, x float32) {
 	m := &e.marker
 	ls := e.style(s)
-	*m = marker{active: true, s: s, x: x, list: l, inside: ls.Flags&style.ListInside != 0}
+	*m = marker{active: true, s: s, x: x, list: l, inside: ls.Flags&style.ListInside != 0,
+		fl0: e.bfc.base, fl1: int32(e.floats.Len()+e.waiting.Len()) - e.bfc.wait}
 	m.rtl = ls.RTL() && !m.inside
 	lx := ls.X(e.mem)
 	if lx.Marker != 0 {
@@ -151,10 +152,49 @@ func (e *engine) markerMetrics() (above, below float32) {
 	return above, below
 }
 
-// outsideMarker draws the outside marker on the line with baseline, and
-// is done with it.
-func (e *engine) outsideMarker(baseline float32) {
+// floatIn is how far the floats placed before the marker's item move its
+// outside marker in from the item's content edge, its box starting at y.
+func (e *engine) floatIn(y float32) float32 {
 	m := &e.marker
+	fs := e.floats.Slice()[m.fl0:min(int(m.fl1), e.floats.Len())]
+	lo, hi := 0, len(fs)
+	for lo < hi {
+		h := int(uint(lo+hi) >> 1)
+		if fs[h].bot <= y {
+			lo = h + 1
+		} else {
+			hi = h
+		}
+	}
+	l, r := m.x, m.x
+	for _, f := range fs[lo:] {
+		if f.y0 >= y+0.01 {
+			break
+		}
+		if f.y1 <= y || f.x1 <= f.x0 {
+			continue
+		}
+		if f.right {
+			r = min(r, f.x0)
+		} else {
+			l = max(l, f.x1)
+		}
+	}
+	if m.rtl {
+		return m.x - r
+	}
+	return l - m.x
+}
+
+// outsideMarker draws the outside marker on the line with baseline, moved
+// in by in, and is done with it.
+func (e *engine) outsideMarker(baseline, in float32) {
+	m := &e.marker
+	if m.rtl {
+		m.x -= in
+	} else {
+		m.x += in
+	}
 	ms := e.style(m.s)
 	text := m.text[:m.n]
 	mx := m.x - e.measure(text, ms)
@@ -210,7 +250,7 @@ func (e *engine) loneMarker(n dom.Ref, x, w, top, end float32) float32 {
 		return end
 	}
 	above, below := e.markerMetrics()
-	e.outsideMarker(float32(math.Round(float64(top + above))))
+	e.outsideMarker(float32(math.Round(float64(top+above))), 0)
 	return max(end, top+above+below)
 }
 

@@ -421,6 +421,9 @@ type marker struct {
 	// text or symbol when it is not 0.
 	image  pagemem.Ref
 	iw, ih float32
+	// The floats before the item, floats[fl0:fl1] once those waiting for
+	// margins are placed, move its outside marker in; its own do not.
+	fl0, fl1 int32
 }
 
 // strut is a pending collapsed vertical margin: the largest positive and the
@@ -1038,7 +1041,9 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 			// A marker no line of the block took stands on its first
 			// baseline, as a flex container's, or goes to the next block.
 			if e.marker.active && e.hasFirst {
-				e.outsideMarker(float32(math.Round(float64(e.firstBase))))
+				base := float32(math.Round(float64(e.firstBase)))
+				above, _ := e.markerMetrics()
+				e.outsideMarker(base, e.floatIn(base-above))
 			}
 			if hf {
 				e.firstBase, e.hasFirst = fb, hf
