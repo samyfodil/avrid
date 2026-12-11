@@ -105,6 +105,13 @@ func TestDashedXformChrome(t *testing.T) {
 	}}})
 }
 
+// TestXformTextChrome draws text rotated, skewed and scaled: Skia rounds
+// the device matrix to 1/1024 for the glyphs, and Skrifa scales the
+// outlines it does not hint to 26.6 pixels.
+func TestXformTextChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"xformtext", nil}})
+}
+
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
 // and where it may be off.
 type ximgCase struct {

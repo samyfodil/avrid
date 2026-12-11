@@ -52,9 +52,10 @@ func (c *Cache) renderLCD(f *Font, g uint16, size, dx float32, syn int) Glyph {
 }
 
 // outline puts glyph g's outline at size under the synthetic styles syn
-// in p: hinted if hint and no synthetic style forbids it; for a web font
-// (SynthWeb) otherwise Skrifa's unhinted outline, slanted for an italic as
-// Skia slants it; else the plain outline. It reports whether the outline
+// in p: hinted if hint and no synthetic style forbids it; else Skrifa's
+// unhinted outline, without a synthetic style or, for a web font
+// (SynthWeb), slanted for an italic as Skia slants it; else the plain
+// outline. It reports whether the outline
 // is still to be emboldened by fakeBold, as Skia emboldens a web font.
 func (c *Cache) outline(f *Font, g uint16, size float32, syn int, hint bool, p *scan.Path) (bold bool) {
 	web := syn&SynthWeb != 0
@@ -65,6 +66,7 @@ func (c *Cache) outline(f *Font, g uint16, size float32, syn int, hint bool, p *
 	}
 	switch {
 	case syn == 0 && hint && c.hinter.Outline(f, g, size, p):
+	case syn == 0 && !hint && c.hinter.Plain(f, g, size, p):
 	case web && syn&^SynthItalic == 0 && c.hinter.Plain(f, g, size, p):
 		if syn != 0 {
 			for i, q := range p.Points {
@@ -215,8 +217,11 @@ type xformKey struct {
 // quarters of a pixel right of and below a whole pixel, as Chrome's
 // Fontations scaler draws text under a transform: the outline taken at the
 // map's vertical scale, hinted only if the map keeps the axes, then
-// mapped by the rest of it.
+// mapped by the rest of it. Skia rounds the map to 1/1024 first.
 func (c *Cache) Transformed(face int, g uint16, size float32, t [4]float32, fx, fy, syn int) Glyph {
+	for i, v := range t {
+		t[i] = float32(math.Floor(float64(v*1024+0.5))) / 1024
+	}
 	k := xformKey{Synthetic(Key(face, g, size, 0), syn), t, uint8(fx), uint8(fy)}
 	c.mu.Lock()
 	defer c.mu.Unlock()
