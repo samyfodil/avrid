@@ -116,10 +116,17 @@ func (e *engine) mitered(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 	mark := e.scratch.Mark()
 	defer e.scratch.Release(mark)
 	if round {
-		g.base = e.rrectCov(&g, g.out, r)
 		inner := e.rrectCov(&g, g.in, &g.ir)
-		for k, v := range inner {
-			g.base[k] = byte(mulDiv255(uint32(g.base[k]), 255-uint32(v)))
+		if e.bleeding {
+			g.base = inner
+			for k, v := range inner {
+				g.base[k] = 255 - v
+			}
+		} else {
+			g.base = e.rrectCov(&g, g.out, r)
+			for k, v := range inner {
+				g.base[k] = byte(mulDiv255(uint32(g.base[k]), 255-uint32(v)))
+			}
 		}
 	}
 	var order [4]int
@@ -404,7 +411,9 @@ func (e *engine) rrectCov(g *borderGeom, b [4]float32, r *[4][2]float32) []byte 
 	p := &e.rast().path
 	p.Reset()
 	rrectPath(p, b[0]-ox, b[1]-oy, b[2]-ox, b[3]-oy, r)
+	e.rast().fill.RLE = true
 	e.fillMask(p, scan.NonZero, m, w, h, g.box[0], g.box[1])
+	e.rast().fill.RLE = false
 	return m
 }
 
@@ -551,7 +560,9 @@ func (e *engine) sideMask(dst []byte, i int, m1, m2 miter, r [4]int32, g *border
 			}
 			path.Close()
 			if aa {
+				rs.fill.RLE = true
 				e.fillMask(path, scan.NonZero, buf, w, h, r[0], r[1])
+				rs.fill.RLE = false
 			} else {
 				rs.fill.FillAliased(path, scan.NonZero, buf, int(w), int(h), int(w))
 			}
@@ -622,8 +633,8 @@ func (e *engine) patternSide(i int, m1, m2 miter, bs style.BorderStyle, c uint32
 	}
 	src := center
 	fill := false
+	cull := scan.Rect{Left: float32(ox) - 1, Top: float32(oy) - 1, Right: float32(ox+tw) + 1, Bottom: float32(oy+th) + 1}
 	if ok {
-		cull := scan.Rect{Left: float32(ox) - 1, Top: float32(oy) - 1, Right: float32(ox+tw) + 1, Bottom: float32(oy+th) + 1}
 		var did bool
 		if did, fill = rs.dasher.Dash(&rs.dashed, center, intervals[:], 0, width, 4, lc, scan.MiterJoin, &cull, 1); did {
 			src = &rs.dashed
@@ -643,7 +654,9 @@ func (e *engine) patternSide(i int, m1, m2 miter, bs style.BorderStyle, c uint32
 	size := uint32(tw * th)
 	sref := e.frame.Alloc(size, 16)
 	sm := e.mem.Slice(sref, size)
+	rs.fill.RLE = true
 	e.fillDevice(out, scan.NonZero, sm, tw, th, ox, oy)
+	rs.fill.RLE = false
 	any := false
 	for y := range th {
 		row := m[(ty0+y)*w+tx0:]
@@ -655,6 +668,15 @@ func (e *engine) patternSide(i int, m1, m2 miter, bs style.BorderStyle, c uint32
 	}
 	if any {
 		e.list.add(CmdMask, ox, oy, tw, th, c, sref)
+		e.keepPattern(patternRec{
+			i: int32(i), m1: m1, m2: m2, lc: lc, dashed: ok, bare: e.bleeding,
+			out: g.out, in: g.in, r: g.r, ir: g.ir,
+			center:    [4]float32{g.out[0] + float32(half[3]), g.out[1] + float32(half[0]), g.out[2] - float32(half[1]), g.out[3] - float32(half[2])},
+			cr:        cr,
+			intervals: intervals,
+			width:     width,
+			cull:      cull,
+		}, sref, tw, th)
 	}
 }
 
@@ -929,7 +951,25 @@ func (e *engine) solidSide(i int, x1, y1, x2, y2 int32, c uint32, a1, a2 int32) 
 		return
 	}
 	if a1 == 0 && a2 == 0 {
+		// Under a transform a side cut at its corners Blink fills whole,
+		// through the polygons that cut it.
+		var rec dashSide
+		var ds *dashSide
+		horiz := i == style.Top || i == style.Bottom
+		if e.bclip.n > 0 {
+			ds = e.dashSide(&rec, horiz, x1, y1, x2-x1, y2-y1)
+		}
+		if ds != nil {
+			a, b := x1, x2
+			if !horiz {
+				a, b = y1, y2
+			}
+			e.dashPts.Push(float32(a))
+			e.dashPts.Push(float32(b))
+			e.dashPts.Push(0)
+		}
 		e.brect(x1, y1, x2-x1, y2-y1, c)
+		e.endDashSide(ds)
 		return
 	}
 	var q [4][2]int32

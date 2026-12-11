@@ -105,6 +105,28 @@ func TestDashedXformChrome(t *testing.T) {
 	}}})
 }
 
+// TestRoundedDotsChrome draws rounded dotted borders: Blink strokes the
+// path down the border's middle with dashes of no length and round caps,
+// through each side's polygon and out of the inner rounded rectangle,
+// and Skia cuts the stroke's edges at that clip's bounds. As the dots do
+// not hide the background's edge, Blink paints the box in a layer the
+// rounded border box clips once, unclipped inside. The turned box's
+// outer edge, filled twice antialiased, is a few levels off.
+func TestRoundedDotsChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"dottedround", []nearBox{{[4]int{19, 107, 112, 155}, 4}}}})
+}
+
+// TestBleedLayerChrome draws rounded borders that do not hide the
+// background's edge, translucent, dotted, dashed or not all round, which
+// Blink paints with the background in a layer it clips to the rounded
+// border box: the background a rectangle, a ring of one width the border
+// box less the inner rounded rectangle, Skia blending the layer back
+// through the clip as SkBlendARGB32 does. The turned box's outer edge is
+// a few levels off.
+func TestBleedLayerChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"bleedlayer", []nearBox{{[4]int{159, 108, 246, 148}, 3}}}})
+}
+
 // TestTranslucentSidesChrome draws borders of fewer than four sides,
 // solid and of one translucent color, which Blink fills as one path, the
 // sides' rectangles whole, nonzero: under transforms, where Skia fills

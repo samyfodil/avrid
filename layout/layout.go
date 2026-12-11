@@ -46,22 +46,25 @@ type engine struct {
 	// borderDepth is the deepest the layers of a border's opacity groups
 	// nest.
 	borderDepth int
-	itemLast    float32 // see layoutItem
-	rclips      pagemem.Vec[roundClip]
-	rwraps      pagemem.Vec[int32] // the cmdMasks of groups a rounded clip clips outside its own
-	ports       pagemem.Vec[scrollPort]
-	port        int32              // the scroll container being laid out in, or -1
-	unplaced    pagemem.Vec[int32] // the stickies without their containing block's room yet
-	doc         *dom.Document
-	mem         *pagemem.Memory
-	fc          *font.Cache
-	list        *List
-	frame       *pagemem.Arena
-	scratch     *pagemem.Arena
-	res         *Resources
-	items       pagemem.Vec[item]
-	line        pagemem.Vec[frag]
-	flMap       pagemem.Vec[[2]pagemem.Ref] // styles and their first-line variants
+	// bleeding is set while borders are drawn in a box's bleed layer (see
+	// bleedLayer), which alone clips them to the border box's edge.
+	bleeding bool
+	itemLast float32 // see layoutItem
+	rclips   pagemem.Vec[roundClip]
+	rwraps   pagemem.Vec[int32] // the cmdMasks of groups a rounded clip clips outside its own
+	ports    pagemem.Vec[scrollPort]
+	port     int32              // the scroll container being laid out in, or -1
+	unplaced pagemem.Vec[int32] // the stickies without their containing block's room yet
+	doc      *dom.Document
+	mem      *pagemem.Memory
+	fc       *font.Cache
+	list     *List
+	frame    *pagemem.Arena
+	scratch  *pagemem.Arena
+	res      *Resources
+	items    pagemem.Vec[item]
+	line     pagemem.Vec[frag]
+	flMap    pagemem.Vec[[2]pagemem.Ref] // styles and their first-line variants
 	// fl is the ::first-line style the next line placed takes, if not 0,
 	// and flOwner the style of the element it is of.
 	fl, flOwner pagemem.Ref
@@ -240,6 +243,9 @@ type engine struct {
 	// sideQuads are the quadrilaterals of the mitered border sides filled
 	// in masks, by mask, for a transform to fill them again.
 	sideQuads pagemem.Vec[sidePoly]
+	// patterns are the dotted and dashed sides of rounded borders drawn
+	// in transformed boxes, for lowering to stroke again.
+	patterns pagemem.Vec[patternRec]
 	// dashSides are the dashed and dotted sides drawn in transformed
 	// boxes, for a transform to stroke them again.
 	dashSides pagemem.Vec[dashSide]

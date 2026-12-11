@@ -174,6 +174,14 @@ const LayerSurface = 32
 // a copy of what is under it there, keeping text in it LCD antialiased.
 const LayerInit = 16
 
+// LayerBleed, in a CmdLayer's and its CmdLayerEnd's Color, with the
+// LayerMask in both Masks, says the layer is the one Blink paints a
+// rounded box's background and borders in when its borders do not hide
+// the background's edge: it starts empty, what is drawn in it is not
+// clipped, and at its end it is blended through the mask as Skia
+// restores a layer through an antialiased clip.
+const LayerBleed = 64
+
 // LayerFold, in a CmdLayer's and its CmdLayerEnd's Color, says the layer
 // draws only a gradient, a color through a mask or an image through a
 // matrix, which Chrome draws with the layer's opacity rather than in a
@@ -282,6 +290,10 @@ type Shape struct {
 	// box's origin (x0, y0, x1, y1) the shape is drawn in, its pixels
 	// covered as Skia fills a rectangle antialiased.
 	AARect [4]float32
+	// Square says the ring's outer edge is its box's, its corners filled
+	// outside the hole alone: Blink fills outside the inner rounded
+	// rectangle in a layer its clip cuts to the outer one.
+	Square bool
 	tiled  tileOrigin
 	stroke int32 // the engine's shapeStroke when Tiles were filled
 	// layer, if not empty, is the layer Skia saves that the shape is

@@ -151,7 +151,9 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 					c.Kind = CmdMask
 				}
 				group = e.lowerRects(group, &sides, frame)
-				if quarterTurn(&mm) {
+				if pr := e.patternOf(c); pr != nil && !pixelMove(&mm) {
+					e.lowerPattern(c, pr, &mm, frame)
+				} else if quarterTurn(&mm) {
 					e.turnMask(c, &mm, frame)
 				} else if moveOnly(&mm) {
 					e.moveMask(c, &mm, frame)
@@ -311,7 +313,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 				}
 			case c.Kind == CmdMask || c.Kind == CmdMaskTwo || c.Kind == CmdMaskPipe:
 				refill := c.Kind != CmdMaskPipe && e.liftedRefill(src, i) != nil
-				if !quarterTurn(&mm) && !((moveOnly(&mm) || (c.Kind == CmdMask && e.sideQuadOf(c) != nil || refill) && invertible(mm)) && fits(&mm, c, 1<<14, maxLowered/4)) {
+				if !quarterTurn(&mm) && !((moveOnly(&mm) || (c.Kind == CmdMask && (e.sideQuadOf(c) != nil || e.patternOf(c) != nil) || refill) && invertible(mm)) && fits(&mm, c, 1<<14, maxLowered/4)) {
 					return false
 				}
 			case c.Kind == CmdImage:
@@ -398,7 +400,11 @@ func (e *engine) lowerLayer(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 		return
 	}
 	lm.Cov = frame.Alloc(uint32(w*h), 16)
+	// Skia fills a clip's path in runs, as it keeps the clip.
+	rs := e.rast()
+	rs.fill.RLE = true
 	e.fillDevice(p, scan.NonZero, e.mem.Slice(lm.Cov, uint32(w*h)), w, h, mx0, my0)
+	rs.fill.RLE = false
 	lm.CovRect = [4]int32{mx0, my0, mx0 + w, my0 + h}
 }
 
@@ -430,7 +436,13 @@ func (e *engine) lowerShape(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 		ir := insetRadiiF(&sh.R, in)
 		rrectPath(p, x0+in[3], y0+in[0], x1-in[1], y1-in[2], &ir)
 	} else {
-		rrectPath(p, x0, y0, x1, y1, &sh.R)
+		if sh.Square {
+			// Blink fills to the layer's bounds, past the clip that cuts it.
+			const out = 4
+			rectPath(p, x0-out, y0-out, x1+out, y1+out)
+		} else {
+			rrectPath(p, x0, y0, x1, y1, &sh.R)
+		}
 		if sh.Hole != 0 {
 			rrectPath(p, x0+float32(sh.In[3]), y0+float32(sh.In[0]), x1-float32(sh.In[1]), y1-float32(sh.In[2]), &sh.HR)
 			rule = scan.EvenOdd

@@ -680,7 +680,7 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 					draws[depth] = (*layout.LayerMask)(mem.Ptr(c.Mask))
 				}
 			}
-			if c.Mask != 0 && c.Color>>24 == 255 {
+			if c.Mask != 0 && c.Color>>24 == 255 && c.Color&layout.LayerBleed == 0 {
 				// Chrome draws what a rounded rectangle clips straight onto
 				// what is under it, through an antialiased clip: a layer
 				// that starts as a copy of that keeps text LCD antialiased.
@@ -732,6 +732,10 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			}
 			if c.Mask != 0 {
 				lm := (*layout.LayerMask)(mem.Ptr(c.Mask))
+				if c.Color&layout.LayerBleed != 0 {
+					bled(lm, mem, dst, src, stride, y0, x0, x1, r0, r1, acc)
+					continue
+				}
 				if c.Color>>24 == 255 {
 					clipped(lm, mem, dst, src, stride, y0, x0, x1, r0, r1, acc)
 					continue

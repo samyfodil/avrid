@@ -9,12 +9,14 @@ import (
 // commands [lo, hi), the first like first: Blink strokes its dashes along
 // its middle, each [a, b) along it from dashPts[d0:d1] in threes, the
 // third 1 for a rectangle Blink fills without antialiasing, across the
-// rectangle (x, y) w×h, through clip's polygons.
+// rectangle (x, y) w×h, through clip's polygons. If dots, the dashes are
+// of no length, with round caps, a dot across the side at each.
 type dashSide struct {
 	lo, hi     uint32
 	first      Cmd
 	d0, d1     uint32
 	horizontal bool
+	dots       bool
 	x, y, w, h int32
 	clip       borderClip
 }
@@ -89,6 +91,12 @@ func (e *engine) lowerDashes(src []Cmd, ds *dashSide, m *[6]float32, frame *page
 	pts := e.dashPts.Slice()[ds.d0:ds.d1]
 	dashes := func(rects float32) {
 		p.Reset()
+		if ds.dots {
+			if rects == 0 {
+				e.dotsUnder(p, ds, pts, m)
+			}
+			return
+		}
 		for k := 0; k+2 < len(pts); k += 3 {
 			if pts[k+2] != rects {
 				continue
@@ -127,7 +135,7 @@ func (e *engine) lowerDashes(src []Cmd, ds *dashSide, m *[6]float32, frame *page
 		c.W, c.H = 0, 0
 		return
 	}
-	points := m[1] == 0 && m[2] == 0 && dashPoints(pts)
+	points := !ds.dots && m[1] == 0 && m[2] == 0 && dashPoints(pts)
 	two := ds.clip.n == 0 && !rects && !points
 	ref := e.lowerMask(w, h, two, frame)
 	switch {
@@ -186,6 +194,28 @@ func (e *engine) lowerDashes(src []Cmd, ds *dashSide, m *[6]float32, frame *page
 			cov[j] = byte(mulDiv255(uint32(cov[j]), uint32(buf[j])))
 		}
 	}
+}
+
+// dotsUnder adds to p the dots of side ds at pts under m, as Skia strokes
+// a dash of no length with round caps: from the right of its center, two
+// conics round each cap, mapped by the matrix as a path is.
+func (e *engine) dotsUnder(p *scan.Path, ds *dashSide, pts []float32, m *[6]float32) {
+	r := float32(ds.h) / 2
+	if !ds.horizontal {
+		r = float32(ds.w) / 2
+	}
+	for k := 0; k+2 < len(pts); k += 3 {
+		cx, cy := pts[k], float32(ds.y)+r
+		if !ds.horizontal {
+			cx, cy = float32(ds.x)+r, pts[k]
+		}
+		p.MoveTo(cx+r, cy)
+		for _, q := range [4][4]float32{{r, r, 0, r}, {-r, r, -r, 0}, {-r, -r, 0, -r}, {r, -r, r, 0}} {
+			p.ConicTo(cx+q[0], cy+q[1], cx+q[2], cy+q[3], conicWeight)
+		}
+		p.Close()
+	}
+	p.Transform(*m)
 }
 
 // dashPoints reports whether the antialiased dashes of pts, in threes,

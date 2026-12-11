@@ -274,14 +274,24 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	images := bg >= 0 && s.BgImage != 0 && !textClip && !themed
 	borders := s.BorderStyle != style.BorderNone && !themed
 	bimg := ex.BorderImage.Source != 0 && !themed
-	shapeAt := -1
+	shapeAt, bleeds := -1, false
 	if ex.Native&style.NativeLook != 0 {
 		e.native(ex.Native, s.Scheme == style.SchemeDark, s.BorderRGBA()[style.Top], bg, x0, y0, x1, y1)
 	} else if borders || bimg || round && bg >= 0 && !textClip && !themed && !clipRound || images || inset {
 		key := e.list.key
 		e.list.setKey(e.own)
 		lo := e.list.borders()
-		if round && bg >= 0 && !textClip && !themed && !clipRound {
+		var bleed pagemem.Ref
+		depth := e.borderDepth
+		if round && bg >= 0 && borders && !bimg && !textClip && !themed && !clipRound && !e.dry && !images && !inset &&
+			s.Background>>24 != 0 && s.Flags&style.Collapse == 0 && bw != [4]int32{} && !hidesBgEdge(s) {
+			bleed = e.bleedLayer(x0, y0, x1, y1, &r)
+			e.borderDepth = 0
+		}
+		if bleed != 0 && clip == [4]int32{x0, y0, x1, y1} {
+			// Blink fills the border box, which the layer's clip rounds.
+			e.list.add(CmdRect, x0, y0, x1-x0, y1-y0, s.Background, 0)
+		} else if round && bg >= 0 && !textClip && !themed && !clipRound {
 			e.shapeInset = e.bleedInset(s)
 			if e.shape(clip[0], clip[1], clip[2], clip[3], &cr, s.Background, nil, 0) != nil {
 				shapeAt = e.list.Cmds.Len() - 1
@@ -307,11 +317,18 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 		drawn := bimg && e.borderImage(ex, x, y, x+w, y+h, bw)
 		if borders && !drawn {
 			edges[0] = e.list.Cmds.Len()
+			e.bleeding = bleed != 0
 			e.placedBorders(&s.SideStyle, s.BorderRGBA(), x0, y0, x1, y1, bw, &r)
+			e.bleeding = false
 			edges[1] = e.list.Cmds.Len()
 		}
 		if e.clipDeco && !round && (s.Background>>24 != 0 || s.BgImage != 0) {
 			e.addClipRun(lo, e.list.Cmds.Len(), clipRun{aa: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, hasAA: true})
+		}
+		if bleed != 0 {
+			e.list.add(CmdLayerEnd, x0, y0, x1-x0, y1-y0, 255<<24|LayerBleed, bleed)
+			bleeds = true
+			e.borderDepth = max(depth, e.borderDepth+1)
 		}
 		e.list.after(bg, lo)
 		e.list.setKey(key)
@@ -321,7 +338,7 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 		e.outline(s, ex, e.own/nPhases, x0, y0, x1, y1, &r)
 	}
 	if e.decoN != 0 {
-		plain := ex.Native&style.NativeLook == 0 && !images && !bimg && !themed &&
+		plain := ex.Native&style.NativeLook == 0 && !images && !bimg && !themed && !bleeds &&
 			!textClip && !outlined && ex.Backdrop == 0 && !(e.clipRec != 0 && e.clipS == s) && !(e.xformRec != 0 && e.xformS == s && e.masked(s)) &&
 			clip == [4]int32{x0, y0, x1, y1} && cr == r
 		e.decorated(e.decoN, bg, shapeAt, plain, round)
@@ -804,7 +821,7 @@ func (e *engine) shape(x0, y0, x1, y1 int32, r *[4][2]float32, color uint32, hol
 	sh := (*Shape)(e.mem.Ptr(ref))
 	sh.R, sh.Sides = *r, sides
 	if hole != nil {
-		sh.In, sh.HR, sh.Hole = *hole, insetRadii(r, *hole), 1
+		sh.In, sh.HR, sh.Hole, sh.Square = *hole, insetRadii(r, *hole), 1, e.bleeding
 	}
 	e.shapeTiles(sh, x0, y0, x1, y1)
 	e.list.add(CmdShape, x0, y0, x1-x0, y1-y0, color, ref)
@@ -877,6 +894,8 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 		if in := e.shapeInset; in != ([4]float32{}) {
 			ir := insetRadiiF(&sh.R, in)
 			rrectPath(p, float32(x0)+in[3], float32(y0)+in[0], float32(x1)-in[1], float32(y1)-in[2], &ir)
+		} else if sh.Square {
+			rectPath(p, float32(x0), float32(y0), float32(x1), float32(y1))
 		} else {
 			rrectPath(p, float32(x0), float32(y0), float32(x1), float32(y1), &sh.R)
 		}
@@ -965,6 +984,7 @@ type borderRec struct {
 	c0, c1 uint32
 	x, y   int32
 	plain  bool
+	bleed  bool
 	bs     [4]style.BorderStyle
 	color  [4]uint32
 	box    [4]int32
@@ -983,12 +1003,12 @@ func (e *engine) placedBorders(bs *[4]style.BorderStyle, color [4]uint32, x0, y0
 		return
 	}
 	for i := c0; i < c1; i++ {
-		if e.list.Cmds.At(i).Kind == CmdMask {
+		if k := e.list.Cmds.At(i).Kind; k == CmdMask || k == CmdMaskTwo {
 			if e.borderRecs.Cap() == 0 {
 				e.borderRecs = pagemem.NewVec[borderRec](e.scratch, 16)
 			}
 			c := e.list.Cmds.At(c0)
-			e.borderRecs.Push(borderRec{uint32(c0), uint32(c1), c.X, c.Y, e.tileOrigin(0, 0).plain, *bs, color, [4]int32{x0, y0, x1, y1}, bw, *r})
+			e.borderRecs.Push(borderRec{uint32(c0), uint32(c1), c.X, c.Y, e.tileOrigin(0, 0).plain, e.bleeding, *bs, color, [4]int32{x0, y0, x1, y1}, bw, *r})
 			return
 		}
 	}
@@ -1004,7 +1024,9 @@ func (e *engine) redrawBorder(rec *borderRec, force bool) {
 		return
 	}
 	n0 := e.list.Cmds.Len()
+	e.bleeding = b.bleed
 	e.borders(&b.bs, b.color, b.box[0]+dx, b.box[1]+dy, b.box[2]+dx, b.box[3]+dy, b.bw, &b.r)
+	e.bleeding = false
 	if e.list.Cmds.Len()-n0 == int(b.c1-b.c0) && e.sameBorder(int(b.c0), n0, int(b.c1-b.c0)) {
 		for k := range int(b.c1 - b.c0) {
 			o, n := e.list.Cmds.At(int(b.c0)+k), e.list.Cmds.At(n0+k)
@@ -1019,7 +1041,7 @@ func (e *engine) redrawBorder(rec *borderRec, force bool) {
 func (e *engine) sameBorder(a, b, n int) bool {
 	for k := range n {
 		o, c := e.list.Cmds.At(a+k), e.list.Cmds.At(b+k)
-		if o.Kind != c.Kind || o.Color != c.Color || o.Kind != CmdMask && (o.X != c.X || o.Y != c.Y || o.W != c.W || o.H != c.H) {
+		if o.Kind != c.Kind || o.Color != c.Color || o.Kind != CmdMask && o.Kind != CmdMaskTwo && (o.X != c.X || o.Y != c.Y || o.W != c.W || o.H != c.H) {
 			return false
 		}
 	}
@@ -1083,6 +1105,17 @@ func (e *engine) retileCmd(c *Cmd, force bool) {
 		}
 		if clip || own {
 			b.tiled = e.tileOrigin(c.X, c.Y)
+		}
+	case CmdLayer:
+		if c.Color&LayerBleed == 0 {
+			break
+		}
+		lm := (*LayerMask)(e.mem.Ptr(c.Mask))
+		box := [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H}
+		lm.Box = [4]float32{float32(box[0]), float32(box[1]), float32(box[2]), float32(box[3])}
+		if lm.Tiles != 0 && recut(lm.tiled, box, &lm.TW, &lm.TH) {
+			lm.Tiles, lm.TW, lm.TH = e.clipTiles(lm.Box, &lm.R)
+			lm.tiled = e.tileOrigin(c.X, c.Y)
 		}
 	case cmdMask:
 		lm := (*LayerMask)(e.mem.Ptr(c.Mask))
@@ -1341,20 +1374,16 @@ func insetRadiiF(r *[4][2]float32, in [4]float32) [4][2]float32 {
 // bleedInset is how far Blink insets the rounded rectangle a background
 // of s clipped to the border box is painted in, so that it does not show
 // through the antialiased edge of a border that hides its edge: half each
-// border's width, a sixth if one is double, when every side's border is
-// opaque and neither dotted nor dashed. It is zero otherwise.
+// border's width, a sixth if one is double, when every side hides it (see
+// hidesBgEdge). It is zero otherwise.
 func (e *engine) bleedInset(s *style.Style) [4]float32 {
-	if s.Flags&style.Collapse != 0 || s.X(e.mem).BgFlags&(style.BgClipPadding|style.BgClipContent) != 0 {
+	if s.Flags&style.Collapse != 0 || s.X(e.mem).BgFlags&(style.BgClipPadding|style.BgClipContent) != 0 || !hidesBgEdge(s) {
 		return [4]float32{}
 	}
-	bw, col := borderWidths(s), s.BorderRGBA()
+	bw := borderWidths(s)
 	k := float32(0.5)
 	for i, st := range s.SideStyle {
-		if bw[i] == 0 || col[i]>>24 != 255 || st == style.BorderNone || st == style.BorderHidden ||
-			st == style.BorderDotted || st == style.BorderDashed {
-			return [4]float32{}
-		}
-		if st == style.BorderDouble {
+		if effStyle(st, bw[i]) == style.BorderDouble {
 			k = 1.0 / 6
 		}
 	}
@@ -1363,6 +1392,36 @@ func (e *engine) bleedInset(s *style.Style) [4]float32 {
 		in[i] = mul(float32(bw[i]), k)
 	}
 	return in
+}
+
+// hidesBgEdge reports whether each side of s's border hides the edge of
+// the background, as Blink's BorderObscuresBackgroundEdge has it: its
+// color is opaque and it is neither hidden, dotted nor dashed, even a side
+// with no border.
+func hidesBgEdge(s *style.Style) bool {
+	bw, col := borderWidths(s), s.BorderRGBA()
+	for i, st := range s.SideStyle {
+		st = effStyle(st, bw[i])
+		if col[i]>>24 != 255 || st == style.BorderHidden || st == style.BorderDotted || st == style.BorderDashed {
+			return false
+		}
+	}
+	return true
+}
+
+// bleedLayer opens the layer Blink paints the background and borders of a
+// rounded box in when its borders do not hide the background's edge
+// (kBackgroundBleedClipLayer): what is drawn in it is not clipped, and it
+// ends drawn through the border box x0, y0, x1, y1 with radii r as an
+// antialiased clip. It returns its LayerMask.
+func (e *engine) bleedLayer(x0, y0, x1, y1 int32, r *[4][2]float32) pagemem.Ref {
+	ref := e.frame.Alloc(uint32(unsafe.Sizeof(LayerMask{})), 4)
+	lm := (*LayerMask)(e.mem.Ptr(ref))
+	box := [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}
+	tiles, tw, th := e.clipTiles(box, r)
+	*lm = LayerMask{Box: box, R: *r, Tiles: tiles, TW: tw, TH: th, tiled: e.tileOrigin(x0, y0)}
+	e.list.add(CmdLayer, x0, y0, x1-x0, y1-y0, 255<<24|LayerBleed, ref)
+	return ref
 }
 
 // side draws one straight border side in the rectangle (x, y), w×h: along
@@ -1431,29 +1490,42 @@ func (e *engine) side(bs style.BorderStyle, horizontal bool, x, y, w, h, lo, hi 
 		// the gap fitted to the length less a hundredth of a pixel. Each
 		// side runs the box's whole length, so the corners' dots are
 		// drawn twice.
+		// Skia's dash path effect puts the k-th dot k intervals along,
+		// summed in double, then at that fraction of the line's length
+		// along it, in float.
 		tf := float32(t)
-		step := float64(2 * tf)
+		step := 2 * tf
 		if length >= 2*t {
-			step = float64(bestDashGap(float32(length), tf, tf)+tf) - 0.01
+			step = bestDashGap(float32(length), tf, tf) + tf - float32(0.01)
 		}
-		n := float64(length - t)
+		a, b := float32(at)+tf/2, float32(at+length)-tf/2
+		n := float32(math.Sqrt(float64(mul(b-a, b-a))))
+		if ds != nil {
+			ds.dots = true
+		}
 		p := &e.rast().path
 		p.Reset()
 		// A long side's dots go in batches whose masks stay small.
 		batch := max(1, min(256, maxLowered/4/((int64(step)+1)*int64(t+1))))
-		for d, i := float64(0), int64(0); d <= n; d, i = d+step, i+1 {
+		for i := int64(0); float64(i)*float64(step) < float64(n); i++ {
 			if i > 0 && i%batch == 0 {
 				e.dots(p, c)
 				p.Reset()
 			}
-			q := tf/2 + float32(d)
+			q := a + mul(b-a, float32(float64(i)*float64(step))/n)
+			if ds != nil {
+				e.dashPts.Push(q)
+				e.dashPts.Push(q)
+				e.dashPts.Push(2)
+			}
 			if horizontal {
-				circlePath(p, float32(at)+q, float32(y)+tf/2, tf/2)
+				circlePath(p, q, float32(y)+tf/2, tf/2)
 			} else {
-				circlePath(p, float32(x)+tf/2, float32(at)+q, tf/2)
+				circlePath(p, float32(x)+tf/2, q, tf/2)
 			}
 		}
 		e.dots(p, c)
+		e.endDashSide(ds)
 	default:
 		seg(0, length)
 	}
@@ -1747,7 +1819,7 @@ func (e *engine) ring(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, y1 
 		}
 		if sides == set {
 			sides = 0
-			if simpleRing(r, bw) {
+			if simpleRing(r, bw) && !e.bleeding {
 				e.shapeStroke = bw[0]
 			}
 		}
@@ -2062,44 +2134,18 @@ func (e *engine) dots(p *scan.Path, c uint32) {
 	if w <= 0 || h <= 0 || int64(w)*int64(h) > maxLowered {
 		return
 	}
-	ref := e.frame.Alloc(uint32(w*h), 16)
-	e.fillWhole(p, scan.NonZero, e.mem.Slice(ref, uint32(w*h)), w, h, x0, y0)
-	e.bmask(x0, y0, w, h, c, ref)
-}
-
-// conicPow2 matches SkConic::computeQuadPOW2 with Skia's fill tolerance of a
-// quarter pixel: the conic is cut in two that many times.
-func conicPow2(p0, p1, p2 [2]float32, w float32) int {
-	a := w - 1
-	k := a / (4 * (2 + a))
-	x := mul(k, p0[0]-2*p1[0]+p2[0])
-	y := mul(k, p0[1]-2*p1[1]+p2[1])
-	err := float32(math.Sqrt(float64(mul(x, x) + mul(y, y))))
-	n := 0
-	for ; n < 5 && err > 0.25; n++ {
-		err *= 0.25
-	}
-	return n
-}
-
-// conicQuads adds the conic from p0 through control p1 to p2 of weight w
-// to p as quadratics, cut in two n times as SkConic::chop does.
-func conicQuads(p *scan.Path, p0, p1, p2 [2]float32, w float32, n int) {
-	if n == 0 {
-		p.QuadTo(p1[0], p1[1], p2[0], p2[1])
+	n := uint32(w * h)
+	if e.bclip.w == 0 {
+		// Skia blends the pixels its filler blits with blitAntiH2 its own
+		// way, unless a clip's blitter takes the blits.
+		ref := e.lowerMask(w, h, true, e.frame)
+		e.fillWholeTwo(p, scan.NonZero, e.mem.Slice(ref, n), e.mem.Slice(ref+pagemem.Ref(n), n), w, h, x0, y0)
+		e.list.add(CmdMaskTwo, x0, y0, w, h, c, ref)
 		return
 	}
-	scale := 1 / (1 + w)
-	wp1 := [2]float32{mul(w, p1[0]), mul(w, p1[1])}
-	var m, a, b [2]float32
-	for i := range 2 {
-		m[i] = mul(mul(p0[i]+2*wp1[i]+p2[i], scale), 0.5)
-		a[i] = mul(p0[i]+wp1[i], scale)
-		b[i] = mul(wp1[i]+p2[i], scale)
-	}
-	nw := float32(math.Sqrt(float64(0.5 + mul(w, 0.5))))
-	conicQuads(p, p0, a, m, nw, n-1)
-	conicQuads(p, m, b, p2, nw, n-1)
+	ref := e.frame.Alloc(n, 16)
+	e.fillWhole(p, scan.NonZero, e.mem.Slice(ref, n), w, h, x0, y0)
+	e.bmask(x0, y0, w, h, c, ref)
 }
 
 // ringMeasure matches Skia's measure of a rounded rectangle's outline, added
@@ -2325,12 +2371,8 @@ func (e *engine) dashPath(p *scan.Path, d0, d1, half float32, k *int) {
 // within a quarter pixel of it.
 func circlePath(p *scan.Path, cx, cy, r float32) {
 	p.MoveTo(cx+r, cy)
-	from := [2]float32{cx + r, cy}
 	for _, q := range [4][4]float32{{r, r, 0, r}, {-r, r, -r, 0}, {-r, -r, 0, -r}, {r, -r, r, 0}} {
-		to := [2]float32{cx + q[2], cy + q[3]}
-		ctl := [2]float32{cx + q[0], cy + q[1]}
-		conicQuads(p, from, ctl, to, conicWeight, conicPow2(from, ctl, to, conicWeight))
-		from = to
+		p.ConicTo(cx+q[0], cy+q[1], cx+q[2], cy+q[3], conicWeight)
 	}
 	p.Close()
 }
@@ -2394,6 +2436,15 @@ func (e *engine) backdropMask(xf *Xform, m [6]float32, b [4]float32) {
 	xf.BdSurf = [4]int32{int32(math.Floor(cx0)), int32(math.Floor(cy0)), int32(math.Ceil(cx1)), int32(math.Ceil(cy1))}
 }
 
+// rectPath adds the rectangle x0, y0, x1, y1 to p, clockwise.
+func rectPath(p *scan.Path, x0, y0, x1, y1 float32) {
+	p.MoveTo(x0, y0)
+	p.LineTo(x1, y0)
+	p.LineTo(x1, y1)
+	p.LineTo(x0, y1)
+	p.Close()
+}
+
 // rrectPath adds to p the rounded rectangle [x0, x1)×[y0, y1) with corner
 // radii r as SkPath::RRect makes it.
 func rrectPath(p *scan.Path, x0, y0, x1, y1 float32, r *[4][2]float32) {
@@ -2432,9 +2483,15 @@ func (e *engine) clippedRing(x0, y0, x1, y1, t int32, r *[4][2]float32, sides, c
 	clip := e.ringClip.Slice()[:2*n]
 	clear(clip)
 	outer, inner := clip[:n], clip[n:]
-	p.Reset()
-	rrectPath(p, float32(x0), float32(y0), float32(x1), float32(y1), r)
-	e.fillDevice(p, scan.NonZero, outer, w, h, bx0, by0)
+	if e.bleeding {
+		for i := range outer {
+			outer[i] = 255
+		}
+	} else {
+		p.Reset()
+		rrectPath(p, float32(x0), float32(y0), float32(x1), float32(y1), r)
+		e.fillDevice(p, scan.NonZero, outer, w, h, bx0, by0)
+	}
 	ir := insetRadii(r, [4]int32{t, t, t, t})
 	if x1-x0 > 2*t && y1-y0 > 2*t {
 		p.Reset()

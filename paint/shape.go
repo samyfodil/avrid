@@ -1050,6 +1050,32 @@ func masked(lm *layout.LayerMask, mem *pagemem.Memory, dst, src []byte, stride, 
 	}
 }
 
+// bled draws the rows r0..r1, columns x0..x1, of a box's bleed layer src
+// onto dst through mask lm, as Skia restores a layer through an
+// antialiased clip: its legacy shader blitter blends each pixel with
+// SkBlendARGB32 at the clip's coverage. acc holds a row's coverage.
+func bled(lm *layout.LayerMask, mem *pagemem.Memory, dst, src []byte, stride, y0, x0, x1, r0, r1 int, acc []uint16) {
+	x0, x1, r0, r1 = maskBounds(lm, x0, x1, r0, r1)
+	for y := r0; y < r1; y++ {
+		o := (y-y0)*stride + 4*x0
+		d, s := dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)]
+		a := acc[:x1-x0]
+		maskCover(lm, mem, y, x0, x1, a)
+		for i := 0; i < len(a); i++ {
+			v := min(a[i], 255)
+			if v == 0 {
+				continue
+			}
+			j := i + 1
+			for j < len(a) && min(a[j], 255) == v {
+				j++
+			}
+			kern.RestoreSaved(d[4*i:4*j], s[4*i:4*j], uint32(v))
+			i = j - 1
+		}
+	}
+}
+
 // clipped puts the rows r0..r1, columns x0..x1, of layer src, which
 // started as a copy of dst, back onto dst through mask lm, each pixel
 // moved from dst toward src by the mask's coverage; acc holds a row's
