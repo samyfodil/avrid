@@ -1486,6 +1486,8 @@ const (
 	// BgFixed is background-attachment: fixed, BgLocal local.
 	BgFixed
 	BgLocal
+	// MaskModeAlpha is mask-mode: alpha.
+	MaskModeAlpha
 
 	bgRepeat = BgNoRepeatX | BgNoRepeatY
 	bgSize   = BgSizePxX | BgSizePctX | BgSizePxY | BgSizePctY | BgCover | BgContain

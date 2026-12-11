@@ -126,9 +126,11 @@ func maskKeyword(p Prop, r *reader, l *bgLayer) bool {
 	if p == pMaskMode {
 		switch {
 		case r.keyword("luminance"):
-			l.flags |= MaskLuminance
-		case r.keyword("alpha"), r.keyword("match-source"):
-			l.flags &^= MaskLuminance
+			l.flags = l.flags&^MaskModeAlpha | MaskLuminance
+		case r.keyword("alpha"):
+			l.flags = l.flags&^MaskLuminance | MaskModeAlpha
+		case r.keyword("match-source"):
+			l.flags &^= MaskLuminance | MaskModeAlpha
 		default:
 			return false
 		}

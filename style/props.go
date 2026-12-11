@@ -766,7 +766,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pMaskClip:
 		dst.Mask.Flags = dst.Mask.Flags&^bgClip | src.Mask.Flags&bgClip
 	case pMaskMode:
-		dst.Mask.Flags = dst.Mask.Flags&^MaskLuminance | src.Mask.Flags&MaskLuminance
+		dst.Mask.Flags = dst.Mask.Flags&^(MaskLuminance|MaskModeAlpha) | src.Mask.Flags&(MaskLuminance|MaskModeAlpha)
 	case pMaskComposite:
 	case pMaskType:
 		dst.Paint.Flags = dst.Paint.Flags&^MaskAlpha | src.Paint.Flags&MaskAlpha

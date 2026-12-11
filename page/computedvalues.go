@@ -40,10 +40,11 @@ func (c *computed) images(top pagemem.Ref) string {
 	return b.String()
 }
 
-// absURL is u resolved against the base URL of the element's document.
+// absURL is u resolved against the base URL of the element's document,
+// or, a fragment alone, kept as a reference within it, as Chrome keeps it.
 func (c *computed) absURL(u string) string {
 	base := c.n.p.baseOf(c.n.ref())
-	if base.String() == "" {
+	if base.String() == "" || strings.HasPrefix(strings.TrimSpace(u), "#") {
 		return u
 	}
 	r, err := url.Parse(strings.TrimSpace(u))

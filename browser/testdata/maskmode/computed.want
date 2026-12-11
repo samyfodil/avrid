@@ -1,0 +1,13 @@
+a: url("#lum") | url("#lum") | url("#lum") | match-source | 0% 0% | auto | repeat | border-box | border-box | add
+b: url("#lum") | url("#lum") | url("#lum") | match-source | 0% 0% | auto | repeat | border-box | border-box | add
+c: url("#lum") alpha | url("#lum") | url("#lum") | alpha | 0% 0% | auto | repeat | border-box | border-box | add
+d: url("#nope") | url("#nope") | url("#nope") | match-source | 0% 0% | auto | repeat | border-box | border-box | add
+e: url("#lum") luminance | url("#lum") | url("#lum") | luminance | 0% 0% | auto | repeat | border-box | border-box | add
+f: url("#lum") | url("#lum") | url("#lum") | match-source | 0% 0% | auto | repeat | border-box | border-box | add
+g: url("#lum") luminance | url("#lum") | url("#lum") | luminance | 0% 0% | auto | repeat | border-box | border-box | add
+h: url("#lum"), linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | url("#lum"), linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | url("#lum"), linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | match-source, match-source | 0% 0%, 0% 0% | auto, auto | repeat, repeat | border-box, border-box | border-box, border-box | add, add
+i: url("#lum") 10px 20px / 5px no-repeat | url("#lum") | url("#lum") | match-source | 10px 20px | 5px | no-repeat | border-box | border-box | add
+j: linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)) 1px 2px, url("#lum") no-repeat content-box alpha | linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)), url("#lum") | linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)), url("#lum") | match-source, alpha | 1px 2px, 0% 0% | auto, auto | repeat, no-repeat | border-box, content-box | border-box, content-box | add, add
+k: url("#lum") 3px 4px, linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)) 3px 4px | url("#lum"), linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)) | url("#lum"), linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)) | match-source, match-source | 3px 4px, 3px 4px | auto, auto | repeat, repeat | border-box, border-box | border-box, border-box | add, add
+r: url("#lum") | url("#lum") | url("#lum") | match-source | 0% 0% | auto | repeat | border-box | border-box | add
+s: url("#lum") | url("#lum") | url("#lum") | match-source | 0% 0% | auto | repeat | border-box | border-box | add

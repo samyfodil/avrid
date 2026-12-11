@@ -401,43 +401,60 @@ func (c *computed) background() string {
 	return strings.Join(layers, ", ")
 }
 
-// mask is the mask shorthand as Chrome gives it: the image, the position
-// and size if not their initial values, the repeat if not repeat, the
-// origin and clip that differ from border-box, and the mode if not
-// match-source, or none.
+// mask is the mask shorthand as Chrome gives it: for each layer, the
+// image, the position and size if not their initial values, the repeat
+// if not repeat, the origin and clip that differ from border-box, and the
+// mode if not match-source, or none.
 func (c *computed) mask() string {
-	var v []string
-	if img := c.value("mask-image"); img != "none" {
-		v = append(v, img)
+	props := [...]string{"mask-image", "mask-position", "mask-size", "mask-repeat", "mask-origin", "mask-clip", "mask-mode"}
+	var lists [len(props)][]string
+	for k, p := range props {
+		v := c.value(p)
+		if v == "" {
+			return ""
+		}
+		lists[k] = splitList(v)
 	}
-	pos, size := c.value("mask-position"), c.value("mask-size")
-	if pos == "" || size == "" {
-		return ""
+	n := len(lists[1])
+	if len(lists[0]) != n {
+		// none, for no image, has a layer.
+		lists[0] = append(lists[0][:0:0], lists[0]...)
+		for len(lists[0]) < n {
+			lists[0] = append(lists[0], "none")
+		}
 	}
-	if size != "auto" {
-		v = append(v, pos+" / "+size)
-	} else if pos != "0% 0%" {
-		v = append(v, pos)
+	layers := make([]string, n)
+	for i := range n {
+		img, pos, size, rep, origin, clip, mode := lists[0][i], lists[1][i], lists[2][i], lists[3][i], lists[4][i], lists[5][i], lists[6][i]
+		var v []string
+		if img != "none" {
+			v = append(v, img)
+		}
+		if size != "auto" {
+			v = append(v, pos+" / "+size)
+		} else if pos != "0% 0%" {
+			v = append(v, pos)
+		}
+		if rep != "repeat" {
+			v = append(v, rep)
+		}
+		switch {
+		case origin == clip && origin != "border-box":
+			v = append(v, origin)
+		case origin == "border-box" && clip == "no-clip":
+			v = append(v, clip)
+		case origin != clip:
+			v = append(v, origin, clip)
+		}
+		if mode != "match-source" {
+			v = append(v, mode)
+		}
+		if len(v) == 0 {
+			v = append(v, "none")
+		}
+		layers[i] = strings.Join(v, " ")
 	}
-	if r := c.value("mask-repeat"); r != "repeat" {
-		v = append(v, r)
-	}
-	origin, clip := c.value("mask-origin"), c.value("mask-clip")
-	switch {
-	case origin == clip && origin != "border-box":
-		v = append(v, origin)
-	case origin == "border-box" && clip == "no-clip":
-		v = append(v, clip)
-	case origin != clip:
-		v = append(v, origin, clip)
-	}
-	if m := c.value("mask-mode"); m != "match-source" {
-		v = append(v, m)
-	}
-	if len(v) == 0 {
-		return "none"
-	}
-	return strings.Join(v, " ")
+	return strings.Join(layers, ", ")
 }
 
 // splitList splits comma-separated list v at its top-level commas.

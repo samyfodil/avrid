@@ -112,7 +112,9 @@ func maskedRow(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byte
 				}
 			}
 		}
-		if exact {
+		// Chrome scales by an SVG mask's luminance, as by a CSS mask, rounding
+		// exactly.
+		if exact || !alpha {
 			for k := range o {
 				o[k] = uint8((uint32(o[k])*a + 127) / 255)
 			}

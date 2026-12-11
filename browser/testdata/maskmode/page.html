@@ -1,0 +1,17 @@
+<!doctype html>
+<style>
+body { margin: 8px } div { width: 60px; height: 40px; background: #36c; display: inline-block; margin: 2px }
+.r { mask: url(#lum) } .a { mask: url(#lum); mask-mode: alpha } .l { mask: url(#alp); mask-mode: luminance } .t { mask: url(#alp) }
+.g { mask-image: linear-gradient(rgba(255, 0, 0, 0.8), transparent); mask-mode: luminance } .h { mask-image: linear-gradient(rgba(255, 0, 0, 0.8), transparent); mask-mode: alpha }
+</style>
+<svg width="0" height="0" style="position: absolute">
+<mask id="lum" maskContentUnits="objectBoundingBox"><rect width="0.7" height="1" fill="rgb(255, 128, 0)" fill-opacity="0.9"/></mask>
+<mask id="alp" maskContentUnits="objectBoundingBox" style="mask-type: alpha"><rect width="0.7" height="1" fill="rgb(255, 128, 0)" fill-opacity="0.9"/></mask>
+</svg>
+<div class=r></div><div class=a></div><div class=l></div><div class=t></div><div class=g></div><div class=h></div><br>
+<svg width="280" height="50">
+<rect x="0" width="60" height="40" fill="#36c" mask="url(#lum)"/>
+<rect x="65" width="60" height="40" fill="#36c" style="mask: url(#lum); mask-mode: alpha"/>
+<rect x="130" width="60" height="40" fill="#36c" style="mask: url(#alp); mask-mode: luminance"/>
+<rect x="195" width="60" height="40" fill="#36c" mask="url(#alp)"/>
+</svg>

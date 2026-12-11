@@ -16,15 +16,39 @@ import (
 
 // svgMaskOf is the mask element SVG element c's mask names, or 0.
 func (e *engine) svgMaskOf(c dom.Ref) dom.Ref {
-	ref := e.svgStyle(c).X(e.mem).Paint.Mask
-	if ref == 0 || e.svgMaskDepth >= 4 {
+	return e.maskElem(e.svgStyle(c).X(e.mem))
+}
+
+// maskElem is the SVG mask element the mask of an element with extension
+// x names, or 0.
+func (e *engine) maskElem(x *style.Ext) dom.Ref {
+	ref := x.Paint.Mask
+	if ref == 0 || e.svgMaskDepth >= 4 || e.root == 0 {
 		return 0
 	}
+	e.idScope()
 	m := e.svgByID(style.Server(e.mem, ref))
 	if m == 0 || e.doc.NS(m) != dom.NSSVG || string(e.doc.Name(m)) != "mask" {
 		return 0
 	}
 	return m
+}
+
+// maskKind is how mask m masks an element styled s: by the element's
+// mask-mode, or if it is match-source, by m's mask-type.
+func (e *engine) maskKind(s *style.Style, m dom.Ref) uint32 {
+	if s.Ext != 0 {
+		switch f := s.X(e.mem).Mask.Flags; {
+		case f&style.MaskLuminance != 0:
+			return MaskLuminance
+		case f&style.MaskModeAlpha != 0:
+			return MaskAlpha
+		}
+	}
+	if e.svgStyle(m).X(e.mem).Paint.Flags&style.MaskAlpha != 0 {
+		return MaskAlpha
+	}
+	return MaskLuminance
 }
 
 // svgLayerStart opens a paint group drawn into a layer, painted in its
@@ -56,58 +80,61 @@ func (e *engine) svgLayerEnd(rec int, key uint32) *Xform {
 // composited through.
 func (e *engine) svgMaskEnd(c, m dom.Ref, rec int, key uint32, ct svgXform, g svgGeom, vw, vh float32, depth int) {
 	xf := e.svgLayerEnd(rec, key)
-	d := e.doc
-	bboxAttr := func(name string) bool {
-		v, _ := d.Attr(m, name)
-		return string(trimSpaces(v)) == "objectBoundingBox"
-	}
-	units := true
-	if v, _ := d.Attr(m, "maskUnits"); string(trimSpaces(v)) == "userSpaceOnUse" {
-		units = false
-	}
-	content := bboxAttr("maskContentUnits")
 	var b [4]float32
 	ok := true
-	if units || content {
+	if units, content := e.maskUnits(m); units || content {
 		b, ok = e.svgElemBBox(c, ct, g, vw, vh)
 	}
 	mrec, mkey := e.svgLayerStart()
 	if ok {
-		num := func(name string, def, base, at float32) float32 {
-			v, has := e.svgUnitOK(m, name, base, units)
-			if !has {
-				v = mul(def, base)
-			}
-			if units {
-				v += at
-			}
-			return v
-		}
-		bw, bh := vw, vh
-		if units {
-			bw, bh = b[2], b[3]
-		}
-		x, y := num("x", -0.1, bw, b[0]), num("y", -0.1, bh, b[1])
-		w, h := num("width", 1.2, bw, 0), num("height", 1.2, bh, 0)
-		bounds, clip, listClip, geom := e.svgBounds, e.svgClip, e.list.clip, e.svgGeom
-		e.svgClip, e.svgGeom = svgMask{}, svgGeom{}
-		if w > 0 && h > 0 && e.svgClipBox(ct, x, y, w, h) {
-			t := ct
-			if content {
-				t = ct.then(svgXform{a: b[2], d: b[3], e: b[0], f: b[1]})
-			}
-			e.svgMaskDepth++
-			e.svgChildren(m, t, 1, vw, vh, depth+1)
-			e.svgMaskDepth--
-		}
-		e.svgBounds, e.svgClip, e.list.clip, e.svgGeom = bounds, clip, listClip, geom
+		e.svgMaskContent(m, ct, b, vw, vh, depth)
 	}
 	mxf := e.svgLayerEnd(mrec, mkey)
-	mxf.MaskKind = MaskLuminance
-	if e.svgStyle(m).X(e.mem).Paint.Flags&style.MaskAlpha != 0 {
-		mxf.MaskKind = MaskAlpha
-	}
+	mxf.MaskKind = e.maskKind(e.svgStyle(c), m)
 	xf.MaskBy = e.list.Cmds.At(mrec).Mask
+}
+
+// maskUnits reports whether mask m's region, and its content, are in the
+// units of the bounding box of the element it masks.
+func (e *engine) maskUnits(m dom.Ref) (units, content bool) {
+	v, _ := e.doc.Attr(m, "maskUnits")
+	c, _ := e.doc.Attr(m, "maskContentUnits")
+	return string(trimSpaces(v)) != "userSpaceOnUse", string(trimSpaces(c)) == "objectBoundingBox"
+}
+
+// svgMaskContent draws mask m's content, clipped to its region, for an
+// element whose user space ct maps to the canvas and whose bounding box
+// in it is b, in a viewport vw×vh.
+func (e *engine) svgMaskContent(m dom.Ref, ct svgXform, b [4]float32, vw, vh float32, depth int) {
+	units, content := e.maskUnits(m)
+	num := func(name string, def, base, at float32) float32 {
+		v, has := e.svgUnitOK(m, name, base, units)
+		if !has {
+			v = mul(def, base)
+		}
+		if units {
+			v += at
+		}
+		return v
+	}
+	bw, bh := vw, vh
+	if units {
+		bw, bh = b[2], b[3]
+	}
+	x, y := num("x", -0.1, bw, b[0]), num("y", -0.1, bh, b[1])
+	w, h := num("width", 1.2, bw, 0), num("height", 1.2, bh, 0)
+	bounds, clip, listClip, geom := e.svgBounds, e.svgClip, e.list.clip, e.svgGeom
+	e.svgClip, e.svgGeom = svgMask{}, svgGeom{}
+	if w > 0 && h > 0 && e.svgClipBox(ct, x, y, w, h) {
+		t := ct
+		if content {
+			t = ct.then(svgXform{a: b[2], d: b[3], e: b[0], f: b[1]})
+		}
+		e.svgMaskDepth++
+		e.svgChildren(m, t, 1, vw, vh, depth+1)
+		e.svgMaskDepth--
+	}
+	e.svgBounds, e.svgClip, e.list.clip, e.svgGeom = bounds, clip, listClip, geom
 }
 
 // svgElemBBox is the bounding box of element c in its user space, which

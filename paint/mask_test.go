@@ -41,7 +41,7 @@ func maskRowRef(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byt
 				a = lumaAlpha(p)
 			}
 		}
-		if exact {
+		if exact || !alpha {
 			for k := range o {
 				o[k] = uint8((uint32(o[k])*a + 127) / 255)
 			}

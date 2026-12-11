@@ -44,6 +44,32 @@ func (c *computed) bgLayers(k int, v func(style.BgItem) string) string {
 	return strings.Join(items, ", ")
 }
 
+// maskLayers is mask list k (0: position, 1: size, 2: repeat) as v gives
+// each layer's item: one for each mask image, or the one of a mask
+// element. With k -1, the items have the flags of each layer's origin,
+// clip and mode, which only the mask shorthand sets for each.
+func (c *computed) maskLayers(k int, v func(style.BgItem) string) string {
+	n := 0
+	for ref := c.x.Mask.Image; ref != 0; ref = c.imageNext(ref) {
+		n++
+	}
+	m := &c.x.Mask
+	items := make([]string, max(n, 1))
+	for i := range items {
+		var it style.BgItem
+		switch {
+		case k >= 0:
+			it = m.Layer(c.n.p.mem, k, i)
+		case m.Lists[0] != 0 && m.Lists[0] == m.Lists[2]:
+			it = m.Layer(c.n.p.mem, 2, i)
+		default:
+			it.Flags = m.Flags
+		}
+		items[i] = v(it)
+	}
+	return strings.Join(items, ", ")
+}
+
 func (c *computed) imageNext(ref pagemem.Ref) pagemem.Ref {
 	img, _ := style.GetImage(c.n.p.mem, ref)
 	return img.Next
@@ -336,43 +362,47 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return lengthPct(l.Pos[i], l.PosPct[i], true), true
 	case "mask-position":
-		if x.Mask.Lists[0] != 0 {
-			return "", false
-		}
-		return lengthPct(x.Mask.Pos[0], x.Mask.PosPct[0], true) + " " + lengthPct(x.Mask.Pos[1], x.Mask.PosPct[1], true), true
+		return c.maskLayers(0, func(it style.BgItem) string {
+			return lengthPct(it.Pos[0], it.Pct[0], true) + " " + lengthPct(it.Pos[1], it.Pct[1], true)
+		}), true
 	case "mask-size":
-		if x.Mask.Lists[1] != 0 {
-			return "", false
-		}
-		return bgSize(x.Mask.Flags, x.Mask.Size, x.Mask.SizePct), true
+		return c.maskLayers(1, func(it style.BgItem) string { return bgSize(it.Flags, it.Size, it.SizePct) }), true
 	case "mask-repeat":
-		if x.Mask.Lists[2] != 0 {
-			return "", false
-		}
-		return repeat(x.Mask.Flags), true
+		return c.maskLayers(2, func(it style.BgItem) string { return repeat(it.Flags) }), true
 	case "mask-origin":
-		switch {
-		case x.Mask.Flags&style.BgOriginBorder != 0:
-			return "border-box", true
-		case x.Mask.Flags&style.BgOriginContent != 0:
-			return "content-box", true
-		}
-		return "padding-box", true
+		return c.maskLayers(-1, func(it style.BgItem) string {
+			switch {
+			case it.Flags&style.BgOriginBorder != 0:
+				return "border-box"
+			case it.Flags&style.BgOriginContent != 0:
+				return "content-box"
+			}
+			return "padding-box"
+		}), true
 	case "mask-clip":
-		switch {
-		case x.Mask.Flags&style.MaskNoClip != 0:
-			return "no-clip", true
-		case x.Mask.Flags&style.BgClipPadding != 0:
-			return "padding-box", true
-		case x.Mask.Flags&style.BgClipContent != 0:
-			return "content-box", true
-		}
-		return "border-box", true
+		return c.maskLayers(-1, func(it style.BgItem) string {
+			switch {
+			case it.Flags&style.MaskNoClip != 0:
+				return "no-clip"
+			case it.Flags&style.BgClipPadding != 0:
+				return "padding-box"
+			case it.Flags&style.BgClipContent != 0:
+				return "content-box"
+			}
+			return "border-box"
+		}), true
 	case "mask-mode":
-		if x.Mask.Flags&style.MaskLuminance != 0 {
-			return "luminance", true
-		}
-		return "match-source", true
+		return c.maskLayers(-1, func(it style.BgItem) string {
+			switch {
+			case it.Flags&style.MaskLuminance != 0:
+				return "luminance"
+			case it.Flags&style.MaskModeAlpha != 0:
+				return "alpha"
+			}
+			return "match-source"
+		}), true
+	case "mask-composite":
+		return c.maskLayers(-1, func(style.BgItem) string { return "add" }), true
 	case "filter":
 		return c.filters(x.Filter), true
 	case "backdrop-filter":

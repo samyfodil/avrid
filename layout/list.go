@@ -601,7 +601,7 @@ func (xf *Xform) Hit() [9]float64 {
 
 // Xform.MaskKind values: an SVG mask's, by luminance or alpha, and a CSS
 // mask's, which Chrome multiplies by rounding exactly rather than as Skia's
-// 8-bit pipeline does.
+// 8-bit pipeline does, as it does an SVG mask's luminance.
 const (
 	MaskLuminance = 1 + iota
 	MaskAlpha

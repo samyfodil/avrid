@@ -446,6 +446,21 @@ func (e *engine) compileFilters(ref pagemem.Ref, w, h float32, backdrop bool) pa
 	return out
 }
 
+// idScope makes svgByID find the ids of the document being drawn: the
+// SVG's being drawn, or the page's.
+func (e *engine) idScope() {
+	top := e.root
+	if e.svgDrawing {
+		top = e.svgScope
+	}
+	for p := e.doc.Parent(top); p != 0; p = e.doc.Parent(top) {
+		top = p
+	}
+	if top != e.svgScope {
+		e.svgScope, e.svgIDsMade = top, false
+	}
+}
+
 // svgFilter compiles the filter element reference ref names for a w×h
 // box; ok is false if it names none, and prog 0 if it draws nothing.
 func (e *engine) svgFilter(ref pagemem.Ref, w, h float32) (prog pagemem.Ref, ok bool) {
@@ -453,16 +468,7 @@ func (e *engine) svgFilter(ref pagemem.Ref, w, h float32) (prog pagemem.Ref, ok 
 		return 0, false
 	}
 	d := e.doc
-	top := e.root
-	if e.svgDrawing {
-		top = e.svgScope // the document of the SVG being drawn
-	}
-	for p := d.Parent(top); p != 0; p = d.Parent(top) {
-		top = p
-	}
-	if top != e.svgScope {
-		e.svgScope, e.svgIDsMade = top, false
-	}
+	e.idScope()
 	f := e.svgByID(style.Server(e.mem, ref))
 	if f == 0 || d.NS(f) != dom.NSSVG || string(d.Name(f)) != "filter" {
 		return 0, false

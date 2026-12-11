@@ -536,15 +536,23 @@ Each test:
   `auto-start-reverse`, `markerUnits`, `refX`/`refY`, `viewBox` and
   `preserveAspectRatio`), clipped without antialiasing to its viewport
   unless its `overflow` attribute is `visible` or `auto` (a CSS `overflow`
-  on the marker is ignored). `mask` (the attribute or CSS `mask: url(#id)`)
-  draws the element into a layer scaled by its mask's luminance, or alpha
-  with `mask-type: alpha`, in the mask's region (`maskUnits` and
-  `maskContentUnits`, -10%/120% by default), clipped as Chrome clips it
-  without antialiasing; a mask under a transform that does not keep pixels
-  whole draws its element unmasked. Group opacity multiplies into each
-  shape's colors. A shape other than an axis-aligned
-  rectangle or ellipse is rasterized into a mask of its bounding box at
-  layout time, and one whose box clipped to the viewport is over 4M pixels
+  on the marker is ignored). `mask` (the attribute or CSS `mask:
+  url(#id)`, on SVG shapes and on boxes, whose user space starts at their
+  border box) draws the element into a layer scaled by its mask's
+  luminance, or alpha with `mask-type: alpha`, either as `mask-mode`
+  overrides, in the mask's region (`maskUnits` and `maskContentUnits`,
+  -10%/120% by default), clipped as Chrome clips it without antialiasing;
+  a mask under a transform that does not keep pixels whole draws its
+  element unmasked. As in Chrome, a box whose mask names no mask element
+  is not drawn, and an SVG shape's is drawn unmasked. A `url()` names a
+  mask element only as the whole `mask` or `mask-image`, not among other
+  layers or with a position, size or repeat, where Chrome draws the mask
+  element as that layer's image. The `mask` shorthand of a style attribute
+  is kept as written rather than as its longhands, so `element.style.mask`
+  leaves out a `mask-mode` set after it. Group opacity multiplies into
+  each shape's colors. A shape other than an axis-aligned rectangle or
+  ellipse is rasterized into a mask of its bounding box at layout time,
+  and one whose box clipped to the viewport is over 4M pixels
   is not drawn. An `<img>` of an SVG document is drawn like inline SVG,
   styled by its own sheets (one without a `viewBox` laid out at its
   natural size and scaled to the box, as Chrome draws it), and so is an

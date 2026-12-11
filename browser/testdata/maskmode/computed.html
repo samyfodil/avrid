@@ -1,0 +1,16 @@
+<!doctype html>
+<svg width="0" height="0" style="position: absolute"><mask id="lum"><rect width="10" height="10" fill="white"/></mask></svg>
+<div id=a style="mask: url(#lum)"></div>
+<div id=b style="mask-image: url(#lum)"></div>
+<div id=c style="mask: url(#lum); mask-mode: alpha"></div>
+<div id=d style="mask: url(#nope)"></div>
+<div id=e style="mask-image: url(#lum); mask-mode: luminance"></div>
+<div id=f style="-webkit-mask-image: url(#lum)"></div>
+<div id=g style="mask: url('#lum') luminance"></div>
+<div id=h style="mask: url(#lum), linear-gradient(red, blue)"></div>
+<div id=i style="mask: url(#lum) 10px 20px / 5px no-repeat"></div>
+<div id=j style="mask: linear-gradient(red, red) 1px 2px, url(#lum) no-repeat content-box alpha"></div>
+<div id=k style="mask-image: url(#lum), linear-gradient(red, red); mask-position: 3px 4px"></div>
+<svg><rect id=r width=10 height=10 style="mask: url(#lum)"/><rect id=s width=10 height=10 mask="url(#lum)"/></svg>
+<p id=out></p>
+<script>out.textContent = [...document.querySelectorAll('[id]:not(p):not(svg):not(mask)')].filter(e => e.id.length == 1).map(e => e.id + ': ' + getComputedStyle(e).mask + ' | ' + getComputedStyle(e).maskImage + ' | ' + getComputedStyle(e).webkitMaskImage + ' | ' + getComputedStyle(e).maskMode + ' | ' + ['position','size','repeat','origin','clip','composite'].map(p => getComputedStyle(e)['mask-' + p]).join(' | ')).join('\n')</script>

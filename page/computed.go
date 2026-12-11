@@ -167,6 +167,9 @@ func (c *computed) value(prop string) string {
 	case "list-style-image":
 		return c.images(s.ListImage)
 	case "mask-image", "-webkit-mask-image":
+		if x.Paint.Mask != 0 {
+			return `url("#` + cssEscape(string(style.Server(c.n.p.mem, x.Paint.Mask))) + `")`
+		}
 		return c.images(x.Mask.Image)
 	case "font-family":
 		return c.fontFamily()
