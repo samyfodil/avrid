@@ -117,6 +117,12 @@ type svgPaint struct {
 // the box snapped to pixels; an inline root is only moved to its
 // snapped corner.
 func (e *engine) svg(n dom.Ref, x, y, w, h float32, document bool) {
+	e.svgAt(n, x, y, w, h, w, h, document)
+}
+
+// svgAt is svg for a document's root laid out at vw×vh, scaled to the
+// box.
+func (e *engine) svgAt(n dom.Ref, x, y, w, h, vw, vh float32, document bool) {
 	if e.dry {
 		return
 	}
@@ -137,18 +143,17 @@ func (e *engine) svg(n dom.Ref, x, y, w, h float32, document bool) {
 	c.W, c.H = max(snap(x+w)-c.X, 0), max(snap(y+h)-c.Y, 0)
 	e.svgBounds = [4]float32{float32(c.X), float32(c.Y), float32(c.X + c.W), float32(c.Y + c.H)}
 	// SVGRootPainter::TransformToPixelSnappedBorderBox, ImagePainter.
-	t := e.svgViewport(n, x, y, w, h)
+	t := e.svgViewport(n, x, y, vw, vh)
 	host := e.svgHost
 	e.svgHost = svgXform{a: 1, d: 1, e: float32(c.X), f: float32(c.Y)}
 	if !document {
 		t.e += float32(c.X) - x
 		t.f += float32(c.Y) - y
-	} else if w > 0 && h > 0 {
-		sx, sy := float32(c.W)/w, float32(c.H)/h
+	} else if vw > 0 && vh > 0 {
+		sx, sy := float32(c.W)/vw, float32(c.H)/vh
 		t = svgXform{a: sx, d: sy, e: float32(float32(c.X) - mul(x, sx)), f: float32(float32(c.Y) - mul(y, sy))}.then(t)
 		e.svgHost.a, e.svgHost.d = sx, sy
 	}
-	vw, vh := w, h
 	if vb, ok := e.svgViewBox(n); ok {
 		vw, vh = vb[2], vb[3]
 	}

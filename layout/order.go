@@ -338,6 +338,49 @@ func (o *orderer) foldMask(runs []Run, op float32) bool {
 	return true
 }
 
+// loneImage reports whether runs draw only one image, a bitmap or the
+// masks of an SVG image: cc folds a layer's opacity into the one image
+// it draws, which Skia blends with that alpha as it blends a composited
+// layer.
+func (o *orderer) loneImage(runs []Run) bool {
+	var img uint32
+	n := 0
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &o.src[i]
+			if !c.Draws() {
+				continue
+			}
+			switch c.Kind {
+			case CmdImage:
+				if n++; n > 1 || img != 0 || o.frameImage(c.Mask) {
+					return false
+				}
+			case CmdMask, CmdMaskTwo:
+				k := o.e.imageOf(c.Mask)
+				if k == 0 || n > 0 || img != 0 && k != img {
+					return false
+				}
+				img = k
+			default:
+				return false
+			}
+		}
+	}
+	return n == 1 || img != 0
+}
+
+// frameImage reports whether image ref is a frame's, which Chrome
+// paints as the draws of its document, not as one image.
+func (o *orderer) frameImage(ref pagemem.Ref) bool {
+	for _, f := range o.out.Frames.Slice() {
+		if f.Image == ref {
+			return true
+		}
+	}
+	return false
+}
+
 // solidRect reports whether cmds draw only an opaque rectangle, which cc
 // draws as a solid color, not as a layer.
 func solidRect(cmds []Cmd) bool {
@@ -1477,7 +1520,9 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 		end.Kind = CmdLayerEnd
 		if gr.backdrop == 0 && gr.mask == 0 {
 			runs := o.out.Order.Slice()[layer+1:]
-			if ops := o.layerOps(runs, x0, y0); ops != 0 {
+			if o.loneImage(runs) {
+				end.Color |= LayerComposited
+			} else if ops := o.layerOps(runs, x0, y0); ops != 0 {
 				end.Color |= LayerSaved
 				end.Mask = ops
 			} else if o.foldMask(runs, gr.fade(alpha)) {
@@ -2147,7 +2192,9 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 	end := *b
 	end.Kind = CmdLayerEnd
 	if x1 > x0 && y1 > y0 {
-		if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
+		if o.loneImage(order[from+1:]) {
+			end.Color |= LayerComposited
+		} else if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
 			end.Color |= LayerSaved
 			end.Mask = ops
 		} else if o.foldMask(order[from+1:], op) {

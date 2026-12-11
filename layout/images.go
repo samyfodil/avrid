@@ -143,6 +143,9 @@ type ImageEntry struct {
 	// Doc is set for an object or embed that loaded a document, which
 	// it shows as a frame.
 	Doc bool
+	// Failed is set for an object or embed whose image was not found: an
+	// object shows its fallback content, an embed an empty box.
+	Failed bool
 }
 
 func (e *engine) loaded(n dom.Ref) (pagemem.Ref, *Image) {
@@ -337,7 +340,15 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 		if bg := e.svgStyle(root).Background; bg>>24 != 0 {
 			e.list.add(CmdRect, x0, y0, x1-x0, y1-y0, bg, 0)
 		}
-		e.svg(root, x, y, w, h, true)
+		// One without a viewBox is laid out at its natural size and
+		// scaled to the box, as Chrome draws it.
+		c0 := e.list.Cmds.Len()
+		vw, vh, _ := e.svgNatural(root)
+		if _, ok := e.svgViewBox(root); ok || vw <= 0 || vh <= 0 {
+			vw, vh = w, h
+		}
+		e.svgAt(root, x, y, w, h, vw, vh, true)
+		e.markImage(c0)
 		return
 	}
 	if ref, img, density := e.loadedAt(n); img != nil {

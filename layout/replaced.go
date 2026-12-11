@@ -58,94 +58,6 @@ func (e *engine) isReplaced(n dom.Ref) bool {
 	return false
 }
 
-// How an <object> or <embed> shows, as Chrome does.
-const (
-	objectNone   = iota // no box of its own: an object shows its fallback content
-	objectImage         // the image it loaded
-	objectPlugin        // a plugin, which does not load: "Couldn't load plugin."
-	objectEmpty         // an image type without a source: an empty box
-	objectDoc           // the document it loaded, as a frame
-)
-
-func (e *engine) objectKind(n dom.Ref) uint8 {
-	d := e.doc
-	if _, img := e.loaded(n); img != nil || e.svgImage(n) != 0 {
-		return objectImage
-	}
-	if e.isFrameDoc(n) {
-		return objectDoc
-	}
-	name := "data"
-	if d.Tag(n) == dom.TagEmbed {
-		name = "src"
-	}
-	src, hasSrc := d.Attr(n, name)
-	typ, hasType := d.Attr(n, "type")
-	switch {
-	case !hasSrc && !hasType:
-		return objectNone
-	case !hasSrc && hasPrefixFold(trimSpaces(typ), "image/"):
-		return objectEmpty
-	case hasPrefixFold(trimSpaces(typ), "image/") || imageURL(src):
-		return objectNone // an image that did not load
-	case d.Tag(n) == dom.TagObject && (!hasSrc || e.hasFallback(n)):
-		return objectNone
-	}
-	return objectPlugin
-}
-
-// hasFallback reports whether n has content besides white space.
-func (e *engine) hasFallback(n dom.Ref) bool {
-	d := e.doc
-	for c := d.FirstChild(n); c != 0; c = d.Next(c) {
-		switch d.Kind(c) {
-		case dom.KindElement:
-			return true
-		case dom.KindText:
-			for _, b := range d.Data(c) {
-				if !isSpace(b) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-// imageURL reports whether URL u names an image, by its data: type or
-// its file extension.
-func imageURL(u []byte) bool {
-	u = trimSpaces(u)
-	if hasPrefixFold(u, "data:") {
-		return hasPrefixFold(u[5:], "image/")
-	}
-	for i, b := range u {
-		if b == '?' || b == '#' {
-			u = u[:i]
-			break
-		}
-	}
-	dot := -1
-	for i, b := range u {
-		switch b {
-		case '.':
-			dot = i
-		case '/':
-			dot = -1
-		}
-	}
-	if dot < 0 {
-		return false
-	}
-	ext := u[dot+1:]
-	for _, x := range [...]string{"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif", "apng"} {
-		if equalFold(ext, x) {
-			return true
-		}
-	}
-	return false
-}
-
 func hasPrefixFold(b []byte, p string) bool {
 	return len(b) >= len(p) && equalFold(b[:len(p)], p)
 }
@@ -782,40 +694,23 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 	}
 	switch t := d.Tag(n); t {
 	case dom.TagIframe:
-		e.frameImage(n, cx, cy, cw, ch)
+		e.frameImage(n, cx, cy, cw, ch, false)
 	case dom.TagObject, dom.TagEmbed:
 		switch e.objectKind(n) {
 		case objectImage:
-			e.image(n, s, cx, cy, cw, ch)
+			if root := e.svgImage(n); root != 0 {
+				e.svgDocument(root, cx, cy, cw, ch)
+			} else {
+				e.image(n, s, cx, cy, cw, ch)
+			}
 		case objectDoc:
-			e.frameImage(n, cx, cy, cw, ch)
+			e.frameImage(n, cx, cy, cw, ch, false)
 		case objectPlugin:
-			e.pluginMessage(cx, cy, cw, ch)
+			e.frameImage(n, cx, cy, cw, ch, true)
 		}
 	}
 	e.decorate(s, bg, x0, y0, bw, bh)
 	return w, h, asc
-}
-
-var pluginText = []byte("Couldn't load plugin.")
-
-// pluginMessage draws Chrome's message for a plugin that did not load,
-// as EmbeddedObjectPainter does: bold text in the small control font,
-// 16px less 2pt of Arial, translucent black on an 18px translucent white
-// pill, both centered in the content box at (x, y), w×h, whatever the
-// element's own font.
-func (e *engine) pluginMessage(x, y, w, h float32) {
-	ts := style.Style{Face: font.Bold, Gen: style.GenSans, Size: 16 - 2*96/72., Color: 0x8c000000, Weight: 700}
-	a, desc, _ := e.vmetrics(&ts)
-	tw := e.measure(pluginText, &ts)
-	cx, cy := x+w/2, y+h/2
-	c0 := e.list.Cmds.Len()
-	bw := lu(tw + 12)
-	bx, by := lu(cx-bw/2), lu(cy-9)
-	r := [4][2]float32{{5, 5}, {5, 5}, {5, 5}, {5, 5}}
-	e.shape(snap(bx), snap(by), snap(bx+bw), snap(by+18), &r, 0x33ffffff, nil, 0)
-	e.text(pluginText, &ts, cx-tw/2, cy-(a+desc)/2+a)
-	e.clip(c0, x, y, x+w, y+h)
 }
 
 func hexDigit(c byte) uint32 {

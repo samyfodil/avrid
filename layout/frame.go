@@ -14,10 +14,13 @@ import (
 // which the page paints the document into when painting reaches it.
 
 // Frame is a frame element Node and the image its document is painted
-// into, which a CmdImage draws.
+// into, which a CmdImage draws. Placeholder is set for an object or embed
+// of a plugin type, whose document is Chrome's placeholder for a plugin
+// it does not have.
 type Frame struct {
-	Node  dom.Ref
-	Image pagemem.Ref
+	Node        dom.Ref
+	Image       pagemem.Ref
+	Placeholder bool
 }
 
 // What a laid out document is: the page, or the document of a frame whose
@@ -29,9 +32,9 @@ const (
 	FrameDark
 )
 
-// frameImage draws frame element n's document into its content box at
-// (x, y), w×h.
-func (e *engine) frameImage(n dom.Ref, x, y, w, h float32) {
+// frameImage draws frame element n's document, or the plugin
+// placeholder's, into its content box at (x, y), w×h.
+func (e *engine) frameImage(n dom.Ref, x, y, w, h float32, plugin bool) {
 	x0, y0, x1, y1 := snap(x), snap(y), snap(x+w), snap(y+h)
 	if x1 <= x0 || y1 <= y0 {
 		return
@@ -43,11 +46,5 @@ func (e *engine) frameImage(n dom.Ref, x, y, w, h float32) {
 	if e.list.Frames.Cap() == 0 {
 		e.list.Frames = pagemem.NewVec[Frame](e.frame, 4)
 	}
-	e.list.Frames.Push(Frame{Node: n, Image: ref})
-}
-
-// isFrameDoc reports whether object or embed element n shows a document.
-func (e *engine) isFrameDoc(n dom.Ref) bool {
-	ie := e.imageEntry(n)
-	return ie != nil && ie.Doc
+	e.list.Frames.Push(Frame{Node: n, Image: ref, Placeholder: plugin})
 }

@@ -2,9 +2,10 @@ package page
 
 import (
 	"bytes"
-	"unsafe"
+	"encoding/base64"
 
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/imgdec"
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
@@ -92,7 +93,13 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 		paintLive(c, img, pix)
 		return
 	}
-	src, url, base, ok := fp.source(fr.Node)
+	var src, url, base []byte
+	ok := true
+	if fr.Placeholder {
+		src = []byte(pluginPlaceholder)
+	} else {
+		src, url, base, ok = fp.source(fr.Node)
+	}
 	if !ok {
 		return
 	}
@@ -108,7 +115,7 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 		ctx.urls[ctx.depth] = h0
 		ctx.origin, ctx.same = url, sameOrigin(fp.ctx.origin, url)
 	}
-	if style.Of(fp.doc, fr.Node).Scheme == style.SchemeDark {
+	if !fr.Placeholder && style.Of(fp.doc, fr.Node).Scheme == style.SchemeDark {
 		ctx.kind = layout.FrameDark
 	}
 	opt := *fp.opt
@@ -116,6 +123,9 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 	opt.MinHeight, opt.MaxHeight = int(img.H), int(img.H)
 	opt.BaseURL, opt.DocumentURL, opt.Charset = string(base), "", ""
 	opt.frame = &ctx
+	// The live page's cache holds what it decodes in its own memory,
+	// which the frame's document does not share.
+	opt.cache = nil
 	p, err := Load(src, opt)
 	if err != nil {
 		return
@@ -155,11 +165,91 @@ func (fp *framePainter) source(n dom.Ref) (src, url, base []byte, ok bool) {
 	if err != nil {
 		return nil, nil, nil, false
 	}
+	if imgdec.Type(b) != "" {
+		return imageDocument(b), url, url, true
+	}
 	if isDataURL(url) {
 		b = append([]byte(nil), b...)
 	}
 	return b, url, url, true
 }
+
+// imageDocument is the document Chrome makes of image file b to show it
+// in a frame: the image at the frame's corner, at its own size.
+func imageDocument(b []byte) []byte {
+	return []byte(`<html style="height: 100%;"><head></head>` +
+		`<body style="margin: 0px; height: 100%;"><img style="display: block; -webkit-user-select: none;" src="data:` +
+		imgdec.Type(b) + ";base64," + base64.StdEncoding.EncodeToString(b) + `"></body></html>`)
+}
+
+// pluginPlaceholder is the document Chrome shows for an object or embed
+// of a plugin type it has no plugin for: its puzzle-piece icon and a
+// message, centered on a light gray page, the message only when it fits.
+var pluginPlaceholder = `<!doctype html><html><head><meta charset="utf-8"><style>
+html, body {
+  -webkit-user-select: none;
+  font-family: sans-serif;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  text-align: center;
+  width: 100%;
+}
+h1 {
+  display: none;
+  font-size: 10pt;
+  font-weight: normal;
+  padding: 0pt 10pt;
+}
+#t {
+  background-color: #f7f7f7;
+  color: #646464;
+}
+#outer {
+  align-items: center;
+  box-sizing: border-box;
+  display: flex;
+  height: 100%;
+  justify-content: center;
+  position: absolute;
+  width: 100%;
+  flex-direction: column;
+}
+.icon {
+  max-height: 100%;
+  max-width: 100%;
+  opacity: .3;
+}
+@media (orientation: landscape) and (min-height: 2em) and (min-width: 14em) {
+  #outer {
+    flex-direction: row;
+  }
+  .icon {
+    max-height: 100%;
+    max-width: 50%;
+  }
+  h1 {
+    display: block;
+  }
+}
+@media (min-height: 7em) and (min-width: 6em) {
+  #outer {
+    flex-direction: column;
+  }
+  .icon {
+    max-height: 50%;
+    max-width: 100%;
+  }
+  h1 {
+    display: block;
+  }
+}
+</style></head><body id="t"><div id="outer"><img class="icon" src="data:image/svg+xml;base64,` +
+	base64.StdEncoding.EncodeToString([]byte(puzzleIcon)) + `"><h1 id="message">This plugin is not supported</h1></div></body></html>`
+
+// puzzleIcon is the icon of Chrome's plugin placeholder.
+const puzzleIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" fill="#626262"><path d="M0 0h48v48H0z" fill="none"/>` +
+	`<path d="M41 22h-3v-8c0-2.21-1.79-4-4-4h-8V7c0-2.76-2.24-5-5-5s-5 2.24-5 5v3H8c-2.21 0-3.98 1.79-3.98 4l-.01 7.6H7c2.98 0 5.4 2.42 5.4 5.4S9.98 32.4 7 32.4H4.01L4 40c0 2.21 1.79 4 4 4h7.6v-3c0-2.98 2.42-5.4 5.4-5.4 2.98 0 5.4 2.42 5.4 5.4v3H34c2.21 0 4-1.79 4-4v-8h3c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>`
 
 // baseURL is the document's base URL: its first <base href>, resolved
 // against the URL it was loaded from.
@@ -263,44 +353,6 @@ func withoutFragment(u []byte) []byte {
 
 func isDataURL(u []byte) bool {
 	return len(u) >= 5 && bytes.EqualFold(u[:5], []byte("data:"))
-}
-
-// isHTML reports whether an object or embed of type typ (empty if none)
-// whose resource at url is not an image loads a document: one whose type,
-// a data: URL's media type, or URL's file extension is HTML's or XHTML's.
-func isHTML(typ, url []byte) bool {
-	typ = trimSpace(typ)
-	if len(typ) > 0 {
-		return htmlType(typ)
-	}
-	if isDataURL(url) {
-		m := url[5:]
-		if i := bytes.IndexAny(m, ";,"); i >= 0 {
-			m = m[:i]
-		}
-		return htmlType(trimSpace(m))
-	}
-	u := withoutFragment(url)
-	if i := bytes.IndexByte(u, '?'); i >= 0 {
-		u = u[:i]
-	}
-	if i := bytes.LastIndexByte(u, '/'); i >= 0 {
-		u = u[i+1:]
-	}
-	i := bytes.LastIndexByte(u, '.')
-	if i < 0 {
-		return false
-	}
-	switch ext := unsafe.String(unsafe.SliceData(u[i+1:]), len(u)-i-1); {
-	case equalFoldStr(ext, "html"), equalFoldStr(ext, "htm"), equalFoldStr(ext, "xhtml"),
-		equalFoldStr(ext, "xht"), equalFoldStr(ext, "shtml"):
-		return true
-	}
-	return false
-}
-
-func htmlType(t []byte) bool {
-	return bytes.EqualFold(t, []byte("text/html")) || bytes.EqualFold(t, []byte("application/xhtml+xml"))
 }
 
 func equalFoldStr(a, b string) bool {

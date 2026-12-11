@@ -1,6 +1,7 @@
 package page
 
 import (
+	"bytes"
 	"cmp"
 	"slices"
 	"unsafe"
@@ -88,22 +89,27 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 			res.Images.Push(layout.ImageEntry{Node: n, Image: img, SVG: svg, Loading: loading(opt)})
 			scratch.Reset()
 		case t == dom.TagObject || t == dom.TagEmbed:
-			// Only an image is loaded; anything else is a plugin, which
-			// does not load.
-			name := "data"
-			if t == dom.TagEmbed {
-				name = "src"
-			}
-			src, ok := d.Attr(n, name)
-			if !ok || isSpace(src) {
+			// An image is loaded, and a document is shown as a frame, but
+			// for an SVG one, loaded as an image that sizes the box;
+			// anything else is a plugin, which Chrome has none for.
+			src := layout.ObjectURL(d, n)
+			if len(src) == 0 {
 				continue
 			}
 			u := resolve(scratch, base, src)
-			typ, _ := d.Attr(n, "type")
-			if img, svg := fetchImage(a, scratch, opt, svgs, u, byElement(d, n, false)); img != 0 || svg != 0 {
-				res.Images.Push(layout.ImageEntry{Node: n, Image: img, SVG: svg})
-			} else if isHTML(typ, u) {
-				res.Images.Push(layout.ImageEntry{Node: n, Doc: true})
+			switch layout.ObjectContent(d, n) {
+			case layout.ObjectImage:
+				img, svg, found := loadImage(a, scratch, opt, svgs, u, byElement(d, n, false))
+				res.Images.Push(layout.ImageEntry{Node: n, Image: img, SVG: svg, Failed: !found, Doc: found && img == 0 && svg == 0})
+			case layout.ObjectFrame:
+				// An object whose document is not found shows its fallback
+				// content, an embed the error page.
+				var svg dom.Ref
+				found := true
+				if svgURL(d, n, u) || t == dom.TagObject {
+					_, svg, found = loadImage(a, scratch, opt, svgs, u, byElement(d, n, false))
+				}
+				res.Images.Push(layout.ImageEntry{Node: n, SVG: svg, Doc: svg == 0 && (found || t == dom.TagEmbed), Failed: !found && t == dom.TagObject})
 			}
 			scratch.Reset()
 		case t == dom.TagVideo:
@@ -223,25 +229,45 @@ func fetch(a, scratch *pagemem.Arena, opt *Options, u []byte, by Initiator) page
 // fetchImage is fetch for an element's image, which may be an SVG
 // document: its root element is then returned instead.
 func fetchImage(a, scratch *pagemem.Arena, opt *Options, svgs *svgImages, u []byte, by Initiator) (pagemem.Ref, dom.Ref) {
+	img, svg, _ := loadImage(a, scratch, opt, svgs, u, by)
+	return img, svg
+}
+
+// svgURL reports whether object or embed n names an SVG document, by its
+// type or, without one, URL u's extension.
+func svgURL(d *dom.Document, n dom.Ref, u []byte) bool {
+	if t, ok := d.Attr(n, "type"); ok && len(t) > 0 {
+		return asciiEqualFold(t, "image/svg+xml")
+	}
+	u = withoutFragment(u)
+	if i := bytes.IndexByte(u, '?'); i >= 0 {
+		u = u[:i]
+	}
+	return len(u) > 4 && asciiEqualFold(u[len(u)-4:], ".svg")
+}
+
+// loadImage is fetchImage that also reports whether the image's URL was
+// found, whatever it holds.
+func loadImage(a, scratch *pagemem.Arena, opt *Options, svgs *svgImages, u []byte, by Initiator) (pagemem.Ref, dom.Ref, bool) {
 	if len(u) == 0 {
-		return 0, 0
+		return 0, 0, false
 	}
 	s := unsafe.String(unsafe.SliceData(u), len(u))
 	b, err := load(opt, scratch, s, KindImage, by)
 	if err != nil {
-		return 0, 0
+		return 0, 0, false
 	}
 	if isSVG(b) {
 		root := svgs.load(b, a, scratch)
 		if root != 0 {
 			svgs.images(root, a, scratch, opt)
 		}
-		return 0, root
+		return 0, root, true
 	}
 	if opt.cache != nil {
-		return opt.cache.image(opt, scratch, s, b), 0
+		return opt.cache.image(opt, scratch, s, b), 0, true
 	}
-	return decode(a, scratch, opt, b), 0
+	return decode(a, scratch, opt, b), 0, true
 }
 
 // decode decodes image file b into a layout.Image record in a, or 0.

@@ -255,8 +255,7 @@ Each test:
   scripts whose fallback fonts avrid measures differently from Chrome
   (Armenian, Georgian, Thai) sit up to a few pixels off.
 - Frames: an iframe shows its `srcdoc` or the document its `src` loads,
-  and an object or embed shows an HTML document (by its `type`, a
-  `data:` URL's media type or the URL's extension) as one. The document
+  and an object or embed its document (see below) as one. The document
   is laid out at the content box's size and painted at the frame's place
   in paint order, its canvas transparent unless its color scheme is not
   the frame element's. As in Chrome, a frame of the page's origin
@@ -274,6 +273,28 @@ Each test:
   same-origin frame's paths are cut at its own 256px raster tiles, not
   the page's, so their antialiasing can differ where they cross one.
   A frame is not scrolled to its URL's fragment.
+- `<object>` and `<embed>`: as in Chrome, what one shows follows its
+  `type` (lowercased, without parameters) or else the type Chrome knows
+  its URL's extension by. An image type shows the image, sized as an
+  `<img>`'s. A document type (text, XML, JSON, script, SVG) or a URL of no
+  known type shows the document as a frame, 300×150 unless sized: an
+  image it answers with as Chrome's image document, the image at the
+  frame's corner, and an SVG document sized as an SVG image but drawn at
+  its own size. Any other type is a plugin, which Chrome has none for:
+  an object shows its fallback content (anything but white space and
+  `<param>`), and otherwise, as an embed, Chrome's "This plugin is not
+  supported" placeholder, its document drawn in the box. An object with
+  neither `data` nor `type` shows its fallback or else a blank 300×150
+  box, as does one of a document type without `data`; an image type
+  without a URL is an empty box. An object whose image or document is
+  not found shows its fallback; an embed then shows an empty box or the
+  error page. An embed with neither `src` nor `type` makes no box. To
+  tell a missing document, an object fetches it as an image would, so an
+  embed or frame loading the same missing URL finds it failed too. PDF
+  shows the placeholder rather than Chrome's viewer, and in a
+  placeholder that shows its message, the icon's antialiased edges can be
+  a level off Chrome's, which antialiases an image otherwise in a
+  document with text.
 - Multi-column layout: `columns`, `column-count`, `column-width`,
   `column-gap` (`normal` is 1em), `column-rule`, `column-fill` and
   `column-span: all` on a multi-column container's children, with
@@ -497,8 +518,12 @@ Each test:
   rectangle or ellipse is rasterized into a mask of its bounding box at
   layout time, and one whose box clipped to the viewport is over 4M pixels
   is not drawn. An `<img>` of an SVG document is drawn like inline SVG,
-  styled by its own sheets, and so is an SVG background, in at most 64
-  tiles and without the painting area's rounded corners. An SVG `<image>`
+  styled by its own sheets (one without a `viewBox` laid out at its
+  natural size and scaled to the box, as Chrome draws it), and so is an
+  SVG background, in at most 64 tiles and without the painting area's
+  rounded corners. As in Chrome, an opacity over a single image, a
+  bitmap's or an SVG image's, blends it as an image drawn with that
+  alpha. An SVG `<image>`
   draws a raster image (`href` or `xlink:href`, a `data:` URL or a loaded
   resource) in its `x`, `y`, `width` and `height` box, its natural size
   when they are `auto`, fitted by `preserveAspectRatio` (meet, or slice

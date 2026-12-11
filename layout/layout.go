@@ -37,6 +37,11 @@ type engine struct {
 	selBottom float32             // the bottom of the focused text area's last line
 	selBase   float32             // and its baseline below its top
 	stickies  pagemem.Vec[sticky]
+	// imageMasks are the coverage masks the SVG images drawn draw, each
+	// with its image's number from 1, which an opacity blends as Chrome
+	// blends the one image it folds it into (see loneImage).
+	imageMasks pagemem.Vec[[2]uint32]
+	images     uint32
 	// borderDepth is the deepest the layers of a border's opacity groups
 	// nest.
 	borderDepth int
@@ -841,13 +846,17 @@ func (e *engine) inlineLevel(n dom.Ref) bool {
 	return false
 }
 
-// skipped reports whether n generates no box: display none, columns, and
-// the content of a closed details element other than its summary.
+// skipped reports whether n generates no box: display none, columns, an
+// embed without src or type, and the content of a closed details element
+// other than its summary.
 func (e *engine) skipped(parent, n dom.Ref) bool {
 	d := e.doc
 	if d.Kind(n) == dom.KindElement {
 		switch e.styleOf(n).Display {
 		case style.DisplayNone, style.DisplayColumn, style.DisplayColumnGroup:
+			return true
+		}
+		if e.noEmbed(n) {
 			return true
 		}
 	}

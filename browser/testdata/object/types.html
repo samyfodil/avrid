@@ -1,0 +1,36 @@
+<!doctype html><html><body style="margin:8px;font:16px Arial;line-height:1">
+<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px">
+<div class=c><object id=o1 data="pic"></object>|</div>
+<div class=c><object id=o2 data="inner"></object>|</div>
+<div class=c><object id=o3 data="pic.png" type="text/html"></object>|</div>
+<div class=c><object id=o4 data="inner.html" type="image/png"></object>|</div>
+<div class=c><object id=o5 data="inner.html" type="image/png">fb</object>|</div>
+<div class=c><object id=o6 data="x.foo"></object>|</div>
+<div class=c><object id=o7 data="x.foo">fb</object>|</div>
+<div class=c><object id=o8 data="missing.html"></object>|</div>
+<div class=c><object id=o9 data="missing.html">fb</object>|</div>
+<div class=c><object id=o10 data="shape.svg" width=120></object>|</div>
+<div class=c><object id=o11 data="x.zip"></object>|</div>
+<div class=c><embed id=e1 src="pic">|</div>
+<div class=c><embed id=e2 src="gone.html">|</div>
+<div class=c><embed id=e3 src="pic.png" type="text/html">|</div>
+<div class=c><embed id=e4 src="x.zip">|</div>
+<div class=c><embed id=e5>|</div>
+<div class=c><embed id=e6 type="application/x-foo">|</div>
+<div class=c><embed id=e7 type="text/html">|</div>
+<div class=c><embed id=e8 src="">|</div>
+<div class=c><embed id=e9 src="pic.png">|</div>
+<div class=c><embed id=e10 src="pic.png" width=50 height=40>|</div>
+<div class=c><embed id=e11 src="shape.svg">|</div>
+<div class=c><embed id=e12 src="inner.html">|</div>
+<div class=c><embed id=e13 src="inner.html" style="width:70px;height:40px">|</div>
+<div class=c><embed id=e14 src="missing.png">|</div>
+<div class=c><embed id=e15 type="image/png">|</div>
+<div class=c><embed id=e16 src="pic.png" type="application/x-foo">|</div>
+<div class=c><embed id=e17 type="application/x-foo" style="width:100px;height:20px;display:block">|</div>
+<div class=c><embed id=e18 src="pic.png" style="display:none">|</div>
+</div>
+<style>.c { width: 310px }</style>
+<script>
+function probe() { return [...document.querySelectorAll('[id]')].map(e => { const r = e.getBoundingClientRect(); return e.id + ' ' + [r.x, r.y, r.width, r.height].join(' ') + ' ' + getComputedStyle(e).display; }).join('\n'); }
+</script>

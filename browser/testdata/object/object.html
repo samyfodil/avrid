@@ -1,0 +1,34 @@
+<!doctype html><html><body style="margin:8px;font:16px Arial;line-height:1">
+<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px">
+<div class=c><object id=o1></object>|</div>
+<div class=c><object id=o2> </object>|</div>
+<div class=c><object id=o3>fb</object>|</div>
+<div class=c><object id=o4><param name=a value=b></object>|</div>
+<div class=c><object id=o5 type="application/x-foo"></object>|</div>
+<div class=c><object id=o6 type="application/x-foo">fb</object>|</div>
+<div class=c><object id=o7 type="text/html"></object>|</div>
+<div class=c><object id=o8 data="">fb</object>|</div>
+<div class=c><object id=o9 data=""></object>|</div>
+<div class=c><object id=o10 data="pic.png"></object>|</div>
+<div class=c><object id=o11 data="pic.png" width=100 height=50></object>|</div>
+<div class=c><object id=o12 data="pic.png" style="width:60px"></object>|</div>
+<div class=c><object id=o13 data="shape.svg"></object>|</div>
+<div class=c><object id=o14 data="inner.html"></object>|</div>
+<div class=c><object id=o15 data="inner.html" width=120 height=60></object>|</div>
+<div class=c><object id=o16 data="inner.html" style="width:90px;height:40px;border:2px solid #555;padding:3px"></object>|</div>
+<div class=c><object id=o17 data="missing.png"></object>|</div>
+<div class=c><object id=o18 data="missing.png">fb</object>|</div>
+<div class=c><object id=o19 data="pic.png" type="application/x-foo"></object>|</div>
+<div class=c><object id=o20 data="pic.png" type="application/x-foo">fb</object>|</div>
+<div class=c><object id=o21 type="image/png"></object>|</div>
+<div class=c><object id=o22 data="inner.html" type="application/x-foo"></object>|</div>
+<div class=c><object id=o23 type="application/x-foo" width=120 height=60></object>|</div>
+<div class=c><object id=o24 type="application/x-foo" style="display:block"><embed id=e10 type="application/x-foo" width=50 height=40></object>|</div>
+<div class=c><object id=o25 data="pic.png"><embed id=e11 src="pic.png"></object>|</div>
+<div class=c><object id=o26 data="pic.png" type="image/png" style="height:15px"></object>|</div>
+<div class=c><object id=o27 type="APPLICATION/X-FOO ; a=b"></object>|</div>
+</div>
+<style>.c { width: 310px }</style>
+<script>
+function probe() { return [...document.querySelectorAll('[id]')].map(e => { const r = e.getBoundingClientRect(); return e.id + ' ' + [r.x, r.y, r.width, r.height].join(' ') + ' ' + getComputedStyle(e).display; }).join('\n'); }
+</script>

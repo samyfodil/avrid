@@ -1,0 +1,16 @@
+<!doctype html><html><body style="margin:8px;font:16px Arial;line-height:1">
+<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px">
+<div class=c><object id=p1 type="application/x-foo" width=250 height=40></object>|</div>
+<div class=c><object id=p2 type="application/x-foo" width=80 height=80></object>|</div>
+<div class=c><object id=p3 type="application/x-foo" width=224 height=32></object>|</div>
+<div class=c><object id=p4 type="application/x-foo" width=223 height=32></object>|</div>
+<div class=c><object id=p5 type="application/x-foo" width=96 height=112></object>|</div>
+<div class=c><embed id=p6 type="application/x-foo" style="width:200px;height:20px;border:3px solid #48c;padding:5px 9px">|</div>
+<div class=c><embed id=p7 type="application/x-foo" width=40 height=120>|</div>
+<div class=c><embed id=p8 type="application/x-foo" width=300 height=200 style="color-scheme:dark;font:italic 30px serif">|</div>
+<div class=c><object id=p9 type="application/x-foo" style="width:20px;height:10px"></object>|</div>
+</div>
+<style>.c { width: 310px }</style>
+<script>
+function probe() { return [...document.querySelectorAll('[id]')].map(e => { const r = e.getBoundingClientRect(); return e.id + ' ' + [r.x, r.y, r.width, r.height].join(' ') + ' ' + getComputedStyle(e).display; }).join('\n'); }
+</script>
