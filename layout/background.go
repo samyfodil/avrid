@@ -670,14 +670,40 @@ func gradient(g *Gradient, img *style.Image, stops []style.Stop, w, h float32) {
 
 		return
 	}
-	g.Radial = 1
 	cx, cy := img.At[0]+img.AtPct[0]*w/100, img.At[1]+img.AtPct[1]*h/100
+	if img.Kind == style.ImageConic {
+		conic(g, img, stops, cx, cy)
+		return
+	}
+	g.Radial = 1
 	rx, ry := radialExtent(img, cx, cy, w, h)
 	rx, ry = max(rx, 1e-3), max(ry, 1e-3)
 	g.P = [4]float32{cx, cy, rx, ry}
 	if _, _, spread := gradientStops(g, stops, rx, true, img.Space, img.Hue); !spread {
 		g.Skia = SkiaRadial
 		g.P = [4]float32{cx, cy, 1 / rx, 1 / (rx / ry)}
+	}
+}
+
+// conic fills g for conic gradient img centered at (cx, cy), as Blink's
+// ConicGradient hands it to Skia's sweep gradient: rotated by its start
+// angle less 90 degrees, Skia's sweep starting along x, its stops at
+// fractions of a turn, and, spread over [0, 1], the angles of the first
+// and last as the sweep's start and end. A sweep over at least a whole
+// turn Skia clamps rather than repeats.
+func conic(g *Gradient, img *style.Image, stops []style.Stop, cx, cy float32) {
+	g.Skia = SkiaConic
+	g.P = [4]float32{cx, cy, img.Angle - 90}
+	g.Sweep = [2]float32{0, 1}
+	first, last, spread := gradientStops(g, stops, 360, true, img.Space, img.Hue)
+	g.T0, g.K = 0, 1
+	if !spread {
+		return
+	}
+	t0, t1 := float32(first*360)/360, float32(last*360)/360
+	g.Sweep = [2]float32{-t0, 1 / (t1 - t0)}
+	if first <= 0 && last >= 1 {
+		g.Repeat = 0
 	}
 }
 

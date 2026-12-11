@@ -34,7 +34,7 @@ func (c *computed) images(top pagemem.Ref) string {
 			b.WriteString("none")
 		case style.ImageURL:
 			b.WriteString(`url("` + cssEscape(c.absURL(string(m.Slice(img.URL, img.URLLen)))) + `")`)
-		case style.ImageLinear, style.ImageRadial:
+		case style.ImageLinear, style.ImageRadial, style.ImageConic:
 			c.gradient(&b, img, stops)
 		}
 		ref = img.Next
@@ -87,6 +87,18 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 		case img.To == 0 && img.Angle != 180:
 			head = append(head, num(img.Angle)+"deg")
 		}
+	} else if img.Kind == style.ImageConic {
+		b.WriteString("conic-gradient(")
+		var from []string
+		if img.Angle != 0 {
+			from = append(from, "from "+num(img.Angle)+"deg")
+		}
+		if img.At != [2]float32{} || img.AtPct != [2]float32{50, 50} {
+			from = append(from, "at "+lengthPct(img.At[0], img.AtPct[0], true)+" "+lengthPct(img.At[1], img.AtPct[1], true))
+		}
+		if len(from) > 0 {
+			head = append(head, strings.Join(from, " "))
+		}
 	} else {
 		b.WriteString("radial-gradient(")
 		var shape []string
@@ -131,7 +143,13 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 			b.WriteString(", ")
 		}
 		b.WriteString(c.color(st.Color))
-		if st.Kind != style.StopAuto {
+		switch {
+		case st.Kind == style.StopAuto:
+		case img.Kind == style.ImageConic && st.Kind&style.StopPct != 0:
+			b.WriteString(" " + num(st.Pct) + "%")
+		case img.Kind == style.ImageConic:
+			b.WriteString(" " + num(st.Pos) + "deg")
+		default:
 			b.WriteString(" " + lengthPct(st.Pos, st.Pct, st.Kind&style.StopPct != 0))
 		}
 	}

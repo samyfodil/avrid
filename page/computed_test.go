@@ -130,6 +130,65 @@ func TestComputedValues(t *testing.T) {
 	}
 }
 
+// TestComputedConic checks the values Chrome's getComputedStyle gives for
+// conic gradients, and for gradients' positions with edge offsets
+// (zz_loc/conicom/probe.mjs, probe2.mjs).
+func TestComputedConic(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"conic-gradient(red, blue)", "conic-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(from 45deg at 30% 40%, #f00 0deg, #00f 90deg)", "conic-gradient(from 45deg at 30% 40%, rgb(255, 0, 0) 0deg, rgb(0, 0, 255) 90deg)"},
+		{"conic-gradient(#000 25%, #fff 0 50%)", "conic-gradient(rgb(0, 0, 0) 25%, rgb(255, 255, 255) 0deg, rgb(255, 255, 255) 50%)"},
+		{"repeating-conic-gradient(#f00 0 10deg, #00f 10deg 20deg)", "repeating-conic-gradient(rgb(255, 0, 0) 0deg, rgb(255, 0, 0) 10deg, rgb(0, 0, 255) 10deg, rgb(0, 0, 255) 20deg)"},
+		{"conic-gradient(from 0.25turn at 10px 60px, red, blue 50%)", "conic-gradient(from 90deg at 10px 60px, rgb(255, 0, 0), rgb(0, 0, 255) 50%)"},
+		{"conic-gradient(in oklch longer hue, red, blue)", "conic-gradient(in oklch longer hue, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(from 1rad, red 1grad, blue)", "conic-gradient(from 57.2958deg, rgb(255, 0, 0) 0.9deg, rgb(0, 0, 255))"},
+		{"conic-gradient(at left top, red, blue)", "conic-gradient(at 0% 0%, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(from 0deg at center, red, blue)", "conic-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(red 10px, blue)", "none"},
+		{"conic-gradient(red calc(10deg + 5%), blue)", "none"},
+		{"conic-gradient(from 90deg in hsl, red, blue)", "conic-gradient(from 90deg in hsl, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(at 20% 30% in srgb, red 0, blue 1turn)", "conic-gradient(at 20% 30%, rgb(255, 0, 0) 0deg, rgb(0, 0, 255) 360deg)"},
+		{"conic-gradient(in srgb from 10deg, red, blue)", "conic-gradient(from 10deg, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(from 720deg, red, blue)", "conic-gradient(from 720deg, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(at right 10px bottom 20%, red, blue)", "conic-gradient(at calc(100% - 10px) 80%, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(from 10deg at right 10px bottom 20% in hsl, red, blue)", "conic-gradient(from 10deg at calc(100% - 10px) 80% in hsl, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"conic-gradient(at left 5px center in oklab, red, blue)", "none"},
+		{"conic-gradient(at center bottom 3px, red, blue)", "none"},
+		{"radial-gradient(at right 10px bottom 20%, red, blue)", "radial-gradient(at calc(100% - 10px) 80%, rgb(255, 0, 0), rgb(0, 0, 255))"},
+		{"radial-gradient(circle at right 10px top, red, blue)", "none"},
+		{"radial-gradient(at left 5px top 5px 1px, red, blue)", "none"},
+	}
+	var src strings.Builder
+	for i, c := range cases {
+		fmt.Fprintf(&src, "<div id=c%d style='background-image:%s'></div>", i, c.in)
+	}
+	p, err := Open([]byte(src.String()), Options{Width: 800, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for i, c := range cases {
+		if got := p.ElementByID(fmt.Sprintf("c%d", i)).ComputedStyle("background-image"); got != c.want {
+			t.Errorf("%s: %q, Chrome %q", c.in, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		v    string
+		want bool
+	}{
+		{"conic-gradient(red, blue)", true},
+		{"repeating-conic-gradient(red, blue)", true},
+		{"repeating-linear-gradient(red, blue)", true},
+		{"repeating-radial-gradient(red, blue)", true},
+		{`conic-gradient(red, blue) / "x"`, true},
+		{"cross-fade(url(a.png), url(b.png))", false},
+	} {
+		if got := p.Supports("(content: " + c.v + ")"); got != c.want {
+			t.Errorf("CSS.supports content %s: %v, Chrome %v", c.v, got, c.want)
+		}
+	}
+}
+
 // TestComputedMore checks more properties' values against Chrome's.
 func TestComputedMore(t *testing.T) {
 	const src = `<style>body{margin:8px;font:16px Arial, sans-serif}

@@ -316,15 +316,27 @@ func (a *applier) center(r *reader, vals *[maxShapeValues][2]float32, at int) bo
 }
 
 // shapePosition reads a position, also in its three- and four-value forms
-// of keywords with offsets.
+// of keywords with offsets, that ends r.
 func (a *applier) shapePosition(r *reader, px, pct *[2]float32) bool {
+	return a.edgePosition(r, px, pct, true) && r.done()
+}
+
+// edgePosition reads a position, also in its four-value form of keywords
+// with offsets and, if three, its three-value one, up to the end of r, a
+// comma or "in".
+func (a *applier) edgePosition(r *reader, px, pct *[2]float32, three bool) bool {
+	end := func() bool {
+		t := r.peek()
+		return t == nil || t.Kind == css.Comma || t.Kind == css.Ident && equalFold(r.text(t), "in")
+	}
 	save := r.i
-	if a.position(r, px, pct) && r.done() {
+	if a.position(r, px, pct) && end() {
 		return true
 	}
 	r.i = save
 	l := a.lengths(a.emSize())
 	set := [2]bool{}
+	offsets := 0
 	for k := 0; k < 2; k++ {
 		w, ok := r.ident()
 		if !ok {
@@ -352,7 +364,7 @@ func (a *applier) shapePosition(r *reader, px, pct *[2]float32) bool {
 		}
 		set[axis] = true
 		px[axis], pct[axis] = 0, edge
-		if t := r.peek(); t != nil && t.Kind != css.Ident && edge != 50 {
+		if t := r.peek(); !end() && t.Kind != css.Ident && edge != 50 {
 			v, ok := l.lengthPct(r, false)
 			if !ok {
 				return false
@@ -361,9 +373,10 @@ func (a *applier) shapePosition(r *reader, px, pct *[2]float32) bool {
 				v = lenPct{px: -v.px, pct: 100 - v.pct}
 			}
 			px[axis], pct[axis] = v.px, v.pct
+			offsets++
 		}
 	}
-	return r.done()
+	return (three || offsets == 2) && end()
 }
 
 func (a *applier) circle(r *reader, vals *[maxShapeValues][2]float32, cs *ClipShape) (int, bool) {

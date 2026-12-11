@@ -49,7 +49,7 @@ func (e *engine) borderImage(ex *style.Ext, x0, y0, x1, y1 float32, bw [4]int32)
 		pix = ent.Image
 		im := (*Image)(e.mem.Ptr(pix))
 		iw, ih = float32(im.W), float32(im.H)
-	case style.ImageLinear, style.ImageRadial:
+	case style.ImageLinear, style.ImageRadial, style.ImageConic:
 		if aw <= 0 || ah <= 0 {
 			return true
 		}

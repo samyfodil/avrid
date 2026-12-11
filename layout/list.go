@@ -382,8 +382,12 @@ type Gradient struct {
 	Space uint32
 	// Skia, if not 0, says P holds what Skia maps pixels by: SkiaLinear
 	// the x row of the matrix to a linear gradient's unit line, SkiaRadial
-	// a radial one's center, inverse radius and vertical scale.
+	// a radial one's center, inverse radius and vertical scale, SkiaConic a
+	// conic one's center and the degrees Blink rotates Skia's sweep by.
 	Skia uint32
+	// Sweep is a SkiaConic gradient's t bias and scale, from the angles
+	// Blink spreads its stops over, or 0 and 1.
+	Sweep [2]float32
 	// Off is the fraction of a pixel a transform that only moves the
 	// gradient moves its tile's origin by, past the whole pixels given.
 	Off [2]float32
@@ -402,6 +406,7 @@ func (g *Gradient) Kernel() bool {
 const (
 	SkiaLinear = 1 + iota
 	SkiaRadial
+	SkiaConic
 )
 
 // SkiaT is the t Skia's raster pipeline computes at pixel (x, y) of the
@@ -411,9 +416,12 @@ const (
 func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 	px, py := float32(x)+0.5, float32(y)+0.5
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
-	if g.Skia == SkiaLinear {
+	switch g.Skia {
+	case SkiaLinear:
 		sx, kx, tx := g.linear(ox, oy)
 		return fma32(px, sx, fma32(py, kx, tx))
+	case SkiaConic:
+		return g.sweep(g.conic(ox, oy).apply(px, py))
 	}
 	sx, tx, sy, ty := g.radial(ox, oy)
 	u, v := fma32(px, sx, tx), fma32(py, sy, ty)
@@ -424,6 +432,13 @@ func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) {
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	py := float32(y) + 0.5
+	if g.Skia == SkiaConic {
+		m := g.conic(ox, oy)
+		for i := range ts {
+			ts[i] = g.sweep(m.apply(float32(x+i)+0.5, py))
+		}
+		return
+	}
 	if g.Skia != SkiaLinear {
 		sx, tx, sy, ty := g.radial(ox, oy)
 		v := fma32(py, sy, ty)
@@ -1166,6 +1181,54 @@ func (g *Gradient) linear(ox, oy float32) (sx, kx, tx float32) {
 	itx, ity := float32(-mx*ix), float32(-my*iy)
 	sx, kx = float32(float64(g.P[0])*float64(ix)), float32(float64(g.P[1])*float64(iy))
 	return sx, kx, float32(float64(g.P[0])*float64(itx)+float64(g.P[1])*float64(ity)) + g.P[2]
+}
+
+// conic is the matrix Skia maps pixels to a SkiaConic gradient's center
+// by, drawn with its tile's origin at (ox, oy): g's Piece, if it has one,
+// rotated about the center as Blink rotates Skia's sweep, after the
+// canvas's move, inverted, then moved by the center.
+func (g *Gradient) conic(ox, oy float32) skMatrix {
+	cx, cy := g.P[0], g.P[1]
+	m := skIdentity
+	if p := g.Piece; p[0] != 0 {
+		m = skMatrix{p[0], 0, p[2], 0, p[1], p[3]}
+	}
+	if g.P[2] != 0 {
+		m = skConcat(m, skRotate(g.P[2], cx, cy))
+	}
+	inv, ok := skInvert(skConcat(skMatrix{1, 0, ox, 0, 1, oy}, m))
+	if !ok {
+		return skMatrix{}
+	}
+	return skConcat(skMatrix{1, 0, -cx, 0, 1, -cy}, inv)
+}
+
+// sweep is the t of Skia's sweep gradient at (x, y) from its center: the
+// xy_to_unit_angle stage's turn, biased and scaled by g's Sweep.
+func (g *Gradient) sweep(x, y float32) float32 {
+	xa, ya := abs32(x), abs32(y)
+	slope := min(xa, ya) / max(xa, ya)
+	s := float32(slope * slope)
+	p := float32(s * -7.0547382347285747528076171875e-3)
+	p = float32(s * (2.476101927459239959716796875e-2 + p))
+	p = float32(s * (-5.185396969318389892578125e-2 + p))
+	phi := float32(slope * (0.15912117063999176025390625 + p))
+	if xa < ya {
+		phi = 0.25 - phi
+	}
+	if x < 0 {
+		phi = 0.5 - phi
+	}
+	if y < 0 {
+		phi = 1 - phi
+	}
+	if phi != phi {
+		phi = 0
+	}
+	if b, k := g.Sweep[0], g.Sweep[1]; b != 0 || k != 1 {
+		phi = fma32(phi, k, float32(k*b))
+	}
+	return phi
 }
 
 // radial is the matrix Skia maps pixels to a SkiaRadial gradient's unit

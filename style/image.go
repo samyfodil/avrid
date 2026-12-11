@@ -13,6 +13,7 @@ const (
 	ImageURL = iota + 1
 	ImageLinear
 	ImageRadial
+	ImageConic
 )
 
 // Radial gradient extents.
@@ -52,7 +53,7 @@ type Image struct {
 	// given, as getComputedStyle prints them.
 	To, In    uint8
 	_         uint8
-	Angle     float32 // degrees clockwise from "to top"
+	Angle     float32 // degrees clockwise from "to top"; a conic one's "from"
 	R         [2]float32
 	At, AtPct [2]float32
 	URL       pagemem.Ref // ImageURL: the URL as written, in style memory
@@ -71,7 +72,7 @@ const (
 // Stop is a gradient color stop.
 type Stop struct {
 	Color    uint32
-	Pos, Pct float32 // StopAt: px plus percent of the gradient line
+	Pos, Pct float32 // StopAt: px (a conic gradient's degrees) plus percent of the gradient line
 	Kind     uint32
 	// Exact is 1 when the gradient is interpolated in a space other than
 	// sRGB or has a lab(), lch(), oklab() or oklch() color: RGB is then
@@ -194,6 +195,9 @@ func (a *applier) imageValue(r *reader) (pagemem.Ref, bool) {
 		case equalFold(name, "radial-gradient"), equalFold(name, "repeating-radial-gradient"):
 			img.Kind = ImageRadial
 			ok = a.radial(&args, &img)
+		case equalFold(name, "conic-gradient"), equalFold(name, "repeating-conic-gradient"):
+			img.Kind = ImageConic
+			ok = a.conic(&args, &img)
 		default:
 			r.i = save
 			return 0, false
@@ -204,7 +208,7 @@ func (a *applier) imageValue(r *reader) (pagemem.Ref, bool) {
 		n := 0
 		var srcs [maxStops]srcColor
 		if ok {
-			n, ok = a.stops(&args, &stops, &srcs)
+			n, ok = a.stops(&args, &stops, &srcs, img.Kind == ImageConic)
 		}
 		if !ok {
 			return 0, false
@@ -460,7 +464,40 @@ loop:
 		img.Ellipse = 1
 	}
 	if r.keyword("at") {
-		if !a.position(r, &img.At, &img.AtPct) {
+		if !a.edgePosition(r, &img.At, &img.AtPct, false) {
+			return false
+		}
+		got = true
+	}
+	if !in && got {
+		if in, ok = a.interpolation(r, img); !ok {
+			return false
+		}
+	}
+	if !got && !in {
+		return true
+	}
+	return r.comma()
+}
+
+// conic reads a conic gradient's start angle and center, if any, and the
+// comma after them.
+func (a *applier) conic(r *reader, img *Image) bool {
+	img.AtPct = [2]float32{50, 50}
+	in, ok := a.interpolation(r, img)
+	if !ok {
+		return false
+	}
+	got := false
+	if r.keyword("from") {
+		deg, ok := a.angle(r)
+		if !ok {
+			return false
+		}
+		img.Angle, got = float32(deg), true
+	}
+	if r.keyword("at") {
+		if !a.edgePosition(r, &img.At, &img.AtPct, false) {
 			return false
 		}
 		got = true
@@ -554,15 +591,35 @@ func resolveSpace(img *Image, stops []Stop, srcs []srcColor) {
 
 // stops reads a gradient's color stops, and into srcs their colors as
 // Blink keeps them; hints between them are read and ignored.
-func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor) (int, bool) {
+func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor, conic bool) (int, bool) {
 	l := a.lengths(a.emSize())
 	ex := &l.exact
+	// at reads a stop's position: a length-percentage, or an angle or a
+	// percentage in a conic gradient.
+	at := func() (v, pct float32, ok bool) {
+		if !conic {
+			lp, ok := l.lengthPct(r, false)
+			return lp.px, lp.pct, ok
+		}
+		if t := r.peek(); t != nil && t.Kind == css.Percentage {
+			r.i++
+			return 0, float32(t.Num), true
+		}
+		deg, ok := a.angle(r)
+		return float32(deg), 0, ok
+	}
 	n := 0
 	for !r.done() {
 		*ex = exactColor{}
 		c, current, ok := l.color(r)
 		if !ok {
-			if _, _, ok := l.length(r); ok && n > 0 && r.comma() {
+			hint := false
+			if conic {
+				_, _, hint = at()
+			} else {
+				_, _, hint = l.length(r)
+			}
+			if hint && n > 0 && r.comma() {
 				continue
 			}
 			return 0, false
@@ -581,8 +638,8 @@ func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor
 		for k := 0; k < 2; k++ {
 			st := Stop{Color: c}
 			pct := r.peek() != nil && r.peek().Kind == css.Percentage
-			if v, ok := l.lengthPct(r, false); ok {
-				st.Pos, st.Pct, st.Kind = v.px, v.pct, StopAt
+			if v, p, ok := at(); ok {
+				st.Pos, st.Pct, st.Kind = v, p, StopAt
 				if pct {
 					st.Kind |= StopPct
 				}

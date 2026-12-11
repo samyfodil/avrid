@@ -5023,7 +5023,9 @@ func validContent(r *reader) bool {
 					return false
 				}
 			case equalFold(name, "url"), equalFold(name, "image"), equalFold(name, "linear-gradient"),
-				equalFold(name, "radial-gradient"), equalFold(name, "image-set"), equalFold(name, "-webkit-image-set"):
+				equalFold(name, "radial-gradient"), equalFold(name, "conic-gradient"),
+				equalFold(name, "repeating-linear-gradient"), equalFold(name, "repeating-radial-gradient"),
+				equalFold(name, "repeating-conic-gradient"), equalFold(name, "image-set"), equalFold(name, "-webkit-image-set"):
 			default:
 				return false
 			}

@@ -491,7 +491,14 @@ Each test:
   picture shader repeats them; an image's spaced tiles as the picture
   shader Blink makes of the image and its spacing draws them; all pixel for
   pixel with Chrome (`TestBackgroundTilesChrome`). An SVG image's `space`
-  and `round` repeat it, and `conic-gradient()` draws nothing.
+  and `round` repeat it. `conic-gradient()` and
+  `repeating-conic-gradient()` are drawn as Skia draws the sweep gradient
+  Blink makes of them, rotated by their start angle and spread over the
+  angles of their first and last stops, pixel for pixel with Chrome
+  (`TestConicGradientChrome`), and their computed values print as Chrome's
+  (`TestComputedConic`). A gradient under a transform that does more than
+  move it is drawn into a bitmap that is then transformed, where Chrome
+  draws it through the transform, so its hard stops are smoothed.
   Chrome paints a `local` layer of a box only a script scrolls (`overflow:
   hidden`) with the box, before its border, so under rounded corners its edge,
   and a gradient's dither, can differ; a `local` layer under one that stays put
@@ -596,7 +603,7 @@ Each test:
   document in an `<image>` is not drawn.
 - Rounded borders draw dashed or dotted only when all four sides share that style
   and a width; otherwise they draw solid.
-- `border-image` and its longhands draw an image, or a linear or radial
+- `border-image` and its longhands draw an image, or a linear, radial or conic
   gradient, in nine pieces as Blink's NinePieceImageGrid and
   NinePieceImagePainter cut and place them: slices (numbers rounded to
   whole pixels of the image, as Chrome computes them), widths from
@@ -605,7 +612,7 @@ Each test:
   drawn as Skia draws Blink's pattern shader, pixel for pixel with Chrome
   (`TestBorderImageChrome`). The borders are not drawn while the image
   loads, and are when it fails. An SVG image draws nothing, other image
-  functions (`conic-gradient()`, `image-set()`) draw the borders, and a
+  functions (`image-set()`) draw the borders, and a
   tile over 4096 pixels across, which Skia scales down, is not drawn. A
   tiled piece whose part is the whole image (slices of 0, with `fill`)
   can be several levels off, where Chrome samples it through its image
