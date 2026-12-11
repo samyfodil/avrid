@@ -182,7 +182,8 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 	bs.backdrops = e.backdrops
 	if rotated || filtered && len(style.Filters(e.mem, s.X(e.mem).Filter)) > 0 || masked {
 		i := e.list.add(cmdXform, 0, 0, 0, 0, 0, 0)
-		e.groups.At(int(e.group)).xform = uint32(i + 1)
+		g := e.groups.At(int(e.group))
+		g.xform, g.scaled = uint32(i+1), transformed && e.scaleEffect(n, s.X(e.mem))
 		e.xformRec, e.xformS, e.xformN, e.xformP = int32(i+1), s, n, bs.proj
 	}
 	if !e.dry && (s.Position == style.PosRelative || transformed) {
@@ -1113,4 +1114,35 @@ func (e *engine) drawnFrom(c0, c1 int) [2]int32 {
 		at = [2]int32{c.X, c.Y}
 	}
 	return at
+}
+
+// scaleEffect reports whether Blink gives box n, transformed as x says,
+// an effect for its transforms, as it does when they only scale it in the
+// plane, but not a replaced box, one will-change or an animation
+// composites for a transform, nor one with a backdrop filter or keeping
+// 3D.
+func (e *engine) scaleEffect(n dom.Ref, x *style.Ext) bool {
+	if x.Will&style.WillTransform != 0 || x.Backdrop != 0 || x.Space&style.Preserve3D != 0 || x.Is3D() {
+		return false
+	}
+	if e.isReplaced(n) {
+		switch e.doc.Tag(n) {
+		case dom.TagInput, dom.TagSelect, dom.TagTextarea, dom.TagMeter, dom.TagProgress:
+		default:
+			return false
+		}
+	}
+	if x.Transform&style.TransformMove != 0 && (x.Move != [2]float32{} || x.MovePct != [2]float32{} || x.MoveProg != [2]pagemem.Ref{}) ||
+		x.Transform&style.TransformRotate != 0 && x.Rotate != 0 {
+		return false
+	}
+	scaled := x.Transform&style.TransformScale != 0 && x.Scale != [2]float32{1, 1}
+	if x.Transform&style.TransformFn != 0 {
+		l := x.Linear
+		if l[1] != 0 || l[2] != 0 || x.TE != [3]float32{} || x.TF != [3]float32{} || x.ListProg[0].Prog != 0 || x.ListProg[1].Prog != 0 {
+			return false
+		}
+		scaled = scaled || l[0] != 1 || l[3] != 1
+	}
+	return scaled
 }

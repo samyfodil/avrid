@@ -50,6 +50,9 @@ type group struct {
 	// for a transform, which keeps Chrome from drawing its text LCD
 	// antialiased.
 	comp, apart, surface, direct, moving bool
+	// scaled is set for the group of a box whose transforms only scale it,
+	// which Blink gives an effect of its own: cc saves it in a layer.
+	scaled bool
 	// wrap is set for a group roundClipped makes for boxes that paint
 	// outside a rounded clip's group, clipped as it is.
 	wrap      bool
@@ -143,6 +146,11 @@ func (e *engine) order(frame *pagemem.Arena) {
 	layers := 0
 	for g := 1; g < len(groups); g++ {
 		if groups[g].alpha != 255 || groups[g].mask != 0 || groups[g].backdrop != 0 {
+			l.Cmds.Push(Cmd{Kind: CmdLayer})
+			l.Cmds.Push(Cmd{Kind: CmdLayerEnd})
+			layers++
+		}
+		if groups[g].scaled {
 			l.Cmds.Push(Cmd{Kind: CmdLayer})
 			l.Cmds.Push(Cmd{Kind: CmdLayerEnd})
 			layers++
@@ -1468,7 +1476,7 @@ func (o *orderer) emit(g uint32, pos bool) {
 	o.xlo, o.floor, o.xouter = gr.seq, from, gr.xform
 	o.emitGroup(g, pos, 255)
 	o.xlo, o.floor, o.xouter = xlo, floor, xouter
-	o.xform(gr.xform-1, from, uint32(gr.alpha), gr.fade(gr.alpha), pos, d0, l0)
+	o.xform(gr.xform-1, from, uint32(gr.alpha), gr.fade(gr.alpha), gr.scaled, pos, d0, l0)
 }
 
 // backdrop lists the CmdBackdrop of group gr, which paints before the
@@ -1721,8 +1729,9 @@ func (o *orderer) put(r Run, pos bool) {
 // listed in Order from from, move to Sub, its commands are moved to its
 // layer's pixels, and the record becomes the CmdXform that draws the layer
 // at opacity alpha, which rounds op. The groups waiting in it are defs
-// from d0 on.
-func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, pos bool, d0, l0 int) {
+// from d0 on. fx is set if it has the effect of a box only scaled (see
+// group.scaled).
+func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos bool, d0, l0 int) {
 	defs := lowerDefs{o.defs.Slice()[d0:], o.defRuns.Slice()}
 	o.defs.Truncate(d0)
 	l := o.out
@@ -1783,8 +1792,8 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, pos bool,
 				o.put(r, pos)
 			}
 		}
-		if alpha < 255 {
-			o.layerAround(from, alpha, op)
+		if alpha < 255 || fx {
+			o.effectLayer(from, alpha, op)
 			li := l.Order.At(from).Lo
 			for _, k := range [2]uint32{li, li + 1} {
 				if c := &o.src[k]; c.W > 0 && c.H > 0 {
@@ -1801,8 +1810,8 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, pos bool,
 				o.put(r, pos)
 			}
 		}
-		if alpha < 255 {
-			o.layerAround(from, alpha, op)
+		if alpha < 255 || fx {
+			o.effectLayer(from, alpha, op)
 		}
 		return
 	}
@@ -2253,6 +2262,17 @@ func (o *orderer) backdropAlone(ri uint32, from int, m, inv [6]float32, bw, bh i
 	return true
 }
 
+// effectLayer is layerAround for the effect of a box, which cc drops when
+// its opacity is 1 unless it saves it.
+func (o *orderer) effectLayer(from int, alpha uint32, op float32) {
+	o.layerAround(from, alpha, op)
+	li := o.out.Order.At(from).Lo
+	if alpha == 255 && o.src[li].Color&LayerSaved == 0 {
+		o.src[li].Color |= LayerFold
+		o.src[li+1].Color |= LayerFold
+	}
+}
+
 // layerAround puts the runs in Order from from in an opacity layer of
 // alpha, which rounds op: the pair its group set aside, which its
 // transform left unused.
@@ -2475,10 +2495,16 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 // bottom, left and right sides of a border all of one color, which Blink
 // draws as one rectangle stroked.
 func (o *orderer) borderFrame(i, hi uint32) bool {
+	return borderFrame(o.src, i, hi)
+}
+
+// borderFrame reports whether src[i:i+4], before hi, are the top, bottom,
+// left and right sides of a border of one color.
+func borderFrame(src []Cmd, i, hi uint32) bool {
 	if i+4 > hi {
 		return false
 	}
-	t, b, l, r := &o.src[i], &o.src[i+1], &o.src[i+2], &o.src[i+3]
+	t, b, l, r := &src[i], &src[i+1], &src[i+2], &src[i+3]
 	for _, c := range []*Cmd{b, l, r} {
 		if c.Kind != CmdRect || c.Color != t.Color || c.Clip != t.Clip {
 			return false

@@ -82,7 +82,7 @@ func (e *engine) mitered(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 		return false
 	}
 	// Blink fills the sides of a translucent solid square border of one
-	// color in one path.
+	// color in one path, unless a side is there but transparent.
 	var first int
 	for !vis[first] {
 		first++
@@ -92,6 +92,8 @@ func (e *engine) mitered(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 		if vis[i] {
 			same = same && st[i] == st[first] && color[i] == color[first]
 			alpha = alpha || color[i]>>24 != 255
+		} else if bw[i] > 0 && st[i] != style.BorderNone && st[i] != style.BorderHidden {
+			same = false
 		}
 	}
 	if same && alpha && !round && st[first] == style.BorderSolid {
@@ -149,7 +151,14 @@ func (e *engine) mitered(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 		order[j] = i
 		n++
 	}
+	// Blink takes the sides it does not draw as drawn already, so none
+	// overdraws a corner.
 	var done uint8
+	for i := range 4 {
+		if !vis[i] {
+			done |= 1 << i
+		}
+	}
 	matchAt := func(i, a int) bool { return vis[a] && color[i] == color[a] && !unmatchedAt(st[i], i, a) }
 	miterOf := func(i, a int) miter {
 		switch {

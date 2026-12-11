@@ -136,9 +136,9 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 					e.lowerImage(c, &mm, nil, [2]int32{}, frame)
 				}
 			case CmdRect:
-				// Opaque rectangles of a color are filled together, so that
-				// those that meet leave no seam.
-				if group != nil && (group.Color != c.Color || c.Color>>24 != 0xff || gdef != d) {
+				// Blink draws the four sides of a border of one color as
+				// one, and any other rectangle by itself.
+				if group != nil && (gdef != d || sides.n == len(sides.r)) {
 					group = e.lowerRects(group, &sides, frame)
 				}
 				if group == nil {
@@ -149,16 +149,17 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 						}
 					}
 				}
-				r := [4]int32{c.X - sides.at[0], c.Y - sides.at[1], c.X + c.W - sides.at[0], c.Y + c.H - sides.at[1]}
-				e.lowerQuad(&sides.m, r[0], r[1], r[2], r[3], group == nil)
-				if sides.n < len(sides.r) {
-					sides.r[sides.n] = r
-				}
+				q := [4]int32{c.X - sides.at[0], c.Y - sides.at[1], c.X + c.W - sides.at[0], c.Y + c.H - sides.at[1]}
+				e.lowerQuad(&sides.m, q[0], q[1], q[2], q[3], group == nil)
+				sides.r[sides.n] = q
 				sides.n++
-				if group == nil {
-					group, gdef = c, d
-				} else {
+				switch {
+				case group != nil:
 					c.W, c.H = 0, 0
+				case borderFrame(src, i, r.Hi):
+					group, gdef = c, d
+				default:
+					e.lowerRects(c, &sides, frame)
 				}
 			default:
 				group = e.lowerRects(group, &sides, frame)
@@ -1182,7 +1183,7 @@ func (s *lowSides) frame() (o [4]int32, w [4]int32, ok bool) {
 }
 
 // lowerRects turns rectangle command c, if any, into the mask of the path
-// in e.rast().path, the rectangles of its color, s before the matrix,
+// in e.rast().path, the rectangles of s under its matrix, filled as one,
 // and returns nil.
 func (e *engine) lowerRects(c *Cmd, s *lowSides, frame *pagemem.Arena) *Cmd {
 	if c == nil {

@@ -81,6 +81,16 @@ func TestOpacityLayerChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{{"opacitytext", nil}, {"opacityfold", nil}, {"opacitynested", nil}, {"willchange", nil}})
 }
 
+// TestScaledBordersChrome draws boxes only scaled, on a page without text:
+// Blink gives each an effect, which cc saves as a layer around its
+// background and border, and draws the sides of a border not all of one
+// color each by itself, the ones it leaves out, or draws transparent,
+// joining the others square. Skia draws in a layer from its corner, so
+// one edge rounds a level off.
+func TestScaledBordersChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"scaledborders", []nearBox{{[4]int{160, 175, 170, 220}, 1}}}})
+}
+
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
 // and where it may be off.
 type ximgCase struct {
