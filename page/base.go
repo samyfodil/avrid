@@ -29,29 +29,49 @@ const (
 )
 
 // rebase notes that the document's base URL may no longer be old, a base
-// element or a new URL having changed it. As in Chrome, what the elements
-// of the document had loaded stays as it was: they keep resolving it
-// against old until they load it again, an image as its source changes,
-// a style sheet as its link's href or rel change or it is put in the
-// document again, a style attribute as it is set. New ones load against
-// the new base URL. Of a document the parser is building, only the
-// elements before the base element that gives the new base URL had
+// element or a new URL having changed it, and those of the documents of
+// its about:blank frames what they were last noted as, base elements of
+// theirs having changed them. As in Chrome, what the elements of a
+// document had loaded stays as it was: they keep resolving it against
+// the old base URL until they load it again, an image as its source
+// changes, a style sheet as its link's href or rel change or it is put in
+// the document again, a style attribute as it is set. New ones load
+// against the new base URL. Of a document the parser is building, only
+// the elements before the base element that gives the new base URL had
 // loaded.
 func (p *Page) rebase(old string, parsing bool) {
 	if p.view {
 		return
 	}
+	d := p.doc
 	cur := p.BaseURL()
-	p.baseAt, p.lastBase = p.doc.BaseVersion(), cur
-	if withoutHash(cur) == withoutHash(old) {
-		return
+	p.baseAt, p.lastBase = d.BaseVersion(), cur
+	for doc, fd := range p.frameDocs {
+		if fd.base == "" {
+			continue
+		}
+		now := baseIn(d, doc, fd.base).String()
+		if fd.lastBase != "" && withoutHash(now) != withoutHash(fd.lastBase) {
+			p.hold(doc, fd.lastBase, parsing)
+		}
+		fd.lastBase = now
+		p.frameDocs[doc] = fd
 	}
+	if withoutHash(cur) != withoutHash(old) {
+		p.hold(d.Root, old, parsing)
+	}
+}
+
+// hold keeps old as the base URL what the elements of the document at
+// root loaded resolve against, of those before its first base element if
+// the parser is building it.
+func (p *Page) hold(root dom.Ref, old string, parsing bool) {
 	d := p.doc
 	stop := dom.Ref(0)
 	if parsing {
-		stop = firstBase(d, d.Root)
+		stop = firstBase(d, root)
 	}
-	for n := d.FirstChild(d.Root); n != 0 && n != stop; n = next(d, n) {
+	for n := d.FirstChild(root); n != 0 && n != stop; n = next(d, n) {
 		if d.Kind(n) != dom.KindElement {
 			continue
 		}

@@ -541,20 +541,19 @@ A document's base URL is that of its first `<base href>` as the document is now,
 `fetch` and `XMLHttpRequest` too, follow a base element put in, changed or taken out, and a URL
 `history.pushState` pushes. A base element's `href` resolves against the document's URL as it
 was when a base element last changed, which a URL pushed since does not change, and one that
-resolves to a `data:` or `javascript:` URL gives the document's URL instead. What the
-document loaded before stays as Chrome keeps it: an image until its source is set again, even
-to what it was, a style sheet link until its `href` or `rel` changes or it is put in the
-document again, a style element's sheet, the rules the CSSOM adds to it too, until its text
-changes, and a style attribute until it is set again; of a document being parsed, what came
-before its base element. A constructed style sheet's rules resolve against its document's base
-URL as it was when the sheet was constructed. A `url()` of a fragment alone stays a reference within the document,
-whatever the sheet. `TestBaseChrome` checks this against Chrome 143 through Playwright 1.58, in
-process and in a child process. Differences from Chrome:
+resolves to a `data:` or `javascript:` URL gives the document's URL instead. What the document
+loaded before stays as Chrome keeps it: an image until its source is set again, even to what it
+was, a style sheet link until its `href` or `rel` changes or it is put in the document again, a
+style element's sheet, the rules the CSSOM adds to it too, until its text changes, and a style
+attribute until it is set again; of a document being parsed, what came before its base element.
+A constructed style sheet's rules resolve against its document's base URL as it was when the
+sheet was constructed. A `url()` of a fragment alone stays a reference within the document,
+whatever the sheet. The same goes for the document of an about:blank frame, whose base URL
+changes with base elements of its own. `TestBaseChrome` checks this against Chrome 143 through
+Playwright 1.58, in process and in a child process. Differences from Chrome:
 
 - A `<base href>` that is no URL leaves the document's URL as its base URL, where Chrome's is
   then `about:blank` and relative URLs stay as they are.
-- What an about:blank frame's document loaded loads again when a base element of its own
-  changes.
 - An image put in the document by the same call as a base element, as by `innerHTML`, loads
   against the base URL from before the call, where Chrome's loads against the new one.
 
@@ -679,15 +678,14 @@ What a frame is:
   page's (`TestBlankFrameLoadChrome`). The mouse places the caret in it by its layout, which
   paints its caret and selection, and the keys move the caret by its lines
   (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). A `<base>` of its own is what
-  its URLs and what it loads resolve against (`TestBlankFrameBaseChrome`); without one, the
-  page's base URL when the document was made, whatever the page's is after (`TestBaseChrome`).
-  Its links and
-  forms navigate the frame, which then shows that document though its iframe has no `src`
-  (`TestBlankFrameNavigateChrome`), unless its own `<base target>`, not the page's, names
-  another; a form with no action, there or in the page, goes to its document's URL
-  (`TestBlankFrameTargetChrome`). What the CSSOM makes of its sheets styles it
-  (`TestBlankFrameCSSOMChrome`). Taller than its frame, it scrolls under the frame's scroll
-  bar, by `scrollTo` and the wheel, which goes on to the page once it can scroll no further,
+  its URLs and what it loads from then on resolve against (`TestBlankFrameBaseChrome`); without
+  one, the page's base URL when the document was made, whatever the page's is after
+  (`TestBaseChrome`). Its links and forms navigate the frame, which then shows that document
+  though its iframe has no `src` (`TestBlankFrameNavigateChrome`), unless its own
+  `<base target>`, not the page's, names another; a form with no action, there or in the page,
+  goes to its document's URL (`TestBlankFrameTargetChrome`). What the CSSOM makes of its sheets
+  styles it (`TestBlankFrameCSSOMChrome`). Taller than its frame, it scrolls under the frame's
+  scroll bar, by `scrollTo` and the wheel, which goes on to the page once it can scroll no further,
   with scroll events at its document (`TestBlankFrameScrollChrome`); `scrollIntoView` scrolls
   the frame, then the page (`TestBlankFrameScrollIntoViewChrome`). Boxes in it that scroll
   their overflow scroll as the page's do, with their scroll bars (`TestBlankFrameBoxScrollChrome`).

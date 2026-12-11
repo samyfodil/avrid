@@ -13,3 +13,12 @@ asked /dir/n.png
 late top http://t.test/other/
 late frame http://t.test/dir/top http://t.test/dir/x.html http://t.test/dir/p.png 330
 late img http://t.test/dir/n.png 330
+own top http://t.test/other/
+own frame http://t.test/fb/ http://t.test/fb/x.html http://t.test/dir/p.png 330
+own top http://t.test/other/
+own frame http://t.test/fb/ http://t.test/fb/x.html http://t.test/dir/p.png 330
+own img http://t.test/fb/o.png 330
+asked /fb/o.png
+ownset top http://t.test/other/
+ownset frame http://t.test/fb/ http://t.test/fb/x.html http://t.test/fb/p.png 330
+asked /fb/p.png

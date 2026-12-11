@@ -30,7 +30,7 @@ func TestBaseChrome(t *testing.T) {
 	for _, c := range []struct{ name, steps string }{
 		{"base", "base,later,late,reset,reset2,href,removed,two,push,pushed,pushed2,text,frozen,scheme"},
 		{"parse", "x"},
-		{"frames", "fill,loaded,base,new,late"},
+		{"frames", "fill,loaded,base,new,late,own,ownset"},
 		{"adopted", "base,replace,new,push,opt"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

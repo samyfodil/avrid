@@ -78,6 +78,7 @@ func (p *Page) layOutFrameDocs() {
 			if !ok {
 				continue
 			}
+			opt.bases = p.opt.bases
 			if p.frameViews == nil {
 				p.frameViews = map[dom.Ref]*Page{}
 			}

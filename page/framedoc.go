@@ -15,8 +15,8 @@ type frameDoc struct {
 	sel        docSel
 	// base is the page's base URL when the document was made, which it
 	// falls back to, as about:blank's does in Chrome, whatever the page's
-	// is after.
-	base string
+	// is after, and lastBase its base URL as Page.rebase last noted it.
+	base, lastBase string
 	// scroll is how far its viewport is scrolled down, and scrolled set
 	// if it scrolled since its last scroll event.
 	scroll   int
@@ -40,7 +40,8 @@ func (p *Page) NewFrameDocument(el Node) (doc, window Node) {
 		p.frameDocs = map[dom.Ref]frameDoc{}
 		p.doc.FrameOwner = p.frameOwner
 	}
-	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref(), base: p.BaseURL(), boxes: map[dom.Ref][2]int32{}, bars: map[dom.Ref]uint8{}}
+	base := p.BaseURL()
+	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref(), base: base, lastBase: base, boxes: map[dom.Ref][2]int32{}, bars: map[dom.Ref]uint8{}}
 	return doc, window
 }
 
@@ -352,6 +353,7 @@ func (p *Page) OpenDocument(doc Node, script func(s Node, write func(string))) (
 	d := &DocStream{p: p, arena: a}
 	p.busy++
 	d.s = html.NewStream(p.doc, doc.ref(), a, html.Options{Scripting: true, Script: func(n dom.Ref, in *html.Input) {
+		p.syncBase(true)
 		script(p.node(n), func(s string) {
 			p.ungenerate()
 			in.Write([]byte(s))
@@ -370,6 +372,7 @@ func (d *DocStream) Write(s string) {
 	}
 	d.p.ungenerate()
 	d.s.Write([]byte(s))
+	d.p.syncBase(true)
 }
 
 // Close parses what is left of the input to its end, as document.close
@@ -380,6 +383,7 @@ func (d *DocStream) Close() {
 	}
 	d.p.ungenerate()
 	d.s.Close()
+	d.p.syncBase(true)
 	d.Abandon()
 }
 
