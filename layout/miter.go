@@ -119,9 +119,16 @@ func (e *engine) mitered(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 	if round {
 		inner := e.rrectCov(&g, g.in, &g.ir)
 		if e.bleeding {
+			// The bleed layer's bounds are those of the border's outer
+			// edge, which clips it.
 			g.base = inner
+			bw := g.box[2] - g.box[0]
 			for k, v := range inner {
+				x, y := g.box[0]+int32(k)%bw, g.box[1]+int32(k)/bw
 				g.base[k] = 255 - v
+				if x < int32(g.out[0]) || x >= int32(g.out[2]) || y < int32(g.out[1]) || y >= int32(g.out[3]) {
+					g.base[k] = 0
+				}
 			}
 		} else {
 			g.base = e.rrectCov(&g, g.out, r)
@@ -577,9 +584,19 @@ func (e *engine) sideMask(dst []byte, i int, m1, m2 miter, r [4]int32, g *border
 		for y := range h {
 			copy(dst[y*w:(y+1)*w], g.base[(r[1]-g.box[1]+y)*bw+r[0]-g.box[0]:])
 		}
-	} else {
+	} else if g.r == ([4][2]float32{}) {
 		for k := range dst {
 			dst[k] = 255
+		}
+	} else {
+		// In a layer opened in the border's rounded clip, the clip's
+		// bounds are the layer's.
+		clear(dst)
+		for y := max(r[1], int32(g.out[1])); y < min(r[3], int32(g.out[3])); y++ {
+			row := dst[(y-r[1])*w:]
+			for x := max(r[0], int32(g.out[0])); x < min(r[2], int32(g.out[2])); x++ {
+				row[x-r[0]] = 255
+			}
 		}
 	}
 	size := uint32(w * h)
@@ -592,15 +609,22 @@ func (e *engine) sideMask(dst []byte, i int, m1, m2 miter, r [4]int32, g *border
 		clear(buf)
 		path := &rs.path
 		path.Reset()
-		if !aa && e.svgPatterns == 0 && e.svgFilters == 0 && e.xformRec == 0 {
-			// Skia makes the polygon a region within the bounds of the
-			// clip it cuts, the border's, in each tile.
+		if e.svgPatterns == 0 && e.svgFilters == 0 && e.xformRec == 0 {
+			// Skia cuts the polygon's edges at the bounds of the clip it
+			// cuts, the border's, in each tile, an aliased one to a region
+			// within them.
 			path.MoveTo(p[0][0], p[0][1])
 			for _, v := range p[1:] {
 				path.LineTo(v[0], v[1])
 			}
 			path.Close()
-			rs.fill.FillMaskedAliased(path, scan.NonZero, buf, int(w), int(h), int(w), int(r[0]), int(r[1]), dst, int(w))
+			if aa {
+				rs.fill.RLE = true
+				rs.fill.FillMasked(path, scan.NonZero, buf, int(w), int(h), int(w), int(r[0]), int(r[1]), dst, int(w))
+				rs.fill.RLE = false
+			} else {
+				rs.fill.FillMaskedAliased(path, scan.NonZero, buf, int(w), int(h), int(w), int(r[0]), int(r[1]), dst, int(w))
+			}
 		} else {
 			path.MoveTo(p[0][0]-float32(r[0]), p[0][1]-float32(r[1]))
 			for _, v := range p[1:] {
