@@ -32,14 +32,16 @@ func (a *edge) beats(b edge) bool {
 		return true
 	case b.w != a.w:
 		return b.w > a.w
-	case b.style != a.style:
+	case styleRank[b.style] != styleRank[a.style]:
 		return styleRank[b.style] > styleRank[a.style]
 	}
 	return b.origin > a.origin
 }
 
+// styleRank ranks inset as ridge and outset as groove, the styles they
+// are drawn in when collapsed, as Chrome does.
 var styleRank = [...]uint8{
-	style.BorderInset: 1, style.BorderGroove: 2, style.BorderOutset: 3, style.BorderRidge: 4,
+	style.BorderGroove: 2, style.BorderOutset: 2, style.BorderRidge: 4, style.BorderInset: 4,
 	style.BorderDotted: 5, style.BorderDashed: 6, style.BorderSolid: 7, style.BorderDouble: 8,
 	style.BorderNone: 0, style.BorderHidden: 0,
 }
@@ -282,7 +284,7 @@ func paintOrder(a, b *edge) int {
 			return 1
 		case a.w < b.w:
 			return -1
-		case a.style == b.style:
+		case styleRank[a.style] == styleRank[b.style]:
 			switch {
 			case a.order < b.order:
 				return 1
