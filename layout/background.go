@@ -658,7 +658,7 @@ func gradient(g *Gradient, img *style.Image, stops []style.Stop, w, h float32) {
 		p0, p1 := endPoints(angle, w, h)
 		vx, vy := float64(p1[0]-p0[0]), float64(p1[1]-p0[1])
 		length := float32(math.Sqrt(mul64(vx, vx) + mul64(vy, vy)))
-		if first, last, spread := gradientStops(g, stops, length, true, img.Space, img.Hue); spread {
+		if first, last, spread := gradientStops(g, stops, length, img); spread {
 			// Blink moves the gradient line to the stops instead.
 			dx, dy := p1[0]-p0[0], p1[1]-p0[1]
 			p1 = [2]float32{p0[0] + mul(dx, last), p0[1] + mul(dy, last)}
@@ -679,7 +679,7 @@ func gradient(g *Gradient, img *style.Image, stops []style.Stop, w, h float32) {
 	rx, ry := radialExtent(img, cx, cy, w, h)
 	rx, ry = max(rx, 1e-3), max(ry, 1e-3)
 	g.P = [4]float32{cx, cy, rx, ry}
-	if _, _, spread := gradientStops(g, stops, rx, true, img.Space, img.Hue); !spread {
+	if _, _, spread := gradientStops(g, stops, rx, img); !spread {
 		g.Skia = SkiaRadial
 		g.P = [4]float32{cx, cy, 1 / rx, 1 / (rx / ry)}
 	}
@@ -695,7 +695,7 @@ func conic(g *Gradient, img *style.Image, stops []style.Stop, cx, cy float32) {
 	g.Skia = SkiaConic
 	g.P = [4]float32{cx, cy, img.Angle - 90}
 	g.Sweep = [2]float32{0, 1}
-	first, last, spread := gradientStops(g, stops, 360, true, img.Space, img.Hue)
+	first, last, spread := gradientStops(g, stops, 360, img)
 	g.T0, g.K = 0, 1
 	if !spread {
 		return
@@ -764,14 +764,19 @@ func ptsToUnit(p0, p1 [2]float32) (sx, kx, tx float32) {
 // [0, 1] when it repeats or they reach past either end; SVG's are there
 // already, and Skia interpolates them unpremultiplied.
 //
-// The stops are interpolated in space, with hue method hue, as Blink asks
-// Skia to.
-func gradientStops(g *Gradient, stops []style.Stop, length float32, css bool, space, hue uint8) (first, last float32, spread bool) {
-	var pos [64]float32
-	var cols [64]uint32
-	var fc [64][4]float32
-	n := min(len(stops), len(pos))
-	exact := false
+// The stops of CSS gradient img are interpolated in its space, with its
+// hue method, as Blink asks Skia to; SVG's, img nil, in sRGB.
+func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.Image) (first, last float32, spread bool) {
+	css := img != nil
+	space, hue := uint8(style.SpaceSRGB), uint8(0)
+	if css {
+		space, hue = img.Space, img.Hue
+	}
+	var pos [MaxStops - 2]float32
+	var cols [MaxStops - 2]uint32
+	var fc [MaxStops - 2][4]float32
+	n := min(len(stops), 64)
+	exact, hinted := false, false
 	for i, st := range stops[:n] {
 		pos[i] = st.Pos/length + st.Pct/100
 		if st.Kind == style.StopAuto {
@@ -783,6 +788,7 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, css bool, sp
 			fc[i] = [4]float32{st.RGB[0], st.RGB[1], st.RGB[2], fc[i][3]}
 			exact = true
 		}
+		hinted = hinted || st.Kind&style.StopHint != 0
 	}
 	if pos[0] != pos[0] {
 		pos[0] = 0
@@ -801,6 +807,9 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, css bool, sp
 			}
 		}
 		pos[i] = max(pos[i], pos[i-1])
+	}
+	if hinted {
+		n = hintStops(stops[:n], img, pos[:], cols[:], fc[:])
 	}
 	g.Opaque = 1
 	for _, c := range cols[:n] {
@@ -832,9 +841,18 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, css bool, sp
 	if !css {
 		g.Unpremul = 1
 	}
-	if !css || space == style.SpaceSRGB && !exact {
+	switch {
+	case css && hinted && space == style.SpaceSRGB && !exact:
+		var in [MaxStops][4]float32
+		for i, c := range fc[:n] {
+			in[i] = [4]float32{c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]}
+		}
+		var c [MaxStops][4]float32
+		var t [MaxStops]float32
+		g.Stage, g.N = skStages(pos[:n], in[:n], c[:], t[:], g.Ts[:], g.F[:], g.B[:])
+	case !css || space == style.SpaceSRGB && !exact:
 		skStops(g, pos[:n], cols[:n])
-	} else {
+	default:
 		skSpaceStops(g, pos[:n], fc[:n], space, hue)
 	}
 	return first, last, spread
@@ -856,6 +874,72 @@ func (g *Gradient) SetStops(pos []float32, cols []uint32, premul bool) {
 	}
 	g.T0, g.K = 0, 1
 	skStops(g, pos, cols)
+}
+
+// hintStops puts in place of each color hint among stops, at positions pos
+// and with colors cols and, straight, fc, the stops Blink puts there
+// (ReplaceColorHintsWithColorStops): none for a hint halfway between its
+// stops, one with the color of the stop it sits on, and nine others, their
+// colors mixed in img's space along the curve that meets half and half at
+// the hint. It returns how many stops there are then, in pos, cols and fc,
+// whose room limits how many hints are kept.
+func hintStops(stops []style.Stop, img *style.Image, pos []float32, cols []uint32, fc [][4]float32) int {
+	n := len(stops)
+	var hp [MaxStops - 2]float32
+	var hc [MaxStops - 2]uint32
+	var hf [MaxStops - 2][4]float32
+	near := func(a, b float32) bool { return abs32(a-b) <= 1.0/4096 }
+	m := 0
+	keep := func(i int) {
+		hp[m], hc[m], hf[m] = pos[i], cols[i], fc[i]
+		m++
+	}
+	for i := range n {
+		if stops[i].Kind&style.StopHint == 0 {
+			keep(i)
+			continue
+		}
+		left, at, right := pos[i-1], pos[i], pos[i+1]
+		ld, rd, td := at-left, right-at, right-left
+		switch {
+		case near(ld, rd) || m+9 > len(hp)-(n-1-i):
+			continue
+		case near(ld, 0):
+			keep(i + 1)
+			hp[m-1] = at
+			continue
+		case near(rd, 0):
+			keep(i - 1)
+			hp[m-1] = at
+			continue
+		}
+		var ts [9]float32
+		if ld > rd {
+			for y := range 7 {
+				ts[y] = left + float32(ld*((7+float32(y))/13))
+			}
+			ts[7], ts[8] = at+float32(rd*(1.0/3)), at+float32(rd*(2.0/3))
+		} else {
+			ts[0], ts[1] = left+float32(ld*(1.0/3)), left+float32(ld*(2.0/3))
+			for y := range 7 {
+				ts[y+2] = at + float32(rd*(float32(y)/13))
+			}
+		}
+		e := float32(math.Log(0.5)) / float32(math.Log(float64(ld/td)))
+		for _, t := range ts {
+			w := float32(math.Pow(float64((t-left)/td), float64(e)))
+			var c [4]float32
+			if !math.IsInf(float64(w), 0) && w == w {
+				c = style.HintColor(&stops[i-1], &stops[i+1], img.Space, img.Hue, img.In != 0, w)
+			}
+			hp[m], hf[m], hc[m] = t, c, uint32(math.Round(float64(c[3])*255))<<24
+			m++
+		}
+	}
+	copy(pos, hp[:m])
+	copy(cols, hc[:m])
+	copy(fc, hf[:m])
+	return m
 }
 
 // skStops fills in g's stage for colors cols at positions pos as Skia's

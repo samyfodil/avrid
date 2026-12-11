@@ -496,7 +496,13 @@ Each test:
   Blink makes of them, rotated by their start angle and spread over the
   angles of their first and last stops, pixel for pixel with Chrome
   (`TestConicGradientChrome`), and their computed values print as Chrome's
-  (`TestComputedConic`). A gradient under a transform is shaded through
+  (`TestComputedConic`). A color hint is replaced by the stops Blink puts
+  in its place, nine along the curve that mixes its two stops half and
+  half at the hint, their colors mixed in the gradient's space, or in
+  legacy sRGB if it names none, pixel for pixel with Chrome
+  (`TestColorHintsChrome`, `TestComputedHints`); a gradient keeps as many
+  of its hints as fit in 66 stops and mixes past the others evenly. A
+  gradient under a transform is shaded through
   it, as Skia shades it under the canvas's matrix, and a box that the
   transform leaves a rectangle is filled as Skia fills a rectangle, pixel
   for pixel with Chrome (`TestTransformedGradientChrome`). A gradient

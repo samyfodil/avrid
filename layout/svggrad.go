@@ -272,7 +272,7 @@ func (e *engine) svgGradient(n dom.Ref, t svgXform, alpha, vw, vh, ox, oy float3
 			return 0, 0
 		}
 	}
-	gradientStops(&g, stops[:ns], 1, false, style.SpaceSRGB, 0)
+	gradientStops(&g, stops[:ns], 1, nil)
 	var sum [3]float32
 	for _, s := range stops[:ns] {
 		for k := range sum {

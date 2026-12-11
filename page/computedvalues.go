@@ -142,15 +142,20 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString(c.color(st.Color))
+		// A hint is a position alone.
+		sep := ""
+		if st.Kind&style.StopHint == 0 {
+			b.WriteString(c.color(st.Color))
+			sep = " "
+		}
 		switch {
 		case st.Kind == style.StopAuto:
 		case img.Kind == style.ImageConic && st.Kind&style.StopPct != 0:
-			b.WriteString(" " + num(st.Pct) + "%")
+			b.WriteString(sep + num(st.Pct) + "%")
 		case img.Kind == style.ImageConic:
-			b.WriteString(" " + num(st.Pos) + "deg")
+			b.WriteString(sep + num(st.Pos) + "deg")
 		default:
-			b.WriteString(" " + lengthPct(st.Pos, st.Pct, st.Kind&style.StopPct != 0))
+			b.WriteString(sep + lengthPct(st.Pos, st.Pct, st.Kind&style.StopPct != 0))
 		}
 	}
 	b.WriteByte(')')

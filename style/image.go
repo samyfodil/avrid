@@ -62,11 +62,13 @@ type Image struct {
 }
 
 // Stop kinds: StopAt, with StopPct when its position is written as a
-// percentage.
+// percentage, and with StopHint for a color hint, a position with no
+// color between two stops where their colors mix half and half.
 const (
 	StopAuto = iota
 	StopAt
-	StopPct = 2
+	StopPct  = 2
+	StopHint = 4
 )
 
 // Stop is a gradient color stop.
@@ -79,6 +81,10 @@ type Stop struct {
 	// the stop's color as Blink gives it to Skia, in sRGB, unclamped.
 	Exact uint32
 	RGB   [3]float32
+	// src and alpha are the color as Blink keeps it, which the hints
+	// beside the stop mix from.
+	src   srcColor
+	alpha float32
 }
 
 // Color spaces a gradient's stops are interpolated in. SpaceAuto is
@@ -572,8 +578,8 @@ func (a *applier) position(r *reader, px, pct *[2]float32) bool {
 // color each stop of color srcs gives Skia.
 func resolveSpace(img *Image, stops []Stop, srcs []srcColor) {
 	modern := false
-	for _, s := range srcs {
-		modern = modern || s.space != SpaceSRGB
+	for i, s := range srcs {
+		modern = modern || stops[i].Kind&StopHint == 0 && s.space != SpaceSRGB
 	}
 	if img.Space == SpaceAuto {
 		img.Space = SpaceSRGB
@@ -585,7 +591,9 @@ func resolveSpace(img *Image, stops []Stop, srcs []srcColor) {
 		return
 	}
 	for i := range stops {
-		stops[i].Exact, stops[i].RGB = 1, stopSRGB(srcs[i], img.Space)
+		if stops[i].Kind&StopHint == 0 {
+			stops[i].Exact, stops[i].RGB = 1, stopSRGB(srcs[i], img.Space)
+		}
 	}
 }
 
@@ -613,16 +621,18 @@ func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor
 		*ex = exactColor{}
 		c, current, ok := l.color(r)
 		if !ok {
-			hint := false
-			if conic {
-				_, _, hint = at()
-			} else {
-				_, _, hint = l.length(r)
+			// A hint stands between two stops.
+			pct := r.peek() != nil && r.peek().Kind == css.Percentage
+			v, p, hint := at()
+			if !hint || n == 0 || n == maxStops || out[n-1].Kind&StopHint != 0 || !r.comma() || r.done() {
+				return 0, false
 			}
-			if hint && n > 0 && r.comma() {
-				continue
+			out[n] = Stop{Pos: v, Pct: p, Kind: StopAt | StopHint}
+			if pct {
+				out[n].Kind |= StopPct
 			}
-			return 0, false
+			n++
+			continue
 		}
 		if current {
 			c = a.currentColor()
@@ -635,8 +645,12 @@ func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor
 		case ex.set:
 			src.p = vec3{float32(ex.v[0] / 255), float32(ex.v[1] / 255), float32(ex.v[2] / 255)}
 		}
+		alpha := float32(c>>24) / 255
+		if ex.set {
+			alpha = float32(ex.v[3] / 255)
+		}
 		for k := 0; k < 2; k++ {
-			st := Stop{Color: c}
+			st := Stop{Color: c, src: src, alpha: alpha}
 			pct := r.peek() != nil && r.peek().Kind == css.Percentage
 			if v, p, ok := at(); ok {
 				st.Pos, st.Pct, st.Kind = v, p, StopAt
@@ -658,7 +672,7 @@ func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor
 		if r.done() {
 			break
 		}
-		if !r.comma() {
+		if !r.comma() || r.done() {
 			return 0, false
 		}
 	}

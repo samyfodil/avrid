@@ -189,6 +189,44 @@ func TestComputedConic(t *testing.T) {
 	}
 }
 
+// TestComputedHints checks gradients with color hints against Chrome
+// 143's computed values (zz_loc/hints/cssom.mjs): a hint prints as its
+// position alone, and one at either end or beside another is invalid.
+func TestComputedHints(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"linear-gradient(red, 30%, blue)", "linear-gradient(rgb(255, 0, 0), 30%, rgb(0, 0, 255))"},
+		{"linear-gradient(90deg, #000, 80%, #fff)", "linear-gradient(90deg, rgb(0, 0, 0), 80%, rgb(255, 255, 255))"},
+		{"linear-gradient(red 20%, 20%, blue 60%, 60%, lime)", "linear-gradient(rgb(255, 0, 0) 20%, 20%, rgb(0, 0, 255) 60%, 60%, rgb(0, 255, 0))"},
+		{"linear-gradient(red, 20px, blue)", "linear-gradient(rgb(255, 0, 0), 20px, rgb(0, 0, 255))"},
+		{"linear-gradient(red, calc(10% + 5px), blue)", "linear-gradient(rgb(255, 0, 0), calc(10% + 5px), rgb(0, 0, 255))"},
+		{"radial-gradient(circle, #ff0, 10%, #08f, 70%, #000)", "radial-gradient(circle, rgb(255, 255, 0), 10%, rgb(0, 136, 255), 70%, rgb(0, 0, 0))"},
+		{"conic-gradient(red, 90deg, blue, 75%, lime)", "conic-gradient(rgb(255, 0, 0), 90deg, rgb(0, 0, 255), 75%, rgb(0, 255, 0))"},
+		{"repeating-linear-gradient(45deg, #000 0, 2px, #f80 10px)", "repeating-linear-gradient(45deg, rgb(0, 0, 0) 0px, 2px, rgb(255, 136, 0) 10px)"},
+		{"linear-gradient(in oklch, red, 30%, blue)", "linear-gradient(in oklch, rgb(255, 0, 0), 30%, rgb(0, 0, 255))"},
+		{"conic-gradient(red, 0.25turn, blue)", "conic-gradient(rgb(255, 0, 0), 90deg, rgb(0, 0, 255))"},
+		{"linear-gradient(red, 1em, blue)", "linear-gradient(rgb(255, 0, 0), 16px, rgb(0, 0, 255))"},
+		{"linear-gradient(red, 10%, 20%, blue)", "none"},
+		{"linear-gradient(red, 10%)", "none"},
+		{"linear-gradient(10%, red, blue)", "none"},
+		{"linear-gradient(red, 10% 20%, blue)", "none"},
+		{"linear-gradient(red, blue,)", "none"},
+	}
+	var src strings.Builder
+	for i, c := range cases {
+		fmt.Fprintf(&src, "<div id=c%d style='background-image:%s'></div>", i, c.in)
+	}
+	p, err := Open([]byte(src.String()), Options{Width: 800, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for i, c := range cases {
+		if got := p.ElementByID(fmt.Sprintf("c%d", i)).ComputedStyle("background-image"); got != c.want {
+			t.Errorf("%s: %q, Chrome %q", c.in, got, c.want)
+		}
+	}
+}
+
 // TestComputedMore checks more properties' values against Chrome's.
 func TestComputedMore(t *testing.T) {
 	const src = `<style>body{margin:8px;font:16px Arial, sans-serif}
