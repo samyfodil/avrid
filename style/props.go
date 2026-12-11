@@ -258,6 +258,11 @@ const (
 	pBackgroundPositionY
 	pMaskPositionX
 	pMaskPositionY
+	pBorderImageSource
+	pBorderImageSlice
+	pBorderImageWidth
+	pBorderImageOutset
+	pBorderImageRepeat
 
 	numLonghands
 )
@@ -328,6 +333,7 @@ const (
 	pScrollPaddingBlock
 	pScrollPaddingInline
 	pOverscrollBehavior
+	pBorderImage
 )
 
 var propNames = map[string]Prop{
@@ -346,6 +352,8 @@ var propNames = map[string]Prop{
 	"overscroll-behavior-inline": pOverscrollBehaviorX | propLogical, "overscroll-behavior-block": pOverscrollBehaviorY | propLogical,
 	"background-position-x": pBackgroundPositionX, "background-position-y": pBackgroundPositionY,
 	"-webkit-mask-position-x": pMaskPositionX, "-webkit-mask-position-y": pMaskPositionY,
+	"border-image": pBorderImage, "border-image-source": pBorderImageSource, "border-image-slice": pBorderImageSlice,
+	"border-image-width": pBorderImageWidth, "border-image-outset": pBorderImageOutset, "border-image-repeat": pBorderImageRepeat,
 	"display": pDisplay, "color": pColor, "color-scheme": pColorScheme, "background-color": pBackgroundColor,
 	"column-count": pColumnCount, "column-width": pColumnWidth, "column-rule-color": pColumnRuleColor,
 	"column-rule-style": pColumnRuleStyle, "column-rule-width": pColumnRuleWidth, "column-fill": pColumnFill,
@@ -667,6 +675,8 @@ func longhands(p Prop, buf *[16]Prop) []Prop {
 		add(pScrollPaddingLeft, pScrollPaddingRight)
 	case pOverscrollBehavior:
 		add(pOverscrollBehaviorX, pOverscrollBehaviorY)
+	case pBorderImage:
+		add(pBorderImageSource, pBorderImageSlice, pBorderImageWidth, pBorderImageOutset, pBorderImageRepeat)
 	case pPaddingBlock:
 		add(pPaddingTop, pPaddingBottom)
 	case pPaddingInline:
@@ -757,6 +767,21 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		i := p - pScrollPaddingTop
 		dst.ScrollPad[i], dst.ScrollPadPct[i] = src.ScrollPad[i], src.ScrollPadPct[i]
 		dst.ScrollPadSet = dst.ScrollPadSet&^(1<<i) | src.ScrollPadSet&(1<<i)
+		return true
+	case p >= pBorderImageSource && p <= pBorderImageRepeat:
+		d, s := &dst.BorderImage, &src.BorderImage
+		switch p {
+		case pBorderImageSource:
+			d.Source = s.Source
+		case pBorderImageSlice:
+			d.Slice, d.SlicePct, d.Fill = s.Slice, s.SlicePct, s.Fill
+		case pBorderImageWidth:
+			d.Width, d.WidthPct, d.WidthNum, d.WidthAuto = s.Width, s.WidthPct, s.WidthNum, s.WidthAuto
+		case pBorderImageOutset:
+			d.Outset, d.OutsetNum = s.Outset, s.OutsetNum
+		default:
+			d.Repeat = s.Repeat
+		}
 		return true
 	case p >= pBackgroundPositionX && p <= pMaskPositionY:
 		i := (p - pBackgroundPositionX) % 2

@@ -196,9 +196,11 @@ func (c *Cmd) Draws() bool {
 // command's box, then size), over the part Lim (x0, y0, x1, y1 relative to
 // the box). An image is sampled with Skia's tile modes Rep: bit 0 repeats
 // it horizontally, bit 1 vertically, and otherwise its edge pixels
-// extend. If it repeats, Img is its unsnapped tile (origin relative to the
-// box, then size), which it is scaled by Scale to; otherwise its part Src
-// (x, y, w, h) is mapped onto Img.
+// extend; with RepFloat, it is a picture shader's tile, at Img, scaled by
+// Scale, its tile modes those bits.
+// If it repeats, Img is its unsnapped tile (origin relative to the box,
+// then size), which it is scaled by Scale to; otherwise its part Src (x,
+// y, w, h) is mapped onto Img.
 type Shape struct {
 	R, HR     [4][2]float32
 	In        [4]int32
@@ -381,6 +383,11 @@ type Gradient struct {
 	// Off is the fraction of a pixel a transform that only moves the
 	// gradient moves its tile's origin by, past the whole pixels given.
 	Off [2]float32
+	// Piece, if its scale is not 0, is the matrix (x scale, y scale, x
+	// move, y move) Blink draws a gradient's image Skia maps with, as a
+	// border image's piece, from the image to the canvas, its tile's origin
+	// the canvas's.
+	Piece [4]float32
 }
 
 // Kernel reports whether kern.GradientRow draws g.
@@ -401,17 +408,11 @@ func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 	px, py := float32(x)+0.5, float32(y)+0.5
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	if g.Skia == SkiaLinear {
-		tx := float32(float64(g.P[0])*float64(-ox)+float64(g.P[1])*float64(-oy)) + g.P[2]
-		return fma32(px, g.P[0], fma32(py, g.P[1], tx))
+		sx, kx, tx := g.linear(ox, oy)
+		return fma32(px, sx, fma32(py, kx, tx))
 	}
-	cx, cy, inv, sy := g.P[0], g.P[1], g.P[2], g.P[3]
-	// The ellipse is scaled about its center to a circle.
-	ty := oy + (cy - float32(sy*cy))
-	isy := 1 / sy
-	sx, ssy := inv, float32(inv*isy)
-	tx := float32(inv*-ox) + float32(inv*-cx)
-	tty := float32(inv*float32(-ty*isy)) + float32(inv*-cy)
-	u, v := fma32(px, sx, tx), fma32(py, ssy, tty)
+	sx, tx, sy, ty := g.radial(ox, oy)
+	u, v := fma32(px, sx, tx), fma32(py, sy, ty)
 	return float32(math.Sqrt(float64(float32(u*u) + float32(v*v))))
 }
 
@@ -420,25 +421,20 @@ func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) {
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	py := float32(y) + 0.5
 	if g.Skia != SkiaLinear {
-		cx, cy, inv, sy := g.P[0], g.P[1], g.P[2], g.P[3]
-		ty := oy + (cy - float32(sy*cy))
-		isy := 1 / sy
-		ssy := float32(inv * isy)
-		tx := float32(inv*-ox) + float32(inv*-cx)
-		tty := float32(inv*float32(-ty*isy)) + float32(inv*-cy)
-		v := fma32(py, ssy, tty)
-		kernels.GradientTs(ts, x, inv, tx, float32(v*v), true)
+		sx, tx, sy, ty := g.radial(ox, oy)
+		v := fma32(py, sy, ty)
+		kernels.GradientTs(ts, x, sx, tx, float32(v*v), true)
 		return
 	}
-	tx := float32(float64(g.P[0])*float64(-ox)+float64(g.P[1])*float64(-oy)) + g.P[2]
-	row := fma32(py, g.P[1], tx)
-	if g.P[0] == 0 {
+	sx, kx, tx := g.linear(ox, oy)
+	row := fma32(py, kx, tx)
+	if sx == 0 {
 		for i := range ts {
 			ts[i] = row
 		}
 		return
 	}
-	kernels.GradientTs(ts, x, g.P[0], row, 0, false)
+	kernels.GradientTs(ts, x, sx, row, 0, false)
 }
 
 const (
@@ -461,6 +457,10 @@ type MaskFill struct {
 
 // Clip is a clip rectangle, [X0, X1)×[Y0, Y1).
 type Clip struct{ X0, Y0, X1, Y1 int32 }
+
+// RepFloat is the Shape.Rep bit of an image Skia samples in its raster
+// pipeline as a picture shader's tile.
+const RepFloat = 4
 
 // Image is decoded pixels in page memory: premultiplied RGBA, W×H, with one
 // extra column and row repeating the last so bilinear sampling never reads
@@ -1147,4 +1147,39 @@ func Unorm(v float32) uint32 {
 		return 0
 	}
 	return math.Float32bits(float32(min(v, 1)*255)+0x1p23) - 0x4b000000
+}
+
+// linear is the x row of the matrix Skia maps pixels to a SkiaLinear
+// gradient's unit line by, drawn with its tile's origin at (ox, oy): the
+// canvas's move, concatenated with g's Piece if it has one, inverted, then
+// concatenated with g's.
+func (g *Gradient) linear(ox, oy float32) (sx, kx, tx float32) {
+	if g.Piece[0] == 0 {
+		return g.P[0], g.P[1], float32(float64(g.P[0])*float64(-ox)+float64(g.P[1])*float64(-oy)) + g.P[2]
+	}
+	ix, iy := 1/g.Piece[0], 1/g.Piece[1]
+	mx, my := float32(g.Piece[2]+ox), float32(g.Piece[3]+oy)
+	itx, ity := float32(-mx*ix), float32(-my*iy)
+	sx, kx = float32(float64(g.P[0])*float64(ix)), float32(float64(g.P[1])*float64(iy))
+	return sx, kx, float32(float64(g.P[0])*float64(itx)+float64(g.P[1])*float64(ity)) + g.P[2]
+}
+
+// radial is the matrix Skia maps pixels to a SkiaRadial gradient's unit
+// circle by, drawn with its tile's origin at (ox, oy), as x scale and move
+// and y scale and move: the ellipse scaled about its center to a circle,
+// after g's Piece if it has one, then the canvas's move, inverted, then
+// concatenated with the center and radius.
+func (g *Gradient) radial(ox, oy float32) (sx, tx, sy, ty float32) {
+	cx, cy, inv, ky := g.P[0], g.P[1], g.P[2], g.P[3]
+	ady := cy - float32(ky*cy)
+	msx, msy, mtx, mty := float32(1), ky, ox, oy+ady
+	if p := g.Piece; p[0] != 0 {
+		msx, msy = p[0], float32(p[1]*ky)
+		mtx, mty = float32(p[2]+ox), float32(float32(float32(p[1]*ady)+p[3])+oy)
+	}
+	ix, iy := 1/msx, 1/msy
+	sx, sy = float32(inv*ix), float32(inv*iy)
+	tx = float32(inv*float32(-mtx*ix)) + float32(inv*-cx)
+	ty = float32(inv*float32(-mty*iy)) + float32(inv*-cy)
+	return sx, tx, sy, ty
 }

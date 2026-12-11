@@ -593,6 +593,8 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return a.boxSides(p, &r)
 	case pScrollMargin, pScrollMarginBlock, pScrollMarginInline, pScrollPadding, pScrollPaddingBlock, pScrollPaddingInline:
 		return a.boxSides(p, &r)
+	case pBorderImage, pBorderImageSource, pBorderImageSlice, pBorderImageWidth, pBorderImageOutset, pBorderImageRepeat:
+		return a.borderImage(p, &r)
 	case pBackgroundPositionX, pBackgroundPositionY:
 		x := a.ext()
 		l := x.Bg(0)
@@ -3558,7 +3560,205 @@ func (a *applier) border(p Prop, r *reader) bool {
 			a.s.BorderColor[side] = c
 		}
 	}
+	if p == pBorder && a.x.BorderImage != InitialBorderImage {
+		a.ext().BorderImage = InitialBorderImage
+	}
 	return true
+}
+
+// borderImage reads border-image or one of its longhands.
+func (a *applier) borderImage(p Prop, r *reader) bool {
+	b := a.x.BorderImage
+	var ok bool
+	switch p {
+	case pBorderImageSource:
+		b.Source, ok = a.imageValue(r)
+	case pBorderImageSlice:
+		ok = imageSlice(r, &b)
+	case pBorderImageWidth:
+		ok = a.imageQuad(r, &b.Width, &b.WidthPct, &b.WidthNum, &b.WidthAuto)
+	case pBorderImageOutset:
+		ok = a.imageQuad(r, &b.Outset, nil, &b.OutsetNum, nil)
+	case pBorderImageRepeat:
+		ok = imageRepeat(r, &b)
+	default:
+		b = InitialBorderImage
+		ok = a.borderImageAll(r, &b)
+	}
+	if !ok || !r.done() {
+		return false
+	}
+	if b != a.x.BorderImage {
+		a.ext().BorderImage = b
+	}
+	return true
+}
+
+// borderImageAll reads the border-image shorthand into b: a source, a
+// slice optionally followed by / and a width and / and an outset, and a
+// repeat, in any order.
+func (a *applier) borderImageAll(r *reader, b *BorderImage) bool {
+	var src, slice, rep bool
+	for !r.done() {
+		save := r.i
+		if !src {
+			if ref, ok := a.imageValue(r); ok {
+				b.Source, src = ref, true
+				continue
+			}
+			r.i = save
+		}
+		if !slice && imageSlice(r, b) {
+			slice = true
+			if r.delim('/') {
+				width := a.imageQuad(r, &b.Width, &b.WidthPct, &b.WidthNum, &b.WidthAuto)
+				if r.delim('/') {
+					if !a.imageQuad(r, &b.Outset, nil, &b.OutsetNum, nil) {
+						return false
+					}
+				} else if !width {
+					return false
+				}
+			}
+			continue
+		}
+		if !rep && imageRepeat(r, b) {
+			rep = true
+			continue
+		}
+		return false
+	}
+	return src || slice || rep
+}
+
+// imageSlice reads a border-image-slice: one to four numbers or
+// percentages, with fill before or after them.
+func imageSlice(r *reader, b *BorderImage) bool {
+	save := r.i
+	fill := r.keyword("fill")
+	var v [4]float32
+	var pct uint8
+	n := 0
+	for ; n < 4; n++ {
+		t := r.peek()
+		if t == nil || t.Kind != css.Number && t.Kind != css.Percentage || t.Num < 0 {
+			break
+		}
+		r.i++
+		// Chrome rounds a number to whole pixels of the image.
+		v[n] = float32(math.Round(t.Num))
+		if t.Kind == css.Percentage {
+			v[n], pct = float32(t.Num), pct|1<<n
+		}
+	}
+	if n == 0 {
+		r.i = save
+		return false
+	}
+	if !fill {
+		fill = r.keyword("fill")
+	}
+	b.Slice, b.SlicePct, b.Fill = quad(v, n), quadBits(pct, n), fill
+	return true
+}
+
+// imageQuad reads one to four border-image-width values, into v, pct and
+// the bits of the sides given as numbers and as auto, or with pct nil,
+// border-image-outset values: numbers or lengths.
+func (a *applier) imageQuad(r *reader, v, pct *[4]float32, num, auto *uint8) bool {
+	var px, pc [4]float32
+	var nb, ab uint8
+	l := a.lengths(a.emSize())
+	n := 0
+	for ; n < 4; n++ {
+		t := r.peek()
+		if t == nil {
+			break
+		}
+		if t.Kind == css.Number {
+			if t.Num < 0 {
+				return false
+			}
+			r.i++
+			px[n] = float32(t.Num)
+			nb |= 1 << n
+			continue
+		}
+		if auto != nil && r.keyword("auto") {
+			ab |= 1 << n
+			continue
+		}
+		save := r.i
+		if pct == nil {
+			if x, isPct, ok := l.length(r); ok && !isPct && x >= 0 {
+				px[n] = x
+				continue
+			}
+		} else if x, ok := l.lengthPct(r, false); ok && x.px >= 0 && x.pct >= 0 {
+			px[n], pc[n] = x.px, x.pct
+			continue
+		}
+		r.i = save
+		break
+	}
+	if n == 0 {
+		return false
+	}
+	*v, *num = quad(px, n), quadBits(nb, n)
+	if pct != nil {
+		*pct, *auto = quad(pc, n), quadBits(ab, n)
+	}
+	return true
+}
+
+// imageRepeat reads a border-image-repeat: one or two rules.
+func imageRepeat(r *reader, b *BorderImage) bool {
+	rule := func() (uint8, bool) {
+		for i, w := range [...]string{"stretch", "repeat", "round", "space"} {
+			if r.keyword(w) {
+				return uint8(i), true
+			}
+		}
+		return 0, false
+	}
+	h, ok := rule()
+	if !ok {
+		return false
+	}
+	v, ok := rule()
+	if !ok {
+		v = h
+	}
+	b.Repeat = [2]uint8{h, v}
+	return true
+}
+
+// quad is the four sides n values give, as margin's do.
+func quad(v [4]float32, n int) [4]float32 {
+	switch n {
+	case 1:
+		return [4]float32{v[0], v[0], v[0], v[0]}
+	case 2:
+		return [4]float32{v[0], v[1], v[0], v[1]}
+	case 3:
+		return [4]float32{v[0], v[1], v[2], v[1]}
+	}
+	return v
+}
+
+// quadBits is quad for a bit per side.
+func quadBits(b uint8, n int) uint8 {
+	var v [4]float32
+	for i := range 4 {
+		v[i] = float32(b >> i & 1)
+	}
+	q, out := quad(v, n), uint8(0)
+	for i := range 4 {
+		if q[i] != 0 {
+			out |= 1 << i
+		}
+	}
+	return out
 }
 
 // columns reads column-count, column-width or columns.

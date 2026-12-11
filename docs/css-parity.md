@@ -587,6 +587,22 @@ Each test:
   document in an `<image>` is not drawn.
 - Rounded borders draw dashed or dotted only when all four sides share that style
   and a width; otherwise they draw solid.
+- `border-image` and its longhands draw an image, or a linear or radial
+  gradient, in nine pieces as Blink's NinePieceImageGrid and
+  NinePieceImagePainter cut and place them: slices (numbers rounded to
+  whole pixels of the image, as Chrome computes them), widths from
+  numbers, lengths, percentages and `auto`, scaled down to fit, outsets,
+  `fill`, and `stretch`, `repeat`, `round` and `space`, each tiled piece
+  drawn as Skia draws Blink's pattern shader, pixel for pixel with Chrome
+  (`TestBorderImageChrome`). The borders are not drawn while the image
+  loads, and are when it fails. An SVG image draws nothing, other image
+  functions (`conic-gradient()`, `image-set()`) draw the borders, and a
+  tile over 4096 pixels across, which Skia scales down, is not drawn. A
+  tiled piece whose part is the whole image (slices of 0, with `fill`)
+  can be several levels off, where Chrome samples it through its image
+  decode cache; a radial gradient whose stops Blink spreads (repeating,
+  or past either end) is drawn tile by tile and can differ slightly. A computed
+  `border-image-width` of `0%` prints as `0px`.
 - `box-shadow` and `outline` go around each piece of an inline box split across
   lines. `outline-style: auto` draws solid, and a shadow's default color is the
   element's color when the shadow is declared.

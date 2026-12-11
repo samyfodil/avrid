@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head>
+<style id=st>
+#a { border-image: url(a.png) 30 / 2px round }
+#b { border: 3px solid; border-image: linear-gradient(red, blue) 10% fill / 1 / 2px space }
+.k { border-image-repeat: round } #c { border-image: url(a.png) 5 }
+#c2 { border-image-slice: 7 } .k2 { border-image: url(a.png) 5 }
+#e { border-image: url(a.png) 5; border: 2px solid }
+</style>
+</head><body>
+<div id=d1></div><div id=c class=k></div><div id=c2 class=k2></div><div id=e></div>
+<script>
+const lines = [];
+const d = document.getElementById('d1');
+const items = s => [...s].map(k => k + '=' + s.getPropertyValue(k) + (s.getPropertyPriority(k) ? '!' : '')).join(', ');
+const longs = ['border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat'];
+const inline = [
+  'border-image: url(a.png)', 'border-image: none', 'border-image: linear-gradient(red, blue) 1',
+  'border-image: url(a.png) 30% fill / 15px / 2 round', 'border-image: url(a.png) 10 20 / 1 2 3 4 / 1px 2 stretch repeat',
+  'border-image: url(a.png) 10 20% 30 40 fill / auto / 0 space', 'border-image: url(a.png) / / 3px', 'border-image: url(a.png) 1 / / 3px',
+  'border-image: repeat url(a.png) 5', 'border-image: fill 5 url(a.png)', 'border-image: 5', 'border-image: round', 'border-image: url(a.png) 5 /',
+  'border-image: url(a.png) 5 / 2', 'border-image: url(a.png) 10 10 10 10', 'border-image: url(a.png) 10 20 10', 'border-image: url(a.png) 5 / 1em',
+  'border-image: url(a.png) 5 / 10%', 'border-image: url(a.png) 5 / -1', 'border-image: url(a.png) -5', 'border-image: url(a.png) 5 / 1 / 10%',
+  'border-image: url(a.png) 5 round round', 'border-image: url(a.png) 5 stretch stretch stretch', 'border-image: url(a.png) url(b.png)',
+  'border-image: inherit', 'border-image: url(a.png) !important', 'border-image: url(a.png) 5 5 5 5 5',
+  'border-image-source: url(a.png)', 'border-image-slice: fill 5', 'border-image-slice: 5 fill 6', 'border-image-slice: 2.5 0.49', 'border-image-width: 10%', 'border-image-width: auto 1px',
+  'border-image-outset: 1px 2', 'border-image-outset: 10%', 'border-image-repeat: round round', 'border-image-repeat: space stretch',
+  'border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch',
+  'border-image-source: url(a.png); border-image-slice: 3; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch',
+  'border-image: url(a.png) 5; border-image-repeat: space', 'border: 1px solid; border-image: url(a.png) 5', 'border-image: url(a.png) 5; border: 1px solid',
+  'border: 1px solid', 'border: 1px solid; border-image-source: url(a.png)', 'border-image: url(a.png) 5; border-image-width: initial',
+];
+for (const c of inline) {
+  d.setAttribute('style', c);
+  const sh = ['border-image', 'border'].map(p => p + '=' + JSON.stringify(d.style.getPropertyValue(p))).join(' ');
+  lines.push(c + ' => ' + JSON.stringify(d.style.cssText) + ' | ' + items(d.style) + ' | ' + sh);
+}
+const muts = [
+  ['border-image: url(a.png) 5', s => s.borderImageRepeat = 'round'], ['border-image: url(a.png) 5', s => s.removeProperty('border-image-width')],
+  ['border-image-source: url(a.png)', s => s.borderImage = 'none'], ['border-image: url(a.png) 5', s => s.removeProperty('border-image')],
+  ['border-image: url(a.png) 5', s => s.borderImageSlice = '1 2'],
+];
+for (const [c, f] of muts) {
+  d.setAttribute('style', c);
+  f(d.style);
+  lines.push('MUT ' + c + ' ' + f + ' => ' + JSON.stringify(d.getAttribute('style')) + ' | ' + items(d.style));
+}
+for (const c of ['', 'border-image: linear-gradient(red, blue) 1', 'border-image: url(a.png) 30% fill / 15px / 2 round',
+  'border-image: url(a.png) 10 20 / 1 2 3 4 / 1px 2 stretch repeat', 'border-image: url(a.png) 10 20% 30 40 fill / auto / 0 space',
+  'border-image: none', 'border-image-slice: fill 5', 'border-image-width: 10%', 'border-image-repeat: round round',
+  'border-image: url(a.png) 5 / 1em / 2em', 'border-image: url(a.png) 5 / calc(10% + 2px)', 'border-image: url(a.png) 5; border-image-source: inherit',
+  'border-image: url(a.png) 5 5 5 5 fill', 'border-image: radial-gradient(red, blue) 40% 10% fill / 8px 16px',
+  'border-image: url(a.png) 2.5 3.5 0.49 7.2% fill']) {
+  d.setAttribute('style', 'border: 10px solid; ' + c);
+  const cs = getComputedStyle(d);
+  lines.push(('COMPUTED ' + c + ' => ' + ['border-image', ...longs].map(p => p + '=' + cs.getPropertyValue(p)).join(', ')).replaceAll(location.origin, ''));
+}
+for (const id of ['c', 'c2', 'e']) lines.push('CASCADE ' + id + ' => ' + getComputedStyle(document.getElementById(id)).borderImage.replaceAll(location.origin, ''));
+for (const r of document.getElementById('st').sheet.cssRules) lines.push('RULE ' + r.cssText + ' | ' + items(r.style));
+fetch('/result', { method: 'POST', body: lines.join('\n') });
+</script>
+</body></html>

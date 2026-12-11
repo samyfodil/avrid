@@ -660,6 +660,32 @@ func Decorations(m *pagemem.Memory, ref pagemem.Ref) []Decoration {
 	return unsafe.Slice((*Decoration)(m.Ptr(ref+4)), m.U32(ref))
 }
 
+// BorderImage is border-image. Source is its image, 0 for none. Slice is
+// border-image-slice's numbers, or percentages for the sides in SlicePct,
+// and Fill its fill; Width is border-image-width's lengths plus WidthPct
+// percent, or numbers for the sides in WidthNum, or auto for those in
+// WidthAuto; Outset is border-image-outset's lengths, or numbers for the
+// sides in OutsetNum; Repeat its horizontal and vertical rules. Sides are
+// top, right, bottom, left.
+type BorderImage struct {
+	Source                                   pagemem.Ref
+	Slice, Width, WidthPct, Outset           [4]float32
+	SlicePct, WidthNum, WidthAuto, OutsetNum uint8
+	Fill                                     bool
+	Repeat                                   [2]uint8
+}
+
+// Border image rules.
+const (
+	ImageStretch = iota
+	ImageRepeat
+	ImageRound
+	ImageSpace
+)
+
+// InitialBorderImage is border-image's initial value.
+var InitialBorderImage = BorderImage{Slice: [4]float32{100, 100, 100, 100}, SlicePct: 15, Width: [4]float32{1, 1, 1, 1}, WidthNum: 15, OutsetNum: 15}
+
 // Overscroll behaviors.
 const (
 	OverscrollAuto = iota
@@ -769,7 +795,8 @@ type Ext struct {
 	ScrollMargin, ScrollPad, ScrollPadPct [4]float32
 	ScrollPadSet                          uint8
 	// Overscroll is overscroll-behavior-x, then -y.
-	Overscroll [2]uint8
+	Overscroll  [2]uint8
+	BorderImage BorderImage
 	// GapSet is set for column-gap, then row-gap, if not normal.
 	GapSet [2]bool
 	// ColumnFillAuto is column-fill: auto, ColumnSpanAll column-span: all.
@@ -1428,7 +1455,7 @@ var initialExt = Ext{MathLen: [mathLens]float32{Auto, Auto, Auto, Auto, Auto, Au
 	Linear: [4]float32{1, 0, 0, 1}, Scale: [2]float32{1, 1}, ScaleZ: 1, OriginPct: [2]float32{50, 50}, PerspOriginPct: [2]float32{50, 50},
 	Paint: Paint{Fill: 0xff000000, StrokeWidth: 1, FillOpacity: 1, StrokeOpacity: 1, MiterLimit: 4,
 		StopColor: 0xff000000, StopOpacity: 1, FloodColor: 0xff000000, FloodOpacity: 1,
-		LightingColor: 0xffffffff, Stretch: 100}, Mask: Layers{Flags: BgOriginBorder}}
+		LightingColor: 0xffffffff, Stretch: 100}, Mask: Layers{Flags: BgOriginBorder}, BorderImage: InitialBorderImage}
 
 // X is s's Ext record, in m. It is shared: don't write to it.
 func (s *Style) X(m *pagemem.Memory) *Ext {

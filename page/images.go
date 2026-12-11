@@ -64,6 +64,9 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 				if s.Ext != 0 && s.X(d.Mem).Mask.Image != 0 {
 					backgrounds(d, s.X(d.Mem).Mask.Image, res, &bgs, b, a, scratch, opt, svgs)
 				}
+				if s.Ext != 0 && s.X(d.Mem).BorderImage.Source != 0 {
+					backgrounds(d, s.X(d.Mem).BorderImage.Source, res, &bgs, b, a, scratch, opt, svgs)
+				}
 			}
 		}
 		if d.NS(n) != dom.NSHTML {

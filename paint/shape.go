@@ -602,6 +602,10 @@ func unpremultiply(c uint32) uint32 {
 // from the pixels Src touches, whose edge pixels extend.
 func imageOver(f *filler, dst []byte, x, y int) {
 	sh, c := f.sh, f.c
+	if sh.Rep&layout.RepFloat != 0 {
+		pipeRepeat(f, dst, x, y)
+		return
+	}
 	ax := axis{n: int(f.im.W), rep: sh.Rep&1 != 0}
 	ay := axis{n: int(f.im.H), rep: sh.Rep&2 != 0}
 	rowBytes := 4 * (ax.n + 1)
@@ -653,6 +657,70 @@ func imageOver(f *filler, dst []byte, x, y int) {
 	}
 }
 
+// pipeRepeat is imageOver of a picture shader's tile as Skia's raster
+// pipeline samples it: each pixel center is mapped by the inverse
+// matrix; where the tile repeats either way, in floats, the four image
+// pixels around it, each wrapped into the image on an axis it repeats
+// along and clamped to it on the other, weighed by its fractions, the sum
+// blended srcover and rounded to even; where it extends both ways, as the
+// lowp pipeline's bilerp_clamp_8888 stage samples it.
+func pipeRepeat(f *filler, dst []byte, x, y int) {
+	sh, c := f.sh, f.c
+	w, h := int(f.im.W), int(f.im.H)
+	rowBytes := 4 * (w + 1)
+	var org [2]int
+	if f.fr != nil {
+		org = f.fr.org
+	}
+	isx, isy := 1/sh.Scale[0], 1/sh.Scale[1]
+	tx := -float32(float32(float32(c.X)+sh.Img[0]+float32(org[0])) * isx)
+	ty := -float32(float32(float32(c.Y)+sh.Img[1]+float32(org[1])) * isy)
+	cy := fma32(float32(y+org[1])+0.5, isy, ty)
+	if sh.Rep&3 == 0 {
+		pipeBilerp(dst, f.pix, rowBytes, 0, w, 0, h, x+org[0], isx, tx, cy)
+		return
+	}
+	index := func(v float32, n int, rep bool) int {
+		if rep {
+			return repeatIndex(v, n)
+		}
+		return min(int(max(v, 0)), n-1)
+	}
+	repX, repY := sh.Rep&1 != 0, sh.Rep&2 != 0
+	fy := fract(cy + 0.5)
+	wy := [2]float32{1 - fy, fy}
+	rows := [2][]byte{f.pix[index(cy-0.5, h, repY)*rowBytes:], f.pix[index(cy+0.5, h, repY)*rowBytes:]}
+	for i := range len(dst) / 4 {
+		cx := fma32(float32(x+i+org[0])+0.5, isx, tx)
+		fx := fract(cx + 0.5)
+		wx := [2]float32{1 - fx, fx}
+		cols := [2]int{4 * index(cx-0.5, w, repX), 4 * index(cx+0.5, w, repX)}
+		var s [4]float32
+		for j := range 2 {
+			for k := range 2 {
+				p := rows[j][cols[k]:]
+				wt := float32(wx[k] * wy[j])
+				for ch := range 4 {
+					s[ch] = fma32(wt, float32(p[ch])*(1/255.0), s[ch])
+				}
+			}
+		}
+		d := dst[4*i : 4*i+4]
+		for ch := range 4 {
+			v := fma32(float32(d[ch])*(1/255.0), 1-s[3], s[ch])
+			d[ch] = byte(math.RoundToEven(float64(float32(min(max(v, 0), 1) * 255))))
+		}
+	}
+}
+
+// repeatIndex is the pixel coordinate v samples in an image n pixels
+// across repeated, as Skia's raster pipeline wraps and gathers it.
+func repeatIndex(v float32, n int) int {
+	fn := float32(n)
+	v -= float32(float32(math.Floor(float64(float32(v*(1/fn))))) * fn)
+	return min(max(int(v), 0), n-1)
+}
+
 // pipeImage is imageOver into a layer Skia draws through its raster
 // pipeline.
 func pipeImage(f *filler, ax, ay *axis, rowBytes int, dst []byte, x, y int) {
@@ -667,30 +735,17 @@ func pipeImage(f *filler, ax, ay *axis, rowBytes int, dst []byte, x, y int) {
 // matrix, x' = x·isx + tx on row v, samples the image with the lowp
 // bilerp_clamp_8888 stage, and srcover blends it.
 func pipeBilerp(dst, pix []byte, rowBytes, offX, w, offY, h, d0 int, isx, tx, v float32) {
-	// q is coordinate c in 16.16, half a pixel up: its pixel and its
-	// fraction in Q15 from -1.
-	q := func(c float32) (int, int16) {
-		qc := int32(math.Floor(float64(float32(65536*c)+0.5))) - 32768
-		return int(qc >> 16), int16(qc ^ 0x8000)
-	}
-	mulhrs := func(a, b int16) int16 { return int16((int32(a)*int32(b) + 1<<14) >> 15) }
-	lerpX := func(l, r uint16, t int16) uint16 {
-		return (uint16(mulhrs(t, int16((int32(r)-int32(l))<<7))) + (r+l)<<7 + 1) >> 1
-	}
-	lerpY := func(top, bot uint16, t int16) uint16 {
-		return (uint16(mulhrs(t, int16(int32(bot)-int32(top)))) + bot + top + 0x80) >> 8
-	}
-	sy, ty := q(v)
+	sy, ty := kern.LowpCoord(v)
 	rowA := pix[(offY+min(max(sy, 0), h-1))*rowBytes:]
 	rowB := pix[(offY+min(max(sy+1, 0), h-1))*rowBytes:]
 	for i := range len(dst) / 4 {
-		sx, t := q(fma32(float32(d0+i)+0.5, isx, tx))
+		sx, t := kern.LowpCoord(fma32(float32(d0+i)+0.5, isx, tx))
 		a, b := 4*(offX+min(max(sx, 0), w-1)), 4*(offX+min(max(sx+1, 0), w-1))
 		var s [4]uint16
 		for k := range 4 {
-			top := lerpX(uint16(rowA[a+k]), uint16(rowA[b+k]), t)
-			bot := lerpX(uint16(rowB[a+k]), uint16(rowB[b+k]), t)
-			s[k] = lerpY(top, bot, ty)
+			top := kern.LowpLerpX(uint16(rowA[a+k]), uint16(rowA[b+k]), t)
+			bot := kern.LowpLerpX(uint16(rowB[a+k]), uint16(rowB[b+k]), t)
+			s[k] = kern.LowpLerpY(top, bot, ty)
 		}
 		d := dst[4*i : 4*i+4]
 		for k := range 4 {

@@ -310,19 +310,63 @@ func borders(name string) *shorthand {
 	}
 }
 
-// borderImage is made back from longhands border sets, never expanded.
+// borderImage is border-image: a source, a slice optionally followed by /
+// and a width and / and an outset, and a repeat, in any order.
 func borderImage() *shorthand {
 	return &shorthand{name: "border-image", longs: borderImageLongs,
-		text: func(get func(string) string) string {
-			rest := true
-			for _, l := range borderImageLongs[1:] {
-				if !eq(get(l), borderImageInitial[l]) {
-					rest = false
+		parse: func(ps []string, ok Valid) []Decl {
+			var v [5]string
+			run := func(i, n int, name string) int {
+				return longest(ps, i, n, func(s string) bool { return ok(name, s) })
+			}
+			for i := 0; i < len(ps); {
+				if v[0] == "" && ok("border-image-source", ps[i]) {
+					v[0], i = ps[i], i+1
+					continue
+				}
+				j := i
+				if v[1] == "" {
+					j = run(i, 5, "border-image-slice")
+				}
+				if j > i {
+					v[1], i = join(ps[i:j]), j
+					if i < len(ps) && ps[i] == "/" {
+						if k := run(i+1, 4, "border-image-width"); k > i+1 {
+							v[2], i = join(ps[i+1:k]), k
+						} else {
+							i++
+						}
+						if i < len(ps) && ps[i] == "/" {
+							k := run(i+1, 4, "border-image-outset")
+							if k <= i+1 {
+								return nil
+							}
+							v[3], i = join(ps[i+1:k]), k
+						} else if v[2] == "" {
+							return nil
+						}
+					}
+					continue
+				}
+				if v[4] == "" {
+					if j := run(i, 2, "border-image-repeat"); j > i {
+						v[4], i = join(ps[i:j]), j
+						continue
+					}
+				}
+				return nil
+			}
+			if v == [5]string{} {
+				return nil
+			}
+			for k, l := range borderImageLongs {
+				if v[k] == "" {
+					v[k] = borderImageInitial[l]
 				}
 			}
-			if rest {
-				return get(borderImageLongs[0])
-			}
+			return decls(borderImageLongs, v[:]...)
+		},
+		text: func(get func(string) string) string {
 			return get("border-image-source") + " " + get("border-image-slice") + " / " + get("border-image-width") +
 				" / " + get("border-image-outset") + " " + get("border-image-repeat")
 		},

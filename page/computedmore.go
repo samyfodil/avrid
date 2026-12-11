@@ -361,6 +361,17 @@ func (c *computed) more1(prop string) (string, bool) {
 			return c.maskLayers(0, axis), true
 		}
 		return c.bgLayers(0, axis), true
+	case "border-image":
+		if x.BorderImage.Source == 0 {
+			return "none", true
+		}
+		b := &x.BorderImage
+		return c.images(b.Source) + " " + borderImagePart(b, "slice") + " / " + borderImagePart(b, "width") +
+			" / " + borderImagePart(b, "outset") + " " + borderImagePart(b, "repeat"), true
+	case "border-image-source":
+		return c.images(x.BorderImage.Source), true
+	case "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat":
+		return borderImagePart(&x.BorderImage, prop[len("border-image-"):]), true
 	case "overscroll-behavior-x", "overscroll-behavior-y", "overscroll-behavior-inline", "overscroll-behavior-block":
 		i := 0
 		if strings.HasSuffix(prop, "-y") || strings.HasSuffix(prop, "-block") {
@@ -894,4 +905,42 @@ func sideIndex(prop string) int {
 // an axis given as a length alone in px, else as a percentage.
 func position(pos, pct [2]float32, flags uint32) string {
 	return lengthPct(pos[0], pct[0], flags&style.BgPosLenX == 0) + " " + lengthPct(pos[1], pct[1], flags&style.BgPosLenY == 0)
+}
+
+// borderImagePart is border-image longhand border-image-<name>'s value in
+// b, but for the source.
+func borderImagePart(b *style.BorderImage, name string) string {
+	var v [4]string
+	for i := range v {
+		bit := uint8(1) << i
+		switch {
+		case name == "slice" && b.SlicePct&bit != 0:
+			v[i] = num(b.Slice[i]) + "%"
+		case name == "slice":
+			v[i] = num(b.Slice[i])
+		case name == "width" && b.WidthAuto&bit != 0:
+			v[i] = "auto"
+		case name == "width" && b.WidthNum&bit != 0:
+			v[i] = num(b.Width[i])
+		case name == "width":
+			v[i] = lengthPct(b.Width[i], b.WidthPct[i], false)
+		case b.OutsetNum&bit != 0:
+			v[i] = num(b.Outset[i])
+		default:
+			v[i] = px(b.Outset[i])
+		}
+	}
+	switch name {
+	case "repeat":
+		rules := [...]string{"stretch", "repeat", "round", "space"}
+		if b.Repeat[0] == b.Repeat[1] {
+			return rules[b.Repeat[0]]
+		}
+		return rules[b.Repeat[0]] + " " + rules[b.Repeat[1]]
+	case "slice":
+		if b.Fill {
+			return fourSides(v) + " fill"
+		}
+	}
+	return fourSides(v)
 }

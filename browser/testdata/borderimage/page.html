@@ -1,0 +1,18 @@
+<!doctype html>
+<style>
+body { margin: 0; background: #fff }
+div { position: absolute; box-sizing: content-box; border: 10px solid black }
+#a { left: 10px; top: 10px; width: 100px; height: 40px; border-image: linear-gradient(to right, red, blue) 1 }
+#b { left: 150px; top: 10px; width: 90px; height: 50px; border-width: 12px; border-image: linear-gradient(45deg, #f00, #0f0, #00f) 30% fill }
+#c { left: 290px; top: 10px; width: 80px; height: 40px; border-image: url(nine.png) 10 fill stretch }
+#d { left: 10px; top: 100px; width: 85px; height: 47px; border-image: url(nine.png) 10 / 10px repeat }
+#e { left: 150px; top: 100px; width: 85px; height: 47px; border-image: url(nine.png) 10 fill / 15px round }
+#f { left: 290px; top: 100px; width: 87px; height: 45px; border-image: url(nine.png) 10 / 8px space }
+#g { left: 15px; top: 205px; width: 80px; height: 40px; border-width: 6px; border-image: url(nine.png) 10 / 2 / 5px }
+#h { left: 150px; top: 200px; width: 80px; height: 40px; border-width: 4px 8px; border-image: url(nine.png) 10 / auto repeat round }
+#i { left: 290px; top: 200px; width: 80px; height: 40px; border-style: dashed; border-color: green; border-image: url(missing.png) 10 }
+#j { left: 10px; top: 290px; width: 100px; height: 30px; border-width: 5px 20px; border-image: linear-gradient(red, blue) 10 / 1 / 0 repeat }
+#k { left: 150px; top: 290px; width: 100px; height: 30px; border-image: radial-gradient(circle, yellow, purple) 40% 10% fill / 8px 16px }
+</style>
+<div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div>
+<div id=g></div><div id=h></div><div id=i></div><div id=j></div><div id=k></div>

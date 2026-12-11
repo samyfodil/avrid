@@ -260,10 +260,11 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	}
 	images := bg >= 0 && s.BgImage != 0 && !textClip && !themed
 	borders := s.BorderStyle != style.BorderNone && !themed
+	bimg := ex.BorderImage.Source != 0 && !themed
 	shapeAt := -1
 	if ex.Native&style.NativeLook != 0 {
 		e.native(ex.Native, s.Scheme == style.SchemeDark, s.BorderRGBA()[style.Top], bg, x0, y0, x1, y1)
-	} else if borders || round && bg >= 0 && !textClip && !themed || images || inset {
+	} else if borders || bimg || round && bg >= 0 && !textClip && !themed || images || inset {
 		key := e.list.key
 		e.list.setKey(e.own)
 		lo := e.list.borders()
@@ -288,7 +289,10 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 			e.shadows(shadows, true, -1, opaque, bw, x0, y0, x1, y1, &r)
 			inner[1] = e.list.Cmds.Len()
 		}
-		if borders {
+		// A border image paints instead of the borders, unless it failed
+		// to load.
+		drawn := bimg && e.borderImage(ex, x, y, x+w, y+h, bw)
+		if borders && !drawn {
 			edges[0] = e.list.Cmds.Len()
 			e.placedBorders(&s.SideStyle, s.BorderRGBA(), x0, y0, x1, y1, bw, &r)
 			edges[1] = e.list.Cmds.Len()
@@ -301,7 +305,7 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 		e.outline(s, ex, e.own/nPhases, x0, y0, x1, y1, &r)
 	}
 	if e.decoN != 0 {
-		plain := ex.Native&style.NativeLook == 0 && !images && !themed &&
+		plain := ex.Native&style.NativeLook == 0 && !images && !bimg && !themed &&
 			!textClip && !outlined && ex.Backdrop == 0 && !(e.clipRec != 0 && e.clipS == s) && !(e.xformRec != 0 && e.xformS == s && e.masked(s)) &&
 			clip == [4]int32{x0, y0, x1, y1} && cr == r
 		e.decorated(e.decoN, bg, shapeAt, plain, round)

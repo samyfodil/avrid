@@ -2,6 +2,7 @@ package cssom
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,8 +44,45 @@ func canon(name, v string, ok Valid) string {
 		}
 	case "background-repeat", "mask-repeat":
 		return repeats(ps)
+	case "border-image-slice":
+		fill := slices.IndexFunc(ps, func(p string) bool { return eq(p, "fill") })
+		if fill < 0 {
+			return join(fewestSides(ps))
+		}
+		return join(fewestSides(slices.Delete(ps, fill, fill+1))) + " fill"
+	case "border-image-width", "border-image-outset":
+		return join(fewestSides(ps))
+	case "border-image-repeat":
+		if len(ps) == 2 && eq(ps[0], ps[1]) {
+			return ps[0]
+		}
 	}
 	return join(ps)
+}
+
+// fewestSides is one to four side values written as few as say them, as
+// Chrome writes them.
+func fewestSides(ps []string) []string {
+	var v [4]string
+	switch len(ps) {
+	case 2:
+		v = [4]string{ps[0], ps[1], ps[0], ps[1]}
+	case 3:
+		v = [4]string{ps[0], ps[1], ps[2], ps[1]}
+	case 4:
+		v = [4]string(ps)
+	default:
+		return ps
+	}
+	switch {
+	case v[1] != v[3]:
+		return ps
+	case v[0] != v[2]:
+		return ps[:3]
+	case v[0] != v[1]:
+		return ps[:2]
+	}
+	return ps[:1]
 }
 
 // repeats is a list of repeat styles with each of two keywords written
