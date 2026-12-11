@@ -76,6 +76,23 @@ func TestObjectEmbedChrome(t *testing.T) {
 // near, or nothing.
 func nearShot(t *testing.T, p *Page, want string, near [][4]int) string {
 	t.Helper()
+	boxes := make([]nearBox, len(near))
+	for i, r := range near {
+		boxes[i] = nearBox{r, 1}
+	}
+	return nearShotBy(t, p, want, boxes)
+}
+
+// nearBox is a box of a screenshot whose pixels may be off by up to
+// levels in each channel.
+type nearBox struct {
+	r      [4]int
+	levels uint8
+}
+
+// nearShotBy is nearShot for boxes that each allow their own levels.
+func nearShotBy(t *testing.T, p *Page, want string, near []nearBox) string {
+	t.Helper()
 	w, err := os.ReadFile(want)
 	if err != nil {
 		t.Fatal(err)
@@ -96,13 +113,13 @@ func nearShot(t *testing.T, p *Page, want string, near [][4]int) string {
 	if g.Rect.Size() != wr.Rect.Size() {
 		return fmt.Sprintf("%s: %v, want %v", want, g.Rect.Size(), wr.Rect.Size())
 	}
-	inside := func(x, y int) bool {
-		for _, r := range near {
-			if x >= r[0] && x < r[2] && y >= r[1] && y < r[3] {
-				return true
+	allowed := func(x, y int) uint8 {
+		for _, b := range near {
+			if r := b.r; x >= r[0] && x < r[2] && y >= r[1] && y < r[3] {
+				return b.levels
 			}
 		}
-		return false
+		return 0
 	}
 	for y := range g.Rect.Dy() {
 		for x := range g.Rect.Dx() {
@@ -110,8 +127,9 @@ func nearShot(t *testing.T, p *Page, want string, near [][4]int) string {
 			if a == b {
 				continue
 			}
-			level := func(u, v uint8) bool { return u-v <= 1 || v-u <= 1 }
-			if inside(x, y) && level(a.R, b.R) && level(a.G, b.G) && level(a.B, b.B) && a.A == b.A {
+			n := allowed(x, y)
+			level := func(u, v uint8) bool { return u-v <= n || v-u <= n }
+			if n > 0 && level(a.R, b.R) && level(a.G, b.G) && level(a.B, b.B) && a.A == b.A {
 				continue
 			}
 			return fmt.Sprintf("%s: at %d,%d %v, want %v", want, x, y, a, b)

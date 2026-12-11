@@ -271,8 +271,12 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 			}
 		}
 		if images {
+			pick := allLayers
+			if e.localDrawn == s {
+				pick, e.localDrawn = scrollLayers, nil
+			}
 			e.bgBox, e.bgCmd = box+1, bg+1
-			e.bgImages(s, x0, y0, x1, y1, &r)
+			e.bgImages(s, x0, y0, x1, y1, &r, pick)
 			e.bgBox, e.bgCmd = 0, 0
 		}
 		e.shapeInset = [4]float32{}

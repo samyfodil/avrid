@@ -404,6 +404,10 @@ func (e *engine) scrollContent(bs *boxState, s *style.Style, px, py, pw, ph floa
 		k.ScrollW = max(snap(w), k.W)
 		k.OverX = snap(w) > snap(pw-gx)
 	}
+	if bs.localAt >= 0 {
+		e.localBgLayers(bs, s, &k, x, y)
+		k.c1 = uint32(e.list.Cmds.Len())
+	}
 	if e.res != nil {
 		if at, ok := e.res.Scrolls[bs.node]; ok {
 			e.list.rescroll(&k, at[0], at[1])

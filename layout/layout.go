@@ -97,6 +97,10 @@ type engine struct {
 	// CmdBox of their element, or 0, and bgCmd 1 + the index of their
 	// background color's command.
 	bgBox, bgCmd int
+	// localDrawn is the style of the scroller whose background layers of
+	// background-attachment: local were drawn in its content, for decorate
+	// to leave them out.
+	localDrawn *style.Style
 	// fixedBgs are, for each background layer fixed in the viewport in
 	// the order they are painted, the background color's command of their
 	// box and where it was then; fixedShift, in a second layout, is how far
@@ -1997,7 +2001,7 @@ func (e *engine) canvasImages(bg int, w, h int32) {
 	e.list.setKey(phaseBg)
 	lo := e.list.borders()
 	l := x.Bg(s.BgImage)
-	e.bgLayers(&l, origin, [4]int32{0, 0, w, h}, [4]int32{0, 0, w, h}, &r, false)
+	e.bgLayers(&l, origin, [4]int32{0, 0, w, h}, [4]int32{0, 0, w, h}, &r, false, allLayers)
 	e.list.after(bg, lo)
 	e.list.setKey(key)
 }

@@ -27,6 +27,7 @@ type boxState struct {
 	clip                uint32
 	clipAt              int32   // stream index of the box's cmdClip, or -1
 	maskAt              int32   // stream index of its cmdMask, or -1
+	localAt             int32   // stream index of the slot its local background layers paint after, or -1
 	maskOwn             uint32  // the box's own key, outside its mask
 	rclips              int32   // the rounded clips open around it
 	bw, bh              float32 // its border box size, once its content is done
@@ -80,7 +81,7 @@ type pending struct {
 // containing block's width.
 func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxState {
 	bs := boxState{node: n, group: e.group, sc: e.sc, own: e.own, key: e.list.key, clip: e.list.clip,
-		clipAt: -1, maskAt: -1, pend: -1, c0: int32(e.list.Cmds.Len()), cbw: cbw, cbh: e.cbh, bfc: e.bfc,
+		clipAt: -1, maskAt: -1, localAt: -1, pend: -1, c0: int32(e.list.Cmds.Len()), cbw: cbw, cbh: e.cbh, bfc: e.bfc,
 		port: e.port, sticky: -1}
 	if ox, oy := s.OverflowX(), s.OverflowY(); !e.dry && (ox != style.OverflowVisible && ox != style.OverflowClip ||
 		oy != style.OverflowVisible && oy != style.OverflowClip) {
@@ -215,6 +216,12 @@ func (e *engine) clipStart(bs *boxState, n dom.Ref, s *style.Style) {
 		e.list.add(cmdMask, 0, 0, 0, 0, 0, e.frame.Alloc(uint32(unsafe.Sizeof(LayerMask{})), 4))
 		e.list.setKey(e.group*nPhases + phaseInline)
 		bs.maskOwn, e.own = e.own, e.group*nPhases+phaseBlock
+	}
+	if e.port != bs.port && e.localBg(s) {
+		key := e.list.key
+		e.list.setKey(e.own)
+		bs.localAt = int32(e.list.background(0))
+		e.list.setKey(key)
 	}
 }
 

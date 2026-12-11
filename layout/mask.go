@@ -53,7 +53,7 @@ func (e *engine) maskLayer(s *style.Style, ex *style.Ext, x0, y0, x1, y1 int32, 
 		e.svgBounds = bounds
 	} else {
 		origin, clip, cr := e.bgAreas(m.Flags, s, [4]int32{x0, y0, x1, y1}, r)
-		e.bgLayers(&m, origin, clip, clip, &cr, true)
+		e.bgLayers(&m, origin, clip, clip, &cr, true, allLayers)
 	}
 	mx := e.svgLayerEnd(rec, key)
 	mc := e.list.Cmds.At(rec)

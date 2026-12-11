@@ -11,8 +11,8 @@ import (
 )
 
 // bgImages draws s's background images in the border box [x0, x1)×[y0, y1)
-// with corner radii r, the bottom layer first.
-func (e *engine) bgImages(s *style.Style, x0, y0, x1, y1 int32, r *[4][2]float32) {
+// with corner radii r, the bottom layer first, those pick picks.
+func (e *engine) bgImages(s *style.Style, x0, y0, x1, y1 int32, r *[4][2]float32, pick int) {
 	x := s.X(e.mem)
 	origin, clip, cr := e.bgAreas(x.BgFlags, s, [4]int32{x0, y0, x1, y1}, r)
 	dest := clip
@@ -37,7 +37,56 @@ func (e *engine) bgImages(s *style.Style, x0, y0, x1, y1 int32, r *[4][2]float32
 		}
 	}
 	l := x.Bg(s.BgImage)
-	e.bgLayers(&l, origin, clip, dest, &cr, false)
+	e.bgLayers(&l, origin, clip, dest, &cr, false, pick)
+}
+
+// Which layers of a background bgLayers draws.
+const (
+	allLayers = iota
+	// scrollLayers leaves out those of background-attachment: local.
+	scrollLayers
+	localLayers
+)
+
+// localBg reports whether s paints a background layer of
+// background-attachment: local.
+func (e *engine) localBg(s *style.Style) bool {
+	if s.BgImage == 0 || s.Ext == 0 || s.Flags&style.Hidden != 0 || s.X(e.mem).BgFlags&style.BgClipText != 0 {
+		return false
+	}
+	l := s.X(e.mem).Bg(s.BgImage)
+	i := 0
+	for ref := l.Image; ref != 0; i++ {
+		if l.Layer(e.mem, 3, i).Flags&style.BgLocal != 0 {
+			return true
+		}
+		img, _ := style.GetImage(e.mem, ref)
+		ref = img.Next
+	}
+	return false
+}
+
+// localBgLayers draws the layers of background-attachment: local of
+// scroller k, of style s, whose scrollport starts at (x, y), in its
+// content, which they scroll with, as in Chrome: positioned and painted
+// in what it scrolls as if that were its padding box, under its content.
+func (e *engine) localBgLayers(bs *boxState, s *style.Style, k *Scroller, x, y int32) {
+	a := [4]int32{x, y, x + k.ScrollW, y + k.ScrollH}
+	if k.RTL {
+		a[0], a[2] = x+k.W-k.ScrollW, x+k.W
+	}
+	bw := borderWidths(s)
+	ex := s.X(e.mem)
+	var r [4][2]float32
+	origin, clip, cr := e.bgAreas(ex.BgFlags, s, [4]int32{a[0] - bw[3], a[1] - bw[0], a[2] + bw[1], a[3] + bw[2]}, &r)
+	key := e.list.key
+	e.list.setKey(e.own)
+	lo := e.list.borders()
+	l := ex.Bg(s.BgImage)
+	e.bgLayers(&l, origin, clip, clip, &cr, false, localLayers)
+	e.list.after(int(bs.localAt), lo)
+	e.list.setKey(key)
+	e.localDrawn = s
 }
 
 // bgAreas is the positioning and painting areas, and the painting area's
@@ -73,8 +122,8 @@ func (e *engine) bgAreas(f uint32, g *style.Style, b [4]int32, r *[4][2]float32)
 // bgLayers draws image layers x, the bottom one first, positioned in
 // origin and painted in clip with corner radii cr; bitmap images only in
 // its part dest. If tiles, each gradient's tile is drawn as an image of
-// its own, as Blink draws a mask's.
-func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][2]float32, tiles bool) {
+// its own, as Blink draws a mask's. pick picks the layers drawn.
+func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][2]float32, tiles bool, pick int) {
 	var layers [8]pagemem.Ref
 	n := 0
 	for ref := x.Image; ref != 0 && n < len(layers); {
@@ -87,6 +136,9 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 		return
 	}
 	for i := n - 1; i >= 0; i-- {
+		if pick != allLayers && (x.Layer(e.mem, 3, i).Flags&style.BgLocal != 0) != (pick == localLayers) {
+			continue
+		}
 		img, stops := style.GetImage(e.mem, layers[i])
 		var pix pagemem.Ref
 		var svg dom.Ref

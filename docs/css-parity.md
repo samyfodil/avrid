@@ -476,14 +476,20 @@ Each test:
   elements inside an SVG.
 - Background images and gradients are drawn; `background-attachment: fixed`
   places a layer in the viewport, as `scroll` inside a transformed box, `local`
-  scrolls like `scroll`, and `space` and `round` repeat. A gradient tile of a
-  fractional size is drawn on whole pixels, where Chrome blends its seams, and
-  a layer without an image is not kept, so a later layer takes its position,
-  size, repeat and attachment. `word-spacing` takes lengths, not percentages.
-  `background-clip: text` (and `-webkit-background-clip`) paints the color and
-  the top gradient layer through the gray coverage of the text's glyphs, an
-  inline box's fragments laid side by side as `box-decoration-break: slice`
-  places them; an image layer is not drawn through text.
+  positions and paints a layer in what a scroll container scrolls, as if that
+  were its padding box, under its content and with it as it scrolls, and as
+  `scroll` on a box that does not scroll, and `space` and `round` repeat. Chrome
+  paints a `local` layer of a box only a script scrolls (`overflow: hidden`)
+  with the box, before its border, so under rounded corners its edge, and a
+  gradient's dither, can differ; a `local` layer under one that stays put paints
+  over it. A gradient tile of a fractional size is drawn on whole pixels, where
+  Chrome blends its seams, and a layer without an image is not kept, so a later
+  layer takes its position, size, repeat and attachment. `word-spacing` takes
+  lengths, not percentages. `background-clip: text` (and
+  `-webkit-background-clip`) paints the color and the top gradient layer through
+  the gray coverage of the text's glyphs, an inline box's fragments laid side by
+  side as `box-decoration-break: slice` places them; an image layer is not drawn
+  through text.
 - Flexbox: `safe` alignment aligns as `unsafe`, and baseline alignment
   (first or last) applies in rows only. Tables as flex items keep the
   width the table algorithm gives them and don't stretch. The intrinsic widths of

@@ -1,0 +1,29 @@
+<!doctype html>
+<style>
+body { margin: 8px }
+.s { width: 96px; height: 80px; overflow: auto; border: 4px solid #888; padding: 6px; display: inline-block; vertical-align: top; margin: 4px }
+.c { height: 200px; width: 70px }
+.l { background: linear-gradient(#f00, #00f) local }
+.p { background: linear-gradient(#f00, #00f) local; background-origin: content-box }
+.k { background: linear-gradient(white 30%, rgba(255,255,255,0)), radial-gradient(farthest-side at 50% 0, rgba(0,0,0,.4), rgba(0,0,0,0)); background-repeat: no-repeat; background-size: 100% 30px, 100% 10px; background-attachment: local, scroll }
+.n { background: linear-gradient(#0f0, #f0f) local; overflow: visible; height: auto }
+.r { overflow: hidden; border-radius: 18px }
+.r .c { background: #fc3 }
+.r .b { margin: 110px 0 0 20px; width: 40px; height: 60px; background: #36c }
+.x { overflow: hidden; background: linear-gradient(#0ff, #f0f) local }
+.h { overflow-x: auto; overflow-y: hidden; background: linear-gradient(to right, #f00, #00f) local }
+.h .c { width: 260px; height: 40px }
+.i { background: #eee url(dot.png) no-repeat right bottom local }
+.i .c { width: 180px }
+.t { direction: rtl; overflow-x: auto; overflow-y: hidden; background: linear-gradient(to right, #0f0, #00f) local }
+.t .c { width: 260px; height: 40px }
+</style>
+<div class="s l" id=a><div class=c>a</div></div>
+<div class="s p" id=b><div class=c>b</div></div>
+<div class="s k" id=c><div class=c>c</div></div>
+<div class="s n" id=d><div style="height:40px">d</div></div>
+<div class="s r" id=e><div class=c>e<div class=b></div></div></div>
+<div class="s x" id=i><div class=c>i</div></div>
+<div class="s h" id=f><div class=c>f</div></div>
+<div class="s i" id=g><div class=c>g</div></div>
+<div class="s t" id=h><div class=c>h</div></div>
