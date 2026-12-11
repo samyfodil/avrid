@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"math"
+
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/style"
@@ -666,29 +668,39 @@ func (e *engine) distribute(g *grid, target, sumMin, sumMax float32) {
 		}
 		e.scaleTo(g, target, func(c *column) bool { return c.pct > 0 || c.fixed > 0 })
 	case left <= autoMax:
-		f := (left - autoMin) / max(autoMax-autoMin, 1e-6)
-		for i := range g.ncols {
-			c := g.col(e, i)
-			if c.pct == 0 && c.fixed == 0 {
-				c.w = c.mn + mul(c.mx-c.mn, f)
-			}
-		}
+		e.shareAuto(g, left-autoMin, autoMax-autoMin, nAuto, func(c *column) (float32, float32) { return c.mn, c.mx - c.mn })
 	default:
-		extra := left - autoMax
-		for i := range g.ncols {
-			c := g.col(e, i)
-			if c.pct == 0 && c.fixed == 0 {
-				c.w = c.mx
-				if autoMax > 0 {
-					c.w += extra * c.mx / autoMax
-				} else {
-					c.w += extra / float32(nAuto)
-				}
-			}
-		}
+		e.shareAuto(g, left-autoMax, autoMax, nAuto, func(c *column) (float32, float32) { return c.mx, c.mx })
 		if nAuto == 0 {
 			e.scaleTo(g, target, func(*column) bool { return true })
 		}
+	}
+}
+
+// shareAuto sizes the n auto columns of g as Blink does, in 64ths of a
+// pixel: each the base of from, and of room the part its weight is of
+// total, cut down, or without weights an even share; the last takes the
+// 64ths those leave too.
+func (e *engine) shareAuto(g *grid, room, total float32, n int, from func(*column) (base, weight float32)) {
+	units := func(v float32) int64 { return int64(math.Floor(float64(v) * 64)) }
+	r, t := units(room), units(total)
+	left, last := r, -1
+	for i := range g.ncols {
+		c := g.col(e, i)
+		if c.pct > 0 || c.fixed > 0 {
+			continue
+		}
+		base, weight := from(c)
+		d := r / int64(n)
+		if t > 0 {
+			d = r * units(weight) / t
+		}
+		c.w = base + float32(d)/64
+		left -= d
+		last = i
+	}
+	if last >= 0 {
+		g.col(e, last).w += float32(left) / 64
 	}
 }
 
@@ -881,6 +893,8 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		}
 		if r.bg != -1 {
 			e.decorate(part(r.node), int(r.bg), cx+r.dx, r.y+r.dy, right-cx, r.h)
+		} else if r.bg < -1 {
+			e.fillBox(int(r.bg), cx+r.dx, r.y+r.dy, right-cx, r.h)
 		}
 		if r.p1 > r.p0 {
 			e.placeRange(int(r.p0), int(r.p1), cx+r.dx, r.y+r.dy, right-cx, r.h)
@@ -889,6 +903,8 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 			gx, gy := e.partOffset(r.group, g.w, fixedHeight(s))
 			if gbg != -1 {
 				e.decorate(part(r.group), int(gbg), cx+gx, groupTop+gy, right-cx, r.y+r.h-groupTop)
+			} else if gbg < -1 {
+				e.fillBox(int(gbg), cx+gx, groupTop+gy, right-cx, r.y+r.h-groupTop)
 			}
 			if r.gp1 > r.gp0 {
 				e.placeRange(int(r.gp0), int(r.gp1), cx+gx, groupTop+gy, right-cx, r.y+r.h-groupTop)
@@ -1030,8 +1046,7 @@ func (e *engine) placeCells(g *grid) {
 		case style.VBaseline:
 			off = r.base - c.base
 		}
-		e.list.translate(int(c.c0), int(c.c1), snap(r.dx), snap(y+off+r.dy))
-		e.repen(int(c.c0), int(c.c1), r.dx-float32(snap(r.dx)), y+off+r.dy-float32(snap(y+off+r.dy)))
+		e.move(int(c.c0), int(c.c1), r.dx, y+off+r.dy)
 		var dx, dy float32
 		if cs.Position == style.PosRelative {
 			dx, dy = relOffset(cs, cs.RTL(), c.w, e.partHeight(r.node))

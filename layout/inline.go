@@ -2200,14 +2200,14 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			e.rect(dx+x0, baseline-asc, lineW-x0, asc+desc, bg)
 		}
 	}
-	e.drawSpans(frags, l.spanBase, dx, baseline, lineW, reordered)
+	e.drawSpans(frags, l.spanBase, dx, baseline, exact, lineW, reordered)
 	for _, sp := range carried[:nc] {
 		if rel.open(e, sp.style, l.cw) {
 			// Its fragments paint in its place in tree order.
 			if sp.group != 0 {
 				e.groups.At(int(e.group)).seq = e.groups.At(int(sp.group)).seq
 			}
-			rel.s[rel.n-1].box = e.ownedBoxes(sp.n, baseline)
+			rel.s[rel.n-1].box = e.ownedBoxes(sp.n, baseline, exact)
 		}
 		if positioned(e.style(sp.style)) {
 			if c := e.findICB(sp.n); c != nil {
@@ -2269,12 +2269,12 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			}
 		}
 		// A word's box is its text fragment's, as Chrome gives its client
-		// rects and hit tests it: its font's ascent above the baseline and
-		// descent below.
+		// rects and hit tests it: its font's ascent above the exact
+		// baseline and descent below.
 		if e.hits && (f.kind == itemWord || f.kind == itemSpace) && f.w > 0 {
 			m := *e.textOf.At(int(f.src))
 			asc, desc, _ := e.vmetrics(s)
-			y := baseline + shift(f.style, s) - asc
+			y := exact + shift(f.style, s) - asc
 			e.addBox(s, fx, y, f.w, asc+desc, m, m != 0 && e.doc.Kind(m) != dom.KindText)
 			if m != 0 && e.doc.Kind(m) == dom.KindText {
 				e.wordBox(f, m, top-y, top+above+below-y)
@@ -2322,7 +2322,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 						break
 					}
 				}
-				rel.s[rel.n-1].box = e.ownedBoxes(f.text, baseline)
+				rel.s[rel.n-1].box = e.ownedBoxes(f.text, baseline, exact)
 			}
 			if positioned(s) {
 				asc, _, _ := e.vmetrics(s)
@@ -2370,6 +2370,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			ox, oy := rel.offset()
 			e.list.translate(int(f.n), int(f.c1), snap(fx)+ox, snap(y)+oy)
 			e.repen(int(f.n), int(f.c1), fx-float32(snap(fx)), y-float32(snap(y)))
+			e.repenHits(int(f.n), int(f.c1), fx-float32(snap(fx)), y-float32(snap(y)))
 			if d := lift(f, s); d != 0 {
 				e.shiftY(int(f.notes.c0), int(f.notes.c1), -d)
 			}
@@ -2423,7 +2424,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		e.docBreakAt()
 	}
 	if e.hits && l.brk > 0 {
-		e.breakBox(l, frags, dx, baseline, top, above+below, shift)
+		e.breakBox(l, frags, dx, baseline, exact, top, above+below, shift)
 	}
 	for i := l.spanBase; i < e.spans.Len(); i++ {
 		if sp := e.spans.At(i); positioned(e.style(sp.style)) {
@@ -2529,11 +2530,13 @@ func (e *engine) findICB(n dom.Ref) *inlineCB {
 // drawSpans paints the backgrounds and borders of the inline boxes on a line:
 // those carried over from the previous line and those opened on this one.
 // Boxes still open at the end are carried to the next. Spans below base
-// belong to an enclosing inline context.
+// belong to an enclosing inline context. They paint from the rounded
+// baseline, and their boxes for the mouse stand on the exact one, as
+// Chrome gives their client rects.
 //
 // In a reordered line a box spans its frags' visual extent, and which of
 // its edges it draws depends on its direction (CSS 2.1 section 8.6).
-func (e *engine) drawSpans(frags []frag, base int, dx, baseline, lineW float32, reordered bool) {
+func (e *engine) drawSpans(frags []frag, base int, dx, baseline, exact, lineW float32, reordered bool) {
 	spans := e.spans.Slice()[base:]
 	for i := range spans {
 		spans[i].x, spans[i].open, spans[i].i0 = dx, false, -1
@@ -2576,18 +2579,18 @@ func (e *engine) drawSpans(frags []frag, base int, dx, baseline, lineW float32, 
 	}
 	for i := range bs {
 		if bs[i].span.owner == 0 {
-			e.spanBox(bs[i].span, bs[i].x1, baseline, bs[i].closed)
+			e.spanBox(bs[i].span, bs[i].x1, baseline, exact, bs[i].closed)
 		}
 	}
 }
 
 // ownedBoxes paints the boxes on the line that paint in the group of
 // relatively positioned inline box n, just opened.
-func (e *engine) ownedBoxes(n dom.Ref, baseline float32) (box [4]int32) {
+func (e *engine) ownedBoxes(n dom.Ref, baseline, exact float32) (box [4]int32) {
 	bs := e.boxes.Slice()
 	for i := range bs {
 		if bs[i].span.owner == n {
-			e.spanBox(bs[i].span, bs[i].x1, baseline, bs[i].closed)
+			e.spanBox(bs[i].span, bs[i].x1, baseline, exact, bs[i].closed)
 		}
 		if bs[i].span.n == n {
 			x0, y0, x1, y1, _, _ := e.spanRect(e.style(bs[i].span.style), bs[i].span, bs[i].x1, baseline)
@@ -2599,7 +2602,8 @@ func (e *engine) ownedBoxes(n dom.Ref, baseline float32) (box [4]int32) {
 
 // relStack is the relatively positioned inline boxes open while a line is
 // drawn: each one's commands on the line form a positioned group and move
-// by its offset when it closes.
+// by its offset when it closes, rounded to whole pixels, and their boxes
+// for the mouse by the fraction left too.
 type relStack struct {
 	s [8]relSpan
 	n int
@@ -2609,6 +2613,7 @@ type relSpan struct {
 	style          pagemem.Ref
 	c0             int
 	dx, dy         int32
+	fx, fy         float32 // the fraction of a pixel rounded off dx, dy
 	group, sc, key uint32
 	ox, oy         int32 // the offset of the enclosing boxes
 	// xform and backdrop are 1 + the stream indices of its cmdXform and
@@ -2638,7 +2643,7 @@ func (r *relStack) open(e *engine, sr pagemem.Ref, cbw float32) bool {
 	}
 	ox, oy := r.offset()
 	r.s[r.n] = relSpan{style: sr, c0: e.list.Cmds.Len(), dx: snap(dx), dy: snap(dy),
-		group: e.group, sc: e.sc, key: e.list.key, ox: ox, oy: oy}
+		fx: dx - float32(snap(dx)), fy: dy - float32(snap(dy)), group: e.group, sc: e.sc, key: e.list.key, ox: ox, oy: oy}
 	r.n++
 	z, phase := int32(0), uint8(phasePos)
 	if s.Flags&style.ZAuto == 0 {
@@ -2682,6 +2687,7 @@ func (r *relStack) close(e *engine, sr pagemem.Ref) {
 	r.n--
 	t := r.s[r.n]
 	e.list.translate(t.c0, e.list.Cmds.Len(), t.dx, t.dy)
+	e.repenHits(t.c0, e.list.Cmds.Len(), t.fx, t.fy)
 	if t.xform != 0 || t.backdrop != 0 {
 		e.inlineLayer(e.style(sr), &t)
 	}
@@ -2740,12 +2746,12 @@ func (e *engine) spanRect(s *style.Style, sp span, x1, baseline float32) (x0, y0
 	return snap(sp.x), snap(top), snap(x1), snap(bot), top, bot
 }
 
-func (e *engine) spanBox(sp span, x1, baseline float32, closed bool) {
+func (e *engine) spanBox(sp span, x1, baseline, exact float32, closed bool) {
 	s := e.style(sp.style)
 	x0, y0, ex1, y1, top, bot := e.spanRect(s, sp, x1, baseline)
 	if e.hits {
 		h := e.hitNode(sp.n)
-		e.addBox(s, sp.x, top, x1-sp.x, bot-top, h, h != sp.n)
+		e.addBox(s, sp.x, top+exact-baseline, x1-sp.x, bot-top, h, h != sp.n)
 	}
 	if s.Flags&style.Hidden != 0 {
 		return
@@ -3452,8 +3458,9 @@ func (e *engine) webFaces(s *style.Style) (faces [3][]WebFace) {
 // text node m, on a line reaching from top to bottom px below its top.
 // breakBox gives the <br> that ends a line a box as Chrome gives it its
 // client rect, empty, at the line's end, its font's ascent above the
-// baseline and descent below, and a word for the caret.
-func (e *engine) breakBox(l *liner, frags []frag, dx, baseline, top, h float32, shift func(pagemem.Ref, *style.Style) float32) {
+// exact baseline and descent below, and a word for the caret, which
+// stands on the rounded one.
+func (e *engine) breakBox(l *liner, frags []frag, dx, baseline, exact, top, h float32, shift func(pagemem.Ref, *style.Style) float32) {
 	n := *e.textOf.At(int(l.brk - 1))
 	if n == 0 || !e.doc.IsHTML(n, dom.TagBr) {
 		return
@@ -3469,11 +3476,12 @@ func (e *engine) breakBox(l *liner, frags []frag, dx, baseline, top, h float32, 
 	// Blink's text items end on LayoutUnits, their widths rounded up.
 	x = float32(math.Ceil(float64(x)*64) / 64)
 	asc, desc, _ := e.vmetrics(s)
-	y := baseline + shift(sr, s) - asc
+	sh := shift(sr, s)
+	y := exact + sh - asc
 	e.addBox(s, x, y, 0, asc+desc, n, false)
 	*e.list.Words.At(e.list.Words.Len() - 1) = Word{Style: sr, Line: e.lines, Top: top - y, Bottom: top + h - y, Kind: WordBreak}
 	if d := e.docSel; d != nil && d.Caret == n {
-		e.docCaret = docCaret{x: x + 0.5, y: y, h: asc + desc, style: sr, rank: 2}
+		e.docCaret = docCaret{x: x + 0.5, y: baseline + sh - asc, h: asc + desc, style: sr, rank: 2}
 	}
 }
 

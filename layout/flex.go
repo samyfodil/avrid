@@ -1274,8 +1274,7 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 			e.contentEnd(&bs, s, 0, 0, 0, 0)
 			e.leave(&bs, s)
 		}
-		e.list.translate(c0, e.list.Cmds.Len(), snap(bx-ml), snap(by-mt))
-		e.repen(c0, e.list.Cmds.Len(), bx-ml-float32(snap(bx-ml)), by-mt-float32(snap(by-mt)))
+		e.move(c0, e.list.Cmds.Len(), bx-ml, by-mt)
 		bh = h - mt - s.Margin[style.Bottom]
 		content, asc, e.hasFirst = bh-vExtra(s), a-mt, it.kind == flexTable
 	default:
@@ -1301,8 +1300,7 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 			}
 			c0 := e.list.Cmds.Len()
 			_, h, _ := e.turnedBox(it.node, s, kindAtomic, f)
-			e.list.translate(c0, e.list.Cmds.Len(), snap(bx-ml), snap(by-mt))
-			e.repen(c0, e.list.Cmds.Len(), bx-ml-float32(snap(bx-ml)), by-mt-float32(snap(by-mt)))
+			e.move(c0, e.list.Cmds.Len(), bx-ml, by-mt)
 			bh = h - mt - s.Margin[style.Bottom]
 			content, asc, e.hasFirst = bh-vExtra(s), bh, false
 			break

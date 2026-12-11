@@ -14,7 +14,9 @@ import (
 // body, a box with no such ancestor, or an element without a box. The
 // position is from the parent's padding edge, or of the page if the
 // parent is the body and not positioned, or for a fixed box without a
-// parent of the viewport, and ignores transforms and scrolling.
+// parent of the viewport, and ignores transforms and scrolling. An inline
+// box on several lines is where its first part is, as wide and tall as
+// all of them; a <br> or <wbr>, which Chrome lays out as text, has none.
 func (n Node) Offset() (parent Node, x, y, w, h float64) {
 	if m, ok := n.viewed(); ok {
 		m.p.in(func() { parent, x, y, w, h = m.Offset() })
@@ -23,13 +25,22 @@ func (n Node) Offset() (parent Node, x, y, w, h float64) {
 	if n.Type() != ElementNode {
 		return Node{}, 0, 0, 0, 0
 	}
+	p := n.p
+	d := p.doc
+	r := n.ref()
+	if d.IsHTML(r, dom.TagBr) || d.IsHTML(r, dom.TagWbr) {
+		return Node{}, 0, 0, 0, 0
+	}
 	x, y, w, h, ok := n.LayoutBounds()
 	if !ok {
 		return Node{}, 0, 0, 0, 0
 	}
-	p := n.p
-	d := p.doc
-	r := n.ref()
+	first := true
+	n.eachBox(false, true, func(b [4]float64) {
+		if first {
+			x, y, first = b[0], b[1], false
+		}
+	})
 	if d.IsHTML(r, dom.TagBody) || d.IsHTML(r, dom.TagHTML) {
 		return Node{}, 0, 0, w, h
 	}

@@ -45,6 +45,18 @@ own file (`flow.go`, `inline.go`, `float.go`, `flex.go`, `grid.go`, `table.go`, 
 heights in the 64ths of a pixel Blink keeps them in, glyph advances as HarfBuzz and Skia give
 them.
 
+Each box also keeps where layout put it, unrounded, for the scripts that measure it
+(`getBoundingClientRect`, `getClientRects`, `offsetLeft` and the rest, `elementFromPoint`), as
+Chrome reports its LayoutUnits. A float, inline block, or positioned, flex or table box is laid
+out at the origin and moved into place by whole pixels, its glyphs and boxes by the fraction
+left; a line's text boxes stand on its exact baseline while its glyphs are drawn from the
+rounded one. Table rows and row groups have boxes that take no hits, as Chrome hit tests them
+only through their cells. Still measured differently from Chrome: boxes in vertical writing
+modes, moved by whole pixels, whose lines side by side merge into one client rect; the lines of
+a multi-column box, whose client rects come row by row rather than column by column; flexible
+grid tracks and percentage or fixed table columns, which share their room in floats rather than
+in 64ths; and `text-indent`, `vertical-align` lengths and `ch`, not cut to 64ths.
+
 ## Fonts
 
 - The built-in faces are the fonts Chrome on Linux draws the generic families in (Liberation,

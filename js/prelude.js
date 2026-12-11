@@ -3149,8 +3149,8 @@ class HTMLElement extends Element {
 	get innerText() { return h.innerText(ref(this)); }
 	set innerText(v) { this.replaceChildren(renderedText(this, v)); }
 	get outerText() { return h.innerText(ref(this)); }
-	get offsetWidth() { const b = h.layoutBounds(ref(this)); return b ? Math.round(b[2]) : 0; }
-	get offsetHeight() { const b = h.layoutBounds(ref(this)); return b ? Math.round(b[3]) : 0; }
+	get offsetWidth() { return Math.round(h.offset(ref(this))[3]); }
+	get offsetHeight() { return Math.round(h.offset(ref(this))[4]); }
 	get offsetLeft() { return Math.round(h.offset(ref(this))[1]); }
 	get offsetTop() { return Math.round(h.offset(ref(this))[2]); }
 	get offsetParent() { const p = h.offset(ref(this))[0]; return p ? wrap(p) : null; }

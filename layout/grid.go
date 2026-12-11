@@ -403,6 +403,13 @@ func (e *engine) trackSize(g *gridBox, a, t int) gridTrack {
 			out.maxK = style.TrackAuto
 		}
 	}
+	// Blink sizes tracks in 64ths of a pixel, a length cut down to them.
+	if out.minK == style.TrackLength {
+		out.minV = lu(out.minV)
+	}
+	if out.maxK == style.TrackLength || out.maxK == style.TrackFit {
+		out.maxV = lu(out.maxV)
+	}
 	return out
 }
 

@@ -115,7 +115,8 @@ func (e *engine) setBox(b int, x, y, w, h float32) {
 // generated for n if gen.
 func (e *engine) addBox(s *style.Style, x, y, w, h float32, n dom.Ref, gen bool) int {
 	c := uint32(e.list.Boxes.Len()) << 2
-	if !e.hittable(s) {
+	// Chrome hit tests table rows and row groups only through their cells.
+	if !e.hittable(s) || s.Display >= style.DisplayRowGroup && s.Display <= style.DisplayRow {
 		c |= BoxNoHit
 	}
 	if gen {
@@ -169,6 +170,16 @@ func (e *engine) repenHits(c0, c1 int, dx, dy float32) {
 		c.W, c.H = snap(x+g[2])-c.X, snap(y+g[3])-c.Y
 		g[0], g[1] = x-float32(c.X), y-float32(c.Y)
 	}
+}
+
+// move moves commands [c0, c1) dx right and dy down: by whole pixels,
+// and their glyphs and boxes for the mouse exactly, so that glyphs round
+// once where they end up and boxes report where layout put them.
+func (e *engine) move(c0, c1 int, dx, dy float32) {
+	ix, iy := snap(dx), snap(dy)
+	e.list.translate(c0, c1, ix, iy)
+	e.repen(c0, c1, dx-float32(ix), dy-float32(iy))
+	e.repenHits(c0, c1, dx-float32(ix), dy-float32(iy))
 }
 
 // hitNode is the node a CmdBox of n names: n, or for a generated box or

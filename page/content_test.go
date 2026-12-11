@@ -88,8 +88,8 @@ func TestContentVisibilityReplaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	// Chrome's, x rounded to the whole pixels atomic inlines are placed at.
-	want := "a:21,46,4,4 b:43,31,29,19 c:89,16,44,34 d:8,71,44,34 e:70,101,4,4"
+	// Chrome's.
+	want := "a:21.34375,46,4,4 b:43.140625,31,29,19 c:89.03125,16,44,34 d:8,71,44,34 e:69.796875,101,4,4"
 	got := ""
 	for i, id := range []string{"a", "b", "c", "d", "e"} {
 		x, y, w, h, _ := p.ElementByID(id).Bounds()

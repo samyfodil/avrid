@@ -1199,8 +1199,7 @@ func (e *engine) replacedBlock(n dom.Ref, cx, cw, y float32, st *strut, floor fl
 	w, h, _ := e.replacedInline(n, s, cw, kindFlow)
 	dx := boxOffset(s, e.parentRTL(n), cw, w, 0, 0)
 	bx, by := cx+dx, y-s.Margin[style.Top]
-	e.list.translate(c0, e.list.Cmds.Len(), snap(bx), snap(by))
-	e.repen(c0, e.list.Cmds.Len(), bx-float32(snap(bx)), by-float32(snap(by)))
+	e.move(c0, e.list.Cmds.Len(), bx, by)
 	st.add(s.Margin[style.Bottom])
 	return y - s.Margin[style.Top] + h - s.Margin[style.Bottom]
 }

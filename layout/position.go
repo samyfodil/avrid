@@ -429,8 +429,7 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 		}
 	}
 	if dx != 0 || dy != 0 {
-		e.list.translate(int(bs.c0), e.list.Cmds.Len(), snap(reach(dx)), snap(reach(dy)))
-		e.repen(int(bs.c0), e.list.Cmds.Len(), reach(dx)-float32(snap(reach(dx))), reach(dy)-float32(snap(reach(dy))))
+		e.move(int(bs.c0), e.list.Cmds.Len(), reach(dx), reach(dy))
 	}
 	if whole && e.shifts.Cap() > 0 && !e.dry {
 		e.shifts.Push(shift{n: bs.node, c0: uint32(bs.c0), c1: uint32(e.list.Cmds.Len()), rel: rel, w: bs.bw, h: bs.bh,
@@ -762,8 +761,7 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 		}
 		bw, bh = w-ml-mr, h-mt-mb
 		x, y := solveX(bw), solveY(bh)
-		e.list.translate(c0, e.list.Cmds.Len(), snap(x-s.Margin[style.Left]), snap(y-mt))
-		e.repen(c0, e.list.Cmds.Len(), x-s.Margin[style.Left]-float32(snap(x-s.Margin[style.Left])), y-mt-float32(snap(y-mt)))
+		e.move(c0, e.list.Cmds.Len(), x-s.Margin[style.Left], y-mt)
 	} else {
 		r, _ := e.ratio(s)
 		h := float32(style.Auto)

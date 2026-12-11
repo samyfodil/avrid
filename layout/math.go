@@ -456,10 +456,7 @@ func (mc *mathCtx) flip(x, w float32) float32 {
 
 // place moves child b's border box to (x, y).
 func (e *engine) place(b *mbox, x, y float32) {
-	dx, dy := x-b.ox, y-b.oy
-	ix, iy := snap(dx), snap(dy)
-	e.list.translate(int(b.c0), int(b.c1), ix, iy)
-	e.repen(int(b.c0), int(b.c1), dx-float32(ix), dy-float32(iy))
+	e.move(int(b.c0), int(b.c1), x-b.ox, y-b.oy)
 	b.ox, b.oy = x, y
 }
 

@@ -230,8 +230,7 @@ func (e *engine) placeFloat(fb floatBox, cx, cw, y float32) {
 		y = ny
 	}
 	ix, iy := snap(x), snap(y)
-	e.list.translate(int(fb.c0), int(fb.c1), ix, iy)
-	e.repen(int(fb.c0), int(fb.c1), x-float32(ix), y-float32(iy))
+	e.move(int(fb.c0), int(fb.c1), x, y)
 	f := flt{x0: x, x1: x + fb.w, y0: y, y1: y + fb.h, pen: [2]float32{x - float32(ix), y - float32(iy)}, right: right, bot: negInf, left: negInf, rightBot: negInf}
 	if fs := e.bfcFloats(); len(fs) > 0 {
 		p := &fs[len(fs)-1]

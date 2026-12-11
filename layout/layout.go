@@ -1621,6 +1621,7 @@ func (e *engine) besideWaiting(n dom.Ref, s *style.Style, cx, cw, y float32, st 
 		w, f := e.waiting.At(i), e.floats.At(f0+i-w0)
 		e.list.translate(int(w.fb.c0), int(w.fb.c1), -snap(f.x0), -snap(f.y0))
 		e.repen(int(w.fb.c0), int(w.fb.c1), -f.pen[0], -f.pen[1])
+		e.repenHits(int(w.fb.c0), int(w.fb.c1), -f.pen[0], -f.pen[1])
 	}
 	e.floats.Truncate(f0)
 	e.bfc.top = top
