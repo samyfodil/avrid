@@ -9,13 +9,14 @@ import (
 )
 
 // constructedSheet is a style sheet a script constructed, as a document
-// or shadow root adopting it has it: its media, its rules, whether it is
-// disabled, a number for its changes, and how many adopt it.
+// or shadow root adopting it has it: its media, its rules, the base URL
+// they resolve against, whether it is disabled, a number for its changes,
+// and how many adopt it.
 type constructedSheet struct {
-	media, rules string
-	disabled     bool
-	version      uint64
-	adopters     int
+	media, rules, base string
+	disabled           bool
+	version            uint64
+	adopters           int
 }
 
 // SetAdoptedSheets sets the sheets document or shadow root n adopts, by
@@ -61,14 +62,16 @@ func (n Node) SetAdoptedSheets(ids []uint32) (missing []uint32) {
 }
 
 // SetConstructedSheet sets the media, rules and disabled flag of the
-// constructed sheet numbered id, if a document or shadow root adopts it.
-func (p *Page) SetConstructedSheet(id uint32, media, rules string, disabled bool) {
+// constructed sheet numbered id, if a document or shadow root adopts it,
+// and base, the base URL of its document when it was constructed, which
+// its rules resolve against as in Chrome.
+func (p *Page) SetConstructedSheet(id uint32, media, rules, base string, disabled bool) {
 	s := p.constructed[id]
 	if s == nil {
 		return
 	}
 	p.cssomVersion++
-	s.media, s.rules, s.disabled, s.version = media, rules, disabled, p.cssomVersion
+	s.media, s.rules, s.base, s.disabled, s.version = media, rules, base, disabled, p.cssomVersion
 	p.changed()
 }
 
@@ -132,7 +135,7 @@ func (p *Page) loadAdopted(r dom.Ref, sh *css.Sheet, a *pagemem.Arena) bool {
 				continue
 			}
 		}
-		sh.Add([]byte(s.rules), "")
+		sh.Add([]byte(s.rules), s.base)
 		added = true
 	}
 	return added

@@ -1,0 +1,46 @@
+<!doctype html>
+<div id=d style="width: 10px; height: 10px"></div>
+<div id=e style="width: 10px; height: 10px"></div>
+<script>
+const s = new CSSStyleSheet();
+s.replaceSync('#d { background-image: url(c.png) }');
+document.adoptedStyleSheets = [s];
+function bg(el) { return getComputedStyle(el).backgroundImage; }
+function snap(tag) { return tag + ' ' + document.baseURI + ' ' + bg(d) + ' ' + bg(e); }
+function phase(n) {
+	switch (n) {
+	case 'base': {
+		const b = document.createElement('base');
+		b.href = '/other/';
+		document.head.prepend(b);
+		return snap(n);
+	}
+	case 'replace':
+		s.replaceSync('#d { background-image: url(c2.png) } #e { background-image: url(c3.png) }');
+		return snap(n);
+	case 'new': {
+		const t = new CSSStyleSheet();
+		t.replaceSync('#e { background-image: url(c4.png) }');
+		document.adoptedStyleSheets = [s, t];
+		return snap(n);
+	}
+	case 'push':
+		history.pushState(null, '', '/p/q/r');
+		s.insertRule('#d { background-image: url(c5.png) }', 1);
+		return snap(n);
+	case 'opt': {
+		const r = [];
+		const t = new CSSStyleSheet({ baseURL: 'o/' });
+		t.replaceSync('#e { background-image: url(c6.png) }');
+		document.adoptedStyleSheets = [s, t];
+		r.push(snap(n));
+		try { new CSSStyleSheet({ baseURL: 'http://[' }); r.push(n + ' bad ok'); } catch (e) { r.push(n + ' bad ' + e.name + ' ' + e.message); }
+		const u = new CSSStyleSheet({ baseURL: 'http://z.test/y/' });
+		u.replaceSync('#e { background-image: url(c7.png) }');
+		document.adoptedStyleSheets = [s, u];
+		r.push(snap(n));
+		return r.join('\n');
+	}
+	}
+}
+</script>

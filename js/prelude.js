@@ -5675,7 +5675,9 @@ const scheduling = new Scheduling(made);
 
 // StyleSheet and CSSStyleSheet are the sheets of style sheet elements and
 // those scripts construct, whose CSSOM web.js gives them. A constructed
-// sheet keeps the media and disabled it is given, as Chrome reads them.
+// sheet keeps the media and disabled it is given, as Chrome reads them,
+// and its document's base URL as it is constructed, which its rules
+// resolve against.
 class StyleSheet {
 	constructor() { if (below(StyleSheet, new.target) === 'StyleSheet') illegal('StyleSheet'); }
 	get type() { return 'text/css'; }
@@ -5684,6 +5686,7 @@ class CSSStyleSheet extends StyleSheet {
 	constructor(options = undefined) {
 		super();
 		(S.constructedIn ??= new WeakMap()).set(this, document);
+		(S.sheetBase ??= new WeakMap()).set(this, document.baseURI);
 		if (options === undefined || options === null) return;
 		if (typeof options !== 'object' && typeof options !== 'function')
 			throw new TypeError("Failed to construct 'CSSStyleSheet': The provided value is not of type 'CSSStyleSheetInit'.");

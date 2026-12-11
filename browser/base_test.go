@@ -13,14 +13,15 @@ import (
 // TestBaseChrome changes the base URL of documents after they loaded what
 // they show, and checks their URLs and what they load against Chrome
 // 143's (zz_loc/base): base elements put in, changed and taken out, a URL
-// pushed, base elements the parser meets after part of the document, and
-// those of the page of an about:blank frame. baseURI and the URLs of
-// links, images, scripts and forms follow the base URL as it is, and what
-// loads after it changed loads against it, while what an image, a style
-// sheet, a style element or a style attribute loaded before stays as it
-// was until it loads again; an about:blank frame's document keeps the
-// base URL its page had when it was made. Each step asks what loaded
-// during it.
+// pushed, base elements the parser meets after part of the document,
+// those of the page of an about:blank frame, and constructed style sheets
+// a document adopts. baseURI and the URLs of links, images, scripts and
+// forms follow the base URL as it is, and what loads after it changed
+// loads against it, while what an image, a style sheet, a style element
+// or a style attribute loaded before stays as it was until it loads
+// again; an about:blank frame's document keeps the base URL its page had
+// when it was made, a constructed sheet that of its document when it was
+// constructed. Each step asks what loaded during it.
 func TestBaseChrome(t *testing.T) {
 	img, err := os.ReadFile("testdata/blanksel/caret.png")
 	if err != nil {
@@ -30,6 +31,7 @@ func TestBaseChrome(t *testing.T) {
 		{"base", "base,later,late,reset,reset2,href,removed,two,push,pushed,pushed2,text,frozen,scheme"},
 		{"parse", "x"},
 		{"frames", "fill,loaded,base,new,late"},
+		{"adopted", "base,replace,new,push,opt"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			html, err := os.ReadFile("testdata/base/" + c.name + ".html")

@@ -671,13 +671,14 @@ function sync(s, edit = null) {
 	s.synced = true;
 }
 
-// pushConstructed gives the page the media, rules and disabled flag of the
-// state s of a constructed sheet, if a document or shadow root adopted it.
+// pushConstructed gives the page the media, rules, disabled flag and base
+// URL of the state s of a constructed sheet, if a document or shadow root
+// adopted it.
 function pushConstructed(s) {
 	const id = S.sheetIds?.get(s.sheet);
 	if (id === undefined) return;
 	const media = s.media ? s.media.mediaText : S.sheetMedia?.get(s.sheet) ?? '';
-	H.constructedSet(id, media, s.rules.map(r => cssText(r, true)).join('\n'), sheetDisabled.get(s.sheet) ?? false);
+	H.constructedSet(id, media, s.rules.map(r => cssText(r, true)).join('\n'), sheetDisabled.get(s.sheet) ?? false, S.sheetBase?.get(s.sheet) ?? '');
 }
 
 // ── sheets ──────────────────────────────────────────────────────────────

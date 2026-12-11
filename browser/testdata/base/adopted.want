@@ -1,0 +1,15 @@
+load http://t.test/dir/top url("http://t.test/dir/c.png") none
+asked /dir/c.png
+base http://t.test/other/ url("http://t.test/dir/c.png") none
+replace http://t.test/other/ url("http://t.test/dir/c2.png") url("http://t.test/dir/c3.png")
+asked /dir/c2.png
+asked /dir/c3.png
+new http://t.test/other/ url("http://t.test/dir/c2.png") url("http://t.test/other/c4.png")
+asked /other/c4.png
+push http://t.test/other/ url("http://t.test/dir/c5.png") url("http://t.test/other/c4.png")
+asked /dir/c5.png
+opt http://t.test/other/ url("http://t.test/dir/c5.png") url("http://t.test/other/c6.png")
+opt bad ok
+opt http://t.test/other/ url("http://t.test/dir/c5.png") url("http://t.test/other/c7.png")
+asked /other/c6.png
+asked /other/c7.png

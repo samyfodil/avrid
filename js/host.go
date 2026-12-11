@@ -558,7 +558,7 @@ func (r *Runtime) host() wjs.Value {
 		return array(vs...), nil
 	})
 	set("constructedSet", func(c wjs.FunctionCall) (wjs.Value, error) {
-		p.SetConstructedSheet(uint32(num(c, 0)), str(c, 1), str(c, 2), c.Argument(3).ToBoolean())
+		p.SetConstructedSheet(uint32(num(c, 0)), str(c, 1), str(c, 2), str(c, 4), c.Argument(3).ToBoolean())
 		return undef, nil
 	})
 	// canonicalDomain is [host, whether it is a public suffix] for host

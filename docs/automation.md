@@ -546,7 +546,8 @@ document loaded before stays as Chrome keeps it: an image until its source is se
 to what it was, a style sheet link until its `href` or `rel` changes or it is put in the
 document again, a style element's sheet, the rules the CSSOM adds to it too, until its text
 changes, and a style attribute until it is set again; of a document being parsed, what came
-before its base element. A `url()` of a fragment alone stays a reference within the document,
+before its base element. A constructed style sheet's rules resolve against its document's base
+URL as it was when the sheet was constructed. A `url()` of a fragment alone stays a reference within the document,
 whatever the sheet. `TestBaseChrome` checks this against Chrome 143 through Playwright 1.58, in
 process and in a child process. Differences from Chrome:
 
