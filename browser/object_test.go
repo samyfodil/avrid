@@ -93,11 +93,17 @@ type nearBox struct {
 // nearShotBy is nearShot for boxes that each allow their own levels.
 func nearShotBy(t *testing.T, p *Page, want string, near []nearBox) string {
 	t.Helper()
-	w, err := os.ReadFile(want)
+	got, err := p.Screenshot(context.Background(), ScreenshotOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := p.Screenshot(context.Background(), ScreenshotOptions{})
+	return nearPNG(t, got, want, near)
+}
+
+// nearPNG is nearShotBy for the PNG got.
+func nearPNG(t *testing.T, got []byte, want string, near []nearBox) string {
+	t.Helper()
+	w, err := os.ReadFile(want)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -144,7 +144,8 @@ func (p *Page) nearViewport(list *layout.List, scroll int) map[dom.Ref]bool {
 		return nil
 	}
 	mx, my := float32(p.opt.Width)*3/2, float32(p.opt.Height)*3/2
-	view := [4]float32{-mx, float32(scroll) - my, float32(p.opt.Width) + mx, float32(scroll+p.opt.Height) + my}
+	sx := float32(p.scrollX)
+	view := [4]float32{sx - mx, float32(scroll) - my, sx + float32(p.opt.Width) + mx, float32(scroll+p.opt.Height) + my}
 	cmds := list.Cmds.Slice()
 	for i := range cmds {
 		c := &cmds[i]

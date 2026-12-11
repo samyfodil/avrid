@@ -386,6 +386,6 @@ func (p *Page) redrawKept(all bool) bool {
 			}
 		}
 	}
-	p.flow.Scroll(p.scroll, p.scrolls)
+	p.flow.Scroll(p.scrollX, p.scroll, p.scrolls)
 	return true
 }

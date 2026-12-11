@@ -231,7 +231,7 @@ func (p *Page) measureShifts() float64 {
 	p.shiftBoxes(cmds)
 	h := p.placing()
 	cw, ch := p.ClientSize()
-	view := [4]float64{0, float64(p.scroll), float64(cw), float64(p.scroll + ch)}
+	view := [4]float64{float64(p.scrollX), float64(p.scroll), float64(p.scrollX + cw), float64(p.scroll + ch)}
 	s.region, s.dist, s.attrs = s.region[:0], 0, [5]shiftAttr{}
 	clear(s.next)
 	clear(s.tnext)

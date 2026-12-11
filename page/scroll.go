@@ -3,6 +3,7 @@ package page
 import (
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"time"
 
@@ -32,8 +33,8 @@ const (
 type barState struct {
 	// on is set when the last layout left room for the viewport's bar,
 	// hon for its horizontal one, bodied once the document was laid out
-	// with a body.
-	on, hon, bodied bool
+	// with a body, and hidden while HideBars has the viewport show none.
+	on, hon, bodied, hidden bool
 	// press is the part pressed, while the mouse button is held, of the
 	// vertical bar if vert, else the horizontal one, of box, or of the
 	// viewport if box is 0; grab is where along the thumb it was pressed,
@@ -60,7 +61,7 @@ func (p *Page) ScrollPosition() (x, y float64) {
 	if p.restoring != nil {
 		p.layoutNow()
 	}
-	return 0, float64(p.scroll)
+	return float64(p.scrollX), float64(p.scroll)
 }
 
 // RestoreScroll has the viewport scrolled to (x, y), a position a session
@@ -91,6 +92,7 @@ func (p *Page) restoreScroll(clamp bool) {
 	}
 	p.restoring = nil
 	p.scrollTo(r[1])
+	p.scrollToX(r[0])
 }
 
 // ScrollTo scrolls the viewport to (x, y), within the content, as
@@ -102,6 +104,22 @@ func (p *Page) ScrollTo(x, y float64) {
 	// clamped to the page's height then.
 	p.layoutNow()
 	p.scrollTo(y)
+	p.scrollToX(x)
+}
+
+// scrollToX is ScrollTo across to x by the layout there is: the canvas
+// holds what the viewport scrolls across, so only the boxes fixed or
+// sticky in it move.
+func (p *Page) scrollToX(x float64) {
+	s := min(max(int(math.Round(x)), 0), p.maxScrollX())
+	if s != p.scrollX {
+		p.scrollX, p.scrolled = s, true
+		p.repin()
+		// Layout sticks boxes across where the viewport is scrolled.
+		if p.list != nil && (p.list.FixedBg || p.list.Stickies.Len() > 0) {
+			p.changed()
+		}
+	}
 }
 
 // scrollTo is ScrollTo to y by the layout there is, as a render scrolls.
@@ -163,13 +181,21 @@ func (p *Page) rescroll() error {
 }
 
 // ScrollBy scrolls the viewport by (dx, dy), as window.scrollBy does.
-func (p *Page) ScrollBy(dx, dy float64) { p.ScrollTo(0, float64(p.scroll)+dy) }
+func (p *Page) ScrollBy(dx, dy float64) {
+	p.ScrollTo(float64(p.scrollX)+dx, float64(p.scroll)+dy)
+}
 
 // Wheel scrolls by (dx, dy) as the user does with the wheel or the
-// keyboard, which a viewport whose overflow is hidden does not let them.
+// keyboard, along each axis whose overflow is not hidden.
 func (p *Page) Wheel(dx, dy float64) {
 	p.restoring = nil
-	if p.userScrolls() {
+	if !p.userScrolls() {
+		dy = 0
+	}
+	if p.list == nil || !userAxis(p.list.OverflowX) {
+		dx = 0
+	}
+	if dx != 0 || dy != 0 {
 		p.ScrollBy(dx, dy)
 	}
 }
@@ -277,6 +303,12 @@ func (p *Page) keyScrollFrom(from dom.Ref, s keyStep) {
 		p.ScrollBy(0, s.delta(p.opt.Height))
 		moved = p.scroll != was
 	}
+	if !moved && s.x && p.list != nil && userAxis(p.list.OverflowX) {
+		was := p.scrollX
+		cw, _ := p.ClientSize()
+		p.ScrollBy(s.delta(cw), 0)
+		moved = p.scrollX != was
+	}
 	if !moved {
 		p.events.unscrolled = &s
 	}
@@ -359,6 +391,15 @@ func (p *Page) maxScroll() int {
 	return max(p.docHeight()-ch, 0)
 }
 
+// maxScrollX is how far across the viewport scrolls.
+func (p *Page) maxScrollX() int {
+	if p.list == nil || !p.opt.Scrolled {
+		return 0
+	}
+	cw, _ := p.ClientSize()
+	return max(p.list.ScrollW-cw, 0)
+}
+
 // docHeight is how tall the content the viewport scrolls is: the page's
 // height, at least MinHeight less the room its horizontal bar takes, at
 // most MaxHeight.
@@ -389,6 +430,10 @@ func (p *Page) keepScroll() {
 		p.scroll, p.scrolled = s, true
 		p.repin()
 	}
+	if s := min(p.scrollX, p.maxScrollX()); s != p.scrollX {
+		p.scrollX, p.scrolled = s, true
+		p.repin()
+	}
 }
 
 // wantsBar reports whether the viewport shows a vertical scroll bar for
@@ -411,11 +456,24 @@ func (p *Page) wantsBar(list *layout.List) bool {
 	return list.Height > h
 }
 
+// HideBars has the viewport show no scroll bars while hide is set, the
+// page laid out without them, as Chrome has it for a screenshot of the
+// whole page.
+func (p *Page) HideBars(hide bool) {
+	if hide != p.vbar.hidden {
+		p.vbar.hidden = hide
+		p.dirty, p.relayout, p.touchedAll = true, true, true
+	}
+}
+
 // viewBars reports whether the viewport shows its vertical and
 // horizontal scroll bars for list, laid out with those it shows, as Blink
 // decides: none where both may come and go and the content fits the
 // viewport without them.
 func (p *Page) viewBars(list *layout.List) (v, h bool) {
+	if p.vbar.hidden {
+		return false, false
+	}
 	v, h = p.wantsBar(list), p.wantsHBar(list)
 	auto := func(o uint8) bool { return o == style.OverflowAuto || o == style.OverflowVisible }
 	if (v || h) && auto(list.OverflowX) && auto(list.OverflowY) && list.ScrollW <= p.opt.Width && list.Height <= p.opt.Height {
@@ -459,7 +517,7 @@ func (p *Page) bar() layout.Bar {
 	_, ch := p.ClientSize()
 	b := layout.Bar{X: int32(p.opt.Width - bw), Length: int32(ch), Thick: int32(bw),
 		Vertical: true, Visible: int32(ch), Total: int32(p.docHeight()), Pos: int32(p.scroll)}
-	b.Hover, b.Press = p.vbar.viewLook()
+	b.Hover, b.Press = p.vbar.viewLook(true)
 	return b
 }
 
@@ -469,10 +527,11 @@ func (p *Page) hbar() layout.Bar {
 	cw, _ := p.ClientSize()
 	sw, _ := p.scrollSize()
 	b := layout.Bar{Y: int32(p.opt.Height - bw), Length: int32(cw), Thick: int32(bw),
-		Visible: int32(cw), Total: int32(sw)}
+		Visible: int32(cw), Total: int32(sw), Pos: int32(p.scrollX)}
 	if p.vbar.on {
 		b.Corner = int32(bw)
 	}
+	b.Hover, b.Press = p.vbar.viewLook(false)
 	return b
 }
 
@@ -491,13 +550,20 @@ func (b *barState) current() (layout.BarLook, bool) {
 	return layout.BarLook{}, false
 }
 
-// viewLook is the part of the viewport's bar the mouse is over and the
-// part it presses.
-func (b *barState) viewLook() (hover, press layout.BarPart) {
-	if l, ok := b.current(); ok && l.Box == 0 {
+// viewLook is the part of the viewport's vertical bar, or horizontal one
+// unless vert, the mouse is over and the part it presses.
+func (b *barState) viewLook(vert bool) (hover, press layout.BarPart) {
+	if l, ok := b.current(); ok && l.Box == 0 && l.Vertical == vert {
 		return l.Hover, l.Press
 	}
 	return layout.BarNone, layout.BarNone
+}
+
+// viewLooks is the look of the viewport's bars.
+func (b *barState) viewLooks() [4]layout.BarPart {
+	h, p := b.viewLook(true)
+	hh, hp := b.viewLook(false)
+	return [4]layout.BarPart{h, p, hh, hp}
 }
 
 // boxLook is the look of the bar of a box, not the viewport, the mouse
@@ -512,8 +578,8 @@ func (b *barState) boxLook() layout.BarLook {
 // relook draws the bars again that look different since the viewport's
 // looked as view and a box's as box: the viewport's at the next
 // DrawViewport, a box's by laying out again.
-func (p *Page) relook(view [2]layout.BarPart, box layout.BarLook) {
-	if h, pr := p.vbar.viewLook(); [2]layout.BarPart{h, pr} != view {
+func (p *Page) relook(view [4]layout.BarPart, box layout.BarLook) {
+	if p.vbar.viewLooks() != view {
 		p.vbar.redraw = true
 	}
 	if p.vbar.boxLook() != box {
@@ -526,7 +592,10 @@ func (p *Page) relook(view [2]layout.BarPart, box layout.BarLook) {
 // viewport's, in the page for a box's.
 func (p *Page) barFor(box dom.Ref, vert bool) (layout.Bar, bool) {
 	if box == 0 {
-		return p.bar(), p.vbar.on && vert
+		if !vert {
+			return p.hbar(), p.vbar.hon
+		}
+		return p.bar(), p.vbar.on
 	}
 	k := p.scrollerOf(box)
 	if k == nil {
@@ -546,14 +615,14 @@ func (p *Page) barFor(box dom.Ref, vert bool) (layout.Bar, bool) {
 // fixed or sticky in the viewport it is in moves with the scroll.
 func (p *Page) port(k *layout.Scroller) (x, y int32) {
 	x, y = p.list.Port(k)
-	dx, dy := p.list.ScrollerShift(k, p.scroll)
+	dx, dy := p.list.ScrollerShift(k, p.scrollX, p.scroll)
 	return x + dx, y + dy
 }
 
 // scrollBars are scroller k's bars in the page (see port).
 func (p *Page) scrollBars(k *layout.Scroller) (v, h layout.Bar) {
 	v, h = p.list.ScrollBars(k)
-	dx, dy := p.list.ScrollerShift(k, p.scroll)
+	dx, dy := p.list.ScrollerShift(k, p.scrollX, p.scroll)
 	v.X, h.X, v.Y, h.Y = v.X+dx, h.X+dx, v.Y+dy, h.Y+dy
 	return v, h
 }
@@ -562,7 +631,7 @@ func (p *Page) scrollBars(k *layout.Scroller) (v, h layout.Bar) {
 // viewport for the viewport's.
 func (p *Page) barPoint(box dom.Ref, x, y float64) (int32, int32) {
 	if box == 0 {
-		return int32(x), int32(y) - int32(p.scroll)
+		return int32(x) - int32(p.scrollX), int32(y) - int32(p.scroll)
 	}
 	return int32(x), int32(y)
 }
@@ -585,6 +654,12 @@ func (p *Page) barAt(x, y float64) (part layout.BarPart, box dom.Ref, vert bool)
 		b := p.bar()
 		if part = b.Part(p.barPoint(0, x, y)); part != layout.BarNone {
 			return part, 0, true
+		}
+	}
+	if p.vbar.hon {
+		b := p.hbar()
+		if part = b.Part(p.barPoint(0, x, y)); part != layout.BarNone {
+			return part, 0, false
 		}
 	}
 	ks := p.list.Scrollers.Slice()
@@ -616,8 +691,7 @@ func (p *Page) over(n dom.Ref, x, y float64) bool {
 // it, so that the page gets none.
 func (p *Page) barMouse(x, y float64, down, up bool) bool {
 	b := &p.vbar
-	h, pr := b.viewLook()
-	defer p.relook([2]layout.BarPart{h, pr}, b.boxLook())
+	defer p.relook(b.viewLooks(), b.boxLook())
 	defer func() {
 		b.hover, b.hoverBox, b.hoverVert = p.barAt(x, y)
 	}()
@@ -683,7 +757,11 @@ func (p *Page) barStep() {
 func (p *Page) scrollAlong(box dom.Ref, vert bool, pos int32) {
 	if box == 0 {
 		p.restoring = nil
-		p.ScrollTo(0, float64(pos))
+		if vert {
+			p.ScrollTo(float64(p.scrollX), float64(pos))
+		} else {
+			p.ScrollTo(float64(pos), float64(p.scroll))
+		}
 		return
 	}
 	bar, ok := p.barFor(box, vert)
@@ -738,14 +816,14 @@ func (n Node) reveal() {
 			a.ScrollBoxTo(math.Round(float64(k.Left)+dx), math.Round(float64(k.Top)+dy))
 		}
 	}
-	_, y, _, h, ok := n.Bounds()
+	x, y, w, h, ok := n.Bounds()
 	if !ok {
 		return
 	}
-	_, sy := p.ScrollPosition()
-	_, ch := p.ClientSize()
-	if dy := center(y, h, sy, float64(ch)); dy != 0 {
-		p.ScrollTo(0, math.Round(sy+dy))
+	sx, sy := p.ScrollPosition()
+	cw, ch := p.ClientSize()
+	if dx, dy := center(x, w, sx, float64(cw)), center(y, h, sy, float64(ch)); dx != 0 || dy != 0 {
+		p.ScrollTo(math.Round(sx+dx), math.Round(sy+dy))
 	}
 }
 
@@ -834,6 +912,11 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 		if !p.connectedAnywhere(n.ref()) {
 			n = p.targetAt(x, y)
 		}
+	}
+	// With Shift down, Chrome scrolls across by a wheel turned only down,
+	// but on macOS, whose system does that itself.
+	if m.Shift && dx == 0 && runtime.GOOS != "darwin" {
+		dx, dy = dy, 0
 	}
 	if !n.IsZero() && p.scrollChain(n.ref(), func(a dom.Ref, doc bool) bool {
 		if doc {
@@ -1111,8 +1194,9 @@ func (p *Page) ViewportLayers(at image.Point, into []compose.Layer) []compose.La
 	p.visible = [2]int{max(p.scroll-p.ahead, 0), p.scroll + h + p.ahead}
 	p.Image()
 	p.barArena.Reset()
-	into = p.contentLayers(at, p.scroll, h, true, into)
-	into = p.planeLayers(at, p.scroll, h, -1, true, into)
+	part := image.Rect(p.scrollX, p.scroll, p.scrollX+w, p.scroll+h)
+	into = p.contentLayers(at, part, true, into)
+	into = p.planeLayers(at, part, -1, true, into)
 	if p.list != nil && p.failed == nil {
 		view := image.Rect(at.X, at.Y, at.X+w, at.Y+h)
 		if p.vbar.on {
@@ -1125,64 +1209,74 @@ func (p *Page) ViewportLayers(at image.Point, into []compose.Layer) []compose.La
 	return into
 }
 
-// DrawDocument draws rows top to top+rows of the document, the
-// viewport's width, into dst at at, as the page shows them scrolled where
-// it is: its fixed and sticky boxes where the viewport puts them, white
-// past its end, and no scroll bar. It renders the page first if it
-// changed, and paints what it draws that is not painted yet.
-func (p *Page) DrawDocument(dst *image.RGBA, at image.Point, top, rows int) {
+// DrawDocument draws part r of the document into dst at at, as the page
+// shows it scrolled where it is: its fixed and sticky boxes where the
+// viewport puts them, white past its end, and no scroll bar. It renders
+// the page first if it changed, and paints what it draws that is not
+// painted yet.
+func (p *Page) DrawDocument(dst *image.RGBA, at image.Point, r image.Rectangle) {
 	p.keepScroll()
 	if p.live {
 		p.renderAgain(false)
 	}
 	v := p.visible
 	defer func() { p.visible = v }()
-	p.visible = [2]int{max(top, 0), max(top+rows, 0)}
+	p.visible = [2]int{max(r.Min.Y, 0), max(r.Max.Y, 0)}
 	p.Image()
-	p.layers = p.contentLayers(at, top, rows, false, p.layers[:0])
-	p.layers = p.planeLayers(at, top, rows, -1, false, p.layers)
+	p.layers = p.contentLayers(at, r, false, p.layers[:0])
+	p.layers = p.planeLayers(at, r, -1, false, p.layers)
 	compose.Draw(dst, p.layers)
 }
 
-// contentLayers appends to into the layers of rows top to top+rows of
-// the page's canvas, the viewport's width, their top left at at, and
-// white where it has none, with the versions of its bands if versions.
-func (p *Page) contentLayers(at image.Point, top, rows int, versions bool, into []compose.Layer) []compose.Layer {
-	w, h, img := p.opt.Width, rows, &p.img
-	view := image.Rect(at.X, at.Y, at.X+w, at.Y+h)
-	iw, ih := min(img.Rect.Dx(), w), min(max(img.Rect.Dy()-top, 0), h)
-	if iw > 0 && ih > 0 {
+// contentLayers appends to into the layers of part part of the page's
+// canvas, its top left at at, and white where it has none, with the
+// versions of its bands if versions.
+func (p *Page) contentLayers(at image.Point, part image.Rectangle, versions bool, into []compose.Layer) []compose.Layer {
+	img := &p.img
+	view := part.Sub(part.Min).Add(at)
+	src := part.Intersect(img.Rect)
+	if src.Empty() {
+		src = image.Rectangle{}
+	} else {
 		c := compose.Layer{Pix: img.Pix, Stride: img.Stride, W: img.Rect.Dx(), H: img.Rect.Dy(),
-			Src: image.Rect(0, top, iw, top+ih), At: at, ID: LayerContent}
+			Src: src, At: src.Min.Sub(part.Min).Add(at), ID: LayerContent}
 		if versions {
 			c.Bands = p.bandVersions()
 		}
 		into = append(into, c)
 	}
-	const white = 0xffffffff
-	if iw < w && ih > 0 {
-		into = append(into, compose.Layer{Src: image.Rect(at.X+max(iw, 0), at.Y, view.Max.X, at.Y+ih), At: image.Pt(at.X+max(iw, 0), at.Y), Color: white})
+	// White around it: above and below, then left and right.
+	in := src.Sub(part.Min).Add(at)
+	if src.Empty() {
+		in = image.Rect(view.Min.X, view.Max.Y, view.Min.X, view.Max.Y)
 	}
-	if ih < h {
-		into = append(into, compose.Layer{Src: image.Rect(at.X, at.Y+ih, view.Max.X, view.Max.Y), At: image.Pt(at.X, at.Y+ih), Color: white})
+	for _, r := range [4]image.Rectangle{
+		image.Rect(view.Min.X, view.Min.Y, view.Max.X, in.Min.Y),
+		image.Rect(view.Min.X, in.Max.Y, view.Max.X, view.Max.Y),
+		image.Rect(view.Min.X, in.Min.Y, in.Min.X, in.Max.Y),
+		image.Rect(in.Max.X, in.Min.Y, view.Max.X, in.Max.Y),
+	} {
+		if !r.Empty() {
+			into = append(into, compose.Layer{Src: r, At: r.Min, Color: 0xffffffff})
+		}
 	}
 	return into
 }
 
 // planeLayers appends to into the layers of the planes the page draws
-// over rows top to top+rows of its canvas, their top left at at, in the
-// order they are painted: those of the runs of Order before upto, all if
-// upto is -1, with the versions of their bands if versions. The planes
-// fixed in the viewport are where it puts them, scrolled where it is.
-func (p *Page) planeLayers(at image.Point, top, rows int, upto int32, versions bool, into []compose.Layer) []compose.Layer {
+// over part part of its canvas, their top left at at, in the order they
+// are painted: those of the runs of Order before upto, all if upto is -1,
+// with the versions of their bands if versions. The planes fixed in the
+// viewport are where it puts them, scrolled where it is.
+func (p *Page) planeLayers(at image.Point, part image.Rectangle, upto int32, versions bool, into []compose.Layer) []compose.Layer {
 	l := p.list
 	if l == nil || p.failed != nil {
 		return into
 	}
-	w, h, img := p.opt.Width, p.opt.Height, &p.img
+	w, rows, img, left, top := part.Dx(), part.Dy(), &p.img, part.Min.X, part.Min.Y
 	view := image.Rect(at.X, at.Y, at.X+w, at.Y+rows)
-	iw, ih := min(img.Rect.Dx(), w), min(max(img.Rect.Dy()-top, 0), rows)
-	fixedAt := at.Add(image.Pt(0, p.scroll-top))
+	cw, ih := img.Rect.Dx(), min(max(img.Rect.Dy()-top, 0), rows)
+	fixedAt := at.Add(image.Pt(p.scrollX-left, p.scroll-top))
 	qs := l.Planes.Slice()
 	if len(qs) != len(p.faders) {
 		qs = nil
@@ -1201,7 +1295,7 @@ func (p *Page) planeLayers(at image.Point, top, rows int, upto int32, versions b
 			if l.FixedLayers.At(q.lo).Lo >= upto {
 				break
 			}
-			if q.sticky >= 0 || q.w == w && q.h == h {
+			if q.sticky >= 0 || q.w == p.opt.Width && q.h == p.opt.Height {
 				if pl, ok := p.planeLayer(fixedAt, view, q); ok {
 					pl.ID = LayerPlane + uint64(k)
 					if !versions {
@@ -1218,13 +1312,13 @@ func (p *Page) planeLayers(at image.Point, top, rows int, upto int32, versions b
 			break
 		}
 		i++
-		x0, x1 := max(int(q.Rect[0]), 0), min(int(q.Rect[2]), iw)
+		x0, x1 := max(int(q.Rect[0]), left, 0), min(int(q.Rect[2]), cw, left+w)
 		r0, r1 := max(f.top, top), min(f.top+f.rows, top+ih)
 		if q.Alpha == 0 || x0 >= x1 || r0 >= r1 {
 			continue
 		}
-		fl := compose.Layer{Pix: f.pix, Stride: 4 * w, W: w, H: f.rows, Src: image.Rect(x0, r0-f.top, x1, r1-f.top),
-			At: image.Pt(at.X+x0, at.Y+r0-top), Over: true, Fade: q.Alpha, ID: LayerFader + uint64(i-1), Backdrop: f.bd}
+		fl := compose.Layer{Pix: f.pix, Stride: 4 * cw, W: cw, H: f.rows, Src: image.Rect(x0, r0-f.top, x1, r1-f.top),
+			At: image.Pt(at.X+x0-left, at.Y+r0-top), Over: true, Fade: q.Alpha, ID: LayerFader + uint64(i-1), Backdrop: f.bd}
 		if versions {
 			fl.Bands = p.faderVersions(f)
 		}
@@ -1270,16 +1364,18 @@ func (p *Page) planeLayer(at image.Point, view image.Rectangle, q *plane) (compo
 		k = [4]int32{min(k[0], f[0]), min(k[1], f[1]), max(k[2], f[2]), max(k[3], f[3])}
 	}
 	src := image.Rect(int(k[0]), int(k[1]), int(k[2]), int(k[3])).Intersect(image.Rect(0, 0, q.w, q.h))
-	// Where the plane's top left is in the viewport, scrolled to y.
+	// Where the plane's top left is in the viewport, scrolled to y; a
+	// sticky one is placed across where the layout stuck it.
 	var stuck *layout.Sticky
 	if q.sticky >= 0 {
 		s := *l.Stickies.At(q.sticky)
 		stuck = &s
 	}
+	left := p.scrollX
 	place := func(y int) (image.Rectangle, image.Point, bool) {
 		var o image.Point
 		if stuck != nil {
-			o = image.Pt(int(stuck.At[0]), int(stuck.At[1]+stuck.DY(float32(y)))-y)
+			o = image.Pt(int(stuck.At[0])-left, int(stuck.At[1]+stuck.DY(float32(y)))-y)
 		}
 		fr := src.Add(o).Add(at).Intersect(view)
 		return fr.Sub(o).Sub(at), fr.Min, !fr.Empty()
@@ -1415,81 +1511,91 @@ const (
 // ScrollIntoView scrolls each box around element n that scrolls its
 // overflow, from the innermost, then the viewport of its document, to
 // bring n's box, grown by its scroll-margin, into what it shows less its
-// scroll-padding (the root element's for the viewport) as align says, as
-// scrollIntoView and scrollIntoViewIfNeeded do. In an about:blank frame
-// it then does the same in the document around the frame's iframe, and
-// so on up to the page, for n's box where the frames show it, as Chrome
-// does.
-func (n Node) ScrollIntoView(align ScrollAlign) {
+// scroll-padding (the root element's for the viewport) as block says
+// down and inline across, as scrollIntoView and scrollIntoViewIfNeeded
+// do. In an about:blank frame it then does the same in the document
+// around the frame's iframe, and so on up to the page, for n's box where
+// the frames show it, as Chrome does; a frame's viewport scrolls only
+// down.
+func (n Node) ScrollIntoView(block, inline ScrollAlign) {
 	if n.Type() != ElementNode {
 		return
 	}
 	p := n.p
 	from := n
-	box := func() (y, h float64, ok bool) {
-		_, y, _, h, ok = n.Bounds()
-		x := n.ext()
-		top, bottom := float64(x.ScrollMargin[style.Top]), float64(x.ScrollMargin[style.Bottom])
-		return y - top, h + top + bottom, ok
+	box := func() ([4]float64, bool) {
+		x, y, w, h, ok := n.Bounds()
+		m := n.ext().ScrollMargin
+		l, t, r, b := float64(m[style.Left]), float64(m[style.Top]), float64(m[style.Right]), float64(m[style.Bottom])
+		return [4]float64{x - l, y - t, w + l + r, h + t + b}, ok
 	}
 	for range maxFrameDepth {
-		from.scrollIntoView(align, box)
+		from.scrollIntoView(block, inline, box)
 		doc := p.shadowTop(from.ref())
 		if !p.inFrame(doc) {
 			return
 		}
 		el := p.node(p.frameDocs[doc].el)
 		inner := box
-		box = func() (float64, float64, bool) {
-			y, h, ok := inner()
-			_, oy, in := p.FrameOrigin(el)
-			return oy + y - p.FrameDocScroll(p.node(doc)), h, ok && in
+		box = func() ([4]float64, bool) {
+			r, ok := inner()
+			ox, oy, in := p.FrameOrigin(el)
+			return [4]float64{ox + r[0], oy + r[1] - p.FrameDocScroll(p.node(doc)), r[2], r[3]}, ok && in
 		}
 		from = el
 	}
 }
 
-// scrollIntoView is ScrollIntoView from element from for the box whose
-// top and height box gives, in px of from's document, which it scrolls the
-// boxes around from and the viewport of that document to bring in.
-func (from Node) scrollIntoView(align ScrollAlign, box func() (y, h float64, ok bool)) {
+// scrollIntoView is ScrollIntoView from element from for the box box
+// gives, x, y, width and height in px of from's document, which it
+// scrolls the boxes around from and the viewport of that document to
+// bring in.
+func (from Node) scrollIntoView(block, inline ScrollAlign, box func() ([4]float64, bool)) {
 	p := from.p
-	// in is the box's top and height in the viewport.
-	in := func() (y, h float64, ok bool) {
-		y, h, ok = box()
-		_, s := from.DocumentScroll()
-		return y - s, h, ok
+	// in is the box in the viewport.
+	in := func() ([4]float64, bool) {
+		r, ok := box()
+		sx, sy := from.DocumentScroll()
+		return [4]float64{r[0] - sx, r[1] - sy, r[2], r[3]}, ok
 	}
 	view := p.viewportElement(from)
 	for a := from.Parent(); !a.IsZero() && a.Type() == ElementNode && a != view; a = a.Parent() {
 		s, ok := a.ScrollBox()
-		y, h, ok2 := in()
+		r, ok2 := in()
 		if !ok || !ok2 {
 			continue
 		}
-		_, sy := from.DocumentScroll()
-		top, bottom := a.scrollPadding(float64(s.H))
-		a.ScrollBoxTo(float64(s.Left), float64(s.Top)+align.into(y, h, float64(s.Y)-sy+top, float64(s.H)-top-bottom))
+		sx, sy := from.DocumentScroll()
+		pad := a.scrollPadding(float64(s.W), float64(s.H))
+		a.ScrollBoxTo(float64(s.Left)+inline.into(r[0], r[2], float64(s.X)-sx+pad[style.Left], float64(s.W)-pad[style.Left]-pad[style.Right]),
+			float64(s.Top)+block.into(r[1], r[3], float64(s.Y)-sy+pad[style.Top], float64(s.H)-pad[style.Top]-pad[style.Bottom]))
 	}
-	y, h, ok := in()
+	r, ok := in()
 	if !ok {
 		return
 	}
-	_, vh := from.DocumentViewport()
-	var top, bottom float64
-	for c := p.doc.FirstChild(p.shadowTop(from.ref())); c != 0; c = p.doc.Next(c) {
+	doc := p.shadowTop(from.ref())
+	vw, vh := from.DocumentViewport()
+	if !p.inFrame(doc) {
+		vw, vh = p.ClientSize()
+	}
+	var pad [4]float64
+	for c := p.doc.FirstChild(doc); c != 0; c = p.doc.Next(c) {
 		if p.doc.IsElement(c) {
-			top, bottom = p.node(c).scrollPadding(float64(vh))
+			pad = p.node(c).scrollPadding(float64(vw), float64(vh))
 			break
 		}
 	}
-	if d := align.into(y, h, top, float64(vh)-top-bottom); d != 0 {
-		x, s := from.DocumentScroll()
-		if doc := p.shadowTop(from.ref()); p.inFrame(doc) {
-			p.ScrollFrameDocTo(p.node(doc), s+d)
-		} else {
-			p.ScrollTo(x, s+d)
+	dx := inline.into(r[0], r[2], pad[style.Left], float64(vw)-pad[style.Left]-pad[style.Right])
+	dy := block.into(r[1], r[3], pad[style.Top], float64(vh)-pad[style.Top]-pad[style.Bottom])
+	x, s := from.DocumentScroll()
+	switch {
+	case p.inFrame(doc):
+		if dy != 0 {
+			p.ScrollFrameDocTo(p.node(doc), s+dy)
 		}
+	case dx != 0 || dy != 0:
+		p.ScrollTo(x+dx, s+dy)
 	}
 }
 
@@ -1504,15 +1610,18 @@ func (n Node) ext() *style.Ext {
 
 // scrollPadding is the scroll-padding at the top and bottom of element
 // n's scrollport, size px tall.
-func (n Node) scrollPadding(size float64) (top, bottom float64) {
+func (n Node) scrollPadding(w, h float64) (pad [4]float64) {
 	x := n.ext()
-	side := func(i int) float64 {
-		if x.ScrollPadSet&(1<<i) == 0 {
-			return 0
+	for i := range pad {
+		size := h
+		if i == style.Left || i == style.Right {
+			size = w
 		}
-		return max(float64(x.ScrollPad[i])+float64(x.ScrollPadPct[i])*size/100, 0)
+		if x.ScrollPadSet&(1<<i) != 0 {
+			pad[i] = max(float64(x.ScrollPad[i])+float64(x.ScrollPadPct[i])*size/100, 0)
+		}
 	}
-	return side(style.Top), side(style.Bottom)
+	return pad
 }
 
 // into is how far to scroll a scrollport whose top is at top and that

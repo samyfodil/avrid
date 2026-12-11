@@ -90,9 +90,9 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, at
 				hops, _ = frameHops(t.rt, n)
 			}
 			if checks&pointer != 0 {
-				n.ScrollIntoView(page.ScrollCenterIfNeeded)
+				n.ScrollIntoView(page.ScrollCenterIfNeeded, page.ScrollCenterIfNeeded)
 				for i := len(hops) - 1; i >= 0; i-- {
-					hops[i].ScrollIntoView(page.ScrollCenterIfNeeded)
+					hops[i].ScrollIntoView(page.ScrollCenterIfNeeded, page.ScrollCenterIfNeeded)
 				}
 			}
 			var x, y float64
@@ -116,14 +116,14 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, at
 					return wait("not stable")
 				}
 			}
-			_, sy := pg.ScrollPosition()
+			sx, sy := pg.ScrollPosition()
 			if checks&pointer != 0 && checks&forced == 0 {
 				if hit := pg.ElementAtDeep(x, y); !within(hit, n) {
 					return wait(waiting(describe(hit) + " intercepts pointer events"))
 				}
 			}
 			before := t.loading
-			w, err = fn(t, n, hundredths(x), hundredths(y-sy))
+			w, err = fn(t, n, hundredths(x-sx), hundredths(y-sy))
 			if w != "" && err == nil {
 				return wait(w)
 			}
@@ -209,7 +209,7 @@ func readOnly(n page.Node) bool {
 // center of the first of its boxes, as much of it as shows in the
 // viewport.
 func point(n page.Node) (x, y float64) {
-	_, sy := n.DocumentScroll()
+	sx, sy := n.DocumentScroll()
 	vw, vh := n.DocumentViewport()
 	r := [4]float64{}
 	for _, b := range n.Rects() {
@@ -221,8 +221,8 @@ func point(n page.Node) (x, y float64) {
 	if r[2]*r[3] < 1 {
 		r[0], r[1], r[2], r[3], _ = n.Bounds()
 	}
-	left, top := max(r[0], 0), max(r[1], sy)
-	right, bottom := min(r[0]+r[2], float64(vw)), min(r[1]+r[3], sy+float64(vh))
+	left, top := max(r[0], sx), max(r[1], sy)
+	right, bottom := min(r[0]+r[2], sx+float64(vw)), min(r[1]+r[3], sy+float64(vh))
 	if right <= left || bottom <= top {
 		return r[0] + r[2]/2, r[1] + r[3]/2
 	}
@@ -592,7 +592,7 @@ func (p *Page) scrollIntoView(ctx context.Context, tg target) error {
 		return err
 	}
 	return p.act(ctx, "scroll into view", tg, stable, nil, func(_ *Tab, n page.Node, _, _ float64) (waiting, error) {
-		n.ScrollIntoView(page.ScrollCenterIfNeeded)
+		n.ScrollIntoView(page.ScrollCenterIfNeeded, page.ScrollCenterIfNeeded)
 		return "", nil
 	})
 }

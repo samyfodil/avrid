@@ -491,7 +491,7 @@ func (r *Runtime) host() wjs.Value {
 			val(float64(b.X)-sx), val(float64(b.Y)-sy)), nil
 	})
 	set("scrollIntoView", func(c wjs.FunctionCall) (wjs.Value, error) {
-		node(c, 0).ScrollIntoView(page.ScrollAlign(num(c, 1)))
+		node(c, 0).ScrollIntoView(page.ScrollAlign(num(c, 1)), page.ScrollAlign(num(c, 2)))
 		return undef, nil
 	})
 	set("scrollBoxTo", func(c wjs.FunctionCall) (wjs.Value, error) {

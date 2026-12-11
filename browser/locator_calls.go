@@ -258,16 +258,15 @@ func (l *Locator) Focus(ctx context.Context) error {
 // BoundingBox is the box of the element l finds, once it finds one, in
 // the viewport, and false for one with no box.
 func (l *Locator) BoundingBox(ctx context.Context) (Box, bool, error) {
-	var sy float64
 	res, err := l.ask(ctx, "bounding box", "", func(t *Tab, out *browserv1.ElementResponse) (waiting, error) {
 		n, w, err := l.p.find(t, l.target())
 		if w != "" || err != nil {
 			return w, err
 		}
-		_, sy = t.rt.Page().ScrollPosition()
+		sx, sy := t.rt.Page().ScrollPosition()
 		if x, y, width, h, ok := n.Bounds(); ok {
 			x, y = topPoint(t.rt, n, x, y)
-			out.Ok, out.Box = true, []float64{x, y - sy, width, h}
+			out.Ok, out.Box = true, []float64{x - sx, y - sy, width, h}
 		}
 		return "", nil
 	})

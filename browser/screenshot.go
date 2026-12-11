@@ -83,7 +83,7 @@ func (p *Page) elementShot(ctx context.Context, tg target, o ImageOptions) ([]by
 	}
 	var img *image.RGBA
 	err := p.act(ctx, "screenshot", tg, visible, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
-		n.ScrollIntoView(page.ScrollCenterIfNeeded)
+		n.ScrollIntoView(page.ScrollCenterIfNeeded, page.ScrollCenterIfNeeded)
 		x, y, w, h, ok := n.Bounds()
 		if !ok || w == 0 || h == 0 {
 			return "the element has no box", nil
@@ -127,7 +127,11 @@ func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
 		}
 		return crop(t.frame, r.Add(image.Pt(0, t.barH()))), nil
 	}
+	// Playwright measures the document first; Chrome then lays it out
+	// with no scroll bars to capture it.
 	w, h := pg.ScrollSize()
+	pg.HideBars(true)
+	defer pg.HideBars(false)
 	max := o.MaxHeight
 	if max <= 0 {
 		max = defaultMaxHeight
@@ -145,10 +149,9 @@ func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
 // document is part r of the page's document, as it shows it scrolled
 // where it is.
 func (t *Tab) document(r image.Rectangle) *image.RGBA {
-	w, _ := t.rt.Page().Viewport()
-	full := image.NewRGBA(image.Rect(0, 0, w, r.Dy()))
-	t.rt.Page().DrawDocument(full, image.Point{}, r.Min.Y, r.Dy())
-	return crop(full, image.Rect(r.Min.X, 0, r.Max.X, r.Dy()))
+	img := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	t.rt.Page().DrawDocument(img, image.Point{}, r)
+	return img
 }
 
 // hideCaret hides the caret of a focused text field or editable content

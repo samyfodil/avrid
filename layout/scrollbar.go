@@ -477,12 +477,12 @@ func (l *List) Port(k *Scroller) (x, y int32) {
 }
 
 // Shift is how far from where l places it command i is on the page with
-// the viewport scrolled to y: y down in a box fixed in the viewport that
-// l lists in Fixed, and in a box sticky in it that l lists in Stickies,
-// as far as its origin is and it sticks.
-func (l *List) Shift(i uint32, y int) (dx, dy int32) {
+// the viewport scrolled to (x, y): that far in a box fixed in the
+// viewport that l lists in Fixed, and in a box sticky in it that l lists
+// in Stickies, as far as its origin is and it sticks.
+func (l *List) Shift(i uint32, x, y int) (dx, dy int32) {
 	if in(l.Fixed.Slice(), i) >= 0 {
-		return 0, int32(y)
+		return int32(x), int32(y)
 	}
 	ks := l.Stickies.Slice()
 	j, _ := slices.BinarySearchFunc(ks, i+1, func(k Sticky, v uint32) int { return cmp.Compare(k.Lo, v) })
@@ -494,7 +494,7 @@ func (l *List) Shift(i uint32, y int) (dx, dy int32) {
 }
 
 // ScrollerShift is the Shift of scroller k.
-func (l *List) ScrollerShift(k *Scroller, y int) (dx, dy int32) { return l.Shift(k.mark, y) }
+func (l *List) ScrollerShift(k *Scroller, x, y int) (dx, dy int32) { return l.Shift(k.mark, x, y) }
 
 // ScrollBars are scroller k's vertical and horizontal scroll bars in l,
 // one it has not 0 thick.

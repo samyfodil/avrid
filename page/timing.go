@@ -128,9 +128,10 @@ func (p *Page) Painted() (painted, contentful bool) {
 	if p.list == nil {
 		return false, false
 	}
+	x0, x1 := int32(p.scrollX), int32(p.scrollX+p.opt.Width)
 	y0, y1 := int32(p.scroll), int32(p.scroll+p.opt.Height)
 	for _, c := range p.list.Cmds.Slice() {
-		if c.Y >= y1 || c.Y+c.H <= y0 || c.X >= int32(p.opt.Width) || c.X+c.W <= 0 || c.W <= 0 || c.H <= 0 {
+		if c.Y >= y1 || c.Y+c.H <= y0 || c.X >= x1 || c.X+c.W <= x0 || c.W <= 0 || c.H <= 0 {
 			continue
 		}
 		switch c.Kind {

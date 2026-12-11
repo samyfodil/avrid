@@ -235,8 +235,8 @@ func (e *engine) fixedArea() [4]int32 {
 		f.x, f.y = c.X, c.Y
 	}
 	e.fixedBgs.Push(f)
-	y := snap(e.scrollY())
-	a := [4]int32{0, y, snap(e.vw), y + snap(e.vh)}
+	x, y := snap(e.scrollX()), snap(e.scrollY())
+	a := [4]int32{x, y, x + snap(e.vw), y + snap(e.vh)}
 	if k < len(e.fixedShift) {
 		d := e.fixedShift[k]
 		a = [4]int32{a[0] - d[0], a[1] - d[1], a[2] - d[0], a[3] - d[1]}

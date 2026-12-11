@@ -22,8 +22,8 @@ type Flow struct {
 	e              engine
 	l              List
 	ok             bool
-	// y is how far the viewport was scrolled for the layout.
-	y float32
+	// x and y are how far the viewport was scrolled for the layout.
+	x, y float32
 	// moveAt, placeAt and fadeAt are the indices of the layout's moves,
 	// places and fades by node and by style record.
 	moveAt, placeAt, fadeAt []int32
@@ -86,7 +86,7 @@ func (f *Flow) save(e *engine) {
 	f.saved.Reset()
 	f.frame, f.work = e.frame.Save(&f.saved), f.scratch.Save(&f.saved)
 	f.e, f.l, f.ok = *e, *e.list, true
-	f.y = e.pinY()
+	f.x, f.y = e.pinX(), e.pinY()
 	f.e.rs = nil
 	ms, ps, fs := e.moves.Slice(), e.places.Slice(), e.fades.Slice()
 	f.moveAt = sortedBy(f.moveAt, len(ms), func(i int32) dom.Ref { return ms[i].n })
@@ -241,8 +241,8 @@ func (f *Flow) Place(key unsafe.Pointer, ext *style.Ext) bool {
 // Scroll moves the content of the boxes f holds that scroll their
 // overflow to where scrolls has them, as Resources.Scrolls does, and the
 // boxes fixed or sticky in the viewport to where they are with it
-// scrolled to y, after Restore.
-func (f *Flow) Scroll(y int, scrolls map[dom.Ref][2]int32) {
+// scrolled to (x, y), after Restore.
+func (f *Flow) Scroll(x, y int, scrolls map[dom.Ref][2]int32) {
 	e := f.e
 	e.list = &f.l
 	ks := f.l.Scrollers.Slice()
@@ -251,12 +251,12 @@ func (f *Flow) Scroll(y int, scrolls map[dom.Ref][2]int32) {
 		f.l.rescroll(&ks[i], at[0], at[1])
 	}
 	if !e.layered {
-		dy := float32(y) - f.y
+		dx, dy := float32(x)-f.x, float32(y)-f.y
 		for _, r := range e.pins.Slice() {
-			f.l.translate(int(r[0]), int(r[1]), 0, int32(dy))
+			f.l.translate(int(r[0]), int(r[1]), int32(dx), int32(dy))
 		}
 	}
-	e.placeSticky(e.vw, e.vh, float32(y))
+	e.placeSticky(e.vw, e.vh, float32(x), float32(y))
 }
 
 // Order orders the boxes f holds for paint again, after Restore, Move and

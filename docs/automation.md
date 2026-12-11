@@ -577,11 +577,15 @@ child process. Differences from Chrome:
   (`TestFirstLayoutBarChrome`); and its horizontal bar where the content is wider than it, as
   wide as the boxes and lines laid out reach, moved by their offsets and transforms, but not
   empty ones, those a box clips or fixed ones, both bars gone where the content would fit without
-  them, as Blink decides (`TestViewportOverflowChrome`). The viewport does not scroll across yet;
-  a `FullPage` shot of content wider than it is as wide as it;
+  them, as Blink decides (`TestViewportOverflowChrome`). It scrolls across as Chrome's does, by
+  scripts, the wheel (turned down with Shift held, but on macOS), the keys, the bar, clicks,
+  fragments and `scrollIntoView` (`TestViewportScrollAcrossChrome`). The page's canvas is as wide
+  as what it scrolls across, up to half of `MaxMemory`; content past that shows blank;
 - with `FullPage`, the whole document, as wide as its `scrollWidth` and as tall as its
-  `scrollHeight`, up to `MaxHeight` (16384 px unless set): the page as it shows it scrolled where
-  it is, its fixed and sticky boxes where the viewport puts them, and no scroll bar;
+  `scrollHeight` measured first, up to `MaxHeight` (16384 px unless set): the page as it shows
+  it scrolled where it is, laid out again without its scroll bars, as Chrome lays it out to take
+  it, so boxes fixed to the right edge and content as wide as the viewport are 15 px wider than
+  the page shows them, its fixed and sticky boxes where the viewport puts them;
 - with `Clip`, a part of either, trimmed to it, its size cut to whole px as Playwright cuts it and
   its corner rounded as Chrome rounds it;
 - with a `Locator`, the element once it is visible, scrolled into view if it is not, the part of
@@ -597,10 +601,9 @@ though the pixels it encodes are the same.
 1.58. Playwright runs headless Chrome with `--hide-scrollbars`; avrid keeps the 15 px scroll
 bars of Chrome on Linux, so the test runs Chrome with them shown. Two differences remain:
 
-- For a full-page shot of a page that scrolls, Chrome lays the page out again without its scroll
-  bar while it takes it, and fires `resize` at it. Boxes fixed to the right edge and content as
-  wide as the viewport are then laid out 15 px wider than the page shows them. avrid draws the
-  page as it is laid out, without touching it.
+- For a full-page shot, Chrome fires `resize` at the page, and leaves its scroll bars hidden
+  after it: a shot of the viewport taken next shows none. avrid fires none and shows its bars
+  again.
 - `omitBackground`, masks and disabling animations are not there yet.
 
 ## Locators

@@ -633,7 +633,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	e.pinning = true
 	e.placePending(0, true, 0, 0, vw, e.vh)
 	e.pinning = false
-	e.placeSticky(vw, e.vh, e.scrollY())
+	e.placeSticky(vw, e.vh, e.scrollX(), e.scrollY())
 	l.ScrollW = max(int(math.Round(float64(e.right))), int(vw))
 	l.Pinned = l.Pinned || e.pins.Len() > 0 && !e.layered
 	l.Height = int(math.Round(float64(y + max(st.sum(), 0)))) // as Chrome rounds scrollHeight
@@ -663,6 +663,14 @@ func (e *engine) scrollY() float32 {
 	return float32(e.res.ScrollY)
 }
 
+// scrollX is how far across the viewport is scrolled.
+func (e *engine) scrollX() float32 {
+	if e.res == nil {
+		return 0
+	}
+	return float32(e.res.ScrollX)
+}
+
 // pinY is how far down the viewport the boxes fixed in it are placed.
 func (e *engine) pinY() float32 {
 	if e.layered {
@@ -671,13 +679,21 @@ func (e *engine) pinY() float32 {
 	return e.scrollY()
 }
 
+// pinX is how far across the viewport the boxes fixed in it are placed.
+func (e *engine) pinX() float32 {
+	if e.layered {
+		return 0
+	}
+	return e.scrollX()
+}
+
 // finish orders the boxes placed for paint.
 func (e *engine) finish() {
 	e.roundTurned()
 	e.retile(false)
 	// Ordering draws the boxes under transforms in the page's tiles, for
 	// its height so far.
-	pre := pageGrid(e.list.Width, e.list.Height, e.viewH)
+	pre := pageGrid(max(e.list.Width, e.list.ScrollW), e.list.Height, e.viewH)
 	moved := pre != e.grid
 	e.grid = pre
 	var clips []uint32

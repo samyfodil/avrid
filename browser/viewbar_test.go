@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -70,6 +71,152 @@ func TestViewportOverflowChrome(t *testing.T) {
 				t.Fatal(err)
 			}
 			if d := nearShotBy(t, p, "testdata/viewbar/"+name+".png", bars); d != "" {
+				t.Error(d)
+			}
+		})
+	}
+}
+
+// TestViewportScrollAcrossChrome checks the viewport scrolled across
+// against Chrome 143 with its scroll bars shown: where scripts, the wheel
+// (with Shift down across, but on macOS), the keys, a click, a fragment,
+// scrollIntoView and dragging the bar's thumb have it, and what it shows
+// there, its fixed and sticky boxes where it puts them; and a screenshot
+// of the whole page, which Chrome lays out with no scroll bars to take.
+func TestViewportScrollAcrossChrome(t *testing.T) {
+	ctx := context.Background()
+	const grid = `<!doctype html><style>body{margin:0}.g{position:absolute;left:0;top:0;width:1200px;height:800px;background:linear-gradient(90deg,#c33,#33c)}.t{position:absolute;width:80px;height:40px;background:#0a0}</style><div class=g></div>`
+	const target = `<div id=t class=t style="left:1000px;top:600px"></div>`
+	into := func(opts string) string {
+		return grid + target + `<script>t.scrollIntoView(` + opts + `);window.zz=[scrollX,scrollY].join()</script>`
+	}
+	at := func(x, y float64) func(*Page) error {
+		return func(p *Page) error { return p.Mouse().Move(ctx, x, y) }
+	}
+	type step = func(*Page) error
+	for _, c := range []struct {
+		name, page, frag string
+		steps            []step
+		want, log        string
+	}{
+		{"wheel", grid, "", []step{at(100, 100), func(p *Page) error { return p.Mouse().Wheel(ctx, 150, 0) }}, "150 0", ""},
+		{"arrow", grid, "", []step{func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowRight") }}, "40 0", ""},
+		{"end then arrows", grid, "", []step{
+			func(p *Page) error { return p.Keyboard().Press(ctx, "End") },
+			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowRight") },
+			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowRight") },
+			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowLeft") },
+		}, "40 535", ""},
+		{"click", grid + `<button id=b class=t style="left:900px;top:100px" onclick="window.zz=[scrollX,scrollY].join()">b</button>`, "",
+			[]step{func(p *Page) error { return p.Locator("#b").Click(ctx) }}, "738 0", "738,0"},
+		{"fragment", grid + target, "t", nil, "675 535", ""},
+		{"into view", into(""), "", nil, "675 535", "675,535"},
+		{"into view centered", into("{inline:'center',block:'center'}"), "", nil, "795 488", "795,488"},
+		{"into view start", into("{inline:'start'}"), "", nil, "795 535", "795,535"},
+		{"into view end", grid + target + `<script>scrollTo(500,0);t.scrollIntoView({inline:'end',block:'nearest'});window.zz=[scrollX,scrollY].join()</script>`, "", nil, "675 375", "675,375"},
+		{"element shot", grid + `<div id=t class=t style="left:700px;top:50px;width:100px"></div>`, "", []step{func(p *Page) error {
+			_, err := p.Locator("#t").Screenshot(ctx)
+			return err
+		}}, "548 0", ""},
+		{"apis", grid + `<script>scrollTo(300,0);window.zz=[scrollX];scrollBy(-50,10);zz.push(scrollX,scrollY);scrollTo({left:5000});zz.push(scrollX);document.documentElement.scrollLeft=20;zz.push(scrollX);window.zz=zz.join()</script>`, "", nil, "20 10", "300,250,10,795,20"},
+		{"scrollingElement", `<!doctype html><style>body{margin:0}</style><div style="width:600px;height:100px"></div><script>document.scrollingElement.scrollLeft=70;window.zz=[scrollX,pageXOffset,document.documentElement.scrollLeft,document.body.scrollLeft].join()</script>`, "", nil, "70 0", "70,70,70,0"},
+		{"hidden", `<!doctype html><style>html{overflow-x:hidden}body{margin:0}</style><div style="width:1200px;height:200px"></div>`, "", []step{
+			at(100, 100),
+			func(p *Page) error { return p.Mouse().Wheel(ctx, 150, 0) },
+			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowRight") },
+		}, "0 0", ""},
+		{"far", `<!doctype html><style>body{margin:0}</style><div style="width:300px;height:20000px"></div><div style="position:absolute;left:100000px;top:0;width:10px;height:10px"></div><script>scrollTo(500,300);window.zz=document.documentElement.scrollWidth</script>`, "", nil, "500 300", "100010"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": c.page})
+			url := srv.URL + "/"
+			if c.frag != "" {
+				url += "#" + c.frag
+			}
+			if _, err := p.Goto(ctx, url, GotoOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range c.steps {
+				if err := s(p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := evalString(t, p, `() => [scrollX, scrollY].join(' ')`, nil); got != c.want {
+				t.Errorf("scrolled to %s, want %s", got, c.want)
+			}
+			if got := evalString(t, p, `() => String(window.zz ?? '')`, nil); got != c.log {
+				t.Errorf("logged %s, want %s", got, c.log)
+			}
+		})
+	}
+	t.Run("shift wheel", func(t *testing.T) {
+		p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": grid + `<script>window.zz=[];addEventListener("wheel",e=>zz.push([e.deltaX,e.deltaY,e.shiftKey].join("/")))</script>`})
+		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []step{at(100, 100),
+			func(p *Page) error { return p.Keyboard().Down(ctx, "Shift") },
+			func(p *Page) error { return p.Mouse().Wheel(ctx, 0, 100) },
+			func(p *Page) error { return p.Mouse().Wheel(ctx, 30, 100) },
+			func(p *Page) error { return p.Keyboard().Up(ctx, "Shift") },
+		} {
+			if err := s(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := "130 100"
+		if runtime.GOOS == "darwin" {
+			want = "30 200"
+		}
+		if got := evalString(t, p, `() => [scrollX, scrollY].join(' ')`, nil); got != want {
+			t.Errorf("scrolled to %s, want %s", got, want)
+		}
+		if got := evalString(t, p, `() => zz.join()`, nil); got != "0/100/true,30/100/true" {
+			t.Errorf("wheel events %s, want 0/100/true,30/100/true", got)
+		}
+	})
+	bars := []nearBox{{[4]int{0, 265, 420, 280}, 3}, {[4]int{405, 0, 420, 280}, 3}}
+	for _, c := range []struct {
+		name  string
+		steps []step
+		full  bool
+	}{
+		{"scrolled", nil, false},
+		{"pinned", nil, false},
+		{"dragged", []step{at(60, 273),
+			func(p *Page) error { return p.Mouse().Down(ctx) },
+			at(160, 273),
+			func(p *Page) error { return p.Mouse().Up(ctx) },
+		}, false},
+		{"fullwide", nil, true},
+		{"fulltall", nil, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			page, err := os.ReadFile("testdata/viewbar/" + c.name + ".html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": string(page)})
+			if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range c.steps {
+				if err := s(p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := "testdata/viewbar/" + c.name + ".png"
+			if !c.full {
+				if d := nearShotBy(t, p, want, bars); d != "" {
+					t.Error(d)
+				}
+				return
+			}
+			got, err := p.Screenshot(ctx, ScreenshotOptions{FullPage: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := nearPNG(t, got, want, nil); d != "" {
 				t.Error(d)
 			}
 		})

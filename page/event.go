@@ -737,7 +737,7 @@ func (p *Page) ElementAt(x, y float64) Node {
 
 // at is ElementAt(x, y), and whether a text box is there.
 func (p *Page) at(x, y float64) (Node, bool) {
-	if x < 0 || y < 0 || !p.layoutNow() || x >= float64(p.opt.Width) || y >= float64(max(p.canvasHeight(), p.opt.Height)) {
+	if x < 0 || y < 0 || !p.layoutNow() || x >= float64(max(p.canvasWidth(), p.opt.Width)) || y >= float64(max(p.canvasHeight(), p.opt.Height)) {
 		return Node{}, false
 	}
 	p.ungenerate()
@@ -844,7 +844,7 @@ func (p *Page) hitter(x, y float32) *hitter {
 	}
 	nx := len(h.spaces)
 	apart := func(lo, end uint32) {
-		dx, dy := l.Shift(lo, p.scroll)
+		dx, dy := l.Shift(lo, p.scrollX, p.scroll)
 		sx, sy := float64(dx), float64(dy)
 		h.spaces = append(h.spaces, hitSpace{lo: lo, end: end, inv: [9]float64{1, 0, -sx, 0, 1, -sy, 0, 0, 1}, invertible: true, parent: -1, out: -1, fixed: true, shift: [2]float64{sx, sy}})
 	}
@@ -1240,13 +1240,13 @@ func (n Node) eachBox(placed, ownOnly bool, f func(int, [4]float64)) bool {
 // placing is a hit test that places boxes as the list has them, made
 // once for each list and scroll rather than for each box placed.
 func (p *Page) placing() *hitter {
-	if p.placer != nil && p.placer.l == p.list && p.placerAt == p.scroll {
+	if p.placer != nil && p.placer.l == p.list && p.placerAt == [2]int{p.scrollX, p.scroll} {
 		return p.placer
 	}
 	spaces, order := p.hitSpaces, p.hitOrder
 	// The kept test has its own state, which later tests do not reuse.
 	p.hitSpaces, p.hitOrder = nil, [2][]int32{}
-	p.placer, p.placerAt = p.hitter(0, 0), p.scroll
+	p.placer, p.placerAt = p.hitter(0, 0), [2]int{p.scrollX, p.scroll}
 	p.hitSpaces, p.hitOrder = spaces, order
 	return p.placer
 }

@@ -668,7 +668,8 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 			// what the viewport scrolls.
 			left, right := e.left, e.right
 			defer func() { e.left, e.right = left, right }()
-			dy := e.pinY()
+			dx, dy := e.pinX(), e.pinY()
+			cbx, sx = cbx+dx, sx+dx
 			cby, sy = cby+dy, sy+dy
 			c0 := uint32(e.list.Cmds.Len())
 			defer func() { e.pins.Push([2]uint32{c0, uint32(e.list.Cmds.Len())}) }()
@@ -986,7 +987,7 @@ func (e *engine) stickyEnd(bs *boxState, s *style.Style, px, py, pw, ph float32)
 // the viewport. A layered layout keeps those sticky in the viewport apart
 // in List.Stickies instead, moved only across, where the page places them
 // as it scrolls.
-func (e *engine) placeSticky(vw, vh, sy float32) {
+func (e *engine) placeSticky(vw, vh, sx, sy float32) {
 	layer := e.layered && e.layerSticky()
 	for i := e.stickies.Len() - 1; i >= 0; i-- {
 		k := *e.stickies.At(i)
@@ -994,7 +995,7 @@ func (e *engine) placeSticky(vw, vh, sy float32) {
 			continue
 		}
 		s := e.styleOf(k.n)
-		px, py, pw, ph := float32(0), sy, vw, vh
+		px, py, pw, ph := sx, sy, vw, vh
 		apart := layer && k.port < 0 && !e.res.Flat[k.n] && !e.clipped(k.c0, k.c1)
 		if k.port < 0 {
 			if !apart {

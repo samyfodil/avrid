@@ -48,9 +48,10 @@ type Resources struct {
 	// auto and HBar is set, and draws none. Its fixed boxes add nothing to
 	// its height.
 	Scrolled, Bar, HBar bool
-	// ScrollY is how far down the viewport is scrolled, px: its fixed
-	// boxes are placed there, and its sticky ones stick to it.
-	ScrollY int
+	// ScrollX and ScrollY are how far across and down the viewport is
+	// scrolled, px: its fixed boxes are placed there, and its sticky ones
+	// stick to it.
+	ScrollX, ScrollY int
 	// Layers, with Scrolled, places the fixed boxes in the viewport as if
 	// it were not scrolled, for them to be painted apart from the rest and
 	// drawn over it where it is scrolled to (see List.Fixed).

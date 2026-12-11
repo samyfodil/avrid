@@ -108,16 +108,16 @@ func paintLive(child *Page, img *layout.Image, pix []byte) {
 		return
 	}
 	ci := child.Image()
-	_, sy := child.ScrollPosition()
-	rb := 4 * w
+	sx, sy := child.ScrollPosition()
+	rb, left := 4*w, 4*int(sx)
 	for y := range h {
 		cy := y + int(sy)
 		if cy < 0 || cy >= ci.Rect.Dy() {
 			clear(pix[y*(rb+4):][:rb])
 			continue
 		}
-		n := min(rb, 4*ci.Rect.Dx())
-		copy(pix[y*(rb+4):][:n], ci.Pix[cy*ci.Stride:][:n])
+		n := min(rb, max(4*ci.Rect.Dx()-left, 0))
+		copy(pix[y*(rb+4):][:n], ci.Pix[cy*ci.Stride+left:][:n])
 		clear(pix[y*(rb+4)+n:][:rb-n])
 	}
 }

@@ -261,10 +261,10 @@ type Tab struct {
 	// pages before the one shown and after it, nearest last.
 	back, forward []js.Entry
 	todo          []func()
-	// scroll is the page's scroll position shown.
-	scroll float64
-	title  string
-	shown  bool
+	// scrollX and scroll are the page's scroll position shown.
+	scrollX, scroll float64
+	title           string
+	shown           bool
 	// hidden is the window minimized or otherwise not seen.
 	hidden bool
 	// blurred is the window without the keyboard.
@@ -543,8 +543,8 @@ func (b *Tab) loop() error {
 			lastFrame = now
 			b.shown = false
 		}
-		if _, y := b.rt.Page().ScrollPosition(); y != b.scroll {
-			b.scrolled(y)
+		if x, y := b.rt.Page().ScrollPosition(); x != b.scrollX || y != b.scroll {
+			b.scrolled(x, y)
 		}
 		if !b.shown || b.chromeDirty() {
 			b.present()
@@ -905,19 +905,20 @@ func (b *Tab) open(nav navigation, from string) {
 }
 
 // toFragment scrolls the element whose id is id into view, as Chrome
-// scrolls to a fragment.
+// scrolls to a fragment: to its top, and across only if it is not in
+// view.
 func (b *Tab) toFragment(id string) {
 	if n := b.rt.Page().ElementByID(id); !n.IsZero() {
-		n.ScrollIntoView(page.ScrollStart)
+		n.ScrollIntoView(page.ScrollStart, page.ScrollIfNeeded)
 	}
 }
 
 // scrolled shows the page scrolled to y, the mouse over what it is over
 // there.
-func (b *Tab) scrolled(y float64) {
-	b.scroll, b.shown = y, false
+func (b *Tab) scrolled(x, y float64) {
+	b.scrollX, b.scroll, b.shown = x, y, false
 	if b.over == inPage {
-		b.rt.Page().MouseMove(b.mouse[0], b.mouse[1]-float64(b.barH())+y, page.Mods{})
+		b.rt.Page().MouseMove(b.mouse[0]+x, b.mouse[1]-float64(b.barH())+y, page.Mods{})
 	}
 }
 
@@ -977,7 +978,7 @@ func (b *Tab) showCPU(p *page.Page) time.Time {
 	}
 	p.SetAhead(0)
 	p.DrawViewport(f, image.Point{0, b.barH()})
-	_, b.scroll = p.ScrollPosition()
+	b.scrollX, b.scroll = p.ScrollPosition()
 	t1 := time.Now()
 	if err := b.win.Show(f, image.Point{}); err != nil {
 		b.logError(err)
@@ -1034,7 +1035,7 @@ func (b *Tab) showGPU(p *page.Page) (time.Time, error) {
 		}
 	}
 	b.layers = ls
-	_, b.scroll = p.ScrollPosition()
+	b.scrollX, b.scroll = p.ScrollPosition()
 	if err := c.Draw(ls); err != nil {
 		return time.Time{}, err
 	}
@@ -1065,7 +1066,7 @@ func (b *Tab) setCursor() {
 	case inToolbar:
 		c = b.chrome.Page().CursorAt(b.mouse[0], b.mouse[1])
 	case inPage:
-		c = b.rt.Page().CursorAt(b.mouse[0], b.mouse[1]-float64(b.barH())+b.scroll)
+		c = b.rt.Page().CursorAt(b.mouse[0]+b.scrollX, b.mouse[1]-float64(b.barH())+b.scroll)
 	}
 	if c == "" || c == "auto" {
 		c = "default"
@@ -1098,8 +1099,8 @@ func coalesce(evs []window.Event) []window.Event {
 
 // pagePoint is window point (x, y) in the page.
 func (b *Tab) pagePoint(x, y float64) (float64, float64) {
-	_, s := b.rt.Page().ScrollPosition()
-	return x, y - float64(b.barH()) + s
+	sx, sy := b.rt.Page().ScrollPosition()
+	return x + sx, y - float64(b.barH()) + sy
 }
 
 // hover moves the mouse into area a, out of the other one.

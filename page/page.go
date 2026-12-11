@@ -290,7 +290,7 @@ type Page struct {
 	docSel   docSel
 	lcp      lcpState
 	shift    shiftState
-	placerAt int
+	placerAt [2]int
 	// sels are the selections of the text fields.
 	sels []fieldSel
 	// forms is the elements of the form a script last asked for them.
@@ -449,11 +449,11 @@ type Page struct {
 	// placed maps the style records of the boxes whose background moved
 	// to those they have now.
 	placed map[pagemem.Ref]pagemem.Ref
-	// scroll is how far down the viewport is scrolled, scrolled whether it
-	// scrolled since Scrolled was called, and vbar its scroll bar, drawn
-	// in barArena.
-	scroll   int
-	scrolled bool
+	// scroll and scrollX are how far down and across the viewport is
+	// scrolled, scrolled whether it scrolled since Scrolled was called,
+	// and vbar its scroll bars, drawn in barArena.
+	scroll, scrollX int
+	scrolled        bool
 	// restoring is where RestoreScroll has the viewport go, until it has.
 	restoring *[2]float64
 	vbar      barState
@@ -929,7 +929,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		}
 		res.Bar, res.HBar = p.vbar.on, p.vbar.hon
 		if res.Scrolled {
-			res.ScrollY = p.scroll
+			res.ScrollX, res.ScrollY = p.scrollX, p.scroll
 			res.Layers = opt.frame == nil && p.unlayered == 0 && !p.view
 			p.unlayered = max(p.unlayered-1, 0)
 			res.Flat = p.flat
@@ -1069,13 +1069,25 @@ func (p *Page) canvasHeight() int {
 	return min(max(p.list.Height, p.opt.MinHeight, 1), p.opt.MaxHeight)
 }
 
+// canvasWidth is how wide the page's canvas is: the viewport's, or as
+// wide as what it scrolls across where that is wider, as Chrome's layer
+// of the page is, up to half the memory the page may take; what is past
+// that scrolls into view blank.
+func (p *Page) canvasWidth() int {
+	if p.list == nil || !(p.live || p.view) || !p.opt.Scrolled {
+		return p.opt.Width
+	}
+	most := int(uint64(p.opt.MaxMemory) / 2 / (4 * uint64(p.canvasHeight())))
+	return max(p.opt.Width, min(p.list.ScrollW, most))
+}
+
 // paint paints the laid out page into its image.
 func (p *Page) paint() error {
 	opt, doc, fc, scratch, list, st := &p.opt, p.doc, p.fc, &p.scratch, p.list, &p.Stats
 	fresh := p.unpainted
 	p.unpainted = false
 	t := time.Now()
-	w, h := opt.Width, p.canvasHeight()
+	w, h := p.canvasWidth(), p.canvasHeight()
 	size := uint64(w) * uint64(h) * 4
 	if size > uint64(opt.MaxMemory) {
 		return fmt.Errorf("page: %dx%d canvas exceeds the memory limit", w, h)

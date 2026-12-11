@@ -92,7 +92,7 @@ func (p *Page) Paints(main float64, timed []Painted) (largest Painted, ok bool, 
 	cmds := l.Cmds.Slice()
 	h := p.placing()
 	cw, ch := p.ClientSize()
-	view := [4]float64{0, float64(p.scroll), float64(cw), float64(p.scroll + ch)}
+	view := [4]float64{float64(p.scrollX), float64(p.scroll), float64(p.scrollX + cw), float64(p.scroll + ch)}
 	cull := [4]float64{view[0] - cullMargin, view[1] - cullMargin, view[2] + cullMargin, view[3] + cullMargin}
 	var best Painted
 	// shown is r, on the canvas, as the viewport shows it.
@@ -100,7 +100,7 @@ func (p *Page) Paints(main float64, timed []Painted) (largest Painted, ok bool, 
 		if r = intersect(r, view); r[2] <= r[0] || r[3] <= r[1] {
 			return [4]float64{}
 		}
-		return [4]float64{r[0], r[1] - view[1], r[2] - r[0], r[3] - r[1]}
+		return [4]float64{r[0] - view[0], r[1] - view[1], r[2] - r[0], r[3] - r[1]}
 	}
 
 	d := p.doc

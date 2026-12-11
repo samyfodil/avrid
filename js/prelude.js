@@ -2860,12 +2860,16 @@ class Element extends Node {
 	get scrollLeft() { if (viewportOf(this)) return h.scroll()[0]; const s = h.scrollBox(ref(this)); return s ? s[0] : 0; }
 	set scrollLeft(v) { scrollElement(this, +v || 0, undefined, false); }
 	scrollIntoView(arg = undefined) {
-		let block = 'start';
+		let block = 'start', inline = 'nearest';
 		if (arg === false) block = 'end';
-		else if (arg && typeof arg === 'object' && arg.block) block = String(arg.block);
-		h.scrollIntoView(ref(this), ({end: 1, center: 2, nearest: 3})[block] ?? 0);
+		else if (arg && typeof arg === 'object') {
+			if (arg.block) block = String(arg.block);
+			if (arg.inline) inline = String(arg.inline);
+		}
+		const align = {end: 1, center: 2, nearest: 3};
+		h.scrollIntoView(ref(this), align[block] ?? 0, align[inline] ?? 0);
 	}
-	scrollIntoViewIfNeeded(centerIfNeeded = true) { h.scrollIntoView(ref(this), centerIfNeeded ? 5 : 4); }
+	scrollIntoViewIfNeeded(centerIfNeeded = true) { const a = centerIfNeeded ? 5 : 4; h.scrollIntoView(ref(this), a, a); }
 	scrollTo(x = undefined, y = undefined) { scrollWith(this, x, y, false); }
 	scroll(x = undefined, y = undefined) { scrollWith(this, x, y, false); }
 	scrollBy(x = undefined, y = undefined) { scrollWith(this, x, y, true); }
