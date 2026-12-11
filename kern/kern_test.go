@@ -436,18 +436,23 @@ func FuzzBoxColumns(f *testing.F) {
 }
 
 // TestRestoreSurface checks pixels Chrome draws a surface of two layers
-// at opacity 0.5, alpha 127, onto white with: black, and white text on
-// blue at 0.5 inside it.
+// onto white with: at opacity 0.5, alpha 127, black, and white text on
+// blue at 0.5 inside it; at 0.7, alpha 178, blue at 0.5 in a surface at
+// 0.3 inside it.
 func TestRestoreSurface(t *testing.T) {
-	for _, c := range []struct{ src, want [4]byte }{
-		{[4]byte{0, 0, 0, 255}, [4]byte{128, 128, 128, 255}},
-		{[4]byte{27, 47, 128, 128}, [4]byte{204, 214, 255, 255}},
-		{[4]byte{0, 0, 0, 0}, [4]byte{255, 255, 255, 255}},
+	for _, c := range []struct {
+		src, want [4]byte
+		alpha     uint32
+	}{
+		{[4]byte{0, 0, 0, 255}, [4]byte{128, 128, 128, 255}, 127},
+		{[4]byte{27, 47, 128, 128}, [4]byte{204, 214, 255, 255}, 127},
+		{[4]byte{0, 0, 0, 0}, [4]byte{255, 255, 255, 255}, 127},
+		{[4]byte{0, 0, 38, 38}, [4]byte{229, 229, 255, 255}, 178},
 	} {
 		dst := []byte{255, 255, 255, 255}
-		RestoreSurface(dst, c.src[:], 127)
+		RestoreSurface(dst, c.src[:], c.alpha)
 		if [4]byte(dst) != c.want {
-			t.Errorf("%v at 127 over white = %v, want %v", c.src, dst, c.want)
+			t.Errorf("%v at %d over white = %v, want %v", c.src, c.alpha, dst, c.want)
 		}
 	}
 }

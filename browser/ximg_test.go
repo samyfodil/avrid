@@ -72,8 +72,10 @@ func TestImageBoxChrome(t *testing.T) {
 // boxes with an opacity drawing one thing, into which cc folds the
 // opacity, a border of one color all round being one rectangle Blink
 // strokes, but text, which it draws in a layer, nested in others.
+// Opacitynested nests a box with two layers in another, each a surface of
+// its own, at opacities whose rounding tells how the compositor scales.
 func TestOpacityLayerChrome(t *testing.T) {
-	ximgShots(t, []ximgCase{{"opacitytext", nil}, {"opacityfold", nil}})
+	ximgShots(t, []ximgCase{{"opacitytext", nil}, {"opacityfold", nil}, {"opacitynested", nil}})
 }
 
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,

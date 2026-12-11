@@ -65,8 +65,8 @@ fn texel(t: texture_2d<f32>, at: vec2<i32>) -> vec4<f32> {
 	let fade = u32(round(u.color.a * 255.0));
 	if fade != 0u && fade != 255u && u.color.r != 0.0 {
 		// As Chrome's compositor draws a surface.
-		let inv = 255u - div255(vec4<u32>(s.a * fade)).x;
-		return vec4<f32>((div255(s * fade) + div255(d * inv)) & vec4<u32>(255u)) / 255.0;
+		let inv = 255u - ((s.a * (fade + 1u)) >> 8u);
+		return vec4<f32>((((s * (fade + 1u)) >> vec4<u32>(8u)) + div255(d * inv)) & vec4<u32>(255u)) / 255.0;
 	}
 	if fade != 0u && fade != 255u {
 		// As Skia restores a saved layer drawn with an opacity.

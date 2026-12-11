@@ -44,7 +44,8 @@ type group struct {
 	// they draw more than one solid rectangle, which Chrome draws with its
 	// opacity as it paints it. surface is set if Chrome draws more than
 	// one layer for it, in a surface of their own, which its compositor
-	// draws with opacity calpha (see LayerSurface).
+	// draws with opacity calpha (see LayerSurface): in a composited box,
+	// one not comp is drawn in a layer that ends so.
 	comp, apart, surface bool
 	// wrap is set for a group roundClipped makes for boxes that paint
 	// outside a rounded clip's group, clipped as it is.
@@ -1600,7 +1601,9 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 		end.Kind = CmdLayerEnd
 		if gr.backdrop == 0 && gr.mask == 0 {
 			runs := o.out.Order.Slice()[layer+1:]
-			if lone, scaled := o.loneImage(runs); lone {
+			if gr.surface && !gr.comp {
+				end.Color = uint32(gr.calpha)<<24 | LayerComposited | LayerSurface
+			} else if lone, scaled := o.loneImage(runs); lone {
 				end.Color |= LayerComposited
 				if scaled {
 					end.Color |= LayerScaled

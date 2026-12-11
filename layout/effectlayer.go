@@ -247,10 +247,10 @@ func (z *effectLayers) join(at int) {
 	z.layers.Truncate(at + 1)
 }
 
-// composite marks composited the outermost of the effects left with more
-// than one layer, and lists in e.lcdKept the glyphs of each of their
-// layers that keeps its text LCD antialiased, sorted: the compositor
-// draws those layers whole, then the effect's opacity.
+// composite marks the effects left with more than one layer as drawn in
+// surfaces, composited if outermost, and lists in e.lcdKept the glyphs of
+// each of their layers that keeps its text LCD antialiased, sorted: the
+// compositor draws those layers whole, then the effect's opacity.
 func (z *effectLayers) composite() {
 	comps := z.comps.Slice()
 	for _, g := range comps {
@@ -258,8 +258,8 @@ func (z *effectLayers) composite() {
 		for p := z.effect[z.groups[g].parent]; p != 0 && outer; p = z.effect[z.groups[p].parent] {
 			outer = !slices.Contains(comps, p) && !z.groups[p].comp
 		}
-		if outer && z.groups[g].from < z.groups[g].end {
-			z.groups[g].comp, z.groups[g].surface = true, true
+		if gr := &z.groups[g]; gr.from < gr.end {
+			gr.comp, gr.surface = outer, true
 		}
 	}
 	// A kept layer's id goes into none.
@@ -269,7 +269,7 @@ func (z *effectLayers) composite() {
 			continue
 		}
 		for p := l.of; p != 0; p = z.effect[z.groups[p].parent] {
-			if gr := &z.groups[p]; gr.comp {
+			if gr := &z.groups[p]; gr.comp || gr.surface {
 				if gr.surface {
 					*z.into.At(int(l.id)) = kept
 				}
