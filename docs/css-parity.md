@@ -284,17 +284,17 @@ Each test:
   an object shows its fallback content (anything but white space and
   `<param>`), and otherwise, as an embed, Chrome's "This plugin is not
   supported" placeholder, its document drawn in the box. An object with
-  neither `data` nor `type` shows its fallback or else a blank 300×150
-  box, as does one of a document type without `data`; an image type
-  without a URL is an empty box. An object whose image or document is
-  not found shows its fallback; an embed then shows an empty box or the
-  error page. An embed with neither `src` nor `type` makes no box. To
-  tell a missing document, an object fetches it as an image would, so an
-  embed or frame loading the same missing URL finds it failed too. PDF
-  shows the placeholder rather than Chrome's viewer, and in a
-  placeholder that shows its message, the icon's antialiased edges can be
-  a level off Chrome's, which antialiases an image otherwise in a
-  document with text.
+  neither `data` nor `type` shows its fallback, or a blank 300×150 box
+  if it has none; one of a document type without `data` shows the blank
+  box, and one of an image type without it an empty box. An object
+  whose image or document is not found shows its fallback; an embed then
+  shows an empty box or the error page. An embed with neither `src` nor
+  `type` makes no box. To tell a missing document, an object fetches it
+  as an image would, so an embed or frame loading the same missing URL
+  finds it failed too. PDF shows the placeholder rather than Chrome's
+  viewer, and in a placeholder that shows its message, the icon's
+  antialiased edges can be a level off Chrome's, which antialiases an
+  image otherwise in a document with text.
 - Multi-column layout: `columns`, `column-count`, `column-width`,
   `column-gap` (`normal` is 1em), `column-rule`, `column-fill` and
   `column-span: all` on a multi-column container's children, with
