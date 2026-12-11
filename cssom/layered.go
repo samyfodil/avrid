@@ -392,6 +392,165 @@ func background() *shorthand {
 	}
 }
 
+var maskLongs = []string{"mask-image", "-webkit-mask-position-x", "-webkit-mask-position-y", "mask-size", "mask-repeat",
+	"mask-origin", "mask-clip", "mask-composite", "mask-mode"}
+
+// maskInitial is the value the mask shorthand gives each of maskLongs it
+// leaves out, as Chrome's does.
+var maskInitial = []string{"none", "0%", "0%", "auto", "repeat", "border-box", "border-box", "add", "match-source"}
+
+func mask() *shorthand {
+	return &shorthand{name: "mask", longs: maskLongs, initial: true,
+		parse: func(ps []string, ok Valid) []Decl {
+			vs := make([][]string, len(maskLongs))
+			for _, layer := range items(ps) {
+				if len(layer) == 0 {
+					return nil
+				}
+				var v [9]string
+				for i := 0; i < len(layer); {
+					p := layer[i]
+					if v[0] == "" && ok("mask-image", p) {
+						v[0], i = p, i+1
+						continue
+					}
+					if v[1] == "" {
+						if j := longest(layer, i, 4, func(s string) bool { return ok("background-position", s) }); j > i {
+							x, y := position(layer[i:j])
+							v[1], v[2], i = x, y, j
+							if i < len(layer) && layer[i] == "/" {
+								k := longest(layer, i+1, 2, func(s string) bool { return ok("mask-size", s) })
+								if k <= i+1 {
+									return nil
+								}
+								v[3], i = join(layer[i+1:k]), k
+							}
+							continue
+						}
+					}
+					if v[4] == "" {
+						if j := longest(layer, i, 2, func(s string) bool { return ok("mask-repeat", s) }); j > i {
+							v[4], i = join(layer[i:j]), j
+							continue
+						}
+					}
+					box := is(p, "border-box", "padding-box", "content-box", "fill-box", "stroke-box", "view-box")
+					switch {
+					case v[6] == "" && is(p, "no-clip"):
+						v[6] = p
+					case v[5] == "" && box:
+						v[5] = p
+					case v[6] == "" && box:
+						v[6] = p
+					case v[7] == "" && is(p, "add", "subtract", "intersect", "exclude"):
+						v[7] = p
+					case v[8] == "" && is(p, "alpha", "luminance", "match-source"):
+						v[8] = p
+					default:
+						return nil
+					}
+					i++
+				}
+				if v[6] == "" {
+					v[6] = v[5]
+				}
+				for k := range v {
+					if v[k] == "" {
+						v[k] = maskInitial[k]
+					}
+					vs[k] = append(vs[k], strings.ToLower(v[k]))
+				}
+				vs[0][len(vs[0])-1] = v[0]
+			}
+			out := make([]Decl, len(maskLongs))
+			for k, l := range maskLongs {
+				out[k] = Decl{Name: l, Value: strings.Join(vs[k], ", ")}
+			}
+			return out
+		},
+		text: func(get func(string) string) string {
+			var out []string
+			for _, v := range layers(get, maskLongs) {
+				def := func(k int) bool { return v[k] == "" || initial(v[k]) || eq(v[k], maskInitial[k]) }
+				var l []string
+				if !def(0) {
+					l = append(l, v[0])
+				}
+				pos := !def(1) || !def(2)
+				if pos {
+					l = append(l, positionText(v[1], v[2]))
+				}
+				if !def(3) {
+					if !pos {
+						l = append(l, "0% 0%")
+					}
+					l = append(l, "/", v[3])
+				}
+				if !def(4) {
+					l = append(l, v[4])
+				}
+				o, c := v[5], v[6]
+				if def(5) {
+					o = "border-box"
+				}
+				if def(6) {
+					c = "border-box"
+				}
+				switch {
+				case eq(o, c):
+					if !eq(o, "border-box") {
+						l = append(l, o)
+					}
+				case eq(o, "border-box") && eq(c, "no-clip"):
+					l = append(l, c)
+				default:
+					l = append(l, o, c)
+				}
+				if !def(7) {
+					l = append(l, v[7])
+				}
+				if !def(8) {
+					l = append(l, v[8])
+				}
+				if len(l) == 0 {
+					l = []string{"none"}
+				}
+				out = append(out, strings.Join(l, " "))
+			}
+			return strings.Join(out, ", ")
+		},
+	}
+}
+
+// positions is the shorthand name of a list of positions, made of
+// longhands x and y.
+func positions(name, x, y string) *shorthand {
+	return &shorthand{name: name, longs: []string{x, y}, initial: true,
+		parse: func(ps []string, ok Valid) []Decl {
+			var xs, ys []string
+			for _, it := range items(ps) {
+				a, b := position(it)
+				if len(it) == 0 || b == "" {
+					return nil
+				}
+				xs, ys = append(xs, a), append(ys, b)
+			}
+			return decls([]string{x, y}, strings.Join(xs, ", "), strings.Join(ys, ", "))
+		},
+		text: func(get func(string) string) string {
+			xs, ys := list(get(x)), list(get(y))
+			if len(xs) != len(ys) {
+				return ""
+			}
+			out := make([]string, len(xs))
+			for i := range xs {
+				out[i] = positionText(xs[i], ys[i])
+			}
+			return strings.Join(out, ", ")
+		},
+	}
+}
+
 // longest is the end of the longest run of ps from i, at most n long and
 // with no slash or comma, that f takes; i if none.
 func longest(ps []string, i, n int, f func(string) bool) int {

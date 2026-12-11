@@ -11,6 +11,10 @@ import (
 // unit, colors in rgb(), color and font-variant keywords in lower case.
 func canon(name, v string, ok Valid) string {
 	ps := split(v)
+	valid := name
+	if is(name, "background-position-x", "background-position-y", "-webkit-mask-position-x", "-webkit-mask-position-y") {
+		valid = "background-position"
+	}
 	if has(variantLongs, name) {
 		variantKeywords(name, ps)
 	}
@@ -27,7 +31,7 @@ func canon(name, v string, ok Valid) string {
 		default:
 			if n, good := canonNumber(p); good {
 				ps[i] = n
-				if n == "0" && !ok(name, "1") && ok(name, "0px") {
+				if n == "0" && !ok(valid, "1") && ok(valid, "0px") {
 					ps[i] = "0px"
 				}
 			} else if color && ident(p) {
@@ -35,23 +39,34 @@ func canon(name, v string, ok Valid) string {
 			}
 		}
 	}
-	if is(name, "background-position", "mask-position", "object-position") {
-		return positions(ps)
+	switch name {
+	case "object-position":
+		if len(ps) == 1 {
+			x, y := position(ps)
+			return x + " " + y
+		}
+	case "background-repeat", "mask-repeat":
+		return repeats(ps)
 	}
 	return join(ps)
 }
 
-// positions is a list of positions with each of one value written as
-// two, as Chrome writes them.
-func positions(ps []string) string {
-	ls := items(ps)
-	out := make([]string, len(ls))
-	for i, l := range ls {
-		out[i] = join(l)
-		if len(l) == 1 {
-			x, y := position(l)
-			out[i] = x + " " + y
+// repeats is a list of repeat styles with each of two keywords written
+// as one where one says it, as Chrome writes them.
+func repeats(ps []string) string {
+	var out []string
+	for _, it := range items(ps) {
+		if len(it) == 2 {
+			switch {
+			case eq(it[0], it[1]):
+				it = it[:1]
+			case eq(it[0], "repeat") && eq(it[1], "no-repeat"):
+				it = []string{"repeat-x"}
+			case eq(it[0], "no-repeat") && eq(it[1], "repeat"):
+				it = []string{"repeat-y"}
+			}
 		}
+		out = append(out, join(it))
 	}
 	return strings.Join(out, ", ")
 }

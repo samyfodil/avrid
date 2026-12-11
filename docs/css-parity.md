@@ -561,9 +561,11 @@ Each test:
   is not drawn, and an SVG shape's is drawn unmasked. A `url()` names a
   mask element only as the whole `mask` or `mask-image`, not among other
   layers or with a position, size or repeat, where Chrome draws the mask
-  element as that layer's image. The `mask` shorthand of a style attribute
-  is kept as written rather than as its longhands, so `element.style.mask`
-  leaves out a `mask-mode` set after it. Group opacity multiplies into
+  element as that layer's image. A declaration block keeps the `mask`
+  shorthand as its longhands, and `background-position` and `mask-position`
+  as their x and y, as Chrome does (`TestCSSOMMaskChrome`), but the styles
+  take no `background-position-x` or `-y` or `-webkit-mask-position-x` or
+  `-y` alone. Group opacity multiplies into
   each shape's colors. A shape other than an axis-aligned rectangle or
   ellipse is rasterized into a mask of its bounding box at layout time,
   and one whose box clipped to the viewport is over 4M pixels

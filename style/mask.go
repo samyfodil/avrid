@@ -223,16 +223,22 @@ func (a *applier) maskLayer(r *reader, l *bgLayer) bool {
 			}
 			r.i, l.flags, l.repeatSet = save, flags, false
 		}
-		if !l.clipSet {
+		if !l.clipSet || !l.originSet {
 			save, flags := r.i, l.flags
-			if !l.originSet {
+			switch {
+			case !l.clipSet && r.keyword("no-clip"):
+				l.flags, l.clipSet = l.flags&^bgClip|MaskNoClip, true
+				continue
+			case !l.originSet:
 				if maskBox(r, l, false) {
-					r.i = save
-					maskBox(r, l, true)
-					l.clipSet = false
+					if !l.clipSet {
+						r.i = save
+						maskBox(r, l, true)
+						l.clipSet = false
+					}
 					continue
 				}
-			} else if maskBox(r, l, true) {
+			case maskBox(r, l, true):
 				continue
 			}
 			r.i, l.flags = save, flags

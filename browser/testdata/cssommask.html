@@ -1,0 +1,55 @@
+<!doctype html>
+<html><head>
+<style id=st>
+#a { mask: url(a.png) center / 10px no-repeat content-box; mask-mode: alpha }
+#b { background-position: 1px 2px; mask-position: right 3px bottom 4px }
+</style>
+</head><body>
+<div id=d1></div>
+<script>
+const lines = [];
+const d = document.getElementById('d1');
+const items = s => [...s].map(k => k + '=' + s.getPropertyValue(k) + (s.getPropertyPriority(k) ? '!' : '')).join(', ');
+const inline = [
+  'mask: url(a.png)', 'mask: url(a.png) center / 10px 20px no-repeat content-box padding-box exclude luminance',
+  'mask: linear-gradient(red, blue) 0 0, url(b.svg) right 5px top 5px / cover repeat-x border-box', 'mask: none',
+  'mask: url(a.png); mask-mode: alpha', 'mask: url(a.png); mask-position: 1px 2px', 'mask: url(a.png), none; mask-size: contain',
+  'mask: url(a.png) no-clip', 'mask: url(a.png) border-box border-box', 'mask: url(a.png) content-box', 'mask: url(a.png) padding-box no-clip',
+  'mask: url(a.png) fill-box stroke-box', 'mask: url(a.png) no-clip content-box', 'mask: url(a.png); mask-origin: padding-box; mask-clip: border-box',
+  'mask-image: url(a.png); mask-repeat: no-repeat', 'mask: url(a.png) space round', 'mask: url(a.png) space space', 'mask: inherit',
+  'mask: url(a.png) add alpha', 'mask: url(a.png) 1px 2px / auto', 'mask: url(a.png) / 10px', 'mask: url(a.png) repeat no-repeat',
+  'mask: url(a.png) no-repeat repeat', 'mask: url(a.png) subtract', 'mask: url(a.png); mask-image: none', 'mask: url(a.png) left 5px top',
+  'mask: url(a.png); mask-composite: intersect, add', 'mask: url(a.png) center; mask-image: url(b.png), url(c.png)',
+  'mask: url(a.png) 1px 2px; mask-position: 3px', 'mask: url(a.png) alpha alpha', 'mask: url(a.png) url(b.png)', 'mask: var(--m)',
+  'mask: url(a.png) !important', 'mask: url(a.png); mask-size: initial',
+  'mask-position: 1px 2px', 'mask-position: center', 'mask-position: left 3px top', 'mask-position: 1px, right 2px bottom 3px',
+  'background-position: 1px 2px', 'background-position: top', 'background-position: right 10px top', 'background-position: 0 0, center',
+  'background: url(a.png) 1px 2px; background-position: 3px',
+  'background-repeat: repeat no-repeat', 'background-repeat: space space, no-repeat repeat', 'mask-repeat: repeat no-repeat',
+  'object-position: 10px', 'object-position: right 10px top',
+];
+for (const c of inline) {
+  d.setAttribute('style', c);
+  const sh = ['mask', 'mask-position', 'background-position', 'background'].map(p => p + '=' + JSON.stringify(d.style.getPropertyValue(p))).join(' ');
+  lines.push(c + ' => ' + JSON.stringify(d.style.cssText) + ' | ' + items(d.style) + ' | ' + sh);
+}
+const muts = [
+  ['mask: url(a.png)', s => s.maskMode = 'luminance'], ['mask: url(a.png) 1px 2px', s => s.maskPosition = '3px 4px'],
+  ['mask: url(a.png)', s => s.removeProperty('mask-size')], ['mask: url(a.png) no-repeat', s => s.maskImage = 'url(b.png), url(c.png)'],
+  ['mask-image: url(a.png)', s => s.mask = 'none'], ['background-position: 1px 2px', s => s.backgroundPosition = 'right 3px top'],
+  ['mask: url(a.png)', s => s.removeProperty('mask')], ['mask-position: 1px 2px', s => s.removeProperty('mask-position')],
+];
+for (const [c, f] of muts) {
+  d.setAttribute('style', c);
+  f(d.style);
+  lines.push('MUT ' + c + ' ' + f + ' => ' + JSON.stringify(d.getAttribute('style')) + ' | ' + items(d.style));
+}
+for (const c of ['mask: linear-gradient(red, red) no-clip content-box', 'mask: linear-gradient(red, red) 1px 2px / 10px no-repeat content-box; mask-mode: luminance', 'mask: linear-gradient(red, red); mask-position: 3px 4px', 'mask-position: right 3px bottom 4px; mask-image: linear-gradient(red, red)', 'background: linear-gradient(red, red); background-position: 5px 6px']) {
+  d.setAttribute('style', c);
+  const cs = getComputedStyle(d);
+  lines.push('COMPUTED ' + c + ' => ' + ['mask-image', 'mask-position', 'mask-size', 'mask-repeat', 'mask-origin', 'mask-clip', 'mask-mode', 'background-position'].map(p => p + '=' + cs.getPropertyValue(p)).join(', '));
+}
+for (const r of document.getElementById('st').sheet.cssRules) lines.push('RULE ' + r.cssText + ' | ' + items(r.style));
+fetch('/result', { method: 'POST', body: lines.join('\n') });
+</script>
+</body></html>
