@@ -248,7 +248,7 @@ func (n Node) ImagePixels() (pix []byte, w, h, stride int, err error) {
 	if !found {
 		return nil, 0, 0, 0, errNoImage
 	}
-	base := []byte(p.baseOf(n.ref()).String())
+	base := heldBase(&p.scratch, &p.opt, n.ref(), heldLoad, []byte(p.baseOf(n.ref()).String()))
 	u := string(resolve(&p.scratch, base, src))
 	cs := &p.canvases
 	if cs.imgA.Memory() == nil {

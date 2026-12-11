@@ -536,6 +536,28 @@ any route is set up, requests skip what is kept and send `Cache-Control: no-cach
 `Pragma: no-cache`, and what comes back is kept, as Playwright has Chrome do. `TestHTTPCacheChrome`
 checks this against Chrome 143 through Playwright 1.58, in process and in a child process.
 
+A document's base URL is that of its first `<base href>` as the document is now, or its URL:
+`baseURI`, the URLs of its links, images, scripts and forms, and what it loads from then on,
+`fetch` and `XMLHttpRequest` too, follow a base element put in, changed or taken out, and a URL
+`history.pushState` pushes. What it loaded before stays as Chrome keeps it: an image until its
+source is set again, even to what it was, a style sheet link until its `href` or `rel` changes
+or it is put in the document again, the `url()`s of a style element's sheet, the rules the CSSOM
+adds to it too, and those of a style attribute until it is set again; of a document being
+parsed, what came before its base element. A `url()` of a fragment alone stays a reference
+within the document, whatever the sheet. `TestBaseChrome` checks this against Chrome 143 through
+Playwright 1.58, in process and in a child process. Differences from Chrome:
+
+- A relative `<base href>` resolves against the document's URL as it is, where Chrome resolves
+  it as the base element changes and keeps that across `history.pushState`.
+- A `<base href>` that is no URL leaves the document's URL as its base URL, where Chrome's is
+  then `about:blank` and relative URLs stay as they are.
+- A style element whose text changes keeps the base URL its sheet was read with, where Chrome
+  reads it against the document's then.
+- What an about:blank frame's document loaded loads again when a base element of its own
+  changes.
+- An image put in the document by the same call as a base element, as by `innerHTML`, loads
+  against the base URL from before the call, where Chrome's loads against the new one.
+
 ## Screenshots
 
 `Screenshot` takes what Playwright's `screenshot` takes:
@@ -657,7 +679,9 @@ What a frame is:
   page's (`TestBlankFrameLoadChrome`). The mouse places the caret in it by its layout, which
   paints its caret and selection, and the keys move the caret by its lines
   (`TestBlankFrameClickChrome`, `TestBlankFrameSelectionChrome`). A `<base>` of its own is what
-  its URLs and what it loads resolve against (`TestBlankFrameBaseChrome`), and its links and
+  its URLs and what it loads resolve against (`TestBlankFrameBaseChrome`); without one, the
+  page's base URL when the document was made, whatever the page's is after (`TestBaseChrome`).
+  Its links and
   forms navigate the frame, which then shows that document though its iframe has no `src`
   (`TestBlankFrameNavigateChrome`), unless its own `<base target>`, not the page's, names
   another; a form with no action, there or in the page, goes to its document's URL

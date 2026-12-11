@@ -22,11 +22,11 @@ func documentBase(d *dom.Document, opt *Options) *url.URL {
 
 // baseOf is the base URL of the document that holds node r: the page's,
 // or that of a frame's document of the page's, whose fallback base URL is
-// the page's.
+// the page's when it was made.
 func (p *Page) baseOf(r dom.Ref) *url.URL {
 	if len(p.frameDocs) > 0 {
 		if top := p.shadowTop(r); p.inFrame(top) {
-			return baseIn(p.doc, top, p.BaseURL())
+			return baseIn(p.doc, top, p.frameBase(top))
 		}
 	}
 	return documentBase(p.doc, &p.opt)
@@ -74,12 +74,15 @@ func loadSheets(d *dom.Document, els []sheetEl, sh *css.Sheet, a *pagemem.Arena,
 		}
 		return st.base
 	}
+	// A url() of a fragment alone is a reference within the document, as
+	// Chrome keeps it, whatever the sheet's URL.
 	sh.ResolveURL = func(base string, ref []byte) []byte {
+		r := strings.TrimSpace(string(ref))
 		b, err := url.Parse(base)
-		if err != nil {
+		if err != nil || strings.HasPrefix(r, "#") {
 			return ref
 		}
-		u, err := b.Parse(strings.TrimSpace(string(ref)))
+		u, err := b.Parse(r)
 		if err != nil {
 			return ref
 		}
@@ -145,15 +148,19 @@ func loadSheet(d *dom.Document, n dom.Ref, sh *css.Sheet, a *pagemem.Arena, opt 
 	sh.Tree = d.Tree(n)
 	switch {
 	case d.Tag(n) == dom.TagStyle && (d.NS(n) == dom.NSHTML || d.NS(n) == dom.NSSVG):
+		// Its url()s resolve against the document's base URL as they are
+		// used, but against the one it had if that changed since it was
+		// read (see Page.rebase).
+		base := opt.bases[heldKey{n, heldLoad}]
 		if o != nil && o.rules != nil {
 			if !cssType(d, n) || !mediaMatches(d, n, sh, a) {
 				return false, false
 			}
-			sh.Add([]byte(strings.Join(o.rules, "\n")), "")
+			sh.Add([]byte(strings.Join(o.rules, "\n")), base)
 			o.read = len(o.rules)
 			return true, false
 		}
-		return addStyle(d, n, sh, a), false
+		return addStyle(d, n, sh, a, base), false
 	case d.IsHTML(n, dom.TagLink):
 		if opt.Resources == nil || !stylesheetLink(d, n) || !cssType(d, n) || !mediaMatches(d, n, sh, a) {
 			return false, false
@@ -162,7 +169,13 @@ func loadSheet(d *dom.Document, n dom.Ref, sh *css.Sheet, a *pagemem.Arena, opt 
 		if !ok || len(strings.TrimSpace(string(href))) == 0 {
 			return false, false
 		}
-		u, err := baseURL().Parse(strings.TrimSpace(string(href)))
+		b := baseURL()
+		if held, ok := opt.bases[heldKey{n, heldLoad}]; ok {
+			if u, err := url.Parse(held); err == nil {
+				b = u
+			}
+		}
+		u, err := b.Parse(strings.TrimSpace(string(href)))
 		if err != nil {
 			return false, false
 		}
@@ -452,8 +465,8 @@ func sheetAttr(name []byte) bool {
 }
 
 // addStyle adds the sheet of <style> element n, if it applies and has
-// text, and reports whether it did.
-func addStyle(d *dom.Document, n dom.Ref, sh *css.Sheet, a *pagemem.Arena) bool {
+// text, with base URL base, and reports whether it did.
+func addStyle(d *dom.Document, n dom.Ref, sh *css.Sheet, a *pagemem.Arena, base string) bool {
 	if !cssType(d, n) || !mediaMatches(d, n, sh, a) {
 		return false
 	}
@@ -463,7 +476,7 @@ func addStyle(d *dom.Document, n dom.Ref, sh *css.Sheet, a *pagemem.Arena) bool 
 		if l == 0 {
 			return false
 		}
-		sh.AddRef(r, l, "")
+		sh.AddRef(r, l, base)
 		return true
 	}
 	// Its tokens read their text where it is: texts joined are copied
@@ -477,7 +490,7 @@ func addStyle(d *dom.Document, n dom.Ref, sh *css.Sheet, a *pagemem.Arena) bool 
 	if len(src) == 0 {
 		return false
 	}
-	sh.Add(src, "")
+	sh.Add(src, base)
 	return true
 }
 
@@ -490,6 +503,26 @@ func styleEnv(sh *css.Sheet, opt *Options) style.Env {
 // style sheet link with an href.
 var ErrNoSheet = errors.New("page: not a style sheet link")
 
+// SheetURL is the URL link element n loads its style sheet from: its
+// href resolved against the base URL it loaded with, which a change to
+// the document's since does not change (see Page.rebase); "" if it has
+// none.
+func (n Node) SheetURL() string {
+	p, d, r := n.p, n.p.doc, n.ref()
+	if n.Type() != ElementNode || !d.IsHTML(r, dom.TagLink) {
+		return ""
+	}
+	href, ok := d.Attr(r, "href")
+	if !ok || len(strings.TrimSpace(string(href))) == 0 {
+		return ""
+	}
+	u, err := p.heldURL(r, heldLoad, p.baseOf(r)).Parse(strings.TrimSpace(string(href)))
+	if err != nil {
+		return ""
+	}
+	return u.String()
+}
+
 // SheetLoaded is nil once the style sheet of link element n has loaded,
 // ErrPending while it is on its way, and the error loading it failed with
 // otherwise. A sheet loads whatever its media.
@@ -499,7 +532,7 @@ func (n Node) SheetLoaded() error {
 		return ErrNoSheet
 	}
 	href, ok := d.Attr(r, "href")
-	base := p.baseOf(r)
+	base := p.heldURL(r, heldLoad, p.baseOf(r))
 	if !ok || base == nil || len(strings.TrimSpace(string(href))) == 0 {
 		return ErrNoSheet
 	}

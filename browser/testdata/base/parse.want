@@ -1,0 +1,17 @@
+load baseURI http://t.test/other/
+load img http://t.test/other/p.png http://t.test/dir/p.png http://t.test/other/q.png
+load link http://t.test/other/s.css http://t.test/dir/s.css
+load color rgb(1, 2, 3)
+load bg url("http://t.test/dir/bg.png") url("http://t.test/dir/d1.png") url("http://t.test/other/d2.png")
+asked /dir/bg.png
+asked /dir/d1.png
+asked /dir/p.png
+asked /dir/s.css
+asked /dir/s.js
+asked /other/d2.png
+asked /other/q.png
+x baseURI http://t.test/other/
+x img http://t.test/other/p.png http://t.test/dir/p.png http://t.test/other/q.png
+x link http://t.test/other/s.css http://t.test/dir/s.css
+x color rgb(1, 2, 3)
+x bg url("http://t.test/dir/bg.png") url("http://t.test/dir/d1.png") url("http://t.test/other/d2.png")

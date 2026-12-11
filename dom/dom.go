@@ -132,8 +132,9 @@ type Document struct {
 	// since.
 	matchVersion uint64
 	changes      pagemem.Vec[Change]
-	// sheetVersion is d's SheetVersion.
+	// sheetVersion is d's SheetVersion, and baseVersion its BaseVersion.
 	sheetVersion uint64
+	baseVersion  uint64
 	// windowNames and documentNames count the names elements of the tree
 	// give its window and itself, and controlNames the names of its
 	// controls, recounted when namesStale; watchNames is
@@ -235,6 +236,11 @@ func (d *Document) ForgetChanges(v uint64) {
 // place in the tree.
 func (d *Document) SheetVersion() uint64 { return d.sheetVersion }
 
+// BaseVersion identifies the state of d's HTML base elements: it is a new
+// number after each change made outside Hold to the attributes of one or
+// its place in a tree.
+func (d *Document) BaseVersion() uint64 { return d.baseVersion }
+
 // sheetElement reports whether n is an element style sheets are read
 // from.
 func (d *Document) sheetElement(n Ref) bool {
@@ -252,7 +258,8 @@ func (d *Document) sheetElement(n Ref) bool {
 
 // sheetMoved gives d a new SheetVersion if n, put in or taken out of
 // parent, is or holds an element style sheets are read from, or parent
-// is one, whose text they are.
+// is one, whose text they are, and a new BaseVersion if n is or holds a
+// base element.
 func (d *Document) sheetMoved(parent, n Ref) {
 	if d.held != 0 {
 		return
@@ -264,7 +271,10 @@ func (d *Document) sheetMoved(parent, n Ref) {
 	for c := n; c != 0; {
 		if d.sheetElement(c) {
 			d.sheetVersion = d.version
-			return
+			if d.Tag(c) == TagBase {
+				d.baseVersion++
+				return
+			}
 		}
 		if k := d.FirstChild(c); k != 0 {
 			c = k
@@ -281,10 +291,14 @@ func (d *Document) sheetMoved(parent, n Ref) {
 }
 
 // sheetAttrs gives d a new SheetVersion if element n, whose attributes
-// changed, is one style sheets are read from.
+// changed, is one style sheets are read from, and a new BaseVersion if
+// it is a base element.
 func (d *Document) sheetAttrs(n Ref) {
 	if d.held == 0 && d.sheetElement(n) {
 		d.sheetVersion = d.version
+		if d.Tag(n) == TagBase {
+			d.baseVersion++
+		}
 	}
 }
 

@@ -93,6 +93,9 @@ type Options struct {
 
 	frame *frameCtx // set for a frame's document
 	cache *resCache // set for a live page
+	// bases are the base URLs the document's elements resolve what they
+	// loaded against that are not its own (see Page.rebase).
+	bases map[heldKey]string
 }
 
 type Stats struct {
@@ -207,6 +210,10 @@ type Page struct {
 	generated   bool
 	cache       resCache
 	renderArena pagemem.Arena
+	// lastBase is the document's base URL as rebase last noted it, when
+	// its BaseVersion was baseAt.
+	lastBase string
+	baseAt   uint64
 	// dirty is set when the document changed since the last render, and
 	// failed once a render ran out of page memory.
 	dirty  bool
@@ -606,6 +613,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	}
 	enc, src := html.DetectEncoding(src, opt.Charset, pa)
 	p.opt, p.enc = opt, enc
+	p.opt.bases, p.lastBase, p.baseAt = nil, opt.BaseURL, doc.BaseVersion()
 	if live {
 		p.cache.init(&p.cacheArena)
 		p.opt.cache = &p.cache
@@ -614,6 +622,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 		opt.Started(p)
 	}
 	html.ParseWith(doc, decodeText(pa, enc, src), pa, hopt)
+	p.syncBase(true)
 	pa.Reset()
 	scratch.Reset()
 	doc.AttachShadows()
@@ -1636,6 +1645,7 @@ func (p *Page) styleAgain(f func()) {
 // parserScript gives Options.Script script n, which the parser has just
 // closed.
 func (p *Page) parserScript(n dom.Ref, in *html.Input) {
+	p.syncBase(true)
 	p.dirty, p.relayout, p.touchedAll = true, true, true
 	p.busy++
 	defer func() { p.busy-- }()

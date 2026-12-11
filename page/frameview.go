@@ -57,7 +57,7 @@ func (p *Page) layOutFrameDocs() {
 			if p.connected(fd.el) {
 				el := p.node(fd.el)
 				if _, _, ok = p.FrameSize(el); ok {
-					opt = p.FrameOptions(el, p.BaseURL())
+					opt = p.FrameOptions(el, p.frameBase(doc))
 				}
 			} else if out, in := p.frameDocs[p.shadowTop(fd.el)]; in {
 				ov, built := p.frameViews[out.el]
@@ -69,7 +69,7 @@ func (p *Page) layOutFrameDocs() {
 					ov.in(func() {
 						el := Node{ov, p.node(fd.el).h}
 						if _, _, ok = ov.FrameSize(el); ok {
-							opt = ov.FrameOptions(el, p.BaseURL())
+							opt = ov.FrameOptions(el, p.frameBase(doc))
 						}
 					})
 				}

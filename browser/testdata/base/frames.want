@@ -1,0 +1,15 @@
+load top http://t.test/dir/top
+load frame http://t.test/dir/top
+fill
+asked /dir/p.png
+loaded top http://t.test/dir/top
+loaded frame http://t.test/dir/top http://t.test/dir/x.html http://t.test/dir/p.png 330
+base top http://t.test/other/
+base frame http://t.test/dir/top http://t.test/dir/x.html http://t.test/dir/p.png 330
+new top http://t.test/other/
+new frame http://t.test/dir/top http://t.test/dir/x.html http://t.test/dir/p.png 330
+new img http://t.test/dir/n.png
+asked /dir/n.png
+late top http://t.test/other/
+late frame http://t.test/dir/top http://t.test/dir/x.html http://t.test/dir/p.png 330
+late img http://t.test/dir/n.png 330

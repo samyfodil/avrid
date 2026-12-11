@@ -41,9 +41,11 @@ func (c *computed) images(top pagemem.Ref) string {
 }
 
 // absURL is u resolved against the base URL of the element's document,
-// or, a fragment alone, kept as a reference within it, as Chrome keeps it.
+// or the one its style attribute was set with if that changed since (see
+// Page.rebase). A fragment alone stays a reference within the document,
+// as in Chrome.
 func (c *computed) absURL(u string) string {
-	base := c.n.p.baseOf(c.n.ref())
+	base := c.n.p.heldURL(c.n.ref(), heldStyle, c.n.p.baseOf(c.n.ref()))
 	if base.String() == "" || strings.HasPrefix(strings.TrimSpace(u), "#") {
 		return u
 	}

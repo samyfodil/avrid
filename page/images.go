@@ -29,7 +29,7 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 	for n := d.FirstChild(d.Root); n != 0; n = next(d, n) {
 		if d.IsElement(n) && d.NS(n) == dom.NSSVG && string(d.Name(n)) == "image" {
 			if href, ok := useHref(d, n); ok && !isSpace(href) {
-				res.Images.Push(layout.ImageEntry{Node: n, Image: fetch(a, scratch, opt, resolve(scratch, base, href), byElement(d, n, false))})
+				res.Images.Push(layout.ImageEntry{Node: n, Image: fetch(a, scratch, opt, resolve(scratch, heldBase(scratch, opt, n, heldLoad, base), href), byElement(d, n, false))})
 				scratch.Reset()
 			}
 			continue
@@ -38,7 +38,7 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 			// Filters draw raster images; element references and SVG
 			// images are left out.
 			if href, ok := useHref(d, n); ok && !isSpace(href) && trimSpace(href)[0] != '#' {
-				res.Images.Push(layout.ImageEntry{Node: n, Image: fetch(a, scratch, opt, resolve(scratch, base, href), byElement(d, n, false))})
+				res.Images.Push(layout.ImageEntry{Node: n, Image: fetch(a, scratch, opt, resolve(scratch, heldBase(scratch, opt, n, heldLoad, base), href), byElement(d, n, false))})
 				scratch.Reset()
 			}
 			continue
@@ -51,14 +51,15 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 		// Elements inside a display: none subtree have no style.
 		if d.Aux(n) != 0 {
 			if s := style.Of(d, n); s.Display != style.DisplayNone {
+				b := heldBase(a, opt, n, heldStyle, base)
 				if s.BgImage != 0 {
-					backgrounds(d, s.BgImage, res, &bgs, base, a, scratch, opt, svgs)
+					backgrounds(d, s.BgImage, res, &bgs, b, a, scratch, opt, svgs)
 				}
 				if s.ListImage != 0 {
-					backgrounds(d, s.ListImage, res, &bgs, base, a, scratch, opt, svgs)
+					backgrounds(d, s.ListImage, res, &bgs, b, a, scratch, opt, svgs)
 				}
 				if s.Ext != 0 && s.X(d.Mem).Mask.Image != 0 {
-					backgrounds(d, s.X(d.Mem).Mask.Image, res, &bgs, base, a, scratch, opt, svgs)
+					backgrounds(d, s.X(d.Mem).Mask.Image, res, &bgs, b, a, scratch, opt, svgs)
 				}
 			}
 		}
@@ -80,7 +81,7 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 				scratch.Reset()
 				continue
 			}
-			img, svg := fetchImage(a, scratch, opt, svgs, resolve(scratch, base, src), byElement(d, n, false))
+			img, svg := fetchImage(a, scratch, opt, svgs, resolve(scratch, heldBase(scratch, opt, n, heldLoad, base), src), byElement(d, n, false))
 			res.Images.Push(layout.ImageEntry{Node: n, Image: img, SVG: svg, Density: density, Loading: loading(opt)})
 			scratch.Reset()
 		case t == dom.TagInput && style.InputType(d, n) == "image":
@@ -88,7 +89,7 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 			if !ok || isSpace(src) {
 				continue
 			}
-			img, svg := fetchImage(a, scratch, opt, svgs, resolve(scratch, base, src), byElement(d, n, false))
+			img, svg := fetchImage(a, scratch, opt, svgs, resolve(scratch, heldBase(scratch, opt, n, heldLoad, base), src), byElement(d, n, false))
 			res.Images.Push(layout.ImageEntry{Node: n, Image: img, SVG: svg, Loading: loading(opt)})
 			scratch.Reset()
 		case t == dom.TagObject || t == dom.TagEmbed:
@@ -99,7 +100,7 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 			if len(src) == 0 {
 				continue
 			}
-			u := resolve(scratch, base, src)
+			u := resolve(scratch, heldBase(scratch, opt, n, heldLoad, base), src)
 			switch layout.ObjectContent(d, n) {
 			case layout.ObjectImage:
 				img, svg, found := loadImage(a, scratch, opt, svgs, u, byElement(d, n, false))
@@ -120,7 +121,7 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 			if !ok || isSpace(poster) {
 				continue
 			}
-			res.Images.Push(layout.ImageEntry{Node: n, Image: fetch(a, scratch, opt, resolve(scratch, base, poster), byElement(d, n, false))})
+			res.Images.Push(layout.ImageEntry{Node: n, Image: fetch(a, scratch, opt, resolve(scratch, heldBase(scratch, opt, n, heldLoad, base), poster), byElement(d, n, false))})
 			scratch.Reset()
 		}
 	}

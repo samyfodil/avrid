@@ -57,7 +57,7 @@ func (n Node) ImageURL() string {
 	if !ok {
 		return ""
 	}
-	return string(resolve(&p.scratch, []byte(p.BaseURL()), src))
+	return string(resolve(&p.scratch, heldBase(&p.scratch, &p.opt, n.ref(), heldLoad, []byte(p.baseOf(n.ref()).String())), src))
 }
 
 // imageType reports whether MIME type t, as in a source's type attribute,

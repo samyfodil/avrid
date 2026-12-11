@@ -1,0 +1,120 @@
+<!doctype html>
+<head>
+<link id=l rel=stylesheet href="s.css">
+<style id=st>#p { background-image: url(bg.png) }</style>
+<script id=sc src="s.js"></script>
+</head>
+<body>
+<p id=p>t</p>
+<img id=i src="p.png">
+<a id=a href="x.html?q#h">a</a>
+<form id=f action="go"><button id=b formaction="b">b</button></form>
+<form id=f2></form>
+<div id=d1 style="width: 10px; height: 10px; background-image: url(d1.png)"></div>
+<div id=d2 style="width: 10px; height: 10px"></div>
+<div id=e style="width: 10px; height: 10px"></div>
+<div id=g style="width: 10px; height: 10px"></div>
+<div id=h style="width: 10px; height: 10px"></div>
+<script>
+function bg(el) { return getComputedStyle(el).backgroundImage; }
+function snap(tag) {
+	const out = [
+		'baseURI ' + document.baseURI + ' ' + p.baseURI,
+		'a ' + a.href + ' ' + a.pathname,
+		'img ' + i.src + ' ' + i.currentSrc + ' ' + i.naturalWidth,
+		'link ' + l.href + ' ' + l.sheet?.href,
+		'script ' + sc.src,
+		'form ' + f.action + ' ' + b.formAction + ' ' + f2.action,
+		'color ' + getComputedStyle(p).color,
+		'bg ' + bg(p) + ' ' + bg(d1) + ' ' + bg(h),
+		'rule ' + st.sheet.cssRules[0].cssText,
+	];
+	return out.map(s => tag + ' ' + s).join('\n');
+}
+function phase(n) {
+	switch (n) {
+	case 'base': {
+		const b = document.createElement('base');
+		b.id = 'nb';
+		b.href = '/other/';
+		document.head.prepend(b);
+		return snap(n);
+	}
+	case 'later': {
+		const im = new Image();
+		im.src = 'n.png';
+		document.body.append(im);
+		d2.style.backgroundImage = 'url(d2.png)';
+		const s = document.createElement('style');
+		s.textContent = '#e { background-image: url(e.png) }';
+		document.head.append(s);
+		st.sheet.insertRule('#g { background-image: url(g.png) }', 1);
+		const ln = document.createElement('link');
+		ln.rel = 'stylesheet';
+		ln.href = 't.css';
+		document.head.append(ln);
+		fetch('f.txt');
+		const x = new XMLHttpRequest();
+		x.open('GET', 'x.txt');
+		x.send();
+		return snap(n) + '\n' + [
+			'new img ' + im.src,
+			'd2 ' + bg(d2),
+			'e ' + bg(e),
+			'g ' + bg(g) + ' ' + st.sheet.cssRules[1].cssText,
+			'newlink ' + ln.href,
+		].map(s => n + ' ' + s).join('\n');
+	}
+	case 'late': {
+		return snap(n) + '\n' + [
+			'new img ' + document.images[1].currentSrc + ' ' + document.images[1].naturalWidth,
+			'd2 ' + bg(d2),
+			'e ' + bg(e),
+			'g ' + bg(g),
+			'sheets ' + document.styleSheets.length,
+		].map(s => n + ' ' + s).join('\n');
+	}
+	case 'reset': {
+		i.src = i.getAttribute('src');
+		l.href = l.getAttribute('href');
+		d1.style.backgroundImage = 'url(d1.png)';
+		return n + ' d1 ' + bg(d1);
+	}
+	case 'reset2':
+		return snap(n);
+	case 'href':
+		nb.href = 'http://t.test/third/';
+		return snap(n);
+	case 'removed':
+		nb.remove();
+		return snap(n);
+	case 'two': {
+		const t = document.createElement('base');
+		t.target = '_blank';
+		document.head.prepend(t);
+		const u = document.createElement('base');
+		u.href = 'two/';
+		document.body.append(u);
+		const r = [snap(n)];
+		t.href = '';
+		r.push(n + ' empty ' + document.baseURI + ' ' + a.href);
+		t.remove();
+		r.push(n + ' body ' + document.baseURI + ' ' + a.href);
+		u.remove();
+		r.push(n + ' gone ' + document.baseURI + ' ' + a.href);
+		return r.join('\n');
+	}
+	case 'push':
+		history.pushState(null, '', '/p/q/r');
+		return snap(n);
+	case 'pushed': {
+		const im = new Image();
+		im.src = 'm.png';
+		document.body.append(im);
+		return n + ' new ' + im.src;
+	}
+	case 'pushed2':
+		return n + ' new ' + document.images[2].currentSrc + ' ' + document.images[2].naturalWidth;
+	}
+}
+</script>

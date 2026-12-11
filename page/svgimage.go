@@ -97,7 +97,7 @@ func (si *svgImages) load(b []byte, a, scratch *pagemem.Arena) dom.Ref {
 	for n := root; n != 0; n = nextNode(d, n, root) {
 		if d.Kind(n) == dom.KindElement && d.Tag(n) == dom.TagStyle {
 			si.sheet.ScopeRoot = d.Parent(n)
-			addStyle(d, n, &si.sheet, scratch)
+			addStyle(d, n, &si.sheet, scratch, "")
 		}
 	}
 	// It sees the page's viewport and time, not what the page keeps of

@@ -1,0 +1,36 @@
+<!doctype html>
+<iframe id=f></iframe>
+<script>
+function snap(tag) {
+	const d = f.contentDocument, i = d.getElementById('i'), a = d.getElementById('a');
+	const out = [
+		'top ' + document.baseURI,
+		'frame ' + d.baseURI + (i ? ' ' + a.href + ' ' + i.currentSrc + ' ' + i.naturalWidth : ''),
+	];
+	return out.map(s => tag + ' ' + s).join('\n');
+}
+function phase(n) {
+	const d = f.contentDocument;
+	switch (n) {
+	case 'fill':
+		d.body.innerHTML = '<img id=i src=p.png><a id=a href=x.html>a</a>';
+		return n;
+	case 'loaded':
+		return snap(n);
+	case 'base': {
+		const b = document.createElement('base');
+		b.href = '/other/';
+		document.head.prepend(b);
+		return snap(n);
+	}
+	case 'new': {
+		const im = d.createElement('img');
+		im.src = 'n.png';
+		d.body.append(im);
+		return snap(n) + '\n' + n + ' img ' + im.src;
+	}
+	case 'late':
+		return snap(n) + '\n' + n + ' img ' + d.images[1].currentSrc + ' ' + d.images[1].naturalWidth;
+	}
+}
+</script>

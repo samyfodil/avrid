@@ -1,0 +1,113 @@
+load baseURI http://t.test/dir/top http://t.test/dir/top
+load a http://t.test/dir/x.html?q#h /dir/x.html
+load img http://t.test/dir/p.png http://t.test/dir/p.png 330
+load link http://t.test/dir/s.css http://t.test/dir/s.css
+load script http://t.test/dir/s.js
+load form http://t.test/dir/go http://t.test/dir/b http://t.test/dir/top
+load color rgb(1, 2, 3)
+load bg url("http://t.test/dir/bg.png") url("http://t.test/dir/d1.png") url("http://t.test/dir/h.png")
+load rule #p { background-image: url("bg.png"); }
+asked /dir/bg.png
+asked /dir/d1.png
+asked /dir/h.png
+asked /dir/p.png
+asked /dir/s.css
+asked /dir/s.js
+base baseURI http://t.test/other/ http://t.test/other/
+base a http://t.test/other/x.html?q#h /other/x.html
+base img http://t.test/other/p.png http://t.test/dir/p.png 330
+base link http://t.test/other/s.css http://t.test/dir/s.css
+base script http://t.test/other/s.js
+base form http://t.test/other/go http://t.test/other/b http://t.test/dir/top
+base color rgb(1, 2, 3)
+base bg url("http://t.test/dir/bg.png") url("http://t.test/dir/d1.png") url("http://t.test/dir/h.png")
+base rule #p { background-image: url("bg.png"); }
+later baseURI http://t.test/other/ http://t.test/other/
+later a http://t.test/other/x.html?q#h /other/x.html
+later img http://t.test/other/p.png http://t.test/dir/p.png 330
+later link http://t.test/other/s.css http://t.test/dir/s.css
+later script http://t.test/other/s.js
+later form http://t.test/other/go http://t.test/other/b http://t.test/dir/top
+later color rgb(1, 2, 3)
+later bg url("http://t.test/dir/bg.png") url("http://t.test/dir/d1.png") url("http://t.test/dir/h.png")
+later rule #p { background-image: url("bg.png"); }
+later new img http://t.test/other/n.png
+later d2 url("http://t.test/other/d2.png")
+later e url("http://t.test/other/e.png")
+later g url("http://t.test/dir/g.png") #g { background-image: url("g.png"); }
+later newlink http://t.test/other/t.css
+asked /dir/g.png
+asked /other/d2.png
+asked /other/e.png
+asked /other/f.txt
+asked /other/n.png
+asked /other/t.css
+asked /other/x.txt
+late baseURI http://t.test/other/ http://t.test/other/
+late a http://t.test/other/x.html?q#h /other/x.html
+late img http://t.test/other/p.png http://t.test/dir/p.png 330
+late link http://t.test/other/s.css http://t.test/dir/s.css
+late script http://t.test/other/s.js
+late form http://t.test/other/go http://t.test/other/b http://t.test/dir/top
+late color rgb(4, 5, 6)
+late bg url("http://t.test/dir/bg.png") url("http://t.test/dir/d1.png") url("http://t.test/dir/h.png")
+late rule #p { background-image: url("bg.png"); }
+late new img http://t.test/other/n.png 330
+late d2 url("http://t.test/other/d2.png")
+late e url("http://t.test/other/e.png")
+late g url("http://t.test/dir/g.png")
+late sheets 4
+reset d1 url("http://t.test/other/d1.png")
+asked /other/d1.png
+asked /other/p.png
+reset2 baseURI http://t.test/other/ http://t.test/other/
+reset2 a http://t.test/other/x.html?q#h /other/x.html
+reset2 img http://t.test/other/p.png http://t.test/other/p.png 330
+reset2 link http://t.test/other/s.css http://t.test/dir/s.css
+reset2 script http://t.test/other/s.js
+reset2 form http://t.test/other/go http://t.test/other/b http://t.test/dir/top
+reset2 color rgb(4, 5, 6)
+reset2 bg url("http://t.test/dir/bg.png") url("http://t.test/other/d1.png") url("http://t.test/dir/h.png")
+reset2 rule #p { background-image: url("bg.png"); }
+href baseURI http://t.test/third/ http://t.test/third/
+href a http://t.test/third/x.html?q#h /third/x.html
+href img http://t.test/third/p.png http://t.test/other/p.png 330
+href link http://t.test/third/s.css http://t.test/dir/s.css
+href script http://t.test/third/s.js
+href form http://t.test/third/go http://t.test/third/b http://t.test/dir/top
+href color rgb(4, 5, 6)
+href bg url("http://t.test/dir/bg.png") url("http://t.test/other/d1.png") url("http://t.test/dir/h.png")
+href rule #p { background-image: url("bg.png"); }
+removed baseURI http://t.test/dir/top http://t.test/dir/top
+removed a http://t.test/dir/x.html?q#h /dir/x.html
+removed img http://t.test/dir/p.png http://t.test/other/p.png 330
+removed link http://t.test/dir/s.css http://t.test/dir/s.css
+removed script http://t.test/dir/s.js
+removed form http://t.test/dir/go http://t.test/dir/b http://t.test/dir/top
+removed color rgb(4, 5, 6)
+removed bg url("http://t.test/dir/bg.png") url("http://t.test/other/d1.png") url("http://t.test/dir/h.png")
+removed rule #p { background-image: url("bg.png"); }
+two baseURI http://t.test/dir/two/ http://t.test/dir/two/
+two a http://t.test/dir/two/x.html?q#h /dir/two/x.html
+two img http://t.test/dir/two/p.png http://t.test/other/p.png 330
+two link http://t.test/dir/two/s.css http://t.test/dir/s.css
+two script http://t.test/dir/two/s.js
+two form http://t.test/dir/two/go http://t.test/dir/two/b http://t.test/dir/top
+two color rgb(4, 5, 6)
+two bg url("http://t.test/dir/bg.png") url("http://t.test/other/d1.png") url("http://t.test/dir/h.png")
+two rule #p { background-image: url("bg.png"); }
+two empty http://t.test/dir/top http://t.test/dir/x.html?q#h
+two body http://t.test/dir/two/ http://t.test/dir/two/x.html?q#h
+two gone http://t.test/dir/top http://t.test/dir/x.html?q#h
+push baseURI http://t.test/p/q/r http://t.test/p/q/r
+push a http://t.test/p/q/x.html?q#h /p/q/x.html
+push img http://t.test/p/q/p.png http://t.test/other/p.png 330
+push link http://t.test/p/q/s.css http://t.test/dir/s.css
+push script http://t.test/p/q/s.js
+push form http://t.test/p/q/go http://t.test/p/q/b http://t.test/p/q/r
+push color rgb(4, 5, 6)
+push bg url("http://t.test/dir/bg.png") url("http://t.test/other/d1.png") url("http://t.test/dir/h.png")
+push rule #p { background-image: url("bg.png"); }
+pushed new http://t.test/p/q/m.png
+asked /p/q/m.png
+pushed2 new http://t.test/p/q/m.png 330

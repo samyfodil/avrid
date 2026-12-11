@@ -1,0 +1,191 @@
+package page
+
+import (
+	"bytes"
+	"net/url"
+	"strings"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/pagemem"
+)
+
+// heldKey is an element and what of it resolves URLs against the base
+// URL it had when it loaded them (see Page.rebase).
+type heldKey struct {
+	n    dom.Ref
+	what heldWhat
+}
+
+type heldWhat uint8
+
+const (
+	// heldLoad is what the element loads: an image's or a video's poster,
+	// an input's, object's, embed's or SVG image's source, a style sheet
+	// link's sheet and the url()s of a style element's.
+	heldLoad heldWhat = iota
+	// heldStyle is the url()s of its style attribute.
+	heldStyle
+)
+
+// rebase notes that the document's base URL may no longer be old, a base
+// element or a new URL having changed it. As in Chrome, what the elements
+// of the document had loaded stays as it was: they keep resolving it
+// against old until they load it again, an image as its source changes,
+// a style sheet as its link's href or rel change or it is put in the
+// document again, a style attribute as it is set. New ones load against
+// the new base URL. Of a document the parser is building, only the
+// elements before the base element that gives the new base URL had
+// loaded.
+func (p *Page) rebase(old string, parsing bool) {
+	if p.view {
+		return
+	}
+	cur := p.BaseURL()
+	p.baseAt, p.lastBase = p.doc.BaseVersion(), cur
+	if withoutHash(cur) == withoutHash(old) {
+		return
+	}
+	d := p.doc
+	stop := dom.Ref(0)
+	if parsing {
+		stop = firstBase(d, d.Root)
+	}
+	for n := d.FirstChild(d.Root); n != 0 && n != stop; n = next(d, n) {
+		if d.Kind(n) != dom.KindElement {
+			continue
+		}
+		if loadsURL(d, n) {
+			p.holdBase(heldKey{n, heldLoad}, old)
+		}
+		if s, ok := d.Attr(n, "style"); ok && bytes.Contains(bytes.ToLower(s), []byte("url(")) {
+			p.holdBase(heldKey{n, heldStyle}, old)
+		}
+	}
+}
+
+// syncBase is rebase for the changes made to base elements since the
+// document's base URL was last noted.
+func (p *Page) syncBase(parsing bool) {
+	if p.view || p.doc.BaseVersion() == p.baseAt {
+		return
+	}
+	p.rebase(p.lastBase, parsing)
+}
+
+// holdBase keeps base as what k resolves against, unless it keeps an
+// older one.
+func (p *Page) holdBase(k heldKey, base string) {
+	if p.opt.bases == nil {
+		p.opt.bases = map[heldKey]string{}
+	}
+	if _, ok := p.opt.bases[k]; !ok {
+		p.opt.bases[k] = base
+	}
+}
+
+// reload notes that attribute name of element r was set, its value
+// changed if changed: what it names then loads against the document's
+// base URL. An image loads again even when its source is set to what it
+// was, a style sheet link only when its href or rel changed, as in
+// Chrome.
+func (p *Page) reload(r dom.Ref, name string, changed bool) {
+	if len(p.opt.bases) == 0 {
+		return
+	}
+	d := p.doc
+	k := heldKey{r, heldLoad}
+	switch {
+	case name == "style":
+		k.what = heldStyle
+	case d.IsHTML(r, dom.TagLink):
+		if !changed || name != "href" && name != "rel" {
+			return
+		}
+	case d.IsHTML(r, dom.TagImg):
+		if name != "src" && name != "srcset" && name != "sizes" {
+			return
+		}
+	case d.IsHTML(r, dom.TagInput), d.IsHTML(r, dom.TagEmbed):
+		if name != "src" {
+			return
+		}
+	case d.IsHTML(r, dom.TagObject):
+		if name != "data" {
+			return
+		}
+	case d.IsHTML(r, dom.TagVideo):
+		if name != "poster" {
+			return
+		}
+	case svgImage(d, r):
+		if name != "href" && name != "xlink:href" {
+			return
+		}
+	default:
+		return
+	}
+	if _, ok := p.opt.bases[k]; ok {
+		delete(p.opt.bases, k)
+		p.changed()
+	}
+}
+
+// heldBase is base, or, cleaned in a, the base URL what of element n
+// resolves against if the document's changed since it loaded (see
+// Page.rebase).
+func heldBase(a *pagemem.Arena, opt *Options, n dom.Ref, what heldWhat, base []byte) []byte {
+	b, ok := opt.bases[heldKey{n, what}]
+	if !ok {
+		return base
+	}
+	return cleanURL(bytesIn(a, 3*len(b)), unsafe.Slice(unsafe.StringData(b), len(b)))
+}
+
+// heldURL is base, or the base URL what of element n resolves against
+// if the document's changed since it loaded (see Page.rebase).
+func (p *Page) heldURL(n dom.Ref, what heldWhat, base *url.URL) *url.URL {
+	if b, ok := p.opt.bases[heldKey{n, what}]; ok {
+		if u, err := url.Parse(b); err == nil {
+			return u
+		}
+	}
+	return base
+}
+
+// loadsURL reports whether element n loads what a URL of it names
+// against the document's base URL, for rebase.
+func loadsURL(d *dom.Document, n dom.Ref) bool {
+	switch d.Tag(n) {
+	case dom.TagStyle:
+		return d.NS(n) == dom.NSHTML || d.NS(n) == dom.NSSVG
+	case dom.TagImg, dom.TagInput, dom.TagVideo, dom.TagObject, dom.TagEmbed, dom.TagLink:
+		return d.NS(n) == dom.NSHTML
+	}
+	return svgImage(d, n)
+}
+
+// svgImage reports whether n is an SVG image or feImage element.
+func svgImage(d *dom.Document, n dom.Ref) bool {
+	if d.Kind(n) != dom.KindElement || d.NS(n) != dom.NSSVG {
+		return false
+	}
+	name := string(d.Name(n))
+	return name == "image" || name == "feImage"
+}
+
+// firstBase is the first base element with an href under root, or 0.
+func firstBase(d *dom.Document, root dom.Ref) dom.Ref {
+	for n := d.FirstChild(root); n != 0; n = next(d, n) {
+		if _, ok := d.Attr(n, "href"); ok && d.IsHTML(n, dom.TagBase) {
+			return n
+		}
+	}
+	return 0
+}
+
+// withoutHash is URL u without its fragment.
+func withoutHash(u string) string {
+	s, _, _ := strings.Cut(u, "#")
+	return s
+}

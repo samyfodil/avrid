@@ -13,6 +13,10 @@ type frameDoc struct {
 	window, el dom.Ref
 	standard   bool
 	sel        docSel
+	// base is the page's base URL when the document was made, which it
+	// falls back to, as about:blank's does in Chrome, whatever the page's
+	// is after.
+	base string
 	// scroll is how far its viewport is scrolled down, and scrolled set
 	// if it scrolled since its last scroll event.
 	scroll   int
@@ -36,8 +40,17 @@ func (p *Page) NewFrameDocument(el Node) (doc, window Node) {
 		p.frameDocs = map[dom.Ref]frameDoc{}
 		p.doc.FrameOwner = p.frameOwner
 	}
-	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref(), boxes: map[dom.Ref][2]int32{}, bars: map[dom.Ref]uint8{}}
+	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref(), base: p.BaseURL(), boxes: map[dom.Ref][2]int32{}, bars: map[dom.Ref]uint8{}}
 	return doc, window
+}
+
+// frameBase is the base URL document doc, which NewFrameDocument made,
+// falls back to.
+func (p *Page) frameBase(doc dom.Ref) string {
+	if fd, ok := p.frameDocs[doc]; ok && fd.base != "" {
+		return fd.base
+	}
+	return p.BaseURL()
 }
 
 // frameOwner is the iframe that shows doc, a document NewFrameDocument

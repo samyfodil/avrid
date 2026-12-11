@@ -1,0 +1,31 @@
+<!doctype html>
+<head>
+<link id=l rel=stylesheet href="s.css">
+<style id=st>#p { background-image: url(bg.png) }</style>
+<script id=sc src="s.js"></script>
+</head>
+<body>
+<p id=p>t</p>
+<img id=i src="p.png">
+<div id=d1 style="width: 10px; height: 10px; background-image: url(d1.png)"></div>
+<base href="/other/">
+<img id=i2 src="q.png">
+<div id=d2 style="width: 10px; height: 10px; background-image: url(d2.png)"></div>
+<a id=a href="x.html">a</a>
+<script>
+var log = [];
+function bg(el) { return getComputedStyle(el).backgroundImage; }
+function snap(tag) {
+	const out = [
+		'baseURI ' + document.baseURI,
+		'img ' + i.src + ' ' + i.currentSrc + ' ' + i2.currentSrc,
+		'link ' + l.href + ' ' + l.sheet?.href,
+		'color ' + getComputedStyle(p).color,
+		'bg ' + bg(p) + ' ' + bg(d1) + ' ' + bg(d2),
+	];
+	return out.map(s => tag + ' ' + s).join('\n');
+}
+function phase(n) {
+	return snap(n);
+}
+</script>

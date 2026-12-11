@@ -4026,7 +4026,7 @@ defineAll(g.StyleSheet.prototype, {
 	},
 	get href() {
 		const o = sheetOwners.get(this);
-		return o?.localName === 'link' ? o.href : load('cssom').hrefOf(this);
+		return o?.localName === 'link' ? H.sheetURL(api.ref(o)) || o.href : load('cssom').hrefOf(this);
 	},
 	get title() { return sheetOwners.get(this)?.getAttribute('title') ?? null; },
 	get media() {

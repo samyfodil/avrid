@@ -121,6 +121,15 @@ func (p *Page) Collect() {
 		}
 		p.selChanges = changes
 	}
+	if len(p.opt.bases) > 0 {
+		bases := make(map[heldKey]string, len(p.opt.bases))
+		for k, b := range p.opt.bases {
+			if k.n = fwd(k.n); k.n != 0 {
+				bases[k] = b
+			}
+		}
+		p.opt.bases = bases
+	}
 	if len(p.files) > 0 {
 		files := make(map[dom.Ref]pickedFiles, len(p.files))
 		for r, f := range p.files {
@@ -206,7 +215,13 @@ func (p *Page) leaving(r dom.Ref) {
 		p.cssomLeaving(r)
 	}
 	p.layersLeaving(r)
+	// A style sheet put in the document again loads against its base URL
+	// then.
+	held := len(p.opt.bases) > 0
 	for n := r; n != 0; n = nextNode(d, n, r) {
 		d.SetAux(n, 0)
+		if held && (d.Tag(n) == dom.TagStyle || d.IsHTML(n, dom.TagLink)) {
+			delete(p.opt.bases, heldKey{n, heldLoad})
+		}
 	}
 }

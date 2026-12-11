@@ -602,6 +602,7 @@ func (n Node) SetAttr(name, value string) error {
 	}
 	if i := n.attr(name); i >= 0 {
 		if string(d.AttrValue(&d.Attrs(n.ref())[i])) == value {
+			n.p.reload(n.ref(), lower, false)
 			return nil
 		}
 		d.SetAttrValue(n.ref(), i, []byte(value))
@@ -616,6 +617,7 @@ func (n Node) SetAttr(name, value string) error {
 			return nil
 		}
 	}
+	n.p.reload(n.ref(), lower, true)
 	n.p.attrChanged(n.ref(), name)
 	n.p.layerAttr(n.ref(), lower, old)
 	if lower == "disabled" {
@@ -634,6 +636,7 @@ func (n Node) RemoveAttr(name string) {
 	if i := n.attr(name); i >= 0 {
 		old := n.p.popoverType(n.ref())
 		n.p.doc.RemoveAttr(n.ref(), i)
+		n.p.reload(n.ref(), strings.ToLower(name), true)
 		n.p.attrChanged(n.ref(), name)
 		if name == "open" && n.p.doc.IsHTML(n.ref(), dom.TagDetails) {
 			n.p.detailsOpened(n.ref(), false)

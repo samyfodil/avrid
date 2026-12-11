@@ -586,6 +586,7 @@ func (r *Runtime) host() wjs.Value {
 		}
 		return array(val(text), val(from), val(same)), nil
 	})
+	set("sheetURL", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).SheetURL()), nil })
 	set("sheetFile", func(c wjs.FunctionCall) (wjs.Value, error) {
 		text, same, ok := p.SheetFile(str(c, 0))
 		if !ok {

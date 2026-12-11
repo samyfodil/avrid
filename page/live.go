@@ -82,15 +82,22 @@ func (p *Page) SetViewport(width, height int) {
 }
 
 // changed marks the document changed, for the next Render.
-func (p *Page) changed() { p.dirty, p.relayout, p.touchedAll = true, true, true }
+func (p *Page) changed() {
+	p.dirty, p.relayout, p.touchedAll = true, true, true
+	p.syncBase(false)
+}
 
 // mutated notes a change to the document's tree, which it lists for
 // mayMove to look through.
-func (p *Page) mutated() { p.dirty, p.touchedAll = true, true }
+func (p *Page) mutated() {
+	p.dirty, p.touchedAll = true, true
+	p.syncBase(false)
+}
 
 // attrChanged is changed for setting or removing attribute name of
 // element n, which only restyles the document if restyles says so.
 func (p *Page) attrChanged(n dom.Ref, name string) {
+	p.syncBase(false)
 	if name == "style" {
 		p.styleChanged(n)
 	} else {
@@ -305,8 +312,13 @@ func (p *Page) DocumentURL() string {
 }
 
 // SetURL sets the document's URL, as history.pushState does: relative
-// references resolve against it from then on.
-func (p *Page) SetURL(u string) { p.opt.BaseURL, p.opt.DocumentURL = u, "" }
+// references resolve against it from then on, while what the document
+// loaded before stays as it was (see rebase).
+func (p *Page) SetURL(u string) {
+	old := p.BaseURL()
+	p.opt.BaseURL, p.opt.DocumentURL = u, ""
+	p.rebase(old, false)
+}
 
 // MatchMedia reports whether media query list q matches the page, as
 // window.matchMedia answers: in its viewport, with a fine pointer that
@@ -332,10 +344,15 @@ func (p *Page) BaseURL() string {
 }
 
 // BaseURLIn is the base URL of document doc, a frame's of the page's, its
-// first base element's resolved against fallback, or fallback.
+// first base element's resolved against fallback, or fallback. One
+// NewFrameDocument made falls back instead to the page's base URL when it
+// was made.
 func (p *Page) BaseURLIn(doc Node, fallback string) string {
 	if doc.p != p || p.doc.Kind(doc.ref()) != dom.KindDocument {
 		return fallback
+	}
+	if fd, ok := p.frameDocs[doc.ref()]; ok && fd.base != "" {
+		fallback = fd.base
 	}
 	return baseIn(p.doc, doc.ref(), fallback).String()
 }
