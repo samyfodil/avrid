@@ -14,10 +14,11 @@ import (
 // solid, double, dotted and dashed lines (styles.html),
 // text-decoration-thickness (thickness.html), text-underline-offset
 // (offset.html), decorations stopped at inline-blocks, inline tables,
-// floats and positioned boxes (atomic.html), and ink skipped around
-// descenders across a text fragment (skip.html).
+// floats and positioned boxes (atomic.html), ink skipped around
+// descenders across a text fragment (skip.html), and wavy lines of whole
+// thicknesses (wavy.html).
 func TestDecorationChrome(t *testing.T) {
-	names := []string{"color", "styles", "thickness", "offset", "atomic", "skip"}
+	names := []string{"color", "styles", "thickness", "offset", "atomic", "skip", "wavy"}
 	pages := map[string]string{}
 	for _, n := range names {
 		b, err := os.ReadFile("testdata/decoration/" + n + ".html")

@@ -2964,7 +2964,7 @@ func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact f
 				c = end
 			}
 		}
-		line := func(y, double float32, skip bool) {
+		line := func(y, double, wavy float32, skip bool) {
 			var gaps [][2]int32
 			if skip && len(ink) > 0 {
 				// Glyphs are cut by the line's unsnapped bounds less half a
@@ -2973,6 +2973,9 @@ func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact f
 				switch d.Style {
 				case style.DecoDouble:
 					top, bot = min(top, y+double), max(bot, y+double+t)
+				case style.DecoWavy:
+					_, _, wt, wh := wave(t)
+					top, bot = y+wavy+wt, y+wavy+wt+wh
 				case style.DecoDotted, style.DecoDashed:
 					r := float32(math.Round(float64(t)))
 					mid := float32(math.Floor(float64(y + max(t/2, 0.5))))
@@ -2985,6 +2988,10 @@ func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact f
 			}
 			if d.Style == style.DecoDotted || d.Style == style.DecoDashed {
 				e.decoStroke(d.Style, d.Color, t, y, fx, fw, x0, x1, gaps)
+				return
+			}
+			if d.Style == style.DecoWavy {
+				e.decoWave(d.Color, t, y+wavy, fx, fw, x0, x1, gaps)
 				return
 			}
 			solid := func(y int32) {
@@ -3016,13 +3023,13 @@ func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact f
 				}
 				gap = float32(math.Round(float64(off)))
 			}
-			line(exact+shift-s.Shift+gap, t+1, true)
+			line(exact+shift-s.Shift+gap, t+1, t+1, true)
 		}
 		if d.Lines&lines&style.DecoStrike != 0 {
-			line(top+2*boxAsc/3-t/2, float32(math.Floor(float64(t+1))), false)
+			line(top+2*boxAsc/3-t/2, float32(math.Floor(float64(t+1))), 0, false)
 		}
 		if d.Lines&lines&style.DecoOverline != 0 {
-			line(top-float32(math.Floor(float64(t))), -(t + 1), true)
+			line(top-float32(math.Floor(float64(t))), -(t + 1), -(t + 1), true)
 		}
 	}
 }
@@ -3162,6 +3169,93 @@ func (e *engine) decoStroke(ds uint8, color uint32, t, y, fx, fw float32, x0, x1
 		}
 	}
 	e.list.add(CmdMask, x0, oy, w, h, color, ref)
+}
+
+// wave is Blink's wave for a wavy line t thick: its wavelength w, the
+// distance c of its control points from its middle, and the top and
+// height of its tile, the whole pixels its stroke covers about the line's
+// y, from which the wave's middle is half a pixel down.
+func wave(t float32) (w, c, top, h float32) {
+	w = 1 + 2*float32(math.Round(float64(2*t+0.5)))
+	c = 0.5 + float32(math.Round(float64(3*t+0.5)))
+	// A cubic with control points c above and below its ends reaches
+	// c/(2*sqrt(3)) from them.
+	a := float64(c)/(2*math.Sqrt(3)) + float64(t)/2
+	top = float32(math.Floor(0.5 - a))
+	return w, c, top, float32(math.Ceil(0.5+a)) - top
+}
+
+// decoWave draws a wavy line t thick from y over columns x0 to x1 of a
+// text fragment from fx, fw wide, but in its ink gaps. Chrome strokes
+// three waves of the line into a tile a wavelength wide and fills the
+// fragment's rectangle with it repeated across, blended as its raster
+// pipeline blends.
+func (e *engine) decoWave(color uint32, t, y, fx, fw float32, x0, x1 int32, gaps [][2]int32) {
+	if x1 <= x0 {
+		return
+	}
+	wl, c, wt, wh := wave(t)
+	tw, th := int32(wl), int32(wh)
+	rs := e.rast()
+	src := &rs.center
+	src.Reset()
+	src.MoveTo(-wl, 0.5-wt)
+	for k := range 3 {
+		x := -wl + float32(k)*wl
+		src.CubicTo(x+wl/2, 0.5-wt+c, x+wl/2, 0.5-wt-c, x+wl, 0.5-wt)
+	}
+	n := uint32(tw * th)
+	tile := e.mem.Slice(e.frame.Alloc(n, 16), n)
+	clear(tile)
+	if hair, _ := Hairline(t, [4]float32{1, 0, 0, 1}); hair {
+		// Skia draws a stroke a pixel wide as a hairline.
+		over := e.mem.Slice(e.frame.Alloc(n, 16), n)
+		clear(over)
+		if rs.fill.Hair(src, scan.ButtCap, 255, tile, over, int(tw), int(th), int(tw), 0, 0, tw, th) {
+			for i, b := range over {
+				a := uint32(tile[i])
+				tile[i] = byte(a + uint32(b) - (a*uint32(b)+127)/255)
+			}
+		}
+	} else {
+		out := &rs.strokeOut
+		out.Reset()
+		rs.stroker.Stroke(out, src, t, 4, scan.ButtCap, scan.MiterJoin, 1)
+		e.fillDevice(out, scan.NonZero, tile, tw, th, 0, 0)
+	}
+	oy := y + wt
+	fw = float32(math.Ceil(float64(fw)*64)) / 64
+	y0 := int32(math.Floor(float64(oy)))
+	h := int32(math.Ceil(float64(oy+wh))) - y0
+	w := x1 - x0
+	ref := e.frame.Alloc(uint32(w*h), 16)
+	m := e.mem.Slice(ref, uint32(w*h))
+	clear(m)
+	// The tile is sampled at the nearest pixel, and the rectangle's edges
+	// cover theirs in 256ths.
+	edge := func(p, lo, hi int32) int32 { return max(0, min((p+1)<<8, hi)-max(p<<8, lo)) }
+	l, r := fdot8(fx), fdot8(fx+fw)
+	top, bot := fdot8(oy), fdot8(oy+wh)
+	for row := range h {
+		j := int32(math.Floor(float64(y0+row) + 0.5 - float64(oy)))
+		if j < 0 || j >= th {
+			continue
+		}
+		cy := edge(y0+row, top, bot)
+		for col := x0; col < x1; col++ {
+			i := int32(math.Floor(float64(col) + 0.5 - float64(fx)))
+			c := min(255, edge(col, l, r)*cy>>8)
+			m[row*w+col-x0] = byte((int32(tile[j*tw+(i%tw+tw)%tw])*c + 255) >> 8)
+		}
+	}
+	for _, g := range gaps {
+		for col := max(g[0], x0); col < min(g[1], x1); col++ {
+			for row := range h {
+				m[row*w+col-x0] = 0
+			}
+		}
+	}
+	e.list.add(CmdMaskPipe, x0, y0, w, h, color, ref)
 }
 
 // fdot8 is v in Skia's 24.8 fixed point, from 16.16 rounded, kept where

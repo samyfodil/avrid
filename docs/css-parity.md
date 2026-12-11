@@ -254,6 +254,15 @@ Each test:
   Floated list items have markers too, and an outside marker moves in
   beside a float that comes before its item, though not for the item's
   own floats.
+- Text decorations are drawn in their decorating box's color, style,
+  `text-decoration-thickness` and `text-underline-offset`, and stop at
+  atomic inlines, floats and absolutely positioned boxes, as Chrome draws
+  them; but a line takes the decorating box's font size with the text's own
+  font, a wavy line can be a level off Chrome's at its faintest pixels, at
+  the ends of a text fragment and where it crosses text, and so can a
+  dotted line 4px thick or more. A relatively positioned inline moved by
+  `top` or `left` keeps its ancestors' decorations, which Chrome does not
+  draw on it.
 - `@counter-style` rules (top level, in `@media` and `@supports`) with the
   cyclic, numeric, alphabetic, symbolic, additive, fixed and extends systems
   and the symbols, additive-symbols, negative, prefix, suffix, range, pad and
