@@ -170,8 +170,12 @@ func boolInt(b bool) int {
 // SelectionAway notes that the document's selection, which the page's
 // scripts keep, left text field n, or with away false that it is n's.
 func (n Node) SelectionAway(away bool) {
-	if n.IsTextField() {
-		n.p.selOf(n).away = away
+	if !n.IsTextField() {
+		return
+	}
+	if s := n.p.selOf(n); s.away != away {
+		s.away = away
+		n.p.changed()
 	}
 }
 
@@ -253,6 +257,9 @@ func (p *Page) selection() layout.Selection {
 	c := int32(b)
 	if s.back {
 		c = int32(a)
+	}
+	if f.selectionAway() {
+		return layout.Selection{On: true, Start: c, End: c, Caret: c, Scroll: s.scroll, Away: true}
 	}
 	return layout.Selection{On: true, Start: int32(a), End: int32(b), Caret: c, Scroll: s.scroll, Reveal: s.reveal}
 }

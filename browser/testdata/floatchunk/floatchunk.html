@@ -1,0 +1,45 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px monospace }
+.c { width: 100px; margin-bottom: 80px; outline: 1px solid #ccc }
+.f { float: right; height: 20px; background: blue }
+.l { float: left; height: 20px; background: green }
+.n { white-space: nowrap }
+</style>
+<div class=c id=c1 style="white-space:nowrap">S<span class=f style="width:48px"></span>ome text that overflows</div>
+<div class=c id=c2>aaa bbbb<span class=f style="width:20px"></span>cc dd</div>
+<div class=c id=c3>aaa bb<span class=f style="width:30px"></span>b ccc</div>
+<div class=c id=c4>aa<span class=l style="width:30px"></span>aa bb cc</div>
+<div class=c id=c5>a<span class=f style="width:20px"></span>b<span class=f style="width:20px"></span>c dd ee</div>
+<div class=c id=c6>aaaaaa bb<span class=f style="width:40px"></span>b cc</div>
+<div class=c id=c7>aaaaaaaaaaaa<span class=f style="width:20px"></span> bb</div>
+<div class=c id=c8>aaaa <span class=f style="width:30px"></span>bb cc</div>
+<div class=c id=c9>aaaaaaa <span class=f style="width:48px"></span>b<span class=f style="width:10px"></span>c dd</div>
+<div class=c id=c10>aa <span class=n>bb<span class=f style="width:30px"></span>cccccccc</span> dd</div>
+<div class=c id=c11>aa <span class=n>b<span class=f style="width:30px"></span>cc</span> dd</div>
+<div class=c id=c12>aaaa bbb<span class=l style="width:20px"></span>b cc</div>
+<div class=c id=c13><span class=f style="width:60px"></span>aaaa<span class=f style="width:20px"></span>bbb cc</div>
+<div class=c id=c14>aaa bb<span class=f style="width:30px;height:40px"></span>b ccc ddd eee</div>
+<script>
+function probe() {
+	const out = [];
+	for (const c of document.querySelectorAll('.c')) {
+		const o = c.getBoundingClientRect();
+		const r = x => [x.left - o.left, x.top - o.top, x.width, x.height].map(v => Math.round(v * 100) / 100).join(',');
+		const parts = [];
+		const walk = n => {
+			for (const k of n.childNodes) {
+				if (k.nodeType === 3) {
+					const g = new Range();
+					g.selectNodeContents(k);
+					parts.push(JSON.stringify(k.data) + ':' + [...g.getClientRects()].map(r).join(' '));
+				} else if (k.classList.contains('f') || k.classList.contains('l')) parts.push('float:' + r(k.getBoundingClientRect()));
+				else walk(k);
+			}
+		};
+		walk(c);
+		out.push(c.id + ' h=' + o.height + ' ' + parts.join(' | '));
+	}
+	return out;
+}
+</script>

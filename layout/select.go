@@ -28,6 +28,9 @@ type Selection struct {
 	Start, End, Caret int32
 	Scroll            float32
 	Reveal            bool
+	// Away is set while the field has focus and the document's selection
+	// is elsewhere: it shows neither caret nor highlight.
+	Away bool
 }
 
 // Stop is where the caret is drawn before byte Off of the focused text

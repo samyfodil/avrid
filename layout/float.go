@@ -61,6 +61,7 @@ type floatBox struct {
 	n      dom.Ref
 	c0, c1 uint32 // its commands
 	w, h   float32
+	at     float32 // inside an unbreakable chunk, how much of it comes first
 }
 
 func (e *engine) bfcFloats() []flt { return e.floats.Slice()[e.bfc.base:] }
@@ -231,8 +232,7 @@ func (e *engine) placeFloat(fb floatBox, cx, cw, y float32) {
 	ix, iy := snap(x), snap(y)
 	e.list.translate(int(fb.c0), int(fb.c1), ix, iy)
 	e.repen(int(fb.c0), int(fb.c1), x-float32(ix), y-float32(iy))
-	x0, y0 := float32(ix), float32(iy)
-	f := flt{x0: x0, x1: x0 + fb.w, y0: y0, y1: y0 + fb.h, pen: [2]float32{x - x0, y - y0}, right: right, bot: negInf, left: negInf, rightBot: negInf}
+	f := flt{x0: x, x1: x + fb.w, y0: y, y1: y + fb.h, pen: [2]float32{x - float32(ix), y - float32(iy)}, right: right, bot: negInf, left: negInf, rightBot: negInf}
 	if fs := e.bfcFloats(); len(fs) > 0 {
 		p := &fs[len(fs)-1]
 		f.bot, f.left, f.rightBot = p.bot, p.left, p.rightBot
@@ -244,7 +244,7 @@ func (e *engine) placeFloat(fb floatBox, cx, cw, y float32) {
 		f.left = max(f.left, f.y1)
 	}
 	e.floats.Push(f)
-	e.bfc.top = y0
+	e.bfc.top = y
 }
 
 // avoidFloats finds where a box that must not overlap floats (a table, a

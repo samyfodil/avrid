@@ -2725,7 +2725,7 @@ func genOf(name []byte, ident bool) (uint8, bool) {
 		case equalFold(name, "sans-serif"):
 			return GenSans, true
 		case equalFold(name, "monospace"):
-			return GenMono, true
+			return GenDejaVuMono, true
 		case equalFold(name, "system-ui"):
 			return GenSystem, true
 		}

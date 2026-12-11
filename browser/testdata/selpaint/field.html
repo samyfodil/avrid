@@ -1,0 +1,25 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px sans-serif }
+p { margin: 0 0 8px }
+</style>
+<p id=p>Some text outside</p>
+<input id=i value="hello world"><br>
+<textarea id=t>first line
+second</textarea>
+<script>
+const $ = id => document.getElementById(id);
+const cases = {
+	caret: () => { $('i').focus(); $('i').setSelectionRange(3, 3); },
+	range: () => { $('i').focus(); $('i').setSelectionRange(1, 4); },
+	away: () => { $('i').focus(); $('i').setSelectionRange(1, 4); getSelection().removeAllRanges(); },
+	awaycaret: () => { $('i').focus(); $('i').setSelectionRange(3, 3); getSelection().removeAllRanges(); },
+	awaytext: () => { $('i').focus(); $('i').setSelectionRange(3, 3); getSelection().setBaseAndExtent($('p').firstChild, 0, $('p').firstChild, 4); },
+	back: () => { $('i').focus(); getSelection().removeAllRanges(); $('i').setSelectionRange(2, 2); },
+	area: () => { $('t').focus(); $('t').setSelectionRange(2, 8); getSelection().removeAllRanges(); },
+	areacaret: () => { $('t').focus(); $('t').setSelectionRange(4, 4); getSelection().collapse($('p').firstChild, 2); },
+};
+function sel(name) {
+	cases[name]();
+}
+</script>

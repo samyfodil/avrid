@@ -4,16 +4,14 @@ css/CSS2/abspos/hypothetical-box-dynamic.html  # changes the page from script, w
 css/CSS2/abspos/remove-block-between-inline-and-abspos.html  # changes the page from script, which is not run
 css/CSS2/abspos/static-inside-table-cell.html  # changes the page from script, which is not run
 css/CSS2/floats-clear/floats-124.xht  # the reference aligns an inline box with vertical-align: top, supported only for atomic inlines
-css/CSS2/floats-clear/floats-141.xht  # Chrome fails it too: floats and inline-blocks at fractional offsets snap their borders differently, and both match Chrome
 css/CSS2/floats-clear/margin-collapse-166.xht  # changes the page from script, which is not run
 css/CSS2/floats-clear/remove-block-before-self-collapsing-sibling-with-clearance.html  # changes the page from script, which is not run
 css/CSS2/floats/adjoining-floats-dynamic.html  # changes the page from script, which is not run
 css/CSS2/floats/block-in-inline-become-float.html  # changes the page from script, which is not run
 css/CSS2/floats/float-in-block-in-inline-001.html  # changes the page from script, which is not run
-css/CSS2/floats/float-nowrap-2.html  # Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart
-css/CSS2/floats/float-nowrap-7.html  # Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart
-css/CSS2/floats/float-nowrap-8.html  # Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart
-css/CSS2/floats/float-nowrap-9.html  # Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart
+css/CSS2/floats/float-nowrap-7.html  # Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps
+css/CSS2/floats/float-nowrap-8.html  # Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps
+css/CSS2/floats/float-nowrap-9.html  # Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps
 css/CSS2/floats/float-paint-relayout.html  # changes the page from script, which is not run
 css/CSS2/floats/floats-wrap-bfc-006.xht  # the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it
 css/CSS2/floats/remove-block-between-inline-and-float.html  # changes the page from script, which is not run

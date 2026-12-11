@@ -161,27 +161,16 @@ func (e *engine) fieldLineHeight(s *style.Style) float32 {
 }
 
 // charWidths are the character width Blink sizes text controls by and the
-// widest glyph's width: the average character width (rounded, unless the
-// font is monospace) and the bbox width, rounded.
+// widest glyph's width: the average character width, rounded up from a
+// half but never down, and the bbox width, rounded.
 func (e *engine) charWidths(s *style.Style) (avg, widest float32) {
-	fi := e.face(s)
-	f := e.fc.Face(fi)
+	f := e.fc.Face(e.face(s))
 	scale := s.Size / f.UnitsPerEm
 	avg, bbox := float32(f.AvgWidth*scale), float32(f.BBoxWidth*scale)
-	mono := fi < builtinFaces && (s.Gen == style.GenMono || s.Gen == style.GenDejaVuMono)
 	if avg <= 0 {
 		return e.measure([]byte("0"), s), 0
 	}
-	if mono {
-		// Measured in Chrome: a monospace field's character is as wide as
-		// at the whole font size, rounded up to whole pixels from a half.
-		avg = float32(f.AvgWidth*float32(math.Round(float64(s.Size)))) / f.UnitsPerEm
-		if r := float32(math.Round(float64(avg))); r > avg {
-			avg = r
-		}
-	} else {
-		avg = float32(math.Round(float64(avg)))
-	}
+	avg = max(avg, float32(math.Round(float64(avg))))
 	return avg, float32(math.Round(float64(bbox)))
 }
 
@@ -887,10 +876,10 @@ func (e *engine) caretRect(s *style.Style, x, y, h float32) int {
 	return e.list.add(CmdRect, snap(x), snap(y), 1, snap(y+h)-snap(y), c, 0)
 }
 
-// editing reports whether text field n shows a caret: focused and not
-// read-only.
+// editing reports whether text field n shows a caret: focused, with the
+// document's selection, and not read-only.
 func (e *engine) editing(n dom.Ref) bool {
-	if n != e.focus || e.doc.Blurred {
+	if n != e.focus || e.doc.Blurred || e.sel.Away {
 		return false
 	}
 	_, ro := e.doc.Attr(n, "readonly")

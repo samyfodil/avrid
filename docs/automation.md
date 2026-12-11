@@ -385,8 +385,10 @@ Differences from Chrome:
   attributes it gets, where Chrome writes `white-space-collapse`; lines of it pasted into bold
   text leave one line break where Chrome leaves two, and a tab pasted into the middle of a span
   that colors text goes in other elements than Chrome's.
-- The records a MutationObserver gets of an undo are of the nodes it moves one at a time,
-  where Chrome's can group them otherwise.
+- The records a MutationObserver gets of an edit and of its undo are of avrid's own changes,
+  one node at a time, not of the steps Chrome makes an edit of and undoes in reverse: Chrome
+  splits text by putting the text before the split in a node of its own, and goes through
+  spans and placeholders it takes away again, so its records differ in number and order.
 - A frame with no `src` is not laid out, so in it a mouse press puts no caret, ArrowUp,
   ArrowDown, Home and End do not move it, its selection is not painted, text is taken to show
   where white space does not collapse it away, and an element focused in it keeps focus when

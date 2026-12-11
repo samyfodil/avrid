@@ -847,19 +847,19 @@ func (l *liner) fitChunk(h float32) {
 }
 
 // float places float n on the current line if it fits there, else after
-// the line. Inside a chunk of content that starts the line or leaves it no
-// room, it waits for the line the chunk goes on.
+// the line. Inside a chunk of content, it waits for the line the chunk
+// goes on.
 func (l *liner) float(n dom.Ref) {
 	e := l.e
 	fb := e.layoutFloat(n, l.cw)
-	fits := l.lineW+l.chunkW+fb.w <= l.w+0.01
-	if l.chunkW > 0 && (l.lineEmpty() || !fits) {
+	if l.chunkW > 0 {
+		fb.at = l.chunkW
 		e.late.Push(fb)
 		l.chunkLate++
 		return
 	}
 	// An earlier float waiting for the line keeps this one below it.
-	if e.late.Len() == l.lateBase && ((l.lineEmpty() && l.chunkW == 0) || fits) {
+	if e.late.Len() == l.lateBase && (l.lineEmpty() || l.lineW+fb.w <= l.w+0.01) {
 		e.placeFloat(fb, l.cx, l.cw, l.y)
 		l.fit()
 		return
@@ -902,14 +902,18 @@ func (l *liner) commit() {
 		*l.measure = append(*l.measure, chunkRoom{at: l.lineW, sw: sw, w: l.chunkW, hyphen: l.hyphen, keep: keep})
 	}
 	wrap := !keep && slices.Contains(l.breaks, k)
+	fl := float32(0)
+	if !keep {
+		fl = l.chunkFloatRoom(l.lineW + sw)
+	}
 	if !keep && !wrap && ct > max(l.lh, l.tall) && e.hasFloats() {
 		x, w, narrowed := l.x, l.w, l.narrowed
 		l.fitOver(h)
-		if wrap = l.lineW+sw+l.chunkW-l.credit-c > l.w+0.01; wrap {
+		if wrap = l.lineW+sw+l.chunkW-l.credit-c > l.w-fl+0.01; wrap {
 			l.x, l.w, l.narrowed = x, w, narrowed
 		}
 	}
-	if !keep && (wrap || l.lineW+sw+l.chunkW+l.hyphen-l.credit-c > l.w+0.01) {
+	if !keep && (wrap || l.lineW+sw+l.chunkW+l.hyphen-l.credit-c > l.w-fl+0.01) {
 		l.flushCommitted()
 		n = e.line.Len()
 		sw, c = 0, 0
@@ -929,7 +933,27 @@ func (l *liner) commit() {
 	}
 	l.lineW = off + l.chunkW
 	l.chunk, l.chunkW, l.hasSpace = e.line.Len(), 0, false
-	l.chunkFloats()
+	l.chunkFloats(off)
+}
+
+// chunkFloatRoom is the room the floats of the pending chunk take on the
+// current line if the chunk goes on it at off: those that fit beside the
+// line up to them, each narrowing it, until one doesn't, as Chrome places
+// them while it fills the line.
+func (l *liner) chunkFloatRoom(off float32) float32 {
+	e := l.e
+	from := e.late.Len() - l.chunkLate
+	if from != l.lateBase {
+		return 0
+	}
+	room := float32(0)
+	for _, fb := range e.late.Slice()[from:] {
+		if off+fb.at+fb.w > l.w-room+0.01 {
+			break
+		}
+		room += fb.w
+	}
+	return room
 }
 
 // chunkCredit is how much the overhangs of rubies in or before the
@@ -996,16 +1020,17 @@ func (l *liner) chunkCredit(n int, sw float32) float32 {
 	return c
 }
 
-// chunkFloats places the floats of the chunk just committed beside its
-// line where they fit, unless earlier floats wait for the line; from the
-// first that doesn't, they wait for the line to end.
-func (l *liner) chunkFloats() {
+// chunkFloats places the floats of the chunk just committed at off beside
+// its line where they fit beside the line up to them, unless earlier floats
+// wait for the line; from the first that doesn't, they wait for the line
+// to end.
+func (l *liner) chunkFloats(off float32) {
 	e := l.e
 	from := e.late.Len() - l.chunkLate
 	k := from
 	for i := from; i < e.late.Len(); i++ {
 		fb := *e.late.At(i)
-		if k == l.lateBase && l.lineW+fb.w <= l.w+0.01 {
+		if k == l.lateBase && off+fb.at+fb.w <= l.w+0.01 {
 			e.placeFloat(fb, l.cx, l.cw, l.y)
 			l.fit()
 			continue

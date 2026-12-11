@@ -30,8 +30,8 @@ given end tags.
 | Directory | Pass | Fail | Skip |
 |---|---|---|---|
 | CSS2/abspos | 25 | 3 | 1 (scrolling 1) |
-| CSS2/floats | 113 | 10 | 0 |
-| CSS2/floats-clear | 209 | 4 | 1 (scrolling 1) |
+| CSS2/floats | 114 | 9 | 0 |
+| CSS2/floats-clear | 210 | 3 | 1 (scrolling 1) |
 | CSS2/positioning | 514 | 6 | 0 |
 | CSS2/visufx | 50 | 3 | 0 |
 | CSS2/zindex | 29 | 2 | 0 |
@@ -61,9 +61,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1809** | **130** | **11** |
+| **Total** | **1811** | **128** | **11** |
 
-Of the tests that run, 1809 of 1939 pass.
+Of the tests that run, 1811 of 1939 pass.
 
 ## Failing tests
 
@@ -74,15 +74,14 @@ By reason:
 | changes the page from script, which is not run | 74 |
 | Chrome fails it too: avrid renders the test and the reference as Chrome does | 16 |
 | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome | 8 |
-| Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart | 4 |
 | a block's own height is not broken across columns, only the lines and boxes in it | 4 |
+| Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps | 3 |
 | print reftest (paged media) | 3 |
 | :visited never matches (no history) | 2 |
 | a percentage height inside a min-content width is not carried through aspect-ratio | 2 |
 | min-height and max-height: max-content on replaced elements are not supported | 2 |
 | overflow: auto never shows scroll bars | 2 |
 | the MathML is in an SVG foreignObject, whose content is not drawn | 2 |
-| Chrome fails it too: floats and inline-blocks at fractional offsets snap their borders differently, and both match Chrome | 1 |
 | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" | 1 |
 | a frame is not scrolled to its URL's fragment | 1 |
 | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
@@ -102,16 +101,14 @@ Each test:
 | CSS2/abspos/remove-block-between-inline-and-abspos.html | changes the page from script, which is not run |
 | CSS2/abspos/static-inside-table-cell.html | changes the page from script, which is not run |
 | CSS2/floats-clear/floats-124.xht | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines |
-| CSS2/floats-clear/floats-141.xht | Chrome fails it too: floats and inline-blocks at fractional offsets snap their borders differently, and both match Chrome |
 | CSS2/floats-clear/margin-collapse-166.xht | changes the page from script, which is not run |
 | CSS2/floats-clear/remove-block-before-self-collapsing-sibling-with-clearance.html | changes the page from script, which is not run |
 | CSS2/floats/adjoining-floats-dynamic.html | changes the page from script, which is not run |
 | CSS2/floats/block-in-inline-become-float.html | changes the page from script, which is not run |
 | CSS2/floats/float-in-block-in-inline-001.html | changes the page from script, which is not run |
-| CSS2/floats/float-nowrap-2.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
-| CSS2/floats/float-nowrap-7.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
-| CSS2/floats/float-nowrap-8.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
-| CSS2/floats/float-nowrap-9.html | Chrome renders it unlike its reference too: each text is placed in 64ths of a pixel apart |
+| CSS2/floats/float-nowrap-7.html | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps |
+| CSS2/floats/float-nowrap-8.html | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps |
+| CSS2/floats/float-nowrap-9.html | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps |
 | CSS2/floats/float-paint-relayout.html | changes the page from script, which is not run |
 | CSS2/floats/floats-wrap-bfc-006.xht | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it |
 | CSS2/floats/remove-block-between-inline-and-float.html | changes the page from script, which is not run |
