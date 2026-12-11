@@ -1080,7 +1080,7 @@ func (e *engine) absExtent(c dom.Ref, cs *style.Style, cw float32) (w, h float32
 type streamMark struct {
 	cmds, runs, groups, clips, pend, icbs, pens, icons, boxes, borders, snaps, bars       int
 	rclips, rwraps, persps, flats, perspDone, turns, rounds, spaces, moves, places, fades int
-	corners, cornerWraps, redecos, shifts, moved                                          int
+	corners, cornerWraps, redecos, shifts, moved, collapsed                               int
 	last                                                                                  run
 	key, clip                                                                             uint32
 }
@@ -1089,7 +1089,7 @@ func (e *engine) markStream() streamMark {
 	l := e.list
 	return streamMark{cmds: l.Cmds.Len(), runs: l.runs.Len(), groups: e.groups.Len(), clips: l.clipCmd.Len(),
 		pend: e.pend.Len(), icbs: e.icbs.Len(), pens: e.pens.Len(), icons: e.iconPens.Len(), boxes: e.boxPens.Len(), borders: e.borderRecs.Len(), snaps: e.snapPens.Len(), bars: e.bars.Len(),
-		rclips: e.rclips.Len(), rwraps: e.rwraps.Len(), persps: e.persps.Len(), flats: e.flats.Len(), perspDone: e.perspDone.Len(), turns: e.turns.Len(), rounds: e.rounds.Len(), spaces: l.Spaces.Len(), moves: e.moves.Len(), places: e.places.Len(), fades: e.fades.Len(), corners: e.corners.Len(), cornerWraps: e.cornerWraps.Len(), redecos: e.redecos.Len(), shifts: e.shifts.Len(), moved: l.Moved.Len(), last: *l.runs.Last(), key: l.key, clip: l.clip}
+		rclips: e.rclips.Len(), rwraps: e.rwraps.Len(), persps: e.persps.Len(), flats: e.flats.Len(), perspDone: e.perspDone.Len(), turns: e.turns.Len(), rounds: e.rounds.Len(), spaces: l.Spaces.Len(), moves: e.moves.Len(), places: e.places.Len(), fades: e.fades.Len(), corners: e.corners.Len(), cornerWraps: e.cornerWraps.Len(), redecos: e.redecos.Len(), shifts: e.shifts.Len(), moved: l.Moved.Len(), collapsed: l.Collapsed.Len(), last: *l.runs.Last(), key: l.key, clip: l.clip}
 }
 
 func (e *engine) rewind(m streamMark) {
@@ -1104,6 +1104,7 @@ func (e *engine) rewind(m streamMark) {
 	e.redecos.Truncate(m.redecos)
 	e.shifts.Truncate(m.shifts)
 	l.Moved.Truncate(m.moved)
+	l.Collapsed.Truncate(m.collapsed)
 	l.runs.Truncate(m.runs)
 	*l.runs.Last() = m.last
 	e.groups.Truncate(m.groups)

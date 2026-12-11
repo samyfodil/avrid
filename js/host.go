@@ -833,7 +833,8 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("client", func(c wjs.FunctionCall) (wjs.Value, error) {
 		w, ht := node(c, 0).Client()
-		return array(val(w), val(ht)), nil
+		pw, ph := node(c, 0).ScrollSize()
+		return array(val(w), val(ht), val(pw), val(ph)), nil
 	})
 	set("clientEdges", func(c wjs.FunctionCall) (wjs.Value, error) {
 		l, t := node(c, 0).ClientEdges()

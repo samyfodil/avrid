@@ -34,20 +34,14 @@ func (e *engine) rect(x, y, w, h float32, color uint32) {
 // With CmdBox records, the box's comes first, and a box without a
 // background gives -2 less the record's index instead of -1.
 func (e *engine) background(n dom.Ref, s *style.Style) int {
-	key := e.list.key
-	box := -1
-	if e.hits {
-		e.list.setKey(e.own)
-		h := e.hitNode(n)
-		box = e.addBox(s, 0, 0, 0, 0, h, h != n)
-		e.list.setKey(key)
-	}
+	box := e.boxOnly(n, s)
 	shadows := s.Ext != 0 && s.X(e.mem).Shadow != 0
 	rules := s.Ext != 0 && s.X(e.mem).RuleStyle != style.BorderNone && e.isMulticol(n, s)
 	if s.Background>>24 == 0 && s.BorderStyle == style.BorderNone && s.BgImage == 0 && !shadows && !rules ||
 		s.Flags&style.Hidden != 0 || n == e.canvas {
-		return -2 - box
+		return box
 	}
+	key := e.list.key
 	e.list.setKey(e.own)
 	if shadows {
 		e.list.background(0)
@@ -57,21 +51,26 @@ func (e *engine) background(n dom.Ref, s *style.Style) int {
 	return i
 }
 
+// boxOnly reserves the CmdBox record of n's box, for a box with no
+// background of its own: -2 less its index, or -1 without CmdBox records.
+func (e *engine) boxOnly(n dom.Ref, s *style.Style) int {
+	if !e.hits {
+		return -1
+	}
+	key := e.list.key
+	e.list.setKey(e.own)
+	h := e.hitNode(n)
+	box := e.addBox(s, 0, 0, 0, 0, h, h != n)
+	e.list.setKey(key)
+	return -2 - box
+}
+
 // fillBox sets the CmdBox record background reserved with bg to the
 // border box at (x, y), w×h, and returns bg as decorate takes it: -1 if
 // the box has no background.
 func (e *engine) fillBox(bg int, x, y, w, h float32) (int, int) {
-	b := -1
-	if bg < -1 {
-		b, bg = -2-bg, -1
-	} else if e.hits {
-		for i := bg - 1; i >= max(bg-2, 0); i-- {
-			if e.list.Cmds.At(i).Kind == CmdBox {
-				b = i
-				break
-			}
-		}
-	}
+	b := e.reservedBox(bg)
+	bg = max(bg, -1)
 	if b >= 0 {
 		c := e.list.Cmds.At(b)
 		// The images drawn in the box, from its corner, keep their place.
@@ -84,10 +83,32 @@ func (e *engine) fillBox(bg int, x, y, w, h float32) (int, int) {
 			m.Rect = [4]float32{m.Rect[0] + dx, m.Rect[1] + dy, m.Rect[2] + dx, m.Rect[3] + dy}
 			m.Clip = [4]float32{m.Clip[0] + dx, m.Clip[1] + dy, m.Clip[2] + dx, m.Clip[3] + dy}
 		}
-		c.X, c.Y, c.W, c.H = snap(x), snap(y), snap(x+w)-snap(x), snap(y+h)-snap(y)
-		*e.list.Boxes.At(int(c.Color >> 2)) = [4]float32{x - float32(c.X), y - float32(c.Y), w, h}
+		e.setBox(b, x, y, w, h)
 	}
 	return bg, b
+}
+
+// reservedBox is the index of the CmdBox record reserved with background
+// bg, -1 if none.
+func (e *engine) reservedBox(bg int) int {
+	if bg < -1 {
+		return -2 - bg
+	}
+	if e.hits {
+		for i := bg - 1; i >= max(bg-2, 0); i-- {
+			if e.list.Cmds.At(i).Kind == CmdBox {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// setBox places CmdBox record b at (x, y), w×h.
+func (e *engine) setBox(b int, x, y, w, h float32) {
+	c := e.list.Cmds.At(b)
+	c.X, c.Y, c.W, c.H = snap(x), snap(y), snap(x+w)-snap(x), snap(y+h)-snap(y)
+	*e.list.Boxes.At(int(c.Color >> 2)) = [4]float32{x - float32(c.X), y - float32(c.Y), w, h}
 }
 
 // addBox adds a CmdBox record for node n's box styled s at (x, y), w×h,

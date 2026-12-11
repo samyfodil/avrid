@@ -40,7 +40,7 @@ type row struct {
 	h, y, base  float32
 	inset       float32 // the least padding and border below a cell's content
 	dx, dy      float32 // the relative offset of the row and its group
-	bg, gbg     int32   // background commands of the row and of a group it starts, or -1
+	bg, gbg     int32   // backgrounds of the row and of a group it starts, as background gives them
 	cellBg      bool    // the row's background is a color its cells paint under them
 	gCellBg     bool    // the same for its group's
 	// The pending absolute boxes whose containing block is the row, and
@@ -735,7 +735,7 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 				gs, gOpen = e.enter(r.group, gst, kindFlow, g.w), true
 			}
 			if g.cellBg(e, e.styleOf(r.group)) {
-				g.row(e, ri).gbg = -1
+				g.row(e, ri).gbg = int32(e.boxOnly(r.group, e.styleOf(r.group)))
 			} else {
 				g.row(e, ri).gbg = int32(e.background(r.group, e.styleOf(r.group)))
 			}
@@ -747,7 +747,7 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 			rs = e.enter(r.node, rst, kindFlow, g.w)
 		}
 		if g.cellBg(e, rst) {
-			g.row(e, ri).bg, g.row(e, ri).cellBg = -1, true
+			g.row(e, ri).bg, g.row(e, ri).cellBg = int32(e.boxOnly(r.node, rst)), true
 		} else {
 			g.row(e, ri).bg = int32(e.background(r.node, rst))
 		}
@@ -870,7 +870,7 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		if r.gstart {
 			groupTop, gbg = r.y, r.gbg
 		}
-		if r.bg >= 0 {
+		if r.bg != -1 {
 			e.decorate(part(r.node), int(r.bg), cx+r.dx, r.y+r.dy, right-cx, r.h)
 		}
 		if r.p1 > r.p0 {
@@ -878,7 +878,7 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		}
 		if r.gend && r.group != 0 {
 			gx, gy := e.partOffset(r.group, g.w, fixedHeight(s))
-			if gbg >= 0 {
+			if gbg != -1 {
 				e.decorate(part(r.group), int(gbg), cx+gx, groupTop+gy, right-cx, r.y+r.h-groupTop)
 			}
 			if r.gp1 > r.gp0 {
@@ -905,7 +905,12 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 			base = r.y + r.h - r.inset - top
 		}
 	}
-	return e.captions(g, x, tableTop+bh, style.CaptionBottom) - top, base
+	end := e.captions(g, x, tableTop+bh, style.CaptionBottom)
+	// The table's box holds its captions, as Chrome's does.
+	if b := e.reservedBox(bg); b >= 0 && (tableTop > top || end > tableTop+bh) {
+		e.setBox(b, x, top, g.w, end-top)
+	}
+	return end - top, base
 }
 
 // captionMin is the widest min-content contribution of table n's
@@ -951,10 +956,10 @@ func (e *engine) layoutCell(g *grid, i int, cx float32) {
 	c.rowBg, c.groupBg = -1, -1
 	r := g.row(e, int(c.row))
 	if r.gCellBg {
-		c.groupBg = int32(e.background(r.group, e.styleOf(r.group)))
+		c.groupBg = e.colorUnder(e.styleOf(r.group))
 	}
 	if r.cellBg {
-		c.rowBg = int32(e.background(r.node, e.styleOf(r.node)))
+		c.rowBg = e.colorUnder(e.styleOf(r.node))
 	}
 	c.c0 = uint32(e.list.Cmds.Len())
 	cbh := e.cbh
@@ -1031,6 +1036,16 @@ func (e *engine) placeCells(g *grid) {
 		}
 		e.decorate(cs, int(c.bg), c.x+r.dx+dx, y+r.dy+dy, c.w, h)
 	}
+}
+
+// colorUnder reserves the background color of a row or group styled s
+// under one of its cells, which has its own box.
+func (e *engine) colorUnder(s *style.Style) int32 {
+	key := e.list.key
+	e.list.setKey(e.own)
+	i := e.list.background(s.Background)
+	e.list.setKey(key)
+	return int32(i)
 }
 
 // cellBg reports whether a row styled s paints only its background

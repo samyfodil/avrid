@@ -2850,8 +2850,8 @@ class Element extends Node {
 	get clientTop() { return Math.round(h.clientEdges(ref(this))[1]); }
 	// No style zooms: the zoom property is not applied.
 	get currentCSSZoom() { return 1; }
-	get scrollWidth() { if (viewportOf(this)) return h.viewportSize()[2]; const s = h.scrollBox(ref(this)); return s ? s[4] : this.clientWidth; }
-	get scrollHeight() { if (viewportOf(this)) return h.viewportSize()[3]; const s = h.scrollBox(ref(this)); return s ? s[5] : this.clientHeight; }
+	get scrollWidth() { if (viewportOf(this)) return h.viewportSize()[2]; const s = h.scrollBox(ref(this)); return s ? s[4] : Math.round(h.client(ref(this))[2]); }
+	get scrollHeight() { if (viewportOf(this)) return h.viewportSize()[3]; const s = h.scrollBox(ref(this)); return s ? s[5] : Math.round(h.client(ref(this))[3]); }
 	get scrollTop() { if (viewportOf(this)) return h.scroll()[1]; const s = h.scrollBox(ref(this)); return s ? s[1] : 0; }
 	set scrollTop(v) { scrollElement(this, undefined, +v || 0, false); }
 	get scrollLeft() { if (viewportOf(this)) return h.scroll()[0]; const s = h.scrollBox(ref(this)); return s ? s[0] : 0; }

@@ -229,6 +229,9 @@ func (e *engine) collapse(g *grid) {
 		}
 		noBorders(t)
 	}
+	if e.hits && !e.dry {
+		e.list.Collapsed.Push(Collapsed{g.n, t.Border})
+	}
 	e.binds.Push(binding{n: g.n, ref: g.styles})
 	for i := range g.ncells {
 		c := *g.cell(e, i)
@@ -253,6 +256,9 @@ func (e *engine) collapse(g *grid) {
 			}
 		}
 		noBorders(cs)
+		if e.hits && !e.dry {
+			e.list.Collapsed.Push(Collapsed{c.node, cs.Border})
+		}
 		e.binds.Push(binding{n: c.node, ref: ref})
 	}
 	g.s = t

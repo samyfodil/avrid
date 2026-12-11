@@ -2,6 +2,7 @@ package page
 
 import (
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/style"
 )
 
@@ -69,8 +70,9 @@ func (n Node) Offset() (parent Node, x, y, w, h float64) {
 			return parent, x, y, w, h
 		}
 		if !body {
-			px += float64(as.Border[style.Left])
-			py += float64(as.Border[style.Top])
+			bw, _ := p.borders(a, as)
+			px += float64(bw[style.Left])
+			py += float64(bw[style.Top])
 		}
 		return parent, x - px, y - py, w, h
 	}
@@ -104,6 +106,21 @@ func (p *Page) offsetStyle(r dom.Ref) *style.Style {
 	return style.Get(p.mem, sr)
 }
 
+// borders is the border widths box r styled s is laid out with, and
+// whether it is a table or cell in the collapsing border model, whose
+// borders are half its edges.
+func (p *Page) borders(r dom.Ref, s *style.Style) ([4]float32, bool) {
+	if p.list != nil {
+		cs := p.list.Collapsed.Slice()
+		for i := len(cs) - 1; i >= 0; i-- {
+			if cs[i].N == r {
+				return cs[i].W, true
+			}
+		}
+	}
+	return s.Border, false
+}
+
 // holdsFixed reports whether a box styled s is the containing block of
 // fixed boxes: transformed, filtered or with content-visibility.
 func (p *Page) holdsFixed(s *style.Style) bool {
@@ -115,15 +132,107 @@ func (p *Page) holdsFixed(s *style.Style) bool {
 }
 
 // Client is n's clientWidth and clientHeight for a box that does not
-// scroll its overflow: its padding box; zero for an inline box that is
-// not replaced or for no box.
+// scroll its overflow: its padding box, or a table's border box as
+// Chrome gives it, having no table wrapper box to give that of; zero for
+// an inline box that is not replaced or for no box.
 func (n Node) Client() (w, h float64) {
 	if m, ok := n.viewed(); ok {
 		m.p.in(func() { w, h = m.Client() })
 		return
 	}
-	w, h, _, _ = n.clientBox()
+	w, h, _, _ = n.clientBox(false)
 	return w, h
+}
+
+// ScrollSize is n's scrollWidth and scrollHeight for a box that does
+// not scroll its overflow: its padding box, grown right and down over the
+// border boxes overflowing it, where layout and whole-pixel moves put
+// them, but for those a box in it clips or that are positioned in a box
+// outside it; zero for an inline box that is not replaced or for no box.
+func (n Node) ScrollSize() (w, h float64) {
+	if m, ok := n.viewed(); ok {
+		m.p.in(func() { w, h = m.ScrollSize() })
+		return
+	}
+	w, h, _, _ = n.clientBox(true)
+	p := n.p
+	r := n.ref()
+	if (w == 0 && h == 0) || p.list == nil || p.list.Boxes.Len() == 0 {
+		return w, h
+	}
+	cmds := p.list.Cmds.Slice()
+	var x0, y0 float64
+	own := false
+	for _, i := range p.boxesOf(r) {
+		if cmds[i].Color&layout.BoxGenerated == 0 {
+			b := p.list.Box(&cmds[i])
+			s := p.offsetStyle(r)
+			bw, collapsed := p.borders(r, s)
+			x0, y0, own = float64(b[0]+bw[style.Left]), float64(b[1]+bw[style.Top]), true
+			// A table's collapsed edges overflow its padding box by their
+			// outer halves.
+			if collapsed && (s.Display == style.DisplayTable || s.Display == style.DisplayInlineTable) {
+				w, h = max(w, float64(b[2]-bw[style.Left])), max(h, float64(b[3]-bw[style.Top]))
+			}
+			break
+		}
+	}
+	if !own {
+		return w, h
+	}
+	grow := func(i int32) {
+		if b := p.list.Box(&cmds[i]); b[2] > 0 && b[3] > 0 {
+			w, h = max(w, float64(b[0]+b[2])-x0), max(h, float64(b[1]+b[3])-y0)
+		}
+	}
+	for _, i := range p.boxesOf(r) {
+		if cmds[i].Color&layout.BoxGenerated != 0 {
+			grow(i)
+		}
+	}
+	for d := nextNode(p.doc, r, r); d != 0; d = nextNode(p.doc, d, r) {
+		if bs := p.boxesOf(d); len(bs) > 0 && p.overflowsInto(d, r) {
+			for _, i := range bs {
+				grow(i)
+			}
+		}
+	}
+	return w, h
+}
+
+// overflowsInto reports whether the boxes of d, in box e, overflow into
+// e: no box between clips them, and they are positioned in e or a box in
+// it if positioned.
+func (p *Page) overflowsInto(d, e dom.Ref) bool {
+	abs, fixed := false, false
+	for a := d; a != e; a = p.doc.Parent(a) {
+		if a == 0 {
+			return false
+		}
+		s := p.offsetStyle(a)
+		if s == nil {
+			continue
+		}
+		if a != d {
+			if s.Position != style.PosStatic || p.holdsFixed(s) {
+				abs = false
+			}
+			if p.holdsFixed(s) {
+				fixed = false
+			}
+			if !abs && !fixed && (s.OverflowX() != style.OverflowVisible || s.OverflowY() != style.OverflowVisible) {
+				return false
+			}
+		}
+		switch s.Position {
+		case style.PosAbsolute:
+			abs = true
+		case style.PosFixed:
+			fixed = true
+		}
+	}
+	es := p.offsetStyle(e)
+	return es != nil && (!abs || es.Position != style.PosStatic || p.holdsFixed(es)) && (!fixed || p.holdsFixed(es))
 }
 
 // ClientEdges is the width of an element's left and top borders, which
@@ -133,11 +242,11 @@ func (n Node) ClientEdges() (left, top float64) {
 		m.p.in(func() { left, top = m.ClientEdges() })
 		return
 	}
-	_, _, left, top = n.clientBox()
+	_, _, left, top = n.clientBox(true)
 	return left, top
 }
 
-func (n Node) clientBox() (w, h, left, top float64) {
+func (n Node) clientBox(padding bool) (w, h, left, top float64) {
 	if n.Type() != ElementNode {
 		return 0, 0, 0, 0
 	}
@@ -149,7 +258,14 @@ func (n Node) clientBox() (w, h, left, top float64) {
 	if s == nil || s.Display == style.DisplayInline && !replaced[n.LocalName()] {
 		return 0, 0, 0, 0
 	}
-	w -= float64(s.Border[style.Left] + s.Border[style.Right])
-	h -= float64(s.Border[style.Top] + s.Border[style.Bottom])
-	return max(w, 0), max(h, 0), float64(s.Border[style.Left]), float64(s.Border[style.Top])
+	bw, _ := n.p.borders(n.ref(), s)
+	left, top = float64(bw[style.Left]), float64(bw[style.Top])
+	// Chrome gives a table's border box, as it has no table wrapper box
+	// for the padding box of.
+	if !padding && (s.Display == style.DisplayTable || s.Display == style.DisplayInlineTable) {
+		return w, h, left, top
+	}
+	w -= float64(bw[style.Left] + bw[style.Right])
+	h -= float64(bw[style.Top] + bw[style.Bottom])
+	return max(w, 0), max(h, 0), left, top
 }

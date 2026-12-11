@@ -667,6 +667,9 @@ type List struct {
 	// Moved, with Boxes, are the boxes whose transforms moved them by
 	// whole pixels where layout placed them, and by how much.
 	Moved pagemem.Vec[Moved]
+	// Collapsed, with Boxes, are the border widths of the tables and cells
+	// laid out in the collapsing border model, half their edges'.
+	Collapsed pagemem.Vec[Collapsed]
 	// Media, with Boxes, are the images of elements and their
 	// backgrounds the commands draw.
 	Media pagemem.Vec[Media]
@@ -812,6 +815,13 @@ type Composited struct {
 type Moved struct {
 	N      dom.Ref
 	DX, DY float32
+}
+
+// Collapsed is box N's border widths, top, right, bottom and left, as a
+// table or cell laid out in the collapsing border model.
+type Collapsed struct {
+	N dom.Ref
+	W [4]float32
 }
 
 // Sticky is a box sticky in the viewport that a list draws apart, as
