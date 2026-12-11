@@ -199,6 +199,9 @@ func (e *engine) clipStart(bs *boxState, n dom.Ref, s *style.Style) {
 		return
 	}
 	bs.clipAt = int32(e.list.openClip(uint32(e.xformRec)))
+	if x, y := s.OverflowX(), s.OverflowY(); e.focus != 0 && !e.dry && (x >= style.OverflowScroll || y >= style.OverflowScroll) {
+		e.scrollers.Push(uint32(bs.clipAt))
+	}
 	bs.left, bs.right, e.left, e.right = e.left, e.right, posInf, negInf
 	// Content clipped to rounded corners paints into a layer of its own,
 	// composited through them; the box's background, borders and shadows

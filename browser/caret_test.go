@@ -213,11 +213,12 @@ func TestShadowSelectionChrome(t *testing.T) {
 // testdata/selpaint/img.html, as high as their lines, in the empty
 // hosts of testdata/selpaint/empty.html, and in the text fields of
 // testdata/selpaint/field.html, which show neither caret nor highlight
-// while they have focus and the document's selection is elsewhere
-// (zz_loc/selpaint/field.mjs). Chrome clips
-// the glyphs at a fractional edge of a selection anti-aliased, where
-// avrid clips them at the highlight's whole pixels: the columns listed
-// for a case may differ.
+// while they have focus and the document's selection is elsewhere, the
+// page then showing its own, and draw the text after a caret's focus ring
+// grayscale antialiased (zz_loc/selpaint/field.mjs). Chrome paints the
+// glyphs that are not selected whole before the selection's translucent
+// highlight, where avrid clips them out of it: the columns listed for a
+// case, at a fractional edge of its selection, may differ.
 func TestSelectionPaintChrome(t *testing.T) {
 	src, err := os.ReadFile("testdata/selpaint/sel.html")
 	if err != nil {
@@ -237,7 +238,7 @@ func TestSelectionPaintChrome(t *testing.T) {
 	}
 	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 240}, map[string]string{"/": string(src), "/img": string(img), "/empty": string(empty), "/field": string(field)})
 	ctx := context.Background()
-	edges := map[string][]int{"within": {28}, "shiftclick": {40}, "unselectable": {201}}
+	edges := map[string][]int{"within": {28}, "shiftclick": {40}, "unselectable": {201}, "field-range": {19, 32}}
 	names := []string{"within", "blocks", "inline", "all", "element", "caret", "caretbr", "caretend",
 		"caretmid", "caretwrap", "caretup", "caretblock", "edrange", "none", "click", "shiftclick", "unselectable"}
 	for _, n := range []string{"before", "after", "alonebefore", "aloneafter", "onlybefore", "onlyafter"} {
@@ -246,7 +247,7 @@ func TestSelectionPaintChrome(t *testing.T) {
 	for _, n := range "abcdefghi" {
 		names = append(names, "empty-"+string(n))
 	}
-	for _, n := range []string{"away", "awaycaret", "area", "areacaret"} {
+	for _, n := range []string{"caret", "range", "away", "awaycaret", "awaytext", "back", "area", "areacaret"} {
 		names = append(names, "field-"+n)
 	}
 	for _, name := range names {

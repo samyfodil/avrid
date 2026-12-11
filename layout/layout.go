@@ -22,7 +22,7 @@ type engine struct {
 	clamp     lineClamp           // the line clamp the lines being laid out count toward
 	focus     dom.Ref             // the focused element, which shows a caret if a text field
 	caretCmd  int                 // 1 + the command drawing its caret, if drawn
-	fields    pagemem.Vec[uint32] // with a focus, the first command of each text field's text
+	natives   pagemem.Vec[uint32] // with a focus, the native backgrounds of form controls
 	sel       Selection           // of the focused text field
 	docSel    *DocSelection       // the document's, to paint
 	lineNext  dom.Ref             // the block the next lines laid out are before, which they take
@@ -380,6 +380,10 @@ type engine struct {
 	// wide along their middle, as Blink draws a ring of even width whose
 	// corners are concentric circles.
 	shapeStroke int32
+	// scrolled and scrollers are, with a focus, the commands of what text
+	// areas scroll and the overflow clips the user scrolls.
+	scrolled  pagemem.Vec[scrolled]
+	scrollers pagemem.Vec[uint32]
 }
 
 // glyphSlot is an entry of the page's direct-mapped glyph cache, in front of
@@ -536,7 +540,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		rclips:     pagemem.NewVec[roundClip](scratch, 0),
 		rwraps:     pagemem.NewVec[int32](scratch, 0),
 		ports:      pagemem.NewVec[scrollPort](scratch, 0),
-		fields:     pagemem.NewVec[uint32](scratch, 0),
+		natives:    pagemem.NewVec[uint32](scratch, 0),
 		fixedBgs:   pagemem.NewVec[fixedBg](scratch, 0),
 		port:       -1,
 		focus:      css.Autofocus(d),
@@ -544,6 +548,9 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		viewH:      height,
 		bfc:        bfc{top: negInf},
 		fixedShift: fixedShift,
+
+		scrolled:  pagemem.NewVec[scrolled](scratch, 0),
+		scrollers: pagemem.NewVec[uint32](scratch, 0),
 	}
 	if res != nil && res.Rasters != nil {
 		res.Rasters.begin()
@@ -659,6 +666,16 @@ func (e *engine) pinY() float32 {
 func (e *engine) finish() {
 	e.roundTurned()
 	e.retile(false)
+	var clips []uint32
+	if e.caretCmd != 0 {
+		// The overflow clip each command is in, which ordering drops
+		// from those it does not cut.
+		v := pagemem.MakeVec[uint32](e.scratch, e.list.Cmds.Len())
+		clips = v.Slice()
+		for i, c := range e.list.Cmds.Slice() {
+			clips[i] = c.Clip
+		}
+	}
 	e.order(e.frame)
 	e.list.Layers += e.borderDepth
 	// The paths were filled in the tiles of a tall page.
@@ -674,7 +691,7 @@ func (e *engine) finish() {
 		e.retileLayers()
 		e.unlayer(-1)
 	}
-	e.grayAfterCaret()
+	e.grayAfterCaret(clips)
 	e.releaseRaster()
 }
 

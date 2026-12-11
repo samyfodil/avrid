@@ -443,9 +443,11 @@ Each test:
   2px strokes, white outside, with the theme's corners on a native control)
   and, in a text field that isn't read-only or in focused editable content, a
   1px caret in `caret-color`. Text painted after the caret is drawn
-  grayscale, as Chrome draws it in a layer of its own, unless a text field
-  comes first; Chrome sometimes puts later text back on the LCD layer (after
-  a form holding another field) and avrid doesn't. `:visited`,
+  grayscale where Chrome paints it in a layer over the caret's: in a chunk
+  of paint that reaches the caret or that layer, as the focus ring does, or
+  that the layer takes in without growing too sparse, unless it is on an
+  opaque background there. avrid splits chunks at boxes with a layer of
+  their own and at overflow clips only. `:visited`,
   `:hover`, `:active` and the other dynamic pseudo-classes never match.
 - `<link>`, `@import`, images and fonts load through `Options.Resources`, which
   `data:` URLs skip: they are decoded in place.

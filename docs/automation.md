@@ -255,8 +255,13 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   but at the start of a line, and after the last word of a wrapped line when a move left it there;
   beside an atom, as high as the line, at the atom's left edge before it and inside its right
   edge after it; in an empty host, in the middle of its line, at its start past the indent, or
-  in its middle or at its end as `text-align` has it. Text painted after the caret is drawn
-  grayscale, as Chrome draws it in a layer of its own.
+  in its middle or at its end as `text-align` has it. Chrome composites the caret, a text
+  field's too, and draws grayscale the text it then paints in a layer over it: in a chunk of
+  paint, a box with a layer of its own or what an overflow clip holds being one apart, that
+  reaches the caret or such a layer, as a focus ring does, or that such a layer takes in without
+  growing too sparse, unless the text is on an opaque background there; the rest stays LCD
+  antialiased on the page. avrid splits chunks at those boxes and clips only, where Chrome also
+  splits them at other changes of transform, clip or effect.
 - `execCommand` does `insertText`, `delete`, `forwardDelete`, `insertParagraph`,
   `insertLineBreak` and `selectAll`, in the host the selection is in or in the focused text
   field, firing `input` but not `beforeinput`. `queryCommandSupported` and
@@ -317,7 +322,8 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   that selection back; redoing selects what went in.
 - A text field that has focus while the document's selection is elsewhere, as a script or
   undoing a drop from other content leaves it, reads its selection as 0 to 0 and takes nothing
-  typed, as in Chrome, until its selection is set or it is focused again.
+  typed, as in Chrome, until its selection is set or it is focused again. It then shows neither
+  caret nor highlight, and the document's selection is painted.
 - A dragged image carries the address of the link it is in or its own, its markup and its
   file. The file reaches the page's `dragstart`, `drag` and `dragend` but not what it is
   dropped on, as in Chrome driven by Playwright, whose drags carry no file data. A script
@@ -393,8 +399,9 @@ Differences from Chrome:
   ArrowDown, Home and End do not move it, its selection is not painted, text is taken to show
   where white space does not collapse it away, and an element focused in it keeps focus when
   it is hidden.
-- Chrome clips the glyphs at a fractional edge of a selection anti-aliased; avrid clips them at
-  the highlight's whole pixels, so a glyph cut by the edge can differ in that column. The caret
+- Chrome paints the glyphs of a text that are not selected whole, before the selection's
+  translucent highlight, which they then show through; avrid clips them out of the highlight's
+  whole pixels, so a glyph reaching across a fractional edge can differ in that column. The caret
   does not blink, and the selection keeps its colors when the window loses focus, where Chrome
   greys it.
 

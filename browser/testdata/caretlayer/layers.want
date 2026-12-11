@@ -1,0 +1,20 @@
+nooutline: p:lcd a:lcd b:lcd
+ring: p:lcd a:gray b:gray
+positioned: q:lcd p:lcd a:gray
+sameline: a:gray b:gray
+textarea: a:gray b:gray
+editable: a:gray b:gray
+clipped: a:lcd b:lcd
+list: t:gray s:gray h:gray d:gray e:gray
+listarea: t:lcd s:gray h:gray d:gray e:gray
+listedit: t:lcd s:lcd h:lcd d:lcd e:lcd
+editfirst: i:lcd d:gray
+twoinputs: a:lcd b:gray
+opaque: a:gray
+areahidden: a:lcd
+nextinput: a:lcd
+roundarea: a:gray
+squarearea: a:lcd
+roundhidden: a:lcd
+roundscroll: a:gray
+squarescroll: a:lcd

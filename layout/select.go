@@ -149,8 +149,8 @@ func (e *engine) selSpan(lo, hi int32) (a, b int32, ok bool) {
 // highlight's rectangle clip, then those of characters in bytes [a, b) of
 // it in the selection's text color inside it. It returns the pen after it.
 //
-// Chrome's clips are anti-aliased at the selection's fractional edges;
-// these are the whole pixels of the highlight.
+// Chrome paints the glyphs not selected whole before the highlight, which
+// they then show through where they reach into it; these leave it out.
 func (e *engine) selGlyphs(t []byte, s *style.Style, x, baseline float32, rtl bool, ctx uint8, a, b int32, clip [4]int32) float32 {
 	if rtl {
 		t = e.mirrored(t)

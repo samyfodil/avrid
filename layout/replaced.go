@@ -555,7 +555,6 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			return w, h, b
 		}
 		e.decorate(s, bg, x0, y0, bw, bh)
-		e.field(e.list.Cmds.Len())
 		// Blink clips the text to the content box, padded above and below.
 		saved := e.list.clip
 		k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
@@ -622,7 +621,6 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 	case dom.TagTextarea:
 		e.decorate(s, bg, x0, y0, bw, bh)
 		c0 := e.list.Cmds.Len()
-		e.field(c0)
 		base := e.items.Len()
 		e.inSpace = false
 		sel := e.selField(n)
@@ -646,6 +644,14 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			e.areaCaret(n, s, cx, cy)
 		}
 		e.clip(c0, cx, cy, cx+cw, cy+ch)
+		// Blink lets the user scroll a text area unless it hides its
+		// overflow, visible taken for auto.
+		if x, y := s.OverflowX(), s.OverflowY(); e.focus != 0 && !e.dry && !(x == style.OverflowHidden && y == style.OverflowHidden) {
+			p := &s.Pad
+			hi := uint32(e.list.Cmds.Len())
+			at := e.mark(cx-p[style.Left], cy-p[style.Top])
+			e.scrolled.Push(scrolled{lo: uint32(c0), hi: hi, at: at, w: p[style.Left] + cw + p[style.Right], h: p[style.Top] + ch + p[style.Bottom]})
+		}
 		if !s.X(e.mem).NoResize {
 			e.resizeGrip(snap(x0+bw), snap(y0+bh), s.Scheme == style.SchemeDark)
 		}
@@ -781,54 +787,14 @@ func (e *engine) editing(n dom.Ref) bool {
 	return !ro
 }
 
-// field notes that a text field's text starts at command c.
-func (e *engine) field(c int) {
-	if e.focus != 0 && !e.dry {
-		e.fields.Push(uint32(c))
-	}
-}
-
-// grayAfterCaret draws grayscale the LCD glyphs painted after a focused
-// text field's caret: Chrome paints them in a layer of their own above the
-// caret's, which is not opaque, unless a text field comes first, which
-// Chrome keeps with what is under the caret.
-func (e *engine) grayAfterCaret() {
-	if e.caretCmd == 0 {
-		return
-	}
-	cmds := e.list.Cmds.Slice()
-	fields := e.fields.Slice()
-	slices.Sort(fields)
-	at := uint32(e.caretCmd - 1)
-	after, gray := false, false
-	for _, r := range e.list.Order.Slice() {
-		for i := r.Lo; i < r.Hi; i++ {
-			c := &cmds[i]
-			if !after {
-				after = i == at
-				continue
-			}
-			if !gray {
-				if _, ok := slices.BinarySearch(fields, i); ok {
-					return
-				}
-				gray = c.Kind == CmdGlyphLCD || c.Kind == CmdGlyphLCDMask
-			}
-			switch c.Kind {
-			case CmdGlyphLCD:
-				c.Kind = CmdGlyphGray
-			case CmdGlyphLCDMask:
-				c.Kind = CmdGlyphGrayMask
-			}
-		}
-	}
-}
-
 // native draws a text field, button, text area or menu list in its native
 // look into the border box [x0, x1)×[y0, y1): its background (the reserved
 // slot bg) and a 1px edge whose corner pixels are left out, Chrome's 2px
 // rounding at this size, in border color border if k has NativeEdge.
 func (e *engine) native(k uint8, dark bool, border uint32, bg int, x0, y0, x1, y1 int32) {
+	if bg >= 0 && e.focus != 0 && !e.dry {
+		e.natives.Push(uint32(bg))
+	}
 	if bg >= 0 {
 		c := e.list.Cmds.At(bg)
 		c.X, c.Y, c.W, c.H = x0+1, y0+1, max(x1-x0-2, 0), max(y1-y0-2, 0)

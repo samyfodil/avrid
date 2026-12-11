@@ -130,11 +130,12 @@ func nodeAfter(d *dom.Document, n dom.Ref) dom.Ref {
 }
 
 // selected is docSelection before it leaves out the ends past the last
-// of the selection that shows.
+// of the selection that shows: none while a focused text field holds
+// the selection, as one that is elsewhere does not.
 func (p *Page) selected() *layout.DocSelection {
 	s := p.docSel
 	d := p.doc
-	if !s.shows() || !p.alive(s.start) || !p.alive(s.end) || p.Focused().IsTextField() {
+	if f := p.Focused(); !s.shows() || !p.alive(s.start) || !p.alive(s.end) || f.IsTextField() && !f.selectionAway() {
 		return nil
 	}
 	if s.start == s.end && s.so == s.eo {
