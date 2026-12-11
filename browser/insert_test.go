@@ -11,47 +11,47 @@ import (
 // insertDiffers are the cases of testdata/paste/insert.json whose
 // result differs from Chrome's, by why.
 var insertDiffers = map[string]string{
-	// Chrome keeps comments, in places of their own.
-	`"<!--c-->X" @ "abc" t0:0`:                        "comment",
-	`"<!--c-->X" @ "abc" t0:1`:                        "comment",
-	`"<!--c-->X" @ "abc" t0:3`:                        "comment",
-	`"<!--c-->X" @ "<div>abc</div>" t0:1`:             "comment",
-	`"<!--c-->X" @ "<div>abc</div>" t0:3`:             "comment",
-	`"<!--c-->X" @ "ab<div>cd</div>" t1:2`:            "comment",
-	`"<!--c-->X" @ "<div>ab</div><div>cd</div>" t1:0`: "comment",
-	// Text that markup came down to joins the text before it alone.
-	`"<span>X</span>" @ "abc" t0:1`:                   "text",
-	`"<style>b{}</style>X" @ "abc" t0:1`:              "text",
-	`"<span>X</span>" @ "<a href=\"#\">abc</a>" t0:1`: "text",
 	// Chrome puts blocks in a link as inline blocks in links of their
 	// own.
 	`"<div>X</div>" @ "<a href=\"#\">abc</a>" t0:1`:             "link",
 	`"<div>X</div><div>Y</div>" @ "<a href=\"#\">abc</a>" t0:1`: "link",
-	// Chrome selects the text after a script it drops.
-	`"X<script>window.ran=1</script>Y" @ "<div>abc</div>" t0:1`: "script",
-	// Empty blocks.
-	`"<p></p>" @ "abc" t0:0`:                        "empty",
-	`"<p></p>" @ "abc" t0:1`:                        "empty",
-	`"<p></p>" @ "abc" t0:3`:                        "empty",
-	`"<p></p>" @ "<div>abc</div>" t0:1`:             "empty",
-	`"<p></p>" @ "<div>abc</div>" t0:3`:             "empty",
-	`"<p></p>" @ "<div>abc</div>" t0:0`:             "empty",
-	`"<p></p>" @ "ab<div>cd</div>" t1:2`:            "empty",
-	`"<p></p>" @ "<div>ab</div><div>cd</div>" t1:0`: "empty",
-	`"<div></div>X" @ "abc" t0:0`:                   "empty",
-	`"<div></div>X" @ "abc" t0:1`:                   "empty",
-	`"<div></div>X" @ "abc" t0:3`:                   "empty",
-	`"<div></div>X" @ "<div>abc</div>" t0:1`:        "empty",
-	`"<div></div>X" @ "<div>abc</div>" t0:3`:        "empty",
-	`"<div></div>X" @ "ab<div>cd</div>" t1:2`:       "empty",
-	// Chrome leaves a line break in bold, and takes apart a block a line
-	// break is in.
-	`"<div>X</div><div>Y</div>" @ "<b>abc</b>" t0:1`:                           "line break",
-	`"<div>X</div><div>Y</div>" @ "<div>ab<br>cd</div>" t0:2`:                  "line break",
-	`"<div>X</div><div>Y</div>" @ "<div>ab<br>cd</div>" t1:0`:                  "line break",
-	`"<div>X</div><div>Y</div>" @ "x<b>abc</b>y" t1:3`:                         "line break",
-	`"<div>X</div><div>Y</div>" @ "<span style=\"color:red\">abc</span>" t0:1`: "line break",
-	`"<div>X</div><div>Y</div>" @ "<b><i>abc</i></b>" t0:1`:                    "line break",
+	// Chrome keeps the comments of markup with blocks in it.
+	`"<!--c--><div>X</div>" @ "abc" t0:0`:                        "comment",
+	`"<!--c--><div>X</div>" @ "abc" t0:1`:                        "comment",
+	`"<!--c--><div>X</div>" @ "abc" t0:3`:                        "comment",
+	`"<!--c--><div>X</div>" @ "<div>abc</div>" t0:1`:             "comment",
+	`"<!--c--><div>X</div>" @ "<div>abc</div>" t0:3`:             "comment",
+	`"<!--c--><div>X</div>" @ "<div>abc</div>" t0:0`:             "comment",
+	`"<!--c--><div>X</div>" @ "ab<div>cd</div>" t1:2`:            "comment",
+	`"<!--c--><div>X</div>" @ "<div>ab</div><div>cd</div>" t1:0`: "comment",
+	`"<!--c--><div>X</div>" @ "<b>abc</b>" t0:1`:                 "comment",
+	`"<!--c--><div>X</div>" @ "<div>ab<br>cd</div>" t0:1`:        "comment",
+	`"<!--c--><div>X</div>" @ "<div>ab<br>cd</div>" t1:1`:        "comment",
+	`"<!--c--><div>X</div>" @ "<ul><li>abc</li></ul>" t0:1`:      "comment",
+	`"<div>X</div><!--c-->" @ "abc" t0:0`:                        "comment",
+	`"<div>X</div><!--c-->" @ "abc" t0:1`:                        "comment",
+	`"<div>X</div><!--c-->" @ "abc" t0:3`:                        "comment",
+	`"<div>X</div><!--c-->" @ "<div>abc</div>" t0:1`:             "comment",
+	`"<div>X</div><!--c-->" @ "<div>abc</div>" t0:3`:             "comment",
+	`"<div>X</div><!--c-->" @ "<div>abc</div>" t0:0`:             "comment",
+	`"<div>X</div><!--c-->" @ "ab<div>cd</div>" t1:2`:            "comment",
+	`"<div>X</div><!--c-->" @ "<div>ab</div><div>cd</div>" t1:0`: "comment",
+	`"<div>X</div><!--c-->" @ "<b>abc</b>" t0:1`:                 "comment",
+	`"<div>X</div><!--c-->" @ "<div>ab<br>cd</div>" t0:1`:        "comment",
+	`"<div>X</div><!--c-->" @ "<div>ab<br>cd</div>" t1:1`:        "comment",
+	`"<div>X</div><!--c-->" @ "<ul><li>abc</li></ul>" t0:1`:      "comment",
+	`"<div><!--c-->X</div>" @ "<div>ab<br>cd</div>" t0:1`:        "comment",
+	`"<div><!--c-->X</div>" @ "<div>ab<br>cd</div>" t1:1`:        "comment",
+	// Chrome splits a block whose line markup that ends in a comment goes
+	// into the middle of, and reports failure.
+	`"X<!--c-->" @ "<div>abc</div>" t0:1`:              "comment",
+	`"X<!--c-->" @ "<div>ab<br>cd</div>" t0:1`:         "comment",
+	`"X<!--c-->" @ "<div>ab<br>cd</div>" t1:1`:         "comment",
+	`"<!--a-->X<!--b-->" @ "<div>abc</div>" t0:1`:      "comment",
+	`"<!--a-->X<!--b-->" @ "<div>ab<br>cd</div>" t0:1`: "comment",
+	`"<!--a-->X<!--b-->" @ "<div>ab<br>cd</div>" t1:1`: "comment",
+	// Chrome puts the caret into the text before what goes into a cell.
+	`"<span>X</span>" @ "<table><tr><td>abc</td></tr></table>" t0:1`: "cell",
 }
 
 // TestInsertHTMLChrome inserts markup by execCommand's insertHTML, as

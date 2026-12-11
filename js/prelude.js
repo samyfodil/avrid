@@ -8926,7 +8926,7 @@ function insertHTML(host, html) {
 	t.innerHTML = html;
 	const f = t.content, z = f.lastChild;
 	if (z?.nodeType === 3 && !z.data.trim() && isBlock(z.previousSibling) && failsAtEnd(host, f)) return false;
-	insertFragment(host, f);
+	insertFragment(host, f, false, true);
 	return true;
 }
 
@@ -8957,14 +8957,14 @@ let lineHoldersOff = false;
 const keepsWhite = n => /^(pre|textarea|listing|plaintext|xmp)$/.test(n.localName);
 
 // cleanFragment drops from fragment f what Chrome does not insert of it:
-// comments, style sheets and what belongs in a head, spans that carry
-// nothing, and white space that does not show at the ends of blocks and
-// between them.
-function cleanFragment(f) {
+// comments, unless keepComments, style sheets and what belongs in a head,
+// spans that carry nothing, and white space that does not show at the
+// ends of blocks and between them.
+function cleanFragment(f, keepComments = false) {
 	const walk = n => {
 		for (let c = n.firstChild; c;) {
 			const next = c.nextSibling;
-			if (c.nodeType === 8 || c.nodeType === 7) c.remove();
+			if (c.nodeType === 8 && !keepComments || c.nodeType === 7) c.remove();
 			else if (c.nodeType === 1) {
 				if (/^(style|meta|title|link|base)$/.test(c.localName)) c.remove();
 				else if (c.localName !== 'template') {
@@ -9106,14 +9106,35 @@ function takeLine(l, c, keep) {
 // in left out, but for lists, tables, quotes and rules, and headings
 // that do not land in one; where a block taken out leaves two lines one,
 // a <br> keeps them two. With endBreak, as for pasted text that ends in a
-// line break, its last line joins none, and endLine ends it.
-function insertFragment(host, f, endBreak = false) {
+// line break, its last line joins none, and endLine ends it. With
+// comments, markup with no lines keeps its comments, as Chrome's
+// insertHTML does: where they go in, but in a block, whose line Chrome
+// moves without them, where blockComments puts them.
+function insertFragment(host, f, endBreak = false, comments = false) {
 	if (!f.firstChild) return;
 	const single = f.childNodes.length === 1 && f.firstChild.nodeType === 3;
-	if (!single) cleanFragment(f);
-	if (!f.firstChild) return;
 	let [n, o] = caret();
+	const n0 = n, o0 = o;
 	let b = blockOf(n, host);
+	if (!single && b !== host && n !== b && b.parentNode === host && !keptBlocks.has(b.localName) && !lineHolders.has(b.localName) &&
+		hasLines(f, true) && [...b.childNodes].some(x => isBr(x) && showsBetween(b, indexOf(x) + 1, b, b.childNodes.length))) {
+		// Chrome takes apart a block a line break parts that blocks go into,
+		// its lines left in its place with a line break after them.
+		b.after(document.createElement('br'));
+		b.replaceWith(...b.childNodes);
+		b = host;
+	}
+	// The inline elements the caret is in, from the innermost, unless it is
+	// at their start.
+	let styled = [];
+	for (let e = n.nodeType === 3 ? n.parentNode : n; e !== b; e = e.parentNode) styled.push(e);
+	if (styled.length && !showsBetween(styled.at(-1), 0, n, o)) styled = [];
+	const atBlockStart = b !== host && !showsBetween(b, 0, n, o);
+	// Chrome moves the line inline content goes into, writing it anew, but
+	// in host or a list item.
+	const movesLine = b !== host && b.localName !== 'li';
+	if (!single) cleanFragment(f, comments && !hasLines(f) && (!lineHolders.has(b.localName) || b.localName === 'li'));
+	if (!f.firstChild) return;
 	if (b.localName === 'li' && f.childNodes.length === 1 && /^(ul|ol)$/.test(f.firstChild.localName)) {
 		const list = f.firstChild;
 		list.replaceWith(...list.childNodes);
@@ -9128,10 +9149,36 @@ function insertFragment(host, f, endBreak = false) {
 		if (n === b && o > indexOf(line.br)) o--;
 		line.br.remove();
 	}
+	const showsNothing = !ins.some(x => x.nodeType !== 8 && shows(x));
+	if (showsNothing && !atLineStart && !atLineEnd && line.last && !lineHolders.has(b.localName) && (movesLine || ins.some(x => x.nodeType === 1))) {
+		// What goes in mid-line shows nothing: Chrome puts it after the
+		// line, splitting its block there, and the caret on an empty line
+		// after it.
+		const at = line.br ?? line.last.nextSibling;
+		if (b === host) {
+			const ref = at ?? b.appendChild(document.createElement('br'));
+			b.insertBefore(f, ref);
+			setCaret(b, indexOf(ref));
+		} else {
+			const nb = b.cloneNode(false);
+			for (let x = at; x;) {
+				const next = x.nextSibling;
+				nb.append(x);
+				x = next;
+			}
+			if (!nb.firstChild) nb.append(document.createElement('br'));
+			b.after(f, nb);
+			setCaret(nb, 0);
+		}
+		return;
+	}
 	const lines = !single && hasLines(f);
 	[n, o] = insertionPoint(n, o, b, single, lines && hasLines(f, true));
 	if (lone && n.nodeType === 3) {
 		const s = ins[0].data;
+		// Text that markup came down to joins the text before it alone, but
+		// in a line Chrome moves.
+		if (!single && !movesLine && o > 0 && o < n.data.length) n.splitText(o);
 		n.insertData(o, s);
 		let e = o + s.length;
 		const next = n.nextSibling;
@@ -9167,7 +9214,8 @@ function insertFragment(host, f, endBreak = false) {
 		}
 	}
 	c.insertBefore(f, ref);
-	const lastShown = ins.findLast(x => x.isConnected && rendered(x)) ?? ins.at(-1);
+	const before = ins[0].previousSibling;
+	const lastShown = ins.findLast(x => x.isConnected && x.nodeType !== 8 && rendered(x)) ?? ins.at(-1);
 	// The end of what went in: a place in text, (en, eo), or else the end
 	// of node endAt, found once all is in place.
 	let en = null, eo = 0, endAt = null;
@@ -9193,10 +9241,19 @@ function insertFragment(host, f, endBreak = false) {
 		return x.nodeType === 3;
 	};
 	const inline = x => x && !isBlock(x) && !isBr(x) && shows(x);
-	const fl = lineDown(ins[0], false), ll = isBr(ins.at(-1)) ? null : lineDown(ins.at(-1), true);
+	// Blocks that show nothing are no line of what goes in.
+	const s0 = ins.find(x => !(isBlock(x) && !shows(x))) ?? ins[0];
+	const fl = lineDown(s0, false), ll = isBr(ins.at(-1)) ? null : lineDown(ins.at(-1), true);
+	if (fl && !fl.chain.length) {
+		// A line of what goes in, not in a block of it, ends where it does.
+		const mine = new Set(ins), inLine = x => mine.has(x) && !isBlock(x) && !isBr(x);
+		let e = fl.first;
+		while (inLine(e.nextSibling)) e = e.nextSibling;
+		fl.last = e, fl.br = isBr(e.nextSibling) && mine.has(e.nextSibling) ? e.nextSibling : null;
+	}
 	const oneLine = fl && ll && fl.first === ll.first && fl.last === ll.last;
 	let first = ins[0], moved = null;
-	if (!atLineStart && fl && (fl.chain.length || split) && mergeable(fl) && leadsText(fl.first)) {
+	if (!atLineStart && fl && (fl.chain.length || split || s0 !== ins[0]) && mergeable(fl) && leadsText(fl.first)) {
 		const endGone = fl.br === lastShown && (fl.br.parentNode !== c || fl.br.nextSibling);
 		const t = takeLine(fl, c);
 		moved = t.nodes;
@@ -9207,7 +9264,7 @@ function insertFragment(host, f, endBreak = false) {
 			into.append(...moved);
 			moved[0] = first = join(prev, moved[0]);
 		} else {
-			const at = t.at ? t.next : ins[0];
+			const at = t.at && s0 === ins[0] ? t.next : ins[0];
 			for (const x of moved) c.insertBefore(x, at);
 			moved[0] = first = join(moved[0].previousSibling, moved[0]);
 			if (inline(moved.at(-1).nextSibling)) insertAt(document.createElement('br'), ...endOf(moved.at(-1)));
@@ -9241,7 +9298,21 @@ function insertFragment(host, f, endBreak = false) {
 				prev.remove();
 				prev = p;
 			}
-			if (t.at && inline(prev) && inline(t.next)) insertAt(document.createElement('br'), ...endOf(prev));
+			if (t.at && inline(prev) && inline(t.next)) {
+				const br = document.createElement('br');
+				insertAt(br, ...endOf(prev));
+				// Chrome leaves a line break in the style the caret was in
+				// before it.
+				if (b === host && styled.length && !styled.some(e => e.localName === 'a')) {
+					let x = document.createElement('br');
+					for (const e of styled) {
+						const c = e.cloneNode(false);
+						c.append(x);
+						x = c;
+					}
+					br.before(x);
+				}
+			}
 			if (dest?.isConnected) dest.before(...t.nodes);
 			else if (nextBlock?.isConnected) firstBlock(nextBlock).prepend(...t.nodes);
 			else c.append(...t.nodes);
@@ -9256,20 +9327,54 @@ function insertFragment(host, f, endBreak = false) {
 			if (t.nodes.length === 1) join(z, z.nextSibling);
 		}
 	}
-	if (first?.isConnected) join(first.previousSibling, first);
-	if (!lines && b !== host) {
+	let head = first;
+	if (first?.isConnected) {
+		// Chrome joins the text nodes around where what went in starts: the
+		// text before it, or, with nothing that shows before it on its
+		// line, the first it put in, that only comments come before.
+		const p = first.previousSibling;
+		const shownBefore = x => {
+			for (; x; x = x.previousSibling) {
+				if (isBr(x) || isBlock(x)) return false;
+				if (shows(x)) return true;
+			}
+			return false;
+		};
+		if (p?.nodeType === 3) head = join(p, first);
+		else if (!shownBefore(p)) {
+			const t = first.nodeType === 3 ? first : ins.find(x => x.isConnected && x.nodeType !== 8 && !(isBlock(x) && !shows(x)));
+			if (t?.nodeType === 3) join(t, t.nextSibling);
+		}
+	}
+	let outComments = null, gap = false, hadComments = false;
+	if (!lines && movesLine) {
+		const unshown = x => x.nodeType === 8 || x.localName === 'script';
+		const i0 = ins.findIndex(x => !unshown(x)), i1 = ins.findLastIndex(x => !unshown(x));
+		gap = ins.some((x, i) => i > i0 && i < i1 && unshown(x));
 		// Inline content that goes into a block's line is that line's
-		// anew, as Chrome moves it there: its scripts are gone and its
-		// texts join.
+		// anew, as Chrome moves it there: its scripts and comments are gone
+		// and its texts join.
+		outComments = ins.filter(x => x.nodeType === 8 && x.isConnected);
+		hadComments = outComments.length > 0;
 		for (const x of ins) {
-			if (x.localName === 'script') x.remove();
-			else if (x.nodeType === 1) for (const s of x.querySelectorAll('script')) s.remove();
+			if (x.nodeType === 8 || x.localName === 'script') x.remove();
+			else if (x.nodeType === 1) {
+				for (const s of x.querySelectorAll('script')) s.remove();
+				hadComments = dropComments(x) || hadComments;
+			}
 		}
 		let z = null;
 		for (const x of ins) if (x.isConnected) z = join(x.previousSibling, x);
+		if (!z && head?.isConnected) z = head;
+		if (!z && before?.isConnected) z = before;
 		if (z) join(z, z.nextSibling);
+		// A cell Chrome ends with a line break.
+		if (/^t[dh]$/.test(b.localName) && !isBr(b.lastChild)) b.append(document.createElement('br'));
 	}
 	if (!split && line.br?.isConnected && isBlock(line.br.previousSibling)) line.br.remove();
+	if (hadComments) blockComments(b, outComments, ins, atBlockStart, line.br);
+	// Where what went in shows nothing, the caret stays where it was.
+	if (showsNothing && n0.isConnected) en = n0, eo = Math.min(o0, nodeLength(n0)), endAt = null;
 	if (endAt) [en, eo] = endAt.isConnected ? endOf(endAt) : caret();
 	if (endAt === lastShown && isBr(lastShown) && lastShown.isConnected) {
 		const br = lastShown, after = br.nextSibling;
@@ -9277,7 +9382,54 @@ function insertFragment(host, f, endBreak = false) {
 		else [en, eo] = br.previousSibling?.nodeType === 3 ? [br.previousSibling, br.previousSibling.data.length] : [br.parentNode, indexOf(br)];
 	}
 	setCaret(en, eo);
+	// Chrome selects the rest of the line after what went in, when a script
+	// or comment it dropped came between what went into a line it moved.
+	if (gap && !atBlockStart && !atLineEnd && en.nodeType === 3 && eo < en.data.length) {
+		const r = newRange();
+		r.setStart(en, eo);
+		r.setEnd(en, en.data.length);
+		selection.range = r, selection.forward = true;
+	}
 	if (endBreak) endLine(host, atLineEnd);
+}
+
+// dropComments takes the comments out of element el, reporting whether
+// it had any.
+function dropComments(el) {
+	let had = false;
+	for (let c = el.firstChild; c;) {
+		const next = c.nextSibling;
+		if (c.nodeType === 8) c.remove(), had = true;
+		else if (c.nodeType === 1) had = dropComments(c) || had;
+		c = next;
+	}
+	return had;
+}
+
+// blockComments puts comments cs, which markup ins held, out of block b
+// its line went into, as Chrome leaves them, but those between content
+// that shows, which are gone: before b if the caret was at its start, the
+// comments that come before that content only if something shows before
+// b; or else after the line, which br ended, splitting b there, as any
+// comment that went in does.
+function blockComments(b, cs, ins, atStart, br) {
+	const lead = ins.findIndex(x => x.nodeType !== 8), trail = ins.findLastIndex(x => x.nodeType !== 8);
+	cs = cs.filter(c => lead < 0 || ins.indexOf(c) < lead || ins.indexOf(c) > trail);
+	if (atStart) {
+		if (!cs.length) return;
+		let p = b.previousSibling;
+		while (p && !shows(p)) p = p.previousSibling;
+		b.before(...(p || lead < 0 ? cs : cs.filter(c => ins.indexOf(c) > lead)));
+		return;
+	}
+	if (br?.parentNode === b && showsBetween(b, indexOf(br) + 1, b, b.childNodes.length)) {
+		const nb = b.cloneNode(false);
+		while (br.nextSibling) nb.append(br.nextSibling);
+		br.remove();
+		b.after(...cs, nb);
+		return;
+	}
+	b.after(...cs);
 }
 
 // insertAtom puts element el in place of the selection in host, with the

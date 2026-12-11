@@ -334,8 +334,8 @@ is `on`, is edited at the document's selection as Chrome edits it, from keys, `F
   `insertHorizontalRule` put content at the caret, and `insertHTML` puts markup in place of
   the selection as Chrome's paste does: out of the inline styles around the caret, splitting
   them, its first line joining the line the caret is on and its last the rest of that line,
-  where lists, tables, quotes and rules stay whole, its comments, style sheets and scripts
-  left out;
+  where lists, tables, quotes and rules stay whole, its style sheets and scripts left out and
+  its comments kept where Chrome keeps them;
   `formatBlock`, `insertOrderedList`, `insertUnorderedList`, `indent`, `outdent` and the
   `justify` commands work on the paragraphs the selection is in, as blocks of one line and
   lines of the rest, a table cell holding its own as the host does. The list commands and
@@ -376,8 +376,11 @@ Differences from Chrome:
   selects one character, where Chrome's dictionary finds the word.
 - Control+B, Control+I and Control+U, the keys that undo and redo and those of the clipboard
   are Linux's and Windows' keys, which macOS's Command+B and the rest are not.
-- `insertHTML` drops comments, which Chrome keeps in places of their own, and differs from
-  Chrome with empty blocks and around a line break in a styled element.
+- `insertHTML` drops the comments of markup with blocks in it, which Chrome keeps, and those
+  that end markup going into the middle of a block's line, where Chrome splits the block and
+  reports failure. A block that goes into a link goes out of it, where Chrome makes it an
+  inline block in a link of its own inside the link, and the caret after text that markup came
+  down to in a table cell is after it, where Chrome's is in the text before it.
 - Plain text pasted where white space is `nowrap` keeps `white-space` whole in the style
   attributes it gets, where Chrome writes `white-space-collapse`; lines of it pasted into bold
   text leave one line break where Chrome leaves two, and a tab pasted into the middle of a span
