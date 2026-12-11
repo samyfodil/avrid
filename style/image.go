@@ -1,6 +1,7 @@
 package style
 
 import (
+	"slices"
 	"unsafe"
 
 	"github.com/samyfodil/avrid/css"
@@ -31,8 +32,9 @@ const (
 	ToLeft
 )
 
-// Image is one background layer's image in style memory: a url(), or a
-// gradient with NStops Stop records following it. Lengths are px; the bits
+// Image is one background layer's image in style memory: a url(), a
+// gradient with NStops Stop records following it, or, with no Kind, none
+// in a list of layers that is not all none. Lengths are px; the bits
 // of Pct mark R[0] and R[1] as percentages instead. The center is At px
 // plus AtPct percent.
 type Image struct {
@@ -130,13 +132,27 @@ func (a *applier) imageLayers(r *reader) (pagemem.Ref, bool) {
 			return 0, false
 		}
 	}
+	return a.layers(refs[:n]), true
+}
+
+// layers links image layers refs, the top one first, into a list of
+// records each above the next. A layer of none is a record of no Kind,
+// which keeps the layers below it at their places in the lists of their
+// positions, sizes and the rest, unless all are none: then there is no
+// list.
+func (a *applier) layers(refs []pagemem.Ref) pagemem.Ref {
+	if a.arena == nil || !slices.ContainsFunc(refs, func(r pagemem.Ref) bool { return r != 0 }) {
+		return 0
+	}
 	top := pagemem.Ref(0)
-	for i := n - 1; i >= 0; i-- {
-		if refs[i] != 0 && a.arena != nil {
+	for i := len(refs) - 1; i >= 0; i-- {
+		if refs[i] == 0 {
+			top = a.store(&Image{Next: top}, nil)
+		} else {
 			top = a.above(refs[i], top)
 		}
 	}
-	return top, true
+	return top
 }
 
 // imageValue reads none, a url() or a gradient. A layer that is none, or

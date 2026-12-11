@@ -174,7 +174,7 @@ func (e *engine) textPaint(s *style.Style, origin [4]int32, b *fillBox) {
 		return
 	}
 	img, stops := style.GetImage(e.mem, s.BgImage)
-	if img.Kind == style.ImageURL {
+	if img.Kind != style.ImageLinear && img.Kind != style.ImageRadial {
 		return
 	}
 	x := s.X(e.mem)

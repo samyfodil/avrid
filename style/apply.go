@@ -4504,12 +4504,7 @@ func (a *applier) background(r *reader) bool {
 		}
 	}
 	s := a.s
-	s.BgImage = 0
-	for i := min(n, len(refs)) - 1; i >= 0; i-- {
-		if refs[i] != 0 && a.arena != nil {
-			s.BgImage = a.above(refs[i], s.BgImage)
-		}
-	}
+	s.BgImage = a.layers(refs[:min(n, len(refs))])
 	s.Background = color
 	top, ex := &ls[0], a.ext()
 	ex.BgPos, ex.BgPosPct, ex.BgSize, ex.BgSizePct = top.pos, top.pct, top.size, top.sizePct

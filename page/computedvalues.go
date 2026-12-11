@@ -30,6 +30,8 @@ func (c *computed) images(top pagemem.Ref) string {
 			b.WriteString(", ")
 		}
 		switch img.Kind {
+		case 0:
+			b.WriteString("none")
 		case style.ImageURL:
 			b.WriteString(`url("` + cssEscape(c.absURL(string(m.Slice(img.URL, img.URLLen)))) + `")`)
 		case style.ImageLinear, style.ImageRadial:

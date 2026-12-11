@@ -140,6 +140,9 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 			continue
 		}
 		img, stops := style.GetImage(e.mem, layers[i])
+		if img.Kind == 0 {
+			continue
+		}
 		var pix pagemem.Ref
 		var svg dom.Ref
 		var nw, nh float32
