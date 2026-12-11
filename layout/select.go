@@ -468,7 +468,7 @@ func (e *engine) areaCaret(n dom.Ref, s *style.Style, cx, cy float32) {
 // or at its end as text-align has it.
 func (e *engine) emptyCaret(s *style.Style, x, w, top float32) {
 	asc, desc, lh := e.vmetrics(s)
-	indent := s.TextIndent + s.IndentPct*w/100
+	indent := textIndent(s, w)
 	rtl := s.RTL()
 	end := x + max(w-1, 0)
 	cx := x

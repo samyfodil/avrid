@@ -1219,7 +1219,7 @@ func (e *engine) outOfFlowItems(n dom.Ref, x, w, y float32, i, j int, armed, fir
 				cs := e.styleOf(n)
 				indent := float32(0)
 				if first {
-					indent = cs.TextIndent + cs.IndentPct*w/100
+					indent = textIndent(cs, w)
 				}
 				e.addBox(s, e.lineStart(n, x, w, y, wait, indent)+dx, y+dy, 0, 0, h, h != it.text)
 			}

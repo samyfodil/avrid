@@ -1278,7 +1278,7 @@ func (e *engine) inline(container dom.Ref, x, w, y float32, from, to int, first 
 	l.fit()
 	if first {
 		cs := e.styleOf(container)
-		l.lineW = cs.TextIndent + cs.IndentPct*w/100
+		l.lineW = textIndent(cs, w)
 	}
 	l.fl, l.flOwner = e.fl, e.flOwner
 	l.from, l.to, l.pbase, l.para = from, to, e.pfirst.Len(), e.ppara.Len()
@@ -1908,6 +1908,12 @@ func (e *engine) xHeight(s *style.Style) float32 {
 		return float32(math.Round(float64(-float32(g.Top) * s.Size / size)))
 	}
 	return float32(-g.Top)
+}
+
+// textIndent is the text-indent of a block styled s, w wide, in the 64ths
+// of a pixel Blink keeps it in, cut toward zero.
+func textIndent(s *style.Style, w float32) float32 {
+	return float32(math.Trunc(float64(s.TextIndent+s.IndentPct*w/100)*64) / 64)
 }
 
 // placeLine places a line, in a multi-column container's flow shifted by

@@ -9,10 +9,10 @@ import (
 )
 
 // TestFracRectsChrome gives the client rects, bounding rects and offsets
-// of the floats, lines, blocks, inline blocks and text of
-// testdata/fracrects/fracrects.html, which Chrome 143 lays out at
-// fractions of a pixel, in 64ths, and reports there
-// (zz_loc/fracrects/want.mjs).
+// of the floats, lines, blocks, inline blocks, flex and grid items, table
+// parts and text of testdata/fracrects/fracrects.html, which Chrome 143
+// lays out at fractions of a pixel, in 64ths, and reports there, and what
+// a point beside a table's cells hits (zz_loc/fracrects/want.mjs).
 func TestFracRectsChrome(t *testing.T) {
 	src, err := os.ReadFile("testdata/fracrects/fracrects.html")
 	if err != nil {

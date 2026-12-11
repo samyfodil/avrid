@@ -93,7 +93,7 @@ func (e *engine) flowSizes(n dom.Ref) (mn, mx float32) {
 			if first {
 				e.insideMarker(n)
 				first = false
-				indent = e.styleOf(n).TextIndent
+				indent = textIndent(e.styleOf(n), 0)
 			}
 			for ; c != 0 && e.inlineLevel(c); c = d.Next(c) {
 				if !e.skipped(n, c) {

@@ -56,8 +56,7 @@ are laid out, along it as long as its text in 64ths rounded up. Still measured d
 Chrome: boxes in vertical writing modes, moved by whole pixels, and the offsets of inline boxes
 in them; the last of three or more columns of a multi-column box; table columns narrowed below
 their auto columns' minimum, or fixed columns widened with no auto ones, which share their room
-in floats rather than in 64ths; and `text-indent`, `vertical-align` lengths and `ch`, not cut to
-64ths.
+in floats rather than in 64ths; and `vertical-align` lengths and `ch`, not cut to 64ths.
 
 ## Fonts
 
