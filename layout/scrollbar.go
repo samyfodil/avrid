@@ -395,7 +395,7 @@ func (e *engine) scrollContent(bs *boxState, s *style.Style, px, py, pw, ph floa
 	x, y := snap(hx), snap(py)
 	k := Scroller{Node: bs.node, W: snap(hx+pw-gx) - x, H: snap(py+ph-gy) - y, Gx: int32(gx), Gy: int32(gy),
 		OverflowX: s.OverflowX(), OverflowY: s.OverflowY(), RTL: s.RTL(),
-		c0: uint32(bs.clipAt) + 1, c1: uint32(e.list.Cmds.Len()), port: e.ports.At(int(e.port)).mark}
+		c0: uint32(max(bs.clipAt, bs.maskAt)) + 1, c1: uint32(e.list.Cmds.Len()), port: e.ports.At(int(e.port)).mark}
 	sh := bs.extent + s.Pad[style.Top] + s.Pad[style.Bottom] - gy
 	k.ScrollH = max(snap(sh), k.H)
 	k.OverY = snap(sh) > snap(ph-gy)
