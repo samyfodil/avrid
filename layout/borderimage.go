@@ -334,7 +334,9 @@ func (e *engine) gradientTiles(grad pagemem.Ref, src [4]float32, area paintArea,
 		d[a] = float32((src[a]+src[a+2])*k[a]) + g.Piece[a+2]
 		at[a] = float32(scale[a]*src[a]) + phase[a]
 	}
-	e.repeatTile(e.gradientBitmap(g, size, d), area, at, dev, scale, k, 3)
+	if sh := e.repeatTile(e.gradientBitmap(g, size, d), area, at, dev, scale, k, 3); sh != nil {
+		sh.Grad, sh.GradSrc, sh.GradFit = grad, src, [4]float32{scale[0], scale[1], space[0], space[1]}
+	}
 }
 
 // paintArea is where repeatTile draws: in clip (x0, y0, x1, y1), with
@@ -348,19 +350,20 @@ type paintArea struct {
 // each tile dev in the canvas, repeated along the axes of bits rep,
 // through the matrix Skia composes: the tile scaled by scale, the image
 // by the inverse of k, the image's pixels to the tile's.
-func (e *engine) repeatTile(bmp pagemem.Ref, area paintArea, at, dev, scale, k [2]float32, rep uint32) {
+func (e *engine) repeatTile(bmp pagemem.Ref, area paintArea, at, dev, scale, k [2]float32, rep uint32) *Shape {
 	clip, lim, cr := area.clip, area.lim, area.cr
 	if cr == nil {
 		cr = &[4][2]float32{}
 	}
 	sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
 	if sh == nil {
-		return
+		return nil
 	}
 	sh.Lim = [4]int32{lim[0] - clip[0], lim[1] - clip[1], lim[2] - clip[0], lim[3] - clip[1]}
 	sh.Fill, sh.FillImage, sh.Rep = bmp, 1, rep|RepFloat
 	sh.Img = [4]float32{at[0] - float32(clip[0]), at[1] - float32(clip[1]), dev[0], dev[1]}
 	sh.Scale = [2]float32{float32(scale[0] * (1 / k[0])), float32(scale[1] * (1 / k[1]))}
+	return sh
 }
 
 // coverage is pixel i's coverage in 256ths along an axis an antialiased

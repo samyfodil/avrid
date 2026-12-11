@@ -316,6 +316,10 @@ func (hs *hasher) shape(ref pagemem.Ref) uint64 {
 		v = mix(v, hs.image(sh.Base))
 		sh.Base = 0
 	}
+	if sh.Grad != 0 {
+		v = mix(v, hashOf((*layout.Gradient)(hs.mem.Ptr(sh.Grad))))
+		sh.Grad = 0
+	}
 	n := corners(sh.TW, sh.TH)
 	v = mix(mix(v, hs.bytes(sh.Tiles, n)), hs.bytes(sh.Two, n))
 	sh.Tiles, sh.Two = 0, 0

@@ -83,6 +83,15 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 			case CmdShape:
 				group = e.lowerRects(group, &sides, frame)
 				switch sh := (*Shape)(e.mem.Ptr(c.Mask)); {
+				case (sh.Repeated != 0 || sh.Grad != 0) && pixelMove(&mm):
+					c.X += int32(mm[4])
+					c.Y += int32(mm[5])
+				case sh.Repeated != 0 || sh.Grad != 0:
+					if d < 0 && own != nil {
+						e.lowerGradientTiles(c, &mm, &own.Parts, own.BoxAt, frame)
+					} else {
+						e.lowerGradientTiles(c, &mm, nil, [2]int32{}, frame)
+					}
 				case sh.FillImage == 0:
 					e.lowerShape(c, &mm, frame)
 				case pixelMove(&mm):
@@ -203,6 +212,9 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 				if c.Kind == CmdShape {
 					sh := (*Shape)(e.mem.Ptr(c.Mask))
 					if sh.FillImage != 0 && imageShape(c, sh) && (pixelMove(&mm) || invertible(mm)) {
+						break
+					}
+					if (sh.Repeated != 0 && sh.FillImage == 0 || sh.Grad != 0) && plainShape(sh) && (pixelMove(&mm) || invertible(mm)) && fits(&mm, c, 1<<14, maxLowered/4) {
 						break
 					}
 					if sh.Sides != 0 && !moveOnly(&mm) || sh.Fill != 0 && !e.movableFill(c, sh) {
@@ -617,6 +629,12 @@ func (e *engine) lowerImage(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 	if im := (*Image)(e.mem.Ptr(xi.Img)); im.W > 0 && im.H > 0 {
 		xi.Local = rectToRect([4]float32{0, 0, float32(im.W), float32(im.H)}, xi.Dst)
 	}
+	e.lowerXfRect(c, &xi, frame)
+}
+
+// lowerXfRect makes c the CmdImageXf that draws xi: over the pixels Xf
+// maps Dst to, through their coverage unless it keeps Dst upright.
+func (e *engine) lowerXfRect(c *Cmd, xi *ImageXf, frame *pagemem.Arena) {
 	p := &e.rast().path
 	p.Reset()
 	rrectPath(p, xi.Dst[0], xi.Dst[1], xi.Dst[2], xi.Dst[3], &[4][2]float32{})
@@ -628,17 +646,26 @@ func (e *engine) lowerImage(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 		w, h = 0, 0
 	}
 	ref := frame.Alloc(uint32(unsafe.Sizeof(ImageXf{})), 4)
-	*(*ImageXf)(e.mem.Ptr(ref)) = xi
-	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdImageXf, x0, y0, w, h, ref
+	*(*ImageXf)(e.mem.Ptr(ref)) = *xi
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask, c.Color = CmdImageXf, x0, y0, w, h, ref, 0
 }
 
 // columns are the lengths of m's columns, how much it stretches each
 // way, which cc decodes an image for.
 func columns(m *[6]float32) [2]float32 {
-	length := func(x, y float32) float32 {
-		return float32(math.Sqrt(float64(float32(x*x) + float32(y*y))))
-	}
 	return [2]float32{length(m[0], m[1]), length(m[2], m[3])}
+}
+
+// length is the length of vector (x, y), as SkPoint::Length computes it.
+func length(x, y float32) float32 {
+	return float32(math.Sqrt(float64(float32(x*x) + float32(y*y))))
+}
+
+// plainShape reports whether shape sh is a rectangle, cut by no corners,
+// hole or sides, over a part of it that is not empty.
+func plainShape(sh *Shape) bool {
+	return sh.Hole == 0 && sh.Sides == 0 && sh.R == [4][2]float32{} && sh.Bleed == [4]float32{} && !(sh.AARect[2] > sh.AARect[0]) &&
+		sh.Tiles == 0 && sh.Lim[0] < sh.Lim[2] && sh.Lim[1] < sh.Lim[3]
 }
 
 // imageShape reports whether image shape sh, command c's, fills a
@@ -646,8 +673,7 @@ func columns(m *[6]float32) [2]float32 {
 // its tiles over the part it is drawn in, or a source rectangle onto that
 // part, at the scale it is drawn at untransformed.
 func imageShape(c *Cmd, sh *Shape) bool {
-	if sh.Rep&RepFloat != 0 || sh.Hole != 0 || sh.Sides != 0 || sh.R != [4][2]float32{} || sh.Bleed != [4]float32{} ||
-		sh.AARect[2] > sh.AARect[0] || sh.Tiles != 0 || sh.Lim[0] >= sh.Lim[2] || sh.Lim[1] >= sh.Lim[3] {
+	if sh.Rep&RepFloat != 0 || !plainShape(sh) {
 		return false
 	}
 	l := &sh.Lim
@@ -722,19 +748,61 @@ func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [
 			xi.Local[5] += float32(xi.Local[4] * float32(y0))
 		}
 	}
-	p := &e.rast().path
-	p.Reset()
-	rrectPath(p, xi.Dst[0], xi.Dst[1], xi.Dst[2], xi.Dst[3], &[4][2]float32{})
-	p.Transform([6]float32{xi.Xf[0], xi.Xf[3], xi.Xf[1], xi.Xf[4], xi.Xf[2], xi.Xf[5]})
-	var x0, y0, w, h int32
-	if xi.Xf.kind() < 3 {
-		x0, y0, w, h = pathPixels(p)
-	} else if xi.Cov, x0, y0, w, h = e.lowerFill(scan.NonZero, false, frame); xi.Cov == 0 {
-		w, h = 0, 0
+	e.lowerXfRect(c, &xi, frame)
+}
+
+// lowerGradientTiles draws shape command c, a gradient Blink repeats in
+// tiles, under m, which does more than move it by whole pixels, as Skia
+// draws Blink's picture shader of the tile under a matrix: the tile drawn
+// into a bitmap as large as the matrix stretches it, rounded up, which is
+// repeated through the matrix and sampled in floats. If parts is not nil,
+// m is made of its transforms on a box at at, mapped from the box's
+// corner.
+func (e *engine) lowerGradientTiles(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int32, frame *pagemem.Arena) {
+	sh := (*Shape)(e.mem.Ptr(c.Mask))
+	xi := ImageXf{Xf: skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}, Alpha: 255, Rep: 3 | RepFloat}
+	if parts == nil {
+		at = [2]int32{}
+	} else if cm, ok := parts.Canvas([2]float32{float32(at[0]), float32(at[1])}); ok {
+		xi.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+	} else {
+		at = [2]int32{}
 	}
-	ref := frame.Alloc(uint32(unsafe.Sizeof(ImageXf{})), 4)
-	*(*ImageXf)(e.mem.Ptr(ref)) = xi
-	c.Kind, c.X, c.Y, c.W, c.H, c.Mask, c.Color = CmdImageXf, x0, y0, w, h, ref, 0
+	bx, by := float32(c.X-at[0]), float32(c.Y-at[1])
+	l := &sh.Lim
+	xi.Dst = [4]float32{bx + float32(l[0]), by + float32(l[1]), bx + float32(l[2]), by + float32(l[3])}
+	// A tile on whole pixels is the gradient over it, unscaled, at Tile;
+	// another, the part of it Blink's pattern draws, at Img.
+	grad, src, scale, space := sh.Fill, [4]float32{0, 0, float32(sh.Tile[2]), float32(sh.Tile[3])}, [2]float32{1, 1}, [2]float32{}
+	tileAt := [2]float32{bx + float32(sh.Tile[0]), by + float32(sh.Tile[1])}
+	if sh.Grad != 0 {
+		grad, src = sh.Grad, sh.GradSrc
+		scale, space = [2]float32{sh.GradFit[0], sh.GradFit[1]}, [2]float32{sh.GradFit[2], sh.GradFit[3]}
+		tileAt = [2]float32{bx + sh.Img[0], by + sh.Img[1]}
+	}
+	ref := e.frame.AllocUninit(uint32(unsafe.Sizeof(Gradient{})), 4)
+	g := (*Gradient)(e.mem.Ptr(ref))
+	*g = *(*Gradient)(e.mem.Ptr(grad))
+	// Skia sizes the bitmap by how much the matrix and the pattern's
+	// scale stretch each way.
+	x := xi.Xf
+	stretch := [2]float32{length(float32(x[0]*scale[0]), float32(x[3]*scale[0])), length(float32(x[1]*scale[1]), float32(x[4]*scale[1]))}
+	var size [2]int32
+	var k, d [2]float32
+	for a := range 2 {
+		tile := (src[a] + (src[a+2] + space[a])) - src[a]
+		size[a] = int32(math.Ceil(float64(float32(stretch[a] * tile))))
+		if size[a] <= 0 || size[a] > 4096 {
+			c.W, c.H = 0, 0
+			return
+		}
+		k[a] = float32(size[a]) / tile
+		g.Piece[a], g.Piece[a+2] = k[a], float32(k[a]*-src[a])
+		d[a] = float32((src[a]+src[a+2])*k[a]) + g.Piece[a+2]
+	}
+	xi.Img = e.gradientBitmap(g, size, d)
+	xi.Local = skMatrix{float32(scale[0] * (1 / k[0])), 0, tileAt[0], 0, float32(scale[1] * (1 / k[1])), tileAt[1]}
+	e.lowerXfRect(c, &xi, frame)
 }
 
 // isFrame reports whether image ref is one a frame's document is painted

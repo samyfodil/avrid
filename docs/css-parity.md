@@ -529,10 +529,13 @@ Each test:
   pixels its source touches, at the level cc decodes for the scale the
   matrix draws it at, pixel for pixel with Chrome but for a level at a
   turned pixel (`TestTransformedImageChrome`). A gradient repeated in
-  tiles under a transform that does more than move it, and a background
-  image cut by rounded corners or spaced or rounded tiles, are still
-  drawn into a bitmap that is then transformed, where Chrome samples them
-  through the transform. Other drawing under a transform is
+  tiles under a transform is drawn as Skia draws Blink's picture shader of
+  its tile: the tile into a bitmap as large as the matrix stretches it,
+  rounded up, repeated through the matrix and sampled in floats, pixel
+  for pixel with Chrome (`TestTransformedGradientChrome`). A background
+  cut by rounded corners, and an image in spaced or rounded tiles, are
+  still drawn into a bitmap that is then transformed, where Chrome
+  samples them through the transform. Other drawing under a transform is
   mapped by its matrix moved, in floats, to map points on the page, where
   Chrome draws it from the box's corner, so at some places a transformed
   box's edge pixels are a few levels off.

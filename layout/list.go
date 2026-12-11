@@ -223,6 +223,11 @@ type Shape struct {
 	// Scale (tiles) or Src (otherwise) it is drawn with.
 	Base    pagemem.Ref
 	BaseFit [4]float32
+	// Grad, if not 0, is the gradient a picture shader's tile Fill was
+	// drawn from: its part GradSrc (x, y, w, h), with GradFit's scale
+	// (x, y) and spacing (x, y), its tile at Img.
+	Grad             pagemem.Ref
+	GradSrc, GradFit [4]float32
 	// Repeated says Blink draws a gradient's tile into an image of its
 	// own and repeats it, as it does unless one tile covers the area the
 	// background is drawn in.
@@ -502,7 +507,8 @@ type MaskFill struct {
 // fills a rectangle with an image shader: each pixel is mapped to the
 // image through the inverse of Xf after Local, the shader's matrix from
 // the image to Dst's space (a scale and a translation), and filtered
-// bilinearly. Rep repeats the image, bit 0 across and bit 1 down;
+// bilinearly. Rep repeats the image, bit 0 across and bit 1 down, and
+// with RepFloat, samples it in floats as a picture shader's tile;
 // otherwise its edge pixels extend, those of its part Sub (x0, y0, x1,
 // y1) if that is not empty, as Skia extracts the pixels a source
 // rectangle touches. Where Xf keeps rectangles upright, Skia's legacy

@@ -23,8 +23,9 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 		src.ay.off, src.ay.n = int(s[1]), int(s[3]-s[1])
 	}
 	// Skia's legacy shader repeats an image only if it does both ways and
-	// draws it upright, and its lowp raster pipeline only clamps one.
-	src.high = src.ax.rep != src.ay.rep || src.ax.rep && (fr.pipe || xi.Cov != 0)
+	// draws it upright, and its lowp raster pipeline only clamps one; a
+	// picture shader's tile it samples in floats.
+	src.high = xi.Rep&layout.RepFloat != 0 || src.ax.rep != src.ay.rep || src.ax.rep && (fr.pipe || xi.Cov != 0)
 	src.pix = mem.Slice(im.Pix, uint32(src.rowBytes*(int(im.H)+1)))
 	for y := r0; y < r1; y++ {
 		py := y + fr.org[1]
