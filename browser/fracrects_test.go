@@ -22,7 +22,7 @@ func TestFracRectsChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 1500}, map[string]string{"/": string(src)})
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 2000}, map[string]string{"/": string(src)})
 	ctx := context.Background()
 	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
 		t.Fatal(err)

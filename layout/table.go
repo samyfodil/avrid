@@ -644,7 +644,7 @@ func (e *engine) distribute(g *grid, target, sumMin, sumMax float32) {
 		c := g.col(e, i)
 		switch {
 		case c.pct > 0:
-			c.w = max(c.mn, c.pct*target/100)
+			c.w = max(c.mn, lu(c.pct*target/100))
 			left -= c.w
 		case c.fixed > 0:
 			c.w = c.mx

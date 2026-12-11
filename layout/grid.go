@@ -217,6 +217,8 @@ func (e *engine) gridSetup(g *gridBox) {
 			g.gap[0] = 0
 		}
 	}
+	// Blink keeps gaps in 64ths of a pixel, cut down.
+	g.gap = [2]float32{lu(g.gap[0]), lu(g.gap[1])}
 	rows, cols, _ := style.GridAreas(e.mem, x.GridAreas)
 	areaN := [2]int{cols, rows}
 	for a := range 2 {
@@ -1392,10 +1394,16 @@ func (e *engine) expandFlexible(g *gridBox, a int, avail float32, mode int) {
 			fr = max(fr, (mx-fixed)/max(factors, 1))
 		}
 	}
+	// Blink sizes each in 64ths of a pixel, cut down, and carries what it
+	// cut to the next, in single precision.
+	var carry float32
 	for t := range n {
 		k := tr(t)
 		if k.maxK == style.TrackFr && !k.collapsed {
-			k.base = max(k.base, fr*k.maxV)
+			share := mul(fr*64, k.maxV) + carry
+			if units := float32(int32(share + 0x1p-23)); units/64 >= k.base {
+				k.base, carry = units/64, max(share-units, 0)
+			}
 			k.limit = max(k.limit, k.base)
 		}
 	}

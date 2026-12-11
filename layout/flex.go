@@ -157,6 +157,8 @@ func (e *engine) flexLayout(n dom.Ref, x, w, y float32) float32 {
 			rowGap = f.x.RowGap * e.cbh / 100
 		}
 	}
+	// Blink keeps gaps in 64ths of a pixel, cut down.
+	colGap, rowGap = lu(colGap), lu(rowGap)
 	if f.row {
 		f.main, f.cross, f.mainGap, f.crossGap, f.avail = w, e.cbh, colGap, rowGap, w
 	} else {
@@ -1370,7 +1372,7 @@ func (e *engine) flexSizes(n dom.Ref) (mn, mx float32) {
 		e.items.Truncate(base)
 	}
 	if row && count > 1 && s.Flex&style.FlexPctColumnGap == 0 {
-		g := mul(f.x.ColumnGap, float32(count-1))
+		g := mul(lu(f.x.ColumnGap), float32(count-1))
 		mx += g
 		if !wrap {
 			mn += g
