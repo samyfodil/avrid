@@ -174,10 +174,10 @@ func RestoreScaled(dst, src []byte, alpha uint32) {
 	}
 }
 
-// BlendLCDLayer is BlendLCD into an opacity layer for opaque color, as
-// Chrome draws text into one keeping its LCD antialiasing: over pixels the
-// layer already covers, the channels' coverage, and elsewhere, as
-// BlendGlyph, the gray coverage, corrected by gamma. A mask row starts at
+// BlendLCDLayer is BlendLCD into an opacity layer, as Chrome draws text
+// into one keeping its LCD antialiasing: over pixels the layer already
+// covers, the channels' coverage, and elsewhere, as BlendGlyph, the gray
+// coverage, corrected by gamma. A mask row starts at
 // the glyph's first pixel, glyphW wide, its gray coverage after the
 // channels covering pixels 1..glyphW-1; dst's first pixel is the glyph's
 // pixel gx0.
@@ -190,6 +190,12 @@ func BlendLCDLayer(dst []byte, dstStride int, mask []byte, maskStride, gx0, glyp
 		panic("kern: BlendLCDLayer outside its buffers")
 	}
 	sr, sg, sb := int32(color&0xff), int32(color>>8&0xff), int32(color>>16&0xff)
+	a := color >> 24
+	var s [4]uint32
+	for k := range 3 {
+		s[k] = mulDiv255Round(color>>(8*k)&0xff, a)
+	}
+	s[3] = a
 	for y := range h {
 		d := dst[y*dstStride : y*dstStride+4*w]
 		m := mask[y*maskStride : y*maskStride+lcdStride(glyphW)]
@@ -213,10 +219,20 @@ func BlendLCDLayer(dst []byte, dstStride int, mask []byte, maskStride, gx0, glyp
 				continue
 			}
 			aa := uint32(gamma[g[gx-1]])
-			for k := range 3 {
-				p[k] = byte(uint32(color>>(8*k)&0xff)*(aa+1)>>8 + uint32(p[k])*(256-aa)>>8)
+			if a == 0xff {
+				for k := range 4 {
+					p[k] = byte(s[k]*(aa+1)>>8 + uint32(p[k])*(256-aa)>>8)
+				}
+				continue
 			}
-			p[3] = byte(255*(aa+1)>>8 + uint32(p[3])*(256-aa)>>8)
+			var l [4]uint32
+			for k := range 4 {
+				l[k] = s[k] * (aa + 1) >> 8
+			}
+			inv := 256 - l[3]
+			for k := range 4 {
+				p[k] = byte(l[k] + uint32(p[k])*inv>>8)
+			}
 		}
 	}
 }

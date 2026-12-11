@@ -318,29 +318,51 @@ func (gr *group) fade(alpha uint8) float32 {
 	return float32(alpha) / 255
 }
 
-// foldMask reports whether runs draw only a color through a coverage
-// mask, whose alpha it then scales by opacity op as Skia scales a paint's
-// alpha: cc folds a layer's opacity into the one draw in it, which Skia
-// blends at the edges otherwise than a layer drawn with that opacity.
-func (o *orderer) foldMask(runs []Run, op float32) bool {
-	var lone *Cmd
+// foldColor reports whether runs draw one draw in a color, through a
+// coverage mask, a rectangle, a shape or a border all of one color, whose
+// alpha it then scales by opacity op as Skia scales a paint's alpha: cc
+// folds a layer's opacity into the one draw in it, which Skia blends
+// otherwise than a layer drawn with that opacity.
+func (o *orderer) foldColor(runs []Run, op float32) bool {
+	var first *Cmd
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &o.src[i]
 			if !c.Draws() {
 				continue
 			}
-			if lone != nil || c.Kind != CmdMask && c.Kind != CmdMaskTwo {
+			switch c.Kind {
+			case CmdMask, CmdMaskTwo, CmdRect:
+				if first != nil {
+					return false
+				}
+				if o.borderFrame(i, r.Hi) {
+					first = c
+					i += 3
+					continue
+				}
+			case CmdShape:
+				if first != nil || (*Shape)(o.mem.Ptr(c.Mask)).Fill != 0 {
+					return false
+				}
+			default:
 				return false
 			}
-			lone = c
+			first = c
 		}
 	}
-	if lone == nil {
+	if first == nil {
 		return false
 	}
-	a := opacityByte(float32(lone.Color>>24) * (1.0 / 255) * op)
-	lone.Color = lone.Color&0xffffff | uint32(a)<<24
+	a := uint32(opacityByte(float32(first.Color>>24) * (1.0 / 255) * op))
+	color := first.Color&0xffffff | a<<24
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			if c := &o.src[i]; c.Draws() {
+				c.Color = color
+			}
+		}
+	}
 	return true
 }
 
@@ -1588,7 +1610,7 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 				end.Color |= LayerFold
 			} else if ops := o.layerOps(runs, x0, y0); ops != 0 {
 				o.saveLayer(b, &end, ops, runs, [4]int32{x0, y0, x1, y1})
-			} else if o.foldMask(runs, gr.fade(alpha)) {
+			} else if o.foldColor(runs, gr.fade(alpha)) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
 			} else if o.loneGradient(runs) {
@@ -2263,7 +2285,7 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 			end.Color |= LayerFold
 		} else if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
 			o.saveLayer(b, &end, ops, order[from+1:], [4]int32{x0, y0, x1, y1})
-		} else if o.foldMask(order[from+1:], op) {
+		} else if o.foldColor(order[from+1:], op) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
 		}
@@ -2359,10 +2381,11 @@ func (o *orderer) clippedImage(c *Cmd) bool {
 
 // layerOps is the LayerOps of a layer from corner (x0, y0) drawing the
 // commands of runs, which Chrome may save, or 0 if it draws them as one
-// draw with the layer's opacity, a line of glyphs of one color being one,
-// or its compositor draws them, filtering what is under them. A layer
-// inside counts as two draws, as does an image drawn through a clip: cc
-// folds the opacity only into a draw right after the layer is saved.
+// draw with the layer's opacity, or its compositor draws them, filtering
+// what is under them. A layer inside counts as two draws, as do an image
+// drawn through a clip, as cc folds the opacity only into a draw right
+// after the layer is saved, and a line of glyphs of one color, which it
+// never folds it into.
 func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 	ops := pagemem.NewVec[[4]int32](o.e.scratch, 8)
 	depth, text := 0, uint32(0)
@@ -2393,14 +2416,22 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 				continue
 			}
 			b := o.drawBox(c)
+			if c.Kind == CmdRect && o.borderFrame(i, r.Hi) {
+				b[2], b[3] = max(b[2], o.drawBox(&o.src[i+3])[2]), max(b[3], o.drawBox(&o.src[i+1])[3])
+				ops.Push(b)
+				glyphs = false
+				i += 3
+				continue
+			}
 			if glyph && glyphs && c.Color == text {
 				k := ops.At(ops.Len() - 1)
 				*k = [4]int32{min(k[0], b[0]), min(k[1], b[1]), max(k[2], b[2]), max(k[3], b[3])}
+				*ops.At(ops.Len() - 2) = *k
 				continue
 			}
 			glyphs, text = glyph, c.Color
 			ops.Push(b)
-			if o.clippedImage(c) {
+			if glyph || o.clippedImage(c) {
 				ops.Push(b)
 			}
 		}
@@ -2415,6 +2446,23 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 		rects[k] = [4]int32{b[0] - x0, b[1] - y0, b[2] - x0, b[3] - y0}
 	}
 	return ref
+}
+
+// borderFrame reports whether commands i to i+3, before hi, are the top,
+// bottom, left and right sides of a border all of one color, which Blink
+// draws as one rectangle stroked.
+func (o *orderer) borderFrame(i, hi uint32) bool {
+	if i+4 > hi {
+		return false
+	}
+	t, b, l, r := &o.src[i], &o.src[i+1], &o.src[i+2], &o.src[i+3]
+	for _, c := range []*Cmd{b, l, r} {
+		if c.Kind != CmdRect || c.Color != t.Color || c.Clip != t.Clip {
+			return false
+		}
+	}
+	return b.X == t.X && b.W == t.W && b.Y >= t.Y+t.H && l.X == t.X && l.Y == t.Y+t.H && l.Y+l.H == b.Y &&
+		r.Y == l.Y && r.H == l.H && r.X+r.W == t.X+t.W && r.X >= l.X+l.W
 }
 
 // drawBox is the rectangle command c draws in, cut to its clip.

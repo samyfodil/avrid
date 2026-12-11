@@ -68,9 +68,12 @@ func TestImageBoxChrome(t *testing.T) {
 // Blink keeps LCD antialiased in a layer of its own, so that it composites
 // the outer one, drawing its text in its own layer grayscale, and draws
 // the surface of the two; that one again on a background, which keeps
-// them in one layer; and rounded images under one.
+// them in one layer; and rounded images under one. Opacityfold takes
+// boxes with an opacity drawing one thing, into which cc folds the
+// opacity, a border of one color all round being one rectangle Blink
+// strokes, but text, which it draws in a layer, nested in others.
 func TestOpacityLayerChrome(t *testing.T) {
-	ximgShots(t, []ximgCase{{"opacitytext", nil}})
+	ximgShots(t, []ximgCase{{"opacitytext", nil}, {"opacityfold", nil}})
 }
 
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,

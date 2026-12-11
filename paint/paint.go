@@ -597,7 +597,7 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				kern.BlendLCD(dst[(r0-y0)*stride+4*x0:], stride, mask, ms, x1-x0, r1-r0, c.Color, &lcdScale)
 				continue
 			}
-			if lcd && c.Color>>24 == 0xff {
+			if lcd {
 				// Chrome keeps LCD text in an opacity layer, over what the
 				// layer already covers.
 				if !lcdSet || c.Color != lcdColor {
