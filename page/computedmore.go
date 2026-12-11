@@ -110,16 +110,20 @@ func (c *computed) more1(prop string) (string, bool) {
 	case "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end":
 		i := map[string]int{"grid-column-start": 0, "grid-column-end": 1, "grid-row-start": 2, "grid-row-end": 3}[prop]
 		l := x.GridPlace[i]
-		if l.Name != 0 {
-			return "", false
-		}
+		var v []string
 		switch l.Kind {
-		case style.GridAt:
-			return strconv.Itoa(int(l.N)), true
+		case style.GridAuto:
+			return "auto", true
 		case style.GridSpan:
-			return "span " + strconv.Itoa(int(l.N)), true
+			v = append(v, "span")
 		}
-		return "auto", true
+		if l.Name == 0 || l.Num {
+			v = append(v, strconv.Itoa(int(l.N)))
+		}
+		if l.Name != 0 {
+			v = append(v, string(style.Text(c.n.p.mem, l.Text)))
+		}
+		return strings.Join(v, " "), true
 	case "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius":
 		i := map[string]int{"border-top-left-radius": 0, "border-top-right-radius": 1, "border-bottom-right-radius": 2,
 			"border-bottom-left-radius": 3}[prop]
@@ -503,10 +507,12 @@ func (c *computed) more1(prop string) (string, bool) {
 		if x.GridAreas == 0 {
 			return "none", true
 		}
+		return string(style.GridAreasText(c.n.p.mem, x.GridAreas)), true
 	case "container-name":
-		if x.ContainerNames == [4]uint32{} {
+		if x.ContainerText == 0 {
 			return "none", true
 		}
+		return string(style.Text(c.n.p.mem, x.ContainerText)), true
 	case "clip-path":
 		if x.Paint.ClipPath == 0 && x.Paint.ClipShape == 0 {
 			return "none", true

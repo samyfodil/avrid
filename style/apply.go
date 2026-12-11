@@ -761,14 +761,14 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		return true
 	case pContainerName:
-		names, ok := containerNames(&r)
+		names, text, ok := a.containerNames(&r)
 		if !ok || !r.done() {
 			return false
 		}
-		a.ext().ContainerNames = names
+		a.ext().ContainerNames, a.ext().ContainerText = names, text
 		return true
 	case pContainer:
-		names, ok := containerNames(&r)
+		names, text, ok := a.containerNames(&r)
 		if !ok {
 			return false
 		}
@@ -791,7 +791,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		if !r.done() {
 			return false
 		}
-		a.ext().ContainerNames, a.ext().Container = names, typ
+		a.ext().ContainerNames, a.ext().ContainerText, a.ext().Container = names, text, typ
 		return true
 	case pContain:
 		v := uint8(0)
@@ -1703,7 +1703,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		a.ext().GridFlow = flow
 		return true
 	case pGridColumnStart, pGridColumnEnd, pGridRowStart, pGridRowEnd:
-		g, ok := gridLine(&r)
+		g, ok := a.gridLine(&r)
 		if !ok || !r.done() {
 			return false
 		}
@@ -1715,7 +1715,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		if p == pGridArea {
 			n = 4
 		}
-		if !gridPlacement(&r, lines[:n]) {
+		if !a.gridPlacement(&r, lines[:n]) {
 			return false
 		}
 		x := a.ext()
@@ -1730,9 +1730,11 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return true
 	case pGridTemplate, pGrid:
 		t := *a.x
-		ok := a.gridTemplateShorthand(&r, &t)
+		var ok bool
 		if p == pGrid {
 			ok = a.gridShorthand(&r, &t)
+		} else {
+			ok = a.gridTemplateShorthand(&r, &t)
 		}
 		if !ok {
 			return false
@@ -5060,12 +5062,14 @@ func bit(b bool) uint8 {
 	return 0
 }
 
-// containerNames reads container-name's value: none or identifiers, at
-// most four kept.
-func containerNames(r *reader) (names [4]uint32, ok bool) {
+// containerNames reads container-name's value: none or identifiers, the
+// hashes of at most four kept, and the text of all.
+func (a *applier) containerNames(r *reader) (names [4]uint32, text pagemem.Ref, ok bool) {
 	if r.keyword("none") {
-		return names, true
+		return names, 0, true
 	}
+	var buf [256]byte
+	b := buf[:0]
 	n := 0
 	for {
 		t := r.peek()
@@ -5074,15 +5078,22 @@ func containerNames(r *reader) (names [4]uint32, ok bool) {
 		}
 		w := r.text(t)
 		if equalFold(w, "none") || equalFold(w, "and") || equalFold(w, "or") || equalFold(w, "not") || equalFold(w, "default") {
-			return names, false
+			return names, 0, false
 		}
 		r.i++
 		if n < len(names) {
 			names[n] = css.HashExact(w)
-			n++
 		}
+		if n > 0 {
+			b = append(b, ' ')
+		}
+		b = append(b, w...)
+		n++
 	}
-	return names, n > 0
+	if n == 0 {
+		return names, 0, false
+	}
+	return names, a.text(b), true
 }
 
 // intrinsicSize reads one contain-intrinsic-size value: none, a length,

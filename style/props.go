@@ -792,7 +792,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pContainerType:
 		dst.Container = src.Container
 	case pContainerName:
-		dst.ContainerNames = src.ContainerNames
+		dst.ContainerNames, dst.ContainerText = src.ContainerNames, src.ContainerText
 	case pContain:
 		dst.Contain = src.Contain
 	case pContainIntrinsicWidth:

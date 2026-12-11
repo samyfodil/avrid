@@ -141,14 +141,7 @@ func (c *computed) shorthand(prop string) (string, bool) {
 	case "mask":
 		return c.mask(), true
 	case "grid-template":
-		rows, cols := c.value("grid-template-rows"), c.value("grid-template-columns")
-		switch {
-		case c.value("grid-template-areas") != "none":
-			return "", true
-		case rows == "none" && cols == "none":
-			return "none", true
-		}
-		return rows + " / " + cols, true
+		return c.gridTemplate(), true
 	case "grid":
 		v := []string{c.value("grid-template-rows"), c.value("grid-template-columns"), c.value("grid-template-areas"),
 			c.value("grid-auto-flow"), c.value("grid-auto-rows"), c.value("grid-auto-columns")}

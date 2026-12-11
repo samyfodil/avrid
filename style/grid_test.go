@@ -58,11 +58,21 @@ func TestGridProperties(t *testing.T) {
 		t.Errorf("flow %d, justify-items %d, content %d %d", c.GridFlow, c.JustifyItems, c.AlignContent, c.Justify)
 	}
 	hd, x := GridHash([]byte("hd")), GridHash([]byte("x"))
-	if p := s("i").GridPlace; p != [4]GridLine{{N: 2, Kind: GridAt}, {}, {N: 1, Name: hd, Kind: GridAt}, {N: 3, Kind: GridSpan}} {
+	// lines is p without the names' text, which it checks is name.
+	lines := func(p [4]GridLine, name string) [4]GridLine {
+		for i := range p {
+			if p[i].Name != 0 && string(Text(c.m, p[i].Text)) != name {
+				t.Errorf("line %d's name = %q, want %q", i, Text(c.m, p[i].Text), name)
+			}
+			p[i].Text = 0
+		}
+		return p
+	}
+	if p := lines(s("i").GridPlace, "hd"); p != [4]GridLine{{N: 2, Kind: GridAt, Num: true}, {}, {N: 1, Name: hd, Kind: GridAt}, {N: 3, Kind: GridSpan, Num: true}} {
 		t.Errorf("grid-area: hd / 2 / span 3 = %+v", p)
 	}
 	j := s("j")
-	if p := j.GridPlace; p != [4]GridLine{{N: -1, Kind: GridAt}, {N: 1, Name: x, Kind: GridSpan}, {N: 2, Name: x, Kind: GridAt}, {}} {
+	if p := lines(j.GridPlace, "x"); p != [4]GridLine{{N: -1, Kind: GridAt, Num: true}, {N: 1, Name: x, Kind: GridSpan}, {N: 2, Name: x, Kind: GridAt, Num: true}, {}} {
 		t.Errorf("#j lines = %+v", p)
 	}
 	if j.AlignSelf != BoxEnd || j.JustifySelf != BoxStretch {

@@ -150,36 +150,57 @@ func lengthPct(v, pct float32, asPct bool) string {
 // tracks is grid-template-columns (a = 0) or -rows: a grid container's
 // track sizes from layout, or the track list as set.
 func (c *computed) tracks(a int) string {
-	p := c.n.p
-	if c.x.Grid && p.list != nil {
-		gs := p.list.Grids.Slice()
-		for i := len(gs) - 1; i >= 0; i-- {
-			g := gs[i]
-			if g.Node != c.n.ref() {
-				continue
-			}
-			if g.N[a] == 0 {
-				return "none"
-			}
-			l := style.GridTracks(p.mem, c.x.GridTemplate[a])
-			var v []string
-			for t := range int(g.N[a]) + 1 {
-				if l.RepN == 0 {
-					v = lineNames(v, &l, t-int(g.Off[a]))
-				}
-				if t < int(g.N[a]) {
-					v = append(v, px(float32(math.Round(float64(*p.list.GridTracks.At(int(g.At[a]) + t))*64)/64)))
-				}
-			}
-			return strings.Join(v, " ")
-		}
+	v, ok := c.laidTracks(a)
+	if !ok {
+		v = c.setTracks(a)
 	}
-	l := style.GridTracks(p.mem, c.x.GridTemplate[a])
+	if len(v) == 0 {
+		return "none"
+	}
+	return strings.Join(v, " ")
+}
+
+// laidTracks is the sizes of a grid container's tracks along axis a from
+// layout, with the names of the lines between them, and whether it was
+// laid out as one.
+func (c *computed) laidTracks(a int) ([]string, bool) {
+	p := c.n.p
+	if !c.x.Grid || p.list == nil {
+		return nil, false
+	}
+	gs := p.list.Grids.Slice()
+	for i := len(gs) - 1; i >= 0; i-- {
+		g := gs[i]
+		if g.Node != c.n.ref() {
+			continue
+		}
+		l := style.GridTracks(p.mem, c.x.GridTemplate[a])
+		var v []string
+		for t := range int(g.N[a]) + 1 {
+			if g.N[a] == 0 {
+				break
+			}
+			if l.RepN == 0 {
+				v = lineNames(v, &l, t-int(g.Off[a]))
+			}
+			if t < int(g.N[a]) {
+				v = append(v, px(float32(math.Round(float64(*p.list.GridTracks.At(int(g.At[a]) + t))*64)/64)))
+			}
+		}
+		return v, true
+	}
+	return nil, false
+}
+
+// setTracks is the track list along axis a as set, a track size, the
+// names of a line, or an auto repeat each, nil for none.
+func (c *computed) setTracks(a int) []string {
+	l := style.GridTracks(c.n.p.mem, c.x.GridTemplate[a])
 	if l.Subgrid {
-		return "subgrid"
+		return []string{"subgrid"}
 	}
 	if len(l.Tracks) == 0 {
-		return "none"
+		return nil
 	}
 	var v []string
 	for i := 0; i < len(l.Tracks); i++ {
@@ -204,7 +225,65 @@ func (c *computed) tracks(a int) string {
 	if l.RepN == 0 {
 		v = lineNames(v, &l, len(l.Tracks))
 	}
-	return strings.Join(v, " ")
+	return v
+}
+
+// gridTemplate is the grid-template shorthand as Chrome gives it: the
+// track lists as set, or as laid out where none is, and with areas each
+// row's names before its size, which is left out if auto; empty where
+// the rows don't match the areas, or repeat.
+func (c *computed) gridTemplate() string {
+	var lists [2][]string
+	for a := range lists {
+		if lists[a] = c.setTracks(a); len(lists[a]) == 0 {
+			lists[a], _ = c.laidTracks(a)
+		}
+	}
+	cols, rows := lists[0], lists[1]
+	list := func(v []string) string {
+		if len(v) == 0 {
+			return "none"
+		}
+		return strings.Join(v, " ")
+	}
+	areas := style.GridAreasText(c.n.p.mem, c.x.GridAreas)
+	switch {
+	case len(areas) == 0 && len(rows) == 0 && len(cols) == 0:
+		return "none"
+	case len(areas) > 0 && len(rows) == 0:
+		return ""
+	case len(areas) == 0 || rows[0] == "subgrid":
+		return list(rows) + " / " + list(cols)
+	}
+	for _, t := range append(rows[:len(rows):len(rows)], cols...) {
+		if strings.HasPrefix(t, "repeat(") {
+			return ""
+		}
+	}
+	names := strings.Split(string(areas[1:len(areas)-1]), `" "`)
+	var v []string
+	row := 0
+	for _, t := range rows {
+		if strings.HasPrefix(t, "[") {
+			v = append(v, t)
+			continue
+		}
+		if row == len(names) {
+			return ""
+		}
+		v = append(v, `"`+names[row]+`"`)
+		row++
+		if t != "auto" {
+			v = append(v, t)
+		}
+	}
+	if row != len(names) {
+		return ""
+	}
+	if len(cols) == 0 {
+		return strings.Join(v, " ")
+	}
+	return strings.Join(v, " ") + " / " + list(cols)
 }
 
 // lineNames appends to v the names of line i of track list l, in

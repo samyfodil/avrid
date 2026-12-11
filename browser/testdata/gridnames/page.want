@@ -1,0 +1,224 @@
+grid-row-start: a; grid-row-end: span b; grid-column-start: 2 c; grid-column-end: span 3 d
+  grid-row-start: a
+  grid-row-end: span b
+  grid-column-start: 2 c
+  grid-column-end: span 3 d
+  grid-row: a / span b
+  grid-column: 2 c / span 3 d
+  grid-area: a / 2 c / span b / span 3 d
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: none
+  container: none
+grid-row-start: -2 e; grid-row-end: f -1; grid-column-start: span g 2; grid-column-end: auto
+  grid-row-start: -2 e
+  grid-row-end: -1 f
+  grid-column-start: span 2 g
+  grid-column-end: auto
+  grid-row: -2 e / -1 f
+  grid-column: span 2 g
+  grid-area: -2 e / span 2 g / -1 f
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: none
+  container: none
+grid-area: a
+  grid-row-start: a
+  grid-row-end: a
+  grid-column-start: a
+  grid-column-end: a
+  grid-row: a
+  grid-column: a
+  grid-area: a
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: none
+  container: none
+grid-area: a / b
+  grid-row-start: a
+  grid-row-end: a
+  grid-column-start: b
+  grid-column-end: b
+  grid-row: a
+  grid-column: b
+  grid-area: a / b
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: none
+  container: none
+grid-area: 1 a / span 2 / c / -1
+  grid-row-start: 1 a
+  grid-row-end: c
+  grid-column-start: span 2
+  grid-column-end: -1
+  grid-row: 1 a / c
+  grid-column: span 2 / -1
+  grid-area: 1 a / span 2 / c / -1
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: none
+  container: none
+grid-row: a / span 2; grid-column: 1 / c
+  grid-row-start: a
+  grid-row-end: span 2
+  grid-column-start: 1
+  grid-column-end: c
+  grid-row: a / span 2
+  grid-column: 1 / c
+  grid-area: a / 1 / span 2 / c
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: none
+  container: none
+grid-row: Head; grid-column: x2
+  grid-row-start: Head
+  grid-row-end: Head
+  grid-column-start: x2
+  grid-column-end: x2
+  grid-row: Head
+  grid-column: x2
+  grid-area: Head / x2
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: none
+  container: none
+grid-template-areas: 'a   a' 'b ...'
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: "a a" "b ."
+  grid-template-rows: 0px 0px
+  grid-template: "a a" 0px "b ." 0px / 632px 632px
+  grid: 0px 0px / 632px 632px / "a a" "b ." / row / auto / auto
+  container-name: none
+  container: none
+grid-template-areas: 'x . y' 'x . y'
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: "x . y" "x . y"
+  grid-template-rows: 0px 0px
+  grid-template: "x . y" 0px "x . y" 0px / 421.328px 421.328px 421.328px
+  grid: 0px 0px / 421.328px 421.328px 421.328px / "x . y" "x . y" / row / auto / auto
+  container-name: none
+  container: none
+grid-template: 'a b' 20px 'c d' 30px / 1fr 1fr
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: "a b" "c d"
+  grid-template-rows: 20px 30px
+  grid-template: "a b" 20px "c d" 30px / 1fr 1fr
+  grid: 20px 30px / 632px 632px / "a b" "c d" / row / auto / auto
+  container-name: none
+  container: none
+grid-template: [top] 'hd hd' 10px [mid] 'sd main' [bot] / 1fr 2fr
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: "hd hd" "sd main"
+  grid-template-rows: [top] 10px [mid] 0px [bot]
+  grid-template: [top] "hd hd" 10px [mid] "sd main" [bot] / 1fr 2fr
+  grid: [top] 10px [mid] 0px [bot] / 421.328px 842.672px / "hd hd" "sd main" / row / auto / auto
+  container-name: none
+  container: none
+grid: 'a' auto / 10px
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: "a"
+  grid-template-rows: 0px
+  grid-template: "a" / 10px
+  grid: 0px / 10px / "a" / row / auto / auto
+  container-name: none
+  container: none
+container-name: foo BAR
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: foo BAR
+  container: foo BAR
+container: card / inline-size
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: card
+  container: card / inline-size
+container-name: a b c d e
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: a b c d e
+  container: a b c d e
+container: side
+  grid-row-start: auto
+  grid-row-end: auto
+  grid-column-start: auto
+  grid-column-end: auto
+  grid-row: auto
+  grid-column: auto
+  grid-area: auto
+  grid-template-areas: none
+  grid-template-rows: none
+  grid-template: none
+  grid: none / none / none / row / auto / auto
+  container-name: side
+  container: side

@@ -1,0 +1,20 @@
+<!doctype html>
+<style>
+.g { display: grid }
+</style>
+<div class=g style="grid-row-start: a; grid-row-end: span b; grid-column-start: 2 c; grid-column-end: span 3 d"></div>
+<div class=g style="grid-row-start: -2 e; grid-row-end: f -1; grid-column-start: span g 2; grid-column-end: auto"></div>
+<div class=g style="grid-area: a"></div>
+<div class=g style="grid-area: a / b"></div>
+<div class=g style="grid-area: 1 a / span 2 / c / -1"></div>
+<div class=g style="grid-row: a / span 2; grid-column: 1 / c"></div>
+<div class=g style="grid-row: Head; grid-column: x2"></div>
+<div class=g style="grid-template-areas: 'a   a' 'b ...'"></div>
+<div class=g style="grid-template-areas: 'x . y' 'x . y'"></div>
+<div class=g style="grid-template: 'a b' 20px 'c d' 30px / 1fr 1fr"></div>
+<div class=g style="grid-template: [top] 'hd hd' 10px [mid] 'sd main' [bot] / 1fr 2fr"></div>
+<div class=g style="grid: 'a' auto / 10px"></div>
+<div style="container-name: foo BAR"></div>
+<div style="container: card / inline-size"></div>
+<div style="container-name: a b c d e"></div>
+<div style="container: side"></div>

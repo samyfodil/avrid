@@ -85,15 +85,27 @@ func GridAreas(m *pagemem.Memory, ref pagemem.Ref) (rows, cols int, areas []Grid
 		return 0, 0, nil
 	}
 	n := m.U32(ref + 8)
-	return int(m.U32(ref)), int(m.U32(ref + 4)), unsafe.Slice((*GridArea)(m.Ptr(ref+12)), n)
+	return int(m.U32(ref)), int(m.U32(ref + 4)), unsafe.Slice((*GridArea)(m.Ptr(ref+16)), n)
+}
+
+// GridAreasText is grid-template-areas at ref as Chrome serializes it: each
+// row a quoted string of its cells' names, a period for each unnamed one.
+func GridAreasText(m *pagemem.Memory, ref pagemem.Ref) []byte {
+	if ref == 0 {
+		return nil
+	}
+	return Text(m, m.U32(ref+12))
 }
 
 // GridLine is one of grid-column-start, -end, grid-row-start and -end.
 type GridLine struct {
 	N    int32  // the line number, counting back from the end if negative, or the span
 	Name uint32 // the GridHash of a name, 0 if none
+	// Text is the name (see Text), and Num set if N was given with it.
+	Text pagemem.Ref
 	Kind GridLineKind
-	_    [3]uint8
+	Num  bool
+	_    [2]uint8
 }
 
 // GridLineKind says how a GridLine places an item.
@@ -489,8 +501,14 @@ func gridAutoFlow(r *reader) (uint8, bool) {
 func (a *applier) gridAreas(rows [][]byte) (pagemem.Ref, bool) {
 	var cells [256]uint32
 	var areas [64]GridArea
+	var buf [512]byte
+	text := buf[:0]
 	nAreas, cols := 0, -1
 	for ri, row := range rows {
+		if ri > 0 {
+			text = append(text, ' ')
+		}
+		text = append(text, '"')
 		c := 0
 		for i := 0; i < len(row); {
 			switch ch := row[i]; {
@@ -504,6 +522,7 @@ func (a *applier) gridAreas(rows [][]byte) (pagemem.Ref, bool) {
 				if c < len(cells) {
 					cells[c] = 0
 				}
+				text = appendCell(text, c, []byte{'.'})
 			case nameCode(ch):
 				j := i
 				for j < len(row) && nameCode(row[j]) {
@@ -512,6 +531,7 @@ func (a *applier) gridAreas(rows [][]byte) (pagemem.Ref, bool) {
 				if c < len(cells) {
 					cells[c] = GridHash(row[i:j])
 				}
+				text = appendCell(text, c, row[i:j])
 				i = j
 			default:
 				return 0, false
@@ -521,6 +541,7 @@ func (a *applier) gridAreas(rows [][]byte) (pagemem.Ref, bool) {
 		if c == 0 || cols >= 0 && c != cols || c > len(cells) {
 			return 0, false
 		}
+		text = append(text, '"')
 		cols = c
 		for ci := 0; ci < cols; {
 			h := cells[ci]
@@ -550,14 +571,24 @@ func (a *applier) gridAreas(rows [][]byte) (pagemem.Ref, bool) {
 	if a.arena == nil {
 		return 0, true
 	}
+	t := a.text(text)
 	size := uint32(unsafe.Sizeof(GridArea{}))
-	ref := a.alloc(12 + uint32(nAreas)*size)
+	ref := a.alloc(16 + uint32(nAreas)*size)
 	m := a.arena.Memory()
 	m.SetU32(ref, uint32(len(rows)))
 	m.SetU32(ref+4, uint32(cols))
 	m.SetU32(ref+8, uint32(nAreas))
-	copy(unsafe.Slice((*GridArea)(m.Ptr(ref+12)), nAreas), areas[:nAreas])
-	return a.kept(ref, 12+uint32(nAreas)*size), true
+	m.SetU32(ref+12, t)
+	copy(unsafe.Slice((*GridArea)(m.Ptr(ref+16)), nAreas), areas[:nAreas])
+	return a.kept(ref, 16+uint32(nAreas)*size), true
+}
+
+// appendCell appends cell c of a grid-template-areas row, name, to text.
+func appendCell(text []byte, c int, name []byte) []byte {
+	if c > 0 {
+		text = append(text, ' ')
+	}
+	return append(text, name...)
 }
 
 // nameCode reports whether c can be part of a name in a grid-template-areas
@@ -586,7 +617,7 @@ func (a *applier) gridAreaStrings(r *reader) (pagemem.Ref, bool) {
 }
 
 // gridLine reads a grid-*-start or -end value.
-func gridLine(r *reader) (GridLine, bool) {
+func (a *applier) gridLine(r *reader) (GridLine, bool) {
 	if r.keyword("auto") {
 		return GridLine{}, true
 	}
@@ -608,7 +639,7 @@ func gridLine(r *reader) (GridLine, bool) {
 			if !ok {
 				return GridLine{}, false
 			}
-			g.Name = GridHash(w)
+			g.Name, g.Text = GridHash(w), a.text(w)
 		default:
 			return GridLine{}, false
 		}
@@ -629,12 +660,13 @@ func gridLine(r *reader) (GridLine, bool) {
 			g.N = 1
 		}
 	}
+	g.Num = num
 	return g, true
 }
 
 // gridPlacement reads grid-row, grid-column (two lines) or grid-area
 // (four: row start, column start, row end, column end) into lines.
-func gridPlacement(r *reader, lines []GridLine) bool {
+func (a *applier) gridPlacement(r *reader, lines []GridLine) bool {
 	n := 0
 	for {
 		if n == len(lines) {
@@ -646,7 +678,7 @@ func gridPlacement(r *reader, lines []GridLine) bool {
 			end++
 		}
 		part := reader{mem: r.mem, t: r.t[r.i:end]}
-		g, ok := gridLine(&part)
+		g, ok := a.gridLine(&part)
 		if !ok || !part.done() {
 			return false
 		}
@@ -667,7 +699,7 @@ func gridPlacement(r *reader, lines []GridLine) bool {
 		if len(lines) == 4 && i == 3 {
 			from = 1
 		}
-		if lines[from].Kind == GridAt && lines[from].Name != 0 && lines[from].N == 1 {
+		if lines[from].Kind == GridAt && lines[from].Name != 0 && !lines[from].Num {
 			lines[i] = lines[from]
 		} else {
 			lines[i] = GridLine{}

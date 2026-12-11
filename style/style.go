@@ -583,10 +583,11 @@ type Ext struct {
 	// Contain is the size containment contain applies: ContainSize or
 	// ContainInlineSize. Container is container-type, which applies the
 	// same containment, and ContainerNames the hashes of container-name's
-	// names.
+	// first four names, ContainerText all of them (see Text).
 	Contain        uint8
 	Container      uint8
 	ContainerNames [4]uint32
+	ContainerText  pagemem.Ref
 	// Anims and Trans are the text of the element's computed animation
 	// and transition properties (see AnimText), 0 for their initial
 	// values.
