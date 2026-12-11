@@ -361,6 +361,15 @@ func (c *computed) more1(prop string) (string, bool) {
 			i = 1
 		}
 		return lengthPct(l.Pos[i], l.PosPct[i], true), true
+	case "overscroll-behavior-x", "overscroll-behavior-y", "overscroll-behavior-inline", "overscroll-behavior-block":
+		i := 0
+		if strings.HasSuffix(prop, "-y") || strings.HasSuffix(prop, "-block") {
+			i = 1
+		}
+		if (strings.HasSuffix(prop, "-inline") || strings.HasSuffix(prop, "-block")) && c.s.Vertical() {
+			i = 1 - i
+		}
+		return [...]string{"auto", "contain", "none"}[x.Overscroll[i]], true
 	case "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left":
 		return px(x.ScrollMargin[sideIndex(prop)]), true
 	case "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left":
@@ -851,12 +860,11 @@ var unmodeled = map[string]string{
 	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
 	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto", "text-decoration-skip-ink": "auto",
 	"font-synthesis-weight": "auto", "font-synthesis-style": "auto", "font-synthesis-small-caps": "auto",
-	"overscroll-behavior-x": "auto", "overscroll-behavior-y": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",
 	"offset-anchor": "auto", "animation-timeline": "auto", "animation-range-start": "normal",
 	"animation-range-end": "normal",
 	"mask-composite":      "add", "-webkit-text-stroke-width": "0px",
-	"overscroll-behavior-block": "auto", "overscroll-behavior-inline": "auto", "baseline-shift": "0px",
+	"baseline-shift": "0px",
 }
 
 // intrinsicSize is contain-intrinsic-width (axis 0) or -height as Chrome

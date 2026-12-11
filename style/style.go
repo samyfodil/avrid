@@ -660,6 +660,13 @@ func Decorations(m *pagemem.Memory, ref pagemem.Ref) []Decoration {
 	return unsafe.Slice((*Decoration)(m.Ptr(ref+4)), m.U32(ref))
 }
 
+// Overscroll behaviors.
+const (
+	OverscrollAuto = iota
+	OverscrollContain
+	OverscrollNone
+)
+
 // Ext holds the properties few elements set, out of line so that Style,
 // copied and hashed several times per element, stays small. Records are
 // interned like styles.
@@ -759,6 +766,8 @@ type Ext struct {
 	// in ScrollPadSet; the others are auto.
 	ScrollMargin, ScrollPad, ScrollPadPct [4]float32
 	ScrollPadSet                          uint8
+	// Overscroll is overscroll-behavior-x, then -y.
+	Overscroll [2]uint8
 	// GapSet is set for column-gap, then row-gap, if not normal.
 	GapSet [2]bool
 	// ColumnFillAuto is column-fill: auto, ColumnSpanAll column-span: all.

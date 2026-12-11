@@ -252,6 +252,8 @@ const (
 	pScrollPaddingRight
 	pScrollPaddingBottom
 	pScrollPaddingLeft
+	pOverscrollBehaviorX
+	pOverscrollBehaviorY
 
 	numLonghands
 )
@@ -321,6 +323,7 @@ const (
 	pScrollMarginInline
 	pScrollPaddingBlock
 	pScrollPaddingInline
+	pOverscrollBehavior
 )
 
 var propNames = map[string]Prop{
@@ -335,6 +338,8 @@ var propNames = map[string]Prop{
 	"scroll-margin": pScrollMargin, "scroll-padding": pScrollPadding,
 	"scroll-margin-block": pScrollMarginBlock, "scroll-margin-inline": pScrollMarginInline,
 	"scroll-padding-block": pScrollPaddingBlock, "scroll-padding-inline": pScrollPaddingInline,
+	"overscroll-behavior": pOverscrollBehavior, "overscroll-behavior-x": pOverscrollBehaviorX, "overscroll-behavior-y": pOverscrollBehaviorY,
+	"overscroll-behavior-inline": pOverscrollBehaviorX | propLogical, "overscroll-behavior-block": pOverscrollBehaviorY | propLogical,
 	"display": pDisplay, "color": pColor, "color-scheme": pColorScheme, "background-color": pBackgroundColor,
 	"column-count": pColumnCount, "column-width": pColumnWidth, "column-rule-color": pColumnRuleColor,
 	"column-rule-style": pColumnRuleStyle, "column-rule-width": pColumnRuleWidth, "column-fill": pColumnFill,
@@ -544,6 +549,10 @@ func logical(p Prop, wm uint8, rtl bool) Prop {
 			return pMaxHeight
 		case pMaxHeight:
 			return pMaxWidth
+		case pOverscrollBehaviorX:
+			return pOverscrollBehaviorY
+		case pOverscrollBehaviorY:
+			return pOverscrollBehaviorX
 		}
 	}
 	return p
@@ -650,6 +659,8 @@ func longhands(p Prop, buf *[16]Prop) []Prop {
 		add(pScrollPaddingTop, pScrollPaddingBottom)
 	case pScrollPaddingInline:
 		add(pScrollPaddingLeft, pScrollPaddingRight)
+	case pOverscrollBehavior:
+		add(pOverscrollBehaviorX, pOverscrollBehaviorY)
 	case pPaddingBlock:
 		add(pPaddingTop, pPaddingBottom)
 	case pPaddingInline:
@@ -740,6 +751,10 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		i := p - pScrollPaddingTop
 		dst.ScrollPad[i], dst.ScrollPadPct[i] = src.ScrollPad[i], src.ScrollPadPct[i]
 		dst.ScrollPadSet = dst.ScrollPadSet&^(1<<i) | src.ScrollPadSet&(1<<i)
+		return true
+	case p == pOverscrollBehaviorX || p == pOverscrollBehaviorY:
+		i := p - pOverscrollBehaviorX
+		dst.Overscroll[i] = src.Overscroll[i]
 		return true
 	}
 	switch p {

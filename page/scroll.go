@@ -775,7 +775,7 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 		if doc {
 			return p.wheelFrameDoc(a, dy)
 		}
-		return p.wheelBox(a, dx, dy)
+		return p.wheelBox(a, dx, dy) || p.contained(a, dx, dy)
 	}) {
 		return true
 	}
@@ -802,6 +802,22 @@ func (p *Page) wheelBox(n dom.Ref, dx, dy float64) bool {
 		at[1] += int32(dy)
 	}
 	return p.scrollBox(n, at[0], at[1])
+}
+
+// contained reports whether box n scrolls by the wheel along the axis a
+// wheel of (dx, dy) turns, mostly y, with overscroll-behavior other than
+// auto, which keeps a wheel from going on to the boxes around it, as in
+// Chrome.
+func (p *Page) contained(n dom.Ref, dx, dy float64) bool {
+	k := p.scrollerOf(n)
+	if k == nil {
+		return false
+	}
+	i, o := 1, k.OverflowY
+	if dy == 0 {
+		i, o = 0, k.OverflowX
+	}
+	return (dx != 0 || dy != 0) && userAxis(o) && p.node(n).ext().Overscroll[i] != style.OverscrollAuto
 }
 
 // wheelFrameDoc scrolls the viewport of document doc, an about:blank

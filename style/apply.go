@@ -593,6 +593,32 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return a.boxSides(p, &r)
 	case pScrollMargin, pScrollMarginBlock, pScrollMarginInline, pScrollPadding, pScrollPaddingBlock, pScrollPaddingInline:
 		return a.boxSides(p, &r)
+	case pOverscrollBehaviorX, pOverscrollBehaviorY, pOverscrollBehavior:
+		var v [2]uint8
+		n := 0
+		for ; n < 2 && !r.done(); n++ {
+			switch {
+			case r.keyword("auto"):
+				v[n] = OverscrollAuto
+			case r.keyword("contain"):
+				v[n] = OverscrollContain
+			case r.keyword("none"):
+				v[n] = OverscrollNone
+			default:
+				return false
+			}
+		}
+		if n == 0 || !r.done() || n == 2 && p != pOverscrollBehavior {
+			return false
+		}
+		x := a.ext()
+		switch p {
+		case pOverscrollBehavior:
+			x.Overscroll = [2]uint8{v[0], v[n-1]}
+		default:
+			x.Overscroll[p-pOverscrollBehaviorX] = v[0]
+		}
+		return true
 	case pScrollMarginTop, pScrollMarginRight, pScrollMarginBottom, pScrollMarginLeft,
 		pScrollPaddingTop, pScrollPaddingRight, pScrollPaddingBottom, pScrollPaddingLeft:
 		return a.side(p, sideOf(p), &r) && r.done()

@@ -166,7 +166,9 @@ The page then does what Chrome does with that input:
 - `wheel` goes to the element at the mouse, with `deltaX`, `deltaY` and the legacy
   `wheelDelta`s; it can be canceled only if a listener on its path is not passive, which
   listeners on the window, document, `html` and `body` are unless they say otherwise, and a
-  canceled one does not scroll.
+  canceled one does not scroll. Otherwise it scrolls the innermost box it can, then the page,
+  but goes no further than a box it scrolls whose `overscroll-behavior` along its axis is
+  `contain` or `none` (`TestOverscrollBehaviorChrome`).
 - Key events carry Chrome's `keyCode`, `charCode`, `which` and `location`, and `repeat` for a key
   pressed again while held.
 - The arrows, `PageUp`, `PageDown`, `Home`, `End` and Space scroll unless the `keydown` (for Space
