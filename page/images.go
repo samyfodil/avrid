@@ -71,7 +71,11 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 			// Only the first <base href> counts.
 			if href, ok := d.Attr(n, "href"); ok && !seenBase {
 				seenBase = true
-				u := resolve(scratch, base, href)
+				from := base
+				if f := opt.baseFrom(d); f != opt.BaseURL {
+					from = cleanURL(bytesIn(scratch, 3*len(f)), unsafe.Slice(unsafe.StringData(f), len(f)))
+				}
+				u := resolve(scratch, from, href)
 				base = append(bytesIn(a, len(u)), u...)
 				scratch.Reset()
 			}

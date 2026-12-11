@@ -316,6 +316,7 @@ func (p *Page) DocumentURL() string {
 // loaded before stays as it was (see rebase).
 func (p *Page) SetURL(u string) {
 	old := p.BaseURL()
+	p.opt.hrefFrom, p.opt.hrefAt = p.opt.baseFrom(p.doc), p.doc.BaseVersion()
 	p.opt.BaseURL, p.opt.DocumentURL = u, ""
 	p.rebase(old, false)
 }

@@ -115,6 +115,27 @@ function phase(n) {
 	}
 	case 'pushed2':
 		return n + ' new ' + document.images[2].currentSrc + ' ' + document.images[2].naturalWidth;
+	case 'text':
+		st.textContent = '#p { background-image: url(bg.png) }';
+		return snap(n) + '\n' + n + ' g ' + bg(g);
+	case 'frozen': {
+		const u = document.createElement('base');
+		u.href = 'f/';
+		document.body.append(u);
+		const r = [n + ' in ' + document.baseURI];
+		history.pushState(null, '', '/s/t/u');
+		r.push(n + ' pushed ' + document.baseURI + ' ' + a.href + ' ' + document.URL);
+		const im = new Image();
+		im.src = 'k.png';
+		r.push(n + ' img ' + im.src);
+		u.href = 'f/';
+		r.push(n + ' reset ' + document.baseURI);
+		history.pushState(null, '', '/v/w');
+		r.push(n + ' again ' + document.baseURI);
+		u.remove();
+		r.push(n + ' gone ' + document.baseURI);
+		return r.join('\n');
+	}
 	}
 }
 </script>

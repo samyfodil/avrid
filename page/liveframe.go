@@ -89,7 +89,7 @@ func (p *Page) FrameOptions(n Node, url string) Options {
 		w, h = 300, 150
 	}
 	o.Width, o.Height, o.MinHeight, o.MaxHeight = w, h, h, 0
-	o.BaseURL, o.DocumentURL, o.Charset, o.Script, o.frame, o.cache = url, "", "", nil, nil, nil
+	o.BaseURL, o.DocumentURL, o.Charset, o.Script, o.frame, o.cache, o.hrefFrom = url, "", "", nil, nil, nil, ""
 	sc, _ := n.Attr("scrolling")
 	o.Scrolled = !equalFoldStr(sc, "no")
 	o.Frame = layout.FrameLight

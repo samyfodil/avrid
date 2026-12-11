@@ -111,3 +111,21 @@ push rule #p { background-image: url("bg.png"); }
 pushed new http://t.test/p/q/m.png
 asked /p/q/m.png
 pushed2 new http://t.test/p/q/m.png 330
+text baseURI http://t.test/p/q/r http://t.test/p/q/r
+text a http://t.test/p/q/x.html?q#h /p/q/x.html
+text img http://t.test/p/q/p.png http://t.test/other/p.png 330
+text link http://t.test/p/q/s.css http://t.test/dir/s.css
+text script http://t.test/p/q/s.js
+text form http://t.test/p/q/go http://t.test/p/q/b http://t.test/p/q/r
+text color rgb(4, 5, 6)
+text bg url("http://t.test/p/q/bg.png") url("http://t.test/other/d1.png") url("http://t.test/dir/h.png")
+text rule #p { background-image: url("bg.png"); }
+text g none
+asked /p/q/bg.png
+frozen in http://t.test/p/q/f/
+frozen pushed http://t.test/p/q/f/ http://t.test/p/q/f/x.html?q#h http://t.test/s/t/u
+frozen img http://t.test/p/q/f/k.png
+frozen reset http://t.test/s/t/f/
+frozen again http://t.test/s/t/f/
+frozen gone http://t.test/v/w
+asked /v/k.png

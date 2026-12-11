@@ -27,7 +27,7 @@ func TestBaseChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ name, steps string }{
-		{"base", "base,later,late,reset,reset2,href,removed,two,push,pushed,pushed2"},
+		{"base", "base,later,late,reset,reset2,href,removed,two,push,pushed,pushed2,text,frozen"},
 		{"parse", "x"},
 		{"frames", "fill,loaded,base,new,late"},
 	} {

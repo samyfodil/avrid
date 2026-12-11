@@ -96,6 +96,10 @@ type Options struct {
 	// bases are the base URLs the document's elements resolve what they
 	// loaded against that are not its own (see Page.rebase).
 	bases map[heldKey]string
+	// hrefFrom is the URL its base element's href resolves against while
+	// its BaseVersion is hrefAt (see baseFrom).
+	hrefFrom string
+	hrefAt   uint64
 }
 
 type Stats struct {
@@ -613,7 +617,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	}
 	enc, src := html.DetectEncoding(src, opt.Charset, pa)
 	p.opt, p.enc = opt, enc
-	p.opt.bases, p.lastBase, p.baseAt = nil, opt.BaseURL, doc.BaseVersion()
+	p.opt.bases, p.opt.hrefFrom, p.lastBase, p.baseAt = nil, "", opt.BaseURL, doc.BaseVersion()
 	if live {
 		p.cache.init(&p.cacheArena)
 		p.opt.cache = &p.cache

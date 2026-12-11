@@ -64,6 +64,17 @@ func (p *Page) rebase(old string, parsing bool) {
 	}
 }
 
+// baseFrom is the URL the href of document d's base element resolves
+// against: Options.BaseURL as it was when a base element last changed,
+// as Chrome keeps what a base element resolved to across
+// history.pushState until one changes.
+func (opt *Options) baseFrom(d *dom.Document) string {
+	if opt.hrefFrom != "" && opt.hrefAt == d.BaseVersion() {
+		return opt.hrefFrom
+	}
+	return opt.BaseURL
+}
+
 // syncBase is rebase for the changes made to base elements since the
 // document's base URL was last noted.
 func (p *Page) syncBase(parsing bool) {
@@ -88,12 +99,21 @@ func (p *Page) holdBase(k heldKey, base string) {
 // changed if changed: what it names then loads against the document's
 // base URL. An image loads again even when its source is set to what it
 // was, a style sheet link only when its href or rel changed, as in
-// Chrome.
+// Chrome, and a base element's href or target set again resolves its
+// href against the document's URL as it is.
 func (p *Page) reload(r dom.Ref, name string, changed bool) {
+	d := p.doc
+	if !changed && p.opt.hrefFrom != "" && d.IsHTML(r, dom.TagBase) && (name == "href" || name == "target") {
+		// A base element set again resolves against the document's URL
+		// as it is now.
+		old := p.BaseURL()
+		p.opt.hrefFrom = ""
+		p.rebase(old, false)
+		return
+	}
 	if len(p.opt.bases) == 0 {
 		return
 	}
-	d := p.doc
 	k := heldKey{r, heldLoad}
 	switch {
 	case name == "style":
@@ -128,6 +148,14 @@ func (p *Page) reload(r dom.Ref, name string, changed bool) {
 	if _, ok := p.opt.bases[k]; ok {
 		delete(p.opt.bases, k)
 		p.changed()
+	}
+}
+
+// sheetText notes that the text of element r changed: a style element's
+// sheet is then read against the document's base URL, as in Chrome.
+func (p *Page) sheetText(r dom.Ref) {
+	if len(p.opt.bases) > 0 && r != 0 && p.doc.Tag(r) == dom.TagStyle && p.doc.Kind(r) == dom.KindElement {
+		delete(p.opt.bases, heldKey{r, heldLoad})
 	}
 }
 
@@ -177,8 +205,10 @@ func svgImage(d *dom.Document, n dom.Ref) bool {
 // firstBase is the first base element with an href under root, or 0.
 func firstBase(d *dom.Document, root dom.Ref) dom.Ref {
 	for n := d.FirstChild(root); n != 0; n = next(d, n) {
-		if _, ok := d.Attr(n, "href"); ok && d.IsHTML(n, dom.TagBase) {
-			return n
+		if d.IsHTML(n, dom.TagBase) {
+			if _, ok := d.Attr(n, "href"); ok {
+				return n
+			}
 		}
 	}
 	return 0

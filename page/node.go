@@ -495,6 +495,7 @@ func (n Node) InsertBefore(c, ref Node) error {
 		d.InsertBefore(n.ref(), c.ref(), ref.ref())
 		n.p.detailsInserted(c.ref())
 	}
+	n.p.sheetText(n.ref())
 	n.p.mutated()
 	return nil
 }
@@ -510,6 +511,7 @@ func (n Node) RemoveChild(c Node) error {
 	}
 	n.p.leaving(c.ref())
 	n.p.doc.Remove(c.ref())
+	n.p.sheetText(n.ref())
 	n.p.mutated()
 	return nil
 }
@@ -733,12 +735,14 @@ func (n Node) SetText(s string) {
 	switch n.Type() {
 	case TextNode, CommentNode:
 		n.p.doc.SetData(n.ref(), []byte(s))
+		n.p.sheetText(n.p.doc.Parent(n.ref()))
 		n.p.mutated()
 	case ElementNode, FragmentNode:
 		n.removeChildren()
 		if s != "" {
 			n.p.doc.Append(n.ref(), n.p.doc.NewText([]byte(s)))
 		}
+		n.p.sheetText(n.ref())
 		n.p.mutated()
 	}
 }

@@ -15,9 +15,13 @@ import (
 )
 
 // documentBase is the URL relative references resolve against: the first
-// <base href>, itself resolved against Options.BaseURL.
+// <base href>, itself resolved against Options.BaseURL as it was when a
+// base element last changed (see baseFrom), or Options.BaseURL.
 func documentBase(d *dom.Document, opt *Options) *url.URL {
-	return baseIn(d, d.Root, opt.BaseURL)
+	if n := firstBase(d, d.Root); n != 0 {
+		return baseFor(d, n, opt.baseFrom(d))
+	}
+	return baseFor(d, 0, opt.BaseURL)
 }
 
 // baseOf is the base URL of the document that holds node r: the page's,
@@ -35,19 +39,22 @@ func (p *Page) baseOf(r dom.Ref) *url.URL {
 // baseIn is the base URL of the document at root whose URL, or fallback
 // base URL, is fallback.
 func baseIn(d *dom.Document, root dom.Ref, fallback string) *url.URL {
-	base, err := url.Parse(fallback)
+	return baseFor(d, firstBase(d, root), fallback)
+}
+
+// baseFor is the base URL base element n, if not 0, gives, its href
+// resolved against from, or from.
+func baseFor(d *dom.Document, n dom.Ref, from string) *url.URL {
+	base, err := url.Parse(from)
 	if err != nil {
 		base = &url.URL{}
 	}
-	for n := d.FirstChild(root); n != 0; n = next(d, n) {
-		if d.IsHTML(n, dom.TagBase) {
-			if href, ok := d.Attr(n, "href"); ok {
-				if u, err := base.Parse(strings.TrimSpace(string(href))); err == nil {
-					return u
-				}
-				return base
-			}
-		}
+	if n == 0 {
+		return base
+	}
+	href, _ := d.Attr(n, "href")
+	if u, err := base.Parse(strings.TrimSpace(string(href))); err == nil {
+		return u
 	}
 	return base
 }
