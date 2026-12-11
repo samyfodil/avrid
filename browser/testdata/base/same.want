@@ -1,0 +1,47 @@
+load http://t.test/dir/top http://t.test/dir/o.png
+asked /dir/o.png
+same http://t.test/same/ http://t.test/dir/o.png
+same s1 http://t.test/same/s1.png  0
+same s2 http://t.test/same/s2.png  0
+same s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
+asked /dir/s3.png
+asked /dir/s4.png
+asked /same/s1.png
+asked /same/s2.png
+asked /same/s5.png
+late http://t.test/same/ http://t.test/dir/o.png
+late s1 http://t.test/same/s1.png http://t.test/same/s1.png 330
+late s2 http://t.test/same/s2.png http://t.test/same/s2.png 330
+late s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
+adj http://t.test/adj/ http://t.test/dir/o.png
+adj s1 http://t.test/adj/s1.png http://t.test/same/s1.png 330
+adj s2 http://t.test/adj/s2.png http://t.test/same/s2.png 330
+adj a1 http://t.test/adj/a1.png  0
+adj s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
+adj a2 url("http://t.test/same/a2.png")
+asked /adj/a1.png
+asked /same/a2.png
+late http://t.test/adj/ http://t.test/dir/o.png
+late s1 http://t.test/adj/s1.png http://t.test/same/s1.png 330
+late s2 http://t.test/adj/s2.png http://t.test/same/s2.png 330
+late a1 http://t.test/adj/a1.png http://t.test/adj/a1.png 330
+late s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
+late a2 url("http://t.test/same/a2.png")
+node http://t.test/node/ http://t.test/dir/o.png
+node s1 http://t.test/node/s1.png http://t.test/same/s1.png 330
+node s2 http://t.test/node/s2.png http://t.test/same/s2.png 330
+node a1 http://t.test/node/a1.png http://t.test/adj/a1.png 330
+node n1 http://t.test/node/n1.png  0
+node n2 http://t.test/node/n2.png  0
+node s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
+node a2 url("http://t.test/same/a2.png")
+asked /node/n1.png
+asked /node/n2.png
+late http://t.test/node/ http://t.test/dir/o.png
+late s1 http://t.test/node/s1.png http://t.test/same/s1.png 330
+late s2 http://t.test/node/s2.png http://t.test/same/s2.png 330
+late a1 http://t.test/node/a1.png http://t.test/adj/a1.png 330
+late n1 http://t.test/node/n1.png http://t.test/node/n1.png 330
+late n2 http://t.test/node/n2.png http://t.test/node/n2.png 330
+late s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
+late a2 url("http://t.test/same/a2.png")

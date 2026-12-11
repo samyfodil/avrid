@@ -64,24 +64,57 @@ func (p *Page) rebase(old string, parsing bool) {
 
 // hold keeps old as the base URL what the elements of the document at
 // root loaded resolve against, of those before its first base element if
-// the parser is building it.
+// the parser is building it. Of the nodes a call just put in it (see
+// inserted), only the style attributes, read as they were set, and the
+// style sheets before the first base element among them, read as they
+// were put in, had: an image loads after the call, as in Chrome.
 func (p *Page) hold(root dom.Ref, old string, parsing bool) {
 	d := p.doc
 	stop := dom.Ref(0)
 	if parsing {
 		stop = firstBase(d, root)
 	}
+	fresh, based := false, false
 	for n := d.FirstChild(root); n != 0 && n != stop; n = next(d, n) {
+		if n == p.fresh[0] {
+			fresh = true
+		} else if n == p.fresh[1] {
+			fresh = false
+		}
 		if d.Kind(n) != dom.KindElement {
 			continue
 		}
-		if loadsURL(d, n) {
+		if fresh && d.IsHTML(n, dom.TagBase) {
+			if _, ok := d.Attr(n, "href"); ok {
+				based = true
+			}
+		}
+		if loadsURL(d, n) && (!fresh || !based && (d.Tag(n) == dom.TagStyle || d.IsHTML(n, dom.TagLink))) {
 			p.holdBase(heldKey{n, heldLoad}, old)
 		}
 		if s, ok := d.Attr(n, "style"); ok && hasURL(s) {
 			p.holdBase(heldKey{n, heldStyle}, old)
 		}
 	}
+}
+
+// inserted is syncBase for a call that put nodes first to last, siblings,
+// in the document, which hold tells from those it had.
+func (p *Page) inserted(first, last dom.Ref) {
+	if p.view || first == 0 || p.doc.BaseVersion() == p.baseAt {
+		return
+	}
+	d := p.doc
+	after := dom.Ref(0)
+	for n := last; n != 0; n = d.Parent(n) {
+		if s := d.Next(n); s != 0 {
+			after = s
+			break
+		}
+	}
+	p.fresh = [2]dom.Ref{first, after}
+	p.rebase(p.lastBase, false)
+	p.fresh = [2]dom.Ref{}
 }
 
 // baseFrom is the URL the href of document d's base element resolves

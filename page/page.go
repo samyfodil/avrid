@@ -215,9 +215,12 @@ type Page struct {
 	cache       resCache
 	renderArena pagemem.Arena
 	// lastBase is the document's base URL as rebase last noted it, when
-	// its BaseVersion was baseAt.
+	// its BaseVersion was baseAt, and fresh the first of the nodes put in
+	// the document by the call it notes the changes of and the node after
+	// them (see inserted).
 	lastBase string
 	baseAt   uint64
+	fresh    [2]dom.Ref
 	// dirty is set when the document changed since the last render, and
 	// failed once a render ran out of page memory.
 	dirty  bool

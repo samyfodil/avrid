@@ -478,11 +478,14 @@ func (n Node) InsertBefore(c, ref Node) error {
 		return nil
 	}
 	if c.Type() == FragmentNode {
-		for k := d.FirstChild(c.ref()); k != 0; k = d.FirstChild(c.ref()) {
+		first, last := d.FirstChild(c.ref()), dom.Ref(0)
+		for k := first; k != 0; k = d.FirstChild(c.ref()) {
 			d.Remove(k)
 			d.InsertBefore(n.ref(), k, ref.ref())
 			n.p.detailsInserted(k)
+			last = k
 		}
+		n.p.inserted(first, last)
 	} else {
 		if d.Parent(c.ref()) != 0 {
 			n.p.dropFocus(c.ref())
@@ -494,6 +497,7 @@ func (n Node) InsertBefore(c, ref Node) error {
 		d.Remove(c.ref())
 		d.InsertBefore(n.ref(), c.ref(), ref.ref())
 		n.p.detailsInserted(c.ref())
+		n.p.inserted(c.ref(), c.ref())
 	}
 	n.p.sheetText(n.ref())
 	n.p.mutated()
@@ -830,6 +834,7 @@ func (n Node) setHTML(src string, shadows bool) error {
 	}
 	n.removeChildren()
 	p.doc.MoveChildren(f, n.ref())
+	p.inserted(p.doc.FirstChild(n.ref()), p.doc.LastChild(n.ref()))
 	p.mutated()
 	return nil
 }

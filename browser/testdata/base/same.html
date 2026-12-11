@@ -1,0 +1,36 @@
+<!doctype html>
+<img id=o src=o.png>
+<div id=box></div>
+<script>
+function bg(el) { return getComputedStyle(el).backgroundImage; }
+function snap(tag) {
+	const out = [tag + ' ' + document.baseURI + ' ' + o.currentSrc];
+	for (const id of ['s1', 's2', 'a1', 'n1', 'n2']) {
+		const i = document.getElementById(id);
+		if (i) out.push(tag + ' ' + id + ' ' + i.src + ' ' + i.currentSrc + ' ' + i.naturalWidth);
+	}
+	const s3 = document.getElementById('s3');
+	if (s3) out.push(tag + ' s3 ' + bg(s3) + ' ' + bg(s4) + ' ' + bg(s5));
+	const a2 = document.getElementById('a2');
+	if (a2) out.push(tag + ' a2 ' + bg(a2));
+	return out.join('\n');
+}
+function phase(n) {
+	switch (n) {
+	case 'same':
+		box.innerHTML = '<style>#s4 { background-image: url(s4.png) }</style><img id=s1 src=s1.png><base href="/same/"><img id=s2 src=s2.png><div id=s3 style="width: 5px; height: 5px; background-image: url(s3.png)"></div><style>#s5 { background-image: url(s5.png) }</style><div id=s4 style="width: 5px; height: 5px"></div><div id=s5 style="width: 5px; height: 5px"></div>';
+		return snap(n);
+	case 'adj':
+		document.body.insertAdjacentHTML('afterbegin', '<base href="/adj/"><img id=a1 src=a1.png><div id=a2 style="width: 5px; height: 5px; background-image: url(a2.png)"></div>');
+		return snap(n);
+	case 'node': {
+		const d = document.createElement('div');
+		d.innerHTML = '<img id=n1 src=n1.png><base href="/node/"><img id=n2 src=n2.png>';
+		document.body.prepend(d);
+		return snap(n);
+	}
+	case 'late':
+		return snap(n);
+	}
+}
+</script>
