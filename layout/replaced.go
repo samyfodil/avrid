@@ -221,9 +221,9 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		w = float32(math.Ceil(float64(avg*float32(e.attrInt(n, "cols", 20))))) + 15
 		h = float32(e.attrInt(n, "rows", 2)) * lh
 	case dom.TagMeter:
-		w, h = 5*s.Size, s.Size
+		w, h = lu(5*s.Size), lu(s.Size)
 	case dom.TagProgress:
-		w, h = 10*s.Size, s.Size
+		w, h = lu(10*s.Size), lu(s.Size)
 	case dom.TagAudio:
 		w, h = 300, 54
 	case dom.TagImg:
@@ -677,6 +677,7 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		}
 		return w, h, asc
 	case dom.TagMeter, dom.TagProgress:
+		e.fillBox(bg, x0, y0, bw, bh)
 		e.meter(n, s, cx, cy, cw, ch)
 		return w, h, asc
 	}

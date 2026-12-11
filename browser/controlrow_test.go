@@ -11,16 +11,17 @@ import (
 )
 
 // TestControlRowChrome lays out the rows of testdata/controlrow/
-// controlrow.html, buttons, inputs, selects, checkboxes and radios side by
-// side at several font sizes, and boxes laid out where their content goes
-// at fractional positions: atomic inlines after others, floats, flex
-// items, block replaced elements, table cells and positioned boxes. It
-// checks every element's box against Chrome 143's
-// (zz_loc/controlrow/want.mjs): a box placed at a fraction of a pixel
-// keeps it, a button-like input is as wide as its label rounded up to a
-// 64th of a pixel, and a menu list's line is its font's ascent and
-// descent, its line-height and that of a native push button input reset
-// to normal.
+// controlrow.html, buttons, inputs, selects, checkboxes, radios, progress
+// bars, meters and images shown by their alt text side by side at several
+// font sizes, and boxes laid out where their content goes at fractional
+// positions: atomic inlines after others, floats, flex items, block
+// replaced elements, table cells, positioned and relatively positioned
+// boxes and lines below them. It checks every element's box against
+// Chrome 143's (zz_loc/controlrow/want.mjs): a box placed at a fraction of
+// a pixel keeps it, a button-like input and an alt text are as wide as
+// their text rounded up to a 64th of a pixel, a vertical-align length is
+// cut to one, and a menu list's line is its font's ascent and descent, its
+// line-height and that of a native push button input reset to normal.
 func TestControlRowChrome(t *testing.T) {
 	src, err := os.ReadFile("testdata/controlrow/controlrow.html")
 	if err != nil {
@@ -30,7 +31,7 @@ func TestControlRowChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 1200}, map[string]string{"/": string(src)})
+	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 1400}, map[string]string{"/": string(src)})
 	ctx := context.Background()
 	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
 		t.Fatal(err)

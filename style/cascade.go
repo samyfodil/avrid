@@ -1926,7 +1926,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			v += a.valignPct * lh / 100
 		}
 		// Blink keeps it in 64ths of a pixel, cut toward zero.
-		out.Shift -= float32(math.Trunc(float64(v)*64) / 64)
+		out.Shift -= cut64(v)
 	}
 	if own&^DecoStyles != 0 {
 		d := Decoration{Lines: own &^ DecoStyles, Style: own & DecoStyles, Color: c.outX.DecoColor, Thickness: c.outX.DecoThick,
@@ -3229,3 +3229,7 @@ func scriptLevel(v []byte, pd int8) (int8, bool) {
 func hasSuffixFold(v []byte, suf string) bool {
 	return len(v) >= len(suf) && equalFold(v[len(v)-len(suf):], suf)
 }
+
+// cut64 is v cut toward zero to a 64th, as Blink's LayoutUnit takes a
+// length.
+func cut64(v float32) float32 { return float32(math.Trunc(float64(v)*64) / 64) }

@@ -230,7 +230,7 @@ func (e *engine) imageSize(n dom.Ref, s *style.Style, cw float32) (w, h float32)
 		return 0, 0
 	}
 	if alt := e.brokenLabel(n); alt != nil {
-		return 16 + e.measure(alt, s), max(e.lineHeight(s), 16)
+		return 16 + ceil64(e.measure(alt, s)), max(e.lineHeight(s), 16)
 	}
 	if _, ok := e.doc.Attr(n, "alt"); ok || e.unnamed(n) != namedImage {
 		return 0, 0
