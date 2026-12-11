@@ -270,19 +270,35 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		if !ok || !r.done() {
 			return false
 		}
+		var k uint8
 		switch {
 		case equalFold(w, "none"):
-			s.FontBits |= FontNoKern
-		case equalFold(w, "auto"), equalFold(w, "normal"):
-			s.FontBits &^= FontNoKern
-		default:
+			k = KerningNone
+		case equalFold(w, "normal"):
+			k = KerningNormal
+		case !equalFold(w, "auto"):
 			return false
 		}
+		a.setFontVariants(s.Caps, a.x.Paint.Ligatures, k, a.x.Paint.Features)
 		return true
 	case pFontVariantLigatures:
 		return a.ligatures(&r)
 	case pFontFeatureSettings:
 		return a.featureSettings(&r)
+	case pFontVariantCaps:
+		w, ok := r.ident()
+		if !ok || !r.done() {
+			return false
+		}
+		for i, n := range CapsNames {
+			if equalFold(w, n) {
+				s.Caps = uint8(i)
+				return true
+			}
+		}
+		return false
+	case pFontVariant:
+		return a.fontVariant(&r)
 	case pTextAlignLast:
 		w, ok := r.ident()
 		if !ok || !r.done() {
@@ -1495,8 +1511,6 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			return false
 		}
 		return true
-	case pFontVariant:
-		return lenient(&r)
 	case pFontStretch:
 		v, ok := fontStretch(&l, &r)
 		if !ok || !r.done() {
@@ -4509,6 +4523,7 @@ func (a *applier) font(r *reader) bool {
 				if a.x.Paint.Variations != 0 {
 					a.ext().Paint.Variations = 0
 				}
+				a.setFontVariants(0, 0, 0, 0)
 				s.LineHeight = 0
 				s.Flags &^= LineHeightPx
 				return true
@@ -4518,6 +4533,7 @@ func (a *applier) font(r *reader) bool {
 	}
 	r.i = 0
 	weight, it, stretch := uint16(400), false, float32(100)
+	var caps uint8
 	n := 0
 	for n < 4 {
 		save := r.i
@@ -4532,6 +4548,7 @@ func (a *applier) font(r *reader) bool {
 		}
 		r.i = save
 		if r.keyword("small-caps") {
+			caps = CapsSmall
 			n++
 			continue
 		}
@@ -4579,6 +4596,7 @@ func (a *applier) font(r *reader) bool {
 	if a.x.Paint.Variations != 0 {
 		a.ext().Paint.Variations = 0
 	}
+	a.setFontVariants(caps, 0, 0, 0)
 	if !lhSet {
 		s.LineHeight = 0
 		s.Flags &^= LineHeightPx
@@ -4856,51 +4874,121 @@ var appearances = [...]string{"none", "auto", "textfield", "menulist-button", "s
 	"push-button", "slider-horizontal", "checkbox", "radio", "square-button", "menulist", "listbox",
 	"meter", "progress-bar", "button"}
 
-// ligatures applies font-variant-ligatures: only whether common ligatures
-// are on matters.
+// ligatures applies font-variant-ligatures.
 func (a *applier) ligatures(r *reader) bool {
-	s := a.s
-	if r.keyword("normal") {
-		s.FontBits &^= FontNoLiga
-		return r.done()
-	}
-	if r.keyword("none") {
-		s.FontBits |= FontNoLiga
-		return r.done()
-	}
-	off, n := false, 0
-	for !r.done() {
-		w, ok := r.ident()
-		if !ok {
+	var v uint8
+	switch {
+	case r.keyword("normal"):
+	case r.keyword("none"):
+		v = LigNone
+	default:
+		for !r.done() {
+			w, ok := r.ident()
+			if !ok || !addLigature(&v, w) {
+				return false
+			}
+		}
+		if v == 0 {
 			return false
 		}
-		switch {
-		case equalFold(w, "no-common-ligatures"):
-			off = true
-		case equalFold(w, "common-ligatures"), equalFold(w, "discretionary-ligatures"),
-			equalFold(w, "no-discretionary-ligatures"), equalFold(w, "historical-ligatures"),
-			equalFold(w, "no-historical-ligatures"), equalFold(w, "contextual"), equalFold(w, "no-contextual"):
-		default:
-			return false
-		}
-		n++
 	}
-	if n == 0 {
+	if !r.done() {
 		return false
 	}
-	s.FontBits = s.FontBits&^FontNoLiga | FontNoLiga*bit(off)
+	a.setFontVariants(a.s.Caps, v, a.x.Paint.Kerning, a.x.Paint.Features)
 	return true
 }
 
-// featureSettings applies font-feature-settings: only kern and liga
-// turned off matter.
-func (a *applier) featureSettings(r *reader) bool {
-	s := a.s
-	if r.keyword("normal") {
-		s.FontBits &^= FontNoKern | FontNoLiga
-		return r.done()
+// addLigature adds font-variant-ligatures keyword w to v, reporting
+// whether it is one whose group v doesn't set yet.
+func addLigature(v *uint8, w []byte) bool {
+	for i, names := range LigatureNames {
+		for j, n := range names {
+			if equalFold(w, n) {
+				if *v>>(2*i)&3 != 0 {
+					return false
+				}
+				*v |= uint8(j+1) << (2 * i)
+				return true
+			}
+		}
 	}
-	var bits uint8
+	return false
+}
+
+// variantGroups are the keywords of font-variant's numeric, east asian,
+// alternates, position and emoji longhands, which avrid doesn't draw, by
+// group: a value takes one keyword of a group at most.
+var variantGroups = [...][]string{{"lining-nums", "oldstyle-nums"}, {"proportional-nums", "tabular-nums"},
+	{"diagonal-fractions", "stacked-fractions"}, {"ordinal"}, {"slashed-zero"},
+	{"jis78", "jis83", "jis90", "jis04", "simplified", "traditional"}, {"full-width", "proportional-width"}, {"ruby"},
+	{"historical-forms"}, {"sub", "super"}, {"text", "emoji", "unicode"}}
+
+// fontVariant applies the font-variant shorthand: normal, none, or
+// keywords of its longhands, each group's once.
+func (a *applier) fontVariant(r *reader) bool {
+	var caps, lig uint8
+	switch {
+	case r.keyword("normal"):
+	case r.keyword("none"):
+		lig = LigNone
+	default:
+		capsSet, groups := false, 0
+	words:
+		for !r.done() {
+			w, ok := r.ident()
+			if !ok {
+				return false
+			}
+			if addLigature(&lig, w) {
+				continue
+			}
+			for i, n := range CapsNames[1:] {
+				if equalFold(w, n) {
+					if capsSet {
+						return false
+					}
+					caps, capsSet = uint8(i+1), true
+					continue words
+				}
+			}
+			for i, g := range variantGroups {
+				for _, n := range g {
+					if equalFold(w, n) {
+						if groups>>i&1 != 0 {
+							return false
+						}
+						groups |= 1 << i
+						continue words
+					}
+				}
+			}
+			return false
+		}
+		if lig == 0 && !capsSet && groups == 0 {
+			return false
+		}
+	}
+	if !r.done() {
+		return false
+	}
+	a.setFontVariants(caps, lig, a.x.Paint.Kerning, a.x.Paint.Features)
+	return true
+}
+
+// featureSettings applies font-feature-settings: normal, or a list of
+// four-character tags and their values, kept sorted by tag with the last
+// value given each.
+func (a *applier) featureSettings(r *reader) bool {
+	if r.keyword("normal") {
+		if !r.done() {
+			return false
+		}
+		a.setFontVariants(a.s.Caps, a.x.Paint.Ligatures, a.x.Paint.Kerning, 0)
+		return true
+	}
+	var list [64]FontFeature
+	n := 0
 	for {
 		t := r.peek()
 		if t == nil || t.Kind != css.String {
@@ -4908,23 +4996,38 @@ func (a *applier) featureSettings(r *reader) bool {
 		}
 		r.i++
 		tag := r.text(t)
-		on := true
-		if t := r.peek(); t != nil && t.Kind == css.Number && t.Flag&css.FlagInteger != 0 && t.Num >= 0 {
-			r.i++
-			on = t.Num != 0
-		} else if r.keyword("off") {
-			on = false
-		} else {
-			r.keyword("on")
-		}
 		if len(tag) != 4 {
 			return false
 		}
-		switch string(tag) {
-		case "kern":
-			bits = bits&^FontNoKern | FontNoKern*bit(!on)
-		case "liga":
-			bits = bits&^FontNoLiga | FontNoLiga*bit(!on)
+		var k uint32
+		for _, c := range tag {
+			if c < 0x20 || c > 0x7e {
+				return false
+			}
+			k = k<<8 | uint32(c)
+		}
+		v := int32(1)
+		if t := r.peek(); t != nil && t.Kind == css.Number && t.Flag&css.FlagInteger != 0 {
+			r.i++
+			v = int32(max(min(t.Num, math.MaxInt32), math.MinInt32))
+		} else if r.keyword("off") {
+			v = 0
+		} else {
+			r.keyword("on")
+		}
+		i := 0
+		for i < n && list[i].Tag < k {
+			i++
+		}
+		switch {
+		case i < n && list[i].Tag == k:
+			list[i].Value = v
+		case n == len(list):
+			return false
+		default:
+			copy(list[i+1:n+1], list[i:n])
+			list[i] = FontFeature{k, v}
+			n++
 		}
 		if r.done() {
 			break
@@ -4933,8 +5036,41 @@ func (a *applier) featureSettings(r *reader) bool {
 			return false
 		}
 	}
-	s.FontBits = s.FontBits&^(FontNoKern|FontNoLiga) | bits
+	if a.arena == nil {
+		return true
+	}
+	size := 4 + 8*uint32(n)
+	ref := a.alloc(size)
+	m := a.arena.Memory()
+	m.SetU32(ref, uint32(n))
+	copy(unsafe.Slice((*FontFeature)(m.Ptr(ref+4)), n), list[:n])
+	a.setFontVariants(a.s.Caps, a.x.Paint.Ligatures, a.x.Paint.Kerning, a.kept(ref, size))
 	return true
+}
+
+// setFontVariants sets font-variant-caps, font-variant-ligatures,
+// font-kerning and font-feature-settings, and from them whether kerning
+// and common ligatures are off: font-feature-settings' kern and liga
+// decide over the others.
+func (a *applier) setFontVariants(caps, lig, kerning uint8, features pagemem.Ref) {
+	if p := &a.x.Paint; p.Ligatures != lig || p.Kerning != kerning || p.Features != features {
+		p = &a.ext().Paint
+		p.Ligatures, p.Kerning, p.Features = lig, kerning, features
+	}
+	s := a.s
+	s.Caps = caps
+	noKern, noLiga := kerning == KerningNone, lig&3 == LigOff
+	if features != 0 && a.arena != nil {
+		for _, f := range FontFeatures(a.arena.Memory(), features) {
+			switch f.Tag {
+			case 'k'<<24 | 'e'<<16 | 'r'<<8 | 'n':
+				noKern = f.Value == 0
+			case 'l'<<24 | 'i'<<16 | 'g'<<8 | 'a':
+				noLiga = f.Value == 0
+			}
+		}
+	}
+	s.FontBits = s.FontBits&^(FontNoKern|FontNoLiga) | FontNoKern*bit(noKern) | FontNoLiga*bit(noLiga)
 }
 
 // stretchKeywords are font-stretch's keywords, narrowest first, and

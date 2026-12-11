@@ -967,7 +967,8 @@ func (e *engine) inkMetrics(text []byte, s *style.Style) (asc, desc float32) {
 	any := false
 	for i := range gs {
 		g := &gs[i]
-		m := e.glyph(int(g.face), g.g, s.Size, 0, 0, int(g.syn))
+		size, syn := g.drawSize(s.Size)
+		m := e.glyph(int(g.face), g.g, size, 0, 0, syn)
 		if m.W <= 0 || m.H <= 0 {
 			continue
 		}

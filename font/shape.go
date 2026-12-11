@@ -32,6 +32,39 @@ type ShapeOptions struct {
 	// Script is the script, as ScriptOf gives it, to shape text of none
 	// in: the script of the run it sits in.
 	Script uint8
+	// Caps are the capitals features to turn on, CapsFeatures bits.
+	Caps uint8
+}
+
+// CapsFeatures are the features font-variant-caps turns on, a bit of
+// ShapeOptions.Caps each.
+var CapsFeatures = [...]string{"smcp", "c2sc", "pcap", "c2pc", "unic", "titl"}
+
+// HasFeature reports whether f's glyph substitutions have feature t for
+// script, as ScriptOf gives it, in its default language system.
+func (f *Font) HasFeature(script uint8, t string) bool {
+	l := &f.gsub
+	si := -1
+	if script != 0 && int(script) <= len(scripts) && scripts[script-1].tag != 0 {
+		si = findRecord(l.scripts, 6, scripts[script-1].tag)
+	}
+	for _, k := range [...]uint32{tagDFLT, tagDflt, tagLatn} {
+		if si >= 0 {
+			break
+		}
+		si = findRecord(l.scripts, 6, k)
+	}
+	if si < 0 {
+		return false
+	}
+	ls := langSys(l.script(si), -1)
+	n := min(u16(ls, 4), max(len(ls)-6, 0)/2)
+	for k := range n {
+		if fi := u16(ls, 6+2*k); fi < l.featureCount() && l.featureTag(fi) == tag(t) {
+			return true
+		}
+	}
+	return false
 }
 
 // Shaper shapes runs of text, reusing its buffers, which it keeps in an
@@ -78,6 +111,7 @@ type planKey struct {
 	script         uint32
 	rtl            bool
 	noLiga, noKern bool
+	caps           uint8
 }
 
 type shapePlan struct {
@@ -281,6 +315,11 @@ func (f *Font) compilePlan(k planKey) *shapePlan {
 	}
 	if k.noKern {
 		pb.add("kern", ffGlobal, 0)
+	}
+	for i, t := range CapsFeatures {
+		if k.caps>>i&1 != 0 {
+			pb.enable(t, 0)
+		}
 	}
 	pb.compile(p)
 
@@ -615,7 +654,7 @@ func (s *Shaper) Shape(f *Font, text []byte, start, end int, o ShapeOptions) []S
 	if !b.growInfo(n) {
 		return nil
 	}
-	p := f.plan(planKey{script: script, rtl: o.RTL, noLiga: o.NoLiga, noKern: o.NoKern})
+	p := f.plan(planKey{script: script, rtl: o.RTL, noLiga: o.NoLiga, noKern: o.NoKern, caps: o.Caps})
 	// Printable ASCII no lookup substitutes comes to be positioned as its
 	// characters' glyphs, each a cluster.
 	ascii = ascii && p.ascii != nil && chars[0]&p.asciiSlow[0] == 0 && chars[1]&p.asciiSlow[1] == 0 && asciiFast

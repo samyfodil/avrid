@@ -57,6 +57,11 @@ them.
   capped in size and recursion, and `FuzzParse` keeps it honest.
 - Glyphs are hinted and rasterized as Chrome draws them: TrueType bytecode and the autohinter as
   Fontations runs them, coverage as Skia accumulates it, and the text gamma Skia applies.
+- `font-variant-caps` turns on a face's own capitals features (`smcp`, `c2sc` and the rest), as
+  Noto Sans has them. A face without them, as Liberation and DejaVu are, gets small caps made up
+  as Blink makes them: the letters that change when uppercased are drawn as capitals at 0.7 the
+  font size rounded to a whole pixel, and for `all-small-caps` everything else is drawn at that
+  size too. Of `font-feature-settings` only `kern` and `liga` change how text is shaped.
 
 ## Images
 

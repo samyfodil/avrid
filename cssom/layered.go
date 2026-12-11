@@ -126,6 +126,98 @@ func font() *shorthand {
 	}
 }
 
+// variantLongs are font-variant's longhands, in Chrome's order, and
+// variantGroups the keywords of each, by group: a value takes one keyword
+// of a group at most.
+var (
+	variantLongs = []string{"font-variant-ligatures", "font-variant-caps", "font-variant-alternates",
+		"font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-variant-emoji"}
+	variantGroups = [][][]string{
+		{{"common-ligatures", "no-common-ligatures"}, {"discretionary-ligatures", "no-discretionary-ligatures"},
+			{"historical-ligatures", "no-historical-ligatures"}, {"contextual", "no-contextual"}},
+		{{"small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"}},
+		{{"historical-forms"}},
+		{{"lining-nums", "oldstyle-nums"}, {"proportional-nums", "tabular-nums"},
+			{"diagonal-fractions", "stacked-fractions"}, {"ordinal"}, {"slashed-zero"}},
+		{{"jis78", "jis83", "jis90", "jis04", "simplified", "traditional"}, {"full-width", "proportional-width"}, {"ruby"}},
+		{{"sub", "super"}},
+		{{"text", "emoji", "unicode"}},
+	}
+)
+
+// fontVariant is the font-variant shorthand. Its parser sets the
+// longhands in another order than they serialize in, and east asian
+// keywords are kept in their groups' order, the others as given.
+func fontVariant() *shorthand {
+	return &shorthand{name: "font-variant", longs: variantLongs,
+		parse: func(ps []string, _ Valid) []Decl {
+			vs := make([]string, len(variantLongs))
+			switch {
+			case len(ps) == 1 && eq(ps[0], "normal"):
+			case len(ps) == 1 && eq(ps[0], "none"):
+				vs[0] = "none"
+			default:
+				var words [7][]string
+				var east [3]string
+				used := map[[2]int]bool{}
+			next:
+				for _, p := range ps {
+					for l, groups := range variantGroups {
+						for g, kws := range groups {
+							for _, k := range kws {
+								if !eq(p, k) {
+									continue
+								}
+								if used[[2]int{l, g}] {
+									return nil
+								}
+								used[[2]int{l, g}] = true
+								if l == 4 {
+									east[g] = k
+								} else {
+									words[l] = append(words[l], k)
+								}
+								continue next
+							}
+						}
+					}
+					return nil
+				}
+				for _, k := range east {
+					if k != "" {
+						words[4] = append(words[4], k)
+					}
+				}
+				for l := range vs {
+					vs[l] = strings.Join(words[l], " ")
+				}
+			}
+			for l := range vs {
+				if vs[l] == "" {
+					vs[l] = "normal"
+				}
+			}
+			return decls([]string{variantLongs[0], variantLongs[3], variantLongs[4], variantLongs[1], variantLongs[2],
+				variantLongs[5], variantLongs[6]}, vs[0], vs[3], vs[4], vs[1], vs[2], vs[5], vs[6])
+		},
+		text: func(get func(string) string) string {
+			var out []string
+			for _, l := range variantLongs {
+				if v := get(l); !eq(v, "normal") {
+					out = append(out, v)
+				}
+			}
+			switch {
+			case len(out) == 0:
+				return "normal"
+			case len(out) > 1 && eq(get(variantLongs[0]), "none"):
+				return ""
+			}
+			return strings.Join(out, " ")
+		},
+	}
+}
+
 // layers is the values of each layer of a layered shorthand's longhands
 // longs: the items of each one's list, padded with initial to the
 // number of layers of the longest, the last but for those singles.

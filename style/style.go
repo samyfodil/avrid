@@ -44,8 +44,8 @@ const (
 const (
 	FontAbsSize   = 1 << iota // font-size is a length not relative to a font, here or on an ancestor
 	FontMonospace             // font-family is just the monospace generic
-	FontNoKern                // font-kerning: none, or font-feature-settings turns kern off
-	FontNoLiga                // common ligatures are off
+	FontNoKern                // kerning is off: by font-feature-settings, else font-kerning: none
+	FontNoLiga                // common ligatures are off: by font-feature-settings, else font-variant-ligatures
 	// FontBits>>FontKeywordShift is the size keyword font-size took here or
 	// inherited, 1 for xx-small to 8 for xxx-large, or 0.
 	FontKeywordShift = 4
@@ -169,6 +169,40 @@ const (
 	WrapBalance = 1 + iota
 	WrapStable
 	WrapPretty
+)
+
+// Style.Caps values, font-variant-caps; 0 is normal.
+const (
+	CapsSmall = 1 + iota
+	CapsAllSmall
+	CapsPetite
+	CapsAllPetite
+	CapsUnicase
+	CapsTitling
+)
+
+// CapsNames are font-variant-caps' keywords, by Style.Caps value.
+var CapsNames = [...]string{"normal", "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"}
+
+// Paint.Ligatures holds two bits for each of font-variant-ligatures'
+// groups, common, discretionary and historical ligatures and contextual
+// alternates from the low bits up: LigOn or LigOff, 0 for normal.
+const (
+	LigOn   = 1
+	LigOff  = 2
+	LigNone = LigOff * 0x55 // none: every group off
+)
+
+// LigatureNames are the keywords of font-variant-ligatures' groups, on
+// and off.
+var LigatureNames = [4][2]string{{"common-ligatures", "no-common-ligatures"},
+	{"discretionary-ligatures", "no-discretionary-ligatures"},
+	{"historical-ligatures", "no-historical-ligatures"}, {"contextual", "no-contextual"}}
+
+// Paint.Kerning values, font-kerning; 0 is auto.
+const (
+	KerningNormal = 1 + iota
+	KerningNone
 )
 
 // Collapse reports whether runs of spaces and tabs collapse to one space.
@@ -483,6 +517,7 @@ type Style struct {
 	Bars          uint8    // scrollbar-width: BarsThin or BarsNone, 0 for auto
 	WrapStyle     uint8    // text-wrap-style: WrapBalance, WrapStable or WrapPretty, 0 for auto
 	PlainEdit     bool     // in contenteditable="plaintext-only" content, whose white space Chrome keeps
+	Caps          uint8    // font-variant-caps: a Caps value, 0 for normal
 	Flags         uint32
 	Size          float32   // font size, px
 	LineHeight    float32   // multiple of Size (or px, see LineHeightPx); 0 is normal (the font's own line spacing)
@@ -1146,12 +1181,34 @@ type Paint struct {
 	// currentColor. It is inherited.
 	Caret    uint32
 	CaretSet bool
+	// Ligatures is font-variant-ligatures (see LigOn) and Kerning
+	// font-kerning, a Kerning value. Both are inherited.
+	Ligatures, Kerning uint8
 	// Stretch is font-stretch, percent. Variations is
 	// font-variation-settings: a uint32 count, then that many
 	// FontVariations, sorted by tag, each tag once; 0 for normal. Both
 	// are inherited.
 	Stretch    float32
 	Variations pagemem.Ref
+	// Features is font-feature-settings: a uint32 count, then that many
+	// FontFeatures, sorted by tag, each tag once; 0 for normal. It is
+	// inherited.
+	Features pagemem.Ref
+}
+
+// FontFeature is a feature font-feature-settings sets: its tag, four
+// characters as a big-endian number, and its value.
+type FontFeature struct {
+	Tag   uint32
+	Value int32
+}
+
+// FontFeatures is the font-feature-settings list at ref, in m.
+func FontFeatures(m *pagemem.Memory, ref pagemem.Ref) []FontFeature {
+	if ref == 0 {
+		return nil
+	}
+	return unsafe.Slice((*FontFeature)(m.Ptr(ref+4)), m.U32(ref))
 }
 
 // FontVariation is an axis font-variation-settings sets: its tag, four
@@ -1636,7 +1693,7 @@ func inherit(p *Style) Style {
 		Shift: p.Shift, DecoSize: p.DecoSize, DecoShift: p.DecoShift, Spacing: p.Spacing, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
 		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
 		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,
-		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit,
+		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit, Caps: p.Caps,
 	}
 	if p.Display != DisplayInline {
 		s.Shift, s.DecoShift = 0, 0 // inside an inline-block, lines start from its baseline

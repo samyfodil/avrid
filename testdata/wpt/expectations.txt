@@ -4,6 +4,7 @@ css/CSS2/abspos/hypothetical-box-dynamic.html  # changes the page from script, w
 css/CSS2/abspos/remove-block-between-inline-and-abspos.html  # changes the page from script, which is not run
 css/CSS2/abspos/static-inside-table-cell.html  # changes the page from script, which is not run
 css/CSS2/floats-clear/floats-124.xht  # the reference aligns an inline box with vertical-align: top, supported only for atomic inlines
+css/CSS2/floats-clear/floats-143.xht  # the font shorthand turns kerning back on, and a float's word is kerned with the space Chrome takes off the end of its text
 css/CSS2/floats-clear/margin-collapse-166.xht  # changes the page from script, which is not run
 css/CSS2/floats-clear/remove-block-before-self-collapsing-sibling-with-clearance.html  # changes the page from script, which is not run
 css/CSS2/floats/adjoining-floats-dynamic.html  # changes the page from script, which is not run

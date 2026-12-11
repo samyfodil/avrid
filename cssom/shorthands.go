@@ -45,7 +45,7 @@ func init() {
 		listStyle(), textDecoration(), whiteSpace(), textWrap(),
 		radius(), flex(), flexFlow(), columns(), container(),
 		gridLine("grid-row"), gridLine("grid-column"), gridArea(),
-		font(), background(), transition(), animation(),
+		font(), fontVariant(), background(), transition(), animation(),
 	)
 }
 

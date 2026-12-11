@@ -211,7 +211,7 @@ const (
 	pBackgroundAttachment
 	pBackgroundOrigin
 	pBackgroundClip
-	pFontVariant
+	pFontVariantCaps
 	pFontStretch
 	pBorderCollapse
 	pCaptionSide
@@ -298,6 +298,7 @@ const (
 	pPageBreakBefore
 	pPageBreakAfter
 	pPageBreakInside
+	pFontVariant
 )
 
 var propNames = map[string]Prop{
@@ -337,7 +338,7 @@ var propNames = map[string]Prop{
 	"background-image": pBackgroundImage, "background-position": pBackgroundPosition,
 	"background-size": pBackgroundSize, "background-repeat": pBackgroundRepeat,
 	"background-attachment": pBackgroundAttachment, "background-origin": pBackgroundOrigin,
-	"background-clip": pBackgroundClip, "-webkit-background-clip": pBackgroundClip, "font-variant": pFontVariant,
+	"background-clip": pBackgroundClip, "-webkit-background-clip": pBackgroundClip, "font-variant": pFontVariant, "font-variant-caps": pFontVariantCaps,
 	"font-stretch": pFontStretch, "font-variation-settings": pFontVariationSettings, "border-collapse": pBorderCollapse, "caption-side": pCaptionSide,
 	"table-layout": pTableLayout, "direction": pDirection, "unicode-bidi": pUnicodeBidi, "scrollbar-width": pScrollbarWidth,
 	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap, "white-space-collapse": pWhiteSpaceCollapse,
@@ -520,7 +521,7 @@ var inheritedProps = [numLonghands]bool{
 	pLineHeight: true, pTextAlign: true, pTextAlignLast: true, pFontKerning: true, pFontFeatureSettings: true, pFontVariantLigatures: true, pTextIndent: true, pWhiteSpace: true,
 	pListStyleType: true, pListStylePosition: true, pListStyleImage: true, pVisibility: true,
 	pBorderSpacing: true, pLetterSpacing: true, pWordSpacing: true, pTextTransform: true,
-	pQuotes: true, pCursor: true, pPointerEvents: true, pInteractivity: true, pUserSelect: true, pDirection: true, pWritingMode: true, pTextOrientation: true, pBorderCollapse: true, pCaptionSide: true, pFontVariant: true,
+	pQuotes: true, pCursor: true, pPointerEvents: true, pInteractivity: true, pUserSelect: true, pDirection: true, pWritingMode: true, pTextOrientation: true, pBorderCollapse: true, pCaptionSide: true, pFontVariantCaps: true,
 	pFontStretch: true, pFontVariationSettings: true, pTextShadow: true, pFill: true, pStroke: true, pStrokeWidth: true,
 	pFillOpacity: true, pStrokeOpacity: true, pFillRule: true, pStrokeLinecap: true, pStrokeLinejoin: true,
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
@@ -580,7 +581,10 @@ func longhands(p Prop, buf *[16]Prop) []Prop {
 	case pMask:
 		add(pMaskImage, pMaskPosition, pMaskSize, pMaskRepeat, pMaskOrigin, pMaskClip, pMaskMode, pMaskComposite)
 	case pFont:
-		add(pFontStyle, pFontVariant, pFontWeight, pFontStretch, pFontSize, pLineHeight, pFontFamily, pFontVariationSettings)
+		add(pFontStyle, pFontVariantCaps, pFontVariantLigatures, pFontWeight, pFontStretch, pFontSize, pLineHeight, pFontFamily,
+			pFontVariationSettings, pFontKerning, pFontFeatureSettings)
+	case pFontVariant:
+		add(pFontVariantCaps, pFontVariantLigatures)
 	case pListStyle:
 		add(pListStyleType, pListStylePosition, pListStyleImage)
 	case pTextDecoration:
@@ -773,6 +777,12 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Paint.Stretch = src.Paint.Stretch
 	case pFontVariationSettings:
 		dst.Paint.Variations = src.Paint.Variations
+	case pFontKerning:
+		dst.Paint.Kerning = src.Paint.Kerning
+	case pFontVariantLigatures:
+		dst.Paint.Ligatures = src.Paint.Ligatures
+	case pFontFeatureSettings:
+		dst.Paint.Features = src.Paint.Features
 	case pAccentColor:
 		dst.Paint.Accent = src.Paint.Accent
 	case pCaretColor:
@@ -978,12 +988,8 @@ func copyProp(p Prop, dst, src *Style) {
 		dst.Align = dst.Align&^AlignText | src.Align&AlignText
 	case pTextAlignLast:
 		dst.AlignLast = src.AlignLast
-	case pFontKerning:
-		dst.FontBits = dst.FontBits&^FontNoKern | src.FontBits&FontNoKern
-	case pFontVariantLigatures:
-		dst.FontBits = dst.FontBits&^FontNoLiga | src.FontBits&FontNoLiga
-	case pFontFeatureSettings:
-		dst.FontBits = dst.FontBits&^(FontNoKern|FontNoLiga) | src.FontBits&(FontNoKern|FontNoLiga)
+	case pFontVariantCaps:
+		dst.Caps = src.Caps
 	case pDirection:
 		dst.Align = dst.Align&^AlignRTL | src.Align&AlignRTL
 	case pWritingMode:

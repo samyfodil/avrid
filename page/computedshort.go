@@ -108,8 +108,11 @@ func (c *computed) shorthand(prop string) (string, bool) {
 				v = append(v, w)
 			}
 		}
-		if len(v) == 0 {
+		switch {
+		case len(v) == 0:
 			return "normal", true
+		case len(v) > 1 && v[0] == "none":
+			return "", true
 		}
 		return strings.Join(v, " "), true
 	case "font-synthesis":

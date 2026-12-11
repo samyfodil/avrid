@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<p id="x">x</p>
+<script>
+const cases = [
+  'font-variant: small-caps',
+  'font-variant: none',
+  'font-variant: normal',
+  'font-variant: no-common-ligatures small-caps oldstyle-nums',
+  'font-variant: contextual common-ligatures',
+  'font-variant: slashed-zero oldstyle-nums SMALL-CAPS',
+  'font-variant: super small-caps ruby jis78',
+  'font-variant: small-caps small-caps',
+  'font-variant: none small-caps',
+  'font-variant: small-caps !important',
+  'font-variant: inherit',
+  'font-variant-caps: small-caps; font-variant-ligatures: none',
+  'font-variant-caps: small-caps',
+  'font-variant: small-caps; font-variant-ligatures: none',
+  'font: small-caps 12px serif',
+  'font: small-caps 12px serif; font-variant-caps: normal',
+];
+function probe() {
+  const x = document.getElementById('x');
+  return cases.map(d => {
+    x.setAttribute('style', d);
+    const s = x.style;
+    return d + ' => ' + [s.cssText, s.fontVariant, s.fontVariantCaps, s.fontVariantLigatures, s.fontVariantNumeric,
+      s.fontVariantEastAsian, s.font].map(v => JSON.stringify(v)).join(' | ');
+  });
+}
+</script>

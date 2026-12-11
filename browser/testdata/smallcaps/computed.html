@@ -1,0 +1,84 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+.sheet { font-variant: small-caps; }
+.sheet > i { font: 12px serif; }
+.lig { font-variant-ligatures: no-common-ligatures; font-feature-settings: "liga" 0; }
+</style>
+<div id="cases">
+<p style="font-variant: small-caps">x</p>
+<p style="font-variant: all-small-caps">x</p>
+<p style="font-variant: petite-caps">x</p>
+<p style="font-variant: all-petite-caps">x</p>
+<p style="font-variant: unicase">x</p>
+<p style="font-variant: titling-caps">x</p>
+<p style="font-variant: SMALL-CAPS">x</p>
+<p style="font-variant-caps: small-caps">x</p>
+<p style="font-variant-caps: all-small-caps">x</p>
+<p style="font-variant-caps: normal">x</p>
+<p style="font-variant-caps: bogus">x</p>
+<p style="font-variant: none">x</p>
+<p style="font-variant: normal">x</p>
+<p style="font-variant: no-common-ligatures small-caps">x</p>
+<p style="font-variant: small-caps common-ligatures discretionary-ligatures">x</p>
+<p style="font-variant: historical-ligatures no-contextual">x</p>
+<p style="font-variant: small-caps small-caps">x</p>
+<p style="font-variant: none small-caps">x</p>
+<p style="font-variant-caps: small-caps; font-variant: normal">x</p>
+<p style="font-variant-ligatures: none">x</p>
+<p style="font-variant-ligatures: no-common-ligatures">x</p>
+<p style="font-variant-ligatures: common-ligatures">x</p>
+<p style="font-variant-ligatures: contextual historical-ligatures no-discretionary-ligatures common-ligatures">x</p>
+<p style="font-variant-ligatures: no-contextual">x</p>
+<p style="font-variant-ligatures: common-ligatures no-common-ligatures">x</p>
+<p style="font-variant-ligatures: none common-ligatures">x</p>
+<p style="font-variant-ligatures: no-common-ligatures no-discretionary-ligatures no-historical-ligatures no-contextual">x</p>
+<p style="font-kerning: normal">x</p>
+<p style="font-kerning: none">x</p>
+<p style="font-kerning: none; font-feature-settings: 'kern' 1">x</p>
+<p style="font-feature-settings: 'liga' 0">x</p>
+<p style="font-feature-settings: 'liga' off">x</p>
+<p style="font-feature-settings: 'smcp'">x</p>
+<p style="font-feature-settings: 'smcp' on">x</p>
+<p style="font-feature-settings: 'smcp' 1">x</p>
+<p style="font-feature-settings: 'swsh' 2">x</p>
+<p style="font-feature-settings: 'kern' 0, 'liga' 1">x</p>
+<p style="font-feature-settings: 'liga' 0, 'kern' 0, 'liga' 1">x</p>
+<p style="font-feature-settings: 'c2sc', 'smcp'">x</p>
+<p style="font-feature-settings: normal">x</p>
+<p style="font-feature-settings: 'lig' 0">x</p>
+<p style="font-feature-settings: 'liga' -1">x</p>
+<p style="font: small-caps 16px serif">x</p>
+<p style="font: italic small-caps bold 20px/2 sans-serif">x</p>
+<p style="font: normal small-caps 16px serif">x</p>
+<p style="font: all-small-caps 16px serif">x</p>
+<p style="font-variant: small-caps; font: 16px serif">x</p>
+<p style="font-variant-ligatures: none; font: 16px serif">x</p>
+<p style="font-feature-settings: 'smcp'; font: 16px serif">x</p>
+<p style="font-kerning: none; font: 16px serif">x</p>
+<p style="font: small-caps 16px serif; font-variant-ligatures: none">x</p>
+<p style="font: 16px serif; font-variant-caps: all-small-caps">x</p>
+<p style="font: 16px serif; font-feature-settings: 'liga' 0">x</p>
+<p style="font-variant: small-caps"><span>x</span></p>
+<p style="font-variant-ligatures: no-common-ligatures"><span style="font-variant-ligatures: normal">x</span></p>
+<p style="font-feature-settings: 'smcp'"><span>x</span></p>
+<p class="sheet"><i>x</i></p>
+<p class="sheet"><b>x</b></p>
+<p class="lig">x</p>
+<p style="font-variant: small-caps"><span style="font-variant: inherit; font-variant-caps: initial">x</span></p>
+<p style="font-variant-caps: small-caps"><span style="font-variant: unset">x</span></p>
+</div>
+<script>
+function probe() {
+  const out = [];
+  for (const p of document.querySelectorAll('#cases > p')) {
+    const e = p.firstElementChild || p;
+    const cs = getComputedStyle(e);
+    const decl = p.getAttribute('style') || p.className;
+    out.push(decl + (e !== p ? ' > ' + e.localName + (e.getAttribute('style') ? '[' + e.getAttribute('style') + ']' : '') : '') + ' | ' +
+      ['font-variant-caps', 'font-variant-ligatures', 'font-feature-settings', 'font-variant', 'font-kerning', 'font']
+        .map(k => cs.getPropertyValue(k)).join(' | '));
+  }
+  return out;
+}
+</script>

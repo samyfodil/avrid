@@ -696,10 +696,11 @@ func ignorable(r rune) bool {
 	return false
 }
 
-// textScale is what font units of f scale by to pixels of text in style
-// s: Chrome measures glyphs at its font size cut to 64ths of a pixel.
-func textScale(s *style.Style, f *font.Font) float32 {
-	return float32(int32(float32(fontPx(s.Size)*64))) / 64 / f.UnitsPerEm
+// textScale is what font units of f scale by to pixels of text in font
+// size px: Chrome measures glyphs at its font size cut to 64ths of a
+// pixel.
+func textScale(px float32, f *font.Font) float32 {
+	return float32(int32(float32(fontPx(px)*64))) / 64 / f.UnitsPerEm
 }
 
 // fontPx is the size Blink gives Skia for a font size: its effective size
@@ -717,11 +718,16 @@ func spacing(r rune, s *style.Style) float32 {
 }
 
 // spaceWidth is the advance of a space in s, shaped as text is: a web
-// font's rounded to a whole pixel as Chrome hints it.
+// font's rounded to a whole pixel as Chrome hints it, and small where
+// small caps are made up of all but lowercase letters.
 func (e *engine) spaceWidth(s *style.Style) float32 {
 	i := e.face(s)
 	f := e.fc.Face(i)
-	return f.GlyphAdvance(f.Index(' '), textScale(s, f), i >= builtinFaces) + s.LetterSpacing + s.WordSpacing
+	px := s.Size
+	if s.Caps != 0 && planCaps(f, s.Caps, 0).synthetic(false) {
+		px = smallCapsSize(px)
+	}
+	return f.GlyphAdvance(f.Index(' '), textScale(px, f), i >= builtinFaces) + s.LetterSpacing + s.WordSpacing
 }
 
 // openWidth and closeWidth are an inline box's spacing at its start and end.
@@ -3042,7 +3048,8 @@ func (e *engine) inkGapsOf(text []byte, s *style.Style, x, baseline float32, rtl
 		ox, oy := pen+gl.x, baseline-gl.y
 		pen += gl.adv
 		f := e.fc.Face(int(gl.face))
-		sc := s.Size / f.UnitsPerEm
+		size, _ := gl.drawSize(s.Size)
+		sc := size / f.UnitsPerEm
 		if ylo, yhi := e.glyphHeight(gl.face, f, gl.g); oy-mul(yhi, sc) > bot+1 || oy-mul(ylo, sc) < top-1 {
 			continue
 		}

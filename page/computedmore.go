@@ -494,10 +494,41 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return "none", true
 	case "font-kerning":
-		if s.FontBits&style.FontNoKern != 0 {
+		return [...]string{"auto", "normal", "none"}[x.Paint.Kerning], true
+	case "font-variant-caps":
+		return style.CapsNames[s.Caps], true
+	case "font-variant-ligatures":
+		switch v := x.Paint.Ligatures; v {
+		case 0:
+			return "normal", true
+		case style.LigNone:
 			return "none", true
+		default:
+			var w []string
+			for i, names := range style.LigatureNames {
+				if g := v >> (2 * i) & 3; g != 0 {
+					w = append(w, names[g-1])
+				}
+			}
+			return strings.Join(w, " "), true
 		}
-		return "auto", true
+	case "font-feature-settings":
+		fs := style.FontFeatures(c.n.p.mem, x.Paint.Features)
+		if len(fs) == 0 {
+			return "normal", true
+		}
+		var b []byte
+		for i, f := range fs {
+			if i > 0 {
+				b = append(b, ", "...)
+			}
+			b = append(b, '"', byte(f.Tag>>24), byte(f.Tag>>16), byte(f.Tag>>8), byte(f.Tag), '"')
+			if f.Value != 1 {
+				b = append(b, ' ')
+				b = append(b, num(float32(f.Value))...)
+			}
+		}
+		return string(b), true
 	case "overflow-block", "overflow-inline":
 		if prop == "overflow-block" != s.Vertical() {
 			return c.value("overflow-y"), true
@@ -756,9 +787,8 @@ var unmodeled = map[string]string{
 	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
 	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto",
 	"text-decoration-skip-ink": "auto", "text-decoration-thickness": "auto",
-	"font-variant-caps": "normal", "font-variant-numeric": "normal", "font-variant-east-asian": "normal",
+	"font-variant-numeric": "normal", "font-variant-east-asian": "normal",
 	"font-variant-alternates": "normal", "font-variant-position": "normal", "font-variant-emoji": "normal",
-	"font-variant-ligatures": "normal", "font-feature-settings": "normal",
 	"font-synthesis-weight": "auto", "font-synthesis-style": "auto", "font-synthesis-small-caps": "auto",
 	"overscroll-behavior-x": "auto", "overscroll-behavior-y": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",

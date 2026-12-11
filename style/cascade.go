@@ -1075,7 +1075,7 @@ func (c *computer) withMarker(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref 
 // markerProp reports whether property p applies to ::marker.
 func markerProp(p Prop) bool {
 	switch p {
-	case pColor, pFont, pFontSize, pFontWeight, pFontStyle, pFontFamily, pFontVariant, pFontStretch, pFontVariationSettings,
+	case pColor, pFont, pFontSize, pFontWeight, pFontStyle, pFontFamily, pFontVariant, pFontVariantCaps, pFontStretch, pFontVariationSettings,
 		pFontKerning, pFontFeatureSettings, pFontVariantLigatures, pContent, pWhiteSpace, pWhiteSpaceCollapse, pTextWrapMode,
 		pLineHeight, pLetterSpacing, pWordSpacing, pTextTransform, pDirection, pUnicodeBidi:
 		return true
@@ -2385,6 +2385,10 @@ func (c *computer) copyFrom(q Prop, a *applier, src *Style, srcX *Ext) {
 	copyProp(q, a.s, src)
 	if copyExt(q, a.x, srcX) {
 		a.xset = true
+	}
+	switch q {
+	case pFontKerning, pFontVariantLigatures, pFontFeatureSettings:
+		a.setFontVariants(a.s.Caps, a.x.Paint.Ligatures, a.x.Paint.Kerning, a.x.Paint.Features)
 	}
 }
 

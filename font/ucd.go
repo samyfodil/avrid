@@ -88,7 +88,9 @@ type cccRange struct {
 	ccc    uint8
 }
 
-// combiningClass is r's canonical combining class.
+// CombiningClass is r's canonical combining class.
+func CombiningClass(r rune) uint8 { return combiningClass(r) }
+
 func combiningClass(r rune) uint8 {
 	lo, hi := 0, len(cccRanges)
 	for lo < hi {

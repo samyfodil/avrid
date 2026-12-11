@@ -243,16 +243,28 @@ func (e *engine) shapeUncached(text []byte, s *style.Style, rtl bool, ctx uint8)
 // has no glyphs for in the ones after it.
 func (e *engine) shapeLevel(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style) {
 	a := &fonts[level]
-	o.Scale, o.Round = textScale(s, a.f), a.round
+	o.Scale, o.Round = textScale(s.Size, a.f), a.round
+	if s.Caps != 0 {
+		e.shapeCaps(text, start, end, level, fonts, o, s)
+		return
+	}
+	e.placeLevel(text, start, end, level, fonts, o, s, e.shaper.Shape(a.f, text, start, end, o), 0)
+}
+
+// placeLevel adds glyphs, text[start:end] shaped in font level of fonts
+// with synthetic styles syn added, and what they lack shaped in the fonts
+// after it.
+func (e *engine) placeLevel(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style, glyphs []font.Shaped, syn uint8) {
+	a := &fonts[level]
 	tmp := &e.shapeTmp[level]
 	tmp.Truncate(0)
-	tmp.AppendSlice(e.shaper.Shape(a.f, text, start, end, o))
+	tmp.AppendSlice(glyphs)
 	gs := tmp.Slice()
 	for i := 0; i < len(gs); {
 		j, missing := clusterEnd(gs, i, text, a.ranges)
 		if !missing {
 			for ; i < j; i++ {
-				e.pushGlyph(a, &gs[i])
+				e.pushGlyph(a, &gs[i], syn)
 			}
 			continue
 		}
@@ -274,7 +286,7 @@ func (e *engine) shapeLevel(text []byte, start, end, level int, fonts *[maxFonts
 				he = c
 			}
 		}
-		e.fillMissing(text, hs, he, level, fonts, o, s, gs[i:k])
+		e.fillMissing(text, hs, he, level, fonts, o, s, gs[i:k], syn)
 		i = k
 	}
 }
@@ -298,7 +310,7 @@ func clusterEnd(gs []font.Shaped, i int, text []byte, ranges []rune) (int, bool)
 // fillMissing shapes text[start:end], which font level lacks glyphs for,
 // in the first fallback font after it that has the first character; if
 // none does, it keeps glyphs, those of the font.
-func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style, glyphs []font.Shaped) {
+func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style, glyphs []font.Shaped, syn uint8) {
 	r, _ := utf8.DecodeRune(text[start:end])
 	next := level + 1
 	if !ignorable(r) && r >= ' ' {
@@ -332,7 +344,7 @@ func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFont
 		}
 	}
 	for i := range glyphs {
-		e.pushGlyph(&fonts[level], &glyphs[i])
+		e.pushGlyph(&fonts[level], &glyphs[i], syn)
 	}
 }
 
@@ -358,20 +370,20 @@ func (e *engine) cjkText(text []byte, start, end int, o font.ShapeOptions, s *st
 		syn |= font.SynthItalic
 	}
 	a := altFont{face: face - 1, f: e.fc.Face(face - 1), syn: syn, round: true}
-	o.Scale, o.Round = textScale(s, a.f), true
+	o.Scale, o.Round = textScale(s.Size, a.f), true
 	for _, g := range e.shaper.Shape(a.f, text, start, end, o) {
 		if g.ID == 0 {
 			r, _ := utf8.DecodeRune(text[g.Cluster:])
 			e.runGlyphs.Push(shaped{face: int32(a.face), adv: fallbackAdvance(r, fallbackCJK, s.Size), cluster: g.Cluster})
 			continue
 		}
-		e.pushGlyph(&a, &g)
+		e.pushGlyph(&a, &g, 0)
 	}
 	return true
 }
 
-func (e *engine) pushGlyph(a *altFont, g *font.Shaped) {
-	e.runGlyphs.Push(shaped{face: int32(a.face), g: g.ID, syn: uint8(a.syn), round: a.round,
+func (e *engine) pushGlyph(a *altFont, g *font.Shaped, syn uint8) {
+	e.runGlyphs.Push(shaped{face: int32(a.face), g: g.ID, syn: uint8(a.syn) | syn, round: a.round,
 		adv: g.Adv, x: g.X, y: g.Y, cluster: g.Cluster})
 }
 
@@ -406,7 +418,7 @@ func (e *engine) widthSlot(text []byte, s *style.Style, rtl bool, ctx uint8) *wi
 	for _, c := range text {
 		h = (h ^ uint64(c)) * 1099511628211
 	}
-	for _, v := range [...]uint64{uint64(e.face(s)), uint64(s.Face)<<8 | uint64(s.Gen)<<16 | uint64(s.FontBits)<<24 | uint64(ctx)<<32 | uint64(s.MoreFaces[0])<<40 | uint64(s.MoreFaces[1])<<48,
+	for _, v := range [...]uint64{uint64(e.face(s)), uint64(s.Face)<<8 | uint64(s.Gen)<<16 | uint64(s.FontBits)<<24 | uint64(ctx)<<32 | uint64(s.MoreFaces[0])<<40 | uint64(s.MoreFaces[1])<<48 | uint64(s.Caps)<<56,
 		uint64(s.Weight),
 		uint64(math.Float32bits(s.Size)), uint64(math.Float32bits(s.LetterSpacing))<<32 | uint64(math.Float32bits(s.WordSpacing)), uint64(len(text))} {
 		h = (h ^ v) * 1099511628211
@@ -522,7 +534,7 @@ func (e *engine) sameFont(a, b pagemem.Ref) bool {
 		}
 	}
 	return e.face(sa) == e.face(sb) && sa.Size == sb.Size && sa.Face == sb.Face && sa.Gen == sb.Gen && sa.MoreFaces == sb.MoreFaces &&
-		sa.Weight == sb.Weight && sa.FontBits == sb.FontBits && sa.LetterSpacing == sb.LetterSpacing && sa.WordSpacing == sb.WordSpacing
+		sa.Weight == sb.Weight && sa.FontBits == sb.FontBits && sa.Caps == sb.Caps && sa.LetterSpacing == sb.LetterSpacing && sa.WordSpacing == sb.WordSpacing
 }
 
 // spaceItemWidth is the width of space item i of n spaces in style s: its
@@ -599,7 +611,8 @@ func (e *engine) glyphRun(text []byte, s *style.Style, x, baseline float32, colo
 func (e *engine) drawGlyph(gl *shaped, s *style.Style, x, baseline float32, color uint32, blur int) {
 	ox := x + gl.x
 	ix, sub := glyphAt(ox, gl.round)
-	m := e.glyph(int(gl.face), gl.g, s.Size, sub, blur, int(gl.syn))
+	size, syn := gl.drawSize(s.Size)
+	m := e.glyph(int(gl.face), gl.g, size, sub, blur, syn)
 	if m.W <= 0 {
 		return
 	}
@@ -616,8 +629,8 @@ func (e *engine) drawGlyph(gl *shaped, s *style.Style, x, baseline float32, colo
 	if e.pens.Cap() == 0 {
 		e.pens = pagemem.NewVec[glyphPen](e.scratch, 64)
 	}
-	e.pens.Push(glyphPen{cmd: uint32(c), x: ox, y: baseline, gy: gl.y, face: gl.face, g: gl.g, size: s.Size,
-		blur: uint8(blur), syn: gl.syn, round: gl.round})
+	e.pens.Push(glyphPen{cmd: uint32(c), x: ox, y: baseline, gy: gl.y, face: gl.face, g: gl.g, size: size,
+		blur: uint8(blur), syn: uint8(syn), round: gl.round})
 }
 
 // snapTextRuns moves the fragments of a line as Chrome places inline

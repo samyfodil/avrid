@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+body { margin: 0; }
+div { white-space: nowrap; }
+</style>
+<div id="cases"></div>
+<script>
+const families = ['serif', 'sans-serif', 'monospace', 'Noto Sans', 'DejaVu Sans'];
+const caps = ['normal', 'small-caps', 'all-small-caps', 'petite-caps', 'all-petite-caps', 'unicase', 'titling-caps'];
+const sizes = [16, 13, 15, 20];
+const texts = ['Hello World, fi ß Éa 42!', 'x́y ı ÿœ Ab', 'MiXeD CaSe'];
+const root = document.getElementById('cases');
+for (const f of families)
+  for (const c of caps)
+    for (const z of sizes)
+      for (const t of texts) {
+        const d = document.createElement('div');
+        const s = document.createElement('span');
+        s.style.cssText = `font-family: ${f}; font-variant-caps: ${c}; font-size: ${z}px`;
+        s.textContent = t;
+        s.dataset.label = `${f} ${c} ${z}px`;
+        d.appendChild(s);
+        root.appendChild(d);
+      }
+function probe() {
+  return [...root.querySelectorAll('span')].map(s => {
+    const r = s.getBoundingClientRect();
+    return `${s.dataset.label} ${JSON.stringify(s.textContent)}: ${r.width} ${r.height} ${s.parentNode.getBoundingClientRect().height}`;
+  });
+}
+</script>

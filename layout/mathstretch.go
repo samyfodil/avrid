@@ -31,7 +31,8 @@ func (e *engine) ink(gl *shaped, g uint16, s *style.Style) (l, t, r, b float32, 
 	if px := fontPx(s.Size); px > maxMaskText {
 		return e.fc.PathBounds(int(gl.face), g, px)
 	}
-	m := e.glyph(int(gl.face), g, s.Size, 0, 0, int(gl.syn))
+	size, syn := gl.drawSize(s.Size)
+	m := e.glyph(int(gl.face), g, size, 0, 0, syn)
 	if m.W <= 0 || m.H <= 0 {
 		return 0, 0, 0, 0, false
 	}
@@ -43,7 +44,7 @@ func (e *engine) ink(gl *shaped, g uint16, s *style.Style) (l, t, r, b float32, 
 
 // glyphWidth matches Blink's WidthForGlyph of g in gl's face f and style s.
 func glyphWidth(f *font.Font, gl *shaped, g uint16, s *style.Style) float32 {
-	a := f.Advance(g) * textScale(s, f)
+	a := f.Advance(g) * textScale(s.Size, f)
 	if gl.round {
 		a = float32(math.Round(float64(a)))
 	}

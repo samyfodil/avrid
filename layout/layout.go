@@ -234,6 +234,10 @@ type engine struct {
 	shaper    font.Shaper
 	shapeTmp  [maxFonts]pagemem.Vec[font.Shaped]
 	ctxText   pagemem.Vec[byte]
+	// capsText is a run of text case mapped for small caps, and capsAt
+	// the offset in the text it came from of each of its bytes.
+	capsText  pagemem.Vec[byte]
+	capsAt    pagemem.Vec[int32]
 	leadAdv   float32
 	widths    pagemem.Vec[widthEntry]
 	fragOrder pagemem.Vec[int32]

@@ -85,7 +85,7 @@ func (e *engine) svgText(n dom.Ref, t svgXform, alpha, vw, vh float32) {
 			s := e.svgStyle(g.el)
 			f := e.fc.Face(e.face(s))
 			asc, desc, _ := e.vmetrics(s)
-			adv := mul(f.Advance(g.g), textScale(s, f))
+			adv := mul(f.Advance(g.g), textScale(s.Size, f))
 			for _, q := range [4]font.Point{g.at(0, -asc), g.at(adv, -asc), g.at(0, desc), g.at(adv, desc)} {
 				q = t.apply(q)
 				e.svgGeom.point(q.X, q.Y)
@@ -97,7 +97,7 @@ func (e *engine) svgText(n dom.Ref, t svgXform, alpha, vw, vh float32) {
 		el := glyphs[i].el
 		s := e.svgStyle(el)
 		f := e.fc.Face(e.face(s))
-		scale := textScale(s, f)
+		scale := textScale(s.Size, f)
 		p := e.svgPaintOf(el, 1)
 		p.alpha = alpha
 		stroked := p.stroke != 0 && p.width > 0
@@ -286,7 +286,7 @@ func (e *engine) svgTextNode(n dom.Ref, st *svgTextState, depth int) {
 					s := e.svgStyle(n)
 					fi := e.face(s)
 					f := e.fc.Face(fi)
-					e.svgPlace(n, ' ', f, fi, textScale(s, f), s, st)
+					e.svgPlace(n, ' ', f, fi, textScale(s.Size, f), s, st)
 				}
 				e.svgTextNode(c, st, depth+1)
 			} else if string(name) == "textPath" && depth == 0 {
@@ -356,7 +356,7 @@ func (e *engine) svgTextRun(el dom.Ref, text []byte, st *svgTextState) {
 	s := e.svgStyle(el)
 	fi := e.face(s)
 	f := e.fc.Face(fi)
-	scale := textScale(s, f)
+	scale := textScale(s.Size, f)
 	prev := st.prevChar
 	if len(text) > 0 {
 		st.prevChar, _ = utf8.DecodeLastRune(text)
@@ -466,7 +466,7 @@ func (e *engine) svgServerText(i int, t svgXform, p svgPaint, vw, vh float32) (i
 	fi := e.face(s)
 	f := e.fc.Face(fi)
 	asc, desc, _ := e.vmetrics(s)
-	scale := textScale(s, f)
+	scale := textScale(s.Size, f)
 	j := i
 	box := [4]float32{float32(math.Inf(1)), float32(math.Inf(1)), float32(math.Inf(-1)), float32(math.Inf(-1))}
 	for ; j < len(glyphs) && glyphs[j].el == el; j++ {
@@ -617,7 +617,7 @@ func (e *engine) svgTextPath(n dom.Ref, st *svgTextState, depth int) {
 		g := glyphs[i]
 		s := e.svgStyle(g.el)
 		f := e.fc.Face(e.face(s))
-		half := mul(f.Advance(g.g), textScale(s, f)) / 2
+		half := mul(f.Advance(g.g), textScale(s.Size, f)) / 2
 		mid := g.x + half + offset
 		if !(mid >= 0 && mid <= total) {
 			continue
@@ -653,7 +653,7 @@ func (e *engine) svgTextPath(n dom.Ref, st *svgTextState, depth int) {
 		g := glyphs[keep-1]
 		s := e.svgStyle(g.el)
 		f := e.fc.Face(e.face(s))
-		end := g.at(mul(f.Advance(g.g), textScale(s, f)), 0)
+		end := g.at(mul(f.Advance(g.g), textScale(s.Size, f)), 0)
 		st.penX, st.penY = end.X, end.Y
 	}
 	st.chunkX, st.itemX = st.penX, st.penX
