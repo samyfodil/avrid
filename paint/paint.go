@@ -848,7 +848,7 @@ func maskFill(c *layout.Cmd, mem, glyphs *pagemem.Memory, dst []byte, stride, y0
 		for y := r0; y < r1; y++ {
 			row := glyphs.Slice(mf.Cov+uint32((y-int(c.Y))*ms), uint32(ms))
 			src := rgba[:4*(x1-x0)]
-			gradientColors(g, kg, &sh, c, src, x0, y, fr)
+			gradientColors(g, kg, &sh, c, src, x0, y, fr, nil)
 			o := (y-y0)*stride + 4*x0
 			if lcd && !mf.Gray {
 				gamma := [3]*[256]uint8{&font.MaskGamma[g.Lum&0xff>>5], &font.MaskGamma[g.Lum>>8&0xff>>5], &font.MaskGamma[g.Lum>>16&0xff>>5]}
@@ -878,7 +878,7 @@ func maskFill(c *layout.Cmd, mem, glyphs *pagemem.Memory, dst []byte, stride, y0
 		o := (y - y0) * stride
 		if mf.Cov == 0 {
 			// The shape covers its rectangle.
-			gradientSpan(g, kg, &sh, c, dst[o+4*x0:o+4*x1], rgba, x0, y, fr)
+			gradientSpan(g, kg, &sh, c, dst[o+4*x0:o+4*x1], rgba, x0, y, fr, nil)
 			continue
 		}
 		cov := cm.Slice(mf.Cov+uint32((y-int(c.Y))*w+x0-int(c.X)), uint32(x1-x0))
@@ -889,7 +889,7 @@ func maskFill(c *layout.Cmd, mem, glyphs *pagemem.Memory, dst []byte, stride, y0
 			}
 			row := dst[o+4*(x0+i) : o+4*(x0+j)]
 			if cov[i] == 255 {
-				gradientSpan(g, kg, &sh, c, row, rgba, x0+i, y, fr)
+				gradientSpan(g, kg, &sh, c, row, rgba, x0+i, y, fr, nil)
 			} else {
 				gradientCovered(g, &sh, c, row, cov[i:j], rgba, x0+i, y, fr)
 			}
@@ -916,7 +916,7 @@ func gradientCovered(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, row, c
 	}
 	ts := floats(rgba[:4*(hi-lo)])
 	gradientTs(g, sh, c, ts, x+lo, y, fr)
-	d := newDither(sh, c, x+lo, y, fr)
+	d := newDither(sh, c, x+lo, y, fr, nil)
 	for i, m := range cov[lo:hi] {
 		if m != 0 {
 			col := g.Float(ts[i], d.x, d.y)

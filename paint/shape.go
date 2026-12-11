@@ -100,7 +100,7 @@ func (f *filler) origin(x, y int) (ox, oy int) {
 // y into dst.
 func (f *filler) colors(dst []byte, x, y int) {
 	if f.g != nil {
-		gradientColors(f.g, f.kg, f.sh, f.c, dst, x, y, f.fr)
+		gradientColors(f.g, f.kg, f.sh, f.c, dst, x, y, f.fr, f.sv)
 	} else {
 		clear(dst)
 		imageOver(f, dst, x, y)
@@ -111,7 +111,7 @@ func (f *filler) colors(dst []byte, x, y int) {
 func (f *filler) span(row, rgba []byte, x, y int) {
 	switch {
 	case f.g != nil:
-		gradientSpan(f.g, f.kg, f.sh, f.c, row, rgba, x, y, f.fr)
+		gradientSpan(f.g, f.kg, f.sh, f.c, row, rgba, x, y, f.fr, f.sv)
 	case f.im != nil:
 		imageOver(f, row, x, y)
 	default:
@@ -334,7 +334,7 @@ func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) 
 		seg, cov := row[4*lo:4*hi], mask[lo:hi]
 		ts := floats(rgba[:len(seg)])
 		gradientTs(f.g, f.sh, f.c, ts, x0+lo, y, f.fr)
-		d := newDither(f.sh, f.c, x0+lo, y, f.fr)
+		d := newDither(f.sh, f.c, x0+lo, y, f.fr, f.sv)
 		var ds [256]float32
 		for i := 0; i < len(ts); i += len(ds) {
 			n := min(len(ds), len(ts)-i)
@@ -405,15 +405,16 @@ func tileRow(sh *layout.Shape, c *layout.Cmd, mem *pagemem.Memory, hole *rrect, 
 	}
 }
 
-// gradientSpan paints row, the pixels from column x on row y, with g.
-func gradientSpan(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, row, rgba []byte, x, y int, fr *frame) {
+// gradientSpan paints row, the pixels from column x on row y, with g, in
+// layer sv if Skia saves it.
+func gradientSpan(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, row, rgba []byte, x, y int, fr *frame, sv *saved) {
 	if g.Opaque != 0 && (kg == nil || kg.Faded == 0) {
-		gradientColors(g, kg, sh, c, row, x, y, fr)
+		gradientColors(g, kg, sh, c, row, x, y, fr, sv)
 		return
 	}
 	ts := floats(rgba[:len(row)])
 	gradientTs(g, sh, c, ts, x, y, fr)
-	d := newDither(sh, c, x, y, fr)
+	d := newDither(sh, c, x, y, fr, sv)
 	if kg != nil {
 		kernGradient(row, ts, kg, &d, true)
 		return
@@ -489,29 +490,44 @@ func (k *gradCache) fill(g *layout.Gradient) {
 }
 
 // dither steps through the pixel coordinates Skia dithers a gradient
-// with: those of the bitmap Chrome draws in, or, where Blink repeats a
-// background's tile, those of the tile, which it draws into an image of
-// its own to repeat.
+// with: those of the bitmap Chrome draws in, a tile or a layer Skia saves
+// in it, sv, or, where Blink repeats a background's tile, those of the
+// tile, which it draws into an image of its own to repeat.
 type dither struct {
 	x, y, w int
 	page    int // the page column, or -1 in a repeated tile
 	fr      *frame
+	sv      *saved
+	row     int // the frame's row
 }
 
-func newDither(sh *layout.Shape, c *layout.Cmd, x, y int, fr *frame) dither {
+func newDither(sh *layout.Shape, c *layout.Cmd, x, y int, fr *frame, sv *saved) dither {
 	if sh.Repeated == 0 {
 		px, py := x+fr.org[0], y+fr.org[1]
-		return dither{px - fr.origin(px, 0), py - fr.origin(py, 1), 0, px, fr}
+		d := dither{page: px, fr: fr, sv: sv, row: y}
+		d.x, d.y = px-d.origin(px, 0), py-d.origin(py, 1)
+		return d
 	}
 	t := &sh.Tile
 	tw, th := int(t[2]), int(t[3])
-	return dither{wrap(x-int(c.X)-int(t[0]), tw), wrap(y-int(c.Y)-int(t[1]), th), tw, -1, fr}
+	return dither{x: wrap(x-int(c.X)-int(t[0]), tw), y: wrap(y-int(c.Y)-int(t[1]), th), w: tw, page: -1, fr: fr}
+}
+
+// origin is the first page column, or row, of the bitmap Skia draws the
+// pixel at page column d.page in: its tile's, or the corner of the layer
+// Skia saves in that tile if that is further.
+func (d *dither) origin(v, axis int) int {
+	o := d.fr.origin(v, axis)
+	if sv := d.sv; sv != nil && sv.in(d.fr, d.page-d.fr.org[0], d.row) {
+		o = max(o, int([2]int32{sv.end.X, sv.end.Y}[axis])+d.fr.org[axis])
+	}
+	return o
 }
 
 func (d *dither) next() {
 	if d.page >= 0 {
 		d.page++
-		d.x = d.page - d.fr.origin(d.page, 0)
+		d.x = d.page - d.origin(d.page, 0)
 	} else if d.x++; d.x == d.w {
 		d.x = 0
 	}
@@ -556,11 +572,11 @@ func floats(b []byte) []float32 {
 }
 
 // gradientColors writes g's premultiplied colors for the pixels from
-// column x on row y into dst.
-func gradientColors(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, dst []byte, x, y int, fr *frame) {
+// column x on row y into dst, in layer sv if Skia saves it.
+func gradientColors(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, dst []byte, x, y int, fr *frame, sv *saved) {
 	ts := floats(dst)
 	gradientTs(g, sh, c, ts, x, y, fr)
-	d := newDither(sh, c, x, y, fr)
+	d := newDither(sh, c, x, y, fr, sv)
 	px := unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(dst))), len(dst)/4)
 	if kg != nil && len(ts) >= 16 && flat(ts) {
 		// A pixel's color is that of its t and dither offset, 8 along

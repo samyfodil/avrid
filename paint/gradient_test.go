@@ -51,8 +51,8 @@ func TestGradientKernel(t *testing.T) {
 			t.Fatal("gradient not taken by the kernel")
 		}
 		got, want := bytes.Clone(row), bytes.Clone(row)
-		gradientSpan(g, kg, sh, c, got, make([]byte, 4*n), x, y, fr)
-		gradientSpan(g, nil, sh, c, want, make([]byte, 4*n), x, y, fr)
+		gradientSpan(g, kg, sh, c, got, make([]byte, 4*n), x, y, fr, nil)
+		gradientSpan(g, nil, sh, c, want, make([]byte, 4*n), x, y, fr, nil)
 		for i := range got {
 			if got[i] != want[i] {
 				t.Fatalf("gradient %d (%+v) pixel %d of %d at (%d, %d): got %v, want %v", it, *g, i/4, n, x, y, got[i&^3:i&^3+4], want[i&^3:i&^3+4])
