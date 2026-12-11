@@ -30,8 +30,9 @@ const (
 
 // barState is the state of the scroll bars the mouse works.
 type barState struct {
-	// on is set when the last layout left room for the viewport's bar.
-	on bool
+	// on is set when the last layout left room for the viewport's bar,
+	// bodied once the document was laid out with a body.
+	on, bodied bool
 	// press is the part pressed, while the mouse button is held, of the
 	// vertical bar if vert, else the horizontal one, of box, or of the
 	// viewport if box is 0; grab is where along the thumb it was pressed,
@@ -1239,8 +1240,9 @@ func (p *Page) ClientSize() (w, h int) {
 // ScrollSize is the size of the content the viewport scrolls, as the
 // root element's scrollWidth and scrollHeight are.
 func (p *Page) ScrollSize() (w, h int) {
+	laid := p.layoutNow()
 	w, h = p.ClientSize()
-	if p.layoutNow() {
+	if laid {
 		h = max(h, p.canvasHeight())
 	}
 	return w, h

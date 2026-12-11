@@ -499,8 +499,10 @@ func (r *Runtime) host() wjs.Value {
 		return undef, nil
 	})
 	set("viewportSize", func(wjs.FunctionCall) (wjs.Value, error) {
-		w, ht := p.ClientSize()
+		// The layout ScrollSize brings up to date decides the scroll bar
+		// ClientSize leaves out.
 		sw, sh := p.ScrollSize()
+		w, ht := p.ClientSize()
 		return array(val(w), val(ht), val(sw), val(sh)), nil
 	})
 	set("computed", func(c wjs.FunctionCall) (wjs.Value, error) {

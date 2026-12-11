@@ -207,19 +207,21 @@ func (p *Page) viewportElement(n Node) Node {
 	return Node{}
 }
 
-func (p *Page) bodyOf(doc dom.Ref) Node {
-	d := p.doc
+func (p *Page) bodyOf(doc dom.Ref) Node { return p.node(bodyRef(p.doc, doc)) }
+
+// bodyRef is the body or frameset child of document doc's element, or 0.
+func bodyRef(d *dom.Document, doc dom.Ref) dom.Ref {
 	for c := d.FirstChild(doc); c != 0; c = d.Next(c) {
 		if d.IsElement(c) {
 			for b := d.FirstChild(c); b != 0; b = d.Next(b) {
 				if d.IsHTML(b, dom.TagBody) || d.IsHTML(b, dom.TagFrameset) {
-					return p.node(b)
+					return b
 				}
 			}
 			break
 		}
 	}
-	return Node{}
+	return 0
 }
 
 // focusPoint is where focus is: the focused element, or the document of

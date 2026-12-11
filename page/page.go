@@ -919,7 +919,15 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		}
 		res.Sel = sel
 		res.DocSel = p.selectable(docSel)
-		res.Scrolled, res.Bar = (p.live || p.view) && opt.Scrolled, p.vbar.on
+		res.Scrolled = (p.live || p.view) && opt.Scrolled
+		if res.Scrolled && !p.vbar.bodied && bodyRef(doc, doc.Root) != 0 {
+			// Chrome's first layout of a document with a body has the
+			// viewport's scroll bar; the layouts after it take the bar
+			// away only if the content fits beside it. Page.Body would
+			// take out the anonymous boxes the styles just put in.
+			p.vbar.on, p.vbar.bodied = true, true
+		}
+		res.Bar = p.vbar.on
 		if res.Scrolled {
 			res.ScrollY = p.scroll
 			res.Layers = opt.frame == nil && p.unlayered == 0 && !p.view

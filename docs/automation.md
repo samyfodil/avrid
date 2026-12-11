@@ -566,7 +566,10 @@ child process. Differences from Chrome:
 
 `Screenshot` takes what Playwright's `screenshot` takes:
 
-- the viewport, with its scroll bar;
+- the viewport, with its scroll bar, which the first layout of a document with a body leaves room
+  for, as Chrome's does, and the layouts after it take away or put back as the content fits beside
+  it or overflows, so content that overflows only once the bar takes its room keeps it
+  (`TestFirstLayoutBarChrome`);
 - with `FullPage`, the whole document, as wide as its `scrollWidth` and as tall as its
   `scrollHeight`, up to `MaxHeight` (16384 px unless set): the page as it shows it scrolled where
   it is, its fixed and sticky boxes where the viewport puts them, and no scroll bar;
