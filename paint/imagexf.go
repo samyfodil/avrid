@@ -43,6 +43,9 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 				inv[3], inv[4], inv[5] = float32(inv[3]*sy), float32(inv[4]*sy), float32(inv[5]*sy)
 			}
 			if seg := out[4*x : 4*(x+n)]; !ok {
+			} else if xi.Starts && !src.high && !fr.pipe {
+				k := xi.Cov + uint32((y-int(c.Y))*int(c.W)+x-int(c.X))
+				src.runs(seg, mem.Slice(k, uint32(n)), mem.Slice(k+uint32(c.W*c.H), uint32(n)), &inv, px-ox, py-oy)
 			} else if xi.Cov != 0 {
 				cov := mem.Slice(xi.Cov+uint32((y-int(c.Y))*int(c.W)+x-int(c.X)), uint32(n))
 				for i, a := range cov {
@@ -236,6 +239,27 @@ func (s *xsrc) upright(seg []byte, inv *[6]float32, rect *[4]float32, X, Y int, 
 	for x := lo; x < hi; x++ {
 		start := int(left) + (int(x)-int(left))/run*run
 		put(x, a, start, run)
+	}
+}
+
+// runs draws seg, the pixels from column X of row Y of a tile, as Skia's
+// legacy shader blitter blits a row of antialiased runs with the image's
+// shader of inverse inv, each shaded on from its first pixel. cov is
+// seg's coverage, and starts marks the runs' first pixels.
+func (s *xsrc) runs(seg, cov, starts []byte, inv *[6]float32, X, Y int) {
+	s.isx, s.itx = inv[0], inv[2]
+	py := float32(float32(float32(Y)+0.5)*inv[4]) + inv[5]
+	s.fy = int32((fixed3232(py) - s.ay.bias()) >> 16)
+	yA, yB, wy := s.ay.pack(s.fy)
+	s.rowA, s.rowB, s.wy = s.pix[yA*s.rowBytes:], s.pix[yB*s.rowBytes:], wy
+	s.spanX = X
+	for i, a := range cov {
+		if starts[i] != 0 {
+			s.spanX = X + i
+		}
+		if a != 0 {
+			s.legacy(seg[4*i:4*i+4], X+i, a)
+		}
 	}
 }
 

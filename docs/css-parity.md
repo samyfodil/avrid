@@ -530,14 +530,19 @@ Each test:
   coordinates of the whole image where both ways repeat and the matrix
   keeps it upright and in floats otherwise, or one tile drawn from the
   pixels its source touches, at the level cc decodes for the scale the
-  matrix draws it at, pixel for pixel with Chrome but for a level at a
-  turned pixel (`TestTransformedImageChrome`). A gradient repeated in
+  matrix draws it at, pixel for pixel with Chrome
+  (`TestTransformedImageChrome`). One image over a rounded box, where one
+  tile covers the box, is filled as Blink fills it, with a shader of the
+  whole image through the matrix: where the matrix keeps the box upright,
+  each run Skia's legacy blitter covers is shaded from its first pixel, as
+  the antialiased fill marks them; a few edge pixels of turned boxes are
+  a level off. A gradient repeated in
   tiles under a transform is drawn as Skia draws Blink's picture shader of
   its tile: the tile into a bitmap as large as the matrix stretches it,
   rounded up, repeated through the matrix and sampled in floats, pixel
-  for pixel with Chrome (`TestTransformedGradientChrome`). A background
-  cut by rounded corners, and an image in spaced or rounded tiles, are
-  still drawn into a bitmap that is then transformed, where Chrome
+  for pixel with Chrome (`TestTransformedGradientChrome`). Tiles over a
+  rounded box, which Blink clips, and an image in spaced or rounded tiles
+  are still drawn into a bitmap that is then transformed, where Chrome
   samples them through the transform. Other drawing under a transform is
   mapped by its matrix moved, in floats, to map points on the page, where
   Chrome draws it from the box's corner, so at some places a transformed

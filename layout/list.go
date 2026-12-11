@@ -512,9 +512,9 @@ type MaskFill struct {
 // otherwise its edge pixels extend, those of its part Sub (x0, y0, x1,
 // y1) if that is not empty, as Skia extracts the pixels a source
 // rectangle touches. Where Xf keeps rectangles upright, Skia's legacy
-// blitters fill the rectangle Xf maps Dst to, antialiased; otherwise its
-// raster pipeline draws the image through Cov, the coverage of that shape
-// over the command's box. Alpha is the paint's, the opacity cc folds into
+// blitters fill the rectangle Xf maps Dst to, antialiased, or blit the
+// image through Cov, the coverage of a rounded Dst over the command's
+// box; otherwise its raster pipeline draws the image through Cov. Alpha is the paint's, the opacity cc folds into
 // the image when it is a layer's one draw.
 type ImageXf struct {
 	Img, Cov  pagemem.Ref
@@ -523,6 +523,9 @@ type ImageXf struct {
 	Sub       [4]int32
 	Alpha     uint8
 	Rep       uint8
+	// Starts says Cov is followed, laid out as it, by the marks of the
+	// first pixel of each run Skia's legacy blitter shades.
+	Starts bool
 }
 
 // rectToRect is SkMatrix::RectToRect from src to dst, each x0, y0, x1, y1.
@@ -531,6 +534,9 @@ func rectToRect(src, dst [4]float32) skMatrix {
 	sy := float32(dst[3]-dst[1]) / float32(src[3]-src[1])
 	return skMatrix{sx, 0, dst[0] - float32(src[0]*sx), 0, sy, dst[1] - float32(src[1]*sy)}
 }
+
+// Upright reports whether Xf keeps rectangles upright.
+func (x *ImageXf) Upright() bool { return x.Xf.kind() < 3 }
 
 // Inverse is, for a canvas whose pixels are (dx, dy) from the page's, the
 // matrix Skia maps its pixels to the image by, as skMatrix lays it out,

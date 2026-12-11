@@ -201,7 +201,7 @@ func (f *Filler) FillClipped(p *Path, rule FillRule, dst []byte, w, h, stride, x
 			}
 			buf := f.tile[:tw*th]
 			clear(buf)
-			two := f.two
+			two, starts := f.two, f.starts
 			if two != nil {
 				if cap(f.tileTwo) < tw*th {
 					f.tileTwo = make([]byte, tw*th)
@@ -209,14 +209,24 @@ func (f *Filler) FillClipped(p *Path, rule FillRule, dst []byte, w, h, stride, x
 				f.two = f.tileTwo[:tw*th]
 				clear(f.two)
 			}
+			if starts != nil {
+				if cap(f.tileStarts) < tw*th {
+					f.tileStarts = make([]byte, tw*th)
+				}
+				f.starts = f.tileStarts[:tw*th]
+				clear(f.starts)
+			}
 			f.fillAt(p, rule, buf, tw, th, tw, rx0, ry0, tx, ty)
 			for y := cy0; y < cy1; y++ {
 				copy(dst[(y-y0)*stride+cx0-x0:(y-y0)*stride+cx1-x0], buf[(y-ry0)*tw+cx0-rx0:])
 				if two != nil {
 					copy(two[(y-y0)*stride+cx0-x0:(y-y0)*stride+cx1-x0], f.two[(y-ry0)*tw+cx0-rx0:])
 				}
+				if starts != nil {
+					copy(starts[(y-y0)*stride+cx0-x0:(y-y0)*stride+cx1-x0], f.starts[(y-ry0)*tw+cx0-rx0:])
+				}
 			}
-			f.two = two
+			f.two, f.starts = two, starts
 		}
 	}
 }
@@ -226,6 +236,15 @@ func (f *Filler) FillClipped(p *Path, rule FillRule, dst []byte, w, h, stride, x
 // blitAntiH2 or blitAntiV2 blitted, which Skia's legacy blitters blend
 // apart from the others.
 func (f *Filler) Mark(two []byte) { f.two = two }
+
+// Starts has the fills that follow, until Starts(nil), mark with 1 in
+// starts, laid out as their buffer and zeroed, the first pixel of each
+// run a blit covers, which a shader blitter shades from.
+func (f *Filler) Starts(starts []byte) { f.starts = starts }
+
+// Starting reports whether f marks runs' starts in a buffer Starts gave
+// it.
+func (f *Filler) Starting() bool { return f.starts != nil }
 
 // Marking reports whether f marks a buffer Mark gave it.
 func (f *Filler) Marking() bool { return f.two != nil }

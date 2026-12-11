@@ -25,6 +25,17 @@ type a8 struct {
 	// path the clip cuts left or right, whose blitAntiH2 is two
 	// blitAntiH.
 	wrapped bool
+	// starts, if set, is laid out as buf and marks with 1 the first pixel
+	// of each run of pixels a blit covers, from which a shader blitter
+	// shades the run.
+	starts []byte
+}
+
+// start marks pixel i as a run's first, if b marks them.
+func (b *a8) start(i int32) {
+	if b.starts != nil {
+		b.starts[i] = 1
+	}
 }
 
 // argb is a premultiplied RGBA buffer that blits paint the solid color c
@@ -125,6 +136,9 @@ func (b *a8) row(x, y, width int32) {
 	}
 	x0, x1 := b.clipX(x, width)
 	row := y * b.stride
+	if x0 < x1 {
+		b.start(row + x0)
+	}
 	if b.argb != nil {
 		for i := x0; i < x1; i++ {
 			b.argb.full(row + i)
@@ -150,6 +164,9 @@ func (b *a8) blitAntiH(x, y int32, alpha []uint8, runs []int16) {
 		}
 		if a := alpha[i]; a != 0 {
 			x0, x1 := b.clipX(x, n)
+			if x0 < x1 {
+				b.start(row + x0)
+			}
 			switch {
 			case b.argb != nil && a == 255:
 				for j := x0; j < x1; j++ {
@@ -190,6 +207,7 @@ func (b *a8) blitV(x, y, height int32, a uint8) {
 		y1 = b.h
 	}
 	for ; y0 < y1; y0++ {
+		b.start(y0*b.stride + x)
 		switch {
 		case b.argb != nil && a == 255:
 			b.argb.full(y0*b.stride + x)
@@ -246,6 +264,12 @@ func (b *a8) blitAntiH2(x, y int32, a0, a1 uint8) {
 		}
 		return
 	}
+	if a0 != 0 && x >= 0 && x < b.w {
+		b.start(row + x)
+	}
+	if a1 != 0 && x+1 >= 0 && x+1 < b.w {
+		b.start(row + x + 1)
+	}
 	if b.argb != nil {
 		if x >= 0 && x < b.w {
 			b.argb.two(row+x, a0)
@@ -265,6 +289,7 @@ func (b *a8) blitAntiH2(x, y int32, a0, a1 uint8) {
 
 // one blits pixel i covered a as blitAntiH does.
 func (b *a8) one(i int32, a uint8) {
+	b.start(i)
 	switch {
 	case b.argb != nil && a == 255:
 		b.argb.full(i)
@@ -307,6 +332,9 @@ func (b *a8) blitMask(mask []uint8, off int, ml, mt, rb int32, l, t, r, bot int3
 	for y := t; y < bot; y++ {
 		src := off + int((y-mt)*rb+(l-ml))
 		row := y * b.stride
+		if l < r {
+			b.start(row + l)
+		}
 		if b.argb != nil {
 			for x := l; x < r; x++ {
 				b.argb.over(row+x, mask[src])

@@ -59,6 +59,9 @@ type Filler struct {
 
 	tile     []byte
 	tilePath Path
+	// starts and tileStarts are where a8's starts go, for dst and for
+	// tile.
+	starts, tileStarts []byte
 	// two and tileTwo are where a8's two goes, for dst and for tile.
 	two, tileTwo []byte
 
@@ -103,7 +106,7 @@ func (f *Filler) prepare(p *Path, dst []byte, w, h, stride int) (rectF, bool) {
 	if !(bounds.l >= -big && bounds.t >= -big && bounds.r <= big && bounds.b <= big) {
 		return rectF{}, false
 	}
-	f.real = a8{buf: dst, w: int32(w), h: int32(h), stride: int32(stride), lowp: f.lowp, two: f.two}
+	f.real = a8{buf: dst, w: int32(w), h: int32(h), stride: int32(stride), lowp: f.lowp, two: f.two, starts: f.starts}
 	f.clip = irect{0, 0, int32(w), int32(h)}
 	return bounds, true
 }

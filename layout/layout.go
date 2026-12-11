@@ -778,7 +778,7 @@ func (e *engine) fillClipped(p *scan.Path, rule scan.FillRule, dst []byte, w, h,
 	var k rasterKey
 	n := int(w) * int(h)
 	marks := f.Marks()
-	if e.res != nil && e.res.Rasters != nil && (marks == nil || len(marks) == n) {
+	if e.res != nil && e.res.Rasters != nil && (marks == nil || len(marks) == n) && !f.Starting() {
 		rs = e.res.Rasters
 		mode := uint8(0)
 		if whole {
