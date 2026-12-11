@@ -4964,6 +4964,7 @@ func (a *applier) setVariants(v uint32) {
 	if a.x.Paint.Variants != v {
 		a.ext().Paint.Variants = v
 	}
+	a.fontFeat()
 }
 
 // fontVariant applies the font-variant shorthand: normal, none, or
@@ -5109,6 +5110,13 @@ func (a *applier) setFontVariants(caps, lig, kerning uint8, features pagemem.Ref
 		}
 	}
 	s.FontBits = s.FontBits&^(FontNoKern|FontNoLiga) | FontNoKern*bit(noKern) | FontNoLiga*bit(noLiga)
+	a.fontFeat()
+}
+
+// fontFeat sets the style's FontFeat from its Paint.
+func (a *applier) fontFeat() {
+	p := &a.x.Paint
+	a.s.FontFeat = p.Ligatures>>2 != 0 || p.Variants != 0 || p.Features != 0
 }
 
 // stretchKeywords are font-stretch's keywords, narrowest first, and

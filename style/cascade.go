@@ -2390,6 +2390,8 @@ func (c *computer) copyFrom(q Prop, a *applier, src *Style, srcX *Ext) {
 	switch q {
 	case pFontKerning, pFontVariantLigatures, pFontFeatureSettings:
 		a.setFontVariants(a.s.Caps, a.x.Paint.Ligatures, a.x.Paint.Kerning, a.x.Paint.Features)
+	case pFontVariantNumeric, pFontVariantEastAsian, pFontVariantAlternates, pFontVariantPosition, pFontVariantEmoji:
+		a.fontFeat()
 	}
 }
 

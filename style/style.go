@@ -580,6 +580,7 @@ type Style struct {
 	WrapStyle     uint8    // text-wrap-style: WrapBalance, WrapStable or WrapPretty, 0 for auto
 	PlainEdit     bool     // in contenteditable="plaintext-only" content, whose white space Chrome keeps
 	Caps          uint8    // font-variant-caps: a Caps value, 0 for normal
+	FontFeat      bool     // Paint sets font features besides caps, kerning and common ligatures
 	Flags         uint32
 	Size          float32   // font size, px
 	LineHeight    float32   // multiple of Size (or px, see LineHeightPx); 0 is normal (the font's own line spacing)
@@ -1757,7 +1758,7 @@ func inherit(p *Style) Style {
 		Shift: p.Shift, DecoSize: p.DecoSize, DecoShift: p.DecoShift, Spacing: p.Spacing, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
 		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
 		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,
-		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit, Caps: p.Caps,
+		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit, Caps: p.Caps, FontFeat: p.FontFeat,
 	}
 	if p.Display != DisplayInline {
 		s.Shift, s.DecoShift = 0, 0 // inside an inline-block, lines start from its baseline

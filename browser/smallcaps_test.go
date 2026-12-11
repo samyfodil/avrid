@@ -64,6 +64,16 @@ func TestSmallCapsWidthsChrome(t *testing.T) {
 	smallCapsProbe(t, "widths")
 }
 
+// TestFontFeaturesChrome checks the widths and heights of text in the
+// built-in families of testdata/smallcaps/features.html against Chrome's,
+// with the features the font-variant longhands and font-feature-settings
+// turn on: the fonts' own superscripts, subscripts, discretionary and
+// historical ligatures, figures, fractions and alternates
+// (zz_loc/smallcaps/want.mjs).
+func TestFontFeaturesChrome(t *testing.T) {
+	smallCapsProbe(t, "features")
+}
+
 // TestTrailingSpaceKerningChrome checks the widths of floats and inline
 // blocks of testdata/smallcaps/trailkern.html, whose font shorthand turns
 // kerning back on, against Chrome's: a word is kerned with the space

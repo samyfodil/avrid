@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+div { font-size: 20px; white-space: nowrap; }
+span { display: inline-block; }
+</style>
+<div id="d"></div>
+<script>
+const fams = ['Liberation Serif', 'Liberation Sans', 'Liberation Mono', 'DejaVu Sans', 'DejaVu Sans Mono', 'Noto Sans'];
+const texts = ['x2 H2O 1st', '1/2 0 3/4 10', 'ct st fi ffl Th', '0123456789'];
+const decls = [
+  '',
+  'font-variant-position: super',
+  'font-variant-position: sub',
+  'font-variant-ligatures: discretionary-ligatures',
+  'font-variant-ligatures: historical-ligatures',
+  'font-variant-ligatures: discretionary-ligatures; letter-spacing: 1px',
+  'font-variant-ligatures: no-contextual',
+  'font-variant-numeric: oldstyle-nums',
+  'font-variant-numeric: tabular-nums',
+  'font-variant-numeric: proportional-nums',
+  'font-variant-numeric: lining-nums',
+  'font-variant-numeric: diagonal-fractions',
+  'font-variant-numeric: stacked-fractions',
+  'font-variant-numeric: ordinal',
+  'font-variant-numeric: slashed-zero',
+  'font-variant: oldstyle-nums slashed-zero super',
+  'font-variant-east-asian: full-width',
+  'font-variant-alternates: historical-forms',
+  'font-feature-settings: "ss01"',
+  'font-feature-settings: "ss03", "salt"',
+  'font-feature-settings: "smcp"',
+  'font-feature-settings: "sups"',
+  'font-feature-settings: "dlig", "hlig"',
+  'font-feature-settings: "zero", "onum" 1, "tnum" 0',
+  'font-feature-settings: "sups"; font-variant-position: sub',
+  'font-feature-settings: "liga" 0, "dlig"',
+  'font-feature-settings: "aalt" 2',
+];
+const d = document.getElementById('d');
+for (const f of fams) for (const t of texts) for (const c of decls) {
+  const s = document.createElement('span');
+  s.style.cssText = c;
+  s.style.fontFamily = f;
+  s.textContent = t;
+  s.dataset.label = f + ' | ' + t + ' | ' + c;
+  d.append(s, document.createElement('br'));
+}
+function probe() {
+  return [...document.querySelectorAll('span')].map(e => { const r = e.getBoundingClientRect(); return e.dataset.label + ' => ' + r.width + ' ' + r.height; });
+}
+</script>

@@ -2,6 +2,7 @@ package font
 
 import (
 	"math"
+	"math/bits"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
@@ -29,11 +30,16 @@ type ShapeOptions struct {
 	RTL    bool
 	NoLiga bool // without the liga and clig features
 	NoKern bool // without the kern feature
+	NoCalt bool // without the calt feature
 	// Script is the script, as ScriptOf gives it, to shape text of none
 	// in: the script of the run it sits in.
 	Script uint8
 	// Caps are the capitals features to turn on, CapsFeatures bits.
 	Caps uint8
+	// Features are more features to turn on or off after those, eight
+	// bytes each: the tag, then the value, both big-endian. A later one of
+	// a tag wins, and a value above 1 picks that alternate.
+	Features string
 }
 
 // CapsFeatures are the features font-variant-caps turns on, a bit of
@@ -111,7 +117,9 @@ type planKey struct {
 	script         uint32
 	rtl            bool
 	noLiga, noKern bool
+	noCalt         bool
 	caps           uint8
+	features       string
 }
 
 type shapePlan struct {
@@ -125,6 +133,9 @@ type shapePlan struct {
 	fallbackMarks, adjustMarks bool
 	fallbackClasses            bool
 	scriptRTL                  bool
+	// defaultMask is the mask each glyph starts with: the global bit, and
+	// the values of global features set above 1.
+	defaultMask uint32
 	// ascii is how each printable ASCII character comes to be positioned
 	// where none is substituted, or nil; asciiSlow has a bit for those
 	// that may be, or have no glyph.
@@ -170,6 +181,7 @@ type featureInfo struct {
 	tag   uint32
 	seq   int
 	max   int
+	def   int // the value of a global feature
 	flags int
 	stage [2]int
 	index [2]int
@@ -187,8 +199,14 @@ type planBuilder struct {
 	stage    [2]int
 }
 
-func (pb *planBuilder) add(t string, flags, value int) {
-	pb.features = append(pb.features, featureInfo{tag: tag(t), seq: len(pb.features), max: value, flags: flags, stage: pb.stage})
+func (pb *planBuilder) add(t string, flags, value int) { pb.addTag(tag(t), flags, value) }
+
+func (pb *planBuilder) addTag(t uint32, flags, value int) {
+	fe := featureInfo{tag: t, seq: len(pb.features), max: value, flags: flags, stage: pb.stage}
+	if flags&ffGlobal != 0 {
+		fe.def = value
+	}
+	pb.features = append(pb.features, fe)
 }
 
 func (pb *planBuilder) enable(t string, flags int) { pb.add(t, flags|ffGlobal, 1) }
@@ -245,7 +263,7 @@ func (f *Font) compilePlan(k planKey) *shapePlan {
 		}
 		pb.scripts[i], pb.langs[i] = s, langSys(s, li)
 	}
-	p := &shapePlan{key: k}
+	p := &shapePlan{key: k, defaultMask: globalMask}
 	switch k.script {
 	case tagArab:
 		p.shaper = shaperArabic
@@ -316,10 +334,16 @@ func (f *Font) compilePlan(k planKey) *shapePlan {
 	if k.noKern {
 		pb.add("kern", ffGlobal, 0)
 	}
+	if k.noCalt {
+		pb.add("calt", ffGlobal, 0)
+	}
 	for i, t := range CapsFeatures {
 		if k.caps>>i&1 != 0 {
 			pb.enable(t, 0)
 		}
+	}
+	for f := k.features; len(f) >= 8; f = f[8:] {
+		pb.addTag(tag(f), ffGlobal, int(uint32(f[4])<<24|uint32(f[5])<<16|uint32(f[6])<<8|uint32(f[7])))
 	}
 	pb.compile(p)
 
@@ -367,14 +391,14 @@ func (f *Font) asciiStart(p *shapePlan) (*[asciiLen]glyphInfo, [2]uint64) {
 	}
 	var a [asciiLen]glyphInfo
 	for i, gl := range gls {
-		g := glyphInfo{cp: rune(' ' + i), mask: globalMask}
+		g := glyphInfo{cp: rune(' ' + i), mask: p.defaultMask}
 		g.setUnicodeProps()
 		for _, l := range p.lookups[0] {
 			if gl == 0 {
 				break
 			}
-			// Each glyph of left-to-right text has only the global mask.
-			if lk := f.gsub.lookup(l.index); lk != nil && l.mask&globalMask != 0 && substitutes(lk, int(gl), &gls) {
+			// Each glyph of left-to-right text has only the default mask.
+			if lk := f.gsub.lookup(l.index); lk != nil && l.mask&p.defaultMask != 0 && substitutes(lk, int(gl), &gls) {
 				gl = 0
 			}
 		}
@@ -509,7 +533,7 @@ func (pb *planBuilder) compile(p *shapePlan) {
 		}
 		if fs[i].flags&ffGlobal != 0 {
 			fs[j].flags |= ffGlobal
-			fs[j].max = fs[i].max
+			fs[j].max, fs[j].def = fs[i].max, fs[i].def
 		} else {
 			fs[j].flags &^= ffGlobal
 			fs[j].max = max(fs[j].max, fs[i].max)
@@ -539,7 +563,8 @@ func (pb *planBuilder) compile(p *shapePlan) {
 			continue
 		}
 		global := fe.flags&ffGlobal != 0 && fe.max == 1
-		if !global && next+1 > 31 {
+		n := min(bits.Len(uint(fe.max)), 8)
+		if !global && next+n > 31 {
 			continue
 		}
 		found := false
@@ -556,8 +581,9 @@ func (pb *planBuilder) compile(p *shapePlan) {
 		if global {
 			fe.mask = globalMask
 		} else {
-			fe.mask = 1 << next
-			next++
+			fe.mask = (1<<n - 1) << next
+			p.defaultMask |= uint32(fe.def) << next & fe.mask
+			next += n
 		}
 		kept = append(kept, fe)
 	}
@@ -654,7 +680,7 @@ func (s *Shaper) Shape(f *Font, text []byte, start, end int, o ShapeOptions) []S
 	if !b.growInfo(n) {
 		return nil
 	}
-	p := f.plan(planKey{script: script, rtl: o.RTL, noLiga: o.NoLiga, noKern: o.NoKern, caps: o.Caps})
+	p := f.plan(planKey{script: script, rtl: o.RTL, noLiga: o.NoLiga, noKern: o.NoKern, noCalt: o.NoCalt, caps: o.Caps, features: o.Features})
 	// Printable ASCII no lookup substitutes comes to be positioned as its
 	// characters' glyphs, each a cluster.
 	ascii = ascii && p.ascii != nil && chars[0]&p.asciiSlow[0] == 0 && chars[1]&p.asciiSlow[1] == 0 && asciiFast
@@ -700,7 +726,7 @@ func (s *Shaper) prepare(f *Font, p *shapePlan, text []byte, start, end int, o S
 	for i := start; i < end; {
 		r, w := utf8.DecodeRune(text[i:end])
 		g := &b.info[b.n]
-		*g = glyphInfo{cp: r, cluster: uint32(i), mask: globalMask}
+		*g = glyphInfo{cp: r, cluster: uint32(i), mask: p.defaultMask}
 		g.setUnicodeProps()
 		b.n++
 		i += w

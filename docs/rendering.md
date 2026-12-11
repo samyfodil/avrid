@@ -61,7 +61,14 @@ them.
   Noto Sans has them. A face without them, as Liberation and DejaVu are, gets small caps made up
   as Blink makes them: the letters that change when uppercased are drawn as capitals at 0.7 the
   font size rounded to a whole pixel, and for `all-small-caps` everything else is drawn at that
-  size too. Of `font-feature-settings` only `kern` and `liga` change how text is shaped.
+  size too.
+- The other font-variant longhands and `font-feature-settings` turn a face's features on and
+  off as Blink asks HarfBuzz to: `font-variant-numeric` its figures, fractions, ordinals and
+  slashed zero, `font-variant-position` its own superscripts and subscripts (none are made up),
+  `font-variant-east-asian` its east asian forms, `historical-forms` its `hist`, and
+  `font-variant-ligatures` its discretionary and historical ligatures unless letters are spaced.
+  `font-feature-settings` goes after the variants but before the position, and a value above 1
+  picks that alternate. `font-variant-emoji` changes nothing.
 
 ## Images
 

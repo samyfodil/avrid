@@ -411,9 +411,8 @@ Each test:
   heavier than Chrome's.
 - `font-variant` and its seven longhands, `font-feature-settings` and
   `font-kerning` compute as in Chrome, and the `font` shorthand resets them.
-  Of the longhands only `font-variant-caps` and the common ligatures change
-  how text is drawn: `font-variant-numeric`, `-east-asian`, `-alternates`,
-  `-position` and `-emoji` are kept for `getComputedStyle` alone, and
+  They turn a face's features on and off as Chrome does, except
+  `font-variant-emoji`, which does not change how emoji are drawn.
   `historical-forms` is the only alternates value, with no functions.
 - Math functions that mix percentages with lengths (`calc()`, `min()`, `max()`,
   `clamp()`) work in sizes, margins, paddings and insets, except on inline

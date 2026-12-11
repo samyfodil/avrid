@@ -196,10 +196,13 @@ func (e *engine) shapeUncached(text []byte, s *style.Style, rtl bool, ctx uint8)
 	fonts := e.shapeFonts(s, text)
 	o := font.ShapeOptions{
 		RTL: rtl,
-		// As in Blink, letter-spacing turns optional ligatures off.
-		NoLiga: s.FontBits&style.FontNoLiga != 0 || s.LetterSpacing != 0,
-		NoKern: s.FontBits&style.FontNoKern != 0,
-		Script: ctx >> ctxScript,
+		// As in Blink, letter-spacing turns optional ligatures and contextual
+		// alternates off.
+		NoLiga:   s.FontBits&style.FontNoLiga != 0 || s.LetterSpacing != 0,
+		NoKern:   s.FontBits&style.FontNoKern != 0,
+		NoCalt:   s.LetterSpacing != 0,
+		Script:   ctx >> ctxScript,
+		Features: e.fontFeatures(s),
 	}
 	e.shapeLevel(text, 0, len(text), 0, &fonts, o, s)
 	gs := e.runGlyphs.Slice()
@@ -423,6 +426,9 @@ func (e *engine) widthSlot(text []byte, s *style.Style, rtl bool, ctx uint8) *wi
 		uint64(math.Float32bits(s.Size)), uint64(math.Float32bits(s.LetterSpacing))<<32 | uint64(math.Float32bits(s.WordSpacing)), uint64(len(text))} {
 		h = (h ^ v) * 1099511628211
 	}
+	for _, c := range []byte(e.fontFeatures(s)) {
+		h = (h ^ uint64(c)) * 1099511628211
+	}
 	if rtl {
 		h = ^h
 	}
@@ -549,12 +555,13 @@ func (e *engine) sameFont(a, b pagemem.Ref) bool {
 	sa, sb := e.style(a), e.style(b)
 	if sa.Ext != sb.Ext {
 		pa, pb := &sa.X(e.mem).Paint, &sb.X(e.mem).Paint
-		if pa.Stretch != pb.Stretch || pa.Variations != pb.Variations {
+		if pa.Stretch != pb.Stretch || pa.Variations != pb.Variations || sa.FontFeat && sb.FontFeat && e.fontFeatures(sa) != e.fontFeatures(sb) {
 			return false
 		}
 	}
 	return e.face(sa) == e.face(sb) && sa.Size == sb.Size && sa.Face == sb.Face && sa.Gen == sb.Gen && sa.MoreFaces == sb.MoreFaces &&
-		sa.Weight == sb.Weight && sa.FontBits == sb.FontBits && sa.Caps == sb.Caps && sa.LetterSpacing == sb.LetterSpacing && sa.WordSpacing == sb.WordSpacing
+		sa.Weight == sb.Weight && sa.FontBits == sb.FontBits && sa.Caps == sb.Caps && sa.FontFeat == sb.FontFeat &&
+		sa.LetterSpacing == sb.LetterSpacing && sa.WordSpacing == sb.WordSpacing
 }
 
 // spaceItemWidth is the width of space item i of n spaces in style s: its

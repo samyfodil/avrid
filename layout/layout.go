@@ -236,8 +236,11 @@ type engine struct {
 	ctxText   pagemem.Vec[byte]
 	// capsText is a run of text case mapped for small caps, and capsAt
 	// the offset in the text it came from of each of its bytes.
-	capsText  pagemem.Vec[byte]
-	capsAt    pagemem.Vec[int32]
+	capsText pagemem.Vec[byte]
+	capsAt   pagemem.Vec[int32]
+	// featBuf is where fontFeatures writes, and featStr what it last gave.
+	featBuf   []byte
+	featStr   string
 	leadAdv   float32
 	widths    pagemem.Vec[widthEntry]
 	fragOrder pagemem.Vec[int32]
