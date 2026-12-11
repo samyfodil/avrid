@@ -904,14 +904,11 @@ func (b *Tab) open(nav navigation, from string) {
 	b.location()
 }
 
-// toFragment scrolls to the element whose id is id.
+// toFragment scrolls the element whose id is id into view, as Chrome
+// scrolls to a fragment.
 func (b *Tab) toFragment(id string) {
-	n := b.rt.Page().ElementByID(id)
-	if n.IsZero() {
-		return
-	}
-	if _, y, _, _, ok := n.Bounds(); ok {
-		b.rt.Page().ScrollTo(0, y)
+	if n := b.rt.Page().ElementByID(id); !n.IsZero() {
+		n.ScrollIntoView(page.ScrollStart)
 	}
 }
 

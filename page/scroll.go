@@ -1314,10 +1314,12 @@ const (
 
 // ScrollIntoView scrolls each box around element n that scrolls its
 // overflow, from the innermost, then the viewport of its document, to
-// bring n's box into what it shows as align says, as scrollIntoView and
-// scrollIntoViewIfNeeded do. In an about:blank frame it then does the
-// same in the document around the frame's iframe, and so on up to the
-// page, for n's box where the frames show it, as Chrome does.
+// bring n's box, grown by its scroll-margin, into what it shows less its
+// scroll-padding (the root element's for the viewport) as align says, as
+// scrollIntoView and scrollIntoViewIfNeeded do. In an about:blank frame
+// it then does the same in the document around the frame's iframe, and
+// so on up to the page, for n's box where the frames show it, as Chrome
+// does.
 func (n Node) ScrollIntoView(align ScrollAlign) {
 	if n.Type() != ElementNode {
 		return
@@ -1326,7 +1328,9 @@ func (n Node) ScrollIntoView(align ScrollAlign) {
 	from := n
 	box := func() (y, h float64, ok bool) {
 		_, y, _, h, ok = n.Bounds()
-		return y, h, ok
+		x := n.ext()
+		top, bottom := float64(x.ScrollMargin[style.Top]), float64(x.ScrollMargin[style.Bottom])
+		return y - top, h + top + bottom, ok
 	}
 	for range maxFrameDepth {
 		from.scrollIntoView(align, box)
@@ -1364,14 +1368,22 @@ func (from Node) scrollIntoView(align ScrollAlign, box func() (y, h float64, ok 
 			continue
 		}
 		_, sy := from.DocumentScroll()
-		a.ScrollBoxTo(float64(s.Left), float64(s.Top)+align.into(y, h, float64(s.Y)-sy, float64(s.H)))
+		top, bottom := a.scrollPadding(float64(s.H))
+		a.ScrollBoxTo(float64(s.Left), float64(s.Top)+align.into(y, h, float64(s.Y)-sy+top, float64(s.H)-top-bottom))
 	}
 	y, h, ok := in()
 	if !ok {
 		return
 	}
 	_, vh := from.DocumentViewport()
-	if d := align.into(y, h, 0, float64(vh)); d != 0 {
+	var top, bottom float64
+	for c := p.doc.FirstChild(p.shadowTop(from.ref())); c != 0; c = p.doc.Next(c) {
+		if p.doc.IsElement(c) {
+			top, bottom = p.node(c).scrollPadding(float64(vh))
+			break
+		}
+	}
+	if d := align.into(y, h, top, float64(vh)-top-bottom); d != 0 {
 		x, s := from.DocumentScroll()
 		if doc := p.shadowTop(from.ref()); p.inFrame(doc) {
 			p.ScrollFrameDocTo(p.node(doc), s+d)
@@ -1379,6 +1391,28 @@ func (from Node) scrollIntoView(align ScrollAlign, box func() (y, h float64, ok 
 			p.ScrollTo(x, s+d)
 		}
 	}
+}
+
+// ext is element n's computed Ext, the initial one if it has no style.
+func (n Node) ext() *style.Ext {
+	var s style.Style
+	if r := n.p.styleOf(n.ref()); r != 0 {
+		s = *style.Get(n.p.mem, r)
+	}
+	return s.X(n.p.mem)
+}
+
+// scrollPadding is the scroll-padding at the top and bottom of element
+// n's scrollport, size px tall.
+func (n Node) scrollPadding(size float64) (top, bottom float64) {
+	x := n.ext()
+	side := func(i int) float64 {
+		if x.ScrollPadSet&(1<<i) == 0 {
+			return 0
+		}
+		return max(float64(x.ScrollPad[i])+float64(x.ScrollPadPct[i])*size/100, 0)
+	}
+	return side(style.Top), side(style.Bottom)
 }
 
 // into is how far to scroll a scrollport whose top is at top and that

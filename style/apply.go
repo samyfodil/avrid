@@ -591,6 +591,11 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return a.boxSides(p, &r)
 	case pPadding, pPaddingBlock, pPaddingInline:
 		return a.boxSides(p, &r)
+	case pScrollMargin, pScrollMarginBlock, pScrollMarginInline, pScrollPadding, pScrollPaddingBlock, pScrollPaddingInline:
+		return a.boxSides(p, &r)
+	case pScrollMarginTop, pScrollMarginRight, pScrollMarginBottom, pScrollMarginLeft,
+		pScrollPaddingTop, pScrollPaddingRight, pScrollPaddingBottom, pScrollPaddingLeft:
+		return a.side(p, sideOf(p), &r) && r.done()
 	case pBorderWidth, pBorderBlockWidth, pBorderInlineWidth:
 		return a.boxSides(p, &r)
 	case pBorderStyle, pBorderBlockStyle, pBorderInlineStyle:
@@ -3205,6 +3210,36 @@ func (a *applier) listStyle(r *reader) bool {
 	return true
 }
 
+// scrollMargin applies a length of scroll-margin to side.
+func (a *applier) scrollMargin(side int, r *reader) bool {
+	l := a.lengths(a.emSize())
+	v, pct, ok := l.length(r)
+	if !ok || pct {
+		return false
+	}
+	a.ext().ScrollMargin[side] = v
+	return true
+}
+
+// scrollPadding applies auto or a length or percentage of scroll-padding
+// to side.
+func (a *applier) scrollPadding(side int, r *reader) bool {
+	x := a.ext()
+	if r.keyword("auto") {
+		x.ScrollPad[side], x.ScrollPadPct[side] = 0, 0
+		x.ScrollPadSet &^= 1 << side
+		return true
+	}
+	l := a.lengths(a.emSize())
+	v, ok := l.lengthPct(r, false)
+	if !ok || v.px < 0 && v.pct == 0 || v.pct < 0 && v.px == 0 {
+		return false
+	}
+	x.ScrollPad[side], x.ScrollPadPct[side] = v.px, v.pct
+	x.ScrollPadSet |= 1 << side
+	return true
+}
+
 func (a *applier) margin(side int, r *reader) bool {
 	s := a.s
 	auto := uint32(0)
@@ -3329,21 +3364,30 @@ func (a *applier) boxSides(p Prop, r *reader) bool {
 	var buf [16]Prop
 	lh := longhands(p, &buf)
 	saved := *a.s
+	restore := func() { *a.s = saved }
+	if p >= pScrollMargin && p <= pScrollPaddingInline {
+		x := a.ext()
+		m, pad, pct, on := x.ScrollMargin, x.ScrollPad, x.ScrollPadPct, x.ScrollPadSet
+		restore = func() {
+			*a.s = saved
+			x.ScrollMargin, x.ScrollPad, x.ScrollPadPct, x.ScrollPadSet = m, pad, pct, on
+		}
+	}
 	var starts [4]int
 	n := 0
 	for !r.done() {
 		if n == 4 {
-			*a.s = saved
+			restore()
 			return false
 		}
 		starts[n] = r.i
 		if !set(Top, r) {
-			*a.s = saved
+			restore()
 			return false
 		}
 		n++
 	}
-	*a.s = saved
+	restore()
 	sides := [4]int{Top, Right, Bottom, Left}
 	var idx [4]int
 	if len(lh) == 2 {
@@ -3383,6 +3427,12 @@ func (a *applier) side(p Prop, side int, r *reader) bool {
 		return a.margin(side, r)
 	case pPadding, pPaddingBlock, pPaddingInline:
 		return a.padding(side, r)
+	case pScrollMargin, pScrollMarginBlock, pScrollMarginInline,
+		pScrollMarginTop, pScrollMarginRight, pScrollMarginBottom, pScrollMarginLeft:
+		return a.scrollMargin(side, r)
+	case pScrollPadding, pScrollPaddingBlock, pScrollPaddingInline,
+		pScrollPaddingTop, pScrollPaddingRight, pScrollPaddingBottom, pScrollPaddingLeft:
+		return a.scrollPadding(side, r)
 	case pBorderWidth, pBorderBlockWidth, pBorderInlineWidth:
 		v, ok := a.lineWidth(r)
 		if ok {
@@ -3408,6 +3458,10 @@ func (a *applier) side(p Prop, side int, r *reader) bool {
 // sideOf is the side a per-side longhand applies to.
 func sideOf(p Prop) int {
 	switch {
+	case p >= pScrollMarginTop && p <= pScrollMarginLeft:
+		return int(p - pScrollMarginTop)
+	case p >= pScrollPaddingTop && p <= pScrollPaddingLeft:
+		return int(p - pScrollPaddingTop)
 	case p >= pMarginTop && p <= pMarginLeft:
 		return int(p - pMarginTop)
 	case p >= pPaddingTop && p <= pPaddingLeft:

@@ -754,6 +754,11 @@ type Ext struct {
 	OutlineWidth  float32
 	OutlineOffset float32
 	OutlineStyle  BorderStyle // BorderNone: no outline; auto draws solid
+	// ScrollMargin is scroll-margin's px for each side, and ScrollPad and
+	// ScrollPadPct scroll-padding's px and percentages for the sides set
+	// in ScrollPadSet; the others are auto.
+	ScrollMargin, ScrollPad, ScrollPadPct [4]float32
+	ScrollPadSet                          uint8
 	// GapSet is set for column-gap, then row-gap, if not normal.
 	GapSet [2]bool
 	// ColumnFillAuto is column-fill: auto, ColumnSpanAll column-span: all.

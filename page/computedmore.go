@@ -361,6 +361,14 @@ func (c *computed) more1(prop string) (string, bool) {
 			i = 1
 		}
 		return lengthPct(l.Pos[i], l.PosPct[i], true), true
+	case "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left":
+		return px(x.ScrollMargin[sideIndex(prop)]), true
+	case "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left":
+		i := sideIndex(prop)
+		if x.ScrollPadSet&(1<<i) == 0 {
+			return "auto", true
+		}
+		return lengthPct(x.ScrollPad[i], x.ScrollPadPct[i], false), true
 	case "mask-position":
 		return c.maskLayers(0, func(it style.BgItem) string {
 			return lengthPct(it.Pos[0], it.Pct[0], true) + " " + lengthPct(it.Pos[1], it.Pct[1], true)
@@ -662,7 +670,8 @@ func (c *computed) more1(prop string) (string, bool) {
 func (c *computed) logical(prop string) (string, bool) {
 	for _, k := range [...]struct {
 		pre, post string
-	}{{"margin-", ""}, {"padding-", ""}, {"border-", "-width"}, {"border-", "-style"}, {"border-", "-color"}, {"inset-", ""}} {
+	}{{"margin-", ""}, {"padding-", ""}, {"border-", "-width"}, {"border-", "-style"}, {"border-", "-color"}, {"inset-", ""},
+		{"scroll-margin-", ""}, {"scroll-padding-", ""}} {
 		if !strings.HasPrefix(prop, k.pre) || !strings.HasSuffix(prop, k.post) {
 			continue
 		}
@@ -847,11 +856,6 @@ var unmodeled = map[string]string{
 	"offset-anchor": "auto", "animation-timeline": "auto", "animation-range-start": "normal",
 	"animation-range-end": "normal",
 	"mask-composite":      "add", "-webkit-text-stroke-width": "0px",
-	"scroll-margin-top": "0px", "scroll-margin-right": "0px", "scroll-margin-bottom": "0px", "scroll-margin-left": "0px",
-	"scroll-margin-block-start": "0px", "scroll-margin-block-end": "0px", "scroll-margin-inline-start": "0px",
-	"scroll-margin-inline-end": "0px", "scroll-padding-top": "auto", "scroll-padding-right": "auto",
-	"scroll-padding-bottom": "auto", "scroll-padding-left": "auto", "scroll-padding-block-start": "auto",
-	"scroll-padding-block-end": "auto", "scroll-padding-inline-start": "auto", "scroll-padding-inline-end": "auto",
 	"overscroll-behavior-block": "auto", "overscroll-behavior-inline": "auto", "baseline-shift": "0px",
 }
 
@@ -866,4 +870,14 @@ func intrinsicSize(x *style.Ext, axis int) string {
 		v = "auto " + v
 	}
 	return v
+}
+
+// sideIndex is the side a property named for one ends with.
+func sideIndex(prop string) int {
+	for i, s := range sides {
+		if strings.HasSuffix(prop, "-"+s) {
+			return i
+		}
+	}
+	return 0
 }

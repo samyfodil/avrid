@@ -244,6 +244,14 @@ const (
 	pFontVariantEmoji
 	pTextDecorationThickness
 	pTextUnderlineOffset
+	pScrollMarginTop
+	pScrollMarginRight
+	pScrollMarginBottom
+	pScrollMarginLeft
+	pScrollPaddingTop
+	pScrollPaddingRight
+	pScrollPaddingBottom
+	pScrollPaddingLeft
 
 	numLonghands
 )
@@ -307,9 +315,26 @@ const (
 	pPageBreakAfter
 	pPageBreakInside
 	pFontVariant
+	pScrollMargin
+	pScrollPadding
+	pScrollMarginBlock
+	pScrollMarginInline
+	pScrollPaddingBlock
+	pScrollPaddingInline
 )
 
 var propNames = map[string]Prop{
+	"scroll-margin-top": pScrollMarginTop, "scroll-margin-right": pScrollMarginRight,
+	"scroll-margin-bottom": pScrollMarginBottom, "scroll-margin-left": pScrollMarginLeft,
+	"scroll-margin-block-start": pScrollMarginTop | propLogical, "scroll-margin-block-end": pScrollMarginBottom | propLogical,
+	"scroll-margin-inline-start": pScrollMarginLeft | propLogical, "scroll-margin-inline-end": pScrollMarginRight | propLogical,
+	"scroll-padding-top": pScrollPaddingTop, "scroll-padding-right": pScrollPaddingRight,
+	"scroll-padding-bottom": pScrollPaddingBottom, "scroll-padding-left": pScrollPaddingLeft,
+	"scroll-padding-block-start": pScrollPaddingTop | propLogical, "scroll-padding-block-end": pScrollPaddingBottom | propLogical,
+	"scroll-padding-inline-start": pScrollPaddingLeft | propLogical, "scroll-padding-inline-end": pScrollPaddingRight | propLogical,
+	"scroll-margin": pScrollMargin, "scroll-padding": pScrollPadding,
+	"scroll-margin-block": pScrollMarginBlock, "scroll-margin-inline": pScrollMarginInline,
+	"scroll-padding-block": pScrollPaddingBlock, "scroll-padding-inline": pScrollPaddingInline,
 	"display": pDisplay, "color": pColor, "color-scheme": pColorScheme, "background-color": pBackgroundColor,
 	"column-count": pColumnCount, "column-width": pColumnWidth, "column-rule-color": pColumnRuleColor,
 	"column-rule-style": pColumnRuleStyle, "column-rule-width": pColumnRuleWidth, "column-fill": pColumnFill,
@@ -488,7 +513,8 @@ const propLogical Prop = 0x4000
 // of writing mode wm and direction rtl.
 func logical(p Prop, wm uint8, rtl bool) Prop {
 	p &^= propLogical
-	for _, first := range [...]Prop{pMarginTop, pPaddingTop, pBorderTopWidth, pBorderTopStyle, pBorderTopColor, pTop, pBorderTop} {
+	for _, first := range [...]Prop{pMarginTop, pPaddingTop, pBorderTopWidth, pBorderTopStyle, pBorderTopColor, pTop, pBorderTop,
+		pScrollMarginTop, pScrollPaddingTop} {
 		if p >= first && p <= first+Left {
 			return first + Prop(PhysSide(int(p-first), wm, rtl))
 		}
@@ -612,6 +638,18 @@ func longhands(p Prop, buf *[16]Prop) []Prop {
 		add(pMarginTop, pMarginBottom)
 	case pMarginInline:
 		add(pMarginLeft, pMarginRight)
+	case pScrollMargin:
+		sides(pScrollMarginTop)
+	case pScrollPadding:
+		sides(pScrollPaddingTop)
+	case pScrollMarginBlock:
+		add(pScrollMarginTop, pScrollMarginBottom)
+	case pScrollMarginInline:
+		add(pScrollMarginLeft, pScrollMarginRight)
+	case pScrollPaddingBlock:
+		add(pScrollPaddingTop, pScrollPaddingBottom)
+	case pScrollPaddingInline:
+		add(pScrollPaddingLeft, pScrollPaddingRight)
 	case pPaddingBlock:
 		add(pPaddingTop, pPaddingBottom)
 	case pPaddingInline:
@@ -693,6 +731,17 @@ func calcSlot(p Prop) (int, bool) {
 // copyExt copies the part of longhand p's computed value that is in Ext
 // from src to dst, and reports whether it has one.
 func copyExt(p Prop, dst, src *Ext) bool {
+	switch {
+	case p >= pScrollMarginTop && p <= pScrollMarginLeft:
+		i := p - pScrollMarginTop
+		dst.ScrollMargin[i] = src.ScrollMargin[i]
+		return true
+	case p >= pScrollPaddingTop && p <= pScrollPaddingLeft:
+		i := p - pScrollPaddingTop
+		dst.ScrollPad[i], dst.ScrollPadPct[i] = src.ScrollPad[i], src.ScrollPadPct[i]
+		dst.ScrollPadSet = dst.ScrollPadSet&^(1<<i) | src.ScrollPadSet&(1<<i)
+		return true
+	}
 	switch p {
 	case pTextDecorationColor:
 		dst.DecoColor = src.DecoColor

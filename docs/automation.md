@@ -88,7 +88,10 @@ after each step of the page, and fails once its timeout passes, naming what it w
 | `ScrollIntoView` | stable | scrolls it into view if it is not all in view. |
 
 The point to act at is the center of the element's first box, or of as much of it as shows,
-scrolled into view first. Stable means the same box across a frame; enabled means not disabled
+scrolled into view first. Scrolling an element into view, for an action, `scrollIntoView` or a
+URL's fragment, brings in its box grown by its `scroll-margin`, and into what each box around it
+and the viewport show less their `scroll-padding`, the root element's for the viewport, as Chrome
+does; only vertically (`TestScrollMarginChrome`). Stable means the same box across a frame; enabled means not disabled
 natively or by `aria-disabled`; editable means not read-only. Mouse and key input goes through
 the tab as a user's input does, so a key that scrolls the page scrolls it and the page sees
 user activation.

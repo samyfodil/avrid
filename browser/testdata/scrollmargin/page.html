@@ -1,0 +1,14 @@
+<!doctype html>
+<style>
+html { scroll-padding-top: 30px; scroll-padding-bottom: 5% }
+body { margin: 0; height: 3000px; position: relative }
+#t { position: absolute; top: 1000px; left: 0; width: 50px; height: 50px; scroll-margin: 20px 0 10px }
+#u { position: absolute; top: 2000px; left: 0; width: 50px; height: 40px; scroll-margin-block: 1em 2em }
+#box { position: absolute; top: 100px; left: 100px; width: 200px; height: 100px; overflow: auto; scroll-padding: 10% 0 5px }
+#box > div { height: 1000px; position: relative }
+#in { position: absolute; top: 500px; height: 20px; width: 20px; scroll-margin-top: 5px; scroll-margin-bottom: 8px }
+#l { scroll-margin-inline: 3px 4px; scroll-padding-inline-start: 7px; scroll-padding: 1px 2% calc(10% + 2px) }
+#bad { scroll-margin: 10%; scroll-padding: -5px }
+</style>
+<div id=t></div><div id=u></div><div id=l></div><div id=bad></div>
+<div id=box><div><div id=in></div></div></div>
