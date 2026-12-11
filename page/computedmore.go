@@ -16,7 +16,8 @@ func (c *computed) more(prop string) (string, bool) {
 		return c.shorthand(prop)
 	}
 	switch prop {
-	case "background-color", "background-image", "background-position", "background-size", "background-repeat", "background-attachment":
+	case "background-color", "background-image", "background-position", "background-size", "background-repeat", "background-attachment",
+		"background-position-x", "background-position-y":
 		return v, true
 	}
 	if strings.HasPrefix(prop, "background-") {
@@ -180,7 +181,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		if !x.FitPosSet {
 			return "50% 50%", true
 		}
-		return lengthPct(x.FitPos[0], x.FitPosPct[0], true) + " " + lengthPct(x.FitPos[1], x.FitPosPct[1], true), true
+		return position(x.FitPos, x.FitPosPct, x.FitPosFlags), true
 	case "transform-origin":
 		_, _, w, h, _ := c.box()
 		v := px(x.Origin[0]+x.OriginPct[0]*w/100) + " " + px(x.Origin[1]+x.OriginPct[1]*h/100)
@@ -349,18 +350,17 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return c.color(x.DecoColor), true
 	case "background-position-x", "background-position-y", "mask-position-x", "mask-position-y":
-		l := style.Layers{Pos: x.BgPos, PosPct: x.BgPosPct, Lists: x.BgLists}
-		if strings.HasPrefix(prop, "mask-") {
-			l = x.Mask
-		}
-		if l.Lists[0] != 0 {
-			return "", false
-		}
 		i := 0
 		if strings.HasSuffix(prop, "-y") {
 			i = 1
 		}
-		return lengthPct(l.Pos[i], l.PosPct[i], true), true
+		axis := func(it style.BgItem) string {
+			return lengthPct(it.Pos[i], it.Pct[i], it.Flags&(style.BgPosLenX<<i) == 0)
+		}
+		if strings.HasPrefix(prop, "mask-") {
+			return c.maskLayers(0, axis), true
+		}
+		return c.bgLayers(0, axis), true
 	case "overscroll-behavior-x", "overscroll-behavior-y", "overscroll-behavior-inline", "overscroll-behavior-block":
 		i := 0
 		if strings.HasSuffix(prop, "-y") || strings.HasSuffix(prop, "-block") {
@@ -380,7 +380,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		return lengthPct(x.ScrollPad[i], x.ScrollPadPct[i], false), true
 	case "mask-position":
 		return c.maskLayers(0, func(it style.BgItem) string {
-			return lengthPct(it.Pos[0], it.Pct[0], true) + " " + lengthPct(it.Pos[1], it.Pct[1], true)
+			return position(it.Pos, it.Pct, it.Flags)
 		}), true
 	case "mask-size":
 		return c.maskLayers(1, func(it style.BgItem) string { return bgSize(it.Flags, it.Size, it.SizePct) }), true
@@ -457,7 +457,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		return "border-box", true
 	case "background-position":
 		return c.bgLayers(0, func(it style.BgItem) string {
-			return lengthPct(it.Pos[0], it.Pct[0], true) + " " + lengthPct(it.Pos[1], it.Pct[1], true)
+			return position(it.Pos, it.Pct, it.Flags)
 		}), true
 	case "background-size":
 		return c.bgLayers(1, func(it style.BgItem) string { return bgSize(it.Flags, it.Size, it.SizePct) }), true
@@ -888,4 +888,10 @@ func sideIndex(prop string) int {
 		}
 	}
 	return 0
+}
+
+// position is a background, mask or object position as Blink prints it:
+// an axis given as a length alone in px, else as a percentage.
+func position(pos, pct [2]float32, flags uint32) string {
+	return lengthPct(pos[0], pct[0], flags&style.BgPosLenX == 0) + " " + lengthPct(pos[1], pct[1], flags&style.BgPosLenY == 0)
 }

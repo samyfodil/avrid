@@ -713,9 +713,11 @@ type Ext struct {
 	Ratio     float32
 	RatioAuto bool
 	// Fit is object-fit; FitPos and FitPosPct are object-position, px
-	// plus percentages of the space the content leaves, when FitPosSet.
-	Fit       uint8
-	FitPosSet bool
+	// plus percentages of the space the content leaves, when FitPosSet,
+	// with its BgPosLenX and BgPosLenY in FitPosFlags.
+	Fit         uint8
+	FitPosSet   bool
+	FitPosFlags uint32
 	// TableFixed is table-layout: fixed.
 	TableFixed bool
 	// NoAppearance is appearance: none: a form control drops its native
@@ -1502,12 +1504,17 @@ const (
 	BgLocal
 	// MaskModeAlpha is mask-mode: alpha.
 	MaskModeAlpha
+	// BgPosLenX and BgPosLenY mark a position's x and y given as a
+	// length alone, with no percentage, which it prints as.
+	BgPosLenX
+	BgPosLenY
 
 	bgRepeat = BgNoRepeatX | BgNoRepeatY
 	bgSize   = BgSizePxX | BgSizePctX | BgSizePxY | BgSizePctY | BgCover | BgContain
 	bgOrigin = BgOriginBorder | BgOriginContent
 	bgClip   = BgClipPadding | BgClipContent | BgClipText | MaskNoClip
 	bgAttach = BgFixed | BgLocal
+	bgPos    = BgPosLenX | BgPosLenY
 )
 
 const recordSize = uint32(unsafe.Sizeof(Style{}))

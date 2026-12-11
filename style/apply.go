@@ -1521,6 +1521,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		switch p {
 		case pBackgroundPosition:
 			ex.BgPos, ex.BgPosPct = l.pos, l.pct
+			ex.BgFlags = ex.BgFlags&^bgPos | l.flags&bgPos
 			ex.BgLists[0] = a.bgItems(ls[:n])
 		case pBackgroundSize:
 			ex.BgSize, ex.BgSizePct = l.size, l.sizePct
@@ -1696,11 +1697,11 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return false
 	case pObjectPosition:
 		var l bgLayer
-		if !a.bgPosition(&r, &l) || !r.done() {
+		if !a.bgPosition(&r, &l, false) || !r.done() {
 			return false
 		}
 		x := a.ext()
-		x.FitPos, x.FitPosPct, x.FitPosSet = l.pos, l.pct, true
+		x.FitPos, x.FitPosPct, x.FitPosSet, x.FitPosFlags = l.pos, l.pct, true, l.flags&bgPos
 		return true
 	case pOrder:
 		t := r.peek()
@@ -4615,7 +4616,7 @@ func (a *applier) bgLayer(r *reader, l *bgLayer) bool {
 		}
 		if !l.posSet {
 			save := r.i
-			if a.bgPosition(r, l) {
+			if a.bgPosition(r, l, true) {
 				if r.delim('/') && !a.bgSize(r, l) {
 					return false
 				}

@@ -639,7 +639,7 @@ func (a *applier) bgList(p Prop, r *reader, ls *[8]bgLayer) (int, bool) {
 		var ok bool
 		switch p {
 		case pBackgroundPosition:
-			ok = a.bgPosition(r, dst)
+			ok = a.bgPosition(r, dst, true)
 		case pBackgroundSize:
 			ok = a.bgSize(r, dst)
 		case pBackgroundRepeat:
@@ -683,6 +683,7 @@ func (a *applier) bgItems(ls []bgLayer) pagemem.Ref {
 type posItem struct {
 	kw      int     // 0: a length; else one of the posLeft... keywords
 	px, pct float32 // the length: px plus pct percent
+	length  bool    // the length has no percentage
 }
 
 const (
@@ -693,8 +694,9 @@ const (
 	posCenter
 )
 
-// bgPosition reads a background-position of one to four values.
-func (a *applier) bgPosition(r *reader, l *bgLayer) bool {
+// bgPosition reads a background-position of one to four values, or with
+// three false, a <position>, which cannot have three.
+func (a *applier) bgPosition(r *reader, l *bgLayer, three bool) bool {
 	lens := a.lengths(a.emSize())
 	var it [4]posItem
 	n := 0
@@ -722,7 +724,7 @@ func (a *applier) bgPosition(r *reader, l *bgLayer) bool {
 				}
 				goto done
 			}
-			it[n].px, it[n].pct = v.px, v.pct
+			it[n].px, it[n].pct, it[n].length = v.px, v.pct, !v.has
 		}
 		n++
 	}
@@ -731,6 +733,7 @@ done:
 		return false
 	}
 	var pos, pct [2]float32
+	var onlyLen uint32
 	kwPct := [...]float32{posLeft: 0, posRight: 100, posTop: 0, posBottom: 100, posCenter: 50}
 	horizontal := func(k int) bool { return k == posLeft || k == posRight }
 	vertical := func(k int) bool { return k == posTop || k == posBottom }
@@ -739,6 +742,9 @@ done:
 			pct[axis] = kwPct[x.kw]
 		} else {
 			pos[axis], pct[axis] = x.px, x.pct
+			if x.length {
+				onlyLen |= BgPosLenX << axis
+			}
 		}
 	}
 	switch {
@@ -761,6 +767,9 @@ done:
 		set(0, x)
 		set(1, y)
 	default:
+		if n == 3 && !three {
+			return false
+		}
 		var got [2]bool
 		center := 0
 		for i := 0; i < n; i++ {
@@ -795,6 +804,9 @@ done:
 			}
 			pct[axis] += sign * off.pct
 			pos[axis] = sign * off.px
+			if sign > 0 && off.length {
+				onlyLen |= BgPosLenX << axis
+			}
 		}
 		for axis := range 2 {
 			if !got[axis] {
@@ -807,6 +819,7 @@ done:
 		}
 	}
 	l.pos, l.pct, l.posSet = pos, pct, true
+	l.flags = l.flags&^bgPos | onlyLen
 	return true
 }
 

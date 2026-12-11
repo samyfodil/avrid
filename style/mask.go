@@ -59,7 +59,7 @@ func (a *applier) maskList(p Prop, r *reader) bool {
 		var ok bool
 		switch p {
 		case pMaskPosition:
-			ok = a.bgPosition(r, l)
+			ok = a.bgPosition(r, l, false)
 		case pMaskSize:
 			ok = a.bgSize(r, l)
 		case pMaskRepeat:
@@ -82,6 +82,7 @@ func (a *applier) maskList(p Prop, r *reader) bool {
 	switch p {
 	case pMaskPosition:
 		m.Pos, m.PosPct = l.pos, l.pct
+		m.Flags = m.Flags&^bgPos | l.flags&bgPos
 		m.Lists[0] = a.bgItems(ls[:n])
 	case pMaskSize:
 		m.Size, m.SizePct = l.size, l.sizePct
@@ -206,7 +207,7 @@ func (a *applier) maskLayer(r *reader, l *bgLayer) bool {
 		}
 		if !l.posSet {
 			save := r.i
-			if a.bgPosition(r, l) {
+			if a.bgPosition(r, l, true) {
 				if r.delim('/') && !a.bgSize(r, l) {
 					return false
 				}

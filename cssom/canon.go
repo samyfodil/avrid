@@ -35,7 +35,25 @@ func canon(name, v string, ok Valid) string {
 			}
 		}
 	}
+	if is(name, "background-position", "mask-position", "object-position") {
+		return positions(ps)
+	}
 	return join(ps)
+}
+
+// positions is a list of positions with each of one value written as
+// two, as Chrome writes them.
+func positions(ps []string) string {
+	ls := items(ps)
+	out := make([]string, len(ls))
+	for i, l := range ls {
+		out[i] = join(l)
+		if len(l) == 1 {
+			x, y := position(l)
+			out[i] = x + " " + y
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // canonNumber is number or dimension p as Chrome writes it.

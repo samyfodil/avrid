@@ -489,7 +489,11 @@ Each test:
   gradient's dither, can differ; a `local` layer under one that stays put paints
   over it. A gradient tile of a fractional size is drawn on whole pixels, where
   Chrome blends its seams, and a list of layers whose images are all `none` is
-  one layer, as `getComputedStyle` prints it. `word-spacing` takes lengths, not
+  one layer, as `getComputedStyle` prints it. A position whose `calc()` adds a
+  zero percentage to a length (`calc(10px + 0%)`) computes to the length alone,
+  where Chrome prints `calc(0% + 10px)`, and a declared `calc()` is written as
+  given, where Chrome puts its percentage first (`TestPositionPrintChrome`).
+  `word-spacing` takes lengths, not
   percentages. `background-clip: text` (and `-webkit-background-clip`) paints
   the color and the top gradient layer through the gray coverage of the text's
   glyphs, an inline box's fragments laid side by side as `box-decoration-break:

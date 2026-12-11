@@ -819,6 +819,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Paint.Mask, dst.Mask.Image = src.Paint.Mask, src.Mask.Image
 	case pMaskPosition:
 		dst.Mask.Pos, dst.Mask.PosPct, dst.Mask.Lists[0] = src.Mask.Pos, src.Mask.PosPct, src.Mask.Lists[0]
+		dst.Mask.Flags = dst.Mask.Flags&^bgPos | src.Mask.Flags&bgPos
 	case pMaskSize:
 		dst.Mask.Size, dst.Mask.SizePct, dst.Mask.Lists[1] = src.Mask.Size, src.Mask.SizePct, src.Mask.Lists[1]
 		dst.Mask.Flags = dst.Mask.Flags&^bgSize | src.Mask.Flags&bgSize
@@ -907,6 +908,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Paint.DashOffset = src.Paint.DashOffset
 	case pBackgroundPosition:
 		dst.BgPos, dst.BgPosPct, dst.BgLists[0] = src.BgPos, src.BgPosPct, src.BgLists[0]
+		dst.BgFlags = dst.BgFlags&^bgPos | src.BgFlags&bgPos
 	case pBackgroundSize:
 		dst.BgSize, dst.BgSizePct, dst.BgLists[1] = src.BgSize, src.BgSizePct, src.BgLists[1]
 		dst.BgFlags = dst.BgFlags&^bgSize | src.BgFlags&bgSize
@@ -943,7 +945,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pTableLayout:
 		dst.TableFixed = src.TableFixed
 	case pObjectPosition:
-		dst.FitPos, dst.FitPosPct, dst.FitPosSet = src.FitPos, src.FitPosPct, src.FitPosSet
+		dst.FitPos, dst.FitPosPct, dst.FitPosSet, dst.FitPosFlags = src.FitPos, src.FitPosPct, src.FitPosSet, src.FitPosFlags
 	case pJustifyContent:
 		dst.Justify = src.Justify
 	case pAlignItems:
