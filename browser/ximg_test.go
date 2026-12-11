@@ -11,7 +11,9 @@ import (
 // raster tile's edge, padded, with an opacity cc folds into the image,
 // scaled down far enough that cc decodes a smaller level of it, and
 // turned, skewed and mapped by matrices. Four of the turned images are a
-// level off at a few pixels.
+// level off at a few pixels. Boxes takes backgrounds and borders through
+// the same transforms: upright, turned and stretched, rounded, padded,
+// and bordered as wide all round or not.
 func TestTransformedImageChrome(t *testing.T) {
 	img, err := os.ReadFile("testdata/ximg/t.png")
 	if err != nil {
@@ -22,6 +24,7 @@ func TestTransformedImageChrome(t *testing.T) {
 		near []nearBox
 	}{
 		{"scaled", nil},
+		{"boxes", nil},
 		{"mip", nil},
 		{"turned", []nearBox{{[4]int{140, 0, 270, 100}, 1}, {[4]int{0, 100, 140, 190}, 1}, {[4]int{140, 100, 280, 190}, 1},
 			{[4]int{280, 100, 420, 190}, 1}, {[4]int{0, 190, 140, 280}, 1}, {[4]int{280, 190, 420, 280}, 1}}},

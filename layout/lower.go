@@ -58,6 +58,7 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 	}
 	pens := e.pens.Slice()
 	var group *Cmd
+	var sides lowSides
 	gdef := -1
 	// own is the group's record when m is its matrix put on the page:
 	// what is drawn under it alone can be mapped as Chrome maps it, from
@@ -77,20 +78,20 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 			mm, d := defs.of(i, m)
 			switch c.Kind {
 			case CmdLayer, CmdLayerEnd:
-				group = e.lowerRects(group, frame)
+				group = e.lowerRects(group, &sides, frame)
 				e.lowerLayer(c, &mm, frame)
 			case CmdShape:
-				group = e.lowerRects(group, frame)
+				group = e.lowerRects(group, &sides, frame)
 				e.lowerShape(c, &mm, frame)
 			case CmdShadow:
-				group = e.lowerRects(group, frame)
+				group = e.lowerRects(group, &sides, frame)
 				e.lowerShadow(c, &mm, mapScale(&mm), frame)
 			case CmdMask, CmdMaskTwo, CmdMaskPipe:
 				if c.Kind == CmdMaskTwo {
 					// Moved, its pixels are no longer those Skia blitted.
 					c.Kind = CmdMask
 				}
-				group = e.lowerRects(group, frame)
+				group = e.lowerRects(group, &sides, frame)
 				if quarterTurn(&mm) {
 					e.turnMask(c, &mm, frame)
 				} else if moveOnly(&mm) {
@@ -101,7 +102,7 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 					e.moveMask(c, &mm, frame)
 				}
 			case CmdImage:
-				group = e.lowerRects(group, frame)
+				group = e.lowerRects(group, &sides, frame)
 				switch {
 				case quarterTurn(&mm):
 					e.turnImage(c, &mm, frame)
@@ -117,16 +118,29 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				// Opaque rectangles of a color are filled together, so that
 				// those that meet leave no seam.
 				if group != nil && (group.Color != c.Color || c.Color>>24 != 0xff || gdef != d) {
-					group = e.lowerRects(group, frame)
+					group = e.lowerRects(group, &sides, frame)
 				}
-				e.lowerQuad(&mm, c.X, c.Y, c.X+c.W, c.Y+c.H, group == nil)
+				if group == nil {
+					sides.n, sides.m, sides.at = 0, mm, [2]int32{}
+					if d < 0 && own != nil {
+						if cm, ok := own.Parts.Canvas([2]float32{float32(own.BoxAt[0]), float32(own.BoxAt[1])}); ok {
+							sides.m, sides.at = cm, own.BoxAt
+						}
+					}
+				}
+				r := [4]int32{c.X - sides.at[0], c.Y - sides.at[1], c.X + c.W - sides.at[0], c.Y + c.H - sides.at[1]}
+				e.lowerQuad(&sides.m, r[0], r[1], r[2], r[3], group == nil)
+				if sides.n < len(sides.r) {
+					sides.r[sides.n] = r
+				}
+				sides.n++
 				if group == nil {
 					group, gdef = c, d
 				} else {
 					c.W, c.H = 0, 0
 				}
 			default:
-				group = e.lowerRects(group, frame)
+				group = e.lowerRects(group, &sides, frame)
 				e.lowerGlyph(c, penOf(pens, i), &mm)
 			}
 			if clip != keepClip {
@@ -134,7 +148,7 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 			}
 		}
 	}
-	e.lowerRects(group, frame)
+	e.lowerRects(group, &sides, frame)
 	return true
 }
 
@@ -789,15 +803,71 @@ func (e *engine) lowerQuad(m *[6]float32, x0, y0, x1, y1 int32, fresh bool) {
 	e.rast().path.Close()
 }
 
+// lowSides are the rectangles of the group lowerRects fills, before
+// matrix m maps them, in the order they are drawn, n of them, measured
+// from at: from the corner of the box whose transforms m is made of, as
+// Chrome draws a box from its corner, or from the page's. The path holds
+// them mapped.
+type lowSides struct {
+	r  [4][4]int32
+	n  int
+	m  [6]float32
+	at [2]int32
+}
+
+// frame is the border box o (x0, y0, x1, y1) and widths w (top, right,
+// bottom, left) of the border the rectangles draw if they are its four
+// sides as borders lower them: top, bottom, left and right.
+func (s *lowSides) frame() (o [4]int32, w [4]int32, ok bool) {
+	if s.n != 4 {
+		return o, w, false
+	}
+	t, b, l, r := s.r[0], s.r[1], s.r[2], s.r[3]
+	if t[0] != b[0] || t[2] != b[2] || l[0] != t[0] || r[2] != t[2] || l[1] != t[3] || r[1] != t[3] || l[3] != b[1] || r[3] != b[1] ||
+		!(l[2] < r[0]) || !(t[3] < b[1]) || t[1] >= t[3] || b[1] >= b[3] || l[0] >= l[2] || r[0] >= r[2] {
+		return o, w, false
+	}
+	return [4]int32{t[0], t[1], t[2], b[3]}, [4]int32{t[3] - t[1], r[2] - r[0], b[3] - b[1], l[2] - l[0]}, true
+}
+
 // lowerRects turns rectangle command c, if any, into the mask of the path
-// in e.rast().path, the rectangles of its color, and returns nil.
-func (e *engine) lowerRects(c *Cmd, frame *pagemem.Arena) *Cmd {
+// in e.rast().path, the rectangles of its color, s before the matrix,
+// and returns nil.
+func (e *engine) lowerRects(c *Cmd, s *lowSides, frame *pagemem.Arena) *Cmd {
 	if c == nil {
 		return nil
 	}
+	p := &e.rast().path
+	o, bw, framed := s.frame()
+	uniform := framed && bw[0] == bw[1] && bw[1] == bw[2] && bw[2] == bw[3]
+	m := &s.m
+	axis := m[1] == 0 && m[2] == 0
+	if framed && !(uniform && axis) {
+		// Blink fills a border of one color as a rectangle stroked down
+		// its middle, if as wide all round, which Skia strokes as an outer
+		// rectangle and an inner one the other way round, else as the
+		// rectangles between its edges.
+		p.Reset()
+		in := [4]int32{o[0] + bw[3], o[1] + bw[0], o[2] - bw[1], o[3] - bw[2]}
+		for k, r := range [2][4]int32{o, in} {
+			q := [4][2]int32{{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}}
+			if k == 1 && uniform {
+				q[1], q[3] = q[3], q[1]
+			}
+			for j, v := range q {
+				x, y := xmap(m, float32(v[0]), float32(v[1]))
+				if j == 0 {
+					p.MoveTo(x, y)
+				} else {
+					p.LineTo(x, y)
+				}
+			}
+			p.Close()
+		}
+	}
 	fx0, fy0 := float32(math.Inf(1)), float32(math.Inf(1))
 	fx1, fy1 := float32(math.Inf(-1)), float32(math.Inf(-1))
-	for _, q := range e.rast().path.Points {
+	for _, q := range p.Points {
 		fx0, fy0, fx1, fy1 = min(fx0, q.X), min(fy0, q.Y), max(fx1, q.X), max(fy1, q.Y)
 	}
 	x0, y0 := int32(math.Floor(float64(fx0))), int32(math.Floor(float64(fy0)))
@@ -806,55 +876,34 @@ func (e *engine) lowerRects(c *Cmd, frame *pagemem.Arena) *Cmd {
 		c.W, c.H = 0, 0
 		return nil
 	}
-	pts := e.rast().path.Points
+	pts := p.Points
 	upright := len(pts) == 4 && pts[0].Y == pts[1].Y && pts[1].X == pts[2].X && pts[2].Y == pts[3].Y && pts[3].X == pts[0].X
-	in, framed := frameInner(pts)
-	two := !upright && !framed
+	two := !upright && !(uniform && axis)
 	ref := e.lowerMask(w, h, two, frame)
 	mask := e.mem.Slice(ref, uint32(w*h))
 	c.Kind = CmdMask
-	if upright {
+	switch {
+	case upright:
 		// A rectangle the map keeps upright, which Skia fills as one.
 		antiFillRect(mask, w, x0, y0, fx0, fy0, fx1, fy1)
-	} else if framed {
-		// A uniform border, which Chrome strokes as one rectangle: what
-		// the outer edge covers less what the inner does.
-		antiFillRect(mask, w, x0, y0, fx0, fy0, fx1, fy1)
-		hole := e.mem.Slice(frame.Alloc(uint32(w*h), 16), uint32(w*h))
-		antiFillRect(hole, w, x0, y0, in[0], in[1], in[2], in[3])
-		for i, v := range hole {
-			mask[i] = byte(max(int(mask[i])-int(v), 0))
+	case uniform && axis:
+		// A border as wide all round, which Skia strokes, the matrix
+		// keeping it upright, as AntiFrameRect frames the rectangle down
+		// its middle.
+		half := float32(bw[0]) / 2
+		l, t := xmap(m, float32(o[0])+half, float32(o[1])+half)
+		r, b := xmap(m, float32(o[2])-half, float32(o[3])-half)
+		AntiFrameRect(mask, w, x0, y0, min(l, r), min(t, b), max(l, r), max(t, b), abs32(m[0]*float32(bw[0])), abs32(m[3]*float32(bw[0])))
+	default:
+		rule := scan.NonZero
+		if framed && !uniform {
+			rule = scan.EvenOdd
 		}
-	} else {
-		e.fillMarked(&e.rast().path, scan.NonZero, ref, w, h, x0, y0, true)
+		e.fillMarked(p, rule, ref, w, h, x0, y0, true)
 		c.Kind = CmdMaskTwo
 	}
 	c.X, c.Y, c.W, c.H, c.Mask = x0, y0, w, h, ref
 	return nil
-}
-
-// frameInner is the inner edge of the frame pts draws if they are the
-// four upright sides of a border as the box's rectangles lower them: top,
-// bottom, left and right, as wide as each other across and down.
-func frameInner(pts []scan.Point) ([4]float32, bool) {
-	if len(pts) != 16 {
-		return [4]float32{}, false
-	}
-	var r [4][4]float32
-	for k := range r {
-		q := pts[4*k : 4*k+4]
-		if q[0].Y != q[1].Y || q[1].X != q[2].X || q[2].Y != q[3].Y || q[3].X != q[0].X {
-			return [4]float32{}, false
-		}
-		r[k] = [4]float32{min(q[0].X, q[2].X), min(q[0].Y, q[2].Y), max(q[0].X, q[2].X), max(q[0].Y, q[2].Y)}
-	}
-	t, b, l, rt := r[0], r[1], r[2], r[3]
-	near := func(a, b float32) bool { return math.Abs(float64(a-b)) < 1e-3 }
-	if t[0] != b[0] || t[2] != b[2] || l[0] != t[0] || rt[2] != t[2] || l[1] != t[3] || rt[1] != t[3] || l[3] != b[1] || rt[3] != b[1] ||
-		!near(t[3]-t[1], b[3]-b[1]) || !near(l[2]-l[0], rt[2]-rt[0]) || !(l[2] < rt[0]) || !(t[3] < b[1]) {
-		return [4]float32{}, false
-	}
-	return [4]float32{l[2], t[3], rt[0], b[1]}, true
 }
 
 // AntiFillRect is antiFillRect, for a canvas filling a rectangle.
@@ -924,10 +973,18 @@ func AntiFrameRect(mask []byte, w, x0, y0 int32, l, t, r, b, sw, sh float32) {
 			set(rite, y, inv(alpha, ^R&0xff))
 		}
 	}
+	// Unlike a filled rectangle's, the frame's edges are cut to 256ths.
+	dot8 := func(v float32) int32 { return int32(float32(v * 256)) }
 	rx, ry := sw/2, sh/2
-	oL, oT, oR, oB := fdot8(l-rx), fdot8(t-ry), fdot8(r+rx), fdot8(b+ry)
+	if r-l == 0 {
+		ry = 0
+	}
+	if b-t == 0 {
+		rx = 0
+	}
+	oL, oT, oR, oB := dot8(l-rx), dot8(t-ry), dot8(r+rx), dot8(b+ry)
 	rx, ry = sw-rx, sh-ry
-	iL, iT, iR, iB := fdot8(l+rx), fdot8(t+ry), fdot8(r-rx), fdot8(b-ry)
+	iL, iT, iR, iB := dot8(l+rx), dot8(t+ry), dot8(r-rx), dot8(b-ry)
 	align := func(e1, e2 *int32) {
 		if *e1>>8 == *e2>>8 {
 			*e2 -= *e1 & 0xff

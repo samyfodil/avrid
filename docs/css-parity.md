@@ -514,7 +514,14 @@ Each test:
   level cc decodes for the scale the matrix draws it at, and an opacity
   whose layer draws only it is folded into it, pixel for pixel with Chrome
   but for a level at a few pixels of turned images
-  (`TestTransformedImageChrome`). A gradient or an image repeated in tiles
+  (`TestTransformedImageChrome`). A background color and a border under
+  a transform are drawn through the same matrix: a rectangle it keeps
+  upright filled as Skia fills one, a border as wide all round that it
+  keeps upright framed as Skia's AntiFrameRect frames it, with its edges
+  cut to 256ths of a pixel, and the rest filled as the paths Skia strokes
+  and fills, pixel for pixel with Chrome, but where an opaque border lies
+  over a background along the edge of a box the transform scales, whose
+  pixels can be a level off. A gradient or an image repeated in tiles
   under a transform that does more than move it, and a background image,
   are still drawn into a bitmap that is then transformed, where Chrome
   samples them through the transform. Other drawing under a transform is
