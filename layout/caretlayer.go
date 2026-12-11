@@ -200,32 +200,7 @@ func (e *engine) grayAfterCaret(inClip []uint32) {
 				x, y := float32(m.X)+math.Float32frombits(m.Color), float32(m.Y)+math.Float32frombits(uint32(m.Mask))
 				chunk.bounds = [4]int32{snap(x), snap(y), snap(x + r.w), snap(y + r.h)}
 			}
-			switch c.Kind {
-			case CmdRect:
-				if _, ok := slices.BinarySearch(natives, i); ok {
-					b = [4]int32{b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1}
-				}
-				if c.Color>>24 == 0xff {
-					chunk.opaque = coveredRect(chunk.opaque, b)
-				}
-			case CmdShape:
-				// Blink knows the rectangle a rounded one keeps 0.3 of each
-				// radius clear of to be opaque.
-				if sh := (*Shape)(e.mem.Ptr(c.Mask)); c.Color>>24 == 0xff && sh.Hole == 0 && sh.Sides == 0 && sh.Fill == 0 {
-					r := &sh.R
-					in := func(a, b float32) int32 { return int32(math.Ceil(float64(0.3 * max(a, b)))) }
-					o := [4]int32{c.X + in(r[0][0], r[3][0]), c.Y + in(r[0][1], r[1][1]), c.X + c.W - in(r[1][0], r[2][0]), c.Y + c.H - in(r[2][1], r[3][1])}
-					if o[0] < o[2] && o[1] < o[3] {
-						chunk.opaque = coveredRect(chunk.opaque, o)
-					}
-				}
-			case CmdBox:
-				chunk.text = true
-				chunk.onOpaque = chunk.onOpaque && containsRect(chunk.opaque, b)
-			case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask:
-				ink := [4]int32{b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1}
-				chunk.text = true
-				chunk.onOpaque = chunk.onOpaque && containsRect(chunk.opaque, ink)
+			if e.takeIn(&chunk, c, i, b, natives) {
 				inChunk = append(inChunk, i)
 			}
 		}
@@ -244,6 +219,43 @@ func (e *engine) grayAfterCaret(inClip []uint32) {
 			}
 		}
 	}
+}
+
+// takeIn adds to chunk what command c, stream index i, drawn over b,
+// knows to be opaque and the text it draws: what Blink knows of a paint
+// chunk, which knows a native control's background to be opaque within
+// its rounded corners only, natives sorted. It reports whether c is a
+// glyph.
+func (e *engine) takeIn(chunk *caretLayer, c *Cmd, i uint32, b [4]int32, natives []uint32) bool {
+	switch c.Kind {
+	case CmdRect:
+		if _, ok := slices.BinarySearch(natives, i); ok {
+			b = [4]int32{b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1}
+		}
+		if c.Color>>24 == 0xff {
+			chunk.opaque = coveredRect(chunk.opaque, b)
+		}
+	case CmdShape:
+		// Blink knows the rectangle a rounded one keeps 0.3 of each
+		// radius clear of to be opaque.
+		if sh := (*Shape)(e.mem.Ptr(c.Mask)); c.Color>>24 == 0xff && sh.Hole == 0 && sh.Sides == 0 && sh.Fill == 0 {
+			r := &sh.R
+			in := func(a, b float32) int32 { return int32(math.Ceil(float64(0.3 * max(a, b)))) }
+			o := [4]int32{c.X + in(r[0][0], r[3][0]), c.Y + in(r[0][1], r[1][1]), c.X + c.W - in(r[1][0], r[2][0]), c.Y + c.H - in(r[2][1], r[3][1])}
+			if o[0] < o[2] && o[1] < o[3] {
+				chunk.opaque = coveredRect(chunk.opaque, o)
+			}
+		}
+	case CmdBox:
+		chunk.text = true
+		chunk.onOpaque = chunk.onOpaque && containsRect(chunk.opaque, b)
+	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask:
+		ink := [4]int32{b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1}
+		chunk.text = true
+		chunk.onOpaque = chunk.onOpaque && containsRect(chunk.opaque, ink)
+		return true
+	}
+	return false
 }
 
 // overlap reports whether rectangles a and b, x0, y0, x1, y1, share an

@@ -23,6 +23,7 @@ type engine struct {
 	focus     dom.Ref             // the focused element, which shows a caret if a text field
 	caretCmd  int                 // 1 + the command drawing its caret, if drawn
 	natives   pagemem.Vec[uint32] // with a focus, the native backgrounds of form controls
+	lcdKept   pagemem.Vec[uint32] // the glyphs of composited boxes that keep LCD text, sorted
 	sel       Selection           // of the focused text field
 	docSel    *DocSelection       // the document's, to paint
 	lineNext  dom.Ref             // the block the next lines laid out are before, which they take

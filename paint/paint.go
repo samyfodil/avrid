@@ -664,6 +664,7 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				continue
 			}
 			depth++
+			init := c.Color&layout.LayerInit != 0 && lcd && fr == page
 			if depth < len(saves) {
 				savesAt[depth] = c.Color&layout.LayerSaved != 0
 				if savesAt[depth] {
@@ -689,6 +690,10 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				}
 				continue
 			}
+			if init {
+				initTiles(&cmds[i+1], mem, fr, dst, under, stride, y0, x0, x1, r0, r1)
+				continue
+			}
 			for y := r0; y < r1; y++ {
 				kern.Fill(dst[(y-y0)*stride+4*x0:(y-y0)*stride+4*x1], 0)
 			}
@@ -705,6 +710,13 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			}
 			if c.Color&layout.LayerSaved != 0 {
 				restoreTiles(c, mem, fr, dst, src, stride, y0, x0, x1, r0, r1)
+				continue
+			}
+			if c.Color&layout.LayerSurface != 0 {
+				for y := r0; y < r1; y++ {
+					o := (y-y0)*stride + 4*x0
+					kern.RestoreSurface(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], c.Color>>24)
+				}
 				continue
 			}
 			if a := c.Color >> 24; c.Color&layout.LayerComposited != 0 && a < 255 {
@@ -785,6 +797,33 @@ func restoreTiles(c *layout.Cmd, mem *pagemem.Memory, fr *frame, dst, src []byte
 					kern.RestoreSaved(dst[o:o+4*(rx-tx)], src[o:o+4*(rx-tx)], alpha)
 				} else {
 					kern.RestoreLayer(dst[o:o+4*(rx-tx)], src[o:o+4*(rx-tx)], alpha)
+				}
+			}
+			tx = rx
+		}
+		ty = ry
+	}
+}
+
+// initTiles starts the rows r0..r1, columns x0..x1, of layer dst, which
+// c, a CmdLayerEnd with LayerInit, ends, as Chrome does in each of its
+// tiles: as a copy of under where Skia saves the layer (see
+// restoreTiles), and else empty, for the one draw that takes the layer's
+// opacity.
+func initTiles(c *layout.Cmd, mem *pagemem.Memory, fr *frame, dst, under []byte, stride, y0, x0, x1, r0, r1 int) {
+	sv := saved{c, layout.LayerOpRects(mem, c.Mask)}
+	g, sx, sy := &fr.grid, fr.shift[0], fr.shift[1]
+	for ty := r0; ty < r1; {
+		ry := min(r1, g.TileCoreEnd(1, ty+sy)-sy)
+		for tx := x0; tx < x1; {
+			rx := min(x1, g.TileCoreEnd(0, tx+sx)-sx)
+			in := sv.in(fr, tx, ty)
+			for y := ty; y < ry; y++ {
+				o := (y-y0)*stride + 4*tx
+				if in {
+					copy(dst[o:o+4*(rx-tx)], under[o:o+4*(rx-tx)])
+				} else {
+					kern.Fill(dst[o:o+4*(rx-tx)], 0)
 				}
 			}
 			tx = rx

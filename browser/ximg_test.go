@@ -61,6 +61,18 @@ func TestImageBoxChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{{"roundimg", nil}, {"fitted", nil}, {"jpeg", nil}})
 }
 
+// TestOpacityLayerChrome checks boxes with an opacity on a page with text
+// against Chrome 143's pixels. Opacitytext takes text in one, which cc
+// saves starting as a copy of what is under it, keeping its text LCD
+// antialiased; one around another on an opaque background, whose text
+// Blink keeps LCD antialiased in a layer of its own, so that it composites
+// the outer one, drawing its text in its own layer grayscale, and draws
+// the surface of the two; that one again on a background, which keeps
+// them in one layer; and rounded images under one.
+func TestOpacityLayerChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"opacitytext", nil}})
+}
+
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
 // and where it may be off.
 type ximgCase struct {

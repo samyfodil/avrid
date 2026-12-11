@@ -63,6 +63,11 @@ fn texel(t: texture_2d<f32>, at: vec2<i32>) -> vec4<f32> {
 		return vec4<f32>(d) / 255.0;
 	}
 	let fade = u32(round(u.color.a * 255.0));
+	if fade != 0u && fade != 255u && u.color.r != 0.0 {
+		// As Chrome's compositor draws a surface.
+		let inv = 255u - div255(vec4<u32>(s.a * fade)).x;
+		return vec4<f32>((div255(s * fade) + div255(d * inv)) & vec4<u32>(255u)) / 255.0;
+	}
 	if fade != 0u && fade != 255u {
 		// As Skia restores a saved layer drawn with an opacity.
 		let scale = fade + 1u;
@@ -657,6 +662,10 @@ func (c *Compositor) copyLayer(lt *layerTex, l *compose.Layer, r image.Rectangle
 // drawOver lays the layer over the frame in r, reading what is there from
 // a copy, as a pass cannot read the texture it draws to.
 func (c *Compositor) drawOver(lt *layerTex, l *compose.Layer, r image.Rectangle) error {
+	var surface uint32
+	if l.Surface {
+		surface = 1
+	}
 	c.endPass()
 	c.enc.CopyTextureToTexture(c.acc, c.under, []wgpu.TextureCopy{{
 		Source:      wgpu.ImageCopyTexture{Texture: c.acc, Origin: wgpu.Origin3D{X: uint32(r.Min.X), Y: uint32(r.Min.Y)}},
@@ -665,7 +674,7 @@ func (c *Compositor) drawOver(lt *layerTex, l *compose.Layer, r image.Rectangle)
 	var err error
 	parts(l, r, func(t int, p image.Rectangle, sx, sy int) {
 		if err == nil && lt.tiles[t].v != nil {
-			err = c.draw(c.accV, c.over, lt.tiles[t].v, c.underV, nil, p, &uniforms{off: [2]int32{int32(sx - p.Min.X), int32(sy - p.Min.Y)}, color: uint32(l.Fade) << 24})
+			err = c.draw(c.accV, c.over, lt.tiles[t].v, c.underV, nil, p, &uniforms{off: [2]int32{int32(sx - p.Min.X), int32(sy - p.Min.Y)}, color: uint32(l.Fade)<<24 | surface})
 		}
 	})
 	return err

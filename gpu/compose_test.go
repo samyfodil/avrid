@@ -94,6 +94,7 @@ func TestCompositorExact(t *testing.T) {
 		}
 		// A composited layer fading in: only its opacity changes.
 		glass.Fade = [...]uint8{0, 1, 128, 254, 255, 77}[frame]
+		glass.Surface = frame%2 == 1
 		glass.Src = image.Rect(-10, 2040+frame*7, 140, 2300)
 		glass.At = image.Pt(100+frame, 30-frame*9)
 		small := randLayer(r, 40, 30, frame%2 == 0)

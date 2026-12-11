@@ -1318,7 +1318,7 @@ func (p *Page) planeLayers(at image.Point, part image.Rectangle, upto int32, ver
 			continue
 		}
 		fl := compose.Layer{Pix: f.pix, Stride: 4 * cw, W: cw, H: f.rows, Src: image.Rect(x0, r0-f.top, x1, r1-f.top),
-			At: image.Pt(at.X+x0-left, at.Y+r0-top), Over: true, Fade: q.Alpha, ID: LayerFader + uint64(i-1), Backdrop: f.bd}
+			At: image.Pt(at.X+x0-left, at.Y+r0-top), Over: true, Fade: q.Alpha, Surface: q.Surface, ID: LayerFader + uint64(i-1), Backdrop: f.bd}
 		if versions {
 			fl.Bands = p.faderVersions(f)
 		}

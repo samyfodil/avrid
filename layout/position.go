@@ -60,7 +60,7 @@ type boxState struct {
 	brec        int32 // the box with a backdrop-filter around it
 	bs          *style.Style
 	made        uint32 // the paint group it starts, if not 0
-	comp        uint32 // 1 + the group Chrome composites it in, if not 0
+	comp        uint32 // 1 + the group it starts if Chrome composites it or fades it, if not 0
 	backdrops   int32  // the backdrops laid out before its descendants
 	fixedCB     bool   // it is the containing block of fixed boxes too
 	port        int32  // the scroll container around it: an index in ports, or -1 for the viewport
@@ -127,9 +127,9 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 		e.groups.At(int(e.group)).top = top
 		clipG = e.group
 		e.groups.At(int(e.group)).opacity = s.Opacity
-		if comp {
+		if comp || alpha != 255 {
 			g := e.groups.At(int(e.group))
-			g.comp, g.calpha, g.from = true, compositedAlpha(s.Opacity), uint32(bs.c0)
+			g.comp, g.calpha, g.from = comp, compositedAlpha(s.Opacity), uint32(bs.c0)
 			bs.comp = e.group + 1
 		}
 		if (alpha != 255 || comp) && e.fades.Cap() > 0 {

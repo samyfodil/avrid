@@ -163,6 +163,17 @@ const LayerComposited = 2
 // bitmap shader filters before it scales it by the layer's opacity.
 const LayerScaled = 8
 
+// LayerSurface, in a CmdLayerEnd's Color with LayerComposited, says
+// Chrome's compositor draws the layer, a box's it composites, onto what
+// is under it as it draws a surface of more than one layer, with the
+// opacity in its alpha (see kern.RestoreSurface).
+const LayerSurface = 32
+
+// LayerInit, in a CmdLayer's and its CmdLayerEnd's Color with
+// LayerSaved, says Chrome starts the layer, in a tile it saves it in, as
+// a copy of what is under it there, keeping text in it LCD antialiased.
+const LayerInit = 16
+
 // LayerFold, in a CmdLayer's and its CmdLayerEnd's Color, says the layer
 // draws only a gradient, a color through a mask or an image through a
 // matrix, which Chrome draws with the layer's opacity rather than in a
@@ -891,7 +902,8 @@ type FixedLayer struct {
 // Plane is a box Chrome composites for its opacity that a page draws on
 // a plane of its own: Order[Lo:Hi], from the CmdLayer to the CmdLayerEnd
 // of its layer, which draws it opaque, draw it within Rect, x0, y0, x1
-// and y1, and Alpha is its opacity, as kern.RestoreSaved takes it. With
+// and y1, and Alpha is its opacity, as kern.RestoreSaved takes it, or
+// kern.RestoreSurface with Surface (see LayerSurface). With
 // Content, it is instead the content Chrome composites in a layer as it
 // paints over one of FixedLayers, of opacity 255, whose layer starts at
 // Org, as FixedLayer's.
@@ -899,6 +911,7 @@ type Plane struct {
 	Lo, Hi  int32
 	Rect    [4]int32
 	Alpha   uint8
+	Surface bool
 	Content bool
 	Org     [2]int32
 }

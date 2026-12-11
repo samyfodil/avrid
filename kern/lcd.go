@@ -134,6 +134,25 @@ func RestoreSaved(dst, src []byte, alpha uint32) {
 	}
 }
 
+// RestoreSurface draws premultiplied layer src over dst at opacity alpha
+// as Chrome's compositor draws a surface: each channel s·alpha +
+// d·(255 − sa·alpha/255), each product over 255 rounded.
+func RestoreSurface(dst, src []byte, alpha uint32) {
+	n := len(dst) &^ 3
+	src = src[:n]
+	for i := 0; i < n; i += 4 {
+		p := src[i : i+4 : i+4]
+		if p[3] == 0 {
+			continue
+		}
+		d := dst[i : i+4 : i+4]
+		inv := 255 - div255(uint32(p[3])*alpha)
+		for k := range 4 {
+			d[k] = byte(div255(uint32(p[k])*alpha) + div255(uint32(d[k])*inv))
+		}
+	}
+}
+
 // RestoreScaled draws premultiplied layer src over dst at opacity alpha
 // as Skia's legacy bitmap shader draws an image it scales with a paint's
 // alpha: each filtered pixel scaled by alpha+1 and cut, then blended

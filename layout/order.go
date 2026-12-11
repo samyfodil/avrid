@@ -39,10 +39,13 @@ type group struct {
 	pos     bool // a positioned box, whose overflow extends the canvas
 	// comp is set for the group of a box Chrome composites in a layer of
 	// its own, which draws it with opacity calpha onto what is under it,
-	// its commands the stream's [from, end); apart if order draws them in
-	// a layer of their own, as they draw more than one solid rectangle,
-	// which Chrome draws with its opacity as it paints it.
-	comp, apart bool
+	// its commands the stream's [from, end), as they are for a box with
+	// an opacity; apart if order draws them in a layer of their own, as
+	// they draw more than one solid rectangle, which Chrome draws with its
+	// opacity as it paints it. surface is set if Chrome draws more than
+	// one layer for it, in a surface of their own, which its compositor
+	// draws with opacity calpha (see LayerSurface).
+	comp, apart, surface bool
 	// wrap is set for a group roundClipped makes for boxes that paint
 	// outside a rounded clip's group, clipped as it is.
 	wrap      bool
@@ -81,8 +84,10 @@ type orderer struct {
 	clips    pagemem.Vec[Clip]
 	mem      *pagemem.Memory
 	depth    int
-	extent   int32
-	pins     [][2]uint32 // the commands of the boxes fixed in a scrolled viewport, which add no extent
+	// init is initLayers' answer, 0 until it is asked.
+	init   uint8
+	extent int32
+	pins   [][2]uint32 // the commands of the boxes fixed in a scrolled viewport, which add no extent
 	// sticks are the commands of the boxes sticky in the viewport drawn
 	// apart, as List.Stickies lists them.
 	sticks [][2]uint32
@@ -154,6 +159,7 @@ func (e *engine) order(frame *pagemem.Arena) {
 			l.Cmds.Push(Cmd{Kind: CmdLayerEnd})
 		}
 	}
+	e.compositeEffects(n0)
 	// And one for each box Chrome composites for its opacity.
 	for g := range groups {
 		if gr := &groups[g]; gr.comp {
@@ -455,6 +461,7 @@ func (o *orderer) compositeGroups() {
 	}
 	var rs [][2]uint32
 	var alphas []uint8
+	var surfaces []bool
 	for g := range o.groups {
 		gr := &o.groups[g]
 		if !gr.apart {
@@ -466,7 +473,7 @@ func (o *orderer) compositeGroups() {
 			in = in || r[0] < a[1] && r[1] > a[0]
 		}
 		if !in {
-			rs, alphas = append(rs, r), append(alphas, gr.calpha)
+			rs, alphas, surfaces = append(rs, r), append(alphas, gr.calpha), append(surfaces, gr.surface)
 		}
 	}
 	if len(rs) == 0 {
@@ -476,14 +483,19 @@ func (o *orderer) compositeGroups() {
 		l.Composited = pagemem.NewVec[Composited](o.frame, len(rs))
 	}
 	// cc keeps LCD text in a layer only on what is opaque in it, and only
-	// if it draws the layer opaque.
+	// if it draws the layer opaque, as it does the layers of a box it
+	// draws whole before its opacity.
 	var opaque [][2]uint32
+	kept := o.e.lcdKept.Slice()
 	for i, r := range rs {
 		if alphas[i] == 255 {
 			opaque = append(opaque, r)
 			continue
 		}
 		for j := r[0]; j < r[1]; j++ {
+			if _, ok := slices.BinarySearch(kept, j); ok {
+				continue
+			}
 			switch c := &o.src[j]; c.Kind {
 			case CmdGlyphLCD:
 				c.Kind = CmdGlyphGray
@@ -495,14 +507,19 @@ func (o *orderer) compositeGroups() {
 	slices.SortFunc(opaque, func(a, b [2]uint32) int { return cmp.Compare(a[0], b[0]) })
 	o.grayFixed(opaque)
 	type laid struct {
-		li    uint32
-		rect  [4]int32
-		alpha uint8
+		li      uint32
+		rect    [4]int32
+		alpha   uint8
+		surface bool
 	}
 	var lays []laid
 	for i, r := range rs {
 		li := o.lone
-		if !o.layerApartWith(r, uint32(alphas[i])<<24|LayerComposited) {
+		color := uint32(alphas[i])<<24 | LayerComposited
+		if surfaces[i] {
+			color |= LayerSurface
+		}
+		if !o.layerApartWith(r, color) {
 			continue
 		}
 		run := o.ordered(r)
@@ -513,13 +530,13 @@ func (o *orderer) compositeGroups() {
 		ox, oy, _, _ := o.bounds(run, true)
 		org := [2]int32{min(max(ox, x0), x1), min(max(oy, y0), y1)}
 		l.Composited.Push(Composited{Lo: r[0], Hi: r[1], Org: org, Size: [2]int32{x1 - org[0], y1 - org[1]}})
-		lays = append(lays, laid{li, [4]int32{x0, y0, x1, y1}, alphas[i]})
+		lays = append(lays, laid{li, [4]int32{x0, y0, x1, y1}, alphas[i], surfaces[i]})
 	}
 	cs := l.Composited.Slice()
 	slices.SortFunc(cs, func(a, b Composited) int { return cmp.Compare(a.Lo, b.Lo) })
 	if o.e.layered {
 		for _, d := range lays {
-			o.plane(d.li, d.rect, d.alpha)
+			o.plane(d.li, d.rect, d.alpha, d.surface)
 		}
 		ps := l.Planes.Slice()
 		slices.SortFunc(ps, func(a, b Plane) int { return cmp.Compare(a.Lo, b.Lo) })
@@ -533,7 +550,7 @@ func (o *orderer) compositeGroups() {
 // holds no frame and is not too big to paint whole: its layer's
 // CmdLayerEnd then draws it opaque, the page drawing it with its opacity
 // over the rest, which can then fade it without painting it again.
-func (o *orderer) plane(li uint32, rect [4]int32, alpha uint8) {
+func (o *orderer) plane(li uint32, rect [4]int32, alpha uint8, surface bool) {
 	l := o.out
 	if float32(rect[2]-rect[0])*float32(rect[3]-rect[1]) > 4*max(o.e.vw*o.e.vh, 1) {
 		return
@@ -597,7 +614,7 @@ func (o *orderer) plane(li uint32, rect [4]int32, alpha uint8) {
 	if l.Planes.Cap() == 0 {
 		l.Planes = pagemem.NewVec[Plane](o.frame, 4)
 	}
-	l.Planes.Push(Plane{Lo: int32(lo), Hi: int32(hi), Rect: rect, Alpha: alpha})
+	l.Planes.Push(Plane{Lo: int32(lo), Hi: int32(hi), Rect: rect, Alpha: alpha, Surface: surface})
 }
 
 // isFrame reports whether image c is a frame's.
@@ -1570,10 +1587,7 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
 			} else if ops := o.layerOps(runs, x0, y0); ops != 0 {
-				b.Color |= LayerSaved
-				end.Color |= LayerSaved
-				end.Mask = ops
-				o.saveClips(runs, [4]int32{x0, y0, x1, y1})
+				o.saveLayer(b, &end, ops, runs, [4]int32{x0, y0, x1, y1})
 			} else if o.foldMask(runs, gr.fade(alpha)) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
@@ -2248,10 +2262,7 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
 		} else if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
-			b.Color |= LayerSaved
-			end.Color |= LayerSaved
-			end.Mask = ops
-			o.saveClips(order[from+1:], [4]int32{x0, y0, x1, y1})
+			o.saveLayer(b, &end, ops, order[from+1:], [4]int32{x0, y0, x1, y1})
 		} else if o.foldMask(order[from+1:], op) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
@@ -2259,6 +2270,57 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 	}
 	o.src[li+1] = end
 	l.Order.Push(Run{li + 1, li + 2})
+}
+
+// saveLayer marks layer b, which end ends, x0, y0, x1, y1 drawing runs,
+// as one Chrome may save, with its LayerOps ops, its clips filled from
+// its corner: one it starts as a copy of what is under it if
+// initLayers, but for a box fixed or sticky in the viewport, which Chrome
+// draws in a layer of its own.
+func (o *orderer) saveLayer(b, end *Cmd, ops pagemem.Ref, runs []Run, layer [4]int32) {
+	b.Color |= LayerSaved
+	end.Color |= LayerSaved
+	end.Mask = ops
+	apart := false
+	for _, r := range runs {
+		if r.Lo < o.n0 {
+			apart = o.apart(r.Lo)
+			break
+		}
+	}
+	if !apart && o.initLayers() {
+		b.Color |= LayerInit
+		end.Color |= LayerInit
+	}
+	o.saveClips(runs, layer)
+}
+
+// initLayers reports whether cc saves the page's opacity layers keeping
+// its LCD text, starting each as a copy of what is under it: the page
+// draws text, and no filter or mask, which Blink draws in a layer of
+// another kind.
+func (o *orderer) initLayers() bool {
+	if o.init == 0 {
+		o.init = 1
+		text := false
+		for i := range o.src {
+			switch c := &o.src[i]; c.Kind {
+			case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask:
+				text = true
+			case CmdXform, cmdXform:
+				if c.Mask == 0 {
+					continue
+				}
+				if x := (*Xform)(o.mem.Ptr(c.Mask)); x.Filter != 0 || x.MaskBy != 0 {
+					return false
+				}
+			}
+		}
+		if text {
+			o.init = 2
+		}
+	}
+	return o.init == 2
 }
 
 // saveClips has the images that runs draw through clips, in a layer x0,

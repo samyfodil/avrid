@@ -30,6 +30,9 @@ type Layer struct {
 	// Chrome draws a layer it composites onto what is under it: as Skia
 	// restores a saved layer (see kern.RestoreSaved).
 	Fade uint8
+	// Surface says Chrome draws the layer, with Fade, as it draws a
+	// surface of layers of its own (see kern.RestoreSurface).
+	Surface bool
 	// ID names the layer from frame to frame, for a compositor that keeps
 	// its pixels, and Bands are versions of its bands of BandRows rows: a
 	// band whose version is not 0 and has not changed holds the pixels it
@@ -69,6 +72,9 @@ func Draw(dst *image.RGBA, layers []Layer) {
 			switch {
 			case l.Pix == nil:
 				fill(row, l.Color)
+			case l.Over && l.Surface && l.Fade != 0 && l.Fade != 255:
+				o := (sy+y-r.Min.Y)*l.Stride + 4*sx
+				kern.RestoreSurface(row, l.Pix[o:o+n], uint32(l.Fade))
 			case l.Over && l.Fade != 0 && l.Fade != 255:
 				o := (sy+y-r.Min.Y)*l.Stride + 4*sx
 				kern.RestoreSaved(row, l.Pix[o:o+n], uint32(l.Fade))
