@@ -341,8 +341,9 @@ func (o *orderer) foldMask(runs []Run, op float32) bool {
 // loneImage reports whether runs draw only one image, a bitmap or the
 // masks of an SVG image: cc folds a layer's opacity into the one image
 // it draws, which Skia blends with that alpha as it blends a composited
-// layer.
-func (o *orderer) loneImage(runs []Run) bool {
+// layer, or, a bitmap it scales, as its bitmap shader does, which scaled
+// reports.
+func (o *orderer) loneImage(runs []Run) (lone, scaled bool) {
 	var img uint32
 	n := 0
 	for _, r := range runs {
@@ -354,25 +355,28 @@ func (o *orderer) loneImage(runs []Run) bool {
 			switch c.Kind {
 			case CmdImage:
 				if n++; n > 1 || img != 0 || o.frameImage(c.Mask) {
-					return false
+					return false, false
 				}
+				im := (*Image)(o.mem.Ptr(c.Mask))
+				scaled = int64(c.W) != int64(im.W) || int64(c.H) != int64(im.H)
 			case CmdMask, CmdMaskTwo:
 				k := o.e.imageOf(c.Mask)
 				if k == 0 || n > 0 || img != 0 && k != img {
-					return false
+					return false, false
 				}
 				img = k
 			default:
-				return false
+				return false, false
 			}
 		}
 	}
-	return n == 1 || img != 0
+	return n == 1 || img != 0, scaled
 }
 
 // foldImageXf reports whether runs draw only an image through a matrix,
 // whose paint's alpha it then scales by opacity op: cc folds a layer's
-// opacity into the one draw in it.
+// opacity into the one draw in it, but not past the clip an image drawn
+// through one is drawn under.
 func (o *orderer) foldImageXf(runs []Run, op float32) bool {
 	var lone *Cmd
 	for _, r := range runs {
@@ -391,6 +395,9 @@ func (o *orderer) foldImageXf(runs []Run, op float32) bool {
 		return false
 	}
 	xi := (*ImageXf)(o.mem.Ptr(lone.Mask))
+	if xi.Clip {
+		return false
+	}
 	xi.Alpha = opacityByte(float32(xi.Alpha) * (1.0 / 255) * op)
 	return true
 }
@@ -1554,14 +1561,19 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 		end.Kind = CmdLayerEnd
 		if gr.backdrop == 0 && gr.mask == 0 {
 			runs := o.out.Order.Slice()[layer+1:]
-			if o.loneImage(runs) {
+			if lone, scaled := o.loneImage(runs); lone {
 				end.Color |= LayerComposited
+				if scaled {
+					end.Color |= LayerScaled
+				}
 			} else if o.foldImageXf(runs, gr.fade(alpha)) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
 			} else if ops := o.layerOps(runs, x0, y0); ops != 0 {
+				b.Color |= LayerSaved
 				end.Color |= LayerSaved
 				end.Mask = ops
+				o.saveClips(runs, [4]int32{x0, y0, x1, y1})
 			} else if o.foldMask(runs, gr.fade(alpha)) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
@@ -2227,14 +2239,19 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 	end := *b
 	end.Kind = CmdLayerEnd
 	if x1 > x0 && y1 > y0 {
-		if o.loneImage(order[from+1:]) {
+		if lone, scaled := o.loneImage(order[from+1:]); lone {
 			end.Color |= LayerComposited
+			if scaled {
+				end.Color |= LayerScaled
+			}
 		} else if o.foldImageXf(order[from+1:], op) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
 		} else if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
+			b.Color |= LayerSaved
 			end.Color |= LayerSaved
 			end.Mask = ops
+			o.saveClips(order[from+1:], [4]int32{x0, y0, x1, y1})
 		} else if o.foldMask(order[from+1:], op) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
@@ -2244,11 +2261,46 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 	l.Order.Push(Run{li + 1, li + 2})
 }
 
+// saveClips has the images that runs draw through clips, in a layer x0,
+// y0, x1, y1 Skia saves wherever they are, fill their clips from the
+// layer's corner, as Skia fills them in the layer's bitmap.
+func (o *orderer) saveClips(runs []Run, layer [4]int32) {
+	depth := 0
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &o.src[i]
+			switch c.Kind {
+			case CmdLayer:
+				depth++
+			case CmdLayerEnd:
+				depth--
+			default:
+				if depth == 0 && c.Draws() && o.clippedImage(c) {
+					o.e.saveClip(c, layer)
+				}
+			}
+		}
+	}
+}
+
+// clippedImage reports whether c draws an image through a rounded box as
+// a clip.
+func (o *orderer) clippedImage(c *Cmd) bool {
+	switch c.Kind {
+	case CmdShape:
+		return clipRRect((*Shape)(o.mem.Ptr(c.Mask)))
+	case CmdImageXf:
+		return (*ImageXf)(o.mem.Ptr(c.Mask)).Clip
+	}
+	return false
+}
+
 // layerOps is the LayerOps of a layer from corner (x0, y0) drawing the
 // commands of runs, which Chrome may save, or 0 if it draws them as one
 // draw with the layer's opacity, a line of glyphs of one color being one,
 // or its compositor draws them, filtering what is under them. A layer
-// inside counts as two draws.
+// inside counts as two draws, as does an image drawn through a clip: cc
+// folds the opacity only into a draw right after the layer is saved.
 func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 	ops := pagemem.NewVec[[4]int32](o.e.scratch, 8)
 	depth, text := 0, uint32(0)
@@ -2286,6 +2338,9 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 			}
 			glyphs, text = glyph, c.Color
 			ops.Push(b)
+			if o.clippedImage(c) {
+				ops.Push(b)
+			}
 		}
 	}
 	if ops.Len() < 2 {

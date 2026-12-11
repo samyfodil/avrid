@@ -503,6 +503,9 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 	// with draws[d] set, on its own, as Skia's antialiased clip does: the
 	// last one drew in pend's rows and columns.
 	var draws [16]*layout.LayerMask
+	// saves[d] is the layer at depth d if Skia saves it, with savesAt[d].
+	var saves [16]saved
+	var savesAt [16]bool
 	var pend struct{ d, x0, x1, r0, r1 int }
 	layerAt := func(d int) []byte {
 		if d == 0 {
@@ -616,12 +619,19 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 		case layout.CmdImage:
 			image(c, mem, dst, stride, y0, x0, x1, r0, r1, depth == 0, fr)
 		case layout.CmdImageXf:
-			imageXf(c, mem, dst, stride, y0, x0, x1, r0, r1, fr)
+			var sv *saved
+			if depth < len(saves) && savesAt[depth] {
+				sv = &saves[depth]
+			}
+			imageXf(c, mem, dst, stride, y0, x0, x1, r0, r1, fr, sv)
 		case layout.CmdMaskFill:
 			maskFill(c, mem, glyphs, dst, stride, y0, x0, x1, r0, r1, rgba, lcd, fr, &grads)
 		case layout.CmdShape:
 			sh := (*layout.Shape)(mem.Ptr(c.Mask))
 			f := filler{c: c, sh: sh, tiled: depth == 0, fr: fr}
+			if depth < len(saves) && savesAt[depth] {
+				f.tiled, f.sv = true, &saves[depth]
+			}
 			switch {
 			case sh.Fill != 0 && sh.FillImage != 0:
 				f.im = (*layout.Image)(mem.Ptr(sh.Fill))
@@ -654,6 +664,13 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				continue
 			}
 			depth++
+			if depth < len(saves) {
+				savesAt[depth] = c.Color&layout.LayerSaved != 0
+				if savesAt[depth] {
+					end := &cmds[i+1]
+					saves[depth] = saved{end, layout.LayerOpRects(mem, end.Mask)}
+				}
+			}
 			under := dst
 			dst = layers[depth*layerSize:][:(y1-y0)*stride]
 			if depth < len(draws) {
@@ -691,9 +708,13 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				continue
 			}
 			if a := c.Color >> 24; c.Color&layout.LayerComposited != 0 && a < 255 {
+				restore := kern.RestoreSaved
+				if c.Color&layout.LayerScaled != 0 {
+					restore = kern.RestoreScaled
+				}
 				for y := r0; y < r1; y++ {
 					o := (y-y0)*stride + 4*x0
-					kern.RestoreSaved(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], a)
+					restore(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], a)
 				}
 				continue
 			}
@@ -717,32 +738,50 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 	}
 }
 
+// saved is a layer whose CmdLayerEnd, end, has LayerSaved, and end's
+// LayerOps. Where Skia saves it, it draws into a bitmap from the layer's
+// corner, or from its tile's if that is further.
+type saved struct {
+	end *layout.Cmd
+	ops [][4]int32
+}
+
+// in reports whether Skia saves s's layer in the tile of band pixel (x,
+// y) of frame fr: whether two of its draws reach that tile grown by a
+// pixel, as restoreTiles restores it.
+func (s *saved) in(fr *frame, x, y int) bool {
+	g, sx, sy := &fr.grid, fr.shift[0], fr.shift[1]
+	tlo, thi := g.TileRect(1, y+sy)
+	llo, lhi := g.TileRect(0, x+sx)
+	tlo, thi, llo, lhi = tlo-sy-1, thi-sy+1, llo-sx-1, lhi-sx+1
+	n, c := 0, s.end
+	for _, r := range s.ops {
+		if int(c.X+r[0]) < lhi && int(c.X+r[2]) > llo && int(c.Y+r[1]) < thi && int(c.Y+r[3]) > tlo {
+			if n++; n > 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // restoreTiles composites the rows r0..r1, columns x0..x1, of layer src
 // onto dst as Chrome does in each of its tiles: as Skia restores the saved
 // layer where two of the draws of the layer, a CmdLayerEnd with its
 // LayerOps, reach the tile grown by a pixel, and else as the one draw
 // takes the layer's opacity.
 func restoreTiles(c *layout.Cmd, mem *pagemem.Memory, fr *frame, dst, src []byte, stride, y0, x0, x1, r0, r1 int) {
-	ops := layout.LayerOpRects(mem, c.Mask)
+	sv := saved{c, layout.LayerOpRects(mem, c.Mask)}
 	alpha := c.Color >> 24
 	g, sx, sy := &fr.grid, fr.shift[0], fr.shift[1]
 	for ty := r0; ty < r1; {
 		ry := min(r1, g.TileCoreEnd(1, ty+sy)-sy)
-		tlo, thi := g.TileRect(1, ty+sy)
-		tlo, thi = tlo-sy-1, thi-sy+1
 		for tx := x0; tx < x1; {
 			rx := min(x1, g.TileCoreEnd(0, tx+sx)-sx)
-			llo, lhi := g.TileRect(0, tx+sx)
-			llo, lhi = llo-sx-1, lhi-sx+1
-			n := 0
-			for _, r := range ops {
-				if int(c.X+r[0]) < lhi && int(c.X+r[2]) > llo && int(c.Y+r[1]) < thi && int(c.Y+r[3]) > tlo {
-					n++
-				}
-			}
+			in := sv.in(fr, tx, ty)
 			for y := ty; y < ry; y++ {
 				o := (y-y0)*stride + 4*tx
-				if n > 1 {
+				if in {
 					kern.RestoreSaved(dst[o:o+4*(rx-tx)], src[o:o+4*(rx-tx)], alpha)
 				} else {
 					kern.RestoreLayer(dst[o:o+4*(rx-tx)], src[o:o+4*(rx-tx)], alpha)

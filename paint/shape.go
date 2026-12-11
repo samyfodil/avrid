@@ -7,7 +7,6 @@ import (
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
-	"github.com/samyfodil/avrid/scan"
 )
 
 // rrect is a rounded rectangle in canvas pixels.
@@ -74,9 +73,27 @@ type filler struct {
 	im  *layout.Image
 	pix []byte
 	// tiled says whether the shape is drawn on the page's canvas, in
-	// tiles, rather than in a layer.
+	// tiles, rather than in a layer, or in a layer Skia saves.
 	tiled bool
 	fr    *frame
+	// sv is the layer the shape is drawn in if Skia saves it.
+	sv *saved
+}
+
+// origin is the column and row of the first pixel of the bitmap Skia
+// draws pixel (x, y) of f's shape into, both from the band's: its
+// tile's when f is drawn in tiles, else 0, or the corner of the layer
+// Skia saves there if that is further.
+func (f *filler) origin(x, y int) (ox, oy int) {
+	if !f.tiled {
+		return 0, 0
+	}
+	g, s := &f.fr.grid, f.fr.shift
+	ox, oy = g.TileOrigin(0, x+s[0])-s[0], g.TileOrigin(1, y+s[1])-s[1]
+	if f.sv != nil && f.sv.in(f.fr, x, y) {
+		ox, oy = max(ox, int(f.sv.end.X)), max(oy, int(f.sv.end.Y))
+	}
+	return ox, oy
 }
 
 // colors writes the premultiplied colors of the pixels from column x on row
@@ -688,23 +705,22 @@ func imageOver(f *filler, dst []byte, x, y int) {
 		pipeImage(f, &ax, &ay, rowBytes, dst, x, y)
 		return
 	}
-	oy, sx, sy := 0, 0, 0
-	grid := &scan.Grid{}
-	if f.fr != nil {
-		sx, sy, grid = f.fr.shift[0], f.fr.shift[1], &f.fr.grid
-	}
-	if f.tiled {
-		oy = grid.TileOrigin(1, y+sy) - sy
-	}
 	isx, isy := ax.inverse(), ay.inverse()
-	py := float32(float32(float32(y-oy)+0.5)*isy) + ay.translate(oy)
-	yA, yB, wy := ay.pack(int32((fixed3232(py) - ay.bias()) >> 16))
-	rowA, rowB := f.pix[yA*rowBytes:], f.pix[yB*rowBytes:]
 	dx := fixed3232(isx)
+	var rowA, rowB []byte
+	var wy uint32
+	at := math.MinInt
 	for i := x; i < end; {
-		ox, stop := 0, end
+		ox, oy := f.origin(i, y)
+		stop := end
 		if f.tiled {
-			ox, stop = grid.TileOrigin(0, i+sx)-sx, min(end, grid.TileCoreEnd(0, i+sx)-sx)
+			stop = min(end, f.fr.grid.TileCoreEnd(0, i+f.fr.shift[0])-f.fr.shift[0])
+		}
+		if oy != at {
+			at = oy
+			py := float32(float32(float32(y-oy)+0.5)*isy) + ay.translate(oy)
+			yA, yB, w := ay.pack(int32((fixed3232(py) - ay.bias()) >> 16))
+			rowA, rowB, wy = f.pix[yA*rowBytes:], f.pix[yB*rowBytes:], w
 		}
 		start := max(x, ox)
 		if sh.Clip {
@@ -772,19 +788,11 @@ func imageRuns(f *filler, dst, cov, starts []byte, x, y int) {
 		}
 		return
 	}
-	oy, sx, sy := 0, 0, 0
-	grid := &scan.Grid{}
-	if f.fr != nil {
-		sx, sy, grid = f.fr.shift[0], f.fr.shift[1], &f.fr.grid
-	}
-	if f.tiled {
-		oy = grid.TileOrigin(1, y+sy) - sy
-	}
 	isx, isy := ax.inverse(), ay.inverse()
-	py := float32(float32(float32(y-oy)+0.5)*isy) + ay.translate(oy)
-	yA, yB, wy := ay.pack(int32((fixed3232(py) - ay.bias()) >> 16))
-	rowA, rowB := f.pix[yA*rowBytes:], f.pix[yB*rowBytes:]
 	dx := fixed3232(isx)
+	var rowA, rowB []byte
+	var wy uint32
+	at := math.MinInt
 	bx := int(c.X)
 	run := x
 	for j := x - bx; j >= 0; j-- {
@@ -801,9 +809,12 @@ func imageRuns(f *filler, dst, cov, starts []byte, x, y int) {
 		if a == 0 {
 			continue
 		}
-		ox := 0
-		if f.tiled {
-			ox = grid.TileOrigin(0, px+sx) - sx
+		ox, oy := f.origin(px, y)
+		if oy != at {
+			at = oy
+			py := float32(float32(float32(y-oy)+0.5)*isy) + ay.translate(oy)
+			yA, yB, w := ay.pack(int32((fixed3232(py) - ay.bias()) >> 16))
+			rowA, rowB, wy = f.pix[yA*rowBytes:], f.pix[yB*rowBytes:], w
 		}
 		start := max(run, ox)
 		if sh.Clip {

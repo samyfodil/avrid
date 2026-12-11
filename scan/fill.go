@@ -18,8 +18,13 @@ type Filler struct {
 	// Grid is the tiles FillTiles, FillDevice, FillClipped, FillMasked
 	// and HairTiles fill in.
 	Grid Grid
+	// Layer, if not empty, is a layer x0, y0, x1, y1 in canvas pixels
+	// Skia saves in each tile the fills reach: there it fills from the
+	// layer's corner, where that is past the tile's, clipped to it.
+	Layer [4]int
 	// RLE makes Fill blit runs of coverage, never a mask, as Skia does
-	// when it builds an antialiased clip.
+	// when it builds an antialiased clip or fills a path through one,
+	// and keeps a path that is not convex off the real blitter.
 	RLE bool
 
 	aliased bool

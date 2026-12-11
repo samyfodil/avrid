@@ -149,13 +149,19 @@ type Cmd struct {
 }
 
 // LayerSaved, in a CmdLayerEnd's Color, says Chrome may save the layer:
-// it draws more than the one draw Chrome would fold its opacity into.
+// it draws more than the one draw Chrome would fold its opacity into. A
+// CmdLayer with it has its CmdLayerEnd right after it in Cmds.
 const LayerSaved = 1
 
 // LayerComposited, in a CmdLayerEnd's Color, says the layer is one Chrome
 // composites, drawing it onto what is under it with its opacity as Skia
 // blends an image with an alpha, after the layer is drawn whole.
 const LayerComposited = 2
+
+// LayerScaled, in a CmdLayerEnd's Color with LayerComposited, says the
+// layer's one image is a bitmap drawn at another size, which Skia's
+// bitmap shader filters before it scales it by the layer's opacity.
+const LayerScaled = 8
 
 // LayerFold, in a CmdLayer's and its CmdLayerEnd's Color, says the layer
 // draws only a gradient, a color through a mask or an image through a
@@ -267,6 +273,10 @@ type Shape struct {
 	AARect [4]float32
 	tiled  tileOrigin
 	stroke int32 // the engine's shapeStroke when Tiles were filled
+	// layer, if not empty, is the layer Skia saves that the shape is
+	// drawn in, x0, y0, x1, y1 from the box's origin, from whose corner
+	// it fills the shape's tiles.
+	layer [4]int32
 }
 
 // Nearest reports whether (x, y) is nearer one of sh.Sides than the other
@@ -541,6 +551,12 @@ type ImageXf struct {
 	// Starts says Cov is followed, laid out as it, by the marks of the
 	// first pixel of each run Skia's legacy blitter shades.
 	Starts bool
+	// Clip says Cov is an antialiased clip Dst is drawn through, which
+	// paint cuts the rectangle's coverage by where Xf keeps it upright.
+	Clip bool
+	// box rounded by r is the clip, x0, y0, x1, y1 before Xf.
+	box [4]float32
+	r   [4][2]float32
 }
 
 // rectToRect is SkMatrix::RectToRect from src to dst, each x0, y0, x1, y1.

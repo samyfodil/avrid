@@ -20,7 +20,13 @@ import (
 // opacity. Rounded takes one background image over a rounded box, which
 // Blink fills with the image's shader, turned, scaled, skewed and under
 // an opacity; a few pixels of the turned ones are a level off, and two at
-// a scaled corner two.
+// a scaled corner two. Imgturned takes rounded <img>s, which Blink draws
+// through their rounded content box as a clip, scaled, turned, skewed,
+// fitted, under an opacity and bordered; a few pixels of three are a
+// level off. Imgopacity takes <img>s under an opacity, which cc draws in
+// a layer Skia saves for a rounded one, filling its clip from the layer's
+// corner, and folds into a lone square one: rounded, scaled, turned and
+// at fractions of a pixel.
 func TestTransformedImageChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{
 		{"scaled", nil},
@@ -30,6 +36,8 @@ func TestTransformedImageChrome(t *testing.T) {
 		{"mip", nil},
 		{"turned", []nearBox{{[4]int{140, 0, 270, 100}, 1}, {[4]int{0, 100, 140, 190}, 1}, {[4]int{140, 100, 280, 190}, 1},
 			{[4]int{280, 100, 420, 190}, 1}, {[4]int{0, 190, 140, 280}, 1}, {[4]int{280, 190, 420, 280}, 1}}},
+		{"imgturned", []nearBox{{[4]int{140, 0, 280, 100}, 1}, {[4]int{0, 200, 140, 280}, 1}, {[4]int{280, 200, 420, 280}, 1}}},
+		{"imgopacity", nil},
 	})
 }
 

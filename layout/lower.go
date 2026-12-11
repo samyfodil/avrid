@@ -357,11 +357,22 @@ func (e *engine) lowerShape(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 	x0, y0, x1, y1 := float32(c.X-at[0]), float32(c.Y-at[1]), float32(c.X+c.W-at[0]), float32(c.Y+c.H-at[1])
 	p := &e.rast().path
 	p.Reset()
-	rrectPath(p, x0, y0, x1, y1, &sh.R)
 	rule := scan.NonZero
-	if sh.Hole != 0 {
-		rrectPath(p, x0+float32(sh.In[3]), y0+float32(sh.In[0]), x1-float32(sh.In[1]), y1-float32(sh.In[2]), &sh.HR)
-		rule = scan.EvenOdd
+	if col := columns(&cm); sh.stroke > 1 && sh.Hole != 0 && max(col[0], col[1])*float32(sh.stroke) > 1 {
+		// Blink strokes a border as wide all round down its middle, which
+		// Skia strokes before it maps the outline, following curves as
+		// closely as the matrix magnifies them.
+		e.ringCenter(x0, y0, x1, y1, sh.stroke, &sh.R)
+		e.rast().stroker.Stroke(p, &e.rast().center, float32(sh.stroke), 4, scan.ButtCap, scan.MiterJoin, max(col[0], col[1]))
+	} else if in := sh.Bleed; in != ([4]float32{}) {
+		ir := insetRadiiF(&sh.R, in)
+		rrectPath(p, x0+in[3], y0+in[0], x1-in[1], y1-in[2], &ir)
+	} else {
+		rrectPath(p, x0, y0, x1, y1, &sh.R)
+		if sh.Hole != 0 {
+			rrectPath(p, x0+float32(sh.In[3]), y0+float32(sh.In[0]), x1-float32(sh.In[1]), y1-float32(sh.In[2]), &sh.HR)
+			rule = scan.EvenOdd
+		}
 	}
 	p.Transform(cm)
 	pts := p.Points
@@ -641,22 +652,42 @@ func (e *engine) lowerImage(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 	if im := (*Image)(e.mem.Ptr(xi.Img)); im.W > 0 && im.H > 0 {
 		xi.Local = rectToRect([4]float32{0, 0, float32(im.W), float32(im.H)}, xi.Dst)
 	}
-	e.lowerXfRect(c, &xi, nil, frame)
+	e.lowerXfRect(c, &xi, nil, nil, frame)
 }
 
 // lowerXfRect makes c the CmdImageXf that draws xi: over the pixels Xf
 // maps Dst to, rounded by r if not nil, through their coverage unless it
-// is a rectangle Xf keeps upright.
-func (e *engine) lowerXfRect(c *Cmd, xi *ImageXf, r *[4][2]float32, frame *pagemem.Arena) {
+// is a rectangle Xf keeps upright. If box is not nil, Dst is drawn through
+// box rounded by r as an antialiased clip, which Skia fills in runs: Cov
+// is the clip's coverage, with the marks of its runs, where Xf keeps the
+// rectangle upright, for paint to cut as Skia's SkAAClipBlitter does the
+// rectangle's blits, and else the product of the clip's coverage and the
+// rectangle's, which Skia fills in runs too under such a clip, its edges
+// cut in each tile to the bounds of what the clip covers there.
+func (e *engine) lowerXfRect(c *Cmd, xi *ImageXf, r *[4][2]float32, box *[4]float32, frame *pagemem.Arena) {
 	if r == nil {
 		r = &[4][2]float32{}
 	}
 	p := &e.rast().path
 	p.Reset()
-	rrectPath(p, xi.Dst[0], xi.Dst[1], xi.Dst[2], xi.Dst[3], r)
-	p.Transform([6]float32{xi.Xf[0], xi.Xf[3], xi.Xf[1], xi.Xf[4], xi.Xf[2], xi.Xf[5]})
+	xf := [6]float32{xi.Xf[0], xi.Xf[3], xi.Xf[1], xi.Xf[4], xi.Xf[2], xi.Xf[5]}
+	if box != nil {
+		rrectPath(p, box[0], box[1], box[2], box[3], r)
+	} else {
+		rrectPath(p, xi.Dst[0], xi.Dst[1], xi.Dst[2], xi.Dst[3], r)
+	}
+	p.Transform(xf)
 	var x0, y0, w, h int32
 	switch {
+	case box != nil:
+		xi.Clip, xi.box, xi.r = true, *box, *r
+		x0, y0, w, h = pathPixels(p)
+		if !(w > 0 && h > 0 && int64(w)*int64(h) <= maxLowered) {
+			w, h = 0, 0
+		} else {
+			xi.Cov, xi.Starts = frame.Alloc(2*uint32(w*h), 16), xi.Xf.kind() < 3
+			e.fillXfClip(xi, x0, y0, w, h, [4]int{})
+		}
 	case xi.Xf.kind() < 3 && *r == ([4][2]float32{}):
 		x0, y0, w, h = pathPixels(p)
 	case xi.Xf.kind() < 3:
@@ -680,6 +711,58 @@ func (e *engine) lowerXfRect(c *Cmd, xi *ImageXf, r *[4][2]float32, frame *pagem
 	ref := frame.Alloc(uint32(unsafe.Sizeof(ImageXf{})), 4)
 	*(*ImageXf)(e.mem.Ptr(ref)) = *xi
 	c.Kind, c.X, c.Y, c.W, c.H, c.Mask, c.Color = CmdImageXf, x0, y0, w, h, ref, 0
+}
+
+// fillXfClip fills in Cov, w×h from canvas pixel (x0, y0), of image xi
+// drawn through a clip (see lowerXfRect), from the corner of layer, if
+// it is not empty, the layer Skia saves that the image is drawn in.
+func (e *engine) fillXfClip(xi *ImageXf, x0, y0, w, h int32, layer [4]int) {
+	n := uint32(w * h)
+	clear(e.mem.Slice(xi.Cov, 2*n))
+	p := &e.rast().path
+	p.Reset()
+	rrectPath(p, xi.box[0], xi.box[1], xi.box[2], xi.box[3], &xi.r)
+	xf := [6]float32{xi.Xf[0], xi.Xf[3], xi.Xf[1], xi.Xf[4], xi.Xf[2], xi.Xf[5]}
+	p.Transform(xf)
+	f := &e.rast().fill
+	f.RLE, f.Layer = true, layer
+	if xi.Starts {
+		f.Starts(e.mem.Slice(xi.Cov+pagemem.Ref(n), n))
+		e.fillMarked(p, scan.NonZero, xi.Cov, w, h, x0, y0, false)
+		f.Starts(nil)
+	} else {
+		e.fillMarked(p, scan.NonZero, xi.Cov, w, h, x0, y0, false)
+		p.Reset()
+		rrectPath(p, xi.Dst[0], xi.Dst[1], xi.Dst[2], xi.Dst[3], &[4][2]float32{})
+		p.Transform(xf)
+		cov, in := e.mem.Slice(xi.Cov, n), e.mem.Slice(xi.Cov+pagemem.Ref(n), n)
+		f.FillMasked(p, scan.NonZero, in, int(w), int(h), int(w), int(x0), int(y0), cov, int(w))
+		for i, a := range in {
+			cov[i] = mulDiv255Round(a, cov[i])
+		}
+	}
+	f.RLE, f.Layer = false, [4]int{}
+}
+
+// saveClip fills again the clip image c is drawn through, a shape's or
+// an image's under a matrix, from the corner of layer, x0, y0, x1, y1
+// in canvas pixels, which Skia saves wherever c is drawn.
+func (e *engine) saveClip(c *Cmd, layer [4]int32) {
+	switch c.Kind {
+	case CmdShape:
+		sh := (*Shape)(e.mem.Ptr(c.Mask))
+		if sh.Tiles == 0 {
+			return
+		}
+		sh.layer = [4]int32{layer[0] - c.X, layer[1] - c.Y, layer[2] - c.X, layer[3] - c.Y}
+		e.shapeStroke, e.shapeInset = sh.stroke, sh.Bleed
+		e.shapeTiles(sh, c.X, c.Y, c.X+c.W, c.Y+c.H)
+		e.shapeStroke, e.shapeInset = 0, [4]float32{}
+	case CmdImageXf:
+		if xi := (*ImageXf)(e.mem.Ptr(c.Mask)); xi.Clip && xi.Cov != 0 {
+			e.fillXfClip(xi, c.X, c.Y, c.W, c.H, [4]int{int(layer[0]), int(layer[1]), int(layer[2]), int(layer[3])})
+		}
+	}
 }
 
 // columns are the lengths of m's columns, how much it stretches each
@@ -706,9 +789,6 @@ func uncut(sh *Shape) bool {
 		sh.Lim[0] < sh.Lim[2] && sh.Lim[1] < sh.Lim[3]
 }
 
-// imageShape reports whether image shape sh, command c's, can be drawn
-// through a matrix: a rectangle filled with tiles or with one tile's part,
-// or Blink's fast path for a rounded box, which one tile covers with its
 // shaderRRect reports whether Blink fills shape sh, w×h, with one image's
 // shader through its rounded rectangle: the shape is a rounded box one
 // tile covers, and the part of the image it shows is inside the image.
@@ -724,16 +804,21 @@ func (e *engine) shaderRRect(sh *Shape, w, h int32) bool {
 	return s[2] > 0 && s[3] > 0 && s[0] >= 0 && s[1] >= 0 && s[0]+s[2] <= float32(im.W) && s[1]+s[3] <= float32(im.H)
 }
 
-// source inside the image.
+// imageShape reports whether image shape sh, command c's, can be drawn
+// through a matrix: a rectangle filled with tiles or with one tile's part,
+// that part drawn through its rounded box as a clip, or Blink's fast path
+// for a rounded box, which one tile covers with its source inside the
+// image.
 func (e *engine) imageShape(c *Cmd, sh *Shape) bool {
 	if sh.Rep&RepFloat != 0 {
 		return false
 	}
 	l := &sh.Lim
-	if sh.R != ([4][2]float32{}) {
+	switch {
+	case clipRRect(sh):
+	case sh.R != ([4][2]float32{}):
 		return e.shaderRRect(sh, c.W, c.H)
-	}
-	if !plainShape(sh) {
+	case !plainShape(sh):
 		return false
 	}
 	return sh.Rep != 0 || sh.Img == [4]float32{float32(l[0]), float32(l[1]), float32(l[2] - l[0]), float32(l[3] - l[1])} && sh.Src[2] > 0 && sh.Src[3] > 0
@@ -772,7 +857,8 @@ func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [
 	xi.Dst = [4]float32{bx + float32(l[0]), by + float32(l[1]), bx + float32(l[2]), by + float32(l[3])}
 	im := (*Image)(e.mem.Ptr(img))
 	col := columns(m)
-	if sh.R != ([4][2]float32{}) {
+	clip := clipRRect(sh)
+	if sh.R != ([4][2]float32{}) && !clip {
 		// Blink fills the rounded box with a shader of the whole image,
 		// clamped, mapping the source onto the box, which cc decodes at
 		// the scale the matrix draws it at.
@@ -782,7 +868,7 @@ func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [
 			s = [4]float32{float32(s[0] * adj[0]), float32(s[1] * adj[1]), float32(s[2] * adj[0]), float32(s[3] * adj[1])}
 		}
 		xi.Local = rectToRect([4]float32{s[0], s[1], s[0] + s[2], s[1] + s[3]}, xi.Dst)
-		e.lowerXfRect(c, &xi, &sh.R, frame)
+		e.lowerXfRect(c, &xi, &sh.R, nil, frame)
 		return
 	}
 	if xi.Rep != 0 {
@@ -820,7 +906,12 @@ func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [
 			xi.Local[5] += float32(xi.Local[4] * float32(y0))
 		}
 	}
-	e.lowerXfRect(c, &xi, nil, frame)
+	if clip {
+		// Blink draws the image through its rounded content box.
+		e.lowerXfRect(c, &xi, &sh.R, &[4]float32{bx, by, bx + float32(c.W), by + float32(c.H)}, frame)
+		return
+	}
+	e.lowerXfRect(c, &xi, nil, nil, frame)
 }
 
 // lowerGradientTiles draws shape command c, a gradient Blink repeats in
@@ -874,7 +965,7 @@ func (e *engine) lowerGradientTiles(c *Cmd, m *[6]float32, parts *style.Parts, a
 	}
 	xi.Img = e.gradientBitmap(g, size, d)
 	xi.Local = skMatrix{float32(scale[0] * (1 / k[0])), 0, tileAt[0], 0, float32(scale[1] * (1 / k[1])), tileAt[1]}
-	e.lowerXfRect(c, &xi, nil, frame)
+	e.lowerXfRect(c, &xi, nil, nil, frame)
 }
 
 // isFrame reports whether image ref is one a frame's document is painted

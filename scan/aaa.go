@@ -856,7 +856,7 @@ func (f *Filler) walkEdges(prevHead, nextTail *aedge, evenOdd bool, b *adder, st
 				rite = min32(rightClip, rite)
 				nextRite := min32(rightClip, currE.x)
 				f.blitTrapezoidRow(b, y>>16, left, rite, nextLeft, nextRite, leftDY, currE.dy, full, mrow,
-					full == 0xFF && (edgesTooCloseRite(prevRite, left, leftE.x) || edgesTooClose(currE, currE.next, nextY)))
+					f.RLE || full == 0xFF && (edgesTooCloseRite(prevRite, left, leftE.x) || edgesTooClose(currE, currE.next, nextY)))
 				prevRite = fixedCeilToInt(max32(rite, currE.x))
 			} else {
 				if isLeft {
@@ -900,7 +900,7 @@ func (f *Filler) walkEdges(prevHead, nextTail *aedge, evenOdd bool, b *adder, st
 		}
 		if inInterval {
 			f.blitTrapezoidRow(b, y>>16, left, rightClip, max32(leftClip, leftE.x), rightClip, leftDY, 0, full, mrow,
-				full == 0xFF && edgesTooClose(leftE.prev, leftE, nextY))
+				f.RLE || full == 0xFF && edgesTooClose(leftE.prev, leftE, nextY))
 		}
 		y = nextY
 		if y >= intToFixed(stopY) {

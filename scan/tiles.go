@@ -366,6 +366,10 @@ func (f *Filler) fillAt(p *Path, rule FillRule, dst []byte, w, h, stride, x0, y0
 	if ty > 0 {
 		cl[1] = max(c[1], oy)
 	}
+	if l := f.Layer; l[2] > l[0] && l[3] > l[1] {
+		ox, oy = max(ox, l[0]), max(oy, l[1])
+		cl = [4]int{max(cl[0], l[0]), max(cl[1], l[1]), min(cl[2], l[2]), min(cl[3], l[3])}
+	}
 	if cl[2] <= cl[0] || cl[3] <= cl[1] || cl[2] <= x0 || cl[0] >= x0+w || cl[3] <= y0 || cl[1] >= y0+h {
 		return
 	}

@@ -9,8 +9,9 @@ import (
 )
 
 // imageXf draws a CmdImageXf's rows r0..r1, columns x0..x1, in each of
-// Chrome's tiles as Skia draws the image on that tile's canvas.
-func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r1 int, fr *frame) {
+// Chrome's tiles as Skia draws the image on that tile's canvas, or into
+// layer sv where Skia saves it.
+func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r1 int, fr *frame, sv *saved) {
 	xi := (*layout.ImageXf)(mem.Ptr(c.Mask))
 	im := (*layout.Image)(mem.Ptr(xi.Img))
 	if im.W == 0 || im.H == 0 {
@@ -29,11 +30,13 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 	src.pix = mem.Slice(im.Pix, uint32(src.rowBytes*(int(im.H)+1)))
 	for y := r0; y < r1; y++ {
 		py := y + fr.org[1]
-		oy := fr.origin(py, 1)
 		out := dst[(y-y0)*stride:]
 		for x := x0; x < x1; {
 			px := x + fr.org[0]
-			ox := fr.origin(px, 0)
+			ox, oy := fr.origin(px, 0), fr.origin(py, 1)
+			if sv != nil && sv.in(fr, x, y) {
+				ox, oy = max(ox, int(sv.end.X)+fr.org[0]), max(oy, int(sv.end.Y)+fr.org[1])
+			}
 			n := min(x1-x, fr.grid.TileCoreEnd(0, px)-px)
 			inv, rect, ok := xi.Inverse(float32(fr.org[0]-ox), float32(fr.org[1]-oy))
 			if ok && src.ax.rep && !src.high {
@@ -43,6 +46,10 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 				inv[3], inv[4], inv[5] = float32(inv[3]*sy), float32(inv[4]*sy), float32(inv[5]*sy)
 			}
 			if seg := out[4*x : 4*(x+n)]; !ok {
+			} else if xi.Clip && xi.Upright() {
+				k := xi.Cov + uint32((y-int(c.Y))*int(c.W)+x-int(c.X))
+				row := k - uint32(x-int(c.X))
+				src.clipped(seg, mem.Slice(k, uint32(n)), mem.Slice(row+uint32(c.W*c.H), uint32(x-int(c.X)+n)), &inv, &rect, px-ox, py-oy, fr.pipe || src.high)
 			} else if xi.Starts && !src.high && !fr.pipe {
 				k := xi.Cov + uint32((y-int(c.Y))*int(c.W)+x-int(c.X))
 				row := k - uint32(x-int(c.X))
@@ -240,6 +247,114 @@ func (s *xsrc) upright(seg []byte, inv *[6]float32, rect *[4]float32, X, Y int, 
 	for x := lo; x < hi; x++ {
 		start := int(left) + (int(x)-int(left))/run*run
 		put(x, a, start, run)
+	}
+}
+
+// clipped draws seg as upright does through an antialiased clip of
+// coverage cov, whose runs' first pixels starts marks as runs takes them,
+// as Skia's SkAAClipBlitter passes the rectangle's blits on: their
+// coverage multiplied by the clip's, each run shaded from the later of
+// its start and that of the clip's run, which the clip breaks every 255
+// pixels.
+func (s *xsrc) clipped(seg, cov, starts []byte, inv *[6]float32, rect *[4]float32, X, Y int, pipe bool) {
+	L, T, R, B := fdot8(max(rect[0], 0)), fdot8(max(rect[1], 0)), fdot8(rect[2]), fdot8(rect[3])
+	if L >= R || T >= B {
+		return
+	}
+	y := int32(Y)
+	top, bot := T>>8, B>>8
+	alpha, full := int32(255), false
+	switch {
+	case top == (B-1)>>8:
+		if y != top {
+			return
+		}
+		alpha = B - T - 1
+	case y == top && T&0xff != 0:
+		alpha = 256 - T&0xff
+	case y == bot && B&0xff != 0:
+		alpha = B & 0xff
+	case y >= top && y < bot:
+		full = true
+	default:
+		return
+	}
+	s.isx, s.itx = inv[0], inv[2]
+	py := float32(float32(float32(Y)+0.5)*inv[4]) + inv[5]
+	if !pipe {
+		s.fy = int32((fixed3232(py) - s.ay.bias()) >> 16)
+		yA, yB, wy := s.ay.pack(s.fy)
+		s.rowA, s.rowB, s.wy = s.pix[yA*s.rowBytes:], s.pix[yB*s.rowBytes:], wy
+	}
+	edge := func(f int32) int32 {
+		if full {
+			return f
+		}
+		return alpha * f >> 8
+	}
+	left, rite := L>>8, R>>8
+	one := left == (R-1)>>8
+	inner, run := left, 1<<30
+	if !one && L&0xff != 0 {
+		inner++
+	}
+	if !full {
+		run = 100
+	}
+	starts, first := starts[len(starts)-len(cov):], starts[:len(starts)-len(cov)]
+	cs := X
+	if len(cov) > 0 && starts[0] == 0 {
+		for j := len(first) - 1; j >= 0; j-- {
+			if v := first[j]; v != 0 {
+				cs = X - len(first) + j - int(v) + 1
+				break
+			}
+		}
+	}
+	for i, c := range cov {
+		if v := starts[i]; v != 0 {
+			cs = X + i - int(v) + 1
+		}
+		x := int32(X + i)
+		var a int32
+		start := int(x)
+		switch {
+		case c == 0:
+			continue
+		case one:
+			if x != left {
+				continue
+			}
+			a = R - L - 1
+			if !full {
+				a = alpha * (R - L) >> 8
+			}
+		case x == left && inner > left:
+			a = edge(256 - L&0xff)
+		case x == rite && R&0xff != 0:
+			a = edge(R & 0xff)
+		case x >= inner && x < rite:
+			a, start = alpha, int(inner)+(int(x-inner))/run*run
+		default:
+			continue
+		}
+		m := byte(mulDiv255Round(uint32(min(a, 255)), uint32(c)))
+		if m == 0 {
+			continue
+		}
+		d := seg[4*i : 4*i+4]
+		if pipe {
+			u := fma32(float32(x)+0.5, inv[0], fma32(float32(Y)+0.5, inv[1], inv[2]))
+			v := fma32(float32(x)+0.5, inv[3], fma32(float32(Y)+0.5, inv[4], inv[5]))
+			if s.high {
+				s.floats(d, u, v, m)
+			} else {
+				s.pipe(d, u, v, m)
+			}
+			continue
+		}
+		s.spanX = max(start, cs+(int(x)-cs)/clipRun*clipRun)
+		s.legacy(d, int(x), m)
 	}
 }
 

@@ -826,21 +826,14 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 	if s := e.shapeStroke; s > 0 {
 		// The stroke's straight edges fall on the same whole pixels as the
 		// ring's.
-		hs := float32(s) / 2
-		var cr [4][2]float32
-		for i, c := range sh.R {
-			if c != ([2]float32{}) {
-				cr[i] = [2]float32{c[0] - hs, c[1] - hs}
-			}
-		}
-		rs.center.Reset()
-		skRRectPath(&rs.center, float32(x0)+hs, float32(y0)+hs, float32(x1)-hs, float32(y1)-hs, &cr)
+		e.ringCenter(float32(x0), float32(y0), float32(x1), float32(y1), s, &sh.R)
 		if s > 1 {
 			rs.stroker.Stroke(&rs.strokeOut, &rs.center, float32(s), 4, scan.ButtCap, scan.MiterJoin, 1)
 		}
 	}
 	// Skia fills a clip's path in runs, as it keeps the clip.
 	rs.fill.RLE = sh.Clip
+	rs.fill.Layer = sh.layerAt(x0, y0)
 	for i := range 4 {
 		n := uint32(tw[i] * th[i])
 		if n == 0 {
@@ -879,12 +872,37 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 		e.fillWholeTwo(p, scan.EvenOdd, e.mem.Slice(ref+off, n), e.mem.Slice(two+off, n), tw[i], th[i], at[i][0], at[i][1])
 		off += n
 	}
-	rs.fill.RLE = false
+	rs.fill.RLE, rs.fill.Layer = false, [4]int{}
 	sh.Tiles, sh.Two, sh.TW, sh.TH = ref, two, tw, th
 	sh.tiled, sh.stroke, sh.Bleed = e.tileOrigin(x0, y0), e.shapeStroke, e.shapeInset
 	if sh.Shader || sh.Clip {
 		e.shapeStarts(sh, x0, y0, x1, y1)
 	}
+}
+
+// ringCenter puts in e.rast().center the rounded rectangle down the
+// middle of a border s wide all round box x0, y0, x1, y1 with radii r,
+// which Blink strokes s wide.
+func (e *engine) ringCenter(x0, y0, x1, y1 float32, s int32, r *[4][2]float32) {
+	hs := float32(s) / 2
+	var cr [4][2]float32
+	for i, c := range r {
+		if c != ([2]float32{}) {
+			cr[i] = [2]float32{c[0] - hs, c[1] - hs}
+		}
+	}
+	c := &e.rast().center
+	c.Reset()
+	skRRectPath(c, x0+hs, y0+hs, x1-hs, y1-hs, &cr)
+}
+
+// layerAt is sh.layer for its box at (x, y), in canvas pixels.
+func (sh *Shape) layerAt(x, y int32) [4]int {
+	l := sh.layer
+	if l == [4]int32{} {
+		return [4]int{}
+	}
+	return [4]int{int(x + l[0]), int(y + l[1]), int(x + l[2]), int(y + l[3])}
 }
 
 // shapeStarts fills in sh.Starts for shape sh over [x0, x1)×[y0, y1)
@@ -917,9 +935,9 @@ func (e *engine) shapeStarts(sh *Shape, x0, y0, x1, y1 int32) {
 		rs.path.Reset()
 		rrectPath(&rs.path, float32(x0), float32(y0), float32(x1), float32(y1), &sh.R)
 		rs.fill.Starts(e.mem.Slice(starts+off, k))
-		rs.fill.RLE = sh.Clip
+		rs.fill.RLE, rs.fill.Layer = sh.Clip, sh.layerAt(x0, y0)
 		e.fillWholeTwo(&rs.path, scan.EvenOdd, e.mem.Slice(cov+off, k), nil, w, b[1], x0, b[0])
-		rs.fill.RLE = false
+		rs.fill.RLE, rs.fill.Layer = false, [4]int{}
 		rs.fill.Starts(nil)
 		off += pagemem.Ref(k)
 	}
