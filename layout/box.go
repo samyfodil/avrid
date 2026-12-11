@@ -2207,7 +2207,30 @@ func (e *engine) dots(p *scan.Path, c uint32) {
 		return
 	}
 	ref := e.frame.Alloc(n, 16)
-	e.fillWhole(p, scan.NonZero, e.mem.Slice(ref, n), w, h, x0, y0)
+	dst := e.mem.Slice(ref, n)
+	if e.svgPatterns > 0 || e.svgFilters > 0 || e.xformRec != 0 {
+		e.fillWhole(p, scan.NonZero, dst, w, h, x0, y0)
+		e.bmask(x0, y0, w, h, c, ref)
+		return
+	}
+	// Skia fills the dots through the clip, cutting their edges at its
+	// bounds, and in runs if it is antialiased.
+	k := e.bclip
+	mark := e.scratch.Mark()
+	reg := e.scratch.Memory().Slice(e.scratch.Alloc(n, 16), n)
+	src := e.mem.Slice(k.ref, uint32(k.w*k.h))
+	for row := range h {
+		for col := range w {
+			if px, py := x0+col, y0+row; px >= k.x && py >= k.y && px < k.x+k.w && py < k.y+k.h {
+				reg[row*w+col] = src[(py-k.y)*k.w+px-k.x]
+			}
+		}
+	}
+	rs := e.rast()
+	rs.fill.RLE = k.n == 0 || k.aa[0] || k.n > 1 && k.aa[1]
+	rs.fill.FillMasked(p, scan.NonZero, dst, int(w), int(h), int(w), int(x0), int(y0), reg, int(w))
+	rs.fill.RLE = false
+	e.scratch.Release(mark)
 	e.bmask(x0, y0, w, h, c, ref)
 }
 

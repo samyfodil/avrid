@@ -142,6 +142,21 @@ func TestBleedImagesChrome(t *testing.T) {
 	}}})
 }
 
+// TestDottedSidesChrome draws dotted borders whose sides differ in color,
+// width or style, turned and moved: Skia fills each side's dots through
+// the polygon its miters cut, their edges cut at the clip's bounds, in
+// runs where the clip is antialiased. A few pixels where the turned
+// sides meet are off.
+func TestDottedSidesChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"dottedsides", []nearBox{
+		{[4]int{230, 59, 232, 61}, 2},
+		{[4]int{104, 109, 106, 112}, 10},
+		{[4]int{384, 119, 391, 129}, 8},
+		{[4]int{112, 144, 114, 147}, 2},
+		{[4]int{175, 144, 177, 147}, 3},
+	}}})
+}
+
 // TestTranslucentSidesChrome draws borders of fewer than four sides,
 // solid and of one translucent color, which Blink fills as one path, the
 // sides' rectangles whole, nonzero: under transforms, where Skia fills

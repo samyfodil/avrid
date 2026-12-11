@@ -135,6 +135,10 @@ func (e *engine) lowerDashes(src []Cmd, ds *dashSide, m *[6]float32, frame *page
 		c.W, c.H = 0, 0
 		return
 	}
+	if ds.dots && ds.clip.n > 0 && !rects {
+		e.lowerClippedDots(c, ds, m, x0, y0, w, h, frame)
+		return
+	}
 	points := !ds.dots && m[1] == 0 && m[2] == 0 && dashPoints(pts)
 	two := ds.clip.n == 0 && !rects && !points
 	ref := e.lowerMask(w, h, two, frame)
@@ -194,6 +198,61 @@ func (e *engine) lowerDashes(src []Cmd, ds *dashSide, m *[6]float32, frame *page
 			cov[j] = byte(mulDiv255(uint32(cov[j]), uint32(buf[j])))
 		}
 	}
+}
+
+// lowerClippedDots fills the dots of side ds, in the path e.rast().path
+// over x0, y0, w, h, through its clip's polygons under m as Skia fills a
+// path through a clip: its edges cut at the clip's bounds, in runs if the
+// clip is antialiased, the coverages multiplied.
+func (e *engine) lowerClippedDots(c *Cmd, ds *dashSide, m *[6]float32, x0, y0, w, h int32, frame *pagemem.Arena) {
+	rs := e.rast()
+	p, out := &rs.path, &rs.strokeOut
+	out.Verbs = append(out.Verbs[:0], p.Verbs...)
+	out.Weights = append(out.Weights[:0], p.Weights...)
+	out.Points = append(out.Points[:0], p.Points...)
+	n := uint32(w * h)
+	mark := e.scratch.Mark()
+	defer e.scratch.Release(mark)
+	reg := e.scratch.Memory().Slice(e.scratch.Alloc(n, 16), n)
+	buf := e.scratch.Memory().Slice(e.scratch.Alloc(n, 16), n)
+	for j := range reg {
+		reg[j] = 255
+	}
+	aa := false
+	for k := range ds.clip.n {
+		clear(buf)
+		p.Reset()
+		for j, v := range ds.clip.polys[k] {
+			x, y := xmap(m, v[0], v[1])
+			if j == 0 {
+				p.MoveTo(x, y)
+			} else {
+				p.LineTo(x, y)
+			}
+		}
+		p.Close()
+		if ds.clip.aa[k] {
+			aa = true
+			rs.fill.RLE = true
+			e.fillDevice(p, scan.NonZero, buf, w, h, x0, y0)
+			rs.fill.RLE = false
+		} else {
+			p.ScaleTranslate(1, 1, -float32(x0), -float32(y0))
+			rs.fill.FillAliased(p, scan.NonZero, buf, int(w), int(h), int(w))
+		}
+		for j := range reg {
+			reg[j] = byte(mulDiv255(uint32(reg[j]), uint32(buf[j])))
+		}
+	}
+	ref := e.lowerMask(w, h, false, frame)
+	dst := e.mem.Slice(ref, n)
+	rs.fill.RLE = aa
+	rs.fill.FillMasked(out, scan.NonZero, dst, int(w), int(h), int(w), int(x0), int(y0), reg, int(w))
+	rs.fill.RLE = false
+	for j := range dst {
+		dst[j] = byte(mulDiv255(uint32(dst[j]), uint32(reg[j])))
+	}
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMask, x0, y0, w, h, ref
 }
 
 // dotsUnder adds to p the dots of side ds at pts under m, as Skia strokes
