@@ -489,9 +489,14 @@ Each test:
   Blink's generated image: one tile that covers the area in one piece, its
   last column and row antialiased, and tiles off whole pixels as Skia's
   picture shader repeats them; an image's spaced tiles as the picture
-  shader Blink makes of the image and its spacing draws them; all pixel for
-  pixel with Chrome (`TestBackgroundTilesChrome`). An SVG image's `space`
-  and `round` repeat it. `conic-gradient()` and
+  shader Blink makes of the image and its spacing draws them; one image
+  that covers a rounded box as Blink fills the box with a shader of the
+  whole image, each run Skia's legacy blitter covers shaded from its first
+  pixel; all pixel for pixel with Chrome (`TestBackgroundTilesChrome`).
+  One that does not cover its rounded box, which Blink clips, is a few
+  levels off at the corners, and at a few columns of an image scaled up
+  six times sampling lands a sixteenth of a pixel off. An SVG image's
+  `space` and `round` repeat it. `conic-gradient()` and
   `repeating-conic-gradient()` are drawn as Skia draws the sweep gradient
   Blink makes of them, rotated by their start angle and spread over the
   angles of their first and last stops, pixel for pixel with Chrome

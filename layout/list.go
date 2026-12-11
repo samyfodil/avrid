@@ -241,6 +241,17 @@ type Shape struct {
 	// Two, laid out as Tiles, is 1 where blitAntiH2 alone covered a
 	// pixel, which Skia's legacy blitters blend apart from the others.
 	Two pagemem.Ref
+	// Starts, where Blink fills a rounded box with an image's shader,
+	// marks the first pixel of each run Skia's legacy blitter shades on
+	// the box's top SB[0] and bottom SB[1] rows, which its corners round,
+	// SW pixels wide (see scan.Filler.Starts).
+	Starts pagemem.Ref
+	SB     [2]int32
+	SW     int32
+	// Shader says Blink fills the shape with a shader of its whole image,
+	// which samples the image's pixels outside Src too, and which cc
+	// decodes whole.
+	Shader bool
 	// Bleed is how far in from the box's sides (top, right, bottom, left)
 	// the shape is drawn, the rounded rectangle its corner tiles fill
 	// inset alike, as Blink keeps a background from bleeding through the

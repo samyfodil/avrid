@@ -27,14 +27,16 @@ type a8 struct {
 	wrapped bool
 	// starts, if set, is laid out as buf and marks with 1 the first pixel
 	// of each run of pixels a blit covers, from which a shader blitter
-	// shades the run.
+	// shades the run: of those that start in the buffer, which may be a
+	// window onto the canvas Skia blits.
 	starts []byte
 }
 
-// start marks pixel i as a run's first, if b marks them.
-func (b *a8) start(i int32) {
-	if b.starts != nil {
-		b.starts[i] = 1
+// start marks pixel x of row y, in the buffer's pixels, as a run's first,
+// if b marks them and it is in the buffer.
+func (b *a8) start(x, y int32) {
+	if b.starts != nil && x >= 0 && x < b.w {
+		b.starts[y*b.stride+x] = 1
 	}
 }
 
@@ -137,7 +139,7 @@ func (b *a8) row(x, y, width int32) {
 	x0, x1 := b.clipX(x, width)
 	row := y * b.stride
 	if x0 < x1 {
-		b.start(row + x0)
+		b.start(x, y)
 	}
 	if b.argb != nil {
 		for i := x0; i < x1; i++ {
@@ -165,7 +167,7 @@ func (b *a8) blitAntiH(x, y int32, alpha []uint8, runs []int16) {
 		if a := alpha[i]; a != 0 {
 			x0, x1 := b.clipX(x, n)
 			if x0 < x1 {
-				b.start(row + x0)
+				b.start(x, y)
 			}
 			switch {
 			case b.argb != nil && a == 255:
@@ -207,7 +209,7 @@ func (b *a8) blitV(x, y, height int32, a uint8) {
 		y1 = b.h
 	}
 	for ; y0 < y1; y0++ {
-		b.start(y0*b.stride + x)
+		b.start(x, y0)
 		switch {
 		case b.argb != nil && a == 255:
 			b.argb.full(y0*b.stride + x)
@@ -264,11 +266,11 @@ func (b *a8) blitAntiH2(x, y int32, a0, a1 uint8) {
 		}
 		return
 	}
-	if a0 != 0 && x >= 0 && x < b.w {
-		b.start(row + x)
+	if a0 != 0 {
+		b.start(x, y)
 	}
-	if a1 != 0 && x+1 >= 0 && x+1 < b.w {
-		b.start(row + x + 1)
+	if a1 != 0 {
+		b.start(x+1, y)
 	}
 	if b.argb != nil {
 		if x >= 0 && x < b.w {
@@ -289,7 +291,9 @@ func (b *a8) blitAntiH2(x, y int32, a0, a1 uint8) {
 
 // one blits pixel i covered a as blitAntiH does.
 func (b *a8) one(i int32, a uint8) {
-	b.start(i)
+	if b.starts != nil {
+		b.starts[i] = 1
+	}
 	switch {
 	case b.argb != nil && a == 255:
 		b.argb.full(i)
@@ -317,6 +321,7 @@ func (b *a8) aa2(i int32, a uint8) {
 // at mask[off + (y-mt)*rb + (x-ml)].
 func (b *a8) blitMask(mask []uint8, off int, ml, mt, rb int32, l, t, r, bot int32) {
 	ml, mt, l, t, r, bot = ml-b.ox, mt-b.oy, l-b.ox, t-b.oy, r-b.ox, bot-b.oy
+	first := l
 	if l < 0 {
 		l = 0
 	}
@@ -333,7 +338,7 @@ func (b *a8) blitMask(mask []uint8, off int, ml, mt, rb int32, l, t, r, bot int3
 		src := off + int((y-mt)*rb+(l-ml))
 		row := y * b.stride
 		if l < r {
-			b.start(row + l)
+			b.start(first, y)
 		}
 		if b.argb != nil {
 			for x := l; x < r; x++ {

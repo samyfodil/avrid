@@ -877,6 +877,46 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 	}
 	sh.Tiles, sh.Two, sh.TW, sh.TH = ref, two, tw, th
 	sh.tiled, sh.stroke, sh.Bleed = e.tileOrigin(x0, y0), e.shapeStroke, e.shapeInset
+	if sh.Shader {
+		e.shapeStarts(sh, x0, y0, x1, y1)
+	}
+}
+
+// shapeStarts fills in sh.Starts for shape sh over [x0, x1)×[y0, y1)
+// where Blink fills it with an image's shader: on the rows its corners
+// round, where the runs Skia's legacy blitter shades start, as
+// shapeTiles fills them.
+func (e *engine) shapeStarts(sh *Shape, x0, y0, x1, y1 int32) {
+	sh.Starts, sh.SB, sh.SW = 0, [2]int32{}, 0
+	w, h := x1-x0, y1-y0
+	if e.dry || sh.Tiles == 0 || !e.shaderRRect(sh, w, h) {
+		return
+	}
+	top, bot := max(sh.TH[0], sh.TH[1]), max(sh.TH[2], sh.TH[3])
+	if top+bot >= h {
+		top, bot = h, 0
+	}
+	n := int64(w) * int64(top+bot)
+	if n == 0 || n > maxLowered {
+		return
+	}
+	cov := e.frame.Alloc(2*uint32(n), 16)
+	starts := cov + pagemem.Ref(n)
+	rs := e.rast()
+	off := pagemem.Ref(0)
+	for _, b := range [2][2]int32{{y0, top}, {y1 - bot, bot}} {
+		k := uint32(w * b[1])
+		if k == 0 {
+			continue
+		}
+		rs.path.Reset()
+		rrectPath(&rs.path, float32(x0), float32(y0), float32(x1), float32(y1), &sh.R)
+		rs.fill.Starts(e.mem.Slice(starts+off, k))
+		e.fillWholeTwo(&rs.path, scan.EvenOdd, e.mem.Slice(cov+off, k), nil, w, b[1], x0, b[0])
+		rs.fill.Starts(nil)
+		off += pagemem.Ref(k)
+	}
+	sh.Starts, sh.SB, sh.SW = starts, [2]int32{top, bot}, w
 }
 
 // borderRec is a border as drawn, for retile to draw again where its box

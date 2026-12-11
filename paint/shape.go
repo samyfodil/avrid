@@ -174,11 +174,13 @@ func shape(f *filler, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r
 					lo, hi = min(lo, i), i+1
 				}
 			}
-			if plain {
-				if lo < hi {
-					kern.BlitMask(row[4*lo:4*hi], mask[lo:hi], two[lo:hi], f.c.Color)
-				}
-			} else {
+			switch starts := f.startsRow(mem, y); {
+			case plain && lo < hi:
+				kern.BlitMask(row[4*lo:4*hi], mask[lo:hi], two[lo:hi], f.c.Color)
+			case plain:
+			case starts != nil && lo < hi:
+				imageRuns(f, row[4*lo:4*hi], mask[lo:hi], starts, x0+lo, y)
+			default:
 				coverRow(f, row, mask, rgba, plain, x0, y, lo, hi)
 			}
 			continue
@@ -671,8 +673,8 @@ func imageOver(f *filler, dst []byte, x, y int) {
 	ax := axis{n: int(f.im.W), rep: sh.Rep&1 != 0}
 	ay := axis{n: int(f.im.H), rep: sh.Rep&2 != 0}
 	rowBytes := 4 * (ax.n + 1)
-	ax.place(float32(c.X)+sh.Img[0], sh.Img[2], sh.Src[0], sh.Src[2], sh.Scale[0], sh.Rep != 0)
-	ay.place(float32(c.Y)+sh.Img[1], sh.Img[3], sh.Src[1], sh.Src[3], sh.Scale[1], sh.Rep != 0)
+	ax.place(float32(c.X)+sh.Img[0], sh.Img[2], sh.Src[0], sh.Src[2], sh.Scale[0], sh.Rep != 0, sh.Shader)
+	ay.place(float32(c.Y)+sh.Img[1], sh.Img[3], sh.Src[1], sh.Src[3], sh.Scale[1], sh.Rep != 0, sh.Shader)
 	end := x + len(dst)/4
 	if ax.s == 1 && ay.s == 1 && ax.t == float32(int(ax.t)) && ay.t == float32(int(ay.t)) {
 		row := f.pix[ay.whole(y-int(ay.t))*rowBytes:]
@@ -716,6 +718,90 @@ func imageOver(f *filler, dst []byte, x, y int) {
 			srcOver(dst[4*(i-x):4*(i-x)+4], s[:])
 			fx += dx
 		}
+	}
+}
+
+// startsRow is the marks of where the runs Skia's legacy blitter shades
+// start on row y of f's shape, from its box's left side, or nil if it has
+// none there.
+func (f *filler) startsRow(mem *pagemem.Memory, y int) []byte {
+	sh, c := f.sh, f.c
+	if sh.Starts == 0 || f.im == nil || f.fr != nil && f.fr.pipe {
+		return nil
+	}
+	i := y - int(c.Y)
+	if b := i - int(c.H-sh.SB[1]); b >= 0 {
+		i = int(sh.SB[0]) + b
+	} else if i >= int(sh.SB[0]) {
+		return nil
+	}
+	if i < 0 || i >= int(sh.SB[0]+sh.SB[1]) {
+		return nil
+	}
+	return mem.Slice(sh.Starts+pagemem.Ref(i)*pagemem.Ref(sh.SW), uint32(sh.SW))
+}
+
+// imageRuns is imageOver through coverage cov as Skia's legacy shader
+// blitter blits a row of antialiased runs: each shaded on from its first
+// pixel, which starts marks from the box's left side, and blended by its
+// coverage.
+func imageRuns(f *filler, dst, cov, starts []byte, x, y int) {
+	sh, c := f.sh, f.c
+	ax := axis{n: int(f.im.W)}
+	ay := axis{n: int(f.im.H)}
+	rowBytes := 4 * (ax.n + 1)
+	ax.place(float32(c.X)+sh.Img[0], sh.Img[2], sh.Src[0], sh.Src[2], sh.Scale[0], false, sh.Shader)
+	ay.place(float32(c.Y)+sh.Img[1], sh.Img[3], sh.Src[1], sh.Src[3], sh.Scale[1], false, sh.Shader)
+	var p [4]byte
+	if ax.s == 1 && ay.s == 1 && ax.t == float32(int(ax.t)) && ay.t == float32(int(ay.t)) {
+		row := f.pix[ay.whole(y-int(ay.t))*rowBytes:]
+		for i, a := range cov {
+			if a != 0 {
+				v := 4 * ax.whole(x+i-int(ax.t))
+				blendAA(dst[4*i:4*i+4], row[v:v+4], a)
+			}
+		}
+		return
+	}
+	oy, sx, sy := 0, 0, 0
+	grid := &scan.Grid{}
+	if f.fr != nil {
+		sx, sy, grid = f.fr.shift[0], f.fr.shift[1], &f.fr.grid
+	}
+	if f.tiled {
+		oy = grid.TileOrigin(1, y+sy) - sy
+	}
+	isx, isy := ax.inverse(), ay.inverse()
+	py := float32(float32(float32(y-oy)+0.5)*isy) + ay.translate(oy)
+	yA, yB, wy := ay.pack(int32((fixed3232(py) - ay.bias()) >> 16))
+	rowA, rowB := f.pix[yA*rowBytes:], f.pix[yB*rowBytes:]
+	dx := fixed3232(isx)
+	bx := int(c.X)
+	run := x
+	for j := x - bx; j >= 0; j-- {
+		if v := starts[j]; v != 0 {
+			run = bx + j - int(v) + 1
+			break
+		}
+	}
+	for i, a := range cov {
+		px := x + i
+		if v := starts[px-bx]; v != 0 {
+			run = px - int(v) + 1
+		}
+		if a == 0 {
+			continue
+		}
+		ox := 0
+		if f.tiled {
+			ox = grid.TileOrigin(0, px+sx) - sx
+		}
+		start := max(run, ox)
+		s0 := start + (px-start)/127*127
+		fx := fixed3232(float32(float32(float32(s0-ox)+0.5)*isx)+ax.translate(ox)) - ax.bias() + int64(px-s0)*dx
+		xA, xB, wx := ax.pack(int32(fx >> 16))
+		bilerp(&p, rowA[4*xA:4*xA+4], rowA[4*xB:4*xB+4], rowB[4*xA:4*xA+4], rowB[4*xB:4*xB+4], wx, wy)
+		blendAA(dst[4*i:4*i+4], p[:], a)
 	}
 }
 
@@ -840,14 +926,18 @@ type axis struct {
 
 // place sets a's matrix: the whole image scaled by scale onto the tile at
 // d0 if tiled, otherwise the part of size sn at s0 onto the span of size
-// dn at d0, sampling the pixels it touches.
-func (a *axis) place(d0, dn, s0, sn, scale float32, tiled bool) {
+// dn at d0, sampling the pixels it touches, or with whole those of the
+// whole image.
+func (a *axis) place(d0, dn, s0, sn, scale float32, tiled, whole bool) {
 	if tiled {
 		a.s, a.t = scale, d0
 		return
 	}
 	a.s = float32((d0+dn)-d0) / float32((s0+sn)-s0)
 	a.t = d0 - float32(s0*a.s)
+	if whole {
+		return
+	}
 	lo := max(int(math.Floor(float64(s0))), 0)
 	hi := min(int(math.Ceil(float64(s0+sn))), a.n)
 	if lo > 0 || hi < a.n {

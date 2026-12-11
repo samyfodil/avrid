@@ -709,6 +709,21 @@ func uncut(sh *Shape) bool {
 // imageShape reports whether image shape sh, command c's, can be drawn
 // through a matrix: a rectangle filled with tiles or with one tile's part,
 // or Blink's fast path for a rounded box, which one tile covers with its
+// shaderRRect reports whether Blink fills shape sh, w×h, with one image's
+// shader through its rounded rectangle: the shape is a rounded box one
+// tile covers, and the part of the image it shows is inside the image.
+func (e *engine) shaderRRect(sh *Shape, w, h int32) bool {
+	if sh.FillImage == 0 || sh.R == ([4][2]float32{}) || sh.Rep != 0 || sh.Lim != [4]int32{0, 0, w, h} || !uncut(sh) {
+		return false
+	}
+	img, s := sh.Fill, sh.Src
+	if sh.Base != 0 {
+		img, s = sh.Base, sh.BaseFit
+	}
+	im := (*Image)(e.mem.Ptr(img))
+	return s[2] > 0 && s[3] > 0 && s[0] >= 0 && s[1] >= 0 && s[0]+s[2] <= float32(im.W) && s[1]+s[3] <= float32(im.H)
+}
+
 // source inside the image.
 func (e *engine) imageShape(c *Cmd, sh *Shape) bool {
 	if sh.Rep&RepFloat != 0 {
@@ -716,13 +731,7 @@ func (e *engine) imageShape(c *Cmd, sh *Shape) bool {
 	}
 	l := &sh.Lim
 	if sh.R != ([4][2]float32{}) {
-		img, s := sh.Fill, sh.Src
-		if sh.Base != 0 {
-			img, s = sh.Base, sh.BaseFit
-		}
-		im := (*Image)(e.mem.Ptr(img))
-		return uncut(sh) && sh.Rep == 0 && *l == [4]int32{0, 0, c.W, c.H} && s[2] > 0 && s[3] > 0 &&
-			s[0] >= 0 && s[1] >= 0 && s[0]+s[2] <= float32(im.W) && s[1]+s[3] <= float32(im.H)
+		return e.shaderRRect(sh, c.W, c.H)
 	}
 	if !plainShape(sh) {
 		return false

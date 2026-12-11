@@ -45,7 +45,8 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 			if seg := out[4*x : 4*(x+n)]; !ok {
 			} else if xi.Starts && !src.high && !fr.pipe {
 				k := xi.Cov + uint32((y-int(c.Y))*int(c.W)+x-int(c.X))
-				src.runs(seg, mem.Slice(k, uint32(n)), mem.Slice(k+uint32(c.W*c.H), uint32(n)), &inv, px-ox, py-oy)
+				row := k - uint32(x-int(c.X))
+				src.runs(seg, mem.Slice(k, uint32(n)), mem.Slice(row+uint32(c.W*c.H), uint32(x-int(c.X)+n)), &inv, px-ox, py-oy)
 			} else if xi.Cov != 0 {
 				cov := mem.Slice(xi.Cov+uint32((y-int(c.Y))*int(c.W)+x-int(c.X)), uint32(n))
 				for i, a := range cov {
@@ -245,17 +246,27 @@ func (s *xsrc) upright(seg []byte, inv *[6]float32, rect *[4]float32, X, Y int, 
 // runs draws seg, the pixels from column X of row Y of a tile, as Skia's
 // legacy shader blitter blits a row of antialiased runs with the image's
 // shader of inverse inv, each shaded on from its first pixel. cov is
-// seg's coverage, and starts marks the runs' first pixels.
+// seg's coverage, and starts the marks of the runs' first pixels in the
+// command's row up to seg's end (see scan.Filler.Starts).
 func (s *xsrc) runs(seg, cov, starts []byte, inv *[6]float32, X, Y int) {
 	s.isx, s.itx = inv[0], inv[2]
 	py := float32(float32(float32(Y)+0.5)*inv[4]) + inv[5]
 	s.fy = int32((fixed3232(py) - s.ay.bias()) >> 16)
 	yA, yB, wy := s.ay.pack(s.fy)
 	s.rowA, s.rowB, s.wy = s.pix[yA*s.rowBytes:], s.pix[yB*s.rowBytes:], wy
+	starts, first := starts[len(starts)-len(cov):], starts[:len(starts)-len(cov)]
 	s.spanX = X
+	if len(cov) > 0 && starts[0] == 0 {
+		for j := len(first) - 1; j >= 0; j-- {
+			if v := first[j]; v != 0 {
+				s.spanX = X - len(first) + j - int(v) + 1
+				break
+			}
+		}
+	}
 	for i, a := range cov {
-		if starts[i] != 0 {
-			s.spanX = X + i
+		if v := starts[i]; v != 0 {
+			s.spanX = X + i - int(v) + 1
 		}
 		if a != 0 {
 			s.legacy(seg[4*i:4*i+4], X+i, a)
@@ -279,8 +290,14 @@ func (s *xsrc) legacy(d []byte, x int, a byte) {
 			p[k] = byte(uint32(p[k]) * uint32(s.alpha+1) >> 8)
 		}
 	}
+	blendAA(d, p[:], a)
+}
+
+// blendAA blends p over d at coverage a as Skia's legacy blitters blend a
+// shaded run: srcover, or SkBlendARGB32 for a run partly covered.
+func blendAA(d, p []byte, a byte) {
 	if a == 255 {
-		srcOver(d, p[:])
+		srcOver(d, p)
 		return
 	}
 	scale := uint32(a) + 1

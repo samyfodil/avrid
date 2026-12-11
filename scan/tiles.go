@@ -223,7 +223,17 @@ func (f *Filler) FillClipped(p *Path, rule FillRule, dst []byte, w, h, stride, x
 					copy(two[(y-y0)*stride+cx0-x0:(y-y0)*stride+cx1-x0], f.two[(y-ry0)*tw+cx0-rx0:])
 				}
 				if starts != nil {
-					copy(starts[(y-y0)*stride+cx0-x0:(y-y0)*stride+cx1-x0], f.starts[(y-ry0)*tw+cx0-rx0:])
+					row := f.starts[(y-ry0)*tw : (y-ry0+1)*tw]
+					d := starts[(y-y0)*stride+cx0-x0 : (y-y0)*stride+cx1-x0]
+					copy(d, row[cx0-rx0:])
+					if s := cx0 - rx0; d[0] == 0 && buf[(y-ry0)*tw+s] != 0 {
+						for s > 0 && row[s] == 0 {
+							s--
+						}
+						if row[s] != 0 {
+							d[0] = byte(1 + cx0 - rx0 - s)
+						}
+					}
 				}
 			}
 			f.two, f.starts = two, starts
@@ -239,7 +249,9 @@ func (f *Filler) Mark(two []byte) { f.two = two }
 
 // Starts has the fills that follow, until Starts(nil), mark with 1 in
 // starts, laid out as their buffer and zeroed, the first pixel of each
-// run a blit covers, which a shader blitter shades from.
+// run a blit covers, which a shader blitter shades from. The first pixel
+// of a tile's core that a run from the tile's border covers is marked
+// with 1 more than the run's distance to the left.
 func (f *Filler) Starts(starts []byte) { f.starts = starts }
 
 // Starting reports whether f marks runs' starts in a buffer Starts gave

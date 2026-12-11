@@ -356,6 +356,27 @@ func (e *engine) imageAt(pix pagemem.Ref, n, p, nat [2]float32, rep uint32, clip
 		rr, b := (r[0]+r[2])-float32(x0), (r[1]+r[3])-float32(y0)
 		sh.Src = [4]float32{float32(l * adj[0]), float32(t * adj[1]), float32((rr - l) * adj[0]), float32((b - t) * adj[1])}
 	}
+	if e.shaderRRect(sh, clip[2]-clip[0], clip[3]-clip[1]) {
+		e.wholeImage(sh)
+		e.shapeStarts(sh, clip[0], clip[1], clip[2], clip[3])
+	}
+}
+
+// wholeImage has shape sh, which Blink fills with its image's shader,
+// sample the whole image, or the level of it cc decodes for the scale
+// its part Src is drawn at.
+func (e *engine) wholeImage(sh *Shape) {
+	img, s := sh.Fill, sh.Src
+	if sh.Base != 0 {
+		img, s = sh.Base, sh.BaseFit
+	}
+	im := (*Image)(e.mem.Ptr(img))
+	sh.Fill, sh.Src, sh.Base, sh.BaseFit, sh.Shader = img, s, 0, [4]float32{}, true
+	k := [2]float32{sh.Img[2] / s[2], sh.Img[3] / s[3]}
+	if r, adj := e.mip(img, [4]int32{0, 0, int32(im.W), int32(im.H)}, k); r != 0 {
+		sh.Base, sh.BaseFit = img, s
+		sh.Fill, sh.Src = r, [4]float32{float32(s[0] * adj[0]), float32(s[1] * adj[1]), float32(s[2] * adj[0]), float32(s[3] * adj[1])}
+	}
 }
 
 // keptMip is an Image.Mips record: image out, made for the image's part

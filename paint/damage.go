@@ -322,7 +322,8 @@ func (hs *hasher) shape(ref pagemem.Ref) uint64 {
 	}
 	n := corners(sh.TW, sh.TH)
 	v = mix(mix(v, hs.bytes(sh.Tiles, n)), hs.bytes(sh.Two, n))
-	sh.Tiles, sh.Two = 0, 0
+	v = mix(v, hs.bytes(sh.Starts, int(sh.SW*(sh.SB[0]+sh.SB[1]))))
+	sh.Tiles, sh.Two, sh.Starts = 0, 0, 0
 	return mix(v, hashFields(&sh, shapeFields))
 }
 
