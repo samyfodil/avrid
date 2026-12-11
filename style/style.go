@@ -8,6 +8,8 @@ package style
 
 import (
 	"math"
+	"math/bits"
+	"strings"
 	"unsafe"
 
 	"github.com/samyfodil/avrid/dom"
@@ -204,6 +206,66 @@ const (
 	KerningNormal = 1 + iota
 	KerningNone
 )
+
+// VariantProps are the longhands of font-variant that avrid keeps but
+// doesn't draw, and their keywords by group: a value takes one keyword
+// of a group at most. Paint.Variants packs them in this order from the
+// low bits, each group the index of its keyword plus one in as few bits
+// as hold it, 0 for none.
+var VariantProps = [...]struct {
+	Name   string
+	Groups [][]string
+}{
+	{"font-variant-numeric", [][]string{{"lining-nums", "oldstyle-nums"}, {"proportional-nums", "tabular-nums"},
+		{"diagonal-fractions", "stacked-fractions"}, {"ordinal"}, {"slashed-zero"}}},
+	{"font-variant-east-asian", [][]string{{"jis78", "jis83", "jis90", "jis04", "simplified", "traditional"},
+		{"full-width", "proportional-width"}, {"ruby"}}},
+	{"font-variant-alternates", [][]string{{"historical-forms"}}},
+	{"font-variant-position", [][]string{{"sub", "super"}}},
+	{"font-variant-emoji", [][]string{{"text", "emoji", "unicode"}}},
+}
+
+// VariantBits is where group g of VariantProps[p] is in Paint.Variants:
+// its shift and mask.
+func VariantBits(p, g int) (uint, uint32) {
+	var shift uint
+	for i := range VariantProps {
+		for j, kws := range VariantProps[i].Groups {
+			n := uint(bits.Len(uint(len(kws))))
+			if i == p && j == g {
+				return shift, (1<<n - 1) << shift
+			}
+			shift += n
+		}
+	}
+	return 0, 0
+}
+
+// VariantMask is the bits of Paint.Variants VariantProps[p] takes.
+func VariantMask(p int) uint32 {
+	var m uint32
+	for g := range VariantProps[p].Groups {
+		_, gm := VariantBits(p, g)
+		m |= gm
+	}
+	return m
+}
+
+// VariantText is VariantProps[p]'s value in v as Chrome computes it: its
+// keywords in their groups' order, or normal.
+func VariantText(v uint32, p int) string {
+	var w []string
+	for g, kws := range VariantProps[p].Groups {
+		shift, m := VariantBits(p, g)
+		if k := (v & m) >> shift; k != 0 {
+			w = append(w, kws[k-1])
+		}
+	}
+	if len(w) == 0 {
+		return "normal"
+	}
+	return strings.Join(w, " ")
+}
 
 // Collapse reports whether runs of spaces and tabs collapse to one space.
 func (w WhiteSpace) Collapse() bool { return w == WSNormal || w == WSNoWrap || w == WSPreLine }
@@ -1182,8 +1244,10 @@ type Paint struct {
 	Caret    uint32
 	CaretSet bool
 	// Ligatures is font-variant-ligatures (see LigOn) and Kerning
-	// font-kerning, a Kerning value. Both are inherited.
+	// font-kerning, a Kerning value. Variants holds font-variant's
+	// other longhands (see VariantProps). All are inherited.
 	Ligatures, Kerning uint8
+	Variants           uint32
 	// Stretch is font-stretch, percent. Variations is
 	// font-variation-settings: a uint32 count, then that many
 	// FontVariations, sorted by tag, each tag once; 0 for normal. Both

@@ -497,6 +497,13 @@ func (c *computed) more1(prop string) (string, bool) {
 		return [...]string{"auto", "normal", "none"}[x.Paint.Kerning], true
 	case "font-variant-caps":
 		return style.CapsNames[s.Caps], true
+	case "font-variant-numeric", "font-variant-east-asian", "font-variant-alternates", "font-variant-position",
+		"font-variant-emoji":
+		for i := range style.VariantProps {
+			if style.VariantProps[i].Name == prop {
+				return style.VariantText(x.Paint.Variants, i), true
+			}
+		}
 	case "font-variant-ligatures":
 		switch v := x.Paint.Ligatures; v {
 		case 0:
@@ -787,8 +794,6 @@ var unmodeled = map[string]string{
 	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
 	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto",
 	"text-decoration-skip-ink": "auto", "text-decoration-thickness": "auto",
-	"font-variant-numeric": "normal", "font-variant-east-asian": "normal",
-	"font-variant-alternates": "normal", "font-variant-position": "normal", "font-variant-emoji": "normal",
 	"font-synthesis-weight": "auto", "font-synthesis-style": "auto", "font-synthesis-small-caps": "auto",
 	"overscroll-behavior-x": "auto", "overscroll-behavior-y": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",

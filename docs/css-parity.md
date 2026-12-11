@@ -411,12 +411,12 @@ Each test:
   instructions, as Chrome draws them. Only the first three web families of
   a list take part, and a web font's synthetic bold italic is drawn a little
   heavier than Chrome's.
-- `font-variant-caps`, `font-variant-ligatures`, `font-feature-settings` and
+- `font-variant` and its seven longhands, `font-feature-settings` and
   `font-kerning` compute as in Chrome, and the `font` shorthand resets them.
-  The `font-variant` shorthand takes the keywords of its numeric, east asian,
-  alternates, position and emoji longhands, but those are neither kept nor
-  drawn: they compute as `normal`, and `historical-forms` is the only
-  alternates value, with no functions.
+  Of the longhands only `font-variant-caps` and the common ligatures change
+  how text is drawn: `font-variant-numeric`, `-east-asian`, `-alternates`,
+  `-position` and `-emoji` are kept for `getComputedStyle` alone, and
+  `historical-forms` is the only alternates value, with no functions.
 - Math functions that mix percentages with lengths (`calc()`, `min()`, `max()`,
   `clamp()`) work in sizes, margins, paddings and insets, except on inline
   spans, which use their value for a zero percentage base. `calc()` of both

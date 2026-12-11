@@ -65,6 +65,19 @@
 <p class="sheet"><i>x</i></p>
 <p class="sheet"><b>x</b></p>
 <p class="lig">x</p>
+<p style="font-variant: slashed-zero ordinal stacked-fractions tabular-nums oldstyle-nums">x</p>
+<p style="font-variant-numeric: slashed-zero lining-nums">x</p>
+<p style="font-variant-numeric: ordinal ordinal">x</p>
+<p style="font-variant-numeric: normal ordinal">x</p>
+<p style="font-variant-east-asian: ruby full-width traditional">x</p>
+<p style="font-variant: ruby small-caps super historical-forms unicode">x</p>
+<p style="font-variant-alternates: historical-forms">x</p>
+<p style="font-variant-position: sub">x</p>
+<p style="font-variant-emoji: text">x</p>
+<p style="font-variant-emoji: emoji; font: 12px serif">x</p>
+<p style="font-variant: oldstyle-nums jis90 sub; font-variant-position: normal">x</p>
+<p style="font-variant-numeric: tabular-nums"><span style="font-variant-east-asian: ruby">x</span></p>
+<p style="font-variant: small-caps oldstyle-nums"><span style="font-variant-numeric: inherit; font-variant-caps: normal">x</span></p>
 <p style="font-variant: small-caps"><span style="font-variant: inherit; font-variant-caps: initial">x</span></p>
 <p style="font-variant-caps: small-caps"><span style="font-variant: unset">x</span></p>
 </div>
@@ -76,7 +89,7 @@ function probe() {
     const cs = getComputedStyle(e);
     const decl = p.getAttribute('style') || p.className;
     out.push(decl + (e !== p ? ' > ' + e.localName + (e.getAttribute('style') ? '[' + e.getAttribute('style') + ']' : '') : '') + ' | ' +
-      ['font-variant-caps', 'font-variant-ligatures', 'font-feature-settings', 'font-variant', 'font-kerning', 'font']
+      ['font-variant-caps', 'font-variant-ligatures', 'font-feature-settings', 'font-variant', 'font-kerning', 'font', 'font-variant-numeric', 'font-variant-east-asian', 'font-variant-alternates', 'font-variant-position', 'font-variant-emoji']
         .map(k => cs.getPropertyValue(k)).join(' | '));
   }
   return out;

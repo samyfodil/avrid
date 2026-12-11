@@ -236,6 +236,12 @@ const (
 	pFontVariationSettings
 	pInteractivity
 	pUserSelect
+	// The longhands of VariantProps, in its order.
+	pFontVariantNumeric
+	pFontVariantEastAsian
+	pFontVariantAlternates
+	pFontVariantPosition
+	pFontVariantEmoji
 
 	numLonghands
 )
@@ -312,6 +318,8 @@ var propNames = map[string]Prop{
 	"font-size": pFontSize, "font-weight": pFontWeight, "font-style": pFontStyle,
 	"font-family": pFontFamily, "line-height": pLineHeight, "text-align": pTextAlign, "text-align-last": pTextAlignLast,
 	"font-kerning": pFontKerning, "font-feature-settings": pFontFeatureSettings, "font-variant-ligatures": pFontVariantLigatures,
+	"font-variant-numeric": pFontVariantNumeric, "font-variant-east-asian": pFontVariantEastAsian,
+	"font-variant-alternates": pFontVariantAlternates, "font-variant-position": pFontVariantPosition, "font-variant-emoji": pFontVariantEmoji,
 	"text-decoration-line": pTextDecorationLine, "text-decoration-style": pTextDecorationStyle,
 	"text-decoration-color": pTextDecorationColor, "text-indent": pTextIndent,
 	"white-space": pWhiteSpace, "vertical-align": pVerticalAlign,
@@ -522,6 +530,7 @@ var inheritedProps = [numLonghands]bool{
 	pListStyleType: true, pListStylePosition: true, pListStyleImage: true, pVisibility: true,
 	pBorderSpacing: true, pLetterSpacing: true, pWordSpacing: true, pTextTransform: true,
 	pQuotes: true, pCursor: true, pPointerEvents: true, pInteractivity: true, pUserSelect: true, pDirection: true, pWritingMode: true, pTextOrientation: true, pBorderCollapse: true, pCaptionSide: true, pFontVariantCaps: true,
+	pFontVariantNumeric: true, pFontVariantEastAsian: true, pFontVariantAlternates: true, pFontVariantPosition: true, pFontVariantEmoji: true,
 	pFontStretch: true, pFontVariationSettings: true, pTextShadow: true, pFill: true, pStroke: true, pStrokeWidth: true,
 	pFillOpacity: true, pStrokeOpacity: true, pFillRule: true, pStrokeLinecap: true, pStrokeLinejoin: true,
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
@@ -582,9 +591,11 @@ func longhands(p Prop, buf *[16]Prop) []Prop {
 		add(pMaskImage, pMaskPosition, pMaskSize, pMaskRepeat, pMaskOrigin, pMaskClip, pMaskMode, pMaskComposite)
 	case pFont:
 		add(pFontStyle, pFontVariantCaps, pFontVariantLigatures, pFontWeight, pFontStretch, pFontSize, pLineHeight, pFontFamily,
-			pFontVariationSettings, pFontKerning, pFontFeatureSettings)
+			pFontVariationSettings, pFontKerning, pFontFeatureSettings, pFontVariantNumeric, pFontVariantEastAsian,
+			pFontVariantAlternates, pFontVariantPosition, pFontVariantEmoji)
 	case pFontVariant:
-		add(pFontVariantCaps, pFontVariantLigatures)
+		add(pFontVariantCaps, pFontVariantLigatures, pFontVariantNumeric, pFontVariantEastAsian, pFontVariantAlternates,
+			pFontVariantPosition, pFontVariantEmoji)
 	case pListStyle:
 		add(pListStyleType, pListStylePosition, pListStyleImage)
 	case pTextDecoration:
@@ -783,6 +794,9 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Paint.Ligatures = src.Paint.Ligatures
 	case pFontFeatureSettings:
 		dst.Paint.Features = src.Paint.Features
+	case pFontVariantNumeric, pFontVariantEastAsian, pFontVariantAlternates, pFontVariantPosition, pFontVariantEmoji:
+		m := VariantMask(int(p - pFontVariantNumeric))
+		dst.Paint.Variants = dst.Paint.Variants&^m | src.Paint.Variants&m
 	case pAccentColor:
 		dst.Paint.Accent = src.Paint.Accent
 	case pCaretColor:

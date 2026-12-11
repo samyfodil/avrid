@@ -1,61 +1,74 @@
-font-variant: small-caps | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman"
-font-variant: all-small-caps | all-small-caps | normal | normal | all-small-caps | auto | 
-font-variant: petite-caps | petite-caps | normal | normal | petite-caps | auto | 
-font-variant: all-petite-caps | all-petite-caps | normal | normal | all-petite-caps | auto | 
-font-variant: unicase | unicase | normal | normal | unicase | auto | 
-font-variant: titling-caps | titling-caps | normal | normal | titling-caps | auto | 
-font-variant: SMALL-CAPS | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman"
-font-variant-caps: small-caps | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman"
-font-variant-caps: all-small-caps | all-small-caps | normal | normal | all-small-caps | auto | 
-font-variant-caps: normal | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant-caps: bogus | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant: none | normal | none | normal | none | auto | 
-font-variant: normal | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant: no-common-ligatures small-caps | small-caps | no-common-ligatures | normal | no-common-ligatures small-caps | auto | 
-font-variant: small-caps common-ligatures discretionary-ligatures | small-caps | common-ligatures discretionary-ligatures | normal | common-ligatures discretionary-ligatures small-caps | auto | 
-font-variant: historical-ligatures no-contextual | normal | historical-ligatures no-contextual | normal | historical-ligatures no-contextual | auto | 
-font-variant: small-caps small-caps | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant: none small-caps | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant-caps: small-caps; font-variant: normal | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant-ligatures: none | normal | none | normal | none | auto | 
-font-variant-ligatures: no-common-ligatures | normal | no-common-ligatures | normal | no-common-ligatures | auto | 
-font-variant-ligatures: common-ligatures | normal | common-ligatures | normal | common-ligatures | auto | 
-font-variant-ligatures: contextual historical-ligatures no-discretionary-ligatures common-ligatures | normal | common-ligatures no-discretionary-ligatures historical-ligatures contextual | normal | common-ligatures no-discretionary-ligatures historical-ligatures contextual | auto | 
-font-variant-ligatures: no-contextual | normal | no-contextual | normal | no-contextual | auto | 
-font-variant-ligatures: common-ligatures no-common-ligatures | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant-ligatures: none common-ligatures | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant-ligatures: no-common-ligatures no-discretionary-ligatures no-historical-ligatures no-contextual | normal | none | normal | none | auto | 
-font-kerning: normal | normal | normal | normal | normal | normal | 
-font-kerning: none | normal | normal | normal | normal | none | 
-font-kerning: none; font-feature-settings: 'kern' 1 | normal | normal | "kern" | normal | none | 
-font-feature-settings: 'liga' 0 | normal | normal | "liga" 0 | normal | auto | 
-font-feature-settings: 'liga' off | normal | normal | "liga" 0 | normal | auto | 
-font-feature-settings: 'smcp' | normal | normal | "smcp" | normal | auto | 
-font-feature-settings: 'smcp' on | normal | normal | "smcp" | normal | auto | 
-font-feature-settings: 'smcp' 1 | normal | normal | "smcp" | normal | auto | 
-font-feature-settings: 'swsh' 2 | normal | normal | "swsh" 2 | normal | auto | 
-font-feature-settings: 'kern' 0, 'liga' 1 | normal | normal | "kern" 0, "liga" | normal | auto | 
-font-feature-settings: 'liga' 0, 'kern' 0, 'liga' 1 | normal | normal | "kern" 0, "liga" | normal | auto | 
-font-feature-settings: 'c2sc', 'smcp' | normal | normal | "c2sc", "smcp" | normal | auto | 
-font-feature-settings: normal | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-feature-settings: 'lig' 0 | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-feature-settings: 'liga' -1 | normal | normal | "liga" -1 | normal | auto | 
-font: small-caps 16px serif | small-caps | normal | normal | small-caps | auto | small-caps 16px serif
-font: italic small-caps bold 20px/2 sans-serif | small-caps | normal | normal | small-caps | auto | italic small-caps 700 20px / 40px sans-serif
-font: normal small-caps 16px serif | small-caps | normal | normal | small-caps | auto | small-caps 16px serif
-font: all-small-caps 16px serif | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant: small-caps; font: 16px serif | normal | normal | normal | normal | auto | 16px serif
-font-variant-ligatures: none; font: 16px serif | normal | normal | normal | normal | auto | 16px serif
-font-feature-settings: 'smcp'; font: 16px serif | normal | normal | normal | normal | auto | 16px serif
-font-kerning: none; font: 16px serif | normal | normal | normal | normal | auto | 16px serif
-font: small-caps 16px serif; font-variant-ligatures: none | small-caps | none | normal |  | auto | 
-font: 16px serif; font-variant-caps: all-small-caps | all-small-caps | normal | normal | all-small-caps | auto | 
-font: 16px serif; font-feature-settings: 'liga' 0 | normal | normal | "liga" 0 | normal | auto | 
-font-variant: small-caps > span | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman"
-font-variant-ligatures: no-common-ligatures > span[font-variant-ligatures: normal] | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-feature-settings: 'smcp' > span | normal | normal | "smcp" | normal | auto | 
-sheet > i | normal | normal | normal | normal | auto | 12px serif
-sheet > b | small-caps | normal | normal | small-caps | auto | small-caps 700 16px "Times New Roman"
-lig | normal | no-common-ligatures | "liga" 0 | no-common-ligatures | auto | 
-font-variant: small-caps > span[font-variant: inherit; font-variant-caps: initial] | normal | normal | normal | normal | auto | 16px "Times New Roman"
-font-variant-caps: small-caps > span[font-variant: unset] | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman"
+font-variant: small-caps | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant: all-small-caps | all-small-caps | normal | normal | all-small-caps | auto |  | normal | normal | normal | normal | normal
+font-variant: petite-caps | petite-caps | normal | normal | petite-caps | auto |  | normal | normal | normal | normal | normal
+font-variant: all-petite-caps | all-petite-caps | normal | normal | all-petite-caps | auto |  | normal | normal | normal | normal | normal
+font-variant: unicase | unicase | normal | normal | unicase | auto |  | normal | normal | normal | normal | normal
+font-variant: titling-caps | titling-caps | normal | normal | titling-caps | auto |  | normal | normal | normal | normal | normal
+font-variant: SMALL-CAPS | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-caps: small-caps | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-caps: all-small-caps | all-small-caps | normal | normal | all-small-caps | auto |  | normal | normal | normal | normal | normal
+font-variant-caps: normal | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-caps: bogus | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant: none | normal | none | normal | none | auto |  | normal | normal | normal | normal | normal
+font-variant: normal | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant: no-common-ligatures small-caps | small-caps | no-common-ligatures | normal | no-common-ligatures small-caps | auto |  | normal | normal | normal | normal | normal
+font-variant: small-caps common-ligatures discretionary-ligatures | small-caps | common-ligatures discretionary-ligatures | normal | common-ligatures discretionary-ligatures small-caps | auto |  | normal | normal | normal | normal | normal
+font-variant: historical-ligatures no-contextual | normal | historical-ligatures no-contextual | normal | historical-ligatures no-contextual | auto |  | normal | normal | normal | normal | normal
+font-variant: small-caps small-caps | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant: none small-caps | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-caps: small-caps; font-variant: normal | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-ligatures: none | normal | none | normal | none | auto |  | normal | normal | normal | normal | normal
+font-variant-ligatures: no-common-ligatures | normal | no-common-ligatures | normal | no-common-ligatures | auto |  | normal | normal | normal | normal | normal
+font-variant-ligatures: common-ligatures | normal | common-ligatures | normal | common-ligatures | auto |  | normal | normal | normal | normal | normal
+font-variant-ligatures: contextual historical-ligatures no-discretionary-ligatures common-ligatures | normal | common-ligatures no-discretionary-ligatures historical-ligatures contextual | normal | common-ligatures no-discretionary-ligatures historical-ligatures contextual | auto |  | normal | normal | normal | normal | normal
+font-variant-ligatures: no-contextual | normal | no-contextual | normal | no-contextual | auto |  | normal | normal | normal | normal | normal
+font-variant-ligatures: common-ligatures no-common-ligatures | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-ligatures: none common-ligatures | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-ligatures: no-common-ligatures no-discretionary-ligatures no-historical-ligatures no-contextual | normal | none | normal | none | auto |  | normal | normal | normal | normal | normal
+font-kerning: normal | normal | normal | normal | normal | normal |  | normal | normal | normal | normal | normal
+font-kerning: none | normal | normal | normal | normal | none |  | normal | normal | normal | normal | normal
+font-kerning: none; font-feature-settings: 'kern' 1 | normal | normal | "kern" | normal | none |  | normal | normal | normal | normal | normal
+font-feature-settings: 'liga' 0 | normal | normal | "liga" 0 | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'liga' off | normal | normal | "liga" 0 | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'smcp' | normal | normal | "smcp" | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'smcp' on | normal | normal | "smcp" | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'smcp' 1 | normal | normal | "smcp" | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'swsh' 2 | normal | normal | "swsh" 2 | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'kern' 0, 'liga' 1 | normal | normal | "kern" 0, "liga" | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'liga' 0, 'kern' 0, 'liga' 1 | normal | normal | "kern" 0, "liga" | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: 'c2sc', 'smcp' | normal | normal | "c2sc", "smcp" | normal | auto |  | normal | normal | normal | normal | normal
+font-feature-settings: normal | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-feature-settings: 'lig' 0 | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-feature-settings: 'liga' -1 | normal | normal | "liga" -1 | normal | auto |  | normal | normal | normal | normal | normal
+font: small-caps 16px serif | small-caps | normal | normal | small-caps | auto | small-caps 16px serif | normal | normal | normal | normal | normal
+font: italic small-caps bold 20px/2 sans-serif | small-caps | normal | normal | small-caps | auto | italic small-caps 700 20px / 40px sans-serif | normal | normal | normal | normal | normal
+font: normal small-caps 16px serif | small-caps | normal | normal | small-caps | auto | small-caps 16px serif | normal | normal | normal | normal | normal
+font: all-small-caps 16px serif | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant: small-caps; font: 16px serif | normal | normal | normal | normal | auto | 16px serif | normal | normal | normal | normal | normal
+font-variant-ligatures: none; font: 16px serif | normal | normal | normal | normal | auto | 16px serif | normal | normal | normal | normal | normal
+font-feature-settings: 'smcp'; font: 16px serif | normal | normal | normal | normal | auto | 16px serif | normal | normal | normal | normal | normal
+font-kerning: none; font: 16px serif | normal | normal | normal | normal | auto | 16px serif | normal | normal | normal | normal | normal
+font: small-caps 16px serif; font-variant-ligatures: none | small-caps | none | normal |  | auto |  | normal | normal | normal | normal | normal
+font: 16px serif; font-variant-caps: all-small-caps | all-small-caps | normal | normal | all-small-caps | auto |  | normal | normal | normal | normal | normal
+font: 16px serif; font-feature-settings: 'liga' 0 | normal | normal | "liga" 0 | normal | auto |  | normal | normal | normal | normal | normal
+font-variant: small-caps > span | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-ligatures: no-common-ligatures > span[font-variant-ligatures: normal] | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-feature-settings: 'smcp' > span | normal | normal | "smcp" | normal | auto |  | normal | normal | normal | normal | normal
+sheet > i | normal | normal | normal | normal | auto | 12px serif | normal | normal | normal | normal | normal
+sheet > b | small-caps | normal | normal | small-caps | auto | small-caps 700 16px "Times New Roman" | normal | normal | normal | normal | normal
+lig | normal | no-common-ligatures | "liga" 0 | no-common-ligatures | auto |  | normal | normal | normal | normal | normal
+font-variant: slashed-zero ordinal stacked-fractions tabular-nums oldstyle-nums | normal | normal | normal | oldstyle-nums tabular-nums stacked-fractions ordinal slashed-zero | auto |  | oldstyle-nums tabular-nums stacked-fractions ordinal slashed-zero | normal | normal | normal | normal
+font-variant-numeric: slashed-zero lining-nums | normal | normal | normal | lining-nums slashed-zero | auto |  | lining-nums slashed-zero | normal | normal | normal | normal
+font-variant-numeric: ordinal ordinal | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-numeric: normal ordinal | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-east-asian: ruby full-width traditional | normal | normal | normal | traditional full-width ruby | auto |  | normal | traditional full-width ruby | normal | normal | normal
+font-variant: ruby small-caps super historical-forms unicode | small-caps | normal | normal | small-caps historical-forms ruby super unicode | auto |  | normal | ruby | historical-forms | super | unicode
+font-variant-alternates: historical-forms | normal | normal | normal | historical-forms | auto |  | normal | normal | historical-forms | normal | normal
+font-variant-position: sub | normal | normal | normal | sub | auto |  | normal | normal | normal | sub | normal
+font-variant-emoji: text | normal | normal | normal | text | auto |  | normal | normal | normal | normal | text
+font-variant-emoji: emoji; font: 12px serif | normal | normal | normal | normal | auto | 12px serif | normal | normal | normal | normal | normal
+font-variant: oldstyle-nums jis90 sub; font-variant-position: normal | normal | normal | normal | oldstyle-nums jis90 | auto |  | oldstyle-nums | jis90 | normal | normal | normal
+font-variant-numeric: tabular-nums > span[font-variant-east-asian: ruby] | normal | normal | normal | tabular-nums ruby | auto |  | tabular-nums | ruby | normal | normal | normal
+font-variant: small-caps oldstyle-nums > span[font-variant-numeric: inherit; font-variant-caps: normal] | normal | normal | normal | oldstyle-nums | auto |  | oldstyle-nums | normal | normal | normal | normal
+font-variant: small-caps > span[font-variant: inherit; font-variant-caps: initial] | normal | normal | normal | normal | auto | 16px "Times New Roman" | normal | normal | normal | normal | normal
+font-variant-caps: small-caps > span[font-variant: unset] | small-caps | normal | normal | small-caps | auto | small-caps 16px "Times New Roman" | normal | normal | normal | normal | normal

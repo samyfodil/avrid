@@ -297,6 +297,8 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			}
 		}
 		return false
+	case pFontVariantNumeric, pFontVariantEastAsian, pFontVariantAlternates, pFontVariantPosition, pFontVariantEmoji:
+		return a.variant(&r, int(p-pFontVariantNumeric))
 	case pFontVariant:
 		return a.fontVariant(&r)
 	case pTextAlignLast:
@@ -4524,6 +4526,7 @@ func (a *applier) font(r *reader) bool {
 					a.ext().Paint.Variations = 0
 				}
 				a.setFontVariants(0, 0, 0, 0)
+				a.setVariants(0)
 				s.LineHeight = 0
 				s.Flags &^= LineHeightPx
 				return true
@@ -4597,6 +4600,7 @@ func (a *applier) font(r *reader) bool {
 		a.ext().Paint.Variations = 0
 	}
 	a.setFontVariants(caps, 0, 0, 0)
+	a.setVariants(0)
 	if !lhSet {
 		s.LineHeight = 0
 		s.Flags &^= LineHeightPx
@@ -4916,24 +4920,63 @@ func addLigature(v *uint8, w []byte) bool {
 	return false
 }
 
-// variantGroups are the keywords of font-variant's numeric, east asian,
-// alternates, position and emoji longhands, which avrid doesn't draw, by
-// group: a value takes one keyword of a group at most.
-var variantGroups = [...][]string{{"lining-nums", "oldstyle-nums"}, {"proportional-nums", "tabular-nums"},
-	{"diagonal-fractions", "stacked-fractions"}, {"ordinal"}, {"slashed-zero"},
-	{"jis78", "jis83", "jis90", "jis04", "simplified", "traditional"}, {"full-width", "proportional-width"}, {"ruby"},
-	{"historical-forms"}, {"sub", "super"}, {"text", "emoji", "unicode"}}
+// addVariant adds keyword w of VariantProps[p] to v (see Paint.Variants),
+// reporting whether it is one whose group v doesn't set yet.
+func addVariant(v *uint32, p int, w []byte) bool {
+	for g, kws := range VariantProps[p].Groups {
+		for k, n := range kws {
+			if equalFold(w, n) {
+				shift, m := VariantBits(p, g)
+				if *v&m != 0 {
+					return false
+				}
+				*v |= uint32(k+1) << shift
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// variant applies VariantProps[p]: normal, or its keywords, each group's
+// once.
+func (a *applier) variant(r *reader, p int) bool {
+	var v uint32
+	if !r.keyword("normal") {
+		for !r.done() {
+			w, ok := r.ident()
+			if !ok || !addVariant(&v, p, w) {
+				return false
+			}
+		}
+		if v == 0 {
+			return false
+		}
+	}
+	if !r.done() {
+		return false
+	}
+	a.setVariants(a.x.Paint.Variants&^VariantMask(p) | v)
+	return true
+}
+
+func (a *applier) setVariants(v uint32) {
+	if a.x.Paint.Variants != v {
+		a.ext().Paint.Variants = v
+	}
+}
 
 // fontVariant applies the font-variant shorthand: normal, none, or
 // keywords of its longhands, each group's once.
 func (a *applier) fontVariant(r *reader) bool {
 	var caps, lig uint8
+	var vs uint32
 	switch {
 	case r.keyword("normal"):
 	case r.keyword("none"):
 		lig = LigNone
 	default:
-		capsSet, groups := false, 0
+		capsSet := false
 	words:
 		for !r.done() {
 			w, ok := r.ident()
@@ -4952,20 +4995,14 @@ func (a *applier) fontVariant(r *reader) bool {
 					continue words
 				}
 			}
-			for i, g := range variantGroups {
-				for _, n := range g {
-					if equalFold(w, n) {
-						if groups>>i&1 != 0 {
-							return false
-						}
-						groups |= 1 << i
-						continue words
-					}
+			for p := range VariantProps {
+				if addVariant(&vs, p, w) {
+					continue words
 				}
 			}
 			return false
 		}
-		if lig == 0 && !capsSet && groups == 0 {
+		if lig == 0 && !capsSet && vs == 0 {
 			return false
 		}
 	}
@@ -4973,6 +5010,7 @@ func (a *applier) fontVariant(r *reader) bool {
 		return false
 	}
 	a.setFontVariants(caps, lig, a.x.Paint.Kerning, a.x.Paint.Features)
+	a.setVariants(vs)
 	return true
 }
 
