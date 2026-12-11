@@ -1,6 +1,9 @@
 package cssom
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // fontLongs is font's longhands, and fontParsed the same in the order
 // Chrome's parser sets them, with the values it gives those a font
@@ -144,6 +147,29 @@ var (
 		{{"text", "emoji", "unicode"}},
 	}
 )
+
+// variantKeywords writes parts ps of a value of font-variant longhand name
+// as Chrome does: its keywords in lower case, and font-variant-east-asian's
+// in their groups' order.
+func variantKeywords(name string, ps []string) {
+	for i, p := range ps {
+		if ident(p) {
+			ps[i] = strings.ToLower(p)
+		}
+	}
+	if name != "font-variant-east-asian" {
+		return
+	}
+	group := func(p string) int {
+		for g, kws := range variantGroups[4] {
+			if has(kws, p) {
+				return g
+			}
+		}
+		return len(variantGroups[4])
+	}
+	slices.SortStableFunc(ps, func(a, b string) int { return group(a) - group(b) })
+}
 
 // fontVariant is the font-variant shorthand. Its parser sets the
 // longhands in another order than they serialize in, and east asian

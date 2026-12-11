@@ -8,9 +8,12 @@ import (
 
 // canon is longhand name's value v as Chrome writes a declared value, in
 // the parts this package knows: numbers and units, a length 0 with its
-// unit, colors in rgb(), color keywords in lower case.
+// unit, colors in rgb(), color and font-variant keywords in lower case.
 func canon(name, v string, ok Valid) string {
 	ps := split(v)
+	if has(variantLongs, name) {
+		variantKeywords(name, ps)
+	}
 	color := strings.HasSuffix(name, "color")
 	for i, p := range ps {
 		switch {
