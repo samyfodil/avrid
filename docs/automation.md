@@ -547,17 +547,19 @@ was, a style sheet link until its `href` or `rel` changes or it is put in the do
 style element's sheet, the rules the CSSOM adds to it too, until its text changes, and a style
 attribute until it is set again; of a document being parsed, what came before its base element,
 and of what one call puts in, as `innerHTML` does, the style attributes and the style sheets
-before its base element. A constructed style sheet's rules resolve against its document's base
-URL as it was when the sheet was constructed. A `url()` of a fragment alone stays a reference
-within the document, whatever the sheet. The same goes for the document of an about:blank frame,
-whose base URL changes with base elements of its own. `TestBaseChrome` checks this against
-Chrome 143 through Playwright 1.58, in process and in a child process. Differences from Chrome:
+before its base element. An image whose source a script sets, or that it has the parser make,
+resolves its URL once the script is done, as in Chrome. A constructed style sheet's rules
+resolve against its document's base URL as it was when the sheet was constructed. A `url()` of a
+fragment alone stays a reference within the document, whatever the sheet. The same goes for the
+document of an about:blank frame, whose base URL changes with base elements of its own.
+`TestBaseChrome` checks this against Chrome 143 through Playwright 1.58, in process and in a
+child process. Differences from Chrome:
 
 - A `<base href>` that is no URL leaves the document's URL as its base URL, where Chrome's is
   then `about:blank` and relative URLs stay as they are.
-- An image put in the document, or whose source is set, by a script before it puts in or changes
-  a base element, in another call, loads against the base URL from before, where Chrome's
-  resolves its URL once the script is done.
+- An image resolves its URL in a task after the script that set its source, where Chrome
+  resolves it once that script is done: a task run in between that changes the base URL changes
+  what it loads.
 
 ## Screenshots
 

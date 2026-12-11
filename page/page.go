@@ -217,10 +217,12 @@ type Page struct {
 	// lastBase is the document's base URL as rebase last noted it, when
 	// its BaseVersion was baseAt, and fresh the first of the nodes put in
 	// the document by the call it notes the changes of and the node after
-	// them (see inserted).
+	// them (see inserted). pending are the images whose URLs are not
+	// resolved yet (see ImagePending).
 	lastBase string
 	baseAt   uint64
 	fresh    [2]dom.Ref
+	pending  map[dom.Ref]struct{}
 	// dirty is set when the document changed since the last render, and
 	// failed once a render ran out of page memory.
 	dirty  bool

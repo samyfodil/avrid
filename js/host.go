@@ -622,6 +622,10 @@ func (r *Runtime) host() wjs.Value {
 		return val(strings.Join(cssom.Shorthands(), "\x00")), nil
 	})
 	set("imageURL", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).ImageURL()), nil })
+	set("imagePending", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).ImagePending(c.Argument(1).ToBoolean())
+		return undef, nil
+	})
 	// The document's font faces, by the ids page.FontFace gives them, and
 	// their statuses as numbers: unloaded, loading, loaded, error.
 	faceList := func(fs []page.FontFace) wjs.Value {

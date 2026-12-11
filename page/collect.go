@@ -121,6 +121,15 @@ func (p *Page) Collect() {
 		}
 		p.selChanges = changes
 	}
+	if len(p.pending) > 0 {
+		pending := make(map[dom.Ref]struct{}, len(p.pending))
+		for r := range p.pending {
+			if r = fwd(r); r != 0 {
+				pending[r] = struct{}{}
+			}
+		}
+		p.pending = pending
+	}
 	if len(p.opt.bases) > 0 {
 		bases := make(map[heldKey]string, len(p.opt.bases))
 		for k, b := range p.opt.bases {

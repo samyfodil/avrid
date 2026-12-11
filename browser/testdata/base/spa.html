@@ -1,0 +1,26 @@
+<!doctype html>
+<img id=o src=o.png>
+<img id=k src=k.png>
+<script>
+function loaded(im) {
+	return new Promise(r => { im.onload = im.onerror = () => r(); setTimeout(r, 2000); });
+}
+function snap(tag) { return tag + ' ' + document.baseURI + ' ' + o.currentSrc + ' ' + k.currentSrc; }
+function phase(n) {
+	switch (n) {
+	case 'spa': {
+		const im = document.createElement('img');
+		im.src = 'spa.png';
+		document.body.append(im);
+		history.pushState(null, '', '/z/y');
+		return loaded(im).then(() => snap(n) + '\n' + n + ' img ' + im.currentSrc);
+	}
+	case 'again': {
+		const l = loaded(o);
+		o.src = 'o.png';
+		history.pushState(null, '', '/w/v');
+		return l.then(() => snap(n));
+	}
+	}
+}
+</script>

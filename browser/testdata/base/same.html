@@ -15,6 +15,9 @@ function snap(tag) {
 	if (a2) out.push(tag + ' a2 ' + bg(a2));
 	return out.join('\n');
 }
+function loaded(im) {
+	return new Promise(r => { im.onload = im.onerror = () => r(); setTimeout(r, 2000); });
+}
 function phase(n) {
 	switch (n) {
 	case 'same':
@@ -28,6 +31,15 @@ function phase(n) {
 		d.innerHTML = '<img id=n1 src=n1.png><base href="/node/"><img id=n2 src=n2.png>';
 		document.body.prepend(d);
 		return snap(n);
+	}
+	case 'early': {
+		const im = document.createElement('img');
+		im.src = 'e1.png';
+		document.body.append(im);
+		const b = document.createElement('base');
+		b.href = '/early/';
+		document.body.prepend(b);
+		return loaded(im).then(() => snap(n) + '\n' + n + ' e1 ' + im.currentSrc);
 	}
 	case 'late':
 		return snap(n);

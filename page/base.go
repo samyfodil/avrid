@@ -89,13 +89,32 @@ func (p *Page) hold(root dom.Ref, old string, parsing bool) {
 				based = true
 			}
 		}
-		if loadsURL(d, n) && (!fresh || !based && (d.Tag(n) == dom.TagStyle || d.IsHTML(n, dom.TagLink))) {
+		if _, ok := p.pending[n]; !ok && loadsURL(d, n) && (!fresh || !based && (d.Tag(n) == dom.TagStyle || d.IsHTML(n, dom.TagLink))) {
 			p.holdBase(heldKey{n, heldLoad}, old)
 		}
 		if s, ok := d.Attr(n, "style"); ok && hasURL(s) {
 			p.holdBase(heldKey{n, heldStyle}, old)
 		}
 	}
+}
+
+// ImagePending notes that image element n has a source whose URL is not
+// resolved yet, if on, as after a script set it, or that it is resolved:
+// a change to the document's base URL in between changes what it loads,
+// as in Chrome, which resolves it once the script is done.
+func (n Node) ImagePending(on bool) {
+	if !n.node() {
+		return
+	}
+	p := n.p
+	if !on {
+		delete(p.pending, n.ref())
+		return
+	}
+	if p.pending == nil {
+		p.pending = map[dom.Ref]struct{}{}
+	}
+	p.pending[n.ref()] = struct{}{}
 }
 
 // inserted is syncBase for a call that put nodes first to last, siblings,

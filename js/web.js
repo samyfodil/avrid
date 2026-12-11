@@ -3835,7 +3835,9 @@ define('MutationRecord', MutationRecord);
 // it with one, or it leaves a template's contents for an element:
 // its load or error event fires as a task once it is decoded, waiting for
 // its file if it is on its way, and its natural size is the decoded
-// image's. Its current URL is the one it loads, from when it starts to.
+// image's. Its current URL is the one it loads, from when it starts to,
+// resolved against the base URL then: till then the page knows it is
+// pending.
 const images = S.images ??= new WeakMap();
 const imagePoll = 30;
 // delaying are the image elements and style sheet links on their way, of
@@ -3859,9 +3861,15 @@ function imageChanged(el) {
 	const st = { size: undefined, pending: true, url: '' };
 	images.set(el, st);
 	delaying.add(el);
+	H.imagePending(api.ref(el), true);
+	let resolved = false;
 	const settle = () => {
 		if (images.get(el) !== st) return;
 		st.url ||= imageURL(el);
+		if (!resolved) {
+			resolved = true;
+			H.imagePending(api.ref(el), false);
+		}
 		if (!el.hasAttribute('src') && !el.hasAttribute('srcset')) {
 			st.pending = false;
 			delaying.delete(el);

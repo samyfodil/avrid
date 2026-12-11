@@ -45,3 +45,13 @@ late n1 http://t.test/node/n1.png http://t.test/node/n1.png 330
 late n2 http://t.test/node/n2.png http://t.test/node/n2.png 330
 late s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
 late a2 url("http://t.test/same/a2.png")
+early http://t.test/early/ http://t.test/dir/o.png
+early s1 http://t.test/early/s1.png http://t.test/same/s1.png 330
+early s2 http://t.test/early/s2.png http://t.test/same/s2.png 330
+early a1 http://t.test/early/a1.png http://t.test/adj/a1.png 330
+early n1 http://t.test/early/n1.png http://t.test/node/n1.png 330
+early n2 http://t.test/early/n2.png http://t.test/node/n2.png 330
+early s3 url("http://t.test/dir/s3.png") url("http://t.test/dir/s4.png") url("http://t.test/same/s5.png")
+early a2 url("http://t.test/same/a2.png")
+early e1 http://t.test/early/e1.png
+asked /early/e1.png

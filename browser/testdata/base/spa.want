@@ -1,0 +1,8 @@
+load http://t.test/dir/top http://t.test/dir/o.png http://t.test/dir/k.png
+asked /dir/k.png
+asked /dir/o.png
+spa http://t.test/z/y http://t.test/dir/o.png http://t.test/dir/k.png
+spa img http://t.test/z/spa.png
+asked /z/spa.png
+again http://t.test/w/v http://t.test/w/o.png http://t.test/dir/k.png
+asked /w/o.png

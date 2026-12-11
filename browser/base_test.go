@@ -33,7 +33,8 @@ func TestBaseChrome(t *testing.T) {
 		{"parse", "x"},
 		{"frames", "fill,loaded,base,new,late,own,ownset"},
 		{"adopted", "base,replace,new,push,opt"},
-		{"same", "same,late,adj,late,node,late"},
+		{"same", "same,late,adj,late,node,late,early"},
+		{"spa", "spa,again"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			html, err := os.ReadFile("testdata/base/" + c.name + ".html")
