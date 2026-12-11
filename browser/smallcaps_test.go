@@ -64,6 +64,16 @@ func TestSmallCapsWidthsChrome(t *testing.T) {
 	smallCapsProbe(t, "widths")
 }
 
+// TestTrailingSpaceKerningChrome checks the widths of floats and inline
+// blocks of testdata/smallcaps/trailkern.html, whose font shorthand turns
+// kerning back on, against Chrome's: a word is kerned with the space
+// after it only where Blink keeps that space in the text it shapes, not
+// at the end of a block or before a forced break, where it collapses
+// away (zz_loc/smallcaps/want.mjs).
+func TestTrailingSpaceKerningChrome(t *testing.T) {
+	smallCapsProbe(t, "trailkern")
+}
+
 // TestSmallCapsPaintChrome compares testdata/smallcaps/paint.html, small
 // caps of each kind drawn in the built-in families, with Chrome's
 // screenshot of it (zz_loc/smallcaps/want.mjs).

@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+html { font-kerning: none; font-feature-settings: "kern" off; }
+div, p { font: 900 32px sans-serif; }
+span { float: left; clear: left; }
+p { display: inline-block; margin: 0; }
+</style>
+<div><span>PA </span><span> PA</span><span> PA </span><span>PA</span><span>AV </span><span>A </span><span>A</span></div>
+<p>PA </p>
+<p>PA<br></p>
+<p>WA <i>AW</i> </p>
+<p style="font-kerning: none">PA </p>
+<script>
+function probe() {
+  return [...document.querySelectorAll('span, p')].map(e => JSON.stringify(e.textContent) + ' ' + e.getBoundingClientRect().width);
+}
+</script>

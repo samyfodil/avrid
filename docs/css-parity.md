@@ -31,7 +31,7 @@ given end tags.
 |---|---|---|---|
 | CSS2/abspos | 25 | 3 | 1 (scrolling 1) |
 | CSS2/floats | 114 | 9 | 0 |
-| CSS2/floats-clear | 209 | 4 | 1 (scrolling 1) |
+| CSS2/floats-clear | 210 | 3 | 1 (scrolling 1) |
 | CSS2/positioning | 514 | 6 | 0 |
 | CSS2/visufx | 50 | 3 | 0 |
 | CSS2/zindex | 29 | 2 | 0 |
@@ -61,9 +61,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1810** | **129** | **11** |
+| **Total** | **1811** | **128** | **11** |
 
-Of the tests that run, 1810 of 1939 pass.
+Of the tests that run, 1811 of 1939 pass.
 
 ## Failing tests
 
@@ -90,7 +90,6 @@ By reason:
 | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it | 1 |
 | the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) | 1 |
 | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line | 1 |
-| the font shorthand turns kerning back on, and a float's word is kerned with the space Chrome takes off the end of its text | 1 |
 | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines | 1 |
 | width: min-content is treated as fit-content | 1 |
 
@@ -102,7 +101,6 @@ Each test:
 | CSS2/abspos/remove-block-between-inline-and-abspos.html | changes the page from script, which is not run |
 | CSS2/abspos/static-inside-table-cell.html | changes the page from script, which is not run |
 | CSS2/floats-clear/floats-124.xht | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines |
-| CSS2/floats-clear/floats-143.xht | the font shorthand turns kerning back on, and a float's word is kerned with the space Chrome takes off the end of its text |
 | CSS2/floats-clear/margin-collapse-166.xht | changes the page from script, which is not run |
 | CSS2/floats-clear/remove-block-before-self-collapsing-sibling-with-clearance.html | changes the page from script, which is not run |
 | CSS2/floats/adjoining-floats-dynamic.html | changes the page from script, which is not run |

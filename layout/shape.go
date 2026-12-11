@@ -461,11 +461,31 @@ func (e *engine) wordContext(i int) uint8 {
 		}
 	}
 	if j := e.shapingNeighbor(i, 1); j >= 0 {
-		if nx := e.items.At(j); nx.kind == itemSpace && e.sameFont(nx.style, st) {
+		if nx := e.items.At(j); nx.kind == itemSpace && e.sameFont(nx.style, st) && !e.trailingSpace(j) {
 			ctx |= spaceAfter
 		}
 	}
 	return ctx | e.runScript(i)<<ctxScript
+}
+
+// trailingSpace reports whether space item j ends its paragraph: it
+// collapses, and only ends of inline boxes come after it before the end
+// of the block or a forced line break. Blink takes such a space out of
+// the text it shapes.
+func (e *engine) trailingSpace(j int) bool {
+	if !e.style(e.items.At(j).style).WhiteSpace.Collapse() {
+		return false
+	}
+	for k := j + 1; k < e.items.Len(); k++ {
+		switch e.items.At(k).kind {
+		case itemOpen, itemClose:
+		case itemBreak:
+			return true
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // shapingNeighbor is the item before item i, or after it if dir is 1,
