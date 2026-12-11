@@ -1046,7 +1046,7 @@ func (e *engine) placeCells(g *grid) {
 		case style.VBaseline:
 			off = r.base - c.base
 		}
-		e.move(int(c.c0), int(c.c1), r.dx, y+off+r.dy)
+		e.moveBy(int(c.c0), int(c.c1), r.dx, y+off+r.dy)
 		var dx, dy float32
 		if cs.Position == style.PosRelative {
 			dx, dy = relOffset(cs, cs.RTL(), c.w, e.partHeight(r.node))

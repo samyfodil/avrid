@@ -1844,6 +1844,23 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			a.ext().Native = NativeCorner
 		}
 	}
+	// Chrome's theme sets the line-height of a menu list, and of an input's
+	// push button that keeps its native look, back to normal.
+	if pseudo == css.PseudoElementNone && !c.outX.NoAppearance && c.doc.NS(n) == dom.NSHTML {
+		reset := false
+		switch c.doc.Tag(n) {
+		case dom.TagSelect:
+			reset = !listBox(c.doc, n)
+		case dom.TagInput:
+			switch inputType(c.doc, n) {
+			case "submit", "reset", "button":
+				reset = native
+			}
+		}
+		if reset {
+			out.LineHeight, out.Flags = 0, out.Flags&^LineHeightPx
+		}
+	}
 	// A select's background is ButtonFace, which its native look covers
 	// in white; ours is that white, so without the look, dropped by
 	// appearance: none or by the author's border, it turns gray.

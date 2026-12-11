@@ -172,16 +172,6 @@ func (e *engine) repenHits(c0, c1 int, dx, dy float32) {
 	}
 }
 
-// move moves commands [c0, c1) dx right and dy down: by whole pixels,
-// and their glyphs and boxes for the mouse exactly, so that glyphs round
-// once where they end up and boxes report where layout put them.
-func (e *engine) move(c0, c1 int, dx, dy float32) {
-	ix, iy := snap(dx), snap(dy)
-	e.list.translate(c0, c1, ix, iy)
-	e.repen(c0, c1, dx-float32(ix), dy-float32(iy))
-	e.repenHits(c0, c1, dx-float32(ix), dy-float32(iy))
-}
-
 // hitNode is the node a CmdBox of n names: n, or for a generated box or
 // its text, the element it is generated for.
 func (e *engine) hitNode(n dom.Ref) dom.Ref {

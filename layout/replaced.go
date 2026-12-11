@@ -62,6 +62,17 @@ func hasPrefixFold(b []byte, p string) bool {
 	return len(b) >= len(p) && equalFold(b[:len(p)], p)
 }
 
+// menuLineHeight is the line height of a drop-down select's text: for
+// line-height: normal, Chrome's is its font's ascent and descent, each
+// rounded, without the line gap.
+func (e *engine) menuLineHeight(s *style.Style) float32 {
+	if s.LineHeight != 0 || s.Flags&style.LineHeightPx != 0 {
+		return e.lineHeight(s)
+	}
+	a, d, _ := e.vmetrics(s)
+	return a + d
+}
+
 // fieldLineHeight is the line height a single-line control's content box
 // takes: a normal line, for a built-in face.
 func (e *engine) fieldLineHeight(s *style.Style) float32 {
@@ -161,8 +172,11 @@ func (e *engine) label(n dom.Ref, typ string) []byte {
 func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float32) {
 	d := e.doc
 	lh := e.lineHeight(s)
-	if t := d.Tag(n); t == dom.TagInput || t == dom.TagSelect {
+	switch d.Tag(n) {
+	case dom.TagInput:
 		lh = e.fieldLineHeight(s)
+	case dom.TagSelect:
+		lh = e.menuLineHeight(s)
 	}
 	switch d.Tag(n) {
 	case dom.TagInput:
@@ -172,7 +186,9 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 				w, h = 13, 13
 			}
 		case "submit", "reset", "button":
-			w, h = e.measure(e.label(n, typ), s), lh
+			// Its label is a text, as wide as its glyphs rounded up to
+			// a 64th.
+			w, h = ceil64(e.measure(e.label(n, typ), s)), lh
 		case "color":
 			w, h = 44, 23
 		case "date", "time", "datetime-local", "month", "week":
@@ -194,7 +210,7 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 			mx = max(mx, e.measure(text, s))
 		})
 		if rows := e.listRows(n); rows > 0 {
-			w, h = mx+4, float32(rows)*e.optionHeight(s)
+			w, h = ceil64(mx)+4, float32(rows)*e.optionHeight(s)
 		} else if s.X(e.mem).NoAppearance {
 			w, h = float32(math.Ceil(float64(mx))), lh
 		} else {
@@ -465,9 +481,13 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		return w, h, asc
 	}
 	bg := e.background(n, s)
-	textBase := func() float32 {
-		a, desc, lh := e.vmetrics(s)
+	textBaseIn := func(lh float32) float32 {
+		a, desc, _ := e.vmetrics(s)
 		return cy + (ch-lh)/2 + float32(math.Floor(float64((lh-a-desc)/2))) + a
+	}
+	textBase := func() float32 {
+		_, _, lh := e.vmetrics(s)
+		return textBaseIn(lh)
 	}
 	switch d.Tag(n) {
 	case dom.TagInput:
@@ -607,7 +627,7 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 				text = t
 			}
 		})
-		b := textBase()
+		b := textBaseIn(e.menuLineHeight(s))
 		c0 := e.list.Cmds.Len()
 		if s.X(e.mem).NoAppearance {
 			e.text(text, s, cx, b)
@@ -1199,7 +1219,7 @@ func (e *engine) replacedBlock(n dom.Ref, cx, cw, y float32, st *strut, floor fl
 	w, h, _ := e.replacedInline(n, s, cw, kindFlow)
 	dx := boxOffset(s, e.parentRTL(n), cw, w, 0, 0)
 	bx, by := cx+dx, y-s.Margin[style.Top]
-	e.move(c0, e.list.Cmds.Len(), bx, by)
+	e.moveBy(c0, e.list.Cmds.Len(), bx, by)
 	st.add(s.Margin[style.Bottom])
 	return y - s.Margin[style.Top] + h - s.Margin[style.Bottom]
 }

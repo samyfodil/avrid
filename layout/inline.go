@@ -2374,9 +2374,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				}
 			}
 			ox, oy := rel.offset()
-			e.list.translate(int(f.n), int(f.c1), snap(fx)+ox, snap(y)+oy)
-			e.repen(int(f.n), int(f.c1), fx-float32(snap(fx)), y-float32(snap(y)))
-			e.repenHits(int(f.n), int(f.c1), fx-float32(snap(fx)), y-float32(snap(y)))
+			e.moveBy(int(f.n), int(f.c1), fx+float32(ox), y+float32(oy))
 			if d := lift(f, s); d != 0 {
 				e.shiftY(int(f.notes.c0), int(f.notes.c1), -d)
 			}

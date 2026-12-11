@@ -258,8 +258,9 @@ func (e *engine) ruby(n dom.Ref) (w, h, asc float32) {
 	return w, asc + below, asc
 }
 
-// shiftY moves commands [c0, c1) down by dy, as move does.
-func (e *engine) shiftY(c0, c1 int, dy float32) { e.move(c0, c1, 0, dy) }
+// shiftY moves commands [c0, c1) down by dy, their glyphs exactly, so
+// that they round once where they end up.
+func (e *engine) shiftY(c0, c1 int, dy float32) { e.moveBy(c0, c1, 0, dy) }
 
 // rubyPair finds the rt ending the base segment that begins at start, and
 // the node after it.

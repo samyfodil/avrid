@@ -760,20 +760,34 @@ func baseRow(y float32) int32 { return int32(math.Floor(float64(y) + 0.5)) }
 // repen moves the glyphs among commands [c0, c1) dx right and dy down,
 // under a whole pixel each: Chrome paints a box's content at its
 // fractional position, its glyphs on their own subpixel steps and rows.
-func (e *engine) repen(c0, c1 int, dx, dy float32) { e.repenFrom(c0, c1, dx, dy, c0) }
+func (e *engine) repen(c0, c1 int, dx, dy float32) { e.repenFrom(c0, c1, dx, dy, c0, false) }
+
+// moveBy moves commands [c0, c1) dx right and dy down: by whole pixels,
+// then their glyphs and the boxes recorded for the mouse by the fraction
+// of one left, so that a box layout places keeps its fractional position,
+// as getBoundingClientRect finds it in Chrome.
+func (e *engine) moveBy(c0, c1 int, dx, dy float32) {
+	ix, iy := snap(dx), snap(dy)
+	e.list.translate(c0, c1, ix, iy)
+	e.repenFrom(c0, c1, dx-float32(ix), dy-float32(iy), c0, true)
+}
 
 // repenFrom is repen, the turned boxes in it, from command from on,
-// moving their content as they turn it.
-func (e *engine) repenFrom(c0, c1 int, dx, dy float32, from int) {
+// moving their content as they turn it, and if hits, the boxes recorded
+// for the mouse with it.
+func (e *engine) repenFrom(c0, c1 int, dx, dy float32, from int, hits bool) {
 	if dx == 0 && dy == 0 {
 		return
 	}
 	if t, ok := e.turnIn(from, c1); ok {
-		e.repenFrom(c0, int(t.c0), dx, dy, c0)
+		e.repenFrom(c0, int(t.c0), dx, dy, c0, hits)
 		tx, ty := unturn(t.turn, dx, dy)
-		e.repenFrom(int(t.c0), int(t.c1), tx, ty, int(t.c0)+1)
-		e.repenFrom(int(t.c1), c1, dx, dy, int(t.c1))
+		e.repenFrom(int(t.c0), int(t.c1), tx, ty, int(t.c0)+1, hits)
+		e.repenFrom(int(t.c1), c1, dx, dy, int(t.c1), hits)
 		return
+	}
+	if hits {
+		e.repenHits(c0, c1, dx, dy)
 	}
 	e.moveRounds(c0, c1, dx)
 	e.repenIcons(c0, c1, dx, dy)
