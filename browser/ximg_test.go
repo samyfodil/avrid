@@ -105,6 +105,15 @@ func TestDashedXformChrome(t *testing.T) {
 	}}})
 }
 
+// TestTranslucentSidesChrome draws borders of fewer than four sides,
+// solid and of one translucent color, which Blink fills as one path, the
+// sides' rectangles whole, nonzero: under transforms, where Skia fills
+// the path antialiased, and in boxes with an opacity, which cc folds into
+// that one draw.
+func TestTranslucentSidesChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"alphasides", nil}, {"alphafold", nil}})
+}
+
 // TestXformTextChrome draws text rotated, skewed and scaled: Skia rounds
 // the device matrix to 1/1024 for the glyphs, and Skrifa scales the
 // outlines it does not hint to 26.6 pixels.

@@ -353,6 +353,11 @@ func (o *orderer) foldColor(runs []Run, op float32) bool {
 					i += 3
 					continue
 				}
+				if as := o.e.alphaSidesAt(o.src, i); as != nil && as.hi <= r.Hi {
+					first = c
+					i = as.hi - 1
+					continue
+				}
 			case CmdShape:
 				if first != nil || (*Shape)(o.mem.Ptr(c.Mask)).Fill != 0 {
 					return false
@@ -2464,6 +2469,17 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 				ops.Push(b)
 				glyphs = false
 				i += 3
+				continue
+			}
+			if as := o.e.alphaSidesAt(o.src, i); c.Kind == CmdRect && as != nil && as.hi <= r.Hi {
+				for j := i + 1; j < as.hi; j++ {
+					if k := o.drawBox(&o.src[j]); k[2] > k[0] && k[3] > k[1] {
+						b = [4]int32{min(b[0], k[0]), min(b[1], k[1]), max(b[2], k[2]), max(b[3], k[3])}
+					}
+				}
+				ops.Push(b)
+				glyphs = false
+				i = as.hi - 1
 				continue
 			}
 			if glyph && glyphs && c.Color == text {

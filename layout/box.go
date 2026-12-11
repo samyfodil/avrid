@@ -1286,6 +1286,10 @@ func (e *engine) borders(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 		return
 	}
 	side := func(i int) uint32 { return sideColor(bs[i], i, color[i]) }
+	lo := e.list.Cmds.Len()
+	if vis, ok := translucentSides(bs, color, bw); ok && vis != [4]bool{true, true, true, true} {
+		defer e.addAlphaSides(lo, vis, x0, y0, x1, y1, bw)
+	}
 	if bw[0] > 0 {
 		e.side(bs[0], true, x0, y0, x1-x0, min(bw[0], y1-y0), x0, x1, side(0))
 	}

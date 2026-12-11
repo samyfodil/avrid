@@ -103,6 +103,17 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				i = ds.hi - 1
 				continue
 			}
+			if as := e.alphaSidesAt(src, i); as != nil && as.hi <= r.Hi {
+				group = e.lowerRects(group, &sides, frame)
+				sides.m, sides.at = rectSpace(mm, d, own)
+				e.lowerAlphaSides(src, as, &sides, frame)
+				c.Clip = kept
+				if clip != keepClip {
+					c.Clip = clip
+				}
+				i = as.hi - 1
+				continue
+			}
 			switch c.Kind {
 			case CmdLayer, CmdLayerEnd:
 				group = e.lowerRects(group, &sides, frame)
@@ -171,12 +182,8 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 					group = e.lowerRects(group, &sides, frame)
 				}
 				if group == nil {
-					sides.n, sides.m, sides.at = 0, mm, [2]int32{}
-					if d < 0 && own != nil {
-						if cm, ok := own.Parts.Canvas([2]float32{float32(own.BoxAt[0]), float32(own.BoxAt[1])}); ok {
-							sides.m, sides.at = cm, own.BoxAt
-						}
-					}
+					sides.n = 0
+					sides.m, sides.at = rectSpace(mm, d, own)
 				}
 				q := [4]int32{c.X - sides.at[0], c.Y - sides.at[1], c.X + c.W - sides.at[0], c.Y + c.H - sides.at[1]}
 				e.lowerQuad(&sides.m, q[0], q[1], q[2], q[3], group == nil)
@@ -205,6 +212,19 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 	e.fillThrough(nil)
 	e.clipLowered(src, runs, m, defs, frame)
 	return true
+}
+
+// rectSpace is the matrix rectangles drawn under mm go under, and the
+// point they are measured from: the corner of the box whose transforms
+// make mm, own, which Chrome draws the box from, for those of no group
+// waiting in it (d < 0), else the page's.
+func rectSpace(mm [6]float32, d int, own *Xform) ([6]float32, [2]int32) {
+	if d < 0 && own != nil {
+		if cm, ok := own.Parts.Canvas([2]float32{float32(own.BoxAt[0]), float32(own.BoxAt[1])}); ok {
+			return cm, own.BoxAt
+		}
+	}
+	return mm, [2]int32{}
 }
 
 // keepClip, passed to lowerXform as the clip, leaves the commands' own.

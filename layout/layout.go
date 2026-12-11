@@ -243,7 +243,10 @@ type engine struct {
 	// dashSides are the dashed and dotted sides drawn in transformed
 	// boxes, for a transform to stroke them again.
 	dashSides pagemem.Vec[dashSide]
-	dashPts   pagemem.Vec[float32]
+	// alphaSides are the borders of a few translucent sides Blink fills
+	// as one path.
+	alphaSides pagemem.Vec[alphaSides]
+	dashPts    pagemem.Vec[float32]
 	// clipRuns are runs of commands in transformed boxes clipped as
 	// Chrome clips them only once transformed.
 	clipRuns pagemem.Vec[clipRun]
