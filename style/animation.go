@@ -237,8 +237,8 @@ func (c *computer) effects(pass int, es []Effect, a *applier) {
 			continue
 		}
 		kf := sh.Keyframes.At(e.Keyframes)
-		if e.Running && composites(sh, kf) {
-			a.ext().Will |= WillComposite
+		if w := composites(sh, kf); e.Running && w != 0 {
+			a.ext().Will |= w
 		}
 		c.applyKeyframes(pass, css.PseudoElementNone, sh, kf, &an, e.Progress, a)
 	}
@@ -292,8 +292,8 @@ func (c *computer) animate(pass int, pseudo uint8, a *applier) {
 			// gives it its layer. Only the late pass knows whether the
 			// element is shown.
 			c.animating = c.animating || pass == passLate && running && !paused && !c.hidden
-			if running && composites(c.author, kf) {
-				a.ext().Will |= WillComposite
+			if w := composites(c.author, kf); running && w != 0 {
+				a.ext().Will |= w
 			}
 			if ok {
 				c.applyKeyframes(pass, pseudo, c.author, kf, an, p, a)
@@ -731,21 +731,26 @@ func (c *computer) applyKeyframes(pass int, pseudo uint8, sh *css.Sheet, kf *css
 	}
 }
 
-// composites reports whether keyframes kf of sheet sh animate opacity or a
-// transform, which Chrome composites while the animation has not ended.
-func composites(sh *css.Sheet, kf *css.Keyframes) bool {
+// composites is the Ext.Will bits of keyframes kf of sheet sh: those of
+// will-change naming what they animate of opacity and a transform, which
+// Chrome composites while the animation has not ended.
+func composites(sh *css.Sheet, kf *css.Keyframes) uint8 {
 	decls := sh.Decls.Slice()
+	var w uint8
 	for _, f := range sh.Frames.Slice()[kf.First : kf.First+kf.N] {
 		for _, d := range decls[f.Decls : f.Decls+f.NDecls] {
+			if d.Prop == css.PropCustom {
+				continue
+			}
 			switch Prop(d.Prop) {
-			case pOpacity, pTransform, pTranslate, pRotate, pScale:
-				if d.Prop != css.PropCustom {
-					return true
-				}
+			case pOpacity:
+				w |= WillComposite
+			case pTransform, pTranslate, pRotate, pScale:
+				w |= WillComposite | WillTransform
 			}
 		}
 	}
-	return false
+	return w
 }
 
 func isAnimProp(p Prop) bool {

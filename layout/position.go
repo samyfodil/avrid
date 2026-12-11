@@ -129,7 +129,8 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 		e.groups.At(int(e.group)).opacity = s.Opacity
 		if comp || alpha != 255 {
 			g := e.groups.At(int(e.group))
-			g.comp, g.calpha, g.from = comp, compositedAlpha(s.Opacity), uint32(bs.c0)
+			g.comp, g.direct, g.calpha, g.from = comp, comp, compositedAlpha(s.Opacity), uint32(bs.c0)
+			g.moving = s.Ext != 0 && s.X(e.mem).Will&style.WillTransform != 0
 			bs.comp = e.group + 1
 		}
 		if (alpha != 255 || comp) && e.fades.Cap() > 0 {

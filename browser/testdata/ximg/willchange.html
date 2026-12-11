@@ -1,0 +1,12 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 14px sans-serif }
+.w { will-change: opacity; opacity: .7; border: 2px solid black; padding: 4px; width: 300px; margin-bottom: 6px }
+.m { opacity: .3; border: 1px solid red }
+.n { opacity: .5; display: inline-block; background: #00f; color: white; padding: 2px }
+</style>
+<div class=w>x <span class=n>blue 0.5</span> y</div>
+<div class=w style="opacity:.6">x <div class=m>a <span class=n>nested</span> b</div> y</div>
+<div class=w style="will-change:transform">t <span class=n>blue</span> u</div>
+<div class=w style="opacity:.8; background:#ffd">bg <span class=n>blue</span> z</div>
+<div class=w style="opacity:.45">plain text only</div>

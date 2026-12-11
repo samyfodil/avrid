@@ -1284,9 +1284,10 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 				}
 			case equalFold(w, "will-change"), equalFold(w, "none"), equalFold(w, "all"), equalFold(w, "default"):
 				return false
-			case equalFold(w, "opacity"), equalFold(w, "transform"), equalFold(w, "translate"), equalFold(w, "rotate"),
-				equalFold(w, "scale"):
-				v = WillComposite
+			case equalFold(w, "opacity"):
+				v |= WillComposite
+			case equalFold(w, "transform"), equalFold(w, "translate"), equalFold(w, "rotate"), equalFold(w, "scale"):
+				v |= WillComposite | WillTransform
 			}
 			if r.done() {
 				break

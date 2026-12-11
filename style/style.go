@@ -863,9 +863,9 @@ type Ext struct {
 	// turns its content, laid out as horizontal text, with TransformTurn:
 	// TurnCW or TurnCCW, before its own transforms.
 	Turn uint8
-	// Will is WillComposite if Chrome composites the box in a layer of its
-	// own: will-change names opacity or a transform, or an animation of
-	// one has not ended.
+	// Will has WillComposite if Chrome composites the box in a layer of
+	// its own: will-change names opacity or a transform, or an animation
+	// of one has not ended; and WillTransform if it is a transform.
 	Will uint8
 	// Isolate is isolation: isolate, which makes the box a stacking
 	// context.
@@ -970,8 +970,13 @@ const (
 	Preserve3D
 )
 
-// WillComposite is the Ext.Will bit.
-const WillComposite = 1
+// The Ext.Will bits: WillComposite, and WillTransform if it is for a
+// transform, which keeps Chrome from drawing the box's text LCD
+// antialiased.
+const (
+	WillComposite = 1 << iota
+	WillTransform
+)
 
 // T3Fn is a function of a transform list with a 3D one, Kind one of the
 // T3 constants, its arguments in V.

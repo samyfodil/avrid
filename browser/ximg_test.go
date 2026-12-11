@@ -74,8 +74,11 @@ func TestImageBoxChrome(t *testing.T) {
 // strokes, but text, which it draws in a layer, nested in others.
 // Opacitynested nests a box with two layers in another, each a surface of
 // its own, at opacities whose rounding tells how the compositor scales.
+// Willchange takes boxes composited for will-change: one with more than
+// one layer is a surface, text stays LCD on what is opaque under it
+// whatever the opacity, and never for a transform.
 func TestOpacityLayerChrome(t *testing.T) {
-	ximgShots(t, []ximgCase{{"opacitytext", nil}, {"opacityfold", nil}, {"opacitynested", nil}})
+	ximgShots(t, []ximgCase{{"opacitytext", nil}, {"opacityfold", nil}, {"opacitynested", nil}, {"willchange", nil}})
 }
 
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,

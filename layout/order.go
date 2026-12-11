@@ -45,8 +45,11 @@ type group struct {
 	// opacity as it paints it. surface is set if Chrome draws more than
 	// one layer for it, in a surface of their own, which its compositor
 	// draws with opacity calpha (see LayerSurface): in a composited box,
-	// one not comp is drawn in a layer that ends so.
-	comp, apart, surface bool
+	// one not comp is drawn in a layer that ends so. direct is set if the
+	// box is composited for itself, as will-change asks, and moving if
+	// for a transform, which keeps Chrome from drawing its text LCD
+	// antialiased.
+	comp, apart, surface, direct, moving bool
 	// wrap is set for a group roundClipped makes for boxes that paint
 	// outside a rounded clip's group, clipped as it is.
 	wrap      bool
@@ -487,6 +490,16 @@ func (o *orderer) compositeGroups() {
 	var surfaces []bool
 	for g := range o.groups {
 		gr := &o.groups[g]
+		if gr.moving && !o.out.GrayText {
+			for j := gr.from; j < gr.end; j++ {
+				switch c := &o.src[j]; c.Kind {
+				case CmdGlyphLCD:
+					c.Kind = CmdGlyphGray
+				case CmdGlyphLCDMask:
+					c.Kind = CmdGlyphGrayMask
+				}
+			}
+		}
 		if !gr.apart {
 			continue
 		}
@@ -505,13 +518,13 @@ func (o *orderer) compositeGroups() {
 	if l.Composited.Cap() == 0 {
 		l.Composited = pagemem.NewVec[Composited](o.frame, len(rs))
 	}
-	// cc keeps LCD text in a layer only on what is opaque in it, and only
-	// if it draws the layer opaque, as it does the layers of a box it
-	// draws whole before its opacity.
+	// cc keeps LCD text in a layer only on what is opaque in it, whatever
+	// the opacity it draws the layer with: a box drawn in one layer, or
+	// the layers of one it draws in a surface.
 	var opaque [][2]uint32
 	kept := o.e.lcdKept.Slice()
 	for i, r := range rs {
-		if alphas[i] == 255 {
+		if alphas[i] == 255 || !surfaces[i] {
 			opaque = append(opaque, r)
 			continue
 		}
@@ -1271,7 +1284,8 @@ func (o *orderer) grayInks(pins [][2]uint32, of []int, n int) {
 
 // textRect is the rectangle Blink checks glyph command i, c, is on an
 // opaque fill in: its ink, past which its antialiasing reaches a pixel,
-// with the text's box from its pen.
+// with the text's box from its pen, as tall as its font's ascent and
+// descent from its baseline.
 func (o *orderer) textRect(i uint32, c *Cmd) [4]int32 {
 	r := [4]int32{c.X + 1, c.Y + 1, c.X + c.W - 1, c.Y + c.H - 1}
 	ps := o.e.pens.Slice()
@@ -1282,6 +1296,12 @@ func (o *orderer) textRect(i uint32, c *Cmd) [4]int32 {
 		_, sub := glyphAt(p.x, p.round)
 		if m := o.e.glyph(int(p.face), p.g, p.size, sub, int(p.blur), int(p.syn)); int32(m.W) == c.W {
 			r[0] = min(r[0], c.X-int32(m.Left))
+			if f := o.e.fc.Face(int(p.face)); f != nil && f.UnitsPerEm > 0 {
+				base := c.Y - int32(m.Top) - int32(math.Floor(float64(-p.gy)+0.5))
+				asc := int32(math.Round(float64(f.Ascent * p.size / f.UnitsPerEm)))
+				desc := int32(math.Round(float64(-f.Descent * p.size / f.UnitsPerEm)))
+				r[1], r[3] = min(r[1], base-asc), max(r[3], base+desc)
+			}
 		}
 	}
 	return r

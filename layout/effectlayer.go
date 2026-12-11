@@ -15,14 +15,15 @@ import (
 // A chunk is what a box with a layer of its own paints, within one
 // overflow clip, and the commands are taken in the stream's order, n0
 // long. An effect around a transform, a mask, a backdrop filter or a
-// composited box or in the top layer is left drawn as one layer.
+// composited box or in the top layer is left drawn as one layer; a box
+// composited for itself is drawn in a surface if it has more than one.
 func (e *engine) compositeEffects(n0 uint32) {
 	e.lcdKept = pagemem.NewVec[uint32](e.scratch, 0)
 	l := e.list
 	groups := e.groups.Slice()
 	for g := range groups {
 		if gr := &groups[g]; gr.surface {
-			gr.comp, gr.surface = false, false
+			gr.comp, gr.surface = gr.direct, false
 		}
 	}
 	runs := l.runs.Slice()
@@ -32,11 +33,15 @@ func (e *engine) compositeEffects(n0 uint32) {
 	z.tainted = tainted.Slice()
 	for g := 1; g < len(groups); g++ {
 		gr := &groups[g]
-		fades = fades || gr.alpha != 255 && !gr.comp
-		if gr.xform != 0 || gr.mask != 0 || gr.backdrop != 0 || gr.comp || gr.top != 0 {
-			for k := uint32(g); k != 0 && !z.tainted[k]; k = groups[k].parent {
-				z.tainted[k] = true
-			}
+		fades = fades || gr.alpha != 255
+		from := uint32(g)
+		if gr.direct && gr.xform == 0 && gr.mask == 0 && gr.backdrop == 0 && gr.top == 0 {
+			from = gr.parent
+		} else if !gr.comp && gr.xform == 0 && gr.mask == 0 && gr.backdrop == 0 && gr.top == 0 {
+			continue
+		}
+		for k := from; k != 0 && !z.tainted[k]; k = groups[k].parent {
+			z.tainted[k] = true
 		}
 	}
 	if !fades {
@@ -259,7 +264,7 @@ func (z *effectLayers) composite() {
 			outer = !slices.Contains(comps, p) && !z.groups[p].comp
 		}
 		if gr := &z.groups[g]; gr.from < gr.end {
-			gr.comp, gr.surface = outer, true
+			gr.comp, gr.surface = gr.comp || outer, true
 		}
 	}
 	// A kept layer's id goes into none.
