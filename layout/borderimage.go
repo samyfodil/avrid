@@ -187,7 +187,7 @@ func (e *engine) imageTiles(pix, grad pagemem.Ref, src [4]float32, dst [4]int32,
 	}
 	clip := [4]int32{dst[0], dst[1], dst[0] + dst[2], dst[1] + dst[3]}
 	if pix != 0 {
-		e.pictureTiles(pix, src, clip, scale, phase, space)
+		e.pictureTiles(pix, src, clip, paintArea{clip: clip, lim: clip}, scale, phase, space, false)
 		return
 	}
 	e.gradientTiles(grad, src, paintArea{clip: clip, lim: clip}, scale, phase, space)
@@ -259,13 +259,13 @@ func mapGradient(g *Gradient, sx, sy, kx, ky float32) {
 	g.P[2], g.P[3] = g.P[2]*kx, g.P[3]*ky
 }
 
-// pictureTiles draws the part src of image pix in tiles within clip (x0,
-// y0, x1, y1), scaled by scale, from phase, spaced apart by space, as
-// Blink's CreatePatternShader draws an image's part: it records drawing
-// that part, strictly, into a tile with the spacing, and Skia's picture
-// shader draws the recording, scaled, into an image of whole pixels it
-// then samples.
-func (e *engine) pictureTiles(pix pagemem.Ref, src [4]float32, clip [4]int32, scale, phase, space [2]float32) {
+// pictureTiles draws the part src of image pix in tiles within area,
+// painting dest (x0, y0, x1, y1), scaled by scale, from phase, spaced
+// apart by space, as Blink's CreatePatternShader draws an image's part:
+// it records drawing that part, strictly, into a tile with the spacing,
+// and Skia's picture shader draws the recording, scaled, into an image of
+// whole pixels it then samples, in floats with highp (see tileBitmap).
+func (e *engine) pictureTiles(pix pagemem.Ref, src [4]float32, dest [4]int32, area paintArea, scale, phase, space [2]float32, highp bool) {
 	sub := [4]int32{int32(math.Floor(float64(src[0]))), int32(math.Floor(float64(src[1])))}
 	sub[2] = int32(math.Ceil(float64(src[0]+src[2]))) - sub[0]
 	sub[3] = int32(math.Ceil(float64(src[1]+src[3]))) - sub[1]
@@ -275,7 +275,7 @@ func (e *engine) pictureTiles(pix pagemem.Ref, src [4]float32, clip [4]int32, sc
 	}
 	if space == [2]float32{} && sub == [4]int32{0, 0, int32(im.W), int32(im.H)} {
 		// The whole image, unspaced, is Skia's image shader's tile.
-		e.shaderTiles(pix, sub, clip, scale, phase, space, [2]float32{1, 1})
+		e.shaderTiles(pix, sub, dest, area, scale, phase, space, [2]float32{1, 1})
 		return
 	}
 	// The tile, in the image's pixels and in the canvas's, and the image
@@ -291,24 +291,25 @@ func (e *engine) pictureTiles(pix pagemem.Ref, src [4]float32, clip [4]int32, sc
 		}
 		k[a] = float32(size[a]) / tile[a]
 	}
-	e.shaderTiles(e.tileBitmap(pix, sub, size, [2]float32{float32(sub[2]) * k[0], float32(sub[3]) * k[1]}), sub, clip, scale, phase, space, k)
+	e.shaderTiles(e.tileBitmap(pix, sub, size, [2]float32{float32(sub[2]) * k[0], float32(sub[3]) * k[1]}, highp), sub, dest, area, scale, phase, space, k)
 }
 
 // shaderTiles draws bmp, the tile of the part sub of an image, within
-// clip as Blink's Image::DrawPattern places it: at the canvas's point the
-// part's origin scales to from phase, repeated along an axis unless the
-// clip is within the tile there, as its ComputeTileMode says.
-func (e *engine) shaderTiles(bmp pagemem.Ref, sub [4]int32, clip [4]int32, scale, phase, space, k [2]float32) {
+// area as Blink's Image::DrawPattern places it to paint dest: at the
+// canvas's point the part's origin scales to from phase, repeated along
+// an axis unless dest is within the tile there, as its ComputeTileMode
+// says.
+func (e *engine) shaderTiles(bmp pagemem.Ref, sub, dest [4]int32, area paintArea, scale, phase, space, k [2]float32) {
 	var at, dev [2]float32
 	var rep uint32
 	for a := range 2 {
 		at[a] = float32(float32(sub[a])*scale[a]) + phase[a]
 		dev[a] = float32(float32(sub[a+2])*scale[a]) + space[a]
-		if float32(clip[a]) < at[a] || float32(clip[a+2]) > at[a]+dev[a] {
+		if float32(dest[a]) < at[a] || float32(dest[a+2]) > at[a]+dev[a] {
 			rep |= 1 << a
 		}
 	}
-	e.repeatTile(bmp, paintArea{clip: clip, lim: clip}, at, dev, scale, k, rep)
+	e.repeatTile(bmp, area, at, dev, scale, k, rep)
 }
 
 // gradientTiles draws the part src of gradient grad's image in tiles as
@@ -430,10 +431,12 @@ func (e *engine) tileImage(ref pagemem.Ref, out []byte, w, h int) pagemem.Ref {
 // tileBitmap is the image of size whole pixels Skia's picture shader
 // draws a tile into: the part sub (x, y, w, h) of image pix drawn by
 // drawImageRect, strictly, onto the rectangle from the origin to d,
-// antialiased, as its raster pipeline draws it: sampled by the lowp
-// bilerp_clamp_8888 stage, each partly covered pixel lerped from
-// transparent by its coverage, from the rectangle's edges in 24.8.
-func (e *engine) tileBitmap(pix pagemem.Ref, sub [4]int32, size [2]int32, d [2]float32) pagemem.Ref {
+// antialiased, each partly covered pixel, from the rectangle's edges in
+// 24.8, scaled by its coverage: with highp, as Chrome draws a background
+// image's tile, sampled in floats (see highpSample); else as it draws a
+// border image's, by the lowp bilerp_clamp_8888 stage, a partly covered
+// pixel lerped from transparent.
+func (e *engine) tileBitmap(pix pagemem.Ref, sub [4]int32, size [2]int32, d [2]float32, highp bool) pagemem.Ref {
 	src := (*Image)(e.mem.Ptr(pix))
 	e.list.Copied = e.list.Copied || !src.Kept
 	w, h := int(size[0]), int(size[1])
@@ -452,7 +455,8 @@ func (e *engine) tileBitmap(pix pagemem.Ref, sub [4]int32, size [2]int32, d [2]f
 		if cy == 0 {
 			break
 		}
-		sy, ty := kernels.LowpCoord(fma32(float32(y)+0.5, inv[1], 0))
+		v := fma32(float32(y)+0.5, inv[1], 0)
+		sy, ty := kernels.LowpCoord(v)
 		rowA, rowB := in[clampTo(sy, sub[1], sub[3])*stride:], in[clampTo(sy+1, sub[1], sub[3])*stride:]
 		row := out[y*os:]
 		for x := range w {
@@ -460,23 +464,60 @@ func (e *engine) tileBitmap(pix pagemem.Ref, sub [4]int32, size [2]int32, d [2]f
 			if cx == 0 {
 				break
 			}
-			sx, t := kernels.LowpCoord(fma32(float32(x)+0.5, inv[0], 0))
+			u, p, c := fma32(float32(x)+0.5, inv[0], 0), row[4*x:4*x+4], cx*cy>>8
+			if highp {
+				highpSample(p, in, stride, sub, u, v, c)
+				continue
+			}
+			sx, t := kernels.LowpCoord(u)
 			a, b := 4*clampTo(sx, sub[0], sub[2]), 4*clampTo(sx+1, sub[0], sub[2])
-			p := row[4*x : 4*x+4]
 			for ch := range 4 {
 				top := kernels.LowpLerpX(uint16(rowA[a+ch]), uint16(rowA[b+ch]), t)
 				bot := kernels.LowpLerpX(uint16(rowB[a+ch]), uint16(rowB[b+ch]), t)
 				p[ch] = byte(kernels.LowpLerpY(top, bot, ty))
 			}
-			if c := cx * cy >> 8; c < 256 {
+			if c < 256 {
 				for ch := range 4 {
-					p[ch] = byte((uint32(p[ch])*min(c, 255) + 255) >> 8)
+					p[ch] = byte((uint32(p[ch])*c + 255) >> 8)
 				}
 			}
 		}
 		copy(row[4*w:4*w+4], row[4*w-4:4*w])
 	}
 	return e.tileImage(ref, out, w, h)
+}
+
+// highpSample sets p to the part sub (x, y, w, h) of image pixels in, rows
+// stride bytes apart, sampled at (u, v) as Skia's highp bilinear stages
+// sample it, clamped to the part, and scaled by coverage c in 256ths in
+// floats unless it is whole.
+func highpSample(p, in []byte, stride int, sub [4]int32, u, v float32, c uint32) {
+	at := func(f float32, off, n int32) int {
+		return int(off + min(max(int32(math.Floor(float64(f))), 0), n-1))
+	}
+	fx, fy := u+0.5, v+0.5
+	fx, fy = fx-float32(math.Floor(float64(fx))), fy-float32(math.Floor(float64(fy)))
+	wx, wy := [2]float32{1 - fx, fx}, [2]float32{1 - fy, fy}
+	xs := [2]int{4 * at(u-0.5, sub[0], sub[2]), 4 * at(u+0.5, sub[0], sub[2])}
+	ys := [2]int{at(v-0.5, sub[1], sub[3]) * stride, at(v+0.5, sub[1], sub[3]) * stride}
+	var s [4]float32
+	for j := range 2 {
+		for k := range 2 {
+			wt := wx[k] * wy[j]
+			for ch := range 4 {
+				s[ch] = fma32(wt, float32(in[ys[j]+xs[k]+ch])*(1/255.0), s[ch])
+			}
+		}
+	}
+	if c < 256 {
+		k := float32(c) * (1 / 255.0)
+		for ch := range s {
+			s[ch] *= k
+		}
+	}
+	for ch := range 4 {
+		p[ch] = byte(math.RoundToEven(float64(s[ch] * 255)))
+	}
 }
 
 // tileT is g's position at pixel (x, y) of the bitmap of a tile, which

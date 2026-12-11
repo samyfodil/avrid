@@ -199,10 +199,15 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 		}
 		if pix != 0 {
 			c0 := e.list.Cmds.Len()
-			e.imageLayer(pix, size.Flags&style.BgContain != 0, tw, th, nw, nh,
-				[2]float32{float32(origin[0]) + pos.Pos[0], float32(origin[1]) + pos.Pos[1]},
-				[2]float32{ow, oh}, [2]float32{pos.Pct[0] / 100, pos.Pct[1] / 100},
-				rep, clip, dest, cr)
+			contain := size.Flags&style.BgContain != 0
+			if rep&(style.BgSpaceX|style.BgSpaceY|style.BgRoundX|style.BgRoundY) != 0 {
+				e.imageSpaced(pix, contain, size, pos, rep, tw, th, nw, nh, origin, clip, dest, cr)
+			} else {
+				e.imageLayer(pix, contain, tw, th, nw, nh,
+					[2]float32{float32(origin[0]) + pos.Pos[0], float32(origin[1]) + pos.Pos[1]},
+					[2]float32{ow, oh}, [2]float32{pos.Pct[0] / 100, pos.Pct[1] / 100},
+					rep, clip, dest, cr)
+			}
 			if e.bgBox > 0 && e.list.Cmds.Len() > c0 {
 				d := [4]int32{max(dest[0], lim[0]), max(dest[1], lim[1]), min(dest[2], lim[2]), min(dest[3], lim[3])}
 				r := [4]float32{float32(d[0]), float32(d[1]), float32(d[2]), float32(d[3])}
@@ -273,16 +278,32 @@ func (e *engine) fixedMoves() [][2]int32 {
 // leaves. It is painted in dest within clip, whose corner radii are cr.
 // Blink rounds a contained tile's side that does not fit the area.
 func (e *engine) imageLayer(pix pagemem.Ref, contain bool, tw, th, nw, nh float32, at, area, pct [2]float32, rep uint32, clip, dest [4]int32, cr *[4][2]float32) {
+	n := imageTile(contain, tw, th)
+	var p [2]float32
+	for a := range 2 {
+		p[a] = lu(at[a] + float32(pct[a]*(area[a]-n[a])))
+	}
+	e.imageAt(pix, n, p, [2]float32{nw, nh}, rep, clip, dest, cr)
+}
+
+// imageTile is the size Blink gives a background image's tile tw×th, in
+// LayoutUnits; a contained tile's sides it rounds.
+func imageTile(contain bool, tw, th float32) [2]float32 {
 	n := [2]float32{lu(tw), lu(th)}
 	if contain {
 		n = [2]float32{max(float32(snap(n[0])), 1), max(float32(snap(n[1])), 1)}
 	}
-	nat := [2]float32{nw, nh}
+	return n
+}
+
+// imageAt draws image pix of natural size nat in tiles of size n, one at
+// p, as imageLayer does.
+func (e *engine) imageAt(pix pagemem.Ref, n, p, nat [2]float32, rep uint32, clip, dest [4]int32, cr *[4][2]float32) {
 	var start, src [2][2]float32
 	var lim [4]int32
 	var mode uint32
 	for a := range 2 {
-		p := lu(at[a] + float32(pct[a]*(area[a]-n[a])))
+		p := p[a]
 		repeat := rep&(style.BgNoRepeatX<<a) == 0
 		s, l0, l1, r := tileAxis(p, n[a], dest[a], dest[a+2], repeat)
 		if l1 <= l0 {

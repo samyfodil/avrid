@@ -483,13 +483,15 @@ Each test:
   places a layer in the viewport, as `scroll` inside a transformed box, `local`
   positions and paints a layer in what a scroll container scrolls, as if that
   were its padding box, under its content and with it as it scrolls, and as
-  `scroll` on a box that does not scroll. A gradient layer's tiles are sized,
-  placed, spaced (`space`) and rounded (`round`) in LayoutUnits as Blink's
-  BackgroundImageGeometry does it, and drawn as Skia draws Blink's generated
-  image: one tile that covers the area in one piece, its last column and row
-  antialiased, and tiles off whole pixels as Skia's picture shader repeats
-  them, pixel for pixel with Chrome (`TestBackgroundTilesChrome`); a bitmap
-  image's `space` and `round` repeat it, and `conic-gradient()` draws nothing.
+  `scroll` on a box that does not scroll. A layer's tiles are sized, placed,
+  spaced (`space`) and rounded (`round`) in LayoutUnits as Blink's
+  BackgroundImageGeometry does it; a gradient's are drawn as Skia draws
+  Blink's generated image: one tile that covers the area in one piece, its
+  last column and row antialiased, and tiles off whole pixels as Skia's
+  picture shader repeats them; an image's spaced tiles as the picture
+  shader Blink makes of the image and its spacing draws them; all pixel for
+  pixel with Chrome (`TestBackgroundTilesChrome`). An SVG image's `space`
+  and `round` repeat it, and `conic-gradient()` draws nothing.
   Chrome paints a `local` layer of a box only a script scrolls (`overflow:
   hidden`) with the box, before its border, so under rounded corners its edge,
   and a gradient's dither, can differ; a `local` layer under one that stays put

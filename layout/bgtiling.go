@@ -55,18 +55,18 @@ func tilePhase(position, extent int32) int32 {
 	return extent - position%extent
 }
 
-// bgTiling is where Blink's BackgroundImageGeometry puts the tiles of an
-// image with no natural size, a gradient, in LayoutUnits: each tile, the
-// canvas point the tiles repeat from, and the space between them; dest,
-// the snapped rect they paint (x0, y0, x1, y1 in pixels); whether one
-// tile covers it, as OptimizeToSingleTileDraw finds; the scale the
-// tiles are drawn with; and the axes along which it is not repeated.
+// bgTiling is where Blink's BackgroundImageGeometry puts the tiles of a
+// background image, in LayoutUnits: each tile, the canvas point the tiles
+// repeat from, and the space between them; dest, the snapped rect they
+// paint (x0, y0, x1, y1 in pixels); whether one tile covers it, as
+// OptimizeToSingleTileDraw finds; the size Blink scales the image to,
+// dest's where it is within half a pixel of the tile's; and the axes
+// along which it is not repeated.
 type bgTiling struct {
-	tile, at, space [2]int32
-	dest            [4]int32
-	one             bool
-	scale           [2]float32
-	once            [2]bool
+	tile, at, space, ref [2]int32
+	dest                 [4]int32
+	one                  bool
+	once                 [2]bool
 }
 
 // Repeat styles along an axis.
@@ -80,22 +80,39 @@ const (
 // gradientTiling is the bgTiling of a background layer with no natural
 // size, of size, position pos and repeat flags rep, positioned in origin
 // and painted in dest, within clip.
-func gradientTiling(size, pos style.BgItem, rep uint32, origin, clip, dest [4]int32) (t bgTiling, ok bool) {
+func gradientTiling(size, pos style.BgItem, rep uint32, origin, clip, dest [4]int32) (bgTiling, bool) {
+	var tile [2]int32
+	for a := range 2 {
+		area := (origin[a+2] - origin[a]) * 64
+		tile[a] = area
+		if !sizeAuto(size, a) {
+			tile[a] = max(luLength(size.Size[a], size.SizePct[a], area), 0)
+		}
+	}
+	return layTiles(tile, size, pos, rep, origin, clip, dest)
+}
+
+// sizeAuto reports whether background size it is auto along axis a.
+func sizeAuto(it style.BgItem, a int) bool {
+	f := it.Flags
+	return f&((style.BgSizePxX|style.BgSizePctX)<<(2*a)) == 0 || f&(style.BgCover|style.BgContain) != 0
+}
+
+// layTiles is the bgTiling of a background layer of tiles of size tile
+// before they are rounded, from size, position pos and repeat flags rep,
+// positioned in origin and painted in dest, within clip.
+func layTiles(tile [2]int32, size, pos style.BgItem, rep uint32, origin, clip, dest [4]int32) (t bgTiling, ok bool) {
 	var area, off, avail, phase [2]int32
 	var mode [2]int
 	var auto [2]bool
 	// The unsnapped and snapped destination: x, y, width, height.
 	var ud, sd [4]int32
+	t.tile = tile
 	for a := range 2 {
 		area[a] = (origin[a+2] - origin[a]) * 64
 		off[a] = (origin[a] - dest[a]) * 64
 		ud[a], ud[a+2] = dest[a]*64, (dest[a+2]-dest[a])*64
-		f := size.Flags
-		auto[a] = f&((style.BgSizePxX|style.BgSizePctX)<<(2*a)) == 0 || f&(style.BgCover|style.BgContain) != 0
-		t.tile[a] = area[a]
-		if !auto[a] {
-			t.tile[a] = max(luLength(size.Size[a], size.SizePct[a], area[a]), 0)
-		}
+		auto[a] = sizeAuto(size, a)
 		switch {
 		case rep&(style.BgNoRepeatX<<a) != 0:
 			mode[a] = tileNoRepeat
@@ -177,16 +194,36 @@ func gradientTiling(size, pos style.BgItem, rep uint32, origin, clip, dest [4]in
 		step := t.tile[a] + t.space[a]
 		t.at[a] = t.dest[a]*64 + -phase[a]%step
 		d := t.dest[a+2] - t.dest[a]
-		ref := t.tile[a]
+		t.ref[a] = t.tile[a]
 		if diff := t.tile[a] - d*64; diff >= -32 && diff <= 32 {
-			ref = d * 64
+			t.ref[a] = d * 64
 		}
-		t.scale[a] = float32(ref) / 64 / (float32(t.tile[a]) / 64)
 		if t.at[a] > t.dest[a]*64 || t.dest[a]*64+ud[a+2] > t.at[a]+t.tile[a] {
 			t.one = false
 		}
 	}
 	return t, true
+}
+
+// lim is the part of clip the tiles are drawn in: along an axis they do
+// not repeat along, only the snapped extent of the one tile.
+func (t *bgTiling) lim(clip [4]int32) ([4]int32, bool) {
+	lim := clip
+	for a := range 2 {
+		if t.once[a] {
+			lim[a], lim[a+2] = max(lim[a], t.at[a]>>6), min(lim[a+2], luRound(t.at[a]+t.tile[a]))
+		}
+	}
+	return lim, lim[2] > lim[0] && lim[3] > lim[1]
+}
+
+// floats is the point the tiles repeat from, and the space between them,
+// in pixels.
+func (t *bgTiling) floats() (at, space [2]float32) {
+	for a := range 2 {
+		at[a], space[a] = float32(t.at[a])/64, float32(t.space[a])/64
+	}
+	return at, space
 }
 
 // gradientLayer draws background layer ref, gradient img with stops, as
@@ -201,25 +238,23 @@ func (e *engine) gradientLayer(ref pagemem.Ref, img *style.Image, stops []style.
 	if !ok {
 		return
 	}
-	lim := clip
-	whole := true
-	for a := range 2 {
-		if t.once[a] {
-			lim[a], lim[a+2] = max(lim[a], t.at[a]>>6), min(lim[a+2], luRound(t.at[a]+t.tile[a]))
-		}
-		whole = whole && t.at[a]&63 == 0 && t.tile[a]&63 == 0 && t.space[a] == 0 && t.scale[a] == 1
-	}
-	if lim[2] <= lim[0] || lim[3] <= lim[1] {
+	lim, ok := t.lim(clip)
+	if !ok {
 		return
+	}
+	whole := true
+	var scale [2]float32
+	for a := range 2 {
+		whole = whole && t.at[a]&63 == 0 && t.tile[a]&63 == 0 && t.space[a] == 0 && t.ref[a] == t.tile[a]
+		scale[a] = float32(t.ref[a]) / 64 / (float32(t.tile[a]) / 64)
 	}
 	tw, th := float32(t.tile[0])/64, float32(t.tile[1])/64
 	grad := e.gradient(ref, img, stops, tw, th)
 	skia := (*Gradient)(e.mem.Ptr(grad)).Skia != 0
 	one := t.one && !tiles
 	if !whole && !one {
-		at := [2]float32{float32(t.at[0]) / 64, float32(t.at[1]) / 64}
-		space := [2]float32{float32(t.space[0]) / 64, float32(t.space[1]) / 64}
-		e.gradientTiles(grad, [4]float32{0, 0, tw, th}, paintArea{clip, lim, cr}, t.scale, at, space)
+		at, space := t.floats()
+		e.gradientTiles(grad, [4]float32{0, 0, tw, th}, paintArea{clip, lim, cr}, scale, at, space)
 		return
 	}
 	sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
@@ -262,4 +297,37 @@ func (e *engine) gradientLayer(ref pagemem.Ref, img *style.Image, stops []style.
 	if !one {
 		sh.Repeated = 1
 	}
+}
+
+// imageSpaced draws bitmap layer pix of natural size nw×nh, its tile
+// tw×th spaced or rounded, laid out as gradientTiling lays out a
+// gradient's tiles: spaced tiles as Blink's CreatePatternShader draws
+// them, the others as imageLayer draws an image's.
+func (e *engine) imageSpaced(pix pagemem.Ref, contain bool, size, pos style.BgItem, rep uint32, tw, th, nw, nh float32, origin, clip, dest [4]int32, cr *[4][2]float32) {
+	n := imageTile(contain, tw, th)
+	t, ok := layTiles([2]int32{int32(n[0] * 64), int32(n[1] * 64)}, size, pos, rep, origin, clip, dest)
+	if !ok {
+		return
+	}
+	at, space := t.floats()
+	nat := [2]float32{nw, nh}
+	if t.space != [2]int32{} {
+		lim, ok := t.lim(clip)
+		if !ok {
+			return
+		}
+		var scale [2]float32
+		for a := range 2 {
+			scale[a] = float32(t.ref[a]) / 64 / nat[a]
+		}
+		e.pictureTiles(pix, [4]float32{0, 0, nw, nh}, t.dest, paintArea{clip, lim, cr}, scale, at, space, true)
+		return
+	}
+	var once uint32
+	for a := range 2 {
+		if t.once[a] {
+			once |= style.BgNoRepeatX << a
+		}
+	}
+	e.imageAt(pix, [2]float32{float32(t.tile[0]) / 64, float32(t.tile[1]) / 64}, at, nat, once, clip, dest, cr)
 }
