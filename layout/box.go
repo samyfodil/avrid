@@ -1319,7 +1319,12 @@ func (e *engine) borders(bs *[4]style.BorderStyle, color [4]uint32, x0, y0, x1, 
 		}
 		e.borders(&os, color, x0, y0, x1, y1, ow, r)
 		ir := insetRadii(r, off)
+		// Only the outer stripe reaches the bleed layer's edge; the inner
+		// one is rounded, or clipped to the border's middle.
+		bleeding := e.bleeding
+		e.bleeding = false
 		e.borders(&is, color, x0+off[3], y0+off[0], x1-off[1], y1-off[2], iw, &ir)
+		e.bleeding = bleeding
 		return
 	}
 	if *r != ([4][2]float32{}) {
@@ -1940,32 +1945,40 @@ func closedDashGap(length, dash, gap float32) float32 {
 	return maxGap
 }
 
-// sideColor shades inset and outset borders the way Blink does: the dark
-// sides (top and left of inset) darken unless the color is near black,
-// the light ones lighten when it is darker than Blink's lightened black.
+// sideColor shades inset and outset borders the way Blink's
+// CalculateInsetOutsetColor does: the dark sides (top and left of inset)
+// darken, and the light ones keep the color, unless it is too dark to
+// stand out enough from its darkened shade, a contrast ratio under 1.75,
+// when they lighten it.
 func sideColor(bs style.BorderStyle, side int, c uint32) uint32 {
 	if bs != style.BorderInset && bs != style.BorderOutset {
 		return c
 	}
+	d := dark(c)
 	if (side == 0 || side == 3) == (bs == style.BorderInset) {
-		if diff2(c, 0) > diff2(c, 0x202020) {
-			return dark(c)
-		}
+		return d
+	}
+	// Blink skips the ratio for colors it is known to be enough for.
+	if c&0xff >= 150 || c>>8&0xff >= 92 {
 		return c
 	}
-	if diff2(c, 0) < diff2(0x545454, 0) {
+	a, b := luminance(c)+0.05, luminance(d)+0.05
+	if max(a, b)/min(a, b) < 1.75 {
 		return light(c)
 	}
 	return c
 }
 
-func diff2(c, rgb uint32) int {
-	s := 0
-	for k := 0; k < 24; k += 8 {
-		d := int(c>>k&0xff) - int(rgb>>k&0xff)
-		s += d * d
+// luminance is c's relative luminance, as color_utils computes it.
+func luminance(c uint32) float32 {
+	lin := func(v uint32) float32 {
+		x := float32(v) / 255
+		if x <= 0.04045 {
+			return x / 12.92
+		}
+		return float32(math.Pow(float64((x+0.055)/1.055), 2.4))
 	}
-	return s
+	return 0.2126*lin(c&0xff) + 0.7152*lin(c>>8&0xff) + 0.0722*lin(c>>16&0xff)
 }
 
 func channels(c uint32) (r, g, b float32) {
