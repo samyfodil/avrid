@@ -509,8 +509,8 @@ Each test:
   under a transform is drawn through it as Skia draws an image under the
   canvas's matrix, which is made as Chrome's property trees make it: the
   transforms composed in floats where they keep the box upright and in
-  doubles otherwise, about their origin from the box's corner, then moved
-  to where the box is. Its edges are antialiased, it is sampled from the
+  doubles otherwise, the functions of `transform` among them, about their
+  origin from the box's corner, then moved to where the box is. Its edges are antialiased, it is sampled from the
   level cc decodes for the scale the matrix draws it at, and an opacity
   whose layer draws only it is folded into it, pixel for pixel with Chrome
   but for a level at a few pixels of turned images
@@ -521,7 +521,10 @@ Each test:
   cut to 256ths of a pixel, and the rest filled as the paths Skia strokes
   and fills, pixel for pixel with Chrome, but where an opaque border lies
   over a background along the edge of a box the transform scales, whose
-  pixels can be a level off. A background image under a transform is
+  pixels can be a level off. A background of one color or a gradient,
+  with rounded corners or not, is filled through the matrix from the
+  box's corner, pixel for pixel with Chrome
+  (`TestTransformedGradientChrome`). A background image under a transform is
   drawn through the same matrix as Skia draws a rectangle with an image
   shader: its tiles repeated as Blink's pattern repeats them, in 16.16
   coordinates of the whole image where both ways repeat and the matrix

@@ -92,8 +92,10 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 					} else {
 						e.lowerGradientTiles(c, &mm, nil, [2]int32{}, frame)
 					}
+				case sh.FillImage == 0 && d < 0 && own != nil:
+					e.lowerShape(c, &mm, &own.Parts, own.BoxAt, frame)
 				case sh.FillImage == 0:
-					e.lowerShape(c, &mm, frame)
+					e.lowerShape(c, &mm, nil, [2]int32{}, frame)
 				case pixelMove(&mm):
 					c.X += int32(mm[4])
 					c.Y += int32(mm[5])
@@ -340,10 +342,19 @@ func (e *engine) lowerLayer(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 
 // lowerShape turns shape command c, a rounded rectangle or the ring
 // between two in one color, into the mask Skia fills its path with under
-// m.
-func (e *engine) lowerShape(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
+// m. If parts is not nil, m is made of its transforms on a box at at, and
+// unless m only moves, the shape and its gradient are mapped as Chrome
+// maps them, from the box's corner.
+func (e *engine) lowerShape(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int32, frame *pagemem.Arena) {
 	sh := (*Shape)(e.mem.Ptr(c.Mask))
-	x0, y0, x1, y1 := float32(c.X), float32(c.Y), float32(c.X+c.W), float32(c.Y+c.H)
+	cm, local := *m, false
+	if parts != nil && !moveOnly(m) {
+		cm, local = parts.Canvas([2]float32{float32(at[0]), float32(at[1])})
+	}
+	if !local {
+		cm, at = *m, [2]int32{}
+	}
+	x0, y0, x1, y1 := float32(c.X-at[0]), float32(c.Y-at[1]), float32(c.X+c.W-at[0]), float32(c.Y+c.H-at[1])
 	p := &e.rast().path
 	p.Reset()
 	rrectPath(p, x0, y0, x1, y1, &sh.R)
@@ -352,7 +363,7 @@ func (e *engine) lowerShape(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 		rrectPath(p, x0+float32(sh.In[3]), y0+float32(sh.In[0]), x1-float32(sh.In[1]), y1-float32(sh.In[2]), &sh.HR)
 		rule = scan.EvenOdd
 	}
-	p.Transform(*m)
+	p.Transform(cm)
 	pts := p.Points
 	upright := sh.Hole == 0 && sh.Sides == 0 && len(pts) == 4 && pts[0].Y == pts[1].Y && pts[1].X == pts[2].X && pts[2].Y == pts[3].Y && pts[3].X == pts[0].X
 	var mask pagemem.Ref
@@ -387,9 +398,10 @@ func (e *engine) lowerShape(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 			g.Off = [2]float32{m[4] - tx, m[5] - ty}
 			org = [2]int32{c.X + sh.Tile[0] + int32(tx) - mx, c.Y + sh.Tile[1] + int32(ty) - my}
 		} else {
-			// Skia maps the canvas's pixels to the gradient through m.
-			g.Xf = skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}
-			g.Off = [2]float32{float32(c.X + sh.Tile[0]), float32(c.Y + sh.Tile[1])}
+			// Skia maps the canvas's pixels to the gradient through its
+			// matrix.
+			g.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+			g.Off = [2]float32{float32(c.X + sh.Tile[0] - at[0]), float32(c.Y + sh.Tile[1] - at[1])}
 		}
 		mf := frame.Alloc(uint32(unsafe.Sizeof(MaskFill{})), 4)
 		*(*MaskFill)(e.mem.Ptr(mf)) = MaskFill{Cov: mask, Grad: gr, Org: org}

@@ -261,19 +261,19 @@ func transformText(b []byte, x *Ext, cur *snap) ([]byte, bool) {
 	}
 	l, e, f := x.Linear, x.TE[0], x.TF[0]
 	diagonal := l[1] == 0 && l[2] == 0
-	moves := l == [4]float32{1, 0, 0, 1}
+	moves := l == [4]float64{1, 0, 0, 1}
 	scales := diagonal && e == 0 && f == 0
-	turns := e == 0 && f == 0 && math.Abs(float64(l[0]-l[3])) < 1e-6 && math.Abs(float64(l[1]+l[2])) < 1e-6 &&
-		math.Abs(float64(l[0]*l[0]+l[1]*l[1]-1)) < 1e-5
+	turns := e == 0 && f == 0 && math.Abs(l[0]-l[3]) < 1e-6 && math.Abs(l[1]+l[2]) < 1e-6 &&
+		math.Abs(l[0]*l[0]+l[1]*l[1]-1) < 1e-5
 	ok, at := false, len(b)
 	switch fn := fns[0]; {
 	case n == 2 && diagonal && isScale(fns[1].name):
 		if b, ok = moveText(b, fn, e, f); ok {
-			b, ok = scaleText(append(b, ' '), fns[1], l[0], l[3])
+			b, ok = scaleText(append(b, ' '), fns[1], float32(l[0]), float32(l[3]))
 		}
 	case n > 1:
 	case scales && isScale(fn.name):
-		b, ok = scaleText(b, fn, l[0], l[3])
+		b, ok = scaleText(b, fn, float32(l[0]), float32(l[3]))
 	case turns && equalFold(fn.name, "rotate"):
 		b, ok = rotateText(b, l), true
 	case moves:
@@ -281,12 +281,12 @@ func transformText(b []byte, x *Ext, cur *snap) ([]byte, bool) {
 			b, ok = moveText(b[:at], fnShape{}, e, f)
 		}
 	case scales:
-		b, ok = scaleText(b, fnShape{}, l[0], l[3])
+		b, ok = scaleText(b, fnShape{}, float32(l[0]), float32(l[3]))
 	case turns:
 		b, ok = rotateText(b, l), true
 	case diagonal && n == 0:
 		b, _ = moveText(b, fnShape{}, e, f)
-		b, ok = scaleText(append(b, ' '), fnShape{}, l[0], l[3])
+		b, ok = scaleText(append(b, ' '), fnShape{}, float32(l[0]), float32(l[3]))
 	}
 	return b, ok
 }
@@ -338,8 +338,8 @@ func scaleText(b []byte, fn fnShape, sx, sy float32) ([]byte, bool) {
 }
 
 // rotateText appends the rotate() of rotation matrix l.
-func rotateText(b []byte, l [4]float32) []byte {
-	deg := math.Atan2(float64(l[1]), float64(l[0])) * 180 / math.Pi
+func rotateText(b []byte, l [4]float64) []byte {
+	deg := math.Atan2(l[1], l[0]) * 180 / math.Pi
 	return append(strconv.AppendFloat(append(b, "rotate("...), math.Round(deg*1e4)/1e4, 'g', -1, 64), "deg)"...)
 }
 

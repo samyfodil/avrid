@@ -4237,7 +4237,7 @@ func (a *applier) transform(r *reader) bool {
 		x.T3 = a.kept(x.T3, 4+uint32(n)*size)
 	}
 	for i, v := range lin {
-		x.Linear[i] = clampF(v)
+		x.Linear[i] = max(-1e7, min(1e7, v))
 	}
 	for k := range 3 {
 		x.TE[k], x.TF[k] = clampF(te[k]), clampF(tf[k])

@@ -753,11 +753,11 @@ func (c *computed) transform() string {
 }
 
 // num is v as Chrome prints a number: at most six significant digits.
-func num(v float32) string {
+func num[F float32 | float64](v F) string {
 	if v == 0 {
 		return "0"
 	}
-	return strconv.FormatFloat(float64(v), 'g', 6, 32)
+	return strconv.FormatFloat(float64(v), 'g', 6, 64)
 }
 
 func px(v float32) string { return num(v) + "px" }

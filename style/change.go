@@ -80,6 +80,6 @@ func Changed(m *pagemem.Memory, a, b pagemem.Ref) Change {
 
 // unmove clears the parameters of x's 2D transforms.
 func (x *Ext) unmove() {
-	x.Linear, x.TE, x.TF, x.ListProg = [4]float32{}, [3]float32{}, [3]float32{}, [2]ProgTerm{}
+	x.Linear, x.TE, x.TF, x.ListProg = [4]float64{}, [3]float32{}, [3]float32{}, [2]ProgTerm{}
 	x.Move, x.MovePct, x.MoveProg, x.Rotate, x.Scale = [2]float32{}, [2]float32{}, [2]pagemem.Ref{}, 0, [2]float32{}
 }

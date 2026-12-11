@@ -13,8 +13,11 @@ import (
 // gradients beside them, which Chrome draws with the same edges. Tiles
 // repeats gradients' tiles under transforms, on whole pixels and off
 // them, one way and both, as Blink's picture shader repeats them.
+// Rounded turns and scales rounded boxes of one color and of gradients,
+// whose edges past x = 256 land a level off unless the matrix is
+// composed in doubles and maps the box from its corner.
 func TestTransformedGradientChrome(t *testing.T) {
-	for _, name := range []string{"turned", "edges", "skewed", "tiles"} {
+	for _, name := range []string{"turned", "edges", "skewed", "tiles", "rounded"} {
 		t.Run(name, func(t *testing.T) {
 			page, err := os.ReadFile("testdata/xformgrad/" + name + ".html")
 			if err != nil {

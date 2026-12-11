@@ -825,7 +825,8 @@ type Ext struct {
 
 	// Transform has TransformFn set if transform is not none: its
 	// functions multiply to the 2D matrix Linear (a, b, c, d: x' = a x +
-	// c y + e, y' = b x + d y + f), with e and f in TE and TF as px plus
+	// c y + e, y' = b x + d y + f), in doubles as Chrome multiplies
+	// them, with e and f in TE and TF as px plus
 	// multiples of the border box's width and height. TransformMove is set
 	// if translate is not none, moving the box Move px plus MovePct
 	// percent; TransformRotate if rotate is, by Rotate degrees, and
@@ -837,7 +838,7 @@ type Ext struct {
 	// border box. MoveZ, RotAxis (zero for z) and ScaleZ are what they do
 	// out of the plane.
 	Transform         uint32
-	Linear            [4]float32
+	Linear            [4]float64
 	TE, TF            [3]float32
 	ListProg          [2]ProgTerm
 	Move              [2]float32
@@ -1037,7 +1038,7 @@ func (x *Ext) Matrix4(m *pagemem.Memory, w, h float32) [16]float64 {
 		} else {
 			l := x.Linear
 			tx, ty := x.ListMove(m, w, h)
-			r = Mul4(&r, [16]float64{float64(l[0]), float64(l[2]), 0, float64(tx), float64(l[1]), float64(l[3]), 0, float64(ty), 0, 0, 1, 0, 0, 0, 0, 1})
+			r = Mul4(&r, [16]float64{l[0], l[2], 0, float64(tx), l[1], l[3], 0, float64(ty), 0, 0, 1, 0, 0, 0, 0, 1})
 		}
 	}
 	return Mul4(&r, Translate4(-ox, -oy, -oz))
@@ -1156,7 +1157,7 @@ const (
 // scale, skew or other function.
 func (x *Ext) Moves() bool {
 	return x.Transform&(TransformRotate|TransformScale|TransformTurn) == 0 &&
-		(x.Transform&TransformFn == 0 || x.Linear == [4]float32{1, 0, 0, 1})
+		(x.Transform&TransformFn == 0 || x.Linear == [4]float64{1, 0, 0, 1})
 }
 
 // Offset is how far x's transforms move a border box w×h, if they only
@@ -1253,7 +1254,7 @@ func (x *Ext) AffineParts(mem *pagemem.Memory, w, h float32) Parts {
 		}
 		if x.Transform&TransformFn != 0 {
 			pre(x.ListMove(mem, w, h))
-			sx, sy = float32(sx*x.Linear[0]), float32(sy*x.Linear[3])
+			sx, sy = float32(sx*float32(x.Linear[0])), float32(sy*float32(x.Linear[3]))
 		}
 		p := Parts{Ops: [6]float64{float64(sx), 0, 0, float64(sy), float64(tx), float64(ty)}, Pivot: [2]float32{ox, oy}}
 		p.M = AxisAbout(&p.Ops, ox, oy)
@@ -1280,7 +1281,7 @@ func (x *Ext) AffineParts(mem *pagemem.Memory, w, h float32) Parts {
 	if x.Transform&TransformFn != 0 {
 		l := x.Linear
 		tx, ty := x.ListMove(mem, w, h)
-		mul([6]float64{float64(l[0]), float64(l[1]), float64(l[2]), float64(l[3]), float64(tx), float64(ty)})
+		mul([6]float64{l[0], l[1], l[2], l[3], float64(tx), float64(ty)})
 	}
 	m = compose(m, [6]float64{1, 0, 0, 1, float64(-ox), float64(-oy)})
 	var p Parts
@@ -1527,7 +1528,7 @@ const (
 
 var initialExt = Ext{MathLen: [mathLens]float32{Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto}, Shrink: 1, Basis: Auto, OutlineWidth: 3, Intrinsic: [2]float32{Auto, Auto}, DecoThick: Auto,
 	ColumnWidth: Auto, RuleWidth: 3, Orphans: 2, Widows: 2,
-	Linear: [4]float32{1, 0, 0, 1}, Scale: [2]float32{1, 1}, ScaleZ: 1, OriginPct: [2]float32{50, 50}, PerspOriginPct: [2]float32{50, 50},
+	Linear: [4]float64{1, 0, 0, 1}, Scale: [2]float32{1, 1}, ScaleZ: 1, OriginPct: [2]float32{50, 50}, PerspOriginPct: [2]float32{50, 50},
 	Paint: Paint{Fill: 0xff000000, StrokeWidth: 1, FillOpacity: 1, StrokeOpacity: 1, MiterLimit: 4,
 		StopColor: 0xff000000, StopOpacity: 1, FloodColor: 0xff000000, FloodOpacity: 1,
 		LightingColor: 0xffffffff, Stretch: 100}, Mask: Layers{Flags: BgOriginBorder}, BorderImage: InitialBorderImage}
