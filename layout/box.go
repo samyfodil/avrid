@@ -283,14 +283,17 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 		lo := e.list.borders()
 		var bleed pagemem.Ref
 		depth := e.borderDepth
-		if round && bg >= 0 && borders && !bimg && !textClip && !themed && !clipRound && !e.dry && !images && !inset &&
-			s.Background>>24 != 0 && s.Flags&style.Collapse == 0 && bw != [4]int32{} && !hidesBgEdge(s) {
+		edged := borders && bw != [4]int32{}
+		if round && bg >= 0 && !bimg && !textClip && !themed && !clipRound && !e.dry && !inset && s.Flags&style.Collapse == 0 &&
+			(edged && (s.Background>>24 != 0 || images) && !hidesBgEdge(s) || !edged && images && e.bgUnderImage(s)) {
 			bleed = e.bleedLayer(x0, y0, x1, y1, &r)
 			e.borderDepth = 0
 		}
-		if bleed != 0 && clip == [4]int32{x0, y0, x1, y1} {
+		if bleed != 0 && ex.BgFlags&(style.BgClipPadding|style.BgClipContent) == 0 {
 			// Blink fills the border box, which the layer's clip rounds.
-			e.list.add(CmdRect, x0, y0, x1-x0, y1-y0, s.Background, 0)
+			if s.Background>>24 != 0 {
+				e.list.add(CmdRect, x0, y0, x1-x0, y1-y0, s.Background, 0)
+			}
 		} else if round && bg >= 0 && !textClip && !themed && !clipRound {
 			e.shapeInset = e.bleedInset(s)
 			if e.shape(clip[0], clip[1], clip[2], clip[3], &cr, s.Background, nil, 0) != nil {
@@ -303,7 +306,12 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 				pick, e.localDrawn = scrollLayers, nil
 			}
 			e.bgBox, e.bgCmd = box+1, bg+1
-			e.bgImages(s, x0, y0, x1, y1, &r, pick)
+			ir := &r
+			if bleed != 0 && ex.BgFlags&(style.BgClipPadding|style.BgClipContent) == 0 {
+				// The layer's clip rounds the images of the border box.
+				ir = &[4][2]float32{}
+			}
+			e.bgImages(s, x0, y0, x1, y1, ir, pick)
 			e.bgBox, e.bgCmd = 0, 0
 		}
 		e.shapeInset = [4]float32{}
@@ -1404,6 +1412,61 @@ func hidesBgEdge(s *style.Style) bool {
 		st = effStyle(st, bw[i])
 		if col[i]>>24 != 255 || st == style.BorderHidden || st == style.BorderDotted || st == style.BorderDashed {
 			return false
+		}
+	}
+	return true
+}
+
+// bgUnderImage reports whether something is painted under the top image
+// of s's background, its color or another layer, that the image does not
+// hide, as Blink's FillLayer::ImageOccludesNextLayers has it: tiled both
+// ways and known to be opaque.
+func (e *engine) bgUnderImage(s *style.Style) bool {
+	l := s.X(e.mem).Bg(s.BgImage)
+	n := 0
+	for ref := l.Image; ref != 0; n++ {
+		img, _ := style.GetImage(e.mem, ref)
+		ref = img.Next
+	}
+	if n == 0 || n == 1 && s.Background>>24 == 0 {
+		return false
+	}
+	if l.Layer(e.mem, 2, 0).Flags&(style.BgNoRepeatX|style.BgNoRepeatY|style.BgSpaceX|style.BgSpaceY) != 0 {
+		return true
+	}
+	img, stops := style.GetImage(e.mem, l.Image)
+	switch img.Kind {
+	case style.ImageURL:
+		_, im, _ := e.bgLoaded(l.Image)
+		return im == nil || !e.opaqueImage(im)
+	case style.ImageLinear, style.ImageRadial, style.ImageConic:
+		for _, st := range stops {
+			if st.Kind&style.StopHint == 0 && st.Color>>24 != 0xff {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// opaqueImage reports whether every pixel of im is opaque, as a JPEG's
+// are.
+func (e *engine) opaqueImage(im *Image) bool {
+	if im.JPEG != 0 {
+		return true
+	}
+	if im.Pix == 0 {
+		return false
+	}
+	stride := 4 * (im.W + 1)
+	pix := e.mem.Slice(im.Pix, stride*im.H)
+	for y := range im.H {
+		row := pix[y*stride : y*stride+4*im.W]
+		for k := 3; k < len(row); k += 4 {
+			if row[k] != 0xff {
+				return false
+			}
 		}
 	}
 	return true

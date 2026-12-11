@@ -127,6 +127,21 @@ func TestBleedLayerChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{{"bleedlayer", []nearBox{{[4]int{159, 108, 246, 148}, 3}}}})
 }
 
+// TestBleedImagesChrome draws rounded boxes with background images. With
+// no border, Blink paints one in a layer the rounded border box clips if
+// its top image leaves what is under it, a color or more layers, to be
+// seen, and so with a border that does not hide the background's edge:
+// the color fills the border box and images of the border box are not
+// clipped, while those of the padding box are, as its color is rounded,
+// inside the layer too. Images drawn through a rounded clip blend a level
+// or two off at the corners.
+func TestBleedImagesChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"bleedimages", []nearBox{
+		{[4]int{300, 20, 312, 50}, 2},
+		{[4]int{300, 110, 388, 148}, 4},
+	}}})
+}
+
 // TestTranslucentSidesChrome draws borders of fewer than four sides,
 // solid and of one translucent color, which Blink fills as one path, the
 // sides' rectangles whole, nonzero: under transforms, where Skia fills
