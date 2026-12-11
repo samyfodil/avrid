@@ -101,6 +101,10 @@ type engine struct {
 	// background-attachment: local were drawn in its content, for decorate
 	// to leave them out.
 	localDrawn *style.Style
+	// themed is set for the next decorate of a box whose theme paints in
+	// place of its background and borders, as Chrome's paints a range
+	// input's.
+	themed bool
 	// fixedBgs are, for each background layer fixed in the viewport in
 	// the order they are painted, the background color's command of their
 	// box and where it was then; fixedShift, in a second layout, is how far

@@ -121,10 +121,11 @@ func corners(left, right float32) [4][2]float32 {
 	return [4][2]float32{{left, left}, {right, right}, {right, right}, {left, left}}
 }
 
-// slider draws a range input's track, filled up to its thumb, and the
-// thumb: a 16px box that travels the width less its own, snapped to
+// slider draws a range input's track, filled up to its thumb, across
+// its border box b (x, y, w, h), and the thumb: a 16px box that travels
+// the width of its content box (x, y, w, h) less its own, snapped to
 // pixels, holding a disc inset half a pixel.
-func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, none bool) {
+func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]float32, none bool) {
 	lo, hi := e.numAttr(n, "min", 0), e.numAttr(n, "max", 100)
 	if hi < lo {
 		hi = lo
@@ -155,7 +156,7 @@ func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, none bool
 	mid := y + h/2
 	tx := x + 8 + float32(frac*max(w-16, 0))
 	if !none {
-		e.bar(snap(x)+1, snap(x+w)-1, snap(mid-4), snap(tx), &p)
+		e.bar(snap(b[0])+1, snap(b[0]+b[2])-1, snap(b[1]+b[3]/2-4), snap(tx), &p)
 	}
 	e.disc(float32(snap(tx-8))+8, float32(snap(mid-8))+8, 15, p.thumb)
 }

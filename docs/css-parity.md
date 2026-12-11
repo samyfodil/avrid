@@ -376,6 +376,11 @@ Each test:
   colors are the ones Chrome maps them to, and `AccentColor` is invalid as
   in Chrome. A dark root starts white text on a #121212 canvas, and form
   controls take Chrome's dark look.
+- A range input with `appearance: auto` paints its track across its border
+  box and its thumb in its content box, and not its background or borders, as
+  Chrome's theme does. The antialiased ends of its track match Chrome's over
+  white, but over other colors can be up to 33 levels off: Chrome edges the
+  track with a translucent stroke.
 - Animations are sampled at time 0, or on a live page at the time
   `Page.SetTime` gives (the scripts' clock under `js`), every animation
   starting at time 0 however late its element gets it: an animation's negative delay,

@@ -536,8 +536,9 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			e.rect(cx+3, cy+5, cw-6, ch-10, c)
 			return w, h, cy + ch - 4 // the swatch's bottom
 		case "range":
+			e.themed = !none
 			e.decorate(s, bg, x0, y0, bw, bh)
-			e.slider(n, s, cx, cy, cw, ch, none)
+			e.slider(n, s, cx, cy, cw, ch, [4]float32{x0, y0, bw, bh}, none)
 			return w, h, y0 + bh
 		case "date", "time", "datetime-local", "month", "week":
 			e.decorate(s, bg, x0, y0, bw, bh)
