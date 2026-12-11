@@ -162,7 +162,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 				return false
 			case c.Kind == CmdShape || c.Kind == CmdShadow:
 				if c.Kind == CmdShape {
-					if sh := (*Shape)(e.mem.Ptr(c.Mask)); sh.Sides != 0 && !moveOnly(&mm) || sh.Fill != 0 && !(moveOnly(&mm) && e.movableFill(c, sh)) {
+					if sh := (*Shape)(e.mem.Ptr(c.Mask)); sh.Sides != 0 && !moveOnly(&mm) || sh.Fill != 0 && !e.movableFill(c, sh) {
 						return false
 					}
 				} else if (*BoxShadow)(e.mem.Ptr(c.Mask)).Inset != 0 {
@@ -298,7 +298,15 @@ func (e *engine) lowerShape(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 		rule = scan.EvenOdd
 	}
 	p.Transform(*m)
-	mask, mx, my, w, h := e.lowerFill(rule, sh.Fill == 0, frame)
+	pts := p.Points
+	upright := sh.Hole == 0 && sh.Sides == 0 && len(pts) == 4 && pts[0].Y == pts[1].Y && pts[1].X == pts[2].X && pts[2].Y == pts[3].Y && pts[3].X == pts[0].X
+	var mask pagemem.Ref
+	var mx, my, w, h int32
+	if upright {
+		mask, mx, my, w, h = e.lowerUpright(frame)
+	} else {
+		mask, mx, my, w, h = e.lowerFill(rule, sh.Fill == 0, frame)
+	}
 	if sh.Sides != 0 && mask != 0 {
 		// Only moved, the pixels nearest the sides kept are found as
 		// where the shape lands.
@@ -313,20 +321,45 @@ func (e *engine) lowerShape(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 		}
 	}
 	if sh.Fill != 0 && mask != 0 {
-		// Only moved, the gradient moves with it: its tile's origin by
-		// whole pixels, and the gradient by the fraction left.
-		tx, ty := float32(math.Floor(float64(m[4]))), float32(math.Floor(float64(m[5])))
 		gr := frame.AllocUninit(uint32(unsafe.Sizeof(Gradient{})), 4)
 		g := (*Gradient)(e.mem.Ptr(gr))
 		*g = *(*Gradient)(e.mem.Ptr(sh.Fill))
-		g.Off = [2]float32{m[4] - tx, m[5] - ty}
+		org := [2]int32{-mx, -my}
+		if moveOnly(m) {
+			// Only moved, the gradient moves with it: its tile's origin by
+			// whole pixels, and the gradient by the fraction left.
+			tx, ty := float32(math.Floor(float64(m[4]))), float32(math.Floor(float64(m[5])))
+			g.Off = [2]float32{m[4] - tx, m[5] - ty}
+			org = [2]int32{c.X + sh.Tile[0] + int32(tx) - mx, c.Y + sh.Tile[1] + int32(ty) - my}
+		} else {
+			// Skia maps the canvas's pixels to the gradient through m.
+			g.Xf = skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}
+			g.Off = [2]float32{float32(c.X + sh.Tile[0]), float32(c.Y + sh.Tile[1])}
+		}
 		mf := frame.Alloc(uint32(unsafe.Sizeof(MaskFill{})), 4)
-		*(*MaskFill)(e.mem.Ptr(mf)) = MaskFill{Cov: mask, Grad: gr,
-			Org: [2]int32{c.X + sh.Tile[0] + int32(tx) - mx, c.Y + sh.Tile[1] + int32(ty) - my}}
+		*(*MaskFill)(e.mem.Ptr(mf)) = MaskFill{Cov: mask, Grad: gr, Org: org}
 		c.Kind, c.X, c.Y, c.W, c.H, c.Mask, c.Color = CmdMaskFill, mx, my, w, h, mf, 0
 		return
 	}
 	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdMaskTwo, mx, my, w, h, mask
+	if upright {
+		c.Kind = CmdMask
+	}
+}
+
+// lowerUpright fills into a new mask the rectangle whose corners are the
+// four points of the path in e.rast().path, in canvas pixels, as Skia
+// fills a rectangle its matrix keeps upright: the mask and its rectangle.
+func (e *engine) lowerUpright(frame *pagemem.Arena) (pagemem.Ref, int32, int32, int32, int32) {
+	p := &e.rast().path
+	x0, y0, w, h := pathPixels(p)
+	if !(w > 0 && h > 0 && int64(w)*int64(h) <= maxLowered) {
+		return 0, 0, 0, 0, 0
+	}
+	ref := e.lowerMask(w, h, false, frame)
+	q := p.Points
+	antiFillRect(e.mem.Slice(ref, uint32(w*h)), w, x0, y0, min(q[0].X, q[2].X), min(q[0].Y, q[2].Y), max(q[0].X, q[2].X), max(q[0].Y, q[2].Y))
+	return ref, x0, y0, w, h
 }
 
 // invertible reports whether m maps the plane onto itself.
@@ -639,15 +672,19 @@ func (e *engine) lowerMask(w, h int32, two bool, frame *pagemem.Arena) pagemem.R
 
 // fillMarked is fillDevice into mask ref, marking after it, if two, the
 // pixels Skia's filler draws with blitAntiH2.
+//
+// A box drawn under a transform is drawn in place, so its first tiles clip
+// it at the canvas's top and left.
 func (e *engine) fillMarked(p *scan.Path, rule scan.FillRule, ref pagemem.Ref, w, h, x0, y0 int32, two bool) {
 	n := uint32(w * h)
+	clip := [4]int32{max(x0, int32(e.grid.X)), max(y0, int32(e.grid.Y)), x0 + w, y0 + h}
 	if !two {
-		e.fillDevice(p, rule, e.mem.Slice(ref, n), w, h, x0, y0)
+		e.fillClipped(p, rule, e.mem.Slice(ref, n), w, h, x0, y0, clip)
 		return
 	}
 	f := &e.rast().fill
 	f.Mark(e.mem.Slice(ref+pagemem.Ref(n), n))
-	e.fillDevice(p, rule, e.mem.Slice(ref, 2*n)[:n], w, h, x0, y0)
+	e.fillClipped(p, rule, e.mem.Slice(ref, 2*n)[:n], w, h, x0, y0, clip)
 	f.Mark(nil)
 }
 

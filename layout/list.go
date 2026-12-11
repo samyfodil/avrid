@@ -396,6 +396,11 @@ type Gradient struct {
 	// border image's piece, from the image to the canvas, its tile's origin
 	// the canvas's.
 	Piece [4]float32
+	// Xf, if not all 0, is the transform (x scale, x skew, x move, y skew,
+	// y scale, y move) of the canvas Skia draws g with, to which the
+	// canvas's move is prepended and the move to g's tile's origin, Off,
+	// appended, as SkM44 composes them.
+	Xf skMatrix
 }
 
 // Kernel reports whether kern.GradientRow draws g.
@@ -415,6 +420,11 @@ const (
 // and double steps, applied with fused multiply-adds.
 func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 	px, py := float32(x)+0.5, float32(y)+0.5
+	if g.Xf != (skMatrix{}) {
+		var t [1]float32
+		g.xfRow(t[:], x, y, gx, gy)
+		return t[0]
+	}
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	switch g.Skia {
 	case SkiaLinear:
@@ -430,6 +440,10 @@ func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 
 // SkiaRow sets ts[i] to SkiaT(x+i, y, gx, gy).
 func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) {
+	if g.Xf != (skMatrix{}) {
+		g.xfRow(ts, x, y, gx, gy)
+		return
+	}
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	py := float32(y) + 0.5
 	if g.Skia == SkiaConic {
@@ -1181,6 +1195,55 @@ func (g *Gradient) linear(ox, oy float32) (sx, kx, tx float32) {
 	itx, ity := float32(-mx*ix), float32(-my*iy)
 	sx, kx = float32(float64(g.P[0])*float64(ix)), float32(float64(g.P[1])*float64(iy))
 	return sx, kx, float32(float64(g.P[0])*float64(itx)+float64(g.P[1])*float64(ity)) + g.P[2]
+}
+
+// xfRow is SkiaRow for g drawn under its Xf: the matrix Skia maps pixels
+// by, from the canvas's matrix concatenated with g's own, inverted, then
+// concatenated with its points' matrix, applied as the matrix_2x3 stage
+// does.
+func (g *Gradient) xfRow(ts []float32, x, y, gx, gy int) {
+	ctm := g.Xf
+	ctm[2], ctm[5] = ctm[2]+float32(gx), ctm[5]+float32(gy)
+	dx, dy := g.Off[0], g.Off[1]
+	ctm[2] = float32(ctm[0]*dx) + (float32(ctm[1]*dy) + ctm[2])
+	ctm[5] = float32(ctm[3]*dx) + (float32(ctm[4]*dy) + ctm[5])
+	local := skIdentity
+	if p := g.Piece; p[0] != 0 {
+		local = skMatrix{p[0], 0, p[2], 0, p[1], p[3]}
+	}
+	var pts skMatrix
+	switch g.Skia {
+	case SkiaLinear:
+		pts = skMatrix{g.P[0], g.P[1], g.P[2], -g.P[1], g.P[0], 0}
+	case SkiaRadial:
+		cx, cy, inv, ky := g.P[0], g.P[1], g.P[2], g.P[3]
+		local = skConcat(local, skMatrix{1, 0, 0, 0, ky, cy - float32(ky*cy)})
+		pts = skMatrix{inv, 0, float32(inv * -cx), 0, inv, float32(inv * -cy)}
+	case SkiaConic:
+		cx, cy := g.P[0], g.P[1]
+		if g.P[2] != 0 {
+			local = skConcat(local, skRotate(g.P[2], cx, cy))
+		}
+		pts = skMatrix{1, 0, -cx, 0, 1, -cy}
+	}
+	inv, ok := skInvert(skConcat(ctm, local))
+	if !ok {
+		clear(ts)
+		return
+	}
+	m := skConcat(pts, inv)
+	py := float32(y) + 0.5
+	for i := range ts {
+		u, v := m.apply(float32(x+i)+0.5, py)
+		switch g.Skia {
+		case SkiaLinear:
+			ts[i] = u
+		case SkiaRadial:
+			ts[i] = float32(math.Sqrt(float64(float32(u*u) + float32(v*v))))
+		case SkiaConic:
+			ts[i] = g.sweep(u, v)
+		}
+	}
 }
 
 // conic is the matrix Skia maps pixels to a SkiaConic gradient's center

@@ -496,9 +496,16 @@ Each test:
   Blink makes of them, rotated by their start angle and spread over the
   angles of their first and last stops, pixel for pixel with Chrome
   (`TestConicGradientChrome`), and their computed values print as Chrome's
-  (`TestComputedConic`). A gradient under a transform that does more than
-  move it is drawn into a bitmap that is then transformed, where Chrome
-  draws it through the transform, so its hard stops are smoothed.
+  (`TestComputedConic`). A gradient under a transform is shaded through
+  it, as Skia shades it under the canvas's matrix, and a box that the
+  transform leaves a rectangle is filled as Skia fills a rectangle, pixel
+  for pixel with Chrome (`TestTransformedGradientChrome`). A gradient
+  repeated in tiles under a transform that does more than move it is still
+  drawn into a bitmap that is then transformed, where Chrome samples its
+  tile through the transform. A transform's matrix is composed in floats
+  about the box's corner, where Chrome composes it in doubles about the
+  page's origin, so at some places a transformed box's edge pixels are a
+  few levels off.
   Chrome paints a `local` layer of a box only a script scrolls (`overflow:
   hidden`) with the box, before its border, so under rounded corners its edge,
   and a gradient's dither, can differ; a `local` layer under one that stays put

@@ -674,6 +674,11 @@ func (e *engine) pinY() float32 {
 func (e *engine) finish() {
 	e.roundTurned()
 	e.retile(false)
+	// Ordering draws the boxes under transforms in the page's tiles, for
+	// its height so far.
+	pre := pageGrid(e.list.Width, e.list.Height, e.viewH)
+	moved := pre != e.grid
+	e.grid = pre
 	var clips []uint32
 	if e.caretCmd != 0 {
 		// The overflow clip each command is in, which ordering drops
@@ -686,13 +691,13 @@ func (e *engine) finish() {
 	}
 	e.order(e.frame)
 	e.list.Layers += e.borderDepth
-	// The paths were filled in the tiles of a tall page.
-	t := scan.TileSize(e.list.Width, pageTall(e.list.Height, e.viewH))
-	e.list.Tile = t
-	g := scan.Grid{TW: t[0], TH: t[1]}
-	if l := e.list; g != e.grid || l.FixedLayers.Len()+l.Composited.Len() > 0 {
+	// Boxes under transforms may have made the page taller.
+	g := pageGrid(e.list.Width, e.list.Height, e.viewH)
+	e.list.Tile = [2]int{g.TW, g.TH}
+	moved = moved || g != pre
+	if l := e.list; moved || l.FixedLayers.Len()+l.Composited.Len() > 0 {
 		e.unlayer(1)
-		if g != e.grid {
+		if moved {
 			e.grid = g
 			e.retile(true)
 		}
@@ -701,6 +706,13 @@ func (e *engine) finish() {
 	}
 	e.grayAfterCaret(clips)
 	e.releaseRaster()
+}
+
+// pageGrid is the tiles of a page w wide and h tall in a viewport vh
+// tall.
+func pageGrid(w, h, vh int) scan.Grid {
+	t := scan.TileSize(w, pageTall(h, vh))
+	return scan.Grid{TW: t[0], TH: t[1]}
 }
 
 // pageTall is how tall Chrome's layer of a page h tall in a viewport vh

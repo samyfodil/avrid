@@ -790,42 +790,71 @@ func maskFill(c *layout.Cmd, mem, glyphs *pagemem.Memory, dst []byte, stride, y0
 		}
 		return
 	}
+	cm := mem
+	if mf.Font {
+		cm = glyphs
+	}
 	for y := r0; y < r1; y++ {
+		o := (y - y0) * stride
 		if mf.Cov == 0 {
 			// The shape covers its rectangle.
-			src := rgba[:4*(x1-x0)]
-			gradientColors(g, kg, &sh, c, src, x0, y, fr)
-			o := (y-y0)*stride + 4*x0
-			kern.Composite(dst[o:o+4*(x1-x0)], src, 255)
+			gradientSpan(g, kg, &sh, c, dst[o+4*x0:o+4*x1], rgba, x0, y, fr)
 			continue
-		}
-		cm := mem
-		if mf.Font {
-			cm = glyphs
 		}
 		cov := cm.Slice(mf.Cov+uint32((y-int(c.Y))*w+x0-int(c.X)), uint32(x1-x0))
-		lo, hi := 0, len(cov)
-		for lo < hi && cov[lo] == 0 {
-			lo++
+		for i := 0; i < len(cov); {
+			j := i + 1
+			for j < len(cov) && (cov[j] == 255) == (cov[i] == 255) {
+				j++
+			}
+			row := dst[o+4*(x0+i) : o+4*(x0+j)]
+			if cov[i] == 255 {
+				gradientSpan(g, kg, &sh, c, row, rgba, x0+i, y, fr)
+			} else {
+				gradientCovered(g, &sh, c, row, cov[i:j], rgba, x0+i, y, fr)
+			}
+			i = j
 		}
-		for hi > lo && cov[hi-1] == 0 {
-			hi--
-		}
-		if lo == hi {
-			continue
-		}
-		src := rgba[:4*(hi-lo)]
-		gradientColors(g, kg, &sh, c, src, x0+lo, y, fr)
-		for i, m := range cov[lo:hi] {
-			if m != 255 {
-				p := src[4*i : 4*i+4]
-				for k := range p {
-					p[k] = byte((uint32(p[k])*uint32(m) + 127) / 255)
+	}
+}
+
+// gradientCovered draws g over row, the pixels from column x on row y,
+// through their coverage cov, as Skia's raster pipeline blits a shader
+// where it partly covers pixels, in floats: an opaque gradient, drawn as
+// Src, lerped to by the coverage, any other scaled by it before it is
+// blended.
+func gradientCovered(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, row, cov, rgba []byte, x, y int, fr *frame) {
+	lo, hi := 0, len(cov)
+	for lo < hi && cov[lo] == 0 {
+		lo++
+	}
+	for hi > lo && cov[hi-1] == 0 {
+		hi--
+	}
+	if lo == hi {
+		return
+	}
+	ts := floats(rgba[:4*(hi-lo)])
+	gradientTs(g, sh, c, ts, x+lo, y, fr)
+	d := newDither(sh, c, x+lo, y, fr)
+	for i, m := range cov[lo:hi] {
+		if m != 0 {
+			col := g.Float(ts[i], d.x, d.y)
+			k := float32(m) * (1.0 / 255)
+			p := row[4*(lo+i) : 4*(lo+i)+4]
+			if g.Opaque != 0 {
+				for ch := range col {
+					dc := float32(p[ch]) * (1.0 / 255)
+					p[ch] = byte(layout.Unorm(fma32(col[ch]-dc, k, dc)))
 				}
+			} else {
+				for ch := range col {
+					col[ch] *= k
+				}
+				layout.SrcOver(p, col)
 			}
 		}
-		o := (y-y0)*stride + 4*(x0+lo)
-		kern.Composite(dst[o:o+4*(hi-lo)], src, 255)
+		d.next()
 	}
 }
 
