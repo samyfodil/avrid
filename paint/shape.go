@@ -707,6 +707,11 @@ func imageOver(f *filler, dst []byte, x, y int) {
 			ox, stop = grid.TileOrigin(0, i+sx)-sx, min(end, grid.TileCoreEnd(0, i+sx)-sx)
 		}
 		start := max(x, ox)
+		if sh.Clip {
+			l := max(int(c.X), ox)
+			l += (i - l) / clipRun * clipRun
+			start, stop = max(start, l), min(stop, l+clipRun)
+		}
 		s0 := start + (i-start)/127*127
 		stop = min(stop, s0+127)
 		px := float32(float32(float32(s0-ox)+0.5)*isx) + ax.translate(ox)
@@ -720,6 +725,10 @@ func imageOver(f *filler, dst []byte, x, y int) {
 		}
 	}
 }
+
+// clipRun is the most pixels an antialiased clip keeps in one run: Skia's
+// SkAAClip stores a run's length in a byte.
+const clipRun = 255
 
 // startsRow is the marks of where the runs Skia's legacy blitter shades
 // start on row y of f's shape, from its box's left side, or nil if it has
@@ -797,6 +806,10 @@ func imageRuns(f *filler, dst, cov, starts []byte, x, y int) {
 			ox = grid.TileOrigin(0, px+sx) - sx
 		}
 		start := max(run, ox)
+		if sh.Clip {
+			start += (px - start) / clipRun * clipRun
+			start = max(start, bx+int(sh.Lim[0]))
+		}
 		s0 := start + (px-start)/127*127
 		fx := fixed3232(float32(float32(float32(s0-ox)+0.5)*isx)+ax.translate(ox)) - ax.bias() + int64(px-s0)*dx
 		xA, xB, wx := ax.pack(int32(fx >> 16))

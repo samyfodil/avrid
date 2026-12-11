@@ -252,6 +252,10 @@ type Shape struct {
 	// which samples the image's pixels outside Src too, and which cc
 	// decodes whole.
 	Shader bool
+	// Clip says Blink draws the image through the shape as an
+	// antialiased clip, whose rows Skia keeps as runs of at most 255
+	// pixels from its left, and its legacy blitter shades each apart.
+	Clip bool
 	// Bleed is how far in from the box's sides (top, right, bottom, left)
 	// the shape is drawn, the rounded rectangle its corner tiles fill
 	// inset alike, as Blink keeps a background from bleeding through the

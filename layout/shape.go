@@ -796,6 +796,9 @@ func (e *engine) repenFrom(c0, c1 int, dx, dy float32, from int, hits bool) {
 		e.repenBars(c0, c1, dx, dy)
 	}
 	e.repenBoxes(c0, c1, dx, dy)
+	if e.imagePens.Len() > 0 {
+		e.repenImages(c0, c1, dx, dy)
+	}
 	e.repenPersp(c0, c1, dx, dy)
 	e.repenMarks(c0, c1, dx, dy)
 	if e.pens.Len() == 0 {

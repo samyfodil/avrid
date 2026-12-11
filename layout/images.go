@@ -376,46 +376,28 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 		if lim[2] <= lim[0] || lim[3] <= lim[1] {
 			return
 		}
-		var cr [4][2]float32
-		round := false
-		if s.Ext != 0 {
-			// A rounded image is a shape filled with it, its corners
-			// those of the content box.
-			in := borderWidths(s)
-			for i, v := range s.Pad {
-				in[i] += snap(v)
-			}
-			var r [4][2]float32
-			if r, round = radii(s.X(e.mem), bw+in[1]+in[3], bh+in[0]+in[2]); round {
-				cr = insetRadii(&r, in)
-			}
-		}
-		full := [4]int32{0, 0, int32(img.W), int32(img.H)}
-		src := [4]float32{0, 0, float32(img.W), float32(img.H)}
-		orig := ref
-		if m, adj := e.mip(ref, full, [2]float32{float32(tile[2]) / float32(img.W), float32(tile[3]) / float32(img.H)}); m != 0 {
-			ref, src[2], src[3] = m, float32(src[2]*adj[0]), float32(src[3]*adj[1])
-		}
+		cr, round := imageRadii(e.mem, s, bw, bh)
 		n0 := e.list.Cmds.Len()
 		if !round && tile == [4]int32{0, 0, bw, bh} {
-			e.list.add(CmdImage, x0, y0, bw, bh, 0, ref)
+			fill, _ := e.imageLevel(ref, img, tile)
+			e.list.add(CmdImage, x0, y0, bw, bh, 0, fill)
 			e.boxPen(-1, n0, [4]float32{x, y, x + w, y + h}, [4]int32{x0, y0, x1, y1})
 			if b := e.boxOf(n); b >= 0 {
-				e.media(n0, b, orig, [4]float32{x, y, x + w, y + h}, [4]float32{x, y, x + w, y + h})
+				e.media(n0, b, ref, [4]float32{x, y, x + w, y + h}, [4]float32{x, y, x + w, y + h})
 			}
 			return
 		}
 		if sh := e.shape(x0, y0, x1, y1, &cr, 0xffffffff, nil, 0); sh != nil {
-			sh.Tile, sh.Lim = tile, lim
-			sh.Img = [4]float32{float32(tile[0]), float32(tile[1]), float32(tile[2]), float32(tile[3])}
-			sh.Src = src
-			sh.Fill, sh.FillImage = ref, 1
-			if ref != orig {
-				sh.Base, sh.BaseFit = orig, [4]float32{0, 0, float32(img.W), float32(img.H)}
-			}
+			e.fillShape(sh, [4]int32{x0, y0, x1, y1}, ref, img, tile, lim)
 			if b := e.boxOf(n); b >= 0 {
-				e.media(n0, b, orig, [4]float32{float32(x0 + tile[0]), float32(y0 + tile[1]), float32(x0 + tile[0] + tile[2]), float32(y0 + tile[1] + tile[3])},
+				e.media(n0, b, ref, [4]float32{float32(x0 + tile[0]), float32(y0 + tile[1]), float32(x0 + tile[0] + tile[2]), float32(y0 + tile[1] + tile[3])},
 					[4]float32{x, y, x + w, y + h})
+			}
+			if !e.dry {
+				if e.imagePens.Cap() == 0 {
+					e.imagePens = pagemem.NewVec[imagePen](e.scratch, 4)
+				}
+				e.imagePens.Push(imagePen{cmd: uint32(n0), n: n, box: [4]float32{x, y, x + w, y + h}})
 			}
 		}
 		return
@@ -446,6 +428,130 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 	c0 := e.list.Cmds.Len()
 	e.drawBrokenIcon(x0+2, y0+2)
 	e.clip(c0, x+1, y+1, x+w-1, y+h-1)
+}
+
+// imageRadii are the corners of the content box of an image of style s,
+// bw×bh snapped, and whether any is rounded: a rounded image is a shape
+// filled with it.
+func imageRadii(mem *pagemem.Memory, s *style.Style, bw, bh int32) (cr [4][2]float32, round bool) {
+	if s.Ext == 0 {
+		return cr, false
+	}
+	in := borderWidths(s)
+	for i, v := range s.Pad {
+		in[i] += snap(v)
+	}
+	r, round := radii(s.X(mem), bw+in[1]+in[3], bh+in[0]+in[2])
+	if round {
+		cr = insetRadii(&r, in)
+	}
+	return cr, round
+}
+
+// imageLevel is the level of image ref, img, that cc decodes to draw it
+// as tile, and the part of it that is the whole image.
+func (e *engine) imageLevel(ref pagemem.Ref, img *Image, tile [4]int32) (pagemem.Ref, [4]float32) {
+	src := [4]float32{0, 0, float32(img.W), float32(img.H)}
+	full := [4]int32{0, 0, int32(img.W), int32(img.H)}
+	if m, adj := e.mip(ref, full, [2]float32{float32(tile[2]) / float32(img.W), float32(tile[3]) / float32(img.H)}); m != 0 {
+		return m, [4]float32{0, 0, src[2] * adj[0], src[3] * adj[1]}
+	}
+	return ref, src
+}
+
+// fillShape fills shape sh, drawn at box, with image ref, img, drawn as
+// tile of it and shown within lim. Where the box cuts the tile, Blink
+// draws the part of the image it shows onto that part of the box. A
+// rounded box is a clip the image is drawn through.
+func (e *engine) fillShape(sh *Shape, box [4]int32, ref pagemem.Ref, img *Image, tile, lim [4]int32) {
+	w, h := box[2]-box[0], box[3]-box[1]
+	dst := [4]float32{float32(tile[0]), float32(tile[1]), float32(tile[2]), float32(tile[3])}
+	src := [4]float32{0, 0, float32(img.W), float32(img.H)}
+	if tile[0] < 0 || tile[1] < 0 || tile[0]+tile[2] > w || tile[1]+tile[3] > h {
+		in := [4]float32{float32(lim[0]), float32(lim[1]), float32(lim[2] - lim[0]), float32(lim[3] - lim[1])}
+		src, dst = mapRect(in, dst, src), in
+	}
+	sh.Tile, sh.Lim, sh.Img, sh.Src = tile, lim, dst, src
+	sh.Fill, sh.FillImage = ref, 1
+	sh.Base, sh.BaseFit, sh.Shader, sh.Starts = 0, [4]float32{}, false, 0
+	k := [2]float32{dst[2] / src[2], dst[3] / src[3]}
+	if m, adj := e.mip(ref, [4]int32{0, 0, int32(img.W), int32(img.H)}, k); m != 0 {
+		sh.Base, sh.BaseFit = ref, src
+		sh.Fill, sh.Src = m, [4]float32{float32(src[0] * adj[0]), float32(src[1] * adj[1]), float32(src[2] * adj[0]), float32(src[3] * adj[1])}
+	}
+	if sh.Clip = sh.R != [4][2]float32{}; sh.Clip {
+		stroke, inset := e.shapeStroke, e.shapeInset
+		e.shapeStroke, e.shapeInset = 0, [4]float32{}
+		e.shapeTiles(sh, box[0], box[1], box[2], box[3])
+		e.shapeStroke, e.shapeInset = stroke, inset
+	}
+}
+
+// mapRect is rectangle r (x, y, w, h) of rectangle from mapped onto
+// rectangle to, in floats as gfx::MapRect maps it.
+func mapRect(r, from, to [4]float32) [4]float32 {
+	sx, sy := to[2]/from[2], to[3]/from[3]
+	return [4]float32{to[0] + float32((r[0]-from[0])*sx), to[1] + float32((r[1]-from[1])*sy), float32(r[2] * sx), float32(r[3] * sy)}
+}
+
+// clipRRect reports whether Blink draws the image of shape sh through
+// it, a rounded box, as an antialiased clip.
+func clipRRect(sh *Shape) bool {
+	return sh.Clip && sh.FillImage != 0 && sh.R != [4][2]float32{} && sh.Rep == 0 && uncut(sh)
+}
+
+// imagePen is a rounded image drawn as shape command cmd, for element n
+// with content box box: Chrome snaps the box where it ends up, so moving
+// it a fraction of a pixel may make it a pixel larger or smaller.
+type imagePen struct {
+	cmd uint32
+	n   dom.Ref
+	box [4]float32
+}
+
+// repenImages moves the edges of the rounded images among commands
+// [c0, c1) to where they snap once moved dx right and dy down, under a
+// pixel each, and fills those whose size changes again.
+func (e *engine) repenImages(c0, c1 int, dx, dy float32) {
+	ps := e.imagePens.Slice()
+	i, _ := slices.BinarySearchFunc(ps, uint32(c0), func(p imagePen, c uint32) int { return cmp.Compare(p.cmd, c) })
+	for ; i < len(ps) && ps[i].cmd < uint32(c1); i++ {
+		p := &ps[i]
+		var d [4]int32
+		for k, v := range p.box {
+			off := dx
+			if k&1 != 0 {
+				off = dy
+			}
+			d[k] = snap(v+off) - snap(v)
+			p.box[k] = v + off
+		}
+		c := e.list.Cmds.At(int(p.cmd))
+		c.X, c.Y = c.X+d[0], c.Y+d[1]
+		if d[2] != d[0] || d[3] != d[1] {
+			c.W, c.H = max(c.W+d[2]-d[0], 0), max(c.H+d[3]-d[1], 0)
+			e.refill(p, c)
+		}
+	}
+}
+
+// refill fills rounded image p, now drawn as c, again for its size.
+func (e *engine) refill(p *imagePen, c *Cmd) {
+	ref, img, density := e.loadedAt(p.n)
+	if img == nil || c.W <= 0 || c.H <= 0 {
+		return
+	}
+	s := e.styleOf(p.n)
+	x0, y0 := snap(p.box[0]), snap(p.box[1])
+	tile := [4]int32{0, 0, c.W, c.H}
+	if s.Ext != 0 {
+		tile = e.objectFit(s.X(e.mem), img, density, p.box[0], p.box[1], p.box[2]-p.box[0], p.box[3]-p.box[1], x0, y0)
+	}
+	lim := [4]int32{max(tile[0], 0), max(tile[1], 0), min(tile[0]+tile[2], c.W), min(tile[1]+tile[3], c.H)}
+	sh := (*Shape)(e.mem.Ptr(c.Mask))
+	sh.R, _ = imageRadii(e.mem, s, c.W, c.H)
+	sh.Tiles, sh.Two, sh.TW, sh.TH = 0, 0, [4]int32{}, [4]int32{}
+	e.fillShape(sh, [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H}, ref, img, tile, lim)
 }
 
 // media notes that command c draws image img, of the element whose

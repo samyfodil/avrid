@@ -839,6 +839,8 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 			rs.stroker.Stroke(&rs.strokeOut, &rs.center, float32(s), 4, scan.ButtCap, scan.MiterJoin, 1)
 		}
 	}
+	// Skia fills a clip's path in runs, as it keeps the clip.
+	rs.fill.RLE = sh.Clip
 	for i := range 4 {
 		n := uint32(tw[i] * th[i])
 		if n == 0 {
@@ -877,21 +879,22 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 		e.fillWholeTwo(p, scan.EvenOdd, e.mem.Slice(ref+off, n), e.mem.Slice(two+off, n), tw[i], th[i], at[i][0], at[i][1])
 		off += n
 	}
+	rs.fill.RLE = false
 	sh.Tiles, sh.Two, sh.TW, sh.TH = ref, two, tw, th
 	sh.tiled, sh.stroke, sh.Bleed = e.tileOrigin(x0, y0), e.shapeStroke, e.shapeInset
-	if sh.Shader {
+	if sh.Shader || sh.Clip {
 		e.shapeStarts(sh, x0, y0, x1, y1)
 	}
 }
 
 // shapeStarts fills in sh.Starts for shape sh over [x0, x1)×[y0, y1)
-// where Blink fills it with an image's shader: on the rows its corners
-// round, where the runs Skia's legacy blitter shades start, as
-// shapeTiles fills them.
+// where Blink fills it with an image's shader, or draws an image through
+// it as a clip: on the rows its corners round, where the runs Skia's
+// legacy blitter shades start, as shapeTiles fills them.
 func (e *engine) shapeStarts(sh *Shape, x0, y0, x1, y1 int32) {
 	sh.Starts, sh.SB, sh.SW = 0, [2]int32{}, 0
 	w, h := x1-x0, y1-y0
-	if e.dry || sh.Tiles == 0 || !e.shaderRRect(sh, w, h) {
+	if e.dry || sh.Tiles == 0 || !e.shaderRRect(sh, w, h) && !clipRRect(sh) {
 		return
 	}
 	top, bot := max(sh.TH[0], sh.TH[1]), max(sh.TH[2], sh.TH[3])
@@ -914,7 +917,9 @@ func (e *engine) shapeStarts(sh *Shape, x0, y0, x1, y1 int32) {
 		rs.path.Reset()
 		rrectPath(&rs.path, float32(x0), float32(y0), float32(x1), float32(y1), &sh.R)
 		rs.fill.Starts(e.mem.Slice(starts+off, k))
+		rs.fill.RLE = sh.Clip
 		e.fillWholeTwo(&rs.path, scan.EvenOdd, e.mem.Slice(cov+off, k), nil, w, b[1], x0, b[0])
+		rs.fill.RLE = false
 		rs.fill.Starts(nil)
 		off += pagemem.Ref(k)
 	}

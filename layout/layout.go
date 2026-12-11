@@ -354,6 +354,7 @@ type engine struct {
 	// borderRecs are the borders drawn through masks, for retile.
 	borderRecs pagemem.Vec[borderRec]
 	snapPens   pagemem.Vec[snapPen]
+	imagePens  pagemem.Vec[imagePen]
 	bars       pagemem.Vec[barPen]
 	mboxes     pagemem.Vec[mbox] // math children laid out, waiting for their places
 	// mathT is the stretch target the next math box lays out to, and

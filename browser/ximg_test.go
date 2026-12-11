@@ -21,14 +21,7 @@ import (
 // an opacity; a few pixels of the turned ones are a level off, and two at
 // a scaled corner two.
 func TestTransformedImageChrome(t *testing.T) {
-	img, err := os.ReadFile("testdata/ximg/t.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		name string
-		near []nearBox
-	}{
+	ximgShots(t, []ximgCase{
 		{"scaled", nil},
 		{"boxes", nil},
 		{"backgrounds", nil},
@@ -36,7 +29,35 @@ func TestTransformedImageChrome(t *testing.T) {
 		{"mip", nil},
 		{"turned", []nearBox{{[4]int{140, 0, 270, 100}, 1}, {[4]int{0, 100, 140, 190}, 1}, {[4]int{140, 100, 280, 190}, 1},
 			{[4]int{280, 100, 420, 190}, 1}, {[4]int{0, 190, 140, 280}, 1}, {[4]int{280, 190, 420, 280}, 1}}},
-	} {
+	})
+}
+
+// TestRoundedImageChrome checks rounded <img>s, which Blink draws through
+// their rounded content box as a clip, against Chrome 143's pixels:
+// wider than a clip's longest run and across a raster tile's edge, small
+// enough that Skia would fill them as a mask, round, elliptical and with
+// separate corners, at fractions of a pixel, bordered, padded, scaled
+// down to a smaller level, and fitted by object-fit as contain, none and
+// cover, which Blink draws as the part of the image the box shows.
+func TestRoundedImageChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"roundimg", nil}})
+}
+
+// ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
+// and where it may be off.
+type ximgCase struct {
+	name string
+	near []nearBox
+}
+
+// ximgShots checks each page's screenshot, its images testdata/ximg/t.png,
+// against Chrome's.
+func ximgShots(t *testing.T, cases []ximgCase) {
+	img, err := os.ReadFile("testdata/ximg/t.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			page, err := os.ReadFile("testdata/ximg/" + c.name + ".html")
 			if err != nil {
