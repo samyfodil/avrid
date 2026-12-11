@@ -8,13 +8,14 @@ import (
 // clipRun is a run of commands [lo, hi), the first like first, drawn in a
 // transformed box and clipped by Blink to rectangles of the page that
 // clip nothing untransformed: to the pixels hard covers, as Skia clips
-// without antialiasing, if hasHard, and to aa antialiased, if hasAA. The
-// rectangles are where first was drawn; live is set, and moved by how
-// far the run was moved since, while it is lowered.
+// without antialiasing, if hasHard, and to aa, rounded by r, antialiased,
+// if hasAA. The rectangles are where first was drawn; live is set, and
+// moved by how far the run was moved since, while it is lowered.
 type clipRun struct {
 	lo, hi         uint32
 	first          Cmd
 	hard, aa       [4]float32
+	r              [4][2]float32
 	hasHard, hasAA bool
 	live           bool
 	moved          [2]float32
@@ -110,7 +111,7 @@ func (e *engine) liveClipRuns(src []Cmd, runs []Run, m [6]float32, defs lowerDef
 		if cr.live {
 			cr.moved = [2]float32{float32(src[cr.lo].X - cr.first.X), float32(src[cr.lo].Y - cr.first.Y)}
 			mm := cr.matrix(m, defs)
-			cr.rle = cr.hasAA && !(mm[1] == 0 && mm[2] == 0 && integralRect(&mm, cr.aa))
+			cr.rle = cr.hasAA && (cr.r != [4][2]float32{} || !(mm[1] == 0 && mm[2] == 0 && integralRect(&mm, cr.aa)))
 			if cr.rle {
 				e.buildClip(cr, &mm, frame)
 			}
@@ -141,7 +142,13 @@ func (e *engine) buildClip(cr *clipRun, m *[6]float32, frame *pagemem.Arena) {
 			b = trimmed(hard, hbox)
 		}
 	}
-	quadPath(&rs.path, m, cr.aa)
+	if cr.r != ([4][2]float32{}) {
+		rs.path.Reset()
+		rrectPath(&rs.path, cr.aa[0], cr.aa[1], cr.aa[2], cr.aa[3], &cr.r)
+		rs.path.Transform(*m)
+	} else {
+		quadPath(&rs.path, m, cr.aa)
+	}
 	x0, y0, w, h := pathPixels(&rs.path)
 	mb := [4]int32{max(x0, b[0]), max(y0, b[1]), min(x0+w, b[2]), min(y0+h, b[3])}
 	cr.mask, cr.mbox, cr.box = 0, mb, [4]int32{}

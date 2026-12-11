@@ -213,11 +213,16 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	// The color is painted in the bottom layer's area.
 	clip, cr := [4]int32{x0, y0, x1, y1}, r
 	textClip := ex.BgFlags&style.BgClipText != 0
+	// Blink clips the background of a rounded <img> with no border to the
+	// border box, antialiased, filling the rectangle through it.
+	clipRound := round && bg >= 0 && e.clipDeco && e.xformRec != 0 && !e.dry && !themed &&
+		s.Background>>24 != 0 && s.BgImage == 0 && ex.BgFlags&(style.BgClipPadding|style.BgClipContent|style.BgClipText) == 0 &&
+		borderWidths(s) == [4]int32{} && ex.BorderImage.Source == 0
 	if bg >= 0 {
 		_, clip, cr = e.bgAreas(ex.BgFlags, s, clip, &r)
 		c := e.list.Cmds.At(bg)
 		c.X, c.Y, c.W, c.H = clip[0], clip[1], max(clip[2]-clip[0], 0), max(clip[3]-clip[1], 0)
-		if round || textClip || themed {
+		if round && !clipRound || textClip || themed {
 			c.W, c.H = 0, 0
 		}
 		if textClip && s.Flags&style.Hidden == 0 {
@@ -226,6 +231,9 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	}
 	if bg >= 0 && e.clipDeco && !round && (s.Background>>24 != 0 || s.BgImage != 0) {
 		e.addClipRun(bg, bg+1, clipRun{aa: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, hasAA: true})
+	}
+	if clipRound {
+		e.addClipRun(bg, bg+1, clipRun{aa: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, r: r, hasAA: true})
 	}
 	if e.xformRec != 0 && e.xformS == s {
 		e.xformBox(ex, x0, y0, x1, y1, w, h, &r, s.Flags&style.Hidden != 0)
@@ -269,11 +277,11 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	shapeAt := -1
 	if ex.Native&style.NativeLook != 0 {
 		e.native(ex.Native, s.Scheme == style.SchemeDark, s.BorderRGBA()[style.Top], bg, x0, y0, x1, y1)
-	} else if borders || bimg || round && bg >= 0 && !textClip && !themed || images || inset {
+	} else if borders || bimg || round && bg >= 0 && !textClip && !themed && !clipRound || images || inset {
 		key := e.list.key
 		e.list.setKey(e.own)
 		lo := e.list.borders()
-		if round && bg >= 0 && !textClip && !themed {
+		if round && bg >= 0 && !textClip && !themed && !clipRound {
 			e.shapeInset = e.bleedInset(s)
 			if e.shape(clip[0], clip[1], clip[2], clip[3], &cr, s.Background, nil, 0) != nil {
 				shapeAt = e.list.Cmds.Len() - 1

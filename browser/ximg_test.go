@@ -120,9 +120,13 @@ func TestXformTextChrome(t *testing.T) {
 // bounds of the one before, cutting the edges of its path there and of
 // each path filled through it at its own, and multiplies the coverages.
 // SVG shapes are filled again under the device matrix, rectangles kept
-// upright by their area.
+// upright by their area. Xformrrects takes rounded <img>s with a
+// background and no border, which Blink fills as the border box's
+// rectangle through the box rounded as an antialiased clip: turned,
+// scaled, with separate radii and padded, and with an image drawn over
+// it, or a border, which Blink draws the background inside instead.
 func TestXformClipsChrome(t *testing.T) {
-	ximgShots(t, []ximgCase{{"xformclips", nil}})
+	ximgShots(t, []ximgCase{{"xformclips", nil}, {"xformrrects", nil}})
 }
 
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
