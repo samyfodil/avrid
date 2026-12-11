@@ -2230,7 +2230,11 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		}
 	}
 	var selClip [4]int32
-	var runs [][2]float32
+	var links []fragLink
+	decorated := false
+	for i := range frags {
+		decorated = decorated || e.style(frags[i].style).Decos != 0
+	}
 	inSel := e.selField(l.container) && e.doc.IsHTML(l.container, dom.TagTextarea)
 	docIn := e.docSel != nil && !e.dry && !e.doc.IsHTML(l.container, dom.TagTextarea) && !e.doc.IsHTML(l.container, dom.TagInput)
 	if inSel {
@@ -2278,25 +2282,35 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		}
 		// Chrome paints a text fragment's underline and overline under its
 		// text and its line-through over it, one fragment after the other.
-		// A space is stored after the word that follows it: the word paints
-		// it, before itself if it starts a fragment of its own.
+		// A space is stored after the word that follows it: the word on its
+		// left paints it, or the one on its right, first, if it is a
+		// fragment of its own.
 		decorate := func(lines uint8) {
-			if f.kind == itemSpace && (joined(frags, i, true, itemWord) >= 0 || wordRight(frags, i) >= 0) {
+			if !decorated {
 				return
 			}
-			if f.kind == itemWord && lines&style.DecoStrike == 0 {
-				if j := spaceLeft(frags, i); j >= 0 && e.style(frags[j].style).Flags&style.Hidden == 0 {
-					e.decorateFrag(frags, &runs, j, style.DecoUnderline|style.DecoStrike|style.DecoOverline, dx, baseline, top+above, shift)
-				}
+			if links == nil {
+				links = e.fragLinks(frags)
 			}
-			if s.Decos == 0 || s.Flags&style.Hidden != 0 {
+			if f.kind != itemWord && f.kind != itemSpace {
+				e.decorateFrag(frags, links, i, lines, dx, baseline, top+above, shift)
 				return
 			}
-			e.decorateFrag(frags, &runs, i, lines, dx, baseline, top+above, shift)
-			if f.kind == itemWord {
-				if j := joined(frags, i, false, itemSpace); j >= 0 {
-					e.decorateFrag(frags, &runs, j, lines, dx, baseline, top+above, shift)
+			ln := &links[i]
+			byWord := func(j int32) bool { return j >= 0 && frags[j].kind == itemWord }
+			if f.kind == itemSpace && (byWord(ln.left) || byWord(ln.after) && int(ln.after) < i) {
+				return
+			}
+			if j := ln.before; f.kind == itemWord && j > int32(i) && frags[j].kind == itemSpace && !byWord(links[j].left) {
+				if links[j].right == int32(i) {
+					e.decorateFrag(frags, links, int(j), lines, dx, baseline, top+above, shift)
+				} else if lines&style.DecoStrike == 0 {
+					e.decorateFrag(frags, links, int(j), style.DecoUnderline|style.DecoStrike|style.DecoOverline, dx, baseline, top+above, shift)
 				}
+			}
+			e.decorateFrag(frags, links, i, lines, dx, baseline, top+above, shift)
+			if j := ln.right; f.kind == itemWord && j >= 0 && frags[j].kind == itemSpace {
+				e.decorateFrag(frags, links, int(j), lines, dx, baseline, top+above, shift)
 			}
 		}
 		switch f.kind {
@@ -2773,107 +2787,80 @@ func (e *engine) spanBox(sp span, x1, baseline float32, closed bool) {
 	}
 }
 
-// joined is the frag of kind k beside frags[i] on its left, or on its
-// right, of the same style and level, or -1. A space is stored after the
-// word that follows it, so a neighbor can be a few frags away.
-func joined(frags []frag, i int, left bool, k itemKind) int {
-	f := &frags[i]
-	for j := max(0, i-4); j < min(len(frags), i+5); j++ {
-		g := &frags[j]
-		if j != i && g.kind == k && g.style == f.style && g.level == f.level &&
-			(left && g.x+g.w == f.x || !left && f.x+f.w == g.x) {
-			return j
-		}
-	}
-	return -1
+// fragLink ties a line's words and spaces into Chrome's text fragments:
+// those of one text, style and level side by side.
+type fragLink struct {
+	left, right   int32   // the frag beside it in its fragment, or -1
+	before, after int32   // the word or space beside it, of any fragment, or -1
+	x, w          float32 // its fragment's left end and width
 }
 
-// spaceLeft is the space on frags[i]'s left, stored after it, that no
-// word of its own style takes, or -1.
-func spaceLeft(frags []frag, i int) int {
-	f := &frags[i]
-	for j := i + 1; j < min(len(frags), i+5); j++ {
-		if g := &frags[j]; g.kind == itemSpace && g.level == f.level && g.x+g.w == f.x && joined(frags, j, true, itemWord) < 0 {
-			return j
+// fragLinks is the fragLink of each of a line's frags.
+func (e *engine) fragLinks(frags []frag) []fragLink {
+	n := len(frags)
+	size := uint32(unsafe.Sizeof(fragLink{}))
+	ref := e.frame.Alloc(uint32(n)*(size+4), 4)
+	links := unsafe.Slice((*fragLink)(e.mem.Ptr(ref)), n)
+	order := unsafe.Slice((*int32)(e.mem.Ptr(ref+uint32(n)*size)), n)
+	for i := range frags {
+		links[i] = fragLink{-1, -1, -1, -1, frags[i].x, frags[i].w}
+		order[i] = int32(i)
+	}
+	slices.SortStableFunc(order, func(a, b int32) int { return cmp.Compare(frags[a].x, frags[b].x) })
+	prev := int32(-1)
+	for _, i := range order {
+		f := &frags[i]
+		if f.kind != itemWord && f.kind != itemSpace || f.w <= 0 {
+			continue
+		}
+		if p := &frags[max(prev, 0)]; prev >= 0 && math.Abs(float64(p.x+p.w-f.x)) < 1./256 {
+			links[prev].after, links[i].before = i, prev
+			// A text's first word or space starts a fragment, on the
+			// left in left-to-right text.
+			first := f
+			if f.level&1 != 0 {
+				first = p
+			}
+			if p.style == f.style && p.level == f.level && !e.items.At(int(first.src)).first {
+				links[prev].right, links[i].left = i, prev
+			}
+		}
+		prev = i
+	}
+	for i := range links {
+		if links[i].left >= 0 || links[i].right < 0 {
+			continue
+		}
+		w := frags[i].w
+		for k := links[i].right; k >= 0; k = links[k].right {
+			w += frags[k].w
+		}
+		links[i].w = w
+		for k := links[i].right; k >= 0; k = links[k].right {
+			links[k].x, links[k].w = links[i].x, w
 		}
 	}
-	return -1
-}
-
-// wordRight is the word on space frags[i]'s right whose spaceLeft it is,
-// or -1.
-func wordRight(frags []frag, i int) int {
-	f := &frags[i]
-	for k := max(0, i-4); k < i; k++ {
-		if g := &frags[k]; g.kind == itemWord && g.level == f.level && f.x+f.w == g.x {
-			return k
-		}
-	}
-	return -1
+	return links
 }
 
 // decorateFrag draws the lines of frags[i]'s decorations that are in
 // lines, on the line whose baseline is baseline, rounded from exact, from
-// which shift offsets a style's. runs holds the line's fragRuns once
-// made.
-func (e *engine) decorateFrag(frags []frag, runs *[][2]float32, i int, lines uint8, dx, baseline, exact float32, shift func(pagemem.Ref, *style.Style) float32) {
+// which shift offsets a style's.
+func (e *engine) decorateFrag(frags []frag, links []fragLink, i int, lines uint8, dx, baseline, exact float32, shift func(pagemem.Ref, *style.Style) float32) {
 	f := &frags[i]
 	s := e.style(f.style)
+	if s.Decos == 0 || s.Flags&style.Hidden != 0 {
+		return
+	}
 	var t []byte
 	if f.kind == itemWord {
 		t = e.bytes(f.text, f.n)
 	}
 	sh := float32(math.Round(float64(shift(f.style, s))))
-	words := f.kind == itemWord || f.kind == itemSpace
-	joins := func(left bool) bool {
-		return words && (joined(frags, i, left, itemWord) >= 0 || joined(frags, i, left, itemSpace) >= 0)
-	}
+	l := &links[i]
 	// The whole fragment ends its last line, and a dotted or dashed one
 	// is stroked along it.
-	if *runs == nil {
-		*runs = e.fragRuns(frags)
-	}
-	run := (*runs)[i]
-	e.decoration(s, lines, dx+f.x, f.w, baseline+sh, exact+shift(f.style, s), t, f.level&1 != 0, f.ctx, joins(true), joins(false), dx+run[0], run[1])
-}
-
-// fragRuns is, for each of a line's frags, the left end and the width of
-// its text fragment: the words and spaces of one style and level side by
-// side.
-func (e *engine) fragRuns(frags []frag) [][2]float32 {
-	ref := e.frame.Alloc(uint32(len(frags))*8, 4)
-	runs := unsafe.Slice((*[2]float32)(e.mem.Ptr(ref)), len(frags))
-	next := func(i int, left bool) int {
-		f := &frags[i]
-		if f.kind != itemWord && f.kind != itemSpace || f.w <= 0 {
-			return -1
-		}
-		for j := max(0, i-4); j < min(len(frags), i+5); j++ {
-			g := &frags[j]
-			if j != i && (g.kind == itemWord || g.kind == itemSpace) && g.w > 0 && g.style == f.style && g.level == f.level &&
-				(left && g.x+g.w == f.x || !left && f.x+f.w == g.x) {
-				return j
-			}
-		}
-		return -1
-	}
-	for i := range frags {
-		runs[i] = [2]float32{frags[i].x, frags[i].w}
-	}
-	for i := range frags {
-		if frags[i].w <= 0 || next(i, true) >= 0 {
-			continue
-		}
-		w := frags[i].w
-		for k, n := next(i, false), 0; k >= 0 && n < len(frags); k, n = next(k, false), n+1 {
-			w += frags[k].w
-		}
-		runs[i][1] = w
-		for k, n := next(i, false), 0; k >= 0 && n < len(frags); k, n = next(k, false), n+1 {
-			runs[k] = runs[i]
-		}
-	}
-	return runs
+	e.decoration(s, lines, dx+f.x, f.w, baseline+sh, exact+shift(f.style, s), t, f.level&1 != 0, f.ctx, l.left >= 0, l.right >= 0, dx+l.x, l.w)
 }
 
 // decoration draws the lines of the decorations of style s that are in
