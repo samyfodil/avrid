@@ -53,7 +53,7 @@ func (e *engine) borderImage(ex *style.Ext, x0, y0, x1, y1 float32, bw [4]int32)
 		if aw <= 0 || ah <= 0 {
 			return true
 		}
-		grad = e.gradient(b.Source, img, stops, aw, ah)
+		grad = e.gradient(b.Source, img, stops, float32(aw), float32(ah))
 	default:
 		return false
 	}
@@ -185,38 +185,12 @@ func (e *engine) imageTiles(pix, grad pagemem.Ref, src [4]float32, dst [4]int32,
 		scale[a] = float32(k[a] * f)
 		phase[a] = float32(dst[a]) + (p - float32(src[a]*scale[a]))
 	}
-	tw, th := src[2]*scale[0], src[3]*scale[1]
 	clip := [4]int32{dst[0], dst[1], dst[0] + dst[2], dst[1] + dst[3]}
-	switch {
-	case pix != 0:
+	if pix != 0 {
 		e.pictureTiles(pix, src, clip, scale, phase, space)
 		return
-	case (*Gradient)(e.mem.Ptr(grad)).Skia != 0:
-		e.gradientTiles(grad, src, clip, scale, phase, space)
-		return
 	}
-	// Tiles of a gradient Skia does not map are drawn one by one, up to
-	// maxPieceTiles of them.
-	var start [2]float32
-	for a, n := range [2]float32{tw, th} {
-		start[a] = phase[a] + float32(src[a]*scale[a])
-		if space[a] == 0 && start[a] > float32(clip[a]) {
-			start[a] -= float32(math.Ceil(float64((start[a]-float32(clip[a]))/n))) * n
-		}
-	}
-	if (float32(clip[2])-start[0])/(tw+space[0])*(float32(clip[3])-start[1])/(th+space[1]) > maxPieceTiles {
-		return
-	}
-	for y := start[1]; y < float32(clip[3]); y += th + space[1] {
-		for x := start[0]; x < float32(clip[2]); x += tw + space[0] {
-			t := [4]int32{snap(x), snap(y), snap(x + tw), snap(y + th)}
-			c := [4]int32{max(t[0], clip[0]), max(t[1], clip[1]), min(t[2], clip[2]), min(t[3], clip[3])}
-			if c[2] <= c[0] || c[3] <= c[1] {
-				continue
-			}
-			e.imagePiece(pix, grad, src, [4]float32{float32(t[0]), float32(t[1]), float32(t[2] - t[0]), float32(t[3] - t[1])}, [4]int32{c[0], c[1], c[2] - c[0], c[3] - c[1]})
-		}
-	}
+	e.gradientTiles(grad, src, paintArea{clip: clip, lim: clip}, scale, phase, space)
 }
 
 // imagePiece draws the part src of image pix, or of gradient grad, onto
@@ -285,10 +259,6 @@ func mapGradient(g *Gradient, sx, sy, kx, ky float32) {
 	g.P[2], g.P[3] = g.P[2]*kx, g.P[3]*ky
 }
 
-// maxPieceTiles is the most tiles of a border image's piece drawn one by
-// one.
-const maxPieceTiles = 1 << 14
-
 // pictureTiles draws the part src of image pix in tiles within clip (x0,
 // y0, x1, y1), scaled by scale, from phase, spaced apart by space, as
 // Blink's CreatePatternShader draws an image's part: it records drawing
@@ -338,14 +308,14 @@ func (e *engine) shaderTiles(bmp pagemem.Ref, sub [4]int32, clip [4]int32, scale
 			rep |= 1 << a
 		}
 	}
-	e.repeatTile(bmp, clip, at, dev, scale, k, rep)
+	e.repeatTile(bmp, paintArea{clip: clip, lim: clip}, at, dev, scale, k, rep)
 }
 
 // gradientTiles draws the part src of gradient grad's image in tiles as
 // pictureTiles draws an image's, as Blink's GeneratedImage::DrawPattern
 // draws one: its tile is src with the spacing added unscaled, which cc
 // records drawing the gradient over src into, antialiased.
-func (e *engine) gradientTiles(grad pagemem.Ref, src [4]float32, clip [4]int32, scale, phase, space [2]float32) {
+func (e *engine) gradientTiles(grad pagemem.Ref, src [4]float32, area paintArea, scale, phase, space [2]float32) {
 	ref := e.frame.AllocUninit(uint32(unsafe.Sizeof(Gradient{})), 4)
 	g := (*Gradient)(e.mem.Ptr(ref))
 	*g = *(*Gradient)(e.mem.Ptr(grad))
@@ -363,20 +333,30 @@ func (e *engine) gradientTiles(grad pagemem.Ref, src [4]float32, clip [4]int32, 
 		d[a] = float32((src[a]+src[a+2])*k[a]) + g.Piece[a+2]
 		at[a] = float32(scale[a]*src[a]) + phase[a]
 	}
-	e.repeatTile(e.gradientBitmap(g, size, d), clip, at, dev, scale, k, 3)
+	e.repeatTile(e.gradientBitmap(g, size, d), area, at, dev, scale, k, 3)
 }
 
-// repeatTile draws a tile's image bmp within clip (x0, y0, x1, y1), its
-// origin at at and each tile dev in the canvas, repeated along the axes
-// of bits rep, through the matrix Skia composes: the tile scaled by
-// scale, the image by the inverse of k, the image's pixels to the tile's.
-func (e *engine) repeatTile(bmp pagemem.Ref, clip [4]int32, at, dev, scale, k [2]float32, rep uint32) {
-	var none [4][2]float32
-	sh := e.shape(clip[0], clip[1], clip[2], clip[3], &none, 0xffffffff, nil, 0)
+// paintArea is where repeatTile draws: in clip (x0, y0, x1, y1), with
+// corner radii cr if not nil, only its part lim.
+type paintArea struct {
+	clip, lim [4]int32
+	cr        *[4][2]float32
+}
+
+// repeatTile draws a tile's image bmp within area, its origin at at and
+// each tile dev in the canvas, repeated along the axes of bits rep,
+// through the matrix Skia composes: the tile scaled by scale, the image
+// by the inverse of k, the image's pixels to the tile's.
+func (e *engine) repeatTile(bmp pagemem.Ref, area paintArea, at, dev, scale, k [2]float32, rep uint32) {
+	clip, lim, cr := area.clip, area.lim, area.cr
+	if cr == nil {
+		cr = &[4][2]float32{}
+	}
+	sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
 	if sh == nil {
 		return
 	}
-	sh.Lim = [4]int32{0, 0, clip[2] - clip[0], clip[3] - clip[1]}
+	sh.Lim = [4]int32{lim[0] - clip[0], lim[1] - clip[1], lim[2] - clip[0], lim[3] - clip[1]}
 	sh.Fill, sh.FillImage, sh.Rep = bmp, 1, rep|RepFloat
 	sh.Img = [4]float32{at[0] - float32(clip[0]), at[1] - float32(clip[1]), dev[0], dev[1]}
 	sh.Scale = [2]float32{float32(scale[0] * (1 / k[0])), float32(scale[1] * (1 / k[1]))}
@@ -421,7 +401,7 @@ func (e *engine) gradientBitmap(g *Gradient, size [2]int32, d [2]float32) pageme
 			if cx == 0 {
 				break
 			}
-			c := g.Float(g.SkiaT(x, y, 0, 0), x, y)
+			c := g.Float(g.tileT(x, y), x, y)
 			if a := cx * cy >> 8; a < 256 {
 				k := float32(a) * (1.0 / 255)
 				for ch := range c {
@@ -497,4 +477,17 @@ func (e *engine) tileBitmap(pix pagemem.Ref, sub [4]int32, size [2]int32, d [2]f
 		copy(row[4*w:4*w+4], row[4*w-4:4*w])
 	}
 	return e.tileImage(ref, out, w, h)
+}
+
+// tileT is g's position at pixel (x, y) of the bitmap of a tile, which
+// g's Piece maps the gradient's image to; a radial gradient Skia does not
+// draw (see Gradient.Skia) is measured from its center in its radii.
+func (g *Gradient) tileT(x, y int) float32 {
+	if g.Skia != 0 {
+		return g.SkiaT(x, y, 0, 0)
+	}
+	u := (float32(x) + 0.5 - g.Piece[2]) / g.Piece[0]
+	v := (float32(y) + 0.5 - g.Piece[3]) / g.Piece[1]
+	rx, ry := (u-g.P[0])/g.P[2], (v-g.P[1])/g.P[3]
+	return float32(math.Sqrt(float64(float32(rx*rx) + float32(ry*ry))))
 }

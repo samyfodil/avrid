@@ -119,7 +119,7 @@ func (e *engine) listImage(ref pagemem.Ref, x, y, w, h float32) {
 		if sh := e.shape(x0, y0, x1, y1, &r, 0xffffffff, nil, 0); sh != nil {
 			sh.Tile = [4]int32{0, 0, x1 - x0, y1 - y0}
 			sh.Lim = [4]int32{0, 0, x1 - x0, y1 - y0}
-			sh.Fill = e.gradient(ref, img, stops, x1-x0, y1-y0)
+			sh.Fill = e.gradient(ref, img, stops, float32(x1-x0), float32(y1-y0))
 		}
 		return
 	}

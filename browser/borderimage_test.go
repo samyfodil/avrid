@@ -23,10 +23,10 @@ func TestCSSOMBorderImageChrome(t *testing.T) {
 // without fill, stretched, repeated, rounded and spaced, with border
 // widths from numbers, lengths and auto, and outset; an image
 // that fails to load, which leaves the borders; gradients' parts tiled
-// each way, with percentage slices and spacing; and an image's parts
+// each way, with percentage slices and spacing; an image's parts
 // from fractional slices, a number rounded as Chrome rounds it, tiled
 // and clamped where a piece fits in one tile, and widths scaled down to
-// fit.
+// fit; and radial gradients whose stops Blink spreads, tiled each way.
 func TestBorderImageChrome(t *testing.T) {
 	read := func(name string) string {
 		b, err := os.ReadFile("testdata/borderimage/" + name)
@@ -38,7 +38,7 @@ func TestBorderImageChrome(t *testing.T) {
 	for _, c := range []struct {
 		page string
 		h    int
-	}{{"page", 360}, {"gradients", 220}, {"fractions", 220}} {
+	}{{"page", 360}, {"gradients", 220}, {"fractions", 220}, {"radial", 220}} {
 		t.Run(c.page, func(t *testing.T) {
 			p, srv := newAutomated(t, ContextOptions{Width: 420, Height: c.h}, map[string]string{"/": read(c.page + ".html"), "/nine.png": read("nine.png")})
 			if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {

@@ -231,7 +231,11 @@ type Shape struct {
 	// the shape is drawn, the rounded rectangle its corner tiles fill
 	// inset alike, as Blink keeps a background from bleeding through the
 	// edge of a border.
-	Bleed  [4]float32
+	Bleed [4]float32
+	// AARect, if its right side is past its left, is a rectangle from the
+	// box's origin (x0, y0, x1, y1) the shape is drawn in, its pixels
+	// covered as Skia fills a rectangle antialiased.
+	AARect [4]float32
 	tiled  tileOrigin
 	stroke int32 // the engine's shapeStroke when Tiles were filled
 }

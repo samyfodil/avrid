@@ -187,7 +187,7 @@ func (e *engine) textPaint(s *style.Style, origin [4]int32, b *fillBox) {
 	iw, ih := max(snap(tw), 1), max(snap(th), 1)
 	tx := float32(origin[0]) + pos.Pos[0] + mul(pos.Pct[0]/100, ow-float32(iw))
 	ty := float32(origin[1]) + pos.Pos[1] + mul(pos.Pct[1]/100, oh-float32(ih))
-	b.grad = e.gradient(s.BgImage, img, stops, iw, ih)
+	b.grad = e.gradient(s.BgImage, img, stops, float32(iw), float32(ih))
 	b.org = [2]int32{snap(tx), snap(ty)}
 	b.area, b.tile = origin, [2]int32{iw, ih}
 }

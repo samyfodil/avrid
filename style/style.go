@@ -1535,8 +1535,14 @@ const (
 	// length alone, with no percentage, which it prints as.
 	BgPosLenX
 	BgPosLenY
+	// BgSpaceX and BgRoundX are background-repeat: space and round along
+	// x, BgSpaceY and BgRoundY along y.
+	BgSpaceX
+	BgSpaceY
+	BgRoundX
+	BgRoundY
 
-	bgRepeat = BgNoRepeatX | BgNoRepeatY
+	bgRepeat = BgNoRepeatX | BgNoRepeatY | BgSpaceX | BgSpaceY | BgRoundX | BgRoundY
 	bgSize   = BgSizePxX | BgSizePctX | BgSizePxY | BgSizePctY | BgCover | BgContain
 	bgOrigin = BgOriginBorder | BgOriginContent
 	bgClip   = BgClipPadding | BgClipContent | BgClipText | MaskNoClip

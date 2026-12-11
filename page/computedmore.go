@@ -810,15 +810,28 @@ func (c *computed) paint(v uint32, server pagemem.Ref) string {
 }
 
 func repeat(f uint32) string {
-	switch f & (style.BgNoRepeatX | style.BgNoRepeatY) {
-	case style.BgNoRepeatX | style.BgNoRepeatY:
-		return "no-repeat"
-	case style.BgNoRepeatX:
-		return "repeat-y"
-	case style.BgNoRepeatY:
-		return "repeat-x"
+	var k [2]string
+	for a := range 2 {
+		switch {
+		case f&(style.BgNoRepeatX<<a) != 0:
+			k[a] = "no-repeat"
+		case f&(style.BgSpaceX<<a) != 0:
+			k[a] = "space"
+		case f&(style.BgRoundX<<a) != 0:
+			k[a] = "round"
+		default:
+			k[a] = "repeat"
+		}
 	}
-	return "repeat"
+	switch {
+	case k[0] == k[1]:
+		return k[0]
+	case k == [2]string{"repeat", "no-repeat"}:
+		return "repeat-x"
+	case k == [2]string{"no-repeat", "repeat"}:
+		return "repeat-y"
+	}
+	return k[0] + " " + k[1]
 }
 
 func bgSize(f uint32, v, pct [2]float32) string {

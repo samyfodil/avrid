@@ -953,7 +953,7 @@ func readAttachment(r *reader, l *bgLayer) bool {
 	return true
 }
 
-// readRepeat reads a background-repeat. space and round repeat.
+// readRepeat reads a background-repeat.
 func readRepeat(r *reader, l *bgLayer) bool {
 	l.repeatSet = true
 	l.flags &^= bgRepeat
@@ -965,31 +965,29 @@ func readRepeat(r *reader, l *bgLayer) bool {
 		l.flags |= BgNoRepeatX
 		return true
 	}
+	var f [2]uint32
 	n := 0
-	var no [2]bool
-	for n < 2 {
+	for ; n < 2; n++ {
 		switch {
-		case r.keyword("repeat"), r.keyword("space"), r.keyword("round"):
+		case r.keyword("repeat"):
 		case r.keyword("no-repeat"):
-			no[n] = true
+			f[n] = BgNoRepeatX
+		case r.keyword("space"):
+			f[n] = BgSpaceX
+		case r.keyword("round"):
+			f[n] = BgRoundX
+		case n == 0:
+			return false
 		default:
-			if n == 0 {
-				return false
-			}
 			goto done
 		}
-		n++
 	}
 done:
 	if n == 1 {
-		no[1] = no[0]
+		f[1] = f[0]
 	}
-	if no[0] {
-		l.flags |= BgNoRepeatX
-	}
-	if no[1] {
-		l.flags |= BgNoRepeatY
-	}
+	// Each y flag is the bit after its x flag.
+	l.flags |= f[0] | f[1]<<1
 	return true
 }
 

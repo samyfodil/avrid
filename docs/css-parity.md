@@ -483,13 +483,20 @@ Each test:
   places a layer in the viewport, as `scroll` inside a transformed box, `local`
   positions and paints a layer in what a scroll container scrolls, as if that
   were its padding box, under its content and with it as it scrolls, and as
-  `scroll` on a box that does not scroll, and `space` and `round` repeat. Chrome
-  paints a `local` layer of a box only a script scrolls (`overflow: hidden`)
-  with the box, before its border, so under rounded corners its edge, and a
-  gradient's dither, can differ; a `local` layer under one that stays put paints
-  over it. A gradient tile of a fractional size is drawn on whole pixels, where
-  Chrome blends its seams, and a list of layers whose images are all `none` is
-  one layer, as `getComputedStyle` prints it. A position whose `calc()` adds a
+  `scroll` on a box that does not scroll. A gradient layer's tiles are sized,
+  placed, spaced (`space`) and rounded (`round`) in LayoutUnits as Blink's
+  BackgroundImageGeometry does it, and drawn as Skia draws Blink's generated
+  image: one tile that covers the area in one piece, its last column and row
+  antialiased, and tiles off whole pixels as Skia's picture shader repeats
+  them, pixel for pixel with Chrome (`TestBackgroundTilesChrome`); a bitmap
+  image's `space` and `round` repeat it, and `conic-gradient()` draws nothing.
+  Chrome paints a `local` layer of a box only a script scrolls (`overflow:
+  hidden`) with the box, before its border, so under rounded corners its edge,
+  and a gradient's dither, can differ; a `local` layer under one that stays put
+  paints over it. Under a translucent rounded border, the corners of a layer
+  clipped to the padding box can be a few levels off. A list of layers whose
+  images are all `none` is one layer, as `getComputedStyle` prints it. A
+  position whose `calc()` adds a
   zero percentage to a length (`calc(10px + 0%)`) computes to the length alone,
   where Chrome prints `calc(0% + 10px)`, and a declared `calc()` is written as
   given, where Chrome puts its percentage first (`TestPositionPrintChrome`).
@@ -600,9 +607,7 @@ Each test:
   tile over 4096 pixels across, which Skia scales down, is not drawn. A
   tiled piece whose part is the whole image (slices of 0, with `fill`)
   can be several levels off, where Chrome samples it through its image
-  decode cache; a radial gradient whose stops Blink spreads (repeating,
-  or past either end) is drawn tile by tile and can differ slightly. A computed
-  `border-image-width` of `0%` prints as `0px`.
+  decode cache. A computed `border-image-width` of `0%` prints as `0px`.
 - `box-shadow` and `outline` go around each piece of an inline box split across
   lines. `outline-style: auto` draws solid, and a shadow's default color is the
   element's color when the shadow is declared.

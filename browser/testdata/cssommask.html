@@ -54,10 +54,12 @@ for (const c of ['mask: linear-gradient(red, red) no-clip content-box', 'mask: l
   'background-image: linear-gradient(red, red), none, none; background-position: 1px 2px, 3px 4px; background-position-x: 9px',
   'mask-image: linear-gradient(red, red), none; mask-position: 1px 2px; -webkit-mask-position-x: right, 5%',
   'background-position: 1px 2px; background-position-x: inherit', 'background-position: 1px 2px; background-position-y: initial',
-  'background-position-x: 0; background-position-y: bottom', 'mask: linear-gradient(red, red) right 3px bottom 4px; -webkit-mask-position-y: 1em']) {
+  'background-position-x: 0; background-position-y: bottom', 'mask: linear-gradient(red, red) right 3px bottom 4px; -webkit-mask-position-y: 1em',
+  'mask: linear-gradient(red, red) space round', 'background: linear-gradient(red, red) round, linear-gradient(red, red) repeat space',
+  'background-image: linear-gradient(red, red); background-repeat: no-repeat space', 'background: linear-gradient(red, red) space no-repeat']) {
   d.setAttribute('style', c);
   const cs = getComputedStyle(d);
-  lines.push('COMPUTED ' + c + ' => ' + ['mask-image', 'mask-position', 'mask-size', 'mask-repeat', 'mask-origin', 'mask-clip', 'mask-mode', 'background-position', 'background-position-x', 'background-position-y'].map(p => p + '=' + cs.getPropertyValue(p)).join(', '));
+  lines.push('COMPUTED ' + c + ' => ' + ['mask-image', 'mask-position', 'mask-size', 'mask-repeat', 'mask-origin', 'mask-clip', 'mask-mode', 'background-position', 'background-position-x', 'background-position-y', 'background-repeat'].map(p => p + '=' + cs.getPropertyValue(p)).join(', '));
 }
 for (const id of ['c', 'c2']) lines.push('CASCADE ' + id + ' => ' + getComputedStyle(document.getElementById(id)).backgroundPosition);
 for (const r of document.getElementById('st').sheet.cssRules) lines.push('RULE ' + r.cssText + ' | ' + items(r.style));

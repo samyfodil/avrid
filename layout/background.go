@@ -170,11 +170,15 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 			}
 		}
 		size := x.Layer(e.mem, 1, i)
+		pos, rep := x.Layer(e.mem, 0, i), x.Layer(e.mem, 2, i).Flags
+		if pix == 0 && svg == 0 {
+			e.gradientLayer(layers[i], img, stops, size, pos, rep, origin, clip, dest, cr, tiles)
+			continue
+		}
 		tw, th := bgSize(size, ow, oh, nw, nh)
 		if tw < 1 || th < 1 {
 			continue
 		}
-		pos, rep := x.Layer(e.mem, 0, i), x.Layer(e.mem, 2, i).Flags
 		iw, ih := max(snap(tw), 1), max(snap(th), 1)
 		tx := float32(origin[0]) + pos.Pos[0] + mul(pos.Pct[0]/100, ow-float32(iw))
 		ty := float32(origin[1]) + pos.Pos[1] + mul(pos.Pct[1]/100, oh-float32(ih))
@@ -205,17 +209,6 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 				e.media(c0, e.bgBox-1, pix, r, r)
 			}
 			continue
-		}
-		sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
-		if sh == nil {
-			continue
-		}
-		sh.Tile = [4]int32{ix - clip[0], iy - clip[1], iw, ih}
-		sh.Lim = [4]int32{lim[0] - clip[0], lim[1] - clip[1], lim[2] - clip[0], lim[3] - clip[1]}
-		sh.Fill = e.gradient(layers[i], img, stops, iw, ih)
-		d := [4]int32{max(dest[0], lim[0]), max(dest[1], lim[1]), min(dest[2], lim[2]), min(dest[3], lim[3])}
-		if tiles || ix > d[0] || iy > d[1] || ix+iw < d[2] || iy+ih < d[3] {
-			sh.Repeated = 1
 		}
 	}
 }
@@ -567,7 +560,7 @@ func (e *engine) svgTiles(root dom.Ref, lim [4]int32, tx, ty, tw, th float32, re
 // gradSlot caches the Gradient made for an image at one tile size.
 type gradSlot struct {
 	image    pagemem.Ref
-	w, h     int32
+	w, h     float32
 	gradient pagemem.Ref
 }
 
@@ -575,18 +568,18 @@ const gradSlots = 64
 
 // gradient is the Gradient record for image ref in a w×h tile, shared by
 // the boxes that draw the same one.
-func (e *engine) gradient(ref pagemem.Ref, img *style.Image, stops []style.Stop, w, h int32) pagemem.Ref {
+func (e *engine) gradient(ref pagemem.Ref, img *style.Image, stops []style.Stop, w, h float32) pagemem.Ref {
 	if e.grads.Len() == 0 {
 		e.grads = pagemem.MakeVec[gradSlot](e.scratch, gradSlots)
 	}
-	slot := e.grads.At(int((uint32(ref)*0x9e3779b1 ^ uint32(w)*31 ^ uint32(h)) % gradSlots))
+	slot := e.grads.At(int((uint32(ref)*0x9e3779b1 ^ math.Float32bits(w)*31 ^ math.Float32bits(h)) % gradSlots))
 	if slot.image == ref && slot.w == w && slot.h == h {
 		return slot.gradient
 	}
 	gref := e.frame.AllocUninit(uint32(unsafe.Sizeof(Gradient{})), 4)
 	g := (*Gradient)(e.mem.Ptr(gref))
 	*g = Gradient{}
-	gradient(g, img, stops, float32(w), float32(h))
+	gradient(g, img, stops, w, h)
 	*slot = gradSlot{ref, w, h, gref}
 	return gref
 }

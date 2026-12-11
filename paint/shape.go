@@ -121,13 +121,28 @@ func shape(f *filler, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r
 	holed := sh.Hole != 0 && hole.x0 < hole.x1 && hole.y0 < hole.y1
 	n := x1 - x0
 	acc, mask = acc[:n], mask[:n]
-	bleed := sh.Bleed != [4]float32{}
+	bleed, aa := sh.Bleed != [4]float32{}, sh.AARect[2] > sh.AARect[0]
 	in := [4]float32{out.x0 + sh.Bleed[3], out.y0 + sh.Bleed[0], out.x1 - sh.Bleed[1], out.y1 - sh.Bleed[2]}
+	var rect [4]int32
+	if aa {
+		o := [4]float32{out.x0, out.y0, out.x0, out.y0}
+		for i, v := range sh.AARect {
+			rect[i] = (int32(float32(v+o[i])*65536) + 0x80) >> 8
+		}
+	}
+	cut := func(y int, mask []byte) {
+		if bleed {
+			cutRow(&in, y, x0, mask)
+		}
+		if aa {
+			antiRectRow(rect, y, x0, mask)
+		}
+	}
 	for y := r0; y < r1; y++ {
 		row := dst[(y-y0)*stride+4*x0 : (y-y0)*stride+4*x1]
 		fy := float32(y)
 		flat := out.straight(fy) && (!holed || hole.straight(fy))
-		if flat && sh.Sides == 0 && !bleed {
+		if flat && sh.Sides == 0 && !bleed && !aa {
 			l, r, _ := out.span(fy + 0.5)
 			a, b := max(int(l), x0), min(int(r), x1)
 			if holed {
@@ -149,9 +164,7 @@ func shape(f *filler, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r
 		if sh.Tiles != 0 {
 			two := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(acc))), n)
 			tileRow(sh, c, mem, &hole, holed, y, x0, mask, two)
-			if bleed {
-				cutRow(&in, y, x0, mask)
-			}
+			cut(y, mask)
 			lo, hi := n, 0
 			for i, m := range mask {
 				if m != 0 && sh.Sides != 0 && !sh.Nearest(out.x0, out.y0, out.x1, out.y1, float32(x0+i)+0.5, fy+0.5) {
@@ -216,9 +229,7 @@ func shape(f *filler, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r
 			}
 			mask[i] = m
 		}
-		if bleed {
-			cutRow(&in, y, x0, mask)
-		}
+		cut(y, mask)
 		for i, m := range mask {
 			if m != 0 {
 				lo, hi = min(lo, i), i+1
@@ -243,6 +254,54 @@ func cutRow(in *[4]float32, y, x0 int, mask []byte) {
 	}
 }
 
+// antiRectRow limits mask, the coverage of row y from column x0, to how
+// SkScan::AntiFillRect covers each pixel of the rectangle r, its sides in
+// 256ths of a pixel (FDot8): a row it crosses partly has its coverage a,
+// which scales that of the row's partly covered pixels.
+func antiRectRow(r [4]int32, y, x0 int, mask []byte) {
+	l, t, rt, b := r[0], r[1], r[2], r[3]
+	a := int32(-1)
+	switch top, yy := t>>8, int32(y); {
+	case l >= rt || t >= b:
+		clear(mask)
+		return
+	case yy == top && top == (b-1)>>8:
+		a = b - t - 1
+	case yy == top && t&0xff != 0:
+		a = 256 - t&0xff
+	case yy == b>>8 && b&0xff != 0:
+		a = b & 0xff
+	case yy < top || yy >= b>>8:
+		clear(mask)
+		return
+	}
+	left, right := l>>8, (rt-1)>>8
+	for i := range mask {
+		x := int32(x0 + i)
+		var v int32
+		switch {
+		case x < left || x > right:
+		case left == right && a < 0:
+			v = rt - l - 1
+		case left == right:
+			v = a * (rt - l) >> 8
+		case x == left && l&0xff != 0:
+			v = 256 - l&0xff
+		case x == right && rt&0xff != 0:
+			v = rt & 0xff
+		default:
+			v = 255
+			if a >= 0 {
+				v = a
+			}
+		}
+		if a >= 0 && left != right && (x == left && l&0xff != 0 || x == right && rt&0xff != 0) {
+			v = a * v >> 8
+		}
+		mask[i] = min(mask[i], byte(v))
+	}
+}
+
 // coverRow paints row, the pixels from column x0 on row y, with f through
 // coverage mask, which is zero outside [lo, hi).
 func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) {
@@ -263,6 +322,9 @@ func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) 
 			d.fill(ds[:n])
 			kern.GradientCoverRow(seg[4*i:4*(i+n)], ts[i:i+n], ds[:n], cov[i:i+n], f.kg)
 		}
+	case f.im != nil && f.sh.Rep&layout.RepFloat != 0:
+		// Skia scales the samples by the coverage in floats.
+		pipeRepeat(f, row[4*lo:4*hi], x0+lo, y, mask[lo:hi])
 	default:
 		src := rgba[:4*(hi-lo)]
 		f.colors(src, x0+lo, y)
@@ -603,7 +665,7 @@ func unpremultiply(c uint32) uint32 {
 func imageOver(f *filler, dst []byte, x, y int) {
 	sh, c := f.sh, f.c
 	if sh.Rep&layout.RepFloat != 0 {
-		pipeRepeat(f, dst, x, y)
+		pipeRepeat(f, dst, x, y, nil)
 		return
 	}
 	ax := axis{n: int(f.im.W), rep: sh.Rep&1 != 0}
@@ -662,9 +724,10 @@ func imageOver(f *filler, dst []byte, x, y int) {
 // matrix; where the tile repeats either way, in floats, the four image
 // pixels around it, each wrapped into the image on an axis it repeats
 // along and clamped to it on the other, weighed by its fractions, the sum
-// blended srcover and rounded to even; where it extends both ways, as the
-// lowp pipeline's bilerp_clamp_8888 stage samples it.
-func pipeRepeat(f *filler, dst []byte, x, y int) {
+// scaled by coverage cov if not nil, blended srcover and rounded to even;
+// where it extends both ways, as the lowp pipeline's bilerp_clamp_8888
+// stage samples it.
+func pipeRepeat(f *filler, dst []byte, x, y int, cov []byte) {
 	sh, c := f.sh, f.c
 	w, h := int(f.im.W), int(f.im.H)
 	rowBytes := 4 * (w + 1)
@@ -677,7 +740,7 @@ func pipeRepeat(f *filler, dst []byte, x, y int) {
 	ty := -float32(float32(float32(c.Y)+sh.Img[1]+float32(org[1])) * isy)
 	cy := fma32(float32(y+org[1])+0.5, isy, ty)
 	if sh.Rep&3 == 0 {
-		pipeBilerp(dst, f.pix, rowBytes, 0, w, 0, h, x+org[0], isx, tx, cy)
+		pipeBilerp(dst, f.pix, rowBytes, 0, w, 0, h, x+org[0], isx, tx, cy, cov)
 		return
 	}
 	index := func(v float32, n int, rep bool) int {
@@ -705,6 +768,12 @@ func pipeRepeat(f *filler, dst []byte, x, y int) {
 				}
 			}
 		}
+		if cov != nil && cov[i] != 255 {
+			k := float32(cov[i]) * (1 / 255.0)
+			for ch := range s {
+				s[ch] *= k
+			}
+		}
 		d := dst[4*i : 4*i+4]
 		for ch := range 4 {
 			v := fma32(float32(d[ch])*(1/255.0), 1-s[3], s[ch])
@@ -726,15 +795,16 @@ func repeatIndex(v float32, n int) int {
 func pipeImage(f *filler, ax, ay *axis, rowBytes int, dst []byte, x, y int) {
 	org := f.fr.org
 	v := fma32(float32(y+org[1])+0.5, ay.inverse(), ay.translate(-org[1]))
-	pipeBilerp(dst, f.pix, rowBytes, ax.off, ax.n, ay.off, ay.n, x+org[0], ax.inverse(), ax.translate(-org[0]), v)
+	pipeBilerp(dst, f.pix, rowBytes, ax.off, ax.n, ay.off, ay.n, x+org[0], ax.inverse(), ax.translate(-org[0]), v, nil)
 }
 
 // pipeBilerp composites onto dst, pixels from device column d0 on, the
 // image in pix of w×h pixels at (offX, offY) as Skia's raster pipeline
 // draws it from a layer's origin: each pixel center mapped by the inverse
 // matrix, x' = x·isx + tx on row v, samples the image with the lowp
-// bilerp_clamp_8888 stage, and srcover blends it.
-func pipeBilerp(dst, pix []byte, rowBytes, offX, w, offY, h, d0 int, isx, tx, v float32) {
+// bilerp_clamp_8888 stage, scaled by coverage cov if not nil, and
+// srcover blends it.
+func pipeBilerp(dst, pix []byte, rowBytes, offX, w, offY, h, d0 int, isx, tx, v float32, cov []byte) {
 	sy, ty := kern.LowpCoord(v)
 	rowA := pix[(offY+min(max(sy, 0), h-1))*rowBytes:]
 	rowB := pix[(offY+min(max(sy+1, 0), h-1))*rowBytes:]
@@ -746,6 +816,11 @@ func pipeBilerp(dst, pix []byte, rowBytes, offX, w, offY, h, d0 int, isx, tx, v 
 			top := kern.LowpLerpX(uint16(rowA[a+k]), uint16(rowA[b+k]), t)
 			bot := kern.LowpLerpX(uint16(rowB[a+k]), uint16(rowB[b+k]), t)
 			s[k] = kern.LowpLerpY(top, bot, ty)
+		}
+		if cov != nil && cov[i] != 255 {
+			for k := range s {
+				s[k] = (s[k]*uint16(cov[i]) + 255) >> 8
+			}
 		}
 		d := dst[4*i : 4*i+4]
 		for k := range 4 {
