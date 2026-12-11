@@ -82,7 +82,17 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				e.lowerLayer(c, &mm, frame)
 			case CmdShape:
 				group = e.lowerRects(group, &sides, frame)
-				e.lowerShape(c, &mm, frame)
+				switch sh := (*Shape)(e.mem.Ptr(c.Mask)); {
+				case sh.FillImage == 0:
+					e.lowerShape(c, &mm, frame)
+				case pixelMove(&mm):
+					c.X += int32(mm[4])
+					c.Y += int32(mm[5])
+				case d < 0 && own != nil:
+					e.lowerImageShape(c, &mm, &own.Parts, own.BoxAt, frame)
+				default:
+					e.lowerImageShape(c, &mm, nil, [2]int32{}, frame)
+				}
 			case CmdShadow:
 				group = e.lowerRects(group, &sides, frame)
 				e.lowerShadow(c, &mm, mapScale(&mm), frame)
@@ -191,7 +201,11 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 				return false
 			case c.Kind == CmdShape || c.Kind == CmdShadow:
 				if c.Kind == CmdShape {
-					if sh := (*Shape)(e.mem.Ptr(c.Mask)); sh.Sides != 0 && !moveOnly(&mm) || sh.Fill != 0 && !e.movableFill(c, sh) {
+					sh := (*Shape)(e.mem.Ptr(c.Mask))
+					if sh.FillImage != 0 && imageShape(c, sh) && (pixelMove(&mm) || invertible(mm)) {
+						break
+					}
+					if sh.Sides != 0 && !moveOnly(&mm) || sh.Fill != 0 && !e.movableFill(c, sh) {
 						return false
 					}
 				} else if (*BoxShadow)(e.mem.Ptr(c.Mask)).Inset != 0 {
@@ -594,13 +608,14 @@ func (e *engine) lowerImage(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 	// cc decodes the image for the scale the matrix draws it at, the
 	// lengths of its columns.
 	if im := (*Image)(e.mem.Ptr(c.Mask)); im.W > 0 && im.H > 0 {
-		length := func(x, y float32) float32 {
-			return float32(math.Sqrt(float64(float32(x*x) + float32(y*y))))
-		}
-		k := [2]float32{float32(float32(c.W)/float32(im.W)) * length(m[0], m[1]), float32(float32(c.H)/float32(im.H)) * length(m[2], m[3])}
+		col := columns(m)
+		k := [2]float32{float32(float32(c.W)/float32(im.W)) * col[0], float32(float32(c.H)/float32(im.H)) * col[1]}
 		if r, _ := e.mip(c.Mask, [4]int32{0, 0, int32(im.W), int32(im.H)}, k); r != 0 {
 			xi.Img = r
 		}
+	}
+	if im := (*Image)(e.mem.Ptr(xi.Img)); im.W > 0 && im.H > 0 {
+		xi.Local = rectToRect([4]float32{0, 0, float32(im.W), float32(im.H)}, xi.Dst)
 	}
 	p := &e.rast().path
 	p.Reset()
@@ -615,6 +630,111 @@ func (e *engine) lowerImage(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 	ref := frame.Alloc(uint32(unsafe.Sizeof(ImageXf{})), 4)
 	*(*ImageXf)(e.mem.Ptr(ref)) = xi
 	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdImageXf, x0, y0, w, h, ref
+}
+
+// columns are the lengths of m's columns, how much it stretches each
+// way, which cc decodes an image for.
+func columns(m *[6]float32) [2]float32 {
+	length := func(x, y float32) float32 {
+		return float32(math.Sqrt(float64(float32(x*x) + float32(y*y))))
+	}
+	return [2]float32{length(m[0], m[1]), length(m[2], m[3])}
+}
+
+// imageShape reports whether image shape sh, command c's, fills a
+// rectangle with the image as Skia's image shader does: one or more of
+// its tiles over the part it is drawn in, or a source rectangle onto that
+// part, at the scale it is drawn at untransformed.
+func imageShape(c *Cmd, sh *Shape) bool {
+	if sh.Rep&RepFloat != 0 || sh.Hole != 0 || sh.Sides != 0 || sh.R != [4][2]float32{} || sh.Bleed != [4]float32{} ||
+		sh.AARect[2] > sh.AARect[0] || sh.Tiles != 0 || sh.Lim[0] >= sh.Lim[2] || sh.Lim[1] >= sh.Lim[3] {
+		return false
+	}
+	l := &sh.Lim
+	return sh.Rep != 0 || sh.Img == [4]float32{float32(l[0]), float32(l[1]), float32(l[2] - l[0]), float32(l[3] - l[1])} && sh.Src[2] > 0 && sh.Src[3] > 0
+}
+
+// lowerImageShape draws image shape command c under m, which neither
+// moves it by whole pixels nor leaves it as it is, as Skia fills a
+// rectangle with an image shader under a matrix: through the matrix,
+// covered antialiased. Tiles are the image scaled onto one at their
+// phase, as Blink makes a pattern; otherwise Skia maps the source
+// rectangle onto the part drawn, sampling the pixels it touches. If parts
+// is not nil, m is made of its transforms on a box at at, and the image is
+// mapped as Chrome maps it, from the box's corner.
+func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int32, frame *pagemem.Arena) {
+	sh := (*Shape)(e.mem.Ptr(c.Mask))
+	img, scale, s := sh.Fill, sh.Scale, sh.Src
+	if sh.Base != 0 {
+		// Drawn at another scale, cc decodes another level of the image.
+		img = sh.Base
+		if sh.Rep != 0 {
+			scale = [2]float32{sh.BaseFit[0], sh.BaseFit[1]}
+		} else {
+			s = sh.BaseFit
+		}
+	}
+	xi := ImageXf{Img: img, Xf: skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}, Alpha: 255, Rep: uint8(sh.Rep & 3)}
+	if parts == nil {
+		at = [2]int32{}
+	} else if cm, ok := parts.Canvas([2]float32{float32(at[0]), float32(at[1])}); ok {
+		xi.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+	} else {
+		at = [2]int32{}
+	}
+	bx, by := float32(c.X-at[0]), float32(c.Y-at[1])
+	l := &sh.Lim
+	xi.Dst = [4]float32{bx + float32(l[0]), by + float32(l[1]), bx + float32(l[2]), by + float32(l[3])}
+	im := (*Image)(e.mem.Ptr(img))
+	col := columns(m)
+	if xi.Rep != 0 {
+		if r, adj := e.mip(img, [4]int32{0, 0, int32(im.W), int32(im.H)}, [2]float32{float32(scale[0] * col[0]), float32(scale[1] * col[1])}); r != 0 {
+			xi.Img = r
+			scale = [2]float32{float32(scale[0] * (1 / adj[0])), float32(scale[1] * (1 / adj[1]))}
+		}
+		xi.Local = skMatrix{scale[0], 0, bx + sh.Img[0], 0, scale[1], by + sh.Img[1]}
+	} else {
+		x0, y0 := max(int32(math.Floor(float64(s[0]))), 0), max(int32(math.Floor(float64(s[1]))), 0)
+		x1 := min(int32(math.Ceil(float64(s[0]+s[2]))), int32(im.W))
+		y1 := min(int32(math.Ceil(float64(s[1]+s[3]))), int32(im.H))
+		if x1 <= x0 || y1 <= y0 {
+			c.W, c.H = 0, 0
+			return
+		}
+		k := [2]float32{float32(sh.Img[2]/s[2]) * col[0], float32(sh.Img[3]/s[3]) * col[1]}
+		if r, adj := e.mip(img, [4]int32{x0, y0, x1 - x0, y1 - y0}, k); r != 0 {
+			// cc decodes only that part, and Skia draws the scaled source
+			// from it.
+			xi.Img, im = r, (*Image)(e.mem.Ptr(r))
+			l, t := s[0]-float32(x0), s[1]-float32(y0)
+			rr, b := (s[0]+s[2])-float32(x0), (s[1]+s[3])-float32(y0)
+			s = [4]float32{float32(l * adj[0]), float32(t * adj[1]), float32((rr - l) * adj[0]), float32((b - t) * adj[1])}
+			x0, y0 = max(int32(math.Floor(float64(s[0]))), 0), max(int32(math.Floor(float64(s[1]))), 0)
+			x1 = min(int32(math.Ceil(float64(s[0]+s[2]))), int32(im.W))
+			y1 = min(int32(math.Ceil(float64(s[1]+s[3]))), int32(im.H))
+		}
+		xi.Local = rectToRect([4]float32{s[0], s[1], s[0] + s[2], s[1] + s[3]}, xi.Dst)
+		if x0 > 0 || y0 > 0 || x1 < int32(im.W) || y1 < int32(im.H) {
+			// Skia draws from the pixels the source touches, their edges
+			// extended.
+			xi.Sub = [4]int32{x0, y0, max(x1, x0+1), max(y1, y0+1)}
+			xi.Local[2] += float32(xi.Local[0] * float32(x0))
+			xi.Local[5] += float32(xi.Local[4] * float32(y0))
+		}
+	}
+	p := &e.rast().path
+	p.Reset()
+	rrectPath(p, xi.Dst[0], xi.Dst[1], xi.Dst[2], xi.Dst[3], &[4][2]float32{})
+	p.Transform([6]float32{xi.Xf[0], xi.Xf[3], xi.Xf[1], xi.Xf[4], xi.Xf[2], xi.Xf[5]})
+	var x0, y0, w, h int32
+	if xi.Xf.kind() < 3 {
+		x0, y0, w, h = pathPixels(p)
+	} else if xi.Cov, x0, y0, w, h = e.lowerFill(scan.NonZero, false, frame); xi.Cov == 0 {
+		w, h = 0, 0
+	}
+	ref := frame.Alloc(uint32(unsafe.Sizeof(ImageXf{})), 4)
+	*(*ImageXf)(e.mem.Ptr(ref)) = xi
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask, c.Color = CmdImageXf, x0, y0, w, h, ref, 0
 }
 
 // isFrame reports whether image ref is one a frame's document is painted

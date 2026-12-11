@@ -218,6 +218,11 @@ type Shape struct {
 	Src       [4]float32
 	Scale     [2]float32
 	Rep       uint32
+	// Base, if not 0, is the image Fill is a smaller level of, the one cc
+	// decodes for the scale it is drawn at untransformed, and BaseFit the
+	// Scale (tiles) or Src (otherwise) it is drawn with.
+	Base    pagemem.Ref
+	BaseFit [4]float32
 	// Repeated says Blink draws a gradient's tile into an image of its
 	// own and repeats it, as it does unless one tile covers the area the
 	// background is drawn in.
@@ -492,32 +497,44 @@ type MaskFill struct {
 	Org        [2]int32
 }
 
-// ImageXf is a CmdImageXf's image, Img, drawn into the rectangle Dst
-// (x0, y0, x1, y1) on the page under Xf, the matrix from the page to the
-// canvas, as Skia draws an image rect: each pixel is mapped to the image
-// through the inverse of Xf after the matrix from the image's rectangle
-// to Dst, and filtered bilinearly. Where Xf keeps rectangles upright,
-// Skia's legacy blitters fill the rectangle Xf maps Dst to, antialiased;
-// otherwise its raster pipeline draws the image through Cov, the
-// coverage of that shape over the command's box. Alpha is the paint's,
-// the opacity cc folds into the image when it is a layer's one draw.
+// ImageXf is a CmdImageXf's image, Img, filling the rectangle Dst (x0,
+// y0, x1, y1) under Xf, the matrix from the page to the canvas, as Skia
+// fills a rectangle with an image shader: each pixel is mapped to the
+// image through the inverse of Xf after Local, the shader's matrix from
+// the image to Dst's space (a scale and a translation), and filtered
+// bilinearly. Rep repeats the image, bit 0 across and bit 1 down;
+// otherwise its edge pixels extend, those of its part Sub (x0, y0, x1,
+// y1) if that is not empty, as Skia extracts the pixels a source
+// rectangle touches. Where Xf keeps rectangles upright, Skia's legacy
+// blitters fill the rectangle Xf maps Dst to, antialiased; otherwise its
+// raster pipeline draws the image through Cov, the coverage of that shape
+// over the command's box. Alpha is the paint's, the opacity cc folds into
+// the image when it is a layer's one draw.
 type ImageXf struct {
-	Img, Cov pagemem.Ref
-	Xf       skMatrix
-	Dst      [4]float32
-	Alpha    uint8
+	Img, Cov  pagemem.Ref
+	Xf, Local skMatrix
+	Dst       [4]float32
+	Sub       [4]int32
+	Alpha     uint8
+	Rep       uint8
+}
+
+// rectToRect is SkMatrix::RectToRect from src to dst, each x0, y0, x1, y1.
+func rectToRect(src, dst [4]float32) skMatrix {
+	sx := float32(dst[2]-dst[0]) / float32(src[2]-src[0])
+	sy := float32(dst[3]-dst[1]) / float32(src[3]-src[1])
+	return skMatrix{sx, 0, dst[0] - float32(src[0]*sx), 0, sy, dst[1] - float32(src[1]*sy)}
 }
 
 // Inverse is, for a canvas whose pixels are (dx, dy) from the page's, the
-// matrix Skia maps its pixels to the image of size w×h by, as skMatrix
-// lays it out, and, for an upright one, the rectangle the image fills on
-// it; ok is false if there is no matrix.
-func (x *ImageXf) Inverse(dx, dy float32, w, h uint32) (inv [6]float32, rect [4]float32, ok bool) {
+// matrix Skia maps its pixels to the image by, as skMatrix lays it out,
+// and, for an upright one, the rectangle it fills on the canvas; ok is
+// false if there is no matrix.
+func (x *ImageXf) Inverse(dx, dy float32) (inv [6]float32, rect [4]float32, ok bool) {
 	ctm := x.Xf
 	ctm[2], ctm[5] = ctm[2]+dx, ctm[5]+dy
 	d := &x.Dst
-	local := skMatrix{float32(d[2]-d[0]) / float32(w), 0, d[0], 0, float32(d[3]-d[1]) / float32(h), d[1]}
-	m, ok := skInvert(skConcat(ctm, local))
+	m, ok := skInvert(skConcat(ctm, x.Local))
 	if ctm.kind() < 3 {
 		rect = [4]float32{float32(ctm[0]*d[0]) + ctm[2], float32(ctm[4]*d[1]) + ctm[5], float32(ctm[0]*d[2]) + ctm[2], float32(ctm[4]*d[3]) + ctm[5]}
 		if rect[0] > rect[2] {

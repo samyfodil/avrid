@@ -1,6 +1,8 @@
 package paint
 
 import (
+	"math"
+
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
@@ -14,8 +16,16 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 	if im.W == 0 || im.H == 0 {
 		return
 	}
-	src := xsrc{w: int(im.W), h: int(im.H), rowBytes: 4 * (int(im.W) + 1), alpha: uint16(xi.Alpha)}
-	src.pix = mem.Slice(im.Pix, uint32(src.rowBytes*(src.h+1)))
+	src := xsrc{rowBytes: 4 * (int(im.W) + 1), alpha: uint16(xi.Alpha),
+		ax: axis{n: int(im.W), rep: xi.Rep&1 != 0}, ay: axis{n: int(im.H), rep: xi.Rep&2 != 0}}
+	if s := xi.Sub; s[2] > s[0] && s[3] > s[1] {
+		src.ax.off, src.ax.n = int(s[0]), int(s[2]-s[0])
+		src.ay.off, src.ay.n = int(s[1]), int(s[3]-s[1])
+	}
+	// Skia's legacy shader repeats an image only if it does both ways and
+	// draws it upright, and its lowp raster pipeline only clamps one.
+	src.high = src.ax.rep != src.ay.rep || src.ax.rep && (fr.pipe || xi.Cov != 0)
+	src.pix = mem.Slice(im.Pix, uint32(src.rowBytes*(int(im.H)+1)))
 	for y := r0; y < r1; y++ {
 		py := y + fr.org[1]
 		oy := fr.origin(py, 1)
@@ -24,29 +34,41 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 			px := x + fr.org[0]
 			ox := fr.origin(px, 0)
 			n := min(x1-x, fr.grid.TileCoreEnd(0, px)-px)
-			inv, rect, ok := xi.Inverse(float32(fr.org[0]-ox), float32(fr.org[1]-oy), im.W, im.H)
+			inv, rect, ok := xi.Inverse(float32(fr.org[0]-ox), float32(fr.org[1]-oy))
+			if ok && src.ax.rep && !src.high {
+				// It wraps coordinates of the whole image.
+				sx, sy := 1/float32(src.ax.n), 1/float32(src.ay.n)
+				inv[0], inv[1], inv[2] = float32(inv[0]*sx), float32(inv[1]*sx), float32(inv[2]*sx)
+				inv[3], inv[4], inv[5] = float32(inv[3]*sy), float32(inv[4]*sy), float32(inv[5]*sy)
+			}
 			if seg := out[4*x : 4*(x+n)]; !ok {
 			} else if xi.Cov != 0 {
 				cov := mem.Slice(xi.Cov+uint32((y-int(c.Y))*int(c.W)+x-int(c.X)), uint32(n))
 				for i, a := range cov {
 					if a != 0 {
 						X, Y := float32(px-ox+i)+0.5, float32(py-oy)+0.5
-						src.pipe(seg[4*i:4*i+4], fma32(X, inv[0], fma32(Y, inv[1], inv[2])), fma32(X, inv[3], fma32(Y, inv[4], inv[5])), a)
+						u, v := fma32(X, inv[0], fma32(Y, inv[1], inv[2])), fma32(X, inv[3], fma32(Y, inv[4], inv[5]))
+						if src.high {
+							src.floats(seg[4*i:4*i+4], u, v, a)
+						} else {
+							src.pipe(seg[4*i:4*i+4], u, v, a)
+						}
 					}
 				}
 			} else {
-				src.upright(seg, &inv, &rect, px-ox, py-oy, fr.pipe)
+				src.upright(seg, &inv, &rect, px-ox, py-oy, fr.pipe || src.high)
 			}
 			x += n
 		}
 	}
 }
 
-// xsrc is an image's premultiplied pixels, w×h, each row followed by a
-// copy of its last pixel and the rows by a copy of the last.
+// xsrc is an image's premultiplied pixels, each row followed by a copy of
+// its last pixel and the rows by a copy of the last, sampled along ax and
+// ay; in floats if high.
 type xsrc struct {
 	pix         []byte
-	w, h        int
+	ax, ay      axis
 	rowBytes    int
 	fy          int32
 	rowA, rowB  []byte
@@ -54,6 +76,7 @@ type xsrc struct {
 	isx, itx    float32
 	spanX, span int
 	alpha       uint16
+	high        bool
 }
 
 // pipe blends the pixel at (u, v) in the image onto d at coverage a as
@@ -62,9 +85,10 @@ type xsrc struct {
 func (s *xsrc) pipe(d []byte, u, v float32, a byte) {
 	sx, tx := kern.LowpCoord(u)
 	sy, ty := kern.LowpCoord(v)
-	rowA := s.pix[min(max(sy, 0), s.h-1)*s.rowBytes:]
-	rowB := s.pix[min(max(sy+1, 0), s.h-1)*s.rowBytes:]
-	i, j := 4*min(max(sx, 0), s.w-1), 4*min(max(sx+1, 0), s.w-1)
+	ax, ay := &s.ax, &s.ay
+	rowA := s.pix[(ay.off+min(max(sy, 0), ay.n-1))*s.rowBytes:]
+	rowB := s.pix[(ay.off+min(max(sy+1, 0), ay.n-1))*s.rowBytes:]
+	i, j := 4*(ax.off+min(max(sx, 0), ax.n-1)), 4*(ax.off+min(max(sx+1, 0), ax.n-1))
 	var p [4]uint16
 	for k := range 4 {
 		top := kern.LowpLerpX(uint16(rowA[i+k]), uint16(rowA[j+k]), tx)
@@ -79,6 +103,46 @@ func (s *xsrc) pipe(d []byte, u, v float32, a byte) {
 	}
 	for k := range 4 {
 		d[k] = byte(p[k] + (uint16(d[k])*(255-p[3])+255)>>8)
+	}
+}
+
+// floats blends the pixel at (u, v) in the image onto d at coverage a as
+// Skia's highp raster pipeline does: the four pixels around it, each
+// wrapped into the image along an axis it repeats and clamped to it
+// along the other, weighed in floats, scaled by the paint's alpha and the
+// coverage, blended srcover and rounded to even.
+func (s *xsrc) floats(d []byte, u, v float32, a byte) {
+	index := func(v float32, ax *axis) int {
+		if ax.rep {
+			return repeatIndex(v, ax.n)
+		}
+		return ax.off + min(int(max(v, 0)), ax.n-1)
+	}
+	fx, fy := fract(u+0.5), fract(v+0.5)
+	wx, wy := [2]float32{1 - fx, fx}, [2]float32{1 - fy, fy}
+	rows := [2][]byte{s.pix[index(v-0.5, &s.ay)*s.rowBytes:], s.pix[index(v+0.5, &s.ay)*s.rowBytes:]}
+	cols := [2]int{4 * index(u-0.5, &s.ax), 4 * index(u+0.5, &s.ax)}
+	var p [4]float32
+	for j := range 2 {
+		for k := range 2 {
+			q := rows[j][cols[k]:]
+			wt := float32(wx[k] * wy[j])
+			for ch := range 4 {
+				p[ch] = fma32(wt, float32(q[ch])*(1/255.0), p[ch])
+			}
+		}
+	}
+	for _, k := range [2]uint16{s.alpha, uint16(a)} {
+		if k != 255 {
+			f := float32(k) * (1 / 255.0)
+			for ch := range p {
+				p[ch] *= f
+			}
+		}
+	}
+	for ch := range 4 {
+		v := fma32(float32(d[ch])*(1/255.0), 1-p[3], p[ch])
+		d[ch] = byte(math.RoundToEven(float64(float32(min(max(v, 0), 1) * 255))))
 	}
 }
 
@@ -116,9 +180,9 @@ func (s *xsrc) upright(seg []byte, inv *[6]float32, rect *[4]float32, X, Y int, 
 	s.isx, s.itx = inv[0], inv[2]
 	py := float32(float32(float32(Y)+0.5)*inv[4]) + inv[5]
 	if !pipe {
-		s.fy = int32((fixed3232(py) - 1<<31) >> 16)
-		yA, yB := min(max(int(s.fy>>16), 0), s.h-1), min(max(int((s.fy+1<<16)>>16), 0), s.h-1)
-		s.rowA, s.rowB, s.wy = s.pix[yA*s.rowBytes:], s.pix[yB*s.rowBytes:], uint32(s.fy>>12)&15
+		s.fy = int32((fixed3232(py) - s.ay.bias()) >> 16)
+		yA, yB, wy := s.ay.pack(s.fy)
+		s.rowA, s.rowB, s.wy = s.pix[yA*s.rowBytes:], s.pix[yB*s.rowBytes:], wy
 	}
 	put := func(x int32, a int32, start, span int) {
 		i := int(x) - X
@@ -127,8 +191,13 @@ func (s *xsrc) upright(seg []byte, inv *[6]float32, rect *[4]float32, X, Y int, 
 		}
 		d := seg[4*i : 4*i+4]
 		if pipe {
-			px := fma32(float32(x)+0.5, inv[0], fma32(float32(Y)+0.5, inv[1], inv[2]))
-			s.pipe(d, px, fma32(float32(x)+0.5, inv[3], fma32(float32(Y)+0.5, inv[4], inv[5])), byte(min(a, 255)))
+			u := fma32(float32(x)+0.5, inv[0], fma32(float32(Y)+0.5, inv[1], inv[2]))
+			v := fma32(float32(x)+0.5, inv[3], fma32(float32(Y)+0.5, inv[4], inv[5]))
+			if s.high {
+				s.floats(d, u, v, byte(min(a, 255)))
+			} else {
+				s.pipe(d, u, v, byte(min(a, 255)))
+			}
 			return
 		}
 		s.spanX, s.span = start, span
@@ -176,10 +245,10 @@ func (s *xsrc) upright(seg []byte, inv *[6]float32, rect *[4]float32, X, Y int, 
 func (s *xsrc) legacy(d []byte, x int, a byte) {
 	s0 := s.spanX + (x-s.spanX)/127*127
 	px := float32(float32(float32(s0)+0.5)*s.isx) + s.itx
-	f := int32((fixed3232(px) - 1<<31 + int64(x-s0)*fixed3232(s.isx)) >> 16)
-	xA, xB := min(max(int(f>>16), 0), s.w-1), min(max(int((f+1<<16)>>16), 0), s.w-1)
+	f := int32((fixed3232(px) - s.ax.bias() + int64(x-s0)*fixed3232(s.isx)) >> 16)
+	xA, xB, wx := s.ax.pack(f)
 	var p [4]byte
-	bilerp(&p, s.rowA[4*xA:4*xA+4], s.rowA[4*xB:4*xB+4], s.rowB[4*xA:4*xA+4], s.rowB[4*xB:4*xB+4], uint32(f>>12)&15, s.wy)
+	bilerp(&p, s.rowA[4*xA:4*xA+4], s.rowA[4*xB:4*xB+4], s.rowB[4*xA:4*xA+4], s.rowB[4*xB:4*xB+4], wx, s.wy)
 	if s.alpha != 255 {
 		for k := range 4 {
 			p[k] = byte(uint32(p[k]) * uint32(s.alpha+1) >> 8)

@@ -332,6 +332,7 @@ func (e *engine) imageAt(pix pagemem.Ref, n, p, nat [2]float32, rep uint32, clip
 		sh.Img = [4]float32{start[0][0] - float32(clip[0]), start[1][0] - float32(clip[1]), start[0][1], start[1][1]}
 		sh.Scale = [2]float32{n[0] / nat[0], n[1] / nat[1]}
 		if ref, adj := e.mip(pix, [4]int32{0, 0, int32(im.W), int32(im.H)}, sh.Scale); ref != 0 {
+			sh.Base, sh.BaseFit = sh.Fill, [4]float32{sh.Scale[0], sh.Scale[1]}
 			sh.Fill = ref
 			sh.Scale = [2]float32{float32(sh.Scale[0] * (1 / adj[0])), float32(sh.Scale[1] * (1 / adj[1]))}
 		}
@@ -349,6 +350,7 @@ func (e *engine) imageAt(pix pagemem.Ref, n, p, nat [2]float32, rep uint32, clip
 	k := [2]float32{sh.Img[2] / r[2], sh.Img[3] / r[3]}
 	if ref, adj := e.mip(pix, [4]int32{x0, y0, x1 - x0, y1 - y0}, k); ref != 0 {
 		// cc decodes only that part, and Skia draws the scaled source from it.
+		sh.Base, sh.BaseFit = sh.Fill, sh.Src
 		sh.Fill = ref
 		l, t := r[0]-float32(x0), r[1]-float32(y0)
 		rr, b := (r[0]+r[2])-float32(x0), (r[1]+r[3])-float32(y0)

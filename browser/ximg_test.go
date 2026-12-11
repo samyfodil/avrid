@@ -13,7 +13,10 @@ import (
 // turned, skewed and mapped by matrices. Four of the turned images are a
 // level off at a few pixels. Boxes takes backgrounds and borders through
 // the same transforms: upright, turned and stretched, rounded, padded,
-// and bordered as wide all round or not.
+// and bordered as wide all round or not. Backgrounds takes background
+// images through them: repeated, one way or both, sized so cc decodes a
+// smaller level, placed once at fractions of a pixel, and under an
+// opacity; one turned pixel is a level off.
 func TestTransformedImageChrome(t *testing.T) {
 	img, err := os.ReadFile("testdata/ximg/t.png")
 	if err != nil {
@@ -25,6 +28,7 @@ func TestTransformedImageChrome(t *testing.T) {
 	}{
 		{"scaled", nil},
 		{"boxes", nil},
+		{"backgrounds", []nearBox{{[4]int{0, 93, 140, 190}, 1}}},
 		{"mip", nil},
 		{"turned", []nearBox{{[4]int{140, 0, 270, 100}, 1}, {[4]int{0, 100, 140, 190}, 1}, {[4]int{140, 100, 280, 190}, 1},
 			{[4]int{280, 100, 420, 190}, 1}, {[4]int{0, 190, 140, 280}, 1}, {[4]int{280, 190, 420, 280}, 1}}},

@@ -521,10 +521,18 @@ Each test:
   cut to 256ths of a pixel, and the rest filled as the paths Skia strokes
   and fills, pixel for pixel with Chrome, but where an opaque border lies
   over a background along the edge of a box the transform scales, whose
-  pixels can be a level off. A gradient or an image repeated in tiles
-  under a transform that does more than move it, and a background image,
-  are still drawn into a bitmap that is then transformed, where Chrome
-  samples them through the transform. Other drawing under a transform is
+  pixels can be a level off. A background image under a transform is
+  drawn through the same matrix as Skia draws a rectangle with an image
+  shader: its tiles repeated as Blink's pattern repeats them, in 16.16
+  coordinates of the whole image where both ways repeat and the matrix
+  keeps it upright and in floats otherwise, or one tile drawn from the
+  pixels its source touches, at the level cc decodes for the scale the
+  matrix draws it at, pixel for pixel with Chrome but for a level at a
+  turned pixel (`TestTransformedImageChrome`). A gradient repeated in
+  tiles under a transform that does more than move it, and a background
+  image cut by rounded corners or spaced or rounded tiles, are still
+  drawn into a bitmap that is then transformed, where Chrome samples them
+  through the transform. Other drawing under a transform is
   mapped by its matrix moved, in floats, to map points on the page, where
   Chrome draws it from the box's corner, so at some places a transformed
   box's edge pixels are a few levels off.

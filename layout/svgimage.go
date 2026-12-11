@@ -75,6 +75,7 @@ func (e *engine) svgImageEl(c dom.Ref, ct svgXform, alpha, vw, vh float32) {
 	if cut {
 		rec, rkey = e.svgLayerStart()
 	}
+	base, fit := ref, src
 	if m, adj := e.mip(ref, [4]int32{0, 0, int32(img.W), int32(img.H)}, [2]float32{(d[2] - d[0]) / src[2], (d[3] - d[1]) / src[3]}); m != 0 {
 		ref = m
 		src = [4]float32{float32(src[0] * adj[0]), float32(src[1] * adj[1]), float32(src[2] * adj[0]), float32(src[3] * adj[1])}
@@ -87,6 +88,9 @@ func (e *engine) svgImageEl(c dom.Ref, ct svgXform, alpha, vw, vh float32) {
 		sh.Img = [4]float32{d[0] - float32(x0), d[1] - float32(y0), d[2] - d[0], d[3] - d[1]}
 		sh.Src = src
 		sh.Fill, sh.FillImage = ref, 1
+		if ref != base {
+			sh.Base, sh.BaseFit = base, fit
+		}
 	}
 	if cut {
 		xf := e.svgLayerEnd(rec, rkey)

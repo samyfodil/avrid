@@ -407,6 +407,9 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 			sh.Img = [4]float32{float32(tile[0]), float32(tile[1]), float32(tile[2]), float32(tile[3])}
 			sh.Src = src
 			sh.Fill, sh.FillImage = ref, 1
+			if ref != orig {
+				sh.Base, sh.BaseFit = orig, [4]float32{0, 0, float32(img.W), float32(img.H)}
+			}
 			if b := e.boxOf(n); b >= 0 {
 				e.media(n0, b, orig, [4]float32{float32(x0 + tile[0]), float32(y0 + tile[1]), float32(x0 + tile[0] + tile[2]), float32(y0 + tile[1] + tile[3])},
 					[4]float32{x, y, x + w, y + h})
