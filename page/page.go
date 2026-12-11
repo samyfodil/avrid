@@ -691,6 +691,7 @@ type styled struct {
 	faces                 *layout.WebFonts
 	sel                   layout.Selection
 	selAt                 dom.Ref
+	docSel                *layout.DocSelection
 	moving, kept, queries bool
 	// repin says the viewport or a box scrolled since the last render.
 	repin bool
@@ -750,6 +751,12 @@ func (p *Page) restyle(only bool) *styled {
 		moving = false
 		p.unlayout()
 	}
+	// The document's selection is found in the tree as scripts see it,
+	// before it is flattened.
+	var docSel *layout.DocSelection
+	if p.live || p.view {
+		docSel = p.docSelection()
+	}
 	doc.Flatten(&p.flatArena)
 	p.generated = true
 
@@ -790,7 +797,7 @@ func (p *Page) restyle(only bool) *styled {
 	if p.stylePages == 0 {
 		p.stylePages = styleArena.Pages()
 	}
-	return &styled{env: env, faces: faces, sel: sel, selAt: selAt, moving: moving, kept: kept, queries: queries, repin: repin}
+	return &styled{env: env, faces: faces, sel: sel, selAt: selAt, docSel: docSel, moving: moving, kept: kept, queries: queries, repin: repin}
 }
 
 // layOut lays out the document styled as sd says, moving the layers of
@@ -827,7 +834,7 @@ func (p *Page) layOut(sd *styled) error {
 		p.unlayout()
 	}
 	if !moving {
-		list = p.layout(env, faces, sel, queries, kept)
+		list = p.layout(env, faces, sel, sd.docSel, queries, kept)
 		p.moves, p.fades, p.paints, p.resvgs, p.drawn, p.redraw = p.moves[:0], p.fades[:0], p.paints[:0], p.resvgs[:0], p.drawn[:0], false
 		clear(p.placed)
 		if p.flow.Kept() {
@@ -864,7 +871,7 @@ func (p *Page) layOut(sd *styled) error {
 }
 
 // layout lays the styled document out, with the resources it shows.
-func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selection, queries, kept bool) *layout.List {
+func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selection, docSel *layout.DocSelection, queries, kept bool) *layout.List {
 	opt, doc, fc, scratch, st := &p.opt, p.doc, p.fc, &p.scratch, &p.Stats
 	styleArena, frameArena := &p.styleArena, &p.frameArena
 	t := time.Now()
@@ -893,9 +900,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 			res.Frame = uint8(opt.Frame)
 		}
 		res.Sel = sel
-		if p.live || p.view {
-			res.DocSel = p.docSelection()
-		}
+		res.DocSel = p.selectable(docSel)
 		res.Scrolled, res.Bar = (p.live || p.view) && opt.Scrolled, p.vbar.on
 		if res.Scrolled {
 			res.ScrollY = p.scroll

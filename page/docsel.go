@@ -157,9 +157,6 @@ func (p *Page) selected() *layout.DocSelection {
 		ends[a] = true
 	}
 	text := func(n dom.Ref, a, b int) {
-		if p.unselectable(n) {
-			return
-		}
 		data := d.Data(n)
 		lo, hi := byteAtUnit(data, a), len(data)
 		if b >= 0 {
@@ -175,7 +172,7 @@ func (p *Page) selected() *layout.DocSelection {
 			switch {
 			case d.Kind(r) == dom.KindText:
 				text(r, 0, -1)
-			case d.IsHTML(r, dom.TagBr) && !p.unselectable(r):
+			case d.IsHTML(r, dom.TagBr):
 				ds.Texts[r] = [2]int32{0, 1}
 			}
 			if d.IsElement(r) {
@@ -229,16 +226,30 @@ func (p *Page) selected() *layout.DocSelection {
 	return ds
 }
 
+// selectable is document selection ds without the text and <br>s
+// user-select: none keeps from being selected, which the styles of the
+// tree as laid out say.
+func (p *Page) selectable(ds *layout.DocSelection) *layout.DocSelection {
+	if ds != nil {
+		for n := range ds.Texts {
+			if p.unselectable(n) {
+				delete(ds.Texts, n)
+			}
+		}
+	}
+	return ds
+}
+
 // unselectable reports whether user-select: none keeps text or <br> n
 // from being selected, outside editable content, so that its selection
-// is not painted.
+// is not painted. It reads the tree as it is, flattened or not.
 func (p *Page) unselectable(n dom.Ref) bool {
 	e := p.doc.Parent(n)
 	r := p.styleOf(e)
 	if r == 0 || style.Get(p.mem, r).X(p.mem).Paint.Flags&style.UserSelectNone == 0 {
 		return false
 	}
-	return p.node(e).EditingHost().IsZero()
+	return !p.contentEditable(e)
 }
 
 // childAt is the child of n at index i, or zero past its last.

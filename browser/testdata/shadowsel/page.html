@@ -1,0 +1,18 @@
+<!doctype html>
+<body style="margin:8px;font:16px sans-serif">
+<div id=host></div>
+<div id=plain>plain text here</div>
+<div id=ed contenteditable style="width:150px">editable</div>
+<script>
+host.attachShadow({mode: 'open'}).innerHTML = '<span tabindex=0>in shadow</span> <span>shadow text</span>';
+function sel(n) {
+	if (n === 'range' || n === 'focus') getSelection().selectAllChildren(plain);
+	if (n === 'caret') ed.focus();
+	if (n === 'focus') host.shadowRoot.querySelector('[tabindex]').focus();
+}
+function probe() {
+	const b = host.shadowRoot.querySelector('[tabindex]'), r = b.getBoundingClientRect();
+	const e = host.shadowRoot.elementFromPoint(r.x + 5, r.y + 5);
+	return (e && e.tagName) + ' ' + JSON.stringify(r) + ' active ' + document.activeElement.id + ' ' + (host.shadowRoot.activeElement && host.shadowRoot.activeElement.tagName);
+}
+</script>

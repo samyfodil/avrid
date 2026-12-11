@@ -728,10 +728,15 @@ func multipart(entries []FormEntry, boundary string) []byte {
 // IsContentEditable reports whether element n's content is editable by
 // its contenteditable attribute or its nearest ancestor's that has one,
 // as isContentEditable has it.
-func (n Node) IsContentEditable() bool {
-	for e := n; !e.IsZero() && e.Type() == ElementNode; e = e.Parent() {
-		if v, ok := e.Attr("contenteditable"); ok {
-			switch strings.ToLower(strings.TrimSpace(v)) {
+func (n Node) IsContentEditable() bool { return n.node() && n.p.contentEditable(n.ref()) }
+
+// contentEditable is IsContentEditable for node r in the tree as it is,
+// flattened or not.
+func (p *Page) contentEditable(r dom.Ref) bool {
+	d := p.doc
+	for e := r; e != 0 && d.IsElement(e); e = d.Parent(e) {
+		if v, ok := d.Attr(e, "contenteditable"); ok {
+			switch strings.ToLower(strings.TrimSpace(string(v))) {
 			case "", "true", "plaintext-only":
 				return true
 			case "false":
@@ -739,7 +744,7 @@ func (n Node) IsContentEditable() bool {
 			}
 		}
 	}
-	return n.p.designing(n.ref())
+	return p.designing(r)
 }
 
 // designing reports whether the document node n is in, the page's or a

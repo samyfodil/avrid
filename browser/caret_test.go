@@ -152,6 +152,55 @@ func TestEditLinesChrome(t *testing.T) {
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
 }
 
+// TestShadowSelectionChrome selects text, puts the caret in editable
+// content, and focuses a button in a shadow tree with text selected,
+// each on testdata/shadowsel/page.html loaded afresh, and checks the
+// page pixel for pixel, the button's box, what is hit at it and what
+// has focus against Chrome 143: the shadow tree is laid out, painted and
+// focusable whatever the selection is.
+func TestShadowSelectionChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/shadowsel/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/shadowsel/shadowsel.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 120}, map[string]string{"/": string(src)})
+	ctx := context.Background()
+	var got []string
+	for _, name := range []string{"range", "caret", "focus"} {
+		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Evaluate(ctx, "n => sel(n)", name); err != nil {
+			t.Fatal(err)
+		}
+		b, err := p.Screenshot(ctx, ScreenshotOptions{Caret: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.ReadFile("testdata/shadowsel/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := png.Decode(bytes.NewReader(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := differ(rgba(g), rgba(w)); d != "" {
+			t.Errorf("%s: %s", name, d)
+		}
+		got = append(got, name+" "+evalString(t, p, "() => probe()", nil))
+	}
+	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+}
+
 // TestSelectionPaintChrome sets each selection of testdata/selpaint/
 // sel.html on the page loaded afresh and checks it pixel for pixel
 // against Chrome 143's screenshot with the caret shown, and the same for
