@@ -69,7 +69,7 @@ Every `App` method is safe to call from any goroutine.
 | `DevServer string` | The root URL of a frontend development server (Vite's, say), which serves the frontend in place of `Assets`. |
 | `Bind []any` | Pointers to the values whose methods the page calls. |
 | `OnStartup`, `OnDomReady`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), each time the frontend's document has been parsed, and once the window has closed. The context is the app's, done after `OnShutdown`. |
-| `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's, and `Bare`, which it always is. |
+| `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. |
 
 ## The origin
 

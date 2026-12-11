@@ -59,9 +59,9 @@ type Options struct {
 	OnDomReady func(ctx context.Context)
 	OnShutdown func(ctx context.Context)
 	// Browser are the options of the browser tab that shows the
-	// frontend, but for its Fetch, which is the app's, and Bare, which it
-	// always is. Without a Navigation hook, the window stays at Origin:
-	// a navigation to anywhere else is refused.
+	// frontend, but for its Fetch, which is the app's. Without a
+	// Navigation hook, the window stays at Origin: a navigation to
+	// anywhere else is refused.
 	Browser browser.Options
 }
 
@@ -158,7 +158,7 @@ func (a *App) run(win browser.Window) error {
 	defer cancel()
 	a.ctx = ctx
 	opt := a.opt.Browser
-	opt.Bare, opt.Fetch = true, a.fetch
+	opt.Fetch = a.fetch
 	if opt.Navigation == nil {
 		opt.Navigation = stayHome
 	}
