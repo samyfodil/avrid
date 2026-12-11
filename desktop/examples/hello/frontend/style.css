@@ -1,0 +1,33 @@
+body {
+	margin: 0;
+	font: 16px/1.5 system-ui, sans-serif;
+	color: #1b1f24;
+	background: #f4f6f8;
+}
+main {
+	max-width: 32rem;
+	margin: 3rem auto;
+	padding: 2rem;
+	background: #fff;
+	border-radius: 12px;
+	box-shadow: 0 2px 12px rgb(0 0 0 / 8%);
+}
+h1 {
+	margin-top: 0;
+	font-size: 1.6rem;
+}
+input, button {
+	font: inherit;
+	padding: 0.35rem 0.75rem;
+	border: 1px solid #c5ccd3;
+	border-radius: 6px;
+}
+button {
+	background: #2563eb;
+	border-color: #2563eb;
+	color: #fff;
+	cursor: pointer;
+}
+.error {
+	color: #b91c1c;
+}
