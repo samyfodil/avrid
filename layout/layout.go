@@ -417,6 +417,10 @@ type marker struct {
 	inside bool            // list-style-position: inside, so on the first line
 	styled bool            // s is the item's ::marker style
 	list   style.ListStyle // its style
+	// image is the item's list-style-image, drawn iw×ih in place of the
+	// text or symbol when it is not 0.
+	image  pagemem.Ref
+	iw, ih float32
 }
 
 // strut is a pending collapsed vertical margin: the largest positive and the
@@ -933,7 +937,20 @@ func (e *engine) flow(n dom.Ref, x, w, y float32, st *strut) float32 {
 }
 
 func (e *engine) flowContent(n dom.Ref, x, w, y float32, st *strut) float32 {
+	armed := st.armed
 	end := e.flowChildren(n, x, w, y, st)
+	if e.marker.active && e.isElement(n) && e.styleOf(n).Display == style.DisplayListItem {
+		// The content starts where its first box placed resolved the
+		// margins above it.
+		top := y
+		switch {
+		case end == y:
+			top = e.resolve(st, y)
+		case armed && !st.armed:
+			top = st.mark
+		}
+		end = e.loneMarker(n, x, w, top, end)
+	}
 	if end == y && e.editingRoot(n) {
 		// Blink gives the empty root its line but collapses the margins
 		// above it with those below it all the same.
@@ -980,6 +997,10 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 				if !e.skipped(n, c) {
 					e.collect(c)
 				}
+				if e.isElement(c) && e.styleOf(c).Display == style.DisplayListItem {
+					// A floated list item counts.
+					counter.next(d, c)
+				}
 			}
 			e.clamp.next = c
 			y = e.inlineRun(n, c, x, w, y, st, base, &first, &counter)
@@ -1000,11 +1021,29 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 			first = false
 		}
 		cs := e.styleOf(c)
-		if cs.Display == style.DisplayListItem {
+		item := cs.Display == style.DisplayListItem
+		if item {
 			e.setMarker(cs.List, counter.next(d, c), e.aux(c), contentStart(cs, x, w))
 		}
+		pend := e.marker.active && !e.marker.inside && !item
+		fb, hf := e.firstBase, e.hasFirst
+		if pend {
+			e.hasFirst = false
+		}
 		y = e.blockBox(c, x, w, y, st)
-		e.marker.active = false
+		switch {
+		case item:
+			e.marker.active = false
+		case pend:
+			// A marker no line of the block took stands on its first
+			// baseline, as a flex container's, or goes to the next block.
+			if e.marker.active && e.hasFirst {
+				e.outsideMarker(float32(math.Round(float64(e.firstBase))))
+			}
+			if hf {
+				e.firstBase, e.hasFirst = fb, hf
+			}
+		}
 		c = d.Next(c)
 	}
 	return y
@@ -1776,6 +1815,23 @@ func (e *engine) listCounter(n dom.Ref) listCounter {
 		}
 	}
 	return c
+}
+
+// ordinal is the number of list item n among its parent's children.
+func (e *engine) ordinal(n dom.Ref) int {
+	d := e.doc
+	p := d.Parent(n)
+	c := e.listCounter(p)
+	v := 0
+	for k := d.FirstChild(p); k != 0; k = d.Next(k) {
+		if e.isElement(k) && e.styleOf(k).Display == style.DisplayListItem {
+			v = c.next(d, k)
+		}
+		if k == n {
+			break
+		}
+	}
+	return v
 }
 
 func (c *listCounter) next(d *dom.Document, li dom.Ref) int {

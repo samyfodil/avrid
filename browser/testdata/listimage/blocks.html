@@ -1,0 +1,24 @@
+<!doctype html><html><head><style>
+body{margin:8px;font:16px sans-serif}
+ul{margin:0 0 4px;padding:0 0 0 40px}
+.sq{list-style-image:url(i/sq.png)}
+.tall{list-style-image:url(i/tall.png)}
+</style>
+<script>
+function probe() {
+  return [...document.querySelectorAll('li')].map(l => { const r = l.getBoundingClientRect(); return l.parentNode.id + ': li ' + r.top + ',' + r.height; }).concat(
+    [...document.querySelectorAll('.p')].map(n => { const r = document.createRange(); r.selectNodeContents(n); const b = r.getClientRects()[0]; return n.id + ': text ' + b.left + ',' + b.top; }));
+}
+</script></head><body>
+<ul id=a><li><div style="display:flex;padding-top:5px"><span>flex</span></div></ul>
+<ul id=b class=sq><li><div style="display:flex;padding-top:5px"><span>flex</span></div></ul>
+<ul id=c><li><img style="display:block;width:30px;height:20px;background:#ccc"></ul>
+<ul id=d class=sq><li><hr style="margin:0"><div>after rule</div></ul>
+<ul id=e class=sq><li><div style="display:flow-root;padding-top:6px">flow root</div></ul>
+<ul id=f class=tall><li><div style="display:grid;padding-top:20px">grid</div></ul>
+<ul id=g class=tall><li><div></div><p style="margin:0">after empty</p></ul>
+<ul id=h><li><table border=1><tr><td style="padding:3px">cell</table></ul>
+<ul id=k class=sq><li><table style="border-spacing:0"><caption>caption</caption><tr><td style="padding:6px 0 0">cell</table></ul>
+<div style="display:flex;align-items:baseline"><div style="font-size:30px" class=p id=ta>Big</div><div><table><caption class=p id=tc>cap</caption><tr><td style="padding:10px" class=p id=tb>x</table></div></div>
+<table><tr><td class=p id=td>a</td><td><table><tr><td style="padding:10px" class=p id=te>x</table></td></tr></table>
+</body></html>

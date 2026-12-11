@@ -4,6 +4,7 @@ import (
 	"math"
 	"unicode/utf8"
 
+	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/scan"
 	"github.com/samyfodil/avrid/style"
@@ -46,6 +47,12 @@ func (e *engine) setMarker(l style.ListStyle, ordinal int, s pagemem.Ref, x floa
 		e.transformMarker()
 		return
 	}
+	if ls.ListImage != 0 {
+		if w, h, ok := e.listImageSize(ls.ListImage, e.style(m.s)); ok {
+			m.image, m.iw, m.ih = ls.ListImage, w, h
+			return
+		}
+	}
 	switch l {
 	case style.ListNone:
 		m.active = false
@@ -67,6 +74,144 @@ func (e *engine) setMarker(l style.ListStyle, ordinal int, s pagemem.Ref, x floa
 	if !m.inside && !m.rtl {
 		visualRTL(m.text[:m.n])
 	}
+}
+
+// listMarkerPad is the space Blink leaves between an image marker and
+// the item's content, or its text when inside.
+const listMarkerPad = 7
+
+// listImageSize is the size of list-style-image ref as the marker of style
+// s: a loaded image's natural size; for a gradient, or an SVG image short
+// of one, half the ascent of s's font square, or what of that the image's
+// ratio fills; none for an image still being fetched. ok is false if the
+// image failed to load, which leaves the list-style-type marker.
+func (e *engine) listImageSize(ref pagemem.Ref, s *style.Style) (w, h float32, ok bool) {
+	asc, _, _ := e.vmetrics(s)
+	d := asc / 2
+	if img, _ := style.GetImage(e.mem, ref); img.Kind != style.ImageURL {
+		return d, d, true
+	}
+	b := e.bgEntry(ref)
+	switch {
+	case b == nil:
+		return 0, 0, false
+	case b.Image != 0:
+		im := (*Image)(e.mem.Ptr(b.Image))
+		return float32(im.W), float32(im.H), true
+	case b.SVG != 0:
+		w, h := e.svgBgNatural(b.SVG, d, d)
+		return w, h, true
+	}
+	return 0, 0, b.Loading
+}
+
+// listImage draws list-style-image ref as a marker, its box at (x, y),
+// w×h, snapped to whole pixels.
+func (e *engine) listImage(ref pagemem.Ref, x, y, w, h float32) {
+	x0, y0, x1, y1 := snap(x), snap(y), snap(x+w), snap(y+h)
+	if e.dry || x1 <= x0 || y1 <= y0 {
+		return
+	}
+	img, stops := style.GetImage(e.mem, ref)
+	if img.Kind != style.ImageURL {
+		var r [4][2]float32
+		if sh := e.shape(x0, y0, x1, y1, &r, 0xffffffff, nil, 0); sh != nil {
+			sh.Tile = [4]int32{0, 0, x1 - x0, y1 - y0}
+			sh.Lim = [4]int32{0, 0, x1 - x0, y1 - y0}
+			sh.Fill = e.gradient(ref, img, stops, x1-x0, y1-y0)
+		}
+		return
+	}
+	switch pix, im, root := e.bgLoaded(ref); {
+	case root != 0:
+		e.svg(root, x, y, w, h, true)
+	case im != nil:
+		e.list.add(CmdImage, x0, y0, x1-x0, y1-y0, 0, pix)
+	}
+}
+
+// markerMetrics is how far the outside marker's line reaches above and
+// below its baseline: the strut of its style, the ascent of the fonts that
+// draw its text with a normal line height, or its image, which stands on
+// the baseline.
+func (e *engine) markerMetrics() (above, below float32) {
+	m := &e.marker
+	ms := e.style(m.s)
+	asc, desc, lh := e.vmetrics(ms)
+	half := float32(math.Floor(float64((lh - asc - desc) / 2)))
+	above, below = half+asc, lh-half-asc
+	switch {
+	case m.image != 0:
+		above = max(above, m.ih)
+	case !m.symbol && ms.LineHeight == 0 && ms.Flags&style.LineHeightPx == 0:
+		if fa, _, ok := e.fallbackMetrics(m.text[:m.n], ms); ok {
+			above = max(above, fa)
+		}
+	}
+	return above, below
+}
+
+// outsideMarker draws the outside marker on the line with baseline, and
+// is done with it.
+func (e *engine) outsideMarker(baseline float32) {
+	m := &e.marker
+	ms := e.style(m.s)
+	text := m.text[:m.n]
+	mx := m.x - e.measure(text, ms)
+	if m.rtl {
+		mx = m.x
+	}
+	switch {
+	case m.image != 0:
+		// An image ends its padding before the content.
+		mx = m.x - listMarkerPad - m.iw
+		if m.rtl {
+			mx = m.x + listMarkerPad
+		}
+		e.listImage(m.image, mx, baseline-m.ih, m.iw, m.ih)
+	case m.symbol:
+		// Blink draws a symbol marker as a shape in a box two thirds of
+		// the ascent plus 8px before the content, the bullet and 2px
+		// wide, the bullet 1px into it.
+		asc, _, _ := e.vmetrics(ms)
+		off := float32(int(asc)*2/3 + 8)
+		mx = m.x - off
+		if m.rtl {
+			mx = m.x + off - float32(e.bulletSize(ms)+2)
+		}
+		if m.list == style.ListDisclosureClosed || m.list == style.ListDisclosureOpen {
+			// A disclosure triangle's box, .66em square, ends 8px before
+			// the content.
+			mx = m.x - lu(mul(ms.Size, 0.66)) - 8
+			if m.rtl {
+				mx = m.x + 8
+			}
+			e.disclosure(m.list, ms, mx, baseline)
+		} else {
+			e.symbolMarker(m.list, ms, mx+1, baseline)
+		}
+	default:
+		e.text(text, ms, mx, baseline)
+	}
+	m.active = false
+}
+
+// loneMarker places the marker of list item n, its content from top to
+// end, that none of its lines took, as Blink places one when there are
+// none: an inside marker on a line of its own, an outside one on a line
+// of its own at the top of the content, which the item grows to hold. It
+// returns where the content ends.
+func (e *engine) loneMarker(n dom.Ref, x, w, top, end float32) float32 {
+	if e.marker.inside {
+		base := e.items.Len()
+		e.insideMarker(n)
+		end = e.inline(n, x, w, max(top, end), base, e.items.Len(), true)
+		e.items.Truncate(base)
+		return end
+	}
+	above, below := e.markerMetrics()
+	e.outsideMarker(float32(math.Round(float64(top + above))))
+	return max(end, top+above+below)
 }
 
 // visualRTL reverses the runs of right-to-left letters in t, which an
@@ -131,11 +276,16 @@ func (e *engine) bulletSize(s *style.Style) int {
 	return (int(asc)*2/3 + 1) / 2
 }
 
-// markerWidth is the advance of an inside symbol marker of list style l:
+// markerWidth is the advance of inside marker it of style s: for a symbol,
 // the bullet and 2px, less its 1px start margin, and its end margin of
-// 1em; or a disclosure triangle's box, .66em, and its end margin of .4em.
-func (e *engine) markerWidth(s *style.Style, l style.ListStyle) float32 {
-	if l == style.ListDisclosureClosed || l == style.ListDisclosureOpen {
+// 1em; a disclosure triangle's box, .66em, and its end margin of .4em; or
+// an image and its end margin.
+func (e *engine) markerWidth(s *style.Style, it *item) float32 {
+	if it.n == markerImage {
+		w, _, _ := e.listImageSize(it.text, s)
+		return w + listMarkerPad
+	}
+	if l := style.ListStyle(it.n); l == style.ListDisclosureClosed || l == style.ListDisclosureOpen {
 		return lu(mul(s.Size, 0.66)) + lu(mul(s.Size, 0.4))
 	}
 	return float32(e.bulletSize(s)+1) + s.Size

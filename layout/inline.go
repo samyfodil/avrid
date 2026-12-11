@@ -31,8 +31,11 @@ const (
 	itemBlock           // a block-level box inside an inline
 	itemFloat           // a float
 	itemAbs             // an absolutely positioned box's static position
-	itemMarker          // an inside disc, circle, square or disclosure marker, of list style n
+	itemMarker          // an inside disc, circle, square or disclosure marker, of list style n, or the list-style-image in text if n is markerImage
 )
+
+// markerImage is the n of an inside marker that is an image.
+const markerImage = 1 << 8
 
 // item is one piece of an inline run, in document order.
 type item struct {
@@ -334,6 +337,10 @@ func bytesTrim(t []byte) []byte {
 func (e *engine) insideMarker(n dom.Ref) {
 	if m := &e.marker; m.active && m.inside {
 		m.active = false
+		if m.image != 0 {
+			e.push(item{kind: itemMarker, style: m.s, text: m.image, n: markerImage})
+			return
+		}
 		if m.symbol {
 			e.push(item{kind: itemMarker, style: m.s, n: uint32(m.list)})
 			return
@@ -1353,7 +1360,12 @@ func (l *liner) fill(from, to int, w float32) {
 			tw := mul(float32(math.Floor(float64(pos/stop))+1), stop) - pos
 			l.add(frag{kind: itemTab, style: it.style, w: tw, src: int32(i)})
 		case itemMarker:
-			l.add(frag{kind: itemMarker, style: it.style, n: it.n, w: e.markerWidth(s, style.ListStyle(it.n)), src: int32(i)})
+			f := frag{kind: itemMarker, style: it.style, text: it.text, n: it.n, w: e.markerWidth(s, &it), src: int32(i)}
+			if it.n == markerImage {
+				_, f.h, _ = e.listImageSize(it.text, s)
+				f.asc = f.h
+			}
+			l.add(f)
 		case itemWord:
 			l.add(frag{kind: itemWord, style: it.style, text: it.text, n: it.n,
 				w: e.wordWidth(i, &it), ctx: e.wordContext(i), src: int32(i)})
@@ -2006,6 +2018,10 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				fs := e.style(f.style)
 				sh := shift(f.style, fs)
 				measure(fs, sh)
+				if f.kind == itemMarker && f.n == markerImage {
+					// The image stands on the baseline.
+					above = max(above, f.asc-sh)
+				}
 				// With a normal line height, the fonts that draw glyphs
 				// the face lacks take their own height.
 				if f.kind == itemWord && fs.LineHeight == 0 && fs.Flags&style.LineHeightPx == 0 {
@@ -2062,14 +2078,8 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	}
 	if m := &e.marker; m.active && !m.inside && len(frags) > 0 {
 		// An outside marker standing higher than the line moves it down.
-		b, ms := below, e.style(m.s)
-		measure(ms, 0)
-		if !m.symbol && ms.LineHeight == 0 && ms.Flags&style.LineHeightPx == 0 {
-			if fa, _, ok := e.fallbackMetrics(m.text[:m.n], ms); ok {
-				above = max(above, fa)
-			}
-		}
-		below = b
+		ma, _ := e.markerMetrics()
+		above = max(above, ma)
 	}
 	top := l.y - borrow
 	// Glyphs are drawn from the exact baseline, each rounded to a row when
@@ -2162,38 +2172,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		}
 	}
 	if m := &e.marker; m.active && !m.inside && len(frags) > 0 {
-		ms := e.style(m.s)
-		text := m.text[:m.n]
-		tw := e.measure(text, ms)
-		mx := m.x - tw
-		if m.rtl {
-			mx = m.x
-		}
-		if m.symbol {
-			// Blink draws a symbol marker as a shape in a box two thirds
-			// of the ascent plus 8px before the content, the bullet and
-			// 2px wide, the bullet 1px into it.
-			asc, _, _ := e.vmetrics(ms)
-			off := float32(int(asc)*2/3 + 8)
-			mx = m.x - off
-			if m.rtl {
-				mx = m.x + off - float32(e.bulletSize(ms)+2)
-			}
-			if m.list == style.ListDisclosureClosed || m.list == style.ListDisclosureOpen {
-				// A disclosure triangle's box, .66em square, ends 8px
-				// before the content.
-				mx = m.x - lu(mul(ms.Size, 0.66)) - 8
-				if m.rtl {
-					mx = m.x + 8
-				}
-				e.disclosure(m.list, ms, mx, baseline)
-			} else {
-				e.symbolMarker(m.list, ms, mx+1, baseline)
-			}
-		} else {
-			e.text(text, ms, mx, baseline)
-		}
-		m.active = false
+		e.outsideMarker(baseline)
 	}
 	var rel relStack
 	var carried [len(rel.s)]span
@@ -2310,6 +2289,15 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			rel.close(e, f.style)
 			continue
 		case itemMarker:
+			if f.n == markerImage {
+				// Its end margin is on the side its direction ends.
+				ix := fx
+				if s.RTL() {
+					ix += listMarkerPad
+				}
+				e.listImage(f.text, ix, baseline-f.h, f.w-listMarkerPad, f.h)
+				continue
+			}
 			e.symbolMarker(style.ListStyle(f.n), s, fx, baseline)
 			continue
 		case itemWbr:

@@ -241,7 +241,17 @@ Each test:
   `counters()`, quotes; `counter(list-item)` is the item's number, other
   counters are the CSS counters, and `counters(list-item)` is the innermost
   item only) replaces the marker text; `none` drops the marker. An outside
-  marker taller than the first line moves the line down.
+  marker taller than the first line moves the line down. A
+  `list-style-image` (a `url()` image, SVG or not, or a linear or radial
+  gradient) is the marker, at its natural size or in a square half the
+  marker font's ascent on a side, 7px before the content, or inside 7px
+  before the text; it is empty while the image loads and gives way to
+  the `list-style-type` marker when it fails. Other image functions are
+  valid but draw the `list-style-type` marker. A marker that none of the
+  item's lines takes stands on the first baseline of a table, flex or
+  grid container in it (without moving it down when taller), or else, as
+  an empty item's, at the top of its content, which grows to hold it.
+  Floated list items have markers too.
 - `@counter-style` rules (top level, in `@media` and `@supports`) with the
   cyclic, numeric, alphabetic, symbolic, additive, fixed and extends systems
   and the symbols, additive-symbols, negative, prefix, suffix, range, pad and

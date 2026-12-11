@@ -1,0 +1,33 @@
+a0: text 48,8,25 li 8,18
+a1: text 65,26,43 li 26,18
+b0: text 48,62,79 li 46,34
+b1: text 48,96,113 li 80,34
+c0: text 63,132,149 li 116,34
+d0: text 48,152,169 li 152,18
+d1: text 62,170,187 li 170,18
+e0: text 48,190,223 li 190,34
+f0: text 48,226,243 li 226,18
+g0: text 48,246,263 li 246,18
+g1: text 48,264,281 li 264,18
+h0: text 238.671875,284,301 li 284,18
+h1: text 175.421875,302,319 li 302,18
+k0: text 48,322,339 li 322,18
+m0: text 48,357,374 li 342,33
+n0: text 48,377,394 li 377,18
+o0: text 48,408,425 li 397,40
+p0: text 48,439,456 li 439,18
+q0: text 48,459,471 li 459,12
+a: url("/i/sq.png") | outside url("/i/sq.png") disc | 
+b: url("/i/tall.png") | outside url("/i/tall.png") disc | 
+c: url("/i/tall.png") | inside url("/i/tall.png") disc | 
+d: linear-gradient(90deg, rgb(221, 34, 34), rgb(34, 34, 221)) | outside linear-gradient(90deg, rgb(221, 34, 34), rgb(34, 34, 221)) disc | 
+e: radial-gradient(circle, rgb(34, 170, 34), rgb(34, 34, 102)) | outside radial-gradient(circle, rgb(34, 170, 34), rgb(34, 34, 102)) disc | 
+f: url("/i/gone.png") | outside url("/i/gone.png") square | 
+g: url("/i/gone.png") | outside url("/i/gone.png") decimal | 
+h: url("/i/sq.png") | outside url("/i/sq.png") disc | 
+k: url("/i/sq.png") | outside url("/i/sq.png") disc | 
+m: linear-gradient(90deg, rgb(221, 34, 34), rgb(34, 34, 221)) | outside linear-gradient(90deg, rgb(221, 34, 34), rgb(34, 34, 221)) disc | 
+n: url("/i/sq.png") | outside url("/i/sq.png") none | url("i/sq.png") none
+o: url("/i/sq.png") | outside url("/i/sq.png") disc | 
+p: url("/i/sq.png") | outside url("/i/sq.png") disc | 
+q: linear-gradient(90deg, rgb(221, 34, 34), rgb(34, 34, 221)) | outside linear-gradient(90deg, rgb(221, 34, 34), rgb(34, 34, 221)) disc | 

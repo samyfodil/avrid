@@ -1020,6 +1020,8 @@ func copyProp(p Prop, dst, src *Style) {
 		dst.List = src.List
 	case pListStylePosition:
 		flag(ListInside)
+	case pListStyleImage:
+		dst.ListImage = src.ListImage
 	case pVisibility:
 		flag(Hidden)
 	case pBorderCollapse:

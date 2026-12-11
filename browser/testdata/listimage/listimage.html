@@ -1,0 +1,45 @@
+<!doctype html><html><head><style>
+body{margin:8px;font:16px sans-serif}
+ul,ol{margin:0 0 2px;padding:0 0 0 40px}
+.sq{list-style-image:url(i/sq.png)}
+.tall{list-style-image:url(i/tall.png)}
+.lin{list-style-image:linear-gradient(90deg,#d22,#22d)}
+.rad{list-style-image:radial-gradient(circle,#2a2,#226)}
+.gone{list-style:url(i/gone.png) square}
+.in{list-style-position:inside}
+.arrow li::marker{content:"> "}
+.bigmk li::marker{font-size:32px}
+.rtl{direction:rtl;padding:0 40px 0 0}
+</style>
+<script>
+function probe() {
+  const out = [];
+  for (const li of document.querySelectorAll('li')) {
+    const ul = li.parentNode, i = [...ul.children].indexOf(li);
+    const t = document.createTreeWalker(li, NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange();
+    r.selectNodeContents(t);
+    const b = r.getClientRects()[0], l = li.getBoundingClientRect();
+    out.push(ul.id + i + ': text ' + [b.left, b.top, b.bottom].join(',') + ' li ' + [l.top, l.height].join(','));
+  }
+  for (const ul of document.querySelectorAll('ul,ol')) {
+    const s = getComputedStyle(ul.firstElementChild);
+    out.push(ul.id + ': ' + s.listStyleImage.replace(location.origin, '') + ' | ' + s.listStyle.replace(location.origin, '') + ' | ' + ul.style.listStyle);
+  }
+  return out;
+}
+</script></head><body>
+<ul class=sq id=a><li>outside<li class=in>inside</ul>
+<ul class=tall id=b><li>tall outside<li>next</ul>
+<ul class="tall in" id=c><li>tall inside</ul>
+<ul class=lin id=d><li>linear<li class=in>inside</ul>
+<ul class=rad id=e style="font-size:30px"><li>radial</ul>
+<ul class=gone id=f><li>failed</ul>
+<ol style="list-style-image:url(i/gone.png)" id=g><li>failed<li>again</ol>
+<ul class="sq rtl" id=h><li>rtl<li class=in>rtl inside</ul>
+<ul class="sq arrow" id=k><li>content</ul>
+<ul class="lin bigmk" id=m><li>big marker</ul>
+<ul style="list-style:url(i/sq.png) none" id=n><li>type none</ul>
+<ul class=sq id=o style="line-height:40px"><li>tall line</ul>
+<ul class=sq id=p><li><p style="margin:0">block</p></ul>
+<ul class=lin id=q style="font-size:11px"><li>small</ul>
+</body></html>

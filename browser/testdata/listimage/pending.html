@@ -1,0 +1,22 @@
+<!doctype html><html><head><style>
+body{margin:8px;font:16px sans-serif}
+ul,ol{margin:0 0 2px;padding:0 0 0 40px}
+.in{list-style-position:inside}
+</style>
+<script>
+function probe() {
+  const out = [];
+  for (const li of document.querySelectorAll('li')) {
+    const ul = li.parentNode, i = [...ul.children].indexOf(li);
+    const t = document.createTreeWalker(li, NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange();
+    r.selectNodeContents(t);
+    const b = r.getClientRects()[0], l = li.getBoundingClientRect();
+    out.push(ul.id + i + ': text ' + [b.left, b.top, b.bottom].join(',') + ' li ' + [l.top, l.height].join(','));
+  }
+  return out;
+}
+</script></head><body>
+<ul style="list-style-image:url(slow/sq.png)" id=a><li>outside<li class=in>inside</ul>
+<ol style="list-style-image:url(slow/tall.png)" id=b><li>decimal<li class=in>inside</ol>
+<ul style="list-style-image:url(slow/sq.png);font-size:30px" id=c><li class=in>big</ul>
+</body></html>

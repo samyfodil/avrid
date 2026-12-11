@@ -763,7 +763,7 @@ var unmodeled = map[string]string{
 	"overscroll-behavior-x": "auto", "overscroll-behavior-y": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",
 	"offset-anchor": "auto", "animation-timeline": "auto", "animation-range-start": "normal",
-	"animation-range-end": "normal", "list-style-image": "none",
+	"animation-range-end": "normal",
 	"mask-composite": "add", "-webkit-text-stroke-width": "0px",
 	"scroll-margin-top": "0px", "scroll-margin-right": "0px", "scroll-margin-bottom": "0px", "scroll-margin-left": "0px",
 	"scroll-margin-block-start": "0px", "scroll-margin-block-end": "0px", "scroll-margin-inline-start": "0px",

@@ -514,6 +514,7 @@ type Style struct {
 	WordSpacing   float32 // px added to each space
 
 	BgImage    pagemem.Ref // the top background layer's Image, 0: none
+	ListImage  pagemem.Ref // list-style-image's Image, 0: none
 	Ext        pagemem.Ref // the Ext record, 0: initial values
 	TextShadow pagemem.Ref // the text-shadow list, as Ext.Shadow; 0: none
 	// TextFill is the style of the nearest ancestor with background-clip:
@@ -1631,7 +1632,7 @@ func inlineLevel(d Display) bool {
 func inherit(p *Style) Style {
 	s := Style{
 		Face: p.Face, Gen: p.Gen, MoreFaces: p.MoreFaces, FontBits: p.FontBits, Align: p.Align, AlignLast: p.AlignLast, WhiteSpace: p.WhiteSpace, Deco: p.Deco, Size: p.Size,
-		LineHeight: p.LineHeight, Color: p.Color, List: p.List, TextIndent: p.TextIndent, IndentPct: p.IndentPct,
+		LineHeight: p.LineHeight, Color: p.Color, List: p.List, ListImage: p.ListImage, TextIndent: p.TextIndent, IndentPct: p.IndentPct,
 		Shift: p.Shift, DecoSize: p.DecoSize, DecoShift: p.DecoShift, Spacing: p.Spacing, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
 		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
 		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,

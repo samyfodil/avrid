@@ -1,0 +1,17 @@
+a0: text 48,8,25 li 8,18
+a1: text 67,26,43 li 26,18
+b0: text 48,46,63 li 46,18
+b1: text 69,64,81 li 64,18
+c0: text 48,84,101 li 84,18
+c1: text 62,102,119 li 102,18
+d0: text 48,122,139 li 122,18
+e0: text 48,142,159 li 142,54
+0: text 88,160,177 li 160,18
+1: text 88,178,195 li 178,18
+f0: text 48,232,249 li 198,52
+g0: text 56,268,285 li 252,34
+h0: text 48,307,321 li 288,47
+inside linear-gradient(red, blue): inside linear-gradient(red, blue) | linear-gradient(red, blue) | list-style: inside linear-gradient(red, blue);
+url(a.png) inside: inside url("a.png") | url("a.png") | list-style: inside url("a.png");
+none: none | initial | list-style: none;
+square url(a.png): url("a.png") square | url("a.png") | list-style: url("a.png") square;

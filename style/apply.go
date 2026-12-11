@@ -475,7 +475,12 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		a.setFlag(ListInside, inside)
 		return true
 	case pListStyleImage:
-		return image(&r) && r.done()
+		ref, ok := a.listImage(&r)
+		if !ok || !r.done() {
+			return false
+		}
+		s.ListImage = ref
+		return true
 	case pListStyle:
 		return a.listStyle(&r)
 	case pVisibility:
@@ -3047,8 +3052,20 @@ func image(r *reader) bool {
 	return false
 }
 
+// listImage reads list-style-image's none, url() or gradient, as an Image
+// record (0 for none), or another image function, valid but not drawn.
+func (a *applier) listImage(r *reader) (pagemem.Ref, bool) {
+	save := r.i
+	if ref, ok := a.imageValue(r); ok {
+		return ref, true
+	}
+	r.i = save
+	return 0, image(r)
+}
+
 func (a *applier) listStyle(r *reader) bool {
 	var typ ListStyle
+	var img pagemem.Ref
 	var haveType, havePos, haveImage, inside bool
 	nones := 0
 	for !r.done() {
@@ -3064,8 +3081,8 @@ func (a *applier) listStyle(r *reader) bool {
 			}
 		}
 		if !haveImage {
-			if image(r) {
-				haveImage = true
+			if ref, ok := a.listImage(r); ok {
+				img, haveImage = ref, true
 				continue
 			}
 			r.i = save
@@ -3087,7 +3104,7 @@ func (a *applier) listStyle(r *reader) bool {
 	case !haveType:
 		typ = ListDisc
 	}
-	a.s.List = typ
+	a.s.List, a.s.ListImage = typ, img
 	a.setFlag(ListInside, inside)
 	return true
 }

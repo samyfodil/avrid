@@ -19,6 +19,10 @@ func (e *engine) atomic(n dom.Ref, avail float32, kind uint8) (w, h, asc float32
 	s := e.styleOf(n)
 	m := e.marker
 	e.marker.active = false
+	if kind == kindFloat && s.Display == style.DisplayListItem {
+		// A floated list item has its marker; blockAt places it.
+		e.setMarker(s.List, e.ordinal(n), e.aux(n), 0)
+	}
 	base, hasBase := e.base, e.hasBase
 	mid := false
 	switch {
@@ -117,6 +121,12 @@ func (e *engine) blockAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw, ch f
 	var mc multicol
 	rows := -1
 	btn := e.buttonMark()
+	if s.Display == style.DisplayListItem && e.marker.active {
+		e.marker.x = bx + s.Border[style.Left] + s.Pad[style.Left]
+		if s.RTL() {
+			e.marker.x += cw
+		}
+	}
 	if e.isMulticol(n, s) {
 		mc = e.columnsOf(s, cw)
 		end, rows = e.columns(n, s, mc, bx+s.Border[style.Left]+s.Pad[style.Left], cy, ch, &st)

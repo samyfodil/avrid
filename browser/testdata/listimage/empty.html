@@ -1,0 +1,27 @@
+<!doctype html><html><head><style>
+body{margin:8px;font:16px sans-serif}
+ul,ol{margin:0 0 2px;padding:0 0 0 40px}
+.in{list-style-position:inside}
+</style>
+<script>
+function probe() {
+  const out = [];
+  for (const li of document.querySelectorAll('li')) {
+    const ul = li.parentNode, i = [...ul.children].indexOf(li), l = li.getBoundingClientRect();
+    out.push(ul.id + i + ': li ' + [l.top, l.height].join(','));
+  }
+  return out;
+}
+</script></head><body>
+<ul style="list-style-image:url(i/sq.png)" id=a><li></li><li>after</ul>
+<ul style="list-style-image:url(i/tall.png)" id=b><li></li><li>after</ul>
+<ul id=c><li></li><li>disc</ul>
+<ol id=d><li></li><li>decimal</ol>
+<ul class=in style="list-style-image:url(i/sq.png)" id=e><li></li><li>inside</ul>
+<ul class=in id=f><li></li><li>inside disc</ul>
+<ul style="list-style-image:url(i/sq.png)" id=g><li style="height:4px"></li><li>short</ul>
+<ul style="list-style-image:url(i/tall.png)" id=h><li><div style="height:10px;background:#ccc"></div></li><li>block</ul>
+<ul style="list-style-image:linear-gradient(#d22,#22d)" id=k><li style="font-size:30px"></li><li>gradient</ul>
+<ol id=m style="overflow:hidden"><li>one<li style="float:right;margin-right:100px">two float<li style="clear:both">three</ol>
+<ul id=n style="list-style-image:url(i/tall.png);overflow:hidden"><li style="float:left;width:40px;height:20px;background:#eee"></li><li style="float:left;margin-left:60px">text</ul>
+</body></html>

@@ -1,0 +1,36 @@
+<!doctype html><html><head><style>
+body{margin:8px;font:16px sans-serif}
+ul,ol{margin:0 0 2px;padding:0 0 0 40px}
+.in{list-style-position:inside}
+</style>
+<script>
+function probe() {
+  const out = [];
+  for (const li of document.querySelectorAll('li')) {
+    const ul = li.parentNode, i = [...ul.children].indexOf(li);
+    const t = document.createTreeWalker(li, NodeFilter.SHOW_TEXT).nextNode(), l = li.getBoundingClientRect();
+    let b = {left: '-', top: '-', bottom: '-'};
+    if (t && t.data.trim()) {
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      b = r.getClientRects()[0];
+    }
+    out.push(ul.id + i + ': text ' + [b.left, b.top, b.bottom].join(',') + ' li ' + [l.top, l.height].join(','));
+  }
+  for (const s of ['inside linear-gradient(red, blue)', 'url(a.png) inside', 'none', 'square url(a.png)']) {
+    const d = document.createElement('div');
+    d.style.listStyle = s;
+    out.push(s + ': ' + d.style.listStyle + ' | ' + d.style.listStyleImage + ' | ' + d.style.cssText);
+  }
+  return out;
+}
+</script></head><body>
+<ul style="list-style-image:url(i/alpha.png)" id=a><li>alpha<li class=in>inside</ul>
+<ul style="list-style-image:url(i/sized.svg)" id=b><li>sized svg<li class=in>inside</ul>
+<ul style="list-style-image:url(i/ratio.svg)" id=c><li>ratio svg<li class=in>inside</ul>
+<ul style="list-style-image:url(i/bare.svg)" id=d><li>bare svg</ul>
+<ul style="list-style-image:url(i/sq.png)" id=e><li>outer<ul><li>inherited<li style="list-style:square none">none</ul></ul>
+<ul style="list-style:inside url(i/tall.png)" id=f><li><p style="margin:0">block after</p></ul>
+<ul style="list-style-image:url(i/sq.png)" id=g><li><img src="i/tall.png"> image</ul>
+<ul style="list-style-image:url(i/tall.png);font-size:12px" id=h><li>small<br>two</ul>
+</body></html>

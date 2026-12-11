@@ -82,6 +82,9 @@ func (e *engine) release(g *grid) {
 // tableBlock lays out a block-level table and returns its bottom.
 func (e *engine) tableBlock(n dom.Ref, cx, cw, y float32, st *strut, floor float32, cleared bool) float32 {
 	s := e.styleOf(n)
+	// A list marker stands on its first row's baseline, not in it.
+	mk := e.marker
+	e.marker.active = false
 	bs := e.enter(n, s, kindFlow, cw)
 	g := e.tableGrid(n, cw)
 	s = g.s
@@ -90,12 +93,18 @@ func (e *engine) tableBlock(n dom.Ref, cx, cw, y float32, st *strut, floor float
 	st.add(s.Margin[style.Top])
 	y = e.clearTop(st, above, y, floor, cleared)
 	e.tableAbs(n, tableStart(s, cx+ml, g.w), y+s.Border[style.Top])
-	h, _ := e.tablePlace(&g, cx+ml, y)
+	had := e.hasFirst
+	h, base := e.tablePlace(&g, cx+ml, y)
+	if g.nrs > 0 && !had {
+		// Its first baseline is its first row's, not a caption's.
+		e.firstBase, e.hasFirst = y+base, true
+	}
 	e.release(&g)
 	e.contentEnd(&bs, s, cx+ml+s.Border[style.Left], y+s.Border[style.Top],
 		g.w-s.Border[style.Left]-s.Border[style.Right], h-s.Border[style.Top]-s.Border[style.Bottom])
 	e.leave(&bs, s)
 	st.add(s.Margin[style.Bottom])
+	e.marker = mk
 	return y + h
 }
 

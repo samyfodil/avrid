@@ -294,7 +294,7 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 		case itemTab, itemMarker:
 			w := 8 * e.spaceWidth(s)
 			if it.kind == itemMarker {
-				w = e.markerWidth(s, style.ListStyle(it.n))
+				w = e.markerWidth(s, &it)
 			}
 			chunk += w
 			line += pend + w

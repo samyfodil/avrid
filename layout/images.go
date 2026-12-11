@@ -101,30 +101,42 @@ func PrimaryFace(faces []WebFace) WebFace {
 	return faces[0]
 }
 
-// BgEntry is the image a background url() loaded: Style is its style.Image
-// record, Image the Ref of an Image record, or for an SVG image, SVG the
-// root element of its document; both 0 if it failed.
+// BgEntry is the image a background, mask or list-style-image url()
+// loaded: Style is its style.Image record, Image the Ref of an Image
+// record, or for an SVG image, SVG the root element of its document; both
+// 0 if it failed or, when Loading is set, is still being fetched.
 type BgEntry struct {
-	Style pagemem.Ref
-	Image pagemem.Ref
-	SVG   dom.Ref
+	Style   pagemem.Ref
+	Image   pagemem.Ref
+	SVG     dom.Ref
+	Loading bool
+}
+
+// bgEntry is what background image record ref loaded, nil if it was not
+// loaded.
+func (e *engine) bgEntry(ref pagemem.Ref) *BgEntry {
+	if e.res == nil {
+		return nil
+	}
+	bgs := e.res.Backgrounds.Slice()
+	i, ok := slices.BinarySearchFunc(bgs, ref, func(b BgEntry, r pagemem.Ref) int { return cmp.Compare(b.Style, r) })
+	if !ok {
+		return nil
+	}
+	return &bgs[i]
 }
 
 // bgLoaded is the decoded image of background image record ref, or the
 // root element of the SVG image it loaded.
 func (e *engine) bgLoaded(ref pagemem.Ref) (pagemem.Ref, *Image, dom.Ref) {
-	if e.res == nil {
+	b := e.bgEntry(ref)
+	switch {
+	case b == nil:
 		return 0, nil, 0
+	case b.Image == 0:
+		return 0, nil, b.SVG
 	}
-	bgs := e.res.Backgrounds.Slice()
-	i, ok := slices.BinarySearchFunc(bgs, ref, func(b BgEntry, r pagemem.Ref) int { return cmp.Compare(b.Style, r) })
-	if !ok || bgs[i].Image == 0 {
-		if ok {
-			return 0, nil, bgs[i].SVG
-		}
-		return 0, nil, 0
-	}
-	return bgs[i].Image, (*Image)(e.mem.Ptr(bgs[i].Image)), 0
+	return b.Image, (*Image)(e.mem.Ptr(b.Image)), 0
 }
 
 // ImageEntry is the image element Node loaded: Image is the Ref of an Image

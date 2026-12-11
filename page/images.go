@@ -54,6 +54,9 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 				if s.BgImage != 0 {
 					backgrounds(d, s.BgImage, res, &bgs, base, a, scratch, opt, svgs)
 				}
+				if s.ListImage != 0 {
+					backgrounds(d, s.ListImage, res, &bgs, base, a, scratch, opt, svgs)
+				}
 				if s.Ext != 0 && s.X(d.Mem).Mask.Image != 0 {
 					backgrounds(d, s.X(d.Mem).Mask.Image, res, &bgs, base, a, scratch, opt, svgs)
 				}
@@ -131,8 +134,9 @@ func loadImages(d *dom.Document, a, scratch *pagemem.Arena, opt *Options, svgs *
 func loading(opt *Options) bool { return opt.cache != nil && opt.cache.pending }
 
 type urlEntry struct {
-	image pagemem.Ref
-	svg   dom.Ref
+	image   pagemem.Ref
+	svg     dom.Ref
+	loading bool
 }
 
 // bgLoad is what loading backgrounds has done so far: the image layers
@@ -142,8 +146,8 @@ type bgLoad struct {
 	urls map[uint64]urlEntry
 }
 
-// backgrounds loads the url() layers from top, a background's or a
-// mask's, that are not loaded yet.
+// backgrounds loads the url() layers from top, a background's, a mask's
+// or a list-style-image, that are not loaded yet.
 func backgrounds(d *dom.Document, top pagemem.Ref, res *layout.Resources, bgs *bgLoad, base []byte, a, scratch *pagemem.Arena, opt *Options, svgs *svgImages) {
 	for ref := top; ref != 0; {
 		img, _ := style.GetImage(d.Mem, ref)
@@ -157,11 +161,12 @@ func backgrounds(d *dom.Document, top pagemem.Ref, res *layout.Resources, bgs *b
 		e, ok := bgs.urls[h]
 		if !ok {
 			e.image, e.svg = fetchImage(a, scratch, opt, svgs, u, byCSS(false))
+			e.loading = loading(opt)
 			bgs.urls[h] = e
 		}
 		scratch.Reset()
 		bgs.seen[ref] = true
-		res.Backgrounds.Push(layout.BgEntry{Style: ref, Image: e.image, SVG: e.svg})
+		res.Backgrounds.Push(layout.BgEntry{Style: ref, Image: e.image, SVG: e.svg, Loading: e.loading})
 		ref = next
 	}
 }

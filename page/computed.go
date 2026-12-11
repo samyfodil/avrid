@@ -164,6 +164,8 @@ func (c *computed) value(prop string) string {
 		return c.color(s.Background)
 	case "background-image":
 		return c.images(s.BgImage)
+	case "list-style-image":
+		return c.images(s.ListImage)
 	case "mask-image", "-webkit-mask-image":
 		return c.images(x.Mask.Image)
 	case "font-family":
