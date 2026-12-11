@@ -1205,10 +1205,26 @@ func (x *Ext) move(m *pagemem.Memory, w, h float32) (dx, dy float32) {
 	return d[0], d[1]
 }
 
+// Parts is a box's transforms as Chrome's property trees keep them: Ops,
+// the matrix of the transforms alone, in floats where they keep the box
+// upright and else in doubles, and Pivot, the transform origin from the
+// border box's top left, which Chrome applies where the box is on the
+// page. M is Affine's matrix. Ops is zero for a turned box.
+type Parts struct {
+	Ops   [6]float64
+	Pivot [2]float32
+	M     [6]float32
+}
+
 // Affine is the matrix x's transforms map a border box w×h with, points
 // measured from its top left: a, b, c, d, e, f, mapping (x, y) to
 // (a x + c y + e, b x + d y + f). A turned box is w×h before it turns.
 func (x *Ext) Affine(mem *pagemem.Memory, w, h float32) [6]float32 {
+	return x.AffineParts(mem, w, h).M
+}
+
+// AffineParts is Affine's matrix and the Parts it is made of.
+func (x *Ext) AffineParts(mem *pagemem.Memory, w, h float32) Parts {
 	var turn [6]float64
 	switch {
 	case x.Transform&TransformTurn == 0:
@@ -1219,11 +1235,37 @@ func (x *Ext) Affine(mem *pagemem.Memory, w, h float32) [6]float32 {
 		turn = [6]float64{0, 1, -1, 0, float64(h), 0}
 		w, h = h, w
 	}
+	ox := x.Origin[0] + x.OriginPct[0]*w/100
+	oy := x.Origin[1] + x.OriginPct[1]*h/100
+	if turn == [6]float64{} && x.Transform&TransformRotate == 0 && (x.Transform&TransformFn == 0 || x.Linear[1] == 0 && x.Linear[2] == 0) {
+		// Chrome keeps these as a gfx::AxisTransform2d, in floats: each
+		// transform applied in turn, then the origin, moved to before
+		// moving back.
+		sx, sy, tx, ty := float32(1), float32(1), float32(0), float32(0)
+		pre := func(dx, dy float32) {
+			tx, ty = tx+float32(sx*dx), ty+float32(sy*dy)
+		}
+		if x.Transform&TransformMove != 0 {
+			pre(x.move(mem, w, h))
+		}
+		if x.Transform&TransformScale != 0 {
+			sx, sy = float32(sx*x.Scale[0]), float32(sy*x.Scale[1])
+		}
+		if x.Transform&TransformFn != 0 {
+			pre(x.ListMove(mem, w, h))
+			sx, sy = float32(sx*x.Linear[0]), float32(sy*x.Linear[3])
+		}
+		p := Parts{Ops: [6]float64{float64(sx), 0, 0, float64(sy), float64(tx), float64(ty)}, Pivot: [2]float32{ox, oy}}
+		p.M = AxisAbout(&p.Ops, ox, oy)
+		return p
+	}
 	m := [6]float64{1, 0, 0, 1, 0, 0}
-	mul := func(n [6]float64) { m = compose(m, n) }
-	ox := float64(x.Origin[0] + x.OriginPct[0]*w/100)
-	oy := float64(x.Origin[1] + x.OriginPct[1]*h/100)
-	mul([6]float64{1, 0, 0, 1, ox, oy})
+	ops := m
+	mul := func(n [6]float64) {
+		m = compose(m, n)
+		ops = compose(ops, n)
+	}
+	m = compose(m, [6]float64{1, 0, 0, 1, float64(ox), float64(oy)})
 	if x.Transform&TransformMove != 0 {
 		tx, ty := x.move(mem, w, h)
 		mul([6]float64{1, 0, 0, 1, float64(tx), float64(ty)})
@@ -1240,15 +1282,48 @@ func (x *Ext) Affine(mem *pagemem.Memory, w, h float32) [6]float32 {
 		tx, ty := x.ListMove(mem, w, h)
 		mul([6]float64{float64(l[0]), float64(l[1]), float64(l[2]), float64(l[3]), float64(tx), float64(ty)})
 	}
-	mul([6]float64{1, 0, 0, 1, -ox, -oy})
+	m = compose(m, [6]float64{1, 0, 0, 1, float64(-ox), float64(-oy)})
+	var p Parts
 	if turn != [6]float64{} {
-		mul(turn)
+		m = compose(m, turn)
+	} else {
+		p.Ops, p.Pivot = ops, [2]float32{ox, oy}
 	}
-	var out [6]float32
 	for i, v := range m {
-		out[i] = float32(v)
+		p.M[i] = float32(v)
 	}
-	return out
+	return p
+}
+
+// AxisAbout is matrix ops, which keeps boxes upright, applied about
+// (ox, oy) as gfx::Transform::ApplyTransformOrigin applies it to a
+// gfx::AxisTransform2d, in floats.
+func AxisAbout(ops *[6]float64, ox, oy float32) [6]float32 {
+	sx, sy := float32(ops[0]), float32(ops[3])
+	return [6]float32{sx, 0, 0, sy, float32(float32(ops[4])+ox) + float32(sx*-ox), float32(float32(ops[5])+oy) + float32(sy*-oy)}
+}
+
+// Canvas is the matrix Chrome draws the box's content with, from the
+// border box's top left, its paint offset po on the canvas: its
+// transforms applied about their origin, then moved by po, as the
+// property trees' paint offset translation moves them: in floats where
+// they keep the box upright, else in doubles, rounded to floats. ok is
+// false if p has no transforms.
+func (p *Parts) Canvas(po [2]float32) (m [6]float32, ok bool) {
+	ops := &p.Ops
+	if *ops == ([6]float64{}) {
+		return m, false
+	}
+	if ops[1] == 0 && ops[2] == 0 {
+		m = AxisAbout(ops, p.Pivot[0], p.Pivot[1])
+		m[4], m[5] = po[0]+m[4], po[1]+m[5]
+		return m, true
+	}
+	X, Y := float64(p.Pivot[0]), float64(p.Pivot[1])
+	tx := float64(float64(ops[0]*-X)+float64(ops[2]*-Y)) + float64(ops[4]+X)
+	ty := float64(float64(ops[1]*-X)+float64(ops[3]*-Y)) + float64(ops[5]+Y)
+	return [6]float32{float32(ops[0]), float32(ops[1]), float32(ops[2]), float32(ops[3]),
+		float32(tx + float64(po[0])), float32(ty + float64(po[1]))}, true
 }
 
 // compose is affine matrix m times n: n applied first. Each product is

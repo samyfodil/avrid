@@ -9,6 +9,7 @@ import (
 	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/scan"
+	"github.com/samyfodil/avrid/style"
 )
 
 // maxLowered is the largest mask a rectangle drawn under a transform
@@ -58,6 +59,15 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 	pens := e.pens.Slice()
 	var group *Cmd
 	gdef := -1
+	// own is the group's record when m is its matrix put on the page:
+	// what is drawn under it alone can be mapped as Chrome maps it, from
+	// the border box's corner.
+	var own *Xform
+	if r := &src[ri]; r.Mask != 0 {
+		if xf := (*Xform)(e.mem.Ptr(r.Mask)); recentred(xf.M, xf.BoxAt) == m && xf.Parts.M == xf.M {
+			own = xf
+		}
+	}
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &src[i]
@@ -92,11 +102,16 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				}
 			case CmdImage:
 				group = e.lowerRects(group, frame)
-				if quarterTurn(&mm) {
+				switch {
+				case quarterTurn(&mm):
 					e.turnImage(c, &mm, frame)
-				} else {
+				case pixelMove(&mm):
 					c.X += int32(mm[4])
 					c.Y += int32(mm[5])
+				case d < 0 && own != nil:
+					e.lowerImage(c, &mm, &own.Parts, own.BoxAt, frame)
+				default:
+					e.lowerImage(c, &mm, nil, [2]int32{}, frame)
 				}
 			case CmdRect:
 				// Opaque rectangles of a color are filled together, so that
@@ -196,7 +211,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 					return false
 				}
 			case c.Kind == CmdImage:
-				if !pixelMove(&mm) && !quarterTurn(&mm) {
+				if !pixelMove(&mm) && !quarterTurn(&mm) && (!invertible(mm) || e.isFrame(c.Mask) || !fits(&mm, c, 1<<14, maxLowered/4)) {
 					return false
 				}
 			case c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD:
@@ -546,6 +561,57 @@ func (e *engine) turnImage(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 		c.X, c.Y = ex+c.Y, ey-c.X-c.W
 	}
 	c.W, c.H, c.Mask = c.H, c.W, ref
+}
+
+// lowerImage draws image command c under m, which neither moves it by
+// whole pixels nor turns it a quarter, as Skia draws an image rect under
+// a matrix: through the matrix, covered antialiased. If parts is not nil,
+// m is made of its transforms on a box at at, and the image is mapped as
+// Chrome maps it, from the box's corner.
+func (e *engine) lowerImage(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int32, frame *pagemem.Arena) {
+	xi := ImageXf{Img: c.Mask, Xf: skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]},
+		Dst: [4]float32{float32(c.X), float32(c.Y), float32(c.X + c.W), float32(c.Y + c.H)}, Alpha: 255}
+	if parts != nil {
+		if cm, ok := parts.Canvas([2]float32{float32(at[0]), float32(at[1])}); ok {
+			xi.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+			xi.Dst = [4]float32{float32(c.X - at[0]), float32(c.Y - at[1]), float32(c.X + c.W - at[0]), float32(c.Y + c.H - at[1])}
+		}
+	}
+	// cc decodes the image for the scale the matrix draws it at, the
+	// lengths of its columns.
+	if im := (*Image)(e.mem.Ptr(c.Mask)); im.W > 0 && im.H > 0 {
+		length := func(x, y float32) float32 {
+			return float32(math.Sqrt(float64(float32(x*x) + float32(y*y))))
+		}
+		k := [2]float32{float32(float32(c.W)/float32(im.W)) * length(m[0], m[1]), float32(float32(c.H)/float32(im.H)) * length(m[2], m[3])}
+		if r, _ := e.mip(c.Mask, [4]int32{0, 0, int32(im.W), int32(im.H)}, k); r != 0 {
+			xi.Img = r
+		}
+	}
+	p := &e.rast().path
+	p.Reset()
+	rrectPath(p, xi.Dst[0], xi.Dst[1], xi.Dst[2], xi.Dst[3], &[4][2]float32{})
+	p.Transform([6]float32{xi.Xf[0], xi.Xf[3], xi.Xf[1], xi.Xf[4], xi.Xf[2], xi.Xf[5]})
+	var x0, y0, w, h int32
+	if xi.Xf.kind() < 3 {
+		x0, y0, w, h = pathPixels(p)
+	} else if xi.Cov, x0, y0, w, h = e.lowerFill(scan.NonZero, false, frame); xi.Cov == 0 {
+		w, h = 0, 0
+	}
+	ref := frame.Alloc(uint32(unsafe.Sizeof(ImageXf{})), 4)
+	*(*ImageXf)(e.mem.Ptr(ref)) = xi
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdImageXf, x0, y0, w, h, ref
+}
+
+// isFrame reports whether image ref is one a frame's document is painted
+// into.
+func (e *engine) isFrame(ref pagemem.Ref) bool {
+	for _, f := range e.list.Frames.Slice() {
+		if f.Image == ref {
+			return true
+		}
+	}
+	return false
 }
 
 // turnMask moves mask command c under m, a quarter turn: its pixels turn

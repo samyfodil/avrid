@@ -505,13 +505,22 @@ Each test:
   gradient under a transform is shaded through
   it, as Skia shades it under the canvas's matrix, and a box that the
   transform leaves a rectangle is filled as Skia fills a rectangle, pixel
-  for pixel with Chrome (`TestTransformedGradientChrome`). A gradient
-  repeated in tiles under a transform that does more than move it is still
-  drawn into a bitmap that is then transformed, where Chrome samples its
-  tile through the transform. A transform's matrix is composed in floats
-  about the box's corner, where Chrome composes it in doubles about the
-  page's origin, so at some places a transformed box's edge pixels are a
-  few levels off.
+  for pixel with Chrome (`TestTransformedGradientChrome`). An image
+  under a transform is drawn through it as Skia draws an image under the
+  canvas's matrix, which is made as Chrome's property trees make it: the
+  transforms composed in floats where they keep the box upright and in
+  doubles otherwise, about their origin from the box's corner, then moved
+  to where the box is. Its edges are antialiased, it is sampled from the
+  level cc decodes for the scale the matrix draws it at, and an opacity
+  whose layer draws only it is folded into it, pixel for pixel with Chrome
+  but for a level at a few pixels of turned images
+  (`TestTransformedImageChrome`). A gradient or an image repeated in tiles
+  under a transform that does more than move it, and a background image,
+  are still drawn into a bitmap that is then transformed, where Chrome
+  samples them through the transform. Other drawing under a transform is
+  mapped by its matrix moved, in floats, to map points on the page, where
+  Chrome draws it from the box's corner, so at some places a transformed
+  box's edge pixels are a few levels off.
   Chrome paints a `local` layer of a box only a script scrolls (`overflow:
   hidden`) with the box, before its border, so under rounded corners its edge,
   and a gradient's dither, can differ; a `local` layer under one that stays put

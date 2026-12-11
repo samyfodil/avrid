@@ -370,6 +370,40 @@ func (o *orderer) loneImage(runs []Run) bool {
 	return n == 1 || img != 0
 }
 
+// foldImageXf reports whether runs draw only an image through a matrix,
+// whose paint's alpha it then scales by opacity op: cc folds a layer's
+// opacity into the one draw in it.
+func (o *orderer) foldImageXf(runs []Run, op float32) bool {
+	var lone *Cmd
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &o.src[i]
+			if !c.Draws() {
+				continue
+			}
+			if lone != nil || c.Kind != CmdImageXf {
+				return false
+			}
+			lone = c
+		}
+	}
+	if lone == nil {
+		return false
+	}
+	xi := (*ImageXf)(o.mem.Ptr(lone.Mask))
+	xi.Alpha = opacityByte(float32(xi.Alpha) * (1.0 / 255) * op)
+	return true
+}
+
+// recentred is matrix m, which maps a border box from its top left, at,
+// mapping points on the page.
+func recentred(m [6]float32, at [2]int32) [6]float32 {
+	bx, by := float32(at[0]), float32(at[1])
+	m[4] += bx - (mul(m[0], bx) + mul(m[2], by))
+	m[5] += by - (mul(m[1], bx) + mul(m[3], by))
+	return m
+}
+
 // frameImage reports whether image ref is a frame's, which Chrome
 // paints as the draws of its document, not as one image.
 func (o *orderer) frameImage(ref pagemem.Ref) bool {
@@ -1522,6 +1556,9 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 			runs := o.out.Order.Slice()[layer+1:]
 			if o.loneImage(runs) {
 				end.Color |= LayerComposited
+			} else if o.foldImageXf(runs, gr.fade(alpha)) {
+				b.Color |= LayerFold
+				end.Color |= LayerFold
 			} else if ops := o.layerOps(runs, x0, y0); ops != 0 {
 				end.Color |= LayerSaved
 				end.Mask = ops
@@ -1640,10 +1677,8 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, pos bool,
 	rec.Kind, rec.W, rec.H = cmdMark, 0, 0
 	// The matrix maps the border box from its top left, where the box
 	// has ended up.
-	m := xf.M
+	m := recentred(xf.M, xf.BoxAt)
 	bx, by := float32(rec.X), float32(rec.Y)
-	m[4] += bx - (mul(m[0], bx) + mul(m[2], by))
-	m[5] += by - (mul(m[1], bx) + mul(m[3], by))
 	inv, ok := invert6(m)
 	proj := xf.Projective != 0
 	if (ok || proj) && xf.Hidden == 0 && (x1 <= x0 || y1 <= y0) && o.e.hits {
@@ -2194,6 +2229,9 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 	if x1 > x0 && y1 > y0 {
 		if o.loneImage(order[from+1:]) {
 			end.Color |= LayerComposited
+		} else if o.foldImageXf(order[from+1:], op) {
+			b.Color |= LayerFold
+			end.Color |= LayerFold
 		} else if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
 			end.Color |= LayerSaved
 			end.Mask = ops

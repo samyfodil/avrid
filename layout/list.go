@@ -61,6 +61,9 @@ const (
 	// CmdMaskPipe is CmdMask blended as Skia's raster pipeline blends it,
 	// in one rounding, as Chrome draws into the tile of an image it repeats.
 	CmdMaskPipe
+	// CmdImageXf draws an image under a transform, sampled through it:
+	// Mask is its ImageXf record, in page memory.
+	CmdImageXf
 
 	// Layout-only records kept in the command stream so that moving a range
 	// of commands moves them too. They draw nothing.
@@ -155,9 +158,10 @@ const LayerSaved = 1
 const LayerComposited = 2
 
 // LayerFold, in a CmdLayer's and its CmdLayerEnd's Color, says the layer
-// draws only a gradient, which Chrome draws with the layer's opacity
-// rather than in a layer: paint draws it so, with the alpha of their
-// Color, ignoring the layer.
+// draws only a gradient, a color through a mask or an image through a
+// matrix, which Chrome draws with the layer's opacity rather than in a
+// layer: paint draws it so, ignoring the layer, a gradient with the alpha
+// in Folds and the others with the alpha folded into them.
 const LayerFold = 4
 
 // LayerOps, at a CmdLayerEnd's Mask with Color&LayerSaved, is a uint32 n
@@ -179,7 +183,7 @@ func (c *Cmd) Draws() bool {
 	switch c.Kind {
 	case CmdRect:
 		return c.Color>>24 != 0
-	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdImage, CmdLayer, CmdLayerEnd, CmdShape, CmdShadow, CmdMask, CmdMaskTwo, CmdMaskPipe, CmdMaskFill, CmdXform, CmdBackdrop:
+	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdImage, CmdLayer, CmdLayerEnd, CmdShape, CmdShadow, CmdMask, CmdMaskTwo, CmdMaskPipe, CmdMaskFill, CmdXform, CmdBackdrop, CmdImageXf:
 		return true
 	}
 	return false
@@ -488,6 +492,44 @@ type MaskFill struct {
 	Org        [2]int32
 }
 
+// ImageXf is a CmdImageXf's image, Img, drawn into the rectangle Dst
+// (x0, y0, x1, y1) on the page under Xf, the matrix from the page to the
+// canvas, as Skia draws an image rect: each pixel is mapped to the image
+// through the inverse of Xf after the matrix from the image's rectangle
+// to Dst, and filtered bilinearly. Where Xf keeps rectangles upright,
+// Skia's legacy blitters fill the rectangle Xf maps Dst to, antialiased;
+// otherwise its raster pipeline draws the image through Cov, the
+// coverage of that shape over the command's box. Alpha is the paint's,
+// the opacity cc folds into the image when it is a layer's one draw.
+type ImageXf struct {
+	Img, Cov pagemem.Ref
+	Xf       skMatrix
+	Dst      [4]float32
+	Alpha    uint8
+}
+
+// Inverse is, for a canvas whose pixels are (dx, dy) from the page's, the
+// matrix Skia maps its pixels to the image of size w×h by, as skMatrix
+// lays it out, and, for an upright one, the rectangle the image fills on
+// it; ok is false if there is no matrix.
+func (x *ImageXf) Inverse(dx, dy float32, w, h uint32) (inv [6]float32, rect [4]float32, ok bool) {
+	ctm := x.Xf
+	ctm[2], ctm[5] = ctm[2]+dx, ctm[5]+dy
+	d := &x.Dst
+	local := skMatrix{float32(d[2]-d[0]) / float32(w), 0, d[0], 0, float32(d[3]-d[1]) / float32(h), d[1]}
+	m, ok := skInvert(skConcat(ctm, local))
+	if ctm.kind() < 3 {
+		rect = [4]float32{float32(ctm[0]*d[0]) + ctm[2], float32(ctm[4]*d[1]) + ctm[5], float32(ctm[0]*d[2]) + ctm[2], float32(ctm[4]*d[3]) + ctm[5]}
+		if rect[0] > rect[2] {
+			rect[0], rect[2] = rect[2], rect[0]
+		}
+		if rect[1] > rect[3] {
+			rect[1], rect[3] = rect[3], rect[1]
+		}
+	}
+	return m, rect, ok
+}
+
 // Clip is a clip rectangle, [X0, X1)×[Y0, Y1).
 type Clip struct{ X0, Y0, X1, Y1 int32 }
 
@@ -527,6 +569,9 @@ type Image struct {
 // border box Box (x0, y0, x1, y1 in layer pixels) with radii R. Under
 // opacity that goes in a layer of its own, Under, composited first.
 type Xform struct {
+	// Parts are the box's transforms as Chrome keeps them, while M is
+	// the matrix they make.
+	Parts    style.Parts
 	M, Inv   [6]float32
 	Lo, Hi   uint32
 	W, H     int32

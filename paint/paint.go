@@ -615,6 +615,8 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			kern.BlendGlyph(dst[(r0-y0)*stride+4*g0:], stride, mask, ms, g1-g0, r1-r0, c.Color, &font.MaskGamma[font.Luminance(c.Color)])
 		case layout.CmdImage:
 			image(c, mem, dst, stride, y0, x0, x1, r0, r1, depth == 0, fr)
+		case layout.CmdImageXf:
+			imageXf(c, mem, dst, stride, y0, x0, x1, r0, r1, fr)
 		case layout.CmdMaskFill:
 			maskFill(c, mem, glyphs, dst, stride, y0, x0, x1, r0, r1, rgba, lcd, fr, &grads)
 		case layout.CmdShape:

@@ -1797,7 +1797,8 @@ func (e *engine) xformBox(ex *style.Ext, x0, y0, x1, y1 int32, w, h float32, r *
 	xf := (*Xform)(e.mem.Ptr(c.Mask))
 	xf.M, xf.Filter = [6]float32{1, 0, 0, 1, 0, 0}, e.filterList(ex.Filter, w, h)
 	if ex.Transform != 0 && (!wholeMove(e.mem, ex, w, h) || e.xformP) {
-		xf.M = ex.Affine(e.mem, w, h)
+		xf.Parts = ex.AffineParts(e.mem, w, h)
+		xf.M = xf.Parts.M
 		if ex.Is3D() || e.xformP {
 			e.xform3D(ex, xf, e.xformRec-1, w, h)
 		}

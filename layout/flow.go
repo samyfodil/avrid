@@ -164,7 +164,8 @@ func (f *Flow) Move(n dom.Ref, ext0, ext *style.Ext) bool {
 		if !r.ok || xf.M != r.m || wholeMove(f.e.mem, ext, r.w, r.h) {
 			return false
 		}
-		xf.M, found = ext.Affine(f.e.mem, r.w, r.h), true
+		xf.Parts, found = ext.AffineParts(f.e.mem, r.w, r.h), true
+		xf.M = xf.Parts.M
 	}
 	return found
 }

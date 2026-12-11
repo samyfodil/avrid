@@ -134,7 +134,7 @@ func (p *Page) Painted() (painted, contentful bool) {
 			continue
 		}
 		switch c.Kind {
-		case layout.CmdGlyph, layout.CmdGlyphLCD, layout.CmdGlyphLCDMask, layout.CmdGlyphGray, layout.CmdGlyphGrayMask, layout.CmdImage:
+		case layout.CmdGlyph, layout.CmdGlyphLCD, layout.CmdGlyphLCDMask, layout.CmdGlyphGray, layout.CmdGlyphGrayMask, layout.CmdImage, layout.CmdImageXf:
 			return true, true
 		case layout.CmdRect, layout.CmdShape, layout.CmdShadow, layout.CmdMask, layout.CmdMaskFill, layout.CmdMaskTwo, layout.CmdMaskPipe:
 			painted = true

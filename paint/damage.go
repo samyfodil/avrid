@@ -101,6 +101,7 @@ var (
 	maskFillFields  = fieldsOf[layout.MaskFill]()
 	shapeFields     = fieldsOf[layout.Shape]()
 	imageFields     = fieldsOf[layout.Image]()
+	imageXfFields   = fieldsOf[layout.ImageXf]()
 )
 
 // hashFields hashes the bytes of *v in spans, its fields'.
@@ -230,6 +231,15 @@ func (hs *hasher) cmd(c *layout.Cmd, depth int) uint64 {
 			mf.Cov = 0
 		}
 		v = mix(v, hashFields(&mf, maskFillFields))
+		x.Mask = 0
+	case layout.CmdImageXf:
+		xi := *(*layout.ImageXf)(mem.Ptr(x.Mask))
+		v = mix(v, hs.image(xi.Img))
+		if xi.Cov != 0 {
+			v = mix(v, hs.bytes(xi.Cov, int(x.W)*int(x.H)))
+		}
+		xi.Img, xi.Cov = 0, 0
+		v = mix(v, hashFields(&xi, imageXfFields))
 		x.Mask = 0
 	case layout.CmdXform:
 		v = mix(v, hs.xform(x.Mask, depth))
