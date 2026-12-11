@@ -1377,11 +1377,19 @@ func (e *engine) side(bs style.BorderStyle, horizontal bool, x, y, w, h, lo, hi 
 			e.brect(x, a, w, b-a, c)
 		}
 	}
+	var rec dashSide
+	ds := e.dashSide(&rec, horizontal, x, y, w, h)
+	rect := float32(0)
 	// segF draws [a, b) as Chrome draws a dash, its ends covering their
 	// pixels in part: Skia's analytic edges put the ends of a dash along y
 	// on quarter pixels, though not those of a hairline's.
 	segF := func(a, b float32) {
 		a, b = max(a, float32(lo)), min(b, float32(hi))
+		if b > a && ds != nil {
+			e.dashPts.Push(a)
+			e.dashPts.Push(b)
+			e.dashPts.Push(rect)
+		}
 		if !horizontal && t > 1 {
 			a, b = quarterY(a), quarterY(b)
 		}
@@ -1391,7 +1399,14 @@ func (e *engine) side(bs style.BorderStyle, horizontal bool, x, y, w, h, lo, hi 
 	}
 	switch {
 	case bs == style.BorderDashed || t <= 3:
-		strokeDashes(bs == style.BorderDotted, at, length, t, segF)
+		// Blink fills a dot at an end as a rectangle, not antialiased.
+		dotF := func(a, b float32) {
+			rect = 1
+			segF(a, b)
+			rect = 0
+		}
+		strokeDashes(bs == style.BorderDotted, at, length, t, segF, dotF)
+		e.endDashSide(ds)
 	case bs == style.BorderDotted:
 		// Blink strokes a thick dotted side as dashes of no length with
 		// round caps along its middle, from half a dot in from each end,
@@ -1572,7 +1587,7 @@ func antiFillDot8(L, T, R, B int32, f func(x, y, w, h, alpha int32)) {
 // dashes 3t long and 2t apart, or 2t and t from 3px, the gap stretched to
 // fit; dots t long and t apart, the dots at the ends drawn whole and the
 // gaps next to them a pixel apart from t as the length needs.
-func strokeDashes(dotted bool, at, length, t int32, f func(a, b float32)) {
+func strokeDashes(dotted bool, at, length, t int32, f, dot func(a, b float32)) {
 	L, w, o := float32(length), float32(t), float32(at)
 	dash, gap := w, w
 	if !dotted {
@@ -1604,11 +1619,11 @@ func strokeDashes(dotted bool, at, length, t int32, f func(a, b float32)) {
 			endDot, endGrow = true, 1
 		}
 		if startDot {
-			f(o, o+float32(t+grow))
+			dot(o, o+float32(t+grow))
 			p1 = float32(2*t + off)
 		}
 		if endDot {
-			f(o+L-float32(t+endGrow), o+L)
+			dot(o+L-float32(t+endGrow), o+L)
 			p2 = L - float32(t+endGrow+1)
 		}
 	}

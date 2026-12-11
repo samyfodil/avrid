@@ -76,6 +76,15 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				continue
 			}
 			mm, d := defs.of(i, m)
+			if ds := e.dashSideAt(src, i); ds != nil && ds.hi <= r.Hi {
+				group = e.lowerRects(group, &sides, frame)
+				e.lowerDashes(src, ds, &mm, frame)
+				if clip != keepClip {
+					c.Clip = clip
+				}
+				i = ds.hi - 1
+				continue
+			}
 			switch c.Kind {
 			case CmdLayer, CmdLayerEnd:
 				group = e.lowerRects(group, &sides, frame)
@@ -204,6 +213,13 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &src[i]
 			mm, _ := defs.of(i, m)
+			if ds := e.dashSideAt(src, i); ds != nil && ds.hi <= r.Hi && i != ri {
+				if !inRounded(c.Clip) || !invertible(mm) || !fits(&mm, &Cmd{X: ds.x, Y: ds.y, W: ds.w, H: ds.h}, 1<<14, maxLowered/4) {
+					return false
+				}
+				i = ds.hi - 1
+				continue
+			}
 			switch {
 			case i == ri:
 			case c.Kind == CmdXform:

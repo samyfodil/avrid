@@ -91,6 +91,20 @@ func TestScaledBordersChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{{"scaledborders", []nearBox{{[4]int{160, 175, 170, 220}, 1}}}})
 }
 
+// TestDashedXformChrome draws dashed and dotted borders under transforms:
+// Blink strokes each side's dashes along its middle and Skia fills them
+// in device space, dashes as long as their gaps as rectangles, the dots
+// at a thin dotted side's ends not antialiased, all cut at the corners.
+// The boxes only scaled are drawn in a layer, so edges round a level or
+// two off.
+func TestDashedXformChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"dashedxform", []nearBox{
+		{[4]int{162, 14, 169, 62}, 1},
+		{[4]int{225, 103, 258, 131}, 2},
+		{[4]int{321, 95, 371, 139}, 1},
+	}}})
+}
+
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
 // and where it may be off.
 type ximgCase struct {

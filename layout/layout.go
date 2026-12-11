@@ -240,6 +240,10 @@ type engine struct {
 	// sideQuads are the quadrilaterals of the mitered border sides filled
 	// in masks, by mask, for a transform to fill them again.
 	sideQuads pagemem.Vec[sidePoly]
+	// dashSides are the dashed and dotted sides drawn in transformed
+	// boxes, for a transform to stroke them again.
+	dashSides pagemem.Vec[dashSide]
+	dashPts   pagemem.Vec[float32]
 	shaper    font.Shaper
 	shapeTmp  [maxFonts]pagemem.Vec[font.Shaped]
 	ctxText   pagemem.Vec[byte]

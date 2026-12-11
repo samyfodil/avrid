@@ -35,6 +35,11 @@ var sidePri = [4]uint8{0, 2, 1, 3}
 type borderClip struct {
 	ref        pagemem.Ref
 	x, y, w, h int32
+	// polys are the n polygons it is cut to, aa those antialiased; n is
+	// 0 for a rounded border's clip.
+	polys [2][4]pt
+	aa    [2]bool
+	n     int
 }
 
 // effStyle is the style a side w wide is drawn in.
@@ -487,7 +492,37 @@ func (e *engine) sideClip(i int, m1, m2 miter, r [4]int32, g *borderGeom) {
 	ref := e.frame.Alloc(uint32(w*h), 16)
 	dst := e.mem.Slice(ref, uint32(w*h))
 	e.sideMask(dst, i, m1, m2, r, g)
-	e.bclip = borderClip{ref, r[0], r[1], w, h}
+	e.bclip = borderClip{ref: ref, x: r[0], y: r[1], w: w, h: h}
+	if g.base == nil {
+		e.bclip.polys, e.bclip.aa, e.bclip.n = sideClips(i, m1, m2, g)
+	}
+}
+
+// sideClips is the polygons, at most two, that cut side i where it is
+// mitered, each antialiased if its miter is soft.
+func sideClips(i int, m1, m2 miter, g *borderGeom) (p [2][4]pt, aa [2]bool, n int) {
+	if m1 == noMiter && m2 == noMiter {
+		return p, aa, 0
+	}
+	q, b1, b2, x := sideQuad(i, g)
+	if i == style.Bottom || i == style.Left {
+		m1, m2 = m2, m1
+	}
+	add := func(a, b pt) pt { return pt{a[0] + b[0], a[1] + b[1]} }
+	subp := func(a, b pt) pt { return pt{a[0] - b[0], a[1] - b[1]} }
+	if m1 == m2 {
+		p[0], aa[0] = q, m1 == softMiter
+		return p, aa, 1
+	}
+	if m1 != noMiter {
+		p[n], aa[n] = [4]pt{add(q[0], x), add(lineCross(q[0], q[1], b1, b2), x), b2, q[3]}, m1 == softMiter
+		n++
+	}
+	if m2 != noMiter {
+		p[n], aa[n] = [4]pt{q[0], b1, subp(lineCross(q[2], q[3], b1, b2), x), subp(q[3], x)}, m2 == softMiter
+		n++
+	}
+	return p, aa, n
 }
 
 // sideMask writes into dst, over r, the coverage of side i's clip.
@@ -538,25 +573,9 @@ func (e *engine) sideMask(dst []byte, i int, m1, m2 miter, r [4]int32, g *border
 			dst[k] = byte(mulDiv255(uint32(dst[k]), uint32(buf[k])))
 		}
 	}
-	if m1 == noMiter && m2 == noMiter {
-		return
-	}
-	q, b1, b2, x := sideQuad(i, g)
-	if i == style.Bottom || i == style.Left {
-		m1, m2 = m2, m1
-	}
-	add := func(a, b pt) pt { return pt{a[0] + b[0], a[1] + b[1]} }
-	subp := func(a, b pt) pt { return pt{a[0] - b[0], a[1] - b[1]} }
-	switch {
-	case m1 == m2:
-		clip(q, m1 == softMiter)
-	default:
-		if m1 != noMiter {
-			clip([4]pt{add(q[0], x), add(lineCross(q[0], q[1], b1, b2), x), b2, q[3]}, m1 == softMiter)
-		}
-		if m2 != noMiter {
-			clip([4]pt{q[0], b1, subp(lineCross(q[2], q[3], b1, b2), x), subp(q[3], x)}, m2 == softMiter)
-		}
+	ps, aa, n := sideClips(i, m1, m2, g)
+	for k := range n {
+		clip(ps[k], aa[k])
 	}
 }
 
