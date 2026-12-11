@@ -34,9 +34,9 @@ func ratioWidth(s *style.Style, r float32, border bool, h float32) float32 {
 
 // ratioFloor is the used content height of a box whose height ratio
 // gives, h, and whose content is content high: content wins unless the box
-// clips it or sets min-height (the automatic minimum size).
+// scrolls it or sets min-height (the automatic minimum size).
 func (e *engine) ratioFloor(s *style.Style, h, content float32) float32 {
-	if s.Flags&style.AutoMinHeight != 0 && s.Overflow == 0 {
+	if s.Flags&style.AutoMinHeight != 0 && !scrolls(s) {
 		return max(h, e.sized(s, style.SlotMinHeight, content))
 	}
 	return h
@@ -80,7 +80,7 @@ func (e *engine) ratioAutoWidth(n dom.Ref, s *style.Style, h float32) float32 {
 		return style.Auto
 	}
 	w := ratioWidth(s, r, border, h)
-	if s.Flags&style.AutoMinWidth != 0 && s.Overflow == 0 {
+	if s.Flags&style.AutoMinWidth != 0 && !scrolls(s) {
 		mn, _ := e.contentSizes(n)
 		w = max(w, e.sized(s, style.SlotMinWidth, mn))
 	}

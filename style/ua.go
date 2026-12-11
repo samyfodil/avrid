@@ -58,7 +58,7 @@ ol { list-style-type: decimal }
 :is(dir, menu, ol, ul) :is(dir, menu, ol, ul) :is(dir, menu, ul) { list-style-type: square }
 
 hr {
-  color: gray; border: 1px solid; border-color: #9a9a9a #eee #eee #9a9a9a;
+  color: gray; border: 1px inset; overflow: hidden;
   margin-block: 0.5em; margin-inline: auto;
 }
 fieldset {
@@ -135,7 +135,7 @@ thead, tbody, tfoot, table > tr { vertical-align: middle }
 tr, td, th { vertical-align: inherit }
 
 input, select, button, textarea, meter, progress {
-  display: inline-block; font: 13.333333px sans-serif; text-decoration: none; text-align: start;
+  display: inline-block; font: 13.333333px Arial; text-decoration: none; text-align: start;
   white-space: normal; text-indent: 0;
 }
 input, select, button, textarea {
@@ -145,6 +145,7 @@ meter, progress { font-size: inherit; vertical-align: -0.2em }
 input {
   border: 2px inset light-dark(#767676, #858585); padding: 1px 2px; background-color: Field; color: FieldText;
 }
+input:not([type=range i], [type=checkbox i], [type=radio i]) { overflow: clip !important }
 input:is([type=checkbox i], [type=radio i], [type=range i], [type=file i], [type=image i],
   [type=hidden i]) {
   border: initial; padding: initial; background-color: initial;
@@ -156,7 +157,7 @@ input[type=hidden i] { display: none }
 input:is([type=checkbox i], [type=radio i]) { box-sizing: border-box }
 input[type=checkbox i] { margin: 3px 3px 3px 4px }
 input[type=radio i] { margin: 3px 3px 0px 5px }
-input[type=range i] { margin: 2px }
+input[type=range i] { margin: 2px; color: #9d968e }
 input:is([type=submit i], [type=reset i], [type=button i], [type=color i]), button {
   border: 2px outset ButtonBorder; background-color: ButtonFace; color: ButtonText; padding: 1px 6px;
   text-align: center; box-sizing: border-box;
@@ -182,8 +183,10 @@ select:disabled {
   color: light-dark(#a6a6a6, #7c7c7c); border-color: light-dark(#e0e0e0, #4a4a4a);
   background-color: light-dark(#fafafa, #2e2e2e);
 }
-iframe { border: 2px solid; border-color: #9a9a9a #eee #eee #9a9a9a }
+iframe { border: 2px inset }
 video { object-fit: contain }
+video, canvas, img { overflow: clip }
+iframe, embed, object { overflow: clip !important }
 audio:not([controls]) { display: none }
 `
 

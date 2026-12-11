@@ -1234,7 +1234,7 @@ func boxOffset(s *style.Style, rtl bool, cw, bw, ml, mr float32) float32 {
 // margins stay inside it, it contains its floats and it doesn't overlap
 // floats outside it.
 func (e *engine) bfcRoot(n dom.Ref, s *style.Style) bool {
-	if s.Flags&style.NewBFC != 0 || e.contained(s) || s.Math&style.MathBox != 0 || s.Overflow != 0 && n != e.viewportBody || e.outOfFlow(s) || e.isMulticol(n, s) || e.isSpanner(n, s) {
+	if s.Flags&style.NewBFC != 0 || e.contained(s) || s.Math&style.MathBox != 0 || scrolls(s) && n != e.viewportBody || e.outOfFlow(s) || e.isMulticol(n, s) || e.isSpanner(n, s) {
 		return true
 	}
 	switch s.Display {

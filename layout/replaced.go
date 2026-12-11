@@ -389,7 +389,7 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		h = clampTo(sh, mnH, mxH)
 		if r > 0 {
 			w = ratioWidth(s, r, border, h)
-			if !e.replacedContent(n) && s.Flags&style.AutoMinWidth != 0 && s.Overflow == 0 {
+			if !e.replacedContent(n) && s.Flags&style.AutoMinWidth != 0 && !scrolls(s) {
 				w = max(w, nw)
 			}
 		}

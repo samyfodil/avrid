@@ -339,7 +339,7 @@ func (e *engine) flexSizeItems(f *flexBox) {
 			}
 		}
 
-		autoMin := is.Overflow == 0
+		autoMin := !scrolls(is)
 		var content, minContent float32
 		basis := ix.Basis
 		switch {

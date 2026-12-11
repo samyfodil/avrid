@@ -75,7 +75,7 @@ func (e *engine) inlineBlock(n dom.Ref, s *style.Style, avail float32, kind uint
 	e.inlineBase = ib
 	h = s.Margin[style.Top] + bh + s.Margin[style.Bottom]
 	asc = h
-	if hasBase && s.Overflow == 0 && !e.contained(s) {
+	if hasBase && !scrolls(s) && !e.contained(s) {
 		asc = base
 	}
 	return ml + cw + hx + mr, h, asc

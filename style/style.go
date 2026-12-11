@@ -1349,6 +1349,12 @@ func (s *Style) BorderRGBA() [4]uint32 {
 	for i := range c {
 		if c[i] == 0 {
 			c[i] = s.Color
+			// Chrome shades a 3D border in currentColor from light gray,
+			// whatever the text's color.
+			switch s.SideStyle[i] {
+			case BorderInset, BorderOutset, BorderGroove, BorderRidge:
+				c[i] = 0xffeeeeee
+			}
 		}
 	}
 	return c
