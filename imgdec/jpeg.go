@@ -239,6 +239,7 @@ func (j *jpegDec) sof(b []byte) error {
 		return errJPEG
 	}
 	j.hmax, j.vmax = 1, 1
+	mcu := [2]int{1, 1}
 	for i := range j.nc {
 		c := &j.comp[i]
 		c.id, c.h, c.v, c.tq = b[6+3*i], int(b[7+3*i]>>4), int(b[7+3*i]&15), int(b[8+3*i])
@@ -250,6 +251,7 @@ func (j *jpegDec) sof(b []byte) error {
 				return errJPEG
 			}
 		}
+		mcu = [2]int{max(mcu[0], 8*c.h), max(mcu[1], 8*c.v)}
 		if j.nc == 1 {
 			c.h, c.v = 1, 1
 		}
@@ -257,6 +259,9 @@ func (j *jpegDec) sof(b []byte) error {
 		if j.probe != nil {
 			j.probe.sampling[i] = [2]int{c.h, c.v}
 		}
+	}
+	if j.scale < 8 && (j.w%mcu[0] != 0 || j.h%mcu[1] != 0) {
+		return ErrUnsupported
 	}
 	j.ow, j.oh = (j.w*j.scale+7)/8, (j.h*j.scale+7)/8
 	if err := j.d.alloc(j.ow, j.oh); err != nil {

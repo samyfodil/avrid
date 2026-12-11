@@ -61,7 +61,9 @@ func DecodeStraight(src []byte, out, scratch *pagemem.Arena, maxPixels int) (img
 
 // DecodeScaled decodes a JPEG image into out at 1/2^shift of its size,
 // shift 1 to 3, as libjpeg-turbo scales its IDCT: each side is divided
-// rounding up. Other images fail with ErrUnsupported.
+// rounding up. Other images fail with ErrUnsupported, as does a JPEG
+// that is not a whole number of MCUs either way, which Blink decodes
+// only at its own size (crbug.com/890745).
 func DecodeScaled(src []byte, out, scratch *pagemem.Arena, maxPixels, shift int) (img Image, err error) {
 	if shift < 1 || shift > 3 || !IsJPEG(src) {
 		return Image{}, ErrUnsupported

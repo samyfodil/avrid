@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"maps"
 	"os"
 	"testing"
 )
@@ -32,15 +33,24 @@ func TestTransformedImageChrome(t *testing.T) {
 	})
 }
 
-// TestRoundedImageChrome checks rounded <img>s, which Blink draws through
-// their rounded content box as a clip, against Chrome 143's pixels:
-// wider than a clip's longest run and across a raster tile's edge, small
-// enough that Skia would fill them as a mask, round, elliptical and with
-// separate corners, at fractions of a pixel, bordered, padded, scaled
-// down to a smaller level, and fitted by object-fit as contain, none and
-// cover, which Blink draws as the part of the image the box shows.
-func TestRoundedImageChrome(t *testing.T) {
-	ximgShots(t, []ximgCase{{"roundimg", nil}})
+// TestImageBoxChrome checks <img>s against Chrome 143's pixels. Roundimg
+// takes rounded ones, which Blink draws through their rounded content box
+// as a clip: wider than a clip's longest run and across a raster tile's
+// edge, small enough that Skia would fill them as a mask, round,
+// elliptical and with separate corners, at fractions of a pixel,
+// bordered, padded, scaled down to a smaller level, and fitted by
+// object-fit as contain, none and cover, which Blink draws as the part of
+// the image the box shows. Fitted takes square ones fitted every way,
+// placed by object-position, and at fractions of a pixel, where the image
+// snaps where its box ends up. Jpeg takes JPEGs scaled down to a half, a
+// quarter and an eighth: one not a whole number of MCUs, which Blink
+// decodes whole and cc scales, and ones that are, which libjpeg-turbo
+// decodes at the scale. Each of those is drawn at one scale: where one
+// image is drawn at several, cc may scale one from another's decode,
+// depending on which of its decodes, run on worker threads, finishes
+// first.
+func TestImageBoxChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"roundimg", nil}, {"fitted", nil}, {"jpeg", nil}})
 }
 
 // ximgCase is a page of testdata/ximg, its Chrome screenshot beside it,
@@ -50,12 +60,16 @@ type ximgCase struct {
 	near []nearBox
 }
 
-// ximgShots checks each page's screenshot, its images testdata/ximg/t.png,
-// against Chrome's.
+// ximgShots checks each page's screenshot, its images testdata/ximg's
+// t.png and JPEGs, against Chrome's.
 func ximgShots(t *testing.T, cases []ximgCase) {
-	img, err := os.ReadFile("testdata/ximg/t.png")
-	if err != nil {
-		t.Fatal(err)
+	files := map[string]string{}
+	for _, f := range []string{"t.png", "t.jpg", "w.jpg", "w4.jpg", "w8.jpg", "wf.jpg"} {
+		b, err := os.ReadFile("testdata/ximg/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["/"+f] = string(b)
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -63,7 +77,9 @@ func ximgShots(t *testing.T, cases []ximgCase) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": string(page), "/t.png": string(img)})
+			res := map[string]string{"/": string(page)}
+			maps.Copy(res, files)
+			p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, res)
 			if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
 				t.Fatal(err)
 			}

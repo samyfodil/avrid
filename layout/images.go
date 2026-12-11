@@ -500,18 +500,21 @@ func clipRRect(sh *Shape) bool {
 	return sh.Clip && sh.FillImage != 0 && sh.R != [4][2]float32{} && sh.Rep == 0 && uncut(sh)
 }
 
-// imagePen is a rounded image drawn as shape command cmd, for element n
-// with content box box: Chrome snaps the box where it ends up, so moving
-// it a fraction of a pixel may make it a pixel larger or smaller.
+// imagePen is an image drawn as shape command cmd, for element n with
+// content box box: Chrome snaps the box, and the rectangle object-fit
+// places the image in, where they end up, so moving it a fraction of a
+// pixel may make either a pixel larger or smaller, or move the image a
+// pixel in the box.
 type imagePen struct {
 	cmd uint32
 	n   dom.Ref
 	box [4]float32
 }
 
-// repenImages moves the edges of the rounded images among commands
-// [c0, c1) to where they snap once moved dx right and dy down, under a
-// pixel each, and fills those whose size changes again.
+// repenImages moves the edges of the images drawn as shapes among
+// commands [c0, c1) to where they snap once moved dx right and dy down,
+// under a pixel each, and fills those whose size or image's place in
+// them changes again.
 func (e *engine) repenImages(c0, c1 int, dx, dy float32) {
 	ps := e.imagePens.Slice()
 	i, _ := slices.BinarySearchFunc(ps, uint32(c0), func(p imagePen, c uint32) int { return cmp.Compare(p.cmd, c) })
@@ -528,27 +531,35 @@ func (e *engine) repenImages(c0, c1 int, dx, dy float32) {
 		}
 		c := e.list.Cmds.At(int(p.cmd))
 		c.X, c.Y = c.X+d[0], c.Y+d[1]
-		if d[2] != d[0] || d[3] != d[1] {
+		sized := d[2] != d[0] || d[3] != d[1]
+		if sized {
 			c.W, c.H = max(c.W+d[2]-d[0], 0), max(c.H+d[3]-d[1], 0)
-			e.refill(p, c)
 		}
+		e.refill(p, c, sized)
 	}
 }
 
-// refill fills rounded image p, now drawn as c, again for its size.
-func (e *engine) refill(p *imagePen, c *Cmd) {
+// refill fills image p, now drawn as c, again where object-fit places
+// it, if that moved or if sized.
+func (e *engine) refill(p *imagePen, c *Cmd, sized bool) {
+	s := e.styleOf(p.n)
+	if !sized && s.Ext == 0 {
+		return
+	}
 	ref, img, density := e.loadedAt(p.n)
 	if img == nil || c.W <= 0 || c.H <= 0 {
 		return
 	}
-	s := e.styleOf(p.n)
 	x0, y0 := snap(p.box[0]), snap(p.box[1])
 	tile := [4]int32{0, 0, c.W, c.H}
 	if s.Ext != 0 {
 		tile = e.objectFit(s.X(e.mem), img, density, p.box[0], p.box[1], p.box[2]-p.box[0], p.box[3]-p.box[1], x0, y0)
 	}
-	lim := [4]int32{max(tile[0], 0), max(tile[1], 0), min(tile[0]+tile[2], c.W), min(tile[1]+tile[3], c.H)}
 	sh := (*Shape)(e.mem.Ptr(c.Mask))
+	if !sized && tile == sh.Tile {
+		return
+	}
+	lim := [4]int32{max(tile[0], 0), max(tile[1], 0), min(tile[0]+tile[2], c.W), min(tile[1]+tile[3], c.H)}
 	sh.R, _ = imageRadii(e.mem, s, c.W, c.H)
 	sh.Tiles, sh.Two, sh.TW, sh.TH = 0, 0, [4]int32{}, [4]int32{}
 	e.fillShape(sh, [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H}, ref, img, tile, lim)
