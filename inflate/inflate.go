@@ -5,6 +5,8 @@ package inflate
 import (
 	"encoding/binary"
 	"errors"
+
+	"github.com/samyfodil/avrid/kern"
 )
 
 // The output buffer is the LZ77 window, so nothing is copied twice.
@@ -228,7 +230,7 @@ func Zlib(in, out []byte, t *Tables) error {
 	if f.overrun() {
 		return errTruncated
 	}
-	if binary.BigEndian.Uint32(sum[:]) != adler32(out) {
+	if binary.BigEndian.Uint32(sum[:]) != kern.Adler32(1, out) {
 		return errAdler
 	}
 	return nil
@@ -453,41 +455,4 @@ func (f *inflater) codes() error {
 		}
 		op += length
 	}
-}
-
-// adler32 is the zlib checksum of b.
-func adler32(b []byte) uint32 {
-	const mod = 65521
-	s1, s2 := uint32(1), uint32(0)
-	for len(b) > 0 {
-		n := min(len(b), 5552)
-		p := b[:n]
-		b = b[n:]
-		for len(p) >= 8 {
-			s1 += uint32(p[0])
-			s2 += s1
-			s1 += uint32(p[1])
-			s2 += s1
-			s1 += uint32(p[2])
-			s2 += s1
-			s1 += uint32(p[3])
-			s2 += s1
-			s1 += uint32(p[4])
-			s2 += s1
-			s1 += uint32(p[5])
-			s2 += s1
-			s1 += uint32(p[6])
-			s2 += s1
-			s1 += uint32(p[7])
-			s2 += s1
-			p = p[8:]
-		}
-		for _, c := range p {
-			s1 += uint32(c)
-			s2 += s1
-		}
-		s1 %= mod
-		s2 %= mod
-	}
-	return s2<<16 | s1
 }

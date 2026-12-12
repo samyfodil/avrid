@@ -36,3 +36,8 @@ func upH2V2(dst, near, far *byte, n int)
 
 //go:noescape
 func ycc8(dst, y, cb, cr *byte, n int)
+
+// expandRGB16 takes n pixels, a multiple of 16.
+//
+//go:noescape
+func expandRGB16(dst, src *byte, n int)

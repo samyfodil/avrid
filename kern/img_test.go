@@ -184,3 +184,39 @@ func BenchmarkUnfilterPaeth(b *testing.B) {
 		UnfilterPaeth(row, prev, 4)
 	}
 }
+
+func FuzzExpandRGB(f *testing.F) {
+	f.Add(bytes.Repeat([]byte{1, 2, 3, 250, 251, 252}, 20))
+	f.Fuzz(func(t *testing.T, src []byte) {
+		n := len(src) / 3
+		got, want := make([]byte, 4*n), make([]byte, 4*n)
+		ExpandRGB(got, src)
+		expandRGBRef(want, src[:3*n])
+		if !bytes.Equal(got, want) {
+			t.Fatalf("\n got  %v\n want %v", got, want)
+		}
+	})
+}
+
+func TestExpandRGB(t *testing.T) {
+	src := make([]byte, 3*300)
+	for i := range src {
+		src[i] = byte(i * 7)
+	}
+	for n := range 300 {
+		got, want := make([]byte, 4*n+4), make([]byte, 4*n+4)
+		ExpandRGB(got, src[:3*n+n%3])
+		expandRGBRef(want, src[:3*n])
+		if !bytes.Equal(got, want) {
+			t.Fatalf("n %d:\n got  %v\n want %v", n, got, want)
+		}
+	}
+}
+
+func BenchmarkExpandRGB(b *testing.B) {
+	src, dst := make([]byte, 3*1024), make([]byte, 4*1024)
+	b.SetBytes(int64(len(dst)))
+	for b.Loop() {
+		ExpandRGB(dst, src)
+	}
+}

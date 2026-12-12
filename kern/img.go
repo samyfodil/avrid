@@ -170,7 +170,28 @@ func YCbCrToRGBA(dst, y, cb, cr []byte) {
 	yccRef(dst[4*m:], y[m:], cb[m:], cr[m:])
 }
 
+// ExpandRGB sets the pixels of dst to the RGB triples of src, with alpha
+// 255: len(dst) == 4*len(src)/3.
+func ExpandRGB(dst, src []byte) {
+	n := len(src) / 3
+	dst, src = dst[:4*n], src[:3*n]
+	m := 0
+	if expandAsm {
+		m = n &^ 15
+		for i := 0; i < m; i += chunk {
+			expandRGB16(&dst[4*i], &src[3*i], min(chunk, m-i))
+		}
+	}
+	expandRGBRef(dst[4*m:], src[3*m:])
+}
+
 // ── references ─────────────────────────────────────────────────────────────
+
+func expandRGBRef(dst, src []byte) {
+	for i := 0; 3*i+2 < len(src); i++ {
+		dst[4*i], dst[4*i+1], dst[4*i+2], dst[4*i+3] = src[3*i], src[3*i+1], src[3*i+2], 255
+	}
+}
 
 // subRef reverses Sub from byte start on.
 func subRef(row []byte, bpp, start int) {

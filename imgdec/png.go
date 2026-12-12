@@ -3,6 +3,7 @@ package imgdec
 import (
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 
 	"github.com/samyfodil/avrid/inflate"
 	"github.com/samyfodil/avrid/kern"
@@ -177,7 +178,7 @@ func (p *pngInfo) parse(src []byte) error {
 		}
 		typ := string(src[pos+4 : pos+8])
 		data := src[pos+8 : pos+8+n]
-		if crc32(src[pos+4:pos+8+n]) != binary.BigEndian.Uint32(src[pos+8+n:]) {
+		if crc32.ChecksumIEEE(src[pos+4:pos+8+n]) != binary.BigEndian.Uint32(src[pos+8+n:]) {
 			return errPNGCRC
 		}
 		if pos == 8 && typ != "IHDR" {
@@ -360,6 +361,10 @@ func (p *pngInfo) convert(row, out []byte, n, step int) {
 			}
 		}
 	case ctRGB:
+		if p.depth == 8 && !p.hasTRNS && step == 4 {
+			kern.ExpandRGB(out[:4*n], row[:3*n])
+			return
+		}
 		if p.depth == 8 {
 			tr, tg, tb := p.trns[1], p.trns[3], p.trns[5]
 			for i, j := 0, 0; i < n; i, j = i+1, j+step {
@@ -418,43 +423,3 @@ func (p *pngInfo) convert(row, out []byte, n, step int) {
 func gray(v byte) uint32 { return uint32(v)*0x10101 | 0xff000000 }
 
 func put(b []byte, c uint32) { binary.LittleEndian.PutUint32(b, c) }
-
-// crcTable is CRC-32 (IEEE) for slicing by 8: crcTable[k][b] is the CRC of
-// byte b followed by k zero bytes.
-var crcTable [8][256]uint32
-
-func init() {
-	for i := range 256 {
-		c := uint32(i)
-		for range 8 {
-			if c&1 != 0 {
-				c = c>>1 ^ 0xedb88320
-			} else {
-				c >>= 1
-			}
-		}
-		crcTable[0][i] = c
-	}
-	for i := range 256 {
-		c := crcTable[0][i]
-		for k := 1; k < 8; k++ {
-			c = crcTable[0][c&0xff] ^ c>>8
-			crcTable[k][i] = c
-		}
-	}
-}
-
-func crc32(b []byte) uint32 {
-	c := ^uint32(0)
-	for len(b) >= 8 {
-		c ^= binary.LittleEndian.Uint32(b)
-		hi := binary.LittleEndian.Uint32(b[4:])
-		c = crcTable[7][c&0xff] ^ crcTable[6][c>>8&0xff] ^ crcTable[5][c>>16&0xff] ^ crcTable[4][c>>24] ^
-			crcTable[3][hi&0xff] ^ crcTable[2][hi>>8&0xff] ^ crcTable[1][hi>>16&0xff] ^ crcTable[0][hi>>24]
-		b = b[8:]
-	}
-	for _, x := range b {
-		c = crcTable[0][byte(c)^x] ^ c>>8
-	}
-	return ^c
-}

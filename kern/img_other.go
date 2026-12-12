@@ -51,3 +51,7 @@ func upH2V2(dst, near, far *byte, n int) {
 func ycc8(dst, y, cb, cr *byte, n int) {
 	yccRef(unsafe.Slice(dst, 4*n), unsafe.Slice(y, n), unsafe.Slice(cb, n), unsafe.Slice(cr, n))
 }
+
+const expandAsm = false
+
+func expandRGB16(dst, src *byte, n int) { panic("unreachable") }

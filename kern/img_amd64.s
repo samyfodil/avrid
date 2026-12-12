@@ -886,3 +886,49 @@ idct_dc:
 	ADDQ  BX, R10
 	MOVQ  X0, (R10)
 	JMP   idct_next
+
+// Pixel i's 3 bytes into dword i, the alpha byte from a zero (0x80).
+DATA expandShuf<>+0(SB)/8, $0x8005040380020100
+DATA expandShuf<>+8(SB)/8, $0x800b0a0980080706
+GLOBL expandShuf<>(SB), RODATA|NOPTR, $16
+
+// EXPAND4 shuffles 4 pixels from reg's bytes 0-11 and stores them at off.
+#define EXPAND4(reg, off) \
+	PSHUFB X7, reg; \
+	POR    X6, reg; \
+	MOVOU  reg, off(DI)
+
+// func expandRGB16(dst, src *byte, n int)
+// SSSE3, 16 pixels at a time: 48 bytes in 3 loads, realigned to 12-byte
+// steps with PALIGNR.
+TEXT ·expandRGB16(SB), NOSPLIT, $0-24
+	MOVQ    dst+0(FP), DI
+	MOVQ    src+8(FP), SI
+	MOVQ    n+16(FP), CX
+	MOVOU   expandShuf<>(SB), X7
+	PCMPEQL X6, X6
+	PSLLL   $24, X6
+
+ex_loop:
+	TESTQ   CX, CX
+	JZ      ex_done
+	MOVOU   0(SI), X0
+	MOVOU   16(SI), X1
+	MOVOU   32(SI), X2
+	MOVO    X1, X3
+	PALIGNR $12, X0, X3   // bytes 12-27
+	MOVO    X2, X4
+	PALIGNR $8, X1, X4    // bytes 24-39
+	MOVO    X2, X5
+	PSRLO   $4, X5        // bytes 36-47
+	EXPAND4(X0, 0)
+	EXPAND4(X3, 16)
+	EXPAND4(X4, 32)
+	EXPAND4(X5, 48)
+	ADDQ    $48, SI
+	ADDQ    $64, DI
+	SUBQ    $16, CX
+	JMP     ex_loop
+
+ex_done:
+	RET

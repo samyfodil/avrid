@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color/palette"
 	"image/draw"
@@ -112,7 +113,7 @@ func interlacedPNG(b *testing.B, img *image.RGBA) []byte {
 		out.Write(n[:])
 		out.WriteString(typ)
 		out.Write(data)
-		binary.BigEndian.PutUint32(n[:], crc32(append([]byte(typ), data...)))
+		binary.BigEndian.PutUint32(n[:], crc32.ChecksumIEEE(append([]byte(typ), data...)))
 		out.Write(n[:])
 	}
 	ihdr := make([]byte, 13)

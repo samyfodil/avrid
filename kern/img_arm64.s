@@ -704,3 +704,22 @@ idct_dc:
 	ADD   R1, R12
 	FMOVD F0, (R12)
 	B     idct_next
+
+// func expandRGB16(dst, src *byte, n int)
+// 16 pixels at a time, the channels split by VLD3 and joined by VST4.
+TEXT ·expandRGB16(SB), NOSPLIT, $0-24
+	MOVD   dst+0(FP), R0
+	MOVD   src+8(FP), R1
+	MOVD   n+16(FP), R2
+	VEOR   V3.B16, V3.B16, V3.B16
+	VNOT   V3.B16, V3.B16
+
+ex_loop:
+	CBZ    R2, ex_done
+	VLD3.P 48(R1), [V0.B16, V1.B16, V2.B16]
+	VST4.P [V0.B16, V1.B16, V2.B16, V3.B16], 64(R0)
+	SUB    $16, R2
+	B      ex_loop
+
+ex_done:
+	RET
