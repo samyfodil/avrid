@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -349,4 +351,98 @@ func TestRouteWebSocketChrome(t *testing.T) {
 	}
 	mu.Unlock()
 	compareLines(t, "wsroute", strings.Join(out, "\n"))
+}
+
+// TestRouteWebSocketLeave has a document go away with routed WebSockets
+// still open, mocked, connected to the server and passed through, and
+// checks that what ran them ends with it.
+func TestRouteWebSocketLeave(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "" {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte("<!doctype html><p>x"))
+			return
+		}
+		c, err := websocket.Server(w, r, nil, true)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		for {
+			if _, _, err := c.ReadMessage(); err != nil {
+				return
+			}
+		}
+	})}
+	go srv.Serve(l)
+	defer srv.Close()
+	host := l.Addr().String()
+	base := "http://" + host
+
+	stacks := func(sub string) int {
+		var b bytes.Buffer
+		pprof.Lookup("goroutine").WriteTo(&b, 2)
+		n := 0
+		for _, g := range strings.Split(b.String(), "\n\n") {
+			if strings.Contains(g, sub) {
+				n++
+			}
+		}
+		return n
+	}
+	held := func() int { return stacks("(*mockSocket).ReadMessage") + stacks("(*Runtime).runSocket") }
+	before := held()
+
+	b, err := Launch(LaunchOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	ctx := context.Background()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RouteWebSocket(ctx, Glob("**/mock"), func(*WebSocketRoute) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RouteWebSocket(ctx, Glob("**/conn"), func(ws *WebSocketRoute) {
+		if _, err := ws.ConnectToServer(); err != nil {
+			t.Error(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := p.Goto(ctx, base+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"/mock", "/conn", "/pass"} {
+			v, err := p.Evaluate(ctx, `new Promise(r => { const w = new WebSocket('ws://`+host+path+`'); w.onopen = () => r(w.readyState); w.onclose = () => r(w.readyState); })`, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(v) != "1" {
+				t.Fatalf("%s: readyState %s", path, v)
+			}
+		}
+	}
+	if _, err := p.Goto(ctx, base+"/?end", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for held() > before {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d goroutines still run sockets of documents that went away", held()-before)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }

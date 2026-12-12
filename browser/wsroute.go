@@ -438,7 +438,11 @@ func (m *mockSocket) ReadMessage() (int, []byte, error) {
 			}
 			continue
 		}
+		gone := m.gone
 		m.mu.Unlock()
+		if gone {
+			return 0, nil, errors.New("browser: the socket's document went away")
+		}
 		<-m.wake
 	}
 }
