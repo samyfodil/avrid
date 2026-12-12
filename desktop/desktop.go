@@ -48,6 +48,9 @@ type Options struct {
 	Title string
 	// Width and Height are the window's size, px (0: 1024×768).
 	Width, Height int
+	// MinWidth, MinHeight, MaxWidth and MaxHeight bound the size the user
+	// can give the window, px (0: no bound).
+	MinWidth, MinHeight, MaxWidth, MaxHeight int
 	// Assets are the frontend's files, index.html at the root, served at
 	// Origin.
 	Assets fs.FS
@@ -79,6 +82,12 @@ type Options struct {
 	// the window waits for it: work that takes long belongs on another
 	// goroutine, which gives its results to the page with App.Do.
 	OnDomReady func(ctx context.Context, p *page.Page)
+	// OnBeforeClose is called as the user asks to close the window, with
+	// its close button or the system's shortcut for it, and the window
+	// stays open if it returns true: to ask the user first, or to hide
+	// it. It runs on the page's goroutine, as OnDomReady does. Quit
+	// closes the window without asking.
+	OnBeforeClose func(ctx context.Context) (prevent bool)
 	// Browser are the options of the browser tab that shows the
 	// frontend, but for its Fetch, which is the app's. Its bindings,
 	// init scripts and Parsed hook come after the app's own. Without a
@@ -106,6 +115,12 @@ type App struct {
 	title    string
 	retitle  bool
 	quitting bool
+	// ops are what the app asked of its window since it last looked, and
+	// size and at what it was last; at is known once the window tells.
+	ops     []func(sizer) error
+	size    [2]int
+	at      [2]int
+	atKnown bool
 }
 
 type appKey struct{}
@@ -126,11 +141,19 @@ func New(opt Options) (*App, error) {
 		opt.Width, opt.Height = 1024, 768
 	}
 	opt.DevServer = cmp.Or(opt.DevServer, os.Getenv("AVRID_DEV_SERVER"))
+	opt.MinWidth, opt.MinHeight = max(opt.MinWidth, 0), max(opt.MinHeight, 0)
+	opt.MaxWidth, opt.MaxHeight = max(opt.MaxWidth, 0), max(opt.MaxHeight, 0)
 	if opt.Assets == nil && opt.Handler == nil && opt.DevServer == "" {
 		return nil, errors.New("desktop: no Assets, Handler or DevServer to serve the frontend")
 	}
 	a := &App{opt: opt, events: newEvents(), title: opt.Title, done: make(chan struct{}),
-		client: &http.Client{Timeout: requestTimeout}}
+		client: &http.Client{Timeout: requestTimeout}, size: [2]int{opt.Width, opt.Height}}
+	if opt.MinWidth > 0 || opt.MinHeight > 0 {
+		a.SetMinSize(opt.MinWidth, opt.MinHeight)
+	}
+	if opt.MaxWidth > 0 || opt.MaxHeight > 0 {
+		a.SetMaxSize(opt.MaxWidth, opt.MaxHeight)
+	}
 	if opt.DevServer != "" {
 		u, err := url.Parse(strings.TrimSuffix(opt.DevServer, "/"))
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
@@ -218,6 +241,7 @@ func (a *App) run(win browser.Window) error {
 		}
 	}
 	f := &frame{Window: win, app: a}
+	f.start()
 	b, err := browser.New(f, opt)
 	if err != nil {
 		return err
@@ -255,6 +279,64 @@ func (a *App) Quit() {
 	a.mu.Unlock()
 	if b != nil {
 		b.Stop()
+	}
+}
+
+// SetSize asks for the window to be width×height px, within its bounds;
+// a window manager may give it another size. It and the other methods
+// on the window are safe to call from any goroutine: the window does
+// what they ask once it next looks, as it opens if it has not.
+func (a *App) SetSize(width, height int) {
+	a.window(func(w sizer) error { return w.SetSize(width, height) })
+}
+
+// Size is the window's size, px, as it was last: Options' before it
+// opens.
+func (a *App) Size() (width, height int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.size[0], a.size[1]
+}
+
+// SetMinSize and SetMaxSize bound the size the user can give the window,
+// px, 0 for no bound, as Options' MinWidth and the others do.
+func (a *App) SetMinSize(width, height int) {
+	a.window(func(w sizer) error { return w.SetMinSize(width, height) })
+}
+
+func (a *App) SetMaxSize(width, height int) {
+	a.window(func(w sizer) error { return w.SetMaxSize(width, height) })
+}
+
+// Position is where the window was last: the top left corner of its
+// frame, from the top left corner of the main screen, px (points on
+// macOS). It is not known, ok false, before the window opens, or on
+// Wayland, which tells programs no positions, and so does not move them
+// either.
+func (a *App) Position() (x, y int, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.at[0], a.at[1], a.atKnown
+}
+
+// SetPosition moves the window to (x, y), as Position has it.
+func (a *App) SetPosition(x, y int) {
+	a.window(func(w sizer) error { return w.SetPosition(x, y) })
+}
+
+// Center moves the window to the middle of its screen.
+func (a *App) Center() {
+	a.window(func(w sizer) error { return w.Center() })
+}
+
+// window has the window do op once it next looks.
+func (a *App) window(op func(sizer) error) {
+	a.mu.Lock()
+	a.ops = append(a.ops, op)
+	f := a.frame
+	a.mu.Unlock()
+	if f != nil {
+		f.Wake()
 	}
 }
 

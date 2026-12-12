@@ -61,6 +61,9 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `(*App).Do(func(*page.Page))` | Runs Go on the page's goroutine with the document shown: how Go changes the document from elsewhere. Calls made before the window opens run once it has. |
 | `(*App).Quit()` | Closes the window, ending `Run`. |
 | `(*App).SetTitle(string)` | Sets the window's title. The page's `<title>` does not. |
+| `(*App).SetSize(w, h)`, `Size() (w, h)` | Asks for the window's size, px, within its bounds; the size it has. |
+| `(*App).SetMinSize(w, h)`, `SetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
+| `(*App).SetPosition(x, y)`, `Position() (x, y, ok)`, `Center()` | Move the window, its frame's top left corner from the main screen's; where it is. Wayland tells programs no positions and does not move them: `ok` is false there. |
 | `(*App).Emit(name, data any)` | Sends an event with `data` to its listeners in the page and in Go. |
 | `(*App).On(name, func(data any)) (off func())` | Listens for an event emitted on either side. |
 | `FromContext(ctx) *App` | The app, from the context of the hooks and of bound methods. |
@@ -73,12 +76,14 @@ Every `App` method is safe to call from any goroutine.
 | Field | |
 | --- | --- |
 | `Title`, `Width`, `Height` | The window (default 1024×768). |
+| `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight` | Bound the size the user can give the window (0: no bound). |
 | `Assets fs.FS` | The frontend, `index.html` at its root. |
 | `Handler http.Handler` | Answers the requests to `Origin` that `Assets` has no file for, and those of methods other than GET and HEAD: an API of the app's own, generated files. |
 | `DevServer string` | The root URL of a frontend development server (Vite's, say), which serves the frontend in place of `Assets`, its WebSockets to `Origin` too; `AVRID_DEV_SERVER` if empty. |
 | `Bind []any` | Pointers to the values whose methods the page calls, through the glue `go generate` writes for their types. |
 | `OnStartup`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), and once it has closed. The context is the app's, done after `OnShutdown`. |
 | `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
+| `OnBeforeClose func(ctx) (prevent bool)` | Called on the page's goroutine as the user asks to close the window, with its close button or the system's shortcut; the window stays open if it returns true. `Quit` closes it without asking. |
 | `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. Its `Bindings`, `InitScripts` and `Parsed` come after the app's own. |
 
 ## The origin
@@ -252,6 +257,9 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `EventsOff(...names)` | Drops the listeners of those events. |
 | `EventsEmit(name, data)` | Emits an event; returns once Go's listeners have run. |
 | `WindowSetTitle(title)` | Sets the window's title. |
+| `WindowSetSize(w, h)`, `WindowGetSize()` | Asks for the window's size; a promise of `{w, h}`. |
+| `WindowSetMinSize(w, h)`, `WindowSetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
+| `WindowSetPosition(x, y)`, `WindowGetPosition()`, `WindowCenter()` | Move the window; a promise of `{x, y}`, `null` where it is not known. |
 | `Quit()` | Closes the window. |
 
 Events are one bus: an event reaches every listener of its name, in the page and in Go, whichever
@@ -308,5 +316,8 @@ program that runs a tab:
   Chrome's headers, cookies, the HTTP cache, streams and WebSockets.
 - **Development server.** Requests and WebSockets to `Origin` go to it, and the page stays at
   `Origin`; `dev` does not rebuild the Go code as it changes.
-- No file dialogs, menus, tray, multiple windows, `OnBeforeClose`, or window size and position
-  from Go yet.
+- **The window's size and position** are what the window system makes of what the app asks: a
+  window manager may choose another size, and Wayland's compositors place windows themselves.
+  Sizes and positions are in px, points on macOS, with no scaling for high-DPI screens yet. No
+  maximize or minimize from Go yet.
+- No file dialogs, menus, tray or multiple windows yet.

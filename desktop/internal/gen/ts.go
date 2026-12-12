@@ -376,6 +376,13 @@ export const EventsOnMultiple = (name, callback, times) => window.runtime.Events
 export const EventsOff = (...names) => window.runtime.EventsOff(...names);
 export const EventsEmit = (name, data) => window.runtime.EventsEmit(name, data);
 export const WindowSetTitle = title => window.runtime.WindowSetTitle(title);
+export const WindowSetSize = (width, height) => window.runtime.WindowSetSize(width, height);
+export const WindowGetSize = () => window.runtime.WindowGetSize();
+export const WindowSetMinSize = (width, height) => window.runtime.WindowSetMinSize(width, height);
+export const WindowSetMaxSize = (width, height) => window.runtime.WindowSetMaxSize(width, height);
+export const WindowSetPosition = (x, y) => window.runtime.WindowSetPosition(x, y);
+export const WindowGetPosition = () => window.runtime.WindowGetPosition();
+export const WindowCenter = () => window.runtime.WindowCenter();
 export const Quit = () => window.runtime.Quit();
 `
 
@@ -386,5 +393,12 @@ export function EventsOnMultiple(name: string, callback: (data: any) => void, ti
 export function EventsOff(...names: string[]): void;
 export function EventsEmit(name: string, data?: any): void;
 export function WindowSetTitle(title: string): void;
+export function WindowSetSize(width: number, height: number): void;
+export function WindowGetSize(): Promise<{w: number, h: number}>;
+export function WindowSetMinSize(width: number, height: number): void;
+export function WindowSetMaxSize(width: number, height: number): void;
+export function WindowSetPosition(x: number, y: number): void;
+export function WindowGetPosition(): Promise<{x: number, y: number} | null>;
+export function WindowCenter(): void;
 export function Quit(): void;
 `

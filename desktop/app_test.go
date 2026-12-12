@@ -397,7 +397,7 @@ Report(lines);
 		"4",
 		"division by zero",
 		"local 7",
-		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,Quit,WindowSetTitle",
+		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,Quit,WindowCenter,WindowGetPosition,WindowGetSize,WindowSetMaxSize,WindowSetMinSize,WindowSetPosition,WindowSetSize,WindowSetTitle",
 	})
 }
 

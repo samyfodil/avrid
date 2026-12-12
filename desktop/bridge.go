@@ -99,6 +99,37 @@ func (a *App) bindings() map[string]js.Func {
 			a.Quit()
 			return nil, nil
 		}),
+		opPrefix + "size": a.op(func(c *js.Call) (any, error) {
+			a.SetSize(c.Arg(0).Int(), c.Arg(1).Int())
+			return nil, nil
+		}),
+		opPrefix + "minSize": a.op(func(c *js.Call) (any, error) {
+			a.SetMinSize(c.Arg(0).Int(), c.Arg(1).Int())
+			return nil, nil
+		}),
+		opPrefix + "maxSize": a.op(func(c *js.Call) (any, error) {
+			a.SetMaxSize(c.Arg(0).Int(), c.Arg(1).Int())
+			return nil, nil
+		}),
+		opPrefix + "move": a.op(func(c *js.Call) (any, error) {
+			a.SetPosition(c.Arg(0).Int(), c.Arg(1).Int())
+			return nil, nil
+		}),
+		opPrefix + "center": a.op(func(*js.Call) (any, error) {
+			a.Center()
+			return nil, nil
+		}),
+		opPrefix + "getSize": a.op(func(*js.Call) (any, error) {
+			w, h := a.Size()
+			return js.Object{{Name: "w", Value: w}, {Name: "h", Value: h}}, nil
+		}),
+		opPrefix + "getPosition": a.op(func(*js.Call) (any, error) {
+			x, y, ok := a.Position()
+			if !ok {
+				return nil, nil
+			}
+			return js.Object{{Name: "x", Value: x}, {Name: "y", Value: y}}, nil
+		}),
 	}
 	for _, t := range a.bound {
 		for _, m := range t.Methods {

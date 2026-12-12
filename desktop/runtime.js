@@ -5,7 +5,8 @@ const take = name => {
 	taken[name] = window[name];
 	delete window[name];
 };
-for (const op of ['emit', 'ready', 'title', 'quit']) take(ops + op);
+for (const op of ['emit', 'ready', 'title', 'quit', 'size', 'minSize', 'maxSize', 'move', 'center', 'getSize', 'getPosition'])
+	take(ops + op);
 for (const [path, types] of Object.entries(bindings))
 	for (const [type, methods] of Object.entries(types))
 		for (const m of methods) take(name(path, type, m));
@@ -63,6 +64,13 @@ const runtime = {
 		emit(name, data);
 	},
 	WindowSetTitle: t => { title(String(t)); },
+	WindowSetSize: (w, h) => { op('size')(Number(w), Number(h)); },
+	WindowGetSize: () => Promise.resolve(op('getSize')()),
+	WindowSetMinSize: (w, h) => { op('minSize')(Number(w), Number(h)); },
+	WindowSetMaxSize: (w, h) => { op('maxSize')(Number(w), Number(h)); },
+	WindowSetPosition: (x, y) => { op('move')(Number(x), Number(y)); },
+	WindowGetPosition: () => Promise.resolve(op('getPosition')()),
+	WindowCenter: () => { op('center')(); },
 	Quit: () => { quit(); },
 };
 
