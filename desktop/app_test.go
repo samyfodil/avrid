@@ -46,6 +46,14 @@ func (w *fakeWindow) Poll(timeout time.Duration) []window.Event {
 	w.mu.Lock()
 	w.polls++
 	w.mu.Unlock()
+	select {
+	case e := <-w.evs:
+		return []window.Event{e}
+	default:
+	}
+	if timeout == 0 {
+		return nil
+	}
 	var wait <-chan time.Time
 	if timeout >= 0 {
 		t := time.NewTimer(timeout)
@@ -397,7 +405,7 @@ Report(lines);
 		"4",
 		"division by zero",
 		"local 7",
-		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,MessageDialog,OpenDirectoryDialog,OpenFileDialog,OpenMultipleFilesDialog,Quit,SaveFileDialog,WindowCenter,WindowGetPosition,WindowGetSize,WindowSetMaxSize,WindowSetMinSize,WindowSetPosition,WindowSetSize,WindowSetTitle",
+		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,MessageDialog,OpenDirectoryDialog,OpenFileDialog,OpenMultipleFilesDialog,Quit,SaveFileDialog,WindowCenter,WindowClose,WindowGetPosition,WindowGetSize,WindowSetMaxSize,WindowSetMinSize,WindowSetPosition,WindowSetSize,WindowSetTitle",
 	})
 }
 

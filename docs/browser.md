@@ -65,7 +65,10 @@ likes:
   deliver events to the thread that made the window, so this is the program's main goroutine.
   While the page has nothing to do it waits for the window's events alone; the page's goroutine
   wakes it (`window.Window.Wake`) to show a frame drawn for something that came from elsewhere,
-  and once it ends, so that `Stop` ends `Run`.
+  and once it ends, so that `Stop` ends `Run`. `Windows` runs several tabs on that goroutine, as
+  `Tab.Run` runs one: it waits for their windows' events in the first's `Poll` and polls the
+  others with no wait, a turn of each tab's loop each time; `Tab.NewTab` makes a tab of the same
+  browser, sharing its cookies, storage, clipboard and HTTP cache, as a browser's windows do.
 - **The page's goroutine** (`Tab.run`) runs everything else: the next page's load, the
   scripts' clock, timers and tasks, animation frames, style, layout and paint. Between frames it
   paints the page ahead of the viewport (Chrome's interest area, 3000 rows) in short slices that
@@ -140,6 +143,12 @@ AppKit and Core Graphics through the Objective-C runtime; on Windows the Win32 A
 `Poll` that waits for events from any goroutine: a channel on X11 and Wayland, a posted `WM_NULL`
 on Windows, an application-defined event on macOS. Its tests open real windows only when asked to
 ([testing.md](testing.md)).
+
+With more than one window open, a `Poll` also stops waiting as another window gets events or is
+woken, so that one goroutine can wait for them all: on macOS and Windows a window's `Poll` waits
+for the thread's events and hands each to the window it is for, macOS by the event's `NSWindow`,
+Windows by its `HWND`, keeping those of the others for their next `Poll`; X11 and Wayland windows,
+which read their events on goroutines of their own, signal a channel all `Poll`s wait on.
 
 `Close` is the user asking to close the window, which stays open until the program closes it
 (macOS goes through the window delegate's `windowShouldClose:`); `Closed` is the window gone

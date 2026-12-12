@@ -85,8 +85,8 @@ type Options struct {
 	// OnBeforeClose is called as the user asks to close the window, with
 	// its close button or the system's shortcut for it, and the window
 	// stays open if it returns true: to ask the user first, or to hide
-	// it. It runs on the page's goroutine, as OnDomReady does. Quit
-	// closes the window without asking.
+	// it. It runs on the page's goroutine, as OnDomReady does, the window
+	// going on meanwhile. Quit closes the window without asking.
 	OnBeforeClose func(ctx context.Context) (prevent bool)
 	// Browser are the options of the browser tab that shows the
 	// frontend, but for its Fetch, which is the app's. Its bindings,
@@ -107,24 +107,26 @@ type App struct {
 
 	ctx  context.Context
 	done chan struct{}
+	// main is the app's first window, which Run opens.
+	main *Window
+	// native is set while the app runs in a window of its own, and
+	// openNative opens the others.
+	native     bool
+	openNative func(title string, width, height int) (browser.Window, error)
+	// ws runs the windows, once Run runs.
+	ws *browser.Windows
 
-	mu       sync.Mutex
-	b        *browser.Tab
-	frame    *frame
-	early    []func(*page.Page)
-	title    string
-	retitle  bool
+	mu sync.Mutex
+	// opening are the windows NewWindow asked for that have yet to open,
+	// and windows those open; ending is set once the first has closed.
+	opening  []*Window
+	windows  []*Window
+	ending   bool
 	quitting bool
 	// dialogJobs are the dialogs the page asked for, which one goroutine
 	// shows, started as the first is.
 	dialogJobs chan func()
 	dialogs    sync.Once
-	// ops are what the app asked of its window since it last looked, and
-	// size and at what it was last; at is known once the window tells.
-	ops     []func(sizer) error
-	size    [2]int
-	at      [2]int
-	atKnown bool
 }
 
 type appKey struct{}
@@ -145,19 +147,15 @@ func New(opt Options) (*App, error) {
 		opt.Width, opt.Height = 1024, 768
 	}
 	opt.DevServer = cmp.Or(opt.DevServer, os.Getenv("AVRID_DEV_SERVER"))
-	opt.MinWidth, opt.MinHeight = max(opt.MinWidth, 0), max(opt.MinHeight, 0)
-	opt.MaxWidth, opt.MaxHeight = max(opt.MaxWidth, 0), max(opt.MaxHeight, 0)
 	if opt.Assets == nil && opt.Handler == nil && opt.DevServer == "" {
 		return nil, errors.New("desktop: no Assets, Handler or DevServer to serve the frontend")
 	}
-	a := &App{opt: opt, events: newEvents(), title: opt.Title, done: make(chan struct{}),
-		client: &http.Client{Timeout: requestTimeout}, size: [2]int{opt.Width, opt.Height}, dialogJobs: make(chan func())}
-	if opt.MinWidth > 0 || opt.MinHeight > 0 {
-		a.SetMinSize(opt.MinWidth, opt.MinHeight)
-	}
-	if opt.MaxWidth > 0 || opt.MaxHeight > 0 {
-		a.SetMaxSize(opt.MaxWidth, opt.MaxHeight)
-	}
+	a := &App{opt: opt, done: make(chan struct{}), client: &http.Client{Timeout: requestTimeout},
+		dialogJobs: make(chan func()), openNative: nativeWindow}
+	a.events = newEvents(a.report)
+	a.main = a.newWindow(WindowOptions{Title: opt.Title, Width: opt.Width, Height: opt.Height,
+		MinWidth: opt.MinWidth, MinHeight: opt.MinHeight, MaxWidth: opt.MaxWidth, MaxHeight: opt.MaxHeight,
+		OnBeforeClose: opt.OnBeforeClose})
 	if opt.DevServer != "" {
 		u, err := url.Parse(strings.TrimSuffix(opt.DevServer, "/"))
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
@@ -214,11 +212,60 @@ func (a *App) RunIn(win browser.Window) error { return a.run(win, false) }
 
 // run runs the app in win: one of its own if own, which has the system's
 // dialogs answer the page's file inputs, alerts, confirms and prompts
-// where the app's Browser options do not.
+// where the app's Browser options do not, as in the windows NewWindow
+// opens.
 func (a *App) run(win browser.Window, own bool) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	defer cancel()
-	a.ctx = ctx
+	a.ctx, a.native = ctx, own
+	w := a.main
+	w.ctx = context.WithValue(ctx, windowKey{}, w)
+	f := &frame{Window: win, w: w}
+	f.start()
+	b, err := browser.New(f, a.tabOptions(w))
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	ws := &browser.Windows{}
+	a.mu.Lock()
+	a.ws = ws
+	w.tab, w.frame = b, f
+	quit, early := a.quitting, w.early
+	w.early = nil
+	a.mu.Unlock()
+	for _, fn := range early {
+		b.Do(fn)
+	}
+	w.sink.started(func(fn func()) { b.Do(func(*page.Page) { fn() }) })
+	if a.opt.OnStartup != nil {
+		a.opt.OnStartup(ctx)
+	}
+	if quit {
+		b.Stop()
+	}
+	ws.Add(b, Origin+w.opt.URL, func(e error) {
+		err = e
+		a.endAll()
+	})
+	ws.Run()
+	a.mu.Lock()
+	w.tab, w.frame, w.closed = nil, nil, true
+	opening := a.opening
+	a.opening = nil
+	a.mu.Unlock()
+	for _, o := range opening {
+		o.gone()
+	}
+	close(a.done)
+	if a.opt.OnShutdown != nil {
+		a.opt.OnShutdown(ctx)
+	}
+	return err
+}
+
+// tabOptions are the options of the tab of the app's window w.
+func (a *App) tabOptions(w *Window) browser.Options {
 	opt := a.opt.Browser
 	opt.Fetch = a.fetch
 	if own := opt.Socket; a.dev != nil {
@@ -233,152 +280,72 @@ func (a *App) run(win browser.Window, own bool) error {
 	if opt.Navigation == nil {
 		opt.Navigation = stayHome
 	}
-	if own && opt.PickFiles == nil {
+	if a.native && opt.PickFiles == nil {
 		opt.PickFiles = window.PickFiles
 	}
-	if own && opt.Dialog == nil {
-		opt.Dialog = a.pageDialog
+	if a.native && opt.Dialog == nil {
+		opt.Dialog = w.pageDialog
 	}
-	opt.Bindings = a.bindings()
+	opt.Bindings = a.bindings(w)
 	maps.Copy(opt.Bindings, a.opt.Browser.Bindings)
 	opt.InitScripts = append([]string{a.runtime}, a.opt.Browser.InitScripts...)
 	parsed := a.opt.Browser.Parsed
 	opt.Parsed = func(p *page.Page) {
-		a.events.left()
+		w.sink.left()
 		if a.opt.OnDomReady != nil && strings.HasPrefix(p.URL(), Origin+"/") {
-			a.opt.OnDomReady(ctx, p)
+			a.opt.OnDomReady(w.ctx, p)
 		}
 		if parsed != nil {
 			parsed(p)
 		}
 	}
-	f := &frame{Window: win, app: a}
-	f.start()
-	b, err := browser.New(f, opt)
-	if err != nil {
-		return err
-	}
-	defer b.Close()
-	a.mu.Lock()
-	a.b, a.frame = b, f
-	quit, early := a.quitting, a.early
-	a.early = nil
-	a.mu.Unlock()
-	for _, fn := range early {
-		b.Do(fn)
-	}
-	a.events.started(func(fn func()) { b.Do(func(*page.Page) { fn() }) }, a.report)
-	if a.opt.OnStartup != nil {
-		a.opt.OnStartup(ctx)
-	}
-	if quit {
-		b.Stop()
-	}
-	err = b.Run(Origin + "/")
-	close(a.done)
-	if a.opt.OnShutdown != nil {
-		a.opt.OnShutdown(ctx)
-	}
-	return err
+	return opt
 }
 
-// Quit closes the app's window, ending Run. It is safe to call from any
+// Quit closes the app's windows, ending Run. It is safe to call from any
 // goroutine.
 func (a *App) Quit() {
 	a.mu.Lock()
 	a.quitting = true
-	b := a.b
+	b := a.main.tab
 	a.mu.Unlock()
 	if b != nil {
 		b.Stop()
 	}
 }
 
-// SetSize asks for the window to be width×height px, within its bounds;
-// a window manager may give it another size. It and the other methods
-// on the window are safe to call from any goroutine: the window does
-// what they ask once it next looks, as it opens if it has not.
-func (a *App) SetSize(width, height int) {
-	a.window(func(w sizer) error { return w.SetSize(width, height) })
-}
+// SetSize asks for the app's first window to be width×height px, as
+// Window.SetSize does. It and the App's other window methods act on that
+// window, as its own do, and are as safe to call from any goroutine.
+func (a *App) SetSize(width, height int) { a.main.SetSize(width, height) }
 
-// Size is the window's size, px, as it was last: Options' before it
-// opens.
-func (a *App) Size() (width, height int) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.size[0], a.size[1]
-}
+// Size is the first window's size, as Window.Size has it.
+func (a *App) Size() (width, height int) { return a.main.Size() }
 
-// SetMinSize and SetMaxSize bound the size the user can give the window,
-// px, 0 for no bound, as Options' MinWidth and the others do.
-func (a *App) SetMinSize(width, height int) {
-	a.window(func(w sizer) error { return w.SetMinSize(width, height) })
-}
+// SetMinSize and SetMaxSize bound the size the user can give the first
+// window, as Window's do.
+func (a *App) SetMinSize(width, height int) { a.main.SetMinSize(width, height) }
 
-func (a *App) SetMaxSize(width, height int) {
-	a.window(func(w sizer) error { return w.SetMaxSize(width, height) })
-}
+func (a *App) SetMaxSize(width, height int) { a.main.SetMaxSize(width, height) }
 
-// Position is where the window was last: the top left corner of its
-// frame, from the top left corner of the main screen, px (points on
-// macOS). It is not known, ok false, before the window opens, or on
-// Wayland, which tells programs no positions, and so does not move them
-// either.
-func (a *App) Position() (x, y int, ok bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.at[0], a.at[1], a.atKnown
-}
+// Position is where the first window was last, as Window.Position has
+// it.
+func (a *App) Position() (x, y int, ok bool) { return a.main.Position() }
 
-// SetPosition moves the window to (x, y), as Position has it.
-func (a *App) SetPosition(x, y int) {
-	a.window(func(w sizer) error { return w.SetPosition(x, y) })
-}
+// SetPosition moves the first window to (x, y), as Window.SetPosition
+// does.
+func (a *App) SetPosition(x, y int) { a.main.SetPosition(x, y) }
 
-// Center moves the window to the middle of its screen.
-func (a *App) Center() {
-	a.window(func(w sizer) error { return w.Center() })
-}
+// Center moves the first window to the middle of its screen.
+func (a *App) Center() { a.main.Center() }
 
-// window has the window do op once it next looks.
-func (a *App) window(op func(sizer) error) {
-	a.mu.Lock()
-	a.ops = append(a.ops, op)
-	f := a.frame
-	a.mu.Unlock()
-	if f != nil {
-		f.Wake()
-	}
-}
+// SetTitle sets the first window's title.
+func (a *App) SetTitle(title string) { a.main.SetTitle(title) }
 
-// SetTitle sets the window's title. It is safe to call from any
+// Do has the first window's page's goroutine run fn with the document
+// shown, as Window.Do does: how Go changes the document from another
 // goroutine.
-func (a *App) SetTitle(title string) {
-	a.mu.Lock()
-	a.title, a.retitle = title, true
-	f := a.frame
-	a.mu.Unlock()
-	if f != nil {
-		f.Wake()
-	}
-}
-
-// Do has the page's goroutine run fn with the document shown, as soon as
-// it next looks: how Go changes the document from another goroutine. It
-// is safe to call from any goroutine; fn runs only while the window is
-// open, those called before it opens once it has.
-func (a *App) Do(fn func(p *page.Page)) {
-	a.mu.Lock()
-	b := a.b
-	if b == nil {
-		a.early = append(a.early, fn)
-	}
-	a.mu.Unlock()
-	if b != nil {
-		b.Do(fn)
-	}
-}
+func (a *App) Do(fn func(p *page.Page)) { a.main.Do(fn) }
 
 // Emit sends the event name, with data, to its listeners in Go, as it
 // is, and in the page, copied now as js.Copy copies it, with the glue
@@ -391,7 +358,7 @@ func (a *App) Emit(name string, data any) {
 		a.events.notify(name, data)
 		return
 	}
-	a.events.emit(name, data, page)
+	a.events.emit(name, data, page, nil)
 }
 
 // On calls fn with the data of each event name, emitted in Go or in the

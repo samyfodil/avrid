@@ -127,10 +127,8 @@ func (a *App) dialogOps() map[string]js.Func {
 
 // pageDialog answers the page's alert, confirm, prompt and beforeunload
 // with the system's dialogs, titled as the window is.
-func (a *App) pageDialog(kind, message, text string) (string, bool) {
-	a.mu.Lock()
-	title := a.title
-	a.mu.Unlock()
+func (w *Window) pageDialog(kind, message, text string) (string, bool) {
+	a, title := w.app, w.Title()
 	var ok bool
 	var err error
 	switch kind {

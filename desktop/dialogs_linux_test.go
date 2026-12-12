@@ -38,7 +38,7 @@ func TestDialogs(t *testing.T) {
 		defer cancel()
 		for {
 			a.mu.Lock()
-			b := a.b
+			b := a.main.tab
 			a.mu.Unlock()
 			if b != nil {
 				v, err := b.Evaluate(ctx, src, nil)

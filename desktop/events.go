@@ -11,32 +11,56 @@ type event struct {
 	data any
 }
 
-// maxQueued is how many events Go emitted wait for the page at most; past
+// maxQueued is how many events Go emitted wait for a page at most; past
 // that, the oldest are dropped.
 const maxQueued = 1024
 
-// events carries events between Go and the page: Go's listeners are
-// called as an event is emitted, on either side, and those Go emits wait
-// in queue until the page's document is there to take them.
+// events carries events between Go and the windows' pages: Go's listeners
+// are called as an event is emitted, in Go or in a page, and the pages
+// get those Go and the other pages emit, which wait in a sink of each
+// until its document is there to take them.
 type events struct {
 	mu        sync.Mutex
 	listeners map[string][]*listener
-	queue     []event
+	sinks     map[*sink]bool
+	// report reports an event a page failed to take.
+	report func(error)
+}
+
+// A sink is a window's page as events reach it.
+type sink struct {
+	e     *events
+	queue []event
 	// take hands the top document an event; nil while no document is
 	// ready for them. Only the page's goroutine calls it.
 	take func(name string, data any) error
 	// flushing is set while a flush is queued on the page's goroutine.
 	flushing bool
-	// do runs a func on the page's goroutine, once the window is open;
-	// report reports an event the page failed to take.
-	do     func(func())
-	report func(error)
+	// do runs a func on the page's goroutine, once the window is open.
+	do func(func())
 }
 
 type listener struct{ fn func(any) }
 
-func newEvents() *events {
-	return &events{listeners: map[string][]*listener{}}
+func newEvents(report func(error)) *events {
+	return &events{listeners: map[string][]*listener{}, sinks: map[*sink]bool{}, report: report}
+}
+
+// sink is a new window's page, which gets the events emitted from now on.
+func (e *events) sink() *sink {
+	s := &sink{e: e}
+	e.mu.Lock()
+	e.sinks[s] = true
+	e.mu.Unlock()
+	return s
+}
+
+// drop forgets a window's page, which has gone.
+func (e *events) drop(s *sink) {
+	e.mu.Lock()
+	delete(e.sinks, s)
+	s.queue, s.take, s.do = nil, nil, nil
+	e.mu.Unlock()
 }
 
 func (e *events) on(name string, fn func(any)) func() {
@@ -70,68 +94,73 @@ func (e *events) notify(name string, data any) {
 	}
 }
 
-// emit queues the event for the page, with its data as the page takes
-// it, has the page's goroutine hand it over, and notifies Go's
-// listeners.
-func (e *events) emit(name string, data, page any) {
+// emit queues the event for the pages but from's, the page that emitted
+// it if one did, with its data as the pages take it, has their goroutines
+// hand it over, and notifies Go's listeners.
+func (e *events) emit(name string, data, page any, from *sink) {
+	var flush []*sink
 	e.mu.Lock()
-	e.queue = append(e.queue, event{name, page})
-	if n := len(e.queue) - maxQueued; n > 0 {
-		e.queue = append(e.queue[:0], e.queue[n:]...)
+	for s := range e.sinks {
+		if s == from {
+			continue
+		}
+		s.queue = append(s.queue, event{name, page})
+		if n := len(s.queue) - maxQueued; n > 0 {
+			s.queue = append(s.queue[:0], s.queue[n:]...)
+		}
+		if s.do != nil && !s.flushing {
+			s.flushing = true
+			flush = append(flush, s)
+		}
 	}
-	do := e.do
-	if e.flushing {
-		do = nil
-	}
-	e.flushing = e.flushing || do != nil
 	e.mu.Unlock()
-	if do != nil {
-		do(e.flush)
+	for _, s := range flush {
+		s.do(s.flush)
 	}
 	e.notify(name, data)
 }
 
-// started has do run the page's goroutine's work from now on, and report
-// report the events the page fails to take.
-func (e *events) started(do func(func()), report func(error)) {
-	e.mu.Lock()
-	e.do, e.report = do, report
-	e.mu.Unlock()
+// started has do run the page's goroutine's work from now on.
+func (s *sink) started(do func(func())) {
+	s.e.mu.Lock()
+	s.do = do
+	s.e.mu.Unlock()
 }
 
 // ready, on the page's goroutine, hands take the events queued and those
 // emitted from now on.
-func (e *events) ready(take func(name string, data any) error) {
-	e.mu.Lock()
-	e.take = take
-	e.mu.Unlock()
-	e.flush()
+func (s *sink) ready(take func(name string, data any) error) {
+	s.e.mu.Lock()
+	s.take = take
+	s.e.mu.Unlock()
+	s.flush()
 }
 
 // left, on the page's goroutine, forgets the document that took the
 // events, as another replaces it.
-func (e *events) left() {
-	e.mu.Lock()
-	e.take = nil
-	e.mu.Unlock()
+func (s *sink) left() {
+	s.e.mu.Lock()
+	s.take = nil
+	s.e.mu.Unlock()
 }
 
 // flush, on the page's goroutine, hands the queued events to the
 // document, if one is ready for them.
-func (e *events) flush() {
+func (s *sink) flush() {
+	e := s.e
 	e.mu.Lock()
-	e.flushing = false
-	take, evs, report := e.take, e.queue, e.report
+	s.flushing = false
+	take, evs := s.take, s.queue
 	if take != nil {
-		e.queue = nil
+		s.queue = nil
 	}
 	e.mu.Unlock()
 	if take == nil {
 		return
 	}
 	for _, ev := range evs {
-		if err := take(ev.name, ev.data); err != nil && report != nil {
-			report(fmt.Errorf("desktop: event %s: %w", ev.name, err))
+		if err := take(ev.name, ev.data); err != nil && e.report != nil {
+			e.report(fmt.Errorf("desktop: event %s: %w", ev.name, err))
 		}
 	}
 }

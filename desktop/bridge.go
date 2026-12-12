@@ -69,62 +69,75 @@ func (a *App) op(fn js.Func) js.Func {
 	}
 }
 
-// bindings are the app's bindings of the page: each bound method, by the
-// name the page calls it by, and the runtime's operations.
-func (a *App) bindings() map[string]js.Func {
+// bindings are the app's bindings of the page of its window w: each
+// bound method, by the name the page calls it by, and the runtime's
+// operations, those on the window on w.
+func (a *App) bindings(w *Window) map[string]js.Func {
 	bs := map[string]js.Func{
+		// emit has Go's listeners and the other windows' pages get an
+		// event the page emitted, which its own listeners have had.
 		opPrefix + "emit": a.op(func(c *js.Call) (any, error) {
+			name := c.Arg(0).String()
 			data, err := c.Arg(1).Data()
 			if err != nil {
 				return nil, err
 			}
-			a.events.notify(c.Arg(0).String(), data)
+			page, err := js.Copy(data)
+			if err != nil {
+				a.events.notify(name, data)
+				return nil, err
+			}
+			a.events.emit(name, data, page, w.sink)
 			return nil, nil
 		}),
 		// ready is called by the top document's runtime once its scripts
-		// listen, with the function that hands them an event Go emitted.
+		// listen, with the function that hands them an event.
 		opPrefix + "ready": a.op(func(c *js.Call) (any, error) {
 			take := c.Arg(0).Keep()
-			a.events.ready(func(name string, data any) error {
+			w.sink.ready(func(name string, data any) error {
 				_, err := take.Call(name, data)
 				return err
 			})
 			return nil, nil
 		}),
 		opPrefix + "title": a.op(func(c *js.Call) (any, error) {
-			a.SetTitle(c.Arg(0).String())
+			w.SetTitle(c.Arg(0).String())
 			return nil, nil
 		}),
 		opPrefix + "quit": a.op(func(*js.Call) (any, error) {
 			a.Quit()
 			return nil, nil
 		}),
+		opPrefix + "close": a.op(func(*js.Call) (any, error) {
+			w.Close()
+			return nil, nil
+		}),
 		opPrefix + "size": a.op(func(c *js.Call) (any, error) {
-			a.SetSize(c.Arg(0).Int(), c.Arg(1).Int())
+			w.SetSize(c.Arg(0).Int(), c.Arg(1).Int())
 			return nil, nil
 		}),
 		opPrefix + "minSize": a.op(func(c *js.Call) (any, error) {
-			a.SetMinSize(c.Arg(0).Int(), c.Arg(1).Int())
+			w.SetMinSize(c.Arg(0).Int(), c.Arg(1).Int())
 			return nil, nil
 		}),
 		opPrefix + "maxSize": a.op(func(c *js.Call) (any, error) {
-			a.SetMaxSize(c.Arg(0).Int(), c.Arg(1).Int())
+			w.SetMaxSize(c.Arg(0).Int(), c.Arg(1).Int())
 			return nil, nil
 		}),
 		opPrefix + "move": a.op(func(c *js.Call) (any, error) {
-			a.SetPosition(c.Arg(0).Int(), c.Arg(1).Int())
+			w.SetPosition(c.Arg(0).Int(), c.Arg(1).Int())
 			return nil, nil
 		}),
 		opPrefix + "center": a.op(func(*js.Call) (any, error) {
-			a.Center()
+			w.Center()
 			return nil, nil
 		}),
 		opPrefix + "getSize": a.op(func(*js.Call) (any, error) {
-			w, h := a.Size()
-			return js.Object{{Name: "w", Value: w}, {Name: "h", Value: h}}, nil
+			width, height := w.Size()
+			return js.Object{{Name: "w", Value: width}, {Name: "h", Value: height}}, nil
 		}),
 		opPrefix + "getPosition": a.op(func(*js.Call) (any, error) {
-			x, y, ok := a.Position()
+			x, y, ok := w.Position()
 			if !ok {
 				return nil, nil
 			}
@@ -136,7 +149,7 @@ func (a *App) bindings() map[string]js.Func {
 	}
 	for _, t := range a.bound {
 		for _, m := range t.Methods {
-			bs[t.Page()+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(a.ctx, c) })
+			bs[t.Page()+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(w.ctx, c) })
 		}
 	}
 	return bs

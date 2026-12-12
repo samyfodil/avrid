@@ -199,7 +199,7 @@ func TestBridgeOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bs := a.bindings()
+	bs := a.bindings(a.main)
 	for _, c := range []struct {
 		origin string
 		want   string

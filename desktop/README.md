@@ -56,10 +56,12 @@ dependencies stay as they are. Its tests run with no display and no network:
 | --- | --- |
 | `Run(Options) error` | `New` and `App.Run`. |
 | `New(Options) (*App, error)` | Checks the options and the values to bind. |
-| `(*App).Run() error` | Opens the window, shows the frontend, runs until the window closes or `Quit`. Call it once, from `main`'s goroutine (macOS and Windows deliver window events to the thread that made the window). |
+| `(*App).Run() error` | Opens the first window, shows the frontend, runs until that window closes or `Quit`. Call it once, from `main`'s goroutine (macOS and Windows deliver window events to the thread that made the window). |
 | `(*App).RunIn(browser.Window) error` | `Run` in a window the program made, or one no one sees, as a test's. |
 | `(*App).Do(func(*page.Page))` | Runs Go on the page's goroutine with the document shown: how Go changes the document from elsewhere. Calls made before the window opens run once it has. |
-| `(*App).Quit()` | Closes the window, ending `Run`. |
+| `(*App).Quit()` | Closes the app's windows, ending `Run`. |
+| `(*App).NewWindow(WindowOptions) *Window` | Opens another window, showing the frontend's page at `URL`; see [Windows](#windows). |
+| `(*App).Window() *Window` | The first window, which the `App`'s own window methods act on. |
 | `(*App).SetTitle(string)` | Sets the window's title. The page's `<title>` does not. |
 | `(*App).SetSize(w, h)`, `Size() (w, h)` | Asks for the window's size, px, within its bounds; the size it has. |
 | `(*App).SetMinSize(w, h)`, `SetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
@@ -70,6 +72,7 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `(*App).Emit(name, data any)` | Sends an event with `data` to its listeners in the page and in Go. |
 | `(*App).On(name, func(data any)) (off func())` | Listens for an event emitted on either side. |
 | `FromContext(ctx) *App` | The app, from the context of the hooks and of bound methods. |
+| `WindowFromContext(ctx) *Window` | The window whose page a bound method's call, `OnDomReady` or `OnBeforeClose` is of. |
 | `Origin` | `https://app.localhost`, where the frontend is served. |
 
 Every `App` method is safe to call from any goroutine.
@@ -86,8 +89,31 @@ Every `App` method is safe to call from any goroutine.
 | `Bind []any` | Pointers to the values whose methods the page calls, through the glue `go generate` writes for their types. |
 | `OnStartup`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), and once it has closed. The context is the app's, done after `OnShutdown`. |
 | `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
-| `OnBeforeClose func(ctx) (prevent bool)` | Called on the page's goroutine as the user asks to close the window, with its close button or the system's shortcut; the window stays open if it returns true. `Quit` closes it without asking. |
+| `OnBeforeClose func(ctx) (prevent bool)` | Called on the page's goroutine as the user asks to close the first window, with its close button or the system's shortcut, the window going on meanwhile; the window stays open if it returns true. `Quit` closes it without asking. |
 | `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. Its `Bindings`, `InitScripts` and `Parsed` come after the app's own. |
+
+## Windows
+
+`NewWindow` opens another window, which shows the frontend's page at `WindowOptions.URL` (a path,
+`/` if empty), with the same bound methods and runtime. A `*Window` has the `App`'s window methods:
+`SetTitle`, `Title`, `SetSize`, `Size`, `SetMinSize`, `SetMaxSize`, `SetPosition`, `Position`,
+`Center` and `Do`, and `Close`, which closes it without asking its `OnBeforeClose`. Closing a window
+closes it alone; closing the first quits the app, closing the others. One asked for before `Run`
+opens once the first has, and one asked for once the app has quit opens none.
+
+```go
+settings := app.NewWindow(desktop.WindowOptions{
+	Title: "Settings", Width: 480, Height: 360, URL: "/settings.html",
+	OnBeforeClose: func(ctx context.Context) bool { return !saved() },
+})
+settings.SetTitle("Settings: unsaved")
+```
+
+The events Go emits go to every window's page, and those a page emits to the other windows' pages
+too, besides Go. The runtime's window functions act on the page's own window; `WindowClose()`
+closes it. All the windows run on the goroutine `Run` was called on, which waits for the events of
+all of them; each window's page runs on a goroutine of its own, and the windows share their
+cookies, storage and HTTP cache, as a browser's do.
 
 ## The origin
 
@@ -263,11 +289,12 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `WindowSetSize(w, h)`, `WindowGetSize()` | Asks for the window's size; a promise of `{w, h}`. |
 | `WindowSetMinSize(w, h)`, `WindowSetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
 | `WindowSetPosition(x, y)`, `WindowGetPosition()`, `WindowCenter()` | Move the window; a promise of `{x, y}`, `null` where it is not known. |
+| `WindowClose()` | Closes the page's window: the app's first quits the app. |
 | `OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | The system's dialogs, as the `App`'s: a promise of the path, `""` if the user chose none, or of the paths. |
 | `MessageDialog({type, title, message, cancel})` | A message, `type` `info`, `warning`, `error` or `question`: a promise of whether the user chose OK or Yes. |
-| `Quit()` | Closes the window. |
+| `Quit()` | Closes the app's windows. |
 
-Events are one bus: an event reaches every listener of its name, in the page and in Go, whichever
+Events are one bus: an event reaches every listener of its name, in the pages and in Go, whichever
 side emitted it. Each carries one value: Go's listeners get what `Emit` was given as it is, and
 what the page emitted as a method taking `any` gets it; the page's get Go's value converted as a
 method's result is, by glue `go generate` writes for the types of the data the app's code passes
@@ -330,4 +357,4 @@ program that runs a tab:
   in an app's own window, where `Browser` does not answer them; the page waits for them, as for a
   browser's. Windows has no dialog for a line of text: `prompt` gives `null` there. The runtime's
   dialogs leave the page running, one goroutine of the app's showing them in turn.
-- No menus, tray or multiple windows yet.
+- No menus or tray yet.

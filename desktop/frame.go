@@ -6,15 +6,17 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
 
-// frame is the app's window as its browser sees it: titled, sized and
+// frame is a window of the app as its browser sees it: titled, sized and
 // moved by the app rather than by the page, on the window's goroutine,
-// which the app wakes for it, and closed once the app lets it.
+// which the app wakes for it, and closed once the app lets it. The
+// windows NewWindow asks for open there too.
 type frame struct {
 	browser.Window
-	app *App
+	w *Window
 }
 
 // sizer is what the app asks of its window besides what the browser
@@ -33,19 +35,20 @@ var _ sizer = (*window.Window)(nil)
 
 // start notes the window's size and position as it opens.
 func (f *frame) start() {
-	a := f.app
+	w := f.w
 	width, height := f.Window.Size()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.size = [2]int{width, height}
+	w.app.mu.Lock()
+	defer w.app.mu.Unlock()
+	w.size = [2]int{width, height}
 	if s, ok := f.Window.(sizer); ok {
 		if x, y, err := s.Position(); err == nil {
-			a.at, a.atKnown = [2]int{x, y}, true
+			w.at, w.atKnown = [2]int{x, y}, true
 		}
 	}
 }
 
 func (f *frame) Poll(timeout time.Duration) []window.Event {
+	f.w.app.open()
 	f.retitle()
 	f.apply()
 	evs := f.Window.Poll(timeout)
@@ -56,18 +59,18 @@ func (f *frame) Poll(timeout time.Duration) []window.Event {
 
 // apply does what the app asked of the window since it last did.
 func (f *frame) apply() {
-	a := f.app
-	a.mu.Lock()
-	ops := a.ops
-	a.ops = nil
-	a.mu.Unlock()
+	w := f.w
+	w.app.mu.Lock()
+	ops := w.ops
+	w.ops = nil
+	w.app.mu.Unlock()
 	s, ok := f.Window.(sizer)
 	if !ok {
 		return
 	}
 	for _, op := range ops {
 		if err := op(s); err != nil && !errors.Is(err, window.ErrUnsupported) {
-			a.report(fmt.Errorf("desktop: window: %w", err))
+			w.app.report(fmt.Errorf("desktop: window: %w", err))
 		}
 	}
 }
@@ -75,22 +78,39 @@ func (f *frame) apply() {
 // look notes the window's new size and position and asks OnBeforeClose
 // whether it closes as the user asks, leaving out the Close if not.
 func (f *frame) look(evs []window.Event) []window.Event {
-	a := f.app
+	w := f.w
+	mu := &w.app.mu
 	out := evs[:0]
 	for _, e := range evs {
 		switch e.Kind {
 		case window.Close:
-			if a.opt.OnBeforeClose != nil && a.opt.OnBeforeClose(a.ctx) {
+			if ask := w.opt.OnBeforeClose; ask != nil {
+				// The page's goroutine asks, once at a time, while the
+				// window goes on.
+				mu.Lock()
+				asking := w.asking
+				w.asking = true
+				mu.Unlock()
+				if !asking {
+					w.Do(func(*page.Page) {
+						if !ask(w.ctx) {
+							w.Close()
+						}
+						mu.Lock()
+						w.asking = false
+						mu.Unlock()
+					})
+				}
 				continue
 			}
 		case window.Resize:
-			a.mu.Lock()
-			a.size = [2]int{e.Width, e.Height}
-			a.mu.Unlock()
+			mu.Lock()
+			w.size = [2]int{e.Width, e.Height}
+			mu.Unlock()
 		case window.Move:
-			a.mu.Lock()
-			a.at, a.atKnown = [2]int{int(e.X), int(e.Y)}, true
-			a.mu.Unlock()
+			mu.Lock()
+			w.at, w.atKnown = [2]int{int(e.X), int(e.Y)}, true
+			mu.Unlock()
 		}
 		out = append(out, e)
 	}
@@ -99,11 +119,11 @@ func (f *frame) look(evs []window.Event) []window.Event {
 
 // retitle gives the window the title the app last set, if it changed.
 func (f *frame) retitle() {
-	a := f.app
-	a.mu.Lock()
-	title, retitle := a.title, a.retitle
-	a.retitle = false
-	a.mu.Unlock()
+	w := f.w
+	w.app.mu.Lock()
+	title, retitle := w.title, w.retitle
+	w.retitle = false
+	w.app.mu.Unlock()
 	if retitle {
 		f.Window.SetTitle(title)
 	}

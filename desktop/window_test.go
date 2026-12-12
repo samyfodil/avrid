@@ -113,7 +113,7 @@ func TestWindow(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		a.mu.Lock()
-		b := a.b
+		b := a.main.tab
 		a.mu.Unlock()
 		v, err := b.Evaluate(ctx, src, nil)
 		if err != nil {
