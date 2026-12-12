@@ -842,39 +842,45 @@ func (b *Tab) leaving() (at int, here []js.Entry) {
 
 // traverse goes to the page delta entries of the session history back, if
 // negative, from the page shown's first, or forward from its last, if
-// there is one.
+// there is one. The page's document takes back the entries around it
+// that were its own, and its frames', as a document Chrome loads again
+// keeps its document sequence number.
 func (b *Tab) traverse(delta int) {
 	at, here := b.leaving()
 	to := navigation{user: true, how: js.Traverse}
 	if len(here) > 0 {
 		to.came = here[at]
 	}
+	ahead := slices.Clone(b.forward)
+	slices.Reverse(ahead)
+	all := slices.Concat(b.back, here, ahead)
 	var i int
 	switch {
 	case delta < 0 && -delta <= len(b.back):
 		i = len(b.back) + delta
-		to.entry = b.back[i]
 	case delta > 0 && delta <= len(b.forward):
-		i = len(b.forward) - delta
-		to.entry = b.forward[i]
+		i = len(b.back) + len(here) + delta - 1
 	default:
 		return
 	}
+	to.entry = all[i]
 	to.url = to.entry.URL
 	if !b.allowed(to.url, "") {
 		return
 	}
-	if delta < 0 {
-		passed := append(slices.Clone(b.back[i+1:]), here...)
-		slices.Reverse(passed)
-		b.forward = append(b.forward, passed...)
-		b.back = b.back[:i]
-	} else {
-		passed := slices.Clone(b.forward[i+1:])
-		slices.Reverse(passed)
-		b.back = append(append(b.back, here...), passed...)
-		b.forward = b.forward[:i]
+	lo, hi := i, i+1
+	if doc := all[i].Doc; doc != 0 {
+		for lo > 0 && all[lo-1].Doc == doc {
+			lo--
+		}
+		for hi < len(all) && all[hi].Doc == doc {
+			hi++
+		}
 	}
+	to.steps, to.stepAt = slices.Clone(all[lo:hi]), i-lo
+	b.back = slices.Clone(all[:lo])
+	b.forward = slices.Clone(all[hi:])
+	slices.Reverse(b.forward)
 	b.open(to, "")
 }
 

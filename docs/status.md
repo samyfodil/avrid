@@ -94,9 +94,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - Going back gives no file input back its files, which Chrome does, and runs the task that gives
   the form controls back their state after the timers the page set as it was parsed, where
   Chrome runs it before them.
-- Going back or forward to an entry of a page that was left loads the page with its frames at
-  their `src`, where Chrome loads each frame at the URL of its entry; and a frame that shows
-  about:blank makes no entries of the session history with `history.pushState` or fragments.
+- A frame that shows about:blank makes no entries of the session history with
+  `history.pushState` or fragments, which Chrome's do.
 - An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
   only a page navigated away from or closed, with its frames, does.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame

@@ -14,11 +14,12 @@ import (
 	"time"
 )
 
-// TestFrameHistoryChrome has frames navigate, by links, location, their
-// src, forms, the history API and fragments, and traverses the session
-// history from the page and from the frame and with Page.Back and
-// Page.Forward, checking history.length in both, where each document is,
-// its state, its events and the requests at each step against what
+// TestFrameHistoryChrome has frames, nested ones too, navigate, by links,
+// location, their src, forms, the history API and fragments, and
+// traverses the session history from the page and from the frames and
+// with Page.Back and Page.Forward, within the page and back to it from
+// another, checking history.length in each document, where it is, its
+// state, its events and the requests at each step against what
 // Playwright 1.58 makes of Chrome 143 (zz_loc/fhist/want.mjs).
 func TestFrameHistoryChrome(t *testing.T) {
 	frameDoc := func(p string) string {
@@ -93,6 +94,10 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 		{"E3", []act{{"goto", "/pe3"}}},
 		{"G", []act{{"goto", "/pn"}, {"g", "location.href='/f2'"}, {"g", "history.pushState({g:1},'','?g')"}, {"top", "history.go(-2)"}, {"frame", "history.go(2)"},
 			{"g", "history.back()"}, {"frame", "location.href='/f3'"}, {"top", "history.back()"}, {"back", ""}, {"top", "history.go(3)"}}},
+		{"H", []act{{"goto", "/p"}, {"frame", "location.href='/f2'"}, {"frame", "history.pushState({s:1},'','?s')"}, {"top", "location.href='/f9'"}, {"back", ""},
+			{"back", ""}, {"back", ""}, {"forward", ""}, {"top", "history.go(2)"}, {"back", ""}}},
+		{"H2", []act{{"goto", "/p"}, {"top", "history.pushState({t:1},'','?t')"}, {"top", "location.href='/f9'"}, {"back", ""}, {"back", ""}, {"forward", ""},
+			{"top", "history.go(-1)"}}},
 	}
 	const show = `() => 'len=' + history.length + ' at=' + location.pathname + location.search + location.hash + ' state=' + JSON.stringify(history.state) + ' log: ' + (window.log || []).splice(0).join(' | ')`
 	var out []string

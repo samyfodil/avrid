@@ -308,16 +308,11 @@ func (r *Runtime) Navigate(u string) {
 // step its frames' navigations made, as the entry of its own it is at.
 func (r *Runtime) History() (at int, entries []Entry) {
 	defer r.guard()
-	at, own := r.ownHistory()
-	j := r.sess
-	if r.parent != nil || j == nil || len(own) == 0 {
-		return at, own
+	at, entries = r.ownHistory()
+	if r.parent != nil {
+		return at, entries
 	}
-	entries = make([]Entry, len(j.steps))
-	for k, s := range j.steps {
-		entries[k] = own[min(s.top, len(own)-1)]
-	}
-	return j.at, entries
+	return r.history(at, entries)
 }
 
 // ownHistory is the window's document's own entries of the session

@@ -257,6 +257,10 @@ type navigation struct {
 	user        bool
 	how         js.Handling
 	entry, came js.Entry
+	// steps are the entries of the document a traversal loads again,
+	// which it takes back, the entry it loads as being the one at stepAt.
+	steps  []js.Entry
+	stepAt int
 	// crashed is what the page at url crashed with, if it did, which the
 	// navigation shows in its place.
 	crashed error
@@ -386,7 +390,7 @@ func (b *Tab) start(to navigation, from string) {
 			to.entry.Initiator = initiatorOf(from)
 		}
 	}
-	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how}
+	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how, Steps: to.steps, StepAt: to.stepAt}
 	if to, err := url.Parse(u); err == nil {
 		opt.Referrer = js.Referrer(from, to, "")
 	}

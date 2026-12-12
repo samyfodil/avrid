@@ -618,7 +618,7 @@ const before = session.before ?? [], after = session.after ?? [];
 const own = session.own ?? [];
 const entries = own.length === 0 ? [{ url: h.url(), state: h.historyState(0) ?? null, navState: h.historyState(1), key: session.entry.key || uuid(), id: session.entry.id || uuid(),
 	restoration: session.entry.restoration, initiator: session.entry.initiator, referrer: session.entry.referrer }] :
-	own.map((e, k) => ({ url: e.url, state: h.historyState(0, k) ?? null, navState: h.historyState(1, k), key: e.key || uuid(), id: e.id || uuid(),
+	own.map((e, k) => ({ url: k === (session.ownAt ?? 0) ? h.url() : e.url, state: h.historyState(0, k) ?? null, navState: h.historyState(1, k), key: e.key || uuid(), id: e.id || uuid(),
 		restoration: e.restoration, initiator: e.initiator, referrer: e.referrer, scroll: e.scroll }));
 let current = own.length === 0 ? 0 : session.ownAt ?? 0;
 const activated = entries[current];

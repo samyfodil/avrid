@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/samyfodil/avrid/page"
 )
@@ -21,13 +22,52 @@ import (
 // document: its steps, the one it is at, how many entries of later
 // documents follow them, the count of the frames' documents it numbers,
 // and the entries of their own each had when it was left, by number, to
-// load it again with.
+// load it again with; id identifies the document in its entries.
 type session struct {
 	steps []step
 	at    int
 	after int
 	docs  int
 	left  map[int][]Entry
+	id    uint64
+}
+
+// docIDs numbers the top-level documents of the entries of session
+// histories.
+var docIDs atomic.Uint64
+
+// ownIndex numbers the entries of a document's own steps has, in order,
+// by the number each had.
+func ownIndex(steps []Entry) map[int]int {
+	var olds []int
+	for _, e := range steps {
+		olds = append(olds, e.Own)
+	}
+	slices.Sort(olds)
+	m := map[int]int{}
+	for _, o := range slices.Compact(olds) {
+		m[o] = len(m)
+	}
+	return m
+}
+
+// ownSteps is h with the entries of its document's own that its steps
+// have as Own, at the one it loads as, for a document a traversal loads
+// again with more than the one entry.
+func ownSteps(h History) History {
+	if len(h.Own) > 0 || len(h.Steps) == 0 || len(h.Steps) == 1 && len(h.Steps[0].Frames) == 0 {
+		return h
+	}
+	idx := ownIndex(h.Steps)
+	own := make([]Entry, len(idx))
+	set := make([]bool, len(idx))
+	for k, e := range h.Steps {
+		if i := idx[e.Own]; !set[i] || k == h.StepAt {
+			own[i], set[i] = e, true
+		}
+	}
+	h.Own, h.OwnAt = own, idx[h.Steps[h.StepAt].Own]
+	return h
 }
 
 // step is a step of the joint session history: the index of the
@@ -75,9 +115,66 @@ func (r *Runtime) framePath(el page.Node) string {
 func (r *Runtime) joint() *session {
 	t := r.top()
 	if t.sess == nil {
-		t.sess = &session{steps: []step{{}}, after: len(t.opt.History.After)}
+		t.sess = &session{steps: []step{{}}, after: len(t.opt.History.After), id: docIDs.Add(1)}
+		if h := t.opt.History; len(h.Own) > 0 && len(h.Steps) > 0 {
+			t.sess.restore(h)
+		}
 	}
 	return t.sess
+}
+
+// restore gives j the steps of h, of a document a traversal loads again,
+// and the entries of its frames' documents, which its frames load again.
+func (j *session) restore(h History) {
+	idx := ownIndex(h.Steps)
+	j.steps, j.at, j.left = make([]step, len(h.Steps)), h.StepAt, map[int][]Entry{}
+	for k, e := range h.Steps {
+		s := step{top: idx[e.Own]}
+		for path, f := range e.Frames {
+			s.frames = with(s.frames, path, frameEntry{doc: f.Doc, i: f.At}, true)
+			j.left[f.Doc] = f.Own
+			j.docs = max(j.docs, f.Doc)
+		}
+		j.steps[k] = s
+	}
+}
+
+// history is the session history of top-level window r's document, its
+// own entries own at at, as History gives it.
+func (r *Runtime) history(at int, own []Entry) (int, []Entry) {
+	j := r.joint()
+	if len(own) == 0 {
+		return at, own
+	}
+	live := map[int][]Entry{}
+	entries := make([]Entry, len(j.steps))
+	for k, s := range j.steps {
+		e := own[min(s.top, len(own)-1)]
+		e.Doc, e.Own = j.id, s.top
+		for path, f := range s.frames {
+			if e.Frames == nil {
+				e.Frames = map[string]FrameEntry{}
+			}
+			e.Frames[path] = FrameEntry{Doc: f.doc, Own: r.frameOwn(path, f.doc, live), At: f.i}
+		}
+		entries[k] = e
+	}
+	return j.at, entries
+}
+
+// frameOwn is the entries of its own of the document doc of the frame
+// at path: those it has now if the frame shows it, else those it had,
+// live keeping those found.
+func (r *Runtime) frameOwn(path string, doc int, live map[int][]Entry) []Entry {
+	if own, ok := live[doc]; ok {
+		return own
+	}
+	own := r.joint().left[doc]
+	if _, fd := r.frameAt(path); fd != nil && fd.rt != nil && fd.rt.doc == doc {
+		_, own = fd.rt.ownHistory()
+	}
+	live[doc] = own
+	return own
 }
 
 // pushStep makes s the step after the current one, dropping those after

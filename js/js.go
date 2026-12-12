@@ -74,6 +74,22 @@ type Entry struct {
 	State    []byte `json:"-"`
 	NavState []byte `json:"-"`
 	Form     []byte `json:"-"`
+	// Doc identifies the document the entry is of, and Own which of the
+	// entries of its own it is; Frames are the entries of its frames at
+	// it, by their paths, which loading the document again for the entry
+	// loads them at.
+	Doc    uint64                `json:"-"`
+	Own    int                   `json:"-"`
+	Frames map[string]FrameEntry `json:"-"`
+}
+
+// A FrameEntry is a frame's entry in the session history: its document,
+// by its number among those of the page's frames, the entries of the
+// document's own, and which of them it is.
+type FrameEntry struct {
+	Doc int
+	Own []Entry
+	At  int
 }
 
 // History is the session history a page loads into: the entries of other
@@ -90,6 +106,11 @@ type History struct {
 	// traversal loads again, and OwnAt the one of them it loads as.
 	Own   []Entry `json:"own,omitempty"`
 	OwnAt int     `json:"ownAt,omitempty"`
+	// Steps are the entries of the session history of the document a
+	// traversal loads again, its own and its frames', which it takes back
+	// in place of Own, and StepAt the one of them it loads as.
+	Steps  []Entry `json:"-"`
+	StepAt int     `json:"-"`
 }
 
 // Options configure a Runtime.
@@ -699,6 +720,7 @@ func shell(p *page.Page, opt Options, grp *group, worker bool, name string, win 
 	r := &Runtime{page: p, opt: opt, inline: map[string]string{}, given: map[uint32]page.Node{},
 		grp: grp, isWorker: worker, name: name, win: win, parent: opt.parent, doc: opt.frameDoc, atPath: opt.frame}
 	r.opt.parent = nil
+	r.opt.History = ownSteps(r.opt.History)
 	if r.opt.Origins == nil {
 		r.opt.Origins = NewOrigins()
 	}

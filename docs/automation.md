@@ -828,12 +828,14 @@ event. `history.length` in the page and in each frame counts every entry. `histo
 all, taking each document whose entry differs there: within its document, with `popstate` and
 `hashchange`, or for a frame whose document has gone, loading the document again from the HTTP
 cache with the entries of its own and the states it had, so that its other entries are within
-that document again. A new entry drops those ahead of it. A removed frame's entries stay, and
-going to them moves through the history without showing anything else, as in Chrome. As
-Playwright's do, `Back` and `Forward` to an entry only a frame's navigation made wait for the
-page to navigate, which it does not, until they time out. Going to an entry of a page that was
-left loads the page with its frames at their `src`, where Chrome loads each frame at the URL of
-its entry, and a frame that shows about:blank makes no entries with `history.pushState` or
+that document again, and its frames at their entries rather than their `src`. Frames are found
+again by their paths, as Chrome's unique names find them: their names, or their places among
+their documents' iframes, after those of the frames they are in. A page gone back or forward to
+from another takes back its entries in the same way, its own and its frames'. A new entry drops
+those ahead of it. A removed frame's entries stay, and going to them moves through the history
+without showing anything else, as in Chrome. As Playwright's do, `Back` and `Forward` to an
+entry only a frame's navigation made wait for the page to navigate, which it does not, until
+they time out. A frame that shows about:blank makes no entries with `history.pushState` or
 fragments. `TestFrameHistoryChrome` checks this against Playwright 1.58 in Chrome 143.
 
 Each hop of a redirected request has the Referer the default referrer policy gives from its page
@@ -846,8 +848,10 @@ iframe's `referrerpolicy` are not there yet: the `Referrer-Policy` header, `<met
 avrid has no back/forward cache: `Back` and `Forward` load the page again, as Chrome does under
 Playwright, which turns its cache off, and avrid restores what Chrome restores. The page, and
 what it asks for until its load event has fired, come from the HTTP cache whether fresh or not.
-`history.state` and the navigation API's state come back. The scroll position is restored at the
-first layout that can reach it, or as far as the page goes once it has loaded, unless the user
+`history.state` and the navigation API's state come back. The page takes back the entries of
+its own around the one gone to, and its frames' entries, so that going on to those stays within
+its document, with `popstate`, as Chrome, which keeps the document's sequence number, does
+(`TestFrameHistoryChrome`). The scroll position is restored at the first layout that can reach it, or as far as the page goes once it has loaded, unless the user
 scrolled first or `history.scrollRestoration` is `manual`. Once the page is parsed, a task gives
 its form controls back what they held, kept by form and by each control's name and type as
 Chrome keeps them, with no events: not passwords, hidden or file inputs, nor controls
