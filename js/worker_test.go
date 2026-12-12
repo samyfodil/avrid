@@ -97,3 +97,41 @@ func booted(t *testing.T, r *Runtime) {
 		}
 	}
 }
+
+// TestNestedWorker checks that a worker starts workers of its own, at
+// URLs it resolves against its own, which it talks to and terminates.
+func TestNestedWorker(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		switch {
+		case strings.HasSuffix(req.URL, "/w/outer.js"):
+			return &Response{Body: []byte(`const inner = new Worker('inner.js');
+inner.onmessage = e => {
+	postMessage('inner said ' + e.data);
+	inner.terminate();
+};
+onmessage = e => inner.postMessage(e.data);`)}, nil
+		case strings.HasSuffix(req.URL, "/w/inner.js"):
+			return &Response{Body: []byte(`onmessage = e => postMessage(e.data * 2 + ' at ' + location.pathname);`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<script>
+const w = new Worker('w/outer.js');
+w.onmessage = e => console.log(e.data);
+w.postMessage(21);
+</script>`), page.Options{Width: 320, Height: 200, BaseURL: "https://e.test/d/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	booted(t, r)
+	// The workers boot on goroutines of their own.
+	for deadline := time.Now().Add(5 * time.Second); len(l.out) == 0 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		r.Advance(time.Millisecond)
+	}
+	if got, want := strings.Join(l.out, "|"), "log: inner said 42 at /d/w/inner.js"; got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}

@@ -5204,7 +5204,7 @@ if (scope !== null) {
 	for (const k of ['window', 'document', 'top', 'parent', 'frames', 'opener', 'frameElement', 'alert', 'confirm',
 		'prompt', 'print', 'localStorage', 'sessionStorage', 'history', 'customElements', 'getSelection', 'screen',
 		'Window', 'Document', 'HTMLDocument', 'XMLDocument', 'Element', 'HTMLElement', 'Node', 'Text', 'Comment', 'DocumentFragment',
-		'DOMParser', 'XMLSerializer', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'Worker',
+		'DOMParser', 'XMLSerializer', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver',
 		'scrollTo', 'scrollBy', 'scroll', 'moveTo', 'resizeTo', 'open', 'close', 'focus', 'blur', 'stop',
 		'getComputedStyle', 'matchMedia', 'innerWidth', 'innerHeight', 'outerWidth', 'outerHeight',
 		'scrollX', 'scrollY', 'pageXOffset', 'pageYOffset', 'devicePixelRatio', 'visualViewport', 'screenX', 'screenY',

@@ -1,6 +1,7 @@
 package js
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 	"time"
@@ -256,7 +257,7 @@ func (r *Runtime) startWorker(u string, module bool, name, credentials string) (
 	panics.Go(func() { done(w.boot()) }, done)
 	r.kids = append(r.kids, kid{id, w})
 	l := &workerLoad{owner: r, w: w, id: id, credentials: credentials, fetched: map[string]fetchedModule{}}
-	l.fetch(u, true)
+	l.fetch(u, true, "")
 	return id, nil
 }
 
@@ -299,14 +300,17 @@ type fetchedModule struct {
 	prog *wjs.Program
 }
 
-// fetch requests the script at u, the worker's own if top, else a module
-// its graph imports.
-func (l *workerLoad) fetch(u string, top bool) {
+// fetch requests the script at u, the worker's own if top, which its
+// owner asks for, else a module its graph imports, from the module at
+// from, which the worker asks for with its referrer policy.
+func (l *workerLoad) fetch(u string, top bool, from string) {
 	req := &Request{Method: "GET", URL: u, Dest: "worker", Mode: "cors", Credentials: l.credentials}
 	if top {
 		// A worker's own script is of its owner's origin, after every
 		// redirect.
 		req.Mode = "same-origin"
+	} else {
+		req.Referrer, req.ReferrerPolicy = from, cmp.Or(l.w.page.ReferrerPolicy(), "strict-origin-when-cross-origin")
 	}
 	l.pending++
 	l.fetched[u] = fetchedModule{}
@@ -330,6 +334,10 @@ func (l *workerLoad) arrived(u string, top bool, resp *Response, err error) {
 		l.fail()
 		return
 	}
+	if top {
+		// A worker's referrer policy is its script's, not its owner's.
+		l.w.page.SetReferrerPolicy(page.HeaderReferrerPolicy(resp.Header.Values("Referrer-Policy")))
+	}
 	src := string(resp.Body)
 	if !l.w.module {
 		l.w.script = src
@@ -347,7 +355,7 @@ func (l *workerLoad) arrived(u string, top bool, resp *Response, err error) {
 			}
 			k, err := l.w.resolveModule(req)
 			if _, seen := l.fetched[k]; err == nil && !seen {
-				l.fetch(k, false)
+				l.fetch(k, false, u)
 			}
 		}
 	}

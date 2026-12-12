@@ -71,6 +71,9 @@ func TestReferrerPolicyChrome(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<script>fetch('/log?n=' + location.pathname + '&dr=' + encodeURIComponent(document.referrer))</script>`)
 		case p == "/m":
+			if rp := q.Get("rp"); rp != "" {
+				w.Header().Set("Referrer-Policy", rp)
+			}
 			w.Header().Set("Content-Type", "text/javascript")
 			fmt.Fprint(w, q.Get("c"))
 		case p == "/s.css":

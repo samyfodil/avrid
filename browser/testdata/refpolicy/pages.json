@@ -54,5 +54,9 @@
  "n": {
   "header": "",
   "body": "<p>n</p><script>for (const u of ['/r?to=' + encodeURIComponent('OTHER/r?to=' + encodeURIComponent(location.origin + '/n41')), 'OTHER/r?to=' + encodeURIComponent(location.origin + '/n42')]) { const f = document.createElement('iframe'); f.src = u; document.body.append(f); }\nfetch(new Request('/z1', {referrerPolicy: 'no-referrer'}), {method: 'GET'}); fetch(new Request('/z2', {referrerPolicy: 'no-referrer'})); fetch(new Request('/z3', {referrer: ''}), {cache: 'default'}); fetch(new Request('/z4', {referrerPolicy: 'no-referrer'}), {foo: 1}); fetch(new Request('/z5', {referrerPolicy: 'no-referrer'}), {method: undefined});\nconst q = i => new Request(new Request('/q', {referrerPolicy: 'origin', referrer: '/qq'}), i);\nfetch('/log?z=' + encodeURIComponent([q({method: 'GET'}), q({}), q({foo: 1}), q({signal: undefined}), q({keepalive: false})].map(r => r.referrerPolicy + ' ' + r.referrer).join(',')));</script>"
+ },
+ "w": {
+  "header": "unsafe-url",
+  "body": "<script>const js = (rp, s) => '/m?rp=' + rp + '&c=' + encodeURIComponent(s);new Worker(js('origin', \"fetch('/w1'); fetch('OTHER/w2', {mode: 'no-cors'}); fetch('/w3', {referrerPolicy: 'unsafe-url'}); importScripts('/m?c=%2F%2Fw4'); fetch('/log?w=' + encodeURIComponent([new Request('/w5').referrer, new Request('/w5').referrerPolicy].join('|')));\"));new Worker(js('', \"fetch('/w6'); fetch('OTHER/w7', {mode: 'no-cors'}); new Worker('/m?c=' + encodeURIComponent(\\\"fetch('/w8'); fetch('OTHER/w9', {mode: 'no-cors'})\\\"));\"));new Worker(js('same-origin', \"import '/m?c=fetch(%22/w10%22)%3Bfetch(%22OTHER/w11%22%2C%7Bmode%3A%22no-cors%22%7D)'; fetch('/w12'); fetch('OTHER/w13', {mode: 'no-cors'});\"), {type: 'module'});new Worker(js('bogus', \"fetch('/w14'); fetch('OTHER/w15', {mode: 'no-cors'});\"));</script>"
  }
 }

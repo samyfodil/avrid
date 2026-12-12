@@ -83,6 +83,10 @@ func MetaReferrerPolicy(v string) (string, bool) {
 // name=referrer> sets another.
 func (p *Page) ReferrerPolicy() string { return p.opt.ReferrerPolicy }
 
+// SetReferrerPolicy sets the document's referrer policy: a worker's,
+// which its script's Referrer-Policy header gives it.
+func (p *Page) SetReferrerPolicy(policy string) { p.opt.ReferrerPolicy = policy }
+
 // referrerMeta has the referrer policy that meta element n names, if it
 // is in the document's tree, set the document's, as Blink's
 // HTMLMetaElement::ProcessContent does as one is put in the document and

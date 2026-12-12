@@ -197,9 +197,7 @@ func (r *Runtime) fetch(req *Request) (*Response, error) {
 	}
 	data := strings.HasPrefix(strings.ToLower(req.URL), "data:")
 	if r.opt.Fetch != nil && !data {
-		if req.Referrer == "" {
-			req.Referrer = r.page.URL()
-		}
+		r.client(req)
 		if req.Isolation == (Isolation{}) {
 			req.Isolation = r.isolation()
 		}
@@ -335,9 +333,7 @@ func (r *Runtime) fetchLater(req *Request, done func(*Response, error)) {
 		r.queueTask(func() { done(r.fetch(req)) })
 		return
 	}
-	if req.Referrer == "" {
-		req.Referrer = r.page.URL()
-	}
+	r.client(req)
 	if req.Isolation == (Isolation{}) {
 		req.Isolation = r.isolation()
 	}
@@ -349,6 +345,18 @@ func (r *Runtime) fetchLater(req *Request, done func(*Response, error)) {
 			done(resp, err)
 		})
 	}, r.failLater)
+}
+
+// client gives req, if it has none, the document's URL as its referrer and
+// the document's referrer policy, as Fetch has a request whose client is
+// the document's.
+func (r *Runtime) client(req *Request) {
+	if req.Referrer == "" {
+		req.Referrer = r.page.URL()
+	}
+	if req.ReferrerPolicy == "" {
+		req.ReferrerPolicy = r.page.ReferrerPolicy()
+	}
 }
 
 // local reports whether url is one a page answers itself, a data: or
