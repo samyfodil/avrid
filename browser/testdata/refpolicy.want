@@ -38,12 +38,17 @@
 127.0.0.1:P/pg/e ref=-
 127.0.0.1:P/pg/f ref=-
 127.0.0.1:P/pg/g ref=-
+127.0.0.1:P/pg/h ref=-
 127.0.0.1:P/r?to=%2Fe2&rp=origin ref=http://127.0.0.1:P/pg/e
 127.0.0.1:P/r?to=%2Fe3&rp=unsafe-url ref=http://127.0.0.1:P/pg/e
 127.0.0.1:P/r?to=http://localhost:P%2Fe1&rp=no-referrer ref=http://127.0.0.1:P/pg/e
 127.0.0.1:P/r?to=http://localhost:P%2Fe4&rp=bogus ref=http://127.0.0.1:P/pg/e
 127.0.0.1:P/s.css ref=http://127.0.0.1:P/pg/f
+127.0.0.1:P/s.css?rp=bogus&i=sbg4.png&s=b ref=http://127.0.0.1:P/pg/h
+127.0.0.1:P/s.css?rp=no-referrer&i=sbg2.png&s=p ref=http://127.0.0.1:P/pg/h
 127.0.0.1:P/sbg.png ref=http://127.0.0.1:P/s.css
+127.0.0.1:P/sbg2.png ref=-
+127.0.0.1:P/sbg4.png ref=http://127.0.0.1:P/s.css?rp=bogus&i=sbg4.png&s=b
 localhost:P/a11 ref=-
 localhost:P/a2 ref=http://127.0.0.1:P/
 localhost:P/a4 ref=-
@@ -63,4 +68,6 @@ localhost:P/n3 ref=http://127.0.0.1:P/
 localhost:P/n5 ref=http://127.0.0.1:P/pg/d
 localhost:P/n9? ref=http://127.0.0.1:P/
 localhost:P/s.css ref=http://127.0.0.1:P/pg/a
+localhost:P/s.css?rp=origin&i=sbg3.png&s=span ref=http://127.0.0.1:P/
 localhost:P/sbg.png ref=http://localhost:P/s.css
+localhost:P/sbg3.png ref=http://localhost:P/

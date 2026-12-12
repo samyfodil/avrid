@@ -295,6 +295,10 @@ func (b *Tab) start(to navigation, from string) {
 	// comes from the cache whether fresh or not, as in Chrome.
 	var forced atomic.Bool
 	forced.Store(to.how == js.Traverse)
+	// sheetPolicies are the referrer policies the style sheets fetched
+	// have from their Referrer-Policy headers, by URL, which what each
+	// asks for goes by, as Blink's CSSStyleSheetResource has it.
+	var sheetPolicies sync.Map
 	sub := func(s string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
 		r := &Request{URL: s, Kind: kind &^ page.KindPolicy, Referrer: u, ReferrerPolicy: kind.Policy(), Timing: new(page.Timing)}
 		if forced.Load() {
@@ -305,11 +309,19 @@ func (b *Tab) start(to navigation, from string) {
 		}
 		if a.ref != "" {
 			r.Referrer = a.ref
+			if p, ok := sheetPolicies.Load(a.ref); ok && r.ReferrerPolicy == "" {
+				r.ReferrerPolicy = p.(string)
+			}
 		}
 		if r.Kind == page.KindDocument {
 			r.Dest = "iframe"
 		}
 		body, err := b.gate.fetch(r)
+		if r.Kind.Base() == page.KindStyle && r.got != nil {
+			if p := page.HeaderReferrerPolicy(r.got.Header.Values("Referrer-Policy")); p != "" {
+				sheetPolicies.Store(strings.Clone(s), p)
+			}
+		}
 		return body, *r.Timing, err
 	}
 	// rt is the page's runtime once it is parsed, whose user activation

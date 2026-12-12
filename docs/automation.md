@@ -857,10 +857,10 @@ goes by it, or by the `referrerpolicy` of an image, a script, a style sheet link
 followed, at the top or in a frame; a link's `rel=noreferrer` sends none, and leaves
 `document.referrer` empty, where a form's, as in Chrome, does nothing. The preload scanner reads
 both. A style sheet's own requests, its imports, fonts and images, have its URL as their referrer,
-by the default policy. `fetch` and `Request` take `referrerPolicy` and `referrer`, with Chrome's
-errors, and give them back; `fetch` takes the document's policy as it is called.
-`TestReferrerPolicyChrome` checks all of this against Chrome 143 through Playwright 1.58. Not there
-yet: a style sheet's own `Referrer-Policy` header, the policy a redirect's header sets for a
+by the policy its own `Referrer-Policy` header gives it, else the default one. `fetch` and
+`Request` take `referrerPolicy` and `referrer`, with Chrome's errors, and give them back; `fetch`
+takes the document's policy as it is called. `TestReferrerPolicyChrome` checks all of this against
+Chrome 143 through Playwright 1.58. Not there yet: the policy a redirect's header sets for a
 document's `document.referrer`, `noreferrer` in `window.open`, the console error Chrome logs for a
 `<meta name=referrer>` it cannot read, and the policy of an image a script makes, which avrid takes
 as it fetches it, at the next rendering, where Chrome takes it as its source is set.

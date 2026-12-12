@@ -15,17 +15,17 @@ import (
 )
 
 // TestReferrerPolicyChrome checks the Referer of each request and the
-// document.referrer of each document against Chrome 143 through
-// Playwright 1.58, by referrer policy: the document's, from its
-// Referrer-Policy header, the last it knows of a list, none from one with
-// a token it cannot read, or from <meta name=referrer>, one token, its
-// legacy keywords too, as it is put in the document or changed, and
-// inherited by a srcdoc frame; an element's referrerpolicy and
-// rel=noreferrer, on images, scripts, style sheets, links at the top and
-// into frames, and frames, and a form's rel=noreferrer, which Chrome
-// leaves alone; fetch's and Request's referrerPolicy and
-// referrer, their errors and what they give back; the default one a style
-// sheet's own requests have, from its URL; and the one a redirect's
+// document.referrer of each document against Chrome 143 through Playwright
+// 1.58, by referrer policy: the document's, from its Referrer-Policy
+// header, the last it knows of a list, none from one with a token it
+// cannot read, or from <meta name=referrer>, one token, its legacy
+// keywords too, as it is put in the document or changed, and inherited by
+// a srcdoc frame; an element's referrerpolicy and rel=noreferrer, on
+// images, scripts, style sheets, links at the top and into frames, and
+// frames, and a form's rel=noreferrer, which Chrome leaves alone; fetch's
+// and Request's referrerPolicy and referrer, their errors and what they
+// give back; the one a style sheet's own requests have, from its URL, by
+// its Referrer-Policy header or the default one; and the one a redirect's
 // Referrer-Policy header sets for the next hop. Each page of
 // testdata/refpolicy/pages.json is loaded in turn, with OTHER another
 // origin on the same server.
@@ -66,8 +66,11 @@ func TestReferrerPolicyChrome(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<script>fetch('/log?n=' + location.pathname + '&dr=' + encodeURIComponent(document.referrer))</script>`)
 		case p == "/s.css":
+			if rp := q.Get("rp"); rp != "" {
+				w.Header().Set("Referrer-Policy", rp)
+			}
 			w.Header().Set("Content-Type", "text/css")
-			fmt.Fprint(w, `div{background:url(sbg.png)}`)
+			fmt.Fprintf(w, `%s{background:url(%s)}`, cmpOr(q.Get("s"), "div"), cmpOr(q.Get("i"), "sbg.png"))
 		}
 	}))
 	defer srv.Close()

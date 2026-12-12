@@ -26,5 +26,9 @@
  "g": {
   "header": "",
   "body": "<iframe name=g1></iframe><iframe name=g2></iframe><iframe name=g3></iframe><form id=f1 target=g1 action=\"/n7\" rel=noreferrer><input name=q value=1></form><form id=f2 target=g2 action=\"/n8\" method=post rel=\"opener NoReferrer\"><button id=b2>go</button></form><form id=f3 target=g3 action=\"OTHER/n9\"><button id=b3>go</button></form><script>f1.submit(); b2.click(); b3.click();</script>"
+ },
+ "h": {
+  "header": "",
+  "body": "<link rel=stylesheet href=\"/s.css?rp=no-referrer&i=sbg2.png&s=p\"><link rel=stylesheet href=\"OTHER/s.css?rp=origin&i=sbg3.png&s=span\"><link rel=stylesheet href=\"/s.css?rp=bogus&i=sbg4.png&s=b\"><p>x</p><span>y</span><b>z</b>"
  }
 }
