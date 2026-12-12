@@ -39,10 +39,11 @@ type boxState struct {
 	newBFC              bool
 	cbRTL               bool    // its containing block has direction: rtl
 	extent              float32 // the height of its content, for its scroll bars
-	left, right         float32 // the content's left and right edges around it, if it clips
-	// outer, if moves, is the left and right edges around a box that its
-	// relative offset or transforms move, its own taken apart to be moved.
-	outer [2]float32
+	left, right, bottom float32 // the content's left, right and bottom edges around it, if it clips
+	// outer, if moves, is the left, right and bottom edges around a box
+	// that its relative offset or transforms move, its own taken apart to
+	// be moved.
+	outer [3]float32
 	moves bool
 	// fl and flOwner are the first-line style pending around it; flows
 	// reports whether the box is an in-flow block, whose lines are its
@@ -187,8 +188,8 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 		e.xformRec, e.xformS, e.xformN, e.xformP = int32(i+1), s, n, bs.proj
 	}
 	if !e.dry && (s.Position == style.PosRelative || transformed) {
-		bs.moves, bs.outer = true, [2]float32{e.left, e.right}
-		e.left, e.right = posInf, negInf
+		bs.moves, bs.outer = true, [3]float32{e.left, e.right, e.bottom}
+		e.left, e.right, e.bottom = posInf, negInf, negInf
 	}
 	// A transformed or filtered box is the containing block of its
 	// absolute and fixed descendants, so that they move with it, and so is
@@ -213,7 +214,8 @@ func (e *engine) clipStart(bs *boxState, n dom.Ref, s *style.Style) {
 	if x, y := s.OverflowX(), s.OverflowY(); e.focus != 0 && !e.dry && (x >= style.OverflowScroll || y >= style.OverflowScroll) {
 		e.scrollers.Push(uint32(bs.clipAt))
 	}
-	bs.left, bs.right, e.left, e.right = e.left, e.right, posInf, negInf
+	bs.left, bs.right, bs.bottom = e.left, e.right, e.bottom
+	e.left, e.right, e.bottom = posInf, negInf, negInf
 	// Content clipped to rounded corners paints into a layer of its own,
 	// composited through them; the box's background, borders and shadows
 	// stay outside it.
@@ -288,6 +290,18 @@ func (e *engine) inGroup(g, a uint32) bool {
 // contentEnd ends a box's content, given its padding box: the absolute
 // boxes it is the containing block of are laid out, and its clip closes.
 func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32) {
+	scrolls := bs.clipAt >= 0 && e.port != bs.port
+	if e.itemsOf == bs.node {
+		if scrolls {
+			// A flex container scrolls its items' margin boxes, its
+			// padding after them.
+			bs.extent = max(bs.extent, e.itemsEnd-py-s.Pad[style.Top])
+		}
+		e.itemsOf = 0
+	}
+	if scrolls {
+		e.overflowExtent(bs, s, py)
+	}
 	skips := false
 	if !e.dry && s.Ext != 0 {
 		x := s.X(e.mem)
@@ -311,7 +325,8 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 	if bs.clipAt >= 0 {
 		k := -1
 		var left, top int32
-		if e.port != bs.port {
+		if scrolls {
+			e.overflowExtent(bs, s, py)
 			k = e.scrollContent(bs, s, px, py, pw, ph)
 			left, top = e.list.Scrollers.At(k).Left, e.list.Scrollers.At(k).Top
 		}
@@ -369,7 +384,7 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 		if k >= 0 {
 			e.list.Scrollers.At(k).thumbs = thumbs
 		}
-		e.left, e.right = bs.left, bs.right
+		e.left, e.right, e.bottom = bs.left, bs.right, bs.bottom
 	}
 	e.list.clip = bs.clip
 }
@@ -428,7 +443,7 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 		}
 	}
 	if bs.moves {
-		e.moveEdges(bs, dx)
+		e.moveEdges(bs, dx, dy)
 	}
 	if e.hits && e.xformRec != bs.xrec {
 		if c := e.list.Cmds.At(int(e.xformRec - 1)); c.Mask != 0 {
@@ -492,26 +507,36 @@ func (e *engine) turnedExtent(i int32) {
 	}
 }
 
-// moveEdges adds the left and right edges of what is laid out in the box
-// bs ends to those around it, moved by dx, or where it is turned, by its
-// matrix about its border box.
-func (e *engine) moveEdges(bs *boxState, dx float32) {
-	l, r := e.left+dx, e.right+dx
+// overflowExtent has the height scroll container bs scrolls take in the
+// bottom of the boxes and lines laid out in it, which overflow without its
+// padding after them.
+func (e *engine) overflowExtent(bs *boxState, s *style.Style, py float32) {
+	if e.bottom > negInf {
+		bs.extent = max(bs.extent, e.bottom-py-s.Pad[style.Top]-s.Pad[style.Bottom])
+	}
+}
+
+// moveEdges adds the left, right and bottom edges of what is laid out in
+// the box bs ends to those around it, moved by (dx, dy), or where it is
+// turned, by its matrix about its border box.
+func (e *engine) moveEdges(bs *boxState, dx, dy float32) {
+	l, r, b := e.left+dx, e.right+dx, e.bottom+dy
 	if e.xformRec != bs.xrec && l <= r {
 		if c := e.list.Cmds.At(int(e.xformRec - 1)); c.Mask != 0 {
 			m := (*Xform)(e.mem.Ptr(c.Mask)).M
-			x0 := float32(c.X)
-			ys := [2]float32{0, float32(c.H)}
-			l, r = posInf, negInf
+			x0, y0 := float32(c.X), float32(c.Y)
+			ys := [2]float32{0, max(float32(c.H), e.bottom-y0)}
+			l, r, b = posInf, negInf, negInf
 			for _, x := range [2]float32{e.left - x0, e.right - x0} {
 				for _, y := range ys {
 					mx := x0 + m[0]*x + m[2]*y + m[4] + dx
 					l, r = min(l, mx), max(r, mx)
+					b = max(b, y0+m[1]*x+m[3]*y+m[5]+dy)
 				}
 			}
 		}
 	}
-	e.left, e.right = min(bs.outer[0], l), max(bs.outer[1], r)
+	e.left, e.right, e.bottom = min(bs.outer[0], l), max(bs.outer[1], r), max(bs.outer[2], b)
 }
 
 // backdropRoot gives a box with opacity or a backdrop-filter that has
@@ -712,8 +737,8 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 			// Its containing block is the viewport, and its static
 			// position in it, where it is scrolled to. It adds nothing to
 			// what the viewport scrolls.
-			left, right := e.left, e.right
-			defer func() { e.left, e.right = left, right }()
+			left, right, bottom := e.left, e.right, e.bottom
+			defer func() { e.left, e.right, e.bottom = left, right, bottom }()
 			// The viewport is OriginX right of the page's left edge
 			// where it is not scrolled.
 			dx, dy := e.pinX()-e.originX, e.pinY()

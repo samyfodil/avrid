@@ -2181,7 +2181,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		dx += l.w - lineW
 	}
 	if !e.dry {
-		e.left, e.right = min(e.left, dx), max(e.right, dx+lineW)
+		e.left, e.right, e.bottom = min(e.left, dx), max(e.right, dx+lineW), max(e.bottom, top+above+below)
 		if ell != nil {
 			e.left, e.right = min(e.left, dx+ellX), max(e.right, dx+ellX+ellW)
 		}

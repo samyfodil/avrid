@@ -200,7 +200,7 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	// What the viewport scrolls takes in no empty box, but for its
 	// children a scroll container takes in their boxes even empty.
 	if !e.dry && (w > 0 && h > 0 || e.port >= 0) {
-		e.left, e.right = min(e.left, x), max(e.right, x+w)
+		e.left, e.right, e.bottom = min(e.left, x), max(e.right, x+w), max(e.bottom, y+h)
 	}
 	if s.Ext != 0 && e.persps.Len() > 0 && s.X(e.mem).Persp > 0 {
 		e.resolvePersp(s, x, y, w, h)

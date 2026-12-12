@@ -421,8 +421,12 @@ type engine struct {
 	extent float32
 	// left and right are the left and right edges of the boxes and lines
 	// laid out in the innermost scroll container, for its horizontal
-	// scroll bar.
-	left, right float32
+	// scroll bar, and bottom their bottom edge, for its vertical one.
+	left, right, bottom float32
+	// itemsEnd is the bottom of the margin boxes of the items of flex
+	// container itemsOf, laid out last: what it scrolls in its flow.
+	itemsEnd float32
+	itemsOf  dom.Ref
 	// originX is where the page's left edge is laid out (see
 	// Resources.OriginX).
 	originX float32
@@ -615,6 +619,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		bfc:        bfc{top: negInf},
 		fixedShift: fixedShift,
 		left:       posInf,
+		bottom:     negInf,
 
 		scrolled:  pagemem.NewVec[scrolled](scratch, 0),
 		scrollers: pagemem.NewVec[uint32](scratch, 0),

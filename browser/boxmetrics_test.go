@@ -12,15 +12,18 @@ import (
 // Chrome 143's (zz_loc/tblgeo/want.mjs): tables whose box holds their
 // captions and whose client size is that box, rows and groups with and
 // without backgrounds, tables and cells in the collapsing border model,
-// measured by half their edges, and boxes that do not scroll their
-// overflow, whose scroll size takes in what overflows them.
+// measured by half their edges, boxes that do not scroll their overflow,
+// whose scroll size takes in what overflows them, and scroll containers,
+// block, flex and grid, which scroll their content's boxes and lines
+// where they overflow, and their in-flow content with their padding after
+// it (scrollers, with Chrome's scroll bars shown).
 func TestBoxMetricsChrome(t *testing.T) {
 	read, err := os.ReadFile("testdata/boxmetrics/read.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	pages := map[string]string{}
-	for _, name := range []string{"tables", "collapsed", "overflow"} {
+	for _, name := range []string{"tables", "collapsed", "overflow", "scrollers"} {
 		b, err := os.ReadFile("testdata/boxmetrics/" + name + ".html")
 		if err != nil {
 			t.Fatal(err)
@@ -28,7 +31,7 @@ func TestBoxMetricsChrome(t *testing.T) {
 		pages["/"+name] = string(b)
 	}
 	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 400}, pages)
-	for _, name := range []string{"tables", "collapsed", "overflow"} {
+	for _, name := range []string{"tables", "collapsed", "overflow", "scrollers"} {
 		want, err := os.ReadFile("testdata/boxmetrics/" + name + ".want")
 		if err != nil {
 			t.Fatal(err)

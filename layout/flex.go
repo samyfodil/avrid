@@ -931,7 +931,7 @@ func (e *engine) flexBaseline(f *flexBox) (float32, bool) {
 func (e *engine) flexEmit(f *flexBox, x, y, h float32) {
 	d := e.doc
 	c, idx := d.FirstChild(f.n), int32(0)
-	bottom := y + h
+	bottom, items := y+h, float32(negInf)
 	for i := f.b0; i < e.fitems.Len(); i++ {
 		it := *e.fitems.At(i)
 		for ; c != 0 && idx < it.idx; c, idx = d.Next(c), idx+1 {
@@ -944,6 +944,7 @@ func (e *engine) flexEmit(f *flexBox, x, y, h float32) {
 			}
 			e.layoutItem(f, i, x+it.pm+it.mm0, y+it.pc+it.cm0, it.main, ch)
 			bottom = max(bottom, y+it.pc+it.cm0+it.cross)
+			items = max(items, y+it.pc+it.outerCross())
 		} else {
 			ch := it.main
 			if !f.mainDefinite && it.main == it.hyp && e.heightOf(e.itemStyle(&it)) == style.Auto {
@@ -951,11 +952,13 @@ func (e *engine) flexEmit(f *flexBox, x, y, h float32) {
 			}
 			e.layoutItem(f, i, x+it.pc+it.cm0, y+it.pm+it.mm0, it.cross, ch)
 			bottom = max(bottom, y+it.pm+it.mm0+it.main)
+			items = max(items, y+it.pm+it.outer())
 		}
 	}
 	for ; c != 0; c = d.Next(c) {
 		e.flexAbs(f, c, x, y, h)
 	}
+	e.itemsEnd, e.itemsOf = items, f.n
 	if bottom > y+h && e.xformRec == 0 {
 		// Items below the container overflow it, and the page grows.
 		e.list.add(cmdExtent, snap(x), snap(y), 1, snap(bottom)-snap(y), 0, 0)
