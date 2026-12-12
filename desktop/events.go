@@ -70,11 +70,12 @@ func (e *events) notify(name string, data any) {
 	}
 }
 
-// emit queues the event for the page, has the page's goroutine hand it
-// over, and notifies Go's listeners.
-func (e *events) emit(name string, data any) {
+// emit queues the event for the page, with its data as the page takes
+// it, has the page's goroutine hand it over, and notifies Go's
+// listeners.
+func (e *events) emit(name string, data, page any) {
 	e.mu.Lock()
-	e.queue = append(e.queue, event{name, data})
+	e.queue = append(e.queue, event{name, page})
 	if n := len(e.queue) - maxQueued; n > 0 {
 		e.queue = append(e.queue[:0], e.queue[n:]...)
 	}

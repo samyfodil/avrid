@@ -22,11 +22,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/desktop/glue"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
@@ -53,7 +55,8 @@ type Options struct {
 	// Assets.
 	DevServer string
 	// Bind are pointers to the Go values whose exported methods the page
-	// calls.
+	// calls, through the glue avrid-desktop generate writes for their
+	// types.
 	Bind []any
 	// OnStartup is called once the window is open, before the frontend
 	// loads, and OnShutdown once the window has closed. Their context is
@@ -80,8 +83,7 @@ type Options struct {
 // An App is a frontend in a window and the Go behind it.
 type App struct {
 	opt     Options
-	bound   []*bound
-	methods map[string]*method
+	bound   []glue.Type
 	events  *events
 	dev     *url.URL
 	client  *http.Client
@@ -109,7 +111,8 @@ func FromContext(ctx context.Context) *App {
 	return a
 }
 
-// New makes an app with opt, checking the values to bind.
+// New makes an app with opt, checking that the values to bind have
+// their glue, and that no two are of a type.
 func New(opt Options) (*App, error) {
 	if opt.Width <= 0 || opt.Height <= 0 {
 		opt.Width, opt.Height = 1024, 768
@@ -126,10 +129,17 @@ func New(opt Options) (*App, error) {
 		}
 		a.dev = u
 	}
-	var err error
-	if a.bound, a.methods, err = bindAll(opt.Bind); err != nil {
-		return nil, err
+	for _, x := range opt.Bind {
+		t, err := glue.Of(x)
+		if err != nil {
+			return nil, fmt.Errorf("desktop: %w", err)
+		}
+		if slices.ContainsFunc(a.bound, func(b glue.Type) bool { return b.Pkg == t.Pkg && b.Name == t.Name }) {
+			return nil, fmt.Errorf("desktop: %s.%s is bound twice", t.Pkg, t.Name)
+		}
+		a.bound = append(a.bound, t)
 	}
+	slices.SortFunc(a.bound, func(x, y glue.Type) int { return strings.Compare(x.Pkg+"."+x.Name, y.Pkg+"."+y.Name) })
 	a.runtime = runtimeScript(a.bound)
 	a.ctx = context.WithValue(context.Background(), appKey{}, a)
 	return a, nil
@@ -144,20 +154,11 @@ func Run(opt Options) error {
 	return a.Run()
 }
 
-// BindingsEnv is the environment variable which, set to a directory, has
-// Run write the JavaScript and TypeScript bindings of the bound values
-// there and return, rather than open a window: what cmd/avrid-desktop's
-// generate does.
-const BindingsEnv = "AVRID_DESKTOP_BINDINGS"
-
 // Run opens the app's window, shows the frontend in it and runs until the
 // window is closed or Quit is called. It is called once, from the
 // program's main goroutine, as macOS and Windows deliver a window's
 // events to the thread that made it.
 func (a *App) Run() error {
-	if dir := os.Getenv(BindingsEnv); dir != "" {
-		return writeBindings(dir, a.bound)
-	}
 	win, err := window.Open(a.opt.Title, a.opt.Width, a.opt.Height)
 	if err != nil {
 		return err
@@ -263,10 +264,12 @@ func (a *App) Do(fn func(p *page.Page)) {
 }
 
 // Emit sends the event name, with data, to its listeners in Go, as it
-// is, and in the page, converted as a bound method's result is. It is
-// safe to call from any goroutine.
+// is, and in the page, converted as a bound method's result is, by the
+// glue avrid-desktop generate writes for the types of the data the
+// app's code emits, or as js.Call.Value converts it. It is safe to call
+// from any goroutine.
 func (a *App) Emit(name string, data any) {
-	a.events.emit(name, data)
+	a.events.emit(name, data, glue.Data(data))
 }
 
 // On calls fn with the data of each event name, emitted in Go or in the

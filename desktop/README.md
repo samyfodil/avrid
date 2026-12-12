@@ -7,6 +7,8 @@ Electron, on avrid: no system webview, no cgo, one Go binary. The JavaScript is 
 can be HTML and CSS with Go doing all the rest ([Apps in Go alone](#apps-in-go-alone)).
 
 ```go
+//go:generate go run github.com/samyfodil/avrid/desktop/cmd/avrid-desktop generate
+
 //go:embed all:frontend
 var frontend embed.FS
 
@@ -63,7 +65,6 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `(*App).On(name, func(data any)) (off func())` | Listens for an event emitted on either side. |
 | `FromContext(ctx) *App` | The app, from the context of the hooks and of bound methods. |
 | `Origin` | `https://app.localhost`, where the frontend is served. |
-| `BindingsEnv` | `AVRID_DESKTOP_BINDINGS`: set to a directory, `Run` writes the bindings there and returns. |
 
 Every `App` method is safe to call from any goroutine.
 
@@ -75,7 +76,7 @@ Every `App` method is safe to call from any goroutine.
 | `Assets fs.FS` | The frontend, `index.html` at its root. |
 | `Handler http.Handler` | Answers the requests to `Origin` that `Assets` has no file for, and those of methods other than GET and HEAD: an API of the app's own, generated files. |
 | `DevServer string` | The root URL of a frontend development server (Vite's, say), which serves the frontend in place of `Assets`. |
-| `Bind []any` | Pointers to the values whose methods the page calls. |
+| `Bind []any` | Pointers to the values whose methods the page calls, through the glue `go generate` writes for their types. |
 | `OnStartup`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), and once it has closed. The context is the app's, done after `OnShutdown`. |
 | `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
 | `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. Its `Bindings`, `InitScripts` and `Parsed` come after the app's own. |
@@ -105,72 +106,78 @@ which a module script cannot be. Requests to other origins go to the network.
 Each value in `Bind` is a pointer to a named type. Its exported methods are, in the page,
 `window.go.<package>.<Type>.<Method>(...args)`, `<package>` being the Go package's name
 (`main` for a program's own types). A call runs the method there and then, on the page's
-goroutine, and returns what it returns, as a call of a JavaScript function would:
+goroutine, and returns what it returns, as a call of a JavaScript function would.
 
-- The arguments are converted to the method's parameters by their types: numbers, strings,
-  booleans, a `Date` to a `time.Time`, an array to a slice, an object to a struct or a map, an
-  element or other node to a `page.Node`, a function to a `func` that calls it, anything to
-  `any` (`map[string]any`, `[]any`, `float64`, …). A missing argument, `undefined` or `null` is
-  the zero value; one that does not convert throws a `TypeError`.
+`avrid-desktop generate` writes the glue between the two: `desktop_gen.go`, Go code next to the
+app's that converts each argument to its parameter's type and each result back, typed, with no
+reflection when the app runs. It reads the app's package with `go/types`, finds the values its
+code puts in `Bind` (`-type T,U` names more), and is run from a `go:generate` line, as above;
+`New` fails for a bound value whose type has no glue. Run it again when a bound method's
+signature changes: `go generate ./...`.
+
+- The arguments are converted to the method's parameters by their types: numbers (a whole one
+  for an integer type, in its range), strings, booleans, a `Date` to a `time.Time`, a bigint
+  to a `*big.Int`, an `ArrayBuffer` or a typed array to a `[]byte`, an array to a slice, an
+  object to a struct or a map, an element or other node to a `page.Node`, a function to a
+  `func` that calls it, an `Error` to an `error`, anything to `any` (`map[string]any`, `[]any`,
+  `float64`, …, as `js.Value.Data` has it) and to `js.Value` as it is. A missing argument,
+  `undefined` or `null` is the zero value; one of the wrong kind throws a `TypeError`
+  (`desktop.Calc.Add: argument 1: string is not a number`).
 - A method returns nothing, a value, an error, or a value and an error. The value is converted
-  back the same way, a `page.Node` to the page's own object for it; an error is thrown as an
-  `Error` whose message is the error's.
+  back the same way, a `page.Node` to the page's own object for it, a `[]byte` to a
+  `Uint8Array`, a nil slice, map or pointer to `null`; an error is thrown as an `Error` whose
+  message is the error's.
 - A struct's fields are named by their `js` tag, else their `json` tag, else their Go name,
-  with `omitempty`/`omitzero` and embedded structs as `encoding/json` has them (`js.Fields`).
+  in their order, with `omitempty`/`omitzero` and embedded structs as `encoding/json` has them.
+  The glue makes each struct of the app's package that a method returns a `js.Valuer`, so it
+  converts the same way when the app emits it as an event's data.
 - A panic is thrown as `<method> panicked: <value>`, its stack reported as the page's errors
   are (`Browser.Error`); the app goes on.
 - A method may take the app's `context.Context` first, which `FromContext` turns into the `App`,
   and then a `*js.Call`: its `Page` is the document, to read and change there and then.
-- Since the page waits for the method, slow work goes to a goroutine of its own: the method
-  returns a `*js.Promise` made with `Call.Promise`, which the goroutine resolves or rejects when
-  it is done, and the page awaits:
+- Since the page waits for the method, work that takes long is answered later: the method
+  returns a `*js.Pending` made with `Call.Pending`, a promise the page awaits, and the goroutine
+  that does the work, one the app runs already, resolves or rejects it when it is done. avrid
+  starts no goroutine for it; the page's goroutine settles the promise as its main loop runs:
 
 ```go
-func (s *Store) Load(c *js.Call, id string) *js.Promise {
-	p := c.Promise()
-	go func() {
-		doc, err := s.db.Get(id)
-		if err != nil {
-			p.Reject(err)
-			return
-		}
-		p.Resolve(doc)
-	}()
+func (s *Store) Load(c *js.Call, id string) *js.Pending {
+	p := c.Pending()
+	s.jobs <- job{id: id, done: p} // the store's goroutine calls p.Resolve(doc) or p.Reject(err)
 	return p
 }
+```
+
+```js
+const doc = await go.main.Store.Load('a1');
 ```
 
 A function the page gives Go, like an element, belongs to the page's goroutine: Go calls it in
 the method, in a listener of the page, or in what `App.Do` runs.
 
-`New` fails on what a script cannot have: variadic methods, more than two results, channels and
-complex numbers in the parameters or results or the types they hold, maps with keys other than
-strings and integers, two bound values of the same type, a type with no exported methods.
+`go generate` fails on what a script cannot have: variadic methods, more than two results,
+channels and complex numbers in the parameters or results or the types they hold, maps with keys
+other than strings and integers, generic types, a type with no exported methods. `New` fails on
+two bound values of the same type.
 
 ### Generated modules
 
-`avrid-desktop generate` writes ES modules and TypeScript declarations for the bound methods, for
-a frontend that imports them or is typed:
-
-```go
-//go:generate go run github.com/samyfodil/avrid/desktop/cmd/avrid-desktop generate -o frontend/bindings
-```
-
-It runs the app's main package with `AVRID_DESKTOP_BINDINGS` set, so the bindings come from the
-same values the app binds, by reflection. The directory gets:
+`avrid-desktop generate` also writes ES modules and TypeScript declarations for the bound
+methods, for a frontend that imports them or is typed, to `frontend/bindings` (`-o` says where,
+`-o ""` nowhere):
 
 | File | |
 | --- | --- |
-| `<package>/<Type>.js` | `export function Greet(arg1) { return window.go["main"]["Greeter"]["Greet"](arg1); }` |
-| `<package>/<Type>.d.ts` | `export function Greet(arg1: string): string;` |
+| `<package>/<Type>.js` | `export function Greet(name) { return window.go["main"]["Greeter"]["Greet"](name); }` |
+| `<package>/<Type>.d.ts` | `export function Greet(name: string): string;` |
 | `models.d.ts` | The struct types the methods take and return, as interfaces in a namespace per package. |
 | `runtime.js`, `runtime.d.ts` | The runtime's functions, below. |
 
-Types are those of the values a script gets, as above: struct fields named and optional as
-`js.Fields` has them, `time.Time` as `Date`, slices as `T[] | null` (a nil slice is `null`), maps
-as `Record<string, T> | null`, pointers as `T | null`, `page.Node` as `Node | null`, funcs as
-functions, `*js.Promise` as `Promise<any>`, and interfaces as `any`. Parameters are named `arg1`, `arg2`, …: reflection
-does not keep their names. Files of types no longer bound are not removed.
+Types are those of the values a script gets, as above: struct fields named and optional as the
+glue has them, `time.Time` as `Date`, `[]byte` as `Uint8Array | null`, other slices as
+`T[] | null`, maps as `Record<string, T> | null`, pointers as `T | null`, `page.Node` as
+`Node | null`, funcs as typed functions, `*js.Pending` as `Promise<any>`, and interfaces as
+`any`. Parameters keep their Go names. Files of types no longer bound are not removed.
 
 ## Runtime and events
 
@@ -187,7 +194,8 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 Events are one bus: an event reaches every listener of its name, in the page and in Go, whichever
 side emitted it. Each carries one value: Go's listeners get what `Emit` was given as it is, and
 what the page emitted as a method taking `any` gets it; the page's get Go's value converted as a
-method's result is. Go's listeners run on the goroutine that emits: the caller of `Emit`, or the
+method's result is, by glue `go generate` writes for the types of the data the app's code passes
+to `Emit` (a `map[string]int`, a struct), copied as it is emitted. Go's listeners run on the goroutine that emits: the caller of `Emit`, or the
 page's for its `EventsEmit`. The page's goroutine hands the events Go emits to the page as soon as
 its document is parsed and its scripts listen (`DOMContentLoaded`), so those emitted in
 `OnStartup`, or while a document loads, wait for it; at most 1024 wait, the oldest dropped past
@@ -232,7 +240,7 @@ program that runs a tab:
 - **Events from Go** go to the page as Go emits them, on the page's goroutine (`Tab.Do`), once
   its document is parsed; none are asked for.
 - **The window** sleeps while nothing happens: `App.SetTitle` and `Quit` wake it, and so does a
-  `js.Promise` settled from another goroutine.
+  `js.Pending` settled from another goroutine.
 - **The network.** Requests to other origins go to avrid's own network (`browser.ErrNetwork`), with
   Chrome's headers, cookies, the HTTP cache, streams and WebSockets.
 - **Development server.** Requests are proxied to it and the page stays at `Origin`. A

@@ -178,16 +178,14 @@ func TestBridgeOrigin(t *testing.T) {
 		origin string
 		want   string
 	}{
-		{Origin, "3 <nil>, <nil>"},
-		{"https://example.com", "0 desktop: https://example.com is not the app's, desktop: https://example.com is not the app's"},
-		{"https://app.localhost.example.com", "0 desktop: https://app.localhost.example.com is not the app's, desktop: https://app.localhost.example.com is not the app's"},
-		{"null", "0 desktop: null is not the app's, desktop: null is not the app's"},
+		{"https://example.com", "desktop: https://example.com is not the app's, desktop: https://example.com is not the app's"},
+		{"https://app.localhost.example.com", "desktop: https://app.localhost.example.com is not the app's, desktop: https://app.localhost.example.com is not the app's"},
+		{"null", "desktop: null is not the app's, desktop: null is not the app's"},
 	} {
 		call := &js.Call{Origin: c.origin}
-		add := bs["desktop.Calc.Add"].(func(*js.Call, int, int) (int, error))
-		sum, err := add(call, 1, 2)
-		title := bs[opPrefix+"title"].(func(*js.Call, string) error)(call, "t")
-		if got := fmt.Sprintf("%d %v, %v", sum, err, title); got != c.want {
+		_, add := bs["desktop.Calc.Add"](call)
+		_, title := bs[opPrefix+"title"](call)
+		if got := fmt.Sprintf("%v, %v", add, title); got != c.want {
 			t.Errorf("from %s: %s, want %s", c.origin, got, c.want)
 		}
 	}

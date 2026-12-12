@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"image"
 	"net/http"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/samyfodil/avrid/desktop/internal/gen"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
@@ -192,7 +191,7 @@ log(Object.keys(go.desktop.Folks.One()).join());
 		"true go",
 		"10,20",
 		"none left",
-		fieldNames(reflect.TypeFor[Person](), "nick"),
+		"id,name,Age,color,friends,tags,byYear,avatar,born,extra,any,point,created,-,with space",
 		"true",
 		"42",
 	})
@@ -224,10 +223,11 @@ func (Doc) Each(ns []int, fn func(int)) {
 	}
 }
 
-// Later answers with n doubled, from another goroutine.
-func (Doc) Later(c *js.Call, n int) *js.Promise {
-	p := c.Promise()
-	go p.Resolve(n * 2)
+// Later answers with n doubled, as Go settles the promise it gives the
+// page: here and now, the page awaiting it until its next task.
+func (Doc) Later(c *js.Call, n int) *js.Pending {
+	p := c.Pending()
+	p.Resolve(n * 2)
 	return p
 }
 
@@ -365,11 +365,7 @@ func TestQuit(t *testing.T) {
 // TestGeneratedModules checks that the bindings generated as modules call
 // Go from the page, as a frontend imports them.
 func TestGeneratedModules(t *testing.T) {
-	bs, _, err := bindAll([]any{&Calc{base: 1}, &Probe{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := bindings(bs)
+	g, err := gen.Generate(gen.Options{Tests: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +384,7 @@ runtime.EventsEmit('local', 7);
 lines.push(Object.keys(runtime).sort().join());
 Report(lines);
 </script>`)}}
-	for name, src := range files {
+	for name, src := range g.Modules {
 		assets["bindings/"+name] = &fstest.MapFile{Data: []byte(src)}
 	}
 	_, _, p, _ := start(t, Options{Assets: assets, Bind: []any{&Calc{base: 1}}})
@@ -507,16 +503,4 @@ func TestGoAlone(t *testing.T) {
 	if after-before > 1 {
 		t.Errorf("the window was polled %d times in 500ms with nothing happening", after-before)
 	}
-}
-
-// fieldNames are the names the TypeScript declares for the fields of t,
-// but for those left out.
-func fieldNames(t reflect.Type, out ...string) string {
-	var names []string
-	for _, f := range js.Fields(t) {
-		if !slices.Contains(out, f.Name) {
-			names = append(names, f.Name)
-		}
-	}
-	return strings.Join(names, ",")
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/samyfodil/avrid/desktop/glue"
 	"github.com/samyfodil/avrid/js"
 )
 
@@ -19,14 +20,14 @@ var runtimeJS []byte
 
 // runtimeScript is the runtime script with the bound methods' names, which
 // runs first in each document.
-func runtimeScript(bs []*bound) string {
+func runtimeScript(bs []glue.Type) string {
 	names := map[string]map[string][]string{}
 	for _, b := range bs {
-		if names[b.pkg] == nil {
-			names[b.pkg] = map[string][]string{}
+		if names[b.Pkg] == nil {
+			names[b.Pkg] = map[string][]string{}
 		}
-		for _, m := range b.methods {
-			names[b.pkg][b.typ] = append(names[b.pkg][b.typ], m.name[len(b.pkg)+len(b.typ)+2:])
+		for _, m := range b.Methods {
+			names[b.Pkg][b.Name] = append(names[b.Pkg][b.Name], m.Name)
 		}
 	}
 	table, err := json.Marshal(names)
@@ -42,6 +43,14 @@ func runtimeScript(bs []*bound) string {
 	return s.String()
 }
 
+func jsString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
 // own refuses a call from a document that is not the app's.
 func (a *App) own(c *js.Call) error {
 	if c.Origin != Origin {
@@ -50,43 +59,51 @@ func (a *App) own(c *js.Call) error {
 	return nil
 }
 
+// op is fn as a binding only the app's documents may call.
+func (a *App) op(fn js.Func) js.Func {
+	return func(c *js.Call) (any, error) {
+		if err := a.own(c); err != nil {
+			return nil, err
+		}
+		return fn(c)
+	}
+}
+
 // bindings are the app's bindings of the page: each bound method, by its
 // qualified name, and the runtime's operations.
-func (a *App) bindings() map[string]any {
-	bs := map[string]any{
-		opPrefix + "emit": func(c *js.Call, name string, data any) error {
-			if err := a.own(c); err != nil {
-				return err
+func (a *App) bindings() map[string]js.Func {
+	bs := map[string]js.Func{
+		opPrefix + "emit": a.op(func(c *js.Call) (any, error) {
+			data, err := c.Arg(1).Data()
+			if err != nil {
+				return nil, err
 			}
-			a.events.notify(name, data)
-			return nil
-		},
+			a.events.notify(c.Arg(0).String(), data)
+			return nil, nil
+		}),
 		// ready is called by the top document's runtime once its scripts
 		// listen, with the function that hands them an event Go emitted.
-		opPrefix + "ready": func(c *js.Call, take func(name string, data any) error) error {
-			if err := a.own(c); err != nil {
+		opPrefix + "ready": a.op(func(c *js.Call) (any, error) {
+			take := c.Arg(0).Keep()
+			a.events.ready(func(name string, data any) error {
+				_, err := take.Call(name, data)
 				return err
-			}
-			a.events.ready(take)
-			return nil
-		},
-		opPrefix + "title": func(c *js.Call, title string) error {
-			if err := a.own(c); err != nil {
-				return err
-			}
-			a.SetTitle(title)
-			return nil
-		},
-		opPrefix + "quit": func(c *js.Call) error {
-			if err := a.own(c); err != nil {
-				return err
-			}
+			})
+			return nil, nil
+		}),
+		opPrefix + "title": a.op(func(c *js.Call) (any, error) {
+			a.SetTitle(c.Arg(0).String())
+			return nil, nil
+		}),
+		opPrefix + "quit": a.op(func(*js.Call) (any, error) {
 			a.Quit()
-			return nil
-		},
+			return nil, nil
+		}),
 	}
-	for name, m := range a.methods {
-		bs[name] = m.binding(a)
+	for _, t := range a.bound {
+		for _, m := range t.Methods {
+			bs[t.Pkg+"."+t.Name+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(a.ctx, c) })
+		}
 	}
 	return bs
 }

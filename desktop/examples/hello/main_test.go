@@ -1,46 +1,32 @@
 package main
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/samyfodil/avrid/desktop"
+	"github.com/samyfodil/avrid/desktop/internal/gen"
 )
 
-// TestBindings checks that the bindings in frontend/bindings are those
-// go generate writes for the app as it is.
+// TestBindings checks that desktop_gen.go and frontend/bindings are what
+// go generate writes for the app as it is, and that the app binds its
+// Greeter with them.
 func TestBindings(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv(desktop.BindingsEnv, dir)
-	if err := desktop.Run(options("")); err != nil {
-		t.Fatal(err)
-	}
-	seen := 0
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		want, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		got, err := os.ReadFile(filepath.Join("frontend", "bindings", rel))
-		if err != nil || string(got) != string(want) {
-			t.Errorf("frontend/bindings/%s is not what go generate writes: run it", rel)
-		}
-		seen++
-		return nil
-	})
+	g, err := gen.Generate(gen.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seen == 0 {
-		t.Error("no bindings written")
+	if got, err := os.ReadFile(g.GoFile); err != nil || string(got) != string(g.Go) {
+		t.Errorf("%s is not what go generate writes: run it", filepath.Base(g.GoFile))
+	}
+	for name, want := range g.Modules {
+		got, err := os.ReadFile(filepath.Join("frontend", "bindings", filepath.FromSlash(name)))
+		if err != nil || string(got) != want {
+			t.Errorf("frontend/bindings/%s is not what go generate writes: run it", name)
+		}
+	}
+	if _, err := desktop.New(options("")); err != nil {
+		t.Error(err)
 	}
 }

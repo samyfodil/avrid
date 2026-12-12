@@ -1,14 +1,17 @@
 package desktop
 
+//go:generate go run ./cmd/avrid-desktop generate -test -o ""
+
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
-	"reflect"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/desktop/internal/gen"
 )
 
 type Calc struct{ base int }
@@ -39,98 +42,57 @@ func (c *Calc) Sum(ctx context.Context, terms []int) (*Sum, error) {
 }
 func (c *Calc) Crash() { panic("boom") }
 
-type variadic struct{}
-
-func (variadic) Join(s ...string) string { return strings.Join(s, "") }
-
-type chanArg struct{}
-
-func (chanArg) Send(c chan int) {}
-
-type twoResults struct{}
-
-func (twoResults) Pair() (int, int) { return 1, 2 }
-
-type unexportedOnly struct{}
-
-func (unexportedOnly) hidden() {}
-
-func TestBindErrors(t *testing.T) {
-	for _, c := range []struct {
-		obj  any
-		want string
-	}{
-		{Calc{}, "not a non-nil pointer"},
-		{(*Calc)(nil), "not a non-nil pointer"},
-		{&variadic{}, "variadic"},
-		{&chanArg{}, "a script cannot have a chan int"},
-		{&twoResults{}, "at most a value and an error"},
-		{&unexportedOnly{}, "no exported methods"},
-		{new(map[string]int), "not a pointer to a named"},
-	} {
-		_, _, err := bindAll([]any{c.obj})
-		if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%T: got %v, want an error with %q", c.obj, err, c.want)
-		}
-	}
-	if _, _, err := bindAll([]any{&Calc{}, &Calc{}}); err == nil || !strings.Contains(err.Error(), "bound twice") {
-		t.Errorf("binding a type twice: got %v", err)
-	}
+type Base struct {
+	ID      int    `json:"id"`
+	Created string `json:"created"`
 }
 
-// TestCall checks a bound method as the binding the page calls: with the
-// app's context and the arguments as their types have them, refusing
-// documents that are not the app's.
-func TestCall(t *testing.T) {
-	bs, ms, err := bindAll([]any{&Calc{base: 10}})
+type Color string
+
+type Person struct {
+	Base
+	Name    string             `json:"name"`
+	Nick    string             `json:"nick,omitempty"`
+	Age     int                `json:",string"`
+	Color   Color              `json:"color"`
+	Friends []*Person          `json:"friends"`
+	Tags    map[string]bool    `json:"tags"`
+	ByYear  map[int][]string   `json:"byYear"`
+	Avatar  []byte             `json:"avatar"`
+	Born    time.Time          `json:"born"`
+	Extra   json.RawMessage    `json:"extra"`
+	Any     any                `json:"any"`
+	Point   struct{ X, Y int } `json:"point"`
+	Created int                `json:"created"`
+	private int
+	Skipped int `json:"-"`
+	Dash    int `json:"-,"`
+	Spaced  int `json:"with space"`
+}
+
+// Folks is bound for TestBridge to check the fields of a Person the page
+// gets.
+type Folks struct{}
+
+func (Folks) One() Person { return Person{Name: "n"} }
+
+// TestGlue checks that desktop_gen_test.go is what go generate writes for
+// the tests' bound values.
+func TestGlue(t *testing.T) {
+	g, err := gen.Generate(gen.Options{Tests: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bs) != 1 || bs[0].pkg != "desktop" || bs[0].typ != "Calc" || len(bs[0].methods) != 4 {
-		t.Fatalf("bound %+v", bs)
+	if got, err := os.ReadFile(g.GoFile); err != nil || string(got) != string(g.Go) {
+		t.Error("desktop_gen_test.go is not what go generate writes: run it")
 	}
-	a := &App{ctx: context.WithValue(context.Background(), appKey{}, &App{})}
-	call := func(origin, method string, args ...any) (any, error) {
-		in := []reflect.Value{reflect.ValueOf(&js.Call{Origin: origin})}
-		for _, x := range args {
-			in = append(in, reflect.ValueOf(x))
-		}
-		outs := reflect.ValueOf(ms[method].binding(a)).Call(in)
-		var v any
-		if len(outs) == 2 {
-			v = outs[0].Interface()
-		}
-		err, _ := outs[len(outs)-1].Interface().(error)
-		return v, err
+}
+
+func TestBindTwice(t *testing.T) {
+	if _, err := New(Options{Assets: frontend, Bind: []any{&Calc{}, &Calc{}}}); err == nil || !strings.Contains(err.Error(), "bound twice") {
+		t.Errorf("binding a type twice: got %v", err)
 	}
-	for _, c := range []struct {
-		origin, method string
-		args           []any
-		want, err      string
-	}{
-		{Origin, "desktop.Calc.Add", []any{1, 2}, "13", ""},
-		{Origin, "desktop.Calc.Div", []any{1.0, 4.0}, "0.25", ""},
-		{Origin, "desktop.Calc.Div", []any{1.0, 0.0}, "", "division by zero"},
-		{Origin, "desktop.Calc.Sum", []any{[]int{1, 2, 3}}, "&{6 [1 2 3] <nil> {}}", ""},
-		{"https://example.com", "desktop.Calc.Add", []any{1, 2}, "", "desktop: https://example.com is not the app's"},
-	} {
-		v, err := call(c.origin, c.method, c.args...)
-		if c.err != "" {
-			if err == nil || err.Error() != c.err {
-				t.Errorf("%s%v from %s: got error %v, want %q", c.method, c.args, c.origin, err, c.err)
-			}
-			continue
-		}
-		if got := fmt.Sprint(v); err != nil || got != c.want {
-			t.Errorf("%s%v: got %s, %v, want %s", c.method, c.args, got, err, c.want)
-		}
+	if _, err := New(Options{Assets: frontend, Bind: []any{(*Calc)(nil)}}); err == nil || !strings.Contains(err.Error(), "nil *desktop.Calc") {
+		t.Errorf("binding a nil *Calc: got %v", err)
 	}
-	func() {
-		defer func() {
-			if p := recover(); p != "boom" {
-				t.Errorf("Crash panicked with %v, want boom, for the page to throw", p)
-			}
-		}()
-		call(Origin, "desktop.Calc.Crash")
-	}()
 }
