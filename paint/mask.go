@@ -118,6 +118,45 @@ func maskedRow(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byte
 	kern.Composite(out, row, xfAlpha)
 }
 
+// lumaXform draws rows r0..r1, columns x0..x1 of a layer of MaskKind
+// layout.MaskLumaLayer, as Skia restores a layer through a luma color
+// filter: each pixel's luminance, unrounded, is the alpha of black drawn
+// source over the canvas, in floats rounded once.
+func lumaXform(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r1 int) {
+	ex, ey, ok := layerShift(xf)
+	if !ok || xf.Buf == 0 {
+		return
+	}
+	lw, lh := int(xf.W), int(xf.H)
+	pix := mem.Slice(xf.Buf, uint32(4*lw*lh))
+	lo, hi := max(x0, -ex), min(x1, lw-ex)
+	for y := max(r0, -ey); y < min(r1, lh-ey); y++ {
+		s, d := (y+ey)*4*lw, (y-y0)*stride
+		for x := lo; x < hi; x++ {
+			if p := pix[s+4*(x+ex):][:4:4]; p[0]|p[1]|p[2] != 0 {
+				lumaOver(dst[d+4*x:][:4:4], luma(p))
+			}
+		}
+	}
+}
+
+// lumaOver draws black of alpha l source over premultiplied pixel o, as
+// Skia's raster pipeline does.
+func lumaOver(o []byte, l float32) {
+	const k = 1.0 / 255
+	ia := 1 - l
+	for i := range 3 {
+		o[i] = unorm8(float32(o[i]) * k * ia)
+	}
+	o[3] = unorm8(fma32(float32(o[3])*k, ia, l))
+}
+
+// unorm8 is v, clamped to [0, 1], stored to 8 bits as Skia's raster
+// pipeline stores it.
+func unorm8(v float32) byte {
+	return byte(math.RoundToEven(float64(min(max(v, 0), 1) * 255)))
+}
+
 // evenAlpha reports whether every pixel of px has the same alpha, and
 // that alpha.
 func evenAlpha(px []byte) (uint32, bool) {

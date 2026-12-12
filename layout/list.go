@@ -763,12 +763,16 @@ func (xf *Xform) Hit() [9]float64 {
 
 // Xform.MaskKind values: an SVG mask's, by luminance or alpha, and a CSS
 // mask's, which Chrome multiplies by rounding exactly rather than as Skia's
-// 8-bit pipeline does, as it does an SVG mask's luminance.
+// 8-bit pipeline does, as it does an SVG mask's luminance. MaskLumaLayer
+// is a layer inside a CSS mask's of one of its images drawn by its
+// luminance: composited as black whose alpha is each pixel's luminance,
+// as through a luma color filter.
 const (
 	MaskLuminance = 1 + iota
 	MaskAlpha
 	MaskCSSLuminance
 	MaskCSSAlpha
+	MaskLumaLayer
 )
 
 // Maximum size of a transformed group's layer, in pixels; paint draws

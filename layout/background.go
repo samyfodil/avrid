@@ -57,7 +57,12 @@ const (
 	// scrollLayers leaves out those of background-attachment: local.
 	scrollLayers
 	localLayers
+	// oneLayer+i draws layer i alone.
+	oneLayer
 )
+
+// maxBgLayers is the most layers of images a box draws.
+const maxBgLayers = 8
 
 // localBg reports whether s paints a background layer of
 // background-attachment: local.
@@ -135,7 +140,7 @@ func (e *engine) bgAreas(f uint32, g *style.Style, b [4]int32, r *[4][2]float32)
 // its part dest. If tiles, each gradient's tile is drawn as an image of
 // its own, as Blink draws a mask's. pick picks the layers drawn.
 func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][2]float32, tiles bool, pick int) {
-	var layers [8]pagemem.Ref
+	var layers [maxBgLayers]pagemem.Ref
 	n := 0
 	for ref := x.Image; ref != 0 && n < len(layers); {
 		layers[n] = ref
@@ -147,7 +152,12 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 		return
 	}
 	for i := n - 1; i >= 0; i-- {
-		if pick != allLayers && (x.Layer(e.mem, 3, i).Flags&style.BgLocal != 0) != (pick == localLayers) {
+		switch {
+		case pick >= oneLayer:
+			if i != pick-oneLayer {
+				continue
+			}
+		case pick != allLayers && (x.Layer(e.mem, 3, i).Flags&style.BgLocal != 0) != (pick == localLayers):
 			continue
 		}
 		img, stops := style.GetImage(e.mem, layers[i])
