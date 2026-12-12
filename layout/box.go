@@ -890,6 +890,13 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 			off += n
 			continue
 		}
+		if e.shapeOwn {
+			// Blended as blitAntiH blends each pixel, its marks left out.
+			rrectPath(p, 0, 0, float32(w), float32(h), &sh.R)
+			rs.fill.FillIn(p, scan.EvenOdd, false, e.mem.Slice(ref+off, n), int(tw[i]), int(th[i]), int(tw[i]), int(at[i][0]-x0), int(at[i][1]-y0), [4]int{0, 0, int(w), int(h)})
+			off += n
+			continue
+		}
 		if e.shapeStroke > 0 {
 			o := &rs.strokeOut
 			p.Verbs = append(p.Verbs, o.Verbs...)
@@ -916,6 +923,7 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 	rs.fill.RLE, rs.fill.Layer = false, [4]int{}
 	sh.Tiles, sh.Two, sh.TW, sh.TH = ref, two, tw, th
 	sh.tiled, sh.stroke, sh.Bleed = e.tileOrigin(x0, y0), e.shapeStroke, e.shapeInset
+	sh.tiled.plain = sh.tiled.plain || e.shapeOwn
 	if sh.Shader || sh.Clip {
 		e.shapeStarts(sh, x0, y0, x1, y1)
 	}

@@ -18,8 +18,7 @@ import (
 // which the body's scrollHeight takes in too; and the viewport
 // drawn with its horizontal bar, both bars and their corner, and none
 // where overflow-x hides it, the page rastered in tiles as wide as what it
-// scrolls. The ends of the bars' thumbs are up to 3 levels off, as those
-// of scroll containers' are.
+// scrolls.
 func TestViewportOverflowChrome(t *testing.T) {
 	const style = `<!doctype html><style>body{margin:0;font:16px sans-serif}</style>`
 	const size = `() => [document.documentElement.clientWidth, document.documentElement.clientHeight, document.documentElement.scrollWidth, document.documentElement.scrollHeight].join(' ')`
@@ -85,7 +84,6 @@ func TestViewportOverflowChrome(t *testing.T) {
 			t.Errorf("%s: body scrollHeight %s, want %s", c.name, got, c.want)
 		}
 	}
-	bars := []nearBox{{[4]int{0, 265, 420, 280}, 3}, {[4]int{405, 0, 420, 280}, 3}}
 	for _, name := range []string{"both", "across", "hidden"} {
 		t.Run(name, func(t *testing.T) {
 			page, err := os.ReadFile("testdata/viewbar/" + name + ".html")
@@ -96,7 +94,7 @@ func TestViewportOverflowChrome(t *testing.T) {
 			if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			if d := nearShotBy(t, p, "testdata/viewbar/"+name+".png", bars); d != "" {
+			if d := nearShotBy(t, p, "testdata/viewbar/"+name+".png", nil); d != "" {
 				t.Error(d)
 			}
 		})
@@ -232,7 +230,6 @@ func TestViewportScrollAcrossChrome(t *testing.T) {
 			t.Errorf("wheel events %s, want 0/100/true,30/100/true", got)
 		}
 	})
-	bars := []nearBox{{[4]int{0, 265, 420, 280}, 3}, {[4]int{405, 0, 420, 280}, 3}}
 	for _, c := range []struct {
 		name  string
 		steps []step
@@ -266,7 +263,7 @@ func TestViewportScrollAcrossChrome(t *testing.T) {
 			}
 			want := "testdata/viewbar/" + c.name + ".png"
 			if !c.full {
-				if d := nearShotBy(t, p, want, bars); d != "" {
+				if d := nearShotBy(t, p, want, nil); d != "" {
 					t.Error(d)
 				}
 				return
@@ -284,21 +281,16 @@ func TestViewportScrollAcrossChrome(t *testing.T) {
 
 func TestDarkScrollBarsChrome(t *testing.T) {
 	ctx := context.Background()
-	bars := []nearBox{{[4]int{0, 265, 420, 280}, 3}, {[4]int{405, 0, 420, 280}, 3}}
-	// The bars of the boxes, which scroll at (8, 8) and (8, 138), 200 by 120.
-	boxes := append([]nearBox{{[4]int{8, 113, 208, 128}, 3}, {[4]int{193, 8, 208, 128}, 3},
-		{[4]int{8, 243, 208, 258}, 3}, {[4]int{193, 138, 208, 258}, 3}}, bars...)
 	for _, c := range []struct {
 		name, page string
 		hover      bool
-		near       []nearBox
 	}{
-		{"dark", "dark", false, bars},
-		{"darkhover", "dark", true, bars},
-		{"darkboxes", "darkboxes", false, boxes},
-		{"darkinner", "darkinner", false, boxes},
-		{"lightdark", "lightdark", false, bars},
-		{"darkbody", "darkbody", false, bars},
+		{"dark", "dark", false},
+		{"darkhover", "dark", true},
+		{"darkboxes", "darkboxes", false},
+		{"darkinner", "darkinner", false},
+		{"lightdark", "lightdark", false},
+		{"darkbody", "darkbody", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			page, err := os.ReadFile("testdata/viewbar/" + c.page + ".html")
@@ -314,7 +306,7 @@ func TestDarkScrollBarsChrome(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if d := nearShotBy(t, p, "testdata/viewbar/"+c.name+".png", c.near); d != "" {
+			if d := nearShotBy(t, p, "testdata/viewbar/"+c.name+".png", nil); d != "" {
 				t.Error(d)
 			}
 		})

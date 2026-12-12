@@ -416,6 +416,9 @@ type engine struct {
 	// wide along their middle, as Blink draws a ring of even width whose
 	// corners are concentric circles.
 	shapeStroke int32
+	// shapeOwn, while set, fills the shapes drawn as cc fills a scroll
+	// bar's thumb: in a bitmap of its own, from its corner.
+	shapeOwn bool
 	// scrolled and scrollers are, with a focus, the commands of what text
 	// areas scroll and the overflow clips the user scrolls.
 	scrolled  pagemem.Vec[scrolled]

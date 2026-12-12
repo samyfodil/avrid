@@ -98,7 +98,8 @@ func (e *engine) drawBars(vx, hx, py, w, h, gx, gy, total, totalW float32, rtl, 
 // scrollBar draws a scroll bar at (x, y), length long and thick across,
 // vertical or horizontal, for a scrollport visible long showing content
 // total long, scrolled pos, its part hover hovered and press pressed, in
-// dark colors with dark, and returns the commands of its thumb.
+// dark colors with dark, and returns the commands of its thumb, which cc
+// draws from a bitmap of its own.
 func (e *engine) scrollBar(x, y, length, thick int32, vert bool, visible, total, pos int32, hover, press BarPart, dark bool) (thumb [2]uint32) {
 	if length <= 0 {
 		return thumb
@@ -141,7 +142,9 @@ func (e *engine) scrollBar(x, y, length, thick int32, vert bool, visible, total,
 	bx, by, bw, bh = box(btn+at, (thick-tt)/2, n, tt)
 	r := float32(min(tt, n)) / 2
 	radii := [4][2]float32{{r, r}, {r, r}, {r, r}, {r, r}}
+	e.shapeOwn = true
 	e.shape(bx, by, bx+bw, by+bh, &radii, ink(BarThumb), nil, 0)
+	e.shapeOwn = false
 	return [2]uint32{c0, uint32(e.list.Cmds.Len())}
 }
 

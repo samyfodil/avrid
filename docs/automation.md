@@ -628,7 +628,8 @@ scrolled.
 1.58. Playwright runs headless Chrome with `--hide-scrollbars`; avrid keeps the 15 px scroll
 bars of Chrome on Linux, so the test runs Chrome with them shown. They are Fluent's light ones, or
 its dark ones on a box whose used `color-scheme` is dark (the root's, for the viewport's), as
-`TestDarkScrollBarsChrome` checks. These differences remain:
+`TestDarkScrollBarsChrome` checks, their thumbs filled as cc fills them, in a bitmap of their own,
+and blended over the track. These differences remain:
 
 - For a full-page shot, Chrome fires `resize` at the page, and leaves its scroll bars hidden
   after it: a shot of the viewport taken next shows none. avrid fires none and shows its bars
