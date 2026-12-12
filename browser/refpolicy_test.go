@@ -19,13 +19,14 @@ import (
 // 1.58, by referrer policy: the document's, from its Referrer-Policy
 // header, the last it knows of a list, none from one with a token it
 // cannot read, or from <meta name=referrer>, one token, its legacy
-// keywords too, as it is put in the document or changed, and inherited by
-// a srcdoc frame; an element's referrerpolicy and rel=noreferrer, on
-// images, scripts, style sheets, links at the top and into frames, and
-// frames, and a form's rel=noreferrer, which Chrome leaves alone; fetch's
-// and Request's referrerPolicy and referrer, their errors and what they
-// give back; the one a style sheet's own requests have, from its URL, by
-// its Referrer-Policy header or the default one; and the one a redirect's
+// keywords too, as it is put in the document or changed, which an image a
+// script makes goes by once the script is done, and inherited by a srcdoc
+// frame; an element's referrerpolicy and rel=noreferrer, on images,
+// scripts, style sheets, links at the top and into frames, and frames, and
+// a form's rel=noreferrer, which Chrome leaves alone; fetch's and
+// Request's referrerPolicy and referrer, their errors and what they give
+// back; the one a style sheet's own requests have, from its URL, by its
+// Referrer-Policy header or the default one; and the one a redirect's
 // Referrer-Policy header sets for the next hop, and the document.referrer
 // of a document it leads to. Each page of testdata/refpolicy/pages.json is
 // loaded in turn, with OTHER another origin on the same server.

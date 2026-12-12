@@ -860,11 +860,10 @@ or a link followed, at the top or in a frame; a link's `rel=noreferrer` sends no
 both. A style sheet's own requests, its imports, fonts and images, have its URL as their referrer,
 by the policy its own `Referrer-Policy` header gives it, else the default one. `fetch` and
 `Request` take `referrerPolicy` and `referrer`, with Chrome's errors, and give them back; `fetch`
-takes the document's policy as it is called. `TestReferrerPolicyChrome` checks all of this against
-Chrome 143 through Playwright 1.58. Not there yet: `noreferrer` in `window.open`, the console error
-Chrome logs for a `<meta name=referrer>` it cannot read, and the policy of an image a script makes,
-which avrid takes as it fetches it, at the next rendering, where Chrome takes it as its source is
-set.
+takes the document's policy as it is called, and an image a script makes the one it has once the
+script is done. `TestReferrerPolicyChrome` checks all of this against Chrome 143 through Playwright
+1.58. Not there yet: `noreferrer` in `window.open`, and the console error Chrome logs for a
+`<meta name=referrer>` it cannot read.
 
 ## Back, forward and reload
 

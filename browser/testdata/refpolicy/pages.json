@@ -34,5 +34,9 @@
  "i": {
   "header": "",
   "body": "<iframe src=\"/r?to=%2Fn10&rp=no-referrer\"></iframe><iframe src=\"/r?to=OTHER%2Fn11&rp=unsafe-url\"></iframe><a id=l href=\"/r?to=OTHER%2Fn12&rp=no-referrer\">12</a><script>setTimeout(() => l.click(), 300)</script>"
+ },
+ "j": {
+  "header": "",
+  "body": "<body><script>function img(u) { var i = new Image(); i.src = u; document.body.appendChild(i); }function meta(c) { var m = document.createElement('meta'); m.name = 'referrer'; m.content = c; document.head.appendChild(m); return m; }img('OTHER/j1'); var m = meta('no-referrer'); img('OTHER/j2'); setTimeout(() => { m.content = 'unsafe-url'; img('OTHER/j3'); setTimeout(() => { m.content = 'origin'; }, 0); }, 100);</script>"
  }
 }
