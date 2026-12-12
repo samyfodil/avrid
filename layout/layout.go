@@ -326,6 +326,7 @@ type engine struct {
 	svgMarkPos     pagemem.Vec[svgMarkPos]
 	svgMarkerDepth int
 	svgAliased     bool // svgRaster fills without antialiasing
+	svgExact       bool // svgAt scales a document to its box, not its pixels
 	svgMaskDepth   int  // the masks whose content is being drawn
 	svgRegion      pagemem.Vec[byte]
 	brokenImg      pagemem.Ref // the broken image icon's Image, once drawn

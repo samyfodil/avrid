@@ -19,6 +19,7 @@ type Pattern struct {
 	TW, TH     int32
 	Map        [6]float32
 	LCD        bool // Cov is LCD coverage, three bytes a pixel
+	Nearest    bool // sampled at the nearest pixel, not bilinearly
 }
 
 // move moves the pattern dx right and dy down on the canvas.

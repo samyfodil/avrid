@@ -1,6 +1,8 @@
 package paint
 
 import (
+	"math"
+
 	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
@@ -32,6 +34,10 @@ func tiled(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1
 		return
 	}
 	m := &pt.Map
+	if pt.Nearest {
+		nearestTiled(xf, pt, pix, cov, dst, stride, y0, lo, hi, r0, r1, rgba)
+		return
+	}
 	pu, pv := tw<<16, th<<16
 	du, dv := wrapMod(fixed(float64(m[0])), pu), wrapMod(fixed(float64(m[1])), pv)
 	cx := float64(lo) + 0.5
@@ -102,6 +108,62 @@ func tiled(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1
 		}
 		kern.Composite(dst[d:d+4*(hi-lo)], row, xf.Alpha)
 	}
+}
+
+// nearestTiled is tiled for a pattern sampled at the nearest pixel, as
+// Skia's raster pipeline samples a repeating image: each pixel center
+// mapped by Map's scale and translation, wrapped into the tile, and
+// rounded down, an exact integer to the pixel before it.
+func nearestTiled(xf *layout.Xform, pt *layout.Pattern, pix, cov, dst []byte, stride, y0, lo, hi, r0, r1 int, rgba []byte) {
+	lw, tw, th := int(xf.W), int(pt.TW), int(pt.TH)
+	m := &pt.Map
+	fw, fh := float32(tw), float32(th)
+	iw, ih := 1/fw, 1/fh
+	for y := max(r0, int(pt.Y)); y < min(r1, int(pt.Y+pt.H)); y++ {
+		iv := nearestIndex(wrapTile(fmaf(float32(y)+0.5, m[3], m[5]), fh, ih), fh)
+		var crow []byte
+		if cov != nil {
+			crow = cov[(y-int(pt.Y))*int(pt.W)+lo-int(pt.X):][:hi-lo]
+		}
+		src := pix[4*((iv+1)*lw+1):][:4*tw]
+		row := rgba[:4*(hi-lo)]
+		for i := range hi - lo {
+			iu := nearestIndex(wrapTile(fmaf(float32(lo+i)+0.5, m[0], m[4]), fw, iw), fw)
+			o, s := row[4*i:4*i+4:4*i+4], src[4*iu:4*iu+4:4*iu+4]
+			c := uint32(255)
+			if crow != nil {
+				c = uint32(crow[i])
+			}
+			for k := range 4 {
+				if c == 255 {
+					o[k] = s[k]
+				} else {
+					o[k] = byte((uint32(s[k])*c + 127) / 255)
+				}
+			}
+		}
+		d := (y-y0)*stride + 4*lo
+		kern.Composite(dst[d:d+4*(hi-lo)], row, xf.Alpha)
+	}
+}
+
+// fmaf is a·b+c rounded once, as Skia's mad.
+func fmaf(a, b, c float32) float32 {
+	return float32(math.FMA(float64(a), float64(b), float64(c)))
+}
+
+// wrapTile is Skia's exclusive_repeat: v wrapped into [0, w).
+func wrapTile(v, w, inv float32) float32 {
+	f := float32(math.Floor(float64(v * inv)))
+	return v - float32(f*w)
+}
+
+// nearestIndex is the pixel Skia's gather takes for coordinate v in a
+// span w pixels long: v clamped inside it, and an exact integer rounded
+// down to the pixel before.
+func nearestIndex(v, w float32) int {
+	v = min(max(v, 0x1p-126), math.Float32frombits(math.Float32bits(w)-1))
+	return int(math.Float32frombits(math.Float32bits(v) - 1))
 }
 
 // wrapMod is v modulo period p, in [0, p).

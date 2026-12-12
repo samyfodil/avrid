@@ -121,7 +121,7 @@ func (e *engine) svg(n dom.Ref, x, y, w, h float32, document bool) {
 }
 
 // svgAt is svg for a document's root laid out at vw×vh, scaled to the
-// box.
+// box's pixels, or to the box itself if e.svgExact.
 func (e *engine) svgAt(n dom.Ref, x, y, w, h, vw, vh float32, document bool) {
 	if e.dry {
 		return
@@ -151,6 +151,9 @@ func (e *engine) svgAt(n dom.Ref, x, y, w, h, vw, vh float32, document bool) {
 		t.f += float32(c.Y) - y
 	} else if vw > 0 && vh > 0 {
 		sx, sy := float32(c.W)/vw, float32(c.H)/vh
+		if e.svgExact {
+			sx, sy = w/vw, h/vh
+		}
 		t = svgXform{a: sx, d: sy, e: float32(float32(c.X) - mul(x, sx)), f: float32(float32(c.Y) - mul(y, sy))}.then(t)
 		e.svgHost.a, e.svgHost.d = sx, sy
 	}

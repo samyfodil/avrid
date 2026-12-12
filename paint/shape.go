@@ -47,12 +47,18 @@ func (q *rrect) straight(y float32) bool {
 		y >= q.y0+max(q.r[0][1], q.r[1][1]) && y+1 <= q.y1-max(q.r[2][1], q.r[3][1])
 }
 
-// fillSpan paints row with color, blended in one rounding if pipe.
-func fillSpan(row []byte, color uint32, pipe bool) {
+// fillSpan paints row with color, blended as fr's pipeline blends it.
+func fillSpan(row []byte, color uint32, fr *frame) {
 	switch {
 	case color>>24 == 0xff:
 		kern.Fill(row, color)
-	case pipe:
+	case fr != nil && fr.lowp:
+		for len(row) > 0 {
+			n := min(len(row)/4, len(opaque))
+			kern.BlendMaskLowp(row, opaque[:n], color)
+			row = row[4*n:]
+		}
+	case fr != nil && fr.pipe:
 		for len(row) > 0 {
 			n := min(len(row)/4, len(opaque))
 			kern.BlendRect(row, 0, opaque[:n], 0, n, 1, color)
@@ -115,7 +121,7 @@ func (f *filler) span(row, rgba []byte, x, y int) {
 	case f.im != nil:
 		imageOver(f, row, x, y)
 	default:
-		fillSpan(row, f.c.Color, f.fr.pipe)
+		fillSpan(row, f.c.Color, f.fr)
 	}
 }
 
@@ -193,7 +199,7 @@ func shape(f *filler, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r
 			}
 			switch starts := f.startsRow(mem, y); {
 			case plain && lo < hi:
-				kern.BlitMask(row[4*lo:4*hi], mask[lo:hi], two[lo:hi], f.c.Color)
+				blitMask(f, row[4*lo:4*hi], mask[lo:hi], two[lo:hi])
 			case plain:
 			case starts != nil && lo < hi:
 				imageRuns(f, row[4*lo:4*hi], mask[lo:hi], starts, x0+lo, y)
@@ -321,13 +327,24 @@ func antiRectRow(r [4]int32, y, x0 int, mask []byte) {
 	}
 }
 
+// blitMask blends f's color into row through coverage mask, and two if
+// not nil, as Skia's legacy blitter does, or its lowp raster pipeline in
+// a frame it draws through that.
+func blitMask(f *filler, row, mask, two []byte) {
+	if f.fr != nil && f.fr.lowp {
+		kern.BlendMaskLowp(row, mask, f.c.Color)
+		return
+	}
+	kern.BlitMask(row, mask, two, f.c.Color)
+}
+
 // coverRow paints row, the pixels from column x0 on row y, with f through
 // coverage mask, which is zero outside [lo, hi).
 func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) {
 	switch {
 	case lo >= hi:
 	case plain:
-		kern.BlitMask(row[4*lo:4*hi], mask[lo:hi], nil, f.c.Color)
+		blitMask(f, row[4*lo:4*hi], mask[lo:hi], nil)
 	case f.g != nil && f.kg != nil && f.sh.Repeated == 0:
 		// In floats, as Skia draws a gradient; a repeated one is drawn
 		// from its tile's pixels.

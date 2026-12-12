@@ -75,6 +75,7 @@ func (p *painter) xformLayers(w, h int) {
 					p.frame.shift = p.frame.org
 				}
 				p.frame.pipe = xf.Pattern != 0
+				p.frame.lowp = xf.Pattern != 0
 				p.add(p.l.Sub.Slice()[xf.Lo:xf.Hi], p.mem.Slice(xf.Buf, uint32(4*xf.W*xf.H)), int(xf.W), int(xf.H), 0)
 				p.frame = outer
 			}

@@ -23,3 +23,40 @@ func LowpLerpX(l, r uint16, t int16) uint16 {
 func LowpLerpY(top, bot uint16, t int16) uint16 {
 	return (uint16(mulhrs(t, int16(int32(bot)-int32(top)))) + bot + top + 0x80) >> 8
 }
+
+// BlendMaskLowp composites color (straight-alpha RGBA, r in the low byte)
+// through an 8-bit mask onto RGBA pixels as Skia's lowp raster pipeline
+// does, each product divided by 256 after adding 255: an opaque color,
+// whose source-over Skia draws as source, lerped to by the coverage; any
+// other premultiplied in floats and rounded to bytes, scaled by the
+// coverage, then laid over the pixel. len(dst) == 4*len(mask).
+func BlendMaskLowp(dst, mask []byte, color uint32) {
+	dst = dst[:4*len(mask)]
+	a := float32(color>>24) * (1.0 / 255)
+	var s [4]uint32
+	for k := range 3 {
+		s[k] = uint32(float32(float32(float32(color>>(8*k)&0xff)*(1.0/255))*a*255) + 0.5)
+	}
+	s[3] = uint32(float32(a*255) + 0.5)
+	for i, m := range mask {
+		if m == 0 {
+			continue
+		}
+		p := dst[4*i : 4*i+4 : 4*i+4]
+		c := uint32(m)
+		if s[3] == 255 {
+			for k := range 4 {
+				p[k] = byte((uint32(p[k])*(255-c) + s[k]*c + 255) >> 8)
+			}
+			continue
+		}
+		var t [4]uint32
+		for k := range 4 {
+			t[k] = (s[k]*c + 255) >> 8
+		}
+		inv := 255 - t[3]
+		for k := range 4 {
+			p[k] = byte(t[k] + (uint32(p[k])*inv+255)>>8)
+		}
+	}
+}

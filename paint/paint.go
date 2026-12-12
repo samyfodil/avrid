@@ -181,9 +181,13 @@ type frame struct {
 	// the page, to sample images as those tiles do.
 	shift [2]int
 	// pipe says that Skia draws into it through its raster pipeline,
-	// blending each color in one rounding, as it draws a pattern's tile,
-	// which has not the N32 pixels its legacy blitters draw.
+	// blending each color in one rounding unless lowp, as it draws a
+	// pattern's tile, which has not the N32 pixels its legacy blitters
+	// draw.
 	pipe bool
+	// lowp says that the pipeline is the lowp one, as in a picture
+	// shader's tile, RGBA pixels of its own.
+	lowp bool
 	// lone are the frames of the commands of boxes Chrome composites in
 	// layers of their own that are painted with the rest, sorted.
 	lone []lone
@@ -548,6 +552,15 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				}
 				continue
 			}
+			if page.lowp {
+				for y := r0; y < r1; y++ {
+					for x := x0; x < x1; x += len(opaque) {
+						n := min(x1-x, len(opaque))
+						kern.BlendMaskLowp(dst[(y-y0)*stride+4*x:], opaque[:n], c.Color)
+					}
+				}
+				continue
+			}
 			if page.pipe {
 				for x := x0; x < x1; x += len(opaque) {
 					n := min(x1-x, len(opaque))
@@ -560,6 +573,13 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			}
 		case layout.CmdMask, layout.CmdMaskTwo, layout.CmdMaskPipe:
 			w := int(c.W)
+			if page.lowp {
+				for y := r0; y < r1; y++ {
+					mrow := c.Mask + uint32((y-int(c.Y))*w+(x0-int(c.X)))
+					kern.BlendMaskLowp(dst[(y-y0)*stride+4*x0:], mem.Slice(mrow, uint32(x1-x0)), c.Color)
+				}
+				continue
+			}
 			if page.pipe || c.Kind == layout.CmdMaskPipe {
 				mrow := c.Mask + uint32((r0-int(c.Y))*w+(x0-int(c.X)))
 				kern.BlendRect(dst[(r0-y0)*stride+4*x0:], stride, mem.Slice(mrow, uint32((r1-r0-1)*w+x1-x0)), w, x1-x0, r1-r0, c.Color)

@@ -183,6 +183,17 @@ func TestRoundSeamsChrome(t *testing.T) {
 	ximgShots(t, []ximgCase{{"roundseams", nil}})
 }
 
+// TestSVGTilesChrome draws an SVG background with a natural size and no
+// viewBox, repeated, spaced, rounded, sized and placed between pixels.
+// Blink stretches it to each tile, and Chrome repeats the tile as a
+// picture shader: Skia draws it into RGBA pixels of its own, the spaced
+// tile rounded up to whole pixels, through its lowp pipeline, and
+// samples that at the nearest pixel. Where the tile is rounded, the
+// circle stretched across it differs at one edge pixel.
+func TestSVGTilesChrome(t *testing.T) {
+	ximgShots(t, []ximgCase{{"svgtiles", []nearBox{{[4]int{0, 100, 140, 180}, 1}, {[4]int{140, 100, 270, 180}, 8}}}})
+}
+
 // TestTranslucentSidesChrome draws borders of fewer than four sides,
 // solid and of one translucent color, which Blink fills as one path, the
 // sides' rectangles whole, nonzero: under transforms, where Skia fills

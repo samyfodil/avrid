@@ -194,7 +194,7 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 			continue
 		}
 		if svg != 0 {
-			e.svgTiles(svg, lim, tx, ty, tw, th, rep)
+			e.svgLayer(svg, size.Flags&style.BgContain != 0, size, pos, rep, tw, th, origin, clip, dest)
 			continue
 		}
 		if pix != 0 {
@@ -561,35 +561,59 @@ func (e *engine) svgBgNatural(root dom.Ref, ow, oh float32) (float32, float32) {
 // svgMaxTiles is how many tiles of an SVG background layer are drawn.
 const svgMaxTiles = 64
 
-// svgTiles draws SVG image root as background tiles tw×th, one at (tx,
-// ty), repeated as rep says within lim.
-func (e *engine) svgTiles(root dom.Ref, lim [4]int32, tx, ty, tw, th float32, rep uint32) {
-	x0, y0 := tx, ty
-	if rep&style.BgNoRepeatX == 0 {
-		x0 -= mul(float32(math.Ceil(float64((tx-float32(lim[0]))/tw))), tw)
+// svgLayer draws SVG image root as a background layer of tiles tw×th,
+// laid out as Blink lays out an image's, spaced or rounded: each tile the
+// image laid out at its natural size, if it has one and no viewBox, and
+// scaled to the tile, as Chrome draws an SVG image.
+func (e *engine) svgLayer(root dom.Ref, contain bool, size, pos style.BgItem, rep uint32, tw, th float32, origin, clip, dest [4]int32) {
+	n := imageTile(contain, tw, th)
+	t, ok := layTiles([2]int32{int32(n[0] * 64), int32(n[1] * 64)}, size, pos, rep, origin, clip, dest)
+	if !ok {
+		return
 	}
-	if rep&style.BgNoRepeatY == 0 {
-		y0 -= mul(float32(math.Ceil(float64((ty-float32(lim[1]))/th))), th)
+	lim, ok := t.lim(clip)
+	lim = [4]int32{max(lim[0], t.dest[0]), max(lim[1], t.dest[1]), min(lim[2], t.dest[2]), min(lim[3], t.dest[3])}
+	if !ok || lim[2] <= lim[0] || lim[3] <= lim[1] {
+		return
+	}
+	at, space := t.floats()
+	cs := [2]float32{float32(t.tile[0]) / 64, float32(t.tile[1]) / 64}
+	ref := [2]float32{float32(t.ref[0]) / 64, float32(t.ref[1]) / 64}
+	vw, vh := cs[0], cs[1]
+	if nw, nh, _ := e.svgNatural(root); nw > 0 && nh > 0 {
+		if _, ok := e.svgViewBox(root); !ok {
+			vw, vh = nw, nh
+		}
+	}
+	if !t.one && e.xformRec == 0 && e.svgPatterns == 0 && e.svgFilters == 0 && e.svgTile(root, lim, at, ref, space, vw, vh) {
+		return
+	}
+	var first [2]float32
+	for a := range 2 {
+		first[a] = at[a]
+		if step := ref[a] + space[a]; !t.once[a] && step > 0 {
+			first[a] -= mul(float32(math.Ceil(float64((at[a]-float32(lim[a]))/step))), step)
+		}
 	}
 	saved := e.list.clip
 	k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
 	k.X, k.Y, k.W, k.H = lim[0], lim[1], lim[2]-lim[0], lim[3]-lim[1]
-	n, c0 := 0, e.list.Cmds.Len()
-	for y := y0; y < float32(lim[3]) && n < svgMaxTiles; y += th {
-		for x := x0; x < float32(lim[2]) && n < svgMaxTiles; x += tw {
-			if x+tw > float32(lim[0]) && y+th > float32(lim[1]) {
-				e.svg(root, x, y, tw, th, true)
-				n++
+	n0, c0 := 0, e.list.Cmds.Len()
+	for y := first[1]; y < float32(lim[3]) && n0 < svgMaxTiles; y += ref[1] + space[1] {
+		for x := first[0]; x < float32(lim[2]) && n0 < svgMaxTiles; x += ref[0] + space[0] {
+			if x+ref[0] > float32(lim[0]) && y+ref[1] > float32(lim[1]) {
+				e.svgAt(root, x, y, ref[0], ref[1], vw, vh, true)
+				n0++
 			}
-			if rep&style.BgNoRepeatX != 0 {
+			if t.once[0] {
 				break
 			}
 		}
-		if rep&style.BgNoRepeatY != 0 {
+		if t.once[1] {
 			break
 		}
 	}
-	if n > 1 {
+	if n0 > 1 {
 		// Chrome repeats the image as a shader, its tile drawn through
 		// Skia's raster pipeline.
 		for i := c0; i < e.list.Cmds.Len(); i++ {
@@ -599,6 +623,53 @@ func (e *engine) svgTiles(root dom.Ref, lim [4]int32, tx, ty, tw, th float32, re
 		}
 	}
 	e.list.clip = saved
+}
+
+// svgTile draws SVG image root's background tiles, ref apart plus space
+// and one at at, within lim, as Blink's DrawPatternForContainer draws
+// them: a picture shader, which Skia draws into a bitmap of the spaced
+// tile's size rounded up to whole pixels, the image laid out at vw×vh
+// and scaled to fill the tile in it, and repeats, sampled at the nearest
+// pixel.
+func (e *engine) svgTile(root dom.Ref, lim [4]int32, at, ref, space [2]float32, vw, vh float32) bool {
+	sw, sh := ref[0]+space[0], ref[1]+space[1]
+	tw, th := math.Ceil(float64(sw)), math.Ceil(float64(sh))
+	if !(tw >= 1 && th >= 1) || tw*th > maxTile {
+		return false
+	}
+	kx, ky := float32(tw)/sw, float32(th)/sh
+
+	key := e.list.key
+	g := e.newGroup(key/nPhases, uint8(key%nPhases), 0, 255, false)
+	e.list.setKey(g*nPhases + phaseInline)
+	rec := e.list.add(cmdXform, lim[0], lim[1], lim[2]-lim[0], lim[3]-lim[1], 0, 0)
+	e.groups.At(int(g)).xform = uint32(rec + 1)
+	bounds, clip, listClip, geom := e.svgBounds, e.svgClip, e.list.clip, e.svgGeom
+	e.svgClip, e.list.clip, e.svgGeom = svgMask{}, 0, svgGeom{}
+	e.svgPatterns++
+	e.svgExact = true
+	e.svgAt(root, 0, 0, mul(ref[0], kx), mul(ref[1], ky), vw, vh, true)
+	e.svgExact = false
+	// The tile, drawn from its origin as Skia draws it, goes to the corner
+	// of the area it covers, so that it moves with the box.
+	e.list.translate(rec+1, e.list.Cmds.Len(), lim[0], lim[1])
+	e.svgPatterns--
+	e.svgBounds, e.svgClip, e.list.clip, e.svgGeom = bounds, clip, listClip, geom
+	e.list.setKey(key)
+
+	// SkPictureShader's image shader maps by the inverse of the
+	// pattern's translation and the scale 1/k.
+	ix, iy := 1/(1/kx), 1/(1/ky)
+	c := e.list.Cmds.At(rec)
+	c.Mask = e.frame.Alloc(uint32(unsafe.Sizeof(Xform{})+unsafe.Sizeof(Pattern{})), 4)
+	xf := (*Xform)(e.mem.Ptr(c.Mask))
+	xf.M = [6]float32{1, 0, 0, 1, 0, 0}
+	xf.Pattern = c.Mask + pagemem.Ref(unsafe.Sizeof(Xform{}))
+	*(*Pattern)(e.mem.Ptr(xf.Pattern)) = Pattern{
+		X: lim[0], Y: lim[1], W: lim[2] - lim[0], H: lim[3] - lim[1], TW: int32(tw), TH: int32(th),
+		Map: [6]float32{ix, 0, 0, iy, -mul(at[0], ix), -mul(at[1], iy)}, Nearest: true,
+	}
+	return true
 }
 
 // gradSlot caches the Gradient made for an image at one tile size.
