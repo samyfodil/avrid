@@ -500,7 +500,14 @@ func (c *Conn) closing(data []byte) error {
 	sent := c.closeSent
 	c.wmu.Unlock()
 	if !sent {
-		c.WriteClose(e.Code, "")
+		// A client's answer echoes the status and reason, as Chrome's
+		// WebSocketChannel::RespondToClosingHandshake does; a server's
+		// only the status.
+		reason := ""
+		if c.client {
+			reason = e.Reason
+		}
+		c.WriteClose(e.Code, reason)
 	}
 	if !c.client {
 		c.conn.Close()

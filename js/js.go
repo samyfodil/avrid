@@ -33,7 +33,6 @@ import (
 	"github.com/samyfodil/avrid/gpu"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
-	"github.com/samyfodil/avrid/websocket"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -170,7 +169,7 @@ type Options struct {
 	// Socket opens the WebSockets of the page's scripts, until ctx is
 	// done; without it they open with the least of a handshake, without
 	// cookies.
-	Socket func(ctx context.Context, req *SocketRequest) (*websocket.Conn, error)
+	Socket func(ctx context.Context, req *SocketRequest) (Socket, error)
 	// Stream answers the requests of EventSource, as Fetch answers
 	// fetch's, with the body read as it comes, until ctx is done; without
 	// it the body comes whole, through Fetch.
@@ -365,6 +364,8 @@ type Runtime struct {
 	// by number, socketNext the last number given.
 	sockets    map[int]*socket
 	socketNext int
+	// socketGone closes as the runtime does, for SocketRequest.Gone.
+	socketGone chan struct{}
 	// streams are the event streams of the runtime's EventSources being
 	// read, by number, streamNext the last number given.
 	streams    map[int]*stream

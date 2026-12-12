@@ -96,7 +96,7 @@ class WebSocket extends g.EventTarget {
 	get readyState() { return socket(this).state; }
 	get bufferedAmount() {
 		const s = socket(this);
-		return s.buffered + s.after;
+		return s.routed ? 0 : s.buffered + s.after;
 	}
 	get extensions() { return socket(this).extensions; }
 	get protocol() { return socket(this).protocol; }
@@ -140,6 +140,7 @@ class WebSocket extends g.EventTarget {
 		n = typeof out === 'string' ? utf8(out) : out.byteLength;
 		if (s.state === CONNECTING) throw new DOMException(failed('send') + 'Still in CONNECTING state.', 'InvalidStateError');
 		if (s.state === CLOSING || s.state === CLOSED) {
+			if (s.routed) throw new DOMException('WebSocket is already in CLOSING or CLOSED state.');
 			s.after += n;
 			return;
 		}
@@ -170,6 +171,7 @@ function happened(ws, s, kind, sent, a, b, c, d) {
 		s.state = OPEN;
 		s.protocol = a;
 		s.extensions = b;
+		s.routed = c;
 		api.fireNative(ws, new g.Event('open'));
 		return;
 	case 'message':
@@ -179,6 +181,15 @@ function happened(ws, s, kind, sent, a, b, c, d) {
 		return;
 	case 'closing':
 		if (s.state === OPEN) s.state = CLOSING;
+		return;
+	case 'error':
+		api.fireNative(ws, new g.Event('error'));
+		return;
+	case 'closed':
+		// A route stands in for the socket and closes it as it says.
+		if (d) api.fireNative(ws, new g.Event('error'));
+		s.state = CLOSED;
+		api.fireNative(ws, new g.CloseEvent('close', { wasClean: c, code: a, reason: b }));
 		return;
 	case 'close': {
 		let code = a, reason = b, error = d;

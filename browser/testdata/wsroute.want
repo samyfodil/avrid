@@ -1,0 +1,155 @@
+== late
+page: created 0 ws://HOST/late true
+page: open 1 protocol= extensions=
+page: message text mocked origin=ws://HOST
+page: close 1000 "" true 3
+route: routed ws://HOST/late
+== mock
+page: created 0 ws://HOST/mock true
+page: open 1 protocol=p1 extensions=
+page: message text pong origin=ws://HOST
+page: message buffer 010203fe origin=ws://HOST
+page: closing 2 0
+page: close 3001 "page bye" true 3
+route: handler ws://HOST/mock
+route: page sent text ping
+route: page sent binary 010203
+== mockclose
+page: created 0 ws://HOST/mockclose true
+page: open 1 protocol= extensions=
+page: message text welcome origin=ws://HOST
+page: message blob 2 origin=ws://HOST
+page: close 4002 "route bye" true 3
+route: page sent text bye
+== mocknocode
+page: created 0 ws://HOST/mocknocode true
+page: open 1 protocol= extensions=
+page: close 0 "" true 3
+route: page sent text x
+== mockonclose
+page: created 0 ws://HOST/mockonclose true
+page: open 1 protocol= extensions=
+page: state 2
+page: Error: WebSocket is already in CLOSING or CLOSED state.
+route: page closed 0 ""
+== pass
+page: created 0 ws://HOST/pass true
+page: open 1 protocol=p2 extensions=permessage-deflate
+page: message text hello /pass origin=ws://HOST
+page: message text echo a origin=ws://HOST
+page: message blob 2 origin=ws://HOST
+page: close 3003 "" true 3
+server /pass: open protocol="p2"
+server /pass: text a
+server /pass: binary 09
+server /pass: close 3003 "x" clean=true
+== rewrite
+page: created 0 ws://HOST/rewrite true
+page: open 1 protocol= extensions=permessage-deflate
+page: message text to-page hello /rewrite origin=ws://HOST
+page: message text to-page echo to-server a origin=ws://HOST
+page: message buffer 0708ff origin=ws://HOST
+page: close 4001 "server bye" true 3
+route: server url ws://HOST/rewrite
+route: server sent text hello /rewrite
+route: page sent text a
+route: page sent binary 0708
+route: server sent text echo to-server a
+route: server sent binary 0708ff
+route: page sent text close-me
+server /rewrite: open protocol=""
+server /rewrite: text to-server a
+server /rewrite: binary 0708
+server /rewrite: text close-me
+server /rewrite: close 4001 "server bye" clean=true
+== serverclose
+page: created 0 ws://HOST/serverclose true
+page: open 1 protocol= extensions=permessage-deflate
+page: message text hello /serverclose origin=ws://HOST
+page: close 4500 "replaced" true 3
+route: server closed 4001 "server bye"
+server /serverclose: open protocol=""
+server /serverclose: text close-me
+server /serverclose: close 4001 "server bye" clean=true
+== pageclose
+page: created 0 ws://HOST/pageclose true
+page: open 1 protocol= extensions=permessage-deflate
+page: message text hello /pageclose origin=ws://HOST
+page: close 4600 "" true 3
+route: page closed 3008 "p8"
+route: page closed 4600 ""
+server /pageclose: open protocol=""
+server /pageclose: close 4600 "route closes" clean=true
+== ctx
+page: created 0 ws://HOST/ctxa true
+page: open 1 protocol= extensions=permessage-deflate
+page: message text hello /ctxa origin=ws://HOST
+page: close 1000 "" true 3
+page: created 0 ws://HOST/ctxpage true
+page: open 1 protocol= extensions=
+page: message text from page route origin=ws://HOST
+page: close 1000 "done" true 3
+route: context route ws://HOST/ctxa
+route: page route ws://HOST/ctxpage
+server /ctxa: open protocol=""
+server /ctxa: close 1000 "" clean=true
+== plain
+page: created 0 ws://HOST/plain true
+page: open 1 protocol= extensions=permessage-deflate
+page: message text hello /plain origin=ws://HOST
+page: message text echo a origin=ws://HOST
+page: close 1000 "" true 3
+server /plain: open protocol=""
+server /plain: text a
+server /plain: close 1000 "done" clean=true
+== refused
+page: created 0 ws://HOST/refused true
+page: error 0
+page: close 1006 "" false 3
+server /refused: refused
+== early
+page: created 0 ws://HOST/early true
+page: open 1 protocol= extensions=
+page: message text early to page origin=ws://HOST
+page: message text hello /early origin=ws://HOST
+page: message text echo early to server origin=ws://HOST
+page: message text echo z origin=ws://HOST
+page: close 1000 "" true 3
+server /early: open protocol=""
+server /early: text early to server
+server /early: text z
+server /early: close 1000 "" clean=true
+== worker
+page: worker got hello /wmock
+server /wmock: open protocol=""
+server /wmock: close 1000 "" clean=true
+== nav
+page: created 0 ws://HOST/nav true
+page: open 1 protocol= extensions=permessage-deflate
+page: message text hello /nav origin=ws://HOST
+route: page closed 0 ""
+route: server closed 0 ""
+server /nav: open protocol=""
+server /nav: close 1001 "" clean=true
+== late2
+page: created 0 ws://HOST/late2 true
+page: open 1 protocol= extensions=
+page: message text mocked origin=ws://HOST
+page: close 1000 "" true 3
+route: routed ws://HOST/late2
+== after
+route mockonclose: page closed 0 ""
+route serverclose: server closed 0 ""
+route pageclose: page closed 0 ""
+== fresh
+page: created 0 ws://HOST/fresh true
+page: open 1 protocol= extensions=permessage-deflate
+page: message text hello /fresh origin=ws://HOST
+page: close 1000 "" true 3
+page: created 0 ws://HOST/fresh2 true
+page: open 1 protocol= extensions=
+page: message text mocked origin=ws://HOST
+page: close 1000 "" true 3
+route: routed ws://HOST/fresh2
+server /fresh: open protocol=""
+server /fresh: close 1000 "" clean=true

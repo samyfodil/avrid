@@ -138,8 +138,14 @@ type Options struct {
 	// while watched reports true.
 	intercept func(*Request, *gate) *routeAnswer
 	routed    func() bool
-	observe   func(netEvent)
-	watched   func() bool
+	// socketsRouted, if set, reports whether any route stands in for
+	// WebSockets, from when a document loaded then has a route stand in
+	// for each, and socketRoute is what hands a WebSocket to a URL to the
+	// route that does, nil if none does.
+	socketsRouted func() bool
+	socketRoute   func(u string) func(*mockSocket)
+	observe       func(netEvent)
+	watched       func() bool
 	// chooser, if set, is told of each file picker a page opens for file
 	// input in, on the page's goroutine, and reports whether it takes it
 	// in place of PickFiles.

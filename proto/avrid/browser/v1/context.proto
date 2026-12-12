@@ -53,6 +53,8 @@ service ContextService {
   rpc Route(RouteRequest) returns (RouteResponse);
   rpc RouteFetch(RouteFetchRequest) returns (RouteFetchResponse);
   rpc Unroute(UnrouteRequest) returns (UnrouteResponse);
+  rpc RouteWebSocket(RouteWebSocketRequest) returns (RouteWebSocketResponse);
+  rpc WebSocketRouteCall(WebSocketRouteCallRequest) returns (WebSocketRouteCallResponse);
   rpc SetExtraHTTPHeaders(SetExtraHTTPHeadersRequest) returns (SetExtraHTTPHeadersResponse);
   rpc WatchRequests(WatchRequestsRequest) returns (WatchRequestsResponse);
   rpc SetInputFiles(SetInputFilesRequest) returns (SetInputFilesResponse);
@@ -180,6 +182,8 @@ message EventsResponse {
     RouteAsk route = 8;
     NetEvent net = 9;
     FileChooser file_chooser = 10;
+    WebSocketRouted web_socket_routed = 11;
+    WebSocketRouteEvent web_socket_event = 12;
   }
 }
 
@@ -763,6 +767,57 @@ message RouteRequest {
 }
 
 message RouteResponse {}
+
+// RouteWebSocketRequest has the child hand the WebSockets of page_id, or
+// of the context's pages if 0, whose URL matches to route route_id.
+message RouteWebSocketRequest {
+  uint64 page_id = 1;
+  uint64 route_id = 2;
+  string glob = 3;
+  string regexp = 4;
+}
+
+message RouteWebSocketResponse {}
+
+// WebSocketRouted tells the parent of WebSocket socket_id, to url, which
+// route route_id is to handle, one of the context's if context, else of
+// the page's.
+message WebSocketRouted {
+  uint64 route_id = 1;
+  uint64 socket_id = 2;
+  string url = 3;
+  bool context = 4;
+}
+
+// WebSocketMessage is a message of a WebSocket.
+message WebSocketMessage {
+  bytes data = 1;
+  bool binary = 2;
+}
+
+// WebSocketRouteEvent tells the parent's route of socket_id what the page
+// or the server did: kind is a socketEventKind.
+message WebSocketRouteEvent {
+  uint64 socket_id = 1;
+  int32 kind = 2;
+  WebSocketMessage message = 3;
+  int32 code = 4;
+  string reason = 5;
+  bool was_clean = 6;
+}
+
+// WebSocketRouteCallRequest is what the parent's route does to socket_id:
+// op is a socketOp.
+message WebSocketRouteCallRequest {
+  uint64 socket_id = 1;
+  int32 op = 2;
+  WebSocketMessage message = 3;
+  int32 code = 4;
+  string reason = 5;
+  bool was_clean = 6;
+}
+
+message WebSocketRouteCallResponse {}
 
 message UnrouteRequest {
   uint64 page_id = 1;

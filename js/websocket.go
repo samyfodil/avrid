@@ -24,6 +24,67 @@ type SocketRequest struct {
 	Origin    string
 	Referrer  string
 	Isolation Isolation
+	// Gone closes as the runtime of the script does.
+	Gone <-chan struct{}
+	// Worker reports whether a worker's script opens the socket.
+	Worker bool
+}
+
+// A Socket is the connection under a script's WebSocket, which one
+// goroutine reads while another writes: a *websocket.Conn as ConnSocket
+// makes it one, or what stands in for it.
+type Socket interface {
+	// Opened is the subprotocol and extensions the socket opened with,
+	// and whether a route stands in for it, which has the script's
+	// WebSocket throw on a send once it is closing and buffer nothing,
+	// as Playwright's routed sockets do.
+	Opened() (protocol, extensions string, routed bool)
+	// OnClosing has f called as the other end starts to close the
+	// socket.
+	OnClosing(f func())
+	// ReadMessage is the next message, of op websocket.Text or Binary;
+	// its error is SocketError for an error event that leaves the socket
+	// as it is, a *SocketClosed or a *websocket.CloseError as it closes.
+	ReadMessage() (op int, data []byte, err error)
+	WriteMessage(op int, data []byte) error
+	// WriteClose starts the closing handshake, with no status for code
+	// websocket.CloseNoStatus.
+	WriteClose(code int, reason string) error
+	// Close ends the socket at once, and Leave as its document goes
+	// away.
+	Close() error
+	Leave()
+}
+
+// SocketError, from a Socket's ReadMessage, fires an error event at the
+// script's WebSocket and leaves it as it is.
+var SocketError = errors.New("js: socket error event")
+
+// SocketClosed, from a Socket's ReadMessage, or from Options.Socket in
+// place of the socket, closes the script's WebSocket with a close event
+// of Code, Reason and WasClean as they are, after an error event if
+// Errored.
+type SocketClosed struct {
+	Code     int
+	Reason   string
+	WasClean bool
+	Errored  bool
+}
+
+func (e *SocketClosed) Error() string { return "js: socket closed" }
+
+// ConnSocket is c as a Socket.
+func ConnSocket(c *websocket.Conn) Socket { return connSocket{c} }
+
+type connSocket struct{ *websocket.Conn }
+
+func (c connSocket) Opened() (string, string, bool) { return c.Protocol, c.Extensions, false }
+
+func (c connSocket) OnClosing(f func()) { c.Closing = f }
+
+func (c connSocket) Leave() {
+	c.WriteClose(goingAway, "")
+	c.Close()
 }
 
 // handshakeTimeout is how long Chrome waits for a WebSocket to open.
@@ -86,7 +147,10 @@ func (r *Runtime) socketHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			return undef, err
 		}
 		iso := r.isolation()
-		req := &SocketRequest{URL: c.Argument(0).String(), Protocols: protocols, Origin: iso.Origin, Referrer: r.page.URL(), Isolation: iso}
+		if r.socketGone == nil {
+			r.socketGone = make(chan struct{})
+		}
+		req := &SocketRequest{URL: c.Argument(0).String(), Protocols: protocols, Origin: iso.Origin, Referrer: r.page.URL(), Isolation: iso, Gone: r.socketGone, Worker: r.isWorker}
 		ctx, cancel := context.WithCancel(context.Background())
 		r.socketNext++
 		s := &socket{id: r.socketNext, cancel: cancel, fire: c.Argument(2).Keep(), more: make(chan struct{}, 1)}
@@ -153,16 +217,31 @@ func (r *Runtime) runSocket(ctx context.Context, s *socket, req *SocketRequest) 
 		err = ctx.Err()
 	}
 	if err != nil {
+		var sc *SocketClosed
+		if errors.As(err, &sc) {
+			r.socketEvent(s, "closed", sc.Code, sc.Reason, sc.WasClean, sc.Errored)
+			return
+		}
 		r.socketEvent(s, "close", websocket.CloseAbnormal, "", false, true)
 		return
 	}
-	r.socketEvent(s, "open", conn.Protocol, conn.Extensions)
-	conn.Closing = func() { r.socketEvent(s, "closing") }
+	protocol, extensions, routed := conn.Opened()
+	r.socketEvent(s, "open", protocol, extensions, routed)
+	conn.OnClosing(func() { r.socketEvent(s, "closing") })
 	done := make(chan struct{})
 	panics.Go(func() {
 		defer close(done)
 		for {
 			op, b, err := conn.ReadMessage()
+			if err == SocketError {
+				r.socketEvent(s, "error")
+				continue
+			}
+			var sc *SocketClosed
+			if errors.As(err, &sc) {
+				r.socketEvent(s, "closed", sc.Code, sc.Reason, sc.WasClean, sc.Errored)
+				return
+			}
 			if err != nil {
 				e := &websocket.CloseError{Code: websocket.CloseAbnormal}
 				errors.As(err, &e)
@@ -185,8 +264,7 @@ func (r *Runtime) runSocket(ctx context.Context, s *socket, req *SocketRequest) 
 		case <-done:
 			return
 		case <-ctx.Done():
-			conn.WriteClose(goingAway, "")
-			conn.Close()
+			conn.Leave()
 			<-done
 			return
 		}
@@ -225,7 +303,7 @@ func (r *Runtime) socketEvent(s *socket, kind string, args ...any) {
 			}
 			vals = append(vals, r.val(a))
 		}
-		if kind == "close" {
+		if kind == "close" || kind == "closed" {
 			delete(r.sockets, s.id)
 			s.cancel()
 		}
@@ -239,11 +317,15 @@ func (r *Runtime) socketClose() {
 		s.cancel()
 	}
 	r.sockets = nil
+	if r.socketGone != nil {
+		close(r.socketGone)
+		r.socketGone = nil
+	}
 }
 
 // dialSocket opens the WebSocket req asks for with the least of a
 // handshake, without the browser's headers or cookies.
-func dialSocket(ctx context.Context, req *SocketRequest) (*websocket.Conn, error) {
+func dialSocket(ctx context.Context, req *SocketRequest) (Socket, error) {
 	u, err := url.Parse(req.URL)
 	if err != nil {
 		return nil, err
@@ -255,5 +337,8 @@ func dialSocket(ctx context.Context, req *SocketRequest) (*websocket.Conn, error
 		h = append(h, [2]string{"Sec-WebSocket-Protocol", strings.Join(req.Protocols, ", ")})
 	}
 	c, _, err := websocket.Dial(ctx, &websocket.Handshake{URL: u, Header: h, Key: key, Protocols: req.Protocols})
-	return c, err
+	if err != nil {
+		return nil, err
+	}
+	return ConnSocket(c), nil
 }

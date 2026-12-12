@@ -100,7 +100,9 @@ no one load them, or any page.
 
 The same network serves scripts: `fetch`, XHR, beacons, streamed responses for `EventSource` and
 `fetch` bodies, WebSockets (`browser/websocket.go`, package `websocket`), module and worker
-scripts. `browser/timing.go` times each fetch phase by phase for the resource timing entries.
+scripts. A WebSocket answers the server's closing frame with its status and reason, as Chrome
+does. A route of the automation API stands in for a page's WebSocket through a `js.Socket` of its
+own (`browser/wsroute.go`). `browser/timing.go` times each fetch phase by phase for the resource timing entries.
 
 Every request passes one gate (`browser/gate.go`): documents, subresources, scripts' fetches,
 streams and WebSockets, and each redirect they follow. It holds the `file:` rule and counts the

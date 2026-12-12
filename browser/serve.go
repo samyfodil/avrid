@@ -92,6 +92,10 @@ type server struct {
 	questions map[uint64]chan *browserv1.EventsRequest
 	question  uint64
 	asking    map[uint64]*Route
+	// sockets are the WebSockets the parent's routes stand in for, by
+	// number, socket the last number given.
+	sockets map[uint64]*mockSocket
+	socket  uint64
 
 	net serverNet
 

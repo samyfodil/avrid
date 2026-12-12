@@ -338,9 +338,32 @@ func (g *gate) ownStream(r *Request) (*js.Stream, error) {
 	return &js.Stream{Status: rep.Status, Header: rep.Header, URL: rep.URL, Body: io.NopCloser(bytes.NewReader(body))}, nil
 }
 
-// socket opens the WebSocket req asks for. It is in flight while its
+// socket opens the WebSocket req asks for. In a document loaded while
+// a route stood in for WebSockets, mocked, a route that matches handles
+// it, and with none a mock passes it through, as Playwright's mock of
+// WebSocket, which it puts in each such document, does. Workers' sockets
+// are not routed, as Playwright's routes stand in only for those of
+// documents.
+func (g *gate) socket(ctx context.Context, req *js.SocketRequest, mocked bool) (js.Socket, error) {
+	if mocked && !req.Worker {
+		m := newMockSocket(req, func(ctx context.Context) (*websocket.Conn, error) { return g.dial(ctx, req) })
+		if attach := g.opt.socketRoute(req.URL); attach != nil {
+			attach(m)
+		} else {
+			m.passThrough()
+		}
+		return m.wait(ctx)
+	}
+	c, err := g.dial(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return js.ConnSocket(c), nil
+}
+
+// dial opens the WebSocket req asks for. It is in flight while its
 // handshake is, as only requests count.
-func (g *gate) socket(ctx context.Context, req *js.SocketRequest) (c *websocket.Conn, err error) {
+func (g *gate) dial(ctx context.Context, req *js.SocketRequest) (c *websocket.Conn, err error) {
 	defer g.begin()()
 	defer panics.Catch(&err)
 	return g.net.socket(ctx, req)

@@ -217,7 +217,7 @@ func (c *Context) tabOptions(p *Page) Options {
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
-		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, observe: p.observe, watched: p.watched, chooser: p.fileChooser, clock: c.startClock,
+		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, clock: c.startClock,
 		httpCache: c.cache, clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
 }
 

@@ -535,9 +535,41 @@ routes, extra headers and request events sit, so documents, subresources, `fetch
 
 `Request.Header` holds the headers the page set and the extra headers, not the ones the network
 adds itself (`User-Agent`, `Accept`, `Referer`, client hints) that Playwright's `headers()` also
-lists. WebSocket routing (`routeWebSocket`) is not there yet.
-`TestRoutingChrome` checks all of the above against Chrome 143 through Playwright 1.58, in process
-and in a child process.
+lists. `TestRoutingChrome` checks all of the above against Chrome 143 through Playwright 1.58, in
+process and in a child process.
+
+`RouteWebSocket`, on a page or a context, has a handler stand in for the WebSockets a page's
+documents open to URLs that match a `URLPattern`, as Playwright's `routeWebSocket` does: the route
+added last that matches, a page's before its context's, handles a socket, and no other does. As
+under Playwright, whose mock of `WebSocket` is an init script, only the documents loaded while a
+route was set up on the page or its context have their sockets routed, by the routes there are
+when a socket opens; one no route matches there passes through to the server. Workers' sockets
+are not routed. The handler gets a `WebSocketRoute`, the page's side of the socket, with its
+`URL`:
+
+- Until the handler calls `ConnectToServer`, the socket is a mock: it opens once the handler
+  returns, or as the route first sends it a message, with the first subprotocol the page asked for
+  and no extensions, and what the page sends goes to the `OnMessage` handler, if any.
+- `ConnectToServer` opens the socket to the server as the page would have, with its cookies, and
+  is the server's side of the route. The page's socket opens with the server's, with its
+  subprotocol and extensions, unless the route sent the page a message first. From then each
+  side's messages go to the other, and a close at either end closes the other with its code and
+  reason, unless an `OnMessage` or `OnClose` handler on that side takes them; a server that
+  refuses the handshake fails the page's socket.
+- `Send` and `SendText` send to that side, and `Close` closes it with a code and reason, 0 for
+  none, which the page sees as code 0, as under Playwright; `OnClose` is told the code the page
+  or the server closed with, 0 for none. The page's socket throws on a send once it is closing,
+  and its `bufferedAmount` stays 0, as Playwright's mock has them. Once both sides have closed,
+  what the route does to them is lost.
+- What `OnMessage` and `OnClose` are told of runs one at a time, in order, on a goroutine of the
+  socket's, from when the route's handler returns. As the page's document goes away, the socket
+  to the server closes with 1001, and both sides' `OnClose` handlers of each socket the document
+  routed, closed or not, are told code 0, as Playwright tells them.
+
+`TestRouteWebSocketChrome` checks this against Chrome 143 through Playwright 1.58, in process and
+in a child process: mocked sockets, passing through, messages rewritten each way, text and binary,
+closes by the page, the server and the route with codes and reasons, a refused server, a worker's
+socket, the document going away, and documents loaded before and after a route was set up.
 
 avrid enforces CORS on a page's http and https requests as Chrome does. While any route is set up
 it does as Playwright has Chrome do: a request that needs a preflight is let through without one
@@ -858,8 +890,9 @@ out of memory) and pages that hang. The API is the same, and the automation test
   on Linux, macOS and Windows alike, with ConnectRPC: the service is
   `proto/avrid/browser/v1/context.proto`, and `buf generate` writes its Go into `gen/` with
   vtprotobuf's marshaling. Each call of the API is one unary call; one stream carries console
-  messages, page errors, dialogs and the questions of the navigation and `Fetch` hooks out, and
-  their answers back. A locator goes to the child as its steps, with its selectors and regular
+  messages, page errors, dialogs, the questions of the navigation and `Fetch` hooks and what the
+  pages and servers of routed WebSockets do out, and the answers back; what a WebSocket's route
+  does to it is a unary call. A locator goes to the child as its steps, with its selectors and regular
   expressions as text, which the child parses again.
 - The handlers and hooks run in the parent, on goroutines of the parent's. A dialog or a hook's
   question holds the page until it is answered, as in process. Console messages and errors do

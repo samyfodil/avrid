@@ -359,7 +359,10 @@ func (b *Tab) start(to navigation, from string) {
 				b.setFullscreen(on)
 			}
 		}}
-	opt.Socket = b.gate.socket
+	mocked := b.opt.socketsRouted != nil && b.opt.socketsRouted()
+	opt.Socket = func(ctx context.Context, req *js.SocketRequest) (js.Socket, error) {
+		return b.gate.socket(ctx, req, mocked)
+	}
 	opt.Stream = func(ctx context.Context, req *js.Request) (*js.Stream, error) {
 		return b.gate.stream(ctx, scriptRequest(req, u))
 	}

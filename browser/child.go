@@ -63,6 +63,8 @@ type child struct {
 	// started, is dropped in time.
 	refusals map[uint64]error
 	order    []uint64
+	// sockets are the routes of the child's WebSockets, by its number.
+	sockets map[uint64]*socketRouting
 	// taken counts the events received and handled, and more is closed
 	// when it next grows; lost is closed once no more can come.
 	taken uint64
@@ -254,6 +256,10 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 		go ch.routed(p, ev, e.Route)
 	case *browserv1.EventsResponse_Net:
 		ch.netEvent(p, e.Net)
+	case *browserv1.EventsResponse_WebSocketRouted:
+		ch.socketRouted(p, e.WebSocketRouted)
+	case *browserv1.EventsResponse_WebSocketEvent:
+		ch.socketEvent(e.WebSocketEvent)
 	case *browserv1.EventsResponse_FileChooser:
 		if p != nil {
 			p.choosers.tell(&FileChooser{p: p, ref: e.FileChooser.Ref, multiple: e.FileChooser.Multiple})

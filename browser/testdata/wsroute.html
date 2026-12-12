@@ -1,0 +1,109 @@
+<!doctype html><script>
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+function sock(path, protocols, binaryType) {
+  const log = [];
+  const u = 'ws://' + location.host + path;
+  const ws = protocols ? new WebSocket(u, protocols) : new WebSocket(u);
+  if (binaryType) ws.binaryType = binaryType;
+  const h = s => String(s).replaceAll(location.host, 'HOST');
+  log.push('created ' + ws.readyState + ' ' + h(ws.url) + ' ' + (ws instanceof WebSocket));
+  ws.onopen = () => log.push('open ' + ws.readyState + ' protocol=' + ws.protocol + ' extensions=' + ws.extensions);
+  ws.onerror = () => log.push('error ' + ws.readyState);
+  ws.onmessage = e => { const d = e.data; log.push('message ' + (typeof d === 'string' ? 'text ' + d : d instanceof Blob ? 'blob ' + d.size : 'buffer ' + hex(d)) + ' origin=' + h(e.origin)); };
+  ws.onclose = e => log.push('close ' + e.code + ' ' + JSON.stringify(e.reason) + ' ' + e.wasClean + ' ' + ws.readyState);
+  const until = (p, n = 1, ms = 3000) => new Promise(r => {
+    const end = Date.now() + ms;
+    const t = setInterval(() => {
+      if (log.filter(l => l.startsWith(p)).length >= n) { clearInterval(t); r(); }
+      else if (Date.now() > end) { clearInterval(t); log.push('timeout ' + p); r(); }
+    }, 5);
+  });
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  return { ws, log, until, sleep };
+}
+async function mock() {
+  const s = sock('/mock', ['p1', 'p2'], 'arraybuffer');
+  await s.until('open'); s.ws.send('ping'); s.ws.send(new Uint8Array([1, 2, 3]));
+  await s.until('message', 2); s.ws.close(3001, 'page bye'); s.log.push('closing ' + s.ws.readyState + ' ' + s.ws.bufferedAmount);
+  await s.until('close'); return s.log;
+}
+async function mockclose() {
+  const s = sock('/mockclose');
+  await s.until('message', 2); s.ws.send('bye');
+  await s.until('close'); return s.log;
+}
+async function mocknocode() {
+  const s = sock('/mocknocode');
+  await s.until('open'); s.ws.send('x');
+  await s.until('close'); return s.log;
+}
+async function mockonclose() {
+  const s = sock('/mockonclose');
+  await s.until('open'); s.ws.close();
+  await s.sleep(300); s.log.push('state ' + s.ws.readyState);
+  try { s.ws.send('late'); s.log.push('sent late ' + s.ws.bufferedAmount); } catch (e) { s.log.push(e.name + ': ' + e.message); }
+  return s.log;
+}
+async function pass() {
+  const s = sock('/pass', ['p2']);
+  await s.until('message'); s.ws.send('a'); s.ws.send(new Uint8Array([9]).buffer);
+  await s.until('message', 3); s.ws.close(3003, 'x');
+  await s.until('close'); return s.log;
+}
+async function rewrite() {
+  const s = sock('/rewrite', undefined, 'arraybuffer');
+  await s.until('message'); s.ws.send('a'); s.ws.send(new Uint8Array([7, 8]));
+  await s.until('message', 3); s.ws.send('close-me');
+  await s.until('close'); return s.log;
+}
+async function serverclose() {
+  const s = sock('/serverclose');
+  await s.until('message'); s.ws.send('close-me');
+  await s.until('close'); return s.log;
+}
+async function pageclose() {
+  const s = sock('/pageclose');
+  await s.until('message'); s.ws.close(3008, 'p8');
+  await s.until('close'); return s.log;
+}
+async function ctx() {
+  const a = sock('/ctxa');
+  await a.until('message'); a.ws.close(1000);
+  await a.until('close');
+  const b = sock('/ctxpage');
+  await b.until('message'); b.ws.close(1000, 'done');
+  await b.until('close');
+  return [...a.log, ...b.log];
+}
+async function plain() {
+  const s = sock('/plain');
+  await s.until('message'); s.ws.send('a');
+  await s.until('message', 2); s.ws.close(1000, 'done');
+  await s.until('close'); return s.log;
+}
+async function refused() {
+  const s = sock('/refused');
+  await s.until('close'); return s.log;
+}
+async function early() {
+  const s = sock('/early');
+  await s.until('message', 3); s.ws.send('z');
+  await s.until('message', 4); s.ws.close(1000);
+  await s.until('close'); return s.log;
+}
+function worker() {
+  const src = "const ws = new WebSocket('ws://" + location.host + "/wmock'); ws.onmessage = e => { postMessage('worker got ' + e.data); ws.close(1000); };";
+  const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  return new Promise(r => { w.onmessage = e => r([e.data.replaceAll(location.host, 'HOST')]); setTimeout(() => r(['timeout']), 3000); });
+}
+async function late(path) {
+  const s = sock(path);
+  await s.until('message'); s.ws.close(1000);
+  await s.until('close'); return s.log;
+}
+let navs;
+async function nav() {
+  navs = sock('/nav');
+  await navs.until('message'); return navs.log;
+}
+</script>

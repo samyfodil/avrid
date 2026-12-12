@@ -243,10 +243,11 @@ type route struct {
 // routing is what a page or a context does with its pages' requests:
 // its routes, newest last, and the headers it adds to them.
 type routing struct {
-	mu     sync.Mutex
-	routes []*route
-	extra  http.Header
-	nextID uint64
+	mu      sync.Mutex
+	routes  []*route
+	sockets []*socketRoute
+	extra   http.Header
+	nextID  uint64
 }
 
 func (g *routing) add(pattern URLPattern, handler func(*Route)) *route {

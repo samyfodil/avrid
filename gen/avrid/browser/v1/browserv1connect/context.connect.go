@@ -110,6 +110,12 @@ const (
 	ContextServiceRouteFetchProcedure = "/avrid.browser.v1.ContextService/RouteFetch"
 	// ContextServiceUnrouteProcedure is the fully-qualified name of the ContextService's Unroute RPC.
 	ContextServiceUnrouteProcedure = "/avrid.browser.v1.ContextService/Unroute"
+	// ContextServiceRouteWebSocketProcedure is the fully-qualified name of the ContextService's
+	// RouteWebSocket RPC.
+	ContextServiceRouteWebSocketProcedure = "/avrid.browser.v1.ContextService/RouteWebSocket"
+	// ContextServiceWebSocketRouteCallProcedure is the fully-qualified name of the ContextService's
+	// WebSocketRouteCall RPC.
+	ContextServiceWebSocketRouteCallProcedure = "/avrid.browser.v1.ContextService/WebSocketRouteCall"
 	// ContextServiceSetExtraHTTPHeadersProcedure is the fully-qualified name of the ContextService's
 	// SetExtraHTTPHeaders RPC.
 	ContextServiceSetExtraHTTPHeadersProcedure = "/avrid.browser.v1.ContextService/SetExtraHTTPHeaders"
@@ -180,6 +186,8 @@ type ContextServiceClient interface {
 	Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error)
 	RouteFetch(context.Context, *connect.Request[v1.RouteFetchRequest]) (*connect.Response[v1.RouteFetchResponse], error)
 	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
+	RouteWebSocket(context.Context, *connect.Request[v1.RouteWebSocketRequest]) (*connect.Response[v1.RouteWebSocketResponse], error)
+	WebSocketRouteCall(context.Context, *connect.Request[v1.WebSocketRouteCallRequest]) (*connect.Response[v1.WebSocketRouteCallResponse], error)
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
@@ -406,6 +414,18 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("Unroute")),
 			connect.WithClientOptions(opts...),
 		),
+		routeWebSocket: connect.NewClient[v1.RouteWebSocketRequest, v1.RouteWebSocketResponse](
+			httpClient,
+			baseURL+ContextServiceRouteWebSocketProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("RouteWebSocket")),
+			connect.WithClientOptions(opts...),
+		),
+		webSocketRouteCall: connect.NewClient[v1.WebSocketRouteCallRequest, v1.WebSocketRouteCallResponse](
+			httpClient,
+			baseURL+ContextServiceWebSocketRouteCallProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("WebSocketRouteCall")),
+			connect.WithClientOptions(opts...),
+		),
 		setExtraHTTPHeaders: connect.NewClient[v1.SetExtraHTTPHeadersRequest, v1.SetExtraHTTPHeadersResponse](
 			httpClient,
 			baseURL+ContextServiceSetExtraHTTPHeadersProcedure,
@@ -492,6 +512,8 @@ type contextServiceClient struct {
 	route               *connect.Client[v1.RouteRequest, v1.RouteResponse]
 	routeFetch          *connect.Client[v1.RouteFetchRequest, v1.RouteFetchResponse]
 	unroute             *connect.Client[v1.UnrouteRequest, v1.UnrouteResponse]
+	routeWebSocket      *connect.Client[v1.RouteWebSocketRequest, v1.RouteWebSocketResponse]
+	webSocketRouteCall  *connect.Client[v1.WebSocketRouteCallRequest, v1.WebSocketRouteCallResponse]
 	setExtraHTTPHeaders *connect.Client[v1.SetExtraHTTPHeadersRequest, v1.SetExtraHTTPHeadersResponse]
 	watchRequests       *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
 	setInputFiles       *connect.Client[v1.SetInputFilesRequest, v1.SetInputFilesResponse]
@@ -667,6 +689,16 @@ func (c *contextServiceClient) Unroute(ctx context.Context, req *connect.Request
 	return c.unroute.CallUnary(ctx, req)
 }
 
+// RouteWebSocket calls avrid.browser.v1.ContextService.RouteWebSocket.
+func (c *contextServiceClient) RouteWebSocket(ctx context.Context, req *connect.Request[v1.RouteWebSocketRequest]) (*connect.Response[v1.RouteWebSocketResponse], error) {
+	return c.routeWebSocket.CallUnary(ctx, req)
+}
+
+// WebSocketRouteCall calls avrid.browser.v1.ContextService.WebSocketRouteCall.
+func (c *contextServiceClient) WebSocketRouteCall(ctx context.Context, req *connect.Request[v1.WebSocketRouteCallRequest]) (*connect.Response[v1.WebSocketRouteCallResponse], error) {
+	return c.webSocketRouteCall.CallUnary(ctx, req)
+}
+
 // SetExtraHTTPHeaders calls avrid.browser.v1.ContextService.SetExtraHTTPHeaders.
 func (c *contextServiceClient) SetExtraHTTPHeaders(ctx context.Context, req *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error) {
 	return c.setExtraHTTPHeaders.CallUnary(ctx, req)
@@ -752,6 +784,8 @@ type ContextServiceHandler interface {
 	Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error)
 	RouteFetch(context.Context, *connect.Request[v1.RouteFetchRequest]) (*connect.Response[v1.RouteFetchResponse], error)
 	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
+	RouteWebSocket(context.Context, *connect.Request[v1.RouteWebSocketRequest]) (*connect.Response[v1.RouteWebSocketResponse], error)
+	WebSocketRouteCall(context.Context, *connect.Request[v1.WebSocketRouteCallRequest]) (*connect.Response[v1.WebSocketRouteCallResponse], error)
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
@@ -974,6 +1008,18 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("Unroute")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceRouteWebSocketHandler := connect.NewUnaryHandler(
+		ContextServiceRouteWebSocketProcedure,
+		svc.RouteWebSocket,
+		connect.WithSchema(contextServiceMethods.ByName("RouteWebSocket")),
+		connect.WithHandlerOptions(opts...),
+	)
+	contextServiceWebSocketRouteCallHandler := connect.NewUnaryHandler(
+		ContextServiceWebSocketRouteCallProcedure,
+		svc.WebSocketRouteCall,
+		connect.WithSchema(contextServiceMethods.ByName("WebSocketRouteCall")),
+		connect.WithHandlerOptions(opts...),
+	)
 	contextServiceSetExtraHTTPHeadersHandler := connect.NewUnaryHandler(
 		ContextServiceSetExtraHTTPHeadersProcedure,
 		svc.SetExtraHTTPHeaders,
@@ -1090,6 +1136,10 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceRouteFetchHandler.ServeHTTP(w, r)
 		case ContextServiceUnrouteProcedure:
 			contextServiceUnrouteHandler.ServeHTTP(w, r)
+		case ContextServiceRouteWebSocketProcedure:
+			contextServiceRouteWebSocketHandler.ServeHTTP(w, r)
+		case ContextServiceWebSocketRouteCallProcedure:
+			contextServiceWebSocketRouteCallHandler.ServeHTTP(w, r)
 		case ContextServiceSetExtraHTTPHeadersProcedure:
 			contextServiceSetExtraHTTPHeadersHandler.ServeHTTP(w, r)
 		case ContextServiceWatchRequestsProcedure:
@@ -1245,6 +1295,14 @@ func (UnimplementedContextServiceHandler) RouteFetch(context.Context, *connect.R
 
 func (UnimplementedContextServiceHandler) Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Unroute is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) RouteWebSocket(context.Context, *connect.Request[v1.RouteWebSocketRequest]) (*connect.Response[v1.RouteWebSocketResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.RouteWebSocket is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) WebSocketRouteCall(context.Context, *connect.Request[v1.WebSocketRouteCallRequest]) (*connect.Response[v1.WebSocketRouteCallResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WebSocketRouteCall is not implemented"))
 }
 
 func (UnimplementedContextServiceHandler) SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error) {
