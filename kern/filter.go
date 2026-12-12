@@ -34,7 +34,15 @@ func ColorMatrix(px []byte, m *[20]int32) {
 		}
 		cols[16+k] = min(max(m[5*k+4], -MatrixMax*MatrixOne), MatrixMax*MatrixOne) + MatrixOne/2
 	}
-	for i := 0; i < n; i += chunk {
+	i := 0
+	if colorWide {
+		m := n &^ (colorBlock - 1)
+		for ; i < m; i += chunk {
+			colorMatrixBlock(&px[4*i], min(chunk, m-i), &cols[0])
+		}
+		i = m
+	}
+	for ; i < n; i += chunk {
 		colorMatrix1(&px[4*i], min(chunk, n-i), &cols[0])
 	}
 }

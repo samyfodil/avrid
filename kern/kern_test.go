@@ -328,8 +328,20 @@ func FuzzSampleAffine(f *testing.F) {
 func FuzzColorMatrix(f *testing.F) {
 	f.Add(uint64(1), uint16(37))
 	f.Fuzz(func(t *testing.T, seed uint64, px uint16) {
-		rng := rand.New(rand.NewPCG(seed, 5))
-		n := int(px) % 600
+		checkColorMatrix(t, rand.New(rand.NewPCG(seed, 5)), int(px)%600)
+	})
+}
+
+func TestColorMatrix(t *testing.T) {
+	rng := rand.New(rand.NewPCG(14, 15))
+	for range 2000 {
+		checkColorMatrix(t, rng, rng.IntN(70))
+	}
+}
+
+func checkColorMatrix(t *testing.T, rng *rand.Rand, n int) {
+	t.Helper()
+	{
 		src := make([]byte, 4*n)
 		for i := 0; i < len(src); i += 4 {
 			a := byte(rng.Uint32())
@@ -342,6 +354,9 @@ func FuzzColorMatrix(f *testing.F) {
 			src[i+3] = a
 			for k := range 3 {
 				src[i+k] = byte(rng.IntN(int(a) + 1))
+				if rng.IntN(50) == 0 {
+					src[i+k] = byte(rng.Uint32())
+				}
 			}
 		}
 		var m [20]int32
@@ -350,14 +365,30 @@ func FuzzColorMatrix(f *testing.F) {
 			if rng.IntN(3) == 0 {
 				m[i] = int32(rng.IntN(2*MatrixOne)) - MatrixOne/2
 			}
+			if rng.IntN(40) == 0 {
+				m[i] = int32(rng.Uint32())
+			}
 		}
 		got, want := bytes.Clone(src), bytes.Clone(src)
 		ColorMatrix(got, &m)
 		colorMatrixRef(want, &m)
-		if !bytes.Equal(got, want) {
-			t.Fatalf("n %d: differs from the reference", n)
+		if i := firstDiff(got, want); i >= 0 {
+			t.Fatalf("n %d: pixel %d %v = %v, want %v (m %v)", n, i/4, src[i&^3:i&^3+4], got[i&^3:i&^3+4], want[i&^3:i&^3+4], m)
 		}
-	})
+	}
+}
+
+func BenchmarkColorMatrix(b *testing.B) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	px := make([]byte, 4*1024)
+	for i := range px {
+		px[i] = byte(rng.IntN(256))
+	}
+	m := [20]int32{0: 1100, 1: 2000, 2: 500, 6: 4096, 12: 4096, 18: 4096, 4: 30 * MatrixOne}
+	b.SetBytes(1024)
+	for b.Loop() {
+		ColorMatrix(px, &m)
+	}
 }
 
 // boxNaive is a box blur of one channel sequence, summed afresh at each

@@ -1002,3 +1002,105 @@ surface_skip:
 
 surface_done:
 	RET
+
+// CMOUT sets out's bytes 0-3 to output channel k's level for 4 pixels: the
+// straight r, g, b and a in V3, V4, V5 and V1 by the matrix's row k, from
+// V9+k on, plus its offset, V25+k, >>12, clamped to 0..255 as the
+// saturating narrows clamp.
+#define CMOUT(cr, cg, cb, ca, off, out) \
+	VMOV    off.B16, V6.B16; \
+	VMLA    cr.S4, V3.S4, V6.S4; \
+	VMLA    cg.S4, V4.S4, V6.S4; \
+	VMLA    cb.S4, V5.S4, V6.S4; \
+	VMLA    ca.S4, V1.S4, V6.S4; \
+	VSSHR   $12, V6.S4, V6.S4; \
+	VSQXTUN V6.S4, V6.H4; \
+	VUQXTN  V6.H8, out.B8
+
+// CMUNPREM unpremultiplies channel reg by 255/a in V2: reg*inv+2^15 >> 16,
+// at most 255.
+#define CMUNPREM(reg) \
+	VMUL  V2.S4, reg.S4, reg.S4; \
+	VADD  V30.S4, reg.S4, reg.S4; \
+	VUSHR $16, reg.S4, reg.S4; \
+	VUMIN V29.S4, reg.S4, reg.S4
+
+// CMPREM premultiplies level bytes reg by the alpha in V7: div255(reg*a).
+#define CMPREM(reg) \
+	VUMULL V7.B8, reg.B8, reg.H8; \
+	VADD   V31.H8, reg.H8, reg.H8; \
+	VUSRA  $8, reg.H8, reg.H8; \
+	VSHRN  $8, reg.H8, reg.B8
+
+// CMINV sets lane i of V2 to 255/a for lane i's a in V1.
+#define CMINV(i) \
+	VMOV  V1.S[i], R4; \
+	MOVWU (R3)(R4<<2), R4; \
+	VMOV  R4, V2.S[i]
+
+// func colorMatrixBlock(px *byte, n int, cols *int32)
+// 4 pixels at a time, each channel in a vector's words.
+TEXT ·colorMatrixBlock(SB), NOSPLIT, $0-24
+	MOVD    px+0(FP), R0
+	MOVD    n+8(FP), R1
+	MOVD    cols+16(FP), R2
+	VLD1R.P 4(R2), [V9.S4] // the coefficients, input channel by input channel
+	VLD1R.P 4(R2), [V10.S4]
+	VLD1R.P 4(R2), [V11.S4]
+	VLD1R.P 4(R2), [V12.S4]
+	VLD1R.P 4(R2), [V13.S4]
+	VLD1R.P 4(R2), [V14.S4]
+	VLD1R.P 4(R2), [V15.S4]
+	VLD1R.P 4(R2), [V16.S4]
+	VLD1R.P 4(R2), [V17.S4]
+	VLD1R.P 4(R2), [V18.S4]
+	VLD1R.P 4(R2), [V19.S4]
+	VLD1R.P 4(R2), [V20.S4]
+	VLD1R.P 4(R2), [V21.S4]
+	VLD1R.P 4(R2), [V22.S4]
+	VLD1R.P 4(R2), [V23.S4]
+	VLD1R.P 4(R2), [V24.S4]
+	VLD1R.P 4(R2), [V25.S4] // the offsets, with the rounding
+	VLD1R.P 4(R2), [V26.S4]
+	VLD1R.P 4(R2), [V27.S4]
+	VLD1R   (R2), [V28.S4]
+	MOVD    $·invAlpha(SB), R3
+	MOVW    $255, R4
+	VDUP    R4, V29.S4
+	MOVW    $0x8000, R4
+	VDUP    R4, V30.S4
+	MOVW    $128, R4
+	VDUP    R4, V31.H8
+
+cmb_loop:
+	CBZ    R1, cmb_done
+	VLD1   (R0), [V0.S4]
+	VUSHR  $24, V0.S4, V1.S4 // a
+	CMINV(0)
+	CMINV(1)
+	CMINV(2)
+	CMINV(3)
+	VAND   V29.B16, V0.B16, V3.B16
+	VUSHR  $8, V0.S4, V4.S4
+	VAND   V29.B16, V4.B16, V4.B16
+	VUSHR  $16, V0.S4, V5.S4
+	VAND   V29.B16, V5.B16, V5.B16
+	CMUNPREM(V3)
+	CMUNPREM(V4)
+	CMUNPREM(V5)
+	CMOUT(V12, V16, V20, V24, V28, V7)
+	CMOUT(V9, V13, V17, V21, V25, V8)
+	CMOUT(V10, V14, V18, V22, V26, V2)
+	CMOUT(V11, V15, V19, V23, V27, V0)
+	CMPREM(V8)
+	CMPREM(V2)
+	CMPREM(V0)
+	VZIP1  V2.B8, V8.B8, V3.B8
+	VZIP1  V7.B8, V0.B8, V4.B8
+	VZIP1  V4.H8, V3.H8, V5.H8
+	VST1.P [V5.B16], 16(R0)
+	SUB    $4, R1
+	B      cmb_loop
+
+cmb_done:
+	RET

@@ -1231,3 +1231,92 @@ surface_next:
 
 surface_done:
 	RET
+
+// CMUNPREM unpremultiplies channel reg by 255/a in Y2: reg*inv+2^15 >> 16,
+// at most 255.
+#define CMUNPREM(reg) \
+	VPMULLD Y2, reg, reg; \
+	VPADDD  Y14, reg, reg; \
+	VPSRLD  $16, reg, reg; \
+	VPMINUD Y15, reg, reg
+
+// CMOUT sets out to output channel k's level: the straight r, g, b and a
+// in Y1, Y3, Y5 and Y4 by the matrix's row k, plus its offset, >>12,
+// clamped to 0..255.
+#define CMOUT(k, out) \
+	VPBROADCASTD (4*k)(SI), Y6; \
+	VPMULLD Y1, Y6, Y6; \
+	VPBROADCASTD (16+4*k)(SI), Y7; \
+	VPMULLD Y3, Y7, Y7; \
+	VPADDD  Y7, Y6, Y6; \
+	VPBROADCASTD (32+4*k)(SI), Y7; \
+	VPMULLD Y5, Y7, Y7; \
+	VPADDD  Y7, Y6, Y6; \
+	VPBROADCASTD (48+4*k)(SI), Y7; \
+	VPMULLD Y4, Y7, Y7; \
+	VPADDD  Y7, Y6, Y6; \
+	VPBROADCASTD (64+4*k)(SI), Y7; \
+	VPADDD  Y7, Y6, Y6; \
+	VPSRAD  $12, Y6, Y6; \
+	VPMAXSD Y12, Y6, Y6; \
+	VPMINSD Y15, Y6, out
+
+// CMPREM premultiplies level reg by the alpha in Y11: div255(reg*a).
+#define CMPREM(reg) \
+	VPMULLW Y11, reg, reg; \
+	VPADDD  Y13, reg, reg; \
+	VPSRLD  $8, reg, Y6; \
+	VPADDD  Y6, reg, reg; \
+	VPSRLD  $8, reg, reg
+
+// func colorMatrixBlock(px *byte, n int, cols *int32)
+// 8 pixels at a time, each channel in a vector's dwords.
+TEXT ·colorMatrixBlock(SB), NOSPLIT, $0-24
+	MOVQ  px+0(FP), DI
+	MOVQ  n+8(FP), CX
+	MOVQ  cols+16(FP), SI
+	LEAQ  ·invAlpha(SB), R8
+	VPCMPEQD Y15, Y15, Y15
+	VPSRLD $24, Y15, Y15 // 255
+	VPCMPEQD Y14, Y14, Y14
+	VPSRLD $31, Y14, Y14
+	VPSLLD $15, Y14, Y14 // 2^15
+	VPSRLD $8, Y14, Y13 // 128
+	VPXOR Y12, Y12, Y12
+
+cmb_loop:
+	TESTQ CX, CX
+	JZ    cmb_done
+	VMOVDQU (DI), Y0
+	VPSRLD  $24, Y0, Y4 // a
+	VPCMPEQD Y1, Y1, Y1
+	VPGATHERDD Y1, (R8)(Y4*4), Y2 // 255/a
+	VPAND   Y15, Y0, Y1
+	VPSRLD  $8, Y0, Y3
+	VPAND   Y15, Y3, Y3
+	VPSRLD  $16, Y0, Y5
+	VPAND   Y15, Y5, Y5
+	CMUNPREM(Y1)
+	CMUNPREM(Y3)
+	CMUNPREM(Y5)
+	CMOUT(3, Y11)
+	CMOUT(0, Y8)
+	CMOUT(1, Y9)
+	CMOUT(2, Y10)
+	CMPREM(Y8)
+	CMPREM(Y9)
+	CMPREM(Y10)
+	VPSLLD  $8, Y9, Y9
+	VPOR    Y9, Y8, Y8
+	VPSLLD  $16, Y10, Y10
+	VPOR    Y10, Y8, Y8
+	VPSLLD  $24, Y11, Y11
+	VPOR    Y11, Y8, Y8
+	VMOVDQU Y8, (DI)
+	ADDQ    $32, DI
+	SUBQ    $8, CX
+	JMP     cmb_loop
+
+cmb_done:
+	VZEROUPPER
+	RET
