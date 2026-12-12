@@ -1038,9 +1038,10 @@ surface_done:
 	MOVWU (R3)(R4<<2), R4; \
 	VMOV  R4, V2.S[i]
 
-// func colorMatrixBlock(px *byte, n int, cols *int32)
-// 4 pixels at a time, each channel in a vector's words.
-TEXT ·colorMatrixBlock(SB), NOSPLIT, $0-24
+// func colorMatrixBlock(px *byte, n int, cols *int32, pairs *uint32)
+// 4 pixels at a time, each channel in a vector's words; pairs is not
+// used. 255/a is looked up a lane at a time unless the 4 alphas are one.
+TEXT ·colorMatrixBlock(SB), NOSPLIT, $0-32
 	MOVD    px+0(FP), R0
 	MOVD    n+8(FP), R1
 	MOVD    cols+16(FP), R2
@@ -1076,18 +1077,37 @@ cmb_loop:
 	CBZ    R1, cmb_done
 	VLD1   (R0), [V0.S4]
 	VUSHR  $24, V0.S4, V1.S4 // a
-	CMINV(0)
-	CMINV(1)
-	CMINV(2)
-	CMINV(3)
 	VAND   V29.B16, V0.B16, V3.B16
 	VUSHR  $8, V0.S4, V4.S4
 	VAND   V29.B16, V4.B16, V4.B16
 	VUSHR  $16, V0.S4, V5.S4
 	VAND   V29.B16, V5.B16, V5.B16
+	VDUP   V1.S[0], V2.S4
+	VCMEQ  V1.S4, V2.S4, V2.S4
+	VMOV   V2.D[0], R4
+	VMOV   V2.D[1], R5
+	AND    R4, R5, R4
+	CMN    $1, R4
+	BNE    cmb_lanes
+	VMOV   V1.S[0], R4
+	CMP    $255, R4
+	BEQ    cmb_straight // as 255/255 leaves levels
+	MOVWU  (R3)(R4<<2), R4
+	VDUP   R4, V2.S4
+	B      cmb_unprem
+
+cmb_lanes:
+	CMINV(0)
+	CMINV(1)
+	CMINV(2)
+	CMINV(3)
+
+cmb_unprem:
 	CMUNPREM(V3)
 	CMUNPREM(V4)
 	CMUNPREM(V5)
+
+cmb_straight:
 	CMOUT(V12, V16, V20, V24, V28, V7)
 	CMOUT(V9, V13, V17, V21, V25, V8)
 	CMOUT(V10, V14, V18, V22, V26, V2)

@@ -341,53 +341,72 @@ func TestColorMatrix(t *testing.T) {
 
 func checkColorMatrix(t *testing.T, rng *rand.Rand, n int) {
 	t.Helper()
-	{
-		src := make([]byte, 4*n)
-		for i := 0; i < len(src); i += 4 {
-			a := byte(rng.Uint32())
+	src := make([]byte, 4*n)
+	// Alphas each drawn, in runs, or one for all.
+	runs, same := rng.IntN(3) == 1, rng.IntN(3) == 2
+	var a byte
+	for i := 0; i < len(src); i += 4 {
+		if i == 0 || !same && (!runs || rng.IntN(16) == 0) {
+			a = byte(rng.Uint32())
 			switch rng.IntN(4) {
 			case 0:
 				a = 0
 			case 1:
 				a = 255
 			}
-			src[i+3] = a
-			for k := range 3 {
-				src[i+k] = byte(rng.IntN(int(a) + 1))
-				if rng.IntN(50) == 0 {
-					src[i+k] = byte(rng.Uint32())
-				}
+		}
+		src[i+3] = a
+		for k := range 3 {
+			src[i+k] = byte(rng.IntN(int(a) + 1))
+			if rng.IntN(50) == 0 {
+				src[i+k] = byte(rng.Uint32())
 			}
 		}
-		var m [20]int32
-		for i := range m {
-			m[i] = int32(rng.IntN(2*MatrixMax*MatrixOne+1)) - MatrixMax*MatrixOne
-			if rng.IntN(3) == 0 {
-				m[i] = int32(rng.IntN(2*MatrixOne)) - MatrixOne/2
-			}
-			if rng.IntN(40) == 0 {
-				m[i] = int32(rng.Uint32())
+	}
+	// Coefficients over the whole range, or (as most filters' are)
+	// within 16 bits, up to its edges.
+	small := rng.IntN(2) == 0
+	var m [20]int32
+	for i := range m {
+		m[i] = int32(rng.IntN(2*MatrixMax*MatrixOne+1)) - MatrixMax*MatrixOne
+		if rng.IntN(3) == 0 {
+			m[i] = int32(rng.IntN(2*MatrixOne)) - MatrixOne/2
+		}
+		if small && i%5 != 4 {
+			m[i] = int32(rng.IntN(1<<16)) - 1<<15
+			if rng.IntN(8) == 0 {
+				m[i] = [...]int32{-1 << 15, 1<<15 - 1, 1 << 15, -1<<15 - 1}[rng.IntN(4)]
 			}
 		}
-		got, want := bytes.Clone(src), bytes.Clone(src)
-		ColorMatrix(got, &m)
-		colorMatrixRef(want, &m)
-		if i := firstDiff(got, want); i >= 0 {
-			t.Fatalf("n %d: pixel %d %v = %v, want %v (m %v)", n, i/4, src[i&^3:i&^3+4], got[i&^3:i&^3+4], want[i&^3:i&^3+4], m)
+		if rng.IntN(40) == 0 {
+			m[i] = int32(rng.Uint32())
 		}
+	}
+	got, want := bytes.Clone(src), bytes.Clone(src)
+	ColorMatrix(got, &m)
+	colorMatrixRef(want, &m)
+	if i := firstDiff(got, want); i >= 0 {
+		t.Fatalf("n %d: pixel %d %v = %v, want %v (m %v)", n, i/4, src[i&^3:i&^3+4], got[i&^3:i&^3+4], want[i&^3:i&^3+4], m)
 	}
 }
 
 func BenchmarkColorMatrix(b *testing.B) {
-	rng := rand.New(rand.NewPCG(1, 2))
-	px := make([]byte, 4*1024)
-	for i := range px {
-		px[i] = byte(rng.IntN(256))
-	}
-	m := [20]int32{0: 1100, 1: 2000, 2: 500, 6: 4096, 12: 4096, 18: 4096, 4: 30 * MatrixOne}
-	b.SetBytes(1024)
-	for b.Loop() {
-		ColorMatrix(px, &m)
+	for _, opaque := range []bool{false, true} {
+		b.Run(map[bool]string{false: "mixed", true: "opaque"}[opaque], func(b *testing.B) {
+			rng := rand.New(rand.NewPCG(1, 2))
+			px := make([]byte, 4*1024)
+			for i := range px {
+				px[i] = byte(rng.IntN(256))
+				if opaque && i%4 == 3 {
+					px[i] = 255
+				}
+			}
+			m := [20]int32{0: 1100, 1: 2000, 2: 500, 6: 4096, 12: 4096, 18: 4096, 4: 30 * MatrixOne}
+			b.SetBytes(1024)
+			for b.Loop() {
+				ColorMatrix(px, &m)
+			}
+		})
 	}
 }
 

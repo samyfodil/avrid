@@ -68,10 +68,12 @@ func blendRect(dst *byte, dstride int, mask *byte, mstride, w, h int, c, ca uint
 func colorMatrix1(px *byte, n int, cols *int32)
 
 // colorMatrixBlock is colorMatrix1 for n a multiple of colorBlock, the
-// channels of a block's pixels each in a vector.
+// channels of a block's pixels each in a vector. pairs, if not nil, has
+// the coefficients in 16 bits: those of r and g, then of b and a, for
+// each output channel.
 //
 //go:noescape
-func colorMatrixBlock(px *byte, n int, cols *int32)
+func colorMatrixBlock(px *byte, n int, cols *int32, pairs *uint32)
 
 // boxRow1 handles any n, carrying the sums in sum.
 //

@@ -1269,53 +1269,103 @@ surface_done:
 	VPADDD  Y6, reg, reg; \
 	VPSRLD  $8, reg, reg
 
-// func colorMatrixBlock(px *byte, n int, cols *int32)
-// 8 pixels at a time, each channel in a vector's dwords.
-TEXT ·colorMatrixBlock(SB), NOSPLIT, $0-24
-	MOVQ  px+0(FP), DI
-	MOVQ  n+8(FP), CX
-	MOVQ  cols+16(FP), SI
-	LEAQ  ·invAlpha(SB), R8
-	VPCMPEQD Y15, Y15, Y15
-	VPSRLD $24, Y15, Y15 // 255
-	VPCMPEQD Y14, Y14, Y14
-	VPSRLD $31, Y14, Y14
-	VPSLLD $15, Y14, Y14 // 2^15
-	VPSRLD $8, Y14, Y13 // 128
-	VPXOR Y12, Y12, Y12
+// CMOUT16 is CMOUT with the coefficients in 16 bits, paired by input
+// channel at R9, for the straight r and g in Y1's words and b and a in
+// Y5's.
+#define CMOUT16(k, out) \
+	VPBROADCASTD (4*k)(R9), Y6; \
+	VPMADDWD     Y1, Y6, Y6; \
+	VPBROADCASTD (16+4*k)(R9), Y7; \
+	VPMADDWD     Y5, Y7, Y7; \
+	VPADDD       Y7, Y6, Y6; \
+	VPBROADCASTD (64+4*k)(SI), Y7; \
+	VPADDD       Y7, Y6, Y6; \
+	VPSRAD       $12, Y6, Y6; \
+	VPMAXSD      Y12, Y6, Y6; \
+	VPMINSD      Y15, Y6, out
+
+// func colorMatrixBlock(px *byte, n int, cols *int32, pairs *uint32)
+// 8 pixels at a time, each channel in a vector's dwords. 255/a is
+// gathered unless the 8 alphas are one.
+TEXT ·colorMatrixBlock(SB), NOSPLIT, $0-32
+	MOVQ         px+0(FP), DI
+	MOVQ         n+8(FP), CX
+	MOVQ         cols+16(FP), SI
+	MOVQ         pairs+24(FP), R9
+	LEAQ         ·invAlpha(SB), R8
+	VPCMPEQD     Y15, Y15, Y15
+	VPSRLD       $24, Y15, Y15     // 255
+	VPCMPEQD     Y14, Y14, Y14
+	VPSRLD       $31, Y14, Y14
+	VPSLLD       $15, Y14, Y14     // 2^15
+	VPSRLD       $8, Y14, Y13      // 128
+	VPXOR        Y12, Y12, Y12
 
 cmb_loop:
-	TESTQ CX, CX
-	JZ    cmb_done
-	VMOVDQU (DI), Y0
-	VPSRLD  $24, Y0, Y4 // a
-	VPCMPEQD Y1, Y1, Y1
-	VPGATHERDD Y1, (R8)(Y4*4), Y2 // 255/a
-	VPAND   Y15, Y0, Y1
-	VPSRLD  $8, Y0, Y3
-	VPAND   Y15, Y3, Y3
-	VPSRLD  $16, Y0, Y5
-	VPAND   Y15, Y5, Y5
+	TESTQ        CX, CX
+	JZ           cmb_done
+	VMOVDQU      (DI), Y0
+	VPSRLD       $24, Y0, Y4       // a
+	VPAND        Y15, Y0, Y1
+	VPSRLD       $8, Y0, Y3
+	VPAND        Y15, Y3, Y3
+	VPSRLD       $16, Y0, Y5
+	VPAND        Y15, Y5, Y5
+	VPBROADCASTD X4, Y2
+	VPCMPEQD     Y4, Y2, Y6
+	VPMOVMSKB    Y6, AX
+	CMPL         AX, $-1
+	JNE          cmb_gather
+	VMOVD        X4, AX
+	CMPL         AX, $255
+	JEQ          cmb_straight      // as 255/255 leaves levels
+	MOVL         (R8)(AX*4), AX
+	VMOVD        AX, X2
+	VPBROADCASTD X2, Y2
+	JMP          cmb_unprem
+
+cmb_gather:
+	VPCMPEQD     Y6, Y6, Y6
+	VPGATHERDD   Y6, (R8)(Y4*4), Y2
+
+cmb_unprem:
 	CMUNPREM(Y1)
 	CMUNPREM(Y3)
 	CMUNPREM(Y5)
+
+cmb_straight:
+	TESTQ        R9, R9
+	JNZ          cmb_pairs
 	CMOUT(3, Y11)
 	CMOUT(0, Y8)
 	CMOUT(1, Y9)
 	CMOUT(2, Y10)
+	JMP          cmb_prem
+
+cmb_pairs:
+	VPSLLD       $16, Y3, Y6
+	VPOR         Y6, Y1, Y1        // r, g
+	VPSLLD       $16, Y4, Y6
+	VPOR         Y6, Y5, Y5        // b, a
+	CMOUT16(3, Y11)
+	CMOUT16(0, Y8)
+	CMOUT16(1, Y9)
+	CMOUT16(2, Y10)
+
+cmb_prem:
 	CMPREM(Y8)
 	CMPREM(Y9)
 	CMPREM(Y10)
-	VPSLLD  $8, Y9, Y9
-	VPOR    Y9, Y8, Y8
-	VPSLLD  $16, Y10, Y10
-	VPOR    Y10, Y8, Y8
-	VPSLLD  $24, Y11, Y11
-	VPOR    Y11, Y8, Y8
-	VMOVDQU Y8, (DI)
-	ADDQ    $32, DI
-	SUBQ    $8, CX
-	JMP     cmb_loop
+	VPSLLD       $8, Y9, Y9
+	VPOR         Y9, Y8, Y8
+	VPSLLD       $16, Y10, Y10
+	VPOR         Y10, Y8, Y8
+	VPSLLD       $24, Y11, Y11
+	VPOR         Y11, Y8, Y8
+	VMOVDQU      Y8, (DI)
+	ADDQ         $32, DI
+	SUBQ         $8, CX
+	JMP          cmb_loop
 
 cmb_done:
 	VZEROUPPER

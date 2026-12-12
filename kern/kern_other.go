@@ -90,7 +90,9 @@ const (
 	colorBlock = 4
 )
 
-func colorMatrixBlock(px *byte, n int, cols *int32) { panic("kern: no color matrix kernel") }
+func colorMatrixBlock(px *byte, n int, cols *int32, pairs *uint32) {
+	panic("kern: no color matrix kernel")
+}
 
 func boxRow1(dst, pad *byte, n, l, r int, k uint32, sum *[4]uint32) {
 	boxRowRef(unsafe.Slice(dst, 4*n), unsafe.Slice(pad, 4*(l+1+n+r)), n, l, r, k, sum)

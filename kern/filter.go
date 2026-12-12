@@ -36,9 +36,20 @@ func ColorMatrix(px []byte, m *[20]int32) {
 	}
 	i := 0
 	if colorWide {
+		var pc [8]uint32
+		pairs := &pc[0]
+		for k := range 4 {
+			for j := range 4 {
+				if c := cols[4*j+k]; c != int32(int16(c)) {
+					pairs = nil
+				}
+			}
+			pc[k] = uint32(uint16(cols[k])) | uint32(cols[4+k])<<16
+			pc[4+k] = uint32(uint16(cols[8+k])) | uint32(cols[12+k])<<16
+		}
 		m := n &^ (colorBlock - 1)
 		for ; i < m; i += chunk {
-			colorMatrixBlock(&px[4*i], min(chunk, m-i), &cols[0])
+			colorMatrixBlock(&px[4*i], min(chunk, m-i), &cols[0], pairs)
 		}
 		i = m
 	}
