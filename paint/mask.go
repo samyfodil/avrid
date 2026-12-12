@@ -118,37 +118,64 @@ func maskedRow(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byte
 	kern.Composite(out, row, xfAlpha)
 }
 
-// lumaXform draws rows r0..r1, columns x0..x1 of a layer of MaskKind
-// layout.MaskLumaLayer, as Skia restores a layer through a luma color
-// filter: each pixel's luminance, unrounded, is the alpha of black drawn
-// source over the canvas, in floats rounded once.
-func lumaXform(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r1 int) {
+// maskOpXform draws rows r0..r1, columns x0..x1 of the layer of one of a
+// box's mask images, of MaskKind layout.MaskImageLayer or
+// layout.MaskLumaLayer: its pixels, or black whose alpha is each pixel's
+// luminance, unrounded, as Skia restores a layer through a luma color
+// filter, drawn over the canvas with the blend mode its MaskOp names, in
+// floats rounded once, and nothing where the layer has no pixels.
+func maskOpXform(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r0, r1 int) {
 	ex, ey, ok := layerShift(xf)
 	if !ok || xf.Buf == 0 {
 		return
 	}
 	lw, lh := int(xf.W), int(xf.H)
 	pix := mem.Slice(xf.Buf, uint32(4*lw*lh))
-	lo, hi := max(x0, -ex), min(x1, lw-ex)
-	for y := max(r0, -ey); y < min(r1, lh-ey); y++ {
-		s, d := (y+ey)*4*lw, (y-y0)*stride
-		for x := lo; x < hi; x++ {
-			if p := pix[s+4*(x+ex):][:4:4]; p[0]|p[1]|p[2] != 0 {
-				lumaOver(dst[d+4*x:][:4:4], luma(p))
+	lumaOf := xf.MaskKind == layout.MaskLumaLayer
+	keep := xf.MaskOp == 0 || xf.MaskOp == layout.MaskOpXor
+	for y := r0; y < r1; y++ {
+		d := (y - y0) * stride
+		for x := x0; x < x1; x++ {
+			var c [4]float32
+			if lx, ly := x+ex, y+ey; lx >= 0 && lx < lw && ly >= 0 && ly < lh {
+				p := pix[4*(ly*lw+lx):][:4:4]
+				switch {
+				case !lumaOf:
+					for k := range c {
+						c[k] = float32(p[k]) * (1.0 / 255)
+					}
+				case p[0]|p[1]|p[2] != 0:
+					c[3] = luma(p)
+				}
 			}
+			if c[3] == 0 && keep {
+				continue
+			}
+			maskBlend(dst[d+4*x:][:4:4], &c, xf.MaskOp)
 		}
 	}
 }
 
-// lumaOver draws black of alpha l source over premultiplied pixel o, as
-// Skia's raster pipeline does.
-func lumaOver(o []byte, l float32) {
+// maskBlend draws premultiplied color c over pixel o with blend mode op,
+// a layout.Xform.MaskOp, as Skia's raster pipeline blends it.
+func maskBlend(o []byte, c *[4]float32, op uint32) {
 	const k = 1.0 / 255
-	ia := 1 - l
-	for i := range 3 {
-		o[i] = unorm8(float32(o[i]) * k * ia)
+	da, ia := float32(o[3])*k, 1-c[3]
+	for i := range o {
+		d := float32(o[i]) * k
+		var v float32
+		switch op {
+		case layout.MaskOpOut:
+			v = c[i] * (1 - da)
+		case layout.MaskOpIn:
+			v = c[i] * da
+		case layout.MaskOpXor:
+			v = fma32(c[i], 1-da, d*ia)
+		default:
+			v = fma32(d, ia, c[i])
+		}
+		o[i] = unorm8(v)
 	}
-	o[3] = unorm8(fma32(float32(o[3])*k, ia, l))
 }
 
 // unorm8 is v, clamped to [0, 1], stored to 8 bits as Skia's raster

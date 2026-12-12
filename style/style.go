@@ -1635,6 +1635,11 @@ const (
 	BgRoundX
 	BgRoundY
 
+	// MaskCompositeShift is where a mask layer's flags hold its
+	// mask-composite, the index of its keyword in MaskComposites.
+	MaskCompositeShift = 24
+	maskComposite      = 15 << MaskCompositeShift
+
 	bgRepeat = BgNoRepeatX | BgNoRepeatY | BgSpaceX | BgSpaceY | BgRoundX | BgRoundY
 	bgSize   = BgSizePxX | BgSizePctX | BgSizePxY | BgSizePctY | BgCover | BgContain
 	bgOrigin = BgOriginBorder | BgOriginContent

@@ -48,7 +48,8 @@ func (c *computed) bgLayers(k int, v func(style.BgItem) string) string {
 // maskLayers is mask list k (0: position, 1: size, 2: repeat) as v gives
 // each layer's item: one for each mask image, or the one of a mask
 // element. With k -1, the items have the flags of each layer's origin,
-// clip and mode, which only the mask shorthand sets for each.
+// clip, mode and composite, each layer's own where the mask shorthand or
+// a list of them gave it.
 func (c *computed) maskLayers(k int, v func(style.BgItem) string) string {
 	n := 0
 	for ref := c.x.Mask.Image; ref != 0; ref = c.imageNext(ref) {
@@ -430,7 +431,12 @@ func (c *computed) more1(prop string) (string, bool) {
 			return "match-source"
 		}), true
 	case "mask-composite":
-		return c.maskLayers(-1, func(style.BgItem) string { return "add" }), true
+		return c.maskLayers(-1, func(it style.BgItem) string {
+			if k := int(it.Flags >> style.MaskCompositeShift & 15); k < len(style.MaskComposites) {
+				return style.MaskComposites[k]
+			}
+			return "add"
+		}), true
 	case "filter":
 		return c.filters(x.Filter), true
 	case "backdrop-filter":

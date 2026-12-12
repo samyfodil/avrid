@@ -1762,8 +1762,9 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 	runs := l.Order.Slice()[from:]
 	x0, y0, x1, y1 := o.runBounds(runs)
 	bw, bh := rec.W, rec.H
-	if xf.Backdrop != 0 && bw > 0 && bh > 0 {
-		// The backdrop draws over all the border box.
+	if (xf.Backdrop != 0 || xf.MaskOp == MaskOpOut || xf.MaskOp == MaskOpIn) && bw > 0 && bh > 0 {
+		// The backdrop draws over all the border box, as does a mask
+		// image that clears what it does not cover.
 		x0, y0, x1, y1 = min(x0, rec.X), min(y0, rec.Y), max(x1, rec.X+bw), max(y1, rec.Y+bh)
 	}
 	box := [4]float32{float32(rec.X), float32(rec.Y), float32(rec.X + bw), float32(rec.Y + bh)}

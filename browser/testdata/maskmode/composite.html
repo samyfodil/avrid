@@ -1,0 +1,14 @@
+<!doctype html>
+<style>
+body { margin: 0 }
+div { position: absolute; width: 60px; height: 40px; background: rgb(201, 150, 89) }
+.x { left: 8px; top: 8px; border: 6px solid #36c; width: 48px; height: 28px; mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude }
+.s { left: 80px; top: 8px; mask: linear-gradient(rgba(0,0,0,.6) 0 0) 0 0 / 30px 20px no-repeat, linear-gradient(to right, #000, transparent); mask-composite: subtract }
+.i { left: 152px; top: 8px; mask: linear-gradient(rgba(0,0,0,.6) 0 0) 0 0 / 30px 20px no-repeat, linear-gradient(to right, #000, transparent); mask-composite: intersect }
+.e { left: 224px; top: 8px; mask: linear-gradient(rgba(0,0,0,.6) 0 0) 0 0 / 30px 20px no-repeat, linear-gradient(to right, #000, transparent); mask-composite: exclude }
+.sl { left: 8px; top: 64px; mask: linear-gradient(#888 0 0) 0 0 / 30px 20px no-repeat luminance, linear-gradient(to right, #000, transparent); mask-composite: subtract }
+.il { left: 80px; top: 64px; mask: linear-gradient(#888 0 0) 0 0 / 30px 20px no-repeat luminance, linear-gradient(to right, #000, transparent); mask-composite: intersect }
+.ll { left: 152px; top: 64px; mask-image: linear-gradient(rgba(0,0,0,.6) 0 0), linear-gradient(to right, #000, transparent); mask-size: 30px 20px, auto; mask-repeat: no-repeat; mask-composite: intersect, add; -webkit-mask-composite: source-in }
+.wm { left: 224px; top: 64px; mask-image: linear-gradient(#888 0 0), linear-gradient(to right, #000, transparent); mask-mode: luminance, alpha; mask-origin: content-box, border-box; padding: 5px; width: 50px; height: 30px }
+</style>
+<div class=x></div><div class=s></div><div class=i></div><div class=e></div><div class=sl></div><div class=il></div><div class=ll></div><div class=wm></div>

@@ -74,7 +74,7 @@ func (p *painter) xformLayers(w, h int) {
 				if xf.Tiled != 0 {
 					p.frame.shift = p.frame.org
 				}
-				p.frame.luma = xf.MaskKind == layout.MaskCSSLuminance || xf.MaskKind == layout.MaskLumaLayer
+				p.frame.unbounded = xf.MaskKind == layout.MaskCSSLuminance || xf.MaskKind >= layout.MaskImageLayer
 				p.frame.pipe = xf.Pattern != 0
 				p.frame.lowp = xf.Pattern != 0
 				p.add(p.l.Sub.Slice()[xf.Lo:xf.Hi], p.mem.Slice(xf.Buf, uint32(4*xf.W*xf.H)), int(xf.W), int(xf.H), 0)
@@ -186,8 +186,8 @@ func xform(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1
 		tiled(xf, mem, dst, stride, y0, x0, x1, r0, r1, rgba)
 		return
 	}
-	if xf.MaskKind == layout.MaskLumaLayer {
-		lumaXform(xf, mem, dst, stride, y0, x0, x1, r0, r1)
+	if xf.MaskKind == layout.MaskImageLayer || xf.MaskKind == layout.MaskLumaLayer {
+		maskOpXform(xf, mem, dst, stride, y0, x0, x1, r0, r1)
 		return
 	}
 	if xf.MaskKind != 0 {

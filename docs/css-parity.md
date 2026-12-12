@@ -656,10 +656,15 @@ Each test:
   -10%/120% by default), clipped as Chrome clips it without antialiasing;
   a mask under a transform that does not keep pixels whole draws its
   element unmasked. As in Chrome, a box whose mask names no mask element
-  is not drawn, and an SVG shape's is drawn unmasked. A `url()` names a
-  mask element only as the whole `mask` or `mask-image`, not among other
-  layers or with a position, size or repeat, where Chrome draws the mask
-  element as that layer's image. A declaration block keeps the `mask`
+  is not drawn, and an SVG shape's is drawn unmasked. A `url()` naming a
+  mask element among other layers, or with a position, size or repeat,
+  draws the element as that layer's image, in its positioning area, which
+  its position, size, repeat and clip leave as they are, as in Chrome.
+  Each mask image layer has its own `mask-origin`, `mask-clip`,
+  `mask-mode` and `mask-composite` (`-webkit-mask-composite`'s keywords
+  other than `source-in`, `source-out` and `xor` composite as `add`), and
+  a luminance mask's luminance is stored to 8 bits unless it is drawn over
+  layers below (`TestMaskModeChrome`). A declaration block keeps the `mask`
   shorthand as its longhands, and `background-position` and `mask-position`
   as their x and y, as Chrome does, and the styles take those x and y
   (`background-position-x` and `-y`, `-webkit-mask-position-x` and `-y`)

@@ -113,28 +113,52 @@ func (e *engine) maskRefElem(ref pagemem.Ref) dom.Ref {
 }
 
 // maskEach reports whether mask images m are drawn a layer at a time:
-// whether their layers differ in origin, clip or mode, or one names an
-// SVG mask element.
+// whether their layers differ in origin, clip or mode, one names an SVG
+// mask element, or one above the bottom one is composited other than by
+// adding it.
 func (e *engine) maskEach(m *style.Layers) bool {
 	const own = style.BgOriginBorder | style.BgOriginContent | style.BgClipPadding | style.BgClipContent |
 		style.MaskNoClip | style.MaskLuminance | style.MaskModeAlpha
 	i := 0
 	for ref := m.Image; ref != 0 && i < maxBgLayers; i++ {
-		if e.maskRefElem(ref) != 0 || (e.maskFlags(m, i)^m.Flags)&own != 0 {
+		img, _ := style.GetImage(e.mem, ref)
+		f := e.maskFlags(m, i)
+		if e.maskRefElem(ref) != 0 || (f^m.Flags)&own != 0 || img.Next != 0 && maskOp(f) != 0 {
 			return true
 		}
-		img, _ := style.GetImage(e.mem, ref)
 		ref = img.Next
 	}
 	return false
 }
 
+// maskOp is the Xform.MaskOp of a mask layer with flags f that is not
+// the bottom one, by its mask-composite. Chrome composites by the
+// keywords of -webkit-mask-composite that are not mask-composite's as by
+// their blend modes; those but source-in, source-out and xor are drawn
+// here as by add.
+func maskOp(f uint32) uint32 {
+	k := int(f >> style.MaskCompositeShift & 15)
+	if k >= len(style.MaskComposites) {
+		return 0
+	}
+	switch style.MaskComposites[k] {
+	case "subtract", "source-out":
+		return MaskOpOut
+	case "intersect", "source-in":
+		return MaskOpIn
+	case "exclude", "xor":
+		return MaskOpXor
+	}
+	return 0
+}
+
 // maskEachLayer draws mask images m of the box styled s, whose border box
 // is b with corner radii r, a layer at a time, the bottom one first, as
 // Blink's PaintFillLayer paints them: each in its own positioning and
-// painting areas, and one masking by its luminance in a layer of its own
-// composited through a luma color filter (ScopedMaskLuminanceLayer). A
-// layer naming an SVG mask element draws the element's content in its
+// painting areas, one above the bottom one composited as its
+// mask-composite says, and one masking by its luminance in a layer of its
+// own composited through a luma color filter (ScopedMaskLuminanceLayer).
+// A layer naming an SVG mask element draws the element's content in its
 // positioning area, by luminance unless the element's mask-type or the
 // layer's mask-mode says alpha.
 func (e *engine) maskEachLayer(s *style.Style, m *style.Layers, b [4]int32, r *[4][2]float32) {
@@ -160,13 +184,22 @@ func (e *engine) maskEachLayer(s *style.Style, m *style.Layers, b [4]int32, r *[
 		if el != 0 && f&(style.MaskLuminance|style.MaskModeAlpha) == 0 {
 			lum = e.svgStyle(el).X(e.mem).Paint.Flags&style.MaskAlpha == 0
 		}
-		if !lum {
+		var op uint32
+		if i < n-1 {
+			// The bottom layer is drawn as by add.
+			op = maskOp(f)
+		}
+		if !lum && op == 0 {
 			draw()
 			continue
 		}
 		rec, key := e.svgLayerStart()
 		draw()
-		e.svgLayerEnd(rec, key).MaskKind = MaskLumaLayer
+		lx := e.svgLayerEnd(rec, key)
+		lx.MaskKind, lx.MaskOp = MaskImageLayer, op
+		if lum {
+			lx.MaskKind = MaskLumaLayer
+		}
 		c := e.list.Cmds.At(rec)
 		c.X, c.Y, c.W, c.H = b[0], b[1], max(b[2]-b[0], 0), max(b[3]-b[1], 0)
 	}

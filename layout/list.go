@@ -676,6 +676,7 @@ type Xform struct {
 	// MaskLuminance or MaskAlpha, and draws nothing itself.
 	MaskBy   pagemem.Ref
 	MaskKind uint32
+	MaskOp   uint32
 	// Tiled says Chrome draws the layer's content in the page's tiles,
 	// as it does an SVG mask's.
 	Tiled uint32
@@ -763,16 +764,29 @@ func (xf *Xform) Hit() [9]float64 {
 
 // Xform.MaskKind values: an SVG mask's, by luminance or alpha, and a CSS
 // mask's, which Chrome multiplies by rounding exactly rather than as Skia's
-// 8-bit pipeline does, as it does an SVG mask's luminance. MaskLumaLayer
-// is a layer inside a CSS mask's of one of its images drawn by its
-// luminance: composited as black whose alpha is each pixel's luminance,
-// as through a luma color filter.
+// 8-bit pipeline does, as it does an SVG mask's luminance. MaskImageLayer
+// and MaskLumaLayer are layers inside a CSS mask's of one of its images,
+// drawn over the images below as their MaskOp says: its pixels, or for
+// MaskLumaLayer black whose alpha is each pixel's luminance, as through
+// a luma color filter.
 const (
 	MaskLuminance = 1 + iota
 	MaskAlpha
 	MaskCSSLuminance
 	MaskCSSAlpha
+	MaskImageLayer
 	MaskLumaLayer
+)
+
+// Xform.MaskOp values, the blend mode a MaskImageLayer or MaskLumaLayer
+// is drawn with, as mask-composite says: source over (add, 0), source
+// out (subtract), source in (intersect) or xor (exclude). MaskOpOut and
+// MaskOpIn draw over all the box's border box, clearing what the layer
+// does not cover.
+const (
+	MaskOpOut = 1 + iota
+	MaskOpIn
+	MaskOpXor
 )
 
 // Maximum size of a transformed group's layer, in pixels; paint draws

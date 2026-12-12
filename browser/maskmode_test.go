@@ -16,10 +16,11 @@ import (
 // (zz_loc/wf-2026-12-12/mask/rec.mjs): mask elements of flat colors and
 // gradients, which Chrome dithers in a layer from the box's corner. Mask
 // image layers each have their own origin, clip and mode, and one may
-// name a mask element, drawn in its positioning area.
+// name a mask element, drawn in its positioning area; mask-composite
+// draws a layer over those below with its blend mode, over all the box.
 func TestMaskModeChrome(t *testing.T) {
 	pages := map[string]string{}
-	for _, name := range []string{"page", "lum", "layers", "missing", "computed"} {
+	for _, name := range []string{"page", "lum", "layers", "composite", "missing", "computed"} {
 		b, err := os.ReadFile("testdata/maskmode/" + name + ".html")
 		if err != nil {
 			t.Fatal(err)
@@ -44,6 +45,12 @@ func TestMaskModeChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d := nearShot(t, p, "testdata/maskmode/layers.png", nil); d != "" {
+		t.Error(d)
+	}
+	if _, err := p.Goto(ctx, srv.URL+"/composite", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if d := nearShot(t, p, "testdata/maskmode/composite.png", nil); d != "" {
 		t.Error(d)
 	}
 	if _, err := p.Goto(ctx, srv.URL+"/missing", GotoOptions{}); err != nil {

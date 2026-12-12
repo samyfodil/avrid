@@ -1026,22 +1026,30 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 	case pMaskPosition, pMaskSize, pMaskRepeat, pMaskOrigin, pMaskClip:
 		return a.maskList(p, &r)
 	case pMaskMode, pMaskComposite:
-		x := a.ext()
-		for i := 0; ; i++ {
-			l := bgLayer{flags: x.Mask.Flags}
+		bits := uint32(MaskLuminance | MaskModeAlpha)
+		if p == pMaskComposite {
+			bits = maskComposite
+		}
+		var vals [8]uint32
+		n := 0
+		for {
+			var l bgLayer
 			if !maskKeyword(p, &r, &l) {
 				return false
 			}
-			if i == 0 && p == pMaskMode {
-				x.Mask.Flags = l.flags
+			if n < len(vals) {
+				vals[n] = l.flags & bits
+				n++
 			}
 			if r.done() {
-				return true
+				break
 			}
 			if !r.comma() {
 				return false
 			}
 		}
+		a.maskItemFlags(&a.ext().Mask, bits, vals[:n])
+		return true
 	case pMarkerStart, pMarkerMid, pMarkerEnd, pMarker:
 		var ref pagemem.Ref
 		if !r.keyword("none") {

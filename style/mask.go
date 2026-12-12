@@ -91,12 +91,43 @@ func (a *applier) maskList(p Prop, r *reader) bool {
 	case pMaskRepeat:
 		m.Flags = m.Flags&^bgRepeat | l.flags&bgRepeat
 		m.Lists[2] = a.bgItems(ls[:n])
-	case pMaskOrigin:
-		m.Flags = m.Flags&^bgOrigin | l.flags&bgOrigin
-	case pMaskClip:
-		m.Flags = m.Flags&^bgClip | l.flags&bgClip
+	case pMaskOrigin, pMaskClip:
+		bits := uint32(bgOrigin)
+		if p == pMaskClip {
+			bits = bgClip
+		}
+		var vals [len(ls)]uint32
+		for i := range n {
+			vals[i] = ls[i].flags & bits
+		}
+		a.maskItemFlags(m, bits, vals[:n])
 	}
 	return true
+}
+
+// maskItemFlags sets bits of the flags of mask layers m to vals, layer i
+// to vals[i%len(vals)]: the first layer's, and each listed layer's, the
+// layers the mask shorthand listed or else as many as vals.
+func (a *applier) maskItemFlags(m *Layers, bits uint32, vals []uint32) {
+	m.Flags = m.Flags&^bits | vals[0]
+	if a.arena == nil {
+		return
+	}
+	var ls [8]bgLayer
+	n := len(vals)
+	switch {
+	case m.Lists[0] != 0 && m.Lists[0] == m.Lists[2]:
+		n = int(a.arena.Memory().U32(m.Lists[0]))
+	case m.Lists != [4]pagemem.Ref{} || n < 2:
+		return
+	}
+	n = min(n, len(ls))
+	for i := range n {
+		it := m.Layer(a.arena.Memory(), 0, i)
+		ls[i] = bgLayer{pos: it.Pos, pct: it.Pct, size: it.Size, sizePct: it.SizePct, flags: it.Flags&^bits | vals[i%len(vals)]}
+	}
+	items := a.bgItems(ls[:n])
+	m.Lists = [4]pagemem.Ref{items, items, items}
 }
 
 // maskBox reads a mask-origin or, if clip, mask-clip value. The SVG
@@ -120,9 +151,7 @@ func maskBox(r *reader, l *bgLayer, clip bool) bool {
 	return bgBox(r, l, clip)
 }
 
-// maskKeyword reads a mask-mode value into l's flags, or a
-// mask-composite one, which is kept as add: layers after the first
-// composite over the ones below.
+// maskKeyword reads a mask-mode or mask-composite value into l's flags.
 func maskKeyword(p Prop, r *reader, l *bgLayer) bool {
 	if p == pMaskMode {
 		switch {
@@ -137,15 +166,18 @@ func maskKeyword(p Prop, r *reader, l *bgLayer) bool {
 		}
 		return true
 	}
-	for _, k := range compositeKeywords {
+	for i, k := range MaskComposites {
 		if r.keyword(k) {
+			l.flags = l.flags&^maskComposite | uint32(i)<<MaskCompositeShift
 			return true
 		}
 	}
 	return false
 }
 
-var compositeKeywords = [...]string{"add", "subtract", "intersect", "exclude", "source-over", "source-in",
+// MaskComposites are the keywords of mask-composite, and of
+// -webkit-mask-composite, which takes the same values.
+var MaskComposites = [...]string{"add", "subtract", "intersect", "exclude", "source-over", "source-in",
 	"source-out", "source-atop", "destination-over", "destination-in", "destination-out", "destination-atop",
 	"xor", "copy", "clear"}
 

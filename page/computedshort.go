@@ -403,10 +403,10 @@ func (c *computed) background() string {
 
 // mask is the mask shorthand as Chrome gives it: for each layer, the
 // image, the position and size if not their initial values, the repeat
-// if not repeat, the origin and clip that differ from border-box, and the
-// mode if not match-source, or none.
+// if not repeat, the origin and clip that differ from border-box, the
+// composite if not add and the mode if not match-source, or none.
 func (c *computed) mask() string {
-	props := [...]string{"mask-image", "mask-position", "mask-size", "mask-repeat", "mask-origin", "mask-clip", "mask-mode"}
+	props := [...]string{"mask-image", "mask-position", "mask-size", "mask-repeat", "mask-origin", "mask-clip", "mask-mode", "mask-composite"}
 	var lists [len(props)][]string
 	for k, p := range props {
 		v := c.value(p)
@@ -425,7 +425,7 @@ func (c *computed) mask() string {
 	}
 	layers := make([]string, n)
 	for i := range n {
-		img, pos, size, rep, origin, clip, mode := lists[0][i], lists[1][i], lists[2][i], lists[3][i], lists[4][i], lists[5][i], lists[6][i]
+		img, pos, size, rep, origin, clip, mode, comp := lists[0][i], lists[1][i], lists[2][i], lists[3][i], lists[4][i], lists[5][i], lists[6][i], lists[7][i]
 		var v []string
 		if img != "none" {
 			v = append(v, img)
@@ -445,6 +445,9 @@ func (c *computed) mask() string {
 			v = append(v, clip)
 		case origin != clip:
 			v = append(v, origin, clip)
+		}
+		if comp != "add" {
+			v = append(v, comp)
 		}
 		if mode != "match-source" {
 			v = append(v, mode)
