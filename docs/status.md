@@ -96,6 +96,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   Chrome runs it before them.
 - A frame that shows about:blank makes no entries of the session history with
   `history.pushState` or fragments, which Chrome's do.
+- A frame's `navigation.entries()` has only the entries of its own document; Chrome's has the
+  frame's entries of its other documents of the same origin too.
 - An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
   only a page navigated away from or closed, with its frames, does.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame

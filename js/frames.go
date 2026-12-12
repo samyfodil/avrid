@@ -361,14 +361,12 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 	}
 	fd.nav = nav
 	// A frame's navigation makes a step of the joint session history once
-	// its document has loaded; before, and for its first document, which
-	// takes the place of its initial about:blank one, it replaces its
-	// entry, as in Chrome.
-	if fd.ready == nil || fd.how == Traverse {
-		fd.how = Replace
-		if fd.rt != nil && fd.loaded {
-			fd.how = Push
-		}
+	// the load event has fired at its document; before, and for its first
+	// document, which takes the place of its initial about:blank one, it
+	// replaces its entry, as in Chrome.
+	fd.how = Replace
+	if fd.rt != nil && fd.rt.Loaded() {
+		fd.how = Push
 	}
 	travel := fd.travel
 	fd.travel = nil

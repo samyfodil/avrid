@@ -72,8 +72,7 @@ func ownSteps(h History) History {
 
 // step is a step of the joint session history: the index of the
 // top-level document's own entry at it, and the entry of each frame, by
-// its path: those of the frames it is in, then its own name, or its
-// place among its document's iframes if it has none, as Chrome names
+// its path, which framePath gives, unique in the page, as Chrome names
 // frames uniquely to find them again in a document loaded again.
 type step struct {
 	top    int
@@ -101,14 +100,28 @@ func with(frames map[string]frameEntry, frame string, e frameEntry, keep bool) m
 }
 
 // framePath is the path of frame element el of r's document in the
-// session history.
+// session history: its name, if no other frame of the page has it, else
+// its place among the document's iframes, with a number after it if
+// another frame has that path, as Chrome makes its frames' names unique.
 func (r *Runtime) framePath(el page.Node) string {
-	name, _ := el.Attr("name")
-	if name == "" {
-		els, _ := r.page.Document().QuerySelectorAll("iframe")
-		name = "#" + strconv.Itoa(slices.Index(els, el))
+	names, paths := map[string]bool{}, map[string]bool{}
+	note := func(rt *Runtime) {
+		for _, fd := range rt.frames {
+			names[fd.path[strings.LastIndexByte(fd.path, '/')+1:]] = true
+			paths[fd.path] = true
+		}
 	}
-	return r.atPath + "/" + name
+	r.top().eachDoc(note)
+	note(r)
+	if name, _ := el.Attr("name"); name != "" && name != "_blank" && !names[name] && !paths[r.atPath+"/"+name] {
+		return r.atPath + "/" + name
+	}
+	els, _ := r.page.Document().QuerySelectorAll("iframe")
+	path := r.atPath + "/#" + strconv.Itoa(slices.Index(els, el))
+	for k := 0; paths[path]; k++ {
+		path = r.atPath + "/#" + strconv.Itoa(slices.Index(els, el)) + "~" + strconv.Itoa(k)
+	}
+	return path
 }
 
 // joint is the joint session history of the top-level window r is in.
@@ -177,27 +190,47 @@ func (r *Runtime) frameOwn(path string, doc int, live map[int][]Entry) []Entry {
 	return own
 }
 
-// pushStep makes s the step after the current one, dropping those after
-// it and the entries of later documents, as a new navigation does; for a
-// frame's, the browser is told, as the page's own tell it.
-func (r *Runtime) pushStep(s step, frame bool) {
+// pushStep makes s the step after the current one, as by's new entry
+// does, nil for a frame's new document: the steps after it go, and with
+// them the entries of later documents and those of each document, by's
+// but, that only they had; for a frame's, the browser is told, as the
+// page's own tell it.
+func (r *Runtime) pushStep(s step, by *Runtime) {
 	t, j := r.top(), r.joint()
 	j.steps = append(j.steps[:j.at+1], s)
 	j.at++
 	j.after = 0
-	for doc := range j.left {
-		if !j.has(doc) {
-			delete(j.left, doc)
+	kept := map[int]int{}
+	for _, s := range j.steps {
+		for _, f := range s.frames {
+			kept[f.doc] = max(kept[f.doc], f.i+1)
 		}
 	}
-	if !frame {
-		return
+	for doc, own := range j.left {
+		if n := kept[doc]; n == 0 {
+			delete(j.left, doc)
+		} else if n < len(own) {
+			j.left[doc] = own[:n]
+		}
 	}
-	if !t.prune.IsUndefined() {
-		t.call(t.prune)
-	}
-	if t.opt.URLChanged != nil {
+	t.eachDoc(func(rt *Runtime) {
+		if rt != by && !rt.prune.IsUndefined() {
+			rt.call(rt.prune)
+		}
+	})
+	if by != t && t.opt.URLChanged != nil {
 		t.opt.URLChanged(t.page.URL(), true)
+	}
+}
+
+// eachDoc calls f with r and the window of each document its frames
+// show, theirs too.
+func (r *Runtime) eachDoc(f func(*Runtime)) {
+	f(r)
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			fd.rt.eachDoc(f)
+		}
 	}
 }
 
@@ -211,7 +244,7 @@ func (r *Runtime) committed(push bool, i int) {
 	if r.parent == nil {
 		switch {
 		case push:
-			r.pushStep(step{top: i, frames: cur.frames}, false)
+			r.pushStep(step{top: i, frames: cur.frames}, r)
 		case cur.top != i:
 			j.seek(func(s step) bool { return s.top == i })
 		}
@@ -219,7 +252,7 @@ func (r *Runtime) committed(push bool, i int) {
 	}
 	at := frameEntry{doc: r.doc, i: i}
 	if push {
-		r.pushStep(step{top: cur.top, frames: with(cur.frames, r.atPath, at, true)}, true)
+		r.pushStep(step{top: cur.top, frames: with(cur.frames, r.atPath, at, true)}, r)
 		return
 	}
 	if f, ok := cur.frames[r.atPath]; ok && f.doc == r.doc && f.i == i {
@@ -228,18 +261,6 @@ func (r *Runtime) committed(push bool, i int) {
 	if !j.seek(func(s step) bool { f, ok := s.frames[r.atPath]; return ok && f.doc == r.doc && f.i == i }) {
 		j.steps[j.at].frames = with(cur.frames, r.atPath, at, true)
 	}
-}
-
-// has reports whether a step has a frame at an entry of document doc.
-func (j *session) has(doc int) bool {
-	for _, s := range j.steps {
-		for _, f := range s.frames {
-			if f.doc == doc {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // seek moves to the step nearest the current one that match holds for,
@@ -271,7 +292,7 @@ func (r *Runtime) frameArrived(fd *frameDoc, how Handling, travel *frameEntry) i
 	at := frameEntry{doc: j.docs}
 	cur := j.steps[j.at]
 	if how == Push {
-		r.pushStep(step{top: cur.top, frames: with(cur.frames, fd.path, at, false)}, true)
+		r.pushStep(step{top: cur.top, frames: with(cur.frames, fd.path, at, false)}, nil)
 		return at.doc
 	}
 	// The entry it takes the place of is that of the other steps that have

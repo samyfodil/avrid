@@ -821,7 +821,8 @@ A page and its frames share one session history, as in Chrome. A frame's navigat
 first document has loaded make entries of it: links, `location`, a new `src`, forms,
 `history.pushState` and fragments, which a new `src` that differs only in its fragment goes to
 in the frame's document. `location.replace`, a navigation to the frame's own URL, its first
-document and any navigation before its document has loaded take the place of its entry instead,
+document and any navigation started before its document's load event has fired take the place
+of its entry instead, while one that follows a `location.replace` still on its way makes one,
 and a document that navigates its frame before it has loaded gives the frame element no load
 event. `history.length` in the page and in each frame counts every entry. `history.back()`,
 `forward()` and `go(n)`, from any of the documents, and `Back` and `Forward` go through them
@@ -829,15 +830,20 @@ all, taking each document whose entry differs there: within its document, with `
 `hashchange`, or for a frame whose document has gone, loading the document again from the HTTP
 cache with the entries of its own and the states it had, so that its other entries are within
 that document again, and its frames at their entries rather than their `src`. Frames are found
-again by their paths, as Chrome's unique names find them: their names, or their places among
-their documents' iframes, after those of the frames they are in. A page gone back or forward to
-from another takes back its entries in the same way, its own and its frames'. A new entry, a
-frame's too, drops those ahead of it, from `history.length` and from the page's
-`navigation.entries()`. A removed frame's entries stay, and going to them moves through the history
-without showing anything else, as in Chrome. As Playwright's do, `Back` and `Forward` to an
-entry only a frame's navigation made wait for the page to navigate, which it does not, until
-they time out. A frame that shows about:blank makes no entries with `history.pushState` or
-fragments. `TestFrameHistoryChrome` checks this against Playwright 1.58 in Chrome 143.
+again by their paths, unique in the page as Chrome's unique names are: after those of the frames
+they are in, their names, unless another frame of the page has the name, else their places among
+their documents' iframes, with a number after them if another frame has that path, so that two
+frames of one name, or a frame added after an earlier one went, each keep their own entries. A
+page gone back or forward to from another takes back its entries in the same way, its own and its
+frames'. A new entry, from the page or any of its frames, drops those ahead of it, from
+`history.length` and from the `navigation.entries()` of the page and of each frame, and from the
+entries a frame's document loaded again takes back. A removed frame's entries stay, and going to
+them moves through the history without showing anything else, as in Chrome. As Playwright's do,
+`Back` and `Forward` to an entry only a frame's navigation made wait for the page to navigate,
+which it does not, until they time out. A frame that shows about:blank makes no entries with
+`history.pushState` or fragments, and a frame's `navigation.entries()` has only those of its own
+document, where Chrome's has the frame's entries of its other documents of the same origin too.
+`TestFrameHistoryChrome` checks this against Playwright 1.58 in Chrome 143.
 
 Each hop of a redirected request has the Referer the default referrer policy gives from its page
 to the hop's URL, as in Chrome (`TestRedirectReferrerChrome`). Referrer policies other than an

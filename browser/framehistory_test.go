@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +64,10 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			fmt.Fprint(w, `<!doctype html><title>pn</title><iframe name=f src=/fn></iframe>`+topScript)
 		case "/fn":
 			fmt.Fprint(w, frameDoc("fn")+`<iframe name=g src=/f1></iframe>`)
+		case "/pu":
+			fmt.Fprint(w, `<!doctype html><title>pu</title><iframe name=f src=/f1></iframe><iframe name=f src=/f5></iframe>`+topScript)
+		case "/pv":
+			fmt.Fprint(w, `<!doctype html><title>pv</title><iframe src=/f1></iframe><iframe src=/f5></iframe>`+topScript)
 		default:
 			fmt.Fprint(w, frameDoc(r.URL.Path[1:]))
 		}
@@ -76,6 +81,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 	base := srv.URL
 	type act struct{ k, a string }
 	const navEntries = "navigation.entries().map(e => new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index"
+	const navFwd = navEntries + " + ' fwd=' + navigation.canGoForward"
 	seqs := []struct {
 		name  string
 		steps []act
@@ -104,6 +110,16 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			{"topv", navEntries}, {"top", "history.pushState(null,'','?b')"}, {"topv", navEntries}, {"top", "history.go(-1)"}, {"topv", navEntries}}},
 		{"H2", []act{{"goto", "/p"}, {"top", "history.pushState({t:1},'','?t')"}, {"top", "location.href='/f9'"}, {"back", ""}, {"back", ""}, {"forward", ""},
 			{"top", "history.go(-1)"}}},
+		{"U", []act{{"goto", "/pu"}, {"f1", "location.href='/f2'"}, {"f0", "location.href='/f3'"}, {"top", "history.back()"},
+			{"top", "history.back()"}, {"top", "history.go(2)"}}},
+		{"V", []act{{"goto", "/pv"}, {"f1", "location.href='/f2'"}, {"top", "document.querySelector('iframe').remove()"},
+			{"top", "document.body.append(Object.assign(document.createElement('iframe'), {src: '/f6'}))"}, {"f1", "location.href='/f3'"},
+			{"top", "history.back()"}, {"top", "history.back()"}, {"top", "history.go(2)"}}},
+		{"Q", []act{{"goto", "/p"}, {"frame", "location.replace('/f2'); location.href='/f3'"}, {"top", "history.back()"}}},
+		{"P", []act{{"goto", "/p"}, {"frame", "history.pushState(null,'','?a')"}, {"frame", "history.back()"}, {"top", "history.pushState(null,'','?t')"},
+			{"framev", navFwd}, {"frame", "history.back()"}, {"framev", navFwd}}},
+		{"P2", []act{{"goto", "/p"}, {"frame", "history.pushState(null,'','?a')"}, {"frame", "history.back()"}, {"frame", "location.href='/f2'"},
+			{"top", "history.back()"}, {"framev", "'kept ?a: ' + navigation.entries().some(e => e.url.endsWith('?a'))"}}},
 	}
 	const show = `() => 'len=' + history.length + ' at=' + location.pathname + location.search + location.hash + ' state=' + JSON.stringify(history.state) + ' log: ' + (window.log || []).splice(0).join(' | ')`
 	var out []string
@@ -150,6 +166,15 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 				res = " -> " + evalString(t, p, s.a, nil)
 			case "frame":
 				_, err = frame().Evaluate(ctx, s.a, nil)
+			case "f0", "f1":
+				_, err = p.Locator("iframe").Nth(int(s.k[1]-'0')).ContentFrame().Evaluate(ctx, s.a, nil)
+			case "framev":
+				var v json.RawMessage
+				if v, err = frame().Evaluate(ctx, s.a, nil); err == nil {
+					var str string
+					err = json.Unmarshal(v, &str)
+					res = " -> " + str
+				}
 			case "g":
 				_, err = p.Frame(FrameOptions{Name: "g"}).Evaluate(ctx, s.a, nil)
 			case "fclick":
@@ -178,11 +203,32 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			time.Sleep(400 * time.Millisecond)
 			out = append(out, fmt.Sprintf("%s %s %s%s", sq.name, s.k, s.a, res), "  top "+evalString(t, p, show, nil))
 			out = append(out, "  frame "+named("f"))
+			if sq.name == "U" || sq.name == "V" {
+				n, err := p.Locator("iframe").Count(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var urls []string
+				for i := range n {
+					v, err := p.Locator("iframe").Nth(i).ContentFrame().Evaluate(ctx, "location.pathname + location.search", nil)
+					var str string
+					if err == nil {
+						err = json.Unmarshal(v, &str)
+					}
+					if err != nil {
+						t.Fatalf("%s: frame %d: %v", sq.name, i, err)
+					}
+					urls = append(urls, str)
+				}
+				out = append(out, "  frames "+strings.Join(urls, " "))
+			}
 			if sq.name == "G" {
 				out = append(out, "  g "+named("g"))
 			}
-			// What a page asks for as it loads is not this test's.
+			// What a page asks for as it loads is not this test's. The
+			// requests of a step can start together, in either order.
 			mu.Lock()
+			slices.Sort(seen)
 			for _, l := range seen {
 				if s.k != "goto" {
 					out = append(out, "  seen "+l)
