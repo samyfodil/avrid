@@ -1117,6 +1117,10 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 	if e.isMtd(n) {
 		return e.mtdRow(n, x, w, e.resolve(st, y))
 	}
+	// deep is the end of the lowest child, which a later one's negative
+	// margin may start above.
+	deep := float32(negInf)
+	defer func() { e.reachDown(x, w, y, deep) }()
 	for c := d.FirstChild(n); c != 0; {
 		if e.inlineLevel(c) {
 			base := e.items.Len()
@@ -1135,6 +1139,7 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 			}
 			e.clamp.next = c
 			y = e.inlineRun(n, c, x, w, y, st, base, &first, &counter)
+			deep = max(deep, y)
 			e.items.Truncate(base)
 			continue
 		}
@@ -1162,6 +1167,7 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 			e.hasFirst = false
 		}
 		y = e.blockBox(c, x, w, y, st)
+		deep = max(deep, y)
 		switch {
 		case item:
 			e.marker.active = false
@@ -1183,6 +1189,16 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 }
 
 func (e *engine) isElement(n dom.Ref) bool { return e.doc.Kind(n) == dom.KindElement }
+
+// reachDown has the page grow to deep, below the end y of content laid
+// out from x, w wide, as Chrome's scrollable overflow takes in boxes that
+// later ones' margins moved back over.
+func (e *engine) reachDown(x, w, y, deep float32) {
+	if deep > y && e.xformRec == 0 && !e.dry {
+		y0 := snap(y)
+		e.list.add(cmdExtent, snap(x), y0, max(snap(x+w)-snap(x), 1), snap(deep)-y0, 0, 0)
+	}
+}
 
 // editingRoot reports whether n is an element a contenteditable attribute
 // makes editable that is not in another such, which Chrome gives a line
@@ -1893,6 +1909,13 @@ func (e *engine) flowBox(n dom.Ref, cx, cw, y float32, st *strut, floor float32,
 	}
 	if n == e.root {
 		e.rootBox = [4]int32{snap(x), snap(top), snap(x + bw), snap(bottom)}
+	}
+	if s.Ext != 0 && e.xformRec == 0 && !bs.proj && wholeMove(e.mem, s.X(e.mem), bs.bw, bs.bh) {
+		if _, ty := s.X(e.mem).Offset(e.mem, bs.bw, bs.bh); ty > 0 {
+			// Moved down, the box reaches lower, as far as leave moves
+			// this along.
+			e.list.add(cmdExtent, snap(x), snap(top), max(snap(x+bw)-snap(x), 1), snap(bottom)-snap(top), 0, 0)
+		}
 	}
 	e.leave(&bs, s)
 	if e.inlineBase && s.Flags&style.FlexBox == 0 && scrolls(s) {

@@ -13,7 +13,9 @@ import (
 // reaching past its right edge, or its left one in a right-to-left
 // viewport, which takes in the boxes and lines laid out, moved by their
 // offsets and transforms, but not empty ones, those a box clips, fixed
-// ones, margins, outlines or shadows; and the viewport
+// ones, margins, outlines or shadows, and content reaching below what a
+// later box's negative margin pulls back or that transforms move down,
+// which the body's scrollHeight takes in too; and the viewport
 // drawn with its horizontal bar, both bars and their corner, and none
 // where overflow-x hides it, the page rastered in tiles as wide as what it
 // scrolls. The ends of the bars' thumbs are up to 3 levels off, as those
@@ -55,6 +57,13 @@ func TestViewportOverflowChrome(t *testing.T) {
 		{"rtl", `<html dir=rtl><div style="width:600px;` + box + `"></div>`, "420 265 600 265"},
 		{"rtl body", `<body dir=rtl><div style="width:600px;` + box + `"></div>`, "420 265 600 265"},
 		{"rtl reach", `<html dir=rtl><div style="width:300px;margin-left:-200px;height:100px"></div><div style="position:absolute;left:-90px;top:120px;width:20px;height:20px;transform:translateX(-30px)"></div><div style="position:absolute;right:-300px;top:150px;width:20px;height:20px"></div>`, "420 265 540 265"},
+		{"pulled back", `<div style="height:600px;width:50px;background:#c33"></div><div style="height:20px;width:40px;background:#fa0;margin-top:-600px"></div>`, "405 280 405 600"},
+		{"pulled back in", `<div style="height:100px"><div style="height:600px;width:50px;background:#c33"></div><div style="height:20px;margin-top:-600px;background:#fa0;width:40px"></div></div>`, "405 280 405 600"},
+		{"pulled back clipped", `<div style="overflow:hidden;height:100px"><div style="height:600px;width:50px;background:#c33"></div><div style="height:20px;margin-top:-600px;background:#fa0;width:40px"></div></div>`, "420 280 420 280"},
+		{"moved down", `<div style="transform:translateY(500px);height:100px;width:50px;background:#c33"></div>`, "405 280 405 600"},
+		{"moved down a fraction", `<div style="transform:translateY(300.5px);height:100px;width:50px;background:#c33"></div>`, "405 280 405 401"},
+		{"turned", `<div style="transform:rotate(90deg);height:100px;width:600px;background:#c33"></div>`, "405 280 405 350"},
+		{"moved up", `<div style="transform:translateY(-50px);height:100px;width:50px;background:#c33"></div><div style="height:600px;margin-top:-600px"></div>`, "420 280 420 280"},
 	} {
 		p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": style + c.body})
 		if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
@@ -62,6 +71,18 @@ func TestViewportOverflowChrome(t *testing.T) {
 		}
 		if got := evalString(t, p, size, nil); got != c.want {
 			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
+		}
+	}
+	for _, c := range []struct{ name, body, want string }{
+		{"moved down a fraction", `<div style="transform:translateY(300.5px);height:100px;width:50px;background:#c33"></div>`, "401"},
+		{"turned", `<div style="transform:rotate(90deg);height:100px;width:600px;background:#c33"></div>`, "350"},
+	} {
+		p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": style + c.body})
+		if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := evalString(t, p, `() => String(document.body.scrollHeight)`, nil); got != c.want {
+			t.Errorf("%s: body scrollHeight %s, want %s", c.name, got, c.want)
 		}
 	}
 	bars := []nearBox{{[4]int{0, 265, 420, 280}, 3}, {[4]int{405, 0, 420, 280}, 3}}

@@ -576,8 +576,9 @@ child process. Differences from Chrome:
   it or overflows, so content that overflows only once the bar takes its room keeps it
   (`TestFirstLayoutBarChrome`); and its horizontal bar where the content is wider than it, as
   wide as the boxes and lines laid out reach, moved by their offsets and transforms, but not
-  empty ones, those a box clips or fixed ones, both bars gone where the content would fit without
-  them, as Blink decides (`TestViewportOverflowChrome`). It scrolls across as Chrome's does, by
+  empty ones, those a box clips or fixed ones, and as tall as what they reach down, past what a
+  later box's negative margin pulls back and where transforms move or turn them, both bars gone
+  where the content would fit without them, as Blink decides (`TestViewportOverflowChrome`). It scrolls across as Chrome's does, by
   scripts, the wheel (turned down with Shift held, but on macOS), the keys, the bar, clicks,
   fragments and `scrollIntoView` (`TestViewportScrollAcrossChrome`). The page's canvas is as wide
   as what it scrolls across, up to half of `MaxMemory`; content past that shows blank. A

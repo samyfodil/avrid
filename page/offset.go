@@ -172,18 +172,32 @@ func (n Node) ScrollSize() (w, h float64) {
 		return w, h
 	}
 	cmds := p.list.Cmds.Slice()
+	// The boxes are where transforms place them, as the overflow of those
+	// in it takes them in.
+	var ht *hitter
+	if p.list.Spaces.Len() > 0 {
+		ht = p.placing()
+	}
+	placed := func(i int32) [4]float64 {
+		g := p.list.Box(&cmds[i])
+		b := [4]float64{float64(g[0]), float64(g[1]), float64(g[0] + g[2]), float64(g[1] + g[3])}
+		if ht != nil && g[2] > 0 && g[3] > 0 {
+			b = ht.place(uint32(i), b)
+		}
+		return [4]float64{b[0], b[1], b[2] - b[0], b[3] - b[1]}
+	}
 	var x0, y0 float64
 	own := false
 	for _, i := range p.boxesOf(r) {
 		if cmds[i].Color&layout.BoxGenerated == 0 {
-			b := p.list.Box(&cmds[i])
+			b := placed(i)
 			s := p.offsetStyle(r)
 			bw, collapsed := p.borders(r, s)
-			x0, y0, own = float64(b[0]+bw[style.Left]), float64(b[1]+bw[style.Top]), true
+			x0, y0, own = b[0]+float64(bw[style.Left]), b[1]+float64(bw[style.Top]), true
 			// A table's collapsed edges overflow its padding box by their
 			// outer halves.
 			if collapsed && (s.Display == style.DisplayTable || s.Display == style.DisplayInlineTable) {
-				w, h = max(w, float64(b[2]-bw[style.Left])), max(h, float64(b[3]-bw[style.Top]))
+				w, h = max(w, b[2]-float64(bw[style.Left])), max(h, b[3]-float64(bw[style.Top]))
 			}
 			break
 		}
@@ -192,8 +206,8 @@ func (n Node) ScrollSize() (w, h float64) {
 		return w, h
 	}
 	grow := func(i int32) {
-		if b := p.list.Box(&cmds[i]); b[2] > 0 && b[3] > 0 {
-			w, h = max(w, float64(b[0]+b[2])-x0), max(h, float64(b[1]+b[3])-y0)
+		if b := placed(i); b[2] > 0 && b[3] > 0 {
+			w, h = max(w, b[0]+b[2]-x0), max(h, b[1]+b[3]-y0)
 		}
 	}
 	for _, i := range p.boxesOf(r) {

@@ -438,6 +438,10 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 			e.list.Spaces.Push(c.Mask)
 		}
 	}
+	own := int32(0)
+	if e.xformRec != bs.xrec {
+		own = e.xformRec
+	}
 	e.xformRec, e.xformS, e.backdropRec, e.backdropS = bs.xrec, bs.xs, bs.brec, bs.bs
 	e.xformN, e.xformP, e.xformed = bs.xn, bs.xp, bs.xformed
 	e.clipRec, e.clipS = bs.crec, bs.cs
@@ -462,6 +466,31 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 	}
 	e.group, e.sc, e.own, e.list.clip = bs.group, bs.sc, bs.own, bs.clip
 	e.list.setKey(bs.key)
+	if own != 0 && e.xformRec == 0 && !e.dry {
+		e.turnedExtent(own - 1)
+	}
+}
+
+// turnedExtent has the page grow to the bottom of the border box that
+// cmdXform i maps, where its matrix turns or moves it, as far down as
+// Blink's layout overflow reaches: in 64ths of a pixel, then to the
+// nearest pixel.
+func (e *engine) turnedExtent(i int32) {
+	c := *e.list.Cmds.At(int(i))
+	if c.Mask == 0 {
+		return
+	}
+	m := (*Xform)(e.mem.Ptr(c.Mask)).M
+	low := float32(negInf)
+	for _, x := range [2]float32{0, float32(c.W)} {
+		for _, y := range [2]float32{0, float32(c.H)} {
+			low = max(low, m[1]*x+m[3]*y+m[5])
+		}
+	}
+	bottom := c.Y + int32(math.Floor(math.Ceil(float64(low)*64)/64+0.5))
+	if bottom > c.Y+c.H {
+		e.list.add(cmdExtent, c.X, c.Y, max(c.W, 1), bottom-c.Y, 0, 0)
+	}
 }
 
 // moveEdges adds the left and right edges of what is laid out in the box
