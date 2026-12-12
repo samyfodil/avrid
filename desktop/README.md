@@ -35,9 +35,9 @@ func main() {
 ```
 
 ```js
-const text = window.go.main.Greeter.Greet('Ada');   // "Hello, Ada!"
+const text = avrid.Greeter.Greet('Ada');   // "Hello, Ada!"
 try {
-	window.go.main.Greeter.Greet('');
+	avrid.Greeter.Greet('');
 } catch (e) {
 	e.message;                                         // "who is there?"
 }
@@ -104,9 +104,10 @@ which a module script cannot be. Requests to other origins go to the network.
 ## Bindings
 
 Each value in `Bind` is a pointer to a named type. Its exported methods are, in the page,
-`window.go.<package>.<Type>.<Method>(...args)`, `<package>` being the Go package's name
-(`main` for a program's own types). A call runs the method there and then, on the page's
-goroutine, and returns what it returns, as a call of a JavaScript function would.
+`avrid.<Type>.<Method>(...args)`: `avrid.Greeter.Greet('Ada')`. No two bound types may share a
+name, whatever their packages: one of them is bound as a type of another name that embeds it. A
+call runs the method there and then, on the page's goroutine, and returns what it returns, as a
+call of a JavaScript function would.
 
 `avrid-desktop generate` writes the glue between the two: `desktop_gen.go`, Go code next to the
 app's that converts each argument to its parameter's type and each result back, typed, with no
@@ -122,7 +123,7 @@ signature changes: `go generate ./...`.
   `func` that calls it, an `Error` to an `error`, anything to `any` (`map[string]any`, `[]any`,
   `float64`, …, as `js.Value.Data` has it) and to `js.Value` as it is. A missing argument,
   `undefined` or `null` is the zero value; one of the wrong kind throws a `TypeError`
-  (`desktop.Calc.Add: argument 1: string is not a number`).
+  (`avrid.Calc.Add: argument 1: string is not a number`).
 - A method returns nothing, a value, an error, or a value and an error. The value is converted
   back the same way, a `page.Node` to the page's own object for it, a `[]byte` to a
   `Uint8Array`, a nil slice, map or pointer to `null`; an error is thrown as an `Error` whose
@@ -149,7 +150,7 @@ func (s *Store) Load(c *js.Call, id string) *js.Pending {
 ```
 
 ```js
-const doc = await go.main.Store.Load('a1');
+const doc = await avrid.Store.Load('a1');
 ```
 
 A function the page gives Go, like an element, belongs to the page's goroutine: Go calls it in
@@ -168,9 +169,9 @@ methods, for a frontend that imports them or is typed, to `frontend/bindings` (`
 
 | File | |
 | --- | --- |
-| `<package>/<Type>.js` | `export function Greet(name) { return window.go["main"]["Greeter"]["Greet"](name); }` |
-| `<package>/<Type>.d.ts` | `export function Greet(name: string): string;` |
-| `models.d.ts` | The struct types the methods take and return, as interfaces in a namespace per package. |
+| `<Type>.js` | `export function Greet(name) { return window.avrid["Greeter"]["Greet"](name); }` |
+| `<Type>.d.ts` | `export function Greet(name: string): string;` |
+| `models.d.ts` | The struct types the methods take and return, as interfaces named as in Go (`Greeting`); two of one name from two packages are an error. |
 | `runtime.js`, `runtime.d.ts` | The runtime's functions, below. |
 
 Types are those of the values a script gets, as above: struct fields named and optional as the
@@ -232,7 +233,7 @@ program that runs a tab:
 
 - **The runtime** is an init script (`browser.Options.InitScripts`): it runs first in each
   document, before the page's own scripts, and only the app's own documents (on `Origin`) set
-  up `window.go` and `window.runtime`.
+  up `window.avrid` and `window.runtime`.
 - **Calls and events from the page** call Go functions avrid puts on each window
   (`browser.Options.Bindings`), the bound methods and the runtime's own, which the runtime takes
   off the window before the page's scripts run. A call runs Go there and then, with the page's

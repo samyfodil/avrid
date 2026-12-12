@@ -21,13 +21,10 @@ var runtimeJS []byte
 // runtimeScript is the runtime script with the bound methods' names, which
 // runs first in each document.
 func runtimeScript(bs []glue.Type) string {
-	names := map[string]map[string][]string{}
+	names := map[string][]string{}
 	for _, b := range bs {
-		if names[b.Pkg] == nil {
-			names[b.Pkg] = map[string][]string{}
-		}
 		for _, m := range b.Methods {
-			names[b.Pkg][b.Name] = append(names[b.Pkg][b.Name], m.Name)
+			names[b.Name] = append(names[b.Name], m.Name)
 		}
 	}
 	table, err := json.Marshal(names)
@@ -69,8 +66,8 @@ func (a *App) op(fn js.Func) js.Func {
 	}
 }
 
-// bindings are the app's bindings of the page: each bound method, by its
-// qualified name, and the runtime's operations.
+// bindings are the app's bindings of the page: each bound method, by the
+// name the page calls it by, and the runtime's operations.
 func (a *App) bindings() map[string]js.Func {
 	bs := map[string]js.Func{
 		opPrefix + "emit": a.op(func(c *js.Call) (any, error) {
@@ -102,7 +99,7 @@ func (a *App) bindings() map[string]js.Func {
 	}
 	for _, t := range a.bound {
 		for _, m := range t.Methods {
-			bs[t.Pkg+"."+t.Name+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(a.ctx, c) })
+			bs["avrid."+t.Name+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(a.ctx, c) })
 		}
 	}
 	return bs

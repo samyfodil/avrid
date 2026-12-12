@@ -148,29 +148,29 @@ func TestBridge(t *testing.T) {
 	src := `<!doctype html><title>page</title><script>
 const lines = [];
 const log = s => lines.push(String(s));
-log(Object.keys(go).join() + ' ' + Object.keys(go.desktop).join() + ' ' + Object.keys(go.desktop.Calc).join());
-log(go.desktop.Calc.Add(2, 3));
-log(JSON.stringify(go.desktop.Calc.Sum([1, 2])));
-for (const call of [() => go.desktop.Calc.Div(1, 0), () => go.desktop.Calc.Crash(), () => go.desktop.Calc.Add('a', 1)]) {
+log(Object.keys(avrid).join() + ' ' + Object.keys(avrid.Calc).join() + ' ' + typeof window.go);
+log(avrid.Calc.Add(2, 3));
+log(JSON.stringify(avrid.Calc.Sum([1, 2])));
+for (const call of [() => avrid.Calc.Div(1, 0), () => avrid.Calc.Crash(), () => avrid.Calc.Add('a', 1)]) {
 	try {
 		log('returned ' + call());
 	} catch (e) {
 		log(e.constructor.name + ' ' + e.message.split(':').slice(0, 2).join(':'));
 	}
 }
-log(go.desktop.Calc.Add(1));
+log(avrid.Calc.Add(1));
 const b = document.createElement('b');
-log((go.desktop.Doc.Mark(b, 'go') === b) + ' ' + b.dataset.mark);
+log((avrid.Doc.Mark(b, 'go') === b) + ' ' + b.dataset.mark);
 const seen = [];
-go.desktop.Doc.Each([1, 2], n => seen.push(n * 10));
+avrid.Doc.Each([1, 2], n => seen.push(n * 10));
 log(seen.join());
 log(Object.keys(window).filter(k => k.includes('.')).join() || 'none left');
-log(Object.keys(go.desktop.Folks.One()).join());
+log(Object.keys(avrid.Folks.One()).join());
 (async () => {
-	const p = go.desktop.Doc.Later(21);
+	const p = avrid.Doc.Later(21);
 	log(p instanceof Promise);
 	log(await p);
-	go.desktop.Probe.Report(lines);
+	avrid.Probe.Report(lines);
 })();
 </script>`
 	_, _, p, stop := start(t, Options{
@@ -181,12 +181,12 @@ log(Object.keys(go.desktop.Folks.One()).join());
 		OnShutdown: hook("shutdown"),
 	})
 	compare(t, report(t, p), []string{
-		"desktop Calc,Doc,Folks,Probe Add,Crash,Div,Sum",
+		"Calc,Doc,Folks,Probe Add,Crash,Div,Sum undefined",
 		"105",
 		`{"total":3,"terms":[1,2],"note":null}`,
 		"Error division by zero",
-		"Error desktop.Calc.Crash panicked: boom",
-		"TypeError desktop.Calc.Add: argument 1",
+		"Error avrid.Calc.Crash panicked: boom",
+		"TypeError avrid.Calc.Add: argument 1",
 		"101",
 		"true go",
 		"10,20",
@@ -252,7 +252,7 @@ const off = runtime.EventsOn('pong', d => {
 		log('tick ' + d);
 		if (d === 1) {
 			runtime.WindowSetTitle('set by the page');
-			go.desktop.Probe.Report(lines);
+			avrid.Probe.Report(lines);
 		}
 	}, 2);
 	runtime.EventsEmit('ticks');
@@ -370,8 +370,8 @@ func TestGeneratedModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	assets := fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><script type=module>
-import {Add, Div} from './bindings/desktop/Calc.js';
-import {Report} from './bindings/desktop/Probe.js';
+import {Add, Div} from './bindings/Calc.js';
+import {Report} from './bindings/Probe.js';
 import * as runtime from './bindings/runtime.js';
 const lines = [String(Add(1, 2))];
 try {
@@ -401,12 +401,12 @@ func TestStayHome(t *testing.T) {
 	page := `<!doctype html><script>
 addEventListener('load', async () => {
 	if (sessionStorage.been) {
-		await go.desktop.Probe.Report(['came back to ' + location.href]);
+		await avrid.Probe.Report(['came back to ' + location.href]);
 		return;
 	}
 	sessionStorage.been = 1;
 	location.href = 'https://example.com/';
-	setTimeout(() => go.desktop.Probe.Report(['stayed at ' + location.href]), 100);
+	setTimeout(() => avrid.Probe.Report(['stayed at ' + location.href]), 100);
 });
 </script>`
 	_, _, p, _ := start(t, Options{Assets: fstest.MapFS{"index.html": {Data: []byte(page)}}})

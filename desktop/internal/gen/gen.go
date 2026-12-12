@@ -305,8 +305,18 @@ func (g *gen) find(files []*ast.File, names []string) ([]*types.Named, error) {
 		add(types.NewPointer(tn.Type()), tn.Pos())
 	}
 	slices.SortFunc(found, func(a, b *types.Named) int {
-		return cmp.Compare(a.Obj().Pkg().Name()+"."+a.Obj().Name(), b.Obj().Pkg().Name()+"."+b.Obj().Name())
+		return cmp.Or(cmp.Compare(a.Obj().Name(), b.Obj().Name()), cmp.Compare(a.Obj().Pkg().Path(), b.Obj().Pkg().Path()))
 	})
+	for i, n := range found {
+		name := n.Obj().Name()
+		switch {
+		case i > 0 && found[i-1].Obj().Name() == name:
+			errs = append(errs, fmt.Errorf("%s and %s are both avrid.%s in the page: bind one as a type of another name that embeds it",
+				types.TypeString(found[i-1], nil), types.TypeString(n, nil), name))
+		case name == "runtime" || name == "models":
+			errs = append(errs, fmt.Errorf("cannot bind %s: its module would be the bindings' %s", types.TypeString(n, nil), name))
+		}
+	}
 	return found, errors.Join(errs...)
 }
 
@@ -354,6 +364,8 @@ func isError(t types.Type) bool { return types.Identical(t, types.Universe.Looku
 type boundType struct {
 	pkg, name string
 	methods   []boundMethod
+	// models are the names of the struct types its declarations use.
+	models []string
 }
 
 type boundMethod struct {
@@ -372,6 +384,7 @@ func (g *gen) bind(w *strings.Builder, n *types.Named) (*boundType, error) {
 	bt := &boundType{pkg: obj.Pkg().Name(), name: obj.Name()}
 	ms := types.NewMethodSet(types.NewPointer(n))
 	var methods strings.Builder
+	g.ts.used = map[string]bool{}
 	for i := range ms.Len() {
 		fn := ms.At(i).Obj().(*types.Func)
 		if !fn.Exported() || fn.Name() == "JSValue" {
@@ -407,6 +420,10 @@ func (g *gen) bind(w *strings.Builder, n *types.Named) (*boundType, error) {
 	if len(bt.methods) == 0 {
 		return nil, fmt.Errorf("cannot bind %s: it has no exported methods", where)
 	}
+	for m := range g.ts.used {
+		bt.models = append(bt.models, m)
+	}
+	slices.Sort(bt.models)
 	fmt.Fprintf(w, "%[1]s.Bind(%[2]q, %[3]q, func(x *%[4]s) []%[1]s.Method {\nreturn []%[1]s.Method{\n%[5]s}\n})\n",
 		g.gl, bt.pkg, bt.name, g.typ(n), methods.String())
 	return bt, nil

@@ -31,6 +31,15 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+// TestTwins checks that two bound types of one name are refused: they
+// would be one object in the page.
+func TestTwins(t *testing.T) {
+	_, err := Generate(Options{Dir: "testdata/twin"})
+	if err == nil || !strings.Contains(err.Error(), "are both avrid.Calc in the page") {
+		t.Errorf("got %v, want are both avrid.Calc in the page", err)
+	}
+}
+
 // TestDynamic checks that a value of Bind whose type only the running app
 // knows is warned of.
 func TestDynamic(t *testing.T) {
@@ -48,24 +57,24 @@ func TestModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"desktop/Calc.js": Header + `
+		"Calc.js": Header + `
 export function Add(a, b) {
-	return window.go["desktop"]["Calc"]["Add"](a, b);
+	return window.avrid["Calc"]["Add"](a, b);
 }
 
 export function Crash() {
-	return window.go["desktop"]["Calc"]["Crash"]();
+	return window.avrid["Calc"]["Crash"]();
 }
 
 export function Div(a, b) {
-	return window.go["desktop"]["Calc"]["Div"](a, b);
+	return window.avrid["Calc"]["Div"](a, b);
 }
 
 export function Sum(terms) {
-	return window.go["desktop"]["Calc"]["Sum"](terms);
+	return window.avrid["Calc"]["Sum"](terms);
 }
 `,
-		"desktop/Calc.d.ts": Header + `import type {desktop} from '../models';
+		"Calc.d.ts": Header + `import type {Sum} from './models';
 
 export function Add(a: number, b: number): number;
 
@@ -73,9 +82,9 @@ export function Crash(): void;
 
 export function Div(a: number, b: number): number;
 
-export function Sum(terms: number[] | null): desktop.Sum | null;
+export function Sum(terms: number[] | null): Sum | null;
 `,
-		"desktop/Doc.d.ts": Header + `
+		"Doc.d.ts": Header + `
 export function Each(ns: number[] | null, fn: ((arg1: number) => void) | null): void;
 
 export function Later(n: number): Promise<any>;
@@ -83,12 +92,10 @@ export function Later(n: number): Promise<any>;
 export function Mark(el: Node | null, text: string): Node | null;
 `,
 		"models.d.ts": Header + `
-export namespace desktop {
-	export interface Person { id: number; name: string; nick?: string; Age: number; color: string; friends: (desktop.Person | null)[] | null; ` +
+export interface Person { id: number; name: string; nick?: string; Age: number; color: string; friends: (Person | null)[] | null; ` +
 			`tags: Record<string, boolean> | null; byYear: Record<string, string[] | null> | null; avatar: Uint8Array | null; born: Date; extra: Uint8Array | null; any: any; ` +
 			`point: { X: number; Y: number; }; created: number; "-": number; "with space": number; }
-	export interface Sum { total: number; terms?: number[] | null; note: string | null; }
-}
+export interface Sum { total: number; terms?: number[] | null; note: string | null; }
 `,
 	}
 	for name, w := range want {

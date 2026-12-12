@@ -1,4 +1,4 @@
-import {Greet, Rename} from './bindings/main/Greeter.js';
+import {Greet, Rename} from './bindings/Greeter.js';
 import {EventsOn, EventsEmit, Quit} from './bindings/runtime.js';
 
 const $ = id => document.getElementById(id);

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/types"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -19,6 +18,9 @@ type tsTypes struct {
 	names   typeutil.Map
 	byName  map[string]types.Type
 	structs []*types.Named
+	// used are the names of the struct types written since it was last
+	// emptied.
+	used map[string]bool
 }
 
 // of is t as a TypeScript type, or an error if the page cannot have a
@@ -129,28 +131,35 @@ func elems(t string) string {
 	return t
 }
 
-// named is the name n, a named struct type, is declared by: its
-// package's name, a dot and its own.
+// named is the name n, a named struct type, is declared by: its own,
+// with its type arguments'.
 func (w *tsTypes) named(n *types.Named) (string, error) {
 	if name, ok := w.names.At(n).(string); ok {
+		w.use(name)
 		return name, nil
 	}
 	own := types.TypeString(n, func(p *types.Package) string { return p.Name() })
 	own = own[len(n.Obj().Pkg().Name())+1:]
-	own = strings.TrimRight(strings.Map(func(r rune) rune {
+	name := strings.TrimRight(strings.Map(func(r rune) rune {
 		if r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
 			return r
 		}
 		return '_'
 	}, own), "_")
-	name := n.Obj().Pkg().Name() + "." + own
 	if o, ok := w.byName[name]; ok {
-		return "", fmt.Errorf("%s and %s are both %s", types.TypeString(o, nil), types.TypeString(n, nil), name)
+		return "", fmt.Errorf("%s and %s are both %s in the TypeScript: rename one", types.TypeString(o, nil), types.TypeString(n, nil), name)
 	}
+	w.use(name)
 	w.names.Set(n, name)
 	w.byName[name] = n
 	w.structs = append(w.structs, n)
 	return name, nil
+}
+
+func (w *tsTypes) use(name string) {
+	if w.used != nil {
+		w.used[name] = true
+	}
 }
 
 // object is the fields of s as a TypeScript object type.
@@ -177,18 +186,18 @@ func (w *tsTypes) object(s *types.Struct) (string, error) {
 }
 
 // declare is the declarations of the named struct types met so far, and
-// of those they refer to, by package.
-func (w *tsTypes) declare() (map[string][]string, error) {
-	decls := map[string][]string{}
+// of those they refer to, sorted.
+func (w *tsTypes) declare() ([]string, error) {
+	var decls []string
 	for i := 0; i < len(w.structs); i++ {
 		n := w.structs[i]
 		obj, err := w.object(n.Underlying().(*types.Struct))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", types.TypeString(n, nil), err)
 		}
-		pkg, name, _ := strings.Cut(w.names.At(n).(string), ".")
-		decls[pkg] = append(decls[pkg], "export interface "+name+" "+obj)
+		decls = append(decls, "export interface "+w.names.At(n).(string)+" "+obj)
 	}
+	slices.Sort(decls)
 	return decls, nil
 }
 
@@ -227,14 +236,12 @@ func jsString(s string) string {
 	return string(b)
 }
 
-var namespaceRef = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\.`)
-
 // modules are the JavaScript modules and TypeScript declarations of the
-// bound types bts, by path: for each, <package>/<Type>.js, an ES module
-// with a function calling each of its methods, and <package>/<Type>.d.ts
-// declaring them; models.d.ts, declaring the struct types they take and
-// return as interfaces in a namespace for each package; and runtime.js
-// and runtime.d.ts, the runtime's functions as a module.
+// bound types bts, by path: for each, <Type>.js, an ES module with a
+// function calling each of its methods, and <Type>.d.ts declaring them;
+// models.d.ts, declaring the struct types they take and return as
+// interfaces; and runtime.js and runtime.d.ts, the runtime's functions as
+// a module.
 func (g *gen) modules(bts []*boundType) (map[string]string, error) {
 	files := map[string]string{"runtime.js": Header + runtimeModule, "runtime.d.ts": Header + runtimeDecls}
 	for _, bt := range bts {
@@ -242,46 +249,23 @@ func (g *gen) modules(bts []*boundType) (map[string]string, error) {
 		js.WriteString(Header)
 		for _, m := range bt.methods {
 			args := strings.Join(m.params, ", ")
-			fmt.Fprintf(&js, "\nexport function %s(%s) {\n\treturn window.go[%s][%s][%s](%[2]s);\n}\n",
-				m.name, args, jsString(bt.pkg), jsString(bt.name), jsString(m.name))
+			fmt.Fprintf(&js, "\nexport function %s(%s) {\n\treturn window.avrid[%s][%s](%[2]s);\n}\n",
+				m.name, args, jsString(bt.name), jsString(m.name))
 			fmt.Fprintf(&decls, "\nexport function %s(%s): %s;\n", m.name, strings.Join(m.tsArgs, ", "), m.result)
 		}
-		var used []string
-		for _, ref := range namespaceRef.FindAllStringSubmatch(decls.String(), -1) {
-			if !slices.Contains(used, ref[1]) {
-				used = append(used, ref[1])
-			}
-		}
 		dts := Header
-		if len(used) > 0 {
-			slices.Sort(used)
-			dts += fmt.Sprintf("import type {%s} from '../models';\n", strings.Join(used, ", "))
+		if len(bt.models) > 0 {
+			dts += fmt.Sprintf("import type {%s} from './models';\n", strings.Join(bt.models, ", "))
 		}
-		files[bt.pkg+"/"+bt.name+".js"] = js.String()
-		files[bt.pkg+"/"+bt.name+".d.ts"] = dts + decls.String()
+		files[bt.name+".js"] = js.String()
+		files[bt.name+".d.ts"] = dts + decls.String()
 	}
 	decls, err := g.ts.declare()
 	if err != nil {
 		return nil, err
 	}
 	if len(decls) > 0 {
-		var m strings.Builder
-		m.WriteString(Header)
-		pkgs := make([]string, 0, len(decls))
-		for p := range decls {
-			pkgs = append(pkgs, p)
-		}
-		slices.Sort(pkgs)
-		for _, p := range pkgs {
-			fmt.Fprintf(&m, "\nexport namespace %s {\n", p)
-			ds := decls[p]
-			slices.Sort(ds)
-			for _, d := range ds {
-				fmt.Fprintf(&m, "\t%s\n", d)
-			}
-			m.WriteString("}\n")
-		}
-		files["models.d.ts"] = m.String()
+		files["models.d.ts"] = Header + "\n" + strings.Join(decls, "\n") + "\n"
 	}
 	return files, nil
 }

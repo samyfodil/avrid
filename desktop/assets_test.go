@@ -183,7 +183,7 @@ func TestBridgeOrigin(t *testing.T) {
 		{"null", "desktop: null is not the app's, desktop: null is not the app's"},
 	} {
 		call := &js.Call{Origin: c.origin}
-		_, add := bs["desktop.Calc.Add"](call)
+		_, add := bs["avrid.Calc.Add"](call)
 		_, title := bs[opPrefix+"title"](call)
 		if got := fmt.Sprintf("%v, %v", add, title); got != c.want {
 			t.Errorf("from %s: %s, want %s", c.origin, got, c.want)

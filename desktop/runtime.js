@@ -5,19 +5,15 @@ const take = name => {
 	delete window[name];
 };
 for (const op of ['emit', 'ready', 'title', 'quit']) take(ops + op);
-for (const [pkg, types] of Object.entries(bindings))
-	for (const [type, methods] of Object.entries(types))
-		for (const m of methods) take(`${pkg}.${type}.${m}`);
+for (const [type, methods] of Object.entries(bindings))
+	for (const m of methods) take(`avrid.${type}.${m}`);
 if (location.origin !== origin) return;
 const op = name => taken[ops + name];
 
-const go = {};
-for (const [pkg, types] of Object.entries(bindings)) {
-	go[pkg] = {};
-	for (const [type, methods] of Object.entries(types)) {
-		const t = go[pkg][type] = {};
-		for (const m of methods) t[m] = taken[`${pkg}.${type}.${m}`];
-	}
+const avrid = {};
+for (const [type, methods] of Object.entries(bindings)) {
+	const t = avrid[type] = {};
+	for (const m of methods) t[m] = taken[`avrid.${type}.${m}`];
 }
 
 const listeners = new Map();
@@ -62,7 +58,7 @@ const runtime = {
 	Quit: () => { quit(); },
 };
 
-Object.defineProperty(window, 'go', {value: go, enumerable: true});
+Object.defineProperty(window, 'avrid', {value: avrid, enumerable: true});
 Object.defineProperty(window, 'runtime', {value: runtime, enumerable: true});
 
 // The events Go emits come to the top window once its document is parsed

@@ -5,8 +5,8 @@
 //
 // The frontend is served at Origin. Each of its documents runs the runtime
 // script first, before its own scripts: it puts the bound Go methods at
-// window.go.<package>.<Type>.<Method>, each returning a promise, and the
-// event and window functions at window.runtime, which call Go directly.
+// window.avrid.<Type>.<Method>, which call Go there and then, and the
+// event and window functions at window.runtime.
 //
 // An app needs no JavaScript of its own: OnDomReady hands Go each
 // document as it is parsed, to change and to add the listeners its
@@ -112,7 +112,7 @@ func FromContext(ctx context.Context) *App {
 }
 
 // New makes an app with opt, checking that the values to bind have
-// their glue, and that no two are of a type.
+// their glue, and that no two are of types of a name.
 func New(opt Options) (*App, error) {
 	if opt.Width <= 0 || opt.Height <= 0 {
 		opt.Width, opt.Height = 1024, 768
@@ -134,12 +134,15 @@ func New(opt Options) (*App, error) {
 		if err != nil {
 			return nil, fmt.Errorf("desktop: %w", err)
 		}
-		if slices.ContainsFunc(a.bound, func(b glue.Type) bool { return b.Pkg == t.Pkg && b.Name == t.Name }) {
+		if i := slices.IndexFunc(a.bound, func(b glue.Type) bool { return b.Name == t.Name }); i >= 0 {
+			if b := a.bound[i]; b.Pkg != t.Pkg {
+				return nil, fmt.Errorf("desktop: %s.%s and %s.%s are both avrid.%s in the page", b.Pkg, b.Name, t.Pkg, t.Name, t.Name)
+			}
 			return nil, fmt.Errorf("desktop: %s.%s is bound twice", t.Pkg, t.Name)
 		}
 		a.bound = append(a.bound, t)
 	}
-	slices.SortFunc(a.bound, func(x, y glue.Type) int { return strings.Compare(x.Pkg+"."+x.Name, y.Pkg+"."+y.Name) })
+	slices.SortFunc(a.bound, func(x, y glue.Type) int { return strings.Compare(x.Name, y.Name) })
 	a.runtime = runtimeScript(a.bound)
 	a.ctx = context.WithValue(context.Background(), appKey{}, a)
 	return a, nil
