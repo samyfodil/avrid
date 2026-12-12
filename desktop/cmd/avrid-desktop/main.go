@@ -8,7 +8,8 @@
 // the package's files that converts the page's values to the bound
 // methods' parameters and their results back, with no reflection when
 // the app runs; and to the -o directory, unless it is empty, the
-// JavaScript modules and TypeScript declarations of the methods. It
+// JavaScript modules and TypeScript declarations of the methods,
+// removing those it wrote before for types no longer bound. It
 // finds the values in the desktop.Options.Bind of the package's code;
 // -type names more of its types to bind, and -test binds the values its
 // tests bind too, the glue then going in desktop_gen_test.go. An app
@@ -18,8 +19,10 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,5 +85,36 @@ func generate(o gen.Options, out string) error {
 			return err
 		}
 	}
-	return nil
+	return prune(out, g.Modules)
+}
+
+// prune removes from out the modules an earlier run wrote that are not
+// among keep, those of types no longer bound, and the directories they
+// leave empty.
+func prune(out string, keep map[string]string) error {
+	var dirs []string
+	err := filepath.WalkDir(out, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(out, p)
+		if err != nil {
+			return err
+		}
+		if _, ok := keep[filepath.ToSlash(rel)]; ok || !strings.HasSuffix(p, ".js") && !strings.HasSuffix(p, ".d.ts") {
+			return nil
+		}
+		src, err := os.ReadFile(p)
+		if err != nil || !bytes.HasPrefix(src, []byte(gen.Header)) {
+			return err
+		}
+		dirs = append(dirs, filepath.Dir(p))
+		return os.Remove(p)
+	})
+	for _, d := range dirs {
+		if d != out {
+			os.Remove(d) // only empty ones go
+		}
+	}
+	return err
 }

@@ -178,7 +178,8 @@ Types are those of the values a script gets, as above: struct fields named and o
 glue has them, `time.Time` as `Date`, `[]byte` as `Uint8Array | null`, other slices as
 `T[] | null`, maps as `Record<string, T> | null`, pointers as `T | null`, `page.Node` as
 `Node | null`, funcs as typed functions, `*js.Pending` as `Promise<any>`, and interfaces as
-`any`. Parameters keep their Go names. Files of types no longer bound are not removed.
+`any`. Parameters keep their Go names. The modules it wrote before for types no longer bound are
+removed, and only those: a file it did not write stays.
 
 ## Runtime and events
 
