@@ -149,6 +149,12 @@ report where it went. On X11 a position is the frame's: the window's own less
 `_NET_FRAME_EXTENTS`. Wayland tells a program no positions, so those return `ErrUnsupported`
 there.
 
+`PickFiles`, `PickFolder`, `SaveFile`, `Message` and `Prompt` show the system's dialogs and return
+once the user closes them: zenity's, or kdialog's, on Linux; AppKit's through `osascript` on macOS,
+the text passed as the script's arguments, not quoted into it; on Windows the common dialogs,
+`IFileOpenDialog` for folders and `MessageBoxW`, on a thread of their own with COM set up. Windows
+has no dialog for a line of text, so `Prompt` returns `ErrUnsupported` there.
+
 ## Identity
 
 The browser identifies itself as Chrome 143 does on the platform it runs on, to servers and to

@@ -8,3 +8,8 @@ func open(title string, width, height int) (backend, error) { return nil, ErrUns
 func Dark() bool { return false }
 
 func pickFiles(f filter, multiple bool) ([]string, error) { return nil, ErrUnsupported }
+
+func message(MessageKind, string, string, bool) (bool, error) { return false, ErrUnsupported }
+func prompt(string, string, string) (string, bool, error)     { return "", false, ErrUnsupported }
+func saveFile(string) (string, error)                         { return "", ErrUnsupported }
+func pickFolder() (string, error)                             { return "", ErrUnsupported }
