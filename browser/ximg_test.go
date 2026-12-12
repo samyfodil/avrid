@@ -161,28 +161,18 @@ func TestDottedSidesChrome(t *testing.T) {
 // mixed borders, some translucent. Blink paints a translucent border in a
 // layer drawn through the border's rounded clip, the sides in it not
 // clipped by it; in a bleed layer, the outer stripe of a double border is
-// filled out to its edge and the inner stripe rounded. Where a groove's or
-// ridge's halves meet another side's at a rounded corner a few pixels are
-// off.
+// filled out to its edge and the inner stripe rounded. Skia cuts the
+// rounded rectangle each stripe is clipped to at the side's clip's bounds.
 func TestRoundStripesChrome(t *testing.T) {
-	ximgShots(t, []ximgCase{{"roundstripes", []nearBox{
-		{[4]int{302, 26, 387, 56}, 25},
-		{[4]int{25, 115, 107, 147}, 2},
-		{[4]int{165, 115, 247, 147}, 5},
-	}}})
+	ximgShots(t, []ximgCase{{"roundstripes", nil}})
 }
 
 // TestInsetShadesChrome draws inset, outset, groove and ridge borders of
 // dark, mid and very dark colors: Blink darkens the dark sides, and on
 // the light ones keeps the color unless its contrast with the darkened
-// one is under 1.75, when it lightens it. A groove's or ridge's halves
-// are a few levels off along the top of a rounded box.
+// one is under 1.75, when it lightens it.
 func TestInsetShadesChrome(t *testing.T) {
-	ximgShots(t, []ximgCase{{"insetshades", []nearBox{
-		{[4]int{165, 26, 251, 27}, 5},
-		{[4]int{305, 26, 391, 27}, 3},
-		{[4]int{305, 206, 391, 207}, 4},
-	}}})
+	ximgShots(t, []ximgCase{{"insetshades", nil}})
 }
 
 // TestRoundSeamsChrome draws borders of two colors that meet at soft

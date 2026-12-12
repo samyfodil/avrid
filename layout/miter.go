@@ -899,19 +899,31 @@ func (e *engine) curvedSide(i int, m1, m2 miter, bs style.BorderStyle, c uint32,
 		e2 := inset(k)
 		in := [4]int32{k(bw[0]), k(bw[1]), k(bw[2]), k(bw[3])}
 		ir := insetRadii(&g.r, in)
-		cov := e.rrectCov(g, e2, &ir)
 		ref2 := e.frame.Alloc(size, 16)
 		m2 := e.mem.Slice(ref2, size)
-		bw := g.box[2] - g.box[0]
-		for y := range h {
-			row := cov[(r[1]-g.box[1]+y)*bw+r[0]-g.box[0]:]
-			for x := range w {
-				v := uint32(row[x])
-				if outside {
-					v = 255 - v
-				}
-				m2[y*w+x] = byte(mulDiv255(uint32(m[y*w+x]), v))
+		if e.svgPatterns == 0 && e.svgFilters == 0 && e.xformRec == 0 {
+			// Skia cuts the rounded rectangle's edges at the bounds of the
+			// side's clip, which it narrows.
+			rs := e.rast()
+			p := &rs.path
+			p.Reset()
+			rrectPath(p, e2[0], e2[1], e2[2], e2[3], &ir)
+			clear(m2)
+			rs.fill.RLE = true
+			rs.fill.FillMasked(p, scan.NonZero, m2, int(w), int(h), int(w), int(r[0]), int(r[1]), m, int(w))
+			rs.fill.RLE = false
+		} else {
+			cov := e.rrectCov(g, e2, &ir)
+			bw := g.box[2] - g.box[0]
+			for y := range h {
+				copy(m2[y*w:(y+1)*w], cov[(r[1]-g.box[1]+y)*bw+r[0]-g.box[0]:])
 			}
+		}
+		for k, v := range m2 {
+			if outside {
+				v = 255 - v
+			}
+			m2[k] = byte(mulDiv255(uint32(m[k]), uint32(v)))
 		}
 		e.list.add(CmdMask, r[0], r[1], w, h, c, ref2)
 	}
