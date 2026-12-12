@@ -155,10 +155,11 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 		e.colPins = pagemem.NewVec[colPin](e.scratch, 8)
 	}
 	c0, p0, q0, pin0, a0 := e.list.Cmds.Len(), e.colPieces.Len(), e.colFirst.Len(), e.colPins.Len(), e.pend.Len()
+	filled, cA := -1, -1
 	// A container inside another's columns lays out its own.
-	outer := e.colMap
-	e.colMap = colMap{}
-	defer func() { e.colMap = outer }()
+	outer, oof := e.colMap, e.colOOF
+	e.colMap, e.colOOF = colMap{}, false
+	defer func() { e.colMap, e.colOOF = outer, oof }()
 	defer e.colPins.Truncate(pin0)
 	defer e.colPieces.Truncate(p0)
 	defer e.colFirst.Truncate(q0)
@@ -182,6 +183,7 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 	ps := e.colPieces.Slice()[p0:]
 	r0 := e.colRows.Len()
 	bottom := e.colPlan(ps, s, mc, y, end, full, height)
+	filled = e.colFirst.Len()
 	if twice {
 		e.dry = false
 		e.rewind(m)
@@ -204,15 +206,42 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 		e.colPieces.Truncate(p0)
 		e.colMap = colMap{on: true, p0: p0, f0: q0, f1: e.colFirst.Len(), r0: k0, next: q0, y: y}
 		e.colFlow(n, x, mc.w, mc.avail, y, st, p0)
+		filled, cA = e.colFirst.Len(), e.list.Cmds.Len()
+		e.colTail(mc, x)
 		e.colAbs(n, a0)
 		e.colMap = colMap{}
 		ps = e.colPieces.Slice()[p0:]
 	}
-	e.colBaseline(ps, e.colFirst.Slice()[q0:], e.colFrags.Slice()[q0:], y)
+	e.colBaseline(ps, e.colFirst.Slice()[q0:filled], e.colFrags.Slice()[q0:filled], y)
 	if !e.dry {
-		e.moveToColumns(c0, ps, e.colFirst.Slice()[q0:], e.colFrags.Slice()[q0:], e.colPins.Slice()[pin0:], x, y)
+		e.moveToColumns(c0, cA, filled-q0, ps, e.colFirst.Slice()[q0:], e.colFrags.Slice()[q0:], e.colPins.Slice()[pin0:], x, y)
 	}
 	return bottom, r0
+}
+
+// colTail adds the columns of the last row of mc after those its content
+// fills, empty, for the absolute boxes broken across the columns to run
+// on into, as the second layout of the content at x has its fragments.
+func (e *engine) colTail(mc multicol, x float32) {
+	cm := &e.colMap
+	np := int32(e.colPieces.Len() - cm.p0)
+	if cm.f1 <= cm.f0 || np == 0 || e.colFrags.At(cm.f1-1).span {
+		return
+	}
+	k := 0
+	for j := cm.f1 - 1; j >= cm.f0 && !e.colFrags.At(j).span; j-- {
+		k++
+	}
+	f := *e.colFrags.At(cm.f1 - 1)
+	start := colStart(e.colPieces.Slice()[cm.p0:], *e.colFirst.At(cm.f1 - 1), &f, cm.y)
+	for ; k < mc.n && cm.f1-cm.f0 < maxColFrags; k++ {
+		start += f.h
+		f.x, f.at, f.mid, f.lead = mc.at(k), start, true, false
+		e.colFirst.Push(np - 1)
+		e.colFrags.Push(f)
+		e.colFrac.Push([2]float32{f.x - float32(snap(x+f.x)-snap(x)), f.top - start - float32(snap(f.top)-snap(start))})
+		cm.f1++
+	}
 }
 
 // colStart is where fragment f, beginning with piece i of ps, begins in
@@ -577,8 +606,9 @@ func colBreakable(ps []colPiece, k, b int, widows bool) bool {
 // moveToColumns moves the commands from c0 to the fragments firsts and fs
 // the pieces they are drawn with are in: from the one a command's middle
 // is in, in content laid out as one column at x from y, or the one pins
-// give.
-func (e *engine) moveToColumns(c0 int, ps []colPiece, firsts []int32, fs []colFrag, pins []colPin, x, y float32) {
+// give. Only the commands from cA, of the absolute boxes, go to the
+// fragments past the first filled, which no content fills.
+func (e *engine) moveToColumns(c0, cA, filled int, ps []colPiece, firsts []int32, fs []colFrag, pins []colPin, x, y float32) {
 	var dx, dy, at [64]int32
 	nc := min(len(firsts), len(dx))
 	for nc > 0 && int(firsts[nc-1]) >= len(ps) {
@@ -586,6 +616,9 @@ func (e *engine) moveToColumns(c0 int, ps []colPiece, firsts []int32, fs []colFr
 	}
 	if nc < 2 {
 		return
+	}
+	if cA < 0 {
+		cA = e.list.Cmds.Len()
 	}
 	for k := range nc {
 		start := colStart(ps, firsts[k], &fs[k], y)
@@ -605,6 +638,9 @@ func (e *engine) moveToColumns(c0 int, ps []colPiece, firsts []int32, fs []colFr
 		} else {
 			mid := c.Y + c.H/2
 			k = nc - 1
+			if i < cA {
+				k = min(k, filled-1)
+			}
 			for k > 0 && mid < at[k] {
 				k--
 			}
@@ -621,17 +657,21 @@ func (e *engine) moveToColumns(c0 int, ps []colPiece, firsts []int32, fs []colFr
 // just a background color and borders. It reports whether it did.
 func (e *engine) colSlices(s *style.Style, bg int, x, top, w, bottom float32) bool {
 	cm := &e.colMap
-	if !cm.on || !e.colRec && !e.colOOF || e.colRec && e.colMerge >= 0 || bg < 0 || s.Flags&style.Hidden != 0 {
+	if !cm.on || e.dry || !e.colRec && !e.colOOF || e.colRec && e.colMerge >= 0 || s.Flags&style.Hidden != 0 {
 		return false
 	}
-	deco := s.BgImage != 0
+	deco, outlined := s.BgImage != 0, false
 	if s.Ext != 0 {
 		ex := s.X(e.mem)
 		if ex.Native != 0 || e.xformRec != 0 && e.xformS == s || e.clipRec != 0 && e.clipS == s || e.backdropRec != 0 && e.backdropS == s {
 			return false
 		}
 		_, round := radii(ex, 1<<20, 1<<20)
-		deco = deco || round || ex.Shadow != 0 || ex.OutlineStyle != style.BorderNone && ex.OutlineWidth > 0
+		outlined = ex.OutlineStyle != style.BorderNone && ex.OutlineWidth > 0
+		deco = deco || round || ex.Shadow != 0 || outlined
+	}
+	if bg < 0 && !outlined {
+		return false
 	}
 	var starts [64]float32
 	ka, kb := e.colFragsOf(top, bottom, &starts)
@@ -731,7 +771,12 @@ func (e *engine) colDecorate(s *style.Style, bg int, x, top, w, bottom float32, 
 	for k := ka; k <= kb; k++ {
 		fx := e.colFrac.At(cm.r0 + k)[0]
 		y0, y1 := piece(k)
-		e.decoWhole = [2]float32{y0 - before, y0 - before + whole}
+		// The whole box is above the piece by the pieces before, from
+		// its snapped top and from its top in the column, where it is
+		// moved by whole pixels from where its content is laid out.
+		t := float32(snap(y0)) - before
+		e.decoWhole = [2]float32{t, t + whole}
+		e.decoExact = y0 - before + fs[k].top - starts[k] - float32(snap(fs[k].top)-snap(starts[k]))
 		before += y1 - y0
 		cs := *s
 		e.decoCut = 0
@@ -745,7 +790,13 @@ func (e *engine) colDecorate(s *style.Style, bg int, x, top, w, bottom float32, 
 		}
 		c0, slot, shadow := e.list.Cmds.Len(), bg, -1
 		shadows := s.X(e.mem).Shadow != 0
-		if k > ka {
+		switch {
+		case k > ka && bg < 0:
+			// A box with just an outline has nothing to paint under its
+			// content.
+			slot = -1
+			e.hits = false
+		case k > ka:
 			// A piece's background, drawn after the box's content, paints
 			// right after the first's, under it.
 			e.list.setKey(e.own)
@@ -756,9 +807,10 @@ func (e *engine) colDecorate(s *style.Style, bg int, x, top, w, bottom float32, 
 			slot = e.list.background(s.Background)
 			e.list.setKey(key)
 			e.hits = false
-		} else if shadows {
+		case bg < 0:
+		case shadows:
 			e.colPins.Push(colPin{c0: int32(bg) - 1, c1: int32(bg + 1), k: int32(k)})
-		} else {
+		default:
 			e.colPins.Push(colPin{c0: int32(bg), c1: int32(bg + 1), k: int32(k)})
 		}
 		e.decorate(&cs, slot, x+fx, y0, w, y1-y0)
@@ -766,7 +818,7 @@ func (e *engine) colDecorate(s *style.Style, bg int, x, top, w, bottom float32, 
 		if shadow >= 0 {
 			e.list.anchor(shadow, bg)
 		}
-		if k > ka {
+		if k > ka && bg >= 0 {
 			e.list.anchor(slot, bg)
 		}
 		e.colPins.Push(colPin{c0: int32(c0), c1: int32(e.list.Cmds.Len()), k: int32(k)})
@@ -801,6 +853,17 @@ func (e *engine) colAbs(n dom.Ref, a0 int) {
 		e.absBox(*p, 0, 0, 0, 0)
 		e.colOOF = false
 	}
+}
+
+// colWhole puts the commands from c0, a box with its top at top laid out
+// whole, in the column its top is in.
+func (e *engine) colWhole(c0 int, top float32) {
+	if !e.colMap.on || e.dry {
+		return
+	}
+	var starts [64]float32
+	k, _ := e.colFragsOf(top, top, &starts)
+	e.colPins.Push(colPin{c0: int32(c0), c1: int32(e.list.Cmds.Len()), k: int32(max(k, 0))})
 }
 
 // colLine records a line of height h at l.y as a piece of a multi-column

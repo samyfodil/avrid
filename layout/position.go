@@ -305,8 +305,7 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 	if !e.dry {
 		e.stickyEnd(bs, s, px, py, pw, ph)
 	}
-	if bs.pend >= 0 {
-		e.placePending(int(bs.pend), bs.fixedCB, px, py, pw, ph)
+	if bs.pend >= 0 && !e.placePending(int(bs.pend), bs.fixedCB, px, py, pw, ph) {
 		e.icbs.Truncate(int(bs.icb))
 	}
 	if bs.clipAt >= 0 {
@@ -636,11 +635,18 @@ func (e *engine) inlineCB(n dom.Ref) *inlineCB {
 
 // placePending lays out the absolute boxes pending since from in the
 // containing block (x, y, w, h); fixed ones wait for the viewport unless
-// fixed is set, and those of the top layer for the viewport.
-func (e *engine) placePending(from int, fixed bool, x, y, w, h float32) {
+// fixed is set, and those of the top layer for the viewport. Those whose
+// containing block is an inline box in the columns of a multi-column
+// container wait for the columns, and it reports whether any did.
+func (e *engine) placePending(from int, fixed bool, x, y, w, h float32) bool {
+	waits := false
 	for i := from; i < e.pend.Len(); i++ {
 		p := e.pend.At(i)
 		if p.done || p.fixed && !fixed || p.top && !e.pinning {
+			continue
+		}
+		if e.colRec && e.colMap.on && e.inlineCB(p.n) != nil {
+			waits = true
 			continue
 		}
 		p.done = true
@@ -654,6 +660,7 @@ func (e *engine) placePending(from int, fixed bool, x, y, w, h float32) {
 		}
 	}
 	e.pend.Truncate(j)
+	return waits
 }
 
 // placeRange lays out the pending absolute boxes in [from, to) that are
@@ -693,6 +700,9 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	}
 	defer e.unbind(e.bind(n, cbw, cbh))
 	s := e.styleOf(n)
+	oof := e.colOOF && !p.fixed && !p.top
+	defer func(was bool) { e.colOOF = was }(e.colOOF)
+	e.colOOF = oof
 	sx, sy := e.markPos(p.mark)
 	if e.pinning {
 		// Only the boxes placed in the viewport itself are pinned to it.
@@ -801,6 +811,9 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	c0 := e.list.Cmds.Len()
 	var bw, bh float32
 	if e.isReplaced(n) || s.Display == style.DisplayTable || e.orthogonal(n, s) {
+		// Laid out where it starts, and then moved, the box is not broken
+		// across columns: it goes whole in the one its top is in.
+		e.colOOF = false
 		var w, h float32
 		switch {
 		case e.orthogonal(n, s):
@@ -844,6 +857,9 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 		bw, bh = w-ml-mr, h-mt-mb
 		x, y := solveX(bw), solveY(bh)
 		e.moveBy(c0, e.list.Cmds.Len(), x-s.Margin[style.Left], y-mt)
+		if oof {
+			e.colWhole(c0, y)
+		}
 	} else {
 		r, _ := e.ratio(s)
 		h := float32(style.Auto)
@@ -884,6 +900,16 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 		y := cby + T + mt
 		if ta {
 			y = sy + mt
+		}
+		if oof && !ba && (ta || s.Flags&(style.AutoMarginTop|style.AutoMarginBottom) != 0) {
+			// Broken across columns where it is laid out, a box placed by
+			// its height is measured first.
+			m, dry, mk := e.markStream(), e.dry, e.marker
+			e.dry = true
+			dh, _, _ := e.blockAt(n, s, kindAbs, x, y, w, h)
+			e.dry, e.marker = dry, mk
+			e.rewind(m)
+			y = solveY(dh)
 		}
 		clipAt := -1
 		if s.Flags&style.ClipRect != 0 {

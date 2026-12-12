@@ -302,12 +302,19 @@ type engine struct {
 	colPara                    int32
 	colMerge                   int // the first piece of the box with break-inside: avoid being laid out, or -1
 	// decoCut is the sides at which the box decorate draws is broken
-	// across columns, and decoWhole the top and bottom it would have
-	// whole, where its piece is.
+	// across columns, decoWhole the top and bottom it would have whole,
+	// from its piece's snapped top, and decoExact that top from where
+	// the piece is in its column.
 	decoCut   uint8
 	decoWhole [2]float32
-	// colOOF is set while an absolute box is laid out in the columns of
-	// the multi-column container its containing block is in.
+	decoExact float32
+	// bgShift and bgExact are how far below its origin area's snapped top
+	// a box's background images that repeat down and those that do not
+	// are placed.
+	bgShift, bgExact float32
+	// colOOF is set while an absolute box, and the blocks in its flow, are
+	// laid out in the columns of the multi-column container its containing
+	// block is in.
 	colOOF bool
 	// The SVG shape being drawn (see svgpath.go), all made on first use.
 	svgPts     pagemem.Vec[font.Point]
@@ -1662,6 +1669,16 @@ func (e *engine) boundBlock(n dom.Ref, cx, cw, y float32, st *strut) float32 {
 	cleared := forced || separated || floor > y+m.sum()
 	if e.colRec {
 		return e.colBlock(n, s, fc, cx, cw, y, st, max(y+m.sum(), floor), floor, cleared, separated)
+	}
+	if e.colOOF && (fc || s.Math&style.MathBox != 0) {
+		// In an absolute box broken across columns, a box not broken
+		// inside goes whole into the column its top is in.
+		c0, top := e.list.Cmds.Len(), max(y+m.sum(), floor)
+		e.colOOF = false
+		y = e.placeBlock(n, s, cx, cw, y, st, floor, cleared, separated)
+		e.colOOF = true
+		e.colWhole(c0, top)
+		return y
 	}
 	return e.placeBlock(n, s, cx, cw, y, st, floor, cleared, separated)
 }

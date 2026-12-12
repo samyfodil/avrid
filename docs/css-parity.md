@@ -337,17 +337,32 @@ Each test:
   includes, down to its column's bottom: its borders open and its corners
   square where it breaks, its outer shadows cut off there, its background
   images placed on the whole box less the borders of the sides the piece
-  has, and its outline whole around each piece. Still not as in Chrome: a
+  has (an image that repeats down at the fraction of a pixel the pieces
+  before leave below the piece's snapped top, one that does not snapped
+  from where the piece is in its column), and its outline whole around
+  each piece, a box with just an outline too (`TestMulticolFragmentsChrome`
+  decor, outline and bgimage). Still not as in Chrome: a
   float is not broken across columns; content after a box whose child
   overflows it keeps its place in the flow rather than starting the
   column the overflow ends in; a gradient on a broken box can be a level
   off, and so can a few pixels of the rounded corners of an outline on a
-  piece after the first and of a shadow with spread; an inset shadow is
-  not cut where the box breaks; and a transformed box broken across
-  columns paints whole. An absolute box whose containing block is an
-  inline box in the columns is laid out with them, and broken across
-  them as the inline box is, but not yet when the inline box is split
-  around a block or begun inside another inline box.
+  piece after the first and of a shadow with spread; images with `space`
+  or `round` repeats and SVG images are placed on the whole box from its
+  snapped top; an inset shadow is not cut where the box breaks; and a
+  transformed box broken across columns paints whole. An absolute box
+  whose containing block is an inline box in the columns, in a positioned
+  block or not, is laid out with them once they are known, placed by its
+  insets, its height and its auto margins, and broken across them as the
+  inline box is, with the blocks in its flow, running on into the columns
+  of the last row that the content leaves empty (`TestMulticolFragmentsChrome`
+  abspos). Not yet when the inline box is split around a block or begun
+  inside another inline box; an absolute table, replaced or orthogonal
+  box goes whole into the column its top is in, where Chrome breaks a
+  table; and so do the boxes in its flow that are formatting context
+  roots, tables or replaced elements, where Chrome moves one that does
+  not fit to the next column and the flow after it with it. Nor does it
+  run on past the last row's columns, into the overflow columns Chrome
+  adds.
 - 3D transforms: `translate3d()`, `translateZ()`, `scale3d()`,
   `scaleZ()`, `rotateX()`, `rotateY()`, `rotate3d()`, `matrix3d()`,
   `perspective()`, the `translate`, `rotate` (any axis) and `scale`

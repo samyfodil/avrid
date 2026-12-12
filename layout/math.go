@@ -711,9 +711,9 @@ func (e *engine) mathLayout(n dom.Ref, s *style.Style, kind uint8, cw float32) (
 			cw = max(clampWidth(s, cw, e.mathAvail), 0)
 		}
 	}
-	rec := e.colRec
-	e.colRec = false
-	defer func() { e.colRec = rec }()
+	rec, oof := e.colRec, e.colOOF
+	e.colRec, e.colOOF = false, false
+	defer func() { e.colRec, e.colOOF = rec, oof }()
 	bs := e.enter(n, s, kind, e.mathAvail)
 	bg := e.background(n, s)
 	e.clipStart(&bs, n, s)

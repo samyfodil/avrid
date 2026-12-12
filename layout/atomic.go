@@ -13,9 +13,9 @@ import (
 // margin box size and the distance from its top to its baseline.
 func (e *engine) atomic(n dom.Ref, avail float32, kind uint8) (w, h, asc float32) {
 	defer e.unbind(e.bind(n, avail, e.cbh))
-	rec := e.colRec
-	e.colRec = false
-	defer func() { e.colRec = rec }()
+	rec, oof := e.colRec, e.colOOF
+	e.colRec, e.colOOF = false, false
+	defer func() { e.colRec, e.colOOF = rec, oof }()
 	s := e.styleOf(n)
 	m := e.marker
 	e.marker.active = false
@@ -95,9 +95,12 @@ func (e *engine) blockAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw, ch f
 		bh, base = e.mathAt(n, s, kind, bx, by, cw)
 		return bh, base, true
 	}
-	rec, oof := e.colRec, e.colOOF && kind == kindAbs
-	e.colRec, e.colOOF = false, false
-	defer func() { e.colRec = rec }()
+	// An absolute box broken across columns has the blocks in its flow
+	// broken with it, but not a box in a context of its own.
+	rec, in := e.colRec, e.colOOF
+	oof := in && kind == kindAbs
+	e.colRec, e.colOOF = false, oof
+	defer func() { e.colRec, e.colOOF = rec, in }()
 	bs := e.enter(n, s, kind, cw)
 	bg := e.background(n, s)
 	e.clipStart(&bs, n, s)
@@ -160,11 +163,9 @@ func (e *engine) blockAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw, ch f
 	bs.extent = e.extent
 	e.contentEnd(&bs, s, bx+s.Border[style.Left], by+s.Border[style.Top],
 		cw+s.Pad[style.Left]+s.Pad[style.Right], h+s.Pad[style.Top]+s.Pad[style.Bottom])
-	e.colOOF = oof
 	if !oof || !e.colSlices(s, bg, bx, by, cw+hExtra(s), by+bh) {
 		e.decorate(s, bg, bx, by, cw+hExtra(s), bh)
 	}
-	e.colOOF = false
 	if rows >= 0 {
 		e.columnRules(s, bg, mc, rows, bx+s.Border[style.Left]+s.Pad[style.Left])
 	}

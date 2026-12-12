@@ -18,9 +18,13 @@ func (e *engine) bgImages(s *style.Style, x0, y0, x1, y1 int32, r *[4][2]float32
 	if e.decoCut != 0 {
 		// A box broken across columns places its images on the whole
 		// box, as Blink stitches its pieces together, less the borders
-		// and padding of the sides this piece has.
+		// and padding of the sides this piece has, its top where the
+		// pieces before put it, not snapped.
 		wr := *r
-		origin, _, _ = e.bgAreas(x.BgFlags, s, [4]int32{x0, snap(e.decoWhole[0]), x1, snap(e.decoWhole[1])}, &wr)
+		t := snap(e.decoWhole[0])
+		origin, _, _ = e.bgAreas(x.BgFlags, s, [4]int32{x0, t, x1, snap(e.decoWhole[1])}, &wr)
+		e.bgShift, e.bgExact = e.decoWhole[0]-float32(t), e.decoExact-float32(t)
+		defer func() { e.bgShift, e.bgExact = 0, 0 }()
 	}
 	dest := clip
 	if x.BgFlags&(style.BgClipPadding|style.BgClipContent) == 0 && s.Flags&style.Collapse == 0 {
@@ -188,7 +192,13 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 		}
 		iw, ih := max(snap(tw), 1), max(snap(th), 1)
 		tx := float32(origin[0]) + pos.Pos[0] + mul(pos.Pct[0]/100, ow-float32(iw))
-		ty := float32(origin[1]) + pos.Pos[1] + mul(pos.Pct[1]/100, oh-float32(ih))
+		shift := e.bgShift
+		if rep&style.BgNoRepeatY != 0 {
+			// Blink snaps where an image that does not repeat down goes.
+			o := float32(origin[1]) + pos.Pos[1] + mul(pos.Pct[1]/100, oh-float32(ih))
+			shift = float32(snap(o+e.bgExact) - snap(o))
+		}
+		ty := float32(origin[1]) + shift + pos.Pos[1] + mul(pos.Pct[1]/100, oh-float32(ih))
 		ix, iy := snap(tx), snap(ty)
 		lim := clip
 		if rep&style.BgNoRepeatX != 0 {
@@ -211,7 +221,7 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 				e.imageSpaced(pix, contain, size, pos, rep, tw, th, nw, nh, origin, clip, dest, cr)
 			} else {
 				e.imageLayer(pix, contain, tw, th, nw, nh,
-					[2]float32{float32(origin[0]) + pos.Pos[0], float32(origin[1]) + pos.Pos[1]},
+					[2]float32{float32(origin[0]) + pos.Pos[0], float32(origin[1]) + shift + pos.Pos[1]},
 					[2]float32{ow, oh}, [2]float32{pos.Pct[0] / 100, pos.Pct[1] / 100},
 					rep, clip, dest, cr)
 			}
