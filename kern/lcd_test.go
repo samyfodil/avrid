@@ -286,3 +286,35 @@ func BenchmarkRestoreSurface(b *testing.B)    { benchRestore(b, RestoreSurface) 
 func BenchmarkRestoreSurfaceRef(b *testing.B) { benchRestore(b, refOf(restoreSurfaceRef)) }
 func BenchmarkRestoreScaled(b *testing.B)     { benchRestore(b, RestoreScaled) }
 func BenchmarkRestoreScaledRef(b *testing.B)  { benchRestore(b, refOf(restoreScaledRef)) }
+
+func TestLCDScale(t *testing.T) {
+	var tab [256]uint8
+	for i := range tab {
+		tab[i] = uint8(i)
+	}
+	rng := rand.New(rand.NewPCG(21, 22))
+	for a := uint32(0); a <= 256; a++ {
+		if a%7 == 3 {
+			for i := range tab {
+				tab[i] = uint8(rng.Uint32())
+			}
+		}
+		var got, want [256]uint8
+		LCDScale(&got, &tab, a)
+		lcdScaleRef(&want, &tab, a)
+		if got != want {
+			i := firstDiff(got[:], want[:])
+			t.Fatalf("a %d: s[%d] = %d for %d, want %d", a, i, got[i], tab[i], want[i])
+		}
+	}
+}
+
+func BenchmarkLCDScale(b *testing.B) {
+	var s, tab [256]uint8
+	for i := range tab {
+		tab[i] = uint8(i * 3)
+	}
+	for b.Loop() {
+		LCDScale(&s, &tab, 200)
+	}
+}

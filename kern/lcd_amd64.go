@@ -10,4 +10,6 @@ var (
 const (
 	lcdBlock   = 8
 	glyphBlock = 8
+
+	lcdScaleAsm = true
 )

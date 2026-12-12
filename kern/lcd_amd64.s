@@ -203,3 +203,46 @@ glyph_next:
 glyph_done:
 	VZEROUPPER
 	RET
+
+// func lcdScale256(s, t *[256]uint8, a uint32)
+// SSE2, 16 at a time: m = t>>3 + t>>7 in bytes, then m*a>>8 as the high
+// word of (m<<8)*a, for the even bytes and the odd ones apart.
+TEXT ·lcdScale256(SB), NOSPLIT, $0-20
+	MOVQ       s+0(FP), DI
+	MOVQ       t+8(FP), SI
+	MOVL       a+16(FP), AX
+	MOVQ       AX, X15
+	PSHUFLW    $0, X15, X15
+	PUNPCKLQDQ X15, X15
+	MOVQ       $0x1f1f1f1f1f1f1f1f, AX
+	MOVQ       AX, X13
+	PUNPCKLQDQ X13, X13
+	MOVQ       $0x0101010101010101, AX
+	MOVQ       AX, X12
+	PUNPCKLQDQ X12, X12
+	MOVQ       $0xff00ff00ff00ff00, AX
+	MOVQ       AX, X11
+	PUNPCKLQDQ X11, X11
+	MOVQ       $16, CX
+
+ls_loop:
+	MOVOU      (SI), X0
+	MOVO       X0, X1
+	PSRLW      $3, X1
+	PAND       X13, X1
+	PSRLW      $7, X0
+	PAND       X12, X0
+	PADDB      X1, X0
+	MOVO       X0, X1
+	PSLLW      $8, X1
+	PAND       X11, X0
+	PMULHUW    X15, X1
+	PMULHUW    X15, X0
+	PSLLW      $8, X0
+	POR        X1, X0
+	MOVOU      X0, (DI)
+	ADDQ       $16, SI
+	ADDQ       $16, DI
+	DECQ       CX
+	JNZ        ls_loop
+	RET

@@ -361,3 +361,25 @@ func LerpLCD(dst, src, mask []byte, gamma *[3]*[256]uint8) {
 		}
 	}
 }
+
+// LCDScale sets s[i] to the weight 0..32 that BlendLCD blends with for
+// corrected coverage t[i] and alpha a, in 1..256: t[i] cut to 5 bits,
+// scaled to 0..32, then by a/256.
+func LCDScale(s, t *[256]uint8, a uint32) {
+	if a > 256 {
+		panic("kern: LCDScale alpha past 256")
+	}
+	if lcdScaleAsm {
+		lcdScale256(s, t, a)
+		return
+	}
+	lcdScaleRef(s, t, a)
+}
+
+func lcdScaleRef(s, t *[256]uint8, a uint32) {
+	for i, v := range t {
+		m := uint32(v >> 3)
+		m += m >> 4
+		s[i] = uint8(m * a >> 8)
+	}
+}

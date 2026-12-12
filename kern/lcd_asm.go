@@ -7,6 +7,9 @@ package kern
 // It reads each row's last block of lcdBlock pixels whole.
 //
 //go:noescape
+func lcdScale256(s, t *[256]uint8, a uint32)
+
+//go:noescape
 func blendLCDRows(dst *byte, dstride int, mask *byte, mstride, w, h int, color uint32, scale *[3][256]uint8)
 
 // blendGlyphRows is BlendGlyph's kernel for h rows of w pixels, with s the

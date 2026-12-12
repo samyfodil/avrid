@@ -1,6 +1,10 @@
 package font
 
-import "math"
+import (
+	"math"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // Chrome on Linux has Skia correct a glyph's coverage for the luminance of
 // the text's color, as SkTMaskGamma does with Chromium's SK_GAMMA_CONTRAST
@@ -61,11 +65,6 @@ func Luminance(c uint32) int {
 func LCDScales(s *[3][256]uint8, c uint32) {
 	a := c>>24 + 1
 	for ch := range 3 {
-		t := &MaskGamma[c>>(8*ch)&0xff>>(8-lumBits)]
-		for i, v := range t {
-			m := uint32(v >> 3)
-			m += m >> 4
-			s[ch][i] = uint8(m * a >> 8)
-		}
+		kern.LCDScale(&s[ch], &MaskGamma[c>>(8*ch)&0xff>>(8-lumBits)], a)
 	}
 }

@@ -210,3 +210,28 @@ glyph_next:
 
 glyph_done:
 	RET
+
+// func lcdScale256(s, t *[256]uint8, a uint32)
+// 16 at a time: m = t>>3 + t>>7, then m*a>>8 in halfwords.
+TEXT ·lcdScale256(SB), NOSPLIT, $0-20
+	MOVD   s+0(FP), R0
+	MOVD   t+8(FP), R1
+	MOVWU  a+16(FP), R2
+	VDUP   R2, V31.H8
+	MOVD   $16, R3
+
+ls_loop:
+	VLD1.P 16(R1), [V0.B16]
+	VUSHR  $3, V0.B16, V1.B16
+	VUSHR  $7, V0.B16, V2.B16
+	VADD   V2.B16, V1.B16, V1.B16
+	VUXTL  V1.B8, V2.H8
+	VUXTL2 V1.B16, V3.H8
+	VMUL   V31.H8, V2.H8, V2.H8
+	VMUL   V31.H8, V3.H8, V3.H8
+	VSHRN  $8, V2.H8, V4.B8
+	VSHRN2 $8, V3.H8, V4.B16
+	VST1.P [V4.B16], 16(R0)
+	SUB    $1, R3
+	CBNZ   R3, ls_loop
+	RET
