@@ -197,12 +197,18 @@ func (w *Window) choose(id int) {
 		it = a.chosen[id]
 	}
 	a.mu.Unlock()
+	if ok {
+		w.act(it)
+	}
+}
+
+// act does what the command it does, chosen in w.
+func (w *Window) act(it MenuItem) {
 	switch {
-	case !ok:
 	case it.Role == CloseWindow:
 		w.ask()
 	case it.Role == Quit:
-		a.main.ask()
+		w.app.main.ask()
 	case it.Action != nil:
 		w.Do(func(*page.Page) { it.Action(w.ctx) })
 	}

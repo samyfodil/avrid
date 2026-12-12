@@ -71,6 +71,7 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `(*App).SetPosition(x, y)`, `Position() (x, y, ok)`, `Center()` | Move the window, its frame's top left corner from the main screen's; where it is. Wayland tells programs no positions and does not move them: `ok` is false there. |
 | `(*App).Minimize()` | Minimizes the window. |
 | `(*App).SetMenu([]MenuItem)` | Gives the app's windows a menu bar, `nil` none; see [Menus](#menus). |
+| `(*App).NewTray(TrayOptions) *Tray`, `Tray() *Tray` | Shows an icon in the system's tray; the one `Options.Tray` shows. See [Tray](#tray). |
 | `(*App).Emit(name, data any)` | Sends an event with `data` to its listeners in the page and in Go. |
 | `(*App).On(name, func(data any)) (off func())` | Listens for an event emitted on either side. |
 | `FromContext(ctx) *App` | The app, from the context of the hooks and of bound methods. |
@@ -93,6 +94,7 @@ Every `App` method is safe to call from any goroutine.
 | `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
 | `OnBeforeClose func(ctx) (prevent bool)` | Called on the page's goroutine as the user asks to close the first window, with its close button, the system's shortcut or the menus' Close or Quit, the window going on meanwhile; the window stays open if it returns true. `Quit` closes it without asking. |
 | `Menu []MenuItem` | The windows' menu bar: `nil` gives macOS's App, Edit and Window menus there and none elsewhere, an empty one none. |
+| `Tray *TrayOptions` | An icon to show in the system's tray as the app starts. |
 | `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. Its `Bindings`, `InitScripts` and `Parsed` come after the app's own. |
 
 ## Windows
@@ -370,6 +372,37 @@ macOS's `Hide`, `HideOthers` and `ShowAll`. `AppMenu(items...)` is macOS's appli
 the system titles with the app's name (put it first); `EditMenu()` and `WindowMenu()` are the
 standard Edit and Window menus.
 
+## Tray
+
+`Options.Tray`, and `NewTray` later, show an icon in the system's tray: its `Icon` a PNG, JPEG or
+GIF file, scaled to the system's size, its `Tooltip`, and a `Menu` of `MenuItem`s, which shows as
+the user right-clicks the icon on Windows and Linux and clicks it on macOS. `OnClick` is called as
+the user clicks it, but on macOS while it has a menu. Its items' `Action`s and `OnClick` run on the
+first window's page's goroutine, with its context; `CloseWindow` and `Quit` ask to close that
+window, as its close button does, and the other roles do nothing in a tray's menu. A `*Tray`'s
+`SetIcon`, `SetTooltip`, `SetMenu` and `Close` change it from any goroutine; the icons go as the
+app quits.
+
+```go
+//go:embed icon.png
+var icon []byte
+
+app, err := desktop.New(desktop.Options{
+	Title: "Notes",
+	Tray: &desktop.TrayOptions{Icon: icon, Tooltip: "Notes", Menu: []desktop.MenuItem{
+		{Label: "Show", Action: func(ctx context.Context) { desktop.FromContext(ctx).Center() }},
+		{Separator: true},
+		// Quit, not the Quit role, which would ask OnBeforeClose.
+		{Label: "Quit", Action: func(ctx context.Context) { desktop.FromContext(ctx).Quit() }},
+	}},
+	// The close button leaves the app in the tray.
+	OnBeforeClose: func(ctx context.Context) bool {
+		desktop.FromContext(ctx).Minimize()
+		return true
+	},
+})
+```
+
 ## How it works, and its limits
 
 The app is a `browser.Tab` in the window, and talks to its page through what avrid's core gives a
@@ -402,4 +435,7 @@ program that runs a tab:
 - **Menus** are AppKit's menu bar on macOS, which shows the menu of the window that has the
   keyboard, and the window's own menu bar on Windows. Linux shows no menu bar yet; the items'
   shortcuts work there all the same, as avrid matches them itself on every system.
-- No tray yet.
+- **The tray** is the notification area on Windows, a status item of the menu bar on macOS, and a
+  StatusNotifierItem on Linux, over D-Bus, which KDE's panel shows, and GNOME's with the
+  AppIndicator extension; with no tray to show the icon in, the app reports so, as it reports its
+  other errors.

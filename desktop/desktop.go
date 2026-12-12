@@ -94,6 +94,9 @@ type Options struct {
 	// application menu, which the system titles with the app's name.
 	// Linux shows no menu bar yet, only taking its items' shortcuts.
 	Menu []MenuItem
+	// Tray, if set, shows an icon in the system's tray as the app starts;
+	// NewTray shows others.
+	Tray *TrayOptions
 	// Browser are the options of the browser tab that shows the
 	// frontend, but for its Fetch, which is the app's. Its bindings,
 	// init scripts and Parsed hook come after the app's own. Without a
@@ -134,6 +137,11 @@ type App struct {
 	menu    []window.MenuItem
 	chosen  []MenuItem
 	menuGen int
+	// trays are the app's tray icons, tray the one Options.Tray shows,
+	// and openTray shows one.
+	trays    []*Tray
+	tray     *Tray
+	openTray func(window.TrayOptions) (trayNative, error)
 	// dialogJobs are the dialogs the page asked for, which one goroutine
 	// shows, started as the first is.
 	dialogJobs chan func()
@@ -172,6 +180,10 @@ func New(opt Options) (*App, error) {
 		menu = defaultMenu()
 	}
 	a.SetMenu(menu)
+	a.openTray = nativeTray
+	if opt.Tray != nil {
+		a.tray = a.NewTray(*opt.Tray)
+	}
 	if opt.DevServer != "" {
 		u, err := url.Parse(strings.TrimSuffix(opt.DevServer, "/"))
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
@@ -265,6 +277,7 @@ func (a *App) run(win browser.Window, own bool) error {
 		a.endAll()
 	})
 	ws.Run()
+	a.endTrays()
 	a.mu.Lock()
 	w.tab, w.frame, w.closed = nil, nil, true
 	opening := a.opening

@@ -51,6 +51,7 @@ func (f *frame) start() {
 
 func (f *frame) Poll(timeout time.Duration) []window.Event {
 	f.w.app.open()
+	f.w.app.lookTrays()
 	f.remenu()
 	f.retitle()
 	f.apply()
