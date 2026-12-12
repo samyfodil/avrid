@@ -3,6 +3,7 @@ package style
 import (
 	"math"
 	"strconv"
+	"strings"
 	"unsafe"
 
 	"github.com/samyfodil/avrid/css"
@@ -883,27 +884,47 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		a.ext().ContainerNames, a.ext().ContainerText, a.ext().Container = names, text, typ
 		return true
 	case pContain:
-		v := uint8(0)
+		var size, kinds uint8
 		for i := 0; !r.done(); i++ {
 			w, ok := r.ident()
 			if !ok {
 				return false
 			}
+			var bit uint8
 			switch {
-			case equalFold(w, "none"), equalFold(w, "content"):
+			case equalFold(w, "none"), equalFold(w, "strict"), equalFold(w, "content"):
 				if i > 0 || !r.done() {
 					return false
 				}
-			case equalFold(w, "size"), equalFold(w, "strict"):
-				v = ContainSize
-			case equalFold(w, "inline-size"):
-				v = max(v, ContainInlineSize)
-			case equalFold(w, "layout"), equalFold(w, "paint"), equalFold(w, "style"):
+				if !equalFold(w, "none") {
+					kinds = ContainLayout | ContainStyle | ContainPaint
+				}
+				if equalFold(w, "strict") {
+					size = ContainSize
+				}
+			case equalFold(w, "size"), equalFold(w, "inline-size"):
+				if size != 0 {
+					return false
+				}
+				size = ContainSize
+				if equalFold(w, "inline-size") {
+					size = ContainInlineSize
+				}
+			case equalFold(w, "layout"):
+				bit = ContainLayout
+			case equalFold(w, "style"):
+				bit = ContainStyle
+			case equalFold(w, "paint"):
+				bit = ContainPaint
 			default:
 				return false
 			}
+			if kinds&bit != 0 {
+				return false
+			}
+			kinds |= bit
 		}
-		a.ext().Contain = v
+		a.ext().Contain, a.ext().Contains = size, kinds
 		return true
 	case pContainIntrinsicWidth, pContainIntrinsicHeight:
 		v, auto, ok := l.intrinsicSize(&r)
@@ -1271,23 +1292,37 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		a.ext().Persp = clampF(float64(max(v, 1)))
 		return true
 	case pWillChange:
+		// It names properties Chrome knows, scroll-position or contents.
 		v := uint8(0)
+		var text []byte
 		for i := 0; ; i++ {
 			w, ok := r.ident()
 			if !ok {
 				return false
 			}
-			switch {
-			case equalFold(w, "auto"):
+			name := strings.ToLower(string(w))
+			switch name {
+			case "auto":
 				if i > 0 || !r.done() {
 					return false
 				}
-			case equalFold(w, "will-change"), equalFold(w, "none"), equalFold(w, "all"), equalFold(w, "default"):
+			case "will-change", "all", "initial", "inherit", "unset", "revert", "revert-layer", "default", "none":
 				return false
-			case equalFold(w, "opacity"):
+			case "scroll-position", "contents":
+			case "opacity":
 				v |= WillComposite
-			case equalFold(w, "transform"), equalFold(w, "translate"), equalFold(w, "rotate"), equalFold(w, "scale"):
+			case "transform", "translate", "rotate", "scale":
 				v |= WillComposite | WillTransform
+			default:
+				if !chromeProperty(name) {
+					return false
+				}
+			}
+			if name != "auto" {
+				if len(text) > 0 {
+					text = append(text, ", "...)
+				}
+				text = append(text, name...)
 			}
 			if r.done() {
 				break
@@ -1298,6 +1333,9 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		if v != 0 || a.x.Will != 0 {
 			a.ext().Will = v
+		}
+		if len(text) > 0 || a.x.WillText != 0 {
+			a.ext().WillText = a.text(text)
 		}
 		return true
 	case pBackfaceVisibility, pTransformStyle:

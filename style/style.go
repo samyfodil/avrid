@@ -548,6 +548,13 @@ const (
 	ContainSize       = 2
 )
 
+// The Ext.Contains bits: the containment contain applies but size's.
+const (
+	ContainLayout = 1 << iota
+	ContainStyle
+	ContainPaint
+)
+
 // Auto is the value of an unset width, height or max size.
 const Auto = -1
 
@@ -752,10 +759,12 @@ type Ext struct {
 	// NoResize is resize: none.
 	NoResize bool
 	// Contain is the size containment contain applies: ContainSize or
-	// ContainInlineSize. Container is container-type, which applies the
-	// same containment, and ContainerNames the hashes of container-name's
-	// first four names, ContainerText all of them (see Text).
+	// ContainInlineSize, and Contains the rest of it. Container is
+	// container-type, which applies the same containment, and
+	// ContainerNames the hashes of container-name's first four names,
+	// ContainerText all of them (see Text).
 	Contain        uint8
+	Contains       uint8
 	Container      uint8
 	ContainerNames [4]uint32
 	ContainerText  pagemem.Ref
@@ -866,7 +875,10 @@ type Ext struct {
 	// Will has WillComposite if Chrome composites the box in a layer of
 	// its own: will-change names opacity or a transform, or an animation
 	// of one has not ended; and WillTransform if it is a transform.
-	Will uint8
+	// WillText is what it names, as Chrome computes it (see Text), 0 for
+	// auto.
+	Will     uint8
+	WillText pagemem.Ref
 	// Isolate is isolation: isolate, which makes the box a stacking
 	// context.
 	Isolate bool

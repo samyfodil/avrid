@@ -417,7 +417,7 @@ func (e *engine) leave(bs *boxState, s *style.Style) {
 	}
 	var dx, dy float32
 	if s.Position == style.PosRelative {
-		dx, dy = relOffset(s, bs.cbRTL, bs.cbw, bs.cbh)
+		dx, dy = RelOffset(s, bs.cbRTL, bs.cbw, bs.cbh)
 	}
 	whole := s.Ext != 0 && !bs.proj && wholeMove(e.mem, s.X(e.mem), bs.bw, bs.bh)
 	rel := [2]float32{dx, dy}
@@ -531,10 +531,10 @@ func (e *engine) backdropRoot(bs *boxState, s *style.Style) {
 	e.groups.At(int(bs.made)).xform = uint32(i + 1)
 }
 
-// relOffset is a relatively positioned box's offset in a containing block
+// RelOffset is a relatively positioned box's offset in a containing block
 // of direction rtl or not. Percentages of an indefinite containing block
 // height count as auto.
-func relOffset(s *style.Style, rtl bool, cbw, cbh float32) (dx, dy float32) {
+func RelOffset(s *style.Style, rtl bool, cbw, cbh float32) (dx, dy float32) {
 	inset := func(side int, base float32, pctOK bool) (float32, bool) {
 		if s.Flags&(style.AutoTop<<side) != 0 {
 			return 0, false

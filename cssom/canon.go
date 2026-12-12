@@ -56,6 +56,20 @@ func canon(name, v string, ok Valid) string {
 		if len(ps) == 2 && eq(ps[0], ps[1]) {
 			return ps[0]
 		}
+	case "will-change":
+		for i, p := range ps {
+			ps[i] = strings.ToLower(p)
+		}
+	case "contain":
+		var out []string
+		for _, k := range []string{"none", "strict", "content", "size", "inline-size", "layout", "style", "paint"} {
+			if slices.ContainsFunc(ps, func(p string) bool { return eq(p, k) }) {
+				out = append(out, k)
+			}
+		}
+		if len(out) == len(ps) {
+			return join(out)
+		}
 	}
 	return join(ps)
 }

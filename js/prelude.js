@@ -683,6 +683,45 @@ const modProps = {
 // as it says. Its offset is from the padding edge of its target, worked
 // out in floats as Blink's MouseEvent::ComputeRelativePosition does.
 const integralPointer = /^(click|auxclick|contextmenu)$/;
+// replacedEl reports whether element e lays out as a replaced box, which
+// has a place of its own though it is inline.
+const replacedEl = e => e instanceof SVGSVGElement ||
+	e.namespaceURI === 'http://www.w3.org/1999/xhtml' && /^(img|canvas|video|audio|iframe|embed|object|input|select|textarea|button)$/.test(e.localName);
+// layoutParent is the element element e's box is in.
+const layoutParent = e => e.assignedSlot ?? (e.parentNode instanceof ShadowRoot ? e.parentNode.host : e.parentElement);
+// placedBox is the element whose box has the coordinates element e's has:
+// e's own, but for an inline that is not replaced, which has those of its
+// containing block, as a LayoutInline does, however it is offset.
+const placedBox = e => {
+	if (g.getComputedStyle(e).display !== 'inline' || replacedEl(e)) return e;
+	do e = layoutParent(e); while (e && /^(inline|contents)$/.test(g.getComputedStyle(e).display));
+	return e;
+};
+// placedOrigin is placedBox(e) and where in its border box e's coordinates
+// start: at its corner, or for an inline where the anonymous block its
+// line is in starts, if the box has block-level children too.
+const placedOrigin = e => {
+	const b = placedBox(e), dy = b && b !== e ? h.anonTop(ref(e), ref(b)) : null;
+	if (dy == null) return [b, 0, 0];
+	const s = g.getComputedStyle(b);
+	return [b, (parseFloat(s.borderLeftWidth) || 0) + (parseFloat(s.paddingLeft) || 0), dy];
+};
+// layered reports whether element e's box makes a paint layer of its own
+// that paints itself, as Blink's LayoutBox::LayerTypeRequired has it: one
+// positioned, transformed, translucent, filtered, masked, clipped,
+// isolated, blended or containing its paint, or a flex or grid item with
+// a z-index; scrolling or clipping its overflow does not.
+const layered = e => {
+	const s = g.getComputedStyle(e), set = k => s[k] != null && s[k] !== '' && s[k] !== 'none';
+	if (s.display === 'none') return false;
+	if (s.position !== 'static' || +s.opacity < 1 || ['transform', 'translate', 'rotate', 'scale', 'perspective', 'filter',
+		'backdropFilter', 'clipPath', 'maskImage'].some(set) || s.transformStyle === 'preserve-3d' || s.backfaceVisibility === 'hidden' ||
+		s.isolation === 'isolate' || set('mixBlendMode') && s.mixBlendMode !== 'normal' || /\b(paint|strict|content)\b/.test(s.contain) ||
+		/\b(transform|translate|rotate|scale|perspective|opacity|filter)\b/.test(s.willChange)) return true;
+	if (s.zIndex === 'auto') return false;
+	const p = layoutParent(e);
+	return !!p && /(^|-)(flex|grid)$/.test(g.getComputedStyle(p).display);
+};
 class MouseEvent extends UIEvent {
 	#x; #y; #px; #py; #sx; #sy; #ua = false; #button; #buttons; #related;
 	constructor(type, init) {
@@ -697,11 +736,23 @@ class MouseEvent extends UIEvent {
 		mods(this, init);
 	}
 	#whole(v, to) { return this instanceof PointerEvent && !integralPointer.test(this.type) ? v : to(v); }
+	// offset is from the padding edge of the target's box: for an SVG
+	// element its outermost svg's, and for an inline its containing
+	// block's less its own border, as Blink's LayoutInline has its
+	// container's coordinates; under transforms, in the box's coordinates.
 	#offset(i) {
 		const t = this.target;
 		if (!(t instanceof Element)) return i ? this.#py : this.#px;
-		const sc = h.scroll()[i], r = t.getBoundingClientRect(), cs = getComputedStyle(t);
-		const edge = (i ? r.top : r.left) + sc + (parseFloat(i ? cs.borderTopWidth : cs.borderLeftWidth) || 0);
+		let box = t;
+		while (box instanceof SVGElement && box.parentElement instanceof SVGElement) box = box.parentElement;
+		const cs = getComputedStyle(box), border = parseFloat(i ? cs.borderTopWidth : cs.borderLeftWidth) || 0;
+		const o = placedOrigin(box);
+		box = o[0];
+		if (!box) return i ? this.#py : this.#px;
+		const local = h.localPoint(ref(box), this.#x, this.#y);
+		if (local) return Math.fround(local[i] - o[1 + i] - border);
+		const sc = h.scroll()[i], r = box.getBoundingClientRect();
+		const edge = (i ? r.top : r.left) + sc + o[1 + i] + border;
 		const at = Math.fround(i ? this.#y : this.#x) + sc;
 		return Math.fround((this.#ua ? at : Math.fround(at)) - edge);
 	}
@@ -715,6 +766,25 @@ class MouseEvent extends UIEvent {
 	get screenY() { return this.#whole(this.#sy, Math.floor); }
 	get offsetX() { return this.#whole(this.#offset(0), Math.round); }
 	get offsetY() { return this.#whole(this.#offset(1), Math.round); }
+	get layerX() { return Math.floor(this.#layer(0)); }
+	get layerY() { return Math.floor(this.#layer(1)); }
+	// layer is the point in the window less the corner of the box of the
+	// paint layer the target's box is in, as Blink's ComputeRelativePosition
+	// has it: the page's, which makes it the page point, unless a box around
+	// it makes one of its own.
+	#layer(i) {
+		const page = i ? this.#py : this.#px;
+		let n = this.target;
+		while (n && !(n instanceof Element && g.getComputedStyle(n).display !== 'contents')) n = n instanceof ShadowRoot ? n.host : n.parentNode;
+		if (!n) return page;
+		const doc = n.ownerDocument;
+		for (let e = n; e; e = layoutParent(e)) {
+			if (e !== doc.documentElement && !layered(e)) continue;
+			const o = placedOrigin(e), c = o[0] && h.corner(ref(o[0]));
+			return c ? page - h.scroll()[i] - c[i] - o[1 + i] : page;
+		}
+		return page;
+	}
 	get movementX() { return 0; }
 	get movementY() { return 0; }
 	get button() { return this.#button; }

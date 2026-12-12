@@ -1,0 +1,32 @@
+<!doctype html><style>
+body{margin:8px;height:3000px;font:16px sans-serif}
+.t{width:40px;height:20px;background:#08c}
+.box{margin:10px 0 0 30px;padding:5px;border:3px solid #444;width:120px}
+</style>
+<div id=c0 class=box><div id=t0 class=t></div></div>
+<div id=c1 class=box style="position:relative"><div id=t1 class=t></div></div>
+<div id=c2 class=box style="opacity:.9"><div id=t2 class=t></div></div>
+<div id=c3 class=box style="transform:translate(7px,3px)"><div id=t3 class=t></div></div>
+<div id=c4 class=box style="overflow:auto;height:40px"><div style="height:100px"><div id=t4 class=t style="margin-top:50px"></div></div></div>
+<div id=c5 class=box style="overflow:hidden"><div id=t5 class=t></div></div>
+<div id=c6 class=box style="display:flex"><div id=t6 class=t style="z-index:1"></div></div>
+<div id=c7 class=box><div id=t7 class=t style="position:absolute;margin-left:20px"></div><div style="height:20px"></div></div>
+<div id=c8 class=box style="transform:rotate(10deg)"><div id=t8 class=t></div></div>
+<div id=c9 class=box style="filter:blur(0px)"><div id=t9 class=t></div></div>
+<div id=c10 class=box style="will-change:transform"><div id=t10 class=t></div></div>
+<div id=c11 class=box style="isolation:isolate"><div id=t11 class=t></div></div>
+<div id=c12 class=box style="position:sticky;top:0"><div id=t12 class=t></div></div>
+<div id=c13 class=box><svg id=t13 width=60 height=30 style="border:2px solid #444;padding:3px"><rect x=35 y=5 width=20 height=20 fill="#08c"/></svg></div>
+<div id=c14 class=box style="contain:paint"><div id=t14 class=t></div></div>
+<p id=c15 class=box>some <span id=t15 style="border:2px solid #444;padding:1px">inline text</span></p>
+<div id=c16 class=box style="transform:rotate(-20deg) scale(1.2)"><div id=t16 class=t style="border:2px solid red"></div></div>
+<div id=c17 class=box><span style="position:relative;left:5px">rel <b id=t17>inline</b></span></div>
+<div id=c18 class=box><div style="height:20px;margin-bottom:6px"></div>pre <span id=t18>inline</span></div>
+<div id=c19 class=box><div style="height:20px"></div>words that wrap onto a second line <span id=t19>here</span></div>
+<div id=c20 class=box><div style="height:20px"></div><span style="line-height:40px">tall <span id=t20>inline</span></span></div>
+<div id=c21 class=box><div style="height:10px"></div> <img style="width:10px;height:30px;vertical-align:top"> <span id=t21>inline</span><p style="margin:0">b</p></div>
+<div id=c22 class=box><div style="float:left;width:20px;height:20px"></div><span id=t22 style="position:relative;top:3px">by float</span><p style="margin:0">b</p></div>
+<script>
+window.zz = [];
+addEventListener('click', e => zz.push([e.target.id, e.clientX, e.clientY, e.pageX, e.pageY, e.offsetX, e.offsetY, e.layerX, e.layerY].join(' ')));
+</script>

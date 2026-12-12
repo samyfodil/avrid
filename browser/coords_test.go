@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -103,5 +104,55 @@ func TestScrollWhileParsingChrome(t *testing.T) {
 	}
 	if got, want := evalString(t, p, "() => log.join(', ') + ' | ' + scrollY", nil), "0, 950, load 950 | 950"; got != want {
 		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+// TestLayerXYChrome clicks boxes in and out of others that make paint
+// layers, scrolled and not, and checks each click's layerX and layerY,
+// with its other coordinates, against testdata/layerxy/layer.want, what
+// Chrome 143 gives Playwright 1.58 clicking the same points
+// (zz_loc/layerxy/rec.mjs).
+func TestLayerXYChrome(t *testing.T) {
+	ctx := context.Background()
+	src, err := os.ReadFile("testdata/layerxy/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/layerxy/layer.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 300}, map[string]string{"/": string(src)})
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, scroll := range []int{0, 37} {
+		for i := range 23 {
+			v, err := p.Evaluate(ctx, `([i, s]) => { document.getElementById('c4').scrollTop = 17; scrollTo(0, 0); let r = document.getElementById('t' + i).getBoundingClientRect(); scrollTo(0, Math.max(0, r.top - 100 + s)); r = document.getElementById('t' + i).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }`, []int{i, scroll})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r [4]float64
+			if err := json.Unmarshal(v, &r); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Mouse().Click(ctx, r[0]+min(r[2], 40)/2+0.3, r[1]+r[3]/2+0.6); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got := evalString(t, p, `() => zz.join('\n')`, nil)
+	g, w := strings.Split(got, "\n"), strings.Split(strings.TrimRight(string(want), "\n"), "\n")
+	for i := range max(len(g), len(w)) {
+		var a, b string
+		if i < len(g) {
+			a = g[i]
+		}
+		if i < len(w) {
+			b = w[i]
+		}
+		if a != b {
+			t.Errorf("click %d: got %q, want %q", i+1, a, b)
+		}
 	}
 }

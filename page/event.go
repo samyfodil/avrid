@@ -1256,7 +1256,20 @@ func (p *Page) placing() *hitter {
 // rectangle around its corners there, or r as it is if one is behind the
 // viewer.
 func (h *hitter) place(i uint32, r [4]float64) [4]float64 {
-	q := quad{{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}}
+	q, ok := h.placeQuad(i, quad{{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}})
+	if !ok {
+		return r
+	}
+	out := [4]float64{q[0][0], q[0][1], q[0][0], q[0][1]}
+	for _, c := range q[1:] {
+		out = [4]float64{min(out[0], c[0]), min(out[1], c[1]), max(out[2], c[0]), max(out[3], c[1])}
+	}
+	return out
+}
+
+// placeQuad is q, of command i, where the transforms it is under move it
+// in the page, and false if one sends it behind the eye.
+func (h *hitter) placeQuad(i uint32, q quad) (quad, bool) {
 	for k := h.in(i); k >= 0; k = h.spaces[k].out {
 		if s := &h.spaces[k]; s.fixed {
 			for j := range q {
@@ -1269,16 +1282,205 @@ func (h *hitter) place(i uint32, r [4]float64) [4]float64 {
 		for j, c := range q {
 			w := m[6]*c[0] + m[7]*c[1] + m[8]
 			if !(w > 0) {
-				return r
+				return q, false
 			}
 			q[j] = [2]float64{(m[0]*c[0] + m[1]*c[1] + m[2]) / w, (m[3]*c[0] + m[4]*c[1] + m[5]) / w}
 		}
 	}
-	out := [4]float64{q[0][0], q[0][1], q[0][0], q[0][1]}
-	for _, c := range q[1:] {
-		out = [4]float64{min(out[0], c[0]), min(out[1], c[1]), max(out[2], c[0]), max(out[3], c[1])}
+	return q, true
+}
+
+// Corner is where the top left corner of n's border box is in the page,
+// moved by the transforms it is under, as Blink maps the origin of a
+// layer to find a mouse event's layerX and layerY.
+func (n Node) Corner() (x, y float64, ok bool) {
+	if m, in := n.viewed(); in {
+		m.p.in(func() { x, y, ok = m.corner() })
+		return
 	}
-	return out
+	return n.corner()
+}
+
+func (n Node) corner() (x, y float64, ok bool) {
+	q, _, ok := n.placedBox()
+	return q[0][0], q[0][1], ok
+}
+
+// placedBox is n's border box, the first of its own, where the
+// transforms it is under place it in the page, and its size.
+func (n Node) placedBox() (q quad, size [2]float64, ok bool) {
+	if !n.node() || !n.p.layoutNow() {
+		return q, size, false
+	}
+	p := n.p
+	p.ungenerate()
+	cmds := p.list.Cmds.Slice()
+	for _, i := range p.boxesOf(n.ref()) {
+		if cmds[i].Color&layout.BoxGenerated != 0 {
+			continue
+		}
+		g := p.list.Box(&cmds[i])
+		x0, y0, x1, y1 := float64(g[0]), float64(g[1]), float64(g[0]+g[2]), float64(g[1]+g[3])
+		q = quad{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}
+		if len(p.list.Spaces.Slice()) > 0 || p.list.Fixed.Len() > 0 || p.list.Stickies.Len() > 0 {
+			if m, ok := p.placing().placeQuad(uint32(i), q); ok {
+				q = m
+			}
+		}
+		return q, [2]float64{x1 - x0, y1 - y0}, true
+	}
+	return q, size, false
+}
+
+// AnonTop is how far below the top of the border box of block cb the
+// anonymous block Blink wraps inline n's line in starts, as layout placed
+// them: where its first line does, if cb has block-level children too.
+// It looks at cb's children, but not at a shadow tree's.
+func (n Node) AnonTop(cb Node) (dy float64, ok bool) {
+	if m, in := n.viewed(); in {
+		cm, _ := cb.viewed()
+		m.p.in(func() { dy, ok = m.anonTop(cm) })
+		return
+	}
+	return n.anonTop(cb)
+}
+
+func (n Node) anonTop(cb Node) (float64, bool) {
+	p, d := n.p, n.p.doc
+	if !n.node() || !cb.node() || cb.p != p || !p.layoutNow() {
+		return 0, false
+	}
+	p.ungenerate()
+	if sr, _ := d.ShadowRoot(cb.ref()); sr != 0 {
+		return 0, false
+	}
+	under := func(c dom.Ref) bool {
+		for k := n.ref(); k != 0; k = d.Parent(k) {
+			if k == c {
+				return true
+			}
+		}
+		return false
+	}
+	blockish := func(r dom.Ref) bool {
+		s := style.Of(d, r)
+		return s.Display.BlockLevel() && s.Float == style.FloatNone && s.Position != style.PosAbsolute && s.Position != style.PosFixed
+	}
+	var run []dom.Ref
+	found, split := false, false
+	var walk func(parent dom.Ref) bool
+	walk = func(parent dom.Ref) bool {
+		for c := d.FirstChild(parent); c != 0; c = d.Next(c) {
+			if d.IsElement(c) {
+				if p.styleOf(c) == 0 {
+					continue
+				}
+				if style.Of(d, c).Display == style.DisplayContents {
+					if walk(c) {
+						return true
+					}
+					continue
+				}
+				if blockish(c) {
+					split = true
+					if found {
+						return true
+					}
+					run = run[:0]
+					continue
+				}
+			} else if d.Kind(c) != dom.KindText {
+				continue
+			}
+			run = append(run, c)
+			if under(c) {
+				found = true
+			}
+		}
+		return false
+	}
+	walk(cb.ref())
+	if !found || !split {
+		return 0, false
+	}
+	cmds := p.list.Cmds.Slice()
+	var box *[4]float32
+	for _, i := range p.boxesOf(cb.ref()) {
+		if cmds[i].Color&layout.BoxGenerated == 0 {
+			g := p.list.Box(&cmds[i])
+			box = &g
+			break
+		}
+	}
+	// relDY is how far the relatively positioned inlines text node k is
+	// in move it down, taking percentages of cb's border box, not its
+	// content box, which only a percentage inset would tell apart.
+	relDY := func(k dom.Ref) float64 {
+		dy := float32(0)
+		for a := d.Parent(k); a != 0 && a != cb.ref() && box != nil; a = d.Parent(a) {
+			if !d.IsElement(a) || p.styleOf(a) == 0 {
+				continue
+			}
+			if s := style.Of(d, a); s.Position == style.PosRelative {
+				_, y := layout.RelOffset(s, s.RTL(), box[2], style.Auto)
+				dy += y
+			}
+		}
+		return float64(dy)
+	}
+	top, line := 0.0, uint32(0)
+	seen := false
+	for _, r := range run {
+		for k := r; k != 0; k = nextNode(d, k, r) {
+			if d.Kind(k) != dom.KindText && !d.IsHTML(k, dom.TagBr) && !p.atomic(k) {
+				continue
+			}
+			for _, i := range p.boxesOf(k) {
+				c := &cmds[i]
+				if c.Color&layout.BoxGenerated != 0 {
+					continue
+				}
+				w := p.list.Words.At(int(c.Color >> 2))
+				if w.Style == 0 || w.Off < 0 || seen && w.Line >= line {
+					continue
+				}
+				top, line, seen = float64(p.list.Box(c)[1]+w.Top)-relDY(k), w.Line, true
+			}
+		}
+	}
+	if !seen || box == nil {
+		return 0, false
+	}
+	return top - float64(box[1]), true
+}
+
+// Local is page point (x, y) in the coordinates of n's border box, as
+// though the transforms it is under did not move it, as Blink maps a
+// mouse event's point to find its offsetX and offsetY, and whether one
+// does more than move it.
+func (n Node) Local(x, y float64) (lx, ly float64, turned, ok bool) {
+	if m, in := n.viewed(); in {
+		m.p.in(func() { lx, ly, turned, ok = m.local(x, y) })
+		return
+	}
+	return n.local(x, y)
+}
+
+func (n Node) local(x, y float64) (lx, ly float64, turned, ok bool) {
+	q, size, ok := n.placedBox()
+	if !ok || size[0] <= 0 || size[1] <= 0 {
+		return 0, 0, false, false
+	}
+	ax, ay := q[1][0]-q[0][0], q[1][1]-q[0][1]
+	bx, by := q[3][0]-q[0][0], q[3][1]-q[0][1]
+	det := ax*by - ay*bx
+	if det == 0 {
+		return 0, 0, false, false
+	}
+	px, py := x-q[0][0], y-q[0][1]
+	u, v := (px*by-py*bx)/det, (ax*py-ay*px)/det
+	turned = ax != size[0] || ay != 0 || bx != 0 || by != size[1]
+	return u * size[0], v * size[1], turned, true
 }
 
 // MouseMove moves the mouse to (x, y), as Chrome reports it: pointerout

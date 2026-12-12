@@ -627,6 +627,35 @@ func (c *computed) more1(prop string) (string, bool) {
 			return "none", true
 		}
 		return string(style.Text(c.n.p.mem, x.ContainerText)), true
+	case "will-change":
+		if x.WillText == 0 {
+			return "auto", true
+		}
+		return string(style.Text(c.n.p.mem, x.WillText)), true
+	case "contain":
+		const all = style.ContainLayout | style.ContainStyle | style.ContainPaint
+		switch {
+		case x.Contains == all && x.Contain == style.ContainSize:
+			return "strict", true
+		case x.Contains == all && x.Contain == 0:
+			return "content", true
+		}
+		var parts []string
+		switch x.Contain {
+		case style.ContainSize:
+			parts = append(parts, "size")
+		case style.ContainInlineSize:
+			parts = append(parts, "inline-size")
+		}
+		for i, k := range []string{"layout", "style", "paint"} {
+			if x.Contains&(1<<i) != 0 {
+				parts = append(parts, k)
+			}
+		}
+		if len(parts) == 0 {
+			return "none", true
+		}
+		return strings.Join(parts, " "), true
 	case "clip-path":
 		if x.Paint.ClipPath == 0 && x.Paint.ClipShape == 0 {
 			return "none", true

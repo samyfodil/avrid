@@ -1,0 +1,36 @@
+<!doctype html>
+<html><head>
+<style>
+#r1 { contain: content; will-change: opacity, transform }
+#r2 { contain: inline-size layout; will-change: scroll-position }
+</style>
+</head><body>
+<div id=d></div><div id=r1></div><div id=r2></div>
+<script>
+const lines = [];
+const d = document.getElementById('d');
+const contain = ['none', 'paint', 'paint layout', 'layout paint style', 'style layout paint', 'strict', 'content', 'size', 'inline-size',
+  'size layout paint style', 'style', 'inline-size paint', 'layout style paint size', 'size paint', 'STRICT', 'paint size',
+  'bogus', 'paint paint', 'size inline-size', 'none paint', 'strict paint', 'layout layout'];
+const will = ['auto', 'transform', 'opacity, transform', 'scroll-position', 'contents', 'TRANSFORM', 'left, top', 'foo',
+  'transform,opacity', '--x', 'background-color', '-webkit-transform', 'inset', 'auto, transform', 'transform, auto',
+  'will-change', 'all', 'none', 'initial', 'opacity, opacity', 'Scroll-Position', 'contents, transform',
+  'offset-path, transform', 'mix-blend-mode', 'zoom', 'webkit-transform', 'margin', 'scroll-timeline'];
+for (const c of contain) {
+  d.style.contain = '';
+  d.style.contain = c;
+  lines.push('contain ' + c + ' => ' + JSON.stringify(d.style.contain) + ' ' + getComputedStyle(d).contain);
+}
+d.style.contain = '';
+for (const w of will) {
+  d.style.willChange = '';
+  d.style.willChange = w;
+  lines.push('will-change ' + w + ' => ' + JSON.stringify(d.style.willChange) + ' ' + getComputedStyle(d).willChange);
+}
+for (const id of ['r1', 'r2']) {
+  const s = getComputedStyle(document.getElementById(id));
+  lines.push(id + ' ' + s.contain + ' | ' + s.willChange + ' | ' + s.getPropertyValue('contain') + ' | ' + s.getPropertyValue('will-change'));
+}
+fetch('/result', { method: 'POST', body: lines.join('\n') });
+</script>
+</body></html>

@@ -759,6 +759,37 @@ func (r *Runtime) host() wjs.Value {
 		sx, sy := n.DocumentScroll()
 		return array(val(x-sx), val(y-sy), val(w), val(ht)), nil
 	})
+	set("corner", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		x, y, ok := n.Corner()
+		if !ok {
+			return val(nil), nil
+		}
+		sx, sy := n.DocumentScroll()
+		return array(val(x-sx), val(y-sy)), nil
+	})
+	// localPoint is client point (1, 2) in the coordinates of element 0's
+	// border box, if transforms do more than move it, else null.
+	set("localPoint", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		x, _ := c.Argument(1).ToNumber()
+		y, _ := c.Argument(2).ToNumber()
+		sx, sy := n.DocumentScroll()
+		lx, ly, turned, ok := n.Local(x+sx, y+sy)
+		if !ok || !turned {
+			return val(nil), nil
+		}
+		return array(val(lx), val(ly)), nil
+	})
+	// anonTop is how far below the top of block 1's border box the
+	// anonymous block inline 0's line is in starts, or null if none.
+	set("anonTop", func(c wjs.FunctionCall) (wjs.Value, error) {
+		dy, ok := node(c, 0).AnonTop(node(c, 1))
+		if !ok {
+			return val(nil), nil
+		}
+		return val(dy), nil
+	})
 	set("rects", func(c wjs.FunctionCall) (wjs.Value, error) {
 		n := node(c, 0)
 		rs := n.Rects()

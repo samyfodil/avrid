@@ -943,7 +943,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pContainerName:
 		dst.ContainerNames, dst.ContainerText = src.ContainerNames, src.ContainerText
 	case pContain:
-		dst.Contain = src.Contain
+		dst.Contain, dst.Contains = src.Contain, src.Contains
 	case pContainIntrinsicWidth:
 		dst.Intrinsic[0] = src.Intrinsic[0]
 		dst.IntrinsicAuto = dst.IntrinsicAuto&^1 | src.IntrinsicAuto&1
@@ -1084,7 +1084,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pBackdropFilter:
 		dst.Backdrop = src.Backdrop
 	case pWillChange:
-		dst.Will = src.Will
+		dst.Will, dst.WillText = src.Will, src.WillText
 	case pTranslate:
 		dst.Transform = dst.Transform&^TransformMove | src.Transform&TransformMove
 		dst.Move, dst.MovePct, dst.MoveProg, dst.MoveZ = src.Move, src.MovePct, src.MoveProg, src.MoveZ

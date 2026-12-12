@@ -684,7 +684,12 @@ An action's point is cut to hundredths of a pixel, as Playwright cuts it. The ev
 dispatches have their coordinates as Chrome gives them: a float for the point, whole numbers
 for a `MouseEvent` and for a click, `auxclick` or `contextmenu`, fractions for other pointer
 events, and the offset from the target's padding edge. `TestEventCoordinates` checks them, and
-those of events scripts make, against Chrome's. `layerX` and `layerY` are not there yet.
+those of events scripts make, against Chrome's. As in Blink, an inline's offset is from its
+containing block, or from the anonymous block its line is in, less its own border, and under a
+transform the offset is in the target box's own coordinates. `layerX` and `layerY` are the point
+less the corner of the box of the paint layer the target is in: positioned, transformed,
+translucent, filtered, contained or isolated boxes and flex or grid items with a z-index make
+one, scrolling boxes do not. `TestLayerXYChrome` checks both on clicks against Chrome's.
 
 ## Frames
 

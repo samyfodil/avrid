@@ -1322,7 +1322,7 @@ func (e *engine) outOfFlowItems(n dom.Ref, x, w, y float32, i, j int, armed, fir
 			s := e.style(it.style)
 			var ox, oy float32
 			if s.Position == style.PosRelative {
-				ox, oy = relOffset(s, e.styleOf(n).RTL(), w, e.cbh)
+				ox, oy = RelOffset(s, e.styleOf(n).RTL(), w, e.cbh)
 			}
 			if it.kind == itemClose {
 				if positioned(s) {

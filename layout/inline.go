@@ -2642,7 +2642,7 @@ func (r *relStack) open(e *engine, sr pagemem.Ref, cbw float32) bool {
 	}
 	var dx, dy float32
 	if s.Position == style.PosRelative {
-		dx, dy = relOffset(s, s.RTL(), cbw, e.cbh)
+		dx, dy = RelOffset(s, s.RTL(), cbw, e.cbh)
 	}
 	ox, oy := r.offset()
 	r.s[r.n] = relSpan{style: sr, c0: e.list.Cmds.Len(), dx: dx, dy: dy,

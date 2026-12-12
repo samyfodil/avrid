@@ -1049,7 +1049,7 @@ func (e *engine) placeCells(g *grid) {
 		e.moveBy(int(c.c0), int(c.c1), r.dx, y+off+r.dy)
 		var dx, dy float32
 		if cs.Position == style.PosRelative {
-			dx, dy = relOffset(cs, cs.RTL(), c.w, e.partHeight(r.node))
+			dx, dy = RelOffset(cs, cs.RTL(), c.w, e.partHeight(r.node))
 		}
 		for _, bg := range [2]int32{c.groupBg, c.rowBg} {
 			if bg >= 0 {
@@ -1099,7 +1099,7 @@ func (e *engine) partOffset(n dom.Ref, w, h float32) (dx, dy float32) {
 	if s.Position != style.PosRelative {
 		return 0, 0
 	}
-	return relOffset(s, s.RTL(), w, h)
+	return RelOffset(s, s.RTL(), w, h)
 }
 
 // partHeight is the height table part n specifies, for the percentages
