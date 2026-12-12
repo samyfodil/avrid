@@ -3,6 +3,7 @@
 package window
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"os"
@@ -313,3 +314,96 @@ func TestCocoaWake(t *testing.T) {
 		checkWake(t, w)
 	})
 }
+
+// TestCocoaGeometry sizes, bounds and moves a window, and closes it as a
+// user would, which only asks to.
+func TestCocoaGeometry(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() { testCocoaGeometry(t) })
+}
+
+func testCocoaGeometry(t *testing.T) {
+	b, err := openCocoa("avrid geometry test", 200, 150)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer b.close()
+	w := &Window{b: b}
+	waitFor := func(what string, ok func(Event) bool) bool {
+		t.Helper()
+		var seen []Event
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+			for _, e := range w.Poll(50 * time.Millisecond) {
+				if ok(e) {
+					return true
+				}
+				seen = append(seen, e)
+			}
+		}
+		t.Errorf("no %s; saw %+v", what, seen)
+		return false
+	}
+	resized := func(width, height int) {
+		t.Helper()
+		waitFor(fmt.Sprintf("Resize to %d×%d", width, height), func(e Event) bool {
+			return e.Kind == Resize && e.Width == width && e.Height == height
+		})
+	}
+	moved := func(x, y int) {
+		t.Helper()
+		if !waitFor(fmt.Sprintf("Move to (%d, %d)", x, y), func(e Event) bool {
+			return e.Kind == Move && e.X == float64(x) && e.Y == float64(y)
+		}) {
+			return
+		}
+		if gx, gy, err := w.Position(); gx != x || gy != y || err != nil {
+			t.Errorf("Position: %d, %d, %v, want %d, %d", gx, gy, err, x, y)
+		}
+	}
+	if err := w.SetSize(300, 220); err != nil {
+		t.Error(err)
+	}
+	resized(300, 220)
+	if err := w.SetMinSize(250, 200); err != nil {
+		t.Error(err)
+	}
+	if err := w.SetMaxSize(400, 0); err != nil {
+		t.Error(err)
+	}
+	if err := w.SetSize(500, 100); err != nil {
+		t.Error(err)
+	}
+	resized(400, 200)
+	if min := sendSize(b.win, "contentMinSize"); min != (point{250, 200}) {
+		t.Errorf("contentMinSize %v", min)
+	}
+	if max := sendSize(b.win, "contentMaxSize"); max.X != 400 || max.Y < 1e30 {
+		t.Errorf("contentMaxSize %v", max)
+	}
+
+	// Below the menu bar, which AppKit keeps windows out from under.
+	if err := w.SetPosition(40, 80); err != nil {
+		t.Error(err)
+	}
+	moved(40, 80)
+	if err := w.Center(); err != nil {
+		t.Error(err)
+	}
+	waitFor("Move as it centers", func(e Event) bool { return e.Kind == Move })
+	screen := sendRect(send(b.win, "screen"), "frame")
+	f := sendRect(b.win, "frame")
+	if x := f.Origin.X + f.Size.X/2 - screen.Origin.X; math.Abs(x-screen.Size.X/2) > 1 {
+		t.Errorf("centered at x %v of %v", x, screen.Size.X)
+	}
+
+	send(b.win, "performClose:", 0)
+	waitFor("Close", func(e Event) bool { return e.Kind == Close })
+	if !sendBool(b.win, "isVisible") {
+		t.Error("the window closed as the user asked it to")
+	}
+}
+
+func sendSize(obj uintptr, selector string) point { return sendPoint(obj, selector) }

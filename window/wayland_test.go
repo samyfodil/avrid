@@ -77,7 +77,7 @@ func TestWayland(t *testing.T) {
 	// Fill the window at the size the compositor gave it, which input
 	// goes to.
 	for _, e := range w.poll(200*time.Millisecond, nil) {
-		if e.Kind == Close {
+		if e.Kind == Close || e.Kind == Closed {
 			t.Fatal("closed")
 		}
 	}
@@ -508,4 +508,92 @@ func TestWaylandWake(t *testing.T) {
 	}
 	defer w.close()
 	checkWake(t, w)
+}
+
+// TestWaylandSize checks that a window takes the size it is given, which
+// a floating one chooses, and asks for the bounds it is given.
+func TestWaylandSize(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	b := &wlWindow{conn: c.(*net.UnixConn), events: make(chan Event, 16), surface: 3, xdgSurface: 4, toplevel: 5, w: 640, h: 480, configured: true}
+	w := &Window{b: b}
+	// requests reads the n requests the window sent.
+	requests := func(n int) []string {
+		t.Helper()
+		var got []string
+		var buf []byte
+		for len(got) < n {
+			p := make([]byte, 64)
+			k, err := unix.Read(fds[1], p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for buf = append(buf, p[:k]...); len(buf) >= 8 && len(buf) >= int(le.Uint32(buf[4:])>>16); {
+				size := int(le.Uint32(buf[4:]) >> 16)
+				s := fmt.Sprintf("%d/%d", le.Uint32(buf), le.Uint32(buf[4:])&0xffff)
+				for a := buf[8:size]; len(a) >= 4; a = a[4:] {
+					s += fmt.Sprintf(" %d", le.Uint32(a))
+				}
+				got, buf = append(got, s), buf[size:]
+			}
+		}
+		return got
+	}
+	events := func() []Event {
+		var got []Event
+		for {
+			select {
+			case e := <-b.events:
+				got = append(got, e)
+			default:
+				return got
+			}
+		}
+	}
+	check := func(what string, got, want any) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", what, got, want)
+		}
+	}
+	if err := w.SetSize(800, 600); err != nil {
+		t.Fatal(err)
+	}
+	check("SetSize", events(), []Event{{Kind: Resize, Width: 800, Height: 600}, {Kind: Expose}})
+	if err := w.SetMinSize(300, 200); err != nil {
+		t.Fatal(err)
+	}
+	check("set_min_size, set_max_size", requests(2), []string{"5/8 300 200", "5/7 0 0"})
+	check("SetMinSize", events(), []Event{{Kind: Expose}})
+	if err := w.SetSize(100, 100); err != nil {
+		t.Fatal(err)
+	}
+	check("SetSize below the minimum", events(), []Event{{Kind: Resize, Width: 300, Height: 200}, {Kind: Expose}})
+	if err := w.SetMaxSize(400, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("bounded", requests(2), []string{"5/8 300 200", "5/7 400 0"})
+	events()
+	b.fullOn = true
+	if err := w.SetSize(350, 250); err != nil {
+		t.Fatal(err)
+	}
+	check("SetSize fullscreen", events(), []Event(nil))
+	check("size to go back to", b.windowed, [2]int{350, 250})
+	if _, _, err := w.Position(); err != ErrUnsupported {
+		t.Errorf("Position: %v", err)
+	}
+	if err := w.SetPosition(1, 2); err != ErrUnsupported {
+		t.Errorf("SetPosition: %v", err)
+	}
 }

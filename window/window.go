@@ -32,7 +32,8 @@ func goSafe(fn func()) {
 type Kind uint8
 
 const (
-	// Close is the user asking to close the window.
+	// Close is the user asking to close the window, which stays open
+	// until the program closes it.
 	Close Kind = iota + 1
 	// Resize is the window's size changing to Width×Height.
 	Resize
@@ -67,6 +68,12 @@ const (
 	// Windowed is the window taken out of fullscreen by the user or the
 	// system rather than by SetFullscreen.
 	Windowed
+	// Closed is the window gone without the program closing it, its
+	// window system gone, say. Poll returns it from then on.
+	Closed
+	// Move is the window moved, by the user, the system or SetPosition,
+	// to (X, Y), as Position has it.
+	Move
 )
 
 // Event is input to the window, or a change to it.
@@ -102,6 +109,8 @@ var ErrUnsupported = errors.New("window: not supported on this system yet")
 type Window struct {
 	b   backend
 	evs []Event
+	// min and max are the sizes SetMinSize and SetMaxSize set.
+	min, max [2]int
 }
 
 // backend is a window system's window.
@@ -112,6 +121,11 @@ type backend interface {
 	setCursor(c string) error
 	setFullscreen(on bool) error
 	size() (width, height int)
+	setSize(width, height int) error
+	setSizeLimits(min, max [2]int) error
+	position() (x, y int, err error)
+	setPosition(x, y int) error
+	center() error
 	close() error
 	wake()
 }
@@ -128,7 +142,7 @@ func Open(title string, width, height int) (*Window, error) {
 // Poll returns the events that have happened since it was last called,
 // in order, waiting up to timeout for one if none has, or as long as it
 // takes if timeout is negative. The slice is reused by the next call.
-// Once the window system goes away it returns a Close event.
+// Once the window system goes away it returns a Closed event.
 func (w *Window) Poll(timeout time.Duration) []Event {
 	w.evs = w.b.poll(timeout, w.evs[:0])
 	return w.evs
@@ -152,6 +166,59 @@ func (w *Window) SetFullscreen(on bool) error { return w.b.setFullscreen(on) }
 
 // Size is the window's size, px.
 func (w *Window) Size() (width, height int) { return w.b.size() }
+
+// SetSize asks for the window's size to be width×height px, as
+// SetMinSize and SetMaxSize allow. The size it takes comes as a Resize
+// event: a window manager may choose another.
+func (w *Window) SetSize(width, height int) error {
+	return w.b.setSize(bound(width, w.min[0], w.max[0]), bound(height, w.min[1], w.max[1]))
+}
+
+// SetMinSize and SetMaxSize set the smallest and largest sizes the user
+// can give the window, px, 0 for no bound, resizing it into them.
+func (w *Window) SetMinSize(width, height int) error {
+	w.min = [2]int{max(width, 0), max(height, 0)}
+	return w.limit()
+}
+
+func (w *Window) SetMaxSize(width, height int) error {
+	w.max = [2]int{max(width, 0), max(height, 0)}
+	return w.limit()
+}
+
+// limit has the window system keep the window's size within min and max,
+// and resizes it into them.
+func (w *Window) limit() error {
+	if err := w.b.setSizeLimits(w.min, w.max); err != nil {
+		return err
+	}
+	if ww, wh := w.b.size(); ww > 0 && wh > 0 {
+		if bw, bh := bound(ww, w.min[0], w.max[0]), bound(wh, w.min[1], w.max[1]); bw != ww || bh != wh {
+			return w.b.setSize(bw, bh)
+		}
+	}
+	return nil
+}
+
+// bound is n within lo and hi, 0 for no bound.
+func bound(n, lo, hi int) int {
+	if hi > 0 {
+		n = min(n, hi)
+	}
+	return max(n, lo, 1)
+}
+
+// Position is where the window is: the top left corner of its frame, title
+// bar and borders included, from the top left corner of the main screen,
+// in the units of its size. Wayland tells a program no positions, so it,
+// SetPosition and Center return ErrUnsupported there.
+func (w *Window) Position() (x, y int, err error) { return w.b.position() }
+
+// SetPosition moves the window to (x, y), as Position has it.
+func (w *Window) SetPosition(x, y int) error { return w.b.setPosition(x, y) }
+
+// Center moves the window to the middle of its screen.
+func (w *Window) Center() error { return w.b.center() }
 
 // Wake makes a Poll waiting for events return at once, with what has
 // happened by then, maybe nothing. It is safe to call from any goroutine,
@@ -182,7 +249,7 @@ func pollChan(ch <-chan Event, wake <-chan struct{}, timeout time.Duration, into
 		select {
 		case e, ok := <-ch:
 			if !ok {
-				return append(into, Event{Kind: Close})
+				return append(into, Event{Kind: Closed})
 			}
 			into = append(into, e)
 		case <-wake:
@@ -194,7 +261,7 @@ func pollChan(ch <-chan Event, wake <-chan struct{}, timeout time.Duration, into
 		select {
 		case e, ok := <-ch:
 			if !ok {
-				return append(into, Event{Kind: Close})
+				return append(into, Event{Kind: Closed})
 			}
 			into = append(into, e)
 		default:

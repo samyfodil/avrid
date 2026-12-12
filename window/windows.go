@@ -3,6 +3,7 @@
 package window
 
 import (
+	"cmp"
 	"errors"
 	"image"
 	"runtime"
@@ -54,6 +55,7 @@ var (
 	getPlacement      = user32.NewProc("GetWindowPlacement")
 	setPlacement      = user32.NewProc("SetWindowPlacement")
 	setWindowPos      = user32.NewProc("SetWindowPos")
+	getWindowRect     = user32.NewProc("GetWindowRect")
 	monitorFromWindow = user32.NewProc("MonitorFromWindow")
 	getMonitorInfo    = user32.NewProc("GetMonitorInfoW")
 	setDIBitsToDevice = gdi32.NewProc("SetDIBitsToDevice")
@@ -65,6 +67,7 @@ var (
 )
 
 const (
+	wmMove        = 0x0003
 	wmSize        = 0x0005
 	wmSetFocus    = 0x0007
 	wmKillFocus   = 0x0008
@@ -72,6 +75,7 @@ const (
 	wmClose       = 0x0010
 	wmEraseBkgnd  = 0x0014
 	wmSetCursor   = 0x0020
+	wmMinMaxInfo  = 0x0024
 	wmKeyDown     = 0x0100
 	wmKeyUp       = 0x0101
 	wmChar        = 0x0102
@@ -136,6 +140,11 @@ type win32Window struct {
 	full      bool
 	style     uintptr
 	placement winPlacement
+	// min and max are the client sizes the user can give the window, 0
+	// for no bound; at is where it was last, known once it moved.
+	min, max [2]int
+	at       [2]int
+	atKnown  bool
 }
 
 var (
@@ -249,6 +258,25 @@ func (w *win32Window) message(m uint32, wParam, lParam uintptr) (uintptr, bool) 
 		return 0, true
 	case wmEraseBkgnd:
 		return 1, true
+	case wmMove:
+		// A minimized window is at (-32000, -32000).
+		if x, y, err := w.position(); err == nil && (x != -32000 || y != -32000) && (!w.atKnown || [2]int{x, y} != w.at) {
+			w.at, w.atKnown = [2]int{x, y}, true
+			w.queue = append(w.queue, Event{Kind: Move, X: float64(x), Y: float64(y)})
+		}
+	case wmMinMaxInfo:
+		// MINMAXINFO's ptMinTrackSize and ptMaxTrackSize, the outer sizes
+		// the user can drag the window to.
+		info := (*[5][2]int32)(*(*unsafe.Pointer)(unsafe.Pointer(&lParam)))
+		if w.min != [2]int{} {
+			ow, oh := w.outer(max(w.min[0], 1), max(w.min[1], 1))
+			info[3] = [2]int32{int32(ow), int32(oh)}
+		}
+		if w.max != [2]int{} {
+			ow, oh := w.outer(cmp.Or(w.max[0], 1<<15), cmp.Or(w.max[1], 1<<15))
+			info[4] = [2]int32{int32(min(ow, int(info[4][0]))), int32(min(oh, int(info[4][1])))}
+		}
+		return 0, true
 	case wmSetFocus:
 		w.queue = append(w.queue, Event{Kind: Focus})
 	case wmKillFocus:
@@ -354,7 +382,7 @@ func (w *win32Window) key(m *msg, ch *msg) {
 
 func (w *win32Window) poll(timeout time.Duration, into []Event) []Event {
 	if w.hwnd == 0 {
-		return append(into, Event{Kind: Close})
+		return append(into, Event{Kind: Closed})
 	}
 	if len(w.queue) == 0 && timeout != 0 {
 		ms := uintptr(windows.INFINITE)
@@ -508,6 +536,86 @@ func (w *win32Window) setCursor(c string) error {
 }
 
 func (w *win32Window) size() (width, height int) { return w.w, w.h }
+
+const (
+	swpNoSize     = 0x1
+	swpNoMove     = 0x2
+	swpNoZOrder   = 0x4
+	swpNoActivate = 0x10
+)
+
+// outer is the size of the window with a client area of width×height,
+// its style's frame around it.
+func (w *win32Window) outer(width, height int) (int, int) {
+	const gwlStyle = ^uintptr(15) // -16
+	style, _, _ := getWindowLong.Call(w.hwnd, gwlStyle)
+	return outerStyled(style, width, height)
+}
+
+// setSize resizes the window, or, fullscreen, the size it goes back to.
+func (w *win32Window) setSize(width, height int) error {
+	if w.full {
+		ow, oh := outerStyled(w.style, width, height)
+		n := &w.placement.normal
+		n.right, n.bottom = n.left+int32(ow), n.top+int32(oh)
+		return nil
+	}
+	ow, oh := w.outer(width, height)
+	if ok, _, err := setWindowPos.Call(w.hwnd, 0, 0, 0, uintptr(ow), uintptr(oh), swpNoMove|swpNoZOrder|swpNoActivate); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+// outerStyled is outer for a window of style.
+func outerStyled(style uintptr, width, height int) (int, int) {
+	r := winRect{right: int32(width), bottom: int32(height)}
+	adjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), style, 0, 0)
+	return int(r.right - r.left), int(r.bottom - r.top)
+}
+
+// setSizeLimits keeps them for WM_GETMINMAXINFO.
+func (w *win32Window) setSizeLimits(min, max [2]int) error {
+	w.min, w.max = min, max
+	return nil
+}
+
+// position is the top left corner of the window's rectangle.
+func (w *win32Window) position() (x, y int, err error) {
+	var r winRect
+	if ok, _, err := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return 0, 0, err
+	}
+	return int(r.left), int(r.top), nil
+}
+
+func (w *win32Window) setPosition(x, y int) error {
+	if ok, _, err := setWindowPos.Call(w.hwnd, 0, uintptr(int32(x)), uintptr(int32(y)), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+// center moves the window to the middle of the work area of the monitor
+// it is most on.
+func (w *win32Window) center() error {
+	var mi struct {
+		size          uint32
+		monitor, work winRect
+		flags         uint32
+	}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	mon, _, _ := monitorFromWindow.Call(w.hwnd, 2) // MONITOR_DEFAULTTONEAREST
+	if ok, _, err := getMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return err
+	}
+	var r winRect
+	if ok, _, err := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return err
+	}
+	a := mi.work
+	return w.setPosition(int(a.left+(a.right-a.left-(r.right-r.left))/2), int(a.top+(a.bottom-a.top-(r.bottom-r.top))/2))
+}
 
 // wake posts the window a WM_NULL, which ends the wait of a poll waiting
 // for messages and does nothing once dispatched.

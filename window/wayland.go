@@ -727,6 +727,55 @@ func (w *wlWindow) size() (width, height int) {
 	return w.w, w.h
 }
 
+// queue queues e for poll, as the event reader does, unless the window
+// is gone; it is called with mu held.
+func (w *wlWindow) queue(e ...Event) {
+	for _, e := range e {
+		if w.dead {
+			return
+		}
+		select {
+		case w.events <- e:
+		default:
+		}
+	}
+}
+
+// setSize takes the size, which a floating window chooses, unless the
+// compositor gave it one, fullscreen.
+func (w *wlWindow) setSize(width, height int) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.fullOn || w.fullShown {
+		w.windowed = [2]int{width, height}
+		return nil
+	}
+	if width != w.w || height != w.h {
+		w.w, w.h = width, height
+		w.queue(Event{Kind: Resize, Width: width, Height: height}, Event{Kind: Expose})
+	}
+	return nil
+}
+
+// setSizeLimits asks for them as of the next commit, which the Expose it
+// queues brings.
+func (w *wlWindow) setSizeLimits(min, max [2]int) error {
+	if err := w.send(w.toplevel, 8, -1, min[0], min[1]); err != nil {
+		return err
+	}
+	if err := w.send(w.toplevel, 7, -1, max[0], max[1]); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	w.queue(Event{Kind: Expose})
+	w.mu.Unlock()
+	return nil
+}
+
+func (w *wlWindow) position() (x, y int, err error) { return 0, 0, ErrUnsupported }
+func (w *wlWindow) setPosition(x, y int) error      { return ErrUnsupported }
+func (w *wlWindow) center() error                   { return ErrUnsupported }
+
 func (w *wlWindow) wake() { wakeChan(w.wakes) }
 
 func (w *wlWindow) close() error {

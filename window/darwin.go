@@ -5,6 +5,7 @@ package window
 import (
 	"errors"
 	"image"
+	"math"
 	"runtime"
 	"time"
 	"unsafe"
@@ -41,8 +42,10 @@ var cocoa struct {
 	// The runtime's functions that make a class and change an object's.
 	getObjClass, setObjClass, allocClass, addMethod, registerClass *cfunc
 	// send[n] is objc_msgSend with n integer or pointer arguments.
-	send                         [6]*cfunc
-	sendF, sendRetF, sendPoint   *cfunc
+	send                       [6]*cfunc
+	sendF, sendRetF, sendPoint *cfunc
+	// sendWithPoint sends a point or a size.
+	sendWithPoint                *cfunc
 	sendRect, sendInitRect       *cfunc
 	sendMouseEvent               *cfunc
 	sendOtherEvent               *cfunc
@@ -95,6 +98,7 @@ func loadCocoa() error {
 		cocoa.sendF = newCfunc(msg, u64T, ptrT, ptrT, f64T)
 		cocoa.sendRetF = newCfunc(msg, f64T, ptrT, ptrT)
 		cocoa.sendPoint = newCfunc(msg, pointT, ptrT, ptrT)
+		cocoa.sendWithPoint = newCfunc(msg, voidT, ptrT, ptrT, pointT)
 		cocoa.sendInitRect = newCfunc(msg, u64T, ptrT, ptrT, rectT, u64T, u64T, u64T)
 		cocoa.sendMouseEvent = newCfunc(msg, u64T, ptrT, ptrT, u64T, pointT, u64T, f64T, u64T, u64T, u64T, u64T, f32T)
 		cocoa.sendOtherEvent = newCfunc(msg, u64T, ptrT, ptrT, u64T, pointT, u64T, f64T, u64T, u64T, u64T, u64T, u64T)
@@ -195,6 +199,11 @@ func sendPoint(obj uintptr, selector string) point {
 	return ret
 }
 
+func sendWithPoint(obj uintptr, selector string, p point) {
+	s := sel(selector)
+	cocoa.sendWithPoint.call(nil, unsafe.Pointer(&obj), unsafe.Pointer(&s), unsafe.Pointer(&p))
+}
+
 func sendRect(obj uintptr, selector string) rect {
 	s := sel(selector)
 	var ret rect
@@ -240,6 +249,9 @@ type cocoaWindow struct {
 	lastX, lastY float64
 	// fullOn is the window asked to be fullscreen, fullShown it shown so.
 	fullOn, fullShown bool
+	// at is where the window was last, known once it is.
+	at      [2]int
+	atKnown bool
 }
 
 func openCocoa(title string, width, height int) (*cocoaWindow, error) {
@@ -268,6 +280,7 @@ func openCocoa(title string, width, height int) (*cocoaWindow, error) {
 	send(win, "setCollectionBehavior:", send(win, "collectionBehavior")|1<<7)
 	w.view = send(win, "contentView")
 	send(w.view, "setWantsLayer:", 1)
+	w.askToClose()
 	w.acceptDrops()
 	send(win, "center")
 	send(win, "makeKeyAndOrderFront:", 0)
@@ -282,7 +295,7 @@ func (w *cocoaWindow) poll(timeout time.Duration, into []Event) []Event {
 	into = append(into, w.pending...)
 	w.pending = w.pending[:0]
 	if w.closed {
-		return append(into, Event{Kind: Close})
+		return append(into, Event{Kind: Closed})
 	}
 	if len(into) == 0 && timeout != 0 {
 		until := cocoa.futureDate
@@ -297,6 +310,8 @@ func (w *cocoaWindow) poll(timeout time.Duration, into []Event) []Event {
 	for e := nextEvent(cocoa.pastDate); e != 0; e = nextEvent(cocoa.pastDate) {
 		into = w.event(e, into)
 	}
+	into = append(into, w.pending...)
+	w.pending = w.pending[:0]
 	return w.check(into)
 }
 
@@ -330,7 +345,11 @@ func (w *cocoaWindow) check(into []Event) []Event {
 	}
 	if !w.closed && !sendBool(w.win, "isVisible") && !sendBool(w.win, "isMiniaturized") {
 		w.closed = true
-		into = append(into, Event{Kind: Close})
+		into = append(into, Event{Kind: Closed})
+	}
+	if x, y, _ := w.position(); !w.closed && !sendBool(w.win, "isMiniaturized") && (!w.atKnown || [2]int{x, y} != w.at) {
+		w.at, w.atKnown = [2]int{x, y}, true
+		into = append(into, Event{Kind: Move, X: float64(x), Y: float64(y)})
 	}
 	// Minimized, covered, or on another space, the window's occlusion
 	// state lacks NSWindowOcclusionStateVisible.
@@ -529,11 +548,94 @@ func (w *cocoaWindow) setCursor(c string) error {
 
 func (w *cocoaWindow) size() (width, height int) { return w.w, w.h }
 
+func (w *cocoaWindow) setSize(width, height int) error {
+	if !w.inFullscreen() {
+		sendWithPoint(w.win, "setContentSize:", point{float64(width), float64(height)})
+	}
+	return nil
+}
+
+func (w *cocoaWindow) setSizeLimits(min, max [2]int) error {
+	most := func(n int) float64 {
+		if n <= 0 {
+			return math.MaxFloat32
+		}
+		return float64(n)
+	}
+	sendWithPoint(w.win, "setContentMinSize:", point{float64(min[0]), float64(min[1])})
+	sendWithPoint(w.win, "setContentMaxSize:", point{most(max[0]), most(max[1])})
+	return nil
+}
+
+// mainHeight is the height of the main screen, whose bottom left corner
+// AppKit's screen coordinates go up from.
+func mainHeight() float64 {
+	return sendRect(send(send(class("NSScreen"), "screens"), "objectAtIndex:", 0), "frame").Size.Y
+}
+
+func (w *cocoaWindow) position() (x, y int, err error) {
+	f := sendRect(w.win, "frame")
+	return int(math.Round(f.Origin.X)), int(math.Round(mainHeight() - f.Origin.Y - f.Size.Y)), nil
+}
+
+func (w *cocoaWindow) setPosition(x, y int) error {
+	sendWithPoint(w.win, "setFrameTopLeftPoint:", point{float64(x), mainHeight() - float64(y)})
+	return nil
+}
+
+func (w *cocoaWindow) center() error {
+	send(w.win, "center")
+	return nil
+}
+
+// closing is how the windows ask to close: their delegate, whose
+// windowShouldClose: queues a Close and keeps them open. A delegate
+// rather than a class of their own, as the drop views have, since AppKit
+// observes windows by changing their class.
+var closing struct {
+	delegate uintptr
+	windows  map[uintptr]*cocoaWindow
+}
+
+// askToClose has the window's close button, and Command-W, queue a Close
+// rather than close it.
+func (w *cocoaWindow) askToClose() {
+	if closing.delegate == 0 {
+		name := cstring("AvridWindowDelegate")
+		c := objc(cocoa.allocClass, class("NSObject"), uintptr(unsafe.Pointer(&name[0])), 0)
+		runtime.KeepAlive(name)
+		if c == 0 {
+			return
+		}
+		types := "c@:@"
+		if runtime.GOARCH == "arm64" {
+			types = "B@:@"
+		}
+		t := cstring(types)
+		objc(cocoa.addMethod, c, sel("windowShouldClose:"), ffi.NewCallback(shouldClose), uintptr(unsafe.Pointer(&t[0])))
+		runtime.KeepAlive(t)
+		objc(cocoa.registerClass, c)
+		closing.delegate, closing.windows = send(c, "new"), map[uintptr]*cocoaWindow{}
+	}
+	send(w.win, "setDelegate:", closing.delegate)
+	closing.windows[w.win] = w
+}
+
+func shouldClose(_, _, sender uintptr) uintptr {
+	if w := closing.windows[sender]; w != nil {
+		w.pending = append(w.pending, Event{Kind: Close})
+		wake()
+	}
+	return 0
+}
+
 func (w *cocoaWindow) wake() { wake() }
 
 func (w *cocoaWindow) close() error {
 	delete(dnd.views, w.view)
+	delete(closing.windows, w.win)
 	if w.win != 0 {
+		send(w.win, "setDelegate:", 0)
 		send(w.win, "close")
 		send(w.win, "release")
 		w.win, w.closed = 0, true

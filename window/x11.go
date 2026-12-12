@@ -70,6 +70,17 @@ type x11Window struct {
 	netState              atomic.Uint32
 	netFull, netSupported uint32
 	fs                    x11Fullscreen
+	// extents is _NET_FRAME_EXTENTS, the sizes of the frame the window
+	// manager puts around the window, a change to which moves it too.
+	extents atomic.Uint32
+	// moving is a look at where the window is pending, and at its
+	// last, which looks take in turn.
+	moving atomic.Bool
+	at     struct {
+		sync.Mutex
+		x, y  int
+		known bool
+	}
 }
 
 // x11Fullscreen is the window's fullscreen: asked for, shown by the
@@ -411,6 +422,11 @@ func (w *x11Window) create(title string) error {
 		return err
 	}
 	w.netState.Store(state)
+	extents, err := w.atom("_NET_FRAME_EXTENTS")
+	if err != nil {
+		return err
+	}
+	w.extents.Store(extents)
 	return w.send(request(8, 0, u32s(w.win)))
 }
 
@@ -538,6 +554,105 @@ func (w *x11Window) size() (width, height int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.w, w.h
+}
+
+// configure is ConfigureWindow with the values mask names.
+func (w *x11Window) configure(mask uint32, values ...int) error {
+	v := make([]uint32, len(values))
+	for i, n := range values {
+		v[i] = uint32(int32(n))
+	}
+	return w.send(request(12, 0, u32s(w.win, mask), u32s(v...)))
+}
+
+func (w *x11Window) setSize(width, height int) error { return w.configure(4|8, width, height) }
+
+// setSizeLimits sets WM_NORMAL_HINTS' minimum and maximum sizes.
+func (w *x11Window) setSizeLimits(min, max [2]int) error {
+	const pMinSize, pMaxSize, most = 1 << 4, 1 << 5, 1<<15 - 1
+	h := make([]uint32, 18)
+	if min != [2]int{} {
+		h[0] |= pMinSize
+		h[5], h[6] = uint32(min[0]), uint32(min[1])
+	}
+	if max != [2]int{} {
+		h[0] |= pMaxSize
+		h[7], h[8] = most, most
+		if max[0] > 0 {
+			h[7] = uint32(max[0])
+		}
+		if max[1] > 0 {
+			h[8] = uint32(max[1])
+		}
+	}
+	return w.property(40, 41, 32, u32s(h...)) // WM_NORMAL_HINTS, WM_SIZE_HINTS
+}
+
+// frame is the sizes of the window manager's frame around the window:
+// left, right, top and bottom, none with no window manager.
+func (w *x11Window) frame() ([4]int, error) {
+	var f [4]int
+	v, err := w.atoms32(w.win, w.extents.Load(), 6) // CARDINAL
+	if err != nil || len(v) < 4 {
+		return f, err
+	}
+	for i := range f {
+		f[i] = int(v[i])
+	}
+	return f, nil
+}
+
+// position is where the window's frame is, as where its own top left
+// corner is on the root window less the frame's left and top.
+func (w *x11Window) position() (x, y int, err error) {
+	rep, err := w.call(request(40, 0, u32s(w.win, w.root, 0))) // TranslateCoordinates
+	if err != nil {
+		return 0, 0, err
+	}
+	f, err := w.frame()
+	if err != nil {
+		return 0, 0, err
+	}
+	return int(int16(le.Uint16(rep[12:]))) - f[0], int(int16(le.Uint16(rep[14:]))) - f[2], nil
+}
+
+// setPosition moves the window, whose gravity is north west, so that a
+// window manager puts its frame's top left corner at (x, y).
+func (w *x11Window) setPosition(x, y int) error { return w.configure(1|2, x, y) }
+
+// center moves the window to the middle of the root window.
+func (w *x11Window) center() error {
+	root, err := w.call(request(14, 0, u32s(w.root))) // GetGeometry
+	if err != nil {
+		return err
+	}
+	f, err := w.frame()
+	if err != nil {
+		return err
+	}
+	ww, wh := w.size()
+	ow, oh := ww+f[0]+f[1], wh+f[2]+f[3]
+	return w.setPosition((int(le.Uint16(root[16:]))-ow)/2, (int(le.Uint16(root[18:]))-oh)/2)
+}
+
+// moved looks, off the event reader, which has to read the replies, at
+// where the window is, and reports a Move if it moved; one look is
+// pending at a time.
+func (w *x11Window) moved() {
+	if !w.moving.CompareAndSwap(false, true) {
+		return
+	}
+	goSafe(func() {
+		w.at.Lock()
+		defer w.at.Unlock()
+		w.moving.Store(false)
+		x, y, err := w.position()
+		if err != nil || w.at.known && x == w.at.x && y == w.at.y {
+			return
+		}
+		w.at.x, w.at.y, w.at.known = x, y, true
+		w.event(Event{Kind: Move, X: float64(x), Y: float64(y)})
+	})
 }
 
 func (w *x11Window) show(img *image.RGBA, at image.Point) error {
@@ -769,7 +884,7 @@ func (w *x11Window) read() {
 			}
 		case 17:
 			// The window was destroyed under us.
-			w.events <- Event{Kind: Close}
+			w.events <- Event{Kind: Closed}
 		case 18:
 			// Window managers unmap the windows they minimize.
 			w.events <- Event{Kind: Hidden}
@@ -784,9 +899,16 @@ func (w *x11Window) read() {
 			if changed {
 				w.events <- Event{Kind: Resize, Width: nw, Height: nh}
 			}
+			w.moved()
 		case 28:
-			if le.Uint32(pkt[4:]) == w.win && le.Uint32(pkt[8:]) == w.netState.Load() {
+			if le.Uint32(pkt[4:]) != w.win {
+				break
+			}
+			switch le.Uint32(pkt[8:]) {
+			case w.netState.Load():
 				goSafe(w.stateChanged)
+			case w.extents.Load():
+				w.moved()
 			}
 		case 31, 33:
 			if w.dndMessage(pkt) {

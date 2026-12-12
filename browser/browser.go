@@ -1216,7 +1216,7 @@ func (b *Tab) handle(e window.Event) bool {
 	p := b.rt.Page()
 	px, py := b.pagePoint(e.X, e.Y)
 	switch e.Kind {
-	case window.Close:
+	case window.Close, window.Closed:
 		return false
 	case window.Expose:
 		b.shown = false

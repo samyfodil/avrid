@@ -4,6 +4,7 @@ package window
 
 import (
 	"encoding/binary"
+	"fmt"
 	"image"
 	"os"
 	"reflect"
@@ -150,7 +151,8 @@ var (
 	globalUnlock   = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalUnlock")
 	moveMemory     = windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlMoveMemory")
 	clientToScreen = user32.NewProc("ClientToScreen")
-	getWindowRect  = user32.NewProc("GetWindowRect")
+	sendMessage    = user32.NewProc("SendMessageW")
+	isWindow       = user32.NewProc("IsWindow")
 )
 
 // hdrop is an HDROP of paths dropped at (x, y), as Explorer makes them: a
@@ -387,4 +389,103 @@ func TestWin32Wake(t *testing.T) {
 		defer w.close()
 		checkWake(t, w)
 	})
+}
+
+// TestWin32Geometry sizes, bounds and moves a window, and closes it as a
+// user would, which only asks to.
+func TestWin32Geometry(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() { testWin32Geometry(t) })
+}
+
+func testWin32Geometry(t *testing.T) {
+	b, err := openWin32("avrid geometry test", 200, 150)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer b.close()
+	w := &Window{b: b}
+	w.Poll(0)
+	waitFor := func(what string, ok func(Event) bool) bool {
+		t.Helper()
+		var seen []Event
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			for _, e := range w.Poll(50 * time.Millisecond) {
+				if ok(e) {
+					return true
+				}
+				seen = append(seen, e)
+			}
+		}
+		t.Errorf("no %s; saw %+v", what, seen)
+		return false
+	}
+	resized := func(width, height int) {
+		t.Helper()
+		waitFor(fmt.Sprintf("Resize to %d×%d", width, height), func(e Event) bool {
+			return e.Kind == Resize && e.Width == width && e.Height == height
+		})
+	}
+	moved := func(x, y int) {
+		t.Helper()
+		if !waitFor(fmt.Sprintf("Move to (%d, %d)", x, y), func(e Event) bool {
+			return e.Kind == Move && e.X == float64(x) && e.Y == float64(y)
+		}) {
+			return
+		}
+		if gx, gy, err := w.Position(); gx != x || gy != y || err != nil {
+			t.Errorf("Position: %d, %d, %v, want %d, %d", gx, gy, err, x, y)
+		}
+	}
+	if err := w.SetSize(300, 220); err != nil {
+		t.Error(err)
+	}
+	resized(300, 220)
+	if err := w.SetMinSize(250, 200); err != nil {
+		t.Error(err)
+	}
+	if err := w.SetMaxSize(400, 0); err != nil {
+		t.Error(err)
+	}
+	if err := w.SetSize(500, 100); err != nil {
+		t.Error(err)
+	}
+	resized(400, 200)
+	// The outer sizes the user can drag the window to.
+	var info [5][2]int32
+	info[4] = [2]int32{5000, 5000}
+	sendMessage.Call(b.hwnd, wmMinMaxInfo, 0, uintptr(unsafe.Pointer(&info)))
+	minW, minH := b.outer(250, 200)
+	maxW, _ := b.outer(400, 1)
+	if info[3] != [2]int32{int32(minW), int32(minH)} || info[4][0] != int32(maxW) {
+		t.Errorf("WM_GETMINMAXINFO: min %v, max %v, want %d×%d and %d wide", info[3], info[4], minW, minH, maxW)
+	}
+
+	if err := w.SetPosition(40, 50); err != nil {
+		t.Error(err)
+	}
+	moved(40, 50)
+	var mi struct {
+		size          uint32
+		monitor, work winRect
+		flags         uint32
+	}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	mon, _, _ := monitorFromWindow.Call(b.hwnd, 2)
+	getMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
+	ow, oh := b.outer(400, 200)
+	a := mi.work
+	if err := w.Center(); err != nil {
+		t.Error(err)
+	}
+	moved(int(a.left)+(int(a.right-a.left)-ow)/2, int(a.top)+(int(a.bottom-a.top)-oh)/2)
+
+	postMessage.Call(b.hwnd, wmClose, 0, 0)
+	waitFor("Close", func(e Event) bool { return e.Kind == Close })
+	if ok, _, _ := isWindow.Call(b.hwnd); ok == 0 {
+		t.Error("the window closed as the user asked it to")
+	}
 }

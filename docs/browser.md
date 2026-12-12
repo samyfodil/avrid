@@ -52,6 +52,8 @@ likes:
   a message event at the `Worker`. `terminate()`, or the window's closing, ends its context.
 - A `Fetch` answers the requests it takes and returns `ErrNetwork` for those it leaves to the
   browser's own network, which then sends them with Chrome's headers, cookies and streams.
+  `Socket` does the same for WebSockets: a `js.Socket` for those it takes, `ErrNetwork` for the
+  others.
 
 `TestTabGo` checks them all in a running tab.
 
@@ -138,6 +140,14 @@ AppKit and Core Graphics through the Objective-C runtime; on Windows the Win32 A
 `Poll` that waits for events from any goroutine: a channel on X11 and Wayland, a posted `WM_NULL`
 on Windows, an application-defined event on macOS. Its tests open real windows only when asked to
 ([testing.md](testing.md)).
+
+`Close` is the user asking to close the window, which stays open until the program closes it
+(macOS goes through the window delegate's `windowShouldClose:`); `Closed` is the window gone
+without that, its window system gone, say. `SetSize`, `SetMinSize` and `SetMaxSize` size and
+bound the window, `Position`, `SetPosition` and `Center` place its frame, and `Move` events
+report where it went. On X11 a position is the frame's: the window's own less
+`_NET_FRAME_EXTENTS`. Wayland tells a program no positions, so those return `ErrUnsupported`
+there.
 
 ## Identity
 

@@ -3,6 +3,7 @@
 package window
 
 import (
+	"fmt"
 	"image"
 	"io"
 	"net"
@@ -366,4 +367,99 @@ func TestX11Wake(t *testing.T) {
 	}
 	defer w.close()
 	checkWake(t, w)
+}
+
+// TestX11Geometry sizes, bounds and moves a window, with no window
+// manager or under one, and checks what the window says of it.
+func TestX11Geometry(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	b, err := openX11("avrid geometry test", 200, 150)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.close()
+	w := &Window{b: b}
+	waitFor := func(what string, ok func(Event) bool) {
+		t.Helper()
+		var seen []Event
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+			for _, e := range w.Poll(100 * time.Millisecond) {
+				if ok(e) {
+					return
+				}
+				if e.Kind == Resize || e.Kind == Move {
+					seen = append(seen, e)
+				}
+			}
+		}
+		t.Fatalf("no %s; saw %+v", what, seen)
+	}
+	resized := func(width, height int) {
+		t.Helper()
+		waitFor(fmt.Sprintf("Resize to %d×%d", width, height), func(e Event) bool {
+			return e.Kind == Resize && e.Width == width && e.Height == height
+		})
+	}
+	moved := func(x, y int) {
+		t.Helper()
+		waitFor(fmt.Sprintf("Move to (%d, %d)", x, y), func(e Event) bool {
+			return e.Kind == Move && e.X == float64(x) && e.Y == float64(y)
+		})
+		if gx, gy, err := w.Position(); gx != x || gy != y || err != nil {
+			t.Errorf("Position: %d, %d, %v, want %d, %d", gx, gy, err, x, y)
+		}
+	}
+	hints := func() []uint32 {
+		t.Helper()
+		v, err := b.atoms32(b.win, 40, 41)
+		if err != nil || len(v) < 9 {
+			t.Fatalf("WM_NORMAL_HINTS: %v, %v", v, err)
+		}
+		return v
+	}
+
+	if err := w.SetSize(300, 220); err != nil {
+		t.Fatal(err)
+	}
+	resized(300, 220)
+	if err := w.SetMinSize(250, 200); err != nil {
+		t.Fatal(err)
+	}
+	if v := hints(); v[0] != 16 || v[5] != 250 || v[6] != 200 {
+		t.Errorf("WM_NORMAL_HINTS with a minimum size: %v", v)
+	}
+	if err := w.SetSize(100, 100); err != nil {
+		t.Fatal(err)
+	}
+	resized(250, 200)
+	if err := w.SetMaxSize(400, 0); err != nil {
+		t.Fatal(err)
+	}
+	if v := hints(); v[0] != 48 || v[7] != 400 || v[8] != 1<<15-1 {
+		t.Errorf("WM_NORMAL_HINTS with a maximum width: %v", v)
+	}
+	if err := w.SetSize(500, 300); err != nil {
+		t.Fatal(err)
+	}
+	resized(400, 300)
+
+	if err := w.SetPosition(40, 50); err != nil {
+		t.Fatal(err)
+	}
+	moved(40, 50)
+	root, err := b.call(request(14, 0, u32s(b.root)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := b.frame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the window manager's frame: %v", f)
+	if err := w.Center(); err != nil {
+		t.Fatal(err)
+	}
+	moved((int(le.Uint16(root[16:]))-400-f[0]-f[1])/2, (int(le.Uint16(root[18:]))-300-f[2]-f[3])/2)
 }
