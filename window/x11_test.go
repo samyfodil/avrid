@@ -369,6 +369,30 @@ func TestX11Wake(t *testing.T) {
 	checkWake(t, w)
 }
 
+// TestX11Shared checks that a Poll of one window ends for another's
+// events and Wake.
+func TestX11Shared(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	t.Setenv("AVRID_WINDOW", "x11")
+	a, err := Open("avrid shared a", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := Open("avrid shared b", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	size := 48
+	checkShared(t, a, b, Resize, func() {
+		size += 10
+		b.SetSize(size, size)
+	})
+}
+
 // TestX11Geometry sizes, bounds and moves a window, with no window
 // manager or under one, and checks what the window says of it.
 func TestX11Geometry(t *testing.T) {

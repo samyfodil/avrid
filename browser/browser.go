@@ -351,6 +351,15 @@ func New(win Window, opt Options) (*Tab, error) {
 	return newTab(win, opt, cookies.New(), js.NewOrigins())
 }
 
+// NewTab makes a tab of b's browser shown in win: one with b's cookies,
+// its pages' storage, clipboard and HTTP cache, as a browser's windows
+// share them, and opt's other options. Windows runs several on one
+// goroutine.
+func (b *Tab) NewTab(win Window, opt Options) (*Tab, error) {
+	opt.clipboard, opt.httpCache = b.opt.clipboard, b.opt.httpCache
+	return newTab(win, opt, b.cookies, b.origins)
+}
+
 // newTab is New for a tab whose cookies are jar's and whose pages' storage
 // origins', which other tabs may share.
 func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {

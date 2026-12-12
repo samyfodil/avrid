@@ -783,7 +783,10 @@ func (w *x11Window) setCursor(c string) error {
 	return w.send(request(2, 0, u32s(w.win, 1<<14, id)))
 }
 
-func (w *x11Window) wake() { wakeChan(w.wakes) }
+func (w *x11Window) wake() {
+	wakeChan(w.wakes)
+	stirred()
+}
 
 func (w *x11Window) close() error {
 	w.mu.Lock()
@@ -816,6 +819,9 @@ func (w *x11Window) read() {
 	pkt := make([]byte, 32)
 	var lastX, lastY float64
 	for {
+		if len(w.events) > 0 {
+			stirred()
+		}
 		if _, err := io.ReadFull(w.conn, pkt); err != nil {
 			return
 		}

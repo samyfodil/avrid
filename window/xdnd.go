@@ -191,6 +191,7 @@ func (w *x11Window) event(e Event) {
 	defer w.evMu.Unlock()
 	if !w.evClosed {
 		w.events <- e
+		stirred()
 	}
 }
 

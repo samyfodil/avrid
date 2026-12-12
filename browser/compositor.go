@@ -21,7 +21,10 @@ import (
 // the GPU keeps, so that scrolling does not wait for the page.
 type mainLoop struct {
 	win Window
-	mu  sync.Mutex
+	tab *Tab
+	// done is called with what the tab ended with.
+	done func(error)
+	mu   sync.Mutex
 	// queue is the events the page's goroutine has yet to take, each with
 	// how far it scrolls the viewport; wake is signalled as events are
 	// queued.
@@ -80,10 +83,10 @@ func (g *glide) at(t time.Time) (float64, bool) {
 	return g.from + (g.to-g.from)*f, false
 }
 
-// turn glides the viewport by dy more, from where it is at t. It may
+// wheel glides the viewport by dy more, from where it is at t. It may
 // glide past the end of the page as last laid out, which the page may
 // have grown since: the page stops it there if not.
-func (m *mainLoop) turn(dy float64, t time.Time) {
+func (m *mainLoop) wheel(dy float64, t time.Time) {
 	from, to := float64(m.pos), float64(m.pos)
 	if m.glide.on {
 		from, _ = m.glide.at(t)
@@ -200,78 +203,155 @@ func (b *Tab) Run(u string) error {
 	if _, ok := b.win.(*headless); ok {
 		return b.run(u)
 	}
-	m := &mainLoop{win: b.win, wake: b.wake, shows: make(chan func()), shown: make(chan error), exit: make(chan error, 1)}
-	b.main, b.win = m, &relay{Window: b.win, m: m}
-	defer func() { b.main, b.win = nil, m.win }()
-	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+	var ws Windows
+	var err error
+	ws.Add(b, u, func(e error) { err = e })
+	ws.Run()
+	return err
+}
+
+// Windows runs tabs shown in windows on one goroutine, the one their
+// windows' events come to, as Tab.Run runs one: the program's main one
+// on macOS and Windows, which gets the events of all its windows. Its
+// zero value is ready to use.
+type Windows struct {
+	mu    sync.Mutex
+	added []*mainLoop
+}
+
+// Add has the tabs Run runs run t, going to the page at u unless it is
+// empty: from its next turn if it runs, else once it is called. Its page
+// starts at once. done, if not nil, is called on Run's goroutine with
+// what t ended with, as Tab.Run returns it. Add is safe to call from any
+// goroutine; t must be shown in a window, and run once.
+func (ws *Windows) Add(t *Tab, u string, done func(error)) {
+	m := &mainLoop{win: t.win, tab: t, done: done, wake: t.wake, shows: make(chan func()), shown: make(chan error), exit: make(chan error, 1)}
+	t.main, t.win = m, &relay{Window: t.win, m: m}
 	exit := func(err error) {
 		m.exit <- err
 		m.wakeWindow()
 	}
-	panics.Go(func() { exit(b.run(u)) }, exit)
+	panics.Go(func() { exit(t.run(u)) }, exit)
+	ws.mu.Lock()
+	ws.added = append(ws.added, m)
+	ws.mu.Unlock()
+	m.wakeWindow()
+}
+
+// Run runs the tabs Add gives it, on the calling goroutine, until they
+// have all ended: those added later wait for it to be called again. It
+// waits for their windows' events in the first's Poll, which wakes for
+// the others' too as window.Window's does, and polls the others with no
+// wait.
+func (ws *Windows) Run() {
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+	var loops []*mainLoop
 	for {
-		timeout := pollBusy
-		m.mu.Lock()
-		if m.forever {
-			timeout = -1
-		} else if !m.until.IsZero() {
-			timeout = max(time.Until(m.until), pollBusy)
+		ws.mu.Lock()
+		loops = append(loops, ws.added...)
+		ws.added = nil
+		ws.mu.Unlock()
+		if len(loops) == 0 {
+			return
 		}
-		m.mu.Unlock()
-		if m.pos != m.scrolled && b.gpu != nil {
-			timeout = pollBusy
+		timeout := time.Duration(-1)
+		for _, m := range loops {
+			if t := m.timeout(); t >= 0 && (timeout < 0 || t < timeout) {
+				timeout = t
+			}
 		}
-		if m.glide.on && (timeout < 0 || timeout > glideTick) {
-			timeout = glideTick
-		}
-		evs := m.win.Poll(timeout)
-		now := time.Now()
-		m.mu.Lock()
-		queued0 := len(m.queue)
-		for _, e := range evs {
-			switch e.Kind {
-			case window.Wheel:
-				if e.Y >= float64(m.top) && e.DY != 0 && !m.inner && !m.resized && m.userScrolls && !e.Mods.Ctrl && !e.Mods.Meta {
-					m.at = [2]float64{e.X, e.Y}
-					m.turn(e.DY, now)
-					continue
+		live := loops[:0]
+		for i, m := range loops {
+			wait := timeout
+			if i > 0 {
+				wait = 0
+			}
+			if over, err := m.turn(m.win.Poll(wait)); over {
+				t := m.tab
+				t.main, t.win = nil, m.win
+				if m.done != nil {
+					m.done(err)
 				}
-			case window.MouseMove:
-				m.inner = false
-			case window.Resize:
-				m.resized = true
-				m.glide.on = false
+				continue
 			}
-			m.queue = append(m.queue, queued{e: e})
+			live = append(live, m)
 		}
-		m.step(now)
-		woke := len(m.queue) > queued0
-		m.mu.Unlock()
-		if woke {
-			select {
-			case m.wake <- struct{}{}:
-			default:
+		clear(loops[len(live):])
+		loops = live
+	}
+}
+
+// timeout is how long the window's goroutine may wait for the window's
+// events before the loop turns again, or forever if negative.
+func (m *mainLoop) timeout() time.Duration {
+	timeout := pollBusy
+	m.mu.Lock()
+	if m.forever {
+		timeout = -1
+	} else if !m.until.IsZero() {
+		timeout = max(time.Until(m.until), pollBusy)
+	}
+	m.mu.Unlock()
+	if m.pos != m.scrolled && m.tab.gpu != nil {
+		timeout = pollBusy
+	}
+	if m.glide.on && (timeout < 0 || timeout > glideTick) {
+		timeout = glideTick
+	}
+	return timeout
+}
+
+// turn takes the window's events evs to the page's goroutine, scrolling
+// as the wheel turns, and does what that goroutine hands over, reporting
+// once it has ended, and with what.
+func (m *mainLoop) turn(evs []window.Event) (bool, error) {
+	now := time.Now()
+	m.mu.Lock()
+	queued0 := len(m.queue)
+	for _, e := range evs {
+		switch e.Kind {
+		case window.Wheel:
+			if e.Y >= float64(m.top) && e.DY != 0 && !m.inner && !m.resized && m.userScrolls && !e.Mods.Ctrl && !e.Mods.Meta {
+				m.at = [2]float64{e.X, e.Y}
+				m.wheel(e.DY, now)
+				continue
 			}
+		case window.MouseMove:
+			m.inner = false
+		case window.Resize:
+			m.resized = true
+			m.glide.on = false
 		}
+		m.queue = append(m.queue, queued{e: e})
+	}
+	m.step(now)
+	woke := len(m.queue) > queued0
+	m.mu.Unlock()
+	if woke {
 		select {
-		case fn := <-m.shows:
-			err := panics.Try(func() error {
-				fn()
-				return nil
-			})
-			if err != nil {
-				m.hold = false
-			}
-			m.shown <- err
-			continue
-		case err := <-m.exit:
-			return err
+		case m.wake <- struct{}{}:
 		default:
 		}
-		if m.pos != m.scrolled {
-			b.scrollKept()
-		}
 	}
+	select {
+	case fn := <-m.shows:
+		err := panics.Try(func() error {
+			fn()
+			return nil
+		})
+		if err != nil {
+			m.hold = false
+		}
+		m.shown <- err
+		return false, nil
+	case err := <-m.exit:
+		return true, err
+	default:
+	}
+	if m.pos != m.scrolled {
+		m.tab.scrollKept()
+	}
+	return false, nil
 }
 
 // present shows the frame, on the window's goroutine while Run runs.

@@ -38,6 +38,40 @@ func onMain(f func()) {
 	<-done
 }
 
+// TestCocoaShared checks that a Poll of one window ends for another's
+// clicks and Wake, which go to that window.
+func TestCocoaShared(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() {
+		a, err := Open("avrid shared a", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer a.Close()
+		b, err := Open("avrid shared b", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer b.Close()
+		win := b.b.(*cocoaWindow).win
+		checkShared(t, a, b, MouseDown, func() {
+			pool := send(class("NSAutoreleasePool"), "new")
+			defer send(pool, "drain")
+			c, s := class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:")
+			typ, at, flags, stamp, num, ctx, evnum, clicks, pressure := uint64(1), point{10, 30}, uint64(0), 0.0, uint64(send(win, "windowNumber")), uint64(0), uint64(0), uint64(1), float32(1)
+			var ev uintptr
+			cocoa.sendMouseEvent.call(unsafe.Pointer(&ev), unsafe.Pointer(&c), unsafe.Pointer(&s), unsafe.Pointer(&typ),
+				unsafe.Pointer(&at), unsafe.Pointer(&flags), unsafe.Pointer(&stamp), unsafe.Pointer(&num),
+				unsafe.Pointer(&ctx), unsafe.Pointer(&evnum), unsafe.Pointer(&clicks), unsafe.Pointer(&pressure))
+			send(cocoa.app, "postEvent:atStart:", ev, 0)
+		})
+	})
+}
+
 // TestCocoa opens a window, reads back the image Show gave its layer and
 // clicks it. It runs with AVRID_COCOA_TEST set, not to open windows on
 // every test run.
@@ -141,6 +175,15 @@ func testCocoa(t *testing.T) {
 		}
 	}
 
+	// AppKit tells whether a window shows as it gets to it, which can be
+	// after the windows of a test before have gone.
+	for deadline := time.Now().Add(3 * time.Second); w.hidden && time.Now().Before(deadline); {
+		w.poll(100*time.Millisecond, nil)
+	}
+	if w.hidden {
+		t.Error("the window did not show")
+		return
+	}
 	for _, c := range []struct {
 		do   string
 		want Kind

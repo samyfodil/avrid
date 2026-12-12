@@ -297,22 +297,44 @@ func (w *cocoaWindow) poll(timeout time.Duration, into []Event) []Event {
 	if w.closed {
 		return append(into, Event{Kind: Closed})
 	}
-	if len(into) == 0 && timeout != 0 {
+	if len(into) == 0 && timeout != 0 && !cocoaPending() {
 		until := cocoa.futureDate
 		if timeout > 0 {
 			c, s, secs := class("NSDate"), sel("dateWithTimeIntervalSinceNow:"), timeout.Seconds()
 			cocoa.sendF.call(unsafe.Pointer(&until), unsafe.Pointer(&c), unsafe.Pointer(&s), unsafe.Pointer(&secs))
 		}
 		if e := nextEvent(until); e != 0 {
-			into = w.event(e, into)
+			into = w.route(e, into)
 		}
 	}
 	for e := nextEvent(cocoa.pastDate); e != 0; e = nextEvent(cocoa.pastDate) {
-		into = w.event(e, into)
+		into = w.route(e, into)
 	}
 	into = append(into, w.pending...)
 	w.pending = w.pending[:0]
 	return w.check(into)
+}
+
+// route has the window e is for translate it: w into into, another into
+// its pending, for its poll. Those for no window of the package's, as the
+// mouse leaving, are w's.
+func (w *cocoaWindow) route(e uintptr, into []Event) []Event {
+	if o := closing.windows[send(e, "window")]; o != nil && o != w {
+		o.pending = o.event(e, o.pending)
+		return into
+	}
+	return w.event(e, into)
+}
+
+// cocoaPending is whether a window has events routed to it its poll has
+// yet to return.
+func cocoaPending() bool {
+	for _, w := range closing.windows {
+		if len(w.pending) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func nextEvent(until uintptr) uintptr {

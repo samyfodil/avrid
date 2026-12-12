@@ -384,7 +384,7 @@ func (w *win32Window) poll(timeout time.Duration, into []Event) []Event {
 	if w.hwnd == 0 {
 		return append(into, Event{Kind: Closed})
 	}
-	if len(w.queue) == 0 && timeout != 0 {
+	if timeout != 0 && !win32Queued() {
 		ms := uintptr(windows.INFINITE)
 		if timeout > 0 {
 			ms = uintptr((timeout + time.Millisecond - 1) / time.Millisecond)
@@ -397,15 +397,15 @@ func (w *win32Window) poll(timeout time.Duration, into []Event) []Event {
 		if r, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 1); r == 0 {
 			break
 		}
-		if m.hwnd == w.hwnd {
+		if to := win32Windows[m.hwnd]; to != nil {
 			switch m.message {
 			case wmKeyDown, wmSysKeyDown:
 				translateMessage.Call(uintptr(unsafe.Pointer(&m)))
-				r, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&ch)), w.hwnd, wmChar, wmSysDeadChar, 1)
+				r, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&ch)), to.hwnd, wmChar, wmSysDeadChar, 1)
 				if r != 0 {
-					w.key(&m, &ch)
+					to.key(&m, &ch)
 				} else {
-					w.key(&m, nil)
+					to.key(&m, nil)
 				}
 				// Alt+F4 closes the window as the system has it.
 				if m.message == wmSysKeyDown && m.wParam == 0x73 {
@@ -413,7 +413,7 @@ func (w *win32Window) poll(timeout time.Duration, into []Event) []Event {
 				}
 				continue
 			case wmKeyUp, wmSysKeyUp:
-				w.key(&m, nil)
+				to.key(&m, nil)
 				continue
 			}
 		}
@@ -422,6 +422,16 @@ func (w *win32Window) poll(timeout time.Duration, into []Event) []Event {
 	into = append(into, w.queue...)
 	w.queue = w.queue[:0]
 	return into
+}
+
+// win32Queued is whether a window has events its poll has yet to return.
+func win32Queued() bool {
+	for _, w := range win32Windows {
+		if len(w.queue) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *win32Window) show(img *image.RGBA, at image.Point) error {

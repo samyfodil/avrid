@@ -132,4 +132,5 @@ func (w *wlWindow) receivePaths(offer uint32, gen int) {
 	for _, e := range out {
 		w.events <- e
 	}
+	stirred()
 }

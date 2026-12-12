@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/samyfodil/avrid/panics"
@@ -107,8 +108,9 @@ var ErrUnsupported = errors.New("window: not supported on this system yet")
 
 // Window is a top-level native window.
 type Window struct {
-	b   backend
-	evs []Event
+	b      backend
+	evs    []Event
+	closed bool
 	// min and max are the sizes SetMinSize and SetMaxSize set.
 	min, max [2]int
 }
@@ -136,13 +138,22 @@ func Open(title string, width, height int) (*Window, error) {
 	if err != nil {
 		return nil, err
 	}
+	openWindows.Add(1)
 	return &Window{b: b}, nil
 }
+
+// openWindows is how many windows are open.
+var openWindows atomic.Int32
 
 // Poll returns the events that have happened since it was last called,
 // in order, waiting up to timeout for one if none has, or as long as it
 // takes if timeout is negative. The slice is reused by the next call.
 // Once the window system goes away it returns a Closed event.
+//
+// While more than one window is open, it also stops waiting, returning
+// no events, as another gets events or is woken, so that the goroutine
+// their events come to, which is one for all on macOS and Windows, can
+// wait for them all with one: it then polls the others with no wait.
 func (w *Window) Poll(timeout time.Duration) []Event {
 	w.evs = w.b.poll(timeout, w.evs[:0])
 	return w.evs
@@ -226,7 +237,20 @@ func (w *Window) Center() error { return w.b.center() }
 func (w *Window) Wake() { w.b.wake() }
 
 // Close destroys the window.
-func (w *Window) Close() error { return w.b.close() }
+func (w *Window) Close() error {
+	if !w.closed {
+		w.closed = true
+		openWindows.Add(-1)
+	}
+	return w.b.close()
+}
+
+// stir is signalled as a window whose events come on a goroutine of its
+// own, an X11 or Wayland one, gets events or is woken, for pollChan to
+// stop waiting while more than one window is open.
+var stir = make(chan struct{}, 1)
+
+func stirred() { wakeChan(stir) }
 
 // wakeChan wakes a pollChan waiting on wake.
 func wakeChan(wake chan struct{}) {
@@ -246,6 +270,10 @@ func pollChan(ch <-chan Event, wake <-chan struct{}, timeout time.Duration, into
 			defer t.Stop()
 			wait = t.C
 		}
+		var others <-chan struct{}
+		if openWindows.Load() > 1 {
+			others = stir
+		}
 		select {
 		case e, ok := <-ch:
 			if !ok {
@@ -253,6 +281,7 @@ func pollChan(ch <-chan Event, wake <-chan struct{}, timeout time.Duration, into
 			}
 			into = append(into, e)
 		case <-wake:
+		case <-others:
 		case <-wait:
 			return into
 		}

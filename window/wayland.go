@@ -268,6 +268,9 @@ func (w *wlWindow) read() {
 		}
 	}()
 	for {
+		if len(w.events) > 0 {
+			stirred()
+		}
 		n, oobn, _, _, err := w.conn.ReadMsgUnix(in, oob)
 		if err != nil {
 			return
@@ -568,6 +571,7 @@ func (w *wlWindow) repeat(gen int, e Event, wait time.Duration) {
 		}
 		select {
 		case w.events <- e:
+			stirred()
 		default:
 		}
 		w.repeat(gen, e, time.Second/time.Duration(max(w.rate, 1)))
@@ -736,6 +740,7 @@ func (w *wlWindow) queue(e ...Event) {
 		}
 		select {
 		case w.events <- e:
+			stirred()
 		default:
 		}
 	}
@@ -776,7 +781,10 @@ func (w *wlWindow) position() (x, y int, err error) { return 0, 0, ErrUnsupporte
 func (w *wlWindow) setPosition(x, y int) error      { return ErrUnsupported }
 func (w *wlWindow) center() error                   { return ErrUnsupported }
 
-func (w *wlWindow) wake() { wakeChan(w.wakes) }
+func (w *wlWindow) wake() {
+	wakeChan(w.wakes)
+	stirred()
+}
 
 func (w *wlWindow) close() error {
 	w.send(w.toplevel, 0, -1)

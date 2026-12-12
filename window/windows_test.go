@@ -42,6 +42,30 @@ func onMain(f func()) {
 	<-done
 }
 
+// TestWin32Shared checks that a Poll of one window ends for another's
+// keys and Wake, which go to that window.
+func TestWin32Shared(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() {
+		a, err := Open("avrid shared a", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer a.Close()
+		b, err := Open("avrid shared b", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer b.Close()
+		hwnd := b.b.(*win32Window).hwnd
+		checkShared(t, a, b, KeyDown, func() { postMessage.Call(hwnd, wmKeyDown, 0x41, 1) })
+	})
+}
+
 // TestWin32 opens a window, reads back what Show drew and sends it a click
 // and a key. It runs with AVRID_WIN32_TEST set, not to open windows on
 // every test run.
