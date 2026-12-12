@@ -15,7 +15,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,7 +27,6 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
-	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
@@ -182,11 +180,12 @@ func (a *App) run(win browser.Window) error {
 	if opt.Navigation == nil {
 		opt.Navigation = stayHome
 	}
-	opt.Bindings = map[string]js.Binding{bindingName: a.binding}
+	opt.Bindings = a.bindings()
 	maps.Copy(opt.Bindings, a.opt.Browser.Bindings)
 	opt.InitScripts = append([]string{a.runtime}, a.opt.Browser.InitScripts...)
 	parsed := a.opt.Browser.Parsed
 	opt.Parsed = func(p *page.Page) {
+		a.events.left()
 		if a.opt.OnDomReady != nil && strings.HasPrefix(p.URL(), Origin+"/") {
 			a.opt.OnDomReady(ctx, p)
 		}
@@ -208,10 +207,7 @@ func (a *App) run(win browser.Window) error {
 	for _, fn := range early {
 		b.Do(fn)
 	}
-	go a.events.deliver(ctx.Done(), func(evs []event) bool {
-		v, err := b.Evaluate(ctx, deliverEvents, evs)
-		return err == nil && string(v) == "true"
-	})
+	a.events.started(func(fn func()) { b.Do(func(*page.Page) { fn() }) }, a.report)
 	if a.opt.OnStartup != nil {
 		a.opt.OnStartup(ctx)
 	}
@@ -266,22 +262,29 @@ func (a *App) Do(fn func(p *page.Page)) {
 	}
 }
 
-// Emit sends the event name, with data as JSON, to its listeners in the
-// page and in Go. It is safe to call from any goroutine.
-func (a *App) Emit(name string, data any) error {
-	b, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("desktop: event %s: %w", name, err)
-	}
-	a.events.emit(name, b)
-	return nil
+// Emit sends the event name, with data, to its listeners in Go, as it
+// is, and in the page, converted as a bound method's result is. It is
+// safe to call from any goroutine.
+func (a *App) Emit(name string, data any) {
+	a.events.emit(name, data)
 }
 
 // On calls fn with the data of each event name, emitted in Go or in the
-// page, until the func it returns is called. fn runs on the goroutine
-// that emits the event.
-func (a *App) On(name string, fn func(data json.RawMessage)) (off func()) {
+// page, until the func it returns is called: an event Go emitted with
+// the data given, one the page emitted with its data as a bound method
+// taking any would get it. fn runs on the goroutine that emits the event,
+// the page's for the page's.
+func (a *App) On(name string, fn func(data any)) (off func()) {
 	return a.events.on(name, fn)
+}
+
+// report reports err as the app's browser reports its pages' errors.
+func (a *App) report(err error) {
+	if a.opt.Browser.Error != nil {
+		a.opt.Browser.Error(err)
+		return
+	}
+	fmt.Fprintln(os.Stderr, err)
 }
 
 // stayHome refuses a navigation away from Origin.

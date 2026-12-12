@@ -4,6 +4,6 @@ export function EventsOn(name: string, callback: (data: any) => void): () => voi
 export function EventsOnce(name: string, callback: (data: any) => void): () => void;
 export function EventsOnMultiple(name: string, callback: (data: any) => void, times: number): () => void;
 export function EventsOff(...names: string[]): void;
-export function EventsEmit(name: string, data?: any): Promise<void>;
-export function WindowSetTitle(title: string): Promise<void>;
-export function Quit(): Promise<void>;
+export function EventsEmit(name: string, data?: any): void;
+export function WindowSetTitle(title: string): void;
+export function Quit(): void;

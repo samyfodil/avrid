@@ -1471,7 +1471,6 @@ func (r *Runtime) host() wjs.Value {
 	set("clipField", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(node(c, 0).ClipboardEdit(str(c, 1), str(c, 2), c.Argument(3).ToBoolean())), nil
 	})
-	set("binding", r.binding)
 	return h
 }
 

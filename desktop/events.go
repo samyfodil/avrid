@@ -1,42 +1,45 @@
 package desktop
 
 import (
-	"encoding/json"
+	"fmt"
 	"sync"
 )
 
-// An event is one Go emitted for the page: its number, counted from 1,
-// its name and its data as JSON.
+// An event is one Go emitted for the page.
 type event struct {
-	id   int64
-	Name string          `json:"name"`
-	Data json.RawMessage `json:"data"`
+	name string
+	data any
 }
 
-// maxQueued is how many events wait for the page at most; past that the
-// oldest are dropped.
+// maxQueued is how many events Go emitted wait for the page at most; past
+// that, the oldest are dropped.
 const maxQueued = 1024
 
 // events carries events between Go and the page: Go's listeners are
 // called as an event is emitted, on either side, and those Go emits wait
-// in queue until the page takes them.
+// in queue until the page's document is there to take them.
 type events struct {
 	mu        sync.Mutex
 	listeners map[string][]*listener
 	queue     []event
-	last      int64
-	// kick wakes the goroutine handing the queue to the page, as an event
-	// is queued or the page comes to take them.
-	kick chan struct{}
+	// take hands the top document an event; nil while no document is
+	// ready for them. Only the page's goroutine calls it.
+	take func(name string, data any) error
+	// flushing is set while a flush is queued on the page's goroutine.
+	flushing bool
+	// do runs a func on the page's goroutine, once the window is open;
+	// report reports an event the page failed to take.
+	do     func(func())
+	report func(error)
 }
 
-type listener struct{ fn func(json.RawMessage) }
+type listener struct{ fn func(any) }
 
 func newEvents() *events {
-	return &events{listeners: map[string][]*listener{}, kick: make(chan struct{}, 1)}
+	return &events{listeners: map[string][]*listener{}}
 }
 
-func (e *events) on(name string, fn func(json.RawMessage)) func() {
+func (e *events) on(name string, fn func(any)) func() {
 	l := &listener{fn}
 	e.mu.Lock()
 	e.listeners[name] = append(e.listeners[name], l)
@@ -45,8 +48,8 @@ func (e *events) on(name string, fn func(json.RawMessage)) func() {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		ls := e.listeners[name]
-		for i, m := range ls {
-			if m == l {
+		for i, x := range ls {
+			if x == l {
 				e.listeners[name] = append(ls[:i:i], ls[i+1:]...)
 				break
 			}
@@ -57,60 +60,77 @@ func (e *events) on(name string, fn func(json.RawMessage)) func() {
 	}
 }
 
-// notify calls Go's listeners of the event name with data.
-func (e *events) notify(name string, data json.RawMessage) {
+// notify calls Go's listeners of name with data.
+func (e *events) notify(name string, data any) {
 	e.mu.Lock()
-	ls := e.listeners[name]
+	ls := append([]*listener(nil), e.listeners[name]...)
 	e.mu.Unlock()
 	for _, l := range ls {
 		l.fn(data)
 	}
 }
 
-// emit notifies Go's listeners of the event and queues it for the page.
-func (e *events) emit(name string, data json.RawMessage) {
+// emit queues the event for the page, has the page's goroutine hand it
+// over, and notifies Go's listeners.
+func (e *events) emit(name string, data any) {
 	e.mu.Lock()
-	e.last++
-	e.queue = append(e.queue, event{id: e.last, Name: name, Data: data})
+	e.queue = append(e.queue, event{name, data})
 	if n := len(e.queue) - maxQueued; n > 0 {
 		e.queue = append(e.queue[:0], e.queue[n:]...)
 	}
+	do := e.do
+	if e.flushing {
+		do = nil
+	}
+	e.flushing = e.flushing || do != nil
 	e.mu.Unlock()
-	e.wake()
+	if do != nil {
+		do(e.flush)
+	}
 	e.notify(name, data)
 }
 
-// wake has deliver look at the queue again.
-func (e *events) wake() {
-	select {
-	case e.kick <- struct{}{}:
-	default:
-	}
+// started has do run the page's goroutine's work from now on, and report
+// report the events the page fails to take.
+func (e *events) started(do func(func()), report func(error)) {
+	e.mu.Lock()
+	e.do, e.report = do, report
+	e.mu.Unlock()
 }
 
-// deliver hands the page the events queued, in order, each time it is
-// woken, until done is closed: send reports whether the page took them,
-// and those it did not take wait for the next time.
-func (e *events) deliver(done <-chan struct{}, send func([]event) bool) {
-	for {
-		select {
-		case <-e.kick:
-		case <-done:
-			return
+// ready, on the page's goroutine, hands take the events queued and those
+// emitted from now on.
+func (e *events) ready(take func(name string, data any) error) {
+	e.mu.Lock()
+	e.take = take
+	e.mu.Unlock()
+	e.flush()
+}
+
+// left, on the page's goroutine, forgets the document that took the
+// events, as another replaces it.
+func (e *events) left() {
+	e.mu.Lock()
+	e.take = nil
+	e.mu.Unlock()
+}
+
+// flush, on the page's goroutine, hands the queued events to the
+// document, if one is ready for them.
+func (e *events) flush() {
+	e.mu.Lock()
+	e.flushing = false
+	take, evs, report := e.take, e.queue, e.report
+	if take != nil {
+		e.queue = nil
+	}
+	e.mu.Unlock()
+	if take == nil {
+		return
+	}
+	for _, ev := range evs {
+		if err := take(ev.name, ev.data); err != nil && report != nil {
+			report(fmt.Errorf("desktop: event %s: %w", ev.name, err))
 		}
-		e.mu.Lock()
-		evs := append([]event(nil), e.queue...)
-		e.mu.Unlock()
-		if len(evs) == 0 || !send(evs) {
-			continue
-		}
-		sent := evs[len(evs)-1].id
-		e.mu.Lock()
-		i := 0
-		for i < len(e.queue) && e.queue[i].id <= sent {
-			i++
-		}
-		e.queue = e.queue[i:]
-		e.mu.Unlock()
 	}
 }

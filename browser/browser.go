@@ -63,10 +63,11 @@ type Options struct {
 	// InitScripts are scripts run first in each document the tab loads
 	// and in each of its frames, as js.Options has them.
 	InitScripts []string
-	// Bindings are Go functions the scripts of each document the tab
-	// loads, and of each of its frames, call by name on their window, as
-	// js.Options has them.
-	Bindings map[string]js.Binding
+	// Bindings are Go funcs the scripts of each document the tab loads,
+	// and of each of its frames, call by name on their window, as
+	// js.Options has them: each call runs on the page's goroutine and
+	// returns what the func returns.
+	Bindings map[string]any
 	// Parsed, if set, is called on the page's goroutine as each document
 	// the tab shows has been parsed, before its deferred scripts run and
 	// its DOMContentLoaded event fires: Go reads and changes the document
@@ -338,6 +339,11 @@ func New(win Window, opt Options) (*Tab, error) {
 // newTab is New for a tab whose cookies are jar's and whose pages' storage
 // origins', which other tabs may share.
 func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {
+	for name, fn := range opt.Bindings {
+		if err := js.CheckBinding(name, fn); err != nil {
+			return nil, err
+		}
+	}
 	w, h := win.Size()
 	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: js.NewTab(), cookies: jar, born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	if b.opt.clipboard == nil {

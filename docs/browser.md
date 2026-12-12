@@ -30,10 +30,15 @@ likes:
 - `Tab.Do`, from any goroutine, runs a function on the page's goroutine with the page shown, and
   wakes it to; `Tab.Evaluate` runs a script or function there, as `Page.Evaluate` does, and
   returns what it comes to.
-- `Options.Bindings` are Go functions each window's scripts call by name: a call returns a
-  promise, the function runs on a goroutine of its own with the arguments as JSON and the URL and
-  origin of the window that called it, and what it returns fulfills the promise, its error rejects
-  it. The page's goroutine sleeps meanwhile; the result wakes it.
+- `Options.Bindings` are Go funcs each window's scripts call by name, as they call their own
+  functions: the func runs there and then on the page's goroutine and its result is what the
+  call returns, so Go and the page's scripts take turns on one document. Arguments and results
+  are converted by type (`js/bindings.go`): an element is a `page.Node` and comes back as the
+  same object, a function is a `func` Go calls back, an object is a struct (fields by `js` tag,
+  else `json` tag) or a map. A returned error is thrown, a panic is thrown and reported. A func
+  that takes a `*js.Call` first has the document and the window's URL and origin; one that
+  leaves slow work to another goroutine returns the `js.Promise` `Call.Promise` made, which
+  that goroutine settles, waking the page's.
 - A `Fetch` answers the requests it takes and returns `ErrNetwork` for those it leaves to the
   browser's own network, which then sends them with Chrome's headers, cookies and streams.
 

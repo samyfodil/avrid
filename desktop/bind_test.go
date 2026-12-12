@@ -2,10 +2,13 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/samyfodil/avrid/js"
 )
 
 type Calc struct{ base int }
@@ -60,7 +63,7 @@ func TestBindErrors(t *testing.T) {
 		{Calc{}, "not a non-nil pointer"},
 		{(*Calc)(nil), "not a non-nil pointer"},
 		{&variadic{}, "variadic"},
-		{&chanArg{}, "chan int cannot be carried as JSON"},
+		{&chanArg{}, "a script cannot have a chan int"},
 		{&twoResults{}, "at most a value and an error"},
 		{&unexportedOnly{}, "no exported methods"},
 		{new(map[string]int), "not a pointer to a named"},
@@ -75,6 +78,9 @@ func TestBindErrors(t *testing.T) {
 	}
 }
 
+// TestCall checks a bound method as the binding the page calls: with the
+// app's context and the arguments as their types have them, refusing
+// documents that are not the app's.
 func TestCall(t *testing.T) {
 	bs, ms, err := bindAll([]any{&Calc{base: 10}})
 	if err != nil {
@@ -83,38 +89,48 @@ func TestCall(t *testing.T) {
 	if len(bs) != 1 || bs[0].pkg != "desktop" || bs[0].typ != "Calc" || len(bs[0].methods) != 4 {
 		t.Fatalf("bound %+v", bs)
 	}
-	ctx := context.WithValue(context.Background(), appKey{}, &App{})
-	raw := func(s ...string) []json.RawMessage {
-		var r []json.RawMessage
-		for _, a := range s {
-			r = append(r, json.RawMessage(a))
+	a := &App{ctx: context.WithValue(context.Background(), appKey{}, &App{})}
+	call := func(origin, method string, args ...any) (any, error) {
+		in := []reflect.Value{reflect.ValueOf(&js.Call{Origin: origin})}
+		for _, x := range args {
+			in = append(in, reflect.ValueOf(x))
 		}
-		return r
+		outs := reflect.ValueOf(ms[method].binding(a)).Call(in)
+		var v any
+		if len(outs) == 2 {
+			v = outs[0].Interface()
+		}
+		err, _ := outs[len(outs)-1].Interface().(error)
+		return v, err
 	}
 	for _, c := range []struct {
-		method string
-		args   []json.RawMessage
-		want   string
-		err    string
+		origin, method string
+		args           []any
+		want, err      string
 	}{
-		{"desktop.Calc.Add", raw("1", "2"), "13", ""},
-		{"desktop.Calc.Div", raw("1", "4"), "0.25", ""},
-		{"desktop.Calc.Div", raw("1", "0"), "", "division by zero"},
-		{"desktop.Calc.Sum", raw("[1,2,3]"), `{"total":6,"terms":[1,2,3],"note":null}`, ""},
-		{"desktop.Calc.Crash", nil, "", "desktop.Calc.Crash panicked: boom"},
-		{"desktop.Calc.Add", raw("1"), "", "takes 2 arguments, not 1"},
-		{"desktop.Calc.Add", raw(`"x"`, "2"), "", "argument 1"},
+		{Origin, "desktop.Calc.Add", []any{1, 2}, "13", ""},
+		{Origin, "desktop.Calc.Div", []any{1.0, 4.0}, "0.25", ""},
+		{Origin, "desktop.Calc.Div", []any{1.0, 0.0}, "", "division by zero"},
+		{Origin, "desktop.Calc.Sum", []any{[]int{1, 2, 3}}, "&{6 [1 2 3] <nil> {}}", ""},
+		{"https://example.com", "desktop.Calc.Add", []any{1, 2}, "", "desktop: https://example.com is not the app's"},
 	} {
-		v, err := ms[c.method].call(ctx, c.args)
+		v, err := call(c.origin, c.method, c.args...)
 		if c.err != "" {
-			if err == nil || !strings.Contains(err.Error(), c.err) {
-				t.Errorf("%s%s: got error %v, want %q", c.method, c.args, err, c.err)
+			if err == nil || err.Error() != c.err {
+				t.Errorf("%s%v from %s: got error %v, want %q", c.method, c.args, c.origin, err, c.err)
 			}
 			continue
 		}
-		got, merr := json.Marshal(v)
-		if err != nil || merr != nil || string(got) != c.want {
-			t.Errorf("%s%s: got %s, %v, want %s", c.method, c.args, got, err, c.want)
+		if got := fmt.Sprint(v); err != nil || got != c.want {
+			t.Errorf("%s%v: got %s, %v, want %s", c.method, c.args, got, err, c.want)
 		}
 	}
+	func() {
+		defer func() {
+			if p := recover(); p != "boom" {
+				t.Errorf("Crash panicked with %v, want boom, for the page to throw", p)
+			}
+		}()
+		call(Origin, "desktop.Calc.Crash")
+	}()
 }

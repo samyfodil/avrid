@@ -25,6 +25,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -205,9 +206,16 @@ type Options struct {
 	// its frames make, before any of its document's: its document empty
 	// and loading, as Playwright's addInitScript runs them.
 	InitScripts []string
-	// Bindings are Go functions the scripts of each window call by name,
-	// put on the window before its init scripts run.
-	Bindings map[string]Binding
+	// Bindings are Go funcs the scripts of each window call by name, put
+	// on the window before its init scripts run. A call runs the func
+	// there and then, on the page's goroutine, so it may read and change
+	// the document, and returns what it returns: its arguments and result
+	// converted by type (an element is a page.Node, a function a func, an
+	// object a struct or map), its error thrown, its panic thrown and
+	// reported. A func may take a *Call first, and return a Promise it
+	// made there, for an answer it gives later. CheckBinding says which
+	// funcs can be bindings.
+	Bindings map[string]any
 	// Clock has performance.now and event times count the time passing as
 	// scripts run too, from the clock Advance and Pass move, as a browser's
 	// do; without it they read that clock alone, which stands still while
@@ -308,10 +316,12 @@ type Runtime struct {
 	// automate is the prelude's, which settles what Evaluate ran, the
 	// evalSeq'th, whose caller evals keeps until it does.
 	automate wjs.Value
-	// bind puts Options.Bindings on the window, and bindings is the
+	// bind puts Options.Bindings on the window, and bindCtx is the
 	// context of their calls, done once the window closes.
 	bind     wjs.Value
-	bindings *bindings
+	bindOnce sync.Once
+	bindCtx  context.Context
+	bindStop context.CancelFunc
 	// shot is the prelude's, which readies the window for a screenshot.
 	shot    wjs.Value
 	evalSeq int

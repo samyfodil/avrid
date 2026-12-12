@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -168,28 +166,28 @@ func TestDevServerAndNetwork(t *testing.T) {
 	}
 }
 
-// TestBridgeOrigin checks that only the app's own documents reach Go.
+// TestBridgeOrigin checks that only the app's own documents reach Go,
+// through bound methods and the runtime's operations alike.
 func TestBridgeOrigin(t *testing.T) {
 	a, err := New(Options{Assets: frontend, Bind: []any{&Calc{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []json.RawMessage{json.RawMessage(`"call"`), json.RawMessage(`"desktop.Calc.Add"`), json.RawMessage(`[1,2]`)}
+	bs := a.bindings()
 	for _, c := range []struct {
 		origin string
 		want   string
 	}{
-		{Origin, "3"},
-		{"https://example.com", "desktop: https://example.com is not the app's"},
-		{"https://app.localhost.example.com", "desktop: https://app.localhost.example.com is not the app's"},
-		{"null", "desktop: null is not the app's"},
+		{Origin, "3 <nil>, <nil>"},
+		{"https://example.com", "0 desktop: https://example.com is not the app's, desktop: https://example.com is not the app's"},
+		{"https://app.localhost.example.com", "0 desktop: https://app.localhost.example.com is not the app's, desktop: https://app.localhost.example.com is not the app's"},
+		{"null", "0 desktop: null is not the app's, desktop: null is not the app's"},
 	} {
-		v, err := a.binding(context.Background(), js.BindingCall{URL: c.origin + "/", Origin: c.origin, Args: args})
-		got := fmt.Sprint(v)
-		if err != nil {
-			got = err.Error()
-		}
-		if got != c.want {
+		call := &js.Call{Origin: c.origin}
+		add := bs["desktop.Calc.Add"].(func(*js.Call, int, int) (int, error))
+		sum, err := add(call, 1, 2)
+		title := bs[opPrefix+"title"].(func(*js.Call, string) error)(call, "t")
+		if got := fmt.Sprintf("%d %v, %v", sum, err, title); got != c.want {
 			t.Errorf("from %s: %s, want %s", c.origin, got, c.want)
 		}
 	}

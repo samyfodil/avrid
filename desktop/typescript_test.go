@@ -49,12 +49,13 @@ func TestTSTypes(t *testing.T) {
 		{1.5, "number"},
 		{"", "string"},
 		{Color(""), "string"},
-		{[]byte(nil), "string"},
+		{[]byte(nil), "number[] | null"},
 		{[2]byte{}, "number[]"},
-		{[]*int(nil), "(number | null)[]"},
-		{map[string][]string(nil), "Record<string, string[]>"},
-		{time.Time{}, "string"},
-		{json.RawMessage(nil), "any"},
+		{[]*int(nil), "(number | null)[] | null"},
+		{map[string][]string(nil), "Record<string, string[] | null> | null"},
+		{time.Time{}, "Date"},
+		{json.RawMessage(nil), "number[] | null"},
+		{func(int) {}, "((...args: any[]) => any) | null"},
 		{struct {
 			A int `json:"a,omitempty"`
 		}{}, "{ a?: number; }"},
@@ -68,40 +69,28 @@ func TestTSTypes(t *testing.T) {
 	if _, err := ts.of(reflect.TypeFor[map[[2]int]string]()); err == nil {
 		t.Error("a map with array keys gave no error")
 	}
-	if _, err := ts.of(reflect.TypeFor[func()]()); err == nil {
-		t.Error("a func gave no error")
+	if _, err := ts.of(reflect.TypeFor[chan int]()); err == nil {
+		t.Error("a channel gave no error")
 	}
 	decls, err := ts.declare()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"export interface Person { id: number; name: string; nick?: string; Age: string; color: string; friends: (desktop.Person | null)[]; " +
-		"tags: Record<string, boolean>; byYear: Record<string, string[]>; avatar: string; born: string; extra: any; any: any; " +
+	want := []string{"export interface Person { id: number; name: string; nick?: string; Age: number; color: string; friends: (desktop.Person | null)[] | null; " +
+		"tags: Record<string, boolean> | null; byYear: Record<string, string[] | null> | null; avatar: number[] | null; born: Date; extra: number[] | null; any: any; " +
 		"point: { X: number; Y: number; }; created: number; \"-\": number; \"with space\": number; }"}
 	if !reflect.DeepEqual(decls["desktop"], want) {
 		t.Errorf("declarations:\n got %q\nwant %q", decls["desktop"], want)
 	}
-	// What the TypeScript declares is what encoding/json writes.
-	b, err := json.Marshal(Person{Base: Base{ID: 1, Created: "x"}, Name: "n", Dash: 2, Spaced: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var keys map[string]any
-	if err := json.Unmarshal(b, &keys); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range jsonFields(reflect.TypeFor[Person]()) {
-		if _, ok := keys[f.name]; !ok && !f.optional {
-			t.Errorf("field %s is not in %s", f.name, b)
-		}
-		delete(keys, f.name)
-	}
-	if len(keys) > 0 {
-		t.Errorf("encoding/json writes %v, which the fields do not have", keys)
-	}
 }
 
 type People struct{}
+
+// Folks is bound for TestBridge to check the fields of a Person a script
+// gets against those the TypeScript declares.
+type Folks struct{}
+
+func (Folks) One() Person { return Person{Name: "n"} }
 
 func (People) Find(name string, limit int) ([]Person, error) { return nil, nil }
 func (People) Save(p *Person) error                          { return nil }
@@ -132,11 +121,11 @@ export function Save(arg1) {
 `,
 		"desktop/People.d.ts": generated + `import type {desktop} from '../models';
 
-export function Count(): Promise<number>;
+export function Count(): number;
 
-export function Find(arg1: string, arg2: number): Promise<desktop.Person[]>;
+export function Find(arg1: string, arg2: number): desktop.Person[] | null;
 
-export function Save(arg1: desktop.Person | null): Promise<void>;
+export function Save(arg1: desktop.Person | null): void;
 `,
 	}
 	for name, w := range want {

@@ -33,8 +33,12 @@ func main() {
 ```
 
 ```js
-const text = await window.go.main.Greeter.Greet('Ada');   // "Hello, Ada!"
-await window.go.main.Greeter.Greet('').catch(e => e.message); // "who is there?"
+const text = window.go.main.Greeter.Greet('Ada');   // "Hello, Ada!"
+try {
+	window.go.main.Greeter.Greet('');
+} catch (e) {
+	e.message;                                         // "who is there?"
+}
 ```
 
 `examples/hello` is a complete app with a JavaScript frontend, `examples/todo` one with no
@@ -55,8 +59,8 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `(*App).Do(func(*page.Page))` | Runs Go on the page's goroutine with the document shown: how Go changes the document from elsewhere. Calls made before the window opens run once it has. |
 | `(*App).Quit()` | Closes the window, ending `Run`. |
 | `(*App).SetTitle(string)` | Sets the window's title. The page's `<title>` does not. |
-| `(*App).Emit(name, data any) error` | Sends an event, `data` as JSON, to its listeners in the page and in Go. |
-| `(*App).On(name, func(json.RawMessage)) (off func())` | Listens for an event emitted on either side. |
+| `(*App).Emit(name, data any)` | Sends an event with `data` to its listeners in the page and in Go. |
+| `(*App).On(name, func(data any)) (off func())` | Listens for an event emitted on either side. |
 | `FromContext(ctx) *App` | The app, from the context of the hooks and of bound methods. |
 | `Origin` | `https://app.localhost`, where the frontend is served. |
 | `BindingsEnv` | `AVRID_DESKTOP_BINDINGS`: set to a directory, `Run` writes the bindings there and returns. |
@@ -100,21 +104,48 @@ which a module script cannot be. Requests to other origins go to the network.
 
 Each value in `Bind` is a pointer to a named type. Its exported methods are, in the page,
 `window.go.<package>.<Type>.<Method>(...args)`, `<package>` being the Go package's name
-(`main` for a program's own types). A call returns a promise:
+(`main` for a program's own types). A call runs the method there and then, on the page's
+goroutine, and returns what it returns, as a call of a JavaScript function would:
 
-- The arguments are JSON, decoded into the method's parameters with `encoding/json`. A method
-  may take a `context.Context` first: the app's, which `FromContext` turns into the `App`.
-- A method returns nothing, a value, an error, or a value and an error. The value, as JSON, is
-  what the promise resolves to; an error rejects it with an `Error` whose message is the error's.
-- A panic rejects the call with `<method> panicked: <value>`, its stack printed to stderr; the
-  app goes on.
-- A call with too few or too many arguments, or with one that does not decode, is rejected.
-- Calls run concurrently, each on a goroutine of its own. A call goes straight to Go, as a
-  function avrid puts on the page's window; nothing goes through HTTP.
+- The arguments are converted to the method's parameters by their types: numbers, strings,
+  booleans, a `Date` to a `time.Time`, an array to a slice, an object to a struct or a map, an
+  element or other node to a `page.Node`, a function to a `func` that calls it, anything to
+  `any` (`map[string]any`, `[]any`, `float64`, …). A missing argument, `undefined` or `null` is
+  the zero value; one that does not convert throws a `TypeError`.
+- A method returns nothing, a value, an error, or a value and an error. The value is converted
+  back the same way, a `page.Node` to the page's own object for it; an error is thrown as an
+  `Error` whose message is the error's.
+- A struct's fields are named by their `js` tag, else their `json` tag, else their Go name,
+  with `omitempty`/`omitzero` and embedded structs as `encoding/json` has them (`js.Fields`).
+- A panic is thrown as `<method> panicked: <value>`, its stack reported as the page's errors
+  are (`Browser.Error`); the app goes on.
+- A method may take the app's `context.Context` first, which `FromContext` turns into the `App`,
+  and then a `*js.Call`: its `Page` is the document, to read and change there and then.
+- Since the page waits for the method, slow work goes to a goroutine of its own: the method
+  returns a `*js.Promise` made with `Call.Promise`, which the goroutine resolves or rejects when
+  it is done, and the page awaits:
 
-`New` fails on what cannot be carried as JSON: variadic methods, more than two results, channels,
-funcs and complex numbers in the parameters or results or the types they hold, maps with keys
-JSON cannot have, two bound values of the same type, a type with no exported methods.
+```go
+func (s *Store) Load(c *js.Call, id string) *js.Promise {
+	p := c.Promise()
+	go func() {
+		doc, err := s.db.Get(id)
+		if err != nil {
+			p.Reject(err)
+			return
+		}
+		p.Resolve(doc)
+	}()
+	return p
+}
+```
+
+A function the page gives Go, like an element, belongs to the page's goroutine: Go calls it in
+the method, in a listener of the page, or in what `App.Do` runs.
+
+`New` fails on what a script cannot have: variadic methods, more than two results, channels and
+complex numbers in the parameters or results or the types they hold, maps with keys other than
+strings and integers, two bound values of the same type, a type with no exported methods.
 
 ### Generated modules
 
@@ -131,14 +162,14 @@ same values the app binds, by reflection. The directory gets:
 | File | |
 | --- | --- |
 | `<package>/<Type>.js` | `export function Greet(arg1) { return window.go["main"]["Greeter"]["Greet"](arg1); }` |
-| `<package>/<Type>.d.ts` | `export function Greet(arg1: string): Promise<string>;` |
+| `<package>/<Type>.d.ts` | `export function Greet(arg1: string): string;` |
 | `models.d.ts` | The struct types the methods take and return, as interfaces in a namespace per package. |
 | `runtime.js`, `runtime.d.ts` | The runtime's functions, below. |
 
-Types are those of their JSON as `encoding/json` writes it: field names and `omitempty`/`omitzero`
-(optional) from the `json` tags, embedded structs' fields promoted, `,string` fields as strings,
-`[]byte` and `time.Time` as strings, maps as `Record<string, T>`, pointers as `T | null`, and
-`any` for `json.Marshaler`s and interfaces. Parameters are named `arg1`, `arg2`, …: reflection
+Types are those of the values a script gets, as above: struct fields named and optional as
+`js.Fields` has them, `time.Time` as `Date`, slices as `T[] | null` (a nil slice is `null`), maps
+as `Record<string, T> | null`, pointers as `T | null`, `page.Node` as `Node | null`, funcs as
+functions, `*js.Promise` as `Promise<any>`, and interfaces as `any`. Parameters are named `arg1`, `arg2`, …: reflection
 does not keep their names. Files of types no longer bound are not removed.
 
 ## Runtime and events
@@ -149,16 +180,18 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | --- | --- |
 | `EventsOn(name, cb)`, `EventsOnce(name, cb)`, `EventsOnMultiple(name, cb, n)` | Listen; each returns a function that stops listening. `cb` gets the event's data. |
 | `EventsOff(...names)` | Drops the listeners of those events. |
-| `EventsEmit(name, data)` | Emits an event; resolves once Go's listeners have run. |
+| `EventsEmit(name, data)` | Emits an event; returns once Go's listeners have run. |
 | `WindowSetTitle(title)` | Sets the window's title. |
 | `Quit()` | Closes the window. |
 
 Events are one bus: an event reaches every listener of its name, in the page and in Go, whichever
-side emitted it. Each carries one value, as JSON. Go's listeners run on the goroutine that emits:
-the caller of `Emit`, or the call of the page's `EventsEmit`. Go hands the events it emits to the
-page as soon as the page's document is parsed and its scripts listen (`DOMContentLoaded`), so
-those emitted in `OnStartup`, or while a document loads, wait for it; at most 1024 wait, the
-oldest dropped past that.
+side emitted it. Each carries one value: Go's listeners get what `Emit` was given as it is, and
+what the page emitted as a method taking `any` gets it; the page's get Go's value converted as a
+method's result is. Go's listeners run on the goroutine that emits: the caller of `Emit`, or the
+page's for its `EventsEmit`. The page's goroutine hands the events Go emits to the page as soon as
+its document is parsed and its scripts listen (`DOMContentLoaded`), so those emitted in
+`OnStartup`, or while a document loads, wait for it; at most 1024 wait, the oldest dropped past
+that.
 
 ## Apps in Go alone
 
@@ -192,13 +225,14 @@ program that runs a tab:
 - **The runtime** is an init script (`browser.Options.InitScripts`): it runs first in each
   document, before the page's own scripts, and only the app's own documents (on `Origin`) set
   up `window.go` and `window.runtime`.
-- **Calls and events from the page** call one Go function avrid puts on each window
-  (`browser.Options.Bindings`), which the runtime takes off the window before the page's scripts
-  run. Go refuses a call from any origin but `Origin`.
-- **Events from Go** go to the page as Go emits them (`Tab.Evaluate`), once its document is
-  parsed; none are asked for.
-- **The window** sleeps while nothing happens: `App.SetTitle` and `Quit` wake it, and the page's
-  goroutine sleeps while a bound method runs, until its result wakes it.
+- **Calls and events from the page** call Go functions avrid puts on each window
+  (`browser.Options.Bindings`), the bound methods and the runtime's own, which the runtime takes
+  off the window before the page's scripts run. A call runs Go there and then, with the page's
+  values, not copies of them in another format. Go refuses a call from any origin but `Origin`.
+- **Events from Go** go to the page as Go emits them, on the page's goroutine (`Tab.Do`), once
+  its document is parsed; none are asked for.
+- **The window** sleeps while nothing happens: `App.SetTitle` and `Quit` wake it, and so does a
+  `js.Promise` settled from another goroutine.
 - **The network.** Requests to other origins go to avrid's own network (`browser.ErrNetwork`), with
   Chrome's headers, cookies, the HTTP cache, streams and WebSockets.
 - **Development server.** Requests are proxied to it and the page stays at `Origin`. A

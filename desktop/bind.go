@@ -2,12 +2,12 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"reflect"
-	"runtime/debug"
 	"sort"
 	"strings"
+
+	"github.com/samyfodil/avrid/js"
 )
 
 // A bound is a Go value bound to the page: its exported methods are
@@ -17,20 +17,22 @@ type bound struct {
 	methods  []*method
 }
 
-// A method is one method of a bound value, called with JSON arguments.
+// A method is one method of a bound value.
 type method struct {
 	name string
 	fn   reflect.Value
-	// ctx is set when the method takes a context.Context first, and err
+	// ctx is set when the method takes a context.Context first, call when
+	// it takes a *js.Call (after the context, if it takes one), and err
 	// when its last result is an error; out is its other result, if any.
-	ctx, err bool
-	in       []reflect.Type
-	out      reflect.Type
+	ctx, call, err bool
+	in             []reflect.Type
+	out            reflect.Type
 }
 
 var (
 	contextType = reflect.TypeFor[context.Context]()
 	errorType   = reflect.TypeFor[error]()
+	callType    = reflect.TypeFor[*js.Call]()
 )
 
 // bindAll makes the bindings of objs, which are pointers to named types,
@@ -95,12 +97,16 @@ func newMethod(ts *tsTypes, typ, name string, fn reflect.Value) (*method, error)
 	}
 	for i := range ft.NumIn() {
 		in := ft.In(i)
-		if i == 0 && in == contextType {
+		switch {
+		case i == 0 && in == contextType:
 			m.ctx = true
+			continue
+		case in == callType && i == btoi(m.ctx):
+			m.call = true
 			continue
 		}
 		if _, err := ts.of(in); err != nil {
-			return nil, fmt.Errorf("desktop: %s: argument %d: %w", m.name, i+1, err)
+			return nil, fmt.Errorf("desktop: %s: argument %d: %w", m.name, len(m.in)+1, err)
 		}
 		m.in = append(m.in, in)
 	}
@@ -125,42 +131,50 @@ func newMethod(ts *tsTypes, typ, name string, fn reflect.Value) (*method, error)
 	return m, nil
 }
 
-// call calls the method with args, each its argument as JSON, and is its
-// result. A panic in the method is its error.
-func (m *method) call(ctx context.Context, args []json.RawMessage) (result any, err error) {
-	if len(args) != len(m.in) {
-		return nil, fmt.Errorf("%s takes %d arguments, not %d", m.name, len(m.in), len(args))
+func btoi(b bool) int {
+	if b {
+		return 1
 	}
-	in := make([]reflect.Value, 0, len(m.in)+1)
-	if m.ctx {
-		in = append(in, reflect.ValueOf(ctx))
-	}
-	for i, t := range m.in {
-		p := reflect.New(t)
-		if err := json.Unmarshal(args[i], p.Interface()); err != nil {
-			return nil, fmt.Errorf("%s: argument %d: %w", m.name, i+1, err)
-		}
-		in = append(in, p.Elem())
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			result, err = nil, &panicked{fmt.Errorf("%s panicked: %v", m.name, p), debug.Stack()}
-		}
-	}()
-	outs := m.fn.Call(in)
-	if m.err {
-		if e := outs[len(outs)-1]; !e.IsNil() {
-			return nil, e.Interface().(error)
-		}
-	}
-	if m.out != nil {
-		return outs[0].Interface(), nil
-	}
-	return nil, nil
+	return 0
 }
 
-// panicked is a bound method's panic, with the stack it panicked on.
-type panicked struct {
-	error
-	stack []byte
+// binding is the method as a binding of the page: a func that takes the
+// *js.Call and the method's arguments, refuses a call from a document
+// not the app's, calls the method there and then, and returns what it
+// returns.
+func (m *method) binding(a *App) any {
+	in := append([]reflect.Type{callType}, m.in...)
+	var out []reflect.Type
+	if m.out != nil {
+		out = append(out, m.out)
+	}
+	out = append(out, errorType)
+	ft := reflect.FuncOf(in, out, false)
+	return reflect.MakeFunc(ft, func(args []reflect.Value) []reflect.Value {
+		res := make([]reflect.Value, len(out))
+		for i, t := range out {
+			res[i] = reflect.Zero(t)
+		}
+		c := args[0].Interface().(*js.Call)
+		if err := a.own(c); err != nil {
+			res[len(res)-1] = reflect.ValueOf(&err).Elem()
+			return res
+		}
+		call := make([]reflect.Value, 0, len(args)+1)
+		if m.ctx {
+			call = append(call, reflect.ValueOf(a.ctx))
+		}
+		if m.call {
+			call = append(call, args[0])
+		}
+		call = append(call, args[1:]...)
+		outs := m.fn.Call(call)
+		if m.out != nil {
+			res[0] = outs[0]
+		}
+		if m.err {
+			res[len(res)-1] = outs[len(outs)-1]
+		}
+		return res
+	}).Interface()
 }

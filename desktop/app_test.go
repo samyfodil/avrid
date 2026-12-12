@@ -2,9 +2,11 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"image"
 	"net/http"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
@@ -147,39 +150,51 @@ func TestBridge(t *testing.T) {
 const lines = [];
 const log = s => lines.push(String(s));
 log(Object.keys(go).join() + ' ' + Object.keys(go.desktop).join() + ' ' + Object.keys(go.desktop.Calc).join());
-(async () => {
-	log(await go.desktop.Calc.Add(2, 3));
-	log(JSON.stringify(await go.desktop.Calc.Sum([1, 2])));
-	for (const call of [() => go.desktop.Calc.Div(1, 0), () => go.desktop.Calc.Crash(), () => go.desktop.Calc.Add(1), () => go.desktop.Calc.Add('a', 1)]) {
-		try {
-			log('resolved ' + await call());
-		} catch (e) {
-			log((e instanceof Error) + ' ' + e.message.split('\n')[0]);
-		}
+log(go.desktop.Calc.Add(2, 3));
+log(JSON.stringify(go.desktop.Calc.Sum([1, 2])));
+for (const call of [() => go.desktop.Calc.Div(1, 0), () => go.desktop.Calc.Crash(), () => go.desktop.Calc.Add('a', 1)]) {
+	try {
+		log('returned ' + call());
+	} catch (e) {
+		log(e.constructor.name + ' ' + e.message.split(':').slice(0, 2).join(':'));
 	}
-	const p = go.desktop.Calc.Add(1, 1);
+}
+log(go.desktop.Calc.Add(1));
+const b = document.createElement('b');
+log((go.desktop.Doc.Mark(b, 'go') === b) + ' ' + b.dataset.mark);
+const seen = [];
+go.desktop.Doc.Each([1, 2], n => seen.push(n * 10));
+log(seen.join());
+log(Object.keys(window).filter(k => k.includes('.')).join() || 'none left');
+log(Object.keys(go.desktop.Folks.One()).join());
+(async () => {
+	const p = go.desktop.Doc.Later(21);
 	log(p instanceof Promise);
 	log(await p);
-	await go.desktop.Probe.Report(lines);
+	go.desktop.Probe.Report(lines);
 })();
 </script>`
 	_, _, p, stop := start(t, Options{
 		Assets:     fstest.MapFS{"index.html": {Data: []byte(src)}},
-		Bind:       []any{&Calc{base: 100}},
+		Bind:       []any{&Calc{base: 100}, &Doc{}, &Folks{}},
 		OnStartup:  hook("startup"),
 		OnDomReady: func(ctx context.Context, _ *page.Page) { hook("domready")(ctx) },
 		OnShutdown: hook("shutdown"),
 	})
 	compare(t, report(t, p), []string{
-		"desktop Calc,Probe Add,Crash,Div,Sum",
+		"desktop Calc,Doc,Folks,Probe Add,Crash,Div,Sum",
 		"105",
 		`{"total":3,"terms":[1,2],"note":null}`,
-		"true division by zero",
-		"true desktop.Calc.Crash panicked: boom",
-		"true desktop.Calc.Add takes 2 arguments, not 1",
-		"true desktop.Calc.Add: argument 1: json: cannot unmarshal string into Go value of type int",
+		"Error division by zero",
+		"Error desktop.Calc.Crash panicked: boom",
+		"TypeError desktop.Calc.Add: argument 1",
+		"101",
+		"true go",
+		"10,20",
+		"none left",
+		fieldNames(reflect.TypeFor[Person](), "nick"),
 		"true",
-		"102",
+		"42",
 	})
 	if err := stop(); err != nil {
 		t.Error(err)
@@ -192,15 +207,36 @@ log(Object.keys(go).join() + ' ' + Object.keys(go.desktop).join() + ' ' + Object
 	}
 }
 
-// Pinger answers the page's pings with pongs, as events.
-type Pinger struct{}
+// Doc is bound for its methods that work with the document and with
+// functions of the page.
+type Doc struct{}
+
+// Mark marks el, which it gives back.
+func (Doc) Mark(el page.Node, text string) page.Node {
+	el.SetAttr("data-mark", text)
+	return el
+}
+
+// Each calls fn with each of ns.
+func (Doc) Each(ns []int, fn func(int)) {
+	for _, n := range ns {
+		fn(n)
+	}
+}
+
+// Later answers with n doubled, from another goroutine.
+func (Doc) Later(c *js.Call, n int) *js.Promise {
+	p := c.Promise()
+	go p.Resolve(n * 2)
+	return p
+}
 
 // TestEvents checks events both ways: those Go emits reaching the page's
 // listeners, those emitted before the page listens too, and those the
 // page emits reaching Go's listeners and its own; and the window's title,
 // the page's own title not changing it.
 func TestEvents(t *testing.T) {
-	page := `<!doctype html><title>the page's title</title><script>
+	src := `<!doctype html><title>the page's title</title><script>
 const lines = [];
 const log = s => lines.push(String(s));
 runtime.EventsOn('early', d => log('early ' + JSON.stringify(d)));
@@ -214,7 +250,10 @@ const off = runtime.EventsOn('pong', d => {
 	off();
 	runtime.EventsOnMultiple('tick', d => {
 		log('tick ' + d);
-		if (d === 1) runtime.WindowSetTitle('set by the page').then(() => go.desktop.Probe.Report(lines));
+		if (d === 1) {
+			runtime.WindowSetTitle('set by the page');
+			go.desktop.Probe.Report(lines);
+		}
 	}, 2);
 	runtime.EventsEmit('ticks');
 });
@@ -223,18 +262,18 @@ runtime.EventsEmit('ping', 1);
 	var pings []string
 	a, w, p, _ := start(t, Options{
 		Title:  "app",
-		Assets: fstest.MapFS{"index.html": {Data: []byte(page)}},
+		Assets: fstest.MapFS{"index.html": {Data: []byte(src)}},
 		OnStartup: func(ctx context.Context) {
 			a := FromContext(ctx)
-			a.On("ping", func(data json.RawMessage) {
-				var n int
-				if err := json.Unmarshal(data, &n); err != nil {
-					t.Error(err)
+			a.On("ping", func(data any) {
+				n, ok := data.(float64)
+				if !ok {
+					t.Errorf("ping with %T", data)
 				}
-				pings = append(pings, string(data))
-				a.Emit("pong", map[string]int{"n": n})
+				pings = append(pings, fmt.Sprint(data))
+				a.Emit("pong", map[string]int{"n": int(n)})
 			})
-			a.On("ticks", func(json.RawMessage) {
+			a.On("ticks", func(any) {
 				for i := range 4 {
 					a.Emit("tick", i)
 				}
@@ -338,12 +377,16 @@ func TestGeneratedModules(t *testing.T) {
 import {Add, Div} from './bindings/desktop/Calc.js';
 import {Report} from './bindings/desktop/Probe.js';
 import * as runtime from './bindings/runtime.js';
-const lines = [String(await Add(1, 2))];
-await Div(1, 0).catch(e => lines.push(e.message));
+const lines = [String(Add(1, 2))];
+try {
+	Div(1, 0);
+} catch (e) {
+	lines.push(e.message);
+}
 runtime.EventsOnce('local', d => lines.push('local ' + d));
-await runtime.EventsEmit('local', 7);
+runtime.EventsEmit('local', 7);
 lines.push(Object.keys(runtime).sort().join());
-await Report(lines);
+Report(lines);
 </script>`)}}
 	for name, src := range files {
 		assets["bindings/"+name] = &fstest.MapFile{Data: []byte(src)}
@@ -464,4 +507,16 @@ func TestGoAlone(t *testing.T) {
 	if after-before > 1 {
 		t.Errorf("the window was polled %d times in 500ms with nothing happening", after-before)
 	}
+}
+
+// fieldNames are the names the TypeScript declares for the fields of t,
+// but for those left out.
+func fieldNames(t reflect.Type, out ...string) string {
+	var names []string
+	for _, f := range js.Fields(t) {
+		if !slices.Contains(out, f.Name) {
+			names = append(names, f.Name)
+		}
+	}
+	return strings.Join(names, ",")
 }

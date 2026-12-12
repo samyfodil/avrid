@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,9 +15,10 @@ import (
 )
 
 // TestTabGo checks what a program running a tab in a window has to work
-// with the page from Go: bindings, which the page's scripts call and which
-// settle their promises, rejecting them with their errors and panics, the
-// page's goroutine asleep while one runs; Parsed, which adds Go listeners
+// with the page from Go: bindings, which the page's scripts call and get
+// their results from there and then, with elements, functions and
+// objects going both ways, their errors and panics thrown, and a promise
+// for what Go answers later, the page's goroutine asleep meanwhile; Parsed, which adds Go listeners
 // to each document before its scripts that wait for the parser run; Do,
 // which changes the document from another goroutine; Evaluate; and a
 // Fetch that leaves the requests it returns ErrNetwork for to the network,
@@ -56,26 +56,46 @@ document.addEventListener('DOMContentLoaded', () => order.push('loaded'));
 			}
 			return nil, ErrNetwork
 		},
-		Bindings: map[string]js.Binding{
-			"add": func(ctx context.Context, c js.BindingCall) (any, error) {
-				if c.Origin != "http://app.test" || c.URL != "http://app.test/" {
-					return nil, fmt.Errorf("called from %s at %s", c.Origin, c.URL)
-				}
-				var a, b float64
-				if err := json.Unmarshal(c.Args[0], &a); err != nil {
-					return nil, err
-				}
-				if err := json.Unmarshal(c.Args[1], &b); err != nil {
-					return nil, err
-				}
-				return a + b, nil
+		Bindings: map[string]any{
+			"add":  func(a, b int) int { return a + b },
+			"fail": func() error { return errors.New("no way") },
+			"boom": func() int { panic("oops") },
+			"where": func(c *js.Call) string {
+				return c.Origin + " " + c.URL
 			},
-			"fail":  func(context.Context, js.BindingCall) (any, error) { return nil, errors.New("no way") },
-			"panic": func(context.Context, js.BindingCall) (any, error) { panic("oops") },
-			"hold": func(context.Context, js.BindingCall) (any, error) {
-				waiting <- struct{}{}
-				<-release
-				return "released", nil
+			// mark changes the element it is given there and then, and
+			// gives back another.
+			"mark": func(c *js.Call, n page.Node, text string) page.Node {
+				n.SetAttr("data-mark", text)
+				out, _ := c.Page.Document().QuerySelector("#out")
+				return out
+			},
+			"scale": func(p scaled, by float64) scaled {
+				return scaled{X: p.X * by, Y: p.Y * by, Label: p.Label + "!"}
+			},
+			"each": func(ns []int, fn func(int) error) error {
+				for _, n := range ns {
+					if err := fn(n); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+			"kinds": func(xs ...any) []string {
+				var out []string
+				for _, x := range xs {
+					out = append(out, fmt.Sprintf("%T", x))
+				}
+				return out
+			},
+			"hold": func(c *js.Call) *js.Promise {
+				p := c.Promise()
+				go func() {
+					waiting <- struct{}{}
+					<-release
+					p.Resolve(map[string]any{"said": "released"})
+				}()
+				return p
 			},
 		},
 		Parsed: func(p *page.Page) {
@@ -122,11 +142,25 @@ document.addEventListener('DOMContentLoaded', () => order.push('loaded'));
 	if got := eval(`order.join()`); got != `"parsed,loaded"` {
 		t.Errorf("order = %s, want the attribute Parsed set before the scripts, then DOMContentLoaded", got)
 	}
-	if got := eval(`(async () => [await add(2, 3), await fail().catch(e => e.message), await panic().catch(e => e.message), typeof add, add.name, Object.keys(window).includes('add')])()`); got != `[5,"no way","oops","function","add",false]` {
-		t.Errorf("bindings = %s", got)
+	for _, c := range []struct{ src, want string }{
+		{`add(2, 3)`, `5`},
+		{`[typeof add, add.name, Object.keys(window).includes('add')]`, `["function","add",false]`},
+		{`(() => { try { fail(); } catch (e) { return e.message; } })()`, `"no way"`},
+		{`(() => { try { boom(); } catch (e) { return e.message; } })()`, `"boom panicked: oops"`},
+		{`(() => { try { add('x', 1); } catch (e) { return e instanceof TypeError; } })()`, `true`},
+		{`where()`, `"http://app.test http://app.test/"`},
+		{`(() => { const out = mark(b, 'go'); return [b.dataset.mark, out === document.getElementById('out')]; })()`, `["go",true]`},
+		{`scale({x: 1, y: 2, label: 'p'}, 3)`, `{"x":3,"y":6,"label":"p!"}`},
+		{`(() => { const seen = []; each([1, 2, 3], n => { seen.push(n * 10); }); return seen; })()`, `[10,20,30]`},
+		{`(() => { try { each([1, 2], n => { if (n === 2) throw new Error('two'); }); } catch (e) { return e.message; } })()`, `"two"`},
+		{`kinds(1, 'a', true, null, [1], {a: 1}, document.body, () => 1, new Date(0))`, `["float64","string","bool","<nil>","[]interface {}","map[string]interface {}","page.Node","func(...interface {}) (interface {}, error)","time.Time"]`},
+	} {
+		if got := eval(c.src); got != c.want {
+			t.Errorf("%s = %s, want %s", c.src, got, c.want)
+		}
 	}
 	shows, _ := win.state()
-	eval(`void hold().then(v => document.title = v)`)
+	eval(`void hold().then(v => document.title = v.said)`)
 	<-waiting
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		if _, asleep := win.state(); asleep {
@@ -161,4 +195,10 @@ document.addEventListener('DOMContentLoaded', () => order.push('loaded'));
 	if got := eval(`new Promise(r => { const s = new EventSource('/kept'); s.onmessage = e => { s.close(); r(e.data); }; })`); got != `"kept"` {
 		t.Errorf("EventSource Fetch answers = %s", got)
 	}
+}
+
+type scaled struct {
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Label string  `json:"label,omitempty"`
 }

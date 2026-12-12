@@ -67,8 +67,8 @@ func options(dev string) desktop.Options {
 		Bind:      []any{&Greeter{}},
 		OnStartup: func(ctx context.Context) {
 			app := desktop.FromContext(ctx)
-			app.On("ping", func(data json.RawMessage) {
-				app.Emit("pong", fmt.Sprintf("pong to %s at %s", data, time.Now().Format(time.TimeOnly)))
+			app.On("ping", func(data any) {
+				app.Emit("pong", fmt.Sprintf("pong to %v at %s", data, time.Now().Format(time.TimeOnly)))
 			})
 			go func() {
 				t := time.NewTicker(time.Second)

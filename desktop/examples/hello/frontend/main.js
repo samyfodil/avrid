@@ -4,10 +4,10 @@ import {EventsOn, EventsEmit, Quit} from './bindings/runtime.js';
 const $ = id => document.getElementById(id);
 let pings = 0;
 
-$('greet').addEventListener('submit', async e => {
+$('greet').addEventListener('submit', e => {
 	e.preventDefault();
 	try {
-		const g = await Greet($('name').value);
+		const g = Greet($('name').value);
 		$('greeting').textContent = g.text;
 		$('greeting').className = '';
 	} catch (err) {

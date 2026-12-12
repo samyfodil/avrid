@@ -66,7 +66,7 @@ func bindings(bs []*bound) (map[string]string, error) {
 			}
 			fmt.Fprintf(&js, "\nexport function %s(%s) {\n\treturn window.go[%s][%s][%s](%[2]s);\n}\n",
 				short, strings.Join(args, ", "), jsString(b.pkg), jsString(b.typ), jsString(short))
-			fmt.Fprintf(&decls, "\nexport function %s(%s): Promise<%s>;\n", short, strings.Join(params, ", "), out)
+			fmt.Fprintf(&decls, "\nexport function %s(%s): %s;\n", short, strings.Join(params, ", "), out)
 		}
 		var used []string
 		for _, ref := range namespaceRef.FindAllStringSubmatch(decls.String(), -1) {
@@ -123,7 +123,7 @@ export function EventsOn(name: string, callback: (data: any) => void): () => voi
 export function EventsOnce(name: string, callback: (data: any) => void): () => void;
 export function EventsOnMultiple(name: string, callback: (data: any) => void, times: number): () => void;
 export function EventsOff(...names: string[]): void;
-export function EventsEmit(name: string, data?: any): Promise<void>;
-export function WindowSetTitle(title: string): Promise<void>;
-export function Quit(): Promise<void>;
+export function EventsEmit(name: string, data?: any): void;
+export function WindowSetTitle(title: string): void;
+export function Quit(): void;
 `

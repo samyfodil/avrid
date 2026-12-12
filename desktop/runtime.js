@@ -1,19 +1,22 @@
-const desktop = window.__avridDesktop;
-delete window.__avridDesktop;
-// Only the app's own documents talk to Go, not the about:blank the window
-// opens on.
+// Go's functions are on every window; only the app's documents keep them.
+const taken = {};
+const take = name => {
+	taken[name] = window[name];
+	delete window[name];
+};
+for (const op of ['emit', 'ready', 'title', 'quit']) take(ops + op);
+for (const [pkg, types] of Object.entries(bindings))
+	for (const [type, methods] of Object.entries(types))
+		for (const m of methods) take(`${pkg}.${type}.${m}`);
 if (location.origin !== origin) return;
-const call = (op, ...args) => desktop(op, ...args);
+const op = name => taken[ops + name];
 
 const go = {};
 for (const [pkg, types] of Object.entries(bindings)) {
 	go[pkg] = {};
 	for (const [type, methods] of Object.entries(types)) {
 		const t = go[pkg][type] = {};
-		for (const m of methods) {
-			const method = `${pkg}.${type}.${m}`;
-			t[m] = (...args) => call('call', method, args);
-		}
+		for (const m of methods) t[m] = taken[`${pkg}.${type}.${m}`];
 	}
 }
 
@@ -45,30 +48,27 @@ function dispatch(name, data) {
 	if (ls.length === 0) listeners.delete(name);
 }
 
+const emit = op('emit'), title = op('title'), quit = op('quit');
 const runtime = {
 	EventsOn: (name, callback) => listen(name, callback, -1),
 	EventsOnce: (name, callback) => listen(name, callback, 1),
 	EventsOnMultiple: (name, callback, times) => listen(name, callback, times),
 	EventsOff: (...names) => names.forEach(n => listeners.delete(n)),
-	EventsEmit: async (name, data) => {
+	EventsEmit: (name, data) => {
 		dispatch(name, data);
-		await call('emit', name, data ?? null);
+		emit(name, data);
 	},
-	WindowSetTitle: async title => { await call('title', String(title)); },
-	Quit: async () => { await call('quit'); },
+	WindowSetTitle: t => { title(String(t)); },
+	Quit: () => { quit(); },
 };
 
 Object.defineProperty(window, 'go', {value: go, enumerable: true});
 Object.defineProperty(window, 'runtime', {value: runtime, enumerable: true});
 
 // The events Go emits come to the top window once its document is parsed
-// and its scripts listen: Go calls the function under this symbol with
-// them, and keeps them until it is there.
+// and its scripts listen.
 if (window === window.top) {
-	const ready = () => {
-		Object.defineProperty(window, Symbol.for('avrid.desktop.events'), {value: evs => evs.forEach(e => dispatch(e.name, e.data))});
-		call('ready').catch(() => {});
-	};
+	const ready = () => op('ready')(dispatch);
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, {once: true});
 	else ready();
 }
