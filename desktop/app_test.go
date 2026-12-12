@@ -5,28 +5,44 @@ import (
 	"encoding/json"
 	"image"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
 
 // fakeWindow is a window no one sees. Poll waits for what is sent on evs
-// as a window waits for the user, as long as it is asked to.
+// as a window waits for the user, as long as it is asked to or until Wake.
 type fakeWindow struct {
-	evs chan window.Event
+	evs   chan window.Event
+	wakes chan struct{}
 
 	mu     sync.Mutex
 	titles []string
 	shown  int
+	polls  int
 }
 
-func newFakeWindow() *fakeWindow { return &fakeWindow{evs: make(chan window.Event, 16)} }
+func newFakeWindow() *fakeWindow {
+	return &fakeWindow{evs: make(chan window.Event, 16), wakes: make(chan struct{}, 1)}
+}
+
+func (w *fakeWindow) Wake() {
+	select {
+	case w.wakes <- struct{}{}:
+	default:
+	}
+}
 
 func (w *fakeWindow) Poll(timeout time.Duration) []window.Event {
+	w.mu.Lock()
+	w.polls++
+	w.mu.Unlock()
 	var wait <-chan time.Time
 	if timeout >= 0 {
 		t := time.NewTimer(timeout)
@@ -36,6 +52,8 @@ func (w *fakeWindow) Poll(timeout time.Duration) []window.Event {
 	select {
 	case e := <-w.evs:
 		return []window.Event{e}
+	case <-w.wakes:
+		return nil
 	case <-wait:
 		return nil
 	}
@@ -125,7 +143,7 @@ func TestBridge(t *testing.T) {
 			hooks = append(hooks, name)
 		}
 	}
-	page := `<!doctype html><title>page</title><script>
+	src := `<!doctype html><title>page</title><script>
 const lines = [];
 const log = s => lines.push(String(s));
 log(Object.keys(go).join() + ' ' + Object.keys(go.desktop).join() + ' ' + Object.keys(go.desktop.Calc).join());
@@ -146,10 +164,10 @@ log(Object.keys(go).join() + ' ' + Object.keys(go.desktop).join() + ' ' + Object
 })();
 </script>`
 	_, _, p, stop := start(t, Options{
-		Assets:     fstest.MapFS{"index.html": {Data: []byte(page)}},
+		Assets:     fstest.MapFS{"index.html": {Data: []byte(src)}},
 		Bind:       []any{&Calc{base: 100}},
 		OnStartup:  hook("startup"),
-		OnDomReady: hook("domready"),
+		OnDomReady: func(ctx context.Context, _ *page.Page) { hook("domready")(ctx) },
 		OnShutdown: hook("shutdown"),
 	})
 	compare(t, report(t, p), []string{
@@ -276,8 +294,8 @@ func TestQuit(t *testing.T) {
 	if err := stop(); err != nil {
 		t.Error(err)
 	}
-	// A document that is not HTML has no runtime script, which would
-	// keep asking Go for events.
+	// Go's Quit ends Run at once while the window waits for events and
+	// the page for nothing.
 	text := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.Write([]byte("idle"))
@@ -300,7 +318,7 @@ func TestQuit(t *testing.T) {
 	if err := stop(); err != nil {
 		t.Error(err)
 	}
-	if d := time.Since(began); d > 2*pollSlice {
+	if d := time.Since(began); d > 100*time.Millisecond {
 		t.Errorf("Quit took %v to end Run", d)
 	}
 }
@@ -354,4 +372,96 @@ addEventListener('load', async () => {
 </script>`
 	_, _, p, _ := start(t, Options{Assets: fstest.MapFS{"index.html": {Data: []byte(page)}}})
 	compare(t, report(t, p), []string{"stayed at https://app.localhost/"})
+}
+
+// TestGoAlone checks an app with no JavaScript: OnDomReady adds Go
+// listeners to the document, a click calls Go, which changes the
+// document, App.Do changes it from another goroutine, and neither the
+// window's goroutine nor the page's wakes while nothing happens.
+func TestGoAlone(t *testing.T) {
+	doc := `<!doctype html><title>go</title><button id=add>add</button><output id=n>0</output><ul id=log></ul>`
+	var clicks int
+	a, w, _, stop := start(t, Options{
+		Assets: fstest.MapFS{"index.html": {Data: []byte(doc)}},
+		OnDomReady: func(ctx context.Context, p *page.Page) {
+			add, err := p.Document().QuerySelector("#add")
+			if err != nil || add.IsZero() {
+				t.Errorf("OnDomReady: no #add: %v", err)
+				return
+			}
+			add.AddEventListener("click", func(*page.Event) {
+				clicks++
+				n, _ := p.Document().QuerySelector("#n")
+				n.SetText(strconv.Itoa(clicks))
+			}, page.ListenerOptions{})
+		},
+	})
+	defer stop()
+	do := func(fn func(p *page.Page)) {
+		t.Helper()
+		done := make(chan struct{})
+		a.Do(func(p *page.Page) {
+			defer close(done)
+			fn(p)
+		})
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("App.Do did not run")
+		}
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var loaded bool
+		do(func(p *page.Page) {
+			n, _ := p.Document().QuerySelector("#n")
+			loaded = p.URL() == Origin+"/" && !n.IsZero()
+		})
+		if loaded {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the app's document did not load")
+		}
+	}
+	var got string
+	do(func(p *page.Page) {
+		add, _ := p.Document().QuerySelector("#add")
+		add.Click()
+		add.Click()
+		n, _ := p.Document().QuerySelector("#n")
+		got = n.Text()
+	})
+	if got != "2" {
+		t.Errorf("after two clicks #n is %q, want 2", got)
+	}
+	go a.Do(func(p *page.Page) {
+		li, err := p.CreateElement("li")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		li.SetText("from another goroutine")
+		ul, _ := p.Document().QuerySelector("#log")
+		ul.AppendChild(li)
+	})
+	for end := time.Now().Add(10 * time.Second); got != "from another goroutine"; time.Sleep(10 * time.Millisecond) {
+		do(func(p *page.Page) {
+			ul, _ := p.Document().QuerySelector("#log")
+			got = ul.Text()
+		})
+		if time.Now().After(end) {
+			t.Fatalf("#log is %q", got)
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	w.mu.Lock()
+	before := w.polls
+	w.mu.Unlock()
+	time.Sleep(500 * time.Millisecond)
+	w.mu.Lock()
+	after := w.polls
+	w.mu.Unlock()
+	if after-before > 1 {
+		t.Errorf("the window was polled %d times in 500ms with nothing happening", after-before)
+	}
 }

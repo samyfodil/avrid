@@ -2,26 +2,26 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
-	"time"
 
-	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/js"
 )
 
-// bridgePath is where under Origin the page's runtime script talks to Go.
-const bridgePath = "/__desktop/"
+// bindingName is the binding the runtime script calls Go through, which
+// it takes off the window before the page's own scripts run.
+const bindingName = "__avridDesktop"
 
 //go:embed runtime.js
 var runtimeJS []byte
 
-// runtimeScript is the runtime script with the bound methods' names.
-func runtimeScript(bs []*bound) []byte {
+// runtimeScript is the runtime script with the bound methods' names, which
+// runs first in each of the app's documents.
+func runtimeScript(bs []*bound) string {
 	names := map[string]map[string][]string{}
 	for _, b := range bs {
 		if names[b.pkg] == nil {
@@ -36,135 +36,72 @@ func runtimeScript(bs []*bound) []byte {
 		panic(err)
 	}
 	var s bytes.Buffer
-	s.WriteString("(() => {\n'use strict';\nconst bindings = ")
+	s.WriteString("(() => {\n'use strict';\nconst origin = '" + Origin + "';\nconst bindings = ")
 	s.Write(table)
 	s.WriteString(";\n")
 	s.Write(runtimeJS)
 	s.WriteString("})();\n")
-	return s.Bytes()
+	return s.String()
 }
 
-// runtimeTag loads the runtime script.
-const runtimeTag = `<script src="` + bridgePath + `runtime.js"></script>`
+// deliverEvents hands the top window's runtime script the events Go
+// emitted, if it is there to take them, which it reports.
+const deliverEvents = `evs => {
+	const take = globalThis[Symbol.for('avrid.desktop.events')];
+	if (!take) return false;
+	take(evs);
+	return true;
+}`
 
-// withRuntime is the HTML document doc with the runtime script loaded
-// before anything in it: after its doctype, and the comments before it,
-// which must come first for the document not to be in quirks mode. A
-// document in UTF-16 is left alone.
-func withRuntime(doc []byte) []byte {
-	if bytes.HasPrefix(doc, []byte{0xfe, 0xff}) || bytes.HasPrefix(doc, []byte{0xff, 0xfe}) {
-		return doc
+// binding answers the runtime script's call of the operation its first
+// argument names. Only the app's own documents call Go.
+func (a *App) binding(_ context.Context, c js.BindingCall) (any, error) {
+	if c.Origin != Origin {
+		return nil, fmt.Errorf("desktop: %s is not the app's", c.Origin)
 	}
-	at := 0
-	if bytes.HasPrefix(doc, []byte("\xef\xbb\xbf")) {
-		at = 3
+	var op string
+	if len(c.Args) == 0 || json.Unmarshal(c.Args[0], &op) != nil {
+		return nil, errors.New("desktop: no operation")
 	}
-	for i := at; ; {
-		rest := bytes.TrimLeft(doc[i:], " \t\n\f\r")
-		i = len(doc) - len(rest)
-		if bytes.HasPrefix(rest, []byte("<!--")) {
-			end := bytes.Index(rest[4:], []byte("-->"))
-			if end < 0 {
-				break
-			}
-			i += 4 + end + 3
-			continue
+	args := c.Args[1:]
+	str := func(i int) string {
+		var s string
+		if i < len(args) {
+			json.Unmarshal(args[i], &s)
 		}
-		if len(rest) >= 9 && bytes.EqualFold(rest[:9], []byte("<!doctype")) {
-			if end := bytes.IndexByte(rest, '>'); end >= 0 {
-				at = i + end + 1
-			}
-		}
-		break
-	}
-	out := make([]byte, 0, len(doc)+len(runtimeTag))
-	out = append(out, doc[:at]...)
-	out = append(out, runtimeTag...)
-	return append(out, doc[at:]...)
-}
-
-// eventsWait is how long the page's request for events waits for one
-// before it is answered with none and asks again.
-const eventsWait = 20 * time.Second
-
-// bridge answers the runtime script's request for op.
-func (a *App) bridge(r *browser.Request, op string) *response {
-	if op == "runtime.js" {
-		return reply(http.StatusOK, "text/javascript; charset=utf-8", a.runtime)
-	}
-	// Only the app's own pages talk to Go.
-	if from, err := url.Parse(r.Referrer); err != nil || from.Scheme+"://"+from.Host != Origin {
-		return failed(http.StatusForbidden)
-	}
-	if r.Method != http.MethodPost {
-		return failed(http.StatusMethodNotAllowed)
-	}
-	var req struct {
-		Method string            `json:"method"`
-		Args   []json.RawMessage `json:"args"`
-		Name   string            `json:"name"`
-		Data   json.RawMessage   `json:"data"`
-		After  int64             `json:"after"`
-		Title  string            `json:"title"`
-	}
-	if len(r.Body) > 0 {
-		if err := json.Unmarshal(r.Body, &req); err != nil {
-			return failed(http.StatusBadRequest)
-		}
+		return s
 	}
 	switch op {
 	case "call":
-		m, ok := a.methods[req.Method]
+		m, ok := a.methods[str(0)]
 		if !ok {
-			return result(nil, fmt.Errorf("no bound method %s", req.Method))
+			return nil, fmt.Errorf("no bound method %s", str(0))
 		}
-		v, err := m.call(a.ctx, req.Args)
+		var in []json.RawMessage
+		if len(args) > 1 {
+			if err := json.Unmarshal(args[1], &in); err != nil {
+				return nil, err
+			}
+		}
+		v, err := m.call(a.ctx, in)
 		if p, ok := errors.AsType[*panicked](err); ok {
 			fmt.Fprintf(os.Stderr, "desktop: %v\n%s", p.error, p.stack)
 		}
-		return result(v, err)
+		return v, err
 	case "emit":
-		if len(req.Data) == 0 {
-			req.Data = json.RawMessage("null")
+		data := json.RawMessage("null")
+		if len(args) > 1 {
+			data = args[1]
 		}
-		a.events.notify(req.Name, req.Data)
-		return result(nil, nil)
-	case "events":
-		evs := a.events.take(req.After, eventsWait, a.done)
-		if evs == nil {
-			evs = []event{}
-		}
-		return result(evs, nil)
+		a.events.notify(str(0), data)
 	case "ready":
-		if a.opt.OnDomReady != nil {
-			a.opt.OnDomReady(a.ctx)
-		}
-		return result(nil, nil)
+		a.events.wake()
 	case "title":
-		a.SetTitle(req.Title)
-		return result(nil, nil)
+		a.SetTitle(str(0))
 	case "quit":
 		a.Quit()
-		return result(nil, nil)
+	default:
+		return nil, fmt.Errorf("desktop: no operation %s", op)
 	}
-	return failed(http.StatusNotFound)
-}
-
-// result is the bridge's answer: {"result": v} or {"error": message}.
-func result(v any, err error) *response {
-	var body []byte
-	if err == nil {
-		body, err = json.Marshal(struct {
-			Result any `json:"result"`
-		}{v})
-	}
-	if err != nil {
-		body, err = json.Marshal(struct {
-			Error string `json:"error"`
-		}{err.Error()})
-		if err != nil {
-			panic(err)
-		}
-	}
-	return reply(http.StatusOK, "application/json", body)
+	return nil, nil
 }

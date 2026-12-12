@@ -3,10 +3,14 @@
 // the program itself, with Go methods the page calls and events going
 // both ways between Go and the page.
 //
-// The frontend is served at Origin. Its HTML documents get the runtime
-// script first, before their own scripts: it puts the bound Go methods at
+// The frontend is served at Origin. Each of its documents runs the runtime
+// script first, before its own scripts: it puts the bound Go methods at
 // window.go.<package>.<Type>.<Method>, each returning a promise, and the
-// event and window functions at window.runtime.
+// event and window functions at window.runtime, which call Go directly.
+//
+// An app needs no JavaScript of its own: OnDomReady hands Go each
+// document as it is parsed, to change and to add the listeners its
+// events call, and App.Do runs Go there from elsewhere.
 package desktop
 
 import (
@@ -15,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +28,8 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -51,15 +58,22 @@ type Options struct {
 	// calls.
 	Bind []any
 	// OnStartup is called once the window is open, before the frontend
-	// loads; OnDomReady as the frontend's document has been parsed, each
-	// time it loads; and OnShutdown once the window has closed. Their
-	// context is the app's, which FromContext gives back and which is
-	// done once the app has shut down.
+	// loads, and OnShutdown once the window has closed. Their context is
+	// the app's, which FromContext gives back and which is done once the
+	// app has shut down.
 	OnStartup  func(ctx context.Context)
-	OnDomReady func(ctx context.Context)
 	OnShutdown func(ctx context.Context)
+	// OnDomReady is called as each of the app's documents has been
+	// parsed, before its deferred scripts run and DOMContentLoaded fires,
+	// with the document: Go reads and changes it there and adds the
+	// listeners its events call, such as a click's, as a script at its
+	// end would. It runs on the page's goroutine, as listeners do, so
+	// the window waits for it: work that takes long belongs on another
+	// goroutine, which gives its results to the page with App.Do.
+	OnDomReady func(ctx context.Context, p *page.Page)
 	// Browser are the options of the browser tab that shows the
-	// frontend, but for its Fetch, which is the app's. Without a
+	// frontend, but for its Fetch, which is the app's. Its bindings,
+	// init scripts and Parsed hook come after the app's own. Without a
 	// Navigation hook, the window stays at Origin: a navigation to
 	// anywhere else is refused.
 	Browser browser.Options
@@ -73,13 +87,15 @@ type App struct {
 	events  *events
 	dev     *url.URL
 	client  *http.Client
-	runtime []byte
+	runtime string
 
 	ctx  context.Context
 	done chan struct{}
 
 	mu       sync.Mutex
 	b        *browser.Tab
+	frame    *frame
+	early    []func(*page.Page)
 	title    string
 	retitle  bool
 	quitting bool
@@ -152,6 +168,10 @@ func (a *App) Run() error {
 	return a.run(win)
 }
 
+// RunIn runs the app in win, a window the program made, or one no one
+// sees, as a test's, as Run runs it in a window of its own.
+func (a *App) RunIn(win browser.Window) error { return a.run(win) }
+
 // run runs the app in win.
 func (a *App) run(win browser.Window) error {
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -162,15 +182,36 @@ func (a *App) run(win browser.Window) error {
 	if opt.Navigation == nil {
 		opt.Navigation = stayHome
 	}
-	b, err := browser.New(&frame{Window: win, app: a}, opt)
+	opt.Bindings = map[string]js.Binding{bindingName: a.binding}
+	maps.Copy(opt.Bindings, a.opt.Browser.Bindings)
+	opt.InitScripts = append([]string{a.runtime}, a.opt.Browser.InitScripts...)
+	parsed := a.opt.Browser.Parsed
+	opt.Parsed = func(p *page.Page) {
+		if a.opt.OnDomReady != nil && strings.HasPrefix(p.URL(), Origin+"/") {
+			a.opt.OnDomReady(ctx, p)
+		}
+		if parsed != nil {
+			parsed(p)
+		}
+	}
+	f := &frame{Window: win, app: a}
+	b, err := browser.New(f, opt)
 	if err != nil {
 		return err
 	}
 	defer b.Close()
 	a.mu.Lock()
-	a.b = b
-	quit := a.quitting
+	a.b, a.frame = b, f
+	quit, early := a.quitting, a.early
+	a.early = nil
 	a.mu.Unlock()
+	for _, fn := range early {
+		b.Do(fn)
+	}
+	go a.events.deliver(ctx.Done(), func(evs []event) bool {
+		v, err := b.Evaluate(ctx, deliverEvents, evs)
+		return err == nil && string(v) == "true"
+	})
 	if a.opt.OnStartup != nil {
 		a.opt.OnStartup(ctx)
 	}
@@ -202,7 +243,27 @@ func (a *App) Quit() {
 func (a *App) SetTitle(title string) {
 	a.mu.Lock()
 	a.title, a.retitle = title, true
+	f := a.frame
 	a.mu.Unlock()
+	if f != nil {
+		f.Wake()
+	}
+}
+
+// Do has the page's goroutine run fn with the document shown, as soon as
+// it next looks: how Go changes the document from another goroutine. It
+// is safe to call from any goroutine; fn runs only while the window is
+// open, those called before it opens once it has.
+func (a *App) Do(fn func(p *page.Page)) {
+	a.mu.Lock()
+	b := a.b
+	if b == nil {
+		a.early = append(a.early, fn)
+	}
+	a.mu.Unlock()
+	if b != nil {
+		b.Do(fn)
+	}
 }
 
 // Emit sends the event name, with data as JSON, to its listeners in the

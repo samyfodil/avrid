@@ -37,23 +37,17 @@ func failed(status int) *response {
 	return reply(status, "text/plain; charset=utf-8", []byte(http.StatusText(status)))
 }
 
-// fetch answers every request of the app's browser: those to Origin from
-// the frontend and the bridge, the others from the network.
+// fetch answers the requests of the app's browser to Origin, from the
+// frontend, and leaves the others to the browser's network.
 func (a *App) fetch(r *browser.Request) ([]byte, error) {
 	u, err := url.Parse(r.URL)
 	if err != nil {
 		return nil, err
 	}
 	if u.Scheme+"://"+u.Host != Origin {
-		return a.network(r, u)
+		return nil, browser.ErrNetwork
 	}
-	var resp *response
-	if strings.HasPrefix(u.Path, bridgePath) {
-		resp = a.bridge(r, strings.TrimPrefix(u.Path, bridgePath))
-	} else {
-		resp = a.serve(r, u)
-	}
-	return answer(r, resp, r.URL)
+	return answer(r, a.serve(r, u), r.URL)
 }
 
 // answer is the body of resp to r, which came from at, filling in r's
@@ -76,17 +70,13 @@ func answer(r *browser.Request, resp *response, at string) ([]byte, error) {
 
 // serve answers a request for the frontend: from Assets, or the
 // development server, then from Handler, and a document none of them has
-// with index.html, for an app that routes its pages itself. An HTML
-// document gets the runtime script.
+// with index.html, for an app that routes its pages itself.
 func (a *App) serve(r *browser.Request, u *url.URL) *response {
 	resp := a.source(r, u)
 	if resp.status == http.StatusNotFound && r.Kind == page.KindDocument && u.Path != "/" {
 		if index := a.source(r, &url.URL{Path: "/"}); index.status/100 == 2 {
 			resp = index
 		}
-	}
-	if r.Kind == page.KindDocument && resp.status/100 == 2 && isHTML(resp.header.Get("Content-Type")) {
-		resp.body = withRuntime(resp.body)
 	}
 	return resp
 }
@@ -169,11 +159,6 @@ func mimeType(name string, body []byte) string {
 	return http.DetectContentType(body)
 }
 
-func isHTML(contentType string) bool {
-	t, _, err := mime.ParseMediaType(contentType)
-	return contentType == "" || err == nil && t == "text/html"
-}
-
 // handle answers a request with Handler.
 func (a *App) handle(r *browser.Request, u *url.URL) *response {
 	req, err := http.NewRequestWithContext(a.ctx, httpMethod(r), u.String(), bytes.NewReader(r.Body))
@@ -205,18 +190,6 @@ func (a *App) proxy(r *browser.Request, u *url.URL) *response {
 		return reply(http.StatusBadGateway, "text/plain; charset=utf-8", []byte(err.Error()))
 	}
 	return resp
-}
-
-// network answers a request for anywhere but Origin from the network.
-func (a *App) network(r *browser.Request, u *url.URL) ([]byte, error) {
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, errors.New("cannot load " + r.URL)
-	}
-	resp, at, err := a.send(r, r.URL)
-	if err != nil {
-		return nil, err
-	}
-	return answer(r, resp, at)
 }
 
 // send sends r to u, and is the response and the URL it came from, after

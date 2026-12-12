@@ -1,6 +1,10 @@
 package desktop
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +13,7 @@ import (
 	"testing/fstest"
 
 	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 )
 
@@ -48,8 +53,8 @@ func TestAssets(t *testing.T) {
 		typ    string
 		body   string
 	}{
-		{"/", page.KindDocument, 200, "text/html; charset=utf-8", "<!DOCTYPE html>" + runtimeTag + "\n<title>app</title><script src=main.js></script>"},
-		{"/index.html", page.KindDocument, 200, "text/html; charset=utf-8", "<!DOCTYPE html>" + runtimeTag + "\n<title>app</title>"},
+		{"/", page.KindDocument, 200, "text/html; charset=utf-8", "<!DOCTYPE html>\n<title>app</title><script src=main.js></script>"},
+		{"/index.html", page.KindDocument, 200, "text/html; charset=utf-8", "<!DOCTYPE html>\n<title>app</title>"},
 		{"/main.js", page.KindScript, 200, "text/javascript; charset=utf-8", "console.log(1)"},
 		{"/lib/mod.mjs", page.KindModule, 200, "text/javascript; charset=utf-8", "export {}"},
 		{"/style.css?v=2", page.KindStyle, 200, "text/css; charset=utf-8", "body{}"},
@@ -58,16 +63,15 @@ func TestAssets(t *testing.T) {
 		{"/logo.svg", page.KindImage, 200, "image/svg+xml", "<svg/>"},
 		{"/font.woff2", page.KindFont, 200, "font/woff2", "wOF2"},
 		{"/blob", page.KindImage, 200, "image/png", "\x89PNG"},
-		{"/docs/", page.KindDocument, 200, "text/html; charset=utf-8", runtimeTag + "<p>docs"},
-		{"/bom.html", page.KindDocument, 200, "text/html; charset=utf-8", "\xef\xbb\xbf  <!doctype html>" + runtimeTag + "<p>x"},
-		{"/comment.html", page.KindDocument, 200, "text/html; charset=utf-8", "<!-- a -->\n<!-- b --><!DocType html>" + runtimeTag + "<p>x"},
-		{"/nodoctype.html", page.KindDocument, 200, "text/html; charset=utf-8", runtimeTag + "<!-- a --><p>x"},
+		{"/docs/", page.KindDocument, 200, "text/html; charset=utf-8", "<p>docs"},
+		{"/bom.html", page.KindDocument, 200, "text/html; charset=utf-8", "\xef\xbb\xbf  <!doctype html><p>x"},
+		{"/comment.html", page.KindDocument, 200, "text/html; charset=utf-8", "<!-- a -->\n<!-- b --><!DocType html><p>x"},
+		{"/nodoctype.html", page.KindDocument, 200, "text/html; charset=utf-8", "<!-- a --><p>x"},
 		// A route of the app's own is its index.html; a missing file
 		// is not.
-		{"/settings/profile", page.KindDocument, 200, "text/html; charset=utf-8", "<!DOCTYPE html>" + runtimeTag},
+		{"/settings/profile", page.KindDocument, 200, "text/html; charset=utf-8", "<!DOCTYPE html>"},
 		{"/missing.js", page.KindOther, 404, "text/plain; charset=utf-8", "Not Found"},
 		{"/../../etc/passwd", page.KindOther, 404, "", ""},
-		{"/__desktop/runtime.js", page.KindScript, 200, "text/javascript; charset=utf-8", "(() => {\n'use strict';\nconst bindings = {};"},
 	} {
 		body, rep, err := get(t, a, Origin+c.path, c.kind)
 		if err != nil {
@@ -143,7 +147,7 @@ func TestDevServerAndNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body, rep, err := get(t, a, Origin+"/", page.KindDocument); err != nil || rep.Status != 200 || body != "<!doctype html>"+runtimeTag+"<script type=module src=/src/main.ts></script>" || rep.URL != Origin+"/" {
+	if body, rep, err := get(t, a, Origin+"/", page.KindDocument); err != nil || rep.Status != 200 || body != "<!doctype html><script type=module src=/src/main.ts></script>" || rep.URL != Origin+"/" {
 		t.Errorf("GET /: %d %q from %s, %v", rep.Status, body, rep.URL, err)
 	}
 	if body, _, err := get(t, a, Origin+"/src/main.ts?t=1", page.KindModule); err != nil || body != `export const q = "t=1"` {
@@ -155,41 +159,38 @@ func TestDevServerAndNetwork(t *testing.T) {
 	if len(accepts) < 2 || !strings.HasPrefix(accepts[0], "text/html") || accepts[1] != "*/*" {
 		t.Errorf("Accept headers sent: %q", accepts)
 	}
-	// Other origins are the network's.
-	if body, rep, err := get(t, a, dev.URL+"/src/main.ts?x", page.KindOther); err != nil || rep.Status != 200 || body != `export const q = "x"` || rep.URL != dev.URL+"/src/main.ts?x" {
-		t.Errorf("GET %s/src/main.ts: %d %q %v", dev.URL, rep.Status, body, err)
-	}
-	if _, err := a.fetch(&browser.Request{URL: dev.URL + "/nothing", Kind: page.KindImage}); err == nil {
-		t.Error("an image the network has not loaded")
+	// Other origins are left to the browser's network.
+	if _, err := a.fetch(&browser.Request{URL: dev.URL + "/src/main.ts?x", Kind: page.KindOther}); !errors.Is(err, browser.ErrNetwork) {
+		t.Errorf("a request to another origin: %v, want it left to the network", err)
 	}
 	if _, err := New(Options{DevServer: "localhost:5173"}); err == nil {
 		t.Error("a DevServer with no scheme was taken")
 	}
 }
 
-// TestBridgeOrigin checks that only the app's own pages reach Go.
+// TestBridgeOrigin checks that only the app's own documents reach Go.
 func TestBridgeOrigin(t *testing.T) {
 	a, err := New(Options{Assets: frontend, Bind: []any{&Calc{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := []byte(`{"method":"desktop.Calc.Add","args":[1,2]}`)
+	args := []json.RawMessage{json.RawMessage(`"call"`), json.RawMessage(`"desktop.Calc.Add"`), json.RawMessage(`[1,2]`)}
 	for _, c := range []struct {
-		from, method string
-		status       int
-		body         string
+		origin string
+		want   string
 	}{
-		{Origin + "/", "POST", 200, `{"result":3}`},
-		{Origin + "/deep/page?q", "POST", 200, `{"result":3}`},
-		{"https://example.com/", "POST", 403, "Forbidden"},
-		{"https://app.localhost.example.com/", "POST", 403, "Forbidden"},
-		{"", "POST", 403, "Forbidden"},
-		{Origin + "/", "GET", 405, "Method Not Allowed"},
+		{Origin, "3"},
+		{"https://example.com", "desktop: https://example.com is not the app's"},
+		{"https://app.localhost.example.com", "desktop: https://app.localhost.example.com is not the app's"},
+		{"null", "desktop: null is not the app's"},
 	} {
-		var rep browser.Reply
-		b, err := a.fetch(&browser.Request{URL: Origin + "/__desktop/call", Method: c.method, Body: call, Referrer: c.from, Reply: &rep})
-		if err != nil || rep.Status != c.status || string(b) != c.body {
-			t.Errorf("%s from %q: %d %q %v, want %d %q", c.method, c.from, rep.Status, b, err, c.status, c.body)
+		v, err := a.binding(context.Background(), js.BindingCall{URL: c.origin + "/", Origin: c.origin, Args: args})
+		got := fmt.Sprint(v)
+		if err != nil {
+			got = err.Error()
+		}
+		if got != c.want {
+			t.Errorf("from %s: %s, want %s", c.origin, got, c.want)
 		}
 	}
 }

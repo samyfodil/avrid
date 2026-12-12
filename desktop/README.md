@@ -3,7 +3,8 @@
 Package `desktop` makes a desktop app of a Go program and a web frontend: the frontend's HTML,
 CSS and JavaScript run in a native window that avrid renders, the Go program serves them, and the
 page calls the program's Go methods and exchanges events with it. It is the shape of Wails or
-Electron, on avrid: no system webview, no cgo, one Go binary.
+Electron, on avrid: no system webview, no cgo, one Go binary. The JavaScript is optional: an app
+can be HTML and CSS with Go doing all the rest ([Apps in Go alone](#apps-in-go-alone)).
 
 ```go
 //go:embed all:frontend
@@ -36,7 +37,8 @@ const text = await window.go.main.Greeter.Greet('Ada');   // "Hello, Ada!"
 await window.go.main.Greeter.Greet('').catch(e => e.message); // "who is there?"
 ```
 
-`examples/hello` is a complete app: `go run ./examples/hello` (from this directory).
+`examples/hello` is a complete app with a JavaScript frontend, `examples/todo` one with no
+JavaScript at all: `go run ./examples/hello` or `go run ./examples/todo` (from this directory).
 
 The module is its own (`github.com/samyfodil/avrid/desktop`), so avrid's own tests and
 dependencies stay as they are. Its tests run with no display and no network:
@@ -49,6 +51,8 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `Run(Options) error` | `New` and `App.Run`. |
 | `New(Options) (*App, error)` | Checks the options and the values to bind. |
 | `(*App).Run() error` | Opens the window, shows the frontend, runs until the window closes or `Quit`. Call it once, from `main`'s goroutine (macOS and Windows deliver window events to the thread that made the window). |
+| `(*App).RunIn(browser.Window) error` | `Run` in a window the program made, or one no one sees, as a test's. |
+| `(*App).Do(func(*page.Page))` | Runs Go on the page's goroutine with the document shown: how Go changes the document from elsewhere. Calls made before the window opens run once it has. |
 | `(*App).Quit()` | Closes the window, ending `Run`. |
 | `(*App).SetTitle(string)` | Sets the window's title. The page's `<title>` does not. |
 | `(*App).Emit(name, data any) error` | Sends an event, `data` as JSON, to its listeners in the page and in Go. |
@@ -68,8 +72,9 @@ Every `App` method is safe to call from any goroutine.
 | `Handler http.Handler` | Answers the requests to `Origin` that `Assets` has no file for, and those of methods other than GET and HEAD: an API of the app's own, generated files. |
 | `DevServer string` | The root URL of a frontend development server (Vite's, say), which serves the frontend in place of `Assets`. |
 | `Bind []any` | Pointers to the values whose methods the page calls. |
-| `OnStartup`, `OnDomReady`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), each time the frontend's document has been parsed, and once the window has closed. The context is the app's, done after `OnShutdown`. |
-| `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. |
+| `OnStartup`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), and once it has closed. The context is the app's, done after `OnShutdown`. |
+| `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
+| `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. Its `Bindings`, `InitScripts` and `Parsed` come after the app's own. |
 
 ## The origin
 
@@ -104,7 +109,8 @@ Each value in `Bind` is a pointer to a named type. Its exported methods are, in 
 - A panic rejects the call with `<method> panicked: <value>`, its stack printed to stderr; the
   app goes on.
 - A call with too few or too many arguments, or with one that does not decode, is rejected.
-- Calls run concurrently, each on a goroutine of its own, as the page's fetches do.
+- Calls run concurrently, each on a goroutine of its own. A call goes straight to Go, as a
+  function avrid puts on the page's window; nothing goes through HTTP.
 
 `New` fails on what cannot be carried as JSON: variadic methods, more than two results, channels,
 funcs and complex numbers in the parameters or results or the types they hold, maps with keys
@@ -149,55 +155,54 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 
 Events are one bus: an event reaches every listener of its name, in the page and in Go, whichever
 side emitted it. Each carries one value, as JSON. Go's listeners run on the goroutine that emits:
-the caller of `Emit`, or the request of the page's `EventsEmit`. Events Go emits wait for the page
-to take them, so those emitted in `OnStartup`, before the page listens, reach it once it does; at
-most 1024 wait, the oldest dropped past that. An event the page had not yet said it received when
-it reloaded may come to the new page again.
+the caller of `Emit`, or the call of the page's `EventsEmit`. Go hands the events it emits to the
+page as soon as the page's document is parsed and its scripts listen (`DOMContentLoaded`), so
+those emitted in `OnStartup`, or while a document loads, wait for it; at most 1024 wait, the
+oldest dropped past that.
+
+## Apps in Go alone
+
+An app needs no JavaScript. `OnDomReady` hands Go each document as it is parsed; Go reads and
+changes it with avrid's DOM (`page.Page`, `page.Node`: `QuerySelector`, `CreateElement`,
+`AppendChild`, `SetText`, `SetAttr`, `Value`, `Checked`, …) and adds the listeners its events call:
+
+```go
+OnDomReady: func(ctx context.Context, p *page.Page) {
+	save, _ := p.Document().QuerySelector("#save")
+	save.AddEventListener("click", func(e *page.Event) {
+		store.Save()
+	}, page.ListenerOptions{})
+},
+```
+
+A listener, `OnDomReady` and what `App.Do` runs are called on the page's goroutine, so they may
+touch the document and need no lock among themselves; the window waits while they run, so long
+work goes to a goroutine of its own, which hands its result back with `App.Do`. A listener on an
+element that holds others takes their events too (`e.Target`, `Closest`, `Matches`), which suits
+lists Go rebuilds. Listeners belong to their document: `OnDomReady` adds them again to each one. A panic there crashes the
+page, as a crashed renderer does in Chrome: the window shows avrid's crash page, `Browser.Error`
+gets the panic with its stack, and the program, with its state, goes on.
+`examples/todo` is such an app; its test drives it as a user would, in a window no one sees.
 
 ## How it works, and its limits
 
-A windowed `browser.Tab` has no API yet for Go to call into its page (the automation API's
-`Page.Evaluate` is for pages with no window), so the bridge is built on what a tab has,
-`browser.Options.Fetch`, which answers every request it makes:
+The app is a `browser.Tab` in the window, and talks to its page through what avrid's core gives a
+program that runs a tab:
 
-- **Injection.** Each HTML document from `Origin` gets `<script src="/__desktop/runtime.js">`
-  first, after its doctype (and comments before it), so the runtime runs before the page's own
-  scripts. `/__desktop/runtime.js` holds the names of the bound methods. A document in UTF-16 is
-  left alone.
-- **Calls and events from the page** are `POST`s to `/__desktop/call`, `/__desktop/emit`,
-  `/__desktop/title`, `/__desktop/quit` and `/__desktop/ready`, refused unless the page asking is
-  on `Origin`. `/__desktop/` is reserved.
-- **Events from Go** reach the page through a request it keeps open (`/__desktop/events`),
-  answered as soon as there are events, or empty after 20s, and asked again.
-- **The window.** The app's window is a wrapper around the native one that keeps the window's
-  title the app's and waits for the window's events in slices of at most 50ms, so that a title
-  set or a quit asked for from Go reaches it while it has no events of its own.
-- **The network.** Requests to other origins go through Go's `net/http`, not the browser's
-  network: none of Chrome's headers but the user agent and `Accept`, no cookie jar, no client
-  hints, no HTTP cache, no streamed responses (an `EventSource` gets its whole body at once, so a
-  never-ending stream never arrives), and WebSockets open without cookies.
+- **The runtime** is an init script (`browser.Options.InitScripts`): it runs first in each
+  document, before the page's own scripts, and only the app's own documents (on `Origin`) set
+  up `window.go` and `window.runtime`.
+- **Calls and events from the page** call one Go function avrid puts on each window
+  (`browser.Options.Bindings`), which the runtime takes off the window before the page's scripts
+  run. Go refuses a call from any origin but `Origin`.
+- **Events from Go** go to the page as Go emits them (`Tab.Evaluate`), once its document is
+  parsed; none are asked for.
+- **The window** sleeps while nothing happens: `App.SetTitle` and `Quit` wake it, and the page's
+  goroutine sleeps while a bound method runs, until its result wakes it.
+- **The network.** Requests to other origins go to avrid's own network (`browser.ErrNetwork`), with
+  Chrome's headers, cookies, the HTTP cache, streams and WebSockets.
 - **Development server.** Requests are proxied to it and the page stays at `Origin`. A
   development server's hot reload over a WebSocket has to be pointed at the server itself (Vite:
   `server.hmr.host`/`port`); this is untested.
-- An idle app costs about 1.5% of a core more than an idle page: while a fetch is in flight
-  (the open request for events), the page's runtime looks for its response every 10ms.
 - No file dialogs, menus, tray, multiple windows, `OnBeforeClose`, or window size and position
   from Go yet.
-
-### What avrid's core could add
-
-- **Calling into a windowed tab's page from Go**: `Tab.Evaluate`, as `Page.Evaluate` does for
-  the automation API's pages, or running a function on the page's goroutine with its
-  `js.Runtime` (`js.Runtime.VM()` would then take native bindings). Events from Go would then be
-  dispatched directly, with no request kept open, and calls answered without HTTP.
-- **Init scripts**: a script run in every document before its own, in place of rewriting HTML;
-  and **exposed bindings**: a function in the page that calls Go, in place of the `POST`s.
-- **Waking the window's goroutine**: `browser.Run`'s window goroutine waits in `Poll(-1)` while
-  the page is idle and nothing can wake it, so `Browser.Stop` (and a frame the page hands it)
-  waits for the next native event; the 50ms slices work around it. A `Wake` on `window.Window`
-  that posts an event to its own queue would end the slices.
-- **The browser's network for `Fetch`'s other requests**: a `Fetch` that answers some requests
-  and leaves the rest to the browser's own network, streams and WebSockets included, would give
-  the app's page Chrome's network everywhere but `Origin`.
-- **No polling for fetches in flight**: the runtime is woken (`Options.Wake`) as a fetch's
-  response comes, so it need not also look every 10ms.

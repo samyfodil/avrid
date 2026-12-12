@@ -3,13 +3,12 @@ package desktop
 import (
 	"encoding/json"
 	"sync"
-	"time"
 )
 
-// An event is one the page has yet to take: its number, counted from 1,
+// An event is one Go emitted for the page: its number, counted from 1,
 // its name and its data as JSON.
 type event struct {
-	ID   int64           `json:"id"`
+	id   int64
 	Name string          `json:"name"`
 	Data json.RawMessage `json:"data"`
 }
@@ -19,21 +18,22 @@ type event struct {
 const maxQueued = 1024
 
 // events carries events between Go and the page: Go's listeners are
-// called as an event is emitted, on either side, and the page takes those
-// Go emits, as it asks for them, until it says it has them.
+// called as an event is emitted, on either side, and those Go emits wait
+// in queue until the page takes them.
 type events struct {
 	mu        sync.Mutex
 	listeners map[string][]*listener
 	queue     []event
 	last      int64
-	// ready is closed as an event is queued, for the page waiting for one.
-	ready chan struct{}
+	// kick wakes the goroutine handing the queue to the page, as an event
+	// is queued or the page comes to take them.
+	kick chan struct{}
 }
 
 type listener struct{ fn func(json.RawMessage) }
 
 func newEvents() *events {
-	return &events{listeners: map[string][]*listener{}, ready: make(chan struct{})}
+	return &events{listeners: map[string][]*listener{}, kick: make(chan struct{}, 1)}
 }
 
 func (e *events) on(name string, fn func(json.RawMessage)) func() {
@@ -71,42 +71,46 @@ func (e *events) notify(name string, data json.RawMessage) {
 func (e *events) emit(name string, data json.RawMessage) {
 	e.mu.Lock()
 	e.last++
-	e.queue = append(e.queue, event{ID: e.last, Name: name, Data: data})
+	e.queue = append(e.queue, event{id: e.last, Name: name, Data: data})
 	if n := len(e.queue) - maxQueued; n > 0 {
 		e.queue = append(e.queue[:0], e.queue[n:]...)
 	}
-	close(e.ready)
-	e.ready = make(chan struct{})
 	e.mu.Unlock()
+	e.wake()
 	e.notify(name, data)
 }
 
-// take is the events queued after the one numbered after, which the page
-// has, waiting up to wait for one if there are none, or until done is
-// closed.
-func (e *events) take(after int64, wait time.Duration, done <-chan struct{}) []event {
-	t := time.NewTimer(wait)
-	defer t.Stop()
+// wake has deliver look at the queue again.
+func (e *events) wake() {
+	select {
+	case e.kick <- struct{}{}:
+	default:
+	}
+}
+
+// deliver hands the page the events queued, in order, each time it is
+// woken, until done is closed: send reports whether the page took them,
+// and those it did not take wait for the next time.
+func (e *events) deliver(done <-chan struct{}, send func([]event) bool) {
 	for {
+		select {
+		case <-e.kick:
+		case <-done:
+			return
+		}
+		e.mu.Lock()
+		evs := append([]event(nil), e.queue...)
+		e.mu.Unlock()
+		if len(evs) == 0 || !send(evs) {
+			continue
+		}
+		sent := evs[len(evs)-1].id
 		e.mu.Lock()
 		i := 0
-		for i < len(e.queue) && e.queue[i].ID <= after {
+		for i < len(e.queue) && e.queue[i].id <= sent {
 			i++
 		}
 		e.queue = e.queue[i:]
-		if len(e.queue) > 0 {
-			evs := append([]event(nil), e.queue...)
-			e.mu.Unlock()
-			return evs
-		}
-		ready := e.ready
 		e.mu.Unlock()
-		select {
-		case <-ready:
-		case <-t.C:
-			return nil
-		case <-done:
-			return nil
-		}
 	}
 }
