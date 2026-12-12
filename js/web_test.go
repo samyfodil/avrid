@@ -388,7 +388,8 @@ try { CSS.supports(); } catch (e) { console.log(e.name); }
 
 // TestTokenLists checks the token lists that have supported tokens, an
 // iframe's sandbox, which Google's sign-in page adds the tokens it
-// supports to, and the link types, against Chrome.
+// supports to, and the link types, and their iterators, which walk the
+// list as it is when they step, against Chrome.
 func TestTokenLists(t *testing.T) {
 	l := &logger{t: t}
 	r, err := Open([]byte(`<script>
@@ -400,12 +401,17 @@ f.sandbox = 'allow-popups';
 const a = document.createElement('a'), l = document.createElement('link');
 console.log(f.getAttribute('sandbox'), a.relList.supports('noopener'), l.relList.supports('stylesheet'), l.relList === l.relList);
 try { document.documentElement.classList.supports('x'); } catch (e) { console.log(e.name, e.message); }
+const d = document.createElement('div'), cl = d.classList, P = DOMTokenList.prototype;
+d.className = 'a b a  c';
+console.log(typeof cl.values, typeof cl.keys, typeof cl.entries, P.values === P[Symbol.iterator], P.values.name, P.keys.name, P.entries.name, P.values.length);
+console.log([...cl.values()].join(','), [...cl.keys()].join(','), JSON.stringify([...cl.entries()]), Object.prototype.toString.call(cl.values()), [...cl].join(','), new Set(cl.values()).size);
+const it = cl.values(); cl.add('z'); console.log([...it].join(','));
 </script>`), page.Options{Width: 100, Height: 100}, l.opt())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	want := "log: allow-scripts allow-same-origin true true false 2|log: allow-popups true true true|log: TypeError Failed to execute 'supports' on 'DOMTokenList': DOMTokenList has no supported tokens."
+	want := "log: allow-scripts allow-same-origin true true false 2|log: allow-popups true true true|log: TypeError Failed to execute 'supports' on 'DOMTokenList': DOMTokenList has no supported tokens.|log: function function function true values keys entries 0|log: a,b,c 0,1,2 [[0,\"a\"],[1,\"b\"],[2,\"c\"]] [object Array Iterator] a,b,c 3|log: a,b,c,z"
 	if got := strings.Join(l.out, "|"); got != want {
 		t.Fatalf("console:\n%s\nwant\n%s", got, want)
 	}

@@ -2270,9 +2270,17 @@ class DOMTokenList {
 		return this.#supported.has(String(t).toLowerCase());
 	}
 	forEach(fn, self = undefined) { [...new Set(attrTokens(this.#el, this.#attr))].forEach(fn, self); }
-	[Symbol.iterator]() { return new Set(attrTokens(this.#el, this.#attr))[Symbol.iterator](); }
 	toString() { return this.value; }
 }
+// tokenView is list's tokens as an array-like read when indexed, which
+// Array's iterators walk as Web IDL's iterate a value iterable: live.
+const tokenView = list => new Proxy({}, { get: (_, k) => k === 'length' ? list.length : list.item(Number(k)) });
+Object.defineProperties(DOMTokenList.prototype, {
+	entries: method({ entries() { return Array.prototype.entries.call(tokenView(this)); } }.entries),
+	keys: method({ keys() { return Array.prototype.keys.call(tokenView(this)); } }.keys),
+	values: method({ values() { return Array.prototype.values.call(tokenView(this)); } }.values),
+});
+Object.defineProperty(DOMTokenList.prototype, Symbol.iterator, method(DOMTokenList.prototype.values));
 // tokenList is el's one DOMTokenList of attribute attr.
 const tokenLists = S.tokenLists ??= new WeakMap();
 const tokenList = (el, attr, supported) => {
