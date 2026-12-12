@@ -1,6 +1,7 @@
 package js
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"slices"
@@ -550,7 +551,13 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 	})
 	set("origin", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.origin()), nil })
 	set("setURL", none)
-	set("navigate", none)
+	set("navigate", func(c wjs.FunctionCall) (wjs.Value, error) {
+		// The frame loads the document as a task, after the script that
+		// asked, which runs in the window its load closes.
+		el, u, policy := b.el, c.Argument(0).String(), cmp.Or(r.navPolicy, r.page.ReferrerPolicy())
+		r.queueTask(func() { r.navigateFrame(el, u, nil, policy) })
+		return wjs.Value{}, nil
+	})
 	set("traverse", none)
 	set("sessionLength", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sessionLength()), nil })
 	set("sessionGo", func(c wjs.FunctionCall) (wjs.Value, error) {

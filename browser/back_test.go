@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestBackChrome has a page whose form a user fills in, whose history
@@ -305,6 +307,50 @@ func TestBackReferrerChrome(t *testing.T) {
 		}
 		if a != b {
 			t.Errorf("line %d:\n got %s\nwant %s", i+1, a, b)
+		}
+	}
+}
+
+// TestLocationBaseChrome checks that location's setters and
+// window.open parse a URL against the document's base URL, as Chrome 143
+// does, not its URL.
+func TestLocationBaseChrome(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<!doctype html><base href="/sub/dir/"><title>t</title>`)
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, c := range []struct{ js, want string }{
+		{"location.href='x'", "/sub/dir/x"},
+		{"location.assign('y?q')", "/sub/dir/y?q"},
+		{"location.replace('../z')", "/sub/z"},
+		{"window.open('w','_self')", "/sub/dir/w"},
+		{"location='v'", "/sub/dir/v"},
+	} {
+		if _, err := p.Goto(ctx, srv.URL+"/p", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Evaluate(ctx, c.js, nil); err != nil {
+			t.Fatalf("%s: %v", c.js, err)
+		}
+		if err := p.WaitForURL(ctx, Glob(srv.URL+c.want), GotoOptions{}); err != nil {
+			at, _ := p.URL(ctx)
+			t.Errorf("%s: at %s, want %s: %v", c.js, at, c.want, err)
 		}
 	}
 }

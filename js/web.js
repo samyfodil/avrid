@@ -681,7 +681,9 @@ function commit(kind, to, o = {}) {
 // document. how has the element that navigates it, a form's submission,
 // whether it reloads the document, and what the navigation API gives.
 function navigate(u, replace, how = {}) {
-	const to = new g.URL(String(u), here().href);
+	// A URL is parsed against the document's base URL, which an
+	// about:blank document has from its creator.
+	const to = new g.URL(String(u), h.base());
 	if (to.protocol === 'javascript:') {
 		if (how.form) h.post(how.form.id, null);
 		how.result?.abort();

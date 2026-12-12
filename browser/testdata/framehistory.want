@@ -453,3 +453,73 @@ P2 top history.back()
 P2 framev 'kept ?a: ' + navigation.entries().some(e => e.url.endsWith('?a')) -> kept ?a: false
   top len=3 at=/p state=null log: 
   frame len=3 at=/f1 state=null log: 
+B1 goto /pe2
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state=null log: 
+B1 frame history.pushState({b:1},'')
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state={"b":1} log: 
+B1 frame location.hash='h'
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank#h state=null log: 
+B1 framev location.href -> about:blank#h
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank#h state=null log: 
+B1 top history.pushState({t:1},'','?t')
+  top len=3 at=/pe2?t state={"t":1} log: 
+  frame len=3 at=blank#h state=null log: 
+B1 back  -> null
+  top len=3 at=/pe2 state=null log: popstate null /pe2
+  frame len=3 at=blank#h state=null log: 
+B1 framev location.href + ' ' + JSON.stringify(history.state) -> about:blank#h null
+  top len=3 at=/pe2 state=null log: 
+  frame len=3 at=blank#h state=null log: 
+B2 goto /pe2
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state=null log: 
+B2 frame history.replaceState({r:1},'')
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state={"r":1} log: 
+B2 frame history.pushState(null,'','about:blank#x')
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank#x state=null log: 
+B2 framev location.href -> about:blank#x
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank#x state=null log: 
+B2 top fr.contentWindow.History.prototype.pushState.call(history, {y:1}, '', '?y')
+  top len=3 at=/pe2?y state={"y":1} log: 
+  frame len=3 at=blank#x state=null log: 
+B2 back  -> null
+  top len=3 at=/pe2 state=null log: popstate null /pe2
+  frame len=3 at=blank#x state=null log: 
+B2 forward  -> null
+  top len=3 at=/pe2?y state={"y":1} log: popstate {"y":1} /pe2?y
+  frame len=3 at=blank#x state=null log: 
+B3 goto /pe2
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state=null log: 
+B3 frame history.pushState({b:1},'')
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state={"b":1} log: 
+B3 frame location.href='/f1'
+  top len=2 at=/pe2 state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+  seen GET /f1
+B3 top history.pushState(null,'','?t')
+  top len=3 at=/pe2?t state=null log: 
+  frame len=3 at=/f1 state=null log: 
+B3 back  -> null
+  top len=3 at=/pe2 state=null log: popstate null /pe2
+  frame len=3 at=/f1 state=null log: 
+B4 goto /pe2
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state=null log: 
+B4 frame location.hash='a'
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank#a state=null log: 
+B4 frame location.hash='b'
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank#b state=null log: 
+B4 framev history.length + ' ' + location.href -> 2 about:blank#b
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank#b state=null log: 

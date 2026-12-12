@@ -120,6 +120,14 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			{"framev", navFwd}, {"frame", "history.back()"}, {"framev", navFwd}}},
 		{"P2", []act{{"goto", "/p"}, {"frame", "history.pushState(null,'','?a')"}, {"frame", "history.back()"}, {"frame", "location.href='/f2'"},
 			{"top", "history.back()"}, {"framev", "'kept ?a: ' + navigation.entries().some(e => e.url.endsWith('?a'))"}}},
+		// A frame on its initial about:blank adds no entries: its pushState,
+		// fragments and navigations replace.
+		{"B1", []act{{"goto", "/pe2"}, {"frame", "history.pushState({b:1},'')"}, {"frame", "location.hash='h'"}, {"framev", "location.href"},
+			{"top", "history.pushState({t:1},'','?t')"}, {"back", ""}, {"framev", "location.href + ' ' + JSON.stringify(history.state)"}}},
+		{"B2", []act{{"goto", "/pe2"}, {"frame", "history.replaceState({r:1},'')"}, {"frame", "history.pushState(null,'','about:blank#x')"}, {"framev", "location.href"},
+			{"top", "fr.contentWindow.History.prototype.pushState.call(history, {y:1}, '', '?y')"}, {"back", ""}, {"forward", ""}}},
+		{"B3", []act{{"goto", "/pe2"}, {"frame", "history.pushState({b:1},'')"}, {"frame", "location.href='/f1'"}, {"top", "history.pushState(null,'','?t')"}, {"back", ""}}},
+		{"B4", []act{{"goto", "/pe2"}, {"frame", "location.hash='a'"}, {"frame", "location.hash='b'"}, {"framev", "history.length + ' ' + location.href"}}},
 	}
 	const show = `() => 'len=' + history.length + ' at=' + location.pathname + location.search + location.hash + ' state=' + JSON.stringify(history.state) + ' log: ' + (window.log || []).splice(0).join(' | ')`
 	var out []string
