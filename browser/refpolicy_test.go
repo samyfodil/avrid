@@ -26,9 +26,9 @@ import (
 // and Request's referrerPolicy and referrer, their errors and what they
 // give back; the one a style sheet's own requests have, from its URL, by
 // its Referrer-Policy header or the default one; and the one a redirect's
-// Referrer-Policy header sets for the next hop. Each page of
-// testdata/refpolicy/pages.json is loaded in turn, with OTHER another
-// origin on the same server.
+// Referrer-Policy header sets for the next hop, and the document.referrer
+// of a document it leads to. Each page of testdata/refpolicy/pages.json is
+// loaded in turn, with OTHER another origin on the same server.
 func TestReferrerPolicyChrome(t *testing.T) {
 	src, err := os.ReadFile("testdata/refpolicy/pages.json")
 	if err != nil {

@@ -245,7 +245,7 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 				return nil, errors.New(fa.GetError())
 			}
 			if r.Reply != nil && fa.Reply != nil {
-				*r.Reply = Reply{Status: int(fa.Reply.Status), Header: fromHeaders(fa.Reply.Header), URL: fa.Reply.Url}
+				*r.Reply = Reply{Status: int(fa.Reply.Status), Header: fromHeaders(fa.Reply.Header), URL: fa.Reply.Url, ReferrerPolicy: fa.Reply.ReferrerPolicy}
 			}
 			return fa.Body, nil
 		}

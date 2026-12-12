@@ -30,5 +30,9 @@
  "h": {
   "header": "",
   "body": "<link rel=stylesheet href=\"/s.css?rp=no-referrer&i=sbg2.png&s=p\"><link rel=stylesheet href=\"OTHER/s.css?rp=origin&i=sbg3.png&s=span\"><link rel=stylesheet href=\"/s.css?rp=bogus&i=sbg4.png&s=b\"><p>x</p><span>y</span><b>z</b>"
+ },
+ "i": {
+  "header": "",
+  "body": "<iframe src=\"/r?to=%2Fn10&rp=no-referrer\"></iframe><iframe src=\"/r?to=OTHER%2Fn11&rp=unsafe-url\"></iframe><a id=l href=\"/r?to=OTHER%2Fn12&rp=no-referrer\">12</a><script>setTimeout(() => l.click(), 300)</script>"
  }
 }

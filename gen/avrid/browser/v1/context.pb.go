@@ -1998,13 +1998,16 @@ func (x *FetchRequest) GetReferrerPolicy() string {
 }
 
 type Reply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        int32                  `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
-	Header        []*Header              `protobuf:"bytes,2,rep,name=header,proto3" json:"header,omitempty"`
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	StatusText    string                 `protobuf:"bytes,4,opt,name=status_text,json=statusText,proto3" json:"status_text,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Status     int32                  `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
+	Header     []*Header              `protobuf:"bytes,2,rep,name=header,proto3" json:"header,omitempty"`
+	Url        string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	StatusText string                 `protobuf:"bytes,4,opt,name=status_text,json=statusText,proto3" json:"status_text,omitempty"`
+	// referrer_policy is the referrer policy a redirect's Referrer-Policy
+	// header set for the request's last hop, empty if none did.
+	ReferrerPolicy string `protobuf:"bytes,5,opt,name=referrer_policy,json=referrerPolicy,proto3" json:"referrer_policy,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Reply) Reset() {
@@ -2061,6 +2064,13 @@ func (x *Reply) GetUrl() string {
 func (x *Reply) GetStatusText() string {
 	if x != nil {
 		return x.StatusText
+	}
+	return ""
+}
+
+func (x *Reply) GetReferrerPolicy() string {
+	if x != nil {
+		return x.ReferrerPolicy
 	}
 	return ""
 }
@@ -7946,13 +7956,14 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"wantsReply\x12\x1c\n" +
 	"\tinitiator\x18\f \x01(\tR\tinitiator\x12'\n" +
 	"\x0fredirected_from\x18\r \x01(\x04R\x0eredirectedFrom\x12'\n" +
-	"\x0freferrer_policy\x18\x0e \x01(\tR\x0ereferrerPolicy\"\x84\x01\n" +
+	"\x0freferrer_policy\x18\x0e \x01(\tR\x0ereferrerPolicy\"\xad\x01\n" +
 	"\x05Reply\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x120\n" +
 	"\x06header\x18\x02 \x03(\v2\x18.avrid.browser.v1.HeaderR\x06header\x12\x10\n" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x12\x1f\n" +
 	"\vstatus_text\x18\x04 \x01(\tR\n" +
-	"statusText\"(\n" +
+	"statusText\x12'\n" +
+	"\x0freferrer_policy\x18\x05 \x01(\tR\x0ereferrerPolicy\"(\n" +
 	"\rCancelRequest\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\x04R\x06callId\"\x10\n" +
 	"\x0eCancelResponse\"\x0e\n" +

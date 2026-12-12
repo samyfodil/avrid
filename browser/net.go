@@ -110,6 +110,9 @@ type Reply struct {
 	Header     http.Header
 	// URL is where the response came from, after redirects.
 	URL string
+	// ReferrerPolicy is the referrer policy a redirect's Referrer-Policy
+	// header set for the request's last hop, "" if none did.
+	ReferrerPolicy string
 }
 
 // self is the request r is a changed copy of, or r.
@@ -192,7 +195,11 @@ func (n *network) fetch(r *Request) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		return answered(r, Reply{Status: resp.StatusCode, StatusText: statusText(resp), Header: resp.Header, URL: resp.Request.URL.String()}, body)
+		rep := Reply{Status: resp.StatusCode, StatusText: statusText(resp), Header: resp.Header, URL: resp.Request.URL.String()}
+		if f, ok := resp.Request.Context().Value(requestKey{}).(*flight); ok && f.policy != r.ReferrerPolicy {
+			rep.ReferrerPolicy = f.policy
+		}
+		return answered(r, rep, body)
 	}
 	return nil, errors.New("cannot load " + r.URL)
 }

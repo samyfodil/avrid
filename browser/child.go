@@ -274,7 +274,7 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 			}
 			a.Body = body
 			if r.Reply != nil {
-				a.Reply = &browserv1.Reply{Status: int32(r.Reply.Status), Header: toHeaders(r.Reply.Header), Url: r.Reply.URL}
+				a.Reply = &browserv1.Reply{Status: int32(r.Reply.Status), Header: toHeaders(r.Reply.Header), Url: r.Reply.URL, ReferrerPolicy: r.Reply.ReferrerPolicy}
 			}
 			ch.answer(&browserv1.EventsRequest{QuestionId: ev.QuestionId, Answer: &browserv1.EventsRequest_Fetch{Fetch: a}})
 		}()

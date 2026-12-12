@@ -269,6 +269,9 @@ message Reply {
   repeated Header header = 2;
   string url = 3;
   string status_text = 4;
+  // referrer_policy is the referrer policy a redirect's Referrer-Policy
+  // header set for the request's last hop, empty if none did.
+  string referrer_policy = 5;
 }
 
 message CancelRequest {

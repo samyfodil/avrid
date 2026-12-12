@@ -124,9 +124,10 @@ type frameLoad struct {
 	// travel is the entry of the session history a traversal loads the
 	// document as.
 	travel *frameEntry
-	// policy is the referrer policy the document was asked for by, and
-	// docPolicy the one its Referrer-Policy header gives it.
-	policy, docPolicy string
+	// policy is the referrer policy the document was asked for by, hop
+	// the one a redirect's Referrer-Policy header set for the last hop of
+	// its request, and docPolicy the one its own header gives it.
+	policy, hop, docPolicy string
 }
 
 // prefetched is a resource a frame's document was prefetched with, and
@@ -437,7 +438,7 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 		}
 		docPolicy := page.HeaderReferrerPolicy(resp.Header.Values("Referrer-Policy"))
 		send(frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, docPolicy, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
-			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel, policy: policy, docPolicy: docPolicy})
+			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel, policy: policy, hop: resp.ReferrerPolicy, docPolicy: docPolicy})
 	}, func(err error) { send(frameLoad{err: err}) })
 }
 
@@ -820,7 +821,8 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 
 // frameReferrer is the referrer of the document a frame shows from load
 // l, as the page at from fetched it by the load's referrer policy: again
-// against where a redirect took it, from the referrer it had.
+// against where a redirect took it, from the referrer it had, or from the
+// Referer of its last hop if a redirect set that hop's policy.
 func frameReferrer(from string, l frameLoad) string {
 	if l.user {
 		return ""
@@ -834,8 +836,12 @@ func frameReferrer(from string, l frameLoad) string {
 	if err != nil {
 		return ""
 	}
+	at, err := url.Parse(l.url)
+	if err == nil && l.hop != "" {
+		return DocumentReferrer(from, at, pol, l.hop)
+	}
 	ref := Referrer(from, to, pol)
-	if at, err := url.Parse(l.url); err == nil && !l.srcdoc && at.Scheme+"://"+at.Host != to.Scheme+"://"+to.Host {
+	if err == nil && !l.srcdoc && at.Scheme+"://"+at.Host != to.Scheme+"://"+to.Host {
 		ref = Referrer(ref, at, pol)
 	}
 	return ref

@@ -445,9 +445,9 @@ func (b *Tab) start(to navigation, from string) {
 					l.mu.Lock()
 					l.url = at
 					l.mu.Unlock()
-					if v, err := url.Parse(at); err == nil {
-						opt.Referrer = js.Referrer(from, v, to.policy)
-					}
+				}
+				if v, err := url.Parse(at); err == nil {
+					opt.Referrer = js.DocumentReferrer(from, v, to.policy, l.reply.ReferrerPolicy)
 				}
 				popt.ReferrerPolicy = page.HeaderReferrerPolicy(l.reply.Header.Values("Referrer-Policy"))
 			}
@@ -615,7 +615,8 @@ func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 	if typ == "opaque" {
 		return &js.Response{Type: typ, Header: http.Header{}, Timing: *r.Timing}, nil
 	}
-	return &js.Response{Type: typ, Status: rep.Status, StatusText: rep.StatusText, Header: corsFiltered(rep.Header, typ, r.cors), Body: body, URL: rep.URL, Timing: *r.Timing}, nil
+	return &js.Response{Type: typ, Status: rep.Status, StatusText: rep.StatusText, Header: corsFiltered(rep.Header, typ, r.cors), Body: body, URL: rep.URL, Timing: *r.Timing,
+		ReferrerPolicy: rep.ReferrerPolicy}, nil
 }
 
 // scriptRequest is the request req, of a script of the page at from.

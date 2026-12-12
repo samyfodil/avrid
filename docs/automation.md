@@ -848,22 +848,23 @@ document, where Chrome's has the frame's entries of its other documents of the s
 
 Each hop of a redirected request has the Referer its referrer policy gives from its page to the
 hop's URL, as in Chrome (`TestRedirectReferrerChrome`), and a redirect's `Referrer-Policy` header
-sets the policy of the hops after it. A document's referrer policy is the last one its
-`Referrer-Policy` header names that Chrome knows, none if a token it does not know has a character
-other than a letter or a hyphen, until a `<meta name=referrer>` sets another: as the parser or a
-script puts one in the document, or changes its name or content, one token, the legacy keywords
-too; taking it out leaves the policy. A srcdoc frame has its parent's. What the document fetches
-goes by it, or by the `referrerpolicy` of an image, a script, a style sheet link, a frame or a link
-followed, at the top or in a frame; a link's `rel=noreferrer` sends none, and leaves
+sets the policy of the hops after it; a document's `document.referrer` is then the Referer of its
+last hop, by the navigation's own policy again, as in Chrome. A document's referrer policy is the
+last one its `Referrer-Policy` header names that Chrome knows, none if a token it does not know has
+a character other than a letter or a hyphen, until a `<meta name=referrer>` sets another: as the
+parser or a script puts one in the document, or changes its name or content, one token, the legacy
+keywords too; taking it out leaves the policy. A srcdoc frame has its parent's. What the document
+fetches goes by it, or by the `referrerpolicy` of an image, a script, a style sheet link, a frame
+or a link followed, at the top or in a frame; a link's `rel=noreferrer` sends none, and leaves
 `document.referrer` empty, where a form's, as in Chrome, does nothing. The preload scanner reads
 both. A style sheet's own requests, its imports, fonts and images, have its URL as their referrer,
 by the policy its own `Referrer-Policy` header gives it, else the default one. `fetch` and
 `Request` take `referrerPolicy` and `referrer`, with Chrome's errors, and give them back; `fetch`
 takes the document's policy as it is called. `TestReferrerPolicyChrome` checks all of this against
-Chrome 143 through Playwright 1.58. Not there yet: the policy a redirect's header sets for a
-document's `document.referrer`, `noreferrer` in `window.open`, the console error Chrome logs for a
-`<meta name=referrer>` it cannot read, and the policy of an image a script makes, which avrid takes
-as it fetches it, at the next rendering, where Chrome takes it as its source is set.
+Chrome 143 through Playwright 1.58. Not there yet: `noreferrer` in `window.open`, the console error
+Chrome logs for a `<meta name=referrer>` it cannot read, and the policy of an image a script makes,
+which avrid takes as it fetches it, at the next rendering, where Chrome takes it as its source is
+set.
 
 ## Back, forward and reload
 
