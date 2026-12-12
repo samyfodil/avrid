@@ -154,7 +154,7 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 		e.colFrac = pagemem.NewVec[[2]float32](e.scratch, 8)
 		e.colPins = pagemem.NewVec[colPin](e.scratch, 8)
 	}
-	c0, p0, q0, pin0 := e.list.Cmds.Len(), e.colPieces.Len(), e.colFirst.Len(), e.colPins.Len()
+	c0, p0, q0, pin0, a0 := e.list.Cmds.Len(), e.colPieces.Len(), e.colFirst.Len(), e.colPins.Len(), e.pend.Len()
 	// A container inside another's columns lays out its own.
 	outer := e.colMap
 	e.colMap = colMap{}
@@ -204,6 +204,7 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 		e.colPieces.Truncate(p0)
 		e.colMap = colMap{on: true, p0: p0, f0: q0, f1: e.colFirst.Len(), r0: k0, next: q0, y: y}
 		e.colFlow(n, x, mc.w, mc.avail, y, st, p0)
+		e.colAbs(n, a0)
 		e.colMap = colMap{}
 		ps = e.colPieces.Slice()[p0:]
 	}
@@ -620,7 +621,7 @@ func (e *engine) moveToColumns(c0 int, ps []colPiece, firsts []int32, fs []colFr
 // just a background color and borders. It reports whether it did.
 func (e *engine) colSlices(s *style.Style, bg int, x, top, w, bottom float32) bool {
 	cm := &e.colMap
-	if !cm.on || !e.colRec || e.colMerge >= 0 || bg < 0 || s.Flags&style.Hidden != 0 {
+	if !cm.on || !e.colRec && !e.colOOF || e.colRec && e.colMerge >= 0 || bg < 0 || s.Flags&style.Hidden != 0 {
 		return false
 	}
 	deco := s.BgImage != 0
@@ -771,6 +772,35 @@ func (e *engine) colDecorate(s *style.Style, bg int, x, top, w, bottom float32, 
 		e.colPins.Push(colPin{c0: int32(c0), c1: int32(e.list.Cmds.Len()), k: int32(k)})
 	}
 	e.decoCut = 0
+}
+
+// colAbs lays out the absolute boxes pending from a0 whose containing
+// block is an inline box in multi-column container n, while the columns
+// of its content are known: each is broken across the columns as its
+// containing block is, which Chrome lays out in each column's piece of
+// the inline box.
+func (e *engine) colAbs(n dom.Ref, a0 int) {
+	for i := a0; i < e.pend.Len(); i++ {
+		p := e.pend.At(i)
+		if p.done || p.fixed || p.top {
+			continue
+		}
+		c := e.inlineCB(p.n)
+		if c == nil {
+			continue
+		}
+		a := c.n
+		for a != 0 && a != n {
+			a = e.doc.Parent(a)
+		}
+		if a == 0 {
+			continue
+		}
+		p.done = true
+		e.colOOF = true
+		e.absBox(*p, 0, 0, 0, 0)
+		e.colOOF = false
+	}
 }
 
 // colLine records a line of height h at l.y as a piece of a multi-column

@@ -306,6 +306,9 @@ type engine struct {
 	// whole, where its piece is.
 	decoCut   uint8
 	decoWhole [2]float32
+	// colOOF is set while an absolute box is laid out in the columns of
+	// the multi-column container its containing block is in.
+	colOOF bool
 	// The SVG shape being drawn (see svgpath.go), all made on first use.
 	svgPts     pagemem.Vec[font.Point]
 	svgSubs    pagemem.Vec[svgSub]

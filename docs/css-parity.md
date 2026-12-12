@@ -37,7 +37,7 @@ given end tags.
 | CSS2/zindex | 29 | 2 | 0 |
 | css-cascade | 21 | 1 | 0 |
 | css-display | 3 | 1 | 0 |
-| css-position | 64 | 43 | 9 (scrolling 9) |
+| css-position | 68 | 39 | 9 (scrolling 9) |
 | css-position/static-position | 26 | 10 | 0 |
 | css-sizing/aspect-ratio | 251 | 18 | 0 |
 | css-syntax | 1 | 0 | 0 |
@@ -61,9 +61,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1807** | **132** | **11** |
+| **Total** | **1811** | **128** | **11** |
 
-Of the tests that run, 1807 of 1939 pass.
+Of the tests that run, 1811 of 1939 pass.
 
 ## Failing tests
 
@@ -74,7 +74,7 @@ By reason:
 | changes the page from script, which is not run | 74 |
 | Chrome fails it too: avrid renders the test and the reference as Chrome does | 16 |
 | a float is not broken across columns, as the box of its height in the reference is | 8 |
-| an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome | 8 |
+| an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome | 4 |
 | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps | 3 |
 | print reftest (paged media) | 3 |
 | :visited never matches (no history) | 2 |
@@ -163,14 +163,10 @@ Each test:
 | css-position/position-absolute-dynamic-static-position.html | changes the page from script, which is not run |
 | css-position/position-absolute-iframe-print-001.sub.html | print reftest (paged media) |
 | css-position/position-absolute-iframe-print-002.sub.html | print reftest (paged media) |
-| css-position/position-absolute-in-inline-007a.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
-| css-position/position-absolute-in-inline-007b.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
-| css-position/position-absolute-in-inline-008a.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
-| css-position/position-absolute-in-inline-008b.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
-| css-position/position-absolute-in-inline-009.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
-| css-position/position-absolute-in-inline-010.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
-| css-position/position-absolute-in-inline-011.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
-| css-position/position-absolute-in-inline-012.html | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome |
+| css-position/position-absolute-in-inline-007b.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
+| css-position/position-absolute-in-inline-008b.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
+| css-position/position-absolute-in-inline-009.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
+| css-position/position-absolute-in-inline-010.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-fixed-dynamic-transformed-sibling.html | changes the page from script, which is not run |
 | css-position/position-relative-004.html | changes the page from script, which is not run |
 | css-position/position-relative-005.html | changes the page from script, which is not run |
@@ -347,9 +343,11 @@ Each test:
   column the overflow ends in; a gradient on a broken box can be a level
   off, and so can a few pixels of the rounded corners of an outline on a
   piece after the first and of a shadow with spread; an inset shadow is
-  not cut where the box breaks; a transformed box broken across columns
-  paints whole; and an inline box broken across columns is one
-  containing block for its absolute boxes.
+  not cut where the box breaks; and a transformed box broken across
+  columns paints whole. An absolute box whose containing block is an
+  inline box in the columns is laid out with them, and broken across
+  them as the inline box is, but not yet when the inline box is split
+  around a block or begun inside another inline box.
 - 3D transforms: `translate3d()`, `translateZ()`, `scale3d()`,
   `scaleZ()`, `rotateX()`, `rotateY()`, `rotate3d()`, `matrix3d()`,
   `perspective()`, the `translate`, `rotate` (any axis) and `scale`

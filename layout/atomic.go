@@ -95,8 +95,8 @@ func (e *engine) blockAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw, ch f
 		bh, base = e.mathAt(n, s, kind, bx, by, cw)
 		return bh, base, true
 	}
-	rec := e.colRec
-	e.colRec = false
+	rec, oof := e.colRec, e.colOOF && kind == kindAbs
+	e.colRec, e.colOOF = false, false
 	defer func() { e.colRec = rec }()
 	bs := e.enter(n, s, kind, cw)
 	bg := e.background(n, s)
@@ -160,7 +160,11 @@ func (e *engine) blockAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw, ch f
 	bs.extent = e.extent
 	e.contentEnd(&bs, s, bx+s.Border[style.Left], by+s.Border[style.Top],
 		cw+s.Pad[style.Left]+s.Pad[style.Right], h+s.Pad[style.Top]+s.Pad[style.Bottom])
-	e.decorate(s, bg, bx, by, cw+hExtra(s), bh)
+	e.colOOF = oof
+	if !oof || !e.colSlices(s, bg, bx, by, cw+hExtra(s), by+bh) {
+		e.decorate(s, bg, bx, by, cw+hExtra(s), bh)
+	}
+	e.colOOF = false
 	if rows >= 0 {
 		e.columnRules(s, bg, mc, rows, bx+s.Border[style.Left]+s.Pad[style.Left])
 	}

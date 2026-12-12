@@ -66,14 +66,10 @@ css/css-position/position-absolute-dynamic-static-position-table-cell.html  # ch
 css/css-position/position-absolute-dynamic-static-position.html  # changes the page from script, which is not run
 css/css-position/position-absolute-iframe-print-001.sub.html  # print reftest (paged media)
 css/css-position/position-absolute-iframe-print-002.sub.html  # print reftest (paged media)
-css/css-position/position-absolute-in-inline-007a.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
-css/css-position/position-absolute-in-inline-007b.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
-css/css-position/position-absolute-in-inline-008a.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
-css/css-position/position-absolute-in-inline-008b.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
-css/css-position/position-absolute-in-inline-009.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
-css/css-position/position-absolute-in-inline-010.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
-css/css-position/position-absolute-in-inline-011.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
-css/css-position/position-absolute-in-inline-012.html  # an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome
+css/css-position/position-absolute-in-inline-007b.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
+css/css-position/position-absolute-in-inline-008b.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
+css/css-position/position-absolute-in-inline-009.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
+css/css-position/position-absolute-in-inline-010.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-position/position-fixed-dynamic-transformed-sibling.html  # changes the page from script, which is not run
 css/css-position/position-relative-004.html  # changes the page from script, which is not run
 css/css-position/position-relative-005.html  # changes the page from script, which is not run
