@@ -14,19 +14,23 @@ import (
 	"github.com/samyfodil/avrid/window"
 )
 
+// spot is what a typed promise answers with, which js.Encode converts.
+type spot struct{ x, y int }
+
 // TestTabGo checks what a program running a tab in a window has to work
 // with the page from Go: bindings, which the page's scripts call and get
 // their results from there and then, with elements, functions and data
 // going both ways, their errors and panics thrown; async bindings, which
 // give promises their errors and panics reject; promises Go settles
 // later, from a goroutine of its own, the page's goroutine asleep
-// meanwhile; Go workers, which take and post messages;
+// meanwhile, and typed ones, with what js.Encode converts; Go workers, which take and post messages;
 // Parsed, which adds Go listeners to each document before its scripts
 // that wait for the parser run; Do, which changes the document from
 // another goroutine; Evaluate; and a Fetch that leaves the requests it
 // returns ErrNetwork for to the network, streams included, answering the
 // streams it keeps whole.
 func TestTabGo(t *testing.T) {
+	js.Encode(func(p spot) any { return js.Object{{Name: "x", Value: p.x}, {Name: "y", Value: p.y}} })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		switch r.URL.Path {
@@ -130,6 +134,11 @@ document.addEventListener('DOMContentLoaded', () => order.push('loaded'));
 				jobs <- job{n: c.Arg(0).Get("n").Int(), answer: p}
 				return p, nil
 			},
+			"point": func(c *js.Call) (any, error) {
+				p := js.NewPromise[spot](c)
+				p.Resolve(spot{3, 4})
+				return p, nil
+			},
 			"stamp": js.Async(func(c *js.Call) (any, error) {
 				return 1, c.Arg(0).Set("done", true)
 			}),
@@ -216,6 +225,7 @@ document.addEventListener('DOMContentLoaded', () => order.push('loaded'));
 		{`slowBoom().catch(e => e.message)`, `"slowBoom panicked: bang"`},
 		{`(() => { const o = {}; const p = stamp(o); return [p instanceof Promise, o.done]; })()`, `[true,true]`},
 		{`stamp({})`, `1`},
+		{`point().then(p => [p.x, p.y])`, `[3,4]`},
 		{`new Promise(r => { const w = new Worker('go:double', {name: 'w1'}); w.onmessage = e => { w.terminate(); r([e.data.n, e.data.from, e.data.name]); }; w.postMessage({n: 21}); })`,
 			`[42,"http://app.test","w1"]`},
 		{`new Promise(r => { const w = new Worker('go:boom'); w.onerror = e => r(e.message); w.postMessage(1); })`, `"Uncaught Error: boom panicked: bang"`},

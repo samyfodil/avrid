@@ -167,6 +167,59 @@ func (p *Pending) Reject(err error) {
 	p.settle(func() error { return p.r.vm.RejectPromise(p.p, p.r.reason(err)) })
 }
 
+// A Promise is a Pending answered with a T. NewPromise makes one.
+type Promise[T any] struct{ p *Pending }
+
+// NewPromise is a pending promise for the Func to return, answered with
+// a T.
+func NewPromise[T any](c *Call) Promise[T] { return Promise[T]{c.Pending()} }
+
+// Resolve fulfills p with x, as Pending.Resolve would.
+func (p Promise[T]) Resolve(x T) { p.p.Resolve(x) }
+
+// Reject rejects p, as Pending.Reject would.
+func (p Promise[T]) Reject(err error) { p.p.Reject(err) }
+
+// JSValue is p's promise.
+func (p Promise[T]) JSValue() any { return p.p }
+
+var encoders struct {
+	sync.RWMutex
+	fns []func(any) (any, bool)
+}
+
+// Encode registers fn as the conversion of a T, of a type no other rule
+// converts, to a value that one does: a desktop app's generated glue
+// registers those of its types. A Func's result, a Pending's answer, a
+// Go worker's message and Copy convert with it.
+func Encode[T any](fn func(T) any) {
+	encoders.Lock()
+	defer encoders.Unlock()
+	encoders.fns = append(encoders.fns, func(x any) (any, bool) {
+		t, ok := x.(T)
+		if !ok {
+			return nil, false
+		}
+		return fn(t), true
+	})
+}
+
+func encoded(x any) (any, bool) {
+	encoders.RLock()
+	fns := encoders.fns
+	encoders.RUnlock()
+	for _, f := range fns {
+		if v, ok := f(x); ok {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+// Copy is x as Pending.Resolve and a Go worker's Post send it: copied
+// now, so that the goroutine that had it may change it after.
+func Copy(x any) (any, error) { return copyData(x, 0) }
+
 func (p *Pending) settle(fn func() error) {
 	p.once.Do(func() {
 		p.r.toMail(func() {
@@ -385,6 +438,9 @@ func (r *Runtime) toJS(x any, depth int) (wjs.Value, error) {
 			return wjs.Value{}, err
 		}
 		return r.goHooks.mapOf.Call(wjs.Value{}, es)
+	}
+	if v, ok := encoded(x); ok {
+		return r.toJS(v, depth+1)
 	}
 	return wjs.Value{}, fmt.Errorf("a %T cannot go to a script", x)
 }
@@ -761,6 +817,9 @@ func copyData(x any, depth int) (any, error) {
 			out[i] = Prop{p.Name, v}
 		}
 		return out, nil
+	}
+	if v, ok := encoded(x); ok {
+		return copyData(v, depth+1)
 	}
 	return nil, fmt.Errorf("a %T cannot go to a script from another goroutine", x)
 }

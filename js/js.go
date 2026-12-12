@@ -238,8 +238,8 @@ type Options struct {
 	// put on the window before its init scripts run. A call runs its Func
 	// there and then, on the page's goroutine, so it may read and change
 	// the document, and returns what the Func returns; Async makes one
-	// the scripts call as an async function, and Call.Pending a promise
-	// Go settles later. Neither starts a goroutine.
+	// the scripts call as an async function, and Call.Pending and
+	// NewPromise a promise Go settles later. Neither starts a goroutine.
 	Bindings map[string]Func
 	// Workers are workers written in Go, which the scripts of each window
 	// start by name, with new Worker('go:<name>'), each on a goroutine of
@@ -765,9 +765,6 @@ func (r *Runtime) boot() (err error) {
 		mem = opt.Memory
 	}
 	eo = append(eo, wjs.WithMemoryLimit(mem))
-	if opt.Timeout > 0 {
-		eo = append(eo, wjs.WithTimeout(opt.Timeout))
-	}
 	vm, err := wjs.New(append(eo, wjs.WithHost(sandbox()))...)
 	if err != nil {
 		return err
@@ -851,6 +848,8 @@ func (r *Runtime) boot() (err error) {
 	p.OnCollect(r.collected)
 	p.OnTask(r.queueTask)
 	p.OnTimerTask(r.queueTimerTask)
+	// Options.Timeout bounds the page's tasks, not the setup above.
+	vm.SetTimeout(opt.Timeout)
 	return nil
 }
 

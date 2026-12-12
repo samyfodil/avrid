@@ -41,9 +41,11 @@ likes:
   usual types as objects and arrays, a `js.Valuer` as what its `JSValue` is. A returned error
   is thrown (`js.TypeError` as a `TypeError`), a panic is thrown and reported.
 - `js.Async` makes a `js.Func` an async function: it runs there and then and the call returns a
-  promise, which its error rejects. To answer later, a func returns `Call.Pending`, a promise
-  that a goroutine the program already runs resolves or rejects; the page's goroutine settles it
-  as its main loop runs, waking for it. Neither starts a goroutine.
+  promise, which its error rejects. To answer later, a func returns `Call.Pending`, or a
+  `js.Promise[T]` made with `js.NewPromise` to answer with a `T`: a promise that a goroutine the
+  program already runs resolves or rejects; the page's goroutine settles it as its main loop
+  runs, waking for it. Neither starts a goroutine. `js.Encode` registers the conversion of a Go
+  type the rules above do not cover, as a desktop app's generated glue does.
 - `Options.Workers` are Go workers: `new Worker('go:<name>')` starts the `js.GoWorker` of that
   name on a goroutine of its own, as Chrome gives a worker a thread, with a `js.Port`: what the
   script posts comes out of `Port.Messages` as Go data, structured cloned, and `Port.Post` fires
