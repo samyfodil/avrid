@@ -86,6 +86,10 @@ type History struct {
 	Entry  Entry    `json:"entry"`
 	From   Entry    `json:"from"`
 	How    Handling `json:"how"`
+	// Own are the entries of the document's own it had, for one a
+	// traversal loads again, and OwnAt the one of them it loads as.
+	Own   []Entry `json:"own,omitempty"`
+	OwnAt int     `json:"ownAt,omitempty"`
 }
 
 // Options configure a Runtime.
@@ -527,6 +531,10 @@ type Runtime struct {
 	win    int
 	parent *Runtime
 	frames []*frameDoc
+	// sess is the joint session history of a top-level window's document
+	// and its frames', and doc a frame's document's number in it.
+	sess *session
+	doc  int
 	// blanks are the windows of the page's frames that show about:blank
 	// and of theirs; shared is what the prelude's instances share, hostObj
 	// and webObj the host functions of the page's prelude and web.js, which

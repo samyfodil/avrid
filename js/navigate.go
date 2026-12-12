@@ -302,11 +302,27 @@ func (r *Runtime) Navigate(u string) {
 	r.call(r.goTo, r.val(u), r.val(nil))
 }
 
-// History is the window's document's own entries of the session
-// history, those of the history API and of navigations to fragments,
-// and which is current.
+// History is the session history of the window's document, and which
+// entry is current: its own entries, those of the history API and of
+// navigations to fragments, and for a top-level window's, one for each
+// step its frames' navigations made, as the entry of its own it is at.
 func (r *Runtime) History() (at int, entries []Entry) {
 	defer r.guard()
+	at, own := r.ownHistory()
+	j := r.sess
+	if r.parent != nil || j == nil || len(own) == 0 {
+		return at, own
+	}
+	entries = make([]Entry, len(j.steps))
+	for k, s := range j.steps {
+		entries[k] = own[min(s.top, len(own)-1)]
+	}
+	return j.at, entries
+}
+
+// ownHistory is the window's document's own entries of the session
+// history, and which is current.
+func (r *Runtime) ownHistory() (at int, entries []Entry) {
 	var h struct {
 		At      int     `json:"at"`
 		Entries []Entry `json:"entries"`
@@ -345,14 +361,19 @@ func (r *Runtime) serialized(v wjs.Value, k string) []byte {
 }
 
 // historyState is web.js's host function that gives the classic state of
-// the entry the document loads as, for argument 0 of 0, or its navigation
-// API state, for 1: those it kept, for a document a traversal of the
-// session history or a reload loads, else undefined.
+// the entry the document loads as, or of its own entry argument 1 of
+// those it had, for argument 0 of 0, or its navigation API state, for 1:
+// those it kept, for a document a traversal of the session history or a
+// reload loads, else undefined.
 func (r *Runtime) historyState(c wjs.FunctionCall) (wjs.Value, error) {
 	h := r.opt.History
-	s := h.Entry.State
+	e := h.Entry
+	if k, _ := c.Argument(1).ToNumber(); !c.Argument(1).IsUndefined() && k >= 0 && int(k) < len(h.Own) {
+		e = h.Own[int(k)]
+	}
+	s := e.State
 	if n, _ := c.Argument(0).ToNumber(); n == 1 {
-		s = h.Entry.NavState
+		s = e.NavState
 	}
 	if len(s) == 0 || h.How != Traverse && h.How != Reload {
 		return wjs.Value{}, nil
@@ -406,8 +427,22 @@ func (r *Runtime) historyJSON(wjs.FunctionCall) (wjs.Value, error) {
 }
 
 // Traverse goes to entry i of the session history of the window's
-// document, as the browser's back and forward buttons do.
-func (r *Runtime) Traverse(i int) {
+// document, as History gives it, as the browser's back and forward
+// buttons do, reporting whether the document goes to another entry of
+// its own, rather than only its frames to theirs.
+func (r *Runtime) Traverse(i int) bool {
 	defer r.guard()
-	r.call(r.goHistory, r.val(i))
+	j := r.sess
+	if r.parent != nil || j == nil {
+		r.call(r.goHistory, r.val(i), r.val(true))
+		return true
+	}
+	if i < 0 || i >= len(j.steps) || i == j.at {
+		return false
+	}
+	own := r.travel(i, r, true)
+	if own >= 0 {
+		r.call(r.goHistory, r.val(own), r.val(true))
+	}
+	return own >= 0
 }

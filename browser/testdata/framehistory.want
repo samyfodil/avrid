@@ -1,0 +1,186 @@
+A goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+A fclick #l
+  top len=3 at=/p state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  seen GET /f2
+A frame location.href='/f3'
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f3 state=null log: doc /f3 4 null | load
+  seen GET /f3
+A back  -> timeout
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+A back  -> timeout
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+A forward  -> timeout
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+A top history.back()
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+A frame history.forward()
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+A top history.go(1)
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f3 state=null log: doc /f3 4 null | load
+A frame history.go(-2)
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+A frame location.href='/f4'
+  top len=3 at=/p state=null log: iframe load
+  frame len=3 at=/f4 state=null log: doc /f4 3 null | load
+  seen GET /f4
+A forward  -> null
+  top len=3 at=/p state=null log: 
+  frame len=3 at=/f4 state=null log: 
+B goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+B frame history.pushState({s:1},'','?s1')
+  top len=3 at=/p state=null log: 
+  frame len=3 at=/f1?s1 state={"s":1} log: 
+B frame location.hash='h'
+  top len=4 at=/p state=null log: 
+  frame len=4 at=/f1?s1#h state=null log: popstate null /f1?s1#h | hashchange /f1?s1 /f1?s1#h
+B frame location.replace('/f2')
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+  seen GET /f2
+B back  -> timeout
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f1?s1 state={"s":1} log: doc /f1?s1 4 {"s":1} | load
+  seen GET /f1?s1
+B back  -> timeout
+  top len=4 at=/p state=null log: 
+  frame len=4 at=/f1 state=null log: popstate null /f1
+B forward  -> timeout
+  top len=4 at=/p state=null log: 
+  frame len=4 at=/f1?s1 state={"s":1} log: popstate {"s":1} /f1?s1
+B forward  -> timeout
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+B frame history.go(-2)
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+B top history.go(2)
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+C goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+C frame location.href='/f2'
+  top len=3 at=/p state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  seen GET /f2
+C top history.pushState({t:1},'','?t')
+  top len=4 at=/p?t state={"t":1} log: 
+  frame len=4 at=/f2 state=null log: 
+C back  -> null
+  top len=4 at=/p state=null log: popstate null /p
+  frame len=4 at=/f2 state=null log: 
+C back  -> timeout
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+C top history.go(2)
+  top len=4 at=/p?t state={"t":1} log: popstate {"t":1} /p?t | iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+C frame history.go(-1)
+  top len=4 at=/p state=null log: popstate null /p
+  frame len=4 at=/f2 state=null log: 
+C top document.querySelector('iframe').src='/f3'
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f3 state=null log: doc /f3 4 null | load
+  seen GET /f3
+C frame document.forms[0].submit()
+  top len=5 at=/p state=null log: iframe load
+  frame len=5 at=/f4?q=1 state=null log: doc /f4?q=1 5 null | load
+  seen GET /f4?q=1
+C top location.hash='x'
+  top len=6 at=/p#x state=null log: popstate null /p#x | hashchange /p /p#x
+  frame len=6 at=/f4?q=1 state=null log: 
+C back  -> null
+  top len=6 at=/p state=null log: popstate null /p | hashchange /p#x /p
+  frame len=6 at=/f4?q=1 state=null log: 
+C back  -> timeout
+  top len=6 at=/p state=null log: iframe load
+  frame len=6 at=/f3 state=null log: doc /f3 6 null | load
+C frame history.back()
+  top len=6 at=/p state=null log: iframe load
+  frame len=6 at=/f2 state=null log: doc /f2 6 null | load
+D goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+D frame location.href='/f2'
+  top len=3 at=/p state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  seen GET /f2
+D frame location.href='/f3'
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f3 state=null log: doc /f3 4 null | load
+  seen GET /f3
+D top history.back()
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+D top document.querySelector('iframe').remove()
+  top len=4 at=/p state=null log: 
+  frame none
+D top history.back()
+  top len=4 at=/p state=null log: 
+  frame none
+D top history.forward()
+  top len=4 at=/p state=null log: 
+  frame none
+D top history.pushState(null,'','?n')
+  top len=4 at=/p?n state=null log: 
+  frame none
+D2 goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+D2 frame location.href='/f2'
+  top len=3 at=/p state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  seen GET /f2
+D2 top history.pushState({t:1},'','?t')
+  top len=4 at=/p?t state={"t":1} log: 
+  frame len=4 at=/f2 state=null log: 
+D2 top document.querySelector('iframe').remove()
+  top len=4 at=/p?t state={"t":1} log: 
+  frame none
+D2 top history.back()
+  top len=4 at=/p state=null log: popstate null /p
+  frame none
+D2 top history.back()
+  top len=4 at=/p state=null log: 
+  frame none
+E1 goto /pe1
+  top len=2 at=/pe1 state=null log: iframe load
+  frame len=2 at=/f2 state=null log: doc /f2 2 null | load
+E1 frame location.href=location.href
+  top len=2 at=/pe1 state=null log: iframe load
+  frame len=2 at=/f2 state=null log: doc /f2 2 null | load
+  seen GET /f2
+E1 frame location.href='/f3'
+  top len=3 at=/pe1 state=null log: iframe load
+  frame len=3 at=/f3 state=null log: doc /f3 3 null | load
+  seen GET /f3
+E2 goto /pe2
+  top len=2 at=/pe2 state=null log: 
+  frame len=2 at=blank state=null log: 
+E2 top fr.src='/f1'
+  top len=2 at=/pe2 state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+  seen GET /f1
+E2 top fr.src='/f2'
+  top len=3 at=/pe2 state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  seen GET /f2
+E2 top fr.src='/f2#a'
+  top len=4 at=/pe2 state=null log: 
+  frame len=4 at=/f2#a state=null log: popstate null /f2#a | hashchange /f2 /f2#a
+E3 goto /pe3
+  top len=2 at=/pe3 state=null log: iframe load
+  frame len=2 at=/f2 state=null log: doc /f2 2 null | load

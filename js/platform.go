@@ -388,10 +388,18 @@ func (r *Runtime) webHost() wjs.Value {
 	set("setURL", func(c wjs.FunctionCall) (wjs.Value, error) {
 		u := c.Argument(0).String()
 		p.SetURL(u)
+		push := c.Argument(1).ToBoolean()
 		if r.opt.URLChanged != nil {
-			r.opt.URLChanged(u, c.Argument(1).ToBoolean())
+			r.opt.URLChanged(u, push)
 		}
+		i, _ := c.Argument(2).ToNumber()
+		r.committed(push, int(i))
 		return wjs.Value{}, nil
+	})
+	set("sessionLength", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sessionLength()), nil })
+	set("sessionGo", func(c wjs.FunctionCall) (wjs.Value, error) {
+		d, _ := c.Argument(0).ToNumber()
+		return r.val(r.sessionGo(int(d), r)), nil
 	})
 	set("history", r.historyJSON)
 	set("historyState", r.historyState)

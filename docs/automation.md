@@ -815,8 +815,26 @@ Referer, `Sec-Fetch-Site: none` and `Sec-Fetch-User`, its element keeping its `s
 that differs from the frame's only in a fragment, which stays in its document; the main frame's
 is the page's. A frame whose document cannot be fetched shows the page that says so, and its
 element has its load event, as in Chrome. `TestFrameGotoChrome` checks this against Playwright
-1.58 in Chrome 143. A frame's navigations make no entries of the page's session history, which
-Chrome's do. `TestFrames` checks all of this against Playwright 1.58 in Chrome 143.
+1.58 in Chrome 143. `TestFrames` checks all of this against Playwright 1.58 in Chrome 143.
+
+A page and its frames share one session history, as in Chrome. A frame's navigations after its
+first document has loaded make entries of it: links, `location`, a new `src`, forms,
+`history.pushState` and fragments, which a new `src` that differs only in its fragment goes to
+in the frame's document. `location.replace`, a navigation to the frame's own URL, its first
+document and any navigation before its document has loaded take the place of its entry instead,
+and a document that navigates its frame before it has loaded gives the frame element no load
+event. `history.length` in the page and in each frame counts every entry. `history.back()`,
+`forward()` and `go(n)`, from any of the documents, and `Back` and `Forward` go through them
+all, taking each document whose entry differs there: within its document, with `popstate` and
+`hashchange`, or for a frame whose document has gone, loading the document again from the HTTP
+cache with the entries of its own and the states it had, so that its other entries are within
+that document again. A new entry drops those ahead of it. A removed frame's entries stay, and
+going to them moves through the history without showing anything else, as in Chrome. As
+Playwright's do, `Back` and `Forward` to an entry only a frame's navigation made wait for the
+page to navigate, which it does not, until they time out. Going to an entry of a page that was
+left loads the page with its frames at their `src`, where Chrome loads each frame at the URL of
+its entry, and a frame that shows about:blank makes no entries with `history.pushState` or
+fragments. `TestFrameHistoryChrome` checks this against Playwright 1.58 in Chrome 143.
 
 Each hop of a redirected request has the Referer the default referrer policy gives from its page
 to the hop's URL, as in Chrome (`TestRedirectReferrerChrome`). Referrer policies other than an

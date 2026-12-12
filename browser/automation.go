@@ -607,12 +607,19 @@ func (p *Page) navigate(ctx context.Context, opt GotoOptions, start func(t *Tab)
 	var l *loading
 	err = p.do(ctx, func(t *Tab) (func() (bool, error), error) {
 		before := t.loading
+		t.framesOnly = false
 		start(t)
 		t.act()
 		if r := t.refused; r != nil {
 			return nil, r.err
 		}
 		if t.loading == before {
+			if t.framesOnly {
+				// Only frames went to other entries: the call waits for the
+				// page to navigate, which it does not, until it times out,
+				// as Playwright's goBack and goForward do.
+				return func() (bool, error) { return false, nil }, nil
+			}
 			return nil, nil
 		}
 		l = t.loading

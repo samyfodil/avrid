@@ -613,17 +613,22 @@ const here = () => url || (url = new g.URL(h.url()));
 // first, the entry it loads as and the one it came from, and how.
 const session = JSON.parse(h.history());
 const before = session.before ?? [], after = session.after ?? [];
-const entries = [{ url: h.url(), state: h.historyState(0) ?? null, navState: h.historyState(1), key: session.entry.key || uuid(), id: session.entry.id || uuid(),
-	restoration: session.entry.restoration, initiator: session.entry.initiator, referrer: session.entry.referrer }];
-const activated = entries[0];
+// A document a traversal loads again takes back the entries of its own it
+// had, session.own, at entry ownAt of them.
+const own = session.own ?? [];
+const entries = own.length === 0 ? [{ url: h.url(), state: h.historyState(0) ?? null, navState: h.historyState(1), key: session.entry.key || uuid(), id: session.entry.id || uuid(),
+	restoration: session.entry.restoration, initiator: session.entry.initiator, referrer: session.entry.referrer }] :
+	own.map((e, k) => ({ url: e.url, state: h.historyState(0, k) ?? null, navState: h.historyState(1, k), key: e.key || uuid(), id: e.id || uuid(),
+		restoration: e.restoration, initiator: e.initiator, referrer: e.referrer, scroll: e.scroll }));
+let current = own.length === 0 ? 0 : session.ownAt ?? 0;
+const activated = entries[current];
 const ours = new WeakSet(entries);
-let current = 0;
 
 // setURL gives the document URL u, as a new entry of the session history
-// if push is set.
+// if push is set, the document now at its own entry current.
 function setURL(u, push) {
 	url = u;
-	h.setURL(u.href, push);
+	h.setURL(u.href, push, current);
 }
 
 const noHash = u => u.href.slice(0, u.href.length - u.hash.length - (u.href.endsWith('#') ? 1 : 0));
@@ -997,7 +1002,10 @@ define('Location', Location);
 const history = new History(made);
 histories.set(history, {
 	entries,
-	length: () => before.length + entries.length + after.length,
+	length: () => {
+		const n = h.sessionLength();
+		return n >= 0 ? n : before.length + entries.length + after.length;
+	},
 	current: () => current,
 	restoration: v => v === undefined ? entries[current].restoration ?? 'auto' : (entries[current].restoration = v),
 	change,
@@ -1006,10 +1014,10 @@ histories.set(history, {
 			navigate(here().href, false, { reload: true });
 			return;
 		}
-		const i = current + d;
-		if (i < 0) h.traverse(i);
-		else if (i >= entries.length) h.traverse(i - entries.length + 1);
-		else task(() => traverse(i, how));
+		// The joint session history of the page and its frames decides
+		// which documents go where; this one goes to entry i of its own.
+		const i = h.sessionGo(d);
+		if (i >= 0) task(() => traverse(i, how));
 	},
 });
 shared.history = { entries, before, after, session, activated, ours, current: () => current, here, navigate, traverse, restore, commit,
@@ -5568,7 +5576,7 @@ const historyAt = () => {
 		referrer: e.referrer }));
 	return [JSON.stringify({ at: current, entries: list }), entries.map(e => [e.state, e.navState])];
 };
-const go = i => traverse(i, { user: true });
+const go = (i, user) => traverse(i, { user });
 const indicate = () => {
 	if (here().href.includes('#')) scrollToFragment(here().hash.slice(1), false);
 };

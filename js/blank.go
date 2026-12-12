@@ -552,6 +552,11 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 	set("setURL", none)
 	set("navigate", none)
 	set("traverse", none)
+	set("sessionLength", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sessionLength()), nil })
+	set("sessionGo", func(c wjs.FunctionCall) (wjs.Value, error) {
+		d, _ := c.Argument(0).ToNumber()
+		return r.val(r.sessionGo(int(d), nil)), nil
+	})
 	set("history", r.historyJSON)
 	set("historyState", r.historyState)
 	set("undelayed", none)

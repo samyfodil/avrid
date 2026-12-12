@@ -51,6 +51,10 @@ type frameDoc struct {
 	// nav is the navigation automation started that is loading its
 	// document, if one is.
 	nav *FrameNav
+	// how is how the document loading takes its place in the joint
+	// session history, and travel the entry a traversal of it loads.
+	how    Handling
+	travel *frameEntry
 }
 
 // A FrameNav is a navigation of a frame that automation started, as Goto
@@ -115,6 +119,9 @@ type frameLoad struct {
 	statusText string
 	header     http.Header
 	user       bool
+	// travel is the entry of the session history a traversal loads the
+	// document as.
+	travel *frameEntry
 }
 
 // prefetched is a resource a frame's document was prefetched with, and
@@ -185,6 +192,11 @@ func (r *Runtime) syncFrames() {
 			fd.src, fd.navigated = "", false
 			el := n
 			r.queueTask(func() { r.loadBlank(el) })
+		case u != fd.src && fd.rt != nil && fd.ready == nil && sameDocument(fd.rt.page.URL(), u):
+			// One that differs from the document's URL only in a fragment
+			// goes to the fragment in the document, as in Chrome.
+			fd.src = u
+			fd.rt.Navigate(u)
 		case u != fd.src && u != "", u == srcdocURL && srcdocOf(n) != fd.srcdoc:
 			fd.src = u
 			r.loadFrame(fd, u, nil)
@@ -342,12 +354,27 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 		fd.nav.fail(fmt.Errorf("js: the navigation to %s was interrupted by another", u))
 	}
 	fd.nav = nav
+	// A frame's navigation makes a step of the joint session history once
+	// its document has loaded; before, and for its first document, which
+	// takes the place of its initial about:blank one, it replaces its
+	// entry, as in Chrome.
+	if fd.ready == nil || fd.how == Traverse {
+		fd.how = Replace
+		if fd.rt != nil && fd.loaded {
+			fd.how = Push
+		}
+	}
+	travel := fd.travel
+	fd.travel = nil
+	if travel != nil {
+		fd.how = Traverse
+	}
 	r.page.FrameLoading(fd.el)
 	ch := make(chan frameLoad, 1)
 	fd.ready, fd.loaded = ch, false
 	if u == srcdocURL {
 		fd.srcdoc = srcdocOf(fd.el)
-		ch <- frameLoad{src: []byte(fd.srcdoc), url: u, srcdoc: true}
+		ch <- frameLoad{src: []byte(fd.srcdoc), url: u, srcdoc: true, travel: travel}
 		return
 	}
 	fetch := r.opt.Fetch
@@ -359,13 +386,24 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 	if nav != nil {
 		req.Referrer, req.User = "", true
 	}
+	if travel != nil {
+		req.Cache = "force-cache"
+	}
 	if post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
+	}
+	// The page's goroutine is woken as the document arrives.
+	wake := r.opt.Wake
+	send := func(l frameLoad) {
+		ch <- l
+		if wake != nil {
+			wake()
+		}
 	}
 	panics.Go(func() {
 		resp, err := r.try(fetch, req)
 		if err != nil {
-			ch <- frameLoad{err: err, src: ErrorPage(u, err), url: u, asked: u, user: nav != nil}
+			send(frameLoad{err: err, src: ErrorPage(u, err), url: u, asked: u, user: nav != nil, travel: travel})
 			return
 		}
 		at := u
@@ -381,9 +419,9 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 		if respURL == "" {
 			respURL = u
 		}
-		ch <- frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
-			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil}
-	}, func(err error) { ch <- frameLoad{err: err} })
+		send(frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
+			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel})
+	}, func(err error) { send(frameLoad{err: err}) })
 }
 
 // prefetch fetches the scripts and style sheets document src, at u, in
@@ -476,6 +514,7 @@ func (r *Runtime) arrivedFrames() {
 		}
 		nav := fd.nav
 		fd.nav = nil
+		r.leftFrame(fd)
 		fd.stop(r)
 		// A document that could not be fetched leaves the frame showing
 		// the page that says so, as in Chrome.
@@ -542,18 +581,33 @@ func (r *Runtime) arrivedFrames() {
 			r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
 		}
 		opt.Navigation, opt.Refresh = &l.timing, l.refresh
+		// The document navigates its frame while the frame shows it, from
+		// its parsing on.
+		var child *Runtime
 		opt.Navigate = func(to string, how Handling) {
-			if fd.rt != nil {
+			if fd.rt == child {
 				r.loadFrame(fd, to, nil)
+				if how != Push {
+					fd.how = Replace
+				}
 			}
 		}
 		opt.Post = func(to, typ string, body []byte) {
-			if fd.rt != nil {
+			if fd.rt == child {
 				r.loadFrame(fd, to, &posted{typ, body})
 			}
 		}
 		opt.URLChanged, opt.Traverse, opt.History, opt.Loaded, opt.parent = nil, nil, History{}, nil, r
-		child, err := parse(l.src, popt, opt, r.grp, fd.win)
+		how := fd.how
+		if l.travel != nil {
+			opt.History, _ = r.leftAs(*l.travel)
+			how = Traverse
+		}
+		// The document takes its place in the session history before its
+		// scripts run.
+		doc := r.frameArrived(fd, how, l.travel)
+		var err error
+		child, err = parse(l.src, popt, opt, r.grp, fd.win)
 		if err != nil {
 			r.report(err)
 			if nav != nil {
@@ -561,7 +615,7 @@ func (r *Runtime) arrivedFrames() {
 			}
 			continue
 		}
-		fd.rt = child
+		fd.rt, child.doc = child, doc
 		if nav != nil {
 			nav.Done, nav.Runtime, nav.URL, nav.Status, nav.StatusText, nav.Header = true, child, l.at, l.status, l.statusText, l.header
 		}
@@ -575,8 +629,10 @@ func (r *Runtime) arrivedFrames() {
 				r.receive()
 			}
 		}
+		// A document whose frame navigates before it has loaded gives its
+		// element no load event, as in Chrome.
 		child.onLoaded = func() {
-			if fd.rt == child {
+			if fd.rt == child && fd.ready == nil {
 				fd.loaded = true
 				fd.el.Dispatch(&page.Event{Type: "load", Trusted: true})
 				if r.loaded {

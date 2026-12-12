@@ -316,6 +316,9 @@ type Tab struct {
 	// was not; before is the session history before it.
 	refused *refusal
 	before  history
+	// framesOnly is set when going back or forward took only the page's
+	// frames to other entries of the session history.
+	framesOnly bool
 	// calls are what other goroutines ask the page's goroutine to do,
 	// under callMu; waits are the conditions it looks at after each step,
 	// each until it reports true.
@@ -799,7 +802,7 @@ func (b *Tab) visitFrom(to navigation, from string) {
 // of the page before or after them.
 func (b *Tab) goBack() {
 	if at, _ := b.entries(); at > 0 {
-		b.rt.Traverse(at - 1)
+		b.framesOnly = !b.rt.Traverse(at - 1)
 	} else {
 		b.traverse(-1)
 	}
@@ -808,7 +811,7 @@ func (b *Tab) goBack() {
 
 func (b *Tab) goForward() {
 	if at, here := b.entries(); at < len(here)-1 {
-		b.rt.Traverse(at + 1)
+		b.framesOnly = !b.rt.Traverse(at + 1)
 	} else {
 		b.traverse(1)
 	}
