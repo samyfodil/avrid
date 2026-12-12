@@ -1671,10 +1671,10 @@ func (m *Reply) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
-	if len(m.ReferrerPolicy) > 0 {
-		i -= len(m.ReferrerPolicy)
-		copy(dAtA[i:], m.ReferrerPolicy)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ReferrerPolicy)))
+	if len(m.Referrer) > 0 {
+		i -= len(m.Referrer)
+		copy(dAtA[i:], m.Referrer)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Referrer)))
 		i--
 		dAtA[i] = 0x2a
 	}
@@ -7729,7 +7729,7 @@ func (m *Reply) SizeVT() (n int) {
 	if l > 0 {
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
-	l = len(m.ReferrerPolicy)
+	l = len(m.Referrer)
 	if l > 0 {
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
@@ -13795,7 +13795,7 @@ func (m *Reply) UnmarshalVT(dAtA []byte) error {
 			iNdEx = postIndex
 		case 5:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ReferrerPolicy", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field Referrer", wireType)
 			}
 			var stringLen uint64
 			for shift := uint(0); ; shift += 7 {
@@ -13823,7 +13823,7 @@ func (m *Reply) UnmarshalVT(dAtA []byte) error {
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
-			m.ReferrerPolicy = string(dAtA[iNdEx:postIndex])
+			m.Referrer = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex

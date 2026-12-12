@@ -42,5 +42,17 @@
  "k": {
   "header": "",
   "body": "<script type=module src=\"/m?c=import%20%27%2Fm%3Fc%3D1%27%3B%20import%28%27%2Fm%3Fc%3D2%27%29%3B\"></script><script type=module src=\"/m?c=import%20%27%2Fm%3Fc%3D3%27%3B\" referrerpolicy=origin></script><script type=module>import('/m?c=4');</script>"
+ },
+ "l": {
+  "header": "",
+  "body": "<img src=\"/r?to=OTHER%2Fx1&rp=unsafe-url\" referrerpolicy=\"no-referrer\"><img src=\"/r?to=%2Fx2&rp=unsafe-url\" referrerpolicy=\"origin\"><script>new Image().src = '/r?to=' + encodeURIComponent('OTHER/r?to=' + encodeURIComponent(location.origin + '/x3')); fetch('/r?to=' + encodeURIComponent('OTHER/r?rp=unsafe-url&to=' + encodeURIComponent(location.origin + '/x4')), {mode: 'no-cors'});</script><a id=l rel=noreferrer href=\"/r?to=OTHER%2Fn20&rp=unsafe-url\">20</a><script>setTimeout(() => l.click(), 300)</script>"
+ },
+ "m": {
+  "header": "",
+  "body": "<script>setTimeout(() => location.href = 'OTHER/r?to=' + encodeURIComponent(location.origin + '/n40'), 100)</script>"
+ },
+ "n": {
+  "header": "",
+  "body": "<p>n</p><script>for (const u of ['/r?to=' + encodeURIComponent('OTHER/r?to=' + encodeURIComponent(location.origin + '/n41')), 'OTHER/r?to=' + encodeURIComponent(location.origin + '/n42')]) { const f = document.createElement('iframe'); f.src = u; document.body.append(f); }\nfetch(new Request('/z1', {referrerPolicy: 'no-referrer'}), {method: 'GET'}); fetch(new Request('/z2', {referrerPolicy: 'no-referrer'})); fetch(new Request('/z3', {referrer: ''}), {cache: 'default'}); fetch(new Request('/z4', {referrerPolicy: 'no-referrer'}), {foo: 1}); fetch(new Request('/z5', {referrerPolicy: 'no-referrer'}), {method: undefined});\nconst q = i => new Request(new Request('/q', {referrerPolicy: 'origin', referrer: '/qq'}), i);\nfetch('/log?z=' + encodeURIComponent([q({method: 'GET'}), q({}), q({foo: 1}), q({signal: undefined}), q({keepalive: false})].map(r => r.referrerPolicy + ' ' + r.referrer).join(',')));</script>"
  }
 }

@@ -107,13 +107,19 @@ func Referrer(from string, to *url.URL, policy string) string {
 }
 
 // DocumentReferrer is document.referrer for a document at `at` that the
-// page at from asked for by referrer policy policy, a redirect's
-// Referrer-Policy header having set that of the request's last hop to hop
-// if not empty: the Referer that hop carried, by policy again, as Chrome
-// takes it from the redirect for its NavigationRequest.
-func DocumentReferrer(from string, at *url.URL, policy, hop string) string {
-	if hop != "" {
-		from = Referrer(from, at, hop)
+// page at from asked for at `asked` by referrer policy policy, hop being
+// its request's referrer after redirects (Response.Referrer): the Referer
+// its last hop carried, by policy again, as Chrome takes it from the
+// redirect for its NavigationRequest. Without hop, a redirect to another
+// origin is taken for one hop straight to `at`.
+func DocumentReferrer(from string, asked, at *url.URL, policy, hop string) string {
+	switch hop {
+	case "no-referrer":
+		return ""
+	case "":
+		from = Referrer(from, asked, policy)
+	default:
+		from = hop
 	}
 	return Referrer(from, at, policy)
 }
@@ -146,9 +152,10 @@ type Response struct {
 	// URL is where the response came from, after redirects: the
 	// Request's URL if empty.
 	URL string
-	// ReferrerPolicy is the referrer policy a redirect's Referrer-Policy
-	// header set for the request's last hop, "" if none did.
-	ReferrerPolicy string
+	// Referrer is the request's referrer after redirects, as Fetch has
+	// it: the Referer its last hop carried, "no-referrer" for none, or ""
+	// if it was not redirected or the fetch does not say.
+	Referrer string
 	// Timing is how the response was fetched, as the page may see it.
 	Timing page.Timing
 	// Type is the response's type, as the Fetch standard names it: basic,

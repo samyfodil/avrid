@@ -846,10 +846,12 @@ which it does not, until they time out. A frame that shows about:blank makes no 
 document, where Chrome's has the frame's entries of its other documents of the same origin too.
 `TestFrameHistoryChrome` checks this against Playwright 1.58 in Chrome 143.
 
-Each hop of a redirected request has the Referer its referrer policy gives from its page to the
-hop's URL, as in Chrome (`TestRedirectReferrerChrome`), and a redirect's `Referrer-Policy` header
-sets the policy of the hops after it; a document's `document.referrer` is then the Referer of its
-last hop, by the navigation's own policy again, as in Chrome. A document's referrer policy is the
+Each hop of a redirected request has the Referer its referrer policy gives from the one the hop
+before carried, its page's URL for the first, to the hop's URL, as in Chrome
+(`TestRedirectReferrerChrome`), so a redirect to another origin and back sends the origin; a
+redirect's `Referrer-Policy` header sets the policy of the hops after it, which never brings back
+what an earlier hop left out; a document's `document.referrer` is then the Referer of its last hop,
+by the navigation's own policy again, as in Chrome. A document's referrer policy is the
 last one its `Referrer-Policy` header names that Chrome knows, none if a token it does not know has
 a character other than a letter or a hyphen, until a `<meta name=referrer>` sets another: as the
 parser or a script puts one in the document, or changes its name or content, one token, the legacy
@@ -861,7 +863,8 @@ both. A style sheet's own requests, its imports, fonts and images, have its URL 
 by the policy its own `Referrer-Policy` header gives it, else the default one. A module a module
 script's graph imports, statically or with `import()`, has the URL of the module that imports it as
 its referrer, the document for an inline one, and the script's `referrerpolicy`. `fetch` and
-`Request` take `referrerPolicy` and `referrer`, with Chrome's errors, and give them back; `fetch`
+`Request` take `referrerPolicy` and `referrer`, with Chrome's errors, and give them back, a
+`Request` made from another with options starting them over as Chrome does; `fetch`
 takes the document's policy as it is called, and an image a script makes the one it has once the
 script is done. A header or `<meta name=referrer>` that sets no policy logs Chrome's error to the
 console. `TestReferrerPolicyChrome` checks all of this against Chrome 143 through Playwright 1.58.

@@ -25,10 +25,12 @@ import (
 // referrerpolicy and rel=noreferrer, on images, scripts, style sheets,
 // links at the top and into frames, and frames, and a form's
 // rel=noreferrer, which Chrome leaves alone; fetch's and Request's
-// referrerPolicy and referrer, their errors and what they give back; the
+// referrerPolicy and referrer, their errors, what they give back and how
+// a Request made from another with options starts them over; the
 // one a style sheet's own requests have, from its URL, by its
 // Referrer-Policy header or the default one; the one module scripts'
-// imports have, from the importing module's URL; and the one a redirect's
+// imports have, from the importing module's URL; and each hop's, from
+// the Referer of the hop before, by the policy a redirect's
 // Referrer-Policy header sets for the next hop, and the document.referrer
 // of a document it leads to. Each page of testdata/refpolicy/pages.json is
 // loaded in turn, with OTHER another origin on the same server.

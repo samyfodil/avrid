@@ -3115,6 +3115,12 @@ function requestBody(r) {
 const referrerPolicies = ['', 'no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin',
 	'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url'];
 
+// requestInits are the members of RequestInit as Chrome knows them: a
+// Request made from another with any of them present starts over from
+// the document's referrer and its referrer policy.
+const requestInits = ['method', 'headers', 'body', 'referrer', 'referrerPolicy', 'mode', 'targetAddressSpace', 'credentials',
+	'cache', 'redirect', 'integrity', 'keepalive', 'priority', 'signal', 'duplex', 'privateToken', 'retryOptions'];
+
 // requestFrom is what fails as a Request is constructed, in its errors:
 // the constructor, or fetch, which makes one.
 let requestFrom = "Failed to construct 'Request'";
@@ -3136,13 +3142,14 @@ class Request {
 		const cache = init.cache ?? from?.cache ?? 'default';
 		if (cache === 'only-if-cached' && mode !== 'same-origin')
 			throw new TypeError(`${requestFrom}: 'only-if-cached' can be set only with 'same-origin' mode`);
-		const referrerPolicy = init.referrerPolicy !== undefined ? String(init.referrerPolicy) : from?.referrerPolicy ?? '';
+		const kept = from && !requestInits.some(k => init[k] !== undefined) ? from : null;
+		const referrerPolicy = init.referrerPolicy !== undefined ? String(init.referrerPolicy) : kept?.referrerPolicy ?? '';
 		if (!referrerPolicies.includes(referrerPolicy))
 			throw new TypeError(`${requestFrom}: Failed to read the 'referrerPolicy' property from 'RequestInit': The provided value '${referrerPolicy}' is not a valid enum value of type ReferrerPolicy.`);
 		// A referrer is about:client, the document, none, or a URL of the
 		// document's origin, as the Fetch standard's Request constructor
 		// has it.
-		let referrer = from?.referrer ?? 'about:client';
+		let referrer = kept?.referrer ?? 'about:client';
 		if (init.referrer !== undefined) {
 			referrer = String(init.referrer);
 			if (referrer !== '') {

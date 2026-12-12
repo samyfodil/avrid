@@ -28,8 +28,9 @@ type flight struct {
 	// than its initiator's.
 	crossed bool
 	// policy is the referrer policy of the hop it is on: its request's
-	// until a redirect's Referrer-Policy header sets another.
-	policy string
+	// until a redirect's Referrer-Policy header sets another. referrer is
+	// the Referer that hop carries, "" for none.
+	policy, referrer string
 	// clock times the flight, if its request asks for its timing.
 	clock *clock
 	// cacheMode is how the flight's request uses the HTTP cache;
