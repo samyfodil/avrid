@@ -37,3 +37,20 @@ func coverMaskRef(mask []byte, acc []uint16, cov []float32, k *[4]float32) {
 		mask[i] = byte(min(m+0.5, 255))
 	}
 }
+
+// FullRun is the length of the run of 255s that cov starts with.
+func FullRun(cov []byte) int {
+	if fullRunAsm && len(cov) >= 16 {
+		return fullRun16(&cov[0], len(cov))
+	}
+	return fullRunRef(cov)
+}
+
+func fullRunRef(cov []byte) int {
+	for i, v := range cov {
+		if v != 255 {
+			return i
+		}
+	}
+	return len(cov)
+}

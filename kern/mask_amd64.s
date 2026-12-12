@@ -51,3 +51,43 @@ cm_loop:
 cm_done:
 	VZEROUPPER
 	RET
+
+// func fullRun16(cov *byte, n int) int
+// SSE2, 16 bytes at a time; the last 16 overlap those before.
+TEXT ·fullRun16(SB), NOSPLIT, $0-24
+	MOVQ     cov+0(FP), SI
+	MOVQ     n+8(FP), CX
+	LEAQ     -16(CX), BX // the last 16's start
+	PCMPEQB  X1, X1
+	XORQ     AX, AX
+
+fr_loop:
+	CMPQ     AX, BX
+	JA       fr_last
+	MOVOU    (SI)(AX*1), X0
+	PCMPEQB  X1, X0
+	PMOVMSKB X0, DX
+	XORL     $0xffff, DX
+	JNZ      fr_found
+	ADDQ     $16, AX
+	JMP      fr_loop
+
+fr_last:
+	CMPQ     AX, CX
+	JAE      fr_all
+	MOVQ     BX, AX
+	MOVOU    (SI)(AX*1), X0
+	PCMPEQB  X1, X0
+	PMOVMSKB X0, DX
+	XORL     $0xffff, DX
+	JZ       fr_all
+
+fr_found:
+	BSFL     DX, DX
+	ADDQ     DX, AX
+	MOVQ     AX, ret+16(FP)
+	RET
+
+fr_all:
+	MOVQ     CX, ret+16(FP)
+	RET

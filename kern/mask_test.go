@@ -105,3 +105,32 @@ func BenchmarkCoverMask(b *testing.B) {
 		CoverMask(mask, acc, cov, &coverModes[0])
 	}
 }
+
+func checkFullRun(t *testing.T, cov []byte) {
+	t.Helper()
+	if got, want := FullRun(cov), fullRunRef(cov); got != want {
+		t.Fatalf("%d bytes %v: %d, want %d", len(cov), cov, got, want)
+	}
+}
+
+func TestFullRun(t *testing.T) {
+	rng := rand.New(rand.NewPCG(31, 32))
+	for range 20000 {
+		cov := make([]byte, rng.IntN(100))
+		run := rng.IntN(len(cov) + 1)
+		for i := range cov {
+			cov[i] = 255
+			if i >= run && rng.IntN(3) == 0 {
+				cov[i] = byte(rng.IntN(255))
+			}
+		}
+		checkFullRun(t, cov)
+	}
+}
+
+func FuzzFullRun(f *testing.F) {
+	f.Add([]byte{255, 255, 3})
+	f.Fuzz(func(t *testing.T, cov []byte) {
+		checkFullRun(t, cov)
+	})
+}

@@ -24,6 +24,11 @@ func gradPolar8(ts *float32, n int, x int32, a, b, c, d, kb, k float32, mode uin
 //go:noescape
 func coverMask8(mask *byte, acc *uint16, cov *float32, n int, k *[4]float32)
 
+// fullRun16 takes n of at least 16.
+//
+//go:noescape
+func fullRun16(cov *byte, n int) int
+
 // gaussLines4 takes l lanes, a multiple of 4 up to 32; plen and qlen are
 // the bytes of the first two rings and of the third.
 //

@@ -5,6 +5,7 @@
 package paint
 
 import (
+	"bytes"
 	"cmp"
 	"math"
 	"runtime"
@@ -916,9 +917,11 @@ func maskFill(c *layout.Cmd, mem, glyphs *pagemem.Memory, dst []byte, stride, y0
 		}
 		cov := cm.Slice(mf.Cov+uint32((y-int(c.Y))*w+x0-int(c.X)), uint32(x1-x0))
 		for i := 0; i < len(cov); {
-			j := i + 1
-			for j < len(cov) && (cov[j] == 255) == (cov[i] == 255) {
-				j++
+			j := len(cov)
+			if cov[i] == 255 {
+				j = i + kern.FullRun(cov[i:])
+			} else if k := bytes.IndexByte(cov[i+1:], 255); k >= 0 {
+				j = i + 1 + k
 			}
 			row := dst[o+4*(x0+i) : o+4*(x0+j)]
 			if cov[i] == 255 {

@@ -56,3 +56,49 @@ cm_loop:
 
 cm_done:
 	RET
+
+// FRWINDOW sets R5 to 4 bits for each of the 16 bytes at R0+R2, set
+// where the byte is not 255.
+#define FRWINDOW \
+	ADD   R0, R2, R4; \
+	VLD1  (R4), [V0.B16]; \
+	VCMEQ V31.B16, V0.B16, V1.B16; \
+	VNOT  V1.B16, V1.B16; \
+	VSHRN $4, V1.H8, V2.B8; \
+	VMOV  V2.D[0], R5
+
+// func fullRun16(cov *byte, n int) int
+// 16 bytes at a time; the last 16 overlap those before.
+TEXT ·fullRun16(SB), NOSPLIT, $0-24
+	MOVD  cov+0(FP), R0
+	MOVD  n+8(FP), R1
+	SUB   $16, R1, R3 // the last 16's start
+	MOVD  ZR, R2
+	VEOR  V31.B16, V31.B16, V31.B16
+	VNOT  V31.B16, V31.B16
+
+fr_loop:
+	CMP   R3, R2
+	BHI   fr_last
+	FRWINDOW
+	CBNZ  R5, fr_found
+	ADD   $16, R2
+	B     fr_loop
+
+fr_last:
+	CMP   R1, R2
+	BHS   fr_all
+	MOVD  R3, R2
+	FRWINDOW
+	CBZ   R5, fr_all
+
+fr_found:
+	RBIT  R5, R5
+	CLZ   R5, R5
+	ADD   R5>>2, R2, R2
+	MOVD  R2, ret+16(FP)
+	RET
+
+fr_all:
+	MOVD  R1, ret+16(FP)
+	RET

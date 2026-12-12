@@ -4,7 +4,10 @@ package kern
 
 import "unsafe"
 
-const gradAsm = false
+const (
+	gradAsm    = false
+	fullRunAsm = false
+)
 
 func gradRow8(dst *byte, ts, ds *float32, cov *byte, n int, gd *Grad, over bool) {
 	var c []byte
@@ -38,3 +41,5 @@ func gaussLines4(dst, src *byte, n, step, l, border int, ring *uint32, plen, qle
 func coverMask8(mask *byte, acc *uint16, cov *float32, n int, k *[4]float32) {
 	coverMaskRef(unsafe.Slice(mask, n), unsafe.Slice(acc, n), unsafe.Slice(cov, n), k)
 }
+
+func fullRun16(cov *byte, n int) int { panic("unreachable") }
