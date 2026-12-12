@@ -92,6 +92,17 @@ func checkGradRow(t *testing.T, r *rand.Rand, n int) {
 			t.Fatalf("over %v pixel %d of %d: t %v d %v dst %v: got %v, want %v (grad %+v)", over, p, n, ts[p], ds[p], dst[4*p:4*p+4], got[4*p:4*p+4], want[4*p:4*p+4], *g)
 		}
 	}
+	cov := make([]byte, n)
+	for i := range cov {
+		cov[i] = []byte{0, 255, byte(r.Uint32())}[r.IntN(3)]
+	}
+	got, want := bytes.Clone(dst), bytes.Clone(dst)
+	GradientCoverRow(got, ts, ds, cov, g)
+	gradRow(want, ts, ds, cov, g, true)
+	if i := firstDiff(got, want); i >= 0 {
+		p := i / 4
+		t.Fatalf("covered %d, pixel %d of %d: t %v d %v dst %v: got %v, want %v (grad %+v)", cov[p], p, n, ts[p], ds[p], dst[4*p:4*p+4], got[4*p:4*p+4], want[4*p:4*p+4], *g)
+	}
 }
 
 func firstDiff(a, b []byte) int {
@@ -120,6 +131,26 @@ func FuzzGradientRow(f *testing.F) {
 
 func BenchmarkGradientRow(b *testing.B)    { benchGradRow(b, GradientRow) }
 func BenchmarkGradientRowRef(b *testing.B) { benchGradRow(b, gradRowRef) }
+
+func BenchmarkGradientCoverRow(b *testing.B) {
+	benchGradRow(b, func(dst []byte, ts, ds []float32, g *Grad, _ bool) { GradientCoverRow(dst, ts, ds, benchCov, g) })
+}
+
+func BenchmarkGradientCoverRowRef(b *testing.B) {
+	benchGradRow(b, func(dst []byte, ts, ds []float32, g *Grad, _ bool) { gradRow(dst, ts, ds, benchCov, g, true) })
+}
+
+// benchCov is the coverage of the edges of a shape's row: mostly full.
+var benchCov = func() []byte {
+	c := make([]byte, 1024)
+	for i := range c {
+		c[i] = 255
+		if i%64 < 2 {
+			c[i] = byte(i * 37)
+		}
+	}
+	return c
+}()
 
 func benchGradRow(b *testing.B, row func([]byte, []float32, []float32, *Grad, bool)) {
 	r := rand.New(rand.NewPCG(1, 2))
@@ -158,31 +189,39 @@ func TestGradientTs(t *testing.T) {
 }
 
 // A pixel wholly covered is drawn over as GradientRow draws it, one not
-// covered is left as it is.
+// covered is left as it is, and one partly covered as the reference has
+// it.
 func TestGradientCoverRow(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	for range 2000 {
 		g := randGrad(r)
 		n := 1 + r.IntN(20)
+		if r.IntN(50) == 0 {
+			n = 2*chunk + 3
+		}
 		ts, ds := make([]float32, n), make([]float32, n)
 		dst, cov := make([]byte, 4*n), make([]byte, n)
 		for i := range ts {
 			ts[i], ds[i] = gradFloat(r, -0.5, 1.5), gradFloat(r, -0.5, 0.5)
-			cov[i] = []byte{0, 255}[r.IntN(2)]
+			cov[i] = []byte{0, 255, byte(r.IntN(256))}[r.IntN(3)]
 		}
 		for i := range dst {
 			dst[i] = byte(r.IntN(256))
 		}
-		got, want := bytes.Clone(dst), bytes.Clone(dst)
-		gradRowRef(want, ts, ds, g, true)
+		got, full, want := bytes.Clone(dst), bytes.Clone(dst), bytes.Clone(dst)
+		gradRowRef(full, ts, ds, g, true)
+		gradRow(want, ts, ds, cov, g, true)
 		GradientCoverRow(got, ts, ds, cov, g)
 		for i, c := range cov {
 			w := want[4*i : 4*i+4]
-			if c == 0 {
+			switch c {
+			case 0:
 				w = dst[4*i : 4*i+4]
+			case 255:
+				w = full[4*i : 4*i+4]
 			}
-			if !bytes.Equal(got[4*i:4*i+4], w) {
-				t.Fatalf("pixel %d covered %d: %v, want %v", i, c, got[4*i:4*i+4], w)
+			if !bytes.Equal(got[4*i:4*i+4], w) || !bytes.Equal(want[4*i:4*i+4], w) {
+				t.Fatalf("pixel %d covered %d: %v, want %v (ref %v)", i, c, got[4*i:4*i+4], w, want[4*i:4*i+4])
 			}
 		}
 	}

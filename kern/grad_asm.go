@@ -2,10 +2,11 @@
 
 package kern
 
-// gradRow8 takes n pixels, a multiple of 8.
+// gradRow8 takes n pixels, a multiple of 8; cov, if not nil, is their
+// coverage, as GradientCoverRow takes it, with over set.
 //
 //go:noescape
-func gradRow8(dst *byte, ts, ds *float32, n int, gd *Grad, over bool)
+func gradRow8(dst *byte, ts, ds *float32, cov *byte, n int, gd *Grad, over bool)
 
 // gradTs8 takes n positions, a multiple of 8.
 //

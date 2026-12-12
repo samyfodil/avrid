@@ -220,14 +220,15 @@ GLOBL gradK<>(SB), RODATA|NOPTR, $148
 	VBLENDVPS Y0, Y1, Y3, V; \
 	VXORPS  Y12, V, V
 
-// func gradRow8(dst *byte, ts, ds *float32, n int, gd *Grad, over bool)
-TEXT ·gradRow8(SB), NOSPLIT, $0-41
+// func gradRow8(dst *byte, ts, ds *float32, cov *byte, n int, gd *Grad, over bool)
+TEXT ·gradRow8(SB), NOSPLIT, $0-49
 	MOVQ    dst+0(FP), DI
 	MOVQ    ts+8(FP), SI
 	MOVQ    ds+16(FP), DX
-	MOVQ    n+24(FP), CX
-	MOVQ    gd+32(FP), BX
-	MOVBLZX over+40(FP), R10
+	MOVQ    cov+24(FP), R14
+	MOVQ    n+32(FP), CX
+	MOVQ    gd+40(FP), BX
+	MOVBLZX over+48(FP), R10
 	MOVL    608(BX), R8 // Wrap
 	MOVL    612(BX), R9 // Stage
 	MOVL    616(BX), R11 // N
@@ -391,6 +392,20 @@ grad_dither1:
 	VORPS   Y8, Y4, Y4
 	VORPS   Y8, Y5, Y5
 	VORPS   Y8, Y6, Y6
+	TESTQ   R14, R14
+	JZ      grad_over
+	VPMOVZXBD (R14), Y9
+	VPXOR   Y12, Y12, Y12
+	VPCMPEQD Y12, Y9, Y12 // not covered: kept
+	VCVTDQ2PS Y9, Y9
+	VMULPS  gradInv255<>(SB), Y9, Y9
+	VMULPS  Y9, Y4, Y4
+	VMULPS  Y9, Y5, Y5
+	VMULPS  Y9, Y6, Y6
+	VMULPS  Y9, Y7, Y7
+	ADDQ    $8, R14
+
+grad_over:
 	TESTQ   R10, R10
 	JZ      grad_store
 	VMOVDQU (DI), Y11
@@ -429,6 +444,11 @@ grad_store:
 	VPOR    Y5, Y4, Y4
 	VPOR    Y7, Y6, Y6
 	VPOR    Y6, Y4, Y4
+	TESTQ   R14, R14
+	JZ      grad_put
+	VPBLENDVB Y12, Y11, Y4, Y4
+
+grad_put:
 	VMOVDQU Y4, (DI)
 	ADDQ    $32, DI
 	ADDQ    $32, SI

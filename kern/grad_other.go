@@ -6,8 +6,12 @@ import "unsafe"
 
 const gradAsm = false
 
-func gradRow8(dst *byte, ts, ds *float32, n int, gd *Grad, over bool) {
-	gradRowRef(unsafe.Slice(dst, 4*n), unsafe.Slice(ts, n), unsafe.Slice(ds, n), gd, over)
+func gradRow8(dst *byte, ts, ds *float32, cov *byte, n int, gd *Grad, over bool) {
+	var c []byte
+	if cov != nil {
+		c = unsafe.Slice(cov, n)
+	}
+	gradRow(unsafe.Slice(dst, 4*n), unsafe.Slice(ts, n), unsafe.Slice(ds, n), c, gd, over)
 }
 
 func gradTs8(ts *float32, n int, x int32, a, b, vv float32, radial bool) {

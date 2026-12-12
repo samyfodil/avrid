@@ -56,29 +56,7 @@ const MaxGradStops = 8
 // true draws them over them, as Skia's raster pipeline does in floats,
 // rounding to 8 bits as the CPU does. len(ts) == len(ds) == len(dst)/4.
 func GradientRow(dst []byte, ts, ds []float32, g *Grad, over bool) {
-	n := len(ts)
-	dst, ds = dst[:4*n], ds[:n]
-	m := 0
-	if gradAsm {
-		m = n &^ 7
-		for i := 0; i < m; i += chunk {
-			k := min(chunk, m-i)
-			gradRow8(&dst[4*i], &ts[i], &ds[i], k, g, over)
-		}
-		if m < n {
-			// The last pixels go through the kernel too, padded to 8,
-			// each lane being on its own.
-			var t8, d8 [8]float32
-			var p8 [32]byte
-			copy(t8[:], ts[m:])
-			copy(d8[:], ds[m:])
-			copy(p8[:], dst[4*m:])
-			gradRow8(&p8[0], &t8[0], &d8[0], 8, g, over)
-			copy(dst[4*m:], p8[:])
-		}
-		return
-	}
-	gradRowRef(dst, ts, ds, g, over)
+	gradientRow(dst, ts, ds, nil, g, over)
 }
 
 // GradientCoverRow is GradientRow drawing over dst, each color first
@@ -86,7 +64,41 @@ func GradientRow(dst []byte, ts, ds []float32, g *Grad, over bool) {
 // draws source over through coverage, and leaving the pixels not covered.
 // len(cov) == len(ts).
 func GradientCoverRow(dst []byte, ts, ds []float32, cov []byte, g *Grad) {
-	gradRow(dst, ts, ds, cov[:len(ts)], g, true)
+	gradientRow(dst, ts, ds, cov[:len(ts)], g, true)
+}
+
+func gradientRow(dst []byte, ts, ds []float32, cov []byte, g *Grad, over bool) {
+	n := len(ts)
+	dst, ds = dst[:4*n], ds[:n]
+	if !gradAsm {
+		gradRow(dst, ts, ds, cov, g, over)
+		return
+	}
+	m := n &^ 7
+	for i := 0; i < m; i += chunk {
+		var c *byte
+		if cov != nil {
+			c = &cov[i]
+		}
+		gradRow8(&dst[4*i], &ts[i], &ds[i], c, min(chunk, m-i), g, over)
+	}
+	if m < n {
+		// The last pixels go through the kernel too, padded to 8, each
+		// lane being on its own; the padding is not covered.
+		var t8, d8 [8]float32
+		var p8 [32]byte
+		var c8 [8]byte
+		copy(t8[:], ts[m:])
+		copy(d8[:], ds[m:])
+		copy(p8[:], dst[4*m:])
+		var c *byte
+		if cov != nil {
+			copy(c8[:], cov[m:])
+			c = &c8[0]
+		}
+		gradRow8(&p8[0], &t8[0], &d8[0], c, 8, g, over)
+		copy(dst[4*m:], p8[:])
+	}
 }
 
 func fma32(a, b, c float32) float32 {

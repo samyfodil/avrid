@@ -113,14 +113,15 @@
 	VFMUL  V8.S4, V9.S4, V9.S4; \
 	VFMLA  IA.S4, V9.S4, C.S4
 
-// func gradRow8(dst *byte, ts, ds *float32, n int, gd *Grad, over bool)
-TEXT ·gradRow8(SB), NOSPLIT, $0-41
+// func gradRow8(dst *byte, ts, ds *float32, cov *byte, n int, gd *Grad, over bool)
+TEXT ·gradRow8(SB), NOSPLIT, $0-49
 	MOVD   dst+0(FP), R0
 	MOVD   ts+8(FP), R1
 	MOVD   ds+16(FP), R2
-	MOVD   n+24(FP), R3
-	MOVD   gd+32(FP), R4
-	MOVBU  over+40(FP), R5
+	MOVD   cov+24(FP), R21
+	MOVD   n+32(FP), R3
+	MOVD   gd+40(FP), R4
+	MOVBU  over+48(FP), R5
 	MOVWU  608(R4), R6  // Wrap
 	MOVWU  612(R4), R7  // Stage
 	MOVWU  616(R4), R8  // N
@@ -275,6 +276,20 @@ grad_dither1:
 	VFMIN  V7.S4, V4.S4, V4.S4
 	VFMIN  V7.S4, V5.S4, V5.S4
 	VFMIN  V7.S4, V6.S4, V6.S4
+	CBZ    R21, grad_over
+	MOVWU.P 4(R21), R22
+	VMOV   R22, V2.S[0]
+	VUXTL  V2.B8, V2.H8
+	VUXTL  V2.H4, V2.S4
+	VCMEQ  V15.S4, V2.S4, V3.S4 // not covered: kept
+	VUCVTF V2.S4, V2.S4
+	VFMUL  V8.S4, V2.S4, V2.S4
+	VFMUL  V2.S4, V4.S4, V4.S4
+	VFMUL  V2.S4, V5.S4, V5.S4
+	VFMUL  V2.S4, V6.S4, V6.S4
+	VFMUL  V2.S4, V7.S4, V7.S4
+
+grad_over:
 	CBZ    R5, grad_store
 	VLD1   (R0), [V11.S4]
 	VFSUB  V7.S4, V14.S4, V10.S4 // 1 - alpha
@@ -299,6 +314,10 @@ grad_store:
 	VORR   V5.B16, V4.B16, V4.B16
 	VORR   V7.B16, V6.B16, V6.B16
 	VORR   V6.B16, V4.B16, V4.B16
+	CBZ    R21, grad_put
+	VBIT   V3.B16, V11.B16, V4.B16
+
+grad_put:
 	VST1.P [V4.S4], 16(R0)
 	SUB    $4, R3
 	B      grad_loop
