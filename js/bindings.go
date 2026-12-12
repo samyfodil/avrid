@@ -1,14 +1,15 @@
 package js
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
-	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,58 +19,155 @@ import (
 	wjs "github.com/samyfodil/warp/js"
 )
 
-// A Call is the call of a binding that takes it as its first parameter:
-// the document of the window whose script made it, and that window's URL
-// and origin.
+// A Func is a Go function the page's scripts call by name
+// (Options.Bindings). It runs there and then, on the page's goroutine,
+// so it may read and change the document; what it returns is what the
+// call returns, converted as Call.Value converts it. Its error is thrown,
+// and so is its panic, which is reported too.
+type Func func(c *Call) (any, error)
+
+// A Call is a script's call of a Func: its arguments, the document of the
+// window whose script made it, and that window's URL and origin.
 type Call struct {
+	Args        []Value
 	Page        *page.Page
 	URL, Origin string
+	name        string
 	r           *Runtime
 }
 
-// Context is done once the window is closed: the context of the work a
-// binding leaves to other goroutines.
+// Arg is argument i, undefined past the last.
+func (c *Call) Arg(i int) Value {
+	if i < len(c.Args) {
+		return c.Args[i]
+	}
+	return Value{r: c.r}
+}
+
+// Context is done once the window is closed.
 func (c *Call) Context() context.Context { return c.r.bindingsContext() }
 
-// Promise is a pending promise for the binding to return, which Go
-// settles later, from any goroutine: how a binding leaves slow work to
-// another goroutine instead of keeping the page waiting. It is made in
-// the binding, on the page's goroutine.
-func (c *Call) Promise() *Promise {
-	v, resolve, reject, err := c.r.vm.NewPromise()
+// Value is x as a value of the page's scripts: nil null, a Value itself,
+// a bool, number, string or *big.Int as it is, a []byte a Uint8Array, a
+// time.Time a Date, an error an Error, a page.Node its element or other
+// node, a Func a function, []any and the other slices arrays, an Object
+// and map[string]any and map[string]string objects, the maps' keys
+// sorted, map[any]any a Map, and a Valuer what its JSValue is. It is an
+// error for another type.
+func (c *Call) Value(x any) (Value, error) {
+	v, err := c.r.toJS(x, 0)
+	return Value{r: c.r, v: v}, err
+}
+
+// A Valuer is a Go value that says what it is to the page's scripts: a
+// value Call.Value converts.
+type Valuer interface{ JSValue() any }
+
+// An Object is an object of the page's scripts with these properties, in
+// this order, as encoding/json writes a struct's fields.
+type Object []Prop
+
+// A Prop is a property of an Object.
+type Prop struct {
+	Name  string
+	Value any
+}
+
+// Async is fn as a Func the scripts call as an async function, as JS's
+// own async functions are: fn runs there and then, on the page's
+// goroutine, and the call returns a promise, which what fn returns
+// fulfills, or follows if it is a Pending, and its error or panic
+// rejects.
+func Async(fn Func) Func {
+	return func(c *Call) (any, error) {
+		r := c.r
+		p, err := r.vm.NewPendingPromise()
+		if err != nil {
+			return nil, err
+		}
+		x, err := c.run(fn)
+		var v wjs.Value
+		if err == nil {
+			if v, err = r.toJS(x, 0); err == nil {
+				err = r.vm.ResolvePromise(p, v)
+			}
+		}
+		if err != nil {
+			err = r.vm.RejectPromise(p, r.reason(err))
+		}
+		return Value{r: r, v: p}, err
+	}
+}
+
+// reason is what a promise err rejects is rejected with: the value a
+// script threw, a TypeError for a TypeError, or an Error of err's
+// message.
+func (r *Runtime) reason(err error) wjs.Value {
+	if e, ok := errors.AsType[*wjs.Exception](err); ok {
+		return e.Value()
+	}
+	ctor := "Error"
+	if _, ok := errors.AsType[*typeError](err); ok {
+		ctor = "TypeError"
+	}
+	v, verr := r.vm.NewError(ctor, err.Error())
+	if verr != nil {
+		r.report(verr)
+	}
+	return v
+}
+
+// TypeError is an error a Func returns to throw a TypeError, as for an
+// argument of the wrong type, with the message format and args make.
+func TypeError(format string, args ...any) error {
+	return &typeError{fmt.Sprintf(format, args...)}
+}
+
+type typeError struct{ msg string }
+
+func (e *typeError) Error() string { return e.msg }
+
+// A Pending is a promise a Func returns for what Go answers later, from
+// any goroutine of the program's: avrid starts none. Its answer settles
+// it on the page's goroutine, as the page's main loop runs its tasks.
+type Pending struct {
+	r    *Runtime
+	p    wjs.Value
+	once sync.Once
+}
+
+// Pending is a pending promise for the Func to return.
+func (c *Call) Pending() *Pending {
+	p, err := c.r.vm.NewPendingPromise()
 	if err != nil {
 		panic(err)
 	}
-	return &Promise{r: c.r, v: v.Keep(), resolve: resolve, reject: reject}
+	return &Pending{r: c.r, p: p.Keep()}
 }
 
-// A Promise is a promise a binding made with Call.Promise.
-type Promise struct {
-	r               *Runtime
-	v               wjs.Value
-	resolve, reject func(any) error
-	once            sync.Once
-}
-
-// Resolve fulfills p with x, converted as a binding's result is, on the
-// page's goroutine. It may be called from any goroutine; only the first of
-// Resolve and Reject counts.
-func (p *Promise) Resolve(x any) {
+// Resolve fulfills p with a copy of x made now, converted as Port.Post
+// converts what it sends. Only the first of Resolve and Reject counts.
+func (p *Pending) Resolve(x any) {
+	d, err := copyData(x, 0)
+	if err != nil {
+		p.Reject(fmt.Errorf("js: resolve: %w", err))
+		return
+	}
 	p.settle(func() error {
-		v, err := p.r.toJS(reflect.ValueOf(x), 0)
+		v, err := p.r.toJS(d, 0)
 		if err != nil {
-			return p.reject(err)
+			return p.r.vm.RejectPromise(p.p, p.r.reason(err))
 		}
-		return p.resolve(v)
+		return p.r.vm.ResolvePromise(p.p, v)
 	})
 }
 
-// Reject rejects p with an Error of err's message, as Resolve fulfills it.
-func (p *Promise) Reject(err error) {
-	p.settle(func() error { return p.reject(err) })
+// Reject rejects p with an Error of err's message.
+func (p *Pending) Reject(err error) {
+	p.settle(func() error { return p.r.vm.RejectPromise(p.p, p.r.reason(err)) })
 }
 
-func (p *Promise) settle(fn func() error) {
+func (p *Pending) settle(fn func() error) {
 	p.once.Do(func() {
 		p.r.toMail(func() {
 			if err := fn(); err != nil {
@@ -79,55 +177,17 @@ func (p *Promise) settle(fn func() error) {
 	})
 }
 
-// CheckBinding reports why fn cannot be the binding name, if it cannot.
-func CheckBinding(name string, fn any) error {
-	t := reflect.TypeOf(fn)
-	if t == nil || t.Kind() != reflect.Func || reflect.ValueOf(fn).IsNil() {
-		return fmt.Errorf("js: binding %s is %T, not a func", name, fn)
+// run calls fn with c, its panic reported and made its error.
+func (c *Call) run(fn Func) (x any, err error) {
+	err = panics.Try(func() (err error) {
+		x, err = fn(c)
+		return err
+	})
+	if p, ok := errors.AsType[*panics.Error](err); ok {
+		c.r.report(fmt.Errorf("js: %s panicked: %w", c.name, err))
+		err = fmt.Errorf("%s panicked: %v", c.name, p.Value)
 	}
-	_, err := signature(t)
-	if err != nil {
-		return fmt.Errorf("js: binding %s: %w", name, err)
-	}
-	return nil
-}
-
-// A sig is what calling a Go func from a script needs to know of its type.
-type sig struct {
-	t          reflect.Type
-	call, fail bool
-	out        bool
-}
-
-var (
-	callType    = reflect.TypeFor[*Call]()
-	errorType   = reflect.TypeFor[error]()
-	nodeType    = reflect.TypeFor[page.Node]()
-	promiseType = reflect.TypeFor[*Promise]()
-	valueType   = reflect.TypeFor[wjs.Value]()
-	anyType     = reflect.TypeFor[any]()
-	timeType    = reflect.TypeFor[time.Time]()
-	bigType     = reflect.TypeFor[*big.Int]()
-	anyFunc     = reflect.TypeFor[func(...any) (any, error)]()
-)
-
-// signature is the sig of a func of type t: one that may take a *Call
-// first and returns nothing, a value, an error, or a value and an error.
-func signature(t reflect.Type) (sig, error) {
-	s := sig{t: t, call: t.NumIn() > 0 && t.In(0) == callType}
-	n := t.NumOut()
-	if n > 0 && t.Out(n-1) == errorType {
-		s.fail = true
-		n--
-	}
-	switch n {
-	case 0:
-	case 1:
-		s.out = true
-	default:
-		return s, errors.New("returns more than a value and an error")
-	}
-	return s, nil
+	return x, err
 }
 
 // bindGo puts Options.Bindings on the window, each as a function that
@@ -141,8 +201,7 @@ func (r *Runtime) bindGo() {
 		panic(err)
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.opt.Bindings)) {
-		fn := reflect.ValueOf(r.opt.Bindings[name])
-		f, err := r.goFunc(name, fn)
+		f, err := r.newFunc(name, r.opt.Bindings[name])
 		if err == nil {
 			err = o.SetValue(name, f)
 		}
@@ -153,340 +212,412 @@ func (r *Runtime) bindGo() {
 	r.call(r.bind, o)
 }
 
-// goFunc is fn, named name, as a function scripts call: called with their
-// arguments converted to its parameters' types, on the page's goroutine,
-// its result converted back, its error and its panic thrown.
-func (r *Runtime) goFunc(name string, fn reflect.Value) (wjs.Value, error) {
-	s, err := signature(fn.Type())
-	if err != nil {
-		return wjs.Value{}, fmt.Errorf("js: binding %s: %w", name, err)
+// newFunc is fn, named name, as a function scripts call.
+func (r *Runtime) newFunc(name string, fn Func) (wjs.Value, error) {
+	if fn == nil {
+		return wjs.Value{}, fmt.Errorf("js: binding %s is nil", name)
 	}
-	return r.vm.NewFunction(name, func(c wjs.FunctionCall) (wjs.Value, error) {
-		return r.callGo(name, fn, s, c.Arguments)
-	})
-}
-
-func (r *Runtime) callGo(name string, fn reflect.Value, s sig, args []wjs.Value) (wjs.Value, error) {
-	t := s.t
-	in := make([]reflect.Value, 0, t.NumIn())
-	if s.call {
-		in = append(in, reflect.ValueOf(&Call{Page: r.page, URL: r.page.URL(), Origin: r.origin(), r: r}))
-	}
-	k := 0
-	for i := len(in); i < t.NumIn(); i++ {
-		pt := t.In(i)
-		if t.IsVariadic() && i == t.NumIn()-1 {
-			rest := reflect.MakeSlice(pt, 0, max(len(args)-k, 0))
-			for ; k < len(args); k++ {
-				v, err := r.fromJS(args[k], pt.Elem(), 0)
-				if err != nil {
-					return wjs.Value{}, r.vm.ThrowTypeError("%s: argument %d: %v", name, k+1, err)
-				}
-				rest = reflect.Append(rest, v)
-			}
-			in = append(in, rest)
-			break
+	return r.vm.NewFunction(name, func(fc wjs.FunctionCall) (wjs.Value, error) {
+		c := &Call{Args: make([]Value, len(fc.Arguments)), Page: r.page, URL: r.page.URL(), Origin: r.origin(), name: name, r: r}
+		for i, a := range fc.Arguments {
+			c.Args[i] = Value{r: r, v: a}
 		}
-		var a wjs.Value
-		if k < len(args) {
-			a = args[k]
+		x, err := c.run(fn)
+		if _, ok := errors.AsType[*typeError](err); ok {
+			return wjs.Value{}, r.vm.ThrowTypeError("%s: %v", name, err)
 		}
-		v, err := r.fromJS(a, pt, 0)
 		if err != nil {
-			return wjs.Value{}, r.vm.ThrowTypeError("%s: argument %d: %v", name, k+1, err)
+			return wjs.Value{}, err
 		}
-		in = append(in, v)
-		k++
-	}
-	var outs []reflect.Value
-	if err := panics.Try(func() error {
-		if t.IsVariadic() {
-			outs = fn.CallSlice(in)
-		} else {
-			outs = fn.Call(in)
+		v, err := r.toJS(x, 0)
+		if err != nil {
+			return wjs.Value{}, r.vm.ThrowTypeError("%s: result: %v", name, err)
 		}
-		return nil
-	}); err != nil {
-		p, _ := errors.AsType[*panics.Error](err)
-		r.report(fmt.Errorf("js: %s panicked: %w", name, err))
-		return wjs.Value{}, fmt.Errorf("%s panicked: %v", name, p.Value)
-	}
-	if s.fail {
-		if e := outs[len(outs)-1]; !e.IsNil() {
-			return wjs.Value{}, e.Interface().(error)
-		}
-	}
-	if !s.out {
-		return wjs.Value{}, nil
-	}
-	return r.toJS(outs[0], 0)
+		return v, nil
+	})
 }
 
 // maxDepth is how deep a value converted between Go and JS may nest.
 const maxDepth = 1000
 
-var errDepth = errors.New("nested too deep, or in a cycle")
+var (
+	errDepth = errors.New("nested too deep")
+	errCycle = errors.New("it holds itself")
+)
 
-// toJS is Go value v for a script: a Node its object, a Promise its
-// promise, a func a function calling it as a binding is called, a struct
-// an object of its exported fields, named as encoding/json names them
-// unless a js tag names them, slices and arrays arrays, maps objects, nil
-// null, and the rest as warp converts it.
-func (r *Runtime) toJS(v reflect.Value, depth int) (wjs.Value, error) {
+// toJS is x as a value of the page's scripts, as Call.Value has it.
+func (r *Runtime) toJS(x any, depth int) (wjs.Value, error) {
 	if depth > maxDepth {
 		return wjs.Value{}, errDepth
 	}
-	if !v.IsValid() {
-		return r.vm.ToValue(nil)
-	}
-	switch v.Type() {
-	case nodeType:
-		n := v.Interface().(page.Node)
-		if n.IsZero() {
-			return r.vm.ToValue(nil)
-		}
-		return r.Value(n)
-	case promiseType:
-		if v.IsNil() {
-			return r.vm.ToValue(nil)
-		}
-		return v.Interface().(*Promise).v, nil
-	case valueType:
-		return v.Interface().(wjs.Value), nil
-	case timeType, bigType:
-		return r.vm.ToValue(v.Interface())
-	}
-	switch v.Kind() {
-	case reflect.Interface, reflect.Pointer:
-		if v.IsNil() {
-			return r.vm.ToValue(nil)
-		}
-		return r.toJS(v.Elem(), depth+1)
-	case reflect.Slice, reflect.Array:
-		if v.Kind() == reflect.Slice && v.IsNil() {
-			return r.vm.ToValue(nil)
-		}
-		vs := make([]wjs.Value, v.Len())
+	list := func(n int, at func(int) any) (wjs.Value, error) {
+		vs := make([]wjs.Value, n)
 		for i := range vs {
-			x, err := r.toJS(v.Index(i), depth+1)
+			v, err := r.toJS(at(i), depth+1)
 			if err != nil {
 				return wjs.Value{}, fmt.Errorf("[%d]: %w", i, err)
 			}
-			vs[i] = x
+			vs[i] = v
 		}
 		return r.vm.NewArray(vs...)
-	case reflect.Map:
-		if v.IsNil() {
+	}
+	switch x := x.(type) {
+	case nil:
+		return r.vm.ToValue(nil)
+	case Valuer:
+		return r.toJS(x.JSValue(), depth+1)
+	case *Pending:
+		if x.r != r {
+			return wjs.Value{}, errors.New("a promise of another window")
+		}
+		return x.p, nil
+	case Value:
+		if x.r != r && x.r != nil {
+			return wjs.Value{}, errors.New("a value of another window")
+		}
+		return x.v, nil
+	case wjs.Value:
+		return x, nil
+	case bool, string, float64, int, *big.Int:
+		return r.vm.ToValue(x)
+	case int8:
+		return r.vm.ToValue(float64(x))
+	case int16:
+		return r.vm.ToValue(float64(x))
+	case int32:
+		return r.vm.ToValue(float64(x))
+	case int64:
+		return r.vm.ToValue(float64(x))
+	case uint:
+		return r.vm.ToValue(float64(x))
+	case uint8:
+		return r.vm.ToValue(float64(x))
+	case uint16:
+		return r.vm.ToValue(float64(x))
+	case uint32:
+		return r.vm.ToValue(float64(x))
+	case uint64:
+		return r.vm.ToValue(float64(x))
+	case uintptr:
+		return r.vm.ToValue(float64(x))
+	case float32:
+		return r.vm.ToValue(float64(x))
+	case []byte:
+		if x == nil {
 			return r.vm.ToValue(nil)
 		}
+		ab, err := r.vm.NewArrayBuffer(x)
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		return r.goHooks.bytes.Call(wjs.Value{}, ab)
+	case time.Time:
+		return r.vm.NewDate(x)
+	case error:
+		return r.vm.NewGoError(x)
+	case page.Node:
+		if x.IsZero() {
+			return r.vm.ToValue(nil)
+		}
+		return r.Value(x)
+	case Func:
+		return r.newFunc("", x)
+	case func(*Call) (any, error):
+		return r.newFunc("", x)
+	case []any:
+		return list(len(x), func(i int) any { return x[i] })
+	case []string:
+		return list(len(x), func(i int) any { return x[i] })
+	case []int:
+		return list(len(x), func(i int) any { return x[i] })
+	case []float64:
+		return list(len(x), func(i int) any { return x[i] })
+	case []int8:
+		return list(len(x), func(i int) any { return x[i] })
+	case []int16:
+		return list(len(x), func(i int) any { return x[i] })
+	case []uint16:
+		return list(len(x), func(i int) any { return x[i] })
+	case []int32:
+		return list(len(x), func(i int) any { return x[i] })
+	case []uint32:
+		return list(len(x), func(i int) any { return x[i] })
+	case []int64:
+		return list(len(x), func(i int) any { return x[i] })
+	case []uint64:
+		return list(len(x), func(i int) any { return x[i] })
+	case []float32:
+		return list(len(x), func(i int) any { return x[i] })
+	case Object:
 		o, err := r.vm.NewObject()
 		if err != nil {
 			return wjs.Value{}, err
 		}
-		it := v.MapRange()
-		for it.Next() {
-			k := fmt.Sprint(it.Key().Interface())
-			x, err := r.toJS(it.Value(), depth+1)
+		for _, p := range x {
+			v, err := r.toJS(p.Value, depth+1)
 			if err == nil {
-				err = o.SetValue(k, x)
+				err = o.SetValue(p.Name, v)
 			}
 			if err != nil {
-				return wjs.Value{}, fmt.Errorf("[%q]: %w", k, err)
+				return wjs.Value{}, fmt.Errorf("[%q]: %w", p.Name, err)
 			}
 		}
 		return o, nil
-	case reflect.Struct:
-		o, err := r.vm.NewObject()
+	case map[string]any:
+		return r.newObject(slices.Sorted(maps.Keys(x)), func(k string) any { return x[k] }, depth)
+	case map[string]string:
+		return r.newObject(slices.Sorted(maps.Keys(x)), func(k string) any { return x[k] }, depth)
+	case map[any]any:
+		vs := make([]wjs.Value, 0, 2*len(x))
+		for k, v := range x {
+			kv, err := r.toJS(k, depth+1)
+			if err != nil {
+				return wjs.Value{}, err
+			}
+			vv, err := r.toJS(v, depth+1)
+			if err != nil {
+				return wjs.Value{}, fmt.Errorf("[%v]: %w", k, err)
+			}
+			vs = append(vs, kv, vv)
+		}
+		es, err := r.vm.NewArray(vs...)
 		if err != nil {
 			return wjs.Value{}, err
 		}
-		for _, f := range Fields(v.Type()) {
-			fv, err := v.FieldByIndexErr(f.Index)
-			if err != nil || f.omit(fv) {
-				continue
-			}
-			x, err := r.toJS(fv, depth+1)
-			if err == nil {
-				err = o.SetValue(f.Name, x)
-			}
-			if err != nil {
-				return wjs.Value{}, fmt.Errorf(".%s: %w", f.Name, err)
-			}
-		}
-		return o, nil
-	case reflect.Func:
-		if v.IsNil() {
-			return r.vm.ToValue(nil)
-		}
-		return r.goFunc("", v)
+		return r.goHooks.mapOf.Call(wjs.Value{}, es)
 	}
-	return r.vm.ToValue(v.Interface())
+	return wjs.Value{}, fmt.Errorf("a %T cannot go to a script", x)
 }
 
-// fromJS is a, from a script, as a Go value of type t: undefined and null
-// the zero value, an element or other node a Node, a function a func of
-// t that calls it, an array-like a slice or array, an object a struct of
-// t's fields, named as toJS names them, or a map, any what export gives,
-// and the rest as warp's ExportTo converts it.
-func (r *Runtime) fromJS(a wjs.Value, t reflect.Type, depth int) (reflect.Value, error) {
-	if depth > maxDepth {
-		return reflect.Value{}, errDepth
+// newObject is an object of properties keys, in their order, of the
+// values at gives, as encoding/json orders a map's keys.
+func (r *Runtime) newObject(keys []string, at func(string) any, depth int) (wjs.Value, error) {
+	o, err := r.vm.NewObject()
+	if err != nil {
+		return wjs.Value{}, err
 	}
-	if a.IsNullish() {
-		return reflect.Zero(t), nil
-	}
-	switch t {
-	case valueType:
-		return reflect.ValueOf(a), nil
-	case nodeType:
-		n, ok := r.Node(a)
-		if !ok {
-			return reflect.Value{}, fmt.Errorf("%s is not a node", a.TypeOf())
+	for _, k := range keys {
+		v, err := r.toJS(at(k), depth+1)
+		if err == nil {
+			err = o.SetValue(k, v)
 		}
-		return reflect.ValueOf(n), nil
-	case anyType:
-		x, err := r.export(a, depth)
-		if err != nil || x == nil {
-			return reflect.Zero(t), err
-		}
-		return reflect.ValueOf(&x).Elem(), nil
-	}
-	switch t.Kind() {
-	case reflect.Pointer:
-		if t != bigType {
-			e, err := r.fromJS(a, t.Elem(), depth+1)
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			p := reflect.New(t.Elem())
-			p.Elem().Set(e)
-			return p, nil
-		}
-	case reflect.Slice, reflect.Array:
-		if !a.IsObject() {
-			return reflect.Value{}, fmt.Errorf("%s is not an array", a.TypeOf())
-		}
-		n, err := a.Length()
 		if err != nil {
-			return reflect.Value{}, err
+			return wjs.Value{}, fmt.Errorf("[%q]: %w", k, err)
 		}
-		out := reflect.New(t).Elem()
-		if t.Kind() == reflect.Slice {
-			out = reflect.MakeSlice(t, int(n), int(n))
-		}
-		for i := range min(int(n), out.Len()) {
-			x, err := a.GetIndex(int64(i))
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			e, err := r.fromJS(x, t.Elem(), depth+1)
-			if err != nil {
-				return reflect.Value{}, fmt.Errorf("[%d]: %w", i, err)
-			}
-			out.Index(i).Set(e)
-		}
-		return out, nil
-	case reflect.Map:
-		if !a.IsObject() {
-			return reflect.Value{}, fmt.Errorf("%s is not an object", a.TypeOf())
-		}
-		keys, err := a.Keys()
-		if err != nil {
-			return reflect.Value{}, err
-		}
-		out := reflect.MakeMapWithSize(t, len(keys))
-		for _, k := range keys {
-			kv, err := mapKey(k, t.Key())
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			x, err := a.Get(k)
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			e, err := r.fromJS(x, t.Elem(), depth+1)
-			if err != nil {
-				return reflect.Value{}, fmt.Errorf("[%q]: %w", k, err)
-			}
-			out.SetMapIndex(kv, e)
-		}
-		return out, nil
-	case reflect.Struct:
-		if t == timeType {
-			break
-		}
-		if !a.IsObject() {
-			return reflect.Value{}, fmt.Errorf("%s is not an object", a.TypeOf())
-		}
-		out := reflect.New(t).Elem()
-		for _, f := range Fields(t) {
-			if has, err := a.Has(f.Name); err != nil || !has {
-				continue
-			}
-			x, err := a.Get(f.Name)
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			e, err := r.fromJS(x, f.Type, depth+1)
-			if err != nil {
-				return reflect.Value{}, fmt.Errorf(".%s: %w", f.Name, err)
-			}
-			if fv, ok := fieldAt(out, f.Index); ok {
-				fv.Set(e)
-			}
-		}
-		return out, nil
-	case reflect.Func:
-		if !a.IsFunction() {
-			return reflect.Value{}, fmt.Errorf("%s is not a function", a.TypeOf())
-		}
-		return r.jsFunc(a.Keep(), t), nil
 	}
-	p := reflect.New(t)
-	if err := r.vm.ExportTo(a, p.Interface()); err != nil {
-		return reflect.Value{}, err
-	}
-	return p.Elem(), nil
+	return o, nil
 }
 
-// export is a as a Go value of no type given: nil, a bool, float64,
-// string or *big.Int, a time.Time for a Date, a Node for a node, []any
-// for an array, map[string]any for another object, and for a function a
-// func(...any) (any, error) calling it.
-func (r *Runtime) export(a wjs.Value, depth int) (any, error) {
+// data is a copy of v as data, as Value.Data gives it.
+func (r *Runtime) data(v wjs.Value) (any, error) {
+	clone, err := r.cloneValue(v, wjs.Value{})
+	if err != nil {
+		return nil, err
+	}
+	c := conv{r: r, path: map[int]bool{}, seen: map[int]any{}}
+	return c.value(clone, 0)
+}
+
+// cloneValue is the structured clone of v, as postMessage sends it, with
+// the ArrayBuffers of the array buffers transferred to it.
+func (r *Runtime) cloneValue(v, buffers wjs.Value) (wjs.Value, error) {
+	data, abs, err := r.serialize(v, buffers)
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	ports, err := r.vm.NewArray()
+	if err != nil {
+		return wjs.Value{}, err
+	}
+	return r.deserialize(data, abs, ports)
+}
+
+// What kind of object a script's value is, as web.js's goKind tells.
+const (
+	kindObject = iota
+	kindArray
+	kindDate
+	kindMap
+	kindSet
+	kindBuffer
+	kindDataView
+	kindInt8
+	kindUint8
+	kindUint8Clamped
+	kindInt16
+	kindUint16
+	kindInt32
+	kindUint32
+	kindFloat32
+	kindFloat64
+	kindBigInt64
+	kindBigUint64
+	kindFloat16
+	kindError
+	kindRegExp
+	kindBoxed
+	kindOther = 31
+)
+
+// goHooks are web.js's functions that tell Go about a script's values
+// and make them: kind gives an object's kind and an id of it, entries the
+// entries of a Map, a Set or a Float16Array, unbox the primitive a
+// Boolean, Number, String or BigInt object holds or a Date's time, bytes
+// a Uint8Array of an ArrayBuffer, and mapOf a Map of entries.
+type goHooks struct{ kind, entries, unbox, bytes, mapOf wjs.Value }
+
+// A conv converts a structured clone to Go data, and fails on an object
+// that holds itself.
+type conv struct {
+	r *Runtime
+	// path are the objects being converted, by id, and seen those
+	// converted, which another place they are in shares.
+	path map[int]bool
+	seen map[int]any
+}
+
+// value is a as Go data: nil, a bool, float64, string or *big.Int, a
+// time.Time for a Date, an error for an Error, a string for a RegExp, a
+// []byte for an ArrayBuffer, DataView or Uint8Array, a slice of another
+// typed array's element type, []any for an array or Set, map[any]any for
+// a Map, and map[string]any for another object.
+func (c *conv) value(a wjs.Value, depth int) (any, error) {
 	if depth > maxDepth {
 		return nil, errDepth
 	}
-	switch {
-	case a.IsNullish():
+	if a.IsNullish() {
 		return nil, nil
-	case a.IsFunction():
-		return r.jsFunc(a.Keep(), anyFunc).Interface(), nil
-	case !a.IsObject():
+	}
+	if !a.IsObject() {
 		return a.Export(), nil
-	case a.IsArray():
-		n, err := a.Length()
+	}
+	f, err := c.r.goHooks.kind.Call(wjs.Value{}, a)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := f.ToInteger()
+	kind, id := int(n%32), int(n/32)
+	if c.path[id] {
+		return nil, errCycle
+	}
+	if x, ok := c.seen[id]; ok {
+		return x, nil
+	}
+	c.path[id] = true
+	x, err := c.object(a, kind, depth)
+	delete(c.path, id)
+	if err == nil {
+		c.seen[id] = x
+	}
+	return x, err
+}
+
+func (c *conv) object(a wjs.Value, kind, depth int) (any, error) {
+	switch kind {
+	case kindArray, kindSet:
+		var items []wjs.Value
+		var err error
+		if kind == kindSet {
+			items, err = c.entries(a)
+		} else {
+			items, err = list(a)
+		}
 		if err != nil {
 			return nil, err
 		}
-		out := make([]any, n)
-		for i := range out {
-			x, err := a.GetIndex(int64(i))
-			if err == nil {
-				out[i], err = r.export(x, depth+1)
-			}
-			if err != nil {
+		out := make([]any, len(items))
+		for i, x := range items {
+			if out[i], err = c.value(x, depth+1); err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
 		}
 		return out, nil
-	}
-	if n, ok := r.Node(a); ok {
-		return n, nil
-	}
-	var d time.Time
-	if r.vm.ExportTo(a, &d) == nil {
-		return d, nil
+	case kindMap:
+		es, err := c.entries(a)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[any]any, len(es)/2)
+		for i := 0; i+1 < len(es); i += 2 {
+			k, err := c.value(es[i], depth+1)
+			if err != nil {
+				return nil, err
+			}
+			switch k.(type) {
+			case nil, bool, float64, string, *big.Int, time.Time, error:
+			default:
+				return nil, fmt.Errorf("a Map key that is a %T cannot be a key in Go", k)
+			}
+			if out[k], err = c.value(es[i+1], depth+1); err != nil {
+				return nil, fmt.Errorf("[%v]: %w", k, err)
+			}
+		}
+		return out, nil
+	case kindDate:
+		ms, err := c.unbox(a)
+		if err != nil {
+			return nil, err
+		}
+		f, _ := ms.(float64)
+		if math.IsNaN(f) {
+			return time.Time{}, nil
+		}
+		return time.UnixMilli(int64(f)), nil
+	case kindBuffer, kindDataView, kindUint8, kindUint8Clamped:
+		b, _ := c.r.vm.Bytes(a)
+		return append([]byte{}, b...), nil
+	case kindInt8:
+		return typed[int8](c.r, a)
+	case kindInt16:
+		return typed[int16](c.r, a)
+	case kindUint16:
+		return typed[uint16](c.r, a)
+	case kindInt32:
+		return typed[int32](c.r, a)
+	case kindUint32:
+		return typed[uint32](c.r, a)
+	case kindFloat32:
+		return typed[float32](c.r, a)
+	case kindFloat64:
+		return typed[float64](c.r, a)
+	case kindBigInt64:
+		return typed[int64](c.r, a)
+	case kindBigUint64:
+		return typed[uint64](c.r, a)
+	case kindFloat16:
+		es, err := c.entries(a)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]float32, len(es))
+		for i, x := range es {
+			f, err := x.ToNumber()
+			if err != nil {
+				return nil, err
+			}
+			out[i] = float32(f)
+		}
+		return out, nil
+	case kindError:
+		name, err := a.Get("name")
+		if err != nil {
+			return nil, err
+		}
+		msg, err := a.Get("message")
+		if err != nil {
+			return nil, err
+		}
+		s := name.String()
+		if m := msg.String(); m != "" {
+			s += ": " + m
+		}
+		return errors.New(s), nil
+	case kindRegExp:
+		return a.String(), nil
+	case kindBoxed:
+		return c.unbox(a)
+	case kindOther:
+		return nil, fmt.Errorf("%s cannot go to Go", strings.TrimSuffix(strings.TrimPrefix(a.String(), "[object "), "]"))
 	}
 	keys, err := a.Keys()
 	if err != nil {
@@ -496,7 +627,7 @@ func (r *Runtime) export(a wjs.Value, depth int) (any, error) {
 	for _, k := range keys {
 		x, err := a.Get(k)
 		if err == nil {
-			out[k], err = r.export(x, depth+1)
+			out[k], err = c.value(x, depth+1)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("[%q]: %w", k, err)
@@ -505,199 +636,133 @@ func (r *Runtime) export(a wjs.Value, depth int) (any, error) {
 	return out, nil
 }
 
-// jsFunc is script function fn as a Go func of type t, which converts its
-// arguments as a binding's result is converted and its result as a
-// binding's argument is. An exception it throws is its error, if t ends
-// in one, and is reported otherwise. It must be called on the page's
-// goroutine: in a binding, a listener of the page or what Tab.Do runs.
-func (r *Runtime) jsFunc(fn wjs.Value, t reflect.Type) reflect.Value {
-	return reflect.MakeFunc(t, func(in []reflect.Value) []reflect.Value {
-		if t.IsVariadic() {
-			last := in[len(in)-1]
-			in = in[:len(in)-1]
-			for i := range last.Len() {
-				in = append(in, last.Index(i))
-			}
+func (c *conv) unbox(a wjs.Value) (any, error) {
+	v, err := c.r.goHooks.unbox.Call(wjs.Value{}, a)
+	if err != nil {
+		return nil, err
+	}
+	return v.Export(), nil
+}
+
+// typed is the elements of typed array a, of Go type T.
+func typed[T int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | float32 | float64](r *Runtime, a wjs.Value) (any, error) {
+	b, _ := r.vm.Bytes(a)
+	var x T
+	out := make([]T, len(b)/binary.Size(x))
+	_, err := binary.Decode(b, binary.NativeEndian, out)
+	return out, err
+}
+
+// entries are the entries of a Map, keys and values in turn, or the
+// values of a Set or a Float16Array.
+func (c *conv) entries(a wjs.Value) ([]wjs.Value, error) {
+	es, err := c.r.goHooks.entries.Call(wjs.Value{}, a)
+	if err != nil {
+		return nil, err
+	}
+	return list(es)
+}
+
+// list is the elements of array a.
+func list(a wjs.Value) ([]wjs.Value, error) {
+	n, err := a.Length()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]wjs.Value, n)
+	for i := range out {
+		if out[i], err = a.GetIndex(int64(i)); err != nil {
+			return nil, err
 		}
-		outs := make([]reflect.Value, t.NumOut())
-		for i := range outs {
-			outs[i] = reflect.Zero(t.Out(i))
-		}
-		fail := t.NumOut() > 0 && t.Out(t.NumOut()-1) == errorType
-		done := func(err error) []reflect.Value {
-			if fail {
-				outs[len(outs)-1] = reflect.ValueOf(&err).Elem()
-			} else {
-				r.report(err)
-			}
-			return outs
-		}
-		args := make([]wjs.Value, len(in))
-		for i, x := range in {
-			v, err := r.toJS(x, 0)
+	}
+	return out, nil
+}
+
+// copyData is a copy of x, for a script on another goroutine than x's:
+// what Call.Value takes, but for what only the page's goroutine can use,
+// a page.Node, a Value or a Func.
+func copyData(x any, depth int) (any, error) {
+	if depth > maxDepth {
+		return nil, errDepth
+	}
+	switch x := x.(type) {
+	case nil, bool, string, float64, float32, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64, uintptr, time.Time:
+		return x, nil
+	case Valuer:
+		return copyData(x.JSValue(), depth+1)
+	case *big.Int:
+		return new(big.Int).Set(x), nil
+	case error:
+		return errors.New(x.Error()), nil
+	case []byte:
+		return bytes.Clone(x), nil
+	case []string:
+		return slices.Clone(x), nil
+	case []int:
+		return slices.Clone(x), nil
+	case []float64:
+		return slices.Clone(x), nil
+	case []int8:
+		return slices.Clone(x), nil
+	case []int16:
+		return slices.Clone(x), nil
+	case []uint16:
+		return slices.Clone(x), nil
+	case []int32:
+		return slices.Clone(x), nil
+	case []uint32:
+		return slices.Clone(x), nil
+	case []int64:
+		return slices.Clone(x), nil
+	case []uint64:
+		return slices.Clone(x), nil
+	case []float32:
+		return slices.Clone(x), nil
+	case map[string]string:
+		return maps.Clone(x), nil
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			v, err := copyData(e, depth+1)
 			if err != nil {
-				return done(fmt.Errorf("argument %d: %w", i+1, err))
+				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
-			args[i] = v
+			out[i] = v
 		}
-		res, err := fn.Call(wjs.Value{}, args...)
-		if err != nil {
-			return done(err)
-		}
-		if len(outs) > 0 && !(fail && len(outs) == 1) {
-			v, err := r.fromJS(res, t.Out(0), 0)
+		return out, nil
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			v, err := copyData(e, depth+1)
 			if err != nil {
-				return done(fmt.Errorf("result: %w", err))
+				return nil, fmt.Errorf("[%q]: %w", k, err)
 			}
-			outs[0] = v
+			out[k] = v
 		}
-		return outs
-	})
-}
-
-// A Field is a field of a struct as scripts see it, in an object a
-// binding takes or gives back.
-type Field struct {
-	// Name is the property it is: that of its js tag, else of its json
-	// tag, else its Go name.
-	Name  string
-	Index []int
-	Type  reflect.Type
-	// Optional is set for a field left out of an object where it is
-	// empty (omitempty) or zero (omitzero).
-	Optional        bool
-	omitEmpty, zero bool
-	tagged          bool
-	depth           int
-}
-
-// omit reports whether f, with value v, is left out of an object.
-func (f Field) omit(v reflect.Value) bool {
-	if f.zero && v.IsZero() {
-		return true
-	}
-	if !f.omitEmpty {
-		return false
-	}
-	switch v.Kind() {
-	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
-		return v.Len() == 0
-	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-		reflect.Float32, reflect.Float64, reflect.Interface, reflect.Pointer:
-		return v.IsZero()
-	}
-	return false
-}
-
-var fieldCache sync.Map
-
-// Fields are the fields of struct type t that scripts see: its exported
-// fields and those of the structs it embeds without naming them, under
-// encoding/json's rules for which of the fields of one name is seen.
-func Fields(t reflect.Type) []Field {
-	if fs, ok := fieldCache.Load(t); ok {
-		return fs.([]Field)
-	}
-	var all []Field
-	var walk func(t reflect.Type, index []int, seen map[reflect.Type]bool)
-	walk = func(t reflect.Type, index []int, seen map[reflect.Type]bool) {
-		if seen[t] {
-			return
+		return out, nil
+	case map[any]any:
+		out := make(map[any]any, len(x))
+		for k, e := range x {
+			v, err := copyData(e, depth+1)
+			if err != nil {
+				return nil, fmt.Errorf("[%v]: %w", k, err)
+			}
+			out[k] = v
 		}
-		seen[t] = true
-		for i := range t.NumField() {
-			f := t.Field(i)
-			ft := f.Type
-			if ft.Name() == "" && ft.Kind() == reflect.Pointer {
-				ft = ft.Elem()
+		return out, nil
+	case Object:
+		out := make(Object, len(x))
+		for i, p := range x {
+			v, err := copyData(p.Value, depth+1)
+			if err != nil {
+				return nil, fmt.Errorf("[%q]: %w", p.Name, err)
 			}
-			if !f.IsExported() && !(f.Anonymous && ft.Kind() == reflect.Struct) {
-				continue
-			}
-			tag, ok := f.Tag.Lookup("js")
-			if !ok {
-				tag = f.Tag.Get("json")
-			}
-			if tag == "-" {
-				continue
-			}
-			name, opts, _ := strings.Cut(tag, ",")
-			at := append(slices.Clip(index), i)
-			if name == "" && f.Anonymous && ft.Kind() == reflect.Struct {
-				walk(ft, at, seen)
-				continue
-			}
-			if !f.IsExported() {
-				continue
-			}
-			jf := Field{Name: name, Index: at, Type: f.Type, tagged: name != "", depth: len(index)}
-			if name == "" {
-				jf.Name = f.Name
-			}
-			for o := range strings.SplitSeq(opts, ",") {
-				switch o {
-				case "omitempty":
-					jf.omitEmpty, jf.Optional = true, true
-				case "omitzero":
-					jf.zero, jf.Optional = true, true
-				}
-			}
-			all = append(all, jf)
+			out[i] = Prop{p.Name, v}
 		}
-		delete(seen, t)
+		return out, nil
 	}
-	walk(t, nil, map[reflect.Type]bool{})
-	// Of the fields of one name, the shallowest is seen, and of those as
-	// shallow the tagged one; if that leaves more than one, none is.
-	var fs []Field
-	for i, f := range all {
-		keep := true
-		for j, g := range all {
-			if j != i && g.Name == f.Name && (g.depth < f.depth || g.depth == f.depth && (g.tagged || !f.tagged)) {
-				keep = false
-			}
-		}
-		if keep {
-			fs = append(fs, f)
-		}
-	}
-	fieldCache.Store(t, fs)
-	return fs
-}
-
-// fieldAt is the field of struct v at index, the embedded structs on the
-// way made as needed, or false if one of them cannot be: a nil pointer to
-// an unexported struct.
-func fieldAt(v reflect.Value, index []int) (reflect.Value, bool) {
-	for i, x := range index {
-		if i > 0 && v.Kind() == reflect.Pointer {
-			if v.IsNil() {
-				if !v.CanSet() {
-					return reflect.Value{}, false
-				}
-				v.Set(reflect.New(v.Type().Elem()))
-			}
-			v = v.Elem()
-		}
-		v = v.Field(x)
-	}
-	return v, true
-}
-
-// mapKey is object key k as a key of type t.
-func mapKey(k string, t reflect.Type) (reflect.Value, error) {
-	switch t.Kind() {
-	case reflect.String:
-		return reflect.ValueOf(k).Convert(t), nil
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n, err := strconv.ParseInt(k, 10, t.Bits())
-		return reflect.ValueOf(n).Convert(t), err
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		n, err := strconv.ParseUint(k, 10, t.Bits())
-		return reflect.ValueOf(n).Convert(t), err
-	}
-	return reflect.Value{}, fmt.Errorf("a map with %s keys", t)
+	return nil, fmt.Errorf("a %T cannot go to a script from another goroutine", x)
 }
 
 // bindingsContext is the context of the window's calls of its bindings,

@@ -184,6 +184,12 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.workerFailed, err = out.Get("workerFailed"); err != nil {
 		return err
 	}
+	for name, v := range map[string]*wjs.Value{"goKind": &r.goHooks.kind, "goEntries": &r.goHooks.entries, "goUnbox": &r.goHooks.unbox,
+		"goBytes": &r.goHooks.bytes, "goMap": &r.goHooks.mapOf} {
+		if *v, err = out.Get(name); err != nil {
+			return err
+		}
+	}
 	for name, v := range map[string]*wjs.Value{"serialize": &r.cloning.serialize, "revive": &r.cloning.revive, "cloneError": &r.cloning.fail,
 		"arrive": &r.cloning.arrive, "objectPrototype": &r.cloning.plain} {
 		if *v, err = out.Get(name); err != nil {

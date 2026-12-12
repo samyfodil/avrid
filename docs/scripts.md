@@ -43,6 +43,10 @@ transferable streams go through the same inboxes. A worker's runtime is made on 
 own while its script loads, as Chrome starts a worker's thread, so `new Worker` returns at once and
 the window goes on; the worker runs in the group once it has booted.
 
+`new Worker('go:<name>')` starts a Go worker instead (`Options.Workers`, [browser.md](browser.md)):
+the `Worker` is the same object to the script, its messages are structured cloned to Go data and
+back, and it runs on a goroutine of its own rather than in the group.
+
 ## Network and storage
 
 Scripts reach the network only through the host's `Options.Fetch`, `Options.Stream` and

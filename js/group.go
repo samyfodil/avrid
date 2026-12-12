@@ -386,6 +386,9 @@ func (r *Runtime) loadWorkerModule(key string) (string, error) {
 
 // stopWorker ends the worker id.
 func (r *Runtime) stopWorker(id int) {
+	if r.stopGoWorker(id) {
+		return
+	}
 	for i, k := range r.kids {
 		if k.id == id {
 			k.rt.Close()
@@ -504,6 +507,16 @@ func (r *Runtime) messageHost(set func(string, func(c wjs.FunctionCall) (wjs.Val
 			return undef, r.throw("Error", err.Error())
 		}
 		return r.val(id), nil
+	})
+	set("goWorker", func(c wjs.FunctionCall) (wjs.Value, error) {
+		id, ok := r.startGoWorker(c.Argument(0).String(), c.Argument(1).String())
+		if !ok {
+			return r.val(nil), nil
+		}
+		return r.val(id), nil
+	})
+	set("postGo", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return undef, r.postGo(num(c, 0), c.Argument(1), c.Argument(2))
 	})
 	set("terminate", func(c wjs.FunctionCall) (wjs.Value, error) {
 		r.stopWorker(num(c, 0))

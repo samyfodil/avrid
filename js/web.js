@@ -4923,18 +4923,31 @@ class Worker extends EventTarget {
 		} catch (e) {
 			throw new DOMException(fail(`'${u}' is not a valid URL.`), 'SyntaxError');
 		}
+		// A worker written in Go (js/goworker.go) is one at go:<name>.
+		const id = to.protocol === 'go:' ? h.goWorker(to.pathname, name) : null;
+		if (id !== null) {
+			this.#id = id;
+			this.#go = true;
+			workers.set(id, this);
+			return;
+		}
 		const origin = h.origin() || here().origin;
 		if (to.protocol !== 'data:' && to.origin !== origin)
 			throw new DOMException(fail(`Script at '${to.href}' cannot be accessed from origin '${origin}'.`), 'SecurityError');
-		const id = h.worker(to.href, module, name, module ? credentials : 'same-origin');
-		this.#id = id;
-		workers.set(id, this);
+		this.#id = h.worker(to.href, module, name, module ? credentials : 'same-origin');
+		workers.set(this.#id, this);
 	}
 	#id;
+	#go = false;
 	postMessage(msg, transfer = undefined) {
 		const t = transferOf(transfer, 'Worker');
 		try {
-			sendAway(msg, t, (m, b, move) => h.postWorker(this.#id, m, b, move));
+			if (this.#go) {
+				// Go takes data: what moves with a message stays here.
+				if (t.ports.length || t.streams.length || t.bitmaps.length)
+					throw cloneError('A Go worker takes no MessagePort, stream or ImageBitmap.');
+				sendAway(msg, t, (m, b) => h.postGo(this.#id, m, b));
+			} else sendAway(msg, t, (m, b, move) => h.postWorker(this.#id, m, b, move));
 		} catch (e) {
 			throw failedClone(e, 'postMessage', 'Worker');
 		}
@@ -4946,6 +4959,73 @@ class Worker extends EventTarget {
 }
 handlers(Worker.prototype, ['message', 'error']);
 define('Worker', Worker);
+
+// ── Go's view of values (js/bindings.go) ────────────────────────────────
+
+// goKind is the kind of object v, by js/bindings.go's numbers, and an id
+// of it, the same for one object each time: id * 32 + kind.
+const goIds = new WeakMap();
+let goNext = 0;
+const { isArray } = Array, { isView } = ArrayBuffer, { getPrototypeOf, prototype: ObjectProto } = Object;
+const typedTag = Object.getOwnPropertyDescriptor(getPrototypeOf(Int8Array.prototype), Symbol.toStringTag).get;
+const typedKinds = { Int8Array: 7, Uint8Array: 8, Uint8ClampedArray: 9, Int16Array: 10, Uint16Array: 11, Int32Array: 12,
+	Uint32Array: 13, Float32Array: 14, Float64Array: 15, BigInt64Array: 16, BigUint64Array: 17, Float16Array: 18 };
+const brand = (fn, v) => {
+	try {
+		Reflect.apply(fn, v, []);
+		return true;
+	} catch {
+		return false;
+	}
+};
+const dateTime = Date.prototype.getTime, mapSize = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get,
+	setSize = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get,
+	bufferLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get;
+const unboxers = [Number.prototype.valueOf, String.prototype.valueOf, Boolean.prototype.valueOf, BigInt.prototype.valueOf];
+const mapEntries = Map.prototype.entries, setValues = Set.prototype.values, NativeMap = Map, NativeUint8Array = Uint8Array,
+	ErrorProto = Error.prototype, RegExpProto = RegExp.prototype, isPrototypeOf = Object.prototype.isPrototypeOf;
+function goKind(v) {
+	let id = goIds.get(v);
+	if (id === undefined) goIds.set(v, id = ++goNext);
+	return id * 32 + kindOf(v);
+}
+function kindOf(v) {
+	if (isArray(v)) return 1;
+	const p = getPrototypeOf(v);
+	if (p === ObjectProto || p === null) return 0;
+	if (isView(v)) return typedKinds[Reflect.apply(typedTag, v, [])] ?? 6;
+	if (brand(dateTime, v)) return 2;
+	if (brand(mapSize, v)) return 3;
+	if (brand(setSize, v)) return 4;
+	if (brand(bufferLength, v)) return 5;
+	if (Reflect.apply(isPrototypeOf, ErrorProto, [v])) return 19;
+	if (Reflect.apply(isPrototypeOf, RegExpProto, [v])) return 20;
+	if (unboxers.some(fn => brand(fn, v))) return 21;
+	return 31;
+}
+// goEntries are the entries of Map v, keys and values in turn, or the
+// values of Set or Float16Array v.
+function goEntries(v) {
+	if (brand(mapSize, v)) return [...Reflect.apply(mapEntries, v, [])].flat();
+	if (brand(setSize, v)) return [...Reflect.apply(setValues, v, [])];
+	return Array.from(v);
+}
+// goUnbox is the primitive Number, String, Boolean or BigInt object v
+// holds, or Date v's time.
+function goUnbox(v) {
+	if (brand(dateTime, v)) return Reflect.apply(dateTime, v, []);
+	for (const fn of unboxers) {
+		try {
+			return Reflect.apply(fn, v, []);
+		} catch {}
+	}
+}
+const goBytes = ab => new NativeUint8Array(ab);
+const goMap = es => {
+	const m = new NativeMap();
+	for (let i = 0; i + 1 < es.length; i += 2) m.set(es[i], es[i + 1]);
+	return m;
+};
 
 // workerFailed fires error at the Worker of worker id: an ErrorEvent of
 // what its script threw and did not handle, or with no fault, an Event,
@@ -5648,6 +5728,6 @@ function plan(form, go, drop = () => {}) {
 	});
 }
 
-return { clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
+return { clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
 	historyAt, go, prune, indicate, refresh, loaded };
 })

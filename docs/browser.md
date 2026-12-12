@@ -30,19 +30,28 @@ likes:
 - `Tab.Do`, from any goroutine, runs a function on the page's goroutine with the page shown, and
   wakes it to; `Tab.Evaluate` runs a script or function there, as `Page.Evaluate` does, and
   returns what it comes to.
-- `Options.Bindings` are Go funcs each window's scripts call by name, as they call their own
+- `Options.Bindings` are `js.Func`s each window's scripts call by name, as they call their own
   functions: the func runs there and then on the page's goroutine and its result is what the
-  call returns, so Go and the page's scripts take turns on one document. Arguments and results
-  are converted by type (`js/bindings.go`): an element is a `page.Node` and comes back as the
-  same object, a function is a `func` Go calls back, an object is a struct (fields by `js` tag,
-  else `json` tag) or a map. A returned error is thrown, a panic is thrown and reported. A func
-  that takes a `*js.Call` first has the document and the window's URL and origin; one that
-  leaves slow work to another goroutine returns the `js.Promise` `Call.Promise` made, which
-  that goroutine settles, waking the page's.
+  call returns, so Go and the page's scripts take turns on one document. There is no
+  reflection (`js/bindings.go`): the `js.Call` has the arguments as `js.Value`s, which Go reads
+  as it needs (`Int`, `String`, `Get`, `Index`, `Node`, `Bytes`, `Time`, `Call` for a function,
+  `Data` for a copy as Go data), with the document and the window's URL and origin. A result
+  is converted by a type switch: a `page.Node` comes back as the same object, a `js.Func` as a
+  function, a `js.Object` as an object with its properties in order, maps and slices of the
+  usual types as objects and arrays, a `js.Valuer` as what its `JSValue` is. A returned error
+  is thrown (`js.TypeError` as a `TypeError`), a panic is thrown and reported.
+- `js.Async` makes a `js.Func` an async function: it runs there and then and the call returns a
+  promise, which its error rejects. To answer later, a func returns `Call.Pending`, a promise
+  that a goroutine the program already runs resolves or rejects; the page's goroutine settles it
+  as its main loop runs, waking for it. Neither starts a goroutine.
+- `Options.Workers` are Go workers: `new Worker('go:<name>')` starts the `js.GoWorker` of that
+  name on a goroutine of its own, as Chrome gives a worker a thread, with a `js.Port`: what the
+  script posts comes out of `Port.Messages` as Go data, structured cloned, and `Port.Post` fires
+  a message event at the `Worker`. `terminate()`, or the window's closing, ends its context.
 - A `Fetch` answers the requests it takes and returns `ErrNetwork` for those it leaves to the
   browser's own network, which then sends them with Chrome's headers, cookies and streams.
 
-`TestTabGo` checks all four in a running tab.
+`TestTabGo` checks them all in a running tab.
 
 ## Two goroutines
 
