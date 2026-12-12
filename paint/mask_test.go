@@ -2,7 +2,6 @@ package paint
 
 import (
 	"bytes"
-	"math"
 	"math/rand/v2"
 	"testing"
 
@@ -28,16 +27,9 @@ func maskRowRef(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byt
 		var a uint32
 		if mrow != nil && mxp >= 0 && mxp < mw {
 			p := mrow[4*mxp:][:4:4]
-			switch {
-			case alpha:
+			if alpha {
 				a = uint32(p[3])
-			case exact:
-				l := luma(p)
-				for k := range o {
-					o[k] = uint8(math.RoundToEven(float64(float32(float32(o[k])*(1.0/255)*l) * 255)))
-				}
-				continue
-			default:
+			} else {
 				a = lumaAlpha(p)
 			}
 		}

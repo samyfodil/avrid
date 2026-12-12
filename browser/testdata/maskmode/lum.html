@@ -1,0 +1,24 @@
+<!doctype html>
+<style>
+body { margin: 0 }
+div { position: absolute; width: 40px; height: 64px; background: rgb(201, 150, 89) }
+.s { left: 0; width: 200px; height: 10px; mask: url(#m) } .b { background: #36c }
+.a { left: 8px; top: 40px; mask-image: linear-gradient(#f00, #0f0); mask-mode: luminance }
+.c { left: 53px; top: 45px; mask-image: linear-gradient(#ff8040, #2050a0); mask-mode: luminance }
+.d { left: 100px; top: 37px; mask-image: linear-gradient(#fff, #000); mask-mode: luminance }
+.e { left: 147px; top: 43px; mask-image: linear-gradient(rgba(255, 0, 0, 0.8), transparent); mask-mode: luminance }
+.f { left: 194px; top: 41px; width: 50px; mask-image: radial-gradient(#fff, #345); mask-mode: luminance }
+.g { left: 8px; top: 120px; width: 230px; height: 40px; mask-image: linear-gradient(to right, #0f0, #f0f); mask-mode: luminance }
+.h { left: 13px; top: 165px; width: 64px; height: 30px; mask: url(#lg) } .i { left: 85px; top: 163px; width: 150px; height: 33px; mask: url(#rg) }
+</style>
+<svg width="0" height="0" style="position: absolute">
+<linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#103050"/></linearGradient>
+<radialGradient id="r"><stop offset="0" stop-color="#f80"/><stop offset="1" stop-color="#08f" stop-opacity="0.5"/></radialGradient>
+<mask id="lg" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#v)"/></mask>
+<mask id="rg" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#r)"/></mask>
+<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="10">
+<rect x="0" width="4" height="10" fill="rgb(0,255,0)"/><rect x="4" width="4" height="10" fill="rgb(16,242,37)"/><rect x="8" width="4" height="10" fill="rgb(32,229,74)"/><rect x="12" width="4" height="10" fill="rgb(48,216,111)"/><rect x="16" width="4" height="10" fill="rgb(64,203,148)"/><rect x="20" width="4" height="10" fill="rgb(80,190,185)"/><rect x="24" width="4" height="10" fill="rgb(96,177,222)"/><rect x="28" width="4" height="10" fill="rgb(112,164,3)"/><rect x="32" width="4" height="10" fill="rgb(128,151,40)"/><rect x="36" width="4" height="10" fill="rgb(144,138,77)"/><rect x="40" width="4" height="10" fill="rgb(160,125,114)"/><rect x="44" width="4" height="10" fill="rgb(176,112,151)"/><rect x="48" width="4" height="10" fill="rgb(192,99,188)"/><rect x="52" width="4" height="10" fill="rgb(208,86,225)"/><rect x="56" width="4" height="10" fill="rgb(224,73,6)"/><rect x="60" width="4" height="10" fill="rgb(240,60,43)"/><rect x="64" width="4" height="10" fill="rgb(0,47,80)"/><rect x="68" width="4" height="10" fill="rgb(16,34,117)"/><rect x="72" width="4" height="10" fill="rgb(32,21,154)"/><rect x="76" width="4" height="10" fill="rgb(48,8,191)"/><rect x="80" width="4" height="10" fill="rgb(64,251,228)"/><rect x="84" width="4" height="10" fill="rgb(80,238,9)"/><rect x="88" width="4" height="10" fill="rgb(96,225,46)"/><rect x="92" width="4" height="10" fill="rgb(112,212,83)"/><rect x="96" width="4" height="10" fill="rgb(128,199,120)"/><rect x="100" width="4" height="10" fill="rgb(144,186,157)"/><rect x="104" width="4" height="10" fill="rgb(160,173,194)"/><rect x="108" width="4" height="10" fill="rgb(176,160,231)"/><rect x="112" width="4" height="10" fill="rgb(192,147,12)"/><rect x="116" width="4" height="10" fill="rgb(208,134,49)"/><rect x="120" width="4" height="10" fill="rgb(224,121,86)"/><rect x="124" width="4" height="10" fill="rgb(240,108,123)"/><rect x="128" width="4" height="10" fill="rgb(0,95,160)"/><rect x="132" width="4" height="10" fill="rgb(16,82,197)"/><rect x="136" width="4" height="10" fill="rgb(32,69,234)"/><rect x="140" width="4" height="10" fill="rgb(48,56,15)"/><rect x="144" width="4" height="10" fill="rgb(64,43,52)"/><rect x="148" width="4" height="10" fill="rgb(80,30,89)"/><rect x="152" width="4" height="10" fill="rgb(96,17,126)"/><rect x="156" width="4" height="10" fill="rgb(112,4,163)"/><rect x="160" width="4" height="10" fill="rgb(128,247,200)"/><rect x="164" width="4" height="10" fill="rgb(144,234,237)"/><rect x="168" width="4" height="10" fill="rgb(160,221,18)"/><rect x="172" width="4" height="10" fill="rgb(176,208,55)"/><rect x="176" width="4" height="10" fill="rgb(192,195,92)"/><rect x="180" width="4" height="10" fill="rgb(208,182,129)"/><rect x="184" width="4" height="10" fill="rgb(224,169,166)"/><rect x="188" width="4" height="10" fill="rgb(240,156,203)"/><rect x="192" width="4" height="10" fill="rgb(0,143,240)"/><rect x="196" width="4" height="10" fill="rgb(16,130,21)"/>
+</mask>
+</svg>
+<div class=s style="top: 0"></div><div class="s b" style="top: 12px"></div><div class=s style="top: 24px; background: #000"></div>
+<div class=a></div><div class="c b"></div><div class=d></div><div class=e></div><div class="f b"></div><div class=g></div><div class=h></div><div class="i b"></div>

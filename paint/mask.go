@@ -95,25 +95,16 @@ func maskedRow(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byte
 			switch {
 			case alpha:
 				a = uint32(p[3])
-			case exact:
-				// The luminance scales the pixel unrounded.
-				l := grayLuma[p[0]]
-				if p[0] != p[1] || p[1] != p[2] {
-					l = luma(p)
-				}
-				for k := range o {
-					o[k] = uint8(math.RoundToEven(float64(float32(float32(o[k])*(1.0/255)*l) * 255)))
-				}
-				continue
-			default:
+			case p[0] == p[1] && p[1] == p[2]:
 				a = uint32(grayAlpha[p[0]])
-				if p[0] != p[1] || p[1] != p[2] {
-					a = lumaAlpha(p)
-				}
+			default:
+				a = lumaAlpha(p)
 			}
 		}
-		// Chrome scales by an SVG mask's luminance, as by a CSS mask, rounding
-		// exactly.
+		// Chrome scales by a mask's luminance stored to 8 bits, as the layer
+		// Blink draws a box's mask through with a luma color filter
+		// (ScopedMaskLuminanceLayer) stores it, and by an SVG mask's as by a
+		// CSS mask, rounding exactly.
 		if exact || !alpha {
 			for k := range o {
 				o[k] = uint8((uint32(o[k])*a + 127) / 255)
@@ -170,14 +161,12 @@ func zeroRGB(px []byte) bool {
 	return d&m == 0
 }
 
-// grayLuma and grayAlpha are luma and lumaAlpha of the gray pixels, by
-// their channel.
-var grayLuma, grayAlpha = func() (l [256]float32, a [256]uint8) {
+// grayAlpha is lumaAlpha of the gray pixels, by their channel.
+var grayAlpha = func() (a [256]uint8) {
 	for v := range 256 {
-		p := []byte{byte(v), byte(v), byte(v), 255}
-		l[v], a[v] = luma(p), uint8(lumaAlpha(p))
+		a[v] = uint8(lumaAlpha([]byte{byte(v), byte(v), byte(v), 255}))
 	}
-	return l, a
+	return a
 }()
 
 // lumaAlpha is the alpha SkLumaColorFilter gives premultiplied pixel p,

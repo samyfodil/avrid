@@ -175,6 +175,11 @@ type job struct {
 type frame struct {
 	org, corner, reach [2]int
 	layer              bool
+	// luma says the layer is a box's mask drawn by its luminance, which
+	// Blink draws in a layer of its own with a luma color filter
+	// (ScopedMaskLuminanceLayer), unbounded: Skia allocates it from the
+	// corner of the clip, the border box, not a pixel before it.
+	luma bool
 	// grid is Chrome's tiles, from org's first pixel.
 	grid scan.Grid
 	// shift is where a layer that Chrome draws in the page's tiles is on
@@ -214,7 +219,10 @@ func (fr *frame) of(i uint32) *frame {
 // bitmap Skia draws page pixel v into.
 func (fr *frame) origin(v, axis int) int {
 	o := fr.grid.TileOrigin(axis, v)
-	if fr.layer {
+	switch {
+	case fr.luma:
+		o = max(fr.corner[axis], o)
+	case fr.layer:
 		o = max(fr.corner[axis]-1, o-1-fr.reach[axis])
 	}
 	return o
