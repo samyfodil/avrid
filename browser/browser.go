@@ -45,7 +45,9 @@ type Window interface {
 type Options struct {
 	// Fetch loads the resource a Request asks for. Nil reads file: URLs
 	// from disk and http and https ones from the network, with the
-	// headers a browser sends.
+	// headers a browser sends; so does a Fetch that returns ErrNetwork
+	// for the requests it leaves to the network. Streams, such as an
+	// EventSource's, it answers whole, and WebSockets go to the network.
 	Fetch func(*Request) ([]byte, error)
 	// UserAgent is the user agent string the browser identifies itself
 	// with, to servers and to scripts (empty: js.UserAgent).
@@ -61,6 +63,16 @@ type Options struct {
 	// InitScripts are scripts run first in each document the tab loads
 	// and in each of its frames, as js.Options has them.
 	InitScripts []string
+	// Bindings are Go functions the scripts of each document the tab
+	// loads, and of each of its frames, call by name on their window, as
+	// js.Options has them.
+	Bindings map[string]js.Binding
+	// Parsed, if set, is called on the page's goroutine as each document
+	// the tab shows has been parsed, before its deferred scripts run and
+	// its DOMContentLoaded event fires: Go reads and changes the document
+	// there, and adds the listeners its events call, as a script at its
+	// end would.
+	Parsed func(*page.Page)
 	// ScriptTimeout bounds each task a page's scripts run, as
 	// js.Options.Timeout does, so that one that does not end leaves the
 	// browser answering (0: scriptTimeout, negative: no bound).
@@ -344,12 +356,22 @@ func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Ta
 			return nil, err
 		}
 	}
-	if b.opt.Fetch == nil {
-		b.net = newNetwork(&b.opt, b.cookies)
+	b.net = newNetwork(&b.opt, b.cookies)
+	b.net.hints.setViewport(b.w, b.viewHeight())
+	own := b.opt.Fetch
+	if own == nil {
 		b.opt.Fetch = b.net.fetch
-		b.net.hints.setViewport(b.w, b.viewHeight())
+	} else {
+		b.opt.Fetch = func(r *Request) ([]byte, error) {
+			body, err := own(r)
+			if errors.Is(err, ErrNetwork) {
+				return b.net.fetch(r)
+			}
+			return body, err
+		}
 	}
 	b.gate = newGate(&b.opt, b.net)
+	b.gate.own = own
 	if err := b.load("about:blank"); err != nil {
 		return nil, err
 	}
@@ -682,9 +704,7 @@ func (b *Tab) setFullscreen(on bool) {
 		fw.SetFullscreen(on)
 	}
 	b.rt.Page().SetViewport(b.w, b.viewHeight())
-	if b.net != nil {
-		b.net.hints.setViewport(b.w, b.viewHeight())
-	}
+	b.net.hints.setViewport(b.w, b.viewHeight())
 	if b.pressed == nowhere {
 		b.hover(b.areaAt(b.mouse[1]))
 	}
@@ -1198,9 +1218,7 @@ func (b *Tab) handle(e window.Event) bool {
 		}
 		p.SetViewport(b.w, b.viewHeight())
 		p.SetScreen(b.screen())
-		if b.net != nil {
-			b.net.hints.setViewport(b.w, b.viewHeight())
-		}
+		b.net.hints.setViewport(b.w, b.viewHeight())
 		b.shown = false
 	case window.MouseMove:
 		b.mouse = [2]float64{e.X, e.Y}

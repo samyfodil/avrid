@@ -21,6 +21,24 @@ its input sent from Go and its last frame kept, which runs the same page loop. `
 goroutine, ends `Run` either way. The pages that programs drive are tabs with no window, or, made
 with `Context.NewWindowPage`, in one ([automation.md](automation.md)).
 
+A program running a tab in a window works with its page from Go, with no script of its own if it
+likes:
+
+- `Options.Parsed` is called on the page's goroutine as each document has been parsed, before its
+  deferred scripts and `DOMContentLoaded`, with the `page.Page`: Go reads and changes the document
+  there and adds the listeners its events call (`page.Node.AddEventListener`), a click's included.
+- `Tab.Do`, from any goroutine, runs a function on the page's goroutine with the page shown, and
+  wakes it to; `Tab.Evaluate` runs a script or function there, as `Page.Evaluate` does, and
+  returns what it comes to.
+- `Options.Bindings` are Go functions each window's scripts call by name: a call returns a
+  promise, the function runs on a goroutine of its own with the arguments as JSON and the URL and
+  origin of the window that called it, and what it returns fulfills the promise, its error rejects
+  it. The page's goroutine sleeps meanwhile; the result wakes it.
+- A `Fetch` answers the requests it takes and returns `ErrNetwork` for those it leaves to the
+  browser's own network, which then sends them with Chrome's headers, cookies and streams.
+
+`TestTabGo` checks all four in a running tab.
+
 ## Two goroutines
 
 - **The window's goroutine** (`browser/compositor.go`) takes the window's events and queues them

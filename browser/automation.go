@@ -51,6 +51,10 @@ type Browser struct {
 // ErrClosed is the error of a call on a browser, context or page closed.
 var ErrClosed = errors.New("browser: closed")
 
+// ErrNetwork is what Options.Fetch returns for a request it leaves to the
+// browser's own network.
+var ErrNetwork = errors.New("browser: left to the network")
+
 // NewContext makes a context with options opt.
 func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	b.mu.Lock()

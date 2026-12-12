@@ -326,6 +326,7 @@ func (b *Tab) start(to navigation, from string) {
 	}
 	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, Clipboard: b.opt.clipboard, Permissions: b.opt.Permissions, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
 		InitScripts: slices.Clip(b.opt.InitScripts),
+		Bindings:    b.opt.Bindings,
 		Fetch:       func(req *js.Request) (*js.Response, error) { return b.scriptFetch(req, u) },
 		Loaded:      func() { forced.Store(false) },
 		Wake: func() {
@@ -358,11 +359,9 @@ func (b *Tab) start(to navigation, from string) {
 				b.setFullscreen(on)
 			}
 		}}
-	if b.net != nil {
-		opt.Socket = b.gate.socket
-		opt.Stream = func(ctx context.Context, req *js.Request) (*js.Stream, error) {
-			return b.gate.stream(ctx, scriptRequest(req, u))
-		}
+	opt.Socket = b.gate.socket
+	opt.Stream = func(ctx context.Context, req *js.Request) (*js.Stream, error) {
+		return b.gate.stream(ctx, scriptRequest(req, u))
 	}
 	if b.opt.clock != nil {
 		opt.Time, opt.Paused = b.opt.clock()
@@ -547,6 +546,9 @@ func (b *Tab) runLoad() bool {
 		return false
 	}
 	b.parsed = false
+	if b.opt.Parsed != nil {
+		b.opt.Parsed(b.rt.Page())
+	}
 	if err := b.rt.Load(); err != nil {
 		b.logError(err)
 	}

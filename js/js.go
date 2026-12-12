@@ -205,6 +205,9 @@ type Options struct {
 	// its frames make, before any of its document's: its document empty
 	// and loading, as Playwright's addInitScript runs them.
 	InitScripts []string
+	// Bindings are Go functions the scripts of each window call by name,
+	// put on the window before its init scripts run.
+	Bindings map[string]Binding
 	// Clock has performance.now and event times count the time passing as
 	// scripts run too, from the clock Advance and Pass move, as a browser's
 	// do; without it they read that clock alone, which stands still while
@@ -305,6 +308,10 @@ type Runtime struct {
 	// automate is the prelude's, which settles what Evaluate ran, the
 	// evalSeq'th, whose caller evals keeps until it does.
 	automate wjs.Value
+	// bind puts Options.Bindings on the window, and bindings is the
+	// context of their calls, done once the window closes.
+	bind     wjs.Value
+	bindings *bindings
 	// shot is the prelude's, which readies the window for a screenshot.
 	shot    wjs.Value
 	evalSeq int
@@ -560,11 +567,12 @@ func parse(src []byte, popt page.Options, opt Options, grp *group, win int) (*Ru
 		if r == nil && rerr == nil {
 			if r, rerr = newWindow(p, opt, grp, win); r != nil {
 				r.refreshed()
+				r.bindGo()
 				r.runInit(r.opt.InitScripts)
 			}
 		}
 	}
-	if len(opt.InitScripts) > 0 {
+	if len(opt.InitScripts) > 0 || len(opt.Bindings) > 0 {
 		popt.Started = start
 	}
 	popt.Script = func(s page.Node, write func(string)) {
@@ -746,7 +754,7 @@ func (r *Runtime) boot() (err error) {
 		"settle": &r.settle, "reportError": &r.reportErr, "moduleFetchFailed": &r.fetchFailed, "metaResolve": &r.metaResolve,
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
 		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
-		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "edit": &r.edit, "shot": &r.shot,
+		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "bind": &r.bind, "edit": &r.edit, "shot": &r.shot,
 	} {
 		if *v, err = out.Get(name); err != nil {
 			return err
@@ -944,6 +952,7 @@ func (r *Runtime) close() error {
 	r.lockClose()
 	r.opfsClose()
 	r.storageClose()
+	r.bindingsClose()
 	r.cookieClose()
 	r.socketClose()
 	r.streamClose()

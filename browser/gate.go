@@ -24,8 +24,10 @@ import (
 // let the panic end the process.
 type gate struct {
 	opt *Options
-	// net is the network, nil when Options.Fetch answers requests.
+	// net is the network, and own the Fetch Options gave, if it did,
+	// which leaves to the network the requests it returns ErrNetwork for.
 	net *network
+	own func(*Request) ([]byte, error)
 
 	mu       sync.Mutex
 	inFlight int
@@ -264,11 +266,13 @@ func (g *gate) responded(r *Request, rep Reply, body []byte, done bool) {
 // stream sends r, a script's, and is its response, read as it comes, until
 // ctx is done. It is in flight until its body is closed.
 func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error) {
-	if g.net == nil {
-		return nil, errors.New("cannot stream " + r.URL)
-	}
 	if err := g.allow(r, r.URL); err != nil {
 		return nil, err
+	}
+	if g.own != nil {
+		if s, err := g.ownStream(r); !errors.Is(err, ErrNetwork) {
+			return s, err
+		}
 	}
 	r.initiator = "eventsource"
 	if err := g.corsBegin(r); err != nil {
@@ -315,12 +319,28 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	return s, nil
 }
 
+// ownStream is Options.Fetch's answer to r as a stream of its whole body,
+// or ErrNetwork if it leaves r to the network.
+func (g *gate) ownStream(r *Request) (*js.Stream, error) {
+	var rep Reply
+	c := *r
+	c.Reply = &rep
+	body, err := g.own(&c)
+	if err != nil {
+		return nil, err
+	}
+	if rep.Status == 0 {
+		rep.Status = http.StatusOK
+	}
+	if rep.URL == "" {
+		rep.URL = r.URL
+	}
+	return &js.Stream{Status: rep.Status, Header: rep.Header, URL: rep.URL, Body: io.NopCloser(bytes.NewReader(body))}, nil
+}
+
 // socket opens the WebSocket req asks for. It is in flight while its
 // handshake is, as only requests count.
 func (g *gate) socket(ctx context.Context, req *js.SocketRequest) (c *websocket.Conn, err error) {
-	if g.net == nil {
-		return nil, errors.New("cannot open " + req.URL)
-	}
 	defer g.begin()()
 	defer panics.Catch(&err)
 	return g.net.socket(ctx, req)

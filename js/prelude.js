@@ -11499,5 +11499,18 @@ return {
 	fireLater: (s, type) => setTimer(() => fireNative(wrap(s), new Event(type)), 0, []),
 	edit: editOp,
 	shot: shotOp,
+	// bind defines each of names on the window as the call of the Go
+	// binding of that name, which takes its arguments as JSON and returns
+	// a promise of what the binding gives back.
+	bind: names => {
+		const { stringify, parse } = JSON;
+		for (const name of names) {
+			const call = (...args) => new Promise((resolve, reject) => {
+				h.binding(name, stringify(args), (ok, v) => ok ? resolve(parse(v)) : reject(new Error(v)));
+			});
+			Object.defineProperty(call, 'name', { value: name });
+			Object.defineProperty(g, name, { configurable: true, writable: true, value: call });
+		}
+	},
 };
 })
