@@ -4,6 +4,7 @@
 go test ./...                     # everything that needs no display
 go test ./page -run TestWPT -v    # the CSS and MathML reftests
 go test ./html -run HTML5Lib -v   # the HTML parsing conformance suites
+(cd desktop && go test ./...)     # the desktop module, which is a module of its own
 ```
 
 avrid needs the Go version in `go.mod` and nothing else: no cgo, no system libraries, no network.

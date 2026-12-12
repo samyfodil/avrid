@@ -40,10 +40,12 @@ of its own.
   choosers, a clock that pauses and runs on as Playwright's does, editing content that is
   `contenteditable`, console messages and dialogs, popups that `window.open`, links and forms
   open, with their openers, messages, names and closing as Chrome has them, downloads, in
-  process or each
-  context in a child process
-  over ConnectRPC, and pages in a window under a chrome of the program's, as `viewer` and
-  `cmd/avrid` are ([automation.md](automation.md)).
+  process or each context in a child process over ConnectRPC, and pages in a window under a
+  chrome of the program's, as `viewer` and `cmd/avrid` are ([automation.md](automation.md)).
+- **Desktop apps.** A Go program and a web frontend in native windows, the page calling bound Go
+  methods through generated glue with typed modules, events both ways, a development server
+  with hot module replacement, more windows, menus, a tray icon and the system's dialogs, on
+  Linux, macOS and Windows ([desktop/README.md](../desktop/README.md)).
 - **Browser.** Navigation and session history, Chrome's request headers with Fetch Metadata and
   User-Agent Client Hints, cookies as Chrome keeps them, the preload scanner, native windows on
   Linux (X11 and Wayland), macOS and Windows, and GPU compositing.
@@ -129,6 +131,13 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - The WPT reftest runner renders tests without running their scripts; 74 of its 130 failures are
   tests that change the page from script.
 
+### Desktop apps
+
+Linux shows no menu bar; the menus' shortcuts work there. The tray icon has not been checked by
+eye in a real panel: on Linux its D-Bus protocol is tested against a stand-in panel, and on
+Windows and macOS it has not been shown in a signed-in desktop session. Sizes and positions are
+not scaled for high-DPI screens, and Go cannot maximize a window.
+
 ### Memory and speed
 
 A script-heavy page's memory is well above Chrome's renderer and GPU processes together for the
@@ -137,6 +146,6 @@ being cut where it is measured.
 
 ### Tests
 
-`TestSandboxStorage`, `TestDocumentCookie` and `TestStorageEvents` (`js`), `TestCookieStore`
-(`browser`) and `TestGoHeapIndependentOfImages` (`page`) occasionally fail on a heavily loaded
+`TestSandboxStorage`, `TestDocumentCookie` and `TestStorageEvents` (`js`), `TestCookieStore` and
+`TestEventTiming` (`browser`) and `TestGoHeapIndependentOfImages` (`page`) occasionally fail on a heavily loaded
 machine, as when several packages' tests run at once, and pass when run again.

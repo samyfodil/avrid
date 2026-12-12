@@ -10,6 +10,7 @@
 | [scripts.md](scripts.md) | The script runtime on warp, the event loop, and adding a web API. |
 | [automation.md](automation.md) | Driving pages from Go: contexts, pages, navigation, `Evaluate`, screenshots, the navigation hook. |
 | [browser.md](browser.md) | The browser: its goroutines, loading, the network, compositing, windows. |
+| [desktop/README.md](../desktop/README.md) | Desktop apps of a Go program and a web frontend: bindings, events, windows, menus, the tray. |
 | [testing.md](testing.md) | Running the tests, and checking expectations against Chrome. |
 | [contributing.md](contributing.md) | Changes, code style, commit messages and pull requests. |
 | [status.md](status.md) | What works and the known gaps. |

@@ -25,6 +25,14 @@ To render an HTML file to a PNG without a window:
 go run ./cmd/avrid-render -w 800 -o out.png testdata/sample.html
 ```
 
+## Desktop apps
+
+The `desktop` module makes a desktop app of a Go program and a web frontend, in the shape of
+Wails or Electron: the frontend runs in a native window that avrid renders, with no system
+webview, and calls the program's Go methods through glue `go generate` writes. It has more
+windows, menus, a tray icon and the system's dialogs, and an app may be HTML and CSS with no
+JavaScript at all. See [desktop/README.md](desktop/README.md).
+
 ## Status
 
 avrid browses real sites, and its HTML parser passes every html5lib conformance case. See

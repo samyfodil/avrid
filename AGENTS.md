@@ -64,7 +64,7 @@ before changing anything, [docs/testing.md](docs/testing.md) before writing a te
 ## Working in the tree
 
 - `go test ./...` runs everything that needs no display; `js`, `browser` and `page` are the long
-  packages. Window tests open real windows only with `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`,
+  packages. `desktop` is a module of its own: run its tests from that directory too. Window tests open real windows only with `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`,
   `AVRID_COCOA_TEST` or `AVRID_WIN32_TEST` set; run those under Xvfb, a headless compositor or a
   VM, never on the display someone is using.
 - Script tests move the runtime's clock (`Runtime.Advance`) instead of sleeping.
