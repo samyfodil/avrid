@@ -82,6 +82,44 @@ func BlendGlyph(dst []byte, dstStride int, mask []byte, maskStride, w, h int, co
 		s[k] = mulDiv255Round(color>>(8*k)&0xff, a)
 	}
 	s[3] = a
+	// The kernel blends pixels with no coverage too, which leaves them as
+	// they are where gamma maps 0 to 0.
+	if !glyphAsm || w > chunk || gamma[0] != 0 {
+		blendGlyphRef(dst, dstStride, mask, maskStride, w, h, &s, gamma)
+		return
+	}
+	// A copy with room past its end, for the kernel's 4-byte reads.
+	var g [256 + 4]byte
+	copy(g[:], gamma[:])
+	ps := s[0] | s[1]<<8 | s[2]<<16 | s[3]<<24
+	// The kernel reads a row's last block whole, past the row's end, as
+	// BlendLCD's does.
+	last := (w - 1) &^ (glyphBlock - 1)
+	full := h
+	for full > 0 && ((full-1)*maskStride+last+glyphBlock > len(mask) || (full-1)*dstStride+4*(last+glyphBlock) > len(dst)) {
+		full--
+	}
+	rows := chunk / w
+	for y := 0; y < full; y += rows {
+		blendGlyphRows(&dst[y*dstStride], dstStride, &mask[y*maskStride], maskStride, w, min(rows, full-y), ps, &g)
+	}
+	for y := full; y < h; y++ {
+		d, m := dst[y*dstStride:y*dstStride+4*w], mask[y*maskStride:y*maskStride+w]
+		if last > 0 {
+			blendGlyphRows(&d[0], 0, &m[0], 0, last, 1, ps, &g)
+		}
+		var db [4 * glyphBlock]byte
+		var mb [glyphBlock]byte
+		copy(db[:], d[4*last:])
+		copy(mb[:], m[last:])
+		blendGlyphRows(&db[0], 0, &mb[0], 0, w-last, 1, ps, &g)
+		copy(d[4*last:], db[:])
+	}
+}
+
+// blendGlyphRef is BlendGlyph with s, color premultiplied.
+func blendGlyphRef(dst []byte, dstStride int, mask []byte, maskStride, w, h int, s *[4]uint32, gamma *[256]uint8) {
+	a := s[3]
 	for y := range h {
 		d := dst[y*dstStride : y*dstStride+4*w]
 		m := mask[y*maskStride : y*maskStride+w]

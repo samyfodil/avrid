@@ -106,3 +106,107 @@ lcd_next:
 
 lcd_done:
 	RET
+
+// GLYPHCH blends dst channel VD by inv in V1, adding the color's VS scaled
+// by the gamma-mapped coverage plus 1, in V2: VS*aa1>>8 + d*inv>>8.
+#define GLYPHCH(VD, VS) \
+	VUXTL VD.B8, V0.H8; \
+	VMUL  V1.H8, V0.H8, V0.H8; \
+	VUSHR $8, V0.H8, V0.H8; \
+	VMUL  V2.H8, VS.H8, V3.H8; \
+	VUSHR $8, V3.H8, V3.H8; \
+	VADD  V3.H8, V0.H8, V0.H8; \
+	VXTN  V0.H8, VD.B8
+
+// func blendGlyphRows(dst *byte, dstride int, mask *byte, mstride, w, h int, s uint32, gamma *[260]byte)
+TEXT ·blendGlyphRows(SB), NOSPLIT, $0-64
+	MOVD   dst+0(FP), R0
+	MOVD   dstride+8(FP), R1
+	MOVD   mask+16(FP), R2
+	MOVD   mstride+24(FP), R3
+	MOVD   w+32(FP), R4
+	MOVD   h+40(FP), R5
+	MOVWU  s+48(FP), R6
+	MOVD   gamma+56(FP), R7
+	VLD1.P 64(R7), [V16.B16, V17.B16, V18.B16, V19.B16]
+	VLD1.P 64(R7), [V20.B16, V21.B16, V22.B16, V23.B16]
+	VLD1.P 64(R7), [V24.B16, V25.B16, V26.B16, V27.B16]
+	VLD1   (R7), [V28.B16, V29.B16, V30.B16, V31.B16]
+	MOVW   $64, R11
+	VDUP   R11, V8.B16
+	MOVW   $256, R11
+	VDUP   R11, V9.H8
+	MOVW   $1, R11
+	VDUP   R11, V10.H8
+	AND    $0xff, R6, R11
+	VDUP   R11, V12.H8
+	UBFX   $8, R6, $8, R11
+	VDUP   R11, V13.H8
+	UBFX   $16, R6, $8, R11
+	VDUP   R11, V14.H8
+	LSR    $24, R6, R11
+	VDUP   R11, V15.H8
+
+glyph_row:
+	CBZ  R5, glyph_done
+	MOVD R0, R9
+	MOVD R2, R10
+	MOVD R4, R8
+
+glyph_block:
+	VLD1.P 8(R10), [V0.B8]
+	VLD4   (R9), [V4.B8, V5.B8, V6.B8, V7.B8]
+	VTBL   V0.B8, [V16.B16, V17.B16, V18.B16, V19.B16], V2.B8
+	VSUB   V8.B8, V0.B8, V3.B8
+	VTBX   V3.B8, [V20.B16, V21.B16, V22.B16, V23.B16], V2.B8
+	VSUB   V8.B8, V3.B8, V3.B8
+	VTBX   V3.B8, [V24.B16, V25.B16, V26.B16, V27.B16], V2.B8
+	VSUB   V8.B8, V3.B8, V3.B8
+	VTBX   V3.B8, [V28.B16, V29.B16, V30.B16, V31.B16], V2.B8
+	VUXTL  V2.B8, V2.H8
+	VADD   V10.H8, V2.H8, V2.H8 // aa+1
+	VMUL   V2.H8, V15.H8, V11.H8
+	VUSHR  $8, V11.H8, V11.H8 // the scaled alpha
+	VSUB   V11.H8, V9.H8, V1.H8 // inv
+	GLYPHCH(V4, V12)
+	GLYPHCH(V5, V13)
+	GLYPHCH(V6, V14)
+	VUXTL  V7.B8, V0.H8
+	VMUL   V1.H8, V0.H8, V0.H8
+	VUSHR  $8, V0.H8, V0.H8
+	VADD   V11.H8, V0.H8, V0.H8
+	VXTN   V0.H8, V7.B8
+	CMP    $8, R8
+	BLT    glyph_part
+	VST4.P [V4.B8, V5.B8, V6.B8, V7.B8], 32(R9)
+	SUBS   $8, R8
+	BNE    glyph_block
+	B      glyph_next
+
+glyph_part:
+	VZIP1 V5.B16, V4.B16, V0.B16
+	VZIP1 V7.B16, V6.B16, V1.B16
+	VZIP1 V1.H8, V0.H8, V2.H8
+	VZIP2 V1.H8, V0.H8, V3.H8
+	TBZ   $2, R8, glyph_p2
+	VST1.P [V2.B16], 16(R9)
+	VMOV  V3.B16, V2.B16
+
+glyph_p2:
+	TBZ   $1, R8, glyph_p1
+	FMOVD F2, (R9)
+	ADD   $8, R9
+	VEXT  $8, V2.B16, V2.B16, V2.B16
+
+glyph_p1:
+	TBZ   $0, R8, glyph_next
+	FMOVS F2, (R9)
+
+glyph_next:
+	ADD R1, R0
+	ADD R3, R2
+	SUB $1, R5
+	B   glyph_row
+
+glyph_done:
+	RET

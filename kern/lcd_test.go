@@ -108,3 +108,90 @@ func BenchmarkBlendLCDGlyph(b *testing.B)    { benchLCD(b, 10, 16, BlendLCD) }
 func BenchmarkBlendLCDGlyphRef(b *testing.B) { benchLCD(b, 10, 16, blendLCDRef) }
 func BenchmarkBlendLCDWide(b *testing.B)     { benchLCD(b, 200, 16, BlendLCD) }
 func BenchmarkBlendLCDWideRef(b *testing.B)  { benchLCD(b, 200, 16, blendLCDRef) }
+
+func checkBlendGlyph(t *testing.T, r *rand.Rand) {
+	t.Helper()
+	w, h := 1+r.IntN(40), 1+r.IntN(6)
+	if r.IntN(20) == 0 {
+		w = 100 + r.IntN(300)
+	}
+	ms, ds := w+r.IntN(3)*r.IntN(20), 4*w+4*r.IntN(3)*r.IntN(8)
+	m := make([]byte, (h-1)*ms+w+r.IntN(3)*r.IntN(30))
+	for i := range m {
+		switch r.IntN(4) {
+		case 0:
+		case 1:
+			m[i] = 255
+		default:
+			m[i] = byte(r.IntN(256))
+		}
+	}
+	dst := make([]byte, (h-1)*ds+4*w+r.IntN(3)*r.IntN(40))
+	for i := range dst {
+		dst[i] = byte(r.IntN(256))
+	}
+	var g [256]uint8
+	for i := 1; i < 256; i++ {
+		g[i] = byte(r.IntN(256))
+	}
+	if r.IntN(8) == 0 {
+		g[0] = byte(r.IntN(3))
+	}
+	color := r.Uint32()
+	switch r.IntN(3) {
+	case 0:
+		color |= 0xff000000
+	case 1:
+		color &= 0xffffff
+	}
+	got, want := bytes.Clone(dst), bytes.Clone(dst)
+	BlendGlyph(got, ds, m, ms, w, h, color, &g)
+	a := color >> 24
+	s := [4]uint32{mulDiv255Round(color&0xff, a), mulDiv255Round(color>>8&0xff, a), mulDiv255Round(color>>16&0xff, a), a}
+	blendGlyphRef(want, ds, m, ms, w, h, &s, &g)
+	if i := firstDiff(got, want); i >= 0 {
+		t.Fatalf("w %d h %d strides %d %d, len %d %d, color %#x: byte %d (row %d px %d) = %d, want %d",
+			w, h, ds, ms, len(dst), len(m), color, i, i/ds, i%ds/4, got[i], want[i])
+	}
+}
+
+func TestBlendGlyph(t *testing.T) {
+	r := rand.New(rand.NewPCG(8, 9))
+	for range 3000 {
+		checkBlendGlyph(t, r)
+	}
+}
+
+func FuzzBlendGlyph(f *testing.F) {
+	f.Add(uint64(1))
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		checkBlendGlyph(t, rand.New(rand.NewPCG(seed, 10)))
+	})
+}
+
+func benchGlyph(b *testing.B, w, h int, ref bool) {
+	r := rand.New(rand.NewPCG(3, 4))
+	m := glyphMask(r, w, h, w)[:w*h]
+	dst := make([]byte, 4*w*h)
+	for i := range dst {
+		dst[i] = byte(r.IntN(256))
+	}
+	var g [256]uint8
+	for i := range g {
+		g[i] = byte(i)
+	}
+	s := [4]uint32{0x20, 0x40, 0x80, 0xff}
+	b.SetBytes(int64(w * h))
+	for b.Loop() {
+		if ref {
+			blendGlyphRef(dst, 4*w, m, w, w, h, &s, &g)
+		} else {
+			BlendGlyph(dst, 4*w, m, w, w, h, 0xff804020, &g)
+		}
+	}
+}
+
+func BenchmarkBlendGlyph(b *testing.B)        { benchGlyph(b, 10, 16, false) }
+func BenchmarkBlendGlyphRef(b *testing.B)     { benchGlyph(b, 10, 16, true) }
+func BenchmarkBlendGlyphWide(b *testing.B)    { benchGlyph(b, 200, 16, false) }
+func BenchmarkBlendGlyphWideRef(b *testing.B) { benchGlyph(b, 200, 16, true) }

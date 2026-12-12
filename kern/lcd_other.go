@@ -3,10 +3,16 @@
 package kern
 
 const (
-	lcdAsm   = false
-	lcdBlock = 16
+	lcdAsm     = false
+	lcdBlock   = 16
+	glyphAsm   = false
+	glyphBlock = 16
 )
 
 func blendLCDRows(dst *byte, dstride int, mask *byte, mstride, w, h int, color uint32, scale *[3][256]uint8) {
+	panic("unreachable")
+}
+
+func blendGlyphRows(dst *byte, dstride int, mask *byte, mstride, w, h int, s uint32, gamma *[256 + 4]byte) {
 	panic("unreachable")
 }

@@ -1,6 +1,8 @@
 package kern
 
 const (
-	lcdAsm   = true
-	lcdBlock = 16
+	lcdAsm     = true
+	lcdBlock   = 16
+	glyphAsm   = true
+	glyphBlock = 8
 )

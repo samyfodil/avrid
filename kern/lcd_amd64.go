@@ -1,6 +1,13 @@
 package kern
 
-// lcdAsm selects BlendLCD's kernel, which gathers with AVX2.
-var lcdAsm = avx2
+// lcdAsm and glyphAsm select BlendLCD's and BlendGlyph's kernels, which
+// gather with AVX2.
+var (
+	lcdAsm   = avx2
+	glyphAsm = avx2
+)
 
-const lcdBlock = 8
+const (
+	lcdBlock   = 8
+	glyphBlock = 8
+)
