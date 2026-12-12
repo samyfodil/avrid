@@ -87,17 +87,10 @@ func Generate(o Options) (*Output, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(bound) == 0 && len(g.emits) == 0 {
+	if len(bound) == 0 && len(g.sent) == 0 {
 		return nil, fmt.Errorf("%s binds no values: none are in desktop.Options.Bind, and -type names none", pkg.PkgPath)
 	}
-	var binds strings.Builder
-	for _, t := range g.emits {
-		e, err := g.encFunc(t)
-		if err != nil {
-			return nil, fmt.Errorf("an event's data: %w", err)
-		}
-		fmt.Fprintf(&binds, "%s.Out(%s)\n", g.gl, e)
-	}
+	var binds, encodes strings.Builder
 	var bts []*boundType
 	for _, n := range bound {
 		bt, err := g.bind(&binds, n)
@@ -106,11 +99,18 @@ func Generate(o Options) (*Output, error) {
 		}
 		bts = append(bts, bt)
 	}
+	for _, t := range g.sent {
+		e, err := g.encFunc(t)
+		if err != nil {
+			return nil, fmt.Errorf("an event's data: %w", err)
+		}
+		fmt.Fprintf(&encodes, "%s.Encode(%s)\n", g.js, e)
+	}
 	modules, err := g.modules(bts)
 	if err != nil {
 		return nil, err
 	}
-	src, err := g.source(binds.String())
+	src, err := g.source(encodes.String() + binds.String())
 	if err != nil {
 		return nil, err
 	}
@@ -179,9 +179,9 @@ type gen struct {
 	// valuers are the package's structs the glue makes Valuers.
 	valuers  []valuer
 	warnings []string
-	// emits are the types of the data the package's code emits as
-	// events.
-	emits []types.Type
+	// sent are the types of what Go hands the page later, events' data
+	// and promises' answers, that the glue converts.
+	sent []types.Type
 }
 
 type valuer struct {
@@ -320,8 +320,7 @@ func (g *gen) find(files []*ast.File, names []string) ([]*types.Named, error) {
 	return found, errors.Join(errs...)
 }
 
-// emit notes the type of the data call, a call of App.Emit, emits, if
-// it is one the page takes only as the glue converts it.
+// emit notes the type of the data call, a call of App.Emit, emits.
 func (g *gen) emit(call *ast.CallExpr) {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Emit" || len(call.Args) != 2 {
@@ -331,14 +330,30 @@ func (g *gen) emit(call *ast.CallExpr) {
 	if !ok || !isPtrTo(s.Recv(), desktopPath, "App") && !isNamed(s.Recv(), desktopPath, "App") {
 		return
 	}
-	t := g.info.TypeOf(call.Args[1])
-	if t == nil || types.IsInterface(t) || g.nameable(t) != nil || slices.ContainsFunc(g.emits, func(e types.Type) bool { return types.Identical(e, t) }) {
+	if t := g.info.TypeOf(call.Args[1]); t != nil {
+		g.send(t)
+	}
+}
+
+// send notes t, the type of what Go hands the page later, an event's
+// data or a promise's answer, if it is one the page takes only as the
+// glue converts it: the glue registers its conversion with js.Encode.
+func (g *gen) send(t types.Type) {
+	if types.IsInterface(t) || g.nameable(t) != nil || slices.ContainsFunc(g.sent, func(e types.Type) bool { return types.Identical(e, t) }) {
 		return
 	}
 	if e, err := g.enc(t, "e"); err == nil && e == "e" {
 		return
 	}
-	g.emits = append(g.emits, t)
+	g.sent = append(g.sent, t)
+}
+
+// promised is T if t is a js.Promise[T].
+func promised(t types.Type) (types.Type, bool) {
+	if !isNamed(t, jsPath, "Promise") {
+		return nil, false
+	}
+	return t.(*types.Named).TypeArgs().At(0), true
 }
 
 func isOptions(t types.Type) bool {
@@ -413,6 +428,9 @@ func (g *gen) bind(w *strings.Builder, n *types.Named) (*boundType, error) {
 		if s.result != nil {
 			if bm.result, err = g.ts.of(s.result); err != nil {
 				return nil, fmt.Errorf("%s: result: %w", at, err)
+			}
+			if t, ok := promised(s.result); ok {
+				g.send(t)
 			}
 		}
 		bt.methods = append(bt.methods, bm)

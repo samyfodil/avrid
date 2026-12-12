@@ -41,6 +41,13 @@ func (w *tsTypes) of(t types.Type) (string, error) {
 		return "((...args: any[]) => any) | null", nil
 	case isPtrTo(t, jsPath, "Pending"):
 		return "Promise<any>", nil
+	case isNamed(t, jsPath, "Promise"):
+		v, _ := promised(t)
+		e, err := w.of(v)
+		if err != nil {
+			return "", err
+		}
+		return "Promise<" + e + ">", nil
 	case isError(t):
 		return "Error | null", nil
 	case hasJSValue(t):

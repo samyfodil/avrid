@@ -71,36 +71,6 @@ func Of(x any) (Type, error) {
 	return Type{}, fmt.Errorf("%T has no bindings: run go generate", x)
 }
 
-var outs []func(any) (any, bool)
-
-// Out registers fn as the conversion of the data of a T the app emits
-// as an event, for the page.
-func Out[T any](fn func(T) any) {
-	mu.Lock()
-	defer mu.Unlock()
-	outs = append(outs, func(x any) (any, bool) {
-		t, ok := x.(T)
-		if !ok {
-			return nil, false
-		}
-		return fn(t), true
-	})
-}
-
-// Data is x, an event's data, as Out's conversion of its type has it
-// for the page, or x if there is none.
-func Data(x any) any {
-	mu.Lock()
-	fs := slices.Clip(outs)
-	mu.Unlock()
-	for _, f := range fs {
-		if v, ok := f(x); ok {
-			return v
-		}
-	}
-	return x
-}
-
 // Arg is err, the conversion of argument i's, as the TypeError the page
 // gets.
 func Arg(i int, err error) error { return js.TypeError("argument %d: %v", i+1, err) }

@@ -29,6 +29,7 @@ import (
 
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/desktop/glue"
+	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
@@ -267,12 +268,17 @@ func (a *App) Do(fn func(p *page.Page)) {
 }
 
 // Emit sends the event name, with data, to its listeners in Go, as it
-// is, and in the page, converted as a bound method's result is, by the
-// glue avrid-desktop generate writes for the types of the data the
-// app's code emits, or as js.Call.Value converts it. It is safe to call
-// from any goroutine.
+// is, and in the page, copied now as js.Copy copies it, with the glue
+// avrid-desktop generate writes for the types of the data the app's code
+// emits. It is safe to call from any goroutine.
 func (a *App) Emit(name string, data any) {
-	a.events.emit(name, data, glue.Data(data))
+	page, err := js.Copy(data)
+	if err != nil {
+		a.report(fmt.Errorf("desktop: event %s: %w", name, err))
+		a.events.notify(name, data)
+		return
+	}
+	a.events.emit(name, data, page)
 }
 
 // On calls fn with the data of each event name, emitted in Go or in the

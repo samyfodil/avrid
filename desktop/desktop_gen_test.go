@@ -11,7 +11,8 @@ import (
 )
 
 func init() {
-	glue.Out(avridOut1)
+	js.Encode(avridOut1)
+	js.Encode(avridOut15)
 	glue.Bind("desktop", "Calc", func(x *Calc) []glue.Method {
 		return []glue.Method{
 			{Name: "Add", Func: func(ctx context.Context, c *js.Call) (any, error) {
@@ -100,12 +101,20 @@ func init() {
 				r := x.One()
 				return avridOut8(r), nil
 			}},
+			{Name: "Some", Func: func(ctx context.Context, c *js.Call) (any, error) {
+				a0, err := glue.Int[int](c.Arg(0))
+				if err != nil {
+					return nil, glue.Arg(0, err)
+				}
+				r := x.Some(c, a0)
+				return r, nil
+			}},
 		}
 	})
 	glue.Bind("desktop", "Probe", func(x *Probe) []glue.Method {
 		return []glue.Method{
 			{Name: "Report", Func: func(ctx context.Context, c *js.Call) (any, error) {
-				a0, err := avridIn15(c.Arg(0))
+				a0, err := avridIn16(c.Arg(0))
 				if err != nil {
 					return nil, glue.Arg(0, err)
 				}
@@ -227,7 +236,11 @@ func avridOut8(x Person) any {
 	return o
 }
 
-func avridIn15(v js.Value) ([]string, error) {
+func avridOut15(x []Person) any {
+	return glue.List(x, avridOut8)
+}
+
+func avridIn16(v js.Value) ([]string, error) {
 	s, err := glue.Slice(v, glue.String[string])
 	return []string(s), err
 }

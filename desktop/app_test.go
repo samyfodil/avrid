@@ -170,6 +170,7 @@ log(Object.keys(avrid.Folks.One()).join());
 	const p = avrid.Doc.Later(21);
 	log(p instanceof Promise);
 	log(await p);
+	log((await avrid.Folks.Some(2)).map(p => p.name).join());
 	avrid.Probe.Report(lines);
 })();
 </script>`
@@ -194,6 +195,7 @@ log(Object.keys(avrid.Folks.One()).join());
 		"id,name,Age,color,friends,tags,byYear,avatar,born,extra,any,point,created,-,with space",
 		"true",
 		"42",
+		"n0,n1",
 	})
 	if err := stop(); err != nil {
 		t.Error(err)

@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/samyfodil/avrid/desktop/internal/gen"
+	"github.com/samyfodil/avrid/js"
 )
 
 type Calc struct{ base int }
@@ -75,6 +77,18 @@ type Person struct {
 type Folks struct{}
 
 func (Folks) One() Person { return Person{Name: "n"} }
+
+// Some answers with n folks, as Go settles the promise of them it gives
+// the page.
+func (Folks) Some(c *js.Call, n int) js.Promise[[]Person] {
+	p := js.NewPromise[[]Person](c)
+	var ps []Person
+	for i := range n {
+		ps = append(ps, Person{Name: fmt.Sprint("n", i)})
+	}
+	p.Resolve(ps)
+	return p
+}
 
 // TestGlue checks that desktop_gen_test.go is what go generate writes for
 // the tests' bound values.

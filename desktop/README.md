@@ -137,13 +137,15 @@ signature changes: `go generate ./...`.
 - A method may take the app's `context.Context` first, which `FromContext` turns into the `App`,
   and then a `*js.Call`: its `Page` is the document, to read and change there and then.
 - Since the page waits for the method, work that takes long is answered later: the method
-  returns a `*js.Pending` made with `Call.Pending`, a promise the page awaits, and the goroutine
-  that does the work, one the app runs already, resolves or rejects it when it is done. avrid
-  starts no goroutine for it; the page's goroutine settles the promise as its main loop runs:
+  returns a `js.Promise[T]` made with `js.NewPromise`, a promise the page awaits, and the
+  goroutine that does the work, one the app runs already, resolves it with a `T` or rejects it
+  when it is done. avrid starts no goroutine for it; the page's goroutine settles the promise as
+  its main loop runs. The glue converts the `T` as it would a result, and the module types the
+  method's result `Promise<T>`; `Call.Pending`'s untyped `*js.Pending` is `Promise<any>`:
 
 ```go
-func (s *Store) Load(c *js.Call, id string) *js.Pending {
-	p := c.Pending()
+func (s *Store) Load(c *js.Call, id string) js.Promise[*Doc] {
+	p := js.NewPromise[*Doc](c)
 	s.jobs <- job{id: id, done: p} // the store's goroutine calls p.Resolve(doc) or p.Reject(err)
 	return p
 }
@@ -177,8 +179,8 @@ methods, for a frontend that imports them or is typed, to `frontend/bindings` (`
 Types are those of the values a script gets, as above: struct fields named and optional as the
 glue has them, `time.Time` as `Date`, `[]byte` as `Uint8Array | null`, other slices as
 `T[] | null`, maps as `Record<string, T> | null`, pointers as `T | null`, `page.Node` as
-`Node | null`, funcs as typed functions, `*js.Pending` as `Promise<any>`, and interfaces as
-`any`. Parameters keep their Go names. The modules it wrote before for types no longer bound are
+`Node | null`, funcs as typed functions, `js.Promise[T]` as `Promise<T>`, `*js.Pending` as
+`Promise<any>`, and interfaces as `any`. Parameters keep their Go names. The modules it wrote before for types no longer bound are
 removed, and only those: a file it did not write stays.
 
 ## Runtime and events
@@ -242,7 +244,7 @@ program that runs a tab:
 - **Events from Go** go to the page as Go emits them, on the page's goroutine (`Tab.Do`), once
   its document is parsed; none are asked for.
 - **The window** sleeps while nothing happens: `App.SetTitle` and `Quit` wake it, and so does a
-  `js.Pending` settled from another goroutine.
+  promise settled from another goroutine.
 - **The network.** Requests to other origins go to avrid's own network (`browser.ErrNetwork`), with
   Chrome's headers, cookies, the HTTP cache, streams and WebSockets.
 - **Development server.** Requests are proxied to it and the page stays at `Origin`. A
