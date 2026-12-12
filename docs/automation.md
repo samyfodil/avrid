@@ -858,12 +858,14 @@ fetches goes by it, or by the `referrerpolicy` of an image, a script, a style sh
 or a link followed, at the top or in a frame; a link's `rel=noreferrer` sends none, and leaves
 `document.referrer` empty, where a form's, as in Chrome, does nothing. The preload scanner reads
 both. A style sheet's own requests, its imports, fonts and images, have its URL as their referrer,
-by the policy its own `Referrer-Policy` header gives it, else the default one. `fetch` and
+by the policy its own `Referrer-Policy` header gives it, else the default one. A module a module
+script's graph imports, statically or with `import()`, has the URL of the module that imports it as
+its referrer, the document for an inline one, and the script's `referrerpolicy`. `fetch` and
 `Request` take `referrerPolicy` and `referrer`, with Chrome's errors, and give them back; `fetch`
 takes the document's policy as it is called, and an image a script makes the one it has once the
 script is done. A header or `<meta name=referrer>` that sets no policy logs Chrome's error to the
 console. `TestReferrerPolicyChrome` checks all of this against Chrome 143 through Playwright 1.58.
-Not there yet: `noreferrer` in `window.open`.
+The referrer policy of workers, and of what they fetch, is not checked yet.
 
 ## Back, forward and reload
 

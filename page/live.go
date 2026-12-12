@@ -279,6 +279,13 @@ func (p *Page) Viewport() (width, height int) { return p.opt.Width, p.opt.Height
 // URL, through Options.Resources as kind, or decodes a data: URL, noting
 // how it was fetched, by by, for TakeTimed.
 func (p *Page) Fetch(ref string, kind Kind, by Initiator) ([]byte, error) {
+	return p.FetchFrom(ref, kind, by, "")
+}
+
+// FetchFrom is Fetch for a request whose referrer is the URL referrer
+// rather than the document, if not empty, as a module's import has the
+// module's URL.
+func (p *Page) FetchFrom(ref string, kind Kind, by Initiator, referrer string) ([]byte, error) {
 	p.ungenerate()
 	u := strings.TrimSpace(ref)
 	if base := documentBase(p.doc, &p.opt); base != nil {
@@ -290,7 +297,7 @@ func (p *Page) Fetch(ref string, kind Kind, by Initiator) ([]byte, error) {
 		return nil, errNoResources
 	}
 	defer p.scratch.Reset()
-	b, err := fetchURL(&p.opt, &p.scratch, u, kind, "")
+	b, err := fetchURL(&p.opt, &p.scratch, u, kind, referrer)
 	if !errors.Is(err, ErrPending) && p.live {
 		p.cache.time(&p.opt, u, by)
 	}

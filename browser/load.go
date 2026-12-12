@@ -81,7 +81,7 @@ func newResources(fetch func(string, page.Kind, asker) ([]byte, page.Timing, err
 		case kind.Base() == page.KindModule:
 			// A preload that fails costs only the time it would save: the
 			// page loads the module itself.
-			panics.Go(func() { preloadModule(b, u, r, a) }, func(error) {})
+			panics.Go(func() { preloadModule(b, u, kind&page.KindPolicy, r, a) }, func(error) {})
 		}
 		return b, t, err
 	}
@@ -135,7 +135,7 @@ func (r *resources) give(k resKey, f fetched) ([]byte, error) {
 func (r *resources) load(a asker, u string, kind page.Kind) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	k := resKey{a, u}
+	k := keyOf(a, u, kind)
 	if kind.Base() == page.KindModule {
 		r.given[k] = true
 	}
@@ -160,17 +160,29 @@ func (r *resources) load(a asker, u string, kind page.Kind) ([]byte, error) {
 	if !r.pending[k] {
 		k.u = strings.Clone(u)
 		r.pending[k] = true
-		r.inBackground(k, kind)
+		r.inBackground(k, a, kind)
 	}
 	return nil, page.ErrPending
 }
 
-func (r *resources) background(k resKey, kind page.Kind) {
+// keyOf is the key of what a asks for at u, of kind: a module's has no
+// referrer of its own, as the module map holds each module once,
+// fetched from whichever module imports it first.
+func keyOf(a asker, u string, kind page.Kind) resKey {
+	switch kind.Base() {
+	case page.KindModule, page.KindJSONModule, page.KindCSSModule:
+		a.ref = ""
+	}
+	return resKey{a, u}
+}
+
+// background fetches k, of kind, for a.
+func (r *resources) background(k resKey, a asker, kind page.Kind) {
 	r.slots <- struct{}{}
 	var b []byte
 	var t page.Timing
 	err := panics.Try(func() (err error) {
-		b, t, err = r.fetch(k.u, kind, k.a)
+		b, t, err = r.fetch(k.u, kind, a)
 		return err
 	})
 	<-r.slots
@@ -190,17 +202,17 @@ func (r *resources) background(k resKey, kind page.Kind) {
 func (r *resources) prefetch(a asker, u string, kind page.Kind) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	k := resKey{a, u}
+	k := keyOf(a, u, kind)
 	if _, ok := r.done[k]; ok || r.pending[k] || r.given[k] {
 		return
 	}
 	r.pending[k] = true
-	r.inBackground(k, kind)
+	r.inBackground(k, a, kind)
 }
 
-// inBackground fetches k, of kind, on a goroutine of its own.
-func (r *resources) inBackground(k resKey, kind page.Kind) {
-	panics.Go(func() { r.background(k, kind) }, func(err error) {
+// inBackground fetches k, of kind, for a, on a goroutine of its own.
+func (r *resources) inBackground(k resKey, a asker, kind page.Kind) {
+	panics.Go(func() { r.background(k, a, kind) }, func(err error) {
 		r.mu.Lock()
 		delete(r.pending, k)
 		r.done[k] = fetched{err: err}

@@ -38,5 +38,9 @@
  "j": {
   "header": "",
   "body": "<body><script>function img(u) { var i = new Image(); i.src = u; document.body.appendChild(i); }function meta(c) { var m = document.createElement('meta'); m.name = 'referrer'; m.content = c; document.head.appendChild(m); return m; }img('OTHER/j1'); var m = meta('no-referrer'); img('OTHER/j2'); setTimeout(() => { m.content = 'unsafe-url'; img('OTHER/j3'); setTimeout(() => { m.content = 'origin'; }, 0); }, 100);</script>"
+ },
+ "k": {
+  "header": "",
+  "body": "<script type=module src=\"/m?c=import%20%27%2Fm%3Fc%3D1%27%3B%20import%28%27%2Fm%3Fc%3D2%27%29%3B\"></script><script type=module src=\"/m?c=import%20%27%2Fm%3Fc%3D3%27%3B\" referrerpolicy=origin></script><script type=module>import('/m?c=4');</script>"
  }
 }

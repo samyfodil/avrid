@@ -27,7 +27,8 @@ import (
 // rel=noreferrer, which Chrome leaves alone; fetch's and Request's
 // referrerPolicy and referrer, their errors and what they give back; the
 // one a style sheet's own requests have, from its URL, by its
-// Referrer-Policy header or the default one; and the one a redirect's
+// Referrer-Policy header or the default one; the one module scripts'
+// imports have, from the importing module's URL; and the one a redirect's
 // Referrer-Policy header sets for the next hop, and the document.referrer
 // of a document it leads to. Each page of testdata/refpolicy/pages.json is
 // loaded in turn, with OTHER another origin on the same server.
@@ -67,6 +68,9 @@ func TestReferrerPolicyChrome(t *testing.T) {
 		case strings.HasPrefix(p, "/n"):
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<script>fetch('/log?n=' + location.pathname + '&dr=' + encodeURIComponent(document.referrer))</script>`)
+		case p == "/m":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, q.Get("c"))
 		case p == "/s.css":
 			if rp := q.Get("rp"); rp != "" {
 				w.Header().Set("Referrer-Policy", rp)

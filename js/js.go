@@ -489,6 +489,9 @@ type Runtime struct {
 	// withCredentials are the keys of the modules fetched with
 	// credentials to any origin.
 	withCredentials map[string]bool
+	// referrals are how the page fetches each module, by key, and what an
+	// inline module imports, by name.
+	referrals map[string]moduleReferral
 	// imports is the window's import map.
 	imports importMap
 	// cv are the canvas objects scripts made.
@@ -1535,6 +1538,11 @@ func (r *Runtime) runModule(s page.Node, src string, external bool) {
 	if page.CrossOrigin(s.Attr("crossorigin"))&page.KindCredentials != 0 {
 		r.credentialed(key)
 	}
+	pol, _ := s.Attr("referrerpolicy")
+	if r.referrals == nil {
+		r.referrals = map[string]moduleReferral{}
+	}
+	r.referrals[key] = moduleReferral{policy: page.ReferrerPolicy(pol).Policy()}
 	p, err := r.vm.ImportModule("", key, nil)
 	if err != nil {
 		r.report(err)
@@ -1584,8 +1592,25 @@ func (r *Runtime) resolveModule(req wjs.ModuleRequest) (string, error) {
 	if r.withCredentials[req.Referrer] {
 		r.credentialed(key)
 	}
+	// A module a module script's graph imports has the URL of the module
+	// that imports it as its referrer, the document for an inline one,
+	// and the referrer policy of the module script, as HTML's "fetch the
+	// descendants of a module script" has it.
+	if from, ok := r.referrals[req.Referrer]; ok {
+		if _, known := r.referrals[key]; !known {
+			ref := ""
+			if _, inline := r.inline[req.Referrer]; !inline {
+				ref, _ = moduleOf(req.Referrer)
+			}
+			r.referrals[key] = moduleReferral{ref, from.policy}
+		}
+	}
 	return key, nil
 }
+
+// moduleReferral is how the page fetches a module: from referrer, ""
+// for the document, by referrer policy policy, "" for the document's.
+type moduleReferral struct{ referrer, policy string }
 
 // credentialed has the module at key, and those it imports, fetched with
 // credentials to any origin, as a module script whose crossorigin
@@ -1684,10 +1709,12 @@ func (r *Runtime) fetchModule(key string) (string, error) {
 	if r.withCredentials[key] {
 		as |= page.KindCORS | page.KindCredentials
 	}
-	b, err := r.page.Fetch(u, as, page.Initiator{Type: "script"})
+	ref := r.referrals[key]
+	as |= page.ReferrerPolicy(cmp.Or(ref.policy, r.page.ReferrerPolicy()))
+	b, err := r.page.FetchFrom(u, as, page.Initiator{Type: "script"}, ref.referrer)
 	for errors.Is(err, page.ErrPending) {
 		time.Sleep(fetchPoll)
-		b, err = r.page.Fetch(u, as, page.Initiator{Type: "script"})
+		b, err = r.page.FetchFrom(u, as, page.Initiator{Type: "script"}, ref.referrer)
 	}
 	if err != nil || local(u) && !isBlobURL(u) && !ModuleMIME(kind, dataMIME(u)) {
 		return "", r.vm.Throw(r.call(r.fetchFailed, r.val(u)))

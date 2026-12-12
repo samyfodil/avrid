@@ -131,8 +131,10 @@ func preloadSheet(src []byte, u string, r *resources, by asker) {
 // by to take, and fetches in the background the modules it imports, which
 // the page asks for one at a time as it links the module graph: those
 // named by a URL or a path, a bare specifier being the document's import
-// map's to resolve.
-func preloadModule(src []byte, u string, r *resources, by asker) {
+// map's to resolve. They have u as their referrer, and policy, the
+// referrer policy src was fetched by.
+func preloadModule(src []byte, u string, policy page.Kind, r *resources, by asker) {
+	by.ref = u
 	base, err := url.Parse(u)
 	if err != nil {
 		return
@@ -144,7 +146,7 @@ func preloadModule(src []byte, u string, r *resources, by asker) {
 			}
 		}
 		if v, err := base.Parse(s); err == nil && (v.Scheme == "http" || v.Scheme == "https") {
-			r.prefetch(by, v.String(), page.KindModule)
+			r.prefetch(by, v.String(), page.KindModule|policy)
 		}
 	}
 }
