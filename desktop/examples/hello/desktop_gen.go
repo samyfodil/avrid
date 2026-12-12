@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	glue.Bind("main", "Greeter", func(x *Greeter) []glue.Method {
+	glue.Bind("", "Greeter", func(x *Greeter) []glue.Method {
 		return []glue.Method{
 			{Name: "Greet", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := glue.String[string](c.Arg(0))

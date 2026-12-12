@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/desktop/internal/gen"
+	"github.com/samyfodil/avrid/desktop/internal/testbind"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
@@ -149,6 +150,7 @@ func TestBridge(t *testing.T) {
 const lines = [];
 const log = s => lines.push(String(s));
 log(Object.keys(avrid).join() + ' ' + Object.keys(avrid.Calc).join() + ' ' + typeof window.go);
+log(avrid.internal.testbind.Box.Open(3).n);
 log(avrid.Calc.Add(2, 3));
 log(JSON.stringify(avrid.Calc.Sum([1, 2])));
 for (const call of [() => avrid.Calc.Div(1, 0), () => avrid.Calc.Crash(), () => avrid.Calc.Add('a', 1)]) {
@@ -176,13 +178,14 @@ log(Object.keys(avrid.Folks.One()).join());
 </script>`
 	_, _, p, stop := start(t, Options{
 		Assets:     fstest.MapFS{"index.html": {Data: []byte(src)}},
-		Bind:       []any{&Calc{base: 100}, &Doc{}, &Folks{}},
+		Bind:       []any{&Calc{base: 100}, &Doc{}, &Folks{}, &testbind.Box{}},
 		OnStartup:  hook("startup"),
 		OnDomReady: func(ctx context.Context, _ *page.Page) { hook("domready")(ctx) },
 		OnShutdown: hook("shutdown"),
 	})
 	compare(t, report(t, p), []string{
-		"Calc,Doc,Folks,Probe Add,Crash,Div,Sum undefined",
+		"Calc,Doc,Folks,Probe,internal Add,Crash,Div,Sum undefined",
+		"3",
 		"105",
 		`{"total":3,"terms":[1,2],"note":null}`,
 		"Error division by zero",

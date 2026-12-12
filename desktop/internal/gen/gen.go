@@ -16,6 +16,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -56,8 +57,13 @@ type Output struct {
 	GoFile string
 	Go     []byte
 	// Modules are the JavaScript modules and TypeScript declarations,
-	// by path in the directory they go to.
-	Modules map[string]string
+	// by path in the directory they go to, Bindings: the avrid.json's, or
+	// else frontend/bindings in the package's directory; none if the
+	// avrid.json says so.
+	Modules  map[string]string
+	Bindings string
+	// Config is the path of the avrid.json, if there is one.
+	Config string
 	// Warnings are what Generate could not tell: values of Bind whose
 	// type is not known until the app runs.
 	Warnings []string
@@ -74,12 +80,37 @@ func Generate(o Options) (*Output, error) {
 		name = "desktop_gen_test.go"
 	}
 	file := filepath.Join(dir, name)
+	c, root, err := config(dir)
+	if err != nil {
+		return nil, err
+	}
+	if o.Tags == "" && c != nil {
+		o.Tags = strings.Join(c.Tags, ",")
+	}
 	pkg, err := load(dir, file, o)
 	if err != nil {
 		return nil, err
 	}
 	g := &gen{pkg: pkg.Types, info: pkg.TypesInfo, fset: pkg.Fset, imports: map[string]string{}, names: map[string]bool{}}
-	g.ts = &tsTypes{g: g, byName: map[string]types.Type{}}
+	g.root = pkg.PkgPath
+	if pkg.Module != nil {
+		rel, err := filepath.Rel(pkg.Module.Dir, cmp.Or(root, pkg.Module.Dir))
+		if err != nil {
+			return nil, err
+		}
+		g.root = path.Join(pkg.Module.Path, filepath.ToSlash(rel))
+	}
+	out := &Output{GoFile: file, Bindings: filepath.Join(dir, "frontend", "bindings")}
+	if c != nil {
+		out.Config = filepath.Join(root, ConfigFile)
+		if c.Bindings != nil {
+			out.Bindings = ""
+			if *c.Bindings != "" {
+				out.Bindings = filepath.Join(root, filepath.FromSlash(*c.Bindings))
+			}
+		}
+	}
+	g.ts = &tsTypes{g: g, byName: map[string]types.Type{}, pkgs: map[string]string{}}
 	g.ctx = g.use("context", "context")
 	g.gl = g.use(gluePath, "glue")
 	g.js = g.use(jsPath, "js")
@@ -114,7 +145,8 @@ func Generate(o Options) (*Output, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Output{GoFile: file, Go: src, Modules: modules, Warnings: g.warnings}, nil
+	out.Go, out.Modules, out.Warnings = src, modules, g.warnings
+	return out, nil
 }
 
 // load loads the package in dir, and its tests' if o says so, as it is
@@ -129,7 +161,7 @@ func load(dir, file string, o Options) (*packages.Package, error) {
 		overlay[file] = []byte("package " + f.Name.Name + "\n")
 	}
 	cfg := &packages.Config{
-		Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
+		Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedModule,
 		Dir:     dir,
 		Tests:   o.Tests,
 		Overlay: overlay,
@@ -162,7 +194,10 @@ func load(dir, file string, o Options) (*packages.Package, error) {
 
 // gen makes the glue of one package.
 type gen struct {
-	pkg  *types.Package
+	pkg *types.Package
+	// root is the import path of the root of the bindings: their packages'
+	// paths in the page are from there.
+	root string
 	info *types.Info
 	fset *token.FileSet
 	ts   *tsTypes
@@ -305,19 +340,27 @@ func (g *gen) find(files []*ast.File, names []string) ([]*types.Named, error) {
 		add(types.NewPointer(tn.Type()), tn.Pos())
 	}
 	slices.SortFunc(found, func(a, b *types.Named) int {
-		return cmp.Or(cmp.Compare(a.Obj().Name(), b.Obj().Name()), cmp.Compare(a.Obj().Pkg().Path(), b.Obj().Pkg().Path()))
+		return cmp.Or(cmp.Compare(g.dir(a.Obj().Pkg()), g.dir(b.Obj().Pkg())), cmp.Compare(a.Obj().Name(), b.Obj().Name()))
 	})
-	for i, n := range found {
-		name := n.Obj().Name()
-		switch {
-		case i > 0 && found[i-1].Obj().Name() == name:
-			errs = append(errs, fmt.Errorf("%s and %s are both avrid.%s in the page: bind one as a type of another name that embeds it",
-				types.TypeString(found[i-1], nil), types.TypeString(n, nil), name))
-		case name == "runtime" || name == "models":
+	for _, n := range found {
+		if name := n.Obj().Name(); name == "models" || name == "runtime" && g.dir(n.Obj().Pkg()) == "" {
 			errs = append(errs, fmt.Errorf("cannot bind %s: its module would be the bindings' %s", types.TypeString(n, nil), name))
 		}
 	}
 	return found, errors.Join(errs...)
+}
+
+// dir is the path of package p from the root of the bindings, the
+// directory of the avrid.json or else the module's: slash-separated, ""
+// at the root, and p's import path if it is outside.
+func (g *gen) dir(p *types.Package) string {
+	if p.Path() == g.root {
+		return ""
+	}
+	if rel, ok := strings.CutPrefix(p.Path(), g.root+"/"); ok {
+		return rel
+	}
+	return p.Path()
 }
 
 // emit notes the type of the data call, a call of App.Emit, emits.
@@ -377,10 +420,8 @@ func isError(t types.Type) bool { return types.Identical(t, types.Universe.Looku
 
 // A boundType is a bound type as its module declares it.
 type boundType struct {
-	pkg, name string
+	dir, name string
 	methods   []boundMethod
-	// models are the names of the struct types its declarations use.
-	models []string
 }
 
 type boundMethod struct {
@@ -396,10 +437,9 @@ func (g *gen) bind(w *strings.Builder, n *types.Named) (*boundType, error) {
 	if obj.Pkg() != g.pkg && !obj.Exported() {
 		return nil, fmt.Errorf("cannot bind %s: it is not exported", where)
 	}
-	bt := &boundType{pkg: obj.Pkg().Name(), name: obj.Name()}
+	bt := &boundType{dir: g.dir(obj.Pkg()), name: obj.Name()}
 	ms := types.NewMethodSet(types.NewPointer(n))
 	var methods strings.Builder
-	g.ts.used = map[string]bool{}
 	for i := range ms.Len() {
 		fn := ms.At(i).Obj().(*types.Func)
 		if !fn.Exported() || fn.Name() == "JSValue" {
@@ -438,12 +478,8 @@ func (g *gen) bind(w *strings.Builder, n *types.Named) (*boundType, error) {
 	if len(bt.methods) == 0 {
 		return nil, fmt.Errorf("cannot bind %s: it has no exported methods", where)
 	}
-	for m := range g.ts.used {
-		bt.models = append(bt.models, m)
-	}
-	slices.Sort(bt.models)
 	fmt.Fprintf(w, "%[1]s.Bind(%[2]q, %[3]q, func(x *%[4]s) []%[1]s.Method {\nreturn []%[1]s.Method{\n%[5]s}\n})\n",
-		g.gl, bt.pkg, bt.name, g.typ(n), methods.String())
+		g.gl, bt.dir, bt.name, g.typ(n), methods.String())
 	return bt, nil
 }
 

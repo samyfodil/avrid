@@ -103,11 +103,13 @@ which a module script cannot be. Requests to other origins go to the network.
 
 ## Bindings
 
-Each value in `Bind` is a pointer to a named type. Its exported methods are, in the page,
-`avrid.<Type>.<Method>(...args)`: `avrid.Greeter.Greet('Ada')`. No two bound types may share a
-name, whatever their packages: one of them is bound as a type of another name that embeds it. A
-call runs the method there and then, on the page's goroutine, and returns what it returns, as a
-call of a JavaScript function would.
+Each value in `Bind` is a pointer to a named type. Its exported methods are in the page where its
+package is in the Go tree: `avrid.Greeter.Greet('Ada')` for a type of the package at the root,
+`avrid.store.Store.Load('a1')` for one of `./store`, `avrid.internal.db.Conn` for one of
+`./internal/db`. The root is the directory of the app's `avrid.json` (below), or else its
+module's; a type of a package outside it is at its import path. A call runs the method there and
+then, on the page's goroutine, and returns what it returns, as a call of a JavaScript function
+would.
 
 `avrid-desktop generate` writes the glue between the two: `desktop_gen.go`, Go code next to the
 app's that converts each argument to its parameter's type and each result back, typed, with no
@@ -163,25 +165,51 @@ channels and complex numbers in the parameters or results or the types they hold
 other than strings and integers, generic types, a type with no exported methods. `New` fails on
 two bound values of the same type.
 
+### avrid.json
+
+The nearest `avrid.json`, in the package's directory or its parents up to the module's root,
+configures `avrid-desktop generate`, and its directory is the root of the bindings. It is JSON,
+its paths from its directory:
+
+```json
+{
+	"bindings": "frontend/bindings",
+	"tags": ["prod"]
+}
+```
+
+| Field | |
+| --- | --- |
+| `bindings` | Where the generated modules go: `frontend/bindings` if it is not given, none if `""`. `-o` overrides it. |
+| `tags` | The build tags the packages load with. `-tags` overrides them. |
+
+A field it does not know, a misspelt one, is an error. Without an `avrid.json`, the module's root
+is the root and the modules go to `frontend/bindings` in the package's directory. An app whose
+`main` package is in `cmd/app` has its own types at `avrid.cmd.app.<Type>` with an `avrid.json`
+at the module's root, or at `avrid.<Type>` with one in `cmd/app`, its other packages then at their
+import paths: keeping the bound types in a package of their own, at the root or under it, reads
+best.
+
 ### Generated modules
 
 `avrid-desktop generate` also writes ES modules and TypeScript declarations for the bound
-methods, for a frontend that imports them or is typed, to `frontend/bindings` (`-o` says where,
-`-o ""` nowhere):
+methods, for a frontend that imports them or is typed, by their packages' paths from the root:
 
 | File | |
 | --- | --- |
-| `<Type>.js` | `export function Greet(name) { return window.avrid["Greeter"]["Greet"](name); }` |
-| `<Type>.d.ts` | `export function Greet(name: string): string;` |
-| `models.d.ts` | The struct types the methods take and return, as interfaces named as in Go (`Greeting`); two of one name from two packages are an error. |
+| `<path>/<Type>.js` | `export function Load(id) { return window.avrid["store"]["Store"]["Load"](id); }` |
+| `<path>/<Type>.d.ts` | `export function Load(id: string): Promise<Doc \| null>;` |
+| `<path>/models.d.ts` | The struct types of the package at `<path>` that the methods take and return, as interfaces named as in Go (`Doc`); another package's declarations import them as a namespace (`import type * as store from '../store/models'`, `store.Doc`). |
 | `runtime.js`, `runtime.d.ts` | The runtime's functions, below. |
+
+A type of the package at the root has no `<path>`: `Greeter.js`, `models.d.ts`.
 
 Types are those of the values a script gets, as above: struct fields named and optional as the
 glue has them, `time.Time` as `Date`, `[]byte` as `Uint8Array | null`, other slices as
 `T[] | null`, maps as `Record<string, T> | null`, pointers as `T | null`, `page.Node` as
 `Node | null`, funcs as typed functions, `js.Promise[T]` as `Promise<T>`, `*js.Pending` as
-`Promise<any>`, and interfaces as `any`. Parameters keep their Go names. The modules it wrote before for types no longer bound are
-removed, and only those: a file it did not write stays.
+`Promise<any>`, and interfaces as `any`. Parameters keep their Go names. The modules it wrote
+before for types no longer bound are removed, and only those: a file it did not write stays.
 
 ## Runtime and events
 

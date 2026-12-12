@@ -21,10 +21,13 @@ var runtimeJS []byte
 // runtimeScript is the runtime script with the bound methods' names, which
 // runs first in each document.
 func runtimeScript(bs []glue.Type) string {
-	names := map[string][]string{}
+	names := map[string]map[string][]string{}
 	for _, b := range bs {
+		if names[b.Path] == nil {
+			names[b.Path] = map[string][]string{}
+		}
 		for _, m := range b.Methods {
-			names[b.Name] = append(names[b.Name], m.Name)
+			names[b.Path][b.Name] = append(names[b.Path][b.Name], m.Name)
 		}
 	}
 	table, err := json.Marshal(names)
@@ -99,7 +102,7 @@ func (a *App) bindings() map[string]js.Func {
 	}
 	for _, t := range a.bound {
 		for _, m := range t.Methods {
-			bs["avrid."+t.Name+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(a.ctx, c) })
+			bs[t.Page()+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(a.ctx, c) })
 		}
 	}
 	return bs

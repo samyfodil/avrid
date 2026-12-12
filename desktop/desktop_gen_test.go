@@ -7,13 +7,14 @@ import (
 	"strconv"
 
 	"github.com/samyfodil/avrid/desktop/glue"
+	"github.com/samyfodil/avrid/desktop/internal/testbind"
 	"github.com/samyfodil/avrid/js"
 )
 
 func init() {
 	js.Encode(avridOut1)
 	js.Encode(avridOut15)
-	glue.Bind("desktop", "Calc", func(x *Calc) []glue.Method {
+	glue.Bind("", "Calc", func(x *Calc) []glue.Method {
 		return []glue.Method{
 			{Name: "Add", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := glue.Int[int](c.Arg(0))
@@ -59,7 +60,7 @@ func init() {
 			}},
 		}
 	})
-	glue.Bind("desktop", "Doc", func(x *Doc) []glue.Method {
+	glue.Bind("", "Doc", func(x *Doc) []glue.Method {
 		return []glue.Method{
 			{Name: "Each", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := avridIn2(c.Arg(0))
@@ -95,7 +96,7 @@ func init() {
 			}},
 		}
 	})
-	glue.Bind("desktop", "Folks", func(x *Folks) []glue.Method {
+	glue.Bind("", "Folks", func(x *Folks) []glue.Method {
 		return []glue.Method{
 			{Name: "One", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				r := x.One()
@@ -111,7 +112,7 @@ func init() {
 			}},
 		}
 	})
-	glue.Bind("desktop", "Probe", func(x *Probe) []glue.Method {
+	glue.Bind("", "Probe", func(x *Probe) []glue.Method {
 		return []glue.Method{
 			{Name: "Report", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := avridIn16(c.Arg(0))
@@ -120,6 +121,18 @@ func init() {
 				}
 				x.Report(a0)
 				return nil, nil
+			}},
+		}
+	})
+	glue.Bind("internal/testbind", "Box", func(x *testbind.Box) []glue.Method {
+		return []glue.Method{
+			{Name: "Open", Func: func(ctx context.Context, c *js.Call) (any, error) {
+				a0, err := glue.Int[int](c.Arg(0))
+				if err != nil {
+					return nil, glue.Arg(0, err)
+				}
+				r := x.Open(a0)
+				return avridOut17(r), nil
 			}},
 		}
 	})
@@ -243,4 +256,10 @@ func avridOut15(x []Person) any {
 func avridIn16(v js.Value) ([]string, error) {
 	s, err := glue.Slice(v, glue.String[string])
 	return []string(s), err
+}
+
+func avridOut17(x testbind.Item) any {
+	o := make(js.Object, 0, 1)
+	o = append(o, js.Prop{Name: "n", Value: x.N})
+	return o
 }

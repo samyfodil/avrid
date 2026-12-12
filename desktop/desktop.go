@@ -5,8 +5,10 @@
 //
 // The frontend is served at Origin. Each of its documents runs the runtime
 // script first, before its own scripts: it puts the bound Go methods at
-// window.avrid.<Type>.<Method>, which call Go there and then, and the
-// event and window functions at window.runtime.
+// window.avrid.<path>.<Type>.<Method>, the path being that of their
+// package from the root of the bindings, dotted, and none at the root;
+// they call Go there and then. The event and window functions are at
+// window.runtime.
 //
 // An app needs no JavaScript of its own: OnDomReady hands Go each
 // document as it is parsed, to change and to add the listeners its
@@ -14,6 +16,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -113,7 +116,8 @@ func FromContext(ctx context.Context) *App {
 }
 
 // New makes an app with opt, checking that the values to bind have
-// their glue, and that no two are of types of a name.
+// their glue, and that no two are where the other or its package is in
+// the page.
 func New(opt Options) (*App, error) {
 	if opt.Width <= 0 || opt.Height <= 0 {
 		opt.Width, opt.Height = 1024, 768
@@ -135,15 +139,17 @@ func New(opt Options) (*App, error) {
 		if err != nil {
 			return nil, fmt.Errorf("desktop: %w", err)
 		}
-		if i := slices.IndexFunc(a.bound, func(b glue.Type) bool { return b.Name == t.Name }); i >= 0 {
-			if b := a.bound[i]; b.Pkg != t.Pkg {
-				return nil, fmt.Errorf("desktop: %s.%s and %s.%s are both avrid.%s in the page", b.Pkg, b.Name, t.Pkg, t.Name, t.Name)
-			}
-			return nil, fmt.Errorf("desktop: %s.%s is bound twice", t.Pkg, t.Name)
+		if slices.ContainsFunc(a.bound, func(b glue.Type) bool { return b.Page() == t.Page() }) {
+			return nil, fmt.Errorf("desktop: %s is bound twice", t.Page())
 		}
 		a.bound = append(a.bound, t)
 	}
-	slices.SortFunc(a.bound, func(x, y glue.Type) int { return strings.Compare(x.Name, y.Name) })
+	if err := clash(a.bound); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(a.bound, func(x, y glue.Type) int {
+		return cmp.Or(strings.Compare(x.Path, y.Path), strings.Compare(x.Name, y.Name))
+	})
 	a.runtime = runtimeScript(a.bound)
 	a.ctx = context.WithValue(context.Background(), appKey{}, a)
 	return a, nil
@@ -297,6 +303,20 @@ func (a *App) report(err error) {
 		return
 	}
 	fmt.Fprintln(os.Stderr, err)
+}
+
+// clash refuses bound types one of which is where a package of another
+// is in the page.
+func clash(bound []glue.Type) error {
+	for _, t := range bound {
+		for p := t.Path; p != ""; p = p[:max(strings.LastIndexByte(p, '/'), 0)] {
+			pkg := "avrid." + strings.ReplaceAll(p, "/", ".")
+			if i := slices.IndexFunc(bound, func(b glue.Type) bool { return b.Page() == pkg }); i >= 0 {
+				return fmt.Errorf("desktop: %s is both a bound type and a package of %s", bound[i].Page(), t.Page())
+			}
+		}
+	}
+	return nil
 }
 
 // stayHome refuses a navigation away from Origin.

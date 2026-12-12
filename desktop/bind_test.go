@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samyfodil/avrid/desktop/glue"
 	"github.com/samyfodil/avrid/desktop/internal/gen"
 	"github.com/samyfodil/avrid/js"
 )
@@ -99,6 +100,23 @@ func TestGlue(t *testing.T) {
 	}
 	if got, err := os.ReadFile(g.GoFile); err != nil || string(got) != string(g.Go) {
 		t.Error("desktop_gen_test.go is not what go generate writes: run it")
+	}
+}
+
+// TestClash checks that a bound type where a package of another is in
+// the page is refused.
+func TestClash(t *testing.T) {
+	ok := []glue.Type{{Name: "Calc"}, {Path: "store", Name: "Calc"}, {Path: "store/deep", Name: "Calc"}}
+	if err := clash(ok); err != nil {
+		t.Errorf("%v", err)
+	}
+	for _, bound := range [][]glue.Type{
+		{{Name: "store"}, {Path: "store", Name: "Calc"}},
+		{{Path: "a", Name: "b"}, {Path: "a/b/c", Name: "Calc"}},
+	} {
+		if err := clash(bound); err == nil || !strings.Contains(err.Error(), "is both a bound type and a package of") {
+			t.Errorf("%v: got %v", bound, err)
+		}
 	}
 }
 

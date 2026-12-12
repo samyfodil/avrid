@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/types"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -12,16 +14,28 @@ import (
 
 // tsTypes writes Go types as the TypeScript types of the values the page
 // has for them, and keeps the named struct types they refer to, which are
-// declared once by name.
+// declared once by name, in their package's models.d.ts. It writes such
+// a type as a ref, which resolve makes its name as a file sees it.
 type tsTypes struct {
 	g       *gen
 	names   typeutil.Map
 	byName  map[string]types.Type
-	structs []*types.Named
-	// used are the names of the struct types written since it was last
-	// emptied.
-	used map[string]bool
+	structs []model
+	// pkgs are the names of the packages of the struct types, by path.
+	pkgs map[string]string
 }
+
+// A model is a named struct type, declared in dir's models.d.ts.
+type model struct {
+	n         *types.Named
+	dir, name string
+}
+
+// ref is how a tsTypes writes the struct type name of the package at
+// dir; refs finds them.
+func ref(dir, name string) string { return "\x00" + dir + "\x00" + name + "\x01" }
+
+var refs = regexp.MustCompile("\x00([^\x00]*)\x00([^\x01]*)\x01")
 
 // of is t as a TypeScript type, or an error if the page cannot have a
 // value of it.
@@ -138,12 +152,11 @@ func elems(t string) string {
 	return t
 }
 
-// named is the name n, a named struct type, is declared by: its own,
+// named is the ref of n, a named struct type, declared by its own name,
 // with its type arguments'.
 func (w *tsTypes) named(n *types.Named) (string, error) {
-	if name, ok := w.names.At(n).(string); ok {
-		w.use(name)
-		return name, nil
+	if r, ok := w.names.At(n).(string); ok {
+		return r, nil
 	}
 	own := types.TypeString(n, func(p *types.Package) string { return p.Name() })
 	own = own[len(n.Obj().Pkg().Name())+1:]
@@ -153,20 +166,16 @@ func (w *tsTypes) named(n *types.Named) (string, error) {
 		}
 		return '_'
 	}, own), "_")
-	if o, ok := w.byName[name]; ok {
+	dir := w.g.dir(n.Obj().Pkg())
+	if o, ok := w.byName[dir+"/"+name]; ok {
 		return "", fmt.Errorf("%s and %s are both %s in the TypeScript: rename one", types.TypeString(o, nil), types.TypeString(n, nil), name)
 	}
-	w.use(name)
-	w.names.Set(n, name)
-	w.byName[name] = n
-	w.structs = append(w.structs, n)
-	return name, nil
-}
-
-func (w *tsTypes) use(name string) {
-	if w.used != nil {
-		w.used[name] = true
-	}
+	r := ref(dir, name)
+	w.names.Set(n, r)
+	w.byName[dir+"/"+name] = n
+	w.pkgs[dir] = n.Obj().Pkg().Name()
+	w.structs = append(w.structs, model{n, dir, name})
+	return r, nil
 }
 
 // object is the fields of s as a TypeScript object type.
@@ -193,19 +202,98 @@ func (w *tsTypes) object(s *types.Struct) (string, error) {
 }
 
 // declare is the declarations of the named struct types met so far, and
-// of those they refer to, sorted.
-func (w *tsTypes) declare() ([]string, error) {
-	var decls []string
+// of those they refer to, by their packages' paths, sorted.
+func (w *tsTypes) declare() (map[string][]string, error) {
+	decls := map[string][]string{}
 	for i := 0; i < len(w.structs); i++ {
-		n := w.structs[i]
-		obj, err := w.object(n.Underlying().(*types.Struct))
+		m := w.structs[i]
+		obj, err := w.object(m.n.Underlying().(*types.Struct))
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", types.TypeString(n, nil), err)
+			return nil, fmt.Errorf("%s: %w", types.TypeString(m.n, nil), err)
 		}
-		decls = append(decls, "export interface "+w.names.At(n).(string)+" "+obj)
+		decls[m.dir] = append(decls[m.dir], "export interface "+m.name+" "+obj)
 	}
-	slices.Sort(decls)
+	for _, ds := range decls {
+		slices.Sort(ds)
+	}
 	return decls, nil
+}
+
+// resolve is src, declarations in the bindings' file at dir, with the
+// refs in it made the names of their types: their own for one of the
+// file's package, which a file other than its models.d.ts imports, and
+// one of another package's namespace, which it imports from that
+// package's models.d.ts.
+func (w *tsTypes) resolve(src, dir string, models bool) string {
+	taken := map[string]bool{}
+	var own, others []string
+	for _, m := range refs.FindAllStringSubmatch(src, -1) {
+		switch {
+		case m[1] == dir && !slices.Contains(own, m[2]):
+			own = append(own, m[2])
+			taken[m[2]] = true
+		case m[1] != dir && !slices.Contains(others, m[1]):
+			others = append(others, m[1])
+		}
+	}
+	if models {
+		for _, m := range w.structs {
+			if m.dir == dir {
+				taken[m.name] = true
+			}
+		}
+	}
+	slices.Sort(own)
+	slices.Sort(others)
+	alias := map[string]string{}
+	for _, d := range others {
+		a := w.pkgs[d]
+		if slices.Contains(reserved, a) {
+			a += "_"
+		}
+		for i := 2; taken[a]; i++ {
+			a = fmt.Sprint(w.pkgs[d], i)
+		}
+		taken[a] = true
+		alias[d] = a
+	}
+	var head strings.Builder
+	if !models && len(own) > 0 {
+		fmt.Fprintf(&head, "import type {%s} from './models';\n", strings.Join(own, ", "))
+	}
+	for _, d := range others {
+		fmt.Fprintf(&head, "import type * as %s from '%s';\n", alias[d], relTo(dir, path.Join(d, "models")))
+	}
+	return head.String() + refs.ReplaceAllStringFunc(src, func(r string) string {
+		m := refs.FindStringSubmatch(r)
+		if m[1] == dir {
+			return m[2]
+		}
+		return alias[m[1]] + "." + m[2]
+	})
+}
+
+// relTo is the module specifier of the file at to, slash-separated from
+// the bindings' root, as the module in directory from imports it.
+func relTo(from, to string) string {
+	var f []string
+	if from != "" {
+		f = strings.Split(from, "/")
+	}
+	t := strings.Split(to, "/")
+	i := 0
+	for i < len(f) && i < len(t)-1 && f[i] == t[i] {
+		i++
+	}
+	var parts []string
+	for range f[i:] {
+		parts = append(parts, "..")
+	}
+	r := strings.Join(append(parts, t[i:]...), "/")
+	if !strings.HasPrefix(r, "../") {
+		r = "./" + r
+	}
+	return r
 }
 
 var reserved = strings.Fields(`break case catch class const continue debugger default delete do else enum
@@ -244,35 +332,39 @@ func jsString(s string) string {
 }
 
 // modules are the JavaScript modules and TypeScript declarations of the
-// bound types bts, by path: for each, <Type>.js, an ES module with a
-// function calling each of its methods, and <Type>.d.ts declaring them;
-// models.d.ts, declaring the struct types they take and return as
-// interfaces; and runtime.js and runtime.d.ts, the runtime's functions as
-// a module.
+// bound types bts, by path: for each, <path>/<Type>.js, an ES module with
+// a function calling each of its methods, and <path>/<Type>.d.ts
+// declaring them, the path being its package's; <path>/models.d.ts,
+// declaring the struct types of the package at path they take and return
+// as interfaces; and runtime.js and runtime.d.ts, the runtime's functions
+// as a module.
 func (g *gen) modules(bts []*boundType) (map[string]string, error) {
 	files := map[string]string{"runtime.js": Header + runtimeModule, "runtime.d.ts": Header + runtimeDecls}
 	for _, bt := range bts {
+		at := "window.avrid"
+		if bt.dir != "" {
+			for _, s := range strings.Split(bt.dir, "/") {
+				at += "[" + jsString(s) + "]"
+			}
+		}
 		var js, decls strings.Builder
 		js.WriteString(Header)
 		for _, m := range bt.methods {
 			args := strings.Join(m.params, ", ")
-			fmt.Fprintf(&js, "\nexport function %s(%s) {\n\treturn window.avrid[%s][%s](%[2]s);\n}\n",
-				m.name, args, jsString(bt.name), jsString(m.name))
+			fmt.Fprintf(&js, "\nexport function %s(%s) {\n\treturn %s[%s][%s](%[2]s);\n}\n",
+				m.name, args, at, jsString(bt.name), jsString(m.name))
 			fmt.Fprintf(&decls, "\nexport function %s(%s): %s;\n", m.name, strings.Join(m.tsArgs, ", "), m.result)
 		}
-		dts := Header
-		if len(bt.models) > 0 {
-			dts += fmt.Sprintf("import type {%s} from './models';\n", strings.Join(bt.models, ", "))
-		}
-		files[bt.name+".js"] = js.String()
-		files[bt.name+".d.ts"] = dts + decls.String()
+		file := path.Join(bt.dir, bt.name)
+		files[file+".js"] = js.String()
+		files[file+".d.ts"] = Header + g.ts.resolve(decls.String(), bt.dir, false)
 	}
 	decls, err := g.ts.declare()
 	if err != nil {
 		return nil, err
 	}
-	if len(decls) > 0 {
-		files["models.d.ts"] = Header + "\n" + strings.Join(decls, "\n") + "\n"
+	for dir, ds := range decls {
+		files[path.Join(dir, "models.d.ts")] = Header + g.ts.resolve("\n"+strings.Join(ds, "\n")+"\n", dir, true)
 	}
 	return files, nil
 }

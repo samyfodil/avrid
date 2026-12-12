@@ -1,19 +1,27 @@
 // Go's functions are on every window; only the app's documents keep them.
+const name = (path, type, m) => `avrid.${path ? path.replaceAll('/', '.') + '.' : ''}${type}.${m}`;
 const taken = {};
 const take = name => {
 	taken[name] = window[name];
 	delete window[name];
 };
 for (const op of ['emit', 'ready', 'title', 'quit']) take(ops + op);
-for (const [type, methods] of Object.entries(bindings))
-	for (const m of methods) take(`avrid.${type}.${m}`);
+for (const [path, types] of Object.entries(bindings))
+	for (const [type, methods] of Object.entries(types))
+		for (const m of methods) take(name(path, type, m));
 if (location.origin !== origin) return;
 const op = name => taken[ops + name];
 
+// avrid has the bound types by their packages' paths: avrid.Greeter for
+// one at the root, avrid.store.Store for one in store.
 const avrid = {};
-for (const [type, methods] of Object.entries(bindings)) {
-	const t = avrid[type] = {};
-	for (const m of methods) t[m] = taken[`avrid.${type}.${m}`];
+for (const [path, types] of Object.entries(bindings)) {
+	let o = avrid;
+	for (const seg of path ? path.split('/') : []) o = o[seg] ??= {};
+	for (const [type, methods] of Object.entries(types)) {
+		const t = o[type] = {};
+		for (const m of methods) t[m] = taken[name(path, type, m)];
+	}
 }
 
 const listeners = new Map();

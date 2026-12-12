@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,12 +32,88 @@ func TestRefused(t *testing.T) {
 	}
 }
 
-// TestTwins checks that two bound types of one name are refused: they
-// would be one object in the page.
-func TestTwins(t *testing.T) {
-	_, err := Generate(Options{Dir: "testdata/twin"})
-	if err == nil || !strings.Contains(err.Error(), "are both avrid.Calc in the page") {
-		t.Errorf("got %v, want are both avrid.Calc in the page", err)
+// TestTree checks that an avrid.json is the root of the bindings: a
+// type of its package is avrid.<Type> in the page and one of a package
+// under it avrid.<path>.<Type>, as their modules are at <path>/<Type>.js,
+// two of one name in two packages both bound; that each package's struct
+// types are declared in its models.d.ts, which the declarations of
+// another import as a namespace; and that its bindings and tags count.
+func TestTree(t *testing.T) {
+	out, err := Generate(Options{Dir: "testdata/tree"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs("testdata/tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(root, "web", "bindings"); out.Bindings != want {
+		t.Errorf("Bindings %s, want %s", out.Bindings, want)
+	}
+	if want := filepath.Join(root, ConfigFile); out.Config != want {
+		t.Errorf("Config %s, want %s", out.Config, want)
+	}
+	for _, want := range []string{`glue.Bind("", "Calc"`, `glue.Bind("store", "Calc"`} {
+		if !strings.Contains(string(out.Go), want) {
+			t.Errorf("the glue has no %s", want)
+		}
+	}
+	for name, want := range map[string]string{
+		"Calc.js": Header + `
+export function Last() {
+	return window.avrid["Calc"]["Last"]();
+}
+
+export function Sub(a, b) {
+	return window.avrid["Calc"]["Sub"](a, b);
+}
+`,
+		"Calc.d.ts": Header + `import type * as store from './store/models';
+
+export function Last(): store.Item;
+
+export function Sub(a: number, b: number): number;
+`,
+		"store/Calc.js": Header + `
+export function Add(a, b) {
+	return window.avrid["store"]["Calc"]["Add"](a, b);
+}
+
+export function Keep(it) {
+	return window.avrid["store"]["Calc"]["Keep"](it);
+}
+`,
+		"store/Calc.d.ts": Header + `import type {Item} from './models';
+
+export function Add(a: number, b: number): number;
+
+export function Keep(it: Item): void;
+`,
+		"store/models.d.ts": Header + `
+export interface Item { name: string; }
+`,
+	} {
+		if got := out.Modules[name]; got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, want)
+		}
+	}
+	if _, err := Generate(Options{Dir: "testdata/badcfg"}); err == nil || !strings.Contains(err.Error(), `unknown field "binding"`) {
+		t.Errorf("a misspelt field: got %v", err)
+	}
+}
+
+func TestRelTo(t *testing.T) {
+	for _, c := range [][3]string{
+		{"", "models", "./models"},
+		{"", "store/models", "./store/models"},
+		{"store", "models", "../models"},
+		{"store", "store/models", "./models"},
+		{"a/b", "a/c/models", "../c/models"},
+		{"a", "a/b/models", "./b/models"},
+	} {
+		if got := relTo(c[0], c[1]); got != c[2] {
+			t.Errorf("relTo(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
 	}
 }
 

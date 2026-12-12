@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,11 +26,22 @@ type Method struct {
 	Func func(ctx context.Context, c *js.Call) (any, error)
 }
 
-// A Type is a bound type: the name of its package, its own, and the
-// methods of a value of it.
+// A Type is a bound type: the path of its package, its own name, and
+// the methods of a value of it. The path is the package's from the root
+// of the bindings, the directory of the app's avrid.json or else its
+// module's, slash-separated and empty at the root; or its import path if
+// it is outside.
 type Type struct {
-	Pkg, Name string
-	Methods   []Method
+	Path, Name string
+	Methods    []Method
+}
+
+// Page is where the page has t: avrid, then its path and name, dotted.
+func (t Type) Page() string {
+	if t.Path == "" {
+		return "avrid." + t.Name
+	}
+	return "avrid." + strings.ReplaceAll(t.Path, "/", ".") + "." + t.Name
 }
 
 var (
@@ -37,9 +49,9 @@ var (
 	bound []func(any) (Type, bool)
 )
 
-// Bind registers the methods of a *T, package pkg's type name: methods
-// gives those of a value.
-func Bind[T any](pkg, name string, methods func(x *T) []Method) {
+// Bind registers the methods of a *T, the type name of the package at
+// path: methods gives those of a value.
+func Bind[T any](path, name string, methods func(x *T) []Method) {
 	mu.Lock()
 	defer mu.Unlock()
 	bound = append(bound, func(x any) (Type, bool) {
@@ -47,7 +59,7 @@ func Bind[T any](pkg, name string, methods func(x *T) []Method) {
 		if !ok {
 			return Type{}, false
 		}
-		t := Type{Pkg: pkg, Name: name}
+		t := Type{Path: path, Name: name}
 		if p != nil {
 			t.Methods = methods(p)
 		}

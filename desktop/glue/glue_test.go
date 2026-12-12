@@ -21,7 +21,7 @@ func TestOf(t *testing.T) {
 	})
 	c := &counter{n: 41}
 	ty, err := Of(c)
-	if err != nil || ty.Pkg != "glue" || ty.Name != "counter" || len(ty.Methods) != 1 {
+	if err != nil || ty.Path != "glue" || ty.Name != "counter" || len(ty.Methods) != 1 {
 		t.Fatalf("Of: %+v, %v", ty, err)
 	}
 	if n, err := ty.Methods[0].Func(context.Background(), nil); n != 42 || err != nil {

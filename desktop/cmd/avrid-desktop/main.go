@@ -1,21 +1,36 @@
 // Command avrid-desktop is the tool of desktop apps built with package
 // desktop.
 //
-//	avrid-desktop generate [-o frontend/bindings] [-tags tags] [-type T,U] [-test] [dir]
+//	avrid-desktop generate [-o dir] [-tags tags] [-type T,U] [-test] [dir]
 //
 // generate writes the bindings of the Go values the app's package, in
 // dir or the current directory, binds: desktop_gen.go, Go glue next to
 // the package's files that converts the page's values to the bound
 // methods' parameters and their results back, with no reflection when
-// the app runs; and to the -o directory, unless it is empty, the
-// JavaScript modules and TypeScript declarations of the methods,
-// removing those it wrote before for types no longer bound. It
-// finds the values in the desktop.Options.Bind of the package's code;
-// -type names more of its types to bind, and -test binds the values its
-// tests bind too, the glue then going in desktop_gen_test.go. An app
-// runs it from a go:generate line:
+// the app runs; and the JavaScript modules and TypeScript declarations
+// of the methods, removing those it wrote before for types no longer
+// bound. It finds the values in the desktop.Options.Bind of the
+// package's code; -type names more of its types to bind, and -test binds
+// the values its tests bind too, the glue then going in
+// desktop_gen_test.go. An app runs it from a go:generate line:
 //
 //	//go:generate go run github.com/samyfodil/avrid/desktop/cmd/avrid-desktop generate
+//
+// The nearest avrid.json, in dir or its parents up to the module's root,
+// configures it. Its directory is the root of the bindings: a type of a
+// package there is avrid.<Type> in the page, one of a package at path
+// under it avrid.<path, dotted>.<Type>, and its modules are at
+// <path>/<Type>.js. Without one, the module's root is. The file is JSON,
+// its paths from its directory:
+//
+//	{
+//		"bindings": "frontend/bindings",
+//		"tags": ["prod"]
+//	}
+//
+// bindings is the directory the modules go to, none if it is "", and
+// tags the build tags the packages load with. -o and -tags override them;
+// -o is from dir.
 package main
 
 import (
@@ -36,7 +51,7 @@ func main() {
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
-	out := fs.String("o", "frontend/bindings", "directory to write the JavaScript and TypeScript bindings to, none if empty")
+	out := fs.String("o", "", "directory to write the JavaScript and TypeScript bindings to, none if empty (default: avrid.json's bindings, else frontend/bindings)")
 	tags := fs.String("tags", "", "build tags to load the package with")
 	names := fs.String("type", "", "comma-separated names of more of the package's types to bind")
 	tests := fs.Bool("test", false, "bind the values the package's tests bind too")
@@ -53,13 +68,17 @@ func main() {
 		fs.Usage()
 		os.Exit(2)
 	}
-	if err := generate(o, *out); err != nil {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "o" })
+	if err := generate(o, *out, set); err != nil {
 		fmt.Fprintln(os.Stderr, "avrid-desktop:", err)
 		os.Exit(1)
 	}
 }
 
-func generate(o gen.Options, out string) error {
+// generate writes the bindings, the modules to out if set says it is
+// given, else where the avrid.json says.
+func generate(o gen.Options, out string, set bool) error {
 	g, err := gen.Generate(o)
 	if err != nil {
 		return err
@@ -70,11 +89,13 @@ func generate(o gen.Options, out string) error {
 	if err := os.WriteFile(g.GoFile, g.Go, 0o644); err != nil {
 		return err
 	}
+	if !set {
+		out = g.Bindings
+	} else if out != "" && o.Dir != "" && !filepath.IsAbs(out) {
+		out = filepath.Join(o.Dir, out)
+	}
 	if out == "" {
 		return nil
-	}
-	if o.Dir != "" && !filepath.IsAbs(out) {
-		out = filepath.Join(o.Dir, out)
 	}
 	for name, src := range g.Modules {
 		p := filepath.Join(out, filepath.FromSlash(name))
@@ -112,8 +133,8 @@ func prune(out string, keep map[string]string) error {
 		return os.Remove(p)
 	})
 	for _, d := range dirs {
-		if d != out {
-			os.Remove(d) // only empty ones go
+		for d != out && os.Remove(d) == nil { // only empty ones go
+			d = filepath.Dir(d)
 		}
 	}
 	return err
