@@ -1,0 +1,30 @@
+doc CSSTransition | opacity | c | running | true | true | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":10000,"easing":"ease","endDelay":0,"fill":"backwards","iterationStart":0,"iterations":1} | 10000 | 10000 | 1 | true | true
+doc CSSAnimation | spin | a | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":2000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":null} | Infinity | Infinity | Infinity | true | true
+doc CSSAnimation | fade | b | running | false | false | - | 1 | true | KeyframeEffect | {"delay":500,"direction":"alternate","duration":1000,"easing":"linear","endDelay":0,"fill":"both","iterationStart":0,"iterations":3} | 3000 | 3500 | 3 | true | true
+doc CSSAnimation | fade | d::before | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":4000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 4000 | 4000 | 1 | true | true
+doc CSSAnimation | fade | d1 | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":10000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 10000 | 10000 | 1 | true | true
+doc CSSAnimation | move | e | paused | false | true | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":3000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 3000 | 3000 | 1 | true | true
+doc CSSAnimation | fade | f | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":10000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 10000 | 10000 | 1 | true | true
+doc CSSAnimation | move | f | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":20000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 20000 | 20000 | 1 | true | true
+doc CSSAnimation | fade | f | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":30000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 30000 | 30000 | 1 | true | true
+doc CSSAnimation | fade | j | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":10000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 10000 | 10000 | 1 | true | true
+doc CSSAnimation | move | j | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":20000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 20000 | 20000 | 1 | true | true
+doc CSSAnimation | fade | k | running | false | false | - | 1 | true | KeyframeEffect | {"delay":0,"direction":"normal","duration":10000,"easing":"linear","endDelay":0,"fill":"none","iterationStart":0,"iterations":1} | 10000 | 10000 | 1 | true | true
+same true true
+el f fade,move,fade
+el d 0 sub d::before,d1
+body sub 12
+paused paused false 0 null
+finished finished 3500 1 1
+cancelled idle null null 0 none
+play running true
+ready running false true
+seek move paused 10000 80.2403px
+seek 40.8511px
+removed idle:null,idle:null 0 1
+transition gone idle 0 0.5
+typeof function function true
+ctor TypeError: Failed to construct 'CSSAnimation': Illegal constructor
+brand TypeError: Illegal invocation
+kf ease linear 0.562464
+events animationcancel:a:spin animationcancel:j:fade animationcancel:j:move animationend:b:fade animationend:h:fade transitioncancel:c:opacity

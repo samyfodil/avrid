@@ -271,12 +271,12 @@ for (const [name, m] of h.platform) {
 }
 define('createImageBitmap', native({ createImageBitmap(image) { return load('canvas').createImageBitmap.apply(this, arguments); } }.createImageBitmap));
 
-// The Web Animations API is loaded as a script first makes an animation
-// or asks for a timeline; animations(now) updates its animations as a
-// frame starts.
+// The Web Animations API is loaded as a script first makes an animation,
+// lists them or asks for a timeline; animations(now) updates its
+// animations as a frame starts.
 api.onAnimations({
 	animate: (el, args) => (load('animation'), shared.animations.animate(el, args)),
-	getAnimations: (o, opts) => modules.has('animation') ? shared.animations.getAnimations(o, opts) : [],
+	getAnimations: (o, opts) => (load('animation'), shared.animations.getAnimations(o, opts)),
 	timeline: d => (load('animation'), shared.animations.timeline(d)),
 });
 const animations = now => {

@@ -868,6 +868,27 @@ func (r *Runtime) host() wjs.Value {
 		node(c, 0).SetEffects(es)
 		return undef, nil
 	})
+	// cssAnims are the CSS animations and transitions at timeline time
+	// now, in seconds, styling a changed document first if fresh: each
+	// [id, element, pseudo, transition, name, index, generation, duration,
+	// delay, iterations, direction, fill, easing, start, hold, held, new,
+	// cancelled].
+	set("cssAnims", func(c wjs.FunctionCall) (wjs.Value, error) {
+		as := p.CSSAnims(num(c, 0), c.Argument(1).ToBoolean())
+		vs := make([]wjs.Value, 0, len(as)*18)
+		for _, a := range as {
+			vs = append(vs, val(float64(a.ID)), handle(a.Owner), val(int(a.Pseudo)), val(a.Transition), val(a.Name), val(a.Index),
+				val(float64(a.Generation)), val(a.Duration), val(a.Delay), val(a.Iterations), val(a.Direction), val(a.Fill), val(a.Easing),
+				val(a.Start), val(a.Hold), val(a.Held), val(a.New), val(a.Cancelled))
+		}
+		return array(vs...), nil
+	})
+	// setCSSAnim sets the clock of CSS animation or transition id as a
+	// script set it: started at start, or held at hold, or cancelled.
+	set("setCSSAnim", func(c wjs.FunctionCall) (wjs.Value, error) {
+		p.SetCSSAnim(uint64(num(c, 0)), num(c, 1), num(c, 2), c.Argument(3).ToBoolean(), c.Argument(4).ToBoolean())
+		return undef, nil
+	})
 	set("boxes", func(c wjs.FunctionCall) (wjs.Value, error) {
 		b, in, l, t, ok := node(c, 0).Boxes()
 		if !ok {

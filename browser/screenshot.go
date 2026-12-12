@@ -34,8 +34,8 @@ type ImageOptions struct {
 	// DisableAnimations finishes the animations getAnimations lists that
 	// end while the screenshot is taken and cancels the others, playing
 	// them again from the start once it is taken, as Playwright's
-	// animations "disabled" does. Only those scripts make are listed yet,
-	// not CSS animations and transitions.
+	// animations "disabled" does, CSS animations and transitions with
+	// those of scripts.
 	DisableAnimations bool
 	// OmitBackground takes a PNG transparent where the page has no
 	// background of its own, its text then grayscale antialiased, as

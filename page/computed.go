@@ -610,7 +610,13 @@ func (c *computed) inset(side int) string {
 		}
 	}
 	if s.Flags&(style.AutoTop<<side) == 0 {
-		return px(unit(c.insetPx(side)))
+		// Chrome resolves a percentage or calc() against the containing
+		// block in layout units, and gives a length as it is.
+		v := c.insetPx(side)
+		if s.Flags&(style.PctTop<<side) != 0 || s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<(style.SlotInset+side)) != 0 {
+			v = unit(v)
+		}
+		return px(v)
 	}
 	if o := side ^ 2; s.Position == style.PosRelative && s.Flags&(style.AutoTop<<o) == 0 {
 		return px(-c.insetPx(o))

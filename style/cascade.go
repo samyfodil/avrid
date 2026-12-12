@@ -239,6 +239,8 @@ type computer struct {
 	// the last is gone.
 	anims map[animKey]animState
 	gen   uint32
+	// lastID is the id of the animation or transition last made.
+	lastID uint64
 	// trans are the elements with transitions, from one Compute to the
 	// next.
 	trans map[dom.Ref]*elemTrans
@@ -392,7 +394,7 @@ func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) 
 	if env.Retain {
 		tabs = a
 	}
-	animated, anims, trans, events, gen := c.animated[:0], c.anims, c.trans, c.events, c.gen+1
+	animated, anims, trans, events, gen, lastID := c.animated[:0], c.anims, c.trans, c.events, c.gen+1, c.lastID
 	unshown, wasUnshown := c.wasUnshown[:0], c.unshown
 	if c.doc != d {
 		anims, trans, events = nil, nil, nil
@@ -407,7 +409,7 @@ func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) 
 		}
 	}
 	*c = computer{doc: d, mem: a.Memory(), arena: a, scratch: scratch, tabs: tabs, ua: ua, author: env.Author, env: env, rem: 16,
-		animated: animated, anims: anims, trans: trans, events: events, gen: gen, unshown: unshown, wasUnshown: wasUnshown,
+		animated: animated, anims: anims, trans: trans, events: events, gen: gen, lastID: lastID, unshown: unshown, wasUnshown: wasUnshown,
 		bounds: bounds, scopes: scopes, hiddenFill: fill, path: path}
 	c.meta = metaScheme(d)
 	if c.env.Width <= 0 {

@@ -71,6 +71,26 @@ type animState struct {
 	iter          float64
 	delay, active float64
 	name          string
+	// id identifies it to scripts, idx is its place in its element's
+	// animation-name list and tm its timing, as the last Compute had
+	// them, and born the time it was made at.
+	id   uint64
+	idx  uint8
+	tm   anim
+	born float64
+	// script is set once a script set its clock, after which
+	// animation-play-state no longer pauses or plays it; cancelled once
+	// a script cancelled it, which leaves it with no effect while its
+	// element's animation-name names it.
+	script, cancelled bool
+}
+
+// elapsed is the animation's current time at timeline time now.
+func (st *animState) elapsed(now float64) float64 {
+	if st.paused {
+		return st.hold
+	}
+	return now - st.start
 }
 
 // clock is an's current time at the environment's time, starting it now
@@ -83,21 +103,21 @@ func (c *computer) clock(pseudo uint8, list []anim, i int) (float64, bool, animK
 	st, ok := c.anims[key]
 	switch {
 	case !ok:
-		st = animState{start: now, paused: an.paused}
+		c.lastID++
+		st = animState{start: now, paused: an.paused, id: c.lastID, name: string(an.name), born: now}
+	case st.script:
 	case an.paused && !st.paused:
 		st.hold, st.paused = now-st.start, true
 	case !an.paused && st.paused:
 		st.start, st.paused = now-st.hold, false
 	}
-	st.gen = c.gen
+	st.gen, st.idx, st.tm = c.gen, uint8(i), *an
+	st.tm.name = nil
 	if c.anims == nil {
 		c.anims = map[animKey]animState{}
 	}
 	c.anims[key] = st
-	if st.paused {
-		return st.hold, true, key
-	}
-	return now - st.start, false, key
+	return st.elapsed(now), st.paused, key
 }
 
 func (c *computer) animKey(pseudo uint8, list []anim, i int) animKey {
@@ -120,7 +140,7 @@ func (c *computer) animEvents(key animKey, an *anim, t float64) {
 	}
 	local, active := t-an.delay, an.dur*an.iter
 	if st.fired == 0 && (local >= 0 || local >= active) {
-		st.name, st.delay, st.active = string(an.name), an.delay, active
+		st.delay, st.active = an.delay, active
 		at := min(max(-an.delay, 0), active)
 		c.event(AnimEvent{Node: key.elem, Type: "animationstart", Name: st.name, Elapsed: at})
 		st.fired = 1
@@ -157,14 +177,10 @@ func (c *computer) unanimated() {
 			continue
 		}
 		delete(c.anims, key)
-		if st.fired != 1 || key.pseudo != css.PseudoElementNone {
+		if st.fired != 1 || st.cancelled || key.pseudo != css.PseudoElementNone {
 			continue
 		}
-		t := st.hold
-		if !st.paused {
-			t = c.env.Time - st.start
-		}
-		c.event(AnimEvent{Node: key.elem, Type: "animationcancel", Name: st.name, Elapsed: min(max(t-st.delay, 0), st.active)})
+		c.animCancel(key, &st)
 	}
 	gone := c.events[start:]
 	if len(gone) < 2 {
@@ -284,6 +300,9 @@ func (c *computer) animate(pass int, pseudo uint8, a *applier) {
 		c.timed = true
 		if kf := c.keyframes(an.name); kf != nil {
 			now, paused, key := c.clock(pseudo, list[:n], i)
+			if c.anims[key].cancelled {
+				continue
+			}
 			if pass == passLate && pseudo == css.PseudoElementNone {
 				c.animEvents(key, an, now)
 			}

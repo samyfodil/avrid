@@ -786,7 +786,7 @@ const bySeq = (a, b) => a.seq - b.seq;
 // with their progress, sending the keyframes of each it has not had.
 function push(el) {
 	const ref = api.ref(el);
-	const effects = [...on.get(el) ?? []].filter(es => es.anim && es.pseudo == null).sort((a, b) => a.anim.seq - b.anim.seq);
+	const effects = [...on.get(el) ?? []].filter(es => es.anim && es.pseudo == null && !es.css).sort((a, b) => a.anim.seq - b.anim.seq);
 	const out = [], now = new Set();
 	for (const es of effects) {
 		const s = es.anim;
@@ -817,6 +817,8 @@ function push(el) {
 function flush() {
 	for (const el of dirty) push(el);
 	dirty.clear();
+	for (const s of cssOut) cssPush(s);
+	cssOut.clear();
 }
 
 function setTarget(es, el) {
@@ -848,10 +850,11 @@ function setEffect(s, es) {
 }
 
 // removeReplaced removes the finished animations filling whose every
-// property a later one's effect on the same element replaces.
+// property a later one's effect on the same element replaces: not those
+// of CSS that an element owns.
 function removeReplaced() {
 	const list = [...live].filter(s => s.replace !== 'removed' && s.timeline && playState(s) === 'finished' && s.effect?.target &&
-		timeAt(s.effect).at != null).sort(bySeq);
+		timeAt(s.effect).at != null && !(s.css && !s.css.gone)).sort(bySeq);
 	for (let i = 0; i < list.length; i++) {
 		const s = list[i], es = s.effect;
 		if (s.replace !== 'active') continue;
@@ -874,10 +877,12 @@ function removeReplaced() {
 // replaced removed, and the events they queued dispatched.
 function frame(now) {
 	const t = sec(now);
+	if (cssMade.size) cssSync(cssRecords(false));
 	for (const s of [...live].sort(bySeq)) {
-		if (tlTime(s) == null) continue;
+		if (tlTime(s) == null || s.css && !s.css.script) continue;
 		if (s.pendingPlay || s.pendingPause) runPending(s, t);
 		else updateFinished(s, false, false);
+		if (s.css) cssOut.add(s);
 	}
 	const list = [...notify];
 	notify.clear();
@@ -925,7 +930,7 @@ class Animation extends EventTarget {
 		return t == null ? null : t * 1000;
 	}
 	set startTime(v) {
-		const s = stateOf(this, A);
+		const s = own(stateOf(this, A));
 		setStart(s, v == null ? null : sec(finiteIn(v, 'startTime', "set the 'startTime' property on 'Animation'", 'CSSNumberish')));
 		flush();
 	}
@@ -934,13 +939,13 @@ class Animation extends EventTarget {
 		return t == null ? null : t * 1000;
 	}
 	set currentTime(v) {
-		const s = stateOf(this, A);
+		const s = own(stateOf(this, A));
 		setCurrent(s, v == null ? null : sec(finiteIn(v, 'currentTime', "set the 'currentTime' property on 'Animation'", 'CSSNumberish')));
 		flush();
 	}
 	get playbackRate() { return stateOf(this, A).rate; }
 	set playbackRate(v) {
-		const s = stateOf(this, A);
+		const s = own(stateOf(this, A));
 		setRate(s, finiteIn(v, 'playbackRate', "set the 'playbackRate' property on 'Animation'", 'Animation'));
 		flush();
 	}
@@ -953,28 +958,28 @@ class Animation extends EventTarget {
 	get ready() { return stateOf(this, A).ready.p; }
 	get finished() { return stateOf(this, A).finished.p; }
 	cancel() {
-		cancel(stateOf(this, A));
+		cancel(own(stateOf(this, A)));
 		flush();
 	}
 	finish() {
-		finish(stateOf(this, A), "execute 'finish' on 'Animation'");
+		finish(own(stateOf(this, A)), "execute 'finish' on 'Animation'");
 		flush();
 	}
 	play() {
-		play(stateOf(this, A), true, "execute 'play' on 'Animation'");
+		play(own(stateOf(this, A)), true, "execute 'play' on 'Animation'");
 		flush();
 	}
 	pause() {
-		pause(stateOf(this, A), "execute 'pause' on 'Animation'");
+		pause(own(stateOf(this, A)), "execute 'pause' on 'Animation'");
 		flush();
 	}
 	updatePlaybackRate(playbackRate) {
 		needs("'updatePlaybackRate' on 'Animation'", 1, arguments.length, true);
-		updateRate(stateOf(this, A), finiteIn(playbackRate, 'playbackRate', "execute 'updatePlaybackRate' on 'Animation'", 'Animation'));
+		updateRate(own(stateOf(this, A)), finiteIn(playbackRate, 'playbackRate', "execute 'updatePlaybackRate' on 'Animation'", 'Animation'));
 		flush();
 	}
 	reverse() {
-		const s = stateOf(this, A);
+		const s = own(stateOf(this, A));
 		const op = "execute 'reverse' on 'Animation'";
 		if (tlTime(s) == null) throw invalid(op, 'Cannot reverse an animation with no active timeline.');
 		const orig = s.pendingRate;
@@ -1085,6 +1090,185 @@ class KeyframeEffect extends AnimationEffect {
 	}
 }
 
+// ── CSS animations and transitions ──────────────────────────────────────
+
+// The Go side runs CSS animations and transitions on clocks of its own.
+// cssMade holds the CSSAnimation and CSSTransition objects made for them,
+// by id: each follows its clock until a script plays, pauses, seeks or
+// cancels it, after which the Go side follows the script's, as cssOut
+// sends it.
+const cssMade = new Map();
+const cssOut = new Set();
+const cssPseudos = [null, '::before', '::after', '::marker', '::first-line', '::first-letter', '::backdrop'];
+
+const cssOf = (o, transition) => {
+	const c = A.get(o)?.css;
+	if (!c || c.transition !== transition) throw new TypeError('Illegal invocation');
+	return c;
+};
+
+// As Chrome does, these style the document before they answer the play
+// state, and a CSS animation also before whether it is pending.
+class CSSAnimation extends Animation {
+	constructor(key = undefined) {
+		if (key !== made) illegal('CSSAnimation');
+		super();
+	}
+	get animationName() { return cssOf(this, false).name; }
+	get playState() {
+		cssOf(this, false);
+		cssSync(cssRecords(true));
+		return super.playState;
+	}
+	get pending() {
+		cssOf(this, false);
+		cssSync(cssRecords(true));
+		return super.pending;
+	}
+}
+
+class CSSTransition extends Animation {
+	constructor(key = undefined) {
+		if (key !== made) illegal('CSSTransition');
+		super();
+	}
+	get transitionProperty() { return cssOf(this, true).name; }
+	get playState() {
+		cssOf(this, true);
+		cssSync(cssRecords(true));
+		return super.playState;
+	}
+}
+
+// cssRecords are the Go side's CSS animations and transitions by id, the
+// document styled first if fresh.
+function cssRecords(fresh) {
+	const v = H.cssAnims(sec(h.timelineTime()), fresh);
+	const out = new Map();
+	for (let i = 0; i + 18 <= v.length; i += 18) {
+		const r = { id: v[i], owner: api.wrap(v[i + 1]), pseudo: cssPseudos[v[i + 2]] ?? null, transition: v[i + 3], name: v[i + 4],
+			index: v[i + 5], gen: v[i + 6], duration: v[i + 7], delay: v[i + 8], iterations: v[i + 9], direction: v[i + 10], fill: v[i + 11],
+			easing: v[i + 12], start: v[i + 13], hold: v[i + 14], held: v[i + 15], fresh: v[i + 16], cancelled: v[i + 17] };
+		out.set(r.id, r);
+	}
+	return out;
+}
+
+// cssTiming is the timing of the effect of r: an animation's timing
+// function eases its keyframes, a transition's the effect.
+const cssTiming = r => ({ delay: r.delay, direction: r.direction, duration: r.duration,
+	easing: r.transition ? parseEasing(r.easing) ?? linearEasing : linearEasing, endDelay: 0, fill: r.fill, iterationStart: 0,
+	iterations: r.iterations });
+
+function cssMake(r) {
+	const a = new (r.transition ? CSSTransition : CSSAnimation)(made);
+	const s = A.get(a);
+	s.css = { id: r.id, owner: r.owner, pseudo: r.pseudo, transition: r.transition, name: r.name, index: r.index, gen: r.gen,
+		script: false, gone: false, sent: '' };
+	const fx = Object.create(KeyframeEffect.prototype);
+	const es = { fx, id: ++effectIds, target: r.owner, pseudo: r.pseudo, frames: [], composite: 'replace', timing: cssTiming(r), anim: s,
+		version: 0, sent: -1, shownOn: null, css: true };
+	E.set(fx, es);
+	s.effect = es;
+	cssMade.set(r.id, a);
+	cssFollow(s, r);
+	return a;
+}
+
+// cssFollow sets the clock of s to the Go side's, r: one made since the
+// last frame is pending, its start time not known yet.
+function cssFollow(s, r) {
+	s.effect.timing = cssTiming(r);
+	if (r.fresh) {
+		s.start = null;
+		s.hold = r.held ? r.hold : 0;
+		s.pendingPlay = !r.held;
+		s.pendingPause = r.held;
+		if (!s.ready.pending) s.ready = pending();
+	} else {
+		s.pendingPlay = s.pendingPause = false;
+		s.start = r.held ? null : r.start;
+		s.hold = r.held ? r.hold : null;
+		resolveReady(s);
+	}
+	updateFinished(s, false, false);
+}
+
+// cssSync brings the objects made up to the Go side's records recs, as
+// their animations' timing changed, and cancels those whose animations
+// it no longer has: a transition that ended stays finished.
+function cssSync(recs) {
+	for (const [id, a] of cssMade) {
+		const s = A.get(a), r = recs.get(id);
+		if (r) {
+			if (s.css.script) s.effect.timing = cssTiming(r);
+			else cssFollow(s, r);
+			continue;
+		}
+		cssMade.delete(id);
+		s.css.gone = true;
+		const ct = currentTime(s);
+		if (ct != null && s.css.transition && !s.css.script && ct >= effectEnd(s)) continue;
+		cancel(s);
+	}
+}
+
+// own makes s, if it is of a CSS animation or transition, a script's to
+// play: its clock the Go side's last, cssOut then sending what the script
+// does with it.
+function own(s) {
+	const c = s.css;
+	if (!c) return s;
+	cssSync(cssRecords(true));
+	if (c.gone) return s;
+	c.script = true;
+	cssOut.add(s);
+	return s;
+}
+
+// cssPush gives the Go side the clock of s as a script left it: started
+// at its start time if it plays at rate 1, else held at its current time,
+// which the frames then move on, or cancelled if idle.
+function cssPush(s) {
+	const c = s.css;
+	if (!c || c.gone || !c.script) return;
+	const ct = currentTime(s);
+	const set = ct == null ? [0, 0, true, true] : s.hold == null && s.start != null && s.rate === 1 ? [s.start, 0, false, false] : [0, ct, true, false];
+	const key = set.join();
+	if (key === c.sent) return;
+	c.sent = key;
+	H.setCSSAnim(c.id, ...set);
+	if (ct == null && c.transition) {
+		c.gone = true;
+		cssMade.delete(c.id);
+	}
+}
+
+// compositeOrder orders animations s and o as Chrome composites them:
+// CSS transitions, then CSS animations, each by their elements' tree
+// order, then the animations of scripts, by when they were made.
+function compositeOrder(s, o) {
+	const kind = x => x.css && !x.css.gone ? x.css.transition ? 0 : 1 : 2;
+	const k = kind(s);
+	if (k !== kind(o)) return k - kind(o);
+	if (k === 2) return s.seq - o.seq;
+	const a = s.css, b = o.css;
+	const t = treeOrder(a.owner, a.pseudo, b.owner, b.pseudo);
+	if (t || k === 1) return t || a.index - b.index;
+	return a.gen - b.gen || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+
+const pseudoRank = p => p == null ? 0 : p === '::marker' ? 1 : p === '::before' ? 2 : p === '::after' ? 4 : 3;
+
+// treeOrder orders pseudo-element p of element a and q of b in tree
+// order, an element's ::after after its descendants.
+function treeOrder(a, p, b, q) {
+	if (a === b) return pseudoRank(p) - pseudoRank(q);
+	if (a.contains(b)) return p === '::after' ? 1 : -1;
+	if (b.contains(a)) return q === '::after' ? -1 : 1;
+	return a.compareDocumentPosition(b) & 4 ? -1 : 1;
+}
+
 // ── what the prelude and web.js call ────────────────────────────────────
 
 function animate(el, args) {
@@ -1108,11 +1292,15 @@ function getAnimations(o, opts) {
 		if (typeof opts !== 'object' && typeof opts !== 'function') throw new TypeError("Failed to execute 'getAnimations' on 'Element': The provided value is not of type 'GetAnimationsOptions'.");
 		subtree = !!opts.subtree;
 	}
+	const recs = cssRecords(true);
+	cssSync(recs);
+	for (const r of recs.values()) if (!r.cancelled && !cssMade.has(r.id)) cssMake(r);
 	const out = [];
-	for (const s of [...live].sort(bySeq)) {
+	for (const s of [...live].sort(compositeOrder)) {
 		const t = s.effect?.target;
 		if (!t || !relevant(s)) continue;
-		if (o instanceof Element ? t === o || subtree && o.contains(t) : o instanceof Document ? t.isConnected && t.getRootNode() === o : t.getRootNode() === o)
+		if (o instanceof Element ? t === o && (s.effect.pseudo == null || subtree) || subtree && o.contains(t) :
+			o instanceof Document ? t.isConnected && t.getRootNode() === o : t.getRootNode() === o)
 			out.push(s.anim);
 	}
 	return out;
@@ -1120,5 +1308,5 @@ function getAnimations(o, opts) {
 
 shared.animations = { animate, getAnimations, timeline: timelineOf, frame };
 
-return { Animation, AnimationEffect, KeyframeEffect, AnimationTimeline, DocumentTimeline };
+return { Animation, AnimationEffect, KeyframeEffect, AnimationTimeline, DocumentTimeline, CSSAnimation, CSSTransition };
 })

@@ -43,6 +43,20 @@ type transRun struct {
 	pending           bool
 	// fired counts the events of run and start fired.
 	fired uint8
+	// id identifies it to scripts and gen is the Compute that made it;
+	// held is set while a script holds its current time at hold.
+	id   uint64
+	gen  uint32
+	held bool
+	hold float64
+}
+
+// elapsed is the transition's current time at timeline time now.
+func (r *transRun) elapsed(now float64) float64 {
+	if r.held {
+		return r.hold
+	}
+	return now - r.start
 }
 
 // AnimEvent is an event of an element's transition: transitionrun,
@@ -66,7 +80,7 @@ func (c *computer) fire(n dom.Ref, typ string, p Prop, elapsed float64) {
 // transitioncancel if it fired transitionrun.
 func (c *computer) cancel(n dom.Ref, p Prop, r *transRun) {
 	if r != nil && r.fired > 0 {
-		c.fire(n, "transitioncancel", p, min(max(c.env.Time-r.start-r.delay, 0), r.dur))
+		c.fire(n, "transitioncancel", p, min(max(r.elapsed(c.env.Time)-r.delay, 0), r.dur))
 	}
 }
 
@@ -186,7 +200,7 @@ func (c *computer) transition(pass int, n dom.Ref, pseudo uint8, a *applier) {
 		}
 		d, done := c.transValue(pt.prop, pt.run, now)
 		if pass == passLate {
-			c.tick(n, pt.prop, pt.run, now-pt.run.start-pt.run.delay, done)
+			c.tick(n, pt.prop, pt.run, pt.run.elapsed(now)-pt.run.delay, done)
 		}
 		if done {
 			if pass == passLate {
@@ -340,14 +354,15 @@ func (c *computer) detect(n dom.Ref, a *applier) *elemTrans {
 		if matched && ok && pt.has && max(it.dur, 0)+it.delay > 0 {
 			fd, td := c.snapToDecl(p, &from), c.snapToDecl(p, &cur)
 			if _, blends := c.interpolate(c.mem, &fd, &td, 0.5); blends {
-				r := &transRun{from: from, to: cur, back: from, short: 1, start: now, dur: max(it.dur, 0), delay: it.delay, ease: it.ease, pending: c.env.Between}
+				c.lastID++
+				r := &transRun{from: from, to: cur, back: from, short: 1, start: now, dur: max(it.dur, 0), delay: it.delay, ease: it.ease, pending: c.env.Between, id: c.lastID, gen: c.gen}
 				// Going back to the value a running transition started
 				// from, it runs for as long as that one had, as Chrome
 				// shortens it.
 				if old != nil && sameSnap(&old.back, &cur) {
 					q := 0.0
 					if !old.pending && old.dur > 0 {
-						q = old.ease.at(min(max((now-old.start-old.delay)/old.dur, 0), 1))
+						q = old.ease.at(min(max((old.elapsed(now)-old.delay)/old.dur, 0), 1))
 					}
 					r.back, r.short = old.to, min(math.Abs(q*old.short+1-old.short), 1)
 					r.dur *= r.short
@@ -470,7 +485,7 @@ func (c *computer) transValue(prop Prop, r *transRun, now float64) (css.Decl, bo
 	if r.pending && now > r.start {
 		r.start, r.pending = now, false
 	}
-	t := now - r.start - r.delay
+	t := r.elapsed(now) - r.delay
 	from := c.snapToDecl(prop, &r.from)
 	if r.pending || t < 0 {
 		return from, false

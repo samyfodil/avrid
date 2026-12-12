@@ -1,0 +1,90 @@
+<!doctype html>
+<html><head><style>
+@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes move { from { left: 0 } to { left: 100px } }
+div { width: 20px; height: 20px; background: #08c; position: relative; margin: 2px }
+#a { animation: spin 2s linear infinite }
+#b { animation: fade 1s .5s ease-in 3 alternate both }
+#c { transition: opacity 10s, left .5s steps(2) 100ms }
+#d::before { content: 'x'; animation: fade 4s }
+#e { animation: move 3s paused }
+#f { animation: fade 10s, move 20s, fade 30s }
+#g { animation: nope 1s }
+#h { animation: fade 0s }
+#j { animation: fade 10s, move 20s }
+#k { animation: fade 10s cubic-bezier(.1, .2, .3, .4) }
+</style></head><body>
+<div id=a></div><div id=b></div><div id=c></div><div id=d><span id=d1 style="animation: fade 10s"></span></div><div id=e></div><div id=f></div>
+<div id=g></div><div id=h></div><div id=j></div><div id=k></div>
+<div id=i style="display:none; animation: fade 1s"></div>
+<script>
+const frames = n => new Promise(r => { const f = () => --n ? requestAnimationFrame(f) : r(); requestAnimationFrame(f); });
+const $ = id => document.getElementById(id);
+const evs = [];
+for (const t of ['animationcancel', 'animationend', 'transitioncancel', 'transitionend'])
+  document.addEventListener(t, ev => evs.push(t + ':' + ev.target.id + ':' + (ev.animationName ?? ev.propertyName)));
+const desc = a => {
+  const e = a.effect, t = e.getTiming(), ct = e.getComputedTiming();
+  return [a.constructor.name, a.animationName ?? a.transitionProperty, (e.target.id || e.target.localName) + (e.pseudoElement ?? ''),
+    a.playState, a.pending, a.startTime === null, a.id === '' ? '-' : a.id, a.playbackRate, a.timeline === document.timeline,
+    e.constructor.name, JSON.stringify(t), ct.activeDuration, ct.endTime, ct.iterations, a instanceof Animation,
+    Object.getPrototypeOf(Object.getPrototypeOf(a)) === Animation.prototype].join(' | ');
+};
+addEventListener('load', async () => {
+  const lines = [];
+  try {
+    await frames(2);
+    await Promise.all(document.getAnimations().map(a => a.ready));
+    await frames(2);
+    const c = $('c');
+    c.style.opacity = '0.5';
+    getComputedStyle(c).opacity;
+    const all = document.getAnimations();
+    for (const a of all) lines.push('doc ' + desc(a));
+    lines.push('same ' + (document.getAnimations()[0] === all[0]) + ' ' + (document.getAnimations().length === all.length));
+    lines.push('el f ' + $('f').getAnimations().map(a => a.animationName).join(','));
+    lines.push('el d ' + $('d').getAnimations().length + ' sub ' + $('d').getAnimations({ subtree: true }).map(a => (a.effect.target.id) + (a.effect.pseudoElement ?? '')).join(','));
+    lines.push('body sub ' + document.body.getAnimations({ subtree: true }).length);
+    const e = $('e').getAnimations()[0];
+    lines.push('paused ' + e.playState + ' ' + e.pending + ' ' + e.currentTime + ' ' + e.startTime);
+    const fb = $('b').getAnimations()[0];
+    fb.finish();
+    lines.push('finished ' + fb.playState + ' ' + fb.currentTime + ' ' + getComputedStyle($('b')).opacity + ' ' + $('b').getAnimations().length);
+    const fa = $('a').getAnimations()[0];
+    fa.cancel();
+    lines.push('cancelled ' + fa.playState + ' ' + fa.currentTime + ' ' + fa.startTime + ' ' + $('a').getAnimations().length + ' ' + getComputedStyle($('a')).transform);
+    e.play();
+    lines.push('play ' + e.playState + ' ' + e.pending);
+    await e.ready;
+    lines.push('ready ' + e.playState + ' ' + e.pending + ' ' + (e.startTime !== null));
+    const ff = $('f').getAnimations()[1];
+    ff.pause();
+    ff.currentTime = 10000;
+    lines.push('seek ' + ff.animationName + ' ' + ff.playState + ' ' + ff.currentTime + ' ' + getComputedStyle($('f')).left);
+    ff.currentTime = 5000;
+    lines.push('seek ' + getComputedStyle($('f')).left);
+    const ja = $('j').getAnimations();
+    $('j').style.animation = 'none';
+    getComputedStyle($('j')).opacity;
+    lines.push('removed ' + ja.map(a => a.playState + ':' + a.currentTime).join(',') + ' ' + $('j').getAnimations().length + ' ' + getComputedStyle($('j')).opacity);
+    const tr = c.getAnimations()[0];
+    c.style.transition = 'none';
+    getComputedStyle(c).opacity;
+    lines.push('transition gone ' + tr.playState + ' ' + c.getAnimations().length + ' ' + getComputedStyle(c).opacity);
+    lines.push('typeof ' + typeof CSSAnimation + ' ' + typeof CSSTransition + ' ' + (Object.getPrototypeOf(CSSTransition.prototype) === Animation.prototype));
+    try { new CSSAnimation(); lines.push('made'); } catch (x) { lines.push('ctor ' + x.constructor.name + ': ' + x.message); }
+    try { Object.getOwnPropertyDescriptor(CSSAnimation.prototype, 'animationName').get.call(new Animation()); lines.push('brand ok'); } catch (x) { lines.push('brand ' + x.constructor.name + ': ' + x.message); }
+    const k = $('k').getAnimations()[0];
+    k.pause();
+    k.currentTime = 5000;
+    lines.push('kf ease ' + k.effect.getTiming().easing + ' ' + getComputedStyle($('k')).opacity);
+    await frames(2);
+    lines.push('events ' + evs.sort().join(' '));
+    fetch('/result', { method: 'POST', body: lines.join('\n') });
+  } catch (x) {
+    fetch('/result', { method: 'POST', body: lines.join('\n') + '\nERR ' + x });
+  }
+});
+</script>
+</body></html>

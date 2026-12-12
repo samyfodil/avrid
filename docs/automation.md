@@ -617,7 +617,9 @@ taken. `OmitBackground` takes a PNG with no white under the page, as Playwright 
 default background made transparent: what the page has no background of its own under is
 transparent, and its text grayscale antialiased there, as it is in Chrome; the PNG holds its
 colors unpremultiplied as Chrome's encoder rounds them (`TestScreenshotOptionsChrome`). A JPEG
-keeps the white. A full-page shot shows what boxes fixed in the viewport
+keeps the white. `DisableAnimations` runs Playwright's own steps over what `getAnimations` lists,
+CSS animations and transitions with those of scripts: those that end are finished, the others
+cancelled while the shot is taken and played again from the start after. A full-page shot shows what boxes fixed in the viewport
 draw past its right and bottom edges, such as a mask's boxes over what is below it, as Chrome's
 shot beyond the viewport does.
 
@@ -632,8 +634,6 @@ its dark ones on a box whose used `color-scheme` is dark (the root's, for the vi
   again.
 - What boxes fixed in the viewport draw above or left of it does not show in a full-page shot,
   as a mask over what the page is scrolled past.
-- `DisableAnimations` stops only the animations scripts make, as `getAnimations` does not list
-  CSS animations and transitions yet.
 
 ## Locators
 

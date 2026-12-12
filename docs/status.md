@@ -49,8 +49,12 @@ of its own.
 
 ### Platform APIs
 
-CSS animations and transitions have no `CSSAnimation` and `CSSTransition` objects:
-`getAnimations` gives only the animations of scripts.
+`getAnimations` lists CSS animations and transitions as `CSSAnimation` and `CSSTransition`
+objects, in Chrome's order, and scripts can play, pause, seek, finish, cancel and change the rate
+of them. What their effects lack: `getKeyframes()` gives no keyframes, and `updateTiming`,
+`setKeyframes` and a new `target` or `effect` do not change how the page is styled. A CSS
+animation a script paused is cancelled when `animation-name` stops naming it, where Chrome
+keeps it.
 
 Not implemented yet: form-associated custom elements (`ElementInternals`), `CloseWatcher`,
 `URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and

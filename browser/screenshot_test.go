@@ -212,11 +212,23 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 		}
 		same(name, b)
 	}
+	// With animations disabled, the CSS animations and transitions that
+	// end are finished and the rest cancelled, then played again after.
+	ap := load("anim")
+	if _, err := ap.WaitForFunction(ctx, `() => document.getElementById('tr').getAnimations().length > 0`, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := ap.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{DisableAnimations: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same("anim", b)
+	after("anim", ap, "2 running:0,finished:20000 0")
 	p := load("opts")
 	if _, err := p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{OmitBackground: true}}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := p.Screenshot(ctx)
+	b, err = p.Screenshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

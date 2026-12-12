@@ -78,7 +78,7 @@ var platform = []struct {
 	{"wasm", []string{"WebAssembly"}},
 	{"websocket", []string{"WebSocket"}},
 	{"eventsource", []string{"EventSource"}},
-	{"animation", []string{"Animation", "AnimationEffect", "KeyframeEffect", "AnimationTimeline", "DocumentTimeline"}},
+	{"animation", []string{"Animation", "AnimationEffect", "KeyframeEffect", "AnimationTimeline", "DocumentTimeline", "CSSAnimation", "CSSTransition"}},
 	{"navigation", []string{"Navigation", "NavigationHistoryEntry", "NavigateEvent", "NavigationDestination", "NavigationTransition",
 		"NavigationActivation", "NavigationCurrentEntryChangeEvent"}},
 	{"indexeddb", []string{"IDBFactory", "IDBDatabase", "IDBTransaction", "IDBObjectStore", "IDBIndex", "IDBCursor",

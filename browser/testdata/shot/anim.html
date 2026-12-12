@@ -1,0 +1,8 @@
+<!doctype html><style>body{margin:0}
+#anim{position:absolute;left:100px;top:150px;width:30px;height:30px;background:#c60;animation:spin 3s linear infinite}
+#fin{position:absolute;left:200px;top:150px;width:30px;height:30px;background:#06c;animation:mv 20s linear forwards}
+#tr{position:absolute;left:20px;top:20px;width:30px;height:30px;background:#0c6;transition:left 10s linear}
+@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@keyframes mv{from{left:200px}to{left:350px}}
+</style><div id=anim></div><div id=fin></div><div id=tr></div>
+<script>requestAnimationFrame(()=>requestAnimationFrame(()=>{document.getElementById('tr').style.left='300px'}))</script>
