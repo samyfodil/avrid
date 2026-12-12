@@ -3110,6 +3110,11 @@ function requestBody(r) {
 	const q = requests.get(r);
 	return new g.Response(q.body, { headers: q.headers });
 }
+// referrerPolicies are the values of ReferrerPolicy, which a Request's
+// referrerPolicy takes.
+const referrerPolicies = ['', 'no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin',
+	'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url'];
+
 // requestFrom is what fails as a Request is constructed, in its errors:
 // the constructor, or fetch, which makes one.
 let requestFrom = "Failed to construct 'Request'";
@@ -3131,6 +3136,25 @@ class Request {
 		const cache = init.cache ?? from?.cache ?? 'default';
 		if (cache === 'only-if-cached' && mode !== 'same-origin')
 			throw new TypeError(`${requestFrom}: 'only-if-cached' can be set only with 'same-origin' mode`);
+		const referrerPolicy = init.referrerPolicy !== undefined ? String(init.referrerPolicy) : from?.referrerPolicy ?? '';
+		if (!referrerPolicies.includes(referrerPolicy))
+			throw new TypeError(`${requestFrom}: Failed to read the 'referrerPolicy' property from 'RequestInit': The provided value '${referrerPolicy}' is not a valid enum value of type ReferrerPolicy.`);
+		// A referrer is about:client, the document, none, or a URL of the
+		// document's origin, as the Fetch standard's Request constructor
+		// has it.
+		let referrer = from?.referrer ?? 'about:client';
+		if (init.referrer !== undefined) {
+			referrer = String(init.referrer);
+			if (referrer !== '') {
+				let r;
+				try {
+					r = new g.URL(referrer, h.base());
+				} catch {
+					throw new TypeError(`${requestFrom}: Referrer '${referrer}' is not a valid URL.`);
+				}
+				referrer = r.href === 'about:client' || r.origin !== here().origin ? 'about:client' : r.href;
+			}
+		}
 		requests.set(this, {
 			url, method: m, body,
 			headers: new g.Headers(init.headers ?? from?.headers),
@@ -3139,7 +3163,7 @@ class Request {
 			credentials: init.credentials ?? from?.credentials ?? 'same-origin',
 			cache,
 			redirect: init.redirect ?? from?.redirect ?? 'follow',
-			referrer: init.referrer ?? from?.referrer ?? 'about:client',
+			referrer, referrerPolicy,
 			integrity: init.integrity ?? from?.integrity ?? '',
 			keepalive: !!(init.keepalive ?? from?.keepalive),
 		});
@@ -3157,7 +3181,7 @@ class Request {
 	blob() { return requestBody(this).blob(); }
 	formData() { return requestBody(this).formData(); }
 }
-for (const k of ['mode', 'credentials', 'cache', 'redirect', 'referrer', 'integrity', 'keepalive', 'destination'])
+for (const k of ['mode', 'credentials', 'cache', 'redirect', 'referrer', 'referrerPolicy', 'integrity', 'keepalive', 'destination'])
 	Object.defineProperty(Request.prototype, k, accessors({ get [k]() { return requests.get(this)[k] ?? ''; } }));
 define('Request', Request);
 
@@ -3165,12 +3189,12 @@ define('Request', Request);
 // a response record, or a string, why there is none. With done, the
 // response comes in a task, done called with it, the page running on
 // meanwhile, as it does for an asynchronous request.
-function send(m, url, headers, bytes, type, mode, credentials, initiator, done, cache = 'default') {
+function send(m, url, headers, bytes, type, mode, credentials, initiator, done, cache = 'default', referrer, policy) {
 	const pairs = [];
 	for (const [k, v] of headers) pairs.push([k, v]);
 	if (type && !pairs.some(([k]) => k.toLowerCase() === 'content-type')) pairs.push(['content-type', type]);
-	if (done) return h.fetchAsync(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator, done, cache);
-	return h.fetch(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator, cache);
+	if (done) return h.fetchAsync(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator, done, cache, referrer, policy);
+	return h.fetch(m, url, pairs, bytes, mode ?? 'cors', credentials ?? 'same-origin', initiator, cache, referrer, policy);
 }
 
 function response(res, req) {
@@ -3191,6 +3215,8 @@ define('fetch', { fetch(input, init = undefined) {
 		}
 		const signal = req.signal;
 		if (signal.aborted) throw signal.reason;
+		// The request has the document's referrer policy as it is now.
+		const policy = req.referrerPolicy || h.referrerPolicy();
 		let done = false;
 		const abort = () => {
 			if (!done) {
@@ -3209,7 +3235,7 @@ define('fetch', { fetch(input, init = undefined) {
 		bodyOf(req.body).then(({ bytes, type }) => {
 			if (done) return;
 			if (typeof req.body?.pipeTo === 'function') task(() => take('a stream body'));
-			else send(req.method, req.url.href, req.headers, bytes, type, req.mode, req.credentials, 'fetch', take, req.cache);
+			else send(req.method, req.url.href, req.headers, bytes, type, req.mode, req.credentials, 'fetch', take, req.cache, req.referrer, policy);
 		}, e => {
 			done = true;
 			reject(e);

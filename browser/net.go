@@ -499,9 +499,16 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 	}
 	n.hints.add(h, req.URL, r.Referrer, topLevel(r))
 	// Each hop's Referer comes from the request's referrer and policy, as
-	// in Chrome, not the URL redirected from, as Go's client sets it.
+	// in Chrome, not the URL redirected from, as Go's client sets it; a
+	// redirect's Referrer-Policy header sets the policy of those after
+	// it, as Fetch's "set request's referrer policy on redirect" does.
 	h.Del("Referer")
-	if ref := js.Referrer(r.Referrer, req.URL, r.ReferrerPolicy); ref != "" {
+	if resp := req.Response; resp != nil {
+		if p := page.HeaderReferrerPolicy(resp.Header.Values("Referrer-Policy")); p != "" {
+			f.policy = p
+		}
+	}
+	if ref := js.Referrer(r.Referrer, req.URL, f.policy); ref != "" {
 		h.Set("Referer", ref)
 	}
 	site := fetchSite(siteFrom(r), req.URL)

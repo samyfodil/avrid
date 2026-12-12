@@ -226,6 +226,7 @@ func (r *Runtime) fetchHost(c wjs.FunctionCall) (wjs.Value, error) {
 		return wjs.Value{}, err
 	}
 	r.cacheMode(req, c.Argument(7).String())
+	r.referral(req, c.Argument(8), c.Argument(9))
 	resp, err := r.fetch(req)
 	return r.response(req, c.Argument(6).String(), resp, err)
 }
@@ -245,6 +246,29 @@ func (r *Runtime) cacheMode(req *Request, asked string) {
 	}
 }
 
+// referral gives req the referrer and referrer policy a script asked
+// for, ref and policy: for ref, the document's URL for about:client or
+// none, no referrer for "", else a URL, of the document's origin, that
+// takes its place; policy, the document's for none.
+func (r *Runtime) referral(req *Request, ref, policy wjs.Value) {
+	req.ReferrerPolicy = r.page.ReferrerPolicy()
+	if !policy.IsUndefined() {
+		if p := page.ReferrerPolicy(policy.String()).Policy(); p != "" {
+			req.ReferrerPolicy = p
+		}
+	}
+	if ref.IsUndefined() {
+		return
+	}
+	switch s := ref.String(); s {
+	case "about:client":
+	case "":
+		req.ReferrerPolicy = "no-referrer"
+	default:
+		req.Referrer = s
+	}
+}
+
 // fetchAsync is fetchHost for a request whose response comes in a task,
 // done(response) called with it: one from the network, with
 // Options.Clock, made in the background as the page goes on running.
@@ -257,6 +281,7 @@ func (r *Runtime) fetchAsync(c wjs.FunctionCall) (wjs.Value, error) {
 	}
 	initiator, done := c.Argument(6).String(), c.Argument(7).Keep()
 	r.cacheMode(req, c.Argument(8).String())
+	r.referral(req, c.Argument(9), c.Argument(10))
 	deliver := func(resp *Response, err error) {
 		v, err := r.response(req, initiator, resp, err)
 		if err != nil {

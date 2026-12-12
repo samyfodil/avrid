@@ -2,12 +2,14 @@ package js
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,9 +43,11 @@ type posted struct {
 }
 
 // followFrom navigates the navigable target chooses from element from to
-// u, as a link the user follows or a form that gets does.
+// u, as a link the user follows or a form that gets does, by the link's
+// referrer policy or the document's.
 func (r *Runtime) followFrom(from page.Node, u, target string) {
 	n, ok := r.choose(from, target)
+	pol := cmp.Or(linkPolicy(from), r.page.ReferrerPolicy())
 	switch {
 	case !ok:
 	case n.rt != nil:
@@ -52,10 +56,34 @@ func (r *Runtime) followFrom(from page.Node, u, target string) {
 		if o := origin(n.rt.page.URL()); strings.HasPrefix(strings.ToLower(u), "javascript:") && n.rt != r && (o == "null" || o != origin(r.page.URL())) {
 			return
 		}
+		was := n.rt.navPolicy
+		n.rt.navPolicy = pol
 		n.rt.call(n.rt.goTo, n.rt.val(u), n.rt.source(r, from))
+		n.rt.navPolicy = was
 	default:
-		n.parent.navigateFrame(n.el, u, nil)
+		n.parent.navigateFrame(n.el, u, nil, pol)
 	}
+}
+
+// linkPolicy is the referrer policy of a navigation link from starts, ""
+// for none: no-referrer for a link whose rel has noreferrer, else that
+// of its referrerpolicy attribute, as HTML's "follow the hyperlink" has
+// them. A form's rel, which HTML's "submit" reads too, Chrome leaves
+// alone.
+func linkPolicy(from page.Node) string {
+	if from.IsZero() {
+		return ""
+	}
+	switch from.LocalName() {
+	case "a", "area":
+	default:
+		return ""
+	}
+	if rel, _ := from.Attr("rel"); slices.Contains(strings.Fields(strings.ToLower(rel)), "noreferrer") {
+		return "no-referrer"
+	}
+	v, _ := from.Attr("referrerpolicy")
+	return page.ReferrerPolicy(v).Policy()
 }
 
 // postFrom navigates the navigable target chooses from submitter from to
@@ -72,7 +100,7 @@ func (r *Runtime) postFrom(from page.Node, u, target, typ string, body []byte) {
 		n.rt.posts[n.rt.postID] = posted{typ, body}
 		n.rt.call(n.rt.goPost, n.rt.val(u), n.rt.val(n.rt.postID), n.rt.val(formEntries(typ, body)), n.rt.source(r, from))
 	default:
-		n.parent.navigateFrame(n.el, u, &posted{typ, body})
+		n.parent.navigateFrame(n.el, u, &posted{typ, body}, r.page.ReferrerPolicy())
 	}
 }
 
@@ -229,8 +257,9 @@ func (r *Runtime) frameNamed(name string) (navigable, bool) {
 }
 
 // navigateFrame loads in iframe el of this window's document the document
-// at u, or the response to post there, its src attribute as it was.
-func (r *Runtime) navigateFrame(el page.Node, u string, post *posted) {
+// at u, or the response to post there, its src attribute as it was, by
+// referrer policy policy.
+func (r *Runtime) navigateFrame(el page.Node, u string, post *posted, policy string) {
 	if !el.IsConnected() || r.opt.Fetch == nil || !strings.HasPrefix(u, "http:") && !strings.HasPrefix(u, "https:") {
 		return
 	}
@@ -244,7 +273,7 @@ func (r *Runtime) navigateFrame(el page.Node, u string, post *posted) {
 		r.frames = append(r.frames, fd)
 	}
 	fd.navigated = true
-	r.loadFrame(fd, u, post)
+	r.loadFrame(fd, u, post, policy)
 }
 
 // GotoFrame navigates iframe el of this window's document to u, as Goto
@@ -277,7 +306,7 @@ func (r *Runtime) GotoFrame(el page.Node, u string) *FrameNav {
 	}
 	nav.fd = fd
 	fd.navigated = true
-	r.loadFrameFor(fd, u, nil, nav)
+	r.loadFrameFor(fd, u, nil, nav, "")
 	return nav
 }
 

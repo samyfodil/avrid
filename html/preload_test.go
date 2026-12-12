@@ -21,7 +21,7 @@ func TestScan(t *testing.T) {
 	}
 	defer m.Close()
 	var got []string
-	Scan([]byte(src), pagemem.NewArena(m), func(u string, k Preload) { got = append(got, fmt.Sprint(k, " ", u)) })
+	Scan([]byte(src), pagemem.NewArena(m), func(u string, k Preload, _ string) { got = append(got, fmt.Sprint(k, " ", u)) })
 	want := []string{"0 https://cdn.example/", "2 a.css", "4 f.woff2", "5 m.js", "1 s.js", "3 p.png", "5 mod.js"}
 	if !slices.Equal(got, want) {
 		t.Errorf("found %q, want %q", got, want)

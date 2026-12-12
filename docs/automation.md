@@ -773,7 +773,8 @@ What a frame is:
   the page's scripts' to reach, but it is a program's to automate, as in Playwright. A frame's
   window is there as soon as a script asks for it, as in Chrome, its document on its way. Its
   request carries, and its document has as its referrer, the page's URL or origin by the frame's
-  `referrerpolicy`, strict-origin-when-cross-origin if it has none (`TestFrameReferrerChrome`).
+  `referrerpolicy`, else the page's referrer policy, strict-origin-when-cross-origin if neither
+  has one (`TestFrameReferrerChrome`, `TestReferrerPolicyChrome`).
   An iframe left with neither `src` nor `srcdoc` goes to `about:blank`, and its load event follows
   in a task (`TestFrameSrcRemovedChrome`).
 - One that shows `about:blank`, as an iframe without a `src` does, has a window in the page's
@@ -801,8 +802,8 @@ What a frame is:
   An about:blank frame in its document is one of its window's frames, laid out, painted, hit
   and scrolled through both, as in Chrome (`TestBlankFrameNestedChrome`).
 - One that shows its `srcdoc` has a document and a runtime of its own too, at `about:srcdoc`, with
-  its page's origin, base URL and cookies, and the page's origin as its referrer, or by the
-  frame's `referrerpolicy` its URL or none, as in Chrome; one sandboxed
+  its page's origin, base URL, cookies and referrer policy, and the page's origin as its
+  referrer, or by the frame's `referrerpolicy` its URL or none, as in Chrome; one sandboxed
   without `allow-same-origin` has an opaque origin. Its scripts run, its load event comes before
   the page's, after what it posted before the task its own load event fired in, and a new
   `srcdoc` loads it again, as in Chrome. As with a frame shown from a URL of the page's origin,
@@ -845,10 +846,24 @@ which it does not, until they time out. A frame that shows about:blank makes no 
 document, where Chrome's has the frame's entries of its other documents of the same origin too.
 `TestFrameHistoryChrome` checks this against Playwright 1.58 in Chrome 143.
 
-Each hop of a redirected request has the Referer the default referrer policy gives from its page
-to the hop's URL, as in Chrome (`TestRedirectReferrerChrome`). Referrer policies other than an
-iframe's `referrerpolicy` are not there yet: the `Referrer-Policy` header, `<meta name=referrer>`,
-`referrerpolicy` on other elements and `fetch`'s `referrerPolicy`.
+Each hop of a redirected request has the Referer its referrer policy gives from its page to the
+hop's URL, as in Chrome (`TestRedirectReferrerChrome`), and a redirect's `Referrer-Policy` header
+sets the policy of the hops after it. A document's referrer policy is the last one its
+`Referrer-Policy` header names that Chrome knows, none if a token it does not know has a character
+other than a letter or a hyphen, until a `<meta name=referrer>` sets another: as the parser or a
+script puts one in the document, or changes its name or content, one token, the legacy keywords
+too; taking it out leaves the policy. A srcdoc frame has its parent's. What the document fetches
+goes by it, or by the `referrerpolicy` of an image, a script, a style sheet link, a frame or a link
+followed, at the top or in a frame; a link's `rel=noreferrer` sends none, and leaves
+`document.referrer` empty, where a form's, as in Chrome, does nothing. The preload scanner reads
+both. A style sheet's own requests, its imports, fonts and images, have its URL as their referrer,
+by the default policy. `fetch` and `Request` take `referrerPolicy` and `referrer`, with Chrome's
+errors, and give them back; `fetch` takes the document's policy as it is called.
+`TestReferrerPolicyChrome` checks all of this against Chrome 143 through Playwright 1.58. Not there
+yet: a style sheet's own `Referrer-Policy` header, the policy a redirect's header sets for a
+document's `document.referrer`, `noreferrer` in `window.open`, the console error Chrome logs for a
+`<meta name=referrer>` it cannot read, and the policy of an image a script makes, which avrid takes
+as it fetches it, at the next rendering, where Chrome takes it as its source is set.
 
 ## Back, forward and reload
 

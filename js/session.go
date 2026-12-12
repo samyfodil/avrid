@@ -444,6 +444,6 @@ func (r *Runtime) frameAt(path string) (*Runtime, *frameDoc) {
 func (r *Runtime) reloadFrame(fd *frameDoc, f frameEntry) {
 	if h, ok := r.leftAs(f); ok {
 		fd.travel = &f
-		r.loadFrame(fd, h.Entry.URL, nil)
+		r.loadFrame(fd, h.Entry.URL, nil, r.framePolicy(fd.el))
 	}
 }

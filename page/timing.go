@@ -27,8 +27,8 @@ type Initiator struct {
 	Type     string
 	Blocking bool
 	// cors is what the element's crossorigin attribute adds to the kind
-	// of what it fetches.
-	cors Kind
+	// of what it fetches, and policy what its referrerpolicy does.
+	cors, policy Kind
 }
 
 // Timed is a resource a page fetched: its URL, what fetched it, and how.
@@ -66,9 +66,14 @@ func (c *resCache) time(opt *Options, u string, by Initiator) time.Time {
 // if blocking.
 func byElement(d *dom.Document, n dom.Ref, blocking bool) Initiator {
 	by := Initiator{Type: elementType(d.Name(n)), Blocking: blocking}
-	if by.Type == "img" || by.Type == "link" {
+	switch by.Type {
+	case "img", "link":
 		v, has := d.Attr(n, "crossorigin")
 		by.cors = CrossOrigin(string(v), has)
+		fallthrough
+	case "iframe", "script":
+		v, _ := d.Attr(n, "referrerpolicy")
+		by.policy = ReferrerPolicy(string(v))
 	}
 	return by
 }

@@ -101,7 +101,7 @@ func TestLocationHistory(t *testing.T) {
 	var went []string
 	l := &logger{t: t}
 	opt := l.opt()
-	opt.Navigate = func(u string, _ Handling) { went = append(went, u) }
+	opt.Navigate = func(u string, _ Handling, _ string) { went = append(went, u) }
 	r, err := Open([]byte(`<script>
 addEventListener('hashchange', e => console.log('hashchange', e.oldURL, e.newURL));
 addEventListener('popstate', e => console.log('popstate', JSON.stringify(e.state), location.href));
@@ -732,7 +732,7 @@ func TestFormSubmitScripts(t *testing.T) {
 	l := &logger{t: t}
 	var went []string
 	opt := l.opt()
-	opt.Navigate = func(u string, _ Handling) { went = append(went, u) }
+	opt.Navigate = func(u string, _ Handling, _ string) { went = append(went, u) }
 	r, err := Open([]byte(`<form id=f action="/s"><input name=q value="x y"><button id=b name=b value=1>Go</button></form><input id=o form=f name=o value=2>`),
 		page.Options{Width: 320, Height: 200, BaseURL: "https://x.test/"}, opt)
 	if err != nil {

@@ -98,6 +98,9 @@ func (p *Page) mutated() {
 // element n, which only restyles the document if restyles says so.
 func (p *Page) attrChanged(n dom.Ref, name string) {
 	p.syncBase(false)
+	if strings.EqualFold(name, "content") || strings.EqualFold(name, "name") {
+		p.referrerMeta(n)
+	}
 	if name == "style" {
 		p.styleChanged(n)
 	} else {
@@ -287,7 +290,7 @@ func (p *Page) Fetch(ref string, kind Kind, by Initiator) ([]byte, error) {
 		return nil, errNoResources
 	}
 	defer p.scratch.Reset()
-	b, err := fetchURL(&p.opt, &p.scratch, u, kind)
+	b, err := fetchURL(&p.opt, &p.scratch, u, kind, "")
 	if !errors.Is(err, ErrPending) && p.live {
 		p.cache.time(&p.opt, u, by)
 	}

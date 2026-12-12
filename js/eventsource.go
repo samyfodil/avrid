@@ -45,7 +45,7 @@ func (r *Runtime) streamHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			u = u[:i]
 		}
 		req := &Request{Method: http.MethodGet, URL: u, Mode: "cors", Credentials: c.Argument(1).String(), Referrer: r.page.URL(),
-			Isolation: r.isolation(), Header: http.Header{"Accept": {"text/event-stream"}, "Cache-Control": {"no-cache"}}}
+			ReferrerPolicy: r.page.ReferrerPolicy(), Isolation: r.isolation(), Header: http.Header{"Accept": {"text/event-stream"}, "Cache-Control": {"no-cache"}}}
 		if id := c.Argument(2).String(); id != "" {
 			req.Header.Set("Last-Event-ID", id)
 		}

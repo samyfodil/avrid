@@ -50,10 +50,11 @@ type resources struct {
 
 // asker is the document a subresource is fetched for: the URL its
 // Referrer comes from and its isolation; the zero asker is the page's
-// own document.
+// own document. ref, if set, is the URL of the style sheet of the
+// document that asks for it, its referrer in place of url.
 type asker struct {
-	url string
-	iso js.Isolation
+	url, ref string
+	iso      js.Isolation
 }
 
 type resKey struct {
@@ -95,6 +96,15 @@ func (r *resources) loader(a asker) func(string, page.Kind) ([]byte, error) {
 	return func(u string, kind page.Kind) ([]byte, error) { return r.load(a, u, kind) }
 }
 
+// referred is the Options.Referred of the page of document a.
+func (r *resources) referred(a asker) func(string, page.Kind, string) ([]byte, error) {
+	return func(u string, kind page.Kind, ref string) ([]byte, error) {
+		b := a
+		b.ref = ref
+		return r.load(b, u, kind)
+	}
+}
+
 // timing is the Options.Timing of the page of a's document.
 func (r *resources) timing(a asker) func(string) (page.Timing, bool) {
 	return func(u string) (page.Timing, bool) {
@@ -111,8 +121,9 @@ func (r *resources) timing(a asker) func(string) (page.Timing, bool) {
 // it was fetched for its page to ask.
 func (r *resources) give(k resKey, f fetched) ([]byte, error) {
 	if !f.t.Start.IsZero() {
-		k.u = strings.Clone(k.u)
-		r.timed[k] = f.t
+		t := k
+		t.u, t.a.ref = strings.Clone(k.u), ""
+		r.timed[t] = f.t
 	}
 	js.LogBlocked(r.console, f.err)
 	return f.b, f.err
@@ -261,6 +272,9 @@ type navigation struct {
 	// which it takes back, the entry it loads as being the one at stepAt.
 	steps  []js.Entry
 	stepAt int
+	// policy is the referrer policy the request for the page has, ""
+	// for the default.
+	policy string
 	// crashed is what the page at url crashed with, if it did, which the
 	// navigation shows in its place.
 	crashed error
@@ -282,14 +296,17 @@ func (b *Tab) start(to navigation, from string) {
 	var forced atomic.Bool
 	forced.Store(to.how == js.Traverse)
 	sub := func(s string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
-		r := &Request{URL: s, Kind: kind, Referrer: u, Timing: new(page.Timing)}
+		r := &Request{URL: s, Kind: kind &^ page.KindPolicy, Referrer: u, ReferrerPolicy: kind.Policy(), Timing: new(page.Timing)}
 		if forced.Load() {
 			r.Cache = "force-cache"
 		}
 		if a.url != "" {
 			r.Referrer, r.Isolation = a.url, a.iso
 		}
-		if kind == page.KindDocument {
+		if a.ref != "" {
+			r.Referrer = a.ref
+		}
+		if r.Kind == page.KindDocument {
 			r.Dest = "iframe"
 		}
 		body, err := b.gate.fetch(r)
@@ -301,10 +318,13 @@ func (b *Tab) start(to navigation, from string) {
 	l := &loading{url: u, res: newResources(sub, b.opt.Console), done: make(chan loaded, 1), before: b.before}
 	b.loading = l
 	vh := b.viewHeight()
-	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Timing: l.res.timing(asker{}),
+	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Referred: l.res.referred(asker{}), Timing: l.res.timing(asker{}),
 		MaxMemory: b.opt.MaxMemory, CJKFonts: b.opt.CJKFonts, Dark: b.opt.Dark, Screen: b.screen()}
 	send := func(to navigation) {
 		to.user = rt != nil && rt.Page().UserActive()
+		if to.policy == "" && rt != nil {
+			to.policy = rt.Page().ReferrerPolicy()
+		}
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if l.shown {
@@ -340,13 +360,16 @@ func (b *Tab) start(to navigation, from string) {
 			}
 		},
 		FrameResources: func(at string, iso js.Isolation) func(string, page.Kind) ([]byte, error) {
-			return l.res.loader(asker{at, iso})
+			return l.res.loader(asker{url: at, iso: iso})
+		},
+		FrameReferred: func(at string, iso js.Isolation) func(string, page.Kind, string) ([]byte, error) {
+			return l.res.referred(asker{url: at, iso: iso})
 		},
 		FrameTiming: func(at string, iso js.Isolation) func(string) (page.Timing, bool) {
-			return l.res.timing(asker{at, iso})
+			return l.res.timing(asker{url: at, iso: iso})
 		},
 		Modules:  &l.res.modules,
-		Navigate: func(to string, how js.Handling) { send(navigation{url: to, how: how}) },
+		Navigate: func(to string, how js.Handling, policy string) { send(navigation{url: to, how: how, policy: policy}) },
 		Post:     func(to, typ string, body []byte) { send(navigation{url: to, post: &posted{typ, body}}) },
 		URLChanged: func(to string, push bool) {
 			shown(func() {
@@ -391,8 +414,8 @@ func (b *Tab) start(to navigation, from string) {
 		}
 	}
 	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how, Steps: to.steps, StepAt: to.stepAt}
-	if to, err := url.Parse(u); err == nil {
-		opt.Referrer = js.Referrer(from, to, "")
+	if v, err := url.Parse(u); err == nil {
+		opt.Referrer = js.Referrer(from, v, to.policy)
 	}
 	panics.Go(func() {
 		var err error
@@ -410,7 +433,11 @@ func (b *Tab) start(to navigation, from string) {
 					l.mu.Lock()
 					l.url = at
 					l.mu.Unlock()
+					if v, err := url.Parse(at); err == nil {
+						opt.Referrer = js.Referrer(from, v, to.policy)
+					}
 				}
+				popt.ReferrerPolicy = page.HeaderReferrerPolicy(l.reply.Header.Values("Referrer-Policy"))
 			}
 			rt, err = js.Parse(src, popt, opt)
 			return nil
@@ -451,7 +478,7 @@ func (b *Tab) start(to navigation, from string) {
 // that says why it cannot be loaded if it cannot. It gives the URL it came
 // from, and sets its navigation timing and its refresh in opt.
 func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *loading, opt *js.Options) ([]byte, string) {
-	req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, User: to.user}
+	req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, ReferrerPolicy: to.policy, User: to.user}
 	// A traversal loads the document from the cache whether fresh or not,
 	// a reload has it validated, as in Chrome.
 	switch to.how {
@@ -473,7 +500,7 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	// A redirected document is at the URL it came from, which keeps the
 	// fragment asked for if it has none of its own, as in Chrome.
 	u = landed(u, rep.URL)
-	preload(src, u, l.res)
+	preload(src, u, page.HeaderReferrerPolicy(rep.Header.Values("Referrer-Policy")), l.res)
 	if !req.Timing.FetchStart.IsZero() {
 		opt.Navigation = req.Timing
 	}

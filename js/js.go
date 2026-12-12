@@ -134,9 +134,10 @@ type Options struct {
 	// Navigate takes the URL a link or script sends the page to, and how
 	// the document loaded there takes its place in the session history,
 	// as a browser loads another document there; a link to the same
-	// document, or history.pushState, only changes its URL. Nil ignores
-	// it.
-	Navigate func(url string, how Handling)
+	// document, or history.pushState, only changes its URL; policy is
+	// the referrer policy the request for it has, "" for the default.
+	// Nil ignores it.
+	Navigate func(url string, how Handling, policy string)
 	// Refresh is the Refresh header of the document's response, which
 	// refreshes it as a meta element's would.
 	Refresh string
@@ -181,6 +182,9 @@ type Options struct {
 	// that document's; without it, a frame's page loads what it shows as
 	// the page does.
 	FrameResources func(url string, iso Isolation) func(string, page.Kind) ([]byte, error)
+	// FrameReferred, if set, is the page.Options.Referred of the page of
+	// a frame's document at url, in iso, for FrameResources'.
+	FrameReferred func(url string, iso Isolation) func(string, page.Kind, string) ([]byte, error)
 	// FrameTiming, if set, is the page.Options.Timing of the page of a
 	// frame's document at url, in iso, for FrameResources'.
 	FrameTiming func(url string, iso Isolation) func(string) (page.Timing, bool)
@@ -372,6 +376,9 @@ type Runtime struct {
 	// ahead; indicate finds the element the fragment of the document's URL
 	// indicates once it is parsed.
 	goTo, goPost, historyAt, goHistory, prune, indicate wjs.Value
+	// navPolicy is the referrer policy of the link being followed while
+	// goTo navigates the window to where it goes, if it has one.
+	navPolicy string
 	// refresh declares a refresh, as a meta element or the Refresh header
 	// asks, which loadedHook starts once the document has loaded.
 	refresh, loadedHook wjs.Value
@@ -1451,7 +1458,8 @@ func (r *Runtime) exec(s page.Node) {
 		}
 		name, src = u, string(b.body)
 	} else if external {
-		kind := page.KindScript | page.CrossOrigin(s.Attr("crossorigin"))
+		pol, _ := s.Attr("referrerpolicy")
+		kind := page.KindScript | page.CrossOrigin(s.Attr("crossorigin")) | page.ReferrerPolicy(pol)
 		b, err := r.page.Fetch(u, kind, page.Initiator{Type: "script", Blocking: len(r.writes) > 0 && inHead(s)})
 		if errors.Is(err, page.ErrPending) {
 			r.fetching = append(r.fetching, s)

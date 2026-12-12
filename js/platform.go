@@ -1,6 +1,7 @@
 package js
 
 import (
+	"cmp"
 	crand "crypto/rand"
 	"embed"
 	"fmt"
@@ -415,13 +416,14 @@ func (r *Runtime) webHost() wjs.Value {
 		}
 		return wjs.Value{}, nil
 	})
+	set("referrerPolicy", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.ReferrerPolicy()), nil })
 	set("navigate", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if r.opt.Navigate != nil {
 			how := Push
 			if v := c.Argument(1); !v.IsUndefined() {
 				how = Handling(v.String())
 			}
-			r.opt.Navigate(c.Argument(0).String(), how)
+			r.opt.Navigate(c.Argument(0).String(), how, cmp.Or(r.navPolicy, r.page.ReferrerPolicy()))
 		}
 		return wjs.Value{}, nil
 	})

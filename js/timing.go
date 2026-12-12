@@ -20,7 +20,7 @@ func (r *Runtime) timingHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 	// once it is sent.
 	set("beacon", func(c wjs.FunctionCall) (wjs.Value, error) {
 		req := &Request{Method: http.MethodPost, URL: c.Argument(0).String(), Header: http.Header{}, Mode: c.Argument(3).String(),
-			Credentials: "include", Referrer: r.page.URL(), Isolation: r.isolation()}
+			Credentials: "include", Referrer: r.page.URL(), ReferrerPolicy: r.page.ReferrerPolicy(), Isolation: r.isolation()}
 		if t := c.Argument(1); t.IsString() {
 			req.Header.Set("Content-Type", t.String())
 		}

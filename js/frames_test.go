@@ -159,7 +159,7 @@ onmessage = e => document.getElementById(e.data).click();
 		name := strings.TrimSuffix(strings.TrimPrefix(req.URL, "https://e.test/"), ".html")
 		return &Response{Body: frame(name)}, nil
 	}
-	opt.Navigate = func(u string, _ Handling) { note("navigate " + u) }
+	opt.Navigate = func(u string, _ Handling, _ string) { note("navigate " + u) }
 	opt.Post = func(u, typ string, body []byte) { note("post " + u) }
 	r, err := Open([]byte(`<!doctype html><body style="margin:0"><base target=kid2>
 <iframe name=kid src="https://e.test/f.html"></iframe><iframe name=kid2></iframe><iframe name=sb sandbox=allow-scripts src="https://e.test/s.html"></iframe>

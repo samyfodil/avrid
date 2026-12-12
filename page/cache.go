@@ -103,8 +103,8 @@ var errFailed = errors.New("page: fetching failed")
 var ErrPending = errors.New("page: resource pending")
 
 // Kind is what a resource is fetched for, as a request's destination
-// says.
-type Kind uint8
+// says, and how: with CORS, and by which referrer policy.
+type Kind uint16
 
 const (
 	KindOther    Kind = iota // what a script fetches
@@ -126,8 +126,8 @@ const (
 	KindCredentials Kind = 1 << 7
 )
 
-// Base is k without KindCORS and KindCredentials.
-func (k Kind) Base() Kind { return k &^ (KindCORS | KindCredentials) }
+// Base is k without KindCORS, KindCredentials and a referrer policy.
+func (k Kind) Base() Kind { return k & (KindCORS - 1) }
 
 // CrossOrigin is what an element's crossorigin attribute, of value v if
 // it has one, adds to the kind of what it fetches.
@@ -143,14 +143,14 @@ func CrossOrigin(v string, has bool) Kind {
 
 // load is the package's load through the cache: u's bytes, kept in page
 // memory.
-func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kind, by Initiator) ([]byte, error) {
+func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kind, by Initiator, ref string) ([]byte, error) {
 	if e := c.at(u); e.fetched {
 		if e.failed {
 			return nil, errFailed
 		}
 		return c.a.Memory().Slice(e.data, e.n), nil
 	}
-	b, err := fetchURL(opt, scratch, u, kind)
+	b, err := fetchURL(opt, scratch, u, kind, ref)
 	if errors.Is(err, ErrPending) {
 		c.pending = true
 		c.waiting |= 1 << kind.Base()

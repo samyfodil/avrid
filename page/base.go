@@ -126,12 +126,21 @@ func (n Node) ImagePending(on bool) {
 }
 
 // inserted is syncBase for a call that put nodes first to last, siblings,
-// in the document, which hold tells from those it had.
+// in the document, which hold tells from those it had, having the meta
+// elements among them set the document's referrer policy.
 func (p *Page) inserted(first, last dom.Ref) {
+	d := p.doc
+	if !p.view && first != 0 {
+		for n := first; n != 0; n = d.Next(n) {
+			p.referrerMetasIn(n)
+			if n == last {
+				break
+			}
+		}
+	}
 	if p.view || first == 0 || p.doc.BaseVersion() == p.baseAt {
 		return
 	}
-	d := p.doc
 	after := dom.Ref(0)
 	for n := last; n != 0; n = d.Parent(n) {
 		if s := d.Next(n); s != 0 {

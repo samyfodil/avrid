@@ -59,6 +59,14 @@ type Options struct {
 	// string is page memory: it is valid only during the call, so copy it
 	// to keep it. Nil loads nothing.
 	Resources func(url string, kind Kind) ([]byte, error)
+	// Referred, if set, is Resources for what a style sheet from another
+	// URL than the document asks for, its imports, fonts and images,
+	// which has that URL, referrer, as its referrer.
+	Referred func(url string, kind Kind, referrer string) ([]byte, error)
+	// ReferrerPolicy is the document's referrer policy, as its
+	// Referrer-Policy header gives it, "" for the default one, until a
+	// <meta name=referrer> sets another.
+	ReferrerPolicy string
 	// Timing, if set, is how the resource Resources last answered for
 	// url, or failed to, was fetched, which a live page notes for its
 	// scripts (TakeTimed).
@@ -96,6 +104,9 @@ type Options struct {
 	// bases are the base URLs the document's elements resolve what they
 	// loaded against that are not its own (see Page.rebase).
 	bases map[heldKey]string
+	// sheetRefs is the URL of the style sheet each url() of one from
+	// another URL than the document was read from, its referrer.
+	sheetRefs map[string]string
 	// hrefFrom is the URL its base element's href resolves against while
 	// its BaseVersion is hrefAt (see baseFrom).
 	hrefFrom string
@@ -617,7 +628,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	p.doc = dom.New(&p.docArena)
 	doc := p.doc
 	// A parser that runs scripts has its own arena: they use scratch.
-	hopt, pa := html.Options{Scripting: opt.Scripting}, scratch
+	hopt, pa := html.Options{Scripting: opt.Scripting, Meta: p.referrerMeta}, scratch
 	if live && opt.Script != nil {
 		hopt.Script = p.parserScript
 		pa = new(pagemem.Arena)

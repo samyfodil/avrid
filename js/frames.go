@@ -124,6 +124,9 @@ type frameLoad struct {
 	// travel is the entry of the session history a traversal loads the
 	// document as.
 	travel *frameEntry
+	// policy is the referrer policy the document was asked for by, and
+	// docPolicy the one its Referrer-Policy header gives it.
+	policy, docPolicy string
 }
 
 // prefetched is a resource a frame's document was prefetched with, and
@@ -201,7 +204,7 @@ func (r *Runtime) syncFrames() {
 			fd.rt.Navigate(u)
 		case u != fd.src && u != "", u == srcdocURL && srcdocOf(n) != fd.srcdoc:
 			fd.src = u
-			r.loadFrame(fd, u, nil)
+			r.loadFrame(fd, u, nil, r.framePolicy(n))
 		}
 	}
 	keep := r.frames[:0]
@@ -230,8 +233,15 @@ func (r *Runtime) openFrame(el page.Node, u string) *frameDoc {
 		r.reloadFrame(fd, *f)
 		return fd
 	}
-	r.loadFrame(fd, u, nil)
+	r.loadFrame(fd, u, nil, r.framePolicy(el))
 	return fd
+}
+
+// framePolicy is the referrer policy iframe el loads what its src names
+// by: that of its referrerpolicy attribute, else the document's.
+func (r *Runtime) framePolicy(el page.Node) string {
+	v, _ := el.Attr("referrerpolicy")
+	return cmp.Or(page.ReferrerPolicy(v).Policy(), r.page.ReferrerPolicy())
 }
 
 // renameFrames gives the window, and those of its about:blank frames, the
@@ -350,12 +360,15 @@ func (r *Runtime) frameByWin(win int) *frameDoc {
 }
 
 // loadFrame fetches the document at u, or the response to post there,
-// for fd in the background, in place of the one it shows.
-func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) { r.loadFrameFor(fd, u, post, nil) }
+// for fd in the background, in place of the one it shows, by referrer
+// policy policy.
+func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted, policy string) {
+	r.loadFrameFor(fd, u, post, nil, policy)
+}
 
 // loadFrameFor is loadFrame for nav, if automation started it, which ends
 // any other such navigation still loading.
-func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameNav) {
+func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameNav, policy string) {
 	if fd.nav != nil && fd.nav != nav {
 		fd.nav.fail(fmt.Errorf("js: the navigation to %s was interrupted by another", u))
 	}
@@ -378,14 +391,13 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 	fd.ready, fd.loaded = ch, false
 	if u == srcdocURL {
 		fd.srcdoc = srcdocOf(fd.el)
-		ch <- frameLoad{src: []byte(fd.srcdoc), url: u, srcdoc: true, travel: travel}
+		ch <- frameLoad{src: []byte(fd.srcdoc), url: u, srcdoc: true, travel: travel, policy: policy}
 		return
 	}
 	fetch := r.opt.Fetch
 	iso := r.isolation()
 	opaque := sandboxedFrame(fd.el, "allow-same-origin")
-	pol, _ := fd.el.Attr("referrerpolicy")
-	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), ReferrerPolicy: pol, Dest: "iframe", Mode: "navigate",
+	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), ReferrerPolicy: policy, Dest: "iframe", Mode: "navigate",
 		Credentials: "include", Isolation: iso}
 	if nav != nil {
 		req.Referrer, req.User = "", true
@@ -407,7 +419,7 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 	panics.Go(func() {
 		resp, err := r.try(fetch, req)
 		if err != nil {
-			send(frameLoad{err: err, src: ErrorPage(u, err), url: u, asked: u, user: nav != nil, travel: travel})
+			send(frameLoad{err: err, src: ErrorPage(u, err), url: u, asked: u, user: nav != nil, travel: travel, policy: policy})
 			return
 		}
 		at := u
@@ -423,14 +435,16 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 		if respURL == "" {
 			respURL = u
 		}
-		send(frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
-			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel})
+		docPolicy := page.HeaderReferrerPolicy(resp.Header.Values("Referrer-Policy"))
+		send(frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, docPolicy, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
+			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel, policy: policy, docPolicy: docPolicy})
 	}, func(err error) { send(frameLoad{err: err}) })
 }
 
 // prefetch fetches the scripts and style sheets document src, at u, in
-// iso, names in its tags, all at once.
-func prefetch(src []byte, u string, iso Isolation, fetch func(*Request) (*Response, error)) map[string]prefetched {
+// iso, names in its tags, all at once, by their referrer policies or the
+// document's, policy until a <meta name=referrer> sets another.
+func prefetch(src []byte, u, policy string, iso Isolation, fetch func(*Request) (*Response, error)) map[string]prefetched {
 	base, err := url.Parse(u)
 	if err != nil {
 		return nil
@@ -444,21 +458,28 @@ func prefetch(src []byte, u string, iso Isolation, fetch func(*Request) (*Respon
 	// with CORS only a module script; those whose crossorigin attribute
 	// asks for CORS of another kind the document fetches itself.
 	var reqs []Request
-	html.Scan(src, pagemem.NewArena(m), func(s string, kind html.Preload) {
+	html.Scan(src, pagemem.NewArena(m), func(s string, kind html.Preload, pol string) {
+		if kind == html.PreloadReferrer {
+			if p, ok := page.MetaReferrerPolicy(s); ok {
+				policy = p
+			}
+			return
+		}
 		v, err := base.Parse(s)
 		if err != nil {
 			return
 		}
+		pol = cmp.Or(page.ReferrerPolicy(pol).Policy(), policy)
 		switch {
 		case kind == html.PreloadBase:
 			base = v
 		case v.Scheme != "http" && v.Scheme != "https":
 		case kind == html.PreloadScript:
-			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "no-cors"})
+			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "no-cors", ReferrerPolicy: pol})
 		case kind == html.PreloadModule, kind == html.PreloadModule|html.PreloadCORS:
-			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "cors"})
+			reqs = append(reqs, Request{URL: v.String(), Dest: "script", Mode: "cors", ReferrerPolicy: pol})
 		case kind == html.PreloadStyle:
-			reqs = append(reqs, Request{URL: v.String(), Dest: "style", Mode: "no-cors"})
+			reqs = append(reqs, Request{URL: v.String(), Dest: "style", Mode: "no-cors", ReferrerPolicy: pol})
 		}
 	})
 	out := make(map[string]prefetched, len(reqs))
@@ -547,11 +568,19 @@ func (r *Runtime) arrivedFrames() {
 			at = r.page.BaseURL()
 		}
 		popt := r.page.FrameOptions(fd.el, at)
+		// A document has the referrer policy its Referrer-Policy header
+		// gives it, a srcdoc one its parent's, whose policy container it
+		// has.
+		popt.ReferrerPolicy = l.docPolicy
 		if l.srcdoc {
-			popt.DocumentURL = srcdocURL
+			popt.DocumentURL, popt.ReferrerPolicy = srcdocURL, r.page.ReferrerPolicy()
 		}
 		if r.opt.FrameResources != nil {
 			popt.Resources = r.opt.FrameResources(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
+		}
+		popt.Referred = nil
+		if r.opt.FrameReferred != nil {
+			popt.Referred = r.opt.FrameReferred(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
 		}
 		if r.opt.FrameTiming != nil {
 			popt.Timing = r.opt.FrameTiming(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
@@ -580,7 +609,7 @@ func (r *Runtime) arrivedFrames() {
 			}
 		}
 		opt := r.opt
-		opt.Referrer = frameReferrer(r.page.URL(), fd.el, l)
+		opt.Referrer = frameReferrer(r.page.URL(), l)
 		if !l.srcdoc && l.err == nil {
 			r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
 		}
@@ -588,9 +617,9 @@ func (r *Runtime) arrivedFrames() {
 		// The document navigates its frame while the frame shows it, from
 		// its parsing on.
 		var child *Runtime
-		opt.Navigate = func(to string, how Handling) {
+		opt.Navigate = func(to string, how Handling, policy string) {
 			if fd.rt == child {
-				r.loadFrame(fd, to, nil)
+				r.loadFrame(fd, to, nil, policy)
 				if how != Push {
 					fd.how = Replace
 				}
@@ -598,7 +627,7 @@ func (r *Runtime) arrivedFrames() {
 		}
 		opt.Post = func(to, typ string, body []byte) {
 			if fd.rt == child {
-				r.loadFrame(fd, to, &posted{typ, body})
+				r.loadFrame(fd, to, &posted{typ, body}, fd.rt.page.ReferrerPolicy())
 			}
 		}
 		opt.URLChanged, opt.Traverse, opt.History, opt.Loaded, opt.parent = nil, nil, History{}, nil, r
@@ -789,15 +818,14 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	})
 }
 
-// srcdocOf is iframe el's srcdoc.
-// frameReferrer is the referrer of the document frame el shows from load
-// l, as the page at from fetched it by the frame's referrer policy: again
+// frameReferrer is the referrer of the document a frame shows from load
+// l, as the page at from fetched it by the load's referrer policy: again
 // against where a redirect took it, from the referrer it had.
-func frameReferrer(from string, el page.Node, l frameLoad) string {
+func frameReferrer(from string, l frameLoad) string {
 	if l.user {
 		return ""
 	}
-	pol, _ := el.Attr("referrerpolicy")
+	pol := l.policy
 	asked := l.asked
 	if l.srcdoc {
 		asked = l.url
@@ -813,6 +841,7 @@ func frameReferrer(from string, el page.Node, l frameLoad) string {
 	return ref
 }
 
+// srcdocOf is iframe el's srcdoc.
 func srcdocOf(el page.Node) string {
 	s, _ := el.Attr("srcdoc")
 	return s

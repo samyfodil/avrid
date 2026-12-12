@@ -60,6 +60,15 @@ func baseFor(d *dom.Document, n dom.Ref, from string) *url.URL {
 	return base
 }
 
+// sheetRef notes that the style sheet at ref asks for u, which has its
+// URL as its referrer.
+func (opt *Options) sheetRef(u, ref string) {
+	if opt.sheetRefs == nil {
+		opt.sheetRefs = map[string]string{}
+	}
+	opt.sheetRefs[u] = ref
+}
+
 // loadSheets compiles the document's style sheets, in tree order, into sh:
 // <style> elements and, through Options.Resources, <link rel=stylesheet>
 // and @import. Sheets whose media attribute doesn't match are skipped.
@@ -83,7 +92,9 @@ func loadSheets(d *dom.Document, els []sheetEl, sh *css.Sheet, a *pagemem.Arena,
 		return st.base
 	}
 	// A url() of a fragment alone is a reference within the document, as
-	// Chrome keeps it, whatever the sheet's URL.
+	// Chrome keeps it, whatever the sheet's URL. What one from a URL asks
+	// for has that URL as its referrer; one in the document is read
+	// against no base, or against one it held.
 	sh.ResolveURL = func(base string, ref []byte) []byte {
 		r := strings.TrimSpace(string(ref))
 		b, err := url.Parse(base)
@@ -94,7 +105,14 @@ func loadSheets(d *dom.Document, els []sheetEl, sh *css.Sheet, a *pagemem.Arena,
 		if err != nil {
 			return ref
 		}
-		return []byte(u.String())
+		s := u.String()
+		for _, h := range opt.bases {
+			if h == base {
+				return []byte(s)
+			}
+		}
+		opt.sheetRef(s, base)
+		return []byte(s)
 	}
 	if opt.Resources != nil {
 		sh.Import = func(from string, href []byte) (string, []byte, bool) {
@@ -109,6 +127,9 @@ func loadSheets(d *dom.Document, els []sheetEl, sh *css.Sheet, a *pagemem.Arena,
 				return "", nil, false
 			}
 			s := u.String()
+			if from != "" {
+				opt.sheetRef(s, from)
+			}
 			data, err := load(opt, a, s, KindStyle, byCSS(st.blocking))
 			if err != nil {
 				st.pending = st.pending || errors.Is(err, ErrPending)

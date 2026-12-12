@@ -13,17 +13,30 @@ func load(opt *Options, a *pagemem.Arena, url string, kind Kind, by Initiator) (
 	if kind == KindImage || kind == KindStyle {
 		kind |= by.cors
 	}
+	kind |= by.policy
+	ref := ""
+	if by.Type == "css" {
+		ref = opt.sheetRefs[url]
+	}
 	if opt.cache != nil {
 		opt.cache.pending = false
-		return opt.cache.load(opt, a, url, kind, by)
+		return opt.cache.load(opt, a, url, kind, by, ref)
 	}
-	return fetchURL(opt, a, url, kind)
+	return fetchURL(opt, a, url, kind, ref)
 }
 
-// fetchURL is load without the cache.
-func fetchURL(opt *Options, a *pagemem.Arena, url string, kind Kind) ([]byte, error) {
+// fetchURL is load without the cache, of what a style sheet at ref asks
+// for if ref is set: by the document's referrer policy unless kind has
+// one, or, for a sheet's, by the default one, its URL the referrer.
+func fetchURL(opt *Options, a *pagemem.Arena, url string, kind Kind, ref string) ([]byte, error) {
 	if len(url) >= 5 && strings.EqualFold(url[:5], "data:") {
 		return dataURL(a, url[5:])
+	}
+	if ref != "" && opt.Referred != nil {
+		return opt.Referred(url, kind, ref)
+	}
+	if kind&KindPolicy == 0 {
+		kind |= ReferrerPolicy(opt.ReferrerPolicy)
 	}
 	return opt.Resources(url, kind)
 }

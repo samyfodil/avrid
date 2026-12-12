@@ -14,8 +14,10 @@ import (
 )
 
 // preload fetches in the background the resources the document src, at
-// u, names in its tags, for its parser to find on their way.
-func preload(src []byte, u string, r *resources) {
+// u, names in its tags, for its parser to find on their way, by their
+// referrer policy or the document's, policy until a <meta name=referrer>
+// sets another.
+func preload(src []byte, u, policy string, r *resources) {
 	base, err := url.Parse(u)
 	if err != nil {
 		return
@@ -27,7 +29,13 @@ func preload(src []byte, u string, r *resources) {
 	defer m.Close()
 	kinds := [...]page.Kind{html.PreloadScript: page.KindScript, html.PreloadStyle: page.KindStyle, html.PreloadImage: page.KindImage,
 		html.PreloadFont: page.KindFont, html.PreloadModule: page.KindModule}
-	html.Scan(src, pagemem.NewArena(m), func(s string, kind html.Preload) {
+	html.Scan(src, pagemem.NewArena(m), func(s string, kind html.Preload, pol string) {
+		if kind == html.PreloadReferrer {
+			if p, ok := page.MetaReferrerPolicy(s); ok {
+				policy = p
+			}
+			return
+		}
 		v, err := base.Parse(s)
 		if err != nil {
 			return
@@ -43,6 +51,11 @@ func preload(src []byte, u string, r *resources) {
 		if kind&html.PreloadCredentials != 0 {
 			k |= page.KindCredentials
 		}
+		if p := page.ReferrerPolicy(pol); p != 0 {
+			k |= p
+		} else {
+			k |= page.ReferrerPolicy(policy)
+		}
 		if v.Scheme == "http" || v.Scheme == "https" {
 			r.prefetch(asker{}, v.String(), k)
 		}
@@ -51,8 +64,10 @@ func preload(src []byte, u string, r *resources) {
 
 // preloadSheet fetches in the background, for the document by, the
 // sheets the style sheet src, at u, imports and the fonts it names,
-// which the page asks for one at a time as it reads the sheet.
+// which the page asks for one at a time as it reads the sheet, with u
+// their referrer.
 func preloadSheet(src []byte, u string, r *resources, by asker) {
+	by.ref = u
 	base, err := url.Parse(u)
 	if err != nil || len(src) == 0 {
 		return

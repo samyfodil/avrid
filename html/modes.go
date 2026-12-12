@@ -155,7 +155,11 @@ func (p *parser) inHead() bool {
 		case dom.TagHTML:
 			return p.inBody()
 		case dom.TagBase, dom.TagBasefont, dom.TagBgsound, dom.TagLink, dom.TagMeta:
-			p.insertVoid()
+			n := p.insertHTML()
+			p.pop()
+			if p.t.tag == dom.TagMeta && p.meta != nil {
+				p.meta(n)
+			}
 			return false
 		case dom.TagTitle:
 			p.rawText(sRCDATA)

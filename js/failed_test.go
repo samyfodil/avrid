@@ -14,7 +14,7 @@ func TestFailed(t *testing.T) {
 	var reported []error
 	opt := Options{
 		Error: func(err error) { reported = append(reported, err) },
-		Navigate: func(string, Handling) {
+		Navigate: func(string, Handling, string) {
 			var m map[string]int
 			m["x"]++
 		},

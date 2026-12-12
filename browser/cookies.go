@@ -27,6 +27,9 @@ type flight struct {
 	// crossed is set once the flight is redirected to another origin
 	// than its initiator's.
 	crossed bool
+	// policy is the referrer policy of the hop it is on: its request's
+	// until a redirect's Referrer-Policy header sets another.
+	policy string
 	// clock times the flight, if its request asks for its timing.
 	clock *clock
 	// cacheMode is how the flight's request uses the HTTP cache;
@@ -46,7 +49,7 @@ type flight struct {
 // asked for it, that of a top-level document at its Referrer if it has
 // none, or of one at p for a request the browser makes itself.
 func newFlight(r *Request, p *url.URL) *flight {
-	f := &flight{r: r, iso: r.Isolation}
+	f := &flight{r: r, iso: r.Isolation, policy: r.ReferrerPolicy}
 	if f.iso == (js.Isolation{}) {
 		at := r.Referrer
 		if at == "" {

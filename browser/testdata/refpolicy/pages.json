@@ -1,0 +1,30 @@
+{
+ "a": {
+  "header": "no-referrer, origin, bogus",
+  "body": "<img src=\"/a1\"><img src=\"OTHER/a2\"><img src=\"/a3\" referrerpolicy=\"unsafe-url\"><img src=\"OTHER/a4\" referrerpolicy=\"no-referrer\"><img src=\"/a5\" referrerpolicy=\"bogus\"><script src=\"/a6\" referrerpolicy=\"same-origin\"></script><link rel=stylesheet href=\"OTHER/s.css\" referrerpolicy=\"unsafe-url\"><div>x</div><script>fetch('/a9'); fetch('/a10', {referrerPolicy: 'unsafe-url'}); fetch('OTHER/a11', {referrerPolicy: 'same-origin', mode: 'no-cors'});fetch('/a12', {referrer: ''}); fetch('/a13', {referrer: '/other?x', referrerPolicy: 'unsafe-url'});var x = new XMLHttpRequest(); x.open('GET', '/a14'); x.send();var q = new Request('/a15', {referrerPolicy: 'origin'});fetch('/log?a=' + encodeURIComponent([q.referrerPolicy, q.referrer, new Request('/a16').referrerPolicy, new Request('/a17', {referrer: ''}).referrer].join('|')));</script>"
+ },
+ "b": {
+  "header": "",
+  "body": "<meta name=referrer content=\"origin\"><img src=\"/b1\"><script>function m(c) { var e = document.createElement('meta'); e.name = 'referrer'; e.content = c; document.head.appendChild(e); }m('no-referrer'); fetch('/b2'); m('always'); fetch('/b3'); m('never'); fetch('/b4');m('default'); fetch('OTHER/b5', {mode: 'no-cors'}); m('bogus'); fetch('OTHER/b6', {mode: 'no-cors'});m('no-referrer, unsafe-url'); fetch('OTHER/b7', {mode: 'no-cors'}); m('unsafe-url, bogus'); fetch('OTHER/b8', {mode: 'no-cors'});var e = document.querySelector('meta'); e.content = 'no-referrer'; fetch('/b9'); e.remove(); fetch('/b10');var d = document.createElement('meta'); d.name = 'referrer'; d.content = 'unsafe-url'; fetch('/b11');</script>"
+ },
+ "c": {
+  "header": "",
+  "body": "<iframe name=f1></iframe><iframe name=f2></iframe><iframe name=f3></iframe><a id=l1 target=f1 href=\"OTHER/n1\" referrerpolicy=\"unsafe-url\">1</a><a id=l2 target=f2 href=\"/n2\" rel=noreferrer>2</a><a id=l3 target=f3 href=\"OTHER/n3\">3</a><script>l1.click(); l2.click(); l3.click();</script>"
+ },
+ "d": {
+  "header": "origin",
+  "body": "<iframe src=\"/n4\"></iframe><iframe src=\"OTHER/n5\" referrerpolicy=\"unsafe-url\"></iframe><iframe srcdoc=\"<img src=/d1>\"></iframe>"
+ },
+ "e": {
+  "header": "",
+  "body": "<img src=\"/r?to=OTHER%2Fe1&rp=no-referrer\"><img src=\"/r?to=%2Fe2&rp=origin\"><script>fetch('/r?to=%2Fe3&rp=unsafe-url'); fetch('/r?to=OTHER%2Fe4&rp=bogus', {mode: 'no-cors'});</script>"
+ },
+ "f": {
+  "header": "same-origin, b@d",
+  "body": "<img src=\"OTHER/f1\"><link rel=stylesheet href=\"/s.css\"><div>x</div><script>try { new Request('/x', {referrerPolicy: 'bogus'}); } catch (e) { fetch('/log?f=' + encodeURIComponent(e.message)); }try { new Request('/x', {referrer: 'http://[bad'}); } catch (e) { fetch('/log?g=' + encodeURIComponent(e.message)); }fetch('/log?h=' + encodeURIComponent([new Request('/x', {referrer: 'OTHER/y'}).referrer, new Request('/x', {referrer: '/y#z'}).referrer, new Request(new Request('/x', {referrerPolicy: 'same-origin'})).referrerPolicy].join('|')));</script><a id=l href=\"/n6\" referrerpolicy=\"origin\">6</a><script>setTimeout(() => l.click(), 100)</script>"
+ },
+ "g": {
+  "header": "",
+  "body": "<iframe name=g1></iframe><iframe name=g2></iframe><iframe name=g3></iframe><form id=f1 target=g1 action=\"/n7\" rel=noreferrer><input name=q value=1></form><form id=f2 target=g2 action=\"/n8\" method=post rel=\"opener NoReferrer\"><button id=b2>go</button></form><form id=f3 target=g3 action=\"OTHER/n9\"><button id=b3>go</button></form><script>f1.submit(); b2.click(); b3.click();</script>"
+ }
+}
