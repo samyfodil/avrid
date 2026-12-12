@@ -4,6 +4,7 @@
 package browser
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -47,8 +48,13 @@ type Options struct {
 	// from disk and http and https ones from the network, with the
 	// headers a browser sends; so does a Fetch that returns ErrNetwork
 	// for the requests it leaves to the network. Streams, such as an
-	// EventSource's, it answers whole, and WebSockets go to the network.
+	// EventSource's, it answers whole, and WebSockets go to Socket.
 	Fetch func(*Request) ([]byte, error)
+	// Socket opens the WebSocket a page or its worker asks for, in place
+	// of the network; one it returns ErrNetwork for goes to the network,
+	// as all do if it is nil. Its context is done once the script closed
+	// the socket or left while it opened.
+	Socket func(ctx context.Context, req *js.SocketRequest) (js.Socket, error)
 	// UserAgent is the user agent string the browser identifies itself
 	// with, to servers and to scripts (empty: js.UserAgent).
 	UserAgent string

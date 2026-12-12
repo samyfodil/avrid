@@ -413,6 +413,11 @@ func (b *Tab) start(to navigation, from string) {
 		}}
 	mocked := b.opt.socketsRouted != nil && b.opt.socketsRouted()
 	opt.Socket = func(ctx context.Context, req *js.SocketRequest) (js.Socket, error) {
+		if own := b.opt.Socket; own != nil {
+			if s, err := own(ctx, req); !errors.Is(err, ErrNetwork) {
+				return s, err
+			}
+		}
 		return b.gate.socket(ctx, req, mocked)
 	}
 	opt.Stream = func(ctx context.Context, req *js.Request) (*js.Stream, error) {

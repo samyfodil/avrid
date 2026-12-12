@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/websocket"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -41,6 +44,14 @@ func TestTabGo(t *testing.T) {
 			fmt.Fprint(w, "data: streamed\n\n")
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
+		case "/ws":
+			c, err := websocket.Server(w, r, nil, false)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			c.WriteMessage(websocket.Text, []byte(r.URL.RequestURI()))
+			c.Close()
 		}
 	}))
 	defer srv.Close()
@@ -78,6 +89,25 @@ document.addEventListener('DOMContentLoaded', () => order.push('loaded'));
 				return []byte("data: kept\n\n"), nil
 			}
 			return nil, ErrNetwork
+		},
+		// Socket opens the WebSockets to sock.test at the test server, and
+		// leaves the others to the network.
+		Socket: func(ctx context.Context, req *js.SocketRequest) (js.Socket, error) {
+			u, err := url.Parse(req.URL)
+			if err != nil || u.Host != "sock.test" {
+				return nil, ErrNetwork
+			}
+			to, err := url.Parse(strings.Replace(srv.URL, "http:", "ws:", 1) + u.RequestURI())
+			if err != nil {
+				return nil, err
+			}
+			key := websocket.NewKey()
+			c, _, err := websocket.Dial(ctx, &websocket.Handshake{URL: to, Key: key, Header: [][2]string{{"Host", to.Host},
+				{"Connection", "Upgrade"}, {"Upgrade", "websocket"}, {"Sec-WebSocket-Version", "13"}, {"Sec-WebSocket-Key", key}}})
+			if err != nil {
+				return nil, err
+			}
+			return js.ConnSocket(c), nil
 		},
 		Bindings: map[string]js.Func{
 			"add":  func(c *js.Call) (any, error) { return c.Arg(0).Int() + c.Arg(1).Int(), nil },
@@ -226,6 +256,8 @@ document.addEventListener('DOMContentLoaded', () => order.push('loaded'));
 		{`(() => { const o = {}; const p = stamp(o); return [p instanceof Promise, o.done]; })()`, `[true,true]`},
 		{`stamp({})`, `1`},
 		{`point().then(p => [p.x, p.y])`, `[3,4]`},
+		{`new Promise(r => { const s = new WebSocket('wss://sock.test/ws?q=1'); s.onmessage = e => r(e.data); })`, `"/ws?q=1"`},
+		{`new Promise(r => { const s = new WebSocket('` + strings.Replace(srv.URL, "http:", "ws:", 1) + `/ws?net'); s.onmessage = e => r(e.data); })`, `"/ws?net"`},
 		{`new Promise(r => { const w = new Worker('go:double', {name: 'w1'}); w.onmessage = e => { w.terminate(); r([e.data.n, e.data.from, e.data.name]); }; w.postMessage({n: 21}); })`,
 			`[42,"http://app.test","w1"]`},
 		{`new Promise(r => { const w = new Worker('go:boom'); w.onerror = e => r(e.message); w.postMessage(1); })`, `"Uncaught Error: boom panicked: bang"`},
