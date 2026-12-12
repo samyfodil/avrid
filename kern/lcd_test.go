@@ -195,3 +195,94 @@ func BenchmarkBlendGlyph(b *testing.B)        { benchGlyph(b, 10, 16, false) }
 func BenchmarkBlendGlyphRef(b *testing.B)     { benchGlyph(b, 10, 16, true) }
 func BenchmarkBlendGlyphWide(b *testing.B)    { benchGlyph(b, 200, 16, false) }
 func BenchmarkBlendGlyphWideRef(b *testing.B) { benchGlyph(b, 200, 16, true) }
+
+func checkRestores(t *testing.T, r *rand.Rand) {
+	t.Helper()
+	n := r.IntN(80)
+	if r.IntN(30) == 0 {
+		n = chunk*4 + r.IntN(4*40)
+	}
+	src, dst := make([]byte, n+r.IntN(5)), make([]byte, n)
+	for i := range src {
+		src[i] = byte(r.IntN(256))
+		if i&3 == 3 {
+			switch r.IntN(4) {
+			case 0:
+				src[i] = 0
+			case 1:
+				src[i] = 255
+			}
+		}
+	}
+	if r.IntN(4) == 0 {
+		clear(src[:min(len(src), 16*r.IntN(4))])
+	}
+	for i := range dst {
+		dst[i] = byte(r.IntN(256))
+	}
+	alpha := uint32(r.IntN(256))
+	switch r.IntN(6) {
+	case 0:
+		alpha = 0
+	case 1:
+		alpha = 255
+	case 2:
+		alpha = r.Uint32() >> r.IntN(32)
+	}
+	for _, c := range []struct {
+		name string
+		f    func(dst, src []byte, alpha uint32)
+		ref  func(dst, src []byte, scale uint32)
+		sc   uint32
+	}{
+		{"RestoreSaved", RestoreSaved, restoreSavedRef, alpha&0xff + 1},
+		{"RestoreSurface", RestoreSurface, restoreSurfaceRef, alpha + 1},
+		{"RestoreScaled", RestoreScaled, restoreScaledRef, alpha&0xff + 1},
+	} {
+		got, want := bytes.Clone(dst), bytes.Clone(dst)
+		c.f(got, src, alpha)
+		c.ref(want[:n&^3], src[:n&^3], c.sc)
+		if i := firstDiff(got, want); i >= 0 {
+			t.Fatalf("%s(len %d, alpha %d): byte %d = %d, want %d (src %v dst %v)",
+				c.name, n, alpha, i, got[i], want[i], src[i&^3:i&^3+4], dst[i&^3:i&^3+4])
+		}
+	}
+}
+
+func TestRestores(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	for range 5000 {
+		checkRestores(t, r)
+	}
+}
+
+func FuzzRestores(f *testing.F) {
+	f.Add(uint64(1))
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		checkRestores(t, rand.New(rand.NewPCG(seed, 13)))
+	})
+}
+
+func benchRestore(b *testing.B, f func(dst, src []byte, alpha uint32)) {
+	r := rand.New(rand.NewPCG(1, 2))
+	src, dst := make([]byte, 4*1024), make([]byte, 4*1024)
+	for i := range src {
+		src[i] = byte(r.IntN(256))
+		dst[i] = byte(r.IntN(256))
+	}
+	b.SetBytes(1024)
+	for b.Loop() {
+		f(dst, src, 200)
+	}
+}
+
+func refOf(ref func(dst, src []byte, scale uint32)) func(dst, src []byte, alpha uint32) {
+	return func(dst, src []byte, alpha uint32) { ref(dst, src, alpha+1) }
+}
+
+func BenchmarkRestoreSaved(b *testing.B)      { benchRestore(b, RestoreSaved) }
+func BenchmarkRestoreSavedRef(b *testing.B)   { benchRestore(b, refOf(restoreSavedRef)) }
+func BenchmarkRestoreSurface(b *testing.B)    { benchRestore(b, RestoreSurface) }
+func BenchmarkRestoreSurfaceRef(b *testing.B) { benchRestore(b, refOf(restoreSurfaceRef)) }
+func BenchmarkRestoreScaled(b *testing.B)     { benchRestore(b, RestoreScaled) }
+func BenchmarkRestoreScaledRef(b *testing.B)  { benchRestore(b, refOf(restoreScaledRef)) }

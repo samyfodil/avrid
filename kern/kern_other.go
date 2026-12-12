@@ -54,6 +54,18 @@ func restore4(dst, src *byte, n int, alpha uint32) {
 	restoreRef(unsafe.Slice(dst, 4*n), unsafe.Slice(src, 4*n), alpha)
 }
 
+func restoreSaved4(dst, src *byte, n int, scale uint32) {
+	restoreSavedRef(unsafe.Slice(dst, 4*n), unsafe.Slice(src, 4*n), scale)
+}
+
+func restoreSurface4(dst, src *byte, n int, scale uint32) {
+	restoreSurfaceRef(unsafe.Slice(dst, 4*n), unsafe.Slice(src, 4*n), scale)
+}
+
+func restoreScaled4(dst, src *byte, n int, scale uint32) {
+	restoreScaledRef(unsafe.Slice(dst, 4*n), unsafe.Slice(src, 4*n), scale)
+}
+
 func scale1(dst, row0, row1 *byte, n, x, dx, fy int) {
 	m := 4 * ((x+(n-1)*dx)>>16 + 2)
 	scaleRef(unsafe.Slice(dst, 4*n), unsafe.Slice(row0, m), unsafe.Slice(row1, m), x, dx, fy)

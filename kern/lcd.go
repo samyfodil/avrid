@@ -188,10 +188,11 @@ func restoreRef(dst, src []byte, alpha uint32) {
 // Skia's sprite blitter restores a saved layer: src scaled by alpha+1 and
 // dst by what that leaves of 256, SkAlphaMulInv256, summed and cut.
 func RestoreSaved(dst, src []byte, alpha uint32) {
-	n := len(dst) &^ 3
-	src = src[:n]
-	scale := alpha&0xff + 1
-	for i := 0; i < n; i += 4 {
+	restoreBy(dst, src, alpha&0xff+1, restoreSaved4, restoreSavedRef)
+}
+
+func restoreSavedRef(dst, src []byte, scale uint32) {
+	for i := 0; i < len(dst); i += 4 {
 		p := src[i : i+4 : i+4]
 		if p[3] == 0 {
 			continue
@@ -210,10 +211,16 @@ func RestoreSaved(dst, src []byte, alpha uint32) {
 // shader: each channel scaled by alpha+1 and cut, then blended srcover,
 // dst scaled by 255 less the scaled alpha over 255, rounded.
 func RestoreSurface(dst, src []byte, alpha uint32) {
-	n := len(dst) &^ 3
-	src = src[:n]
-	scale := alpha + 1
-	for i := 0; i < n; i += 4 {
+	if alpha > 0xff {
+		n := len(dst) &^ 3
+		restoreSurfaceRef(dst[:n], src[:n], alpha+1)
+		return
+	}
+	restoreBy(dst, src, alpha+1, restoreSurface4, restoreSurfaceRef)
+}
+
+func restoreSurfaceRef(dst, src []byte, scale uint32) {
+	for i := 0; i < len(dst); i += 4 {
 		p := src[i : i+4 : i+4]
 		if p[3] == 0 {
 			continue
@@ -231,10 +238,11 @@ func RestoreSurface(dst, src []byte, alpha uint32) {
 // alpha: each filtered pixel scaled by alpha+1 and cut, then blended
 // srcover, dst scaled by 256 less its alpha and cut.
 func RestoreScaled(dst, src []byte, alpha uint32) {
-	n := len(dst) &^ 3
-	src = src[:n]
-	scale := alpha&0xff + 1
-	for i := 0; i < n; i += 4 {
+	restoreBy(dst, src, alpha&0xff+1, restoreScaled4, restoreScaledRef)
+}
+
+func restoreScaledRef(dst, src []byte, scale uint32) {
+	for i := 0; i < len(dst); i += 4 {
 		p := src[i : i+4 : i+4]
 		if p[3] == 0 {
 			continue
@@ -245,6 +253,18 @@ func RestoreScaled(dst, src []byte, alpha uint32) {
 			d[k] = byte(uint32(p[k])*scale>>8 + uint32(d[k])*inv>>8)
 		}
 	}
+}
+
+// restoreBy runs a restore's kernel, for scale 1..256, on dst's whole
+// pixels in blocks of 4, and its reference on the rest.
+func restoreBy(dst, src []byte, scale uint32, kernel func(dst, src *byte, n int, scale uint32), ref func(dst, src []byte, scale uint32)) {
+	px := len(dst) / 4
+	src = src[:4*px]
+	n := px &^ 3
+	for i := 0; i < n; i += chunk {
+		kernel(&dst[4*i], &src[4*i], min(chunk, n-i), scale)
+	}
+	ref(dst[4*n:4*px], src[4*n:], scale)
 }
 
 // BlendLCDLayer is BlendLCD into an opacity layer, as Chrome draws text

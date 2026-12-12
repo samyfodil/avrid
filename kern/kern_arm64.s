@@ -848,3 +848,157 @@ span_loop:
 
 span_done:
 	RET
+
+// RESTOREHEAD loads 4 pixels of src into V0 and, unless none has alpha,
+// dst into V10 and src times scale, V5, into V1 and V2, words.
+#define RESTOREHEAD(skip) \
+	VLD1.P 16(R1), [V0.B16]; \
+	VMOV   V0.D[0], R6; \
+	VMOV   V0.D[1], R7; \
+	ORR    R7, R6, R6; \
+	TST    $0xff000000ff000000, R6; \
+	BEQ    skip; \
+	VLD1   (R0), [V10.B16]; \
+	VUXTL  V0.B8, V1.H8; \
+	VUXTL2 V0.B16, V2.H8; \
+	VMUL   V5.H8, V1.H8, V1.H8; \
+	VMUL   V5.H8, V2.H8, V2.H8
+
+// RESTORETAIL stores V3 to dst, but dst's own pixels where src has no
+// alpha.
+#define RESTORETAIL \
+	VUSHR  $24, V0.S4, V15.S4; \
+	VCMEQ  V7.S4, V15.S4, V15.S4; \
+	VBIT   V15.B16, V10.B16, V3.B16; \
+	VST1.P [V3.B16], 16(R0); \
+	SUB    $4, R2
+
+// RESTOREARGS puts scale, R3, in every word of V5, and the index that
+// spreads each pixel's word 3 over its four in V6.
+#define RESTOREARGS \
+	VDUP  R3, V5.H8; \
+	MOVD  $0x0706070607060706, R4; \
+	VMOV  R4, V6.D[0]; \
+	MOVD  $0x0f0e0f0e0f0e0f0e, R4; \
+	VMOV  R4, V6.D[1]; \
+	VEOR  V7.B16, V7.B16, V7.B16
+
+// func restoreSaved4(dst, src *byte, n int, scale uint32)
+TEXT ·restoreSaved4(SB), NOSPLIT, $0-28
+	MOVD  dst+0(FP), R0
+	MOVD  src+8(FP), R1
+	MOVD  n+16(FP), R2
+	MOVWU scale+24(FP), R3
+	RESTOREARGS
+
+saved_loop:
+	CBZ    R2, saved_done
+	RESTOREHEAD(saved_skip)
+	VTBL   V6.B16, [V1.B16], V3.B16
+	VTBL   V6.B16, [V2.B16], V4.B16
+	VNOT   V3.B16, V3.B16 // 0xffff less the scaled alpha
+	VNOT   V4.B16, V4.B16
+	VUSHR  $8, V3.H8, V11.H8
+	VUSHR  $8, V4.H8, V12.H8
+	VUHADD V11.H8, V3.H8, V3.H8 // (p + p>>8) >> 8 without carrying out
+	VUHADD V12.H8, V4.H8, V4.H8
+	VUSHR  $7, V3.H8, V3.H8
+	VUSHR  $7, V4.H8, V4.H8
+	VUXTL  V10.B8, V13.H8
+	VUXTL2 V10.B16, V14.H8
+	VMLA   V3.H8, V13.H8, V1.H8
+	VMLA   V4.H8, V14.H8, V2.H8
+	VSHRN  $8, V1.H8, V3.B8
+	VSHRN2 $8, V2.H8, V3.B16
+	RESTORETAIL
+	B      saved_loop
+
+saved_skip:
+	ADD $16, R0
+	SUB $4, R2
+	B   saved_loop
+
+saved_done:
+	RET
+
+// func restoreScaled4(dst, src *byte, n int, scale uint32)
+TEXT ·restoreScaled4(SB), NOSPLIT, $0-28
+	MOVD  dst+0(FP), R0
+	MOVD  src+8(FP), R1
+	MOVD  n+16(FP), R2
+	MOVWU scale+24(FP), R3
+	RESTOREARGS
+	MOVW $256, R4
+	VDUP R4, V9.H8
+
+scaled_loop:
+	CBZ    R2, scaled_done
+	RESTOREHEAD(scaled_skip)
+	VUSHR  $8, V1.H8, V1.H8
+	VUSHR  $8, V2.H8, V2.H8
+	VTBL   V6.B16, [V1.B16], V3.B16
+	VTBL   V6.B16, [V2.B16], V4.B16
+	VSUB   V3.H8, V9.H8, V3.H8
+	VSUB   V4.H8, V9.H8, V4.H8
+	VUXTL  V10.B8, V13.H8
+	VUXTL2 V10.B16, V14.H8
+	VMUL   V3.H8, V13.H8, V13.H8
+	VMUL   V4.H8, V14.H8, V14.H8
+	VUSRA  $8, V13.H8, V1.H8
+	VUSRA  $8, V14.H8, V2.H8
+	VXTN   V1.H8, V3.B8
+	VXTN2  V2.H8, V3.B16
+	RESTORETAIL
+	B      scaled_loop
+
+scaled_skip:
+	ADD $16, R0
+	SUB $4, R2
+	B   scaled_loop
+
+scaled_done:
+	RET
+
+// func restoreSurface4(dst, src *byte, n int, scale uint32)
+TEXT ·restoreSurface4(SB), NOSPLIT, $0-28
+	MOVD  dst+0(FP), R0
+	MOVD  src+8(FP), R1
+	MOVD  n+16(FP), R2
+	MOVWU scale+24(FP), R3
+	RESTOREARGS
+	MOVW $255, R4
+	VDUP R4, V9.H8
+	MOVW $128, R4
+	VDUP R4, V8.H8
+
+surface_loop:
+	CBZ    R2, surface_done
+	RESTOREHEAD(surface_skip)
+	VUSHR  $8, V1.H8, V1.H8
+	VUSHR  $8, V2.H8, V2.H8
+	VTBL   V6.B16, [V1.B16], V3.B16
+	VTBL   V6.B16, [V2.B16], V4.B16
+	VSUB   V3.H8, V9.H8, V3.H8
+	VSUB   V4.H8, V9.H8, V4.H8
+	VUXTL  V10.B8, V13.H8
+	VUXTL2 V10.B16, V14.H8
+	VMUL   V3.H8, V13.H8, V13.H8
+	VMUL   V4.H8, V14.H8, V14.H8
+	VADD   V8.H8, V13.H8, V13.H8 // div255: x+128, plus its >>8, >>8
+	VADD   V8.H8, V14.H8, V14.H8
+	VUSRA  $8, V13.H8, V13.H8
+	VUSRA  $8, V14.H8, V14.H8
+	VUSRA  $8, V13.H8, V1.H8
+	VUSRA  $8, V14.H8, V2.H8
+	VXTN   V1.H8, V3.B8
+	VXTN2  V2.H8, V3.B16
+	RESTORETAIL
+	B      surface_loop
+
+surface_skip:
+	ADD $16, R0
+	SUB $4, R2
+	B   surface_loop
+
+surface_done:
+	RET

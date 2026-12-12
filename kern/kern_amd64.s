@@ -1047,3 +1047,187 @@ span_loop:
 
 span_done:
 	RET
+
+// RHEAD loads 4 pixels of src into X0 and, unless none has alpha, sets
+// X13 to the pixels without, X14 and X10 to dst, and X0 and X1 to src
+// times scale, X5, as words, pixels 0-1 and 2-3.
+#define RHEAD(skip) \
+	MOVOU (SI), X0; \
+	MOVO  X0, X13; \
+	PSRLL $24, X13; \
+	PCMPEQL X7, X13; \
+	PMOVMSKB X13, AX; \
+	CMPL  AX, $0xffff; \
+	JEQ   skip; \
+	MOVOU (DI), X10; \
+	MOVO  X10, X14; \
+	MOVO  X0, X1; \
+	PUNPCKLBW X7, X0; \
+	PUNPCKHBW X7, X1; \
+	PMULLW X5, X0; \
+	PMULLW X5, X1
+
+// RALPHA sets X2 and X3 to each pixel's word 3 of X0 and X1 in its four.
+#define RALPHA \
+	PSHUFLW $0xff, X0, X2; \
+	PSHUFHW $0xff, X2, X2; \
+	PSHUFLW $0xff, X1, X3; \
+	PSHUFHW $0xff, X3, X3
+
+// RDST sets X10 and X11 to dst, X10, times X2 and X3, words.
+#define RDST \
+	MOVO  X10, X11; \
+	PUNPCKLBW X7, X10; \
+	PUNPCKHBW X7, X11; \
+	PMULLW X2, X10; \
+	PMULLW X3, X11
+
+// RTAIL packs X0 and X1 and stores them, but dst's own pixels, X14, where
+// src has no alpha, X13.
+#define RTAIL \
+	PACKUSWB X1, X0; \
+	PAND  X13, X14; \
+	PANDN X0, X13; \
+	POR   X14, X13; \
+	MOVOU X13, (DI)
+
+// RSCALE puts scale, AX, in every word of X5, and zeroes X7.
+#define RSCALE \
+	MOVQ  AX, X5; \
+	PSHUFLW $0, X5, X5; \
+	PSHUFL $0, X5, X5; \
+	PXOR  X7, X7
+
+// func restoreSaved4(dst, src *byte, n int, scale uint32)
+TEXT ·restoreSaved4(SB), NOSPLIT, $0-28
+	MOVQ  dst+0(FP), DI
+	MOVQ  src+8(FP), SI
+	MOVQ  n+16(FP), CX
+	MOVL  scale+24(FP), AX
+	RSCALE
+	PCMPEQW X15, X15
+	MOVO  X15, X12
+	PSRLW $8, X12 // 0xff
+
+saved_loop:
+	TESTQ CX, CX
+	JZ    saved_done
+	RHEAD(saved_next)
+	RALPHA
+	PXOR  X15, X2 // 0xffff less the scaled alpha
+	PXOR  X15, X3
+	MOVO  X2, X4 // (p + p>>8) >> 8 is q + (r + q) >> 8, p = q<<8 | r
+	PSRLW $8, X4
+	PAND  X12, X2
+	PADDW X4, X2
+	PSRLW $8, X2
+	PADDW X4, X2
+	MOVO  X3, X4
+	PSRLW $8, X4
+	PAND  X12, X3
+	PADDW X4, X3
+	PSRLW $8, X3
+	PADDW X4, X3
+	RDST
+	PADDW X10, X0
+	PADDW X11, X1
+	PSRLW $8, X0
+	PSRLW $8, X1
+	RTAIL
+
+saved_next:
+	ADDQ $16, SI
+	ADDQ $16, DI
+	SUBQ $4, CX
+	JMP  saved_loop
+
+saved_done:
+	RET
+
+// func restoreScaled4(dst, src *byte, n int, scale uint32)
+TEXT ·restoreScaled4(SB), NOSPLIT, $0-28
+	MOVQ  dst+0(FP), DI
+	MOVQ  src+8(FP), SI
+	MOVQ  n+16(FP), CX
+	MOVL  scale+24(FP), AX
+	RSCALE
+	PCMPEQW X12, X12
+	PSRLW $8, X12 // 0xff
+	MOVO  X12, X9
+	PSRLW $7, X9
+	PSLLW $8, X9 // 256
+
+scaled_loop:
+	TESTQ CX, CX
+	JZ    scaled_done
+	RHEAD(scaled_next)
+	PSRLW $8, X0
+	PSRLW $8, X1
+	RALPHA
+	MOVO  X9, X4
+	PSUBW X2, X4
+	MOVO  X4, X2
+	MOVO  X9, X4
+	PSUBW X3, X4
+	MOVO  X4, X3
+	RDST
+	PSRLW $8, X10
+	PSRLW $8, X11
+	PADDW X10, X0
+	PADDW X11, X1
+	PAND  X12, X0
+	PAND  X12, X1
+	RTAIL
+
+scaled_next:
+	ADDQ $16, SI
+	ADDQ $16, DI
+	SUBQ $4, CX
+	JMP  scaled_loop
+
+scaled_done:
+	RET
+
+// func restoreSurface4(dst, src *byte, n int, scale uint32)
+TEXT ·restoreSurface4(SB), NOSPLIT, $0-28
+	MOVQ  dst+0(FP), DI
+	MOVQ  src+8(FP), SI
+	MOVQ  n+16(FP), CX
+	MOVL  scale+24(FP), AX
+	RSCALE
+	PCMPEQW X12, X12
+	PSRLW $8, X12 // 0xff
+	MOVO  X12, X8
+	PSRLW $7, X8
+	PSLLW $7, X8 // 128
+
+surface_loop:
+	TESTQ CX, CX
+	JZ    surface_done
+	RHEAD(surface_next)
+	PSRLW $8, X0
+	PSRLW $8, X1
+	RALPHA
+	MOVO  X12, X4
+	PSUBW X2, X4
+	MOVO  X4, X2
+	MOVO  X12, X4
+	PSUBW X3, X4
+	MOVO  X4, X3
+	RDST
+	DIV255(X10, X4, X8)
+	DIV255(X11, X4, X8)
+	PADDW X10, X0
+	PADDW X11, X1
+	PAND  X12, X0
+	PAND  X12, X1
+	RTAIL
+
+surface_next:
+	ADDQ $16, SI
+	ADDQ $16, DI
+	SUBQ $4, CX
+	JMP  surface_loop
+
+surface_done:
+	RET

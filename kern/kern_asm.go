@@ -27,6 +27,17 @@ func composite4(dst, src *byte, n int, alpha uint32)
 //go:noescape
 func restore4(dst, src *byte, n int, alpha uint32)
 
+// The other restores take alpha+1, 1..256.
+//
+//go:noescape
+func restoreSaved4(dst, src *byte, n int, scale uint32)
+
+//go:noescape
+func restoreSurface4(dst, src *byte, n int, scale uint32)
+
+//go:noescape
+func restoreScaled4(dst, src *byte, n int, scale uint32)
+
 // scale1 handles any n.
 //
 //go:noescape
