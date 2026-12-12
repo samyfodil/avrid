@@ -306,10 +306,10 @@ type Runtime struct {
 	// evalSeq'th, whose caller evals keeps until it does.
 	automate wjs.Value
 	// shot is the prelude's, which readies the window for a screenshot.
-	shot     wjs.Value
-	evalSeq  int
-	evals    map[int]func([]byte, error)
-	loaf     loaf
+	shot    wjs.Value
+	evalSeq int
+	evals   map[int]func([]byte, error)
+	loaf    loaf
 	// formdata is web.js's, which fires the formdata event of a form
 	// submitting.
 	formdata wjs.Value
