@@ -47,7 +47,7 @@ func maskedXform(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, 
 // maskedRow composites src onto out with alpha xfAlpha, each pixel i of src
 // scaled by the luminance or alpha, as kind says, of pixel off+i of mask
 // row mrow, or by 0 outside it. rgba is scratch for a row.
-func maskedRow(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byte) {
+func maskedRow(out, src, mrow []byte, off int, kind uint16, xfAlpha uint32, rgba []byte) {
 	alpha := kind == layout.MaskAlpha || kind == layout.MaskCSSAlpha
 	exact := kind >= layout.MaskCSSLuminance
 	n, mw := len(out)/4, len(mrow)/4
@@ -158,7 +158,7 @@ func maskOpXform(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, 
 
 // maskBlend draws premultiplied color c over pixel o with blend mode op,
 // a layout.Xform.MaskOp, as Skia's raster pipeline blends it.
-func maskBlend(o []byte, c *[4]float32, op uint32) {
+func maskBlend(o []byte, c *[4]float32, op uint16) {
 	const k = 1.0 / 255
 	da, ia := float32(o[3])*k, 1-c[3]
 	for i := range o {

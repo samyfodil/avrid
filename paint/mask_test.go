@@ -12,7 +12,7 @@ import (
 // maskRowRef is the row of maskedXform as it was drawn one pixel at a
 // time, for a mask row mrow that holds the row of the mask, or nil when
 // the row lies above or below the mask.
-func maskRowRef(out, src, mrow []byte, off int, kind, xfAlpha uint32, rgba []byte) {
+func maskRowRef(out, src, mrow []byte, off int, kind uint16, xfAlpha uint32, rgba []byte) {
 	alpha := kind == layout.MaskAlpha || kind == layout.MaskCSSAlpha
 	exact := kind >= layout.MaskCSSLuminance
 	n, mw := len(out)/4, len(mrow)/4
@@ -70,7 +70,7 @@ func maskRowCase(t *testing.T, r *rand.Rand) {
 	src, dst := make([]byte, 4*n), make([]byte, 4*n)
 	premul(r, src, 1+r.IntN(4))
 	premul(r, dst, 1+r.IntN(2))
-	kind := uint32(layout.MaskLuminance + r.IntN(4))
+	kind := uint16(layout.MaskLuminance + r.IntN(4))
 	xfAlpha := uint32(255)
 	if r.IntN(2) == 0 {
 		xfAlpha = uint32(r.IntN(256))

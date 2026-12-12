@@ -664,7 +664,8 @@ Each test:
   `mask-mode` and `mask-composite` (`-webkit-mask-composite`'s keywords
   other than `source-in`, `source-out` and `xor` composite as `add`), and
   a luminance mask's luminance is stored to 8 bits unless it is drawn over
-  layers below (`TestMaskModeChrome`). A declaration block keeps the `mask`
+  layers below (`TestMaskModeChrome`); a mask element filled with an SVG
+  gradient is 1 level off in places. A declaration block keeps the `mask`
   shorthand as its longhands, and `background-position` and `mask-position`
   as their x and y, as Chrome does, and the styles take those x and y
   (`background-position-x` and `-y`, `-webkit-mask-position-x` and `-y`)

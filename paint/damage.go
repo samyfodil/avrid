@@ -511,7 +511,7 @@ func layerKey(l *layout.List, mem *pagemem.Memory, xf *layout.Xform) (uint64, bo
 		W, H                  int32
 		Org, Corner, Reach    [2]int32
 		Tiled, MaskKind, Gray uint32
-	}{xf.W, xf.H, xf.Org, xf.Corner, xf.Reach, xf.Tiled, xf.MaskKind, 0}
+	}{xf.W, xf.H, xf.Org, xf.Corner, xf.Reach, xf.Tiled, uint32(xf.MaskKind)<<16 | uint32(xf.MaskOp), 0}
 	if l.GrayText {
 		k.Gray = 1
 	}

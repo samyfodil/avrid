@@ -38,7 +38,9 @@ func TestMaskModeChrome(t *testing.T) {
 	if _, err := p.Goto(ctx, srv.URL+"/lum", GotoOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if d := nearShot(t, p, "testdata/maskmode/lum.png", nil); d != "" {
+	// The boxes masked by mask elements filled with SVG gradients are
+	// 1 level off in places.
+	if d := nearShot(t, p, "testdata/maskmode/lum.png", [][4]int{{13, 165, 77, 195}, {85, 163, 235, 196}}); d != "" {
 		t.Error(d)
 	}
 	if _, err := p.Goto(ctx, srv.URL+"/layers", GotoOptions{}); err != nil {

@@ -36,7 +36,7 @@ func (e *engine) maskElem(x *style.Ext) dom.Ref {
 
 // maskKind is how mask m masks an element styled s: by the element's
 // mask-mode, or if it is match-source, by m's mask-type.
-func (e *engine) maskKind(s *style.Style, m dom.Ref) uint32 {
+func (e *engine) maskKind(s *style.Style, m dom.Ref) uint16 {
 	if s.Ext != 0 {
 		switch f := s.X(e.mem).Mask.Flags; {
 		case f&style.MaskLuminance != 0:

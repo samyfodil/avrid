@@ -136,7 +136,7 @@ func (e *engine) maskEach(m *style.Layers) bool {
 // keywords of -webkit-mask-composite that are not mask-composite's as by
 // their blend modes; those but source-in, source-out and xor are drawn
 // here as by add.
-func maskOp(f uint32) uint32 {
+func maskOp(f uint32) uint16 {
 	k := int(f >> style.MaskCompositeShift & 15)
 	if k >= len(style.MaskComposites) {
 		return 0
@@ -184,7 +184,7 @@ func (e *engine) maskEachLayer(s *style.Style, m *style.Layers, b [4]int32, r *[
 		if el != 0 && f&(style.MaskLuminance|style.MaskModeAlpha) == 0 {
 			lum = e.svgStyle(el).X(e.mem).Paint.Flags&style.MaskAlpha == 0
 		}
-		var op uint32
+		var op uint16
 		if i < n-1 {
 			// The bottom layer is drawn as by add.
 			op = maskOp(f)

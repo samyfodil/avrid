@@ -675,8 +675,8 @@ type Xform struct {
 	// their alpha, scales the layer's. A mask's own layer has MaskKind
 	// MaskLuminance or MaskAlpha, and draws nothing itself.
 	MaskBy   pagemem.Ref
-	MaskKind uint32
-	MaskOp   uint32
+	MaskKind uint16
+	MaskOp   uint16
 	// Tiled says Chrome draws the layer's content in the page's tiles,
 	// as it does an SVG mask's.
 	Tiled uint32
