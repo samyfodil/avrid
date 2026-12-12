@@ -553,7 +553,7 @@ func (p *Page) bar() layout.Bar {
 	bw := p.barWidth()
 	_, ch := p.ClientSize()
 	b := layout.Bar{X: int32(p.opt.Width - bw), Length: int32(ch), Thick: int32(bw),
-		Vertical: true, Visible: int32(ch), Total: int32(p.docHeight()), Pos: int32(p.scroll)}
+		Vertical: true, Visible: int32(ch), Total: int32(p.docHeight()), Pos: int32(p.scroll), Dark: p.list != nil && p.list.DarkBars}
 	b.Hover, b.Press = p.vbar.viewLook(true)
 	return b
 }
@@ -564,7 +564,7 @@ func (p *Page) hbar() layout.Bar {
 	cw, _ := p.ClientSize()
 	sw, _ := p.scrollSize()
 	b := layout.Bar{Y: int32(p.opt.Height - bw), Length: int32(cw), Thick: int32(bw),
-		Visible: int32(cw), Total: int32(sw), Pos: int32(p.scrollX)}
+		Visible: int32(cw), Total: int32(sw), Pos: int32(p.scrollX), Dark: p.list != nil && p.list.DarkBars}
 	if p.vbar.on {
 		b.Corner = int32(bw)
 	}

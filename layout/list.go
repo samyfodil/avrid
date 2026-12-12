@@ -858,8 +858,10 @@ type List struct {
 	// its left edge, as far as the canvas may be wide.
 	reach int
 	// BarWidth is the thickness of the viewport's scroll bars, which the
-	// root's scrollbar-width sets.
+	// root's scrollbar-width sets, and DarkBars is set where the root's used
+	// color scheme is dark, which has them dark.
 	BarWidth int32
+	DarkBars bool
 	// Pinned is set when the list holds boxes fixed or sticky in the
 	// viewport, which scrolling it moves.
 	Pinned bool

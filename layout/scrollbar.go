@@ -14,17 +14,24 @@ import (
 // scroll position: a track with an arrow button at each end and, if the
 // content overflows, a rounded thumb as long as the visible part of the
 // content is of all of it. The thumb or an arrow the mouse is over or
-// presses is darker, and an arrow pressed smaller.
+// presses is darker, and an arrow pressed smaller. A box whose used
+// color scheme is dark has them in Fluent's dark colors.
 const (
-	barTrack        = 0xfffcfcfc
-	barInk          = 0xff8b8b8b // the thumb and the arrows
-	barInkHover     = 0xff636363 // hovered or pressed
 	barButton       = 18
 	barThumb        = 9
 	barMinThumb     = 17
 	barArrow        = 9
 	barArrowPressed = 7
 )
+
+// barColors are a scroll bar's track, its thumb and arrows, and those
+// hovered or pressed, in Fluent's light colors or with dark its dark ones.
+func barColors(dark bool) (track, ink, inkHover uint32) {
+	if dark {
+		return 0xff2c2c2c, 0xff9f9f9f, 0xffd1d1d1
+	}
+	return 0xfffcfcfc, 0xff8b8b8b, 0xff636363
+}
 
 // scrollBars draws the scroll bars of a box of style s over the gutters
 // at the edges of its padding box (px, py, pw, ph), whose content is
@@ -43,7 +50,7 @@ func (e *engine) scrollBars(s *style.Style, px, py, pw, ph, extent float32, left
 		vx, hx = px, px+gx
 	}
 	total := extent + s.Pad[style.Top] + s.Pad[style.Bottom] - gy
-	thumbs = e.drawBars(vx, hx, py, pw-gx, ph-gy, gx, gy, total, e.scrollW(s, px, pw), s.RTL(), left, top, looks)
+	thumbs = e.drawBars(vx, hx, py, pw-gx, ph-gy, gx, gy, total, e.scrollW(s, px, pw), s.RTL(), s.Scheme == style.SchemeDark, left, top, looks)
 	e.list.setKey(key)
 	return thumbs
 }
@@ -57,7 +64,7 @@ func (e *engine) viewportBars(w, h, gx, gy, extent float32) {
 	g := e.newGroup(0, phaseOutline, math.MaxInt32, 255, true)
 	key := e.list.key
 	e.list.setKey(g*nPhases + phaseInline)
-	e.drawBars(w-gx, 0, 0, w-gx, h-gy, gx, gy, extent, e.right, false, 0, 0, [2][2]BarPart{})
+	e.drawBars(w-gx, 0, 0, w-gx, h-gy, gx, gy, extent, e.right, false, e.list.DarkBars, 0, 0, [2][2]BarPart{})
 	e.list.setKey(key)
 }
 
@@ -65,33 +72,34 @@ func (e *engine) viewportBars(w, h, gx, gy, extent float32) {
 // tall from x hx, around a scrollport at y py, w by h, whose content is
 // total tall and totalW wide, scrolled to left and top from where it
 // starts, which for a right-to-left one is the right, with the parts of
-// each hovered and pressed in looks; it returns the commands of their
-// thumbs.
-func (e *engine) drawBars(vx, hx, py, w, h, gx, gy, total, totalW float32, rtl bool, left, top int32, looks [2][2]BarPart) (thumbs [2][2]uint32) {
+// each hovered and pressed in looks, in dark colors with dark; it returns
+// the commands of their thumbs.
+func (e *engine) drawBars(vx, hx, py, w, h, gx, gy, total, totalW float32, rtl, dark bool, left, top int32, looks [2][2]BarPart) (thumbs [2][2]uint32) {
 	x0, y0, hx0 := snap(vx), snap(py), snap(hx)
 	sw, sh := snap(hx+w)-hx0, snap(py+h)-y0
 	tx, ty := int32(gx), int32(gy)
 	if tx > 0 {
-		thumbs[0] = e.scrollBar(x0, y0, sh, tx, true, sh, snap(total), top, looks[0][0], looks[0][1])
+		thumbs[0] = e.scrollBar(x0, y0, sh, tx, true, sh, snap(total), top, looks[0][0], looks[0][1], dark)
 	}
 	if ty > 0 {
 		pos := left
 		if rtl {
 			pos += max(snap(totalW)-sw, 0)
 		}
-		thumbs[1] = e.scrollBar(hx0, y0+sh, sw, ty, false, sw, snap(totalW), pos, looks[1][0], looks[1][1])
+		thumbs[1] = e.scrollBar(hx0, y0+sh, sw, ty, false, sw, snap(totalW), pos, looks[1][0], looks[1][1], dark)
 	}
 	if tx > 0 && ty > 0 {
-		e.rect(float32(x0), float32(y0+sh), gx, gy, barTrack)
+		track, _, _ := barColors(dark)
+		e.rect(float32(x0), float32(y0+sh), gx, gy, track)
 	}
 	return thumbs
 }
 
 // scrollBar draws a scroll bar at (x, y), length long and thick across,
 // vertical or horizontal, for a scrollport visible long showing content
-// total long, scrolled pos, its part hover hovered and press pressed, and
-// returns the commands of its thumb.
-func (e *engine) scrollBar(x, y, length, thick int32, vert bool, visible, total, pos int32, hover, press BarPart) (thumb [2]uint32) {
+// total long, scrolled pos, its part hover hovered and press pressed, in
+// dark colors with dark, and returns the commands of its thumb.
+func (e *engine) scrollBar(x, y, length, thick int32, vert bool, visible, total, pos int32, hover, press BarPart, dark bool) (thumb [2]uint32) {
 	if length <= 0 {
 		return thumb
 	}
@@ -101,6 +109,7 @@ func (e *engine) scrollBar(x, y, length, thick int32, vert bool, visible, total,
 		}
 		return x + a, y + b, la, lb
 	}
+	barTrack, barInk, barInkHover := barColors(dark)
 	bx, by, bw, bh := box(0, 0, length, thick)
 	e.rect(float32(bx), float32(by), float32(bw), float32(bh), barTrack)
 	btn := barLength(barButton, thick)
@@ -254,6 +263,8 @@ type Bar struct {
 	Corner int32
 	// Hover and Press are its parts the mouse is over and presses.
 	Hover, Press BarPart
+	// Dark draws it in dark colors, for a box whose used color scheme is.
+	Dark bool
 }
 
 // BarLook is the look of the scroll bars of Box, which scrolls its
@@ -356,9 +367,10 @@ func Bars(mem *pagemem.Memory, frame, scratch *pagemem.Arena, w int, bars []Bar)
 	e.own, l.key = phaseBlock, phaseInline
 	l.runs.Push(run{key: l.key})
 	for _, b := range bars {
-		e.scrollBar(b.X, b.Y, b.Length, b.Thick, b.Vertical, b.Visible, b.Total, b.Pos, b.Hover, b.Press)
+		e.scrollBar(b.X, b.Y, b.Length, b.Thick, b.Vertical, b.Visible, b.Total, b.Pos, b.Hover, b.Press, b.Dark)
 		if b.Corner > 0 && !b.Vertical {
-			e.rect(float32(b.X+b.Length), float32(b.Y), float32(b.Corner), float32(b.Thick), barTrack)
+			track, _, _ := barColors(b.Dark)
+			e.rect(float32(b.X+b.Length), float32(b.Y), float32(b.Corner), float32(b.Thick), track)
 		}
 	}
 	e.finish()
@@ -378,6 +390,8 @@ type Scroller struct {
 	Gx, Gy               int32
 	OverflowX, OverflowY uint8
 	RTL                  bool
+	// Dark is set where its used color scheme is dark, for its bars.
+	Dark bool
 	// OverX and OverY say its content overflows it, their sizes rounded
 	// where it is not, as Blink decides on scroll bars.
 	OverX, OverY bool
@@ -400,7 +414,7 @@ func (e *engine) scrollContent(bs *boxState, s *style.Style, px, py, pw, ph floa
 	}
 	x, y := snap(hx), snap(py)
 	k := Scroller{Node: bs.node, W: snap(hx+pw-gx) - x, H: snap(py+ph-gy) - y, Gx: int32(gx), Gy: int32(gy),
-		OverflowX: s.OverflowX(), OverflowY: s.OverflowY(), RTL: s.RTL(),
+		OverflowX: s.OverflowX(), OverflowY: s.OverflowY(), RTL: s.RTL(), Dark: s.Scheme == style.SchemeDark,
 		c0: uint32(max(bs.clipAt, bs.maskAt)) + 1, c1: uint32(e.list.Cmds.Len()), port: e.ports.At(int(e.port)).mark}
 	sh := bs.extent + s.Pad[style.Top] + s.Pad[style.Bottom] - gy
 	k.ScrollH = max(snap(sh), k.H)
@@ -461,13 +475,13 @@ func (k *Scroller) Clamp(left, top int32) (int32, int32) {
 // bar is k's vertical or horizontal scroll bar, at (0, 0).
 func (k *Scroller) bar(vert bool) Bar {
 	if vert {
-		return Bar{Length: k.H, Thick: k.Gx, Vertical: true, Visible: k.H, Total: k.ScrollH, Pos: k.Top}
+		return Bar{Length: k.H, Thick: k.Gx, Vertical: true, Visible: k.H, Total: k.ScrollH, Pos: k.Top, Dark: k.Dark}
 	}
 	pos := k.Left
 	if k.RTL {
 		pos += max(k.ScrollW-k.W, 0)
 	}
-	return Bar{Length: k.W, Thick: k.Gy, Visible: k.W, Total: k.ScrollW, Pos: pos}
+	return Bar{Length: k.W, Thick: k.Gy, Visible: k.W, Total: k.ScrollW, Pos: pos, Dark: k.Dark}
 }
 
 // Port is the top left of scroller k's scrollport in l.

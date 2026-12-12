@@ -204,7 +204,7 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 	}
 	// A background of the page's own shows as it is over nothing, and the
 	// page is white again after.
-	for _, name := range []string{"omit-tbg", "omit-body"} {
+	for _, name := range []string{"omit-tbg", "omit-body", "omit-dark"} {
 		p := load(name)
 		b, err := p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{OmitBackground: true}})
 		if err != nil {

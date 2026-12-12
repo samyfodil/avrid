@@ -281,3 +281,42 @@ func TestViewportScrollAcrossChrome(t *testing.T) {
 		})
 	}
 }
+
+func TestDarkScrollBarsChrome(t *testing.T) {
+	ctx := context.Background()
+	bars := []nearBox{{[4]int{0, 265, 420, 280}, 3}, {[4]int{405, 0, 420, 280}, 3}}
+	// The bars of the boxes, which scroll at (8, 8) and (8, 138), 200 by 120.
+	boxes := append([]nearBox{{[4]int{8, 113, 208, 128}, 3}, {[4]int{193, 8, 208, 128}, 3},
+		{[4]int{8, 243, 208, 258}, 3}, {[4]int{193, 138, 208, 258}, 3}}, bars...)
+	for _, c := range []struct {
+		name, page string
+		hover      bool
+		near       []nearBox
+	}{
+		{"dark", "dark", false, bars},
+		{"darkhover", "dark", true, bars},
+		{"darkboxes", "darkboxes", false, boxes},
+		{"darkinner", "darkinner", false, boxes},
+		{"lightdark", "lightdark", false, bars},
+		{"darkbody", "darkbody", false, bars},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			page, err := os.ReadFile("testdata/viewbar/" + c.page + ".html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": string(page)})
+			if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if c.hover {
+				if err := p.Mouse().Move(ctx, 412, 40); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if d := nearShotBy(t, p, "testdata/viewbar/"+c.name+".png", c.near); d != "" {
+				t.Error(d)
+			}
+		})
+	}
+}
