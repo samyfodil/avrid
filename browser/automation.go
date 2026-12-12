@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -146,6 +147,9 @@ type ContextOptions struct {
 	Proxy           *Proxy
 	// Permissions are the permissions the pages have, as Options has them.
 	Permissions []string
+	// RefuseDownloads has the pages' downloads fail, as Playwright's
+	// acceptDownloads false does: each is still told of, with no file.
+	RefuseDownloads bool
 }
 
 // A Context holds pages that share cookies, storage and an HTTP cache.
@@ -166,6 +170,9 @@ type Context struct {
 	clock clockState
 	// inits are the context's init scripts, which its pages start with.
 	inits []string
+	// downloads is the directory the pages' downloads are saved in, once
+	// one is.
+	downloads string
 
 	routes routing
 	net    watchers[netEvent]
@@ -260,7 +267,7 @@ func (c *Context) tabOptions(p *Page) Options {
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
-		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, clock: c.startClock,
+		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, download: p.downloaded, clock: c.startClock,
 		httpCache: c.cache, clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
 }
 
@@ -330,6 +337,11 @@ func (c *Context) Close() error {
 	if c.child != nil {
 		errs = append(errs, c.child.close())
 	}
+	c.mu.Lock()
+	if c.downloads != "" {
+		errs = append(errs, os.RemoveAll(c.downloads))
+	}
+	c.mu.Unlock()
 	c.b.mu.Lock()
 	delete(c.b.contexts, c)
 	c.b.mu.Unlock()
@@ -362,9 +374,10 @@ type Page struct {
 	errs    atomic.Pointer[func(error)]
 	dialogs atomic.Pointer[func(Dialog) (bool, string)]
 
-	routes   routing
-	net      watchers[netEvent]
-	choosers watchers[*FileChooser]
+	routes    routing
+	net       watchers[netEvent]
+	choosers  watchers[*FileChooser]
+	downloads watchers[*Download]
 
 	// popups are told of the popups the page's scripts open, and closes
 	// of the page closing; opener is the page whose script opened this

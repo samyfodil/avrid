@@ -145,6 +145,9 @@ type Options struct {
 	// sends there, of content type typ, as a browser loads the response
 	// there. Nil ignores it.
 	Post func(url, typ string, body []byte)
+	// Download takes what a link with a download attribute downloads in
+	// place of following it. Nil follows it as a link without one.
+	Download func(Download)
 	// URLChanged takes the page's URL each time it changes without
 	// another document loading: a navigation to a fragment, or the
 	// history API's; push is set if it is a new entry of the session

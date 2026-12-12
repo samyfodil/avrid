@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"html"
@@ -396,6 +397,7 @@ func (b *Tab) start(to navigation, from string) {
 		Modules:  &l.res.modules,
 		Navigate: func(to string, how js.Handling, policy string) { send(navigation{url: to, how: how, policy: policy}) },
 		Post:     func(to, typ string, body []byte) { send(navigation{url: to, post: &posted{typ, body}}) },
+		Download: func(d js.Download) { b.download(d, u) },
 		URLChanged: func(to string, push bool) {
 			shown(func() {
 				b.url = to
@@ -457,6 +459,11 @@ func (b *Tab) start(to navigation, from string) {
 				src, at = b.fetchDocument(to, u, from, began, l, &opt)
 				if r := (*refusal)(nil); errors.As(l.failed, &r) {
 					err = r
+					return nil
+				}
+				if l.failed == nil && isDownload(l.reply.Header, src) {
+					b.downloaded(at, l.reply.Header, "", src)
+					err = ErrDownloadStarting
 					return nil
 				}
 				if at != u {
@@ -540,6 +547,39 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	return src, u
 }
 
+// download downloads what a link of the page at from with a download
+// attribute leads to, in the background unless the page has it.
+func (b *Tab) download(d js.Download, from string) {
+	if b.opt.download == nil {
+		return
+	}
+	if d.Local {
+		b.downloaded(d.URL, http.Header{"Content-Type": {d.Type}}, d.Name, d.Body)
+		return
+	}
+	panics.Go(func() {
+		var rep Reply
+		r := &Request{URL: d.URL, Kind: page.KindOther, Referrer: from, ReferrerPolicy: d.Policy, User: true, Reply: &rep}
+		if body, err := b.gate.fetch(r); err == nil {
+			b.downloaded(cmp.Or(rep.URL, d.URL), rep.Header, d.Name, body)
+		}
+	}, func(error) {})
+}
+
+// downloaded hands body, the file at u answered with header h, to
+// Options.download, with the name Chrome suggests for it, a link's
+// download attribute naming it suggested.
+func (b *Tab) downloaded(u string, h http.Header, suggested string, body []byte) {
+	if b.opt.download == nil {
+		return
+	}
+	typ := h.Get("Content-Type")
+	if typ == "" {
+		typ = http.DetectContentType(body)
+	}
+	b.opt.download(u, downloadName(h.Get("Content-Disposition"), suggested, u, typ), body)
+}
+
 // poll shows the page loading in the background if it is ready, and the
 // resources of the page shown that arrived. It reports whether it showed
 // a page, which the browser paints before its scripts run again.
@@ -573,7 +613,10 @@ func (b *Tab) commit(l *loading, d loaded) {
 		l.err = d.err
 		b.back, b.forward = l.before.back, l.before.forward
 		b.location()
-		b.logError(d.err)
+		// A navigation that became a download leaves the page as it was.
+		if !errors.Is(d.err, ErrDownloadStarting) {
+			b.logError(d.err)
+		}
 		return
 	}
 	l.rt = d.rt

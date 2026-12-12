@@ -50,6 +50,9 @@ type posted struct {
 // u, as a link the user follows or a form that gets does, by the link's
 // referrer policy or the document's.
 func (r *Runtime) followFrom(from page.Node, u, target string) {
+	if r.download(from, u) {
+		return
+	}
 	n, ok := r.choose(from, target)
 	pol := cmp.Or(linkPolicy(from), r.page.ReferrerPolicy())
 	switch {
@@ -88,6 +91,56 @@ func noOpener(from page.Node, target string) bool {
 		return true
 	}
 	return strings.EqualFold(target, "_blank") && !slices.Contains(rel, "opener")
+}
+
+// A Download is what a link with a download attribute downloads: the
+// file at URL, which the attribute names Name, fetched with referrer
+// policy Policy; or for a blob: or data: URL, which needs no fetch, Body,
+// of MIME type Type, with Local set.
+type Download struct {
+	URL, Name, Policy string
+	Local             bool
+	Body              []byte
+	Type              string
+}
+
+// download downloads u, which link from leads to, if it has a download
+// attribute, as HTML's "download the hyperlink" does, reporting whether
+// it does. Chrome follows a link with one to another origin as one
+// without it, but for a blob: or data: URL (HTMLAnchorElementBase::
+// HandleClick).
+func (r *Runtime) download(from page.Node, u string) bool {
+	if r.opt.Download == nil || from.IsZero() {
+		return false
+	}
+	switch from.LocalName() {
+	case "a", "area":
+	default:
+		return false
+	}
+	name, ok := from.Attr("download")
+	if !ok {
+		return false
+	}
+	d := Download{URL: u, Name: name, Policy: cmp.Or(linkPolicy(from), r.page.ReferrerPolicy())}
+	switch {
+	case isBlobURL(u):
+		b, ok := r.blob(u)
+		if !ok {
+			return true
+		}
+		d.Local, d.Body, d.Type = true, b.body, b.typ
+	case strings.HasPrefix(strings.ToLower(u), "data:"):
+		b, err := r.page.Fetch(u, page.KindOther, page.Initiator{})
+		if err != nil {
+			return true
+		}
+		d.Local, d.Body, d.Type = true, b, dataMIME(u)
+	case origin(u) == "null" || origin(u) != origin(r.page.URL()):
+		return false
+	}
+	r.opt.Download(d)
+	return true
 }
 
 // linkPolicy is the referrer policy of a navigation link from starts, ""

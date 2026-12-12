@@ -1,0 +1,32 @@
+<!doctype html><title>start</title><p id=p>start</p>
+<a id=attr href="/file.txt" download>attr</a>
+<a id=named href="/file.txt" download="custom name.txt">named</a>
+<a id=attach href="/attach">attach</a>
+<a id=star href="/star">star</a>
+<a id=octet href="/dir/octet.bin">octet</a>
+<a id=zip href="/x.zip">zip</a>
+<a id=inline href="/inline">inline</a>
+<a id=redir href="/redir">redir</a>
+<a id=bare href="/bare">bare</a>
+<a id=unquoted href="/unquoted">unquoted</a>
+<a id=pct href="/pct">pct</a>
+<a id=slash href="/slash">slash</a>
+<a id=dirslash href="/dirslash/">dirslash</a>
+<a id=attrattach href="/attach" download="mine.txt">attrattach</a>
+<a id=data href="data:text/plain,hello%20data" download="d.txt">data</a>
+<a id=dataun href="data:text/plain,hello" download>dataun</a>
+<a id=datahtml href="data:text/html,<b>x</b>" download>datahtml</a>
+<a id=blob download="b.txt">blob</a>
+<a id=blobun download>blobun</a>
+<a id=blobbin download>blobbin</a>
+<a id=json href="/j.json">json</a>
+<a id=q href="/file.txt?x=1" download>q</a>
+<a id=noext href="/noext" download>noext</a>
+<a id=empty href="/file.txt" download="">empty</a>
+<a id=dl1 href="/attach" target="_self">dl1</a>
+<script>
+blob.href = URL.createObjectURL(new Blob(['blob body'], {type: 'text/plain'}));
+blobun.href = URL.createObjectURL(new Blob(['blob un'], {type: 'text/plain'}));
+blobbin.href = URL.createObjectURL(new Blob(['bin'], {type: 'application/octet-stream'}));
+history.replaceState(null, '', location.href);
+</script>

@@ -1,0 +1,99 @@
+-- click attr
+  download url=BASE/file.txt name="file.txt" failure=null bytes="file body" page=true
+  after ["BASE/","start",2,"start\n\nattr named at"]
+-- click named
+  download url=BASE/file.txt name="custom name.txt" failure=null bytes="file body" page=true
+  after ["BASE/","start",2,"start\n\nattr named at"]
+-- click attach
+  download url=BASE/attach name="report.csv" failure=null bytes="a,b\n1,2\n" page=true
+  after ["BASE/","start",2,"start\n\nattr named at"]
+-- click star
+  download url=BASE/star name="naïve €.txt" failure=null bytes="star" page=true
+  after ["BASE/","start",2,"start\n\nattr named at"]
+-- click octet
+  download url=BASE/dir/octet.bin name="octet.bin" failure=null bytes="octet" page=true
+  after ["BASE/","start",2,"start\n\nattr named at"]
+-- click zip
+  download url=BASE/x.zip name="x.zip" failure=null bytes="PK" page=true
+  after ["BASE/","start",2,"start\n\nattr named at"]
+-- click inline
+  after ["BASE/inline","",3,"inline body"]
+-- click redir
+  download url=BASE/attach name="report.csv" failure=null bytes="a,b\n1,2\n" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click bare
+  download url=BASE/bare name="bare.txt" failure=null bytes="bare" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click unquoted
+  download url=BASE/unquoted name="unquoted.txt" failure=null bytes="unq" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click pct
+  download url=BASE/pct name="café.txt" failure=null bytes="pct" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click slash
+  download url=BASE/slash name="_evil_x.txt" failure=null bytes="slash" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click dirslash
+  download url=BASE/dirslash/ name="download.txt" failure=null bytes="dirslash" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click attrattach
+  download url=BASE/attach name="report.csv" failure=null bytes="a,b\n1,2\n" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click data
+  download url=data:text/plain,hello%20data name="d.txt" failure=null bytes="hello data" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click dataun
+  download url=data:text/plain,hello name="download.txt" failure=null bytes="hello" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click datahtml
+  download url=data:text/html,<b>x</b> name="download.html" failure=null bytes="<b>x</b>" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click blob
+  download url=blob:BASE/UUID name="b.txt" failure=null bytes="blob body" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click blobun
+  download url=blob:BASE/UUID name="UUID.txt" failure=null bytes="blob un" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click blobbin
+  download url=blob:BASE/UUID name="UUID" failure=null bytes="bin" page=true
+  after ["BASE/","start",4,"start\n\nattr named at"]
+-- click json
+  after ["BASE/j.json","",5,"{\"a\":1}"]
+-- click q
+  download url=BASE/file.txt?x=1 name="file.txt" failure=null bytes="file body" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- click noext
+  download url=BASE/noext name="noext.txt" failure=null bytes="noext" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- click empty
+  download url=BASE/file.txt name="file.txt" failure=null bytes="file body" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- click dl1
+  download url=BASE/attach name="report.csv" failure=null bytes="a,b\n1,2\n" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- location /attach
+  download url=BASE/attach name="report.csv" failure=null bytes="a,b\n1,2\n" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- location /dir/octet.bin
+  download url=BASE/dir/octet.bin name="octet.bin" failure=null bytes="octet" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- location /star
+  download url=BASE/star name="naïve €.txt" failure=null bytes="star" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- goto /attach
+  goto error Download is starting
+  download url=BASE/attach name="report.csv" failure=null bytes="a,b\n1,2\n" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- goto /redir
+  goto error Download is starting
+  download url=BASE/attach name="report.csv" failure=null bytes="a,b\n1,2\n" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- goto /dir/octet.bin
+  goto error Download is starting
+  download url=BASE/dir/octet.bin name="octet.bin" failure=null bytes="octet" page=true
+  after ["BASE/","start",6,"start\n\nattr named at"]
+-- expect saveAs delete
+  saved "a,b\n1,2\n"
+  deleted exists=false path=err saveAs=err
+-- refuse downloads
+  name=report.csv failure=true path=err saveAs=err

@@ -156,6 +156,9 @@ type Options struct {
 	// input in, on the page's goroutine, and reports whether it takes it
 	// in place of PickFiles.
 	chooser func(rt *js.Runtime, in page.Node, multiple bool) bool
+	// download, if set, is told of each file a page downloads: where it
+	// came from, the name Chrome suggests for it, and its bytes.
+	download func(u, name string, body []byte)
 	// clock, if set, is the clock a new document starts with, if any, and
 	// whether it is paused.
 	clock func() (*js.FakeTime, bool)
@@ -794,6 +797,11 @@ func (b *Tab) visitFrom(to navigation, from string) {
 	at, here := b.leaving()
 	if len(here) > 0 {
 		to.came = here[at]
+		// A navigation to the URL shown takes its entry's place, as
+		// HTML's navigate has it and Chrome does, unless it posts.
+		if to.how == "" && to.post == nil && to.url == here[at].URL {
+			to.how = js.Replace
+		}
 	}
 	if to.how == js.Replace {
 		// The document loaded takes the place of the entry shown, keeping
