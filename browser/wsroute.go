@@ -291,6 +291,10 @@ type mockSocket struct {
 	// emit tells the route of an event, in order.
 	emit func(socketEvent)
 
+	// mu guards the rest: the page's state, whether all passes through
+	// as when no route matches, whether the page's document went away,
+	// what the page's socket is yet to take, which wake signals, how it
+	// opened, and the socket to the server once there is one.
 	mu          sync.Mutex
 	wake        chan struct{}
 	state       int
@@ -317,6 +321,10 @@ type serverSocket struct {
 // serverHandshakeTimeout is how long Chrome waits for a WebSocket to
 // open.
 const serverHandshakeTimeout = 240 * time.Second
+
+// goingAway is the status a socket to the server closes with as the
+// page's document goes away.
+const goingAway = 1001
 
 func newMockSocket(req *js.SocketRequest, dial func(ctx context.Context) (*websocket.Conn, error)) *mockSocket {
 	return &mockSocket{req: req, dial: dial, emit: func(socketEvent) {}, wake: make(chan struct{}, 1)}
@@ -511,7 +519,7 @@ func (m *mockSocket) leave() {
 			s.cancel()
 		}
 		if c := s.conn; c != nil {
-			c.WriteClose(1001, "")
+			c.WriteClose(goingAway, "")
 			c.Close()
 		}
 	}
@@ -552,7 +560,7 @@ func (m *mockSocket) runServer(ctx context.Context, s *serverSocket) {
 	if m.srv != s {
 		m.mu.Unlock()
 		if c != nil {
-			c.WriteClose(1001, "")
+			c.WriteClose(goingAway, "")
 			c.Close()
 		}
 		return
