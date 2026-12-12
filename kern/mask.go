@@ -33,7 +33,7 @@ func CoverMask(mask []byte, acc []uint16, cov []float32, k *[4]float32) (lo, hi 
 func coverMaskRef(mask []byte, acc []uint16, cov []float32, k *[4]float32) {
 	for i := range mask {
 		a := float32(min(acc[i], 255))
-		m := float32(fma32(k[1], a, k[0]) * fma32(k[3], cov[i], k[2]))
+		m := float32(FMA32(k[1], a, k[0]) * FMA32(k[3], cov[i], k[2]))
 		mask[i] = byte(min(m+0.5, 255))
 	}
 }

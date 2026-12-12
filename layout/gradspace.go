@@ -3,6 +3,8 @@ package layout
 import (
 	"math"
 
+	kernels "github.com/samyfodil/avrid/kern"
+
 	"github.com/samyfodil/avrid/style"
 )
 
@@ -19,9 +21,9 @@ func parametric(v float32, tf *[7]float32) float32 {
 	neg := math.Signbit(float64(v))
 	v = abs32(v)
 	if v <= tf[4] {
-		v = fma32(tf[3], v, tf[6])
+		v = kernels.FMA32(tf[3], v, tf[6])
 	} else {
-		v = float32(ApproxPowf(fma32(tf[1], v, tf[2]), tf[0]) + tf[5])
+		v = float32(ApproxPowf(kernels.FMA32(tf[1], v, tf[2]), tf[0]) + tf[5])
 	}
 	if neg {
 		v = -v
@@ -38,10 +40,10 @@ func ApproxPowf(x, y float32) float32 {
 	bits := math.Float32bits(x)
 	e := float32(float32(bits) * (1.0 / (1 << 23)))
 	m := math.Float32frombits(bits&0x007fffff | 0x3f000000)
-	l := float32(fma32(-m, 1.498030302, float32(e-124.225514990)) - float32(1.725879990/float32(0.3520887068+m)))
+	l := float32(kernels.FMA32(-m, 1.498030302, float32(e-124.225514990)) - float32(1.725879990/float32(0.3520887068+m)))
 	p := float32(l * y)
 	f := float32(p - float32(math.Floor(float64(p))))
-	r := fma32(-f, 1.490129070, float32(p+121.274057500))
+	r := kernels.FMA32(-f, 1.490129070, float32(p+121.274057500))
 	r = float32(r + float32(27.728023300/float32(4.84252568-f)))
 	r = float32(r * (1 << 23))
 	r = min(max(r, 0), float32(0x7f800000))
@@ -94,9 +96,9 @@ var d50 = func() [3]float32 {
 // matrix3x3 matches Skia's matrix_3x3 stage.
 func matrix3x3(c *[4]float32, m *[9]float32) {
 	r, g, b := c[0], c[1], c[2]
-	c[0] = fma32(r, m[0], fma32(g, m[3], float32(b*m[6])))
-	c[1] = fma32(r, m[1], fma32(g, m[4], float32(b*m[7])))
-	c[2] = fma32(r, m[2], fma32(g, m[5], float32(b*m[8])))
+	c[0] = kernels.FMA32(r, m[0], kernels.FMA32(g, m[3], float32(b*m[6])))
+	c[1] = kernels.FMA32(r, m[1], kernels.FMA32(g, m[4], float32(b*m[7])))
+	c[2] = kernels.FMA32(r, m[2], kernels.FMA32(g, m[5], float32(b*m[8])))
 }
 
 func polarSpace(space uint8) bool {
@@ -406,11 +408,11 @@ func hclToLab(c *[4]float32) {
 // sin5q matches Skia's sin5q_: sin(x·2π) for x in [-1/4, 1/4].
 func sin5q(x float32) float32 {
 	x2 := x * x
-	return x * fma32(fma32(x2, 74.4388885, -41.1693687), x2, 6.28230858)
+	return x * kernels.FMA32(kernels.FMA32(x2, 74.4388885, -41.1693687), x2, 6.28230858)
 }
 
 func skSin(x float32) float32 {
-	x = fma32(x, -(1 / (2 * float32(math.Pi))), 0.25)
+	x = kernels.FMA32(x, -(1 / (2 * float32(math.Pi))), 0.25)
 	x = 0.25 - abs32(x-float32(math.Floor(float64(x+0.5))))
 	return sin5q(x)
 }
@@ -423,7 +425,7 @@ func skCos(x float32) float32 {
 
 // skMod matches Skia's mod_.
 func skMod(x, y float32) float32 {
-	return fma32(-y, float32(math.Floor(float64(x*(1/y)))), x)
+	return kernels.FMA32(-y, float32(math.Floor(float64(x*(1/y)))), x)
 }
 
 func hslToSRGB(h, s, l float32) (float32, float32, float32) {

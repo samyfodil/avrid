@@ -881,7 +881,7 @@ func pipeRepeat(f *filler, dst []byte, x, y int, cov []byte) {
 	isx, isy := 1/sh.Scale[0], 1/sh.Scale[1]
 	tx := -float32(float32(float32(c.X)+sh.Img[0]+float32(org[0])) * isx)
 	ty := -float32(float32(float32(c.Y)+sh.Img[1]+float32(org[1])) * isy)
-	cy := fma32(float32(y+org[1])+0.5, isy, ty)
+	cy := kern.FMA32(float32(y+org[1])+0.5, isy, ty)
 	if sh.Rep&3 == 0 {
 		pipeBilerp(dst, f.pix, rowBytes, 0, w, 0, h, x+org[0], isx, tx, cy, cov)
 		return
@@ -897,7 +897,7 @@ func pipeRepeat(f *filler, dst []byte, x, y int, cov []byte) {
 	wy := [2]float32{1 - fy, fy}
 	rows := [2][]byte{f.pix[index(cy-0.5, h, repY)*rowBytes:], f.pix[index(cy+0.5, h, repY)*rowBytes:]}
 	for i := range len(dst) / 4 {
-		cx := fma32(float32(x+i+org[0])+0.5, isx, tx)
+		cx := kern.FMA32(float32(x+i+org[0])+0.5, isx, tx)
 		fx := fract(cx + 0.5)
 		wx := [2]float32{1 - fx, fx}
 		cols := [2]int{4 * index(cx-0.5, w, repX), 4 * index(cx+0.5, w, repX)}
@@ -907,7 +907,7 @@ func pipeRepeat(f *filler, dst []byte, x, y int, cov []byte) {
 				p := rows[j][cols[k]:]
 				wt := float32(wx[k] * wy[j])
 				for ch := range 4 {
-					s[ch] = fma32(wt, float32(p[ch])*(1/255.0), s[ch])
+					s[ch] = kern.FMA32(wt, float32(p[ch])*(1/255.0), s[ch])
 				}
 			}
 		}
@@ -919,7 +919,7 @@ func pipeRepeat(f *filler, dst []byte, x, y int, cov []byte) {
 		}
 		d := dst[4*i : 4*i+4]
 		for ch := range 4 {
-			v := fma32(float32(d[ch])*(1/255.0), 1-s[3], s[ch])
+			v := kern.FMA32(float32(d[ch])*(1/255.0), 1-s[3], s[ch])
 			d[ch] = byte(math.RoundToEven(float64(float32(min(max(v, 0), 1) * 255))))
 		}
 	}
@@ -937,7 +937,7 @@ func repeatIndex(v float32, n int) int {
 // pipeline.
 func pipeImage(f *filler, ax, ay *axis, rowBytes int, dst []byte, x, y int) {
 	org := f.fr.org
-	v := fma32(float32(y+org[1])+0.5, ay.inverse(), ay.translate(-org[1]))
+	v := kern.FMA32(float32(y+org[1])+0.5, ay.inverse(), ay.translate(-org[1]))
 	pipeBilerp(dst, f.pix, rowBytes, ax.off, ax.n, ay.off, ay.n, x+org[0], ax.inverse(), ax.translate(-org[0]), v, nil)
 }
 
@@ -952,7 +952,7 @@ func pipeBilerp(dst, pix []byte, rowBytes, offX, w, offY, h, d0 int, isx, tx, v 
 	rowA := pix[(offY+min(max(sy, 0), h-1))*rowBytes:]
 	rowB := pix[(offY+min(max(sy+1, 0), h-1))*rowBytes:]
 	for i := range len(dst) / 4 {
-		sx, t := kern.LowpCoord(fma32(float32(d0+i)+0.5, isx, tx))
+		sx, t := kern.LowpCoord(kern.FMA32(float32(d0+i)+0.5, isx, tx))
 		a, b := 4*(offX+min(max(sx, 0), w-1)), 4*(offX+min(max(sx+1, 0), w-1))
 		var s [4]uint16
 		for k := range 4 {

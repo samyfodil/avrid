@@ -120,7 +120,7 @@ func nearestTiled(xf *layout.Xform, pt *layout.Pattern, pix, cov, dst []byte, st
 	fw, fh := float32(tw), float32(th)
 	iw, ih := 1/fw, 1/fh
 	for y := max(r0, int(pt.Y)); y < min(r1, int(pt.Y+pt.H)); y++ {
-		iv := nearestIndex(wrapTile(fmaf(float32(y)+0.5, m[3], m[5]), fh, ih), fh)
+		iv := nearestIndex(wrapTile(kern.FMA32(float32(y)+0.5, m[3], m[5]), fh, ih), fh)
 		var crow []byte
 		if cov != nil {
 			crow = cov[(y-int(pt.Y))*int(pt.W)+lo-int(pt.X):][:hi-lo]
@@ -128,7 +128,7 @@ func nearestTiled(xf *layout.Xform, pt *layout.Pattern, pix, cov, dst []byte, st
 		src := pix[4*((iv+1)*lw+1):][:4*tw]
 		row := rgba[:4*(hi-lo)]
 		for i := range hi - lo {
-			iu := nearestIndex(wrapTile(fmaf(float32(lo+i)+0.5, m[0], m[4]), fw, iw), fw)
+			iu := nearestIndex(wrapTile(kern.FMA32(float32(lo+i)+0.5, m[0], m[4]), fw, iw), fw)
 			o, s := row[4*i:4*i+4:4*i+4], src[4*iu:4*iu+4:4*iu+4]
 			c := uint32(255)
 			if crow != nil {
@@ -145,11 +145,6 @@ func nearestTiled(xf *layout.Xform, pt *layout.Pattern, pix, cov, dst []byte, st
 		d := (y-y0)*stride + 4*lo
 		kern.Composite(dst[d:d+4*(hi-lo)], row, xf.Alpha)
 	}
-}
-
-// fmaf is a·b+c rounded once, as Skia's mad.
-func fmaf(a, b, c float32) float32 {
-	return float32(math.FMA(float64(a), float64(b), float64(c)))
 }
 
 // wrapTile is Skia's exclusive_repeat: v wrapped into [0, w).

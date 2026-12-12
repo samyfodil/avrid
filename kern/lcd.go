@@ -252,7 +252,7 @@ func lcdStride(w int) int { return 4*w - 2 }
 func LerpLCD(dst, src, mask []byte, gamma *[3]*[256]uint8) {
 	n := len(dst) / 4
 	src, mask = src[:4*n], mask[:3*n]
-	fma := func(a, b, c float32) float32 { return float32(math.FMA(float64(a), float64(b), float64(c))) }
+	fma := FMA32
 	for i := range n {
 		m := mask[3*i : 3*i+3 : 3*i+3]
 		if m[0]|m[1]|m[2] == 0 {

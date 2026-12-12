@@ -3,6 +3,7 @@ package kern
 import (
 	"bytes"
 	"math"
+	"math/big"
 	"math/rand/v2"
 	"testing"
 	"unsafe"
@@ -225,4 +226,163 @@ func TestGradientCoverRow(t *testing.T) {
 			}
 		}
 	}
+}
+
+// polarFloat is a position or matrix entry for GradientPolarTs: often
+// ordinary, sometimes zero of either sign, huge, tiny or not a number.
+func polarFloat(r *rand.Rand) float32 {
+	switch r.IntN(16) {
+	case 0:
+		return 0
+	case 1:
+		return float32(math.Copysign(0, -1))
+	case 2:
+		return float32(math.NaN())
+	case 3:
+		return float32(math.Inf(1 - 2*r.IntN(2)))
+	case 4:
+		return math.Float32frombits(r.Uint32())
+	case 5:
+		return float32(r.IntN(5) - 2)
+	}
+	return gradFloat(r, -2, 2)
+}
+
+func checkPolarTs(t *testing.T, r *rand.Rand, n int) {
+	t.Helper()
+	x := r.IntN(4000) - 2000
+	a, b, c, d := polarFloat(r)*0.01, polarFloat(r), polarFloat(r)*0.01, polarFloat(r)
+	if r.IntN(4) == 0 {
+		a, c = 0, 0
+	}
+	conic := r.IntN(3) != 0
+	bias, k := float32(0), float32(1)
+	if r.IntN(2) == 0 {
+		bias, k = polarFloat(r), polarFloat(r)
+	}
+	got, want := make([]float32, n), make([]float32, n)
+	GradientPolarTs(got, x, a, b, c, d, conic, bias, k)
+	gradPolarRef(want, x, a, b, c, d, conic, bias, k)
+	for i := range got {
+		// Which NaN a NaN input gives depends on the order of operands,
+		// which Go's compiler chooses; a NaN position draws nothing.
+		if math.Float32bits(got[i]) != math.Float32bits(want[i]) && !(got[i] != got[i] && want[i] != want[i]) {
+			t.Fatalf("conic %v x %d a %v b %v c %v d %v bias %v k %v: ts[%d] = %v (%#x), want %v (%#x)",
+				conic, x, a, b, c, d, bias, k, i, got[i], math.Float32bits(got[i]), want[i], math.Float32bits(want[i]))
+		}
+	}
+}
+
+func TestGradientPolarTs(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 10))
+	for range 20000 {
+		n := r.IntN(40)
+		if r.IntN(100) == 0 {
+			n = 2*chunk + 3
+		}
+		checkPolarTs(t, r, n)
+	}
+}
+
+func FuzzGradientPolarTs(f *testing.F) {
+	f.Add(uint64(1), uint8(17))
+	f.Fuzz(func(t *testing.T, seed uint64, n uint8) {
+		checkPolarTs(t, rand.New(rand.NewPCG(seed, 11)), int(n))
+	})
+}
+
+// TestSweepTurn checks the turns of the axes and diagonals, and the zeros
+// of either sign Go's min and max order.
+func TestSweepTurn(t *testing.T) {
+	negZero := float32(math.Copysign(0, -1))
+	for _, c := range []struct{ x, y, want float32 }{
+		{1, 0, 0}, {0, 1, 0.25}, {-1, 0, 0.5}, {0, -1, 0.75},
+		{0, 0, 0}, {negZero, 0, 0}, {negZero, 5, 0.25}, {5, negZero, 0},
+		{float32(math.NaN()), 1, 0}, {float32(math.Inf(1)), float32(math.Inf(1)), 0},
+	} {
+		if got := SweepTurn(c.x, c.y); math.Abs(float64(got-c.want)) > 1e-4 {
+			t.Errorf("SweepTurn(%v, %v) = %v, want %v", c.x, c.y, got, c.want)
+		}
+	}
+	if got := SweepTurn(1, 1); math.Abs(float64(got-0.125)) > 1e-4 {
+		t.Errorf("SweepTurn(1, 1) = %v, want 0.125", got)
+	}
+}
+
+func BenchmarkGradientPolarTs(b *testing.B) {
+	ts := make([]float32, 1024)
+	for b.Loop() {
+		GradientPolarTs(ts, 0, 0.01, -3, 0.002, 1.5, true, 0.1, 0.8)
+	}
+}
+
+func BenchmarkGradientPolarTsRef(b *testing.B) {
+	ts := make([]float32, 1024)
+	for b.Loop() {
+		gradPolarRef(ts, 0, 0.01, -3, 0.002, 1.5, true, 0.1, 0.8)
+	}
+}
+
+// exactFMA32 is a*b+c computed exactly and rounded once to float32.
+func exactFMA32(a, b, c float32) float32 {
+	if fa, fb, fc := float64(a), float64(b), float64(c); math.IsNaN(fa*fb+fc) || math.IsInf(fa, 0) || math.IsInf(fb, 0) || math.IsInf(fc, 0) {
+		return float32(fa*fb + fc)
+	}
+	x := new(big.Float).SetPrec(0).SetFloat64(float64(a))
+	x.SetPrec(2000).Mul(x, new(big.Float).SetFloat64(float64(b)))
+	x.Add(x, new(big.Float).SetFloat64(float64(c)))
+	f, _ := x.Float32()
+	return f
+}
+
+func checkFMA32(t *testing.T, a, b, c float32) {
+	t.Helper()
+	got, want := FMA32(a, b, c), exactFMA32(a, b, c)
+	if math.Float32bits(got) != math.Float32bits(want) && !(got != got && want != want) {
+		t.Fatalf("FMA32(%v, %v, %v) = %v (%#x), want %v (%#x)", a, b, c, got, math.Float32bits(got), want, math.Float32bits(want))
+	}
+}
+
+// fmaFloat is an operand for FMA32's tests: often near a midpoint of
+// float32's when multiplied, sometimes tiny, huge or subnormal.
+func fmaFloat(r *rand.Rand) float32 {
+	switch r.IntN(8) {
+	case 0:
+		return math.Float32frombits(r.Uint32())
+	case 1:
+		return math.Float32frombits(r.Uint32() & 0x807fffff)
+	case 2:
+		return float32(r.IntN(2000)-1000) + 0.5
+	case 3:
+		return float32(r.NormFloat64() * 1e-18)
+	}
+	return float32(r.NormFloat64())
+}
+
+func TestFMA32(t *testing.T) {
+	r := rand.New(rand.NewPCG(12, 13))
+	// 718.5 * 1.000000119 is a midpoint of float32's; a tiny c decides it.
+	checkFMA32(t, 718.5, math.Float32frombits(0x3f800001), 1e-30)
+	checkFMA32(t, 718.5, math.Float32frombits(0x3f800001), -1e-30)
+	checkFMA32(t, -718.5, -0.0029366016, 2.4286492e-18)
+	// (2^23+1)(2^23-1)*2^-196 = 2^-150 - 2^-196, just under the tie
+	// between subnormals 0x400001 and 0x400002, which rounding twice
+	// settles to even, upward.
+	a, b := float32(1<<23+1)*0x1p-98, float32(1<<23-1)*0x1p-98
+	if c := math.Float32frombits(0x400001); float32(math.FMA(float64(a), float64(b), float64(c))) == c {
+		t.Fatal("not a tie that rounding twice gets wrong")
+	}
+	checkFMA32(t, a, b, math.Float32frombits(0x400001))
+	checkFMA32(t, float32(math.Inf(1)), 2, 1)
+	checkFMA32(t, 3e38, 3e38, -1)
+	for range 300000 {
+		checkFMA32(t, fmaFloat(r), fmaFloat(r), fmaFloat(r))
+	}
+}
+
+func FuzzFMA32(f *testing.F) {
+	f.Add(uint32(0x44339000), uint32(0x3f800001), uint32(0x0da24260))
+	f.Fuzz(func(t *testing.T, a, b, c uint32) {
+		checkFMA32(t, math.Float32frombits(a), math.Float32frombits(b), math.Float32frombits(c))
+	})
 }

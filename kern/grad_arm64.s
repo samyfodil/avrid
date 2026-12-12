@@ -367,3 +367,98 @@ ts_store:
 
 ts_done:
 	RET
+
+// func gradPolar8(ts *float32, n int, x int32, a, b, c, d, kb, k float32, mode uint32)
+TEXT ·gradPolar8(SB), NOSPLIT, $0-48
+	MOVD   ts+0(FP), R0
+	MOVD   n+8(FP), R1
+	MOVW   x+16(FP), R2
+	VDUP   R2, V0.S4
+	MOVD   $0x0000000100000000, R3
+	VMOV   R3, V1.D[0]
+	MOVD   $0x0000000300000002, R3
+	VMOV   R3, V1.D[1]
+	VADD   V1.S4, V0.S4, V0.S4 // columns
+	FMOVS  a+20(FP), F1
+	VDUP   V1.S[0], V1.S4
+	FMOVS  b+24(FP), F2
+	VDUP   V2.S[0], V2.S4
+	FMOVS  c+28(FP), F3
+	VDUP   V3.S[0], V3.S4
+	FMOVS  d+32(FP), F4
+	VDUP   V4.S[0], V4.S4
+	FMOVS  kb+36(FP), F16
+	VDUP   V16.S[0], V16.S4
+	FMOVS  k+40(FP), F17
+	VDUP   V17.S[0], V17.S4
+	MOVWU  mode+44(FP), R4
+	MOVW   $4, R3
+	VDUP   R3, V18.S4
+	KDUP(0x3f000000, V19) // 0.5
+	KDUP(0x3f800000, V20) // 1
+	KDUP(0x3e800000, V21) // 0.25
+	KDUP(0xbbe72b6f, V22) // xy_to_unit_angle's polynomial
+	KDUP(0x3ccad79f, V23)
+	KDUP(0xbd5464d4, V24)
+	KDUP(0x3e22f0a9, V25)
+
+polar_loop:
+	CBZ    R1, polar_done
+	VSCVTF V0.S4, V5.S4
+	VFADD  V19.S4, V5.S4, V5.S4
+	VMOV   V2.B16, V6.B16
+	VFMLA  V1.S4, V5.S4, V6.S4 // u = px*a + b
+	VMOV   V4.B16, V7.B16
+	VFMLA  V3.S4, V5.S4, V7.S4 // v = px*c + d
+	TBNZ   $0, R4, polar_conic
+	VFMUL  V6.S4, V6.S4, V6.S4
+	VFMUL  V7.S4, V7.S4, V7.S4
+	VFADD  V7.S4, V6.S4, V6.S4
+	VFSQRT V6.S4, V6.S4
+	B      polar_store
+
+polar_conic:
+	VFCMLT $(0.0), V6.S4, V8.S4 // x < 0
+	VFNEG  V6.S4, V10.S4
+	VMOV   V6.B16, V11.B16
+	VBIT   V8.B16, V10.B16, V11.B16 // xa, -0 kept
+	VFCMLT $(0.0), V7.S4, V9.S4 // y < 0
+	VFNEG  V7.S4, V10.S4
+	VMOV   V7.B16, V12.B16
+	VBIT   V9.B16, V10.B16, V12.B16 // ya
+	VFMIN  V12.S4, V11.S4, V13.S4
+	VFMAX  V12.S4, V11.S4, V14.S4
+	VFDIV  V14.S4, V13.S4, V13.S4 // slope
+	VFMUL  V13.S4, V13.S4, V14.S4 // s
+	VFMUL  V22.S4, V14.S4, V15.S4
+	VFADD  V23.S4, V15.S4, V15.S4
+	VFMUL  V15.S4, V14.S4, V15.S4
+	VFADD  V24.S4, V15.S4, V15.S4
+	VFMUL  V15.S4, V14.S4, V15.S4
+	VFADD  V25.S4, V15.S4, V15.S4
+	VFMUL  V15.S4, V13.S4, V15.S4 // phi
+	VFCMGT V11.S4, V12.S4, V10.S4 // xa < ya
+	VFSUB  V15.S4, V21.S4, V13.S4
+	VBIT   V10.B16, V13.B16, V15.B16
+	VFSUB  V15.S4, V19.S4, V13.S4
+	VBIT   V8.B16, V13.B16, V15.B16
+	VFSUB  V15.S4, V20.S4, V13.S4
+	VBIT   V9.B16, V13.B16, V15.B16
+	VFCMEQ V15.S4, V15.S4, V10.S4 // NaN: 0
+	VAND   V10.B16, V15.B16, V15.B16
+	TBZ    $1, R4, polar_put
+	VMOV   V16.B16, V13.B16
+	VFMLA  V17.S4, V15.S4, V13.S4 // phi*k + k*bias
+	VMOV   V13.B16, V15.B16
+
+polar_put:
+	VMOV   V15.B16, V6.B16
+
+polar_store:
+	VST1.P [V6.S4], 16(R0)
+	VADD   V18.S4, V0.S4, V0.S4
+	SUB    $4, R1
+	B      polar_loop
+
+polar_done:
+	RET

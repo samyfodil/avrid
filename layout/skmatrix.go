@@ -1,6 +1,10 @@
 package layout
 
-import "math"
+import (
+	"math"
+
+	kernels "github.com/samyfodil/avrid/kern"
+)
 
 // skMatrix is an affine SkMatrix, sx kx tx / ky sy ty, whose products,
 // inverse and rotations round as Skia's do.
@@ -85,5 +89,5 @@ func skRotate(deg, px, py float32) skMatrix {
 
 // apply maps (x, y) by m as Skia's matrix_2x3 stage does.
 func (m skMatrix) apply(x, y float32) (float32, float32) {
-	return fma32(x, m[0], fma32(y, m[1], m[2])), fma32(x, m[3], fma32(y, m[4], m[5]))
+	return kernels.FMA32(x, m[0], kernels.FMA32(y, m[1], m[2])), kernels.FMA32(x, m[3], kernels.FMA32(y, m[4], m[5]))
 }

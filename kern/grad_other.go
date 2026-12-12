@@ -14,6 +14,10 @@ func gradRow8(dst *byte, ts, ds *float32, cov *byte, n int, gd *Grad, over bool)
 	gradRow(unsafe.Slice(dst, 4*n), unsafe.Slice(ts, n), unsafe.Slice(ds, n), c, gd, over)
 }
 
+func gradPolar8(ts *float32, n int, x int32, a, b, c, d, kb, k float32, mode uint32) {
+	panic("unreachable")
+}
+
 func gradTs8(ts *float32, n int, x int32, a, b, vv float32, radial bool) {
 	gradTsRef(unsafe.Slice(ts, n), int(x), a, b, vv, radial)
 }

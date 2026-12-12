@@ -478,15 +478,13 @@ func skXform(c, a byte, tf *[7]float32) byte {
 		v = 0
 	}
 	if v <= tf[4] {
-		v = fma32(tf[3], v, tf[6])
+		v = kern.FMA32(tf[3], v, tf[6])
 	} else {
-		v = float32(layout.ApproxPowf(fma32(tf[1], v, tf[2]), tf[0]) + tf[5])
+		v = float32(layout.ApproxPowf(kern.FMA32(tf[1], v, tf[2]), tf[0]) + tf[5])
 	}
 	v = float32(v * af)
 	return byte(math.RoundToEven(float64(float32(min(max(v, 0), 1) * 255))))
 }
-
-func fma32(a, b, c float32) float32 { return float32(math.FMA(float64(a), float64(b), float64(c))) }
 
 // svgOp reports whether op is an SVG filter, and its program.
 func svgOp(op *style.FilterOp) (pagemem.Ref, bool) {

@@ -526,12 +526,7 @@ func softLight(s, sa, d, da float32) float32 {
 
 // The non-separable modes as Skia's raster pipeline computes them, on
 // premultiplied colors.
-
-func fma32(a, b, c float32) float32 {
-	return float32(math.FMA(float64(a), float64(b), float64(c)))
-}
-
-func lum(c [3]float32) float32 { return fma32(c[0], 0.30, fma32(c[1], 0.59, c[2]*0.11)) }
+func lum(c [3]float32) float32 { return kern.FMA32(c[0], 0.30, kern.FMA32(c[1], 0.59, c[2]*0.11)) }
 
 func sat(c [3]float32) float32 { return max(c[0], c[1], c[2]) - min(c[0], c[1], c[2]) }
 
@@ -558,10 +553,10 @@ func clipColor(c [3]float32, a float32) [3]float32 {
 	low, high := mn < 0 && l-mn != 0, mx > a && mx-l != 0
 	for k := range c {
 		if low {
-			c[k] = fma32(mnScale, c[k]-l, l)
+			c[k] = kern.FMA32(mnScale, c[k]-l, l)
 		}
 		if high {
-			c[k] = fma32(mxScale, c[k]-l, l)
+			c[k] = kern.FMA32(mxScale, c[k]-l, l)
 		}
 		c[k] = max(c[k], 0)
 	}

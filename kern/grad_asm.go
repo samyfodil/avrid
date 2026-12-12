@@ -13,6 +13,12 @@ func gradRow8(dst *byte, ts, ds *float32, cov *byte, n int, gd *Grad, over bool)
 //go:noescape
 func gradTs8(ts *float32, n int, x int32, a, b, vv float32, radial bool)
 
+// gradPolar8 takes n positions, a multiple of 8; mode bit 0 is conic,
+// bit 1 that kb and k apply, kb being k*bias.
+//
+//go:noescape
+func gradPolar8(ts *float32, n int, x int32, a, b, c, d, kb, k float32, mode uint32)
+
 // coverMask8 takes n pixels, a multiple of 8.
 //
 //go:noescape

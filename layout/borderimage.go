@@ -482,7 +482,7 @@ func (e *engine) tileBitmap(pix pagemem.Ref, sub [4]int32, size [2]int32, d [2]f
 		if cy == 0 {
 			break
 		}
-		v := fma32(float32(y)+0.5, inv[1], 0)
+		v := kernels.FMA32(float32(y)+0.5, inv[1], 0)
 		sy, ty := kernels.LowpCoord(v)
 		rowA, rowB := in[clampTo(sy, sub[1], sub[3])*stride:], in[clampTo(sy+1, sub[1], sub[3])*stride:]
 		row := out[y*os:]
@@ -491,7 +491,7 @@ func (e *engine) tileBitmap(pix pagemem.Ref, sub [4]int32, size [2]int32, d [2]f
 			if cx == 0 {
 				break
 			}
-			u, p, c := fma32(float32(x)+0.5, inv[0], 0), row[4*x:4*x+4], cx*cy>>8
+			u, p, c := kernels.FMA32(float32(x)+0.5, inv[0], 0), row[4*x:4*x+4], cx*cy>>8
 			if highp {
 				highpSample(p, in, stride, sub, u, v, c)
 				continue
@@ -532,7 +532,7 @@ func highpSample(p, in []byte, stride int, sub [4]int32, u, v float32, c uint32)
 		for k := range 2 {
 			wt := wx[k] * wy[j]
 			for ch := range 4 {
-				s[ch] = fma32(wt, float32(in[ys[j]+xs[k]+ch])*(1/255.0), s[ch])
+				s[ch] = kernels.FMA32(wt, float32(in[ys[j]+xs[k]+ch])*(1/255.0), s[ch])
 			}
 		}
 	}

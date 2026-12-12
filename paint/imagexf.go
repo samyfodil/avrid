@@ -59,7 +59,7 @@ func imageXf(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1,
 				for i, a := range cov {
 					if a != 0 {
 						X, Y := float32(px-ox+i)+0.5, float32(py-oy)+0.5
-						u, v := fma32(X, inv[0], fma32(Y, inv[1], inv[2])), fma32(X, inv[3], fma32(Y, inv[4], inv[5]))
+						u, v := kern.FMA32(X, inv[0], kern.FMA32(Y, inv[1], inv[2])), kern.FMA32(X, inv[3], kern.FMA32(Y, inv[4], inv[5]))
 						if src.high {
 							src.floats(seg[4*i:4*i+4], u, v, a)
 						} else {
@@ -140,7 +140,7 @@ func (s *xsrc) floats(d []byte, u, v float32, a byte) {
 			q := rows[j][cols[k]:]
 			wt := float32(wx[k] * wy[j])
 			for ch := range 4 {
-				p[ch] = fma32(wt, float32(q[ch])*(1/255.0), p[ch])
+				p[ch] = kern.FMA32(wt, float32(q[ch])*(1/255.0), p[ch])
 			}
 		}
 	}
@@ -153,7 +153,7 @@ func (s *xsrc) floats(d []byte, u, v float32, a byte) {
 		}
 	}
 	for ch := range 4 {
-		v := fma32(float32(d[ch])*(1/255.0), 1-p[3], p[ch])
+		v := kern.FMA32(float32(d[ch])*(1/255.0), 1-p[3], p[ch])
 		d[ch] = byte(math.RoundToEven(float64(float32(min(max(v, 0), 1) * 255))))
 	}
 }
@@ -203,8 +203,8 @@ func (s *xsrc) upright(seg []byte, inv *[6]float32, rect *[4]float32, X, Y int, 
 		}
 		d := seg[4*i : 4*i+4]
 		if pipe {
-			u := fma32(float32(x)+0.5, inv[0], fma32(float32(Y)+0.5, inv[1], inv[2]))
-			v := fma32(float32(x)+0.5, inv[3], fma32(float32(Y)+0.5, inv[4], inv[5]))
+			u := kern.FMA32(float32(x)+0.5, inv[0], kern.FMA32(float32(Y)+0.5, inv[1], inv[2]))
+			v := kern.FMA32(float32(x)+0.5, inv[3], kern.FMA32(float32(Y)+0.5, inv[4], inv[5]))
 			if s.high {
 				s.floats(d, u, v, byte(min(a, 255)))
 			} else {
@@ -344,8 +344,8 @@ func (s *xsrc) clipped(seg, cov, starts []byte, inv *[6]float32, rect *[4]float3
 		}
 		d := seg[4*i : 4*i+4]
 		if pipe {
-			u := fma32(float32(x)+0.5, inv[0], fma32(float32(Y)+0.5, inv[1], inv[2]))
-			v := fma32(float32(x)+0.5, inv[3], fma32(float32(Y)+0.5, inv[4], inv[5]))
+			u := kern.FMA32(float32(x)+0.5, inv[0], kern.FMA32(float32(Y)+0.5, inv[1], inv[2]))
+			v := kern.FMA32(float32(x)+0.5, inv[3], kern.FMA32(float32(Y)+0.5, inv[4], inv[5]))
 			if s.high {
 				s.floats(d, u, v, m)
 			} else {

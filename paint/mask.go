@@ -170,9 +170,9 @@ func maskBlend(o []byte, c *[4]float32, op uint16) {
 		case layout.MaskOpIn:
 			v = c[i] * da
 		case layout.MaskOpXor:
-			v = fma32(c[i], 1-da, d*ia)
+			v = kern.FMA32(c[i], 1-da, d*ia)
 		default:
-			v = fma32(d, ia, c[i])
+			v = kern.FMA32(d, ia, c[i])
 		}
 		o[i] = unorm8(v)
 	}
@@ -246,7 +246,7 @@ func lumaAlpha(p []byte) uint32 {
 func luma(p []byte) float32 {
 	const k = 1.0 / 255
 	r, g, b := float32(p[0])*k, float32(p[1])*k, float32(p[2])*k
-	return min(max(fma32(r, 0.2126, fma32(g, 0.7152, fma32(b, 0.0722, 0))), 0), 1)
+	return min(max(kern.FMA32(r, 0.2126, kern.FMA32(g, 0.7152, kern.FMA32(b, 0.0722, 0))), 0), 1)
 }
 
 // layerShift is the whole-pixel offset from the canvas to the layer of

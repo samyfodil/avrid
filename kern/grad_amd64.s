@@ -495,3 +495,101 @@ ts_store:
 ts_done:
 	VZEROUPPER
 	RET
+
+// Skia's xy_to_unit_angle polynomial, highest term first, and a quarter.
+DATA gradSweep<>+0(SB)/4, $0xbbe72b6f
+DATA gradSweep<>+4(SB)/4, $0x3ccad79f
+DATA gradSweep<>+8(SB)/4, $0xbd5464d4
+DATA gradSweep<>+12(SB)/4, $0x3e22f0a9
+DATA gradSweep<>+16(SB)/4, $0x3e800000
+GLOBL gradSweep<>(SB), RODATA|NOPTR, $20
+
+// func gradPolar8(ts *float32, n int, x int32, a, b, c, d, kb, k float32, mode uint32)
+TEXT ·gradPolar8(SB), NOSPLIT, $0-48
+	MOVQ    ts+0(FP), DI
+	MOVQ    n+8(FP), CX
+	MOVL    x+16(FP), R8
+	VMOVD   R8, X0
+	VPBROADCASTD X0, Y0
+	VPADDD  gradLanes<>(SB), Y0, Y0 // columns
+	VBROADCASTSS a+20(FP), Y1
+	VBROADCASTSS b+24(FP), Y2
+	VBROADCASTSS c+28(FP), Y3
+	VBROADCASTSS d+32(FP), Y4
+	MOVL    mode+44(FP), AX
+	VXORPS  Y15, Y15, Y15
+
+polar_loop:
+	TESTQ   CX, CX
+	JZ      polar_done
+	VCVTDQ2PS Y0, Y5
+	VADDPS  gradHalf<>(SB), Y5, Y5
+	VMOVAPS Y5, Y6
+	VFMADD213PS Y2, Y1, Y5 // u = px*a + b
+	VFMADD213PS Y4, Y3, Y6 // v = px*c + d
+	TESTL   $1, AX
+	JNZ     polar_conic
+	VMULPS  Y5, Y5, Y5
+	VMULPS  Y6, Y6, Y6
+	VADDPS  Y6, Y5, Y5
+	VSQRTPS Y5, Y5
+	JMP     polar_store
+
+polar_conic:
+	VPBROADCASTD kSign, Y13
+	VCMPPS  $0x11, Y15, Y5, Y7  // x < 0
+	VANDPS  Y13, Y7, Y8
+	VXORPS  Y8, Y5, Y8          // xa, -0 kept
+	VCMPPS  $0x11, Y15, Y6, Y9  // y < 0
+	VANDPS  Y13, Y9, Y10
+	VXORPS  Y10, Y6, Y10        // ya
+	VMINPS  Y10, Y8, Y11
+	VMINPS  Y8, Y10, Y12
+	VORPS   Y12, Y11, Y11       // min, -0 below 0 as Go's; NaN stays
+	VMAXPS  Y10, Y8, Y12
+	VMAXPS  Y8, Y10, Y13
+	VANDPS  Y13, Y12, Y12       // max, 0 above -0
+	VDIVPS  Y12, Y11, Y11       // slope
+	VMULPS  Y11, Y11, Y12       // s
+	VBROADCASTSS gradSweep<>+0(SB), Y13
+	VMULPS  Y13, Y12, Y13
+	VBROADCASTSS gradSweep<>+4(SB), Y14
+	VADDPS  Y14, Y13, Y13
+	VMULPS  Y13, Y12, Y13
+	VBROADCASTSS gradSweep<>+8(SB), Y14
+	VADDPS  Y14, Y13, Y13
+	VMULPS  Y13, Y12, Y13
+	VBROADCASTSS gradSweep<>+12(SB), Y14
+	VADDPS  Y14, Y13, Y13
+	VMULPS  Y13, Y11, Y13       // phi
+	VCMPPS  $0x11, Y10, Y8, Y12 // xa < ya
+	VBROADCASTSS gradSweep<>+16(SB), Y14
+	VSUBPS  Y13, Y14, Y11
+	VBLENDVPS Y12, Y11, Y13, Y13
+	VMOVUPS gradHalf<>(SB), Y14
+	VSUBPS  Y13, Y14, Y11
+	VBLENDVPS Y7, Y11, Y13, Y13
+	VMOVUPS gradOne<>(SB), Y14
+	VSUBPS  Y13, Y14, Y11
+	VBLENDVPS Y9, Y11, Y13, Y13
+	VCMPPS  $3, Y13, Y13, Y12   // NaN: 0
+	VANDNPS Y13, Y12, Y13
+	TESTL   $2, AX
+	JZ      polar_put
+	VBROADCASTSS k+40(FP), Y11
+	VBROADCASTSS kb+36(FP), Y12
+	VFMADD213PS Y12, Y11, Y13   // phi*k + k*bias
+
+polar_put:
+	VMOVAPS Y13, Y5
+
+polar_store:
+	VMOVUPS Y5, (DI)
+	VPADDD  gradEight<>(SB), Y0, Y0
+	ADDQ    $32, DI
+	SUBQ    $8, CX
+	JMP     polar_loop
+
+polar_done:
+	VZEROUPPER
+	RET

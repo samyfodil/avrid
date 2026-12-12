@@ -492,12 +492,12 @@ func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 	switch g.Skia {
 	case SkiaLinear:
 		sx, kx, tx := g.linear(ox, oy)
-		return fma32(px, sx, fma32(py, kx, tx))
+		return kernels.FMA32(px, sx, kernels.FMA32(py, kx, tx))
 	case SkiaConic:
 		return g.sweep(g.conic(ox, oy).apply(px, py))
 	}
 	sx, tx, sy, ty := g.radial(ox, oy)
-	u, v := fma32(px, sx, tx), fma32(py, sy, ty)
+	u, v := kernels.FMA32(px, sx, tx), kernels.FMA32(py, sy, ty)
 	return float32(math.Sqrt(float64(float32(u*u) + float32(v*v))))
 }
 
@@ -510,20 +510,17 @@ func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) {
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	py := float32(y) + 0.5
 	if g.Skia == SkiaConic {
-		m := g.conic(ox, oy)
-		for i := range ts {
-			ts[i] = g.sweep(m.apply(float32(x+i)+0.5, py))
-		}
+		g.polarRow(ts, x, py, g.conic(ox, oy))
 		return
 	}
 	if g.Skia != SkiaLinear {
 		sx, tx, sy, ty := g.radial(ox, oy)
-		v := fma32(py, sy, ty)
+		v := kernels.FMA32(py, sy, ty)
 		kernels.GradientTs(ts, x, sx, tx, float32(v*v), true)
 		return
 	}
 	sx, kx, tx := g.linear(ox, oy)
-	row := fma32(py, kx, tx)
+	row := kernels.FMA32(py, kx, tx)
 	if sx == 0 {
 		for i := range ts {
 			ts[i] = row
@@ -1262,12 +1259,6 @@ func (l *List) translate(from, to int, dx, dy int32) {
 	}
 }
 
-// fma32 is a*b+c rounded once, as Skia's raster pipeline computes mad
-// where the CPU fuses it.
-func fma32(a, b, c float32) float32 {
-	return float32(math.FMA(float64(a), float64(b), float64(c)))
-}
-
 // At is the premultiplied color Skia's raster pipeline stores for position
 // t at pixel (dx, dy) of the bitmap it draws into.
 func (g *Gradient) At(t float32, dx, dy int) uint32 {
@@ -1315,7 +1306,7 @@ func stageColor(stage, n uint32, ts []float32, f, b [][4]float32, unpremul bool,
 	i = min(i, uint32(len(f)-1))
 	var c [4]float32
 	for k := range c {
-		c[k] = fma32(s, f[i][k], b[i][k])
+		c[k] = kernels.FMA32(s, f[i][k], b[i][k])
 	}
 	if unpremul {
 		c[0], c[1], c[2] = c[0]*c[3], c[1]*c[3], c[2]*c[3]
@@ -1359,7 +1350,7 @@ func (s *Stops) Color(t float32) [4]float32 {
 func Dither(c [4]float32, dx, dy int) [4]float32 {
 	d := ditherD[(dy&7)<<3|dx&7]
 	for k := range 3 {
-		c[k] = min(max(fma32(d, 1.0/255, c[k]), 0), c[3])
+		c[k] = min(max(kernels.FMA32(d, 1.0/255, c[k]), 0), c[3])
 	}
 	return c
 }
@@ -1374,7 +1365,7 @@ var ditherD = func() (t [64]float32) {
 		x, y := uint32(i&7), uint32(i>>3)
 		y ^= x
 		m := (y&1)<<5 | (x&1)<<4 | (y&2)<<2 | (x&2)<<1 | (y&4)>>1 | (x&4)>>2
-		t[i] = fma32(float32(m), 2.0/128, -63.0/128)
+		t[i] = kernels.FMA32(float32(m), 2.0/128, -63.0/128)
 	}
 	return
 }()
@@ -1384,7 +1375,7 @@ var ditherD = func() (t [64]float32) {
 func SrcOver(p []byte, c [4]float32) {
 	ia := 1 - c[3]
 	for k := range 4 {
-		p[k] = byte(Unorm(fma32(float32(p[k])*(1.0/255), ia, c[k])))
+		p[k] = byte(Unorm(kernels.FMA32(float32(p[k])*(1.0/255), ia, c[k])))
 	}
 }
 
@@ -1448,17 +1439,18 @@ func (g *Gradient) xfRow(ts []float32, x, y, gx, gy int) {
 	}
 	m := skConcat(pts, inv)
 	py := float32(y) + 0.5
-	for i := range ts {
-		u, v := m.apply(float32(x+i)+0.5, py)
-		switch g.Skia {
-		case SkiaLinear:
-			ts[i] = u
-		case SkiaRadial:
-			ts[i] = float32(math.Sqrt(float64(float32(u*u) + float32(v*v))))
-		case SkiaConic:
-			ts[i] = g.sweep(u, v)
-		}
+	if g.Skia == SkiaLinear {
+		kernels.GradientTs(ts, x, m[0], kernels.FMA32(py, m[1], m[2]), 0, false)
+		return
 	}
+	g.polarRow(ts, x, py, m)
+}
+
+// polarRow sets ts to the radial or conic t of g at the pixels from
+// column x of the row whose center is py, which m maps to g's center.
+func (g *Gradient) polarRow(ts []float32, x int, py float32, m skMatrix) {
+	u, v := kernels.FMA32(py, m[1], m[2]), kernels.FMA32(py, m[4], m[5])
+	kernels.GradientPolarTs(ts, x, m[0], u, m[3], v, g.Skia == SkiaConic, g.Sweep[0], g.Sweep[1])
 }
 
 // conic is the matrix Skia maps pixels to a SkiaConic gradient's center
@@ -1484,27 +1476,9 @@ func (g *Gradient) conic(ox, oy float32) skMatrix {
 // sweep is the t of Skia's sweep gradient at (x, y) from its center: the
 // xy_to_unit_angle stage's turn, biased and scaled by g's Sweep.
 func (g *Gradient) sweep(x, y float32) float32 {
-	xa, ya := abs32(x), abs32(y)
-	slope := min(xa, ya) / max(xa, ya)
-	s := float32(slope * slope)
-	p := float32(s * -7.0547382347285747528076171875e-3)
-	p = float32(s * (2.476101927459239959716796875e-2 + p))
-	p = float32(s * (-5.185396969318389892578125e-2 + p))
-	phi := float32(slope * (0.15912117063999176025390625 + p))
-	if xa < ya {
-		phi = 0.25 - phi
-	}
-	if x < 0 {
-		phi = 0.5 - phi
-	}
-	if y < 0 {
-		phi = 1 - phi
-	}
-	if phi != phi {
-		phi = 0
-	}
+	phi := kernels.SweepTurn(x, y)
 	if b, k := g.Sweep[0], g.Sweep[1]; b != 0 || k != 1 {
-		phi = fma32(phi, k, float32(k*b))
+		phi = kernels.FMA32(phi, k, float32(k*b))
 	}
 	return phi
 }
