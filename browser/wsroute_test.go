@@ -22,10 +22,11 @@ import (
 // TestRouteWebSocketChrome routes a page's WebSockets and its context's:
 // mocked, passed through, with the messages each way rewritten, closed by
 // the page, the server or the route, with codes and reasons, closed by
-// the page as they open, in text and binary, as the page goes away, and for documents loaded before and
-// after a route was set up, as testdata/wsroute.want has Chrome
-// 143 do the same through Playwright 1.58: zz_loc/wsroute/wsroute.mjs,
-// with zz_loc/wsroute/srv the server below.
+// the page as they open, in text and binary, a frame's and a worker's,
+// as the page goes away, and for documents loaded before and after a
+// route was set up, as testdata/wsroute.want has Chrome 143 do the same
+// through Playwright 1.58: zz_loc/wsroute/wsroute.mjs, with
+// zz_loc/wsroute/srv the server below.
 func TestRouteWebSocketChrome(t *testing.T) {
 	page, err := os.ReadFile("testdata/wsroute.html")
 	if err != nil {
@@ -217,6 +218,10 @@ func TestRouteWebSocketChrome(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 	})
 	route(p, Glob("**/slowc"), func(ws *WebSocketRoute) { time.Sleep(300 * time.Millisecond) })
+	route(p, Glob("**/fmock"), func(ws *WebSocketRoute) {
+		r("frame", "routed "+ws.URL())
+		ws.SendText("mocked")
+	})
 	route(p, Glob("**/wmock"), func(ws *WebSocketRoute) {
 		r("worker", "routed "+ws.URL())
 		ws.SendText("mocked")
@@ -246,7 +251,7 @@ func TestRouteWebSocketChrome(t *testing.T) {
 		{"mockonclose", []string{"/mockonclose"}}, {"pass", []string{"/pass"}}, {"rewrite", []string{"/rewrite"}},
 		{"serverclose", []string{"/serverclose"}}, {"pageclose", []string{"/pageclose"}}, {"ctx", []string{"/ctxa", "/ctxpage"}},
 		{"plain", []string{"/plain"}}, {"refused", []string{"/refused"}}, {"early", []string{"/early"}}, {"slow", []string{"/slow"}},
-		{"slowc", []string{"/slowc"}}, {"worker", []string{"/wmock"}},
+		{"slowc", []string{"/slowc"}}, {"frame", []string{"/fmock"}}, {"worker", []string{"/wmock"}},
 		{"nav", []string{"/nav"}}, {"late2", []string{"/late2"}}}
 	for _, sc := range scenarios {
 		out = append(out, "== "+sc.name)

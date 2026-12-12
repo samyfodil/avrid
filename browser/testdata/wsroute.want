@@ -129,6 +129,12 @@ page: created 0 ws://HOST/slowc true
 page: closing 2
 page: close 3000 "early" true 3
 page: state 3
+== frame
+page: created 0 ws://HOST/fmock true
+page: open 1 protocol= extensions=
+page: message text mocked origin=ws://HOST
+page: close 1000 "" true 3
+route: routed ws://HOST/fmock
 == worker
 page: worker got hello /wmock
 server /wmock: open protocol=""

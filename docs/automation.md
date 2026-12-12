@@ -571,8 +571,8 @@ are not routed. The handler gets a `WebSocketRoute`, the page's side of the sock
 `TestRouteWebSocketChrome` checks this against Chrome 143 through Playwright 1.58, in process and
 in a child process: mocked sockets, passing through, messages rewritten each way, text and binary,
 closes by the page, the server and the route with codes and reasons, the page's as its socket
-opens, a refused server, a worker's socket, the document going away, and documents loaded before
-and after a route was set up.
+opens, a refused server, a frame's socket and a worker's, the document going away, and documents
+loaded before and after a route was set up.
 
 avrid enforces CORS on a page's http and https requests as Chrome does. While any route is set up
 it does as Playwright has Chrome do: a request that needs a preflight is let through without one

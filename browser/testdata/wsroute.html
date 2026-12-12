@@ -107,6 +107,16 @@ async function connecting(path) {
   await s.sleep(600); s.log.push('state ' + s.ws.readyState);
   return s.log;
 }
+async function frame() {
+  const f = document.createElement('iframe');
+  f.src = '/?frame';
+  const got = new Promise(r => addEventListener('message', e => r(e.data), { once: true }));
+  document.body.append(f);
+  const log = await got;
+  f.remove();
+  return log;
+}
+if (location.search === '?frame') late('/fmock').then(l => parent.postMessage(l, '*'));
 let navs;
 async function nav() {
   navs = sock('/nav');
