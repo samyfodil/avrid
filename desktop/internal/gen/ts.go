@@ -383,6 +383,11 @@ export const WindowSetMaxSize = (width, height) => window.runtime.WindowSetMaxSi
 export const WindowSetPosition = (x, y) => window.runtime.WindowSetPosition(x, y);
 export const WindowGetPosition = () => window.runtime.WindowGetPosition();
 export const WindowCenter = () => window.runtime.WindowCenter();
+export const OpenFileDialog = accept => window.runtime.OpenFileDialog(accept);
+export const OpenMultipleFilesDialog = accept => window.runtime.OpenMultipleFilesDialog(accept);
+export const OpenDirectoryDialog = () => window.runtime.OpenDirectoryDialog();
+export const SaveFileDialog = name => window.runtime.SaveFileDialog(name);
+export const MessageDialog = options => window.runtime.MessageDialog(options);
 export const Quit = () => window.runtime.Quit();
 `
 
@@ -400,5 +405,10 @@ export function WindowSetMaxSize(width: number, height: number): void;
 export function WindowSetPosition(x: number, y: number): void;
 export function WindowGetPosition(): Promise<{x: number, y: number} | null>;
 export function WindowCenter(): void;
+export function OpenFileDialog(accept?: string): Promise<string>;
+export function OpenMultipleFilesDialog(accept?: string): Promise<string[]>;
+export function OpenDirectoryDialog(): Promise<string>;
+export function SaveFileDialog(name?: string): Promise<string>;
+export function MessageDialog(options: {type?: 'info' | 'warning' | 'error' | 'question', title?: string, message?: string, cancel?: boolean}): Promise<boolean>;
 export function Quit(): void;
 `

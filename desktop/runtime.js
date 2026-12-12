@@ -5,7 +5,8 @@ const take = name => {
 	taken[name] = window[name];
 	delete window[name];
 };
-for (const op of ['emit', 'ready', 'title', 'quit', 'size', 'minSize', 'maxSize', 'move', 'center', 'getSize', 'getPosition'])
+for (const op of ['emit', 'ready', 'title', 'quit', 'size', 'minSize', 'maxSize', 'move', 'center', 'getSize', 'getPosition',
+	'openFile', 'openDirectory', 'saveFile', 'message'])
 	take(ops + op);
 for (const [path, types] of Object.entries(bindings))
 	for (const [type, methods] of Object.entries(types))
@@ -71,6 +72,12 @@ const runtime = {
 	WindowSetPosition: (x, y) => { op('move')(Number(x), Number(y)); },
 	WindowGetPosition: () => Promise.resolve(op('getPosition')()),
 	WindowCenter: () => { op('center')(); },
+	OpenFileDialog: accept => op('openFile')(String(accept ?? ''), false),
+	OpenMultipleFilesDialog: accept => op('openFile')(String(accept ?? ''), true),
+	OpenDirectoryDialog: () => op('openDirectory')(),
+	SaveFileDialog: name => op('saveFile')(String(name ?? '')),
+	MessageDialog: ({type = 'info', title = '', message = '', cancel = false} = {}) =>
+		op('message')(String(type), String(title), String(message), Boolean(cancel)),
 	Quit: () => { quit(); },
 };
 

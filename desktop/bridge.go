@@ -131,6 +131,9 @@ func (a *App) bindings() map[string]js.Func {
 			return js.Object{{Name: "x", Value: x}, {Name: "y", Value: y}}, nil
 		}),
 	}
+	for name, fn := range a.dialogOps() {
+		bs[name] = a.op(fn)
+	}
 	for _, t := range a.bound {
 		for _, m := range t.Methods {
 			bs[t.Page()+"."+m.Name] = a.op(func(c *js.Call) (any, error) { return m.Func(a.ctx, c) })

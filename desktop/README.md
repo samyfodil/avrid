@@ -63,6 +63,9 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `(*App).SetTitle(string)` | Sets the window's title. The page's `<title>` does not. |
 | `(*App).SetSize(w, h)`, `Size() (w, h)` | Asks for the window's size, px, within its bounds; the size it has. |
 | `(*App).SetMinSize(w, h)`, `SetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
+| `(*App).OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)` | The system's dialog to pick files of the types `accept` names, as a file input's attribute does (`"image/*,.pdf"`); their paths. |
+| `(*App).OpenDirectoryDialog()`, `SaveFileDialog(name)` | A folder to open; where to save a file, suggesting `name`, replacing one the user agreed to. |
+| `(*App).MessageDialog(kind, title, text, cancel)` | Tells the user `text` (`InfoMessage`, `WarningMessage`, `ErrorMessage`) with OK, or OK and Cancel, or asks a `QuestionMessage`, Yes or No; whether they chose OK or Yes. The dialogs return once the user closes them: show them from a goroutine of the program's, as the page's would wait for them, or from the page with the runtime's. |
 | `(*App).SetPosition(x, y)`, `Position() (x, y, ok)`, `Center()` | Move the window, its frame's top left corner from the main screen's; where it is. Wayland tells programs no positions and does not move them: `ok` is false there. |
 | `(*App).Emit(name, data any)` | Sends an event with `data` to its listeners in the page and in Go. |
 | `(*App).On(name, func(data any)) (off func())` | Listens for an event emitted on either side. |
@@ -260,6 +263,8 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `WindowSetSize(w, h)`, `WindowGetSize()` | Asks for the window's size; a promise of `{w, h}`. |
 | `WindowSetMinSize(w, h)`, `WindowSetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
 | `WindowSetPosition(x, y)`, `WindowGetPosition()`, `WindowCenter()` | Move the window; a promise of `{x, y}`, `null` where it is not known. |
+| `OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | The system's dialogs, as the `App`'s: a promise of the path, `""` if the user chose none, or of the paths. |
+| `MessageDialog({type, title, message, cancel})` | A message, `type` `info`, `warning`, `error` or `question`: a promise of whether the user chose OK or Yes. |
 | `Quit()` | Closes the window. |
 
 Events are one bus: an event reaches every listener of its name, in the page and in Go, whichever
@@ -320,4 +325,9 @@ program that runs a tab:
   window manager may choose another size, and Wayland's compositors place windows themselves.
   Sizes and positions are in px, points on macOS, with no scaling for high-DPI screens yet. No
   maximize or minimize from Go yet.
-- No file dialogs, menus, tray or multiple windows yet.
+- **Dialogs** are the system's: zenity's or kdialog's on Linux, AppKit's through `osascript` on
+  macOS, the shell's on Windows. The page's file inputs, `alert`, `confirm` and `prompt` use them
+  in an app's own window, where `Browser` does not answer them; the page waits for them, as for a
+  browser's. Windows has no dialog for a line of text: `prompt` gives `null` there. The runtime's
+  dialogs leave the page running, one goroutine of the app's showing them in turn.
+- No menus, tray or multiple windows yet.

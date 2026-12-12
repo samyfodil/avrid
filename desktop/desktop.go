@@ -115,6 +115,10 @@ type App struct {
 	title    string
 	retitle  bool
 	quitting bool
+	// dialogJobs are the dialogs the page asked for, which one goroutine
+	// shows, started as the first is.
+	dialogJobs chan func()
+	dialogs    sync.Once
 	// ops are what the app asked of its window since it last looked, and
 	// size and at what it was last; at is known once the window tells.
 	ops     []func(sizer) error
@@ -147,7 +151,7 @@ func New(opt Options) (*App, error) {
 		return nil, errors.New("desktop: no Assets, Handler or DevServer to serve the frontend")
 	}
 	a := &App{opt: opt, events: newEvents(), title: opt.Title, done: make(chan struct{}),
-		client: &http.Client{Timeout: requestTimeout}, size: [2]int{opt.Width, opt.Height}}
+		client: &http.Client{Timeout: requestTimeout}, size: [2]int{opt.Width, opt.Height}, dialogJobs: make(chan func())}
 	if opt.MinWidth > 0 || opt.MinHeight > 0 {
 		a.SetMinSize(opt.MinWidth, opt.MinHeight)
 	}
@@ -201,15 +205,17 @@ func (a *App) Run() error {
 		return err
 	}
 	defer win.Close()
-	return a.run(win)
+	return a.run(win, true)
 }
 
 // RunIn runs the app in win, a window the program made, or one no one
 // sees, as a test's, as Run runs it in a window of its own.
-func (a *App) RunIn(win browser.Window) error { return a.run(win) }
+func (a *App) RunIn(win browser.Window) error { return a.run(win, false) }
 
-// run runs the app in win.
-func (a *App) run(win browser.Window) error {
+// run runs the app in win: one of its own if own, which has the system's
+// dialogs answer the page's file inputs, alerts, confirms and prompts
+// where the app's Browser options do not.
+func (a *App) run(win browser.Window, own bool) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	defer cancel()
 	a.ctx = ctx
@@ -226,6 +232,12 @@ func (a *App) run(win browser.Window) error {
 	}
 	if opt.Navigation == nil {
 		opt.Navigation = stayHome
+	}
+	if own && opt.PickFiles == nil {
+		opt.PickFiles = window.PickFiles
+	}
+	if own && opt.Dialog == nil {
+		opt.Dialog = a.pageDialog
 	}
 	opt.Bindings = a.bindings()
 	maps.Copy(opt.Bindings, a.opt.Browser.Bindings)

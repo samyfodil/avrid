@@ -97,7 +97,7 @@ func start(t *testing.T, opt Options) (a *App, w *fakeWindow, p *Probe, stop fun
 	}
 	w = newFakeWindow()
 	done := make(chan error, 1)
-	go func() { done <- a.run(w) }()
+	go func() { done <- a.run(w, false) }()
 	stop = sync.OnceValue(func() error {
 		a.Quit()
 		select {
@@ -397,7 +397,7 @@ Report(lines);
 		"4",
 		"division by zero",
 		"local 7",
-		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,Quit,WindowCenter,WindowGetPosition,WindowGetSize,WindowSetMaxSize,WindowSetMinSize,WindowSetPosition,WindowSetSize,WindowSetTitle",
+		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,MessageDialog,OpenDirectoryDialog,OpenFileDialog,OpenMultipleFilesDialog,Quit,SaveFileDialog,WindowCenter,WindowGetPosition,WindowGetSize,WindowSetMaxSize,WindowSetMinSize,WindowSetPosition,WindowSetSize,WindowSetTitle",
 	})
 }
 

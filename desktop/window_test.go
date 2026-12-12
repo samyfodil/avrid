@@ -68,7 +68,7 @@ func TestWindow(t *testing.T) {
 	}
 	w := &sizedWindow{fakeWindow: newFakeWindow(), calls: make(chan string, 16)}
 	done := make(chan error, 1)
-	go func() { done <- a.run(w) }()
+	go func() { done <- a.run(w, false) }()
 	defer a.Quit()
 	expect := func(want string) {
 		t.Helper()
