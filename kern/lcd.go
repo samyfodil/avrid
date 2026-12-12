@@ -14,6 +14,39 @@ func BlendLCD(dst []byte, dstStride int, mask []byte, maskStride, w, h int, colo
 	if dstStride < 0 || maskStride < 0 || (h-1)*dstStride+4*w > len(dst) || (h-1)*maskStride+3*w > len(mask) {
 		panic("kern: BlendLCD outside its buffers")
 	}
+	// The kernel blends pixels with no coverage too, which leaves them as
+	// they are where every channel's weight for 0 is 0.
+	if !lcdAsm || w > chunk || scale[0][0]|scale[1][0]|scale[2][0] != 0 {
+		blendLCDRef(dst, dstStride, mask, maskStride, w, h, color, scale)
+		return
+	}
+	// The kernel reads a row's last block whole, past the row's end; the
+	// rows before full do so inside the buffers, and the rest blend their
+	// last block in a copy.
+	last := (w - 1) &^ (lcdBlock - 1)
+	full := h
+	for full > 0 && ((full-1)*maskStride+3*(last+lcdBlock) > len(mask) || (full-1)*dstStride+4*(last+lcdBlock) > len(dst)) {
+		full--
+	}
+	rows := chunk / w
+	for y := 0; y < full; y += rows {
+		blendLCDRows(&dst[y*dstStride], dstStride, &mask[y*maskStride], maskStride, w, min(rows, full-y), color, scale)
+	}
+	for y := full; y < h; y++ {
+		d, m := dst[y*dstStride:y*dstStride+4*w], mask[y*maskStride:y*maskStride+3*w]
+		if last > 0 {
+			blendLCDRows(&d[0], 0, &m[0], 0, last, 1, color, scale)
+		}
+		var db [4 * lcdBlock]byte
+		var mb [3 * lcdBlock]byte
+		copy(db[:], d[4*last:])
+		copy(mb[:], m[3*last:])
+		blendLCDRows(&db[0], 0, &mb[0], 0, w-last, 1, color, scale)
+		copy(d[4*last:], db[:])
+	}
+}
+
+func blendLCDRef(dst []byte, dstStride int, mask []byte, maskStride, w, h int, color uint32, scale *[3][256]uint8) {
 	sr, sg, sb := int32(color&0xff), int32(color>>8&0xff), int32(color>>16&0xff)
 	for y := range h {
 		d := dst[y*dstStride : y*dstStride+4*w]
