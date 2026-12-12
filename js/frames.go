@@ -572,7 +572,7 @@ func (r *Runtime) arrivedFrames() {
 		// A document has the referrer policy its Referrer-Policy header
 		// gives it, a srcdoc one its parent's, whose policy container it
 		// has.
-		popt.ReferrerPolicy = l.docPolicy
+		popt.ReferrerPolicy, popt.ReferrerPolicyError = l.docPolicy, page.HeaderReferrerPolicyError(l.header.Values("Referrer-Policy"))
 		if l.srcdoc {
 			popt.DocumentURL, popt.ReferrerPolicy = srcdocURL, r.page.ReferrerPolicy()
 		}
@@ -650,9 +650,6 @@ func (r *Runtime) arrivedFrames() {
 			continue
 		}
 		fd.rt = child
-		if msg := page.HeaderReferrerPolicyError(l.header.Values("Referrer-Policy")); msg != "" {
-			child.page.Console("error", msg)
-		}
 		if nav != nil {
 			nav.Done, nav.Runtime, nav.URL, nav.Status, nav.StatusText, nav.Header = true, child, l.at, l.status, l.statusText, l.header
 		}

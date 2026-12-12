@@ -15,10 +15,11 @@ import (
 )
 
 // TestReferrerPolicyChrome checks the Referer of each request, the
-// document.referrer of each document and the errors logged to the console
-// against Chrome 143 through Playwright 1.58, by referrer policy: the
-// document's, from its Referrer-Policy header, the last it knows of a
-// list, none from one with a token it cannot read, or from <meta
+// document.referrer of each document and the errors logged to the
+// console, in the order they are logged, against Chrome 143 through
+// Playwright 1.58, by referrer policy: the document's, from its
+// Referrer-Policy header, the last it knows of a list, none from one with
+// a token it cannot read, logged before its scripts run, or from <meta
 // name=referrer>, one token, its legacy keywords too, as it is put in the
 // document or changed, which an image a script makes goes by once the
 // script is done, and inherited by a srcdoc frame; an element's
@@ -29,8 +30,9 @@ import (
 // a Request made from another with options starts them over; the
 // one a style sheet's own requests have, from its URL, by its
 // Referrer-Policy header or the default one; the one module scripts'
-// imports have, from the importing module's URL; and each hop's, from
-// the Referer of the hop before, by the policy a redirect's
+// imports have, from the importing module's URL, and import()'s, from the
+// URL of the external script that calls it and by its policy; and each
+// hop's, from the Referer of the hop before, by the policy a redirect's
 // Referrer-Policy header sets for the next hop, and the document.referrer
 // of a document it leads to. Each page of testdata/refpolicy/pages.json is
 // loaded in turn, with OTHER another origin on the same server.
@@ -44,7 +46,7 @@ func TestReferrerPolicyChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
-	var seen []string
+	var seen, logged []string
 	var port string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/favicon.ico" {
@@ -89,7 +91,7 @@ func TestReferrerPolicyChrome(t *testing.T) {
 	p := newAutomatedOn(t, ContextOptions{}, srv)
 	p.OnConsole(func(m ConsoleMessage) {
 		mu.Lock()
-		seen = append(seen, strings.ReplaceAll("console "+m.Level+" "+m.Text, port, "P"))
+		logged = append(logged, strings.ReplaceAll("console "+m.Level+" "+m.Text, port, "P"))
 		mu.Unlock()
 	})
 	for _, name := range slices.Sorted(func(yield func(string) bool) {
@@ -105,7 +107,7 @@ func TestReferrerPolicyChrome(t *testing.T) {
 		time.Sleep(700 * time.Millisecond)
 	}
 	mu.Lock()
-	got := slices.Sorted(slices.Values(seen))
+	got := append(slices.Sorted(slices.Values(seen)), logged...)
 	mu.Unlock()
 	compareLines(t, "refpolicy", strings.Join(got, "\n"))
 }

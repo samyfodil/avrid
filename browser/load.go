@@ -469,16 +469,14 @@ func (b *Tab) start(to navigation, from string) {
 					opt.Referrer = js.DocumentReferrer(from, asked, v, to.policy, l.reply.Referrer)
 				}
 				popt.ReferrerPolicy = page.HeaderReferrerPolicy(l.reply.Header.Values("Referrer-Policy"))
+				popt.ReferrerPolicyError = page.HeaderReferrerPolicyError(l.reply.Header.Values("Referrer-Policy"))
 			}
 			rt, err = js.Parse(src, popt, opt)
-			if msg := page.HeaderReferrerPolicyError(l.reply.Header.Values("Referrer-Policy")); err == nil && msg != "" {
-				rt.Page().Console("error", msg)
-			}
 			return nil
 		}); perr != nil {
 			err = nil
 			// A page that crashes as it loads shows that it did.
-			opt.Refresh = ""
+			opt.Refresh, popt.ReferrerPolicyError = "", ""
 			rt, err = js.Parse(crashPage(perr), popt, opt)
 		}
 		if err == nil && (b.opt.PickFiles != nil || b.opt.chooser != nil) {

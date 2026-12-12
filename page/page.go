@@ -67,6 +67,10 @@ type Options struct {
 	// Referrer-Policy header gives it, "" for the default one, until a
 	// <meta name=referrer> sets another.
 	ReferrerPolicy string
+	// ReferrerPolicyError is the error a Referrer-Policy header that sets
+	// no policy logs to the console (HeaderReferrerPolicyError), which
+	// Open logs before the document is parsed.
+	ReferrerPolicyError string
 	// Timing, if set, is how the resource Resources last answered for
 	// url, or failed to, was fetched, which a live page notes for its
 	// scripts (TakeTimed).
@@ -641,6 +645,12 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	enc, src := html.DetectEncoding(src, opt.Charset, pa)
 	p.opt, p.enc = opt, enc
 	p.opt.bases, p.opt.hrefFrom, p.lastBase, p.baseAt = nil, "", baseFor(doc, 0, opt.BaseURL).String(), doc.BaseVersion()
+	// Chrome logs it as it commits the navigation, before the document's
+	// scripts run.
+	if opt.ReferrerPolicyError != "" {
+		p.Console("error", opt.ReferrerPolicyError)
+		p.opt.ReferrerPolicyError = ""
+	}
 	if live {
 		p.cache.init(&p.cacheArena)
 		p.opt.cache = &p.cache

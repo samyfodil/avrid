@@ -502,6 +502,10 @@ type Runtime struct {
 	// referrals are how the page fetches each module, by key, and what an
 	// inline module imports, by name.
 	referrals map[string]moduleReferral
+	// classics are the referrer policies of the external classic scripts
+	// the window ran, by URL, which what their import() calls ask for is
+	// fetched by.
+	classics map[string]string
 	// imports is the window's import map.
 	imports importMap
 	// cv are the canvas objects scripts made.
@@ -1495,6 +1499,10 @@ func (r *Runtime) exec(s page.Node) {
 		name, src = u, string(b)
 		if k, ok := r.scriptURL(u); ok {
 			name = k
+			if r.classics == nil {
+				r.classics = map[string]string{}
+			}
+			r.classics[k] = page.ReferrerPolicy(pol).Policy()
 		}
 	}
 	start := r.scriptBegins()
@@ -1618,6 +1626,17 @@ func (r *Runtime) resolveModule(req wjs.ModuleRequest) (string, error) {
 				ref, _ = moduleOf(req.Referrer)
 			}
 			r.referrals[key] = moduleReferral{ref, from.policy}
+		}
+	} else if policy, ok := r.classics[req.Referrer]; ok {
+		// What an external classic script's import() asks for has the
+		// script's URL as its referrer and the script's referrer policy, as
+		// HTML's HostLoadImportedModule has it from the script's base URL
+		// and fetch options.
+		if _, known := r.referrals[key]; !known {
+			if r.referrals == nil {
+				r.referrals = map[string]moduleReferral{}
+			}
+			r.referrals[key] = moduleReferral{req.Referrer, policy}
 		}
 	}
 	return key, nil
