@@ -31,7 +31,7 @@ given end tags.
 |---|---|---|---|
 | CSS2/abspos | 25 | 3 | 1 (scrolling 1) |
 | CSS2/floats | 114 | 9 | 0 |
-| CSS2/floats-clear | 210 | 3 | 1 (scrolling 1) |
+| CSS2/floats-clear | 202 | 11 | 1 (scrolling 1) |
 | CSS2/positioning | 514 | 6 | 0 |
 | CSS2/visufx | 50 | 3 | 0 |
 | CSS2/zindex | 29 | 2 | 0 |
@@ -39,7 +39,7 @@ given end tags.
 | css-display | 3 | 1 | 0 |
 | css-position | 64 | 43 | 9 (scrolling 9) |
 | css-position/static-position | 26 | 10 | 0 |
-| css-sizing/aspect-ratio | 247 | 22 | 0 |
+| css-sizing/aspect-ratio | 251 | 18 | 0 |
 | css-syntax | 1 | 0 | 0 |
 | css-values | 95 | 2 | 0 |
 | css-values/calc-size | 19 | 0 | 0 |
@@ -61,9 +61,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1811** | **128** | **11** |
+| **Total** | **1807** | **132** | **11** |
 
-Of the tests that run, 1811 of 1939 pass.
+Of the tests that run, 1807 of 1939 pass.
 
 ## Failing tests
 
@@ -73,8 +73,8 @@ By reason:
 |---|---|
 | changes the page from script, which is not run | 74 |
 | Chrome fails it too: avrid renders the test and the reference as Chrome does | 16 |
+| a float is not broken across columns, as the box of its height in the reference is | 8 |
 | an inline box broken across columns is one containing block for its absolute boxes, not one per column as in Chrome | 8 |
-| a block's own height is not broken across columns, only the lines and boxes in it | 4 |
 | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps | 3 |
 | print reftest (paged media) | 3 |
 | :visited never matches (no history) | 2 |
@@ -101,6 +101,14 @@ Each test:
 | CSS2/abspos/remove-block-between-inline-and-abspos.html | changes the page from script, which is not run |
 | CSS2/abspos/static-inside-table-cell.html | changes the page from script, which is not run |
 | CSS2/floats-clear/floats-124.xht | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines |
+| CSS2/floats-clear/floats-clear-multicol-000.html | a float is not broken across columns, as the box of its height in the reference is |
+| CSS2/floats-clear/floats-clear-multicol-001.html | a float is not broken across columns, as the box of its height in the reference is |
+| CSS2/floats-clear/floats-clear-multicol-002.html | a float is not broken across columns, as the box of its height in the reference is |
+| CSS2/floats-clear/floats-clear-multicol-003.html | a float is not broken across columns, as the box of its height in the reference is |
+| CSS2/floats-clear/floats-clear-multicol-balancing-000.html | a float is not broken across columns, as the box of its height in the reference is |
+| CSS2/floats-clear/floats-clear-multicol-balancing-001.html | a float is not broken across columns, as the box of its height in the reference is |
+| CSS2/floats-clear/floats-clear-multicol-balancing-002.html | a float is not broken across columns, as the box of its height in the reference is |
+| CSS2/floats-clear/floats-clear-multicol-balancing-003.html | a float is not broken across columns, as the box of its height in the reference is |
 | CSS2/floats-clear/margin-collapse-166.xht | changes the page from script, which is not run |
 | CSS2/floats-clear/remove-block-before-self-collapsing-sibling-with-clearance.html | changes the page from script, which is not run |
 | CSS2/floats/adjoining-floats-dynamic.html | changes the page from script, which is not run |
@@ -182,10 +190,6 @@ Each test:
 | css-sizing/aspect-ratio/block-aspect-ratio-024.html | changes the page from script, which is not run |
 | css-sizing/aspect-ratio/block-aspect-ratio-028.html | changes the page from script, which is not run |
 | css-sizing/aspect-ratio/block-aspect-ratio-031.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/block-aspect-ratio-052.html | a block's own height is not broken across columns, only the lines and boxes in it |
-| css-sizing/aspect-ratio/block-aspect-ratio-053.html | a block's own height is not broken across columns, only the lines and boxes in it |
-| css-sizing/aspect-ratio/block-aspect-ratio-054.html | a block's own height is not broken across columns, only the lines and boxes in it |
-| css-sizing/aspect-ratio/block-aspect-ratio-055.html | a block's own height is not broken across columns, only the lines and boxes in it |
 | css-sizing/aspect-ratio/flex-aspect-ratio-042.html | changes the page from script, which is not run |
 | css-sizing/aspect-ratio/flex-aspect-ratio-056.html | changes the page from script, which is not run |
 | css-sizing/aspect-ratio/grid-aspect-ratio-027.html | width: min-content is treated as fit-content |
@@ -326,14 +330,20 @@ Each test:
   column lacked until it fits, a break where orphans or an avoided break
   forbid it mended the same way; widows give way to orphans. Margins at a
   break are truncated, a spanner's collapse only with an adjacent
-  spanner's, and the last baseline is the lowest of the columns'. A box
-  broken across columns paints its background and borders in each, cut
-  open where it breaks, down to its column's bottom. Only lines, and boxes
-  that are not broken inside (formatting context roots, tables, replaced
-  elements), are broken between: a block's own height is not broken
-  across columns, a box with shadows, background images, rounded corners
-  or an outline paints whole in one column, and an inline box broken
-  across columns is one containing block for its absolute boxes.
+  spanner's, and the last baseline is the lowest of the columns'. Columns
+  break between lines and boxes that are not broken inside (formatting
+  context roots, tables, replaced elements), and inside a block's own
+  height (`height`, `min-height`, `aspect-ratio`) anywhere above its
+  bottom padding and border, which go to the next column whole, as
+  Chrome's `FinishFragmentation` breaks it; balanced columns take in the
+  content's overflow (`TestMulticolFragmentsChrome`). A box broken across
+  columns paints its background and borders in each, cut open where it
+  breaks, down to its column's bottom. Still not as in Chrome: a float is
+  not broken across columns; content after a box whose child overflows it
+  keeps its place in the flow rather than starting the column the
+  overflow ends in; a box with shadows, background images, rounded
+  corners or an outline paints whole in one column; and an inline box
+  broken across columns is one containing block for its absolute boxes.
 - 3D transforms: `translate3d()`, `translateZ()`, `scale3d()`,
   `scaleZ()`, `rotateX()`, `rotateY()`, `rotate3d()`, `matrix3d()`,
   `perspective()`, the `translate`, `rotate` (any axis) and `scale`

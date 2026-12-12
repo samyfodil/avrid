@@ -276,10 +276,12 @@ type engine struct {
 	widths    pagemem.Vec[widthEntry]
 	fragOrder pagemem.Vec[int32]
 	// colPieces are the pieces of the multi-column containers being laid
-	// out, colFirst the first of each of their columns and spanners, and
+	// out, colFirst the first of each of their columns and spanners, colAt
+	// where a column that begins inside its first piece begins, and
 	// colFrags and colRows those and the rows of columns.
 	colPieces pagemem.Vec[colPiece]
 	colFirst  pagemem.Vec[int32]
+	colAt     pagemem.Vec[float32]
 	colFrags  pagemem.Vec[colFrag]
 	colRows   pagemem.Vec[colRow]
 	colFrac   pagemem.Vec[[2]float32]
@@ -1782,6 +1784,7 @@ func (e *engine) flowBox(n dom.Ref, cx, cw, y float32, st *strut, floor float32,
 	s := e.style(sr)
 	ml, bw := e.hsize(n, s, cw)
 	x := cx + ml
+	p0 := e.colPieces.Len()
 	if s.Display == style.DisplayListItem && e.marker.active {
 		// Beside floats, a root moves.
 		e.marker.x = x + s.Border[style.Left] + s.Pad[style.Left]
@@ -1892,6 +1895,9 @@ func (e *engine) flowBox(n dom.Ref, cx, cw, y float32, st *strut, floor float32,
 		end += d
 	}
 	bottom := contentTop + h + s.Pad[style.Bottom] + s.Border[style.Bottom]
+	if e.colRec && h > content && s.Float == style.FloatNone && !e.outOfFlow(s) {
+		bottom = e.colSlack(p0, contentTop, contentTop+h, bottom)
+	}
 	if end > contentTop+h && e.xformRec == 0 {
 		// Content taller than the box overflows it, and the page grows.
 		y0 := snap(contentTop)

@@ -28,15 +28,18 @@ import (
 // A spanner (column-span: all) is a piece from the bottom of the columns
 // above it to the top of those below, its margins included: mb is its
 // bottom one, which collapses with a spanner's right below.
+//
+// A slack piece is a box's own height below its content, which a column
+// breaks anywhere above the bottom padding and border, its tail.
 type colPiece struct {
 	top, bottom, start float32
-	mb                 float32
+	mb, tail           float32
 	base               float32 // a line's baseline
 	para               int32   // the paragraph of a line, -1 for a box
 	line, lines        int32   // the line's index in it, and its lines
 	orphans, widows    int32
 	force, avoid       bool // a forced or avoided break before it
-	span               bool
+	span, slack        bool
 }
 
 // multicol is a multi-column container's columns: n of them w wide, gap
@@ -108,10 +111,11 @@ func (e *engine) multicolSizes(s *style.Style, mn, mx float32) (float32, float32
 
 // colFrag is a column or a spanner of a multi-column container: x its
 // offset right, top where it goes, h its row's height, lead whether it is
-// a row's first column.
+// a row's first column, mid whether it begins inside its first piece,
+// where at is.
 type colFrag struct {
-	x, top, h  float32
-	span, lead bool
+	x, top, h, at   float32
+	span, lead, mid bool
 }
 
 // colPin is commands c0 to c1 drawn for fragment k, wherever they are.
@@ -132,6 +136,7 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 	if e.colPieces.Cap() == 0 {
 		e.colPieces = pagemem.NewVec[colPiece](e.scratch, 64)
 		e.colFirst = pagemem.NewVec[int32](e.scratch, 8)
+		e.colAt = pagemem.NewVec[float32](e.scratch, 8)
 		e.colFrags = pagemem.NewVec[colFrag](e.scratch, 8)
 		e.colRows = pagemem.NewVec[colRow](e.scratch, 4)
 		e.colFrac = pagemem.NewVec[[2]float32](e.scratch, 8)
@@ -178,6 +183,11 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 		for k, f := range e.colFirst.Slice()[q0:] {
 			cx, start, to := frags[k].x, colStart(ps, f, &frags[k], y), frags[k].top
 			e.colFrac.Push([2]float32{cx - float32(snap(x+cx)-snap(x)), to - start - float32(snap(to)-snap(start))})
+			// The second layout moves the flow down by that at a column's
+			// start.
+			if frags[k].mid {
+				frags[k].at += e.colFrac.At(e.colFrac.Len() - 1)[1]
+			}
 		}
 		e.colPieces.Truncate(p0)
 		e.colMap = colMap{on: true, p0: p0, f0: q0, f1: e.colFirst.Len(), r0: k0, next: q0, y: y}
@@ -196,6 +206,8 @@ func (e *engine) columns(n dom.Ref, s *style.Style, mc multicol, x, y, height fl
 // the content laid out as one column from y.
 func colStart(ps []colPiece, i int32, f *colFrag, y float32) float32 {
 	switch {
+	case f.mid:
+		return f.at
 	case f.span:
 		return ps[i].top
 	case !f.lead:
@@ -233,8 +245,10 @@ func (e *engine) colPlan(ps []colPiece, s *style.Style, mc multicol, y, end, ful
 		f0 := e.colFirst.Len()
 		e.fillColumns(row, int32(i), start, stop, h)
 		for k := f0; k < e.colFirst.Len(); k++ {
-			e.colFrags.Push(colFrag{x: mc.at(k - f0), top: t, h: h, lead: k == f0})
+			at := *e.colAt.At(k - f0)
+			e.colFrags.Push(colFrag{x: mc.at(k - f0), top: t, h: h, at: at, lead: k == f0, mid: at != posInf})
 		}
+		e.colAt.Truncate(0)
 		if len(row) > 0 {
 			e.colRows.Push(colRow{top: t, h: h, n: e.colFirst.Len() - f0})
 		}
@@ -286,13 +300,26 @@ func (e *engine) colIndex() int {
 // colBreakShift is how far the flow moves down at the next piece, if it
 // begins a column.
 func (e *engine) colBreakShift() float32 {
+	return e.colShiftTo(e.colIndex(), false)
+}
+
+// colShiftTo is how far the flow moves down to the fragments begun before
+// piece i, or at it but not inside it, or with mid inside it too.
+func (e *engine) colShiftTo(i int, mid bool) float32 {
 	cm := &e.colMap
-	if !cm.on || !e.colRec || cm.next >= cm.f1 || int(*e.colFirst.At(cm.next)) != e.colIndex() {
+	if !cm.on || !e.colRec {
 		return 0
 	}
-	f := e.colFrac.At(cm.r0 + cm.next - cm.f0)[1]
-	d := f - cm.dy
-	cm.dy, cm.next = f, cm.next+1
+	var d float32
+	for cm.next < cm.f1 {
+		first := int(*e.colFirst.At(cm.next))
+		if first > i || first == i && !mid && e.colFrags.At(cm.next).mid {
+			break
+		}
+		f := e.colFrac.At(cm.r0 + cm.next - cm.f0)[1]
+		d += f - cm.dy
+		cm.dy, cm.next = f, cm.next+1
+	}
 	return d
 }
 
@@ -380,18 +407,20 @@ func (e *engine) columnHeight(ps []colPiece, n int, top, end, est, height float3
 	var runs [64]float32
 	var shares [64]int
 	nr := 0
-	start := top
+	start, low := top, ps[0].bottom
 	for i := range ps {
 		if i > 0 && ps[i].force {
 			if nr < len(runs) {
-				runs[nr] = ps[i-1].bottom - start
+				runs[nr] = low - start
 				nr++
 			}
-			start = ps[i].start
+			start, low = ps[i].start, ps[i].bottom
 		}
+		// A run reaches as low as its content overflows.
+		low = max(low, ps[i].bottom)
 	}
 	if nr < len(runs) {
-		runs[nr] = max(est, ps[len(ps)-1].bottom) - start
+		runs[nr] = max(est, low) - start
 		nr++
 	}
 	for k := nr; k < n; k++ {
@@ -409,7 +438,11 @@ func (e *engine) columnHeight(ps []colPiece, n int, top, end, est, height float3
 	}
 	h = float32(math.Ceil(float64(h)*64)) / 64
 	for i := range ps {
-		h = max(h, ps[i].bottom-ps[i].top)
+		if ps[i].slack {
+			h = max(h, ps[i].tail)
+		} else {
+			h = max(h, ps[i].bottom-ps[i].top)
+		}
 	}
 	if height != style.Auto {
 		h = min(h, height)
@@ -442,11 +475,22 @@ func (e *engine) columnHeight(ps []colPiece, n int, top, end, est, height float3
 func (e *engine) fillColumns(ps []colPiece, off int32, top, end, h float32) (float32, bool) {
 	short := float32(posInf)
 	bad := false
+	e.colAt.Truncate(0)
+	at := float32(posInf)
 	for k := 0; k < len(ps); {
 		e.colFirst.Push(off + int32(k))
+		e.colAt.Push(at)
 		start := top
-		if k > 0 {
+		switch {
+		case at != posInf:
+			start = at
+		case k > 0:
 			start = ps[k].start
+		}
+		at = posInf
+		if c := colCut(&ps[k], start, start+h); c > start {
+			short, at = min(short, ps[k].bottom-start-h), c
+			continue
 		}
 		j := k + 1
 		for j < len(ps) && !ps[j].force && ps[j].bottom-start <= h {
@@ -457,6 +501,10 @@ func (e *engine) fillColumns(ps []colPiece, off int32, top, end, h float32) (flo
 		}
 		if j < len(ps) && !ps[j].force {
 			short = min(short, ps[j].bottom-start-h)
+			if c := colCut(&ps[j], start, start+h); c > ps[j].top {
+				at, k = c, j
+				continue
+			}
 			// Widows give way to orphans.
 			b := j
 			for b > k && !colBreakable(ps, k, b, true) {
@@ -480,6 +528,20 @@ func (e *engine) fillColumns(ps []colPiece, off int32, top, end, h float32) (flo
 		k = j
 	}
 	return short, bad
+}
+
+// colCut is where a column from start to lim breaks slack piece p, which
+// goes on past lim, or start if it does not: at lim, or above p's tail,
+// which goes to the next column whole (Chrome's FinishFragmentation).
+func colCut(p *colPiece, start, lim float32) float32 {
+	if !p.slack || p.bottom <= lim {
+		return start
+	}
+	c := min(lim, p.bottom-p.tail)
+	if c <= p.top {
+		return start
+	}
+	return c
 }
 
 // colBreakable reports whether a column beginning with piece k may break
@@ -604,6 +666,26 @@ func (e *engine) colSlices(s *style.Style, bg int, x, top, w, bottom float32) bo
 	return true
 }
 
+// colSlack records the own height of a box with content from top, its
+// pieces from p0, below them to its content box's bottom at end and its
+// border box's at bottom, as a slack piece, and returns bottom moved down
+// as the second layout moves the flow to the last column it is in.
+func (e *engine) colSlack(p0 int, top, end, bottom float32) float32 {
+	if !e.colRec {
+		return bottom
+	}
+	for _, p := range e.colPieces.Slice()[p0:] {
+		top = max(top, p.bottom)
+	}
+	if end <= top {
+		return bottom
+	}
+	tail := bottom - end
+	bottom += e.colShiftTo(e.colIndex(), true)
+	e.colPiece(colPiece{top: top, bottom: bottom, tail: tail, para: -1, slack: true})
+	return bottom
+}
+
 // colLine records a line of height h at l.y as a piece of a multi-column
 // container's content.
 func (e *engine) colLine(l *liner, h float32) {
@@ -670,7 +752,7 @@ func (e *engine) colBlock(n dom.Ref, s *style.Style, fc bool, cx, cw, y float32,
 		e.colMerge = merge
 		if ps := e.colPieces.Slice()[p0:]; len(ps) > 0 && avoid {
 			p := ps[0]
-			p.top, p.bottom, p.para = p.start, y, -1
+			p.top, p.bottom, p.para, p.slack = p.start, y, -1, false
 			for i := range ps {
 				p.bottom = max(p.bottom, ps[i].bottom)
 			}
