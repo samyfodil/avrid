@@ -2091,7 +2091,7 @@ func (e *engine) canvasBackground() (color uint32, from, root dom.Ref) {
 		if dark {
 			base = 0xff121212
 		}
-		if e.res != nil && e.res.Frame != FramePage && dark == (e.res.Frame == FrameDark) {
+		if e.res != nil && (e.res.Transparent || e.res.Frame != FramePage && dark == (e.res.Frame == FrameDark)) {
 			base = 0
 		}
 		if s := e.styleOf(html); has(s) {

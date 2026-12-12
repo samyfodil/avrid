@@ -107,7 +107,7 @@ func Paint(l *layout.List, fc *font.Cache, mem *pagemem.Memory, fb []byte, w, h 
 	}
 	p.layerFrames()
 	p.xformLayers(w, h)
-	p.addRuns(l.Order.Slice(), fb, w, h, l.Background, opt.Over)
+	p.addRuns(l.Order.Slice(), fb, w, h, premultiply(l.Background), opt.Over)
 	p.run()
 }
 

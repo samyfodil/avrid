@@ -459,6 +459,8 @@ type Page struct {
 	restoring *[2]float64
 	vbar      barState
 	barArena  pagemem.Arena
+	// transparent is SetTransparent's.
+	transparent bool
 	// pinScroll is set when the viewport, or a box that scrolls its
 	// overflow, scrolled since the boxes were placed.
 	pinScroll bool
@@ -918,6 +920,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		} else if opt.Frame != 0 {
 			res.Frame = uint8(opt.Frame)
 		}
+		res.Transparent = p.transparent && opt.frame == nil
 		res.Sel = sel
 		res.DocSel = p.selectable(docSel)
 		res.Scrolled = (p.live || p.view) && opt.Scrolled

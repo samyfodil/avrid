@@ -492,6 +492,17 @@ func (p *Page) HideBars(hide bool) {
 	}
 }
 
+// SetTransparent leaves the page's canvas no color under its root's
+// background, or puts its white back, as Chrome's default background is
+// made transparent and restored: where the page has no background of its
+// own it is then transparent, and its text grayscale antialiased.
+func (p *Page) SetTransparent(on bool) {
+	if on != p.transparent {
+		p.transparent = on
+		p.dirty, p.relayout, p.touchedAll = true, true, true
+	}
+}
+
 // viewBars reports whether the viewport shows its vertical and
 // horizontal scroll bars for list, laid out with those it shows, as Blink
 // decides: none where both may come and go and the content fits the

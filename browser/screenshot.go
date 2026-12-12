@@ -37,6 +37,10 @@ type ImageOptions struct {
 	// animations "disabled" does. Only those scripts make are listed yet,
 	// not CSS animations and transitions.
 	DisableAnimations bool
+	// OmitBackground takes a PNG transparent where the page has no
+	// background of its own, its text then grayscale antialiased, as
+	// Chrome draws it with its default background made transparent.
+	OmitBackground bool
 }
 
 // ScreenshotOptions change what Page.Screenshot takes, as Playwright's
@@ -111,6 +115,7 @@ func (p *Page) elementShot(ctx context.Context, tg target, o ImageOptions) ([]by
 		x, y = topPoint(t.rt, n, x, y)
 		const e = 1e-3
 		r := image.Rect(int(math.Floor(x+e)), int(math.Floor(y+e)), int(math.Ceil(x+w-e)), int(math.Ceil(y+h-e)))
+		defer t.clear(o)()
 		if err := t.mask(o); err != nil {
 			return "", err
 		}
@@ -137,6 +142,7 @@ func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
 	defer show()
 	pg := t.rt.Page()
 	if !o.FullPage {
+		defer t.clear(o.ImageOptions)()
 		if err := t.mask(o.ImageOptions); err != nil {
 			return nil, err
 		}
@@ -161,6 +167,7 @@ func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
 	// Playwright measures the document first; Chrome then lays it out
 	// with no scroll bars to capture it.
 	w, h := pg.ScrollSize()
+	defer t.clear(o.ImageOptions)()
 	if err := t.mask(o.ImageOptions); err != nil {
 		return nil, err
 	}
@@ -201,6 +208,18 @@ func (t *Tab) readyShot(o ImageOptions) (restore func(), err error) {
 		}
 	}
 	return restore, nil
+}
+
+// clear leaves the page's canvas transparent for a PNG of o that omits
+// the background, as Playwright has Chrome's default background made
+// transparent, returning how to put it back.
+func (t *Tab) clear(o ImageOptions) (restore func()) {
+	if !o.OmitBackground || o.JPEG {
+		return func() {}
+	}
+	pg := t.rt.Page()
+	pg.SetTransparent(true)
+	return func() { pg.SetTransparent(false) }
 }
 
 // mask lays o's mask over what its locators find now, in each window
@@ -317,15 +336,42 @@ func encodeShot(img *image.RGBA, o ImageOptions) ([]byte, error) {
 		err := jpeg.Encode(&b, img, &jpeg.Options{Quality: min(q, 100)})
 		return b.Bytes(), err
 	}
-	err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img)
+	err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, straight(img))
 	return b.Bytes(), err
+}
+
+// straight is img, or with translucent pixels its colors unpremultiplied
+// as Chrome's PNG encoder has Skia's raster pipeline do it, in float32:
+// each byte times 1/255, the color times 1/alpha, and back to a byte
+// rounded half to even.
+func straight(img *image.RGBA) image.Image {
+	if img.Opaque() {
+		return img
+	}
+	const byteUnit = float32(1.0 / 255)
+	n := image.NewNRGBA(img.Rect)
+	w := 4 * img.Rect.Dx()
+	for y := range img.Rect.Dy() {
+		src, dst := img.Pix[y*img.Stride:][:w], n.Pix[y*n.Stride:][:w]
+		copy(dst, src)
+		for i := 0; i < w; i += 4 {
+			if a := src[i+3]; a != 0 && a != 255 {
+				scale := 1 / float32(float32(a)*byteUnit)
+				for k := range 3 {
+					v := min(float32(float32(float32(src[i+k])*byteUnit)*scale), 1)
+					dst[i+k] = byte(math.RoundToEven(float64(float32(v * 255))))
+				}
+			}
+		}
+	}
+	return n
 }
 
 // wire is o as the child process takes it.
 func (o ScreenshotOptions) wire() *browserv1.ScreenshotOptions {
 	w := &browserv1.ScreenshotOptions{FullPage: o.FullPage, Jpeg: o.JPEG, Quality: int32(o.Quality),
 		MaxHeight: int32(o.MaxHeight), Caret: o.Caret, MaskColor: o.MaskColor, Style: o.Style,
-		DisableAnimations: o.DisableAnimations}
+		DisableAnimations: o.DisableAnimations, OmitBackground: o.OmitBackground}
 	for _, l := range o.Mask {
 		w.Mask = append(w.Mask, l.target().wire())
 	}
@@ -338,7 +384,8 @@ func (o ScreenshotOptions) wire() *browserv1.ScreenshotOptions {
 // screenshotOptions are the ScreenshotOptions w gives, for page p.
 func screenshotOptions(p *Page, w *browserv1.ScreenshotOptions) (ScreenshotOptions, error) {
 	o := ScreenshotOptions{ImageOptions: ImageOptions{JPEG: w.GetJpeg(), Quality: int(w.GetQuality()), Caret: w.GetCaret(),
-		MaskColor: w.GetMaskColor(), Style: w.GetStyle(), DisableAnimations: w.GetDisableAnimations()},
+		MaskColor: w.GetMaskColor(), Style: w.GetStyle(), DisableAnimations: w.GetDisableAnimations(),
+		OmitBackground: w.GetOmitBackground()},
 		FullPage: w.GetFullPage(), MaxHeight: int(w.GetMaxHeight())}
 	if w.GetClipped() {
 		o.Clip = &Box{w.GetX(), w.GetY(), w.GetWidth(), w.GetHeight()}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
@@ -91,6 +92,14 @@ func rgba(m image.Image) *image.RGBA {
 	return r
 }
 
+// straightPix is m's pixels as straight, not premultiplied, RGBA bytes,
+// in an RGBA image for differ: as a PNG holds them.
+func straightPix(m image.Image) *image.RGBA {
+	n := image.NewNRGBA(m.Bounds())
+	draw.Draw(n, n.Rect, m, m.Bounds().Min, draw.Src)
+	return &image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect}
+}
+
 // differ says how got differs from want, the first pixel and how many,
 // or nothing if they are the same.
 func differ(got, want *image.RGBA) string {
@@ -115,9 +124,9 @@ func differ(got, want *image.RGBA) string {
 	return fmt.Sprintf("%d pixels differ, first %s", n, first)
 }
 
-// TestScreenshotOptionsChrome checks Playwright's mask, maskColor and
-// style options against what Playwright 1.58 takes of Chrome 143, and that
-// the page is as it was after.
+// TestScreenshotOptionsChrome checks Playwright's mask, maskColor, style
+// and omitBackground options against what Playwright 1.58 takes of Chrome
+// 143, and that the page is as it was after.
 func TestScreenshotOptionsChrome(t *testing.T) {
 	ctx := context.Background()
 	load := func(name string) *Page {
@@ -145,7 +154,7 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d := differ(rgba(g), rgba(w)); d != "" {
+		if d := differ(straightPix(g), straightPix(w)); d != "" {
 			t.Errorf("%s: %s", name, d)
 		}
 	}
@@ -175,6 +184,15 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 		{"maskel", func(p *Page) ([]byte, error) {
 			return p.Locator("body").Screenshot(ctx, ImageOptions{Mask: []*Locator{p.Locator("#a"), p.Locator("#c")}})
 		}, "2  16"},
+		{"omit", func(p *Page) ([]byte, error) {
+			return p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{OmitBackground: true}})
+		}, "2  0"},
+		{"omitfull", func(p *Page) ([]byte, error) {
+			return p.Screenshot(ctx, ScreenshotOptions{FullPage: true, ImageOptions: ImageOptions{OmitBackground: true}})
+		}, "2  0"},
+		{"omitel", func(p *Page) ([]byte, error) {
+			return p.Locator("#c").Screenshot(ctx, ImageOptions{OmitBackground: true})
+		}, "2  0"},
 	} {
 		p := load("opts")
 		b, err := c.shot(p)
@@ -183,5 +201,33 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 		}
 		same("opts-"+c.name, b)
 		after(c.name, p, c.after)
+	}
+	// A background of the page's own shows as it is over nothing, and the
+	// page is white again after.
+	for _, name := range []string{"omit-tbg", "omit-body"} {
+		p := load(name)
+		b, err := p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{OmitBackground: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(name, b)
+	}
+	p := load("opts")
+	if _, err := p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{OmitBackground: true}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := p.Screenshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := png.Decode(bytes.NewReader(b)); err != nil || rgba(m).RGBAAt(300, 250) != (color.RGBA{255, 255, 255, 255}) {
+		t.Errorf("after a shot that omits the background, the page is not white: %v", err)
+	}
+	b, err = p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{OmitBackground: true, JPEG: true, Quality: 100}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := jpeg.Decode(bytes.NewReader(b)); err != nil || m.At(300, 250).(color.YCbCr).Y < 250 {
+		t.Errorf("a JPEG that omits the background is not white where the page has none: %v", err)
 	}
 }

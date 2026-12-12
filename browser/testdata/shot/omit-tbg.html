@@ -1,0 +1,12 @@
+<!doctype html><style>html{background:rgba(255,0,0,.3)} body{margin:8px;font:16px sans-serif}
+#a{position:absolute;left:20.3px;top:30.6px;width:50.5px;height:20.25px;background:#0a0}
+.b{display:inline-block;width:40px;height:15px;margin:3px;background:#00a}
+#c{position:absolute;left:200px;top:50px;width:60px;height:60px;background:rgba(255,0,0,.5);border-radius:10px}
+#anim{position:absolute;left:100px;top:150px;width:30px;height:30px;background:#c60;animation:spin 3s linear infinite}
+#fin{position:absolute;left:200px;top:150px;width:30px;height:30px;background:#06c;animation:mv 20s linear forwards}
+@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@keyframes mv{from{left:200px}to{left:350px}}
+#tall{height:900px}
+</style>
+<p>Hello text over nothing</p><div id=a></div><span class=b></span><span class=b></span>
+<div id=c></div><input value="field"><div id=tall></div>

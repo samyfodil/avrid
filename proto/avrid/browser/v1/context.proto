@@ -364,6 +364,7 @@ message ScreenshotOptions {
   string mask_color = 12;
   string style = 13;
   bool disable_animations = 14;
+  bool omit_background = 15;
 }
 
 message ScreenshotResponse {

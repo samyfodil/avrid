@@ -25,6 +25,9 @@ type Resources struct {
 	// Frame is what the document is: FramePage, or the document of a
 	// frame, FrameLight or FrameDark.
 	Frame uint8
+	// Transparent leaves the canvas no color under the root's background,
+	// as Chrome leaves it with its default background made transparent.
+	Transparent bool
 	// Boxes adds a CmdBox record for each element's box and each word, for
 	// finding what is at a point of the page.
 	Boxes bool

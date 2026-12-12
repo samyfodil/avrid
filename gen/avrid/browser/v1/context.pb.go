@@ -2834,6 +2834,7 @@ type ScreenshotOptions struct {
 	MaskColor         string                 `protobuf:"bytes,12,opt,name=mask_color,json=maskColor,proto3" json:"mask_color,omitempty"`
 	Style             string                 `protobuf:"bytes,13,opt,name=style,proto3" json:"style,omitempty"`
 	DisableAnimations bool                   `protobuf:"varint,14,opt,name=disable_animations,json=disableAnimations,proto3" json:"disable_animations,omitempty"`
+	OmitBackground    bool                   `protobuf:"varint,15,opt,name=omit_background,json=omitBackground,proto3" json:"omit_background,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -2962,6 +2963,13 @@ func (x *ScreenshotOptions) GetStyle() string {
 func (x *ScreenshotOptions) GetDisableAnimations() bool {
 	if x != nil {
 		return x.DisableAnimations
+	}
+	return false
+}
+
+func (x *ScreenshotOptions) GetOmitBackground() bool {
+	if x != nil {
+		return x.OmitBackground
 	}
 	return false
 }
@@ -6993,7 +7001,7 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\x11ScreenshotRequest\x12\x17\n" +
 	"\apage_id\x18\x01 \x01(\x04R\x06pageId\x12=\n" +
 	"\aoptions\x18\x02 \x01(\v2#.avrid.browser.v1.ScreenshotOptionsR\aoptions\x120\n" +
-	"\x06target\x18\x03 \x01(\v2\x18.avrid.browser.v1.TargetR\x06target\"\x89\x03\n" +
+	"\x06target\x18\x03 \x01(\v2\x18.avrid.browser.v1.TargetR\x06target\"\xb2\x03\n" +
 	"\x11ScreenshotOptions\x12\x1b\n" +
 	"\tfull_page\x18\x01 \x01(\bR\bfullPage\x12\x18\n" +
 	"\aclipped\x18\x02 \x01(\bR\aclipped\x12\f\n" +
@@ -7011,7 +7019,8 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\n" +
 	"mask_color\x18\f \x01(\tR\tmaskColor\x12\x14\n" +
 	"\x05style\x18\r \x01(\tR\x05style\x12-\n" +
-	"\x12disable_animations\x18\x0e \x01(\bR\x11disableAnimations\"*\n" +
+	"\x12disable_animations\x18\x0e \x01(\bR\x11disableAnimations\x12'\n" +
+	"\x0fomit_background\x18\x0f \x01(\bR\x0eomitBackground\"*\n" +
 	"\x12ScreenshotResponse\x12\x14\n" +
 	"\x05image\x18\x01 \x01(\fR\x05image\"*\n" +
 	"\x0fSnapshotRequest\x12\x17\n" +

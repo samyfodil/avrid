@@ -607,7 +607,11 @@ though the pixels it encodes are the same.
 pane, a fixed element with a closed shadow root, last in each document that holds some of it,
 with a box of `MaskColor` (`#F0F` unless set) at each one's bounding client rect, and takes it
 away after. `Style` is put last in each document and its open shadow roots while the shot is
-taken (`TestScreenshotOptionsChrome`). A full-page shot shows what boxes fixed in the viewport
+taken. `OmitBackground` takes a PNG with no white under the page, as Playwright has Chrome's
+default background made transparent: what the page has no background of its own under is
+transparent, and its text grayscale antialiased there, as it is in Chrome; the PNG holds its
+colors unpremultiplied as Chrome's encoder rounds them (`TestScreenshotOptionsChrome`). A JPEG
+keeps the white. A full-page shot shows what boxes fixed in the viewport
 draw past its right and bottom edges, such as a mask's boxes over what is below it, as Chrome's
 shot beyond the viewport does.
 
@@ -621,7 +625,7 @@ bars of Chrome on Linux, so the test runs Chrome with them shown. These differen
 - What boxes fixed in the viewport draw above or left of it does not show in a full-page shot,
   as a mask over what the page is scrolled past.
 - `DisableAnimations` stops only the animations scripts make, as `getAnimations` does not list
-  CSS animations and transitions yet; `omitBackground` is not there yet.
+  CSS animations and transitions yet.
 
 ## Locators
 
