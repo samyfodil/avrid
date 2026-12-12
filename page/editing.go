@@ -1,6 +1,7 @@
 package page
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -93,7 +94,7 @@ func (p *Page) editKey(t, h Node, key, code string, repeat bool, m Mods) {
 	case (key == "a" || key == "A") && (m.Ctrl || m.Meta):
 		p.onEdit(h, "selectAll", "")
 		return
-	case formatKeys[key] != "" && m == Mods{Ctrl: true}:
+	case formatKeys[key] != "" && command(m) == Mods{Ctrl: true}:
 		if h.plainOnly() {
 			return
 		}
@@ -263,10 +264,11 @@ func (n Node) BoxLevel() int {
 }
 
 // clipboardKey is the clipboard's op that key with modifiers m does, as
-// Chrome binds them on Linux and Windows: Control+C and Control+Insert
-// copy, Control+X and Shift+Delete cut, Control+V and Shift+Insert paste,
-// and Control+Shift+V pastes plain text.
+// Chrome binds them: Control+C and Control+Insert copy, Control+X and
+// Shift+Delete cut, Control+V and Shift+Insert paste, and Control+Shift+V
+// pastes plain text, Command for Control on macOS.
 func clipboardKey(key string, m Mods) string {
+	m = command(m)
 	ctrl, shift := m == Mods{Ctrl: true}, m == Mods{Shift: true}
 	switch {
 	case ctrl && (key == "c" || key == "C" || key == "Insert"):
@@ -346,4 +348,13 @@ func (n Node) ExecEdit(typ, data string) bool {
 		n.Dispatch(&Event{Type: "input", Bubbles: true, Trusted: true, InputType: typ, InputData: data})
 	}
 	return true
+}
+
+// command is m with Command and Control swapped on macOS, where Chrome
+// binds to Command the editing commands it binds to Control elsewhere.
+func command(m Mods) Mods {
+	if runtime.GOOS == "darwin" {
+		m.Ctrl, m.Meta = m.Meta, m.Ctrl
+	}
+	return m
 }

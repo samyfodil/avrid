@@ -2,6 +2,7 @@ package page
 
 import (
 	"math"
+	"runtime"
 	"strconv"
 )
 
@@ -315,13 +316,14 @@ func (p *Page) replayDrop(s undoStep, redo bool, typ string) {
 }
 
 // historyKey reports whether key with modifiers m undoes or redoes, as
-// Chrome binds them on Linux and Windows: Control+Z undoes, and
-// Control+Shift+Z and Control+Y redo.
+// Chrome binds them: Control+Z undoes, and Control+Shift+Z and, but on
+// macOS, Control+Y redo, Command for Control on macOS.
 func historyKey(key string, m Mods) (redo, ok bool) {
+	m = command(m)
 	switch {
 	case m == Mods{Ctrl: true} && (key == "z" || key == "Z"):
 		return false, true
-	case m == Mods{Ctrl: true, Shift: true} && (key == "z" || key == "Z"), m == Mods{Ctrl: true} && (key == "y" || key == "Y"):
+	case m == Mods{Ctrl: true, Shift: true} && (key == "z" || key == "Z"), m == Mods{Ctrl: true} && (key == "y" || key == "Y") && runtime.GOOS != "darwin":
 		return true, true
 	}
 	return false, false
