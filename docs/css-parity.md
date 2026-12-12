@@ -337,13 +337,19 @@ Each test:
   bottom padding and border, which go to the next column whole, as
   Chrome's `FinishFragmentation` breaks it; balanced columns take in the
   content's overflow (`TestMulticolFragmentsChrome`). A box broken across
-  columns paints its background and borders in each, cut open where it
-  breaks, down to its column's bottom. Still not as in Chrome: a float is
-  not broken across columns; content after a box whose child overflows it
-  keeps its place in the flow rather than starting the column the
-  overflow ends in; a box with shadows, background images, rounded
-  corners or an outline paints whole in one column; and an inline box
-  broken across columns is one containing block for its absolute boxes.
+  columns paints each piece as Blink paints a fragment with the sides it
+  includes, down to its column's bottom: its borders open and its corners
+  square where it breaks, its outer shadows cut off there, its background
+  images placed on the whole box less the borders of the sides the piece
+  has, and its outline whole around each piece. Still not as in Chrome: a
+  float is not broken across columns; content after a box whose child
+  overflows it keeps its place in the flow rather than starting the
+  column the overflow ends in; a gradient on a broken box can be a level
+  off, and so can a few pixels of the rounded corners of an outline on a
+  piece after the first and of a shadow with spread; an inset shadow is
+  not cut where the box breaks; a transformed box broken across columns
+  paints whole; and an inline box broken across columns is one
+  containing block for its absolute boxes.
 - 3D transforms: `translate3d()`, `translateZ()`, `scale3d()`,
   `scaleZ()`, `rotateX()`, `rotateY()`, `rotate3d()`, `matrix3d()`,
   `perspective()`, the `translate`, `rotate` (any axis) and `scale`

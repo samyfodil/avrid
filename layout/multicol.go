@@ -118,6 +118,13 @@ type colFrag struct {
 	span, lead, mid bool
 }
 
+// cutTop and cutBottom are the sides at which a box is broken across
+// columns.
+const (
+	cutTop = 1 << iota
+	cutBottom
+)
+
 // colPin is commands c0 to c1 drawn for fragment k, wherever they are.
 type colPin struct{ c0, c1, k int32 }
 
@@ -605,23 +612,26 @@ func (e *engine) moveToColumns(c0 int, ps []colPiece, firsts []int32, fs []colFr
 // just a background color and borders. It reports whether it did.
 func (e *engine) colSlices(s *style.Style, bg int, x, top, w, bottom float32) bool {
 	cm := &e.colMap
-	if !cm.on || !e.colRec || e.colMerge >= 0 || bg < 0 || s.Flags&style.Hidden != 0 || s.BgImage != 0 {
+	if !cm.on || !e.colRec || e.colMerge >= 0 || bg < 0 || s.Flags&style.Hidden != 0 {
 		return false
 	}
+	deco := s.BgImage != 0
 	if s.Ext != 0 {
 		ex := s.X(e.mem)
-		if ex.Shadow != 0 || ex.Native != 0 || ex.OutlineStyle != style.BorderNone && ex.OutlineWidth > 0 ||
-			e.xformRec != 0 && e.xformS == s || e.clipRec != 0 && e.clipS == s || e.backdropRec != 0 && e.backdropS == s {
+		if ex.Native != 0 || e.xformRec != 0 && e.xformS == s || e.clipRec != 0 && e.clipS == s || e.backdropRec != 0 && e.backdropS == s {
 			return false
 		}
-		if _, round := radii(ex, 1<<20, 1<<20); round {
-			return false
-		}
+		_, round := radii(ex, 1<<20, 1<<20)
+		deco = deco || round || ex.Shadow != 0 || ex.OutlineStyle != style.BorderNone && ex.OutlineWidth > 0
 	}
 	var starts [64]float32
 	ka, kb := e.colFragsOf(top, bottom, &starts)
 	if ka < 0 || kb <= ka {
 		return false
+	}
+	if deco {
+		e.colDecorate(s, bg, x, top, w, bottom, ka, kb, &starts)
+		return true
 	}
 	e.left, e.right = min(e.left, x), max(e.right, x+w)
 	key := e.list.key
@@ -684,6 +694,75 @@ func (e *engine) colSlack(p0 int, top, end, bottom float32) float32 {
 	bottom += e.colShiftTo(e.colIndex(), true)
 	e.colPiece(colPiece{top: top, bottom: bottom, tail: tail, para: -1, slack: true})
 	return bottom
+}
+
+// colDecorate draws box s as colSlices does, a box with rounded corners
+// or an outline: each piece as a box of its own, its corners square and
+// its borders open where it breaks, its outline whole, as Blink paints a
+// fragment with the sides it includes.
+func (e *engine) colDecorate(s *style.Style, bg int, x, top, w, bottom float32, ka, kb int, starts *[64]float32) {
+	cm := &e.colMap
+	fs := e.colFrags.Slice()[cm.f0:cm.f1]
+	key, hits := e.list.key, e.hits
+	piece := func(k int) (float32, float32) {
+		y0, y1 := top, bottom
+		if k > ka {
+			y0 = starts[k]
+		}
+		if k < kb {
+			y1 = starts[k] + fs[k].h
+		}
+		return y0, y1
+	}
+	var whole, before float32
+	for k := ka; k <= kb; k++ {
+		y0, y1 := piece(k)
+		whole += y1 - y0
+	}
+	for k := ka; k <= kb; k++ {
+		fx := e.colFrac.At(cm.r0 + k)[0]
+		y0, y1 := piece(k)
+		e.decoWhole = [2]float32{y0 - before, y0 - before + whole}
+		before += y1 - y0
+		cs := *s
+		e.decoCut = 0
+		if k > ka {
+			cs.Border[style.Top], cs.Pad[style.Top] = 0, 0
+			e.decoCut |= cutTop
+		}
+		if k < kb {
+			cs.Border[style.Bottom], cs.Pad[style.Bottom] = 0, 0
+			e.decoCut |= cutBottom
+		}
+		c0, slot, shadow := e.list.Cmds.Len(), bg, -1
+		shadows := s.X(e.mem).Shadow != 0
+		if k > ka {
+			// A piece's background, drawn after the box's content, paints
+			// right after the first's, under it.
+			e.list.setKey(e.own)
+			c0 = e.list.borders()
+			if shadows {
+				shadow = e.list.background(0)
+			}
+			slot = e.list.background(s.Background)
+			e.list.setKey(key)
+			e.hits = false
+		} else if shadows {
+			e.colPins.Push(colPin{c0: int32(bg) - 1, c1: int32(bg + 1), k: int32(k)})
+		} else {
+			e.colPins.Push(colPin{c0: int32(bg), c1: int32(bg + 1), k: int32(k)})
+		}
+		e.decorate(&cs, slot, x+fx, y0, w, y1-y0)
+		e.hits = hits
+		if shadow >= 0 {
+			e.list.anchor(shadow, bg)
+		}
+		if k > ka {
+			e.list.anchor(slot, bg)
+		}
+		e.colPins.Push(colPin{c0: int32(c0), c1: int32(e.list.Cmds.Len()), k: int32(k)})
+	}
+	e.decoCut = 0
 }
 
 // colLine records a line of height h at l.y as a piece of a multi-column

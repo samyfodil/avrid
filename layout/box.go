@@ -209,7 +209,7 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	n0 := e.list.Cmds.Len()
 	defer e.boxPen(bg, n0, [4]float32{x, y, x + w, y + h}, [4]int32{x0, y0, x1, y1})
 	ex := s.X(e.mem)
-	r, round := radii(ex, x1-x0, y1-y0)
+	r, round := cutRadii(ex, x1-x0, y1-y0, e.decoCut)
 	// The color is painted in the bottom layer's area.
 	clip, cr := [4]int32{x0, y0, x1, y1}, r
 	textClip := ex.BgFlags&style.BgClipText != 0
@@ -343,7 +343,13 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	}
 	outlined := ex.OutlineStyle != style.BorderNone && ex.OutlineWidth > 0
 	if outlined {
-		e.outline(s, ex, e.own/nPhases, x0, y0, x1, y1, &r)
+		or := r
+		if e.decoCut != 0 {
+			// Blink outlines each piece of a box broken across columns
+			// with all its corners.
+			or, _ = radii(ex, x1-x0, y1-y0)
+		}
+		e.outline(s, ex, e.own/nPhases, x0, y0, x1, y1, &or)
 	}
 	if e.decoN != 0 {
 		plain := ex.Native&style.NativeLook == 0 && !images && !bimg && !themed && !bleeds &&
@@ -399,6 +405,14 @@ func (e *engine) shadows(list []style.Shadow, inset bool, slot int, opaque bool,
 			sp = -sp
 		}
 		box := [4]float32{clip[0] + sh.X - sp, clip[1] + sh.Y - sp, clip[2] + sh.X + sp, clip[3] + sh.Y + sp}
+		// Where a box is broken across columns, Blink grows the shadow
+		// past the break and clips it there (AdjustRectForSideClipping).
+		if !inset && e.decoCut&cutTop != 0 {
+			box[1] -= max(sh.Y, 0) + sh.Blur
+		}
+		if !inset && e.decoCut&cutBottom != 0 {
+			box[3] += sh.Blur - min(sh.Y, 0)
+		}
 		var br [4][2]float32
 		for k, c := range cr {
 			if c[0] > 0 && c[1] > 0 {
@@ -431,6 +445,12 @@ func (e *engine) shadows(list []style.Shadow, inset bool, slot int, opaque bool,
 				max(outer[2], outer[2]+sh.X), max(outer[3], outer[3]+sh.Y),
 			}
 			e.blurInset(&m, outer, box, &br, clip, sigma)
+		}
+		if !inset && e.decoCut&cutTop != 0 {
+			area[1] = max(area[1], clip[1])
+		}
+		if !inset && e.decoCut&cutBottom != 0 {
+			area[3] = min(area[3], clip[3])
 		}
 		for k, v := range area {
 			area[k] = min(max(v, -farAway), farAway)
@@ -788,6 +808,13 @@ func borderWidths(s *style.Style) [4]int32 {
 // down together until adjacent ones fit (CSS Backgrounds 5.5). round
 // reports whether any corner is rounded.
 func radii(x *style.Ext, w, h int32) (r [4][2]float32, round bool) {
+	return cutRadii(x, w, h, 0)
+}
+
+// cutRadii is radii for a box broken across columns: cut has cutTop if it
+// is broken at its top, cutBottom at its bottom, which square those
+// corners before the radii are fitted (Blink's sides to include).
+func cutRadii(x *style.Ext, w, h int32, cut uint8) (r [4][2]float32, round bool) {
 	if !x.Rounded() {
 		return r, false
 	}
@@ -796,6 +823,12 @@ func radii(x *style.Ext, w, h int32) (r [4][2]float32, round bool) {
 		for k, v := range c {
 			r[i][k] = max(v+x.RadiusPct[i][k]*base[k]/100, 0)
 		}
+	}
+	if cut&cutTop != 0 {
+		r[0], r[1] = [2]float32{}, [2]float32{}
+	}
+	if cut&cutBottom != 0 {
+		r[2], r[3] = [2]float32{}, [2]float32{}
 	}
 	f := 1.0
 	fit := func(a, b, side float32) {

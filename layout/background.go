@@ -15,6 +15,13 @@ import (
 func (e *engine) bgImages(s *style.Style, x0, y0, x1, y1 int32, r *[4][2]float32, pick int) {
 	x := s.X(e.mem)
 	origin, clip, cr := e.bgAreas(x.BgFlags, s, [4]int32{x0, y0, x1, y1}, r)
+	if e.decoCut != 0 {
+		// A box broken across columns places its images on the whole
+		// box, as Blink stitches its pieces together, less the borders
+		// and padding of the sides this piece has.
+		wr := *r
+		origin, _, _ = e.bgAreas(x.BgFlags, s, [4]int32{x0, snap(e.decoWhole[0]), x1, snap(e.decoWhole[1])}, &wr)
+	}
 	dest := clip
 	if x.BgFlags&(style.BgClipPadding|style.BgClipContent) == 0 && s.Flags&style.Collapse == 0 {
 		// Blink leaves out of an image's destination the borders that

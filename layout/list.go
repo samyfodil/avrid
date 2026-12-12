@@ -1166,6 +1166,19 @@ func (l *List) after(bg, lo int) {
 	l.split()
 }
 
+// anchor moves the run of background slot, and what paints after it, to
+// paint after background bg.
+func (l *List) anchor(slot, bg int) {
+	ri := int(l.Cmds.At(slot).Mask - 1)
+	l.runs.At(ri).anchor = uint32(bg + 1)
+	p := &l.runs.At(int(l.Cmds.At(bg).Mask - 1)).after
+	for *p != 0 {
+		p = &l.runs.At(int(*p - 1)).after
+	}
+	*p = uint32(ri + 1)
+	l.split()
+}
+
 // openClip starts a clip inside the current one; its rectangle is set when
 // the box ends. xform is 1 + the stream index of the cmdXform of the
 // transformed box the clip is in, if any; a clip in one opened inside the

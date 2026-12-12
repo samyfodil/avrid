@@ -301,6 +301,11 @@ type engine struct {
 	colPend                    float32
 	colPara                    int32
 	colMerge                   int // the first piece of the box with break-inside: avoid being laid out, or -1
+	// decoCut is the sides at which the box decorate draws is broken
+	// across columns, and decoWhole the top and bottom it would have
+	// whole, where its piece is.
+	decoCut   uint8
+	decoWhole [2]float32
 	// The SVG shape being drawn (see svgpath.go), all made on first use.
 	svgPts     pagemem.Vec[font.Point]
 	svgSubs    pagemem.Vec[svgSub]
