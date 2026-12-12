@@ -118,6 +118,11 @@ type colFrag struct {
 	span, lead, mid bool
 }
 
+// maxColFrags is how many columns and spanners of a multi-column
+// container are drawn where they go; the content of any more is drawn in
+// the last.
+const maxColFrags = 64
+
 // cutTop and cutBottom are the sides at which a box is broken across
 // columns.
 const (
@@ -495,7 +500,10 @@ func (e *engine) fillColumns(ps []colPiece, off int32, top, end, h float32) (flo
 			start = ps[k].start
 		}
 		at = posInf
-		if c := colCut(&ps[k], start, start+h); c > start {
+		// Past the columns a container draws, a box's own height goes
+		// whole into the last.
+		split := e.colAt.Len() < maxColFrags
+		if c := colCut(&ps[k], start, start+h); split && c > start {
 			short, at = min(short, ps[k].bottom-start-h), c
 			continue
 		}
@@ -508,7 +516,7 @@ func (e *engine) fillColumns(ps []colPiece, off int32, top, end, h float32) (flo
 		}
 		if j < len(ps) && !ps[j].force {
 			short = min(short, ps[j].bottom-start-h)
-			if c := colCut(&ps[j], start, start+h); c > ps[j].top {
+			if c := colCut(&ps[j], start, start+h); split && c > ps[j].top {
 				at, k = c, j
 				continue
 			}
