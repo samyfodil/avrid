@@ -158,9 +158,12 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 			t.Errorf("%s: %s", name, d)
 		}
 	}
+	// after checks what the page has after a shot: an animation played
+	// again from the start is running in its first second, as frames may
+	// tick before the check runs.
 	after := func(name string, p *Page, want string) {
 		t.Helper()
-		if got := evalString(t, p, `() => document.documentElement.children.length + ' ' + document.getAnimations().map(a => a.playState + ':' + Math.round(a.currentTime)).join() + ' ' + scrollY`, nil); got != want {
+		if got := evalString(t, p, `() => document.documentElement.children.length + ' ' + document.getAnimations().map(a => a.playState + ':' + (a.playState == 'running' ? Math.floor(a.currentTime / 1000) : Math.round(a.currentTime))).join() + ' ' + scrollY`, nil); got != want {
 			t.Errorf("%s: after, %s, want %s", name, got, want)
 		}
 	}
