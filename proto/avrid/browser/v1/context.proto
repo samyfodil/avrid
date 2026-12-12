@@ -68,6 +68,9 @@ service ContextService {
   // WatchFileChooser has the page's file pickers sent to the parent as
   // events, in place of closing at once, while on is set.
   rpc WatchFileChooser(WatchFileChooserRequest) returns (WatchFileChooserResponse);
+  // WatchDownloads has the page's downloads sent to the parent as
+  // events while on is set.
+  rpc WatchDownloads(WatchDownloadsRequest) returns (WatchDownloadsResponse);
   // Clock makes a call on the context's clock.
   rpc Clock(ClockRequest) returns (ClockResponse);
 }
@@ -186,6 +189,7 @@ message EventsResponse {
     WebSocketRouteEvent web_socket_event = 12;
     PageOpened page_opened = 20;
     PageClosed page_closed = 21;
+    Download download = 22;
   }
 }
 
@@ -627,6 +631,8 @@ message Failure {
     KIND_STRICT = 10;
     // KIND_NET is a request failing as Chrome names it, net::net_code.
     KIND_NET = 11;
+    // KIND_DOWNLOAD_STARTING is a navigation that became a download.
+    KIND_DOWNLOAD_STARTING = 12;
   }
   Kind kind = 1;
   string message = 2;
@@ -931,3 +937,18 @@ message PageOpened {
 
 // PageClosed tells that the event's page closed, as its script closed it.
 message PageClosed {}
+
+message WatchDownloadsRequest {
+  uint64 page_id = 1;
+  bool on = 2;
+}
+
+message WatchDownloadsResponse {}
+
+// Download is a file the event's page downloaded from url, which Chrome
+// names name: body.
+message Download {
+  string url = 1;
+  string name = 2;
+  bytes body = 3;
+}

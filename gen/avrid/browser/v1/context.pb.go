@@ -216,6 +216,8 @@ const (
 	Failure_KIND_STRICT Failure_Kind = 10
 	// KIND_NET is a request failing as Chrome names it, net::net_code.
 	Failure_KIND_NET Failure_Kind = 11
+	// KIND_DOWNLOAD_STARTING is a navigation that became a download.
+	Failure_KIND_DOWNLOAD_STARTING Failure_Kind = 12
 )
 
 // Enum value maps for Failure_Kind.
@@ -233,6 +235,7 @@ var (
 		9:  "KIND_REFUSED",
 		10: "KIND_STRICT",
 		11: "KIND_NET",
+		12: "KIND_DOWNLOAD_STARTING",
 	}
 	Failure_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":       0,
@@ -247,6 +250,7 @@ var (
 		"KIND_REFUSED":           9,
 		"KIND_STRICT":            10,
 		"KIND_NET":               11,
+		"KIND_DOWNLOAD_STARTING": 12,
 	}
 )
 
@@ -1156,6 +1160,7 @@ type EventsResponse struct {
 	//	*EventsResponse_WebSocketEvent
 	//	*EventsResponse_PageOpened
 	//	*EventsResponse_PageClosed
+	//	*EventsResponse_Download
 	Event         isEventsResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1320,6 +1325,15 @@ func (x *EventsResponse) GetPageClosed() *PageClosed {
 	return nil
 }
 
+func (x *EventsResponse) GetDownload() *Download {
+	if x != nil {
+		if x, ok := x.Event.(*EventsResponse_Download); ok {
+			return x.Download
+		}
+	}
+	return nil
+}
+
 type isEventsResponse_Event interface {
 	isEventsResponse_Event()
 }
@@ -1372,6 +1386,10 @@ type EventsResponse_PageClosed struct {
 	PageClosed *PageClosed `protobuf:"bytes,21,opt,name=page_closed,json=pageClosed,proto3,oneof"`
 }
 
+type EventsResponse_Download struct {
+	Download *Download `protobuf:"bytes,22,opt,name=download,proto3,oneof"`
+}
+
 func (*EventsResponse_Console) isEventsResponse_Event() {}
 
 func (*EventsResponse_Error) isEventsResponse_Event() {}
@@ -1395,6 +1413,8 @@ func (*EventsResponse_WebSocketEvent) isEventsResponse_Event() {}
 func (*EventsResponse_PageOpened) isEventsResponse_Event() {}
 
 func (*EventsResponse_PageClosed) isEventsResponse_Event() {}
+
+func (*EventsResponse_Download) isEventsResponse_Event() {}
 
 // FileChooser is a file picker the page opened for the file input ref
 // names.
@@ -7932,6 +7952,156 @@ func (*PageClosed) Descriptor() ([]byte, []int) {
 	return file_avrid_browser_v1_context_proto_rawDescGZIP(), []int{124}
 }
 
+type WatchDownloadsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PageId        uint64                 `protobuf:"varint,1,opt,name=page_id,json=pageId,proto3" json:"page_id,omitempty"`
+	On            bool                   `protobuf:"varint,2,opt,name=on,proto3" json:"on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchDownloadsRequest) Reset() {
+	*x = WatchDownloadsRequest{}
+	mi := &file_avrid_browser_v1_context_proto_msgTypes[125]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchDownloadsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchDownloadsRequest) ProtoMessage() {}
+
+func (x *WatchDownloadsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_avrid_browser_v1_context_proto_msgTypes[125]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchDownloadsRequest.ProtoReflect.Descriptor instead.
+func (*WatchDownloadsRequest) Descriptor() ([]byte, []int) {
+	return file_avrid_browser_v1_context_proto_rawDescGZIP(), []int{125}
+}
+
+func (x *WatchDownloadsRequest) GetPageId() uint64 {
+	if x != nil {
+		return x.PageId
+	}
+	return 0
+}
+
+func (x *WatchDownloadsRequest) GetOn() bool {
+	if x != nil {
+		return x.On
+	}
+	return false
+}
+
+type WatchDownloadsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchDownloadsResponse) Reset() {
+	*x = WatchDownloadsResponse{}
+	mi := &file_avrid_browser_v1_context_proto_msgTypes[126]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchDownloadsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchDownloadsResponse) ProtoMessage() {}
+
+func (x *WatchDownloadsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_avrid_browser_v1_context_proto_msgTypes[126]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchDownloadsResponse.ProtoReflect.Descriptor instead.
+func (*WatchDownloadsResponse) Descriptor() ([]byte, []int) {
+	return file_avrid_browser_v1_context_proto_rawDescGZIP(), []int{126}
+}
+
+// Download is a file the event's page downloaded from url, which Chrome
+// names name: body.
+type Download struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Body          []byte                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Download) Reset() {
+	*x = Download{}
+	mi := &file_avrid_browser_v1_context_proto_msgTypes[127]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Download) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Download) ProtoMessage() {}
+
+func (x *Download) ProtoReflect() protoreflect.Message {
+	mi := &file_avrid_browser_v1_context_proto_msgTypes[127]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Download.ProtoReflect.Descriptor instead.
+func (*Download) Descriptor() ([]byte, []int) {
+	return file_avrid_browser_v1_context_proto_rawDescGZIP(), []int{127}
+}
+
+func (x *Download) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *Download) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Download) GetBody() []byte {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
 var File_avrid_browser_v1_context_proto protoreflect.FileDescriptor
 
 const file_avrid_browser_v1_context_proto_rawDesc = "" +
@@ -8010,7 +8180,7 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\x04body\x18\x01 \x01(\fR\x04body\x12\x16\n" +
 	"\x06failed\x18\x02 \x01(\bR\x06failed\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12-\n" +
-	"\x05reply\x18\x04 \x01(\v2\x17.avrid.browser.v1.ReplyR\x05reply\"\xc0\x06\n" +
+	"\x05reply\x18\x04 \x01(\v2\x17.avrid.browser.v1.ReplyR\x05reply\"\xfa\x06\n" +
 	"\x0eEventsResponse\x12\x17\n" +
 	"\apage_id\x18\x01 \x01(\x04R\x06pageId\x12\x1f\n" +
 	"\vquestion_id\x18\x02 \x01(\x04R\n" +
@@ -8031,7 +8201,8 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\vpage_opened\x18\x14 \x01(\v2\x1c.avrid.browser.v1.PageOpenedH\x00R\n" +
 	"pageOpened\x12?\n" +
 	"\vpage_closed\x18\x15 \x01(\v2\x1c.avrid.browser.v1.PageClosedH\x00R\n" +
-	"pageClosedB\a\n" +
+	"pageClosed\x128\n" +
+	"\bdownload\x18\x16 \x01(\v2\x1a.avrid.browser.v1.DownloadH\x00R\bdownloadB\a\n" +
 	"\x05event\";\n" +
 	"\vFileChooser\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x1a\n" +
@@ -8307,14 +8478,14 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
 	"\x05count\x18\x03 \x01(\x03R\x05count\x12\x10\n" +
-	"\x03box\x18\x04 \x03(\x01R\x03box\"\x98\x03\n" +
+	"\x03box\x18\x04 \x03(\x01R\x03box\"\xb4\x03\n" +
 	"\aFailure\x122\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1e.avrid.browser.v1.Failure.KindR\x04kind\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x14\n" +
 	"\x05stack\x18\x03 \x01(\tR\x05stack\x12\x1d\n" +
 	"\n" +
 	"refused_by\x18\x04 \x01(\x04R\trefusedBy\x12\x19\n" +
-	"\bnet_code\x18\x05 \x01(\tR\anetCode\"\xee\x01\n" +
+	"\bnet_code\x18\x05 \x01(\tR\anetCode\"\x8a\x02\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vKIND_CLOSED\x10\x01\x12\r\n" +
@@ -8328,7 +8499,8 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\fKIND_REFUSED\x10\t\x12\x0f\n" +
 	"\vKIND_STRICT\x10\n" +
 	"\x12\f\n" +
-	"\bKIND_NET\x10\v\"G\n" +
+	"\bKIND_NET\x10\v\x12\x1a\n" +
+	"\x16KIND_DOWNLOAD_STARTING\x10\f\"G\n" +
 	"\x14AddInitScriptRequest\x12\x17\n" +
 	"\apage_id\x18\x01 \x01(\x04R\x06pageId\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\"\x17\n" +
@@ -8516,14 +8688,22 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\apage_id\x18\x01 \x01(\x04R\x06pageId\x12\x14\n" +
 	"\x05shown\x18\x02 \x01(\bR\x05shown\"\f\n" +
 	"\n" +
-	"PageClosed*\xb0\x01\n" +
+	"PageClosed\"@\n" +
+	"\x15WatchDownloadsRequest\x12\x17\n" +
+	"\apage_id\x18\x01 \x01(\x04R\x06pageId\x12\x0e\n" +
+	"\x02on\x18\x02 \x01(\bR\x02on\"\x18\n" +
+	"\x16WatchDownloadsResponse\"D\n" +
+	"\bDownload\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04body\x18\x03 \x01(\fR\x04body*\xb0\x01\n" +
 	"\fNavigateKind\x12\x1d\n" +
 	"\x19NAVIGATE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12NAVIGATE_KIND_GOTO\x10\x01\x12\x18\n" +
 	"\x14NAVIGATE_KIND_RELOAD\x10\x02\x12\x16\n" +
 	"\x12NAVIGATE_KIND_BACK\x10\x03\x12\x19\n" +
 	"\x15NAVIGATE_KIND_FORWARD\x10\x04\x12\x1c\n" +
-	"\x18NAVIGATE_KIND_FRAME_GOTO\x10\x052\xeb\x1c\n" +
+	"\x18NAVIGATE_KIND_FRAME_GOTO\x10\x052\xd0\x1d\n" +
 	"\x0eContextService\x12E\n" +
 	"\x04Open\x12\x1d.avrid.browser.v1.OpenRequest\x1a\x1e.avrid.browser.v1.OpenResponse\x12O\n" +
 	"\x06Events\x12\x1f.avrid.browser.v1.EventsRequest\x1a .avrid.browser.v1.EventsResponse(\x010\x01\x12K\n" +
@@ -8571,7 +8751,8 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\tDropFiles\x12\".avrid.browser.v1.DropFilesRequest\x1a#.avrid.browser.v1.DropFilesResponse\x12T\n" +
 	"\tClipboard\x12\".avrid.browser.v1.ClipboardRequest\x1a#.avrid.browser.v1.ClipboardResponse\x12]\n" +
 	"\fSetClipboard\x12%.avrid.browser.v1.SetClipboardRequest\x1a&.avrid.browser.v1.SetClipboardResponse\x12i\n" +
-	"\x10WatchFileChooser\x12).avrid.browser.v1.WatchFileChooserRequest\x1a*.avrid.browser.v1.WatchFileChooserResponse\x12H\n" +
+	"\x10WatchFileChooser\x12).avrid.browser.v1.WatchFileChooserRequest\x1a*.avrid.browser.v1.WatchFileChooserResponse\x12c\n" +
+	"\x0eWatchDownloads\x12'.avrid.browser.v1.WatchDownloadsRequest\x1a(.avrid.browser.v1.WatchDownloadsResponse\x12H\n" +
 	"\x05Clock\x12\x1e.avrid.browser.v1.ClockRequest\x1a\x1f.avrid.browser.v1.ClockResponseB;Z9github.com/samyfodil/avrid/gen/avrid/browser/v1;browserv1b\x06proto3"
 
 var (
@@ -8587,7 +8768,7 @@ func file_avrid_browser_v1_context_proto_rawDescGZIP() []byte {
 }
 
 var file_avrid_browser_v1_context_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_avrid_browser_v1_context_proto_msgTypes = make([]protoimpl.MessageInfo, 125)
+var file_avrid_browser_v1_context_proto_msgTypes = make([]protoimpl.MessageInfo, 128)
 var file_avrid_browser_v1_context_proto_goTypes = []any{
 	(NavigateKind)(0),                   // 0: avrid.browser.v1.NavigateKind
 	(MouseRequest_Kind)(0),              // 1: avrid.browser.v1.MouseRequest.Kind
@@ -8719,6 +8900,9 @@ var file_avrid_browser_v1_context_proto_goTypes = []any{
 	(*ClockResponse)(nil),               // 127: avrid.browser.v1.ClockResponse
 	(*PageOpened)(nil),                  // 128: avrid.browser.v1.PageOpened
 	(*PageClosed)(nil),                  // 129: avrid.browser.v1.PageClosed
+	(*WatchDownloadsRequest)(nil),       // 130: avrid.browser.v1.WatchDownloadsRequest
+	(*WatchDownloadsResponse)(nil),      // 131: avrid.browser.v1.WatchDownloadsResponse
+	(*Download)(nil),                    // 132: avrid.browser.v1.Download
 }
 var file_avrid_browser_v1_context_proto_depIdxs = []int32{
 	88,  // 0: avrid.browser.v1.OpenRequest.storage_state:type_name -> avrid.browser.v1.StorageState
@@ -8743,152 +8927,155 @@ var file_avrid_browser_v1_context_proto_depIdxs = []int32{
 	105, // 19: avrid.browser.v1.EventsResponse.web_socket_event:type_name -> avrid.browser.v1.WebSocketRouteEvent
 	128, // 20: avrid.browser.v1.EventsResponse.page_opened:type_name -> avrid.browser.v1.PageOpened
 	129, // 21: avrid.browser.v1.EventsResponse.page_closed:type_name -> avrid.browser.v1.PageClosed
-	23,  // 22: avrid.browser.v1.RouteAsk.request:type_name -> avrid.browser.v1.FetchRequest
-	23,  // 23: avrid.browser.v1.NetEvent.request:type_name -> avrid.browser.v1.FetchRequest
-	24,  // 24: avrid.browser.v1.NetEvent.reply:type_name -> avrid.browser.v1.Reply
-	22,  // 25: avrid.browser.v1.FetchRequest.header:type_name -> avrid.browser.v1.Header
-	22,  // 26: avrid.browser.v1.Reply.header:type_name -> avrid.browser.v1.Header
-	0,   // 27: avrid.browser.v1.NavigateRequest.kind:type_name -> avrid.browser.v1.NavigateKind
-	67,  // 28: avrid.browser.v1.NavigateRequest.target:type_name -> avrid.browser.v1.Target
-	24,  // 29: avrid.browser.v1.NavigateResponse.response:type_name -> avrid.browser.v1.Reply
-	67,  // 30: avrid.browser.v1.EvaluateRequest.target:type_name -> avrid.browser.v1.Target
-	42,  // 31: avrid.browser.v1.ScreenshotRequest.options:type_name -> avrid.browser.v1.ScreenshotOptions
-	67,  // 32: avrid.browser.v1.ScreenshotRequest.target:type_name -> avrid.browser.v1.Target
-	67,  // 33: avrid.browser.v1.ScreenshotOptions.mask:type_name -> avrid.browser.v1.Target
-	67,  // 34: avrid.browser.v1.TextRequest.target:type_name -> avrid.browser.v1.Target
-	67,  // 35: avrid.browser.v1.ClickRequest.target:type_name -> avrid.browser.v1.Target
-	49,  // 36: avrid.browser.v1.ClickRequest.options:type_name -> avrid.browser.v1.PointerOptions
-	67,  // 37: avrid.browser.v1.HoverRequest.target:type_name -> avrid.browser.v1.Target
-	49,  // 38: avrid.browser.v1.HoverRequest.options:type_name -> avrid.browser.v1.PointerOptions
-	67,  // 39: avrid.browser.v1.FillRequest.target:type_name -> avrid.browser.v1.Target
-	67,  // 40: avrid.browser.v1.PressRequest.target:type_name -> avrid.browser.v1.Target
-	1,   // 41: avrid.browser.v1.MouseRequest.kind:type_name -> avrid.browser.v1.MouseRequest.Kind
-	2,   // 42: avrid.browser.v1.KeyboardRequest.kind:type_name -> avrid.browser.v1.KeyboardRequest.Kind
-	67,  // 43: avrid.browser.v1.SelectOptionRequest.target:type_name -> avrid.browser.v1.Target
-	67,  // 44: avrid.browser.v1.SetCheckedRequest.target:type_name -> avrid.browser.v1.Target
-	67,  // 45: avrid.browser.v1.ScrollIntoViewRequest.target:type_name -> avrid.browser.v1.Target
-	68,  // 46: avrid.browser.v1.Target.steps:type_name -> avrid.browser.v1.Step
-	69,  // 47: avrid.browser.v1.Step.match:type_name -> avrid.browser.v1.Match
-	70,  // 48: avrid.browser.v1.Step.role:type_name -> avrid.browser.v1.Role
-	68,  // 49: avrid.browser.v1.Step.sub:type_name -> avrid.browser.v1.Step
-	69,  // 50: avrid.browser.v1.Role.name:type_name -> avrid.browser.v1.Match
-	67,  // 51: avrid.browser.v1.WaitForURLRequest.target:type_name -> avrid.browser.v1.Target
-	74,  // 52: avrid.browser.v1.FramesResponse.frames:type_name -> avrid.browser.v1.FrameInfo
-	67,  // 53: avrid.browser.v1.ElementRequest.target:type_name -> avrid.browser.v1.Target
-	3,   // 54: avrid.browser.v1.Failure.kind:type_name -> avrid.browser.v1.Failure.Kind
-	82,  // 55: avrid.browser.v1.OriginState.local_storage:type_name -> avrid.browser.v1.NameValue
-	84,  // 56: avrid.browser.v1.OriginState.indexed_db:type_name -> avrid.browser.v1.IndexedDB
-	85,  // 57: avrid.browser.v1.IndexedDB.stores:type_name -> avrid.browser.v1.IndexedDBStore
-	86,  // 58: avrid.browser.v1.IndexedDBStore.records:type_name -> avrid.browser.v1.IndexedDBRecord
-	87,  // 59: avrid.browser.v1.IndexedDBStore.indexes:type_name -> avrid.browser.v1.IndexedDBIndex
-	81,  // 60: avrid.browser.v1.StorageState.cookies:type_name -> avrid.browser.v1.Cookie
-	83,  // 61: avrid.browser.v1.StorageState.origins:type_name -> avrid.browser.v1.OriginState
-	81,  // 62: avrid.browser.v1.CookiesResponse.cookies:type_name -> avrid.browser.v1.Cookie
-	81,  // 63: avrid.browser.v1.AddCookiesRequest.cookies:type_name -> avrid.browser.v1.Cookie
-	88,  // 64: avrid.browser.v1.StorageStateResponse.state:type_name -> avrid.browser.v1.StorageState
-	22,  // 65: avrid.browser.v1.RouteFetchRequest.header:type_name -> avrid.browser.v1.Header
-	22,  // 66: avrid.browser.v1.RouteFetchResponse.header:type_name -> avrid.browser.v1.Header
-	104, // 67: avrid.browser.v1.WebSocketRouteEvent.message:type_name -> avrid.browser.v1.WebSocketMessage
-	104, // 68: avrid.browser.v1.WebSocketRouteCallRequest.message:type_name -> avrid.browser.v1.WebSocketMessage
-	22,  // 69: avrid.browser.v1.SetExtraHTTPHeadersRequest.headers:type_name -> avrid.browser.v1.Header
-	67,  // 70: avrid.browser.v1.SetInputFilesRequest.target:type_name -> avrid.browser.v1.Target
-	114, // 71: avrid.browser.v1.SetInputFilesRequest.files:type_name -> avrid.browser.v1.InputFile
-	67,  // 72: avrid.browser.v1.DropFilesRequest.target:type_name -> avrid.browser.v1.Target
-	114, // 73: avrid.browser.v1.DropFilesRequest.files:type_name -> avrid.browser.v1.InputFile
-	119, // 74: avrid.browser.v1.ClipboardResponse.items:type_name -> avrid.browser.v1.ClipboardItem
-	119, // 75: avrid.browser.v1.SetClipboardRequest.items:type_name -> avrid.browser.v1.ClipboardItem
-	4,   // 76: avrid.browser.v1.ClockRequest.op:type_name -> avrid.browser.v1.ClockRequest.Op
-	5,   // 77: avrid.browser.v1.ContextService.Open:input_type -> avrid.browser.v1.OpenRequest
-	9,   // 78: avrid.browser.v1.ContextService.Events:input_type -> avrid.browser.v1.EventsRequest
-	25,  // 79: avrid.browser.v1.ContextService.Cancel:input_type -> avrid.browser.v1.CancelRequest
-	27,  // 80: avrid.browser.v1.ContextService.Close:input_type -> avrid.browser.v1.CloseRequest
-	29,  // 81: avrid.browser.v1.ContextService.NewPage:input_type -> avrid.browser.v1.NewPageRequest
-	31,  // 82: avrid.browser.v1.ContextService.ClosePage:input_type -> avrid.browser.v1.ClosePageRequest
-	33,  // 83: avrid.browser.v1.ContextService.Navigate:input_type -> avrid.browser.v1.NavigateRequest
-	35,  // 84: avrid.browser.v1.ContextService.Evaluate:input_type -> avrid.browser.v1.EvaluateRequest
-	37,  // 85: avrid.browser.v1.ContextService.Title:input_type -> avrid.browser.v1.TitleRequest
-	39,  // 86: avrid.browser.v1.ContextService.URL:input_type -> avrid.browser.v1.URLRequest
-	41,  // 87: avrid.browser.v1.ContextService.Screenshot:input_type -> avrid.browser.v1.ScreenshotRequest
-	44,  // 88: avrid.browser.v1.ContextService.Snapshot:input_type -> avrid.browser.v1.SnapshotRequest
-	46,  // 89: avrid.browser.v1.ContextService.Text:input_type -> avrid.browser.v1.TextRequest
-	48,  // 90: avrid.browser.v1.ContextService.Click:input_type -> avrid.browser.v1.ClickRequest
-	51,  // 91: avrid.browser.v1.ContextService.Hover:input_type -> avrid.browser.v1.HoverRequest
-	53,  // 92: avrid.browser.v1.ContextService.Fill:input_type -> avrid.browser.v1.FillRequest
-	55,  // 93: avrid.browser.v1.ContextService.Press:input_type -> avrid.browser.v1.PressRequest
-	57,  // 94: avrid.browser.v1.ContextService.Mouse:input_type -> avrid.browser.v1.MouseRequest
-	59,  // 95: avrid.browser.v1.ContextService.Keyboard:input_type -> avrid.browser.v1.KeyboardRequest
-	61,  // 96: avrid.browser.v1.ContextService.SelectOption:input_type -> avrid.browser.v1.SelectOptionRequest
-	63,  // 97: avrid.browser.v1.ContextService.SetChecked:input_type -> avrid.browser.v1.SetCheckedRequest
-	65,  // 98: avrid.browser.v1.ContextService.ScrollIntoView:input_type -> avrid.browser.v1.ScrollIntoViewRequest
-	76,  // 99: avrid.browser.v1.ContextService.Element:input_type -> avrid.browser.v1.ElementRequest
-	71,  // 100: avrid.browser.v1.ContextService.WaitForURL:input_type -> avrid.browser.v1.WaitForURLRequest
-	73,  // 101: avrid.browser.v1.ContextService.Frames:input_type -> avrid.browser.v1.FramesRequest
-	79,  // 102: avrid.browser.v1.ContextService.AddInitScript:input_type -> avrid.browser.v1.AddInitScriptRequest
-	89,  // 103: avrid.browser.v1.ContextService.Cookies:input_type -> avrid.browser.v1.CookiesRequest
-	91,  // 104: avrid.browser.v1.ContextService.AddCookies:input_type -> avrid.browser.v1.AddCookiesRequest
-	93,  // 105: avrid.browser.v1.ContextService.ClearCookies:input_type -> avrid.browser.v1.ClearCookiesRequest
-	95,  // 106: avrid.browser.v1.ContextService.StorageState:input_type -> avrid.browser.v1.StorageStateRequest
-	99,  // 107: avrid.browser.v1.ContextService.Route:input_type -> avrid.browser.v1.RouteRequest
-	97,  // 108: avrid.browser.v1.ContextService.RouteFetch:input_type -> avrid.browser.v1.RouteFetchRequest
-	108, // 109: avrid.browser.v1.ContextService.Unroute:input_type -> avrid.browser.v1.UnrouteRequest
-	101, // 110: avrid.browser.v1.ContextService.RouteWebSocket:input_type -> avrid.browser.v1.RouteWebSocketRequest
-	106, // 111: avrid.browser.v1.ContextService.WebSocketRouteCall:input_type -> avrid.browser.v1.WebSocketRouteCallRequest
-	110, // 112: avrid.browser.v1.ContextService.SetExtraHTTPHeaders:input_type -> avrid.browser.v1.SetExtraHTTPHeadersRequest
-	112, // 113: avrid.browser.v1.ContextService.WatchRequests:input_type -> avrid.browser.v1.WatchRequestsRequest
-	115, // 114: avrid.browser.v1.ContextService.SetInputFiles:input_type -> avrid.browser.v1.SetInputFilesRequest
-	117, // 115: avrid.browser.v1.ContextService.DropFiles:input_type -> avrid.browser.v1.DropFilesRequest
-	120, // 116: avrid.browser.v1.ContextService.Clipboard:input_type -> avrid.browser.v1.ClipboardRequest
-	122, // 117: avrid.browser.v1.ContextService.SetClipboard:input_type -> avrid.browser.v1.SetClipboardRequest
-	124, // 118: avrid.browser.v1.ContextService.WatchFileChooser:input_type -> avrid.browser.v1.WatchFileChooserRequest
-	126, // 119: avrid.browser.v1.ContextService.Clock:input_type -> avrid.browser.v1.ClockRequest
-	8,   // 120: avrid.browser.v1.ContextService.Open:output_type -> avrid.browser.v1.OpenResponse
-	14,  // 121: avrid.browser.v1.ContextService.Events:output_type -> avrid.browser.v1.EventsResponse
-	26,  // 122: avrid.browser.v1.ContextService.Cancel:output_type -> avrid.browser.v1.CancelResponse
-	28,  // 123: avrid.browser.v1.ContextService.Close:output_type -> avrid.browser.v1.CloseResponse
-	30,  // 124: avrid.browser.v1.ContextService.NewPage:output_type -> avrid.browser.v1.NewPageResponse
-	32,  // 125: avrid.browser.v1.ContextService.ClosePage:output_type -> avrid.browser.v1.ClosePageResponse
-	34,  // 126: avrid.browser.v1.ContextService.Navigate:output_type -> avrid.browser.v1.NavigateResponse
-	36,  // 127: avrid.browser.v1.ContextService.Evaluate:output_type -> avrid.browser.v1.EvaluateResponse
-	38,  // 128: avrid.browser.v1.ContextService.Title:output_type -> avrid.browser.v1.TitleResponse
-	40,  // 129: avrid.browser.v1.ContextService.URL:output_type -> avrid.browser.v1.URLResponse
-	43,  // 130: avrid.browser.v1.ContextService.Screenshot:output_type -> avrid.browser.v1.ScreenshotResponse
-	45,  // 131: avrid.browser.v1.ContextService.Snapshot:output_type -> avrid.browser.v1.SnapshotResponse
-	47,  // 132: avrid.browser.v1.ContextService.Text:output_type -> avrid.browser.v1.TextResponse
-	50,  // 133: avrid.browser.v1.ContextService.Click:output_type -> avrid.browser.v1.ClickResponse
-	52,  // 134: avrid.browser.v1.ContextService.Hover:output_type -> avrid.browser.v1.HoverResponse
-	54,  // 135: avrid.browser.v1.ContextService.Fill:output_type -> avrid.browser.v1.FillResponse
-	56,  // 136: avrid.browser.v1.ContextService.Press:output_type -> avrid.browser.v1.PressResponse
-	58,  // 137: avrid.browser.v1.ContextService.Mouse:output_type -> avrid.browser.v1.MouseResponse
-	60,  // 138: avrid.browser.v1.ContextService.Keyboard:output_type -> avrid.browser.v1.KeyboardResponse
-	62,  // 139: avrid.browser.v1.ContextService.SelectOption:output_type -> avrid.browser.v1.SelectOptionResponse
-	64,  // 140: avrid.browser.v1.ContextService.SetChecked:output_type -> avrid.browser.v1.SetCheckedResponse
-	66,  // 141: avrid.browser.v1.ContextService.ScrollIntoView:output_type -> avrid.browser.v1.ScrollIntoViewResponse
-	77,  // 142: avrid.browser.v1.ContextService.Element:output_type -> avrid.browser.v1.ElementResponse
-	72,  // 143: avrid.browser.v1.ContextService.WaitForURL:output_type -> avrid.browser.v1.WaitForURLResponse
-	75,  // 144: avrid.browser.v1.ContextService.Frames:output_type -> avrid.browser.v1.FramesResponse
-	80,  // 145: avrid.browser.v1.ContextService.AddInitScript:output_type -> avrid.browser.v1.AddInitScriptResponse
-	90,  // 146: avrid.browser.v1.ContextService.Cookies:output_type -> avrid.browser.v1.CookiesResponse
-	92,  // 147: avrid.browser.v1.ContextService.AddCookies:output_type -> avrid.browser.v1.AddCookiesResponse
-	94,  // 148: avrid.browser.v1.ContextService.ClearCookies:output_type -> avrid.browser.v1.ClearCookiesResponse
-	96,  // 149: avrid.browser.v1.ContextService.StorageState:output_type -> avrid.browser.v1.StorageStateResponse
-	100, // 150: avrid.browser.v1.ContextService.Route:output_type -> avrid.browser.v1.RouteResponse
-	98,  // 151: avrid.browser.v1.ContextService.RouteFetch:output_type -> avrid.browser.v1.RouteFetchResponse
-	109, // 152: avrid.browser.v1.ContextService.Unroute:output_type -> avrid.browser.v1.UnrouteResponse
-	102, // 153: avrid.browser.v1.ContextService.RouteWebSocket:output_type -> avrid.browser.v1.RouteWebSocketResponse
-	107, // 154: avrid.browser.v1.ContextService.WebSocketRouteCall:output_type -> avrid.browser.v1.WebSocketRouteCallResponse
-	111, // 155: avrid.browser.v1.ContextService.SetExtraHTTPHeaders:output_type -> avrid.browser.v1.SetExtraHTTPHeadersResponse
-	113, // 156: avrid.browser.v1.ContextService.WatchRequests:output_type -> avrid.browser.v1.WatchRequestsResponse
-	116, // 157: avrid.browser.v1.ContextService.SetInputFiles:output_type -> avrid.browser.v1.SetInputFilesResponse
-	118, // 158: avrid.browser.v1.ContextService.DropFiles:output_type -> avrid.browser.v1.DropFilesResponse
-	121, // 159: avrid.browser.v1.ContextService.Clipboard:output_type -> avrid.browser.v1.ClipboardResponse
-	123, // 160: avrid.browser.v1.ContextService.SetClipboard:output_type -> avrid.browser.v1.SetClipboardResponse
-	125, // 161: avrid.browser.v1.ContextService.WatchFileChooser:output_type -> avrid.browser.v1.WatchFileChooserResponse
-	127, // 162: avrid.browser.v1.ContextService.Clock:output_type -> avrid.browser.v1.ClockResponse
-	120, // [120:163] is the sub-list for method output_type
-	77,  // [77:120] is the sub-list for method input_type
-	77,  // [77:77] is the sub-list for extension type_name
-	77,  // [77:77] is the sub-list for extension extendee
-	0,   // [0:77] is the sub-list for field type_name
+	132, // 22: avrid.browser.v1.EventsResponse.download:type_name -> avrid.browser.v1.Download
+	23,  // 23: avrid.browser.v1.RouteAsk.request:type_name -> avrid.browser.v1.FetchRequest
+	23,  // 24: avrid.browser.v1.NetEvent.request:type_name -> avrid.browser.v1.FetchRequest
+	24,  // 25: avrid.browser.v1.NetEvent.reply:type_name -> avrid.browser.v1.Reply
+	22,  // 26: avrid.browser.v1.FetchRequest.header:type_name -> avrid.browser.v1.Header
+	22,  // 27: avrid.browser.v1.Reply.header:type_name -> avrid.browser.v1.Header
+	0,   // 28: avrid.browser.v1.NavigateRequest.kind:type_name -> avrid.browser.v1.NavigateKind
+	67,  // 29: avrid.browser.v1.NavigateRequest.target:type_name -> avrid.browser.v1.Target
+	24,  // 30: avrid.browser.v1.NavigateResponse.response:type_name -> avrid.browser.v1.Reply
+	67,  // 31: avrid.browser.v1.EvaluateRequest.target:type_name -> avrid.browser.v1.Target
+	42,  // 32: avrid.browser.v1.ScreenshotRequest.options:type_name -> avrid.browser.v1.ScreenshotOptions
+	67,  // 33: avrid.browser.v1.ScreenshotRequest.target:type_name -> avrid.browser.v1.Target
+	67,  // 34: avrid.browser.v1.ScreenshotOptions.mask:type_name -> avrid.browser.v1.Target
+	67,  // 35: avrid.browser.v1.TextRequest.target:type_name -> avrid.browser.v1.Target
+	67,  // 36: avrid.browser.v1.ClickRequest.target:type_name -> avrid.browser.v1.Target
+	49,  // 37: avrid.browser.v1.ClickRequest.options:type_name -> avrid.browser.v1.PointerOptions
+	67,  // 38: avrid.browser.v1.HoverRequest.target:type_name -> avrid.browser.v1.Target
+	49,  // 39: avrid.browser.v1.HoverRequest.options:type_name -> avrid.browser.v1.PointerOptions
+	67,  // 40: avrid.browser.v1.FillRequest.target:type_name -> avrid.browser.v1.Target
+	67,  // 41: avrid.browser.v1.PressRequest.target:type_name -> avrid.browser.v1.Target
+	1,   // 42: avrid.browser.v1.MouseRequest.kind:type_name -> avrid.browser.v1.MouseRequest.Kind
+	2,   // 43: avrid.browser.v1.KeyboardRequest.kind:type_name -> avrid.browser.v1.KeyboardRequest.Kind
+	67,  // 44: avrid.browser.v1.SelectOptionRequest.target:type_name -> avrid.browser.v1.Target
+	67,  // 45: avrid.browser.v1.SetCheckedRequest.target:type_name -> avrid.browser.v1.Target
+	67,  // 46: avrid.browser.v1.ScrollIntoViewRequest.target:type_name -> avrid.browser.v1.Target
+	68,  // 47: avrid.browser.v1.Target.steps:type_name -> avrid.browser.v1.Step
+	69,  // 48: avrid.browser.v1.Step.match:type_name -> avrid.browser.v1.Match
+	70,  // 49: avrid.browser.v1.Step.role:type_name -> avrid.browser.v1.Role
+	68,  // 50: avrid.browser.v1.Step.sub:type_name -> avrid.browser.v1.Step
+	69,  // 51: avrid.browser.v1.Role.name:type_name -> avrid.browser.v1.Match
+	67,  // 52: avrid.browser.v1.WaitForURLRequest.target:type_name -> avrid.browser.v1.Target
+	74,  // 53: avrid.browser.v1.FramesResponse.frames:type_name -> avrid.browser.v1.FrameInfo
+	67,  // 54: avrid.browser.v1.ElementRequest.target:type_name -> avrid.browser.v1.Target
+	3,   // 55: avrid.browser.v1.Failure.kind:type_name -> avrid.browser.v1.Failure.Kind
+	82,  // 56: avrid.browser.v1.OriginState.local_storage:type_name -> avrid.browser.v1.NameValue
+	84,  // 57: avrid.browser.v1.OriginState.indexed_db:type_name -> avrid.browser.v1.IndexedDB
+	85,  // 58: avrid.browser.v1.IndexedDB.stores:type_name -> avrid.browser.v1.IndexedDBStore
+	86,  // 59: avrid.browser.v1.IndexedDBStore.records:type_name -> avrid.browser.v1.IndexedDBRecord
+	87,  // 60: avrid.browser.v1.IndexedDBStore.indexes:type_name -> avrid.browser.v1.IndexedDBIndex
+	81,  // 61: avrid.browser.v1.StorageState.cookies:type_name -> avrid.browser.v1.Cookie
+	83,  // 62: avrid.browser.v1.StorageState.origins:type_name -> avrid.browser.v1.OriginState
+	81,  // 63: avrid.browser.v1.CookiesResponse.cookies:type_name -> avrid.browser.v1.Cookie
+	81,  // 64: avrid.browser.v1.AddCookiesRequest.cookies:type_name -> avrid.browser.v1.Cookie
+	88,  // 65: avrid.browser.v1.StorageStateResponse.state:type_name -> avrid.browser.v1.StorageState
+	22,  // 66: avrid.browser.v1.RouteFetchRequest.header:type_name -> avrid.browser.v1.Header
+	22,  // 67: avrid.browser.v1.RouteFetchResponse.header:type_name -> avrid.browser.v1.Header
+	104, // 68: avrid.browser.v1.WebSocketRouteEvent.message:type_name -> avrid.browser.v1.WebSocketMessage
+	104, // 69: avrid.browser.v1.WebSocketRouteCallRequest.message:type_name -> avrid.browser.v1.WebSocketMessage
+	22,  // 70: avrid.browser.v1.SetExtraHTTPHeadersRequest.headers:type_name -> avrid.browser.v1.Header
+	67,  // 71: avrid.browser.v1.SetInputFilesRequest.target:type_name -> avrid.browser.v1.Target
+	114, // 72: avrid.browser.v1.SetInputFilesRequest.files:type_name -> avrid.browser.v1.InputFile
+	67,  // 73: avrid.browser.v1.DropFilesRequest.target:type_name -> avrid.browser.v1.Target
+	114, // 74: avrid.browser.v1.DropFilesRequest.files:type_name -> avrid.browser.v1.InputFile
+	119, // 75: avrid.browser.v1.ClipboardResponse.items:type_name -> avrid.browser.v1.ClipboardItem
+	119, // 76: avrid.browser.v1.SetClipboardRequest.items:type_name -> avrid.browser.v1.ClipboardItem
+	4,   // 77: avrid.browser.v1.ClockRequest.op:type_name -> avrid.browser.v1.ClockRequest.Op
+	5,   // 78: avrid.browser.v1.ContextService.Open:input_type -> avrid.browser.v1.OpenRequest
+	9,   // 79: avrid.browser.v1.ContextService.Events:input_type -> avrid.browser.v1.EventsRequest
+	25,  // 80: avrid.browser.v1.ContextService.Cancel:input_type -> avrid.browser.v1.CancelRequest
+	27,  // 81: avrid.browser.v1.ContextService.Close:input_type -> avrid.browser.v1.CloseRequest
+	29,  // 82: avrid.browser.v1.ContextService.NewPage:input_type -> avrid.browser.v1.NewPageRequest
+	31,  // 83: avrid.browser.v1.ContextService.ClosePage:input_type -> avrid.browser.v1.ClosePageRequest
+	33,  // 84: avrid.browser.v1.ContextService.Navigate:input_type -> avrid.browser.v1.NavigateRequest
+	35,  // 85: avrid.browser.v1.ContextService.Evaluate:input_type -> avrid.browser.v1.EvaluateRequest
+	37,  // 86: avrid.browser.v1.ContextService.Title:input_type -> avrid.browser.v1.TitleRequest
+	39,  // 87: avrid.browser.v1.ContextService.URL:input_type -> avrid.browser.v1.URLRequest
+	41,  // 88: avrid.browser.v1.ContextService.Screenshot:input_type -> avrid.browser.v1.ScreenshotRequest
+	44,  // 89: avrid.browser.v1.ContextService.Snapshot:input_type -> avrid.browser.v1.SnapshotRequest
+	46,  // 90: avrid.browser.v1.ContextService.Text:input_type -> avrid.browser.v1.TextRequest
+	48,  // 91: avrid.browser.v1.ContextService.Click:input_type -> avrid.browser.v1.ClickRequest
+	51,  // 92: avrid.browser.v1.ContextService.Hover:input_type -> avrid.browser.v1.HoverRequest
+	53,  // 93: avrid.browser.v1.ContextService.Fill:input_type -> avrid.browser.v1.FillRequest
+	55,  // 94: avrid.browser.v1.ContextService.Press:input_type -> avrid.browser.v1.PressRequest
+	57,  // 95: avrid.browser.v1.ContextService.Mouse:input_type -> avrid.browser.v1.MouseRequest
+	59,  // 96: avrid.browser.v1.ContextService.Keyboard:input_type -> avrid.browser.v1.KeyboardRequest
+	61,  // 97: avrid.browser.v1.ContextService.SelectOption:input_type -> avrid.browser.v1.SelectOptionRequest
+	63,  // 98: avrid.browser.v1.ContextService.SetChecked:input_type -> avrid.browser.v1.SetCheckedRequest
+	65,  // 99: avrid.browser.v1.ContextService.ScrollIntoView:input_type -> avrid.browser.v1.ScrollIntoViewRequest
+	76,  // 100: avrid.browser.v1.ContextService.Element:input_type -> avrid.browser.v1.ElementRequest
+	71,  // 101: avrid.browser.v1.ContextService.WaitForURL:input_type -> avrid.browser.v1.WaitForURLRequest
+	73,  // 102: avrid.browser.v1.ContextService.Frames:input_type -> avrid.browser.v1.FramesRequest
+	79,  // 103: avrid.browser.v1.ContextService.AddInitScript:input_type -> avrid.browser.v1.AddInitScriptRequest
+	89,  // 104: avrid.browser.v1.ContextService.Cookies:input_type -> avrid.browser.v1.CookiesRequest
+	91,  // 105: avrid.browser.v1.ContextService.AddCookies:input_type -> avrid.browser.v1.AddCookiesRequest
+	93,  // 106: avrid.browser.v1.ContextService.ClearCookies:input_type -> avrid.browser.v1.ClearCookiesRequest
+	95,  // 107: avrid.browser.v1.ContextService.StorageState:input_type -> avrid.browser.v1.StorageStateRequest
+	99,  // 108: avrid.browser.v1.ContextService.Route:input_type -> avrid.browser.v1.RouteRequest
+	97,  // 109: avrid.browser.v1.ContextService.RouteFetch:input_type -> avrid.browser.v1.RouteFetchRequest
+	108, // 110: avrid.browser.v1.ContextService.Unroute:input_type -> avrid.browser.v1.UnrouteRequest
+	101, // 111: avrid.browser.v1.ContextService.RouteWebSocket:input_type -> avrid.browser.v1.RouteWebSocketRequest
+	106, // 112: avrid.browser.v1.ContextService.WebSocketRouteCall:input_type -> avrid.browser.v1.WebSocketRouteCallRequest
+	110, // 113: avrid.browser.v1.ContextService.SetExtraHTTPHeaders:input_type -> avrid.browser.v1.SetExtraHTTPHeadersRequest
+	112, // 114: avrid.browser.v1.ContextService.WatchRequests:input_type -> avrid.browser.v1.WatchRequestsRequest
+	115, // 115: avrid.browser.v1.ContextService.SetInputFiles:input_type -> avrid.browser.v1.SetInputFilesRequest
+	117, // 116: avrid.browser.v1.ContextService.DropFiles:input_type -> avrid.browser.v1.DropFilesRequest
+	120, // 117: avrid.browser.v1.ContextService.Clipboard:input_type -> avrid.browser.v1.ClipboardRequest
+	122, // 118: avrid.browser.v1.ContextService.SetClipboard:input_type -> avrid.browser.v1.SetClipboardRequest
+	124, // 119: avrid.browser.v1.ContextService.WatchFileChooser:input_type -> avrid.browser.v1.WatchFileChooserRequest
+	130, // 120: avrid.browser.v1.ContextService.WatchDownloads:input_type -> avrid.browser.v1.WatchDownloadsRequest
+	126, // 121: avrid.browser.v1.ContextService.Clock:input_type -> avrid.browser.v1.ClockRequest
+	8,   // 122: avrid.browser.v1.ContextService.Open:output_type -> avrid.browser.v1.OpenResponse
+	14,  // 123: avrid.browser.v1.ContextService.Events:output_type -> avrid.browser.v1.EventsResponse
+	26,  // 124: avrid.browser.v1.ContextService.Cancel:output_type -> avrid.browser.v1.CancelResponse
+	28,  // 125: avrid.browser.v1.ContextService.Close:output_type -> avrid.browser.v1.CloseResponse
+	30,  // 126: avrid.browser.v1.ContextService.NewPage:output_type -> avrid.browser.v1.NewPageResponse
+	32,  // 127: avrid.browser.v1.ContextService.ClosePage:output_type -> avrid.browser.v1.ClosePageResponse
+	34,  // 128: avrid.browser.v1.ContextService.Navigate:output_type -> avrid.browser.v1.NavigateResponse
+	36,  // 129: avrid.browser.v1.ContextService.Evaluate:output_type -> avrid.browser.v1.EvaluateResponse
+	38,  // 130: avrid.browser.v1.ContextService.Title:output_type -> avrid.browser.v1.TitleResponse
+	40,  // 131: avrid.browser.v1.ContextService.URL:output_type -> avrid.browser.v1.URLResponse
+	43,  // 132: avrid.browser.v1.ContextService.Screenshot:output_type -> avrid.browser.v1.ScreenshotResponse
+	45,  // 133: avrid.browser.v1.ContextService.Snapshot:output_type -> avrid.browser.v1.SnapshotResponse
+	47,  // 134: avrid.browser.v1.ContextService.Text:output_type -> avrid.browser.v1.TextResponse
+	50,  // 135: avrid.browser.v1.ContextService.Click:output_type -> avrid.browser.v1.ClickResponse
+	52,  // 136: avrid.browser.v1.ContextService.Hover:output_type -> avrid.browser.v1.HoverResponse
+	54,  // 137: avrid.browser.v1.ContextService.Fill:output_type -> avrid.browser.v1.FillResponse
+	56,  // 138: avrid.browser.v1.ContextService.Press:output_type -> avrid.browser.v1.PressResponse
+	58,  // 139: avrid.browser.v1.ContextService.Mouse:output_type -> avrid.browser.v1.MouseResponse
+	60,  // 140: avrid.browser.v1.ContextService.Keyboard:output_type -> avrid.browser.v1.KeyboardResponse
+	62,  // 141: avrid.browser.v1.ContextService.SelectOption:output_type -> avrid.browser.v1.SelectOptionResponse
+	64,  // 142: avrid.browser.v1.ContextService.SetChecked:output_type -> avrid.browser.v1.SetCheckedResponse
+	66,  // 143: avrid.browser.v1.ContextService.ScrollIntoView:output_type -> avrid.browser.v1.ScrollIntoViewResponse
+	77,  // 144: avrid.browser.v1.ContextService.Element:output_type -> avrid.browser.v1.ElementResponse
+	72,  // 145: avrid.browser.v1.ContextService.WaitForURL:output_type -> avrid.browser.v1.WaitForURLResponse
+	75,  // 146: avrid.browser.v1.ContextService.Frames:output_type -> avrid.browser.v1.FramesResponse
+	80,  // 147: avrid.browser.v1.ContextService.AddInitScript:output_type -> avrid.browser.v1.AddInitScriptResponse
+	90,  // 148: avrid.browser.v1.ContextService.Cookies:output_type -> avrid.browser.v1.CookiesResponse
+	92,  // 149: avrid.browser.v1.ContextService.AddCookies:output_type -> avrid.browser.v1.AddCookiesResponse
+	94,  // 150: avrid.browser.v1.ContextService.ClearCookies:output_type -> avrid.browser.v1.ClearCookiesResponse
+	96,  // 151: avrid.browser.v1.ContextService.StorageState:output_type -> avrid.browser.v1.StorageStateResponse
+	100, // 152: avrid.browser.v1.ContextService.Route:output_type -> avrid.browser.v1.RouteResponse
+	98,  // 153: avrid.browser.v1.ContextService.RouteFetch:output_type -> avrid.browser.v1.RouteFetchResponse
+	109, // 154: avrid.browser.v1.ContextService.Unroute:output_type -> avrid.browser.v1.UnrouteResponse
+	102, // 155: avrid.browser.v1.ContextService.RouteWebSocket:output_type -> avrid.browser.v1.RouteWebSocketResponse
+	107, // 156: avrid.browser.v1.ContextService.WebSocketRouteCall:output_type -> avrid.browser.v1.WebSocketRouteCallResponse
+	111, // 157: avrid.browser.v1.ContextService.SetExtraHTTPHeaders:output_type -> avrid.browser.v1.SetExtraHTTPHeadersResponse
+	113, // 158: avrid.browser.v1.ContextService.WatchRequests:output_type -> avrid.browser.v1.WatchRequestsResponse
+	116, // 159: avrid.browser.v1.ContextService.SetInputFiles:output_type -> avrid.browser.v1.SetInputFilesResponse
+	118, // 160: avrid.browser.v1.ContextService.DropFiles:output_type -> avrid.browser.v1.DropFilesResponse
+	121, // 161: avrid.browser.v1.ContextService.Clipboard:output_type -> avrid.browser.v1.ClipboardResponse
+	123, // 162: avrid.browser.v1.ContextService.SetClipboard:output_type -> avrid.browser.v1.SetClipboardResponse
+	125, // 163: avrid.browser.v1.ContextService.WatchFileChooser:output_type -> avrid.browser.v1.WatchFileChooserResponse
+	131, // 164: avrid.browser.v1.ContextService.WatchDownloads:output_type -> avrid.browser.v1.WatchDownloadsResponse
+	127, // 165: avrid.browser.v1.ContextService.Clock:output_type -> avrid.browser.v1.ClockResponse
+	122, // [122:166] is the sub-list for method output_type
+	78,  // [78:122] is the sub-list for method input_type
+	78,  // [78:78] is the sub-list for extension type_name
+	78,  // [78:78] is the sub-list for extension extendee
+	0,   // [0:78] is the sub-list for field type_name
 }
 
 func init() { file_avrid_browser_v1_context_proto_init() }
@@ -8915,6 +9102,7 @@ func file_avrid_browser_v1_context_proto_init() {
 		(*EventsResponse_WebSocketEvent)(nil),
 		(*EventsResponse_PageOpened)(nil),
 		(*EventsResponse_PageClosed)(nil),
+		(*EventsResponse_Download)(nil),
 	}
 	file_avrid_browser_v1_context_proto_msgTypes[65].OneofWrappers = []any{}
 	file_avrid_browser_v1_context_proto_msgTypes[80].OneofWrappers = []any{}
@@ -8925,7 +9113,7 @@ func file_avrid_browser_v1_context_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_avrid_browser_v1_context_proto_rawDesc), len(file_avrid_browser_v1_context_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   125,
+			NumMessages:   128,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

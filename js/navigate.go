@@ -122,6 +122,9 @@ func (r *Runtime) download(from page.Node, u string) bool {
 	if !ok {
 		return false
 	}
+	if r.sandboxed("allow-downloads") {
+		return true
+	}
 	d := Download{URL: u, Name: name, Policy: cmp.Or(linkPolicy(from), r.page.ReferrerPolicy())}
 	switch {
 	case isBlobURL(u):

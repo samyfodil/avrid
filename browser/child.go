@@ -260,6 +260,11 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 		ch.socketRouted(p, e.WebSocketRouted)
 	case *browserv1.EventsResponse_WebSocketEvent:
 		ch.socketEvent(e.WebSocketEvent)
+	case *browserv1.EventsResponse_Download:
+		if p != nil {
+			d := e.Download
+			p.downloads.tell(&Download{p: p, url: d.Url, name: d.Name, body: d.Body})
+		}
 	case *browserv1.EventsResponse_PageOpened:
 		ch.popup(p, e.PageOpened)
 	case *browserv1.EventsResponse_PageClosed:
@@ -473,6 +478,10 @@ func (ch *child) page(c *Context, id uint64) *Page {
 	p.net.on = func(on bool) error { return ch.watch(p, on) }
 	p.choosers.on = func(on bool) error {
 		_, err := act(context.Background(), ch, p, ch.client.WatchFileChooser, &browserv1.WatchFileChooserRequest{PageId: p.id, On: on})
+		return err
+	}
+	p.downloads.on = func(on bool) error {
+		_, err := act(context.Background(), ch, p, ch.client.WatchDownloads, &browserv1.WatchDownloadsRequest{PageId: p.id, On: on})
 		return err
 	}
 	ch.mu.Lock()

@@ -64,6 +64,7 @@ var kinds = []struct {
 	{browserv1.Failure_KIND_STALE_REF, ErrStaleRef, connect.CodeFailedPrecondition},
 	{browserv1.Failure_KIND_STRICT, ErrStrict, connect.CodeFailedPrecondition},
 	{browserv1.Failure_KIND_STAYED, ErrStayed, connect.CodeAborted},
+	{browserv1.Failure_KIND_DOWNLOAD_STARTING, ErrDownloadStarting, connect.CodeAborted},
 	{browserv1.Failure_KIND_CONTEXT_DESTROYED, ErrContextDestroyed, connect.CodeAborted},
 	{browserv1.Failure_KIND_DEADLINE_EXCEEDED, context.DeadlineExceeded, connect.CodeDeadlineExceeded},
 	{browserv1.Failure_KIND_CANCELED, context.Canceled, connect.CodeCanceled},

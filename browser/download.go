@@ -5,7 +5,6 @@ import (
 	crand "crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -15,6 +14,10 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"connectrpc.com/connect"
+
+	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 )
 
 // A Download is a file a page downloaded, as Playwright's is: from a link
@@ -135,32 +138,23 @@ func (p *Page) OnDownload(fn func(*Download)) error {
 // starts from before it runs, as Playwright's waitForEvent of download
 // is; bounded by ctx and the context's ActionTimeout.
 func (p *Page) ExpectDownload(ctx context.Context, do func() error) (*Download, error) {
-	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
-	defer cancel()
-	got := make(chan *Download, 1)
-	stop, err := p.downloads.waiter(func(d *Download) {
-		select {
-		case got <- d:
-		default:
+	return awaitEvent(ctx, p.c.opt.ActionTimeout, &p.downloads, p.dead, func() error { return p.err }, do, "download")
+}
+
+func (s *server) WatchDownloads(ctx context.Context, req *connect.Request[browserv1.WatchDownloadsRequest]) (*connect.Response[browserv1.WatchDownloadsResponse], error) {
+	m := req.Msg
+	err := s.on(ctx, "WatchDownloads", req.Header(), m.PageId, func(_ context.Context, p *Page) error {
+		if !m.On {
+			p.downloads.setInline(nil)
+			return nil
 		}
+		p.downloads.setInline(func(d *Download) {
+			s.tell(&browserv1.EventsResponse{PageId: m.PageId, Event: &browserv1.EventsResponse_Download{
+				Download: &browserv1.Download{Url: d.url, Name: d.name, Body: d.body}}})
+		})
+		return nil
 	})
-	defer stop()
-	if err != nil {
-		return nil, err
-	}
-	if do != nil {
-		if err := do(); err != nil {
-			return nil, err
-		}
-	}
-	select {
-	case d := <-got:
-		return d, nil
-	case <-p.dead:
-		return nil, p.err
-	case <-ctx.Done():
-		return nil, fmt.Errorf("browser: waiting for a download: %w", ctx.Err())
-	}
+	return reply(s, &browserv1.WatchDownloadsResponse{}, err)
 }
 
 // downloaded tells the page's watchers of the download of body, from u,

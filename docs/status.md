@@ -39,7 +39,8 @@ of its own.
   request routing, events and extra headers, HTTP credentials and a proxy, file uploads and file
   choosers, a clock that pauses and runs on as Playwright's does, editing content that is
   `contenteditable`, console messages and dialogs, popups that `window.open`, links and forms
-  open, with their openers, messages, names and closing as Chrome has them, in process or each
+  open, with their openers, messages, names and closing as Chrome has them, downloads, in
+  process or each
   context in a child process
   over ConnectRPC, and pages in a window under a chrome of the program's, as `viewer` and
   `cmd/avrid` are ([automation.md](automation.md)).
@@ -98,6 +99,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   Chrome runs it before them.
 - A frame that shows about:blank makes no entries of the session history with
   `history.pushState` or fragments, which Chrome's do.
+- A download is reported only once all of it has arrived, so `Download.Cancel` changes nothing.
+  A frame that navigates to an attachment shows it rather than downloading it.
 - A popup's window is, to its opener, a window of another origin even where it is of the same
   one: no script reads its document, so a popup of about:blank that its opener writes into stays
   blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached
