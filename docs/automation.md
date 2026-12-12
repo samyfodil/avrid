@@ -636,6 +636,9 @@ and blended over the track. These differences remain:
   again.
 - What fixed boxes that hold a transformed box, a backdrop filter or a rounded clip draw above
   or left of the viewport does not show in a full-page shot.
+- A thumb at its least length, 32 pixels long or less, is a level off Chrome's where its round
+  ends meet its long sides: Skia fills such a small shape in a mask, as avrid does, but Chrome's
+  thumb shows the coverage of a longer one there.
 
 ## Locators
 
