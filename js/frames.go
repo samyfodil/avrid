@@ -52,9 +52,11 @@ type frameDoc struct {
 	// document, if one is.
 	nav *FrameNav
 	// how is how the document loading takes its place in the joint
-	// session history, and travel the entry a traversal of it loads.
+	// session history, travel the entry a traversal of it loads, and path
+	// where the frame is in it.
 	how    Handling
 	travel *frameEntry
+	path   string
 }
 
 // A FrameNav is a navigation of a frame that automation started, as Goto
@@ -221,9 +223,13 @@ func (r *Runtime) openFrame(el page.Node, u string) *frameDoc {
 	if b := r.blankFor(el, false); b != nil {
 		r.closeBlank(b)
 	}
-	fd := &frameDoc{el: el, win: r.grp.id(), src: u}
+	fd := &frameDoc{el: el, win: r.grp.id(), src: u, path: r.framePath(el)}
 	r.grp.parents[fd.win] = r.win
 	r.frames = append(r.frames, fd)
+	if f := r.restoring(fd); f != nil {
+		r.reloadFrame(fd, *f)
+		return fd
+	}
 	r.loadFrame(fd, u, nil)
 	return fd
 }
@@ -605,7 +611,7 @@ func (r *Runtime) arrivedFrames() {
 		}
 		// The document takes its place in the session history before its
 		// scripts run.
-		doc := r.frameArrived(fd, how, l.travel)
+		opt.frame, opt.frameDoc = fd.path, r.frameArrived(fd, how, l.travel)
 		var err error
 		child, err = parse(l.src, popt, opt, r.grp, fd.win)
 		if err != nil {
@@ -615,7 +621,7 @@ func (r *Runtime) arrivedFrames() {
 			}
 			continue
 		}
-		fd.rt, child.doc = child, doc
+		fd.rt = child
 		if nav != nil {
 			nav.Done, nav.Runtime, nav.URL, nav.Status, nav.StatusText, nav.Header = true, child, l.at, l.status, l.statusText, l.header
 		}

@@ -57,6 +57,10 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			fmt.Fprint(w, `<!doctype html><title>pe3</title><iframe name=f src=/fr></iframe>`+topScript)
 		case "/fr":
 			fmt.Fprint(w, `<!doctype html><script>location.href="/f2"</script>`)
+		case "/pn":
+			fmt.Fprint(w, `<!doctype html><title>pn</title><iframe name=f src=/fn></iframe>`+topScript)
+		case "/fn":
+			fmt.Fprint(w, frameDoc("fn")+`<iframe name=g src=/f1></iframe>`)
 		default:
 			fmt.Fprint(w, frameDoc(r.URL.Path[1:]))
 		}
@@ -87,6 +91,8 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 		{"E1", []act{{"goto", "/pe1"}, {"frame", "location.href=location.href"}, {"frame", "location.href='/f3'"}}},
 		{"E2", []act{{"goto", "/pe2"}, {"top", "fr.src='/f1'"}, {"top", "fr.src='/f2'"}, {"top", "fr.src='/f2#a'"}}},
 		{"E3", []act{{"goto", "/pe3"}}},
+		{"G", []act{{"goto", "/pn"}, {"g", "location.href='/f2'"}, {"g", "history.pushState({g:1},'','?g')"}, {"top", "history.go(-2)"}, {"frame", "history.go(2)"},
+			{"g", "history.back()"}, {"frame", "location.href='/f3'"}, {"top", "history.back()"}, {"back", ""}, {"top", "history.go(3)"}}},
 	}
 	const show = `() => 'len=' + history.length + ' at=' + location.pathname + location.search + location.hash + ' state=' + JSON.stringify(history.state) + ' log: ' + (window.log || []).splice(0).join(' | ')`
 	var out []string
@@ -100,6 +106,19 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			t.Fatal(err)
 		}
 		frame := func() *Frame { return p.Frame(FrameOptions{Name: "f"}) }
+		named := func(name string) string {
+			fctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			v, err := p.Frame(FrameOptions{Name: name}).Evaluate(fctx, show, nil)
+			if err != nil {
+				return "none"
+			}
+			var str string
+			if json.Unmarshal(v, &str) != nil {
+				t.Fatalf("%s: frame %s gave %s", sq.name, name, v)
+			}
+			return str
+		}
 		for _, s := range sq.steps {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			mu.Lock()
@@ -113,6 +132,8 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 				_, err = p.Evaluate(ctx, s.a, nil)
 			case "frame":
 				_, err = frame().Evaluate(ctx, s.a, nil)
+			case "g":
+				_, err = p.Frame(FrameOptions{Name: "g"}).Evaluate(ctx, s.a, nil)
 			case "fclick":
 				err = frame().Locator(s.a).Click(ctx)
 			case "back", "forward":
@@ -138,17 +159,9 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			}
 			time.Sleep(400 * time.Millisecond)
 			out = append(out, fmt.Sprintf("%s %s %s%s", sq.name, s.k, s.a, res), "  top "+evalString(t, p, show, nil))
-			fctx, fcancel := context.WithTimeout(ctx, time.Second)
-			v, err := frame().Evaluate(fctx, show, nil)
-			fcancel()
-			if err == nil {
-				var str string
-				if json.Unmarshal(v, &str) != nil {
-					t.Fatalf("%s: frame gave %s", sq.name, v)
-				}
-				out = append(out, "  frame "+str)
-			} else {
-				out = append(out, "  frame none")
+			out = append(out, "  frame "+named("f"))
+			if sq.name == "G" {
+				out = append(out, "  g "+named("g"))
 			}
 			// What a page asks for as it loads is not this test's.
 			mu.Lock()

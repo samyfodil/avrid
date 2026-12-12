@@ -230,8 +230,12 @@ type Options struct {
 	Paused bool
 
 	// parent is the runtime of the page a frame's window is in, which the
-	// window has from the start, as its parser's scripts may ask.
-	parent *Runtime
+	// window has from the start, as its parser's scripts may ask, and
+	// frame and frameDoc the frame's path and its document's number in
+	// the session history.
+	parent   *Runtime
+	frame    string
+	frameDoc int
 }
 
 // The Flags package js keeps on nodes: a script that ran, as the HTML
@@ -532,9 +536,11 @@ type Runtime struct {
 	parent *Runtime
 	frames []*frameDoc
 	// sess is the joint session history of a top-level window's document
-	// and its frames', and doc a frame's document's number in it.
-	sess *session
-	doc  int
+	// and its frames', doc a frame's document's number in it, and atPath
+	// the frame's path there.
+	sess   *session
+	doc    int
+	atPath string
 	// blanks are the windows of the page's frames that show about:blank
 	// and of theirs; shared is what the prelude's instances share, hostObj
 	// and webObj the host functions of the page's prelude and web.js, which
@@ -691,7 +697,7 @@ func newRuntime(p *page.Page, opt Options, grp *group, worker bool, name string,
 // shell is the runtime of page p before it is booted.
 func shell(p *page.Page, opt Options, grp *group, worker bool, name string, win int) *Runtime {
 	r := &Runtime{page: p, opt: opt, inline: map[string]string{}, given: map[uint32]page.Node{},
-		grp: grp, isWorker: worker, name: name, win: win, parent: opt.parent}
+		grp: grp, isWorker: worker, name: name, win: win, parent: opt.parent, doc: opt.frameDoc, atPath: opt.frame}
 	r.opt.parent = nil
 	if r.opt.Origins == nil {
 		r.opt.Origins = NewOrigins()

@@ -239,7 +239,7 @@ func (r *Runtime) navigateFrame(el page.Node, u string, post *posted) {
 	}
 	fd := r.frameOf(el)
 	if fd == nil {
-		fd = &frameDoc{el: el, win: r.grp.id(), src: r.frameURL(el)}
+		fd = &frameDoc{el: el, win: r.grp.id(), src: r.frameURL(el), path: r.framePath(el)}
 		r.grp.parents[fd.win] = r.win
 		r.frames = append(r.frames, fd)
 	}
@@ -271,7 +271,7 @@ func (r *Runtime) GotoFrame(el page.Node, u string) *FrameNav {
 		r.closeBlank(b)
 	}
 	if fd = r.frameOf(el); fd == nil {
-		fd = &frameDoc{el: el, win: r.grp.id(), src: r.frameURL(el)}
+		fd = &frameDoc{el: el, win: r.grp.id(), src: r.frameURL(el), path: r.framePath(el)}
 		r.grp.parents[fd.win] = r.win
 		r.frames = append(r.frames, fd)
 	}

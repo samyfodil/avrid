@@ -3,6 +3,10 @@ package js
 import (
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/samyfodil/avrid/page"
 )
 
 // The session history of a top-level window is joint, as HTML's
@@ -28,10 +32,12 @@ type session struct {
 
 // step is a step of the joint session history: the index of the
 // top-level document's own entry at it, and the entry of each frame, by
-// the id of its window.
+// its path: those of the frames it is in, then its own name, or its
+// place among its document's iframes if it has none, as Chrome names
+// frames uniquely to find them again in a document loaded again.
 type step struct {
 	top    int
-	frames map[int]frameEntry
+	frames map[string]frameEntry
 }
 
 // frameEntry is a frame's entry at a step: its document, by its number in
@@ -40,14 +46,29 @@ type step struct {
 // sequence number, and the entries of its own.
 type frameEntry struct{ doc, i int }
 
-// with is frames, which steps share, with win at e.
-func with(frames map[int]frameEntry, win int, e frameEntry) map[int]frameEntry {
+// with is frames, which steps share, with frame at e, and none of the
+// frames in its document unless keep is set.
+func with(frames map[string]frameEntry, frame string, e frameEntry, keep bool) map[string]frameEntry {
 	m := maps.Clone(frames)
 	if m == nil {
-		m = map[int]frameEntry{}
+		m = map[string]frameEntry{}
 	}
-	m[win] = e
+	if !keep {
+		maps.DeleteFunc(m, func(k string, _ frameEntry) bool { return strings.HasPrefix(k, frame+"/") })
+	}
+	m[frame] = e
 	return m
+}
+
+// framePath is the path of frame element el of r's document in the
+// session history.
+func (r *Runtime) framePath(el page.Node) string {
+	name, _ := el.Attr("name")
+	if name == "" {
+		els, _ := r.page.Document().QuerySelectorAll("iframe")
+		name = "#" + strconv.Itoa(slices.Index(els, el))
+	}
+	return r.atPath + "/" + name
 }
 
 // joint is the joint session history of the top-level window r is in.
@@ -95,14 +116,14 @@ func (r *Runtime) committed(push bool, i int) {
 	}
 	at := frameEntry{doc: r.doc, i: i}
 	if push {
-		r.pushStep(step{top: cur.top, frames: with(cur.frames, r.win, at)}, true)
+		r.pushStep(step{top: cur.top, frames: with(cur.frames, r.atPath, at, true)}, true)
 		return
 	}
-	if f, ok := cur.frames[r.win]; ok && f.doc == r.doc && f.i == i {
+	if f, ok := cur.frames[r.atPath]; ok && f.doc == r.doc && f.i == i {
 		return
 	}
-	if !j.seek(func(s step) bool { f, ok := s.frames[r.win]; return ok && f.doc == r.doc && f.i == i }) {
-		j.steps[j.at].frames = with(cur.frames, r.win, at)
+	if !j.seek(func(s step) bool { f, ok := s.frames[r.atPath]; return ok && f.doc == r.doc && f.i == i }) {
+		j.steps[j.at].frames = with(cur.frames, r.atPath, at, true)
 	}
 }
 
@@ -135,7 +156,9 @@ func (j *session) seek(match func(step) bool) bool {
 // frameArrived takes the document that frame fd of r's document now
 // shows into the joint session history, as how has it: a new step, in
 // place of the frame's entry at the current one, or as the entry
-// traversed to, travel. It gives the document's number.
+// traversed to, travel. It gives the document's number. The entries of
+// the frames of the document it leaves go, but for a traversal, whose
+// step has those the document's frames load.
 func (r *Runtime) frameArrived(fd *frameDoc, how Handling, travel *frameEntry) int {
 	if travel != nil {
 		return travel.doc
@@ -145,15 +168,15 @@ func (r *Runtime) frameArrived(fd *frameDoc, how Handling, travel *frameEntry) i
 	at := frameEntry{doc: j.docs}
 	cur := j.steps[j.at]
 	if how == Push {
-		r.pushStep(step{top: cur.top, frames: with(cur.frames, fd.win, at)}, true)
+		r.pushStep(step{top: cur.top, frames: with(cur.frames, fd.path, at, false)}, true)
 	} else {
-		j.steps[j.at].frames = with(cur.frames, fd.win, at)
+		j.steps[j.at].frames = with(cur.frames, fd.path, at, false)
 	}
 	return at.doc
 }
 
 // leftFrame keeps the entries of its own the document frame fd shows
-// has, as it is left, to load it again with.
+// has, as it is left, and those of its frames', to load them again with.
 func (r *Runtime) leftFrame(fd *frameDoc) {
 	if fd.rt == nil || fd.rt.doc == 0 {
 		return
@@ -163,6 +186,22 @@ func (r *Runtime) leftFrame(fd *frameDoc) {
 		j.left = map[int][]Entry{}
 	}
 	_, j.left[fd.rt.doc] = fd.rt.ownHistory()
+	for _, sub := range fd.rt.frames {
+		fd.rt.leftFrame(sub)
+	}
+}
+
+// restoring is the entry of the session history frame fd, which has no
+// document yet, is at in the current step, if that is one of a document
+// left: as a document loaded by a traversal makes its frames, which load
+// their entries rather than their src, as in Chrome.
+func (r *Runtime) restoring(fd *frameDoc) *frameEntry {
+	j := r.joint()
+	f, ok := j.steps[j.at].frames[fd.path]
+	if _, left := r.leftAs(f); !ok || !left {
+		return nil
+	}
+	return &f
 }
 
 // leftAs is the session history a frame's document is loaded again with
@@ -226,34 +265,37 @@ func (t *Runtime) travel(to int, caller *Runtime, user bool) int {
 	if s.top != from.top {
 		goTo(t, s.top)
 	}
-	for _, win := range slices.Sorted(maps.Keys(s.frames)) {
-		f := s.frames[win]
-		if was, ok := from.frames[win]; ok && was.doc == f.doc && was.i == f.i {
+	// A frame's path comes after those of the frames it is in, whose
+	// documents, loaded again, load their frames' entries themselves.
+	var reloaded []string
+	for _, path := range slices.Sorted(maps.Keys(s.frames)) {
+		f := s.frames[path]
+		if was, ok := from.frames[path]; ok && was.doc == f.doc && was.i == f.i ||
+			slices.ContainsFunc(reloaded, func(p string) bool { return strings.HasPrefix(path, p+"/") }) {
 			continue
 		}
-		owner, fd := t.frameWin(win)
+		owner, fd := t.frameAt(path)
 		switch {
 		case fd == nil:
 		case fd.rt != nil && fd.ready == nil && fd.rt.doc == f.doc:
 			goTo(fd.rt, f.i)
 		default:
 			owner.reloadFrame(fd, f)
+			reloaded = append(reloaded, path)
 		}
 	}
 	return own
 }
 
-// frameWin is the frame whose window is win, of r's document or its
-// frames', and the runtime of the document it is in.
-func (r *Runtime) frameWin(win int) (*Runtime, *frameDoc) {
+// frameAt is the frame at path, of r's document or its frames', and the
+// runtime of the document it is in.
+func (r *Runtime) frameAt(path string) (*Runtime, *frameDoc) {
 	for _, fd := range r.frames {
-		if fd.win == win {
+		if fd.path == path {
 			return r, fd
 		}
-		if fd.rt != nil {
-			if owner, f := fd.rt.frameWin(win); f != nil {
-				return owner, f
-			}
+		if fd.rt != nil && strings.HasPrefix(path, fd.path+"/") {
+			return fd.rt.frameAt(path)
 		}
 	}
 	return nil, nil
