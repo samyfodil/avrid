@@ -482,6 +482,27 @@ func (w *x11Window) setFullscreen(on bool) error {
 	return w.send(request(25, 0, u32s(w.root, redirect), ev))
 }
 
+func (w *x11Window) setMenu([]MenuItem) error { return nil }
+
+// do minimizes the window, as ICCCM has a client ask the window manager
+// to: a WM_CHANGE_STATE message to the root, to IconicState.
+func (w *x11Window) do(role Role) error {
+	if role != Minimize {
+		return nil
+	}
+	state, err := w.atom("WM_CHANGE_STATE")
+	if err != nil {
+		return err
+	}
+	ev := make([]byte, 32)
+	ev[0], ev[1] = 33, 32
+	le.PutUint32(ev[4:], w.win)
+	le.PutUint32(ev[8:], state)
+	copy(ev[12:], u32s(3))
+	const redirect = 1<<19 | 1<<20
+	return w.send(request(25, 0, u32s(w.root, redirect), ev))
+}
+
 // coverScreen moves the window over the whole screen, above the others,
 // or back where it was.
 func (w *x11Window) coverScreen(on bool) error {

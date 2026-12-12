@@ -156,7 +156,17 @@ without that, its window system gone, say. `SetSize`, `SetMinSize` and `SetMaxSi
 bound the window, `Position`, `SetPosition` and `Center` place its frame, and `Move` events
 report where it went. On X11 a position is the frame's: the window's own less
 `_NET_FRAME_EXTENTS`. Wayland tells a program no positions, so those return `ErrUnsupported`
-there.
+there. `Minimize` minimizes it: `miniaturize:`, `SW_MINIMIZE`, ICCCM's `WM_CHANGE_STATE` to
+`IconicState` on X11, `set_minimized` on Wayland.
+
+`SetMenu` gives a window a menu bar: AppKit's on macOS while the window has the keyboard (an
+`NSMenu` whose items' action goes to an object of the package's), the window's `HMENU` on Windows,
+its client area kept the size it was; Linux shows none. Choosing an item gives a `Menu` event with
+its `ID`. `Poll` matches the items' shortcuts itself, on every system, turning the `KeyDown` into
+the `Menu` event and leaving out its `KeyUp`, so the keys never reach AppKit's menus, and the menus
+only show them. A `Role`'s item is a standard one: Undo, Redo, Cut, Copy, Paste and Select All give
+the window their keys, as if typed, for the program to act on; Minimize, and macOS's Hide, Hide
+Others and Show All, are done by the window itself.
 
 `PickFiles`, `PickFolder`, `SaveFile`, `Message` and `Prompt` show the system's dialogs and return
 once the user closes them: zenity's, or kdialog's, on Linux; AppKit's through `osascript` on macOS,

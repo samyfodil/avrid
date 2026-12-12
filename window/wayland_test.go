@@ -596,4 +596,8 @@ func TestWaylandSize(t *testing.T) {
 	if err := w.SetPosition(1, 2); err != ErrUnsupported {
 		t.Errorf("SetPosition: %v", err)
 	}
+	if err := w.Minimize(); err != nil {
+		t.Fatal(err)
+	}
+	check("set_minimized", requests(1), []string{"5/13"})
 }

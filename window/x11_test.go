@@ -393,6 +393,34 @@ func TestX11Shared(t *testing.T) {
 	})
 }
 
+// TestX11Minimize minimizes a window under a window manager, which
+// AVRID_X11_WM says runs, and checks that it is hidden.
+func TestX11Minimize(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" || os.Getenv("AVRID_X11_WM") == "" {
+		t.Skip("set AVRID_X11_TEST and AVRID_X11_WM to open a window under a window manager")
+	}
+	t.Setenv("AVRID_WINDOW", "x11")
+	w, err := Open("avrid minimize test", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		w.Poll(50 * time.Millisecond)
+	}
+	if err := w.Minimize(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		for _, e := range w.Poll(100 * time.Millisecond) {
+			if e.Kind == Hidden {
+				return
+			}
+		}
+	}
+	t.Error("the minimized window was not hidden")
+}
+
 // TestX11Geometry sizes, bounds and moves a window, with no window
 // manager or under one, and checks what the window says of it.
 func TestX11Geometry(t *testing.T) {

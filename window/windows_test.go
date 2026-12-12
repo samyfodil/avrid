@@ -66,6 +66,60 @@ func TestWin32Shared(t *testing.T) {
 	})
 }
 
+// TestWin32Menu gives a window a menu bar, which keeps its client area's
+// size, and chooses an item of it, as a click does.
+func TestWin32Menu(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() {
+		w, err := Open("avrid menu test", 200, 150)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		b := w.b.(*win32Window)
+		if err := w.SetMenu([]MenuItem{{Label: "&File", Items: []MenuItem{
+			{Label: "&Save", ID: 7, Key: "Ctrl+S"},
+			{Separator: true},
+			{Label: "Quit", ID: 9},
+		}}}); err != nil {
+			t.Error(err)
+			return
+		}
+		if b.hmenu == 0 {
+			t.Error("no menu bar")
+		}
+		var r winRect
+		getClientRect.Call(b.hwnd, uintptr(unsafe.Pointer(&r)))
+		if r.right != 200 || r.bottom != 150 {
+			t.Errorf("with a menu bar, the client area is %d×%d", r.right, r.bottom)
+		}
+		w.Poll(0)
+		// Quit is numbered 3, its command 4.
+		postMessage.Call(b.hwnd, wmCommand, 4, 0)
+		var got []Event
+		for deadline := time.Now().Add(2 * time.Second); len(got) == 0 && time.Now().Before(deadline); {
+			for _, e := range w.Poll(100 * time.Millisecond) {
+				if e.Kind == Menu {
+					got = append(got, e)
+				}
+			}
+		}
+		if len(got) != 1 || got[0].Item != 9 {
+			t.Errorf("choosing Quit: %+v", got)
+		}
+		if err := w.SetMenu(nil); err != nil || b.hmenu != 0 {
+			t.Errorf("no menu: %v, %v", err, b.hmenu)
+		}
+		getClientRect.Call(b.hwnd, uintptr(unsafe.Pointer(&r)))
+		if r.right != 200 || r.bottom != 150 {
+			t.Errorf("with the menu bar gone, the client area is %d×%d", r.right, r.bottom)
+		}
+	})
+}
+
 // TestWin32 opens a window, reads back what Show drew and sends it a click
 // and a key. It runs with AVRID_WIN32_TEST set, not to open windows on
 // every test run.

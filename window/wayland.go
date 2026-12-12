@@ -698,6 +698,15 @@ func (w *wlWindow) setTitle(title string) error { return w.send(w.toplevel, 2, -
 
 // setFullscreen asks the compositor to show the window fullscreen, on the
 // output it chooses, or to show it as it was.
+func (w *wlWindow) setMenu([]MenuItem) error { return nil }
+
+func (w *wlWindow) do(role Role) error {
+	if role != Minimize {
+		return nil
+	}
+	return w.send(w.toplevel, 13, -1)
+}
+
 func (w *wlWindow) setFullscreen(on bool) error {
 	w.mu.Lock()
 	if on == w.fullOn {

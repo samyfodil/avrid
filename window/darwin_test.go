@@ -72,6 +72,63 @@ func TestCocoaShared(t *testing.T) {
 	})
 }
 
+// TestCocoaMenu gives a window a menu bar, which becomes AppKit's, and
+// chooses an item of it as a click does.
+func TestCocoaMenu(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() {
+		w, err := Open("avrid menu test", 200, 150)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		b := w.b.(*cocoaWindow)
+		if err := w.SetMenu([]MenuItem{
+			{Label: "App", Items: []MenuItem{{Label: "Hide", Role: Hide}}},
+			{Label: "&File", Items: []MenuItem{
+				{Label: "&Save", ID: 7, Key: "CmdOrCtrl+Shift+S"},
+				{Separator: true},
+				{Label: "Quit", ID: 9, Disabled: true},
+			}},
+		}); err != nil {
+			t.Error(err)
+			return
+		}
+		pool := send(class("NSAutoreleasePool"), "new")
+		defer send(pool, "drain")
+		if send(cocoa.app, "mainMenu") != b.menu {
+			t.Error("the window's menu bar is not AppKit's")
+		}
+		file := send(send(b.menu, "itemAtIndex:", 1), "submenu")
+		save := send(file, "itemAtIndex:", 0)
+		if got := goString(send(file, "title")); got != "File" {
+			t.Errorf("the menu is titled %q", got)
+		}
+		if got, mask := goString(send(save, "keyEquivalent")), send(save, "keyEquivalentModifierMask"); got != "s" || mask != 1<<20|1<<17 {
+			t.Errorf("Save's key equivalent is %q, %#x", got, mask)
+		}
+		if sendBool(send(file, "itemAtIndex:", 2), "isEnabled") {
+			t.Error("Quit is enabled")
+		}
+		w.Poll(0)
+		send(file, "performActionForItemAtIndex:", 0)
+		var got []Event
+		for deadline := time.Now().Add(2 * time.Second); len(got) == 0 && time.Now().Before(deadline); {
+			for _, e := range w.Poll(100 * time.Millisecond) {
+				if e.Kind == Menu {
+					got = append(got, e)
+				}
+			}
+		}
+		if len(got) != 1 || got[0].Item != 7 {
+			t.Errorf("choosing Save: %+v", got)
+		}
+	})
+}
+
 // TestCocoa opens a window, reads back the image Show gave its layer and
 // clicks it. It runs with AVRID_COCOA_TEST set, not to open windows on
 // every test run.

@@ -73,6 +73,7 @@ const (
 	wmKillFocus   = 0x0008
 	wmPaint       = 0x000f
 	wmClose       = 0x0010
+	wmCommand     = 0x0111
 	wmEraseBkgnd  = 0x0014
 	wmSetCursor   = 0x0020
 	wmMinMaxInfo  = 0x0024
@@ -145,6 +146,8 @@ type win32Window struct {
 	min, max [2]int
 	at       [2]int
 	atKnown  bool
+	// hmenu is the window's menu bar, if it has one.
+	hmenu uintptr
 }
 
 var (
@@ -226,6 +229,12 @@ func highSigned(l uintptr) float64 { return float64(int16(uint16(l >> 16))) }
 // its result when it is handled here, not by DefWindowProc.
 func (w *win32Window) message(m uint32, wParam, lParam uintptr) (uintptr, bool) {
 	switch m {
+	case wmCommand:
+		// A menu's item, numbered one up, rather than a control's.
+		if wParam>>16 == 0 && lParam == 0 {
+			w.queue = append(w.queue, Event{Kind: Menu, Item: int(wParam&0xffff) - 1})
+			return 0, true
+		}
 	case wmClose:
 		w.queue = append(w.queue, Event{Kind: Close})
 		return 0, true
@@ -559,13 +568,13 @@ const (
 func (w *win32Window) outer(width, height int) (int, int) {
 	const gwlStyle = ^uintptr(15) // -16
 	style, _, _ := getWindowLong.Call(w.hwnd, gwlStyle)
-	return outerStyled(style, width, height)
+	return outerStyled(style, w.hmenu != 0, width, height)
 }
 
 // setSize resizes the window, or, fullscreen, the size it goes back to.
 func (w *win32Window) setSize(width, height int) error {
 	if w.full {
-		ow, oh := outerStyled(w.style, width, height)
+		ow, oh := outerStyled(w.style, w.hmenu != 0, width, height)
 		n := &w.placement.normal
 		n.right, n.bottom = n.left+int32(ow), n.top+int32(oh)
 		return nil
@@ -577,10 +586,14 @@ func (w *win32Window) setSize(width, height int) error {
 	return nil
 }
 
-// outerStyled is outer for a window of style.
-func outerStyled(style uintptr, width, height int) (int, int) {
+// outerStyled is outer for a window of style, with a menu bar if menu.
+func outerStyled(style uintptr, menu bool, width, height int) (int, int) {
 	r := winRect{right: int32(width), bottom: int32(height)}
-	adjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), style, 0, 0)
+	bar := uintptr(0)
+	if menu {
+		bar = 1
+	}
+	adjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), style, bar, 0)
 	return int(r.right - r.left), int(r.bottom - r.top)
 }
 

@@ -75,6 +75,9 @@ const (
 	// Move is the window moved, by the user, the system or SetPosition,
 	// to (X, Y), as Position has it.
 	Move
+	// Menu is the user choosing the item of the window's menu whose ID
+	// is Item, from the menu or with its shortcut.
+	Menu
 )
 
 // Event is input to the window, or a change to it.
@@ -97,6 +100,8 @@ type Event struct {
 	Key, Code     string
 	Mods          Mods
 	Paths         []string
+	// Item is the ID of the menu item a Menu event chose.
+	Item int
 }
 
 // Mods are the modifier keys held.
@@ -111,6 +116,7 @@ type Window struct {
 	b      backend
 	evs    []Event
 	closed bool
+	menu   *menuState
 	// min and max are the sizes SetMinSize and SetMaxSize set.
 	min, max [2]int
 }
@@ -130,6 +136,11 @@ type backend interface {
 	center() error
 	close() error
 	wake()
+	// setMenu shows a menu bar of items, their numbers those walkMenu
+	// gives them, which its Menu events' Items are.
+	setMenu(items []MenuItem) error
+	// do does what an item of role does but give the window keys.
+	do(role Role) error
 }
 
 // Open makes a width×height window titled title and shows it.
@@ -156,6 +167,9 @@ var openWindows atomic.Int32
 // wait for them all with one: it then polls the others with no wait.
 func (w *Window) Poll(timeout time.Duration) []Event {
 	w.evs = w.b.poll(timeout, w.evs[:0])
+	if w.menu != nil {
+		w.evs = w.chosen(w.evs)
+	}
 	return w.evs
 }
 

@@ -252,6 +252,8 @@ type cocoaWindow struct {
 	// at is where the window was last, known once it is.
 	at      [2]int
 	atKnown bool
+	// menu is the window's menu bar, if it has one.
+	menu uintptr
 }
 
 func openCocoa(title string, width, height int) (*cocoaWindow, error) {
@@ -359,6 +361,9 @@ func (w *cocoaWindow) check(into []Event) []Event {
 	}
 	if key := sendBool(w.win, "isKeyWindow"); key != w.key {
 		w.key = key
+		if key && w.menu != 0 {
+			send(cocoa.app, "setMainMenu:", w.menu)
+		}
 		k := Blur
 		if key {
 			k = Focus
@@ -654,6 +659,7 @@ func shouldClose(_, _, sender uintptr) uintptr {
 func (w *cocoaWindow) wake() { wake() }
 
 func (w *cocoaWindow) close() error {
+	w.dropMenu()
 	delete(dnd.views, w.view)
 	delete(closing.windows, w.win)
 	if w.win != 0 {
