@@ -129,6 +129,65 @@ func TestCocoaMenu(t *testing.T) {
 	})
 }
 
+// TestCocoaTray shows a status item, clicks it, gives it a menu and
+// chooses its items.
+func TestCocoaTray(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() {
+		var clicks int
+		var chosen []int
+		tray, err := NewTray(TrayOptions{Icon: image.NewNRGBA(image.Rect(0, 0, 64, 64)), Tooltip: "tip",
+			OnClick: func() { clicks++ }, OnMenu: func(id int) { chosen = append(chosen, id) }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer tray.Close()
+		b := tray.b.(*cocoaTray)
+		pool := send(class("NSAutoreleasePool"), "new")
+		defer send(pool, "drain")
+		if send(b.button, "image") == 0 {
+			t.Error("no image")
+		}
+		if got := goString(send(b.button, "toolTip")); got != "tip" {
+			t.Errorf("tooltip %q", got)
+		}
+		send(b.button, "performClick:", 0)
+		if clicks != 1 {
+			t.Errorf("%d clicks", clicks)
+		}
+		if err := tray.SetMenu([]MenuItem{{Label: "&Open", ID: 5}, {Separator: true}, {Label: "Off", ID: 6, Disabled: true}}); err != nil {
+			t.Fatal(err)
+		}
+		menu := send(b.item, "menu")
+		if menu == 0 {
+			t.Fatal("no menu")
+		}
+		if got := goString(send(send(menu, "itemAtIndex:", 0), "title")); got != "Open" {
+			t.Errorf("the first item is %q", got)
+		}
+		if sendBool(send(menu, "itemAtIndex:", 2), "isEnabled") {
+			t.Error("Off is enabled")
+		}
+		send(menu, "performActionForItemAtIndex:", 0)
+		if !slices.Equal(chosen, []int{5}) {
+			t.Errorf("chosen %v", chosen)
+		}
+		if err := tray.SetMenu(nil); err != nil || send(b.item, "menu") != 0 {
+			t.Errorf("no menu: %v", err)
+		}
+		send(b.button, "performClick:", 0)
+		if clicks != 2 {
+			t.Errorf("%d clicks with the menu gone", clicks)
+		}
+		if err := tray.SetTooltip("new"); err != nil || goString(send(b.button, "toolTip")) != "new" {
+			t.Errorf("SetTooltip: %v", err)
+		}
+	})
+}
+
 // TestCocoa opens a window, reads back the image Show gave its layer and
 // clicks it. It runs with AVRID_COCOA_TEST set, not to open windows on
 // every test run.

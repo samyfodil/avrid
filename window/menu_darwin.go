@@ -8,16 +8,34 @@ import (
 	"github.com/go-webgpu/goffi/ffi"
 )
 
-// menus are the windows' menus: target is the object their items'
-// action goes to, and items each item's window and number.
+// menus are the windows' and trays' menus: target is the object their
+// items' action, and a tray's click, go to, and items each item's owner
+// and number.
 var menus struct {
 	target uintptr
 	items  map[uintptr]menuRef
 }
 
+// A menuRef is an item of the menu of owner, a window's or a tray's.
 type menuRef struct {
-	w *cocoaWindow
-	n int
+	owner any
+	n     int
+}
+
+// menuTarget makes the object the menus' actions go to.
+func menuTarget() {
+	if menus.target != 0 {
+		return
+	}
+	name := cstring("AvridMenuTarget")
+	c := objc(cocoa.allocClass, class("NSObject"), uintptr(unsafe.Pointer(&name[0])), 0)
+	runtime.KeepAlive(name)
+	t := cstring("v@:@")
+	objc(cocoa.addMethod, c, sel("avridMenu:"), ffi.NewCallback(menuChosen), uintptr(unsafe.Pointer(&t[0])))
+	objc(cocoa.addMethod, c, sel("avridTray:"), ffi.NewCallback(trayClicked), uintptr(unsafe.Pointer(&t[0])))
+	runtime.KeepAlive(t)
+	objc(cocoa.registerClass, c)
+	menus.target, menus.items = send(c, "new"), map[uintptr]menuRef{}
 }
 
 // setMenu makes the window's menu bar, which is AppKit's while the window
@@ -30,19 +48,10 @@ func (w *cocoaWindow) setMenu(items []MenuItem) error {
 	if len(items) == 0 {
 		return nil
 	}
-	if menus.target == 0 {
-		name := cstring("AvridMenuTarget")
-		c := objc(cocoa.allocClass, class("NSObject"), uintptr(unsafe.Pointer(&name[0])), 0)
-		runtime.KeepAlive(name)
-		t := cstring("v@:@")
-		objc(cocoa.addMethod, c, sel("avridMenu:"), ffi.NewCallback(menuChosen), uintptr(unsafe.Pointer(&t[0])))
-		runtime.KeepAlive(t)
-		objc(cocoa.registerClass, c)
-		menus.target, menus.items = send(c, "new"), map[uintptr]menuRef{}
-	}
+	menuTarget()
 	bar := newMenu("")
 	n := 0
-	w.addItems(bar, items, &n)
+	addItems(bar, items, &n, w)
 	w.menu = bar
 	if sendBool(w.win, "isKeyWindow") || send(cocoa.app, "mainMenu") == 0 {
 		send(cocoa.app, "setMainMenu:", bar)
@@ -58,8 +67,9 @@ func newMenu(title string) uintptr {
 	return m
 }
 
-// addItems adds items to menu, numbered from *n as walkMenu numbers them.
-func (w *cocoaWindow) addItems(menu uintptr, items []MenuItem, n *int) {
+// addItems adds owner's items to menu, numbered from *n as walkMenu
+// numbers them.
+func addItems(menu uintptr, items []MenuItem, n *int, owner any) {
 	for i := range items {
 		it := &items[i]
 		id := *n
@@ -90,11 +100,11 @@ func (w *cocoaWindow) addItems(menu uintptr, items []MenuItem, n *int) {
 		}
 		if len(it.Items) > 0 {
 			sub := newMenu(mnemonicless(it.Label))
-			w.addItems(sub, it.Items, n)
+			addItems(sub, it.Items, n, owner)
 			send(item, "setSubmenu:", sub)
 			send(sub, "release")
 		}
-		menus.items[item] = menuRef{w, id}
+		menus.items[item] = menuRef{owner, id}
 		send(menu, "addItem:", item)
 		send(item, "release")
 	}
@@ -165,19 +175,30 @@ func (w *cocoaWindow) dropMenu() {
 	if w.menu == 0 {
 		return
 	}
-	for item, r := range menus.items {
-		if r.w == w {
-			delete(menus.items, item)
-		}
-	}
+	forgetItems(w)
 	send(w.menu, "release")
 	w.menu = 0
 }
 
+// forgetItems forgets the items of owner's menu.
+func forgetItems(owner any) {
+	for item, r := range menus.items {
+		if r.owner == owner {
+			delete(menus.items, item)
+		}
+	}
+}
+
 func menuChosen(_, _, sender uintptr) uintptr {
-	if r, ok := menus.items[sender]; ok && !r.w.closed {
-		r.w.pending = append(r.w.pending, Event{Kind: Menu, Item: r.n})
-		wake()
+	r, ok := menus.items[sender]
+	switch o := r.owner.(type) {
+	case *cocoaWindow:
+		if ok && !o.closed {
+			o.pending = append(o.pending, Event{Kind: Menu, Item: r.n})
+			wake()
+		}
+	case *cocoaTray:
+		o.t.chosen(r.n)
 	}
 	return 0
 }

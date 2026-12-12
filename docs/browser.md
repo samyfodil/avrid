@@ -168,6 +168,14 @@ only show them. A `Role`'s item is a standard one: Undo, Redo, Cut, Copy, Paste 
 the window their keys, as if typed, for the program to act on; Minimize, and macOS's Hide, Hide
 Others and Show All, are done by the window itself.
 
+`NewTray` shows an icon in the system's tray, with a tooltip and a menu: `Shell_NotifyIconW` on
+Windows, its messages going to a window of its own that is never shown; an `NSStatusItem` on
+macOS; on Linux a StatusNotifierItem, its menu a `com.canonical.dbusmenu`, over a D-Bus
+connection of the package's own (`window/dbus_linux.go`), registered with the
+`StatusNotifierWatcher` that the desktop's panel runs, and again as the watcher starts again. Its
+`OnClick` and `OnMenu` are called during a window's `Poll` on Windows and macOS, and on the D-Bus
+connection's goroutine on Linux.
+
 `PickFiles`, `PickFolder`, `SaveFile`, `Message` and `Prompt` show the system's dialogs and return
 once the user closes them: zenity's, or kdialog's, on Linux; AppKit's through `osascript` on macOS,
 the text passed as the script's arguments, not quoted into it; on Windows the common dialogs,
