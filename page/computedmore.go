@@ -970,8 +970,10 @@ func borderImagePart(b *style.BorderImage, name string) string {
 			v[i] = "auto"
 		case name == "width" && b.WidthNum&bit != 0:
 			v[i] = num(b.Width[i])
+		case name == "width" && b.WidthHasPct&bit != 0 && b.WidthPct[i] == 0 && b.Width[i] != 0:
+			v[i] = "calc(0% + " + px(b.Width[i]) + ")"
 		case name == "width":
-			v[i] = lengthPct(b.Width[i], b.WidthPct[i], false)
+			v[i] = lengthPct(b.Width[i], b.WidthPct[i], b.WidthHasPct&bit != 0)
 		case b.OutsetNum&bit != 0:
 			v[i] = num(b.Outset[i])
 		default:

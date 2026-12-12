@@ -31,6 +31,7 @@ border-image-slice: 5 fill 6 => "" |  | border-image="" border=""
 border-image-slice: 2.5 0.49 => "border-image-slice: 2.5 0.49;" | border-image-slice=2.5 0.49 | border-image="" border=""
 border-image-width: 10% => "border-image-width: 10%;" | border-image-width=10% | border-image="" border=""
 border-image-width: auto 1px => "border-image-width: auto 1px;" | border-image-width=auto 1px | border-image="" border=""
+border-image-width: 0% 10% 0px 0 => "border-image-width: 0% 10% 0px 0;" | border-image-width=0% 10% 0px 0 | border-image="" border=""
 border-image-outset: 1px 2 => "border-image-outset: 1px 2;" | border-image-outset=1px 2 | border-image="" border=""
 border-image-outset: 10% => "" |  | border-image="" border=""
 border-image-repeat: round round => "border-image-repeat: round;" | border-image-repeat=round | border-image="" border=""
@@ -63,6 +64,9 @@ COMPUTED border-image: url(a.png) 5; border-image-source: inherit => border-imag
 COMPUTED border-image: url(a.png) 5 5 5 5 fill => border-image=url("/a.png") 5 fill / 1 / 0 stretch, border-image-source=url("/a.png"), border-image-slice=5 fill, border-image-width=1, border-image-outset=0, border-image-repeat=stretch
 COMPUTED border-image: radial-gradient(red, blue) 40% 10% fill / 8px 16px => border-image=radial-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 40% 10% fill / 8px 16px / 0 stretch, border-image-source=radial-gradient(rgb(255, 0, 0), rgb(0, 0, 255)), border-image-slice=40% 10% fill, border-image-width=8px 16px, border-image-outset=0, border-image-repeat=stretch
 COMPUTED border-image: url(a.png) 2.5 3.5 0.49 7.2% fill => border-image=url("/a.png") 3 4 0 7.2% fill / 1 / 0 stretch, border-image-source=url("/a.png"), border-image-slice=3 4 0 7.2% fill, border-image-width=1, border-image-outset=0, border-image-repeat=stretch
+COMPUTED border-image: url(a.png) 5 / 0% / 0 => border-image=url("/a.png") 5 / 0% / 0 stretch, border-image-source=url("/a.png"), border-image-slice=5, border-image-width=0%, border-image-outset=0, border-image-repeat=stretch
+COMPUTED border-image-width: 0% 10% 0px 0 => border-image=none, border-image-source=none, border-image-slice=100%, border-image-width=0% 10% 0px 0, border-image-outset=0, border-image-repeat=stretch
+COMPUTED border-image-width: calc(5px + 0%) calc(10% - 10%) calc(0px + 0%) auto => border-image=none, border-image-source=none, border-image-slice=100%, border-image-width=calc(0% + 5px) 0% 0% auto, border-image-outset=0, border-image-repeat=stretch
 CASCADE c => url("/a.png") 5 / 1 / 0 stretch
 CASCADE c2 => url("/a.png") 7 / 1 / 0 stretch
 CASCADE e => none

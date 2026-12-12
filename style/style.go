@@ -671,13 +671,15 @@ func Decorations(m *pagemem.Memory, ref pagemem.Ref) []Decoration {
 // border-image-slice's numbers, or percentages for the sides in SlicePct,
 // and Fill its fill; Width is border-image-width's lengths plus WidthPct
 // percent, or numbers for the sides in WidthNum, or auto for those in
-// WidthAuto; Outset is border-image-outset's lengths, or numbers for the
-// sides in OutsetNum; Repeat its horizontal and vertical rules. Sides are
-// top, right, bottom, left.
+// WidthAuto, with a percentage in those in WidthHasPct; Outset is
+// border-image-outset's lengths, or numbers for the sides in OutsetNum;
+// Repeat its horizontal and vertical rules. Sides are top, right, bottom,
+// left.
 type BorderImage struct {
 	Source                                   pagemem.Ref
 	Slice, Width, WidthPct, Outset           [4]float32
 	SlicePct, WidthNum, WidthAuto, OutsetNum uint8
+	WidthHasPct                              uint8
 	Fill                                     bool
 	Repeat                                   [2]uint8
 }

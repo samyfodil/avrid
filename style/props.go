@@ -776,7 +776,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		case pBorderImageSlice:
 			d.Slice, d.SlicePct, d.Fill = s.Slice, s.SlicePct, s.Fill
 		case pBorderImageWidth:
-			d.Width, d.WidthPct, d.WidthNum, d.WidthAuto = s.Width, s.WidthPct, s.WidthNum, s.WidthAuto
+			d.Width, d.WidthPct, d.WidthNum, d.WidthAuto, d.WidthHasPct = s.Width, s.WidthPct, s.WidthNum, s.WidthAuto, s.WidthHasPct
 		case pBorderImageOutset:
 			d.Outset, d.OutsetNum = s.Outset, s.OutsetNum
 		default:

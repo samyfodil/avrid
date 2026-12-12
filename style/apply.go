@@ -3623,9 +3623,9 @@ func (a *applier) borderImage(p Prop, r *reader) bool {
 	case pBorderImageSlice:
 		ok = imageSlice(r, &b)
 	case pBorderImageWidth:
-		ok = a.imageQuad(r, &b.Width, &b.WidthPct, &b.WidthNum, &b.WidthAuto)
+		ok = a.imageQuad(r, &b.Width, &b.WidthPct, &b.WidthNum, &b.WidthAuto, &b.WidthHasPct)
 	case pBorderImageOutset:
-		ok = a.imageQuad(r, &b.Outset, nil, &b.OutsetNum, nil)
+		ok = a.imageQuad(r, &b.Outset, nil, &b.OutsetNum, nil, nil)
 	case pBorderImageRepeat:
 		ok = imageRepeat(r, &b)
 	default:
@@ -3658,9 +3658,9 @@ func (a *applier) borderImageAll(r *reader, b *BorderImage) bool {
 		if !slice && imageSlice(r, b) {
 			slice = true
 			if r.delim('/') {
-				width := a.imageQuad(r, &b.Width, &b.WidthPct, &b.WidthNum, &b.WidthAuto)
+				width := a.imageQuad(r, &b.Width, &b.WidthPct, &b.WidthNum, &b.WidthAuto, &b.WidthHasPct)
 				if r.delim('/') {
-					if !a.imageQuad(r, &b.Outset, nil, &b.OutsetNum, nil) {
+					if !a.imageQuad(r, &b.Outset, nil, &b.OutsetNum, nil, nil) {
 						return false
 					}
 				} else if !width {
@@ -3710,11 +3710,12 @@ func imageSlice(r *reader, b *BorderImage) bool {
 }
 
 // imageQuad reads one to four border-image-width values, into v, pct and
-// the bits of the sides given as numbers and as auto, or with pct nil,
+// the bits of the sides given as numbers, as auto and with a percentage
+// in them, or with pct nil,
 // border-image-outset values: numbers or lengths.
-func (a *applier) imageQuad(r *reader, v, pct *[4]float32, num, auto *uint8) bool {
+func (a *applier) imageQuad(r *reader, v, pct *[4]float32, num, auto, hasPct *uint8) bool {
 	var px, pc [4]float32
-	var nb, ab uint8
+	var nb, ab, hb uint8
 	l := a.lengths(a.emSize())
 	n := 0
 	for ; n < 4; n++ {
@@ -3743,6 +3744,9 @@ func (a *applier) imageQuad(r *reader, v, pct *[4]float32, num, auto *uint8) boo
 			}
 		} else if x, ok := l.lengthPct(r, false); ok && x.px >= 0 && x.pct >= 0 {
 			px[n], pc[n] = x.px, x.pct
+			if x.has {
+				hb |= 1 << n
+			}
 			continue
 		}
 		r.i = save
@@ -3753,7 +3757,7 @@ func (a *applier) imageQuad(r *reader, v, pct *[4]float32, num, auto *uint8) boo
 	}
 	*v, *num = quad(px, n), quadBits(nb, n)
 	if pct != nil {
-		*pct, *auto = quad(pc, n), quadBits(ab, n)
+		*pct, *auto, *hasPct = quad(pc, n), quadBits(ab, n), quadBits(hb, n)
 	}
 	return true
 }
