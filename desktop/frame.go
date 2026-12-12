@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
-	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -17,6 +16,8 @@ import (
 type frame struct {
 	browser.Window
 	w *Window
+	// menuGen is the app's menu's generation the window has.
+	menuGen int
 }
 
 // sizer is what the app asks of its window besides what the browser
@@ -29,6 +30,7 @@ type sizer interface {
 	Position() (x, y int, err error)
 	SetPosition(x, y int) error
 	Center() error
+	Minimize() error
 }
 
 var _ sizer = (*window.Window)(nil)
@@ -49,6 +51,7 @@ func (f *frame) start() {
 
 func (f *frame) Poll(timeout time.Duration) []window.Event {
 	f.w.app.open()
+	f.remenu()
 	f.retitle()
 	f.apply()
 	evs := f.Window.Poll(timeout)
@@ -84,25 +87,11 @@ func (f *frame) look(evs []window.Event) []window.Event {
 	for _, e := range evs {
 		switch e.Kind {
 		case window.Close:
-			if ask := w.opt.OnBeforeClose; ask != nil {
-				// The page's goroutine asks, once at a time, while the
-				// window goes on.
-				mu.Lock()
-				asking := w.asking
-				w.asking = true
-				mu.Unlock()
-				if !asking {
-					w.Do(func(*page.Page) {
-						if !ask(w.ctx) {
-							w.Close()
-						}
-						mu.Lock()
-						w.asking = false
-						mu.Unlock()
-					})
-				}
-				continue
-			}
+			w.ask()
+			continue
+		case window.Menu:
+			w.choose(e.Item)
+			continue
 		case window.Resize:
 			mu.Lock()
 			w.size = [2]int{e.Width, e.Height}

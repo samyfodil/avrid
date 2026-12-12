@@ -46,6 +46,11 @@ func (w *sizedWindow) Center() error {
 	return window.ErrUnsupported
 }
 
+func (w *sizedWindow) Minimize() error {
+	w.calls <- "minimize"
+	return nil
+}
+
 // TestWindow checks that the window does what the app asks of it, from
 // another goroutine, that the app knows its size and position, and that
 // OnBeforeClose keeps it open.
@@ -104,6 +109,8 @@ func TestWindow(t *testing.T) {
 	until("the app did not see the window move", func() bool { x, y, _ := a.Position(); return x == 5 && y == 6 })
 	a.Center()
 	expect("center")
+	a.Minimize()
+	expect("minimize")
 	a.SetMaxSize(1000, 900)
 	expect("max 1000 900")
 
@@ -136,6 +143,7 @@ func TestWindow(t *testing.T) {
 	for src, want := range map[string]string{
 		`runtime.WindowSetPosition(7, 8)`: "move 7 8",
 		`runtime.WindowCenter()`:          "center",
+		`runtime.WindowMinimize()`:        "minimize",
 		`runtime.WindowSetMinSize(1, 2)`:  "min 1 2",
 		`runtime.WindowSetMaxSize(3, 4)`:  "max 3 4",
 	} {

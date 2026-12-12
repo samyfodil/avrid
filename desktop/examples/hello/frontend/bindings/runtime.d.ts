@@ -13,6 +13,7 @@ export function WindowSetMaxSize(width: number, height: number): void;
 export function WindowSetPosition(x: number, y: number): void;
 export function WindowGetPosition(): Promise<{x: number, y: number} | null>;
 export function WindowCenter(): void;
+export function WindowMinimize(): void;
 export function WindowClose(): void;
 export function OpenFileDialog(accept?: string): Promise<string>;
 export function OpenMultipleFilesDialog(accept?: string): Promise<string[]>;

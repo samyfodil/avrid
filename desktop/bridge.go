@@ -132,6 +132,10 @@ func (a *App) bindings(w *Window) map[string]js.Func {
 			w.Center()
 			return nil, nil
 		}),
+		opPrefix + "minimize": a.op(func(*js.Call) (any, error) {
+			w.Minimize()
+			return nil, nil
+		}),
 		opPrefix + "getSize": a.op(func(*js.Call) (any, error) {
 			width, height := w.Size()
 			return js.Object{{Name: "w", Value: width}, {Name: "h", Value: height}}, nil

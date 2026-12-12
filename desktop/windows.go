@@ -218,6 +218,33 @@ func (a *App) endAll() {
 	}
 }
 
+// ask asks to close the window, as its close button does: it closes once
+// OnBeforeClose, which the page's goroutine asks, one ask at a time,
+// while the window goes on, lets it.
+func (w *Window) ask() {
+	ask := w.opt.OnBeforeClose
+	if ask == nil {
+		w.Close()
+		return
+	}
+	mu := &w.app.mu
+	mu.Lock()
+	asking := w.asking
+	w.asking = true
+	mu.Unlock()
+	if asking {
+		return
+	}
+	w.Do(func(*page.Page) {
+		if !ask(w.ctx) {
+			w.Close()
+		}
+		mu.Lock()
+		w.asking = false
+		mu.Unlock()
+	})
+}
+
 // Close closes the window without asking OnBeforeClose; closing the
 // app's first quits the app.
 func (w *Window) Close() {
@@ -297,6 +324,11 @@ func (w *Window) SetPosition(x, y int) {
 // Center moves the window to the middle of its screen.
 func (w *Window) Center() {
 	w.do(func(s sizer) error { return s.Center() })
+}
+
+// Minimize minimizes the window.
+func (w *Window) Minimize() {
+	w.do(func(s sizer) error { return s.Minimize() })
 }
 
 // do has the window do op once it next looks.

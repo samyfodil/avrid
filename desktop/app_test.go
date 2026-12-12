@@ -405,7 +405,7 @@ Report(lines);
 		"4",
 		"division by zero",
 		"local 7",
-		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,MessageDialog,OpenDirectoryDialog,OpenFileDialog,OpenMultipleFilesDialog,Quit,SaveFileDialog,WindowCenter,WindowClose,WindowGetPosition,WindowGetSize,WindowSetMaxSize,WindowSetMinSize,WindowSetPosition,WindowSetSize,WindowSetTitle",
+		"EventsEmit,EventsOff,EventsOn,EventsOnMultiple,EventsOnce,MessageDialog,OpenDirectoryDialog,OpenFileDialog,OpenMultipleFilesDialog,Quit,SaveFileDialog,WindowCenter,WindowClose,WindowGetPosition,WindowGetSize,WindowMinimize,WindowSetMaxSize,WindowSetMinSize,WindowSetPosition,WindowSetSize,WindowSetTitle",
 	})
 }
 

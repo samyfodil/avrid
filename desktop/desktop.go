@@ -88,6 +88,12 @@ type Options struct {
 	// it. It runs on the page's goroutine, as OnDomReady does, the window
 	// going on meanwhile. Quit closes the window without asking.
 	OnBeforeClose func(ctx context.Context) (prevent bool)
+	// Menu is the menu bar of the app's windows: nil gives macOS's App,
+	// Edit and Window menus there, which a Mac app has, and none
+	// elsewhere; an empty one none. On macOS its first menu is the
+	// application menu, which the system titles with the app's name.
+	// Linux shows no menu bar yet, only taking its items' shortcuts.
+	Menu []MenuItem
 	// Browser are the options of the browser tab that shows the
 	// frontend, but for its Fetch, which is the app's. Its bindings,
 	// init scripts and Parsed hook come after the app's own. Without a
@@ -123,6 +129,11 @@ type App struct {
 	windows  []*Window
 	ending   bool
 	quitting bool
+	// menu is the windows' menu bar, its commands chosen, and menuGen
+	// counts the menus SetMenu set.
+	menu    []window.MenuItem
+	chosen  []MenuItem
+	menuGen int
 	// dialogJobs are the dialogs the page asked for, which one goroutine
 	// shows, started as the first is.
 	dialogJobs chan func()
@@ -156,6 +167,11 @@ func New(opt Options) (*App, error) {
 	a.main = a.newWindow(WindowOptions{Title: opt.Title, Width: opt.Width, Height: opt.Height,
 		MinWidth: opt.MinWidth, MinHeight: opt.MinHeight, MaxWidth: opt.MaxWidth, MaxHeight: opt.MaxHeight,
 		OnBeforeClose: opt.OnBeforeClose})
+	menu := opt.Menu
+	if menu == nil {
+		menu = defaultMenu()
+	}
+	a.SetMenu(menu)
 	if opt.DevServer != "" {
 		u, err := url.Parse(strings.TrimSuffix(opt.DevServer, "/"))
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
@@ -338,6 +354,9 @@ func (a *App) SetPosition(x, y int) { a.main.SetPosition(x, y) }
 
 // Center moves the first window to the middle of its screen.
 func (a *App) Center() { a.main.Center() }
+
+// Minimize minimizes the first window.
+func (a *App) Minimize() { a.main.Minimize() }
 
 // SetTitle sets the first window's title.
 func (a *App) SetTitle(title string) { a.main.SetTitle(title) }

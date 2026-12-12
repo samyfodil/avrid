@@ -69,6 +69,8 @@ dependencies stay as they are. Its tests run with no display and no network:
 | `(*App).OpenDirectoryDialog()`, `SaveFileDialog(name)` | A folder to open; where to save a file, suggesting `name`, replacing one the user agreed to. |
 | `(*App).MessageDialog(kind, title, text, cancel)` | Tells the user `text` (`InfoMessage`, `WarningMessage`, `ErrorMessage`) with OK, or OK and Cancel, or asks a `QuestionMessage`, Yes or No; whether they chose OK or Yes. The dialogs return once the user closes them: show them from a goroutine of the program's, as the page's would wait for them, or from the page with the runtime's. |
 | `(*App).SetPosition(x, y)`, `Position() (x, y, ok)`, `Center()` | Move the window, its frame's top left corner from the main screen's; where it is. Wayland tells programs no positions and does not move them: `ok` is false there. |
+| `(*App).Minimize()` | Minimizes the window. |
+| `(*App).SetMenu([]MenuItem)` | Gives the app's windows a menu bar, `nil` none; see [Menus](#menus). |
 | `(*App).Emit(name, data any)` | Sends an event with `data` to its listeners in the page and in Go. |
 | `(*App).On(name, func(data any)) (off func())` | Listens for an event emitted on either side. |
 | `FromContext(ctx) *App` | The app, from the context of the hooks and of bound methods. |
@@ -89,7 +91,8 @@ Every `App` method is safe to call from any goroutine.
 | `Bind []any` | Pointers to the values whose methods the page calls, through the glue `go generate` writes for their types. |
 | `OnStartup`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), and once it has closed. The context is the app's, done after `OnShutdown`. |
 | `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
-| `OnBeforeClose func(ctx) (prevent bool)` | Called on the page's goroutine as the user asks to close the first window, with its close button or the system's shortcut, the window going on meanwhile; the window stays open if it returns true. `Quit` closes it without asking. |
+| `OnBeforeClose func(ctx) (prevent bool)` | Called on the page's goroutine as the user asks to close the first window, with its close button, the system's shortcut or the menus' Close or Quit, the window going on meanwhile; the window stays open if it returns true. `Quit` closes it without asking. |
+| `Menu []MenuItem` | The windows' menu bar: `nil` gives macOS's App, Edit and Window menus there and none elsewhere, an empty one none. |
 | `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. Its `Bindings`, `InitScripts` and `Parsed` come after the app's own. |
 
 ## Windows
@@ -97,7 +100,7 @@ Every `App` method is safe to call from any goroutine.
 `NewWindow` opens another window, which shows the frontend's page at `WindowOptions.URL` (a path,
 `/` if empty), with the same bound methods and runtime. A `*Window` has the `App`'s window methods:
 `SetTitle`, `Title`, `SetSize`, `Size`, `SetMinSize`, `SetMaxSize`, `SetPosition`, `Position`,
-`Center` and `Do`, and `Close`, which closes it without asking its `OnBeforeClose`. Closing a window
+`Center`, `Minimize` and `Do`, and `Close`, which closes it without asking its `OnBeforeClose`. Closing a window
 closes it alone; closing the first quits the app, closing the others. One asked for before `Run`
 opens once the first has, and one asked for once the app has quit opens none.
 
@@ -290,6 +293,7 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `WindowSetMinSize(w, h)`, `WindowSetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
 | `WindowSetPosition(x, y)`, `WindowGetPosition()`, `WindowCenter()` | Move the window; a promise of `{x, y}`, `null` where it is not known. |
 | `WindowClose()` | Closes the page's window: the app's first quits the app. |
+| `WindowMinimize()` | Minimizes the page's window. |
 | `OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | The system's dialogs, as the `App`'s: a promise of the path, `""` if the user chose none, or of the paths. |
 | `MessageDialog({type, title, message, cancel})` | A message, `type` `info`, `warning`, `error` or `question`: a promise of whether the user chose OK or Yes. |
 | `Quit()` | Closes the app's windows. |
@@ -328,6 +332,44 @@ page, as a crashed renderer does in Chrome: the window shows avrid's crash page,
 gets the panic with its stack, and the program, with its state, goes on.
 `examples/todo` is such an app; its test drives it as a user would, in a window no one sees.
 
+## Menus
+
+`Options.Menu`, and `SetMenu` later, give the app's windows a menu bar: each `MenuItem` of it is a
+menu, its `Label` the title and its `Items` the menu's. An item is a command, a submenu (it has
+`Items`), or a separator; it can be `Disabled` or `Checked`. `Key` is its shortcut, modifiers and a
+key joined by `+` (`CmdOrCtrl+S`, `Shift+F5`, `Alt+Plus`), `CmdOrCtrl` being Cmd on macOS and Ctrl
+elsewhere; an `&` in a label marks its access key on Windows. Choosing a command, from the menu or
+with its shortcut, calls its `Action` on the page's goroutine of the window it was chosen in, with
+that window's context: `WindowFromContext(ctx)` is the window, and `Emit` reaches the frontend.
+
+```go
+desktop.Run(desktop.Options{
+	Title: "Notes",
+	Menu: []desktop.MenuItem{
+		desktop.AppMenu(),
+		{Label: "&File", Items: []desktop.MenuItem{
+			{Label: "&New Window", Key: "CmdOrCtrl+N", Action: func(ctx context.Context) {
+				desktop.FromContext(ctx).NewWindow(desktop.WindowOptions{Title: "Notes"})
+			}},
+			{Label: "&Save", Key: "CmdOrCtrl+S", Action: func(ctx context.Context) {
+				desktop.FromContext(ctx).Emit("save", nil)
+			}},
+			{Separator: true},
+			{Label: "Close", Role: desktop.CloseWindow},
+		}},
+		desktop.EditMenu(),
+		desktop.WindowMenu(),
+	},
+})
+```
+
+A `Role` makes an item a standard one, which needs no `Action` and has the system's shortcut if it
+has no `Key`: `Undo`, `Redo`, `Cut`, `Copy`, `Paste` and `SelectAll` act on the page as their keys
+do; `Minimize`; `CloseWindow` and `Quit`, which ask `OnBeforeClose` as the close button does;
+macOS's `Hide`, `HideOthers` and `ShowAll`. `AppMenu(items...)` is macOS's application menu, which
+the system titles with the app's name (put it first); `EditMenu()` and `WindowMenu()` are the
+standard Edit and Window menus.
+
 ## How it works, and its limits
 
 The app is a `browser.Tab` in the window, and talks to its page through what avrid's core gives a
@@ -351,10 +393,13 @@ program that runs a tab:
 - **The window's size and position** are what the window system makes of what the app asks: a
   window manager may choose another size, and Wayland's compositors place windows themselves.
   Sizes and positions are in px, points on macOS, with no scaling for high-DPI screens yet. No
-  maximize or minimize from Go yet.
+  maximize from Go yet.
 - **Dialogs** are the system's: zenity's or kdialog's on Linux, AppKit's through `osascript` on
   macOS, the shell's on Windows. The page's file inputs, `alert`, `confirm` and `prompt` use them
   in an app's own window, where `Browser` does not answer them; the page waits for them, as for a
   browser's. Windows has no dialog for a line of text: `prompt` gives `null` there. The runtime's
   dialogs leave the page running, one goroutine of the app's showing them in turn.
-- No menus or tray yet.
+- **Menus** are AppKit's menu bar on macOS, which shows the menu of the window that has the
+  keyboard, and the window's own menu bar on Windows. Linux shows no menu bar yet; the items'
+  shortcuts work there all the same, as avrid matches them itself on every system.
+- No tray yet.
