@@ -1318,9 +1318,12 @@ func (p *Page) discardFar(b0, b1, w, h int) {
 type plane struct {
 	lo, hi, sticky int
 	w, h           int
-	pix            []byte
-	hashes         []uint64
-	bd             *compose.Backdrop
+	// reach is set for a plane painted as far as what it draws reaches
+	// past the viewport, for a draw of the whole document.
+	reach  bool
+	pix    []byte
+	hashes []uint64
+	bd     *compose.Backdrop
 }
 
 // fader is the plane a box Chrome composites for its opacity, or the
@@ -1538,16 +1541,60 @@ func (p *Page) paintFixed(l *layout.List) {
 		if !some {
 			continue
 		}
-		// Each box is drawn in the tiles of its own layer, from its corner.
-		for j := q.lo; j < q.hi; j++ {
-			one := l.Layer(j)
-			f := l.FixedLayers.At(j)
-			org := [2]int{-int(f.Org[0]), -int(f.Org[1])}
-			size := [2]int{int(f.Rect[2] - f.Org[0]), int(f.Rect[3] - f.Org[1])}
-			paint.Paint(&one, p.fc, p.mem, q.pix, q.w, q.h, &p.scratch, paint.Options{Workers: p.opt.Workers, Over: true, LCD: !over.GrayText, Bands: set, Org: org, Shift: org,
-				Tile: scan.TileSize(size[0], size[1]), Size: size, Layers: &p.keptLayers})
-		}
+		p.paintPlane(l, q, set, &p.keptLayers)
 	}
+}
+
+// paintPlane paints the fixed layers of l that plane q holds on it, in
+// the bands set has, all if nil, each in the tiles of its own layer, from
+// its corner, keeping transformed groups' layers in kept if not nil.
+func (p *Page) paintPlane(l *layout.List, q *plane, set []uint64, kept *paint.Layers) {
+	for j := q.lo; j < q.hi; j++ {
+		one := l.Layer(j)
+		f := l.FixedLayers.At(j)
+		org := [2]int{-int(f.Org[0]), -int(f.Org[1])}
+		size := [2]int{int(f.Rect[2] - f.Org[0]), int(f.Rect[3] - f.Org[1])}
+		paint.Paint(&one, p.fc, p.mem, q.pix, q.w, q.h, &p.scratch, paint.Options{Workers: p.opt.Workers, Over: true, LCD: !l.GrayText, Bands: set, Org: org, Shift: org,
+			Tile: scan.TileSize(size[0], size[1]), Size: size, Layers: kept})
+	}
+}
+
+// reachingPlanes are the planes of the boxes fixed in the viewport,
+// painted again in scratch memory as far right and down as what they draw
+// reaches past it, which a draw of the whole document shows, as Chrome
+// shows it in a screenshot beyond the viewport; nil if nothing does.
+func (p *Page) reachingPlanes() []plane {
+	l := p.list
+	if l == nil || l.FixedLayers.Len() == 0 || len(p.planes) == 0 || p.planes[len(p.planes)-1].hi > l.FixedLayers.Len() {
+		return nil
+	}
+	var ps []plane
+	for i, q := range p.planes {
+		if q.sticky >= 0 || q.w != p.opt.Width || q.h != p.opt.Height {
+			continue
+		}
+		w, h := q.w, q.h
+		for j := q.lo; j < q.hi; j++ {
+			r := l.FixedLayers.At(j).Rect
+			w, h = max(w, int(r[2])), max(h, int(r[3]))
+		}
+		if w == q.w && h == q.h {
+			continue
+		}
+		if ps == nil {
+			ps = slices.Clone(p.planes)
+		}
+		size := uint32(w * h * 4)
+		r := &ps[i]
+		r.w, r.h, r.reach = w, h, true
+		r.pix = p.mem.Slice(p.scratch.Alloc(size, 64), size)
+		r.hashes = nil
+		if c := l.BackdropAt(l.FixedLayers.At(q.lo).Lo); c != nil {
+			r.bd = paint.ComposedBackdrop(l, p.mem, c, w, h, 0)
+		}
+		p.paintPlane(l, r, nil, nil)
+	}
+	return ps
 }
 
 // setList makes l the page's display list.

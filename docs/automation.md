@@ -603,14 +603,25 @@ Chrome draws one for it. The caret of a focused text field or editable content i
 `JPEG` is encoded at `Quality` (80 unless set) by Go's encoder, so its bytes differ from Chrome's
 though the pixels it encodes are the same.
 
+`Mask` covers what its locators find as Playwright's `mask` does: it puts Playwright's glass
+pane, a fixed element with a closed shadow root, last in each document that holds some of it,
+with a box of `MaskColor` (`#F0F` unless set) at each one's bounding client rect, and takes it
+away after. `Style` is put last in each document and its open shadow roots while the shot is
+taken (`TestScreenshotOptionsChrome`). A full-page shot shows what boxes fixed in the viewport
+draw past its right and bottom edges, such as a mask's boxes over what is below it, as Chrome's
+shot beyond the viewport does.
+
 `TestScreenshotsChrome` checks each kind pixel for pixel against Chrome 143 through Playwright
 1.58. Playwright runs headless Chrome with `--hide-scrollbars`; avrid keeps the 15 px scroll
-bars of Chrome on Linux, so the test runs Chrome with them shown. Two differences remain:
+bars of Chrome on Linux, so the test runs Chrome with them shown. These differences remain:
 
 - For a full-page shot, Chrome fires `resize` at the page, and leaves its scroll bars hidden
   after it: a shot of the viewport taken next shows none. avrid fires none and shows its bars
   again.
-- `omitBackground`, masks and disabling animations are not there yet.
+- What boxes fixed in the viewport draw above or left of it does not show in a full-page shot,
+  as a mask over what the page is scrolled past.
+- `DisableAnimations` stops only the animations scripts make, as `getAnimations` does not list
+  CSS animations and transitions yet; `omitBackground` is not there yet.
 
 ## Locators
 

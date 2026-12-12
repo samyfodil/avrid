@@ -360,6 +360,10 @@ message ScreenshotOptions {
   int32 quality = 8;
   int32 max_height = 9;
   bool caret = 10;
+  repeated Target mask = 11;
+  string mask_color = 12;
+  string style = 13;
+  bool disable_animations = 14;
 }
 
 message ScreenshotResponse {

@@ -114,3 +114,74 @@ func differ(got, want *image.RGBA) string {
 	}
 	return fmt.Sprintf("%d pixels differ, first %s", n, first)
 }
+
+// TestScreenshotOptionsChrome checks Playwright's mask, maskColor and
+// style options against what Playwright 1.58 takes of Chrome 143, and that
+// the page is as it was after.
+func TestScreenshotOptionsChrome(t *testing.T) {
+	ctx := context.Background()
+	load := func(name string) *Page {
+		src, err := os.ReadFile("testdata/shot/" + name + ".html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 300}, map[string]string{"/": string(src)})
+		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	same := func(name string, got []byte) {
+		t.Helper()
+		g, err := png.Decode(bytes.NewReader(got))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		f, err := os.ReadFile("testdata/shot/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := png.Decode(bytes.NewReader(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := differ(rgba(g), rgba(w)); d != "" {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
+	after := func(name string, p *Page, want string) {
+		t.Helper()
+		if got := evalString(t, p, `() => document.documentElement.children.length + ' ' + document.getAnimations().map(a => a.playState + ':' + Math.round(a.currentTime)).join() + ' ' + scrollY`, nil); got != want {
+			t.Errorf("%s: after, %s, want %s", name, got, want)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		shot  func(p *Page) ([]byte, error)
+		after string
+	}{
+		{"mask", func(p *Page) ([]byte, error) {
+			return p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{Mask: []*Locator{p.Locator("#a"), p.Locator(".b"), p.Locator("#c")}}})
+		}, "2  0"},
+		{"maskcolor", func(p *Page) ([]byte, error) {
+			return p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{Mask: []*Locator{p.Locator("#a"), p.Locator("#c")}, MaskColor: "rgba(0,128,255,0.5)"}})
+		}, "2  0"},
+		{"style", func(p *Page) ([]byte, error) {
+			return p.Screenshot(ctx, ScreenshotOptions{ImageOptions: ImageOptions{Style: "#a{visibility:hidden} p{color:red}"}})
+		}, "2  0"},
+		{"maskfull", func(p *Page) ([]byte, error) {
+			return p.Screenshot(ctx, ScreenshotOptions{FullPage: true, ImageOptions: ImageOptions{Mask: []*Locator{p.Locator("#a"), p.Locator("#tall")}}})
+		}, "2  0"},
+		{"maskel", func(p *Page) ([]byte, error) {
+			return p.Locator("body").Screenshot(ctx, ImageOptions{Mask: []*Locator{p.Locator("#a"), p.Locator("#c")}})
+		}, "2  16"},
+	} {
+		p := load("opts")
+		b, err := c.shot(p)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		same("opts-"+c.name, b)
+		after(c.name, p, c.after)
+	}
+}

@@ -8022,6 +8022,107 @@ function candidateAfter(n, o) {
 
 // editOp is what the page has the user do in editing host n, by op, as
 // page.OnEdit has it, reporting whether an edit changed it.
+// shotOp readies the window for a screenshot as Playwright readies each
+// frame (op 0): style, a style sheet, put last in the document and in each
+// open shadow root, and with stop, animations that end finished and the
+// rest canceled, as are those that start until it is put back. Op 1 lays
+// Playwright's mask over els: a glass pane over the page holding a box of
+// color style at each one's bounding client rect. Op 2 takes the mask away
+// and puts all back.
+const shotUndo = [];
+let shotGlass = null;
+function shotOp(op, els, style, stop) {
+	if (op === 1) {
+		const g = document.createElement('x-pw-glass');
+		const gs = g.style;
+		gs.position = 'fixed';
+		gs.top = gs.right = gs.bottom = gs.left = '0';
+		gs.zIndex = '2147483647';
+		gs.pointerEvents = 'none';
+		gs.display = 'flex';
+		gs.backgroundColor = 'transparent';
+		const point = document.createElement('x-pw-action-point');
+		point.setAttribute('hidden', 'true');
+		const sh = g.attachShadow({ mode: 'closed' });
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(':host{font-size:13px;font-family:system-ui,Ubuntu,Droid Sans,sans-serif;color:#333}x-pw-highlight{position:absolute;top:0;left:0;width:0;height:0}x-pw-action-point{position:absolute;width:20px;height:20px;background:red;border-radius:10px;margin:-10px 0 0 -10px;z-index:2}');
+		sh.adoptedStyleSheets = [sheet];
+		sh.appendChild(point);
+		document.documentElement?.appendChild(g);
+		shotGlass = g;
+		const boxes = els.map(() => sh.appendChild(document.createElement('x-pw-highlight')));
+		const rects = els.map(e => e.getBoundingClientRect());
+		boxes.forEach((h, i) => {
+			const r = rects[i], hs = h.style;
+			hs.backgroundColor = style;
+			hs.left = r.x + 'px';
+			hs.top = r.y + 'px';
+			hs.width = r.width + 'px';
+			hs.height = r.height + 'px';
+			hs.display = 'block';
+		});
+		return;
+	}
+	if (op === 2) {
+		shotGlass?.remove();
+		shotGlass = null;
+		for (const f of shotUndo.splice(0)) f();
+		return;
+	}
+	if (!style && !stop) return;
+	const roots = [];
+	const collect = root => {
+		roots.push(root);
+		const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+		do {
+			const n = w.currentNode;
+			const s = n instanceof Element ? n.shadowRoot : null;
+			if (s) collect(s);
+		} while (w.nextNode());
+	};
+	collect(document);
+	if (style) {
+		for (const root of roots) {
+			const tag = document.createElement('style');
+			tag.textContent = style;
+			if (root === document) document.documentElement.append(tag);
+			else root.append(tag);
+			shotUndo.push(() => tag.remove());
+		}
+	}
+	if (stop) {
+		const resume = new Set();
+		const handle = root => {
+			for (const a of root.getAnimations()) {
+				if (!a.effect || a.playbackRate === 0 || resume.has(a)) continue;
+				if (Number.isFinite(a.effect.getComputedTiming().endTime)) {
+					try { a.finish(); } catch {}
+				} else {
+					try {
+						a.cancel();
+						resume.add(a);
+					} catch {}
+				}
+			}
+		};
+		for (const root of roots) {
+			const h = () => handle(root);
+			h();
+			root.addEventListener('transitionrun', h);
+			root.addEventListener('animationstart', h);
+			shotUndo.push(() => {
+				root.removeEventListener('transitionrun', h);
+				root.removeEventListener('animationstart', h);
+			});
+		}
+		shotUndo.push(() => {
+			for (const a of resume) {
+				try { a.play(); } catch {}
+			}
+		});
+	}
+}
+
 function editOp(id, op, data) {
 	const n = wrap(id);
 	if (op.startsWith('history')) return history(op, +data);
@@ -11327,5 +11428,6 @@ return {
 	importMapError: (syntax, msg) => reportError(new (syntax ? SyntaxError : TypeError)(msg)),
 	fireLater: (s, type) => setTimer(() => fireNative(wrap(s), new Event(type)), 0, []),
 	edit: editOp,
+	shot: shotOp,
 };
 })

@@ -10,6 +10,7 @@ import (
 	"math"
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
+	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 )
 
@@ -22,6 +23,20 @@ type ImageOptions struct {
 	// Caret shows the caret of a focused text field or editable content,
 	// which a screenshot hides, as Playwright's does.
 	Caret bool
+	// Mask covers what these locators find, as Playwright's mask does:
+	// with boxes of MaskColor (#F0F unless set) at their bounding client
+	// rects, in a pane over the page their documents show.
+	Mask      []*Locator
+	MaskColor string
+	// Style is a style sheet put in the page's documents and their open
+	// shadow roots while the screenshot is taken.
+	Style string
+	// DisableAnimations finishes the animations getAnimations lists that
+	// end while the screenshot is taken and cancels the others, playing
+	// them again from the start once it is taken, as Playwright's
+	// animations "disabled" does. Only those scripts make are listed yet,
+	// not CSS animations and transitions.
+	DisableAnimations bool
 }
 
 // ScreenshotOptions change what Page.Screenshot takes, as Playwright's
@@ -83,6 +98,11 @@ func (p *Page) elementShot(ctx context.Context, tg target, o ImageOptions) ([]by
 	}
 	var img *image.RGBA
 	err := p.act(ctx, "screenshot", tg, visible, nil, func(t *Tab, n page.Node, _, _ float64) (waiting, error) {
+		restore, err := t.readyShot(o)
+		defer restore()
+		if err != nil {
+			return "", err
+		}
 		n.ScrollIntoView(page.ScrollCenterIfNeeded, page.ScrollCenterIfNeeded)
 		x, y, w, h, ok := n.Bounds()
 		if !ok || w == 0 || h == 0 {
@@ -91,8 +111,11 @@ func (p *Page) elementShot(ctx context.Context, tg target, o ImageOptions) ([]by
 		x, y = topPoint(t.rt, n, x, y)
 		const e = 1e-3
 		r := image.Rect(int(math.Floor(x+e)), int(math.Floor(y+e)), int(math.Ceil(x+w-e)), int(math.Ceil(y+h-e)))
-		restore := t.hideCaret(o.Caret)
-		defer restore()
+		if err := t.mask(o); err != nil {
+			return "", err
+		}
+		show := t.hideCaret(o.Caret)
+		defer show()
 		img = t.document(r)
 		return "", nil
 	})
@@ -105,10 +128,18 @@ func (p *Page) elementShot(ctx context.Context, tg target, o ImageOptions) ([]by
 // shot is the screenshot o asks for, of the page as it shows it now,
 // rendered again if it changed.
 func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
-	restore := t.hideCaret(o.Caret)
+	restore, err := t.readyShot(o.ImageOptions)
 	defer restore()
+	if err != nil {
+		return nil, err
+	}
+	show := t.hideCaret(o.Caret)
+	defer show()
 	pg := t.rt.Page()
 	if !o.FullPage {
+		if err := t.mask(o.ImageOptions); err != nil {
+			return nil, err
+		}
 		// Chrome takes it from a frame it draws for it.
 		if t.rt.WantsFrame() {
 			if err := t.rt.Frame(); err != nil {
@@ -130,6 +161,9 @@ func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
 	// Playwright measures the document first; Chrome then lays it out
 	// with no scroll bars to capture it.
 	w, h := pg.ScrollSize()
+	if err := t.mask(o.ImageOptions); err != nil {
+		return nil, err
+	}
 	pg.HideBars(true)
 	defer pg.HideBars(false)
 	max := o.MaxHeight
@@ -144,6 +178,87 @@ func (t *Tab) shot(o ScreenshotOptions) (*image.RGBA, error) {
 		}
 	}
 	return t.document(r), nil
+}
+
+// readyShot readies the tab's windows for a screenshot of o as Playwright
+// readies its frames, returning how to put them back, mask and all.
+func (t *Tab) readyShot(o ImageOptions) (restore func(), err error) {
+	if o.Style == "" && !o.DisableAnimations && len(o.Mask) == 0 {
+		return func() {}, nil
+	}
+	restore = func() {
+		// What a window throws putting itself back leaves it as it is.
+		for _, w := range t.windows() {
+			w.Runtime.RestoreShot(w.Document)
+		}
+	}
+	if o.Style == "" && !o.DisableAnimations {
+		return restore, nil
+	}
+	for _, w := range t.windows() {
+		if err := w.Runtime.PrepareShot(w.Document, o.Style, o.DisableAnimations); err != nil {
+			return restore, err
+		}
+	}
+	return restore, nil
+}
+
+// mask lays o's mask over what its locators find now, in each window
+// that holds some of it.
+func (t *Tab) mask(o ImageOptions) error {
+	if len(o.Mask) == 0 {
+		return nil
+	}
+	color := o.MaskColor
+	if color == "" {
+		color = "#F0F"
+	}
+	type win struct {
+		rt  *js.Runtime
+		doc page.Node
+		els []page.Node
+	}
+	var ws []win
+	for _, l := range o.Mask {
+		ns, err := l.query(t)
+		if err != nil {
+			return err
+		}
+		for _, n := range ns {
+			rt, ok := scriptedBy(t.rt, n)
+			if !ok {
+				continue
+			}
+			doc, i := docOf(n), 0
+			for i < len(ws) && ws[i].doc != doc {
+				i++
+			}
+			if i == len(ws) {
+				ws = append(ws, win{rt: rt, doc: doc})
+			}
+			ws[i].els = append(ws[i].els, n)
+		}
+	}
+	for _, w := range ws {
+		if err := w.rt.MaskShot(w.doc, w.els, color); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// windows are the tab's windows: its own, then those of its frames at
+// any depth.
+func (t *Tab) windows() []js.Window {
+	ws := []js.Window{{Document: t.rt.Page().Document(), Runtime: t.rt}}
+	for i := 0; i < len(ws); i++ {
+		for _, el := range iframes(ws[i].Document) {
+			if w, ok := ws[i].Runtime.FrameWindow(el, false); ok {
+				ws = append(ws, w)
+			}
+		}
+	}
+	return ws
 }
 
 // document is part r of the page's document, as it shows it scrolled
@@ -209,19 +324,34 @@ func encodeShot(img *image.RGBA, o ImageOptions) ([]byte, error) {
 // wire is o as the child process takes it.
 func (o ScreenshotOptions) wire() *browserv1.ScreenshotOptions {
 	w := &browserv1.ScreenshotOptions{FullPage: o.FullPage, Jpeg: o.JPEG, Quality: int32(o.Quality),
-		MaxHeight: int32(o.MaxHeight), Caret: o.Caret}
+		MaxHeight: int32(o.MaxHeight), Caret: o.Caret, MaskColor: o.MaskColor, Style: o.Style,
+		DisableAnimations: o.DisableAnimations}
+	for _, l := range o.Mask {
+		w.Mask = append(w.Mask, l.target().wire())
+	}
 	if c := o.Clip; c != nil {
 		w.Clipped, w.X, w.Y, w.Width, w.Height = true, c.X, c.Y, c.Width, c.Height
 	}
 	return w
 }
 
-// screenshotOptions are the ScreenshotOptions w gives.
-func screenshotOptions(w *browserv1.ScreenshotOptions) ScreenshotOptions {
-	o := ScreenshotOptions{ImageOptions: ImageOptions{JPEG: w.GetJpeg(), Quality: int(w.GetQuality()), Caret: w.GetCaret()},
+// screenshotOptions are the ScreenshotOptions w gives, for page p.
+func screenshotOptions(p *Page, w *browserv1.ScreenshotOptions) (ScreenshotOptions, error) {
+	o := ScreenshotOptions{ImageOptions: ImageOptions{JPEG: w.GetJpeg(), Quality: int(w.GetQuality()), Caret: w.GetCaret(),
+		MaskColor: w.GetMaskColor(), Style: w.GetStyle(), DisableAnimations: w.GetDisableAnimations()},
 		FullPage: w.GetFullPage(), MaxHeight: int(w.GetMaxHeight())}
 	if w.GetClipped() {
 		o.Clip = &Box{w.GetX(), w.GetY(), w.GetWidth(), w.GetHeight()}
 	}
-	return o
+	for _, m := range w.GetMask() {
+		tg, err := fromWire(p, m)
+		if err != nil {
+			return o, err
+		}
+		if tg.loc == nil {
+			return o, errors.New("browser: a mask is not a locator")
+		}
+		o.Mask = append(o.Mask, tg.loc)
+	}
+	return o, nil
 }

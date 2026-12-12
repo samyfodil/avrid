@@ -1252,6 +1252,14 @@ func (p *Page) DrawDocument(dst *image.RGBA, at image.Point, r image.Rectangle) 
 	defer func() { p.visible = v }()
 	p.visible = [2]int{max(r.Min.Y, 0), max(r.Max.Y, 0)}
 	p.Image()
+	if ps := p.reachingPlanes(); ps != nil {
+		kept := p.planes
+		p.planes = ps
+		defer func() {
+			p.planes = kept
+			p.scratch.Reset()
+		}()
+	}
 	p.layers = p.contentLayers(at, r, false, p.layers[:0])
 	p.layers = p.planeLayers(at, r, -1, false, p.layers)
 	compose.Draw(dst, p.layers)
@@ -1324,7 +1332,7 @@ func (p *Page) planeLayers(at image.Point, part image.Rectangle, upto int32, ver
 			if l.FixedLayers.At(q.lo).Lo >= upto {
 				break
 			}
-			if q.sticky >= 0 || q.w == p.opt.Width && q.h == p.opt.Height {
+			if q.sticky >= 0 || q.reach || q.w == p.opt.Width && q.h == p.opt.Height {
 				if pl, ok := p.planeLayer(fixedAt, view, q); ok {
 					pl.ID = LayerPlane + uint64(k)
 					if !versions {

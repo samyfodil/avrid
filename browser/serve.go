@@ -468,7 +468,10 @@ func (s *server) Screenshot(ctx context.Context, req *connect.Request[browserv1.
 	out := &browserv1.ScreenshotResponse{}
 	m := req.Msg
 	err := s.on(ctx, "Screenshot", req.Header(), m.PageId, func(ctx context.Context, p *Page) (err error) {
-		o := screenshotOptions(m.Options)
+		o, err := screenshotOptions(p, m.Options)
+		if err != nil {
+			return err
+		}
 		if m.Target == nil {
 			out.Image, err = p.Screenshot(ctx, o)
 			return err

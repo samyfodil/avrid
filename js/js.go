@@ -305,6 +305,8 @@ type Runtime struct {
 	// automate is the prelude's, which settles what Evaluate ran, the
 	// evalSeq'th, whose caller evals keeps until it does.
 	automate wjs.Value
+	// shot is the prelude's, which readies the window for a screenshot.
+	shot     wjs.Value
 	evalSeq  int
 	evals    map[int]func([]byte, error)
 	loaf     loaf
@@ -744,7 +746,7 @@ func (r *Runtime) boot() (err error) {
 		"settle": &r.settle, "reportError": &r.reportErr, "moduleFetchFailed": &r.fetchFailed, "metaResolve": &r.metaResolve,
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
 		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
-		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "edit": &r.edit,
+		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "edit": &r.edit, "shot": &r.shot,
 	} {
 		if *v, err = out.Get(name); err != nil {
 			return err
