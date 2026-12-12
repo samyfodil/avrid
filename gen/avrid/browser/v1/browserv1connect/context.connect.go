@@ -105,6 +105,9 @@ const (
 	ContextServiceStorageStateProcedure = "/avrid.browser.v1.ContextService/StorageState"
 	// ContextServiceRouteProcedure is the fully-qualified name of the ContextService's Route RPC.
 	ContextServiceRouteProcedure = "/avrid.browser.v1.ContextService/Route"
+	// ContextServiceRouteFetchProcedure is the fully-qualified name of the ContextService's RouteFetch
+	// RPC.
+	ContextServiceRouteFetchProcedure = "/avrid.browser.v1.ContextService/RouteFetch"
 	// ContextServiceUnrouteProcedure is the fully-qualified name of the ContextService's Unroute RPC.
 	ContextServiceUnrouteProcedure = "/avrid.browser.v1.ContextService/Unroute"
 	// ContextServiceSetExtraHTTPHeadersProcedure is the fully-qualified name of the ContextService's
@@ -175,6 +178,7 @@ type ContextServiceClient interface {
 	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
 	StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error)
 	Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error)
+	RouteFetch(context.Context, *connect.Request[v1.RouteFetchRequest]) (*connect.Response[v1.RouteFetchResponse], error)
 	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
@@ -390,6 +394,12 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("Route")),
 			connect.WithClientOptions(opts...),
 		),
+		routeFetch: connect.NewClient[v1.RouteFetchRequest, v1.RouteFetchResponse](
+			httpClient,
+			baseURL+ContextServiceRouteFetchProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("RouteFetch")),
+			connect.WithClientOptions(opts...),
+		),
 		unroute: connect.NewClient[v1.UnrouteRequest, v1.UnrouteResponse](
 			httpClient,
 			baseURL+ContextServiceUnrouteProcedure,
@@ -480,6 +490,7 @@ type contextServiceClient struct {
 	clearCookies        *connect.Client[v1.ClearCookiesRequest, v1.ClearCookiesResponse]
 	storageState        *connect.Client[v1.StorageStateRequest, v1.StorageStateResponse]
 	route               *connect.Client[v1.RouteRequest, v1.RouteResponse]
+	routeFetch          *connect.Client[v1.RouteFetchRequest, v1.RouteFetchResponse]
 	unroute             *connect.Client[v1.UnrouteRequest, v1.UnrouteResponse]
 	setExtraHTTPHeaders *connect.Client[v1.SetExtraHTTPHeadersRequest, v1.SetExtraHTTPHeadersResponse]
 	watchRequests       *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
@@ -646,6 +657,11 @@ func (c *contextServiceClient) Route(ctx context.Context, req *connect.Request[v
 	return c.route.CallUnary(ctx, req)
 }
 
+// RouteFetch calls avrid.browser.v1.ContextService.RouteFetch.
+func (c *contextServiceClient) RouteFetch(ctx context.Context, req *connect.Request[v1.RouteFetchRequest]) (*connect.Response[v1.RouteFetchResponse], error) {
+	return c.routeFetch.CallUnary(ctx, req)
+}
+
 // Unroute calls avrid.browser.v1.ContextService.Unroute.
 func (c *contextServiceClient) Unroute(ctx context.Context, req *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error) {
 	return c.unroute.CallUnary(ctx, req)
@@ -734,6 +750,7 @@ type ContextServiceHandler interface {
 	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
 	StorageState(context.Context, *connect.Request[v1.StorageStateRequest]) (*connect.Response[v1.StorageStateResponse], error)
 	Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error)
+	RouteFetch(context.Context, *connect.Request[v1.RouteFetchRequest]) (*connect.Response[v1.RouteFetchResponse], error)
 	Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error)
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
@@ -945,6 +962,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("Route")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceRouteFetchHandler := connect.NewUnaryHandler(
+		ContextServiceRouteFetchProcedure,
+		svc.RouteFetch,
+		connect.WithSchema(contextServiceMethods.ByName("RouteFetch")),
+		connect.WithHandlerOptions(opts...),
+	)
 	contextServiceUnrouteHandler := connect.NewUnaryHandler(
 		ContextServiceUnrouteProcedure,
 		svc.Unroute,
@@ -1063,6 +1086,8 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceStorageStateHandler.ServeHTTP(w, r)
 		case ContextServiceRouteProcedure:
 			contextServiceRouteHandler.ServeHTTP(w, r)
+		case ContextServiceRouteFetchProcedure:
+			contextServiceRouteFetchHandler.ServeHTTP(w, r)
 		case ContextServiceUnrouteProcedure:
 			contextServiceUnrouteHandler.ServeHTTP(w, r)
 		case ContextServiceSetExtraHTTPHeadersProcedure:
@@ -1212,6 +1237,10 @@ func (UnimplementedContextServiceHandler) StorageState(context.Context, *connect
 
 func (UnimplementedContextServiceHandler) Route(context.Context, *connect.Request[v1.RouteRequest]) (*connect.Response[v1.RouteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Route is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) RouteFetch(context.Context, *connect.Request[v1.RouteFetchRequest]) (*connect.Response[v1.RouteFetchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.RouteFetch is not implemented"))
 }
 
 func (UnimplementedContextServiceHandler) Unroute(context.Context, *connect.Request[v1.UnrouteRequest]) (*connect.Response[v1.UnrouteResponse], error) {

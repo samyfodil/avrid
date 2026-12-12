@@ -490,6 +490,12 @@ routes, extra headers and request events sit, so documents, subresources, `fetch
   without answering falls back, where Playwright's would leave the request waiting. The handler
   runs on the goroutine fetching the request, which for a synchronous `XMLHttpRequest` is the
   page's own, so it should not call the page's methods.
+- `Route.Fetch` sends the route's request, changed as `Continue` would change it, and gives back
+  the response, whatever its status, without answering the route, as `route.fetch` does. It goes
+  with the context's cookies and takes those the response sets, follows redirects, and is not
+  seen by the page, its request events or CORS. `Fulfill` with `FulfillOptions.Response` answers
+  with that response, its status, headers and body each kept where the options do not set them.
+  `TestRouteFetchChrome` checks this against Chrome 143 through Playwright 1.58.
 - `SetExtraHTTPHeaders` adds headers to each request, a page's over its context's.
 - `OnRequest`, `OnResponse`, `OnRequestFinished` and `OnRequestFailed` are told of each request,
   each redirect it follows, each response, a redirect's too, and how each ends, in order, on a
@@ -516,7 +522,7 @@ routes, extra headers and request events sit, so documents, subresources, `fetch
 
 `Request.Header` holds the headers the page set and the extra headers, not the ones the network
 adds itself (`User-Agent`, `Accept`, `Referer`, client hints) that Playwright's `headers()` also
-lists. WebSocket routing (`routeWebSocket`) and `Route.Fetch` are not there yet.
+lists. WebSocket routing (`routeWebSocket`) is not there yet.
 `TestRoutingChrome` checks all of the above against Chrome 143 through Playwright 1.58, in process
 and in a child process.
 

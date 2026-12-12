@@ -51,6 +51,7 @@ service ContextService {
   rpc ClearCookies(ClearCookiesRequest) returns (ClearCookiesResponse);
   rpc StorageState(StorageStateRequest) returns (StorageStateResponse);
   rpc Route(RouteRequest) returns (RouteResponse);
+  rpc RouteFetch(RouteFetchRequest) returns (RouteFetchResponse);
   rpc Unroute(UnrouteRequest) returns (UnrouteResponse);
   rpc SetExtraHTTPHeaders(SetExtraHTTPHeadersRequest) returns (SetExtraHTTPHeadersResponse);
   rpc WatchRequests(WatchRequestsRequest) returns (WatchRequestsResponse);
@@ -683,6 +684,31 @@ message StorageStateRequest {}
 
 message StorageStateResponse {
   StorageState state = 1;
+}
+
+// RouteFetchRequest has the route whose request question question_id asks
+// the parent's handler about fetch that request, changed by url, method,
+// header and post_data, each that is set, as Route.Fetch does.
+message RouteFetchRequest {
+  uint64 question_id = 1;
+  string url = 2;
+  string method = 3;
+  repeated Header header = 4;
+  bool set_header = 5;
+  bytes post_data = 6;
+  bool set_post_data = 7;
+}
+
+// RouteFetchResponse is the response the fetch got, or the error it
+// failed with, net_error the name after net:: if it is a network one.
+message RouteFetchResponse {
+  string url = 1;
+  int32 status = 2;
+  string status_text = 3;
+  repeated Header header = 4;
+  bytes body = 5;
+  string error = 6;
+  string net_error = 7;
 }
 
 // RouteRequest adds the parent's route route_id, of the page, or of the

@@ -123,7 +123,7 @@ type Options struct {
 	// intercept, if set, routes each request, and routed reports whether
 	// any route is set up; observe is told what happens to each request
 	// while watched reports true.
-	intercept func(*Request) *routeAnswer
+	intercept func(*Request, *gate) *routeAnswer
 	routed    func() bool
 	observe   func(netEvent)
 	watched   func() bool

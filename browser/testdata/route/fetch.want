@@ -1,0 +1,27 @@
+--- out
+fetches [
+ "/data 200 OK false /data [[\"content-length\",\"7\"],[\"content-type\",\"application/json\"],[\"x-s\",\"1\"]] {\"a\":1,\"b\":2}",
+ "/hdr 200 OK false /hdr [[\"content-length\",\"10\"],[\"content-type\",\"text/plain\"]] GET  f k=v",
+ "/put 203 Non-Authoritative Information false /put [[\"content-length\",\"13\"],[\"content-type\",\"text/plain\"]] PUT z=9 - k=v",
+ "/redir 200 OK false /redir [[\"content-length\",\"14\"],[\"content-type\",\"text/plain\"]] server /landed",
+ "/missing 404 Not Found false /missing [[\"content-length\",\"7\"],[\"content-type\",\"text/plain\"]] no such",
+ "/setck 200 OK false /setck [[\"content-length\",\"3\"],[\"content-type\",\"text/plain\"]] set",
+ "/refused TypeError: Failed to fetch"
+]
+cookie k=v; s=1
+doc changed doc
+--- events
+data 200 1
+missing 404 Not Found
+redir 200 /landed
+refused true
+--- server
+GET / 
+GET /data cookie=k=v
+GET /doc cookie=k=v; s=1
+GET /echo x-added=f,cookie=k=v
+GET /landed cookie=k=v
+GET /missing cookie=k=v
+GET /redir cookie=k=v
+GET /setck cookie=k=v
+PUT /echo cookie=k=v body=z=9

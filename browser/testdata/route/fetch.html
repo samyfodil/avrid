@@ -1,0 +1,13 @@
+<!doctype html><script>
+document.cookie = 'k=v';
+async function go() {
+  const out = [];
+  for (const u of ['/data', '/hdr', '/put', '/redir', '/missing', '/setck', '/refused']) {
+    try {
+      const r = await fetch(u);
+      out.push(u + ' ' + r.status + ' ' + r.statusText + ' ' + r.redirected + ' ' + r.url.replace(location.origin, '') + ' ' + JSON.stringify([...r.headers].filter(([k]) => k !== 'date' && k !== 'keep-alive' && k !== 'connection')) + ' ' + (await r.text()));
+    } catch (e) { out.push(u + ' ' + e.name + ': ' + e.message); }
+  }
+  return out;
+}
+</script>

@@ -83,6 +83,9 @@ type Request struct {
 	// preflight is set for a preflight, which follows no redirect.
 	cors      *corsFlight
 	preflight bool
+	// direct is set for a request Route.Fetch sends, which is the page's
+	// in no way: no redirect of it is told of, and any status answers it.
+	direct bool
 	// entry is set for a navigation to an entry of the session history
 	// again, back, forward or a reload, whose Sec-Fetch-Site is reckoned
 	// from entryFrom, the origin of the document that made the entry, ""
@@ -202,7 +205,7 @@ func answered(r *Request, rep Reply, body []byte) ([]byte, error) {
 	}
 	if r.Reply != nil {
 		*r.Reply = rep
-		if r.Kind != page.KindDocument {
+		if r.Kind != page.KindDocument || r.direct {
 			return body, nil
 		}
 	}
@@ -229,7 +232,8 @@ func statusText(resp *http.Response) string {
 // page whose response asks for client hints the request did not send, in
 // Critical-CH, is asked for again with them, once, as in Chrome.
 func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
-	if unsafePort(p) {
+	// A route's fetch goes where Playwright's own requests may.
+	if unsafePort(p) && !r.direct {
 		return nil, nil, errUnsafePort
 	}
 	f := newFlight(r, p)
@@ -444,10 +448,10 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 20 {
 		return errors.New("stopped after 20 redirects")
 	}
-	if unsafePort(req.URL) {
+	f, ok := req.Context().Value(requestKey{}).(*flight)
+	if unsafePort(req.URL) && (!ok || !f.r.direct) {
 		return errUnsafePort
 	}
-	f, ok := req.Context().Value(requestKey{}).(*flight)
 	if !ok {
 		return nil
 	}
@@ -471,7 +475,7 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 			}
 		}
 	}
-	if n.hopped != nil && req.Response != nil {
+	if n.hopped != nil && req.Response != nil && !r.direct {
 		if err := n.hopped(r, req.Response, req); err != nil {
 			return err
 		}

@@ -60,6 +60,7 @@ func (ch *child) routed(p *Page, ev *browserv1.EventsResponse, ask *browserv1.Ro
 	a := &browserv1.RouteAnswer{}
 	if rt != nil {
 		ro := &Route{req: requestFromWire(ask.Request, nil)}
+		ro.fetch = func(o ContinueOptions) (*Response, error) { return ch.routeFetch(p, ev.QuestionId, o) }
 		if err := panics.Try(func() error { rt.handler(ro); return nil }); err != nil {
 			if p != nil {
 				p.failed(err)
@@ -246,13 +247,69 @@ func (s *server) Route(ctx context.Context, req *connect.Request[browserv1.Route
 			return err
 		}
 		g.addID(m.RouteId, pattern, func(rt *Route) {
-			a := s.ask(m.PageId, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Route{
-				Route: &browserv1.RouteAsk{RouteId: m.RouteId, Request: requestWire(rt.req, 0)}}})
+			a := s.askAbout(m.PageId, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_Route{
+				Route: &browserv1.RouteAsk{RouteId: m.RouteId, Request: requestWire(rt.req, 0)}}}, rt)
 			applyRoute(rt, a.GetRoute())
 		})
 		return nil
 	})
 	return reply(s, &browserv1.RouteResponse{}, err)
+}
+
+func (s *server) RouteFetch(ctx context.Context, req *connect.Request[browserv1.RouteFetchRequest]) (*connect.Response[browserv1.RouteFetchResponse], error) {
+	m := req.Msg
+	_, end := s.begin(ctx, "RouteFetch", req.Header())
+	defer end()
+	s.mu.Lock()
+	rt := s.asking[m.QuestionId]
+	s.mu.Unlock()
+	if rt == nil {
+		return reply(s, &browserv1.RouteFetchResponse{}, failure(errors.New("browser: route is already handled")))
+	}
+	over := ContinueOptions{URL: m.Url, Method: m.Method, PostData: m.PostData, SetPostData: m.SetPostData}
+	if m.SetHeader {
+		over.Header = fromHeaders(m.Header)
+		if over.Header == nil {
+			over.Header = http.Header{}
+		}
+	}
+	out := &browserv1.RouteFetchResponse{}
+	res, err := rt.Fetch(over)
+	if err != nil {
+		out.Error = err.Error()
+		var ne *NetError
+		if errors.As(err, &ne) {
+			out.NetError = ne.Code
+		}
+		return reply(s, out, nil)
+	}
+	out.Url, out.Status, out.StatusText, out.Header, out.Body = res.URL, int32(res.Status), res.StatusText, toHeaders(res.Header), res.Body
+	return reply(s, out, nil)
+}
+
+// routeFetch has the child fetch the request it asked question q about,
+// changed as o says, as Route.Fetch does, for page p, nil for one of the
+// context's routes.
+func (ch *child) routeFetch(p *Page, q uint64, o ContinueOptions) (*Response, error) {
+	req := &browserv1.RouteFetchRequest{QuestionId: q, Url: o.URL, Method: o.Method, PostData: o.PostData, SetPostData: o.SetPostData || len(o.PostData) > 0}
+	if o.Header != nil {
+		req.Header, req.SetHeader = toHeaders(o.Header), true
+	}
+	res, err := act(context.Background(), ch, p, ch.client.RouteFetch, req)
+	if err != nil {
+		return nil, err
+	}
+	if res.NetError != "" {
+		return nil, &NetError{Code: res.NetError}
+	}
+	if res.Error != "" {
+		return nil, errors.New(res.Error)
+	}
+	h := fromHeaders(res.Header)
+	if h == nil {
+		h = http.Header{}
+	}
+	return &Response{URL: res.Url, Status: int(res.Status), StatusText: res.StatusText, Header: h, Body: res.Body}, nil
 }
 
 func (s *server) Unroute(ctx context.Context, req *connect.Request[browserv1.UnrouteRequest]) (*connect.Response[browserv1.UnrouteResponse], error) {

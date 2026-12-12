@@ -66,8 +66,10 @@ var abortCodes = map[string]string{
 // Abort, Fulfill, Continue and Fallback, once.
 type Route struct {
 	req *Request
-	mu  sync.Mutex
-	ans *routeAnswer
+	// fetch sends the request, changed as its options say, for Fetch.
+	fetch func(ContinueOptions) (*Response, error)
+	mu    sync.Mutex
+	ans   *routeAnswer
 }
 
 // routeKind is how a route was answered.
@@ -101,6 +103,10 @@ type FulfillOptions struct {
 	// Path, if set, is a file whose content is the body, and whose
 	// extension gives the Content-Type if neither does.
 	Path string
+	// Response, if set, is a response, such as Route.Fetch's, whose
+	// status, headers and body answer the request where Status, Header
+	// and Body or Path do not say.
+	Response *Response
 }
 
 // ContinueOptions change a request Route.Continue or Route.Fallback
@@ -149,6 +155,17 @@ func (r *Route) Abort(code string) error {
 
 // Fulfill answers the request with o, without sending it.
 func (r *Route) Fulfill(o FulfillOptions) error {
+	if res := o.Response; res != nil {
+		if o.Status == 0 {
+			o.Status = res.Status
+		}
+		if o.Header == nil {
+			o.Header = res.Header
+		}
+		if o.Body == nil && o.Path == "" {
+			o.Body = res.Body
+		}
+	}
 	if o.Path != "" {
 		b, err := os.ReadFile(o.Path)
 		if err != nil {
@@ -172,6 +189,19 @@ func (r *Route) Continue(o ...ContinueOptions) error {
 // before this one that matches it, or sends it on if there is none.
 func (r *Route) Fallback(o ...ContinueOptions) error {
 	return r.answer(&routeAnswer{kind: routeFallback, over: first(o)})
+}
+
+// Fetch sends the request, changed as o says, past the routes and is
+// the response, whatever its status, with its body, as Playwright's
+// route.fetch is: the route is still to be answered, such as by Fulfill
+// with the response, changed or not. The request goes with the cookies of
+// the context and follows redirects, out of the sight of the page, its
+// request events and CORS.
+func (r *Route) Fetch(o ...ContinueOptions) (*Response, error) {
+	if r.fetch == nil {
+		return nil, errors.New("browser: route cannot fetch")
+	}
+	return r.fetch(first(o))
 }
 
 // mimeOf is the Content-Type Playwright gives a file at path.
@@ -393,8 +423,8 @@ func (p *Page) routed() bool { return p.routes.any() || p.c.routes.any() }
 
 // intercept gives request r of the page the extra headers, then has the
 // routes that match it answer it: how, and what the ones that fell back
-// changed.
-func (p *Page) intercept(r *Request) *routeAnswer {
+// changed. g is the gate r goes through.
+func (p *Page) intercept(r *Request, g *gate) *routeAnswer {
 	if r.Header == nil {
 		r.Header = http.Header{}
 	}
@@ -408,6 +438,7 @@ func (p *Page) intercept(r *Request) *routeAnswer {
 	req := r
 	for _, rt := range rts {
 		ro := &Route{req: req}
+		ro.fetch = func(o ContinueOptions) (*Response, error) { return g.direct(changed(ro.req, o)) }
 		if err := panics.Try(func() error { rt.handler(ro); return nil }); err != nil {
 			p.failed(err)
 			return &routeAnswer{kind: routeAbort, err: &NetError{Code: "ERR_FAILED"}}

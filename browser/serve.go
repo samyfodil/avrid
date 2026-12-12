@@ -53,7 +53,7 @@ func serve(sock string) error {
 		return err
 	}
 	s := &server{pages: map[uint64]*Page{}, calls: map[uint64]context.CancelCauseFunc{},
-		questions: map[uint64]chan *browserv1.EventsRequest{}, events: make(chan *browserv1.EventsResponse, 256), quit: make(chan struct{})}
+		questions: map[uint64]chan *browserv1.EventsRequest{}, asking: map[uint64]*Route{}, events: make(chan *browserv1.EventsResponse, 256), quit: make(chan struct{})}
 	mux := http.NewServeMux()
 	mux.Handle(browserv1connect.NewContextServiceHandler(s, connect.WithCodec(vtCodec{})))
 	protocols := new(http.Protocols)
@@ -86,9 +86,12 @@ type server struct {
 	pages map[uint64]*Page
 	page  uint64
 	calls map[uint64]context.CancelCauseFunc
-	// questions are the answers awaited, by question.
+	// questions are the answers awaited, by question, and asking the
+	// routes whose requests they ask the parent's handlers about, which
+	// RouteFetch fetches.
 	questions map[uint64]chan *browserv1.EventsRequest
 	question  uint64
+	asking    map[uint64]*Route
 
 	net serverNet
 
@@ -138,11 +141,25 @@ func (s *server) begin(ctx context.Context, name string, h http.Header) (_ conte
 // ask sends the parent question ev about page id, 0 for the context, and
 // waits for the answer, nil if the parent is gone first.
 func (s *server) ask(id uint64, ev *browserv1.EventsResponse) *browserv1.EventsRequest {
+	return s.askAbout(id, ev, nil)
+}
+
+// askAbout is ask for a question about route rt's request, which RouteFetch
+// fetches while it is asked.
+func (s *server) askAbout(id uint64, ev *browserv1.EventsResponse, rt *Route) *browserv1.EventsRequest {
 	ch := make(chan *browserv1.EventsRequest, 1)
 	s.mu.Lock()
 	s.question++
 	ev.PageId, ev.QuestionId = id, s.question
 	s.questions[ev.QuestionId] = ch
+	if rt != nil {
+		s.asking[ev.QuestionId] = rt
+		defer func(q uint64) {
+			s.mu.Lock()
+			delete(s.asking, q)
+			s.mu.Unlock()
+		}(ev.QuestionId)
+	}
 	s.mu.Unlock()
 	select {
 	case s.events <- ev:

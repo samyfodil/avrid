@@ -117,7 +117,38 @@ func (g *gate) intercept(r *Request) *routeAnswer {
 	if g.opt.intercept == nil {
 		return nil
 	}
-	return g.opt.intercept(r)
+	return g.opt.intercept(r, g)
+}
+
+// direct sends r as Route.Fetch does, past the routes and CORS, with the
+// cookies of the context and out of the sight of the page's watchers, and
+// is its response, whatever its status.
+func (g *gate) direct(r *Request) (*Response, error) {
+	if err := g.allow(r, r.URL); err != nil {
+		return nil, err
+	}
+	var rep Reply
+	c := *r
+	c.Reply, c.got, c.Timing, c.from, c.hop, c.orig, c.cors = &rep, nil, nil, nil, nil, nil, nil
+	c.Credentials, c.direct = "include", true
+	body, err := g.opt.Fetch(&c)
+	if err != nil {
+		return nil, netError(err)
+	}
+	res := &Response{URL: rep.URL, Status: rep.Status, StatusText: rep.StatusText, Header: rep.Header.Clone(), Body: body}
+	if res.URL == "" {
+		res.URL = r.URL
+	}
+	if res.Status == 0 {
+		res.Status = http.StatusOK
+	}
+	if res.StatusText == "" {
+		res.StatusText = http.StatusText(res.Status)
+	}
+	if res.Header == nil {
+		res.Header = http.Header{}
+	}
+	return res, nil
 }
 
 // answer fetches r as a says: as it is, if a is nil.
