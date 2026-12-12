@@ -403,8 +403,10 @@ func (r *Runtime) host() wjs.Value {
 		sx, sy := p.ScrollPosition()
 		return handle(p.ElementAt(x+sx, y+sy)), nil
 	})
-	set("scroll", func(wjs.FunctionCall) (wjs.Value, error) {
-		x, y := p.ScrollPosition()
+	// scroll is how far the viewport is scrolled, as window.scrollX and
+	// scrollY count it, laid out first if its argument is true.
+	set("scroll", func(c wjs.FunctionCall) (wjs.Value, error) {
+		x, y := p.WindowScroll(len(c.Arguments) > 0 && c.Arguments[0].ToBoolean())
 		return array(val(x), val(y)), nil
 	})
 	// caretAt is where the caret goes for a point of the viewport: a node
@@ -477,7 +479,7 @@ func (r *Runtime) host() wjs.Value {
 		return array(val(float64(w.Min.X)), val(float64(w.Min.Y))), nil
 	})
 	set("scrollTo", func(c wjs.FunctionCall) (wjs.Value, error) {
-		p.ScrollTo(num(c, 0), num(c, 1))
+		p.ScrollWindowTo(num(c, 0), num(c, 1))
 		return undef, nil
 	})
 	set("scrollBox", func(c wjs.FunctionCall) (wjs.Value, error) {

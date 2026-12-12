@@ -675,7 +675,9 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 			// what the viewport scrolls.
 			left, right := e.left, e.right
 			defer func() { e.left, e.right = left, right }()
-			dx, dy := e.pinX(), e.pinY()
+			// The viewport is OriginX right of the page's left edge
+			// where it is not scrolled.
+			dx, dy := e.pinX()-e.originX, e.pinY()
 			cbx, sx = cbx+dx, sx+dx
 			cby, sy = cby+dy, sy+dy
 			c0 := uint32(e.list.Cmds.Len())

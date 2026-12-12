@@ -10,9 +10,10 @@ import (
 // TestViewportOverflowChrome checks what the viewport scrolls across
 // against Chrome 143, run with its scroll bars shown: the root's
 // clientWidth, clientHeight, scrollWidth and scrollHeight for content
-// reaching past its right edge, which takes in the boxes and lines laid
-// out, moved by their offsets and transforms, but not empty ones, those a
-// box clips, fixed ones, margins, outlines or shadows; and the viewport
+// reaching past its right edge, or its left one in a right-to-left
+// viewport, which takes in the boxes and lines laid out, moved by their
+// offsets and transforms, but not empty ones, those a box clips, fixed
+// ones, margins, outlines or shadows; and the viewport
 // drawn with its horizontal bar, both bars and their corner, and none
 // where overflow-x hides it, the page rastered in tiles as wide as what it
 // scrolls. The ends of the bars' thumbs are up to 3 levels off, as those
@@ -51,6 +52,9 @@ func TestViewportOverflowChrome(t *testing.T) {
 		{"hidden", `<style>html{overflow-x:hidden}</style><div style="width:600px;` + box + `"></div>`, "420 280 600 280"},
 		{"body hidden", `<style>body{overflow-x:hidden}</style><div style="width:600px;` + box + `"></div>`, "420 280 600 280"},
 		{"ltr body", `<html dir=rtl><body dir=ltr><div style="width:600px;` + box + `"></div>`, "420 265 600 265"},
+		{"rtl", `<html dir=rtl><div style="width:600px;` + box + `"></div>`, "420 265 600 265"},
+		{"rtl body", `<body dir=rtl><div style="width:600px;` + box + `"></div>`, "420 265 600 265"},
+		{"rtl reach", `<html dir=rtl><div style="width:300px;margin-left:-200px;height:100px"></div><div style="position:absolute;left:-90px;top:120px;width:20px;height:20px;transform:translateX(-30px)"></div><div style="position:absolute;right:-300px;top:150px;width:20px;height:20px"></div>`, "420 265 540 265"},
 	} {
 		p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": style + c.body})
 		if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
@@ -83,13 +87,21 @@ func TestViewportOverflowChrome(t *testing.T) {
 // (with Shift down across, but on macOS), the keys, a click, a fragment,
 // scrollIntoView and dragging the bar's thumb have it, and what it shows
 // there, its fixed and sticky boxes where it puts them; and a screenshot
-// of the whole page, which Chrome lays out with no scroll bars to take.
+// of the whole page, which Chrome lays out with no scroll bars to take. A
+// right-to-left viewport scrolls across to the left of where it starts,
+// scrollX from 0 down, the inline start of scrollIntoView at its right,
+// as far as its content reaches as that changes.
 func TestViewportScrollAcrossChrome(t *testing.T) {
 	ctx := context.Background()
 	const grid = `<!doctype html><style>body{margin:0}.g{position:absolute;left:0;top:0;width:1200px;height:800px;background:linear-gradient(90deg,#c33,#33c)}.t{position:absolute;width:80px;height:40px;background:#0a0}</style><div class=g></div>`
 	const target = `<div id=t class=t style="left:1000px;top:600px"></div>`
 	into := func(opts string) string {
 		return grid + target + `<script>t.scrollIntoView(` + opts + `);window.zz=[scrollX,scrollY].join()</script>`
+	}
+	const rgrid = `<!doctype html><html dir=rtl><style>body{margin:0}.g{position:absolute;right:0;top:0;width:1200px;height:800px;background:linear-gradient(90deg,#c33,#33c)}.t{position:absolute;width:80px;height:40px;background:#0a0}</style><div class=g></div>`
+	const rtarget = `<div id=t class=t style="right:1000px;top:600px"></div>`
+	rinto := func(opts string) string {
+		return rgrid + rtarget + `<script>t.scrollIntoView(` + opts + `);window.zz=[scrollX,scrollY].join()</script>`
 	}
 	at := func(x, y float64) func(*Page) error {
 		return func(p *Page) error { return p.Mouse().Move(ctx, x, y) }
@@ -127,6 +139,29 @@ func TestViewportScrollAcrossChrome(t *testing.T) {
 			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowRight") },
 		}, "0 0", ""},
 		{"far", `<!doctype html><style>body{margin:0}</style><div style="width:300px;height:20000px"></div><div style="position:absolute;left:100000px;top:0;width:10px;height:10px"></div><script>scrollTo(500,300);window.zz=document.documentElement.scrollWidth</script>`, "", nil, "500 300", "100010"},
+		{"rtl wheel", rgrid, "", []step{at(100, 100), func(p *Page) error { return p.Mouse().Wheel(ctx, -150, 0) }}, "-150 0", ""},
+		{"rtl arrow", rgrid, "", []step{func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowLeft") }}, "-40 0", ""},
+		{"rtl end then arrows", rgrid, "", []step{
+			func(p *Page) error { return p.Keyboard().Press(ctx, "End") },
+			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowLeft") },
+			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowLeft") },
+			func(p *Page) error { return p.Keyboard().Press(ctx, "ArrowRight") },
+		}, "-40 535", ""},
+		{"rtl click", rgrid + `<button id=b class=t style="right:900px;top:100px" onclick="window.zz=[scrollX,scrollY].join()">b</button>`, "",
+			[]step{func(p *Page) error { return p.Locator("#b").Click(ctx) }}, "-738 0", "-738,0"},
+		{"rtl fragment", rgrid + rtarget, "t", nil, "-675 535", ""},
+		{"rtl into view", rinto(""), "", nil, "-675 535", "-675,535"},
+		{"rtl into view centered", rinto("{inline:'center',block:'center'}"), "", nil, "-795 488", "-795,488"},
+		{"rtl into view start", rinto("{inline:'start'}"), "", nil, "-795 535", "-795,535"},
+		{"rtl into view end", rgrid + rtarget + `<script>scrollTo(-500,0);t.scrollIntoView({inline:'end',block:'nearest'});window.zz=[scrollX,scrollY].join()</script>`, "", nil, "-675 375", "-675,375"},
+		{"rtl element shot", rgrid + `<div id=t class=t style="right:700px;top:50px;width:100px"></div>`, "", []step{func(p *Page) error {
+			_, err := p.Locator("#t").Screenshot(ctx)
+			return err
+		}}, "-548 0", ""},
+		{"rtl apis", `<!doctype html><html dir=rtl><style>body{margin:0}</style><div id=w style="width:600px;height:100px"></div><script>scrollTo(-100,0);window.zz=[scrollX,document.scrollingElement.scrollLeft,w.getBoundingClientRect().left,w.offsetLeft].join();scrollTo(-1000,0);zz+=";"+[scrollX,w.getBoundingClientRect().left].join();scrollBy(50,0);zz+=";"+scrollX;scrollTo(500,0);zz+=";"+scrollX</script>`, "", nil, "0 0", "-100,-100,-80,-180;-180,0;-130;0"},
+		{"rtl scrollingElement", `<!doctype html><html dir=rtl><style>body{margin:0}</style><div style="width:600px;height:100px"></div><script>document.scrollingElement.scrollLeft=-70;window.zz=[scrollX,pageXOffset,document.documentElement.scrollLeft,document.body.scrollLeft].join()</script>`, "", nil, "-70 0", "-70,-70,-70,0"},
+		{"rtl reach changed", `<!doctype html><html dir=rtl><style>body{margin:0}</style><div id=a style="width:300px;height:50px"></div><script>let zz=[];a.style.width='900px';zz.push(scrollX,a.getBoundingClientRect().left,document.documentElement.scrollWidth);scrollTo(-200,0);zz.push(scrollX,a.getBoundingClientRect().left);a.style.width='500px';zz.push(scrollX,a.getBoundingClientRect().left,document.documentElement.scrollWidth);a.style.width='100px';zz.push(scrollX,a.getBoundingClientRect().left);window.zz=zz.join()</script>`, "", nil, "0 0", "0,-480,900,-200,-280,-80,0,500,0,320"},
+		{"rtl element", `<!doctype html><style>body{margin:0}</style><div id=s dir=rtl style="width:200px;height:100px;overflow:auto"><div style="width:1000px;height:50px;position:relative"><div id=t style="position:absolute;right:600px;top:0;width:50px;height:20px"></div></div></div><script>t.scrollIntoView({inline:'start'});let a=s.scrollLeft;t.scrollIntoView({inline:'end'});let b=s.scrollLeft;t.scrollIntoView({inline:'center'});window.zz=[a,b,s.scrollLeft].join()</script>`, "", nil, "0 0", "-600,-450,-525"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 280}, map[string]string{"/": c.page})
@@ -191,6 +226,8 @@ func TestViewportScrollAcrossChrome(t *testing.T) {
 		}, false},
 		{"fullwide", nil, true},
 		{"fulltall", nil, true},
+		{"rtlpinned", nil, false},
+		{"rtlfull", nil, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			page, err := os.ReadFile("testdata/viewbar/" + c.name + ".html")

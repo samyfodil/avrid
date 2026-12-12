@@ -52,6 +52,14 @@ type Resources struct {
 	// scrolled, px: its fixed boxes are placed there, and its sticky ones
 	// stick to it.
 	ScrollX, ScrollY int
+	// OriginX is how far right a Scrolled page is laid out, for a
+	// right-to-left viewport to scroll across what reaches past its left
+	// edge: as far as that reaches. Layout sets it to how far the page
+	// reaches, moving ScrollX with it, and lays the page out again if
+	// that differs, as far as MaxCanvas lets the canvas be wide.
+	OriginX int
+	// MaxCanvas is how many pixels the page's canvas may hold, if not 0.
+	MaxCanvas int
 	// Layers, with Scrolled, places the fixed boxes in the viewport as if
 	// it were not scrolled, for them to be painted apart from the rest and
 	// drawn over it where it is scrolled to (see List.Fixed).

@@ -846,8 +846,17 @@ type List struct {
 	// root element's scrollWidth is: from the page's left to the right
 	// edge of the boxes and lines laid out in it, not in a box that clips
 	// them nor fixed in the viewport, where their offsets and transforms
-	// move them, rounded.
+	// move them, rounded; in a right-to-left viewport, from their left
+	// edge to the page's right.
 	ScrollW int
+	// RTL is set for a right-to-left viewport, which scrolls across to
+	// the left from OriginX, Resources.OriginX for the list: where the
+	// page's left edge is on it.
+	RTL     bool
+	OriginX int
+	// reach is how far a right-to-left viewport's content reaches past
+	// its left edge, as far as the canvas may be wide.
+	reach int
 	// BarWidth is the thickness of the viewport's scroll bars, which the
 	// root's scrollbar-width sets.
 	BarWidth int32

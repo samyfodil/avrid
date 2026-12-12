@@ -2855,9 +2855,9 @@ class Element extends Node {
 	get currentCSSZoom() { return 1; }
 	get scrollWidth() { if (viewportOf(this)) return h.viewportSize()[2]; const s = h.scrollBox(ref(this)); return s ? s[4] : Math.round(h.client(ref(this))[2]); }
 	get scrollHeight() { if (viewportOf(this)) return h.viewportSize()[3]; const s = h.scrollBox(ref(this)); return s ? s[5] : Math.round(h.client(ref(this))[3]); }
-	get scrollTop() { if (viewportOf(this)) return h.scroll()[1]; const s = h.scrollBox(ref(this)); return s ? s[1] : 0; }
+	get scrollTop() { if (viewportOf(this)) return h.scroll(true)[1]; const s = h.scrollBox(ref(this)); return s ? s[1] : 0; }
 	set scrollTop(v) { scrollElement(this, undefined, +v || 0, false); }
-	get scrollLeft() { if (viewportOf(this)) return h.scroll()[0]; const s = h.scrollBox(ref(this)); return s ? s[0] : 0; }
+	get scrollLeft() { if (viewportOf(this)) return h.scroll(true)[0]; const s = h.scrollBox(ref(this)); return s ? s[0] : 0; }
 	set scrollLeft(v) { scrollElement(this, +v || 0, undefined, false); }
 	scrollIntoView(arg = undefined) {
 		let block = 'start', inline = 'nearest';
@@ -4647,7 +4647,7 @@ function scrollWith(el, x, y, by) {
 // undefined to keep it.
 function scrollElement(el, left, top, by) {
 	const port = !el || viewportOf(el);
-	const sc = port ? h.scroll() : h.scrollBox(ref(el));
+	const sc = port ? h.scroll(true) : h.scrollBox(ref(el));
 	if (!sc) return;
 	let l = left === undefined ? sc[0] : by ? sc[0] + left : left;
 	let t = top === undefined ? sc[1] : by ? sc[1] + top : top;
@@ -11019,7 +11019,7 @@ const globals = {
 	devicePixelRatio: 1,
 };
 for (const [k, i] of [['scrollX', 0], ['scrollY', 1], ['pageXOffset', 0], ['pageYOffset', 1]]) {
-	Object.defineProperty(globals, k, accessors({ get [k]() { return h.scroll()[i]; } }));
+	Object.defineProperty(globals, k, accessors({ get [k]() { return h.scroll(true)[i]; } }));
 }
 for (const k of Object.keys(globals)) {
 	const d = Object.getOwnPropertyDescriptor(globals, k);

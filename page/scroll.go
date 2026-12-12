@@ -55,8 +55,10 @@ type barState struct {
 	next time.Duration
 }
 
-// ScrollPosition is how far the viewport is scrolled, in px: laid out
-// first while a position RestoreScroll asked for waits for a layout.
+// ScrollPosition is how far the viewport is scrolled, in px, from the
+// left and top of the page's canvas, where Node.Bounds places boxes:
+// laid out first while a position RestoreScroll asked for waits for a
+// layout.
 func (p *Page) ScrollPosition() (x, y float64) {
 	if p.restoring != nil {
 		p.layoutNow()
@@ -64,10 +66,30 @@ func (p *Page) ScrollPosition() (x, y float64) {
 	return float64(p.scrollX), float64(p.scroll)
 }
 
+// WindowScroll is how far the viewport is scrolled as window.scrollX and
+// scrollY count it, laid out first if fresh, as Blink lays out to tell
+// them: x is ScrollPosition's less how far a right-to-left viewport
+// scrolls across to the left of where it starts, which window.scrollX
+// counts below 0.
+func (p *Page) WindowScroll(fresh bool) (x, y float64) {
+	if fresh {
+		p.layoutNow()
+	}
+	return float64(p.scrollX - p.originX), float64(p.scroll)
+}
+
+// ScrollWindowTo is ScrollTo to (x, y) as window.scrollTo takes it (see
+// WindowScroll).
+func (p *Page) ScrollWindowTo(x, y float64) {
+	p.layoutNow()
+	p.ScrollTo(x+float64(p.originX), y)
+}
+
 // RestoreScroll has the viewport scrolled to (x, y), a position a session
-// history entry kept, as Chrome restores one: at the first layout that
-// lets it scroll that far, else as far as it can once EndRestore says the
-// page has loaded, unless the user scrolls it before.
+// history entry kept as window.scrollTo takes it, as Chrome restores one:
+// at the first layout that lets it scroll that far, else as far as it can
+// once EndRestore says the page has loaded, unless the user scrolls it
+// before.
 func (p *Page) RestoreScroll(x, y float64) {
 	p.restoring = &[2]float64{x, y}
 	p.restoreScroll(false)
@@ -92,7 +114,7 @@ func (p *Page) restoreScroll(clamp bool) {
 	}
 	p.restoring = nil
 	p.scrollTo(r[1])
-	p.scrollToX(r[0])
+	p.scrollToX(r[0] + float64(p.originX))
 }
 
 // ScrollTo scrolls the viewport to (x, y), within the content, as
@@ -111,7 +133,8 @@ func (p *Page) ScrollTo(x, y float64) {
 // holds what the viewport scrolls across, so only the boxes fixed or
 // sticky in it move.
 func (p *Page) scrollToX(x float64) {
-	s := min(max(int(math.Round(x)), 0), p.maxScrollX())
+	// Rounded as window.scrollX counts it, as Chrome rounds an offset.
+	s := min(max(int(math.Round(x-float64(p.originX)))+p.originX, 0), p.maxScrollX())
 	if s != p.scrollX {
 		p.scrollX, p.scrolled = s, true
 		p.repin()
@@ -395,6 +418,9 @@ func (p *Page) maxScroll() int {
 func (p *Page) maxScrollX() int {
 	if p.list == nil || !p.opt.Scrolled {
 		return 0
+	}
+	if p.list.RTL {
+		return p.list.OriginX
 	}
 	cw, _ := p.ClientSize()
 	return max(p.list.ScrollW-cw, 0)
@@ -830,9 +856,12 @@ func (n Node) reveal() {
 // ScrollBox is a box that scrolls its overflow: where it is scrolled to,
 // as its scrollLeft and scrollTop are, its scrollport, at (X, Y) in the
 // page and W×H as its clientWidth and clientHeight are, and the size of
-// what it scrolls, as its scrollWidth and scrollHeight are.
+// what it scrolls, as its scrollWidth and scrollHeight are. RTL is set
+// for one whose direction is right to left, which scrolls to the left of
+// where it starts, as its scrollLeft counts below 0.
 type ScrollBox struct {
 	Left, Top, X, Y, W, H, ScrollW, ScrollH int
+	RTL                                     bool
 }
 
 // ScrollBox is how n's box scrolls its overflow, if it does.
@@ -852,7 +881,7 @@ func (n Node) ScrollBox() (ScrollBox, bool) {
 	}
 	x, y := p.port(k)
 	return ScrollBox{Left: int(k.Left), Top: int(k.Top), X: int(x), Y: int(y), W: int(k.W), H: int(k.H),
-		ScrollW: int(k.ScrollW), ScrollH: int(k.ScrollH)}, true
+		ScrollW: int(k.ScrollW), ScrollH: int(k.ScrollH), RTL: k.RTL}, true
 }
 
 // ScrollBoxTo scrolls n's box, if it scrolls its overflow, to (left, top)
@@ -1567,7 +1596,7 @@ func (from Node) scrollIntoView(block, inline ScrollAlign, box func() ([4]float6
 		}
 		sx, sy := from.DocumentScroll()
 		pad := a.scrollPadding(float64(s.W), float64(s.H))
-		a.ScrollBoxTo(float64(s.Left)+inline.into(r[0], r[2], float64(s.X)-sx+pad[style.Left], float64(s.W)-pad[style.Left]-pad[style.Right]),
+		a.ScrollBoxTo(float64(s.Left)+inline.along(s.RTL, r[0], r[2], float64(s.X)-sx+pad[style.Left], float64(s.W)-pad[style.Left]-pad[style.Right]),
 			float64(s.Top)+block.into(r[1], r[3], float64(s.Y)-sy+pad[style.Top], float64(s.H)-pad[style.Top]-pad[style.Bottom]))
 	}
 	r, ok := in()
@@ -1586,7 +1615,7 @@ func (from Node) scrollIntoView(block, inline ScrollAlign, box func() ([4]float6
 			break
 		}
 	}
-	dx := inline.into(r[0], r[2], pad[style.Left], float64(vw)-pad[style.Left]-pad[style.Right])
+	dx := inline.along(p.list != nil && p.list.RTL, r[0], r[2], pad[style.Left], float64(vw)-pad[style.Left]-pad[style.Right])
 	dy := block.into(r[1], r[3], pad[style.Top], float64(vh)-pad[style.Top]-pad[style.Bottom])
 	x, s := from.DocumentScroll()
 	switch {
@@ -1622,6 +1651,15 @@ func (n Node) scrollPadding(w, h float64) (pad [4]float64) {
 		}
 	}
 	return pad
+}
+
+// along is into along an axis that runs right to left if rtl, which
+// starts at its right.
+func (align ScrollAlign) along(rtl bool, y, h, top, size float64) float64 {
+	if rtl {
+		return -align.into(-(y + h), h, -(top + size), size)
+	}
+	return align.into(y, h, top, size)
 }
 
 // into is how far to scroll a scrollport whose top is at top and that

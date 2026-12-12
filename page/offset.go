@@ -74,7 +74,7 @@ func (n Node) Offset() (parent Node, x, y, w, h float64) {
 		}
 		parent = p.node(a)
 		if body && as.Position == style.PosStatic {
-			return parent, x, y, w, h
+			return parent, x - float64(p.originX), y, w, h
 		}
 		px, py, _, _, ok := parent.LayoutBounds()
 		if !ok {
@@ -89,9 +89,9 @@ func (n Node) Offset() (parent Node, x, y, w, h float64) {
 	}
 	if fixed {
 		sx, sy := p.ScrollPosition()
-		x, y = x-sx, y-sy
+		return Node{}, x - sx, y - sy, w, h
 	}
-	return Node{}, x, y, w, h
+	return Node{}, x - float64(p.originX), y, w, h
 }
 
 // moved is how far the transforms of box r moved it where layout placed

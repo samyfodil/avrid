@@ -934,7 +934,7 @@ function change(state, u, push) {
 // entry's scroll restoration mode, which entries pushed after it take, is
 // auto.
 function leave() {
-	entries[current].scroll = [g.scrollX, g.scrollY];
+	entries[current].scroll = api.host.scroll();
 }
 
 // traverse goes to entry i of the session history, as how has it from
@@ -1562,8 +1562,8 @@ class VisualViewport extends EventTarget {
 	}
 	get offsetLeft() { return 0; }
 	get offsetTop() { return 0; }
-	get pageLeft() { return api.host.scroll()[0]; }
-	get pageTop() { return api.host.scroll()[1]; }
+	get pageLeft() { return api.host.scroll(true)[0]; }
+	get pageTop() { return api.host.scroll(true)[1]; }
 	get width() { return document.documentElement?.clientWidth ?? h.viewport()[0]; }
 	get height() { return document.documentElement?.clientHeight ?? h.viewport()[1]; }
 	get scale() { return 1; }

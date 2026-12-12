@@ -451,9 +451,10 @@ type Page struct {
 	placed map[pagemem.Ref]pagemem.Ref
 	// scroll and scrollX are how far down and across the viewport is
 	// scrolled, scrolled whether it scrolled since Scrolled was called,
-	// and vbar its scroll bars, drawn in barArena.
-	scroll, scrollX int
-	scrolled        bool
+	// and vbar its scroll bars, drawn in barArena. originX is where
+	// scrollX is at window.scrollX 0 (see ScrollOrigin).
+	scroll, scrollX, originX int
+	scrolled                 bool
 	// restoring is where RestoreScroll has the viewport go, until it has.
 	restoring *[2]float64
 	vbar      barState
@@ -929,7 +930,8 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		}
 		res.Bar, res.HBar = p.vbar.on, p.vbar.hon
 		if res.Scrolled {
-			res.ScrollX, res.ScrollY = p.scrollX, p.scroll
+			res.ScrollX, res.ScrollY, res.OriginX = p.scrollX, p.scroll, p.originX
+			res.MaxCanvas = int(uint64(opt.MaxMemory) / 2 / 4)
 			res.Layers = opt.frame == nil && p.unlayered == 0 && !p.view
 			p.unlayered = max(p.unlayered-1, 0)
 			res.Flat = p.flat
@@ -1033,6 +1035,9 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	} else if list.FixedLayers.Len() > 0 {
 		p.layerMisses = 0
 	}
+	if res != nil && res.Scrolled && res.OriginX != p.originX {
+		p.originX, p.scrollX = res.OriginX, res.ScrollX
+	}
 	st.Layout, st.Commands = time.Since(t), list.Len()
 	return list
 }
@@ -1076,6 +1081,11 @@ func (p *Page) canvasHeight() int {
 func (p *Page) canvasWidth() int {
 	if p.list == nil || !(p.live || p.view) || !p.opt.Scrolled {
 		return p.opt.Width
+	}
+	if p.list.RTL {
+		// It holds what a right-to-left viewport scrolls across, which
+		// layout keeps within that memory.
+		return p.list.OriginX + p.opt.Width
 	}
 	most := int(uint64(p.opt.MaxMemory) / 2 / (4 * uint64(p.canvasHeight())))
 	return max(p.opt.Width, min(p.list.ScrollW, most))

@@ -406,6 +406,9 @@ type engine struct {
 	// laid out in the innermost scroll container, for its horizontal
 	// scroll bar.
 	left, right float32
+	// originX is where the page's left edge is laid out (see
+	// Resources.OriginX).
+	originX float32
 	// shapeInset insets the outline of the shapes drawn while it is set,
 	// at their rounded corners, as bleedInset does.
 	shapeInset [4]float32
@@ -527,6 +530,16 @@ func (s *strut) resolve(y float32) float32 {
 func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, width, height int, res *Resources) *List {
 	fm, sm := frame.Mark(), scratch.Mark()
 	l, again := layout(d, fc, frame, scratch, width, height, res, nil)
+	if res != nil && res.Scrolled && l.reach != res.OriginX {
+		// The page reaches further left, or less far, than it was laid
+		// out for: the viewport stays scrolled as far from its origin.
+		res.ScrollX = max(res.ScrollX+l.reach-res.OriginX, 0)
+		res.OriginX = l.reach
+		frame.Release(fm)
+		scratch.Release(sm)
+		fm, sm = frame.Mark(), scratch.Mark()
+		l, again = layout(d, fc, frame, scratch, width, height, res, nil)
+	}
 	if again != nil {
 		frame.Release(fm)
 		scratch.Release(sm)
@@ -581,6 +594,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		viewH:      height,
 		bfc:        bfc{top: negInf},
 		fixedShift: fixedShift,
+		left:       posInf,
 
 		scrolled:  pagemem.NewVec[scrolled](scratch, 0),
 		scrollers: pagemem.NewVec[uint32](scratch, 0),
@@ -644,6 +658,9 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	gx, gy := e.viewportGutters()
 	vw := max(float32(width)-gx, 0)
 	e.vh, e.vw = max(e.vh-gy, 0), vw
+	if res != nil && res.Scrolled {
+		e.originX = float32(res.OriginX)
+	}
 	if f != nil {
 		f.sizes.begin(&e, frame.Memory(), width, height)
 		e.sz, e.intrinsic, e.measures = &f.sizes, f.sizes.intrinsic, f.sizes.measures
@@ -654,23 +671,30 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	e.grid = scan.Grid{TW: t[0], TH: t[1]}
 	var st strut
 	e.cbh = e.vh
-	y := e.flow(d.Root, 0, vw, 0, &st)
+	y := e.flow(d.Root, e.originX, vw, 0, &st)
 	// Fixed boxes are placed in the viewport where it is scrolled to.
 	e.pinning = true
-	e.placePending(0, true, 0, 0, vw, e.vh)
+	e.placePending(0, true, e.originX, 0, vw, e.vh)
 	e.pinning = false
 	e.placeSticky(vw, e.vh, e.scrollX(), e.scrollY())
-	// A right-to-left viewport scrolls across what reaches past its left
-	// edge, which the canvas does not hold: it does not scroll across.
-	l.ScrollW = int(vw)
-	if !rtl {
-		l.ScrollW = max(int(math.Round(float64(e.right))), int(vw))
-	}
 	l.Pinned = l.Pinned || e.pins.Len() > 0 && !e.layered
 	l.Height = int(math.Round(float64(y + max(st.sum(), 0)))) // as Chrome rounds scrollHeight
+	l.ScrollW = max(int(math.Round(float64(e.right-e.originX))), int(vw))
+	l.RTL, l.OriginX = rtl, int(e.originX)
+	if rtl {
+		// A right-to-left viewport scrolls across what reaches past its
+		// left edge instead.
+		if e.left != posInf {
+			l.reach = max(int(math.Round(float64(e.originX-e.left))), 0)
+		}
+		l.ScrollW = l.reach + int(vw)
+		if res != nil && res.MaxCanvas > 0 {
+			l.reach = min(l.reach, max(res.MaxCanvas/max(l.Height, height, 1)-width, 0))
+		}
+	}
 	e.viewportBars(float32(width), float32(height), gx, gy, float32(l.Height))
 	if canvasBg >= 0 {
-		e.canvasImages(canvasBg, int32(width), int32(max(l.Height, height)))
+		e.canvasImages(canvasBg, int32(l.OriginX+width), int32(max(l.Height, height)))
 	}
 	var again [][2]int32
 	if fixedShift == nil {
