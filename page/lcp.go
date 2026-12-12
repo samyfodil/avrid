@@ -143,7 +143,9 @@ func (p *Page) Paints(main float64, timed []Painted) (largest Painted, ok bool, 
 				word = i
 			}
 		case layout.CmdGlyph, layout.CmdGlyphLCD, layout.CmdGlyphLCDMask, layout.CmdGlyphGray, layout.CmdGlyphGrayMask:
-			if word < 0 || c.Color>>24 == 0 || painted[i>>6]&(1<<(i&63)) == 0 {
+			// A glyph emptied by its clips paints nothing, and its Clip is
+			// still the stream's, not an index of Clips.
+			if word < 0 || c.Color>>24 == 0 || painted[i>>6]&(1<<(i&63)) == 0 || !c.Draws() {
 				continue
 			}
 			if h.transformed(uint32(i)) {

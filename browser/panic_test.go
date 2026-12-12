@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -79,6 +80,39 @@ func TestCrashPage(t *testing.T) {
 		return strings.HasPrefix(s, "error: the page crashed: panic: assignment to entry in nil map")
 	}) {
 		t.Errorf("logged %q, want the crash", logged)
+	}
+}
+
+// TestFocusedTextareaInClip checks a page whose focused textarea is
+// narrower than its text, in a box that clips, paints without crashing:
+// its text, emptied by the textarea's clip, paints nothing.
+func TestFocusedTextareaInClip(t *testing.T) {
+	b, err := Launch(LaunchOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{Width: 800, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	errs := make(chan error, 4)
+	p.OnError(func(err error) { errs <- err })
+	if err := p.SetContent(ctx, `<!doctype html><div style="overflow:hidden"><textarea id="t" style="width:1px;border:none">first line</textarea><p>text</p></div>`, GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Evaluate(ctx, "const t = document.getElementById('t'); t.focus(); t.setSelectionRange(0, 5); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-errs:
+		t.Fatal(err)
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 
