@@ -452,7 +452,9 @@ arrays, strings, numbers, booleans and null is kept as JSON, and any other in th
 Playwright's `evaluate` uses, so dates, `BigInt`s, typed arrays, `undefined`, `NaN` and shared or
 cyclic references come back, while what that serialization does not know, such as a `Map`, an
 `ArrayBuffer` or a `DataView`, comes back as an empty object. Playwright's quirks are kept: a plain
-key or value that is falsy, such as `0` or `""`, is left out, and comes back as `undefined`. The
+value that is falsy, such as `0` or `""`, is left out, and comes back as `undefined`; a falsy key
+is left out too, so restoring its record gives it a generated key in a store with a key generator,
+and in one without fails, failing `NewContext`, as Playwright's restore does. The
 databases are read and made by a script in an empty page of the origin, as Playwright reads and
 makes them, through the same IndexedDB the context's pages use. `TestIndexedDBStateChrome` checks
 the state, what a context started from it reads back, and a context started from the file
