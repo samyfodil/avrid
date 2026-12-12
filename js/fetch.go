@@ -42,6 +42,9 @@ type Request struct {
 	// names the modes: default if empty, no-store, reload, no-cache,
 	// force-cache or only-if-cached.
 	Cache string
+	// User is set for a navigation the user started, not the page, as
+	// automation's: it has no referrer.
+	User bool
 }
 
 // Referrer is the referrer a request to `to` from the page at from

@@ -754,8 +754,19 @@ What a frame is:
   the page's scripts and its own reach each other only with `postMessage`, where Chrome lets
   them reach into each other's documents. `TestSrcdocChrome` checks this against Chrome 143.
 
-`Frame.Goto` is not there yet. `TestFrames` checks all of this against Playwright 1.58 in
-Chrome 143.
+`Frame.Goto` sends a frame to a URL as `Goto` sends a page: as the user's navigation, with no
+Referer, `Sec-Fetch-Site: none` and `Sec-Fetch-User`, its element keeping its `src`. It waits as
+`Goto` does and returns the response its document came from, after redirects, or none for a URL
+that differs from the frame's only in a fragment, which stays in its document; the main frame's
+is the page's. A frame whose document cannot be fetched shows the page that says so, and its
+element has its load event, as in Chrome. `TestFrameGotoChrome` checks this against Playwright
+1.58 in Chrome 143. A frame's navigations make no entries of the page's session history, which
+Chrome's do. `TestFrames` checks all of this against Playwright 1.58 in Chrome 143.
+
+Each hop of a redirected request has the Referer the default referrer policy gives from its page
+to the hop's URL, as in Chrome (`TestRedirectReferrerChrome`). Referrer policies other than an
+iframe's `referrerpolicy` are not there yet: the `Referrer-Policy` header, `<meta name=referrer>`,
+`referrerpolicy` on other elements and `fetch`'s `referrerPolicy`.
 
 ## Back, forward and reload
 

@@ -41,6 +41,12 @@ func newAutomated(t *testing.T, opt ContextOptions, pages map[string]string) (*P
 		w.Header().Set("X-Test", r.URL.Path)
 		w.Write([]byte(s))
 	}))
+	return newAutomatedOn(t, opt, srv), srv
+}
+
+// newAutomatedOn is a page of a new context, srv closed with it.
+func newAutomatedOn(t *testing.T, opt ContextOptions, srv *httptest.Server) *Page {
+	t.Helper()
 	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +68,7 @@ func newAutomated(t *testing.T, opt ContextOptions, pages map[string]string) (*P
 		}
 		srv.Close()
 	})
-	return p, srv
+	return p
 }
 
 // eval is what p's src comes to, as JSON, failing the test if it fails.

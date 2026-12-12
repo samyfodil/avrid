@@ -3,6 +3,7 @@ package js
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -244,6 +245,53 @@ func (r *Runtime) navigateFrame(el page.Node, u string, post *posted) {
 	}
 	fd.navigated = true
 	r.loadFrame(fd, u, post)
+}
+
+// GotoFrame navigates iframe el of this window's document to u, as Goto
+// navigates a page: as the user's navigation, not the page's, with no
+// referrer. One to a URL that differs from the frame's document's only
+// in a fragment it has stays in that document.
+func (r *Runtime) GotoFrame(el page.Node, u string) *FrameNav {
+	defer r.guard()
+	fd := r.frameOf(el)
+	if fd != nil && fd.rt != nil && fd.ready == nil && sameDocument(fd.rt.page.URL(), u) {
+		fd.rt.Navigate(u)
+		return &FrameNav{Done: true, fd: fd}
+	}
+	nav := &FrameNav{}
+	if !el.IsConnected() {
+		nav.fail(ErrFrameDetached)
+		return nav
+	}
+	if !strings.HasPrefix(u, "http:") && !strings.HasPrefix(u, "https:") || r.opt.Fetch == nil {
+		nav.fail(fmt.Errorf("js: a frame goes only to http and https URLs, not %s", u))
+		return nav
+	}
+	if b := r.blankFor(el, false); b != nil {
+		r.closeBlank(b)
+	}
+	if fd = r.frameOf(el); fd == nil {
+		fd = &frameDoc{el: el, win: r.grp.id(), src: r.frameURL(el)}
+		r.grp.parents[fd.win] = r.win
+		r.frames = append(r.frames, fd)
+	}
+	nav.fd = fd
+	fd.navigated = true
+	r.loadFrameFor(fd, u, nil, nav)
+	return nav
+}
+
+// sameDocument reports whether to differs from from only in a fragment
+// it has, which a navigation to it scrolls to in the same document.
+func sameDocument(from, to string) bool {
+	i := strings.IndexByte(to, '#')
+	if i < 0 {
+		return false
+	}
+	if j := strings.IndexByte(from, '#'); j >= 0 {
+		from = from[:j]
+	}
+	return from == to[:i]
 }
 
 // Navigate navigates the window to u as a link the user follows there

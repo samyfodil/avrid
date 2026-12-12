@@ -264,6 +264,7 @@ message Reply {
   int32 status = 1;
   repeated Header header = 2;
   string url = 3;
+  string status_text = 4;
 }
 
 message CancelRequest {
@@ -294,13 +295,17 @@ enum NavigateKind {
   NAVIGATE_KIND_RELOAD = 2;
   NAVIGATE_KIND_BACK = 3;
   NAVIGATE_KIND_FORWARD = 4;
+  NAVIGATE_KIND_FRAME_GOTO = 5;
 }
 
+// NavigateRequest has, for a frame's Goto, the target that finds the
+// frame's element.
 message NavigateRequest {
   uint64 page_id = 1;
   NavigateKind kind = 2;
   string url = 3;
   string wait_until = 4;
+  Target target = 5;
 }
 
 // NavigateResponse has the response if the navigation loaded a document.

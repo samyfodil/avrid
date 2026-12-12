@@ -635,7 +635,7 @@ func (p *Page) navigate(ctx context.Context, opt GotoOptions, start func(t *Tab)
 	if err != nil || l == nil {
 		return nil, err
 	}
-	return &Response{URL: l.url, Status: l.reply.Status, Header: l.reply.Header}, nil
+	return &Response{URL: l.url, Status: l.reply.Status, StatusText: l.reply.StatusText, Header: l.reply.Header}, nil
 }
 
 // ErrContextDestroyed is the error of an Evaluate whose page, or frame,

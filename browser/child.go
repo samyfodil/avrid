@@ -490,7 +490,22 @@ func (ch *child) navigate(ctx context.Context, p *Page, kind browserv1.NavigateK
 		return nil, err
 	}
 	r := res.Response
-	return &Response{URL: r.Url, Status: int(r.Status), Header: fromHeaders(r.Header)}, nil
+	return &Response{URL: r.Url, Status: int(r.Status), StatusText: r.StatusText, Header: fromHeaders(r.Header)}, nil
+}
+
+func (ch *child) frameGoto(ctx context.Context, p *Page, tg target, u string, opt GotoOptions) (*Response, error) {
+	if tg.loc != nil && tg.loc.err != nil {
+		return nil, tg.loc.err
+	}
+	ctx, cancel := bounded(ctx, ch.opt.NavigationTimeout)
+	defer cancel()
+	res, err := call(ctx, ch, p, ch.client.Navigate, &browserv1.NavigateRequest{PageId: p.id, Kind: browserv1.NavigateKind_NAVIGATE_KIND_FRAME_GOTO,
+		Url: u, WaitUntil: string(opt.WaitUntil), Target: tg.wire()})
+	if err != nil || res.Response == nil {
+		return nil, err
+	}
+	r := res.Response
+	return &Response{URL: r.Url, Status: int(r.Status), StatusText: r.StatusText, Header: fromHeaders(r.Header)}, nil
 }
 
 func (ch *child) evaluate(ctx context.Context, p *Page, src string, arg any, tg target, all bool) (json.RawMessage, error) {

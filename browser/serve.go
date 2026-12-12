@@ -426,11 +426,20 @@ func (s *server) Navigate(ctx context.Context, req *connect.Request[browserv1.Na
 			r, err = p.Back(ctx, opt)
 		case browserv1.NavigateKind_NAVIGATE_KIND_FORWARD:
 			r, err = p.Forward(ctx, opt)
+		case browserv1.NavigateKind_NAVIGATE_KIND_FRAME_GOTO:
+			if m.Target == nil {
+				return errors.New("browser: a frame's Goto needs its frame")
+			}
+			tg, terr := fromWire(p, m.Target)
+			if terr != nil {
+				return terr
+			}
+			r, err = p.frameGoto(ctx, tg, m.Url, opt)
 		default:
 			return fmt.Errorf("browser: no such navigation: %v", m.Kind)
 		}
 		if r != nil {
-			out.Response = &browserv1.Reply{Status: int32(r.Status), Header: toHeaders(r.Header), Url: r.URL}
+			out.Response = &browserv1.Reply{Status: int32(r.Status), Header: toHeaders(r.Header), Url: r.URL, StatusText: r.StatusText}
 		}
 		return err
 	})

@@ -1,0 +1,6 @@
+127.0.0.1:P/p?q=1 ref=-
+127.0.0.1:P/r1?to=http%3A%2F%2Flocalhost%3AP%2Fx1 ref=http://127.0.0.1:P/p?q=1
+127.0.0.1:P/r4?to=%2Fr5%3Fto%3D%2Fx4 ref=http://127.0.0.1:P/p?q=1
+127.0.0.1:P/r5?to=/x4 ref=http://127.0.0.1:P/p?q=1
+127.0.0.1:P/x4 ref=http://127.0.0.1:P/p?q=1
+localhost:P/x1 ref=http://127.0.0.1:P/

@@ -1,0 +1,22 @@
+b resp 201 Created BASE/b yes
+b frame BASE/b title=B ref= | src=/a loads=2
+b req /b ref=- site=none dest=iframe mode=navigate user=?1 uir=1
+redirect resp 201 Created BASE/b?from=r yes
+redirect frame BASE/b?from=r title=B ref= | src=/a loads=3
+redirect req /r ref=- site=none dest=iframe mode=navigate user=?1 uir=1
+redirect req /b?from=r ref=- site=none dest=iframe mode=navigate user=?1 uir=1
+404 resp 404 Not Found BASE/404 -
+404 frame BASE/404 title= ref= | src=/a loads=4
+404 req /404 ref=- site=none dest=iframe mode=navigate user=?1 uir=1
+frag resp null
+frag frame BASE/404#x title= ref= | src=/a loads=4
+blank resp 200 OK BASE/g1 -
+blank frame BASE/g1 title=/g1 ref= | src=/a loads=4
+blank req /g1 ref=- site=none dest=iframe mode=navigate user=?1 uir=1
+refused ERR
+cross resp 200 OK OTHER/c -
+cross frame OTHER/c title=/c ref= | src=/a loads=6
+cross req /c ref=- site=none dest=iframe mode=navigate user=?1 uir=1
+main resp 200 OK BASE/m -
+main frame BASE/m title=/m ref= | none
+main req /m ref=- site=none dest=document mode=navigate user=?1 uir=1

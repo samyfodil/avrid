@@ -498,6 +498,12 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 		}
 	}
 	n.hints.add(h, req.URL, r.Referrer, topLevel(r))
+	// Each hop's Referer comes from the request's referrer and policy, as
+	// in Chrome, not the URL redirected from, as Go's client sets it.
+	h.Del("Referer")
+	if ref := js.Referrer(r.Referrer, req.URL, r.ReferrerPolicy); ref != "" {
+		h.Set("Referer", ref)
+	}
 	site := fetchSite(siteFrom(r), req.URL)
 	for _, v := range via {
 		site = widerSite(site, fetchSite(siteFrom(r), v.URL))

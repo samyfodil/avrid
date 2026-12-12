@@ -462,7 +462,7 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	src, err := b.gate.fetch(req)
 	l.reply, l.failed = rep, err
 	if err != nil {
-		return errorPage(u, err), u
+		return js.ErrorPage(u, err), u
 	}
 	// A redirected document is at the URL it came from, which keeps the
 	// fragment asked for if it has none of its own, as in Chrome.
@@ -567,7 +567,7 @@ func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 	if typ == "opaque" {
 		return &js.Response{Type: typ, Header: http.Header{}, Timing: *r.Timing}, nil
 	}
-	return &js.Response{Type: typ, Status: rep.Status, Header: corsFiltered(rep.Header, typ, r.cors), Body: body, URL: rep.URL, Timing: *r.Timing}, nil
+	return &js.Response{Type: typ, Status: rep.Status, StatusText: rep.StatusText, Header: corsFiltered(rep.Header, typ, r.cors), Body: body, URL: rep.URL, Timing: *r.Timing}, nil
 }
 
 // scriptRequest is the request req, of a script of the page at from.
@@ -605,11 +605,14 @@ func scriptRequest(req *js.Request, from string) *Request {
 	case req.Dest == "script":
 		kind = page.KindScript
 	}
-	if req.Referrer != "" {
+	switch {
+	case req.User:
+		from = ""
+	case req.Referrer != "":
 		from = req.Referrer
 	}
 	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, ReferrerPolicy: req.ReferrerPolicy, Header: h, Method: req.Method, Body: req.Body,
-		Credentials: req.Credentials, Isolation: req.Isolation, Cache: req.Cache, script: true, initiator: req.Initiator}
+		Credentials: req.Credentials, Isolation: req.Isolation, Cache: req.Cache, User: req.User, script: true, initiator: req.Initiator}
 }
 
 // forbiddenHeader reports whether the Fetch standard keeps scripts from
@@ -634,12 +637,6 @@ func crashPage(err error) []byte {
 <body style="font: 15px sans-serif; color: #3c4043; margin: 48px">
 <h2 style="font-weight: 500">Aw, Snap!</h2><p>Something went wrong while displaying this webpage.</p>
 <pre style="white-space: pre-wrap; font-size: 12px">` + html.EscapeString(err.Error()) + `</pre>`)
-}
-
-func errorPage(u string, err error) []byte {
-	return []byte(`<!doctype html><title>` + html.EscapeString(u) + `</title>
-<body style="font: 15px sans-serif; color: #3c4043; margin: 48px">
-<h2 style="font-weight: 500">This page cannot be loaded</h2><p>` + html.EscapeString(err.Error()) + `</p>`)
 }
 
 // landed is the URL a document asked for at u came from, at the end of

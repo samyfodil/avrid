@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -109,6 +110,68 @@ func (f *Frame) target() target {
 		return target{}
 	}
 	return target{loc: f.locator()}
+}
+
+// Goto sends frame f to URL u as Page.Goto sends a page, as the user's
+// navigation, with no referrer; its element keeps its src. It returns
+// the response its document came from, or none for a URL that differs
+// from its document's only in a fragment it has. The main frame's Goto
+// is the page's.
+func (f *Frame) Goto(ctx context.Context, u string, opt GotoOptions) (*Response, error) {
+	if len(f.steps) == 0 && f.err == nil {
+		return f.p.Goto(ctx, u, opt)
+	}
+	return f.p.frameGoto(ctx, f.Owner().target(), u, opt)
+}
+
+// frameGoto is Frame.Goto for the frame of the iframe tg finds.
+func (p *Page) frameGoto(ctx context.Context, tg target, u string, opt GotoOptions) (*Response, error) {
+	if ch := p.c.child; ch != nil {
+		return ch.frameGoto(ctx, p, tg, u, opt)
+	}
+	ctx, cancel := bounded(ctx, p.c.opt.NavigationTimeout)
+	defer cancel()
+	until, err := waitUntil(opt)
+	if err != nil {
+		return nil, err
+	}
+	var nav *js.FrameNav
+	err = p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+		try := func() (bool, error) {
+			if nav == nil {
+				n, w, err := p.find(t, tg)
+				if err != nil || w != "" {
+					return err != nil, err
+				}
+				if n.LocalName() != "iframe" || n.Namespace() != nsHTML {
+					return true, fmt.Errorf("browser: %s is not an iframe", tg.loc)
+				}
+				rt, ok := scriptedBy(t.rt, n)
+				if !ok {
+					return true, ErrContextDestroyed
+				}
+				nav = rt.GotoFrame(n, u)
+				t.act()
+			}
+			switch {
+			case !nav.Done:
+				return false, nil
+			case nav.Err != nil:
+				return true, fmt.Errorf("browser: navigating to %s: %w", u, nav.Err)
+			case nav.Runtime == nil:
+				return true, nil
+			}
+			return reached(t, nav.Runtime, until) || nav.Gone(), nil
+		}
+		if d, err := try(); d {
+			return nil, err
+		}
+		return try, nil
+	})
+	if err != nil || nav == nil || nav.Runtime == nil {
+		return nil, err
+	}
+	return &Response{URL: nav.URL, Status: nav.Status, StatusText: nav.StatusText, Header: nav.Header}, nil
 }
 
 // Evaluate is the page's Evaluate in f's window.

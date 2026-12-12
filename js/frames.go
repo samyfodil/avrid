@@ -1,6 +1,10 @@
 package js
 
 import (
+	"cmp"
+	"errors"
+	"fmt"
+	stdhtml "html"
 	"net/http"
 	"net/url"
 	"slices"
@@ -44,7 +48,49 @@ type frameDoc struct {
 	// navigated is set once a navigation, not the element's src, loaded
 	// its document: it stays without one, as in Chrome.
 	navigated bool
+	// nav is the navigation automation started that is loading its
+	// document, if one is.
+	nav *FrameNav
 }
+
+// A FrameNav is a navigation of a frame that automation started, as Goto
+// starts one. Done is set once it has come to something: the document it
+// loaded, its Runtime, from the response at URL with Status, StatusText
+// and Header; Err, why it did not; or neither, for one within the
+// frame's document.
+type FrameNav struct {
+	Done       bool
+	Runtime    *Runtime
+	Err        error
+	URL        string
+	Status     int
+	StatusText string
+	Header     http.Header
+	fd         *frameDoc
+}
+
+// Gone reports whether the frame shows another document than the one n
+// loaded, or none.
+func (n *FrameNav) Gone() bool { return n.fd.rt != n.Runtime }
+
+func (n *FrameNav) fail(err error) {
+	if !n.Done {
+		n.Done, n.Err = true, err
+	}
+}
+
+// ErrorPage is the document shown, in a page or a frame, in place of the
+// one at u that could not be fetched, for err, as Chrome shows its error
+// page.
+func ErrorPage(u string, err error) []byte {
+	return []byte(`<!doctype html><title>` + stdhtml.EscapeString(u) + `</title>
+<body style="font: 15px sans-serif; color: #3c4043; margin: 48px">
+<h2 style="font-weight: 500">This page cannot be loaded</h2><p>` + stdhtml.EscapeString(err.Error()) + `</p>`)
+}
+
+// ErrFrameDetached is the error of a frame's navigation whose element
+// left its document, or whose window closed, before it loaded.
+var ErrFrameDetached = errors.New("js: the frame was detached")
 
 // frameLoad is a frame's document src, from url after redirects, or why
 // it did not load, and the scripts and style sheets it names in its tags,
@@ -62,6 +108,13 @@ type frameLoad struct {
 	refresh string
 	// srcdoc is set for an iframe's srcdoc, shown at about:srcdoc.
 	srcdoc bool
+	// at, status, statusText and header are those of the response, and
+	// user is set for a navigation the user started, not the page.
+	at         string
+	status     int
+	statusText string
+	header     http.Header
+	user       bool
 }
 
 // prefetched is a resource a frame's document was prefetched with, and
@@ -280,7 +333,15 @@ func (r *Runtime) frameByWin(win int) *frameDoc {
 
 // loadFrame fetches the document at u, or the response to post there,
 // for fd in the background, in place of the one it shows.
-func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
+func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) { r.loadFrameFor(fd, u, post, nil) }
+
+// loadFrameFor is loadFrame for nav, if automation started it, which ends
+// any other such navigation still loading.
+func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameNav) {
+	if fd.nav != nil && fd.nav != nav {
+		fd.nav.fail(fmt.Errorf("js: the navigation to %s was interrupted by another", u))
+	}
+	fd.nav = nav
 	r.page.FrameLoading(fd.el)
 	ch := make(chan frameLoad, 1)
 	fd.ready, fd.loaded = ch, false
@@ -295,13 +356,16 @@ func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 	pol, _ := fd.el.Attr("referrerpolicy")
 	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), ReferrerPolicy: pol, Dest: "iframe", Mode: "navigate",
 		Credentials: "include", Isolation: iso}
+	if nav != nil {
+		req.Referrer, req.User = "", true
+	}
 	if post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
 	}
 	panics.Go(func() {
 		resp, err := r.try(fetch, req)
 		if err != nil {
-			ch <- frameLoad{err: err}
+			ch <- frameLoad{err: err, src: ErrorPage(u, err), url: u, asked: u, user: nav != nil}
 			return
 		}
 		at := u
@@ -313,7 +377,12 @@ func (r *Runtime) loadFrame(fd *frameDoc, u string, post *posted) {
 				at += u[i:]
 			}
 		}
-		ch <- frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh")}
+		respURL := resp.URL
+		if respURL == "" {
+			respURL = u
+		}
+		ch <- frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
+			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil}
 	}, func(err error) { ch <- frameLoad{err: err} })
 }
 
@@ -383,6 +452,10 @@ func (fd *frameDoc) stop(r *Runtime) {
 }
 
 func (fd *frameDoc) close(r *Runtime) {
+	if fd.nav != nil {
+		fd.nav.fail(ErrFrameDetached)
+		fd.nav = nil
+	}
 	fd.stop(r)
 	delete(r.grp.parents, fd.win)
 }
@@ -401,12 +474,25 @@ func (r *Runtime) arrivedFrames() {
 		default:
 			continue
 		}
+		nav := fd.nav
+		fd.nav = nil
 		fd.stop(r)
+		// A document that could not be fetched leaves the frame showing
+		// the page that says so, as in Chrome.
 		if l.err != nil {
 			r.report(l.err)
-			continue
+			if nav != nil {
+				nav.fail(l.err)
+				nav = nil
+			}
+			if l.src == nil {
+				continue
+			}
 		}
 		if !fd.el.IsConnected() {
+			if nav != nil {
+				nav.fail(ErrFrameDetached)
+			}
 			continue
 		}
 		if l.url != "" {
@@ -452,7 +538,7 @@ func (r *Runtime) arrivedFrames() {
 		}
 		opt := r.opt
 		opt.Referrer = frameReferrer(r.page.URL(), fd.el, l)
-		if !l.srcdoc {
+		if !l.srcdoc && l.err == nil {
 			r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
 		}
 		opt.Navigation, opt.Refresh = &l.timing, l.refresh
@@ -470,9 +556,15 @@ func (r *Runtime) arrivedFrames() {
 		child, err := parse(l.src, popt, opt, r.grp, fd.win)
 		if err != nil {
 			r.report(err)
+			if nav != nil {
+				nav.fail(err)
+			}
 			continue
 		}
 		fd.rt = child
+		if nav != nil {
+			nav.Done, nav.Runtime, nav.URL, nav.Status, nav.StatusText, nav.Header = true, child, l.at, l.status, l.statusText, l.header
+		}
 		r.page.SetFrame(fd.el, child.page)
 		// The element's load event follows its document's, before the
 		// page's next task, as in Chrome.
@@ -642,6 +734,9 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 // l, as the page at from fetched it by the frame's referrer policy: again
 // against where a redirect took it, from the referrer it had.
 func frameReferrer(from string, el page.Node, l frameLoad) string {
+	if l.user {
+		return ""
+	}
 	pol, _ := el.Attr("referrerpolicy")
 	asked := l.asked
 	if l.srcdoc {
