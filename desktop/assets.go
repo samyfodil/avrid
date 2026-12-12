@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/websocket"
 )
 
 // A response is what the app answers a request with.
@@ -190,6 +192,33 @@ func (a *App) proxy(r *browser.Request, u *url.URL) *response {
 		return reply(http.StatusBadGateway, "text/plain; charset=utf-8", []byte(err.Error()))
 	}
 	return resp
+}
+
+// socket opens a WebSocket to Origin at the development server, as
+// Vite's client opens one for hot module replacement, keeping its path,
+// query and protocols; another it leaves to the network.
+func (a *App) socket(ctx context.Context, req *js.SocketRequest) (js.Socket, error) {
+	u, err := url.Parse(req.URL)
+	if err != nil || a.dev == nil || u.Scheme != "wss" || "https://"+u.Host != Origin {
+		return nil, browser.ErrNetwork
+	}
+	to := *a.dev
+	to.Scheme = "ws"
+	if a.dev.Scheme == "https" {
+		to.Scheme = "wss"
+	}
+	to.Path, to.RawPath, to.RawQuery = u.Path, u.RawPath, u.RawQuery
+	key := websocket.NewKey()
+	h := [][2]string{{"Host", to.Host}, {"Connection", "Upgrade"}, {"Upgrade", "websocket"}, {"Origin", Origin},
+		{"Sec-WebSocket-Version", "13"}, {"Sec-WebSocket-Key", key}}
+	if len(req.Protocols) > 0 {
+		h = append(h, [2]string{"Sec-WebSocket-Protocol", strings.Join(req.Protocols, ", ")})
+	}
+	c, _, err := websocket.Dial(ctx, &websocket.Handshake{URL: &to, Header: h, Key: key, Protocols: req.Protocols})
+	if err != nil {
+		return nil, err
+	}
+	return js.ConnSocket(c), nil
 }
 
 // send sends r to u, and is the response and the URL it came from, after

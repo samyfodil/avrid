@@ -2,6 +2,7 @@ package gen
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,14 +26,43 @@ type Config struct {
 	// declarations go to: frontend/bindings if it is not given, none if
 	// it is empty.
 	Bindings *string `json:"bindings,omitempty"`
-	// Tags are the build tags the packages load with.
+	// Tags are the build tags the packages load with, and the app builds
+	// and runs with.
 	Tags []string `json:"tags,omitempty"`
+	// Frontend is how avrid-desktop dev and build run the app's frontend.
+	Frontend Frontend `json:"frontend,omitzero"`
 }
 
-// config is the avrid.json of the package in dir, the nearest in dir
+// Frontend is how the app's frontend is served while it is developed and
+// built for release. The zero values are those of a Vite frontend in the
+// frontend directory.
+type Frontend struct {
+	// Dir is its directory: frontend if it is not given.
+	Dir string `json:"dir,omitempty"`
+	// Dev is the command that runs its development server, in Dir: npm
+	// run dev if it is not given.
+	Dev string `json:"dev,omitempty"`
+	// URL is where that server serves it: http://localhost:5173, Vite's,
+	// if it is not given.
+	URL string `json:"url,omitempty"`
+	// Build is the command that builds it for release, in Dir: npm run
+	// build if it is not given.
+	Build string `json:"build,omitempty"`
+}
+
+// Defaults is f with the defaults for what it does not give.
+func (f Frontend) Defaults() Frontend {
+	f.Dir = cmp.Or(f.Dir, "frontend")
+	f.Dev = cmp.Or(f.Dev, "npm run dev")
+	f.URL = cmp.Or(f.URL, "http://localhost:5173")
+	f.Build = cmp.Or(f.Build, "npm run build")
+	return f
+}
+
+// FindConfig is the avrid.json of the package in dir, the nearest in dir
 // and its parents up to its module's root, and the directory it is in;
 // none, and "", if there is none.
-func config(dir string) (*Config, string, error) {
+func FindConfig(dir string) (*Config, string, error) {
 	for d := dir; ; {
 		p := filepath.Join(d, ConfigFile)
 		src, err := os.ReadFile(p)

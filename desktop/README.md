@@ -75,7 +75,7 @@ Every `App` method is safe to call from any goroutine.
 | `Title`, `Width`, `Height` | The window (default 1024×768). |
 | `Assets fs.FS` | The frontend, `index.html` at its root. |
 | `Handler http.Handler` | Answers the requests to `Origin` that `Assets` has no file for, and those of methods other than GET and HEAD: an API of the app's own, generated files. |
-| `DevServer string` | The root URL of a frontend development server (Vite's, say), which serves the frontend in place of `Assets`. |
+| `DevServer string` | The root URL of a frontend development server (Vite's, say), which serves the frontend in place of `Assets`, its WebSockets to `Origin` too; `AVRID_DEV_SERVER` if empty. |
 | `Bind []any` | Pointers to the values whose methods the page calls, through the glue `go generate` writes for their types. |
 | `OnStartup`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), and once it has closed. The context is the app's, done after `OnShutdown`. |
 | `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
@@ -174,14 +174,24 @@ its paths from its directory:
 ```json
 {
 	"bindings": "frontend/bindings",
-	"tags": ["prod"]
+	"tags": ["prod"],
+	"frontend": {
+		"dir": "frontend",
+		"dev": "npm run dev",
+		"url": "http://localhost:5173",
+		"build": "npm run build"
+	}
 }
 ```
 
 | Field | |
 | --- | --- |
 | `bindings` | Where the generated modules go: `frontend/bindings` if it is not given, none if `""`. `-o` overrides it. |
-| `tags` | The build tags the packages load with. `-tags` overrides them. |
+| `tags` | The build tags the packages load, build and run with. `-tags` overrides them for `generate`. |
+| `frontend.dir` | The frontend's directory, where its commands run: `frontend` if it is not given. |
+| `frontend.dev` | The command that runs its development server: `npm run dev` if it is not given. |
+| `frontend.url` | Where that server serves it: `http://localhost:5173`, Vite's, if it is not given. |
+| `frontend.build` | The command that builds it for release: `npm run build` if it is not given. |
 
 A field it does not know, a misspelt one, is an error. Without an `avrid.json`, the module's root
 is the root and the modules go to `frontend/bindings` in the package's directory. An app whose
@@ -189,6 +199,27 @@ is the root and the modules go to `frontend/bindings` in the package's directory
 at the module's root, or at `avrid.<Type>` with one in `cmd/app`, its other packages then at their
 import paths: keeping the bound types in a package of their own, at the root or under it, reads
 best.
+
+### Developing and building
+
+`avrid-desktop dev [dir]` runs the app with its frontend from the development server, Vite's by
+default:
+
+1. It writes the bindings, as `generate` does.
+2. It runs `frontend.dev` in `frontend.dir`.
+3. Once `frontend.url` answers, it runs the app, `go run .`, with `AVRID_DEV_SERVER` set to that
+   URL. `New` takes it as `Options.DevServer` when the app sets none.
+4. When the app exits, Ctrl-C included, it stops the server and what the server started.
+
+The page stays at `Origin`: the requests go to the server, and so do the WebSockets the page opens
+to `Origin`. Vite's hot module replacement works as in a browser, with no `server.hmr` setting: a
+CSS change applies in place, and a change no module accepts reloads the page. A change to the Go
+code needs `dev` run again.
+
+`avrid-desktop build [-o file] [dir]` writes the bindings, runs `frontend.build`, and then
+`go build`, the app embedding what the frontend's build wrote. `generate` loads a package whose
+`go:embed` files are not there yet, as on a fresh checkout, since the frontend's build needs the
+bindings first.
 
 ### Generated modules
 
@@ -275,8 +306,7 @@ program that runs a tab:
   promise settled from another goroutine.
 - **The network.** Requests to other origins go to avrid's own network (`browser.ErrNetwork`), with
   Chrome's headers, cookies, the HTTP cache, streams and WebSockets.
-- **Development server.** Requests are proxied to it and the page stays at `Origin`. A
-  development server's hot reload over a WebSocket has to be pointed at the server itself (Vite:
-  `server.hmr.host`/`port`); this is untested.
+- **Development server.** Requests and WebSockets to `Origin` go to it, and the page stays at
+  `Origin`; `dev` does not rebuild the Go code as it changes.
 - No file dialogs, menus, tray, multiple windows, `OnBeforeClose`, or window size and position
   from Go yet.

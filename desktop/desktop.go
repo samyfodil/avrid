@@ -56,7 +56,10 @@ type Options struct {
 	Handler http.Handler
 	// DevServer, if set, is the URL of the root of a frontend development
 	// server, such as Vite's, which serves the frontend in place of
-	// Assets.
+	// Assets; the WebSockets the frontend opens to Origin, such as Vite's
+	// for hot module replacement, go to it too. If it is empty, the
+	// environment's AVRID_DEV_SERVER gives it, as avrid-desktop dev sets
+	// it.
 	DevServer string
 	// Bind are pointers to the Go values whose exported methods the page
 	// calls, through the glue avrid-desktop generate writes for their
@@ -122,6 +125,7 @@ func New(opt Options) (*App, error) {
 	if opt.Width <= 0 || opt.Height <= 0 {
 		opt.Width, opt.Height = 1024, 768
 	}
+	opt.DevServer = cmp.Or(opt.DevServer, os.Getenv("AVRID_DEV_SERVER"))
 	if opt.Assets == nil && opt.Handler == nil && opt.DevServer == "" {
 		return nil, errors.New("desktop: no Assets, Handler or DevServer to serve the frontend")
 	}
@@ -188,6 +192,15 @@ func (a *App) run(win browser.Window) error {
 	a.ctx = ctx
 	opt := a.opt.Browser
 	opt.Fetch = a.fetch
+	if own := opt.Socket; a.dev != nil {
+		opt.Socket = func(ctx context.Context, req *js.SocketRequest) (js.Socket, error) {
+			s, err := a.socket(ctx, req)
+			if errors.Is(err, browser.ErrNetwork) && own != nil {
+				return own(ctx, req)
+			}
+			return s, err
+		}
+	}
 	if opt.Navigation == nil {
 		opt.Navigation = stayHome
 	}

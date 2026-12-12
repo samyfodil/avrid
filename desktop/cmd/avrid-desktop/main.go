@@ -30,11 +30,22 @@
 //
 // bindings is the directory the modules go to, none if it is "", and
 // tags the build tags the packages load with. -o and -tags override them;
-// -o is from dir.
+// -o is from dir. frontend configures dev and build:
+//
+//	avrid-desktop dev [dir]
+//	avrid-desktop build [-o file] [dir]
+//
+// dev writes the bindings, runs the frontend's development server,
+// frontend.dev in frontend.dir, and once frontend.url answers runs the
+// app with AVRID_DEV_SERVER set to it, stopping the server as the app
+// exits. build writes the bindings, runs frontend.build and builds the
+// app. Their defaults are a Vite frontend's in frontend: npm run dev,
+// http://localhost:5173 and npm run build.
 package main
 
 import (
 	"bytes"
+	"cmp"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -45,17 +56,46 @@ import (
 	"github.com/samyfodil/avrid/desktop/internal/gen"
 )
 
+const usage = `usage:
+	avrid-desktop generate [-o dir] [-tags tags] [-type T,U] [-test] [dir]
+	avrid-desktop dev [dir]
+	avrid-desktop build [-o file] [dir]`
+
 func main() {
-	if len(os.Args) < 2 || os.Args[1] != "generate" {
-		fmt.Fprintln(os.Stderr, "usage: avrid-desktop generate [-o dir] [-tags tags] [-type T,U] [-test] [dir]")
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
+	var err error
+	switch os.Args[1] {
+	case "generate":
+		err = generateCmd(os.Args[2:])
+	case "dev":
+		fs := flag.NewFlagSet("dev", flag.ExitOnError)
+		fs.Parse(os.Args[2:])
+		err = dev(cmp.Or(fs.Arg(0), "."))
+	case "build":
+		fs := flag.NewFlagSet("build", flag.ExitOnError)
+		out := fs.String("o", "", "the file to write the app to (default: go build's)")
+		fs.Parse(os.Args[2:])
+		err = build(cmp.Or(fs.Arg(0), "."), *out)
+	default:
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "avrid-desktop:", err)
+		os.Exit(1)
+	}
+}
+
+func generateCmd(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
 	out := fs.String("o", "", "directory to write the JavaScript and TypeScript bindings to, none if empty (default: avrid.json's bindings, else frontend/bindings)")
 	tags := fs.String("tags", "", "build tags to load the package with")
 	names := fs.String("type", "", "comma-separated names of more of the package's types to bind")
 	tests := fs.Bool("test", false, "bind the values the package's tests bind too")
-	fs.Parse(os.Args[2:])
+	fs.Parse(args)
 	o := gen.Options{Tags: *tags, Tests: *tests}
 	if *names != "" {
 		o.Types = strings.Split(*names, ",")
@@ -70,10 +110,7 @@ func main() {
 	}
 	set := false
 	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "o" })
-	if err := generate(o, *out, set); err != nil {
-		fmt.Fprintln(os.Stderr, "avrid-desktop:", err)
-		os.Exit(1)
-	}
+	return generate(o, *out, set)
 }
 
 // generate writes the bindings, the modules to out if set says it is

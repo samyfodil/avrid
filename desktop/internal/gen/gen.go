@@ -69,6 +69,10 @@ type Output struct {
 	Warnings []string
 }
 
+// ErrNoBindings is the error of Generate for a package that binds no
+// values, such as an app in Go alone.
+var ErrNoBindings = errors.New("binds no values: none are in desktop.Options.Bind, and -type names none")
+
 // Generate makes the bindings of the values the package in o.Dir binds.
 func Generate(o Options) (*Output, error) {
 	dir, err := filepath.Abs(cmp.Or(o.Dir, "."))
@@ -80,7 +84,7 @@ func Generate(o Options) (*Output, error) {
 		name = "desktop_gen_test.go"
 	}
 	file := filepath.Join(dir, name)
-	c, root, err := config(dir)
+	c, root, err := FindConfig(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +123,7 @@ func Generate(o Options) (*Output, error) {
 		return nil, err
 	}
 	if len(bound) == 0 && len(g.sent) == 0 {
-		return nil, fmt.Errorf("%s binds no values: none are in desktop.Options.Bind, and -type names none", pkg.PkgPath)
+		return nil, fmt.Errorf("%s %w", pkg.PkgPath, ErrNoBindings)
 	}
 	var binds, encodes strings.Builder
 	var bts []*boundType
@@ -184,6 +188,13 @@ func load(dir, file string, o Options) (*packages.Package, error) {
 	}
 	var errs []error
 	for _, e := range pkg.Errors {
+		// The files a go:embed names do not change the package's types,
+		// and the frontend's build, which writes them, needs the bindings
+		// first.
+		if e.Kind == packages.ListError && strings.Contains(e.Msg, "pattern ") &&
+			(strings.HasSuffix(e.Msg, "no matching files found") || strings.Contains(e.Msg, "contains no embeddable files")) {
+			continue
+		}
 		errs = append(errs, e)
 	}
 	if err := errors.Join(errs...); err != nil {

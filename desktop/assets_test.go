@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/websocket"
 )
 
 var frontend = fstest.MapFS{
@@ -133,6 +135,15 @@ func TestDevServerAndNetwork(t *testing.T) {
 		case "/src/main.ts":
 			w.Header().Set("Content-Type", "text/javascript")
 			io.WriteString(w, "export const q = "+`"`+r.URL.RawQuery+`"`)
+		case "/hmr":
+			c, err := websocket.Server(w, r, func(p string) bool { return p == "vite-hmr" }, false)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			c.WriteMessage(websocket.Text, []byte(r.URL.RequestURI()+" "+r.Header.Get("Sec-WebSocket-Protocol")+" "+r.Header.Get("Origin")))
+			c.Close()
+			return
 		case "/@vite/client", "/":
 			w.Header().Set("Content-Type", "text/html")
 			io.WriteString(w, "<!doctype html><script type=module src=/src/main.ts></script>")
@@ -156,6 +167,21 @@ func TestDevServerAndNetwork(t *testing.T) {
 	}
 	if len(accepts) < 2 || !strings.HasPrefix(accepts[0], "text/html") || accepts[1] != "*/*" {
 		t.Errorf("Accept headers sent: %q", accepts)
+	}
+	// Vite's WebSocket for hot module replacement goes to the server.
+	s, err := a.socket(context.Background(), &js.SocketRequest{URL: "wss://app.localhost/hmr?token=x", Protocols: []string{"vite-hmr"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _, _ := s.Opened(); p != "vite-hmr" {
+		t.Errorf("protocol %q", p)
+	}
+	if _, msg, err := s.ReadMessage(); err != nil || string(msg) != "/hmr?token=x vite-hmr "+Origin {
+		t.Errorf("message %q, %v", msg, err)
+	}
+	s.Close()
+	if _, err := a.socket(context.Background(), &js.SocketRequest{URL: "wss://example.com/hmr"}); !errors.Is(err, browser.ErrNetwork) {
+		t.Errorf("a WebSocket to another origin: %v, want it left to the network", err)
 	}
 	// Other origins are left to the browser's network.
 	if _, err := a.fetch(&browser.Request{URL: dev.URL + "/src/main.ts?x", Kind: page.KindOther}); !errors.Is(err, browser.ErrNetwork) {
