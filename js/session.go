@@ -266,9 +266,18 @@ func (r *Runtime) frameArrived(fd *frameDoc, how Handling, travel *frameEntry) i
 	cur := j.steps[j.at]
 	if how == Push {
 		r.pushStep(step{top: cur.top, frames: with(cur.frames, fd.path, at, false)}, true)
-	} else {
-		j.steps[j.at].frames = with(cur.frames, fd.path, at, false)
+		return at.doc
 	}
+	// The entry it takes the place of is that of the other steps that have
+	// it too, as Chrome's steps share a frame's entry until it changes.
+	if was, ok := cur.frames[fd.path]; ok {
+		for k, s := range j.steps {
+			if f, ok := s.frames[fd.path]; ok && f == was && k != j.at {
+				j.steps[k].frames = with(s.frames, fd.path, at, true)
+			}
+		}
+	}
+	j.steps[j.at].frames = with(cur.frames, fd.path, at, false)
 	return at.doc
 }
 
@@ -291,8 +300,12 @@ func (r *Runtime) leftFrame(fd *frameDoc) {
 // restoring is the entry of the session history frame fd, which has no
 // document yet, is at in the current step, if that is one of a document
 // left: as a document loaded by a traversal makes its frames, which load
-// their entries rather than their src, as in Chrome.
+// their entries rather than their src, as in Chrome. Those of a page
+// reloaded load their src.
 func (r *Runtime) restoring(fd *frameDoc) *frameEntry {
+	if r.parent == nil && r.opt.History.How == Reload {
+		return nil
+	}
 	j := r.joint()
 	f, ok := j.steps[j.at].frames[fd.path]
 	if _, left := r.leftAs(f); !ok || !left {
@@ -341,14 +354,14 @@ func (r *Runtime) sessionGo(delta int, caller *Runtime) int {
 	}
 }
 
-// travel takes the joint session history of t's document to step to,
+// travel takes the joint session history of r's document to step to,
 // each window whose entry differs there going to it: within its
 // document, in a task of its own, or by loading the entry's document in
 // its frame again, as Chrome does with no back/forward cache. A frame
 // that has gone stays gone. The index of the entry of caller's document
 // it goes to comes back, for it to traverse to itself, or -1.
-func (t *Runtime) travel(to int, caller *Runtime, user bool) int {
-	j := t.sess
+func (r *Runtime) travel(to int, caller *Runtime, user bool) int {
+	j := r.sess
 	from, s := j.steps[j.at], j.steps[to]
 	j.at = to
 	own := -1
@@ -360,7 +373,7 @@ func (t *Runtime) travel(to int, caller *Runtime, user bool) int {
 		rt.queueTask(func() { rt.call(rt.goHistory, rt.val(i), rt.val(user)) })
 	}
 	if s.top != from.top {
-		goTo(t, s.top)
+		goTo(r, s.top)
 	}
 	// A frame's path comes after those of the frames it is in, whose
 	// documents, loaded again, load their frames' entries themselves.
@@ -371,7 +384,7 @@ func (t *Runtime) travel(to int, caller *Runtime, user bool) int {
 			slices.ContainsFunc(reloaded, func(p string) bool { return strings.HasPrefix(path, p+"/") }) {
 			continue
 		}
-		owner, fd := t.frameAt(path)
+		owner, fd := r.frameAt(path)
 		switch {
 		case fd == nil:
 		case fd.rt != nil && fd.ready == nil && fd.rt.doc == f.doc:

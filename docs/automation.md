@@ -857,7 +857,9 @@ its form controls back what they held, kept by form and by each control's name a
 Chrome keeps them, with no events: not passwords, hidden or file inputs, nor controls
 autocomplete is off for, nor those disabled, read-only or changed by the user meanwhile. A
 reload restores the states and the scroll position but not the form, and has the page
-revalidated. Going back and the user's reload send the entry's referrer again and reckon
+revalidated; the page takes back its entries, as one gone back to does, but its frames load
+their `src`, their new documents taking the place of the entries they were at in every step
+that had them, as Chrome's steps share a frame's entry. Going back and the user's reload send the entry's referrer again and reckon
 Sec-Fetch-Site from the origin of the page that made the entry; a page that reloads itself is
 its own referrer. A page `NewPage` makes starts at an `about:blank` that is an entry of its own,
 as Playwright's pages do; a window's first page takes its blank one's place. `TestBackChrome` and

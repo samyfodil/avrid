@@ -17,8 +17,8 @@ import (
 // TestFrameHistoryChrome has frames, nested ones too, navigate, by links,
 // location, their src, forms, the history API and fragments, and
 // traverses the session history from the page and from the frames and
-// with Page.Back and Page.Forward, within the page and back to it from
-// another, checking history.length in each document, where it is, its
+// with Page.Back and Page.Forward, within the page, back to it from
+// another and after Page.Reload, checking history.length in each document, where it is, its
 // state, its events and the requests at each step against what
 // Playwright 1.58 makes of Chrome 143 (zz_loc/fhist/want.mjs).
 func TestFrameHistoryChrome(t *testing.T) {
@@ -96,6 +96,8 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			{"g", "history.back()"}, {"frame", "location.href='/f3'"}, {"top", "history.back()"}, {"back", ""}, {"top", "history.go(3)"}}},
 		{"H", []act{{"goto", "/p"}, {"frame", "location.href='/f2'"}, {"frame", "history.pushState({s:1},'','?s')"}, {"top", "location.href='/f9'"}, {"back", ""},
 			{"back", ""}, {"back", ""}, {"forward", ""}, {"top", "history.go(2)"}, {"back", ""}}},
+		{"R", []act{{"goto", "/p"}, {"frame", "location.href='/f2'"}, {"top", "history.pushState({t:1},'','?t')"}, {"reload", ""}, {"back", ""}, {"back", ""},
+			{"forward", ""}, {"forward", ""}}},
 		{"H2", []act{{"goto", "/p"}, {"top", "history.pushState({t:1},'','?t')"}, {"top", "location.href='/f9'"}, {"back", ""}, {"back", ""}, {"forward", ""},
 			{"top", "history.go(-1)"}}},
 	}
@@ -133,6 +135,11 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			switch s.k {
 			case "goto":
 				_, err = p.Goto(ctx, base+s.a, GotoOptions{})
+			case "reload":
+				var r *Response
+				if r, err = p.Reload(ctx, GotoOptions{}); err == nil {
+					res = fmt.Sprintf(" -> %d %s", r.Status, strings.TrimPrefix(r.URL, base))
+				}
 			case "top":
 				_, err = p.Evaluate(ctx, s.a, nil)
 			case "frame":

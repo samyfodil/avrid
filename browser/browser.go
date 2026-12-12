@@ -884,8 +884,8 @@ func (b *Tab) traverse(delta int) {
 	b.open(to, "")
 }
 
-// reload loads the page shown again, as the entry it is at, its own other
-// entries of the session history left to the pages around it.
+// reload loads the page shown again, as the entry it is at, taking back
+// its other entries of the session history, as in Chrome.
 func (b *Tab) reload() { b.reloadFrom(true, "") }
 
 // reloadFrom is reload for the page at from, which asked for it, by a
@@ -897,11 +897,8 @@ func (b *Tab) reloadFrom(user bool, from string) {
 	}
 	to := navigation{url: b.url, user: user, how: js.Reload}
 	if at, here := b.entries(); len(here) > 0 {
-		later := slices.Clone(here[at+1:])
-		slices.Reverse(later)
-		b.back = append(b.back, here[:at]...)
-		b.forward = append(b.forward, later...)
 		to.entry, to.came = here[at], here[at]
+		to.steps, to.stepAt = here, at
 	}
 	if from != "" {
 		// A page that reloads itself made the entry it reloads.
