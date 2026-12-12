@@ -258,6 +258,7 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 	if err != nil {
 		return nil, failure(err)
 	}
+	c.popped = s.popped
 	s.mu.Lock()
 	s.b, s.c = b, c
 	s.mu.Unlock()
@@ -322,12 +323,25 @@ func (s *server) NewPage(ctx context.Context, req *connect.Request[browserv1.New
 	if err != nil {
 		return nil, failure(err)
 	}
+	return reply(s, &browserv1.NewPageResponse{PageId: s.adopt(p)}, nil)
+}
+
+// adopt numbers page p, a new one, and has the parent told of its events.
+func (s *server) adopt(p *Page) uint64 {
 	s.mu.Lock()
 	s.page++
 	id := s.page
 	s.pages[id] = p
 	s.mu.Unlock()
 	s.forward(id, p)
+	p.OnPopup(func(q *Page) {
+		if qid := s.idOf(q); qid != 0 {
+			s.tell(&browserv1.EventsResponse{PageId: id, Event: &browserv1.EventsResponse_PageOpened{PageOpened: &browserv1.PageOpened{PageId: qid, Shown: true}}})
+		}
+	})
+	p.OnClose(func(*Page) {
+		s.tell(&browserv1.EventsResponse{PageId: id, Event: &browserv1.EventsResponse_PageClosed{PageClosed: &browserv1.PageClosed{}}})
+	})
 	p.OnConsole(func(m ConsoleMessage) {
 		s.tell(&browserv1.EventsResponse{PageId: id, Event: &browserv1.EventsResponse_Console{
 			Console: &browserv1.ConsoleMessage{Level: m.Level, Text: m.Text}}})
@@ -341,7 +355,26 @@ func (s *server) NewPage(ctx context.Context, req *connect.Request[browserv1.New
 		da := a.GetDialog()
 		return da.GetAccept(), da.GetText()
 	})
-	return reply(s, &browserv1.NewPageResponse{PageId: id}, nil)
+	return id
+}
+
+// idOf is the number of page p, 0 for none.
+func (s *server) idOf(p *Page) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, q := range s.pages {
+		if q == p {
+			return id
+		}
+	}
+	return 0
+}
+
+// popped has the parent told of popup p, which a script of page opener
+// opened, as it opens.
+func (s *server) popped(opener, p *Page) {
+	oid, id := s.idOf(opener), s.adopt(p)
+	s.tell(&browserv1.EventsResponse{PageId: oid, Event: &browserv1.EventsResponse_PageOpened{PageOpened: &browserv1.PageOpened{PageId: id}}})
 }
 
 // on runs call name on the page id names, with the context and the end of

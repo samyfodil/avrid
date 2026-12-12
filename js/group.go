@@ -29,6 +29,10 @@ type group struct {
 	// blanks are the windows of frames that show about:blank, by id,
 	// whose realms are their pages' VMs'.
 	blanks map[int]*blankWin
+	// remotes are the windows of other tabs by the ids they have here,
+	// and remoteIDs those ids.
+	remotes   map[int]winRef
+	remoteIDs map[winRef]int
 
 	// vms are the VMs of the windows, which Interrupt reaches from any
 	// goroutine, under mu.

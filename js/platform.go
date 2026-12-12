@@ -364,6 +364,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.clipboardHost(set)
 	r.messageHost(set)
 	r.frameHost(set)
+	r.popupHost(set)
 	r.canvasHost(set)
 	r.blobHost(set)
 	r.webglHost(set)

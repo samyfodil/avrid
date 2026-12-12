@@ -211,32 +211,7 @@ func (p *Page) OnFileChooser(fn func(*FileChooser)) error {
 // page opens from before it runs, as Playwright's waitForEvent of
 // filechooser is; bounded by ctx and the context's ActionTimeout.
 func (p *Page) ExpectFileChooser(ctx context.Context, do func() error) (*FileChooser, error) {
-	ctx, cancel := bounded(ctx, p.c.opt.ActionTimeout)
-	defer cancel()
-	got := make(chan *FileChooser, 1)
-	stop, err := p.choosers.waiter(func(f *FileChooser) {
-		select {
-		case got <- f:
-		default:
-		}
-	})
-	defer stop()
-	if err != nil {
-		return nil, err
-	}
-	if do != nil {
-		if err := do(); err != nil {
-			return nil, err
-		}
-	}
-	select {
-	case f := <-got:
-		return f, nil
-	case <-p.dead:
-		return nil, p.err
-	case <-ctx.Done():
-		return nil, fmt.Errorf("browser: waiting for a file chooser: %w", ctx.Err())
-	}
+	return awaitEvent(ctx, p.c.opt.ActionTimeout, &p.choosers, p.dead, func() error { return p.err }, do, "file chooser")
 }
 
 // fileChooser tells the page's choosers of the picker it opens for file

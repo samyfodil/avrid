@@ -38,7 +38,9 @@ of its own.
   viewport, the full page, a clip or an element, as PNG or JPEG, cookies and storage state,
   request routing, events and extra headers, HTTP credentials and a proxy, file uploads and file
   choosers, a clock that pauses and runs on as Playwright's does, editing content that is
-  `contenteditable`, console messages and dialogs, in process or each context in a child process
+  `contenteditable`, console messages and dialogs, popups that `window.open`, links and forms
+  open, with their openers, messages, names and closing as Chrome has them, in process or each
+  context in a child process
   over ConnectRPC, and pages in a window under a chrome of the program's, as `viewer` and
   `cmd/avrid` are ([automation.md](automation.md)).
 - **Browser.** Navigation and session history, Chrome's request headers with Fetch Metadata and
@@ -98,6 +100,11 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   `history.pushState` or fragments, which Chrome's do.
 - A frame's `navigation.entries()` has only the entries of its own document; Chrome's has the
   frame's entries of its other documents of the same origin too.
+- A popup's window is, to its opener, a window of another origin even where it is of the same
+  one: no script reads its document, so a popup of about:blank that its opener writes into stays
+  blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached
+  from another page. A popup that a window of an about:blank frame opens has the frame's parent
+  for its opener.
 - An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
   only a page navigated away from or closed, with its frames, does.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame

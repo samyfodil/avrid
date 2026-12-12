@@ -1,0 +1,22 @@
+[
+	{"name": "open x", "on": 0, "js": "() => { window.w = window.open('/w1', 'x'); return [typeof w, w === null, w.closed, w.opener === window]; }"},
+	{"name": "popup posts to opener", "on": 1, "js": "() => { opener.postMessage({hi: 1}, '*'); return [opener.closed, opener === opener.top]; }"},
+	{"name": "opener posts to popup", "on": 0, "js": "() => { w.postMessage('yo', '*'); return 1; }"},
+	{"name": "link to x", "on": 0, "js": "() => { document.getElementById('x').click(); return 1; }"},
+	{"name": "open x again", "on": 0, "js": "() => window.open('/w4', 'x') === w"},
+	{"name": "set its location", "on": 0, "js": "() => { w.location = '/w5'; return 1; }"},
+	{"name": "noopener", "on": 0, "js": "() => window.open('/w6', '_blank', 'noopener')"},
+	{"name": "noreferrer", "on": 0, "js": "() => window.open('/w7', 'nr', 'noreferrer')"},
+	{"name": "_blank link", "on": 0, "js": "() => { document.getElementById('b').click(); return 1; }"},
+	{"name": "rel opener link", "on": 0, "js": "() => { document.getElementById('o').click(); return 1; }"},
+	{"name": "named link", "on": 0, "js": "() => { document.getElementById('n').click(); return 1; }"},
+	{"name": "_blank form", "on": 0, "js": "() => { document.getElementById('f').submit(); return 1; }"},
+	{"name": "post form to x", "on": 0, "js": "() => { document.getElementById('g').submit(); return 1; }"},
+	{"name": "timer open", "on": 0, "js": "() => { setTimeout(() => { window.t = window.open('/w8'); }, 0); return 1; }"},
+	{"name": "name set in popup", "on": 1, "js": "() => { window.name = 'y'; return 1; }"},
+	{"name": "open y", "on": 0, "js": "() => window.open('', 'y') === w"},
+	{"name": "close own page", "on": 0, "js": "() => { window.close(); return window.closed; }"},
+	{"name": "close popup", "on": 0, "js": "() => { w.close(); return w.closed; }"},
+	{"name": "popup closes itself", "on": -1, "js": "() => { window.close(); return window.closed; }"},
+	{"name": "after", "on": 0, "js": "() => [w.closed, t.closed]"}
+]

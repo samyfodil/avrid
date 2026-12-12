@@ -169,6 +169,12 @@ type Context struct {
 
 	routes routing
 	net    watchers[netEvent]
+	// opened are told of the pages the context opens, made counts them.
+	opened watchers[*Page]
+	made   int
+	// popped, if set, is told of each popup as it opens, before it
+	// loads anything, on the goroutine of the page that opens it.
+	popped func(opener, p *Page)
 }
 
 // NewPage opens a blank page in the context.
@@ -183,24 +189,61 @@ func (c *Context) NewPage() (*Page, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.pages[p] = true
+		c.add(p)
+		c.opened.tell(p)
 		return p, nil
 	}
+	p, err := c.newPage(nil)
+	if err != nil {
+		return nil, err
+	}
+	c.opened.tell(p)
+	return p, nil
+}
+
+// newPage opens a page in the context, c.mu held, whose scripts share
+// jt, nil for a tab of its own.
+func (c *Context) newPage(jt *js.Tab) (*Page, error) {
 	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
 	h := &headless{w: c.opt.Width, h: c.opt.Height}
-	t, err := newTab(h, c.tabOptions(p), c.jar, c.origins)
+	opt := c.tabOptions(p)
+	// A popup's first page takes the place of its blank one, as in
+	// Chrome.
+	opt.jsTab, opt.blankEntry = jt, jt == nil
+	t, err := newTab(h, opt, c.jar, c.origins)
 	if err != nil {
 		return nil, err
 	}
 	h.wake = t.wake
 	p.tab = t
+	t.tab.SetHost(c.tabHost(p))
 	p.start.Do(func() {})
 	panics.Go(func() {
 		err := t.Run("")
+		t.tab.End()
 		p.end(err)
+		if p.selfShut.Load() {
+			c.forget(p)
+			p.closed.Do(func() { t.Close() })
+			p.closes.tell(p)
+		}
 	}, p.end)
-	c.pages[p] = true
+	c.add(p)
 	return p, nil
+}
+
+// add adds page p to the context's pages, c.mu held.
+func (c *Context) add(p *Page) {
+	c.made++
+	p.seq = c.made
+	c.pages[p] = true
+}
+
+// forget drops page p, which closed, from the context's pages.
+func (c *Context) forget(p *Page) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.pages, p)
 }
 
 // testID is the attribute GetByTestID matches.
@@ -322,6 +365,15 @@ type Page struct {
 	routes   routing
 	net      watchers[netEvent]
 	choosers watchers[*FileChooser]
+
+	// popups are told of the popups the page's scripts open, and closes
+	// of the page closing; opener is the page whose script opened this
+	// one, if one did, and seq its place among the context's pages.
+	popups   watchers[*Page]
+	closes   watchers[*Page]
+	opener   *Page
+	seq      int
+	selfShut atomic.Bool
 }
 
 // A ConsoleMessage is what a page's script wrote to the console, at Level
@@ -401,9 +453,11 @@ func (p *Page) kill(err error) {
 func (p *Page) Close() error {
 	if ch := p.c.child; ch != nil {
 		err := ch.closePage(p)
-		p.c.mu.Lock()
-		delete(p.c.pages, p)
-		p.c.mu.Unlock()
+		was := p.c.isOpen(p)
+		p.c.forget(p)
+		if was {
+			p.closes.tell(p)
+		}
 		return err
 	}
 	// A page in a window that Run never ran has no goroutine to stop.
@@ -414,9 +468,12 @@ func (p *Page) Close() error {
 	case <-time.After(p.hang()):
 	}
 	p.kill(ErrClosed)
-	p.c.mu.Lock()
-	delete(p.c.pages, p)
-	p.c.mu.Unlock()
+	p.tab.tab.End()
+	was := p.c.isOpen(p)
+	p.c.forget(p)
+	if was {
+		p.closes.tell(p)
+	}
 	select {
 	case <-p.ended:
 		var err error

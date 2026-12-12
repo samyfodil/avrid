@@ -1631,14 +1631,14 @@ defineAll(g, {
 	get originAgentCluster() { return secure; },
 	get crossOriginIsolated() { return false; },
 	get credentialless() { return false; },
-	get closed() { return false; },
+	get closed() { return !h.related(h.window(), 2); },
 });
 replaceable('offscreenBuffering', () => true);
 Object.defineProperty(g, 'offscreenBuffering', { enumerable: false });
 
 // What a window does that a page shown in a browser's own window may not
-// have it do: move or resize that window, close it, print, or open
-// another without the user, which a popup blocker would stop; it may still
+// have it do: move or resize that window, or print; it may close a window
+// a script opened, open one, a popup, where its host has tabs to open,
 // open a page in its own place, find text and draw frames under their old
 // names.
 {
@@ -1648,17 +1648,33 @@ Object.defineProperty(g, 'offscreenBuffering', { enumerable: false });
 		moveBy(x, y) { argsNeeded('Window', 'moveBy', 2, arguments.length); },
 		resizeTo(x, y) { argsNeeded('Window', 'resizeTo', 2, arguments.length); },
 		resizeBy(x, y) { argsNeeded('Window', 'resizeBy', 2, arguments.length); },
-		close() {},
+		close() { h.closeWindow(h.window()); },
 		stop() {},
 		print() {},
 		captureEvents() {},
 		releaseEvents() {},
 		open() {
-			const [u = '', target = '_blank'] = arguments;
-			const t = String(target).toLowerCase();
-			if (t !== '_self' && t !== '_top' && t !== '_parent' && !(t !== '' && t === String(g.name).toLowerCase())) return null;
-			if (String(u) !== '') navigate(String(u), false);
-			return g;
+			const [u = '', target = '_blank', features = ''] = arguments;
+			const name = String(target) || '_blank', t = name.toLowerCase();
+			if (t === '_self' || t === '_top' || t === '_parent' || t === String(g.name).toLowerCase()) {
+				if (String(u) !== '') navigate(String(u), false);
+				return g;
+			}
+			// A URL that does not parse opens an error page, as in Chrome.
+			let url = String(u);
+			try {
+				if (url !== '') url = new g.URL(url, h.base()).href;
+			} catch {}
+			// The features that matter here, booleans as HTML's "parse a
+			// boolean feature" has them.
+			const on = {};
+			for (const f of String(features).toLowerCase().split(/[\s,;]+/)) {
+				const [k, v] = f.split('=');
+				if (k === 'noopener' || k === 'noreferrer')
+					on[k] = v === undefined || v === '' || v === 'yes' || v === 'true' || (parseInt(v, 10) || 0) !== 0;
+			}
+			const id = h.openWindow(url, name, !!on.noopener, !!on.noreferrer);
+			return id ? windowOf(id) : null;
 		},
 		find() {
 			const [what = '', caseSensitive = false, backwards = false, wrapAround = false] = arguments;
@@ -5088,13 +5104,19 @@ class WindowProxy {
 	get frames() { return windowOf(this.#win); }
 	get parent() { return windowOf(h.related(this.#win, 0)) ?? windowOf(this.#win); }
 	get top() { return windowOf(h.related(this.#win, 1)) ?? windowOf(this.#win); }
-	get opener() { return null; }
+	get opener() { return windowOf(h.related(this.#win, 4)); }
 	get closed() { return !h.related(this.#win, 2); }
 	get length() { return h.related(this.#win, 3); }
-	get location() { return { replace() {}, toString() { return ''; } }; }
+	// The window's location, of which another origin's window may only
+	// set href or replace it.
+	get location() {
+		const id = this.#win, go = u => h.navigateWindow(id, new g.URL(String(u), h.base()).href);
+		return { replace(u) { go(u); }, set href(u) { go(u); }, toString() { return ''; } };
+	}
+	set location(u) { h.navigateWindow(this.#win, new g.URL(String(u), h.base()).href); }
 	focus() {}
 	blur() {}
-	close() {}
+	close() { h.closeWindow(this.#win); }
 	get [Symbol.toStringTag]() { return 'Window'; }
 }
 
@@ -5124,6 +5146,10 @@ function windowOf(id) {
 				}
 				return childOf(id, k);
 			},
+			set(t, k, v) {
+				if (k in t) Reflect.set(t, k, v, t);
+				return true;
+			},
 			has(t, k) { return k in t || childOf(id, k) !== undefined; },
 		});
 		proxies.set(id, p);
@@ -5140,6 +5166,7 @@ if (scope === null) {
 		});
 	}
 	if (!('name' in g)) Object.defineProperty(g, 'name', { configurable: true, enumerable: true, writable: true, value: h.frameName() });
+	if (!parent) defineAll(g, { get opener() { return windowOf(h.opener()); } });
 	Object.defineProperty(g, 'length', accessors({ get length() { return h.related(myWin, 3); } }));
 
 	const frame = h.frameElement();
@@ -5423,8 +5450,10 @@ if (scope === null) {
 		if (Object.hasOwn(g, k)) replaceable(k, getter(k));
 	for (const k of ['document', 'window', 'top']) Object.defineProperty(g, k, { configurable: false, enumerable: true, get: getter(k) });
 	Object.defineProperty(g, 'location', { configurable: false, enumerable: true });
-	let name = String(g.name ?? '');
-	Object.defineProperty(g, 'name', accessors({ get name() { return name; }, set name(v) { name = String(v); } }));
+	if (h.related(h.window(), 0)) {
+		let name = String(g.name ?? '');
+		Object.defineProperty(g, 'name', accessors({ get name() { return name; }, set name(v) { name = String(v); } }));
+	} else Object.defineProperty(g, 'name', accessors({ get name() { return h.tabName(); }, set name(v) { h.setTabName(String(v)); } }));
 	for (const k of ['alert', 'atob', 'blur', 'btoa', 'cancelAnimationFrame', 'cancelIdleCallback', 'clearInterval', 'clearTimeout',
 		'confirm', 'createImageBitmap', 'fetch', 'focus', 'getComputedStyle', 'getSelection', 'matchMedia', 'postMessage', 'prompt', 'queueMicrotask',
 		'reportError', 'requestAnimationFrame', 'requestIdleCallback', 'scroll', 'scrollBy', 'scrollTo', 'setInterval', 'setTimeout',

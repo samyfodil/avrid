@@ -1,0 +1,156 @@
+open x -> ["object",false,false,true]
+  popup /w1
+  [0] ["/a","",null,2,[]]
+  [1] ["/w1","x","win",1,[]] opener=0
+  seen GET /w1 ref=/a
+popup posts to opener -> [false,true]
+  [0] ["/a","",null,2,["message {\"hi\":1} src=w origin=true"]]
+  [1] ["/w1","x","win",1,[]] opener=0
+opener posts to popup -> 1
+  [0] ["/a","",null,2,[]]
+  [1] ["/w1","x","win",1,["message \"yo\" src=opener origin=true"]] opener=0
+link to x -> 1
+  [0] ["/a","",null,2,[]]
+  [1] ["/w2","x","win",2,[]] opener=0
+  seen GET /w2 ref=/a
+open x again -> true
+  [0] ["/a","",null,2,[]]
+  [1] ["/w4","x","win",3,[]] opener=0
+  seen GET /w4 ref=/a
+set its location -> 1
+  [0] ["/a","",null,2,[]]
+  [1] ["/w5","x","win",4,[]] opener=0
+  seen GET /w5 ref=/a
+noopener -> null
+  popup /w6
+  [0] ["/a","",null,2,[]]
+  [1] ["/w5","x","win",4,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  seen GET /w6 ref=/a
+noreferrer -> null
+  popup /w7
+  [0] ["/a","",null,2,[]]
+  [1] ["/w5","x","win",4,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  seen GET /w7 ref=-
+_blank link -> 1
+  popup /w3
+  [0] ["/a","",null,2,[]]
+  [1] ["/w5","x","win",4,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  seen GET /w3 ref=/a
+rel opener link -> 1
+  popup /w9
+  [0] ["/a","",null,2,[]]
+  [1] ["/w5","x","win",4,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  seen GET /w9 ref=/a
+named link -> 1
+  popup /w10
+  [0] ["/a","",null,2,[]]
+  [1] ["/w5","x","win",4,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  seen GET /w10 ref=/a
+_blank form -> 1
+  popup /w11?q=1
+  [0] ["/a","",null,2,[]]
+  [1] ["/w5","x","win",4,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  seen GET /w11?q=1 ref=/a
+post form to x -> 1
+  [0] ["/a","",null,2,[]]
+  [1] ["/w12","x","win",5,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  seen POST /w12 q=2 ref=/a
+timer open -> 1
+  popup /w8
+  [0] ["/a","",null,2,[]]
+  [1] ["/w12","x","win",5,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  [8] ["/w8","","win",1,[]] opener=0
+  seen GET /w8 ref=/a
+name set in popup -> 1
+  [0] ["/a","",null,2,[]]
+  [1] ["/w12","y","win",5,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  [8] ["/w8","","win",1,[]] opener=0
+open y -> true
+  [0] ["/a","",null,2,[]]
+  [1] ["/w12","y","win",5,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  [8] ["/w8","","win",1,[]] opener=0
+close own page -> false
+  [0] ["/a","",null,2,[]]
+  [1] ["/w12","y","win",5,[]] opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  [8] ["/w8","","win",1,[]] opener=0
+close popup -> true
+  [0] ["/a","",null,2,[]]
+  [1] closed opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  [8] ["/w8","","win",1,[]] opener=0
+popup closes itself -> true
+  [0] ["/a","",null,2,[]]
+  [1] closed opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  [8] closed opener=0
+after -> [true,true]
+  [0] ["/a","",null,2,[]]
+  [1] closed opener=0
+  [2] ["/w6","",null,1,[]] opener=0
+  [3] ["/w7","nr",null,1,[]] opener=0
+  [4] ["/w3","",null,1,[]] opener=0
+  [5] ["/w9","","win",1,[]] opener=0
+  [6] ["/w10","nn","win",1,[]] opener=0
+  [7] ["/w11?q=1","",null,1,[]] opener=0
+  [8] closed opener=0

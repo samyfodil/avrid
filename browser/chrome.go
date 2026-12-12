@@ -98,7 +98,8 @@ func (c *Context) NewWindowPage(win Window, opt WindowOptions) (*Page, error) {
 		return nil, err
 	}
 	p.tab = t
-	c.pages[p] = true
+	c.add(p)
+	c.opened.tell(p)
 	return p, nil
 }
 

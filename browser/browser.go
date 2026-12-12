@@ -159,6 +159,9 @@ type Options struct {
 	// clock, if set, is the clock a new document starts with, if any, and
 	// whether it is paused.
 	clock func() (*js.FakeTime, bool)
+	// jsTab, if set, is the tab's state the page's scripts share: a
+	// popup's, which its opener made.
+	jsTab *js.Tab
 	// httpCache is the HTTP cache the tab shares with the other pages of
 	// its context; nil gives it one of its own.
 	httpCache *httpCache
@@ -241,7 +244,10 @@ type Tab struct {
 	chrome  Chrome
 	origins *js.Origins
 	tab     *js.Tab
-	cookies *cookies.Jar
+	// committed, if set, is called once as the next page the tab loads
+	// is shown, or fails to load.
+	committed func()
+	cookies   *cookies.Jar
 	// net is the network the browser fetches through, nil if Options
 	// gave one.
 	net   *network
@@ -364,7 +370,10 @@ func (b *Tab) NewTab(win Window, opt Options) (*Tab, error) {
 // origins', which other tabs may share.
 func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {
 	w, h := win.Size()
-	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: js.NewTab(), cookies: jar, born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: opt.jsTab, cookies: jar, born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+	if b.tab == nil {
+		b.tab = js.NewTab()
+	}
 	if b.opt.clipboard == nil {
 		b.opt.clipboard = js.NewClipboard()
 	}

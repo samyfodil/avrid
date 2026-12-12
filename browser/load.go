@@ -567,6 +567,10 @@ func (b *Tab) poll() bool {
 
 // commit makes the page l loaded the one shown.
 func (b *Tab) commit(l *loading, d loaded) {
+	if f := b.committed; f != nil {
+		b.committed = nil
+		defer f()
+	}
 	if d.err != nil {
 		l.err = d.err
 		b.back, b.forward = l.before.back, l.before.forward
@@ -580,6 +584,7 @@ func (b *Tab) commit(l *loading, d loaded) {
 		b.rt.Close()
 	}
 	b.rt, b.res, b.url, b.scroll, b.shown, b.title, b.parsed = d.rt, l.res, l.url, 0, false, "", true
+	b.tab.Show(b.rt)
 	b.setFullscreen(false)
 	b.rt.Page().SetViewport(b.w, b.viewHeight())
 	b.rt.Page().SetScreen(b.screen())

@@ -46,17 +46,23 @@ func (o *Origins) Local(origin string) *Storage {
 	return s
 }
 
-// Tab is what a browser keeps for each origin in one of its tabs while
-// the tab is open: sessionStorage, which the documents the tab shows, and
-// their frames, share as they come and go. It is safe to use from several
-// goroutines.
+// Tab is what a browser keeps for one of its tabs while the tab is open:
+// sessionStorage for each origin, which the documents the tab shows, and
+// their frames, share as they come and go, and what popups.go has of the
+// tab's top-level window. It is safe to use from several goroutines.
 type Tab struct {
 	mu      sync.Mutex
 	session map[string]*Storage
+	tabWindow
 }
 
-// NewTab makes a Tab that keeps nothing yet.
-func NewTab() *Tab { return &Tab{session: map[string]*Storage{}} }
+// NewTab makes a Tab that keeps nothing yet, in a browsing context group
+// of its own.
+func NewTab() *Tab {
+	t := &Tab{session: map[string]*Storage{}}
+	t.group = &tabGroup{tabs: []*Tab{t}}
+	return t
+}
 
 // Session is the sessionStorage of origin, a serialized one.
 func (t *Tab) Session(origin string) *Storage {

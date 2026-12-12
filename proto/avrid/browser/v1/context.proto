@@ -184,6 +184,8 @@ message EventsResponse {
     FileChooser file_chooser = 10;
     WebSocketRouted web_socket_routed = 11;
     WebSocketRouteEvent web_socket_event = 12;
+    PageOpened page_opened = 20;
+    PageClosed page_closed = 21;
   }
 }
 
@@ -919,3 +921,13 @@ message ClockRequest {
 }
 
 message ClockResponse {}
+
+// PageOpened tells of page page_id, a popup a script of the event's page
+// opened: as it opens, and again, shown, once it shows its first page.
+message PageOpened {
+  uint64 page_id = 1;
+  bool shown = 2;
+}
+
+// PageClosed tells that the event's page closed, as its script closed it.
+message PageClosed {}

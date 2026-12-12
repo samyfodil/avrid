@@ -761,6 +761,20 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	// whether it is open (2), or how many frames it has (3).
 	set("related", func(c wjs.FunctionCall) (wjs.Value, error) {
 		id := num(c, 0)
+		if w, ok := r.grp.remotes[id]; ok {
+			switch num(c, 1) {
+			case 1:
+				return r.val(r.remoteID(winRef{tab: w.tab})), nil
+			case 2:
+				return r.val(remoteOpen(w)), nil
+			case 4:
+				if w.grp != nil {
+					return r.val(0), nil
+				}
+				return r.val(r.openerID(w.tab)), nil
+			}
+			return r.val(0), nil
+		}
 		b := r.grp.blanks[id]
 		if b != nil && !b.el.IsConnected() {
 			r.closeBlank(b)
@@ -773,7 +787,16 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		case 1:
 			return r.val(r.grp.topWin(id)), nil
 		case 2:
+			if open && r.grp.parents[id] == 0 {
+				_, closed, _ := r.opt.Tab.state()
+				return r.val(!closed), nil
+			}
 			return r.val(open || b != nil), nil
+		case 4:
+			if !open || r.grp.parents[id] != 0 {
+				return r.val(0), nil
+			}
+			return r.val(r.openerID(r.opt.Tab)), nil
 		}
 		if w != nil && w != r {
 			return r.val(len(w.frames)), nil
@@ -818,6 +841,9 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		return r.val(0), nil
 	})
 	set("postWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if w, ok := r.grp.remotes[num(c, 0)]; ok {
+			return undef, r.postRemote(w, c.Argument(1), c.Argument(2).String(), c.Argument(3), c.Argument(4))
+		}
 		return undef, r.post(r.grp.wins[num(c, 0)], toGlobal, r.win, c.Argument(1), c.Argument(2).String(), c.Argument(3), c.Argument(4))
 	})
 }

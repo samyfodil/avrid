@@ -260,6 +260,12 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 		ch.socketRouted(p, e.WebSocketRouted)
 	case *browserv1.EventsResponse_WebSocketEvent:
 		ch.socketEvent(e.WebSocketEvent)
+	case *browserv1.EventsResponse_PageOpened:
+		ch.popup(p, e.PageOpened)
+	case *browserv1.EventsResponse_PageClosed:
+		if p != nil {
+			ch.shut(p)
+		}
 	case *browserv1.EventsResponse_FileChooser:
 		if p != nil {
 			p.choosers.tell(&FileChooser{p: p, ref: e.FileChooser.Ref, multiple: e.FileChooser.Multiple})
@@ -458,7 +464,12 @@ func (ch *child) newPage(c *Context) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Page{c: c, id: res.PageId, ended: make(chan struct{}), dead: make(chan struct{})}
+	return ch.page(c, res.PageId), nil
+}
+
+// page is the page of context c numbered id in the child.
+func (ch *child) page(c *Context, id uint64) *Page {
+	p := &Page{c: c, id: id, ended: make(chan struct{}), dead: make(chan struct{})}
 	p.net.on = func(on bool) error { return ch.watch(p, on) }
 	p.choosers.on = func(on bool) error {
 		_, err := act(context.Background(), ch, p, ch.client.WatchFileChooser, &browserv1.WatchFileChooserRequest{PageId: p.id, On: on})
@@ -467,7 +478,46 @@ func (ch *child) newPage(c *Context) (*Page, error) {
 	ch.mu.Lock()
 	ch.pages[p.id] = p
 	ch.mu.Unlock()
-	return p, nil
+	return p
+}
+
+// popup takes in what the child tells of popup m that a script of page
+// opener opened: the page, as it opens, and that it shows its first page,
+// which the opener's and the context's watchers are told of.
+func (ch *child) popup(opener *Page, m *browserv1.PageOpened) {
+	if opener == nil {
+		return
+	}
+	c := opener.c
+	if !m.Shown {
+		p := ch.page(c, m.PageId)
+		p.opener = opener
+		c.mu.Lock()
+		c.add(p)
+		c.mu.Unlock()
+		return
+	}
+	ch.mu.Lock()
+	p := ch.pages[m.PageId]
+	ch.mu.Unlock()
+	if p != nil {
+		opener.popups.tell(p)
+		c.opened.tell(p)
+	}
+}
+
+// shut takes in that page p closed in the child, as its script closed it.
+func (ch *child) shut(p *Page) {
+	ch.mu.Lock()
+	_, open := ch.pages[p.id]
+	delete(ch.pages, p.id)
+	ch.mu.Unlock()
+	if !open {
+		return
+	}
+	p.kill(ErrClosed)
+	p.c.forget(p)
+	p.closes.tell(p)
 }
 
 func (ch *child) closePage(p *Page) error {

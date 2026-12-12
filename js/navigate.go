@@ -21,19 +21,23 @@ import (
 // A link the user follows, or a form submitted, navigates the navigable
 // its target chooses, as HTML's "rules for choosing a navigable" do: the
 // window it is in for no target or _self, that window's parent for
-// _parent, the top-level window for _top, and the frame of the page that
-// has the name for any other. _blank, or a name no frame has, would open
-// a new top-level window, which a browser showing one page has the
-// top-level window be; a sandboxed frame may not reach it without
-// allow-popups, nor the top-level window without allow-top-navigation.
+// _parent, the top-level window for _top, and the frame of the page, or
+// the top-level window of a tab of its group, that has the name for any
+// other. _blank, or a name none has, opens a new top-level window, a
+// popup, where the host has tabs to open, and else has the top-level
+// window be it; a sandboxed frame may not reach it without allow-popups,
+// nor the top-level window without allow-top-navigation.
 
 // navigable is a window to navigate: one with a runtime, rt, or iframe el
 // of runtime parent's document, which shows about:blank or has not
-// loaded yet.
+// loaded yet; the top-level window of tab, another one; or, for popup, a
+// new one.
 type navigable struct {
 	rt     *Runtime
 	parent *Runtime
 	el     page.Node
+	tab    *Tab
+	popup  bool
 }
 
 // posted is the body a form posts, of content type typ.
@@ -50,6 +54,12 @@ func (r *Runtime) followFrom(from page.Node, u, target string) {
 	pol := cmp.Or(linkPolicy(from), r.page.ReferrerPolicy())
 	switch {
 	case !ok:
+	case n.tab != nil:
+		r.loadTab(n.tab, TabLoad{URL: u, Policy: pol})
+	case n.popup:
+		if !strings.HasPrefix(strings.ToLower(u), "javascript:") {
+			r.openTab(target, TabLoad{URL: u, Policy: pol}, noOpener(from, target))
+		}
 	case n.rt != nil:
 		// A javascript: URL runs in its target's window only if that is
 		// of the origin of the window it is followed from.
@@ -63,6 +73,21 @@ func (r *Runtime) followFrom(from page.Node, u, target string) {
 	default:
 		n.parent.navigateFrame(n.el, u, nil, pol)
 	}
+}
+
+// noOpener reports whether the popup a link or form from opens for
+// target has no opener: for a link whose rel has noopener or noreferrer,
+// and for _blank, unless a link's rel has opener, as Chrome has them.
+func noOpener(from page.Node, target string) bool {
+	var rel []string
+	if !from.IsZero() && (from.LocalName() == "a" || from.LocalName() == "area") {
+		v, _ := from.Attr("rel")
+		rel = strings.Fields(strings.ToLower(v))
+	}
+	if slices.Contains(rel, "noopener") || slices.Contains(rel, "noreferrer") {
+		return true
+	}
+	return strings.EqualFold(target, "_blank") && !slices.Contains(rel, "opener")
 }
 
 // linkPolicy is the referrer policy of a navigation link from starts, ""
@@ -92,6 +117,10 @@ func (r *Runtime) postFrom(from page.Node, u, target, typ string, body []byte) {
 	n, ok := r.choose(from, target)
 	switch {
 	case !ok:
+	case n.tab != nil:
+		r.loadTab(n.tab, TabLoad{URL: u, Policy: r.page.ReferrerPolicy(), Type: typ, Body: body})
+	case n.popup:
+		r.openTab(target, TabLoad{URL: u, Policy: r.page.ReferrerPolicy(), Type: typ, Body: body}, noOpener(from, target))
 	case n.rt != nil:
 		if n.rt.posts == nil {
 			n.rt.posts = map[int]posted{}
@@ -187,10 +216,19 @@ func (r *Runtime) choose(from page.Node, target string) (navigable, bool) {
 	case "_top":
 		return top, top.rt == r || !r.sandboxed("allow-top-navigation", "allow-top-navigation-by-user-activation")
 	case "_blank":
+		if r.canOpen() {
+			return navigable{popup: true}, !r.sandboxed("allow-popups")
+		}
 		return top, !r.sandboxed("allow-popups")
 	}
 	if n, ok := r.top().frameNamed(target); ok {
 		return n, true
+	}
+	if t := r.namedTab(target); t != nil {
+		return navigable{tab: t}, true
+	}
+	if r.canOpen() {
+		return navigable{popup: true}, !r.sandboxed("allow-popups")
 	}
 	return top, !r.sandboxed("allow-popups")
 }
