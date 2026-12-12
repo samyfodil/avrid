@@ -1183,6 +1183,42 @@ func (l *List) openClip(xform uint32) int {
 	return i
 }
 
+// MoveLayers moves what fixed layers [lo, hi) draw by whole pixels, with
+// the clips it is drawn in, as a draw of them past the viewport's top or
+// left edge needs, and reports whether it could: not when they hold what
+// a record of its own places, a transformed box or image, a backdrop or a
+// rounded clip's mask. MoveLayers by -dx, -dy puts them back.
+func (l *List) MoveLayers(lo, hi int, dx, dy int32) bool {
+	cmds := l.Cmds.Slice()
+	var runs []Run
+	if lo < hi {
+		runs = l.Order.Slice()[l.FixedLayers.At(lo).Lo:l.FixedLayers.At(hi-1).Hi]
+	}
+	clips := map[uint32]bool{}
+	for _, r := range runs {
+		for i := range cmds[r.Lo:r.Hi] {
+			c := &cmds[int(r.Lo)+i]
+			switch {
+			case c.Kind == CmdXform || c.Kind == cmdXform || c.Kind == CmdBackdrop || c.Kind == cmdBackdrop || c.Kind == CmdImageXf:
+				return false
+			case (c.Kind == CmdLayer || c.Kind == CmdLayerEnd) && c.Mask != 0 && c.Color&LayerSaved == 0:
+				return false
+			}
+			if c.Clip != 0 && c.Kind < cmdClip && c.Draws() {
+				clips[c.Clip] = true
+			}
+		}
+	}
+	for _, r := range runs {
+		l.translate(int(r.Lo), int(r.Hi), dx, dy)
+	}
+	for k := range clips {
+		c := l.Clips.At(int(k - 1))
+		c.X0, c.Y0, c.X1, c.Y1 = c.X0+dx, c.Y0+dy, c.X1+dx, c.Y1+dy
+	}
+	return true
+}
+
 // translate moves commands [from, to) by whole pixels.
 func (l *List) translate(from, to int, dx, dy int32) {
 	if dx == 0 && dy == 0 {

@@ -620,8 +620,9 @@ colors unpremultiplied as Chrome's encoder rounds them (`TestScreenshotOptionsCh
 keeps the white. `DisableAnimations` runs Playwright's own steps over what `getAnimations` lists,
 CSS animations and transitions with those of scripts: those that end are finished, the others
 cancelled while the shot is taken and played again from the start after. A full-page shot shows what boxes fixed in the viewport
-draw past its right and bottom edges, such as a mask's boxes over what is below it, as Chrome's
-shot beyond the viewport does.
+draw past its edges, such as a mask's boxes over what is below it or what the page is scrolled
+past, as Chrome's shot beyond the viewport does: above and left of it as far as the page is
+scrolled.
 
 `TestScreenshotsChrome` checks each kind pixel for pixel against Chrome 143 through Playwright
 1.58. Playwright runs headless Chrome with `--hide-scrollbars`; avrid keeps the 15 px scroll
@@ -632,8 +633,8 @@ its dark ones on a box whose used `color-scheme` is dark (the root's, for the vi
 - For a full-page shot, Chrome fires `resize` at the page, and leaves its scroll bars hidden
   after it: a shot of the viewport taken next shows none. avrid fires none and shows its bars
   again.
-- What boxes fixed in the viewport draw above or left of it does not show in a full-page shot,
-  as a mask over what the page is scrolled past.
+- What fixed boxes that hold a transformed box, a backdrop filter or a rounded clip draw above
+  or left of the viewport does not show in a full-page shot.
 
 ## Locators
 

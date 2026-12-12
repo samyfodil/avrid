@@ -1411,7 +1411,7 @@ func (p *Page) planeLayer(at image.Point, view image.Rectangle, q *plane) (compo
 		f := l.FixedLayers.At(j).Rect
 		k = [4]int32{min(k[0], f[0]), min(k[1], f[1]), max(k[2], f[2]), max(k[3], f[3])}
 	}
-	src := image.Rect(int(k[0]), int(k[1]), int(k[2]), int(k[3])).Intersect(image.Rect(0, 0, q.w, q.h))
+	src := image.Rect(int(k[0]), int(k[1]), int(k[2]), int(k[3])).Add(image.Pt(q.ox, q.oy)).Intersect(image.Rect(0, 0, q.w, q.h))
 	// Where the plane's top left is in the viewport, scrolled to y; a
 	// sticky one is placed across where the layout stuck it.
 	var stuck *layout.Sticky
@@ -1421,7 +1421,7 @@ func (p *Page) planeLayer(at image.Point, view image.Rectangle, q *plane) (compo
 	}
 	left := p.scrollX
 	place := func(y int) (image.Rectangle, image.Point, bool) {
-		var o image.Point
+		o := image.Pt(-q.ox, -q.oy)
 		if stuck != nil {
 			o = image.Pt(int(stuck.At[0])-left, int(stuck.At[1]+stuck.DY(float32(y)))-y)
 		}

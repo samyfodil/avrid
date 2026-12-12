@@ -1061,12 +1061,20 @@ func (o *orderer) planar(runs []Run) bool {
 }
 
 // reach is where on the page fixed layer f may be as the page scrolls: a
-// fixed box anywhere below where it is unscrolled, a sticky one as far up
-// and down as its containing block lets it move.
+// fixed box anywhere below where it is unscrolled and across as far as
+// the page scrolls, a sticky one as far up and down as its containing
+// block lets it move.
 func (o *orderer) reach(f *FixedLayer) [4]int32 {
 	r := f.Rect
 	if f.Sticky < 0 {
-		return [4]int32{r[0], r[1], r[2], 1 << 30}
+		// As the page scrolls across, the box goes over what is right of
+		// it, or left of it in a right-to-left viewport.
+		l := o.out
+		left, right := int32(0), int32(max(l.ScrollW-int(o.e.vw), 0))
+		if l.RTL {
+			left, right = right, 0
+		}
+		return [4]int32{r[0] - left, r[1], r[2] + right, 1 << 30}
 	}
 	k := o.out.Stickies.At(int(f.Sticky))
 	up, down := int32(math.Ceil(float64(min(k.Room[0], 1<<29)))), int32(math.Ceil(float64(min(k.Room[1], 1<<29))))

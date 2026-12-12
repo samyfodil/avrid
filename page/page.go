@@ -1322,8 +1322,10 @@ type plane struct {
 	lo, hi, sticky int
 	w, h           int
 	// reach is set for a plane painted as far as what it draws reaches
-	// past the viewport, for a draw of the whole document.
+	// past the viewport, for a draw of the whole document; its first
+	// pixel is then (-ox, -oy) in the viewport.
 	reach  bool
+	ox, oy int
 	pix    []byte
 	hashes []uint64
 	bd     *compose.Backdrop
@@ -1555,7 +1557,7 @@ func (p *Page) paintPlane(l *layout.List, q *plane, set []uint64, kept *paint.La
 	for j := q.lo; j < q.hi; j++ {
 		one := l.Layer(j)
 		f := l.FixedLayers.At(j)
-		org := [2]int{-int(f.Org[0]), -int(f.Org[1])}
+		org := [2]int{-int(f.Org[0]) - q.ox, -int(f.Org[1]) - q.oy}
 		size := [2]int{int(f.Rect[2] - f.Org[0]), int(f.Rect[3] - f.Org[1])}
 		paint.Paint(&one, p.fc, p.mem, q.pix, q.w, q.h, &p.scratch, paint.Options{Workers: p.opt.Workers, Over: true, LCD: !l.GrayText, Bands: set, Org: org, Shift: org,
 			Tile: scan.TileSize(size[0], size[1]), Size: size, Layers: kept})
@@ -1563,9 +1565,10 @@ func (p *Page) paintPlane(l *layout.List, q *plane, set []uint64, kept *paint.La
 }
 
 // reachingPlanes are the planes of the boxes fixed in the viewport,
-// painted again in scratch memory as far right and down as what they draw
-// reaches past it, which a draw of the whole document shows, as Chrome
-// shows it in a screenshot beyond the viewport; nil if nothing does.
+// painted again in scratch memory as far as what they draw reaches past
+// it, which a draw of the whole document shows, as Chrome shows it in a
+// screenshot beyond the viewport: above and left of it as far as the page
+// is scrolled; nil if nothing reaches past it.
 func (p *Page) reachingPlanes() []plane {
 	l := p.list
 	if l == nil || l.FixedLayers.Len() == 0 || len(p.planes) == 0 || p.planes[len(p.planes)-1].hi > l.FixedLayers.Len() {
@@ -1576,26 +1579,36 @@ func (p *Page) reachingPlanes() []plane {
 		if q.sticky >= 0 || q.w != p.opt.Width || q.h != p.opt.Height {
 			continue
 		}
-		w, h := q.w, q.h
+		x0, y0, x1, y1 := 0, 0, q.w, q.h
 		for j := q.lo; j < q.hi; j++ {
 			r := l.FixedLayers.At(j).Rect
-			w, h = max(w, int(r[2])), max(h, int(r[3]))
+			x0, y0, x1, y1 = min(x0, int(r[0])), min(y0, int(r[1])), max(x1, int(r[2])), max(y1, int(r[3]))
 		}
-		if w == q.w && h == q.h {
+		x0, y0 = max(x0, -p.scrollX), max(y0, -p.scroll)
+		bd := l.BackdropAt(l.FixedLayers.At(q.lo).Lo)
+		ox, oy := -x0, -y0
+		if (ox != 0 || oy != 0) && (bd != nil || !l.MoveLayers(q.lo, q.hi, int32(ox), int32(oy))) {
+			ox, oy = 0, 0
+		}
+		if ox == 0 && oy == 0 && x1 == q.w && y1 == q.h {
 			continue
 		}
 		if ps == nil {
 			ps = slices.Clone(p.planes)
 		}
+		w, h := x1+ox, y1+oy
 		size := uint32(w * h * 4)
 		r := &ps[i]
-		r.w, r.h, r.reach = w, h, true
+		r.w, r.h, r.reach, r.ox, r.oy = w, h, true, ox, oy
 		r.pix = p.mem.Slice(p.scratch.Alloc(size, 64), size)
 		r.hashes = nil
-		if c := l.BackdropAt(l.FixedLayers.At(q.lo).Lo); c != nil {
-			r.bd = paint.ComposedBackdrop(l, p.mem, c, w, h, 0)
+		if bd != nil {
+			r.bd = paint.ComposedBackdrop(l, p.mem, bd, w, h, 0)
 		}
 		p.paintPlane(l, r, nil, nil)
+		if ox != 0 || oy != 0 {
+			l.MoveLayers(q.lo, q.hi, int32(-ox), int32(-oy))
+		}
 	}
 	return ps
 }

@@ -212,6 +212,25 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 		}
 		same(name, b)
 	}
+	// A full-page shot of a scrolled page shows what boxes fixed in the
+	// viewport draw above and left of it, as far as it is scrolled: a
+	// mask over what it is scrolled past too.
+	for _, c := range []struct {
+		name string
+		mask []string
+	}{{"fixedabove-full", nil}, {"fixedabove-mask", []string{"#t"}}} {
+		fp := load("fixedabove")
+		evalString(t, fp, `() => { scrollTo(50, 200); return '' }`, nil)
+		var ls []*Locator
+		for _, m := range c.mask {
+			ls = append(ls, fp.Locator(m))
+		}
+		b, err := fp.Screenshot(ctx, ScreenshotOptions{FullPage: true, ImageOptions: ImageOptions{Mask: ls}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(c.name, b)
+	}
 	// With animations disabled, the CSS animations and transitions that
 	// end are finished and the rest cancelled, then played again after.
 	ap := load("anim")

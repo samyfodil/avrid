@@ -694,7 +694,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	}
 	e.viewportBars(float32(width), float32(height), gx, gy, float32(l.Height))
 	if canvasBg >= 0 {
-		e.canvasImages(canvasBg, int32(l.OriginX+width), int32(max(l.Height, height)))
+		e.canvasImages(canvasBg, int32(max(l.OriginX+width, l.ScrollW)), int32(max(l.Height, height)))
 	}
 	var again [][2]int32
 	if fixedShift == nil {
