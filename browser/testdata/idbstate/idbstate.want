@@ -1,0 +1,144 @@
+fill other filled
+fill app filled
+before
+db app v3 ["auto","deep","empty","names","people","plain","self","serial"]
+ store auto keyPath=null auto=true
+  1 = "a"
+  3 = Object{x:1}
+  10 = "big"
+ store deep keyPath="a.b" auto=false
+  2 = Object{a:Object{b:2},v:Date(3)}
+  "k1" = Object{a:Object{b:"k1"},v:1}
+ store empty keyPath=null auto=false
+ store names keyPath=["last","first"] auto=false
+  index byAge keyPath="age" unique=false multi=false keys=[["Doe","Jane"],["Doe","John"]]
+  index byFull keyPath=["first","last"] unique=true multi=false keys=[["Roe","Ann"],["Doe","Jane"],["Doe","John"]]
+  ["Doe","Jane"] = Object{last:"Doe",first:"Jane",age:30}
+  ["Doe","John"] = Object{last:"Doe",first:"John",age:30}
+  ["Roe","Ann"] = Object{last:"Roe",first:"Ann"}
+ store people keyPath="id" auto=false
+  index byEmail keyPath="email" unique=true multi=false keys=[1,2]
+  index byName keyPath="name" unique=false multi=false keys=[1,"p3",2]
+  index byTag keyPath="tags" unique=false multi=true keys=[1,1,2,2]
+  1 = Object{id:1,name:"ann",email:"a@x",tags:["x","y"]}
+  2 = Object{id:2,name:"bob",email:"b@x",tags:["y","y","z"]}
+  "p3" = Object{id:"p3",name:"ann",tags:[]}
+ store plain keyPath=null auto=false
+  -2.5 = 42
+  1 = "one"
+  2 = 0
+  3 = ""
+  4 = false
+  5 = null
+  6 = NaN
+  7 = Infinity
+  8 = -Infinity
+  9 = -0
+  10 = undefined
+  11 = 12345678901234567890n
+  12 = Date(1000000000000)
+  13 = RegExp(/a+b/gi)
+  14 = Int8Array(0,2:-1,2)
+  15 = Uint8Array(0,3:1,2,255)
+  16 = Float64Array(0,16:0.5,-1)
+  17 = BigInt64Array(0,8:-5)
+  18 = Uint16Array(2,6:1027)
+  19 = ArrayBuffer(3)
+  20 = Map(1=>2)
+  21 = Set("a")
+  22 = Object{when:Date(0),n:NaN,u:undefined,big:1n}
+  23 = [1,hole,3]
+  24 = Object{when:Date(5),list:[1,"two"],self:#1,again:#3}
+  25 = String{0:"a",1:"b"}
+  26 = Object{x:1,y:[Object{z:"deep"}],s:Object{s:1},t:#4}
+  27 = "quote \" and é"
+  28 = [NaN,Infinity,-0]
+  29 = DataView(2)
+  30 = [1.5e+300,0.1,-7]
+  Date(86400000) = Object{nested:Object{deep:"v"}}
+  "s" = Object{1:"first",a:1,b:[1,"x",null,true,Object{c:-0}]}
+  [1,"a",[2]] = true
+  [Date(0),1] = "dated"
+ store self keyPath="" auto=false
+  5 = 5
+  "alpha" = "alpha"
+ store serial keyPath="id" auto=true
+  1 = Object{name:"x",id:1}
+  2 = Object{name:"y",when:Date(7),id:2}
+db bare v1 []
+without {"cookies":[],"origins":[{"origin":"http://127.0.0.1:PORT2","localStorage":[{"name":"only","value":"local"}]},{"origin":"http://localhost:PORT","localStorage":[{"name":"k","value":"v"}]}]}
+restored
+db app v3 ["auto","deep","empty","names","people","plain","self","serial"]
+ store auto keyPath=null auto=true
+  1 = "a"
+  3 = Object{x:1}
+  10 = "big"
+ store deep keyPath="a.b" auto=false
+  2 = Object{a:Object{b:2},v:Date(3)}
+  "k1" = Object{a:Object{b:"k1"},v:1}
+ store empty keyPath=null auto=false
+ store names keyPath=["last","first"] auto=false
+  index byAge keyPath="age" unique=false multi=false keys=[["Doe","Jane"],["Doe","John"]]
+  index byFull keyPath=["first","last"] unique=true multi=false keys=[["Roe","Ann"],["Doe","Jane"],["Doe","John"]]
+  ["Doe","Jane"] = Object{last:"Doe",first:"Jane",age:30}
+  ["Doe","John"] = Object{last:"Doe",first:"John",age:30}
+  ["Roe","Ann"] = Object{last:"Roe",first:"Ann"}
+ store people keyPath="id" auto=false
+  index byEmail keyPath="email" unique=true multi=false keys=[1,2]
+  index byName keyPath="name" unique=false multi=false keys=[1,"p3",2]
+  index byTag keyPath="tags" unique=false multi=true keys=[1,1,2,2]
+  1 = Object{id:1,name:"ann",email:"a@x",tags:["x","y"]}
+  2 = Object{id:2,name:"bob",email:"b@x",tags:["y","y","z"]}
+  "p3" = Object{id:"p3",name:"ann",tags:[]}
+ store plain keyPath=null auto=false
+  -2.5 = 42
+  1 = "one"
+  2 = undefined
+  3 = undefined
+  4 = undefined
+  5 = undefined
+  6 = undefined
+  7 = undefined
+  8 = undefined
+  9 = undefined
+  10 = undefined
+  11 = 12345678901234567890n
+  12 = Date(1000000000000)
+  13 = RegExp(/a+b/gi)
+  14 = Int8Array(0,2:-1,2)
+  15 = Uint8Array(0,3:1,2,255)
+  16 = Float64Array(0,16:0.5,-1)
+  17 = BigInt64Array(0,8:-5)
+  18 = Uint16Array(0,2:1027)
+  19 = Object{}
+  20 = Object{}
+  21 = Object{}
+  22 = Object{when:Date(0),n:NaN,u:undefined,big:1n}
+  23 = [1,undefined,3]
+  24 = Object{when:Date(5),list:[1,"two"],self:#1,again:#3}
+  25 = Object{0:"a",1:"b"}
+  26 = Object{x:1,y:[Object{z:"deep"}],s:Object{s:1},t:Object{s:1}}
+  27 = "quote \" and é"
+  28 = [null,null,0]
+  29 = Object{}
+  30 = [1.5e+300,0.1,-7]
+  Date(86400000) = Object{nested:Object{deep:"v"}}
+  "s" = Object{1:"first",a:1,b:[1,"x",null,true,Object{c:0}]}
+  [1,"a",[2]] = true
+  [Date(0),1] = "dated"
+ store self keyPath="" auto=false
+  5 = 5
+  "alpha" = "alpha"
+ store serial keyPath="id" auto=true
+  1 = Object{name:"x",id:1}
+  2 = Object{name:"y",when:Date(7),id:2}
+db bare v1 []
+more
+auto 11
+serial 3
+dup ConstraintError
+restored other
+db other v2 ["kv"]
+ store kv keyPath=null auto=false
+  "x" = 1
+restored local {"only":"local"} []

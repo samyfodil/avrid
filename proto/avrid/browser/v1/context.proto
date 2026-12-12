@@ -656,6 +656,41 @@ message NameValue {
 message OriginState {
   string origin = 1;
   repeated NameValue local_storage = 2;
+  repeated IndexedDB indexed_db = 3;
+}
+
+// IndexedDB is a database of an origin as Playwright's storage state has
+// it.
+message IndexedDB {
+  string name = 1;
+  int64 version = 2;
+  repeated IndexedDBStore stores = 3;
+}
+
+message IndexedDBStore {
+  string name = 1;
+  bool auto_increment = 2;
+  optional string key_path = 3;
+  repeated string key_path_array = 4;
+  repeated IndexedDBRecord records = 5;
+  repeated IndexedDBIndex indexes = 6;
+}
+
+// IndexedDBRecord holds each of its key and value as JSON, empty for
+// none.
+message IndexedDBRecord {
+  bytes key = 1;
+  bytes key_encoded = 2;
+  bytes value = 3;
+  bytes value_encoded = 4;
+}
+
+message IndexedDBIndex {
+  string name = 1;
+  optional string key_path = 2;
+  repeated string key_path_array = 3;
+  bool multi_entry = 4;
+  bool unique = 5;
 }
 
 message StorageState {
@@ -685,7 +720,9 @@ message ClearCookiesRequest {
 
 message ClearCookiesResponse {}
 
-message StorageStateRequest {}
+message StorageStateRequest {
+  bool indexed_db = 1;
+}
 
 message StorageStateResponse {
   StorageState state = 1;

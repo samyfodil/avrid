@@ -1,0 +1,190 @@
+<!doctype html>
+<meta charset="utf-8">
+<p>idb</p>
+<script>
+function req(r) {
+  return new Promise((ok, no) => {
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  });
+}
+
+function open(name, version, upgrade) {
+  const r = indexedDB.open(name, version);
+  r.onupgradeneeded = () => upgrade(r.result);
+  return req(r);
+}
+
+function done(tx) {
+  return new Promise((ok, no) => {
+    tx.oncomplete = () => ok();
+    tx.onabort = () => no(tx.error);
+  });
+}
+
+async function fillApp() {
+  const db = await open('app', 3, db => {
+    db.createObjectStore('plain');
+    db.createObjectStore('auto', { autoIncrement: true });
+    const people = db.createObjectStore('people', { keyPath: 'id' });
+    people.createIndex('byName', 'name');
+    people.createIndex('byEmail', 'email', { unique: true });
+    people.createIndex('byTag', 'tags', { multiEntry: true });
+    const names = db.createObjectStore('names', { keyPath: ['last', 'first'] });
+    names.createIndex('byAge', 'age');
+    names.createIndex('byFull', ['first', 'last'], { unique: true });
+    db.createObjectStore('serial', { keyPath: 'id', autoIncrement: true });
+    db.createObjectStore('deep', { keyPath: 'a.b' });
+    db.createObjectStore('self', { keyPath: '' });
+    db.createObjectStore('empty');
+  });
+  const tx = db.transaction(db.objectStoreNames, 'readwrite');
+  const plain = tx.objectStore('plain');
+  const cyc = { when: new Date(5), list: [1, 'two'] };
+  cyc.self = cyc;
+  cyc.again = cyc.list;
+  const shared = { s: 1 };
+  const entries = [
+    [1, 'one'],
+    ['s', { a: 1, b: [1, 'x', null, true, { c: -0 }], 1: 'first' }],
+    [-2.5, 42],
+    [new Date(86400000), { nested: { deep: 'v' } }],
+    [[1, 'a', [2]], true],
+    [[new Date(0), 1], 'dated'],
+    [2, 0], [3, ''], [4, false], [5, null], [6, NaN], [7, Infinity], [8, -Infinity], [9, -0], [10, undefined],
+    [11, 12345678901234567890n],
+    [12, new Date(1e12)],
+    [13, /a+b/gi],
+    [14, new Int8Array([-1, 2])],
+    [15, new Uint8Array([1, 2, 255])],
+    [16, new Float64Array([0.5, -1])],
+    [17, new BigInt64Array([-5n])],
+    [18, new Uint16Array(new Uint8Array([1, 2, 3, 4, 5, 6]).buffer, 2, 1)],
+    [19, new ArrayBuffer(3)],
+    [20, new Map([[1, 2]])],
+    [21, new Set(['a'])],
+    [22, { when: new Date(0), n: NaN, u: undefined, big: 1n }],
+    [23, [1, , 3]],
+    [24, cyc],
+    [25, new String('ab')],
+    [26, { x: 1, y: [{ z: 'deep' }], s: shared, t: shared }],
+    [27, 'quote " and é'],
+    [28, [NaN, Infinity, -0]],
+    [29, new DataView(new ArrayBuffer(2))],
+    [30, [1.5e300, 0.1, -7]],
+  ];
+  for (const [k, v] of entries)
+    plain.put(v, k);
+  const auto = tx.objectStore('auto');
+  auto.add('a');
+  auto.add('b');
+  auto.add({ x: 1 });
+  auto.put('big', 10);
+  auto.delete(2);
+  const people = tx.objectStore('people');
+  people.put({ id: 1, name: 'ann', email: 'a@x', tags: ['x', 'y'] });
+  people.put({ id: 2, name: 'bob', email: 'b@x', tags: ['y', 'y', 'z'] });
+  people.put({ id: 'p3', name: 'ann', tags: [] });
+  const names = tx.objectStore('names');
+  names.put({ last: 'Doe', first: 'Jane', age: 30 });
+  names.put({ last: 'Doe', first: 'John', age: 30 });
+  names.put({ last: 'Roe', first: 'Ann' });
+  const serial = tx.objectStore('serial');
+  serial.add({ name: 'x' });
+  serial.add({ name: 'y', when: new Date(7) });
+  const deep = tx.objectStore('deep');
+  deep.put({ a: { b: 'k1' }, v: 1 });
+  deep.put({ a: { b: 2 }, v: new Date(3) });
+  const self = tx.objectStore('self');
+  self.put('alpha');
+  self.put(5);
+  await done(tx);
+  db.close();
+  (await open('bare', 1, () => {})).close();
+  return 'filled';
+}
+
+async function fillOther() {
+  const db = await open('other', 2, db => db.createObjectStore('kv'));
+  const tx = db.transaction('kv', 'readwrite');
+  tx.objectStore('kv').put(1, 'x');
+  await done(tx);
+  db.close();
+  return 'filled';
+}
+
+function describe(v, seen = new Map()) {
+  if (v === undefined) return 'undefined';
+  if (v === null) return 'null';
+  if (typeof v === 'number') return Object.is(v, -0) ? '-0' : String(v);
+  if (typeof v === 'bigint') return v + 'n';
+  if (typeof v === 'string') return JSON.stringify(v);
+  if (typeof v !== 'object') return String(v);
+  if (seen.has(v)) return '#' + seen.get(v);
+  seen.set(v, seen.size + 1);
+  const tag = Object.prototype.toString.call(v).slice(8, -1);
+  if (v instanceof Date) return 'Date(' + v.getTime() + ')';
+  if (v instanceof RegExp) return 'RegExp(' + v + ')';
+  if (v instanceof DataView) return 'DataView(' + v.byteLength + ')';
+  if (ArrayBuffer.isView(v)) return tag + '(' + v.byteOffset + ',' + v.buffer.byteLength + ':' + Array.from(v).join(',') + ')';
+  if (v instanceof ArrayBuffer) return 'ArrayBuffer(' + v.byteLength + ')';
+  if (v instanceof Map) return 'Map(' + [...v].map(([k, x]) => describe(k, seen) + '=>' + describe(x, seen)).join(',') + ')';
+  if (v instanceof Set) return 'Set(' + [...v].map(x => describe(x, seen)).join(',') + ')';
+  if (Array.isArray(v)) {
+    const out = [];
+    for (let i = 0; i < v.length; i++)
+      out.push(i in v ? describe(v[i], seen) : 'hole');
+    return '[' + out.join(',') + ']';
+  }
+  return tag + '{' + Object.keys(v).map(k => k + ':' + describe(v[k], seen)).join(',') + '}';
+}
+
+async function readAll() {
+  const out = [];
+  const dbs = (await indexedDB.databases()).sort((a, b) => a.name < b.name ? -1 : 1);
+  for (const info of dbs) {
+    const db = await open(info.name);
+    out.push('db ' + db.name + ' v' + db.version + ' ' + JSON.stringify([...db.objectStoreNames]));
+    if (!db.objectStoreNames.length) {
+      db.close();
+      continue;
+    }
+    const tx = db.transaction(db.objectStoreNames, 'readonly');
+    for (const name of db.objectStoreNames) {
+      const st = tx.objectStore(name);
+      out.push(' store ' + name + ' keyPath=' + JSON.stringify(st.keyPath) + ' auto=' + st.autoIncrement);
+      for (const ix of st.indexNames) {
+        const i = st.index(ix);
+        out.push('  index ' + ix + ' keyPath=' + JSON.stringify(i.keyPath) + ' unique=' + i.unique + ' multi=' + i.multiEntry +
+          ' keys=' + describe(await req(i.getAllKeys())));
+      }
+      const keys = await req(st.getAllKeys());
+      const vals = await req(st.getAll());
+      for (let k = 0; k < keys.length; k++)
+        out.push('  ' + describe(keys[k]) + ' = ' + describe(vals[k]));
+    }
+    db.close();
+  }
+  return out.join('\n');
+}
+
+async function writeMore() {
+  const db = await open('app');
+  const tx = db.transaction(['auto', 'serial', 'people'], 'readwrite');
+  const out = [];
+  const a = tx.objectStore('auto').add('new');
+  const s = tx.objectStore('serial').add({ name: 'z' });
+  out.push('auto ' + describe(await req(a)), 'serial ' + describe(await req(s)));
+  const dup = tx.objectStore('people').add({ id: 9, email: 'a@x' });
+  dup.addEventListener('error', e => e.preventDefault());
+  try {
+    await req(dup);
+    out.push('dup added');
+  } catch (e) {
+    out.push('dup ' + e.name);
+  }
+  await done(tx);
+  db.close();
+  return out.join('\n');
+}
+</script>

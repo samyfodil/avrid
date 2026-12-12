@@ -1,0 +1,604 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "http://127.0.0.1:PORT",
+      "localStorage": [],
+      "indexedDB": [
+        {
+          "name": "other",
+          "version": 2,
+          "stores": [
+            {
+              "name": "kv",
+              "autoIncrement": false,
+              "records": [
+                {
+                  "key": "x",
+                  "value": 1
+                }
+              ],
+              "indexes": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "origin": "http://127.0.0.1:PORT2",
+      "localStorage": [
+        {
+          "name": "only",
+          "value": "local"
+        }
+      ],
+      "indexedDB": []
+    },
+    {
+      "origin": "http://localhost:PORT",
+      "localStorage": [
+        {
+          "name": "k",
+          "value": "v"
+        }
+      ],
+      "indexedDB": [
+        {
+          "name": "app",
+          "version": 3,
+          "stores": [
+            {
+              "name": "auto",
+              "autoIncrement": true,
+              "records": [
+                {
+                  "key": 1,
+                  "value": "a"
+                },
+                {
+                  "key": 3,
+                  "value": {
+                    "x": 1
+                  }
+                },
+                {
+                  "key": 10,
+                  "value": "big"
+                }
+              ],
+              "indexes": []
+            },
+            {
+              "name": "deep",
+              "autoIncrement": false,
+              "keyPath": "a.b",
+              "records": [
+                {
+                  "valueEncoded": {
+                    "o": [
+                      {
+                        "k": "a",
+                        "v": {
+                          "o": [
+                            {
+                              "k": "b",
+                              "v": 2
+                            }
+                          ],
+                          "id": 2
+                        }
+                      },
+                      {
+                        "k": "v",
+                        "v": {
+                          "d": "1970-01-01T00:00:00.003Z"
+                        }
+                      }
+                    ],
+                    "id": 1
+                  }
+                },
+                {
+                  "value": {
+                    "a": {
+                      "b": "k1"
+                    },
+                    "v": 1
+                  }
+                }
+              ],
+              "indexes": []
+            },
+            {
+              "name": "empty",
+              "autoIncrement": false,
+              "records": [],
+              "indexes": []
+            },
+            {
+              "name": "names",
+              "autoIncrement": false,
+              "keyPathArray": [
+                "last",
+                "first"
+              ],
+              "records": [
+                {
+                  "value": {
+                    "last": "Doe",
+                    "first": "Jane",
+                    "age": 30
+                  }
+                },
+                {
+                  "value": {
+                    "last": "Doe",
+                    "first": "John",
+                    "age": 30
+                  }
+                },
+                {
+                  "value": {
+                    "last": "Roe",
+                    "first": "Ann"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "name": "byAge",
+                  "keyPath": "age",
+                  "multiEntry": false,
+                  "unique": false
+                },
+                {
+                  "name": "byFull",
+                  "keyPathArray": [
+                    "first",
+                    "last"
+                  ],
+                  "multiEntry": false,
+                  "unique": true
+                }
+              ]
+            },
+            {
+              "name": "people",
+              "autoIncrement": false,
+              "keyPath": "id",
+              "records": [
+                {
+                  "value": {
+                    "id": 1,
+                    "name": "ann",
+                    "email": "a@x",
+                    "tags": [
+                      "x",
+                      "y"
+                    ]
+                  }
+                },
+                {
+                  "value": {
+                    "id": 2,
+                    "name": "bob",
+                    "email": "b@x",
+                    "tags": [
+                      "y",
+                      "y",
+                      "z"
+                    ]
+                  }
+                },
+                {
+                  "value": {
+                    "id": "p3",
+                    "name": "ann",
+                    "tags": []
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "name": "byEmail",
+                  "keyPath": "email",
+                  "multiEntry": false,
+                  "unique": true
+                },
+                {
+                  "name": "byName",
+                  "keyPath": "name",
+                  "multiEntry": false,
+                  "unique": false
+                },
+                {
+                  "name": "byTag",
+                  "keyPath": "tags",
+                  "multiEntry": true,
+                  "unique": false
+                }
+              ]
+            },
+            {
+              "name": "plain",
+              "autoIncrement": false,
+              "records": [
+                {
+                  "key": -2.5,
+                  "value": 42
+                },
+                {
+                  "key": 1,
+                  "value": "one"
+                },
+                {
+                  "key": 2
+                },
+                {
+                  "key": 3
+                },
+                {
+                  "key": 4
+                },
+                {
+                  "key": 5
+                },
+                {
+                  "key": 6
+                },
+                {
+                  "key": 7,
+                  "value": null
+                },
+                {
+                  "key": 8,
+                  "value": null
+                },
+                {
+                  "key": 9
+                },
+                {
+                  "key": 10,
+                  "valueEncoded": {
+                    "v": "undefined"
+                  }
+                },
+                {
+                  "key": 11,
+                  "valueEncoded": {
+                    "bi": "12345678901234567890"
+                  }
+                },
+                {
+                  "key": 12,
+                  "valueEncoded": {
+                    "d": "2001-09-09T01:46:40.000Z"
+                  }
+                },
+                {
+                  "key": 13,
+                  "valueEncoded": {
+                    "r": {
+                      "p": "a+b",
+                      "f": "gi"
+                    }
+                  }
+                },
+                {
+                  "key": 14,
+                  "valueEncoded": {
+                    "ta": {
+                      "b": "/wI=",
+                      "k": "i8"
+                    }
+                  }
+                },
+                {
+                  "key": 15,
+                  "valueEncoded": {
+                    "ta": {
+                      "b": "AQL/",
+                      "k": "ui8"
+                    }
+                  }
+                },
+                {
+                  "key": 16,
+                  "valueEncoded": {
+                    "ta": {
+                      "b": "AAAAAAAA4D8AAAAAAADwvw==",
+                      "k": "f64"
+                    }
+                  }
+                },
+                {
+                  "key": 17,
+                  "valueEncoded": {
+                    "ta": {
+                      "b": "+/////////8=",
+                      "k": "bi64"
+                    }
+                  }
+                },
+                {
+                  "key": 18,
+                  "valueEncoded": {
+                    "ta": {
+                      "b": "AwQ=",
+                      "k": "ui16"
+                    }
+                  }
+                },
+                {
+                  "key": 19,
+                  "valueEncoded": {
+                    "o": [],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 20,
+                  "valueEncoded": {
+                    "o": [],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 21,
+                  "valueEncoded": {
+                    "o": [],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 22,
+                  "valueEncoded": {
+                    "o": [
+                      {
+                        "k": "when",
+                        "v": {
+                          "d": "1970-01-01T00:00:00.000Z"
+                        }
+                      },
+                      {
+                        "k": "n",
+                        "v": {
+                          "v": "NaN"
+                        }
+                      },
+                      {
+                        "k": "u",
+                        "v": {
+                          "v": "undefined"
+                        }
+                      },
+                      {
+                        "k": "big",
+                        "v": {
+                          "bi": "1"
+                        }
+                      }
+                    ],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 23,
+                  "valueEncoded": {
+                    "a": [
+                      1,
+                      {
+                        "v": "undefined"
+                      },
+                      3
+                    ],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 24,
+                  "valueEncoded": {
+                    "o": [
+                      {
+                        "k": "when",
+                        "v": {
+                          "d": "1970-01-01T00:00:00.005Z"
+                        }
+                      },
+                      {
+                        "k": "list",
+                        "v": {
+                          "a": [
+                            1,
+                            "two"
+                          ],
+                          "id": 2
+                        }
+                      },
+                      {
+                        "k": "self",
+                        "v": {
+                          "ref": 1
+                        }
+                      },
+                      {
+                        "k": "again",
+                        "v": {
+                          "ref": 2
+                        }
+                      }
+                    ],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 25,
+                  "valueEncoded": {
+                    "o": [
+                      {
+                        "k": "0",
+                        "v": "a"
+                      },
+                      {
+                        "k": "1",
+                        "v": "b"
+                      }
+                    ],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 26,
+                  "value": {
+                    "x": 1,
+                    "y": [
+                      {
+                        "z": "deep"
+                      }
+                    ],
+                    "s": {
+                      "s": 1
+                    },
+                    "t": {
+                      "s": 1
+                    }
+                  }
+                },
+                {
+                  "key": 27,
+                  "value": "quote \" and é"
+                },
+                {
+                  "key": 28,
+                  "value": [
+                    null,
+                    null,
+                    0
+                  ]
+                },
+                {
+                  "key": 29,
+                  "valueEncoded": {
+                    "o": [],
+                    "id": 1
+                  }
+                },
+                {
+                  "key": 30,
+                  "value": [
+                    1.5e+300,
+                    0.1,
+                    -7
+                  ]
+                },
+                {
+                  "keyEncoded": {
+                    "d": "1970-01-02T00:00:00.000Z"
+                  },
+                  "value": {
+                    "nested": {
+                      "deep": "v"
+                    }
+                  }
+                },
+                {
+                  "key": "s",
+                  "value": {
+                    "1": "first",
+                    "a": 1,
+                    "b": [
+                      1,
+                      "x",
+                      null,
+                      true,
+                      {
+                        "c": 0
+                      }
+                    ]
+                  }
+                },
+                {
+                  "key": [
+                    1,
+                    "a",
+                    [
+                      2
+                    ]
+                  ],
+                  "value": true
+                },
+                {
+                  "keyEncoded": {
+                    "a": [
+                      {
+                        "d": "1970-01-01T00:00:00.000Z"
+                      },
+                      1
+                    ],
+                    "id": 1
+                  },
+                  "value": "dated"
+                }
+              ],
+              "indexes": []
+            },
+            {
+              "name": "self",
+              "autoIncrement": false,
+              "keyPath": "",
+              "records": [
+                {
+                  "value": 5
+                },
+                {
+                  "value": "alpha"
+                }
+              ],
+              "indexes": []
+            },
+            {
+              "name": "serial",
+              "autoIncrement": true,
+              "keyPath": "id",
+              "records": [
+                {
+                  "value": {
+                    "name": "x",
+                    "id": 1
+                  }
+                },
+                {
+                  "valueEncoded": {
+                    "o": [
+                      {
+                        "k": "name",
+                        "v": "y"
+                      },
+                      {
+                        "k": "when",
+                        "v": {
+                          "d": "1970-01-01T00:00:00.007Z"
+                        }
+                      },
+                      {
+                        "k": "id",
+                        "v": 2
+                      }
+                    ],
+                    "id": 1
+                  }
+                }
+              ],
+              "indexes": []
+            }
+          ]
+        },
+        {
+          "name": "bare",
+          "version": 1,
+          "stores": []
+        }
+      ]
+    }
+  ]
+}

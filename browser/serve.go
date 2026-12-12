@@ -662,7 +662,7 @@ func (s *server) ClearCookies(ctx context.Context, req *connect.Request[browserv
 func (s *server) StorageState(ctx context.Context, req *connect.Request[browserv1.StorageStateRequest]) (*connect.Response[browserv1.StorageStateResponse], error) {
 	out := &browserv1.StorageStateResponse{}
 	err := s.onContext(ctx, "StorageState", req.Header(), func(ctx context.Context, c *Context) error {
-		st, err := c.StorageState(ctx)
+		st, err := c.StorageState(ctx, StorageStateOptions{IndexedDB: req.Msg.IndexedDb})
 		out.State = stateWire(st)
 		return err
 	})

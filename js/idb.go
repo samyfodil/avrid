@@ -2,6 +2,7 @@ package js
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -146,6 +147,27 @@ func (o *Origins) indexedDB(origin string) *idbOrigin {
 		o.idb[origin] = d
 	}
 	return d
+}
+
+// IndexedDBOrigins are the origins that have a database of IndexedDB, in
+// order.
+func (o *Origins) IndexedDBOrigins() []string {
+	o.mu.Lock()
+	idb := maps.Clone(o.idb)
+	o.mu.Unlock()
+	var out []string
+	for origin, d := range idb {
+		d.lock(nil)
+		for _, db := range d.dbs {
+			if db.version > 0 {
+				out = append(out, origin)
+				break
+			}
+		}
+		d.unlock()
+	}
+	slices.Sort(out)
+	return out
 }
 
 // indexedDB is the runtime's IndexedDB state, made as its scripts first

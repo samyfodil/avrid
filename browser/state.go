@@ -2,10 +2,12 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,17 +42,67 @@ type Cookie struct {
 
 // StorageState is what a context keeps that Playwright's storageState
 // saves and a context can start with: its cookies, and the localStorage
-// of each origin that has any.
+// and IndexedDB of each origin that has any.
 type StorageState struct {
 	Cookies []Cookie      `json:"cookies"`
 	Origins []OriginState `json:"origins"`
 }
 
 // OriginState is the localStorage of an origin, in the order its keys
-// were set.
+// were set, and its IndexedDB databases, by name, which StorageState
+// gives only when asked to.
 type OriginState struct {
 	Origin       string      `json:"origin"`
 	LocalStorage []NameValue `json:"localStorage"`
+	IndexedDB    []IndexedDB `json:"indexedDB,omitzero"`
+}
+
+// StorageStateOptions are those of Playwright's storageState.
+type StorageStateOptions struct {
+	// IndexedDB has the state hold the databases of IndexedDB.
+	IndexedDB bool
+}
+
+// An IndexedDB is a database as Playwright's storage state holds it.
+type IndexedDB struct {
+	Name    string           `json:"name"`
+	Version int64            `json:"version"`
+	Stores  []IndexedDBStore `json:"stores"`
+}
+
+// An IndexedDBStore is an object store, with its records in the order of
+// their keys and its indexes by name. Its key path is KeyPath, or
+// KeyPathArray if it is a list of them, or neither if it has none.
+type IndexedDBStore struct {
+	Name          string            `json:"name"`
+	AutoIncrement bool              `json:"autoIncrement"`
+	KeyPath       *string           `json:"keyPath,omitempty"`
+	KeyPathArray  []string          `json:"keyPathArray,omitempty"`
+	Records       []IndexedDBRecord `json:"records"`
+	Indexes       []IndexedDBIndex  `json:"indexes"`
+}
+
+// An IndexedDBRecord is a record of an object store, its key given only
+// if the store has no key path. A key or value that holds only plain
+// objects, arrays, strings, numbers, booleans and null is Key or Value,
+// as JSON, or else KeyEncoded or ValueEncoded, in the JSON Playwright's
+// evaluate serializes values to. As Playwright has it, one of the first
+// kind that is falsy, such as 0 or "", is in neither.
+type IndexedDBRecord struct {
+	Key          json.RawMessage `json:"key,omitempty"`
+	KeyEncoded   json.RawMessage `json:"keyEncoded,omitempty"`
+	Value        json.RawMessage `json:"value,omitempty"`
+	ValueEncoded json.RawMessage `json:"valueEncoded,omitempty"`
+}
+
+// An IndexedDBIndex is an index of an object store, its key path given as
+// a store's is.
+type IndexedDBIndex struct {
+	Name         string   `json:"name"`
+	KeyPath      *string  `json:"keyPath,omitempty"`
+	KeyPathArray []string `json:"keyPathArray,omitempty"`
+	MultiEntry   bool     `json:"multiEntry"`
+	Unique       bool     `json:"unique"`
 }
 
 // A NameValue is a key of localStorage and its value.
@@ -145,14 +197,23 @@ func (c *Context) ClearCookies(ctx context.Context, opts ...ClearCookiesOptions)
 }
 
 // StorageState is the context's cookies and the localStorage of each
-// origin that has any, by origin.
-func (c *Context) StorageState(ctx context.Context) (*StorageState, error) {
+// origin that has any, by origin; with opts IndexedDB, also the
+// IndexedDB databases of each origin, as Playwright's storageState gives
+// them, and the origins that have only those.
+func (c *Context) StorageState(ctx context.Context, opts ...StorageStateOptions) (*StorageState, error) {
+	o := first(opts)
 	if ch := c.child; ch != nil {
-		res, err := act(ctx, ch, nil, ch.client.StorageState, &browserv1.StorageStateRequest{})
+		res, err := act(ctx, ch, nil, ch.client.StorageState, &browserv1.StorageStateRequest{IndexedDb: o.IndexedDB})
 		if err != nil {
 			return nil, err
 		}
-		return stateFromWire(res.GetState()), nil
+		st := stateFromWire(res.GetState())
+		for i := range st.Origins {
+			if o.IndexedDB && st.Origins[i].IndexedDB == nil {
+				st.Origins[i].IndexedDB = []IndexedDB{}
+			}
+		}
+		return st, nil
 	}
 	cs, err := c.Cookies(ctx)
 	if err != nil {
@@ -162,22 +223,34 @@ func (c *Context) StorageState(ctx context.Context) (*StorageState, error) {
 	if st.Cookies == nil {
 		st.Cookies = []Cookie{}
 	}
-	for _, o := range c.origins.LocalOrigins() {
-		s := c.origins.Local(o)
-		var kv []NameValue
+	origins := c.origins.LocalOrigins()
+	if o.IndexedDB {
+		origins = append(origins, c.origins.IndexedDBOrigins()...)
+		slices.Sort(origins)
+		origins = slices.Compact(origins)
+	}
+	for _, origin := range origins {
+		s := c.origins.Local(origin)
+		og := OriginState{Origin: origin, LocalStorage: []NameValue{}}
 		for _, k := range s.Keys() {
 			if v, ok := s.Get(k); ok {
-				kv = append(kv, NameValue{k, v})
+				og.LocalStorage = append(og.LocalStorage, NameValue{k, v})
 			}
 		}
-		if len(kv) > 0 {
-			st.Origins = append(st.Origins, OriginState{Origin: o, LocalStorage: kv})
+		if o.IndexedDB {
+			if og.IndexedDB, err = c.indexedDBOf(ctx, origin); err != nil {
+				return nil, err
+			}
+		}
+		if len(og.LocalStorage) > 0 || len(og.IndexedDB) > 0 {
+			st.Origins = append(st.Origins, og)
 		}
 	}
 	return st, nil
 }
 
-// restore gives the context the cookies and localStorage of st.
+// restore gives the context the cookies, localStorage and IndexedDB of
+// st.
 func (c *Context) restore(st *StorageState) error {
 	if st == nil {
 		return nil
@@ -189,6 +262,11 @@ func (c *Context) restore(st *StorageState) error {
 		s := c.origins.Local(o.Origin)
 		for _, kv := range o.LocalStorage {
 			s.Set(kv.Name, kv.Value)
+		}
+		if len(o.IndexedDB) > 0 {
+			if err := c.restoreIndexedDB(context.Background(), o.Origin, o.IndexedDB); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -289,6 +367,21 @@ func stateWire(st *StorageState) *browserv1.StorageState {
 		for _, kv := range o.LocalStorage {
 			ow.LocalStorage = append(ow.LocalStorage, &browserv1.NameValue{Name: kv.Name, Value: kv.Value})
 		}
+		for _, db := range o.IndexedDB {
+			dw := &browserv1.IndexedDB{Name: db.Name, Version: db.Version}
+			for _, s := range db.Stores {
+				sw := &browserv1.IndexedDBStore{Name: s.Name, AutoIncrement: s.AutoIncrement, KeyPath: s.KeyPath, KeyPathArray: s.KeyPathArray}
+				for _, r := range s.Records {
+					sw.Records = append(sw.Records, &browserv1.IndexedDBRecord{Key: r.Key, KeyEncoded: r.KeyEncoded, Value: r.Value, ValueEncoded: r.ValueEncoded})
+				}
+				for _, ix := range s.Indexes {
+					sw.Indexes = append(sw.Indexes, &browserv1.IndexedDBIndex{Name: ix.Name, KeyPath: ix.KeyPath, KeyPathArray: ix.KeyPathArray,
+						MultiEntry: ix.MultiEntry, Unique: ix.Unique})
+				}
+				dw.Stores = append(dw.Stores, sw)
+			}
+			ow.IndexedDb = append(ow.IndexedDb, dw)
+		}
 		w.Origins = append(w.Origins, ow)
 	}
 	return w
@@ -303,9 +396,25 @@ func stateFromWire(w *browserv1.StorageState) *StorageState {
 		st.Cookies = []Cookie{}
 	}
 	for _, ow := range w.Origins {
-		o := OriginState{Origin: ow.Origin}
+		o := OriginState{Origin: ow.Origin, LocalStorage: []NameValue{}}
 		for _, kv := range ow.LocalStorage {
 			o.LocalStorage = append(o.LocalStorage, NameValue{kv.Name, kv.Value})
+		}
+		for _, dw := range ow.IndexedDb {
+			db := IndexedDB{Name: dw.Name, Version: dw.Version, Stores: []IndexedDBStore{}}
+			for _, sw := range dw.Stores {
+				s := IndexedDBStore{Name: sw.Name, AutoIncrement: sw.AutoIncrement, KeyPath: sw.KeyPath, KeyPathArray: sw.KeyPathArray,
+					Records: []IndexedDBRecord{}, Indexes: []IndexedDBIndex{}}
+				for _, r := range sw.Records {
+					s.Records = append(s.Records, IndexedDBRecord{Key: r.Key, KeyEncoded: r.KeyEncoded, Value: r.Value, ValueEncoded: r.ValueEncoded})
+				}
+				for _, ix := range sw.Indexes {
+					s.Indexes = append(s.Indexes, IndexedDBIndex{Name: ix.Name, KeyPath: ix.KeyPath, KeyPathArray: ix.KeyPathArray,
+						MultiEntry: ix.MultiEntry, Unique: ix.Unique})
+				}
+				db.Stores = append(db.Stores, s)
+			}
+			o.IndexedDB = append(o.IndexedDB, db)
 		}
 		st.Origins = append(st.Origins, o)
 	}
