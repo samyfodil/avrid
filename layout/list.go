@@ -501,33 +501,33 @@ func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 	return float32(math.Sqrt(float64(float32(u*u) + float32(v*v))))
 }
 
-// SkiaRow sets ts[i] to SkiaT(x+i, y, gx, gy).
-func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) {
+// SkiaRow sets ts[i] to SkiaT(x+i, y, gx, gy). It reports whether it set
+// them to one value, as it does along a vertical linear gradient's rows.
+func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) bool {
 	if g.Xf != (skMatrix{}) {
 		g.xfRow(ts, x, y, gx, gy)
-		return
+		return false
 	}
 	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	py := float32(y) + 0.5
 	if g.Skia == SkiaConic {
 		g.polarRow(ts, x, py, g.conic(ox, oy))
-		return
+		return false
 	}
 	if g.Skia != SkiaLinear {
 		sx, tx, sy, ty := g.radial(ox, oy)
 		v := kernels.FMA32(py, sy, ty)
 		kernels.GradientTs(ts, x, sx, tx, float32(v*v), true)
-		return
+		return false
 	}
 	sx, kx, tx := g.linear(ox, oy)
 	row := kernels.FMA32(py, kx, tx)
 	if sx == 0 {
-		for i := range ts {
-			ts[i] = row
-		}
-		return
+		kernels.Fill(unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(ts))), 4*len(ts)), math.Float32bits(row))
+		return true
 	}
 	kernels.GradientTs(ts, x, sx, row, 0, false)
+	return false
 }
 
 const (

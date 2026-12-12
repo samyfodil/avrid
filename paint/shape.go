@@ -592,10 +592,10 @@ func floats(b []byte) []float32 {
 // column x on row y into dst, in layer sv if Skia saves it.
 func gradientColors(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, dst []byte, x, y int, fr *frame, sv *saved) {
 	ts := floats(dst)
-	gradientTs(g, sh, c, ts, x, y, fr)
+	one := gradientTs(g, sh, c, ts, x, y, fr)
 	d := newDither(sh, c, x, y, fr, sv)
 	px := unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(dst))), len(dst)/4)
-	if kg != nil && len(ts) >= 16 && flat(ts) {
+	if kg != nil && len(ts) >= 16 && (one || g.Skia == 0 && flat(ts)) {
 		// A pixel's color is that of its t and dither offset, 8 along
 		// the row.
 		var memo [8]uint32
@@ -639,18 +639,21 @@ func flat(ts []float32) bool {
 }
 
 // gradientTs writes into ts g's positions for the pixels from column x on
-// row y.
-func gradientTs(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, ts []float32, x, y int, fr *frame) {
+// row y. For Skia's gradients it reports whether it knows them to be one
+// value throughout; the rest it does not look at.
+func gradientTs(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, ts []float32, x, y int, fr *frame) bool {
 	tw, th := int(sh.Tile[2]), int(sh.Tile[3])
 	if g.Skia != 0 {
+		one := len(ts) > 0
+		same := func(i int) bool { return math.Float32bits(ts[i]) == math.Float32bits(ts[0]) }
 		if sh.Repeated != 0 {
 			u, v := wrap(x-int(c.X)-int(sh.Tile[0]), tw), wrap(y-int(c.Y)-int(sh.Tile[1]), th)
 			for i := 0; i < len(ts); {
 				n := min(len(ts)-i, tw-u)
-				g.SkiaRow(ts[i:i+n], u, v, 0, 0)
+				one = g.SkiaRow(ts[i:i+n], u, v, 0, 0) && one && same(i)
 				i, u = i+n, 0
 			}
-			return
+			return one
 		}
 		gx, gy := int(c.X)+int(sh.Tile[0])+fr.org[0], int(c.Y)+int(sh.Tile[1])+fr.org[1]
 		py := y + fr.org[1]
@@ -659,10 +662,10 @@ func gradientTs(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, ts []float3
 			px := x + i + fr.org[0]
 			ox := fr.origin(px, 0)
 			n := min(len(ts)-i, fr.grid.TileCoreEnd(0, px)-px)
-			g.SkiaRow(ts[i:i+n], px-ox, py-oy, gx-ox, gy-oy)
+			one = g.SkiaRow(ts[i:i+n], px-ox, py-oy, gx-ox, gy-oy) && one && same(i)
 			i += n
 		}
-		return
+		return one
 	}
 	u := wrap(x-int(c.X)-int(sh.Tile[0]), tw)
 	v := float32(wrap(y-int(c.Y)-int(sh.Tile[1]), th)) + 0.5
@@ -678,7 +681,7 @@ func gradientTs(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, ts []float3
 				u, t = 0, float32(g.P[0]*0.5)+base
 			}
 		}
-		return
+		return false
 	}
 	ry := (v - g.P[1]) / g.P[3]
 	ry2 := mul32(ry, ry)
@@ -689,6 +692,7 @@ func gradientTs(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, ts []float3
 			u = 0
 		}
 	}
+	return false
 }
 
 func wrap(v, n int) int {

@@ -77,7 +77,10 @@ func TestSkiaRow(t *testing.T) {
 		g.Off = [2]float32{r.Float32(), r.Float32()}
 		n, x, y, gx, gy := r.IntN(300), r.IntN(2000)-200, r.IntN(2000), r.IntN(800)-100, r.IntN(800)-100
 		ts := make([]float32, n)
-		g.SkiaRow(ts, x, y, gx, gy)
+		one := g.SkiaRow(ts, x, y, gx, gy)
+		if one != (g.Skia == layout.SkiaLinear && g.P[0] == 0) {
+			t.Fatalf("%+v: one value %v", *g, one)
+		}
 		for i, v := range ts {
 			if want := g.SkiaT(x+i, y, gx, gy); math.Float32bits(v) != math.Float32bits(want) {
 				t.Fatalf("%+v at (%d, %d): %v, want %v", *g, x+i, y, v, want)
