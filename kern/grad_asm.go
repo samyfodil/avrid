@@ -29,3 +29,10 @@ func coverMask8(mask *byte, acc *uint16, cov *float32, n int, k *[4]float32)
 //
 //go:noescape
 func gaussLines4(dst, src *byte, n, step, l, border int, ring *uint32, plen, qlen int, sc *gaussScratch, factor uint32)
+
+// gaussBlock16 blurs 16 lanes in 4 groups of 4 adjacent ones, gstride
+// apart; ring is cleared, and plen and qlen are the bytes of the first
+// two rings and of the third, 64 a slot.
+//
+//go:noescape
+func gaussBlock16(dst, src *byte, step, gstride, n, border int, ring *uint32, plen, qlen int, half, factor uint32)

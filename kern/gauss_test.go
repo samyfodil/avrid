@@ -58,6 +58,75 @@ func FuzzGaussLines(f *testing.F) {
 	})
 }
 
+func checkGaussRows(t *testing.T, rng *rand.Rand, h, n, d int) {
+	t.Helper()
+	stride := 4*n + 4*rng.IntN(3)
+	src := make([]byte, max(h*stride, 1))
+	for i := range src {
+		src[i] = byte(rng.Uint32())
+		if rng.IntN(3) == 0 {
+			src[i] = 255
+		}
+	}
+	border, factor, half := GaussParams(d)
+	got, want := bytes.Clone(src), bytes.Clone(src)
+	GaussRows(got, src, stride, h, n, d, border, factor, half, make([]uint32, 48*d))
+	p := d - 1
+	q := p + 1 - d%2
+	for y := range h {
+		var sc gaussScratch
+		for k := range 4 {
+			sc.s2[k] = half
+		}
+		gaussLinesRef(want[y*stride:], src[y*stride:], n, 4, 4, p, q, border, factor, make([]uint32, (2*p+q)*4), &sc)
+	}
+	if i := firstDiff(got, want); i >= 0 {
+		t.Fatalf("d %d h %d n %d stride %d: row %d byte %d got %d, want %d", d, h, n, stride, i/stride, i%stride, got[i], want[i])
+	}
+}
+
+func TestGaussRows(t *testing.T) {
+	rng := rand.New(rand.NewPCG(9, 10))
+	for range 1500 {
+		checkGaussRows(t, rng, rng.IntN(11), rng.IntN(200), 2+rng.IntN(60))
+	}
+}
+
+func FuzzGaussRows(f *testing.F) {
+	f.Add(uint64(1), uint8(5), uint16(40), uint8(7))
+	f.Fuzz(func(t *testing.T, seed uint64, h uint8, n uint16, d uint8) {
+		checkGaussRows(t, rand.New(rand.NewPCG(seed, 3)), int(h)%13, int(n)%700, 2+int(d)%(GaussMax-1))
+	})
+}
+
+func BenchmarkGaussRows(b *testing.B) {
+	const h, n, d = 16, 512, 21
+	src, dst := make([]byte, 4*h*n), make([]byte, 4*h*n)
+	for i := range src {
+		src[i] = byte(i * 7)
+	}
+	border, factor, half := GaussParams(d)
+	ring := make([]uint32, 48*d)
+	for b.Loop() {
+		GaussRows(dst, src, 4*n, h, n, d, border, factor, half, ring)
+	}
+}
+
+func BenchmarkGaussRowsLines(b *testing.B) {
+	const h, n, d = 16, 512, 21
+	src, dst := make([]byte, 4*h*n), make([]byte, 4*h*n)
+	for i := range src {
+		src[i] = byte(i * 7)
+	}
+	border, factor, half := GaussParams(d)
+	ring := make([]uint32, 48*d)
+	for b.Loop() {
+		for y := range h {
+			GaussLines(dst[4*n*y:], src[4*n*y:], n, 4, 4, d, border, factor, half, ring)
+		}
+	}
+}
+
 func BenchmarkGaussLines(b *testing.B) {
 	const n, l, d = 512, 32, 21
 	src, dst := make([]byte, n*l), make([]byte, n*l)

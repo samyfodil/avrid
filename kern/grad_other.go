@@ -22,7 +22,14 @@ func gradTs8(ts *float32, n int, x int32, a, b, vv float32, radial bool) {
 	gradTsRef(unsafe.Slice(ts, n), int(x), a, b, vv, radial)
 }
 
-const gaussAsm = false
+const (
+	gaussAsm      = false
+	gaussBlockAsm = false
+)
+
+func gaussBlock16(dst, src *byte, step, gstride, n, border int, ring *uint32, plen, qlen int, half, factor uint32) {
+	panic("unreachable")
+}
 
 func gaussLines4(dst, src *byte, n, step, l, border int, ring *uint32, plen, qlen int, sc *gaussScratch, factor uint32) {
 	panic("unreachable")

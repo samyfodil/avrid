@@ -263,6 +263,11 @@ func (g *gaussPass) lines(dst, src []byte, n, step, l int) {
 	kern.GaussLines(dst, src, n, step, l, g.d, g.border, g.factor, g.half, g.ring)
 }
 
+// rows blurs the h rows of n pixels of src, stride apart, into dst.
+func (g *gaussPass) rows(dst, src []byte, stride, h, n int) {
+	kern.GaussRows(dst, src, stride, h, n, g.d, g.border, g.factor, g.half, g.ring)
+}
+
 func (s *stage) units() int {
 	if s.kind == stBlurCols {
 		return (4*s.w + colStrip - 1) / colStrip
@@ -292,12 +297,15 @@ func (s *stage) run(u int, pad []byte) {
 		kern.BoxColumns(s.buf, s.tmp, stride, x0, x1, s.h, b[2][0], b[2][1], acc[:])
 		return
 	}
-	row := func(b []byte, y int) []byte { return b[stride*y : stride*(y+1)] }
-	var g gaussPass
+	y0, y1 := u*rowBlock, min((u+1)*rowBlock, s.h)
 	if s.kind == stBlurRows && d < kern.GaussMax {
+		var g gaussPass
 		g.init(d, pad)
+		g.rows(s.tmp[stride*y0:], s.buf[stride*y0:], stride, y1-y0, s.w)
+		return
 	}
-	for y := u * rowBlock; y < min((u+1)*rowBlock, s.h); y++ {
+	row := func(b []byte, y int) []byte { return b[stride*y : stride*(y+1)] }
+	for y := y0; y < y1; y++ {
 		switch s.kind {
 		case stColor:
 			kern.ColorMatrix(row(s.buf, y), &s.m)
@@ -313,10 +321,6 @@ func (s *stage) run(u int, pad []byte) {
 			kern.ColorMatrix(out, &s.m)
 		case stBlurRows:
 			b, t, buf := &s.boxes, row(s.tmp, y), row(s.buf, y)
-			if g.d != 0 {
-				g.lines(t, buf, s.w, 4, 4)
-				continue
-			}
 			kern.BoxRow(t, buf, pad, b[0][0], b[0][1])
 			kern.BoxRow(buf, t, pad, b[1][0], b[1][1])
 			kern.BoxRow(t, buf, pad, b[2][0], b[2][1])

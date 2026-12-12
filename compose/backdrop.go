@@ -82,9 +82,7 @@ func filterBackdrop(dst *image.RGBA, l *Layer, r image.Rectangle) {
 		}
 		border, factor, half := kern.GaussParams(op.Box)
 		ring := u32s(buf[2*ls*lh:], 3*op.Box*32)
-		for y := range lh {
-			kern.GaussLines(tmp[y*ls:(y+1)*ls], pix[y*ls:(y+1)*ls], lw, 4, 4, op.Box, border, factor, half, ring)
-		}
+		kern.GaussRows(tmp, pix, ls, lh, lw, op.Box, border, factor, half, ring)
 		for x := 0; x < ls; x += 32 {
 			kern.GaussLines(pix[x:], tmp[x:], lh, ls, min(32, ls-x), op.Box, border, factor, half, ring)
 		}

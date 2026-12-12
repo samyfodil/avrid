@@ -1,9 +1,6 @@
 package kern
 
-import (
-	"math"
-	"unsafe"
-)
+import "math"
 
 // gaussScratch holds GaussLines' running sums, by lane, and the zero
 // samples past a line's end and the outputs before its first.
@@ -53,21 +50,56 @@ func GaussParams(d int) (border int, factor uint64, half uint32) {
 func GaussLines(dst, src []byte, n, step, l, d, border int, factor uint64, half uint32, ring []uint32) {
 	p := d - 1
 	q := p + 1 - d%2
+	if gaussAsm && l%4 == 0 && l <= 32 && factor < 1<<32 && n > 0 {
+		_ = src[(n-1)*step+l-1]
+		_ = dst[(n-1)*step+l-1]
+		k := 0
+		if gaussBlockAsm && l >= 16 {
+			r := ring[:(2*p+q)*16]
+			for ; k+16 <= l; k += 16 {
+				clear(r)
+				gaussBlock16(&dst[k], &src[k], step, 4, n, border, &r[0], 64*p, 64*q, half, uint32(factor))
+			}
+		}
+		if k < l {
+			r := ring[:(2*p+q)*(l-k)]
+			clear(r)
+			var sc gaussScratch
+			for i := range l - k {
+				sc.s2[i] = half
+			}
+			gaussLines4(&dst[k], &src[k], n, step, l-k, border, &r[0], 4*p*(l-k), 4*q*(l-k), &sc, uint32(factor))
+		}
+		return
+	}
 	ring = ring[:(2*p+q)*l]
 	clear(ring)
 	var sc gaussScratch
 	for k := range l {
 		sc.s2[k] = half
 	}
-	if gaussAsm && l%4 == 0 && l <= 32 && factor < 1<<32 && n > 0 {
-		_ = src[(n-1)*step+l-1]
-		if n > border {
-			_ = dst[(n-border-1)*step+l-1]
-		}
-		gaussLines4(unsafe.SliceData(dst), unsafe.SliceData(src), n, step, l, border, unsafe.SliceData(ring), 4*p*l, 4*q*l, &sc, uint32(factor))
-		return
-	}
 	gaussLinesRef(dst, src, n, step, l, p, q, border, factor, ring, &sc)
+}
+
+// GaussRows blurs h rows of n RGBA pixels, row i at i*stride of src and
+// dst, along the rows: GaussLines with 4 lanes, 4 apart, on each. ring
+// must hold 48*d words.
+func GaussRows(dst, src []byte, stride, h, n, d, border int, factor uint64, half uint32, ring []uint32) {
+	y := 0
+	if gaussBlockAsm && factor < 1<<32 && n > 0 && h >= 4 {
+		p := d - 1
+		q := p + 1 - d%2
+		r := ring[:(2*p+q)*16]
+		for ; y+4 <= h; y += 4 {
+			_ = src[(y+3)*stride+4*n-1]
+			_ = dst[(y+3)*stride+4*n-1]
+			clear(r)
+			gaussBlock16(&dst[y*stride], &src[y*stride], 4, stride, n, border, &r[0], 64*p, 64*q, half, uint32(factor))
+		}
+	}
+	for ; y < h; y++ {
+		GaussLines(dst[y*stride:], src[y*stride:], n, 4, 4, d, border, factor, half, ring)
+	}
 }
 
 func gaussLinesRef(dst, src []byte, n, step, l, p, q, border int, factor uint64, ring []uint32, sc *gaussScratch) {
