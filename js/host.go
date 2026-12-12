@@ -145,10 +145,20 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("quirks", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.Quirks()), nil })
 	set("referrer", func(wjs.FunctionCall) (wjs.Value, error) { return val(r.opt.Referrer), nil })
-	// open and close are document.open's and document.close's, which
-	// leave the page's document as it is.
-	set("open", func(wjs.FunctionCall) (wjs.Value, error) { return undef, nil })
-	set("close", func(wjs.FunctionCall) (wjs.Value, error) { return undef, nil })
+	set("open", func(wjs.FunctionCall) (wjs.Value, error) {
+		if len(r.writes) == 0 && (r.loaded || r.opened != nil) {
+			r.openPage()
+		}
+		return undef, nil
+	})
+	set("close", func(wjs.FunctionCall) (wjs.Value, error) {
+		if len(r.writes) > 0 {
+			r.closing = r.opened != nil
+		} else if r.opened != nil {
+			r.closePage()
+		}
+		return undef, nil
+	})
 	set("undetectable", r.undetectable)
 	set("windowProperties", r.windowProperties)
 	set("namedDocument", r.namedDocument)
@@ -165,8 +175,22 @@ func (r *Runtime) host() wjs.Value {
 			return val("parsed"), nil
 		case r.later:
 			return val("ignored"), nil
+		case r.opened == nil && !r.loaded:
+			return val("none"), nil
 		}
-		return val("none"), nil
+		// A write with no parser to take it opens the document, once the
+		// one that loaded it is done, as in Chrome.
+		if r.opened == nil {
+			r.openPage()
+		}
+		if s := r.opened; s != nil {
+			s.Write(str(c, 0))
+			if r.closing && r.opened == s {
+				r.closePage()
+			}
+			r.renameFrames()
+		}
+		return val("parsed"), nil
 	})
 	set("resolveSpecifier", func(c wjs.FunctionCall) (wjs.Value, error) {
 		spec := str(c, 1)
@@ -190,6 +214,14 @@ func (r *Runtime) host() wjs.Value {
 	// The tree.
 	get("type", func(n page.Node) any { return int(n.Type()) })
 	get("name", func(n page.Node) any { return n.NodeName() })
+	get("publicId", func(n page.Node) any {
+		pub, _ := n.DoctypeIDs()
+		return pub
+	})
+	get("systemId", func(n page.Node) any {
+		_, sys := n.DoctypeIDs()
+		return sys
+	})
 	get("local", func(n page.Node) any { return n.LocalName() })
 	get("ns", func(n page.Node) any {
 		if s := n.Namespace(); s != "" {

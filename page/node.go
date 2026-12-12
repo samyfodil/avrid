@@ -222,6 +222,16 @@ func (n Node) LocalName() string {
 }
 
 // NodeName is the DOM's nodeName: an HTML element's name in upper case.
+// DoctypeIDs are the public and system identifiers of n, a doctype, ""
+// for one it has not or a node that is no doctype.
+func (n Node) DoctypeIDs() (public, system string) {
+	if n.Type() != DoctypeNode {
+		return "", ""
+	}
+	pub, sys := n.p.doc.DoctypeIDs(n.ref())
+	return string(pub), string(sys)
+}
+
 func (n Node) NodeName() string {
 	switch n.Type() {
 	case ElementNode:

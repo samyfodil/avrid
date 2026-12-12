@@ -2108,8 +2108,8 @@ class ProcessingInstruction extends CharacterData {
 
 class DocumentType extends Node {
 	get name() { return h.name(ref(this)); }
-	get publicId() { return ''; }
-	get systemId() { return ''; }
+	get publicId() { return h.publicId(ref(this)); }
+	get systemId() { return h.systemId(ref(this)); }
 }
 def(DocumentType.prototype, childNode);
 
@@ -5324,7 +5324,10 @@ class XMLSerializer {
 		}
 		case 3: return n.data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 		case 8: return `<!--${n.data}-->`;
-		case 10: return `<!DOCTYPE ${n.name}>`;
+		case 10: {
+			const pub = n.publicId, sys = n.systemId;
+			return `<!DOCTYPE ${n.name}${pub ? ` PUBLIC "${pub}"` : sys ? ' SYSTEM' : ''}${sys ? ` "${sys}"` : ''}>`;
+		}
 		}
 		return [...n.childNodes].map(c => this.serializeToString(c)).join('');
 	}

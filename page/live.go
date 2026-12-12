@@ -309,6 +309,19 @@ var errNoResources = errors.New("page: no Options.Resources to fetch with")
 // Quirks reports whether the document is in quirks mode.
 func (p *Page) Quirks() bool { return p.doc.Mode == dom.Quirks }
 
+// SetQuirks puts the document in quirks mode if quirks, else in no-quirks
+// mode, as a parser document.open made finds its doctype.
+func (p *Page) SetQuirks(quirks bool) {
+	m := dom.NoQuirks
+	if quirks {
+		m = dom.Quirks
+	}
+	if p.doc.Mode != m {
+		p.doc.Mode = m
+		p.changed()
+	}
+}
+
 // URL is the document's URL, Options.BaseURL.
 func (p *Page) URL() string { return p.opt.BaseURL }
 

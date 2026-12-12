@@ -6,7 +6,7 @@ of its own.
 
 ## What works
 
-- **HTML.** The whole parsing algorithm, with `document.write` and parser-pausing scripts, every
+- **HTML.** The whole parsing algorithm, with `document.write` and parser-pausing scripts, `document.open` on a loaded document, every
   encoding of the Encoding Standard, declarative shadow roots, and customizable `select`. All
   html5lib tree-construction and tokenizer cases pass ([html-parity.md](html-parity.md)).
 - **CSS.** The cascade with layers, `@scope`, container and media queries,

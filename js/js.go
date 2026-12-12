@@ -479,6 +479,12 @@ type Runtime struct {
 	// while a script the parser left for after it runs, which may not.
 	writes []func(string)
 	later  bool
+	// opened is the parser document.open made, after the one that loaded
+	// the document was done, until document.close ends its input;
+	// closing is set as a script it runs closes it, and reopened once the
+	// document was opened.
+	opened            *page.DocStream
+	closing, reopened bool
 	// waiting are the async scripts, then the deferred and module ones,
 	// the parser left for after it.
 	waiting [2][]page.Node
@@ -1165,7 +1171,7 @@ func (r *Runtime) Load() error {
 // task in which the last of them is done, as Chrome does. later is set
 // in a task after the one that parsed the document.
 func (r *Runtime) loadWhenReady(later bool) {
-	if r.fired {
+	if r.fired || r.opened != nil {
 		return
 	}
 	if r.loadDelayed() {
@@ -1182,12 +1188,18 @@ func (r *Runtime) loadWhenReady(later bool) {
 	if later && r.onLoad != nil {
 		r.onLoad()
 	}
+	// The navigation's timing is the document's first load's.
+	timed := !r.reopened
 	r.task(func() {
 		r.readiness(r.setReady, doc, "complete")
-		r.call(r.timing, r.val("domComplete"))
-		r.call(r.timing, r.val("loadEventStart"))
+		if timed {
+			r.call(r.timing, r.val("domComplete"))
+			r.call(r.timing, r.val("loadEventStart"))
+		}
 		r.page.Window().Dispatch(&page.Event{Type: "load", Trusted: true, TargetDocument: true})
-		r.call(r.timing, r.val("loadEventEnd"))
+		if timed {
+			r.call(r.timing, r.val("loadEventEnd"))
+		}
 		r.page.EndRestore()
 		r.page.Window().Dispatch(&page.Event{Type: "pageshow", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
 		r.call(r.loadedHook)
