@@ -702,9 +702,11 @@ Each test:
   loads, and are when it fails. An SVG image draws nothing, other image
   functions (`image-set()`) draw the borders, and a
   tile over 4096 pixels across, which Skia scales down, is not drawn. A
-  tiled piece whose part is the whole image (slices of 0, with `fill`)
-  can be several levels off, where Chrome samples it through its image
-  decode cache. A computed `border-image-width` of `0%` prints as `0px`.
+  tiled piece whose part is the whole image (slices of 0, with `fill`) is
+  sampled as Chrome samples an image shader's image: from the mip level
+  cc's decode cache makes, by Skia's legacy bitmap shader where it repeats
+  both ways or neither. One that repeats one way only, scaled down to a
+  level whose sides do not halve exactly, can be off.
 - `box-shadow` and `outline` go around each piece of an inline box split across
   lines. `outline-style: auto` draws solid, and a shadow's default color is the
   element's color when the shadow is declared.

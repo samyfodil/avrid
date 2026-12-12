@@ -275,7 +275,9 @@ func (e *engine) pictureTiles(pix pagemem.Ref, src [4]float32, dest [4]int32, ar
 	}
 	if space == [2]float32{} && sub == [4]int32{0, 0, int32(im.W), int32(im.H)} {
 		// The whole image, unspaced, is Skia's image shader's tile.
-		e.shaderTiles(pix, sub, dest, area, scale, phase, space, [2]float32{1, 1})
+		if sh := e.shaderTiles(pix, sub, dest, area, scale, phase, space, [2]float32{1, 1}); sh != nil {
+			e.legacyTiles(sh, im)
+		}
 		return
 	}
 	// The tile, in the image's pixels and in the canvas's, and the image
@@ -298,8 +300,8 @@ func (e *engine) pictureTiles(pix pagemem.Ref, src [4]float32, dest [4]int32, ar
 // area as Blink's Image::DrawPattern places it to paint dest: at the
 // canvas's point the part's origin scales to from phase, repeated along
 // an axis unless dest is within the tile there, as its ComputeTileMode
-// says.
-func (e *engine) shaderTiles(bmp pagemem.Ref, sub, dest [4]int32, area paintArea, scale, phase, space, k [2]float32) {
+// says. It returns the shape it drew, or nil.
+func (e *engine) shaderTiles(bmp pagemem.Ref, sub, dest [4]int32, area paintArea, scale, phase, space, k [2]float32) *Shape {
 	var at, dev [2]float32
 	var rep uint32
 	for a := range 2 {
@@ -309,7 +311,29 @@ func (e *engine) shaderTiles(bmp pagemem.Ref, sub, dest [4]int32, area paintArea
 			rep |= 1 << a
 		}
 	}
-	e.repeatTile(bmp, area, at, dev, scale, k, rep)
+	return e.repeatTile(bmp, area, at, dev, scale, k, rep)
+}
+
+// legacyTiles has sh, image im's tiles as shaderTiles draws the whole
+// image, sampled as cc and Skia sample an image shader's image: from the
+// mip level cc's decode cache makes for the scale, by Skia's legacy
+// bitmap shader where it repeats both ways, as imageAt draws a
+// background's tiles, or neither, as wholeImage has a shader fill a box.
+// With one tile mode each way, Skia's raster pipeline samples it in
+// floats, as sh does.
+func (e *engine) legacyTiles(sh *Shape, im *Image) {
+	switch sh.Rep &^ RepFloat {
+	case 3:
+		sh.Rep = 3
+		if ref, adj := e.mip(sh.Fill, [4]int32{0, 0, int32(im.W), int32(im.H)}, sh.Scale); ref != 0 {
+			sh.Base, sh.BaseFit = sh.Fill, [4]float32{sh.Scale[0], sh.Scale[1]}
+			sh.Fill = ref
+			sh.Scale = [2]float32{float32(sh.Scale[0] * (1 / adj[0])), float32(sh.Scale[1] * (1 / adj[1]))}
+		}
+	case 0:
+		sh.Rep, sh.Src = 0, [4]float32{0, 0, float32(im.W), float32(im.H)}
+		e.wholeImage(sh)
+	}
 }
 
 // gradientTiles draws the part src of gradient grad's image in tiles as
