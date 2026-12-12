@@ -98,8 +98,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   Chrome runs it before them.
 - A frame that shows about:blank makes no entries of the session history with
   `history.pushState` or fragments, which Chrome's do.
-- A frame's `navigation.entries()` has only the entries of its own document; Chrome's has the
-  frame's entries of its other documents of the same origin too.
 - A popup's window is, to its opener, a window of another origin even where it is of the same
   one: no script reads its document, so a popup of about:blank that its opener writes into stays
   blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached

@@ -19,10 +19,11 @@ import (
 // location, their src, forms, the history API and fragments, and
 // traverses the session history from the page and from the frames and
 // with Page.Back and Page.Forward, within the page, back to it from
-// another and after Page.Reload, checking history.length in each
-// document, where it is, its state, its events, the navigation API's
-// entries and the requests at each step against what Playwright 1.58
-// makes of Chrome 143 (zz_loc/fhist/want.mjs).
+// another and after Page.Reload, with frames the parser makes and frames
+// scripts make, checking history.length in each document, where it is,
+// its state, its events, the navigation API's entries in the page and in
+// the frames, and the requests at each step against what Playwright 1.58
+// makes of Chrome 143 (zz_loc/wf-2026-12-12/frames/want.mjs).
 func TestFrameHistoryChrome(t *testing.T) {
 	frameDoc := func(p string) string {
 		return `<!doctype html><title>` + p + `</title><a id=l href=/f2>l</a><form action=/f4><input name=q value=1></form>
@@ -68,6 +69,18 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			fmt.Fprint(w, `<!doctype html><title>pu</title><iframe name=f src=/f1></iframe><iframe name=f src=/f5></iframe>`+topScript)
 		case "/pv":
 			fmt.Fprint(w, `<!doctype html><title>pv</title><iframe src=/f1></iframe><iframe src=/f5></iframe>`+topScript)
+		case "/ps1":
+			fmt.Fprint(w, `<!doctype html><title>ps1</title><body><script>document.body.append(Object.assign(document.createElement("iframe"), {src: "/f1"}))</script>`+topScript)
+		case "/ps2":
+			fmt.Fprint(w, `<!doctype html><title>ps2</title><body><script>document.body.append(Object.assign(document.createElement("iframe"), {name: "f", src: "/f1"}))</script>`+topScript)
+		case "/ps3":
+			fmt.Fprint(w, `<!doctype html><title>ps3</title><body><script>for (const s of ["/f1", "/f5"]) document.body.append(Object.assign(document.createElement("iframe"), {src: s}))</script>`+topScript)
+		case "/ps4":
+			fmt.Fprint(w, `<!doctype html><title>ps4</title><body><iframe src=/f1></iframe><script>document.body.append(Object.assign(document.createElement("iframe"), {src: "/f5"}))</script>`+topScript)
+		case "/ps5":
+			fmt.Fprint(w, `<!doctype html><title>ps5</title><body><script>document.write("<iframe name=f src=/f1></iframe>")</script>`+topScript)
+		case "/ps6":
+			fmt.Fprint(w, `<!doctype html><title>ps6</title><body><script>onload = () => document.body.append(Object.assign(document.createElement("iframe"), {name: "f", src: "/f1"}))</script>`+topScript)
 		default:
 			fmt.Fprint(w, frameDoc(r.URL.Path[1:]))
 		}
@@ -82,6 +95,8 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 	type act struct{ k, a string }
 	const navEntries = "navigation.entries().map(e => new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index"
 	const navFwd = navEntries + " + ' fwd=' + navigation.canGoForward"
+	const navAll = "navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward"
+	cross := strings.Replace(base, "127.0.0.1", "localhost", 1)
 	seqs := []struct {
 		name  string
 		steps []act
@@ -128,6 +143,23 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			{"top", "fr.contentWindow.History.prototype.pushState.call(history, {y:1}, '', '?y')"}, {"back", ""}, {"forward", ""}}},
 		{"B3", []act{{"goto", "/pe2"}, {"frame", "history.pushState({b:1},'')"}, {"frame", "location.href='/f1'"}, {"top", "history.pushState(null,'','?t')"}, {"back", ""}}},
 		{"B4", []act{{"goto", "/pe2"}, {"frame", "location.hash='a'"}, {"frame", "location.hash='b'"}, {"framev", "history.length + ' ' + location.href"}}},
+		// A frame's navigation API entries are those of its session history
+		// around the current one that are of the current document's origin.
+		{"NF", []act{{"goto", "/p"}, {"frame", "history.pushState(null,'','?a')"}, {"frame", "location.href='/f2'"}, {"framev", navAll}, {"topv", navAll},
+			{"frame", "history.pushState(null,'','?b')"}, {"framev", navAll}, {"frame", "history.go(-2)"}, {"framev", navAll}, {"frame", "history.back()"}, {"framev", navAll},
+			{"top", "history.go(3)"}, {"framev", navAll}, {"top", "history.go(-2)"}, {"top", "history.pushState(null,'','?t')"}, {"framev", navAll}, {"topv", navAll}}},
+		{"NX", []act{{"goto", "/p"}, {"frame", "location.href='/f2'"}, {"frame", "location.href='XO/f3'"}, {"framev", navAll}, {"frame", "location.href='BO/f4'"}, {"framev", navAll},
+			{"frame", "history.pushState(null,'','?c')"}, {"framev", navAll}, {"top", "history.go(-2)"}, {"framev", navAll}, {"frame", "history.back()"}, {"framev", navAll},
+			{"topv", navAll}}},
+		// Frames a script makes, there or by document.write, load their src
+		// in a document a traversal loads again, rather than the entries
+		// they were at; the parser's load theirs.
+		{"S1", []act{{"goto", "/ps1"}, {"f0", "location.href='/f2'"}, {"top", "location.href='/f9'"}, {"back", ""}, {"top", "history.back()"}, {"forward", ""}, {"forward", ""}, {"back", ""}}},
+		{"S2", []act{{"goto", "/ps2"}, {"frame", "location.href='/f2'"}, {"top", "location.href='/f9'"}, {"back", ""}, {"framev", navAll}, {"top", "history.back()"}}},
+		{"S3", []act{{"goto", "/ps3"}, {"f1", "location.href='/f2'"}, {"f0", "location.href='/f3'"}, {"top", "location.href='/f9'"}, {"back", ""}, {"top", "history.back()"}}},
+		{"S4", []act{{"goto", "/ps4"}, {"f1", "location.href='/f2'"}, {"f0", "location.href='/f3'"}, {"top", "location.href='/f9'"}, {"back", ""}, {"top", "history.back()"}}},
+		{"S5", []act{{"goto", "/ps5"}, {"frame", "location.href='/f2'"}, {"top", "location.href='/f9'"}, {"back", ""}}},
+		{"S6", []act{{"goto", "/ps6"}, {"frame", "location.href='/f2'"}, {"top", "location.href='/f9'"}, {"back", ""}}},
 	}
 	const show = `() => 'len=' + history.length + ' at=' + location.pathname + location.search + location.hash + ' state=' + JSON.stringify(history.state) + ' log: ' + (window.log || []).splice(0).join(' | ')`
 	var out []string
@@ -155,6 +187,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			return str
 		}
 		for _, s := range sq.steps {
+			a := strings.NewReplacer("XO", cross, "BO", base).Replace(s.a)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			mu.Lock()
 			seen = nil
@@ -162,31 +195,31 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			res := ""
 			switch s.k {
 			case "goto":
-				_, err = p.Goto(ctx, base+s.a, GotoOptions{})
+				_, err = p.Goto(ctx, base+a, GotoOptions{})
 			case "reload":
 				var r *Response
 				if r, err = p.Reload(ctx, GotoOptions{}); err == nil {
 					res = fmt.Sprintf(" -> %d %s", r.Status, strings.TrimPrefix(r.URL, base))
 				}
 			case "top":
-				_, err = p.Evaluate(ctx, s.a, nil)
+				_, err = p.Evaluate(ctx, a, nil)
 			case "topv":
-				res = " -> " + evalString(t, p, s.a, nil)
+				res = " -> " + evalString(t, p, a, nil)
 			case "frame":
-				_, err = frame().Evaluate(ctx, s.a, nil)
+				_, err = frame().Evaluate(ctx, a, nil)
 			case "f0", "f1":
-				_, err = p.Locator("iframe").Nth(int(s.k[1]-'0')).ContentFrame().Evaluate(ctx, s.a, nil)
+				_, err = p.Locator("iframe").Nth(int(s.k[1]-'0')).ContentFrame().Evaluate(ctx, a, nil)
 			case "framev":
 				var v json.RawMessage
-				if v, err = frame().Evaluate(ctx, s.a, nil); err == nil {
+				if v, err = frame().Evaluate(ctx, a, nil); err == nil {
 					var str string
 					err = json.Unmarshal(v, &str)
 					res = " -> " + str
 				}
 			case "g":
-				_, err = p.Frame(FrameOptions{Name: "g"}).Evaluate(ctx, s.a, nil)
+				_, err = p.Frame(FrameOptions{Name: "g"}).Evaluate(ctx, a, nil)
 			case "fclick":
-				err = frame().Locator(s.a).Click(ctx)
+				err = frame().Locator(a).Click(ctx)
 			case "back", "forward":
 				tctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 				var r *Response
@@ -211,7 +244,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			time.Sleep(400 * time.Millisecond)
 			out = append(out, fmt.Sprintf("%s %s %s%s", sq.name, s.k, s.a, res), "  top "+evalString(t, p, show, nil))
 			out = append(out, "  frame "+named("f"))
-			if sq.name == "U" || sq.name == "V" {
+			if sq.name == "U" || sq.name == "V" || sq.name[0] == 'S' {
 				n, err := p.Locator("iframe").Count(ctx)
 				if err != nil {
 					t.Fatal(err)

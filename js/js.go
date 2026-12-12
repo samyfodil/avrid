@@ -270,14 +270,15 @@ type Options struct {
 // The Flags package js keeps on nodes: a script that ran, as the HTML
 // standard's "already started", an element whose on* attributes are
 // compiled, a link element whose loading is followed, an image element
-// whose image data was updated, and a meta element whose pragma was
-// processed.
+// whose image data was updated, a meta element whose pragma was
+// processed, and an iframe a script put in the document.
 const (
 	flagRan page.Flags = 1 << iota
 	flagBound
 	flagLinked
 	flagImaged
 	flagPragma
+	flagScripted
 )
 
 // Runtime is a page's window: its scripts' realm.
@@ -1438,7 +1439,7 @@ func (r *Runtime) parsed(s page.Node, write func(string)) {
 		r.waiting[1] = append(r.waiting[1], s)
 	default:
 		r.writes = append(r.writes, write)
-		r.exec(s)
+		r.scripting(func() { r.exec(s) })
 		r.writes = r.writes[:len(r.writes)-1]
 	}
 }

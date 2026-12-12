@@ -544,7 +544,7 @@ func (r *Runtime) historyJSON(wjs.FunctionCall) (wjs.Value, error) {
 // Traverse goes to entry i of the session history of the window's
 // document, as History gives it, as the browser's back and forward
 // buttons do, reporting whether the document goes to another entry of
-// its own, rather than only its frames to theirs.
+// its own, or none does, rather than only its frames to theirs.
 func (r *Runtime) Traverse(i int) bool {
 	defer r.guard()
 	j := r.sess
@@ -555,9 +555,13 @@ func (r *Runtime) Traverse(i int) bool {
 	if i < 0 || i >= len(j.steps) || i == j.at {
 		return false
 	}
-	own := r.travel(i, r, true)
+	own, moved := r.travel(i, r, true)
 	if own >= 0 {
 		r.call(r.goHistory, r.val(own), r.val(true))
 	}
-	return own >= 0
+	// A step at which no window goes to another entry, as one of a frame
+	// gone, is gone to as Chrome goes to it: by a navigation of the page
+	// within its document, to the entry it is at
+	// (NavigationControllerImpl::NavigateToExistingPendingEntry).
+	return own >= 0 || !moved
 }

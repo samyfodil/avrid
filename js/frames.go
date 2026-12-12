@@ -640,6 +640,8 @@ func (r *Runtime) arrivedFrames() {
 		// The document takes its place in the session history before its
 		// scripts run.
 		opt.frame, opt.frameDoc = fd.path, r.frameArrived(fd, how, l.travel)
+		opt.History.Before, opt.History.After = r.frameSession(fd.path, opt.frameDoc, urlOrigin(l.at))
+		opt.Traverse = func(delta int) { child.traverseFrame(delta) }
 		var err error
 		child, err = parse(l.src, popt, opt, r.grp, fd.win)
 		if err != nil {

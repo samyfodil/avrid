@@ -523,3 +523,257 @@ B4 frame location.hash='b'
 B4 framev history.length + ' ' + location.href -> 2 about:blank#b
   top len=2 at=/pe2 state=null log: 
   frame len=2 at=blank#b state=null log: 
+NF goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+NF frame history.pushState(null,'','?a')
+  top len=3 at=/p state=null log: 
+  frame len=3 at=/f1?a state=null log: 
+NF frame location.href='/f2'
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f2 state=null log: doc /f2 4 null | load
+  seen GET /f2
+NF framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1,/f1?a,/f2 at 2 back=true fwd=false
+  top len=4 at=/p state=null log: 
+  frame len=4 at=/f2 state=null log: 
+NF topv navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /p at 0 back=false fwd=false
+  top len=4 at=/p state=null log: 
+  frame len=4 at=/f2 state=null log: 
+NF frame history.pushState(null,'','?b')
+  top len=5 at=/p state=null log: 
+  frame len=5 at=/f2?b state=null log: 
+NF framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1,/f1?a,/f2,/f2?b at 3 back=true fwd=false
+  top len=5 at=/p state=null log: 
+  frame len=5 at=/f2?b state=null log: 
+NF frame history.go(-2)
+  top len=5 at=/p state=null log: iframe load
+  frame len=5 at=/f1?a state=null log: doc /f1?a 5 null | load
+  seen GET /f1?a
+NF framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1,/f1?a,/f2,/f2?b at 1 back=true fwd=true
+  top len=5 at=/p state=null log: 
+  frame len=5 at=/f1?a state=null log: 
+NF frame history.back()
+  top len=5 at=/p state=null log: 
+  frame len=5 at=/f1 state=null log: popstate null /f1
+NF framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1,/f1?a,/f2,/f2?b at 0 back=false fwd=true
+  top len=5 at=/p state=null log: 
+  frame len=5 at=/f1 state=null log: 
+NF top history.go(3)
+  top len=5 at=/p state=null log: iframe load
+  frame len=5 at=/f2?b state=null log: doc /f2?b 5 null | load
+  seen GET /f2?b
+NF framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1,/f1?a,/f2,/f2?b at 3 back=true fwd=false
+  top len=5 at=/p state=null log: 
+  frame len=5 at=/f2?b state=null log: 
+NF top history.go(-2)
+  top len=5 at=/p state=null log: iframe load
+  frame len=5 at=/f1?a state=null log: doc /f1?a 5 null | load
+NF top history.pushState(null,'','?t')
+  top len=4 at=/p?t state=null log: 
+  frame len=4 at=/f1?a state=null log: 
+NF framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1,/f1?a at 1 back=true fwd=false
+  top len=4 at=/p?t state=null log: 
+  frame len=4 at=/f1?a state=null log: 
+NF topv navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /p,/p?t at 1 back=true fwd=false
+  top len=4 at=/p?t state=null log: 
+  frame len=4 at=/f1?a state=null log: 
+NX goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+NX frame location.href='/f2'
+  top len=3 at=/p state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  seen GET /f2
+NX frame location.href='XO/f3'
+  top len=4 at=/p state=null log: iframe load
+  frame len=4 at=/f3 state=null log: doc /f3 4 null | load
+  seen GET /f3
+NX framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> x/f3 at 0 back=false fwd=false
+  top len=4 at=/p state=null log: 
+  frame len=4 at=/f3 state=null log: 
+NX frame location.href='BO/f4'
+  top len=5 at=/p state=null log: iframe load
+  frame len=5 at=/f4 state=null log: doc /f4 5 null | load
+  seen GET /f4
+NX framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f4 at 0 back=false fwd=false
+  top len=5 at=/p state=null log: 
+  frame len=5 at=/f4 state=null log: 
+NX frame history.pushState(null,'','?c')
+  top len=6 at=/p state=null log: 
+  frame len=6 at=/f4?c state=null log: 
+NX framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f4,/f4?c at 1 back=true fwd=false
+  top len=6 at=/p state=null log: 
+  frame len=6 at=/f4?c state=null log: 
+NX top history.go(-2)
+  top len=6 at=/p state=null log: iframe load
+  frame len=6 at=/f3 state=null log: doc /f3 6 null | load
+NX framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> x/f3 at 0 back=false fwd=false
+  top len=6 at=/p state=null log: 
+  frame len=6 at=/f3 state=null log: 
+NX frame history.back()
+  top len=6 at=/p state=null log: iframe load
+  frame len=6 at=/f2 state=null log: doc /f2 6 null | load
+NX framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1,/f2 at 1 back=true fwd=false
+  top len=6 at=/p state=null log: 
+  frame len=6 at=/f2 state=null log: 
+NX topv navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /p at 0 back=false fwd=false
+  top len=6 at=/p state=null log: 
+  frame len=6 at=/f2 state=null log: 
+S1 goto /ps1
+  top len=2 at=/ps1 state=null log: iframe load
+  frame none
+  frames /f1
+S1 f0 location.href='/f2'
+  top len=3 at=/ps1 state=null log: iframe load
+  frame none
+  frames /f2
+  seen GET /f2
+S1 top location.href='/f9'
+  top len=4 at=/f9 state=null log: doc /f9 4 null | load
+  frame none
+  frames 
+  seen GET /f9
+S1 back  -> 200 /ps1
+  top len=4 at=/ps1 state=null log: iframe load
+  frame none
+  frames /f1
+  seen GET /f1
+S1 top history.back()
+  top len=4 at=/ps1 state=null log: 
+  frame none
+  frames /f1
+S1 forward  -> null
+  top len=4 at=/ps1 state=null log: 
+  frame none
+  frames /f1
+S1 forward  -> 200 /f9
+  top len=4 at=/f9 state=null log: doc /f9 4 null | load
+  frame none
+  frames 
+S1 back  -> 200 /ps1
+  top len=4 at=/ps1 state=null log: iframe load
+  frame none
+  frames /f1
+  seen GET /f1
+S2 goto /ps2
+  top len=2 at=/ps2 state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+  frames /f1
+S2 frame location.href='/f2'
+  top len=3 at=/ps2 state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  frames /f2
+  seen GET /f2
+S2 top location.href='/f9'
+  top len=4 at=/f9 state=null log: doc /f9 4 null | load
+  frame none
+  frames 
+  seen GET /f9
+S2 back  -> 200 /ps2
+  top len=4 at=/ps2 state=null log: iframe load
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+  frames /f1
+  seen GET /f1
+S2 framev navigation.entries().map(e => (e.url.includes('localhost') ? 'x' : '') + new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index + ' back=' + navigation.canGoBack + ' fwd=' + navigation.canGoForward -> /f1 at 0 back=false fwd=false
+  top len=4 at=/ps2 state=null log: 
+  frame len=4 at=/f1 state=null log: 
+  frames /f1
+S2 top history.back()
+  top len=4 at=/ps2 state=null log: 
+  frame len=4 at=/f1 state=null log: 
+  frames /f1
+S3 goto /ps3
+  top len=2 at=/ps3 state=null log: iframe load
+  frame none
+  frames /f1 /f5
+S3 f1 location.href='/f2'
+  top len=3 at=/ps3 state=null log: 
+  frame none
+  frames /f1 /f2
+  seen GET /f2
+S3 f0 location.href='/f3'
+  top len=4 at=/ps3 state=null log: iframe load
+  frame none
+  frames /f3 /f2
+  seen GET /f3
+S3 top location.href='/f9'
+  top len=5 at=/f9 state=null log: doc /f9 5 null | load
+  frame none
+  frames 
+  seen GET /f9
+S3 back  -> 200 /ps3
+  top len=5 at=/ps3 state=null log: iframe load
+  frame none
+  frames /f1 /f5
+  seen GET /f1
+  seen GET /f5
+S3 top history.back()
+  top len=5 at=/ps3 state=null log: 
+  frame none
+  frames /f1 /f5
+S4 goto /ps4
+  top len=2 at=/ps4 state=null log: iframe load
+  frame none
+  frames /f1 /f5
+S4 f1 location.href='/f2'
+  top len=3 at=/ps4 state=null log: 
+  frame none
+  frames /f1 /f2
+  seen GET /f2
+S4 f0 location.href='/f3'
+  top len=4 at=/ps4 state=null log: iframe load
+  frame none
+  frames /f3 /f2
+  seen GET /f3
+S4 top location.href='/f9'
+  top len=5 at=/f9 state=null log: doc /f9 5 null | load
+  frame none
+  frames 
+  seen GET /f9
+S4 back  -> 200 /ps4
+  top len=5 at=/ps4 state=null log: iframe load
+  frame none
+  frames /f3 /f5
+  seen GET /f5
+S4 top history.back()
+  top len=5 at=/ps4 state=null log: iframe load
+  frame none
+  frames /f1 /f5
+S5 goto /ps5
+  top len=2 at=/ps5 state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+  frames /f1
+S5 frame location.href='/f2'
+  top len=3 at=/ps5 state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  frames /f2
+  seen GET /f2
+S5 top location.href='/f9'
+  top len=4 at=/f9 state=null log: doc /f9 4 null | load
+  frame none
+  frames 
+  seen GET /f9
+S5 back  -> 200 /ps5
+  top len=4 at=/ps5 state=null log: iframe load
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+  frames /f1
+  seen GET /f1
+S6 goto /ps6
+  top len=2 at=/ps6 state=null log: 
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+  frames /f1
+S6 frame location.href='/f2'
+  top len=3 at=/ps6 state=null log: 
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  frames /f2
+  seen GET /f2
+S6 top location.href='/f9'
+  top len=4 at=/f9 state=null log: doc /f9 4 null | load
+  frame none
+  frames 
+  seen GET /f9
+S6 back  -> 200 /ps6
+  top len=4 at=/ps6 state=null log: 
+  frame len=4 at=/f1 state=null log: doc /f1 4 null | load
+  frames /f1
+  seen GET /f1

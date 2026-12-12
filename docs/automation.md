@@ -839,16 +839,19 @@ again by their paths, unique in the page as Chrome's unique names are: after tho
 they are in, their names, unless another frame of the page has the name, else their places among
 their documents' iframes, with a number after them if another frame has that path, so that two
 frames of one name, or a frame added after an earlier one went, each keep their own entries. A
-page gone back or forward to from another takes back its entries in the same way, its own and its
+frame a script makes, by `document.write` too, has a path no other has, as Chrome names a frame
+made while a script runs: a page gone back to, whose script makes it again, loads its `src` in it.
+A page gone back or forward to from another takes back its entries in the same way, its own and its
 frames'. A new entry, from the page or any of its frames, drops those ahead of it, from
 `history.length` and from the `navigation.entries()` of the page and of each frame, and from the
 entries a frame's document loaded again takes back. A removed frame's entries stay, and going to
-them moves through the history without showing anything else, as in Chrome. As Playwright's do,
-`Back` and `Forward` to an entry only a frame's navigation made wait for the page to navigate,
-which it does not, until they time out. A frame that shows about:blank makes no entries with
-`history.pushState` or fragments, and a frame's `navigation.entries()` has only those of its own
-document, where Chrome's has the frame's entries of its other documents of the same origin too.
-`TestFrameHistoryChrome` checks this against Playwright 1.58 in Chrome 143.
+them moves through the history without showing anything else, as in Chrome, and `Back` and
+`Forward` to them give no `Response`. As Playwright's do, `Back` and `Forward` to an entry only a
+frame's navigation made wait for the page to navigate, which it does not, until they time out. A
+frame's `navigation.entries()` has, with those of its own document, the frame's entries of its
+other documents next to them, up to one of another origin. A frame that shows about:blank makes
+no entries with `history.pushState` or fragments. `TestFrameHistoryChrome` checks this against
+Playwright 1.58 in Chrome 143.
 
 Each hop of a redirected request has the Referer its referrer policy gives from the one the hop
 before carried, its page's URL for the first, to the hop's URL, as in Chrome

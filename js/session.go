@@ -99,11 +99,23 @@ func with(frames map[string]frameEntry, frame string, e frameEntry, keep bool) m
 	return m
 }
 
+// scriptedFrames numbers the frames scripts make, for their paths.
+var scriptedFrames atomic.Uint64
+
 // framePath is the path of frame element el of r's document in the
 // session history: its name, if no other frame of the page has it, else
 // its place among the document's iframes, with a number after it if
 // another frame has that path, as Chrome makes its frames' names unique.
+// That of an iframe a script put in the document, as those of a
+// document document.open made all are, is a number no other has, as
+// Chrome names a frame made while a script runs
+// (UniqueNameHelper::GenerateNameForNewChildFrame): a document a
+// traversal loads again, whose scripts make it again, loads its src in it
+// rather than the entry it was at.
 func (r *Runtime) framePath(el page.Node) string {
+	if el.Flags()&flagScripted != 0 || r.reopened {
+		return r.atPath + "/*" + strconv.FormatUint(scriptedFrames.Add(1), 10)
+	}
 	names, paths := map[string]bool{}, map[string]bool{}
 	note := func(rt *Runtime) {
 		for _, fd := range rt.frames {
@@ -122,6 +134,26 @@ func (r *Runtime) framePath(el page.Node) string {
 		path = r.atPath + "/#" + strconv.Itoa(slices.Index(els, el)) + "~" + strconv.Itoa(k)
 	}
 	return path
+}
+
+// byScript marks iframes els as put in the document by a script.
+func byScript(els []page.Node) {
+	for _, el := range els {
+		el.SetFlags(el.Flags() | flagScripted)
+	}
+}
+
+// scripting runs run, a script the parser runs, marking the iframes put
+// in the document meanwhile, by document.write too, as a script's.
+func (r *Runtime) scripting(run func()) {
+	was, _ := r.page.Document().QuerySelectorAll("iframe")
+	run()
+	now, _ := r.page.Document().QuerySelectorAll("iframe")
+	for _, el := range now {
+		if !slices.Contains(was, el) {
+			byScript([]page.Node{el})
+		}
+	}
 }
 
 // joint is the joint session history of the top-level window r is in.
@@ -308,6 +340,70 @@ func (r *Runtime) frameArrived(fd *frameDoc, how Handling, travel *frameEntry) i
 	return at.doc
 }
 
+// frameSession is the entries of the documents other than doc, of origin
+// origin, that the frame at path was at in the joint session history
+// next to doc's own, before and after them, nearest last and first: the
+// entries the navigation API lists with the document's own, as Chrome's
+// NavigationControllerImpl::PopulateSingleNavigationApiHistoryEntryVector
+// gathers them, up to one of another origin.
+func (r *Runtime) frameSession(path string, doc int, origin string) (before, after []Entry) {
+	if origin == "null" {
+		return nil, nil
+	}
+	j := r.joint()
+	run := func(d int) []Entry {
+		var es []Entry
+		last := frameEntry{doc: doc, i: -1}
+		for k := j.at + d; k >= 0 && k < len(j.steps); k += d {
+			f, ok := j.steps[k].frames[path]
+			if !ok {
+				break
+			}
+			if f == last || f.doc == doc {
+				last = f
+				continue
+			}
+			last = f
+			own := j.left[f.doc]
+			if f.i >= len(own) || urlOrigin(own[f.i].URL) != origin {
+				break
+			}
+			es = append(es, own[f.i])
+		}
+		return es
+	}
+	before, after = run(-1), run(1)
+	slices.Reverse(before)
+	return before, after
+}
+
+// traverseFrame goes delta entries of other documents from those of its
+// document's own through the session history of the frame r's document
+// is in, to the nearest step that has the entry, as the navigation API
+// goes to one it lists.
+func (r *Runtime) traverseFrame(delta int) {
+	j, d := r.joint(), 1
+	if delta < 0 {
+		d, delta = -1, -delta
+	}
+	last := frameEntry{doc: r.doc, i: -1}
+	for k := j.at + d; k >= 0 && k < len(j.steps); k += d {
+		f, ok := j.steps[k].frames[r.atPath]
+		if !ok {
+			return
+		}
+		if f == last || f.doc == r.doc {
+			last = f
+			continue
+		}
+		last = f
+		if delta--; delta == 0 {
+			r.top().travel(k, nil, false)
+			return
+		}
+	}
+}
+
 // leftFrame keeps the entries of its own the document frame fd shows
 // has, as it is left, and those of its frames', to load them again with.
 func (r *Runtime) leftFrame(fd *frameDoc) {
@@ -377,7 +473,8 @@ func (r *Runtime) sessionGo(delta int, caller *Runtime) int {
 		}
 		return -1
 	default:
-		return t.travel(to, caller, false)
+		own, _ := t.travel(to, caller, false)
+		return own
 	}
 }
 
@@ -386,13 +483,15 @@ func (r *Runtime) sessionGo(delta int, caller *Runtime) int {
 // document, in a task of its own, or by loading the entry's document in
 // its frame again, as Chrome does with no back/forward cache. A frame
 // that has gone stays gone. The index of the entry of caller's document
-// it goes to comes back, for it to traverse to itself, or -1.
-func (r *Runtime) travel(to int, caller *Runtime, user bool) int {
+// it goes to comes back, for it to traverse to itself, or -1, and
+// whether any window goes to another entry.
+func (r *Runtime) travel(to int, caller *Runtime, user bool) (own int, moved bool) {
 	j := r.sess
 	from, s := j.steps[j.at], j.steps[to]
 	j.at = to
-	own := -1
+	own = -1
 	goTo := func(rt *Runtime, i int) {
+		moved = true
 		if rt == caller {
 			own = i
 			return
@@ -415,13 +514,21 @@ func (r *Runtime) travel(to int, caller *Runtime, user bool) int {
 		switch {
 		case fd == nil:
 		case fd.rt != nil && fd.ready == nil && fd.rt.doc == f.doc:
+			// A frame made after the step left, which has no entry there,
+			// stays if it is at the entry already.
+			if _, ok := from.frames[path]; !ok {
+				if at, _ := fd.rt.ownHistory(); at == f.i {
+					continue
+				}
+			}
 			goTo(fd.rt, f.i)
 		default:
+			moved = true
 			owner.reloadFrame(fd, f)
 			reloaded = append(reloaded, path)
 		}
 	}
-	return own
+	return own, moved
 }
 
 // frameAt is the frame at path, of r's document or its frames', and the

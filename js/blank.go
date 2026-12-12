@@ -318,18 +318,20 @@ func (r *Runtime) frameWindowOf(el page.Node) int {
 	return 0
 }
 
-// framesIn follows iframes, n or in n, going into the document: the
-// window's frame properties follow, and once scripts run each that shows
-// about:blank gets a new window and a load event, as in Chrome.
+// framesIn follows iframes, n or in n, that a script puts in the
+// document: the window's frame properties follow, and once scripts run
+// each that shows about:blank gets a new window and a load event, as in
+// Chrome.
 func (r *Runtime) framesIn(n page.Node) {
 	r.framesDue = true
-	r.renameFrames()
-	if !r.started {
-		return
-	}
 	els := []page.Node{n}
 	if n.LocalName() != "iframe" {
 		els, _ = n.QuerySelectorAll("iframe")
+	}
+	byScript(els)
+	r.renameFrames()
+	if !r.started {
+		return
 	}
 	for _, el := range els {
 		for _, b := range r.blanks {
