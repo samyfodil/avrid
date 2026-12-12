@@ -119,6 +119,16 @@ server /early: open protocol=""
 server /early: text early to server
 server /early: text z
 server /early: close 1000 "" clean=true
+== slow
+page: created 0 ws://HOST/slow true
+page: closing 2
+page: state 2
+route: page closed 3000 "early"
+== slowc
+page: created 0 ws://HOST/slowc true
+page: closing 2
+page: close 3000 "early" true 3
+page: state 3
 == worker
 page: worker got hello /wmock
 server /wmock: open protocol=""
@@ -141,6 +151,7 @@ route: routed ws://HOST/late2
 route mockonclose: page closed 0 ""
 route serverclose: server closed 0 ""
 route pageclose: page closed 0 ""
+route slow: page closed 0 ""
 == fresh
 page: created 0 ws://HOST/fresh true
 page: open 1 protocol= extensions=permessage-deflate

@@ -101,6 +101,12 @@ async function late(path) {
   await s.until('message'); s.ws.close(1000);
   await s.until('close'); return s.log;
 }
+async function connecting(path) {
+  const s = sock(path);
+  s.ws.close(3000, 'early'); s.log.push('closing ' + s.ws.readyState);
+  await s.sleep(600); s.log.push('state ' + s.ws.readyState);
+  return s.log;
+}
 let navs;
 async function nav() {
   navs = sock('/nav');

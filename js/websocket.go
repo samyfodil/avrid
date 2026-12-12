@@ -28,6 +28,10 @@ type SocketRequest struct {
 	Gone <-chan struct{}
 	// Worker reports whether a worker's script opens the socket.
 	Worker bool
+	// Closed is the code and reason the script closed the socket with
+	// while it opened, once the context of Options.Socket is done as it
+	// did, code websocket.CloseNoStatus for none.
+	Closed func() (code int, reason string)
 }
 
 // A Socket is the connection under a script's WebSocket, which one
@@ -97,14 +101,16 @@ type socket struct {
 	// fire tells the scripts of the socket's realm what happens to it:
 	// fire(kind, sent, ...), sent the bytes of their messages that went
 	// since it last told them, kind one of sent, open(protocol,
-	// extensions), message(data), closing and close(code, reason, clean,
-	// failed).
+	// extensions, routed), message(data), closing, error, close(code,
+	// reason, clean, failed) and closed(code, reason, wasClean, errored).
 	fire wjs.Value
 	// mu guards out, the messages and closing frame the scripts sent
-	// that are yet to go, which more signals.
-	mu   sync.Mutex
-	out  []outgoing
-	more chan struct{}
+	// that are yet to go, which more signals, and aborted, the closing
+	// frame of the scripts' close while it opened.
+	mu      sync.Mutex
+	out     []outgoing
+	aborted outgoing
+	more    chan struct{}
 	// sent is how many bytes of messages went since the scripts were
 	// last told.
 	sent atomic.Int64
@@ -158,6 +164,11 @@ func (r *Runtime) socketHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			r.sockets = map[int]*socket{}
 		}
 		r.sockets[s.id] = s
+		req.Closed = func() (int, string) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.aborted.code, s.aborted.reason
+		}
 		panics.Go(func() { r.runSocket(ctx, s, req) }, func(err error) {
 			r.socketEvent(s, "close", websocket.CloseAbnormal, "", false, true)
 			r.failLater(err)
@@ -179,7 +190,8 @@ func (r *Runtime) socketHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		return undef, nil
 	})
 	// wsClose(id, code, reason) starts the closing handshake, with no
-	// status for code 1005, and wsAbort(id) fails a socket opening.
+	// status for code 1005, and wsAbort(id, code, reason) fails a socket
+	// opening, or has its route told of the close.
 	set("wsClose", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if s := r.socketOf(c.Argument(0)); s != nil {
 			code, _ := c.Argument(1).ToNumber()
@@ -189,6 +201,10 @@ func (r *Runtime) socketHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 	})
 	set("wsAbort", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if s := r.socketOf(c.Argument(0)); s != nil {
+			code, _ := c.Argument(1).ToNumber()
+			s.mu.Lock()
+			s.aborted = outgoing{code: int(code), reason: c.Argument(2).String()}
+			s.mu.Unlock()
 			s.cancel()
 		}
 		return undef, nil
@@ -313,14 +329,14 @@ func (r *Runtime) socketEvent(s *socket, kind string, args ...any) {
 
 // socketClose closes the runtime's sockets, as it goes away.
 func (r *Runtime) socketClose() {
-	for _, s := range r.sockets {
-		s.cancel()
-	}
-	r.sockets = nil
 	if r.socketGone != nil {
 		close(r.socketGone)
 		r.socketGone = nil
 	}
+	for _, s := range r.sockets {
+		s.cancel()
+	}
+	r.sockets = nil
 }
 
 // dialSocket opens the WebSocket req asks for with the least of a

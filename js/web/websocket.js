@@ -122,7 +122,7 @@ class WebSocket extends g.EventTarget {
 		if (s.state === CONNECTING) {
 			s.state = CLOSING;
 			s.aborted = true;
-			h.wsAbort(s.id);
+			h.wsAbort(s.id, c, r);
 			return;
 		}
 		s.state = CLOSING;

@@ -549,7 +549,8 @@ are not routed. The handler gets a `WebSocketRoute`, the page's side of the sock
 
 - Until the handler calls `ConnectToServer`, the socket is a mock: it opens once the handler
   returns, or as the route first sends it a message, with the first subprotocol the page asked for
-  and no extensions, and what the page sends goes to the `OnMessage` handler, if any.
+  and no extensions, and what the page sends goes to the `OnMessage` handler, if any. A close of
+  the page's before it opens goes to the route as any other does.
 - `ConnectToServer` opens the socket to the server as the page would have, with its cookies, and
   is the server's side of the route. The page's socket opens with the server's, with its
   subprotocol and extensions, unless the route sent the page a message first. From then each
@@ -562,14 +563,16 @@ are not routed. The handler gets a `WebSocketRoute`, the page's side of the sock
   and its `bufferedAmount` stays 0, as Playwright's mock has them. Once both sides have closed,
   what the route does to them is lost.
 - What `OnMessage` and `OnClose` are told of runs one at a time, in order, on a goroutine of the
-  socket's, from when the route's handler returns. As the page's document goes away, the socket
+  socket's, from when the route's handler returns, where Playwright's run while an async handler
+  awaits. As the page's document goes away, the socket
   to the server closes with 1001, and both sides' `OnClose` handlers of each socket the document
   routed, closed or not, are told code 0, as Playwright tells them.
 
 `TestRouteWebSocketChrome` checks this against Chrome 143 through Playwright 1.58, in process and
 in a child process: mocked sockets, passing through, messages rewritten each way, text and binary,
-closes by the page, the server and the route with codes and reasons, a refused server, a worker's
-socket, the document going away, and documents loaded before and after a route was set up.
+closes by the page, the server and the route with codes and reasons, the page's as its socket
+opens, a refused server, a worker's socket, the document going away, and documents loaded before
+and after a route was set up.
 
 avrid enforces CORS on a page's http and https requests as Chrome does. While any route is set up
 it does as Playwright has Chrome do: a request that needs a preflight is let through without one

@@ -345,8 +345,8 @@ func (m *mockSocket) push(it socketItem) {
 }
 
 // wait is the page's socket once it opens, or how it closed before it
-// did, or ctx's error once ctx is done, as the page gave up on it. From
-// then on the socket leaves as its document goes away.
+// did, or an error once its document went away. From then on the socket
+// leaves as its document goes away.
 func (m *mockSocket) wait(ctx context.Context) (js.Socket, error) {
 	if gone := m.req.Gone; gone != nil {
 		panics.Go(func() {
@@ -354,6 +354,7 @@ func (m *mockSocket) wait(ctx context.Context) (js.Socket, error) {
 			m.leave()
 		}, func(error) {})
 	}
+	done := ctx.Done()
 	for {
 		m.mu.Lock()
 		errored := false
@@ -373,12 +374,29 @@ func (m *mockSocket) wait(ctx context.Context) (js.Socket, error) {
 				return nil, &c
 			}
 		}
+		gone := m.gone
 		m.mu.Unlock()
+		if gone {
+			return nil, errors.New("browser: the socket's document went away")
+		}
 		select {
 		case <-m.wake:
-		case <-ctx.Done():
-			m.WriteClose(websocket.CloseNoStatus, "")
-			return nil, ctx.Err()
+		case <-done:
+			// The page closed the socket as it opened, which the route
+			// is told of, as Playwright's mock tells it, and the socket
+			// waits for it to answer; unless its document went away.
+			select {
+			case <-m.req.Gone:
+				m.leave()
+				return nil, ctx.Err()
+			default:
+			}
+			done = nil
+			code, reason := websocket.CloseNoStatus, ""
+			if m.req.Closed != nil {
+				code, reason = m.req.Closed()
+			}
+			m.WriteClose(code, reason)
 		}
 	}
 }
@@ -480,6 +498,10 @@ func (m *mockSocket) leave() {
 		return
 	}
 	m.gone = true
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
 	m.tell(socketEvent{kind: pageClosed, wasClean: true})
 	m.tell(socketEvent{kind: serverClosed, wasClean: true})
 	m.tell(socketEvent{kind: socketEnded})
