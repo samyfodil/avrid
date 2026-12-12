@@ -106,7 +106,57 @@ func (p *Page) referrerMeta(n dom.Ref) {
 	}
 	if v, ok := MetaReferrerPolicy(string(content)); ok {
 		p.opt.ReferrerPolicy = v
+		return
 	}
+	// Blink's ExecutionContext::ParseAndSetReferrerPolicy logs what it
+	// cannot read.
+	reason := "A policy specified by a meta element must contain only one token."
+	if !strings.Contains(string(content), ",") {
+		reason = "The value '" + string(content) + "' is not one of 'always', 'default', 'never', 'origin-when-crossorigin', " + policyList + "."
+	}
+	p.Console("error", "Failed to set referrer policy: "+reason+" The referrer policy has been left unchanged.")
+}
+
+// policyList is how Chrome lists the referrer policies it knows in the
+// errors it logs.
+const policyList = "'no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', " +
+	"'strict-origin', 'strict-origin-when-cross-origin', or 'unsafe-url'"
+
+// HeaderReferrerPolicyError is the error Chrome logs to the console of a
+// document whose Referrer-Policy header values vs set no referrer policy,
+// "" for none or for values that set one.
+func HeaderReferrerPolicyError(vs []string) string {
+	v := strings.Join(vs, ", ")
+	if v == "" || HeaderReferrerPolicy(vs) != "" {
+		return ""
+	}
+	return "Failed to set referrer policy: The value '" + v + "' is not one of " + policyList + ". The referrer policy has been left unchanged."
+}
+
+// OnConsole has fn take what the page logs to the console, as Blink logs
+// a <meta name=referrer> it cannot read: at once what it logged before,
+// the last 64 of it.
+func (p *Page) OnConsole(fn func(level, msg string)) {
+	p.onConsole = fn
+	if fn == nil {
+		return
+	}
+	for _, m := range p.logged {
+		fn(m[0], m[1])
+	}
+	p.logged = nil
+}
+
+// Console logs msg at level to the page's console.
+func (p *Page) Console(level, msg string) {
+	if p.onConsole == nil {
+		if len(p.logged) == 64 {
+			p.logged = p.logged[1:]
+		}
+		p.logged = append(p.logged, [2]string{level, msg})
+		return
+	}
+	p.onConsole(level, msg)
 }
 
 // referrerMetasIn is referrerMeta for the meta elements in the subtree

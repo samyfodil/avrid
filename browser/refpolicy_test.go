@@ -14,18 +14,19 @@ import (
 	"time"
 )
 
-// TestReferrerPolicyChrome checks the Referer of each request and the
-// document.referrer of each document against Chrome 143 through Playwright
-// 1.58, by referrer policy: the document's, from its Referrer-Policy
-// header, the last it knows of a list, none from one with a token it
-// cannot read, or from <meta name=referrer>, one token, its legacy
-// keywords too, as it is put in the document or changed, which an image a
-// script makes goes by once the script is done, and inherited by a srcdoc
-// frame; an element's referrerpolicy and rel=noreferrer, on images,
-// scripts, style sheets, links at the top and into frames, and frames, and
-// a form's rel=noreferrer, which Chrome leaves alone; fetch's and
-// Request's referrerPolicy and referrer, their errors and what they give
-// back; the one a style sheet's own requests have, from its URL, by its
+// TestReferrerPolicyChrome checks the Referer of each request, the
+// document.referrer of each document and the errors logged to the console
+// against Chrome 143 through Playwright 1.58, by referrer policy: the
+// document's, from its Referrer-Policy header, the last it knows of a
+// list, none from one with a token it cannot read, or from <meta
+// name=referrer>, one token, its legacy keywords too, as it is put in the
+// document or changed, which an image a script makes goes by once the
+// script is done, and inherited by a srcdoc frame; an element's
+// referrerpolicy and rel=noreferrer, on images, scripts, style sheets,
+// links at the top and into frames, and frames, and a form's
+// rel=noreferrer, which Chrome leaves alone; fetch's and Request's
+// referrerPolicy and referrer, their errors and what they give back; the
+// one a style sheet's own requests have, from its URL, by its
 // Referrer-Policy header or the default one; and the one a redirect's
 // Referrer-Policy header sets for the next hop, and the document.referrer
 // of a document it leads to. Each page of testdata/refpolicy/pages.json is
@@ -77,6 +78,11 @@ func TestReferrerPolicyChrome(t *testing.T) {
 	defer srv.Close()
 	port = srv.URL[strings.LastIndexByte(srv.URL, ':')+1:]
 	p := newAutomatedOn(t, ContextOptions{}, srv)
+	p.OnConsole(func(m ConsoleMessage) {
+		mu.Lock()
+		seen = append(seen, strings.ReplaceAll("console "+m.Level+" "+m.Text, port, "P"))
+		mu.Unlock()
+	})
 	for _, name := range slices.Sorted(func(yield func(string) bool) {
 		for k := range pages {
 			if !yield(k) {

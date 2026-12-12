@@ -861,9 +861,9 @@ both. A style sheet's own requests, its imports, fonts and images, have its URL 
 by the policy its own `Referrer-Policy` header gives it, else the default one. `fetch` and
 `Request` take `referrerPolicy` and `referrer`, with Chrome's errors, and give them back; `fetch`
 takes the document's policy as it is called, and an image a script makes the one it has once the
-script is done. `TestReferrerPolicyChrome` checks all of this against Chrome 143 through Playwright
-1.58. Not there yet: `noreferrer` in `window.open`, and the console error Chrome logs for a
-`<meta name=referrer>` it cannot read.
+script is done. A header or `<meta name=referrer>` that sets no policy logs Chrome's error to the
+console. `TestReferrerPolicyChrome` checks all of this against Chrome 143 through Playwright 1.58.
+Not there yet: `noreferrer` in `window.open`.
 
 ## Back, forward and reload
 

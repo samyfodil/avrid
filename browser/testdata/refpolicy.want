@@ -56,6 +56,10 @@
 127.0.0.1:P/sbg.png ref=http://127.0.0.1:P/s.css
 127.0.0.1:P/sbg2.png ref=-
 127.0.0.1:P/sbg4.png ref=http://127.0.0.1:P/s.css?rp=bogus&i=sbg4.png&s=b
+console error Failed to set referrer policy: A policy specified by a meta element must contain only one token. The referrer policy has been left unchanged.
+console error Failed to set referrer policy: A policy specified by a meta element must contain only one token. The referrer policy has been left unchanged.
+console error Failed to set referrer policy: The value 'bogus' is not one of 'always', 'default', 'never', 'origin-when-crossorigin', 'no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', or 'unsafe-url'. The referrer policy has been left unchanged.
+console error Failed to set referrer policy: The value 'same-origin, b@d' is not one of 'no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', or 'unsafe-url'. The referrer policy has been left unchanged.
 localhost:P/a11 ref=-
 localhost:P/a2 ref=http://127.0.0.1:P/
 localhost:P/a4 ref=-

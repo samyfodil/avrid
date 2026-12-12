@@ -452,6 +452,9 @@ func (b *Tab) start(to navigation, from string) {
 				popt.ReferrerPolicy = page.HeaderReferrerPolicy(l.reply.Header.Values("Referrer-Policy"))
 			}
 			rt, err = js.Parse(src, popt, opt)
+			if msg := page.HeaderReferrerPolicyError(l.reply.Header.Values("Referrer-Policy")); err == nil && msg != "" {
+				rt.Page().Console("error", msg)
+			}
 			return nil
 		}); perr != nil {
 			err = nil

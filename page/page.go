@@ -249,6 +249,10 @@ type Page struct {
 	// onNavigate takes the URL a link the user follows, or a form that
 	// gets, goes to, the target it names and the link or submitter.
 	onNavigate func(from Node, url, target string)
+	// onConsole takes what the page logs to the console, and logged
+	// holds what it logged before there was onConsole to take it.
+	onConsole func(level, msg string)
+	logged    [][2]string
 	// liveFrames are the pages shown live in frame elements, by element.
 	liveFrames map[dom.Ref]*Page
 	// onPost takes where a form that posts goes, its target and

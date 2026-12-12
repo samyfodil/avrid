@@ -650,6 +650,9 @@ func (r *Runtime) arrivedFrames() {
 			continue
 		}
 		fd.rt = child
+		if msg := page.HeaderReferrerPolicyError(l.header.Values("Referrer-Policy")); msg != "" {
+			child.page.Console("error", msg)
+		}
 		if nav != nil {
 			nav.Done, nav.Runtime, nav.URL, nav.Status, nav.StatusText, nav.Header = true, child, l.at, l.status, l.statusText, l.header
 		}

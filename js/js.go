@@ -698,6 +698,7 @@ func newWindow(p *page.Page, opt Options, grp *group, win int) (*Runtime, error)
 	}
 	r.restoreHistory(false)
 	p.OnNavigate(r.followFrom)
+	p.OnConsole(r.opt.Console)
 	p.OnPost(r.postFrom)
 	return r, nil
 }
