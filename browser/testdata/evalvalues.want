@@ -1,0 +1,39 @@
+window => "ref: <Window>"
+document => "ref: <Document>"
+document.body => "ref: <Node>"
+document.body.firstChild.firstChild => "ref: <Node>"
+({w: window, n: [document.body]}) => {"w":"ref: <Window>","n":["ref: <Node>"]}
+(() => { const o = {a: 1}; o.self = o; return o; })() => {"a":1,"self":null}
+(() => { const o = {a: 1}; return [o, o, {o}]; })() => [{"a":1},{"a":1},{"o":{"a":1}}]
+[1, undefined, NaN, Infinity, -0, 1n, -2n, null, () => 1, Symbol()] => [1,null,null,null,0,1,-2,null,null,null]
+({u: undefined, f() {}, n: NaN, b: 10n ** 20n}) => {"n":null,"b":100000000000000000000}
+new Error("boom") => {"name":"Error"}
+new TypeError("t") => {"name":"TypeError"}
+new Map([[1, 2]]) => {}
+new Set([1]) => {}
+Symbol("s") => <undefined>
+({f() {}, g: () => 1}) => {}
+undefined => <undefined>
+null => null
+"s" => "s"
+-0 => 0
+NaN => null
+5n => 5
+new Date(0) => "1970-01-01T00:00:00.000Z"
+({d: new Date(1e12)}) => {"d":"2001-09-09T01:46:40.000Z"}
+/re/g => {}
+new URL("http://x/y?z#w") => "http://x/y?z#w"
+new Uint8Array([1,2]) => {"0":1,"1":2}
+new Float64Array([1.5, NaN]) => {"0":1.5,"1":null}
+new BigInt64Array([3n]) => {"0":3}
+({toJSON() { return 5; }, a: 1}) => {"toJSON":{},"a":1}
+new (class K { constructor() { this.k = 1; } toJSON() { return 7; } }) => {"k":1}
+Object.create(null) => {}
+({get g() { return 1; }, get t() { throw 1; }}) => {"g":1}
+document.querySelectorAll("p") => {"0":"ref: <Node>"}
+new ArrayBuffer(2) => {}
+new DataView(new ArrayBuffer(2)) => {}
+[,1] => [null,1]
+Object.assign([1], {x: 2}) => [1]
+Promise.resolve({p: 1}) => {"p":1}
+({nested: {deep: [window, {doc: document}]}}) => {"nested":{"deep":["ref: <Window>",{"doc":"ref: <Document>"}]}}

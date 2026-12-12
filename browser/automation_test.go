@@ -313,8 +313,8 @@ func TestEvaluate(t *testing.T) {
 			t.Errorf("%s: %#v", src, err)
 		}
 	}
-	if _, err := p.Evaluate(ctx, "({a: 1n})", nil); err == nil {
-		t.Error("a BigInt was taken as JSON")
+	if v, err := p.Evaluate(ctx, "({a: 12345678901234567890n})", nil); err != nil || string(v) != `{"a":12345678901234567890}` {
+		t.Errorf("a BigInt: %s, %v", v, err)
 	}
 	if _, err := p.Evaluate(ctx, "1 +", nil); err == nil {
 		t.Error("a syntax error was taken")

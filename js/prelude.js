@@ -10,6 +10,74 @@ const S = shared || {};
 const { stringify: toJSON, parse: fromJSON } = JSON;
 const thenOf = Promise.prototype.then, resolved = Promise.resolve.bind(Promise), globalEval = eval;
 
+// asJSON is v as JSON, as a script stringifies what Playwright's evaluate
+// gives of it: a window, a document and a node are "ref: <Window>",
+// "ref: <Document>" and "ref: <Node>"; an object is its own enumerable
+// keys, read through its getters, and a toJSON method of its own {}; a
+// date and a URL are their strings, an error its name, a regular
+// expression {}, a typed array an object of its indices; undefined, a function and a
+// symbol are left out, null in an array, and so are NaN and the
+// infinities. Of what JSON cannot hold, an object's reference back to one
+// it is in is null, and a BigInt its number.
+const asJSON = (() => {
+	const keysOf = Object.keys, isArray = Array.isArray, isView = ArrayBuffer.isView, call = Function.prototype.call;
+	const tagOf = call.bind(Object.prototype.toString), dateJSON = call.bind(Date.prototype.toJSON);
+	const is = (v, name) => typeof g[name] === 'function' && v instanceof g[name];
+	return v => {
+		const path = new Set();
+		const walk = v => {
+			switch (typeof v) {
+			case 'undefined': case 'symbol': case 'function': return undefined;
+			case 'boolean': return v ? 'true' : 'false';
+			case 'number': return Number.isFinite(v) ? toJSON(v) : 'null';
+			case 'string': return toJSON(v);
+			case 'bigint': return String(v);
+			}
+			if (v === null) return 'null';
+			if (is(v, 'Window')) return '"ref: <Window>"';
+			if (is(v, 'Document')) return '"ref: <Document>"';
+			if (is(v, 'Node')) return '"ref: <Node>"';
+			const tag = tagOf(v);
+			if (v instanceof Error || tag === '[object Error]') {
+				// Playwright makes the error anew and gives it the name.
+				const n = walk(v.name);
+				return n === undefined ? '{}' : '{"name":' + n + '}';
+			}
+			if (v instanceof RegExp || tag === '[object RegExp]') return '{}';
+			if (v instanceof Date || tag === '[object Date]') {
+				const d = dateJSON(v);
+				return d === null ? 'null' : toJSON(d);
+			}
+			if (is(v, 'URL')) return toJSON(v.href);
+			if (path.has(v)) return 'null';
+			path.add(v);
+			try {
+				if (isArray(v)) {
+					const out = [];
+					for (let i = 0; i < v.length; i++) out.push(walk(v[i]) ?? 'null');
+					return '[' + out.join(',') + ']';
+				}
+				const out = [];
+				const typed = isView(v) && !(v instanceof DataView);
+				for (const k of typed ? Array.from({ length: v.length }, (_, i) => String(i)) : keysOf(v)) {
+					let x;
+					try {
+						x = v[k];
+					} catch {
+						continue;
+					}
+					const s = k === 'toJSON' && typeof x === 'function' ? '{}' : walk(x);
+					if (s !== undefined) out.push(toJSON(k) + ':' + s);
+				}
+				return '{' + out.join(',') + '}';
+			} finally {
+				path.delete(v);
+			}
+		};
+		return walk(v);
+	};
+})();
+
 const WINDOW = h.window;
 // winRefs is the handle of the event target of each window's global
 // object, winOf the global of each, and makers what makes, in the realm of
@@ -11477,7 +11545,7 @@ return {
 			thenOf.call(resolved(v), x => {
 				let s;
 				try {
-					s = toJSON(x);
+					s = asJSON(x);
 				} catch (e) {
 					thrown(e);
 					return;
