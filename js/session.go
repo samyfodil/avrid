@@ -190,7 +190,13 @@ func (r *Runtime) pushStep(s step, frame bool) {
 			delete(j.left, doc)
 		}
 	}
-	if frame && t.opt.URLChanged != nil {
+	if !frame {
+		return
+	}
+	if !t.prune.IsUndefined() {
+		t.call(t.prune)
+	}
+	if t.opt.URLChanged != nil {
 		t.opt.URLChanged(t.page.URL(), true)
 	}
 }

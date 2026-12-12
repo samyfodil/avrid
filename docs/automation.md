@@ -831,8 +831,9 @@ cache with the entries of its own and the states it had, so that its other entri
 that document again, and its frames at their entries rather than their `src`. Frames are found
 again by their paths, as Chrome's unique names find them: their names, or their places among
 their documents' iframes, after those of the frames they are in. A page gone back or forward to
-from another takes back its entries in the same way, its own and its frames'. A new entry drops
-those ahead of it. A removed frame's entries stay, and going to them moves through the history
+from another takes back its entries in the same way, its own and its frames'. A new entry, a
+frame's too, drops those ahead of it, from `history.length` and from the page's
+`navigation.entries()`. A removed frame's entries stay, and going to them moves through the history
 without showing anything else, as in Chrome. As Playwright's do, `Back` and `Forward` to an
 entry only a frame's navigation made wait for the page to navigate, which it does not, until
 they time out. A frame that shows about:blank makes no entries with `history.pushState` or

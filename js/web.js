@@ -5577,6 +5577,12 @@ const historyAt = () => {
 	return [JSON.stringify({ at: current, entries: list }), entries.map(e => [e.state, e.navState])];
 };
 const go = (i, user) => traverse(i, { user });
+// prune drops the entries ahead of the current one, as a frame's new
+// entry drops them.
+const prune = () => {
+	entries.splice(current + 1);
+	after.splice(0);
+};
 const indicate = () => {
 	if (here().href.includes('#')) scrollToFragment(here().hash.slice(1), false);
 };
@@ -5610,5 +5616,5 @@ function plan(form, go, drop = () => {}) {
 }
 
 return { clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
-	historyAt, go, indicate, refresh, loaded };
+	historyAt, go, prune, indicate, refresh, loaded };
 })

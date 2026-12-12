@@ -287,6 +287,37 @@ R forward  -> timeout
 R forward  -> null
   top len=4 at=/p?t state={"t":1} log: popstate {"t":1} /p?t
   frame len=4 at=/f1 state=null log: 
+N goto /p
+  top len=2 at=/p state=null log: iframe load
+  frame len=2 at=/f1 state=null log: doc /f1 2 null | load
+N top history.pushState(null,'','?a')
+  top len=3 at=/p?a state=null log: 
+  frame len=3 at=/f1 state=null log: 
+N top history.back()
+  top len=3 at=/p state=null log: popstate null /p
+  frame len=3 at=/f1 state=null log: 
+N topv navigation.entries().map(e => new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index -> /p,/p?a at 0
+  top len=3 at=/p state=null log: 
+  frame len=3 at=/f1 state=null log: 
+N frame location.href='/f2'
+  top len=3 at=/p state=null log: iframe load
+  frame len=3 at=/f2 state=null log: doc /f2 3 null | load
+  seen GET /f2
+N topv navigation.entries().map(e => new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index -> /p at 0
+  top len=3 at=/p state=null log: 
+  frame len=3 at=/f2 state=null log: 
+N top history.pushState(null,'','?b')
+  top len=4 at=/p?b state=null log: 
+  frame len=4 at=/f2 state=null log: 
+N topv navigation.entries().map(e => new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index -> /p,/p?b at 1
+  top len=4 at=/p?b state=null log: 
+  frame len=4 at=/f2 state=null log: 
+N top history.go(-1)
+  top len=4 at=/p state=null log: popstate null /p
+  frame len=4 at=/f2 state=null log: 
+N topv navigation.entries().map(e => new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index -> /p,/p?b at 0
+  top len=4 at=/p state=null log: 
+  frame len=4 at=/f2 state=null log: 
 H2 goto /p
   top len=2 at=/p state=null log: iframe load
   frame len=2 at=/f1 state=null log: doc /f1 2 null | load

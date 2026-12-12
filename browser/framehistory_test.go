@@ -18,9 +18,10 @@ import (
 // location, their src, forms, the history API and fragments, and
 // traverses the session history from the page and from the frames and
 // with Page.Back and Page.Forward, within the page, back to it from
-// another and after Page.Reload, checking history.length in each document, where it is, its
-// state, its events and the requests at each step against what
-// Playwright 1.58 makes of Chrome 143 (zz_loc/fhist/want.mjs).
+// another and after Page.Reload, checking history.length in each
+// document, where it is, its state, its events, the navigation API's
+// entries and the requests at each step against what Playwright 1.58
+// makes of Chrome 143 (zz_loc/fhist/want.mjs).
 func TestFrameHistoryChrome(t *testing.T) {
 	frameDoc := func(p string) string {
 		return `<!doctype html><title>` + p + `</title><a id=l href=/f2>l</a><form action=/f4><input name=q value=1></form>
@@ -74,6 +75,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 	defer b.Close()
 	base := srv.URL
 	type act struct{ k, a string }
+	const navEntries = "navigation.entries().map(e => new URL(e.url).pathname + new URL(e.url).search).join(',') + ' at ' + navigation.currentEntry.index"
 	seqs := []struct {
 		name  string
 		steps []act
@@ -98,6 +100,8 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			{"back", ""}, {"back", ""}, {"forward", ""}, {"top", "history.go(2)"}, {"back", ""}}},
 		{"R", []act{{"goto", "/p"}, {"frame", "location.href='/f2'"}, {"top", "history.pushState({t:1},'','?t')"}, {"reload", ""}, {"back", ""}, {"back", ""},
 			{"forward", ""}, {"forward", ""}}},
+		{"N", []act{{"goto", "/p"}, {"top", "history.pushState(null,'','?a')"}, {"top", "history.back()"}, {"topv", navEntries}, {"frame", "location.href='/f2'"},
+			{"topv", navEntries}, {"top", "history.pushState(null,'','?b')"}, {"topv", navEntries}, {"top", "history.go(-1)"}, {"topv", navEntries}}},
 		{"H2", []act{{"goto", "/p"}, {"top", "history.pushState({t:1},'','?t')"}, {"top", "location.href='/f9'"}, {"back", ""}, {"back", ""}, {"forward", ""},
 			{"top", "history.go(-1)"}}},
 	}
@@ -142,6 +146,8 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 				}
 			case "top":
 				_, err = p.Evaluate(ctx, s.a, nil)
+			case "topv":
+				res = " -> " + evalString(t, p, s.a, nil)
 			case "frame":
 				_, err = frame().Evaluate(ctx, s.a, nil)
 			case "g":

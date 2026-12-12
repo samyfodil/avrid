@@ -368,9 +368,10 @@ type Runtime struct {
 	// goTo is web.js's, which navigates the window as a link followed
 	// does, and goPost as a form that posts, the body of each kept in
 	// posts until it lets it go; historyAt and goHistory give where its
-	// session history is and traverse it; indicate finds the element the
-	// fragment of the document's URL indicates once it is parsed.
-	goTo, goPost, historyAt, goHistory, indicate wjs.Value
+	// session history is and traverse it, and prune drops its entries
+	// ahead; indicate finds the element the fragment of the document's URL
+	// indicates once it is parsed.
+	goTo, goPost, historyAt, goHistory, prune, indicate wjs.Value
 	// refresh declares a refresh, as a meta element or the Refresh header
 	// asks, which loadedHook starts once the document has loaded.
 	refresh, loadedHook wjs.Value

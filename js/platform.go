@@ -168,7 +168,7 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.animations, err = out.Get("animations"); err != nil {
 		return err
 	}
-	for name, v := range map[string]*wjs.Value{"navigate": &r.goTo, "historyAt": &r.historyAt, "go": &r.goHistory, "indicate": &r.indicate, "post": &r.goPost, "refresh": &r.refresh, "loaded": &r.loadedHook} {
+	for name, v := range map[string]*wjs.Value{"navigate": &r.goTo, "historyAt": &r.historyAt, "go": &r.goHistory, "prune": &r.prune, "indicate": &r.indicate, "post": &r.goPost, "refresh": &r.refresh, "loaded": &r.loadedHook} {
 		if *v, err = out.Get(name); err != nil {
 			return err
 		}
