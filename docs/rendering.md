@@ -82,6 +82,9 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
   `font-variant-ligatures` its discretionary and historical ligatures unless letters are spaced.
   `font-feature-settings` goes after the variants but before the position, and a value above 1
   picks that alternate. `font-variant-emoji` changes nothing.
+- Color bitmap glyphs (CBLC and CBDT) are drawn from the strike Fontations picks, scaled from it
+  as Skia scales it (mip level, then bilinear at each subpixel step), as premultiplied pixels
+  the text color's alpha fades but does not tint.
 
 ## Images
 

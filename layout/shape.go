@@ -325,7 +325,7 @@ func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFont
 		}
 	}
 	if fb := fallbackOf(r); fb != fallbackNone {
-		if fb == fallbackCJK && e.cjkText(text, start, end, o, s) {
+		if fb == fallbackCJK && e.cjkText(text, start, end, o, s) || fb == fallbackEmoji && e.emojiText(text, start, end, fonts, o, s) {
 			return
 		}
 		for i := start; i < end; {
@@ -378,6 +378,27 @@ func (e *engine) cjkText(text []byte, start, end int, o font.ShapeOptions, s *st
 		if g.ID == 0 {
 			r, _ := utf8.DecodeRune(text[g.Cluster:])
 			e.runGlyphs.Push(shaped{face: int32(a.face), adv: fallbackAdvance(r, fallbackCJK, s.Size), cluster: g.Cluster})
+			continue
+		}
+		e.pushGlyph(&a, &g, 0)
+	}
+	return true
+}
+
+// emojiText shapes text[start:end] in the system's emoji font, as Blink
+// falls back to it for emoji; it reports false if there is none.
+// Characters it lacks take the face's missing glyph.
+func (e *engine) emojiText(text []byte, start, end int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style) bool {
+	face := e.fc.Emoji()
+	if face < 0 {
+		return false
+	}
+	a := altFont{face: face, f: e.fc.Face(face)}
+	o.Scale, o.Round = textScale(s.Size, a.f), false
+	for _, g := range e.shaper.Shape(a.f, text, start, end, o) {
+		if g.ID == 0 {
+			r, _ := utf8.DecodeRune(text[g.Cluster:])
+			e.runGlyphs.Push(shaped{face: int32(fonts[0].face), adv: fallbackAdvance(r, fallbackOf(r), s.Size), cluster: g.Cluster})
 			continue
 		}
 		e.pushGlyph(&a, &g, 0)
@@ -644,7 +665,10 @@ func (e *engine) drawGlyph(gl *shaped, s *style.Style, x, baseline float32, colo
 		return
 	}
 	kind := CmdGlyph
-	if m.LCD {
+	switch {
+	case m.Color:
+		kind = CmdGlyphColor
+	case m.LCD:
 		kind = CmdGlyphLCD
 	}
 	iy := baseRow(baseline) + int32(math.Floor(float64(-gl.y)+0.5))

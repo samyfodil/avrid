@@ -36,6 +36,7 @@ type Font struct {
 	locaLong                bool
 	cmap                    []byte
 	math                    []byte // the MATH table
+	cblc, cbdt              []byte // color bitmaps (see bitmap)
 	data                    []byte // the font file its tables are slices of: the file, or what a web font unpacked to
 	face                    int    // its index in data, a collection's
 	size                    int    // the bytes it keeps, data's
@@ -123,10 +124,17 @@ func ParseFace(b []byte, i int) (*Font, error) {
 		}
 	}
 	glyf := tables["glyf"] != nil && tables["loca"] != nil
-	if !glyf && tables["CFF2"] == nil && tables["CFF "] == nil {
+	bitmaps := len(tables["CBLC"]) >= 8 && tables["CBDT"] != nil
+	if !glyf && tables["CFF2"] == nil && tables["CFF "] == nil && !bitmaps {
 		return nil, errors.New("font: no glyf or CFF outlines")
 	}
-	f := &Font{data: b, face: i, size: size, hmtx: tables["hmtx"], loca: tables["loca"], glyf: tables["glyf"], math: tables["MATH"], planCache: new(planCache)}
+	f := &Font{data: b, face: i, size: size, hmtx: tables["hmtx"], math: tables["MATH"], planCache: new(planCache)}
+	if glyf {
+		f.loca, f.glyf = tables["loca"], tables["glyf"]
+	}
+	if bitmaps {
+		f.cblc, f.cbdt = tables["CBLC"], tables["CBDT"]
+	}
 	head, hhea, maxp := tables["head"], tables["hhea"], tables["maxp"]
 	if len(head) < 54 || len(hhea) < 36 || len(maxp) < 6 {
 		return nil, errors.New("font: truncated head, hhea or maxp table")
@@ -170,6 +178,7 @@ func ParseFace(b []byte, i int) (*Font, error) {
 		if (f.numGlyphs+1)*locaEntry > len(f.loca) {
 			return nil, errors.New("font: loca shorter than numGlyphs")
 		}
+	case tables["CFF2"] == nil && tables["CFF "] == nil:
 	case tables["CFF2"] != nil:
 		var err error
 		if f.cff, err = parseCFF2(tables["CFF2"], int32(f.UnitsPerEm)); err != nil {
@@ -398,7 +407,7 @@ func (f *Font) Advance(g uint16) float32 {
 }
 
 func (f *Font) glyphData(g uint16) []byte {
-	if int(g) >= f.numGlyphs {
+	if int(g) >= f.numGlyphs || f.glyf == nil {
 		return nil
 	}
 	var lo, hi uint32

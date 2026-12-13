@@ -3,6 +3,7 @@ package font
 import (
 	"bytes"
 	"compress/gzip"
+	"image/color"
 	"io"
 	"os"
 	"testing"
@@ -34,6 +35,7 @@ func FuzzParse(f *testing.F) {
 	f.Add(testCFFFont(false))
 	f.Add(testCFFFont(true))
 	f.Add(buildTTC(testCFFFont(true), testCFFFont(false)))
+	f.Add(buildBitmapFont(f, 3, 5, color.NRGBA{10, 200, 30, 200}, 16, 109))
 	if b, err := os.ReadFile("testdata/cff2var.otf"); err == nil {
 		f.Add(b)
 	}

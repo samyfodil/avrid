@@ -1248,6 +1248,11 @@ func newAdvancer(f *Font, scale float32, round bool) advancer {
 
 func (a *advancer) advance(g uint16) float32 {
 	f := a.f
+	if f.cbdt != nil {
+		if v, ok := f.bitmapAdvance(g, mul(a.scale, f.UnitsPerEm)); ok {
+			return v
+		}
+	}
 	if a.hinted != 0 {
 		return float32(ttRound(ahFixedMul(int32(f.Advance(g)), a.hinted)) / 64)
 	}

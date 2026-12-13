@@ -2384,7 +2384,7 @@ func (o *orderer) initLayers() bool {
 		text := false
 		for i := range o.src {
 			switch c := &o.src[i]; c.Kind {
-			case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask:
+			case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdGlyphColor:
 				text = true
 			case CmdXform, cmdXform:
 				if c.Mask == 0 {
@@ -2466,7 +2466,7 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 			case CmdLayerEnd:
 				depth--
 				continue
-			case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask:
+			case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdGlyphColor:
 				glyph = true
 			}
 			if depth > 0 || !c.Draws() {

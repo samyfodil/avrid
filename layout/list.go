@@ -55,6 +55,9 @@ const (
 	// CmdGlyphLCDMask drawn through their grayscale coverage on any layer.
 	CmdGlyphGray
 	CmdGlyphGrayMask
+	// CmdGlyphColor is a color glyph from the font cache (see
+	// font.Glyph): its premultiplied pixels at the opacity Color>>24.
+	CmdGlyphColor
 	// CmdMaskTwo is CmdMask with, after its mask, a byte for each of its
 	// pixels, 1 where Skia's blitAntiH2 drew it, which blends otherwise.
 	CmdMaskTwo
@@ -209,7 +212,7 @@ func (c *Cmd) Draws() bool {
 	switch c.Kind {
 	case CmdRect:
 		return c.Color>>24 != 0
-	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdImage, CmdLayer, CmdLayerEnd, CmdShape, CmdShadow, CmdMask, CmdMaskTwo, CmdMaskPipe, CmdMaskFill, CmdXform, CmdBackdrop, CmdImageXf:
+	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdGlyphColor, CmdImage, CmdLayer, CmdLayerEnd, CmdShape, CmdShadow, CmdMask, CmdMaskTwo, CmdMaskPipe, CmdMaskFill, CmdXform, CmdBackdrop, CmdImageXf:
 		return true
 	}
 	return false

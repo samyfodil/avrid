@@ -35,7 +35,13 @@ func buildFont(glyphs [][]byte) []byte {
 		cmap = u16(cmap, v)
 	}
 
-	tables := map[string][]byte{"head": head, "hhea": hhea, "maxp": maxp, "hmtx": hmtx, "loca": loca, "glyf": glyf, "cmap": cmap}
+	return assemble(map[string][]byte{"head": head, "hhea": hhea, "maxp": maxp, "hmtx": hmtx, "loca": loca, "glyf": glyf, "cmap": cmap})
+}
+
+// assemble is a font file of tables.
+func assemble(tables map[string][]byte) []byte {
+	u16 := func(b []byte, v int) []byte { return binary.BigEndian.AppendUint16(b, uint16(v)) }
+	u32 := func(b []byte, v int) []byte { return binary.BigEndian.AppendUint32(b, uint32(v)) }
 	tags := make([]string, 0, len(tables))
 	for t := range tables {
 		tags = append(tags, t)

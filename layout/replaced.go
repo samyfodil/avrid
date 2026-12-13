@@ -1197,6 +1197,8 @@ func (e *engine) clip(c0 int, x0, y0, x1, y1 float32) {
 				c.Mask += pagemem.Ref(top * c.W)
 			case CmdGlyphLCD:
 				c.Mask += pagemem.Ref(top * int32(font.LCDStride(int(c.W))))
+			case CmdGlyphColor:
+				c.Mask += pagemem.Ref(4 * top * c.W)
 			}
 			c.Y, c.H = iy0, c.H-top
 		}

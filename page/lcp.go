@@ -142,7 +142,7 @@ func (p *Page) Paints(main float64, timed []Painted) (largest Painted, ok bool, 
 			if block != 0 && !s.text[block] {
 				word = i
 			}
-		case layout.CmdGlyph, layout.CmdGlyphLCD, layout.CmdGlyphLCDMask, layout.CmdGlyphGray, layout.CmdGlyphGrayMask:
+		case layout.CmdGlyph, layout.CmdGlyphLCD, layout.CmdGlyphLCDMask, layout.CmdGlyphGray, layout.CmdGlyphGrayMask, layout.CmdGlyphColor:
 			// A glyph emptied by its clips paints nothing, and its Clip is
 			// still the stream's, not an index of Clips.
 			if word < 0 || c.Color>>24 == 0 || painted[i>>6]&(1<<(i&63)) == 0 || !c.Draws() {
@@ -157,7 +157,7 @@ func (p *Page) Paints(main float64, timed []Painted) (largest Painted, ok bool, 
 				continue
 			}
 			g := [4]float64{float64(c.X), float64(c.Y), float64(c.X + c.W), float64(c.Y + c.H)}
-			if c.Kind != layout.CmdGlyph && c.W > 2 {
+			if c.Kind != layout.CmdGlyph && c.Kind != layout.CmdGlyphColor && c.W > 2 {
 				// An LCD mask is a pixel wider on each side than the glyph.
 				g[0], g[2] = g[0]+1, g[2]-1
 			}

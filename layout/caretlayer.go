@@ -249,8 +249,11 @@ func (e *engine) takeIn(chunk *caretLayer, c *Cmd, i uint32, b [4]int32, natives
 	case CmdBox:
 		chunk.text = true
 		chunk.onOpaque = chunk.onOpaque && containsRect(chunk.opaque, b)
-	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask:
+	case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdGlyphColor:
 		ink := [4]int32{b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1}
+		if c.Kind == CmdGlyphColor {
+			ink = b
+		}
 		chunk.text = true
 		chunk.onOpaque = chunk.onOpaque && containsRect(chunk.opaque, ink)
 		return true

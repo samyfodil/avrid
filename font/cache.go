@@ -22,6 +22,9 @@ type Glyph struct {
 	W, H      int16
 	Left, Top int16
 	LCD       bool // see LCD
+	// Color is set for a color glyph, whose mask is W×H premultiplied
+	// RGBA pixels drawn as they are, rather than coverage.
+	Color bool
 }
 
 // Key packs a glyph request: face, glyph, size in 64ths of a pixel, cut
@@ -57,18 +60,23 @@ type Cache struct {
 	arena   *pagemem.Arena // glyph masks
 	fonts   pagemem.Arena  // the font files of the faces, kept as long as the cache
 	scratch *pagemem.Arena // one glyph's outline and coverage, reset per glyph
+	images  *pagemem.Arena // one color glyph's image and its mip levels, reset per glyph
 	m       map[uint64]Glyph
-	xm      map[xformKey]Glyph
-	sm      map[strokeKey]Glyph
-	r       Raster
-	hinter  Hinter
-	filler  scan.Filler
-	path    scan.Path
-	path2   scan.Path
-	stroker scan.Stroker
-	dasher  scan.Dasher
-	stroked scan.Path
-	dashed  scan.Path
+	// emoji is the system's emoji font's face, -1 if it has none, once
+	// emojiOnce has run (see Emoji).
+	emoji     int
+	emojiOnce sync.Once
+	xm        map[xformKey]Glyph
+	sm        map[strokeKey]Glyph
+	r         Raster
+	hinter    Hinter
+	filler    scan.Filler
+	path      scan.Path
+	path2     scan.Path
+	stroker   scan.Stroker
+	dasher    scan.Dasher
+	stroked   scan.Path
+	dashed    scan.Path
 }
 
 // MaxFaces is how many faces a Cache holds, built-in and added, and
@@ -86,7 +94,7 @@ func NewCache(faces []*Font, maxBytes int) (*Cache, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Cache{mem: mem, arena: pagemem.NewArena(mem), scratch: pagemem.NewArena(mem), m: map[uint64]Glyph{},
+	c := &Cache{mem: mem, arena: pagemem.NewArena(mem), scratch: pagemem.NewArena(mem), images: pagemem.NewArena(mem), m: map[uint64]Glyph{},
 		added: map[addedKey]uint8{}}
 	c.fonts.Init(mem)
 	for i, f := range faces {
@@ -212,8 +220,11 @@ func (c *Cache) get(k uint64) Glyph {
 		return gl
 	}
 	var gl Glyph
+	f, g := c.faces[uint8(k>>40)], uint16(k>>24)
 	if r := int(uint8(k >> 48)); r != 0 {
-		gl = c.blur(c.get(k&^(0xff<<48)), r)
+		gl = c.blur(c.alpha(c.get(k&^(0xff<<48))), r)
+	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps); ok {
+		gl = bm
 	} else if k>>58&1 != 0 {
 		gl = c.renderLCD(c.faces[uint8(k>>40)], uint16(k>>24), keySize(k), float32(k&3)/SubpixelSteps, synthOf(k))
 	} else {

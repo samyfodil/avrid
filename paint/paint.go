@@ -608,6 +608,19 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			mrow := c.Mask + uint32((r0-int(c.Y))*w+(x0-int(c.X)))
 			mask := glyphs.Slice(mrow, uint32((r1-r0-1)*w+x1-x0))
 			kern.BlendRect(dst[(r0-y0)*stride+4*x0:], stride, mask, w, x1-x0, r1-r0, c.Color)
+		case layout.CmdGlyphColor:
+			// Skia draws a color glyph as a sprite, through the paint's
+			// alpha.
+			w := int(c.W)
+			for y := r0; y < r1; y++ {
+				row := glyphs.Slice(c.Mask+uint32(4*((y-int(c.Y))*w+x0-int(c.X))), uint32(4*(x1-x0)))
+				out := dst[(y-y0)*stride+4*x0 : (y-y0)*stride+4*x1]
+				if a := c.Color >> 24; a == 0xff {
+					kern.RestoreLayer(out, row, a)
+				} else {
+					kern.RestoreSaved(out, row, a)
+				}
+			}
 		case layout.CmdGlyphLCD, layout.CmdGlyphLCDMask, layout.CmdGlyphGray, layout.CmdGlyphGrayMask:
 			w := int(c.W)
 			ms := font.LCDStride(w)
