@@ -622,8 +622,11 @@ func lightRow(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, l
 	if specular {
 		flags |= 2
 	}
-	for i := 0; i < n; i += chunk {
-		light1(&out[4*i], &src[4*i], min(chunk, n-i), stride, x+i, y, ss, kc, ox, oy, l, lc, flags, int(exp))
+	// A pixel takes tens of nanoseconds, so a call takes a sixteenth of a
+	// chunk.
+	const step = chunk / 16
+	for i := 0; i < n; i += step {
+		light1(&out[4*i], &src[4*i], min(step, n-i), stride, x+i, y, ss, kc, ox, oy, l, lc, flags, int(exp))
 	}
 }
 
