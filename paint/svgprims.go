@@ -364,15 +364,20 @@ func (r *svgRun) light(out, src []byte, p *layout.FilterPrim, lin bool) {
 			out[o+3] = m
 		}
 	}
-	// Diffuse light from afar or a point lights the pixels with all eight
+	// Light from afar or a point lights the pixels with all eight
 	// neighbours in kern; the edges stay here.
-	fast := !specular && p.Mode != layout.LightSpot && s[2]-s[0] > 2
-	l := [3]float64{lx, ly, lz}
+	fast := p.Mode != layout.LightSpot && s[2]-s[0] > 2
+	l, point := [3]float64{lx, ly, lz}, p.Mode != layout.LightDistant
 	for y := s[1]; y < s[3]; y++ {
 		x0, x1 := s[2], s[2]
 		if fast && y > s[1] && y < s[3]-1 {
 			x0, x1 = s[0]+1, s[2]-1
-			kern.DiffuseRow(out[stride*y+4*x0:], src[stride*(y-1)+4*(x0-1):], x1-x0, stride, x0, y, ss, kc, ox, oy, &l, &lc, p.Mode != layout.LightDistant)
+			o, q := out[stride*y+4*x0:], src[stride*(y-1)+4*(x0-1):]
+			if specular {
+				kern.SpecularRow(o, q, x1-x0, stride, x0, y, ss, kc, ox, oy, &l, &lc, point, exp)
+			} else {
+				kern.DiffuseRow(o, q, x1-x0, stride, x0, y, ss, kc, ox, oy, &l, &lc, point)
+			}
 		}
 		for x := s[0]; x < x0; x++ {
 			pixel(x, y)

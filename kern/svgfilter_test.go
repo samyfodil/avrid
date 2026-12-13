@@ -622,7 +622,7 @@ func BenchmarkDisplaceRow(b *testing.B) {
 	}
 }
 
-func checkDiffuse(t *testing.T, r *rand.Rand, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool) {
+func checkLight(t *testing.T, r *rand.Rand, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool, exp float64) {
 	t.Helper()
 	src := guardEither(t, r, 2*stride+4*(n+2))
 	randBytes(r, src)
@@ -633,10 +633,15 @@ func checkDiffuse(t *testing.T, r *rand.Rand, n, stride, x, y int, ss, kc, ox, o
 	}
 	got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
 	randBytes(r, got)
-	DiffuseRow(got, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point)
-	diffuseRowRef(want, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point)
+	specular := exp != 0
+	if specular {
+		SpecularRow(got, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point, exp)
+	} else {
+		DiffuseRow(got, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point)
+	}
+	lightRowRef(want, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point, specular, exp)
 	if !bytes.Equal(got, want) {
-		t.Fatalf("DiffuseRow n=%d stride=%d at %d,%d ss=%v kc=%v o=%v,%v l=%v lc=%v point=%v differs", n, stride, x, y, ss, kc, ox, oy, *l, *lc, point)
+		t.Fatalf("light row n=%d stride=%d at %d,%d ss=%v kc=%v o=%v,%v l=%v lc=%v point=%v exp=%v differs", n, stride, x, y, ss, kc, ox, oy, *l, *lc, point, exp)
 	}
 }
 
@@ -648,39 +653,55 @@ func randLight(r *rand.Rand) (ss, kc, ox, oy float64, l, lc [3]float64) {
 		l[i] = float64(float32(r.NormFloat64() * 100))
 		lc[i] = float64(r.IntN(256))
 	}
+	if r.IntN(2) == 0 {
+		u := unit3(l[0], l[1], l[2])
+		l = [3]float64{float64(float32(u[0])), float64(float32(u[1])), float64(float32(u[2]))}
+	}
 	return
 }
 
-func TestDiffuseRow(t *testing.T) {
+// lightExps are specular exponents: 0 for diffuse, integers the kernels
+// raise to, and others that run the reference.
+var lightExps = []float64{0, 0, 1, 2, 3, 20, 64, 127, 128, 1.5, 129, 0.5, -2}
+
+func TestLightRow(t *testing.T) {
 	r := rand.New(rand.NewPCG(31, 32))
 	for n := range 71 {
 		for _, point := range []bool{false, true} {
 			ss, kc, ox, oy, l, lc := randLight(r)
-			checkDiffuse(t, r, n, 4*(n+2)+4*r.IntN(5), r.IntN(300), r.IntN(300), ss, kc, ox, oy, &l, &lc, point)
+			exp := lightExps[r.IntN(len(lightExps))]
+			checkLight(t, r, n, 4*(n+2)+4*r.IntN(5), r.IntN(300), r.IntN(300), ss, kc, ox, oy, &l, &lc, point, exp)
 		}
 	}
-	for range 300 {
+	for range 600 {
 		ss, kc, ox, oy, l, lc := randLight(r)
 		n := r.IntN(200)
-		checkDiffuse(t, r, n, 4*(n+2), r.IntN(1<<20)-1<<19, r.IntN(1<<20)-1<<19, ss, kc, ox, oy, &l, &lc, r.IntN(2) == 0)
+		exp := float64(r.IntN(129))
+		checkLight(t, r, n, 4*(n+2), r.IntN(1<<20)-1<<19, r.IntN(1<<20)-1<<19, ss, kc, ox, oy, &l, &lc, r.IntN(2) == 0, exp)
 	}
 	ss, kc, ox, oy, l, lc := randLight(r)
-	checkDiffuse(t, r, 2*chunk+5, 4*(2*chunk+7), 1, 1, ss, kc, ox, oy, &l, &lc, true)
-	zero := [3]float64{}
-	checkDiffuse(t, r, 30, 4*32, 3, 4, 0, 1, 3.5, 4.5, &zero, &lc, true)
-	checkDiffuse(t, r, 30, 4*32, 3, 4, 3e36, 1e30, 0, 0, &l, &lc, false)
-	checkDiffuse(t, r, 30, 4*32, 3, 4, 3e36, 2, 0, 0, &l, &lc, true)
+	checkLight(t, r, 2*chunk+5, 4*(2*chunk+7), 1, 1, ss, kc, ox, oy, &l, &lc, true, 0)
+	checkLight(t, r, 2*chunk+5, 4*(2*chunk+7), 1, 1, ss, kc, ox, oy, &l, &lc, false, 30)
+	zero, down := [3]float64{}, [3]float64{0, 0, -1}
+	for _, exp := range []float64{0, 1, 7} {
+		checkLight(t, r, 30, 4*32, 3, 4, 0, 1, 3.5, 4.5, &zero, &lc, true, exp)
+		checkLight(t, r, 30, 4*32, 3, 4, 0, 1, 3.5, 4.5, &down, &lc, false, exp)
+		checkLight(t, r, 30, 4*32, 3, 4, 3e36, 1e30, 0, 0, &l, &lc, false, exp)
+		checkLight(t, r, 30, 4*32, 3, 4, 3e36, 2, 0, 0, &l, &lc, true, exp)
+		checkLight(t, r, 30, 4*32, 3, 4, 1e-3, 3e38, 0, 0, &l, &lc, true, exp)
+	}
 	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
 		bad := l
 		bad[1] = v
-		checkDiffuse(t, r, 30, 4*32, 3, 4, ss, kc, ox, oy, &bad, &lc, true)
-		checkDiffuse(t, r, 30, 4*32, 3, 4, v, kc, ox, oy, &l, &lc, false)
+		checkLight(t, r, 30, 4*32, 3, 4, ss, kc, ox, oy, &bad, &lc, true, 0)
+		checkLight(t, r, 30, 4*32, 3, 4, v, kc, ox, oy, &l, &lc, false, 5)
+		checkLight(t, r, 30, 4*32, 3, 4, ss, kc, ox, oy, &l, &lc, false, v)
 	}
 }
 
-func FuzzDiffuseRow(f *testing.F) {
-	f.Add([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}, 0.03, 1.5, 10.0, -20.0, 5.0, true)
-	f.Fuzz(func(t *testing.T, a []byte, ss, kc, lx, ly, lz float64, point bool) {
+func FuzzLightRow(f *testing.F) {
+	f.Add([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}, 0.03, 1.5, 10.0, -20.0, 5.0, true, uint8(20))
+	f.Fuzz(func(t *testing.T, a []byte, ss, kc, lx, ly, lz float64, point bool, exp uint8) {
 		n := len(a)/12 - 2
 		if n <= 0 {
 			return
@@ -689,31 +710,42 @@ func FuzzDiffuseRow(f *testing.F) {
 		src := a[:3*stride]
 		l, lc := [3]float64{lx, ly, lz}, [3]float64{255, 128, 3}
 		got, want := make([]byte, 4*n), make([]byte, 4*n)
-		DiffuseRow(got, src, n, stride, 7, 9, ss, kc, 1.5, -2, &l, &lc, point)
-		diffuseRowRef(want, src, n, stride, 7, 9, ss, kc, 1.5, -2, &l, &lc, point)
+		e := float64(exp % 130)
+		if e == 0 {
+			DiffuseRow(got, src, n, stride, 7, 9, ss, kc, 1.5, -2, &l, &lc, point)
+		} else {
+			SpecularRow(got, src, n, stride, 7, 9, ss, kc, 1.5, -2, &l, &lc, point, e)
+		}
+		lightRowRef(want, src, n, stride, 7, 9, ss, kc, 1.5, -2, &l, &lc, point, e != 0, e)
 		if !bytes.Equal(got, want) {
-			t.Fatalf("DiffuseRow differs")
+			t.Fatalf("light row differs")
 		}
 	})
 }
 
-func BenchmarkDiffuseRow(b *testing.B) {
+func BenchmarkLightRow(b *testing.B) {
 	r := rand.New(rand.NewPCG(33, 34))
 	const w = 512
 	src, out := make([]byte, 3*4*(w+2)), make([]byte, 4*w)
 	randBytes(r, src)
 	ss, kc, ox, oy, l, lc := randLight(r)
-	for _, c := range []struct {
-		name string
-		f    func([]byte, []byte, int, int, int, int, float64, float64, float64, float64, *[3]float64, *[3]float64, bool)
-	}{{"asm", DiffuseRow}, {"ref", diffuseRowRef}} {
-		for _, point := range []bool{false, true} {
-			b.Run(fmt.Sprintf("%s/point=%v", c.name, point), func(b *testing.B) {
-				b.SetBytes(4 * w)
-				for b.Loop() {
-					c.f(out, src, w, 4*(w+2), 1, 30, ss, kc, ox, oy, &l, &lc, point)
-				}
-			})
+	for _, impl := range []string{"asm", "ref"} {
+		for _, exp := range []float64{0, 20} {
+			for _, point := range []bool{false, true} {
+				b.Run(fmt.Sprintf("%s/exp=%v/point=%v", impl, exp, point), func(b *testing.B) {
+					b.SetBytes(4 * w)
+					for b.Loop() {
+						switch {
+						case impl == "ref":
+							lightRowRef(out, src, w, 4*(w+2), 1, 30, ss, kc, ox, oy, &l, &lc, point, exp != 0, exp)
+						case exp == 0:
+							DiffuseRow(out, src, w, 4*(w+2), 1, 30, ss, kc, ox, oy, &l, &lc, point)
+						default:
+							SpecularRow(out, src, w, 4*(w+2), 1, 30, ss, kc, ox, oy, &l, &lc, point, exp)
+						}
+					}
+				})
+			}
 		}
 	}
 }

@@ -11,7 +11,7 @@ const (
 	pdAsm       = false
 	transferAsm = false
 	displaceAsm = false
-	diffuseAsm  = false
+	lightAsm    = false
 )
 
 func morphRun(dst *byte, dstep int, src *byte, sstep int, n, c, k int, dilate uint32) {
@@ -38,6 +38,6 @@ func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int) 
 	panic("unreachable")
 }
 
-func diffuse1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point uint32) {
+func light1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, flags uint32, e int) {
 	panic("unreachable")
 }

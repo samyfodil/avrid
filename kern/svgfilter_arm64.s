@@ -701,8 +701,28 @@ ddone:
 	FCVTZUD F1, R8; \
 	MOVB    R8, off(R0)
 
-// func diffuse1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point uint32)
-TEXT ·diffuse1(SB), NOSPLIT, $0-100
+// (F4, F5, F6) made a unit long, or 0 if it is 0.
+#define UNIT3(div, done) \
+	FMULD   F4, F4, F7; \
+	FMULD   F5, F5, F8; \
+	FADDD   F8, F7, F7; \
+	FMULD   F6, F6, F8; \
+	FADDD   F8, F7, F7; \
+	FSQRTD  F7, F7; \
+	FMOVD   F7, R8; \
+	CBNZ    R8, div; \
+	FMOVD   R8, F4; \
+	FMOVD   R8, F5; \
+	FMOVD   R8, F6; \
+	B       done; \
+div:; \
+	FDIVD   F7, F4, F4; \
+	FDIVD   F7, F5, F5; \
+	FDIVD   F7, F6, F6; \
+done:
+
+// func light1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, flags uint32, e int)
+TEXT ·light1(SB), NOSPLIT, $0-112
 	MOVD    out+0(FP), R0
 	MOVD    src+8(FP), R1
 	MOVD    n+16(FP), R2
@@ -715,7 +735,8 @@ TEXT ·diffuse1(SB), NOSPLIT, $0-100
 	FMOVD   oy+72(FP), F23
 	MOVD    l+80(FP), R6
 	MOVD    lc+88(FP), R7
-	MOVWU   point+96(FP), R13
+	MOVWU   flags+96(FP), R13
+	MOVD    e+104(FP), R23
 	FMOVD   0(R6), F24
 	FMOVD   8(R6), F25
 	FMOVD   16(R6), F26
@@ -776,12 +797,10 @@ lfpixel:
 	FDIVD   F2, F0, F0
 	FDIVD   F2, F1, F1
 	FDIVD   F2, F18, F3
-	CBNZ    R13, lfpoint
 	FMOVD   F24, F4
 	FMOVD   F25, F5
 	FMOVD   F26, F6
-	B       lfdot
-lfpoint:
+	TBZ     $0, R13, lfhalf
 	SCVTFD  R4, F4
 	FADDD   F19, F4, F4
 	FSUBD   F22, F4, F4
@@ -790,33 +809,76 @@ lfpoint:
 	SCVTFD  R14, F6
 	FMULD   F20, F6, F6
 	FSUBD   F6, F26, F6
-	FMULD   F4, F4, F7
-	FMULD   F5, F5, F8
-	FADDD   F8, F7, F7
-	FMULD   F6, F6, F8
-	FADDD   F8, F7, F7
-	FSQRTD  F7, F7
-	FMOVD   F7, R8
-	CBNZ    R8, lfdiv
-	FMOVD   R8, F4
-	FMOVD   R8, F5
-	FMOVD   R8, F6
-	B       lfdot
-lfdiv:
-	FDIVD   F7, F4, F4
-	FDIVD   F7, F5, F5
-	FDIVD   F7, F6, F6
+	UNIT3(lfdiv, lfhalf)
+	TBZ     $1, R13, lfdot
+	FADDD   F18, F6, F6
+	UNIT3(lfdiv2, lfhdone)
 lfdot:
 	FMULD   F4, F0, F0
 	FMULD   F5, F1, F1
 	FMULD   F6, F3, F3
 	FADDD   F1, F0, F0
 	FADDD   F3, F0, F0
+	TBZ     $1, R13, lfkc
+	// max(F0, 0) to the power e as math.Pow takes it: x1·2^xe its
+	// mantissa and exponent, squared down the bits of e into a1·2^ae.
+	// A result under 2^-1022 makes every channel 0 and is taken as 0.
+	FMAXD   F16, F0, F0
+	FMOVD   F0, R8
+	MOVD    $0x0010000000000000, R9
+	CMP     R9, R8
+	BLT     lfzero
+	LSR     $52, R8, R10
+	SUB     $1022, R10, R10
+	AND     $0x000fffffffffffff, R8, R8
+	ORR     $0x3fe0000000000000, R8, R8
+	FMOVD   R8, F1
+	FMOVD   F18, F2
+	MOVD    ZR, R11
+	MOVD    R23, R9
+lfpow:
+	CBZ     R9, lfldexp
+	CMN     $4096, R10
+	BLT     lfzero
+	TBZ     $0, R9, lfsq
+	FMULD   F1, F2, F2
+	ADD     R10, R11, R11
+lfsq:
+	FMULD   F1, F1, F1
+	LSL     $1, R10, R10
+	FCMPD   F19, F1
+	BGE     lfnext
+	FADDD   F1, F1, F1
+	SUB     $1, R10, R10
+lfnext:
+	LSR     $1, R9, R9
+	B       lfpow
+lfldexp:
+	FMOVD   F2, R8
+	LSR     $52, R8, R12
+	ADD     R11, R12, R12
+	CMP     $1, R12
+	BLT     lfzero
+	ADD     R11<<52, R8, R8
+	FMOVD   R8, F0
+	B       lfkc
+lfzero:
+	FMOVD   F16, F0
+lfkc:
 	FMULD   F21, F0, F0
 	DCHAN(F27, 0)
 	DCHAN(F28, 1)
 	DCHAN(F29, 2)
 	MOVD    $255, R8
+	TBZ     $1, R13, lfalpha
+	MOVBU   0(R0), R8
+	MOVBU   1(R0), R9
+	CMP     R8, R9
+	CSEL    HI, R9, R8, R8
+	MOVBU   2(R0), R9
+	CMP     R8, R9
+	CSEL    HI, R9, R8, R8
+lfalpha:
 	MOVB    R8, 3(R0)
 	ADD     $4, R0
 	ADD     $4, R1

@@ -504,30 +504,46 @@ func displaceRowRef(out, m, src []byte, n, x, y, w, h int, scale float32, xc, yc
 // constant and lc the light's color, each channel rounded half away from
 // zero.
 func DiffuseRow(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool) {
+	lightRow(out, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point, false, 0)
+}
+
+// SpecularRow is DiffuseRow for feSpecularLighting: the normal is taken
+// along the half vector between the light and the viewer, the product
+// raised to exp, and alpha is the brightest channel.
+func SpecularRow(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool, exp float64) {
+	lightRow(out, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point, true, exp)
+}
+
+func lightRow(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point, specular bool, exp float64) {
 	if n <= 0 {
 		return
 	}
 	if len(out) < 4*n || stride < 0 || stride > len(src) || 2*stride+4*(n+2) > len(src) {
-		panic("kern: DiffuseRow outside its buffers")
+		panic("kern: light row outside its buffers")
 	}
 	finite := true
 	for _, v := range [...]float64{ss, kc, ox, oy, l[0], l[1], l[2], lc[0], lc[1], lc[2]} {
 		finite = finite && !math.IsInf(v, 0) && !math.IsNaN(v)
 	}
-	if !diffuseAsm || !finite {
-		diffuseRowRef(out, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point)
+	// The kernels raise to integer powers only, as math.Pow does by
+	// repeated squaring.
+	if !lightAsm || !finite || specular && (exp != math.Trunc(exp) || exp < 1 || exp > 128) {
+		lightRowRef(out, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point, specular, exp)
 		return
 	}
-	p := uint32(0)
+	flags := uint32(0)
 	if point {
-		p = 1
+		flags |= 1
+	}
+	if specular {
+		flags |= 2
 	}
 	for i := 0; i < n; i += chunk {
-		diffuse1(&out[4*i], &src[4*i], min(chunk, n-i), stride, x+i, y, ss, kc, ox, oy, l, lc, p)
+		light1(&out[4*i], &src[4*i], min(chunk, n-i), stride, x+i, y, ss, kc, ox, oy, l, lc, flags, int(exp))
 	}
 }
 
-func diffuseRowRef(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool) {
+func lightRowRef(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point, specular bool, exp float64) {
 	for i := range n {
 		q := src[4*i:]
 		at := func(r, c int) int { return int(q[stride*r+4*c+3]) }
@@ -539,11 +555,22 @@ func diffuseRowRef(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64,
 			z := float64(float64(at(1, 1)) * ss)
 			lv = unit3(l[0]-(float64(x+i)+0.5-ox), l[1]-(float64(y)+0.5-oy), l[2]-z)
 		}
-		d := float64(kc * (float64(nv[0]*lv[0]) + float64(nv[1]*lv[1]) + float64(nv[2]*lv[2])))
+		var d float64
+		if specular {
+			h := unit3(lv[0], lv[1], lv[2]+1)
+			d = float64(kc * math.Pow(max(float64(nv[0]*h[0])+float64(nv[1]*h[1])+float64(nv[2]*h[2]), 0), exp))
+		} else {
+			d = float64(kc * (float64(nv[0]*lv[0]) + float64(nv[1]*lv[1]) + float64(nv[2]*lv[2])))
+		}
+		m := byte(0)
 		for ch := range 3 {
-			out[4*i+ch] = byte(math.Round(min(max(float64(d*lc[ch]), 0), 255)))
+			v := byte(math.Round(min(max(float64(d*lc[ch]), 0), 255)))
+			out[4*i+ch], m = v, max(m, v)
 		}
 		out[4*i+3] = 255
+		if specular {
+			out[4*i+3] = m
+		}
 	}
 }
 

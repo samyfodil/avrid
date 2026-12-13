@@ -11,7 +11,7 @@ const (
 	pdAsm       = true
 	transferAsm = true
 	displaceAsm = true
-	diffuseAsm  = true
+	lightAsm    = true
 )
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
@@ -64,8 +64,8 @@ func transfer1(b *byte, n int, lut *[1024]byte, r *[256]uint64)
 //go:noescape
 func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int)
 
-// diffuse1 is DiffuseRow for n pixels, one at a time, with finite
-// numbers; point is 1 for a point light.
+// light1 is lightRow for n pixels, one at a time, with finite numbers;
+// flags are 1 for a point light, 2 for specular, raising to e.
 //
 //go:noescape
-func diffuse1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point uint32)
+func light1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, flags uint32, e int)

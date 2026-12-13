@@ -795,8 +795,32 @@ ddone:
 	ADDQ    BX, AX; \
 	MOVB    AX, off(DI)
 
-// func diffuse1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point uint32)
-TEXT ·diffuse1(SB), NOSPLIT, $0-100
+// (X4, X5, X6) made a unit long, or 0 if it is 0; X7 and X2 are scratch.
+#define UNIT3(div, done) \
+	MOVSD   X4, X7; \
+	MULSD   X7, X7; \
+	MOVSD   X5, X2; \
+	MULSD   X2, X2; \
+	ADDSD   X2, X7; \
+	MOVSD   X6, X2; \
+	MULSD   X2, X2; \
+	ADDSD   X2, X7; \
+	SQRTSD  X7, X7; \
+	MOVQ    X7, AX; \
+	TESTQ   AX, AX; \
+	JNZ     div; \
+	XORPD   X4, X4; \
+	XORPD   X5, X5; \
+	XORPD   X6, X6; \
+	JMP     done; \
+div:; \
+	DIVSD   X7, X4; \
+	DIVSD   X7, X5; \
+	DIVSD   X7, X6; \
+done:
+
+// func light1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, flags uint32, e int)
+TEXT ·light1(SB), NOSPLIT, $0-112
 	MOVQ    out+0(FP), DI
 	MOVQ    src+8(FP), SI
 	MOVQ    n+16(FP), CX
@@ -867,59 +891,104 @@ lfpixel:
 	DIVSD   X2, X1
 	MOVSD   X15, X3
 	DIVSD   X2, X3
-	CMPL    point+96(FP), $0
-	JNE     lfpoint
 	MOVSD   0(R12), X4
 	MOVSD   8(R12), X5
 	MOVSD   16(R12), X6
-	JMP     lfdot
-lfpoint:
+	TESTL   $1, flags+96(FP)
+	JZ      lfhalf
 	CVTSQ2SD R9, X7
 	ADDSD   X12, X7
 	SUBSD   ox+64(FP), X7
-	MOVSD   0(R12), X4
 	SUBSD   X7, X4
 	MOVQ    y+40(FP), AX
 	CVTSQ2SD AX, X7
 	ADDSD   X12, X7
 	SUBSD   oy+72(FP), X7
-	MOVSD   8(R12), X5
 	SUBSD   X7, X5
 	CVTSQ2SD R14, X7
 	MULSD   X8, X7
-	MOVSD   16(R12), X6
 	SUBSD   X7, X6
-	MOVSD   X4, X7
-	MULSD   X7, X7
-	MOVSD   X5, X2
-	MULSD   X2, X2
-	ADDSD   X2, X7
-	MOVSD   X6, X2
-	MULSD   X2, X2
-	ADDSD   X2, X7
-	SQRTSD  X7, X7
-	MOVQ    X7, AX
-	TESTQ   AX, AX
-	JNZ     lfdiv
-	XORPD   X4, X4
-	XORPD   X5, X5
-	XORPD   X6, X6
-	JMP     lfdot
-lfdiv:
-	DIVSD   X7, X4
-	DIVSD   X7, X5
-	DIVSD   X7, X6
+	UNIT3(lfdiv, lfhalf)
+	TESTL   $2, flags+96(FP)
+	JZ      lfdot
+	ADDSD   X15, X6
+	UNIT3(lfdiv2, lfhdone)
 lfdot:
 	MULSD   X4, X0
 	MULSD   X5, X1
 	MULSD   X6, X3
 	ADDSD   X1, X0
 	ADDSD   X3, X0
+	TESTL   $2, flags+96(FP)
+	JZ      lfkc
+	// max(X0, 0) to the power e as math.Pow takes it: x1·2^xe its
+	// mantissa and exponent, squared down the bits of e into a1·2^ae.
+	// A result under 2^-1022 makes every channel 0 and is taken as 0.
+	MAXSD   X10, X0
+	MOVQ    X0, AX
+	MOVQ    $0x0010000000000000, BX
+	CMPQ    AX, BX
+	JLT     lfzero
+	MOVQ    AX, R10
+	SHRQ    $52, R10
+	SUBQ    $1022, R10
+	MOVQ    $0x000fffffffffffff, BX
+	ANDQ    BX, AX
+	MOVQ    $0x3fe0000000000000, BX
+	ORQ     BX, AX
+	MOVQ    AX, X1
+	MOVSD   X15, X2
+	XORQ    R11, R11
+	MOVQ    e+104(FP), DX
+lfpow:
+	TESTQ   DX, DX
+	JZ      lfldexp
+	CMPQ    R10, $-4096
+	JLT     lfzero
+	TESTQ   $1, DX
+	JZ      lfsq
+	MULSD   X1, X2
+	ADDQ    R10, R11
+lfsq:
+	MULSD   X1, X1
+	SHLQ    $1, R10
+	UCOMISD X12, X1
+	JCC     lfnext
+	ADDSD   X1, X1
+	DECQ    R10
+lfnext:
+	SHRQ    $1, DX
+	JMP     lfpow
+lfldexp:
+	MOVQ    X2, AX
+	MOVQ    AX, BX
+	SHRQ    $52, BX
+	ADDQ    R11, BX
+	CMPQ    BX, $1
+	JLT     lfzero
+	SHLQ    $52, R11
+	ADDQ    R11, AX
+	MOVQ    AX, X0
+	JMP     lfkc
+lfzero:
+	XORPD   X0, X0
+lfkc:
 	MULSD   X9, X0
 	DCHAN(0)
 	DCHAN(1)
 	DCHAN(2)
 	MOVB    $255, 3(DI)
+	TESTL   $2, flags+96(FP)
+	JZ      lfnextpx
+	MOVBLZX 0(DI), AX
+	MOVBLZX 1(DI), BX
+	CMPL    BX, AX
+	CMOVLHI BX, AX
+	MOVBLZX 2(DI), BX
+	CMPL    BX, AX
+	CMOVLHI BX, AX
+	MOVB    AX, 3(DI)
+lfnextpx:
 	ADDQ    $4, DI
 	ADDQ    $4, SI
 	INCQ    R9
