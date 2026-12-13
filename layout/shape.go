@@ -289,9 +289,48 @@ func (e *engine) placeLevel(text []byte, start, end, level int, fonts *[maxFonts
 				he = c
 			}
 		}
-		e.fillMissing(text, hs, he, level, fonts, o, s, gs[i:k], syn)
+		if !e.segments(text, hs, he, level, fonts, o, s) {
+			e.fillMissing(text, hs, he, level, fonts, o, s, gs[i:k], syn)
+		}
 		i = k
 	}
+}
+
+// segments shapes text[start:end] again in font level a part at a time if
+// Blink would segment it for fallback, its emoji classes (see emojiClass)
+// differing, and reports whether it did.
+func (e *engine) segments(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style) bool {
+	next := func(i int) int {
+		c := emojiClass(text[i:end])
+		for i < end {
+			n, _, _ := font.EmojiSequence(text[i:end])
+			if emojiClass(text[i:end]) != c {
+				break
+			}
+			i += n
+		}
+		return i
+	}
+	if s.Caps != 0 || next(start) == end {
+		return false
+	}
+	if !o.RTL {
+		for i := start; i < end; {
+			j := next(i)
+			e.shapeLevel(text, i, j, level, fonts, o, s)
+			i = j
+		}
+		return true
+	}
+	for j := end; j > start; {
+		i := start
+		for k := next(i); k < j; k = next(k) {
+			i = k
+		}
+		e.shapeLevel(text, i, j, level, fonts, o, s)
+		j = i
+	}
+	return true
 }
 
 // clusterEnd is the end of the cluster of glyph i of gs, and whether a
@@ -311,10 +350,14 @@ func clusterEnd(gs []font.Shaped, i int, text []byte, ranges []rune) (int, bool)
 }
 
 // fillMissing shapes text[start:end], which font level lacks glyphs for,
-// in the first fallback font after it that has the first character; if
-// none does, it keeps glyphs, those of the font.
+// in the first fallback font after it that has the first character, as
+// Blink falls back: the family's fonts, then for emoji the emoji font,
+// for CJK the CJK font, then the system's fonts, for other characters
+// emoji usually are the emoji font, and last the first font, missing
+// glyphs and all.
 func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style, glyphs []font.Shaped, syn uint8) {
 	r, _ := utf8.DecodeRune(text[start:end])
+	class := emojiClass(text[start:end])
 	next := level + 1
 	if !ignorable(r) && r >= ' ' {
 		for ; next < maxFonts && !fonts[next].system; next++ {
@@ -324,14 +367,17 @@ func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFont
 			}
 		}
 	}
-	if fb := fallbackOf(r); fb != fallbackNone {
-		if fb == fallbackCJK && e.cjkText(text, start, end, o, s) || fb == fallbackEmoji && e.emojiText(text, start, end, fonts, o, s) {
+	fb := fallbackOf(r)
+	if class == classEmoji {
+		// Blink ignores variation selectors in the system's fonts.
+		o.IgnoreVS = true
+		if !fonts[level].system && e.emojiText(text, start, end, next, fonts, o, s) {
 			return
 		}
-		for i := start; i < end; {
-			r, n := utf8.DecodeRune(text[i:end])
-			e.runGlyphs.Push(shaped{face: int32(fonts[0].face), adv: fallbackAdvance(r, fallbackOf(r), s.Size), cluster: int32(i)})
-			i += n
+	}
+	if fb == fallbackCJK {
+		if !e.cjkText(text, start, end, o, s) {
+			e.fallbackBoxes(text, start, end, fonts, s)
 		}
 		return
 	}
@@ -345,6 +391,24 @@ func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFont
 				return
 			}
 		}
+	}
+	if class == classTextVS && !o.IgnoreVS {
+		// Blink shapes a sequence no font has as asked for again,
+		// ignoring its selector.
+		o.IgnoreVS = true
+		e.shapeLevel(text, start, end, 0, fonts, o, s)
+		return
+	}
+	if fb == fallbackEmoji && class != classEmoji {
+		if !e.emojiText(text, start, end, maxFonts, fonts, o, s) {
+			e.fallbackBoxes(text, start, end, fonts, s)
+		}
+		return
+	}
+	if level > 0 && s.Caps == 0 {
+		level, syn = 0, 0
+		o.Scale, o.Round = textScale(s.Size, fonts[0].f), fonts[0].round
+		glyphs = e.shaper.Shape(fonts[0].f, text, start, end, o)
 	}
 	for i := range glyphs {
 		e.pushGlyph(&fonts[level], &glyphs[i], syn)
@@ -385,23 +449,65 @@ func (e *engine) cjkText(text []byte, start, end int, o font.ShapeOptions, s *st
 	return true
 }
 
+// fallbackBoxes adds the space a fallback font would take for each
+// character of text[start:end], with no glyph.
+func (e *engine) fallbackBoxes(text []byte, start, end int, fonts *[maxFonts]altFont, s *style.Style) {
+	for i := start; i < end; {
+		r, n := utf8.DecodeRune(text[i:end])
+		e.runGlyphs.Push(shaped{face: int32(fonts[0].face), adv: fallbackAdvance(r, fallbackOf(r), s.Size), cluster: int32(i)})
+		i += n
+	}
+}
+
 // emojiText shapes text[start:end] in the system's emoji font, as Blink
-// falls back to it for emoji; it reports false if there is none.
-// Characters it lacks take the face's missing glyph.
-func (e *engine) emojiText(text []byte, start, end int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style) bool {
+// falls back to it for emoji; it reports false if there is none. What it
+// lacks goes on to the fonts from level rest (see fillMissing).
+func (e *engine) emojiText(text []byte, start, end, rest int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style) bool {
 	face := e.fc.Emoji()
 	if face < 0 {
 		return false
 	}
 	a := altFont{face: face, f: e.fc.Face(face)}
 	o.Scale, o.Round = textScale(s.Size, a.f), false
-	for _, g := range e.shaper.Shape(a.f, text, start, end, o) {
-		if g.ID == 0 {
-			r, _ := utf8.DecodeRune(text[g.Cluster:])
-			e.runGlyphs.Push(shaped{face: int32(fonts[0].face), adv: fallbackAdvance(r, fallbackOf(r), s.Size), cluster: g.Cluster})
+	tmp := &e.shapeTmp[maxFonts]
+	if e.inEmoji {
+		v := pagemem.NewVec[font.Shaped](e.scratch, end-start)
+		tmp = &v
+	} else {
+		e.inEmoji = true
+		defer func() { e.inEmoji = false }()
+	}
+	tmp.Truncate(0)
+	tmp.AppendSlice(e.shaper.Shape(a.f, text, start, end, o))
+	gs := tmp.Slice()
+	for i := 0; i < len(gs); {
+		j, missing := clusterEnd(gs, i, text, nil)
+		if !missing {
+			for ; i < j; i++ {
+				e.pushGlyph(&a, &gs[i], 0)
+			}
 			continue
 		}
-		e.pushGlyph(&a, &g, 0)
+		c, ce := int(gs[i].Cluster), end
+		for _, g := range gs {
+			if k := int(g.Cluster); k > c && k < ce {
+				ce = k
+			}
+		}
+		r, _ := utf8.DecodeRune(text[c:ce])
+		k := rest
+		for k < maxFonts && !fonts[k].draws(r) {
+			k++
+		}
+		if k < maxFonts {
+			e.shapeLevel(text, c, ce, k, fonts, o, s)
+		} else {
+			o.Scale, o.Round = textScale(s.Size, fonts[0].f), fonts[0].round
+			for _, g := range e.shaper.Shape(fonts[0].f, text, c, ce, o) {
+				e.pushGlyph(&fonts[0], &g, 0)
+			}
+		}
+		i = j
 	}
 	return true
 }

@@ -3,9 +3,11 @@ package page
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"image/png"
 	"os"
 	"testing"
+	"unicode/utf16"
 )
 
 // notoEmoji is the SHA-256 digest of the Noto Color Emoji (2.047, as
@@ -44,6 +46,7 @@ func TestEmojiChrome(t *testing.T) {
 		w, h int
 	}{
 		{"sizes", 300, 212},
+		{"seq", 400, 420},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			src, err := os.ReadFile("testdata/emoji/" + c.name + ".html")
@@ -68,5 +71,51 @@ func TestEmojiChrome(t *testing.T) {
 				t.Errorf("%d pixels unlike Chrome's", n)
 			}
 		})
+	}
+}
+
+// TestEmojiCaret moves the caret of a field over emoji and deletes them
+// with keys, checking the offsets and lengths, in UTF-16 units, against
+// Chrome 143's: arrows and Delete go a grapheme cluster at a time,
+// Backspace an emoji sequence or a character.
+func TestEmojiCaret(t *testing.T) {
+	v := "a\U0001f468‍\U0001f469‍\U0001f467b\U0001f1eb\U0001f1f7\U0001f1e9\U0001f1ea1️⃣é❤️\U0001f44d\U0001f3fd"
+	p := openLive(t, `<input id=f>`)
+	f := p.ElementByID("f")
+	units := func(s string) int { return len(utf16.Encode([]rune(s))) }
+	keys := func(key string, n int, at func() int) []int {
+		var got []int
+		for range n {
+			p.KeyDown(key, "", Mods{})
+			got = append(got, at())
+		}
+		return got
+	}
+	caret := func() int {
+		a, _, _ := f.Selection()
+		return units(f.Value()[:a])
+	}
+	length := func() int { return units(f.Value()) }
+	f.SetValue(v)
+	f.Focus()
+	f.SetSelection(0, 0, false)
+	for _, c := range []struct {
+		key  string
+		at   func() int
+		from int
+		want []int
+	}{
+		{"ArrowRight", caret, 0, []int{1, 9, 10, 14, 18, 21, 23, 25, 29, 29}},
+		{"ArrowLeft", caret, -1, []int{25, 23, 21, 18, 14, 10, 9, 1, 0, 0}},
+		{"Backspace", length, len(v), []int{25, 23, 22, 21, 18, 14, 10, 9, 1}},
+		{"Delete", length, 0, []int{28, 20, 19, 15, 11, 8, 6, 4, 0}},
+	} {
+		if c.from >= 0 {
+			f.SetValue(v)
+			f.SetSelection(c.from, c.from, false)
+		}
+		if got := keys(c.key, len(c.want), c.at); fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%s: %v, want %v", c.key, got, c.want)
+		}
 	}
 }

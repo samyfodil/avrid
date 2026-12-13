@@ -447,8 +447,9 @@ func (e *engine) words(ref pagemem.Ref, n uint32, sr pagemem.Ref) {
 }
 
 // word pushes the word at [ref, ref+n), split around each Chinese, Japanese
-// and Korean character, where justification may space it, with a break
-// opportunity where UAX #14 allows one.
+// and Korean character, where justification may space it, and each emoji
+// sequence, with a break opportunity where UAX #14 allows one, never
+// inside a sequence.
 func (e *engine) word(sr, ref pagemem.Ref, n uint32, ws style.WhiteSpace) {
 	t := e.bytes(ref, n)
 	if r, _ := utf8.DecodeRune(t); e.rubyAfter > 0 && ws.Wrap() && (wordBreak(e.rubyAfter, r) || cjkBreak(e.rubyAfter, r)) {
@@ -457,23 +458,44 @@ func (e *engine) word(sr, ref pagemem.Ref, n uint32, ws style.WhiteSpace) {
 	start := 0
 	if ws.Wrap() && breakable(t) {
 		var prev rune = -1
+		prevEmoji := false
 		for i := 0; i < len(t); {
 			r, sz := utf8.DecodeRune(t[i:])
-			if prev >= 0 {
+			emoji := false
+			if r >= 0xa9 || i+1 < len(t) && t[i+1] >= 0x80 {
+				if n, ok, _ := font.EmojiSequence(t[i:]); ok {
+					sz, emoji = n, r > '9'
+				}
+			}
+			if prev >= 0 && continues(r) {
+				if r == 0x200d {
+					prev = r
+				}
+				i += sz
+				continue
+			}
+			if prev >= 0 && prev != 0x200d {
 				brk := wordBreak(prev, r)
-				if brk || (prev >= 0x1100 || r >= 0x1100) && (cjk(prev) || cjk(r)) {
+				if brk || (prev >= 0x1100 || r >= 0x1100) && (cjk(prev) || cjk(r)) || emoji || prevEmoji {
 					e.push(item{kind: itemWord, style: sr, text: ref + pagemem.Ref(start), n: uint32(i - start)})
-					if brk || cjkBreak(prev, r) {
+					if brk || cjkBreak(prev, r) || (emoji || prevEmoji) && !noStart(r) && !noEnd(prev) {
 						e.push(item{kind: itemWbr, style: sr})
 					}
 					start = i
 				}
 			}
-			prev = r
+			prev, prevEmoji = r, emoji
 			i += sz
 		}
 	}
 	e.push(item{kind: itemWord, style: sr, text: ref + pagemem.Ref(start), n: uint32(len(t) - start)})
+}
+
+// continues reports whether r is part of the character before it to line
+// breaking: a mark, joiner or variation selector (UAX #14's CM and ZWJ).
+func continues(r rune) bool {
+	return r >= 0x300 && (r == 0x200c || r == 0x200d || r >= 0xfe00 && r <= 0xfe0f || r >= 0xe0020 && r <= 0xe01ef ||
+		unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc))
 }
 
 // breakable reports whether t has a character a line may break inside a
@@ -658,11 +680,11 @@ func altFaces(s *style.Style) [5]altFont {
 // fontFor is the index of the font of fonts that draws rune r, or -1 if it
 // is a fallback font's of fallbackOf or none's. The fonts of a style's
 // family list come before the system's fallback, which skips spaces and
-// controls, CJK, emoji and ignorables.
+// controls, CJK and ignorables; emoji drawn as such are emojiAt's.
 func fontFor(r rune, fonts *[maxFonts]altFont) int {
 	for i := range fonts {
 		a := &fonts[i]
-		if a.system && (r <= ' ' || fallbackOf(r) != fallbackNone || ignorable(r)) {
+		if a.system && (r <= ' ' || fallbackOf(r) == fallbackCJK || ignorable(r)) {
 			return -1
 		}
 		if a.draws(r) {

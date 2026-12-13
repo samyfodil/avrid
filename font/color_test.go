@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"os"
 	"testing"
+
+	"github.com/samyfodil/avrid/pagemem"
 )
 
 // buildBitmapFont is a font with no outlines whose glyph 1, for 'A', is a
@@ -122,5 +124,97 @@ func TestNotoColorEmoji(t *testing.T) {
 		if gl := c.Glyph(0, g, 16, sub); !gl.Color || gl.W != w || gl.H != 19 || gl.Left != 0 || gl.Top != -15 {
 			t.Errorf("step %d: %+v", sub, gl)
 		}
+	}
+}
+
+func TestEmojiSequence(t *testing.T) {
+	for _, c := range []struct {
+		text      string
+		n         int
+		emoji, vs bool
+	}{
+		{"a", 1, false, false},
+		{"1", 1, false, false},
+		{"1⃣", 1, false, false},
+		{"1️⃣x", 7, true, true},
+		{"1︎⃣", 7, false, true},
+		{"\U0001f600x", 4, true, false},
+		{"\U0001f600︎", 7, false, true},
+		{"❤", 3, false, false},
+		{"❤️", 6, true, true},
+		{"❤︎", 6, false, true},
+		{"❤‍\U0001f525", 10, true, false},
+		{"❤️‍\U0001f525", 13, true, false},
+		{"☺‍☺", 9, true, false},
+		{"✌", 3, true, false},
+		{"✌\U0001f3fd", 7, true, false},
+		{"\U0001f3fd", 4, false, false},
+		{"\U0001f1eb", 4, false, false},
+		{"\U0001f1eb\U0001f1f7\U0001f1e9", 8, true, false},
+		{"\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f", 28, true, false},
+		{"\U0001f44d‍", 4, true, false},
+		{"\U0001f468\U0001f3fd‍\U0001f4bb", 15, true, false},
+		{"☃⃠", 6, true, false},
+	} {
+		n, emoji, vs := EmojiSequence([]byte(c.text))
+		if n != c.n || emoji != c.emoji || vs != c.vs {
+			t.Errorf("%+q: %d %v %v, want %d %v %v", c.text, n, emoji, vs, c.n, c.emoji, c.vs)
+		}
+	}
+}
+
+// TestVariationSequences checks that an emoji variation sequence takes
+// the glyph a font has for it, or the font's glyph for the character
+// unless the font draws the other presentation, then none, so that the
+// sequence falls back, as Blink has HarfBuzz find glyphs.
+func TestVariationSequences(t *testing.T) {
+	dejavu, err := load("dejavu-r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pagemem.New(1 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh := NewShaper(pagemem.NewArena(m))
+	shape := func(f *Font, s string, o ShapeOptions) []Shaped {
+		o.Scale = 1
+		return sh.Shape(f, []byte(s), 0, len(s), o)
+	}
+	heart := dejavu.Index(0x2764)
+	if heart == 0 || dejavu.HasColor() {
+		t.Fatal("DejaVu Sans lacks U+2764")
+	}
+	for _, c := range []struct {
+		s    string
+		o    ShapeOptions
+		want uint16
+	}{
+		{"❤", ShapeOptions{}, heart},
+		{"❤︎", ShapeOptions{}, heart},
+		{"❤️", ShapeOptions{}, 0},
+		{"❤️", ShapeOptions{IgnoreVS: true}, heart},
+	} {
+		if gs := shape(dejavu, c.s, c.o); len(gs) != 1 || gs[0].ID != c.want || gs[0].Cluster != 0 {
+			t.Errorf("%+q %+v: %+v, want glyph %d", c.s, c.o, gs, c.want)
+		}
+	}
+	if gs := shape(dejavu, "a‍\U0001f525\U0001f1eb\U0001f1f7\U0001f1e9b", ShapeOptions{}); len(gs) != 6 ||
+		gs[1].Cluster != 0 || gs[2].Cluster != 8 || gs[3].Cluster != 8 || gs[4].Cluster != 16 || gs[5].Cluster != 20 {
+		t.Errorf("clusters %+v", gs)
+	}
+	b, err := os.ReadFile("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf")
+	if err != nil {
+		t.Skip("no Noto Color Emoji:", err)
+	}
+	noto, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gs := shape(noto, "❤︎", ShapeOptions{}); len(gs) != 1 || gs[0].ID != 0 {
+		t.Errorf("VS15 in a color font: %+v, want none", gs)
+	}
+	if gs := shape(noto, "❤️\U0001f468‍\U0001f469‍\U0001f467", ShapeOptions{}); len(gs) != 2 || gs[0].ID != noto.Index(0x2764) || gs[1].Cluster != 6 {
+		t.Errorf("VS16 and a family: %+v", gs)
 	}
 }

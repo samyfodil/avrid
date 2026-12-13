@@ -4,14 +4,16 @@ import (
 	"math"
 	"unicode/utf8"
 
+	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/style"
 )
 
 // Text a face has no glyph for is drawn by Chrome on Linux in a fallback
 // font: Noto Sans CJK for Chinese, Japanese and Korean, Noto Color Emoji
-// for emoji, and DejaVu Sans, which is built in (see altFaces), for most
-// else. Lacking the first two, layout gives such text their advances and
-// their part in the line height, and draws the face's missing glyph.
+// for emoji (see emojiClass), and DejaVu Sans, which is built in (see
+// altFaces), for most else. Lacking the first two, layout gives such text
+// their advances and their part in the line height, and draws the face's
+// missing glyph.
 const (
 	fallbackNone = iota
 	fallbackCJK
@@ -23,6 +25,59 @@ const (
 var fallbackLines = [...][3]float32{
 	fallbackCJK:   {1160, 288, 1000},
 	fallbackEmoji: {1900, 500, 2048},
+}
+
+// Emoji classes of text, as Blink segments it for fallback (see
+// font.EmojiSequence): text; text presentation asked for by VS15, which
+// tries the system's text fonts before the emoji font; and emoji, which
+// the emoji font draws if the family's fonts do not.
+const (
+	classText = iota
+	classTextVS
+	classEmoji
+)
+
+// emojiClass is the emoji class of the sequence at the start of text.
+func emojiClass(text []byte) uint8 {
+	if len(text) == 0 || text[0] < 0x80 && (len(text) == 1 || text[1] < 0x80) {
+		return classText
+	}
+	switch _, emoji, vs := font.EmojiSequence(text); {
+	case emoji:
+		return classEmoji
+	case vs:
+		return classTextVS
+	}
+	return classText
+}
+
+// emojiAt is the length of the emoji sequence at the start of text that
+// the emoji font draws, as fonts' family fonts lack it, or 0.
+func emojiAt(text []byte, fonts *[maxFonts]altFont) int {
+	if emojiClass(text) != classEmoji {
+		return 0
+	}
+	n, _, vs := font.EmojiSequence(text)
+	for i := range fonts {
+		a := &fonts[i]
+		if a.system {
+			break
+		}
+		if a.f == nil || vs && !a.f.HasColor() {
+			continue
+		}
+		all := true
+		for _, r := range string(text[:n]) {
+			if !ignorable(r) && !a.draws(r) {
+				all = false
+				break
+			}
+		}
+		if all {
+			return 0
+		}
+	}
+	return n
 }
 
 // fallbackOf is the fallback font rune r is drawn in.
@@ -81,20 +136,26 @@ func (e *engine) fallbackMetrics(text []byte, s *style.Style) (asc, desc float32
 	prim := -1
 	ascii := !e.ranged(s)
 	for i := 0; i < len(text); {
-		if ascii && text[i] < 0xc2 {
+		if ascii && text[i] < 0x80 && (i+1 == len(text) || text[i+1] < 0x80) {
 			i++
 			continue
 		}
-		r, n := utf8.DecodeRune(text[i:])
-		i += n
 		if prim < 0 {
 			fonts, prim = e.shapeFonts(s, text), e.face(s)
 		}
-		if ignorable(r) {
-			continue
+		r, n := utf8.DecodeRune(text[i:])
+		k, fb := -1, uint8(fallbackEmoji)
+		if m := emojiAt(text[i:], &fonts); m > 0 {
+			n = m
+		} else {
+			if ignorable(r) {
+				i += n
+				continue
+			}
+			k, fb = fontFor(r, &fonts), fallbackOf(r)
 		}
-		fb := fallbackOf(r)
-		if k := fontFor(r, &fonts); k >= 0 || fb == fallbackNone {
+		i += n
+		if k >= 0 || fb == fallbackNone {
 			if k >= 0 && fonts[k].face != prim {
 				// Blink adds the font's line gap as leading, the half
 				// above cut down.
@@ -165,6 +226,11 @@ func (e *engine) textEm(text []byte, s *style.Style) emBox {
 	var alts [maxFonts]bool
 	var used [len(fallbackTypo)]bool
 	for i := 0; i < len(text); {
+		if n := emojiAt(text[i:], &fonts); n > 0 {
+			used[fallbackEmoji] = true
+			i += n
+			continue
+		}
 		r, n := utf8.DecodeRune(text[i:])
 		i += n
 		k := fontFor(r, &fonts)

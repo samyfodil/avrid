@@ -35,6 +35,7 @@ type Font struct {
 	hmtx, loca, glyf        []byte
 	locaLong                bool
 	cmap                    []byte
+	uvs                     []byte // the cmap's format 14 subtable, of variation sequences
 	math                    []byte // the MATH table
 	cblc, cbdt              []byte // color bitmaps (see bitmap)
 	data                    []byte // the font file its tables are slices of: the file, or what a web font unpacked to
@@ -252,7 +253,7 @@ func (f *Font) parseCmap(c []byte) error {
 		return errors.New("font: truncated cmap")
 	}
 	n := int(be.Uint16(c[2:]))
-	var best []byte
+	var best, full []byte
 	for i := range n {
 		rec := 4 + 8*i
 		if rec+8 > len(c) {
@@ -261,6 +262,12 @@ func (f *Font) parseCmap(c []byte) error {
 		pid, eid := be.Uint16(c[rec:]), be.Uint16(c[rec+2:])
 		off := be.Uint32(c[rec+4:])
 		if int(off)+4 > len(c) {
+			continue
+		}
+		if pid == 0 && eid == 5 && be.Uint16(c[off:]) == 14 && int(off)+10 <= len(c) {
+			if n := uint64(be.Uint32(c[off+6:])); 10+11*n <= uint64(len(c)-int(off)) {
+				f.uvs = c[off:]
+			}
 			continue
 		}
 		unicode := pid == 0 || (pid == 3 && (eid == 1 || eid == 10))
@@ -273,8 +280,9 @@ func (f *Font) parseCmap(c []byte) error {
 			if len(sub) < 16 || 16+12*uint64(be.Uint32(sub[12:])) > uint64(len(sub)) {
 				continue
 			}
-			f.cmap, f.cmapFormat = sub, 12
-			return nil
+			if full == nil {
+				full = sub
+			}
 		case 4:
 			if len(sub) < 14 {
 				continue
@@ -285,11 +293,79 @@ func (f *Font) parseCmap(c []byte) error {
 			best = sub
 		}
 	}
-	if best == nil {
+	switch {
+	case full != nil:
+		f.cmap, f.cmapFormat = full, 12
+	case best != nil:
+		f.cmap, f.cmapFormat = best, 4
+	default:
 		return errors.New("font: no Unicode cmap (format 4 or 12)")
 	}
-	f.cmap, f.cmapFormat = best, 4
 	return nil
+}
+
+// Variation is the glyph of variation sequence r, vs in f's format 14
+// cmap subtable, as HarfBuzz's get_variation_glyph finds it: the nominal
+// glyph for a default sequence.
+func (f *Font) Variation(r, vs rune) (uint16, bool) {
+	u := f.uvs
+	if u == nil {
+		return 0, false
+	}
+	u24 := func(b []byte) rune { return rune(b[0])<<16 | rune(b[1])<<8 | rune(b[2]) }
+	n := int(be.Uint32(u[6:]))
+	lo, hi := 0, n
+	for lo < hi {
+		m := (lo + hi) / 2
+		if u24(u[10+11*m:]) < vs {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	if lo == n || u24(u[10+11*lo:]) != vs {
+		return 0, false
+	}
+	rec := u[10+11*lo:]
+	if d := int(be.Uint32(rec[3:])); d != 0 && d+4 <= len(u) {
+		k := int(be.Uint32(u[d:]))
+		if k <= (len(u)-d-4)/4 {
+			ranges := u[d+4:]
+			lo, hi := 0, k
+			for lo < hi {
+				m := (lo + hi) / 2
+				start := u24(ranges[4*m:])
+				switch {
+				case r < start:
+					hi = m
+				case r > start+rune(ranges[4*m+3]):
+					lo = m + 1
+				default:
+					g := f.Index(r)
+					return g, g != 0
+				}
+			}
+		}
+	}
+	if d := int(be.Uint32(rec[7:])); d != 0 && d+4 <= len(u) {
+		k := int(be.Uint32(u[d:]))
+		if k <= (len(u)-d-4)/5 {
+			maps := u[d+4:]
+			lo, hi := 0, k
+			for lo < hi {
+				m := (lo + hi) / 2
+				switch c := u24(maps[5*m:]); {
+				case r < c:
+					hi = m
+				case r > c:
+					lo = m + 1
+				default:
+					return be.Uint16(maps[5*m+3:]), true
+				}
+			}
+		}
+	}
+	return 0, false
 }
 
 // Index is the glyph for r, or 0 (.notdef).

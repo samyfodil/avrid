@@ -82,6 +82,14 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
   `font-variant-ligatures` its discretionary and historical ligatures unless letters are spaced.
   `font-feature-settings` goes after the variants but before the position, and a value above 1
   picks that alternate. `font-variant-emoji` changes nothing.
+- Emoji fall back as Blink segments and falls back for them: a sequence drawn as emoji (one
+  drawn so by default, a skin tone, flag, keycap, tag or ZWJ sequence, or a character followed
+  by VS16) tries the family's fonts, then the system's emoji font (Noto Color Emoji on Linux,
+  loaded when first needed), then the system's other fonts; one followed by VS15 tries text
+  fonts first. A font without color glyphs lacks a sequence that asks for emoji, and one with
+  them a sequence that asks for text, unless its format 14 cmap has the sequence. A cluster no
+  font has is drawn in the first font. The shaper keeps each sequence one cluster, so a line
+  breaks around it, never inside, and the caret steps over it.
 - Color bitmap glyphs (CBLC and CBDT) are drawn from the strike Fontations picks, scaled from it
   as Skia scales it (mip level, then bilinear at each subpixel step), as premultiplied pixels
   the text color's alpha fades but does not tint.

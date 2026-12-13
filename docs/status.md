@@ -121,12 +121,15 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   and sbix fonts draw their outlines without color, or nothing: Segoe UI Emoji on Windows, Apple
   Color Emoji on macOS (whose file is over the 32 MB a font may be) and a page's own color
   fonts. `font-variant-emoji` changes nothing.
-- Emoji fall back a character at a time, and a sequence with a skin tone, a flag, a keycap or
-  a zero width joiner is drawn an emoji at a time where Chrome draws one; variation selectors
-  are ignored.
+- Emoji in text presentation, lone regional indicators and lone skin tones, which Chrome draws
+  in FreeSerif or Noto Sans Symbols 2 when DejaVu Sans lacks them, are drawn in color from the
+  emoji font; marks after an emoji in its cluster are drawn in the first font only after a
+  page's family fonts lack them.
 - A color glyph under a transform is drawn into its layer at its size and the layer
   transformed. Canvas text draws color glyphs as gray masks, and an unblurred text shadow
   draws them in their colors, where Chrome draws their silhouettes.
+- Text DejaVu Sans draws for what a face lacks advances by whole pixels, where Chrome 143 on
+  Linux advances it by the font's (❤ at 16px is 13.41px, not 13).
 - Text over 48px is drawn with LCD antialiasing, up to 256px, where Chrome draws it grayscale.
 - CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about

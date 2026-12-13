@@ -40,6 +40,9 @@ type ShapeOptions struct {
 	// bytes each: the tag, then the value, both big-endian. A later one of
 	// a tag wins, and a value above 1 picks that alternate.
 	Features string
+	// IgnoreVS leaves emoji and text variation selectors to what the font
+	// has of them: no sequence falls back for its presentation.
+	IgnoreVS bool
 }
 
 // CapsFeatures are the features font-variant-caps turns on, a bit of
@@ -761,7 +764,7 @@ func (s *Shaper) prepare(f *Font, p *shapePlan, text []byte, start, end int, o S
 			b.info[i].mask |= p.rtlmMask
 		}
 	}
-	s.normalize(f, p)
+	s.normalize(f, p, o.IgnoreVS)
 	if p.shaper == shaperArabic {
 		s.arabicJoining(text, start, end, p)
 	}
@@ -810,16 +813,28 @@ func (g *glyphInfo) setUnicodeProps() {
 	}
 }
 
+// setContinuations marks what continues the grapheme before it besides
+// marks, as HarfBuzz's hb_set_unicode_props does: skin tone modifiers,
+// the second regional indicator of a pair, a zero width joiner and the
+// pictograph after it, and tags.
 func (s *Shaper) setContinuations() {
 	b := &s.b
-	for i := range b.n {
+	for i := 0; i < b.n; i++ {
 		g := &b.info[i]
 		switch r := g.cp; {
 		case r < 0x80:
 		case g.gc == gcSk && r >= 0x1f3fb && r <= 0x1f3ff, r >= 0xff9e && r <= 0xff9f, r >= 0xe0020 && r <= 0xe007f:
 			g.uflags |= upContinuation
+		case regionalIndicator(r):
+			if i > 0 && regionalIndicator(b.info[i-1].cp) && b.info[i-1].uflags&upContinuation == 0 {
+				g.uflags |= upContinuation
+			}
 		case g.uflags&upZWJ != 0:
 			g.uflags |= upContinuation
+			if i+1 < b.n && ExtPict(b.info[i+1].cp) {
+				i++
+				b.info[i].uflags |= upContinuation
+			}
 		}
 	}
 }
@@ -853,7 +868,7 @@ func (s *Shaper) reverseGraphemes() {
 
 // normalize decomposes, reorders and recomposes marks to what the font has
 // glyphs for (hb-ot-shape-normalize.cc).
-func (s *Shaper) normalize(f *Font, p *shapePlan) {
+func (s *Shaper) normalize(f *Font, p *shapePlan, ignoreVS bool) {
 	b := &s.b
 	b.clearOutput()
 	count := b.n
@@ -891,13 +906,11 @@ func (s *Shaper) normalize(f *Font, p *shapePlan) {
 		for i := b.idx; i < end; i++ {
 			vs = vs || variationSelector(b.info[i].cp)
 		}
+		if vs {
+			s.variationCluster(f, end, ignoreVS)
+		}
 		for b.idx < end && b.ok {
-			if vs {
-				b.cur().glyph = f.Index(b.cur().cp)
-				b.nextGlyph()
-			} else {
-				s.decomposeCurrent(f, false)
-			}
+			s.decomposeCurrent(f, false)
 		}
 	}
 	if b.outLen != count {
@@ -959,6 +972,66 @@ func (s *Shaper) normalize(f *Font, p *shapePlan) {
 		}
 	}
 	b.sync()
+}
+
+// variationCluster gives the glyphs of the cluster up to end, with a
+// variation selector in it, as HarfBuzz's
+// handle_variation_selector_cluster does: a character and the selector
+// after it take the glyph of their sequence, if the font has one, and
+// the other characters their own.
+func (s *Shaper) variationCluster(f *Font, end int, ignoreVS bool) {
+	b := &s.b
+	for b.idx < end-1 && b.ok {
+		if !variationSelector(b.info[b.idx+1].cp) {
+			b.cur().glyph = f.Index(b.cur().cp)
+			b.nextGlyph()
+			continue
+		}
+		if gl, ok := variationGlyph(f, b.cur().cp, b.info[b.idx+1].cp, ignoreVS); ok {
+			b.mergeClusters(b.idx, b.idx+2)
+			b.cur().glyph = gl
+			b.nextGlyph()
+			b.skipGlyph()
+		} else {
+			b.cur().glyph = f.Index(b.cur().cp)
+			b.nextGlyph()
+			b.cur().glyph = f.Index(b.cur().cp)
+			b.nextGlyph()
+		}
+		for b.idx < end && b.ok && variationSelector(b.cur().cp) {
+			b.cur().glyph = f.Index(b.cur().cp)
+			b.nextGlyph()
+		}
+	}
+	if b.idx < end && b.ok {
+		b.cur().glyph = f.Index(b.cur().cp)
+		b.nextGlyph()
+	}
+}
+
+// variationGlyph is the glyph of r followed by variation selector vs as
+// Blink gives it to HarfBuzz (HarfBuzzFace's GetGlyph): the font's glyph
+// for the sequence; for an emoji or text variation sequence the font has
+// none of, the glyph for r unless the font draws the other presentation
+// (it has color glyphs and vs asks for text, or none and vs asks for
+// emoji), then 0, so that the sequence falls back to another font. ok is
+// false if neither is found. ignoreVS leaves the emoji and text
+// variation sequences to the font's own, as Blink's second fallback pass
+// does.
+func variationGlyph(f *Font, r, vs rune, ignoreVS bool) (gl uint16, ok bool) {
+	if ignoreVS || !emojiVariation(r, vs) {
+		return f.Variation(r, vs)
+	}
+	if gl, ok := f.Variation(r, vs); ok {
+		return gl, true
+	}
+	if gl = f.Index(r); gl == 0 {
+		return 0, false
+	}
+	if f.HasColor() == (vs == 0xfe0e) {
+		return 0, true
+	}
+	return gl, true
 }
 
 var dageshForms = [...]rune{

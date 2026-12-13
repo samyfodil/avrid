@@ -263,7 +263,8 @@ type engine struct {
 	// border box, antialiased, under a transform, if it has a background.
 	clipDeco bool
 	shaper   font.Shaper
-	shapeTmp [maxFonts]pagemem.Vec[font.Shaped]
+	shapeTmp [maxFonts + 1]pagemem.Vec[font.Shaped] // per font level, then the emoji font
+	inEmoji  bool                                   // shapeTmp's emoji font glyphs are in use
 	ctxText  pagemem.Vec[byte]
 	// capsText is a run of text case mapped for small caps, and capsAt
 	// the offset in the text it came from of each of its bytes.

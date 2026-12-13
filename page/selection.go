@@ -10,6 +10,7 @@ import (
 
 	"github.com/samyfodil/avrid/css"
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/layout"
 )
 
@@ -407,7 +408,7 @@ func (p *Page) moveCaret(t Node, key string, m Mods) {
 		case m.Ctrl:
 			caret = wordBefore(v, caret)
 		default:
-			caret = before(v, caret)
+			caret = font.GraphemeBefore(v, caret)
 		}
 	case "ArrowRight":
 		switch {
@@ -416,7 +417,7 @@ func (p *Page) moveCaret(t Node, key string, m Mods) {
 		case m.Ctrl:
 			caret = wordAfter(v, caret)
 		default:
-			caret = after(v, caret)
+			caret = font.GraphemeAfter(v, caret)
 		}
 	case "Home", "End":
 		end := key == "End"
@@ -746,9 +747,9 @@ func (p *Page) replace(t Node, text string, del int, step bool) (string, bool) {
 	if text == "" && a == b {
 		switch {
 		case del < 0 && a > 0:
-			a = before(v, a)
+			a = font.BackspaceBefore(v, a)
 		case del > 0 && b < len(v):
-			b = after(v, b)
+			b = font.GraphemeAfter(v, b)
 		default:
 			return "", false
 		}
