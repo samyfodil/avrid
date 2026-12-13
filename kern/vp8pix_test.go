@@ -272,6 +272,32 @@ func TestVP8Predict(t *testing.T) {
 	}
 }
 
+func FuzzVP8Predict(f *testing.F) {
+	f.Add([]byte("\x00\x80\xff\x7f\x01\x00\x10\x00 top, then left \xff\x00\x80\x00\x7f\xff\x00\x01"), uint8(2), uint8(3))
+	f.Fuzz(func(t *testing.T, data []byte, size, pad uint8) {
+		n := 4 << (size % 3)
+		stride := n + int(pad%32)
+		var top [16]byte
+		var left [16]int16
+		copy(top[:], data)
+		for j := range left {
+			if 16+2*j+1 < len(data) {
+				left[j] = int16(data[16+2*j]) | int16(data[16+2*j+1])<<8
+			}
+		}
+		got := make([]byte, (n-1)*stride+n)
+		for i := range got {
+			got[i] = byte(i * 37)
+		}
+		want := bytes.Clone(got)
+		VP8Predict(got, stride, n, &top, &left)
+		vp8predRef(want, stride, n, &top, &left)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("n %d stride %d top %v left %v\n got  %v\n want %v", n, stride, top, left, got, want)
+		}
+	})
+}
+
 func benchVP8Predict(b *testing.B, ref bool) {
 	var top [16]byte
 	var left [16]int16
