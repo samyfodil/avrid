@@ -536,27 +536,15 @@ func uncross(pix []uint32, t *vp8lTransform, h int) {
 // the palette is small, to colors.
 func (v *vp8lDec) unindex(pix []uint32, t *vp8lTransform, h int) []uint32 {
 	w := t.w
+	pal := (*[256]uint32)(t.data)
 	if t.bits == 0 {
-		for i, p := range pix {
-			pix[i] = t.data[p>>8&0xff]
-		}
+		kern.VP8LUnindex(pix, pix, pal, 0)
 		return pix
 	}
 	out := scratchSlice[uint32](v.d, w*h)
-	bpp := uint(8 >> t.bits)
 	pw := subSize(w, t.bits)
-	cmask := 1<<t.bits - 1
 	for y := range h {
-		src := pix[y*pw : y*pw+pw]
-		dst := out[y*w : y*w+w]
-		var packed uint32
-		for x := range dst {
-			if x&cmask == 0 {
-				packed = src[x>>t.bits] >> 8 & 0xff
-			}
-			dst[x] = t.data[packed&(1<<bpp-1)]
-			packed >>= bpp
-		}
+		kern.VP8LUnindex(out[y*w:y*w+w], pix[y*pw:y*pw+pw], pal, t.bits)
 	}
 	return out
 }
