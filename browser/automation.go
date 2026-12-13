@@ -117,8 +117,8 @@ func (b *Browser) Close() error {
 type ContextOptions struct {
 	// Width and Height are the pages' viewport, px: 1280 by 720 if 0.
 	Width, Height int
-	// UserAgent, Languages, Dark, MaxMemory, ScriptTimeout, Files and
-	// CJKFonts are as Options has them, for each page.
+	// UserAgent, Languages, Dark, MaxMemory, ScriptTimeout, Files,
+	// CJKFonts and EmojiFont are as Options has them, for each page.
 	UserAgent     string
 	Languages     []string
 	Dark          bool
@@ -126,6 +126,7 @@ type ContextOptions struct {
 	ScriptTimeout time.Duration
 	Files         FileAccess
 	CJKFonts      [2][]byte
+	EmojiFont     []byte
 	// Navigation is asked before each navigation of a page to another
 	// document, and each redirect of one, as Options.Navigation is. A call
 	// that started one it refuses returns its error.
@@ -265,7 +266,7 @@ func (p *Page) testID() string {
 func (c *Context) tabOptions(p *Page) Options {
 	o := c.opt
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
-		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, Navigation: o.Navigation,
+		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, EmojiFont: o.EmojiFont, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, download: p.downloaded, clock: c.startClock,
 		httpCache: c.cache, Clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}

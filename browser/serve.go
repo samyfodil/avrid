@@ -212,7 +212,7 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 	}
 	opt := ContextOptions{Width: int(m.Width), Height: int(m.Height), UserAgent: m.UserAgent, Languages: m.Languages,
 		Dark: m.Dark, MaxMemory: int(m.MaxMemory), ScriptTimeout: time.Duration(m.ScriptTimeout), Files: FileAccess(m.Files),
-		CJKFonts: [2][]byte{m.CjkRegular, m.CjkBold}, NavigationTimeout: time.Duration(m.NavigationTimeout),
+		CJKFonts: [2][]byte{m.CjkRegular, m.CjkBold}, EmojiFont: m.EmojiFont, NavigationTimeout: time.Duration(m.NavigationTimeout),
 		ActionTimeout: time.Duration(m.ActionTimeout), TestIDAttribute: m.TestIdAttribute, StorageState: stateFromWire(m.StorageState),
 		Permissions: m.Permissions}
 	if c := m.HttpCredentials; c != nil {

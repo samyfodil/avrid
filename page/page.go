@@ -89,6 +89,11 @@ type Options struct {
 	// text keeps its space blank; without the bold one bold text is the
 	// regular emboldened.
 	CJKFonts [2][]byte
+	// EmojiFont is the colour emoji font, .ttf or .otf, emoji fall back to
+	// when the page's fonts lack them. Without it they fall back to the
+	// system's, as Chrome does: Noto Color Emoji on Linux, Apple Color
+	// Emoji on macOS and Segoe UI Emoji on Windows.
+	EmojiFont []byte
 	// Scripting parses the document as a browser that runs scripts does:
 	// the content of a noscript element is text.
 	Scripting bool
@@ -557,36 +562,47 @@ func Fonts() (*font.Cache, error) {
 // and returns their faces as layout.Resources.CJK has them.
 func cjkFaces(fc *font.Cache, opt *Options) (faces [2]int) {
 	for i, b := range opt.CJKFonts {
-		if len(b) == 0 {
-			continue
-		}
-		cjkMu.Lock()
-		k, ok := cjkSeen[cjkKey{&b[0], len(b)}]
-		cjkMu.Unlock()
-		if !ok {
-			f, err := fc.AddFace(b, 0)
-			if err != nil {
-				continue
-			}
-			k = int(f) + 1
-			cjkMu.Lock()
-			cjkSeen[cjkKey{&b[0], len(b)}] = k
-			cjkMu.Unlock()
-		}
-		faces[i] = k
+		faces[i] = fallbackFace(fc, b)
 	}
 	return faces
 }
 
-// The CJK fonts added, by their bytes, so a page does not hash them again.
-type cjkKey struct {
+// emojiFace adds opt's emoji font to fc the first time it is given and
+// returns its face as layout.Resources.Emoji has it.
+func emojiFace(fc *font.Cache, opt *Options) int { return fallbackFace(fc, opt.EmojiFont) }
+
+// fallbackFace adds the fallback font b to fc the first time it is given
+// and returns its face plus one, or 0 for no font or one fc refuses.
+func fallbackFace(fc *font.Cache, b []byte) int {
+	if len(b) == 0 {
+		return 0
+	}
+	fallbackMu.Lock()
+	k, ok := fallbackSeen[fallbackKey{&b[0], len(b)}]
+	fallbackMu.Unlock()
+	if ok {
+		return k
+	}
+	f, err := fc.AddFace(b, 0)
+	if err != nil {
+		return 0
+	}
+	fallbackMu.Lock()
+	fallbackSeen[fallbackKey{&b[0], len(b)}] = int(f) + 1
+	fallbackMu.Unlock()
+	return int(f) + 1
+}
+
+// The fallback fonts added, by their bytes, so a page does not hash them
+// again.
+type fallbackKey struct {
 	p *byte
 	n int
 }
 
 var (
-	cjkMu   sync.Mutex
-	cjkSeen = map[cjkKey]int{}
+	fallbackMu   sync.Mutex
+	fallbackSeen = map[fallbackKey]int{}
 )
 
 // Load parses and renders src. Running out of page memory fails the page with
@@ -930,13 +946,13 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		images = &p.renderArena
 	}
 	res := loadImages(doc, images, scratch, opt, &p.svgs)
-	cjk := cjkFaces(fc, opt)
-	if res == nil && (cjk != [2]int{} || opt.frame != nil || p.live || p.view || p.content.shown != nil) {
+	cjk, emoji := cjkFaces(fc, opt), emojiFace(fc, opt)
+	if res == nil && (cjk != [2]int{} || emoji != 0 || opt.frame != nil || p.live || p.view || p.content.shown != nil) {
 		res = &layout.Resources{}
 	}
 	if res != nil {
-		res.Fonts, res.CJK, res.Boxes = faces, cjk, p.live || p.view
-		p.shaping.res.Fonts, p.shaping.res.CJK = faces, cjk
+		res.Fonts, res.CJK, res.Emoji, res.Boxes = faces, cjk, emoji, p.live || p.view
+		p.shaping.res.Fonts, p.shaping.res.CJK, p.shaping.res.Emoji = faces, cjk, emoji
 		if p.live {
 			res.Keep = &p.cacheArena
 		}
@@ -973,7 +989,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 			res.Flow = &p.flow
 		}
 	}
-	p.canvasFonts(&env, faces, cjk)
+	p.canvasFonts(&env, faces, cjk, emoji)
 	p.canvasImages(res, images)
 	scratch.Reset()
 	st.Images = time.Since(t)
@@ -1009,7 +1025,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	}
 	for i := 0; list.Autos.Len() > 0; i++ {
 		if res == nil {
-			res = &layout.Resources{Fonts: faces, CJK: cjk}
+			res = &layout.Resources{Fonts: faces, CJK: cjk, Emoji: emoji}
 		}
 		if !p.showContent(list, res, p.scroll) {
 			break

@@ -375,6 +375,7 @@ type OpenRequest struct {
 	HttpCredentials *HTTPCredentials `protobuf:"bytes,18,opt,name=http_credentials,json=httpCredentials,proto3" json:"http_credentials,omitempty"`
 	Proxy           *ProxyOptions    `protobuf:"bytes,19,opt,name=proxy,proto3" json:"proxy,omitempty"`
 	Permissions     []string         `protobuf:"bytes,20,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	EmojiFont       []byte           `protobuf:"bytes,21,opt,name=emoji_font,json=emojiFont,proto3" json:"emoji_font,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -545,6 +546,13 @@ func (x *OpenRequest) GetProxy() *ProxyOptions {
 func (x *OpenRequest) GetPermissions() []string {
 	if x != nil {
 		return x.Permissions
+	}
+	return nil
+}
+
+func (x *OpenRequest) GetEmojiFont() []byte {
+	if x != nil {
+		return x.EmojiFont
 	}
 	return nil
 }
@@ -8106,7 +8114,7 @@ var File_avrid_browser_v1_context_proto protoreflect.FileDescriptor
 
 const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\n" +
-	"\x1eavrid/browser/v1/context.proto\x12\x10avrid.browser.v1\"\xe8\x05\n" +
+	"\x1eavrid/browser/v1/context.proto\x12\x10avrid.browser.v1\"\x87\x06\n" +
 	"\vOpenRequest\x12\x14\n" +
 	"\x05width\x18\x01 \x01(\x05R\x05width\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\x05R\x06height\x12\x1d\n" +
@@ -8134,7 +8142,9 @@ const file_avrid_browser_v1_context_proto_rawDesc = "" +
 	"\rstorage_state\x18\x11 \x01(\v2\x1e.avrid.browser.v1.StorageStateR\fstorageState\x12L\n" +
 	"\x10http_credentials\x18\x12 \x01(\v2!.avrid.browser.v1.HTTPCredentialsR\x0fhttpCredentials\x124\n" +
 	"\x05proxy\x18\x13 \x01(\v2\x1e.avrid.browser.v1.ProxyOptionsR\x05proxy\x12 \n" +
-	"\vpermissions\x18\x14 \x03(\tR\vpermissions\"a\n" +
+	"\vpermissions\x18\x14 \x03(\tR\vpermissions\x12\x1d\n" +
+	"\n" +
+	"emoji_font\x18\x15 \x01(\fR\temojiFont\"a\n" +
 	"\x0fHTTPCredentials\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x16\n" +

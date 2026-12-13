@@ -32,6 +32,7 @@ type sizesOn struct {
 	doc    *dom.Document
 	fonts  *WebFonts
 	cjk    [2]int
+	emoji  int
 	w, h   int
 	vw, vh float32
 	rootWM uint8
@@ -59,10 +60,11 @@ func (s *sizes) begin(e *engine, mem *pagemem.Memory, w, h int) {
 	var cjk [2]int
 	var fonts *WebFonts
 	var frame uint8
+	emoji := 0
 	if e.res != nil {
-		fonts, cjk, frame = e.res.Fonts, e.res.CJK, e.res.Frame
+		fonts, cjk, emoji, frame = e.res.Fonts, e.res.CJK, e.res.Emoji, e.res.Frame
 	}
-	on := sizesOn{doc: e.doc, fonts: fonts, cjk: cjk, w: w, h: h, vw: e.vw, vh: e.vh, rootWM: e.rootWM, frame: frame,
+	on := sizesOn{doc: e.doc, fonts: fonts, cjk: cjk, emoji: emoji, w: w, h: h, vw: e.vw, vh: e.vh, rootWM: e.rootWM, frame: frame,
 		slots: 1 << bits.Len(uint(max(1024, min(1<<16, 2*e.doc.Nodes))-1)), ok: true}
 	if on == s.on {
 		return

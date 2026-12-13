@@ -165,13 +165,13 @@ func (p *Page) repaintCanvases() {
 }
 
 // canvasFonts keeps the fonts of a render for the canvases' text.
-func (p *Page) canvasFonts(env *style.Env, faces *layout.WebFonts, cjk [2]int) {
+func (p *Page) canvasFonts(env *style.Env, faces *layout.WebFonts, cjk [2]int, emoji int) {
 	if !p.canvases.inited {
 		return
 	}
 	p.canvases.env.Families = slices.Clone(env.Families)
 	p.canvases.env.Width, p.canvases.env.Height = env.Width, env.Height
-	p.canvases.res.Fonts, p.canvases.res.CJK = faces, cjk
+	p.canvases.res.Fonts, p.canvases.res.CJK, p.canvases.res.Emoji = faces, cjk, emoji
 }
 
 // canvasImages adds the canvases' bitmaps to res's images.

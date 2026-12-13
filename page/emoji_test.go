@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
+	"slices"
 	"testing"
 	"unicode/utf16"
 )
@@ -130,5 +132,51 @@ func TestEmojiCaret(t *testing.T) {
 		if got := keys(c.key, len(c.want), c.at); fmt.Sprint(got) != fmt.Sprint(c.want) {
 			t.Errorf("%s: %v, want %v", c.key, got, c.want)
 		}
+	}
+}
+
+// TestEmojiFontOption draws an emoji with Options.EmojiFont: given the
+// system's Noto Color Emoji it draws what the system's font draws, given
+// DejaVu Sans, which has the emoji in black, it draws no yellow.
+func TestEmojiFontOption(t *testing.T) {
+	needEmoji(t)
+	noto, err := os.ReadFile("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dejavu, err := os.ReadFile("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+	if err != nil {
+		t.Skip("no DejaVu Sans:", err)
+	}
+	draw := func(emoji []byte) *image.RGBA {
+		p, err := Load([]byte(`<body style="margin:0;font:32px Liberation Sans">&#x1f600;</body>`),
+			Options{Width: 64, Height: 48, MinHeight: 48, EmojiFont: emoji})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		img := p.Image()
+		return &image.RGBA{Pix: slices.Clone(img.Pix), Stride: img.Stride, Rect: img.Rect}
+	}
+	// yellow counts the pixels of Noto's grinning face, of which the LCD
+	// fringes of black text have a few.
+	yellow := func(img *image.RGBA) (n int) {
+		for i := 0; i < len(img.Pix); i += 4 {
+			if img.Pix[i] > 200 && img.Pix[i+1] > 150 && img.Pix[i+2] < 100 {
+				n++
+			}
+		}
+		return n
+	}
+	system := draw(nil)
+	face := yellow(system)
+	if face < 200 {
+		t.Fatalf("the system's emoji font drew %d yellow pixels", face)
+	}
+	if n := pixelsUnlike(draw(noto), system); n != 0 {
+		t.Errorf("EmojiFont Noto Color Emoji: %d pixels unlike the system font's", n)
+	}
+	if n := yellow(draw(dejavu)); n > face/10 {
+		t.Errorf("EmojiFont DejaVu Sans drew %d yellow pixels, the system's font %d", n, face)
 	}
 }

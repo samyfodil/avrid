@@ -104,6 +104,7 @@ message OpenRequest {
   HTTPCredentials http_credentials = 18;
   ProxyOptions proxy = 19;
   repeated string permissions = 20;
+  bytes emoji_font = 21;
 }
 
 message HTTPCredentials {

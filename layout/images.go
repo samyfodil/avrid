@@ -22,6 +22,9 @@ type Resources struct {
 	// CJK are the font cache faces, plus one, of the regular and bold
 	// fonts Chinese, Japanese and Korean text falls back to; 0 if none.
 	CJK [2]int
+	// Emoji is the font cache face, plus one, of the colour emoji font
+	// emoji fall back to; 0 for the system's.
+	Emoji int
 	// Frame is what the document is: FramePage, or the document of a
 	// frame, FrameLight or FrameDark.
 	Frame uint8

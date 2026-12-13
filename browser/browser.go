@@ -64,6 +64,8 @@ type Options struct {
 	// CJKFonts are the fonts for Chinese, Japanese and Korean text, as
 	// page.Options has them.
 	CJKFonts [2][]byte
+	// EmojiFont is the colour emoji font, as page.Options has it.
+	EmojiFont []byte
 	// Console takes what pages' scripts log, as js.Options has it.
 	Console func(level, msg string)
 	// InitScripts are scripts run first in each document the tab loads

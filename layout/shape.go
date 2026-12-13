@@ -461,11 +461,15 @@ func (e *engine) fallbackBoxes(text []byte, start, end int, fonts *[maxFonts]alt
 	}
 }
 
-// emojiText shapes text[start:end] in the system's emoji font, as Blink
-// falls back to it for emoji; it reports false if there is none. What it
-// lacks goes on to the fonts from level rest (see fillMissing).
+// emojiText shapes text[start:end] in the emoji font, the page's or the
+// system's, as Blink falls back to it for emoji; it reports false if there
+// is none. What it lacks goes on to the fonts from level rest (see
+// fillMissing).
 func (e *engine) emojiText(text []byte, start, end, rest int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style) bool {
 	face := e.fc.Emoji()
+	if e.res != nil && e.res.Emoji != 0 {
+		face = e.res.Emoji - 1
+	}
 	if face < 0 {
 		return false
 	}
