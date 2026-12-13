@@ -151,37 +151,3 @@ func FuzzMaskRow(f *testing.F) {
 		maskRowCase(t, rand.New(rand.NewPCG(a, b)))
 	})
 }
-
-func TestEvenAlpha(t *testing.T) {
-	r := rand.New(rand.NewPCG(3, 4))
-	for range 20000 {
-		n := 1 + r.IntN(40)
-		px := make([]byte, 4*n)
-		a := byte(r.IntN(256))
-		for i := range px {
-			px[i] = byte(r.IntN(256))
-		}
-		for i := 3; i < len(px); i += 4 {
-			px[i] = a
-		}
-		want := true
-		if n > 1 && r.IntN(2) == 0 {
-			px[4*r.IntN(n)+3] ^= byte(1 + r.IntN(255))
-			want = false
-		}
-		got, ok := evenAlpha(px)
-		if ok != want || ok && got != uint32(a) {
-			t.Fatalf("evenAlpha(%v) = %d, %v", px, got, ok)
-		}
-	}
-}
-
-func BenchmarkEvenAlpha(b *testing.B) {
-	px := make([]byte, 4*1200)
-	for i := 3; i < len(px); i += 4 {
-		px[i] = 200
-	}
-	for b.Loop() {
-		evenAlpha(px)
-	}
-}

@@ -977,7 +977,6 @@ type raster struct {
 	blur                         scan.MaskBlur
 	blurSrc                      []byte
 	over                         []byte
-	zero                         []byte // kept zero
 }
 
 var rasters struct {

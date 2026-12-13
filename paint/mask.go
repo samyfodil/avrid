@@ -52,7 +52,7 @@ func maskedRow(out, src, mrow []byte, off int, kind uint16, xfAlpha uint32, rgba
 	exact := kind >= layout.MaskCSSLuminance
 	n, mw := len(out)/4, len(mrow)/4
 	if alpha && off >= 0 && off+n <= mw {
-		if a, ok := evenAlpha(mrow[4*off : 4*(off+n)]); ok {
+		if a, ok := kern.EvenAlpha(mrow[4*off : 4*(off+n)]); ok {
 			// Scaling by a and then compositing is compositing with a, and
 			// scaling by 255 keeps the pixel in both roundings.
 			switch {
@@ -182,35 +182,6 @@ func maskBlend(o []byte, c *[4]float32, op uint16) {
 // pipeline stores it.
 func unorm8(v float32) byte {
 	return byte(math.RoundToEven(float64(min(max(v, 0), 1) * 255)))
-}
-
-// evenAlpha reports whether every pixel of px has the same alpha, and
-// that alpha.
-func evenAlpha(px []byte) (uint32, bool) {
-	if len(px) < 4 {
-		return 0, false
-	}
-	a := uint64(px[3])
-	w := a<<24 | a<<56
-	const m = 0xff000000ff000000
-	i := 0
-	for ; i+32 <= len(px); i += 32 {
-		q := px[i : i+32 : i+32]
-		d := (binary.LittleEndian.Uint64(q) ^ w) | (binary.LittleEndian.Uint64(q[8:]) ^ w) |
-			(binary.LittleEndian.Uint64(q[16:]) ^ w) | (binary.LittleEndian.Uint64(q[24:]) ^ w)
-		if d&m != 0 {
-			return 0, false
-		}
-	}
-	for ; i+8 <= len(px); i += 8 {
-		if binary.LittleEndian.Uint64(px[i:])&m != w {
-			return 0, false
-		}
-	}
-	if i < len(px) && uint64(px[i+3]) != a {
-		return 0, false
-	}
-	return uint32(a), true
 }
 
 // zeroRGB reports whether every pixel of px has no color.

@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/samyfodil/avrid/font"
+	kernels "github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/scan"
 	"github.com/samyfodil/avrid/style"
@@ -652,41 +653,8 @@ func (e *engine) moveMask(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 	w10 := uint32(mul(1-fx, fy) * 256)
 	w01 := uint32(mul(fx, 1-fy) * 256)
 	w11 := 256 - w00 - w10 - w01
-	rs := e.rast()
-	if int32(len(rs.zero)) < c.W {
-		rs.zero = make([]byte, c.W)
-	}
-	resample(dst, src, rs.zero[:c.W], c.W, c.H, w, h, w00, w10, w01, w11)
+	kernels.Resample(dst, src, int(c.W), int(c.H), int(w), int(h), w00, w10, w01, w11)
 	c.X, c.Y, c.W, c.H, c.Mask = x0, y0, w, h, ref
-}
-
-// resample fills dst, w by h, with the sw by sh mask src moved right and
-// down by the fractions that give the taps' weights, w00 to the pixel above
-// and before, w11 to the pixel itself; w is sw or sw+1 and h is sh or sh+1.
-// zero is sw zeros, the rows above and below src.
-func resample(dst, src, zero []byte, sw, sh, w, h int32, w00, w10, w01, w11 uint32) {
-	row := func(y int32) []byte {
-		if y < 0 || y >= sh {
-			return zero
-		}
-		return src[y*sw:][:sw]
-	}
-	n := int(sw)
-	for y := range h {
-		a, b := row(y - 1)[:n], row(y)[:n]
-		d := dst[y*w:][:w]
-		d[0] = uint8((uint32(a[0])*w10 + uint32(b[0])*w11 + 128) >> 8)
-		dm := d[1:n]
-		a0, a1 := a[:n-1], a[1:n]
-		b0, b1 := b[:n-1], b[1:n]
-		for x := range dm {
-			v := uint32(a0[x])*w00 + uint32(a1[x])*w10 + uint32(b0[x])*w01 + uint32(b1[x])*w11
-			dm[x] = uint8((v + 128) >> 8)
-		}
-		if w > sw {
-			d[n] = uint8((uint32(a[n-1])*w00 + uint32(b[n-1])*w01 + 128) >> 8)
-		}
-	}
 }
 
 // quarterTurn reports whether m turns by a quarter, either way, and moves
