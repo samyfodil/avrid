@@ -161,6 +161,82 @@ func TestResampleRow(t *testing.T) {
 	}
 }
 
+// partialWeights splits 256, or less, over the four taps.
+func partialWeights(r *rand.Rand) (w [4]uint32) {
+	left := 256
+	if r.IntN(2) == 0 {
+		left = r.IntN(257)
+	}
+	for k := range 3 {
+		w[k] = uint32(r.IntN(left + 1))
+		left -= int(w[k])
+	}
+	w[3] = uint32(left)
+	r.Shuffle(4, func(i, j int) { w[i], w[j] = w[j], w[i] })
+	return w
+}
+
+func TestResamplePartialWeights(t *testing.T) {
+	r := rand.New(rand.NewPCG(21, 22))
+	sizes := []int{1, 2, 15, 16, 17, 18, 31, 32, 33, 4096, 4097, 4098, 4112, 4113, 4114, 8193, 8209}
+	for _, sw := range sizes {
+		for _, sh := range []int{1, 2, 5} {
+			for k := range 4 {
+				w, h := sw+k&1, sh+k>>1
+				buf := guarded
+				if r.IntN(2) == 0 {
+					buf = guardedFront
+				}
+				src, got := buf(t, sw*sh), buf(t, w*h)
+				randMask(r, src)
+				wt := partialWeights(r)
+				want := make([]byte, w*h)
+				resampleNaive(want, src, sw, sh, w, h, wt[0], wt[1], wt[2], wt[3])
+				for _, wide := range []bool{false, true} {
+					for i := range got {
+						got[i] = 0xa5
+					}
+					withAVX2(wide, func() { Resample(got, src, sw, sh, w, h, wt[0], wt[1], wt[2], wt[3]) })
+					if !bytes.Equal(got, want) {
+						t.Fatalf("avx2 %v, %dx%d to %dx%d, weights %v", wide, sw, sh, w, h, wt)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestResampleRowUnaligned(t *testing.T) {
+	if !resampleAsm {
+		t.Skip("no kernel")
+	}
+	r := rand.New(rand.NewPCG(23, 24))
+	for n := resampleBlock; n <= 200; n++ {
+		for _, buf := range []func(testing.TB, int) []byte{guarded, guardedFront} {
+			off := r.IntN(9)
+			a, b := buf(t, n+1+off)[off:], buf(t, n+1+off)[off:]
+			randMask(r, a)
+			randMask(r, b)
+			w := partialWeights(r)
+			d := buf(t, n+2*off+2)
+			for i := range d {
+				d[i] = 0x5a
+			}
+			want := bytes.Clone(d)
+			resampleRowRef(want[off+1:off+1+n], a, b, w[0], w[1], w[2], w[3])
+			for _, wide := range []bool{false, true} {
+				withAVX2(wide, func() { resampleRow(&d[off+1], &a[0], &b[0], n, w[0]|w[1]<<16, w[2]|w[3]<<16) })
+				if !bytes.Equal(d, want) {
+					t.Fatalf("avx2 %v, n %d at %d, weights %v: got %v, want %v", wide, n, off, w, d, want)
+				}
+				for i := range d {
+					d[i] = 0x5a
+				}
+			}
+		}
+	}
+}
+
 func FuzzResample(f *testing.F) {
 	f.Add([]byte{1, 2, 3, 4, 5, 6}, uint8(3), uint16(60), uint16(70), uint16(50), true, true)
 	f.Fuzz(func(t *testing.T, src []byte, sw8 uint8, w00, w10, w01 uint16, wide, tall bool) {
@@ -267,6 +343,51 @@ func TestEvenAlpha(t *testing.T) {
 			px[4*r.IntN(n)+3] ^= byte(1 + r.IntN(255))
 		}
 		check(px)
+	}
+}
+
+func TestEvenAlphaPositions(t *testing.T) {
+	r := rand.New(rand.NewPCG(25, 26))
+	var ns []int
+	for n := 1; n <= 100; n++ {
+		ns = append(ns, n)
+	}
+	for _, c := range []int{16 * chunk / 4, 2 * 16 * chunk / 4} {
+		for d := -20; d <= 20; d++ {
+			ns = append(ns, c+d)
+		}
+	}
+	for _, n := range ns {
+		for _, buf := range []func(testing.TB, int) []byte{guarded, guardedFront} {
+			px := buf(t, 4*n)
+			for i := range px {
+				px[i] = byte(r.IntN(256))
+			}
+			a := px[3]
+			for i := 3; i < len(px); i += 4 {
+				px[i] = a
+			}
+			check := func() {
+				wa, wok := evenAlphaRef(px)
+				if ga, gok := EvenAlpha(px); ga != wa || gok != wok {
+					t.Fatalf("%d pixels: got %d %v, want %d %v", n, ga, gok, wa, wok)
+				}
+			}
+			check()
+			for _, p := range []int{0, 3, 4, 15, 16, 17, n / 2, n - 17, n - 16, n - 5, n - 4, n - 2, n - 1, 16*chunk/4 - 1, 16 * chunk / 4} {
+				if p < 0 || p >= n {
+					continue
+				}
+				for _, f := range []byte{1, 0x80, 0xff} {
+					px[4*p+3] ^= f
+					check()
+					px[4*p+3] ^= f
+				}
+				px[4*p+2] ^= 0xff
+				check()
+				px[4*p+2] ^= 0xff
+			}
+		}
 	}
 }
 
