@@ -65,7 +65,7 @@ func transfer1(b *byte, n int, lut *[1024]byte, r *[256]uint64)
 //go:noescape
 func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int)
 
-// light1 is lightRow for n pixels, one at a time, with finite numbers;
+// light1 is lightRow for n pixels, one at a time, with numbers within 2⁵⁰⁰;
 // flags are 1 for a point light, 2 for specular, raising to e.
 //
 //go:noescape

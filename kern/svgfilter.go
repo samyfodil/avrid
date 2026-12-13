@@ -602,13 +602,16 @@ func lightRow(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, l
 	if len(out) < 4*n || stride < 0 || stride > len(src) || 2*stride+4*(n+2) > len(src) {
 		panic("kern: light row outside its buffers")
 	}
-	finite := true
+	// Inputs within 2⁵⁰⁰ keep every vector finite, so the kernels meet no
+	// NaN, and keep a power under 2⁻¹⁰²², which they take as 0, from
+	// rounding any channel above 0.
+	small := true
 	for _, v := range [...]float64{ss, kc, ox, oy, l[0], l[1], l[2], lc[0], lc[1], lc[2]} {
-		finite = finite && !math.IsInf(v, 0) && !math.IsNaN(v)
+		small = small && math.Abs(v) <= 0x1p500
 	}
 	// The kernels raise to integer powers only, as math.Pow does by
 	// repeated squaring.
-	if !lightAsm || !finite || specular && (exp != math.Trunc(exp) || exp < 1 || exp > 128) {
+	if !lightAsm || !small || specular && (exp != math.Trunc(exp) || exp < 1 || exp > 128) {
 		lightRowRef(out, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point, specular, exp)
 		return
 	}

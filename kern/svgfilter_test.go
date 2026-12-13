@@ -697,6 +697,14 @@ func TestLightRow(t *testing.T) {
 		checkLight(t, r, 30, 4*32, 3, 4, v, kc, ox, oy, &l, &lc, false, 5)
 		checkLight(t, r, 30, 4*32, 3, 4, ss, kc, ox, oy, &l, &lc, false, v)
 	}
+	// Normals past float64's range, and constants that would show a
+	// power under 2⁻¹⁰²².
+	huge := [3]float64{1e308, 1e308, 1e308}
+	for _, exp := range []float64{0, 1, 3} {
+		checkLight(t, r, 30, 4*32, 3, 4, 1e306, kc, ox, oy, &l, &lc, true, exp)
+		checkLight(t, r, 30, 4*32, 3, 4, ss, 1e308, 0, 0, &l, &huge, false, exp)
+		checkLight(t, r, 30, 4*32, 3, 4, ss, kc, 1e308, -1e308, &huge, &lc, true, exp)
+	}
 }
 
 func FuzzLightRow(f *testing.F) {
