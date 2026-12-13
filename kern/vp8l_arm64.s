@@ -249,8 +249,6 @@ TEXT ·vp8lPredictLeft(SB), NOSPLIT, $0-36
 	BEQ   left_7
 	CMP   $10, R3
 	BEQ   left_10
-	CMP   $11, R3
-	BEQ   left_11
 	CMP   $12, R3
 	BEQ   left_12
 
@@ -296,26 +294,6 @@ left_10:
 	VUHADD V3.B8, V2.B8, V2.B8
 	VUHADD V2.B8, V0.B8, V0.B8
 	LEFTNEXT(left_10)
-
-left_11:
-	FMOVS   (R1), F4
-	FMOVS   4(R1), F1
-	VUMAX   V4.B8, V0.B8, V5.B8
-	VUMIN   V4.B8, V0.B8, V6.B8
-	VSUB    V6.B8, V5.B8, V5.B8
-	VUADDLV V5.B8, V5 // |L-TL| summed
-	VUMAX   V4.B8, V1.B8, V6.B8
-	VUMIN   V4.B8, V1.B8, V7.B8
-	VSUB    V7.B8, V6.B8, V6.B8
-	VUADDLV V6.B8, V6 // |T-TL| summed
-	VMOV    V5.H[0], R5
-	VMOV    V6.H[0], R6
-	VMOV    V0.S[0], R7
-	VMOV    V1.S[0], R8
-	CMP     R6, R5
-	CSEL    HI, R7, R8, R9
-	VMOV    R9, V0.S[0]
-	LEFTNEXT(left_11)
 
 left_12:
 	FMOVS   (R1), F4

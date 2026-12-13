@@ -29,3 +29,5 @@ func vp8lPredictLeft(row, up *uint32, n, mode int, left uint32) {
 }
 
 func vp8lUnindex16(dst, src *uint32, pal *[256]uint32, n, bits int) { panic("unreachable") }
+
+const selectAsm = true

@@ -61,8 +61,10 @@ func VP8LPredict(row, up []uint32, left uint32, mode int) {
 		if i > 0 {
 			left = row[i-1]
 		}
-		switch mode {
-		case 1, 5, 6, 7, 10, 11, 12, 13:
+		switch {
+		case mode == 11 && !selectAsm:
+			vp8lPredictRef(row[i:i+n], up[i:i+n+2], left, mode)
+		case mode == 1 || mode >= 5 && mode <= 7 || mode >= 10 && mode <= 13:
 			vp8lPredictLeft(&row[i], &up[i], n, mode, left)
 		default:
 			vp8lPredictUp(&row[i], &up[i], n, mode)
