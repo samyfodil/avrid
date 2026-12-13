@@ -506,3 +506,12 @@ func TestRestoreSurface(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardedFill(t *testing.T) {
+	for n := range 67 {
+		b := guarded(t, 4*n)
+		Fill(b, 0x80402010)
+		f := guardedFront(t, 4*n)
+		Fill(f, 0x80402010)
+	}
+}

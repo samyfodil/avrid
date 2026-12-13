@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +65,13 @@ func benchInputs(b *testing.B) map[string][]byte {
 			b.Fatal(err)
 		}
 		in["jpeg-"+n] = src
+	}
+	for _, n := range []string{"lossy", "lossless"} {
+		src, err := os.ReadFile("../testdata/images/bench/" + n + ".webp")
+		if err != nil {
+			b.Fatal(err)
+		}
+		in["webp-"+n] = src
 	}
 	return in
 }
@@ -140,19 +148,31 @@ func paeth(a, b, c byte) byte {
 
 func abs(x int) int { return max(x, -x) }
 
-var benchOrder = []string{"png-rgb", "png-rgba", "png-palette", "png-interlaced", "jpeg-420", "jpeg-444", "jpeg-420-prog", "jpeg-444-prog", "gif"}
+var benchOrder = []string{"png-rgb", "png-rgba", "png-palette", "png-interlaced", "jpeg-420", "jpeg-444", "jpeg-420-prog", "jpeg-444-prog", "gif", "webp-lossy", "webp-lossless"}
 
 // BenchmarkDecode reports decode time and output pixel bytes (4 per pixel)
-// per second for avrid and for the standard library.
+// per second for avrid and, for the formats it has, the standard library.
 func BenchmarkDecode(b *testing.B) {
 	in := benchInputs(b)
 	for _, name := range benchOrder {
 		src := in[name]
+		var px int64
 		cfg, _, err := image.DecodeConfig(bytes.NewReader(src))
-		if err != nil {
+		webp := strings.HasPrefix(name, "webp-")
+		switch {
+		case webp:
+			out, scratch, done := newArenas(b, 1<<28)
+			img, err := Decode(src, out, scratch, 1<<26)
+			done()
+			if err != nil {
+				b.Fatal(name, err)
+			}
+			px = int64(4 * img.W * img.H)
+		case err != nil:
 			b.Fatal(name, err)
+		default:
+			px = int64(4 * cfg.Width * cfg.Height)
 		}
-		px := int64(4 * cfg.Width * cfg.Height)
 		b.Run(name+"/avrid", func(b *testing.B) {
 			out, scratch, done := newArenas(b, 1<<28)
 			defer done()
@@ -165,6 +185,9 @@ func BenchmarkDecode(b *testing.B) {
 				}
 			}
 		})
+		if webp {
+			continue
+		}
 		b.Run(name+"/std", func(b *testing.B) {
 			b.SetBytes(px)
 			for b.Loop() {
