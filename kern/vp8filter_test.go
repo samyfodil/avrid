@@ -39,6 +39,8 @@ func randFilterThresholds(r *rand.Rand) (limit, ilevel, hev int) {
 		return r.IntN(251), r.IntN(256), r.IntN(256)
 	case 1:
 		return r.IntN(600) - 50, r.IntN(400) - 50, r.IntN(400) - 50
+	case 2:
+		return []int{0, 249, 250, 251}[r.IntN(4)], []int{0, 254, 255, 256}[r.IntN(4)], []int{0, 254, 255, 256}[r.IntN(4)]
 	}
 	lv := 1 + r.IntN(63)
 	ilevel = 1 + r.IntN(lv)
