@@ -4,6 +4,7 @@ import (
 	"math"
 	"unsafe"
 
+	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
 )
 
@@ -53,72 +54,18 @@ func (r *svgRun) morph(out, src []byte, p *layout.FilterPrim) {
 	stride := 4 * r.w
 	if rx > 0 {
 		for y := range r.h {
-			morphLine(tmp[stride*y:], src[stride*y:], r.w, 4, rx, dilate, gh)
+			kern.MorphLine(tmp[stride*y:], src[stride*y:], r.w, 4, rx, dilate, gh)
 		}
 	} else {
 		copy(tmp, src)
 	}
 	if ry > 0 {
 		for x := range r.w {
-			morphLine(out[4*x:], tmp[4*x:], r.h, stride, ry, dilate, gh)
+			kern.MorphLine(out[4*x:], tmp[4*x:], r.h, stride, ry, dilate, gh)
 		}
 	} else {
 		copy(out, tmp)
 	}
-}
-
-// morphLine erodes or dilates the n pixels of src, step bytes apart,
-// into dst, over r pixels either side, by van Herk's method: blocks of
-// 2r+1 pixels from -r, their running extremes forwards (g) and backwards
-// (h) in gh, and each window the extreme of h at its start and g at its
-// end. Pixels off the line take no part.
-func morphLine(dst, src []byte, n, step, r int, dilate bool, gh []byte) {
-	r = min(r, n)
-	k := 2*r + 1
-	g, h := gh[:4*n], gh[4*n:8*n]
-	for i := range n {
-		o := i * step
-		if i == 0 || (i+r)%k == 0 {
-			copy(g[4*i:4*i+4], src[o:o+4])
-			continue
-		}
-		for c := range 4 {
-			g[4*i+c] = pick(g[4*i-4+c], src[o+c], dilate)
-		}
-	}
-	for i := n - 1; i >= 0; i-- {
-		o := i * step
-		if i == n-1 || (i+r+1)%k == 0 {
-			copy(h[4*i:4*i+4], src[o:o+4])
-			continue
-		}
-		for c := range 4 {
-			h[4*i+c] = pick(h[4*i+4+c], src[o+c], dilate)
-		}
-	}
-	last := (n - 1 + r) / k
-	for i := range n {
-		lo, hi, o := max(i-r, 0), i+r, i*step
-		switch {
-		case hi < n:
-		case (hi+r)/k == last:
-			hi = n - 1
-		default:
-			copy(dst[o:o+4], h[4*lo:4*lo+4])
-			continue
-		}
-		for c := range 4 {
-			dst[o+c] = pick(h[4*lo+c], g[4*hi+c], dilate)
-		}
-	}
-}
-
-// pick is the larger of a and b if max, else the smaller.
-func pick(a, b byte, max bool) byte {
-	if max == (a > b) {
-		return a
-	}
-	return b
 }
 
 // The constants of feTurbulence's reference code.
