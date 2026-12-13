@@ -20,15 +20,24 @@ func randBytes(r *rand.Rand, b []byte) {
 	}
 }
 
+// guardEither is n bytes against an unreadable page at their end or, at
+// random, their start.
+func guardEither(t *testing.T, r *rand.Rand, n int) []byte {
+	if r.IntN(2) == 0 {
+		return guarded(t, n)
+	}
+	return guardedFront(t, n)
+}
+
 func checkMorph(t *testing.T, r *rand.Rand, n, step, rad int, dilate bool) {
 	t.Helper()
 	size := (n-1)*step + 4
-	src := guarded(t, size)
+	src := guardEither(t, r, size)
 	randBytes(r, src)
-	got, want := guardedFront(t, size), make([]byte, size)
+	got, want := guardEither(t, r, size), make([]byte, size)
 	randBytes(r, want)
 	copy(got, want)
-	gh, ghRef := guarded(t, 8*n), make([]byte, 8*n)
+	gh, ghRef := guardEither(t, r, 8*n), make([]byte, 8*n)
 	MorphLine(got, src, n, step, rad, dilate, gh)
 	morphLineRef(want, src, n, step, rad, dilate, ghRef)
 	if !bytes.Equal(got, want) {
@@ -74,10 +83,10 @@ func FuzzMorphLine(f *testing.F) {
 
 func checkArithmetic(t *testing.T, r *rand.Rand, n int, k *[4]float64) {
 	t.Helper()
-	a, b := guarded(t, 4*n), guardedFront(t, 4*n)
+	a, b := guardEither(t, r, 4*n), guardEither(t, r, 4*n)
 	randBytes(r, a)
 	randBytes(r, b)
-	got, want := guarded(t, 4*n), make([]byte, 4*n)
+	got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
 	Arithmetic(got, a, b, k)
 	arithmeticRef(want, a, b, k)
 	if !bytes.Equal(got, want) {
@@ -210,14 +219,14 @@ func randKernel(r *rand.Rand, n int) []float32 {
 func checkConvolve(t *testing.T, r *rand.Rand, n, ow, oh int, k []float32, div, bias float64, straight bool) {
 	t.Helper()
 	stride := 4*(n+ow) + 4*r.IntN(3)
-	src := guarded(t, (oh-1)*stride+4*(n-1+ow))
+	src := guardEither(t, r, (oh-1)*stride+4*(n-1+ow))
 	randBytes(r, src)
 	var pre []byte
 	if straight {
-		pre = guardedFront(t, 4*n)
+		pre = guardEither(t, r, 4*n)
 		randBytes(r, pre)
 	}
-	got, want := guardedFront(t, 4*n), make([]byte, 4*n)
+	got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
 	ConvolveRow(got, src, n, stride, ow, oh, k, div, bias, pre)
 	convolveRowRef(want, src, n, stride, ow, oh, k, div, bias, pre)
 	if !bytes.Equal(got, want) {
@@ -326,7 +335,7 @@ func randTurbulence(r *rand.Rand) *Turbulence {
 
 func checkTurbulence(t *testing.T, r *rand.Rand, z *Turbulence, n, x0 int, ox, py, fx, fy float64, octaves int, fractal bool, st *[4]int) {
 	t.Helper()
-	got, want := guarded(t, 4*n), make([]byte, 4*n)
+	got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
 	TurbulenceRow(got, n, x0, ox, py, z, fx, fy, octaves, fractal, st)
 	turbulenceRowRef(want, n, x0, ox, py, z, fx, fy, octaves, fractal, st)
 	if !bytes.Equal(got, want) {
