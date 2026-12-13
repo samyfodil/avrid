@@ -39,8 +39,27 @@
 	PACKUSWB  X0, X4; \
 	MOVOU     X4, (DI)(R9*1)
 
+// RSTEP2 is RSTEP with AVX2.
+#define RSTEP2 \
+	VPMOVZXBW    (SI)(R9*1), Y0; \
+	VPMULLW      Y9, Y0, Y0; \
+	VPMOVZXBW    1(SI)(R9*1), Y1; \
+	VPMULLW      Y10, Y1, Y1; \
+	VPADDW       Y1, Y0, Y0; \
+	VPMOVZXBW    (DX)(R9*1), Y1; \
+	VPMULLW      Y12, Y1, Y1; \
+	VPADDW       Y1, Y0, Y0; \
+	VPMOVZXBW    1(DX)(R9*1), Y1; \
+	VPMULLW      Y13, Y1, Y1; \
+	VPADDW       Y1, Y0, Y0; \
+	VPADDW       Y11, Y0, Y0; \
+	VPSRLW       $8, Y0, Y0; \
+	VEXTRACTI128 $1, Y0, X1; \
+	VPACKUSWB    X1, X0, X0; \
+	VMOVDQU      X0, (DI)(R9*1)
+
 // func resampleRow(d, a, b *byte, n int, w0, w1 uint32)
-// The last 16 overlap those before.
+// SSE2 or AVX2; the last 16 overlap those before.
 TEXT ·resampleRow(SB), NOSPLIT, $0-40
 	MOVQ    d+0(FP), DI
 	MOVQ    a+8(FP), SI
@@ -64,6 +83,8 @@ TEXT ·resampleRow(SB), NOSPLIT, $0-40
 	PXOR    X15, X15
 	LEAQ    -16(CX), R10
 	XORQ    R9, R9
+	CMPB    ·avx2(SB), $0
+	JNE     rr_avx2
 
 rr_loop:
 	CMPQ    R9, R10
@@ -79,6 +100,30 @@ rr_last:
 	RSTEP
 
 rr_done:
+	RET
+
+rr_avx2:
+	VPBROADCASTW X9, Y9
+	VPBROADCASTW X10, Y10
+	VPBROADCASTW X11, Y11
+	VPBROADCASTW X12, Y12
+	VPBROADCASTW X13, Y13
+
+rr_loop2:
+	CMPQ    R9, R10
+	JGT     rr_last2
+	RSTEP2
+	ADDQ    $16, R9
+	JMP     rr_loop2
+
+rr_last2:
+	CMPQ    R9, CX
+	JAE     rr_done2
+	MOVQ    R10, R9
+	RSTEP2
+
+rr_done2:
+	VZEROUPPER
 	RET
 
 // func evenAlpha(p *byte, n int, a byte) bool
@@ -157,8 +202,36 @@ ea_no:
 	PUNPCKLLQ  X0, X0; \
 	PUNPCKHLQ  X1, X1
 
+// lowpCover spreads the coverage of pixels 0..3, then 4..7, over their
+// channels' words.
+DATA lowpCover<>+0(SB)/8, $0x8000800080008000
+DATA lowpCover<>+8(SB)/8, $0x8001800180018001
+DATA lowpCover<>+16(SB)/8, $0x8002800280028002
+DATA lowpCover<>+24(SB)/8, $0x8003800380038003
+DATA lowpCover<>+32(SB)/8, $0x8004800480048004
+DATA lowpCover<>+40(SB)/8, $0x8005800580058005
+DATA lowpCover<>+48(SB)/8, $0x8006800680068006
+DATA lowpCover<>+56(SB)/8, $0x8007800780078007
+GLOBL lowpCover<>(SB), RODATA|NOPTR, $64
+
+// LMASK8 sets Y0 and Y1 to the coverage at SI of pixels 0..3 and 4..7,
+// and Y2 and Y3 to their pixels at DI, a word a channel.
+#define LMASK8 \
+	VPBROADCASTQ (SI), Y0; \
+	VPSHUFB      Y13, Y0, Y1; \
+	VPSHUFB      Y12, Y0, Y0; \
+	VPMOVZXBW    (DI), Y2; \
+	VPMOVZXBW    16(DI), Y3
+
+// LSTORE8 stores the pixels in Y2 and Y3 at DI.
+#define LSTORE8 \
+	VPACKUSWB    Y3, Y2, Y2; \
+	VPERMQ       $0xd8, Y2, Y2; \
+	VMOVDQU      Y2, (DI)
+
 // func blendLowp(dst, mask *byte, n int, s uint32)
-// SSE2, 4 pixels at a time, skipping those with no coverage.
+// 8 pixels at a time with AVX2, or 4 with SSE2, skipping those with no
+// coverage.
 TEXT ·blendLowp(SB), NOSPLIT, $0-28
 	MOVQ      dst+0(FP), DI
 	MOVQ      mask+8(FP), SI
@@ -172,6 +245,81 @@ TEXT ·blendLowp(SB), NOSPLIT, $0-28
 	MOVQ      BX, X14
 	PSHUFD    $0, X14, X14
 	SHRL      $24, AX
+	CMPB      ·avx2(SB), $0
+	JEQ       bl_sse
+	VPBROADCASTQ X8, Y8
+	VPBROADCASTQ X14, Y14
+	VMOVDQU   lowpCover<>+0(SB), Y12
+	VMOVDQU   lowpCover<>+32(SB), Y13
+	CMPL      AX, $255
+	JNE       bl_over8
+
+bl_lerp8:
+	CMPQ      CX, $8
+	JLT       bl_tail
+	MOVQ      (SI), BX
+	TESTQ     BX, BX
+	JZ        bl_lerp8_next
+	LMASK8
+	VPSUBW    Y0, Y14, Y4
+	VPMULLW   Y4, Y2, Y2
+	VPMULLW   Y8, Y0, Y5
+	VPADDW    Y5, Y2, Y2
+	VPADDW    Y14, Y2, Y2
+	VPSRLW    $8, Y2, Y2
+	VPSUBW    Y1, Y14, Y4
+	VPMULLW   Y4, Y3, Y3
+	VPMULLW   Y8, Y1, Y5
+	VPADDW    Y5, Y3, Y3
+	VPADDW    Y14, Y3, Y3
+	VPSRLW    $8, Y3, Y3
+	LSTORE8
+
+bl_lerp8_next:
+	ADDQ      $32, DI
+	ADDQ      $8, SI
+	SUBQ      $8, CX
+	JMP       bl_lerp8
+
+bl_over8:
+	CMPQ      CX, $8
+	JLT       bl_tail
+	MOVQ      (SI), BX
+	TESTQ     BX, BX
+	JZ        bl_over8_next
+	LMASK8
+	VPMULLW   Y8, Y0, Y0
+	VPADDW    Y14, Y0, Y0
+	VPSRLW    $8, Y0, Y0
+	VPMULLW   Y8, Y1, Y1
+	VPADDW    Y14, Y1, Y1
+	VPSRLW    $8, Y1, Y1
+	VPSHUFLW  $0xff, Y0, Y4
+	VPSHUFHW  $0xff, Y4, Y4
+	VPSUBW    Y4, Y14, Y4
+	VPMULLW   Y4, Y2, Y2
+	VPADDW    Y14, Y2, Y2
+	VPSRLW    $8, Y2, Y2
+	VPADDW    Y0, Y2, Y2
+	VPSHUFLW  $0xff, Y1, Y5
+	VPSHUFHW  $0xff, Y5, Y5
+	VPSUBW    Y5, Y14, Y5
+	VPMULLW   Y5, Y3, Y3
+	VPADDW    Y14, Y3, Y3
+	VPSRLW    $8, Y3, Y3
+	VPADDW    Y1, Y3, Y3
+	LSTORE8
+
+bl_over8_next:
+	ADDQ      $32, DI
+	ADDQ      $8, SI
+	SUBQ      $8, CX
+	JMP       bl_over8
+
+bl_tail:
+	VZEROUPPER
+
+bl_sse:
 	CMPL      AX, $255
 	JNE       bl_over
 

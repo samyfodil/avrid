@@ -106,9 +106,12 @@ func checkResample(t *testing.T, r *rand.Rand, sw, sh int, front bool) {
 	}
 	want := make([]byte, w*h)
 	resampleNaive(want, src, sw, sh, w, h, w00, w10, w01, w11)
-	Resample(got, src, sw, sh, w, h, w00, w10, w01, w11)
-	if !bytes.Equal(got, want) {
-		t.Fatalf("%dx%d to %dx%d, weights %d %d %d %d: got %v, want %v", sw, sh, w, h, w00, w10, w01, w11, got, want)
+	for _, wide := range []bool{false, true} {
+		withAVX2(wide, func() { Resample(got, src, sw, sh, w, h, w00, w10, w01, w11) })
+		if !bytes.Equal(got, want) {
+			t.Fatalf("avx2 %v, %dx%d to %dx%d, weights %d %d %d %d: got %v, want %v", wide, sw, sh, w, h, w00, w10, w01, w11, got, want)
+		}
+		clear(got)
 	}
 }
 
@@ -147,9 +150,12 @@ func TestResampleRow(t *testing.T) {
 			}
 			want := make([]byte, n)
 			resampleRowRef(want, a, b, w00, w10, w01, w11)
-			resampleRow(&got[0], &a[0], &b[0], n, w00|w10<<16, w01|w11<<16)
-			if !bytes.Equal(got, want) {
-				t.Fatalf("n %d, weights %d %d %d %d: got %v, want %v", n, w00, w10, w01, w11, got, want)
+			for _, wide := range []bool{false, true} {
+				withAVX2(wide, func() { resampleRow(&got[0], &a[0], &b[0], n, w00|w10<<16, w01|w11<<16) })
+				if !bytes.Equal(got, want) {
+					t.Fatalf("avx2 %v, n %d, weights %d %d %d %d: got %v, want %v", wide, n, w00, w10, w01, w11, got, want)
+				}
+				clear(got)
 			}
 		}
 	}
@@ -180,6 +186,14 @@ func FuzzResample(f *testing.F) {
 	})
 }
 
+// pathName names the kernels withAVX2(wide) runs.
+func pathName(wide bool) string {
+	if wide {
+		return "avx2"
+	}
+	return "base"
+}
+
 func BenchmarkResample(b *testing.B) {
 	const sw, sh = 300, 120
 	src := make([]byte, sw*sh)
@@ -193,11 +207,15 @@ func BenchmarkResample(b *testing.B) {
 			resampleOld(dst, src, zero, sw, sh, sw+1, sh+1, 60, 70, 50, 76)
 		}
 	})
-	b.Run("asm", func(b *testing.B) {
-		for b.Loop() {
-			Resample(dst, src, sw, sh, sw+1, sh+1, 60, 70, 50, 76)
-		}
-	})
+	for _, wide := range []bool{false, true} {
+		b.Run(pathName(wide), func(b *testing.B) {
+			withAVX2(wide, func() {
+				for b.Loop() {
+					Resample(dst, src, sw, sh, sw+1, sh+1, 60, 70, 50, 76)
+				}
+			})
+		})
+	}
 }
 
 func TestEvenAlpha(t *testing.T) {
@@ -312,12 +330,16 @@ func TestBlendMaskLowp(t *testing.T) {
 				dst[i] = 255
 			}
 		}
+		old := bytes.Clone(dst)
 		want := bytes.Clone(dst)
 		color := randLowpColor(r)
 		blendMaskLowpOld(want, mask, color)
-		BlendMaskLowp(dst, mask, color)
-		if !bytes.Equal(dst, want) {
-			t.Fatalf("color %#x, mask %v: got %v, want %v", color, mask, dst, want)
+		for _, wide := range []bool{false, true} {
+			copy(dst, old)
+			withAVX2(wide, func() { BlendMaskLowp(dst, mask, color) })
+			if !bytes.Equal(dst, want) {
+				t.Fatalf("avx2 %v, color %#x, mask %v: got %v, want %v", wide, color, mask, dst, want)
+			}
 		}
 	}
 	for n := 0; n <= 70; n++ {
@@ -338,7 +360,7 @@ func TestBlendMaskLowpColors(t *testing.T) {
 		mask[i] = byte(4 * i)
 	}
 	mask[63] = 255
-	dst, want := make([]byte, 4*64), make([]byte, 4*64)
+	dst, want, old := make([]byte, 4*64), make([]byte, 4*64), make([]byte, 4*64)
 	for a := range 256 {
 		for c := range 256 {
 			color := uint32(a)<<24 | uint32(c)*0x010101
@@ -349,10 +371,14 @@ func TestBlendMaskLowpColors(t *testing.T) {
 				dst[i] = byte(r.IntN(256))
 			}
 			copy(want, dst)
+			copy(old, dst)
 			blendMaskLowpOld(want, mask, color)
-			BlendMaskLowp(dst, mask, color)
-			if !bytes.Equal(dst, want) {
-				t.Fatalf("color %#x: got %v, want %v", color, dst, want)
+			for _, wide := range []bool{false, true} {
+				copy(dst, old)
+				withAVX2(wide, func() { BlendMaskLowp(dst, mask, color) })
+				if !bytes.Equal(dst, want) {
+					t.Fatalf("avx2 %v, color %#x: got %v, want %v", wide, color, dst, want)
+				}
 			}
 		}
 	}
@@ -384,10 +410,14 @@ func BenchmarkBlendMaskLowp(b *testing.B) {
 				blendMaskLowpOld(dst, c.mask, c.color)
 			}
 		})
-		b.Run(c.name+"/asm", func(b *testing.B) {
-			for b.Loop() {
-				BlendMaskLowp(dst, c.mask, c.color)
-			}
-		})
+		for _, wide := range []bool{false, true} {
+			b.Run(c.name+"/"+pathName(wide), func(b *testing.B) {
+				withAVX2(wide, func() {
+					for b.Loop() {
+						BlendMaskLowp(dst, c.mask, c.color)
+					}
+				})
+			})
+		}
 	}
 }
