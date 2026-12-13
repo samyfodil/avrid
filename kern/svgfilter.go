@@ -494,3 +494,64 @@ func displaceRowRef(out, m, src []byte, n, x, y, w, h int, scale float32, xc, yc
 		clear(out[o : o+4])
 	}
 }
+
+// DiffuseRow sets the n pixels of out, pixels x.. of row y, to
+// feDiffuseLighting's on src's alpha as a height map, for pixels whose
+// eight neighbours all count: src starts at the pixel above and left of
+// the first, its rows stride bytes apart. The surface normal is the
+// spec's Sobel estimate scaled by ss; the light is along l, or if point
+// comes from l, with user space's origin at ox, oy; kc is the diffuse
+// constant and lc the light's color, each channel rounded half away from
+// zero.
+func DiffuseRow(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool) {
+	if n <= 0 {
+		return
+	}
+	if len(out) < 4*n || stride < 0 || stride > len(src) || 2*stride+4*(n+2) > len(src) {
+		panic("kern: DiffuseRow outside its buffers")
+	}
+	finite := true
+	for _, v := range [...]float64{ss, kc, ox, oy, l[0], l[1], l[2], lc[0], lc[1], lc[2]} {
+		finite = finite && !math.IsInf(v, 0) && !math.IsNaN(v)
+	}
+	if !diffuseAsm || !finite {
+		diffuseRowRef(out, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point)
+		return
+	}
+	p := uint32(0)
+	if point {
+		p = 1
+	}
+	for i := 0; i < n; i += chunk {
+		diffuse1(&out[4*i], &src[4*i], min(chunk, n-i), stride, x+i, y, ss, kc, ox, oy, l, lc, p)
+	}
+}
+
+func diffuseRowRef(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool) {
+	for i := range n {
+		q := src[4*i:]
+		at := func(r, c int) int { return int(q[stride*r+4*c+3]) }
+		nx := float64(2*(at(0, 2)-at(0, 0)+2*(at(1, 2)-at(1, 0))+at(2, 2)-at(2, 0))) / 8
+		ny := float64(2*(at(2, 0)-at(0, 0)+2*(at(2, 1)-at(0, 1))+at(2, 2)-at(0, 2))) / 8
+		nv := unit3(-float64(nx*ss), -float64(ny*ss), 1)
+		lv := *l
+		if point {
+			z := float64(float64(at(1, 1)) * ss)
+			lv = unit3(l[0]-(float64(x+i)+0.5-ox), l[1]-(float64(y)+0.5-oy), l[2]-z)
+		}
+		d := float64(kc * (float64(nv[0]*lv[0]) + float64(nv[1]*lv[1]) + float64(nv[2]*lv[2])))
+		for ch := range 3 {
+			out[4*i+ch] = byte(math.Round(min(max(float64(d*lc[ch]), 0), 255)))
+		}
+		out[4*i+3] = 255
+	}
+}
+
+// unit3 is vector (x, y, z) made a unit long, or 0 if it is 0.
+func unit3(x, y, z float64) [3]float64 {
+	l := math.Sqrt(float64(x*x) + float64(y*y) + float64(z*z))
+	if l == 0 {
+		return [3]float64{}
+	}
+	return [3]float64{x / l, y / l, z / l}
+}

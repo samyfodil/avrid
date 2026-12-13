@@ -690,3 +690,138 @@ dloop:
 	BGE     dloop
 ddone:
 	RET
+
+// Channel off of d (F0) times the light's color FC, cut to 0..255,
+// rounded half away from zero, into the pixel at R0.
+#define DCHAN(FC, off) \
+	FMULD   FC, F0, F1; \
+	FMAXD   F16, F1, F1; \
+	FMIND   F31, F1, F1; \
+	FRINTAD F1, F1; \
+	FCVTZUD F1, R8; \
+	MOVB    R8, off(R0)
+
+// func diffuse1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point uint32)
+TEXT ·diffuse1(SB), NOSPLIT, $0-100
+	MOVD    out+0(FP), R0
+	MOVD    src+8(FP), R1
+	MOVD    n+16(FP), R2
+	MOVD    stride+24(FP), R3
+	MOVD    x+32(FP), R4
+	MOVD    y+40(FP), R5
+	FMOVD   ss+48(FP), F20
+	FMOVD   kc+56(FP), F21
+	FMOVD   ox+64(FP), F22
+	FMOVD   oy+72(FP), F23
+	MOVD    l+80(FP), R6
+	MOVD    lc+88(FP), R7
+	MOVWU   point+96(FP), R13
+	FMOVD   0(R6), F24
+	FMOVD   8(R6), F25
+	FMOVD   16(R6), F26
+	FMOVD   0(R7), F27
+	FMOVD   8(R7), F28
+	FMOVD   16(R7), F29
+	MOVD    $0x406fe00000000000, R8
+	FMOVD   R8, F31
+	MOVD    $0, R8
+	FMOVD   R8, F16
+	FMOVD   $(0.125), F17
+	FMOVD   $(1.0), F18
+	FMOVD   $(0.5), F19
+	// A point light's y offset, the same along the row.
+	SCVTFD  R5, F15
+	FADDD   F19, F15, F15
+	FSUBD   F23, F15, F15
+	FSUBD   F15, F25, F15
+	CMP     $0, R2
+	BLE     lfdone
+lfpixel:
+	MOVBU   3(R1), R8
+	MOVBU   7(R1), R9
+	MOVBU   11(R1), R10
+	ADD     R3, R1, R11
+	MOVBU   3(R11), R12
+	MOVBU   7(R11), R14
+	MOVBU   11(R11), R15
+	ADD     R3, R11, R11
+	MOVBU   3(R11), R16
+	MOVBU   7(R11), R17
+	MOVBU   11(R11), R19
+	SUB     R8, R10, R20
+	SUB     R12, R15, R21
+	ADD     R21<<1, R20, R20
+	ADD     R19, R20, R20
+	SUB     R16, R20, R20
+	SUB     R8, R16, R21
+	SUB     R9, R17, R22
+	ADD     R22<<1, R21, R21
+	ADD     R19, R21, R21
+	SUB     R10, R21, R21
+	LSL     $1, R20, R20
+	LSL     $1, R21, R21
+	SCVTFD  R20, F0
+	FMULD   F17, F0, F0
+	SCVTFD  R21, F1
+	FMULD   F17, F1, F1
+	FMULD   F20, F0, F0
+	FNEGD   F0, F0
+	FMULD   F20, F1, F1
+	FNEGD   F1, F1
+	FMULD   F0, F0, F2
+	FMULD   F1, F1, F3
+	FADDD   F3, F2, F2
+	FADDD   F18, F2, F2
+	FSQRTD  F2, F2
+	FDIVD   F2, F0, F0
+	FDIVD   F2, F1, F1
+	FDIVD   F2, F18, F3
+	CBNZ    R13, lfpoint
+	FMOVD   F24, F4
+	FMOVD   F25, F5
+	FMOVD   F26, F6
+	B       lfdot
+lfpoint:
+	SCVTFD  R4, F4
+	FADDD   F19, F4, F4
+	FSUBD   F22, F4, F4
+	FSUBD   F4, F24, F4
+	FMOVD   F15, F5
+	SCVTFD  R14, F6
+	FMULD   F20, F6, F6
+	FSUBD   F6, F26, F6
+	FMULD   F4, F4, F7
+	FMULD   F5, F5, F8
+	FADDD   F8, F7, F7
+	FMULD   F6, F6, F8
+	FADDD   F8, F7, F7
+	FSQRTD  F7, F7
+	FMOVD   F7, R8
+	CBNZ    R8, lfdiv
+	FMOVD   R8, F4
+	FMOVD   R8, F5
+	FMOVD   R8, F6
+	B       lfdot
+lfdiv:
+	FDIVD   F7, F4, F4
+	FDIVD   F7, F5, F5
+	FDIVD   F7, F6, F6
+lfdot:
+	FMULD   F4, F0, F0
+	FMULD   F5, F1, F1
+	FMULD   F6, F3, F3
+	FADDD   F1, F0, F0
+	FADDD   F3, F0, F0
+	FMULD   F21, F0, F0
+	DCHAN(F27, 0)
+	DCHAN(F28, 1)
+	DCHAN(F29, 2)
+	MOVD    $255, R8
+	MOVB    R8, 3(R0)
+	ADD     $4, R0
+	ADD     $4, R1
+	ADD     $1, R4
+	SUBS    $1, R2
+	BNE     lfpixel
+lfdone:
+	RET

@@ -779,3 +779,151 @@ dloop:
 	JGE     dloop
 ddone:
 	RET
+
+// Channel off of d (X0) times the light's color at R13, cut to 0..255,
+// rounded half away from zero, into the pixel at DI.
+#define DCHAN(off) \
+	MOVSD   X0, X1; \
+	MULSD   (off*8)(R13), X1; \
+	MAXSD   X10, X1; \
+	MINSD   X11, X1; \
+	CVTTSD2SQ X1, AX; \
+	CVTSQ2SD AX, X2; \
+	SUBSD   X2, X1; \
+	ADDSD   X1, X1; \
+	CVTTSD2SQ X1, BX; \
+	ADDQ    BX, AX; \
+	MOVB    AX, off(DI)
+
+// func diffuse1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point uint32)
+TEXT ·diffuse1(SB), NOSPLIT, $0-100
+	MOVQ    out+0(FP), DI
+	MOVQ    src+8(FP), SI
+	MOVQ    n+16(FP), CX
+	MOVQ    stride+24(FP), R8
+	MOVQ    x+32(FP), R9
+	MOVQ    l+80(FP), R12
+	MOVQ    lc+88(FP), R13
+	MOVSD   ss+48(FP), X8
+	MOVSD   kc+56(FP), X9
+	XORPD   X10, X10
+	MOVQ    $0x406fe00000000000, AX
+	MOVQ    AX, X11
+	MOVQ    $0x3fe0000000000000, AX
+	MOVQ    AX, X12
+	MOVQ    $0x3fc0000000000000, AX
+	MOVQ    AX, X13
+	MOVQ    $0x8000000000000000, AX
+	MOVQ    AX, X14
+	MOVQ    $0x3ff0000000000000, AX
+	MOVQ    AX, X15
+	TESTQ   CX, CX
+	JLE     lfdone
+lfpixel:
+	MOVBLZX 3(SI), AX
+	MOVBLZX 11(SI), BX
+	MOVQ    BX, DX
+	SUBQ    AX, DX
+	NEGQ    AX
+	SUBQ    BX, AX
+	MOVBLZX 7(SI), BX
+	SHLQ    $1, BX
+	SUBQ    BX, AX
+	LEAQ    (SI)(R8*1), R10
+	MOVBLZX 11(R10), BX
+	MOVBLZX 3(R10), R11
+	SUBQ    R11, BX
+	SHLQ    $1, BX
+	ADDQ    BX, DX
+	MOVBLZX 7(R10), R14
+	ADDQ    R8, R10
+	MOVBLZX 11(R10), BX
+	MOVBLZX 3(R10), R11
+	ADDQ    BX, DX
+	SUBQ    R11, DX
+	ADDQ    BX, AX
+	ADDQ    R11, AX
+	MOVBLZX 7(R10), BX
+	SHLQ    $1, BX
+	ADDQ    BX, AX
+	SHLQ    $1, DX
+	CVTSQ2SD DX, X0
+	MULSD   X13, X0
+	SHLQ    $1, AX
+	CVTSQ2SD AX, X1
+	MULSD   X13, X1
+	MULSD   X8, X0
+	XORPD   X14, X0
+	MULSD   X8, X1
+	XORPD   X14, X1
+	MOVSD   X0, X2
+	MULSD   X2, X2
+	MOVSD   X1, X3
+	MULSD   X3, X3
+	ADDSD   X3, X2
+	ADDSD   X15, X2
+	SQRTSD  X2, X2
+	DIVSD   X2, X0
+	DIVSD   X2, X1
+	MOVSD   X15, X3
+	DIVSD   X2, X3
+	CMPL    point+96(FP), $0
+	JNE     lfpoint
+	MOVSD   0(R12), X4
+	MOVSD   8(R12), X5
+	MOVSD   16(R12), X6
+	JMP     lfdot
+lfpoint:
+	CVTSQ2SD R9, X7
+	ADDSD   X12, X7
+	SUBSD   ox+64(FP), X7
+	MOVSD   0(R12), X4
+	SUBSD   X7, X4
+	MOVQ    y+40(FP), AX
+	CVTSQ2SD AX, X7
+	ADDSD   X12, X7
+	SUBSD   oy+72(FP), X7
+	MOVSD   8(R12), X5
+	SUBSD   X7, X5
+	CVTSQ2SD R14, X7
+	MULSD   X8, X7
+	MOVSD   16(R12), X6
+	SUBSD   X7, X6
+	MOVSD   X4, X7
+	MULSD   X7, X7
+	MOVSD   X5, X2
+	MULSD   X2, X2
+	ADDSD   X2, X7
+	MOVSD   X6, X2
+	MULSD   X2, X2
+	ADDSD   X2, X7
+	SQRTSD  X7, X7
+	MOVQ    X7, AX
+	TESTQ   AX, AX
+	JNZ     lfdiv
+	XORPD   X4, X4
+	XORPD   X5, X5
+	XORPD   X6, X6
+	JMP     lfdot
+lfdiv:
+	DIVSD   X7, X4
+	DIVSD   X7, X5
+	DIVSD   X7, X6
+lfdot:
+	MULSD   X4, X0
+	MULSD   X5, X1
+	MULSD   X6, X3
+	ADDSD   X1, X0
+	ADDSD   X3, X0
+	MULSD   X9, X0
+	DCHAN(0)
+	DCHAN(1)
+	DCHAN(2)
+	MOVB    $255, 3(DI)
+	ADDQ    $4, DI
+	ADDQ    $4, SI
+	INCQ    R9
+	DECQ    CX
+	JNZ     lfpixel
+lfdone:
+	RET

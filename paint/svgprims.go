@@ -326,44 +326,59 @@ func (r *svgRun) light(out, src []byte, p *layout.FilterPrim, lin bool) {
 	exp := float64(p.V[layout.LightExp])
 	stride := 4 * r.w
 	alpha := func(x, y int) int { return int(src[stride*y+4*x+3]) }
-	for y := s[1]; y < s[3]; y++ {
-		for x := s[0]; x < s[2]; x++ {
-			nx, ny := sobel(alpha, x, y, s, true), sobel(alpha, x, y, s, false)
-			n := unit(-mul64(nx, ss), -mul64(ny, ss), 1)
-			l, f := [3]float64{lx, ly, lz}, 1.0
-			if p.Mode != layout.LightDistant {
-				z := mul64(float64(alpha(x, y)), ss)
-				l = unit(lx-(float64(x)+0.5-ox), ly-(float64(y)+0.5-oy), lz-z)
-			}
-			if p.Mode == layout.LightSpot {
-				// Skia fades the cone's edge over a cosine of 0.016.
-				ca := -(mul64(l[0], sv[0]) + mul64(l[1], sv[1]) + mul64(l[2], sv[2]))
-				f = 0
-				if ca >= cone {
-					f = math.Pow(ca, spotExp)
-					if ca < cone+0.016 {
-						f = mul64(f, (ca-cone)/0.016)
-					}
+	pixel := func(x, y int) {
+		nx, ny := sobel(alpha, x, y, s, true), sobel(alpha, x, y, s, false)
+		n := unit(-mul64(nx, ss), -mul64(ny, ss), 1)
+		l, f := [3]float64{lx, ly, lz}, 1.0
+		if p.Mode != layout.LightDistant {
+			z := mul64(float64(alpha(x, y)), ss)
+			l = unit(lx-(float64(x)+0.5-ox), ly-(float64(y)+0.5-oy), lz-z)
+		}
+		if p.Mode == layout.LightSpot {
+			// Skia fades the cone's edge over a cosine of 0.016.
+			ca := -(mul64(l[0], sv[0]) + mul64(l[1], sv[1]) + mul64(l[2], sv[2]))
+			f = 0
+			if ca >= cone {
+				f = math.Pow(ca, spotExp)
+				if ca < cone+0.016 {
+					f = mul64(f, (ca-cone)/0.016)
 				}
 			}
-			var d float64
-			if specular {
-				h := unit(l[0], l[1], l[2]+1)
-				d = mul64(kc, math.Pow(max(mul64(n[0], h[0])+mul64(n[1], h[1])+mul64(n[2], h[2]), 0), exp))
-			} else {
-				d = mul64(kc, mul64(n[0], l[0])+mul64(n[1], l[1])+mul64(n[2], l[2]))
-			}
-			d = mul64(d, f)
-			o := stride*y + 4*x
-			m := byte(0)
-			for ch := range 3 {
-				v := byte(math.Round(min(max(mul64(d, lc[ch]), 0), 255)))
-				out[o+ch], m = v, max(m, v)
-			}
-			out[o+3] = 255
-			if specular {
-				out[o+3] = m
-			}
+		}
+		var d float64
+		if specular {
+			h := unit(l[0], l[1], l[2]+1)
+			d = mul64(kc, math.Pow(max(mul64(n[0], h[0])+mul64(n[1], h[1])+mul64(n[2], h[2]), 0), exp))
+		} else {
+			d = mul64(kc, mul64(n[0], l[0])+mul64(n[1], l[1])+mul64(n[2], l[2]))
+		}
+		d = mul64(d, f)
+		o := stride*y + 4*x
+		m := byte(0)
+		for ch := range 3 {
+			v := byte(math.Round(min(max(mul64(d, lc[ch]), 0), 255)))
+			out[o+ch], m = v, max(m, v)
+		}
+		out[o+3] = 255
+		if specular {
+			out[o+3] = m
+		}
+	}
+	// Diffuse light from afar or a point lights the pixels with all eight
+	// neighbours in kern; the edges stay here.
+	fast := !specular && p.Mode != layout.LightSpot && s[2]-s[0] > 2
+	l := [3]float64{lx, ly, lz}
+	for y := s[1]; y < s[3]; y++ {
+		x0, x1 := s[2], s[2]
+		if fast && y > s[1] && y < s[3]-1 {
+			x0, x1 = s[0]+1, s[2]-1
+			kern.DiffuseRow(out[stride*y+4*x0:], src[stride*(y-1)+4*(x0-1):], x1-x0, stride, x0, y, ss, kc, ox, oy, &l, &lc, p.Mode != layout.LightDistant)
+		}
+		for x := s[0]; x < x0; x++ {
+			pixel(x, y)
+		}
+		for x := x1; x < s[2]; x++ {
+			pixel(x, y)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package kern
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"testing"
@@ -618,5 +619,101 @@ func BenchmarkDisplaceRow(b *testing.B) {
 				c.f(out, m, src, w, 0, 30, w, h, 20, 0, 1)
 			}
 		})
+	}
+}
+
+func checkDiffuse(t *testing.T, r *rand.Rand, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, point bool) {
+	t.Helper()
+	src := guardEither(t, r, 2*stride+4*(n+2))
+	randBytes(r, src)
+	if r.IntN(3) == 0 {
+		for i := 3; i < len(src); i += 4 {
+			src[i] = byte(r.IntN(2) * 255)
+		}
+	}
+	got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
+	randBytes(r, got)
+	DiffuseRow(got, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point)
+	diffuseRowRef(want, src, n, stride, x, y, ss, kc, ox, oy, l, lc, point)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("DiffuseRow n=%d stride=%d at %d,%d ss=%v kc=%v o=%v,%v l=%v lc=%v point=%v differs", n, stride, x, y, ss, kc, ox, oy, *l, *lc, point)
+	}
+}
+
+func randLight(r *rand.Rand) (ss, kc, ox, oy float64, l, lc [3]float64) {
+	ss = float64(float32(r.Float64()*10)) / 255
+	kc = float64(float32(r.Float64() * 3))
+	ox, oy = float64(float32(r.NormFloat64()*40)), float64(float32(r.NormFloat64()*40))
+	for i := range 3 {
+		l[i] = float64(float32(r.NormFloat64() * 100))
+		lc[i] = float64(r.IntN(256))
+	}
+	return
+}
+
+func TestDiffuseRow(t *testing.T) {
+	r := rand.New(rand.NewPCG(31, 32))
+	for n := range 71 {
+		for _, point := range []bool{false, true} {
+			ss, kc, ox, oy, l, lc := randLight(r)
+			checkDiffuse(t, r, n, 4*(n+2)+4*r.IntN(5), r.IntN(300), r.IntN(300), ss, kc, ox, oy, &l, &lc, point)
+		}
+	}
+	for range 300 {
+		ss, kc, ox, oy, l, lc := randLight(r)
+		n := r.IntN(200)
+		checkDiffuse(t, r, n, 4*(n+2), r.IntN(1<<20)-1<<19, r.IntN(1<<20)-1<<19, ss, kc, ox, oy, &l, &lc, r.IntN(2) == 0)
+	}
+	ss, kc, ox, oy, l, lc := randLight(r)
+	checkDiffuse(t, r, 2*chunk+5, 4*(2*chunk+7), 1, 1, ss, kc, ox, oy, &l, &lc, true)
+	zero := [3]float64{}
+	checkDiffuse(t, r, 30, 4*32, 3, 4, 0, 1, 3.5, 4.5, &zero, &lc, true)
+	checkDiffuse(t, r, 30, 4*32, 3, 4, 3e36, 1e30, 0, 0, &l, &lc, false)
+	checkDiffuse(t, r, 30, 4*32, 3, 4, 3e36, 2, 0, 0, &l, &lc, true)
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		bad := l
+		bad[1] = v
+		checkDiffuse(t, r, 30, 4*32, 3, 4, ss, kc, ox, oy, &bad, &lc, true)
+		checkDiffuse(t, r, 30, 4*32, 3, 4, v, kc, ox, oy, &l, &lc, false)
+	}
+}
+
+func FuzzDiffuseRow(f *testing.F) {
+	f.Add([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}, 0.03, 1.5, 10.0, -20.0, 5.0, true)
+	f.Fuzz(func(t *testing.T, a []byte, ss, kc, lx, ly, lz float64, point bool) {
+		n := len(a)/12 - 2
+		if n <= 0 {
+			return
+		}
+		stride := 4 * (n + 2)
+		src := a[:3*stride]
+		l, lc := [3]float64{lx, ly, lz}, [3]float64{255, 128, 3}
+		got, want := make([]byte, 4*n), make([]byte, 4*n)
+		DiffuseRow(got, src, n, stride, 7, 9, ss, kc, 1.5, -2, &l, &lc, point)
+		diffuseRowRef(want, src, n, stride, 7, 9, ss, kc, 1.5, -2, &l, &lc, point)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("DiffuseRow differs")
+		}
+	})
+}
+
+func BenchmarkDiffuseRow(b *testing.B) {
+	r := rand.New(rand.NewPCG(33, 34))
+	const w = 512
+	src, out := make([]byte, 3*4*(w+2)), make([]byte, 4*w)
+	randBytes(r, src)
+	ss, kc, ox, oy, l, lc := randLight(r)
+	for _, c := range []struct {
+		name string
+		f    func([]byte, []byte, int, int, int, int, float64, float64, float64, float64, *[3]float64, *[3]float64, bool)
+	}{{"asm", DiffuseRow}, {"ref", diffuseRowRef}} {
+		for _, point := range []bool{false, true} {
+			b.Run(fmt.Sprintf("%s/point=%v", c.name, point), func(b *testing.B) {
+				b.SetBytes(4 * w)
+				for b.Loop() {
+					c.f(out, src, w, 4*(w+2), 1, 30, ss, kc, ox, oy, &l, &lc, point)
+				}
+			})
+		}
 	}
 }
