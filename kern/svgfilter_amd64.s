@@ -1038,8 +1038,8 @@ GLOBL blendRGB<>(SB), RODATA|NOPTR, $16
 	PSUBL   X15, X2; \
 	PADDL   X2, S
 
-// func blend4(out, a, b *byte, n int, k *[10]int32)
-TEXT ·blend4(SB), NOSPLIT, $0-40
+// func feBlend4(out, a, b *byte, n int, k *[10]int32)
+TEXT ·feBlend4(SB), NOSPLIT, $0-40
 	MOVQ    out+0(FP), DI
 	MOVQ    a+8(FP), SI
 	MOVQ    b+16(FP), DX

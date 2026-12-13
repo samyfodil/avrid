@@ -43,6 +43,6 @@ func light1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *
 	panic("unreachable")
 }
 
-func blend4(out, a, b *byte, n int, k *[10]int32) {
+func feBlend4(out, a, b *byte, n int, k *[10]int32) {
 	panic("unreachable")
 }

@@ -768,7 +768,7 @@ func TestBlend(t *testing.T) {
 		randBytes(r, b)
 		got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
 		Blend(got, a, b, mode)
-		blendRef(want, a, b, mode)
+		feBlendRef(want, a, b, mode)
 		if !bytes.Equal(got, want) {
 			t.Fatalf("Blend n=%d mode %d differs", n, mode)
 		}
@@ -791,7 +791,7 @@ func TestBlend(t *testing.T) {
 	got, want := make([]byte, len(every)), make([]byte, len(every))
 	for mode := range uint32(7) {
 		Blend(got, every, other, mode)
-		blendRef(want, every, other, mode)
+		feBlendRef(want, every, other, mode)
 		if !bytes.Equal(got, want) {
 			t.Fatalf("Blend over every byte pair, mode %d, differs", mode)
 		}
@@ -804,7 +804,7 @@ func FuzzBlend(f *testing.F) {
 		n := min(len(a), len(b)) &^ 3
 		got, want := make([]byte, n), make([]byte, n)
 		Blend(got, a, b, mode)
-		blendRef(want, a[:n], b[:n], mode)
+		feBlendRef(want, a[:n], b[:n], mode)
 		if !bytes.Equal(got, want) {
 			t.Fatalf("Blend mode %d differs", mode)
 		}
@@ -821,7 +821,7 @@ func BenchmarkBlend(b *testing.B) {
 		for _, c := range []struct {
 			name string
 			f    func([]byte, []byte, []byte, uint32)
-		}{{"asm", Blend}, {"ref", blendRef}} {
+		}{{"asm", Blend}, {"ref", feBlendRef}} {
 			b.Run(fmt.Sprintf("%s/mode=%d", c.name, mode), func(b *testing.B) {
 				b.SetBytes(4 * n)
 				for b.Loop() {

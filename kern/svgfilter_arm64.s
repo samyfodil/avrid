@@ -913,8 +913,8 @@ lfdone:
 	VUSHR   $23, Q.S4, Q.S4; \
 	VUMIN   V25.S4, Q.S4, Q.S4
 
-// func blend4(out, a, b *byte, n int, k *[10]int32)
-TEXT ·blend4(SB), NOSPLIT, $0-40
+// func feBlend4(out, a, b *byte, n int, k *[10]int32)
+TEXT ·feBlend4(SB), NOSPLIT, $0-40
 	MOVD    out+0(FP), R0
 	MOVD    a+8(FP), R1
 	MOVD    b+16(FP), R2

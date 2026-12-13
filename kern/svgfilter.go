@@ -416,12 +416,12 @@ func Blend(out, a, b []byte, mode uint32) {
 		k := &blendKs[min(mode, 7)]
 		m := px &^ 3
 		for i := 0; i < m; i += chunk {
-			blend4(&out[4*i], &a[4*i], &b[4*i], min(chunk, m-i), k)
+			feBlend4(&out[4*i], &a[4*i], &b[4*i], min(chunk, m-i), k)
 		}
-		blendRef(out[4*m:n], a[4*m:], b[4*m:], mode)
+		feBlendRef(out[4*m:n], a[4*m:], b[4*m:], mode)
 		return
 	}
-	blendRef(out[:n], a, b, mode)
+	feBlendRef(out[:n], a, b, mode)
 }
 
 // blendKs are the modes as the kernels take them. A channel's sum is
@@ -455,7 +455,7 @@ var blendKs = func() (t [8][10]int32) {
 	return
 }()
 
-func blendRef(out, a, b []byte, mode uint32) {
+func feBlendRef(out, a, b []byte, mode uint32) {
 	for i := 0; i < len(out); i += 4 {
 		as, ab := uint32(a[i+3]), uint32(b[i+3])
 		for ch := range 3 {
