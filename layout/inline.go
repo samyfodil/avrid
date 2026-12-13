@@ -3428,12 +3428,14 @@ func (e *engine) textDir(text []byte, s *style.Style, x, baseline float32, rtl b
 	}
 	if s.TextShadow != 0 {
 		sh := style.Shadows(e.mem, s.TextShadow)
+		e.inShadow = true
 		for i := len(sh) - 1; i >= 0; i-- {
 			if sh[i].Color>>24 != 0 {
 				dx, dy := min(max(sh[i].X, -farAway), farAway), min(max(sh[i].Y, -farAway), farAway)
 				e.glyphRun(text, s, x+dx, baseline+dy, sh[i].Color, int(min(sh[i].Blur, font.MaxBlur)+0.5), rtl, ctx)
 			}
 		}
+		e.inShadow = false
 	}
 	e.textKeys(s)
 	end := e.glyphRun(text, s, x, baseline, s.Color, 0, rtl, ctx)

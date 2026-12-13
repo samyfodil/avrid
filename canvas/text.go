@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/samyfodil/avrid/font"
+	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/scan"
@@ -235,7 +236,7 @@ func (c *Context) MeasureText(text string) TextMetrics {
 // baseline, y down.
 func (c *Context) glyphBounds(g layout.TextGlyph, size float32) (l, t, r, b float64, ok bool) {
 	if size <= layout.MaxMaskText {
-		off, gw, gh, stride, left, top := c.grayGlyph(g, layout.GlyphSize(size), 0)
+		off, gw, gh, stride, left, top, _ := c.grayGlyph(g, layout.GlyphSize(size), 0)
 		if gw <= 0 {
 			return 0, 0, 0, 0, false
 		}
@@ -313,7 +314,7 @@ func (c *Context) maskText(gs []layout.TextGlyph, x, y float64, size float32, pa
 	w := c.s.W
 	cover := c.s.mask(c.s.cover)
 	r := irect{}
-	list := c.placed[:0]
+	list, colored := c.placed[:0], c.colored[:0]
 	pen := x
 	gsize := layout.GlyphSize(size)
 	for _, g := range gs {
@@ -322,16 +323,20 @@ func (c *Context) maskText(gs []layout.TextGlyph, x, y float64, size float32, pa
 		q := px + 0.5/font.SubpixelSteps
 		fx := math.Floor(q)
 		sub := int((q - fx) * font.SubpixelSteps)
-		off, gw, gh, stride, left, top := c.grayGlyph(g, gsize, sub)
+		off, gw, gh, stride, left, top, color := c.grayGlyph(g, gsize, sub)
 		if gw <= 0 || !finite(fx) || math.Abs(fx) > 1<<24 || math.Abs(y) > 1<<24 {
 			continue
 		}
 		iy := int(math.Floor(y+0.5)) + int(math.Floor(float64(-g.Y)+0.5))
 		gx, gy := int(fx)+left, iy+top
-		list = append(list, glyphAt{off, gw, gh, stride, gx, gy})
+		if color {
+			colored = append(colored, glyphAt{off, gw, gh, stride, gx, gy})
+		} else {
+			list = append(list, glyphAt{off, gw, gh, stride, gx, gy})
+		}
 		r = r.or(irect{gx, gy, gx + gw, gy + gh})
 	}
-	c.placed = list
+	c.placed, c.colored = list, colored
 	r = r.and(c.canvasRect())
 	box := r.and(c.clipRect())
 	if c.st.op.unbounded() {
@@ -381,6 +386,21 @@ func (c *Context) maskText(gs []layout.TextGlyph, x, y float64, size float32, pa
 			}
 		}
 	}
+	// Skia draws a color glyph as a sprite through the paint's alpha,
+	// untinted.
+	a := src.color8[3]
+	for _, p := range colored {
+		img := mem.Slice(pagemem.Ref(p.off), uint32(4*p.w*p.h))
+		x0, x1 := max(0, box.x0-p.x), min(p.w, box.x1-p.x)
+		for j := max(0, box.y0-p.y); x0 < x1 && j < p.h && p.y+j < box.y1; j++ {
+			out := pix[(p.y+j)*ps+4*(p.x+x0) : (p.y+j)*ps+4*(p.x+x1)]
+			if row := img[4*(j*p.w+x0) : 4*(j*p.w+x1)]; a == 0xff {
+				kern.RestoreLayer(out, row, a)
+			} else {
+				kern.RestoreSaved(out, row, a)
+			}
+		}
+	}
 	c.s.Changed = true
 }
 
@@ -401,16 +421,16 @@ type glyphAt struct {
 }
 
 // grayGlyph is glyph g's mask at size px and subpixel step sub as Chrome
-// draws canvas text, hinted and gray: the gray plane of its LCD glyph.
-// left and top place it from the pen.
-func (c *Context) grayGlyph(g layout.TextGlyph, size float32, sub int) (off uint32, w, h, stride, left, top int) {
+// draws canvas text, hinted and gray: the gray plane of its LCD glyph, or
+// if color its premultiplied pixels. left and top place it from the pen.
+func (c *Context) grayGlyph(g layout.TextGlyph, size float32, sub int) (off uint32, w, h, stride, left, top int, color bool) {
 	gl := c.fc.ByKey(font.LCD(font.Synthetic(font.Key(int(g.Face), g.G, size, sub), int(g.Syn))))
-	if gl.W <= 2 || gl.H <= 0 {
-		return 0, 0, 0, 0, 0, 0
+	if gl.W <= 0 || gl.H <= 0 || gl.W <= 2 && !gl.Color {
+		return 0, 0, 0, 0, 0, 0, false
 	}
 	if !gl.LCD {
-		return uint32(gl.Mask), int(gl.W), int(gl.H), int(gl.W), int(gl.Left), int(gl.Top)
+		return uint32(gl.Mask), int(gl.W), int(gl.H), int(gl.W), int(gl.Left), int(gl.Top), gl.Color
 	}
 	W := int(gl.W)
-	return uint32(gl.Mask) + uint32(3*W), W - 2, int(gl.H), font.LCDStride(W), int(gl.Left) + 1, int(gl.Top)
+	return uint32(gl.Mask) + uint32(3*W), W - 2, int(gl.H), font.LCDStride(W), int(gl.Left) + 1, int(gl.Top), false
 }

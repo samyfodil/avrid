@@ -114,6 +114,7 @@ type Context struct {
 	defFont Font
 	glyphs  []layout.TextGlyph
 	placed  []glyphAt
+	colored []glyphAt // placed's color glyphs
 }
 
 // NewContext makes the 2D context of surface s, drawing text with the

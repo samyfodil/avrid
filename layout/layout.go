@@ -265,6 +265,7 @@ type engine struct {
 	shaper   font.Shaper
 	shapeTmp [maxFonts + 1]pagemem.Vec[font.Shaped] // per font level, then the emoji font
 	inEmoji  bool                                   // shapeTmp's emoji font glyphs are in use
+	inShadow bool                                   // text shadows are being drawn: color glyphs as their alpha
 	ctxText  pagemem.Vec[byte]
 	// capsText is a run of text case mapped for small caps, and capsAt
 	// the offset in the text it came from of each of its bytes.
@@ -468,11 +469,22 @@ const maxGlyph = 512
 const maxMaskText = 256
 
 func (e *engine) glyph(face int, g uint16, size float32, sub, blur, syn int) font.Glyph {
+	return e.glyphKey(e.glyphKeyOf(face, g, size, sub, blur, syn))
+}
+
+// glyphKeyOf is the font cache key of the glyph glyph draws.
+func (e *engine) glyphKeyOf(face int, g uint16, size float32, sub, blur, syn int) uint64 {
 	size = fontPx(min(size, maxGlyph))
-	k := font.Synthetic(font.Blurred(font.Key(face, g, size, sub), blur), syn) | 1<<63
+	k := font.Synthetic(font.Blurred(font.Key(face, g, size, sub), blur), syn)
 	if blur == 0 && size <= maxMaskText {
 		k = font.LCD(k)
 	}
+	return k
+}
+
+// glyphKey is the glyph of font cache key k.
+func (e *engine) glyphKey(k uint64) font.Glyph {
+	k |= 1 << 63
 	sl := e.glyphs.At(int(k * 0x9e3779b97f4a7c15 >> (64 - glyphBits)))
 	if sl.key != k {
 		sl.key, sl.g = k, e.fc.ByKey(k&^(1<<63))

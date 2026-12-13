@@ -45,6 +45,10 @@ func Blurred(k uint64, radius int) uint64 {
 	return k | uint64(min(max(radius, 0), MaxBlur))<<48
 }
 
+// Silhouette is the key of glyph k's coverage, a color glyph's alpha, in
+// which Chrome draws text shadows.
+func Silhouette(k uint64) uint64 { return k | 1<<61 }
+
 // Cache rasterizes glyphs once per (face, glyph, size, subpixel step) and keeps
 // the masks in a linear memory shared by every page. Safe for concurrent use.
 type Cache struct {
@@ -221,7 +225,9 @@ func (c *Cache) get(k uint64) Glyph {
 	}
 	var gl Glyph
 	f, g := c.faces[uint8(k>>40)], uint16(k>>24)
-	if r := int(uint8(k >> 48)); r != 0 {
+	if k>>61&1 != 0 {
+		gl = c.alpha(c.get(k &^ (1 << 61)))
+	} else if r := int(uint8(k >> 48)); r != 0 {
 		gl = c.blur(c.alpha(c.get(k&^(0xff<<48))), r)
 	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps); ok {
 		gl = bm

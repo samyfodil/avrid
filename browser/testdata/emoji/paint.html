@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8>
+<style>body{margin:8px;font:16px serif} div{margin:0}</style>
+<div id=w><div id=a>Text 😀 👍🏽 🇫🇷 ❤️ end</div>
+<div style="color:red">red 😀👍🏽</div>
+<div style="color:rgba(0,0,255,.5)">half 😀🇫🇷</div>
+<div style="opacity:.5">😀❤️ opacity</div>
+<div style="font-size:32px;opacity:.5">😀👩‍💻</div></div>
+<div style="text-shadow:2px 2px blue">shadow 😀</div>
+<canvas id=c width=200 height=60></canvas>
+<script>
+const x = document.getElementById('c').getContext('2d');
+x.font = '20px serif'; x.fillStyle = 'red'; x.fillText('a\u{1F600}b\u{1F44D}\u{1F3FD}', 4, 24);
+x.globalAlpha = .5; x.fillText('\u{1F600}\u{1F1EB}\u{1F1F7}', 4, 50);
+function sel(n) {
+	const t = document.getElementById('a').firstChild;
+	if (n == 'sel') getSelection().setBaseAndExtent(t, 3, t, 17);
+	if (n == 'all') getSelection().selectAllChildren(document.getElementById('w'));
+}
+</script>

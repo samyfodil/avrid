@@ -92,7 +92,7 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
   breaks around it, never inside, and the caret steps over it.
 - Color bitmap glyphs (CBLC and CBDT) are drawn from the strike Fontations picks, scaled from it
   as Skia scales it (mip level, then bilinear at each subpixel step), as premultiplied pixels
-  the text color's alpha fades but does not tint.
+  the text color's alpha fades but does not tint; shadows draw their alpha.
 
 ## Images
 
