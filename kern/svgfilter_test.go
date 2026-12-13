@@ -550,3 +550,73 @@ func BenchmarkTransfer(b *testing.B) {
 		})
 	}
 }
+
+func checkDisplace(t *testing.T, r *rand.Rand, n, x, y, w, h int, scale float32, xc, yc int) {
+	t.Helper()
+	m, src := guardEither(t, r, 4*n), guardEither(t, r, 4*w*h)
+	randBytes(r, m)
+	randBytes(r, src)
+	got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
+	randBytes(r, got)
+	DisplaceRow(got, m, src, n, x, y, w, h, scale, xc, yc)
+	displaceRowRef(want, m, src, n, x, y, w, h, scale, xc, yc)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("DisplaceRow n=%d at %d,%d of %dx%d scale=%v channels %d,%d differs", n, x, y, w, h, scale, xc, yc)
+	}
+}
+
+func TestDisplaceRow(t *testing.T) {
+	r := rand.New(rand.NewPCG(27, 28))
+	scales := []float32{0, 1, -1, 20, -37.5, 0.5, 300, 1e30, -1e30, float32(r.NormFloat64() * 50)}
+	for n := range 71 {
+		w, h := n+r.IntN(30), 1+r.IntN(40)
+		x := r.IntN(w - n + 1)
+		checkDisplace(t, r, n, x, r.IntN(h), w, h, scales[r.IntN(len(scales))], r.IntN(4), r.IntN(4))
+	}
+	for range 200 {
+		w, h := 1+r.IntN(100), 1+r.IntN(100)
+		n := r.IntN(w + 1)
+		checkDisplace(t, r, n, r.IntN(w-n+1), r.IntN(h), w, h, float32(r.NormFloat64()*float64(w)), r.IntN(4), r.IntN(4))
+	}
+	checkDisplace(t, r, 2*chunk+9, 0, 3, 2*chunk+9, 5, 40, 0, 3)
+	checkDisplace(t, r, 64, 0, 0, 64, 4, float32(math.NaN()), 1, 2)
+	checkDisplace(t, r, 64, 0, 0, 64, 4, float32(math.Inf(-1)), 2, 1)
+	checkDisplace(t, r, 8, 0, 0, 0, 0, 5, 0, 1)
+}
+
+func FuzzDisplaceRow(f *testing.F) {
+	f.Add([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, float32(10), uint8(0), uint8(1), uint8(3))
+	f.Fuzz(func(t *testing.T, m []byte, scale float32, xc, yc, y uint8) {
+		n := len(m) / 4
+		w, h := n+3, 9
+		src := make([]byte, 4*w*h)
+		for i := range src {
+			src[i] = byte(i * 7)
+		}
+		got, want := make([]byte, 4*n), make([]byte, 4*n)
+		DisplaceRow(got, m, src, n, 1, int(y)%h, w, h, scale, int(xc)%4, int(yc)%4)
+		displaceRowRef(want, m, src, n, 1, int(y)%h, w, h, scale, int(xc)%4, int(yc)%4)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("DisplaceRow differs")
+		}
+	})
+}
+
+func BenchmarkDisplaceRow(b *testing.B) {
+	r := rand.New(rand.NewPCG(29, 30))
+	const w, h = 512, 64
+	m, src, out := make([]byte, 4*w), make([]byte, 4*w*h), make([]byte, 4*w)
+	randBytes(r, m)
+	randBytes(r, src)
+	for _, c := range []struct {
+		name string
+		f    func([]byte, []byte, []byte, int, int, int, int, int, float32, int, int)
+	}{{"asm", DisplaceRow}, {"ref", displaceRowRef}} {
+		b.Run(c.name, func(b *testing.B) {
+			b.SetBytes(4 * w)
+			for b.Loop() {
+				c.f(out, m, src, w, 0, 30, w, h, 20, 0, 1)
+			}
+		})
+	}
+}

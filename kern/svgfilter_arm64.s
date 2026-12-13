@@ -572,3 +572,121 @@ tfloop:
 	BNE     tfloop
 tfdone:
 	RET
+
+// Lane i's source pixel, from ints V4 (x) and V5 (y), into out at off,
+// or 0 off src.
+#define GATHER(i, off, skip, next) \
+	VMOV    V4.S[i], R6; \
+	VMOV    V5.S[i], R7; \
+	CMP     R10, R6; \
+	BHS     skip; \
+	CMP     R11, R7; \
+	BHS     skip; \
+	MUL     R12, R7, R7; \
+	ADD     R6<<2, R7, R7; \
+	MOVWU   (R2)(R7), R8; \
+	MOVW    R8, off(R0); \
+	B       next; \
+skip:; \
+	MOVW    ZR, off(R0); \
+next:
+
+// func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int)
+TEXT ·displace4(SB), NOSPLIT, $0-88
+	MOVD    out+0(FP), R0
+	MOVD    m+8(FP), R1
+	MOVD    src+16(FP), R2
+	MOVD    n+24(FP), R3
+	MOVD    x+32(FP), R4
+	MOVD    y+40(FP), R5
+	MOVD    w+48(FP), R10
+	MOVD    h+56(FP), R11
+	LSL     $2, R10, R12
+	MOVD    $0x3b808081, R8
+	VDUP    R8, V16.S4
+	MOVD    $0x3f000000, R8
+	VDUP    R8, V17.S4
+	FMOVS   scale+64(FP), F18
+	VDUP    V18.S[0], V18.S4
+	MOVD    $0xcb800000, R8
+	VDUP    R8, V19.S4
+	MOVD    $0x4b800000, R8
+	VDUP    R8, V20.S4
+	// Table indexes picking each pixel's channel xc (V21) and yc (V22)
+	// into the low byte of its lane.
+	MOVD    $0x0000000400000000, R8
+	VMOV    R8, V23.D[0]
+	MOVD    $0x0000000c00000008, R8
+	VMOV    R8, V23.D[1]
+	MOVD    xc+72(FP), R8
+	ORR     $0xffffff00, R8, R9
+	VDUP    R9, V21.S4
+	VADD    V23.S4, V21.S4, V21.S4
+	CMP     $3, R8
+	CSETM   EQ, R9
+	VDUP    R9, V24.S4
+	MOVD    yc+80(FP), R8
+	ORR     $0xffffff00, R8, R9
+	VDUP    R9, V22.S4
+	VADD    V23.S4, V22.S4, V22.S4
+	CMP     $3, R8
+	CSETM   EQ, R9
+	VDUP    R9, V25.S4
+	// Lane offsets of x, 0..3.
+	MOVD    $0x0000000100000000, R8
+	VMOV    R8, V26.D[0]
+	MOVD    $0x0000000300000002, R8
+	VMOV    R8, V26.D[1]
+	SCVTFWS R5, F27
+	VDUP    V27.S[0], V27.S4
+	VFADD   V17.S4, V27.S4, V27.S4
+	SUBS    $4, R3
+	BLT     ddone
+dloop:
+	VLD1.P  16(R1), [V0.B16]
+	VUSHR   $24, V0.S4, V1.S4
+	VCMTST  V1.S4, V1.S4, V7.S4
+	VUCVTF  V1.S4, V1.S4
+	VFMUL   V16.S4, V1.S4, V1.S4
+	VTBL    V21.B16, [V0.B16], V2.B16
+	VUCVTF  V2.S4, V2.S4
+	VFMUL   V16.S4, V2.S4, V2.S4
+	VFDIV   V1.S4, V2.S4, V2.S4
+	VAND    V7.B16, V2.B16, V2.B16
+	VTBL    V22.B16, [V0.B16], V3.B16
+	VUCVTF  V3.S4, V3.S4
+	VFMUL   V16.S4, V3.S4, V3.S4
+	VFDIV   V1.S4, V3.S4, V3.S4
+	VAND    V7.B16, V3.B16, V3.B16
+	VMOV    V24.B16, V6.B16
+	VBSL    V2.B16, V1.B16, V6.B16
+	VMOV    V25.B16, V7.B16
+	VBSL    V3.B16, V1.B16, V7.B16
+	VFSUB   V17.S4, V6.S4, V6.S4
+	VFMUL   V18.S4, V6.S4, V6.S4
+	VFSUB   V17.S4, V7.S4, V7.S4
+	VFMUL   V18.S4, V7.S4, V7.S4
+	VDUP    R4, V4.S4
+	VADD    V26.S4, V4.S4, V4.S4
+	VSCVTF  V4.S4, V4.S4
+	VFADD   V17.S4, V4.S4, V4.S4
+	VFADD   V6.S4, V4.S4, V4.S4
+	VFADD   V7.S4, V27.S4, V5.S4
+	VFMAX   V19.S4, V4.S4, V4.S4
+	VFMIN   V20.S4, V4.S4, V4.S4
+	VFMAX   V19.S4, V5.S4, V5.S4
+	VFMIN   V20.S4, V5.S4, V5.S4
+	VFRINTM V4.S4, V4.S4
+	VFRINTM V5.S4, V5.S4
+	VFCVTZS V4.S4, V4.S4
+	VFCVTZS V5.S4, V5.S4
+	GATHER(0, 0, dskip0, dnext0)
+	GATHER(1, 4, dskip1, dnext1)
+	GATHER(2, 8, dskip2, dnext2)
+	GATHER(3, 12, dskip3, dnext3)
+	ADD     $16, R0
+	ADD     $4, R4
+	SUBS    $4, R3
+	BGE     dloop
+ddone:
+	RET

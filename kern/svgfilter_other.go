@@ -10,6 +10,7 @@ const (
 	turbAsm     = false
 	pdAsm       = false
 	transferAsm = false
+	displaceAsm = false
 )
 
 func morphRun(dst *byte, dstep int, src *byte, sstep int, n, c, k int, dilate uint32) {
@@ -31,3 +32,7 @@ func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx,
 func porterDuff4(out, a, b *byte, n int, ma, ca, mb, cb uint32) { panic("unreachable") }
 
 func transfer1(b *byte, n int, lut *[1024]byte, r *[256]uint64) { panic("unreachable") }
+
+func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int) {
+	panic("unreachable")
+}

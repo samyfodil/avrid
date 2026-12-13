@@ -10,6 +10,7 @@ const (
 	turbAsm     = true
 	pdAsm       = true
 	transferAsm = true
+	displaceAsm = true
 )
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
@@ -55,3 +56,9 @@ func porterDuff4(out, a, b *byte, n int, ma, ca, mb, cb uint32)
 //
 //go:noescape
 func transfer1(b *byte, n int, lut *[1024]byte, r *[256]uint64)
+
+// displace4 is DisplaceRow for n pixels, a multiple of 4, from x, with
+// x+n and y under 2²⁴ and scale finite.
+//
+//go:noescape
+func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int)

@@ -443,3 +443,54 @@ func transferRef(b []byte, lut *[1024]byte) {
 		b[i+3] = byte(na)
 	}
 }
+
+// DisplaceRow sets the n pixels of out, pixels x.. of row y, to
+// feDisplacementMap's as Skia's displacement shader runs it in floats:
+// the pixel of src, w×h, nearest each pixel's center moved by scale
+// times its straight channels xc and yc (0 red to 3 alpha) of map m,
+// less a half; or transparent black off src.
+func DisplaceRow(out, m, src []byte, n, x, y, w, h int, scale float32, xc, yc int) {
+	if n <= 0 {
+		return
+	}
+	if len(out) < 4*n || len(m) < 4*n || len(src) < 4*max(w, 0)*max(h, 0) || xc&^3 != 0 || yc&^3 != 0 {
+		panic("kern: DisplaceRow outside its buffers")
+	}
+	if !displaceAsm || math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) || w <= 0 || h <= 0 || x < 0 || x+n > 1<<24 || y < 0 || y >= 1<<24 {
+		displaceRowRef(out, m, src, n, x, y, w, h, scale, xc, yc)
+		return
+	}
+	k := n &^ 3
+	for i := 0; i < k; i += chunk {
+		displace4(&out[4*i], &m[4*i], &src[0], min(chunk, k-i), x+i, y, w, h, scale, xc, yc)
+	}
+	displaceRowRef(out[4*k:], m[4*k:], src, n-k, x+k, y, w, h, scale, xc, yc)
+}
+
+func displaceRowRef(out, m, src []byte, n, x, y, w, h int, scale float32, xc, yc int) {
+	const inv255 = float32(1.0 / 255)
+	channel := func(o, c int) float32 {
+		a := float32(float32(m[o+3]) * inv255)
+		if c == 3 {
+			return a
+		}
+		if a == 0 {
+			return 0
+		}
+		return float32(float32(m[o+c])*inv255) / a
+	}
+	at := func(x int, v float32) int {
+		d := float32(scale * float32(v-0.5))
+		f := math.Floor(float64(float32(float32(float32(x)+0.5) + d)))
+		return int(min(max(f, -1<<24), 1<<24))
+	}
+	for i := range n {
+		o := 4 * i
+		sx, sy := at(x+i, channel(o, xc)), at(y, channel(o, yc))
+		if sx >= 0 && sx < w && sy >= 0 && sy < h {
+			copy(out[o:o+4], src[4*(w*sy+sx):])
+			continue
+		}
+		clear(out[o : o+4])
+	}
+}

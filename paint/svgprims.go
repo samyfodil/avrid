@@ -273,34 +273,12 @@ func straighten(b []byte) {
 // moved by the scaled straight channels of map m, less a half.
 func (r *svgRun) displace(out, src, m []byte, p *layout.FilterPrim) {
 	clear(out)
-	scale := p.V[0]
 	xc, yc := int(p.Mode&3), int(p.Mode>>2&3)
 	stride := 4 * r.w
 	s := r.area(p.Sub)
-	const inv255 = float32(1.0 / 255)
-	channel := func(o, c int) float32 {
-		a := float32(float32(m[o+3]) * inv255)
-		if c == 3 {
-			return a
-		}
-		if a == 0 {
-			return 0
-		}
-		return float32(float32(m[o+c])*inv255) / a
-	}
-	at := func(x int, v float32) int {
-		d := float32(scale * float32(v-0.5))
-		f := math.Floor(float64(float32(float32(float32(x)+0.5) + d)))
-		return int(min(max(f, -1<<24), 1<<24))
-	}
 	for y := s[1]; y < s[3]; y++ {
-		for x := s[0]; x < s[2]; x++ {
-			o := stride*y + 4*x
-			sx, sy := at(x, channel(o, xc)), at(y, channel(o, yc))
-			if sx >= 0 && sx < r.w && sy >= 0 && sy < r.h {
-				copy(out[o:o+4], src[stride*sy+4*sx:stride*sy+4*sx+4])
-			}
-		}
+		o := stride*y + 4*s[0]
+		kern.DisplaceRow(out[o:], m[o:], src, s[2]-s[0], s[0], y, r.w, r.h, p.V[0], xc, yc)
 	}
 }
 

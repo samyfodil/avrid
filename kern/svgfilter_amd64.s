@@ -630,3 +630,152 @@ tfloop:
 	JNZ     tfloop
 tfdone:
 	RET
+
+DATA dispIdx<>+0(SB)/8, $0x0000000100000000
+DATA dispIdx<>+8(SB)/8, $0x0000000300000002
+GLOBL dispIdx<>(SB), RODATA|NOPTR, $16
+DATA dispLo<>+0(SB)/8, $0xcb800000cb800000
+DATA dispLo<>+8(SB)/8, $0xcb800000cb800000
+GLOBL dispLo<>(SB), RODATA|NOPTR, $16
+DATA dispHi<>+0(SB)/8, $0x4b8000004b800000
+DATA dispHi<>+8(SB)/8, $0x4b8000004b800000
+GLOBL dispHi<>(SB), RODATA|NOPTR, $16
+
+// Floats X, cut to ±2²⁴, floored to ints: truncated, less 1 where that
+// is above them.
+#define FLOOR4(X) \
+	MOVUPS  dispLo<>(SB), X6; \
+	MAXPS   X6, X; \
+	MOVUPS  dispHi<>(SB), X6; \
+	MINPS   X6, X; \
+	CVTTPS2PL X, X6; \
+	CVTPL2PS X6, X7; \
+	SUBPS   X7, X; \
+	PSRAL   $31, X; \
+	PADDL   X6, X
+
+// Lane off/4's source pixel, from ints X4 (x) and X5 (y), into out, or 0
+// off src; the lanes then shift down.
+#define GATHER(off, skip, next) \
+	MOVL    X4, AX; \
+	MOVL    X5, BX; \
+	PSRLO   $4, X4; \
+	PSRLO   $4, X5; \
+	CMPQ    AX, R10; \
+	JCC     skip; \
+	CMPQ    BX, R11; \
+	JCC     skip; \
+	IMULQ   R12, BX; \
+	LEAQ    (BX)(AX*4), BX; \
+	MOVL    (DX)(BX*1), R13; \
+	MOVL    R13, off(DI); \
+	JMP     next; \
+skip:; \
+	MOVL    $0, off(DI); \
+next:
+
+// func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int)
+TEXT ·displace4(SB), NOSPLIT, $0-88
+	MOVQ    out+0(FP), DI
+	MOVQ    m+8(FP), SI
+	MOVQ    src+16(FP), DX
+	MOVQ    n+24(FP), CX
+	MOVQ    x+32(FP), R8
+	MOVQ    y+40(FP), R9
+	MOVQ    w+48(FP), R10
+	MOVQ    h+56(FP), R11
+	LEAQ    0(R10*4), R12
+	MOVL    $0x3b808081, AX
+	MOVQ    AX, X8
+	PSHUFD  $0, X8, X8
+	MOVQ    xc+72(FP), AX
+	LEAQ    0(AX*8), BX
+	MOVQ    BX, X9
+	CMPQ    AX, $3
+	SETEQ   BX
+	MOVBLZX BX, BX
+	NEGL    BX
+	MOVQ    BX, X14
+	PSHUFD  $0, X14, X14
+	MOVQ    yc+80(FP), AX
+	LEAQ    0(AX*8), BX
+	MOVQ    BX, X10
+	CMPQ    AX, $3
+	SETEQ   BX
+	MOVBLZX BX, BX
+	NEGL    BX
+	MOVQ    BX, X15
+	PSHUFD  $0, X15, X15
+	MOVL    $0xff, AX
+	MOVQ    AX, X11
+	PSHUFD  $0, X11, X11
+	MOVSS   scale+64(FP), X12
+	PSHUFD  $0, X12, X12
+	MOVL    $0x3f000000, AX
+	MOVQ    AX, X13
+	PSHUFD  $0, X13, X13
+	SUBQ    $4, CX
+	JLT     ddone
+dloop:
+	MOVOU   (SI), X0
+	MOVO    X0, X1
+	PSRLL   $24, X1
+	MOVO    X1, X4
+	CVTPL2PS X1, X1
+	MULPS   X8, X1
+	MOVO    X0, X2
+	PSRLL   X9, X2
+	PAND    X11, X2
+	CVTPL2PS X2, X2
+	MULPS   X8, X2
+	DIVPS   X1, X2
+	MOVO    X0, X3
+	PSRLL   X10, X3
+	PAND    X11, X3
+	CVTPL2PS X3, X3
+	MULPS   X8, X3
+	DIVPS   X1, X3
+	PXOR    X5, X5
+	PCMPEQL X5, X4
+	MOVO    X4, X5
+	ANDNPS  X2, X5
+	ANDNPS  X3, X4
+	MOVO    X14, X2
+	ANDNPS  X5, X2
+	MOVO    X14, X6
+	ANDPS   X1, X6
+	ORPS    X6, X2
+	MOVO    X15, X3
+	ANDNPS  X4, X3
+	MOVO    X15, X6
+	ANDPS   X1, X6
+	ORPS    X6, X3
+	SUBPS   X13, X2
+	MULPS   X12, X2
+	SUBPS   X13, X3
+	MULPS   X12, X3
+	MOVQ    R8, X4
+	PSHUFD  $0, X4, X4
+	MOVOU   dispIdx<>(SB), X5
+	PADDL   X5, X4
+	CVTPL2PS X4, X4
+	ADDPS   X13, X4
+	ADDPS   X2, X4
+	MOVQ    R9, X5
+	PSHUFD  $0, X5, X5
+	CVTPL2PS X5, X5
+	ADDPS   X13, X5
+	ADDPS   X3, X5
+	FLOOR4(X4)
+	FLOOR4(X5)
+	GATHER(0, dskip0, dnext0)
+	GATHER(4, dskip1, dnext1)
+	GATHER(8, dskip2, dnext2)
+	GATHER(12, dskip3, dnext3)
+	ADDQ    $16, SI
+	ADDQ    $16, DI
+	ADDQ    $4, R8
+	SUBQ    $4, CX
+	JGE     dloop
+ddone:
+	RET
