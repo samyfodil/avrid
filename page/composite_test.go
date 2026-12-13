@@ -80,3 +80,45 @@ body{margin:0;background:#fff}
 		}
 	}
 }
+
+// TestNestedAbsoluteTreeOrder checks positioned boxes inside an absolute
+// box that is not their stacking context, laid out after what follows it
+// as its containing block waits: they paint, and are hit, in tree order,
+// under the boxes placed after it, as Chrome paints them.
+func TestNestedAbsoluteTreeOrder(t *testing.T) {
+	const label = `<span id=label style="position:absolute;left:100px;top:100px;width:40px;height:20px;background:#00f"></span>`
+	const box = `width:200px;height:200px;background:#f00`
+	for name, body := range map[string]string{
+		"abs clipped": `<div style="position:absolute;left:0;top:0"><div id=box style="position:absolute;left:0;top:0;` + box + `;overflow:hidden"></div></div>` + label,
+		"abs":         `<div style="position:absolute;left:0;top:0"><div id=box style="position:absolute;left:0;top:0;` + box + `"></div></div>` + label,
+		"z-index 0":   `<div style="position:absolute;left:0;top:0;z-index:0"><div id=box style="position:absolute;left:0;top:0;` + box + `;overflow:hidden"></div></div>` + label,
+		"relative":    `<div style="position:absolute;left:0;top:0;width:300px"><div id=box style="position:relative;` + box + `"></div></div>` + label,
+		"z-index 1":   `<div style="position:absolute;left:0;top:0"><div id=box style="position:absolute;z-index:1;left:0;top:0;` + box + `"></div></div><span id=label style="position:absolute;z-index:1;left:100px;top:100px;width:40px;height:20px;background:#00f"></span>`,
+		"mid-flow":    `<div style="position:relative;height:250px"><div style="position:absolute;left:0;top:0"><div id=box style="position:absolute;left:0;top:0;` + box + `"></div></div><span id=label style="position:relative;left:100px;top:100px;display:inline-block;width:40px;height:20px;background:#00f"></span></div>`,
+		"fixed":       `<div style="position:absolute;left:0;top:0"><div id=box style="position:fixed;left:0;top:0;` + box + `"></div></div>` + label,
+		"two deep":    `<div style="position:absolute;left:0;top:0"><div style="position:absolute;left:0;top:0"><div id=box style="position:absolute;left:0;top:0;` + box + `"></div></div><div id=green style="position:absolute;left:50px;top:50px;width:100px;height:100px;background:#0f0"></div></div>` + label,
+	} {
+		p, err := Open([]byte(`<!doctype html><body style="margin:0">`+body), Options{Width: 400, Height: 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mid := "box"
+		if name == "two deep" {
+			mid = "green"
+		}
+		img := p.Image()
+		colors := map[string]color.RGBA{"box": {255, 0, 0, 255}, "label": {0, 0, 255, 255}, "green": {0, 255, 0, 255}}
+		for _, c := range []struct {
+			x, y int
+			id   string
+		}{{120, 110, "label"}, {60, 60, mid}, {20, 20, "box"}} {
+			if n := p.ElementAt(float64(c.x), float64(c.y)); n.ID() != c.id {
+				t.Errorf("%s: (%d,%d) hits #%s, Chrome #%s", name, c.x, c.y, n.ID(), c.id)
+			}
+			if got := img.RGBAAt(c.x, c.y); got != colors[c.id] {
+				t.Errorf("%s: (%d,%d) is %v, Chrome #%s's %v", name, c.x, c.y, got, c.id, colors[c.id])
+			}
+		}
+		p.Close()
+	}
+}

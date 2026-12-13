@@ -180,6 +180,8 @@ type engine struct {
 	late        pagemem.Vec[floatBox] // floats waiting for the next line
 	waiting     pagemem.Vec[waitFloat]
 	pend        pagemem.Vec[pending] // absolute boxes waiting for their containing block
+	defers      pagemem.Vec[deferral]
+	dfr         uint32 // 1 + the deferral being laid out, 0 if none
 	icbs        pagemem.Vec[inlineCB]
 	binds       pagemem.Vec[binding]
 	edges       pagemem.Vec[edge]  // collapsed table borders, made with the first such table
@@ -617,6 +619,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		late:       pagemem.NewVec[floatBox](scratch, 4),
 		waiting:    pagemem.NewVec[waitFloat](scratch, 4),
 		pend:       pagemem.NewVec[pending](scratch, 4),
+		defers:     pagemem.NewVec[deferral](scratch, 0),
 		icbs:       pagemem.NewVec[inlineCB](scratch, 4),
 		binds:      pagemem.NewVec[binding](scratch, 4),
 		stickies:   pagemem.NewVec[sticky](scratch, 0),

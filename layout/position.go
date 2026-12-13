@@ -80,9 +80,16 @@ type pending struct {
 	sc    uint32 // the stacking context it paints in
 	fixed bool
 	done  bool
-	rtl   bool // the static position is its right edge
-	top   bool // in the top layer, its containing block the viewport's
+	rtl   bool   // the static position is its right edge
+	top   bool   // in the top layer, its containing block the viewport's
+	in    uint32 // 1 + the deferral its mark is in, 0 if none
 }
+
+// deferral is the layout of an absolute box, done after what follows it
+// in tree order: the mark of its static position, and 1 + the deferral
+// that mark is in, 0 if none. The groups made in it paint in tree order
+// where the mark is.
+type deferral struct{ mark, in uint32 }
 
 // enter starts box n: its paint group (a stacking context, or a float,
 // atomic inline or positioned box painted as one), its block formatting
@@ -598,7 +605,7 @@ func RelOffset(s *style.Style, rtl bool, cbw, cbh float32) (dx, dy float32) {
 // mark in the stream that moves with the content around it.
 func (e *engine) staticPos(n dom.Ref, x, y float32, rtl bool) {
 	m := e.mark(x, y)
-	p := pending{n: n, mark: m, sc: e.sc, fixed: e.styleOf(n).Position == style.PosFixed, rtl: rtl}
+	p := pending{n: n, mark: m, sc: e.sc, fixed: e.styleOf(n).Position == style.PosFixed, rtl: rtl, in: e.dfr}
 	if e.topLayer(n) != 0 {
 		p.sc, p.top = 0, true
 	}
@@ -759,6 +766,9 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	group, sc, key, own := e.group, e.sc, e.list.key, e.own
 	e.group, e.sc = p.sc, p.sc
 	g0 := e.groups.Len()
+	dfr := e.dfr
+	e.defers.Push(deferral{p.mark, p.in})
+	e.dfr = uint32(e.defers.Len())
 	mk := e.marker
 	e.marker.active = false
 	base, hasBase, firstBase, hasFirst := e.base, e.hasBase, e.firstBase, e.hasFirst
@@ -975,12 +985,12 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	// paints outside, paint in tree order, not layout order.
 	for g := g0; g < e.groups.Len(); g++ {
 		gr := e.groups.At(g)
-		gr.seq = p.mark
+		gr.seq, gr.in = p.mark, p.in
 		if !gr.wrap {
 			break
 		}
 	}
-	e.group, e.sc, e.own = group, sc, own
+	e.group, e.sc, e.own, e.dfr = group, sc, own, dfr
 	e.list.setKey(key)
 	e.marker = mk
 	e.base, e.hasBase, e.firstBase, e.hasFirst = base, hasBase, firstBase, hasFirst

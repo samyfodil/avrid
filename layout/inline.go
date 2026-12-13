@@ -2240,7 +2240,8 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		if rel.open(e, sp.style, l.cw) {
 			// Its fragments paint in its place in tree order.
 			if sp.group != 0 {
-				e.groups.At(int(e.group)).seq = e.groups.At(int(sp.group)).seq
+				g, sg := e.groups.At(int(e.group)), e.groups.At(int(sp.group))
+				g.seq, g.in = sg.seq, sg.in
 			}
 			rel.s[rel.n-1].box = e.ownedBoxes(sp.n, baseline, exact)
 		}

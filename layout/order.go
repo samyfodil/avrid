@@ -65,10 +65,13 @@ type group struct {
 	// top is the box's place in the top layer (see topLayer), 0 if not
 	// there.
 	top uint32
+	// in is 1 + the deferral it was made in, 0 if none: with seq, its
+	// place in tree order.
+	in uint32
 }
 
 func (e *engine) newGroup(parent uint32, phase uint8, z int32, alpha uint8, pos bool) uint32 {
-	e.groups.Push(group{parent: parent, z: z, seq: uint32(e.list.Cmds.Len()), phase: phase, alpha: alpha, pos: pos})
+	e.groups.Push(group{parent: parent, z: z, seq: uint32(e.list.Cmds.Len()), phase: phase, alpha: alpha, pos: pos, in: e.dfr})
 	return uint32(e.groups.Len() - 1)
 }
 
@@ -1450,7 +1453,7 @@ func (o *orderer) sortKids(scratch *pagemem.Arena) {
 		if c := cmp.Compare(ga.z, gb.z); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(ga.seq, gb.seq); c != 0 {
+		if c := o.treeOrder(ga, gb); c != 0 {
 			return c
 		}
 		return cmp.Compare(a, b)
@@ -1464,6 +1467,39 @@ func (o *orderer) sortKids(scratch *pagemem.Arena) {
 		kid0[g+1] += kid0[g]
 	}
 	o.kids, o.kid0 = kids, kid0
+}
+
+// treeOrder compares the places of groups a and b in tree order: where
+// their seqs are, those made in a deferral after its mark.
+func (o *orderer) treeOrder(a, b *group) int {
+	sa, ia, sb, ib := a.seq, a.in, b.seq, b.in
+	if ia == ib {
+		return cmp.Compare(sa, sb)
+	}
+	d := o.e.defers.Slice()
+	depth := func(i uint32) int {
+		n := 0
+		for ; i != 0; i = d[i-1].in {
+			n++
+		}
+		return n
+	}
+	da, db := depth(ia), depth(ib)
+	inner := 0
+	for ; da > db; da-- {
+		sa, ia, inner = d[ia-1].mark, d[ia-1].in, 1
+	}
+	for ; db > da; db-- {
+		sb, ib, inner = d[ib-1].mark, d[ib-1].in, -1
+	}
+	for ia != ib {
+		sa, ia = d[ia-1].mark, d[ia-1].in
+		sb, ib = d[ib-1].mark, d[ib-1].in
+	}
+	if c := cmp.Compare(sa, sb); c != 0 {
+		return c
+	}
+	return inner
 }
 
 func (o *orderer) emit(g uint32, pos bool) {
