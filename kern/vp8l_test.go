@@ -131,6 +131,30 @@ func TestVP8LPredict(t *testing.T) {
 	}
 }
 
+func TestVP8LUnindex(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	var pal [256]uint32
+	copy(pal[:], vp8lWords(r, 256))
+	for _, asm := range []bool{false, true} {
+		withUnindexAsm(asm, func() {
+			for bits := range 4 {
+				for _, n := range vp8lLengths() {
+					for _, front := range []bool{false, true} {
+						src := guardedWords(t, (n+1<<bits-1)>>bits, !front)
+						copy(src, vp8lWords(r, len(src)))
+						got, want := guardedWords(t, n, front), make([]uint32, n)
+						VP8LUnindex(got, src, &pal, bits)
+						vp8lUnindexRef(want, src, &pal, bits)
+						if !slices.Equal(got, want) {
+							t.Fatalf("asm %v bits %d n %d:\n got  %#x\n want %#x", asm, bits, n, got, want)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func FuzzVP8L(f *testing.F) {
 	f.Add(uint8(2), bytes.Repeat([]byte{0x80, 0x7f, 0xff, 0x00, 0x12, 0x9a, 0x40, 0xc3}, 40))
 	f.Add(uint8(3), bytes.Repeat([]byte{0xff, 0x80, 0x80, 0x7f}, 77))
@@ -160,6 +184,17 @@ func FuzzVP8L(f *testing.F) {
 		vp8lUncrossRef(want, codes, b)
 		if !slices.Equal(got, want) {
 			t.Fatalf("uncross, bits %d:\n got  %#x\n want %#x", b, got, want)
+		}
+		var pal [256]uint32
+		copy(pal[:], src)
+		for ub := range 4 {
+			got = make([]uint32, len(src)<<ub)
+			want = make([]uint32, len(src)<<ub)
+			VP8LUnindex(got, src, &pal, ub)
+			vp8lUnindexRef(want, src, &pal, ub)
+			if !slices.Equal(got, want) {
+				t.Fatalf("unindex, bits %d:\n got  %#x\n want %#x", ub, got, want)
+			}
 		}
 		if len(src) >= 2 {
 			for mode := range 16 {
@@ -201,6 +236,11 @@ func BenchmarkVP8L(b *testing.B) {
 	run("premul", func() { VP8LToRGBA(dst, src, false) }, func() { vp8lToRGBARef(dst, src, false) })
 	run("addgreen", func() { VP8LAddGreen(pix) }, func() { vp8lAddGreenRef(pix) })
 	run("uncross", func() { VP8LUncross(pix, codes, 4) }, func() { vp8lUncrossRef(pix, codes, 4) })
+	var pal [256]uint32
+	copy(pal[:], vp8lWords(r, 256))
+	for bits := range 4 {
+		run(fmt.Sprintf("unindex%d", bits), func() { VP8LUnindex(pix, src, &pal, bits) }, func() { vp8lUnindexRef(pix, src, &pal, bits) })
+	}
 	up := vp8lWords(r, 4096+2)
 	for _, mode := range []int{1, 2, 5, 8, 11, 12, 13} {
 		name := fmt.Sprintf("predict%d", mode)

@@ -327,3 +327,81 @@ left_12:
 	VSUB    V4.H8, V0.H8, V0.H8
 	VSQXTUN V0.H8, V0.B8
 	LEFTNEXT(left_12)
+
+// UNINDEXOUT writes the colors of the 16 palette indexes in V0, looking
+// each channel up in its plane of the palette, V16-V19.
+#define UNINDEXOUT \
+	VTBL   V0.B16, [V16.B16], V1.B16; \
+	VTBL   V0.B16, [V17.B16], V2.B16; \
+	VTBL   V0.B16, [V18.B16], V3.B16; \
+	VTBL   V0.B16, [V19.B16], V4.B16; \
+	VST4.P [V1.B16, V2.B16, V3.B16, V4.B16], 64(R0)
+
+// func vp8lUnindex16(dst, src *uint32, pal *[256]uint32, n, bits int)
+TEXT ·vp8lUnindex16(SB), NOSPLIT, $0-40
+	MOVD dst+0(FP), R0
+	MOVD src+8(FP), R1
+	MOVD pal+16(FP), R2
+	MOVD n+24(FP), R3
+	MOVD bits+32(FP), R4
+	VLD4 (R2), [V16.B16, V17.B16, V18.B16, V19.B16]
+	CMP  $2, R4
+	BEQ  unindex2
+	BGT  unindex3
+	MOVW $0x0f, R5
+	VDUP R5, V20.B16
+
+unindex1:
+	VLD4.P 32(R1), [V4.B8, V5.B8, V6.B8, V7.B8] // 8 greens in V5
+	VAND   V20.B16, V5.B16, V6.B16
+	VUSHR  $4, V5.B16, V7.B16
+	VZIP1  V7.B16, V6.B16, V0.B16
+	UNINDEXOUT
+	SUBS   $16, R3
+	BNE    unindex1
+	RET
+
+unindex2:
+	MOVW $3, R5
+	VDUP R5, V20.B16
+
+unindex2_loop:
+	VLD1.P 16(R1), [V4.S4]
+	VUSHR  $8, V4.S4, V4.S4
+	VXTN   V4.S4, V4.H4
+	VXTN   V4.H8, V4.B8 // 4 greens
+	VAND   V20.B16, V4.B16, V5.B16
+	VUSHR  $2, V4.B16, V6.B16
+	VAND   V20.B16, V6.B16, V6.B16
+	VUSHR  $4, V4.B16, V7.B16
+	VAND   V20.B16, V7.B16, V7.B16
+	VUSHR  $6, V4.B16, V8.B16
+	VZIP1  V6.B16, V5.B16, V5.B16
+	VZIP1  V8.B16, V7.B16, V7.B16
+	VZIP1  V7.H8, V5.H8, V0.H8
+	UNINDEXOUT
+	SUBS   $16, R3
+	BNE    unindex2_loop
+	RET
+
+unindex3:
+	MOVD $0x0101010101010101, R5
+	VMOV R5, V20.D[0]
+	MOVD $0x0505050505050505, R5
+	VMOV R5, V20.D[1] // the two greens, each 8 times
+	MOVD $0x8040201008040201, R5
+	VMOV R5, V21.D[0]
+	VMOV R5, V21.D[1]
+	MOVW $1, R5
+	VDUP R5, V22.B16
+
+unindex3_loop:
+	FMOVD  (R1), F4
+	ADD    $8, R1
+	VTBL   V20.B16, [V4.B16], V5.B16
+	VCMTST V21.B16, V5.B16, V5.B16
+	VAND   V22.B16, V5.B16, V0.B16
+	UNINDEXOUT
+	SUBS   $16, R3
+	BNE    unindex3_loop
+	RET

@@ -4,6 +4,8 @@ package kern
 
 import "unsafe"
 
+const unindexAsm = false
+
 func vp8lRGBA16(dst *byte, src *uint32, n int) {
 	vp8lToRGBARef(unsafe.Slice(dst, 4*n), unsafe.Slice(src, n), true)
 }
@@ -25,3 +27,5 @@ func vp8lPredictUp(row, up *uint32, n, mode int) {
 func vp8lPredictLeft(row, up *uint32, n, mode int, left uint32) {
 	vp8lPredictRef(unsafe.Slice(row, n), unsafe.Slice(up, n+2), left, mode)
 }
+
+func vp8lUnindex16(dst, src *uint32, pal *[256]uint32, n, bits int) { panic("unreachable") }

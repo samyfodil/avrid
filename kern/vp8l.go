@@ -70,6 +70,22 @@ func VP8LPredict(row, up []uint32, left uint32, mode int) {
 	}
 }
 
+// VP8LUnindex maps palette indexes to the colors of pal for a row of
+// len(dst) pixels. With bits 0 each pixel of src holds one index in its
+// green, and src may be dst; else each holds 1<<bits of them, 8>>bits bits
+// each, the first pixel's lowest.
+func VP8LUnindex(dst, src []uint32, pal *[256]uint32, bits int) {
+	src = src[:(len(dst)+1<<bits-1)>>bits]
+	m := 0
+	if unindexAsm && bits > 0 {
+		m = len(dst) &^ 15
+		for i := 0; i < m; i += chunk {
+			vp8lUnindex16(&dst[i], &src[i>>bits], pal, min(chunk, m-i), bits)
+		}
+	}
+	vp8lUnindexRef(dst[m:], src[m>>bits:], pal, bits)
+}
+
 // ── references ─────────────────────────────────────────────────────────────
 
 func vp8lToRGBARef(dst []byte, src []uint32, straight bool) {
@@ -102,6 +118,24 @@ func vp8lUncrossRef(row, codes []uint32, bits int) {
 }
 
 func colorDelta(m, c uint32) uint32 { return uint32(int32(int8(m)) * int32(int8(c)) >> 5) }
+
+func vp8lUnindexRef(dst, src []uint32, pal *[256]uint32, bits int) {
+	if bits == 0 {
+		for i, p := range src[:len(dst)] {
+			dst[i] = pal[p>>8&0xff]
+		}
+		return
+	}
+	bpp := uint(8 >> bits)
+	var packed uint32
+	for x := range dst {
+		if x&(1<<bits-1) == 0 {
+			packed = src[x>>bits] >> 8 & 0xff
+		}
+		dst[x] = pal[packed&(1<<bpp-1)]
+		packed >>= bpp
+	}
+}
 
 func vp8lPredictRef(row, up []uint32, left uint32, mode int) {
 	L := left

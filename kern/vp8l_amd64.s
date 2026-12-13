@@ -409,3 +409,152 @@ left_12:
 	PSUBW X4, X0
 	PACKUSWB X8, X0
 	LEFTNEXT(left_12)
+
+// byte i of each dword to byte 4*i of the vector's quarters, for planes
+DATA vp8lPlanes<>+0(SB)/8, $0x0d0905010c080400
+DATA vp8lPlanes<>+8(SB)/8, $0x0f0b07030e0a0602
+GLOBL vp8lPlanes<>(SB), RODATA|NOPTR, $16
+
+// the greens of 4 pixels to bytes 0-3
+DATA vp8lGreens<>+0(SB)/8, $0x808080800d090501
+DATA vp8lGreens<>+8(SB)/8, $0x8080808080808080
+GLOBL vp8lGreens<>(SB), RODATA|NOPTR, $16
+
+// byte 0 to bytes 0-7, byte 1 to bytes 8-15
+DATA vp8lSpread<>+0(SB)/8, $0x0000000000000000
+DATA vp8lSpread<>+8(SB)/8, $0x0101010101010101
+GLOBL vp8lSpread<>(SB), RODATA|NOPTR, $16
+
+DATA vp8lBit<>+0(SB)/8, $0x8040201008040201
+DATA vp8lBit<>+8(SB)/8, $0x8040201008040201
+GLOBL vp8lBit<>(SB), RODATA|NOPTR, $16
+
+// LOOKUP16 writes the colors of the 16 palette indexes in X0, looking each
+// channel up in its plane of the palette, X8-X11, and interleaving them.
+#define LOOKUP16 \
+	MOVO      X8, X1; \
+	PSHUFB    X0, X1; \
+	MOVO      X9, X2; \
+	PSHUFB    X0, X2; \
+	MOVO      X10, X3; \
+	PSHUFB    X0, X3; \
+	MOVO      X11, X4; \
+	PSHUFB    X0, X4; \
+	MOVO      X1, X5; \
+	PUNPCKLBW X2, X1; \
+	PUNPCKHBW X2, X5; \
+	MOVO      X3, X6; \
+	PUNPCKLBW X4, X3; \
+	PUNPCKHBW X4, X6; \
+	MOVO      X1, X2; \
+	PUNPCKLWL X3, X1; \
+	PUNPCKHWL X3, X2; \
+	MOVO      X5, X4; \
+	PUNPCKLWL X6, X5; \
+	PUNPCKHWL X6, X4; \
+	MOVOU     X1, (DI); \
+	MOVOU     X2, 16(DI); \
+	MOVOU     X5, 32(DI); \
+	MOVOU     X4, 48(DI); \
+	ADDQ      $64, DI
+
+// func vp8lUnindex16(dst, src *uint32, pal *[256]uint32, n, bits int)
+TEXT ·vp8lUnindex16(SB), NOSPLIT, $0-40
+	MOVQ dst+0(FP), DI
+	MOVQ src+8(FP), SI
+	MOVQ pal+16(FP), AX
+	MOVQ n+24(FP), CX
+	MOVQ bits+32(FP), DX
+	MOVOU (AX), X8
+	MOVOU 16(AX), X9
+	MOVOU 32(AX), X10
+	MOVOU 48(AX), X11
+	MOVOU vp8lPlanes<>(SB), X7
+	PSHUFB X7, X8
+	PSHUFB X7, X9
+	PSHUFB X7, X10
+	PSHUFB X7, X11
+	MOVO       X8, X0
+	PUNPCKLLQ  X9, X8
+	PUNPCKHLQ  X9, X0
+	MOVO       X10, X1
+	PUNPCKLLQ  X11, X10
+	PUNPCKHLQ  X11, X1
+	MOVO       X8, X9
+	PUNPCKLQDQ X10, X8 // blue of colors 0-15
+	PUNPCKHQDQ X10, X9 // green
+	MOVO       X0, X10
+	PUNPCKLQDQ X1, X10 // red
+	PUNPCKHQDQ X1, X0
+	MOVO       X0, X11 // alpha
+	MOVOU vp8lGreens<>(SB), X12
+	CMPQ DX, $2
+	JEQ  unindex2
+	JGT  unindex3
+	MOVL $0x0f0f0f0f, AX
+	MOVQ AX, X13
+	PSHUFL $0, X13, X13
+
+unindex1:
+	MOVOU (SI), X0
+	MOVOU 16(SI), X1
+	PSHUFB X12, X0
+	PSHUFB X12, X1
+	PUNPCKLLQ X1, X0 // 8 greens
+	MOVO  X0, X1
+	PSRLW $4, X1
+	PAND  X13, X0
+	PAND  X13, X1
+	PUNPCKLBW X1, X0
+	LOOKUP16
+	ADDQ $32, SI
+	SUBQ $16, CX
+	JNZ  unindex1
+	RET
+
+unindex2:
+	MOVL $0x03030303, AX
+	MOVQ AX, X13
+	PSHUFL $0, X13, X13
+
+unindex2_loop:
+	MOVOU (SI), X0
+	PSHUFB X12, X0 // 4 greens
+	MOVO  X0, X1
+	PSRLW $2, X1
+	MOVO  X0, X2
+	PSRLW $4, X2
+	MOVO  X0, X3
+	PSRLW $6, X3
+	PAND  X13, X0
+	PAND  X13, X1
+	PAND  X13, X2
+	PAND  X13, X3
+	PUNPCKLBW X1, X0
+	PUNPCKLBW X3, X2
+	PUNPCKLWL X2, X0
+	LOOKUP16
+	ADDQ $16, SI
+	SUBQ $16, CX
+	JNZ  unindex2_loop
+	RET
+
+unindex3:
+	MOVOU vp8lSpread<>(SB), X13
+	MOVOU vp8lBit<>(SB), X14
+	MOVL  $0x01010101, AX
+	MOVQ  AX, X15
+	PSHUFL $0, X15, X15
+
+unindex3_loop:
+	MOVQ   (SI), X0
+	PSHUFB X12, X0 // 2 greens
+	PSHUFB X13, X0
+	PAND   X14, X0
+	PCMPEQB X14, X0
+	PAND   X15, X0
+	LOOKUP16
+	ADDQ $8, SI
+	SUBQ $16, CX
+	JNZ  unindex3_loop
+	RET
