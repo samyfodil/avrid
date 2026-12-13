@@ -1,0 +1,13 @@
+//go:build !amd64 && !arm64
+
+package kern
+
+import "unsafe"
+
+func fancy8(out, near, far *byte, n int) {
+	fancyPairs(unsafe.Slice(back(out, 1), 2*n+1), unsafe.Slice(near, n+1), unsafe.Slice(far, n+1), 1, n)
+}
+
+func yuv8(dst, y, u, v *byte, n int) {
+	yuvRef(unsafe.Slice(dst, 4*n), unsafe.Slice(y, n), unsafe.Slice(u, n), unsafe.Slice(v, n))
+}

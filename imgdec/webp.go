@@ -1,6 +1,10 @@
 package imgdec
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 func isWebP(src []byte) bool {
 	return len(src) >= 12 && string(src[:4]) == "RIFF" && string(src[8:12]) == "WEBP"
@@ -183,53 +187,16 @@ func (v *vp8Dec) emit(d *dst, alpha []byte) {
 			far = y/2 + 1
 		}
 		far = max(0, min(far, ch-1))
-		fancyRow(ur, v.u[near*v.cs:], v.u[far*v.cs:], w)
-		fancyRow(vr, v.v[near*v.cs:], v.v[far*v.cs:], w)
-		yr := v.y[y*v.ys : y*v.ys+w]
+		kern.FancyUpsample(ur, v.u[near*v.cs:], v.u[far*v.cs:])
+		kern.FancyUpsample(vr, v.v[near*v.cs:], v.v[far*v.cs:])
 		out := d.row(y)
-		for x, yy := range yr {
-			r, g, b := yuvRGB(yy, ur[x], vr[x])
-			a := uint8(255)
-			if alpha != nil {
-				a = alpha[y*w+x]
-			}
-			d.put(out[4*x:], r, g, b, a)
+		kern.YUVToRGBA(out, v.y[y*v.ys:y*v.ys+w], ur, vr)
+		if alpha == nil {
+			continue
+		}
+		for x, a := range alpha[y*w : y*w+w] {
+			o := out[4*x : 4*x+4 : 4*x+4]
+			d.put(o, o[0], o[1], o[2], a)
 		}
 	}
-}
-
-// fancyRow doubles a chroma row n, with the row f beyond it, to w samples.
-func fancyRow(out, n, f []byte, w int) {
-	out[0] = uint8((3*int(n[0]) + int(f[0]) + 2) >> 2)
-	for k := 1; k <= (w-1)>>1; k++ {
-		n0, n1, f0, f1 := int(n[k-1]), int(n[k]), int(f[k-1]), int(f[k])
-		avg := n0 + n1 + f0 + f1 + 8
-		d12 := (avg + 2*(n1+f0)) >> 3
-		d03 := (avg + 2*(n0+f1)) >> 3
-		out[2*k-1] = uint8((d12 + n0) >> 1)
-		out[2*k] = uint8((d03 + n1) >> 1)
-	}
-	if w&1 == 0 {
-		l := w/2 - 1
-		out[w-1] = uint8((3*int(n[l]) + int(f[l]) + 2) >> 2)
-	}
-}
-
-// yuvRGB matches libwebp's BT.601 conversion in 14-bit fixed point.
-func yuvRGB(y, u, v uint8) (r, g, b uint8) {
-	yy := int(y) * 19077 >> 8
-	r = clipYUV(yy + int(v)*26149>>8 - 14234)
-	g = clipYUV(yy - int(u)*6419>>8 - int(v)*13320>>8 + 8708)
-	b = clipYUV(yy + int(u)*33050>>8 - 17685)
-	return
-}
-
-func clipYUV(v int) uint8 {
-	if v&^(256<<6-1) == 0 {
-		return uint8(v >> 6)
-	}
-	if v < 0 {
-		return 0
-	}
-	return 255
 }

@@ -1,0 +1,81 @@
+package kern
+
+// VP8 and WebP pixel kernels, each computing exactly what libwebp's C code
+// does.
+
+// FancyUpsample doubles the chroma row near to len(out) samples as libwebp's
+// fancy upsampler does, far being the chroma row on the other side of the
+// output row (near itself at the top and bottom of the image). Inner samples
+// mix the four nearest chroma samples 9:3:3:1 in libwebp's two rounding
+// steps; the first and, for an even width, the last take 3:1 of near and
+// far. near and far need (len(out)+1)/2 samples.
+func FancyUpsample(out, near, far []byte) {
+	w := len(out)
+	if w == 0 {
+		return
+	}
+	h := (w + 1) / 2
+	near, far = near[:h], far[:h]
+	fancyEdges(out, near, far)
+	pairs := (w - 1) >> 1
+	m := pairs &^ 7
+	for k := 0; k < m; k += chunk {
+		fancy8(&out[2*k+1], &near[k], &far[k], min(chunk, m-k))
+	}
+	fancyPairs(out, near, far, m+1, pairs)
+}
+
+func fancyRef(out, near, far []byte) {
+	if len(out) == 0 {
+		return
+	}
+	fancyEdges(out, near, far)
+	fancyPairs(out, near, far, 1, (len(out)-1)>>1)
+}
+
+func fancyEdges(out, near, far []byte) {
+	w := len(out)
+	out[0] = uint8((3*int(near[0]) + int(far[0]) + 2) >> 2)
+	if w&1 == 0 {
+		l := w/2 - 1
+		out[w-1] = uint8((3*int(near[l]) + int(far[l]) + 2) >> 2)
+	}
+}
+
+// fancyPairs sets out[2k-1] and out[2k] for k from first to last.
+func fancyPairs(out, near, far []byte, first, last int) {
+	for k := first; k <= last; k++ {
+		n0, n1, f0, f1 := int(near[k-1]), int(near[k]), int(far[k-1]), int(far[k])
+		avg := n0 + n1 + f0 + f1 + 8
+		d12 := (avg + 2*(n1+f0)) >> 3
+		d03 := (avg + 2*(n0+f1)) >> 3
+		out[2*k-1] = uint8((d12 + n0) >> 1)
+		out[2*k] = uint8((d03 + n1) >> 1)
+	}
+}
+
+// YUVToRGBA sets the pixels of out to the colors of the samples y, u and v,
+// converted as libwebp's VP8YuvToRgb does (BT.601 in 14-bit fixed point),
+// with alpha 255. u and v need len(y) samples and out 4*len(y) bytes.
+func YUVToRGBA(out, y, u, v []byte) {
+	n := len(y)
+	out, u, v = out[:4*n], u[:n], v[:n]
+	m := n &^ 7
+	for i := 0; i < m; i += chunk {
+		yuv8(&out[4*i], &y[i], &u[i], &v[i], min(chunk, m-i))
+	}
+	yuvRef(out[4*m:], y[m:], u[m:], v[m:])
+}
+
+func yuvRef(out, y, u, v []byte) {
+	for i := range y {
+		yy := int(y[i]) * 19077 >> 8
+		uu, vv := int(u[i]), int(v[i])
+		out[4*i] = yuvClip(yy + vv*26149>>8 - 14234)
+		out[4*i+1] = yuvClip(yy - uu*6419>>8 - vv*13320>>8 + 8708)
+		out[4*i+2] = yuvClip(yy + uu*33050>>8 - 17685)
+		out[4*i+3] = 255
+	}
+}
+
+func yuvClip(v int) uint8 { return uint8(max(0, min(255, v>>6))) }
