@@ -26,11 +26,11 @@ var (
 // marks a link to a subtable at value whose index width is in bits 5-8, and
 // hufBad marks a code that does not exist.
 const (
-	hufLink = 1 << 4
-	hufBad  = 1 << 9
+	hufLink = kern.InflateLink
+	hufBad  = kern.InflateBad
 
-	litRoot  = 10
-	distRoot = 8
+	litRoot  = kern.InflateLitRoot
+	distRoot = kern.InflateDistRoot
 	clRoot   = 7
 	// Each code longer than the root can add at most one subtable of
 	// 2^(15-root) entries.
@@ -390,9 +390,19 @@ func (f *inflater) dynamic() error {
 	return f.codes()
 }
 
-// codes decodes one block of literal/length and distance codes.
+// codes decodes one block of literal/length and distance codes: with
+// kern.InflateCodes while input and output room last, then here.
 func (f *inflater) codes() error {
 	lit, dist := f.t.lit[:], f.t.dist[:]
+	s := kern.InflateState{Bits: f.bits, NB: f.nb, Pos: f.pos, Op: f.op}
+	r := kern.InflateCodes(&s, f.in, f.out, lit, dist)
+	if r == kern.InflateCorrupt {
+		return errDeflate
+	}
+	f.bits, f.nb, f.pos, f.op = s.Bits, s.NB, s.Pos, s.Op
+	if r == kern.InflateEnd {
+		return nil
+	}
 	out, op := f.out, f.op
 	for {
 		f.refill()

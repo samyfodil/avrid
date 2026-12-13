@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// FuzzZlib checks a zlib stream of any bytes decodes or fails, filling an
-// output of any size.
+// FuzzZlib checks a zlib stream of any bytes decodes as compress/zlib
+// decodes it, or fails, filling an output of any size.
 func FuzzZlib(f *testing.F) {
 	for _, s := range []string{"", "a", "hello hello hello hello", string(bytes.Repeat([]byte{0, 1, 2, 3, 255}, 300))} {
 		for _, level := range []int{zlib.NoCompression, zlib.BestSpeed, zlib.BestCompression, zlib.HuffmanOnly} {
@@ -21,8 +21,8 @@ func FuzzZlib(f *testing.F) {
 			f.Add(b.Bytes(), uint16(len(s)))
 		}
 	}
-	var t Tables
-	f.Fuzz(func(_ *testing.T, in []byte, n uint16) {
-		Zlib(in, make([]byte, n), &t)
+	var tabs Tables
+	f.Fuzz(func(t *testing.T, in []byte, n uint16) {
+		checkStdlib(t, in, int(n), &tabs)
 	})
 }
