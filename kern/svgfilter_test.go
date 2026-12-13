@@ -2,6 +2,7 @@ package kern
 
 import (
 	"bytes"
+	"math"
 	"math/rand/v2"
 	"testing"
 )
@@ -71,6 +72,79 @@ func FuzzMorphLine(f *testing.F) {
 	})
 }
 
+func checkArithmetic(t *testing.T, r *rand.Rand, n int, k *[4]float64) {
+	t.Helper()
+	a, b := guarded(t, 4*n), guardedFront(t, 4*n)
+	randBytes(r, a)
+	randBytes(r, b)
+	got, want := guarded(t, 4*n), make([]byte, 4*n)
+	Arithmetic(got, a, b, k)
+	arithmeticRef(want, a, b, k)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("Arithmetic n=%d k=%v differs", n, *k)
+	}
+}
+
+func randK(r *rand.Rand) *[4]float64 {
+	var k [4]float64
+	for i := range k {
+		switch r.IntN(6) {
+		case 0:
+			k[i] = 0
+		case 1:
+			k[i] = float64(float32(r.NormFloat64() * 1e6))
+		case 2:
+			k[i] = float64(float32(r.IntN(9)-4) / 4)
+		default:
+			k[i] = float64(float32(r.NormFloat64()))
+		}
+	}
+	return &k
+}
+
+func TestArithmetic(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	for n := range 71 {
+		checkArithmetic(t, r, n, randK(r))
+	}
+	for range 200 {
+		checkArithmetic(t, r, 1+r.IntN(300), randK(r))
+	}
+	checkArithmetic(t, r, 2*chunk+13, randK(r))
+	checkArithmetic(t, r, 64, &[4]float64{0, 0.5, 0.5, 0})
+	checkArithmetic(t, r, 64, &[4]float64{math.NaN(), 1, 0, 0})
+	checkArithmetic(t, r, 64, &[4]float64{0, math.Inf(1), 0, 0})
+	checkArithmetic(t, r, 64, &[4]float64{math.MaxFloat32, -math.MaxFloat32, math.MaxFloat32, 0})
+	// Every byte pair, for k that put sums on the halves.
+	a, b := make([]byte, 4*256*64), make([]byte, 4*256*64)
+	for i := range len(a) / 4 {
+		a[4*i], a[4*i+1], a[4*i+2], a[4*i+3] = byte(i), byte(i>>8), byte(i>>3), 255
+		b[4*i], b[4*i+1], b[4*i+2], b[4*i+3] = byte(i>>8), byte(i), byte(i*7), 255
+	}
+	for _, k := range []*[4]float64{{0, 0.5, 0.5, 0}, {1, 0, 0, 0}, {0, 1, 0, 0.5 / 255}, {0.25, 0.25, 0.25, 0.25}} {
+		got, want := make([]byte, len(a)), make([]byte, len(a))
+		Arithmetic(got, a, b, k)
+		arithmeticRef(want, a, b, k)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Arithmetic k=%v differs on byte pairs", *k)
+		}
+	}
+}
+
+func FuzzArithmetic(f *testing.F) {
+	f.Add([]byte{1, 2, 3, 4, 200, 100, 50, 255}, 0.5, 0.25, 0.25, 0.0)
+	f.Fuzz(func(t *testing.T, ab []byte, k1, k2, k3, k4 float64) {
+		n := len(ab) / 8
+		k := &[4]float64{k1, k2, k3, k4}
+		got, want := make([]byte, 4*n), make([]byte, 4*n)
+		Arithmetic(got, ab[:4*n], ab[4*n:8*n], k)
+		arithmeticRef(want, ab[:4*n], ab[4*n:8*n], k)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Arithmetic k=%v differs", *k)
+		}
+	})
+}
+
 func BenchmarkMorphLine(b *testing.B) {
 	r := rand.New(rand.NewPCG(5, 6))
 	const n = 512
@@ -94,4 +168,24 @@ func BenchmarkMorphLine(b *testing.B) {
 			}
 		})
 	}
+}
+
+func BenchmarkArithmetic(b *testing.B) {
+	r := rand.New(rand.NewPCG(7, 8))
+	a, c, out := make([]byte, 4*chunk), make([]byte, 4*chunk), make([]byte, 4*chunk)
+	randBytes(r, a)
+	randBytes(r, c)
+	k := &[4]float64{0.5, 0.25, 0.75, 0.1}
+	b.Run("asm", func(b *testing.B) {
+		b.SetBytes(int64(len(a)))
+		for b.Loop() {
+			Arithmetic(out, a, c, k)
+		}
+	})
+	b.Run("ref", func(b *testing.B) {
+		b.SetBytes(int64(len(a)))
+		for b.Loop() {
+			arithmeticRef(out, a, c, k)
+		}
+	})
 }

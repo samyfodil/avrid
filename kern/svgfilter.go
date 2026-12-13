@@ -1,5 +1,7 @@
 package kern
 
+import "math"
+
 // MorphLine erodes or dilates the n pixels of src, step bytes apart, into
 // dst, over r pixels either side, as feMorphology does by van Herk's
 // method: blocks of 2r+1 pixels from -r, their running extremes forwards
@@ -94,4 +96,50 @@ func pick(a, b byte, max bool) byte {
 		return a
 	}
 	return b
+}
+
+// Arithmetic is feComposite's arithmetic operator on premultiplied a and
+// b into out, as Chrome computes it in doubles: each channel
+// k1·a·b + k2·a + k3·b + k4 of a and b in 0..1, cut to 0..1, the colors
+// then to the alpha, rounded to bytes half away from zero.
+func Arithmetic(out, a, b []byte, k *[4]float64) {
+	n := len(out) &^ 3
+	a, b = a[:n], b[:n]
+	finite := true
+	for _, v := range k {
+		finite = finite && !math.IsInf(v, 0) && !math.IsNaN(v)
+	}
+	if !finite || !arithAsm {
+		arithmeticRef(out[:n], a, b, k)
+		return
+	}
+	px := n / 4
+	for i := 0; i < px; i += chunk {
+		arithmetic4(&out[4*i], &a[4*i], &b[4*i], min(chunk, px-i), k, &unit255)
+	}
+}
+
+// unit255 is each byte over 255.
+var unit255 = func() (t [256]float64) {
+	for i := range t {
+		t[i] = float64(i) / 255
+	}
+	return
+}()
+
+func arithmeticRef(out, a, b []byte, k *[4]float64) {
+	k1, k2, k3, k4 := k[0], k[1], k[2], k[3]
+	for i := 0; i < len(out); i += 4 {
+		var v [4]float64
+		for ch := range 4 {
+			x, y := float64(a[i+ch])/255, float64(b[i+ch])/255
+			v[ch] = min(max(float64(k1*x*y)+float64(k2*x)+float64(k3*y)+k4, 0), 1)
+		}
+		for ch := range 3 {
+			v[ch] = min(v[ch], v[3])
+		}
+		for ch := range 4 {
+			out[i+ch] = byte(math.Round(v[ch] * 255))
+		}
+	}
 }

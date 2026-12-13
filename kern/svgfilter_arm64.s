@@ -94,3 +94,84 @@ erode:
 	MORPH_PICK(VUMIN, eblock, estrided, eone, enext)
 pdone:
 	RET
+
+// Channels lo and hi of the pixel at R as doubles in V (F its scalar
+// name), from table R5.
+#define UNIT2(R, lo, hi, V, F) \
+	MOVBU   lo(R), R8; \
+	MOVBU   hi(R), R9; \
+	FMOVD   (R5)(R8<<3), F; \
+	FMOVD   (R5)(R9<<3), F7; \
+	VMOV    V7.D[0], V.D[1]
+
+// k1·x·y + k2·x + k3·y + k4 into V, cut to 0..1, with x in VA, y in VB.
+#define ARITH(VA, VB, V) \
+	VFMUL   VA.D2, V16.D2, V.D2; \
+	VFMUL   VB.D2, V.D2, V.D2; \
+	VFMUL   VA.D2, V17.D2, V6.D2; \
+	VFADD   V6.D2, V.D2, V.D2; \
+	VFMUL   VB.D2, V18.D2, V6.D2; \
+	VFADD   V6.D2, V.D2, V.D2; \
+	VFADD   V19.D2, V.D2, V.D2; \
+	VFMAX   V20.D2, V.D2, V.D2; \
+	VFMIN   V21.D2, V.D2, V.D2
+
+// V, 0..255, rounded half away from zero to two quadwords: its
+// truncation, plus 1 where twice what that drops reaches 1. VS is
+// scratch.
+#define ROUND2(V, VS) \
+	VFRINTZ V.D2, VS.D2; \
+	VFSUB   VS.D2, V.D2, V.D2; \
+	VFADD   V.D2, V.D2, V.D2; \
+	VFCVTZU V.D2, V.D2; \
+	VFCVTZU VS.D2, VS.D2; \
+	VADD    VS.D2, V.D2, V.D2
+
+// func arithmetic4(out, a, b *byte, n int, k *[4]float64, t *[256]float64)
+TEXT ·arithmetic4(SB), NOSPLIT, $0-48
+	MOVD    out+0(FP), R0
+	MOVD    a+8(FP), R1
+	MOVD    b+16(FP), R2
+	MOVD    n+24(FP), R3
+	MOVD    k+32(FP), R4
+	MOVD    t+40(FP), R5
+	MOVD    0(R4), R8
+	VDUP    R8, V16.D2
+	MOVD    8(R4), R8
+	VDUP    R8, V17.D2
+	MOVD    16(R4), R8
+	VDUP    R8, V18.D2
+	MOVD    24(R4), R8
+	VDUP    R8, V19.D2
+	VEOR    V20.B16, V20.B16, V20.B16
+	MOVD    $0x3ff0000000000000, R8
+	VDUP    R8, V21.D2
+	MOVD    $0x406fe00000000000, R8
+	VDUP    R8, V22.D2
+	CMP     $0, R3
+	BLE     adone
+aloop:
+	UNIT2(R1, 0, 1, V0, F0)
+	UNIT2(R1, 2, 3, V1, F1)
+	UNIT2(R2, 0, 1, V2, F2)
+	UNIT2(R2, 2, 3, V3, F3)
+	ARITH(V0, V2, V4)
+	ARITH(V1, V3, V5)
+	VDUP    V5.D[1], V6.D2
+	VFMIN   V6.D2, V4.D2, V4.D2
+	VFMIN   V6.D2, V5.D2, V5.D2
+	VFMUL   V22.D2, V4.D2, V4.D2
+	VFMUL   V22.D2, V5.D2, V5.D2
+	ROUND2(V4, V7)
+	ROUND2(V5, V7)
+	VUZP1   V5.S4, V4.S4, V4.S4
+	VXTN    V4.S4, V4.H4
+	VXTN    V4.H8, V4.B8
+	FMOVS   F4, (R0)
+	ADD     $4, R1
+	ADD     $4, R2
+	ADD     $4, R0
+	SUBS    $1, R3
+	BNE     aloop
+adone:
+	RET

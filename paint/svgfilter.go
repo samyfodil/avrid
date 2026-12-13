@@ -302,20 +302,7 @@ func matrixFixed(m *[20]float32) [20]int32 {
 // composite is feComposite's operator on premultiplied a over b.
 func composite(out, a, b []byte, p *layout.FilterPrim) {
 	if p.Mode == layout.OpArithmetic {
-		k1, k2, k3, k4 := float64(p.V[0]), float64(p.V[1]), float64(p.V[2]), float64(p.V[3])
-		for i := 0; i < len(out); i += 4 {
-			var v [4]float64
-			for ch := range 4 {
-				x, y := float64(a[i+ch])/255, float64(b[i+ch])/255
-				v[ch] = min(max(float64(k1*x*y)+float64(k2*x)+float64(k3*y)+k4, 0), 1)
-			}
-			for ch := range 3 {
-				v[ch] = min(v[ch], v[3])
-			}
-			for ch := range 4 {
-				out[i+ch] = byte(math.Round(v[ch] * 255))
-			}
-		}
+		kern.Arithmetic(out, a, b, &[4]float64{float64(p.V[0]), float64(p.V[1]), float64(p.V[2]), float64(p.V[3])})
 		return
 	}
 	for i := 0; i < len(out); i += 4 {

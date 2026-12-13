@@ -2,7 +2,10 @@
 
 package kern
 
-const morphAsm = true
+const (
+	morphAsm = true
+	arithAsm = true
+)
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
 // of the pixel before it in dst and its pixel of src, sstep bytes apart;
@@ -18,3 +21,8 @@ func morphRun(dst *byte, dstep int, src *byte, sstep int, n, c, k int, dilate ui
 //
 //go:noescape
 func morphPick(dst *byte, dstep int, a, b *byte, n int, dilate uint32)
+
+// arithmetic4 is Arithmetic for n pixels, t being unit255.
+//
+//go:noescape
+func arithmetic4(out, a, b *byte, n int, k *[4]float64, t *[256]float64)
