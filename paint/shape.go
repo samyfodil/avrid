@@ -382,18 +382,14 @@ func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) 
 func tileRow(sh *layout.Shape, c *layout.Cmd, mem *pagemem.Memory, hole *rrect, holed bool, y, x0 int, mask, two []byte) {
 	clear(two)
 	bx0, bx1 := int(c.X), int(c.X+c.W)
-	in := y >= int(c.Y) && y < int(c.Y+c.H)
 	hx0, hx1 := bx1, bx1
 	if holed && float32(y) >= hole.y0 && float32(y) < hole.y1 {
 		hx0, hx1 = int(hole.x0), int(hole.x1)
 	}
-	for i := range mask {
-		x := x0 + i
-		var v byte
-		if in && x >= bx0 && x < bx1 && (x < hx0 || x >= hx1) {
-			v = 255
-		}
-		mask[i] = v
+	if y >= int(c.Y) && y < int(c.Y+c.H) {
+		boxMask(mask, x0, bx0, bx1, hx0, hx1)
+	} else {
+		clear(mask)
 	}
 	off := sh.Tiles
 	for i := range 4 {
@@ -419,6 +415,19 @@ func tileRow(sh *layout.Shape, c *layout.Cmd, mem *pagemem.Memory, hole *rrect, 
 			}
 		}
 		off += uint32(tw * th)
+	}
+}
+
+// boxMask sets mask, the row from column x0, to 255 in columns bx0..bx1
+// outside the hole hx0..hx1, and to 0 elsewhere.
+func boxMask(mask []byte, x0, bx0, bx1, hx0, hx1 int) {
+	clear(mask)
+	lo, hi := max(bx0-x0, 0), min(bx1-x0, len(mask))
+	for a := lo; a < hi; {
+		a += copy(mask[a:hi], opaque)
+	}
+	if hl, hh := max(hx0-x0, lo), min(hx1-x0, hi); hl < hh {
+		clear(mask[hl:hh])
 	}
 }
 
