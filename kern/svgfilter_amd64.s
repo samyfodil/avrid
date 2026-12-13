@@ -281,3 +281,244 @@ next:
 	JNZ     pixel
 cdone:
 	RET
+
+DATA turbLo<>+0(SB)/8, $0xc30c6bf526340000
+GLOBL turbLo<>(SB), RODATA|NOPTR, $8
+DATA turbHi<>+0(SB)/8, $0x430c6bf526340000
+GLOBL turbHi<>(SB), RODATA|NOPTR, $8
+DATA turbN<>+0(SB)/8, $0x40b0000000000000
+GLOBL turbN<>(SB), RODATA|NOPTR, $8
+DATA turbThree<>+0(SB)/8, $0x4008000000000000
+GLOBL turbThree<>(SB), RODATA|NOPTR, $8
+DATA turbOnes<>+0(SB)/8, $0x3ff0000000000000
+DATA turbOnes<>+8(SB)/8, $0x3ff0000000000000
+GLOBL turbOnes<>(SB), RODATA|NOPTR, $16
+DATA turbTwos<>+0(SB)/8, $0x4000000000000000
+DATA turbTwos<>+8(SB)/8, $0x4000000000000000
+GLOBL turbTwos<>(SB), RODATA|NOPTR, $16
+// Float32 lanes: the colors' factor keeps a, alpha's is 1; then 255, 0.5.
+DATA turbKeep<>+0(SB)/8, $0xffffffffffffffff
+DATA turbKeep<>+8(SB)/8, $0x00000000ffffffff
+GLOBL turbKeep<>(SB), RODATA|NOPTR, $16
+DATA turbOneA<>+0(SB)/8, $0
+DATA turbOneA<>+8(SB)/8, $0x3f80000000000000
+GLOBL turbOneA<>(SB), RODATA|NOPTR, $16
+DATA turb255<>+0(SB)/8, $0x437f0000437f0000
+DATA turb255<>+8(SB)/8, $0x437f0000437f0000
+GLOBL turb255<>(SB), RODATA|NOPTR, $16
+DATA turbHalf<>+0(SB)/8, $0x3f0000003f000000
+DATA turbHalf<>+8(SB)/8, $0x3f0000003f000000
+GLOBL turbHalf<>(SB), RODATA|NOPTR, $16
+
+// The lattice cell of coordinate X: its corner into R, the offset from
+// it into XR, by flooring t = X cut to ±1e15, plus 4096.
+#define CELL(X, R, XR) \
+	MOVSD   X, X6; \
+	MAXSD   turbLo<>(SB), X6; \
+	MINSD   turbHi<>(SB), X6; \
+	ADDSD   turbN<>(SB), X6; \
+	CVTTSD2SQ X6, R; \
+	CVTSQ2SD R, X7; \
+	MOVSD   X6, XR; \
+	SUBSD   X7, XR; \
+	MOVQ    XR, AX; \
+	SARQ    $63, AX; \
+	ADDQ    AX, R; \
+	CVTSQ2SD R, X7; \
+	MOVSD   X6, XR; \
+	SUBSD   X7, XR
+
+// The s-curve of XR into XS.
+#define SCURVE(XR, XS) \
+	MOVSD   XR, XS; \
+	MULSD   XS, XS; \
+	MOVSD   XR, X6; \
+	ADDSD   X6, X6; \
+	MOVSD   turbThree<>(SB), X7; \
+	SUBSD   X6, X7; \
+	MULSD   X7, XS
+
+// R, R1 (R+1) less width W where at or past wrap WR.
+#define WRAP(R, R1, W, WR, l0, l1) \
+	CMPQ    R, WR; \
+	JLT     l0; \
+	SUBQ    W, R; \
+l0:; \
+	CMPQ    R1, WR; \
+	JLT     l1; \
+	SUBQ    W, R1; \
+l1:
+
+// One octave's noise for two channels, from gradient offset off, by
+// lerping the corners' dot products, its absolute value unless fractal
+// (X15), over the ratio (X14), into SUM.
+#define HALF(off, SUM) \
+	MOVUPD  off(AX), X6; \
+	MULPD   X0, X6; \
+	MOVUPD  off+32(AX), X7; \
+	MULPD   X2, X7; \
+	ADDPD   X7, X6; \
+	MOVUPD  off(DX), X7; \
+	MULPD   X1, X7; \
+	MOVUPD  off+32(DX), X8; \
+	MULPD   X2, X8; \
+	ADDPD   X8, X7; \
+	SUBPD   X6, X7; \
+	MULPD   X4, X7; \
+	ADDPD   X7, X6; \
+	MOVUPD  off(R14), X7; \
+	MULPD   X0, X7; \
+	MOVUPD  off+32(R14), X8; \
+	MULPD   X3, X8; \
+	ADDPD   X8, X7; \
+	MOVUPD  off(R9), X8; \
+	MULPD   X1, X8; \
+	MOVUPD  off+32(R9), X9; \
+	MULPD   X3, X9; \
+	ADDPD   X9, X8; \
+	SUBPD   X7, X8; \
+	MULPD   X4, X8; \
+	ADDPD   X8, X7; \
+	SUBPD   X6, X7; \
+	MULPD   X5, X7; \
+	ADDPD   X7, X6; \
+	ANDPD   X15, X6; \
+	DIVPD   X14, X6; \
+	ADDPD   X6, SUM
+
+// func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx, fy float64, octaves int, flags uint32, st *[4]int)
+TEXT ·turbRow(SB), NOSPLIT, $0-96
+	MOVQ    out+0(FP), DI
+	MOVQ    n+8(FP), R13
+	MOVQ    x+16(FP), R8
+	MOVQ    lat+40(FP), BX
+	MOVQ    grad+48(FP), SI
+	MOVQ    $0x7fffffffffffffff, AX
+	MOVL    flags+80(FP), DX
+	TESTL   $1, DX
+	JZ      tmask
+	MOVQ    $-1, AX
+tmask:
+	MOVQ    AX, X15
+	UNPCKLPD X15, X15
+	TESTQ   R13, R13
+	JLE     tdone
+tpixel:
+	CVTSQ2SD R8, X12
+	SUBSD   ox+24(FP), X12
+	MULSD   fx+56(FP), X12
+	MOVSD   py+32(FP), X13
+	MULSD   fy+64(FP), X13
+	XORPD   X10, X10
+	XORPD   X11, X11
+	MOVUPD  turbOnes<>(SB), X14
+	XORQ    CX, CX
+	CMPQ    CX, octaves+72(FP)
+	JGE     tsum
+toct:
+	CELL(X12, R9, X0)
+	CELL(X13, R10, X2)
+	MOVSD   X0, X1
+	SUBSD   turbOnes<>(SB), X1
+	MOVSD   X2, X3
+	SUBSD   turbOnes<>(SB), X3
+	SCURVE(X0, X4)
+	SCURVE(X2, X5)
+	UNPCKLPD X0, X0
+	UNPCKLPD X1, X1
+	UNPCKLPD X2, X2
+	UNPCKLPD X3, X3
+	UNPCKLPD X4, X4
+	UNPCKLPD X5, X5
+	LEAQ    1(R9), R11
+	LEAQ    1(R10), R12
+	MOVL    flags+80(FP), AX
+	TESTL   $2, AX
+	JZ      tcorners
+	MOVQ    st+88(FP), AX
+	MOVQ    0(AX), DX
+	SHLQ    CL, DX
+	MOVQ    16(AX), R14
+	SUBQ    $4096, R14
+	SHLQ    CL, R14
+	ADDQ    $4096, R14
+	WRAP(R9, R11, DX, R14, twx0, twx1)
+	MOVQ    st+88(FP), AX
+	MOVQ    8(AX), DX
+	SHLQ    CL, DX
+	MOVQ    24(AX), R14
+	SUBQ    $4096, R14
+	SHLQ    CL, R14
+	ADDQ    $4096, R14
+	WRAP(R10, R12, DX, R14, twy0, twy1)
+tcorners:
+	ANDQ    $255, R9
+	ANDQ    $255, R10
+	ANDQ    $255, R11
+	ANDQ    $255, R12
+	MOVL    (BX)(R9*4), R9
+	MOVL    (BX)(R11*4), R11
+	LEAQ    (R9)(R10*1), AX
+	MOVL    (BX)(AX*4), AX
+	LEAQ    (R11)(R10*1), DX
+	MOVL    (BX)(DX*4), DX
+	LEAQ    (R9)(R12*1), R14
+	MOVL    (BX)(R14*4), R14
+	LEAQ    (R11)(R12*1), R9
+	MOVL    (BX)(R9*4), R9
+	SHLQ    $6, AX
+	ADDQ    SI, AX
+	SHLQ    $6, DX
+	ADDQ    SI, DX
+	SHLQ    $6, R14
+	ADDQ    SI, R14
+	SHLQ    $6, R9
+	ADDQ    SI, R9
+	HALF(0, X10)
+	HALF(16, X11)
+	ADDSD   X12, X12
+	ADDSD   X13, X13
+	ADDPD   X14, X14
+	INCQ    CX
+	CMPQ    CX, octaves+72(FP)
+	JLT     toct
+tsum:
+	MOVL    flags+80(FP), AX
+	TESTL   $1, AX
+	JZ      tclamp
+	MOVUPD  turbOnes<>(SB), X6
+	ADDPD   X6, X10
+	ADDPD   X6, X11
+	MOVUPD  turbTwos<>(SB), X6
+	DIVPD   X6, X10
+	DIVPD   X6, X11
+tclamp:
+	XORPD   X6, X6
+	MAXPD   X6, X10
+	MAXPD   X6, X11
+	MOVUPD  turbOnes<>(SB), X6
+	MINPD   X6, X10
+	MINPD   X6, X11
+	CVTPD2PS X10, X6
+	CVTPD2PS X11, X7
+	MOVLHPS X7, X6
+	PSHUFD  $0xff, X6, X7
+	MOVUPS  turbKeep<>(SB), X8
+	ANDPS   X8, X7
+	MOVUPS  turbOneA<>(SB), X8
+	ORPS    X8, X7
+	MULPS   X7, X6
+	MOVUPS  turb255<>(SB), X8
+	MULPS   X8, X6
+	MOVUPS  turbHalf<>(SB), X8
+	ADDPS   X8, X6
+	CVTTPS2PL X6, X6
+	PACKSSLW X6, X6
+	PACKUSWB X6, X6
+	MOVL    X6, (DI)
+	ADDQ    $4, DI
+	INCQ    R8
+	DECQ    R13
+	JNZ     tpixel
+tdone:
+	RET

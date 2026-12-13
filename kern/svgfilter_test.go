@@ -304,3 +304,112 @@ func BenchmarkConvolveRow(b *testing.B) {
 		})
 	}
 }
+
+func randTurbulence(r *rand.Rand) *Turbulence {
+	t := new(Turbulence)
+	for i, v := range r.Perm(256) {
+		t.Lattice[i] = int32(v)
+	}
+	for i := range 256 {
+		for c := range 2 {
+			for ch := range 4 {
+				t.Grad[i][c][ch] = r.Float64()*2 - 1
+			}
+		}
+	}
+	for i := range 258 {
+		t.Lattice[256+i] = t.Lattice[i]
+		t.Grad[256+i] = t.Grad[i]
+	}
+	return t
+}
+
+func checkTurbulence(t *testing.T, r *rand.Rand, z *Turbulence, n, x0 int, ox, py, fx, fy float64, octaves int, fractal bool, st *[4]int) {
+	t.Helper()
+	got, want := guarded(t, 4*n), make([]byte, 4*n)
+	TurbulenceRow(got, n, x0, ox, py, z, fx, fy, octaves, fractal, st)
+	turbulenceRowRef(want, n, x0, ox, py, z, fx, fy, octaves, fractal, st)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("TurbulenceRow n=%d x0=%d ox=%v py=%v f=%v,%v octaves=%d fractal=%v st=%v differs", n, x0, ox, py, fx, fy, octaves, fractal, st)
+	}
+}
+
+func randStitch(r *rand.Rand) *[4]int {
+	switch r.IntN(3) {
+	case 0:
+		return nil
+	case 1:
+		w, h := 1+r.IntN(40), 1+r.IntN(40)
+		return &[4]int{w, h, 4096 + r.IntN(50) - 25 + w, 4096 + r.IntN(50) - 25 + h}
+	}
+	return &[4]int{r.IntN(1e9), r.IntN(1e9), r.IntN(2e9) - 1e9, r.IntN(2e9) - 1e9}
+}
+
+func TestTurbulenceRow(t *testing.T) {
+	r := rand.New(rand.NewPCG(13, 14))
+	z := randTurbulence(r)
+	coord := func() float64 {
+		switch r.IntN(5) {
+		case 0:
+			return float64(r.IntN(2000) - 1000)
+		case 1:
+			return r.NormFloat64() * 1e18
+		case 2:
+			return -0.5 - float64(r.IntN(100))
+		}
+		return r.NormFloat64() * 500
+	}
+	freq := func() float64 {
+		switch r.IntN(4) {
+		case 0:
+			return 0
+		case 1:
+			return float64(float32(r.Float64() * 4))
+		}
+		return float64(float32(r.Float64() * 0.1))
+	}
+	for n := range 71 {
+		checkTurbulence(t, r, z, n, r.IntN(4000)-2000, coord(), coord(), freq(), freq(), r.IntN(6), r.IntN(2) == 0, randStitch(r))
+	}
+	for range 200 {
+		checkTurbulence(t, r, z, 1+r.IntN(20), r.IntN(4000)-2000, coord(), coord(), freq(), freq(), r.IntN(33), r.IntN(2) == 0, randStitch(r))
+	}
+	checkTurbulence(t, r, z, 1000, 0, 3.5, 7.25, 0.05, 0.05, 32, true, nil)
+	checkTurbulence(t, r, z, 300, -150, 0.5, 0.5, 0.02, 0.03, 4, false, &[4]int{10, 12, 4096 + 10, 4096 + 12})
+	checkTurbulence(t, r, z, 10, 0, math.NaN(), 0, 0.05, 0.05, 2, true, nil)
+	checkTurbulence(t, r, z, 10, 0, 0, 0, math.Inf(1), 0.05, 2, false, nil)
+	checkTurbulence(t, r, z, 10, 0, 0, 0, 0.05, 0.05, -3, true, nil)
+}
+
+func FuzzTurbulenceRow(f *testing.F) {
+	f.Add(int16(3), 0.5, 1.5, 0.05, 0.07, uint8(3), true, int32(0), int32(0))
+	z := randTurbulence(rand.New(rand.NewPCG(15, 16)))
+	f.Fuzz(func(t *testing.T, x0 int16, ox, py, fx, fy float64, octaves uint8, fractal bool, w, h int32) {
+		var st *[4]int
+		if w != 0 || h != 0 {
+			st = &[4]int{int(w), int(h), 4096 + int(w), 4096 + int(h)}
+		}
+		got, want := make([]byte, 4*8), make([]byte, 4*8)
+		TurbulenceRow(got, 8, int(x0), ox, py, z, fx, fy, int(octaves%40), fractal, st)
+		turbulenceRowRef(want, 8, int(x0), ox, py, z, fx, fy, int(octaves%40), fractal, st)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("TurbulenceRow differs")
+		}
+	})
+}
+
+func BenchmarkTurbulenceRow(b *testing.B) {
+	z := randTurbulence(rand.New(rand.NewPCG(17, 18)))
+	out := make([]byte, 4*512)
+	for _, c := range []struct {
+		name string
+		f    func([]byte, int, int, float64, float64, *Turbulence, float64, float64, int, bool, *[4]int)
+	}{{"asm", TurbulenceRow}, {"ref", turbulenceRowRef}} {
+		b.Run(c.name, func(b *testing.B) {
+			b.SetBytes(4 * 512)
+			for b.Loop() {
+				c.f(out, 512, 0, -0.5, 100.5, z, 0.05, 0.05, 3, true, nil)
+			}
+		})
+	}
+}

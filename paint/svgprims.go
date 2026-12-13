@@ -86,24 +86,17 @@ func perlinRandom(s int64) int64 {
 	return s
 }
 
-// perlin is the lattice and gradients of feTurbulence's reference code.
-type perlin struct {
-	lattice [2*perlinB + 2]int32
-	grad    [4][2*perlinB + 2][2]float64
-}
-
-// stitch is the reference code's StitchInfo.
-type stitch struct{ w, h, wrapX, wrapY int }
-
-func (z *perlin) init(seed int64) {
+// perlinInit makes z's lattice and gradients as the reference code's
+// init does.
+func perlinInit(z *kern.Turbulence, seed int64) {
 	if seed <= 0 {
 		seed = -(seed % (randM - 1)) + 1
 	}
 	seed = min(seed, randM-1)
 	for k := range 4 {
 		for i := range perlinB {
-			z.lattice[i] = int32(i)
-			g := &z.grad[k][i]
+			z.Lattice[i] = int32(i)
+			var g [2]float64
 			for j := range 2 {
 				seed = perlinRandom(seed)
 				g[j] = float64(seed%(2*perlinB)-perlinB) / perlinB
@@ -111,60 +104,18 @@ func (z *perlin) init(seed int64) {
 			if s := math.Sqrt(mul64(g[0], g[0]) + mul64(g[1], g[1])); s != 0 {
 				g[0], g[1] = g[0]/s, g[1]/s
 			}
+			z.Grad[i][0][k], z.Grad[i][1][k] = g[0], g[1]
 		}
 	}
 	for i := perlinB - 1; i > 0; i-- {
 		seed = perlinRandom(seed)
 		j := seed % perlinB
-		z.lattice[i], z.lattice[j] = z.lattice[j], z.lattice[i]
+		z.Lattice[i], z.Lattice[j] = z.Lattice[j], z.Lattice[i]
 	}
 	for i := range perlinB + 2 {
-		z.lattice[perlinB+i] = z.lattice[i]
-		for k := range 4 {
-			z.grad[k][perlinB+i] = z.grad[k][i]
-		}
+		z.Lattice[perlinB+i] = z.Lattice[i]
+		z.Grad[perlinB+i] = z.Grad[i]
 	}
-}
-
-func sCurve(t float64) float64 { return mul64(mul64(t, t), 3-2*t) }
-
-func lerp(t, a, b float64) float64 { return a + mul64(t, b-a) }
-
-// noise2 is the reference code's noise2 for channel ch at (x, y).
-func (z *perlin) noise2(ch int, x, y float64, st *stitch) float64 {
-	// Points too far out for an int to hold are as good as any.
-	t := min(max(x, -1e15), 1e15) + perlinN
-	bx0 := int(math.Floor(t))
-	rx0 := t - float64(bx0)
-	t = min(max(y, -1e15), 1e15) + perlinN
-	by0 := int(math.Floor(t))
-	ry0 := t - float64(by0)
-	bx1, by1 := bx0+1, by0+1
-	rx1, ry1 := rx0-1, ry0-1
-	if st != nil {
-		if bx0 >= st.wrapX {
-			bx0 -= st.w
-		}
-		if bx1 >= st.wrapX {
-			bx1 -= st.w
-		}
-		if by0 >= st.wrapY {
-			by0 -= st.h
-		}
-		if by1 >= st.wrapY {
-			by1 -= st.h
-		}
-	}
-	bx0, bx1, by0, by1 = bx0&(perlinB-1), bx1&(perlinB-1), by0&(perlinB-1), by1&(perlinB-1)
-	i, j := int(z.lattice[bx0]), int(z.lattice[bx1])
-	g := &z.grad[ch]
-	b00, b10 := z.lattice[i+by0], z.lattice[j+by0]
-	b01, b11 := z.lattice[i+by1], z.lattice[j+by1]
-	sx, sy := sCurve(rx0), sCurve(ry0)
-	dot := func(q *[2]float64, a, b float64) float64 { return mul64(a, q[0]) + mul64(b, q[1]) }
-	a := lerp(sx, dot(&g[b00], rx0, ry0), dot(&g[b10], rx1, ry0))
-	b := lerp(sx, dot(&g[b01], rx0, ry1), dot(&g[b11], rx1, ry1))
-	return lerp(sy, a, b)
 }
 
 // turbulence is feTurbulence over the primitive's subregion, as the
@@ -172,17 +123,17 @@ func (z *perlin) noise2(ch int, x, y float64, st *stitch) float64 {
 // coordinates counted from 1, it samples a pixel half a user unit past
 // its center.
 func (r *svgRun) turbulence(out []byte, p *layout.FilterPrim) {
-	var z perlin
-	z.init(int64(min(max(p.V[layout.TurbSeed], -randM), randM)))
+	var z kern.Turbulence
+	perlinInit(&z, int64(min(max(p.V[layout.TurbSeed], -randM), randM)))
 	fx, fy := float64(p.V[layout.TurbFX]), float64(p.V[layout.TurbFY])
 	octaves := int(p.V[layout.TurbOctaves])
 	fractal := p.Mode&layout.TurbFractal != 0
 	half := 0.5 + mul64(0.5, float64(p.V[layout.TurbScale]))
 	ox, oy := float64(r.f.Origin[0])-half, float64(r.f.Origin[1])-half
 	s := r.area(p.Sub)
-	var st0 stitch
-	stitching := p.Mode&layout.TurbStitch != 0
-	if stitching {
+	// st is the reference code's StitchInfo: width, height, wrapX, wrapY.
+	var st *[4]int
+	if p.Mode&layout.TurbStitch != 0 {
 		// The tile is the subregion; frequencies change for it to hold a
 		// whole number of lattice cells.
 		tx, ty := float64(p.Sub[0])-ox-half, float64(p.Sub[1])-oy-half
@@ -199,50 +150,12 @@ func (r *svgRun) turbulence(out []byte, p *layout.FilterPrim) {
 		}
 		fx, fy = fit(fx, tw), fit(fy, th)
 		cell := func(v float64) int { return int(min(max(v, -1e9), 1e9)) }
-		st0.w = cell(mul64(tw, fx) + 0.5)
-		st0.h = cell(mul64(th, fy) + 0.5)
-		st0.wrapX = cell(mul64(tx, fx) + perlinN + float64(st0.w))
-		st0.wrapY = cell(mul64(ty, fy) + perlinN + float64(st0.h))
+		w, h := cell(mul64(tw, fx)+0.5), cell(mul64(th, fy)+0.5)
+		st = &[4]int{w, h, cell(mul64(tx, fx) + perlinN + float64(w)), cell(mul64(ty, fy) + perlinN + float64(h))}
 	}
 	stride := 4 * r.w
 	for y := s[1]; y < s[3]; y++ {
-		py := float64(y) - oy
-		for x := s[0]; x < s[2]; x++ {
-			px := float64(x) - ox
-			var c [4]float64
-			for ch := range 4 {
-				st := st0
-				var stp *stitch
-				if stitching {
-					stp = &st
-				}
-				vx, vy := mul64(px, fx), mul64(py, fy)
-				sum, ratio := 0.0, 1.0
-				for range octaves {
-					v := z.noise2(ch, vx, vy, stp)
-					if !fractal {
-						v = math.Abs(v)
-					}
-					sum += v / ratio
-					vx, vy, ratio = 2*vx, 2*vy, 2*ratio
-					if stitching {
-						st.w, st.h = 2*st.w, 2*st.h
-						st.wrapX, st.wrapY = 2*st.wrapX-perlinN, 2*st.wrapY-perlinN
-					}
-				}
-				if fractal {
-					sum = (sum + 1) / 2
-				}
-				c[ch] = min(max(sum, 0), 1)
-			}
-			// Skia premultiplies the floats and rounds once.
-			a := float32(c[3])
-			o := stride*y + 4*x
-			for ch := range 3 {
-				out[o+ch] = byte(float32(float32(float32(c[ch])*a)*255) + 0.5)
-			}
-			out[o+3] = byte(float32(a*255) + 0.5)
-		}
+		kern.TurbulenceRow(out[stride*y+4*s[0]:], s[2]-s[0], s[0], ox, float64(y)-oy, &z, fx, fy, octaves, fractal, st)
 	}
 }
 

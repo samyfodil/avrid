@@ -7,6 +7,7 @@ const (
 	arithAsm = false
 
 	convolveAsm = false
+	turbAsm     = false
 )
 
 func morphRun(dst *byte, dstep int, src *byte, sstep int, n, c, k int, dilate uint32) {
@@ -18,5 +19,9 @@ func morphPick(dst *byte, dstep int, a, b *byte, n int, dilate uint32) { panic("
 func arithmetic4(out, a, b *byte, n int, k *[4]float64, t *[256]float64) { panic("unreachable") }
 
 func convolve4(out, src, pre *byte, n, stride, ow, oh int, k *float32, div, bias float64, straight uint32) {
+	panic("unreachable")
+}
+
+func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx, fy float64, octaves int, flags uint32, st *[4]int) {
 	panic("unreachable")
 }

@@ -263,3 +263,207 @@ pack:
 	BNE     pixel
 cdone:
 	RET
+
+// The lattice cell of coordinate F: its corner into R, the offset from
+// it into FR, by flooring t = F cut to ±1e15 (F16, F17), plus 4096 (F18).
+#define CELL(F, R, FR) \
+	FMAXD   F16, F, F6; \
+	FMIND   F17, F6, F6; \
+	FADDD   F18, F6, F6; \
+	FRINTMD F6, F7; \
+	FCVTZSD F7, R; \
+	FSUBD   F7, F6, FR
+
+// The s-curve of FR into FS, with 3 in F20.
+#define SCURVE(FR, FS) \
+	FMULD   FR, FR, FS; \
+	FADDD   FR, FR, F6; \
+	FSUBD   F6, F20, F6; \
+	FMULD   F6, FS, FS
+
+// One octave's noise for two channels, from gradient offset off, by
+// lerping the corners' dot products, its absolute value unless fractal
+// (V15), over the ratio (V14), into SUM.
+#define HALF(off, SUM) \
+	FMOVQ   off(R13), F6; \
+	VFMUL   V0.D2, V6.D2, V6.D2; \
+	FMOVQ   off+32(R13), F7; \
+	VFMUL   V2.D2, V7.D2, V7.D2; \
+	VFADD   V7.D2, V6.D2, V6.D2; \
+	FMOVQ   off(R14), F7; \
+	VFMUL   V1.D2, V7.D2, V7.D2; \
+	FMOVQ   off+32(R14), F8; \
+	VFMUL   V2.D2, V8.D2, V8.D2; \
+	VFADD   V8.D2, V7.D2, V7.D2; \
+	VFSUB   V6.D2, V7.D2, V7.D2; \
+	VFMUL   V4.D2, V7.D2, V7.D2; \
+	VFADD   V7.D2, V6.D2, V6.D2; \
+	FMOVQ   off(R15), F7; \
+	VFMUL   V0.D2, V7.D2, V7.D2; \
+	FMOVQ   off+32(R15), F8; \
+	VFMUL   V3.D2, V8.D2, V8.D2; \
+	VFADD   V8.D2, V7.D2, V7.D2; \
+	FMOVQ   off(R16), F8; \
+	VFMUL   V1.D2, V8.D2, V8.D2; \
+	FMOVQ   off+32(R16), F9; \
+	VFMUL   V3.D2, V9.D2, V9.D2; \
+	VFADD   V9.D2, V8.D2, V8.D2; \
+	VFSUB   V7.D2, V8.D2, V8.D2; \
+	VFMUL   V4.D2, V8.D2, V8.D2; \
+	VFADD   V8.D2, V7.D2, V7.D2; \
+	VFSUB   V6.D2, V7.D2, V7.D2; \
+	VFMUL   V5.D2, V7.D2, V7.D2; \
+	VFADD   V7.D2, V6.D2, V6.D2; \
+	VAND    V15.B16, V6.B16, V6.B16; \
+	VFDIV   V14.D2, V6.D2, V6.D2; \
+	VFADD   V6.D2, SUM.D2, SUM.D2
+
+// func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx, fy float64, octaves int, flags uint32, st *[4]int)
+TEXT ·turbRow(SB), NOSPLIT, $0-96
+	MOVD    out+0(FP), R0
+	MOVD    n+8(FP), R1
+	MOVD    x+16(FP), R2
+	MOVD    lat+40(FP), R3
+	MOVD    grad+48(FP), R4
+	MOVD    octaves+72(FP), R5
+	MOVWU   flags+80(FP), R6
+	MOVD    st+88(FP), R7
+	MOVD    $0x7fffffffffffffff, R8
+	TBZ     $0, R6, tmask
+	MOVD    $-1, R8
+tmask:
+	VDUP    R8, V15.D2
+	MOVD    $0xc30c6bf526340000, R8
+	FMOVD   R8, F16
+	MOVD    $0x430c6bf526340000, R8
+	FMOVD   R8, F17
+	MOVD    $0x40b0000000000000, R8
+	FMOVD   R8, F18
+	MOVD    $0x3ff0000000000000, R8
+	VDUP    R8, V19.D2
+	MOVD    $0x4008000000000000, R8
+	FMOVD   R8, F20
+	MOVD    $0x4000000000000000, R8
+	VDUP    R8, V21.D2
+	VEOR    V22.B16, V22.B16, V22.B16
+	MOVD    $-1, R8
+	VDUP    R8, V23.S4
+	VMOV    ZR, V23.S[3]
+	VEOR    V24.B16, V24.B16, V24.B16
+	MOVD    $0x3f800000, R8
+	VMOV    R8, V24.S[3]
+	MOVD    $0x437f0000, R8
+	VDUP    R8, V25.S4
+	MOVD    $0x3f000000, R8
+	VDUP    R8, V26.S4
+	CMP     $0, R1
+	BLE     tdone
+tpixel:
+	SCVTFD  R2, F12
+	FMOVD   ox+24(FP), F6
+	FSUBD   F6, F12, F12
+	FMOVD   fx+56(FP), F6
+	FMULD   F6, F12, F12
+	FMOVD   py+32(FP), F13
+	FMOVD   fy+64(FP), F6
+	FMULD   F6, F13, F13
+	VEOR    V10.B16, V10.B16, V10.B16
+	VEOR    V11.B16, V11.B16, V11.B16
+	VMOV    V19.B16, V14.B16
+	MOVD    0(R7), R19
+	MOVD    8(R7), R20
+	MOVD    16(R7), R21
+	MOVD    24(R7), R22
+	MOVD    $0, R8
+	CMP     R5, R8
+	BGE     tsum
+toct:
+	CELL(F12, R9, F0)
+	CELL(F13, R10, F2)
+	FSUBD   F19, F0, F1
+	FSUBD   F19, F2, F3
+	SCURVE(F0, F4)
+	SCURVE(F2, F5)
+	VDUP    V0.D[0], V0.D2
+	VDUP    V1.D[0], V1.D2
+	VDUP    V2.D[0], V2.D2
+	VDUP    V3.D[0], V3.D2
+	VDUP    V4.D[0], V4.D2
+	VDUP    V5.D[0], V5.D2
+	ADD     $1, R9, R11
+	ADD     $1, R10, R12
+	TBZ     $1, R6, tcorners
+	SUB     R19, R9, R13
+	CMP     R21, R9
+	CSEL    GE, R13, R9, R9
+	SUB     R19, R11, R13
+	CMP     R21, R11
+	CSEL    GE, R13, R11, R11
+	SUB     R20, R10, R13
+	CMP     R22, R10
+	CSEL    GE, R13, R10, R10
+	SUB     R20, R12, R13
+	CMP     R22, R12
+	CSEL    GE, R13, R12, R12
+tcorners:
+	AND     $255, R9
+	AND     $255, R10
+	AND     $255, R11
+	AND     $255, R12
+	MOVWU   (R3)(R9<<2), R9
+	MOVWU   (R3)(R11<<2), R11
+	ADD     R9, R10, R13
+	MOVWU   (R3)(R13<<2), R13
+	ADD     R11, R10, R14
+	MOVWU   (R3)(R14<<2), R14
+	ADD     R9, R12, R15
+	MOVWU   (R3)(R15<<2), R15
+	ADD     R11, R12, R16
+	MOVWU   (R3)(R16<<2), R16
+	ADD     R13<<6, R4, R13
+	ADD     R14<<6, R4, R14
+	ADD     R15<<6, R4, R15
+	ADD     R16<<6, R4, R16
+	HALF(0, V10)
+	HALF(16, V11)
+	FADDD   F12, F12, F12
+	FADDD   F13, F13, F13
+	VFADD   V14.D2, V14.D2, V14.D2
+	ADD     R19, R19, R19
+	ADD     R20, R20, R20
+	ADD     R21, R21, R21
+	SUB     $4096, R21, R21
+	ADD     R22, R22, R22
+	SUB     $4096, R22, R22
+	ADD     $1, R8
+	CMP     R5, R8
+	BLT     toct
+tsum:
+	TBZ     $0, R6, tclamp
+	VFADD   V19.D2, V10.D2, V10.D2
+	VFADD   V19.D2, V11.D2, V11.D2
+	VFDIV   V21.D2, V10.D2, V10.D2
+	VFDIV   V21.D2, V11.D2, V11.D2
+tclamp:
+	VFMAX   V22.D2, V10.D2, V10.D2
+	VFMAX   V22.D2, V11.D2, V11.D2
+	VFMIN   V19.D2, V10.D2, V10.D2
+	VFMIN   V19.D2, V11.D2, V11.D2
+	VFCVTN  V10.D2, V6.S2
+	VFCVTN2 V11.D2, V6.S4
+	VDUP    V6.S[3], V7.S4
+	VAND    V23.B16, V7.B16, V7.B16
+	VORR    V24.B16, V7.B16, V7.B16
+	VFMUL   V7.S4, V6.S4, V6.S4
+	VFMUL   V25.S4, V6.S4, V6.S4
+	VFADD   V26.S4, V6.S4, V6.S4
+	VFCVTZU V6.S4, V6.S4
+	VXTN    V6.S4, V6.H4
+	VXTN    V6.H8, V6.B8
+	FMOVS   F6, (R0)
+	ADD     $4, R0
+	ADD     $1, R2
+	SUBS    $1, R1
+	BNE     tpixel
+tdone:
+	RET

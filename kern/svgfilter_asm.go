@@ -7,6 +7,7 @@ const (
 	arithAsm = true
 
 	convolveAsm = true
+	turbAsm     = true
 )
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
@@ -34,3 +35,10 @@ func arithmetic4(out, a, b *byte, n int, k *[4]float64, t *[256]float64)
 //
 //go:noescape
 func convolve4(out, src, pre *byte, n, stride, ow, oh int, k *float32, div, bias float64, straight uint32)
+
+// turbRow is TurbulenceRow for n pixels from x with lattice lat and
+// gradients grad, for octaves 0..64; flags has 1 if fractal, 2 if
+// stitched by st.
+//
+//go:noescape
+func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx, fy float64, octaves int, flags uint32, st *[4]int)

@@ -210,3 +210,128 @@ func convolveRowRef(out, src []byte, n, stride, ow, oh int, k []float32, div, bi
 		out[o+3] = byte(a)
 	}
 }
+
+// Turbulence is feTurbulence's lattice and gradients as the reference
+// code makes them: each lattice point's gradient, x then y, for the four
+// channels.
+type Turbulence struct {
+	Lattice [2*256 + 2]int32
+	Grad    [2*256 + 2][2][4]float64
+}
+
+// turbN is the reference code's PerlinN.
+const turbN = 0x1000
+
+// TurbulenceRow sets the n pixels of out to feTurbulence's noise as the
+// reference code computes it, pixel x0+i's at (x0+i-ox, py): octaves of
+// noise at frequencies fx, fy, doubling, summed (fractal) or their
+// absolute values summed, cut to 0..1, then premultiplied in floats and
+// rounded once as Skia does. st, if not nil, is the reference code's
+// StitchInfo for the first octave: width, height, wrapX, wrapY.
+func TurbulenceRow(out []byte, n, x0 int, ox, py float64, t *Turbulence, fx, fy float64, octaves int, fractal bool, st *[4]int) {
+	if n <= 0 {
+		return
+	}
+	if len(out) < 4*n {
+		panic("kern: TurbulenceRow outside its buffers")
+	}
+	finite := true
+	for _, v := range [...]float64{ox, py, fx, fy} {
+		finite = finite && !math.IsInf(v, 0) && !math.IsNaN(v)
+	}
+	if !turbAsm || !finite || octaves > 64 {
+		turbulenceRowRef(out, n, x0, ox, py, t, fx, fy, octaves, fractal, st)
+		return
+	}
+	flags := uint32(0)
+	if fractal {
+		flags |= 1
+	}
+	var s [4]int
+	if st != nil {
+		flags |= 2
+		s = *st
+	}
+	step := max(1, 2048/max(octaves, 1))
+	for i := 0; i < n; i += step {
+		turbRow(&out[4*i], min(step, n-i), x0+i, ox, py, &t.Lattice[0], &t.Grad[0][0][0], fx, fy, max(octaves, 0), flags, &s)
+	}
+}
+
+func turbulenceRowRef(out []byte, n, x0 int, ox, py float64, t *Turbulence, fx, fy float64, octaves int, fractal bool, st0 *[4]int) {
+	for i := range n {
+		px := float64(x0+i) - ox
+		var c [4]float64
+		for ch := range 4 {
+			var st [4]int
+			if st0 != nil {
+				st = *st0
+			}
+			vx, vy := float64(px*fx), float64(py*fy)
+			sum, ratio := 0.0, 1.0
+			for range octaves {
+				v := t.noise2(ch, vx, vy, st0 != nil, &st)
+				if !fractal {
+					v = math.Abs(v)
+				}
+				sum += v / ratio
+				vx, vy, ratio = 2*vx, 2*vy, 2*ratio
+				st[0], st[1] = 2*st[0], 2*st[1]
+				st[2], st[3] = 2*st[2]-turbN, 2*st[3]-turbN
+			}
+			if fractal {
+				sum = (sum + 1) / 2
+			}
+			c[ch] = min(max(sum, 0), 1)
+		}
+		a := float32(c[3])
+		for ch := range 3 {
+			out[4*i+ch] = byte(float32(float32(float32(c[ch])*a)*255) + 0.5)
+		}
+		out[4*i+3] = byte(float32(a*255) + 0.5)
+	}
+}
+
+// noise2 is the reference code's noise2 for channel ch at (x, y),
+// stitched by st if stitch.
+func (t *Turbulence) noise2(ch int, x, y float64, stitch bool, st *[4]int) float64 {
+	// Points too far out for an int to hold are as good as any.
+	u := min(max(x, -1e15), 1e15) + turbN
+	bx0 := int(math.Floor(u))
+	rx0 := u - float64(bx0)
+	u = min(max(y, -1e15), 1e15) + turbN
+	by0 := int(math.Floor(u))
+	ry0 := u - float64(by0)
+	bx1, by1 := bx0+1, by0+1
+	rx1, ry1 := rx0-1, ry0-1
+	if stitch {
+		if bx0 >= st[2] {
+			bx0 -= st[0]
+		}
+		if bx1 >= st[2] {
+			bx1 -= st[0]
+		}
+		if by0 >= st[3] {
+			by0 -= st[1]
+		}
+		if by1 >= st[3] {
+			by1 -= st[1]
+		}
+	}
+	bx0, bx1, by0, by1 = bx0&255, bx1&255, by0&255, by1&255
+	i, j := int(t.Lattice[bx0]), int(t.Lattice[bx1])
+	b00, b10 := t.Lattice[i+by0], t.Lattice[j+by0]
+	b01, b11 := t.Lattice[i+by1], t.Lattice[j+by1]
+	sx, sy := sCurve(rx0), sCurve(ry0)
+	dot := func(b int32, p, q float64) float64 {
+		g := &t.Grad[b]
+		return float64(p*g[0][ch]) + float64(q*g[1][ch])
+	}
+	a := lerp(sx, dot(b00, rx0, ry0), dot(b10, rx1, ry0))
+	b := lerp(sx, dot(b01, rx0, ry1), dot(b11, rx1, ry1))
+	return lerp(sy, a, b)
+}
+
+func sCurve(t float64) float64 { return float64(float64(t*t) * (3 - 2*t)) }
+
+func lerp(t, a, b float64) float64 { return a + float64(t*(b-a)) }
