@@ -163,7 +163,8 @@ func ConvolveRow(out, src []byte, n, stride, ow, oh int, k []float32, div, bias 
 	for _, v := range k[:ow*oh] {
 		finite = finite && !math.IsInf(float64(v), 0) && !math.IsNaN(float64(v))
 	}
-	if !convolveAsm || !finite {
+	// A call takes at least one pixel's taps, so larger kernels run here.
+	if !convolveAsm || !finite || ow*oh > chunk*4 {
 		convolveRowRef(out, src, n, stride, ow, oh, k, div, bias, pre)
 		return
 	}

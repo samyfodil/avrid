@@ -259,6 +259,7 @@ func TestConvolveRow(t *testing.T) {
 	// Chunks of 16384/taps pixels.
 	checkConvolve(t, r, 1500, 5, 5, randKernel(r, 25), 7, 0, false)
 	checkConvolve(t, r, 3, 70, 70, randKernel(r, 4900), 1, 0, true)
+	checkConvolve(t, r, 2, 129, 128, randKernel(r, 129*128), 1, 0, false)
 	k := randKernel(r, 9)
 	checkConvolve(t, r, 20, 3, 3, k, 0, 0, false)
 	checkConvolve(t, r, 20, 3, 3, k, math.NaN(), 0, true)
