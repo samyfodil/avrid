@@ -131,6 +131,31 @@ func TestVP8LPredict(t *testing.T) {
 	}
 }
 
+// TestVP8LPredictRows predicts two-row images tile by tile as imgdec's
+// unpredict does, so the last tile's top-right is the row's first pixel.
+func TestVP8LPredictRows(t *testing.T) {
+	r := rand.New(rand.NewPCG(15, 16))
+	for _, w := range []int{2, 3, 4, 5, 9, 17, 33, 70, 1000} {
+		for bits := 2; bits <= 5; bits++ {
+			for _, front := range []bool{false, true} {
+				got := guardedWords(t, 2*w, front)
+				copy(got, vp8lWords(r, 2*w))
+				want := slices.Clone(got)
+				for x := 1; x < w; {
+					end := min(w, (x>>bits+1)<<bits)
+					mode := r.IntN(16)
+					VP8LPredict(got[w+x:w+end], got[x-1:end+1], got[w+x-1], mode)
+					vp8lPredictRef(want[w+x:w+end], want[x-1:end+1], want[w+x-1], mode)
+					if !slices.Equal(got, want) {
+						t.Fatalf("w %d bits %d x %d mode %d:\n got  %#x\n want %#x", w, bits, x, mode, got[w:], want[w:])
+					}
+					x = end
+				}
+			}
+		}
+	}
+}
+
 func TestVP8LUnindex(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 12))
 	var pal [256]uint32
