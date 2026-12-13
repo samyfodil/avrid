@@ -95,6 +95,10 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
 - Color bitmap glyphs (CBLC and CBDT) are drawn from the strike Fontations picks, scaled from it
   as Skia scales it (mip level, then bilinear at each subpixel step), as premultiplied pixels
   the text color's alpha fades but does not tint; shadows draw their alpha.
+- COLR version 0 glyphs are drawn as their layers' unhinted outlines, scaled from font units,
+  each filled by Skia's rasterizer in its color of the first CPAL palette over the ones before,
+  at the whole pixel the glyph's subpixel position falls in (Chrome draws them at no subpixel
+  offset).
 
 ## Images
 

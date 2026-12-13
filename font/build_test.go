@@ -2,6 +2,7 @@ package font
 
 import (
 	"encoding/binary"
+	"math/bits"
 	"sort"
 	"testing"
 	"time"
@@ -38,7 +39,8 @@ func buildFont(glyphs [][]byte) []byte {
 	return assemble(map[string][]byte{"head": head, "hhea": hhea, "maxp": maxp, "hmtx": hmtx, "loca": loca, "glyf": glyf, "cmap": cmap})
 }
 
-// assemble is a font file of tables.
+// assemble is a font file of tables, each starting on four bytes, with
+// the search fields a sanitizer checks.
 func assemble(tables map[string][]byte) []byte {
 	u16 := func(b []byte, v int) []byte { return binary.BigEndian.AppendUint16(b, uint16(v)) }
 	u32 := func(b []byte, v int) []byte { return binary.BigEndian.AppendUint32(b, uint32(v)) }
@@ -47,14 +49,16 @@ func assemble(tables map[string][]byte) []byte {
 		tags = append(tags, t)
 	}
 	sort.Strings(tags)
-	b := u16(u16(u16(u16(u32(nil, 0x10000), len(tags)), 0), 0), 0)
+	sel := bits.Len(uint(len(tags))) - 1
+	b := u16(u16(u16(u16(u32(nil, 0x10000), len(tags)), 16<<sel), sel), 16*len(tags)-16<<sel)
 	off := 12 + 16*len(tags)
 	for _, t := range tags {
 		b = u32(u32(u32(append(b, t...), 0), off), len(tables[t]))
-		off += len(tables[t])
+		off += (len(tables[t]) + 3) &^ 3
 	}
 	for _, t := range tags {
 		b = append(b, tables[t]...)
+		b = append(b, make([]byte, -len(b)&3)...)
 	}
 	return b
 }

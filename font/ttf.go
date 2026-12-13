@@ -38,6 +38,7 @@ type Font struct {
 	uvs                     []byte // the cmap's format 14 subtable, of variation sequences
 	math                    []byte // the MATH table
 	cblc, cbdt              []byte // color bitmaps (see bitmap)
+	colr, cpal              []byte // layered color glyphs (see colrLayers)
 	data                    []byte // the font file its tables are slices of: the file, or what a web font unpacked to
 	face                    int    // its index in data, a collection's
 	size                    int    // the bytes it keeps, data's
@@ -135,6 +136,9 @@ func ParseFace(b []byte, i int) (*Font, error) {
 	}
 	if bitmaps {
 		f.cblc, f.cbdt = tables["CBLC"], tables["CBDT"]
+	}
+	if c := tables["COLR"]; len(c) >= 14 && u16(c, 0) <= 1 && tables["CPAL"] != nil {
+		f.colr, f.cpal = c, tables["CPAL"]
 	}
 	head, hhea, maxp := tables["head"], tables["hhea"], tables["maxp"]
 	if len(head) < 54 || len(hhea) < 36 || len(maxp) < 6 {

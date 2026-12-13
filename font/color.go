@@ -22,7 +22,7 @@ type bitmapGlyph struct {
 
 // HasColor reports whether f has color glyphs, as Blink asks Skia
 // whether a face has a color table it draws.
-func (f *Font) HasColor() bool { return f.cbdt != nil }
+func (f *Font) HasColor() bool { return f.cbdt != nil || f.colr != nil }
 
 // bitmap is glyph g's image in the strike Fontations picks for size px:
 // the smallest not smaller than px, else the largest. ok is false if
@@ -184,6 +184,11 @@ func (f *Font) bitmapAdvance(g uint16, px float32) (float32, bool) {
 // colorGlyph is glyph g of f at size px, its pen dx right of a whole
 // pixel, if it is a color glyph.
 func (c *Cache) colorGlyph(f *Font, g uint16, px, dx float32) (Glyph, bool) {
+	if f.colr != nil {
+		if gl, ok := c.renderCOLR(f, g, px, dx); ok {
+			return gl, true
+		}
+	}
 	if f.cbdt == nil {
 		return Glyph{}, false
 	}

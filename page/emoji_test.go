@@ -49,31 +49,43 @@ func TestEmojiChrome(t *testing.T) {
 		{"seq", 400, 420},
 		{"variant", 400, 140},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			src, err := os.ReadFile("testdata/emoji/" + c.name + ".html")
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := Load(src, Options{Width: c.w, Height: c.h, MinHeight: c.h})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer p.Close()
-			r, err := os.Open("testdata/emoji/" + c.name + ".png")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer r.Close()
-			want, err := png.Decode(r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if n := pixelsUnlike(p.Image(), want); n != 0 {
-				t.Errorf("%d pixels unlike Chrome's", n)
-			}
-		})
+		t.Run(c.name, func(t *testing.T) { emojiPage(t, c.name, c.w, c.h) })
 	}
 }
+
+// emojiPage compares testdata/emoji/name.html, at w×h, with Chrome's
+// screenshot of it.
+func emojiPage(t *testing.T, name string, w, h int) {
+	src, err := os.ReadFile("testdata/emoji/" + name + ".html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := func(string, Kind) ([]byte, error) { return nil, os.ErrNotExist }
+	p, err := Load(src, Options{Width: w, Height: h, MinHeight: h, Resources: none})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	r, err := os.Open("testdata/emoji/" + name + ".png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	want, err := png.Decode(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := pixelsUnlike(p.Image(), want); n != 0 {
+		t.Errorf("%d pixels unlike Chrome's", n)
+	}
+}
+
+// TestCOLRChrome compares a web font's COLR glyphs (font/colr_test.go's
+// colrFont) at sizes from 12 to 64px, at fractional positions and in
+// translucent text, with Chrome 143's screenshot: each layer's outline
+// filled by Skia's rasterizer in its palette color, the glyph placed at
+// the pixel its subpixel position falls in.
+func TestCOLRChrome(t *testing.T) { emojiPage(t, "colr", 300, 260) }
 
 // TestEmojiCaret moves the caret of a field over emoji and deletes them
 // with keys, checking the offsets and lengths, in UTF-16 units, against

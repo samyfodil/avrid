@@ -770,6 +770,10 @@ func (e *engine) drawGlyph(gl *shaped, s *style.Style, x, baseline float32, colo
 	ix, sub := glyphAt(ox, gl.round)
 	size, syn := gl.drawSize(s.Size)
 	m := e.glyph(int(gl.face), gl.g, size, sub, blur, syn)
+	if m.Color && e.fc.Face(int(gl.face)).Layered() {
+		ix, sub = int32(math.Floor(float64(ox)+0.5/font.SubpixelSteps)), 0
+		m = e.glyph(int(gl.face), gl.g, size, sub, blur, syn)
+	}
 	if m.Color && e.inShadow {
 		m = e.glyphKey(font.Silhouette(e.glyphKeyOf(int(gl.face), gl.g, size, sub, blur, syn)))
 	}

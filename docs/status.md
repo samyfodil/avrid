@@ -117,10 +117,14 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 
 - Hover and active changes restyle the whole page, where Chrome restyles only the
   elements their selectors can reach.
-- Color glyphs are drawn from CBDT bitmaps only, as Noto Color Emoji has them on Linux. COLR
-  and sbix fonts draw their outlines without color, or nothing: Segoe UI Emoji on Windows, Apple
-  Color Emoji on macOS (whose file is over the 32 MB a font may be) and a page's own color
-  fonts.
+- Color glyphs are drawn from CBDT bitmaps, as Noto Color Emoji has them on Linux, and COLR
+  version 0 layers, also where a version 1 table has them, Chrome drawing its version 1 paints
+  instead. Glyphs with only version 1 paints, and sbix fonts, draw their outlines without
+  color, or nothing: Apple Color Emoji on macOS (whose file is over the 32 MB a font may be)
+  and a page's own such fonts. A COLR layer in the text color (palette entry 0xFFFF) is drawn
+  black, and only the first palette is used.
+- An unhinted web font's glyphs at fractional positions are drawn at whole pixels, where Chrome
+  draws them at subpixel steps.
 - Emoji in text presentation, lone regional indicators and lone skin tones, which Chrome draws
   in FreeSerif or Noto Sans Symbols 2 when DejaVu Sans lacks them, are drawn in color from the
   emoji font; marks after an emoji in its cluster are drawn in the first font only after a
