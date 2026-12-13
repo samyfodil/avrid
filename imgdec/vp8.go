@@ -3,6 +3,8 @@ package imgdec
 import (
 	"encoding/binary"
 	"math/bits"
+
+	"github.com/samyfodil/avrid/kern"
 )
 
 // boolDec is VP8's boolean entropy decoder (RFC 6386 section 7), reading
@@ -933,30 +935,18 @@ func (v *vp8Dec) loopFilter() {
 				}
 				continue
 			}
+			e := 0
 			if mbx > 0 {
-				filter246(v.y, 16, l+4, il, hl, yi, v.ys, 1, false)
-				filter246(v.u, 8, l+4, il, hl, ci, v.cs, 1, false)
-				filter246(v.v, 8, l+4, il, hl, ci, v.cs, 1, false)
-			}
-			if f.inner {
-				for k := 4; k < 16; k += 4 {
-					filter246(v.y, 16, l, il, hl, yi+k, v.ys, 1, true)
-				}
-				filter246(v.u, 8, l, il, hl, ci+4, v.cs, 1, true)
-				filter246(v.v, 8, l, il, hl, ci+4, v.cs, 1, true)
+				e |= kern.VP8Left
 			}
 			if mby > 0 {
-				filter246(v.y, 16, l+4, il, hl, yi, 1, v.ys, false)
-				filter246(v.u, 8, l+4, il, hl, ci, 1, v.cs, false)
-				filter246(v.v, 8, l+4, il, hl, ci, 1, v.cs, false)
+				e |= kern.VP8Top
 			}
 			if f.inner {
-				for k := 4; k < 16; k += 4 {
-					filter246(v.y, 16, l, il, hl, yi+k*v.ys, 1, v.ys, true)
-				}
-				filter246(v.u, 8, l, il, hl, ci+4*v.cs, 1, v.cs, true)
-				filter246(v.v, 8, l, il, hl, ci+4*v.cs, 1, v.cs, true)
+				e |= kern.VP8Inner
 			}
+			kern.VP8FilterLuma(v.y, yi, v.ys, e, l, il, hl)
+			kern.VP8FilterChroma(v.u, v.v, ci, v.cs, e, l, il, hl)
 		}
 	}
 }
@@ -985,47 +975,5 @@ func filter2(pix []byte, limit, index, iStep, jStep int) {
 		a1, a2 := sclamp((a+4)>>3, -16, 15), sclamp((a+3)>>3, -16, 15)
 		pix[index-jStep] = clamp255(p0 + a2)
 		pix[index] = clamp255(q0 - a1)
-	}
-}
-
-// filter246 is the normal filter: inner edges change up to four pixels,
-// macroblock edges six, and high edge variance only two.
-func filter246(pix []byte, n, limit, ilevel, hev, index, iStep, jStep int, inner bool) {
-	for ; n > 0; n, index = n-1, index+iStep {
-		p3, p2 := int(pix[index-4*jStep]), int(pix[index-3*jStep])
-		p1, p0 := int(pix[index-2*jStep]), int(pix[index-jStep])
-		q0, q1 := int(pix[index]), int(pix[index+jStep])
-		q2, q3 := int(pix[index+2*jStep]), int(pix[index+3*jStep])
-		if 4*iabs(p0-q0)+iabs(p1-q1) > 2*limit+1 {
-			continue
-		}
-		if iabs(p3-p2) > ilevel || iabs(p2-p1) > ilevel || iabs(p1-p0) > ilevel ||
-			iabs(q1-q0) > ilevel || iabs(q2-q1) > ilevel || iabs(q3-q2) > ilevel {
-			continue
-		}
-		switch {
-		case iabs(p1-p0) > hev || iabs(q1-q0) > hev:
-			a := 3*(q0-p0) + sclamp(p1-q1, -128, 127)
-			a1, a2 := sclamp((a+4)>>3, -16, 15), sclamp((a+3)>>3, -16, 15)
-			pix[index-jStep] = clamp255(p0 + a2)
-			pix[index] = clamp255(q0 - a1)
-		case inner:
-			a := 3 * (q0 - p0)
-			a1, a2 := sclamp((a+4)>>3, -16, 15), sclamp((a+3)>>3, -16, 15)
-			a3 := (a1 + 1) >> 1
-			pix[index-2*jStep] = clamp255(p1 + a3)
-			pix[index-jStep] = clamp255(p0 + a2)
-			pix[index] = clamp255(q0 - a1)
-			pix[index+jStep] = clamp255(q1 - a3)
-		default:
-			a := sclamp(3*(q0-p0)+sclamp(p1-q1, -128, 127), -128, 127)
-			a1, a2, a3 := (27*a+63)>>7, (18*a+63)>>7, (9*a+63)>>7
-			pix[index-3*jStep] = clamp255(p2 + a3)
-			pix[index-2*jStep] = clamp255(p1 + a2)
-			pix[index-jStep] = clamp255(p0 + a1)
-			pix[index] = clamp255(q0 - a1)
-			pix[index+jStep] = clamp255(q1 - a2)
-			pix[index+2*jStep] = clamp255(q2 - a3)
-		}
 	}
 }
