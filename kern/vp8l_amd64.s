@@ -179,3 +179,233 @@ uncross_loop:
 
 uncross_done:
 	RET
+
+// AVG sets D to the bytewise average of A and D rounded down, PAVGB
+// rounding up.
+#define AVG(A, D) \
+	MOVO  D, X3; \
+	PXOR  A, X3; \
+	PAND  X7, X3; \
+	PAVGB A, D; \
+	PSUBB X3, D
+
+// The modes reading only the row above average two of its pixels, a and b
+// (the same one for T, TR and TL), 4 at a time.
+//
+// func vp8lPredictUp(row, up *uint32, n, mode int)
+TEXT ·vp8lPredictUp(SB), NOSPLIT, $0-32
+	MOVQ row+0(FP), DI
+	MOVQ up+8(FP), SI
+	MOVQ n+16(FP), CX
+	MOVQ mode+24(FP), AX
+	MOVL $0x01010101, DX
+	MOVQ DX, X7
+	PSHUFL $0, X7, X7
+	MOVQ SI, R10
+	MOVQ SI, R11
+	CMPQ AX, $2
+	JEQ  up_t
+	CMPQ AX, $3
+	JEQ  up_tr
+	CMPQ AX, $4
+	JEQ  up_avg4
+	CMPQ AX, $8
+	JEQ  up_tl_t
+	CMPQ AX, $9
+	JEQ  up_t_tr
+	MOVL $0xff000000, DX
+	MOVQ DX, X6
+	PSHUFL $0, X6, X6
+	JMP  black4
+
+up_t:
+	ADDQ $4, R10
+	ADDQ $4, R11
+	JMP  up_avg4
+
+up_tr:
+	ADDQ $8, R10
+	ADDQ $8, R11
+	JMP  up_avg4
+
+up_tl_t:
+	ADDQ $4, R11
+	JMP  up_avg4
+
+up_t_tr:
+	ADDQ $4, R10
+	ADDQ $8, R11
+
+up_avg4:
+	CMPQ  CX, $4
+	JLT   up_avg1
+	MOVOU (R10), X1
+	MOVOU (R11), X2
+	AVG(X2, X1)
+	MOVOU (DI), X0
+	PADDB X1, X0
+	MOVOU X0, (DI)
+	ADDQ  $16, R10
+	ADDQ  $16, R11
+	ADDQ  $16, DI
+	SUBQ  $4, CX
+	JMP   up_avg4
+
+up_avg1:
+	TESTQ CX, CX
+	JZ    up_done
+	MOVL  (R10), X1
+	MOVL  (R11), X2
+	AVG(X2, X1)
+	MOVL  (DI), X0
+	PADDB X1, X0
+	MOVL  X0, (DI)
+	ADDQ  $4, R10
+	ADDQ  $4, R11
+	ADDQ  $4, DI
+	DECQ  CX
+	JMP   up_avg1
+
+black4:
+	CMPQ  CX, $4
+	JLT   black1
+	MOVOU (DI), X0
+	PADDB X6, X0
+	MOVOU X0, (DI)
+	ADDQ  $16, DI
+	SUBQ  $4, CX
+	JMP   black4
+
+black1:
+	TESTQ CX, CX
+	JZ    up_done
+	MOVL  (DI), X0
+	PADDB X6, X0
+	MOVL  X0, (DI)
+	ADDQ  $4, DI
+	DECQ  CX
+	JMP   black1
+
+up_done:
+	RET
+
+// LEFTNEXT adds the prediction in X0 to the pixel, which becomes the next
+// one's left.
+#define LEFTNEXT(label) \
+	MOVL  (DI), X1; \
+	PADDB X1, X0; \
+	MOVL  X0, (DI); \
+	ADDQ  $4, SI; \
+	ADDQ  $4, DI; \
+	DECQ  CX; \
+	JNZ   label; \
+	RET
+
+// The modes reading the left pixel go one pixel at a time, with the left in
+// X0's low word and its other bytes zero.
+//
+// func vp8lPredictLeft(row, up *uint32, n, mode int, left uint32)
+TEXT ·vp8lPredictLeft(SB), NOSPLIT, $0-36
+	MOVQ row+0(FP), DI
+	MOVQ up+8(FP), SI
+	MOVQ n+16(FP), CX
+	MOVQ mode+24(FP), AX
+	MOVL left+32(FP), X0
+	MOVL $0x01010101, DX
+	MOVQ DX, X7
+	PSHUFL $0, X7, X7
+	PXOR X8, X8
+	CMPQ AX, $1
+	JEQ  left_1
+	CMPQ AX, $5
+	JEQ  left_5
+	CMPQ AX, $6
+	JEQ  left_6
+	CMPQ AX, $7
+	JEQ  left_7
+	CMPQ AX, $10
+	JEQ  left_10
+	CMPQ AX, $11
+	JEQ  left_11
+	CMPQ AX, $12
+	JEQ  left_12
+
+left_13:
+	MOVL 4(SI), X1
+	AVG(X1, X0)
+	MOVL (SI), X4
+	PUNPCKLBW X8, X0
+	PUNPCKLBW X8, X4
+	MOVO  X0, X1
+	PSUBW X4, X1
+	MOVO  X1, X2
+	PSRAW $15, X2
+	PSUBW X2, X1
+	PSRAW $1, X1 // (avg - TL)/2, rounded toward zero
+	PADDW X1, X0
+	PACKUSWB X8, X0
+	LEFTNEXT(left_13)
+
+left_1:
+	LEFTNEXT(left_1)
+
+left_5:
+	MOVL 8(SI), X1
+	AVG(X1, X0)
+	MOVL 4(SI), X1
+	AVG(X1, X0)
+	LEFTNEXT(left_5)
+
+left_6:
+	MOVL (SI), X1
+	AVG(X1, X0)
+	LEFTNEXT(left_6)
+
+left_7:
+	MOVL 4(SI), X1
+	AVG(X1, X0)
+	LEFTNEXT(left_7)
+
+left_10:
+	MOVL (SI), X1
+	AVG(X1, X0)
+	MOVL 4(SI), X2
+	MOVL 8(SI), X1
+	AVG(X1, X2)
+	AVG(X2, X0)
+	LEFTNEXT(left_10)
+
+left_11:
+	MOVL (SI), X4
+	MOVL 4(SI), X1
+	MOVO X0, X5
+	PSUBUSB X4, X5
+	MOVO X4, X6
+	PSUBUSB X0, X6
+	POR  X6, X5
+	PSADBW X8, X5 // |L-TL| summed
+	MOVO X1, X6
+	PSUBUSB X4, X6
+	MOVO X4, X2
+	PSUBUSB X1, X2
+	POR  X2, X6
+	PSADBW X8, X6 // |T-TL| summed
+	MOVQ X5, R10
+	MOVQ X6, R11
+	MOVQ X1, R12
+	MOVQ X0, R13
+	CMPQ R10, R11
+	CMOVQHI R13, R12
+	MOVQ R12, X0
+	LEFTNEXT(left_11)
+
+left_12:
+	MOVL (SI), X4
+	MOVL 4(SI), X1
+	PUNPCKLBW X8, X0
+	PUNPCKLBW X8, X1
+	PUNPCKLBW X8, X4
+	PADDW X1, X0
+	PSUBW X4, X0
+	PACKUSWB X8, X0
+	LEFTNEXT(left_12)

@@ -131,3 +131,199 @@ uncross_loop:
 
 uncross_done:
 	RET
+
+// The modes reading only the row above average two of its pixels, a and b
+// (the same one for T, TR and TL), 4 at a time.
+//
+// func vp8lPredictUp(row, up *uint32, n, mode int)
+TEXT ·vp8lPredictUp(SB), NOSPLIT, $0-32
+	MOVD row+0(FP), R0
+	MOVD up+8(FP), R1
+	MOVD n+16(FP), R2
+	MOVD mode+24(FP), R3
+	MOVD R1, R4
+	MOVD R1, R5
+	CMP  $2, R3
+	BEQ  up_t
+	CMP  $3, R3
+	BEQ  up_tr
+	CMP  $4, R3
+	BEQ  up_avg4
+	CMP  $8, R3
+	BEQ  up_tl_t
+	CMP  $9, R3
+	BEQ  up_t_tr
+	MOVW $0xff000000, R6
+	VDUP R6, V6.S4
+	B    black4
+
+up_t:
+	ADD $4, R4
+	ADD $4, R5
+	B   up_avg4
+
+up_tr:
+	ADD $8, R4
+	ADD $8, R5
+	B   up_avg4
+
+up_tl_t:
+	ADD $4, R5
+	B   up_avg4
+
+up_t_tr:
+	ADD $4, R4
+	ADD $8, R5
+
+up_avg4:
+	CMP    $4, R2
+	BLT    up_avg1
+	VLD1.P 16(R4), [V1.B16]
+	VLD1.P 16(R5), [V2.B16]
+	VLD1   (R0), [V0.B16]
+	VUHADD V2.B16, V1.B16, V1.B16
+	VADD   V1.B16, V0.B16, V0.B16
+	VST1.P [V0.B16], 16(R0)
+	SUB    $4, R2
+	B      up_avg4
+
+up_avg1:
+	CBZ     R2, up_done
+	FMOVS.P 4(R4), F1
+	FMOVS.P 4(R5), F2
+	FMOVS   (R0), F0
+	VUHADD  V2.B8, V1.B8, V1.B8
+	VADD    V1.B8, V0.B8, V0.B8
+	FMOVS.P F0, 4(R0)
+	SUB     $1, R2
+	B       up_avg1
+
+black4:
+	CMP    $4, R2
+	BLT    black1
+	VLD1   (R0), [V0.B16]
+	VADD   V6.B16, V0.B16, V0.B16
+	VST1.P [V0.B16], 16(R0)
+	SUB    $4, R2
+	B      black4
+
+black1:
+	CBZ     R2, up_done
+	FMOVS   (R0), F0
+	VADD    V6.B8, V0.B8, V0.B8
+	FMOVS.P F0, 4(R0)
+	SUB     $1, R2
+	B       black1
+
+up_done:
+	RET
+
+// LEFTNEXT adds the prediction in V0 to the pixel, which becomes the next
+// one's left.
+#define LEFTNEXT(label) \
+	FMOVS   (R0), F1; \
+	VADD    V1.B8, V0.B8, V0.B8; \
+	FMOVS.P F0, 4(R0); \
+	ADD     $4, R1; \
+	SUBS    $1, R2; \
+	BNE     label; \
+	RET
+
+// The modes reading the left pixel go one pixel at a time, with the left in
+// V0's low word and the rest of its low half zero.
+//
+// func vp8lPredictLeft(row, up *uint32, n, mode int, left uint32)
+TEXT ·vp8lPredictLeft(SB), NOSPLIT, $0-36
+	MOVD  row+0(FP), R0
+	MOVD  up+8(FP), R1
+	MOVD  n+16(FP), R2
+	MOVD  mode+24(FP), R3
+	FMOVS left+32(FP), F0
+	CMP   $1, R3
+	BEQ   left_1
+	CMP   $5, R3
+	BEQ   left_5
+	CMP   $6, R3
+	BEQ   left_6
+	CMP   $7, R3
+	BEQ   left_7
+	CMP   $10, R3
+	BEQ   left_10
+	CMP   $11, R3
+	BEQ   left_11
+	CMP   $12, R3
+	BEQ   left_12
+
+left_13:
+	FMOVS   4(R1), F1
+	VUHADD  V1.B8, V0.B8, V0.B8
+	FMOVS   (R1), F4
+	VUXTL   V0.B8, V0.H8
+	VUXTL   V4.B8, V4.H8
+	VSUB    V4.H8, V0.H8, V1.H8
+	VSSHR   $15, V1.H8, V2.H8
+	VSUB    V2.H8, V1.H8, V1.H8
+	VSSHR   $1, V1.H8, V1.H8 // (avg - TL)/2, rounded toward zero
+	VADD    V1.H8, V0.H8, V0.H8
+	VSQXTUN V0.H8, V0.B8
+	LEFTNEXT(left_13)
+
+left_1:
+	LEFTNEXT(left_1)
+
+left_5:
+	FMOVS  8(R1), F1
+	VUHADD V1.B8, V0.B8, V0.B8
+	FMOVS  4(R1), F1
+	VUHADD V1.B8, V0.B8, V0.B8
+	LEFTNEXT(left_5)
+
+left_6:
+	FMOVS  (R1), F1
+	VUHADD V1.B8, V0.B8, V0.B8
+	LEFTNEXT(left_6)
+
+left_7:
+	FMOVS  4(R1), F1
+	VUHADD V1.B8, V0.B8, V0.B8
+	LEFTNEXT(left_7)
+
+left_10:
+	FMOVS  (R1), F1
+	VUHADD V1.B8, V0.B8, V0.B8
+	FMOVS  4(R1), F2
+	FMOVS  8(R1), F3
+	VUHADD V3.B8, V2.B8, V2.B8
+	VUHADD V2.B8, V0.B8, V0.B8
+	LEFTNEXT(left_10)
+
+left_11:
+	FMOVS   (R1), F4
+	FMOVS   4(R1), F1
+	VUMAX   V4.B8, V0.B8, V5.B8
+	VUMIN   V4.B8, V0.B8, V6.B8
+	VSUB    V6.B8, V5.B8, V5.B8
+	VUADDLV V5.B8, V5 // |L-TL| summed
+	VUMAX   V4.B8, V1.B8, V6.B8
+	VUMIN   V4.B8, V1.B8, V7.B8
+	VSUB    V7.B8, V6.B8, V6.B8
+	VUADDLV V6.B8, V6 // |T-TL| summed
+	VMOV    V5.H[0], R5
+	VMOV    V6.H[0], R6
+	VMOV    V0.S[0], R7
+	VMOV    V1.S[0], R8
+	CMP     R6, R5
+	CSEL    HI, R7, R8, R9
+	VMOV    R9, V0.S[0]
+	LEFTNEXT(left_11)
+
+left_12:
+	FMOVS   (R1), F4
+	FMOVS   4(R1), F1
+	VUXTL   V0.B8, V0.H8
+	VUXTL   V1.B8, V1.H8
+	VUXTL   V4.B8, V4.H8
+	VADD    V1.H8, V0.H8, V0.H8
+	VSUB    V4.H8, V0.H8, V0.H8
+	VSQXTUN V0.H8, V0.B8
+	LEFTNEXT(left_12)

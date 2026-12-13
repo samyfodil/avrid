@@ -4,7 +4,9 @@ package kern
 
 // VP8L kernels. The conversions and add-green take n pixels, a multiple of
 // 16; vp8lUncross4 takes a multiple of 4 and the codes from the first
-// pixel's on.
+// pixel's on. The predictors take n >= 1 pixels and up from the first
+// pixel's top-left on: vp8lPredictUp the modes that read only the row above,
+// vp8lPredictLeft the others.
 
 //go:noescape
 func vp8lRGBA16(dst *byte, src *uint32, n int)
@@ -17,3 +19,9 @@ func vp8lAddGreen16(pix *uint32, n int)
 
 //go:noescape
 func vp8lUncross4(row, codes *uint32, n, bits int)
+
+//go:noescape
+func vp8lPredictUp(row, up *uint32, n, mode int)
+
+//go:noescape
+func vp8lPredictLeft(row, up *uint32, n, mode int, left uint32)

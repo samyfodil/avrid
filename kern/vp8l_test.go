@@ -3,6 +3,7 @@ package kern
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -105,6 +106,31 @@ func TestVP8LUncross(t *testing.T) {
 	}
 }
 
+func TestVP8LPredict(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 10))
+	for mode := range 16 {
+		for _, n := range vp8lLengths() {
+			for _, front := range []bool{false, true} {
+				up := guardedWords(t, n+2, !front)
+				copy(up, vp8lWords(r, n+2))
+				got := guardedWords(t, n, front)
+				copy(got, vp8lWords(r, n))
+				want := slices.Clone(got)
+				left := vp8lWords(r, 1)[0]
+				VP8LPredict(got, up, left, mode)
+				vp8lPredictRef(want, up, left, mode)
+				if !slices.Equal(got, want) {
+					i := 0
+					for got[i] == want[i] {
+						i++
+					}
+					t.Fatalf("mode %d n %d: pixel %d got %#08x want %#08x", mode, n, i, got[i], want[i])
+				}
+			}
+		}
+	}
+}
+
 func FuzzVP8L(f *testing.F) {
 	f.Add(uint8(2), bytes.Repeat([]byte{0x80, 0x7f, 0xff, 0x00, 0x12, 0x9a, 0x40, 0xc3}, 40))
 	f.Add(uint8(3), bytes.Repeat([]byte{0xff, 0x80, 0x80, 0x7f}, 77))
@@ -135,6 +161,17 @@ func FuzzVP8L(f *testing.F) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("uncross, bits %d:\n got  %#x\n want %#x", b, got, want)
 		}
+		if len(src) >= 2 {
+			for mode := range 16 {
+				got, want = slices.Clone(src[2:]), slices.Clone(src[2:])
+				up := slices.Concat(src[1:], src[:1])
+				VP8LPredict(got, up, src[0], mode)
+				vp8lPredictRef(want, up, src[0], mode)
+				if !slices.Equal(got, want) {
+					t.Fatalf("predict, mode %d:\n got  %#x\n want %#x", mode, got, want)
+				}
+			}
+		}
 	})
 }
 
@@ -164,4 +201,9 @@ func BenchmarkVP8L(b *testing.B) {
 	run("premul", func() { VP8LToRGBA(dst, src, false) }, func() { vp8lToRGBARef(dst, src, false) })
 	run("addgreen", func() { VP8LAddGreen(pix) }, func() { vp8lAddGreenRef(pix) })
 	run("uncross", func() { VP8LUncross(pix, codes, 4) }, func() { vp8lUncrossRef(pix, codes, 4) })
+	up := vp8lWords(r, 4096+2)
+	for _, mode := range []int{1, 2, 5, 8, 11, 12, 13} {
+		name := fmt.Sprintf("predict%d", mode)
+		run(name, func() { VP8LPredict(pix, up, 0, mode) }, func() { vp8lPredictRef(pix, up, 0, mode) })
+	}
 }
