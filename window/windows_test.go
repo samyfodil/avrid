@@ -8,13 +8,12 @@ import (
 	"image"
 	"os"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 	"unicode/utf16"
 	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
 
 var getPixel = gdi32.NewProc("GetPixel")
@@ -224,10 +223,7 @@ func TestWin32Minimize(t *testing.T) {
 }
 
 var (
-	globalAlloc    = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalAlloc")
-	globalLock     = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalLock")
-	globalUnlock   = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalUnlock")
-	moveMemory     = windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlMoveMemory")
+	moveMemory     = kernel32.NewProc("RtlMoveMemory")
 	clientToScreen = user32.NewProc("ClientToScreen")
 	sendMessage    = user32.NewProc("SendMessageW")
 	isWindow       = user32.NewProc("IsWindow")
@@ -565,5 +561,75 @@ func testWin32Geometry(t *testing.T) {
 	waitFor("Close", func(e Event) bool { return e.Kind == Close })
 	if ok, _, _ := isWindow.Call(b.hwnd); ok == 0 {
 		t.Error("the window closed as the user asked it to")
+	}
+}
+
+// TestCFHTML checks that HTML put on the clipboard as CF_HTML reads back
+// as the fragment it was, and that a fragment is read from a header
+// whose numbers are padded as other programs pad them.
+func TestCFHTML(t *testing.T) {
+	for _, frag := range []string{"<b>copié</b>", "", "a<!--StartFragment-->b"} {
+		if got := htmlFragment(cfHTML(frag)); got != frag {
+			t.Errorf("%q read back as %q", frag, got)
+		}
+	}
+	doc := "<html><body><!--StartFragment--><i>x</i><!--EndFragment--></body></html>"
+	head := "Version:1.0\r\nStartHTML:%08d\r\nEndHTML:%08d\r\nStartFragment:%08d\r\nEndFragment:%08d\r\nSourceURL:about:blank\r\n"
+	n := len(fmt.Sprintf(head, 0, 0, 0, 0))
+	from := n + strings.Index(doc, "<i>")
+	b := fmt.Sprintf(head, n, n+len(doc), from, from+len("<i>x</i>")) + doc
+	if got := htmlFragment([]byte(b + "\x00")); got != "<i>x</i>" {
+		t.Errorf("fragment %q", got)
+	}
+}
+
+// TestWin32Clipboard copies in one window and pastes in another, from a
+// goroutine other than the windows'.
+func TestWin32Clipboard(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	var a, b *Window
+	onMain(func() {
+		var err error
+		if a, err = Open("avrid copy", 64, 48); err != nil {
+			t.Error(err)
+			return
+		}
+		if b, err = Open("avrid paste", 64, 48); err != nil {
+			t.Error(err)
+		}
+	})
+	defer onMain(func() {
+		for _, w := range []*Window{a, b} {
+			if w != nil {
+				w.Close()
+			}
+		}
+	})
+	if a == nil || b == nil {
+		return
+	}
+	// The windows' thread takes their messages meanwhile, as a program's
+	// does, among them the one the clipboard sends its last owner.
+	stop, pumped := make(chan struct{}), make(chan struct{})
+	go onMain(func() {
+		defer close(pumped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				a.Poll(10 * time.Millisecond)
+				b.Poll(0)
+			}
+		}
+	})
+	start := time.Now()
+	checkClipboard(t, a, b, nil)
+	close(stop)
+	<-pumped
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("the clipboard took %v", d)
 	}
 }

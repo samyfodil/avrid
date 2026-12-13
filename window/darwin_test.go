@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"os"
+	"os/exec"
 	"slices"
 	"testing"
 	"time"
@@ -566,3 +567,44 @@ func testCocoaGeometry(t *testing.T) {
 }
 
 func sendSize(obj uintptr, selector string) point { return sendPoint(obj, selector) }
+
+// TestCocoaClipboard copies in one window and pastes in another, from a
+// goroutine other than the windows', and checks that the pasteboard has
+// what was copied for other programs, as pbpaste reads it.
+func TestCocoaClipboard(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	var a, b *Window
+	onMain(func() {
+		var err error
+		if a, err = Open("avrid copy", 64, 48); err != nil {
+			t.Error(err)
+			return
+		}
+		if b, err = Open("avrid paste", 64, 48); err != nil {
+			t.Error(err)
+		}
+	})
+	defer onMain(func() {
+		for _, w := range []*Window{a, b} {
+			if w != nil {
+				w.Close()
+			}
+		}
+	})
+	if a == nil || b == nil {
+		return
+	}
+	checkClipboard(t, a, b, nil)
+	out, err := exec.Command("pbpaste").Output()
+	if err != nil || string(out) != "copied back" {
+		t.Errorf("pbpaste: %q %v", out, err)
+	}
+	if err := exec.Command("sh", "-c", "printf 'from pbcopy' | pbcopy").Run(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Clipboard(); err != nil || got.Text != "from pbcopy" {
+		t.Errorf("after pbcopy: %q %v", got, err)
+	}
+}

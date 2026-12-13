@@ -5,11 +5,14 @@ package window
 import (
 	"fmt"
 	"image"
+	"io"
 	"math"
 	"net"
 	"os"
 	"reflect"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -600,4 +603,233 @@ func TestWaylandSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("set_minimized", requests(1), []string{"5/13"})
+}
+
+// TestWaylandClipboard copies in one window and pastes in another,
+// through the compositor's selection, under sway, whose two windows
+// side by side a virtual pointer moves the user's attention between.
+func TestWaylandClipboard(t *testing.T) {
+	if os.Getenv("AVRID_WAYLAND_TEST") == "" {
+		t.Skip("set AVRID_WAYLAND_TEST to open a window")
+	}
+	t.Setenv("AVRID_WINDOW", "wayland")
+	a, err := Open("avrid copy", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := Open("avrid paste", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	wa := a.b.(*wlWindow)
+	wa.mu.Lock()
+	vpm := wa.globals["zwlr_virtual_pointer_manager_v1"]
+	wa.mu.Unlock()
+	if vpm.name == 0 {
+		t.Skip("the compositor has no virtual pointer")
+	}
+	wa.mu.Lock()
+	pm, ptr := wa.newID(), wa.newID()
+	wa.send(wa.registry, 0, -1, vpm.name, "zwlr_virtual_pointer_manager_v1", uint32(1), pm)
+	wa.send(pm, 0, -1, wa.seat, ptr)
+	wa.mu.Unlock()
+	// settle has the windows take what the compositor sent them, and
+	// reports whether the pointer moved in to.
+	settle := func(to *Window) bool {
+		moved := false
+		for _, w := range []*Window{a, b} {
+			if err := w.b.(*wlWindow).roundtrip(); err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range w.Poll(0) {
+				moved = moved || w == to && e.Kind == MouseMove
+			}
+		}
+		return moved
+	}
+	// Shown, the windows are mapped, and tiled side by side, a on the
+	// left; shown again
+	// at the sizes tiling gives them, they take the pointer anywhere in
+	// their tiles.
+	show := func() {
+		// One after the other, for a to map first, and tile on the left.
+		for _, w := range []*Window{a, b} {
+			ww, wh := w.Size()
+			if err := w.Show(image.NewRGBA(image.Rect(0, 0, ww, wh)), image.Point{}); err != nil {
+				t.Fatal(err)
+			}
+			settle(nil)
+		}
+		for range 3 {
+			settle(nil)
+		}
+	}
+	for _, w := range []*Window{a, b} {
+		deadline := time.Now().Add(5 * time.Second)
+		for exposed := false; !exposed; {
+			if time.Now().After(deadline) {
+				t.Fatal("a window was never shown")
+			}
+			for _, e := range w.Poll(100 * time.Millisecond) {
+				exposed = exposed || e.Kind == Expose
+			}
+		}
+	}
+	show()
+	show()
+	var focus func(w *Window)
+	focus = func(w *Window) {
+		// 40 px into a window's tile, which is in what it shows of any
+		// size: the output is 1024×768, in an extent of 4096×4096. The
+		// pointer goes by the other window, for it to come in to w.
+		x := [2]uint32{(512 + 40) * 4, 40 * 4}
+		if w == b {
+			x[0], x[1] = x[1], x[0]
+		}
+		for _, x := range x {
+			wa.send(ptr, 1, -1, uint32(0), x, uint32((25+40)*4096/768), uint32(4096), uint32(4096))
+			wa.send(ptr, 4, -1)
+		}
+		// The pointer moving in moves the keyboard's focus, which brings
+		// the selection.
+		for deadline := time.Now().Add(2 * time.Second); !settle(w); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the pointer never moved in")
+			}
+		}
+		settle(nil)
+	}
+	checkClipboard(t, a, b, focus)
+}
+
+// TestWaylandClipboardProtocol checks the requests the window makes to
+// paste the selection and to set it, and its answers to the compositor
+// asking for what it set, against a fake compositor on a socketpair.
+func TestWaylandClipboardProtocol(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w := &wlWindow{conn: c.(*net.UnixConn), events: make(chan Event, 16), surface: 3, dataManager: 8, input: 77}
+	w.dnd.device, w.dnd.version = 9, 3
+	const offer = 0xff000001
+	str := func(s string) []byte {
+		b := le.AppendUint32(nil, uint32(len(s)+1))
+		b = append(append(b, s...), 0)
+		for len(b)%4 != 0 {
+			b = append(b, 0)
+		}
+		return b
+	}
+	ev := func(obj uint32, op uint16, a []byte, fds ...int) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.event(obj, op, a, fds, nil)
+	}
+	// The compositor answers each receive with the data of its type.
+	var mu sync.Mutex
+	var requests []string
+	go func() {
+		buf, oob := make([]byte, 4096), make([]byte, unix.CmsgSpace(4))
+		for {
+			n, oobn, _, _, err := unix.Recvmsg(fds[1], buf, oob, 0)
+			if err != nil || n == 0 {
+				return
+			}
+			for b := buf[:n]; len(b) >= 8; {
+				size := int(le.Uint32(b[4:]) >> 16)
+				obj, op := le.Uint32(b), le.Uint32(b[4:])&0xffff
+				req := fmt.Sprintf("%d/%d", obj, op)
+				if obj == 9 && op == 1 {
+					req += fmt.Sprintf(" %d %d", le.Uint32(b[8:]), le.Uint32(b[12:]))
+				} else if size > 12 && le.Uint32(b[8:]) > 0 && int(le.Uint32(b[8:])) <= size-12 {
+					req += " " + strings.TrimRight(string(b[12:12+le.Uint32(b[8:])]), "\x00")
+				}
+				if obj == offer && op == 1 && oobn > 0 {
+					msgs, _ := unix.ParseSocketControlMessage(oob[:oobn])
+					pipe, _ := unix.ParseUnixRights(&msgs[0])
+					unix.Write(pipe[0], []byte("pasted "+req[len("4278190081/1 "):]))
+					unix.Close(pipe[0])
+				}
+				mu.Lock()
+				requests = append(requests, req)
+				mu.Unlock()
+				b = b[size:]
+			}
+		}
+	}()
+	took := func() []string {
+		time.Sleep(50 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		r := requests
+		requests = nil
+		return r
+	}
+
+	if got, err := w.clipboard(); err != nil || got != (Clip{}) {
+		t.Errorf("with no selection: %q %v", got, err)
+	}
+	ev(9, 0, le.AppendUint32(nil, offer))
+	ev(offer, 0, str("text/html"))
+	ev(offer, 0, str("text/plain"))
+	ev(offer, 0, str("UTF8_STRING"))
+	ev(9, 5, le.AppendUint32(nil, offer))
+	want := Clip{Text: "pasted UTF8_STRING", HTML: "pasted text/html"}
+	if got, err := w.clipboard(); err != nil || got != want {
+		t.Errorf("pasted %q %v, want %q", got, err, want)
+	}
+	if got, want := took(), []string{"4278190081/1 UTF8_STRING", "4278190081/1 text/html"}; !slices.Equal(got, want) {
+		t.Errorf("receives %q, want %q", got, want)
+	}
+
+	set := Clip{Text: "copied", HTML: "<b>copied</b>"}
+	if err := w.setClipboard(set); err != nil {
+		t.Fatal(err)
+	}
+	src := w.clip.source
+	s := fmt.Sprint(src)
+	if got, want := took(), []string{"8/0", s + "/0 text/plain;charset=utf-8", s + "/0 UTF8_STRING", s + "/0 text/plain", s + "/0 TEXT", s + "/0 STRING", s + "/0 text/html", "9/1 " + s + " 77"}; !slices.Equal(got, want) {
+		t.Errorf("setting: %q, want %q", got, want)
+	}
+	if got, err := w.clipboard(); err != nil || got != set {
+		t.Errorf("the window holding the selection pastes %q %v", got, err)
+	}
+	for _, c := range []struct{ typ, data string }{{"text/html", set.HTML}, {"UTF8_STRING", set.Text}} {
+		r, wr, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wfd, err := unix.Dup(int(wr.Fd()))
+		wr.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev(src, 1, str(c.typ), wfd)
+		r.SetReadDeadline(time.Now().Add(2 * time.Second))
+		got, err := io.ReadAll(r)
+		r.Close()
+		if err != nil || string(got) != c.data {
+			t.Errorf("sent %q as %s (%v), want %q", got, c.typ, err, c.data)
+		}
+	}
+	// Another client took the selection: the window lets the source go
+	// and pastes what the compositor offers.
+	ev(src, 2, nil)
+	if got, want := took(), []string{s + "/1"}; !slices.Equal(got, want) {
+		t.Errorf("cancelled: %q, want %q", got, want)
+	}
+	if got, err := w.clipboard(); err != nil || got.Text != "pasted UTF8_STRING" {
+		t.Errorf("after the cancel: %q %v", got, err)
+	}
 }

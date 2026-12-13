@@ -435,6 +435,11 @@ program that runs a tab:
 - **Menus** are AppKit's menu bar on macOS, which shows the menu of the window that has the
   keyboard, and the window's own menu bar on Windows. Linux shows no menu bar yet; the items'
   shortcuts work there all the same, as avrid matches them itself on every system.
+- **The clipboard** is the system's in an app's own window: the text and HTML the page copies
+  and cuts go there, for other programs to paste, and the page pastes what they copy
+  (`browser.WindowClipboard`), its windows sharing it. Data of other types the page copies, an
+  image, stays in the app. `navigator.clipboard.read` and `readText` still need the
+  `clipboard-read` permission (`Browser.Permissions`), as in a browser.
 - **The tray** is the notification area on Windows, a status item of the menu bar on macOS, and a
   StatusNotifierItem on Linux, over D-Bus, which KDE's panel shows, and GNOME's with the
   AppIndicator extension; with no tray to show the icon in, the app reports so, as it reports its

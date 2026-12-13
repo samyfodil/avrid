@@ -138,6 +138,10 @@ type Options struct {
 	// Permissions are the permissions pages have, as js.Options has them:
 	// "clipboard-read" lets their scripts read the clipboard.
 	Permissions []string
+	// Clipboard is what the tab's pages copy to and paste from, such as
+	// the system's, js.NewSystemClipboard; nil gives the tab one of its
+	// own. The tabs NewTab makes share the tab's.
+	Clipboard *js.Clipboard
 
 	// intercept, if set, routes each request, and routed reports whether
 	// any route is set up; observe is told what happens to each request
@@ -168,9 +172,6 @@ type Options struct {
 	// httpCache is the HTTP cache the tab shares with the other pages of
 	// its context; nil gives it one of its own.
 	httpCache *httpCache
-	// clipboard is the clipboard the tab shares with the other pages of
-	// its context; nil gives it one of its own.
-	clipboard *js.Clipboard
 	// blankEntry is set for a page whose about:blank is an entry of its
 	// session history, as Playwright has Chrome open a page; otherwise
 	// the first page takes the blank one's place.
@@ -365,7 +366,7 @@ func New(win Window, opt Options) (*Tab, error) {
 // share them, and opt's other options. Windows runs several on one
 // goroutine.
 func (b *Tab) NewTab(win Window, opt Options) (*Tab, error) {
-	opt.clipboard, opt.httpCache = b.opt.clipboard, b.opt.httpCache
+	opt.Clipboard, opt.httpCache = b.opt.Clipboard, b.opt.httpCache
 	return newTab(win, opt, b.cookies, b.origins)
 }
 
@@ -377,8 +378,8 @@ func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Ta
 	if b.tab == nil {
 		b.tab = js.NewTab()
 	}
-	if b.opt.clipboard == nil {
-		b.opt.clipboard = js.NewClipboard()
+	if b.opt.Clipboard == nil {
+		b.opt.Clipboard = js.NewClipboard()
 	}
 	if c := opt.Chrome; c != nil {
 		b.chrome = c

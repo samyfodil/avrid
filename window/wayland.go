@@ -52,9 +52,15 @@ type wlWindow struct {
 	registry, compositor, shm, wmBase, seat, decorations, shapes uint32
 	seatVersion                                                  uint32
 	surface, xdgSurface, toplevel                                uint32
-	pointer, keyboard, shapeDevice                               uint32
-	dataManager                                                  uint32
-	dnd                                                          wlDnd
+	// deco is the toplevel's decoration, to destroy before it.
+	deco                           uint32
+	pointer, keyboard, shapeDevice uint32
+	dataManager                    uint32
+	dnd                            wlDnd
+	clip                           wlClip
+	// input is the serial of the last input the window had, which the
+	// compositor asks of one that takes the selection.
+	input uint32
 
 	// fullOn is the window asked to be fullscreen, fullShown the
 	// compositor showing it so, pendFull it saying so in the configure
@@ -169,7 +175,6 @@ func openWayland(title string, width, height int) (*wlWindow, error) {
 		return nil, err
 	}
 	w.surface, w.xdgSurface, w.toplevel = w.newID(), w.newID(), w.newID()
-	w.mu.Unlock()
 	err = errors.Join(
 		w.send(w.compositor, 0, -1, w.surface),
 		w.send(w.wmBase, 2, -1, w.xdgSurface, w.surface),
@@ -178,10 +183,11 @@ func openWayland(title string, width, height int) (*wlWindow, error) {
 		w.send(w.toplevel, 3, -1, "avrid"),
 	)
 	if err == nil && w.decorations != 0 {
-		deco := w.newID()
+		w.deco = w.newID()
 		// Decorations drawn by the compositor.
-		err = errors.Join(w.send(w.decorations, 1, -1, deco, w.toplevel), w.send(deco, 1, -1, uint32(2)))
+		err = errors.Join(w.send(w.decorations, 1, -1, w.deco, w.toplevel), w.send(w.deco, 1, -1, uint32(2)))
 	}
+	w.mu.Unlock()
 	if err == nil {
 		err = w.send(w.surface, 6, -1)
 	}
@@ -195,6 +201,9 @@ func openWayland(title string, width, height int) (*wlWindow, error) {
 	return w, nil
 }
 
+// newID is the id of a new object. The compositor takes new ids only in
+// the order they are made, so a caller holds mu from making one to
+// sending the request that has it, as the event reader does.
 func (w *wlWindow) newID() uint32 { return w.ids.Add(1) }
 
 // send sends request op to object obj with args, and fd if it is not -1.
@@ -231,12 +240,13 @@ func (w *wlWindow) send(obj uint32, op uint16, fd int, args ...any) error {
 
 // roundtrip waits for the compositor to handle the requests sent so far.
 func (w *wlWindow) roundtrip() error {
-	id := w.newID()
 	done := make(chan struct{})
 	w.mu.Lock()
+	id := w.newID()
 	w.callbacks[id] = done
+	err := w.send(1, 0, -1, id)
 	w.mu.Unlock()
-	if err := w.send(1, 0, -1, id); err != nil {
+	if err != nil {
 		return err
 	}
 	select {
@@ -326,10 +336,13 @@ func (w *wlWindow) event(obj uint32, op uint16, a wlArgs, fds []int, out []Event
 		return out, fds
 	}
 	if _, ok := w.dnd.offers[obj]; ok {
-		if op == 0 && a.str() == "text/uri-list" {
-			w.dnd.offers[obj] = true
+		if op == 0 {
+			w.dnd.offers[obj] = append(w.dnd.offers[obj], a.str())
 		}
 		return out, fds
+	}
+	if _, ok := w.clip.sources[obj]; ok {
+		return out, w.sourceEvent(obj, op, a, fds)
 	}
 	switch obj {
 	case 1:
@@ -442,6 +455,7 @@ func (w *wlWindow) pointerEvent(op uint16, a wlArgs, out []Event) []Event {
 	switch op {
 	case 0:
 		w.serial = a.u32()
+		w.input = w.serial
 		a.u32()
 		w.px, w.py = a.fixed(), a.fixed()
 		w.setShape()
@@ -453,7 +467,7 @@ func (w *wlWindow) pointerEvent(op uint16, a wlArgs, out []Event) []Event {
 		w.px, w.py = a.fixed(), a.fixed()
 		out = append(out, Event{Kind: MouseMove, X: w.px, Y: w.py, Mods: w.mods})
 	case 3:
-		a.u32()
+		w.input = a.u32()
 		a.u32()
 		button, state := a.u32(), a.u32()
 		b, ok := map[uint32]int{0x110: 0, 0x111: 2, 0x112: 1, 0x113: 3, 0x114: 4}[button]
@@ -523,12 +537,13 @@ func (w *wlWindow) keyboardEvent(op uint16, a wlArgs, fds []int, out []Event) ([
 		}
 		unix.Close(fd)
 	case 1:
+		w.input = a.u32()
 		out = append(out, Event{Kind: Focus})
 	case 2:
 		w.repeatGen++
 		out = append(out, Event{Kind: Blur})
 	case 3:
-		a.u32()
+		w.input = a.u32()
 		a.u32()
 		key, state := a.u32(), a.u32()
 		if w.xkb == nil {
@@ -796,6 +811,9 @@ func (w *wlWindow) wake() {
 }
 
 func (w *wlWindow) close() error {
+	if w.deco != 0 {
+		w.send(w.deco, 0, -1)
+	}
 	w.send(w.toplevel, 0, -1)
 	w.send(w.xdgSurface, 0, -1)
 	w.send(w.surface, 0, -1)

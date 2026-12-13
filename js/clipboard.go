@@ -14,6 +14,18 @@ import (
 type Clipboard struct {
 	mu    sync.Mutex
 	items []ClipboardItem
+	// sys is the system's clipboard the clipboard is, if it is one, and
+	// text and html what it last held: the clipboard's own text/plain
+	// and text/html.
+	sys        SystemClipboard
+	text, html string
+}
+
+// SystemClipboard is a system's clipboard, as a Clipboard can be: the
+// text on it, and that text as HTML where it has that too.
+type SystemClipboard interface {
+	ReadText() (text, html string, err error)
+	WriteText(text, html string) error
 }
 
 // ClipboardItem is data of a type on a clipboard: text/plain, text/html,
@@ -27,10 +39,28 @@ type ClipboardItem struct {
 // NewClipboard makes a clipboard that holds nothing.
 func NewClipboard() *Clipboard { return &Clipboard{} }
 
+// NewSystemClipboard makes a clipboard that is sys: pages copy their text
+// and HTML to it and paste what other programs put there. The data of
+// other types a page copies, such as an image, stays with the clipboard,
+// for as long as sys holds the text copied with it.
+func NewSystemClipboard(sys SystemClipboard) *Clipboard { return &Clipboard{sys: sys} }
+
 // Read is what the clipboard holds.
 func (c *Clipboard) Read() []ClipboardItem {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.sys != nil {
+		// Another program copied something since: it is all there is.
+		if text, html, err := c.sys.ReadText(); err == nil && (text != c.text || html != c.html) {
+			c.text, c.html, c.items = text, html, nil
+			if text != "" {
+				c.items = append(c.items, ClipboardItem{"text/plain", []byte(text)})
+			}
+			if html != "" {
+				c.items = append(c.items, ClipboardItem{"text/html", []byte(html)})
+			}
+		}
+	}
 	out := make([]ClipboardItem, len(c.items))
 	for i, it := range c.items {
 		out[i] = ClipboardItem{it.Type, slices.Clone(it.Data)}
@@ -49,6 +79,20 @@ func (c *Clipboard) Write(items []ClipboardItem) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.items = keep
+	if c.sys == nil {
+		return
+	}
+	c.text, c.html = "", ""
+	for _, it := range keep {
+		switch it.Type {
+		case "text/plain":
+			c.text = string(it.Data)
+		case "text/html":
+			c.html = string(it.Data)
+		}
+	}
+	// Failing that, the clipboard still has the items for the pages.
+	c.sys.WriteText(c.text, c.html)
 }
 
 // clipboardHost gives the prelude and web.js the page's clipboard:

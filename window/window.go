@@ -136,6 +136,8 @@ type backend interface {
 	center() error
 	close() error
 	wake()
+	clipboard() (Clip, error)
+	setClipboard(c Clip) error
 	// setMenu shows a menu bar of items, their numbers those walkMenu
 	// gives them, which its Menu events' Items are.
 	setMenu(items []MenuItem) error

@@ -176,6 +176,16 @@ connection of the package's own (`window/dbus_linux.go`), registered with the
 `OnClick` and `OnMenu` are called during a window's `Poll` on Windows and macOS, and on the D-Bus
 connection's goroutine on Linux.
 
+`Clipboard` and `SetClipboard` read and write the system's clipboard, its text and the HTML that
+goes with it, from any goroutine: on X11 the `CLIPBOARD` selection, which the window owns while
+it holds the copy, answering other programs' requests for it, in pieces (ICCCM's `INCR`) for a
+text too big for a request; on Wayland the selection of `wl_data_device`, set with the serial of
+the window's last input, as compositors require; `NSPasteboard` on macOS, `CF_UNICODETEXT` and
+`CF_HTML` on Windows. `browser.WindowClipboard` makes it a tab's (`Options.Clipboard`), through
+`js.NewSystemClipboard`: the text and HTML the pages copy go to the system, and they paste what
+other programs copy, while the data of other types, an image, stays with the clipboard for as long
+as the system holds the text copied with it. `desktop` gives its windows the system's.
+
 `PickFiles`, `PickFolder`, `SaveFile`, `Message` and `Prompt` show the system's dialogs and return
 once the user closes them: zenity's, or kdialog's, on Linux; AppKit's through `osascript` on macOS,
 the text passed as the script's arguments, not quoted into it; on Windows the common dialogs,

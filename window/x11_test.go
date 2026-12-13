@@ -515,3 +515,24 @@ func TestX11Geometry(t *testing.T) {
 	}
 	moved((int(le.Uint16(root[16:]))-400-f[0]-f[1])/2, (int(le.Uint16(root[18:]))-300-f[2]-f[3])/2)
 }
+
+// TestX11Clipboard copies in one window and pastes in another, through
+// the X server's CLIPBOARD selection, a text too big for one request
+// too.
+func TestX11Clipboard(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	t.Setenv("AVRID_WINDOW", "x11")
+	a, err := Open("avrid copy", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := Open("avrid paste", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	checkClipboard(t, a, b, nil)
+}

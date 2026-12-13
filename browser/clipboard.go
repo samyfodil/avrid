@@ -7,7 +7,26 @@ import (
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/window"
 )
+
+// WindowClipboard is the clipboard of the system win is a window of, for
+// Options.Clipboard: the text pages copy goes to other programs, and
+// what those copy pastes in the pages.
+func WindowClipboard(win *window.Window) *js.Clipboard {
+	return js.NewSystemClipboard(windowClipboard{win})
+}
+
+type windowClipboard struct{ w *window.Window }
+
+func (c windowClipboard) ReadText() (string, string, error) {
+	clip, err := c.w.Clipboard()
+	return clip.Text, clip.HTML, err
+}
+
+func (c windowClipboard) WriteText(text, html string) error {
+	return c.w.SetClipboard(window.Clip{Text: text, HTML: html})
+}
 
 // A ClipboardItem is data of a type on a context's clipboard: text/plain,
 // text/html, image/png, image/svg+xml, a type a script set on a copy, or

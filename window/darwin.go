@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"runtime"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -45,10 +46,13 @@ var cocoa struct {
 	send                       [6]*cfunc
 	sendF, sendRetF, sendPoint *cfunc
 	// sendWithPoint sends a point or a size.
-	sendWithPoint                *cfunc
-	sendRect, sendInitRect       *cfunc
-	sendMouseEvent               *cfunc
-	sendOtherEvent               *cfunc
+	sendWithPoint          *cfunc
+	sendRect, sendInitRect *cfunc
+	sendMouseEvent         *cfunc
+	sendOtherEvent         *cfunc
+	// names guards classes and sels, for the clipboard's calls, which
+	// come from any goroutine.
+	names                        sync.Mutex
 	classes, sels                map[string]uintptr
 	app, pastDate, futureDate    uintptr
 	mode                         uintptr
@@ -149,6 +153,8 @@ func loadCocoa() error {
 func cstring(s string) []byte { return append([]byte(s), 0) }
 
 func class(name string) uintptr {
+	cocoa.names.Lock()
+	defer cocoa.names.Unlock()
 	c, ok := cocoa.classes[name]
 	if !ok {
 		b := cstring(name)
@@ -160,6 +166,8 @@ func class(name string) uintptr {
 }
 
 func sel(name string) uintptr {
+	cocoa.names.Lock()
+	defer cocoa.names.Unlock()
 	s, ok := cocoa.sels[name]
 	if !ok {
 		b := cstring(name)

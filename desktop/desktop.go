@@ -250,7 +250,12 @@ func (a *App) run(win browser.Window, own bool) error {
 	w.ctx = context.WithValue(ctx, windowKey{}, w)
 	f := &frame{Window: win, w: w}
 	f.start()
-	b, err := browser.New(f, a.tabOptions(w))
+	opt := a.tabOptions(w)
+	// The app's windows share the main one's clipboard, the system's.
+	if sw, ok := win.(*window.Window); ok && own && opt.Clipboard == nil {
+		opt.Clipboard = browser.WindowClipboard(sw)
+	}
+	b, err := browser.New(f, opt)
 	if err != nil {
 		return err
 	}

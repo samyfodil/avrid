@@ -5,16 +5,17 @@ package window
 import (
 	"io"
 	"os"
+	"slices"
 	"time"
 )
 
 // wlDnd is what the window keeps of the drags other clients make over
-// it, under its mu: the offers the compositor made, by whether they
-// carry a text/uri-list, the one of the drag over the surface, and the
-// paths of the files it carries once they are read.
+// it, and of the selection, under its mu: the offers the compositor
+// made, with the types of data they carry, the one of the drag over the
+// surface, and the paths of the files it carries once they are read.
 type wlDnd struct {
 	device, version uint32
-	offers          map[uint32]bool
+	offers          map[uint32][]string
 	offer           uint32
 	selection       uint32
 	gen             int
@@ -33,15 +34,15 @@ func (w *wlWindow) dndEvent(op uint16, a wlArgs, out []Event) []Event {
 	switch op {
 	case 0: // data_offer
 		if d.offers == nil {
-			d.offers = map[uint32]bool{}
+			d.offers = map[uint32][]string{}
 		}
-		d.offers[a.u32()] = false
+		d.offers[a.u32()] = nil
 	case 1: // enter
 		serial, surface := a.u32(), a.u32()
 		d.x, d.y = a.fixed(), a.fixed()
 		d.offer, d.paths, d.have, d.dropped = a.u32(), nil, false, false
 		d.gen++
-		if surface != w.surface || !d.offers[d.offer] {
+		if surface != w.surface || !slices.Contains(d.offers[d.offer], "text/uri-list") {
 			break
 		}
 		w.send(d.offer, 0, -1, serial, "text/uri-list")

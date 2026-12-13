@@ -56,6 +56,7 @@ type x11Window struct {
 	evMu     sync.Mutex
 	evClosed bool
 	dnd      xdnd
+	clip     xclip
 	// replies takes the reply (or error) to the request the caller waits
 	// on, waiting 1<<16 and its sequence number, the event reader passing
 	// it on.
@@ -409,6 +410,9 @@ func (w *x11Window) create(title string) error {
 		return err
 	}
 	if err := w.initDnd(); err != nil {
+		return err
+	}
+	if err := w.initClip(); err != nil {
 		return err
 	}
 	if w.netFull, err = w.atom("_NET_WM_STATE_FULLSCREEN"); err != nil {
@@ -835,6 +839,9 @@ func (w *x11Window) read() {
 		if w.dnd.msgs != nil {
 			close(w.dnd.msgs)
 		}
+		if w.clip.asked != nil {
+			close(w.clip.asked)
+		}
 	}()
 	defer close(w.replies)
 	pkt := make([]byte, 32)
@@ -928,7 +935,7 @@ func (w *x11Window) read() {
 			}
 			w.moved()
 		case 28:
-			if le.Uint32(pkt[4:]) != w.win {
+			if w.clipEvent(pkt) || le.Uint32(pkt[4:]) != w.win {
 				break
 			}
 			switch le.Uint32(pkt[8:]) {
@@ -937,8 +944,10 @@ func (w *x11Window) read() {
 			case w.extents.Load():
 				w.moved()
 			}
+		case 29, 30:
+			w.clipEvent(pkt)
 		case 31, 33:
-			if w.dndMessage(pkt) {
+			if w.dndMessage(pkt) || w.clipEvent(pkt) {
 				continue
 			}
 			if code == 33 && le.Uint32(pkt[12:]) == w.del.Load() {
