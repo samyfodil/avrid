@@ -54,6 +54,10 @@ func (a *App) MessageDialog(kind MessageKind, title, text string, cancel bool) (
 	return window.Message(kind, title, text, cancel)
 }
 
+// OpenURL opens u, an http or https URL, in the person's default browser,
+// and returns once the system took it; other schemes are refused.
+func (a *App) OpenURL(u string) error { return window.OpenURL(u) }
+
 // showDialog has the app's dialog goroutine show a dialog for the page,
 // which waits for it as a promise, settled with what show gives: one
 // goroutine for all of them, which shows them one after the other, as
@@ -87,7 +91,8 @@ func (a *App) showDialog(c *js.Call, show func() (any, error)) *js.Pending {
 	return p
 }
 
-// dialogOps are the runtime's dialogs.
+// dialogOps are the runtime's dialogs, and its OpenURL, which may wait
+// for the system's bus for seconds.
 func (a *App) dialogOps() map[string]js.Func {
 	return map[string]js.Func{
 		opPrefix + "openFile": func(c *js.Call) (any, error) {
@@ -121,6 +126,17 @@ func (a *App) dialogOps() map[string]js.Func {
 			}
 			title, text, cancel := c.Arg(1).String(), c.Arg(2).String(), c.Arg(3).Bool()
 			return a.showDialog(c, func() (any, error) { return window.Message(kind, title, text, cancel) }), nil
+		},
+		opPrefix + "openURL": func(c *js.Call) (any, error) {
+			u, p := c.Arg(0).String(), c.Pending()
+			go func() {
+				if err := window.OpenURL(u); err != nil {
+					p.Reject(err)
+					return
+				}
+				p.Resolve(nil)
+			}()
+			return p, nil
 		},
 	}
 }

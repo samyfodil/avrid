@@ -20,4 +20,5 @@ export const OpenMultipleFilesDialog = accept => window.runtime.OpenMultipleFile
 export const OpenDirectoryDialog = () => window.runtime.OpenDirectoryDialog();
 export const SaveFileDialog = name => window.runtime.SaveFileDialog(name);
 export const MessageDialog = options => window.runtime.MessageDialog(options);
+export const OpenURL = url => window.runtime.OpenURL(url);
 export const Quit = () => window.runtime.Quit();

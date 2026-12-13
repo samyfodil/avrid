@@ -20,4 +20,5 @@ export function OpenMultipleFilesDialog(accept?: string): Promise<string[]>;
 export function OpenDirectoryDialog(): Promise<string>;
 export function SaveFileDialog(name?: string): Promise<string>;
 export function MessageDialog(options: {type?: 'info' | 'warning' | 'error' | 'question', title?: string, message?: string, cancel?: boolean}): Promise<boolean>;
+export function OpenURL(url: string): Promise<void>;
 export function Quit(): void;

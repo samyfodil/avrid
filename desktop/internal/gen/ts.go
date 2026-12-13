@@ -390,6 +390,7 @@ export const OpenMultipleFilesDialog = accept => window.runtime.OpenMultipleFile
 export const OpenDirectoryDialog = () => window.runtime.OpenDirectoryDialog();
 export const SaveFileDialog = name => window.runtime.SaveFileDialog(name);
 export const MessageDialog = options => window.runtime.MessageDialog(options);
+export const OpenURL = url => window.runtime.OpenURL(url);
 export const Quit = () => window.runtime.Quit();
 `
 
@@ -414,5 +415,6 @@ export function OpenMultipleFilesDialog(accept?: string): Promise<string[]>;
 export function OpenDirectoryDialog(): Promise<string>;
 export function SaveFileDialog(name?: string): Promise<string>;
 export function MessageDialog(options: {type?: 'info' | 'warning' | 'error' | 'question', title?: string, message?: string, cancel?: boolean}): Promise<boolean>;
+export function OpenURL(url: string): Promise<void>;
 export function Quit(): void;
 `

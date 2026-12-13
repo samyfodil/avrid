@@ -68,6 +68,7 @@ It is a package of avrid's module, so an app requires `github.com/samyfodil/avri
 | `(*App).OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)` | The system's dialog to pick files of the types `accept` names, as a file input's attribute does (`"image/*,.pdf"`); their paths. |
 | `(*App).OpenDirectoryDialog()`, `SaveFileDialog(name)` | A folder to open; where to save a file, suggesting `name`, replacing one the user agreed to. |
 | `(*App).MessageDialog(kind, title, text, cancel)` | Tells the user `text` (`InfoMessage`, `WarningMessage`, `ErrorMessage`) with OK, or OK and Cancel, or asks a `QuestionMessage`, Yes or No; whether they chose OK or Yes. The dialogs return once the user closes them: show them from a goroutine of the program's, as the page's would wait for them, or from the page with the runtime's. |
+| `(*App).OpenURL(url)` | Opens an `http` or `https` URL in the person's default browser (macOS's `NSWorkspace`, Windows' `ShellExecute`, Linux's desktop portal or `xdg-open`); returns once the system took it. Other schemes are refused. |
 | `(*App).SetPosition(x, y)`, `Position() (x, y, ok)`, `Center()` | Move the window, its frame's top left corner from the main screen's; where it is. Wayland tells programs no positions and does not move them: `ok` is false there. |
 | `(*App).Minimize()` | Minimizes the window. |
 | `(*App).SetMenu([]MenuItem)` | Gives the app's windows a menu bar, `nil` none; see [Menus](#menus). |
@@ -132,7 +133,8 @@ development server):
 - It is **fixed**, so what the page keeps per origin stays the app's from one run to the next.
 
 The window stays at `Origin`: a navigation to anywhere else, by a link, a form or a script, is
-refused, unless `Options.Browser.Navigation` is set and decides instead.
+refused, unless `Options.Browser.Navigation` is set and decides instead. A hook that hands the
+links it refuses to `OpenURL` opens them in the person's browser.
 
 A request to `Origin` is answered from `Assets` (or the development server), then from `Handler`,
 and a document none of them has, other than `/`, with `index.html`, for an app that routes its
@@ -298,6 +300,7 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `WindowMinimize()` | Minimizes the page's window. |
 | `OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | The system's dialogs, as the `App`'s: a promise of the path, `""` if the user chose none, or of the paths. |
 | `MessageDialog({type, title, message, cancel})` | A message, `type` `info`, `warning`, `error` or `question`: a promise of whether the user chose OK or Yes. |
+| `OpenURL(url)` | Opens an `http` or `https` URL in the person's browser, as the `App`'s: a promise settled once the system took it. |
 | `Quit()` | Closes the app's windows. |
 
 Events are one bus: an event reaches every listener of its name, in the pages and in Go, whichever

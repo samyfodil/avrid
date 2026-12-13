@@ -6,7 +6,7 @@ const take = name => {
 	delete window[name];
 };
 for (const op of ['emit', 'ready', 'title', 'quit', 'close', 'size', 'minSize', 'maxSize', 'move', 'center', 'minimize', 'getSize', 'getPosition',
-	'openFile', 'openDirectory', 'saveFile', 'message'])
+	'openFile', 'openDirectory', 'saveFile', 'message', 'openURL'])
 	take(ops + op);
 for (const [path, types] of Object.entries(bindings))
 	for (const [type, methods] of Object.entries(types))
@@ -80,6 +80,7 @@ const runtime = {
 	SaveFileDialog: name => op('saveFile')(String(name ?? '')),
 	MessageDialog: ({type = 'info', title = '', message = '', cancel = false} = {}) =>
 		op('message')(String(type), String(title), String(message), Boolean(cancel)),
+	OpenURL: url => op('openURL')(String(url ?? '')),
 	Quit: () => { quit(); },
 };
 
