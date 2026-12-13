@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
 )
@@ -80,7 +81,7 @@ func BenchmarkSVGTransfer(b *testing.B) {
 	b.SetBytes(int64(len(src)))
 	for b.Loop() {
 		copy(buf, src)
-		transfer(buf, lut)
+		kern.Transfer(buf, (*[1024]byte)(lut))
 	}
 }
 

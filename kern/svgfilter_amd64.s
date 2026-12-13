@@ -585,3 +585,48 @@ pdloop:
 	JGE     pdloop
 pddone:
 	RET
+
+// Color channel off of the pixel at DI made straight by recip R8 with
+// half the alpha in R9, cut to 255 (R12), looked up in table off of SI,
+// and premultiplied by the alpha looked up, R10, rounding.
+#define TCHAN(off) \
+	MOVBLZX off(DI), DX; \
+	MOVQ    DX, R11; \
+	SHLQ    $8, DX; \
+	SUBQ    R11, DX; \
+	ADDQ    R9, DX; \
+	IMULQ   R8, DX; \
+	SHRQ    $32, DX; \
+	CMPQ    DX, R12; \
+	CMOVQGT R12, DX; \
+	MOVBLZX (off*256)(SI)(DX*1), DX; \
+	IMULL   R10, DX; \
+	ADDL    $127, DX; \
+	IMUL3L  $0x8081, DX, DX; \
+	SHRL    $23, DX; \
+	MOVB    DX, off(DI)
+
+// func transfer1(b *byte, n int, lut *[1024]byte, r *[256]uint64)
+TEXT ·transfer1(SB), NOSPLIT, $0-32
+	MOVQ    b+0(FP), DI
+	MOVQ    n+8(FP), CX
+	MOVQ    lut+16(FP), SI
+	MOVQ    r+24(FP), BX
+	MOVQ    $255, R12
+	TESTQ   CX, CX
+	JLE     tfdone
+tfloop:
+	MOVBLZX 3(DI), AX
+	MOVQ    (BX)(AX*8), R8
+	MOVQ    AX, R9
+	SHRQ    $1, R9
+	MOVBLZX 768(SI)(AX*1), R10
+	TCHAN(0)
+	TCHAN(1)
+	TCHAN(2)
+	MOVB    R10, 3(DI)
+	ADDQ    $4, DI
+	DECQ    CX
+	JNZ     tfloop
+tfdone:
+	RET

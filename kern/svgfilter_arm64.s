@@ -525,3 +525,50 @@ pdloop:
 	BGE     pdloop
 pddone:
 	RET
+
+// Color channel off of the pixel at R0 made straight by recip R8 with
+// half the alpha in R9, cut to 255 (R12), looked up in table T, and
+// premultiplied by the alpha looked up, R10, rounding (0x8081 in R13).
+#define TCHAN(off, T) \
+	MOVBU   off(R0), R4; \
+	LSL     $8, R4, R5; \
+	SUB     R4, R5, R4; \
+	ADD     R9, R4, R4; \
+	MUL     R8, R4, R4; \
+	LSR     $32, R4, R4; \
+	CMP     $255, R4; \
+	CSEL    GT, R12, R4, R4; \
+	MOVBU   (T)(R4), R4; \
+	MUL     R10, R4, R4; \
+	ADD     $127, R4, R4; \
+	MUL     R13, R4, R4; \
+	LSR     $23, R4, R4; \
+	MOVB    R4, off(R0)
+
+// func transfer1(b *byte, n int, lut *[1024]byte, r *[256]uint64)
+TEXT ·transfer1(SB), NOSPLIT, $0-32
+	MOVD    b+0(FP), R0
+	MOVD    n+8(FP), R2
+	MOVD    lut+16(FP), R1
+	MOVD    r+24(FP), R3
+	ADD     $256, R1, R14
+	ADD     $512, R1, R15
+	ADD     $768, R1, R16
+	MOVD    $255, R12
+	MOVD    $0x8081, R13
+	CMP     $0, R2
+	BLE     tfdone
+tfloop:
+	MOVBU   3(R0), R6
+	MOVD    (R3)(R6<<3), R8
+	LSR     $1, R6, R9
+	MOVBU   (R16)(R6), R10
+	TCHAN(0, R1)
+	TCHAN(1, R14)
+	TCHAN(2, R15)
+	MOVB    R10, 3(R0)
+	ADD     $4, R0
+	SUBS    $1, R2
+	BNE     tfloop
+tfdone:
+	RET

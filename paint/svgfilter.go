@@ -193,7 +193,7 @@ func (r *svgRun) prim(i int) {
 			kern.ColorMatrix(out[4*r.w*y:4*r.w*(y+1)], &m)
 		}
 	case layout.PrimTransfer:
-		transfer(out, r.mem.Slice(p.LUT, 4*256))
+		kern.Transfer(out, (*[1024]byte)(r.mem.Slice(p.LUT, 4*256)))
 	case layout.PrimDropShadow:
 		// The shadow is the flood color through the blurred, offset
 		// alpha, under the input.
@@ -352,24 +352,6 @@ func blendModes(out, a, b []byte, mode uint32) {
 			out[i+ch] = byte(min((src+dst+mix+127)/255, 255))
 		}
 		out[i+3] = byte(as + ab - (as*ab+127)/255)
-	}
-}
-
-// transfer runs straight color through lut's four tables.
-func transfer(b, lut []byte) {
-	for i := 0; i < len(b); i += 4 {
-		a := uint32(b[i+3])
-		var c [3]uint32
-		if a != 0 {
-			for ch := range 3 {
-				c[ch] = min((uint32(b[i+ch])*255+a/2)/a, 255)
-			}
-		}
-		na := uint32(lut[768+a])
-		for ch := range 3 {
-			b[i+ch] = byte((uint32(lut[256*ch+int(c[ch])])*na + 127) / 255)
-		}
-		b[i+3] = byte(na)
 	}
 }
 

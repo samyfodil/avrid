@@ -401,3 +401,45 @@ func porterDuffRef(out, a, b []byte, wa, wb Weight) {
 		}
 	}
 }
+
+// Transfer runs premultiplied pixels' straight colors through lut's four
+// tables of 256, red, green, blue, alpha, as feComponentTransfer does:
+// colors made straight rounding, looked up, premultiplied by the alpha
+// looked up, rounding.
+func Transfer(b []byte, lut *[1024]byte) {
+	n := len(b) / 4
+	if !transferAsm {
+		transferRef(b[:4*n], lut)
+		return
+	}
+	for i := 0; i < n; i += chunk {
+		transfer1(&b[4*i], min(chunk, n-i), lut, &recip)
+	}
+}
+
+// recip is 2³²/a rounded up, for colors of alpha a made straight by
+// multiplying: exact for dividends under 2¹⁶. recip[0] is 0, which makes
+// a pixel of no alpha black, as the reference does.
+var recip = func() (t [256]uint64) {
+	for a := 1; a < 256; a++ {
+		t[a] = (1<<32 + uint64(a) - 1) / uint64(a)
+	}
+	return
+}()
+
+func transferRef(b []byte, lut *[1024]byte) {
+	for i := 0; i < len(b); i += 4 {
+		a := uint32(b[i+3])
+		var c [3]uint32
+		if a != 0 {
+			for ch := range 3 {
+				c[ch] = min((uint32(b[i+ch])*255+a/2)/a, 255)
+			}
+		}
+		na := uint32(lut[768+a])
+		for ch := range 3 {
+			b[i+ch] = byte((uint32(lut[256*ch+int(c[ch])])*na + 127) / 255)
+		}
+		b[i+3] = byte(na)
+	}
+}

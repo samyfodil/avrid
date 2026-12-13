@@ -477,3 +477,76 @@ func BenchmarkPorterDuff(b *testing.B) {
 		})
 	}
 }
+
+func TestTransfer(t *testing.T) {
+	r := rand.New(rand.NewPCG(23, 24))
+	lut := new([1024]byte)
+	check := func(src []byte) {
+		t.Helper()
+		got, want := guardEither(t, r, len(src)), make([]byte, len(src))
+		copy(got, src)
+		copy(want, src)
+		Transfer(got, lut)
+		transferRef(want, lut)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Transfer of %d bytes differs", len(src))
+		}
+	}
+	for range 4 {
+		randBytes(r, lut[:])
+		for n := range 71 {
+			src := make([]byte, 4*n)
+			randBytes(r, src)
+			check(src)
+		}
+		check(make([]byte, 4*(2*chunk+5)))
+		// Every color with every alpha.
+		all := make([]byte, 4*256*256)
+		for i := range 256 * 256 {
+			all[4*i], all[4*i+1], all[4*i+2], all[4*i+3] = byte(i), byte(i>>3), byte(255-i), byte(i>>8)
+		}
+		check(all)
+	}
+	for i := range lut {
+		lut[i] = byte(i)
+	}
+	check(make([]byte, 4*300))
+}
+
+func FuzzTransfer(f *testing.F) {
+	f.Add([]byte{10, 20, 30, 40}, []byte{1, 2, 3})
+	f.Fuzz(func(t *testing.T, src, seed []byte) {
+		lut := new([1024]byte)
+		for i := range lut {
+			if len(seed) > 0 {
+				lut[i] = seed[i%len(seed)] + byte(i)
+			}
+		}
+		src = src[:len(src)&^3]
+		got, want := bytes.Clone(src), bytes.Clone(src)
+		Transfer(got, lut)
+		transferRef(want, lut)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Transfer differs")
+		}
+	})
+}
+
+func BenchmarkTransfer(b *testing.B) {
+	r := rand.New(rand.NewPCG(25, 26))
+	src, buf, lut := make([]byte, 4*chunk), make([]byte, 4*chunk), new([1024]byte)
+	randBytes(r, src)
+	randBytes(r, lut[:])
+	for _, c := range []struct {
+		name string
+		f    func([]byte, *[1024]byte)
+	}{{"asm", Transfer}, {"ref", transferRef}} {
+		b.Run(c.name, func(b *testing.B) {
+			b.SetBytes(int64(len(src)))
+			for b.Loop() {
+				copy(buf, src)
+				c.f(buf, lut)
+			}
+		})
+	}
+}

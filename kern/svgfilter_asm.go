@@ -9,6 +9,7 @@ const (
 	convolveAsm = true
 	turbAsm     = true
 	pdAsm       = true
+	transferAsm = true
 )
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
@@ -49,3 +50,8 @@ func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx,
 //
 //go:noescape
 func porterDuff4(out, a, b *byte, n int, ma, ca, mb, cb uint32)
+
+// transfer1 is Transfer for n pixels, one at a time, with r recip.
+//
+//go:noescape
+func transfer1(b *byte, n int, lut *[1024]byte, r *[256]uint64)
