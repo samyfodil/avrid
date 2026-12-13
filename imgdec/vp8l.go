@@ -502,38 +502,6 @@ func (v *vp8lDec) tree(t *vp8lTree, n int) error {
 	return t.build(v.d, lens[:n])
 }
 
-func avgPx(a, b uint32) uint32 { return ((a^b)&0xfefefefe)>>1 + a&b }
-
-func clampAddFull(a, b, c uint32) uint32 {
-	var o uint32
-	for s := 0; s < 32; s += 8 {
-		x := int(a>>s&0xff) + int(b>>s&0xff) - int(c>>s&0xff)
-		o |= uint32(clamp255(x)) << s
-	}
-	return o
-}
-
-func clampAddHalf(a, b uint32) uint32 {
-	var o uint32
-	for s := 0; s < 32; s += 8 {
-		x, y := int(a>>s&0xff), int(b>>s&0xff)
-		o |= uint32(clamp255(x+(x-y)/2)) << s
-	}
-	return o
-}
-
-func selectPx(t, l, tl uint32) uint32 {
-	s := 0
-	for sh := 0; sh < 32; sh += 8 {
-		c := int(tl >> sh & 0xff)
-		s += iabs(int(l>>sh&0xff)-c) - iabs(int(t>>sh&0xff)-c)
-	}
-	if s <= 0 {
-		return t
-	}
-	return l
-}
-
 // unpredict inverts the predictor transform in place.
 func unpredict(pix []uint32, t *vp8lTransform, h int) {
 	w := t.w
@@ -546,41 +514,11 @@ func unpredict(pix []uint32, t *vp8lTransform, h int) {
 		row := y * w
 		modes := t.data[(y>>t.bits)*tiles:]
 		pix[row] = addPixels(pix[row], pix[row-w])
-		for x := 1; x < w; x++ {
-			i := row + x
-			L, T, TL, TR := pix[i-1], pix[i-w], pix[i-w-1], pix[i-w+1]
-			var p uint32
-			switch modes[x>>t.bits] >> 8 & 15 {
-			case 1:
-				p = L
-			case 2:
-				p = T
-			case 3:
-				p = TR
-			case 4:
-				p = TL
-			case 5:
-				p = avgPx(avgPx(L, TR), T)
-			case 6:
-				p = avgPx(L, TL)
-			case 7:
-				p = avgPx(L, T)
-			case 8:
-				p = avgPx(TL, T)
-			case 9:
-				p = avgPx(T, TR)
-			case 10:
-				p = avgPx(avgPx(L, TL), avgPx(T, TR))
-			case 11:
-				p = selectPx(T, L, TL)
-			case 12:
-				p = clampAddFull(L, T, TL)
-			case 13:
-				p = clampAddHalf(avgPx(L, T), TL)
-			default: // 0, and 14 and 15 as libwebp treats them
-				p = 0xff000000
-			}
-			pix[i] = addPixels(pix[i], p)
+		for x := 1; x < w; {
+			end := min(w, (x>>t.bits+1)<<t.bits)
+			mode := int(modes[x>>t.bits] >> 8 & 15)
+			kern.VP8LPredict(pix[row+x:row+end], pix[row+x-w-1:row+end-w+1], pix[row+x-1], mode)
+			x = end
 		}
 	}
 }
