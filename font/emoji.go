@@ -31,17 +31,17 @@ func emojiFiles() []string {
 	}
 }
 
-// Emoji is the face of the system's emoji font, loaded the first time it
+// Emoji is the face of the system's emoji font, mapped the first time it
 // is asked for, or -1 if there is none.
 func (c *Cache) Emoji() int {
 	c.emojiOnce.Do(func() {
 		c.emoji = -1
 		for _, name := range emojiFiles() {
-			b, err := os.ReadFile(name)
+			b, err := mapFile(name)
 			if err != nil {
 				continue
 			}
-			if k, err := c.AddFace(b, 0); err == nil {
+			if k, err := c.addMapped(b, 0); err == nil {
 				c.emoji = int(k)
 				return
 			}

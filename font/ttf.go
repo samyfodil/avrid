@@ -38,6 +38,8 @@ type Font struct {
 	uvs                     []byte // the cmap's format 14 subtable, of variation sequences
 	math                    []byte // the MATH table
 	cblc, cbdt              []byte // color bitmaps (see bitmap)
+	sbix                    []byte // Apple's color bitmaps (see sbixBitmap)
+	morx, feat              []byte // Apple's substitutions (see applyMorx)
 	colr, cpal              []byte // layered color glyphs (see colrLayers)
 	data                    []byte // the font file its tables are slices of: the file, or what a web font unpacked to
 	face                    int    // its index in data, a collection's
@@ -71,8 +73,12 @@ type Seg struct {
 	P0, C, C2, P1 Point
 }
 
-// maxFile bounds the font files Parse takes.
-const maxFile = 32 << 20
+// maxFile bounds the font files Parse takes, and maxMapped the system
+// font files mapped rather than copied: Apple Color Emoji is 190 MB.
+const (
+	maxFile   = 32 << 20
+	maxMapped = 1 << 30
+)
 
 // Parse parses a TrueType or OpenType font, the first face of a
 // collection, or a WOFF or WOFF2 file holding one. It keeps b.
@@ -80,7 +86,10 @@ func Parse(b []byte) (*Font, error) { return ParseFace(b, 0) }
 
 // ParseFace is Parse for face i of a TrueType or OpenType collection; a
 // single font has only face 0.
-func ParseFace(b []byte, i int) (*Font, error) {
+func ParseFace(b []byte, i int) (*Font, error) { return parseFace(b, i, maxFile) }
+
+// parseFace is ParseFace for a file of up to limit bytes.
+func parseFace(b []byte, i, limit int) (*Font, error) {
 	if unpack := webFont(b); unpack != nil {
 		var err error
 		if b, err = unpack(b); err != nil {
@@ -91,7 +100,7 @@ func ParseFace(b []byte, i int) (*Font, error) {
 	if len(b) < 12 {
 		return nil, errors.New("font: too short")
 	}
-	if len(b) > maxFile {
+	if len(b) > limit {
 		return nil, errors.New("font: file too big")
 	}
 	dir := 0
@@ -127,7 +136,8 @@ func ParseFace(b []byte, i int) (*Font, error) {
 	}
 	glyf := tables["glyf"] != nil && tables["loca"] != nil
 	bitmaps := len(tables["CBLC"]) >= 8 && tables["CBDT"] != nil
-	if !glyf && tables["CFF2"] == nil && tables["CFF "] == nil && !bitmaps {
+	sbix := len(tables["sbix"]) >= 8
+	if !glyf && tables["CFF2"] == nil && tables["CFF "] == nil && !bitmaps && !sbix {
 		return nil, errors.New("font: no glyf or CFF outlines")
 	}
 	f := &Font{data: b, face: i, size: size, hmtx: tables["hmtx"], math: tables["MATH"], planCache: new(planCache)}
@@ -137,6 +147,10 @@ func ParseFace(b []byte, i int) (*Font, error) {
 	if bitmaps {
 		f.cblc, f.cbdt = tables["CBLC"], tables["CBDT"]
 	}
+	if sbix {
+		f.sbix = tables["sbix"]
+	}
+	f.morx, f.feat = tables["morx"], tables["feat"]
 	if c := tables["COLR"]; len(c) >= 14 && u16(c, 0) <= 1 && tables["CPAL"] != nil {
 		f.colr, f.cpal = c, tables["CPAL"]
 	}

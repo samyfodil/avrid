@@ -36,6 +36,8 @@ func FuzzParse(f *testing.F) {
 	f.Add(testCFFFont(true))
 	f.Add(buildTTC(testCFFFont(true), testCFFFont(false)))
 	f.Add(buildBitmapFont(f, 3, 5, color.NRGBA{10, 200, 30, 200}, 16, 109))
+	f.Add(sbixFont(f))
+	f.Add(morxFont(ligatureAB(), contextualAB(), morxSub{4, 1, be16(nil, 2, 6, 2, 6, 0, 6, 3, 2, 1, 0xffff, 0xffff, 0)}))
 	if b, err := os.ReadFile("testdata/cff2var.otf"); err == nil {
 		f.Add(b)
 	}
@@ -73,7 +75,7 @@ func FuzzParse(f *testing.F) {
 	}
 	a := pagemem.NewArena(m)
 	texts := [][]byte{[]byte("office AV T.\u0301 x\u0308\u0323 fi"), []byte("اللّٰه لا بـبَّ ١٢"),
-		[]byte("שּׁ בְּ"), []byte("é‍‌A͏b️")}
+		[]byte("שּׁ בְּ"), []byte("é‍‌A͏b️"), []byte("AABCAB")}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		fn, err := Parse(b)
 		if err != nil {

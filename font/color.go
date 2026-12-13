@@ -22,7 +22,7 @@ type bitmapGlyph struct {
 
 // HasColor reports whether f has color glyphs, as Blink asks Skia
 // whether a face has a color table it draws.
-func (f *Font) HasColor() bool { return f.cbdt != nil || f.colr != nil }
+func (f *Font) HasColor() bool { return f.cbdt != nil || f.colr != nil || f.sbix != nil }
 
 // bitmap is glyph g's image in the strike Fontations picks for size px:
 // the smallest not smaller than px, else the largest. ok is false if
@@ -30,6 +30,9 @@ func (f *Font) HasColor() bool { return f.cbdt != nil || f.colr != nil }
 func (f *Font) bitmap(g uint16, px float32) (bm bitmapGlyph, ok bool) {
 	c := f.cblc
 	if len(c) < 8 {
+		if f.sbix != nil {
+			return f.sbixBitmap(g, px)
+		}
 		return bm, false
 	}
 	n := int(be.Uint32(c[4:]))
@@ -171,9 +174,67 @@ func (f *Font) bitmapIn(h []byte, g, first, last uint16) (bm bitmapGlyph, ok boo
 	return bm, true
 }
 
+// sbixBitmap is glyph g's PNG image in the strike of Apple's sbix table
+// picked for size px as bitmap picks one, following one dupe record: its
+// bottom left corner is the glyph's origin offset, and it advances by the
+// glyph's hmtx advance. ok is false if the strike has no PNG for g.
+func (f *Font) sbixBitmap(g uint16, px float32) (bm bitmapGlyph, ok bool) {
+	t := f.sbix
+	n := int(be.Uint32(t[4:]))
+	if n > (len(t)-8)/4 {
+		return bm, false
+	}
+	var s []byte
+	var ppem float32
+	for i := range n {
+		off := int(be.Uint32(t[8+4*i:]))
+		if off < 0 || off > len(t)-4 {
+			continue
+		}
+		p := float32(be.Uint16(t[off:]))
+		if s == nil || p >= px && p < ppem || ppem < px && p > ppem {
+			s, ppem = t[off:], p
+		}
+	}
+	if s == nil || ppem == 0 {
+		return bm, false
+	}
+	for range 2 {
+		if int(g) >= f.numGlyphs || 4+4*(int(g)+2) > len(s) {
+			return bm, false
+		}
+		start, end := int(be.Uint32(s[4+4*int(g):])), int(be.Uint32(s[8+4*int(g):]))
+		if start < 0 || end > len(s) || end-start < 8 {
+			return bm, false
+		}
+		d := s[start:end]
+		switch string(d[4:8]) {
+		case "dupe":
+			if len(d) < 10 {
+				return bm, false
+			}
+			g = be.Uint16(d[8:])
+			continue
+		case "png ":
+			png := d[8:]
+			if len(png) < 24 || string(png[12:16]) != "IHDR" {
+				return bm, false
+			}
+			h := float32(be.Uint32(png[20:]))
+			ox, oy := float32(int16(be.Uint16(d))), float32(int16(be.Uint16(d[2:])))
+			return bitmapGlyph{png: png, bx: ox, by: oy + h, adv: f.Advance(g) * ppem / f.UnitsPerEm, ppem: ppem}, true
+		}
+		return bm, false
+	}
+	return bm, false
+}
+
 // bitmapAdvance is the advance of glyph g at size px if it has a color
 // bitmap: the bitmap's, scaled from its strike.
 func (f *Font) bitmapAdvance(g uint16, px float32) (float32, bool) {
+	if f.cblc == nil {
+		return 0, false
+	}
 	bm, ok := f.bitmap(g, px)
 	if !ok {
 		return 0, false
@@ -189,7 +250,7 @@ func (c *Cache) colorGlyph(f *Font, g uint16, px, dx float32) (Glyph, bool) {
 			return gl, true
 		}
 	}
-	if f.cbdt == nil {
+	if f.cbdt == nil && f.sbix == nil {
 		return Glyph{}, false
 	}
 	return c.renderBitmap(f, g, px, dx)

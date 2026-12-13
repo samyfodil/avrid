@@ -171,6 +171,26 @@ func (c *Cache) AddFace(b []byte, i int) (uint8, error) {
 	return k, nil
 }
 
+// addMapped adds face i of the system font file b, which mapFile mapped
+// for the life of the process: the cache neither copies it into its
+// memory nor counts it in MaxAdded.
+func (c *Cache) addMapped(b []byte, i int) (uint8, error) {
+	f, err := parseFace(b, i, maxMapped)
+	if err != nil {
+		return 0, err
+	}
+	f.hintNormal = true
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.n == MaxFaces {
+		return 0, ErrFull
+	}
+	k := uint8(c.n)
+	c.faces[k] = f
+	c.n++
+	return k, nil
+}
+
 // Instance is face k at the variation location vs, as Font.Vary puts it:
 // k itself at k's default location, else a face added the first time the
 // location is asked for and kept, as Add's are, for the life of the cache.

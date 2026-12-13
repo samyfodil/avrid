@@ -149,6 +149,9 @@ type shapePlan struct {
 	fallbackMarks, adjustMarks bool
 	fallbackClasses            bool
 	scriptRTL                  bool
+	// morx is set where the font's morx table substitutes, in place of
+	// GSUB, which it lacks.
+	morx bool
 	// defaultMask is the mask each glyph starts with: the global bit, and
 	// the values of global features set above 1.
 	defaultMask uint32
@@ -389,6 +392,10 @@ func (f *Font) compilePlan(k planKey) *shapePlan {
 	p.hasGPOSMark = p.hasGPOSMark && p.applyGPOS
 	p.adjustMarks = !p.applyGPOS
 	p.fallbackMarks = p.adjustMarks
+	if p.morx = f.morx != nil && !f.gsub.present(); p.morx {
+		p.shaper = shaperDefault
+		return p
+	}
 	p.ascii, p.asciiSlow = f.asciiStart(p)
 	return p
 }
@@ -712,6 +719,9 @@ func (s *Shaper) Shape(f *Font, text []byte, start, end int, o ShapeOptions) []S
 	}
 	s.c = otApply{f: f, b: b, matchArr: &s.matchArr, scale: o.Scale, nesting: maxNesting, digestStale: true}
 	s.c.t, s.c.gpos = &f.gsub, false
+	if p.morx {
+		s.applyMorx(f, p)
+	}
 	for i := range p.lookups[0] {
 		if !b.ok || ascii {
 			break

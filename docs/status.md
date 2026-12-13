@@ -117,12 +117,14 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 
 - Hover and active changes restyle the whole page, where Chrome restyles only the
   elements their selectors can reach.
-- Color glyphs are drawn from CBDT bitmaps, as Noto Color Emoji has them on Linux, and COLR
-  version 0 layers, also where a version 1 table has them, Chrome drawing its version 1 paints
-  instead. Glyphs with only version 1 paints, and sbix fonts, draw their outlines without
-  color, or nothing: Apple Color Emoji on macOS (whose file is over the 32 MB a font may be)
-  and a page's own such fonts. A COLR layer in the text color (palette entry 0xFFFF) is drawn
-  black, and only the first palette is used.
+- Color glyphs are drawn from CBDT bitmaps, as Noto Color Emoji has them on Linux, sbix PNGs,
+  as Apple Color Emoji has them on macOS, and COLR version 0 layers, also where a version 1
+  table has them, Chrome drawing its version 1 paints instead. Glyphs with only version 1
+  paints draw their outlines without color. A COLR layer in the text color (palette entry
+  0xFFFF) is drawn black, and only the first palette is used.
+- Chrome on macOS draws Apple Color Emoji through CoreText, about an eighth of an em lower than
+  the sbix table places its images, where avrid draws them, and larger below 26px (a 20px
+  image at 16px).
 - An unhinted web font's glyphs at fractional positions are drawn at whole pixels, where Chrome
   draws them at subpixel steps.
 - Emoji in text presentation, lone regional indicators and lone skin tones, which Chrome draws

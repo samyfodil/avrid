@@ -86,15 +86,21 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
   `unicode` VS16 to those drawn as emoji by default and VS15 to the rest.
 - Emoji fall back as Blink segments and falls back for them: a sequence drawn as emoji (one
   drawn so by default, a skin tone, flag, keycap, tag or ZWJ sequence, or a character followed
-  by VS16) tries the family's fonts, then the system's emoji font (Noto Color Emoji on Linux,
-  loaded when first needed), then the system's other fonts; one followed by VS15 tries text
+  by VS16) tries the family's fonts, then the emoji font (`Options.EmojiFont`, else the
+  system's: Noto Color Emoji on Linux, Apple Color Emoji on macOS, Segoe UI Emoji on Windows,
+  its file mapped read-only when first needed rather than copied), then the system's other
+  fonts; one followed by VS15 tries text
   fonts first. A font without color glyphs lacks a sequence that asks for emoji, and one with
   them a sequence that asks for text, unless its format 14 cmap has the sequence. A cluster no
   font has is drawn in the first font. The shaper keeps each sequence one cluster, so a line
   breaks around it, never inside, and the caret steps over it.
-- Color bitmap glyphs (CBLC and CBDT) are drawn from the strike Fontations picks, scaled from it
-  as Skia scales it (mip level, then bilinear at each subpixel step), as premultiplied pixels
-  the text color's alpha fades but does not tint; shadows draw their alpha.
+- Color bitmap glyphs (CBLC and CBDT, or Apple's sbix PNGs) are drawn from the strike
+  Fontations picks, scaled from it as Skia scales it (mip level, then bilinear at each subpixel
+  step), as premultiplied pixels the text color's alpha fades but does not tint; shadows draw
+  their alpha.
+- A font with Apple's `morx` table and no GSUB, as Apple Color Emoji is, substitutes through its
+  noncontextual, contextual and ligature subtables, as HarfBuzz runs them in GSUB's place: that
+  forms Apple Color Emoji's flags, skin tones and ZWJ sequences.
 - COLR version 0 glyphs are drawn as their layers' unhinted outlines, scaled from font units,
   each filled by Skia's rasterizer in its color of the first CPAL palette over the ones before,
   at the whole pixel the glyph's subpixel position falls in (Chrome draws them at no subpixel
