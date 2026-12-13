@@ -15,7 +15,7 @@ func MorphLine(dst, src []byte, n, step, r int, dilate bool, gh []byte) {
 		morphLineRef(dst, src, n, step, r, dilate, gh)
 		return
 	}
-	if (n-1)*step+4 > len(src) || (n-1)*step+4 > len(dst) || len(gh) < 8*n {
+	if !fits(n, step, 4, len(src)) || !fits(n, step, 4, len(dst)) || n > len(gh)/8 {
 		panic("kern: MorphLine outside its buffers")
 	}
 	r = min(r, n)
@@ -156,7 +156,7 @@ func ConvolveRow(out, src []byte, n, stride, ow, oh int, k []float32, div, bias 
 	if n <= 0 || ow <= 0 || oh <= 0 {
 		return
 	}
-	if len(out) < 4*n || len(k) < ow*oh || (oh-1)*stride+4*(n-1+ow) > len(src) || stride < 0 || (pre != nil && len(pre) < 4*n) {
+	if stride < 0 || n > len(out)/4 || ow > len(k) || oh > len(k)/ow || !fits(oh, stride, 4*(n-1+ow), len(src)) || (pre != nil && n > len(pre)/4) {
 		panic("kern: ConvolveRow outside its buffers")
 	}
 	finite := !math.IsInf(div, 0) && !math.IsNaN(div) && div != 0 && !math.IsInf(bias, 0) && !math.IsNaN(bias)
@@ -220,6 +220,17 @@ type Turbulence struct {
 	Grad    [2*256 + 2][2][4]float64
 }
 
+// latticeBytes reports whether every lattice entry is a byte, as the
+// kernel's lookups assume; any other table goes to the reference.
+func latticeBytes(l *[2*256 + 2]int32) bool {
+	for _, v := range l {
+		if uint32(v) > 255 {
+			return false
+		}
+	}
+	return true
+}
+
 // turbN is the reference code's PerlinN.
 const turbN = 0x1000
 
@@ -233,14 +244,14 @@ func TurbulenceRow(out []byte, n, x0 int, ox, py float64, t *Turbulence, fx, fy 
 	if n <= 0 {
 		return
 	}
-	if len(out) < 4*n {
+	if n > len(out)/4 {
 		panic("kern: TurbulenceRow outside its buffers")
 	}
 	finite := true
 	for _, v := range [...]float64{ox, py, fx, fy} {
 		finite = finite && !math.IsInf(v, 0) && !math.IsNaN(v)
 	}
-	if !turbAsm || !finite || octaves > 64 {
+	if !turbAsm || !finite || octaves > 64 || !latticeBytes(&t.Lattice) {
 		turbulenceRowRef(out, n, x0, ox, py, t, fx, fy, octaves, fractal, st)
 		return
 	}
@@ -253,7 +264,7 @@ func TurbulenceRow(out []byte, n, x0 int, ox, py float64, t *Turbulence, fx, fy 
 		flags |= 2
 		s = *st
 	}
-	step := max(1, 2048/max(octaves, 1))
+	step := max(1, 1024/max(octaves, 1))
 	for i := 0; i < n; i += step {
 		turbRow(&out[4*i], min(step, n-i), x0+i, ox, py, &t.Lattice[0], &t.Grad[0][0][0], fx, fy, max(octaves, 0), flags, &s)
 	}
@@ -535,7 +546,7 @@ func DisplaceRow(out, m, src []byte, n, x, y, w, h int, scale float32, xc, yc in
 	if n <= 0 {
 		return
 	}
-	if len(out) < 4*n || len(m) < 4*n || len(src) < 4*max(w, 0)*max(h, 0) || xc&^3 != 0 || yc&^3 != 0 {
+	if n > len(out)/4 || n > len(m)/4 || w > 0 && h > 0 && h > len(src)/4/w || xc&^3 != 0 || yc&^3 != 0 {
 		panic("kern: DisplaceRow outside its buffers")
 	}
 	if !displaceAsm || math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) || w <= 0 || h <= 0 || x < 0 || x+n > 1<<24 || y < 0 || y >= 1<<24 {
@@ -600,7 +611,7 @@ func lightRow(out, src []byte, n, stride, x, y int, ss, kc, ox, oy float64, l, l
 	if n <= 0 {
 		return
 	}
-	if len(out) < 4*n || stride < 0 || stride > len(src) || 2*stride+4*(n+2) > len(src) {
+	if n > len(out)/4 || stride < 0 || stride > len(src) || n+2 > len(src)/4 || 2*stride+4*(n+2) > len(src) {
 		panic("kern: light row outside its buffers")
 	}
 	// Inputs within 2⁵⁰⁰ keep every vector finite, so the kernels meet no

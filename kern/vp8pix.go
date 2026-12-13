@@ -85,8 +85,8 @@ func yuvClip(v int) uint8 { return uint8(max(0, min(255, v>>6))) }
 // TransformOne, a vertical then a horizontal pass in int32 arithmetic that
 // wraps as Go's does. stride is at least 4.
 func VP8IDCT(dst []byte, stride int, c *[16]int16) {
-	if stride < 4 {
-		panic("kern: VP8IDCT rows overlap")
+	if stride < 4 || stride > len(dst) {
+		panic("kern: VP8IDCT rows overlap or leave dst")
 	}
 	dst = dst[:3*stride+4]
 	if vp8idctAsm {
@@ -126,7 +126,7 @@ func vp8idctRef(dst []byte, stride int, c *[16]int16) {
 // corner, and its vertical, horizontal and DC predictions when one of top
 // and left is zero.
 func VP8Predict(dst []byte, stride, n int, top *[16]byte, left *[16]int16) {
-	if n != 4 && n != 8 && n != 16 || stride < n {
+	if n != 4 && n != 8 && n != 16 || stride < n || stride > len(dst) {
 		panic("kern: VP8Predict block size")
 	}
 	vp8pred(&dst[:(n-1)*stride+n][0], stride, n, top, left)

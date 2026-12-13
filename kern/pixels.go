@@ -61,6 +61,9 @@ func resampleRowRef(d, a, b []byte, w00, w10, w01, w11 uint32) {
 // EvenAlpha reports whether every RGBA pixel of px has the same alpha, and
 // which. len(px) is a multiple of 4.
 func EvenAlpha(px []byte) (uint32, bool) {
+	if len(px)%4 != 0 {
+		panic("kern: EvenAlpha takes whole pixels")
+	}
 	if len(px) < 4 {
 		return 0, false
 	}
