@@ -174,7 +174,7 @@ func (r *svgRun) prim(i int) {
 		a := r.input(p.In[0], lin, 0)
 		b := r.input(p.In[1], lin, 1)
 		if p.Kind == layout.PrimBlend {
-			blendModes(out, a, b, p.Mode)
+			kern.Blend(out, a, b, p.Mode)
 		} else {
 			composite(out, a, b, p)
 		}
@@ -322,37 +322,6 @@ func composite(out, a, b []byte, p *layout.FilterPrim) {
 		wa, wb = kern.WeightOne, kern.WeightOne
 	}
 	kern.PorterDuff(out, a, b, wa, wb)
-}
-
-// blendModes is feBlend's mode with premultiplied a over b.
-func blendModes(out, a, b []byte, mode uint32) {
-	for i := 0; i < len(out); i += 4 {
-		as, ab := uint32(a[i+3]), uint32(b[i+3])
-		for ch := range 3 {
-			cs, cb := uint32(a[i+ch]), uint32(b[i+ch])
-			// Products are of 255².
-			src, dst := cs*(255-ab), cb*(255-as)
-			var mix uint32
-			switch mode {
-			case layout.BlendMultiply:
-				mix = cs * cb
-			case layout.BlendScreen:
-				mix = cs*ab + cb*as - cs*cb
-			case layout.BlendDarken:
-				mix = min(cs*ab, cb*as)
-			case layout.BlendLighten:
-				mix = max(cs*ab, cb*as)
-			case layout.BlendDifference:
-				mix = cs*ab + cb*as - 2*min(cs*ab, cb*as)
-			case layout.BlendExclusion:
-				mix = cs*ab + cb*as - 2*cs*cb
-			default:
-				mix = cs * ab
-			}
-			out[i+ch] = byte(min((src+dst+mix+127)/255, 255))
-		}
-		out[i+3] = byte(as + ab - (as*ab+127)/255)
-	}
 }
 
 // premultiply is straight color c (alpha in the top byte) premultiplied.

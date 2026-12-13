@@ -749,3 +749,76 @@ func BenchmarkLightRow(b *testing.B) {
 		}
 	}
 }
+
+func TestBlend(t *testing.T) {
+	r := rand.New(rand.NewPCG(35, 36))
+	check := func(n int, mode uint32) {
+		t.Helper()
+		a, b := guardEither(t, r, 4*n), guardEither(t, r, 4*n)
+		randBytes(r, a)
+		randBytes(r, b)
+		got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
+		Blend(got, a, b, mode)
+		blendRef(want, a, b, mode)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Blend n=%d mode %d differs", n, mode)
+		}
+	}
+	for mode := range uint32(9) {
+		for n := range 71 {
+			check(n, mode)
+		}
+		check(2*chunk+7, mode)
+	}
+	check(64, 1<<31)
+	every := make([]byte, 4*256*256)
+	for i := range 256 * 256 {
+		every[4*i], every[4*i+1], every[4*i+2], every[4*i+3] = byte(i), byte(i>>8), 255-byte(i), byte(i>>8)
+	}
+	other := make([]byte, len(every))
+	for i := range 256 * 256 {
+		other[4*i], other[4*i+1], other[4*i+2], other[4*i+3] = byte(i>>8), byte(i), byte(i*7), byte(i)
+	}
+	got, want := make([]byte, len(every)), make([]byte, len(every))
+	for mode := range uint32(7) {
+		Blend(got, every, other, mode)
+		blendRef(want, every, other, mode)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Blend over every byte pair, mode %d, differs", mode)
+		}
+	}
+}
+
+func FuzzBlend(f *testing.F) {
+	f.Add([]byte{1, 2, 3, 4, 200, 100, 50, 255, 9, 8, 7, 6, 5, 4, 3, 2}, []byte{255, 0, 128, 64, 1, 2, 3, 4, 250, 251, 252, 253, 0, 0, 0, 0}, uint32(2))
+	f.Fuzz(func(t *testing.T, a, b []byte, mode uint32) {
+		n := min(len(a), len(b)) &^ 3
+		got, want := make([]byte, n), make([]byte, n)
+		Blend(got, a, b, mode)
+		blendRef(want, a[:n], b[:n], mode)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Blend mode %d differs", mode)
+		}
+	})
+}
+
+func BenchmarkBlend(b *testing.B) {
+	r := rand.New(rand.NewPCG(37, 38))
+	const n = 4096
+	x, y, out := make([]byte, 4*n), make([]byte, 4*n), make([]byte, 4*n)
+	randBytes(r, x)
+	randBytes(r, y)
+	for _, mode := range []uint32{0, 2, 5} {
+		for _, c := range []struct {
+			name string
+			f    func([]byte, []byte, []byte, uint32)
+		}{{"asm", Blend}, {"ref", blendRef}} {
+			b.Run(fmt.Sprintf("%s/mode=%d", c.name, mode), func(b *testing.B) {
+				b.SetBytes(4 * n)
+				for b.Loop() {
+					c.f(out, x, y, mode)
+				}
+			})
+		}
+	}
+}

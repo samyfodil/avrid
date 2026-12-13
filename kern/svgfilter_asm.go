@@ -12,6 +12,7 @@ const (
 	transferAsm = true
 	displaceAsm = true
 	lightAsm    = true
+	blendAsm    = true
 )
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
@@ -69,3 +70,8 @@ func displace4(out, m, src *byte, n, x, y, w, h int, scale float32, xc, yc int)
 //
 //go:noescape
 func light1(out, src *byte, n, stride, x, y int, ss, kc, ox, oy float64, l, lc *[3]float64, flags uint32, e int)
+
+// blend4 is Blend for n pixels, a multiple of 4, by k, a row of blendKs.
+//
+//go:noescape
+func blend4(out, a, b *byte, n int, k *[10]int32)

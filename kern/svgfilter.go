@@ -402,6 +402,87 @@ func porterDuffRef(out, a, b []byte, wa, wb Weight) {
 	}
 }
 
+// Blend sets out to premultiplied a blended with b as feBlend does, by
+// layout's mode: 0 normal, 1 multiply, 2 screen, 3 darken, 4 lighten,
+// 5 difference, 6 exclusion, any other normal. Each color is a's times
+// 255 less b's alpha, plus b's times 255 less a's alpha, plus the mode's
+// mix, all of 255², rounded over 255 and cut to 255.
+func Blend(out, a, b []byte, mode uint32) {
+	n := len(out) &^ 3
+	a, b = a[:n], b[:n]
+	px := n / 4
+	if blendAsm && px >= 4 {
+		k := &blendKs[min(mode, 7)]
+		m := px &^ 3
+		for i := 0; i < m; i += chunk {
+			blend4(&out[4*i], &a[4*i], &b[4*i], min(chunk, m-i), k)
+		}
+		blendRef(out[4*m:n], a[4*m:], b[4*m:], mode)
+		return
+	}
+	blendRef(out[:n], a, b, mode)
+}
+
+// blendKs are the modes as the kernels take them. A channel's sum is
+// cs·(255 + F·ab + G·cb) + cb·(255 + H·as) + M·max(V·(cs·ab − cb·as), 0),
+// which works out to the reference's for each mode: darken's
+// min(cs·ab, cb·as), for one, is cs·ab less max(cs·ab − cb·as, 0). The
+// sum is never negative, so the uint32 wrap the reference's mixes may go
+// through never shows. Each row holds F, G, H, V (as a mask) and M, then
+// for amd64 the words (F, H), (G, 0) and (V, -V), M's shift and M's sign.
+var blendKs = func() (t [8][10]int32) {
+	for mode, c := range [8][5]int32{
+		{0, 0, -1, 0, 0},  // normal
+		{-1, 1, -1, 0, 0}, // multiply
+		{0, -1, 0, 0, 0},  // screen
+		{0, 0, -1, 1, -1}, // darken
+		{-1, 0, 0, 1, 1},  // lighten
+		{-2, 0, 0, 1, 2},  // difference
+		{0, -2, 0, 0, 0},  // exclusion
+		{0, 0, -1, 0, 0},  // normal
+	} {
+		f, g, h, v, m := c[0], c[1], c[2], c[3], c[4]
+		sh, neg := int32(0), int32(0)
+		if m == 2 {
+			sh = 1
+		}
+		if m < 0 {
+			neg = -1
+		}
+		t[mode] = [10]int32{f, g, h, -v, m, f&0xffff | h<<16, g & 0xffff, v | -v<<16, sh, neg}
+	}
+	return
+}()
+
+func blendRef(out, a, b []byte, mode uint32) {
+	for i := 0; i < len(out); i += 4 {
+		as, ab := uint32(a[i+3]), uint32(b[i+3])
+		for ch := range 3 {
+			cs, cb := uint32(a[i+ch]), uint32(b[i+ch])
+			src, dst := cs*(255-ab), cb*(255-as)
+			var mix uint32
+			switch mode {
+			case 1:
+				mix = cs * cb
+			case 2:
+				mix = cs*ab + cb*as - cs*cb
+			case 3:
+				mix = min(cs*ab, cb*as)
+			case 4:
+				mix = max(cs*ab, cb*as)
+			case 5:
+				mix = cs*ab + cb*as - 2*min(cs*ab, cb*as)
+			case 6:
+				mix = cs*ab + cb*as - 2*cs*cb
+			default:
+				mix = cs * ab
+			}
+			out[i+ch] = byte(min((src+dst+mix+127)/255, 255))
+		}
+		out[i+3] = byte(as + ab - (as*ab+127)/255)
+	}
+}
+
 // Transfer runs premultiplied pixels' straight colors through lut's four
 // tables of 256, red, green, blue, alpha, as feComponentTransfer does:
 // colors made straight rounding, looked up, premultiplied by the alpha

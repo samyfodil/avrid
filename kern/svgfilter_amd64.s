@@ -996,3 +996,128 @@ lfnextpx:
 	JNZ     lfpixel
 lfdone:
 	RET
+
+DATA blendBias<>+0(SB)/8, $0xffff807fffff807f
+DATA blendBias<>+8(SB)/8, $0xffff807fffff807f
+GLOBL blendBias<>(SB), RODATA|NOPTR, $16
+DATA blendFlip<>+0(SB)/8, $0x8000800080008000
+DATA blendFlip<>+8(SB)/8, $0x8000800080008000
+GLOBL blendFlip<>(SB), RODATA|NOPTR, $16
+DATA blend8081<>+0(SB)/8, $0x8081808180818081
+DATA blend8081<>+8(SB)/8, $0x8081808180818081
+GLOBL blend8081<>(SB), RODATA|NOPTR, $16
+DATA blend127<>+0(SB)/8, $0x0000007f0000007f
+DATA blend127<>+8(SB)/8, $0x0000007f0000007f
+GLOBL blend127<>(SB), RODATA|NOPTR, $16
+DATA blendRGB<>+0(SB)/8, $0x00ffffff00ffffff
+DATA blendRGB<>+8(SB)/8, $0x00ffffff00ffffff
+GLOBL blendRGB<>(SB), RODATA|NOPTR, $16
+
+// One pixel's four sums into S from C, its channels as (cs, cb) word
+// pairs: C times the weights (255 + F·ab + G·cb, 255 + H·as), plus M
+// times max(C times (V·ab, −V·as), 0). X1 and X2 are scratch.
+#define BLEND1(C, S) \
+	PSHUFD  $0xff, C, X1; \
+	PSHUFLW $0xb1, X1, X1; \
+	PSHUFHW $0xb1, X1, X1; \
+	MOVO    C, X2; \
+	PSRLL   $16, X2; \
+	PMULLW  X11, X2; \
+	MOVO    X1, S; \
+	PMULLW  X10, S; \
+	PADDW   X2, S; \
+	PADDW   X13, S; \
+	PMADDWL C, S; \
+	PMULLW  X12, X1; \
+	PMADDWL C, X1; \
+	MOVO    X1, X2; \
+	PSRAL   $31, X2; \
+	PANDN   X1, X2; \
+	PSLLL   X14, X2; \
+	PXOR    X15, X2; \
+	PSUBL   X15, X2; \
+	PADDL   X2, S
+
+// func blend4(out, a, b *byte, n int, k *[10]int32)
+TEXT ·blend4(SB), NOSPLIT, $0-40
+	MOVQ    out+0(FP), DI
+	MOVQ    a+8(FP), SI
+	MOVQ    b+16(FP), DX
+	MOVQ    n+24(FP), CX
+	MOVQ    k+32(FP), AX
+	MOVL    20(AX), BX
+	MOVQ    BX, X10
+	PSHUFD  $0, X10, X10
+	MOVL    24(AX), BX
+	MOVQ    BX, X11
+	PSHUFD  $0, X11, X11
+	MOVL    28(AX), BX
+	MOVQ    BX, X12
+	PSHUFD  $0, X12, X12
+	MOVL    32(AX), BX
+	MOVQ    BX, X14
+	MOVL    36(AX), BX
+	MOVQ    BX, X15
+	PSHUFD  $0, X15, X15
+	MOVL    $0x00ff00ff, BX
+	MOVQ    BX, X13
+	PSHUFD  $0, X13, X13
+	PXOR    X7, X7
+	SUBQ    $4, CX
+	JLT     bdone
+bloop:
+	MOVOU   (SI), X8
+	MOVOU   (DX), X9
+	MOVO    X8, X6
+	PUNPCKLBW X9, X6
+	MOVO    X6, X0
+	PUNPCKLBW X7, X0
+	BLEND1(X0, X4)
+	PUNPCKHBW X7, X6
+	BLEND1(X6, X5)
+	MOVOU   blendBias<>(SB), X0
+	PADDL   X0, X4
+	PADDL   X0, X5
+	PACKSSLW X5, X4
+	MOVO    X8, X6
+	PUNPCKHBW X9, X6
+	MOVO    X6, X0
+	PUNPCKLBW X7, X0
+	BLEND1(X0, X3)
+	PUNPCKHBW X7, X6
+	BLEND1(X6, X5)
+	MOVOU   blendBias<>(SB), X0
+	PADDL   X0, X3
+	PADDL   X0, X5
+	PACKSSLW X5, X3
+	MOVOU   blendFlip<>(SB), X0
+	PXOR    X0, X4
+	PXOR    X0, X3
+	MOVOU   blend8081<>(SB), X0
+	PMULHUW X0, X4
+	PMULHUW X0, X3
+	PSRLW   $7, X4
+	PSRLW   $7, X3
+	PACKUSWB X3, X4
+	PSRLL   $24, X8
+	PSRLL   $24, X9
+	MOVO    X8, X1
+	PMULLW  X9, X1
+	MOVOU   blend127<>(SB), X2
+	PADDL   X2, X1
+	PMULHUW X0, X1
+	PSRLW   $7, X1
+	PADDL   X9, X8
+	PSUBL   X1, X8
+	PSLLL   $24, X8
+	MOVOU   blendRGB<>(SB), X2
+	PAND    X2, X4
+	POR     X8, X4
+	MOVOU   X4, (DI)
+	ADDQ    $16, SI
+	ADDQ    $16, DX
+	ADDQ    $16, DI
+	SUBQ    $4, CX
+	JGE     bloop
+bdone:
+	RET

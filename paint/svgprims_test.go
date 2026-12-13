@@ -67,7 +67,7 @@ func BenchmarkSVGBlend(b *testing.B) {
 	out := make([]byte, len(a))
 	b.SetBytes(int64(len(a)))
 	for b.Loop() {
-		blendModes(out, a, c, layout.BlendScreen)
+		kern.Blend(out, a, c, layout.BlendScreen)
 	}
 }
 

@@ -887,3 +887,99 @@ lfalpha:
 	BNE     lfpixel
 lfdone:
 	RET
+
+// One pixel's four sums into Q from its channels CS of a and CB of b:
+// cs·(255 + F·ab + G·cb) + cb·(255 + H·as) + M·max(V·(cs·ab − cb·as), 0),
+// plus 127, cut to 65535, over 255, cut to 255.
+#define BLEND1(CS, CB, Q) \
+	VDUP    CS.S[3], V14.S4; \
+	VDUP    CB.S[3], V15.S4; \
+	VMOV    V25.B16, V16.B16; \
+	VMLA    V15.S4, V20.S4, V16.S4; \
+	VMLA    CB.S4, V21.S4, V16.S4; \
+	VMOV    V25.B16, V17.B16; \
+	VMLA    V14.S4, V22.S4, V17.S4; \
+	VMUL    V16.S4, CS.S4, Q.S4; \
+	VMLA    V17.S4, CB.S4, Q.S4; \
+	VMUL    V15.S4, CS.S4, V18.S4; \
+	VMUL    V14.S4, CB.S4, V19.S4; \
+	VSUB    V19.S4, V18.S4, V18.S4; \
+	VAND    V23.B16, V18.B16, V18.B16; \
+	VSMAX   V29.S4, V18.S4, V18.S4; \
+	VMLA    V18.S4, V24.S4, Q.S4; \
+	VADD    V26.S4, Q.S4, Q.S4; \
+	VUQXTN  Q.S4, Q.H4; \
+	VUMULL  V27.H4, Q.H4, Q.S4; \
+	VUSHR   $23, Q.S4, Q.S4; \
+	VUMIN   V25.S4, Q.S4, Q.S4
+
+// func blend4(out, a, b *byte, n int, k *[10]int32)
+TEXT ·blend4(SB), NOSPLIT, $0-40
+	MOVD    out+0(FP), R0
+	MOVD    a+8(FP), R1
+	MOVD    b+16(FP), R2
+	MOVD    n+24(FP), R3
+	MOVD    k+32(FP), R4
+	MOVW    0(R4), R5
+	VDUP    R5, V20.S4
+	MOVW    4(R4), R5
+	VDUP    R5, V21.S4
+	MOVW    8(R4), R5
+	VDUP    R5, V22.S4
+	MOVW    12(R4), R5
+	VDUP    R5, V23.S4
+	MOVW    16(R4), R5
+	VDUP    R5, V24.S4
+	MOVD    $255, R5
+	VDUP    R5, V25.S4
+	MOVD    $127, R5
+	VDUP    R5, V26.S4
+	MOVD    $0x8081, R5
+	VDUP    R5, V27.H8
+	VDUP    R5, V31.S4
+	MOVD    $0x00ffffff, R5
+	VDUP    R5, V28.S4
+	VEOR    V29.B16, V29.B16, V29.B16
+	SUBS    $4, R3
+	BLT     bdone
+bloop:
+	VLD1.P  16(R1), [V0.B16]
+	VLD1.P  16(R2), [V1.B16]
+	VUSHR   $24, V0.S4, V14.S4
+	VUSHR   $24, V1.S4, V15.S4
+	VMUL    V15.S4, V14.S4, V30.S4
+	VADD    V26.S4, V30.S4, V30.S4
+	VMUL    V31.S4, V30.S4, V30.S4
+	VUSHR   $23, V30.S4, V30.S4
+	VADD    V15.S4, V14.S4, V14.S4
+	VSUB    V30.S4, V14.S4, V30.S4
+	VSHL    $24, V30.S4, V30.S4
+	VUXTL   V0.B8, V2.H8
+	VUXTL2  V0.B16, V3.H8
+	VUXTL   V1.B8, V4.H8
+	VUXTL2  V1.B16, V5.H8
+	VUXTL   V2.H4, V6.S4
+	VUXTL2  V2.H8, V7.S4
+	VUXTL   V3.H4, V8.S4
+	VUXTL2  V3.H8, V9.S4
+	VUXTL   V4.H4, V10.S4
+	VUXTL2  V4.H8, V11.S4
+	VUXTL   V5.H4, V12.S4
+	VUXTL2  V5.H8, V13.S4
+	BLEND1(V6, V10, V0)
+	BLEND1(V7, V11, V1)
+	BLEND1(V8, V12, V2)
+	BLEND1(V9, V13, V3)
+	VXTN    V0.S4, V0.H4
+	VXTN2   V1.S4, V0.H8
+	VXTN    V2.S4, V2.H4
+	VXTN2   V3.S4, V2.H8
+	VXTN    V0.H8, V0.B8
+	VXTN2   V2.H8, V0.B16
+	VAND    V28.B16, V0.B16, V0.B16
+	VORR    V30.B16, V0.B16, V0.B16
+	VST1.P  [V0.B16], 16(R0)
+	SUBS    $4, R3
+	BGE     bloop
+bdone:
+	RET
