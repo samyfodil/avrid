@@ -148,9 +148,9 @@ func (c *computed) value(prop string) string {
 	case "display":
 		return c.display()
 	case "position":
-		return [...]string{"static", "relative", "absolute", "fixed", "sticky"}[s.Position]
+		return [...]string{"static", "relative", "absolute", "fixed", "sticky"}[c.reported().Position]
 	case "float":
-		return [...]string{"none", "left", "right"}[s.Float]
+		return [...]string{"none", "left", "right"}[c.reported().Float]
 	case "clear":
 		return [...]string{"none", "left", "right", "both"}[s.Clear]
 	case "visibility":
@@ -416,7 +416,7 @@ var borderStyles = [...]string{"none", "solid", "inset", "outset", "groove", "ri
 var overflows = [...]string{"visible", "hidden", "clip", "scroll", "auto", "visible", "visible", "visible"}
 
 func (c *computed) display() string {
-	s, x := c.s, c.x
+	s, x := c.reported(), c.x
 	if s.Math&style.MathBox != 0 {
 		if s.Display == style.DisplayBlock {
 			return "block math"
@@ -460,6 +460,18 @@ func (c *computed) display() string {
 	return [...]string{"inline", "block", "list-item", "inline-block", "none", "table", "inline-table",
 		"table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell",
 		"table-column", "table-column-group", "table-caption", "contents"}[s.Display]
+}
+
+// reported is the element's style with the display, position and float
+// it computes, which a <br>, laid out as a line break, keeps apart.
+func (c *computed) reported() *style.Style {
+	x := c.x
+	if x.BrDisplay == 0 && x.BrPosition == 0 && x.BrFloat == 0 {
+		return c.s
+	}
+	s := *c.s
+	s.Display, s.Position, s.Float = x.BrDisplay, x.BrPosition, x.BrFloat
+	return &s
 }
 
 // color serializes RGBA v.

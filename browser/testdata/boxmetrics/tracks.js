@@ -1,0 +1,1 @@
+(() => [...document.querySelectorAll('body > div')].map((l, i) => (i + 1) + ' ' + getComputedStyle(l).gridTemplateColumns + ' / ' + getComputedStyle(l).gridTemplateRows + ' | ' + [...l.children].map(c => c.getBoundingClientRect().x - l.getBoundingClientRect().x).join(',')).join('\n') + '\n')()

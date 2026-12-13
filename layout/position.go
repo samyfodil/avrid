@@ -39,11 +39,15 @@ type boxState struct {
 	newBFC              bool
 	cbRTL               bool    // its containing block has direction: rtl
 	extent              float32 // the height of its content, for its scroll bars
-	left, right, bottom float32 // the content's left, right and bottom edges around it, if it clips
-	// outer, if moves, is the left, right and bottom edges around a box
-	// that its relative offset or transforms move, its own taken apart to
-	// be moved.
-	outer [3]float32
+	// left, right, top and bottom are the content's edges around it, if
+	// it clips, and itemsTop the top of its items' margin boxes, if it is
+	// a flex container.
+	left, right, top, bottom float32
+	itemsTop                 float32
+	// outer, if moves, is the left, right, top and bottom edges around a
+	// box that its relative offset or transforms move, its own taken apart
+	// to be moved.
+	outer [4]float32
 	moves bool
 	// fl and flOwner are the first-line style pending around it; flows
 	// reports whether the box is an in-flow block, whose lines are its
@@ -87,7 +91,7 @@ type pending struct {
 func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxState {
 	bs := boxState{node: n, group: e.group, sc: e.sc, own: e.own, key: e.list.key, clip: e.list.clip,
 		clipAt: -1, maskAt: -1, localAt: -1, pend: -1, c0: int32(e.list.Cmds.Len()), cbw: cbw, cbh: e.cbh, bfc: e.bfc,
-		port: e.port, sticky: -1}
+		port: e.port, sticky: -1, itemsTop: posInf}
 	if ox, oy := s.OverflowX(), s.OverflowY(); !e.dry && (ox != style.OverflowVisible && ox != style.OverflowClip ||
 		oy != style.OverflowVisible && oy != style.OverflowClip) {
 		e.port = int32(e.ports.Len())
@@ -188,8 +192,8 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 		e.xformRec, e.xformS, e.xformN, e.xformP = int32(i+1), s, n, bs.proj
 	}
 	if !e.dry && (s.Position == style.PosRelative || transformed) {
-		bs.moves, bs.outer = true, [3]float32{e.left, e.right, e.bottom}
-		e.left, e.right, e.bottom = posInf, negInf, negInf
+		bs.moves, bs.outer = true, [4]float32{e.left, e.right, e.top, e.bottom}
+		e.left, e.right, e.top, e.bottom = posInf, negInf, posInf, negInf
 	}
 	// A transformed or filtered box is the containing block of its
 	// absolute and fixed descendants, so that they move with it, and so is
@@ -214,8 +218,8 @@ func (e *engine) clipStart(bs *boxState, n dom.Ref, s *style.Style) {
 	if x, y := s.OverflowX(), s.OverflowY(); e.focus != 0 && !e.dry && (x >= style.OverflowScroll || y >= style.OverflowScroll) {
 		e.scrollers.Push(uint32(bs.clipAt))
 	}
-	bs.left, bs.right, bs.bottom = e.left, e.right, e.bottom
-	e.left, e.right, e.bottom = posInf, negInf, negInf
+	bs.left, bs.right, bs.top, bs.bottom = e.left, e.right, e.top, e.bottom
+	e.left, e.right, e.top, e.bottom = posInf, negInf, posInf, negInf
 	// Content clipped to rounded corners paints into a layer of its own,
 	// composited through them; the box's background, borders and shadows
 	// stay outside it.
@@ -296,6 +300,7 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 			// A flex container scrolls its items' margin boxes, its
 			// padding after them.
 			bs.extent = max(bs.extent, e.itemsEnd-py-s.Pad[style.Top])
+			bs.itemsTop = e.itemsTop
 		}
 		e.itemsOf = 0
 	}
@@ -380,11 +385,15 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 			}
 			looks[i] = [2]BarPart{e.res.Look.Hover, e.res.Look.Press}
 		}
-		thumbs := e.scrollBars(s, px, py, pw, ph, bs.extent, left, top, looks)
+		var sk *Scroller
 		if k >= 0 {
-			e.list.Scrollers.At(k).thumbs = thumbs
+			sk = e.list.Scrollers.At(k)
 		}
-		e.left, e.right, e.bottom = bs.left, bs.right, bs.bottom
+		thumbs := e.scrollBars(s, px, py, pw, ph, bs.extent, sk, looks)
+		if sk != nil {
+			sk.thumbs = thumbs
+		}
+		e.left, e.right, e.top, e.bottom = bs.left, bs.right, bs.top, bs.bottom
 	}
 	e.list.clip = bs.clip
 }
@@ -516,27 +525,26 @@ func (e *engine) overflowExtent(bs *boxState, s *style.Style, py float32) {
 	}
 }
 
-// moveEdges adds the left, right and bottom edges of what is laid out in
-// the box bs ends to those around it, moved by (dx, dy), or where it is
-// turned, by its matrix about its border box.
+// moveEdges adds the edges of what is laid out in the box bs ends to
+// those around it, moved by (dx, dy), or where it is turned, by its
+// matrix about its border box.
 func (e *engine) moveEdges(bs *boxState, dx, dy float32) {
-	l, r, b := e.left+dx, e.right+dx, e.bottom+dy
+	l, r, t, b := e.left+dx, e.right+dx, e.top+dy, e.bottom+dy
 	if e.xformRec != bs.xrec && l <= r {
 		if c := e.list.Cmds.At(int(e.xformRec - 1)); c.Mask != 0 {
 			m := (*Xform)(e.mem.Ptr(c.Mask)).M
 			x0, y0 := float32(c.X), float32(c.Y)
-			ys := [2]float32{0, max(float32(c.H), e.bottom-y0)}
-			l, r, b = posInf, negInf, negInf
+			ys := [2]float32{min(0, e.top-y0), max(float32(c.H), e.bottom-y0)}
+			l, r, t, b = posInf, negInf, posInf, negInf
 			for _, x := range [2]float32{e.left - x0, e.right - x0} {
 				for _, y := range ys {
-					mx := x0 + m[0]*x + m[2]*y + m[4] + dx
-					l, r = min(l, mx), max(r, mx)
-					b = max(b, y0+m[1]*x+m[3]*y+m[5]+dy)
+					mx, my := x0+m[0]*x+m[2]*y+m[4]+dx, y0+m[1]*x+m[3]*y+m[5]+dy
+					l, r, t, b = min(l, mx), max(r, mx), min(t, my), max(b, my)
 				}
 			}
 		}
 	}
-	e.left, e.right, e.bottom = min(bs.outer[0], l), max(bs.outer[1], r), max(bs.outer[2], b)
+	e.left, e.right, e.top, e.bottom = min(bs.outer[0], l), max(bs.outer[1], r), min(bs.outer[2], t), max(bs.outer[3], b)
 }
 
 // backdropRoot gives a box with opacity or a backdrop-filter that has
@@ -737,8 +745,8 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 			// Its containing block is the viewport, and its static
 			// position in it, where it is scrolled to. It adds nothing to
 			// what the viewport scrolls.
-			left, right, bottom := e.left, e.right, e.bottom
-			defer func() { e.left, e.right, e.bottom = left, right, bottom }()
+			left, right, top, bottom := e.left, e.right, e.top, e.bottom
+			defer func() { e.left, e.right, e.top, e.bottom = left, right, top, bottom }()
 			// The viewport is OriginX right of the page's left edge
 			// where it is not scrolled.
 			dx, dy := e.pinX()-e.originX, e.pinY()

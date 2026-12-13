@@ -88,8 +88,11 @@ func (e *engine) localBg(s *style.Style) bool {
 // in what it scrolls as if that were its padding box, under its content.
 func (e *engine) localBgLayers(bs *boxState, s *style.Style, k *Scroller, x, y int32) {
 	a := [4]int32{x, y, x + k.ScrollW, y + k.ScrollH}
-	if k.RTL {
+	if k.RevX {
 		a[0], a[2] = x+k.W-k.ScrollW, x+k.W
+	}
+	if k.RevY {
+		a[1], a[3] = y+k.H-k.ScrollH, y+k.H
 	}
 	bw := borderWidths(s)
 	ex := s.X(e.mem)

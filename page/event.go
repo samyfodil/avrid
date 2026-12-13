@@ -1255,8 +1255,12 @@ func (p *Page) placing() *hitter {
 // transforms of the spaces it is in place it on the canvas: the smallest
 // rectangle around its corners there, or r as it is if one is behind the
 // viewer.
-func (h *hitter) place(i uint32, r [4]float64) [4]float64 {
-	q, ok := h.placeQuad(i, quad{{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}})
+func (h *hitter) place(i uint32, r [4]float64) [4]float64 { return h.placeIn(i, r, -1) }
+
+// placeIn is place, but only by the transforms of the spaces inside space
+// within: r where it is in within.
+func (h *hitter) placeIn(i uint32, r [4]float64, within int) [4]float64 {
+	q, ok := h.placeQuadIn(i, quad{{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}}, within)
 	if !ok {
 		return r
 	}
@@ -1269,8 +1273,10 @@ func (h *hitter) place(i uint32, r [4]float64) [4]float64 {
 
 // placeQuad is q, of command i, where the transforms it is under move it
 // in the page, and false if one sends it behind the eye.
-func (h *hitter) placeQuad(i uint32, q quad) (quad, bool) {
-	for k := h.in(i); k >= 0; k = h.spaces[k].out {
+func (h *hitter) placeQuad(i uint32, q quad) (quad, bool) { return h.placeQuadIn(i, q, -1) }
+
+func (h *hitter) placeQuadIn(i uint32, q quad, within int) (quad, bool) {
+	for k := h.in(i); k >= 0 && k != within; k = h.spaces[k].out {
 		if s := &h.spaces[k]; s.fixed {
 			for j := range q {
 				q[j][0] += s.shift[0]

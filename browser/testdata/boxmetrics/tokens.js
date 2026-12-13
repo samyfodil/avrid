@@ -1,0 +1,31 @@
+(() => {
+	const out = [], d = document.getElementById('d'), l = d.classList, t = (f) => { try { return String(f()); } catch (e) { return e.constructor.name + ': ' + e.message; } };
+	out.push('idx ' + [l[0], l[1], l[2], l[3], l[-1], l['1'], l.length].join(','));
+	out.push('keys ' + Object.keys(l).join(','));
+	out.push('own ' + Object.getOwnPropertyNames(l).join(','));
+	out.push('in ' + [0 in l, 2 in l, 3 in l, '-0' in l, 'length' in l].join(','));
+	out.push('forin ' + (() => { const k = []; for (const x in l) k.push(x); return k.join(','); })());
+	out.push('desc ' + JSON.stringify(Object.getOwnPropertyDescriptor(l, 1)) + ' ' + Object.getOwnPropertyDescriptor(l, 3));
+	out.push('set ' + t(() => { l[0] = 'z'; return l[0]; }));
+	out.push('delete ' + t(() => delete l[0]) + ' ' + l[0]);
+	out.push('delete past ' + t(() => delete l[9]));
+	out.push('define ' + t(() => Object.defineProperty(l, 0, { value: 'q' })));
+	out.push('define past ' + t(() => { Object.defineProperty(l, 5, { value: 'q', configurable: true }); return l[5]; }));
+	out.push('spread ' + [...l].join(',') + ' from ' + Array.from(l).join(','));
+	out.push('entries ' + [...l.entries()].join('|') + ' keys ' + [...l.keys()].join(',') + ' values ' + [...l.values()].join(','));
+	out.push('foreach ' + t(() => { const k = []; l.forEach((v, i, o) => k.push(i + v + (o === l))); return k.join(','); }));
+	out.push('iter ' + (l[Symbol.iterator] === l.values) + ' ' + (DOMTokenList.prototype[Symbol.iterator] === Array.prototype.values));
+	out.push('item ' + [l.item(0), l.item(2), l.item(3), l.item(-1), l.item(1.7), l.item('1')].join(','));
+	l.add('d'); out.push('live ' + l[3] + ' ' + l.length + ' ' + d.className);
+	d.className = 'x x y'; out.push('reset ' + l[0] + l[1] + ' ' + l[2] + ' ' + l.length);
+	out.push('ctor ' + t(() => new DOMTokenList()));
+	out.push('call ' + t(() => DOMTokenList.prototype.item.call({}, 0)));
+	out.push('len call ' + t(() => Object.getOwnPropertyDescriptor(DOMTokenList.prototype, 'length').get.call(d)));
+	const rl = document.getElementById('l').relList; out.push('rel ' + rl[0] + ' ' + rl[1] + ' ' + t(() => rl.supports('noopener')) + ' ' + t(() => rl.supports('x')));
+	const sl = document.getElementById('s').classList; out.push('svg ' + sl[0] + sl[1] + ' ' + sl.length);
+	out.push('str ' + String(l) + ' ' + l.value + ' ' + Object.prototype.toString.call(l));
+	out.push('proto ' + (Object.getPrototypeOf(l) === DOMTokenList.prototype) + ' ' + (l instanceof DOMTokenList) + ' ' + (d.classList === l));
+	out.push('json ' + JSON.stringify(l));
+	out.push('array ' + Array.prototype.join.call(l, '+') + ' ' + Array.prototype.slice.call(l, 1).join(','));
+	return out.join('\n') + '\n';
+})()

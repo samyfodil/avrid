@@ -1,0 +1,23 @@
+<!doctype html>
+<style>body { margin: 8px; font: 16px sans-serif } .s { overflow: auto; width: 100px; height: 50px; border: 2px solid; margin-bottom: 4px; display: flex } .s > div { flex-shrink: 0; width: 60px; height: 40px }</style>
+<div class=s style="flex-direction: column-reverse"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: column-reverse; padding: 10px 6px 7px 3px"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: row-reverse"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: row-reverse; padding: 10px 6px 7px 3px"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: row-reverse; direction: rtl"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: row; direction: rtl"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: column-reverse; direction: rtl"><div style="width: 150px">a</div><div>b</div></div>
+<div class=s style="flex-direction: column; flex-wrap: wrap-reverse"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: column-reverse; flex-wrap: wrap-reverse"><div>a</div><div>b</div></div>
+<div class=s style="flex-wrap: wrap-reverse"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: row-reverse; flex-wrap: wrap-reverse"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: column-reverse"><div style="height: 20px">a</div></div>
+<div class=s style="flex-direction: column-reverse"><div><div style="height: 120px">tall</div></div></div>
+<div class=s style="flex-direction: column-reverse; position: relative"><div>a</div><div>b</div><span style="position: absolute; top: 200px">abs</span></div>
+<div class=s style="flex-direction: column-reverse; justify-content: flex-end"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: column-reverse; justify-content: center"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: column-reverse; overflow: hidden"><div>a</div><div>b</div></div>
+<div class=s style="flex-direction: column-reverse; overflow-x: hidden; overflow-y: scroll"><div>a</div><div>b</div></div>
+<div class=s id=c style="flex-direction: column-reverse"><div>a</div><div>b</div><div>c</div><div>d</div></div>
+<div class=s id=r style="flex-direction: row-reverse"><div>a</div><div>b</div><div>c</div><div>d</div></div>
+<div style="height: 1000px"></div>

@@ -1,0 +1,29 @@
+1 h 70 br 20.453125,0,0,17 block static none ib 24.90625,0
+2 h 70 br 0,0,0,17 block static none ib 0,0
+3 h 18 br 8.90625,0,0,17 block static none
+4 h 36 br 8.90625,0,0,17 block static none last 26.90625,0
+5 h 54 br 0,0,0,17 block static none last 0,36
+6 h 70 br 8.90625,0,0,17 block static none ib 89.453125,0
+7 h 36 br 8.90625,0,0,17 block static none last 0,18
+8 h 36 br 8.90625,0,0,17 block static none last 0,18
+9 h 36 br 8.90625,0,0,17 block absolute none last 0,18
+10 h 36 br 8.90625,0,0,17 block static none last 0,18
+11 h 18 br 0,0,0,17 block static none
+12 h 18 br 0,0,0,17 block static none last -8,-598
+13 h 0 br -8,-626,0,0 none static none last -8,-626
+14 h 36 br 8.90625,0,0,17 block static none last 0,18
+15 h 36 br 8.90625,0,0,17 block static left last 0,18
+16 h 36 br 8.90625,0,0,17 block absolute none last 0,18
+17 h 36 br 8.90625,0,0,17 block static right last 0,18
+18 h 36 br 8.90625,0,0,17 inline-flex static none last 0,18
+19 h 36 br 8.90625,0,0,17 inline relative none last 0,18
+20 h 36 br 8.90625,0,0,17 inline static none last 0,18
+21 h 36 br 8.90625,0,0,17 inline static none last 0,18
+22 h 36 br 8.90625,0,0,17 inline static none last 0,18
+23 h 52 br 8.90625,0,0,33 inline static none last 0,34
+24 h 46 br 8.90625,0,0,17 inline static none last 0,28
+25 h 68 br 58.90625,0,0,17 inline static none last 0,50
+26 h 68 br 58.90625,0,0,17 block static none last 0,50
+27 h 18 br 0,0,0,17 flex static none
+28 h 36 br 48.90625,0,0,17 list-item static none
+29 h 36 br 8.90625,0,0,17 table static none last 0,18

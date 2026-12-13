@@ -923,7 +923,12 @@ type Ext struct {
 	// MathPct set are fractions of their default.
 	MathLen [mathLens]float32
 	MathPct uint8
-	_       [3]uint8
+	// BrDisplay, BrPosition and BrFloat are a <br>'s display, position
+	// and float as it computes them; it is laid out as a line break all
+	// the same, inline, static and not floated.
+	BrDisplay  Display
+	BrPosition Position
+	BrFloat    Float
 
 	// Marker is the style of a list item's ::marker, or 0. Its content,
 	// when MarkerKind is MarkerContent, is the MarkerLen bytes at

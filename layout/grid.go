@@ -73,6 +73,10 @@ type gridTrack struct {
 	collapsed   bool // an empty auto-fit track
 	_           uint8
 	minV, maxV  float32 // a length's px, the fr factor, or fit-content's limit
+	// rem is the part of base the tracks of its set, of which it is the
+	// last, did not share out equally: Blink lays the set out whole but
+	// gives each of its tracks only its share.
+	rem float32
 }
 
 // Sizing modes: laying out at the available size, or finding the
@@ -178,6 +182,8 @@ func (e *engine) gridLayout(n dom.Ref, x, w, y float32) float32 {
 			e.firstBase, e.hasFirst = base, true
 		}
 	}
+	// Its rows end its flow, which it scrolls with its padding after it.
+	e.itemsTop, e.itemsEnd, e.itemsOf = y, y+e.trackSum(&g, 1), n
 	return y + h
 }
 
@@ -187,7 +193,8 @@ func (e *engine) keepTracks(g *gridBox) {
 	for a := range 2 {
 		b.At[a], b.N[a], b.Off[a] = uint32(e.list.GridTracks.Len()), uint32(g.n[a]), uint32(g.off[a])
 		for t := range g.n[a] {
-			e.list.GridTracks.Push(e.gtracks.At(g.t0[a] + t).base)
+			k := e.gtracks.At(g.t0[a] + t)
+			e.list.GridTracks.Push(k.base - k.rem)
 		}
 	}
 	e.list.Grids.Push(b)
@@ -364,6 +371,25 @@ func (g *gridBox) explicitTrack(a int, t int32) (style.GridTrack, bool) {
 		return l.Tracks[t], true
 	}
 	return style.GridTrack{}, false
+}
+
+// setStart reports whether track t of axis a, counted from the explicit
+// grid's start, starts one of Blink's sets: one of grid-template's not
+// after the first of a repeat(), or the first sized by grid-auto-* after
+// them.
+func (g *gridBox) setStart(a int, t int32) bool {
+	templated := func(t int32) (style.GridTrack, bool) {
+		if t < 0 || t >= g.expl[a] {
+			return style.GridTrack{}, false
+		}
+		return g.explicitTrack(a, t)
+	}
+	tr, ok := templated(t)
+	if !ok {
+		_, prev := templated(t - 1)
+		return prev
+	}
+	return !tr.Cont && !(g.repN[a] > 0 && t > g.rep[a] && t < g.rep[a]+g.repN[a]*g.repK[a])
 }
 
 // trackSize makes track t (of the implicit grid) of axis a.
@@ -1001,7 +1027,7 @@ func (e *engine) gridBaselines(g *gridBox) {
 		gi := e.gitems.At(g.g0 + i)
 		gi.shim, gi.last = -1, false
 		it := e.fitems.At(g.f.b0 + i)
-		if it.kind == flexText || it.auto&(autoCross0|autoCross1) != 0 {
+		if it.auto&(autoCross0|autoCross1) != 0 {
 			continue
 		}
 		v := e.gridSelf(g, it, 1)
@@ -1070,7 +1096,7 @@ func (e *engine) sizeAxis(g *gridBox, a int) {
 		if k.collapsed {
 			continue
 		}
-		k.base, k.limit = 0, posInf
+		k.base, k.limit, k.rem = 0, posInf, 0
 		if k.minK == style.TrackLength {
 			k.base = k.minV
 		}
@@ -1244,16 +1270,62 @@ func (e *engine) sizeAxis(g *gridBox, a int) {
 	}
 	if avail != style.Auto && (content == style.BoxNormal || content == style.BoxStretch) {
 		if free := avail - e.trackSum(g, a); free > 0.01 {
+			grows := func(t int) bool { k := tr(t); return k.maxK == style.TrackAuto && !k.collapsed }
 			autos := 0
 			for t := range n {
-				if k := tr(t); k.maxK == style.TrackAuto && !k.collapsed {
+				if grows(t) {
 					autos++
 				}
 			}
-			for t := range n {
-				if k := tr(t); k.maxK == style.TrackAuto && !k.collapsed {
-					k.base += free / float32(autos)
+			// Blink sizes runs of tracks as sets: one per track of the
+			// template, its repeat() one, and one per run of the others,
+			// split where an item starts or ends. Each set takes the
+			// LayoutUnits left over the tracks left, truncated, and its
+			// tracks equal shares of its size, truncated.
+			startV := pagemem.MakeVec[bool](e.scratch, n+1)
+			starts := startV.Slice()
+			for i := range e.fitems.Len() - g.f.b0 {
+				gi := e.gitems.At(g.g0 + i)
+				sp := gi.span[a]
+				from, to := min(max(sp[0], 0), int32(n)), min(max(sp[1], 0), int32(n))
+				starts[from], starts[to] = true, true
+				if gi.sub&(1<<a) != 0 {
+					// A subgrid's items, at any of its lines, split them too.
+					for t := from; t < to; t++ {
+						starts[t] = true
+					}
 				}
+			}
+			for t := range n {
+				if g.sub.on[a] || g.setStart(a, int32(t)-g.off[a]) {
+					starts[t] = true
+				}
+			}
+			left := int64(luTrunc(free))
+			for t := 0; t < n; {
+				if !grows(t) {
+					t++
+					continue
+				}
+				u := t + 1
+				for u < n && !starts[u] && grows(u) {
+					u++
+				}
+				k := int64(u - t)
+				share := left * k / int64(autos)
+				left, autos = left-share, autos-int(k)
+				var sum float32
+				for v := t; v < u; v++ {
+					sum += tr(v).base
+				}
+				total := int64(luTrunc(sum)) + share
+				each := float32(total/k) / 64
+				for ; t < u; t++ {
+					tr(t).base = each
+				}
+				last := tr(u - 1)
+				last.rem = float32(total%k) / 64
+				last.base += last.rem
 			}
 		}
 	}
@@ -1288,6 +1360,9 @@ func (e *engine) gridDistribute(g *gridBox, a int, sp [2]int32, want float32, li
 	if extra <= 0 || count == 0 {
 		return
 	}
+	// Each track takes the LayoutUnits left over the tracks left,
+	// truncated, as Blink shares them.
+	left := luTrunc(extra)
 	for t := sp[0]; t < sp[1]; t++ {
 		k := tr(t)
 		kind := k.minK
@@ -1297,17 +1372,19 @@ func (e *engine) gridDistribute(g *gridBox, a int, sp [2]int32, want float32, li
 		if kind == style.TrackLength || kind == style.TrackFr || k.collapsed {
 			continue
 		}
+		share := left / int32(count)
+		left, count = left-share, count-1
 		if limits {
 			// An infinite growth limit grows from the base size.
 			if k.limit == posInf {
 				k.limit = k.base
 			}
-			k.limit += extra / float32(count)
+			k.limit += float32(share) / 64
 			if k.maxK == style.TrackFit {
 				k.limit = min(k.limit, max(k.maxV, k.base))
 			}
 		} else {
-			k.base += extra / float32(count)
+			k.base += float32(share) / 64
 			k.limit = max(k.limit, k.base)
 		}
 	}
@@ -1455,12 +1532,19 @@ func (e *engine) alignTracks(g *gridBox, a int, size float32) {
 }
 
 // gridSelf is item it's justify-self or align-self, falling back to the
-// container's justify-items or align-items.
+// container's justify-items or align-items, which an anonymous item, of
+// text, takes.
 func (e *engine) gridSelf(g *gridBox, it *flexItem, a int) style.BoxAlign {
-	x := e.styleOf(it.node).X(e.mem)
-	v, items := x.JustifySelf, g.f.x.JustifyItems
+	v, items := style.BoxNormal, g.f.x.JustifyItems
 	if a == 1 {
-		v, items = x.AlignSelf, g.f.x.AlignItems
+		items = g.f.x.AlignItems
+	}
+	if it.kind != flexText {
+		x := e.styleOf(it.node).X(e.mem)
+		v = x.JustifySelf
+		if a == 1 {
+			v = x.AlignSelf
+		}
 	}
 	if v == style.BoxNormal {
 		v = items
@@ -1470,9 +1554,6 @@ func (e *engine) gridSelf(g *gridBox, it *flexItem, a int) style.BoxAlign {
 
 // gridAlign is how item it aligns in axis a, with normal resolved.
 func (e *engine) gridAlign(g *gridBox, it *flexItem, a int) style.BoxAlign {
-	if it.kind == flexText {
-		return style.BoxStretch
-	}
 	v := e.gridSelf(g, it, a)
 	switch {
 	case v == style.BoxLastBaseline && a == 0:
@@ -1486,7 +1567,7 @@ func (e *engine) gridAlign(g *gridBox, it *flexItem, a int) style.BoxAlign {
 		v = style.BoxStretch
 		if it.kind == flexReplaced {
 			v = style.BoxStart
-		} else if r, _ := e.ratio(e.styleOf(it.node)); r > 0 && a == 1 {
+		} else if r, _ := e.ratio(e.itemStyle(it)); r > 0 && a == 1 {
 			v = style.BoxStart
 		}
 	}
@@ -1668,12 +1749,14 @@ func (e *engine) gridPlaceItems(g *gridBox, x, y float32) (base float32, hasBase
 }
 
 // place is the offset of a box size long, with margins m0 and m1 (auto if
-// a0, a1), aligned by v in an area long.
+// a0, a1), aligned by v in an area long. Blink halves the space left in
+// LayoutUnits, cutting toward zero.
 func place(a0, a1 bool, v style.BoxAlign, area, size, m0, m1 float32) float32 {
 	free := area - size - m0 - m1
+	half := func(f float32) float32 { return float32(luTrunc(f)/2) / 64 }
 	switch {
 	case a0 && a1:
-		return m0 + max(free, 0)/2
+		return m0 + half(max(free, 0))
 	case a0:
 		return m0 + max(free, 0)
 	case a1:
@@ -1681,7 +1764,7 @@ func place(a0, a1 bool, v style.BoxAlign, area, size, m0, m1 float32) float32 {
 	}
 	switch v {
 	case style.BoxCenter:
-		return m0 + free/2
+		return m0 + half(free)
 	case style.BoxEnd, style.BoxFlexEnd, style.BoxRight:
 		return m0 + free
 	}

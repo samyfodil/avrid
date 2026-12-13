@@ -37,7 +37,7 @@ func barColors(dark bool) (track, ink, inkHover uint32) {
 // at the edges of its padding box (px, py, pw, ph), whose content is
 // extent tall, scrolled to left and top, their parts hovered and pressed
 // looks (see BarLook), and returns the commands of their thumbs.
-func (e *engine) scrollBars(s *style.Style, px, py, pw, ph, extent float32, left, top int32, looks [2][2]BarPart) (thumbs [2][2]uint32) {
+func (e *engine) scrollBars(s *style.Style, px, py, pw, ph, extent float32, k *Scroller, looks [2][2]BarPart) (thumbs [2][2]uint32) {
 	gx, gy := s.Gutters()
 	if gx == 0 && gy == 0 {
 		return thumbs
@@ -50,7 +50,12 @@ func (e *engine) scrollBars(s *style.Style, px, py, pw, ph, extent float32, left
 		vx, hx = px, px+gx
 	}
 	total := extent + s.Pad[style.Top] + s.Pad[style.Bottom] - gy
-	thumbs = e.drawBars(vx, hx, py, pw-gx, ph-gy, gx, gy, total, e.scrollW(s, px, pw), s.RTL(), s.Scheme == style.SchemeDark, left, top, looks)
+	totalW, rtl, up := e.scrollW(s, px, pw, s.RTL()), s.RTL(), false
+	var left, top int32
+	if k != nil {
+		total, totalW, rtl, up, left, top = float32(k.ScrollH), float32(k.ScrollW), k.RevX, k.RevY, k.Left, k.Top
+	}
+	thumbs = e.drawBars(vx, hx, py, pw-gx, ph-gy, gx, gy, total, totalW, rtl, up, s.Scheme == style.SchemeDark, left, top, looks)
 	e.list.setKey(key)
 	return thumbs
 }
@@ -64,22 +69,26 @@ func (e *engine) viewportBars(w, h, gx, gy, extent float32) {
 	g := e.newGroup(0, phaseOutline, math.MaxInt32, 255, true)
 	key := e.list.key
 	e.list.setKey(g*nPhases + phaseInline)
-	e.drawBars(w-gx, 0, 0, w-gx, h-gy, gx, gy, extent, e.right, false, e.list.DarkBars, 0, 0, [2][2]BarPart{})
+	e.drawBars(w-gx, 0, 0, w-gx, h-gy, gx, gy, extent, e.right, false, false, e.list.DarkBars, 0, 0, [2][2]BarPart{})
 	e.list.setKey(key)
 }
 
 // drawBars draws a vertical bar gx wide at x vx and a horizontal one gy
 // tall from x hx, around a scrollport at y py, w by h, whose content is
 // total tall and totalW wide, scrolled to left and top from where it
-// starts, which for a right-to-left one is the right, with the parts of
-// each hovered and pressed in looks, in dark colors with dark; it returns
-// the commands of their thumbs.
-func (e *engine) drawBars(vx, hx, py, w, h, gx, gy, total, totalW float32, rtl, dark bool, left, top int32, looks [2][2]BarPart) (thumbs [2][2]uint32) {
+// starts, which with rtl is the right and with up the bottom, with the
+// parts of each hovered and pressed in looks, in dark colors with dark;
+// it returns the commands of their thumbs.
+func (e *engine) drawBars(vx, hx, py, w, h, gx, gy, total, totalW float32, rtl, up, dark bool, left, top int32, looks [2][2]BarPart) (thumbs [2][2]uint32) {
 	x0, y0, hx0 := snap(vx), snap(py), snap(hx)
 	sw, sh := snap(hx+w)-hx0, snap(py+h)-y0
 	tx, ty := int32(gx), int32(gy)
 	if tx > 0 {
-		thumbs[0] = e.scrollBar(x0, y0, sh, tx, true, sh, snap(total), top, looks[0][0], looks[0][1], dark)
+		pos := top
+		if up {
+			pos += max(snap(total)-sh, 0)
+		}
+		thumbs[0] = e.scrollBar(x0, y0, sh, tx, true, sh, snap(total), pos, looks[0][0], looks[0][1], dark)
 	}
 	if ty > 0 {
 		pos := left
@@ -393,6 +402,10 @@ type Scroller struct {
 	Gx, Gy               int32
 	OverflowX, OverflowY uint8
 	RTL                  bool
+	// RevX and RevY say it scrolls from its right or its bottom edge: its
+	// content overflows to the left of or above where it starts, and its
+	// Left or Top count below 0 (see scrollsFrom).
+	RevX, RevY bool
 	// Dark is set where its used color scheme is dark, for its bars.
 	Dark bool
 	// OverX and OverY say its content overflows it, their sizes rounded
@@ -419,11 +432,24 @@ func (e *engine) scrollContent(bs *boxState, s *style.Style, px, py, pw, ph floa
 	k := Scroller{Node: bs.node, W: snap(hx+pw-gx) - x, H: snap(py+ph-gy) - y, Gx: int32(gx), Gy: int32(gy),
 		OverflowX: s.OverflowX(), OverflowY: s.OverflowY(), RTL: s.RTL(), Dark: s.Scheme == style.SchemeDark,
 		c0: uint32(max(bs.clipAt, bs.maskAt)) + 1, c1: uint32(e.list.Cmds.Len()), port: e.ports.At(int(e.port)).mark}
+	k.RevX, k.RevY = e.scrollsFrom(bs.node, s)
 	sh := bs.extent + s.Pad[style.Top] + s.Pad[style.Bottom] - gy
+	if k.RevY {
+		// It scrolls up from its scrollport's bottom, to the top of its
+		// items with its padding after them, or of what overflows them.
+		bottom := py + ph - gy
+		sh = 0
+		if e.top != posInf {
+			sh = bottom - e.top
+		}
+		if bs.itemsTop != posInf {
+			sh = max(sh, bottom-bs.itemsTop+s.Pad[style.Top])
+		}
+	}
 	k.ScrollH = max(snap(sh), k.H)
 	k.OverY = snap(sh) > snap(ph-gy)
 	k.ScrollW = k.W
-	if w := e.scrollW(s, px, pw); w > negInf {
+	if w := e.scrollW(s, px, pw, k.RevX); w > negInf {
 		k.ScrollW = max(snap(w), k.W)
 		k.OverX = snap(w) > snap(pw-gx)
 	}
@@ -442,13 +468,13 @@ func (e *engine) scrollContent(bs *boxState, s *style.Style, px, py, pw, ph floa
 }
 
 // scrollW is how wide what a box of style s and padding box from px, pw
-// wide, scrolls is: from where its scrollport starts, at its left or, in
-// right-to-left text, which overflows to the left, at its right, to the
-// far edge of the content laid out in it and the padding there; negInf
-// if nothing is laid out in it.
-func (e *engine) scrollW(s *style.Style, px, pw float32) float32 {
+// wide, scrolls is: from where its scrollport starts, at its left or, if
+// it scrolls from its right (fromRight), at its right, to the far edge of
+// the content laid out in it and the padding there; negInf if nothing is
+// laid out in it.
+func (e *engine) scrollW(s *style.Style, px, pw float32, fromRight bool) float32 {
 	gx, _ := s.Gutters()
-	if s.RTL() {
+	if fromRight {
 		if e.left == posInf {
 			return negInf
 		}
@@ -467,21 +493,46 @@ func (k *Scroller) Content() (lo, hi uint32) { return k.c0, k.c1 }
 // Clamp is (left, top) kept within what k scrolls.
 func (k *Scroller) Clamp(left, top int32) (int32, int32) {
 	mx, my := max(k.ScrollW-k.W, 0), max(k.ScrollH-k.H, 0)
-	if k.RTL {
+	if k.RevX {
 		left = min(max(left, -mx), 0)
 	} else {
 		left = min(max(left, 0), mx)
 	}
+	if k.RevY {
+		return left, min(max(top, -my), 0)
+	}
 	return left, min(max(top, 0), my)
+}
+
+// scrollsFrom reports whether box n of style s, which scrolls its
+// overflow, scrolls from its right and from its bottom edge, as Chrome has
+// it: from the right in right-to-left text, and in a flex container whose
+// items or lines run the other way across, rows reversed or columns
+// wrapped in reverse; from the bottom in one whose items run up, columns
+// reversed, or whose lines do, rows wrapped in reverse.
+func (e *engine) scrollsFrom(n dom.Ref, s *style.Style) (right, bottom bool) {
+	right = s.RTL()
+	if s.Flags&style.FlexBox == 0 || e.isGrid(n) {
+		return right, false
+	}
+	dir, wrapRev := s.Flex&style.FlexDirection, s.Flex&style.FlexWrapReverse != 0
+	if dir == style.FlexRow || dir == style.FlexRowReverse {
+		return right != (dir == style.FlexRowReverse), wrapRev
+	}
+	return right != wrapRev, dir == style.FlexColumnReverse
 }
 
 // bar is k's vertical or horizontal scroll bar, at (0, 0).
 func (k *Scroller) bar(vert bool) Bar {
 	if vert {
-		return Bar{Length: k.H, Thick: k.Gx, Vertical: true, Visible: k.H, Total: k.ScrollH, Pos: k.Top, Dark: k.Dark}
+		pos := k.Top
+		if k.RevY {
+			pos += max(k.ScrollH-k.H, 0)
+		}
+		return Bar{Length: k.H, Thick: k.Gx, Vertical: true, Visible: k.H, Total: k.ScrollH, Pos: pos, Dark: k.Dark}
 	}
 	pos := k.Left
-	if k.RTL {
+	if k.RevX {
 		pos += max(k.ScrollW-k.W, 0)
 	}
 	return Bar{Length: k.W, Thick: k.Gy, Visible: k.W, Total: k.ScrollW, Pos: pos, Dark: k.Dark}

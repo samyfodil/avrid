@@ -208,10 +208,16 @@ func (e *engine) collect(n dom.Ref) {
 	if d.NS(n) == dom.NSHTML {
 		switch d.Tag(n) {
 		case dom.TagBr:
+			// Blink's break, a control item, takes the metrics of the box
+			// it is in, not its own; only its clear is its own.
+			ps := e.aux(d.Parent(n))
+			if ps == 0 {
+				ps = sr
+			}
 			if e.hits {
 				e.inText = n
 			}
-			e.push(item{kind: itemBreak, style: sr})
+			e.push(item{kind: itemBreak, style: ps, n: uint32(s.Clear)})
 			e.inText = 0
 			return
 		case dom.TagWbr:
@@ -1249,8 +1255,8 @@ func (l *liner) softBreak(i, to int) float32 {
 
 // breakLine ends the line at forced break item brk-1, once the words
 // before it are placed; an empty line takes the height of style record
-// empty.
-func (l *liner) breakLine(brk int32, empty pagemem.Ref) {
+// empty. The next line starts below the floats clear clears.
+func (l *liner) breakLine(brk int32, empty pagemem.Ref, clear style.Clear) {
 	l.commit()
 	l.brk = brk
 	l.y += l.e.placeLine(l, l.start, l.e.line.Len(), empty)
@@ -1258,8 +1264,8 @@ func (l *liner) breakLine(brk int32, empty pagemem.Ref) {
 	l.e.line.Truncate(l.start)
 	l.chunk, l.lineW, l.hasSpace, l.tall = l.start, 0, false, 0
 	l.fl = 0
-	if c := l.e.style(empty).Clear; empty != 0 && c != style.ClearNone {
-		l.y = max(l.y, l.e.clearY(c))
+	if clear != style.ClearNone {
+		l.y = max(l.y, l.e.clearY(clear))
 	}
 	l.newLine()
 }
@@ -1354,7 +1360,7 @@ func (l *liner) fill(from, to int, w float32) {
 				}
 			}
 		case itemBreak:
-			l.breakLine(int32(i)+1, it.style)
+			l.breakLine(int32(i)+1, it.style, style.Clear(it.n))
 			l.para++
 		case itemWbr:
 			l.hyphen = l.softBreak(i, to)
@@ -2181,7 +2187,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		dx += l.w - lineW
 	}
 	if !e.dry {
-		e.left, e.right, e.bottom = min(e.left, dx), max(e.right, dx+lineW), max(e.bottom, top+above+below)
+		e.left, e.right, e.top, e.bottom = min(e.left, dx), max(e.right, dx+lineW), min(e.top, top), max(e.bottom, top+above+below)
 		if ell != nil {
 			e.left, e.right = min(e.left, dx+ellX), max(e.right, dx+ellX+ellW)
 		}

@@ -1094,6 +1094,11 @@ func (r *Runtime) host() wjs.Value {
 		coll := node(c, 0).NewCollection(page.CollectionKind(num(c, 1)), str(c, 2))
 		return r.collectionObject(coll, c.Argument(3).ToBoolean(), c.Argument(4), r.wrapIn(c.This))
 	})
+	// tokenList(el, attr, proto) is el's DOMTokenList of attribute attr,
+	// of prototype proto, whose indexed properties are its tokens.
+	set("tokenList", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.vm.NewInterceptedObject(nil, tokenIndexed{r: r, el: node(c, 0), attr: str(c, 1)}, c.Argument(2))
+	})
 	// staticList(handles, nodes, proto) is a collection of the nodes of
 	// handles that never changes, a NodeList if nodes.
 	set("staticList", func(c wjs.FunctionCall) (wjs.Value, error) {

@@ -682,7 +682,7 @@ func (e *engine) colSlices(s *style.Style, bg int, x, top, w, bottom float32) bo
 		e.colDecorate(s, bg, x, top, w, bottom, ka, kb, &starts)
 		return true
 	}
-	e.left, e.right, e.bottom = min(e.left, x), max(e.right, x+w), max(e.bottom, bottom)
+	e.left, e.right, e.top, e.bottom = min(e.left, x), max(e.right, x+w), min(e.top, top), max(e.bottom, bottom)
 	key := e.list.key
 	e.list.setKey(e.own)
 	lo := e.list.borders()

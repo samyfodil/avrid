@@ -312,3 +312,22 @@ func TestDarkScrollBarsChrome(t *testing.T) {
 		})
 	}
 }
+
+// TestReversedScrollChrome checks flex containers that scroll from their
+// bottom or right against Chrome 143, run with its scroll bars shown:
+// columns reversed, rows reversed, rows wrapped in reverse, one scrolled
+// partway up from its bottom and one reversed in right-to-left text, with
+// their bars and thumbs where they start.
+func TestReversedScrollChrome(t *testing.T) {
+	page, err := os.ReadFile("testdata/viewbar/reversed.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 420, Height: 320}, map[string]string{"/": string(page)})
+	if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if d := nearShotBy(t, p, "testdata/viewbar/reversed.png", nil); d != "" {
+		t.Error(d)
+	}
+}

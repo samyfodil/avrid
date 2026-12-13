@@ -80,8 +80,16 @@ func (e *engine) inlineBlock(n dom.Ref, s *style.Style, avail float32, kind uint
 	e.inlineBase = ib
 	h = s.Margin[style.Top] + bh + s.Margin[style.Bottom]
 	asc = h
-	if hasBase && !scrolls(s) && !e.contained(s) {
-		asc = base
+	if hasBase && !e.contained(s) {
+		switch {
+		case !scrolls(s):
+			asc = base
+		case s.Flags&style.FlexBox != 0:
+			// A flex or grid scroll container keeps its items' baseline,
+			// within its border box; a block one stands on its bottom
+			// margin edge.
+			asc = min(max(base, s.Margin[style.Top]), s.Margin[style.Top]+bh)
+		}
 	}
 	return ml + cw + hx + mr, h, asc
 }

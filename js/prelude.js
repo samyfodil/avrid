@@ -2229,28 +2229,28 @@ def(Text.prototype, slottable);
 
 // ── elements ────────────────────────────────────────────────────────────
 
-// A DOMTokenList is the tokens of attribute attr of el; supported, a set of
-// lowercase tokens, is those supports finds, where the attribute has them.
-// attrTokens are the tokens the attribute holds, which setAttrTokens writes.
+// A DOMTokenList is the tokens of attribute attr of el, which its indexed
+// properties are; supported, a set of lowercase tokens, is those supports
+// finds, where the attribute has them. attrTokens are the tokens the
+// attribute holds, which setAttrTokens writes.
 const attrTokens = (el, attr) => (el.getAttribute(attr) || '').split(/[ \t\n\f\r]+/).filter(Boolean);
 const setAttrTokens = (el, attr, list) => el.setAttribute(attr, [...new Set(list)].join(' '));
+const tokenState = S.tokenState ??= new WeakMap(); // DOMTokenList → [el, attr, supported]
+const tokensOf = l => tokenState.get(l) ?? (() => { throw new TypeError('Illegal invocation'); })();
 class DOMTokenList {
-	#el; #attr; #supported;
-	constructor(key, el, attr, supported) {
-		if (key !== made) illegal('DOMTokenList');
-		this.#el = el;
-		this.#attr = attr;
-		this.#supported = supported;
+	constructor() { illegal('DOMTokenList'); }
+	get length() { return new Set(attrTokens(...tokensOf(this))).size; }
+	get value() { const [el, attr] = tokensOf(this); return el.getAttribute(attr) || ''; }
+	set value(v) { const [el, attr] = tokensOf(this); el.setAttribute(attr, String(v)); }
+	item(i) { return [...new Set(attrTokens(...tokensOf(this)))][i >>> 0] ?? null; }
+	contains(t) { return attrTokens(...tokensOf(this)).includes(String(t)); }
+	add(...ts) {
+		const [el, attr] = tokensOf(this);
+		setAttrTokens(el, attr, [...attrTokens(el, attr), ...ts.map(String)]);
 	}
-	get length() { return new Set(attrTokens(this.#el, this.#attr)).size; }
-	get value() { return this.#el.getAttribute(this.#attr) || ''; }
-	set value(v) { this.#el.setAttribute(this.#attr, String(v)); }
-	item(i) { return [...new Set(attrTokens(this.#el, this.#attr))][i] ?? null; }
-	contains(t) { return attrTokens(this.#el, this.#attr).includes(String(t)); }
-	add(...ts) { setAttrTokens(this.#el, this.#attr, [...attrTokens(this.#el, this.#attr), ...ts.map(String)]); }
 	remove(...ts) {
-		const rm = new Set(ts.map(String));
-		setAttrTokens(this.#el, this.#attr, attrTokens(this.#el, this.#attr).filter(t => !rm.has(t)));
+		const [el, attr] = tokensOf(this), rm = new Set(ts.map(String));
+		setAttrTokens(el, attr, attrTokens(el, attr).filter(t => !rm.has(t)));
 	}
 	toggle(t, force = undefined) {
 		t = String(t);
@@ -2262,31 +2262,39 @@ class DOMTokenList {
 	}
 	replace(a, b) {
 		if (!this.contains(a)) return false;
-		setAttrTokens(this.#el, this.#attr, attrTokens(this.#el, this.#attr).map(t => t === String(a) ? String(b) : t));
+		const [el, attr] = tokensOf(this);
+		setAttrTokens(el, attr, attrTokens(el, attr).map(t => t === String(a) ? String(b) : t));
 		return true;
 	}
 	supports(t) {
-		if (!this.#supported) throw new TypeError("Failed to execute 'supports' on 'DOMTokenList': DOMTokenList has no supported tokens.");
-		return this.#supported.has(String(t).toLowerCase());
+		const supported = tokensOf(this)[2];
+		if (!supported) throw new TypeError("Failed to execute 'supports' on 'DOMTokenList': DOMTokenList has no supported tokens.");
+		return supported.has(String(t).toLowerCase());
 	}
-	forEach(fn, self = undefined) { [...new Set(attrTokens(this.#el, this.#attr))].forEach(fn, self); }
 	toString() { return this.value; }
 }
-// tokenView is list's tokens as an array-like read when indexed, which
-// Array's iterators walk as Web IDL's iterate a value iterable: live.
-const tokenView = list => new Proxy({}, { get: (_, k) => k === 'length' ? list.length : list.item(Number(k)) });
 Object.defineProperties(DOMTokenList.prototype, {
-	entries: method({ entries() { return Array.prototype.entries.call(tokenView(this)); } }.entries),
-	keys: method({ keys() { return Array.prototype.keys.call(tokenView(this)); } }.keys),
-	values: method({ values() { return Array.prototype.values.call(tokenView(this)); } }.values),
+	entries: method(Array.prototype.entries), keys: method(Array.prototype.keys), values: method(Array.prototype.values),
+	forEach: method(Array.prototype.forEach), [Symbol.iterator]: method(Array.prototype.values),
 });
-Object.defineProperty(DOMTokenList.prototype, Symbol.iterator, method(DOMTokenList.prototype.values));
+// Chrome lists its iterable's methods first, then its attributes, then
+// its operations by name.
+for (const k of ['length', 'value', 'add', 'contains', 'item', 'remove', 'replace', 'supports', 'toggle', 'toString']) {
+	const d = Object.getOwnPropertyDescriptor(DOMTokenList.prototype, k);
+	delete DOMTokenList.prototype[k];
+	Object.defineProperty(DOMTokenList.prototype, k, d);
+}
 // tokenList is el's one DOMTokenList of attribute attr.
 const tokenLists = S.tokenLists ??= new WeakMap();
 const tokenList = (el, attr, supported) => {
 	let m = tokenLists.get(el);
 	if (!m) tokenLists.set(el, m = {});
-	return m[attr] ??= new DOMTokenList(made, el, attr, supported);
+	let l = m[attr];
+	if (!l) {
+		l = m[attr] = h.tokenList(ref(el), attr, DOMTokenList.prototype);
+		tokenState.set(l, [el, attr, supported]);
+	}
+	return l;
 };
 
 // parseStyle splits declaration text into its declarations, in order,

@@ -25,7 +25,10 @@ const (
 type GridTrack struct {
 	MinPx, MinPct, MaxPx, MaxPct float32
 	MinKind, MaxKind             TrackKind
-	_                            [2]uint8
+	// Cont marks a track after the first of a repeat() of a count,
+	// which Blink sizes with it as one set.
+	Cont bool
+	_    uint8
 }
 
 // GridName names line Line of a track list (0 is the first): Hash is the
@@ -289,6 +292,9 @@ func (a *applier) repeat(r *reader, b *gridBuilder, auto bool, l *lengths) bool 
 			}
 		}
 		b.n += n
+	}
+	for i := start + 1; i < b.n; i++ {
+		b.tracks[i].Cont = true
 	}
 	return true
 }

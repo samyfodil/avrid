@@ -1,0 +1,17 @@
+<!doctype html>
+<style>body { margin: 8px; font: 16px sans-serif } body > div { margin-bottom: 10px } .b { width: 100px; height: 50px; overflow: auto } .f { display: flex; align-items: baseline } .f > .b { width: 80px; border: 5px solid; padding-bottom: 10px }</style>
+<div>base <div class=b style="display: inline-flex"><div style="flex-shrink: 0">x</div></div> after</div>
+<div>base <div class=b style="display: inline-flex; border: 5px solid; padding-bottom: 10px"><div style="flex-shrink: 0; margin-top: 100px">x</div></div> after</div>
+<div>base <div class=b style="display: inline-flex; border: 5px solid; padding-top: 10px"><div style="flex-shrink: 0; margin-top: -40px">x</div></div> after</div>
+<div>base <div class=b style="display: inline-grid; border: 5px solid; padding-bottom: 10px"><div style="margin-top: 100px">x</div></div> after</div>
+<div>base <div class=b style="display: inline-flex; border: 3px solid; margin-bottom: 6px"></div> after</div>
+<div>base <div class=b style="display: inline-flex; border: 3px solid; margin-bottom: 6px"><div style="flex-shrink: 0; height: 300px"></div></div> after</div>
+<div>base <div class=b style="display: inline-flex; flex-direction: column; border: 3px solid"><div style="flex-shrink: 0; height: 20px"></div><div style="flex-shrink: 0">x</div><div style="flex-shrink: 0; height: 300px"></div></div> after</div>
+<div>base <div class=b style="display: inline-flex; overflow: visible"><div style="flex-shrink: 0; margin-top: 100px">x</div></div> after</div>
+<div>base <div class=b style="display: inline-flex; overflow: hidden; border: 5px solid; padding-bottom: 10px"><div style="flex-shrink: 0; margin-top: 100px">x</div></div> after</div>
+<div>base <div class=b style="display: inline-flex; overflow: clip; border: 5px solid; padding-bottom: 10px"><div style="flex-shrink: 0; margin-top: 100px">x</div></div> after</div>
+<div>base <div class=b style="display: inline-block; border: 5px solid; padding-bottom: 10px; margin-bottom: 4px"><div style="margin-top: 100px">x</div></div> after</div>
+<div class=f>t <div class=b style="display: flex"><div style="flex-shrink: 0; margin-top: 100px">x</div></div></div>
+<div class=f>t <div class=b><div style="margin-top: 100px">x</div></div></div>
+<div class=f>t <div class=b style="display: grid"><div style="margin-top: -40px">x</div></div></div>
+<div class=f style="display: grid; grid-template-columns: auto auto">t <div class=b style="display: flex"><div style="flex-shrink: 0; margin-top: 100px">x</div></div></div>

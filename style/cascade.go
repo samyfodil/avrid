@@ -1900,6 +1900,14 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	if out.Display == DisplayContents {
 		c.contents = true
 	}
+	if pseudo == css.PseudoElementNone && out.Display != DisplayNone && out.Display != DisplayContents &&
+		(out.Display != DisplayInline || out.Position != PosStatic || out.Float != FloatNone) && c.doc.IsHTML(n, dom.TagBr) {
+		// Blink lays a <br> out as text, a line break, whatever it
+		// computes.
+		c.outX.BrDisplay, c.outX.BrPosition, c.outX.BrFloat, a.xset = out.Display, out.Position, out.Float, true
+		out.Display, out.Position, out.Float = DisplayInline, PosStatic, FloatNone
+		out.Flags &^= FlexItem | InlineStatic
+	}
 	// Decorations are drawn across the text of the boxes in the
 	// decorating box's flow, not of atomic inlines, floats or absolutely
 	// positioned boxes, which start their own.

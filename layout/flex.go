@@ -220,9 +220,16 @@ func (e *engine) flexLayout(n dom.Ref, x, w, y float32) float32 {
 }
 
 // flexItemBox reports whether child c of a flex container is an element
-// with a box of its own.
+// with a box of its own. A <br> is not: Blink lays it out as text, a line
+// break in the run of text around it.
 func (e *engine) flexItemBox(f *flexBox, c dom.Ref) bool {
-	return e.isElement(c) && !e.skipped(f.n, c) && !e.isLegendOf(f.n, c)
+	return e.isElement(c) && !e.doc.IsHTML(c, dom.TagBr) && !e.skipped(f.n, c) && !e.isLegendOf(f.n, c)
+}
+
+// inRun reports whether child c of a flex or grid container goes in the
+// run of text it is in: text, or a <br>.
+func (e *engine) inRun(parent, c dom.Ref) bool {
+	return (e.doc.Kind(c) == dom.KindText || e.doc.IsHTML(c, dom.TagBr)) && !e.skipped(parent, c)
 }
 
 // flexCollect lists the container's in-flow items, each run of text with
@@ -258,7 +265,7 @@ func (e *engine) flexCollect(f *flexBox) {
 		base := e.items.Len()
 		e.inSpace = true
 		for ; c != 0 && !e.flexItemBox(f, c); c = d.Next(c) {
-			if d.Kind(c) == dom.KindText && !e.skipped(f.n, c) {
+			if e.inRun(f.n, c) {
 				e.collect(c)
 			}
 			idx++
@@ -471,11 +478,14 @@ func minMaxHeight(s *style.Style) (mn, mx float32) {
 }
 
 // whiteRun reports whether the text of children [from, to) of a flex or
-// grid container is all white space, which makes no anonymous item
-// whatever white-space says.
+// grid container is all white space, without a <br>, which makes no
+// anonymous item whatever white-space says.
 func (e *engine) whiteRun(from, to dom.Ref) bool {
 	for c := from; c != to; c = e.doc.Next(c) {
-		if e.doc.Kind(c) == dom.KindText && !blank(e.doc.Data(c)) {
+		switch {
+		case e.doc.Kind(c) == dom.KindText && !blank(e.doc.Data(c)):
+			return false
+		case e.doc.IsHTML(c, dom.TagBr) && e.styleOf(c).Display != style.DisplayNone:
 			return false
 		}
 	}
@@ -488,7 +498,7 @@ func (e *engine) collectRun(f *flexBox, it *flexItem) int {
 	base := e.items.Len()
 	e.inSpace = true
 	for c := it.node; c != it.end; c = e.doc.Next(c) {
-		if e.doc.Kind(c) == dom.KindText && !e.skipped(f.n, c) {
+		if e.inRun(f.n, c) {
 			e.collect(c)
 		}
 	}
@@ -931,7 +941,7 @@ func (e *engine) flexBaseline(f *flexBox) (float32, bool) {
 func (e *engine) flexEmit(f *flexBox, x, y, h float32) {
 	d := e.doc
 	c, idx := d.FirstChild(f.n), int32(0)
-	bottom, items := y+h, float32(negInf)
+	bottom, items, top := y+h, float32(negInf), float32(posInf)
 	for i := f.b0; i < e.fitems.Len(); i++ {
 		it := *e.fitems.At(i)
 		for ; c != 0 && idx < it.idx; c, idx = d.Next(c), idx+1 {
@@ -944,7 +954,7 @@ func (e *engine) flexEmit(f *flexBox, x, y, h float32) {
 			}
 			e.layoutItem(f, i, x+it.pm+it.mm0, y+it.pc+it.cm0, it.main, ch)
 			bottom = max(bottom, y+it.pc+it.cm0+it.cross)
-			items = max(items, y+it.pc+it.outerCross())
+			items, top = max(items, y+it.pc+it.outerCross()), min(top, y+it.pc)
 		} else {
 			ch := it.main
 			if !f.mainDefinite && it.main == it.hyp && e.heightOf(e.itemStyle(&it)) == style.Auto {
@@ -952,13 +962,13 @@ func (e *engine) flexEmit(f *flexBox, x, y, h float32) {
 			}
 			e.layoutItem(f, i, x+it.pc+it.cm0, y+it.pm+it.mm0, it.cross, ch)
 			bottom = max(bottom, y+it.pm+it.mm0+it.main)
-			items = max(items, y+it.pm+it.outer())
+			items, top = max(items, y+it.pm+it.outer()), min(top, y+it.pm)
 		}
 	}
 	for ; c != 0; c = d.Next(c) {
 		e.flexAbs(f, c, x, y, h)
 	}
-	e.itemsEnd, e.itemsOf = items, f.n
+	e.itemsTop, e.itemsEnd, e.itemsOf = top, items, f.n
 	if bottom > y+h && e.xformRec == 0 {
 		// Items below the container overflow it, and the page grows.
 		e.list.add(cmdExtent, snap(x), snap(y), 1, snap(bottom)-snap(y), 0, 0)
@@ -1318,6 +1328,11 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 		bh, _, _ = e.blockAt(it.node, s, kindAtomic, bx, by, cw, ch)
 		content = e.extent
 		asc = e.firstBase - by
+		if scrolls(s) {
+			// A scroll container's baselines are within its border box.
+			asc = min(max(asc, 0), bh)
+			e.base = min(max(e.base, by), by+bh)
+		}
 	}
 	hasAsc = e.hasFirst
 	switch {
@@ -1366,7 +1381,7 @@ func (e *engine) flexSizes(n dom.Ref) (mn, mx float32) {
 		e.inSpace = true
 		start := c
 		for ; c != 0 && !e.flexItemBox(&f, c); c = d.Next(c) {
-			if d.Kind(c) == dom.KindText && !e.skipped(n, c) {
+			if e.inRun(n, c) {
 				e.collect(c)
 			}
 		}

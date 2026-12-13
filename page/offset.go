@@ -157,9 +157,10 @@ func (n Node) Client() (w, h float64) {
 
 // ScrollSize is n's scrollWidth and scrollHeight for a box that does
 // not scroll its overflow: its padding box, grown right and down over the
-// border boxes overflowing it, where layout and whole-pixel moves put
-// them, but for those a box in it clips or that are positioned in a box
-// outside it; zero for an inline box that is not replaced or for no box.
+// border boxes and down over the line boxes overflowing it, where layout
+// and whole-pixel moves put them, but for those a box in it clips or that
+// are positioned in a box outside it; zero for an inline box that is not
+// replaced or for no box.
 func (n Node) ScrollSize() (w, h float64) {
 	if m, ok := n.viewed(); ok {
 		m.p.in(func() { w, h = m.ScrollSize() })
@@ -172,17 +173,19 @@ func (n Node) ScrollSize() (w, h float64) {
 		return w, h
 	}
 	cmds := p.list.Cmds.Slice()
-	// The boxes are where transforms place them, as the overflow of those
-	// in it takes them in.
+	// The boxes are where the transforms in n's own space place them, as
+	// the overflow of those in it takes them in, n's own and those it is
+	// in leaving its size as it is.
 	var ht *hitter
 	if p.list.Spaces.Len() > 0 {
 		ht = p.placing()
 	}
+	space := -1
 	placed := func(i int32) [4]float64 {
 		g := p.list.Box(&cmds[i])
 		b := [4]float64{float64(g[0]), float64(g[1]), float64(g[0] + g[2]), float64(g[1] + g[3])}
 		if ht != nil && g[2] > 0 && g[3] > 0 {
-			b = ht.place(uint32(i), b)
+			b = ht.placeIn(uint32(i), b, space)
 		}
 		return [4]float64{b[0], b[1], b[2] - b[0], b[3] - b[1]}
 	}
@@ -190,6 +193,9 @@ func (n Node) ScrollSize() (w, h float64) {
 	own := false
 	for _, i := range p.boxesOf(r) {
 		if cmds[i].Color&layout.BoxGenerated == 0 {
+			if ht != nil {
+				space = ht.in(uint32(i))
+			}
 			b := placed(i)
 			s := p.offsetStyle(r)
 			bw, collapsed := p.borders(r, s)
@@ -205,24 +211,62 @@ func (n Node) ScrollSize() (w, h float64) {
 	if !own {
 		return w, h
 	}
-	grow := func(i int32) {
+	// grow grows the size over box i, and the line box of a word, a space
+	// or an atomic inline down as far as it reaches, where the relative
+	// offsets of its inlines moved the box down by dy and left the line.
+	grow := func(i int32, dy float32) {
 		if b := placed(i); b[2] > 0 && b[3] > 0 {
 			w, h = max(w, b[0]+b[2]-x0), max(h, b[1]+b[3]-y0)
+		}
+		k := int(cmds[i].Color >> 2)
+		if k >= p.list.Words.Len() {
+			return
+		}
+		if wd := p.list.Words.At(k); wd.Line != 0 && wd.Kind != layout.WordBreak {
+			g := p.list.Box(&cmds[i])
+			l := [4]float64{float64(g[0]), float64(g[1] + wd.Top - dy), float64(g[0] + g[2]), float64(g[1] + wd.Bottom - dy)}
+			if ht != nil {
+				l = ht.placeIn(uint32(i), l, space)
+			}
+			h = max(h, l[3]-y0)
 		}
 	}
 	for _, i := range p.boxesOf(r) {
 		if cmds[i].Color&layout.BoxGenerated != 0 {
-			grow(i)
+			grow(i, 0)
 		}
 	}
 	for d := nextNode(p.doc, r, r); d != 0; d = nextNode(p.doc, d, r) {
 		if bs := p.boxesOf(d); len(bs) > 0 && p.overflowsInto(d, r) {
+			dy := p.inlineShift(d)
 			for _, i := range bs {
-				grow(i)
+				grow(i, dy)
 			}
 		}
 	}
 	return w, h
+}
+
+// inlineShift is how far down relative positioning moves the boxes of k,
+// a text node or an atomic inline, from its line: k's own offset and its
+// inline ancestors'.
+func (p *Page) inlineShift(k dom.Ref) float32 {
+	d := p.doc
+	dy := float32(0)
+	for a := k; a != 0; a = d.Parent(a) {
+		if !d.IsElement(a) || p.styleOf(a) == 0 {
+			continue
+		}
+		s := style.Of(d, a)
+		if a != k && s.Display != style.DisplayInline {
+			break
+		}
+		if s.Position == style.PosRelative {
+			_, y := layout.RelOffset(s, s.RTL(), 0, style.Auto)
+			dy += y
+		}
+	}
+	return dy
 }
 
 // overflowsInto reports whether the boxes of d, in box e, overflow into

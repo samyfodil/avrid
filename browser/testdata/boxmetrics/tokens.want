@@ -1,0 +1,27 @@
+idx a,b,c,,,b,3
+keys 0,1,2
+own 0,1,2
+in true,true,false,false,true
+forin 0,1,2,entries,keys,values,forEach,length,value,add,contains,item,remove,replace,supports,toggle,toString
+desc {"value":"b","writable":false,"enumerable":true,"configurable":true} undefined
+set a
+delete false a
+delete past true
+define TypeError: Failed to set an indexed property [0] on 'DOMTokenList': Index property setter is not supported.
+define past TypeError: Failed to set an indexed property [5] on 'DOMTokenList': Index property setter is not supported.
+spread a,b,c from a,b,c
+entries 0,a|1,b|2,c keys 0,1,2 values a,b,c
+foreach 0atrue,1btrue,2ctrue
+iter true true
+item a,c,,,b,b
+live d 4 a b c d
+reset xy undefined 2
+ctor TypeError: Failed to construct 'DOMTokenList': Illegal constructor
+call TypeError: Illegal invocation
+len call TypeError: Illegal invocation
+rel noopener x true false
+svg pq 2
+str x x y x x y [object DOMTokenList]
+proto true true true
+json {"0":"x","1":"y"}
+array x+y y
