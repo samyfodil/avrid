@@ -232,3 +232,61 @@ func benchVP8IDCT(b *testing.B, ref bool) {
 
 func BenchmarkVP8IDCT(b *testing.B)    { benchVP8IDCT(b, false) }
 func BenchmarkVP8IDCTRef(b *testing.B) { benchVP8IDCT(b, true) }
+
+// checkVP8Predict runs VP8Predict on random samples in dst and top, tb,
+// and random offsets in lb.
+func checkVP8Predict(t *testing.T, r *rand.Rand, dst, tb, lb []byte, n, stride int) {
+	top, left := (*[16]byte)(tb), (*[16]int16)(unsafe.Pointer(&lb[0]))
+	vp8Bytes(r, dst)
+	vp8Bytes(r, tb)
+	mode := r.IntN(3)
+	for j := range left {
+		switch mode {
+		case 0:
+			left[j] = int16(r.IntN(511) - 255)
+		case 1:
+			left[j] = int16(r.Uint32())
+		default:
+			left[j] = []int16{-32768, -256, -255, 0, 255, 256, 32767}[r.IntN(7)]
+		}
+	}
+	want := bytes.Clone(dst)
+	VP8Predict(dst, stride, n, top, left)
+	vp8predRef(want, stride, n, top, left)
+	if !bytes.Equal(dst, want) {
+		t.Fatalf("n %d stride %d top %v left %v\n got  %v\n want %v", n, stride, *top, *left, dst, want)
+	}
+}
+
+func TestVP8Predict(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 8))
+	for _, n := range []int{4, 8, 16} {
+		for _, stride := range []int{n, n + 3, 32} {
+			for _, g := range []func(testing.TB, int) []byte{guarded, guardedFront} {
+				dst, tb, lb := g(t, (n-1)*stride+n), g(t, 16), g(t, 32)
+				for range 500 {
+					checkVP8Predict(t, r, dst, tb, lb, n, stride)
+				}
+			}
+		}
+	}
+}
+
+func benchVP8Predict(b *testing.B, ref bool) {
+	var top [16]byte
+	var left [16]int16
+	for i := range top {
+		top[i], left[i] = byte(16*i), int16(i-8)
+	}
+	dst := make([]byte, 32*16)
+	for b.Loop() {
+		if ref {
+			vp8predRef(dst, 32, 16, &top, &left)
+		} else {
+			VP8Predict(dst, 32, 16, &top, &left)
+		}
+	}
+}
+
+func BenchmarkVP8Predict(b *testing.B)    { benchVP8Predict(b, false) }
+func BenchmarkVP8PredictRef(b *testing.B) { benchVP8Predict(b, true) }

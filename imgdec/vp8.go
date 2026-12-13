@@ -739,18 +739,11 @@ func (v *vp8Dec) reconstruct(mbx, mby int) {
 // predBig predicts an n×n block (16 for luma, 8 for chroma) at (y, x).
 func (v *vp8Dec) predBig(y, x, n int, mode uint8) {
 	b := &v.t.ybr
-	fill := func(c uint8) {
-		for j := range n {
-			r := b[y+j][x : x+n]
-			for i := range r {
-				r[i] = c
-			}
-		}
-	}
-	shift := bits.Len(uint(n)) - 1
+	var top [16]uint8
+	var left [16]int16
 	switch mode {
 	case predDC, predDCNoLeft, predDCNoTop:
-		sum, k := 0, shift-1
+		sum, k := 0, bits.Len(uint(n))-2
 		if mode != predDCNoTop {
 			for i := range n {
 				sum += int(b[y-1][x+i])
@@ -763,30 +756,28 @@ func (v *vp8Dec) predBig(y, x, n int, mode uint8) {
 			}
 			k++
 		}
-		fill(uint8((sum + 1<<(k-1)) >> k))
-	case predDCNone:
-		fill(128)
-	case predTM:
-		tl := int32(b[y-1][x-1])
+		dc := int16((sum + 1<<(k-1)) >> k)
 		for j := range n {
-			l := int32(b[y+j][x-1]) - tl
-			r := b[y+j][x : x+n]
-			for i := range r {
-				r[i] = clip8(l + int32(b[y-1][x+i]))
-			}
+			left[j] = dc
+		}
+	case predDCNone:
+		for j := range n {
+			left[j] = 128
+		}
+	case predTM:
+		copy(top[:], b[y-1][x:x+n])
+		tl := int16(b[y-1][x-1])
+		for j := range n {
+			left[j] = int16(b[y+j][x-1]) - tl
 		}
 	case predVE:
-		for j := range n {
-			copy(b[y+j][x:x+n], b[y-1][x:x+n])
-		}
+		copy(top[:], b[y-1][x:x+n])
 	case predHE:
 		for j := range n {
-			r := b[y+j][x : x+n]
-			for i := range r {
-				r[i] = b[y+j][x-1]
-			}
+			left[j] = int16(b[y+j][x-1])
 		}
 	}
+	kern.VP8Predict(v.t.at(y, x), 32, n, &top, &left)
 }
 
 func avg3(a, b, c uint8) uint8 { return uint8((int(a) + 2*int(b) + int(c) + 2) >> 2) }
@@ -803,31 +794,21 @@ func (v *vp8Dec) pred4(y, x int, mode uint8) {
 	var o [16]uint8
 	switch mode {
 	case predDC:
-		s := 4 + int(B) + int(C) + int(D) + int(E) + int(P) + int(Q) + int(R) + int(S)
-		for i := range o {
-			o[i] = uint8(s >> 3)
-		}
+		dc := int16((4 + int(B) + int(C) + int(D) + int(E) + int(P) + int(Q) + int(R) + int(S)) >> 3)
+		kern.VP8Predict(v.t.at(y, x), 32, 4, &[16]uint8{}, &[16]int16{dc, dc, dc, dc})
+		return
 	case predTM:
-		top := [4]uint8{B, C, D, E}
-		left := [4]uint8{P, Q, R, S}
-		for j := range 4 {
-			l := int32(left[j]) - int32(A)
-			for i := range 4 {
-				o[4*j+i] = clip8(l + int32(top[i]))
-			}
-		}
+		a := int16(A)
+		kern.VP8Predict(v.t.at(y, x), 32, 4, &[16]uint8{B, C, D, E}, &[16]int16{int16(P) - a, int16(Q) - a, int16(R) - a, int16(S) - a})
+		return
 	case predVE:
-		r := [4]uint8{avg3(A, B, C), avg3(B, C, D), avg3(C, D, E), avg3(D, E, F)}
-		for j := range 4 {
-			copy(o[4*j:], r[:])
-		}
+		top := [16]uint8{avg3(A, B, C), avg3(B, C, D), avg3(C, D, E), avg3(D, E, F)}
+		kern.VP8Predict(v.t.at(y, x), 32, 4, &top, &[16]int16{})
+		return
 	case predHE:
-		r := [4]uint8{avg3(A, P, Q), avg3(P, Q, R), avg3(Q, R, S), avg3(R, S, S)}
-		for j := range 4 {
-			for i := range 4 {
-				o[4*j+i] = r[j]
-			}
-		}
+		left := [16]int16{int16(avg3(A, P, Q)), int16(avg3(P, Q, R)), int16(avg3(Q, R, S)), int16(avg3(R, S, S))}
+		kern.VP8Predict(v.t.at(y, x), 32, 4, &[16]uint8{}, &left)
+		return
 	case predRD:
 		srq, rqp, qpa, pab := avg3(S, R, Q), avg3(R, Q, P), avg3(Q, P, A), avg3(P, A, B)
 		abc, bcd, cde := avg3(A, B, C), avg3(B, C, D), avg3(C, D, E)

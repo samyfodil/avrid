@@ -241,3 +241,63 @@ TEXT ·vp8idct(SB), NOSPLIT, $0-24
 	PSRLO $4, X0
 	MOVL  X0, (DI)(R8*1)
 	RET
+
+// func vp8pred(dst *byte, stride, n int, top *[16]byte, left *[16]int16)
+TEXT ·vp8pred(SB), NOSPLIT, $0-40
+	MOVQ dst+0(FP), DI
+	MOVQ stride+8(FP), SI
+	MOVQ n+16(FP), CX
+	MOVQ top+24(FP), AX
+	MOVQ left+32(FP), DX
+	PXOR  X7, X7
+	MOVOU (AX), X0
+	MOVO  X0, X1
+	PUNPCKLBW X7, X0      // top 0-7
+	PUNPCKHBW X7, X1      // top 8-15
+	MOVQ  CX, BX
+	CMPQ  CX, $8
+	JEQ   pred8
+	JLT   pred4
+
+pred16:
+	MOVWQSX (DX), AX
+	MOVQ  AX, X2
+	PSHUFLW $0, X2, X2
+	PSHUFL  $0, X2, X2
+	MOVO  X2, X3
+	PADDSW X0, X2
+	PADDSW X1, X3
+	PACKUSWB X3, X2
+	MOVOU X2, (DI)
+	ADDQ  $2, DX
+	ADDQ  SI, DI
+	DECQ  BX
+	JNZ   pred16
+	RET
+
+pred8:
+	MOVWQSX (DX), AX
+	MOVQ  AX, X2
+	PSHUFLW $0, X2, X2
+	PSHUFL  $0, X2, X2
+	PADDSW X0, X2
+	PACKUSWB X2, X2
+	MOVQ  X2, (DI)
+	ADDQ  $2, DX
+	ADDQ  SI, DI
+	DECQ  BX
+	JNZ   pred8
+	RET
+
+pred4:
+	MOVWQSX (DX), AX
+	MOVQ  AX, X2
+	PSHUFLW $0, X2, X2
+	PADDSW X0, X2
+	PACKUSWB X2, X2
+	MOVL  X2, (DI)
+	ADDQ  $2, DX
+	ADDQ  SI, DI
+	DECQ  BX
+	JNZ   pred4
+	RET

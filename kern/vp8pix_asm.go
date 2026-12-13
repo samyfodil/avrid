@@ -17,3 +17,6 @@ func yuv8(dst, y, u, v *byte, n int)
 //
 //go:noescape
 func vp8idct(dst *byte, stride int, c *[16]int16)
+
+//go:noescape
+func vp8pred(dst *byte, stride, n int, top *[16]byte, left *[16]int16)

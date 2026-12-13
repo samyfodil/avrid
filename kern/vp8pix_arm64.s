@@ -188,3 +188,52 @@ TEXT ·vp8idct(SB), NOSPLIT, $0-24
 	VST1  V20.S[2], (R5)
 	VST1  V20.S[3], (R6)
 	RET
+
+// func vp8pred(dst *byte, stride, n int, top *[16]byte, left *[16]int16)
+TEXT ·vp8pred(SB), NOSPLIT, $0-40
+	MOVD dst+0(FP), R0
+	MOVD stride+8(FP), R1
+	MOVD n+16(FP), R2
+	MOVD top+24(FP), R3
+	MOVD left+32(FP), R4
+	VLD1   (R3), [V0.B16]
+	VUXTL  V0.B8, V1.H8           // top 0-7
+	VUXTL2 V0.B16, V2.H8          // top 8-15
+	CMP    $8, R2
+	BEQ    pred8
+	BLT    pred4
+
+pred16:
+	MOVH.P 2(R4), R5
+	VDUP   R5, V3.H8
+	VSQADD V1.H8, V3.H8, V4.H8
+	VSQADD V2.H8, V3.H8, V5.H8
+	VSQXTUN  V4.H8, V6.B8
+	VSQXTUN2 V5.H8, V6.B16
+	VST1   [V6.B16], (R0)
+	ADD    R1, R0
+	SUBS   $1, R2
+	BNE    pred16
+	RET
+
+pred8:
+	MOVH.P 2(R4), R5
+	VDUP   R5, V3.H8
+	VSQADD V1.H8, V3.H8, V4.H8
+	VSQXTUN V4.H8, V6.B8
+	VST1   [V6.B8], (R0)
+	ADD    R1, R0
+	SUBS   $1, R2
+	BNE    pred8
+	RET
+
+pred4:
+	MOVH.P 2(R4), R5
+	VDUP   R5, V3.H8
+	VSQADD V1.H8, V3.H8, V4.H8
+	VSQXTUN V4.H8, V6.B8
+	FMOVS  F6, (R0)
+	ADD    R1, R0
+	SUBS   $1, R2
+	BNE    pred4
+	RET

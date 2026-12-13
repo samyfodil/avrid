@@ -119,3 +119,24 @@ func vp8idctRef(dst []byte, stride int, c *[16]int16) {
 		r[3] = clamp255(int32(r[3]) + (a-d)>>3)
 	}
 }
+
+// VP8Predict sets the n×n block at dst, rows stride apart, to
+// clamp(top[i] + left[j]) at column i and row j, n being 4, 8 or 16. That is
+// VP8's TrueMotion prediction when left holds the left column minus the
+// corner, and its vertical, horizontal and DC predictions when one of top
+// and left is zero.
+func VP8Predict(dst []byte, stride, n int, top *[16]byte, left *[16]int16) {
+	if n != 4 && n != 8 && n != 16 || stride < n {
+		panic("kern: VP8Predict block size")
+	}
+	vp8pred(&dst[:(n-1)*stride+n][0], stride, n, top, left)
+}
+
+func vp8predRef(dst []byte, stride, n int, top *[16]byte, left *[16]int16) {
+	for j := range n {
+		r := dst[j*stride : j*stride+n]
+		for i := range r {
+			r[i] = clamp255(int32(top[i]) + int32(left[j]))
+		}
+	}
+}
