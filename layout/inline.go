@@ -654,7 +654,8 @@ func (a *altFont) draws(r rune) bool {
 // shares its style; Chrome would skip this step for it); then fallback
 // finds Noto Sans Arabic for Arabic, Noto Sans for letterlike symbols,
 // Noto Sans Math for mathematical symbols and alphanumerics, and DejaVu
-// Sans for the rest, their advances whole pixels. All are regular faces
+// Sans for the rest. Their advances are the fonts' own, as Chrome's system
+// fonts' are, not whole pixels as a web font's. All are regular faces
 // drawn in the weight and slant asked for with synthetic styles. Chrome
 // finds Arabic's font as a script's own and hints it, but DejaVu Sans as
 // the system's last resort and draws its glyphs unhinted.
@@ -667,10 +668,10 @@ func altFaces(s *style.Style) [5]altFont {
 	if st&font.Italic != 0 {
 		syn |= font.SynthItalic
 	}
-	ar := altFont{face: font.FaceArabic, syn: syn, round: true, block: blockArabic, system: true}
-	ll := altFont{face: font.FamilyNoto * 4, syn: syn, round: true, block: blockLetterlike, system: true}
-	ma := altFont{face: font.FaceMath, syn: syn, round: true, block: blockMath, system: true}
-	sans := altFont{face: font.FamilyDejaVu * 4, syn: syn | font.SynthUnhinted, round: true, system: true}
+	ar := altFont{face: font.FaceArabic, syn: syn, block: blockArabic, system: true}
+	ll := altFont{face: font.FamilyNoto * 4, syn: syn, block: blockLetterlike, system: true}
+	ma := altFont{face: font.FaceMath, syn: syn, block: blockMath, system: true}
+	sans := altFont{face: font.FamilyDejaVu * 4, syn: syn | font.SynthUnhinted, system: true}
 	if s.Gen == style.GenMono && st != 0 {
 		return [5]altFont{{face: font.FamilyDejaVuMono * 4, syn: syn, system: true}, ar, ll, ma, sans}
 	}
