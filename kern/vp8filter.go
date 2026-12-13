@@ -43,7 +43,7 @@ func VP8FilterChroma(u, v []byte, i, stride, edges, limit, ilevel, hev int) {
 }
 
 func vp8FilterInside(n, i, stride, size, edges int) bool {
-	if i < 0 || stride < size || i+(size-1)*stride+size > n {
+	if i < 0 || stride < size || stride > n || i+(size-1)*stride+size > n {
 		return false
 	}
 	return (edges&VP8Left == 0 || i >= 4) && (edges&VP8Top == 0 || i >= 4*stride)

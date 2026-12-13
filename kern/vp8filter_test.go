@@ -2,6 +2,7 @@ package kern
 
 import (
 	"bytes"
+	"math"
 	"math/rand/v2"
 	"testing"
 )
@@ -136,6 +137,8 @@ func TestVP8FilterOutside(t *testing.T) {
 		{4 * 40, 15, VP8Inner},
 		{4*40 + 1, 40, VP8Inner},
 		{-1, 40, 0},
+		{0, math.MaxInt/15 + 1, VP8Inner},
+		{4, math.MaxInt/4 + 1, VP8Top | VP8Inner},
 	} {
 		func() {
 			defer func() {
