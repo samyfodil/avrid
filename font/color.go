@@ -243,10 +243,14 @@ func (f *Font) bitmapAdvance(g uint16, px float32) (float32, bool) {
 }
 
 // colorGlyph is glyph g of f at size px, its pen dx right of a whole
-// pixel, if it is a color glyph.
-func (c *Cache) colorGlyph(f *Font, g uint16, px, dx float32) (Glyph, bool) {
+// pixel, if it is a color glyph: a COLR glyph in text color fg and
+// palette pal, or a bitmap.
+func (c *Cache) colorGlyph(f *Font, g uint16, px, dx float32, fg [4]uint8, pal [][4]uint8) (Glyph, bool) {
 	if f.colr != nil {
-		if gl, ok := c.renderCOLR(f, g, px, dx); ok {
+		if gl, ok := c.renderCOLRv1(f, g, px, dx, fg, pal); ok {
+			return gl, true
+		}
+		if gl, ok := c.renderCOLR(f, g, px, dx, fg, pal); ok {
 			return gl, true
 		}
 	}

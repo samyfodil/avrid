@@ -903,7 +903,7 @@ var unmodeled = map[string]string{
 	"box-decoration-break": "slice", "buffered-rendering": "auto", "caret-animation": "auto",
 	"color-interpolation": "srgb", "color-rendering": "auto", "dynamic-range-limit": "no-limit",
 	"empty-cells": "show", "field-sizing": "fixed", "font-language-override": "normal",
-	"font-optical-sizing": "auto", "font-palette": "normal", "font-size-adjust": "none",
+	"font-optical-sizing": "auto", "font-size-adjust": "none",
 	"hyphenate-character": "auto", "hyphenate-limit-chars": "auto", "image-orientation": "from-image",
 	"image-rendering": "auto", "initial-letter": "normal", "interactivity": "auto",
 	"interpolate-size": "numeric-only", "line-break": "auto", "mix-blend-mode": "normal",

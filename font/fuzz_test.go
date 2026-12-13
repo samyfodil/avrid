@@ -60,7 +60,7 @@ func FuzzParse(f *testing.F) {
 		f.Add(ahem)
 		f.Add(toWOFF(f, ahem))
 	}
-	for _, name := range []string{"Ahem.woff2", "goregular.woff2"} {
+	for _, name := range []string{"Ahem.woff2", "goregular.woff2", "../../page/testdata/emoji/colr1.ttf", "../../page/testdata/emoji/colr1v.ttf"} {
 		if b, err := os.ReadFile("testdata/" + name); err == nil {
 			f.Add(b)
 		}
@@ -96,9 +96,12 @@ func FuzzParse(f *testing.F) {
 			sh.Shape(fn, text, 0, len(text), ShapeOptions{Scale: 0.01, RTL: i == 1 || i == 2, Round: i == 3})
 			sh.Shape(fn, text, 0, len(text), ShapeOptions{Scale: 1, NoLiga: true, NoKern: true})
 		}
-		c.faces[0] = fn
+		c.faces[0], c.n = fn, max(c.n, 1)
 		c.m = map[uint64]Glyph{}
+		c.cm, c.uses = nil, nil
 		c.arena.Reset()
+		fn.ThemedPalette(true)
+		pal := c.Palette(0, fn.Palettes()-1, []PaletteOverride{{0, [4]uint8{200, 10, 30, 128}}, {0xffff, [4]uint8{1, 2, 3, 4}}})
 		for _, g := range gs[2:9] {
 			for _, size := range []float32{16, 300} {
 				gl := c.ByKey(Blurred(Key(0, g, size, 1), 3))
@@ -106,6 +109,7 @@ func FuzzParse(f *testing.F) {
 					c.mem.Slice(gl.Mask, uint32(gl.W)*uint32(gl.H))
 				}
 				c.ByKey(Synthetic(LCD(Key(0, g, size, 2)), SynthBold|SynthItalic))
+				c.ByKeyColor(Key(0, g, size, 3), 0x80203040, pal)
 			}
 		}
 	})

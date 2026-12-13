@@ -7,8 +7,8 @@ import (
 )
 
 // Layered color glyphs: a base glyph that COLR version 0 draws as other
-// glyphs of the font one over the other, each filled with a color of the
-// first CPAL palette, as Skia's Fontations scaler paints them
+// glyphs of the font one over the other, each filled with a color of its
+// CPAL palette or the text color, as Skia's Fontations scaler paints them
 // (SkTypeface_fontations.cpp's ColorPainter).
 
 // colrLayers is glyph g's layer records in f's COLR table, four bytes
@@ -46,26 +46,24 @@ func (f *Font) colrLayers(g uint16) []byte {
 // offset within it as it draws other glyphs.
 func (f *Font) Layered() bool { return f.colr != nil }
 
-// paletteColor is entry i of f's first CPAL palette, unpremultiplied
-// RGBA, or opaque black, the text color Skia would take, for 0xFFFF or
-// an entry the palette lacks.
-func (f *Font) paletteColor(i int) [4]uint8 {
-	t := f.cpal
-	if i == 0xffff || len(t) < 14 || u16(t, 4) == 0 || i >= u16(t, 2) {
-		return [4]uint8{0, 0, 0, 255}
+// paletteColor is entry i of palette pal, unpremultiplied RGBA, the
+// text color fg for 0xFFFF, or opaque black for an entry pal lacks.
+func paletteColor(pal [][4]uint8, fg [4]uint8, i int) [4]uint8 {
+	switch {
+	case i == 0xffff:
+		return fg
+	case i < len(pal):
+		return pal[i]
 	}
-	off := u32(t, 8) + 4*(u16(t, 12)+i)
-	if off < 0 || off+4 > len(t) {
-		return [4]uint8{0, 0, 0, 255}
-	}
-	return [4]uint8{t[off+2], t[off+1], t[off], t[off+3]}
+	return [4]uint8{0, 0, 0, 255}
 }
 
 // renderCOLR draws glyph g's layers at size px, its pen dx right of a
 // whole pixel, into premultiplied RGBA: each layer's unhinted outline,
 // scaled from font units as Skia's canvas maps it, filled antialiased
-// with its color over the ones before. ok is false if g has no layers.
-func (c *Cache) renderCOLR(f *Font, g uint16, px, dx float32) (Glyph, bool) {
+// with its color, of palette pal or text color fg, over the ones before.
+// ok is false if g has no layers.
+func (c *Cache) renderCOLR(f *Font, g uint16, px, dx float32, fg [4]uint8, pal [][4]uint8) (Glyph, bool) {
 	layers := f.colrLayers(g)
 	if layers == nil {
 		return Glyph{}, false
@@ -96,7 +94,7 @@ func (c *Cache) renderCOLR(f *Font, g uint16, px, dx float32) (Glyph, bool) {
 	for i := 0; i < len(layers); i += 4 {
 		c.layerPath(f, uint16(u16(layers, i)), s, dx, p)
 		p.ScaleTranslate(1, 1, float32(-l), float32(-t))
-		col := f.paletteColor(u16(layers, i+2))
+		col := paletteColor(pal, fg, u16(layers, i+2))
 		a := uint32(col[3])
 		pm := [4]uint8{mulDiv255(col[0], a), mulDiv255(col[1], a), mulDiv255(col[2], a), col[3]}
 		c.filler.FillColor(p, scan.NonZero, out, w, h, w, [4]int{0, 0, w, h}, pm)

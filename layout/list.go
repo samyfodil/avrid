@@ -466,7 +466,7 @@ type Gradient struct {
 	// y scale, y move) of the canvas Skia draws g with, to which the
 	// canvas's move is prepended and the move to g's tile's origin, Off,
 	// appended, as SkM44 composes them.
-	Xf skMatrix
+	Xf kernels.SkMatrix
 }
 
 // Kernel reports whether kern.GradientRow draws g.
@@ -486,7 +486,7 @@ const (
 // and double steps, applied with fused multiply-adds.
 func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 	px, py := float32(x)+0.5, float32(y)+0.5
-	if g.Xf != (skMatrix{}) {
+	if g.Xf != (kernels.SkMatrix{}) {
 		var t [1]float32
 		g.xfRow(t[:], x, y, gx, gy)
 		return t[0]
@@ -497,7 +497,7 @@ func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 		sx, kx, tx := g.linear(ox, oy)
 		return kernels.FMA32(px, sx, kernels.FMA32(py, kx, tx))
 	case SkiaConic:
-		return g.sweep(g.conic(ox, oy).apply(px, py))
+		return g.sweep(g.conic(ox, oy).Apply(px, py))
 	}
 	sx, tx, sy, ty := g.radial(ox, oy)
 	u, v := kernels.FMA32(px, sx, tx), kernels.FMA32(py, sy, ty)
@@ -507,7 +507,7 @@ func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
 // SkiaRow sets ts[i] to SkiaT(x+i, y, gx, gy). It reports whether it set
 // them to one value, as it does along a vertical linear gradient's rows.
 func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) bool {
-	if g.Xf != (skMatrix{}) {
+	if g.Xf != (kernels.SkMatrix{}) {
 		g.xfRow(ts, x, y, gx, gy)
 		return false
 	}
@@ -567,7 +567,7 @@ type MaskFill struct {
 // the image when it is a layer's one draw.
 type ImageXf struct {
 	Img, Cov  pagemem.Ref
-	Xf, Local skMatrix
+	Xf, Local kernels.SkMatrix
 	Dst       [4]float32
 	Sub       [4]int32
 	Alpha     uint8
@@ -584,25 +584,25 @@ type ImageXf struct {
 }
 
 // rectToRect is SkMatrix::RectToRect from src to dst, each x0, y0, x1, y1.
-func rectToRect(src, dst [4]float32) skMatrix {
+func rectToRect(src, dst [4]float32) kernels.SkMatrix {
 	sx := float32(dst[2]-dst[0]) / float32(src[2]-src[0])
 	sy := float32(dst[3]-dst[1]) / float32(src[3]-src[1])
-	return skMatrix{sx, 0, dst[0] - float32(src[0]*sx), 0, sy, dst[1] - float32(src[1]*sy)}
+	return kernels.SkMatrix{sx, 0, dst[0] - float32(src[0]*sx), 0, sy, dst[1] - float32(src[1]*sy)}
 }
 
 // Upright reports whether Xf keeps rectangles upright.
-func (x *ImageXf) Upright() bool { return x.Xf.kind() < 3 }
+func (x *ImageXf) Upright() bool { return x.Xf.Kind() < 3 }
 
 // Inverse is, for a canvas whose pixels are (dx, dy) from the page's, the
-// matrix Skia maps its pixels to the image by, as skMatrix lays it out,
+// matrix Skia maps its pixels to the image by, as kernels.SkMatrix lays it out,
 // and, for an upright one, the rectangle it fills on the canvas; ok is
 // false if there is no matrix.
 func (x *ImageXf) Inverse(dx, dy float32) (inv [6]float32, rect [4]float32, ok bool) {
 	ctm := x.Xf
 	ctm[2], ctm[5] = ctm[2]+dx, ctm[5]+dy
 	d := &x.Dst
-	m, ok := skInvert(skConcat(ctm, x.Local))
-	if ctm.kind() < 3 {
+	m, ok := kernels.SkInvert(kernels.SkConcat(ctm, x.Local))
+	if ctm.Kind() < 3 {
 		rect = [4]float32{float32(ctm[0]*d[0]) + ctm[2], float32(ctm[4]*d[1]) + ctm[5], float32(ctm[0]*d[2]) + ctm[2], float32(ctm[4]*d[3]) + ctm[5]}
 		if rect[0] > rect[2] {
 			rect[0], rect[2] = rect[2], rect[0]
@@ -1416,31 +1416,31 @@ func (g *Gradient) xfRow(ts []float32, x, y, gx, gy int) {
 	dx, dy := g.Off[0], g.Off[1]
 	ctm[2] = float32(ctm[0]*dx) + (float32(ctm[1]*dy) + ctm[2])
 	ctm[5] = float32(ctm[3]*dx) + (float32(ctm[4]*dy) + ctm[5])
-	local := skIdentity
+	local := kernels.SkIdentity
 	if p := g.Piece; p[0] != 0 {
-		local = skMatrix{p[0], 0, p[2], 0, p[1], p[3]}
+		local = kernels.SkMatrix{p[0], 0, p[2], 0, p[1], p[3]}
 	}
-	var pts skMatrix
+	var pts kernels.SkMatrix
 	switch g.Skia {
 	case SkiaLinear:
-		pts = skMatrix{g.P[0], g.P[1], g.P[2], -g.P[1], g.P[0], 0}
+		pts = kernels.SkMatrix{g.P[0], g.P[1], g.P[2], -g.P[1], g.P[0], 0}
 	case SkiaRadial:
 		cx, cy, inv, ky := g.P[0], g.P[1], g.P[2], g.P[3]
-		local = skConcat(local, skMatrix{1, 0, 0, 0, ky, cy - float32(ky*cy)})
-		pts = skMatrix{inv, 0, float32(inv * -cx), 0, inv, float32(inv * -cy)}
+		local = kernels.SkConcat(local, kernels.SkMatrix{1, 0, 0, 0, ky, cy - float32(ky*cy)})
+		pts = kernels.SkMatrix{inv, 0, float32(inv * -cx), 0, inv, float32(inv * -cy)}
 	case SkiaConic:
 		cx, cy := g.P[0], g.P[1]
 		if g.P[2] != 0 {
-			local = skConcat(local, skRotate(g.P[2], cx, cy))
+			local = kernels.SkConcat(local, kernels.SkRotate(g.P[2], cx, cy))
 		}
-		pts = skMatrix{1, 0, -cx, 0, 1, -cy}
+		pts = kernels.SkMatrix{1, 0, -cx, 0, 1, -cy}
 	}
-	inv, ok := skInvert(skConcat(ctm, local))
+	inv, ok := kernels.SkInvert(kernels.SkConcat(ctm, local))
 	if !ok {
 		clear(ts)
 		return
 	}
-	m := skConcat(pts, inv)
+	m := kernels.SkConcat(pts, inv)
 	py := float32(y) + 0.5
 	if g.Skia == SkiaLinear {
 		kernels.GradientTs(ts, x, m[0], kernels.FMA32(py, m[1], m[2]), 0, false)
@@ -1451,7 +1451,7 @@ func (g *Gradient) xfRow(ts []float32, x, y, gx, gy int) {
 
 // polarRow sets ts to the radial or conic t of g at the pixels from
 // column x of the row whose center is py, which m maps to g's center.
-func (g *Gradient) polarRow(ts []float32, x int, py float32, m skMatrix) {
+func (g *Gradient) polarRow(ts []float32, x int, py float32, m kernels.SkMatrix) {
 	u, v := kernels.FMA32(py, m[1], m[2]), kernels.FMA32(py, m[4], m[5])
 	kernels.GradientPolarTs(ts, x, m[0], u, m[3], v, g.Skia == SkiaConic, g.Sweep[0], g.Sweep[1])
 }
@@ -1460,20 +1460,20 @@ func (g *Gradient) polarRow(ts []float32, x int, py float32, m skMatrix) {
 // by, drawn with its tile's origin at (ox, oy): g's Piece, if it has one,
 // rotated about the center as Blink rotates Skia's sweep, after the
 // canvas's move, inverted, then moved by the center.
-func (g *Gradient) conic(ox, oy float32) skMatrix {
+func (g *Gradient) conic(ox, oy float32) kernels.SkMatrix {
 	cx, cy := g.P[0], g.P[1]
-	m := skIdentity
+	m := kernels.SkIdentity
 	if p := g.Piece; p[0] != 0 {
-		m = skMatrix{p[0], 0, p[2], 0, p[1], p[3]}
+		m = kernels.SkMatrix{p[0], 0, p[2], 0, p[1], p[3]}
 	}
 	if g.P[2] != 0 {
-		m = skConcat(m, skRotate(g.P[2], cx, cy))
+		m = kernels.SkConcat(m, kernels.SkRotate(g.P[2], cx, cy))
 	}
-	inv, ok := skInvert(skConcat(skMatrix{1, 0, ox, 0, 1, oy}, m))
+	inv, ok := kernels.SkInvert(kernels.SkConcat(kernels.SkMatrix{1, 0, ox, 0, 1, oy}, m))
 	if !ok {
-		return skMatrix{}
+		return kernels.SkMatrix{}
 	}
-	return skConcat(skMatrix{1, 0, -cx, 0, 1, -cy}, inv)
+	return kernels.SkConcat(kernels.SkMatrix{1, 0, -cx, 0, 1, -cy}, inv)
 }
 
 // sweep is the t of Skia's sweep gradient at (x, y) from its center: the

@@ -96,6 +96,17 @@ func (f *Filler) prepare(p *Path, dst []byte, w, h, stride int) (rectF, bool) {
 	if w <= 0 || h <= 0 || stride < w || len(dst) < (h-1)*stride+w {
 		return rectF{}, false
 	}
+	bounds, ok := f.prepareSize(p, w, h, stride)
+	f.real.buf = dst
+	return bounds, ok
+}
+
+// prepareSize is prepare for a buffer of w×h pixels, stride apart, that
+// f.real does not yet have.
+func (f *Filler) prepareSize(p *Path, w, h, stride int) (rectF, bool) {
+	if w <= 0 || h <= 0 || stride < w {
+		return rectF{}, false
+	}
 	if w > math.MaxInt32/2 || h > math.MaxInt32/2 || stride > math.MaxInt32/2 || int64(h)*int64(stride) > math.MaxInt32 {
 		return rectF{}, false
 	}
@@ -111,7 +122,7 @@ func (f *Filler) prepare(p *Path, dst []byte, w, h, stride int) (rectF, bool) {
 	if !(bounds.l >= -big && bounds.t >= -big && bounds.r <= big && bounds.b <= big) {
 		return rectF{}, false
 	}
-	f.real = a8{buf: dst, w: int32(w), h: int32(h), stride: int32(stride), lowp: f.lowp, two: f.two, starts: f.starts}
+	f.real = a8{w: int32(w), h: int32(h), stride: int32(stride), lowp: f.lowp, two: f.two, starts: f.starts}
 	f.clip = irect{0, 0, int32(w), int32(h)}
 	return bounds, true
 }

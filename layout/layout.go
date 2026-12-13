@@ -220,6 +220,8 @@ type engine struct {
 	// applies to the viewport rather than to themselves.
 	viewportScroller, viewportBody dom.Ref
 	glyphs                         pagemem.Vec[glyphSlot]
+	pals                           map[palKey]uint32 // the palettes text was drawn in
+	palOv                          []font.PaletteOverride
 	grads                          pagemem.Vec[gradSlot] // made on first use
 	fitems                         pagemem.Vec[flexItem]
 	flines                         pagemem.Vec[flexLine]
@@ -455,8 +457,9 @@ type engine struct {
 // glyphSlot is an entry of the page's direct-mapped glyph cache, in front of
 // the shared font.Cache and its lock. key has bit 63 set when in use.
 type glyphSlot struct {
-	key uint64
-	g   font.Glyph
+	key     uint64
+	fg, pal uint32 // the text color and palette of a COLR glyph
+	g       font.Glyph
 }
 
 const glyphBits = 10
@@ -485,13 +488,78 @@ func (e *engine) glyphKeyOf(face int, g uint16, size float32, sub, blur, syn int
 }
 
 // glyphKey is the glyph of font cache key k.
-func (e *engine) glyphKey(k uint64) font.Glyph {
+func (e *engine) glyphKey(k uint64) font.Glyph { return e.glyphColor(k, font.DefaultFG, 0) }
+
+// glyphColor is the glyph of font cache key k in text color fg and
+// palette handle pal, which a COLR glyph may be drawn in.
+func (e *engine) glyphColor(k uint64, fg, pal uint32) font.Glyph {
 	k |= 1 << 63
-	sl := e.glyphs.At(int(k * 0x9e3779b97f4a7c15 >> (64 - glyphBits)))
-	if sl.key != k {
-		sl.key, sl.g = k, e.fc.ByKey(k&^(1<<63))
+	h := k
+	if fg != font.DefaultFG || pal != 0 {
+		h ^= uint64(fg)*0xbf58476d1ce4e5b9 ^ uint64(pal)<<32
+	}
+	sl := e.glyphs.At(int(h * 0x9e3779b97f4a7c15 >> (64 - glyphBits)))
+	if sl.key != k || sl.fg != fg || sl.pal != pal {
+		sl.key, sl.fg, sl.pal = k, fg, pal
+		if fg == font.DefaultFG && pal == 0 {
+			sl.g = e.fc.ByKey(k &^ (1 << 63))
+		} else {
+			sl.g = e.fc.ByKeyColor(k&^(1<<63), fg, pal)
+		}
 	}
 	return sl.g
+}
+
+// palKey is what the palette a face draws text in depends on: the
+// font-palette, the face and the web font families of the text's font.
+type palKey struct {
+	ref  pagemem.Ref
+	face int32
+	fams [3]uint8
+}
+
+// fontPalette is the palette handle face draws text of style s in: its
+// font-palette as Blink resolves it for the web font family of s whose
+// face it is; 0 for the face's own first palette.
+func (e *engine) fontPalette(s *style.Style, face int32) uint32 {
+	if e.res == nil || e.res.Palettes == nil || e.res.Fonts == nil {
+		return 0
+	}
+	ref := s.X(e.mem).Paint.Palette
+	if ref == 0 {
+		return 0
+	}
+	fams := [3]uint8{s.Face >> style.FamilyShift, s.MoreFaces[0], s.MoreFaces[1]}
+	key := palKey{ref, face, fams}
+	if id, ok := e.pals[key]; ok {
+		return id
+	}
+	fam := -1
+	ws := e.webFaces(s)
+	for i, f := range fams {
+		if f == 0 || fam >= 0 {
+			continue
+		}
+		for _, w := range ws[i] {
+			if int32(w.Face) == face && !w.Pending {
+				fam = int(f) - 1
+				break
+			}
+		}
+	}
+	var id uint32
+	if fam >= 0 {
+		base, ov, ok := e.res.Palettes.FontPalette(e.mem, ref, fam, e.fc.Face(int(face)), e.palOv[:0])
+		e.palOv = ov
+		if ok {
+			id = e.fc.Palette(int(face), base, ov)
+		}
+	}
+	if e.pals == nil {
+		e.pals = map[palKey]uint32{}
+	}
+	e.pals[key] = id
+	return id
 }
 
 type marker struct {

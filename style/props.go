@@ -263,6 +263,7 @@ const (
 	pBorderImageWidth
 	pBorderImageOutset
 	pBorderImageRepeat
+	pFontPalette
 
 	numLonghands
 )
@@ -394,7 +395,7 @@ var propNames = map[string]Prop{
 	"background-size": pBackgroundSize, "background-repeat": pBackgroundRepeat,
 	"background-attachment": pBackgroundAttachment, "background-origin": pBackgroundOrigin,
 	"background-clip": pBackgroundClip, "-webkit-background-clip": pBackgroundClip, "font-variant": pFontVariant, "font-variant-caps": pFontVariantCaps,
-	"font-stretch": pFontStretch, "font-variation-settings": pFontVariationSettings, "border-collapse": pBorderCollapse, "caption-side": pCaptionSide,
+	"font-stretch": pFontStretch, "font-variation-settings": pFontVariationSettings, "font-palette": pFontPalette, "border-collapse": pBorderCollapse, "caption-side": pCaptionSide,
 	"table-layout": pTableLayout, "direction": pDirection, "unicode-bidi": pUnicodeBidi, "scrollbar-width": pScrollbarWidth,
 	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap, "white-space-collapse": pWhiteSpaceCollapse,
 	"writing-mode": pWritingMode, "-webkit-writing-mode": pWritingMode, "text-orientation": pTextOrientation, "-webkit-text-orientation": pTextOrientation,
@@ -583,7 +584,7 @@ var inheritedProps = [numLonghands]bool{
 	pBorderSpacing: true, pLetterSpacing: true, pWordSpacing: true, pTextTransform: true,
 	pQuotes: true, pCursor: true, pPointerEvents: true, pInteractivity: true, pUserSelect: true, pDirection: true, pWritingMode: true, pTextOrientation: true, pBorderCollapse: true, pCaptionSide: true, pFontVariantCaps: true,
 	pFontVariantNumeric: true, pFontVariantEastAsian: true, pFontVariantAlternates: true, pFontVariantPosition: true, pFontVariantEmoji: true,
-	pFontStretch: true, pFontVariationSettings: true, pTextShadow: true, pFill: true, pStroke: true, pStrokeWidth: true,
+	pFontStretch: true, pFontVariationSettings: true, pFontPalette: true, pTextShadow: true, pFill: true, pStroke: true, pStrokeWidth: true,
 	pFillOpacity: true, pStrokeOpacity: true, pFillRule: true, pStrokeLinecap: true, pStrokeLinejoin: true,
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
 	pAccentColor: true, pCaretColor: true, pMarkerStart: true, pMarkerMid: true, pMarkerEnd: true, pDominantBaseline: true,
@@ -914,6 +915,8 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Paint.Stretch = src.Paint.Stretch
 	case pFontVariationSettings:
 		dst.Paint.Variations = src.Paint.Variations
+	case pFontPalette:
+		dst.Paint.Palette = src.Paint.Palette
 	case pFontKerning:
 		dst.Paint.Kerning = src.Paint.Kerning
 	case pFontVariantLigatures:

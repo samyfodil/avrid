@@ -158,6 +158,23 @@ func (f *Filler) FillColor(p *Path, rule FillRule, px []byte, w, h, stride int, 
 	f.color.px = nil
 }
 
+// FillBlit fills p with antialiasing within clip (x0, y0, x1, y1), which
+// is inside the w×h pixels from (0, 0), handing b the blits, as Skia's
+// scan converters hand a path's to the blitter under them.
+func (f *Filler) FillBlit(p *Path, rule FillRule, b Blitter, w, h int, clip [4]int) {
+	bounds, ok := f.prepareSize(p, w, h, w)
+	if !ok {
+		return
+	}
+	f.clip = irect{int32(clip[0]), int32(clip[1]), int32(clip[2]), int32(clip[3])}
+	if f.clip.isEmpty() {
+		return
+	}
+	f.real.sink = b
+	f.antiFillPath(bounds, rule == EvenOdd)
+	f.real.sink = nil
+}
+
 // FillIn is Fill into dst, whose first pixel is (x0, y0) in p's pixels,
 // as a device clipped to clip (x0, y0, x1, y1 in p's pixels) fills p, in
 // one piece, not in tiles. dst must be zeroed where p may cover it.

@@ -1441,6 +1441,9 @@ type Paint struct {
 	// FontFeatures, sorted by tag, each tag once; 0 for normal. It is
 	// inherited.
 	Features pagemem.Ref
+	// Palette is font-palette, as palette.go keeps it; 0 for normal. It
+	// is inherited.
+	Palette pagemem.Ref
 }
 
 // FontFeature is a feature font-feature-settings sets: its tag, four

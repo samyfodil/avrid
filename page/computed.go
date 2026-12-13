@@ -88,7 +88,7 @@ func (n Node) computed(prop string) (computed, bool) {
 func styleOnly(prop string) bool {
 	switch prop {
 	case "display", "position", "float", "clear", "visibility", "color", "background-color", "opacity",
-		"z-index", "font-size", "font-weight", "font-style", "font-stretch", "font-variation-settings", "line-height", "text-align", "direction",
+		"z-index", "font-size", "font-weight", "font-style", "font-stretch", "font-variation-settings", "font-palette", "line-height", "text-align", "direction",
 		"unicode-bidi", "white-space", "vertical-align", "text-transform", "-webkit-text-decorations-in-effect", "list-style-type",
 		"list-style-position", "overflow-x", "overflow-y", "overflow", "box-sizing", "border-collapse",
 		"caption-side", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "row-gap", "column-gap", "gap",
@@ -219,6 +219,8 @@ func (c *computed) value(prop string) string {
 		return "normal"
 	case "font-stretch":
 		return num(c.x.Paint.Stretch) + "%"
+	case "font-palette":
+		return style.FontPaletteText(c.n.p.mem, c.x.Paint.Palette)
 	case "font-variation-settings":
 		vs := style.FontVariations(c.n.p.mem, c.x.Paint.Variations)
 		if len(vs) == 0 {

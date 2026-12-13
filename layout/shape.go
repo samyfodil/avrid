@@ -689,7 +689,7 @@ func (e *engine) sameFont(a, b pagemem.Ref) bool {
 	sa, sb := e.style(a), e.style(b)
 	if sa.Ext != sb.Ext {
 		pa, pb := &sa.X(e.mem).Paint, &sb.X(e.mem).Paint
-		if pa.Stretch != pb.Stretch || pa.Variations != pb.Variations || sa.FontFeat && sb.FontFeat && e.fontFeatures(sa) != e.fontFeatures(sb) {
+		if pa.Stretch != pb.Stretch || pa.Variations != pb.Variations || pa.Palette != pb.Palette || sa.FontFeat && sb.FontFeat && e.fontFeatures(sa) != e.fontFeatures(sb) {
 			return false
 		}
 	}
@@ -774,9 +774,15 @@ func (e *engine) drawGlyph(gl *shaped, s *style.Style, x, baseline float32, colo
 	ix, sub := glyphAt(ox, gl.round)
 	size, syn := gl.drawSize(s.Size)
 	m := e.glyph(int(gl.face), gl.g, size, sub, blur, syn)
+	whole := false
 	if m.Color && e.fc.Face(int(gl.face)).Layered() {
-		ix, sub = int32(math.Floor(float64(ox)+0.5/font.SubpixelSteps)), 0
-		m = e.glyph(int(gl.face), gl.g, size, sub, blur, syn)
+		ix, sub, whole = wholePixel(ox), 0, true
+		k := e.glyphKeyOf(int(gl.face), gl.g, size, sub, blur, syn)
+		if e.inShadow {
+			m = e.glyphKey(k)
+		} else {
+			m = e.glyphColor(k, color, e.fontPalette(s, gl.face))
+		}
 	}
 	if m.Color && e.inShadow {
 		m = e.glyphKey(font.Silhouette(e.glyphKeyOf(int(gl.face), gl.g, size, sub, blur, syn)))
@@ -801,8 +807,12 @@ func (e *engine) drawGlyph(gl *shaped, s *style.Style, x, baseline float32, colo
 		e.pens = pagemem.NewVec[glyphPen](e.scratch, 64)
 	}
 	e.pens.Push(glyphPen{cmd: uint32(c), x: ox, y: baseline, gy: gl.y, face: gl.face, g: gl.g, size: size,
-		blur: uint8(blur), syn: uint8(syn), round: gl.round})
+		blur: uint8(blur), syn: uint8(syn), round: gl.round, whole: whole})
 }
+
+// wholePixel is the whole pixel a layered color glyph at x is drawn at,
+// as Skia places one whatever its subpixel position.
+func wholePixel(x float32) int32 { return int32(math.Floor(float64(x) + 0.5/font.SubpixelSteps)) }
 
 // snapTextRuns moves the fragments of a line as Chrome places inline
 // items, in 64ths of a pixel: a run of a text's words and spaces, each
@@ -895,6 +905,7 @@ type glyphPen struct {
 	blur    uint8
 	syn     uint8
 	round   bool
+	whole   bool // a layered color glyph, drawn at a whole pixel
 }
 
 // baseRow is the pixel row a glyph's baseline at y is drawn on: Skia
@@ -965,11 +976,19 @@ func (e *engine) repenFrom(c0, c1 int, dx, dy float32, from int, hits bool) {
 		}
 		ix0, sub0 := glyphAt(p.x, p.round)
 		ix1, sub1 := glyphAt(p.x+dx, p.round)
+		if p.whole {
+			ix0, sub0 = wholePixel(p.x), 0
+			ix1, sub1 = wholePixel(p.x+dx), 0
+		}
 		iy0, iy1 := baseRow(p.y), baseRow(p.y+dy)
 		p.x, p.y = p.x+dx, p.y+dy
 		c := e.list.Cmds.At(int(p.cmd))
 		c.Y += iy1 - iy0
 		if ix0 == ix1 && sub0 == sub1 {
+			continue
+		}
+		if p.whole {
+			c.X += ix1 - ix0
 			continue
 		}
 		m0 := e.glyph(int(p.face), p.g, p.size, sub0, int(p.blur), int(p.syn))

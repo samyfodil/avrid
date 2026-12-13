@@ -199,6 +199,7 @@ type Page struct {
 	containers   containerSizes
 	content      contentVis
 	svgs         svgImages
+	palettes     style.Palettes // the @font-palette-values rules, read per layout
 	styler       style.Computer
 	// svgStyler styles the SVG images, apart from the document, whose
 	// animations' clocks styler keeps from one render to the next.
@@ -952,6 +953,10 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	}
 	if res != nil {
 		res.Fonts, res.CJK, res.Emoji, res.Boxes = faces, cjk, emoji, p.live || p.view
+		res.Palettes = nil
+		if p.palettes.Read(env.Author, env.Families) {
+			res.Palettes = &p.palettes
+		}
 		p.shaping.res.Fonts, p.shaping.res.CJK, p.shaping.res.Emoji = faces, cjk, emoji
 		if p.live {
 			res.Keep = &p.cacheArena

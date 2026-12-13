@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"path"
 	"slices"
 	"testing"
 	"unicode/utf16"
@@ -56,14 +57,18 @@ func TestEmojiChrome(t *testing.T) {
 }
 
 // emojiPage compares testdata/emoji/name.html, at w×h, with Chrome's
-// screenshot of it.
-func emojiPage(t *testing.T, name string, w, h int) {
+// screenshot of it, its fonts loaded from testdata/emoji.
+func emojiPage(t *testing.T, name string, w, h int) { emojiPageOff(t, name, w, h, 0) }
+
+// emojiPageOff is emojiPage where up to off pixels may be one level off
+// Chrome's in a channel.
+func emojiPageOff(t *testing.T, name string, w, h, off int) {
 	src, err := os.ReadFile("testdata/emoji/" + name + ".html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	none := func(string, Kind) ([]byte, error) { return nil, os.ErrNotExist }
-	p, err := Load(src, Options{Width: w, Height: h, MinHeight: h, Resources: none})
+	res := func(u string, _ Kind) ([]byte, error) { return os.ReadFile("testdata/emoji/" + path.Base(u)) }
+	p, err := Load(src, Options{Width: w, Height: h, MinHeight: h, BaseURL: "http://x/", Resources: res})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +82,32 @@ func emojiPage(t *testing.T, name string, w, h int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := pixelsUnlike(p.Image(), want); n != 0 {
-		t.Errorf("%d pixels unlike Chrome's", n)
+	got := p.Image()
+	one, more := 0, 0
+	b := want.Bounds()
+	for y := range b.Dy() {
+		for x := range b.Dx() {
+			r, g, bl, _ := want.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			c := got.RGBAAt(x, y)
+			d := max(absDiff(c.R, uint8(r>>8)), absDiff(c.G, uint8(g>>8)), absDiff(c.B, uint8(bl>>8)))
+			switch {
+			case d > 1:
+				more++
+			case d == 1:
+				one++
+			}
+		}
 	}
+	if more != 0 || one > off {
+		t.Errorf("%d pixels unlike Chrome's, %d by one level (%d allowed)", more+one, one, off)
+	}
+}
+
+func absDiff(a, b uint8) uint8 {
+	if a > b {
+		return a - b
+	}
+	return b - a
 }
 
 // TestCOLRChrome compares a web font's COLR glyphs (font/colr_test.go's
@@ -88,6 +116,71 @@ func emojiPage(t *testing.T, name string, w, h int) {
 // filled by Skia's rasterizer in its palette color, the glyph placed at
 // the pixel its subpixel position falls in.
 func TestCOLRChrome(t *testing.T) { emojiPage(t, "colr", 300, 260) }
+
+// TestCOLRv1Chrome compares a web font's COLR version 1 glyphs (every
+// paint format, gradients in each extend mode, transforms, clips and
+// composite modes, layers in the text color) at 32px and, in translucent
+// text, at 13px with Chrome 143's screenshot. Ten pixels of sweep
+// gradients in the translucent text are one level off.
+func TestCOLRv1Chrome(t *testing.T) { emojiPageOff(t, "colrv1", 660, 450, 10) }
+
+// TestCOLRv1VarChrome is TestCOLRv1Chrome for the variable paints of a
+// variable COLR font, at its default instance and at axes
+// font-variation-settings moves. 58 pixels at the edges of composites
+// whose clip boxes vary are one level off.
+func TestCOLRv1VarChrome(t *testing.T) { emojiPageOff(t, "colrv1var", 620, 660, 58) }
+
+// TestFontPaletteChrome compares COLR glyphs drawn in font-palette's
+// palettes with Chrome 143's screenshot: light, dark,
+// @font-palette-values rules found by name and family (base palettes,
+// overrides in and out of range, a later rule for the name, one for
+// another family, a missing one) and palette-mix().
+func TestFontPaletteChrome(t *testing.T) { emojiPage(t, "palette", 580, 350) }
+
+// TestFontPaletteComputed checks getComputedStyle's font-palette against
+// Chrome 143's: an invalid value keeps the inherited one, and
+// palette-mix() is written back with the percentages Blink keeps, a mix
+// of one palette with itself as that palette.
+func TestFontPaletteComputed(t *testing.T) {
+	cases := [][2]string{
+		{"normal", "normal"},
+		{"DARK", "dark"},
+		{"--p", "--p"},
+		{"--", "--"},
+		{`--a\.b`, `--a\.b`},
+		{"foo", "--outer"},
+		{"palette-mix(in srgb, light, dark 30%)", "palette-mix(in srgb, light 70%, dark)"},
+		{"palette-mix(in srgb,light,dark)", "palette-mix(in srgb, light, dark)"},
+		{"palette-mix(in oklch longer hue, --a 20%, --b 30%)", "palette-mix(in oklch longer hue, --a 20%, --b 30%)"},
+		{"palette-mix(in oklch shorter hue, --a, --b)", "palette-mix(in oklch, --a, --b)"},
+		{"palette-mix(in srgb, --a, --a)", "--a"},
+		{"palette-mix(in lab, light, light 20%)", "light"},
+		{"palette-mix(in srgb, --a 40%, --b)", "palette-mix(in srgb, --a 40%, --b)"},
+		{"palette-mix(in xyz, light, dark)", "palette-mix(in xyz-d65, light, dark)"},
+		{"palette-mix(in xyz-d50, light, dark)", "palette-mix(in xyz-d50, light, dark)"},
+		{"palette-mix(in hsl, light 10%, dark 10%)", "palette-mix(in hsl, light 10%, dark 10%)"},
+		{"palette-mix(in display-p3, light 50%, dark)", "palette-mix(in display-p3, light, dark)"},
+		{"palette-mix(in srgb, palette-mix(in oklab, light, dark), normal)", "palette-mix(in srgb, palette-mix(in oklab, light, dark), normal)"},
+		{"palette-mix(in srgb, light 0%, dark 0%)", "--outer"},
+		{"palette-mix(in srgb, light 150%, dark)", "--outer"},
+		{"palette-mix(in srgb, light calc(20%), dark)", "palette-mix(in srgb, light 20%, dark)"},
+		{"palette-mix(in srgb, 25% light, dark 25%)", "palette-mix(in srgb, light 25%, dark 25%)"},
+		{"palette-mix(in srgb, light 0%, dark)", "palette-mix(in srgb, light 0%, dark)"},
+		{"palette-mix(in srgb, light 12.3456789%, dark)", "palette-mix(in srgb, light 12.3457%, dark)"},
+		{"palette-mix(in srgb, light 70%, dark 70%)", "palette-mix(in srgb, light 70%, dark 70%)"},
+		{"palette-mix(in rec2020, light, dark)", "palette-mix(in rec2020, light, dark)"},
+	}
+	src := `<div style="font-palette:--outer">`
+	for i, c := range cases {
+		src += fmt.Sprintf(`<p id=p%d style="font-palette:%s"></p>`, i, c[0])
+	}
+	p := openLive(t, src+`</div>`)
+	for i, c := range cases {
+		if got := p.ElementByID(fmt.Sprintf("p%d", i)).ComputedStyle("font-palette"); got != c[1] {
+			t.Errorf("font-palette:%s computes to %q, want %q", c[0], got, c[1])
+		}
+	}
+}
 
 // TestEmojiCaret moves the caret of a field over emoji and deletes them
 // with keys, checking the offsets and lengths, in UTF-16 units, against

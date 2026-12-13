@@ -25,6 +25,9 @@ type Resources struct {
 	// Emoji is the font cache face, plus one, of the colour emoji font
 	// emoji fall back to; 0 for the system's.
 	Emoji int
+	// Palettes are the page's @font-palette-values rules, for the
+	// font-palette of text in its web fonts; nil for none.
+	Palettes *style.Palettes
 	// Frame is what the document is: FramePage, or the document of a
 	// frame, FrameLight or FrameDark.
 	Frame uint8

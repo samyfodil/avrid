@@ -37,7 +37,19 @@ func (l *lengths) colorMix(r *reader) (uint32, bool) {
 	}
 	scale := min(sum/100, 1)
 	t := float32(p2 / sum)
+	rgb, a, src := mixColors(space, hue, c1, a1, c2, a2, t, scale)
+	l.exact = exactColor{src: src}
+	l.keep(float64(rgb[0])*255, float64(rgb[1])*255, float64(rgb[2])*255, float64(a))
+	// Rounded in float, as Skia makes the alpha a byte.
+	ab := uint32(max(0, min(255, a*255+0.5)))
+	return rgba(toByte(float64(rgb[0])*255), toByte(float64(rgb[1])*255), toByte(float64(rgb[2])*255), 0) | ab<<24, true
+}
 
+// mixColors mixes c1, of alpha a1, and c2, of alpha a2, in space with
+// premultiplied alpha, t of the way to c2, the alpha then scaled by
+// scale, as Blink's Color::FromColorMix mixes them: the sRGB components,
+// the alpha and the color as Blink keeps it.
+func mixColors(space, hue uint8, c1 srcColor, a1 float32, c2 srcColor, a2 float32, t float32, scale float64) (vec3, float32, srcColor) {
 	v1, none1 := toMixSpace(c1, space)
 	v2, none2 := toMixSpace(c2, space)
 	h := -1
@@ -97,7 +109,7 @@ func (l *lengths) colorMix(r *reader) (uint32, bool) {
 	}
 	a *= float32(scale)
 
-	l.exact = exactColor{}
+	var src srcColor
 	var rgb vec3
 	switch space {
 	case SpaceSRGB:
@@ -111,17 +123,13 @@ func (l *lengths) colorMix(r *reader) (uint32, bool) {
 		rr, gg, bb := hwbToRGB(float64(out[0]), float64(out[1])/100, float64(out[2])/100)
 		rgb = vec3{float32(rr), float32(gg), float32(bb)}
 	default:
-		src := srcColor{space, out}
+		src = srcColor{space, out}
 		rgb = src.toSRGB()
-		l.exact.src = src
 	}
-	if l.exact.src.space == 0 {
-		l.exact.src = srcColor{spaceModernSRGB, rgb}
+	if src.space == 0 {
+		src = srcColor{spaceModernSRGB, rgb}
 	}
-	l.keep(float64(rgb[0])*255, float64(rgb[1])*255, float64(rgb[2])*255, float64(a))
-	// Rounded in float, as Skia makes the alpha a byte.
-	ab := uint32(max(0, min(255, a*255+0.5)))
-	return rgba(toByte(float64(rgb[0])*255), toByte(float64(rgb[1])*255), toByte(float64(rgb[2])*255), 0) | ab<<24, true
+	return rgb, a, src
 }
 
 // mixArg reads a color of color-mix() and its percentage, -1 if it has

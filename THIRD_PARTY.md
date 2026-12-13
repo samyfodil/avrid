@@ -35,6 +35,7 @@ file is kept in the tree, its path is given.
 | [Go fonts](https://go.dev/blog/go-fonts) | BSD 3-Clause ([font/testdata/gofont/README](font/testdata/gofont/README)) | `font/testdata/gofont`, `font/testdata/go*.woff2` | Font parser and shaper tests. |
 | [Roboto](https://github.com/googlefonts/roboto-3-classic) | Apache 2.0 and SIL Open Font License 1.1 ([font/testdata/vary](font/testdata/vary)) | `font/testdata/vary` | Variable-font tests, subset. |
 | [Cascadia Code](https://github.com/microsoft/cascadia-code), renamed Vary Test Mono | SIL Open Font License 1.1 ([font/testdata/vary/LICENSE-VaryTestMono](font/testdata/vary/LICENSE-VaryTestMono)) | `font/testdata/vary` | Variable-font hinting and feature-variation tests, subset. |
+| [color-fonts](https://github.com/googlefonts/color-fonts) COLRv1 test glyphs | Apache 2.0 | `page/testdata/emoji/colr1.ttf`, `page/testdata/emoji/colr1v.ttf` (`test_glyphs-glyf_colr_1.ttf` and its variable version) | COLR version 1 rendering and font-palette tests against Chrome. |
 | [Ahem](https://www.w3.org/Style/CSS/Test/Fonts/Ahem/) | Public domain (CC0) | `testdata/render/fonts`, `font/testdata` | The CSS test font. |
 | DejaVu Math TeX Gyre | DejaVu and GUST Font License | `testdata/render/fonts/math.ttf` | MathML layout tests. |
 | [COBE](https://github.com/shuding/cobe) shaders | MIT | `gpu/testdata/cobe.*` | A WebGL shader pair the GLSL translation is tested on. |

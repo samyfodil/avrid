@@ -1636,6 +1636,8 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return true
 	case pFontVariationSettings:
 		return a.variationSettings(&l, &r)
+	case pFontPalette:
+		return a.fontPalette(&l, &r)
 	case pCursor:
 		// The keyword after the images, which are not shown.
 		from := r.i

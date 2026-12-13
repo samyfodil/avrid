@@ -134,6 +134,27 @@ type CounterStyle struct {
 	Suffix, Range, Pad, Fallback                Value
 }
 
+// PaletteValues is an @font-palette-values rule: its name, a dashed
+// identifier token, and its descriptors, PaletteDecls[From:To] in the
+// order given.
+type PaletteValues struct {
+	Name     Value
+	From, To uint32
+}
+
+// PaletteDecl is a descriptor of an @font-palette-values rule.
+type PaletteDecl struct {
+	Desc uint8 // PaletteFamily, PaletteBase or PaletteOverride
+	V    Value
+}
+
+// The descriptors of @font-palette-values.
+const (
+	PaletteFamily = iota
+	PaletteBase
+	PaletteOverride
+)
+
 // Value is a declaration's value: N tokens at Toks.
 type Value struct {
 	Toks pagemem.Ref
@@ -185,18 +206,21 @@ type Sheet struct {
 	Mem   *pagemem.Memory
 	arena *pagemem.Arena
 	// tmp holds the tokens of the source being parsed.
-	tmp        pagemem.Arena
-	Rules      pagemem.Vec[Rule]
-	Decls      pagemem.Vec[Decl]
-	Sels       pagemem.Vec[Sel]
-	Layers     pagemem.Vec[Layer]
-	Fonts      pagemem.Vec[FontFace]
-	Counters   pagemem.Vec[CounterStyle]
-	Scopes     pagemem.Vec[Scope]
-	Containers pagemem.Vec[Container]
-	Properties pagemem.Vec[PropertyRule]
-	Keyframes  pagemem.Vec[Keyframes]
-	Frames     pagemem.Vec[Frame]
+	tmp      pagemem.Arena
+	Rules    pagemem.Vec[Rule]
+	Decls    pagemem.Vec[Decl]
+	Sels     pagemem.Vec[Sel]
+	Layers   pagemem.Vec[Layer]
+	Fonts    pagemem.Vec[FontFace]
+	Counters pagemem.Vec[CounterStyle]
+	Palettes pagemem.Vec[PaletteValues]
+	// PaletteDecls are the descriptors of Palettes.
+	PaletteDecls pagemem.Vec[PaletteDecl]
+	Scopes       pagemem.Vec[Scope]
+	Containers   pagemem.Vec[Container]
+	Properties   pagemem.Vec[PropertyRule]
+	Keyframes    pagemem.Vec[Keyframes]
+	Frames       pagemem.Vec[Frame]
 	// ScopeRoot is the root of @scope rules without a prelude in the
 	// sources added next: the parent element of their <style> or <link>.
 	ScopeRoot dom.Ref
@@ -265,6 +289,8 @@ func (s *Sheet) init() {
 	s.Layers.Push(Layer{}) // 0: outside any layer
 	s.Fonts = pagemem.NewVec[FontFace](a, 0)
 	s.Counters = pagemem.NewVec[CounterStyle](a, 0)
+	s.Palettes = pagemem.NewVec[PaletteValues](a, 0)
+	s.PaletteDecls = pagemem.NewVec[PaletteDecl](a, 0)
 	s.Scopes = pagemem.NewVec[Scope](a, 1)
 	s.Scopes.Push(Scope{}) // 0: outside any @scope
 	s.Containers = pagemem.NewVec[Container](a, 1)
@@ -945,7 +971,55 @@ func (c *sheetCtx) at(p *parser, r atRule) {
 		c.scopeRule(p, r)
 	case equalFold(name, "counter-style"):
 		c.counterStyle(p, r)
+	case equalFold(name, "font-palette-values"):
+		c.paletteValues(p, r)
 	}
+}
+
+// paletteValues records @font-palette-values <dashed-ident> {
+// descriptors }.
+func (c *sheetCtx) paletteValues(p *parser, r atRule) {
+	q := c.prelude(p, r)
+	q.skipWS()
+	if q.peek() != Ident {
+		return
+	}
+	pv := PaletteValues{Name: c.value(q.i, 1)}
+	if name := Text(q.mem, &q.t[q.i]); len(name) < 2 || name[0] != '-' || name[1] != '-' {
+		return
+	}
+	q.i++
+	q.skipWS()
+	if q.peek() != EOF {
+		return
+	}
+	q = c.block(p, r)
+	pv.From = uint32(c.s.PaletteDecls.Len())
+	for q.peek() != EOF {
+		if k := q.peek(); k == Whitespace || k == Semicolon {
+			q.i++
+			continue
+		}
+		mark := q.i
+		d, ok := q.declaration(true)
+		if q.i == mark {
+			q.i++
+		}
+		if !ok || d.Important || d.To == d.From {
+			continue
+		}
+		v := c.value(d.From, d.To-d.From)
+		switch name := Text(q.mem, &q.t[d.Name]); {
+		case equalFold(name, "font-family"):
+			c.s.PaletteDecls.Push(PaletteDecl{PaletteFamily, v})
+		case equalFold(name, "base-palette"):
+			c.s.PaletteDecls.Push(PaletteDecl{PaletteBase, v})
+		case equalFold(name, "override-colors"):
+			c.s.PaletteDecls.Push(PaletteDecl{PaletteOverride, v})
+		}
+	}
+	pv.To = uint32(c.s.PaletteDecls.Len())
+	c.s.Palettes.Push(pv)
 }
 
 // containerRule compiles @container [<name>] <condition> { rules }.

@@ -81,6 +81,72 @@ type Cache struct {
 	dasher    scan.Dasher
 	stroked   scan.Path
 	dashed    scan.Path
+	// cm are the COLR glyphs ByKeyColor drew in a text color or palette
+	// other than the defaults, and uses what each COLR glyph paints with.
+	cm     map[colrKey]Glyph
+	uses   map[uint32]uint8
+	colrCv colrCanvas
+	colrB  colrBounds
+	pals   [][][4]uint8 // the palettes Palette resolved, by handle-1
+	palIDs map[string]uint32
+	palBuf [][4]uint8
+}
+
+// colrKey is a COLR glyph's key with the text color and palette handle
+// it is drawn in.
+type colrKey struct {
+	k   uint64
+	fg  uint32
+	pal uint32
+}
+
+// DefaultFG is the text color a COLR glyph is drawn in by ByKey: opaque
+// black, RGBA with r in the low byte.
+const DefaultFG = 0xff000000
+
+// ByKeyColor is ByKey for a glyph drawn in text color fg (RGBA, r in the
+// low byte) and palette handle pal: a COLR glyph that paints with them
+// is drawn in them, as Skia draws one in its paint's color and its
+// typeface's palette.
+func (c *Cache) ByKeyColor(k uint64, fg, pal uint32) Glyph {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f, g := c.faces[uint8(k>>40)], uint16(k>>24)
+	if f == nil || f.colr == nil || k>>48&0xff != 0 || k>>61&1 != 0 {
+		return c.get(k)
+	}
+	if c.uses == nil {
+		c.uses = map[uint32]uint8{}
+	}
+	uk := uint32(uint8(k>>40))<<16 | uint32(g)
+	u, ok := c.uses[uk]
+	if !ok {
+		u = f.colrUses(g)
+		c.uses[uk] = u
+	}
+	if u&usesFG == 0 {
+		fg = DefaultFG
+	}
+	if u&usesPalette == 0 {
+		pal = 0
+	}
+	if fg == DefaultFG && pal == 0 {
+		return c.get(k)
+	}
+	ck := colrKey{k, fg, pal}
+	if gl, ok := c.cm[ck]; ok {
+		return gl
+	}
+	if c.cm == nil {
+		c.cm = map[colrKey]Glyph{}
+	}
+	gl, _ := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps, rgba(fg), c.palette(f, pal))
+	c.cm[ck] = gl
+	return gl
+}
+
+func rgba(c uint32) [4]uint8 {
+	return [4]uint8{uint8(c), uint8(c >> 8), uint8(c >> 16), uint8(c >> 24)}
 }
 
 // MaxFaces is how many faces a Cache holds, built-in and added, and
@@ -249,7 +315,7 @@ func (c *Cache) get(k uint64) Glyph {
 		gl = c.alpha(c.get(k &^ (1 << 61)))
 	} else if r := int(uint8(k >> 48)); r != 0 {
 		gl = c.blur(c.alpha(c.get(k&^(0xff<<48))), r)
-	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps); ok {
+	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps, rgba(DefaultFG), c.palette(f, 0)); ok {
 		gl = bm
 	} else if k>>58&1 != 0 {
 		gl = c.renderLCD(c.faces[uint8(k>>40)], uint16(k>>24), keySize(k), float32(k&3)/SubpixelSteps, synthOf(k))

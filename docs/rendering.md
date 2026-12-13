@@ -102,9 +102,19 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
   noncontextual, contextual and ligature subtables, as HarfBuzz runs them in GSUB's place: that
   forms Apple Color Emoji's flags, skin tones and ZWJ sequences.
 - COLR version 0 glyphs are drawn as their layers' unhinted outlines, scaled from font units,
-  each filled by Skia's rasterizer in its color of the first CPAL palette over the ones before,
-  at the whole pixel the glyph's subpixel position falls in (Chrome draws them at no subpixel
-  offset).
+  each filled by Skia's rasterizer in its palette color over the ones before, at the whole
+  pixel the glyph's subpixel position falls in (Chrome draws them at no subpixel offset).
+- COLR version 1 glyphs, variable ones too, are painted as Skia paints them through Fontations:
+  bounded by the glyph's clip box, else by the clips its graph sets, on a canvas scaled from
+  font units, with antialiased clips, layers composited in their blend modes, and linear,
+  radial, two-point conical and sweep gradients evaluated as Skia's raster pipeline evaluates
+  them, the version 1 paints taking precedence over version 0 layers of the same glyph.
+- A COLR layer or gradient stop in palette entry 0xFFFF takes the text color. The palette is
+  the one `font-palette` picks for a web font, as Blink resolves it: `light` and `dark` the
+  first palette CPAL marks for that background alone, a dashed identifier the last
+  `@font-palette-values` rule of that name for the family the face was picked from (its
+  base palette, then its override colors in range), palette-mix() the two palettes' colors
+  mixed entry by entry. System fonts keep their first palette, as in Chrome.
 
 ## Images
 

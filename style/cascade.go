@@ -1077,7 +1077,7 @@ func (c *computer) withMarker(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref 
 // markerProp reports whether property p applies to ::marker.
 func markerProp(p Prop) bool {
 	switch p {
-	case pColor, pFont, pFontSize, pFontWeight, pFontStyle, pFontFamily, pFontVariant, pFontVariantCaps, pFontStretch, pFontVariationSettings,
+	case pColor, pFont, pFontSize, pFontWeight, pFontStyle, pFontFamily, pFontVariant, pFontVariantCaps, pFontStretch, pFontVariationSettings, pFontPalette,
 		pFontKerning, pFontFeatureSettings, pFontVariantLigatures, pFontVariantNumeric, pFontVariantEastAsian, pFontVariantAlternates,
 		pFontVariantPosition, pFontVariantEmoji, pContent, pWhiteSpace, pWhiteSpaceCollapse, pTextWrapMode,
 		pLineHeight, pLetterSpacing, pWordSpacing, pTextTransform, pDirection, pUnicodeBidi:

@@ -486,7 +486,7 @@ func (e *engine) lowerShape(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int
 		} else {
 			// Skia maps the canvas's pixels to the gradient through its
 			// matrix.
-			g.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+			g.Xf = kernels.SkMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
 			g.Off = [2]float32{float32(c.X + sh.Tile[0] - at[0]), float32(c.Y + sh.Tile[1] - at[1])}
 		}
 		mf := frame.Alloc(uint32(unsafe.Sizeof(MaskFill{})), 4)
@@ -708,11 +708,11 @@ func (e *engine) turnImage(c *Cmd, m *[6]float32, frame *pagemem.Arena) {
 // m is made of its transforms on a box at at, and the image is mapped as
 // Chrome maps it, from the box's corner.
 func (e *engine) lowerImage(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int32, frame *pagemem.Arena) {
-	xi := ImageXf{Img: c.Mask, Xf: skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]},
+	xi := ImageXf{Img: c.Mask, Xf: kernels.SkMatrix{m[0], m[2], m[4], m[1], m[3], m[5]},
 		Dst: [4]float32{float32(c.X), float32(c.Y), float32(c.X + c.W), float32(c.Y + c.H)}, Alpha: 255}
 	if parts != nil {
 		if cm, ok := parts.Canvas([2]float32{float32(at[0]), float32(at[1])}); ok {
-			xi.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+			xi.Xf = kernels.SkMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
 			xi.Dst = [4]float32{float32(c.X - at[0]), float32(c.Y - at[1]), float32(c.X + c.W - at[0]), float32(c.Y + c.H - at[1])}
 		}
 	}
@@ -761,12 +761,12 @@ func (e *engine) lowerXfRect(c *Cmd, xi *ImageXf, r *[4][2]float32, box *[4]floa
 		if !(w > 0 && h > 0 && int64(w)*int64(h) <= maxLowered) {
 			w, h = 0, 0
 		} else {
-			xi.Cov, xi.Starts = frame.Alloc(2*uint32(w*h), 16), xi.Xf.kind() < 3
+			xi.Cov, xi.Starts = frame.Alloc(2*uint32(w*h), 16), xi.Xf.Kind() < 3
 			e.fillXfClip(xi, x0, y0, w, h, [4]int{})
 		}
-	case xi.Xf.kind() < 3 && *r == ([4][2]float32{}):
+	case xi.Xf.Kind() < 3 && *r == ([4][2]float32{}):
 		x0, y0, w, h = pathPixels(p)
-	case xi.Xf.kind() < 3:
+	case xi.Xf.Kind() < 3:
 		// Skia's legacy blitter shades each run of the fill from its
 		// first pixel.
 		if x0, y0, w, h = pathPixels(p); w > 0 && h > 0 && int64(w)*int64(h) <= maxLowered {
@@ -920,11 +920,11 @@ func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [
 			s = sh.BaseFit
 		}
 	}
-	xi := ImageXf{Img: img, Xf: skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}, Alpha: 255, Rep: uint8(sh.Rep & 3)}
+	xi := ImageXf{Img: img, Xf: kernels.SkMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}, Alpha: 255, Rep: uint8(sh.Rep & 3)}
 	if parts == nil {
 		at = [2]int32{}
 	} else if cm, ok := parts.Canvas([2]float32{float32(at[0]), float32(at[1])}); ok {
-		xi.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+		xi.Xf = kernels.SkMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
 	} else {
 		at = [2]int32{}
 	}
@@ -952,7 +952,7 @@ func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [
 			xi.Img = r
 			scale = [2]float32{float32(scale[0] * (1 / adj[0])), float32(scale[1] * (1 / adj[1]))}
 		}
-		xi.Local = skMatrix{scale[0], 0, bx + sh.Img[0], 0, scale[1], by + sh.Img[1]}
+		xi.Local = kernels.SkMatrix{scale[0], 0, bx + sh.Img[0], 0, scale[1], by + sh.Img[1]}
 	} else {
 		x0, y0 := max(int32(math.Floor(float64(s[0]))), 0), max(int32(math.Floor(float64(s[1]))), 0)
 		x1 := min(int32(math.Ceil(float64(s[0]+s[2]))), int32(im.W))
@@ -999,11 +999,11 @@ func (e *engine) lowerImageShape(c *Cmd, m *[6]float32, parts *style.Parts, at [
 // corner.
 func (e *engine) lowerGradientTiles(c *Cmd, m *[6]float32, parts *style.Parts, at [2]int32, frame *pagemem.Arena) {
 	sh := (*Shape)(e.mem.Ptr(c.Mask))
-	xi := ImageXf{Xf: skMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}, Alpha: 255, Rep: 3 | RepFloat}
+	xi := ImageXf{Xf: kernels.SkMatrix{m[0], m[2], m[4], m[1], m[3], m[5]}, Alpha: 255, Rep: 3 | RepFloat}
 	if parts == nil {
 		at = [2]int32{}
 	} else if cm, ok := parts.Canvas([2]float32{float32(at[0]), float32(at[1])}); ok {
-		xi.Xf = skMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
+		xi.Xf = kernels.SkMatrix{cm[0], cm[2], cm[4], cm[1], cm[3], cm[5]}
 	} else {
 		at = [2]int32{}
 	}
@@ -1040,7 +1040,7 @@ func (e *engine) lowerGradientTiles(c *Cmd, m *[6]float32, parts *style.Parts, a
 		d[a] = float32((src[a]+src[a+2])*k[a]) + g.Piece[a+2]
 	}
 	xi.Img = e.gradientBitmap(g, size, d)
-	xi.Local = skMatrix{float32(scale[0] * (1 / k[0])), 0, tileAt[0], 0, float32(scale[1] * (1 / k[1])), tileAt[1]}
+	xi.Local = kernels.SkMatrix{float32(scale[0] * (1 / k[0])), 0, tileAt[0], 0, float32(scale[1] * (1 / k[1])), tileAt[1]}
 	e.lowerXfRect(c, &xi, nil, nil, frame)
 }
 

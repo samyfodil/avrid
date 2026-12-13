@@ -30,6 +30,22 @@ type a8 struct {
 	// shades the run: of those that start in the buffer, which may be a
 	// window onto the canvas Skia blits.
 	starts []byte
+	// sink, if set, takes the blits, clipped to the buffer, instead of
+	// buf.
+	sink Blitter
+}
+
+// Blitter takes the blits Skia's scan converters make as they fill a
+// path, in the path's pixels, as an SkBlitter under them would. A run
+// of BlitAntiH is one run of an SkBlitter's runs, and BlitMask one row
+// of an A8 mask.
+type Blitter interface {
+	BlitH(x, y, n int32)
+	BlitAntiH(x, y, n int32, a uint8)
+	BlitV(x, y, h int32, a uint8)
+	BlitRect(x, y, w, h int32)
+	BlitAntiH2(x, y int32, a0, a1 uint8)
+	BlitMask(x, y int32, mask []uint8)
 }
 
 // start marks pixel x of row y, in the buffer's pixels, as a run's first,
@@ -137,6 +153,12 @@ func (b *a8) row(x, y, width int32) {
 		return
 	}
 	x0, x1 := b.clipX(x, width)
+	if b.sink != nil {
+		if x0 < x1 {
+			b.sink.BlitH(x0+b.ox, y+b.oy, x1-x0)
+		}
+		return
+	}
 	row := y * b.stride
 	if x0 < x1 {
 		b.start(x, y)
@@ -170,6 +192,10 @@ func (b *a8) blitAntiH(x, y int32, alpha []uint8, runs []int16) {
 				b.start(x, y)
 			}
 			switch {
+			case b.sink != nil:
+				if x0 < x1 {
+					b.sink.BlitAntiH(x0+b.ox, y+b.oy, x1-x0, a)
+				}
 			case b.argb != nil && a == 255:
 				for j := x0; j < x1; j++ {
 					b.argb.full(row + j)
@@ -208,6 +234,12 @@ func (b *a8) blitV(x, y, height int32, a uint8) {
 	if y1 > b.h {
 		y1 = b.h
 	}
+	if b.sink != nil {
+		if y0 < y1 {
+			b.sink.BlitV(x+b.ox, y0+b.oy, y1-y0, a)
+		}
+		return
+	}
 	for ; y0 < y1; y0++ {
 		b.start(x, y0)
 		switch {
@@ -231,6 +263,13 @@ func (b *a8) blitRect(x, y, width, height int32) {
 	}
 	if y1 > b.h {
 		y1 = b.h
+	}
+	if b.sink != nil {
+		x0, x1 := b.clipX(x, width)
+		if y0 < y1 && x0 < x1 {
+			b.sink.BlitRect(x0+b.ox, y0+b.oy, x1-x0, y1-y0)
+		}
+		return
 	}
 	for ; y0 < y1; y0++ {
 		b.row(x, y0, width)
@@ -266,6 +305,10 @@ func (b *a8) blitAntiH2(x, y int32, a0, a1 uint8) {
 		}
 		return
 	}
+	if b.sink != nil {
+		b.sink.BlitAntiH2(x+b.ox, y+b.oy, a0, a1)
+		return
+	}
 	if a0 != 0 {
 		b.start(x, y)
 	}
@@ -291,6 +334,12 @@ func (b *a8) blitAntiH2(x, y int32, a0, a1 uint8) {
 
 // one blits pixel i covered a as blitAntiH does.
 func (b *a8) one(i int32, a uint8) {
+	if b.sink != nil {
+		if a != 0 {
+			b.sink.BlitAntiH(i%b.stride+b.ox, i/b.stride+b.oy, 1, a)
+		}
+		return
+	}
 	if b.starts != nil {
 		b.starts[i] = 1
 	}
@@ -336,6 +385,12 @@ func (b *a8) blitMask(mask []uint8, off int, ml, mt, rb int32, l, t, r, bot int3
 	}
 	for y := t; y < bot; y++ {
 		src := off + int((y-mt)*rb+(l-ml))
+		if b.sink != nil {
+			if l < r {
+				b.sink.BlitMask(l+b.ox, y+b.oy, mask[src:src+int(r-l)])
+			}
+			continue
+		}
 		row := y * b.stride
 		if l < r {
 			b.start(first, y)

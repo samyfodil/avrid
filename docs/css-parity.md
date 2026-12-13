@@ -457,6 +457,14 @@ Each test:
   They turn a face's features on and off as Chrome does, and
   `font-variant-emoji` picks emoji or text presentation as Chrome does.
   `historical-forms` is the only alternates value, with no functions.
+- `font-palette` (`normal`, `light`, `dark`, dashed identifiers, palette-mix())
+  and `@font-palette-values` (`font-family`, `base-palette`, `override-colors`)
+  compute and serialize as in Chrome, and pick the palette a web font's color
+  glyphs are drawn in as Chrome does; the `font` shorthand leaves it, as in
+  Chrome.
+- The `color()` function (`srgb`, `display-p3`, `rec2020`, `xyz` and the
+  other predefined spaces) is not parsed, so a declaration using it is
+  dropped.
 - Math functions that mix percentages with lengths (`calc()`, `min()`, `max()`,
   `clamp()`) work in sizes, margins, paddings and insets, except on inline
   spans, which use their value for a zero percentage base. `calc()` of both

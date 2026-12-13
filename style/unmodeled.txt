@@ -45,7 +45,6 @@ field-sizing
 font-display
 font-language-override
 font-optical-sizing
-font-palette
 font-size-adjust
 font-synthesis
 font-synthesis-small-caps

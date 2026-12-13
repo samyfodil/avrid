@@ -7,14 +7,15 @@ import (
 
 // Shape is what of a sheet orders by the place of its source among the
 // others' besides its rules: the cascade layers its sources name, and
-// its @font-face, @keyframes, @property and @counter-style rules.
+// its @font-face, @keyframes, @property, @counter-style and
+// @font-palette-values rules.
 type Shape struct {
-	layerUse, layers, fonts, keyframes, properties, counters int
+	layerUse, layers, fonts, keyframes, properties, counters, palettes int
 }
 
 // Shape is s's Shape.
 func (s *Sheet) Shape() Shape {
-	return Shape{s.layerUse, s.Layers.Len(), s.Fonts.Len(), s.Keyframes.Len(), s.Properties.Len(), s.Counters.Len()}
+	return Shape{s.layerUse, s.Layers.Len(), s.Fonts.Len(), s.Keyframes.Len(), s.Properties.Len(), s.Counters.Len(), s.Palettes.Len()}
 }
 
 // Unordered reports whether the sources added to s since it had shape
@@ -63,7 +64,8 @@ func (s *Sheet) unorderedNames(was Shape) bool {
 		}
 	}
 	return !s.valuesMet(func(i int) Value { return s.Fonts.At(i).Family }, was.fonts, s.Fonts.Len()) &&
-		!s.valuesMet(func(i int) Value { return s.Counters.At(i).Name }, was.counters, s.Counters.Len())
+		!s.valuesMet(func(i int) Value { return s.Counters.At(i).Name }, was.counters, s.Counters.Len()) &&
+		!s.valuesMet(func(i int) Value { return s.Palettes.At(i).Name }, was.palettes, s.Palettes.Len())
 }
 
 // valuesMet reports whether any of the values v gives from index was on
