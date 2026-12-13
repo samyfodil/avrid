@@ -221,6 +221,9 @@ type Page struct {
 	// and repaint that a canvas was drawn on since, which only needs it
 	// painted again.
 	unpainted, repaint bool
+	// forced says its scripts had it laid out between frames, the change
+	// they made not shown until its next frame.
+	forced bool
 	// hiddenArena holds, for a live page, what the elements inside one
 	// with display: none, which have no style in the tree, are styled
 	// from as getComputedStyle asks.

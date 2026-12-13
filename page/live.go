@@ -34,6 +34,9 @@ func (p *Page) renderAgain(collect bool) (err error) {
 		return p.failed
 	}
 	p.CanvasChanged()
+	if !p.between {
+		p.forced = false
+	}
 	if (p.redraw || p.viewsDue) && !p.between {
 		p.dirty = true
 	}
@@ -66,10 +69,11 @@ func (p *Page) failOutOfMemory(err *error) {
 	}
 }
 
-// Dirty reports whether the document changed since it was last rendered.
+// Dirty reports whether the document changed since a frame last rendered
+// it.
 func (p *Page) Dirty() bool {
 	p.CanvasChanged()
-	return p.dirty || p.redraw || p.repaint || p.vbar.redraw
+	return p.dirty || p.redraw || p.repaint || p.vbar.redraw || p.forced
 }
 
 // SetViewport sets the viewport's width and height, in px, for the next
@@ -141,6 +145,7 @@ func (p *Page) layoutNow() bool {
 		if err != nil {
 			return false
 		}
+		p.forced = true
 	}
 	return p.list != nil && p.failed == nil
 }
