@@ -43,7 +43,19 @@ type ShapeOptions struct {
 	// IgnoreVS leaves emoji and text variation selectors to what the font
 	// has of them: no sequence falls back for its presentation.
 	IgnoreVS bool
+	// Presentation is the presentation font-variant-emoji asks of emoji
+	// with no variation selector, a Present value, as if they had one.
+	Presentation uint8
 }
+
+// ShapeOptions.Presentation values: none, text (VS15), emoji (VS16), or
+// each emoji's default.
+const (
+	PresentNone = iota
+	PresentText
+	PresentEmoji
+	PresentUnicode
+)
 
 // CapsFeatures are the features font-variant-caps turns on, a bit of
 // ShapeOptions.Caps each.
@@ -79,6 +91,7 @@ func (f *Font) HasFeature(script uint8, t string) bool {
 // Shaper shapes runs of text, reusing its buffers, which it keeps in an
 // arena.
 type Shaper struct {
+	present  uint8 // ShapeOptions.Presentation, PresentNone with IgnoreVS
 	b        otBuffer
 	c        otApply
 	glyphs   pagemem.Vec[Shaped]
@@ -686,7 +699,7 @@ func (s *Shaper) Shape(f *Font, text []byte, start, end int, o ShapeOptions) []S
 	p := f.plan(planKey{script: script, rtl: o.RTL, noLiga: o.NoLiga, noKern: o.NoKern, noCalt: o.NoCalt, caps: o.Caps, features: o.Features})
 	// Printable ASCII no lookup substitutes comes to be positioned as its
 	// characters' glyphs, each a cluster.
-	ascii = ascii && p.ascii != nil && chars[0]&p.asciiSlow[0] == 0 && chars[1]&p.asciiSlow[1] == 0 && asciiFast
+	ascii = ascii && p.ascii != nil && chars[0]&p.asciiSlow[0] == 0 && chars[1]&p.asciiSlow[1] == 0 && asciiFast && o.Presentation != PresentEmoji
 	b.rtl = o.RTL
 	if ascii {
 		for i := start; i < end; i++ {
@@ -763,6 +776,10 @@ func (s *Shaper) prepare(f *Font, p *shapePlan, text []byte, start, end int, o S
 		for i := range b.n {
 			b.info[i].mask |= p.rtlmMask
 		}
+	}
+	s.present = o.Presentation
+	if o.IgnoreVS {
+		s.present = PresentNone
 	}
 	s.normalize(f, p, o.IgnoreVS)
 	if p.shaper == shaperArabic {
@@ -885,7 +902,7 @@ func (s *Shaper) normalize(f *Font, p *shapePlan, ignoreVS bool) {
 		for b.idx < end && b.ok {
 			g := b.cur()
 			gl := f.Index(g.cp)
-			if gl == 0 {
+			if gl == 0 || s.present != PresentNone && IsEmoji(g.cp) {
 				break
 			}
 			g.glyph = gl
@@ -1147,6 +1164,17 @@ func (s *Shaper) decomposeCurrent(f *Font, shortest bool) {
 	b := &s.b
 	cur := b.cur()
 	u := cur.cp
+	if s.present != PresentNone && IsEmoji(u) {
+		vs := rune(0xfe0e)
+		if s.present == PresentEmoji || s.present == PresentUnicode && EmojiPresentation(u) {
+			vs = 0xfe0f
+		}
+		if gl, ok := variationGlyph(f, u, vs, false); ok {
+			cur.glyph = gl
+			b.nextGlyph()
+			return
+		}
+	}
 	gl := f.Index(u)
 	if shortest && gl != 0 {
 		cur.glyph = gl

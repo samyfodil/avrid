@@ -38,7 +38,7 @@ func needEmoji(t *testing.T) {
 // Color Emoji in text, pixel for pixel with Chrome 143's screenshots of
 // them (zz_loc/emoji/want.mjs): its bitmaps scaled to the font size
 // from their strike as Skia scales them, at each subpixel step, with the
-// advance the bitmap gives.
+// advance the bitmap gives; sequences and fallback; font-variant-emoji.
 func TestEmojiChrome(t *testing.T) {
 	needEmoji(t)
 	for _, c := range []struct {
@@ -47,6 +47,7 @@ func TestEmojiChrome(t *testing.T) {
 	}{
 		{"sizes", 300, 212},
 		{"seq", 400, 420},
+		{"variant", 400, 140},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			src, err := os.ReadFile("testdata/emoji/" + c.name + ".html")

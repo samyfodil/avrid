@@ -37,27 +37,40 @@ const (
 	classEmoji
 )
 
-// emojiClass is the emoji class of the sequence at the start of text.
-func emojiClass(text []byte) uint8 {
-	if len(text) == 0 || text[0] < 0x80 && (len(text) == 1 || text[1] < 0x80) {
+// emojiClass is the emoji class of the sequence at the start of text in
+// font-variant-emoji present (a font.Present value), which makes a
+// sequence with no variation selector emoji, if it starts with one, or
+// text, as Blink changes its fallback priority.
+func emojiClass(text []byte, present uint8) uint8 {
+	if len(text) == 0 || present != font.PresentEmoji && text[0] < 0x80 && (len(text) == 1 || text[1] < 0x80) {
 		return classText
 	}
-	switch _, emoji, vs := font.EmojiSequence(text); {
-	case emoji:
+	n, emoji, vs := font.EmojiSequence(text)
+	switch {
+	case vs && emoji:
 		return classEmoji
 	case vs:
 		return classTextVS
+	case present == font.PresentText:
+		return classText
+	case emoji:
+		return classEmoji
+	case present == font.PresentEmoji:
+		if r, _ := utf8.DecodeRune(text[:n]); font.IsEmoji(r) {
+			return classEmoji
+		}
 	}
 	return classText
 }
 
 // emojiAt is the length of the emoji sequence at the start of text that
 // the emoji font draws, as fonts' family fonts lack it, or 0.
-func emojiAt(text []byte, fonts *[maxFonts]altFont) int {
-	if emojiClass(text) != classEmoji {
+func emojiAt(text []byte, fonts *[maxFonts]altFont, present uint8) int {
+	if emojiClass(text, present) != classEmoji {
 		return 0
 	}
 	n, _, vs := font.EmojiSequence(text)
+	vs = vs || present == font.PresentEmoji
 	for i := range fonts {
 		a := &fonts[i]
 		if a.system {
@@ -78,6 +91,15 @@ func emojiAt(text []byte, fonts *[maxFonts]altFont) int {
 		}
 	}
 	return n
+}
+
+// emojiVariant is s's font-variant-emoji, a font.Present value.
+func (e *engine) emojiVariant(s *style.Style) uint8 {
+	if !s.FontFeat {
+		return font.PresentNone
+	}
+	shift, mask := style.VariantBits(4, 0)
+	return uint8(s.X(e.mem).Paint.Variants & mask >> shift)
 }
 
 // fallbackOf is the fallback font rune r is drawn in.
@@ -134,7 +156,7 @@ func fallbackAdvance(r rune, fb uint8, size float32) float32 {
 func (e *engine) fallbackMetrics(text []byte, s *style.Style) (asc, desc float32, ok bool) {
 	var fonts [maxFonts]altFont
 	prim := -1
-	ascii := !e.ranged(s)
+	ascii := !e.ranged(s) && e.emojiVariant(s) != font.PresentEmoji
 	for i := 0; i < len(text); {
 		if ascii && text[i] < 0x80 && (i+1 == len(text) || text[i+1] < 0x80) {
 			i++
@@ -145,7 +167,7 @@ func (e *engine) fallbackMetrics(text []byte, s *style.Style) (asc, desc float32
 		}
 		r, n := utf8.DecodeRune(text[i:])
 		k, fb := -1, uint8(fallbackEmoji)
-		if m := emojiAt(text[i:], &fonts); m > 0 {
+		if m := emojiAt(text[i:], &fonts, e.emojiVariant(s)); m > 0 {
 			n = m
 		} else {
 			if ignorable(r) {
@@ -226,7 +248,7 @@ func (e *engine) textEm(text []byte, s *style.Style) emBox {
 	var alts [maxFonts]bool
 	var used [len(fallbackTypo)]bool
 	for i := 0; i < len(text); {
-		if n := emojiAt(text[i:], &fonts); n > 0 {
+		if n := emojiAt(text[i:], &fonts, e.emojiVariant(s)); n > 0 {
 			used[fallbackEmoji] = true
 			i += n
 			continue

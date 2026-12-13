@@ -120,7 +120,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - Color glyphs are drawn from CBDT bitmaps only, as Noto Color Emoji has them on Linux. COLR
   and sbix fonts draw their outlines without color, or nothing: Segoe UI Emoji on Windows, Apple
   Color Emoji on macOS (whose file is over the 32 MB a font may be) and a page's own color
-  fonts. `font-variant-emoji` changes nothing.
+  fonts.
 - Emoji in text presentation, lone regional indicators and lone skin tones, which Chrome draws
   in FreeSerif or Noto Sans Symbols 2 when DejaVu Sans lacks them, are drawn in color from the
   emoji font; marks after an emoji in its cluster are drawn in the first font only after a

@@ -81,7 +81,9 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
   `font-variant-east-asian` its east asian forms, `historical-forms` its `hist`, and
   `font-variant-ligatures` its discretionary and historical ligatures unless letters are spaced.
   `font-feature-settings` goes after the variants but before the position, and a value above 1
-  picks that alternate. `font-variant-emoji` changes nothing.
+  picks that alternate. `font-variant-emoji` gives emoji with no variation selector one, as
+  Blink does: `text` VS15, `emoji` VS16 (so the emoji font draws digits, `#` and `*`), and
+  `unicode` VS16 to those drawn as emoji by default and VS15 to the rest.
 - Emoji fall back as Blink segments and falls back for them: a sequence drawn as emoji (one
   drawn so by default, a skin tone, flag, keycap, tag or ZWJ sequence, or a character followed
   by VS16) tries the family's fonts, then the system's emoji font (Noto Color Emoji on Linux,

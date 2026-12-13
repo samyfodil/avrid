@@ -198,11 +198,12 @@ func (e *engine) shapeUncached(text []byte, s *style.Style, rtl bool, ctx uint8)
 		RTL: rtl,
 		// As in Blink, letter-spacing turns optional ligatures and contextual
 		// alternates off.
-		NoLiga:   s.FontBits&style.FontNoLiga != 0 || s.LetterSpacing != 0,
-		NoKern:   s.FontBits&style.FontNoKern != 0,
-		NoCalt:   s.LetterSpacing != 0,
-		Script:   ctx >> ctxScript,
-		Features: e.fontFeatures(s),
+		NoLiga:       s.FontBits&style.FontNoLiga != 0 || s.LetterSpacing != 0,
+		NoKern:       s.FontBits&style.FontNoKern != 0,
+		NoCalt:       s.LetterSpacing != 0,
+		Script:       ctx >> ctxScript,
+		Features:     e.fontFeatures(s),
+		Presentation: e.emojiVariant(s),
 	}
 	e.shapeLevel(text, 0, len(text), 0, &fonts, o, s)
 	gs := e.runGlyphs.Slice()
@@ -301,10 +302,10 @@ func (e *engine) placeLevel(text []byte, start, end, level int, fonts *[maxFonts
 // differing, and reports whether it did.
 func (e *engine) segments(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style) bool {
 	next := func(i int) int {
-		c := emojiClass(text[i:end])
+		c := emojiClass(text[i:end], o.Presentation)
 		for i < end {
 			n, _, _ := font.EmojiSequence(text[i:end])
-			if emojiClass(text[i:end]) != c {
+			if emojiClass(text[i:end], o.Presentation) != c {
 				break
 			}
 			i += n
@@ -357,7 +358,7 @@ func clusterEnd(gs []font.Shaped, i int, text []byte, ranges []rune) (int, bool)
 // glyphs and all.
 func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFonts]altFont, o font.ShapeOptions, s *style.Style, glyphs []font.Shaped, syn uint8) {
 	r, _ := utf8.DecodeRune(text[start:end])
-	class := emojiClass(text[start:end])
+	class := emojiClass(text[start:end], o.Presentation)
 	next := level + 1
 	if !ignorable(r) && r >= ' ' {
 		for ; next < maxFonts && !fonts[next].system; next++ {
@@ -400,6 +401,7 @@ func (e *engine) fillMissing(text []byte, start, end, level int, fonts *[maxFont
 		return
 	}
 	if fb == fallbackEmoji && class != classEmoji {
+		o.IgnoreVS = true
 		if !e.emojiText(text, start, end, maxFonts, fonts, o, s) {
 			e.fallbackBoxes(text, start, end, fonts, s)
 		}
@@ -556,6 +558,7 @@ func (e *engine) widthSlot(text []byte, s *style.Style, rtl bool, ctx uint8) *wi
 	for _, c := range []byte(e.fontFeatures(s)) {
 		h = (h ^ uint64(c)) * 1099511628211
 	}
+	h = (h ^ uint64(e.emojiVariant(s))) * 1099511628211
 	if rtl {
 		h = ^h
 	}
