@@ -681,12 +681,18 @@ func (f *Font) outline(g uint16, o *Outliner, m [6]float32, depth int) {
 	if len(d) < 10 {
 		return
 	}
+	if depth == 0 {
+		// FreeType and Skrifa move the outline so that its first phantom
+		// point, xMin - lsb, is at the origin.
+		lsb, _ := f.ahHMetrics(uint32(g))
+		m[4] -= float32(int32(int16(be.Uint16(d[2:]))) - lsb)
+	}
 	nc := int(int16(be.Uint16(d)))
 	if nc < 0 {
 		f.composite(d[10:], o, m, depth, g)
 		return
 	}
-	o.simple(d[10:], nc, m, f, g)
+	o.simple(d[10:], nc, m, f, g, depth == 0)
 }
 
 const (
@@ -698,7 +704,7 @@ const (
 	ySame   = 1 << 5
 )
 
-func (o *Outliner) simple(d []byte, nc int, m [6]float32, f *Font, g uint16) {
+func (o *Outliner) simple(d []byte, nc int, m [6]float32, f *Font, g uint16, top bool) {
 	if len(d) < 2*nc+2 {
 		return
 	}
@@ -780,7 +786,9 @@ func (o *Outliner) simple(d []byte, nc int, m [6]float32, f *Font, g uint16) {
 		pts[i].Y = float32(v)
 	}
 	if f.varied() {
-		o.varySimple(f, g, pts, ends)
+		if pp1 := o.varySimple(f, g, pts, ends); top {
+			m[4] -= pp1
+		}
 	}
 	for i := range pts {
 		x, y := pts[i].X, pts[i].Y
@@ -862,6 +870,9 @@ func (f *Font) composite(d []byte, o *Outliner, m [6]float32, depth int, g uint1
 	var deltas []fxPoint
 	if f.varied() {
 		deltas = o.varyComposite(f, g, d)
+		if depth == 0 && len(deltas) >= 4 {
+			m[4] -= float32(deltas[len(deltas)-4].x.toInt())
+		}
 	}
 	p, ci := 0, 0
 	for {

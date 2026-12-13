@@ -894,8 +894,9 @@ func (f *Font) metricsGlyph(g uint16, depth int) (uint16, int, bool) {
 }
 
 // varySimple moves the points of simple glyph g, in font units, by their
-// deltas rounded to whole units, as Skrifa draws an unscaled outline.
-func (o *Outliner) varySimple(f *Font, g uint16, pts []Point, ends []uint16) {
+// deltas rounded to whole units, as Skrifa draws an unscaled outline, and
+// is the delta of its first phantom point.
+func (o *Outliner) varySimple(f *Font, g uint16, pts []Point, ends []uint16) (pp1 float32) {
 	if o.vary == nil {
 		o.vary = new(outlineVar)
 	}
@@ -907,12 +908,13 @@ func (o *Outliner) varySimple(f *Font, g uint16, pts []Point, ends []uint16) {
 		v.pts[i] = ahPoint{int32(p.X), int32(p.Y)}
 	}
 	if !f.simpleDeltas(g, v.pts, ends, v.d, &v.s) {
-		return
+		return 0
 	}
 	for i := range pts {
 		pts[i].X += float32(v.d[i].x.toInt())
 		pts[i].Y += float32(v.d[i].y.toInt())
 	}
+	return float32(v.d[len(pts)].x.toInt())
 }
 
 // varyComposite is the deltas of composite glyph g's components, then its
