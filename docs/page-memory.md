@@ -52,6 +52,15 @@ copies the live document into a spare arena and swaps the two, and Go code that 
 holds them through handles that survive the move. Code that keeps a `Ref` across anything that
 may run scripts or collect must go through a handle instead.
 
+## What a page's memory grows with
+
+The canvas, as wide and tall as the page scrolls across, and what the page draws. A transformed
+box is drawn onto the canvas where it can be, its rectangles cut to what the clips around it
+show; one drawn through a layer has the layer cut to what those clips show of it, and a
+transformed box's content makes the page as tall as its matrix puts it, as Chrome's
+`scrollHeight` has it. SVG fills and strokes still take masks as large as their boxes
+([status.md](status.md)).
+
 ## The Go heap
 
 Rendering a page without scripts allocates a small, constant amount of Go heap whatever the size

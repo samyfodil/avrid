@@ -309,7 +309,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 				}
 				depth++
 			case c.Kind == CmdRect:
-				if !fits(&mm, c, 1<<15, maxLowered) {
+				if !fits(&mm, e.shownOf(&mm, c), 1<<15, maxLowered) {
 					return false
 				}
 			case c.Kind == CmdMask || c.Kind == CmdMaskTwo || c.Kind == CmdMaskPipe:
@@ -1208,6 +1208,27 @@ func lowerBounds(m *[6]float32, c *Cmd) (x0, y0, x1, y1 int64) {
 	return int64(math.Floor(float64(fx0))), int64(math.Floor(float64(fy0))), int64(math.Ceil(float64(fx1))), int64(math.Ceil(float64(fy1)))
 }
 
+// shownOf is c, or, if a group lowered onto the canvas shows only part
+// of it, the bounds of that part in c's space under m.
+func (e *engine) shownOf(m *[6]float32, c *Cmd) *Cmd {
+	v := e.lowShown
+	inv, ok := invert6(*m)
+	if v == nil || !ok {
+		return c
+	}
+	u0, w0, u1, w1 := float32(math.Inf(1)), float32(math.Inf(1)), float32(math.Inf(-1)), float32(math.Inf(-1))
+	for _, q := range [4][2]int32{{v[0], v[1]}, {v[2], v[1]}, {v[0], v[3]}, {v[2], v[3]}} {
+		u, w := xmap(&inv, float32(q[0]), float32(q[1]))
+		u0, w0, u1, w1 = min(u0, u), min(w0, w), max(u1, u), max(w1, w)
+	}
+	if !(u0 > -1<<30 && w0 > -1<<30 && u1 < 1<<30 && w1 < 1<<30) {
+		return c
+	}
+	x0, y0 := max(c.X, floor32(u0)-1), max(c.Y, floor32(w0)-1)
+	x1, y1 := min(c.X+c.W, int32(math.Ceil(float64(u1)))+1), min(c.Y+c.H, int32(math.Ceil(float64(w1)))+1)
+	return &Cmd{X: x0, Y: y0, W: max(x1-x0, 0), H: max(y1-y0, 0)}
+}
+
 // xmap is point (x, y) under m.
 func xmap(m *[6]float32, x, y float32) (float32, float32) {
 	return mul(m[0], x) + mul(m[2], y) + m[4], mul(m[1], x) + mul(m[3], y) + m[5]
@@ -1298,14 +1319,20 @@ func (e *engine) lowerRects(c *Cmd, s *lowSides, frame *pagemem.Arena) *Cmd {
 		fx0, fy0, fx1, fy1 = min(fx0, q.X), min(fy0, q.Y), max(fx1, q.X), max(fy1, q.Y)
 	}
 	x0, y0 := int32(math.Floor(float64(fx0))), int32(math.Floor(float64(fy0)))
-	w, h := int32(math.Ceil(float64(fx1)))-x0, int32(math.Ceil(float64(fy1)))-y0
+	x1, y1 := int32(math.Ceil(float64(fx1))), int32(math.Ceil(float64(fy1)))
+	pts := p.Points
+	upright := len(pts) == 4 && pts[0].Y == pts[1].Y && pts[1].X == pts[2].X && pts[2].Y == pts[3].Y && pts[3].X == pts[0].X
+	two := !upright && !(uniform && axis)
+	if v := e.lowShown; v != nil && (!two || int64(x1-x0)*int64(y1-y0) > maxLowered) {
+		// Each pixel of a rectangle or a frame is covered alone, and a
+		// path too big to fill whole is filled where it shows.
+		x0, y0, x1, y1 = max(x0, v[0]), max(y0, v[1]), min(x1, v[2]), min(y1, v[3])
+	}
+	w, h := x1-x0, y1-y0
 	if w <= 0 || h <= 0 || int64(w)*int64(h) > maxLowered {
 		c.W, c.H = 0, 0
 		return nil
 	}
-	pts := p.Points
-	upright := len(pts) == 4 && pts[0].Y == pts[1].Y && pts[1].X == pts[2].X && pts[2].Y == pts[3].Y && pts[3].X == pts[0].X
-	two := !upright && !(uniform && axis)
 	ref := e.lowerMask(w, h, two, frame)
 	mask := e.mem.Slice(ref, uint32(w*h))
 	c.Kind = CmdMask
@@ -1513,7 +1540,7 @@ func antiFillRect(mask []byte, w, x0, y0 int32, l, t, r, b float32) {
 			left++
 		}
 		rite := R >> 8
-		for x := left; x < rite; x++ {
+		for x := max(left, 0); x < min(rite, w); x++ {
 			set(x, y, alpha)
 		}
 		if R&0xff != 0 {
@@ -1530,7 +1557,7 @@ func antiFillRect(mask []byte, w, x0, y0 int32, l, t, r, b float32) {
 		top++
 	}
 	bot := B >> 8
-	for y := top; y < bot; y++ {
+	for y := max(top, 0); y < min(bot, int32(len(mask))/w); y++ {
 		left := L >> 8
 		if left == (R-1)>>8 {
 			set(left, y, R-L-1)
@@ -1541,7 +1568,7 @@ func antiFillRect(mask []byte, w, x0, y0 int32, l, t, r, b float32) {
 			left++
 		}
 		rite := R >> 8
-		for x := left; x < rite; x++ {
+		for x := max(left, 0); x < min(rite, w); x++ {
 			set(x, y, 255)
 		}
 		if R&0xff != 0 {

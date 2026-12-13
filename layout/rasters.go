@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"encoding/binary"
 	"hash/maphash"
 	"math"
 	"unsafe"
@@ -12,10 +13,13 @@ import (
 // Rasters keeps the coverage masks a live page's layouts fill, so that a
 // layout filling a path as one before it did copies the mask rather than
 // filling the path again. The masks a layout uses are kept for the next;
-// those the next does not use go with the one after.
+// those the next does not use go with the one after. A mask is kept
+// packed, its long runs of zeros as their lengths, so that one of a thin
+// line across a large box takes about what the line covers.
 type Rasters struct {
 	gens [2]rasterGen
 	cur  int
+	buf  []byte
 }
 
 type rasterGen struct {
@@ -27,7 +31,8 @@ type rasterGen struct {
 
 type rasterEntry struct {
 	k    rasterKey
-	mask pagemem.Ref
+	mask pagemem.Ref // packed, n bytes
+	n    uint32
 }
 
 // rasterKey identifies a fill by two hashes of all it depends on, and
@@ -109,27 +114,35 @@ func (g *rasterGen) find(k rasterKey) *rasterEntry {
 // the marks into marks, reporting whether r has it.
 func (r *Rasters) get(k rasterKey, dst, marks []byte) bool {
 	g := &r.gens[r.cur]
-	if e := g.find(k); e != nil && e.mask != 0 {
-		got := g.arena.Memory().Slice(e.mask, k.size)
-		copy(marks, got[copy(dst, got):])
+	e := g.find(k)
+	if e == nil || e.mask == 0 {
+		o := &r.gens[r.cur^1]
+		if e = o.find(k); e == nil || e.mask == 0 {
+			return false
+		}
+		got := o.arena.Memory().Slice(e.mask, e.n)
+		r.keep(k, got)
+		unpackMask(got, dst, marks)
 		return true
 	}
-	o := &r.gens[r.cur^1]
-	e := o.find(k)
-	if e == nil || e.mask == 0 {
-		return false
-	}
-	got := o.arena.Memory().Slice(e.mask, k.size)
-	copy(marks, got[copy(dst, got):])
-	r.put(k, dst, marks)
+	unpackMask(g.arena.Memory().Slice(e.mask, e.n), dst, marks)
 	return true
 }
 
 // put keeps mask, and the marks of the fill that made it if any, as
 // those of k, while the generation has room for them.
 func (r *Rasters) put(k rasterKey, mask, marks []byte) {
+	b := append(r.buf[:0], 0, 0, 0, 0)
+	b = packZeros(b, mask)
+	binary.LittleEndian.PutUint32(b, uint32(len(b)-4))
+	r.buf = packZeros(b, marks)
+	r.keep(k, r.buf)
+}
+
+// keep keeps packed mask b as that of k in the current generation.
+func (r *Rasters) keep(k rasterKey, b []byte) {
 	g := &r.gens[r.cur]
-	if g.bytes+len(mask)+len(marks) > maxRasterBytes {
+	if g.bytes+len(b) > maxRasterBytes {
 		return
 	}
 	if 2*(g.n+1) > g.table.Len() {
@@ -139,12 +152,71 @@ func (r *Rasters) put(k rasterKey, mask, marks []byte) {
 	if e.mask != 0 {
 		return
 	}
-	ref := g.arena.AllocUninit(k.size, 8)
-	kept := g.arena.Memory().Slice(ref, k.size)
-	copy(kept[copy(kept, mask):], marks)
-	*e = rasterEntry{k, ref}
+	ref := g.arena.AllocUninit(uint32(len(b)), 8)
+	copy(g.arena.Memory().Slice(ref, uint32(len(b))), b)
+	*e = rasterEntry{k, ref, uint32(len(b))}
 	g.n++
-	g.bytes += len(mask) + len(marks)
+	g.bytes += len(b)
+}
+
+// minZeros is the shortest run of zeros a packed mask gives as its
+// length.
+const minZeros = 16
+
+// packZeros appends src to b in parts, each the number of zeros before
+// it and the number of its bytes, as two little-endian words, then the
+// bytes, which hold no run of minZeros zeros.
+func packZeros(b, src []byte) []byte {
+	for i := 0; i < len(src); {
+		z := i
+		for z+8 <= len(src) && binary.LittleEndian.Uint64(src[z:]) == 0 {
+			z += 8
+		}
+		for z < len(src) && src[z] == 0 {
+			z++
+		}
+		j := z
+		for j < len(src) {
+			if src[j] != 0 {
+				j++
+				continue
+			}
+			k := j
+			for k < len(src) && src[k] == 0 && k-j < minZeros {
+				k++
+			}
+			if k-j == minZeros || k == len(src) {
+				break
+			}
+			j = k
+		}
+		b = binary.LittleEndian.AppendUint32(b, uint32(z-i))
+		b = binary.LittleEndian.AppendUint32(b, uint32(j-z))
+		b = append(b, src[z:j]...)
+		i = j
+	}
+	return b
+}
+
+// unpackZeros writes the bytes packZeros packed into b to dst.
+func unpackZeros(dst, b []byte) {
+	i := 0
+	for len(b) >= 8 {
+		z, n := int(binary.LittleEndian.Uint32(b)), int(binary.LittleEndian.Uint32(b[4:]))
+		clear(dst[i : i+z])
+		i += z
+		copy(dst[i:i+n], b[8:8+n])
+		i += n
+		b = b[8+n:]
+	}
+	clear(dst[i:])
+}
+
+// unpackMask writes a packed mask to dst and its marks to marks.
+func unpackMask(b, dst, marks []byte) {
+	n := binary.LittleEndian.Uint32(b)
+	unpackZeros(dst, b[4:4+n])
+	unpackZeros(marks, b[4+n:])
 }
 
 // key is the rasterKey of filling p with rule into a w×h mask at (x0,

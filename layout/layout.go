@@ -263,6 +263,9 @@ type engine struct {
 	// lowClip, if set, are the bounds of the antialiased clip lowered
 	// fills are drawn through, which Skia cuts their paths at.
 	lowClip *[4]int32
+	// lowShown, if set, bounds what the clips around a group lowered onto
+	// the canvas show of it, which its lowered rectangles keep alone.
+	lowShown *[4]int32
 	// clipDeco has decorate clip the box's background and border to its
 	// border box, antialiased, under a transform, if it has a background.
 	clipDeco bool

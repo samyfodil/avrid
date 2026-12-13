@@ -133,6 +133,14 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A color glyph under a transform is drawn into its layer at its size and the layer
   transformed, and canvas text draws color glyphs only filled with a color, source-over, no
   clip path and no shadow.
+- An SVG fill or stroke is filled into a mask as large as the box around it, and a live page
+  keeps a copy of it to move its layers: a 1.3px line across a 620×615 box takes about 1.5 MB,
+  however little of the box it covers. The masks a live page keeps between layouts are packed by
+  their runs of zeros.
+- A transformed layer moved to another scale is resampled rather than drawn again at that
+  scale, and a moved layer of rounded boxes draws a pixel of each a level off a fresh layout's.
+  A layer drawn through a clip steps its samples from the clip's left edge, so pixels of the
+  same layer behind clips that start elsewhere can differ by a level.
 - Text over 48px is drawn with LCD antialiasing, up to 256px, where Chrome draws it grayscale.
 - CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about

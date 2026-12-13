@@ -1525,7 +1525,7 @@ func (o *orderer) emit(g uint32, pos bool) {
 	o.xlo, o.floor, o.xouter = gr.seq, from, gr.xform
 	o.emitGroup(g, pos, 255)
 	o.xlo, o.floor, o.xouter = xlo, floor, xouter
-	o.xform(gr.xform-1, from, uint32(gr.alpha), gr.fade(gr.alpha), gr.scaled, pos, d0, l0)
+	o.xform(gr.xform-1, from, uint32(gr.alpha), gr.fade(gr.alpha), gr.scaled, pos || gr.pos, d0, l0)
 }
 
 // backdrop lists the CmdBackdrop of group gr, which paints before the
@@ -1764,7 +1764,9 @@ func (o *orderer) put(r Run, pos bool) {
 				d.Clip = uint32(m.Mask)
 			}
 		}
-		if pos && !o.pinned(i) {
+		// A transformed group's commands are in its layer's space: its
+		// record adds the extent where its matrix puts them.
+		if pos && o.xouter == 0 && d.Kind != CmdXform && !o.pinned(i) {
 			bottom := d.Y + d.H
 			if d.Clip != 0 {
 				bottom = min(bottom, o.clips.At(int(d.Clip-1)).Y1)
@@ -1811,6 +1813,12 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 	bx, by := float32(rec.X), float32(rec.Y)
 	inv, ok := invert6(m)
 	proj := xf.Projective != 0
+	low := float32(negInf)
+	for _, x := range [2]int32{x0, x1} {
+		for _, y := range [2]int32{y0, y1} {
+			low = max(low, mul(m[1], float32(x))+mul(m[3], float32(y))+m[5])
+		}
+	}
 	if (ok || proj) && xf.Hidden == 0 && (x1 <= x0 || y1 <= y0) && o.e.hits {
 		// It draws nothing, but its boxes take the mouse where the
 		// matrix puts them.
@@ -1854,7 +1862,13 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 		}
 		return
 	}
-	if !proj && xf.Filter == 0 && xf.Backdrop == 0 && xf.Pattern == 0 && xf.MaskBy == 0 && xf.MaskKind == 0 && o.e.lowerXform(o.src, runs, ri, m, rec.Clip, o.clips.Slice(), defs, o.frame) {
+	if rec.Clip != 0 && o.xouter == 0 {
+		v := o.shown(rec.Clip)
+		o.e.lowShown = &v
+	}
+	lowered := !proj && xf.Filter == 0 && xf.Backdrop == 0 && xf.Pattern == 0 && xf.MaskBy == 0 && xf.MaskKind == 0 && o.e.lowerXform(o.src, runs, ri, m, rec.Clip, o.clips.Slice(), defs, o.frame)
+	o.e.lowShown = nil
+	if lowered {
 		if !o.plain || pos {
 			for _, r := range runs {
 				o.put(r, pos)
@@ -1972,6 +1986,23 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 			}
 		}
 	}
+	if c := rec.Clip; c != 0 && !proj && len(ops) == 0 && xf.Backdrop == 0 && pat == nil && xf.MaskBy == 0 && xf.MaskKind == 0 && xf.Lift == 0 && o.xouter == 0 {
+		// Only what the clips around it show of the layer is drawn,
+		// and paint samples a pixel past that.
+		v := o.shown(c)
+		u0, u1 := float32(math.Inf(1)), float32(math.Inf(-1))
+		w0, w1 := u0, u1
+		for _, x := range [2]int32{v[0], v[2]} {
+			for _, y := range [2]int32{v[1], v[3]} {
+				u, w := mul(inv[0], float32(x))+mul(inv[2], float32(y))+inv[4], mul(inv[1], float32(x))+mul(inv[3], float32(y))+inv[5]
+				u0, u1, w0, w1 = min(u0, u), max(u1, u), min(w0, w), max(w1, w)
+			}
+		}
+		if v[0] < v[2] && v[1] < v[3] && u0 > -1<<30 && w0 > -1<<30 && u1 < 1<<30 && w1 < 1<<30 {
+			x0, y0 = max(x0, floor32(u0)-2), max(y0, floor32(w0)-2)
+			x1, y1 = max(min(x1, int32(math.Ceil(float64(u1)))+2), x0+1), max(min(y1, int32(math.Ceil(float64(w1)))+2), y0+1)
+		}
+	}
 	w := min(x1-x0, MaxXformPixels)
 	h := min(y1-y0, max(MaxXformPixels/w, 1))
 	// The layer's pixel (0, 0) is at (x0, y0).
@@ -2068,6 +2099,16 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 	}
 	if !o.plain || pos {
 		o.put(Run{ri, ri + 1}, pos)
+	}
+	if pos && o.xouter == 0 && rec.Draws() && !o.pinned(ri) {
+		bottom := rec.Y + rec.H
+		if !proj {
+			bottom = int32(math.Ceil(float64(low)))
+		}
+		if rec.Clip != 0 {
+			bottom = min(bottom, o.clips.At(int(rec.Clip-1)).Y1)
+		}
+		o.extent = max(o.extent, bottom+o.stuckDY(ri))
 	}
 	if n := l.Order.Len(); n > o.floor && l.Order.At(n-1).Hi == ri {
 		l.Order.At(n - 1).Hi = ri + 1
@@ -2189,6 +2230,17 @@ func (o *orderer) bounds(runs []Run, ink bool) (x0, y0, x1, y1 int32) {
 		}
 	}
 	return x0, y0, x1, y1
+}
+
+// shown is the rectangle clip record src[c-1] and those it is in leave
+// to be seen.
+func (o *orderer) shown(c uint32) [4]int32 {
+	v := [4]int32{-1 << 30, -1 << 30, 1 << 30, 1 << 30}
+	for ; c != 0; c = o.src[c-1].Color {
+		r := &o.src[c-1]
+		v = [4]int32{max(v[0], r.X), max(v[1], r.Y), min(v[2], r.X+r.W), min(v[3], r.Y+r.H)}
+	}
+	return v
 }
 
 // rasterScale is the scale Chrome rasterizes the surface of transformed

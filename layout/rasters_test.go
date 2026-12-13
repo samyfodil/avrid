@@ -2,6 +2,7 @@ package layout
 
 import (
 	"bytes"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/samyfodil/avrid/pagemem"
@@ -83,5 +84,33 @@ func TestRastersMarks(t *testing.T) {
 	}
 	if r.get(r.key(&p, scan.NonZero, 4, 4, 0, 0, [4]int32{0, 0, 4, 4}, 0, &scan.Grid{}), make([]byte, 16), nil) {
 		t.Error("the fill that did not mark found the one that did")
+	}
+}
+
+// TestPackZeros packs masks with runs of zeros of every length up to
+// past minZeros, at the start, middle and end, and unpacks each into a
+// buffer holding other bytes.
+func TestPackZeros(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 5))
+	for range 2000 {
+		var src []byte
+		for range r.IntN(8) {
+			src = append(src, make([]byte, r.IntN(2*minZeros+3))...)
+			for range r.IntN(5) {
+				src = append(src, byte(1+r.IntN(255)))
+			}
+		}
+		dst := bytes.Repeat([]byte{0xee}, len(src))
+		unpackZeros(dst, packZeros(nil, src))
+		if !bytes.Equal(dst, src) {
+			t.Fatalf("%v unpacked as %v", src, dst)
+		}
+	}
+	line := make([]byte, 620*615)
+	for y := range 615 {
+		copy(line[y*620+y:], []byte{40, 255, 90})
+	}
+	if n := len(packZeros(nil, line)); n > 12*615 {
+		t.Errorf("a diagonal line across 620×615 packs into %d bytes", n)
 	}
 }
