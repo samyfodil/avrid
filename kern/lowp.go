@@ -38,6 +38,22 @@ func BlendMaskLowp(dst, mask []byte, color uint32) {
 		s[k] = uint32(float32(float32(float32(color>>(8*k)&0xff)*(1.0/255))*a*255) + 0.5)
 	}
 	s[3] = uint32(float32(a*255) + 0.5)
+	// A color channel no more than the alpha keeps every sum within 16
+	// bits and every result a byte.
+	if lowpAsm && max(s[0], s[1], s[2]) <= s[3] {
+		ps := s[0] | s[1]<<8 | s[2]<<16 | s[3]<<24
+		for len(mask) >= lowpBlock {
+			n := min(chunk, len(mask)) &^ (lowpBlock - 1)
+			blendLowp(&dst[0], &mask[0], n, ps)
+			dst, mask = dst[4*n:], mask[n:]
+		}
+	}
+	blendMaskLowpRef(dst, mask, &s)
+}
+
+// blendMaskLowpRef is BlendMaskLowp for the color premultiplied and
+// rounded, s.
+func blendMaskLowpRef(dst, mask []byte, s *[4]uint32) {
 	for i, m := range mask {
 		if m == 0 {
 			continue
