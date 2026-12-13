@@ -93,10 +93,7 @@ func decodeWebP(src []byte, d *dst) (Image, error) {
 				return Image{}, err
 			}
 			for y := range h {
-				out := d.row(y)
-				for x, p := range pix[y*w : y*w+w] {
-					d.put(out[4*x:], uint8(p>>16), uint8(p>>8), uint8(p), uint8(p>>24))
-				}
+				kern.VP8LToRGBA(d.row(y), pix[y*w:y*w+w], d.straight)
 			}
 			return d.finish()
 		}

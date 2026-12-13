@@ -1,6 +1,10 @@
 package imgdec
 
-import "math/bits"
+import (
+	"math/bits"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // vp8lBits reads VP8L's bit stream, least significant bit first, with
 // zeros past the end of the data counted in pad.
@@ -261,10 +265,7 @@ func (v *vp8lDec) decode(w, h int) ([]uint32, error) {
 		case vp8lCrossColor:
 			uncross(pix, t, h)
 		case vp8lSubGreen:
-			for j, p := range pix {
-				g := p >> 8 & 0xff
-				pix[j] = p&0xff00ff00 | (p+g<<16)&0xff0000 | (p+g)&0xff
-			}
+			kern.VP8LAddGreen(pix)
 		case vp8lIndexing:
 			pix = v.unindex(pix, t, h)
 		}
@@ -588,17 +589,8 @@ func unpredict(pix []uint32, t *vp8lTransform, h int) {
 func uncross(pix []uint32, t *vp8lTransform, h int) {
 	w := t.w
 	tiles := subSize(w, t.bits)
-	delta := func(m, c uint32) uint32 { return uint32(int32(int8(m)) * int32(int8(c)) >> 5) }
 	for y := range h {
-		codes := t.data[(y>>t.bits)*tiles:]
-		row := pix[y*w : y*w+w]
-		for x, p := range row {
-			c := codes[x>>t.bits]
-			g := p >> 8
-			r := (p>>16 + delta(c, g)) & 0xff
-			bl := (p + delta(c>>8, g) + delta(c>>16, r)) & 0xff
-			row[x] = p&0xff00ff00 | r<<16 | bl
-		}
+		kern.VP8LUncross(pix[y*w:y*w+w], t.data[(y>>t.bits)*tiles:], t.bits)
 	}
 }
 
