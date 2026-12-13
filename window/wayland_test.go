@@ -618,11 +618,20 @@ func TestWaylandClipboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	b, err := Open("avrid paste", 64, 48)
+	// b is another program's window: a connection of its own that the
+	// package's clipboard does not go through.
+	bw, err := openWayland("avrid paste", 64, 48)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.Close()
+	defer bw.close()
+	b := &Window{b: bw}
+	// a2 is the program's second window, which copies, then closes.
+	a2, err := Open("avrid copy too", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a2.Close()
 	wa := a.b.(*wlWindow)
 	wa.mu.Lock()
 	vpm := wa.globals["zwlr_virtual_pointer_manager_v1"]
@@ -635,11 +644,14 @@ func TestWaylandClipboard(t *testing.T) {
 	wa.send(wa.registry, 0, -1, vpm.name, "zwlr_virtual_pointer_manager_v1", uint32(1), pm)
 	wa.send(pm, 0, -1, wa.seat, ptr)
 	wa.mu.Unlock()
+	// tiles are the windows open, left to right as the compositor tiles
+	// them.
+	tiles := []*Window{a, b, a2}
 	// settle has the windows take what the compositor sent them, and
 	// reports whether the pointer moved in to.
 	settle := func(to *Window) bool {
 		moved := false
-		for _, w := range []*Window{a, b} {
+		for _, w := range tiles {
 			if err := w.b.(*wlWindow).roundtrip(); err != nil {
 				t.Fatal(err)
 			}
@@ -649,13 +661,11 @@ func TestWaylandClipboard(t *testing.T) {
 		}
 		return moved
 	}
-	// Shown, the windows are mapped, and tiled side by side, a on the
-	// left; shown again
-	// at the sizes tiling gives them, they take the pointer anywhere in
-	// their tiles.
+	// Shown, the windows are mapped, and tiled side by side in the order
+	// they map; shown again at the sizes tiling gives them, they take the
+	// pointer anywhere in their tiles.
 	show := func() {
-		// One after the other, for a to map first, and tile on the left.
-		for _, w := range []*Window{a, b} {
+		for _, w := range tiles {
 			ww, wh := w.Size()
 			if err := w.Show(image.NewRGBA(image.Rect(0, 0, ww, wh)), image.Point{}); err != nil {
 				t.Fatal(err)
@@ -666,7 +676,7 @@ func TestWaylandClipboard(t *testing.T) {
 			settle(nil)
 		}
 	}
-	for _, w := range []*Window{a, b} {
+	for _, w := range tiles {
 		deadline := time.Now().Add(5 * time.Second)
 		for exposed := false; !exposed; {
 			if time.Now().After(deadline) {
@@ -679,21 +689,18 @@ func TestWaylandClipboard(t *testing.T) {
 	}
 	show()
 	show()
-	var focus func(w *Window)
-	focus = func(w *Window) {
-		// 40 px into a window's tile, which is in what it shows of any
-		// size: the output is 1024×768, in an extent of 4096×4096. The
-		// pointer goes by the other window, for it to come in to w.
-		x := [2]uint32{(512 + 40) * 4, 40 * 4}
-		if w == b {
-			x[0], x[1] = x[1], x[0]
-		}
-		for _, x := range x {
+	// into moves the pointer 40 px into w's tile, which is in what it
+	// shows of any size: the output is 1024×768, in an extent of
+	// 4096×4096. The pointer goes by another tile, for it to come in to
+	// w. The pointer moving in moves the keyboard's focus, which brings
+	// the selection.
+	into := func(w *Window) {
+		i := slices.Index(tiles, w)
+		at := func(i int) uint32 { return uint32((i*1024/len(tiles) + 40) * 4) }
+		for _, x := range []uint32{at((i + 1) % len(tiles)), at(i)} {
 			wa.send(ptr, 1, -1, uint32(0), x, uint32((25+40)*4096/768), uint32(4096), uint32(4096))
 			wa.send(ptr, 4, -1)
 		}
-		// The pointer moving in moves the keyboard's focus, which brings
-		// the selection.
 		for deadline := time.Now().Add(2 * time.Second); !settle(w); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatal("the pointer never moved in")
@@ -701,7 +708,43 @@ func TestWaylandClipboard(t *testing.T) {
 		}
 		settle(nil)
 	}
-	checkClipboard(t, a, b, focus)
+	checkClipboard(t, sysClip{}, bw, func(c clipper) {
+		if c == (sysClip{}) {
+			into(a)
+		} else {
+			into(b)
+		}
+	})
+	// The program copies in a2, which closes: a takes the clipboard over
+	// as the keyboard comes to it.
+	into(a2)
+	handed := Clip{Text: "handed over"}
+	if err := SetClipboard(handed); err != nil {
+		t.Fatal(err)
+	}
+	settle(nil)
+	if got, held := a2.b.(*wlWindow).held(); !held || got != handed {
+		t.Fatalf("the window acted in last holds %q, %v", got, held)
+	}
+	a2.Close()
+	tiles = tiles[:2]
+	settle(nil)
+	if got, err := Clipboard(); err != nil || got != handed {
+		t.Errorf("the program pastes %q, %v", got, err)
+	}
+	into(a)
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if got, held := wa.held(); held && got == handed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a never took the clipboard over")
+		}
+	}
+	into(b)
+	if got, err := bw.clipboard(); err != nil || got != handed {
+		t.Errorf("another program pastes %q, %v", got, err)
+	}
 }
 
 // TestWaylandClipboardProtocol checks the requests the window makes to
@@ -799,7 +842,7 @@ func TestWaylandClipboardProtocol(t *testing.T) {
 	}
 	src := w.clip.source
 	s := fmt.Sprint(src)
-	if got, want := took(), []string{"8/0", s + "/0 text/plain;charset=utf-8", s + "/0 UTF8_STRING", s + "/0 text/plain", s + "/0 TEXT", s + "/0 STRING", s + "/0 text/html", "9/1 " + s + " 77"}; !slices.Equal(got, want) {
+	if got, want := took(), []string{"8/0", s + "/0 text/plain;charset=utf-8", s + "/0 UTF8_STRING", s + "/0 text/plain", s + "/0 TEXT", s + "/0 STRING", s + "/0 text/html", s + "/0 " + wlOwn, "9/1 " + s + " 77"}; !slices.Equal(got, want) {
 		t.Errorf("setting: %q, want %q", got, want)
 	}
 	if got, err := w.clipboard(); err != nil || got != set {

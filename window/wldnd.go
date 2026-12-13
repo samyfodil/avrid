@@ -75,6 +75,7 @@ func (w *wlWindow) dndEvent(op uint16, a wlArgs, out []Event) []Event {
 			w.dropOffer(d.selection)
 		}
 		d.selection = a.u32()
+		w.selected(d.selection)
 	}
 	return out
 }

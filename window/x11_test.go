@@ -516,23 +516,160 @@ func TestX11Geometry(t *testing.T) {
 	moved((int(le.Uint16(root[16:]))-400-f[0]-f[1])/2, (int(le.Uint16(root[18:]))-300-f[2]-f[3])/2)
 }
 
-// TestX11Clipboard copies in one window and pastes in another, through
-// the X server's CLIPBOARD selection, a text too big for one request
-// too.
+// TestX11Clipboard copies and pastes between the program and another,
+// through the X server's CLIPBOARD selection, a text too big for one
+// request too.
 func TestX11Clipboard(t *testing.T) {
 	if os.Getenv("AVRID_X11_TEST") == "" {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
 	t.Setenv("AVRID_WINDOW", "x11")
-	a, err := Open("avrid copy", 64, 48)
+	// b is another program's clipboard: a helper window on a connection
+	// of its own.
+	b, err := openX11Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
-	b, err := Open("avrid paste", 64, 48)
+	defer b.close()
+	checkClipboard(t, sysClip{}, b, nil)
+}
+
+// bareHelper is a helper window that answers no requests for the
+// clipboard: the test does, as another program.
+func bareHelper(t *testing.T) *x11Window {
+	m, err := dialX11()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.Close()
-	checkClipboard(t, a, b, nil)
+	t.Cleanup(func() { m.close() })
+	m.win = m.newID()
+	geom := make([]byte, 12)
+	le.PutUint16(geom[4:], 1)
+	le.PutUint16(geom[6:], 1)
+	le.PutUint16(geom[10:], 2)
+	if err := m.send(request(1, 0, u32s(m.win, m.root), geom, u32s(0, 1<<11, evProperty))); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.initClip(); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// TestX11KeepClipboard checks that the helper hands the clipboard to a
+// clipboard manager, which takes it as a program pasting does, and that
+// it is told at once when none runs.
+func TestX11KeepClipboard(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	t.Setenv("AVRID_WINDOW", "x11")
+	kept := Clip{Text: "kept", HTML: "<i>kept</i>"}
+	if err := SetClipboard(kept); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	keepClipboard()
+	if d := time.Since(start); d > clipWait/2 {
+		t.Errorf("with no manager, keeping the clipboard took %v", d)
+	}
+	m := bareHelper(t)
+	if err := m.send(request(22, 0, u32s(m.win, m.clip.manager, 0))); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := m.call(request(23, 0, u32s(m.clip.manager))); err != nil || le.Uint32(rep[8:]) != m.win {
+		t.Fatalf("the manager does not hold its selection (%v)", err)
+	}
+	saved := make(chan Clip, 1)
+	go func() {
+		for ev := range m.clip.asked {
+			if ev[0]&0x7f != 30 || le.Uint32(ev[16:]) != m.clip.manager || le.Uint32(ev[20:]) != m.clip.saveTargets {
+				continue
+			}
+			clip, err := m.clipboard()
+			if err != nil {
+				t.Error(err)
+			}
+			saved <- clip
+			reply := make([]byte, 32)
+			reply[0] = 31
+			copy(reply[4:], ev[4:8])
+			copy(reply[8:], ev[12:28])
+			m.send(request(25, 0, u32s(le.Uint32(ev[12:]), 0), reply))
+		}
+	}()
+	start = time.Now()
+	keepClipboard()
+	if d := time.Since(start); d > clipWait/2 {
+		t.Errorf("keeping the clipboard took %v", d)
+	}
+	select {
+	case got := <-saved:
+		if got != kept {
+			t.Errorf("the manager took %q, want %q", got, kept)
+		}
+	default:
+		t.Error("the manager was never asked")
+	}
+}
+
+// TestX11ClipboardMultiple asks the helper for its clipboard as several
+// targets at once, one it cannot give.
+func TestX11ClipboardMultiple(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	t.Setenv("AVRID_WINDOW", "x11")
+	if err := SetClipboard(Clip{Text: "several", HTML: "<b>several</b>"}); err != nil {
+		t.Fatal(err)
+	}
+	m := bareHelper(t)
+	c := &m.clip
+	atom := func(name string) uint32 {
+		a, err := m.atom(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	list, p1, p2, p3, bogus := atom("AVRID_LIST"), atom("AVRID_P1"), atom("AVRID_P2"), atom("AVRID_P3"), atom("AVRID_BOGUS")
+	m.send(changeProperty(m.win, list, c.atomPair, 32, u32s(c.utf8, p1, c.html, p2, bogus, p3)))
+	if err := m.send(request(24, 0, u32s(m.win, c.clipboard, c.multiple, list, 0))); err != nil {
+		t.Fatal(err)
+	}
+	timeout := time.After(clipWait)
+	for done := false; !done; {
+		select {
+		case ev := <-c.got:
+			done = ev[0]&0x7f == 31 && le.Uint32(ev[16:]) == c.multiple
+			if done && le.Uint32(ev[20:]) != list {
+				t.Fatal("the request was refused")
+			}
+		case <-timeout:
+			t.Fatal("no answer")
+		}
+	}
+	prop := func(p uint32) []byte {
+		rep, err := m.call(request(20, 0, u32s(m.win, p, 0, 0, 1<<16)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := int(le.Uint32(rep[16:])) * int(rep[1]) / 8
+		return rep[32 : 32+n]
+	}
+	if got, want := prop(list), u32s(c.utf8, p1, c.html, p2, bogus, 0); !slices.Equal(got, want) {
+		t.Errorf("the pairs are %v, want %v", got, want)
+	}
+	if got := string(prop(p1)); got != "several" {
+		t.Errorf("the text is %q", got)
+	}
+	if got := string(prop(p2)); got != "<b>several</b>" {
+		t.Errorf("the HTML is %q", got)
+	}
+}
+
+func TestLatin1(t *testing.T) {
+	if got := latin1([]byte("caf\xe9 \xa9")); got != "café ©" {
+		t.Errorf("%q", got)
+	}
 }

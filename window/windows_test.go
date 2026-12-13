@@ -589,47 +589,23 @@ func TestWin32Clipboard(t *testing.T) {
 	if os.Getenv("AVRID_WIN32_TEST") == "" {
 		t.Skip("set AVRID_WIN32_TEST to open a window")
 	}
-	var a, b *Window
-	onMain(func() {
-		var err error
-		if a, err = Open("avrid copy", 64, 48); err != nil {
-			t.Error(err)
-			return
-		}
-		if b, err = Open("avrid paste", 64, 48); err != nil {
-			t.Error(err)
-		}
-	})
-	defer onMain(func() {
-		for _, w := range []*Window{a, b} {
-			if w != nil {
-				w.Close()
-			}
-		}
-	})
-	if a == nil || b == nil {
-		return
+	// No window is open, nor does the main thread take messages: the
+	// helper window's thread takes those the clipboard sends it.
+	checkClipboard(t, sysClip{}, childClip{t}, nil)
+	if err := SetClipboard(Clip{Text: "ours"}); err != nil {
+		t.Fatal(err)
 	}
-	// The windows' thread takes their messages meanwhile, as a program's
-	// does, among them the one the clipboard sends its last owner.
-	stop, pumped := make(chan struct{}), make(chan struct{})
-	go onMain(func() {
-		defer close(pumped)
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				a.Poll(10 * time.Millisecond)
-				b.Poll(0)
-			}
-		}
-	})
 	start := time.Now()
-	checkClipboard(t, a, b, nil)
-	close(stop)
-	<-pumped
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("the clipboard took %v", d)
+	if err := (childClip{t}).setClipboard(Clip{Text: "from another"}); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("another program copying took %v", d)
+	}
+	if got, err := Clipboard(); err != nil || got.Text != "from another" {
+		t.Errorf("pasted %q %v", got, err)
 	}
 }
+
+// childWindow does nothing: the clipboard needs no window.
+func childWindow(t *testing.T) func() { return func() {} }

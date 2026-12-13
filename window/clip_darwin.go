@@ -22,7 +22,10 @@ func onThread(fn func()) {
 	fn()
 }
 
-func (w *cocoaWindow) clipboard() (Clip, error) {
+func sysClipboard() (Clip, error) {
+	if err := loadRuntime(); err != nil {
+		return Clip{}, err
+	}
 	var c Clip
 	onThread(func() {
 		pb := send(class("NSPasteboard"), "generalPasteboard")
@@ -32,7 +35,10 @@ func (w *cocoaWindow) clipboard() (Clip, error) {
 	return c, nil
 }
 
-func (w *cocoaWindow) setClipboard(c Clip) error {
+func setSysClipboard(c Clip) error {
+	if err := loadRuntime(); err != nil {
+		return err
+	}
 	ok := true
 	onThread(func() {
 		pb := send(class("NSPasteboard"), "generalPasteboard")
@@ -47,3 +53,7 @@ func (w *cocoaWindow) setClipboard(c Clip) error {
 	}
 	return nil
 }
+
+// keepClipboard does nothing: the pasteboard keeps what the program put
+// there once it has gone.
+func keepClipboard() {}

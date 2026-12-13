@@ -33,8 +33,6 @@ func (b *menuBackend) setPosition(int, int) error          { return nil }
 func (b *menuBackend) center() error                       { return nil }
 func (b *menuBackend) close() error                        { return nil }
 func (b *menuBackend) wake()                               {}
-func (b *menuBackend) clipboard() (Clip, error)            { return Clip{}, nil }
-func (b *menuBackend) setClipboard(Clip) error             { return nil }
 func (b *menuBackend) setMenu(items []MenuItem) error      { b.items = items; return nil }
 func (b *menuBackend) do(r Role) error                     { b.done = append(b.done, r); return nil }
 

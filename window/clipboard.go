@@ -11,16 +11,25 @@ type Clip struct{ Text, HTML string }
 
 // Clipboard is the text on the system's clipboard, an empty Clip if it
 // holds none.
-func (w *Window) Clipboard() (Clip, error) { return w.b.clipboard() }
+//
+// The clipboard is the program's, not a window's, as GLFW's and fyne's
+// are. On X11 a hidden window of the package's holds what the program
+// copies, answering other programs' requests for it, until another
+// program copies; as the program's last window closes, it hands it to
+// the clipboard manager, if one runs, to keep once the program has gone.
+// On Wayland the window the user last acted in takes it, as the
+// compositor requires; as that window closes, the next of the program's
+// windows the keyboard comes to takes it over, unless another program
+// copied meanwhile. The clipboard needs a window opened first there.
+// macOS and Windows keep it themselves, a hidden window of the package's
+// being its owner on Windows, on a thread of its own.
+//
+// Clipboard and SetClipboard may be called from any goroutine.
+func Clipboard() (Clip, error) { return sysClipboard() }
 
 // SetClipboard puts c on the system's clipboard, for this program and
-// others to paste. On X11 and Wayland the window holds it there, as
-// programs do on them, until another takes the clipboard or the window
-// closes.
-//
-// Clipboard and SetClipboard, unlike the window's other methods, may be
-// called from any goroutine.
-func (w *Window) SetClipboard(c Clip) error { return w.b.setClipboard(c) }
+// others to paste.
+func SetClipboard(c Clip) error { return setSysClipboard(c) }
 
 // clipWait is how long reading the clipboard waits for the program that
 // holds it.

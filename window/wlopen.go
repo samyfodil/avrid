@@ -7,5 +7,6 @@ func openWaylandBackend(title string, width, height int) (backend, error) {
 	if err != nil {
 		return nil, err
 	}
+	wlOpened(w)
 	return w, nil
 }

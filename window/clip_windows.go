@@ -22,6 +22,7 @@ var (
 	closeClipboard          = user32.NewProc("CloseClipboard")
 	emptyClipboard          = user32.NewProc("EmptyClipboard")
 	getClipboardData        = user32.NewProc("GetClipboardData")
+	getMessage              = user32.NewProc("GetMessageW")
 	setClipboardData        = user32.NewProc("SetClipboardData")
 	registerClipboardFormat = user32.NewProc("RegisterClipboardFormatW")
 	globalAlloc             = kernel32.NewProc("GlobalAlloc")
@@ -44,15 +45,70 @@ var htmlFormat = sync.OnceValue(func() uintptr {
 	return f
 })
 
-// withClipboard runs fn with the clipboard open for the window, on one
-// thread, as the clipboard is open to the thread that opened it and its
-// calls come from any goroutine. Another program may have it open for
-// a moment: it tries again for a while.
-func (w *win32Window) withClipboard(fn func() error) error {
+// win32Helper is the hidden window the program's clipboard is opened for,
+// as GLFW's helper window is: a message-only window, made as the clipboard
+// is first used, on a thread of its own that takes its messages, among
+// them the one the system sends the clipboard's owner as another program
+// copies, which waits until it is taken.
+var win32Helper = sync.OnceValues(func() (uintptr, error) {
+	made := make(chan error, 1)
+	var hwnd uintptr
+	go func() {
+		// The thread is the window's for as long as the program runs.
+		runtime.LockOSThread()
+		inst, _, err := getModuleHandle.Call(0)
+		if inst == 0 {
+			made <- err
+			return
+		}
+		name := windows.StringToUTF16Ptr("avrid clipboard")
+		wc := struct {
+			size, style            uint32
+			proc                   uintptr
+			clsExtra, wndExtra     int32
+			inst, icon, cur, brush uintptr
+			menu, class            *uint16
+			iconSm                 uintptr
+		}{proc: defWindowProc.Addr(), inst: inst, class: name}
+		wc.size = uint32(unsafe.Sizeof(wc))
+		if r, _, err := registerClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+			made <- err
+			return
+		}
+		const hwndMessage = ^uintptr(2) // HWND_MESSAGE, -3
+		hwnd, _, err = createWindowEx.Call(0, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0, 0, hwndMessage, 0, inst, 0)
+		if hwnd == 0 {
+			made <- err
+			return
+		}
+		made <- nil
+		var m msg
+		for {
+			if r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) <= 0 {
+				return
+			}
+			dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+		}
+	}()
+	if err := <-made; err != nil {
+		return 0, fmt.Errorf("window: the clipboard's window: %w", err)
+	}
+	return hwnd, nil
+})
+
+// withClipboard runs fn with the clipboard open for the helper window, on
+// one thread, as the clipboard is open to the thread that opened it and
+// its calls come from any goroutine. Another program may have it open
+// for a moment: it tries again for a while.
+func withClipboard(fn func() error) error {
+	hwnd, err := win32Helper()
+	if err != nil {
+		return err
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	for i := 0; ; i++ {
-		r, _, err := openClipboard.Call(w.wakeTo.Load())
+		r, _, err := openClipboard.Call(hwnd)
 		if r != 0 {
 			break
 		}
@@ -65,9 +121,13 @@ func (w *win32Window) withClipboard(fn func() error) error {
 	return fn()
 }
 
-func (w *win32Window) clipboard() (Clip, error) {
+// keepClipboard does nothing: the system keeps what the program put on
+// the clipboard once it has gone.
+func keepClipboard() {}
+
+func sysClipboard() (Clip, error) {
 	var c Clip
-	err := w.withClipboard(func() error {
+	err := withClipboard(func() error {
 		if b := clipData(cfUnicodeText); len(b) >= 2 {
 			c.Text = windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&b[0])), len(b)/2))
 		}
@@ -79,9 +139,9 @@ func (w *win32Window) clipboard() (Clip, error) {
 	return c, err
 }
 
-func (w *win32Window) setClipboard(c Clip) error {
+func setSysClipboard(c Clip) error {
 	text := append(utf16.Encode([]rune(c.Text)), 0)
-	return w.withClipboard(func() error {
+	return withClipboard(func() error {
 		if r, _, err := emptyClipboard.Call(); r == 0 {
 			return fmt.Errorf("window: emptying the clipboard: %w", err)
 		}

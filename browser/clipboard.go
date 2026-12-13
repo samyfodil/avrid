@@ -10,22 +10,20 @@ import (
 	"github.com/samyfodil/avrid/window"
 )
 
-// WindowClipboard is the clipboard of the system win is a window of, for
-// Options.Clipboard: the text pages copy goes to other programs, and
-// what those copy pastes in the pages.
-func WindowClipboard(win *window.Window) *js.Clipboard {
-	return js.NewSystemClipboard(windowClipboard{win})
-}
+// SystemClipboard is the system's clipboard, window.Clipboard's, for
+// Options.Clipboard: the text pages copy goes to other programs, and what
+// those copy pastes in the pages.
+func SystemClipboard() *js.Clipboard { return js.NewSystemClipboard(systemClipboard{}) }
 
-type windowClipboard struct{ w *window.Window }
+type systemClipboard struct{}
 
-func (c windowClipboard) ReadText() (string, string, error) {
-	clip, err := c.w.Clipboard()
+func (systemClipboard) ReadText() (string, string, error) {
+	clip, err := window.Clipboard()
 	return clip.Text, clip.HTML, err
 }
 
-func (c windowClipboard) WriteText(text, html string) error {
-	return c.w.SetClipboard(window.Clip{Text: text, HTML: html})
+func (systemClipboard) WriteText(text, html string) error {
+	return window.SetClipboard(window.Clip{Text: text, HTML: html})
 }
 
 // A ClipboardItem is data of a type on a context's clipboard: text/plain,

@@ -456,6 +456,7 @@ func (w *wlWindow) pointerEvent(op uint16, a wlArgs, out []Event) []Event {
 	case 0:
 		w.serial = a.u32()
 		w.input = w.serial
+		wlUse(w)
 		a.u32()
 		w.px, w.py = a.fixed(), a.fixed()
 		w.setShape()
@@ -468,6 +469,7 @@ func (w *wlWindow) pointerEvent(op uint16, a wlArgs, out []Event) []Event {
 		out = append(out, Event{Kind: MouseMove, X: w.px, Y: w.py, Mods: w.mods})
 	case 3:
 		w.input = a.u32()
+		wlUse(w)
 		a.u32()
 		button, state := a.u32(), a.u32()
 		b, ok := map[uint32]int{0x110: 0, 0x111: 2, 0x112: 1, 0x113: 3, 0x114: 4}[button]
@@ -538,12 +540,14 @@ func (w *wlWindow) keyboardEvent(op uint16, a wlArgs, fds []int, out []Event) ([
 		unix.Close(fd)
 	case 1:
 		w.input = a.u32()
+		wlUse(w)
 		out = append(out, Event{Kind: Focus})
 	case 2:
 		w.repeatGen++
 		out = append(out, Event{Kind: Blur})
 	case 3:
 		w.input = a.u32()
+		wlUse(w)
 		a.u32()
 		key, state := a.u32(), a.u32()
 		if w.xkb == nil {
@@ -811,6 +815,7 @@ func (w *wlWindow) wake() {
 }
 
 func (w *wlWindow) close() error {
+	wlClosing(w)
 	if w.deco != 0 {
 		w.send(w.deco, 0, -1)
 	}

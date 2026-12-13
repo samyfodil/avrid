@@ -96,6 +96,46 @@ type x11Fullscreen struct {
 // openX11 makes a width×height window titled title on the X server
 // $DISPLAY names and shows it.
 func openX11(title string, width, height int) (*x11Window, error) {
+	w, err := dialX11()
+	if err != nil {
+		return nil, err
+	}
+	w.w, w.h = width, height
+	if err := w.create(title); err != nil {
+		w.close()
+		return nil, err
+	}
+	return w, nil
+}
+
+// openX11Helper connects to the X server and makes the window holding the
+// program's clipboard, as GLFW's helper window does: input only, never
+// shown, taking no events but its properties' changes.
+func openX11Helper() (*x11Window, error) {
+	w, err := dialX11()
+	if err != nil {
+		return nil, err
+	}
+	w.win = w.newID()
+	geom := make([]byte, 12)
+	le.PutUint16(geom[4:], 1)
+	le.PutUint16(geom[6:], 1)
+	le.PutUint16(geom[10:], 2) // InputOnly
+	if err := w.send(request(1, 0, u32s(w.win, w.root), geom, u32s(0, 1<<11, evProperty))); err != nil {
+		w.close()
+		return nil, err
+	}
+	if err := w.initClip(); err != nil {
+		w.close()
+		return nil, err
+	}
+	goSafe(w.clipLoop)
+	return w, nil
+}
+
+// dialX11 connects to the X server $DISPLAY names and starts reading
+// what it sends.
+func dialX11() (*x11Window, error) {
 	disp := os.Getenv("DISPLAY")
 	if disp == "" {
 		return nil, ErrUnsupported
@@ -114,17 +154,13 @@ func openX11(title string, width, height int) (*x11Window, error) {
 	if err != nil {
 		return nil, fmt.Errorf("window: connecting to %s: %w", disp, err)
 	}
-	w := &x11Window{conn: c, w: width, h: height, events: make(chan Event, 256), wakes: make(chan struct{}, 1), replies: make(chan []byte, 1),
+	w := &x11Window{conn: c, events: make(chan Event, 256), wakes: make(chan struct{}, 1), replies: make(chan []byte, 1),
 		atoms: map[string]uint32{}, cursors: map[string]uint32{}, dnd: xdnd{msgs: make(chan [32]byte, 64)}}
 	if err := w.setup(host, num); err != nil {
 		c.Close()
 		return nil, err
 	}
 	goSafe(w.read)
-	if err := w.create(title); err != nil {
-		w.close()
-		return nil, err
-	}
 	return w, nil
 }
 
@@ -410,9 +446,6 @@ func (w *x11Window) create(title string) error {
 		return err
 	}
 	if err := w.initDnd(); err != nil {
-		return err
-	}
-	if err := w.initClip(); err != nil {
 		return err
 	}
 	if w.netFull, err = w.atom("_NET_WM_STATE_FULLSCREEN"); err != nil {

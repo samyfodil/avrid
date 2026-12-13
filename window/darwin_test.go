@@ -575,28 +575,7 @@ func TestCocoaClipboard(t *testing.T) {
 	if os.Getenv("AVRID_COCOA_TEST") == "" {
 		t.Skip("set AVRID_COCOA_TEST to open a window")
 	}
-	var a, b *Window
-	onMain(func() {
-		var err error
-		if a, err = Open("avrid copy", 64, 48); err != nil {
-			t.Error(err)
-			return
-		}
-		if b, err = Open("avrid paste", 64, 48); err != nil {
-			t.Error(err)
-		}
-	})
-	defer onMain(func() {
-		for _, w := range []*Window{a, b} {
-			if w != nil {
-				w.Close()
-			}
-		}
-	})
-	if a == nil || b == nil {
-		return
-	}
-	checkClipboard(t, a, b, nil)
+	checkClipboard(t, sysClip{}, childClip{t}, nil)
 	out, err := exec.Command("pbpaste").Output()
 	if err != nil || string(out) != "copied back" {
 		t.Errorf("pbpaste: %q %v", out, err)
@@ -604,7 +583,10 @@ func TestCocoaClipboard(t *testing.T) {
 	if err := exec.Command("sh", "-c", "printf 'from pbcopy' | pbcopy").Run(); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := a.Clipboard(); err != nil || got.Text != "from pbcopy" {
+	if got, err := Clipboard(); err != nil || got.Text != "from pbcopy" {
 		t.Errorf("after pbcopy: %q %v", got, err)
 	}
 }
+
+// childWindow does nothing: the pasteboard needs no window.
+func childWindow(t *testing.T) func() { return func() {} }

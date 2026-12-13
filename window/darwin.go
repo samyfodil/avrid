@@ -38,6 +38,9 @@ type rect struct {
 var cocoa struct {
 	loaded bool
 	err    error
+	// runtime loads the runtime and the functions, from any goroutine.
+	runtime    sync.Once
+	runtimeErr error
 
 	getClass, selRegister *cfunc
 	// The runtime's functions that make a class and change an object's.
@@ -62,80 +65,17 @@ var cocoa struct {
 	contextRelease, imageRelease *cfunc
 }
 
+// loadCocoa loads what the package calls and sets the app up, on the
+// main thread.
 func loadCocoa() error {
 	if cocoa.loaded {
 		return cocoa.err
 	}
 	cocoa.loaded = true
 	cocoa.err = func() error {
-		lib := ffi.LoadLibrary
-		objc, err := lib("/usr/lib/libobjc.A.dylib")
-		if err != nil {
+		if err := loadRuntime(); err != nil {
 			return err
 		}
-		for _, fw := range []string{"AppKit", "QuartzCore"} {
-			if _, err := lib("/System/Library/Frameworks/" + fw + ".framework/" + fw); err != nil {
-				return err
-			}
-		}
-		cg, err := lib("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-		if err != nil {
-			return err
-		}
-		sym := func(lib unsafe.Pointer, name string) unsafe.Pointer {
-			p, e := ffi.GetSymbol(lib, name)
-			if e != nil && err == nil {
-				err = e
-			}
-			return p
-		}
-		cocoa.getClass = newCfunc(sym(objc, "objc_getClass"), ptrT, ptrT)
-		cocoa.selRegister = newCfunc(sym(objc, "sel_registerName"), ptrT, ptrT)
-		msg := sym(objc, "objc_msgSend")
-		for n := range cocoa.send {
-			args := []*types.TypeDescriptor{ptrT, ptrT}
-			for range n {
-				args = append(args, u64T)
-			}
-			cocoa.send[n] = newCfunc(msg, u64T, args...)
-		}
-		cocoa.sendF = newCfunc(msg, u64T, ptrT, ptrT, f64T)
-		cocoa.sendRetF = newCfunc(msg, f64T, ptrT, ptrT)
-		cocoa.sendPoint = newCfunc(msg, pointT, ptrT, ptrT)
-		cocoa.sendWithPoint = newCfunc(msg, voidT, ptrT, ptrT, pointT)
-		cocoa.sendInitRect = newCfunc(msg, u64T, ptrT, ptrT, rectT, u64T, u64T, u64T)
-		cocoa.sendMouseEvent = newCfunc(msg, u64T, ptrT, ptrT, u64T, pointT, u64T, f64T, u64T, u64T, u64T, u64T, f32T)
-		cocoa.sendOtherEvent = newCfunc(msg, u64T, ptrT, ptrT, u64T, pointT, u64T, f64T, u64T, u64T, u64T, u64T, u64T)
-		cocoa.getObjClass = newCfunc(sym(objc, "object_getClass"), ptrT, ptrT)
-		cocoa.setObjClass = newCfunc(sym(objc, "object_setClass"), ptrT, ptrT, ptrT)
-		cocoa.allocClass = newCfunc(sym(objc, "objc_allocateClassPair"), ptrT, ptrT, ptrT, u64T)
-		cocoa.addMethod = newCfunc(sym(objc, "class_addMethod"), u64T, ptrT, ptrT, ptrT, ptrT)
-		cocoa.registerClass = newCfunc(sym(objc, "objc_registerClassPair"), voidT, ptrT)
-		// A rect is returned in memory on amd64, which objc_msgSend_stret
-		// is for.
-		if runtime.GOARCH == "amd64" {
-			cocoa.sendRect = newCfunc(sym(objc, "objc_msgSend_stret"), rectT, ptrT, ptrT)
-		} else {
-			cocoa.sendRect = newCfunc(msg, rectT, ptrT, ptrT)
-		}
-		cocoa.bitmapContext = newCfunc(sym(cg, "CGBitmapContextCreate"), ptrT, ptrT, u64T, u64T, u64T, u64T, ptrT, u32T)
-		cocoa.contextData = newCfunc(sym(cg, "CGBitmapContextGetData"), ptrT, ptrT)
-		cocoa.contextRowBytes = newCfunc(sym(cg, "CGBitmapContextGetBytesPerRow"), u64T, ptrT)
-		cocoa.contextImg = newCfunc(sym(cg, "CGBitmapContextCreateImage"), ptrT, ptrT)
-		cocoa.contextRelease = newCfunc(sym(cg, "CGContextRelease"), voidT, ptrT)
-		cocoa.imageRelease = newCfunc(sym(cg, "CGImageRelease"), voidT, ptrT)
-		srgb := sym(cg, "kCGColorSpaceSRGB")
-		createSpace := sym(cg, "CGColorSpaceCreateWithName")
-		if err != nil {
-			return err
-		}
-		name := *(*unsafe.Pointer)(srgb)
-		newCfunc(createSpace, ptrT, ptrT).call(unsafe.Pointer(&cocoa.colorSpace), unsafe.Pointer(&name))
-		if cocoa.colorSpace == nil {
-			return errors.New("window: no sRGB color space")
-		}
-		cocoa.classes, cocoa.sels = map[string]uintptr{}, map[string]uintptr{}
-
 		pool := send(class("NSAutoreleasePool"), "new")
 		defer send(pool, "drain")
 		cocoa.app = send(class("NSApplication"), "sharedApplication")
@@ -148,6 +88,84 @@ func loadCocoa() error {
 		return nil
 	}()
 	return cocoa.err
+}
+
+// loadRuntime loads the Objective-C runtime, AppKit, and the functions the
+// package calls, once, from any goroutine: the clipboard needs no more.
+func loadRuntime() error {
+	cocoa.runtime.Do(func() { cocoa.runtimeErr = loadFuncs() })
+	return cocoa.runtimeErr
+}
+
+func loadFuncs() error {
+	lib := ffi.LoadLibrary
+	objc, err := lib("/usr/lib/libobjc.A.dylib")
+	if err != nil {
+		return err
+	}
+	for _, fw := range []string{"AppKit", "QuartzCore"} {
+		if _, err := lib("/System/Library/Frameworks/" + fw + ".framework/" + fw); err != nil {
+			return err
+		}
+	}
+	cg, err := lib("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	if err != nil {
+		return err
+	}
+	sym := func(lib unsafe.Pointer, name string) unsafe.Pointer {
+		p, e := ffi.GetSymbol(lib, name)
+		if e != nil && err == nil {
+			err = e
+		}
+		return p
+	}
+	cocoa.getClass = newCfunc(sym(objc, "objc_getClass"), ptrT, ptrT)
+	cocoa.selRegister = newCfunc(sym(objc, "sel_registerName"), ptrT, ptrT)
+	msg := sym(objc, "objc_msgSend")
+	for n := range cocoa.send {
+		args := []*types.TypeDescriptor{ptrT, ptrT}
+		for range n {
+			args = append(args, u64T)
+		}
+		cocoa.send[n] = newCfunc(msg, u64T, args...)
+	}
+	cocoa.sendF = newCfunc(msg, u64T, ptrT, ptrT, f64T)
+	cocoa.sendRetF = newCfunc(msg, f64T, ptrT, ptrT)
+	cocoa.sendPoint = newCfunc(msg, pointT, ptrT, ptrT)
+	cocoa.sendWithPoint = newCfunc(msg, voidT, ptrT, ptrT, pointT)
+	cocoa.sendInitRect = newCfunc(msg, u64T, ptrT, ptrT, rectT, u64T, u64T, u64T)
+	cocoa.sendMouseEvent = newCfunc(msg, u64T, ptrT, ptrT, u64T, pointT, u64T, f64T, u64T, u64T, u64T, u64T, f32T)
+	cocoa.sendOtherEvent = newCfunc(msg, u64T, ptrT, ptrT, u64T, pointT, u64T, f64T, u64T, u64T, u64T, u64T, u64T)
+	cocoa.getObjClass = newCfunc(sym(objc, "object_getClass"), ptrT, ptrT)
+	cocoa.setObjClass = newCfunc(sym(objc, "object_setClass"), ptrT, ptrT, ptrT)
+	cocoa.allocClass = newCfunc(sym(objc, "objc_allocateClassPair"), ptrT, ptrT, ptrT, u64T)
+	cocoa.addMethod = newCfunc(sym(objc, "class_addMethod"), u64T, ptrT, ptrT, ptrT, ptrT)
+	cocoa.registerClass = newCfunc(sym(objc, "objc_registerClassPair"), voidT, ptrT)
+	// A rect is returned in memory on amd64, which objc_msgSend_stret
+	// is for.
+	if runtime.GOARCH == "amd64" {
+		cocoa.sendRect = newCfunc(sym(objc, "objc_msgSend_stret"), rectT, ptrT, ptrT)
+	} else {
+		cocoa.sendRect = newCfunc(msg, rectT, ptrT, ptrT)
+	}
+	cocoa.bitmapContext = newCfunc(sym(cg, "CGBitmapContextCreate"), ptrT, ptrT, u64T, u64T, u64T, u64T, ptrT, u32T)
+	cocoa.contextData = newCfunc(sym(cg, "CGBitmapContextGetData"), ptrT, ptrT)
+	cocoa.contextRowBytes = newCfunc(sym(cg, "CGBitmapContextGetBytesPerRow"), u64T, ptrT)
+	cocoa.contextImg = newCfunc(sym(cg, "CGBitmapContextCreateImage"), ptrT, ptrT)
+	cocoa.contextRelease = newCfunc(sym(cg, "CGContextRelease"), voidT, ptrT)
+	cocoa.imageRelease = newCfunc(sym(cg, "CGImageRelease"), voidT, ptrT)
+	srgb := sym(cg, "kCGColorSpaceSRGB")
+	createSpace := sym(cg, "CGColorSpaceCreateWithName")
+	if err != nil {
+		return err
+	}
+	name := *(*unsafe.Pointer)(srgb)
+	newCfunc(createSpace, ptrT, ptrT).call(unsafe.Pointer(&cocoa.colorSpace), unsafe.Pointer(&name))
+	if cocoa.colorSpace == nil {
+		return errors.New("window: no sRGB color space")
+	}
+	cocoa.classes, cocoa.sels = map[string]uintptr{}, map[string]uintptr{}
+	return nil
 }
 
 func cstring(s string) []byte { return append([]byte(s), 0) }

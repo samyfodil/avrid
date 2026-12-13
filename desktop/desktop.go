@@ -251,9 +251,9 @@ func (a *App) run(win browser.Window, own bool) error {
 	f := &frame{Window: win, w: w}
 	f.start()
 	opt := a.tabOptions(w)
-	// The app's windows share the main one's clipboard, the system's.
-	if sw, ok := win.(*window.Window); ok && own && opt.Clipboard == nil {
-		opt.Clipboard = browser.WindowClipboard(sw)
+	// The app's windows share the system's clipboard.
+	if _, ok := win.(*window.Window); ok && own && opt.Clipboard == nil {
+		opt.Clipboard = browser.SystemClipboard()
 	}
 	b, err := browser.New(f, opt)
 	if err != nil {

@@ -17,3 +17,7 @@ func saveFile(string) (string, error)                         { return "", ErrUn
 func pickFolder() (string, error)                             { return "", ErrUnsupported }
 
 func newTray(*Tray, TrayOptions, *image.NRGBA) (trayBackend, error) { return nil, ErrUnsupported }
+
+func sysClipboard() (Clip, error)  { return Clip{}, ErrUnsupported }
+func setSysClipboard(c Clip) error { return ErrUnsupported }
+func keepClipboard()               {}

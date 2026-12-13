@@ -136,8 +136,6 @@ type backend interface {
 	center() error
 	close() error
 	wake()
-	clipboard() (Clip, error)
-	setClipboard(c Clip) error
 	// setMenu shows a menu bar of items, their numbers those walkMenu
 	// gives them, which its Menu events' Items are.
 	setMenu(items []MenuItem) error
@@ -252,13 +250,20 @@ func (w *Window) Center() error { return w.b.center() }
 // for one that has the window's goroutine do something to wake it.
 func (w *Window) Wake() { w.b.wake() }
 
-// Close destroys the window.
+// Close destroys the window. Closing the program's last on X11 hands what
+// the program copied to the clipboard manager, if one runs, to keep once
+// the program has gone.
 func (w *Window) Close() error {
+	last := false
 	if !w.closed {
 		w.closed = true
-		openWindows.Add(-1)
+		last = openWindows.Add(-1) == 0
 	}
-	return w.b.close()
+	err := w.b.close()
+	if last {
+		keepClipboard()
+	}
+	return err
 }
 
 // stir is signalled as a window whose events come on a goroutine of its

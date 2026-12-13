@@ -9,14 +9,15 @@ import (
 	"time"
 )
 
-// xclip is the window's part in X11's CLIPBOARD selection: the atoms of
-// its targets, the text the window holds the clipboard with, and the
-// events the event reader passes on, to reading the clipboard (the
-// selection's arrival and, for one sent in pieces, the pieces), which
-// reads take turns at, and to the goroutine that answers other
+// xclip is the helper window's part in X11's CLIPBOARD selection: the
+// atoms of its targets, the text the program holds the clipboard with,
+// and the events the event reader passes on, to reading the clipboard
+// (the selection's arrival and, for one sent in pieces, the pieces),
+// which reads take turns at, and to the goroutine that answers other
 // programs' requests for it.
 type xclip struct {
 	clipboard, targets, utf8, text, plain, html, incr, prop uint32
+	multiple, atomPair, saveTargets, manager, null          uint32
 	ready                                                   atomic.Bool
 	mu                                                      sync.Mutex
 	owned                                                   bool
@@ -25,17 +26,47 @@ type xclip struct {
 	got, asked                                              chan [32]byte
 }
 
+// x11Helper is the hidden window holding the program's clipboard, opened
+// as the clipboard is first used.
+var x11Helper struct {
+	sync.Mutex
+	w *x11Window
+}
+
+// x11Clipboard is the helper window, opened again if its connection
+// ended.
+func x11Clipboard() (*x11Window, error) {
+	h := &x11Helper
+	h.Lock()
+	defer h.Unlock()
+	if h.w != nil {
+		h.w.evMu.Lock()
+		gone := h.w.evClosed
+		h.w.evMu.Unlock()
+		if !gone {
+			return h.w, nil
+		}
+	}
+	w, err := openX11Helper()
+	if err != nil {
+		return nil, err
+	}
+	h.w = w
+	return w, nil
+}
+
 // clipChunk is the most data a piece of a selection's transfer carries,
 // bytes, below the server's longest request.
 func (w *x11Window) clipChunk() int { return max(w.maxReq-1024, 4096) }
 
-// initClip interns the atoms of the clipboard and starts answering the
-// requests for it.
+// initClip interns the atoms of the clipboard.
 func (w *x11Window) initClip() error {
 	c := &w.clip
 	for name, a := range map[string]*uint32{
 		"CLIPBOARD": &c.clipboard, "TARGETS": &c.targets, "UTF8_STRING": &c.utf8, "TEXT": &c.text,
 		"text/plain;charset=utf-8": &c.plain, "text/html": &c.html, "INCR": &c.incr, "AVRID_CLIP": &c.prop,
+		"MULTIPLE": &c.multiple, "ATOM_PAIR": &c.atomPair, "SAVE_TARGETS": &c.saveTargets,
+		"CLIPBOARD_MANAGER": &c.manager, "NULL": &c.null,
 	} {
 		v, err := w.atom(name)
 		if err != nil {
@@ -45,7 +76,6 @@ func (w *x11Window) initClip() error {
 	}
 	c.got, c.asked = make(chan [32]byte, 64), make(chan [32]byte, 64)
 	c.ready.Store(true)
-	goSafe(w.clipLoop)
 	return nil
 }
 
@@ -71,7 +101,7 @@ func (w *x11Window) clipEvent(pkt []byte) bool {
 	case 30:
 		to = c.asked
 	case 31:
-		if le.Uint32(pkt[12:]) != c.clipboard {
+		if sel := le.Uint32(pkt[12:]); sel != c.clipboard && sel != c.manager {
 			return false
 		}
 		to = c.got
@@ -156,6 +186,9 @@ func (w *x11Window) clipboard() (Clip, error) {
 				return Clip{}, err
 			}
 			clip.Text = string(b)
+			if t == 31 {
+				clip.Text = latin1(b)
+			}
 			break
 		}
 	}
@@ -236,15 +269,11 @@ func (w *x11Window) takeProperty() ([]byte, uint32, error) {
 	return append([]byte(nil), rep[32:32+n]...), le.Uint32(rep[8:]), nil
 }
 
-// clipLoop answers other programs' requests for the clipboard the window
+// clipLoop answers other programs' requests for the clipboard the helper
 // holds, sending what is too big for one request in pieces, as ICCCM's
 // INCR has an owner do: a piece each time the requestor takes the last.
 func (w *x11Window) clipLoop() {
 	c := &w.clip
-	type sending struct {
-		win, prop, typ uint32
-		data           []byte
-	}
 	var out []*sending
 	for m := range c.asked {
 		if m[0]&0x7f == 28 {
@@ -262,56 +291,142 @@ func (w *x11Window) clipLoop() {
 			w.send(changeProperty(s.win, s.prop, s.typ, 8, s.data[:n]))
 			if n == 0 {
 				out = slices.Delete(out, i, i+1)
-				w.send(request(2, 0, u32s(s.win, 1<<11, 0)))
+				if !slices.ContainsFunc(out, func(o *sending) bool { return o.win == win }) {
+					w.send(request(2, 0, u32s(s.win, 1<<11, 0)))
+				}
 				continue
 			}
 			s.data = s.data[n:]
 			continue
 		}
 		t, requestor, selection, target, prop := le.Uint32(m[4:]), le.Uint32(m[12:]), le.Uint32(m[16:]), le.Uint32(m[20:]), le.Uint32(m[24:])
-		if prop == 0 {
+		if prop == 0 && target != c.multiple {
 			prop = target
 		}
 		c.mu.Lock()
 		clip, owned := c.clip, c.owned
 		c.mu.Unlock()
-		var data []byte
-		typ, format := c.utf8, uint8(8)
 		switch {
-		case selection != c.clipboard || !owned:
+		case selection != c.clipboard || !owned || prop == 0:
 			prop = 0
-		case target == c.targets:
-			ts := []uint32{c.targets, c.utf8, c.plain, c.text, 31}
-			if clip.HTML != "" {
-				ts = append(ts, c.html)
+		case target == c.multiple:
+			// The requestor's property lists pairs of a target and the
+			// property to put it on, the property None where the target
+			// cannot be given.
+			rep, err := w.call(request(20, 0, u32s(requestor, prop, c.atomPair, 0, 1<<16)))
+			if err != nil || rep[1] != 32 {
+				prop = 0
+				break
 			}
-			data, typ, format = u32s(ts...), 4, 32
-		case target == c.utf8 || target == c.plain || target == c.text || target == 31:
-			data, typ = []byte(clip.Text), target
-			if target == c.text {
-				typ = c.utf8
+			n := min(int(le.Uint32(rep[16:])), (len(rep)-32)/4)
+			pairs := make([]uint32, n&^1)
+			for i := range pairs {
+				pairs[i] = le.Uint32(rep[32+4*i:])
 			}
-		case target == c.html && clip.HTML != "":
-			data, typ = []byte(clip.HTML), c.html
-		default:
+			for i := 0; i < len(pairs); i += 2 {
+				if !w.answer(requestor, pairs[i+1], pairs[i], clip, &out) {
+					pairs[i+1] = 0
+				}
+			}
+			w.send(changeProperty(requestor, prop, c.atomPair, 32, u32s(pairs...)))
+		case !w.answer(requestor, prop, target, clip, &out):
 			prop = 0
-		}
-		if prop != 0 {
-			if len(data) > w.clipChunk() {
-				// Too big for a request: say how big, and send it in
-				// pieces as the requestor takes them.
-				w.send(request(2, 0, u32s(requestor, 1<<11, 1<<22))) // PropertyChangeMask
-				w.send(changeProperty(requestor, prop, c.incr, 32, u32s(uint32(len(data)))))
-				out = append(out, &sending{win: requestor, prop: prop, typ: typ, data: data})
-			} else {
-				w.send(changeProperty(requestor, prop, typ, format, data))
-			}
 		}
 		ev := make([]byte, 32)
 		ev[0] = 31
 		copy(ev[4:], u32s(t, requestor, selection, target, prop))
 		w.send(request(25, 0, u32s(requestor, 0), ev))
 	}
+}
+
+// sending is a selection the helper sends a requestor in pieces.
+type sending struct {
+	win, prop, typ uint32
+	data           []byte
+}
+
+// answer puts clip as target on property prop of window win, reporting
+// whether it can be: a text too big for a request it starts sending in
+// pieces, adding it to out.
+func (w *x11Window) answer(win, prop, target uint32, clip Clip, out *[]*sending) bool {
+	c := &w.clip
+	var data []byte
+	typ, format := target, uint8(8)
+	switch {
+	case prop == 0:
+		return false
+	case target == c.targets:
+		ts := []uint32{c.targets, c.multiple, c.saveTargets, c.utf8, c.plain, c.text, 31}
+		if clip.HTML != "" {
+			ts = append(ts, c.html)
+		}
+		data, typ, format = u32s(ts...), 4, 32
+	case target == c.saveTargets:
+		// A clipboard manager asking whether it may: yes, with nothing.
+		typ, format = c.null, 32
+	case target == c.utf8 || target == c.plain || target == 31:
+		data = []byte(clip.Text)
+	case target == c.text:
+		data, typ = []byte(clip.Text), c.utf8
+	case target == c.html && clip.HTML != "":
+		data = []byte(clip.HTML)
+	default:
+		return false
+	}
+	if len(data) > w.clipChunk() {
+		// Too big for a request: say how big, and send it in pieces as
+		// the requestor takes them.
+		w.send(request(2, 0, u32s(win, 1<<11, 1<<22))) // PropertyChangeMask
+		w.send(changeProperty(win, prop, c.incr, 32, u32s(uint32(len(data)))))
+		*out = append(*out, &sending{win: win, prop: prop, typ: typ, data: data})
+		return true
+	}
+	w.send(changeProperty(win, prop, typ, format, data))
+	return true
+}
+
+// keepClipboard hands the clipboard the helper holds to the clipboard
+// manager, if one runs, to hold once the program has gone, as GLFW does
+// as it ends: it asks the manager to save the targets, the manager takes
+// them from the helper as any program pasting would, and says when it is
+// done, at once if no manager runs.
+func (w *x11Window) keepClipboard() {
+	c := &w.clip
+	c.mu.Lock()
+	owned := c.owned
+	c.mu.Unlock()
+	if !owned {
+		return
+	}
+	c.reads.Lock()
+	defer c.reads.Unlock()
+	for len(c.got) > 0 {
+		<-c.got
+	}
+	if w.send(request(24, 0, u32s(w.win, c.manager, c.saveTargets, 0, 0))) != nil {
+		return
+	}
+	timeout := time.NewTimer(clipWait)
+	defer timeout.Stop()
+	for {
+		select {
+		case m := <-c.got:
+			if m[0]&0x7f == 31 && le.Uint32(m[16:]) == c.saveTargets {
+				return
+			}
+		case <-timeout.C:
+			return
+		}
+	}
+}
+
+// latin1 is ISO 8859-1 text b, which X11's STRING is, as UTF-8.
+func latin1(b []byte) string {
+	r := make([]rune, len(b))
+	for i, c := range b {
+		r[i] = rune(c)
+	}
+	return string(r)
 }
 
 // changeProperty is the request that sets property prop of window win to
