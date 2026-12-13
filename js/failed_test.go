@@ -1,8 +1,11 @@
 package js
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	wjs "github.com/samyfodil/warp/js"
 
 	"github.com/samyfodil/avrid/page"
 )
@@ -47,5 +50,37 @@ func TestFailed(t *testing.T) {
 	}()
 	if err := r2.Failed(); err == nil {
 		t.Fatal("a fault in a method of the runtime did not fail it")
+	}
+}
+
+// TestHostPanicFault checks a host function that panics with a value that
+// is no error, as page memory's bounds checks do, fails the runtime, and
+// one that panics with an error, as it throws, does not.
+func TestHostPanicFault(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		p     any
+		fails bool
+	}{{"bounds", "pagemem: [1, 2) outside 0 committed bytes", true}, {"thrown", errors.New("thrown"), false}} {
+		r, err := Open([]byte(`<!doctype html>`), page.Options{Width: 100, Height: 100}, Options{Error: func(error) {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		f, err := r.vm.NewLentFunction(c.name, r.lend(c.name, func(wjs.FunctionCall) (wjs.Value, error) { panic(c.p) }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := r.vm.GlobalObject()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := g.Set("f", f); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(c.name, "f()")
+		if err := r.Failed(); (err != nil) != c.fails {
+			t.Errorf("%s: failed %v, want %v", c.name, err, c.fails)
+		}
 	}
 }

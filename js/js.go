@@ -942,7 +942,7 @@ func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)
 			if p := recover(); p != nil {
 				err := fmt.Errorf("js: host function %s panicked: %v\n%s", name, p, debug.Stack())
 				r.report(err)
-				if _, ok := p.(runtime.Error); ok {
+				if goFault(p) {
 					r.fail(err)
 				}
 				panic(p)
@@ -950,6 +950,19 @@ func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)
 		}()
 		return fn(c)
 	}
+}
+
+// goFault reports whether a host function's panic with p is a fault in Go
+// code: host functions throw with errors, and a runtime error, or a value
+// that is no error, as page memory's bounds checks panic with, is a bug.
+func goFault(p any) bool {
+	switch p.(type) {
+	case runtime.Error:
+		return true
+	case error:
+		return false
+	}
+	return true
 }
 
 func (r *Runtime) guard() {

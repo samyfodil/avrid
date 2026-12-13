@@ -629,7 +629,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 		}
 	}()
 
-	for _, a := range []*pagemem.Arena{&p.docArena, &p.styleArena, &p.frameArena, &p.scratch, &p.sheetArena, &p.renderArena, &p.docSpare, &p.cacheArena, &p.fbArena, &p.matchArena, &p.flatArena, &p.treeArena, &p.barArena, &p.fixArena, &p.fadeArena, &p.hiddenArena} {
+	for _, a := range []*pagemem.Arena{&p.docArena, &p.styleArena, &p.frameArena, &p.scratch, &p.sheetArena, &p.renderArena, &p.docSpare, &p.cacheArena, &p.fbArena, &p.matchArena, &p.flatArena, &p.treeArena, &p.barArena, &p.fixArena, &p.fadeArena, &p.hiddenArena, &p.shaping.arena} {
 		a.Init(mem)
 	}
 	p.matches.Init(&p.matchArena)

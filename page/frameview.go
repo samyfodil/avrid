@@ -32,7 +32,7 @@ import (
 // viewArenas are the arenas of a view of a frame's document: its
 // docArena holds what it decodes, not the tree, which is its page's.
 func (p *Page) viewArenas() []*pagemem.Arena {
-	return []*pagemem.Arena{&p.docArena, &p.styleArena, &p.frameArena, &p.scratch, &p.sheetArena, &p.renderArena, &p.matchArena, &p.flatArena, &p.treeArena, &p.hiddenArena, &p.fbArena, &p.fixArena, &p.fadeArena, &p.barArena, &p.docSpare, &p.cacheArena}
+	return []*pagemem.Arena{&p.docArena, &p.styleArena, &p.frameArena, &p.scratch, &p.sheetArena, &p.renderArena, &p.matchArena, &p.flatArena, &p.treeArena, &p.hiddenArena, &p.fbArena, &p.fixArena, &p.fadeArena, &p.barArena, &p.docSpare, &p.cacheArena, &p.shaping.arena}
 }
 
 // layOutFrameDocs lays out views of the documents of the page's

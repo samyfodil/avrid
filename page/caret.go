@@ -9,13 +9,17 @@ import (
 
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/layout"
+	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/style"
 )
 
 // textShaping is what the page shapes its text with again, to find where
 // the caret goes in a word layout placed: the fonts of its last layout.
+// The shaper keeps its buffers from call to call, in an arena of their own
+// that no render resets.
 type textShaping struct {
 	res    layout.Resources
+	arena  pagemem.Arena
 	shaper *layout.TextShaper
 	pens   []layout.Pen
 }
@@ -114,7 +118,7 @@ func (p *Page) pensOf(pw placedWord) []layout.Pen {
 		return nil
 	}
 	if p.shaping.shaper == nil {
-		p.shaping.shaper = layout.NewTextShaper(p.fc, &p.shaping.res, &p.scratch)
+		p.shaping.shaper = layout.NewTextShaper(p.fc, &p.shaping.res, &p.shaping.arena)
 	}
 	pens := p.shaping.shaper.Pens(p.shaping.pens[:0], data[w.Off:w.Off+int32(w.N)], style.Get(p.mem, w.Style), w.Level&1 != 0, w.Ctx)
 	for i := range pens {

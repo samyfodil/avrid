@@ -25,7 +25,8 @@ type TextGlyph struct {
 type TextShaper struct{ e engine }
 
 // NewTextShaper makes a TextShaper drawing in the faces of fc and res,
-// with its buffers in scratch.
+// with its buffers in scratch, which it keeps from call to call: nothing
+// else may reset or release scratch while it is used.
 func NewTextShaper(fc *font.Cache, res *Resources, scratch *pagemem.Arena) *TextShaper {
 	t := &TextShaper{}
 	t.e.fc, t.e.res, t.e.scratch, t.e.mem = fc, res, scratch, scratch.Memory()
