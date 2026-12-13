@@ -554,8 +554,16 @@ fetch('/f', {headers: {'Sec-Fetch-Mode': 'x', 'User-Agent': 'x', 'X-Two': 'b'}})
 	}
 	defer b.Close()
 	b.visit(srv.URL + "/")
-	step(b)
-	b.rt.Advance(0)
+	seen := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return got["/x"] != nil && got["/f"] != nil
+	}
+	for end := time.Now().Add(10 * time.Second); !seen() && time.Now().Before(end); {
+		step(b)
+		b.rt.Advance(0)
+		time.Sleep(time.Millisecond)
+	}
 	for path, want := range map[string]map[string]string{
 		"/x": {"Accept": "application/json", "Cookie": "", "X-Test": "a", "Referer": srv.URL + "/"},
 		"/f": {"Accept": "*/*", "Sec-Fetch-Mode": "cors", "User-Agent": js.UserAgent, "X-Two": "b"},
