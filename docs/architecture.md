@@ -66,7 +66,7 @@ own; none of them keeps per-page data on the Go heap.
 | `proto`, `gen` | The service a context's child process serves (`proto/avrid/browser/v1`), and the Go `buf generate` makes of it with protoc-gen-go, vtprotobuf and connect-go. |
 | `cmd/avrid` | The viewer: a page in a window, with a toolbar. |
 | `cmd/avrid-render` | An HTML file to a PNG. |
-| `desktop` | A module of its own: desktop apps of a Go program and a web frontend in a window, with `cmd/avrid-desktop` to generate their glue, run them against a development server and build them ([desktop/README.md](../desktop/README.md)). |
+| `desktop` | Desktop apps of a Go program and a web frontend in a window, with `cmd/avrid-desktop` to generate their glue, run them against a development server and build them ([desktop/README.md](../desktop/README.md)). |
 
 ## Three ways to use a page
 

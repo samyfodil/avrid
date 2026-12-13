@@ -46,9 +46,9 @@ try {
 `examples/hello` is a complete app with a JavaScript frontend, `examples/todo` one with no
 JavaScript at all: `go run ./examples/hello` or `go run ./examples/todo` (from this directory).
 
-The module is its own (`github.com/samyfodil/avrid/desktop`), so avrid's own tests and
-dependencies stay as they are. Its tests run with no display and no network:
-`GOWORK=off go test ./...`.
+It is a package of avrid's module, so an app requires `github.com/samyfodil/avrid` and imports
+`github.com/samyfodil/avrid/desktop`. Its tests run with no display and no network:
+`go test ./desktop/...`.
 
 ## API
 

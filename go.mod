@@ -13,11 +13,14 @@ require (
 	github.com/samyfodil/wazy v0.8.2
 	golang.org/x/net v0.56.0
 	golang.org/x/sys v0.50.0
+	golang.org/x/tools v0.47.0
 	google.golang.org/protobuf v1.36.11
 )
 
 require (
 	github.com/go-webgpu/webgpu v0.5.5 // indirect
 	github.com/gogpu/gpucontext v0.32.1 // indirect
+	golang.org/x/mod v0.37.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/text v0.40.0 // indirect
 )

@@ -157,31 +157,31 @@ func TestBridge(t *testing.T) {
 	src := `<!doctype html><title>page</title><script>
 const lines = [];
 const log = s => lines.push(String(s));
-log(Object.keys(avrid).join() + ' ' + Object.keys(avrid.Calc).join() + ' ' + typeof window.go);
-log(avrid.internal.testbind.Box.Open(3).n);
-log(avrid.Calc.Add(2, 3));
-log(JSON.stringify(avrid.Calc.Sum([1, 2])));
-for (const call of [() => avrid.Calc.Div(1, 0), () => avrid.Calc.Crash(), () => avrid.Calc.Add('a', 1)]) {
+log(Object.keys(avrid).join() + ' ' + Object.keys(avrid.desktop).join() + ' ' + Object.keys(avrid.desktop.Calc).join() + ' ' + typeof window.go);
+log(avrid.desktop.internal.testbind.Box.Open(3).n);
+log(avrid.desktop.Calc.Add(2, 3));
+log(JSON.stringify(avrid.desktop.Calc.Sum([1, 2])));
+for (const call of [() => avrid.desktop.Calc.Div(1, 0), () => avrid.desktop.Calc.Crash(), () => avrid.desktop.Calc.Add('a', 1)]) {
 	try {
 		log('returned ' + call());
 	} catch (e) {
 		log(e.constructor.name + ' ' + e.message.split(':').slice(0, 2).join(':'));
 	}
 }
-log(avrid.Calc.Add(1));
+log(avrid.desktop.Calc.Add(1));
 const b = document.createElement('b');
-log((avrid.Doc.Mark(b, 'go') === b) + ' ' + b.dataset.mark);
+log((avrid.desktop.Doc.Mark(b, 'go') === b) + ' ' + b.dataset.mark);
 const seen = [];
-avrid.Doc.Each([1, 2], n => seen.push(n * 10));
+avrid.desktop.Doc.Each([1, 2], n => seen.push(n * 10));
 log(seen.join());
 log(Object.keys(window).filter(k => k.includes('.')).join() || 'none left');
-log(Object.keys(avrid.Folks.One()).join());
+log(Object.keys(avrid.desktop.Folks.One()).join());
 (async () => {
-	const p = avrid.Doc.Later(21);
+	const p = avrid.desktop.Doc.Later(21);
 	log(p instanceof Promise);
 	log(await p);
-	log((await avrid.Folks.Some(2)).map(p => p.name).join());
-	avrid.Probe.Report(lines);
+	log((await avrid.desktop.Folks.Some(2)).map(p => p.name).join());
+	avrid.desktop.Probe.Report(lines);
 })();
 </script>`
 	_, _, p, stop := start(t, Options{
@@ -192,13 +192,13 @@ log(Object.keys(avrid.Folks.One()).join());
 		OnShutdown: hook("shutdown"),
 	})
 	compare(t, report(t, p), []string{
-		"Calc,Doc,Folks,Probe,internal Add,Crash,Div,Sum undefined",
+		"desktop Calc,Doc,Folks,Probe,internal Add,Crash,Div,Sum undefined",
 		"3",
 		"105",
 		`{"total":3,"terms":[1,2],"note":null}`,
 		"Error division by zero",
-		"Error avrid.Calc.Crash panicked: boom",
-		"TypeError avrid.Calc.Add: argument 1",
+		"Error avrid.desktop.Calc.Crash panicked: boom",
+		"TypeError avrid.desktop.Calc.Add: argument 1",
 		"101",
 		"true go",
 		"10,20",
@@ -265,7 +265,7 @@ const off = runtime.EventsOn('pong', d => {
 		log('tick ' + d);
 		if (d === 1) {
 			runtime.WindowSetTitle('set by the page');
-			avrid.Probe.Report(lines);
+			avrid.desktop.Probe.Report(lines);
 		}
 	}, 2);
 	runtime.EventsEmit('ticks');
@@ -383,8 +383,8 @@ func TestGeneratedModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	assets := fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><script type=module>
-import {Add, Div} from './bindings/Calc.js';
-import {Report} from './bindings/Probe.js';
+import {Add, Div} from './bindings/desktop/Calc.js';
+import {Report} from './bindings/desktop/Probe.js';
 import * as runtime from './bindings/runtime.js';
 const lines = [String(Add(1, 2))];
 try {
@@ -414,12 +414,12 @@ func TestStayHome(t *testing.T) {
 	page := `<!doctype html><script>
 addEventListener('load', async () => {
 	if (sessionStorage.been) {
-		await avrid.Probe.Report(['came back to ' + location.href]);
+		await avrid.desktop.Probe.Report(['came back to ' + location.href]);
 		return;
 	}
 	sessionStorage.been = 1;
 	location.href = 'https://example.com/';
-	setTimeout(() => avrid.Probe.Report(['stayed at ' + location.href]), 100);
+	setTimeout(() => avrid.desktop.Probe.Report(['stayed at ' + location.href]), 100);
 });
 </script>`
 	_, _, p, _ := start(t, Options{Assets: fstest.MapFS{"index.html": {Data: []byte(page)}}})
