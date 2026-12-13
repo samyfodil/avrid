@@ -522,3 +522,66 @@ tclamp:
 	JNZ     tpixel
 tdone:
 	RET
+
+// Two pixels of a (A) and b (B) as words: A·wa + B·wb, wa from B's alpha
+// by masks X8, X9 and wb from A's by X10, X11, saturating, plus 127, over
+// 255 into A; a sum that saturates makes 257, which packing cuts to 255.
+#define PD2(A, B) \
+	PSHUFLW $0xff, B, X4; \
+	PSHUFHW $0xff, X4, X4; \
+	PAND    X8, X4; \
+	PXOR    X9, X4; \
+	PSHUFLW $0xff, A, X5; \
+	PSHUFHW $0xff, X5, X5; \
+	PAND    X10, X5; \
+	PXOR    X11, X5; \
+	PMULLW  X4, A; \
+	PMULLW  X5, B; \
+	PADDUSW B, A; \
+	PADDUSW X12, A; \
+	PMULHUW X13, A; \
+	PSRLW   $7, A
+
+#define WORDS(arg, X) \
+	MOVL    arg, AX; \
+	MOVQ    AX, X; \
+	PSHUFLW $0, X, X; \
+	PUNPCKLQDQ X, X
+
+// func porterDuff4(out, a, b *byte, n int, ma, ca, mb, cb uint32)
+TEXT ·porterDuff4(SB), NOSPLIT, $0-48
+	MOVQ    out+0(FP), DI
+	MOVQ    a+8(FP), SI
+	MOVQ    b+16(FP), DX
+	MOVQ    n+24(FP), CX
+	WORDS(ma+32(FP), X8)
+	WORDS(ca+36(FP), X9)
+	WORDS(mb+40(FP), X10)
+	WORDS(cb+44(FP), X11)
+	MOVL    $127, AX
+	WORDS(AX, X12)
+	MOVL    $0x8081, AX
+	WORDS(AX, X13)
+	PXOR    X15, X15
+	SUBQ    $4, CX
+	JLT     pddone
+pdloop:
+	MOVOU   (SI), X0
+	MOVOU   (DX), X1
+	MOVO    X0, X2
+	PUNPCKLBW X15, X0
+	PUNPCKHBW X15, X2
+	MOVO    X1, X3
+	PUNPCKLBW X15, X1
+	PUNPCKHBW X15, X3
+	PD2(X0, X1)
+	PD2(X2, X3)
+	PACKUSWB X2, X0
+	MOVOU   X0, (DI)
+	ADDQ    $16, SI
+	ADDQ    $16, DX
+	ADDQ    $16, DI
+	SUBQ    $4, CX
+	JGE     pdloop
+pddone:
+	RET

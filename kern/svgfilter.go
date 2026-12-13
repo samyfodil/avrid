@@ -335,3 +335,69 @@ func (t *Turbulence) noise2(ch int, x, y float64, stitch bool, st *[4]int) float
 func sCurve(t float64) float64 { return float64(float64(t*t) * (3 - 2*t)) }
 
 func lerp(t, a, b float64) float64 { return a + float64(t*(b-a)) }
+
+// Weight is how much of one input a Porter-Duff operator keeps, set by
+// the other input's alpha.
+type Weight uint8
+
+// Porter-Duff weights, of 255.
+const (
+	WeightZero     Weight = iota
+	WeightOne             // 255
+	WeightAlpha           // the other's alpha
+	WeightInvAlpha        // 255 less the other's alpha
+)
+
+// PorterDuff composites premultiplied a and b into out as feComposite's
+// operators do: each channel a·wa + b·wb, wa set by b's alpha and wb by
+// a's, over 255, rounded, cut to 255.
+func PorterDuff(out, a, b []byte, wa, wb Weight) {
+	n := len(out) &^ 3
+	a, b = a[:n], b[:n]
+	px := n / 4
+	if pdAsm && px >= 4 {
+		ma, ca := weightMasks(wa)
+		mb, cb := weightMasks(wb)
+		m := px &^ 3
+		for i := 0; i < m; i += chunk {
+			porterDuff4(&out[4*i], &a[4*i], &b[4*i], min(chunk, m-i), ma, ca, mb, cb)
+		}
+		porterDuffRef(out[4*m:n], a[4*m:], b[4*m:], wa, wb)
+		return
+	}
+	porterDuffRef(out[:n], a, b, wa, wb)
+}
+
+// weightMasks is w as (alpha & m) ^ c.
+func weightMasks(w Weight) (m, c uint32) {
+	switch w {
+	case WeightOne:
+		return 0, 255
+	case WeightAlpha:
+		return 255, 0
+	case WeightInvAlpha:
+		return 255, 255
+	}
+	return 0, 0
+}
+
+func weight(w Weight, alpha uint32) uint32 {
+	switch w {
+	case WeightOne:
+		return 255
+	case WeightAlpha:
+		return alpha
+	case WeightInvAlpha:
+		return 255 - alpha
+	}
+	return 0
+}
+
+func porterDuffRef(out, a, b []byte, wa, wb Weight) {
+	for i := 0; i < len(out); i += 4 {
+		fa, fb := weight(wa, uint32(b[i+3])), weight(wb, uint32(a[i+3]))
+		for ch := range 4 {
+			out[i+ch] = byte(min((uint32(a[i+ch])*fa+uint32(b[i+ch])*fb+127)/255, 255))
+		}
+	}
+}

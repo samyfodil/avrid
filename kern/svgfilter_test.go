@@ -422,3 +422,58 @@ func BenchmarkTurbulenceRow(b *testing.B) {
 		})
 	}
 }
+
+func TestPorterDuff(t *testing.T) {
+	r := rand.New(rand.NewPCG(19, 20))
+	check := func(n int, wa, wb Weight) {
+		t.Helper()
+		a, b := guardEither(t, r, 4*n), guardEither(t, r, 4*n)
+		randBytes(r, a)
+		randBytes(r, b)
+		got, want := guardEither(t, r, 4*n), make([]byte, 4*n)
+		PorterDuff(got, a, b, wa, wb)
+		porterDuffRef(want, a, b, wa, wb)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("PorterDuff n=%d weights %d, %d differs", n, wa, wb)
+		}
+	}
+	for wa := range Weight(4) {
+		for wb := range Weight(4) {
+			for n := range 71 {
+				check(n, wa, wb)
+			}
+			check(2*chunk+7, wa, wb)
+		}
+	}
+}
+
+func FuzzPorterDuff(f *testing.F) {
+	f.Add([]byte{1, 2, 3, 4, 200, 100, 50, 255}, uint8(1), uint8(3))
+	f.Fuzz(func(t *testing.T, ab []byte, wa, wb uint8) {
+		n := len(ab) / 8
+		got, want := make([]byte, 4*n), make([]byte, 4*n)
+		PorterDuff(got, ab[:4*n], ab[4*n:8*n], Weight(wa%5), Weight(wb%5))
+		porterDuffRef(want, ab[:4*n], ab[4*n:8*n], Weight(wa%5), Weight(wb%5))
+		if !bytes.Equal(got, want) {
+			t.Fatalf("PorterDuff weights %d, %d differs", wa%5, wb%5)
+		}
+	})
+}
+
+func BenchmarkPorterDuff(b *testing.B) {
+	r := rand.New(rand.NewPCG(21, 22))
+	a, c, out := make([]byte, 4*chunk), make([]byte, 4*chunk), make([]byte, 4*chunk)
+	randBytes(r, a)
+	randBytes(r, c)
+	for _, f := range []struct {
+		name string
+		f    func([]byte, []byte, []byte, Weight, Weight)
+	}{{"asm", PorterDuff}, {"ref", porterDuffRef}} {
+		b.Run(f.name, func(b *testing.B) {
+			b.SetBytes(int64(len(a)))
+			for b.Loop() {
+				f.f(out, a, c, WeightAlpha, WeightInvAlpha)
+			}
+		})
+	}
+}

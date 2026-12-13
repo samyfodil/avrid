@@ -305,27 +305,23 @@ func composite(out, a, b []byte, p *layout.FilterPrim) {
 		kern.Arithmetic(out, a, b, &[4]float64{float64(p.V[0]), float64(p.V[1]), float64(p.V[2]), float64(p.V[3])})
 		return
 	}
-	for i := 0; i < len(out); i += 4 {
-		aa, ba := uint32(a[i+3]), uint32(b[i+3])
-		var fa, fb uint32 // a's and b's weights, of 255
-		switch p.Mode {
-		case layout.OpOver:
-			fa, fb = 255, 255-aa
-		case layout.OpIn:
-			fa = ba
-		case layout.OpOut:
-			fa = 255 - ba
-		case layout.OpAtop:
-			fa, fb = ba, 255-aa
-		case layout.OpXor:
-			fa, fb = 255-ba, 255-aa
-		case layout.OpLighter:
-			fa, fb = 255, 255
-		}
-		for ch := range 4 {
-			out[i+ch] = byte(min((uint32(a[i+ch])*fa+uint32(b[i+ch])*fb+127)/255, 255))
-		}
+	// a's weight is set by b's alpha, and b's by a's.
+	var wa, wb kern.Weight
+	switch p.Mode {
+	case layout.OpOver:
+		wa, wb = kern.WeightOne, kern.WeightInvAlpha
+	case layout.OpIn:
+		wa = kern.WeightAlpha
+	case layout.OpOut:
+		wa = kern.WeightInvAlpha
+	case layout.OpAtop:
+		wa, wb = kern.WeightAlpha, kern.WeightInvAlpha
+	case layout.OpXor:
+		wa, wb = kern.WeightInvAlpha, kern.WeightInvAlpha
+	case layout.OpLighter:
+		wa, wb = kern.WeightOne, kern.WeightOne
 	}
+	kern.PorterDuff(out, a, b, wa, wb)
 }
 
 // blendModes is feBlend's mode with premultiplied a over b.

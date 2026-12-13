@@ -467,3 +467,61 @@ tclamp:
 	BNE     tpixel
 tdone:
 	RET
+
+// Halfwords V over 255, rounded down, saturating: (V + V>>8 + 1) >> 8,
+// with 1s in V26.
+#define DIV255(V) \
+	VUSHR   $8, V.H8, V6.H8; \
+	VUQADD  V6.H8, V.H8, V.H8; \
+	VUQADD  V26.H8, V.H8, V.H8; \
+	VUSHR   $8, V.H8, V.H8
+
+// func porterDuff4(out, a, b *byte, n int, ma, ca, mb, cb uint32)
+TEXT ·porterDuff4(SB), NOSPLIT, $0-48
+	MOVD    out+0(FP), R0
+	MOVD    a+8(FP), R1
+	MOVD    b+16(FP), R2
+	MOVD    n+24(FP), R3
+	MOVWU   ma+32(FP), R4
+	VDUP    R4, V20.B16
+	MOVWU   ca+36(FP), R4
+	VDUP    R4, V21.B16
+	MOVWU   mb+40(FP), R4
+	VDUP    R4, V22.B16
+	MOVWU   cb+44(FP), R4
+	VDUP    R4, V23.B16
+	MOVD    $0x01010101, R4
+	VDUP    R4, V24.S4
+	MOVD    $127, R4
+	VDUP    R4, V25.H8
+	MOVD    $1, R4
+	VDUP    R4, V26.H8
+	SUBS    $4, R3
+	BLT     pddone
+pdloop:
+	VLD1.P  16(R1), [V0.B16]
+	VLD1.P  16(R2), [V1.B16]
+	VUSHR   $24, V1.S4, V2.S4
+	VMUL    V24.S4, V2.S4, V2.S4
+	VAND    V20.B16, V2.B16, V2.B16
+	VEOR    V21.B16, V2.B16, V2.B16
+	VUSHR   $24, V0.S4, V3.S4
+	VMUL    V24.S4, V3.S4, V3.S4
+	VAND    V22.B16, V3.B16, V3.B16
+	VEOR    V23.B16, V3.B16, V3.B16
+	VUMULL  V2.B8, V0.B8, V4.H8
+	VUMULL2 V2.B16, V0.B16, V5.H8
+	VUMULL  V3.B8, V1.B8, V6.H8
+	VUMULL2 V3.B16, V1.B16, V7.H8
+	VUQADD  V6.H8, V4.H8, V4.H8
+	VUQADD  V7.H8, V5.H8, V5.H8
+	VUQADD  V25.H8, V4.H8, V4.H8
+	VUQADD  V25.H8, V5.H8, V5.H8
+	DIV255(V4)
+	DIV255(V5)
+	VUZP1   V5.B16, V4.B16, V4.B16
+	VST1.P  [V4.B16], 16(R0)
+	SUBS    $4, R3
+	BGE     pdloop
+pddone:
+	RET

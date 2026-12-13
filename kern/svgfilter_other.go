@@ -8,6 +8,7 @@ const (
 
 	convolveAsm = false
 	turbAsm     = false
+	pdAsm       = false
 )
 
 func morphRun(dst *byte, dstep int, src *byte, sstep int, n, c, k int, dilate uint32) {
@@ -25,3 +26,5 @@ func convolve4(out, src, pre *byte, n, stride, ow, oh int, k *float32, div, bias
 func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx, fy float64, octaves int, flags uint32, st *[4]int) {
 	panic("unreachable")
 }
+
+func porterDuff4(out, a, b *byte, n int, ma, ca, mb, cb uint32) { panic("unreachable") }

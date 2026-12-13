@@ -8,6 +8,7 @@ const (
 
 	convolveAsm = true
 	turbAsm     = true
+	pdAsm       = true
 )
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
@@ -42,3 +43,9 @@ func convolve4(out, src, pre *byte, n, stride, ow, oh int, k *float32, div, bias
 //
 //go:noescape
 func turbRow(out *byte, n, x int, ox, py float64, lat *int32, grad *float64, fx, fy float64, octaves int, flags uint32, st *[4]int)
+
+// porterDuff4 is PorterDuff for n pixels, a multiple of 4, with weights
+// (alpha & m) ^ c.
+//
+//go:noescape
+func porterDuff4(out, a, b *byte, n int, ma, ca, mb, cb uint32)
