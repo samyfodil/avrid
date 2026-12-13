@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"math/rand/v2"
 	"testing"
+	"unsafe"
 )
 
 // vp8Bytes fills b with random samples, in some calls only extreme ones.
@@ -136,3 +137,98 @@ func BenchmarkYUVToRGBARef(b *testing.B) {
 		yuvRef(out, y, u, v)
 	}
 }
+
+// vp8Coeffs fills c with random coefficients: small, any int16, extreme or
+// DC only.
+func vp8Coeffs(r *rand.Rand, c *[16]int16) {
+	mode := r.IntN(4)
+	for i := range c {
+		switch mode {
+		case 0:
+			c[i] = int16(r.IntN(257) - 128)
+		case 1:
+			c[i] = int16(r.Uint32())
+		case 2:
+			c[i] = []int16{-32768, -32767, -1, 0, 1, 32767}[r.IntN(6)]
+		default:
+			c[i] = 0
+			if i == 0 {
+				c[i] = int16(r.Uint32())
+			}
+		}
+	}
+}
+
+// checkVP8IDCT runs VP8IDCT on random coefficients in cb and samples in
+// dst, rows stride apart.
+func checkVP8IDCT(t *testing.T, r *rand.Rand, dst, cb []byte, stride int) {
+	c := (*[16]int16)(unsafe.Pointer(&cb[0]))
+	vp8Coeffs(r, c)
+	vp8Bytes(r, dst)
+	want := bytes.Clone(dst)
+	VP8IDCT(dst, stride, c)
+	vp8idctRef(want, stride, c)
+	if !bytes.Equal(dst, want) {
+		t.Fatalf("stride %d c %v\n got  %v\n want %v", stride, *c, dst, want)
+	}
+}
+
+func TestVP8IDCT(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		withVP8IDCTAsm(on, func() {
+			r := rand.New(rand.NewPCG(5, 6))
+			for _, stride := range []int{4, 5, 32, 37} {
+				for _, g := range []func(testing.TB, int) []byte{guarded, guardedFront} {
+					dst, cb := g(t, 3*stride+4), g(t, 32)
+					for range 2000 {
+						checkVP8IDCT(t, r, dst, cb, stride)
+					}
+				}
+			}
+		})
+	}
+}
+
+func FuzzVP8IDCT(f *testing.F) {
+	f.Add([]byte("\x00\x80\xff\x7f\x01\x00\x10\x00 coefficients and samples \xff\x00\x80"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var c [16]int16
+		for i := range c {
+			if 2*i+1 < len(data) {
+				c[i] = int16(data[2*i]) | int16(data[2*i+1])<<8
+			}
+		}
+		got := make([]byte, 3*8+4)
+		for i := range got {
+			got[i] = byte(i * 37)
+			if 32+i < len(data) {
+				got[i] = data[32+i]
+			}
+		}
+		want := bytes.Clone(got)
+		VP8IDCT(got, 8, &c)
+		vp8idctRef(want, 8, &c)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("c %v\n got  %v\n want %v", c, got, want)
+		}
+	})
+}
+
+func benchVP8IDCT(b *testing.B, ref bool) {
+	r := rand.New(rand.NewPCG(9, 10))
+	var c [16]int16
+	for i := range c {
+		c[i] = int16(r.IntN(257) - 128)
+	}
+	dst := make([]byte, 32*4)
+	for b.Loop() {
+		if ref {
+			vp8idctRef(dst, 32, &c)
+		} else {
+			VP8IDCT(dst, 32, &c)
+		}
+	}
+}
+
+func BenchmarkVP8IDCT(b *testing.B)    { benchVP8IDCT(b, false) }
+func BenchmarkVP8IDCTRef(b *testing.B) { benchVP8IDCT(b, true) }

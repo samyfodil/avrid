@@ -79,3 +79,43 @@ func yuvRef(out, y, u, v []byte) {
 }
 
 func yuvClip(v int) uint8 { return uint8(max(0, min(255, v>>6))) }
+
+// VP8IDCT adds the inverse transform of the 4x4 coefficients c to the 4x4
+// samples at dst, rows stride apart, clamping to 0..255: libwebp's
+// TransformOne, a vertical then a horizontal pass in int32 arithmetic that
+// wraps as Go's does. stride is at least 4.
+func VP8IDCT(dst []byte, stride int, c *[16]int16) {
+	if stride < 4 {
+		panic("kern: VP8IDCT rows overlap")
+	}
+	dst = dst[:3*stride+4]
+	if vp8idctAsm {
+		vp8idct(&dst[0], stride, c)
+		return
+	}
+	vp8idctRef(dst, stride, c)
+}
+
+func vp8idctRef(dst []byte, stride int, c *[16]int16) {
+	const c1, c2 = 85627, 35468
+	var m [4][4]int32
+	for i := range 4 {
+		a := int32(c[i]) + int32(c[8+i])
+		b := int32(c[i]) - int32(c[8+i])
+		cc := int32(c[4+i])*c2>>16 - int32(c[12+i])*c1>>16
+		d := int32(c[4+i])*c1>>16 + int32(c[12+i])*c2>>16
+		m[i] = [4]int32{a + d, b + cc, b - cc, a - d}
+	}
+	for j := range 4 {
+		dc := m[0][j] + 4
+		a := dc + m[2][j]
+		b := dc - m[2][j]
+		cc := m[1][j]*c2>>16 - m[3][j]*c1>>16
+		d := m[1][j]*c1>>16 + m[3][j]*c2>>16
+		r := dst[j*stride : j*stride+4 : j*stride+4]
+		r[0] = clamp255(int32(r[0]) + (a+d)>>3)
+		r[1] = clamp255(int32(r[1]) + (b+cc)>>3)
+		r[2] = clamp255(int32(r[2]) + (b-cc)>>3)
+		r[3] = clamp255(int32(r[3]) + (a-d)>>3)
+	}
+}

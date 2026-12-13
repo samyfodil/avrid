@@ -109,3 +109,82 @@ yuv_loop:
 
 yuv_done:
 	RET
+
+// IDCT4 is one pass of the transform on the word vectors V0-V3, each lane
+// a column (or row) of its own: V0-V3 become a+d, b+c, b-c, a-d.
+#define IDCT4 \
+	VADD  V2.S4, V0.S4, V4.S4; \
+	VSUB  V2.S4, V0.S4, V5.S4; \
+	VMUL  V30.S4, V1.S4, V6.S4; \
+	VSSHR $16, V6.S4, V6.S4; \
+	VMUL  V31.S4, V3.S4, V8.S4; \
+	VSSHR $16, V8.S4, V8.S4; \
+	VSUB  V8.S4, V6.S4, V6.S4; \
+	VMUL  V31.S4, V1.S4, V7.S4; \
+	VSSHR $16, V7.S4, V7.S4; \
+	VMUL  V30.S4, V3.S4, V8.S4; \
+	VSSHR $16, V8.S4, V8.S4; \
+	VADD  V8.S4, V7.S4, V7.S4; \
+	VADD  V7.S4, V4.S4, V0.S4; \
+	VSUB  V7.S4, V4.S4, V3.S4; \
+	VADD  V6.S4, V5.S4, V1.S4; \
+	VSUB  V6.S4, V5.S4, V2.S4
+
+// TRANSPOSE4 transposes the 4x4 words in V0-V3 through V4-V7.
+#define TRANSPOSE4 \
+	VTRN1 V1.S4, V0.S4, V4.S4; \
+	VTRN2 V1.S4, V0.S4, V5.S4; \
+	VTRN1 V3.S4, V2.S4, V6.S4; \
+	VTRN2 V3.S4, V2.S4, V7.S4; \
+	VTRN1 V6.D2, V4.D2, V0.D2; \
+	VTRN2 V6.D2, V4.D2, V2.D2; \
+	VTRN1 V7.D2, V5.D2, V1.D2; \
+	VTRN2 V7.D2, V5.D2, V3.D2
+
+// func vp8idct(dst *byte, stride int, c *[16]int16)
+TEXT ·vp8idct(SB), NOSPLIT, $0-24
+	MOVD dst+0(FP), R0
+	MOVD stride+8(FP), R1
+	MOVD c+16(FP), R2
+	MOVW $35468, R3
+	VDUP R3, V30.S4               // c2
+	MOVW $85627, R3
+	VDUP R3, V31.S4               // c1
+	MOVW $4, R3
+	VDUP R3, V29.S4
+	VLD1   (R2), [V16.H8, V17.H8]
+	VSXTL  V16.H4, V0.S4
+	VSXTL2 V16.H8, V1.S4
+	VSXTL  V17.H4, V2.S4
+	VSXTL2 V17.H8, V3.S4
+	IDCT4
+	TRANSPOSE4
+	VADD  V29.S4, V0.S4, V0.S4
+	IDCT4
+	VSSHR $3, V0.S4, V0.S4
+	VSSHR $3, V1.S4, V1.S4
+	VSSHR $3, V2.S4, V2.S4
+	VSSHR $3, V3.S4, V3.S4
+	TRANSPOSE4
+	VSQXTN  V0.S4, V16.H4
+	VSQXTN2 V1.S4, V16.H8         // rows 0 and 1, saturated to halfwords
+	VSQXTN  V2.S4, V17.H4
+	VSQXTN2 V3.S4, V17.H8         // rows 2 and 3
+	ADD   R1, R0, R4
+	ADD   R1, R4, R5
+	ADD   R1, R5, R6
+	FMOVS (R0), F18
+	VLD1  (R4), V18.S[1]
+	FMOVS (R5), F19
+	VLD1  (R6), V19.S[1]
+	VUXTL V18.B8, V18.H8
+	VUXTL V19.B8, V19.H8
+	VSQADD V18.H8, V16.H8, V16.H8
+	VSQADD V19.H8, V17.H8, V17.H8
+	VSQXTUN  V16.H8, V20.B8
+	VSQXTUN2 V17.H8, V20.B16
+	VST1  V20.S[0], (R0)
+	VST1  V20.S[1], (R4)
+	VST1  V20.S[2], (R5)
+	VST1  V20.S[3], (R6)
+	RET

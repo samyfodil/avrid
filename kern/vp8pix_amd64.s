@@ -1,6 +1,6 @@
 #include "textflag.h"
 
-// VP8 and WebP kernels, SSE2. Each computes exactly what
+// VP8 and WebP kernels, SSE2 (vp8idct SSE4.1). Each computes exactly what
 // its pure-Go reference does.
 
 // func fancy8(out, near, far *byte, n int)
@@ -142,4 +142,102 @@ yuv_loop:
 	JMP   yuv_loop
 
 yuv_done:
+	RET
+
+// IDCT4 is one pass of the transform on the dword vectors X0-X3, each lane
+// a column (or row) of its own: X0-X3 become a+d, b+c, b-c, a-d.
+#define IDCT4 \
+	MOVO   X0, X4; \
+	PADDL  X2, X4; \
+	MOVO   X0, X5; \
+	PSUBL  X2, X5; \
+	MOVO   X1, X6; \
+	PMULLD X14, X6; \
+	PSRAL  $16, X6; \
+	MOVO   X3, X8; \
+	PMULLD X15, X8; \
+	PSRAL  $16, X8; \
+	PSUBL  X8, X6; \
+	MOVO   X1, X7; \
+	PMULLD X15, X7; \
+	PSRAL  $16, X7; \
+	MOVO   X3, X8; \
+	PMULLD X14, X8; \
+	PSRAL  $16, X8; \
+	PADDL  X8, X7; \
+	MOVO   X4, X0; \
+	PADDL  X7, X0; \
+	MOVO   X4, X3; \
+	PSUBL  X7, X3; \
+	MOVO   X5, X1; \
+	PADDL  X6, X1; \
+	MOVO   X5, X2; \
+	PSUBL  X6, X2
+
+// TRANSPOSE4 transposes the 4x4 dwords in X0-X3 through X4 and X5.
+#define TRANSPOSE4 \
+	MOVO       X0, X4; \
+	PUNPCKLLQ  X1, X4; \
+	PUNPCKHLQ  X1, X0; \
+	MOVO       X2, X5; \
+	PUNPCKLLQ  X3, X5; \
+	PUNPCKHLQ  X3, X2; \
+	MOVO       X4, X1; \
+	PUNPCKHQDQ X5, X1; \
+	PUNPCKLQDQ X5, X4; \
+	MOVO       X0, X3; \
+	PUNPCKHQDQ X2, X3; \
+	PUNPCKLQDQ X2, X0; \
+	MOVO       X0, X2; \
+	MOVO       X4, X0
+
+// func vp8idct(dst *byte, stride int, c *[16]int16)
+TEXT ·vp8idct(SB), NOSPLIT, $0-24
+	MOVQ dst+0(FP), DI
+	MOVQ stride+8(FP), SI
+	MOVQ c+16(FP), AX
+	MOVL $35468, BX
+	MOVQ BX, X14
+	PSHUFL $0, X14, X14   // c2
+	MOVL $85627, BX
+	MOVQ BX, X15
+	PSHUFL $0, X15, X15   // c1
+	MOVL $4, BX
+	MOVQ BX, X13
+	PSHUFL $0, X13, X13
+	PMOVSXWD (AX), X0
+	PMOVSXWD 8(AX), X1
+	PMOVSXWD 16(AX), X2
+	PMOVSXWD 24(AX), X3
+	IDCT4
+	TRANSPOSE4
+	PADDL X13, X0
+	IDCT4
+	PSRAL $3, X0
+	PSRAL $3, X1
+	PSRAL $3, X2
+	PSRAL $3, X3
+	TRANSPOSE4
+	PACKSSLW X1, X0       // rows 0 and 1, saturated to words
+	PACKSSLW X3, X2       // rows 2 and 3
+	PXOR  X9, X9
+	LEAQ  (SI)(SI*2), R8
+	MOVL  (DI), X4
+	MOVL  (DI)(SI*1), X5
+	PUNPCKLLQ X5, X4
+	PUNPCKLBW X9, X4
+	MOVL  (DI)(SI*2), X5
+	MOVL  (DI)(R8*1), X6
+	PUNPCKLLQ X6, X5
+	PUNPCKLBW X9, X5
+	PADDSW X4, X0
+	PADDSW X5, X2
+	PACKUSWB X2, X0
+	MOVL  X0, (DI)
+	PSRLO $4, X0
+	MOVL  X0, (DI)(SI*1)
+	PSRLO $4, X0
+	MOVL  X0, (DI)(SI*2)
+	PSRLO $4, X0
+	MOVL  X0, (DI)(R8*1)
 	RET

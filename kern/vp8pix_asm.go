@@ -12,3 +12,8 @@ func fancy8(out, near, far *byte, n int)
 //
 //go:noescape
 func yuv8(dst, y, u, v *byte, n int)
+
+// vp8idct needs SSE4.1 on amd64.
+//
+//go:noescape
+func vp8idct(dst *byte, stride int, c *[16]int16)

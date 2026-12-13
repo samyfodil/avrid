@@ -3,6 +3,7 @@ package imgdec
 import (
 	"encoding/binary"
 	"math/bits"
+	"unsafe"
 
 	"github.com/samyfodil/avrid/kern"
 )
@@ -126,6 +127,11 @@ type vp8Work struct {
 	// the left: Y at rows 1-16, columns 8-23 (and four more above for the
 	// top-right), U at rows 18-25, columns 8-15, V at columns 24-31.
 	ybr [26][32]uint8
+}
+
+// at is ybr from row y, column x on, its rows 32 bytes apart.
+func (t *vp8Work) at(y, x int) []byte {
+	return unsafe.Slice(&t.ybr[0][0], len(t.ybr)*32)[32*y+x:]
 }
 
 // vp8Dec decodes a VP8 key frame into Y, U and V planes in scratch.
@@ -668,28 +674,7 @@ func clip8(x int32) uint8 {
 
 // idct adds block c's inverse DCT to the 4x4 samples at (y, x).
 func (v *vp8Dec) idct(y, x int, c []int16) {
-	const c1, c2 = 85627, 35468
-	b := &v.t.ybr
-	var m [4][4]int32
-	for i := range 4 {
-		a := int32(c[i]) + int32(c[8+i])
-		bb := int32(c[i]) - int32(c[8+i])
-		cc := int32(c[4+i])*c2>>16 - int32(c[12+i])*c1>>16
-		d := int32(c[4+i])*c1>>16 + int32(c[12+i])*c2>>16
-		m[i] = [4]int32{a + d, bb + cc, bb - cc, a - d}
-	}
-	for j := range 4 {
-		dc := m[0][j] + 4
-		a := dc + m[2][j]
-		bb := dc - m[2][j]
-		cc := m[1][j]*c2>>16 - m[3][j]*c1>>16
-		d := m[1][j]*c1>>16 + m[3][j]*c2>>16
-		r := b[y+j][x : x+4 : x+4]
-		r[0] = clip8(int32(r[0]) + (a+d)>>3)
-		r[1] = clip8(int32(r[1]) + (bb+cc)>>3)
-		r[2] = clip8(int32(r[2]) + (bb-cc)>>3)
-		r[3] = clip8(int32(r[3]) + (a-d)>>3)
-	}
+	kern.VP8IDCT(v.t.at(y, x), 32, (*[16]int16)(c))
 }
 
 func (v *vp8Dec) idctDC(y, x int, c []int16) {
