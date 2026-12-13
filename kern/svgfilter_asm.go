@@ -5,6 +5,8 @@ package kern
 const (
 	morphAsm = true
 	arithAsm = true
+
+	convolveAsm = true
 )
 
 // morphRun sets n pixels of dst, dstep bytes apart, each to the extreme
@@ -26,3 +28,9 @@ func morphPick(dst *byte, dstep int, a, b *byte, n int, dilate uint32)
 //
 //go:noescape
 func arithmetic4(out, a, b *byte, n int, k *[4]float64, t *[256]float64)
+
+// convolve4 is ConvolveRow for n pixels, its colors straight if straight
+// is 1, when pre is read.
+//
+//go:noescape
+func convolve4(out, src, pre *byte, n, stride, ow, oh int, k *float32, div, bias float64, straight uint32)

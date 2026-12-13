@@ -186,3 +186,98 @@ aloop:
 	JNZ     aloop
 adone:
 	RET
+
+// func convolve4(out, src, pre *byte, n, stride, ow, oh int, k *float32, div, bias float64, straight uint32)
+TEXT ·convolve4(SB), NOSPLIT, $0-84
+	MOVQ    out+0(FP), DI
+	MOVQ    src+8(FP), SI
+	MOVQ    pre+16(FP), DX
+	MOVQ    n+24(FP), CX
+	MOVQ    stride+32(FP), R8
+	MOVQ    ow+40(FP), R9
+	MOVQ    oh+48(FP), R10
+	MOVSD   div+64(FP), X6
+	UNPCKLPD X6, X6
+	MOVSD   bias+72(FP), X7
+	UNPCKLPD X7, X7
+	XORPD   X8, X8
+	MOVQ    $0x406fe00000000000, AX
+	MOVQ    AX, X9
+	UNPCKLPD X9, X9
+	MOVQ    $0x007f007f007f007f, AX
+	MOVQ    AX, X10
+	MOVQ    $0x8081808180818081, AX
+	MOVQ    AX, X11
+	TESTQ   CX, CX
+	JLE     cdone
+pixel:
+	XORPD   X0, X0
+	XORPD   X1, X1
+	MOVQ    k+56(FP), BX
+	MOVQ    SI, R12
+	MOVQ    R10, AX
+row:
+	MOVQ    R12, R13
+	MOVQ    R9, R11
+tap:
+	MOVL    (R13), X2
+	PUNPCKLBW X8, X2
+	PUNPCKLWL X8, X2
+	CVTPL2PD X2, X3
+	PSHUFD  $0x0e, X2, X2
+	CVTPL2PD X2, X4
+	MOVSS   (BX), X5
+	CVTSS2SD X5, X5
+	UNPCKLPD X5, X5
+	MULPD   X5, X3
+	MULPD   X5, X4
+	ADDPD   X3, X0
+	ADDPD   X4, X1
+	ADDQ    $4, R13
+	ADDQ    $4, BX
+	DECQ    R11
+	JNZ     tap
+	ADDQ    R8, R12
+	DECQ    AX
+	JNZ     row
+	DIVPD   X6, X0
+	DIVPD   X6, X1
+	ADDPD   X7, X0
+	ADDPD   X7, X1
+	MAXPD   X8, X0
+	MAXPD   X8, X1
+	MINPD   X9, X0
+	MINPD   X9, X1
+	ROUND2(X0, X2, X12)
+	ROUND2(X1, X3, X12)
+	PUNPCKLQDQ X3, X2
+	PACKSSLW X2, X2
+	CMPL    straight+80(FP), $0
+	JNE     strt
+	PSHUFLW $0xff, X2, X3
+	PMINSW  X3, X2
+	PACKUSWB X2, X2
+	MOVL    X2, (DI)
+	JMP     next
+strt:
+	MOVBLZX 3(DX), AX
+	MOVQ    AX, X3
+	PSHUFLW $0, X3, X3
+	PMULLW  X3, X2
+	PADDW   X10, X2
+	PMULHUW X11, X2
+	PSRLW   $7, X2
+	PACKUSWB X2, X2
+	MOVL    X2, R11
+	ANDL    $0x00ffffff, R11
+	SHLL    $24, AX
+	ORL     AX, R11
+	MOVL    R11, (DI)
+next:
+	ADDQ    $4, DI
+	ADDQ    $4, SI
+	ADDQ    $4, DX
+	DECQ    CX
+	JNZ     pixel
+cdone:
+	RET

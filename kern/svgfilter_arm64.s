@@ -175,3 +175,91 @@ aloop:
 	BNE     aloop
 adone:
 	RET
+
+// func convolve4(out, src, pre *byte, n, stride, ow, oh int, k *float32, div, bias float64, straight uint32)
+TEXT ·convolve4(SB), NOSPLIT, $0-84
+	MOVD    out+0(FP), R0
+	MOVD    src+8(FP), R1
+	MOVD    pre+16(FP), R2
+	MOVD    n+24(FP), R3
+	MOVD    stride+32(FP), R4
+	MOVD    ow+40(FP), R5
+	MOVD    oh+48(FP), R6
+	MOVD    k+56(FP), R7
+	MOVD    div+64(FP), R14
+	VDUP    R14, V6.D2
+	MOVD    bias+72(FP), R14
+	VDUP    R14, V7.D2
+	MOVWU   straight+80(FP), R13
+	VEOR    V8.B16, V8.B16, V8.B16
+	MOVD    $0x406fe00000000000, R14
+	VDUP    R14, V9.D2
+	MOVD    $127, R14
+	VDUP    R14, V11.S4
+	MOVD    $0x8081, R14
+	VDUP    R14, V12.S4
+	CMP     $0, R3
+	BLE     cdone
+pixel:
+	VEOR    V0.B16, V0.B16, V0.B16
+	VEOR    V1.B16, V1.B16, V1.B16
+	MOVD    R7, R8
+	MOVD    R1, R11
+	MOVD    R6, R9
+row:
+	MOVD    R11, R12
+	MOVD    R5, R10
+tap:
+	FMOVS.P 4(R12), F2
+	VUXTL   V2.B8, V2.H8
+	VUXTL   V2.H4, V2.S4
+	VUXTL   V2.S2, V3.D2
+	VUXTL2  V2.S4, V4.D2
+	VUCVTF  V3.D2, V3.D2
+	VUCVTF  V4.D2, V4.D2
+	FMOVS.P 4(R8), F5
+	FCVTSD  F5, F5
+	VDUP    V5.D[0], V5.D2
+	VFMUL   V5.D2, V3.D2, V3.D2
+	VFMUL   V5.D2, V4.D2, V4.D2
+	VFADD   V3.D2, V0.D2, V0.D2
+	VFADD   V4.D2, V1.D2, V1.D2
+	SUBS    $1, R10
+	BNE     tap
+	ADD     R4, R11
+	SUBS    $1, R9
+	BNE     row
+	VFDIV   V6.D2, V0.D2, V0.D2
+	VFDIV   V6.D2, V1.D2, V1.D2
+	VFADD   V7.D2, V0.D2, V0.D2
+	VFADD   V7.D2, V1.D2, V1.D2
+	VFMAX   V8.D2, V0.D2, V0.D2
+	VFMAX   V8.D2, V1.D2, V1.D2
+	VFMIN   V9.D2, V0.D2, V0.D2
+	VFMIN   V9.D2, V1.D2, V1.D2
+	ROUND2(V0, V10)
+	ROUND2(V1, V10)
+	VUZP1   V1.S4, V0.S4, V0.S4
+	CBNZ    R13, strt
+	VDUP    V0.S[3], V2.S4
+	VUMIN   V2.S4, V0.S4, V0.S4
+	B       pack
+strt:
+	MOVBU   3(R2), R14
+	VDUP    R14, V2.S4
+	VMUL    V2.S4, V0.S4, V0.S4
+	VADD    V11.S4, V0.S4, V0.S4
+	VMUL    V12.S4, V0.S4, V0.S4
+	VUSHR   $23, V0.S4, V0.S4
+	VMOV    R14, V0.S[3]
+pack:
+	VXTN    V0.S4, V0.H4
+	VXTN    V0.H8, V0.B8
+	FMOVS   F0, (R0)
+	ADD     $4, R0
+	ADD     $4, R1
+	ADD     $4, R2
+	SUBS    $1, R3
+	BNE     pixel
+cdone:
+	RET

@@ -189,3 +189,118 @@ func BenchmarkArithmetic(b *testing.B) {
 		}
 	})
 }
+
+func randKernel(r *rand.Rand, n int) []float32 {
+	k := make([]float32, n)
+	for i := range k {
+		switch r.IntN(5) {
+		case 0:
+			k[i] = 0
+		case 1:
+			k[i] = float32(r.IntN(9) - 4)
+		case 2:
+			k[i] = float32(r.NormFloat64() * 1e30)
+		default:
+			k[i] = float32(r.NormFloat64())
+		}
+	}
+	return k
+}
+
+func checkConvolve(t *testing.T, r *rand.Rand, n, ow, oh int, k []float32, div, bias float64, straight bool) {
+	t.Helper()
+	stride := 4*(n+ow) + 4*r.IntN(3)
+	src := guarded(t, (oh-1)*stride+4*(n-1+ow))
+	randBytes(r, src)
+	var pre []byte
+	if straight {
+		pre = guardedFront(t, 4*n)
+		randBytes(r, pre)
+	}
+	got, want := guardedFront(t, 4*n), make([]byte, 4*n)
+	ConvolveRow(got, src, n, stride, ow, oh, k, div, bias, pre)
+	convolveRowRef(want, src, n, stride, ow, oh, k, div, bias, pre)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("ConvolveRow n=%d %dx%d div=%v bias=%v straight=%v differs", n, ow, oh, div, bias, straight)
+	}
+}
+
+func TestConvolveRow(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 10))
+	divs := []float64{1, 16, -3, 0.001, 1e-30, float64(float32(r.Float64()))}
+	for n := 1; n <= 70; n++ {
+		ow, oh := 1+r.IntN(5), 1+r.IntN(5)
+		k := randKernel(r, ow*oh)
+		div := divs[r.IntN(len(divs))]
+		bias := float64(float32(r.NormFloat64())) * 255
+		checkConvolve(t, r, n, ow, oh, k, div, bias, false)
+		checkConvolve(t, r, n, ow, oh, k, div, bias, true)
+	}
+	for range 100 {
+		ow, oh := 1+r.IntN(4), 1+r.IntN(4)
+		k := make([]float32, ow*oh)
+		for i := range k {
+			k[i] = float32(r.IntN(5))
+		}
+		// Integer kernels and divisors put sums on the halves.
+		div := float64(1 + r.IntN(8))
+		checkConvolve(t, r, 1+r.IntN(40), ow, oh, k, div, float64(r.IntN(3))*127.5, r.IntN(2) == 0)
+	}
+	// Chunks of 16384/taps pixels.
+	checkConvolve(t, r, 1500, 5, 5, randKernel(r, 25), 7, 0, false)
+	checkConvolve(t, r, 3, 70, 70, randKernel(r, 4900), 1, 0, true)
+	k := randKernel(r, 9)
+	checkConvolve(t, r, 20, 3, 3, k, 0, 0, false)
+	checkConvolve(t, r, 20, 3, 3, k, math.NaN(), 0, true)
+	checkConvolve(t, r, 20, 3, 3, k, 1, math.Inf(-1), false)
+	k[4] = float32(math.Inf(1))
+	checkConvolve(t, r, 20, 3, 3, k, 1, 0, false)
+}
+
+func FuzzConvolveRow(f *testing.F) {
+	f.Add([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, uint8(2), uint8(1), float32(1), float32(0.5), float32(2), float32(0), true)
+	f.Fuzz(func(t *testing.T, src []byte, w, h uint8, k0, k1, div, bias float32, straight bool) {
+		ow, oh := 1+int(w)%3, 1+int(h)%3
+		k := make([]float32, ow*oh)
+		for i := range k {
+			k[i] = k0 + float32(i)*k1
+		}
+		stride := 4 * (ow + 2)
+		n := 3
+		if len(src) < (oh-1)*stride+4*(n-1+ow) {
+			return
+		}
+		var pre []byte
+		if straight {
+			pre = src[:4*n]
+		}
+		got, want := make([]byte, 4*n), make([]byte, 4*n)
+		ConvolveRow(got, src, n, stride, ow, oh, k, float64(div), float64(bias)*255, pre)
+		convolveRowRef(want, src, n, stride, ow, oh, k, float64(div), float64(bias)*255, pre)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("ConvolveRow %dx%d k=%v div=%v bias=%v differs", ow, oh, k, div, bias)
+		}
+	})
+}
+
+func BenchmarkConvolveRow(b *testing.B) {
+	r := rand.New(rand.NewPCG(11, 12))
+	const n = 512
+	stride := 4 * (n + 2)
+	src, out, pre := make([]byte, 3*stride), make([]byte, 4*n), make([]byte, 4*n)
+	randBytes(r, src)
+	randBytes(r, pre)
+	k := []float32{1, 2, 1, 2, 4, 2, 1, 2, 1}
+	for _, c := range []struct {
+		name string
+		pre  []byte
+		f    func([]byte, []byte, int, int, int, int, []float32, float64, float64, []byte)
+	}{{"asm", nil, ConvolveRow}, {"ref", nil, convolveRowRef}, {"straight-asm", pre, ConvolveRow}, {"straight-ref", pre, convolveRowRef}} {
+		b.Run(c.name, func(b *testing.B) {
+			b.SetBytes(4 * n)
+			for b.Loop() {
+				c.f(out, src, n, stride, 3, 3, k, 16, 0, c.pre)
+			}
+		})
+	}
+}

@@ -143,3 +143,70 @@ func arithmeticRef(out, a, b []byte, k *[4]float64) {
 		}
 	}
 }
+
+// ConvolveRow sets the n pixels of out to feConvolveMatrix's sums, in
+// doubles, of the pixels of src under the ow×oh kernel k: pixel x's sum,
+// in k's order, of k[j*ow+i] times the pixel 4(x+i) bytes into src's row
+// j, rows stride bytes apart. Each sum is divided by div and bias added.
+// If pre is nil, the four channels are premultiplied: each cut to 0..255,
+// the colors then to the alpha, rounded half away from zero. Otherwise
+// the colors are straight: each cut to 0..255, rounded, premultiplied by
+// pre's alpha, which is the pixel's.
+func ConvolveRow(out, src []byte, n, stride, ow, oh int, k []float32, div, bias float64, pre []byte) {
+	if n <= 0 || ow <= 0 || oh <= 0 {
+		return
+	}
+	if len(out) < 4*n || len(k) < ow*oh || (oh-1)*stride+4*(n-1+ow) > len(src) || stride < 0 || (pre != nil && len(pre) < 4*n) {
+		panic("kern: ConvolveRow outside its buffers")
+	}
+	finite := !math.IsInf(div, 0) && !math.IsNaN(div) && div != 0 && !math.IsInf(bias, 0) && !math.IsNaN(bias)
+	for _, v := range k[:ow*oh] {
+		finite = finite && !math.IsInf(float64(v), 0) && !math.IsNaN(float64(v))
+	}
+	if !convolveAsm || !finite {
+		convolveRowRef(out, src, n, stride, ow, oh, k, div, bias, pre)
+		return
+	}
+	straight := uint32(0)
+	if pre != nil {
+		straight = 1
+	}
+	step := max(1, chunk*4/(ow*oh))
+	for x := 0; x < n; x += step {
+		p := &out[4*x]
+		if pre != nil {
+			p = &pre[4*x]
+		}
+		convolve4(&out[4*x], &src[4*x], p, min(step, n-x), stride, ow, oh, &k[0], div, bias, straight)
+	}
+}
+
+func convolveRowRef(out, src []byte, n, stride, ow, oh int, k []float32, div, bias float64, pre []byte) {
+	for x := range n {
+		var sum [4]float64
+		for j := range oh {
+			for i := range ow {
+				kv := float64(k[j*ow+i])
+				q := src[stride*j+4*(x+i):]
+				for c := range 4 {
+					sum[c] += float64(float64(q[c]) * kv)
+				}
+			}
+		}
+		o := 4 * x
+		if pre == nil {
+			a := math.Round(min(max(sum[3]/div+bias, 0), 255))
+			for c := range 3 {
+				out[o+c] = byte(math.Round(min(max(sum[c]/div+bias, 0), a)))
+			}
+			out[o+3] = byte(a)
+			continue
+		}
+		a := uint32(pre[o+3])
+		for c := range 3 {
+			v := uint32(math.Round(min(max(sum[c]/div+bias, 0), 255)))
+			out[o+c] = byte((v*a + 127) / 255)
+		}
+		out[o+3] = byte(a)
+	}
+}

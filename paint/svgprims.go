@@ -283,42 +283,61 @@ func (r *svgRun) convolve(out, src []byte, p *layout.FilterPrim, b [4]int) {
 		}
 		return min(max(v, lo), lo+n-1)
 	}
-	s := r.area(p.Sub)
-	for y := s[1]; y < s[3]; y++ {
-		for x := s[0]; x < s[2]; x++ {
-			var sum [4]float64
-			for j := range oh {
-				sy := at(y-ty+j, b[1], bh)
-				if sy < 0 {
-					continue
-				}
-				for i := range ow {
-					sx := at(x-tx+i, b[0], bw)
-					if sx < 0 {
-						continue
-					}
-					k := float64(kv[j*ow+i])
-					q := src[stride*sy+4*sx:]
-					for c := range 4 {
-						sum[c] += mul64(float64(q[c]), k)
-					}
-				}
-			}
-			o := stride*y + 4*x
-			if alpha {
-				a := math.Round(min(max(sum[3]/div+bias, 0), 255))
-				for c := range 3 {
-					out[o+c] = byte(math.Round(min(max(sum[c]/div+bias, 0), a)))
-				}
-				out[o+3] = byte(a)
+	pixel := func(x, y int) {
+		var sum [4]float64
+		for j := range oh {
+			sy := at(y-ty+j, b[1], bh)
+			if sy < 0 {
 				continue
 			}
-			a := uint32(pre[o+3])
+			for i := range ow {
+				sx := at(x-tx+i, b[0], bw)
+				if sx < 0 {
+					continue
+				}
+				k := float64(kv[j*ow+i])
+				q := src[stride*sy+4*sx:]
+				for c := range 4 {
+					sum[c] += mul64(float64(q[c]), k)
+				}
+			}
+		}
+		o := stride*y + 4*x
+		if alpha {
+			a := math.Round(min(max(sum[3]/div+bias, 0), 255))
 			for c := range 3 {
-				v := uint32(math.Round(min(max(sum[c]/div+bias, 0), 255)))
-				out[o+c] = byte((v*a + 127) / 255)
+				out[o+c] = byte(math.Round(min(max(sum[c]/div+bias, 0), a)))
 			}
 			out[o+3] = byte(a)
+			return
+		}
+		a := uint32(pre[o+3])
+		for c := range 3 {
+			v := uint32(math.Round(min(max(sum[c]/div+bias, 0), 255)))
+			out[o+c] = byte((v*a + 127) / 255)
+		}
+		out[o+3] = byte(a)
+	}
+	s := r.area(p.Sub)
+	// Pixels whose kernel lies wholly in b read no edges.
+	ix0, ix1 := max(s[0], b[0]+tx), min(s[2], b[2]-ow+1+tx)
+	iy0, iy1 := b[1]+ty, b[3]-oh+1+ty
+	for y := s[1]; y < s[3]; y++ {
+		x := s[0]
+		if y >= iy0 && y < iy1 && ix0 < ix1 && ow > 0 && oh > 0 {
+			for ; x < ix0; x++ {
+				pixel(x, y)
+			}
+			o := stride*y + 4*ix0
+			var straight []byte
+			if !alpha {
+				straight = pre[o:]
+			}
+			kern.ConvolveRow(out[o:], src[stride*(y-ty)+4*(ix0-tx):], ix1-ix0, stride, ow, oh, kv, div, bias, straight)
+			x = ix1
+		}
+		for ; x < s[2]; x++ {
+			pixel(x, y)
 		}
 	}
 }
