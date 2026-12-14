@@ -37,6 +37,12 @@ import (
 // of a document it leads to. Each page of testdata/refpolicy/pages.json is
 // loaded in turn, with OTHER another origin on the same server.
 func TestReferrerPolicyChrome(t *testing.T) {
+	// Under the race detector a page's console messages take several times
+	// as long to arrive.
+	settle := 700 * time.Millisecond
+	if underRace {
+		settle = 3 * time.Second
+	}
 	src, err := os.ReadFile("testdata/refpolicy/pages.json")
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +110,7 @@ func TestReferrerPolicyChrome(t *testing.T) {
 		if _, err := p.Goto(context.Background(), srv.URL+"/pg/"+name, GotoOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(700 * time.Millisecond)
+		time.Sleep(settle)
 	}
 	mu.Lock()
 	got := append(slices.Sorted(slices.Values(seen)), logged...)

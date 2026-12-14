@@ -12,15 +12,16 @@ Test servers run on `127.0.0.1` inside the tests. The whole suite takes several 
 
 Continuous integration (`.github/workflows/ci.yml`) runs on every pull request and every push to
 `main`: `gofmt`, `go vet` for each platform avrid builds for, a tidy `go.mod`, the whole suite on
-Linux (amd64 and arm64), macOS and Windows, and the race detector over the packages listed
-below. A test that fails is run again alone, once or twice, and passes as flaky if it then
-passes: the tests that time a page against Chrome run in real time. Tests whose references depend
-on the system skip where it differs: those with emoji need the Noto Color Emoji Ubuntu 24.04 ships
-(the Linux runners install it), and those that press editing keys skip on macOS, where Chrome
-binds them to Command. Skia blends some modes and draws COLR gradients with the CPU's estimate of
-a reciprocal, whose last bits differ between Intel, AMD and Arm: on a CPU that does not give the
-Intel estimate the references were made with (`internal/refcpu`), the color-dodge, color-burn and
-luminosity hashes are not compared and COLR glyphs may be a level off anywhere.
+Linux (amd64 and arm64), macOS and Windows, and the race detector over the packages listed below,
+in three jobs: `browser`, its tests in child processes (`TestInChild`), and the rest. A test that
+fails is run again alone, once or twice, and passes as flaky if it then passes: the tests that time
+a page against Chrome run in real time. Tests whose references depend on the system skip where it
+differs: those with emoji need the Noto Color Emoji Ubuntu 24.04 ships (the Linux runners install
+it), and those that press editing keys skip on macOS, where Chrome binds them to Command. Skia
+blends some modes and draws COLR gradients with the CPU's estimate of a reciprocal, whose last bits
+differ between Intel, AMD and Arm: on a CPU that does not give the Intel estimate the references
+were made with (`internal/refcpu`), the color-dodge, color-burn and luminosity hashes are not
+compared and COLR glyphs may be a level off anywhere.
 
 ## Expectations come from Chrome
 
@@ -67,7 +68,7 @@ Pixel comparisons use Chrome on Linux, whose default fonts are the ones avrid bu
 | The viewer | `viewer` | The toolbar driven with a fake window's input, end to end through the Page API; its state is read on the page's goroutine from a console handler, which runs there. |
 | Fuzzing | parsers, decoders, kernels | `go test ./font -fuzz FuzzParse`; inputs that fail are kept under `testdata/fuzz` as regression cases. |
 | Windows | `window` | Open real windows only when asked: `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`, `AVRID_COCOA_TEST`, `AVRID_WIN32_TEST`. |
-| Races | every package with goroutines | `go test -race ./browser ./js ./page ./paint ./panics` finds no race and passes. Under the detector's slowdown the tests that compare timings with Chrome's (`TestLCP`, `TestLongTasks`, `TestEventTiming` and the like) check only that the page ran and reported, the pages that wait for something wait longer (`TestWorkers`, `TestFullscreen`), and the one that counts allocations is skipped. |
+| Races | every package with goroutines | `go test -race ./browser ./js ./page ./paint ./panics` finds no race and passes. Under the detector's slowdown the tests that compare timings with Chrome's (`TestLCP`, `TestLongTasks`, `TestEventTiming` and the like) check only that the page ran and reported, the pages that wait for something wait longer (`TestWorkers`, `TestFullscreen`, `TestFrameHistoryChrome`, `TestReferrerPolicyChrome`), and the one that counts allocations is skipped. |
 | Crashes | `panics`, `browser/panic_test.go`, depth tests | A panic `recover` can catch, on any of avrid's goroutines, becomes an error or a crash page; parsers keep to Chrome's depth limits (`TestParserDepth`) and take time in proportion to their input however deep it nests (`TestDeepNesting`). |
 | Child processes | `browser/child_test.go` | `TestInChild` runs the automation tests again with each context in a child process (the test binary run again, through `TestMain`); `TestChildCrashes` and `TestChildHangs` make a child die of a fatal error and stop answering, and check the parent carries on. |
 

@@ -25,6 +25,13 @@ import (
 // the frames, and the requests at each step against what Playwright 1.58
 // makes of Chrome 143 (zz_loc/wf-2026-12-12/frames/want.mjs).
 func TestFrameHistoryChrome(t *testing.T) {
+	// A traversal that navigates no top-level document times out, as with
+	// Chrome; under the race detector the others take several times as
+	// long to answer, and their events to arrive.
+	wait, settle := 500*time.Millisecond, 400*time.Millisecond
+	if underRace {
+		wait, settle = 2*time.Second, 1500*time.Millisecond
+	}
 	frameDoc := func(p string) string {
 		return `<!doctype html><title>` + p + `</title><a id=l href=/f2>l</a><form action=/f4><input name=q value=1></form>
 <script>window.log=['doc '+location.pathname+location.search+location.hash+' '+history.length+' '+JSON.stringify(history.state)];
@@ -221,7 +228,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			case "fclick":
 				err = frame().Locator(a).Click(ctx)
 			case "back", "forward":
-				tctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+				tctx, cancel := context.WithTimeout(ctx, wait)
 				var r *Response
 				if s.k == "back" {
 					r, err = p.Back(tctx, GotoOptions{})
@@ -241,7 +248,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			if err != nil {
 				t.Fatalf("%s %s %s: %v", sq.name, s.k, s.a, err)
 			}
-			time.Sleep(400 * time.Millisecond)
+			time.Sleep(settle)
 			out = append(out, fmt.Sprintf("%s %s %s%s", sq.name, s.k, s.a, res), "  top "+evalString(t, p, show, nil))
 			out = append(out, "  frame "+named("f"))
 			if sq.name == "U" || sq.name == "V" || sq.name[0] == 'S' {

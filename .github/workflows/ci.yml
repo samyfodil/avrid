@@ -67,7 +67,20 @@ jobs:
       - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages ./... -- -timeout 60m
 
   race:
-    name: Race detector
+    name: Race detector (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: browser
+            packages: ./browser
+            flags: -skip=^TestInChild$
+          - name: browser in child processes
+            packages: ./browser
+            flags: -run=^TestInChild$
+          - name: js, page, paint, panics
+            packages: ./js ./page ./paint ./panics
+            flags: ""
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -80,4 +93,4 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-noto-cjk fonts-dejavu-core
       - run: go install gotest.tools/gotestsum@v1.13.0
-      - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages "./browser ./js ./page ./paint ./panics" -- -race -timeout 80m
+      - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages "${{ matrix.packages }}" -- -race -timeout 80m ${{ matrix.flags }}
