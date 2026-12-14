@@ -419,8 +419,6 @@ func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Ta
 	return b, nil
 }
 
-var errCPUDevice = errors.New("the only WebGPU device runs on the CPU")
-
 // tryGPU makes the GPU compositor, as Options.GPU has it, if it is due.
 func (b *Tab) tryGPU() {
 	if b.gpu != nil || b.opt.GPU == GPUOff || time.Now().Before(b.gpuAt) {
@@ -438,10 +436,13 @@ func (b *Tab) tryGPU() {
 	}
 	var c *gpu.Compositor
 	if err == nil {
-		c, err = gpu.NewCompositor(b.w, b.h)
+		open := gpu.NewCompositor
+		if b.opt.GPU == GPUAuto {
+			open = gpu.NewHardwareCompositor
+		}
+		c, err = open(b.w, b.h)
 	}
-	if err == nil && !c.Hardware && b.opt.GPU == GPUAuto {
-		c.Close()
+	if errors.Is(err, gpu.ErrCPUDevice) {
 		b.opt.GPU = GPUOff
 		return
 	}

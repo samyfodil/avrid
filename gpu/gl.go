@@ -150,7 +150,7 @@ var Backend string
 func device() (*wgpu.Device, error) {
 	d := &webGLDevice
 	d.once.Do(func() {
-		d.open(gputypes.BackendsVulkan, gputypes.BackendsGL, gputypes.BackendsSoftware)
+		d.open(false, gputypes.BackendsVulkan, gputypes.BackendsGL, gputypes.BackendsSoftware)
 		Backend = d.name
 	})
 	return d.dev, d.err
@@ -159,10 +159,16 @@ func device() (*wgpu.Device, error) {
 // composeMu guards composeDevice, which is made again once lost.
 var composeMu sync.Mutex
 
+// ErrCPUDevice is NewHardwareCompositor's error where the device it would
+// draw with runs on the CPU.
+var ErrCPUDevice = errors.New("gpu: the only device runs on the CPU")
+
 // compositorDevice is the device compositors draw with: a GPU's through
 // Vulkan, Metal, Direct3D 12 or GL, else the software rasterizer, or the
-// one AVRID_GPU names.
-func compositorDevice() gpuDevice {
+// one AVRID_GPU names. If hardware, one that runs on the CPU is not made,
+// its error ErrCPUDevice, nor are the drivers loaded where the system has
+// no GPU.
+func compositorDevice(hardware bool) gpuDevice {
 	composeMu.Lock()
 	defer composeMu.Unlock()
 	d := &composeDevice
@@ -171,28 +177,37 @@ func compositorDevice() gpuDevice {
 			d.dev = nil
 		}
 	}
+	if d.dev == nil && hardware && (d.err == ErrCPUDevice || os.Getenv("AVRID_GPU") == "" && !mayHaveGPU()) {
+		d.cpu, d.err = true, ErrCPUDevice
+		return gpuDevice{cpu: true, err: ErrCPUDevice}
+	}
 	if d.dev == nil {
-		d.open(gputypes.BackendsVulkan, gputypes.BackendsMetal, gputypes.BackendsDX12, gputypes.BackendsGL, gputypes.BackendsSoftware)
+		d.open(hardware, gputypes.BackendsVulkan, gputypes.BackendsMetal, gputypes.BackendsDX12, gputypes.BackendsGL, gputypes.BackendsSoftware)
+	}
+	if hardware && d.dev != nil && d.cpu {
+		return gpuDevice{cpu: true, err: ErrCPUDevice}
 	}
 	return gpuDevice{dev: d.dev, inst: d.inst, name: d.name, cpu: d.cpu, err: d.err}
 }
 
 // open makes d on the first of tries that has a device, or on the
-// backend AVRID_GPU names (vulkan, metal, dx12, gl or software).
-func (d *gpuDevice) open(tries ...gputypes.Backends) {
+// backend AVRID_GPU names (vulkan, metal, dx12, gl or software). If
+// hardware, it makes none where the first that has one has it run on
+// the CPU.
+func (d *gpuDevice) open(hardware bool, tries ...gputypes.Backends) {
 	names := map[string]gputypes.Backends{"vulkan": gputypes.BackendsVulkan, "metal": gputypes.BackendsMetal,
 		"dx12": gputypes.BackendsDX12, "gl": gputypes.BackendsGL, "software": gputypes.BackendsSoftware}
 	if b, ok := names[os.Getenv("AVRID_GPU")]; ok {
 		tries = []gputypes.Backends{b}
 	}
 	for _, b := range tries {
-		if d.err = d.openOn(b); d.err == nil {
+		if d.err = d.openOn(b, hardware); d.err == nil || d.err == ErrCPUDevice {
 			return
 		}
 	}
 }
 
-func (d *gpuDevice) openOn(b gputypes.Backends) error {
+func (d *gpuDevice) openOn(b gputypes.Backends, hardware bool) error {
 	inst, err := wgpu.CreateInstance(&wgpu.InstanceDescriptor{Backends: b})
 	if err != nil {
 		return err
@@ -203,12 +218,17 @@ func (d *gpuDevice) openOn(b gputypes.Backends) error {
 			return err
 		}
 	}
+	info := ad.Info()
+	d.cpu = info.DeviceType == gputypes.DeviceTypeCPU
+	if hardware && d.cpu {
+		ad.Release()
+		inst.Release()
+		return ErrCPUDevice
+	}
 	if d.dev, err = ad.RequestDevice(nil); err != nil {
 		return err
 	}
-	info := ad.Info()
 	d.name = info.Name + " (" + info.Backend.String() + ")"
-	d.cpu = info.DeviceType == gputypes.DeviceTypeCPU
 	d.inst = inst
 	return nil
 }

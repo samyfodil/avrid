@@ -264,8 +264,15 @@ type maskTex struct {
 }
 
 // NewCompositor is a compositor of w×h frames.
-func NewCompositor(w, h int) (*Compositor, error) {
-	d := compositorDevice()
+func NewCompositor(w, h int) (*Compositor, error) { return newCompositor(w, h, false) }
+
+// NewHardwareCompositor is NewCompositor on a GPU: where the device it would
+// draw with runs on the CPU, it fails with ErrCPUDevice, having made no
+// device.
+func NewHardwareCompositor(w, h int) (*Compositor, error) { return newCompositor(w, h, true) }
+
+func newCompositor(w, h int, hardware bool) (*Compositor, error) {
+	d := compositorDevice(hardware)
 	if d.err != nil {
 		return nil, d.err
 	}

@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"errors"
 	"image"
 	"math/rand/v2"
 	"slices"
@@ -57,6 +58,29 @@ func sameFrame(t *testing.T, c *Compositor, want *image.RGBA) {
 	if n > 0 {
 		o := first.Y*want.Stride + 4*first.X
 		t.Fatalf("%d pixels differ, first at %v: %v, want %v", n, first, got.Pix[o:o+4], want.Pix[o:o+4])
+	}
+}
+
+func TestHardwareCompositor(t *testing.T) {
+	c, err := NewHardwareCompositor(64, 64)
+	if errors.Is(err, ErrCPUDevice) {
+		if c, err := NewCompositor(64, 64); err == nil {
+			defer c.Close()
+			if c.Hardware {
+				t.Fatalf("NewHardwareCompositor failed with ErrCPUDevice, but NewCompositor draws on %s", c.Backend)
+			}
+		}
+		if _, err := NewHardwareCompositor(64, 64); !errors.Is(err, ErrCPUDevice) {
+			t.Fatalf("NewHardwareCompositor after NewCompositor: %v, want ErrCPUDevice", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Skip("no WebGPU device:", err)
+	}
+	defer c.Close()
+	if !c.Hardware {
+		t.Fatalf("NewHardwareCompositor draws on %s, a device on the CPU", c.Backend)
 	}
 }
 
