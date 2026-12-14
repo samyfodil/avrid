@@ -1,10 +1,12 @@
-// Package inflate decodes zlib (RFC 1950) and DEFLATE (RFC 1951) streams
-// into a buffer of known size.
+// Package inflate decodes zlib (RFC 1950), DEFLATE (RFC 1951) and gzip
+// (RFC 1952) streams into a buffer of known size.
 package inflate
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 
 	"github.com/samyfodil/avrid/kern"
 )
@@ -15,6 +17,8 @@ var (
 	errZlibHeader = errors.New("inflate: bad zlib header")
 	errDeflate    = errors.New("inflate: corrupt deflate data")
 	errAdler      = errors.New("inflate: zlib checksum mismatch")
+	errGzipHeader = errors.New("inflate: bad gzip header")
+	errGzipCheck  = errors.New("inflate: gzip checksum or size mismatch")
 	errTruncated  = errors.New("inflate: truncated data")
 	errTooMuch    = errors.New("inflate: more data than the output holds")
 	errTooLittle  = errors.New("inflate: less data than the output holds")
@@ -232,6 +236,60 @@ func Zlib(in, out []byte, t *Tables) error {
 	}
 	if binary.BigEndian.Uint32(sum[:]) != kern.Adler32(1, out) {
 		return errAdler
+	}
+	return nil
+}
+
+// Gzip decompresses the gzip member in, which nothing follows, into out,
+// which it must fill exactly.
+func Gzip(in, out []byte, t *Tables) error {
+	if len(in) < 18 {
+		return errTruncated
+	}
+	flg := in[3]
+	if in[0] != 0x1f || in[1] != 0x8b || in[2] != 8 || flg&0xe0 != 0 {
+		return errGzipHeader
+	}
+	pos := 10
+	if flg&4 != 0 {
+		pos += 2 + int(binary.LittleEndian.Uint16(in[pos:]))
+	}
+	// The file name and comment end with a zero byte.
+	for _, bit := range []byte{8, 16} {
+		if flg&bit == 0 {
+			continue
+		}
+		if pos > len(in) {
+			return errTruncated
+		}
+		i := bytes.IndexByte(in[pos:], 0)
+		if i < 0 {
+			return errTruncated
+		}
+		pos += i + 1
+	}
+	if flg&2 != 0 {
+		pos += 2
+	}
+	if pos > len(in) {
+		return errTruncated
+	}
+	f := inflater{in: in, pos: pos, out: out, t: t}
+	if err := f.inflate(); err != nil {
+		return err
+	}
+	// The CRC-32 and size trailer starts at the next byte boundary.
+	f.take(f.nb & 7)
+	var tr [8]byte
+	for i := range tr {
+		f.refill()
+		tr[i] = byte(f.take(8))
+	}
+	if f.overrun() || f.pos < len(in) || f.nb > f.pad {
+		return errTruncated
+	}
+	if binary.LittleEndian.Uint32(tr[:]) != crc32.ChecksumIEEE(out) || binary.LittleEndian.Uint32(tr[4:]) != uint32(len(out)) {
+		return errGzipCheck
 	}
 	return nil
 }

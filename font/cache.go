@@ -91,6 +91,8 @@ type Cache struct {
 	pals   [][][4]uint8 // the palettes Palette resolved, by handle-1
 	palIDs map[string]uint32
 	palBuf [][4]uint8
+	// builtin, set by NewBuiltinCache, holds the built-in faces.
+	builtin *builtins
 }
 
 // colrKey is a COLR glyph's key with the text color and palette handle
@@ -112,7 +114,7 @@ const DefaultFG = 0xff000000
 func (c *Cache) ByKeyColor(k uint64, fg, pal uint32) Glyph {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	f, g := c.faces[uint8(k>>40)], uint16(k>>24)
+	f, g := c.face(int(uint8(k>>40))), uint16(k>>24)
 	if f == nil || f.colr == nil || k>>48&0xff != 0 || k>>61&1 != 0 {
 		return c.get(k)
 	}
@@ -174,6 +176,24 @@ func NewCache(faces []*Font, maxBytes int) (*Cache, error) {
 		}
 	}
 	c.n = len(faces)
+	return c, nil
+}
+
+// NewBuiltinCache is NewCache for the built-in faces, as Builtin indexes
+// them, each decompressed the first time it is asked for: most pages
+// draw in few of them.
+func NewBuiltinCache(maxBytes int) (*Cache, error) {
+	c, err := NewCache(nil, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	mem, err := pagemem.New(builtinBytes)
+	if err != nil {
+		c.mem.Close()
+		return nil, err
+	}
+	c.builtin = &builtins{mem: mem, arena: pagemem.NewArena(mem)}
+	c.n = len(c.builtin.once)
 	return c, nil
 }
 
@@ -262,7 +282,7 @@ func (c *Cache) addMapped(b []byte, i int) (uint8, error) {
 // k itself at k's default location, else a face added the first time the
 // location is asked for and kept, as Add's are, for the life of the cache.
 func (c *Cache) Instance(k uint8, vs []Variation) (uint8, error) {
-	f := c.faces[k]
+	f := c.face(int(k))
 	v := f.Vary(vs)
 	if v == f {
 		return k, nil
@@ -291,7 +311,16 @@ func (c *Cache) Instance(k uint8, vs []Variation) (uint8, error) {
 }
 
 func (c *Cache) Memory() *pagemem.Memory { return c.mem }
-func (c *Cache) Face(i int) *Font        { return c.faces[i] }
+func (c *Cache) Face(i int) *Font        { return c.face(i) }
+
+// face is face i, decompressed first if it is a built-in face not yet
+// asked for.
+func (c *Cache) face(i int) *Font {
+	if b := c.builtin; b != nil && i < len(b.once) {
+		b.once[i].Do(func() { c.faces[i] = b.load(i) })
+	}
+	return c.faces[i]
+}
 
 // Glyph returns the mask for glyph g of face at size px, positioned for a pen
 // whose fractional x is sub/SubpixelSteps.
@@ -311,7 +340,7 @@ func (c *Cache) get(k uint64) Glyph {
 		return gl
 	}
 	var gl Glyph
-	f, g := c.faces[uint8(k>>40)], uint16(k>>24)
+	f, g := c.face(int(uint8(k>>40))), uint16(k>>24)
 	if k>>61&1 != 0 {
 		gl = c.alpha(c.get(k &^ (1 << 61)))
 	} else if q := uint8(k >> 48); q != 0 {
@@ -319,9 +348,9 @@ func (c *Cache) get(k uint64) Glyph {
 	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps, rgba(DefaultFG), c.palette(f, 0)); ok {
 		gl = bm
 	} else if k>>58&1 != 0 {
-		gl = c.renderLCD(c.faces[uint8(k>>40)], uint16(k>>24), keySize(k), float32(k&3)/SubpixelSteps, synthOf(k))
+		gl = c.renderLCD(f, g, keySize(k), float32(k&3)/SubpixelSteps, synthOf(k))
 	} else {
-		gl = c.render(c.faces[uint8(k>>40)], uint16(k>>24), keySize(k), float32(k&3)/SubpixelSteps, synthOf(k))
+		gl = c.render(f, g, keySize(k), float32(k&3)/SubpixelSteps, synthOf(k))
 	}
 	c.m[k] = gl
 	return gl
@@ -351,7 +380,7 @@ func (c *Cache) blur(g Glyph, sigma float64) Glyph {
 func (c *Cache) PathBounds(face int, g uint16, px float32) (l, t, r, b float32, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	f := c.faces[uint8(face)]
+	f := c.face(int(uint8(face)))
 	if f == nil || f.UnitsPerEm <= 0 {
 		return 0, 0, 0, 0, false
 	}

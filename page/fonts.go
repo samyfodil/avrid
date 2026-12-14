@@ -2,6 +2,7 @@ package page
 
 import (
 	"bytes"
+	"sync"
 
 	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/layout"
@@ -113,13 +114,20 @@ func units(f *font.Font) style.FontUnits {
 	return u
 }
 
-// builtinUnits is the units of the built-in faces.
-func builtinUnits(fc *font.Cache) (u [font.BuiltinFaces]style.FontUnits) {
-	for i := range u {
-		u[i] = units(fc.Face(i))
+// builtinUnits gives the units of the built-in faces of fc, the
+// process-wide cache, each worked out, and its face decompressed, the
+// first time it is asked for.
+func builtinUnits(fc *font.Cache) func(int) style.FontUnits {
+	return func(i int) style.FontUnits {
+		builtinOnce[i].Do(func() { builtin[i] = units(fc.Face(i)) })
+		return builtin[i]
 	}
-	return u
 }
+
+var (
+	builtinOnce [font.BuiltinFaces]sync.Once
+	builtin     [font.BuiltinFaces]style.FontUnits
+)
 
 // unitsStale reports whether a web font family whose units lengths were
 // resolved in, those of the generic family standing in for its, has its

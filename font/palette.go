@@ -125,7 +125,7 @@ func (c *Cache) Palette(face int, base int, ov []PaletteOverride) uint32 {
 	if face < 0 || face >= c.n {
 		return 0
 	}
-	f := c.faces[face]
+	f := c.face(face)
 	c.palBuf = f.resolvePalette(uint16(base), ov, c.palBuf[:0])
 	def := f.resolvePalette(0, nil, c.palBuf)[len(c.palBuf):]
 	if len(def) == len(c.palBuf) {

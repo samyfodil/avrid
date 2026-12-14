@@ -184,7 +184,7 @@ func (c *Cache) plainPath(f *Font, g uint16, size float32, syn int, p *scan.Path
 func (c *Cache) Path(face int, g uint16, size float32, syn int, p *scan.Path) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	f := c.faces[uint8(face)]
+	f := c.face(int(uint8(face)))
 	if f == nil {
 		return
 	}
@@ -236,7 +236,7 @@ func (c *Cache) Transformed(face int, g uint16, size float32, t [4]float32, fx, 
 	if gl, ok := c.xm[k]; ok {
 		return gl
 	}
-	gl := c.renderXform(c.faces[uint8(face)], g, keySize(k.k), t, float32(fx)/4, float32(fy)/4, syn)
+	gl := c.renderXform(c.face(int(uint8(face))), g, keySize(k.k), t, float32(fx)/4, float32(fy)/4, syn)
 	if sigma > 0 {
 		gl = c.blur(c.lcdAlpha(gl), float64(sigma))
 	}
@@ -306,7 +306,7 @@ func (c *Cache) Stroked(face int, g uint16, size float32, sub int, width, miter 
 	if gl, ok := c.sm[k]; ok {
 		return gl
 	}
-	f := c.faces[uint8(face)]
+	f := c.face(int(uint8(face)))
 	c.scratch.Reset()
 	p := &c.path
 	p.Reset()

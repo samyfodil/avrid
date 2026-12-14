@@ -68,7 +68,11 @@ func (e *engine) shapeFonts(s *style.Style, text []byte) (fonts [maxFonts]altFon
 		}
 	}
 	for i := range n {
-		fonts[i].f = e.fc.Face(fonts[i].face)
+		if fonts[i].system {
+			fonts[i].fc = e.fc
+		} else {
+			fonts[i].f = e.fc.Face(fonts[i].face)
+		}
 	}
 	return fonts
 }

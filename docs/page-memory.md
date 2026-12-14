@@ -72,4 +72,5 @@ of the page or the number and size of its images; `TestGoHeapIndependentOfPageSi
 engine's heap, which warp keeps in its own arena.
 
 Glyph masks are shared by all pages, so they live in a second linear memory owned by the
-process-wide `font.Cache`, with its own scratch arena for the glyph being rasterized.
+process-wide `font.Cache`, with its own scratch arena for the glyph being rasterized. The built-in
+fonts' files are decompressed into a third, each the first time a page needs it.

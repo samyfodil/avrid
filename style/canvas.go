@@ -86,7 +86,7 @@ func CanvasFont(a *pagemem.Arena, src string, parent *Style, env *Env) (s Style,
 	}
 	ap := applier{s: &s, ps: &ps, ua: &ps, x: &x, rem: 16, vw: 8, vh: 6, arena: nil}
 	if env != nil {
-		ap.families, ap.builtin, ap.vw, ap.vh = env.Families, &env.Builtin, env.Width, env.Height
+		ap.families, ap.builtin, ap.vw, ap.vh = env.Families, env.Builtin, env.Width, env.Height
 	}
 	r := reader{mem: a.Memory(), t: t}
 	if !ap.font(&r) || !r.done() {

@@ -63,6 +63,8 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
 - The built-in faces are the fonts Chrome on Linux draws the generic families in (Liberation,
   DejaVu and Noto), with Noto Sans Arabic and Noto Sans Math, so that text is as wide and lines as
   tall as Chrome's. Characters a face lacks fall back as Chrome on Linux's fontconfig picks.
+  Each is decompressed the first time text or a font-relative length needs it: most pages draw
+  in two or three of them.
 - Web fonts are fetched as Blink fetches them: once text laid out in their family needs them.
   The process-wide `font.Cache` parses each file once, deduplicated by content, up to 256 faces
   and 256 MB of font data.

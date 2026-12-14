@@ -1,10 +1,13 @@
 package font
 
 import (
-	"bytes"
-	"compress/gzip"
 	"embed"
-	"io"
+	"encoding/binary"
+	"errors"
+	"sync"
+
+	"github.com/samyfodil/avrid/inflate"
+	"github.com/samyfodil/avrid/pagemem"
 )
 
 // Face bits select a style of a built-in family.
@@ -48,40 +51,83 @@ var styles = [4]string{"r", "b", "i", "bi"}
 // and FaceArabic and FaceMath after them.
 func Builtin() ([]*Font, error) {
 	faces := make([]*Font, BuiltinFaces+2)
-	for fam, name := range files {
-		for st, suffix := range styles {
-			f, err := load(name + "-" + suffix)
-			if err != nil {
-				return nil, err
-			}
-			faces[fam*4+st] = f
+	for i := range faces {
+		name, normal := builtinFile(i)
+		f, err := load(name)
+		if err != nil {
+			return nil, err
 		}
+		f.hintNormal = normal
+		faces[i] = f
 	}
-	f, err := load("arabic-r")
-	if err != nil {
-		return nil, err
-	}
-	f.hintNormal = true
-	faces[FaceArabic] = f
-	if faces[FaceMath], err = load("math-r"); err != nil {
-		return nil, err
-	}
-	faces[FaceMath].hintNormal = true
 	return faces, nil
 }
 
 func load(name string) (*Font, error) {
-	z, err := data.ReadFile("data/" + name + ".ttf.gz")
-	if err != nil {
-		return nil, err
-	}
-	r, err := gzip.NewReader(bytes.NewReader(z))
-	if err != nil {
-		return nil, err
-	}
-	b, err := io.ReadAll(r)
+	b, err := decompress(name, func(n int) []byte { return make([]byte, n) })
 	if err != nil {
 		return nil, err
 	}
 	return Parse(b)
+}
+
+// builtinFile is the name of built-in face i's file, and whether it is
+// hinted as FreeType's normal mode hints, not its light one.
+func builtinFile(i int) (name string, normal bool) {
+	switch i {
+	case FaceArabic:
+		return "arabic-r", true
+	case FaceMath:
+		return "math-r", true
+	}
+	return files[i/4] + "-" + styles[i%4], false
+}
+
+// decompress decompresses built-in font file name into the buffer alloc gives
+// for its size.
+func decompress(name string, alloc func(n int) []byte) ([]byte, error) {
+	z, err := data.ReadFile("data/" + name + ".ttf.gz")
+	if err != nil {
+		return nil, err
+	}
+	if len(z) < 4 {
+		return nil, errors.New("font: built-in file " + name + " is truncated")
+	}
+	b := alloc(int(binary.LittleEndian.Uint32(z[len(z)-4:])))
+	if err := inflate.Gzip(z, b, new(inflate.Tables)); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// builtinBytes bounds the memory the built-in faces are decompressed
+// into: they take 11 MiB.
+const builtinBytes = 32 << 20
+
+// builtins are a Cache's built-in faces, decompressed into memory of
+// their own, which needs no lock of the cache's, the first time each is
+// asked for.
+type builtins struct {
+	once  [BuiltinFaces + 2]sync.Once
+	mu    sync.Mutex
+	mem   *pagemem.Memory
+	arena *pagemem.Arena
+}
+
+func (b *builtins) load(i int) *Font {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	name, normal := builtinFile(i)
+	data, err := decompress(name, func(n int) []byte {
+		return b.mem.Slice(b.arena.AllocUninit(uint32(n), 8), uint32(n))
+	})
+	if err != nil {
+		panic(err)
+	}
+	f, err := Parse(data)
+	if err != nil {
+		panic(err)
+	}
+	f.hintNormal = normal
+	return f
 }

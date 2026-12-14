@@ -549,12 +549,7 @@ var (
 // Fonts is the process-wide glyph cache.
 func Fonts() (*font.Cache, error) {
 	cacheOnce.Do(func() {
-		faces, err := font.Builtin()
-		if err != nil {
-			cacheErr = err
-			return
-		}
-		cache, cacheErr = font.NewCache(faces, 1<<30)
+		cache, cacheErr = font.NewBuiltinCache(1 << 30)
 	})
 	return cache, cacheErr
 }

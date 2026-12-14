@@ -49,7 +49,7 @@ type applier struct {
 	sizeKeyword bool // font-size is a keyword, medium, small and so on
 	sizeMath    bool // font-size is math, which the cascade resolves once math-depth is known
 	families    []Family
-	builtin     *[font.BuiltinFaces]FontUnits
+	builtin     func(face int) FontUnits
 	famAt       int // where the last font shorthand's family list starts
 
 	// In the late pass, font-relative lengths and currentColor resolve
@@ -156,7 +156,7 @@ func (a *applier) units(face, gen uint8) FontUnits {
 	if f := int(face >> FamilyShift); f != 0 && f <= len(a.families) && a.families[f-1].Em != 0 {
 		return a.families[f-1].FontUnits
 	} else if a.builtin != nil && gen < font.BuiltinFamilies {
-		return a.builtin[int(gen)*4+int(face&(bold|italic))]
+		return a.builtin(int(gen)*4 + int(face&(bold|italic)))
 	}
 	return FontUnits{}
 }

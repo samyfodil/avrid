@@ -2,6 +2,7 @@ package inflate
 
 import (
 	"bytes"
+	"compress/gzip"
 	"compress/zlib"
 	"io"
 	"math/rand/v2"
@@ -137,6 +138,81 @@ func TestZlibCorrupt(t *testing.T) {
 			z[2+r.IntN(len(z)-2)] ^= 1 << r.IntN(8)
 		}
 		checkStdlib(t, z, len(src), &tabs)
+	}
+}
+
+func gzipped(t testing.TB, src []byte, level int, header bool) []byte {
+	var b bytes.Buffer
+	w, err := gzip.NewWriterLevel(&b, level)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if header {
+		w.Name, w.Comment, w.Extra = "font.ttf", "a comment", []byte{1, 2, 3, 4}
+	}
+	w.Write(src)
+	w.Close()
+	return b.Bytes()
+}
+
+// TestGzipStdlib decodes what compress/gzip makes, at every level, with
+// and without the header's optional fields.
+func TestGzipStdlib(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	var tabs Tables
+	for i, kind := range kinds {
+		for _, n := range []int{0, 1, 70, 300, 40000} {
+			src := testData(r, kind, n)
+			for j, level := range levels {
+				z := gzipped(t, src, level, (i+j)%2 == 1)
+				out := make([]byte, n)
+				if err := Gzip(z, out, &tabs); err != nil {
+					t.Fatalf("%s %d level %d: %v", kind, n, level, err)
+				}
+				if !bytes.Equal(out, src) {
+					t.Fatalf("%s %d level %d: output differs", kind, n, level)
+				}
+				if n > 0 && Gzip(z, out[:n-1], &tabs) == nil {
+					t.Fatalf("%s %d level %d: no error with one byte less room", kind, n, level)
+				}
+				if Gzip(z, make([]byte, n+1), &tabs) == nil {
+					t.Fatalf("%s %d level %d: no error with one byte more room", kind, n, level)
+				}
+			}
+		}
+	}
+}
+
+// TestGzipCorrupt flips bits of valid members: Gzip must fail or agree
+// with compress/gzip.
+func TestGzipCorrupt(t *testing.T) {
+	r := rand.New(rand.NewPCG(13, 14))
+	var tabs Tables
+	for i := range 2000 {
+		src := testData(r, kinds[i%len(kinds)], 1+r.IntN(5000))
+		z := gzipped(t, src, levels[i%len(levels)], i%2 == 1)
+		for range 1 + r.IntN(3) {
+			z[r.IntN(len(z))] ^= 1 << r.IntN(8)
+		}
+		checkGzip(t, z, len(src), &tabs)
+	}
+}
+
+func checkGzip(t *testing.T, z []byte, n int, tabs *Tables) {
+	out := make([]byte, n)
+	if Gzip(z, out, tabs) != nil {
+		return
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(z))
+	if err != nil {
+		return
+	}
+	want, err := io.ReadAll(zr)
+	if err != nil {
+		return
+	}
+	if !bytes.Equal(out, want) {
+		t.Fatalf("member %x: output differs from compress/gzip", z)
 	}
 }
 

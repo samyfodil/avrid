@@ -8,7 +8,6 @@ import (
 
 	"github.com/samyfodil/avrid/css"
 	"github.com/samyfodil/avrid/dom"
-	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/pagemem"
 )
 
@@ -18,9 +17,9 @@ type Env struct {
 	Width, Height float32    // the viewport, for vw and vh
 	// Families is the page's web font families, at most MaxFamilies.
 	Families []Family
-	// Builtin is the units of each built-in face, by Gen*4 +
-	// font.Bold|Italic; zero units are half an em.
-	Builtin [font.BuiltinFaces]FontUnits
+	// Builtin gives the units of each built-in face, by Gen*4 +
+	// font.Bold|Italic, the same each time; zero units are half an em.
+	Builtin func(face int) FontUnits
 	// ContainerSize, if set, is the content box size layout gave query
 	// container n, for @container conditions and container units.
 	ContainerSize func(n dom.Ref) (w, h float32, ok bool)
@@ -1290,9 +1289,6 @@ func (c *computer) envKey() uint64 {
 		add(e.Families[i].Name)
 		units(&e.Families[i].FontUnits)
 	}
-	for i := range e.Builtin {
-		units(&e.Builtin[i])
-	}
 	num(uint64(uintptr(unsafe.Pointer(c.ua))))
 	num(uint64(uintptr(unsafe.Pointer(c.author))))
 	return h
@@ -1745,7 +1741,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		c.early.Deco = 0
 		c.early.Scheme = scheme
 		c.early.Writing = wm
-		c.app = applier{s: &c.early, ps: ps, x: &c.earlyX, last: &c.lastExact, arena: c.arena, progs: &c.progs, blobs: &c.blobs, rem: c.rem, vw: c.env.Width, vh: c.env.Height, families: c.env.Families, builtin: &c.env.Builtin, cs: &c.cs, page: c.page}
+		c.app = applier{s: &c.early, ps: ps, x: &c.earlyX, last: &c.lastExact, arena: c.arena, progs: &c.progs, blobs: &c.blobs, rem: c.rem, vw: c.env.Width, vh: c.env.Height, families: c.env.Families, builtin: c.env.Builtin, cs: &c.cs, page: c.page}
 		a.cqUsed, a.lhUsed = &c.cqUsed, &c.lhUsed
 		a.inheritExact(c.mem, ps.X(c.mem))
 		if root {

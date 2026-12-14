@@ -608,7 +608,10 @@ func (e *engine) boxStyle(n dom.Ref) *style.Style {
 // for characters the others lack, those of block only if it is set. Its
 // face is -1 if it is unused.
 type altFont struct {
-	f      *font.Font
+	f *font.Font
+	// fc, for a system fallback font, is the cache f comes from the
+	// first time a character is looked for in it.
+	fc     *font.Cache
 	face   int
 	syn    int
 	round  bool
@@ -641,10 +644,13 @@ func inBlock(r rune, b uint8) bool {
 
 // draws reports whether a draws rune r.
 func (a *altFont) draws(r rune) bool {
-	if a.f == nil || !inBlock(r, a.block) || !covers(a.ranges, r) {
+	if !inBlock(r, a.block) || !covers(a.ranges, r) {
 		return false
 	}
-	return a.f.Index(r) != 0
+	if a.f == nil && a.fc != nil {
+		a.f = a.fc.Face(a.face)
+	}
+	return a.f != nil && a.f.Index(r) != 0
 }
 
 // altFaces are the built-in faces Chrome on Linux draws the characters
