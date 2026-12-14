@@ -37,12 +37,12 @@ func Key(face int, g uint16, size float32, sub int) uint64 {
 func keySize(k uint64) float32 { return float32(k>>2&(1<<22-1)) / 64 }
 
 // MaxBlur is the largest blur radius a glyph is cached with, px.
-const MaxBlur = 64
+const MaxBlur = 63.75
 
-// Blurred is the key of glyph k blurred with radius px: a Gaussian blur
-// with standard deviation radius/2, as CSS shadows use.
-func Blurred(k uint64, radius int) uint64 {
-	return k | uint64(min(max(radius, 0), MaxBlur))<<48
+// Blurred is the key of glyph k blurred for a CSS shadow of blur radius
+// quarters/4 px, at most MaxBlur: with standard deviation quarters/8.
+func Blurred(k uint64, quarters int) uint64 {
+	return k | uint64(min(max(quarters, 0), 4*MaxBlur))<<48
 }
 
 // Silhouette is the key of glyph k's coverage, a color glyph's alpha, in
@@ -314,8 +314,8 @@ func (c *Cache) get(k uint64) Glyph {
 	f, g := c.faces[uint8(k>>40)], uint16(k>>24)
 	if k>>61&1 != 0 {
 		gl = c.alpha(c.get(k &^ (1 << 61)))
-	} else if r := int(uint8(k >> 48)); r != 0 {
-		gl = c.blur(c.lcdAlpha(c.alpha(c.get(k&^(0xff<<48)))), r)
+	} else if q := uint8(k >> 48); q != 0 {
+		gl = c.blur(c.lcdAlpha(c.alpha(c.get(k&^(0xff<<48)))), float64(q)/8)
 	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps, rgba(DefaultFG), c.palette(f, 0)); ok {
 		gl = bm
 	} else if k>>58&1 != 0 {
@@ -327,11 +327,10 @@ func (c *Cache) get(k uint64) Glyph {
 	return gl
 }
 
-// blur is g's mask blurred as Skia's mask filter blurs a glyph for a CSS
-// shadow of blur radius radius: by SkMaskBlurFilter with sigma radius/2,
-// grown by its border on every side.
-func (c *Cache) blur(g Glyph, radius int) Glyph {
-	sigma := float64(radius) / 2
+// blur is g's mask blurred as Skia's mask filter blurs a glyph for a
+// shadow: by SkMaskBlurFilter with standard deviation sigma, grown by its
+// border on every side.
+func (c *Cache) blur(g Glyph, sigma float64) Glyph {
 	pad := scan.BlurBorder(sigma)
 	if g.W == 0 || pad < 0 {
 		return g

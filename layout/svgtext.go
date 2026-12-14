@@ -134,7 +134,7 @@ func (e *engine) svgText(n dom.Ref, t svgXform, alpha, vw, vh float32) {
 						r := t.then(svgXform{a: gk.cos, b: gk.sin, c: -gk.sin, d: gk.cos})
 						m = [4]float32{r.a, r.b, r.c, r.d}
 					}
-					x, y, g := e.xformGlyph(fi, glyphs[k].g, s.Size, 0, m, o.X, o.Y, false)
+					x, y, g := e.xformGlyph(fi, glyphs[k].g, s.Size, 0, m, o.X, o.Y, false, 0)
 					if g.W > 0 {
 						e.list.add(CmdGlyphLCD, x, y, int32(g.W), int32(g.H), c, g.Mask)
 					}

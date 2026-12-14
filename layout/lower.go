@@ -330,7 +330,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 				}
 			case c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD:
 				p := penOf(pens, i)
-				if p == nil || p.blur != 0 || p.lowered || mul(p.size, mapScale(&mm)) > maxMaskText {
+				if p == nil || p.lowered || mul(p.size, mapScale(&mm)) > maxMaskText {
 					return false
 				}
 			default:
@@ -1607,20 +1607,24 @@ func antiFillRect(mask []byte, w, x0, y0 int32, l, t, r, b float32) {
 func (e *engine) lowerGlyph(c *Cmd, p *glyphPen, m *[6]float32) {
 	p.lowered = true
 	ix, sub := glyphAt(p.x, p.round)
-	g0 := e.glyph(int(p.face), p.g, p.size, sub, 0, int(p.syn))
+	g0 := e.glyph(int(p.face), p.g, p.size, sub, int(p.blur), int(p.syn))
 	ox := float32(c.X-int32(g0.Left)) + (p.x - float32(ix))
 	oy := float32(c.Y - int32(g0.Top))
 	dx, dy := xmap(m, ox, oy)
-	x, y, g := e.xformGlyph(int(p.face), p.g, p.size, int(p.syn), [4]float32{m[0], m[1], m[2], m[3]}, dx, dy, p.round)
+	x, y, g := e.xformGlyph(int(p.face), p.g, p.size, int(p.syn), [4]float32{m[0], m[1], m[2], m[3]}, dx, dy, p.round, float32(p.blur)/4)
 	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdGlyphLCD, x, y, int32(g.W), int32(g.H), g.Mask
+	if p.blur != 0 {
+		c.Kind = CmdGlyph
+	}
 }
 
-// xformGlyph is glyph g of face at size under linear map t, its origin
+// xformGlyph is glyph g of face at size under linear map t, blurred for a
+// shadow of blur radius blur px, its origin
 // at (dx, dy) on the canvas, and where its mask goes: Skia rounds the
 // origin to quarter pixels along the axes the baseline may lie off whole
 // pixels on, and to whole pixels across a baseline the map keeps level
 // or upright.
-func (e *engine) xformGlyph(face int, g uint16, size float32, syn int, t [4]float32, dx, dy float32, round bool) (x, y int32, gl font.Glyph) {
+func (e *engine) xformGlyph(face int, g uint16, size float32, syn int, t [4]float32, dx, dy float32, round bool, blur float32) (x, y int32, gl font.Glyph) {
 	qx, fx := quarterPx(dx)
 	qy, fy := quarterPx(dy)
 	switch {
@@ -1632,7 +1636,7 @@ func (e *engine) xformGlyph(face int, g uint16, size float32, syn int, t [4]floa
 	case t[0] == 0:
 		qx, fx = int32(math.Floor(float64(dx)+0.5)), 0
 	}
-	gl = e.fc.Transformed(face, g, min(size, maxGlyph), t, fx, fy, syn)
+	gl = e.fc.Transformed(face, g, min(size, maxGlyph), t, fx, fy, syn, blur)
 	return qx + int32(gl.Left), qy + int32(gl.Top), gl
 }
 

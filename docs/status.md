@@ -148,6 +148,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A line that mixes directions paints its runs in logical order, where Chrome paints them left
   to right, so where the shadow of one run reaches the text of another, pixels can differ by a
   level or two.
+- A text shadow whose blur is under 2/3 px on the canvas, which Skia does not blur, is drawn as
+  its glyphs' gray coverage, where Chrome draws their LCD coverage without the text's gamma.
 - A pill with a 1px border, a box shadow or a rounded clip around it draws a pixel or two at its
   corners a level or two off.
 - Where draws overlap at the antialiased edge of a rounded overflow clip, what the clip holds is

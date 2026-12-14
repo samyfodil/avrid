@@ -210,6 +210,7 @@ type xformKey struct {
 	k      uint64
 	t      [4]float32
 	fx, fy uint8
+	sigma  float32
 }
 
 // Transformed is LCD glyph g of face at size px drawn under the linear map
@@ -217,18 +218,28 @@ type xformKey struct {
 // quarters of a pixel right of and below a whole pixel, as Chrome's
 // Fontations scaler draws text under a transform: the outline taken at the
 // map's vertical scale, hinted only if the map keeps the axes, then
-// mapped by the rest of it. Skia rounds the map to 1/1024 first.
-func (c *Cache) Transformed(face int, g uint16, size float32, t [4]float32, fx, fy, syn int) Glyph {
+// mapped by the rest of it. Skia rounds the map to 1/1024 first. A glyph
+// of a text shadow of blur radius blur px is blurred as Skia blurs it
+// under the map, with the map's mean scale of blur/2 as its standard
+// deviation.
+func (c *Cache) Transformed(face int, g uint16, size float32, t [4]float32, fx, fy, syn int, blur float32) Glyph {
 	for i, v := range t {
 		t[i] = float32(math.Floor(float64(v*1024+0.5))) / 1024
 	}
-	k := xformKey{Synthetic(Key(face, g, size, 0), syn), t, uint8(fx), uint8(fy)}
+	var sigma float32
+	if blur > 0 {
+		sigma = min(mapRadius(t, blur*0.5), 128)
+	}
+	k := xformKey{Synthetic(Key(face, g, size, 0), syn), t, uint8(fx), uint8(fy), sigma}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if gl, ok := c.xm[k]; ok {
 		return gl
 	}
 	gl := c.renderXform(c.faces[uint8(face)], g, keySize(k.k), t, float32(fx)/4, float32(fy)/4, syn)
+	if sigma > 0 {
+		gl = c.blur(c.lcdAlpha(gl), float64(sigma))
+	}
 	if c.xm == nil {
 		c.xm = map[xformKey]Glyph{}
 	}
@@ -353,4 +364,13 @@ func (c *Cache) lcdAlpha(gl Glyph) Glyph {
 	}
 	gl.Mask, gl.LCD = ref, false
 	return gl
+}
+
+// mapRadius is r under the linear map t as SkMatrix::mapRadius takes it:
+// the geometric mean of the lengths the map gives the axes' vectors of
+// length r.
+func mapRadius(t [4]float32, r float32) float32 {
+	d0 := float32(math.Sqrt(float64(mul(mul(t[0], r), mul(t[0], r)) + mul(mul(t[1], r), mul(t[1], r)))))
+	d1 := float32(math.Sqrt(float64(mul(mul(t[2], r), mul(t[2], r)) + mul(mul(t[3], r), mul(t[3], r)))))
+	return float32(math.Sqrt(float64(mul(d0, d1))))
 }

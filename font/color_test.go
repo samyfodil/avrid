@@ -91,7 +91,7 @@ func TestColorBitmap(t *testing.T) {
 	if gl := c.Glyph(0, 0, 40, 0); gl.Color || gl.W != 0 {
 		t.Errorf("glyph 0 %+v, want none", gl)
 	}
-	if b := c.ByKey(Blurred(Key(0, g, 40, 0), 2)); b.Color || b.W <= gl.W {
+	if b := c.ByKey(Blurred(Key(0, g, 40, 0), 8)); b.Color || b.W <= gl.W {
 		t.Errorf("blurred %+v, want a coverage mask", b)
 	}
 }

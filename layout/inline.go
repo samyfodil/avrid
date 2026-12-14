@@ -3454,7 +3454,7 @@ func (e *engine) textShadow(text []byte, s *style.Style, x, baseline float32, rt
 	}
 	dx, dy := min(max(sh.X, -farAway), farAway), min(max(sh.Y, -farAway), farAway)
 	e.inShadow = true
-	e.glyphRun(text, s, x+dx, baseline+dy, sh.Color, int(min(sh.Blur, font.MaxBlur)+0.5), rtl, ctx)
+	e.glyphRun(text, s, x+dx, baseline+dy, sh.Color, int(min(sh.Blur, font.MaxBlur)*4+0.5), rtl, ctx)
 	e.inShadow = false
 }
 
