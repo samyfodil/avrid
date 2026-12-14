@@ -9,7 +9,7 @@ require (
 	github.com/gogpu/naga v0.22.7
 	github.com/gogpu/wgpu v0.35.6
 	github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df
-	github.com/samyfodil/warp v0.1.1-0.20261213065939-bc1e0e1a2335
+	github.com/samyfodil/warp v0.2.1
 	github.com/samyfodil/wazy v0.9.1
 	golang.org/x/net v0.56.0
 	golang.org/x/sys v0.50.0
