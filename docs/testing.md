@@ -17,7 +17,10 @@ below. A test that fails is run again alone, once or twice, and passes as flaky 
 passes: the tests that time a page against Chrome run in real time. Tests whose references depend
 on the system skip where it differs: those with emoji need the Noto Color Emoji Ubuntu 24.04 ships
 (the Linux runners install it), and those that press editing keys skip on macOS, where Chrome
-binds them to Command.
+binds them to Command. Skia blends some modes and draws COLR gradients with the CPU's estimate of
+a reciprocal, whose last bits differ between Intel, AMD and Arm: on a CPU that does not give the
+Intel estimate the references were made with (`internal/refcpu`), the color-dodge, color-burn and
+luminosity hashes are not compared and COLR glyphs may be a level off anywhere.
 
 ## Expectations come from Chrome
 

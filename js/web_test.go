@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/samyfodil/avrid/internal/refcpu"
 	"github.com/samyfodil/avrid/page"
 )
 
@@ -89,6 +91,11 @@ func TestPlatformChrome(t *testing.T) {
 				if i >= len(got) {
 					t.Fatalf("missing from %q on", w)
 				}
+				// Skia blends these modes with the CPU's reciprocal estimate,
+				// whose last bits only the Intel CPU Chrome ran on gives.
+				if !refcpu.IntelRcp() && strings.HasPrefix(w, "srcops ") {
+					got[i], w = rcpOps.ReplaceAllString(got[i], ""), rcpOps.ReplaceAllString(w, "")
+				}
 				if got[i] != w {
 					t.Errorf("got  %s\nwant %s", got[i], w)
 				}
@@ -96,6 +103,8 @@ func TestPlatformChrome(t *testing.T) {
 		})
 	}
 }
+
+var rcpOps = regexp.MustCompile(`"(color-dodge|color-burn|luminosity):[^"]*",?`)
 
 func TestLocationHistory(t *testing.T) {
 	var went []string

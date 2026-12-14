@@ -134,7 +134,7 @@ func cffTestFace(t *testing.T, name string) *Font {
 			}
 		}
 		if data, err = os.ReadFile(path); err != nil {
-			if !filepath.IsAbs(path) {
+			if !strings.HasPrefix(path, "/") {
 				t.Fatal(err)
 			}
 			t.Skip(err)

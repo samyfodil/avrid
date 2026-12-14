@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path"
 	"slices"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/samyfodil/avrid/internal/refcpu"
 )
 
 // notoEmoji is the SHA-256 digest of the Noto Color Emoji (2.047, as
@@ -121,8 +124,16 @@ func TestCOLRChrome(t *testing.T) { emojiPage(t, "colr", 300, 260) }
 // paint format, gradients in each extend mode, transforms, clips and
 // composite modes, layers in the text color) at 32px and, in translucent
 // text, at 13px with Chrome 143's screenshot. Ten pixels of sweep
-// gradients in the translucent text are one level off.
-func TestCOLRv1Chrome(t *testing.T) { emojiPageOff(t, "colrv1", 660, 450, 10) }
+// gradients in the translucent text are one level off. On a CPU whose
+// reciprocal estimate is not the Intel one Chrome drew them with, any
+// number of pixels may be one level off.
+func TestCOLRv1Chrome(t *testing.T) {
+	off := 10
+	if !refcpu.IntelRcp() {
+		off = math.MaxInt
+	}
+	emojiPageOff(t, "colrv1", 660, 450, off)
+}
 
 // TestCOLRv1VarChrome is TestCOLRv1Chrome for the variable paints of a
 // variable COLR font, at its default instance and at axes
