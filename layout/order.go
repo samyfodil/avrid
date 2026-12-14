@@ -343,7 +343,7 @@ func (o *orderer) foldColor(runs []Run, op float32) bool {
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &o.src[i]
-			if !c.Draws() {
+			if !c.Draws() || shapeColumn(o.src, int(i)) {
 				continue
 			}
 			switch c.Kind {
@@ -1653,21 +1653,7 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 	}
 	if layer >= 0 {
 		o.depth--
-		x0, y0, x1, y1 := int32(1<<30), int32(1<<30), int32(-1<<30), int32(-1<<30)
-		for _, r := range o.out.Order.Slice()[layer+1:] {
-			for i := r.Lo; i < r.Hi; i++ {
-				c := &o.src[i]
-				if c.Kind == CmdLayerEnd || !c.Draws() {
-					continue
-				}
-				cx0, cy0, cx1, cy1 := c.X, c.Y, c.X+c.W, c.Y+c.H
-				if c.Clip != 0 {
-					r := o.clips.At(int(c.Clip - 1))
-					cx0, cy0, cx1, cy1 = max(cx0, r.X0), max(cy0, r.Y0), min(cx1, r.X1), min(cy1, r.Y1)
-				}
-				x0, y0, x1, y1 = min(x0, cx0), min(y0, cy0), max(x1, cx1), max(y1, cy1)
-			}
-		}
+		x0, y0, x1, y1 := o.drawnBounds(o.out.Order.Slice()[layer+1:], false)
 		if x1 <= x0 || y1 <= y0 {
 			o.out.Order.Truncate(layer)
 			return
@@ -1689,7 +1675,8 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
 			} else if ops := o.layerOps(runs, x0, y0); ops != 0 {
-				o.saveLayer(b, &end, ops, runs, [4]int32{x0, y0, x1, y1})
+				o.saveBounds(b, &end, runs)
+				o.saveLayer(b, &end, ops, runs, [4]int32{b.X, b.Y, b.X + b.W, b.Y + b.H})
 			} else if o.foldColor(runs, gr.fade(alpha)) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
@@ -2215,7 +2202,7 @@ func (o *orderer) bounds(runs []Run, ink bool) (x0, y0, x1, y1 int32) {
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &o.src[i]
-			if c.Kind == CmdLayerEnd || !c.Draws() {
+			if c.Kind == CmdLayerEnd || !c.Draws() || shapeColumn(o.src, int(i)) {
 				continue
 			}
 			cx0, cy0, cx1, cy1 := c.X, c.Y, c.X+c.W, c.Y+c.H
@@ -2389,28 +2376,18 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 	order[from] = Run{li, li + 1}
 	// The layers inside go a level deeper.
 	depth, deepest := 0, 0
-	x0, y0, x1, y1 := int32(1<<30), int32(1<<30), int32(-1<<30), int32(-1<<30)
 	for _, r := range order[from+1:] {
 		for i := r.Lo; i < r.Hi; i++ {
-			c := &o.src[i]
-			switch c.Kind {
+			switch o.src[i].Kind {
 			case CmdLayer:
 				depth++
 				deepest = max(deepest, depth)
 			case CmdLayerEnd:
 				depth--
 			}
-			if !c.Draws() {
-				continue
-			}
-			cx0, cy0, cx1, cy1 := c.X, c.Y, c.X+c.W, c.Y+c.H
-			if c.Clip != 0 {
-				k := o.clips.At(int(c.Clip - 1))
-				cx0, cy0, cx1, cy1 = max(cx0, k.X0), max(cy0, k.Y0), min(cx1, k.X1), min(cy1, k.Y1)
-			}
-			x0, y0, x1, y1 = min(x0, cx0), min(y0, cy0), max(x1, cx1), max(y1, cy1)
 		}
 	}
+	x0, y0, x1, y1 := o.drawnBounds(order[from+1:], false)
 	l.Layers = max(l.Layers, o.depth+1+deepest)
 	b := &o.src[li]
 	*b = Cmd{Kind: CmdLayer}
@@ -2429,7 +2406,8 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
 		} else if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
-			o.saveLayer(b, &end, ops, order[from+1:], [4]int32{x0, y0, x1, y1})
+			o.saveBounds(b, &end, order[from+1:])
+			o.saveLayer(b, &end, ops, order[from+1:], [4]int32{b.X, b.Y, b.X + b.W, b.Y + b.H})
 		} else if o.foldColor(order[from+1:], op) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
@@ -2437,6 +2415,38 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 	}
 	o.src[li+1] = end
 	l.Order.Push(Run{li + 1, li + 2})
+}
+
+// drawnBounds is the box the commands of runs that draw cover, within
+// their clips; but for the columns just outside shapes if visual, as
+// Blink bounds what it draws by its boxes.
+func (o *orderer) drawnBounds(runs []Run, visual bool) (x0, y0, x1, y1 int32) {
+	x0, y0, x1, y1 = 1<<30, 1<<30, -1<<30, -1<<30
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &o.src[i]
+			if c.Kind == CmdLayerEnd || !c.Draws() || visual && shapeColumn(o.src, int(i)) {
+				continue
+			}
+			cx0, cy0, cx1, cy1 := c.X, c.Y, c.X+c.W, c.Y+c.H
+			if c.Clip != 0 {
+				k := o.clips.At(int(c.Clip - 1))
+				cx0, cy0, cx1, cy1 = max(cx0, k.X0), max(cy0, k.Y0), min(cx1, k.X1), min(cy1, k.Y1)
+			}
+			x0, y0, x1, y1 = min(x0, cx0), min(y0, cy0), max(x1, cx1), max(y1, cy1)
+		}
+	}
+	return
+}
+
+// saveBounds bounds layer b, which end ends, drawing runs, as Skia saves
+// it: by the boxes drawn, cutting off the columns just outside shapes at
+// its sides.
+func (o *orderer) saveBounds(b, end *Cmd, runs []Run) {
+	if x0, y0, x1, y1 := o.drawnBounds(runs, true); x1 > x0 && y1 > y0 {
+		b.X, b.Y, b.W, b.H = x0, y0, x1-x0, y1-y0
+		end.X, end.Y, end.W, end.H = b.X, b.Y, b.W, b.H
+	}
 }
 
 // saveLayer marks layer b, which end ends, x0, y0, x1, y1 drawing runs,
@@ -2506,6 +2516,8 @@ func (o *orderer) saveClips(runs []Run, layer [4]int32) {
 			default:
 				if depth == 0 && c.Draws() && o.clippedImage(c) {
 					o.e.saveClip(c, layer)
+				} else if depth == 0 && c.Kind == CmdShape && (c.X <= layer[0] || c.X+c.W >= layer[2]) {
+					o.e.saveShape(o.src, int(i), layer)
 				}
 			}
 		}
@@ -2561,6 +2573,11 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 				continue
 			}
 			b := o.drawBox(c)
+			if shapeColumn(o.src, int(i)) && ops.Len() > 0 {
+				k := ops.At(ops.Len() - 1)
+				*k = [4]int32{min(k[0], b[0]), min(k[1], b[1]), max(k[2], b[2]), max(k[3], b[3])}
+				continue
+			}
 			if c.Kind == CmdRect && o.borderFrame(i, r.Hi) {
 				b[2], b[3] = max(b[2], o.drawBox(&o.src[i+3])[2]), max(b[3], o.drawBox(&o.src[i+1])[3])
 				ops.Push(b)

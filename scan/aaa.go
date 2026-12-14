@@ -36,6 +36,10 @@ func (r irect) contains(o irect) bool {
 	return !o.isEmpty() && !r.isEmpty() && r.l <= o.l && r.t <= o.t && r.r >= o.r && r.b >= o.b
 }
 
+// MaskSized says whether Skia fills a path whose pixels span w×h through
+// a mask, which keeps its coverage within them, rather than in runs.
+func MaskSized(w, h int32) bool { return maskCanHandle(irect{0, 0, w, h}) }
+
 func maskCanHandle(r irect) bool {
 	width := int64(r.r) - int64(r.l)
 	if width > maskMaxWidth {

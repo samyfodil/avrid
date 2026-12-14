@@ -141,6 +141,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   scale, and a moved layer of rounded boxes draws a pixel of each a level off a fresh layout's.
   A layer drawn through a clip steps its samples from the clip's left edge, so pixels of the
   same layer behind clips that start elsewhere can differ by a level.
+- A rounded box whose side lies on the edge of an `overflow: hidden` box, which Chrome clips it
+  to, is drawn up to 4 levels off along that side; a pill with a 1px border, a box shadow or a
+  rounded clip around it draws a pixel or two at its corners a level or two off.
 - Text over 48px is drawn with LCD antialiasing, up to 256px, where Chrome draws it grayscale.
 - CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about

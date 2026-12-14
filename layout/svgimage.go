@@ -83,7 +83,7 @@ func (e *engine) svgImageEl(c dom.Ref, ct svgXform, alpha, vw, vh float32) {
 	bw, bh := x1-x0, y1-y0
 	if !cut && src == [4]float32{0, 0, iw, ih} && d == [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)} {
 		e.list.add(CmdImage, x0, y0, bw, bh, 0, ref)
-	} else if sh := e.shape(x0, y0, x1, y1, &[4][2]float32{}, 0xffffffff, nil, 0); sh != nil {
+	} else if sh := e.shapeClip(x0, y0, x1, y1, &[4][2]float32{}, 0xffffffff, nil, 0); sh != nil {
 		sh.Tile, sh.Lim = [4]int32{0, 0, bw, bh}, [4]int32{0, 0, bw, bh}
 		sh.Img = [4]float32{d[0] - float32(x0), d[1] - float32(y0), d[2] - d[0], d[3] - d[1]}
 		sh.Src = src

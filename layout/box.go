@@ -296,8 +296,9 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 			}
 		} else if round && bg >= 0 && !textClip && !themed && !clipRound {
 			e.shapeInset = e.bleedInset(s)
+			at := e.list.Cmds.Len()
 			if e.shape(clip[0], clip[1], clip[2], clip[3], &cr, s.Background, nil, 0) != nil {
-				shapeAt = e.list.Cmds.Len() - 1
+				shapeAt = at
 			}
 		}
 		if images {
@@ -853,8 +854,33 @@ func cutRadii(x *style.Ext, w, h int32, cut uint8) (r [4][2]float32, round bool)
 }
 
 // shape emits a CmdShape for the box [x0, x1)×[y0, y1) with corner radii r,
-// less the box inset by hole if not nil, keeping only sides if not 0.
+// less the box inset by hole if not nil, keeping only sides if not 0,
+// and, filled in color as Skia fills it in runs, the pixels its fill
+// covers just outside the box's left and right sides.
 func (e *engine) shape(x0, y0, x1, y1 int32, r *[4][2]float32, color uint32, hole *[4]int32, sides uint32) *Shape {
+	if color>>24 == 0 || x1 <= x0 || y1 <= y0 {
+		return nil
+	}
+	bleed := sides == 0 && !e.shapeOwn && e.shapeStroke != 1 && !scan.MaskSized(x1-x0, y1-y0)
+	e.shapeBleed = bleed
+	sh := e.shapeClip(x0, y0, x1, y1, r, color, hole, sides)
+	e.shapeBleed = false
+	if bleed && sh != nil {
+		// A side whose corners are square has no column; the others have
+		// one, empty while nothing is drawn there, for Flow.Round to fill.
+		for i, ref := range e.bleed {
+			if r[i] != ([2]float32{}) || r[3-i] != ([2]float32{}) {
+				e.list.add(CmdMaskTwo, [2]int32{x0 - 1, x1}[i], y0, min(int32(ref), 1), y1-y0, color, ref)
+			}
+		}
+	}
+	e.bleed = [2]pagemem.Ref{}
+	return sh
+}
+
+// shapeClip is shape without the pixels outside the box, for a shape an
+// image is drawn through or that clips one, as Blink clips to it.
+func (e *engine) shapeClip(x0, y0, x1, y1 int32, r *[4][2]float32, color uint32, hole *[4]int32, sides uint32) *Shape {
 	if color>>24 == 0 || x1 <= x0 || y1 <= y0 {
 		return nil
 	}
@@ -867,6 +893,32 @@ func (e *engine) shape(x0, y0, x1, y1 int32, r *[4][2]float32, color uint32, hol
 	e.shapeTiles(sh, x0, y0, x1, y1)
 	e.list.add(CmdShape, x0, y0, x1-x0, y1-y0, color, ref)
 	return sh
+}
+
+// fillBleed fills p, as fillWholeTwo does, in the column just outside
+// corner i of the box [x0, x1)×[y0, y1), th rows from y, into e.bleed.
+func (e *engine) fillBleed(p *scan.Path, rule scan.FillRule, i int, x0, y0, x1, y1, y, th int32) {
+	side := 0
+	x := x0 - 1
+	if i == 1 || i == 2 {
+		side, x = 1, x1
+	}
+	if e.bleedTry.Len() < int(2*th) {
+		e.bleedTry = pagemem.MakeVec[byte](e.scratch, int(max(2*th, 64)))
+	}
+	try := e.bleedTry.Slice()[:2*th]
+	clear(try)
+	e.fillWholeTwo(p, rule, try[:th], try[th:], 1, th, x, y)
+	if !slices.ContainsFunc(try[:th], func(a byte) bool { return a != 0 }) {
+		return
+	}
+	h := y1 - y0
+	if e.bleed[side] == 0 {
+		e.bleed[side] = e.frame.Alloc(uint32(2*h), 16)
+	}
+	col := e.mem.Slice(e.bleed[side], uint32(2*h))
+	copy(col[y-y0:], try[:th])
+	copy(col[h+y-y0:], try[th:])
 }
 
 // shapeTiles fills in sh.Tiles for shape sh over [x0, x1)×[y0, y1): its
@@ -941,6 +993,9 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 			p.Weights = append(p.Weights, o.Weights...)
 			p.Points = append(p.Points, o.Points...)
 			e.fillWholeTwo(p, scan.NonZero, e.mem.Slice(ref+off, n), e.mem.Slice(two+off, n), tw[i], th[i], at[i][0], at[i][1])
+			if e.shapeBleed {
+				e.fillBleed(p, scan.NonZero, i, x0, y0, x1, y1, at[i][1], th[i])
+			}
 			off += n
 			continue
 		}
@@ -956,6 +1011,9 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 			rrectPath(p, float32(x0+sh.In[3]), float32(y0+sh.In[0]), float32(x1-sh.In[1]), float32(y1-sh.In[2]), &sh.HR)
 		}
 		e.fillWholeTwo(p, scan.EvenOdd, e.mem.Slice(ref+off, n), e.mem.Slice(two+off, n), tw[i], th[i], at[i][0], at[i][1])
+		if e.shapeBleed && !sh.Square {
+			e.fillBleed(p, scan.EvenOdd, i, x0, y0, x1, y1, at[i][1], th[i])
+		}
 		off += n
 	}
 	rs.fill.RLE, rs.fill.Layer = false, [4]int{}
@@ -1057,7 +1115,7 @@ func (e *engine) placedBorders(bs *[4]style.BorderStyle, color [4]uint32, x0, y0
 		return
 	}
 	for i := c0; i < c1; i++ {
-		if k := e.list.Cmds.At(i).Kind; k == CmdMask || k == CmdMaskTwo {
+		if k := e.list.Cmds.At(i).Kind; (k == CmdMask || k == CmdMaskTwo) && !shapeColumn(e.list.Cmds.Slice(), i) {
 			if e.borderRecs.Cap() == 0 {
 				e.borderRecs = pagemem.NewVec[borderRec](e.scratch, 16)
 			}
@@ -1116,8 +1174,9 @@ func (e *engine) retile(force bool) {
 	for i := range e.borderRecs.Len() {
 		e.redrawBorder(e.borderRecs.At(i), force)
 	}
-	for i := range e.list.Cmds.Len() {
-		e.retileCmd(e.list.Cmds.At(i), force)
+	cmds := e.list.Cmds.Slice()
+	for i := range cmds {
+		e.retileCmd(cmds, i, force)
 	}
 	for i := range e.svgRefills.Len() {
 		e.svgRefill(e.svgRefills.At(i), force)
@@ -1125,9 +1184,10 @@ func (e *engine) retile(force bool) {
 }
 
 // retileCmd fills again the corner tiles of shape, shadow or rounded clip
-// c if it moved since they were filled and the tiles cut them in another
-// place, or if force.
-func (e *engine) retileCmd(c *Cmd, force bool) {
+// cmds[i] if it moved since they were filled and the tiles cut them in
+// another place, or if force.
+func (e *engine) retileCmd(cmds []Cmd, i int, force bool) {
+	c := &cmds[i]
 	recut := func(o tileOrigin, box [4]int32, tw, th *[4]int32) bool {
 		return force && !o.plain || e.recut(o, c.X, c.Y, box, tw, th)
 	}
@@ -1136,9 +1196,7 @@ func (e *engine) retileCmd(c *Cmd, force bool) {
 		sh := (*Shape)(e.mem.Ptr(c.Mask))
 		box := [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H}
 		if sh.Tiles != 0 && recut(sh.tiled, box, &sh.TW, &sh.TH) {
-			e.shapeStroke, e.shapeInset = sh.stroke, sh.Bleed
-			e.shapeTiles(sh, box[0], box[1], box[2], box[3])
-			e.shapeStroke, e.shapeInset = 0, [4]float32{}
+			e.refillShape(cmds, i)
 		}
 	case CmdShadow:
 		b := (*BoxShadow)(e.mem.Ptr(c.Mask))
@@ -1287,7 +1345,7 @@ func (e *engine) retileLayers() {
 		}
 		for _, r := range f.runs {
 			for i := r.Lo; i < r.Hi; i++ {
-				e.retileCmd(l.Cmds.At(int(i)), true)
+				e.retileCmd(l.Cmds.Slice(), int(i), true)
 			}
 		}
 		for _, i := range svgs[k] {

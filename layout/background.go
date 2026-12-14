@@ -351,7 +351,7 @@ func (e *engine) imageAt(pix pagemem.Ref, n, p, nat [2]float32, rep uint32, clip
 		start[a] = [2]float32{s, n[a]}
 		src[a] = [2]float32{(float32(l0) - s) / scale, size / scale}
 	}
-	sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
+	sh := e.shapeClip(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
 	if sh == nil {
 		return
 	}

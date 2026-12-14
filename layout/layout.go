@@ -451,6 +451,12 @@ type engine struct {
 	// shapeOwn, while set, fills the shapes drawn as cc fills a scroll
 	// bar's thumb: in a bitmap of its own, from its corner.
 	shapeOwn bool
+	// shapeBleed, while set, has shapeTiles fill the columns just outside
+	// a shape's left and right sides as well, into bleed: Skia's runs
+	// cover a pixel there at some rows its rounded corners curve through.
+	shapeBleed bool
+	bleed      [2]pagemem.Ref
+	bleedTry   pagemem.Vec[byte]
 	// scrolled and scrollers are, with a focus, the commands of what text
 	// areas scroll and the overflow clips the user scrolls.
 	scrolled  pagemem.Vec[scrolled]

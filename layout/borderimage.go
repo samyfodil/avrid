@@ -202,7 +202,7 @@ func (e *engine) imagePiece(pix, grad pagemem.Ref, src, at [4]float32, clip [4]i
 		return
 	}
 	var none [4][2]float32
-	sh := e.shape(clip[0], clip[1], clip[0]+clip[2], clip[1]+clip[3], &none, 0xffffffff, nil, 0)
+	sh := e.shapeClip(clip[0], clip[1], clip[0]+clip[2], clip[1]+clip[3], &none, 0xffffffff, nil, 0)
 	if sh == nil {
 		return
 	}
@@ -379,7 +379,7 @@ func (e *engine) repeatTile(bmp pagemem.Ref, area paintArea, at, dev, scale, k [
 	if cr == nil {
 		cr = &[4][2]float32{}
 	}
-	sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
+	sh := e.shapeClip(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
 	if sh == nil {
 		return nil
 	}

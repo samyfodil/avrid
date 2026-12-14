@@ -257,7 +257,7 @@ func (e *engine) gradientLayer(ref pagemem.Ref, img *style.Image, stops []style.
 		e.gradientTiles(grad, [4]float32{0, 0, tw, th}, paintArea{clip, lim, cr}, scale, at, space)
 		return
 	}
-	sh := e.shape(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
+	sh := e.shapeClip(clip[0], clip[1], clip[2], clip[3], cr, 0xffffffff, nil, 0)
 	if sh == nil {
 		return
 	}

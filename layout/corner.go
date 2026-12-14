@@ -117,12 +117,16 @@ func (f *Flow) redecorate(c *corner, ext *style.Ext) bool {
 	}
 	for k := range n {
 		o, a := f.l.Cmds.At(int(d.c0)+k), l.Cmds.At(k)
-		if o.Kind != a.Kind || o.Color != a.Color || o.X != a.X || o.Y != a.Y || o.W != a.W || o.H != a.H || a.Kind == CmdMask {
+		// A ring's column just outside its box, which bleedSide finds, is
+		// empty or not as the ring's radii make it.
+		column := o.Kind == CmdMaskTwo && o.W <= 1 && a.W <= 1
+		if o.Kind != a.Kind || o.Color != a.Color || o.X != a.X || o.Y != a.Y || o.W != a.W && !column || o.H != a.H || a.Kind == CmdMask {
 			return false
 		}
 	}
 	for k := range n {
-		f.l.Cmds.At(int(d.c0) + k).Mask = l.Cmds.At(k).Mask
+		o, a := f.l.Cmds.At(int(d.c0)+k), l.Cmds.At(k)
+		o.Mask, o.W = a.Mask, a.W
 	}
 	return true
 }
@@ -206,6 +210,7 @@ func cornerCmd(kind uint8, k CmdKind) bool {
 // laid out again.
 func (f *Flow) Round(n dom.Ref, ext *style.Ext) bool {
 	at := f.cornersOf(n)
+
 	if at == nil {
 		return false
 	}
@@ -225,10 +230,12 @@ func (f *Flow) Round(n dom.Ref, ext *style.Ext) bool {
 			}
 			tiled := sh.tiled
 			sh.R = r
-			e.shapeInset = sh.Bleed
-			e.fillingAs(tiled.plain, func() { e.shapeTiles(sh, cmd.X, cmd.Y, cmd.X+cmd.W, cmd.Y+cmd.H) })
-			e.shapeInset = [4]float32{}
+			var ok bool
+			e.fillingAs(tiled.plain, func() { ok = e.refillShape(f.l.Cmds.Slice(), int(c.cmd)) })
 			sh.tiled = tiled
+			if !ok {
+				return false
+			}
 		case cornerShadow, cornerInset, cornerBorder:
 			if !f.redecorate(c, ext) {
 				return false
@@ -274,12 +281,66 @@ func (f *Flow) Recolor(n dom.Ref, c uint32) bool {
 			if cmd.Color>>24 != c>>24 {
 				return false
 			}
+			for j := int(k.cmd) + 1; j < min(int(k.cmd)+3, f.l.Cmds.Len()); j++ {
+				if b := f.l.Cmds.At(j); bleedSide(cmd, b) >= 0 {
+					b.Color = c
+				}
+			}
 			cmd.Color, found = c, true
 		case cornerNone:
 			return false
 		}
 	}
 	return found
+}
+
+// refillShape fills again the corner tiles of shape command i of cmds,
+// and the columns just outside it drawn after it; it reports false if
+// those are now on other sides.
+func (e *engine) refillShape(cmds []Cmd, i int) bool {
+	c := &cmds[i]
+	sh := (*Shape)(e.mem.Ptr(c.Mask))
+	e.shapeStroke, e.shapeInset = sh.stroke, sh.Bleed
+	e.shapeBleed = i+1 < len(cmds) && bleedSide(c, &cmds[i+1]) >= 0
+	e.shapeTiles(sh, c.X, c.Y, c.X+c.W, c.Y+c.H)
+	e.shapeStroke, e.shapeInset, e.shapeBleed = 0, [4]float32{}, false
+	b := e.bleed
+	e.bleed = [2]pagemem.Ref{}
+	for k := i + 1; k < min(i+3, len(cmds)); k++ {
+		d := &cmds[k]
+		side := bleedSide(c, d)
+		if side < 0 {
+			break
+		}
+		d.Mask, d.W, b[side] = b[side], min(int32(b[side]), 1), 0
+	}
+	return b == [2]pagemem.Ref{}
+}
+
+// shapeColumn reports whether command i of cmds is the column just outside a
+// shape drawn before it, which draws as part of the shape.
+func shapeColumn(cmds []Cmd, i int) bool {
+	for j := i - 1; j >= max(i-2, 0); j-- {
+		if s := &cmds[j]; s.Kind == CmdShape {
+			return bleedSide(s, &cmds[i]) >= 0
+		}
+	}
+	return false
+}
+
+// bleedSide is the side, 0 left and 1 right, of shape command sh whose
+// column just outside c is, empty or not, -1 if c is not one.
+func bleedSide(sh, c *Cmd) int {
+	if c.Kind != CmdMaskTwo || c.W > 1 || c.Y != sh.Y || c.H != sh.H || c.Color != sh.Color {
+		return -1
+	}
+	switch c.X {
+	case sh.X - 1:
+		return 0
+	case sh.X + sh.W:
+		return 1
+	}
+	return -1
 }
 
 // rewrap puts the masks that clip boxes painting outside the groups of

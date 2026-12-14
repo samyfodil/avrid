@@ -121,6 +121,13 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				e.lowerLayer(c, &mm, frame)
 			case CmdShape:
 				group = e.lowerRects(group, &sides, frame)
+				if !pixelMove(&mm) {
+					// Filled again under the matrix, the shape covers what
+					// the columns just outside it did.
+					for k := int(i) + 1; k < min(int(i)+3, len(src)) && bleedSide(c, &src[k]) >= 0; k++ {
+						src[k].W = 0
+					}
+				}
 				switch sh := (*Shape)(e.mem.Ptr(c.Mask)); {
 				case (sh.Repeated != 0 || sh.Grad != 0) && pixelMove(&mm):
 					c.X += int32(mm[4])
@@ -839,6 +846,20 @@ func (e *engine) saveClip(c *Cmd, layer [4]int32) {
 			e.fillXfClip(xi, c.X, c.Y, c.W, c.H, [4]int{int(layer[0]), int(layer[1]), int(layer[2]), int(layer[3])})
 		}
 	}
+}
+
+// saveShape fills again shape command i of cmds, filled in a color, from
+// the corner of layer, x0, y0, x1, y1 in canvas pixels, which Skia saves
+// wherever it is drawn and clips it to, where a side of the layer cuts
+// through its edge.
+func (e *engine) saveShape(cmds []Cmd, i int, layer [4]int32) {
+	c := &cmds[i]
+	sh := (*Shape)(e.mem.Ptr(c.Mask))
+	if sh.Tiles == 0 || sh.Fill != 0 || sh.Clip || sh.Shader || sh.tiled.plain {
+		return
+	}
+	sh.layer = [4]int32{layer[0] - c.X, layer[1] - c.Y, layer[2] - c.X, layer[3] - c.Y}
+	e.refillShape(cmds, i)
 }
 
 // columns are the lengths of m's columns, how much it stretches each

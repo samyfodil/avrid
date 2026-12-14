@@ -410,7 +410,7 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 			}
 			return
 		}
-		if sh := e.shape(x0, y0, x1, y1, &cr, 0xffffffff, nil, 0); sh != nil {
+		if sh := e.shapeClip(x0, y0, x1, y1, &cr, 0xffffffff, nil, 0); sh != nil {
 			e.fillShape(sh, [4]int32{x0, y0, x1, y1}, ref, img, tile, lim)
 			if b := e.boxOf(n); b >= 0 {
 				e.media(n0, b, ref, [4]float32{float32(x0 + tile[0]), float32(y0 + tile[1]), float32(x0 + tile[0] + tile[2]), float32(y0 + tile[1] + tile[3])},
