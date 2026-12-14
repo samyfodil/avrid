@@ -366,6 +366,12 @@ type engine struct {
 	svgClipMasks pagemem.Vec[svgMask]
 	svgArena     *pagemem.Arena
 	svgRefills   pagemem.Vec[svgRefill]
+	// svgBand, while set, has svgRasterPath fill a large mask painted in
+	// a color into svgTmp, for svgMaskColor to keep in bands, the runs of
+	// commands in svgBandRuns.
+	svgBand     bool
+	svgTmp      pagemem.Arena
+	svgBandRuns pagemem.Vec[bandRun]
 	// svgRoot is the inline <svg> root being drawn, 0 if none, and
 	// svgUses the elements found by id and the roots that drew them,
 	// kept for a Flow.

@@ -343,6 +343,16 @@ func (o *orderer) foldColor(runs []Run, op float32) bool {
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &o.src[i]
+			if whole, last, ok := o.e.bandAt(o.src, i, r.Hi); ok {
+				if whole.Draws() {
+					if first != nil {
+						return false
+					}
+					first = c
+				}
+				i = last
+				continue
+			}
 			if !c.Draws() || shapeColumn(o.src, int(i)) {
 				continue
 			}
@@ -378,7 +388,12 @@ func (o *orderer) foldColor(runs []Run, op float32) bool {
 	color := first.Color&0xffffff | a<<24
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
-			if c := &o.src[i]; c.Draws() {
+			if _, last, ok := o.e.bandAt(o.src, i, r.Hi); ok {
+				for ; i <= last; i++ {
+					o.src[i].Color = color
+				}
+				i--
+			} else if c := &o.src[i]; c.Draws() {
 				c.Color = color
 			}
 		}
@@ -1724,42 +1739,62 @@ func (o *orderer) grayLayer(k int) {
 // and commands wholly outside are emptied, losing their clip too.
 func (o *orderer) put(r Run, pos bool) {
 	for i := r.Lo; i < r.Hi; i++ {
+		if br := o.e.bandRunAt(o.src, i); br != nil && br.hi <= r.Hi {
+			// The bands are one draw, of the whole mask, cut to its clip.
+			whole := o.src[i]
+			whole.X, whole.Y, whole.W, whole.H, whole.Clip = whole.X+br.box[0], whole.Y+br.box[1], br.box[2]-br.box[0], br.box[3]-br.box[1], br.raw
+			br.gone = !o.cut(&whole)
+			if br.clip = whole.Clip; !br.gone {
+				o.extendBy(&whole, i, pos)
+			}
+		}
 		d := &o.src[i]
-		if !d.Draws() {
-			continue
+		if d.Draws() && o.cut(d) {
+			o.extendBy(d, i, pos)
 		}
-		if d.Clip != 0 && d.Clip-1 < o.xlo {
-			d.Clip = 0
+	}
+}
+
+// cut cuts command d to its clip, as put does, and reports whether any
+// of it is left.
+func (o *orderer) cut(d *Cmd) bool {
+	if d.Clip != 0 && d.Clip-1 < o.xlo {
+		d.Clip = 0
+	}
+	if d.Clip == 0 {
+		return true
+	}
+	m := &o.src[d.Clip-1]
+	cx0, cy0, cx1, cy1 := m.X, m.Y, m.X+m.W, m.Y+m.H
+	x0, y0, x1, y1 := max(d.X, cx0), max(d.Y, cy0), min(d.X+d.W, cx1), min(d.Y+d.H, cy1)
+	switch {
+	case x1 <= x0 || y1 <= y0:
+		d.W, d.H, d.Clip = 0, 0, 0
+		return false
+	case d.Kind == CmdRect && !o.e.runClip(o.src, d.Clip):
+		d.X, d.Y, d.W, d.H, d.Clip = x0, y0, x1-x0, y1-y0, 0
+	case x0 == d.X && y0 == d.Y && x1 == d.X+d.W && y1 == d.Y+d.H:
+		d.Clip = 0
+	default:
+		if m.Mask == 0 {
+			o.clips.Push(Clip{X0: cx0, Y0: cy0, X1: cx1, Y1: cy1})
+			m.Mask = pagemem.Ref(o.clips.Len())
 		}
+		d.Clip = uint32(m.Mask)
+	}
+	return true
+}
+
+// extendBy adds put command d, src[i], to the page's extent if pos.
+func (o *orderer) extendBy(d *Cmd, i uint32, pos bool) {
+	// A transformed group's commands are in its layer's space: its
+	// record adds the extent where its matrix puts them.
+	if pos && o.xouter == 0 && d.Kind != CmdXform && !o.pinned(i) {
+		bottom := d.Y + d.H
 		if d.Clip != 0 {
-			m := &o.src[d.Clip-1]
-			cx0, cy0, cx1, cy1 := m.X, m.Y, m.X+m.W, m.Y+m.H
-			x0, y0, x1, y1 := max(d.X, cx0), max(d.Y, cy0), min(d.X+d.W, cx1), min(d.Y+d.H, cy1)
-			switch {
-			case x1 <= x0 || y1 <= y0:
-				d.W, d.H, d.Clip = 0, 0, 0
-				continue
-			case d.Kind == CmdRect && !o.e.runClip(o.src, d.Clip):
-				d.X, d.Y, d.W, d.H, d.Clip = x0, y0, x1-x0, y1-y0, 0
-			case x0 == d.X && y0 == d.Y && x1 == d.X+d.W && y1 == d.Y+d.H:
-				d.Clip = 0
-			default:
-				if m.Mask == 0 {
-					o.clips.Push(Clip{X0: cx0, Y0: cy0, X1: cx1, Y1: cy1})
-					m.Mask = pagemem.Ref(o.clips.Len())
-				}
-				d.Clip = uint32(m.Mask)
-			}
+			bottom = min(bottom, o.clips.At(int(d.Clip-1)).Y1)
 		}
-		// A transformed group's commands are in its layer's space: its
-		// record adds the extent where its matrix puts them.
-		if pos && o.xouter == 0 && d.Kind != CmdXform && !o.pinned(i) {
-			bottom := d.Y + d.H
-			if d.Clip != 0 {
-				bottom = min(bottom, o.clips.At(int(d.Clip-1)).Y1)
-			}
-			o.extent = max(o.extent, bottom+o.stuckDY(i))
-		}
+		o.extent = max(o.extent, bottom+o.stuckDY(i))
 	}
 }
 
@@ -2202,6 +2237,9 @@ func (o *orderer) bounds(runs []Run, ink bool) (x0, y0, x1, y1 int32) {
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &o.src[i]
+			if whole, last, ok := o.e.bandAt(o.src, i, r.Hi); ok {
+				c, i = &whole, last
+			}
 			if c.Kind == CmdLayerEnd || !c.Draws() || shapeColumn(o.src, int(i)) {
 				continue
 			}
@@ -2425,6 +2463,9 @@ func (o *orderer) drawnBounds(runs []Run, visual bool) (x0, y0, x1, y1 int32) {
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &o.src[i]
+			if whole, last, ok := o.e.bandAt(o.src, i, r.Hi); ok {
+				c, i = &whole, last
+			}
 			if c.Kind == CmdLayerEnd || !c.Draws() || visual && shapeColumn(o.src, int(i)) {
 				continue
 			}
@@ -2568,6 +2609,14 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 				continue
 			case CmdGlyph, CmdGlyphLCD, CmdGlyphLCDMask, CmdGlyphGray, CmdGlyphGrayMask, CmdGlyphColor:
 				glyph = true
+			}
+			if whole, last, ok := o.e.bandAt(o.src, i, r.Hi); ok && depth == 0 {
+				if whole.Draws() {
+					ops.Push(o.drawBox(&whole))
+					glyphs = false
+				}
+				i = last
+				continue
 			}
 			if depth > 0 || !c.Draws() {
 				continue

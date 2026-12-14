@@ -39,11 +39,18 @@ func (f *Flow) Redraw(n dom.Ref) bool {
 		e.xformS = e.styleOf(e.xformN)
 	}
 	r0 := e.svgRefills.Len()
+	// Its runs of bands, apart from those kept, which share its memory.
+	e.svgBandRuns = pagemem.NewVec[bandRun](e.scratch, 4)
 	e.svgRoot = n
 	e.svg(n, d.at[0], d.at[1], p.w, p.h, false)
 	e.releaseRaster()
 	if l.Cmds.Len() != c1 || e.groups.Len() != int(d.g1) || l.runs.Len() != int(d.k1-d.k0)+1 ||
 		e.svgRefills.Len()-r0 != int(d.r1-d.r0) || !slices.Equal(e.groups.Slice()[d.g0:d.g1], groups) {
+		return false
+	}
+	same := func(a, b bandRun) bool { return a.lo == b.lo && a.hi == b.hi && a.raw == b.raw }
+	bands := f.e.bandRunsIn(uint32(c0), uint32(c1))
+	if !slices.EqualFunc(e.svgBandRuns.Slice(), bands, same) {
 		return false
 	}
 	// A run it began as it ended is the next box's, which may key it.
@@ -63,6 +70,7 @@ func (f *Flow) Redraw(n dom.Ref) bool {
 		}
 	}
 	copy(f.l.Cmds.Slice()[c0:c1], now)
+	copy(bands, e.svgBandRuns.Slice())
 	copy(f.e.svgRefills.Slice()[d.r0:d.r1], e.svgRefills.Slice()[r0:])
 	return true
 }

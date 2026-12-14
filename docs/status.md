@@ -133,10 +133,13 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A color glyph under a transform is drawn into its layer at its size and the layer
   transformed, and canvas text draws color glyphs only filled with a color, source-over, no
   clip path and no shadow.
-- An SVG fill or stroke is filled into a mask as large as the box around it, and a live page
-  keeps a copy of it to move its layers: a 1.3px line across a 620×615 box takes about 1.5 MB,
-  however little of the box it covers. The masks a live page keeps between layouts are packed by
-  their runs of zeros.
+- An SVG fill or stroke painted with a gradient or pattern, through a clip path or filter, or in
+  a transformed box is filled into a mask as large as the box around it, and a live page keeps a
+  copy of it to move its layers: a 1.3px line across a 620×615 box takes about 1.5 MB, however
+  little of the box it covers. One painted in a color is kept in bands cut to what it covers.
+- An SVG placed partly outside the `overflow: hidden` box that clips it draws its strokes darker
+  than Chrome's, up to 47 levels near the clip's edge, and a 5px round-capped curve under opacity
+  draws a level or two off.
 - A transformed layer moved to another scale is resampled rather than drawn again at that
   scale, and a moved layer of rounded boxes draws a pixel of each a level off a fresh layout's.
   A layer drawn through a clip steps its samples from the clip's left edge, so pixels of the
