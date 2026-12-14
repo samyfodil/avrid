@@ -121,22 +121,21 @@ const greeting = avrid.Greeter.Greet('Ada'); // a Go method of your app
 | Renders the same on every system | Yes | Yes | No | No |
 | Backend | Go | Node.js | Rust | Go |
 | A call from the page | A function call, in process | A message to another process | A message to another process | A message to another process |
-| Needs a C toolchain to build | No | No | Yes | On Linux and macOS |
+| Needs a C toolchain to build | No | No | Yes | By default, on Linux and macOS |
 
 ### Measured
 
 The same inbox, 300 messages and one call to the backend, built as an app with each, on Linux
 (Ubuntu 26.04 under Xvfb, no GPU). Medians of five runs:
 
-| | avrid | Electron 45.7 | Tauri 2.13 | Wails 2.17 |
-| --- | --- | --- | --- | --- |
-| Memory, all processes (PSS) | 229 MiB | 305 MiB | 359 MiB | 227 MiB |
-| Resident memory (RSS) | **253 MiB** | 654 MiB | 531 MiB | 391 MiB |
-| Processes | **1** | 6 | 3 | 3 |
-| CPU in the 5 s after the page is ready | 0.09 s | 0.03 s | 5.9 s | 0.63 s |
-| Time to the first frame | 1.38 s | 0.50 s | 1.45 s | 0.67 s |
-| What you ship | 86 MB, 33 MB gzipped | 287 MB, a 124 MB download | 9.5 MB | 9.1 MB |
-| What the system must have | Nothing | Nothing | WebKitGTK, 130 MB | WebKitGTK, 130 MB |
+| | avrid | Electron 45.7 | Tauri 2.13 | Wails 3.1 | Wails 2.17 |
+| --- | --- | --- | --- | --- | --- |
+| Memory, all processes (PSS) | 229 MiB | 300 MiB | 358 MiB | 404 MiB | 229 MiB |
+| Resident memory (RSS) | **253 MiB** | 626 MiB | 530 MiB | 595 MiB | 391 MiB |
+| Processes | **1** | 6 | 3 | 3 | 3 |
+| Time to the first frame | 0.96 s | 0.34 s | 1.21 s | 0.75 s | 0.49 s |
+| What you ship | 86 MB, 33 MB gzipped | 287 MB, a 124 MB download | 9.5 MB | 10.1 MB | 9.1 MB |
+| What the system must have | Nothing | Nothing | WebKitGTK, 130 MB | WebKitGTK 6, 128 MB | WebKitGTK, 130 MB |
 
 [The desktop guide](desktop/README.md) builds an app from scratch.
 
