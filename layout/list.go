@@ -468,6 +468,11 @@ type Gradient struct {
 	// border image's piece, from the image to the canvas, its tile's origin
 	// the canvas's.
 	Piece [4]float32
+	// Flat, if not 0, says g is one color, drawn undithered, as Skia fills
+	// a radial gradient Blink gives no radius: FlatBytes that its lowp
+	// pipeline draws, FlatColor, premultiplied and rounded to bytes, and
+	// FlatFloats one outside [0, alpha] it draws in floats.
+	Flat, FlatColor uint32
 	// Xf, if not all 0, is the transform (x scale, x skew, x move, y skew,
 	// y scale, y move) of the canvas Skia draws g with, to which the
 	// canvas's move is prepended and the move to g's tile's origin, Off,
@@ -1283,6 +1288,9 @@ func (g *Gradient) At(t float32, dx, dy int) uint32 {
 // stage, then the dither every gradient Blink paints is drawn with, an 8×8
 // ordered dither of under half a level.
 func (g *Gradient) Float(t float32, dx, dy int) [4]float32 {
+	if g.Flat != 0 {
+		return dither(g.Color(t), 0)
+	}
 	return Dither(g.Color(t), dx, dy)
 }
 
@@ -1360,7 +1368,10 @@ func (s *Stops) Color(t float32) [4]float32 {
 // Dither adds Skia's 8×8 ordered dither for device pixel (dx, dy) to the
 // premultiplied color c.
 func Dither(c [4]float32, dx, dy int) [4]float32 {
-	d := ditherD[(dy&7)<<3|dx&7]
+	return dither(c, ditherD[(dy&7)<<3|dx&7])
+}
+
+func dither(c [4]float32, d float32) [4]float32 {
 	for k := range 3 {
 		c[k] = min(max(kernels.FMA32(d, 1.0/255, c[k]), 0), c[3])
 	}
@@ -1370,6 +1381,15 @@ func Dither(c [4]float32, dx, dy int) [4]float32 {
 // DitherRow is the offsets, in 1/255ths, Skia's dither adds on device
 // row dy, at column dx&7.
 func DitherRow(dy int) *[8]float32 { return (*[8]float32)(ditherD[(dy&7)<<3:]) }
+
+// NoDither is DitherRow for a Flat gradient.
+var NoDither [8]float32
+
+// Kinds of Flat gradient.
+const (
+	FlatFloats = 1 + iota
+	FlatBytes
+)
 
 // ditherD is the dither offset of pixel (x, y), at (y&7)<<3 | x&7.
 var ditherD = func() (t [64]float32) {

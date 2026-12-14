@@ -941,7 +941,7 @@ func maskFill(c *layout.Cmd, mem, glyphs *pagemem.Memory, dst []byte, stride, y0
 			if cov[i] == 255 {
 				gradientSpan(g, kg, &sh, c, row, rgba, x0+i, y, fr, nil)
 			} else {
-				gradientCovered(g, &sh, c, row, cov[i:j], rgba, x0+i, y, fr)
+				gradientCovered(g, &sh, c, row, cov[i:j], rgba, x0+i, y, fr, nil)
 			}
 			i = j
 		}
@@ -953,7 +953,7 @@ func maskFill(c *layout.Cmd, mem, glyphs *pagemem.Memory, dst []byte, stride, y0
 // where it partly covers pixels, in floats: an opaque gradient, drawn as
 // Src, lerped to by the coverage, any other scaled by it before it is
 // blended.
-func gradientCovered(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, row, cov, rgba []byte, x, y int, fr *frame) {
+func gradientCovered(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, row, cov, rgba []byte, x, y int, fr *frame, sv *saved) {
 	lo, hi := 0, len(cov)
 	for lo < hi && cov[lo] == 0 {
 		lo++
@@ -964,9 +964,13 @@ func gradientCovered(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, row, c
 	if lo == hi {
 		return
 	}
+	if p, ok := flatBytes(g, nil); ok {
+		kern.BlendMaskLowpPremul(row[4*lo:4*hi], cov[lo:hi], p)
+		return
+	}
 	ts := floats(rgba[:4*(hi-lo)])
 	gradientTs(g, sh, c, ts, x+lo, y, fr)
-	d := newDither(sh, c, x+lo, y, fr, nil)
+	d := newDither(g, sh, c, x+lo, y, fr, sv)
 	for i, m := range cov[lo:hi] {
 		if m != 0 {
 			col := g.Float(ts[i], d.x, d.y)

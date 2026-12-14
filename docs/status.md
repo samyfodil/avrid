@@ -146,9 +146,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   the same layer behind clips that start elsewhere can differ by a level.
 - Text in a color outside sRGB, as `oklch()` and `lab()` can give, draws its antialiased edges a
   level or two off Chrome's.
-- A radial gradient of no width or no height is drawn dithered, where Chrome fills it with its
-  last color, so its pixels are a level off; a gradient stop given an explicit `none` channel is
-  mixed as if the channel were 0.
+- A translucent radial gradient of no width or no height inside rounded corners, over anything
+  but white, draws a few of its corner pixels a level off. A gradient background with elliptical
+  corners leaves out the pixel or two Chrome antialiases just past its box. A gradient stop given
+  an explicit `none` channel is mixed as if the channel were 0.
 - A line that mixes directions paints its runs in logical order, where Chrome paints them left
   to right, so where the shadow of one run reaches the text of another, pixels can differ by a
   level or two.

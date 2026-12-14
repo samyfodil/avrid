@@ -802,6 +802,12 @@ func gradient(g *Gradient, img *style.Image, stops []style.Stop, w, h float32) {
 	}
 	g.Radial = 1
 	rx, ry := radialExtent(img, cx, cy, w, h)
+	if rx == 0 || ry == 0 {
+		g.Flat, g.Skia = FlatFloats, SkiaRadial
+		g.P = [4]float32{cx, cy, 1, 1}
+		gradientStops(g, stops, 0, img)
+		return
+	}
 	rx, ry = max(rx, 1e-3), max(ry, 1e-3)
 	g.P = [4]float32{cx, cy, rx, ry}
 	if _, _, spread := gradientStops(g, stops, rx, img); !spread {
@@ -906,7 +912,15 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 	exact, hinted := false, false
 	var front [4]float32
 	for i, st := range stops[:n] {
-		pos[i] = st.Pos/length + st.Pct/100
+		switch {
+		case length != 0:
+			pos[i] = st.Pos/length + st.Pct/100
+		case st.Pos != 0:
+			// Blink places a length on a line of no length at 0.
+			pos[i] = 0
+		default:
+			pos[i] = st.Pct / 100
+		}
 		if st.Kind == style.StopAuto {
 			pos[i] = float32(math.NaN())
 		}
@@ -1001,7 +1015,58 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 		}
 		skSpaceStops(g, pos[:n], fc[:n], space, hue)
 	}
+	if g.Flat != 0 {
+		flatStage(g, pos[:n], fc[:n])
+	}
 	return first, last, spread
+}
+
+// flatStage sets g's stage to the one color Skia fills a gradient of no
+// size with, for colors fc at positions pos as Blink gives them to Skia:
+// the last, or if g repeats, their mean along it.
+func flatStage(g *Gradient, pos []float32, fc [][4]float32) {
+	n := len(fc)
+	c := fc[n-1]
+	if g.Repeat != 0 {
+		// Blink adds stops at 0 and 1 if there are none.
+		var ps [MaxStops]float32
+		var cs [MaxStops][4]float32
+		m := 0
+		if pos[0] > 0 {
+			cs[0], m = fc[0], 1
+		}
+		copy(ps[m:], pos)
+		copy(cs[m:], fc)
+		if m += n; ps[m-1] < 1 {
+			ps[m], cs[m] = 1, fc[n-1]
+			m++
+		}
+		c = [4]float32{}
+		for i := range m - 1 {
+			p0 := min(max(ps[i], 0), 1)
+			p1 := min(max(ps[i+1], p0), 1)
+			w := float32(0.5 * (p1 - p0))
+			for k := range c {
+				c[k] += float32(w * (cs[i+1][k] + cs[i][k]))
+			}
+		}
+	}
+	a := min(max(c[3], 0), 1)
+	p := [4]float32{float32(c[0] * a), float32(c[1] * a), float32(c[2] * a), a}
+	var cs [MaxStops][4]float32
+	var t [MaxStops]float32
+	g.Stage, g.N = skStages([]float32{0, 1}, [][4]float32{p, p}, cs[:], t[:], g.Ts[:], g.F[:], g.B[:])
+	g.Space, g.Unpremul, g.Opaque = 0, 0, 0
+	if a == 1 {
+		g.Opaque = 1
+	}
+	g.Flat, g.FlatColor = FlatFloats, 0
+	if min(p[0], p[1], p[2]) >= 0 && max(p[0], p[1], p[2]) <= a {
+		g.Flat = FlatBytes
+		for k, v := range p {
+			g.FlatColor |= uint32(float32(float32(v*255)+0.5)) << (8 * k)
+		}
+	}
 }
 
 // splitPowerless gives each stop of colors fc at positions pos whose hue

@@ -38,6 +38,18 @@ func BlendMaskLowp(dst, mask []byte, color uint32) {
 		s[k] = uint32(float32(float32(float32(color>>(8*k)&0xff)*(1.0/255))*a*255) + 0.5)
 	}
 	s[3] = uint32(float32(a*255) + 0.5)
+	blendMaskLowp(dst, mask, &s)
+}
+
+// BlendMaskLowpPremul is BlendMaskLowp for a color Skia has already
+// premultiplied and rounded to bytes, p, each channel no more than its
+// alpha.
+func BlendMaskLowpPremul(dst, mask []byte, p uint32) {
+	s := [4]uint32{p & 0xff, p >> 8 & 0xff, p >> 16 & 0xff, p >> 24}
+	blendMaskLowp(dst[:4*len(mask)], mask, &s)
+}
+
+func blendMaskLowp(dst, mask []byte, s *[4]uint32) {
 	// A color channel no more than the alpha keeps every sum within 16
 	// bits and every result a byte.
 	if lowpAsm && max(s[0], s[1], s[2]) <= s[3] {
@@ -48,7 +60,7 @@ func BlendMaskLowp(dst, mask []byte, color uint32) {
 			dst, mask = dst[4*n:], mask[n:]
 		}
 	}
-	blendMaskLowpRef(dst, mask, &s)
+	blendMaskLowpRef(dst, mask, s)
 }
 
 // blendMaskLowpRef is BlendMaskLowp for the color premultiplied and

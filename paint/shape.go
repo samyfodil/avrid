@@ -345,13 +345,15 @@ func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) 
 	case lo >= hi:
 	case plain:
 		blitMask(f, row[4*lo:4*hi], mask[lo:hi], nil)
+	case f.g != nil && f.sh.Repeated == 0 && f.g.Flat == layout.FlatBytes && (f.kg == nil || f.kg.Faded == 0):
+		kern.BlendMaskLowpPremul(row[4*lo:4*hi], mask[lo:hi], f.g.FlatColor)
 	case f.g != nil && f.kg != nil && f.sh.Repeated == 0:
 		// In floats, as Skia draws a gradient; a repeated one is drawn
 		// from its tile's pixels.
 		seg, cov := row[4*lo:4*hi], mask[lo:hi]
 		ts := floats(rgba[:len(seg)])
 		gradientTs(f.g, f.sh, f.c, ts, x0+lo, y, f.fr)
-		d := newDither(f.sh, f.c, x0+lo, y, f.fr, f.sv)
+		d := newDither(f.g, f.sh, f.c, x0+lo, y, f.fr, f.sv)
 		var ds [256]float32
 		for i := 0; i < len(ts); i += len(ds) {
 			n := min(len(ds), len(ts)-i)
@@ -361,6 +363,8 @@ func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) 
 	case f.im != nil && f.sh.Rep&layout.RepFloat != 0:
 		// Skia scales the samples by the coverage in floats.
 		pipeRepeat(f, row[4*lo:4*hi], x0+lo, y, mask[lo:hi])
+	case f.g != nil && f.sh.Repeated == 0:
+		gradientCovered(f.g, f.sh, f.c, row[4*lo:4*hi], mask[lo:hi], rgba, x0+lo, y, f.fr, f.sv)
 	default:
 		src := rgba[:4*(hi-lo)]
 		f.colors(src, x0+lo, y)
@@ -434,13 +438,25 @@ func boxMask(mask []byte, x0, bx0, bx1, hx0, hx1 int) {
 // gradientSpan paints row, the pixels from column x on row y, with g, in
 // layer sv if Skia saves it.
 func gradientSpan(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, row, rgba []byte, x, y int, fr *frame, sv *saved) {
+	if p, ok := flatBytes(g, kg); ok {
+		if p>>24 == 0xff {
+			kern.Fill(row, p)
+			return
+		}
+		for len(row) > 0 {
+			n := min(len(row)/4, len(opaque))
+			kern.BlendMaskLowpPremul(row, opaque[:n], p)
+			row = row[4*n:]
+		}
+		return
+	}
 	if g.Opaque != 0 && (kg == nil || kg.Faded == 0) {
 		gradientColors(g, kg, sh, c, row, x, y, fr, sv)
 		return
 	}
 	ts := floats(rgba[:len(row)])
 	gradientTs(g, sh, c, ts, x, y, fr)
-	d := newDither(sh, c, x, y, fr, sv)
+	d := newDither(g, sh, c, x, y, fr, sv)
 	if kg != nil {
 		kernGradient(row, ts, kg, &d, true)
 		return
@@ -449,6 +465,13 @@ func gradientSpan(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout
 		layout.SrcOver(row[4*i:4*i+4], g.Float(t, d.x, d.y))
 		d.next()
 	}
+}
+
+// flatBytes is the color Skia's lowp pipeline draws Flat gradient g in,
+// premultiplied in bytes, unless it draws g in floats, as it does one
+// faded by an opacity.
+func flatBytes(g *layout.Gradient, kg *kern.Grad) (uint32, bool) {
+	return g.FlatColor, g.Flat == layout.FlatBytes && (kg == nil || kg.Faded == 0)
 }
 
 // kernGradient runs kg's kernel over the pixels of row at positions ts,
@@ -521,22 +544,31 @@ func (k *gradCache) fill(g *layout.Gradient) {
 // tile, which it draws into an image of its own to repeat.
 type dither struct {
 	x, y, w int
+	flat    bool
 	page    int // the page column, or -1 in a repeated tile
 	fr      *frame
 	sv      *saved
 	row     int // the frame's row
 }
 
-func newDither(sh *layout.Shape, c *layout.Cmd, x, y int, fr *frame, sv *saved) dither {
+func newDither(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, x, y int, fr *frame, sv *saved) dither {
 	if sh.Repeated == 0 {
 		px, py := x+fr.org[0], y+fr.org[1]
-		d := dither{page: px, fr: fr, sv: sv, row: y}
+		d := dither{page: px, fr: fr, sv: sv, row: y, flat: g.Flat != 0}
 		d.x, d.y = px-d.origin(px, 0), py-d.origin(py, 1)
 		return d
 	}
 	t := &sh.Tile
 	tw, th := int(t[2]), int(t[3])
-	return dither{x: wrap(x-int(c.X)-int(t[0]), tw), y: wrap(y-int(c.Y)-int(t[1]), th), w: tw, page: -1, fr: fr}
+	return dither{x: wrap(x-int(c.X)-int(t[0]), tw), y: wrap(y-int(c.Y)-int(t[1]), th), w: tw, page: -1, fr: fr, flat: g.Flat != 0}
+}
+
+// offsets is the dither offsets of d's row.
+func (d *dither) offsets() *[8]float32 {
+	if d.flat {
+		return &layout.NoDither
+	}
+	return layout.DitherRow(d.y)
 }
 
 // origin is the first page column, or row, of the bitmap Skia draws the
@@ -560,7 +592,7 @@ func (d *dither) next() {
 }
 
 // fill sets ds to the dither offsets from d on, and steps d past them.
-func (d *dither) fill(ds []float32) { ditherFill(d, ds, layout.DitherRow(d.y)) }
+func (d *dither) fill(ds []float32) { ditherFill(d, ds, d.offsets()) }
 
 // ditherFill sets out[i] to by[k], k the dither column of the pixel i
 // from d on, mod 8, and steps d past them: d.x counts up by one until the
@@ -600,16 +632,20 @@ func floats(b []byte) []float32 {
 // gradientColors writes g's premultiplied colors for the pixels from
 // column x on row y into dst, in layer sv if Skia saves it.
 func gradientColors(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, dst []byte, x, y int, fr *frame, sv *saved) {
+	if p, ok := flatBytes(g, kg); ok {
+		kern.Fill(dst, p)
+		return
+	}
 	ts := floats(dst)
 	one := gradientTs(g, sh, c, ts, x, y, fr)
-	d := newDither(sh, c, x, y, fr, sv)
+	d := newDither(g, sh, c, x, y, fr, sv)
 	px := unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(dst))), len(dst)/4)
 	if kg != nil && len(ts) >= 16 && (one || g.Skia == 0 && flat(ts)) {
 		// A pixel's color is that of its t and dither offset, 8 along
 		// the row.
 		var memo [8]uint32
 		t8 := [8]float32{ts[0], ts[0], ts[0], ts[0], ts[0], ts[0], ts[0], ts[0]}
-		kern.GradientRow(unsafe.Slice((*byte)(unsafe.Pointer(&memo)), 32), t8[:], layout.DitherRow(d.y)[:], kg, false)
+		kern.GradientRow(unsafe.Slice((*byte)(unsafe.Pointer(&memo)), 32), t8[:], d.offsets()[:], kg, false)
 		ditherFill(&d, px, &memo)
 		return
 	}

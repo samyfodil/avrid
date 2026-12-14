@@ -481,8 +481,10 @@ Each test:
   (chroma at most 0.02) takes its neighbors' hues as Blink gives them to
   Skia, and `hsl()`, `hwb()` and fractional `rgb()` stops keep the
   fractions Blink keeps (`TestColorSpacesChrome`). A radial gradient of no
-  width or no height is drawn dithered, where Chrome fills it with its last
-  color, so its pixels are a level off.
+  width or no height is filled undithered with one color, its last or, if
+  it repeats, the mean of its stops, as Skia fills it. A gradient in a
+  space other than sRGB or Oklab is blended in floats where rounded
+  corners cut its pixels, as Skia blends it.
   Relative colors (`oklch(from red l c h)`), with math on their channels,
   compute, serialize and draw as in Chrome.
 - `round()`, `mod()`, `rem()`, the trigonometric functions, `pow()`,

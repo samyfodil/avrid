@@ -18,7 +18,7 @@ func TestColorSpacesChrome(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		w, h int
-	}{{"spaces", 400, 300}, {"gradients", 600, 440}, {"relative", 400, 200}, {"conic", 420, 600}, {"powerless", 400, 180}, {"conicrot", 520, 130}} {
+	}{{"spaces", 400, 300}, {"gradients", 600, 440}, {"relative", 400, 200}, {"conic", 420, 600}, {"powerless", 400, 180}, {"conicrot", 520, 130}, {"flat", 400, 200}} {
 		src, err := os.ReadFile("testdata/color/" + c.name + ".html")
 		if err != nil {
 			t.Fatal(err)
