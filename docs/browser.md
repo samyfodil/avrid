@@ -134,7 +134,7 @@ gives a surface for it, else on the CPU by `compose`. Both give the same pixels.
 falls back to the CPU and is tried again later, backing off. `-gpu` (or `AVRID_COMPOSITOR`)
 chooses `auto`, `on` (any WebGPU device, a software one too) or `off`. `auto` makes no device where
 the one it would get runs on the CPU, and on Linux loads no GPU driver where the system has no
-device node a GPU draws through (a DRM render node, NVIDIA's or WSL's).
+device node a GPU draws through (a DRM render node, NVIDIA's, WSL's, Mali's or Adreno's).
 
 ## Windows
 
