@@ -13,6 +13,7 @@ import (
 // reads it back: what a page pastes and reads is what was set, and what
 // it copies is what the clipboard then holds, in a child process too.
 func TestContextClipboard(t *testing.T) {
+	linuxKeys(t)
 	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	if err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 // selection, the events and the clipboard after with Chrome 143's
 // (zz_loc/paste/oracle.mjs).
 func TestPasteChrome(t *testing.T) {
+	linuxKeys(t)
 	chromeCases(t, "testdata/paste/paste", nil, ContextOptions{Permissions: []string{"clipboard-read"}},
 		"() => clip({ 'text/plain': 'INIT' })")
 }
@@ -42,6 +44,7 @@ var pasteTextDiffers = map[string]string{
 // in the page shows, as TestPasteChrome does, but for the cases
 // pasteTextDiffers names.
 func TestPasteTextChrome(t *testing.T) {
+	linuxKeys(t)
 	chromeCases(t, "testdata/paste/text", pasteTextDiffers, ContextOptions{Permissions: []string{"clipboard-read"}},
 		"() => clip({ 'text/plain': 'INIT' })")
 }
@@ -75,6 +78,16 @@ func stepCount(args []string, i int) int {
 // evaluating first if set, and compares what the
 // page's dump() gives after, line breaks escaped, with what Chrome 143
 // gave, in name+".want", but for the cases differs names.
+// linuxKeys skips a test that presses the editing keys Chrome on Linux
+// binds to Control, as its references do, on macOS, where Chrome binds them
+// to Command.
+func linuxKeys(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS binds the editing keys to Command; the references are Chrome on Linux's")
+	}
+}
+
 func chromeCases(t *testing.T, name string, differs map[string]string, opt ContextOptions, first string) {
 	t.Helper()
 	ctx := context.Background()

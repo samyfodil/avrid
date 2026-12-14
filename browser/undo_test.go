@@ -17,6 +17,7 @@ import (
 // there is a step to undo and to redo after with Chrome 143's under
 // Playwright 1.58 (zz_loc/undo/oracle.mjs).
 func TestUndoChrome(t *testing.T) {
+	linuxKeys(t)
 	ctx := context.Background()
 	html, err := os.ReadFile("testdata/undo/undo.html")
 	if err != nil {

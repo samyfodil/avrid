@@ -395,6 +395,7 @@ func TestInlineBlockCaretChrome(t *testing.T) {
 // content, its selection, the events and where focus is after with
 // Chrome 143's (zz_loc/cases.mjs).
 func TestFrameEditChrome(t *testing.T) {
+	linuxKeys(t)
 	chromeCases(t, "testdata/frameedit/frameedit", nil, ContextOptions{}, "")
 }
 
@@ -425,6 +426,7 @@ func TestEditStyleChrome(t *testing.T) {
 // and text fields, then undoes and redoes some, and compares the events,
 // the content, the fields, the selection and focus after with Chrome's.
 func TestDropChrome(t *testing.T) {
+	linuxKeys(t)
 	chromeCases(t, "testdata/drop/drop", nil, ContextOptions{}, "")
 }
 
@@ -433,5 +435,6 @@ func TestDropChrome(t *testing.T) {
 // text fields, user-select: none, text-transform, a table, lists, pre,
 // hidden content and images.
 func TestCopyTextChrome(t *testing.T) {
+	linuxKeys(t)
 	chromeCases(t, "testdata/copytext/copytext", nil, ContextOptions{Permissions: []string{"clipboard-read"}}, "")
 }

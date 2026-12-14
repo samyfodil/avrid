@@ -22,6 +22,7 @@ import (
 // lines, wrapped ones, ligatures, combining marks and emoji, and spaced
 // out letters, and where a click puts the caret in editable content.
 func TestCaretChrome(t *testing.T) {
+	notoEmoji(t)
 	html, err := os.ReadFile("testdata/caret/caret.html")
 	if err != nil {
 		t.Fatal(err)

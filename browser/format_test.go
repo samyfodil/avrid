@@ -55,6 +55,7 @@ func TestFormatDeepChrome(t *testing.T) {
 // even at a caret, where no input follows, and nothing in a host of plain
 // text.
 func TestFormatKeysChrome(t *testing.T) {
+	linuxKeys(t)
 	ctx := context.Background()
 	p, done := editPage(t, `<!doctype html><div id=e contenteditable>abc</div><div id=q contenteditable=plaintext-only>abc</div>`)
 	defer done()
