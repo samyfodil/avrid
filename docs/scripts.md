@@ -18,8 +18,10 @@ adds is a page listener, so input Go gives the page reaches it, and Go sees what
 | `js/timing.go` | The performance timeline: navigation, resource, paint, largest contentful paint, element, layout shift, event and long animation frame entries. |
 
 The JavaScript files are embedded in the binary and run when a runtime starts. The prelude and
-`web.js` are compiled once per process: a browser tab has them compiled on goroutines of their own
-as it opens (`Prepare`), so that its first page finds them ready.
+`web.js` are compiled once per process and kept in warp's compile cache, in `avrid/js` in the
+user's cache directory (`os.UserCacheDir`), so that the next process of the same build loads them
+instead of compiling them again. warp reaches that directory through a file system of its own that
+holds nothing else (`cacheFS`); pages' runtimes have none, and their scripts are not kept.
 
 ## The event loop
 

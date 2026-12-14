@@ -376,7 +376,6 @@ func (b *Tab) NewTab(win Window, opt Options) (*Tab, error) {
 // newTab is New for a tab whose cookies are jar's and whose pages' storage
 // origins', which other tabs may share.
 func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {
-	js.Prepare()
 	w, h := win.Size()
 	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: opt.jsTab, cookies: jar, born: mono.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	if b.tab == nil {

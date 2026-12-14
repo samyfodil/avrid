@@ -810,11 +810,7 @@ func (r *Runtime) boot() (err error) {
 		}
 	}()
 	r.events.init()
-	prog, err := preludeProgram()
-	if err != nil {
-		return fmt.Errorf("js: prelude: %w", err)
-	}
-	fn, err := vm.RunProgram(prog)
+	fn, err := runPlatform(vm, "avrid:prelude", prelude)
 	if err != nil {
 		return fmt.Errorf("js: prelude: %w", err)
 	}

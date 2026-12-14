@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -14,7 +16,6 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/cookies"
-	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/warp/hostos"
 	wjs "github.com/samyfodil/warp/js"
 )
@@ -36,32 +37,113 @@ var platformSources = sync.OnceValue(func() []string {
 	return out
 })
 
-// preludeProgram and webProgram are the prelude and web.js compiled once,
-// for every window: the first that needs them waits for them.
-var (
-	preludeProgram = compileOnce("avrid:prelude", prelude)
-	webProgram     = compileOnce("avrid:web", webJS)
-	prepared       sync.Once
-)
+// platformCache keeps the prelude and web.js compiled, in warp's compile
+// cache in the user's cache directory, so that a process after the first
+// of a build loads them rather than compiling them. Pages' scripts are
+// not kept. It is nil where the directory cannot be made.
+var platformCache = sync.OnceValue(func() *wjs.CompileCache {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return nil
+	}
+	dir = filepath.Join(dir, "avrid", "js")
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	rt, err := wjs.New(wjs.WithHost(&hostos.Host{FS: cacheFS{hostos.Real().FS, dir, exe}, Env: hostos.NoHost{}, Proc: cacheProc{exe: exe}}))
+	if err != nil {
+		return nil
+	}
+	defer rt.Close()
+	c, err := rt.OpenCompileCache(dir)
+	if err != nil {
+		return nil
+	}
+	return c
+})
 
-func compileOnce(name, src string) func() (*wjs.Program, error) {
-	return sync.OnceValues(func() (p *wjs.Program, err error) {
-		err = panics.Try(func() (err error) {
-			p, err = wjs.Compile(name, src)
-			return err
-		})
-		return p, err
-	})
+// runPlatform runs the platform script src, named name, in vm.
+func runPlatform(vm *wjs.Runtime, name, src string) (wjs.Value, error) {
+	return vm.RunScriptFrom(wjs.Value{}, src, wjs.ScriptOrigin{Name: name, CompileCache: platformCache()})
 }
 
-// Prepare compiles the scripts every window runs first, each on a
-// goroutine of its own, so that the first window finds them compiled.
-func Prepare() {
-	prepared.Do(func() {
-		go preludeProgram()
-		go webProgram()
-	})
+// cacheFS is base as far as the compile cache needs it: the files in dir,
+// a look at or the making of the directories above it, and a look at the
+// executable, which tells builds apart.
+type cacheFS struct {
+	base     hostos.Fs
+	dir, exe string
 }
+
+func (c cacheFS) in(name string) bool {
+	rel, err := filepath.Rel(c.dir, name)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func (c cacheFS) above(name string) bool {
+	rel, err := filepath.Rel(name, c.dir)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func denied(op, name string) error { return &fs.PathError{Op: op, Path: name, Err: fs.ErrPermission} }
+
+func (c cacheFS) Open(name string) (hostos.File, error) {
+	if !c.in(name) {
+		return nil, denied("open", name)
+	}
+	return c.base.Open(name)
+}
+
+func (c cacheFS) OpenFile(name string, flag int, perm fs.FileMode) (hostos.File, error) {
+	if !c.in(name) {
+		return nil, denied("open", name)
+	}
+	return c.base.OpenFile(name, flag, perm)
+}
+
+func (c cacheFS) Mkdir(name string, perm fs.FileMode) error {
+	if !c.in(name) && !c.above(name) {
+		return denied("mkdir", name)
+	}
+	return c.base.Mkdir(name, perm)
+}
+
+func (c cacheFS) Remove(name string) error {
+	if !c.in(name) {
+		return denied("remove", name)
+	}
+	return c.base.Remove(name)
+}
+
+func (c cacheFS) Rename(oldname, newname string) error {
+	if !c.in(oldname) || !c.in(newname) {
+		return denied("rename", newname)
+	}
+	return c.base.Rename(oldname, newname)
+}
+
+func (c cacheFS) Stat(name string) (fs.FileInfo, error) {
+	if !c.in(name) && !c.above(name) && name != c.exe {
+		return nil, denied("stat", name)
+	}
+	return c.base.Stat(name)
+}
+
+func (c cacheFS) Chmod(name string, _ fs.FileMode) error { return denied("chmod", name) }
+
+func (c cacheFS) Chtimes(name string, _, _ time.Time) error { return denied("chtimes", name) }
+
+// cacheProc gives the compile cache the executable and entropy, for the
+// secret its units are sealed with.
+type cacheProc struct {
+	entropy
+	exe string
+}
+
+func (p cacheProc) Args() []string { return []string{p.exe} }
+
+func (p cacheProc) Executable() (string, error) { return p.exe, nil }
 
 // sandbox is the host scripts run on: no files, environment, processes
 // or network, only entropy.
@@ -137,11 +219,7 @@ var platform = []struct {
 // warp's interfaces, and web.js's, which api, what the prelude shares,
 // builds on.
 func (r *Runtime) web(g, api wjs.Value) error {
-	prog, err := webProgram()
-	if err != nil {
-		return fmt.Errorf("js: web: %w", err)
-	}
-	fn, err := r.vm.RunProgram(prog)
+	fn, err := runPlatform(r.vm, "avrid:web", webJS)
 	if err != nil {
 		return fmt.Errorf("js: web: %w", err)
 	}
