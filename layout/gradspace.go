@@ -179,7 +179,7 @@ func toSpace(c [4]float32, space uint8) ([4]float32, bool) {
 }
 
 // The conversions Skia's gradient shader takes its stops into the spaces
-// with, in plain float arithmetic.
+// with, in plain float arithmetic and glibc's cbrtf and atan2f.
 
 func srgbToHSL(c [4]float32) ([4]float32, bool) {
 	mx, mn := max(c[0], c[1], c[2]), min(c[0], c[1], c[2])
@@ -211,7 +211,7 @@ func xyzToLab(c [4]float32) [4]float32 {
 	for i := range 3 {
 		v := c[i] / d50[i]
 		if v > e {
-			f[i] = float32(math.Cbrt(float64(v)))
+			f[i] = kernels.Cbrtf(v)
 		} else {
 			f[i] = float32(float32(k*v)+16) / 116
 		}
@@ -223,7 +223,7 @@ func linToOklab(c [4]float32) [4]float32 {
 	l := float32(float32(0.4122214708*c[0])+float32(0.5363325363*c[1])) + float32(0.0514459929*c[2])
 	m := float32(float32(0.2119034982*c[0])+float32(0.6806995451*c[1])) + float32(0.1073969566*c[2])
 	s := float32(float32(0.0883024619*c[0])+float32(0.2817188376*c[1])) + float32(0.6299787005*c[2])
-	l, m, s = float32(math.Cbrt(float64(l))), float32(math.Cbrt(float64(m))), float32(math.Cbrt(float64(s)))
+	l, m, s = kernels.Cbrtf(l), kernels.Cbrtf(m), kernels.Cbrtf(s)
 	return [4]float32{
 		float32(float32(0.2104542553*l)+float32(0.7936177850*m)) - float32(0.0040720468*s),
 		float32(float32(1.9779984951*l)-float32(2.4285922050*m)) + float32(0.4505937099*s),
@@ -235,7 +235,7 @@ func linToOklab(c [4]float32) [4]float32 {
 // hueChroma is the hue, in degrees from 0 to 360, and chroma of Lab color
 // lab.
 func hueChroma(lab [4]float32) (float32, float32) {
-	h := float32(float32(math.Atan2(float64(lab[2]), float64(lab[1]))) * (float32(180) / float32(math.Pi)))
+	h := float32(kernels.Atan2f(lab[2], lab[1]) * (float32(180) / float32(math.Pi)))
 	ch := float32(math.Sqrt(float64(float32(lab[1]*lab[1]) + float32(lab[2]*lab[2]))))
 	if h < 0 {
 		h += 360

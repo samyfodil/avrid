@@ -794,7 +794,8 @@ func gradient(g *Gradient, img *style.Image, stops []style.Stop, w, h float32) {
 
 		return
 	}
-	cx, cy := img.At[0]+img.AtPct[0]*w/100, img.At[1]+img.AtPct[1]*h/100
+	// As Blink places a percentage: a hundredth of it, in float, of the box.
+	cx, cy := img.At[0]+float32(img.AtPct[0]/100*w), img.At[1]+float32(img.AtPct[1]/100*h)
 	if img.Kind == style.ImageConic {
 		conic(g, img, stops, cx, cy)
 		return
