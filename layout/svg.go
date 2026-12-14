@@ -138,8 +138,7 @@ func (e *engine) svgAt(n dom.Ref, x, y, w, h, vw, vh float32, document bool) {
 		e.svgScope, e.svgIDsMade = top, false
 	}
 	clip := e.list.clip
-	c := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
-	c.X, c.Y = snap(x), snap(y)
+	c := Cmd{X: snap(x), Y: snap(y)}
 	c.W, c.H = max(snap(x+w)-c.X, 0), max(snap(y+h)-c.Y, 0)
 	e.svgBounds = [4]float32{float32(c.X), float32(c.Y), float32(c.X + c.W), float32(c.Y + c.H)}
 	// SVGRootPainter::TransformToPixelSnappedBorderBox, ImagePainter.
@@ -160,10 +159,26 @@ func (e *engine) svgAt(n dom.Ref, x, y, w, h, vw, vh float32, document bool) {
 	if vb, ok := e.svgViewBox(n); ok {
 		vw, vh = vb[2], vb[3]
 	}
+	// LayoutSVGRoot::ShouldApplyViewportClip. Unclipped, its content is
+	// still drawn in a transform of its own, which keeps cc from folding
+	// an opacity around it as a clip does; but where the transform does
+	// nothing, at the very corner of the space it is drawn in, which an
+	// inline root, drawn before it is placed, cannot tell.
+	k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+	if s := e.styleOf(n); document || s.OverflowX() != style.OverflowVisible {
+		k.X, k.Y, k.W, k.H = c.X, c.Y, c.W, c.H
+	} else {
+		e.svgBounds = [4]float32{-svgOpen, -svgOpen, svgOpen, svgOpen}
+		k.X, k.Y, k.W, k.H = -svgOpen, -svgOpen, 2*svgOpen, 2*svgOpen
+	}
 	e.svgChildren(n, t, 1, vw, vh, 0)
 	e.list.clip = clip
 	e.svgHost = host
 }
+
+// svgOpen is how far the clip of an SVG root whose overflow shows reaches
+// each way.
+const svgOpen = 1 << 29
 
 // svgViewport is the transform that fits viewport element n's viewBox
 // into (x, y, w, h) as its preserveAspectRatio says.

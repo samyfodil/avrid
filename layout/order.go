@@ -92,6 +92,11 @@ type orderer struct {
 	bd       uint32 // the next free CmdBackdrop in src
 	plain    bool   // no clips: commands go in as they are
 	clips    pagemem.Vec[Clip]
+	// lclip holds, by stream index, the clip each command put while a
+	// group's layer is open was laid out in, which put drops from a
+	// command that lies inside it; layers counts the open layers.
+	lclip  pagemem.Vec[uint32]
+	layers int
 	mem      *pagemem.Memory
 	depth    int
 	// init is initLayers' answer, 0 until it is asked.
@@ -1628,6 +1633,7 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 		li = o.layer
 		o.layer += 2
 		o.out.Order.Push(Run{li, li + 1})
+		o.layers++
 		o.depth++
 		o.out.Layers = max(o.out.Layers, o.depth)
 	}
@@ -1668,6 +1674,7 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 	}
 	if layer >= 0 {
 		o.depth--
+		o.layers--
 		x0, y0, x1, y1 := o.drawnBounds(o.out.Order.Slice()[layer+1:], false)
 		if x1 <= x0 || y1 <= y0 {
 			o.out.Order.Truncate(layer)
@@ -1686,10 +1693,10 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 				if scaled {
 					end.Color |= LayerScaled
 				}
-			} else if o.foldImageXf(runs, gr.fade(alpha)) {
+			} else if !o.clippedIn(runs, gr.seq) && o.foldImageXf(runs, gr.fade(alpha)) {
 				b.Color |= LayerFold
 				end.Color |= LayerFold
-			} else if ops := o.layerOps(runs, x0, y0); ops != 0 {
+			} else if ops := o.layerOps(runs, x0, y0, gr.seq); ops != 0 {
 				o.saveBounds(b, &end, runs)
 				o.saveLayer(b, &end, ops, runs, [4]int32{b.X, b.Y, b.X + b.W, b.Y + b.H})
 			} else if o.foldColor(runs, gr.fade(alpha)) {
@@ -1739,6 +1746,13 @@ func (o *orderer) grayLayer(k int) {
 // and commands wholly outside are emptied, losing their clip too.
 func (o *orderer) put(r Run, pos bool) {
 	for i := r.Lo; i < r.Hi; i++ {
+		if o.layers > 0 {
+			if o.lclip.Cap() == 0 {
+				o.lclip = pagemem.NewVec[uint32](o.e.scratch, len(o.src))
+				o.lclip.Resize(len(o.src))
+			}
+			*o.lclip.At(int(i)) = o.src[i].Clip
+		}
 		if br := o.e.bandRunAt(o.src, i); br != nil && br.hi <= r.Hi {
 			// The bands are one draw, of the whole mask, cut to its clip.
 			whole := o.src[i]
@@ -2443,7 +2457,7 @@ func (o *orderer) layerAround(from int, alpha uint32, op float32) {
 		} else if o.foldImageXf(order[from+1:], op) {
 			b.Color |= LayerFold
 			end.Color |= LayerFold
-		} else if ops := o.layerOps(order[from+1:], x0, y0); ops != 0 {
+		} else if ops := o.layerOps(order[from+1:], x0, y0, ^uint32(0)); ops != 0 {
 			o.saveBounds(b, &end, order[from+1:])
 			o.saveLayer(b, &end, ops, order[from+1:], [4]int32{b.X, b.Y, b.X + b.W, b.Y + b.H})
 		} else if o.foldColor(order[from+1:], op) {
@@ -2577,14 +2591,36 @@ func (o *orderer) clippedImage(c *Cmd) bool {
 	return false
 }
 
+// clippedAt reports whether command i of a group starting at stream
+// index seq was drawn through a clip opened in the group, whose save and
+// clip cc plays between the layer's and the draw, keeping it from folding
+// the layer's opacity into the draw.
+func (o *orderer) clippedAt(i, seq uint32) bool {
+	return int(i) < o.lclip.Len() && *o.lclip.At(int(i)) > seq
+}
+
+// clippedIn reports whether a command of runs, of a group starting at
+// stream index seq, is clippedAt.
+func (o *orderer) clippedIn(runs []Run, seq uint32) bool {
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			if o.clippedAt(i, seq) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // layerOps is the LayerOps of a layer from corner (x0, y0) drawing the
-// commands of runs, which Chrome may save, or 0 if it draws them as one
-// draw with the layer's opacity, or its compositor draws them, filtering
-// what is under them. A layer inside counts as two draws, as do an image
-// drawn through a clip, as cc folds the opacity only into a draw right
-// after the layer is saved, and a line of glyphs of one color, which it
-// never folds it into.
-func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
+// commands of runs, of a group starting at stream index seq, which Chrome
+// may save, or 0 if it draws them as one draw with the layer's opacity,
+// or its compositor draws them, filtering what is under them. A layer
+// inside counts as two draws, as do an image drawn through a clip and a
+// draw clippedAt, as cc folds the opacity only into a draw right after
+// the layer is saved, and a line of glyphs of one color, which it never
+// folds it into.
+func (o *orderer) layerOps(runs []Run, x0, y0 int32, seq uint32) pagemem.Ref {
 	ops := pagemem.NewVec[[4]int32](o.e.scratch, 8)
 	depth, text := 0, uint32(0)
 	glyphs := false
@@ -2612,7 +2648,11 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 			}
 			if whole, last, ok := o.e.bandAt(o.src, i, r.Hi); ok && depth == 0 {
 				if whole.Draws() {
-					ops.Push(o.drawBox(&whole))
+					b := o.drawBox(&whole)
+					ops.Push(b)
+					if o.clippedAt(i, seq) {
+						ops.Push(b)
+					}
 					glyphs = false
 				}
 				i = last
@@ -2653,7 +2693,7 @@ func (o *orderer) layerOps(runs []Run, x0, y0 int32) pagemem.Ref {
 			}
 			glyphs, text = glyph, c.Color
 			ops.Push(b)
-			if glyph || o.clippedImage(c) {
+			if glyph || o.clippedImage(c) || o.clippedAt(i, seq) {
 				ops.Push(b)
 			}
 		}

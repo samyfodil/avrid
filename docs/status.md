@@ -137,8 +137,11 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   a transformed box is filled into a mask as large as the box around it, and a live page keeps a
   copy of it to move its layers: a 1.3px line across a 620×615 box takes about 1.5 MB, however
   little of the box it covers. One painted in a color is kept in bands cut to what it covers.
-- An SVG drawn alone under `opacity` draws its stroke a level off, and a 5px round-capped curve
-  a level or two.
+- A curve drawn in a layer Chrome saves, as for `opacity` over a clip, draws a pixel or two at
+  its left edge a few levels off.
+- An SVG with `overflow: visible` whose box sits at the very corner of the space it is drawn in,
+  the page's origin, draws one draw under `opacity` a level off: Chrome folds the opacity into
+  it there, where it draws its content in no transform.
 - A transformed layer moved to another scale is resampled rather than drawn again at that
   scale, and a moved layer of rounded boxes draws a pixel of each a level off a fresh layout's.
   A layer drawn through a clip steps its samples from the clip's left edge, so pixels of the

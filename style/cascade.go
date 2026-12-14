@@ -2062,6 +2062,8 @@ func (c *computer) svgHints(pass int, n dom.Ref, a *applier) {
 			p = pOpacity
 		case "display":
 			p = pDisplay
+		case "overflow":
+			p = pOverflow
 		case "visibility":
 			p = pVisibility
 		case "font-size":

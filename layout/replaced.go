@@ -1352,7 +1352,9 @@ func (e *engine) svgInline(n dom.Ref, x, y, w, h float32) {
 // snapPen is a box whose content Chrome paints at whole pixels, its
 // commands [c0, c1) drawn at its origin (x, y) snapped. Placing it at a
 // fraction of a pixel moves them whole pixels, to where that snaps. If
-// clip is set, command c0 clips them to the box, w×h, snapped.
+// clip is set, command c0 clips them to the box, w×h, snapped, unless it
+// is the clip of an SVG root whose overflow shows, which reaches svgOpen
+// each way.
 type snapPen struct {
 	c0, c1 uint32
 	x, y   float32
@@ -1392,8 +1394,7 @@ func (e *engine) repenSnaps(c0, c1 int, dx, dy float32) {
 		}
 		e.list.translate(int(p.c0), int(p.c1), snap(p.x+dx)-snap(p.x), snap(p.y+dy)-snap(p.y))
 		p.x, p.y = p.x+dx, p.y+dy
-		if p.clip {
-			c := e.list.Cmds.At(int(p.c0))
+		if c := e.list.Cmds.At(int(p.c0)); p.clip && c.W != 2*svgOpen {
 			c.W, c.H = max(snap(p.x+p.w)-snap(p.x), 0), max(snap(p.y+p.h)-snap(p.y), 0)
 		}
 	}

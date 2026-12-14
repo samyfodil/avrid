@@ -99,8 +99,9 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 	bs := boxState{node: n, group: e.group, sc: e.sc, own: e.own, key: e.list.key, clip: e.list.clip,
 		clipAt: -1, maskAt: -1, localAt: -1, pend: -1, c0: int32(e.list.Cmds.Len()), cbw: cbw, cbh: e.cbh, bfc: e.bfc,
 		port: e.port, sticky: -1, itemsTop: posInf}
+	// Blink scrolls no outer <svg>, which hides its overflow.
 	if ox, oy := s.OverflowX(), s.OverflowY(); !e.dry && (ox != style.OverflowVisible && ox != style.OverflowClip ||
-		oy != style.OverflowVisible && oy != style.OverflowClip) {
+		oy != style.OverflowVisible && oy != style.OverflowClip) && !e.isSVGRoot(n) {
 		e.port = int32(e.ports.Len())
 		e.ports.Push(scrollPort{mark: noMark})
 	}

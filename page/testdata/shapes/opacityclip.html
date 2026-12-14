@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Opacity over clips</title>
+<style>
+body { margin: 0; background: #fff }
+.o { position: absolute; opacity: .5 }
+svg { display: block }
+</style>
+<div class="o" style="left:10px;top:10px"><svg width="220" height="120"><rect x="10" y="10" width="200" height="100" fill="#900"/></svg></div>
+<div class="o" style="left:250px;top:10px"><svg width="240" height="120"><path d="M10 10 L230 10 L120 110 Z" fill="#06c"/></svg></div>
+<div class="o" style="left:10px;top:140px"><div style="width:220px;height:110px;overflow:hidden"><div style="margin:5px;width:200px;height:100px;background:#390"></div></div></div>
+<div class="o" style="left:250px;top:140px"><div style="width:220px;height:110px;overflow:hidden"><div style="margin:5px;width:200px;height:100px;background:#a3c;border-radius:20px"></div></div></div>
+<div class="o" style="left:10px;top:260px"><svg width="200" height="120" style="display:inline"><path d="M5 5 L195 115" stroke="#900" stroke-width="2" fill="none"/></svg></div>
+<div class="o" style="left:230px;top:270px"><svg width="100" height="80" style="overflow:visible"><rect x="60" y="40" width="70" height="60" fill="#c60"/></svg></div>
+<svg width="60" height="50" overflow="visible" style="position:absolute;left:380px;top:280px"><circle cx="55" cy="45" r="25" fill="#36c"/><rect x="-15" y="-10" width="30" height="25" fill="#3a6"/></svg>

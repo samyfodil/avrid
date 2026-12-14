@@ -189,6 +189,13 @@ iframe, embed, object { overflow: clip !important }
 audio:not([controls]) { display: none }
 `
 
+// svgCSS is the user-agent style sheet for SVG elements, Chrome's in
+// part.
+const svgCSS = `
+@namespace url(http://www.w3.org/2000/svg);
+svg:not(:root), symbol, image, marker, pattern { overflow: hidden }
+`
+
 // mathCSS is the user-agent style sheet for MathML elements, Chrome's.
 const mathCSS = `
 @namespace url(http://www.w3.org/1998/Math/MathML);
@@ -244,6 +251,7 @@ func UA() (*css.Sheet, error) {
 		uaSheet = css.NewSheet(a, css.Media{Width: 800, Height: 600}, Props)
 		uaSheet.Add([]byte(uaCSS), "")
 		uaSheet.Add([]byte(uaCounterStyles), "")
+		uaSheet.Add([]byte(svgCSS), "")
 		uaSheet.Add([]byte(mathCSS), "")
 		uaSheet.Finish()
 	})
