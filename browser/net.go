@@ -191,7 +191,7 @@ func (n *network) fetch(r *Request) ([]byte, error) {
 	}
 	switch p.Scheme {
 	case "file":
-		return os.ReadFile(filepath.FromSlash(p.Path))
+		return os.ReadFile(localPath(p))
 	case "http", "https":
 		resp, body, err := n.do(r, p)
 		if err != nil {
@@ -651,4 +651,17 @@ func (n *network) read(resp *http.Response) ([]byte, int, error) {
 		}
 	}
 	return body, encoded, nil
+}
+
+// localPath is the file a file: URL names: on Windows, file:///C:/x and,
+// as Chrome reads it, file://C:/x name C:\x.
+func localPath(u *url.URL) string {
+	p := u.Path
+	switch {
+	case filepath.VolumeName(u.Host) != "":
+		p = u.Host + p
+	case len(p) > 2 && p[0] == '/' && filepath.VolumeName(p[1:]) != "":
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
 }

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/samyfodil/avrid/page"
 )
@@ -56,7 +57,8 @@ func run(in, out string, width, memMiB int, stats bool) error {
 	}
 	if in != "-" {
 		if abs, err := filepath.Abs(in); err == nil {
-			opt.BaseURL = (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String()
+			// On Windows, the drive follows a slash: file:///C:/x.
+			opt.BaseURL = (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(abs), "/")}).String()
 		}
 	}
 	res, err := page.Load(src, opt)
@@ -93,5 +95,9 @@ func readFile(u string, _ page.Kind) ([]byte, error) {
 	if p.Scheme != "file" {
 		return nil, errors.New("only file: URLs are loaded")
 	}
-	return os.ReadFile(filepath.FromSlash(p.Path))
+	path := p.Path
+	if len(path) > 2 && path[0] == '/' && filepath.VolumeName(path[1:]) != "" {
+		path = path[1:]
+	}
+	return os.ReadFile(filepath.FromSlash(path))
 }

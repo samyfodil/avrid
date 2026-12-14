@@ -1403,7 +1403,11 @@ func URL(s string) string {
 		if err != nil {
 			abs = path
 		}
-		return (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs), Fragment: frag}).String()
+		p := filepath.ToSlash(abs)
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		return (&url.URL{Scheme: "file", Path: p, Fragment: frag}).String()
 	}
 	return "https://" + s
 }

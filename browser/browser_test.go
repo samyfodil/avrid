@@ -339,14 +339,23 @@ func TestResize(t *testing.T) {
 }
 
 func TestURL(t *testing.T) {
+	// A file's path keeps the drive Windows puts it on.
+	root, err := filepath.Abs("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	drive := filepath.VolumeName(root)
+	if drive != "" {
+		drive += "/"
+	}
 	for in, want := range map[string]string{
 		"example.com":          "https://example.com",
 		" example.com/a?b=c ":  "https://example.com/a?b=c",
 		"localhost:8080/x":     "https://localhost:8080/x",
 		"https://example.com/": "https://example.com/",
 		"about:blank":          "about:blank",
-		"/tmp/x.html":          "file:///tmp/x.html",
-		"/tmp/x.html#end":      "file:///tmp/x.html#end",
+		"/tmp/x.html":          "file:///" + drive + "tmp/x.html",
+		"/tmp/x.html#end":      "file:///" + drive + "tmp/x.html#end",
 		"file:///tmp/x.html":   "file:///tmp/x.html",
 	} {
 		if got := URL(in); got != want {
