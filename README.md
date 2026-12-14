@@ -130,12 +130,15 @@ The same inbox, 300 messages and one call to the backend, built as an app with e
 
 | | avrid | Electron 45.7 | Tauri 2.13 | Wails 3.1 | Wails 2.17 |
 | --- | --- | --- | --- | --- | --- |
-| Memory, all processes (PSS) | 229 MiB | 300 MiB | 358 MiB | 404 MiB | 229 MiB |
-| Resident memory (RSS) | **253 MiB** | 626 MiB | 530 MiB | 595 MiB | 391 MiB |
+| Memory, all processes (PSS) | **129 MiB** | 274 MiB | 346 MiB | 389 MiB | 215 MiB |
+| Resident memory (RSS) | **131 MiB** | 566 MiB | 508 MiB | 569 MiB | 369 MiB |
 | Processes | **1** | 6 | 3 | 3 | 3 |
-| Time to the first frame | 0.96 s | 0.34 s | 1.21 s | 0.75 s | 0.49 s |
+| Time to the first frame | 0.65 s | 0.49 s | 1.40 s | 1.00 s | 0.67 s |
 | What you ship | 86 MB, 33 MB gzipped | 287 MB, a 124 MB download | 9.5 MB | 10.1 MB | 9.1 MB |
 | What the system must have | Nothing | Nothing | WebKitGTK, 130 MB | WebKitGTK 6, 128 MB | WebKitGTK, 130 MB |
+
+The first launch after an install or an update compiles avrid's built-in scripts once and keeps them;
+that launch takes 1.16 s to its first frame.
 
 [The desktop guide](desktop/README.md) builds an app from scratch.
 
