@@ -59,6 +59,7 @@ It is a package of avrid's module, so an app requires `github.com/samyfodil/avri
 | `(*App).Run() error` | Opens the first window, shows the frontend, runs until that window closes or `Quit`. Call it once, from `main`'s goroutine (macOS and Windows deliver window events to the thread that made the window). |
 | `(*App).RunIn(browser.Window) error` | `Run` in a window the program made, or one no one sees, as a test's. |
 | `(*App).Do(func(*page.Page))` | Runs Go on the page's goroutine with the document shown: how Go changes the document from elsewhere. Calls made before the window opens run once it has. |
+| `(*App).DoJS(func(*js.Runtime))` | `Do` with the document's warp runtime (`github.com/samyfodil/warp/js`): CPU profiles (`StartCPUProfile`, `StopCPUProfile`, whose `WriteJSON` writes a `.cpuprofile`), heap snapshots (`WriteHeapSnapshot`, a `.heapsnapshot`) and heap statistics, as DevTools' Performance and Memory panels show them. The runtime is the top-level document's, and another after the window goes to another page. |
 | `(*App).Quit()` | Closes the app's windows, ending `Run`. |
 | `(*App).NewWindow(WindowOptions) *Window` | Opens another window, showing the frontend's page at `URL`; see [Windows](#windows). |
 | `(*App).Window() *Window` | The first window, which the `App`'s own window methods act on. |
@@ -103,7 +104,7 @@ Every `App` method is safe to call from any goroutine.
 `NewWindow` opens another window, which shows the frontend's page at `WindowOptions.URL` (a path,
 `/` if empty), with the same bound methods and runtime. A `*Window` has the `App`'s window methods:
 `SetTitle`, `Title`, `SetSize`, `Size`, `SetMinSize`, `SetMaxSize`, `SetPosition`, `Position`,
-`Center`, `Minimize` and `Do`, and `Close`, which closes it without asking its `OnBeforeClose`. Closing a window
+`Center`, `Minimize`, `Do` and `DoJS`, and `Close`, which closes it without asking its `OnBeforeClose`. Closing a window
 closes it alone; closing the first quits the app, closing the others. One asked for before `Run`
 opens once the first has, and one asked for once the app has quit opens none.
 

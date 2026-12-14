@@ -29,7 +29,11 @@ likes:
   there and adds the listeners its events call (`page.Node.AddEventListener`), a click's included.
 - `Tab.Do`, from any goroutine, runs a function on the page's goroutine with the page shown, and
   wakes it to; `Tab.Evaluate` runs a script or function there, as `Page.Evaluate` does, and
-  returns what it comes to.
+  returns what it comes to. `Tab.DoJS` (and `desktop.App.DoJS`, `Window.DoJS`) runs a function
+  there with the top-level document's warp runtime, for CPU profiles (`StartCPUProfile`,
+  `StopCPUProfile`, whose `WriteJSON` writes a `.cpuprofile`), heap snapshots
+  (`WriteHeapSnapshot`, a `.heapsnapshot`) and heap statistics, as DevTools' Performance and
+  Memory panels show them.
 - `Options.Bindings` are `js.Func`s each window's scripts call by name, as they call their own
   functions: the func runs there and then on the page's goroutine and its result is what the
   call returns, so Go and the page's scripts take turns on one document. There is no

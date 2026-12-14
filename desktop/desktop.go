@@ -35,6 +35,7 @@ import (
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
+	wjs "github.com/samyfodil/warp/js"
 )
 
 // Origin is where the app's frontend is served: a host of localhost,
@@ -268,7 +269,7 @@ func (a *App) run(win browser.Window, own bool) error {
 	w.early = nil
 	a.mu.Unlock()
 	for _, fn := range early {
-		b.Do(fn)
+		fn(b)
 	}
 	w.sink.started(func(fn func()) { b.Do(func(*page.Page) { fn() }) })
 	if a.opt.OnStartup != nil {
@@ -383,6 +384,10 @@ func (a *App) SetTitle(title string) { a.main.SetTitle(title) }
 // shown, as Window.Do does: how Go changes the document from another
 // goroutine.
 func (a *App) Do(fn func(p *page.Page)) { a.main.Do(fn) }
+
+// DoJS has the first window's page's goroutine run fn with the script
+// runtime of the document shown, as Window.DoJS does.
+func (a *App) DoJS(fn func(r *wjs.Runtime)) { a.main.DoJS(fn) }
 
 // Emit sends the event name, with data, to its listeners in Go, as it
 // is, and in the page, copied now as js.Copy copies it, with the glue

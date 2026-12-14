@@ -8,6 +8,7 @@ import (
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
+	wjs "github.com/samyfodil/warp/js"
 )
 
 // WindowOptions configure a window of the app.
@@ -45,10 +46,11 @@ type Window struct {
 	ctx context.Context
 
 	// The rest is the app's mu's. tab is the window's tab and frame its
-	// window, while it is open, and early what Do had its page do before.
+	// window, while it is open, and early what Do and DoJS had its tab do
+	// before.
 	tab   *browser.Tab
 	frame *frame
-	early []func(*page.Page)
+	early []func(*browser.Tab)
 	// title is its title, and retitle set until the window has it.
 	title   string
 	retitle bool
@@ -164,7 +166,7 @@ func (a *App) openWindow(w *Window) error {
 	a.windows = append(a.windows, w)
 	a.mu.Unlock()
 	for _, fn := range early {
-		t.Do(fn)
+		fn(t)
 	}
 	w.sink.started(func(fn func()) { t.Do(func(*page.Page) { fn() }) })
 	a.ws.Add(t, Origin+w.opt.URL, func(err error) {
@@ -347,7 +349,16 @@ func (w *Window) do(op func(sizer) error) {
 // as soon as it next looks: how Go changes the document from another
 // goroutine. fn runs only while the window is open, those called before
 // it opens once it has.
-func (w *Window) Do(fn func(p *page.Page)) {
+func (w *Window) Do(fn func(p *page.Page)) { w.onTab(func(t *browser.Tab) { t.Do(fn) }) }
+
+// DoJS has the window's page's goroutine run fn with the script runtime of
+// the document shown, as Do runs fn with the document, and as
+// browser.Tab.DoJS does: for CPU profiles, heap snapshots and heap
+// statistics.
+func (w *Window) DoJS(fn func(r *wjs.Runtime)) { w.onTab(func(t *browser.Tab) { t.DoJS(fn) }) }
+
+// onTab runs fn with the window's tab now, or once the window opens.
+func (w *Window) onTab(fn func(t *browser.Tab)) {
 	a := w.app
 	a.mu.Lock()
 	t := w.tab
@@ -356,6 +367,6 @@ func (w *Window) Do(fn func(p *page.Page)) {
 	}
 	a.mu.Unlock()
 	if t != nil {
-		t.Do(fn)
+		fn(t)
 	}
 }

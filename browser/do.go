@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/samyfodil/avrid/page"
+	wjs "github.com/samyfodil/warp/js"
 )
 
 // Do has the page's goroutine run fn with the page shown, between two of
@@ -13,6 +14,17 @@ import (
 // goroutine; fn runs only while Run runs.
 func (b *Tab) Do(fn func(*page.Page)) {
 	b.call(func() { fn(b.rt.Page()) })
+}
+
+// DoJS has the page's goroutine run fn with the script runtime of the page
+// shown, as Do runs fn with its document: warp's, whose CPU profiles, heap
+// snapshots and heap statistics are what DevTools' Performance and Memory
+// panels show. It is the top-level document's, whose about:blank frames
+// share it, and another once the tab goes to another document: a profile
+// started before is not in the new one. Frames of their own runtime and
+// workers are not reached.
+func (b *Tab) DoJS(fn func(*wjs.Runtime)) {
+	b.call(func() { fn(b.rt.VM()) })
 }
 
 // Evaluate runs src in the page shown, as Page.Evaluate does, and is what
