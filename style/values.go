@@ -1062,6 +1062,7 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 			return 0, false, false
 		}
 		var v [3]uint32
+		var f [3]float64
 		pct := ch[0].kind == argPercent
 		for i := range 3 {
 			c := ch[i]
@@ -1070,12 +1071,16 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 			}
 			switch c.kind {
 			case argPercent:
-				v[i] = toByte(c.v * 255 / 100)
+				f[i] = c.v * 255 / 100
 			case argNumber:
-				v[i] = toByte(c.v)
+				f[i] = c.v
 			}
+			v[i] = toByte(f[i])
 		}
-		return rgba(v[0], v[1], v[2], alpha(ch[3])), false, true
+		// Blink keeps the channels as given, and the alpha in 8 bits.
+		a := alpha(ch[3])
+		l.keep(f[0], f[1], f[2], math.Round(a*255)/255)
+		return rgba(v[0], v[1], v[2], a), false, true
 	case equalFold(name, "hsl"), equalFold(name, "hsla"), equalFold(name, "hwb"):
 		ch, legacy, ok := l.colorArgs(r)
 		isHWB := equalFold(name, "hwb")

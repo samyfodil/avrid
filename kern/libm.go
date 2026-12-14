@@ -160,3 +160,109 @@ func atanf(x float32) float32 {
 }
 
 func abs32(v float32) float32 { return math.Float32frombits(math.Float32bits(v) &^ (1 << 31)) }
+
+// sincosf holds glibc's sinf and cosf polynomials, the cosine's negated in
+// the second.
+type sincosf struct {
+	sign               [4]float64
+	hpiInv, hpi        float64
+	c0, c1, c2, c3, c4 float64
+	s1, s2, s3         float64
+}
+
+var sincosfTable = [2]sincosf{
+	{[4]float64{1, -1, -1, 1}, 0x1.45F306DC9C883p+23, 0x1.921FB54442D18p0,
+		0x1p0, -0x1.ffffffd0c621cp-2, 0x1.55553e1068f19p-5, -0x1.6c087e89a359dp-10, 0x1.99343027bf8c3p-16,
+		-0x1.555545995a603p-3, 0x1.1107605230bc4p-7, -0x1.994eb3774cf24p-13},
+	{[4]float64{1, -1, -1, 1}, 0x1.45F306DC9C883p+23, 0x1.921FB54442D18p0,
+		-0x1p0, 0x1.ffffffd0c621cp-2, -0x1.55553e1068f19p-5, 0x1.6c087e89a359dp-10, -0x1.99343027bf8c3p-16,
+		-0x1.555545995a603p-3, 0x1.1107605230bc4p-7, -0x1.994eb3774cf24p-13},
+}
+
+// invPio4 is 4/π to 192 bits, 8 new bits an entry.
+var invPio4 = [24]uint32{
+	0xa2, 0xa2f9, 0xa2f983, 0xa2f9836e,
+	0xf9836e4e, 0x836e4e44, 0x6e4e4415, 0x4e441529,
+	0x441529fc, 0x1529fc27, 0x29fc2757, 0xfc2757d1,
+	0x2757d1f5, 0x57d1f534, 0xd1f534dd, 0xf534ddc0,
+	0x34ddc0db, 0xddc0db62, 0xc0db6295, 0xdb629599,
+	0x6295993c, 0x95993c43, 0x993c4390, 0x3c439041,
+}
+
+func abstop12(x float32) uint32 { return math.Float32bits(x) >> 20 & 0x7ff }
+
+// sincosArgs reduces y as glibc's sinf and cosf do: to x within π/4 of a
+// multiple n of π/2, x's sign set for its quadrant, and the polynomials for
+// it; small is set, with x y, for y within π/4.
+func sincosArgs(y float32) (x float64, n int, p *sincosf, small bool) {
+	x, p = float64(y), &sincosfTable[0]
+	sign := 0
+	switch top := abstop12(y); {
+	case top < abstop12(0x1.921FB6p-1):
+		return x, 0, p, true
+	case top < abstop12(120):
+		r := float64(x * p.hpiInv)
+		n = int((int32(r) + 0x800000) >> 24)
+		x = math.FMA(-float64(n), p.hpi, x)
+	default:
+		xi := math.Float32bits(y)
+		sign = int(xi >> 31)
+		arr := invPio4[xi>>26&15:]
+		m := (xi&0xffffff | 0x800000) << (xi >> 23 & 7)
+		res0 := uint64(m * arr[0])
+		res1 := uint64(m) * uint64(arr[4])
+		res2 := uint64(m) * uint64(arr[8])
+		res0 = (res2 >> 32) | res0<<32
+		res0 += res1
+		q := (res0 + 1<<61) >> 62
+		res0 -= q << 62
+		x, n = float64(float64(int64(res0))*0x1.921FB54442D18p-62), int(q)
+	}
+	x *= p.sign[(n+sign)&3]
+	if (n+sign)&2 != 0 {
+		p = &sincosfTable[1]
+	}
+	return x, n, p, false
+}
+
+// sinfPoly is glibc's sinf_poly, its multiply-adds fused as the build of
+// it x86-64 runs on CPUs with FMA fuses them.
+func sinfPoly(x, x2 float64, p *sincosf, n int) float32 {
+	if n&1 == 0 {
+		x3 := float64(x * x2)
+		s1 := math.FMA(x2, p.s3, p.s2)
+		x7 := float64(x3 * x2)
+		s := math.FMA(x3, p.s1, x)
+		return float32(math.FMA(x7, s1, s))
+	}
+	x4 := float64(x2 * x2)
+	c2 := math.FMA(x2, p.c4, p.c3)
+	c1 := math.FMA(x2, p.c1, p.c0)
+	x6 := float64(x4 * x2)
+	c := math.FMA(x4, p.c2, c1)
+	return float32(math.FMA(x6, c2, c))
+}
+
+// Sinf is glibc 2.39's sinf, as x86-64 runs it on a CPU with FMA.
+func Sinf(y float32) float32 {
+	if abstop12(y) >= abstop12(float32(math.Inf(1))) {
+		return y - y
+	}
+	x, n, p, small := sincosArgs(y)
+	if small && abstop12(y) < abstop12(0x1p-12) {
+		return y
+	}
+	return sinfPoly(x, float64(x*x), p, n)
+}
+
+// Cosf is glibc 2.39's cosf, as x86-64 runs it on a CPU with FMA.
+func Cosf(y float32) float32 {
+	if abstop12(y) >= abstop12(float32(math.Inf(1))) {
+		return y - y
+	}
+	x, n, p, small := sincosArgs(y)
+	if small && abstop12(y) < abstop12(0x1p-12) {
+		return 1
+	}
+	return sinfPoly(x, float64(x*x), p, n^1)
+}

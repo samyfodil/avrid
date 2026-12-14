@@ -5,8 +5,9 @@ import (
 	"testing"
 )
 
-// TestLibmGlibc checks Cbrtf and Atan2f against glibc 2.39's cbrtf and
-// atan2f, at inputs among them where those are not correctly rounded.
+// TestLibmGlibc checks Cbrtf, Atan2f, Sinf and Cosf against glibc 2.39's
+// cbrtf, atan2f, sinf and cosf (the last two as x86-64 runs them with
+// FMA), at inputs among them where those are not correctly rounded.
 func TestLibmGlibc(t *testing.T) {
 	f := math.Float32frombits
 	for _, c := range [...][2]uint32{
@@ -51,6 +52,30 @@ func TestLibmGlibc(t *testing.T) {
 	} {
 		if got := math.Float32bits(Atan2f(f(c[0]), f(c[1]))); got != c[2] {
 			t.Errorf("Atan2f(%v, %v) = %#x, want %#x", f(c[0]), f(c[1]), got, c[2])
+		}
+	}
+	for _, c := range [...][3]uint32{
+		{0xbec49809, 0xbebfcc70, 0x3f6d5bec},
+		{0xbea9c91f, 0xbea6b0df, 0x3f720d81},
+		{0x3e685696, 0x3e665992, 0x3f797051},
+		{0x3fe61aad, 0x3f797051, 0xbe66598f},
+		{0x4051ff7e, 0xbe0e8366, 0xbf7d8235},
+		{0xbfb2b8c2, 0xbf7c1c5c, 0x3e31d0d7},
+		{0x3f9a25c1, 0x3f6eff20, 0x3eb77c02},
+		{0x3727c5ac, 0x3727c5ac, 0x3f800000},
+		{0x3f000000, 0x3ef57744, 0x3f60a940},
+		{0x42c80000, 0xbf01a12e, 0x3f5cc0ee},
+		{0x447a0000, 0x3f53ae61, 0x3f0ff813},
+		{0x49742400, 0xbeb33259, 0x3f6fcefd},
+		{0xcf32d05e, 0xbf7cac5a, 0xbe248bfc},
+		{0x3f490fdb, 0x3f3504f3, 0x3f3504f3},
+	} {
+		x := f(c[0])
+		if got := math.Float32bits(Sinf(x)); got != c[1] {
+			t.Errorf("Sinf(%v) = %#x, want %#x", x, got, c[1])
+		}
+		if got := math.Float32bits(Cosf(x)); got != c[2] {
+			t.Errorf("Cosf(%v) = %#x, want %#x", x, got, c[2])
 		}
 	}
 }

@@ -87,14 +87,9 @@ type Stop struct {
 	alpha float32
 }
 
-// ExactAlpha is the alpha Blink gives Skia with the stop's RGB: a legacy
-// color's in 8 bits, any other's as it was given.
-func (s *Stop) ExactAlpha() float32 {
-	if s.src.space == SpaceSRGB {
-		return float32(s.Color>>24) / 255
-	}
-	return s.alpha
-}
+// ExactAlpha is the alpha Blink gives Skia with the stop's RGB: an rgb()
+// color's, a hex or a named one's in 8 bits, any other's as it was given.
+func (s *Stop) ExactAlpha() float32 { return s.alpha }
 
 // Color spaces a gradient's stops are interpolated in. SpaceAuto is
 // SpaceSRGB if all of them are legacy sRGB colors and SpaceOklab if not.
@@ -600,12 +595,19 @@ func (a *applier) position(r *reader, px, pct *[2]float32) bool {
 }
 
 // resolveSpace settles the space img's stops are interpolated in, sRGB or
-// Oklab if none was given, and for any but sRGB of legacy colors, the
-// color each stop of color srcs gives Skia.
+// Oklab if none was given, and for any but sRGB of legacy colors on the
+// 8-bit grid, the color each stop of color srcs gives Skia.
 func resolveSpace(img *Image, stops []Stop, srcs []srcColor) {
-	modern := false
+	modern, grid := false, true
 	for i, s := range srcs {
-		modern = modern || stops[i].Kind&StopHint == 0 && s.space != SpaceSRGB
+		if stops[i].Kind&StopHint != 0 {
+			continue
+		}
+		modern = modern || s.space != SpaceSRGB
+		c := stops[i].Color
+		for k := range 3 {
+			grid = grid && s.p[k] == float32(float64(c>>(8*k)&0xff)/255)
+		}
 	}
 	if img.Space == SpaceAuto {
 		img.Space = SpaceSRGB
@@ -613,7 +615,7 @@ func resolveSpace(img *Image, stops []Stop, srcs []srcColor) {
 			img.Space = SpaceOklab
 		}
 	}
-	if img.Space == SpaceSRGB && !modern {
+	if img.Space == SpaceSRGB && !modern && grid {
 		return
 	}
 	for i := range stops {
@@ -668,6 +670,10 @@ func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor
 		case current:
 		case ex.src.space != 0:
 			src = ex.src
+		case ex.pol.space == SpaceHSL:
+			src.p = blinkHSLToSRGB(ex.pol.p[0], ex.pol.p[1], ex.pol.p[2])
+		case ex.pol.space == SpaceHWB:
+			src.p = blinkHWBToSRGB(ex.pol.p[0], ex.pol.p[1], ex.pol.p[2])
 		case ex.set:
 			src.p = vec3{float32(ex.v[0] / 255), float32(ex.v[1] / 255), float32(ex.v[2] / 255)}
 		}

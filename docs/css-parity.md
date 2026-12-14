@@ -477,6 +477,12 @@ Each test:
   `lab()`, `lch()`, `oklab()` and `oklch()` draw as in Chrome, as do
   `color-mix()`, palette-mix() and gradients in any of those spaces, and
   getComputedStyle writes such colors back in their space as Chrome does.
+  A gradient stop whose hue is powerless in an `lch` or `oklch` gradient
+  (chroma at most 0.02) takes its neighbors' hues as Blink gives them to
+  Skia, and `hsl()`, `hwb()` and fractional `rgb()` stops keep the
+  fractions Blink keeps (`TestColorSpacesChrome`). A radial gradient of no
+  width or no height is drawn dithered, where Chrome fills it with its last
+  color, so its pixels are a level off.
   Relative colors (`oklch(from red l c h)`), with math on their channels,
   compute, serialize and draw as in Chrome.
 - `round()`, `mod()`, `rem()`, the trigonometric functions, `pow()`,

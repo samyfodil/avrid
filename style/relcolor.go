@@ -68,9 +68,9 @@ func (l *lengths) relativeColor(sp uint8, r *reader) (uint32, bool, bool) {
 	pol := l.exact.pol
 	if pol.space != 0 {
 		if pol.space == SpaceHSL {
-			origin = srcColor{SpaceSRGB, hslToSRGB32(pol.p[0], pol.p[1], pol.p[2])}
+			origin = srcColor{SpaceSRGB, blinkHSLToSRGB(pol.p[0], pol.p[1], pol.p[2])}
 		} else {
-			origin = srcColor{SpaceSRGB, hwbToSRGB32(pol.p[0], pol.p[1], pol.p[2])}
+			origin = srcColor{SpaceSRGB, blinkHWBToSRGB(pol.p[0], pol.p[1], pol.p[2])}
 		}
 	}
 	if sp == spaceModernSRGB {
@@ -196,10 +196,10 @@ func (l *lengths) relativeColor(sp uint8, r *reader) (uint32, bool, bool) {
 	case SpaceSRGB:
 		src = srcColor{spaceModernSRGB, vec3{float32(float64(v[0]) / 255), float32(float64(v[1]) / 255), float32(float64(v[2]) / 255)}}
 	case SpaceHSL:
-		src = srcColor{spaceModernSRGB, hslToSRGB32(v[0], v[1], v[2])}
+		src = srcColor{spaceModernSRGB, blinkHSLToSRGB(v[0], v[1], v[2])}
 		none &= 8
 	case SpaceHWB:
-		src = srcColor{spaceModernSRGB, hwbToSRGB32(v[0], v[1], v[2])}
+		src = srcColor{spaceModernSRGB, blinkHWBToSRGB(v[0], v[1], v[2])}
 		none &= 8
 	default:
 		src = srcColor{sp, v}
@@ -274,30 +274,4 @@ func (l *lengths) relChannelValue(r *reader, hue bool, base float32) (v float64,
 		}
 	}
 	return 0, false, false
-}
-
-// hslToSRGB32 is gfx::HSLToSRGB, in float.
-func hslToSRGB32(h, s, l float32) vec3 {
-	if s == 0 {
-		return vec3{l, l, l}
-	}
-	f := func(n float32) float32 {
-		k := float32(math.Mod(float64(n+h/30), 12))
-		a := s * min(l, 1-l)
-		return l - a*max(-1, min(k-3, 9-k, 1))
-	}
-	return vec3{f(0), f(8), f(4)}
-}
-
-// hwbToSRGB32 is gfx::HWBToSRGB, in float.
-func hwbToSRGB32(h, w, b float32) vec3 {
-	if w+b >= 1 {
-		g := w / (w + b)
-		return vec3{g, g, g}
-	}
-	c := hslToSRGB32(h, 1, 0.5)
-	for i := range c {
-		c[i] += w - (w+b)*c[i]
-	}
-	return c
 }

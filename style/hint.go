@@ -10,8 +10,9 @@ const spaceLegacy = 254
 // way from stop l to stop r in place of the color hint between them,
 // straight, in sRGB, with its alpha: l and r premultiplied and mixed in
 // space with hue method hue, or in legacy sRGB if the gradient names no
-// space (named false), as Color::InterpolateColors mixes them.
-func HintColor(l, r *Stop, space, hue uint8, named bool, w float32) [4]float32 {
+// space (named false), as Color::InterpolateColors mixes them; and the
+// color in space, if polar, as Blink keeps it.
+func HintColor(l, r *Stop, space, hue uint8, named bool, w float32) ([4]float32, Polar) {
 	if !named {
 		space = spaceLegacy
 	}
@@ -57,6 +58,7 @@ func HintColor(l, r *Stop, space, hue uint8, named bool, w float32) [4]float32 {
 			}
 		}
 	}
+	pol := Polar{P: p, None: hi >= 0 && none1[hi] && none2[hi]}
 	var c vec3
 	switch space {
 	case spaceLegacy:
@@ -76,7 +78,44 @@ func HintColor(l, r *Stop, space, hue uint8, named bool, w float32) [4]float32 {
 	default:
 		c = srcColor{space, p}.toSRGB()
 	}
-	return [4]float32{c[0], c[1], c[2], a}
+	return [4]float32{c[0], c[1], c[2], a}, pol
+}
+
+// Polar is a stop's color as Blink keeps it in the LCH or OKLCH space its
+// gradient is interpolated in, and whether its hue is missing there:
+// powerless, or a hint's between two stops whose hues are.
+type Polar struct {
+	P    [3]float32
+	None bool
+}
+
+// Polar is s's color as Blink converts it into polar space to interpolate
+// it.
+func (s *Stop) Polar(space uint8) Polar {
+	p, none := s.inSpace(space)
+	return Polar{P: p, None: none[2]}
+}
+
+// Resolved is the sRGB color Blink gives Skia for p with hue h in place of
+// its own, as ResolveStopColorWithMissingParams makes it: its lightness and
+// chroma clamped as Color::FromColorSpace clamps them.
+func (p Polar) Resolved(space uint8, h float32) [3]float32 {
+	c := p.P
+	top := float32(100)
+	if space == SpaceOklch {
+		top = 1
+	}
+	c[0] = min(top, max(c[0], 0))
+	c[1] = max(c[1], 0)
+	c[2] = h
+	return srcColor{space, c}.toSRGB()
+}
+
+// SRGB is s's color in sRGB as Blink gives it to Skia unconverted, as it
+// does a gradient's first stop to pad the gradient with before it.
+func (s *Stop) SRGB() [4]float32 {
+	c := s.src.toSRGB()
+	return [4]float32{c[0], c[1], c[2], s.ExactAlpha()}
 }
 
 // inSpace is s's color as Blink converts it into space to interpolate it,
@@ -87,7 +126,7 @@ func (s *Stop) inSpace(space uint8) (p vec3, none [3]bool) {
 	switch {
 	case legacy && space == spaceLegacy:
 		for k := range 3 {
-			p[k] = float32(s.Color >> (8 * k) & 0xff)
+			p[k] = float32(float64(src.p[k]) * 255)
 		}
 		return p, none
 	case src.space == space, src.space == spaceModernSRGB && space == SpaceSRGB:
@@ -124,7 +163,7 @@ func (s *Stop) inSpace(space uint8) (p vec3, none [3]bool) {
 		}
 		p = labToLch(lab[0], lab[1], lab[2])
 		p[2] = unitDegrees(p[2])
-		none[2] = p[1] <= 0.02
+		none[2] = p[1] <= achromatic
 	case SpaceOklch:
 		if src.space == SpaceOklab {
 			p = labToLch(src.p[0], src.p[1], src.p[2])
@@ -133,7 +172,7 @@ func (s *Stop) inSpace(space uint8) (p vec3, none [3]bool) {
 			p = labToLch(lab[0], lab[1], lab[2])
 			p[2] = unitDegrees(p[2])
 		}
-		none[2] = p[1] <= 0.00005
+		none[2] = p[1] <= achromatic
 	case SpaceHSL:
 		p = blinkSRGBToHSL(src.toSRGB())
 		none[0] = p[1] == 0

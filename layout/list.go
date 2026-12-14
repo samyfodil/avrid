@@ -487,44 +487,45 @@ const (
 )
 
 // SkiaT is the t Skia's raster pipeline computes at pixel (x, y) of the
-// bitmap it draws into, for g drawn with its tile's origin at (gx, gy)
-// there: the matrix Skia composes from g's and the canvas's, in its float
-// and double steps, applied with fused multiply-adds.
-func (g *Gradient) SkiaT(x, y, gx, gy int) float32 {
+// bitmap it draws into, for g drawn with its tile's origin at (gx, gy) on
+// a canvas moved by (mx, my) onto the bitmap: the matrix Skia composes
+// from g's and the canvas's, in its float and double steps, applied with
+// fused multiply-adds.
+func (g *Gradient) SkiaT(x, y, gx, gy, mx, my int) float32 {
 	px, py := float32(x)+0.5, float32(y)+0.5
 	if g.Xf != (kernels.SkMatrix{}) {
 		var t [1]float32
-		g.xfRow(t[:], x, y, gx, gy)
+		g.xfRow(t[:], x, y, gx+mx, gy+my)
 		return t[0]
 	}
-	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
 	switch g.Skia {
 	case SkiaLinear:
-		sx, kx, tx := g.linear(ox, oy)
+		sx, kx, tx := g.linear(float32(gx+mx)+g.Off[0], float32(gy+my)+g.Off[1])
 		return kernels.FMA32(px, sx, kernels.FMA32(py, kx, tx))
 	case SkiaConic:
-		return g.sweep(g.conic(ox, oy).Apply(px, py))
+		return g.sweep(g.conic(gx, gy, mx, my).Apply(px, py))
 	}
-	sx, tx, sy, ty := g.radial(ox, oy)
+	sx, tx, sy, ty := g.radial(gx, gy, mx, my)
 	u, v := kernels.FMA32(px, sx, tx), kernels.FMA32(py, sy, ty)
 	return float32(math.Sqrt(float64(float32(u*u) + float32(v*v))))
 }
 
-// SkiaRow sets ts[i] to SkiaT(x+i, y, gx, gy). It reports whether it set
-// them to one value, as it does along a vertical linear gradient's rows.
-func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy int) bool {
+// SkiaRow sets ts[i] to SkiaT(x+i, y, gx, gy, mx, my). It reports whether
+// it set them to one value, as it does along a vertical linear gradient's
+// rows.
+func (g *Gradient) SkiaRow(ts []float32, x, y, gx, gy, mx, my int) bool {
 	if g.Xf != (kernels.SkMatrix{}) {
-		g.xfRow(ts, x, y, gx, gy)
+		g.xfRow(ts, x, y, gx+mx, gy+my)
 		return false
 	}
-	ox, oy := float32(gx)+g.Off[0], float32(gy)+g.Off[1]
+	ox, oy := float32(gx+mx)+g.Off[0], float32(gy+my)+g.Off[1]
 	py := float32(y) + 0.5
 	if g.Skia == SkiaConic {
-		g.polarRow(ts, x, py, g.conic(ox, oy))
+		g.polarRow(ts, x, py, g.conic(gx, gy, mx, my))
 		return false
 	}
 	if g.Skia != SkiaLinear {
-		sx, tx, sy, ty := g.radial(ox, oy)
+		sx, tx, sy, ty := g.radial(gx, gy, mx, my)
 		v := kernels.FMA32(py, sy, ty)
 		kernels.GradientTs(ts, x, sx, tx, float32(v*v), true)
 		return false
@@ -1465,14 +1466,18 @@ func (g *Gradient) polarRow(ts []float32, x int, py float32, m kernels.SkMatrix)
 }
 
 // conic is the matrix Skia maps pixels to a SkiaConic gradient's center
-// by, drawn with its tile's origin at (ox, oy): g's Piece, if it has one,
-// rotated about the center as Blink rotates Skia's sweep, after the
-// canvas's move, inverted, then moved by the center.
-func (g *Gradient) conic(ox, oy float32) kernels.SkMatrix {
+// by, drawn with its tile's origin at (gx, gy) on a canvas moved by (mx,
+// my): g's Piece, if it has one, or else its move to its tile, as Blink
+// gives it to the shader, rotated about the center as Blink rotates
+// Skia's sweep, after the canvas's move, inverted, then moved by the
+// center.
+func (g *Gradient) conic(gx, gy, mx, my int) kernels.SkMatrix {
 	cx, cy := g.P[0], g.P[1]
-	m := kernels.SkIdentity
+	m := kernels.SkMatrix{1, 0, float32(gx), 0, 1, float32(gy)}
+	ox, oy := float32(mx)+g.Off[0], float32(my)+g.Off[1]
 	if p := g.Piece; p[0] != 0 {
 		m = kernels.SkMatrix{p[0], 0, p[2], 0, p[1], p[3]}
+		ox, oy = float32(gx+mx)+g.Off[0], float32(gy+my)+g.Off[1]
 	}
 	if g.P[2] != 0 {
 		m = kernels.SkConcat(m, kernels.SkRotate(g.P[2], cx, cy))
@@ -1495,15 +1500,18 @@ func (g *Gradient) sweep(x, y float32) float32 {
 }
 
 // radial is the matrix Skia maps pixels to a SkiaRadial gradient's unit
-// circle by, drawn with its tile's origin at (ox, oy), as x scale and move
-// and y scale and move: the ellipse scaled about its center to a circle,
-// after g's Piece if it has one, then the canvas's move, inverted, then
+// circle by, drawn with its tile's origin at (gx, gy) on a canvas moved by
+// (mx, my), as x scale and move and y scale and move: the ellipse scaled
+// about its center to a circle, after g's Piece if it has one, or else
+// its move to its tile, then the canvas's move, inverted, then
 // concatenated with the center and radius.
-func (g *Gradient) radial(ox, oy float32) (sx, tx, sy, ty float32) {
+func (g *Gradient) radial(gx, gy, mx, my int) (sx, tx, sy, ty float32) {
 	cx, cy, inv, ky := g.P[0], g.P[1], g.P[2], g.P[3]
 	ady := cy - float32(ky*cy)
-	msx, msy, mtx, mty := float32(1), ky, ox, oy+ady
+	ox, oy := float32(mx)+g.Off[0], float32(my)+g.Off[1]
+	msx, msy, mtx, mty := float32(1), ky, float32(gx)+ox, float32(ady+float32(gy))+oy
 	if p := g.Piece; p[0] != 0 {
+		ox, oy = float32(gx+mx)+g.Off[0], float32(gy+my)+g.Off[1]
 		msx, msy = p[0], float32(p[1]*ky)
 		mtx, mty = float32(p[2]+ox), float32(float32(float32(p[1]*ady)+p[3])+oy)
 	}

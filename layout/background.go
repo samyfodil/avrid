@@ -900,8 +900,11 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 	var pos [MaxStops - 2]float32
 	var cols [MaxStops - 2]uint32
 	var fc [MaxStops - 2][4]float32
+	var pol [MaxStops - 2]style.Polar
+	polar := css && (space == style.SpaceLch || space == style.SpaceOklch)
 	n := min(len(stops), 64)
 	exact, hinted := false, false
+	var front [4]float32
 	for i, st := range stops[:n] {
 		pos[i] = st.Pos/length + st.Pct/100
 		if st.Kind == style.StopAuto {
@@ -912,6 +915,12 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 		if st.Exact != 0 {
 			fc[i] = [4]float32{st.RGB[0], st.RGB[1], st.RGB[2], st.ExactAlpha()}
 			exact = true
+			if i == 0 {
+				front = st.SRGB()
+			}
+			if polar {
+				pol[i] = st.Polar(space)
+			}
 		}
 		hinted = hinted || st.Kind&style.StopHint != 0
 	}
@@ -934,7 +943,7 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 		pos[i] = max(pos[i], pos[i-1])
 	}
 	if hinted {
-		n = hintStops(stops[:n], img, pos[:], cols[:], fc[:])
+		n = hintStops(stops[:n], img, pos[:], cols[:], fc[:], pol[:])
 	}
 	g.Opaque = 1
 	for _, c := range cols[:n] {
@@ -951,9 +960,10 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 			// last color, any other its first before it and last after.
 			c := min(max(first, 0), 1)
 			if g.Repeat != 0 {
-				pos[0], cols[0], fc[0], n = c, cols[n-1], fc[n-1], 1
+				pos[0], cols[0], fc[0], pol[0], n = c, cols[n-1], fc[n-1], pol[n-1], 1
+				front = fc[0]
 			} else {
-				pos[0], pos[1], cols[1], fc[1], n = c, c, cols[n-1], fc[n-1], 2
+				pos[0], pos[1], cols[1], fc[1], pol[1], n = c, c, cols[n-1], fc[n-1], pol[n-1], 2
 			}
 		} else {
 			for i := range n {
@@ -978,9 +988,67 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 	case !css || space == style.SpaceSRGB && !exact:
 		skStops(g, pos[:n], cols[:n])
 	default:
+		if polar {
+			n = splitPowerless(pos[:], fc[:], pol[:n], space)
+		}
+		// Blink pads the gradient with its first stop's color as it was
+		// given, unconverted, unless hue goes the longer way round.
+		if pos[0] > 0 && hue != style.HueLonger && n < len(pos) {
+			copy(pos[1:n+1], pos[:n])
+			copy(fc[1:n+1], fc[:n])
+			pos[0], fc[0] = 0, front
+			n++
+		}
 		skSpaceStops(g, pos[:n], fc[:n], space, hue)
 	}
 	return first, last, spread
+}
+
+// splitPowerless gives each stop of colors fc at positions pos whose hue
+// Blink finds missing in polar space, with pol its colors there, each of
+// its neighbors' hues in turn, as two stops at its position, as
+// Gradient::FillSkiaStops does before it gives Skia the stops.
+func splitPowerless(pos []float32, fc [][4]float32, pol []style.Polar, space uint8) int {
+	n := len(pol)
+	some := false
+	for _, p := range pol {
+		some = some || p.None
+	}
+	if !some {
+		return n
+	}
+	var np [MaxStops - 2]float32
+	var nc [MaxStops - 2][4]float32
+	m := 0
+	put := func(i int, h float32, resolve bool) {
+		if m == len(np) {
+			return
+		}
+		np[m], nc[m] = pos[i], fc[i]
+		if resolve {
+			c := pol[i].Resolved(space, h)
+			nc[m] = [4]float32{c[0], c[1], c[2], fc[i][3]}
+		}
+		m++
+	}
+	for i := range n {
+		switch {
+		case !pol[i].None:
+			put(i, 0, false)
+		case n == 1:
+			put(i, 0, true)
+		default:
+			if i != 0 {
+				put(i, pol[i-1].P[2], true)
+			}
+			if i != n-1 {
+				put(i, pol[i+1].P[2], true)
+			}
+		}
+	}
+	copy(pos, np[:m])
+	copy(fc, nc[:m])
+	return m
 }
 
 // SetStops fills in g's stage for colors cols, straight RGBA, at positions
@@ -1002,21 +1070,22 @@ func (g *Gradient) SetStops(pos []float32, cols []uint32, premul bool) {
 }
 
 // hintStops puts in place of each color hint among stops, at positions pos
-// and with colors cols and, straight, fc, the stops Blink puts there
-// (ReplaceColorHintsWithColorStops): none for a hint halfway between its
-// stops, one with the color of the stop it sits on, and nine others, their
-// colors mixed in img's space along the curve that meets half and half at
-// the hint. It returns how many stops there are then, in pos, cols and fc,
-// whose room limits how many hints are kept.
-func hintStops(stops []style.Stop, img *style.Image, pos []float32, cols []uint32, fc [][4]float32) int {
+// and with colors cols, straight fc and in a polar space pol, the stops
+// Blink puts there (ReplaceColorHintsWithColorStops): none for a hint
+// halfway between its stops, one with the color of the stop it sits on,
+// and nine others, their colors mixed in img's space along the curve that
+// meets half and half at the hint. It returns how many stops there are
+// then, whose room limits how many hints are kept.
+func hintStops(stops []style.Stop, img *style.Image, pos []float32, cols []uint32, fc [][4]float32, pol []style.Polar) int {
 	n := len(stops)
 	var hp [MaxStops - 2]float32
 	var hc [MaxStops - 2]uint32
 	var hf [MaxStops - 2][4]float32
+	var hl [MaxStops - 2]style.Polar
 	near := func(a, b float32) bool { return abs32(a-b) <= 1.0/4096 }
 	m := 0
 	keep := func(i int) {
-		hp[m], hc[m], hf[m] = pos[i], cols[i], fc[i]
+		hp[m], hc[m], hf[m], hl[m] = pos[i], cols[i], fc[i], pol[i]
 		m++
 	}
 	for i := range n {
@@ -1054,16 +1123,18 @@ func hintStops(stops []style.Stop, img *style.Image, pos []float32, cols []uint3
 		for _, t := range ts {
 			w := float32(math.Pow(float64((t-left)/td), float64(e)))
 			var c [4]float32
+			var l style.Polar
 			if !math.IsInf(float64(w), 0) && w == w {
-				c = style.HintColor(&stops[i-1], &stops[i+1], img.Space, img.Hue, img.In != 0, w)
+				c, l = style.HintColor(&stops[i-1], &stops[i+1], img.Space, img.Hue, img.In != 0, w)
 			}
-			hp[m], hf[m], hc[m] = t, c, uint32(math.Round(float64(c[3])*255))<<24
+			hp[m], hf[m], hc[m], hl[m] = t, c, uint32(math.Round(float64(c[3])*255))<<24, l
 			m++
 		}
 	}
 	copy(pos, hp[:m])
 	copy(cols, hc[:m])
 	copy(fc, hf[:m])
+	copy(pol, hl[:m])
 	return m
 }
 

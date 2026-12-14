@@ -659,7 +659,7 @@ func gradientTs(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, ts []float3
 			u, v := wrap(x-int(c.X)-int(sh.Tile[0]), tw), wrap(y-int(c.Y)-int(sh.Tile[1]), th)
 			for i := 0; i < len(ts); {
 				n := min(len(ts)-i, tw-u)
-				one = g.SkiaRow(ts[i:i+n], u, v, 0, 0) && one && same(i)
+				one = g.SkiaRow(ts[i:i+n], u, v, 0, 0, 0, 0) && one && same(i)
 				i, u = i+n, 0
 			}
 			return one
@@ -671,7 +671,7 @@ func gradientTs(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, ts []float3
 			px := x + i + fr.org[0]
 			ox := fr.origin(px, 0)
 			n := min(len(ts)-i, fr.grid.TileCoreEnd(0, px)-px)
-			one = g.SkiaRow(ts[i:i+n], px-ox, py-oy, gx-ox, gy-oy) && one && same(i)
+			one = g.SkiaRow(ts[i:i+n], px-ox, py-oy, gx, gy, -ox, -oy) && one && same(i)
 			i += n
 		}
 		return one

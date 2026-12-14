@@ -552,7 +552,7 @@ func highpSample(p, in []byte, stride int, sub [4]int32, u, v float32, c uint32)
 // draw (see Gradient.Skia) is measured from its center in its radii.
 func (g *Gradient) tileT(x, y int) float32 {
 	if g.Skia != 0 {
-		return g.SkiaT(x, y, 0, 0)
+		return g.SkiaT(x, y, 0, 0, 0, 0)
 	}
 	u := (float32(x) + 0.5 - g.Piece[2]) / g.Piece[0]
 	v := (float32(y) + 0.5 - g.Piece[3]) / g.Piece[1]

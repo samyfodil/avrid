@@ -68,17 +68,18 @@ func SkInvert(m SkMatrix) (SkMatrix, bool) {
 }
 
 // SkRotate is SkMatrix::setRotate: deg degrees about (px, py), its sine
-// and cosine snapped to zero when nearly so.
+// and cosine, from the C library's sinf and cosf, snapped to zero when
+// nearly so.
 func SkRotate(deg, px, py float32) SkMatrix {
 	const perDeg = float32(math.Pi) / 180
-	rad := float64(float32(deg * perDeg))
+	rad := float32(deg * perDeg)
 	snap := func(v float32) float32 {
 		if float32(math.Abs(float64(v))) <= 1.0/4096 {
 			return 0
 		}
 		return v
 	}
-	sin, cos := snap(float32(math.Sin(rad))), snap(float32(math.Cos(rad)))
+	sin, cos := snap(Sinf(rad)), snap(Cosf(rad))
 	k := 1 - cos
 	return SkMatrix{cos, -sin, float32(sin*py) + float32(k*px), sin, cos, float32(-sin*px) + float32(k*py)}
 }

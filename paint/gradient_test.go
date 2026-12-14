@@ -65,7 +65,7 @@ func TestGradientKernel(t *testing.T) {
 func TestSkiaRow(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	for range 5000 {
-		g := &layout.Gradient{Skia: uint32(1 + r.IntN(2))}
+		g := &layout.Gradient{Skia: uint32(1 + r.IntN(3))}
 		if g.Skia == layout.SkiaLinear {
 			g.P = [4]float32{r.Float32()*0.02 - 0.01, r.Float32()*0.02 - 0.01, r.Float32() - 0.5, 0}
 			if r.IntN(4) == 0 {
@@ -73,16 +73,20 @@ func TestSkiaRow(t *testing.T) {
 			}
 		} else {
 			g.P = [4]float32{r.Float32() * 500, r.Float32() * 500, 0.001 + r.Float32()*0.05, 0.2 + r.Float32()*3}
+			if g.Skia == layout.SkiaConic {
+				g.P[2], g.Sweep = r.Float32()*720-360, [2]float32{0, 1}
+			}
 		}
 		g.Off = [2]float32{r.Float32(), r.Float32()}
 		n, x, y, gx, gy := r.IntN(300), r.IntN(2000)-200, r.IntN(2000), r.IntN(800)-100, r.IntN(800)-100
+		mx, my := -256*r.IntN(4), -256*r.IntN(4)
 		ts := make([]float32, n)
-		one := g.SkiaRow(ts, x, y, gx, gy)
+		one := g.SkiaRow(ts, x, y, gx, gy, mx, my)
 		if one != (g.Skia == layout.SkiaLinear && g.P[0] == 0) {
 			t.Fatalf("%+v: one value %v", *g, one)
 		}
 		for i, v := range ts {
-			if want := g.SkiaT(x+i, y, gx, gy); math.Float32bits(v) != math.Float32bits(want) {
+			if want := g.SkiaT(x+i, y, gx, gy, mx, my); math.Float32bits(v) != math.Float32bits(want) {
 				t.Fatalf("%+v at (%d, %d): %v, want %v", *g, x+i, y, v, want)
 			}
 		}
