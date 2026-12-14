@@ -114,8 +114,6 @@ func mixColors(space, hue uint8, c1 srcColor, a1 float32, c2 srcColor, a2 float3
 	switch space {
 	case SpaceSRGB:
 		rgb = out
-	case SpaceSRGBLinear:
-		rgb = xyzD50ToSRGB(gamutSRGB.apply(out))
 	case SpaceHSL:
 		rr, gg, bb := hslToRGB(float64(out[0]), float64(out[1])/100, float64(out[2])/100)
 		rgb = vec3{float32(rr), float32(gg), float32(bb)}
@@ -188,8 +186,11 @@ func toMixSpace(s srcColor, space uint8) (vec3, bool) {
 	switch space {
 	case SpaceSRGB:
 		return s.toSRGB(), false
-	case SpaceSRGBLinear:
-		return gamutSRGBInv.apply(s.toXYZD50()), false
+	case SpaceSRGBLinear, SpaceDisplayP3, SpaceA98RGB, SpaceProPhotoRGB, SpaceRec2020, SpaceXYZD50, SpaceXYZD65:
+		if s.space == space {
+			return s.p, false
+		}
+		return xyzD50ToRGB(space, s.toXYZD50()), false
 	case SpaceLab, SpaceLch:
 		lab := s.p
 		switch s.space {

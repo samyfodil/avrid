@@ -103,6 +103,8 @@ func (s *Stop) inSpace(space uint8) (p vec3, none [3]bool) {
 		p = src.toSRGB()
 	case SpaceSRGBLinear:
 		p = gamutSRGBInv.apply(src.toXYZD50())
+	case SpaceDisplayP3, SpaceA98RGB, SpaceProPhotoRGB, SpaceRec2020, SpaceXYZD50, SpaceXYZD65:
+		p = xyzD50ToRGB(space, src.toXYZD50())
 	case SpaceLab:
 		if src.space == SpaceLch {
 			p = lchToLab(src.p[0], src.p[1], src.p[2])

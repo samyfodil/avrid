@@ -894,7 +894,7 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 	css := img != nil
 	space, hue := uint8(style.SpaceSRGB), uint8(0)
 	if css {
-		space, hue = img.Space, img.Hue
+		space, hue = img.PaintSpace(), img.Hue
 	}
 	var pos [MaxStops - 2]float32
 	var cols [MaxStops - 2]uint32
@@ -909,7 +909,7 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 		cols[i] = st.Color
 		fc[i] = skColor(st.Color, false)
 		if st.Exact != 0 {
-			fc[i] = [4]float32{st.RGB[0], st.RGB[1], st.RGB[2], fc[i][3]}
+			fc[i] = [4]float32{st.RGB[0], st.RGB[1], st.RGB[2], st.ExactAlpha()}
 			exact = true
 		}
 		hinted = hinted || st.Kind&style.StopHint != 0

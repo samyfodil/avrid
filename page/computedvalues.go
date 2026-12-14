@@ -129,7 +129,8 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 		}
 	}
 	if img.In != 0 && img.Space != style.SpaceSRGB {
-		in := "in " + [...]string{"srgb", "srgb", "srgb-linear", "oklab", "oklch", "lab", "lch", "hsl", "hwb"}[img.Space]
+		in := "in " + [...]string{"srgb", "srgb", "srgb-linear", "oklab", "oklch", "lab", "lch", "hsl", "hwb",
+			"display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65"}[img.Space]
 		if img.Hue != style.HueShorter {
 			in += " " + [...]string{"shorter", "longer", "increasing", "decreasing"}[img.Hue] + " hue"
 		}

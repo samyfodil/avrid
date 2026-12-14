@@ -942,6 +942,9 @@ type Ext struct {
 	// Counters, on the document's style, is the page's table of counter
 	// styles (see ListCustom).
 	Counters pagemem.Ref
+	// Exact, if not 0, lists the colors given in a space other than
+	// legacy sRGB (see ExactColor).
+	Exact pagemem.Ref
 }
 
 // content-visibility values.

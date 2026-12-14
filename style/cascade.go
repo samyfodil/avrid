@@ -174,6 +174,8 @@ type computer struct {
 	table      pagemem.Vec[pagemem.Ref]
 	count      int
 	progs      pagemem.Vec[pagemem.Ref] // Calc programs, each stored once
+	exacts     pagemem.Vec[pagemem.Ref] // lists of exact colors, each stored once
+	lastExact  exactColor               // the color the cascade's applier read last
 	blobs      blobTable
 	pseudos    pseudoTable
 
@@ -331,7 +333,7 @@ type kept struct {
 	table, xtable pagemem.Vec[pagemem.Ref]
 	count, xcount int
 	cache         pagemem.Vec[cacheEntry]
-	progs         pagemem.Vec[pagemem.Ref]
+	progs, exacts pagemem.Vec[pagemem.Ref]
 	blobs         blobTable
 	pseudos       pseudoTable
 	serial        uint32
@@ -424,7 +426,7 @@ func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) 
 	c.retained = retained
 	if retained {
 		c.table, c.count, c.xtable, c.xcount = kp.table, kp.count, kp.xtable, kp.xcount
-		c.cache, c.progs, c.cs, c.blobs, c.pseudos = kp.cache, kp.progs, kp.cs, kp.blobs, kp.pseudos
+		c.cache, c.progs, c.exacts, c.cs, c.blobs, c.pseudos = kp.cache, kp.progs, kp.exacts, kp.cs, kp.blobs, kp.pseudos
 		c.serial = kp.serial
 		c.keptRoot = &kp.root
 	} else {
@@ -509,7 +511,7 @@ func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) 
 // the style cache's with size entries.
 func (c *computer) tables(size int) {
 	tabs := c.tabs
-	c.table, c.progs = pagemem.MakeVec[pagemem.Ref](tabs, 64), pagemem.NewVec[pagemem.Ref](tabs, 0)
+	c.table, c.progs, c.exacts = pagemem.MakeVec[pagemem.Ref](tabs, 64), pagemem.NewVec[pagemem.Ref](tabs, 0), pagemem.NewVec[pagemem.Ref](tabs, 0)
 	c.xtable, c.count, c.xcount = pagemem.Vec[pagemem.Ref]{}, 0, 0
 	c.cache = pagemem.MakeVec[cacheEntry](tabs, size)
 	c.blobs = newBlobTable(tabs)
@@ -524,7 +526,7 @@ func (c *computer) tables(size int) {
 func (k *Computer) keep(key uint64) {
 	c := &k.c
 	k.kept = kept{doc: c.doc, arena: c.arena, key: key, table: c.table, count: c.count, xtable: c.xtable, xcount: c.xcount,
-		cache: c.cache, progs: c.progs, blobs: c.blobs, pseudos: c.pseudos, serial: c.serial, cs: c.cs, root: c.rootEnv()}
+		cache: c.cache, progs: c.progs, exacts: c.exacts, blobs: c.blobs, pseudos: c.pseudos, serial: c.serial, cs: c.cs, root: c.rootEnv()}
 }
 
 // working makes c's working state, empty, in c.scratch.
@@ -1743,8 +1745,9 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		c.early.Deco = 0
 		c.early.Scheme = scheme
 		c.early.Writing = wm
-		c.app = applier{s: &c.early, ps: ps, x: &c.earlyX, arena: c.arena, progs: &c.progs, blobs: &c.blobs, rem: c.rem, vw: c.env.Width, vh: c.env.Height, families: c.env.Families, builtin: &c.env.Builtin, cs: &c.cs, page: c.page}
+		c.app = applier{s: &c.early, ps: ps, x: &c.earlyX, last: &c.lastExact, arena: c.arena, progs: &c.progs, blobs: &c.blobs, rem: c.rem, vw: c.env.Width, vh: c.env.Height, families: c.env.Families, builtin: &c.env.Builtin, cs: &c.cs, page: c.page}
 		a.cqUsed, a.lhUsed = &c.cqUsed, &c.lhUsed
+		a.inheritExact(c.mem, ps.X(c.mem))
 		if root {
 			c.root = a.rootUnits(ps)
 		}
@@ -1947,6 +1950,9 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		out.Decos = a.decorations(out.Decos, &d)
 	}
 	out.Flags &^= Calc
+	if a.nexact > 0 {
+		c.outX.Exact, a.xset = c.internExact(a.exacts[:a.nexact]), true
+	}
 	if a.xset {
 		if c.outX.CalcSet != 0 {
 			out.Flags |= Calc
@@ -2405,6 +2411,10 @@ func (c *computer) applyDecl(pass int, mem *pagemem.Memory, dc *css.Decl, origin
 // copyFrom sets longhand q from another style, keeping the applier's view
 // of font-size and the generated-content values in step.
 func (c *computer) copyFrom(q Prop, a *applier, src *Style, srcX *Ext) {
+	if k := exactProp(q); k != 0 {
+		e, ok := srcX.ExactColor(c.mem, k)
+		a.putExact(k, e, ok)
+	}
 	switch q {
 	case pFontSize:
 		a.sizeKeyword = false

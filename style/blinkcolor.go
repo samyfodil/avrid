@@ -87,7 +87,13 @@ func (t *tf) eval(x float32) float32 {
 }
 
 // invertExact matches Chromium's skcms::TransferFunction_invert.
-func invertExact(src *tf) tf {
+func invertExact(src *tf) tf { return invertTF(src, powf, (*tf).eval) }
+
+// skcmsInvert matches skcms_TransferFunction_invert, with skcms's
+// approximate powf, as Skia inverts a color space's transfer function.
+func skcmsInvert(src *tf) tf { return invertTF(src, skcmsPowf, (*tf).skcmsEval) }
+
+func invertTF(src *tf, powf func(x, y float32) float32, eval func(*tf, float32) float32) tf {
 	var inv tf
 	inv[4] = float32(src[3]*src[4]) + src[6]
 	if inv[4] > 0 {
@@ -102,7 +108,7 @@ func invertExact(src *tf) tf {
 	if float32(inv[1]*inv[4])+inv[2] < 0 {
 		inv[2] = -inv[1] * inv[4]
 	}
-	s := src.eval(1)
+	s := eval(src, 1)
 	sign := float32(1)
 	if s < 0 {
 		sign = -1
@@ -186,7 +192,126 @@ var (
 	oklabToLMSInv = oklabToLMS.invert()
 	d65ToD50      = adaptToD50(0.3127, 0.3290)
 	d65ToD50Inv   = d65ToD50.invert()
+
+	// The gamuts and transfer functions of SkNamedGamut and
+	// SkNamedTransferFn Blink converts color() spaces with.
+	gamutDisplayP3 = mat3{
+		{0.515102, 0.291965, 0.157153},
+		{0.241182, 0.692236, 0.0665819},
+		{-0.00104941, 0.0418818, 0.784378},
+	}
+	gamutAdobeRGB = mat3{
+		{0x9c18 / 65536.0, 0x348d / 65536.0, 0x2631 / 65536.0},
+		{0x4fa5 / 65536.0, 0xa02c / 65536.0, 0x102f / 65536.0},
+		{0x04fc / 65536.0, 0x0f95 / 65536.0, 0xbe9c / 65536.0},
+	}
+	gamutRec2020 = mat3{
+		{0.673459, 0.165661, 0.125100},
+		{0.279033, 0.675338, 0.0456288},
+		{-0.00193139, 0.0299794, 0.797162},
+	}
+	gamutProPhoto = primariesToD50(0.7347, 0.2653, 0.1596, 0.8404, 0.0366, 0.0001, 0.34567, 0.35850)
+	gamutXYZ      = mat3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+	tfLinear      = tf{1, 1, 0, 0, 0, 0, 0}
+	tf2Dot2       = tf{2.2, 1, 0, 0, 0, 0, 0}
+	tfProPhoto    = tf{1.8, 1, 0, 0, 0, 0, 0}
+	tfRec2020     = tf{2.22222, 0.909672, 0.0903276, 0.222222, 0.0812429, 0, 0}
 )
+
+// primariesToD50 matches skcms_PrimariesToXYZD50: the matrix from linear
+// RGB of primaries (rx, ry), (gx, gy), (bx, by) and white point (wx, wy)
+// to XYZ D50.
+func primariesToD50(rx, ry, gx, gy, bx, by, wx, wy float32) mat3 {
+	p := mat3{{rx, gx, bx}, {ry, gy, by}, {1 - rx - ry, 1 - gx - gy, 1 - bx - by}}
+	inv := p.invert()
+	w := inv.apply(vec3{wx / wy, 1, (1 - wx - wy) / wy})
+	d := mat3{{w[0], 0, 0}, {0, w[1], 0}, {0, 0, w[2]}}
+	toXYZ := concat(&p, &d)
+	adapt := adaptToD50(wx, wy)
+	return concat(&adapt, &toXYZ)
+}
+
+// rgbSpace is the gamut and transfer function of color() space sp but
+// sRGB, as Blink's GetSkColorSpaceParams gives them; ok if it is one.
+func rgbSpace(sp uint8) (m mat3, t tf, ok bool) {
+	switch sp {
+	case SpaceSRGBLinear:
+		return gamutSRGB, tfLinear, true
+	case SpaceDisplayP3:
+		return gamutDisplayP3, tfSRGB, true
+	case SpaceA98RGB:
+		return gamutAdobeRGB, tf2Dot2, true
+	case SpaceProPhotoRGB:
+		return gamutProPhoto, tfProPhoto, true
+	case SpaceRec2020:
+		return gamutRec2020, tfRec2020, true
+	case SpaceXYZD50:
+		return gamutXYZ, tfLinear, true
+	case SpaceXYZD65:
+		return d65ToD50, tfLinear, true
+	}
+	return mat3{}, tf{}, false
+}
+
+// SkiaRGB is how Skia's raster pipeline takes a gradient's colors between
+// sRGB and RGB interpolation space sp, as SkColorSpaceXformSteps does: sp's
+// transfer function and skcms's inverse of it, and the matrices from
+// linear sRGB to linear sp and back, column-major as its matrix_3x3 stage
+// takes them. ok is false for other spaces.
+func SkiaRGB(sp uint8) (t, inv [7]float32, from, to [9]float32, ok bool) {
+	switch sp {
+	case SpaceDisplayP3, SpaceA98RGB, SpaceProPhotoRGB, SpaceRec2020:
+	default:
+		return t, inv, from, to, false
+	}
+	m, f, _ := rgbSpace(sp)
+	mInv := m.invert()
+	fm, tm := concat(&mInv, &gamutSRGB), concat(&gamutSRGBInv, &m)
+	for r := range 3 {
+		for c := range 3 {
+			from[c*3+r], to[c*3+r] = fm[r][c], tm[r][c]
+		}
+	}
+	return f, skcmsInvert(&f), from, to, true
+}
+
+// rgbSpaceNamed is the color() space but sRGB named name, or 0.
+func rgbSpaceNamed(name []byte) uint8 {
+	switch {
+	case equalFold(name, "srgb-linear"):
+		return SpaceSRGBLinear
+	case equalFold(name, "display-p3"):
+		return SpaceDisplayP3
+	case equalFold(name, "a98-rgb"):
+		return SpaceA98RGB
+	case equalFold(name, "prophoto-rgb"):
+		return SpaceProPhotoRGB
+	case equalFold(name, "rec2020"):
+		return SpaceRec2020
+	case equalFold(name, "xyz-d50"):
+		return SpaceXYZD50
+	case equalFold(name, "xyz"), equalFold(name, "xyz-d65"):
+		return SpaceXYZD65
+	}
+	return 0
+}
+
+// xyzD50ToRGB is XYZ D50 color c in RGB color() space sp, as Blink's
+// ConvertToColorSpace converts it.
+func xyzD50ToRGB(sp uint8, c vec3) vec3 {
+	m, t, _ := rgbSpace(sp)
+	if m != gamutXYZ {
+		inv := m.invert()
+		c = inv.apply(c)
+	}
+	if t != tfLinear {
+		inv := invertExact(&t)
+		for i := range c {
+			c[i] = inv.eval(c[i])
+		}
+	}
+	return c
+}
 
 // adaptToXYZD50 matches skcms_AdaptToXYZD50: Bradford adaptation from white
 // point (wx, wy) to D50.
@@ -309,12 +434,27 @@ func (s srcColor) toXYZD50() vec3 {
 		lab := lchToLab(s.p[0], s.p[1], s.p[2])
 		return oklabToXYZD50(lab[0], lab[1], lab[2])
 	}
+	if m, t, ok := rgbSpace(s.space); ok {
+		c := s.p
+		for i := range c {
+			c[i] = t.eval(c[i])
+		}
+		return m.apply(c)
+	}
 	return srgbToXYZD50(s.p)
 }
 
 func (s srcColor) toSRGB() vec3 {
-	if s.space == SpaceSRGB || s.space == spaceModernSRGB {
+	switch s.space {
+	case SpaceSRGB, spaceModernSRGB:
 		return s.p
+	case SpaceSRGBLinear:
+		// Blink's ToSRGB, with skcms's inverse of the sRGB curve.
+		c := s.p
+		for i := range c {
+			c[i] = tfSRGBInv.skcmsEval(c[i])
+		}
+		return c
 	}
 	return xyzD50ToSRGB(s.toXYZD50())
 }
@@ -356,6 +496,8 @@ func stopSRGB(s srcColor, space uint8) vec3 {
 		lch := labToLch(lab[0], lab[1], lab[2])
 		lch[2] = unitDegrees(lch[2])
 		return srcColor{SpaceLch, lch}.toSRGB()
+	case SpaceDisplayP3, SpaceA98RGB, SpaceProPhotoRGB, SpaceRec2020, SpaceXYZD50, SpaceXYZD65:
+		return srcColor{space, xyzD50ToRGB(space, s.toXYZD50())}.toSRGB()
 	case SpaceOklch:
 		if s.space == SpaceOklab {
 			return srcColor{SpaceOklch, labToLch(s.p[0], s.p[1], s.p[2])}.toSRGB()

@@ -175,7 +175,10 @@ func (c *computed) more1(prop string) (string, bool) {
 	case "outline-offset":
 		return px(x.OutlineOffset), true
 	case "outline-color":
-		return c.current(x.OutlineColor), true
+		if x.OutlineColor == 0 {
+			return c.current(0), true
+		}
+		return c.colorOf(style.ExactOutline, keptApart(x.OutlineColor)), true
 	case "object-fit":
 		return [...]string{"fill", "contain", "cover", "none", "scale-down"}[x.Fit], true
 	case "object-position":
@@ -215,9 +218,9 @@ func (c *computed) more1(prop string) (string, bool) {
 		return "auto", true
 	case "caret-color":
 		if x.Paint.CaretSet {
-			return c.color(x.Paint.Caret), true
+			return c.colorOf(style.ExactCaret, x.Paint.Caret), true
 		}
-		return c.color(s.Color), true
+		return c.colorOf(style.ExactText, s.Color), true
 	case "accent-color":
 		a := x.Paint.AccentColor(s.Color)
 		if a == 0 {
@@ -359,9 +362,9 @@ func (c *computed) more1(prop string) (string, bool) {
 		return "auto", true
 	case "text-decoration-color":
 		if x.DecoColor == 0 {
-			return c.color(s.Color), true
+			return c.colorOf(style.ExactText, s.Color), true
 		}
-		return c.color(x.DecoColor), true
+		return c.colorOf(style.ExactDeco, keptApart(x.DecoColor)), true
 	case "background-position-x", "background-position-y", "mask-position-x", "mask-position-y":
 		i := 0
 		if strings.HasSuffix(prop, "-y") {
@@ -537,15 +540,15 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return "start", true
 	case "stop-color":
-		return c.color(x.Paint.StopColor), true
+		return c.colorOf(style.ExactStop, x.Paint.StopColor), true
 	case "stop-opacity":
 		return num(x.Paint.StopOpacity), true
 	case "flood-color":
-		return c.color(x.Paint.FloodColor), true
+		return c.colorOf(style.ExactFlood, x.Paint.FloodColor), true
 	case "flood-opacity":
 		return num(x.Paint.FloodOpacity), true
 	case "lighting-color":
-		return c.color(x.Paint.LightingColor), true
+		return c.colorOf(style.ExactLighting, x.Paint.LightingColor), true
 	case "translate":
 		if x.Transform&style.TransformMove == 0 || x.MoveProg != [2]pagemem.Ref{} {
 			if x.Transform&style.TransformMove == 0 {
@@ -707,7 +710,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return "normal", true
 	case "text-emphasis-color":
-		return c.color(s.Color), true
+		return c.colorOf(style.ExactText, s.Color), true
 	case "border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius":
 		corner := map[string]string{"border-start-start-radius": "top-left", "border-start-end-radius": "top-right",
 			"border-end-start-radius": "bottom-left", "border-end-end-radius": "bottom-right"}[prop]
@@ -788,9 +791,9 @@ var breaks = [...]string{"auto", "avoid", "column"}
 // current is color v, or currentColor if 0.
 func (c *computed) current(v uint32) string {
 	if v == 0 {
-		return c.color(c.s.Color)
+		return c.colorOf(style.ExactText, c.s.Color)
 	}
-	return c.color(v)
+	return c.color(keptApart(v))
 }
 
 func boxAlign(v style.BoxAlign, normal string) string {

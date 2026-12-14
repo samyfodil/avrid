@@ -127,9 +127,9 @@ func (c *computed) value(prop string) string {
 	}
 	if side, ok := sideOf(prop, "border-", "-color"); ok {
 		if s.BorderColor[side] == 0 {
-			return c.color(s.Color)
+			return c.colorOf(style.ExactText, s.Color)
 		}
-		return c.color(s.BorderColor[side])
+		return c.colorOf(style.ExactBorderTop+uint8(side), keptApart(s.BorderColor[side]))
 	}
 	if side, ok := sideOf(prop, "", ""); ok {
 		return c.inset(side)
@@ -159,9 +159,9 @@ func (c *computed) value(prop string) string {
 		}
 		return "visible"
 	case "color":
-		return c.color(s.Color)
+		return c.colorOf(style.ExactText, s.Color)
 	case "background-color":
-		return c.color(s.Background)
+		return c.colorOf(style.ExactBackground, s.Background)
 	case "background-image":
 		return c.images(s.BgImage)
 	case "list-style-image":
@@ -474,6 +474,24 @@ func (c *computed) reported() *style.Style {
 	s := *c.s
 	s.Display, s.Position, s.Float = x.BrDisplay, x.BrPosition, x.BrFloat
 	return &s
+}
+
+// colorOf serializes color v of the property whose exact color is prop:
+// as it was given, if not as a legacy sRGB color.
+func (c *computed) colorOf(prop uint8, v uint32) string {
+	if e, ok := c.x.ExactColor(c.n.p.mem, prop); ok {
+		return e.CSS()
+	}
+	return c.color(v)
+}
+
+// keptApart is border, outline or decoration color v, which keeps
+// transparent apart from currentColor as 1.
+func keptApart(v uint32) uint32 {
+	if v == 1 {
+		return 0
+	}
+	return v
 }
 
 // color serializes RGBA v.

@@ -101,6 +101,31 @@ func matrix3x3(c *[4]float32, m *[9]float32) {
 	c[2] = kernels.FMA32(r, m[2], kernels.FMA32(g, m[5], float32(b*m[8])))
 }
 
+// skRGB holds, for each RGB space a gradient is interpolated in but sRGB
+// and sRGB-linear, how Skia takes its colors there and back.
+var skRGB = func() (t [style.SpaceRec2020 + 1]*rgbSteps) {
+	for sp := range t {
+		s := new(rgbSteps)
+		var ok bool
+		if s.tf, s.inv, s.from, s.to, ok = style.SkiaRGB(uint8(sp)); ok {
+			t[sp] = s
+		}
+	}
+	return t
+}()
+
+type rgbSteps struct {
+	tf, inv  [7]float32
+	from, to [9]float32
+}
+
+func rgbSpace(space uint8) *rgbSteps {
+	if int(space) < len(skRGB) {
+		return skRGB[space]
+	}
+	return nil
+}
+
 func polarSpace(space uint8) bool {
 	return space == style.SpaceOklch || space == style.SpaceLch || space == style.SpaceHSL || space == style.SpaceHWB
 }
@@ -110,6 +135,16 @@ func polarSpace(space uint8) bool {
 // space, then into the space itself; it reports whether the color's hue,
 // if the space has one, is powerless.
 func toSpace(c [4]float32, space uint8) ([4]float32, bool) {
+	if s := rgbSpace(space); s != nil {
+		for k := range 3 {
+			c[k] = parametric(c[k], &srgbTF)
+		}
+		matrix3x3(&c, &s.from)
+		for k := range 3 {
+			c[k] = parametric(c[k], &s.inv)
+		}
+		return c, false
+	}
 	switch space {
 	case style.SpaceSRGBLinear, style.SpaceOklab, style.SpaceOklch, style.SpaceLab, style.SpaceLch:
 		for k := range 3 {
@@ -348,6 +383,12 @@ func (g *Gradient) toSRGB(c [4]float32) [4]float32 {
 		}
 		if space == style.SpaceLab || space == style.SpaceLch {
 			matrix3x3(&c, &xyzToSRGB)
+		}
+		if s := rgbSpace(space); s != nil {
+			for k := range 3 {
+				c[k] = parametric(c[k], &s.tf)
+			}
+			matrix3x3(&c, &s.to)
 		}
 		for k := range 3 {
 			c[k] = parametric(c[k], &srgbTFInv)

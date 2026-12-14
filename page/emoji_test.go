@@ -137,6 +137,10 @@ func TestCOLRv1VarChrome(t *testing.T) { emojiPageOff(t, "colrv1var", 620, 660, 
 // another family, a missing one) and palette-mix().
 func TestFontPaletteChrome(t *testing.T) { emojiPage(t, "palette", 580, 350) }
 
+// TestPaletteMixSpacesChrome draws color glyphs in palettes palette-mix()
+// mixes in the wide-gamut RGB and XYZ spaces, as Chrome 143 does.
+func TestPaletteMixSpacesChrome(t *testing.T) { emojiPage(t, "palettemix", 700, 200) }
+
 // TestFontPaletteComputed checks getComputedStyle's font-palette against
 // Chrome 143's: an invalid value keeps the inherited one, and
 // palette-mix() is written back with the percentages Blink keeps, a mix

@@ -472,9 +472,13 @@ Each test:
   compute and serialize as in Chrome, and pick the palette a web font's color
   glyphs are drawn in as Chrome does; the `font` shorthand leaves it, as in
   Chrome.
-- The `color()` function (`srgb`, `display-p3`, `rec2020`, `xyz` and the
-  other predefined spaces) is not parsed, so a declaration using it is
-  dropped.
+- `color()` in its predefined spaces (`srgb`, `srgb-linear`, `display-p3`,
+  `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50`, `xyz-d65`),
+  `lab()`, `lch()`, `oklab()` and `oklch()` draw as in Chrome, as do
+  `color-mix()`, palette-mix() and gradients in any of those spaces, and
+  getComputedStyle writes such colors back in their space as Chrome does.
+  Relative color syntax (`oklch(from red l c h)`) is not parsed, so a
+  declaration using it is dropped.
 - Math functions that mix percentages with lengths (`calc()`, `min()`, `max()`,
   `clamp()`) work in sizes, margins, paddings and insets, except on inline
   spans, which use their value for a zero percentage base. `calc()` of both

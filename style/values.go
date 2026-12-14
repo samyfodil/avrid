@@ -125,7 +125,9 @@ func matching(t []css.Token, i int) int {
 type lengths struct {
 	// exact gets the last color function's channels unrounded, 0 to 255,
 	// as Blink keeps them.
-	exact           exactColor
+	exact exactColor
+	// sink, if not nil, gets exact as a color is read.
+	sink            *exactColor
 	em, rem, vw, vh float32
 	vertical        bool // vi and vb are the viewport's height and width
 	cqw, cqh        float32
@@ -764,9 +766,12 @@ func toByte(f float64) uint32 { return uint32(max(0, min(255, f+0.5))) }
 type exactColor struct {
 	v   [4]float64
 	set bool
-	// src, for a lab(), lch(), oklab() or oklch() color, is its space
-	// and parameters as Blink keeps them; its space is 0 for others.
-	src srcColor
+	// src, for a lab(), lch(), oklab(), oklch(), color() or color-mix()
+	// color, is its space and parameters as Blink keeps them; its space
+	// is 0 for others. none has a bit for each parameter that is none,
+	// alpha's 8.
+	src  srcColor
+	none uint8
 }
 
 // keep records the channels r, g and b, 0 to 255, and alpha a, 0 to 1, of
@@ -778,6 +783,18 @@ func (l *lengths) keep(r, g, b, a float64) {
 
 // color reads a color. current is set for currentColor.
 func (l *lengths) color(r *reader) (c uint32, current, ok bool) {
+	l.exact = exactColor{}
+	c, current, ok = l.readColor(r)
+	if l.sink != nil {
+		*l.sink = l.exact
+		if !ok || current {
+			*l.sink = exactColor{}
+		}
+	}
+	return c, current, ok
+}
+
+func (l *lengths) readColor(r *reader) (c uint32, current, ok bool) {
 	t := r.peek()
 	if t == nil {
 		return 0, false, false
@@ -1002,13 +1019,26 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 			pctScale = [3]float64{100, 150, 0}
 		}
 		var v [3]float64
+		var none uint8
 		for i := range 3 {
 			switch ch[i].kind {
 			case argPercent:
 				v[i] = ch[i].v / 100 * pctScale[i]
 			case argNumber, argAngle:
 				v[i] = ch[i].v
+			case argNone:
+				none |= 1 << i
 			}
+		}
+		if ch[3].kind == argNone {
+			none |= 8
+		}
+		// As Blink parses them: lightness from 0 to 100, or 1 in Oklab,
+		// chroma not below 0 and the hue in [0, 360).
+		v[0] = max(0, min(v[0], pctScale[0]))
+		if polar {
+			v[1] = max(v[1], 0)
+			v[2] = float64(unitDegrees(float32(v[2])))
 		}
 		sp := uint8(SpaceLab)
 		switch {
@@ -1019,7 +1049,7 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 		case polar:
 			sp = SpaceLch
 		}
-		l.exact.src = srcColor{sp, vec3{float32(v[0]), float32(v[1]), float32(v[2])}}
+		l.exact.src, l.exact.none = srcColor{sp, vec3{float32(v[0]), float32(v[1]), float32(v[2])}}, none
 		L, a, b := v[0], v[1], v[2]
 		if polar {
 			hr := v[2] * math.Pi / 180
@@ -1033,11 +1063,14 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 		}
 		l.keep(rr*255, gg*255, bb*255, alpha(ch[3]))
 		return rgba(toByte(float64(rr*255)), toByte(float64(gg*255)), toByte(float64(bb*255)), alpha(ch[3])), false, true
+	case equalFold(name, "color"):
+		return l.colorSpaceFunc(r)
 	case equalFold(name, "color-mix"):
 		c, ok := l.colorMix(r)
 		return c, false, ok
 	case equalFold(name, "light-dark"):
 		c, current, ok := l.color(r)
+		ex := l.exact
 		if !ok || !r.comma() {
 			return 0, false, false
 		}
@@ -1048,9 +1081,54 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 		if l.scheme == SchemeDark {
 			return d, dcurrent, true
 		}
+		l.exact = ex
 		return c, current, true
 	}
 	return 0, false, false
+}
+
+// colorSpaceFunc reads the arguments of color(): a predefined color space
+// and its three parameters, numbers or percentages of 1, unclamped, as
+// Blink keeps them.
+func (l *lengths) colorSpaceFunc(r *reader) (uint32, bool, bool) {
+	t := r.peek()
+	if t == nil || t.Kind != css.Ident {
+		return 0, false, false
+	}
+	sp := uint8(spaceModernSRGB)
+	if name := r.text(t); !equalFold(name, "srgb") {
+		if sp = rgbSpaceNamed(name); sp == 0 {
+			return 0, false, false
+		}
+	}
+	r.i++
+	ch, legacy, ok := l.colorArgs(r)
+	if !ok || legacy {
+		return 0, false, false
+	}
+	var p vec3
+	var none uint8
+	for i := range 3 {
+		switch ch[i].kind {
+		case argPercent:
+			p[i] = float32(ch[i].v / 100)
+		case argNumber:
+			p[i] = float32(ch[i].v)
+		case argNone:
+			none |= 1 << i
+		default:
+			return 0, false, false
+		}
+	}
+	if ch[3].kind == argNone {
+		none |= 8
+	}
+	src := srcColor{sp, p}
+	l.exact.src, l.exact.none = src, none
+	c := src.toSRGB()
+	a := alpha(ch[3])
+	l.keep(float64(c[0])*255, float64(c[1])*255, float64(c[2])*255, a)
+	return rgba(toByte(float64(c[0])*255), toByte(float64(c[1])*255), toByte(float64(c[2])*255), a), false, true
 }
 
 func hslToRGB(h, s, l float64) (float64, float64, float64) {

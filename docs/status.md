@@ -119,8 +119,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   elements their selectors can reach.
 - A COLR glyph's text shadow takes its coverage from the glyph in opaque black and its first
   palette, where Chrome's takes the alpha of the text color and the palette `font-palette`
-  picks. `font-palette` does not animate, and palette-mix() mixes in the wide-gamut RGB spaces
-  (display-p3, a98-rgb, prophoto-rgb, rec2020) as in sRGB.
+  picks. `font-palette` does not animate.
 - Chrome on macOS draws Apple Color Emoji through CoreText, about an eighth of an em lower than
   the sbix table places its images, where avrid draws them, and larger below 26px (a 20px
   image at 16px).
@@ -146,6 +145,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   scale, and a moved layer of rounded boxes draws a pixel of each a level off a fresh layout's.
   A layer drawn through a clip steps its samples from the clip's left edge, so pixels of the
   same layer behind clips that start elsewhere can differ by a level.
+- A conic gradient draws a few pixels a level off Chrome's at some box sizes.
 - A pill with a 1px border, a box shadow or a rounded clip around it draws a pixel or two at its
   corners a level or two off.
 - Where draws overlap at the antialiased edge of a rounded overflow clip, what the clip holds is

@@ -20,22 +20,31 @@ type tokens struct {
 
 // applier applies declarations to one element's style.
 type applier struct {
-	page      uint8 // the root element's Scheme, which the highlight colors follow
-	colorSet  bool  // color was declared
-	s, ps, ua *Style
-	x, uaX    *Ext                      // s's and ua's Ext properties
-	xset      bool                      // x was written
-	arena     *pagemem.Arena            // receives background images; nil only checks values
-	progs     *pagemem.Vec[pagemem.Ref] // the Calc programs in arena
-	blobs     *blobTable                // the records in arena, nil to keep each
-	mark      pagemem.Mark              // arena before alloc
-	rem       float32
-	vw, vh    float32
-	cqw, cqh  float32 // the sizes container units are relative to
-	cqUsed    *bool
-	lhUsed    *bool
-	lh, plh   float32 // the element's line height and its parent's, once lh is in use
-	root      rootUnits
+	page     uint8 // the root element's Scheme, which the highlight colors follow
+	colorSet bool  // color was declared
+	// last, if not nil, gets the color the applier read last, as Blink
+	// keeps it, and exacts holds the exact colors of the style's
+	// properties, in the order of their Prop.
+	last   *exactColor
+	exacts [maxExact]ExactColor
+	nexact int
+	// parentText is the parent's exact color, if parentTextOK.
+	parentText   ExactColor
+	parentTextOK bool
+	s, ps, ua    *Style
+	x, uaX       *Ext                      // s's and ua's Ext properties
+	xset         bool                      // x was written
+	arena        *pagemem.Arena            // receives background images; nil only checks values
+	progs        *pagemem.Vec[pagemem.Ref] // the Calc programs in arena
+	blobs        *blobTable                // the records in arena, nil to keep each
+	mark         pagemem.Mark              // arena before alloc
+	rem          float32
+	vw, vh       float32
+	cqw, cqh     float32 // the sizes container units are relative to
+	cqUsed       *bool
+	lhUsed       *bool
+	lh, plh      float32 // the element's line height and its parent's, once lh is in use
+	root         rootUnits
 
 	sizeKeyword bool // font-size is a keyword, medium, small and so on
 	sizeMath    bool // font-size is math, which the cascade resolves once math-depth is known
@@ -73,7 +82,7 @@ func (a *applier) ext() *Ext {
 }
 
 func (a *applier) lengths(em float32) lengths {
-	l := lengths{em: em, rem: a.rem, vw: a.vw, vh: a.vh, cqw: a.cqw, cqh: a.cqh, cqUsed: a.cqUsed,
+	l := lengths{sink: a.last, em: em, rem: a.rem, vw: a.vw, vh: a.vh, cqw: a.cqw, cqh: a.cqh, cqUsed: a.cqUsed,
 		scheme: a.s.Scheme, page: a.page, vertical: a.s.Vertical(), current: a.currentColor(), hasCurrent: true}
 	face, gen := a.face, a.gen
 	if !a.late {
@@ -173,6 +182,9 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 	if r.done() {
 		return false
 	}
+	if a.last != nil {
+		*a.last = exactColor{}
+	}
 	s := a.s
 	l := a.lengths(a.emSize())
 	switch p {
@@ -201,6 +213,9 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		if current {
 			c = a.ps.Color
+			a.putExact(ExactText, a.parentText, a.parentTextOK)
+		} else {
+			a.noteExact(ExactText, false)
 		}
 		s.Color, a.colorSet = c, true
 		return true
@@ -213,6 +228,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			c = a.currentColor()
 		}
 		s.Background = c
+		a.noteExact(ExactBackground, current)
 		return true
 	case pFontSize:
 		return a.fontSize(&r) && r.done()
@@ -461,6 +477,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			return false
 		}
 		a.ext().DecoColor = c
+		a.noteExact(ExactDeco, false)
 		return true
 	case pTextDecoration:
 		return a.textDecoration(&r)
@@ -595,6 +612,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			return false
 		}
 		s.BorderColor[p-pBorderTopColor] = c
+		a.noteExact(ExactBorderTop+uint8(p-pBorderTopColor), false)
 		return true
 	case pMargin, pMarginBlock, pMarginInline:
 		return a.boxSides(p, &r)
@@ -785,6 +803,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 				return false
 			}
 			a.ext().Paint.Caret, a.ext().Paint.CaretSet = 0, false
+			a.putExact(ExactCaret, ExactColor{}, false)
 			return true
 		}
 		c, current, ok := l.color(&r)
@@ -792,6 +811,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			return false
 		}
 		a.ext().Paint.Caret, a.ext().Paint.CaretSet = c, !current
+		a.noteExact(ExactCaret, false)
 		return true
 	case pAppearance:
 		w, ok := r.ident()
@@ -1022,6 +1042,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		default:
 			a.ext().Paint.StopColor = c
 		}
+		a.noteExact(exactProp(p), current)
 		return true
 	case pColorInterpFilters:
 		w, ok := r.ident()
@@ -3101,6 +3122,8 @@ func (a *applier) textDecoration(r *reader) bool {
 	var color uint32
 	thick := float32(Auto)
 	var haveLine, haveStyle, haveColor, haveThick bool
+	var ex ExactColor
+	var exOK bool
 	for !r.done() {
 		save := r.i
 		if !haveLine {
@@ -3126,6 +3149,7 @@ func (a *applier) textDecoration(r *reader) bool {
 		if !haveColor {
 			if c, ok := a.borderColor(r); ok {
 				color, haveColor = c, true
+				ex, exOK = a.took(false)
 				continue
 			}
 		}
@@ -3135,6 +3159,7 @@ func (a *applier) textDecoration(r *reader) bool {
 	if color != a.x.DecoColor {
 		a.ext().DecoColor = color
 	}
+	a.putExact(ExactDeco, ex, exOK)
 	if thick != a.x.DecoThick {
 		a.ext().DecoThick = thick
 	}
@@ -3579,6 +3604,7 @@ func (a *applier) side(p Prop, side int, r *reader) bool {
 		c, ok := a.borderColor(r)
 		if ok {
 			s.BorderColor[side] = c
+			a.noteExact(ExactBorderTop+uint8(side), false)
 		}
 		return ok
 	}
@@ -3614,6 +3640,8 @@ func (a *applier) border(p Prop, r *reader) bool {
 	var w float32 = 3
 	bs, c := BorderNone, uint32(0)
 	var haveW, haveS, haveC bool
+	var ex ExactColor
+	var exOK bool
 	for !r.done() {
 		if !haveW {
 			if v, ok := a.lineWidth(r); ok {
@@ -3630,6 +3658,7 @@ func (a *applier) border(p Prop, r *reader) bool {
 		if !haveC {
 			if v, ok := a.borderColor(r); ok {
 				c, haveC = v, true
+				ex, exOK = a.took(false)
 				continue
 			}
 		}
@@ -3648,6 +3677,7 @@ func (a *applier) border(p Prop, r *reader) bool {
 			a.s.SideStyle[side] = bs
 		case lp >= pBorderTopColor && lp <= pBorderLeftColor:
 			a.s.BorderColor[side] = c
+			a.putExact(ExactBorderTop+uint8(side), ex, exOK)
 		}
 	}
 	if p == pBorder && a.x.BorderImage != InitialBorderImage {
@@ -3988,6 +4018,8 @@ func (a *applier) breakProp(p Prop, r *reader) bool {
 func (a *applier) outline(p Prop, r *reader) bool {
 	w, bs, c := float32(3), BorderNone, uint32(0)
 	var haveW, haveS, haveC bool
+	var ex ExactColor
+	var exOK bool
 	for !r.done() {
 		if !haveW && p != pOutlineStyle && p != pOutlineColor {
 			if v, ok := a.lineWidth(r); ok {
@@ -4015,6 +4047,7 @@ func (a *applier) outline(p Prop, r *reader) bool {
 			}
 			if v, ok := a.borderColor(r); ok {
 				c, haveC = v, true
+				ex, exOK = a.took(false)
 				continue
 			}
 		}
@@ -4032,6 +4065,7 @@ func (a *applier) outline(p Prop, r *reader) bool {
 	}
 	if p == pOutline || p == pOutlineColor {
 		x.OutlineColor = c
+		a.putExact(ExactOutline, ex, exOK)
 	}
 	return true
 }
@@ -4864,6 +4898,8 @@ func overflow(r *reader) (uint8, bool) {
 func (a *applier) background(r *reader) bool {
 	var ls [8]bgLayer
 	var refs [8]pagemem.Ref
+	var bgEx ExactColor
+	var bgExOK bool
 	n := 0
 	color := uint32(0)
 	for {
@@ -4881,6 +4917,7 @@ func (a *applier) background(r *reader) bool {
 				return false
 			}
 			color = l.color
+			bgEx, bgExOK = l.exact, l.exactOK
 		}
 		if last {
 			break
@@ -4892,6 +4929,7 @@ func (a *applier) background(r *reader) bool {
 	s := a.s
 	s.BgImage = a.layers(refs[:min(n, len(refs))])
 	s.Background = color
+	a.putExact(ExactBackground, bgEx, bgExOK)
 	top, ex := &ls[0], a.ext()
 	ex.BgPos, ex.BgPosPct, ex.BgSize, ex.BgSizePct = top.pos, top.pct, top.size, top.sizePct
 	ex.BgFlags = top.flags
@@ -4960,6 +4998,7 @@ func (a *applier) bgLayer(r *reader, l *bgLayer) bool {
 					c = a.currentColor()
 				}
 				l.color, l.colorSet = c, true
+				l.exact, l.exactOK = a.took(current)
 				continue
 			}
 		}

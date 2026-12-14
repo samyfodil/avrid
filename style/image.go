@@ -87,6 +87,15 @@ type Stop struct {
 	alpha float32
 }
 
+// ExactAlpha is the alpha Blink gives Skia with the stop's RGB: a legacy
+// color's in 8 bits, any other's as it was given.
+func (s *Stop) ExactAlpha() float32 {
+	if s.src.space == SpaceSRGB {
+		return float32(s.Color>>24) / 255
+	}
+	return s.alpha
+}
+
 // Color spaces a gradient's stops are interpolated in. SpaceAuto is
 // SpaceSRGB if all of them are legacy sRGB colors and SpaceOklab if not.
 const (
@@ -99,6 +108,14 @@ const (
 	SpaceLch
 	SpaceHSL
 	SpaceHWB
+	// The spaces of color() but sRGB and sRGB-linear. A gradient is drawn
+	// interpolated in sRGB-linear for XYZ (see PaintSpace).
+	SpaceDisplayP3
+	SpaceA98RGB
+	SpaceProPhotoRGB
+	SpaceRec2020
+	SpaceXYZD50
+	SpaceXYZD65
 )
 
 // Hue interpolation methods.
@@ -296,6 +313,16 @@ func (a *applier) interpolation(r *reader, img *Image) (in, ok bool) {
 	return true, ok
 }
 
+// PaintSpace is the space img's stops are interpolated in when drawn: its
+// Space, but sRGB-linear for XYZ, as interpolation in any linear RGB space
+// is the same.
+func (img *Image) PaintSpace() uint8 {
+	if img.Space == SpaceXYZD50 || img.Space == SpaceXYZD65 {
+		return SpaceSRGBLinear
+	}
+	return img.Space
+}
+
 // interpolationMethod reads what follows "in" in a color interpolation
 // method: a color space and, for a polar one, a hue interpolation method.
 func interpolationMethod(r *reader) (space, hue uint8, ok bool) {
@@ -307,12 +334,9 @@ func interpolationMethod(r *reader) (space, hue uint8, ok bool) {
 	name := r.text(t)
 	polar := false
 	switch {
-	case equalFold(name, "srgb"), equalFold(name, "display-p3"), equalFold(name, "a98-rgb"),
-		equalFold(name, "prophoto-rgb"), equalFold(name, "rec2020"):
-		// The wide gamut RGB spaces are interpolated as sRGB.
+	case equalFold(name, "srgb"):
 		space = SpaceSRGB
-	case equalFold(name, "srgb-linear"), equalFold(name, "xyz"), equalFold(name, "xyz-d50"), equalFold(name, "xyz-d65"):
-		// Interpolation in any linear RGB space is the same.
+	case equalFold(name, "srgb-linear"):
 		space = SpaceSRGBLinear
 	case equalFold(name, "oklab"):
 		space = SpaceOklab
@@ -327,7 +351,9 @@ func interpolationMethod(r *reader) (space, hue uint8, ok bool) {
 	case equalFold(name, "hwb"):
 		space, polar = SpaceHWB, true
 	default:
-		return 0, 0, false
+		if space = rgbSpaceNamed(name); space == 0 {
+			return 0, 0, false
+		}
 	}
 	if !polar {
 		return space, HueShorter, true
@@ -688,6 +714,8 @@ type bgLayer struct {
 	flags      uint32
 	color      uint32
 	colorSet   bool
+	exact      ExactColor
+	exactOK    bool
 	imageSet   bool
 	posSet     bool
 	sizeSet    bool
