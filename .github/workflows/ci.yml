@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch or pull request replaces its run: GitHub keeps
+# only one waiting anyway.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   check:
