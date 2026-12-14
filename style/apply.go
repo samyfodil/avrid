@@ -720,15 +720,11 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 	case pBreakBefore, pBreakAfter, pBreakInside, pPageBreakBefore, pPageBreakAfter, pPageBreakInside:
 		return a.breakProp(p, &r)
 	case pOrphans, pWidows:
-		t := r.peek()
-		if t.Kind != css.Number || t.Flag&css.FlagInteger == 0 || t.Num < 1 {
+		n, calc, ok := l.integer(&r)
+		if !ok || n < 1 && !calc || !r.done() {
 			return false
 		}
-		r.i++
-		if !r.done() {
-			return false
-		}
-		v := uint32(min(t.Num, 1<<31))
+		v := uint32(max(1, min(n, math.MaxInt16)))
 		if p == pOrphans {
 			a.ext().Orphans = v
 		} else {
@@ -840,12 +836,13 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		a.ext().Ellipsis = ellipsis
 		return true
 	case pLineClamp:
-		n := 0
+		n := 0.0
 		if !r.keyword("none") {
-			var ok bool
-			if n, ok = r.integer(); !ok || n < 1 {
+			v, calc, ok := l.integer(&r)
+			if !ok || v < 1 && !calc {
 				return false
 			}
+			n = max(1, v)
 		}
 		if !r.done() {
 			return false
@@ -1534,17 +1531,13 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			s.ZIndex = 0
 			return r.done()
 		}
-		t := r.peek()
-		if t.Kind == css.Number && t.Flag&css.FlagInteger != 0 {
-			r.i++
-			if !r.done() {
-				return false
-			}
-			s.ZIndex = int32(max(-1<<31, min(t.Num, 1<<31-1)))
-			s.Flags &^= ZAuto
-			return true
+		v, _, ok := l.integer(&r)
+		if !ok || !r.done() {
+			return false
 		}
-		return false
+		s.ZIndex = int32(max(-1<<31, min(v, 1<<31-1)))
+		s.Flags &^= ZAuto
+		return true
 	case pOpacity:
 		t := r.peek()
 		var v float64
@@ -1828,15 +1821,11 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		x.FitPos, x.FitPosPct, x.FitPosSet, x.FitPosFlags = l.pos, l.pct, true, l.flags&bgPos
 		return true
 	case pOrder:
-		t := r.peek()
-		if t.Kind != css.Number || t.Flag&css.FlagInteger == 0 {
+		v, _, ok := l.integer(&r)
+		if !ok || !r.done() {
 			return false
 		}
-		r.i++
-		if !r.done() {
-			return false
-		}
-		a.ext().Order = int32(max(-1<<31, min(t.Num, 1<<31-1)))
+		a.ext().Order = int32(max(-1<<31, min(v, 1<<31-1)))
 		return true
 	case pJustifyContent, pAlignItems, pAlignSelf, pAlignContent, pJustifyItems, pJustifySelf:
 		v, ok := boxAlign(p, &r)
@@ -1978,7 +1967,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		a.quotes = tokens{mem, toks}
 		return true
 	case pCounterReset, pCounterIncrement, pCounterSet:
-		if !validCounters(&r) {
+		if !validCounters(&r, &l) {
 			return false
 		}
 		switch p {
@@ -2655,8 +2644,14 @@ func (a *applier) fontWeight(r *reader) (uint16, bool) {
 		return 0, false
 	}
 	l := a.lengths(a.emSize())
+	fn := r.peek().Kind == css.Function
 	n, ok := l.number(r)
-	if !ok || n < 1 || n > 1000 {
+	switch {
+	case !ok:
+		return 0, false
+	case fn:
+		n = max(1, min(n, 1000))
+	case n < 1 || n > 1000:
 		return 0, false
 	}
 	return uint16(n + 0.5), true
@@ -3897,13 +3892,14 @@ func (a *applier) columns(p Prop, r *reader) bool {
 		if r.keyword("auto") {
 			continue
 		}
-		if t := r.peek(); !haveC && p != pColumnWidth && t.Kind == css.Number && t.Flag&css.FlagInteger != 0 {
-			if t.Num < 1 {
-				return false
+		if !haveC && p != pColumnWidth {
+			if v, calc, ok := l.integer(r); ok {
+				if v < 1 && !calc {
+					return false
+				}
+				count, haveC = uint32(max(1, min(v, math.MaxUint16))), true
+				continue
 			}
-			r.i++
-			count, haveC = uint32(min(t.Num, 1<<16)), true
-			continue
 		}
 		if haveW || p == pColumnCount {
 			return false
@@ -5201,7 +5197,7 @@ func validQuotes(r *reader) bool {
 	return n > 0 && n%2 == 0
 }
 
-func validCounters(r *reader) bool {
+func validCounters(r *reader, l *lengths) bool {
 	if r.keyword("none") {
 		return r.done()
 	}
@@ -5212,11 +5208,10 @@ func validCounters(r *reader) bool {
 			equalFold(w, "unset") || equalFold(w, "default") {
 			return false
 		}
-		if t := r.peek(); t != nil && t.Kind == css.Number {
-			if t.Flag&css.FlagInteger == 0 {
+		if t := r.peek(); t != nil && (t.Kind == css.Number || t.Kind == css.Function) {
+			if _, _, ok := l.integer(r); !ok {
 				return false
 			}
-			r.i++
 		}
 		n++
 	}
@@ -5528,6 +5523,7 @@ func (a *applier) featureSettings(r *reader) bool {
 		a.setFontVariants(a.s.Caps, a.x.Paint.Ligatures, a.x.Paint.Kerning, 0)
 		return true
 	}
+	l := a.lengths(a.emSize())
 	var list [64]FontFeature
 	n := 0
 	for {
@@ -5548,9 +5544,8 @@ func (a *applier) featureSettings(r *reader) bool {
 			k = k<<8 | uint32(c)
 		}
 		v := int32(1)
-		if t := r.peek(); t != nil && t.Kind == css.Number && t.Flag&css.FlagInteger != 0 {
-			r.i++
-			v = int32(max(min(t.Num, math.MaxInt32), math.MinInt32))
+		if x, _, ok := l.integer(r); ok {
+			v = int32(max(min(x, math.MaxInt32), math.MinInt32))
 		} else if r.keyword("off") {
 			v = 0
 		} else {
@@ -5816,7 +5811,8 @@ func (l *lengths) intrinsicSize(r *reader) (float32, uint8, bool) {
 
 // mathDepth reads math-depth: auto-add, add(<integer>) or an integer.
 func (a *applier) mathDepth(r *reader) bool {
-	d := int(a.ps.MathDepth)
+	l := a.lengths(a.emSize())
+	d := float64(a.ps.MathDepth)
 	if w, ok := r.ident(); ok {
 		if !equalFold(w, "auto-add") || !r.done() {
 			return false
@@ -5824,18 +5820,19 @@ func (a *applier) mathDepth(r *reader) bool {
 		if a.ps.Math&MathCompact != 0 {
 			d++
 		}
-	} else if name, args, ok := r.function(); ok {
-		n, ok := args.integer()
-		if !equalFold(name, "add") || !ok || !args.done() || !r.done() {
+	} else if t := r.peek(); t != nil && t.Kind == css.Function && equalFold(r.text(t), "add") {
+		_, args, _ := r.function()
+		n, _, ok := l.integer(&args)
+		if !ok || !args.done() || !r.done() {
 			return false
 		}
-		d += n
+		d += max(min(n, math.MaxInt32), math.MinInt32)
 	} else {
-		n, ok := r.integer()
+		n, _, ok := l.integer(r)
 		if !ok || !r.done() {
 			return false
 		}
-		d = n
+		d = max(min(n, math.MaxInt32), math.MinInt32)
 	}
 	a.s.MathDepth = int8(max(min(d, math.MaxInt8), math.MinInt8))
 	return true

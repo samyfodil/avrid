@@ -1,7 +1,6 @@
 package style
 
 import (
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,6 +104,8 @@ func (e ExactColor) CSS() string {
 	switch {
 	case e.None&8 != 0:
 		b.WriteString(" / none")
+	case e.A != e.A:
+		b.WriteString(" / NaN")
 	case e.A != 1:
 		b.WriteString(" / ")
 		b.WriteString(blinkNumber(e.A))
@@ -134,24 +135,28 @@ func exactSpaceName(sp uint8) string {
 }
 
 // blinkNumber is v to six significant digits, as WTF's AppendNumber
-// writes a float.
+// writes a float: in ECMAScript's toPrecision form, an exponent below -6
+// or from 6 written as one, keeping the trailing zeros, and no trailing
+// zeros otherwise.
 func blinkNumber(v float32) string {
 	f := float64(v)
-	if f == 0 {
+	switch {
+	case f == 0:
 		return "0"
+	case f != f:
+		return "calc(NaN)"
 	}
-	exp := int(math.Floor(math.Log10(math.Abs(f))))
-	if exp < -6 || exp >= 21 {
-		s := strconv.FormatFloat(f, 'e', 5, 64)
-		k := strings.IndexByte(s, 'e')
-		m := strings.TrimRight(strings.TrimRight(s[:k], "0"), ".")
-		n, _ := strconv.Atoi(s[k+1:])
-		return m + "e" + strconv.Itoa(n)
+	s := strconv.FormatFloat(f, 'e', 5, 64)
+	k := strings.IndexByte(s, 'e')
+	exp, _ := strconv.Atoi(s[k+1:])
+	if exp < -6 || exp >= 6 {
+		sign := "+"
+		if exp < 0 {
+			sign, exp = "-", -exp
+		}
+		return s[:k] + "e" + sign + strconv.Itoa(exp)
 	}
-	s := strconv.FormatFloat(f, 'g', 6, 64)
-	if strings.ContainsRune(s, 'e') {
-		s = strconv.FormatFloat(f, 'f', max(0, 5-exp), 64)
-	}
+	s = strconv.FormatFloat(f, 'f', 5-exp, 64)
 	if strings.IndexByte(s, '.') >= 0 {
 		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
 	}

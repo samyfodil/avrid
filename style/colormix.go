@@ -137,20 +137,30 @@ func (l *lengths) mixArg(r *reader) (srcColor, float32, float64, bool) {
 	if !ok {
 		return srcColor{}, 0, 0, false
 	}
-	l.exact = exactColor{}
-	c, current, ok := l.color(r)
-	if !ok || current && !l.hasCurrent {
+	src, a, ok := l.colorOperand(r)
+	if !ok {
 		return srcColor{}, 0, 0, false
 	}
-	if current {
-		c = l.current
-	}
-	ex := l.exact
 	if pct < 0 {
 		if pct, ok = mixPct(l, r); !ok {
 			return srcColor{}, 0, 0, false
 		}
 	}
+	return src, a, pct, true
+}
+
+// colorOperand reads a color that a function of colors takes, with its
+// color as Blink keeps it and its alpha.
+func (l *lengths) colorOperand(r *reader) (srcColor, float32, bool) {
+	l.exact = exactColor{}
+	c, current, ok := l.color(r)
+	if !ok || current && !l.hasCurrent {
+		return srcColor{}, 0, false
+	}
+	if current {
+		c = l.current
+	}
+	ex := l.exact
 	src := srcColor{SpaceSRGB, vec3{float32(float64(c&0xff) / 255), float32(float64(c>>8&0xff) / 255), float32(float64(c>>16&0xff) / 255)}}
 	a := float32(float64(c>>24) / 255)
 	switch {
@@ -159,7 +169,7 @@ func (l *lengths) mixArg(r *reader) (srcColor, float32, float64, bool) {
 	case ex.set:
 		src.p, a = vec3{float32(ex.v[0] / 255), float32(ex.v[1] / 255), float32(ex.v[2] / 255)}, float32(ex.v[3]/255)
 	}
-	return src, a, pct, true
+	return src, a, true
 }
 
 // mixPct reads a percentage from 0 to 100, if one is next: -1 if not.
@@ -251,7 +261,18 @@ func toMixSpace(s srcColor, space uint8) (vec3, bool) {
 		hue *= 60
 	}
 	if space == SpaceHWB {
+		if hue >= 360 {
+			hue -= 360
+		}
 		return vec3{hue, mn * 100, (1 - mx) * 100}, d == 0
+	}
+	// A color far out of gamut can come to a negative saturation, which
+	// Blink turns around the hue.
+	if sat < 0 {
+		hue, sat = hue+180, -sat
+	}
+	if hue >= 360 {
+		hue -= 360
 	}
 	return vec3{hue, sat * 100, light * 100}, sat == 0
 }

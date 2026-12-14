@@ -240,12 +240,13 @@ func (a *applier) trackList(r *reader, b *gridBuilder, auto bool) bool {
 // repeat reads the arguments of repeat() into b.
 func (a *applier) repeat(r *reader, b *gridBuilder, auto bool, l *lengths) bool {
 	count, fill, fit := 0, false, false
-	switch t := r.peek(); {
-	case t == nil:
-		return false
-	case t.Kind == css.Number && t.Flag&css.FlagInteger != 0 && t.Num >= 1:
-		count = int(min(t.Num, MaxGridTracks))
-		r.i++
+	v, calc, isInt := l.integer(r)
+	switch {
+	case isInt:
+		if v < 1 && !calc {
+			return false
+		}
+		count = int(max(1, min(v, MaxGridTracks)))
 	case auto && b.rep < 0 && r.keyword("auto-fill"):
 		fill = true
 	case auto && b.rep < 0 && r.keyword("auto-fit"):
@@ -637,9 +638,13 @@ func (a *applier) gridLine(r *reader) (GridLine, bool) {
 		switch {
 		case !span && r.keyword("span"):
 			span = true
-		case !num && t.Kind == css.Number && t.Flag&css.FlagInteger != 0 && t.Num != 0:
-			g.N, num = int32(max(min(t.Num, MaxGridTracks), -MaxGridTracks)), true
-			r.i++
+		case !num && (t.Kind == css.Number || t.Kind == css.Function):
+			l := a.lengths(a.emSize())
+			v, _, ok := l.integer(r)
+			if !ok || v == 0 {
+				return GridLine{}, false
+			}
+			g.N, num = int32(max(min(v, MaxGridTracks), -MaxGridTracks)), true
 		case g.Name == 0 && t.Kind == css.Ident:
 			w, ok := gridIdent(r)
 			if !ok {

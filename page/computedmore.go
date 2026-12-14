@@ -96,7 +96,7 @@ func (c *computed) more1(prop string) (string, bool) {
 	case "justify-self":
 		return boxAlign(x.JustifySelf, "auto"), true
 	case "order":
-		return strconv.Itoa(int(x.Order)), true
+		return num(float64(x.Order)), true
 	case "flex-basis":
 		switch {
 		case x.Basis == style.Auto:

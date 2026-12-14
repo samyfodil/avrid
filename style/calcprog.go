@@ -10,7 +10,8 @@ import (
 
 // A Calc program computes a length from the percentage base, for the math
 // functions of percentages and lengths that aren't linear in it: min(),
-// max() and clamp(). It is postfix code over a stack of lengths.
+// max(), clamp(), round(), mod(), rem() and hypot(). It is postfix code
+// over a stack of lengths.
 const (
 	opPush  = iota + 1 // then px and percent, as float32 bits: push px + percent% of the base
 	opAdd              // pop b, a; push a + b
@@ -19,6 +20,8 @@ const (
 	opMin              // pop n (the op's high bits) values, push the least
 	opMax              // pop n values, push the greatest
 	opClamp            // pop hi, v, lo; push max(lo, min(v, hi))
+	opStep             // pop b, a; push a stepped by b, by the op's high bits' strategy
+	opHypot            // pop n values, push the length of the vector of them
 )
 
 const (
@@ -60,10 +63,12 @@ func progDepth(p []uint32) int {
 			depth--
 		case opScale:
 			i++
-		case opMin, opMax:
+		case opMin, opMax, opHypot:
 			depth -= int(op>>8) - 1
 		case opClamp:
 			depth -= 2
+		case opStep:
+			depth--
 		}
 		most = max(most, depth)
 	}
@@ -105,7 +110,21 @@ func RunCalc(p []uint32, base float32) float32 {
 		case opClamp:
 			n -= 2
 			st[n-1] = max(st[n-1], min(st[n], st[n+1]))
+		case opStep:
+			n--
+			st[n-1] = float32(steppedValue(int(op>>8), float64(st[n-1]), float64(st[n]), f32))
+		case opHypot:
+			k := int(op >> 8)
+			v := 0.0
+			for _, w := range st[n-k : n] {
+				v = f32(math.Hypot(v, float64(w)))
+			}
+			n -= k - 1
+			st[n-1] = float32(v)
 		}
+	}
+	if st[0] != st[0] {
+		return 0
 	}
 	return st[0]
 }

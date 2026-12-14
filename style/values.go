@@ -156,6 +156,9 @@ type lengths struct {
 	// if hasCurrent.
 	current    uint32
 	hasCurrent bool
+	// chans are the channels of a relative color's origin, which its
+	// channels may name.
+	chans *relChans
 }
 
 func (l *lengths) part(f float32) float64 {
@@ -412,6 +415,27 @@ func clampF(f float64) float32 {
 	return float32(max(-1e7, min(1e7, f)))
 }
 
+// integer reads an integer, or a math function resolving to a number,
+// which Blink rounds to the nearest integer, halves up; calc reports the
+// latter, which a property clamps to its range where it would drop an
+// integer out of it.
+func (l *lengths) integer(r *reader) (v float64, calc, ok bool) {
+	t := r.peek()
+	switch {
+	case t == nil:
+	case t.Kind == css.Number && t.Flag&css.FlagInteger != 0:
+		r.i++
+		return t.Num, false, true
+	case t.Kind == css.Function:
+		save := r.i
+		if c, ok := l.math(r); ok && c.typ == typNumber {
+			return math.Floor(c.num + 0.5), true, true
+		}
+		r.i = save
+	}
+	return 0, false, false
+}
+
 // number reads a number (or a math function resolving to one).
 func (l *lengths) number(r *reader) (float64, bool) {
 	t := r.peek()
@@ -444,6 +468,13 @@ type cval struct {
 	hasPct       bool // a percentage went into it, even if pct came to 0
 	// prog, if set, is the value as a Calc program instead of px + pct%.
 	prog []uint32
+	// rel is set if the value takes a relative color's channels, which
+	// Blink evaluates in float when it uses the color; a sum or product
+	// of them keeps in terms its terms as Blink simplifies them, for an
+	// enclosing one to take in.
+	rel   bool
+	chain byte // '+' or '*', for terms of a sum or a product
+	terms []relTerm
 }
 
 // math evaluates calc(), min(), max(), clamp() and the other math functions
@@ -458,7 +489,24 @@ func (l *lengths) math(r *reader) (cval, bool) {
 	if !ok {
 		r.i = save
 	}
+	// A calculation that comes to NaN is 0, but for one Blink evaluates
+	// late; one that comes to an infinity is as infinity stands for, but
+	// in a relative color's channels, which take them to the largest
+	// float.
+	if !v.rel {
+		v.num, v.px, v.pct = finite(v.num, l.chans == nil), finite(v.px, l.chans == nil), finite(v.pct, l.chans == nil)
+	}
 	return v, ok
+}
+
+func finite(v float64, inf bool) float64 {
+	switch {
+	case v != v:
+		return 0
+	case inf && math.IsInf(v, 0):
+		return math.Copysign(1e30, v)
+	}
+	return v
 }
 
 const maxMathDepth = 32
@@ -468,26 +516,7 @@ func (l *lengths) mathFunc(name []byte, args *reader, depth int) (cval, bool) {
 		return cval{}, false
 	}
 	var vs [8]cval
-	list := func() (int, bool) {
-		n := 0
-		for {
-			if n == len(vs) {
-				return 0, false
-			}
-			v, ok := l.sum(args, depth+1)
-			if !ok {
-				return 0, false
-			}
-			vs[n] = v
-			n++
-			if args.done() {
-				return n, true
-			}
-			if !args.comma() {
-				return 0, false
-			}
-		}
-	}
+	list := func() (int, bool) { return l.mathArgs(args, depth, vs[:]) }
 	switch {
 	case equalFold(name, "calc"), equalFold(name, "-webkit-calc"):
 		v, ok := l.sum(args, depth+1)
@@ -501,11 +530,13 @@ func (l *lengths) mathFunc(name []byte, args *reader, depth int) (cval, bool) {
 		// without layout are kept for a program.
 		var out cval
 		var kept []cval
+		rel := false
 		for n := 0; ; n++ {
 			v, ok := l.sum(args, depth+1)
 			if !ok {
 				return cval{}, false
 			}
+			rel = rel || v.rel
 			switch {
 			case kept != nil:
 				kept = append(kept, v)
@@ -530,7 +561,7 @@ func (l *lengths) mathFunc(name []byte, args *reader, depth int) (cval, bool) {
 		if kept != nil {
 			return l.compile(op|uint32(len(kept))<<8, kept...)
 		}
-		return out, true
+		return relResult(out, rel), true
 	case equalFold(name, "clamp"):
 		n, ok := list()
 		if !ok || n != 3 {
@@ -541,7 +572,7 @@ func (l *lengths) mathFunc(name []byte, args *reader, depth int) (cval, bool) {
 		if !ok1 || !ok2 {
 			return l.compile(opClamp, vs[:3]...)
 		}
-		return out, true
+		return relResult(out, vs[0].rel || vs[1].rel || vs[2].rel), true
 	case equalFold(name, "abs"), equalFold(name, "sign"):
 		n, ok := list()
 		if !ok || n != 1 {
@@ -559,14 +590,14 @@ func (l *lengths) mathFunc(name []byte, args *reader, depth int) (cval, bool) {
 			} else if x < 0 {
 				s = -1
 			}
-			return cval{num: s, typ: typNumber}, true
+			return cval{num: s, typ: typNumber, rel: v.rel}, true
 		}
 		if x < 0 {
 			v.num, v.px, v.pct = -v.num, -v.px, -v.pct
 		}
-		return v, true
+		return relResult(v, v.rel), true
 	}
-	return cval{}, false
+	return l.moreMath(name, args, depth)
 }
 
 // combine picks the min (or max) of two values of the same type. Mixed
@@ -602,12 +633,16 @@ func (l *lengths) sum(r *reader, depth int) (cval, bool) {
 	if !ok {
 		return v, false
 	}
+	var rel []relItem
 	for {
 		save := r.i
 		ws := r.i < len(r.t) && r.t[r.i].Kind == css.Whitespace
 		t := r.peek()
 		if t == nil || t.Kind != css.Delim || t.Ref != '+' && t.Ref != '-' || !ws {
 			r.i = save
+			if rel != nil {
+				return relChain('+', rel, v.typ)
+			}
 			return v, true
 		}
 		sub := t.Ref == '-'
@@ -618,6 +653,17 @@ func (l *lengths) sum(r *reader, depth int) (cval, bool) {
 		w, ok := l.product(r, depth)
 		if !ok || w.typ != v.typ {
 			return v, false
+		}
+		if rel != nil || v.rel || w.rel {
+			if rel == nil {
+				rel = []relItem{{'+', v}}
+			}
+			op := byte('+')
+			if sub {
+				op = '-'
+			}
+			rel = append(rel, relItem{op, w})
+			continue
 		}
 		if v.prog != nil || w.prog != nil {
 			op := uint32(opAdd)
@@ -643,11 +689,15 @@ func (l *lengths) product(r *reader, depth int) (cval, bool) {
 	if !ok {
 		return v, false
 	}
+	var rel []relItem
 	for {
 		save := r.i
 		t := r.peek()
 		if t == nil || t.Kind != css.Delim || t.Ref != '*' && t.Ref != '/' {
 			r.i = save
+			if rel != nil {
+				return relChain('*', rel, v.typ)
+			}
 			return v, true
 		}
 		div := t.Ref == '/'
@@ -656,8 +706,34 @@ func (l *lengths) product(r *reader, depth int) (cval, bool) {
 		if !ok {
 			return v, false
 		}
-		if div && (w.typ != typNumber || w.num == 0) {
-			return v, false
+		if rel != nil || v.rel || w.rel {
+			if div && w.typ != typNumber && w.typ != v.typ || !div && v.typ != typNumber && w.typ != typNumber {
+				return v, false
+			}
+			if rel == nil {
+				rel = []relItem{{'*', v}}
+			}
+			op := byte('*')
+			if div {
+				op = '/'
+			}
+			rel = append(rel, relItem{op, w})
+			switch {
+			case div && w.typ != typNumber:
+				v.typ = typNumber
+			case v.typ == typNumber:
+				v.typ = w.typ
+			}
+			continue
+		}
+		if div && w.typ != typNumber {
+			// A ratio of two values of a type is a number.
+			q, ok := ratio(v, w)
+			if !ok {
+				return v, false
+			}
+			v = cval{num: q, typ: typNumber}
+			continue
 		}
 		if v.typ == typNumber && w.prog != nil {
 			v, w = w, v
@@ -726,15 +802,26 @@ func (l *lengths) term(r *reader, depth int) (cval, bool) {
 	case css.Ident:
 		name := r.text(t)
 		r.i++
+		if v, ok := l.chans.named(name); ok {
+			return cval{num: float64(v), typ: typNumber, rel: true}, true
+		}
 		switch {
 		case equalFold(name, "pi"):
 			return cval{num: math.Pi, typ: typNumber}, true
 		case equalFold(name, "e"):
 			return cval{num: math.E, typ: typNumber}, true
 		case equalFold(name, "infinity"):
+			if l.chans != nil {
+				return cval{num: math.Inf(1), typ: typNumber}, true
+			}
 			return cval{num: 1e30, typ: typNumber}, true
 		case equalFold(name, "-infinity"):
+			if l.chans != nil {
+				return cval{num: math.Inf(-1), typ: typNumber}, true
+			}
 			return cval{num: -1e30, typ: typNumber}, true
+		case l.chans != nil && equalFold(name, "nan"):
+			return cval{num: math.NaN(), typ: typNumber}, true
 		case l.sizeOK && equalFold(name, "size"):
 			return l.size, true
 		}
@@ -772,6 +859,9 @@ type exactColor struct {
 	// alpha's 8.
 	src  srcColor
 	none uint8
+	// pol, for an hsl() or hwb() color, is its space and parameters as
+	// Blink keeps them: its hue, then the others 0 to 1.
+	pol srcColor
 }
 
 // keep records the channels r, g and b, 0 to 255, and alpha a, 0 to 1, of
@@ -962,6 +1052,9 @@ func alpha(a colorArg) float64 {
 }
 
 func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
+	if sp, fn := relSpace(name); fn && r.keyword("from") {
+		return l.relativeColor(sp, r)
+	}
 	switch {
 	case equalFold(name, "rgb"), equalFold(name, "rgba"):
 		ch, legacy, ok := l.colorArgs(r)
@@ -1001,6 +1094,7 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 			rr, gg, bb = hslToRGB(h, max(0, s), li)
 		}
 		l.keep(rr*255, gg*255, bb*255, alpha(ch[3]))
+		l.exact.pol = polarColor(isHWB, legacy, h, s, li)
 		return rgba(toByte(float64(rr*255)), toByte(float64(gg*255)), toByte(float64(bb*255)), alpha(ch[3])), false, true
 	case equalFold(name, "lab"), equalFold(name, "lch"), equalFold(name, "oklab"), equalFold(name, "oklch"):
 		ch, legacy, ok := l.colorArgs(r)
@@ -1307,4 +1401,39 @@ func colorScheme(r *reader, b []byte) (uint8, []byte, bool) {
 		return SchemeDark, b, true
 	}
 	return SchemeLight, b, true
+}
+
+// polarColor is an hsl() color, or an hwb() one if hwb, as Blink keeps it:
+// its hue wrapped, its other parameters 0 to 1, clamped to that if legacy
+// and otherwise kept from going under 0.
+func polarColor(hwb, legacy bool, h, a, b float64) srcColor {
+	if math.IsInf(h, 0) || math.IsNaN(h) {
+		h = 0
+	}
+	h = math.Mod(math.Mod(h, 360)+360, 360)
+	if legacy {
+		a, b = min(max(a, 0), 1), min(max(b, 0), 1)
+	} else {
+		a, b = max(a, 0), max(b, 0)
+	}
+	sp := uint8(SpaceHSL)
+	if hwb {
+		sp = SpaceHWB
+	}
+	return srcColor{sp, vec3{float32(h), float32(a), float32(b)}}
+}
+
+// ratio is v / w, of a type other than a number, if known without layout.
+func ratio(v, w cval) (float64, bool) {
+	switch {
+	case v.typ != w.typ || v.prog != nil || w.prog != nil:
+		return 0, false
+	case v.typ == typAngle:
+		return v.num / w.num, true
+	case v.pct == 0 && !v.hasPct && w.pct == 0 && !w.hasPct:
+		return v.px / w.px, true
+	case v.px == 0 && w.px == 0:
+		return v.pct / w.pct, true
+	}
+	return 0, false
 }

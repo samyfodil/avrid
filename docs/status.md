@@ -145,6 +145,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   scale. A layer drawn through a clip steps its samples from the clip's left edge, so pixels of
   the same layer behind clips that start elsewhere can differ by a level.
 - A conic gradient draws a few pixels a level off Chrome's at some box sizes.
+- Text in a color outside sRGB, as `oklch()` and `lab()` can give, draws its antialiased edges a
+  level or two off Chrome's.
 - A line that mixes directions paints its runs in logical order, where Chrome paints them left
   to right, so where the shadow of one run reaches the text of another, pixels can differ by a
   level or two.

@@ -477,11 +477,19 @@ Each test:
   `lab()`, `lch()`, `oklab()` and `oklch()` draw as in Chrome, as do
   `color-mix()`, palette-mix() and gradients in any of those spaces, and
   getComputedStyle writes such colors back in their space as Chrome does.
-  Relative color syntax (`oklch(from red l c h)`) is not parsed, so a
-  declaration using it is dropped.
+  Relative colors (`oklch(from red l c h)`), with math on their channels,
+  compute, serialize and draw as in Chrome.
+- `round()`, `mod()`, `rem()`, the trigonometric functions, `pow()`,
+  `sqrt()`, `hypot()`, `log()`, `exp()` and ratios of like values
+  (`calc(1em / 1px)`) compute as in Chrome, and math functions resolving to
+  a number work where an integer goes, rounded as in Chrome. A math
+  function's infinite or huge length clamps to 10,000,000px, where Chrome
+  clamps every length to 33,554,400px.
+  A percentage divided by a length (`calc(25% / 1px)`) is dropped.
 - Math functions that mix percentages with lengths (`calc()`, `min()`, `max()`,
-  `clamp()`) work in sizes, margins, paddings and insets, except on inline
-  spans, which use their value for a zero percentage base. `calc()` of both
+  `clamp()`, `round()`, `mod()`, `rem()`, `hypot()`) work in sizes, margins,
+  paddings and insets, except on inline spans, which use their value for a
+  zero percentage base. `calc()` of both
   works in background positions and sizes, gradient stops and centers, border
   radii and `text-indent`; in gradient radii it is rejected as invalid.
   `calc()` is not evaluated inside media queries.

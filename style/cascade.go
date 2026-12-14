@@ -2705,6 +2705,7 @@ func (c *computer) substitute(mem *pagemem.Memory, toks []css.Token, depth int) 
 // counterOps applies counter-reset, counter-increment and counter-set.
 func (c *computer) counterOps(n dom.Ref, a *applier) {
 	parent := c.doc.Parent(n)
+	l := a.lengths(a.emSize())
 	each := func(t tokens, def int32, op int) {
 		if t.mem == nil {
 			return
@@ -2716,9 +2717,8 @@ func (c *computer) counterOps(n dom.Ref, a *applier) {
 				return
 			}
 			v := def
-			if tk := r.peek(); tk != nil && tk.Kind == css.Number {
-				v = int32(max(-1<<31, min(tk.Num, 1<<31-1)))
-				r.i++
+			if x, _, ok := l.integer(&r); ok {
+				v = int32(max(-1<<31, min(x, 1<<31-1)))
 			}
 			c.counterOp(t.mem, w, v, op, parent)
 		}
