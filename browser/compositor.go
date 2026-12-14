@@ -290,7 +290,7 @@ func (m *mainLoop) timeout() time.Duration {
 	if m.forever {
 		timeout = -1
 	} else if !m.until.IsZero() {
-		timeout = max(time.Until(m.until), pollBusy)
+		timeout = max(m.until.Sub(mono.Now()), pollBusy)
 	}
 	m.mu.Unlock()
 	if m.pos != m.scrolled && m.tab.gpu != nil {
