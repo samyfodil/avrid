@@ -17,7 +17,9 @@ adds is a page listener, so input Go gives the page reaches it, and Go sees what
 | `js/frames.go`, `js/blank.go` | Frames: documents in frames, and `about:blank` frames as realms in the same runtime. |
 | `js/timing.go` | The performance timeline: navigation, resource, paint, largest contentful paint, element, layout shift, event and long animation frame entries. |
 
-The JavaScript files are embedded in the binary and run when a runtime starts.
+The JavaScript files are embedded in the binary and run when a runtime starts. The prelude and
+`web.js` are compiled once per process: a browser tab has them compiled on goroutines of their own
+as it opens (`Prepare`), so that its first page finds them ready.
 
 ## The event loop
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/cookies"
+	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/warp/hostos"
 	wjs "github.com/samyfodil/warp/js"
 )
@@ -34,6 +35,33 @@ var platformSources = sync.OnceValue(func() []string {
 	}
 	return out
 })
+
+// preludeProgram and webProgram are the prelude and web.js compiled once,
+// for every window: the first that needs them waits for them.
+var (
+	preludeProgram = compileOnce("avrid:prelude", prelude)
+	webProgram     = compileOnce("avrid:web", webJS)
+	prepared       sync.Once
+)
+
+func compileOnce(name, src string) func() (*wjs.Program, error) {
+	return sync.OnceValues(func() (p *wjs.Program, err error) {
+		err = panics.Try(func() (err error) {
+			p, err = wjs.Compile(name, src)
+			return err
+		})
+		return p, err
+	})
+}
+
+// Prepare compiles the scripts every window runs first, each on a
+// goroutine of its own, so that the first window finds them compiled.
+func Prepare() {
+	prepared.Do(func() {
+		go preludeProgram()
+		go webProgram()
+	})
+}
 
 // sandbox is the host scripts run on: no files, environment, processes
 // or network, only entropy.
@@ -109,7 +137,11 @@ var platform = []struct {
 // warp's interfaces, and web.js's, which api, what the prelude shares,
 // builds on.
 func (r *Runtime) web(g, api wjs.Value) error {
-	fn, err := r.vm.RunScript("avrid:web", webJS)
+	prog, err := webProgram()
+	if err != nil {
+		return fmt.Errorf("js: web: %w", err)
+	}
+	fn, err := r.vm.RunProgram(prog)
 	if err != nil {
 		return fmt.Errorf("js: web: %w", err)
 	}
