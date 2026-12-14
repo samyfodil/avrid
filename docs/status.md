@@ -145,6 +145,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   scale. A layer drawn through a clip steps its samples from the clip's left edge, so pixels of
   the same layer behind clips that start elsewhere can differ by a level.
 - A conic gradient draws a few pixels a level off Chrome's at some box sizes.
+- A line that mixes directions paints its runs in logical order, where Chrome paints them left
+  to right, so where the shadow of one run reaches the text of another, pixels can differ by a
+  level or two.
 - A pill with a 1px border, a box shadow or a rounded clip around it draws a pixel or two at its
   corners a level or two off.
 - Where draws overlap at the antialiased edge of a rounded overflow clip, what the clip holds is

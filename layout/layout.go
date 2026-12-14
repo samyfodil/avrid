@@ -273,6 +273,7 @@ type engine struct {
 	shapeTmp [maxFonts + 1]pagemem.Vec[font.Shaped] // per font level, then the emoji font
 	inEmoji  bool                                   // shapeTmp's emoji font glyphs are in use
 	inShadow bool                                   // text shadows are being drawn: color glyphs as their alpha
+	noShadow bool                                   // the text drawn has had its shadows drawn
 	ctxText  pagemem.Vec[byte]
 	// capsText is a run of text case mapped for small caps, and capsAt
 	// the offset in the text it came from of each of its bytes.
@@ -498,7 +499,7 @@ func (e *engine) glyph(face int, g uint16, size float32, sub, blur, syn int) fon
 func (e *engine) glyphKeyOf(face int, g uint16, size float32, sub, blur, syn int) uint64 {
 	size = fontPx(min(size, maxGlyph))
 	k := font.Synthetic(font.Blurred(font.Key(face, g, size, sub), blur), syn)
-	if blur == 0 && size <= maxMaskText {
+	if size <= maxMaskText {
 		k = font.LCD(k)
 	}
 	return k

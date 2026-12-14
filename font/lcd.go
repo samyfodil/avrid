@@ -331,3 +331,26 @@ func (c *Cache) Stroked(face int, g uint16, size float32, sub int, width, miter 
 	c.sm[k] = gl
 	return gl
 }
+
+// lcdAlpha is LCD glyph gl's coverage as Skia's mask blur reads an LCD16
+// mask: each channel cut to its bits in RGB565 and widened back, the
+// three averaged.
+func (c *Cache) lcdAlpha(gl Glyph) Glyph {
+	if !gl.LCD {
+		return gl
+	}
+	w, h := int(gl.W), int(gl.H)
+	ms := LCDStride(w)
+	n := uint32(w * h)
+	ref := c.arena.AllocUninit(n, 16)
+	a, src := c.mem.Slice(ref, n), c.mem.Slice(gl.Mask, uint32(ms*h))
+	for y := range h {
+		row := src[y*ms : y*ms+3*w]
+		for x := range w {
+			r, g, b := uint32(row[3*x]), uint32(row[3*x+1]), uint32(row[3*x+2])
+			a[y*w+x] = uint8(((r&^7 | r>>5) + (g&^3 | g>>6) + (b&^7 | b>>5)) / 3)
+		}
+	}
+	gl.Mask, gl.LCD = ref, false
+	return gl
+}

@@ -64,6 +64,7 @@ type Cache struct {
 	arena   *pagemem.Arena // glyph masks
 	fonts   pagemem.Arena  // the font files of the faces, kept as long as the cache
 	scratch *pagemem.Arena // one glyph's outline and coverage, reset per glyph
+	blurrer scan.MaskBlur
 	images  *pagemem.Arena // one color glyph's image and its mip levels, reset per glyph
 	m       map[uint64]Glyph
 	// emoji is the system's emoji font's face, -1 if it has none, once
@@ -314,7 +315,7 @@ func (c *Cache) get(k uint64) Glyph {
 	if k>>61&1 != 0 {
 		gl = c.alpha(c.get(k &^ (1 << 61)))
 	} else if r := int(uint8(k >> 48)); r != 0 {
-		gl = c.blur(c.alpha(c.get(k&^(0xff<<48))), r)
+		gl = c.blur(c.lcdAlpha(c.alpha(c.get(k&^(0xff<<48)))), r)
 	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps, rgba(DefaultFG), c.palette(f, 0)); ok {
 		gl = bm
 	} else if k>>58&1 != 0 {
@@ -326,60 +327,21 @@ func (c *Cache) get(k uint64) Glyph {
 	return gl
 }
 
-// blur is g's mask convolved with a Gaussian of standard deviation
-// radius/2, grown by three of those on every side.
+// blur is g's mask blurred as Skia's mask filter blurs a glyph for a CSS
+// shadow of blur radius radius: by SkMaskBlurFilter with sigma radius/2,
+// grown by its border on every side.
 func (c *Cache) blur(g Glyph, radius int) Glyph {
-	if g.W == 0 {
+	sigma := float64(radius) / 2
+	pad := scan.BlurBorder(sigma)
+	if g.W == 0 || pad < 0 {
 		return g
 	}
-	sigma := float64(radius) / 2
-	pad := int(math.Ceil(3 * sigma))
 	w, h := int(g.W)+2*pad, int(g.H)+2*pad
 	if w > maxGlyphSide || h > maxGlyphSide || w*h > maxGlyphArea {
 		return Glyph{}
 	}
-	c.scratch.Reset()
-	kv := pagemem.MakeVec[float32](c.scratch, 2*pad+1)
-	k := kv.Slice()
-	var sum float32
-	for i := range k {
-		d := float64(i - pad)
-		k[i] = float32(math.Exp(-d * d / (2 * sigma * sigma)))
-		sum += k[i]
-	}
-	for i := range k {
-		k[i] /= sum
-	}
-	src := c.mem.Slice(g.Mask, uint32(int(g.W)*int(g.H)))
-	// Rows first, into a float buffer as wide as the result.
-	tv := pagemem.MakeVec[float32](c.scratch, w*int(g.H))
-	t := tv.Slice()
-	for y := range int(g.H) {
-		row := src[y*int(g.W) : (y+1)*int(g.W)]
-		out := t[y*w : (y+1)*w]
-		for x, v := range row {
-			if v == 0 {
-				continue
-			}
-			f := float32(v)
-			for i, kk := range k {
-				out[x+i] += mul(f, kk)
-			}
-		}
-	}
 	ref := c.arena.Alloc(uint32(w*h), 16)
-	dst := c.mem.Slice(ref, uint32(w*h))
-	for x := range w {
-		for y := range h {
-			var v float32
-			for i, kk := range k {
-				if sy := y + i - 2*pad; sy >= 0 && sy < int(g.H) {
-					v += mul(t[sy*w+x], kk)
-				}
-			}
-			dst[y*w+x] = byte(min(v+0.5, 255))
-		}
-	}
+	c.blurrer.Blur(sigma, c.mem.Slice(g.Mask, uint32(int(g.W)*int(g.H))), int(g.W), int(g.H), c.mem.Slice(ref, uint32(w*h)))
 	return Glyph{Mask: ref, W: int16(w), H: int16(h), Left: g.Left - int16(pad), Top: g.Top - int16(pad)}
 }
 

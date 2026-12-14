@@ -2272,6 +2272,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		decorated = decorated || e.style(frags[i].style).Decos != 0
 	}
 	inSel := e.selField(l.container) && e.doc.IsHTML(l.container, dom.TagTextarea)
+	var run shadowRun
 	docIn := e.docSel != nil && !e.dry && !e.doc.IsHTML(l.container, dom.TagTextarea) && !e.doc.IsHTML(l.container, dom.TagInput)
 	if inSel {
 		selClip = e.lineSel(l, frags, dx, exact, top, above+below)
@@ -2430,6 +2431,10 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				t := e.bytes(f.text, f.n)
 				// Blink's text sits at its fragment's fractional baseline,
 				// which paint rounds.
+				if s.TextShadow != 0 && !run.has(e, frags, i) {
+					run = e.wordShadows(frags, i, dx, exact+shift(f.style, s), inSel, docIn)
+				}
+				e.noShadow = run.has(e, frags, i)
 				var end float32
 				if a, b, ok := e.fragSel(f, inSel); ok {
 					end = e.selGlyphs(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx, a, b, selClip)
@@ -2440,6 +2445,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				} else {
 					end = e.textDir(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx)
 				}
+				e.noShadow = false
 				if i == hy {
 					e.text(hyphenText(e.fc.Face(e.face(s))), s, end, exact+shift(f.style, s))
 				}
@@ -3428,21 +3434,100 @@ func (e *engine) textDir(text []byte, s *style.Style, x, baseline float32, rtl b
 	if rtl {
 		text = e.mirrored(text)
 	}
-	if s.TextShadow != 0 {
+	if s.TextShadow != 0 && !e.noShadow {
 		sh := style.Shadows(e.mem, s.TextShadow)
-		e.inShadow = true
 		for i := len(sh) - 1; i >= 0; i-- {
-			if sh[i].Color>>24 != 0 {
-				dx, dy := min(max(sh[i].X, -farAway), farAway), min(max(sh[i].Y, -farAway), farAway)
-				e.glyphRun(text, s, x+dx, baseline+dy, sh[i].Color, int(min(sh[i].Blur, font.MaxBlur)+0.5), rtl, ctx)
-			}
+			e.textShadow(text, s, x, baseline, rtl, ctx, &sh[i])
 		}
-		e.inShadow = false
 	}
 	e.textKeys(s)
 	end := e.glyphRun(text, s, x, baseline, s.Color, 0, rtl, ctx)
 	e.fillKeys = [4]uintptr{}
 	return end
+}
+
+// textShadow draws shadow sh of text, already mirrored if rtl, its pen
+// starting at (x, baseline).
+func (e *engine) textShadow(text []byte, s *style.Style, x, baseline float32, rtl bool, ctx uint8, sh *style.Shadow) {
+	if sh.Color>>24 == 0 {
+		return
+	}
+	dx, dy := min(max(sh.X, -farAway), farAway), min(max(sh.Y, -farAway), farAway)
+	e.inShadow = true
+	e.glyphRun(text, s, x+dx, baseline+dy, sh.Color, int(min(sh.Blur, font.MaxBlur)+0.5), rtl, ctx)
+	e.inShadow = false
+}
+
+// shadowRun is the fragments [from, to) of a line, those of them that are
+// words and spaces of one text in one style and direction, which Chrome
+// paints as one text fragment, its shadows before its text.
+type shadowRun struct {
+	from, to int
+	style    pagemem.Ref
+	level    uint8
+	start    int32 // the text's first item
+}
+
+func (r *shadowRun) has(e *engine, frags []frag, i int) bool {
+	f := &frags[i]
+	return r.from <= i && i < r.to && f.style == r.style && f.level == r.level && e.textStart(f.src) == r.start
+}
+
+// textStart is the first item of the text that item src, a word or
+// space, is of.
+func (e *engine) textStart(src int32) int32 {
+	for ; src > 0; src-- {
+		if it := e.items.At(int(src)); it.first || it.kind != itemWord && it.kind != itemSpace {
+			break
+		}
+	}
+	return src
+}
+
+// wordShadows draws, under the text of the line's fragments placed from
+// dx on baseline, the text shadows of the run of frags[i], but for its
+// words that are selected, and returns the run.
+func (e *engine) wordShadows(frags []frag, i int, dx, baseline float32, inSel, docIn bool) shadowRun {
+	f := &frags[i]
+	r := shadowRun{from: i, to: i + 1, style: f.style, level: f.level, start: e.textStart(f.src)}
+	// A line places a space after the word that follows it, so a space
+	// of another text does not end the run; a word does.
+	for n := i + 1; n < len(frags) && (frags[n].kind == itemWord || frags[n].kind == itemSpace) && frags[n].level == r.level; n++ {
+		if r.to = n + 1; !r.has(e, frags, n) {
+			r.to = n
+			if frags[n].kind == itemWord {
+				break
+			}
+		}
+	}
+	s := e.style(f.style)
+	sh := style.Shadows(e.mem, s.TextShadow)
+	for k := len(sh) - 1; k >= 0; k-- {
+		for m := r.from; m < r.to; m++ {
+			// Chrome draws a right-to-left text's glyphs from the left too.
+			n := m
+			if r.level&1 != 0 {
+				n = r.from + r.to - 1 - m
+			}
+			f := &frags[n]
+			if f.kind != itemWord || !r.has(e, frags, n) {
+				continue
+			}
+			if _, _, ok := e.fragSel(f, inSel); ok {
+				continue
+			}
+			if _, _, whole, _, ok := e.fragDocSel(f, docIn); whole || ok {
+				continue
+			}
+			t := e.bytes(f.text, f.n)
+			rtl := f.level&1 != 0
+			if rtl {
+				t = e.mirrored(t)
+			}
+			e.textShadow(t, s, dx+f.x, baseline, rtl, f.ctx, &sh[k])
+		}
+	}
+	return r
 }
 
 // face is the primary font cache face of text in style s, whose metrics
