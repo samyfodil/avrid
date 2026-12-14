@@ -10,6 +10,15 @@ avrid needs the Go version in `go.mod` and nothing else: no cgo, no system libra
 Test servers run on `127.0.0.1` inside the tests. The whole suite takes several minutes; `js`,
 `browser` and `page` are the long packages.
 
+Continuous integration (`.github/workflows/ci.yml`) runs on every pull request and every push to
+`main`: `gofmt`, `go vet` for each platform avrid builds for, a tidy `go.mod`, the whole suite on
+Linux (amd64 and arm64), macOS and Windows, and the race detector over the packages listed
+below. A test that fails is run again alone, once or twice, and passes as flaky if it then
+passes: the tests that time a page against Chrome run in real time. Tests whose references depend
+on the system skip where it differs: those with emoji need the Noto Color Emoji Ubuntu 24.04 ships
+(the Linux runners install it), and those that press editing keys skip on macOS, where Chrome
+binds them to Command.
+
 ## Expectations come from Chrome
 
 A test checks what avrid does against what Chrome 143 does with the same input. That is what

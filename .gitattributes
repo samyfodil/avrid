@@ -1,0 +1,2 @@
+# Tests compare files byte for byte: check them out as they are, with no line ending conversion.
+* -text

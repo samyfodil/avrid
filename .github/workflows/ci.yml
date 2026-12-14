@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Format, vet and modules
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Not formatted with gofmt:"
+            echo "$files"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: go vet on the other platforms
+        run: |
+          for p in linux/arm64 linux/riscv64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            echo "::group::$p"
+            GOOS=${p%/*} GOARCH=${p#*/} go vet ./...
+            echo "::endgroup::"
+          done
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: The system fonts the references were made with
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-noto-cjk fonts-dejavu-core
+      - run: go install gotest.tools/gotestsum@v1.13.0
+      # Tests that time a page against Chrome's run in real time; on a busy
+      # runner one may run late, so a failed test runs again, alone, and is
+      # reported as flaky if it then passes.
+      - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages ./... -- -timeout 60m
+
+  race:
+    name: Race detector
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: The system fonts the references were made with
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-noto-cjk fonts-dejavu-core
+      - run: go install gotest.tools/gotestsum@v1.13.0
+      - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages "./browser ./js ./page ./paint ./panics" -- -race -timeout 80m

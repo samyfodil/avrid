@@ -65,3 +65,19 @@ before, and how it is checked:
 Open them against `main`. The description says what changed for pages and users, how it was
 checked against Chrome, and, for performance work, the numbers. Keep a pull request to one
 change; a series of related changes is a series of pull requests.
+Continuous integration must pass ([testing.md](testing.md)).
+
+## Releases
+
+A version is an annotated tag on `main`, `vMAJOR.MINOR.PATCH`, whose message is the release
+notes:
+
+```sh
+git tag -a v0.1.0 -F notes.md
+git push origin v0.1.0
+```
+
+Pushing it runs `.github/workflows/release.yml`: the continuous integration checks again, then
+`avrid` and `avrid-render` built for Linux, macOS and Windows on amd64 and arm64, and a GitHub
+release with those archives, their SHA-256 sums and the tag's notes. A tag with a hyphen
+(`v0.2.0-rc.1`) makes a pre-release.
