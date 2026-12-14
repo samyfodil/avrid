@@ -64,12 +64,10 @@ func TestClippedTransformMemory(t *testing.T) {
 }
 
 // TestClippedLayerMoves pans a plane of bordered boxes with shadowed
-// text, drawn through a
-// layer cut to the clip around it, and checks that moving the layer
-// paints and hit tests what laying out from scratch does, the layer cut
-// again to show what the move brings into the clip. A moved layer of
-// rounded boxes draws a pixel of each a level off a fresh one, as it did
-// before layers were cut.
+// text, drawn through a layer cut to the clip around it, and checks that
+// moving the layer paints, to the pixel, and hit tests what laying out
+// from scratch does, the layer cut again to show what the move brings
+// into the clip.
 func TestClippedLayerMoves(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(`<!doctype html><body style="margin:0"><div style="position:absolute;left:20px;top:10px;width:600px;height:400px;overflow:hidden"><div id=plane style="position:absolute;left:0;top:0;transform-origin:0 0;transform:translate(0,0) scale(0.3)">`)
@@ -112,7 +110,7 @@ func TestClippedLayerMoves(t *testing.T) {
 			t.Fatalf("step %d (%s): %v, from scratch %v", step, s, got.Rect, want.Rect)
 		}
 		for i := range got.Pix {
-			if d := int(got.Pix[i]) - int(want.Pix[i]); d > 1 || d < -1 {
+			if got.Pix[i] != want.Pix[i] {
 				w := 4 * want.Rect.Dx()
 				t.Fatalf("step %d (%s, moved %v): differs from scratch at (%d, %d)", step, s, p.Stats.Moved, i%w/4, i/w)
 			}

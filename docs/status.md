@@ -142,9 +142,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   the page's origin, draws one draw under `opacity` a level off: Chrome folds the opacity into
   it there, where it draws its content in no transform.
 - A transformed layer moved to another scale is resampled rather than drawn again at that
-  scale, and a moved layer of rounded boxes draws a pixel of each a level off a fresh layout's.
-  A layer drawn through a clip steps its samples from the clip's left edge, so pixels of the
-  same layer behind clips that start elsewhere can differ by a level.
+  scale. A layer drawn through a clip steps its samples from the clip's left edge, so pixels of
+  the same layer behind clips that start elsewhere can differ by a level.
 - A conic gradient draws a few pixels a level off Chrome's at some box sizes.
 - A pill with a 1px border, a box shadow or a rounded clip around it draws a pixel or two at its
   corners a level or two off.
