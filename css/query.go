@@ -61,6 +61,13 @@ func ParseQuery(a *pagemem.Arena, src []byte) (*Query, bool) {
 	return q, true
 }
 
+// Again readies q, parsed for an earlier query, to match afresh: what its
+// matching remembered of the document may be out of date.
+func (q *Query) Again() {
+	q.m = Matcher{Mem: q.m.Mem, Sel: q.m.Sel}
+	q.focusKey = focusKey{}
+}
+
 // Match reports whether element e of d matches the list. scope is the
 // element :scope matches, 0 for the root element.
 func (q *Query) Match(d *dom.Document, scope, e dom.Ref) bool {

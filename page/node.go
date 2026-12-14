@@ -1030,18 +1030,43 @@ func escape(b *strings.Builder, s []byte, attr bool) {
 	}
 }
 
-// query compiles selector list sel, for fn to use before the page's
-// scratch memory is reset.
+// query gives fn selector list sel compiled, as the page keeps it, and
+// resets the page's scratch memory after.
 func (p *Page) query(sel string, fn func(q *css.Query)) error {
 	p.ungenerate()
-	q, ok := css.ParseQuery(&p.scratch, []byte(sel))
 	defer p.scratch.Reset()
-	if !ok {
-		return ErrSyntax
+	q := p.queries[sel]
+	if q == nil {
+		a := &p.queryArena
+		if a.Memory() == nil {
+			a.Init(p.mem)
+		}
+		if len(p.queries) == maxQueries || a.Pages() > maxQueryPages {
+			clear(p.queries)
+			a.Reset()
+		}
+		m := a.Mark()
+		var ok bool
+		if q, ok = css.ParseQuery(a, []byte(sel)); !ok {
+			a.Release(m)
+			return ErrSyntax
+		}
+		if p.queries == nil {
+			p.queries = map[string]*css.Query{}
+		}
+		p.queries[sel] = q
 	}
+	q.Again()
 	fn(q)
 	return nil
 }
+
+// A page keeps up to maxQueries selector lists parsed, as many as Blink's
+// SelectorQueryCache keeps, in up to maxQueryPages pages of its memory.
+const (
+	maxQueries    = 256
+	maxQueryPages = 16
+)
 
 // QuerySelectorAll is the elements inside n that match selector list sel,
 // in tree order.

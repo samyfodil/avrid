@@ -161,6 +161,10 @@ type Page struct {
 	sheetArena pagemem.Arena
 	sheet      css.Sheet
 	sheetKey   uint64
+	// queries are the selector lists scripts queried, parsed into
+	// queryArena, by their text (see query).
+	queries    map[string]*css.Query
+	queryArena pagemem.Arena
 	// sheetsArrived is set when a style sheet file pending arrived, for
 	// the sheets a load of which was pending to be read again.
 	sheetsArrived bool
