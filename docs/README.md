@@ -16,3 +16,4 @@
 | [status.md](status.md) | What works and the known gaps. |
 | [html-parity.md](html-parity.md) | The html5lib conformance results. |
 | [css-parity.md](css-parity.md) | The web-platform-tests reftest results. |
+| [logo/](logo) | The logo for light and dark backgrounds, with and without ⴰⴱⵔⵉⴷ, the mark, and the social preview. |

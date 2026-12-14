@@ -10,6 +10,7 @@
 *.png
 !**/testdata/**/*.png
 !/layout/broken_image.png
+!/docs/logo/*.png
 !**/testdata/**/*.test
 
 # Scratch: probes, experiment pages and their modules, never committed
