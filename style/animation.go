@@ -688,9 +688,15 @@ func (e *easing) at(x float64) float64 {
 	if x1 == y1 && x2 == y2 {
 		return x
 	}
-	bx := func(t float64) float64 { return ((1-3*x2+3*x1)*t+(3*x2-6*x1))*t*t + 3*x1*t }
-	by := func(t float64) float64 { return ((1-3*y2+3*y1)*t+(3*y2-6*y1))*t*t + 3*y1*t }
-	dx := func(t float64) float64 { return (3*(1-3*x2+3*x1)*t+2*(3*x2-6*x1))*t + 3*x1 }
+	bx := func(t float64) float64 {
+		return float64((float64((1-float64(3*x2)+float64(3*x1))*t)+(float64(3*x2)-float64(6*x1)))*t*t) + float64(3*x1*t)
+	}
+	by := func(t float64) float64 {
+		return float64((float64((1-float64(3*y2)+float64(3*y1))*t)+(float64(3*y2)-float64(6*y1)))*t*t) + float64(3*y1*t)
+	}
+	dx := func(t float64) float64 {
+		return float64((float64(3*(1-float64(3*x2)+float64(3*x1))*t)+2*(float64(3*x2)-float64(6*x1)))*t) + float64(3*x1)
+	}
 	t := x
 	for range 8 {
 		f := bx(t) - x
@@ -1196,7 +1202,7 @@ func (c *computer) mixTokens(mem *pagemem.Memory, lo *css.Decl, at, bt []css.Tok
 			if x.Kind == css.Dimension && !equalFoldBytes(css.Text(mem, &x), css.Text(mem, &y)) {
 				return css.Decl{}, false
 			}
-			x.Num += (y.Num - x.Num) * q
+			x.Num += float64((y.Num - x.Num) * q)
 			x.Flag &^= css.FlagInteger
 			// An integer blends as a number, rounded.
 			switch Prop(lo.Prop) {
@@ -1281,10 +1287,10 @@ func (c *computer) mixCalc(lo *css.Decl, at, bt []css.Token, q float64) css.Decl
 func mixColor(a, b uint32, q float64) uint32 {
 	ch := func(c uint32, i int) float64 { return float64(c >> (8 * i) & 0xff) }
 	aa, ba := ch(a, 3)/255, ch(b, 3)/255
-	alpha := aa + (ba-aa)*q
+	alpha := aa + float64((ba-aa)*q)
 	var v uint32
 	for i := range 3 {
-		x := ch(a, i)*aa + (ch(b, i)*ba-ch(a, i)*aa)*q
+		x := float64(ch(a, i)*aa) + float64((float64(ch(b, i)*ba)-float64(ch(a, i)*aa))*q)
 		if alpha > 0 {
 			x /= alpha
 		}

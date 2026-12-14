@@ -416,7 +416,7 @@ func floatItemDelta(s []byte, outer, inner int, coords []int16) float64 {
 		if r >= regions || 4+(r+1)*axes*6 > len(list) {
 			return acc
 		}
-		acc += float64(v) * float64(regionScalarF32(list[4+r*axes*6:], axes, coords))
+		acc += float64(float64(v) * float64(regionScalarF32(list[4+r*axes*6:], axes, coords)))
 	}
 	return acc
 }

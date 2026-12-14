@@ -16,24 +16,24 @@ var Identity = Matrix{1, 0, 0, 1, 0, 0}
 // Mul is m × n: n applied first.
 func (m Matrix) Mul(n Matrix) Matrix {
 	return Matrix{
-		m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1],
-		m[0]*n[2] + m[2]*n[3], m[1]*n[2] + m[3]*n[3],
-		m[0]*n[4] + m[2]*n[5] + m[4], m[1]*n[4] + m[3]*n[5] + m[5],
+		float64(m[0]*n[0]) + float64(m[2]*n[1]), float64(m[1]*n[0]) + float64(m[3]*n[1]),
+		float64(m[0]*n[2]) + float64(m[2]*n[3]), float64(m[1]*n[2]) + float64(m[3]*n[3]),
+		float64(m[0]*n[4]) + float64(m[2]*n[5]) + m[4], float64(m[1]*n[4]) + float64(m[3]*n[5]) + m[5],
 	}
 }
 
 // Invertible reports whether m has an inverse.
 func (m Matrix) Invertible() bool {
-	d := m[0]*m[3] - m[1]*m[2]
+	d := float64(m[0]*m[3]) - float64(m[1]*m[2])
 	return d != 0 && finite(d)
 }
 
 // Inverse is m's inverse; m must be invertible.
 func (m Matrix) Inverse() Matrix {
-	d := m[0]*m[3] - m[1]*m[2]
+	d := float64(m[0]*m[3]) - float64(m[1]*m[2])
 	return Matrix{
 		m[3] / d, -m[1] / d, -m[2] / d, m[0] / d,
-		(m[2]*m[5] - m[3]*m[4]) / d, (m[1]*m[4] - m[0]*m[5]) / d,
+		(float64(m[2]*m[5]) - float64(m[3]*m[4])) / d, (float64(m[1]*m[4]) - float64(m[0]*m[5])) / d,
 	}
 }
 
@@ -44,7 +44,7 @@ func (m Matrix) sk() [6]float32 {
 
 // Apply maps (x, y) through m.
 func (m Matrix) Apply(x, y float64) (float64, float64) {
-	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
+	return float64(m[0]*x) + float64(m[2]*y) + m[4], float64(m[1]*x) + float64(m[3]*y) + m[5]
 }
 
 func finite(v ...float64) bool {
@@ -241,7 +241,7 @@ func (p *Path) Arc(x, y, r, start, end float64, ccw bool) bool {
 		return false
 	}
 	if rf == 0 || sf == ef {
-		p.LineTo(float64(xf+rf*float32(math.Cos(float64(sf)))), float64(yf+rf*float32(math.Sin(float64(sf)))))
+		p.LineTo(float64(xf+float32(rf*float32(math.Cos(float64(sf))))), float64(yf+float32(rf*float32(math.Sin(float64(sf))))))
 		return true
 	}
 	sf, ef = canonicalize(sf, ef)

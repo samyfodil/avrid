@@ -1117,7 +1117,7 @@ func Perspective4(d, x, y float64) [16]float64 {
 // rotate4 is the rotation by deg degrees about the axis (x, y, z), as
 // Chrome builds it.
 func rotate4(x, y, z, deg float64) [16]float64 {
-	n := math.Sqrt(x*x + y*y + z*z)
+	n := math.Sqrt(float64(x*x) + float64(y*y) + float64(z*z))
 	if n == 0 {
 		return Translate4(0, 0, 0)
 	}
@@ -1216,7 +1216,7 @@ func (x *Ext) ListMove(m *pagemem.Memory, w, h float32) (dx, dy float32) {
 	for _, t := range x.ListProg {
 		if t.Prog != 0 {
 			v := RunCalc(CalcProg(m, t.Prog), [2]float32{w, h}[t.Axis])
-			dx, dy = dx+t.K[0]*v, dy+t.K[1]*v
+			dx, dy = dx+float32(t.K[0]*v), dy+float32(t.K[1]*v)
 		}
 	}
 	return dx, dy
@@ -2137,7 +2137,7 @@ func sinCosDegrees(deg float64) (s, c float64) {
 	if deg < 0 {
 		octant--
 	}
-	deg -= float64(octant) * 45
+	deg -= float64(float64(octant) * 45)
 	if octant&1 != 0 {
 		deg = 45 - deg
 	}

@@ -264,7 +264,7 @@ func transformText(b []byte, x *Ext, cur *snap) ([]byte, bool) {
 	moves := l == [4]float64{1, 0, 0, 1}
 	scales := diagonal && e == 0 && f == 0
 	turns := e == 0 && f == 0 && math.Abs(l[0]-l[3]) < 1e-6 && math.Abs(l[1]+l[2]) < 1e-6 &&
-		math.Abs(l[0]*l[0]+l[1]*l[1]-1) < 1e-5
+		math.Abs(float64(l[0]*l[0])+float64(l[1]*l[1])-1) < 1e-5
 	ok, at := false, len(b)
 	switch fn := fns[0]; {
 	case n == 2 && diagonal && isScale(fns[1].name):

@@ -907,7 +907,7 @@ done:
 			if k == posRight || k == posBottom {
 				sign = -1
 			}
-			pct[axis] += sign * off.pct
+			pct[axis] += float32(sign * off.pct)
 			pos[axis] = sign * off.px
 			if sign > 0 && off.length {
 				onlyLen |= BgPosLenX << axis

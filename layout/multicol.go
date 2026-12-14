@@ -105,8 +105,8 @@ func (e *engine) multicolSizes(s *style.Style, mn, mx float32) (float32, float32
 		mx = max(mx, x.ColumnWidth)
 	}
 	n := max(int(x.Columns), 1)
-	gap := columnGap(s, x, 0) * float32(n-1)
-	return mn*float32(n) + gap, mx*float32(n) + gap
+	gap := float32(columnGap(s, x, 0) * float32(n-1))
+	return float32(mn*float32(n)) + gap, float32(mx*float32(n)) + gap
 }
 
 // colFrag is a column or a spanner of a multi-column container: x its

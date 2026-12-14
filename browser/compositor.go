@@ -79,8 +79,8 @@ func (g *glide) at(t time.Time) (float64, bool) {
 	if f >= 1 {
 		return g.to, true
 	}
-	f = 1 - (1-f)*(1-f)*(1-f)
-	return g.from + (g.to-g.from)*f, false
+	f = 1 - float64((1-f)*(1-f)*(1-f))
+	return g.from + float64((g.to-g.from)*f), false
 }
 
 // wheel glides the viewport by dy more, from where it is at t. It may

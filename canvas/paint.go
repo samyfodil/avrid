@@ -112,11 +112,11 @@ func (g *Gradient) at(x, y float64) (float64, bool) {
 	switch g.Kind {
 	case Linear:
 		dx, dy := g.X1-g.X0, g.Y1-g.Y0
-		d := dx*dx + dy*dy
+		d := float64(dx*dx) + float64(dy*dy)
 		if d == 0 {
 			return 0, false
 		}
-		return ((x-g.X0)*dx + (y-g.Y0)*dy) / d, true
+		return (float64((x-g.X0)*dx) + float64((y-g.Y0)*dy)) / d, true
 	case Conic:
 		a := math.Atan2(y-g.Y0, x-g.X0) - g.R0
 		t := a / (2 * math.Pi)
@@ -124,20 +124,20 @@ func (g *Gradient) at(x, y float64) (float64, bool) {
 	}
 	cdx, cdy, dr := g.X1-g.X0, g.Y1-g.Y0, g.R1-g.R0
 	px, py := x-g.X0, y-g.Y0
-	a := cdx*cdx + cdy*cdy - dr*dr
-	b := px*cdx + py*cdy + g.R0*dr
-	c := px*px + py*py - g.R0*g.R0
+	a := float64(cdx*cdx) + float64(cdy*cdy) - float64(dr*dr)
+	b := float64(px*cdx) + float64(py*cdy) + float64(g.R0*dr)
+	c := float64(px*px) + float64(py*py) - float64(g.R0*g.R0)
 	if math.Abs(a) < 1e-12 {
 		if b == 0 {
 			return 0, false
 		}
 		t := c / (2 * b)
-		if g.R0+t*dr < 0 {
+		if g.R0+float64(t*dr) < 0 {
 			return 0, false
 		}
 		return t, true
 	}
-	disc := b*b - a*c
+	disc := float64(b*b) - float64(a*c)
 	if disc < 0 {
 		return 0, false
 	}
@@ -146,10 +146,10 @@ func (g *Gradient) at(x, y float64) (float64, bool) {
 	if t1 < t2 {
 		t1, t2 = t2, t1
 	}
-	if g.R0+t1*dr >= 0 {
+	if g.R0+float64(t1*dr) >= 0 {
 		return t1, true
 	}
-	if g.R0+t2*dr >= 0 {
+	if g.R0+float64(t2*dr) >= 0 {
 		return t2, true
 	}
 	return 0, false
@@ -200,9 +200,9 @@ func (p *Pattern) sample(x, y float64, smooth bool) [4]float32 {
 	c01, c11 := p.texel(ix, iy+1), p.texel(ix+1, iy+1)
 	var c [4]float32
 	for k := range c {
-		top := c00[k] + (c10[k]-c00[k])*ax
-		bot := c01[k] + (c11[k]-c01[k])*ax
-		c[k] = top + (bot-top)*ay
+		top := c00[k] + float32((c10[k]-c00[k])*ax)
+		bot := c01[k] + float32((c11[k]-c01[k])*ax)
+		c[k] = top + float32((bot-top)*ay)
 	}
 	return c
 }
@@ -278,7 +278,7 @@ func newSource(p Paint, m Matrix, alpha float64, smooth bool) source {
 		c := unpack(p.Color)
 		a := c[3] * s.alpha
 		s.solid = [4]float32{c[0] * a, c[1] * a, c[2] * a, a}
-		ua := uint32(a*255 + 0.5)
+		ua := uint32(float32(a*255) + 0.5)
 		s.color8 = [4]uint32{mulDiv255(uint32(p.Color&0xff), ua), mulDiv255(uint32(p.Color>>8&0xff), ua), mulDiv255(uint32(p.Color>>16&0xff), ua), ua}
 		if ua == 0 {
 			s.none = true
@@ -408,7 +408,7 @@ func blend(op Op, s, d [4]float32) [4]float32 {
 	sa, da := s[3], d[3]
 	var o [4]float32
 	pd := func(fs, fd float32) [4]float32 {
-		return [4]float32{s[0]*fs + d[0]*fd, s[1]*fs + d[1]*fd, s[2]*fs + d[2]*fd, sa*fs + da*fd}
+		return [4]float32{float32(s[0]*fs) + float32(d[0]*fd), float32(s[1]*fs) + float32(d[1]*fd), float32(s[2]*fs) + float32(d[2]*fd), float32(sa*fs) + float32(da*fd)}
 	}
 	switch op {
 	case OpSourceOver:
@@ -438,18 +438,18 @@ func blend(op Op, s, d [4]float32) [4]float32 {
 	case OpXor:
 		return pd(1-da, 1-sa)
 	}
-	o[3] = sa + da - sa*da
+	o[3] = sa + da - float32(sa*da)
 	if op >= OpHue {
 		return nonSeparable(op, s, d)
 	}
 	for k := 0; k < 3; k++ {
 		cs, cd := s[k], d[k]
-		rest := cs*(1-da) + cd*(1-sa)
+		rest := float32(cs*(1-da)) + float32(cd*(1-sa))
 		switch op {
 		case OpMultiply:
-			o[k] = cs*cd + rest
+			o[k] = float32(cs*cd) + rest
 		case OpScreen:
-			o[k] = cs + cd - cs*cd
+			o[k] = cs + cd - float32(cs*cd)
 		case OpOverlay:
 			o[k] = hardLight(cd, da, cs, sa) + rest
 		case OpDarken:
@@ -467,7 +467,7 @@ func blend(op Op, s, d [4]float32) [4]float32 {
 		case OpDifference:
 			o[k] = cs + cd - 2*min(cs*da, cd*sa)
 		case OpExclusion:
-			o[k] = cs + cd - 2*cs*cd
+			o[k] = cs + cd - float32(2*cs*cd)
 		}
 	}
 	return o
@@ -479,7 +479,7 @@ func hardLight(s, sa, d, da float32) float32 {
 	if 2*s <= sa {
 		return 2 * s * d
 	}
-	return sa*da - 2*(da-d)*(sa-s)
+	return float32(sa*da) - float32(2*(da-d)*(sa-s))
 }
 
 // colorDodge and colorBurn are Skia's raster pipeline stages, whole
@@ -489,19 +489,19 @@ func colorDodge(s, sa, d, da float32) float32 {
 	case d == 0:
 		return s * (1 - da)
 	case s == sa:
-		return s + d*(1-sa)
+		return s + float32(d*(1-sa))
 	}
-	return sa*min(da, (d*sa)*kern.RcpFast(sa-s)) + s*(1-da) + d*(1-sa)
+	return float32(sa*min(da, (d*sa)*kern.RcpFast(sa-s))) + float32(s*(1-da)) + float32(d*(1-sa))
 }
 
 func colorBurn(s, sa, d, da float32) float32 {
 	switch {
 	case d == da:
-		return d + s*(1-da)
+		return d + float32(s*(1-da))
 	case s == 0:
 		return d * (1 - sa)
 	}
-	return sa*(da-min(da, (da-d)*sa*kern.RcpFast(s))) + s*(1-da) + d*(1-sa)
+	return float32(sa*(da-min(da, (da-d)*sa*kern.RcpFast(s)))) + float32(s*(1-da)) + float32(d*(1-sa))
 }
 
 func softLight(s, sa, d, da float32) float32 {
@@ -511,15 +511,15 @@ func softLight(s, sa, d, da float32) float32 {
 	cs, cd := s/sa, d/da
 	var r float32
 	if cs <= 0.5 {
-		r = cd - (1-2*cs)*cd*(1-cd)
+		r = cd - float32((1-2*cs)*cd*(1-cd))
 	} else {
 		var dd float32
 		if cd <= 0.25 {
-			dd = ((16*cd-12)*cd + 4) * cd
+			dd = float32((float32((16*cd-12)*cd) + 4) * cd)
 		} else {
 			dd = float32(math.Sqrt(float64(cd)))
 		}
-		r = cd + (2*cs-1)*(dd-cd)
+		r = cd + float32((2*cs-1)*(dd-cd))
 	}
 	return r * sa * da
 }
@@ -581,8 +581,8 @@ func nonSeparable(op Op, s, d [4]float32) [4]float32 {
 	b = clipColor(b, sa*da)
 	var o [4]float32
 	for k := 0; k < 3; k++ {
-		o[k] = s[k]*(1-da) + d[k]*(1-sa) + b[k]
+		o[k] = float32(s[k]*(1-da)) + float32(d[k]*(1-sa)) + b[k]
 	}
-	o[3] = sa + da - sa*da
+	o[3] = sa + da - float32(sa*da)
 	return o
 }

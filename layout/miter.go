@@ -492,7 +492,7 @@ func sideQuad(i int, g *borderGeom) (q [4]pt, b1, b2, x pt) {
 		if rk == ([2]float32{}) {
 			return p
 		}
-		c := lineCross(o[k], p, pt{p[0] + sx[k]*rk[0], p[1]}, pt{p[0], p[1] + sy[k]*rk[1]})
+		c := lineCross(o[k], p, pt{p[0] + float32(sx[k]*rk[0]), p[1]}, pt{p[0], p[1] + float32(sy[k]*rk[1])})
 		oy := in[3]
 		if sy[k] < 0 {
 			oy = in[1]
@@ -949,12 +949,12 @@ func (e *engine) curvedSide(i int, m1, m2 miter, bs style.BorderStyle, c uint32,
 func lineCross(p1, p2, d1, d2 [2]float32) [2]float32 {
 	v := [2]float32{p2[0] - p1[0], p2[1] - p1[1]}
 	o := [2]float32{d2[0] - d1[0], d2[1] - d1[1]}
-	den := float64(v[0])*float64(o[1]) - float64(v[1])*float64(o[0])
+	den := float64(float64(v[0])*float64(o[1])) - float64(float64(v[1])*float64(o[0]))
 	if den == 0 {
 		return p2
 	}
 	dx, dy := d1[0]-p1[0], d1[1]-p1[1]
-	t := float32((float64(dx)*float64(o[1]) - float64(dy)*float64(o[0])) / den)
+	t := float32((float64(float64(dx)*float64(o[1])) - float64(float64(dy)*float64(o[0]))) / den)
 	return [2]float32{p1[0] + mul(v[0], t), p1[1] + mul(v[1], t)}
 }
 

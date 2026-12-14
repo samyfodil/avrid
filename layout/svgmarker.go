@@ -196,7 +196,7 @@ func (e *engine) svgMarker(m dom.Ref, mp svgMarkPos, ct svgXform, sw, alpha, vw,
 	ox, oy := float64(mp.p.X), float64(mp.p.Y)
 	a, b, cc, dd := cos*scale, sin*scale, -sin*scale, cos*scale
 	t := svgXform{a: float32(a), b: float32(b), c: float32(cc), d: float32(dd),
-		e: float32(ox - (a*float64(rx) + cc*float64(ry))), f: float32(oy - (b*float64(rx) + dd*float64(ry)))}
+		e: float32(ox - (float64(a*float64(rx)) + float64(cc*float64(ry)))), f: float32(oy - (float64(b*float64(rx)) + float64(dd*float64(ry))))}
 	mt := ct.then(t)
 	bounds, clip, listClip := e.svgBounds, e.svgClip, e.list.clip
 	ok := true

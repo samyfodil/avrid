@@ -41,7 +41,7 @@ func (l *lengths) colorMix(r *reader) (uint32, bool) {
 	l.exact = exactColor{src: src}
 	l.keep(float64(rgb[0])*255, float64(rgb[1])*255, float64(rgb[2])*255, float64(a))
 	// Rounded in float, as Skia makes the alpha a byte.
-	ab := uint32(max(0, min(255, a*255+0.5)))
+	ab := uint32(max(0, min(255, float32(a*255)+0.5)))
 	return rgba(toByte(float64(rgb[0])*255), toByte(float64(rgb[1])*255), toByte(float64(rgb[2])*255), 0) | ab<<24, true
 }
 
@@ -92,14 +92,14 @@ func mixColors(space, hue uint8, c1 srcColor, a1 float32, c2 srcColor, a2 float3
 			}
 		}
 	}
-	a := a1*(1-t) + a2*t
+	a := float32(a1*(1-t)) + float32(a2*t)
 	var out vec3
 	for i := range out {
 		if i == h {
-			out[i] = v1[i]*(1-t) + v2[i]*t
+			out[i] = float32(v1[i]*(1-t)) + float32(v2[i]*t)
 			continue
 		}
-		out[i] = v1[i]*a1*(1-t) + v2[i]*a2*t
+		out[i] = float32(v1[i]*a1*(1-t)) + float32(v2[i]*a2*t)
 		if a != 0 {
 			out[i] /= a
 		}

@@ -102,13 +102,13 @@ func (p *Path) ArcToTangent(x1, y1, x2, y2, radius float32) {
 		return
 	}
 	norm := func(x, y float64) (float64, float64) {
-		l := math.Sqrt(x*x + y*y)
+		l := math.Sqrt(float64(x*x) + float64(y*y))
 		return x / l, y / l
 	}
 	bx, by := norm(float64(x1-start.X), float64(y1-start.Y))
 	ax, ay := norm(float64(x2-x1), float64(y2-y1))
-	cosh := bx*ax + by*ay
-	sinh := bx*ay - by*ax
+	cosh := float64(bx*ax) + float64(by*ay)
+	sinh := float64(bx*ay) - float64(by*ax)
 	finite := func(v ...float64) bool {
 		for _, f := range v {
 			if math.IsNaN(f) || math.IsInf(f, 0) {

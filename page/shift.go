@@ -699,7 +699,7 @@ func (s *shiftState) attribute(a shiftAttr) {
 func encloses(a, b shiftAttr) bool { return contains64(a.old, b.old) && contains64(a.new, b.new) }
 
 func attrArea(a shiftAttr) uint64 {
-	area := func(r [4]float64) float32 { return float32(r[2]-r[0]) * float32(r[3]-r[1]) }
+	area := func(r [4]float64) float32 { return float32(float32(r[2]-r[0]) * float32(r[3]-r[1])) }
 	return uint64(area(a.old) + area(a.new) - area(intersect(a.old, a.new)))
 }
 
@@ -732,7 +732,7 @@ func regionArea(rs [][4]int) float64 {
 				end = y[1]
 			}
 		}
-		total += float64(covered) * float64(x1-x0)
+		total += float64(float64(covered) * float64(x1-x0))
 	}
 	return total
 }

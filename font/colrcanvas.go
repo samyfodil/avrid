@@ -721,7 +721,7 @@ func skLength(dx, dy float32) float32 {
 	if m := mul(dx, dx) + mul(dy, dy); isFinite(m) {
 		return sqrt32(m)
 	}
-	return float32(math.Sqrt(float64(dx)*float64(dx) + float64(dy)*float64(dy)))
+	return float32(math.Sqrt(float64(float64(dx)*float64(dx)) + float64(float64(dy)*float64(dy))))
 }
 
 func postScale(m kern.SkMatrix, sx, sy float32) kern.SkMatrix {

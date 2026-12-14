@@ -951,7 +951,7 @@ func (e *engine) checkbox(x, y, size float32, on bool, p *palette) {
 		e.controlPath(p.edge, 1, 0, func() { e.svgRoundRect(x+0.5, y+0.5, size-1, size-1, r, r) })
 		return
 	}
-	at := func(v, k float64) float32 { return float32(float64(v) + float64(size)*k) }
+	at := func(v, k float64) float32 { return float32(float64(v) + float64(float64(size)*k)) }
 	e.controlPath(p.accent, 0, 0, func() { e.svgRoundRect(x, y, size, size, r, r) })
 	e.controlPath(p.on, float32(float64(size)*0.16), 0, func() {
 		e.svgMove(font.Point{X: at(float64(x), 0.2), Y: at(float64(y), 0.5)})

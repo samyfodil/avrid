@@ -574,7 +574,7 @@ func svgOnPixels(t svgXform, p svgPaint, b [4]float32) bool {
 	if mul(abs32(mul(b[2], t.a))+sw+3, abs32(mul(b[3], t.d))+sw+1) > svgMaxArea {
 		return true
 	}
-	whole := func(v float32) bool { return abs32(v-float32(math.Round(float64(v)))) < 1e-3 }
+	whole := func(v float32) bool { return abs32(float32(v)-float32(math.Round(float64(v)))) < 1e-3 }
 	if !whole(t.x(b[0])) || !whole(t.y(b[1])) || !whole(t.x(b[0]+b[2])) || !whole(t.y(b[1]+b[3])) {
 		return false
 	}

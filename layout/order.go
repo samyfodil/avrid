@@ -1370,7 +1370,7 @@ func (o *orderer) opaqueRect(c *Cmd) ([4]int32, bool) {
 	left, top := max(rr[0][0], rr[3][0]), max(rr[0][1], rr[1][1])
 	right, bottom := max(rr[1][0], rr[2][0]), max(rr[3][1], rr[2][1])
 	const scale = 1 - math.Sqrt2/2 + 1e-5
-	q := [4]int32{ceil32(float32(r[0]) + scale*left), ceil32(float32(r[1]) + scale*top), floor32(float32(r[2]) - scale*right), floor32(float32(r[3]) - scale*bottom)}
+	q := [4]int32{ceil32(float32(r[0]) + float32(scale*left)), ceil32(float32(r[1]) + float32(scale*top)), floor32(float32(r[2]) - float32(scale*right)), floor32(float32(r[3]) - float32(scale*bottom))}
 	return q, q[0] < q[2] && q[1] < q[3]
 }
 

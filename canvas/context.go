@@ -458,7 +458,7 @@ func (c *Context) shadow(r irect, cover []byte, src *source) {
 	col := unpack(c.st.shadowColor)
 	a := col[3] * float32(c.st.alpha)
 	ss := source{solid: [4]float32{col[0] * a, col[1] * a, col[2] * a, a}, alpha: 1}
-	ua := uint32(a*255 + 0.5)
+	ua := uint32(float32(a*255) + 0.5)
 	ss.color8 = [4]uint32{mulDiv255(c.st.shadowColor&0xff, ua), mulDiv255(c.st.shadowColor>>8&0xff, ua), mulDiv255(c.st.shadowColor>>16&0xff, ua), ua}
 	box := sr.and(c.clipRect())
 	if box.empty() {
@@ -561,7 +561,7 @@ func (c *Context) composite(box irect, cov []byte, cx, cy, stride int, src *sour
 			o := blend(op, s, dc)
 			f := float32(m) / 255
 			for k := 0; k < 4; k++ {
-				v := dc[k] + (o[k]-dc[k])*f
+				v := dc[k] + float32((o[k]-dc[k])*f)
 				d[k] = uint8(math.RoundToEven(float64(min(max(v, 0), 1) * 255)))
 			}
 			if d[3] < d[0] || d[3] < d[1] || d[3] < d[2] {
@@ -683,12 +683,12 @@ func (c *Context) FillRect(x, y, w, h float64) {
 // it, if the transform keeps it one.
 func (c *Context) deviceRect(x, y, w, h float64) (l, t, r, b float32, ok bool) {
 	m := c.st.m.sk()
-	if !(m[1] == 0 && m[2] == 0 || m[0] == 0 && m[3] == 0) || m[0]*m[3]-m[1]*m[2] == 0 {
+	if !(m[1] == 0 && m[2] == 0 || m[0] == 0 && m[3] == 0) || float32(m[0]*m[3])-float32(m[1]*m[2]) == 0 {
 		return 0, 0, 0, 0, false
 	}
 	x0, y0, x1, y1 := float32(x), float32(y), float32(x+w), float32(y+h)
-	ax, ay := m[0]*x0+m[2]*y0+m[4], m[1]*x0+m[3]*y0+m[5]
-	bx, by := m[0]*x1+m[2]*y1+m[4], m[1]*x1+m[3]*y1+m[5]
+	ax, ay := float32(m[0]*x0)+float32(m[2]*y0)+m[4], float32(m[1]*x0)+float32(m[3]*y0)+m[5]
+	bx, by := float32(m[0]*x1)+float32(m[2]*y1)+m[4], float32(m[1]*x1)+float32(m[3]*y1)+m[5]
 	l, t, r, b = min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)
 	lim := float32(1 << 24)
 	if !(l > -lim && t > -lim && r < lim && b < lim) {
@@ -714,7 +714,7 @@ func (c *Context) StrokeRect(x, y, w, h float64) {
 			if c.s.img != 0 {
 				m := c.st.m.sk()
 				lw := float32(c.st.lineWidth)
-				sw, sh := abs32(m[0]*lw+m[2]*lw), abs32(m[1]*lw+m[3]*lw)
+				sw, sh := abs32(float32(m[0]*lw)+float32(m[2]*lw)), abs32(float32(m[1]*lw)+float32(m[3]*lw))
 				c.drawCover(rectBounds(l-sw/2, t-sh/2, r+sw/2, b+sh/2), func(cover []byte, _ irect) {
 					layout.AntiFrameRect(cover, int32(c.s.W), 0, 0, l, t, r, b, sw, sh)
 				}, c.st.stroke, false)
@@ -963,23 +963,23 @@ func (c *Context) DrawImage(pix []byte, w, h, stride int, sx, sy, sw, sh, dx, dy
 	// Cut the source to the image, and the destination with it.
 	kx, ky := dw/sw, dh/sh
 	if sx < 0 {
-		dx -= sx * kx
-		dw += sx * kx
+		dx -= float64(sx * kx)
+		dw += float64(sx * kx)
 		sw += sx
 		sx = 0
 	}
 	if sy < 0 {
-		dy -= sy * ky
-		dh += sy * ky
+		dy -= float64(sy * ky)
+		dh += float64(sy * ky)
 		sh += sy
 		sy = 0
 	}
 	if sx+sw > float64(w) {
-		dw -= (sx + sw - float64(w)) * kx
+		dw -= float64((sx + sw - float64(w)) * kx)
 		sw = float64(w) - sx
 	}
 	if sy+sh > float64(h) {
-		dh -= (sy + sh - float64(h)) * ky
+		dh -= float64((sy + sh - float64(h)) * ky)
 		sh = float64(h) - sy
 	}
 	if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
@@ -988,7 +988,7 @@ func (c *Context) DrawImage(pix []byte, w, h, stride int, sx, sy, sw, sh, dx, dy
 	x0, y0 := int(math.Floor(sx)), int(math.Floor(sy))
 	x1, y1 := int(math.Ceil(sx+sw)), int(math.Ceil(sy+sh))
 	pw, ph := x1-x0, y1-y0
-	pat := &Pattern{W: pw, H: ph, M: Matrix{kx, 0, 0, ky, dx - (sx-float64(x0))*kx, dy - (sy-float64(y0))*ky}, clamp: true}
+	pat := &Pattern{W: pw, H: ph, M: Matrix{kx, 0, 0, ky, dx - float64((sx-float64(x0))*kx), dy - float64((sy-float64(y0))*ky)}, clamp: true}
 	pat.Pix = make([]byte, 4*pw*ph)
 	for j := 0; j < ph; j++ {
 		copy(pat.Pix[4*pw*j:4*pw*(j+1)], pix[stride*(y0+j)+4*x0:])

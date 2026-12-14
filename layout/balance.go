@@ -118,7 +118,7 @@ func balanceBreaks(rooms []chunkRoom, w float32) []int32 {
 					break
 				}
 				left := float64(w - width(a, b))
-				if c := cost[j-1][a] + left*left; c < cost[j][b] {
+				if c := cost[j-1][a] + float64(left*left); c < cost[j][b] {
 					cost[j][b], from[j][b] = c, a
 				}
 			}

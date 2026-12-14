@@ -46,7 +46,7 @@ var noiseSalt = rand.Uint32N(20) + 1
 func NetworkQuality(host string) (ect string, rtt int, downlink float64) {
 	f := fnv.New32a()
 	f.Write([]byte(host))
-	noise := 0.9 + float64((f.Sum32()+noiseSalt)%21)*0.01
+	noise := 0.9 + float64(float64((f.Sum32()+noiseSalt)%21)*0.01)
 	ms := min(float64(networkRTT.Milliseconds())*noise, 3000)
 	rtt = int(math.Round(ms/50) * 50)
 	kbps := min(networkKbps*noise, 10000)

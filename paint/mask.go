@@ -160,7 +160,7 @@ func maskOpXform(xf *layout.Xform, mem *pagemem.Memory, dst []byte, stride, y0, 
 // a layout.Xform.MaskOp, as Skia's raster pipeline blends it.
 func maskBlend(o []byte, c *[4]float32, op uint16) {
 	const k = 1.0 / 255
-	da, ia := float32(o[3])*k, 1-c[3]
+	da, ia := float32(float32(o[3])*k), 1-c[3]
 	for i := range o {
 		d := float32(o[i]) * k
 		var v float32

@@ -935,6 +935,6 @@ func crossProduct(p0, p1, p2 Point) float32 {
 	if c := cross(sub(p1, p0), sub(p2, p0)); c != 0 {
 		return c
 	}
-	return float32((float64(p1.X)-float64(p0.X))*(float64(p2.Y)-float64(p0.Y)) -
-		(float64(p1.Y)-float64(p0.Y))*(float64(p2.X)-float64(p0.X)))
+	return float32(float64((float64(p1.X)-float64(p0.X))*(float64(p2.Y)-float64(p0.Y))) -
+		float64((float64(p1.Y)-float64(p0.Y))*(float64(p2.X)-float64(p0.X))))
 }

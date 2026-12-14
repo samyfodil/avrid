@@ -3222,7 +3222,7 @@ func (e *engine) decoStroke(ds uint8, color uint32, t, y, fx, fw float32, x0, x1
 // y, from which the wave's middle is half a pixel down.
 func wave(t float32) (w, c, top, h float32) {
 	w = 1 + 2*float32(math.Round(float64(2*t+0.5)))
-	c = 0.5 + float32(math.Round(float64(3*t+0.5)))
+	c = 0.5 + float32(math.Round(float64(float32(3*t)+0.5)))
 	// A cubic with control points c above and below its ends reaches
 	// c/(2*sqrt(3)) from them.
 	a := float64(c)/(2*math.Sqrt(3)) + float64(t)/2
@@ -3246,7 +3246,7 @@ func (e *engine) decoWave(color uint32, t, y, fx, fw float32, x0, x1 int32, gaps
 	src.Reset()
 	src.MoveTo(-wl, 0.5-wt)
 	for k := range 3 {
-		x := -wl + float32(k)*wl
+		x := -wl + float32(float32(k)*wl)
 		src.CubicTo(x+wl/2, 0.5-wt+c, x+wl/2, 0.5-wt-c, x+wl, 0.5-wt)
 	}
 	n := uint32(tw * th)
@@ -3402,7 +3402,7 @@ func (e *engine) inkGapsOf(text []byte, s *style.Style, x, baseline float32, rtl
 					if b != 0 {
 						ts[0], n = -cc/b, 1
 					}
-				} else if d := b*b - 4*a*cc; d >= 0 {
+				} else if d := float64(b*b) - float64(4*a*cc); d >= 0 {
 					r := math.Sqrt(d)
 					ts[0], ts[1], n = (-b-r)/(2*a), (-b+r)/(2*a), 2
 				}

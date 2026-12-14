@@ -761,17 +761,17 @@ func (xf *Xform) Hit() [9]float64 {
 		}
 		// T(corner) Proj T(-corner).
 		for c := range 3 {
-			f[c] += bx * f[6+c]
-			f[3+c] += by * f[6+c]
+			f[c] += float64(bx * f[6+c])
+			f[3+c] += float64(by * f[6+c])
 		}
 		for r := range 3 {
-			f[3*r+2] -= bx*f[3*r] + by*f[3*r+1]
+			f[3*r+2] -= float64(bx*f[3*r]) + float64(by*f[3*r+1])
 		}
 		return f
 	}
 	m := xf.M
 	a, b, c, d := float64(m[0]), float64(m[1]), float64(m[2]), float64(m[3])
-	return [9]float64{a, c, float64(m[4]) + bx - (a*bx + c*by), b, d, float64(m[5]) + by - (b*bx + d*by), 0, 0, 1}
+	return [9]float64{a, c, float64(m[4]) + bx - (float64(a*bx) + float64(c*by)), b, d, float64(m[5]) + by - (float64(b*bx) + float64(d*by)), 0, 0, 1}
 }
 
 // Xform.MaskKind values: an SVG mask's, by luminance or alpha, and a CSS
@@ -1426,13 +1426,13 @@ func Unorm(v float32) uint32 {
 // concatenated with g's.
 func (g *Gradient) linear(ox, oy float32) (sx, kx, tx float32) {
 	if g.Piece[0] == 0 {
-		return g.P[0], g.P[1], float32(float64(g.P[0])*float64(-ox)+float64(g.P[1])*float64(-oy)) + g.P[2]
+		return g.P[0], g.P[1], float32(float64(float64(g.P[0])*float64(-ox))+float64(float64(g.P[1])*float64(-oy))) + g.P[2]
 	}
 	ix, iy := 1/g.Piece[0], 1/g.Piece[1]
 	mx, my := float32(g.Piece[2]+ox), float32(g.Piece[3]+oy)
 	itx, ity := float32(-mx*ix), float32(-my*iy)
 	sx, kx = float32(float64(g.P[0])*float64(ix)), float32(float64(g.P[1])*float64(iy))
-	return sx, kx, float32(float64(g.P[0])*float64(itx)+float64(g.P[1])*float64(ity)) + g.P[2]
+	return sx, kx, float32(float64(float64(g.P[0])*float64(itx))+float64(float64(g.P[1])*float64(ity))) + g.P[2]
 }
 
 // xfRow is SkiaRow for g drawn under its Xf: the matrix Skia maps pixels

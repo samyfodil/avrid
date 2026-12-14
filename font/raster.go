@@ -47,7 +47,7 @@ func (r *Raster) Line(p0, p1 Point) {
 		row := r.acc[y*r.w : (y+1)*r.w]
 		dy := min(float32(y+1), p1.Y) - max(float32(y), p0.Y)
 		xnext := x + float32(dxdy*dy)
-		d := dy * dir
+		d := float32(dy * dir)
 		xa, xb := max(x, 0), max(xnext, 0)
 		x0, x1 := xa, xb
 		if x1 < x0 {

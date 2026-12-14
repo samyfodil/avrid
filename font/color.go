@@ -295,7 +295,7 @@ func (c *Cache) renderBitmap(f *Font, g uint16, px, dx float32) (Glyph, bool) {
 	}
 	k := px / bm.ppem
 	tx := float32(k*bm.bx) + dx
-	ty := k * -bm.by
+	ty := float32(k * -bm.by)
 	w, h := float32(img.W), float32(img.H)
 	l, t := math.Floor(float64(tx)), math.Floor(float64(ty))
 	r, b := math.Ceil(float64(float32(w*k)+tx)), math.Ceil(float64(float32(h*k)+ty))

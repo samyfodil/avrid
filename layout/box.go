@@ -2122,7 +2122,7 @@ func luminance(c uint32) float32 {
 		}
 		return float32(math.Pow(float64((x+0.055)/1.055), 2.4))
 	}
-	return 0.2126*lin(c&0xff) + 0.7152*lin(c>>8&0xff) + 0.0722*lin(c>>16&0xff)
+	return float32(0.2126*lin(c&0xff)) + float32(0.7152*lin(c>>8&0xff)) + float32(0.0722*lin(c>>16&0xff))
 }
 
 func channels(c uint32) (r, g, b float32) {

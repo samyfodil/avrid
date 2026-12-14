@@ -364,7 +364,7 @@ func (c *computer) detect(n dom.Ref, a *applier) *elemTrans {
 					if !old.pending && old.dur > 0 {
 						q = old.ease.at(min(max((old.elapsed(now)-old.delay)/old.dur, 0), 1))
 					}
-					r.back, r.short = old.to, min(math.Abs(q*old.short+1-old.short), 1)
+					r.back, r.short = old.to, min(math.Abs(float64(q*old.short)+1-old.short), 1)
 					r.dur *= r.short
 					if r.delay < 0 {
 						r.delay *= r.short

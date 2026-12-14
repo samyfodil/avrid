@@ -68,12 +68,12 @@ var srgbToXYZ, xyzToSRGB = func() ([9]float32, [9]float32) {
 	a, b, c := m[0][0], m[0][1], m[0][2]
 	d, e, f := m[1][0], m[1][1], m[1][2]
 	g, h, i := m[2][0], m[2][1], m[2][2]
-	k0, k1, k2 := e*i-f*h, f*g-d*i, d*h-e*g
-	det := a*k0 + b*k1 + c*k2
+	k0, k1, k2 := float64(e*i)-float64(f*h), float64(f*g)-float64(d*i), float64(d*h)-float64(e*g)
+	det := float64(a*k0) + float64(b*k1) + float64(c*k2)
 	inv := [3][3]float64{
-		{k0 / det, (c*h - b*i) / det, (b*f - c*e) / det},
-		{k1 / det, (a*i - c*g) / det, (c*d - a*f) / det},
-		{k2 / det, (b*g - a*h) / det, (a*e - b*d) / det},
+		{k0 / det, (float64(c*h) - float64(b*i)) / det, (float64(b*f) - float64(c*e)) / det},
+		{k1 / det, (float64(a*i) - float64(c*g)) / det, (float64(c*d) - float64(a*f)) / det},
+		{k2 / det, (float64(b*g) - float64(a*h)) / det, (float64(a*e) - float64(b*d)) / det},
 	}
 	var to, from [9]float32
 	for r := range 3 {
@@ -409,7 +409,7 @@ func (g *Gradient) toSRGB(c [4]float32) [4]float32 {
 func labToXYZ(c *[4]float32) {
 	const k, e = float32(24389.0 / 27), float32(216.0 / 24389)
 	var f [3]float32
-	f[1] = float32(c[0]+16) * (1 / float32(116))
+	f[1] = float32(float32(c[0]+16) * (1 / float32(116)))
 	f[0] = float32(c[1]*(1/float32(500))) + f[1]
 	f[2] = f[1] - float32(c[2]*(1/float32(200)))
 	var xyz [3]float32
@@ -459,7 +459,7 @@ func skSin(x float32) float32 {
 }
 
 func skCos(x float32) float32 {
-	x *= 1 / (2 * float32(math.Pi))
+	x = float32(x * (1 / (2 * float32(math.Pi))))
 	x = 0.25 - abs32(x-float32(math.Floor(float64(x+0.5))))
 	return sin5q(x)
 }
@@ -471,8 +471,7 @@ func skMod(x, y float32) float32 {
 
 func hslToSRGB(h, s, l float32) (float32, float32, float32) {
 	h = skMod(h, 360)
-	s *= 0.01
-	l *= 0.01
+	s, l = float32(s*0.01), float32(l*0.01)
 	a := s * min(l, 1-l)
 	ch := func(n float32) float32 {
 		k := skMod(n+float32(h*(1/float32(30))), 12)
@@ -482,7 +481,7 @@ func hslToSRGB(h, s, l float32) (float32, float32, float32) {
 }
 
 func hwbToSRGB(c *[4]float32) {
-	w, b := c[1]*0.01, c[2]*0.01
+	w, b := float32(c[1]*0.01), float32(c[2]*0.01)
 	gray := w / (w + b)
 	r, g, bl := hslToSRGB(c[0], 100, 50)
 	k := 1 - w - b

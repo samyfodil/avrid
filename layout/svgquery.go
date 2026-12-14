@@ -22,15 +22,17 @@ type svgQuery struct {
 
 func lineDistance(a, b font.Point) float32 {
 	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
-	return float32(math.Sqrt(dx*dx + dy*dy))
+	return float32(math.Sqrt(float64(dx*dx) + float64(dy*dy)))
 }
 
 func dotSelf(p font.Point) float64 {
-	return float64(p.X)*float64(p.X) + float64(p.Y)*float64(p.Y)
+	return float64(float64(p.X)*float64(p.X)) + float64(float64(p.Y)*float64(p.Y))
 }
 
+// midPoint rounds the coordinates on their own, so that no caller's
+// product is fused into the sums.
 func midPoint(a, b font.Point) font.Point {
-	return font.Point{X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2}
+	return font.Point{X: (float32(a.X) + float32(b.X)) / 2, Y: (float32(a.Y) + float32(b.Y)) / 2}
 }
 
 // process ends a segment of length l, as ProcessSegment does: once past
@@ -138,9 +140,9 @@ func (m *affine) rotate(deg float64) {
 
 func (m *affine) mul(o affine) {
 	*m = affine{
-		o[0]*m[0] + o[1]*m[2], o[0]*m[1] + o[1]*m[3],
-		o[2]*m[0] + o[3]*m[2], o[2]*m[1] + o[3]*m[3],
-		o[4]*m[0] + o[5]*m[2] + m[4], o[4]*m[1] + o[5]*m[3] + m[5],
+		float64(o[0]*m[0]) + float64(o[1]*m[2]), float64(o[0]*m[1]) + float64(o[1]*m[3]),
+		float64(o[2]*m[0]) + float64(o[3]*m[2]), float64(o[2]*m[1]) + float64(o[3]*m[3]),
+		float64(o[4]*m[0]) + float64(o[5]*m[2]) + m[4], float64(o[4]*m[1]) + float64(o[5]*m[3]) + m[5],
 	}
 }
 
@@ -150,7 +152,7 @@ func (m *affine) scale(sx, sy float64) {
 
 func (m *affine) apply(p font.Point) font.Point {
 	x, y := float64(p.X), float64(p.Y)
-	return font.Point{X: float32(m[0]*x + m[2]*y + m[4]), Y: float32(m[1]*x + m[3]*y + m[5])}
+	return font.Point{X: float32(float64(m[0]*x) + float64(m[2]*y) + m[4]), Y: float32(float64(m[1]*x) + float64(m[3]*y) + m[5])}
 }
 
 // arc adds the arc from p0 to p1 as the cubics DecomposeArcToCubic makes
@@ -173,7 +175,7 @@ func (q *svgQuery) arc(p0 font.Point, rx, ry, angle float32, large, sweep bool, 
 	m.rotate(-float64(angle))
 	a, b := m.apply(p0), m.apply(p1)
 	dx, dy := b.X-a.X, b.Y-a.Y
-	d := float64(dx)*float64(dx) + float64(dy)*float64(dy)
+	d := float64(float64(dx)*float64(dx)) + float64(float64(dy)*float64(dy))
 	k := float32(math.Sqrt(max(1/d-0.25, 0)))
 	if sweep == large {
 		k = -k

@@ -848,7 +848,9 @@ func rgba(r, g, b uint32, a float64) uint32 {
 	return b<<16 | g<<8 | r | uint32(float64(a*255)+0.5)<<24
 }
 
-func toByte(f float64) uint32 { return uint32(max(0, min(255, f+0.5))) }
+// toByte rounds f on its own before adding a half, so that no fused
+// multiply-add with a caller's product changes the byte between platforms.
+func toByte(f float64) uint32 { return uint32(max(0, min(255, float64(f)+0.5))) }
 
 type exactColor struct {
 	v   [4]float64

@@ -405,7 +405,7 @@ func (t *Tab) mouseTo(x, y float64, steps int) {
 	fx, fy := t.in.x, t.in.y
 	for i := 1; i <= steps; i++ {
 		f := float64(i) / float64(steps)
-		t.in.x, t.in.y = fx+(x-fx)*f, fy+(y-fy)*f
+		t.in.x, t.in.y = fx+float64((x-fx)*f), fy+float64((y-fy)*f)
 		t.handle(window.Event{Kind: window.MouseMove, X: t.in.x, Y: t.in.y, Mods: t.in.mods})
 	}
 }

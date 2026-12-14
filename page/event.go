@@ -928,12 +928,12 @@ func (h *hitter) square(k int) (*quad, bool) {
 			m := &s.inv
 			s.ok = true
 			for i, c := range q {
-				w := m[6]*c[0] + m[7]*c[1] + m[8]
+				w := float64(m[6]*c[0]) + float64(m[7]*c[1]) + m[8]
 				if !(w > 0) {
 					s.ok = false
 					break
 				}
-				s.at[i] = [2]float64{(m[0]*c[0] + m[1]*c[1] + m[2]) / w, (m[3]*c[0] + m[4]*c[1] + m[5]) / w}
+				s.at[i] = [2]float64{(float64(m[0]*c[0]) + float64(m[1]*c[1]) + m[2]) / w, (float64(m[3]*c[0]) + float64(m[4]*c[1]) + m[5]) / w}
 			}
 		}
 	}
@@ -968,7 +968,7 @@ func (q *quad) overlaps(x0, y0, x1, y1 float64) bool {
 	area := 0.0
 	for i, c := range q {
 		n := q[(i+1)%4]
-		area += c[0]*n[1] - n[0]*c[1]
+		area += float64(c[0]*n[1]) - float64(n[0]*c[1])
 	}
 	for i, c := range q {
 		n := q[(i+1)%4]
@@ -976,7 +976,7 @@ func (q *quad) overlaps(x0, y0, x1, y1 float64) bool {
 		inside := false
 		tol := eps * math.Hypot(ex, ey) * math.Abs(area)
 		for _, r := range [4][2]float64{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}} {
-			if side := ex*(r[1]-c[1]) - ey*(r[0]-c[0]); side*area > tol {
+			if side := float64(ex*(r[1]-c[1])) - float64(ey*(r[0]-c[0])); side*area > tol {
 				inside = true
 				break
 			}
@@ -1286,11 +1286,11 @@ func (h *hitter) placeQuadIn(i uint32, q quad, within int) (quad, bool) {
 		}
 		m := (*layout.Xform)(h.p.mem.Ptr(h.l.Spaces.Slice()[k])).Hit()
 		for j, c := range q {
-			w := m[6]*c[0] + m[7]*c[1] + m[8]
+			w := float64(m[6]*c[0]) + float64(m[7]*c[1]) + m[8]
 			if !(w > 0) {
 				return q, false
 			}
-			q[j] = [2]float64{(m[0]*c[0] + m[1]*c[1] + m[2]) / w, (m[3]*c[0] + m[4]*c[1] + m[5]) / w}
+			q[j] = [2]float64{(float64(m[0]*c[0]) + float64(m[1]*c[1]) + m[2]) / w, (float64(m[3]*c[0]) + float64(m[4]*c[1]) + m[5]) / w}
 		}
 	}
 	return q, true
@@ -1479,12 +1479,12 @@ func (n Node) local(x, y float64) (lx, ly float64, turned, ok bool) {
 	}
 	ax, ay := q[1][0]-q[0][0], q[1][1]-q[0][1]
 	bx, by := q[3][0]-q[0][0], q[3][1]-q[0][1]
-	det := ax*by - ay*bx
+	det := float64(ax*by) - float64(ay*bx)
 	if det == 0 {
 		return 0, 0, false, false
 	}
 	px, py := x-q[0][0], y-q[0][1]
-	u, v := (px*by-py*bx)/det, (ax*py-ay*px)/det
+	u, v := (float64(px*by)-float64(py*bx))/det, (float64(ax*py)-float64(ay*px))/det
 	turned = ax != size[0] || ay != 0 || bx != 0 || by != size[1]
 	return u * size[0], v * size[1], turned, true
 }

@@ -126,14 +126,14 @@ func (p *Path) svgArc(x0, y0, rx, ry, rotDeg float64, large, sweep bool, x, y fl
 	phi := rotDeg * math.Pi / 180
 	sin, cos := math.Sincos(phi)
 	dx, dy := (x0-x)/2, (y0-y)/2
-	x1 := cos*dx + sin*dy
-	y1 := -sin*dx + cos*dy
+	x1 := float64(cos*dx) + float64(sin*dy)
+	y1 := float64(-sin*dx) + float64(cos*dy)
 	if l := x1*x1/(rx*rx) + y1*y1/(ry*ry); l > 1 {
 		s := math.Sqrt(l)
 		rx, ry = rx*s, ry*s
 	}
-	num := rx*rx*ry*ry - rx*rx*y1*y1 - ry*ry*x1*x1
-	den := rx*rx*y1*y1 + ry*ry*x1*x1
+	num := float64(rx*rx*ry*ry) - float64(rx*rx*y1*y1) - float64(ry*ry*x1*x1)
+	den := float64(rx*rx*y1*y1) + float64(ry*ry*x1*x1)
 	k := 0.0
 	if den != 0 && num > 0 {
 		k = math.Sqrt(num / den)
@@ -142,10 +142,10 @@ func (p *Path) svgArc(x0, y0, rx, ry, rotDeg float64, large, sweep bool, x, y fl
 		k = -k
 	}
 	cxp, cyp := k*rx*y1/ry, -k*ry*x1/rx
-	cx := cos*cxp - sin*cyp + (x0+x)/2
-	cy := sin*cxp + cos*cyp + (y0+y)/2
+	cx := float64(cos*cxp) - float64(sin*cyp) + (x0+x)/2
+	cy := float64(sin*cxp) + float64(cos*cyp) + (y0+y)/2
 	angle := func(ux, uy, vx, vy float64) float64 {
-		return math.Atan2(ux*vy-uy*vx, ux*vx+uy*vy)
+		return math.Atan2(float64(ux*vy)-float64(uy*vx), float64(ux*vx)+float64(uy*vy))
 	}
 	t1 := angle(1, 0, (x1-cxp)/rx, (y1-cyp)/ry)
 	dt := angle((x1-cxp)/rx, (y1-cyp)/ry, (-x1-cxp)/rx, (-y1-cyp)/ry)

@@ -515,7 +515,7 @@ func (e *engine) turnedExtent(i int32) {
 	low := float32(negInf)
 	for _, x := range [2]float32{0, float32(c.W)} {
 		for _, y := range [2]float32{0, float32(c.H)} {
-			low = max(low, m[1]*x+m[3]*y+m[5])
+			low = max(low, float32(m[1]*x)+float32(m[3]*y)+m[5])
 		}
 	}
 	bottom := c.Y + int32(math.Floor(math.Ceil(float64(low)*64)/64+0.5))
@@ -546,7 +546,7 @@ func (e *engine) moveEdges(bs *boxState, dx, dy float32) {
 			l, r, t, b = posInf, negInf, posInf, negInf
 			for _, x := range [2]float32{e.left - x0, e.right - x0} {
 				for _, y := range ys {
-					mx, my := x0+m[0]*x+m[2]*y+m[4]+dx, y0+m[1]*x+m[3]*y+m[5]+dy
+					mx, my := x0+float32(m[0]*x)+float32(m[2]*y)+m[4]+dx, y0+float32(m[1]*x)+float32(m[3]*y)+m[5]+dy
 					l, r, t, b = min(l, mx), max(r, mx), min(t, my), max(b, my)
 				}
 			}

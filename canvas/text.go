@@ -276,7 +276,7 @@ func (c *Context) DrawText(text string, x, y, maxWidth float64, stroke bool) {
 	sx := 1.0
 	if maxWidth > 0 && !math.IsInf(maxWidth, 1) && width > maxWidth {
 		sx = maxWidth / width
-		ox = x - c.alignShift(width)*sx
+		ox = x - float64(c.alignShift(width)*sx)
 	}
 	tm := c.st.m.Mul(Matrix{sx, 0, 0, 1, ox, oy})
 	size := f.S.Size
@@ -294,7 +294,7 @@ func (c *Context) DrawText(text string, x, y, maxWidth float64, stroke bool) {
 		n := len(p.P.Points)
 		c.fc.Path(int(g.Face), g.G, size, int(g.Syn), &p.P)
 		for i := n; i < len(p.P.Points); i++ {
-			p.P.Points[i].X = float32(float64(p.P.Points[i].X)*sx + ox + float64(pen+g.X)*sx)
+			p.P.Points[i].X = float32(float64(float64(p.P.Points[i].X)*sx) + ox + float64(float64(pen+g.X)*sx))
 			p.P.Points[i].Y = float32(float64(p.P.Points[i].Y) + oy - float64(g.Y))
 		}
 		pen += g.Adv

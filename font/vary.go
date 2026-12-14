@@ -1001,7 +1001,7 @@ func itemDeltaFloat(s []byte, outer, inner int, coords []int16) float32 {
 			continue
 		}
 		if sc := regionScalarFloat(list[4+r*axes*6:], axes, coords); sc != 0 {
-			delta += sc * float32(v)
+			delta += float32(sc * float32(v))
 		}
 	}
 	return delta

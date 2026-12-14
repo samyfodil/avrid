@@ -365,6 +365,9 @@ func outsetRect(r [4]float32, dx, dy float32) [4]float32 {
 	if r[2] <= r[0] || r[3] <= r[1] {
 		return r
 	}
+	// Rounded on their own, so that no caller's product is fused into
+	// the sums.
+	dx, dy = float32(dx), float32(dy)
 	return [4]float32{r[0] - dx, r[1] - dy, r[2] + dx, r[3] + dy}
 }
 

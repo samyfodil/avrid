@@ -103,7 +103,7 @@ func invertTF(src *tf, powf func(x, y float32) float32, eval func(*tf, float32) 
 	k := powf(src[1], -src[0])
 	inv[0] = 1 / src[0]
 	inv[1] = k
-	inv[2] = -k * src[5]
+	inv[2] = float32(-k * src[5])
 	inv[5] = -src[2] / src[1]
 	if float32(inv[1]*inv[4])+inv[2] < 0 {
 		inv[2] = -inv[1] * inv[4]
@@ -115,9 +115,9 @@ func invertTF(src *tf, powf func(x, y float32) float32, eval func(*tf, float32) 
 	}
 	s *= sign
 	if s < inv[4] {
-		inv[6] = 1 - float32(sign*inv[3])*s
+		inv[6] = 1 - float32(float32(sign*inv[3])*s)
 	} else {
-		inv[5] = 1 - sign*powf(float32(inv[1]*s)+inv[2], inv[0])
+		inv[5] = 1 - float32(sign*powf(float32(inv[1]*s)+inv[2], inv[0]))
 	}
 	return inv
 }
