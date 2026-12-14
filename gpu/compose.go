@@ -451,6 +451,9 @@ func (c *Compositor) Draw(layers []compose.Layer) error {
 		}
 	}
 	if len(c.uniData) > 0 {
+		if len(c.uniData)%512 != 0 {
+			c.uniData = append(c.uniData, make([]byte, 256)...)
+		}
 		c.dev.Queue().WriteBuffer(c.uni, 0, c.uniData)
 	}
 	cmd, err := enc.Finish()
@@ -558,7 +561,7 @@ func (c *Compositor) upload(id uint64, l *compose.Layer, want image.Rectangle) (
 			t := y0 / tileRows
 			n := min(y1, (t+1)*tileRows) - y0
 			err := c.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: lt.tiles[t].t, Origin: wgpu.Origin3D{Y: uint32(y0 - t*tileRows)}},
-				l.Pix[y0*l.Stride:], &wgpu.ImageDataLayout{BytesPerRow: uint32(l.Stride), RowsPerImage: uint32(n)},
+				l.Pix[y0*l.Stride:], &wgpu.ImageDataLayout{BytesPerRow: uint32(l.Stride), RowsPerImage: uploadRows(n)},
 				&wgpu.Extent3D{Width: uint32(l.W), Height: uint32(n), DepthOrArrayLayers: 1})
 			if err != nil {
 				return err
@@ -716,12 +719,20 @@ func (c *Compositor) draw(target *wgpu.TextureView, pipe *wgpu.RenderPipeline, v
 	return nil
 }
 
+// uploadRows is the RowsPerImage of an upload of n rows. wgpu stages
+// uploads end to end, 8-byte aligned, and D3D12 drops a copy into a
+// texture from an offset it cannot place on a 512-byte boundary: an even
+// count of rows of a 256-byte-aligned pitch, and uniforms written in pairs
+// of 256-byte slots, keep every upload of the compositor a multiple of 512
+// bytes, and so the next one placeable.
+func uploadRows(n int) uint32 { return uint32(n + n&1) }
+
 // reserve grows the uniform buffer to hold n slots.
 func (c *Compositor) reserve(n int) error {
 	if n <= c.uniN {
 		return nil
 	}
-	n = max(64, n, 2*c.uniN)
+	n = max(64, n+n&1, 2*c.uniN)
 	b, err := c.dev.CreateBuffer(&wgpu.BufferDescriptor{Size: uint64(n) * 256, Usage: wgpu.BufferUsageUniform | wgpu.BufferUsageCopyDst})
 	if err != nil {
 		return err
