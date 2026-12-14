@@ -11,6 +11,7 @@ import (
 	"time"
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/window"
 )
@@ -107,7 +108,7 @@ func (p *Page) act(ctx context.Context, name string, tg target, checks check, at
 			}
 			if checks&stable != 0 {
 				bx, by, bw, bh, _ := n.Bounds()
-				now := time.Now()
+				now := mono.Now()
 				if b := [4]float64{bx, by, bw, bh}; b != last || since.IsZero() {
 					last, since = b, now
 					return wait("not stable")

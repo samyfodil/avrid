@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
@@ -65,7 +66,7 @@ func (r *Runtime) timed(t page.Timed) {
 // ms, 0 for those it does not have, and its protocol, coding, status and
 // sizes after them.
 func (r *Runtime) timingArgs(t page.Timing) wjs.Value {
-	now, at := r.ms(), time.Now()
+	now, at := r.ms(), mono.Now()
 	ms := func(v time.Time) wjs.Value {
 		if v.IsZero() {
 			return r.val(0)
@@ -116,7 +117,7 @@ func (r *Runtime) presented() {
 			if c.Loaded.IsZero() {
 				return r.val(0)
 			}
-			return r.val(min(max(now-float64(time.Since(c.Loaded))/float64(time.Millisecond), 0), now))
+			return r.val(min(max(now-float64(mono.Since(c.Loaded))/float64(time.Millisecond), 0), now))
 		}
 		for _, t := range timed {
 			rect, err := r.vm.NewArray(r.val(t.Rect[0]), r.val(t.Rect[1]), r.val(t.Rect[2]), r.val(t.Rect[3]))

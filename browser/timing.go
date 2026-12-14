@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/page"
 )
 
@@ -25,7 +26,7 @@ type clock struct {
 // newClock is the clock of a fetch starting now, or at start if the
 // fetch is a navigation that began then.
 func newClock(start time.Time) *clock {
-	now := time.Now()
+	now := mono.Now()
 	if start.IsZero() {
 		start = now
 	}
@@ -34,14 +35,14 @@ func newClock(start time.Time) *clock {
 
 func (c *clock) set(p *time.Time) {
 	c.mu.Lock()
-	*p = time.Now()
+	*p = mono.Now()
 	c.mu.Unlock()
 }
 
 func (c *clock) first(p *time.Time) {
 	c.mu.Lock()
 	if p.IsZero() {
-		*p = time.Now()
+		*p = mono.Now()
 	}
 	c.mu.Unlock()
 }
@@ -51,7 +52,7 @@ func (c *clock) first(p *time.Time) {
 func (c *clock) dialing(p *time.Time, once bool) {
 	c.mu.Lock()
 	if !c.got && (!once || p.IsZero()) {
-		*p = time.Now()
+		*p = mono.Now()
 	}
 	c.mu.Unlock()
 }
@@ -63,7 +64,7 @@ func (c *clock) gotConn(info httptrace.GotConnInfo) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := &c.t
-	c.got, t.RequestStart = true, time.Now()
+	c.got, t.RequestStart = true, mono.Now()
 	if info.Reused || info.WasIdle || t.ConnectEnd.IsZero() {
 		t.DNSStart, t.DNSEnd, t.ConnectStart, t.SecureStart, t.ConnectEnd = time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	}
@@ -94,7 +95,7 @@ func (c *clock) trace() *httptrace.ClientTrace {
 func (c *clock) again(redirect bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := time.Now()
+	now := mono.Now()
 	t := &c.t
 	if redirect {
 		if t.RedirectStart.IsZero() {
@@ -116,7 +117,7 @@ func (c *clock) done(f *flight, resp *http.Response, encoded, decoded int) page.
 	c.mu.Lock()
 	t := c.t
 	c.mu.Unlock()
-	t.End = time.Now()
+	t.End = mono.Now()
 	// The phases a fetch skips, such as a lookup and a connection on one
 	// kept alive, are where the phase before ended.
 	or := func(p *time.Time, v time.Time) {

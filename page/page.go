@@ -18,6 +18,7 @@ import (
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/html"
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/paint"
@@ -651,7 +652,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	p.matches.Init(&p.matchArena)
 	p.rasters.Init(mem)
 	scratch := &p.scratch
-	t := time.Now()
+	t := mono.Now()
 	p.doc = dom.New(&p.docArena)
 	doc := p.doc
 	// A parser that runs scripts has its own arena: they use scratch.
@@ -684,7 +685,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	doc.AttachShadows()
 	svgUses(doc, scratch)
 	scratch.Reset()
-	p.Stats.Parse, p.Stats.Nodes = time.Since(t), doc.Nodes
+	p.Stats.Parse, p.Stats.Nodes = mono.Since(t), doc.Nodes
 	if err := p.render(); err != nil {
 		return nil, err
 	}
@@ -695,7 +696,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 // was before: what the last render left in the tree, the styles and the
 // display list go first.
 func (p *Page) render() error {
-	t := time.Now()
+	t := mono.Now()
 	err := p.layOut(p.restyle(false))
 	for range 2 {
 		if err != nil || !p.unitsStale() {
@@ -715,7 +716,7 @@ func (p *Page) render() error {
 	if p.between {
 		st.Forced++
 	}
-	st.Rendering += time.Since(t)
+	st.Rendering += mono.Since(t)
 	return err
 }
 
@@ -825,7 +826,7 @@ func (p *Page) restyle(only bool) *styled {
 	doc.Flatten(&p.flatArena)
 	p.generated = true
 
-	t := time.Now()
+	t := mono.Now()
 	if !p.readSheets(scratch) {
 		p.sheetArena.Release(p.sheetMark)
 	}
@@ -858,7 +859,7 @@ func (p *Page) restyle(only bool) *styled {
 	p.generated = true
 	queries := p.sheet.Containers.Len() > 1 || p.styler.ContainerUnits()
 	scratch.Reset()
-	st.Style = time.Since(t)
+	st.Style = mono.Since(t)
 	if p.stylePages == 0 {
 		p.stylePages = styleArena.Pages()
 	}
@@ -885,12 +886,12 @@ func (p *Page) layOut(sd *styled) error {
 	var list *layout.List
 	st.Moved = moving
 	if moving {
-		t := time.Now()
+		t := mono.Now()
 		list = p.list
 		if !same {
 			list = p.flow.Order()
 		}
-		st.Layout, st.Commands = time.Since(t), list.Len()
+		st.Layout, st.Commands = mono.Since(t), list.Len()
 	}
 	if moving && list.Unlayered {
 		p.layerless()
@@ -939,7 +940,7 @@ func (p *Page) layOut(sd *styled) error {
 func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selection, docSel *layout.DocSelection, queries, kept bool) *layout.List {
 	opt, doc, fc, scratch, st := &p.opt, p.doc, p.fc, &p.scratch, &p.Stats
 	styleArena, frameArena := &p.styleArena, &p.frameArena
-	t := time.Now()
+	t := mono.Now()
 	p.svgs = svgImages{env: env, styler: &p.svgStyler}
 	images := &p.docArena
 	if p.live {
@@ -996,9 +997,9 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	p.canvasFonts(&env, faces, cjk, emoji)
 	p.canvasImages(res, images)
 	scratch.Reset()
-	st.Images = time.Since(t)
+	st.Images = mono.Since(t)
 
-	t = time.Now()
+	t = mono.Now()
 	list := layout.Layout(doc, fc, frameArena, scratch, opt.Width, opt.Height, res)
 	scratch.Reset()
 	if queries {
@@ -1089,7 +1090,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	if res != nil && res.Scrolled && res.OriginX != p.originX {
 		p.originX, p.scrollX = res.OriginX, res.ScrollX
 	}
-	st.Layout, st.Commands = time.Since(t), list.Len()
+	st.Layout, st.Commands = mono.Since(t), list.Len()
 	return list
 }
 
@@ -1147,7 +1148,7 @@ func (p *Page) paint() error {
 	opt, doc, fc, scratch, list, st := &p.opt, p.doc, p.fc, &p.scratch, p.list, &p.Stats
 	fresh := p.unpainted
 	p.unpainted = false
-	t := time.Now()
+	t := mono.Now()
 	w, h := p.canvasWidth(), p.canvasHeight()
 	size := uint64(w) * uint64(h) * 4
 	if size > uint64(opt.MaxMemory) {
@@ -1210,7 +1211,7 @@ func (p *Page) paint() error {
 			scratch.Reset()
 		}
 	}
-	st.Paint = time.Since(t)
+	st.Paint = mono.Since(t)
 	st.PageBytes = p.mem.Size()
 	return nil
 }

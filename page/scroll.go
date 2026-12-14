@@ -9,6 +9,7 @@ import (
 
 	"github.com/samyfodil/avrid/compose"
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/paint"
 	"github.com/samyfodil/avrid/style"
@@ -1195,10 +1196,10 @@ func (p *Page) PaintAhead(rows int, budget time.Duration) bool {
 		b, e = e+1, b+1
 	}
 	p.visible = [2]int{b * paint.BandRows, e * paint.BandRows}
-	st, t := p.Stats.Paint, time.Now()
+	st, t := p.Stats.Paint, mono.Now()
 	p.paintingAhead = true
 	err := p.paintSafe()
-	took := time.Since(t)
+	took := mono.Since(t)
 	p.paintingAhead, p.Stats.Paint = false, st
 	p.Stats.Ahead += took
 	if per := took / time.Duration(e-b); p.bandCost == 0 {

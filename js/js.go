@@ -31,6 +31,7 @@ import (
 
 	"github.com/samyfodil/avrid/cookies"
 	"github.com/samyfodil/avrid/gpu"
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
@@ -791,7 +792,7 @@ func (r *Runtime) boot() (err error) {
 		grp.mu.Unlock()
 	}
 	if t := opt.Navigation; opt.Clock && t != nil && !t.Start.IsZero() {
-		r.now = max(time.Since(t.Start), 0)
+		r.now = max(mono.Since(t.Start), 0)
 	}
 	r.stampClock()
 	r.startClock()
@@ -906,7 +907,7 @@ func (r *Runtime) timerDue(d time.Duration) time.Duration {
 		due += time.Duration(math.Floor(r.ms()-l.at)) * time.Millisecond
 	}
 	if r.opt.Clock && !r.clock.frozen && !r.catching && !r.stamp.IsZero() {
-		due = max(due, r.base+time.Since(r.stamp)+d)
+		due = max(due, r.base+mono.Since(r.stamp)+d)
 	}
 	return due
 }
@@ -1911,9 +1912,9 @@ func (r *Runtime) Advance(d time.Duration) {
 		// The time scripts read is end's now, as d has gone by, or as the
 		// clock says has since it was last stamped if more has.
 		if !r.stamp.IsZero() {
-			end = max(end, r.base+time.Since(r.stamp))
+			end = max(end, r.base+mono.Since(r.stamp))
 		}
-		r.base, r.stamp = end, time.Now()
+		r.base, r.stamp = end, mono.Now()
 	}
 	if r.loading {
 		r.now = end
@@ -2058,7 +2059,7 @@ func (r *Runtime) Pass(d time.Duration) {
 	}
 	r.drift(end, d)
 	if r.opt.Clock && !r.stamp.IsZero() && !r.clock.frozen {
-		end = max(end, r.base+time.Since(r.stamp))
+		end = max(end, r.base+mono.Since(r.stamp))
 	}
 	q := &r.timers
 	var late []int
@@ -2328,7 +2329,7 @@ func (r *Runtime) ms() float64 {
 		return t
 	}
 	if !r.stamp.IsZero() && !r.clock.frozen {
-		t = max(t, float64(r.base+time.Since(r.stamp))/float64(time.Millisecond))
+		t = max(t, float64(r.base+mono.Since(r.stamp))/float64(time.Millisecond))
 	}
 	r.read = max(r.read, t)
 	return r.read
@@ -2356,7 +2357,7 @@ func (r *Runtime) timeline() time.Duration {
 // ms counts the time passing.
 func (r *Runtime) stampClock() {
 	if r.opt.Clock {
-		r.base, r.stamp = r.now, time.Now()
+		r.base, r.stamp = r.now, mono.Now()
 	}
 }
 

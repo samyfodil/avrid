@@ -23,6 +23,7 @@ import (
 	"github.com/samyfodil/avrid/compose"
 	"github.com/samyfodil/avrid/cookies"
 	"github.com/samyfodil/avrid/gpu"
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
@@ -377,7 +378,7 @@ func (b *Tab) NewTab(win Window, opt Options) (*Tab, error) {
 func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Tab, error) {
 	js.Prepare()
 	w, h := win.Size()
-	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: opt.jsTab, cookies: jar, born: time.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+	b := &Tab{win: win, opt: opt, w: max(w, 1), h: max(h, 1), origins: origins, tab: opt.jsTab, cookies: jar, born: mono.Now(), picked: make(chan picked, 1), wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	if b.tab == nil {
 		b.tab = js.NewTab()
 	}
@@ -421,7 +422,7 @@ func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Ta
 
 // tryGPU makes the GPU compositor, as Options.GPU has it, if it is due.
 func (b *Tab) tryGPU() {
-	if b.gpu != nil || b.opt.GPU == GPUOff || time.Now().Before(b.gpuAt) {
+	if b.gpu != nil || b.opt.GPU == GPUOff || mono.Now().Before(b.gpuAt) {
 		return
 	}
 	hw, ok := b.win.(interface{ Handle() (window.Handle, error) })
@@ -468,7 +469,7 @@ func (b *Tab) gpuFailed(err error) {
 		b.gpu = nil
 	}
 	b.gpuWait = min(max(2*b.gpuWait, gpuRetry), gpuRetryMax)
-	b.gpuAt = time.Now().Add(b.gpuWait)
+	b.gpuAt = mono.Now().Add(b.gpuWait)
 	if b.opt.Console != nil && (b.opt.GPU == GPUOn || !b.gpuWarned) {
 		b.opt.Console("warn", "compositing on the CPU for "+b.gpuWait.String()+": "+err.Error())
 	}
@@ -536,7 +537,7 @@ func (b *Tab) crashed(err error) {
 
 // loop runs the browser until its window is closed.
 func (b *Tab) loop() error {
-	last, lastFrame := time.Now(), time.Time{}
+	last, lastFrame := mono.Now(), time.Time{}
 	for {
 		b.steps.Add(1)
 		select {
@@ -552,10 +553,10 @@ func (b *Tab) loop() error {
 		// meanwhile; timers due before it run first.
 		wait := time.Duration(-1)
 		if b.rt.WantsFrame() {
-			wait = max(frameEvery-time.Since(lastFrame), 0)
+			wait = max(frameEvery-mono.Since(lastFrame), 0)
 		}
 		if d, ok := b.rt.NextTimer(); ok {
-			if d = max(d-time.Since(last), 0); wait < 0 || d < wait {
+			if d = max(d-mono.Since(last), 0); wait < 0 || d < wait {
 				wait = d
 			}
 		}
@@ -590,20 +591,20 @@ func (b *Tab) loop() error {
 		// its tasks run, as Chrome paints a page as it loads.
 		b.gotFiles()
 		fresh := b.poll()
-		now := time.Now()
+		now := mono.Now()
 		if !fresh {
 			fresh = b.runLoad()
 		}
 		if !fresh {
 			b.rt.Advance(now.Sub(last))
 			b.act()
-			b.tasks += time.Since(now)
+			b.tasks += mono.Since(now)
 		}
 		if b.rt.WantsFrame() && now.Sub(lastFrame) >= frameEvery {
 			if err := b.rt.Frame(); err != nil {
 				return err
 			}
-			b.work += time.Since(now)
+			b.work += mono.Since(now)
 			lastFrame = now
 			b.shown = false
 		}
@@ -615,7 +616,7 @@ func (b *Tab) loop() error {
 			b.rt.Presented()
 		}
 		// Timers that came due while the page was busy run late, once.
-		done := time.Now()
+		done := mono.Now()
 		b.rt.Pass(done.Sub(now))
 		last = done
 		b.checkWaits()
@@ -995,7 +996,7 @@ func (b *Tab) scrolled(x, y float64) {
 // show shows the toolbar and, below it, the page at its scroll position.
 func (b *Tab) show() {
 	p := b.rt.Page()
-	t0 := time.Now()
+	t0 := mono.Now()
 	var t1 time.Time
 	b.tryGPU()
 	if b.gpu != nil {
@@ -1011,7 +1012,7 @@ func (b *Tab) show() {
 	if w := b.opt.Frames; w != nil {
 		ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 		st := p.Stats
-		fmt.Fprintf(w, "%.1f %.2f %.2f %.2f %d %d %t %.2f %.2f %.2f %.2f %d %d %d %.2f %.2f\n", ms(t0.Sub(b.born)), ms(b.work), ms(t1.Sub(t0)), ms(time.Since(t1)),
+		fmt.Fprintf(w, "%.1f %.2f %.2f %.2f %d %d %t %.2f %.2f %.2f %.2f %d %d %d %.2f %.2f\n", ms(t0.Sub(b.born)), ms(b.work), ms(t1.Sub(t0)), ms(mono.Since(t1)),
 			b.w, b.h, st.Moved, ms(st.Style), ms(st.Layout), ms(st.Paint), ms(st.Ahead), st.Renders, st.Laid, st.Forced, ms(st.Rendering), ms(b.tasks))
 		p.Stats.Ahead, p.Stats.Renders, p.Stats.Laid, p.Stats.Forced, p.Stats.Rendering = 0, 0, 0, 0, 0
 	}
@@ -1049,7 +1050,7 @@ func (b *Tab) showCPU(p *page.Page) time.Time {
 	p.SetAhead(0)
 	p.DrawViewport(f, image.Point{0, b.barH()})
 	b.scrollX, b.scroll = p.ScrollPosition()
-	t1 := time.Now()
+	t1 := mono.Now()
 	if err := b.win.Show(f, image.Point{}); err != nil {
 		b.logError(err)
 	}
@@ -1093,7 +1094,7 @@ func (b *Tab) showGPU(p *page.Page) (time.Time, error) {
 		// The rows ahead are painted again as they change only now and
 		// then, the compositor scrolling to them as they were meanwhile.
 		ahead := 0
-		if now := time.Now(); now.Sub(b.aheadAt) >= aheadEvery {
+		if now := mono.Now(); now.Sub(b.aheadAt) >= aheadEvery {
 			ahead, b.aheadAt = b.h-b.barH(), now
 		}
 		p.SetAhead(ahead)
@@ -1112,7 +1113,7 @@ func (b *Tab) showGPU(p *page.Page) (time.Time, error) {
 	if b.main != nil {
 		b.ahead(ls)
 	}
-	t1 := time.Now()
+	t1 := mono.Now()
 	if b.main != nil && b.main.hold {
 		return t1, nil
 	}
@@ -1222,7 +1223,7 @@ func (b *Tab) syncFocus() {
 // ui::MouseEvent counts them unless e says.
 func (b *Tab) clicks(e window.Event) int {
 	l := &b.lastPress
-	now := time.Now()
+	now := mono.Now()
 	n := 1
 	if l.n > 0 && e.Button == l.e.Button && e.Mods == l.e.Mods && now.Sub(l.at) <= 500*time.Millisecond &&
 		math.Abs(e.X-l.e.X) <= 2 && math.Abs(e.Y-l.e.Y) <= 2 {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/compose"
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/window"
@@ -137,7 +138,7 @@ func (r *relay) Poll(wait time.Duration) []window.Event {
 	m := r.m
 	m.mu.Lock()
 	if len(m.queue) == 0 && wait != 0 {
-		m.until, m.forever = time.Now().Add(wait), wait < 0
+		m.until, m.forever = mono.Now().Add(wait), wait < 0
 		m.mu.Unlock()
 		var timeout <-chan time.Time
 		if wait > 0 {
@@ -305,7 +306,7 @@ func (m *mainLoop) timeout() time.Duration {
 // as the wheel turns, and does what that goroutine hands over, reporting
 // once it has ended, and with what.
 func (m *mainLoop) turn(evs []window.Event) (bool, error) {
-	now := time.Now()
+	now := mono.Now()
 	m.mu.Lock()
 	queued0 := len(m.queue)
 	for _, e := range evs {

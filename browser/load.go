@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
@@ -302,7 +303,7 @@ func (b *Tab) start(to navigation, from string) {
 		l.gone = true
 		l.mu.Unlock()
 	}
-	began := time.Now()
+	began := mono.Now()
 	// forced is set while a page a traversal of the session history loads
 	// has not fired load, during which what it and its frames ask for
 	// comes from the cache whether fresh or not, as in Chrome.

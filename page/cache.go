@@ -3,10 +3,10 @@ package page
 import (
 	"errors"
 	"strings"
-	"time"
 	"unsafe"
 
 	"github.com/samyfodil/avrid/font"
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
 )
@@ -158,7 +158,7 @@ func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kin
 	}
 	end := c.time(opt, u, by)
 	if end.IsZero() {
-		end = time.Now()
+		end = mono.Now()
 	}
 	e := c.at(u)
 	e.fetched, e.end = true, end.UnixNano()
