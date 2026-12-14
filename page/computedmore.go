@@ -219,10 +219,22 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return c.color(s.Color), true
 	case "accent-color":
-		if x.Paint.Accent == 0 {
+		a := x.Paint.AccentColor(s.Color)
+		if a == 0 {
 			return "auto", true
 		}
-		return c.color(x.Paint.Accent), true
+		return c.color(a), true
+	case "scrollbar-color":
+		thumb, track, ok := x.Paint.BarColors(s.Color)
+		if !ok {
+			return "auto", true
+		}
+		return c.color(thumb) + " " + c.color(track), true
+	case "color-scheme":
+		if x.Paint.Scheme == 0 {
+			return "normal", true
+		}
+		return string(style.Text(c.n.p.mem, x.Paint.Scheme)), true
 	case "column-count":
 		if x.Columns == 0 {
 			return "auto", true
@@ -909,7 +921,7 @@ var unmodeled = map[string]string{
 	"interpolate-size": "numeric-only", "line-break": "auto", "mix-blend-mode": "normal",
 	"object-view-box": "none", "overflow-anchor": "auto", "overlay": "none",
 	"paint-order": "normal", "print-color-adjust": "economy", "reading-flow": "normal", "reading-order": "0",
-	"ruby-align": "space-around", "ruby-position": "over", "scrollbar-color": "auto", "scrollbar-gutter": "auto",
+	"ruby-align": "space-around", "ruby-position": "over", "scrollbar-gutter": "auto",
 	"shape-image-threshold": "0", "shape-margin": "0px", "shape-outside": "none", "shape-rendering": "auto",
 	"speak": "normal", "text-autospace": "no-autospace", "text-emphasis-position": "over",
 	"text-emphasis-style": "none", "text-size-adjust": "auto", "text-spacing-trim": "normal",

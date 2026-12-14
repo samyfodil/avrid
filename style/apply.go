@@ -179,11 +179,19 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 	case pDisplay:
 		return a.display(&r)
 	case pColorScheme:
-		sc, ok := colorScheme(&r)
+		var buf [64]byte
+		sc, text, ok := colorScheme(&r, buf[:0])
 		if !ok {
 			return false
 		}
 		s.Scheme = sc
+		if a.late && (len(text) > 0 || a.x.Paint.Scheme != 0) {
+			ref := pagemem.Ref(0)
+			if len(text) > 0 {
+				ref = a.text(text)
+			}
+			a.ext().Paint.Scheme = ref
+		}
 		return true
 	case pColor:
 		l.current = a.ps.Color
@@ -726,17 +734,50 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			if !r.done() {
 				return false
 			}
-			a.ext().Paint.Accent = 0
+			x := a.ext()
+			x.Paint.Accent, x.Paint.Current = 0, x.Paint.Current&^CurrentAccent
 			return true
 		}
 		c, current, ok := l.color(&r)
 		if !ok || !r.done() {
 			return false
 		}
+		x := a.ext()
+		x.Paint.Accent, x.Paint.Current = c|0xff000000, x.Paint.Current&^CurrentAccent
 		if current {
-			c = a.currentColor()
+			x.Paint.Current |= CurrentAccent
 		}
-		a.ext().Paint.Accent = c | 0xff000000
+		return true
+	case pScrollbarColor:
+		const cur = CurrentBarThumb | CurrentBarTrack
+		if r.keyword("auto") {
+			if !r.done() {
+				return false
+			}
+			if a.x.Paint.BarSet {
+				x := a.ext()
+				x.Paint.BarThumb, x.Paint.BarTrack, x.Paint.BarSet, x.Paint.Current = 0, 0, false, x.Paint.Current&^cur
+			}
+			return true
+		}
+		var cs [2]uint32
+		var current uint8
+		for i := range cs {
+			c, cc, ok := l.color(&r)
+			if !ok {
+				return false
+			}
+			cs[i] = c
+			if cc {
+				current |= CurrentBarThumb << i
+			}
+		}
+		if !r.done() {
+			return false
+		}
+		x := a.ext()
+		x.Paint.BarThumb, x.Paint.BarTrack, x.Paint.BarSet = cs[0], cs[1], true
+		x.Paint.Current = x.Paint.Current&^cur | current
 		return true
 	case pCaretColor:
 		if r.keyword("auto") {

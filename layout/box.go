@@ -924,9 +924,14 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 			continue
 		}
 		if e.shapeOwn {
-			// Blended as blitAntiH blends each pixel, its marks left out.
+			// Blended as blitAntiH blends each pixel, its marks left out,
+			// and filled in runs, whose coverage Skia snaps, as Chrome
+			// fills thumbs however short.
 			rrectPath(p, 0, 0, float32(w), float32(h), &sh.R)
+			rle := rs.fill.RLE
+			rs.fill.RLE = true
 			rs.fill.FillIn(p, scan.EvenOdd, false, e.mem.Slice(ref+off, n), int(tw[i]), int(th[i]), int(tw[i]), int(at[i][0]-x0), int(at[i][1]-y0), [4]int{0, 0, int(w), int(h)})
+			rs.fill.RLE = rle
 			off += n
 			continue
 		}

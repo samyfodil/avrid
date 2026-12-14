@@ -877,9 +877,11 @@ type List struct {
 	reach int
 	// BarWidth is the thickness of the viewport's scroll bars, which the
 	// root's scrollbar-width sets, and DarkBars is set where the root's used
-	// color scheme is dark, which has them dark.
-	BarWidth int32
-	DarkBars bool
+	// color scheme is dark, which has them dark. BarColors are the colors
+	// the root's scrollbar-color gives them.
+	BarWidth  int32
+	DarkBars  bool
+	BarColors BarColors
 	// Pinned is set when the list holds boxes fixed or sticky in the
 	// viewport, which scrolling it moves.
 	Pinned bool

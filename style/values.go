@@ -1177,30 +1177,56 @@ func (l *lengths) systemColor(k string) (uint32, bool) {
 	return c[min(sc, 1)], true
 }
 
-// colorScheme reads color-scheme: normal, or the schemes an element
-// supports, of which Chrome takes light when it is one, else dark.
-func colorScheme(r *reader) (uint8, bool) {
-	light, dark, n := false, false, 0
+// colorScheme reads color-scheme, normal or the schemes an element
+// supports, of which Chrome takes light when it is one, else dark. It
+// appends to b the keywords as Chrome serializes them, nothing for
+// normal: light and dark in lower case, other names as written, only
+// last.
+func colorScheme(r *reader, b []byte) (uint8, []byte, bool) {
+	light, dark, only, n := false, false, false, 0
 	for ; !r.done(); r.i++ {
 		t := r.peek()
 		if t.Kind != css.Ident {
-			return 0, false
+			return 0, nil, false
 		}
-		switch w := r.text(t); {
+		w := r.text(t)
+		switch {
 		case equalFold(w, "normal"):
 			r.i++
-			return SchemeLight, n == 0 && r.done()
+			return SchemeLight, b, n == 0 && !only && r.done()
+		case equalFold(w, "only"):
+			if only || n > 0 && !r.done1() {
+				return 0, nil, false
+			}
+			only = true
+			continue
+		case equalFold(w, "default"), equalFold(w, "inherit"), equalFold(w, "initial"), equalFold(w, "unset"),
+			equalFold(w, "revert"), equalFold(w, "revert-layer"):
+			return 0, nil, false
+		}
+		if n > 0 {
+			b = append(b, ' ')
+		}
+		switch {
 		case equalFold(w, "light"):
 			light = true
+			b = append(b, "light"...)
 		case equalFold(w, "dark"):
 			dark = true
-		case equalFold(w, "default"):
-			return 0, false
+			b = append(b, "dark"...)
+		default:
+			b = append(b, w...)
 		}
 		n++
 	}
-	if dark && !light {
-		return SchemeDark, n > 0
+	if n == 0 {
+		return 0, nil, false
 	}
-	return SchemeLight, n > 0
+	if only {
+		b = append(b, " only"...)
+	}
+	if dark && !light {
+		return SchemeDark, b, true
+	}
+	return SchemeLight, b, true
 }

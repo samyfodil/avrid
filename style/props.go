@@ -230,6 +230,7 @@ const (
 	pMathShift
 	pMathDepth
 	pScrollbarWidth
+	pScrollbarColor
 	pTextWrapMode
 	pTextWrapStyle
 	pWhiteSpaceCollapse
@@ -396,7 +397,7 @@ var propNames = map[string]Prop{
 	"background-attachment": pBackgroundAttachment, "background-origin": pBackgroundOrigin,
 	"background-clip": pBackgroundClip, "-webkit-background-clip": pBackgroundClip, "font-variant": pFontVariant, "font-variant-caps": pFontVariantCaps,
 	"font-stretch": pFontStretch, "font-variation-settings": pFontVariationSettings, "font-palette": pFontPalette, "border-collapse": pBorderCollapse, "caption-side": pCaptionSide,
-	"table-layout": pTableLayout, "direction": pDirection, "unicode-bidi": pUnicodeBidi, "scrollbar-width": pScrollbarWidth,
+	"table-layout": pTableLayout, "direction": pDirection, "unicode-bidi": pUnicodeBidi, "scrollbar-width": pScrollbarWidth, "scrollbar-color": pScrollbarColor,
 	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap, "white-space-collapse": pWhiteSpaceCollapse,
 	"writing-mode": pWritingMode, "-webkit-writing-mode": pWritingMode, "text-orientation": pTextOrientation, "-webkit-text-orientation": pTextOrientation,
 	"math-style": pMathStyle, "math-shift": pMathShift, "math-depth": pMathDepth,
@@ -587,7 +588,7 @@ var inheritedProps = [numLonghands]bool{
 	pFontStretch: true, pFontVariationSettings: true, pFontPalette: true, pTextShadow: true, pFill: true, pStroke: true, pStrokeWidth: true,
 	pFillOpacity: true, pStrokeOpacity: true, pFillRule: true, pStrokeLinecap: true, pStrokeLinejoin: true,
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
-	pAccentColor: true, pCaretColor: true, pMarkerStart: true, pMarkerMid: true, pMarkerEnd: true, pDominantBaseline: true,
+	pAccentColor: true, pCaretColor: true, pScrollbarColor: true, pColorScheme: true, pMarkerStart: true, pMarkerMid: true, pMarkerEnd: true, pDominantBaseline: true,
 	pOrphans: true, pWidows: true, pMathStyle: true, pMathShift: true, pMathDepth: true, pTextWrapMode: true, pTextWrapStyle: true, pWhiteSpaceCollapse: true,
 	pTextUnderlineOffset: true,
 }
@@ -928,6 +929,13 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Paint.Variants = dst.Paint.Variants&^m | src.Paint.Variants&m
 	case pAccentColor:
 		dst.Paint.Accent = src.Paint.Accent
+		dst.Paint.Current = dst.Paint.Current&^CurrentAccent | src.Paint.Current&CurrentAccent
+	case pScrollbarColor:
+		const cur = CurrentBarThumb | CurrentBarTrack
+		dst.Paint.BarThumb, dst.Paint.BarTrack, dst.Paint.BarSet = src.Paint.BarThumb, src.Paint.BarTrack, src.Paint.BarSet
+		dst.Paint.Current = dst.Paint.Current&^cur | src.Paint.Current&cur
+	case pColorScheme:
+		dst.Paint.Scheme = src.Paint.Scheme
 	case pCaretColor:
 		dst.Paint.Caret = src.Paint.Caret
 	case pAppearance:
@@ -1150,6 +1158,8 @@ func copyProp(p Prop, dst, src *Style) {
 		dst.Bidi = src.Bidi
 	case pScrollbarWidth:
 		dst.Bars = src.Bars
+	case pColorScheme:
+		dst.Scheme = src.Scheme
 	case pTextWrapMode:
 		dst.WhiteSpace = dst.WhiteSpace.withWrap(src.WhiteSpace.Wrap())
 	case pWhiteSpaceCollapse:

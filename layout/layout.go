@@ -2186,6 +2186,10 @@ func (e *engine) viewportGutters() (gx, gy float32) {
 	}
 	e.list.BarWidth = style.ScrollbarWidth
 	e.list.DarkBars = e.root != 0 && e.styleOf(e.root).Scheme == style.SchemeDark
+	e.list.BarColors = BarColors{}
+	if e.root != 0 {
+		e.list.BarColors = e.barColorsOf(e.styleOf(e.root))
+	}
 	if n == 0 {
 		return 0, 0
 	}

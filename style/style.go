@@ -1420,7 +1420,8 @@ type Paint struct {
 	FloodOpacity float32
 	// LightingColor, for lighting filter primitives, isn't inherited.
 	LightingColor uint32
-	// Accent is accent-color, 0 for auto. It is inherited.
+	// Accent is accent-color, 0 for auto, or currentColor with
+	// CurrentAccent in Current. It is inherited.
 	Accent uint32
 	// Caret is caret-color, set in CaretSet, unset for auto and
 	// currentColor. It is inherited.
@@ -1444,6 +1445,48 @@ type Paint struct {
 	// Palette is font-palette, as palette.go keeps it; 0 for normal. It
 	// is inherited.
 	Palette pagemem.Ref
+	// BarThumb and BarTrack are scrollbar-color's thumb and track colors,
+	// set in BarSet, unset for auto; either may be currentColor (see
+	// Current). They are inherited.
+	BarThumb, BarTrack uint32
+	BarSet             bool
+	// Current marks the colors that are currentColor, which each element
+	// takes in its own color, as Chrome inherits them.
+	Current uint8
+	// Scheme is color-scheme's keywords as Chrome serializes them, kept
+	// as Text keeps text; 0 for normal. It is inherited.
+	Scheme pagemem.Ref
+}
+
+// Paint.Current bits.
+const (
+	CurrentAccent = 1 << iota
+	CurrentBarThumb
+	CurrentBarTrack
+)
+
+// AccentColor is accent-color for an element of color color; 0 for auto.
+func (p *Paint) AccentColor(color uint32) uint32 {
+	if p.Current&CurrentAccent != 0 {
+		return color | 0xff000000
+	}
+	return p.Accent
+}
+
+// BarColors are scrollbar-color's thumb and track colors for an element
+// of color color; ok is false for auto.
+func (p *Paint) BarColors(color uint32) (thumb, track uint32, ok bool) {
+	if !p.BarSet {
+		return 0, 0, false
+	}
+	thumb, track = p.BarThumb, p.BarTrack
+	if p.Current&CurrentBarThumb != 0 {
+		thumb = color
+	}
+	if p.Current&CurrentBarTrack != 0 {
+		track = color
+	}
+	return thumb, track, true
 }
 
 // FontFeature is a feature font-feature-settings sets: its tag, four

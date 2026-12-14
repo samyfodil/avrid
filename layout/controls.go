@@ -35,7 +35,7 @@ func (e *engine) palette(n dom.Ref, s *style.Style) palette {
 			edge: disabledGray, lighten: lightenLayer, fill: 0xffcbcbcb, fillEdge: 0xffb1b1b1, track: 0xfffafafa,
 			trackEdge: 0xffd2d2d2, thumb: 0xffcbcbcb}
 	}
-	a := s.X(e.mem).Paint.Accent
+	a := s.X(e.mem).Paint.AccentColor(s.Color)
 	dark := s.Scheme == style.SchemeDark
 	if a == 0 {
 		a = accentBlue

@@ -404,7 +404,17 @@ Each test:
   element's scheme, the highlight colors the root's; the deprecated system
   colors are the ones Chrome maps them to, and `AccentColor` is invalid as
   in Chrome. A dark root starts white text on a #121212 canvas, and form
-  controls take Chrome's dark look.
+  controls take Chrome's dark look. Its computed value is the keywords as
+  Chrome serializes them (`dark only` for `only dark`), or `normal`.
+- `scrollbar-color` draws a box's scroll bars, and the root's the
+  viewport's, as Chrome's Fluent bars: the track, the arrow buttons and the
+  corner in the track color, the thumb and the arrows in the thumb color,
+  and a thumb or an arrow the mouse is over or presses blended towards
+  white or near-black until it stands out from itself and from the track,
+  as Chrome does (not an arrow that cannot scroll further). `currentcolor`
+  in it, as in `accent-color`, is inherited as itself and takes each
+  element's color. `::-webkit-scrollbar` and its pseudo-elements are not
+  supported.
 - A range input with `appearance: auto` paints its track across its border
   box and its thumb in its content box, and not its background or borders, as
   Chrome's theme does. The antialiased ends of its track match Chrome's over
