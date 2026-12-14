@@ -66,7 +66,7 @@ func TestGateRedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "file://"+filepath.ToSlash(f), http.StatusFound)
+		http.Redirect(w, r, URL(f), http.StatusFound)
 	}))
 	defer srv.Close()
 	b, _ := newNetTest(t, Options{})

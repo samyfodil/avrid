@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -161,6 +162,9 @@ func inputFiles(in []InputFile) (_ []page.File, fromPaths bool, _ error) {
 			return nil, false, err
 		}
 		st, err := os.Stat(abs)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, fmt.Errorf("file %d, %s: no such file", i, f.Path)
+		}
 		if err != nil {
 			return nil, false, err
 		}

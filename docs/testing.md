@@ -21,7 +21,9 @@ it), and those that press editing keys skip on macOS, where Chrome binds them to
 blends some modes and draws COLR gradients with the CPU's estimate of a reciprocal, whose last bits
 differ between Intel, AMD and Arm: on a CPU that does not give the Intel estimate the references
 were made with (`internal/refcpu`), the color-dodge, color-burn and luminosity hashes are not
-compared and COLR glyphs may be a level off anywhere.
+compared and COLR glyphs may be a level off anywhere. On Windows the test of a fault on a paint
+worker skips: Windows pushes a fault's context on the goroutine's stack, and on GitHub's runners it
+overruns the 4 KiB Go keeps below a small one, which Go 1.27.5 then crashes on.
 
 ## Expectations come from Chrome
 

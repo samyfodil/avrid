@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
@@ -41,9 +40,9 @@ func netError(err error) error {
 		return ne
 	case errors.As(err, &dns):
 		return &NetError{"ERR_NAME_NOT_RESOLVED", err}
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case errors.Is(err, errRefused):
 		return &NetError{"ERR_CONNECTION_REFUSED", err}
-	case errors.Is(err, syscall.ECONNRESET):
+	case errors.Is(err, errReset):
 		return &NetError{"ERR_CONNECTION_RESET", err}
 	case errors.As(err, &to) && to.Timeout():
 		return &NetError{"ERR_TIMED_OUT", err}

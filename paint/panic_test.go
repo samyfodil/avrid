@@ -12,6 +12,12 @@ import (
 // that paints, once every worker is done, and leaves the workers to paint
 // again.
 func TestWorkerPanic(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Windows pushes a fault's context on the faulting goroutine's stack,
+		// and on GitHub's runners it overruns the 4 KiB Go keeps below one
+		// that is small; Go then crashes rather than recover the panic.
+		t.Skip("a hardware fault on a small goroutine stack crashes Go on Windows")
+	}
 	for range 2 {
 		p := &painter{pool: workerPool(), max: 8}
 		p.work = p.bands

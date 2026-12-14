@@ -53,7 +53,7 @@ func TestLocalFiles(t *testing.T) {
 	if err := os.WriteFile(img, lcpPNG(4, 4, true), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	imgURL := "file://" + filepath.ToSlash(img)
+	imgURL := URL(img)
 	if err := os.WriteFile(filepath.Join(dir, "page.html"), []byte(localPage(imgURL)), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestLocalFiles(t *testing.T) {
 		t.Errorf("a page on the web:\n%s\nwant\n%s", got, want)
 	}
 	local, _ := newNetTest(t, Options{})
-	if got, want := localLines(t, local, "file://"+filepath.ToSlash(filepath.Join(dir, "page.html"))), "fetch TypeError: Failed to fetch\nimg load\nxhr error"; got != want {
+	if got, want := localLines(t, local, URL(filepath.Join(dir, "page.html"))), "fetch TypeError: Failed to fetch\nimg load\nxhr error"; got != want {
 		t.Errorf("a page at a file: URL:\n%s\nwant\n%s", got, want)
 	}
 
