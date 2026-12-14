@@ -137,16 +137,17 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   a transformed box is filled into a mask as large as the box around it, and a live page keeps a
   copy of it to move its layers: a 1.3px line across a 620×615 box takes about 1.5 MB, however
   little of the box it covers. One painted in a color is kept in bands cut to what it covers.
-- An SVG placed partly outside the `overflow: hidden` box that clips it draws its strokes darker
-  than Chrome's, up to 47 levels near the clip's edge, and a 5px round-capped curve under opacity
-  draws a level or two off.
+- An SVG drawn alone under `opacity` draws its stroke a level off, and a 5px round-capped curve
+  a level or two.
 - A transformed layer moved to another scale is resampled rather than drawn again at that
   scale, and a moved layer of rounded boxes draws a pixel of each a level off a fresh layout's.
   A layer drawn through a clip steps its samples from the clip's left edge, so pixels of the
   same layer behind clips that start elsewhere can differ by a level.
-- A rounded box whose side lies on the edge of an `overflow: hidden` box, which Chrome clips it
-  to, is drawn up to 4 levels off along that side; a pill with a 1px border, a box shadow or a
-  rounded clip around it draws a pixel or two at its corners a level or two off.
+- A pill with a 1px border, a box shadow or a rounded clip around it draws a pixel or two at its
+  corners a level or two off.
+- Where draws overlap at the antialiased edge of a rounded overflow clip, what the clip holds is
+  clipped once, as a whole, where Chrome clips each draw on its own and blends what is under them
+  in again: those pixels are up to 64 levels off.
 - Text over 48px is drawn with LCD antialiasing, up to 256px, where Chrome draws it grayscale.
 - CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about

@@ -941,6 +941,17 @@ func (e *engine) shapeTiles(sh *Shape, x0, y0, x1, y1 int32) {
 	if total == 0 || total > maxLowered {
 		return
 	}
+	if sh.edgeOK {
+		const far = 1 << 30
+		c := [4]int32{-far, -far, far, far}
+		if sh.cutOK {
+			c = [4]int32{x0 + sh.cut[0], y0 + sh.cut[1], x0 + sh.cut[2], y0 + sh.cut[3]}
+		}
+		if c = e.edgeCut(c); c[0] > x0-2 || c[1] > y0-1 || c[2] < x1+2 || c[3] < y1+1 {
+			e.shapeCut = &c
+			defer func() { e.shapeCut = nil }()
+		}
+	}
 	ref := e.frame.Alloc(2*uint32(total), 16)
 	two := ref + uint32(total)
 	at := [4][2]int32{{x0, y0}, {x1 - tw[1], y0}, {x1 - tw[2], y1 - th[2]}, {x0, y1 - th[3]}}
@@ -1183,6 +1194,34 @@ func (e *engine) retile(force bool) {
 	}
 }
 
+// recutShape sets the clip shape sh, of command c, is filled through to
+// the one around it once the boxes are placed, and reports whether it
+// changed: none if it holds what the shape's edges reach, or if the
+// shape is in a transformed box, which lowering fills again.
+func (e *engine) recutShape(sh *Shape, c *Cmd) bool {
+	if sh.tiled.plain {
+		return false
+	}
+	const far = 1 << 30
+	d := e.deviceClip([4]int32{-far, -far, far, far}, c.Clip, 0, 0)
+	cut, ok := shapeClip(d, c)
+	edge, edgeOK := shapeClip(e.edgeCut(d), c)
+	if ok == sh.cutOK && cut == sh.cut && edgeOK == sh.edgeOK && edge == sh.edge {
+		return false
+	}
+	sh.cut, sh.cutOK, sh.edge, sh.edgeOK = cut, ok, edge, edgeOK
+	return true
+}
+
+// shapeClip is clip d from the origin of shape command c, if it cuts
+// what the shape's edges reach.
+func shapeClip(d [4]int32, c *Cmd) ([4]int32, bool) {
+	if d[0] > c.X-2 || d[1] > c.Y-1 || d[2] < c.X+c.W+2 || d[3] < c.Y+c.H+1 {
+		return [4]int32{d[0] - c.X, d[1] - c.Y, d[2] - c.X, d[3] - c.Y}, true
+	}
+	return [4]int32{}, false
+}
+
 // retileCmd fills again the corner tiles of shape, shadow or rounded clip
 // cmds[i] if it moved since they were filled and the tiles cut them in
 // another place, or if force.
@@ -1195,7 +1234,8 @@ func (e *engine) retileCmd(cmds []Cmd, i int, force bool) {
 	case CmdShape:
 		sh := (*Shape)(e.mem.Ptr(c.Mask))
 		box := [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H}
-		if sh.Tiles != 0 && recut(sh.tiled, box, &sh.TW, &sh.TH) {
+		cut := !force && sh.Tiles != 0 && e.recutShape(sh, c)
+		if sh.Tiles != 0 && recut(sh.tiled, box, &sh.TW, &sh.TH) || cut {
 			e.refillShape(cmds, i)
 		}
 	case CmdShadow:

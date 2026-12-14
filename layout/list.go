@@ -304,6 +304,12 @@ type Shape struct {
 	// drawn in, x0, y0, x1, y1 from the box's origin, from whose corner
 	// it fills the shape's tiles.
 	layer [4]int32
+	// cut, if cutOK, is the clip Skia chops the shape's path to, x0, y0,
+	// x1, y1 from the box's origin, but for the canvas's edges (see
+	// deviceClip); edge, if edgeOK, is that cut to the page's edges too.
+	// A layer's edges are cut to as its tiles are filled.
+	cut, edge     [4]int32
+	cutOK, edgeOK bool
 }
 
 // Nearest reports whether (x, y) is nearer one of sh.Sides than the other

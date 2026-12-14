@@ -918,8 +918,11 @@ type svgRefill struct {
 	cap, alpha uint8
 	over       pagemem.Ref
 	// at is where its command was when its mask was last filled for the
-	// page's tiles.
-	at [2]int32
+	// page's tiles; cut the clips around it then, from where it was first
+	// filled (see deviceClip), and drawn the clip it was filled through,
+	// cut to the canvas's edges.
+	at         [2]int32
+	cut, drawn [4]int32
 	// bands, if not 0, is how many commands from cmd paint the mask in
 	// bands (see svgBands), the first at the mask's corner; its mask is
 	// then 0. tmp is set while the mask is in svgTmp.
@@ -946,7 +949,7 @@ func (e *engine) svgKeep(m svgMask, p *scan.Path, evenOdd bool, reg []byte) {
 		copy(e.mem.Slice(r, n*size), unsafe.Slice((*byte)(src), n*size))
 		return r
 	}
-	rec := svgRefill{mask: m.ref, x: m.x, y: m.y, at: [2]int32{m.x, m.y}, w: m.w, h: m.h, clip: e.svgClipRect(), evenOdd: evenOdd, two: m.two,
+	rec := svgRefill{mask: m.ref, x: m.x, y: m.y, at: [2]int32{m.x, m.y}, w: m.w, h: m.h, clip: e.svgClipRect(), cut: e.svgClipRect(), drawn: e.svgClipRect(), evenOdd: evenOdd, two: m.two,
 		nv: uint32(len(p.Verbs)), np: uint32(len(p.Points)), nw: uint32(len(p.Weights)), plain: e.tileOrigin(0, 0).plain, tmp: m.band}
 	rec.verbs = keep(rec.nv, uint32(unsafe.Sizeof(scan.Verb(0))), unsafe.Pointer(unsafe.SliceData(p.Verbs)))
 	rec.points = keep(rec.np, uint32(unsafe.Sizeof(scan.Point{})), unsafe.Pointer(unsafe.SliceData(p.Points)))
@@ -976,17 +979,22 @@ func (e *engine) svgRefill(r *svgRefill, force bool) {
 		return
 	}
 	c := e.list.Cmds.At(int(r.cmd - 1))
+	dx, dy := c.X-r.x, c.Y-r.y
+	cut := r.cut
 	if !force {
-		if c.X == r.at[0] && c.Y == r.at[1] {
+		cut = e.deviceClip(r.clip, c.Clip, dx, dy)
+	}
+	cl := e.edgeCut([4]int32{cut[0] + dx, cut[1] + dy, cut[2] + dx, cut[3] + dy})
+	if !force {
+		if c.X == r.at[0] && c.Y == r.at[1] && cl == r.drawn {
 			return
 		}
-		r.at = [2]int32{c.X, c.Y}
+		r.at, r.cut, r.drawn = [2]int32{c.X, c.Y}, cut, cl
 	}
 	p, rule := e.refillPath(r)
-	dx, dy := c.X-r.x, c.Y-r.y
 	p.ScaleTranslate(1, 1, float32(dx), float32(dy))
 	if r.bands > 0 {
-		e.svgRefillBands(r, p, rule, dx, dy)
+		e.svgRefillBands(r, p, rule, dx, dy, cl)
 		return
 	}
 	dst := e.mem.Slice(r.mask, uint32(r.w*r.h))
@@ -999,21 +1007,49 @@ func (e *engine) svgRefill(r *svgRefill, force bool) {
 		}
 		return
 	}
-	cl := r.clip
 	f := &e.rast().fill
 	if r.two {
 		two := e.mem.Slice(r.mask+uint32(r.w*r.h), uint32(r.w*r.h))
 		clear(two)
 		f.Mark(two)
 	}
-	e.fillClipped(p, rule, dst, r.w, r.h, c.X, c.Y, [4]int32{cl[0] + dx, cl[1] + dy, cl[2] + dx, cl[3] + dy})
+	e.fillClipped(p, rule, dst, r.w, r.h, c.X, c.Y, cl)
 	f.Mark(nil)
+}
+
+// deviceClip is clip, the viewport's an SVG mask was filled in, from
+// where the mask was filled, cut to the clips around clip index k of the
+// mask's command, dx, dy from there: with edgeCut, the clip Skia chops a
+// path's edges to, as their drift along them starts there. It is known
+// once the boxes are placed, before ordering takes the clips out.
+func (e *engine) deviceClip(clip [4]int32, k uint32, dx, dy int32) [4]int32 {
+	r := [4]int32{clip[0] + dx, clip[1] + dy, clip[2] + dx, clip[3] + dy}
+	cmds := e.list.Cmds.Slice()
+	for k != 0 && int(k) <= len(cmds) {
+		c := &cmds[k-1]
+		if c.Kind != cmdClip {
+			break
+		}
+		r = [4]int32{max(r[0], c.X), max(r[1], c.Y), min(r[2], c.X+c.W), min(r[3], c.Y+c.H)}
+		if c.Color >= k {
+			break
+		}
+		k = c.Color
+	}
+	return [4]int32{r[0] - dx, r[1] - dy, r[2] - dx, r[3] - dy}
+}
+
+// edgeCut is clip r cut to the top and left edges of the canvas drawn
+// now: the page's, or a layer's whose commands are moved to its origin.
+func (e *engine) edgeCut(r [4]int32) [4]int32 {
+	r[0], r[1] = max(r[0], int32(e.grid.X)), max(r[1], int32(e.grid.Y))
+	return r
 }
 
 // svgRefillBands fills p, the path of kept mask r moved by dx, dy, into
 // svgTmp as svgRefill fills a mask, and cuts it again into the bands its
 // commands paint it in.
-func (e *engine) svgRefillBands(r *svgRefill, p *scan.Path, rule scan.FillRule, dx, dy int32) {
+func (e *engine) svgRefillBands(r *svgRefill, p *scan.Path, rule scan.FillRule, dx, dy int32, cl [4]int32) {
 	tmp := e.svgTmpArena()
 	mark := tmp.Mark()
 	defer tmp.Release(mark)
@@ -1030,9 +1066,8 @@ func (e *engine) svgRefillBands(r *svgRefill, p *scan.Path, rule scan.FillRule, 
 		marks = e.mem.Slice(ref+uint32(n), uint32(n))
 		f.Mark(marks)
 	}
-	cl := r.clip
 	x0, y0 := r.x+dx, r.y+dy
-	e.fillClipped(p, rule, src, r.w, r.h, x0, y0, [4]int32{cl[0] + dx, cl[1] + dy, cl[2] + dx, cl[3] + dy})
+	e.fillClipped(p, rule, src, r.w, r.h, x0, y0, cl)
 	f.Mark(nil)
 	e.cutBands(e.list.Cmds.Slice()[r.cmd:r.cmd-1+r.bands], src, marks, x0, y0, r.w, r.h)
 }

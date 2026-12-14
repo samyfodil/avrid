@@ -463,6 +463,8 @@ type engine struct {
 	shapeBleed bool
 	bleed      [2]pagemem.Ref
 	bleedTry   pagemem.Vec[byte]
+	// shapeCut, while set, is the clip shapeTiles fills a shape through.
+	shapeCut *[4]int32
 	// scrolled and scrollers are, with a focus, the commands of what text
 	// areas scroll and the overflow clips the user scrolls.
 	scrolled  pagemem.Vec[scrolled]
@@ -960,9 +962,13 @@ func (e *engine) fillWholeTwo(p *scan.Path, rule scan.FillRule, dst, two []byte,
 		return
 	}
 	const far = 1 << 30
+	clip := [4]int32{-far, -far, far, far}
+	if e.shapeCut != nil {
+		clip = *e.shapeCut
+	}
 	f := &e.rast().fill
 	f.Mark(two)
-	e.fillClipped(p, rule, dst, w, h, x0, y0, [4]int32{-far, -far, far, far})
+	e.fillClipped(p, rule, dst, w, h, x0, y0, clip)
 	f.Mark(nil)
 }
 
