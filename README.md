@@ -126,19 +126,24 @@ const greeting = avrid.Greeter.Greet('Ada'); // a Go method of your app
 ### Measured
 
 The same inbox, 300 messages and one call to the backend, built as an app with each, on Linux
-(Ubuntu 26.04 under Xvfb, no GPU). Medians of five runs:
+(Ubuntu 26.04 under Xvfb, no GPU). avrid now, and avrid the day before its startup work landed,
+ran in the same rounds as the others. Medians of five runs:
 
-| | avrid | Electron 45.7 | Tauri 2.13 | Wails 3.1 | Wails 2.17 |
-| --- | --- | --- | --- | --- | --- |
-| Memory, all processes (PSS) | **129 MiB** | 274 MiB | 346 MiB | 389 MiB | 215 MiB |
-| Resident memory (RSS) | **131 MiB** | 566 MiB | 508 MiB | 569 MiB | 369 MiB |
-| Processes | **1** | 6 | 3 | 3 | 3 |
-| Time to the first frame | 0.65 s | 0.49 s | 1.40 s | 1.00 s | 0.67 s |
-| What you ship | 86 MB, 33 MB gzipped | 287 MB, a 124 MB download | 9.5 MB | 10.1 MB | 9.1 MB |
-| What the system must have | Nothing | Nothing | WebKitGTK, 130 MB | WebKitGTK 6, 128 MB | WebKitGTK, 130 MB |
+| | avrid now | avrid before | Electron 45.7 | Wails 2.17 | Wails 3.1 | Tauri 2.13 |
+| --- | --- | --- | --- | --- | --- | --- |
+| First frame | 0.65 s | 1.43 s | **0.49 s** | 0.67 s | 1.00 s | 1.40 s |
+| CPU to ready | **0.66 s** | 1.58 s | 0.81 s | 0.72 s | 1.50 s | 1.23 s |
+| Memory (PSS) | **129 MiB** | 225 MiB | 274 MiB | 215 MiB | 389 MiB | 346 MiB |
+| Memory (RSS) | **131 MiB** | 246 MiB | 566 MiB | 369 MiB | 569 MiB | 508 MiB |
+| Processes | **1** | 1 | 6 | 3 | 3 | 3 |
+| What you ship | 86 MB, 33 MB gzipped | 86 MB | 287 MB, a 124 MB download | 9.1 MB | 10.1 MB | 9.5 MB |
+| What the system must have | Nothing | Nothing | Nothing | WebKitGTK, 130 MB | WebKitGTK 6, 128 MB | WebKitGTK, 130 MB |
 
-The first launch after an install or an update compiles avrid's built-in scripts once and keeps them;
-that launch takes 1.16 s to its first frame.
+*Ready* is the 300 messages on screen and the backend's answer in. "Now" is
+[`894ae18`](https://github.com/samyfodil/avrid/commit/894ae18); "before" is
+[`aaf0354`](https://github.com/samyfodil/avrid/commit/aaf0354). The first launch after an install or
+an update compiles avrid's built-in scripts once and keeps them; that launch takes 1.16 s to its
+first frame.
 
 [The desktop guide](desktop/README.md) builds an app from scratch.
 
