@@ -97,8 +97,8 @@ type orderer struct {
 	// command that lies inside it; layers counts the open layers.
 	lclip  pagemem.Vec[uint32]
 	layers int
-	mem      *pagemem.Memory
-	depth    int
+	mem    *pagemem.Memory
+	depth  int
 	// init is initLayers' answer, 0 until it is asked.
 	init   uint8
 	extent int32
