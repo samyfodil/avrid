@@ -8,72 +8,160 @@
 <h3 align="center">The way to the web for agents, and for web apps to the desktop.</h3>
 
 <p align="center">
-A complete browser engine, built from scratch to live inside other software,<br>
-measured against Chrome down to the pixel, and shipped inside your app.
+A complete browser engine you build into your software.<br>
+Chrome's behaviour, down to the pixel, without shipping Chrome.
 </p>
 
 ---
 
-Most agents that browse drag a copy of Chrome behind them. Desktop apps built on a web frontend
-either bundle Chromium or gamble on whatever webview the system happens to have.
+Today, software reaches the web through Chrome. Agents drive a headless Chrome over a socket, or
+rent one by the hour in somebody's cloud. Desktop apps either ship a whole copy of Chromium with
+Electron, or borrow the system's webview with Tauri or Wails and live with three engines that
+disagree.
 
-**avrid is another way.** It is a whole browser that becomes part of your program: no Chromium
-to download, no driver to keep alive, no system webview to fight. And it is held to Chrome:
-every one of its tests checks it against Chrome 143, down to the pixel.
+**avrid is another way in.** One browser engine, built from scratch, that lives inside your
+program: the HTML parser, the CSS cascade, layout, fonts, the rasterizer and compositor, the
+JavaScript engine, the DOM and the web platform's APIs. No browser to install, no driver to keep
+alive, no webview to fight, and every one of its tests holds it to what Chrome 143 does.
 
 *Avrid* (ⴰⴱⵔⵉⴷ) is Kabyle for **the way**: a path, a road.
 
-## Why avrid
+<table>
+<tr>
+<td width="50%" valign="top">
 
-- **Chrome is the yardstick.** Every test checks avrid against Chrome 143, to the pixel. When
-  the two disagree, avrid is wrong, and it gets fixed.
-- **Nothing to install.** No browser download, no driver process, no webview. The browser is in
-  your binary.
-- **Made for agents.** Pages arrive as the accessibility tree a model can read, with a handle on
-  every element, and actions wait for the page the way Playwright's do.
-- **Made for desktop apps.** Your HTML, CSS and JavaScript in a native window, on one engine on
-  Linux, macOS and Windows, instead of three different webviews.
-- **The real web.** Modern CSS with grid, container queries and `:has()`, ES modules,
-  WebAssembly, WebGL and WebGPU, workers, IndexedDB, WebSockets. Google Search and YouTube are
-  its proving ground.
-- **Contained.** Each browsing context can run in a process of its own. A page that hangs or
-  crashes takes down its own process, not your program.
+<b>Chrome, to the pixel.</b> Every expectation in avrid's tests is what Chrome 143 gives for the
+same input. When the two disagree, avrid is wrong, and it gets fixed.
+
+</td>
+<td width="50%" valign="top">
+
+<b>Inside your program.</b> No Chromium download, no DevTools socket, no system webview. The
+browser is part of the binary you ship.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<b>One engine everywhere.</b> The same engine renders on Linux (X11 and Wayland), macOS and
+Windows, on amd64 and arm64.
+
+</td>
+<td valign="top">
+
+<b>Safe to point at the web.</b> A process per context if you want one, a memory cap per page,
+script timeouts, hung pages caught and ended, and a hook that approves every navigation.
+
+</td>
+</tr>
+</table>
 
 ## The way to the web, for agents
 
-An agent has to see a page the way a person does and act on it without flaking. avrid hands it
-the page as text a model understands, with the role, name and state of everything on it and a
-ref for each element, and takes the agent's actions back by ref:
+An agent has to see a page the way a person does, and act on it without flaking. avrid hands it
+the page as text a model understands, the accessibility tree with a ref on every element, and
+takes its actions back by ref:
 
 ```go
 page.Goto(ctx, "https://example.com/", browser.GotoOptions{})
-tree, _ := page.Snapshot(ctx) // the page, as a model reads it
-page.Click(ctx, "e12")        // act on what the snapshot named e12
-shot, _ := page.Screenshot(ctx)
+tree, _ := page.Snapshot(ctx)   // the page, as a model reads it
+page.Click(ctx, "e12")          // act on what the snapshot called e12
+shot, _ := page.Screenshot(ctx) // and see what a person would see
 ```
 
-Everything an agent reaches for is there: navigation that waits for the page to settle, actions
-that wait for their element to be ready, locators by role, text and label, frames, popups,
-downloads and uploads, network routing, cookies and storage, and a clock the agent controls.
-[The automation guide](docs/automation.md) has it all.
+- **The page as a model reads it.** `Snapshot` writes the accessibility tree in Playwright MCP's
+  format, with roles, names, states and refs. avrid computes that tree as Chrome does, and its
+  tests compare it with Chrome 143's own.
+- **Actions that wait, as Playwright's do.** A click waits until its element is visible, stable,
+  enabled and not covered, and says what it was waiting for when it gives up. Locators find
+  elements by role, text, label and test id, through frames and shadow roots.
+- **Guardrails built in.** A hook approves or refuses every navigation and every redirect.
+  Routes block, mock or rewrite any request, WebSockets included. Each context has its own
+  memory cap and script timeout.
+- **Contained.** Each context can run in a process of its own, with the same API: a page that
+  hangs, or brings its runtime down, ends its own process and not your agent.
+- **Reproducible.** The page's clock can be paused and moved by hand, so a run with timers and
+  animations plays out the same way every time.
+- **The whole toolbox.** Frames, popups, downloads, uploads, dialogs, cookies and storage state,
+  init scripts, HTTP credentials and proxies, and screenshots of the viewport, the full page or
+  one element.
+
+| | avrid | Headless Chrome (Playwright, Puppeteer) | Cloud browsers (Browserbase, Steel, …) | Lightpanda |
+| --- | --- | --- | --- | --- |
+| Lays out and paints pages, takes screenshots | Yes, as Chrome does | Yes | Yes | No |
+| Where the browser runs | In your process, or a child of it | A Chrome you install, over CDP | Their servers, by the hour | A process of its own, over CDP |
+| License | Apache 2.0 | BSD | A service | AGPL-3.0 |
+
+[The automation guide](docs/automation.md) covers every call.
 
 ## The way to the desktop, for web apps
 
 Take the frontend you already have and make it a desktop app, with windows, menus, a tray icon
-and native dialogs. The page calls the app's backend directly, and the glue between the two is
-generated for you:
+and the system's dialogs. The page calls your backend in the same process and has the answer at
+once, with no message to send and no promise to wait on:
 
 ```js
-const greeting = avrid.Greeter.Greet('Ada'); // a method of the app, written in Go
+const greeting = avrid.Greeter.Greet('Ada'); // a Go method of your app
 ```
 
-There is no Chromium in the box and no webview underneath: the same engine draws the app on every
-system. It can even skip JavaScript entirely and be HTML and CSS alone.
-[The desktop guide](desktop/README.md) builds one from scratch.
+- **One engine on every system.** Electron gets that by shipping Chromium with every app. Tauri
+  and Wails borrow WebView2 on Windows, WKWebView on macOS and WebKitGTK on Linux: three engines,
+  each with its own bugs and its own idea of CSS. avrid draws your app itself, the same everywhere.
+- **Your web tooling.** Develop against Vite's dev server with hot module replacement, and get
+  ES modules and TypeScript declarations for every bound method.
+- **Or no JavaScript at all.** An app can be HTML and CSS, with Go reading and changing the DOM
+  and handling its events.
+- **Quiet when idle.** The window does no work while nothing changes.
+- **Go builds it.** No C compiler, no webview SDK, no Node.js.
+
+| | avrid | Electron | Tauri | Wails |
+| --- | --- | --- | --- | --- |
+| Engine | avrid, inside the app | Chromium, shipped with the app | The system's webview | The system's webview |
+| Renders the same on every system | Yes | Yes | No | No |
+| Backend | Go | Node.js | Rust | Go |
+| A call from the page | A function call, in process | A message to another process | A message to another process | A message to another process |
+| Needs a C toolchain to build | No | No | Yes | On Linux and macOS |
+
+### Measured
+
+The same inbox, 300 messages and one call to the backend, built as an app with each, on Linux
+(Ubuntu 26.04 under Xvfb, no GPU). Medians of five runs:
+
+| | avrid | Electron 45.7 | Tauri 2.13 | Wails 2.17 |
+| --- | --- | --- | --- | --- |
+| Memory, all processes (PSS) | 229 MiB | 305 MiB | 359 MiB | 227 MiB |
+| Resident memory (RSS) | **253 MiB** | 654 MiB | 531 MiB | 391 MiB |
+| Processes | **1** | 6 | 3 | 3 |
+| CPU in the 5 s after the page is ready | 0.09 s | 0.03 s | 5.9 s | 0.63 s |
+| Time to the first frame | 1.38 s | 0.50 s | 1.45 s | 0.67 s |
+| What you ship | 86 MB, 33 MB gzipped | 287 MB, a 124 MB download | 9.5 MB | 9.1 MB |
+| What the system must have | Nothing | Nothing | WebKitGTK, 130 MB | WebKitGTK, 130 MB |
+
+[The desktop guide](desktop/README.md) builds an app from scratch.
+
+## Held to Chrome
+
+Chrome 143 is avrid's oracle. A test's expectation is what Chrome gives for the same input, never
+what avrid happens to do.
+
+- Every html5lib tree-construction and tokenizer case passes: 1792 of 1792, and 7032 of 7032
+  ([html-parity.md](docs/html-parity.md)).
+- More than 1800 of the 1939 web-platform-tests reftests avrid runs pass
+  ([css-parity.md](docs/css-parity.md)).
+- PNG, JPEG, GIF and WebP decode byte for byte as Chrome decodes them.
+- Fonts are hinted, shaped and rasterized as Chrome does it, variable fonts and color emoji
+  included.
+- The automation API's behaviour is checked against Chrome 143 driven by Playwright.
+
+It browses real sites today, with Google Search and YouTube as its proving ground: modern CSS
+with grid, subgrid, container queries, `:has()` and cascade layers; ES modules, workers and
+WebAssembly; canvas, WebGL and WebGPU; IndexedDB, WebSockets, streams and Web Crypto.
+[docs/status.md](docs/status.md) lists what works, and what is still missing.
 
 ## See it
 
-Browse in a window, on Linux (X11 or Wayland), macOS or Windows:
+Browse in a window, on Linux, macOS or Windows:
 
 ```sh
 go run ./cmd/avrid https://example.com/
@@ -87,21 +175,15 @@ go run ./cmd/avrid-render -w 800 -o out.png testdata/sample.html
 
 ## Under the hood
 
-- **Built from scratch**, from the HTML parser to the rasterizer: the CSS cascade, layout, fonts
-  and text shaping, image decoders, compositing, the DOM and the web APIs.
+- **Built from scratch.** Every stage, from the bytes to the pixels, is avrid's own code, written
+  against the specs and checked against Chrome.
 - **Its own JavaScript engine and WebAssembly runtime**:
   [warp](https://github.com/samyfodil/warp) and [wazy](https://github.com/samyfodil/wazy).
-- **No cgo.** Pure Go, so it builds for Linux, macOS and Windows, on amd64 and arm64, without a
-  C toolchain.
-- **Fast paths in hand-written assembly** for amd64 and arm64, and each page in a linear memory
-  of its own.
+- **Pure Go.** No cgo, so it builds for every system it runs on without a C toolchain.
+- **Built for hostile content.** Each page lives in a linear memory of its own, every parser and
+  decoder is fuzzed, and the hot loops are hand-written assembly for amd64 and arm64.
 
 [The architecture guide](docs/architecture.md) follows a page from bytes to pixels.
-
-## Status
-
-avrid browses real sites today, and its HTML parser passes every html5lib conformance case.
-[docs/status.md](docs/status.md) tracks what works and what is still missing.
 
 ## Contributing
 
