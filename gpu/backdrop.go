@@ -103,7 +103,7 @@ func (c *Compositor) mask(id uint64, b *compose.Backdrop) (*maskTex, error) {
 		for i, v := range mask {
 			px[4*i] = v
 		}
-		err := c.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: m.t}, px, &wgpu.ImageDataLayout{BytesPerRow: uint32(4 * w), RowsPerImage: uploadRows(h)},
+		err := c.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: m.t}, px, &wgpu.ImageDataLayout{BytesPerRow: uint32(4 * w), RowsPerImage: uint32(h)},
 			&wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1})
 		if err != nil {
 			return nil, err

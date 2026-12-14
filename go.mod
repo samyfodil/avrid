@@ -4,10 +4,10 @@ go 1.27.0
 
 require (
 	connectrpc.com/connect v1.21.1
-	github.com/go-webgpu/goffi v0.6.8
-	github.com/gogpu/gputypes v0.9.2
-	github.com/gogpu/naga v0.22.7
-	github.com/gogpu/wgpu v0.35.6
+	github.com/go-webgpu/goffi v0.6.9
+	github.com/gogpu/gputypes v0.9.3
+	github.com/gogpu/naga v0.22.9
+	github.com/gogpu/wgpu v0.35.9
 	github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df
 	github.com/samyfodil/warp v0.2.1
 	github.com/samyfodil/wazy v0.9.1
@@ -18,8 +18,8 @@ require (
 )
 
 require (
-	github.com/go-webgpu/webgpu v0.5.5 // indirect
-	github.com/gogpu/gpucontext v0.32.1 // indirect
+	github.com/go-webgpu/webgpu v0.6.1 // indirect
+	github.com/gogpu/gpucontext v0.32.2 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
