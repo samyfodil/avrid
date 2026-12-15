@@ -313,6 +313,14 @@ type uniform struct {
 	image     [2]ir.ResourceBinding
 	sampler   [2]ir.ResourceBinding
 	has       [2]bool
+
+	// of is the array of samplers a sampler is element elem of, ofLen
+	// long, as the shaders declare its elements as samplers of their own.
+	of          string
+	elem, ofLen int
+	// rel is where a member of a struct uniform is in it, which WebGL
+	// names in full, as "lights[0].color".
+	rel int
 }
 
 type stageBlock struct {
@@ -898,7 +906,33 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 		return nil, err
 	}
 	l := &linked{program: p, byName: map[string]int{}, pipes: map[string]*wgpu.RenderPipeline{}, fragHAt: -1}
+	structOf := map[string][]int{}
 	for _, d := range p.uniforms {
+		if fields, ok := p.structs[d.typ]; ok {
+			_, size := std140(d.typ, "", p.structs)
+			for e := range arrayLen(d.array) {
+				name := d.name
+				if d.array != "" {
+					name += "[" + strconv.Itoa(e) + "]"
+				}
+				structLayout(name, fields, p.structs, func(name string, f decl, off int) {
+					f.name = name
+					l.byName[name] = len(l.uniforms)
+					structOf[d.name] = append(structOf[d.name], len(l.uniforms))
+					l.uniforms = append(l.uniforms, &uniform{decl: f, count: arrayLen(f.array), rel: e*size + off})
+				})
+			}
+			continue
+		}
+		if n := p.samplerArrays[d.name]; n > 0 {
+			l.byName[d.name] = len(l.uniforms)
+			for k := range n {
+				e := d
+				e.name, e.array = samplerElem(d.name, k), ""
+				l.uniforms = append(l.uniforms, &uniform{decl: e, count: 1, isSampler: true, of: d.name, elem: k, ofLen: n})
+			}
+			continue
+		}
 		u := &uniform{decl: d, count: 1, isSampler: strings.HasPrefix(d.typ, "sampler")}
 		l.byName[d.name] = len(l.uniforms)
 		l.uniforms = append(l.uniforms, u)
@@ -949,6 +983,14 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 			for _, mem := range b.Members {
 				if mem.Name == "gs_H" {
 					l.fragHAt = int(mem.Offset)
+					continue
+				}
+				if leaves, ok := structOf[mem.Name]; ok {
+					for _, i := range leaves {
+						u := l.uniforms[i]
+						_, size := std140(u.typ, u.array, p.structs)
+						u.has[st], u.at[st], u.size[st] = true, int(mem.Offset)+u.rel, size
+					}
 					continue
 				}
 				i, ok := l.byName[mem.Name]
@@ -1047,7 +1089,20 @@ func (g *GL) ActiveUniforms(p uint32) []Info {
 		return nil
 	}
 	var out []Info
-	for _, u := range l.uniforms {
+	for i, u := range l.uniforms {
+		if u.of != "" {
+			if u.elem > 0 {
+				continue
+			}
+			active := false
+			for _, e := range l.uniforms[i : i+u.ofLen] {
+				active = active || e.has[0] || e.has[1]
+			}
+			if active {
+				out = append(out, Info{u.of + "[0]", u.typ, u.ofLen})
+			}
+			continue
+		}
 		if u.has[0] || u.has[1] {
 			n := u.name
 			if u.array != "" {
@@ -1067,19 +1122,27 @@ func (g *GL) UniformLocation(p uint32, name string) (index, elem int, ok bool) {
 		return 0, 0, false
 	}
 	base := name
-	if i := strings.IndexByte(name, '['); i >= 0 && strings.HasSuffix(name, "]") {
-		base = name[:i]
-		n, err := strconv.Atoi(name[i+1 : len(name)-1])
+	i, found := l.byName[base]
+	if b := strings.LastIndexByte(name, '['); !found && b >= 0 && strings.HasSuffix(name, "]") {
+		base = name[:b]
+		n, err := strconv.Atoi(name[b+1 : len(name)-1])
 		if err != nil || n < 0 {
 			return 0, 0, false
 		}
 		elem = n
+		i, found = l.byName[base]
 	}
-	i, found := l.byName[base]
 	if !found {
 		return 0, 0, false
 	}
 	u := l.uniforms[i]
+	if u.of != "" {
+		if elem >= u.ofLen {
+			return 0, 0, false
+		}
+		i, elem = i+elem, 0
+		u = l.uniforms[i]
+	}
 	if !(u.has[0] || u.has[1]) || elem >= u.count || elem > 0 && u.array == "" {
 		return 0, 0, false
 	}
@@ -1096,8 +1159,14 @@ func (g *GL) Uniform(p uint32, index, elem int, v []float32, ints []int32, matri
 	}
 	u := l.uniforms[index]
 	if u.isSampler {
-		if len(ints) > 0 {
-			u.unit = int(ints[0])
+		// uniform1iv sets the units of the elements of an array of
+		// samplers from the one located on.
+		for e, n := range ints {
+			j := index + e
+			if e > 0 && (u.of == "" || j >= len(l.uniforms) || l.uniforms[j].of != u.of) {
+				break
+			}
+			l.uniforms[j].unit = int(n)
 		}
 		return
 	}

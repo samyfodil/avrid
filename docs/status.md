@@ -66,6 +66,13 @@ Not implemented yet: form-associated custom elements (`ElementInternals`), `Clos
 the animated values), `WebSocketStream`, service workers, shared workers, Media Source Extensions
 and media playback, Web Audio, WebRTC and the Payment Request API.
 
+WebGL is WebGL 1; there is no WebGL 2 context. It has no framebuffers or renderbuffers yet, so a
+page cannot draw into a texture, as three.js's shadows and post-processing do, nor the
+extensions `OES_texture_float`, `OES_texture_half_float`, `OES_vertex_array_object` and
+`EXT_blend_minmax`. An array of samplers takes constant indices, as the loops three.js unrolls
+give it, but not a loop's index. WebGPU has no query sets, render bundles, or compute passes and
+pipelines.
+
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
 and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML
 namespaces, `createElement` lowercases names in XML documents too, and `lookupNamespaceURI` finds

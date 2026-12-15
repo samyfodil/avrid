@@ -2,7 +2,9 @@ package gpu
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -117,7 +119,10 @@ func renameIdents(s string) string {
 // and records the declarations translate rewrites.
 func parse(text string) (*source, error) {
 	s := &source{}
-	text = stripComments(text)
+	text, err := preprocess(stripComments(text))
+	if err != nil {
+		return nil, err
+	}
 	s.usesFragCoord = strings.Contains(text, "gl_FragCoord")
 	s.usesFragData = strings.Contains(text, "gl_FragColor") || strings.Contains(text, "gl_FragData")
 	text = renameIdents(text)
@@ -284,6 +289,214 @@ func splitTop(s string) []string {
 	return append(out, s[start:])
 }
 
+// A samplerFunc is a function that takes samplers, which naga takes only
+// as globals: the statement defining it, its return type, its
+// parameters, which of them are samplers and their names, and its body.
+type samplerFunc struct {
+	at      int
+	typ     string
+	params  []string
+	sampler []bool
+	names   []string
+	body    string
+}
+
+var paramQualifiers = map[string]bool{"in": true, "out": true, "inout": true, "const": true, "highp": true, "mediump": true, "lowp": true}
+
+// function parses statement st as a function definition, or as a
+// prototype when body is false.
+func function(st string) (name string, f *samplerFunc, body bool) {
+	t := strings.TrimSpace(st)
+	o := strings.IndexByte(t, '(')
+	b := strings.IndexByte(t, '{')
+	if o < 0 || b >= 0 && b < o || strings.HasPrefix(t, "struct") || strings.HasPrefix(t, "uniform") || strings.HasPrefix(t, "#") {
+		return "", nil, false
+	}
+	depth, c := 0, -1
+	for i := o; i < len(t) && c < 0; i++ {
+		switch t[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				c = i
+			}
+		}
+	}
+	if c < 0 {
+		return "", nil, false
+	}
+	head := strings.Fields(t[:o])
+	if len(head) < 2 {
+		return "", nil, false
+	}
+	after := strings.TrimSpace(t[c+1:])
+	switch {
+	case strings.HasPrefix(after, "{"):
+		body = true
+	case after != ";":
+		return "", nil, false
+	}
+	f = &samplerFunc{typ: strings.Join(head[:len(head)-1], " ")}
+	if body {
+		f.body = after
+	}
+	for _, p := range splitTop(t[o+1 : c]) {
+		var fs []string
+		for _, w := range strings.Fields(p) {
+			if !paramQualifiers[w] {
+				fs = append(fs, w)
+			}
+		}
+		if len(fs) == 0 || fs[0] == "void" {
+			continue
+		}
+		n := ""
+		if len(fs) > 1 {
+			n, _, _ = strings.Cut(fs[1], "[")
+		}
+		f.params = append(f.params, strings.TrimSpace(p))
+		f.sampler = append(f.sampler, strings.HasPrefix(fs[0], "sampler"))
+		f.names = append(f.names, n)
+	}
+	return head[len(head)-1], f, body
+}
+
+// monomorphize replaces each function of stmts that takes samplers with
+// copies of it for the samplers its calls pass, each reading its sampler
+// as the global it is, as ANGLE does for backends that take no sampler
+// parameters. The copies of a function go where it was defined.
+func monomorphize(stmts []string) ([]string, error) {
+	funcs := map[string]*samplerFunc{}
+	drop := map[int]bool{}
+	for i, st := range stmts {
+		name, f, body := function(st)
+		if f == nil || !slices.Contains(f.sampler, true) {
+			continue
+		}
+		drop[i] = true
+		if body {
+			f.at = i
+			funcs[name] = f
+		}
+	}
+	if len(drop) == 0 {
+		return stmts, nil
+	}
+	made := map[string]bool{}
+	copies := map[int][]string{}
+	var rewrite func(s string, depth int) (string, error)
+	rewrite = func(s string, depth int) (string, error) {
+		if depth > 32 {
+			return "", fmt.Errorf("functions taking samplers nest too deep")
+		}
+		var b strings.Builder
+		for i := 0; i < len(s); {
+			if !isIdent(s[i]) {
+				b.WriteByte(s[i])
+				i++
+				continue
+			}
+			j := i
+			for j < len(s) && isIdent(s[j]) {
+				j++
+			}
+			w := s[i:j]
+			f := funcs[w]
+			k := j
+			for k < len(s) && (s[k] == ' ' || s[k] == '\t' || s[k] == '\n') {
+				k++
+			}
+			if f == nil || k >= len(s) || s[k] != '(' {
+				b.WriteString(w)
+				i = j
+				continue
+			}
+			args, end, err := macroArgs(s, k)
+			if err != nil {
+				return "", err
+			}
+			if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
+				args = nil
+			}
+			if len(args) != len(f.params) {
+				return "", fmt.Errorf("%s takes %d arguments, not %d", w, len(f.params), len(args))
+			}
+			key := w
+			vals := map[string]string{}
+			var rest []string
+			for n, a := range args {
+				a = strings.TrimSpace(a)
+				if !f.sampler[n] {
+					r, err := rewrite(a, depth+1)
+					if err != nil {
+						return "", err
+					}
+					rest = append(rest, r)
+					continue
+				}
+				if firstIdent(a) != a {
+					return "", fmt.Errorf("the sampler %s passes to %s is no sampler variable", a, w)
+				}
+				key += "_gs_" + a
+				vals[f.names[n]] = a
+			}
+			if !made[key] {
+				made[key] = true
+				var ps []string
+				for n, p := range f.params {
+					if !f.sampler[n] {
+						ps = append(ps, p)
+					}
+				}
+				c, err := rewrite(f.typ+" "+key+"("+strings.Join(ps, ", ")+") "+substitute(f.body, vals), depth+1)
+				if err != nil {
+					return "", err
+				}
+				copies[f.at] = append(copies[f.at], c+"\n")
+			}
+			b.WriteString(key + "(" + strings.Join(rest, ", ") + ")")
+			i = end
+		}
+		return b.String(), nil
+	}
+	out := make([]string, len(stmts))
+	for i, st := range stmts {
+		if drop[i] {
+			continue
+		}
+		r, err := rewrite(st, 0)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = r
+	}
+	for at, cs := range copies {
+		out[at] = strings.Join(cs, "")
+	}
+	return out, nil
+}
+
+// identifiers are the names stmts use.
+func identifiers(stmts []string) map[string]bool {
+	names := map[string]bool{}
+	for _, st := range stmts {
+		for i := 0; i < len(st); {
+			if !isIdent(st[i]) {
+				i++
+				continue
+			}
+			j := i
+			for j < len(st) && isIdent(st[j]) {
+				j++
+			}
+			names[st[i:j]] = true
+			i = j
+		}
+	}
+	return names
+}
+
 // insertIntoMain puts code at the start of the body of the function main
 // of stmts, renamed to name.
 func insertIntoMain(stmts []string, name, code string) []string {
@@ -324,6 +537,166 @@ type program struct {
 	locs     map[string]int
 	uniforms []decl // of either stage, the vertex shader's first
 	fragH    bool   // the fragment shader reads gs_H, the drawing buffer height
+	// samplerArrays are the lengths of the arrays of samplers, whose
+	// elements the shaders declare as samplers of their own.
+	samplerArrays map[string]int
+	structs       map[string][]decl // the fields of the shaders' structs
+}
+
+// structDef parses st as the definition of a struct.
+func structDef(st string) (name string, fields []decl, ok bool) {
+	t, ok := strings.CutPrefix(strings.TrimSpace(st), "struct")
+	if !ok {
+		return "", nil, false
+	}
+	o, c := strings.IndexByte(t, '{'), strings.LastIndexByte(t, '}')
+	if o < 0 || c < o {
+		return "", nil, false
+	}
+	name = strings.TrimSpace(t[:o])
+	for f := range strings.SplitSeq(t[o+1:c], ";") {
+		if f = strings.TrimSpace(f); f != "" {
+			fields = append(fields, declarators(f)...)
+		}
+	}
+	return name, fields, name != ""
+}
+
+// arrayLen is the length array, as "[4]", gives, 1 if it is empty.
+func arrayLen(array string) int {
+	if array == "" {
+		return 1
+	}
+	n, err := strconv.Atoi(strings.Trim(array, "[]"))
+	if err != nil || n < 1 {
+		return 1
+	}
+	return n
+}
+
+// std140 is the alignment and size GLSL's std140 rules give a member of
+// type typ, array its array suffix, in a uniform block, the size of a
+// struct coming from structs.
+func std140(typ, array string, structs map[string][]decl) (align, size int) {
+	if fields, ok := structs[typ]; ok {
+		align, size = 16, structLayout("", fields, structs, nil)
+	} else {
+		col, cols := elemSize(typ)
+		switch {
+		case cols > 1:
+			align, size = 16, 16*cols
+		case col == 12:
+			align, size = 16, 12
+		default:
+			align, size = col, col
+		}
+		if array != "" {
+			align, size = 16, (size+15)&^15
+		}
+	}
+	return align, size * arrayLen(array)
+}
+
+// structLayout lays out fields as std140 does, giving leaf each member
+// that is no struct, with its name under prefix and its offset, and
+// returns the struct's size.
+func structLayout(prefix string, fields []decl, structs map[string][]decl, leaf func(name string, d decl, off int)) int {
+	off := 0
+	for _, f := range fields {
+		align, size := std140(f.typ, f.array, structs)
+		off = (off + align - 1) &^ (align - 1)
+		if sub, ok := structs[f.typ]; ok {
+			n := arrayLen(f.array)
+			for e := range n {
+				name := prefix + "." + f.name
+				if f.array != "" {
+					name += "[" + strconv.Itoa(e) + "]"
+				}
+				at := off + e*size/n
+				structLayout(name, sub, structs, func(name string, d decl, o int) {
+					if leaf != nil {
+						leaf(name, d, at+o)
+					}
+				})
+			}
+		} else if leaf != nil {
+			leaf(prefix+"."+f.name, f, off)
+		}
+		off += size
+	}
+	return (off + 15) &^ 15
+}
+
+// samplerElem names element k of the array of samplers name.
+func samplerElem(name string, k int) string { return name + "_gs" + strconv.Itoa(k) }
+
+// splitSamplerArrays declares each element of the arrays of samplers of
+// stmts as a sampler of its own, as naga has no arrays of them, and has
+// the uses of an element, which WebGL 1 indexes with constants, name it.
+func splitSamplerArrays(stmts []string, arrays map[string]int) ([]string, error) {
+	out := make([]string, len(stmts))
+	for i, st := range stmts {
+		t := strings.TrimSpace(st)
+		if rest, ok := strings.CutPrefix(t, "uniform "); ok && !strings.Contains(rest, "{") {
+			ds := declarators(strings.TrimSuffix(strings.TrimSpace(rest), ";"))
+			split := false
+			for _, d := range ds {
+				split = split || arrays[d.name] > 0
+			}
+			if split {
+				var b strings.Builder
+				for _, d := range ds {
+					n := arrays[d.name]
+					if n == 0 {
+						b.WriteString(declare("uniform", d))
+						continue
+					}
+					for k := range n {
+						e := d
+						e.name, e.array = samplerElem(d.name, k), ""
+						b.WriteString(declare("uniform", e))
+					}
+				}
+				out[i] = b.String()
+				continue
+			}
+		}
+		var b strings.Builder
+		for j := 0; j < len(st); {
+			if !isIdent(st[j]) {
+				b.WriteByte(st[j])
+				j++
+				continue
+			}
+			k := j
+			for k < len(st) && isIdent(st[k]) {
+				k++
+			}
+			w := st[j:k]
+			n := arrays[w]
+			if n == 0 || st[j] >= '0' && st[j] <= '9' {
+				b.WriteString(w)
+				j = k
+				continue
+			}
+			o := k
+			for o < len(st) && (st[o] == ' ' || st[o] == '\t' || st[o] == '\n') {
+				o++
+			}
+			c := strings.IndexByte(st[o:], ']')
+			if o >= len(st) || st[o] != '[' || c < 0 {
+				return nil, fmt.Errorf("the array of samplers %s is used whole", w)
+			}
+			e, err := strconv.Atoi(strings.TrimSpace(st[o+1 : o+c]))
+			if err != nil || e < 0 || e >= n {
+				return nil, fmt.Errorf("the array of samplers %s is indexed with %q, not a constant index within it", w, strings.TrimSpace(st[o+1:o+c]))
+			}
+			b.WriteString(samplerElem(w, e))
+			j = o + c + 1
+		}
+		out[i] = b.String()
+	}
+	return out, nil
 }
 
 // translate turns a WebGL vertex and fragment shader into GLSL ES 3.00
@@ -338,7 +711,45 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fragment shader: %w", err)
 	}
-	p := &program{attrs: vs.attrs, locs: map[string]int{}}
+	// The attributes are those the vertex shader uses, as ANGLE's
+	// translator reports them active; the others are left out.
+	usedNames := identifiers(vs.stmts)
+	var attrs []decl
+	for _, a := range vs.attrs {
+		if usedNames[a.name] {
+			attrs = append(attrs, a)
+		}
+	}
+	vs.attrs = attrs
+	p := &program{attrs: vs.attrs, locs: map[string]int{}, samplerArrays: map[string]int{}, structs: map[string][]decl{}}
+	for _, st := range append(append([]string(nil), vs.stmts...), fs.stmts...) {
+		if name, fields, ok := structDef(st); ok {
+			p.structs[name] = fields
+		}
+	}
+	for _, u := range append(append([]decl(nil), vs.uniforms...), fs.uniforms...) {
+		if strings.HasPrefix(u.typ, "sampler") && u.array != "" {
+			n, err := strconv.Atoi(strings.Trim(u.array, "[]"))
+			if err != nil || n <= 0 {
+				return nil, fmt.Errorf("the array of samplers %s has no constant length", u.name)
+			}
+			p.samplerArrays[u.name] = n
+		}
+	}
+	if len(p.samplerArrays) > 0 {
+		if vs.stmts, err = splitSamplerArrays(vs.stmts, p.samplerArrays); err != nil {
+			return nil, fmt.Errorf("vertex shader: %w", err)
+		}
+		if fs.stmts, err = splitSamplerArrays(fs.stmts, p.samplerArrays); err != nil {
+			return nil, fmt.Errorf("fragment shader: %w", err)
+		}
+	}
+	if vs.stmts, err = monomorphize(vs.stmts); err != nil {
+		return nil, fmt.Errorf("vertex shader: %w", err)
+	}
+	if fs.stmts, err = monomorphize(fs.stmts); err != nil {
+		return nil, fmt.Errorf("fragment shader: %w", err)
+	}
 	used := map[int]bool{}
 	for _, a := range vs.attrs {
 		if l, ok := bound[a.name]; ok {
