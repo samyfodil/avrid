@@ -42,7 +42,7 @@ func TestFramebuffer(t *testing.T) {
 	g.BindTexture(Texture2D, tex)
 	g.TexParameter(Texture2D, MinFilter, Nearest)
 	g.TexParameter(Texture2D, MagFilter, Nearest)
-	g.TexImage(Texture2D, 0, RGBA, 4, 4, nil, 0, false)
+	g.TexImage(Texture2D, 0, RGBA, UnsignedByte, 4, 4, nil, 0, Array)
 	rb := g.CreateRenderbuffer()
 	g.BindRenderbuffer(Renderbuffer, rb)
 	g.RenderbufferStorage(Renderbuffer, DepthComponent16, 4, 4)
@@ -62,10 +62,10 @@ func TestFramebuffer(t *testing.T) {
 	g.Clear(ColorBufferBit | DepthBufferBit)
 	color(0, 1, 0)
 	quad(solid, -1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0)
-	if b, tp := rows(g.ReadPixels(0, 0, 4, 4)); b[0] != 255 || b[1] != 0 || tp[1] != 255 || tp[0] != 0 {
+	if b, tp := rows(g.ReadPixels(0, 0, 4, 4, UnsignedByte)); b[0] != 255 || b[1] != 0 || tp[1] != 255 || tp[0] != 0 {
 		t.Errorf("framebuffer read back bottom %v top %v, want red below and green above", b, tp)
 	}
-	if px := g.ReadPixels(0, 0, 1, 1); px[0] != 255 {
+	if px := g.ReadPixels(0, 0, 1, 1, UnsignedByte); px[0] != 255 {
 		t.Errorf("framebuffer pixel 0,0 is %v, want the red of the bottom row", px)
 	}
 
@@ -74,7 +74,7 @@ func TestFramebuffer(t *testing.T) {
 	sample := linkTest(t, g, `attribute vec3 pos; varying vec2 uv; void main() { uv = pos.xy * 0.5 + 0.5; gl_Position = vec4(pos, 1.0); }`,
 		`precision mediump float; varying vec2 uv; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, uv); }`)
 	quad(sample, -1, -1, 0, 3, -1, 0, -1, 3, 0)
-	if b, tp := rows(g.ReadPixels(0, 0, 4, 4)); b[0] != 255 || tp[1] != 255 {
+	if b, tp := rows(g.ReadPixels(0, 0, 4, 4, UnsignedByte)); b[0] != 255 || tp[1] != 255 {
 		t.Errorf("canvas bottom %v top %v, want the texture's red below and green above", b, tp)
 	}
 
@@ -88,7 +88,7 @@ func TestFramebuffer(t *testing.T) {
 	quad(solid, -1, -1, -0.5, 3, -1, -0.5, -1, 3, -0.5)
 	color(0, 1, 0)
 	quad(solid, -1, -1, 0.5, 3, -1, 0.5, -1, 3, 0.5)
-	if px := g.ReadPixels(1, 1, 1, 1); px[2] != 255 || px[1] != 0 {
+	if px := g.ReadPixels(1, 1, 1, 1, UnsignedByte); px[2] != 255 || px[1] != 0 {
 		t.Errorf("after a far triangle behind a near one, %v, want the near blue", px)
 	}
 	g.Enable(DepthTest, false)

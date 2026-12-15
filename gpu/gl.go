@@ -309,6 +309,98 @@ type attrib struct {
 }
 
 // A uniform is a uniform of a linked program: where each stage keeps it.
+// parseStage parses the translated shader of stage st of p, its samplers
+// at bindings, in bind group 1 for those group1 names, else group 0.
+func parseStage(p *program, st int, bindings map[string]ir.ResourceBinding, group1 map[string]bool) (*ir.Module, glsl.ParseInfo, error) {
+	src := [2]string{p.vs, p.fs}[st]
+	rb := map[string]ir.ResourceBinding{frontend.DefaultBlockName: {Group: 0, Binding: uint32(st)}}
+	sb := frontend.SamplerBindings{}
+	for k, v := range bindings {
+		if group1[k] {
+			v.Group = 1
+		}
+		rb[k] = v
+		sb[v] = ir.ResourceBinding{Group: v.Group, Binding: v.Binding + 1}
+	}
+	m, info, err := glsl.Parse(src, glsl.ParseOptions{Stage: [2]ir.ShaderStage{ir.StageVertex, ir.StageFragment}[st], ResourceBindings: rb, SamplerBindings: sb})
+	if err != nil {
+		var pe *glsl.ParseError
+		if errors.As(err, &pe) {
+			return nil, info, fmt.Errorf("%s\n%s", pe.Format(src, [2]string{"vertex", "fragment"}[st]), src)
+		}
+	}
+	return m, info, err
+}
+
+func (g *GL) module(m *ir.Module) (*wgpu.ShaderModule, error) {
+	bin, _, err := spirv.Compile(m, spirv.Options{})
+	if err != nil {
+		return nil, err
+	}
+	return g.dev.CreateShaderModule(&wgpu.ShaderModuleDescriptor{SPIRV: toWords(bin)})
+}
+
+// modules are the shader modules of p with its samplers at bindings,
+// those of group1 in bind group 1.
+func (g *GL) modules(p *program, bindings map[string]ir.ResourceBinding, group1 map[string]bool) ([2]*wgpu.ShaderModule, error) {
+	var mods [2]*wgpu.ShaderModule
+	for st := range 2 {
+		m, _, err := parseStage(p, st, bindings, group1)
+		if err == nil {
+			mods[st], err = g.module(m)
+		}
+		if err != nil {
+			if mods[0] != nil {
+				mods[0].Release()
+			}
+			return mods, err
+		}
+	}
+	return mods, nil
+}
+
+// sampledBindings are the bindings of the images the functions of m
+// sample, load or query, rather than only declare.
+func sampledBindings(m *ir.Module) map[uint32]bool {
+	used := map[uint32]bool{}
+	mark := func(f *ir.Function) {
+		image := func(h ir.ExpressionHandle) {
+			if v, ok := f.Expressions[h].Kind.(ir.ExprGlobalVariable); ok {
+				if b := m.GlobalVariables[v.Variable].Binding; b != nil {
+					used[b.Binding] = true
+				}
+			}
+		}
+		for _, e := range f.Expressions {
+			switch k := e.Kind.(type) {
+			case ir.ExprImageSample:
+				image(k.Image)
+			case ir.ExprImageLoad:
+				image(k.Image)
+			case ir.ExprImageQuery:
+				image(k.Image)
+			}
+		}
+	}
+	for i := range m.Functions {
+		mark(&m.Functions[i])
+	}
+	for i := range m.EntryPoints {
+		mark(&m.EntryPoints[i].Function)
+	}
+	return used
+}
+
+// bindings are the texture and sampler bindings of a sampler uniform.
+func (u *uniform) bindings() (img, smp ir.ResourceBinding) {
+	for st := range 2 {
+		if u.has[st] {
+			img, smp = u.image[st], u.sampler[st]
+		}
+	}
+	return img, smp
+}
+
 type uniform struct {
 	decl
 	count     int // array length, 1 if not an array
@@ -319,6 +411,7 @@ type uniform struct {
 	image     [2]ir.ResourceBinding
 	sampler   [2]ir.ResourceBinding
 	has       [2]bool
+	used      bool // a sampler a shader reads, not only declares
 
 	// of is the array of samplers a sampler is element elem of, ofLen
 	// long, as the shaders declare its elements as samplers of their own.
@@ -345,6 +438,9 @@ type linked struct {
 	byName   map[string]int
 	layout   *wgpu.BindGroupLayout
 	pl       *wgpu.PipelineLayout
+	entries  []gputypes.BindGroupLayoutEntry
+	bindings map[string]ir.ResourceBinding
+	variants map[uint64]*variant
 	pipes    map[string]*wgpu.RenderPipeline
 	samplers []*uniform
 	fragHAt  int
@@ -369,6 +465,7 @@ type texture struct {
 	sampler  *wgpu.Sampler
 	cube     bool // first bound to TextureCubeMap: six layers, viewed as a cube
 	bound    bool // bound once, so that its target is set
+	typ      uint32
 }
 
 // GL is a WebGL 1 context: its drawing buffer and state, and the
@@ -427,6 +524,7 @@ type GL struct {
 	err               uint32
 	blank             *texture
 	blankCube         *texture
+	linear            map[gputypes.TextureFormat]bool
 	clr               *clearer
 	idxScratch        *wgpu.Buffer
 	idxScratchSize    uint64
@@ -440,8 +538,8 @@ func New(w, h int, attrs Attributes) (*GL, error) {
 	g := &GL{attrs: attrs, buffers: map[uint32]*buffer{}, shaders: map[uint32]*shader{},
 		programs: map[uint32]*progObj{}, textures: map[uint32]*texture{}, caps: map[uint32]bool{Dither: true},
 		framebuffers: map[uint32]*framebuffer{}, renderbuffers: map[uint32]*renderbuffer{},
-		vertexArrays: map[uint32]*vertexArray{0: {}},
-		clearDepth:   1, depthFunc: Less, depthMask: true, colorMask: [4]bool{true, true, true, true},
+		vertexArrays: map[uint32]*vertexArray{0: {}}, linear: map[gputypes.TextureFormat]bool{},
+		clearDepth: 1, depthFunc: Less, depthMask: true, colorMask: [4]bool{true, true, true, true},
 		blendSrc: [2]uint32{One, One}, blendDst: [2]uint32{Zero, Zero}, blendEq: [2]uint32{FuncAdd, FuncAdd},
 		cullFace: Back, frontFace: CCW}
 	if err := g.Resize(w, h); err != nil {
@@ -596,7 +694,10 @@ func (l *linked) release() {
 	if l.layout != nil {
 		l.layout.Release()
 	}
-	l.pipes = nil
+	for _, v := range l.variants {
+		v.release()
+	}
+	l.pipes, l.variants = nil, nil
 }
 
 func (g *GL) fail(code uint32) {
@@ -604,6 +705,9 @@ func (g *GL) fail(code uint32) {
 		g.err = code
 	}
 }
+
+// Fail sets error code, as a check the page makes finds it.
+func (g *GL) Fail(code uint32) { g.fail(code) }
 
 // Error is getError's answer: the first error since it was last asked.
 func (g *GL) Error() uint32 {
@@ -623,9 +727,9 @@ func (g *GL) Enable(cap uint32, on bool) { g.caps[cap] = on }
 // IsEnabled reports whether cap is on.
 func (g *GL) IsEnabled(cap uint32) bool { return g.caps[cap] }
 
-func (g *GL) ClearColor(r, gr, b, a float32) {
-	g.clearColor = [4]float32{clamp01(r), clamp01(gr), clamp01(b), clamp01(a)}
-}
+// ClearColor sets the color clears clear to, which a float buffer takes
+// as it is and others clamped.
+func (g *GL) ClearColor(r, gr, b, a float32)  { g.clearColor = [4]float32{r, gr, b, a} }
 func (g *GL) ClearDepth(d float32)            { g.clearDepth = clamp01(d) }
 func (g *GL) DepthFunc(f uint32)              { g.depthFunc = f }
 func (g *GL) DepthMask(on bool)               { g.depthMask = on }
@@ -1020,30 +1124,15 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 			nextBinding += 2
 		}
 	}
-	srcs := [2]string{p.vs, p.fs}
-	stages := [2]ir.ShaderStage{ir.StageVertex, ir.StageFragment}
 	var entries []gputypes.BindGroupLayoutEntry
 	vis := [2]gputypes.ShaderStages{wgpu.ShaderStageVertex, wgpu.ShaderStageFragment}
+	l.bindings = bindings
 	for st := range 2 {
-		rb := map[string]ir.ResourceBinding{frontend.DefaultBlockName: {Group: 0, Binding: uint32(st)}}
-		sb := frontend.SamplerBindings{}
-		for k, v := range bindings {
-			rb[k] = v
-			sb[v] = ir.ResourceBinding{Group: 0, Binding: v.Binding + 1}
-		}
-		m, info, err := glsl.Parse(srcs[st], glsl.ParseOptions{Stage: stages[st], ResourceBindings: rb, SamplerBindings: sb})
-		if err != nil {
-			var pe *glsl.ParseError
-			if errors.As(err, &pe) {
-				return nil, fmt.Errorf("%s\n%s", pe.Format(srcs[st], [2]string{"vertex", "fragment"}[st]), srcs[st])
-			}
-			return nil, err
-		}
-		bin, _, err := spirv.Compile(m, spirv.Options{})
+		m, info, err := parseStage(p, st, bindings, nil)
 		if err != nil {
 			return nil, err
 		}
-		if l.mod[st], err = g.dev.CreateShaderModule(&wgpu.ShaderModuleDescriptor{SPIRV: toWords(bin)}); err != nil {
+		if l.mod[st], err = g.module(m); err != nil {
 			return nil, err
 		}
 		if b := info.DefaultBlock; b != nil {
@@ -1085,10 +1174,12 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 				}
 			}
 		}
+		used := sampledBindings(m)
 		for _, cs := range info.CombinedSamplers {
 			for _, u := range l.uniforms {
 				if u.isSampler && bindings[u.name].Binding == cs.Image.Binding {
 					u.has[st], u.image[st], u.sampler[st] = true, cs.Image, cs.Split
+					u.used = u.used || used[cs.Image.Binding]
 				}
 			}
 		}
@@ -1098,13 +1189,12 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 			continue
 		}
 		v := gputypes.ShaderStages(0)
-		var img, smp ir.ResourceBinding
 		for st := range 2 {
 			if u.has[st] {
 				v |= vis[st]
-				img, smp = u.image[st], u.sampler[st]
 			}
 		}
+		img, smp := u.bindings()
 		dim := gputypes.TextureViewDimension2D
 		if u.typ == "samplerCube" {
 			dim = gputypes.TextureViewDimensionCube
@@ -1114,6 +1204,7 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 			gputypes.BindGroupLayoutEntry{Binding: smp.Binding, Visibility: v, Sampler: &gputypes.SamplerBindingLayout{Type: gputypes.SamplerBindingTypeFiltering}})
 		l.samplers = append(l.samplers, u)
 	}
+	l.entries = entries
 	if l.layout, err = g.dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Entries: entries}); err != nil {
 		return nil, err
 	}
@@ -1438,10 +1529,10 @@ func (g *GL) rgba(pix []byte, w, h, stride int, format uint32, premultipliedIn b
 	return out
 }
 
-// TexImage gives the 2D texture bound w×h pixels from pix, of format and
-// unsigned bytes, its rows stride bytes apart; nil pix is transparent
-// black. premultiplied tells whether pix is.
-func (g *GL) TexImage(target uint32, level int, format uint32, w, h int, pix []byte, stride int, premultiplied bool) {
+// TexImage gives the texture bound, or its face target, w×h pixels of
+// format and type typ from pix, its rows stride bytes apart, of kind;
+// nil pix is transparent black.
+func (g *GL) TexImage(target uint32, level int, format, typ uint32, w, h int, pix []byte, stride int, kind Pixels) {
 	t, layer := g.boundTex(target, true)
 	if t == nil {
 		return
@@ -1456,18 +1547,20 @@ func (g *GL) TexImage(target uint32, level int, format uint32, w, h int, pix []b
 	if w <= 0 || h <= 0 {
 		return
 	}
+	tf := texFormat(typ)
 	var data []byte
 	if pix == nil {
-		data = make([]byte, w*h*4)
+		data = make([]byte, w*h*texelSize(tf))
 	} else {
-		data = g.rgba(pix, w, h, stride, format, premultiplied)
+		data = g.texels(pix, w, h, stride, format, typ, kind)
 	}
 	if !g.open() {
 		return
 	}
-	// A cube map's faces share one size: a face of another drops the others
-	// until they are given again, as GL samples such a cube map as none.
-	if t.tex == nil || t.w != w || t.h != h {
+	// A cube map's faces share one size and type: a face of another drops
+	// the others until they are given again, as GL samples such a cube map
+	// as none.
+	if t.tex == nil || t.w != w || t.h != h || texFormat(t.typ) != tf {
 		if t.view != nil {
 			t.view.Release()
 			t.tex.Release()
@@ -1478,7 +1571,7 @@ func (g *GL) TexImage(target uint32, level int, format uint32, w, h int, pix []b
 		}
 		var err error
 		t.tex, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: layers},
-			MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatRGBA8Unorm,
+			MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: tf,
 			Usage: gputypes.TextureUsageTextureBinding | gputypes.TextureUsageCopyDst | gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc})
 		if err != nil {
 			g.fail(OutOfMemory)
@@ -1490,16 +1583,17 @@ func (g *GL) TexImage(target uint32, level int, format uint32, w, h int, pix []b
 		}
 		t.w, t.h = w, h
 	}
+	t.typ = typ
 	g.writeTex(t, layer, 0, 0, w, h, data)
 }
 
 func (g *GL) writeTex(t *texture, layer, x, y, w, h int, data []byte) {
 	g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.tex, Origin: wgpu.Origin3D{X: uint32(x), Y: uint32(y), Z: uint32(layer)}}, data,
-		&wgpu.ImageDataLayout{BytesPerRow: uint32(w * 4), RowsPerImage: uint32(h)},
+		&wgpu.ImageDataLayout{BytesPerRow: uint32(w * texelSize(texFormat(t.typ))), RowsPerImage: uint32(h)},
 		&wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1})
 }
 
-func (g *GL) TexSubImage(target uint32, level, x, y int, format uint32, w, h int, pix []byte, stride int, premultiplied bool) {
+func (g *GL) TexSubImage(target uint32, level, x, y int, format, typ uint32, w, h int, pix []byte, stride int, kind Pixels) {
 	t, layer := g.boundTex(target, true)
 	if t == nil {
 		return
@@ -1508,8 +1602,12 @@ func (g *GL) TexSubImage(target uint32, level, x, y int, format uint32, w, h int
 		g.fail(InvalidValue)
 		return
 	}
+	if typ != t.typ {
+		g.fail(InvalidOperation)
+		return
+	}
 	if w > 0 && h > 0 {
-		g.writeTex(t, layer, x, y, w, h, g.rgba(pix, w, h, stride, format, premultiplied))
+		g.writeTex(t, layer, x, y, w, h, g.texels(pix, w, h, stride, format, typ, kind))
 	}
 }
 
@@ -1560,9 +1658,9 @@ func (g *GL) blankTex(cube bool) *texture {
 		g.textures[id].bound, g.textures[id].cube = true, cube
 		for face := range 6 {
 			if target := uint32(TextureCubeMapPositiveX + face); cube {
-				g.TexImage(target, 0, RGBA, 1, 1, []byte{0, 0, 0, 255}, 4, false)
+				g.TexImage(target, 0, RGBA, UnsignedByte, 1, 1, []byte{0, 0, 0, 255}, 4, Array)
 			} else if face == 0 {
-				g.TexImage(Texture2D, 0, RGBA, 1, 1, []byte{0, 0, 0, 255}, 4, false)
+				g.TexImage(Texture2D, 0, RGBA, UnsignedByte, 1, 1, []byte{0, 0, 0, 255}, 4, Array)
 			}
 		}
 		g.units[g.unit][slot] = save
@@ -1634,6 +1732,11 @@ func (g *GL) pass(enc *wgpu.CommandEncoder, t target, clearColor, clearDepth boo
 		clearColor, clearDepth = true, true
 	}
 	cc := g.clearColor
+	if !isFloat(t.format) {
+		for i, v := range cc {
+			cc[i] = clamp01(v)
+		}
+	}
 	desc := &wgpu.RenderPassDescriptor{}
 	if t.color != nil {
 		desc.ColorAttachments = []wgpu.RenderPassColorAttachment{{View: t.color,
@@ -1852,10 +1955,44 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		vbs = append(vbs, vb{at.constBuf, 0})
 		fmt.Fprintf(&key, "%d:c,", loc)
 	}
+	// The textures the samplers read, an incomplete one as none, and those
+	// the device cannot filter, which take layouts of their own.
+	texs := make([]*texture, len(l.samplers))
+	var unfilterable uint64
+	for i, u := range l.samplers {
+		cube := u.typ == "samplerCube"
+		tx := g.blankTex(cube)
+		if u.unit >= 0 && u.unit < len(g.units) {
+			id := g.units[u.unit][0]
+			if cube {
+				id = g.units[u.unit][1]
+			}
+			// A sampler the program only declares may hold the texture drawn
+			// into, as it reads nothing.
+			if bt := g.textures[id]; bt != nil && bt.tex != nil {
+				switch {
+				case t.colorID != 0 && id == t.colorID:
+					if u.used {
+						return errors.New("a texture drawn into is sampled")
+					}
+				case g.complete(bt):
+					tx = bt
+				}
+			}
+		}
+		if g.unfilterable(tx) {
+			unfilterable |= 1 << i
+		}
+		texs[i] = tx
+	}
+	v, err := g.variantFor(l, unfilterable)
+	if err != nil {
+		return err
+	}
 	depthOn := g.caps[DepthTest] && t.depth != nil
 	blendOn := g.caps[Blend]
-	fmt.Fprintf(&key, "|d%v%d%v|b%v%v%v%v|m%v|c%v%d%d|t%v%v%v", depthOn, g.depthFunc, g.depthMask, blendOn, g.blendSrc, g.blendDst, g.blendEq,
-		g.colorMask, g.caps[CullFace], g.cullFace, g.frontFace, t.fbo, t.color != nil, t.depth != nil)
+	fmt.Fprintf(&key, "|d%v%d%v|b%v%v%v%v|m%v|c%v%d%d|t%v%v%v%d|u%x", depthOn, g.depthFunc, g.depthMask, blendOn, g.blendSrc, g.blendDst, g.blendEq,
+		g.colorMask, g.caps[CullFace], g.cullFace, g.frontFace, t.fbo, t.color != nil, t.depth != nil, t.format, unfilterable)
 	pipe := l.pipes[key.String()]
 	if pipe == nil {
 		var mask gputypes.ColorWriteMask
@@ -1864,7 +2001,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 				mask |= bit
 			}
 		}
-		target := gputypes.ColorTargetState{Format: gputypes.TextureFormatRGBA8Unorm, WriteMask: mask}
+		target := gputypes.ColorTargetState{Format: t.format, WriteMask: mask}
 		if blendOn {
 			target.Blend = &gputypes.BlendState{
 				Color: glBlend(g.blendSrc[0], g.blendDst[0], g.blendEq[0]),
@@ -1894,9 +2031,9 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		if t.color != nil {
 			targets = append(targets, target)
 		}
-		desc := &wgpu.RenderPipelineDescriptor{Layout: l.pl, Primitive: prim,
-			Vertex:   wgpu.VertexState{Module: l.mod[0], EntryPoint: "main", Buffers: layouts},
-			Fragment: &wgpu.FragmentState{Module: l.mod[1], EntryPoint: "main", Targets: targets}}
+		desc := &wgpu.RenderPipelineDescriptor{Layout: v.pl, Primitive: prim,
+			Vertex:   wgpu.VertexState{Module: v.mod[0], EntryPoint: "main", Buffers: layouts},
+			Fragment: &wgpu.FragmentState{Module: v.mod[1], EntryPoint: "main", Targets: targets}}
 		if t.depth != nil {
 			desc.DepthStencil = &wgpu.DepthStencilState{Format: gputypes.TextureFormatDepth32Float, DepthWriteEnabled: depthOn && g.depthMask,
 				DepthCompare: gputypes.CompareFunctionAlways, StencilReadMask: 0xFFFFFFFF, StencilWriteMask: 0xFFFFFFFF}
@@ -1934,34 +2071,28 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			entries = append(entries, wgpu.BindGroupEntry{Binding: b.binding, Buffer: b.buf, Size: uint64(b.size)})
 		}
 	}
-	for _, u := range l.samplers {
-		cube := u.typ == "samplerCube"
-		tx := g.blankTex(cube)
-		if u.unit >= 0 && u.unit < len(g.units) {
-			id := g.units[u.unit][0]
-			if cube {
-				id = g.units[u.unit][1]
-			}
-			if bt := g.textures[id]; bt != nil && bt.tex != nil {
-				if t.colorID != 0 && id == t.colorID {
-					return errors.New("a texture drawn into is sampled")
-				}
-				tx = bt
-			}
-		}
-		smp, err := g.samplerOf(tx)
+	var split []wgpu.BindGroupEntry
+	for i, u := range l.samplers {
+		smp, err := g.samplerOf(texs[i])
 		if err != nil {
 			return err
 		}
-		var img, sb ir.ResourceBinding
-		for st := range 2 {
-			if u.has[st] {
-				img, sb = u.image[st], u.sampler[st]
-			}
+		img, sb := u.bindings()
+		e := []wgpu.BindGroupEntry{{Binding: img.Binding, TextureView: texs[i].view}, {Binding: sb.Binding, Sampler: smp}}
+		if unfilterable&(1<<i) != 0 {
+			split = append(split, e...)
+		} else {
+			entries = append(entries, e...)
 		}
-		entries = append(entries, wgpu.BindGroupEntry{Binding: img.Binding, TextureView: tx.view}, wgpu.BindGroupEntry{Binding: sb.Binding, Sampler: smp})
 	}
-	bg, err := g.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: l.layout, Entries: entries})
+	var bg1 *wgpu.BindGroup
+	if v.layout[1] != nil {
+		if bg1, err = g.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: v.layout[1], Entries: split}); err != nil {
+			return err
+		}
+		defer bg1.Release()
+	}
+	bg, err := g.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: v.layout[0], Entries: entries})
 	if err != nil {
 		return err
 	}
@@ -2006,6 +2137,9 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 	}
 	p.SetPipeline(pipe)
 	p.SetBindGroup(0, bg, nil)
+	if bg1 != nil {
+		p.SetBindGroup(1, bg1, nil)
+	}
 	for i, v := range vbs {
 		p.SetVertexBuffer(uint32(i), v.buf, v.offset)
 	}
@@ -2138,11 +2272,15 @@ func (g *GL) Snapshot(dst []byte, stride int) error {
 
 // ReadPixels is the w×h RGBA rectangle at x, y, bottom row first, as
 // readPixels has it.
-func (g *GL) ReadPixels(x, y, w, h int) []byte {
-	out := make([]byte, max(w, 0)*max(h, 0)*4)
+func (g *GL) ReadPixels(x, y, w, h int, typ uint32) []byte {
 	if g.fb != 0 {
-		return g.readFramebuffer(x, y, w, h, out)
+		return g.readFramebuffer(x, y, w, h, typ)
 	}
+	if typ != UnsignedByte {
+		g.fail(InvalidOperation)
+		return nil
+	}
+	out := make([]byte, max(w, 0)*max(h, 0)*4)
 	px, err := g.readback()
 	if err != nil {
 		return out

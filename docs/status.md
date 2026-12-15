@@ -67,9 +67,10 @@ the animated values), `WebSocketStream`, service workers, shared workers, Media 
 and media playback, Web Audio, WebRTC and the Payment Request API.
 
 WebGL is WebGL 1; there is no WebGL 2 context. Cube maps sample, but framebuffers draw into 2D
-textures and renderbuffers only, not into a face of a cube map, and stencil tests do nothing. The
-extensions `OES_texture_float` and `OES_texture_half_float` are missing. An array of samplers takes
-constant indices, as the loops three.js unrolls give it, but not a loop's index. A canvas drawn
+textures and renderbuffers only, not into a face of a cube map, and stencil tests do nothing.
+`OES_texture_float_linear` is offered only where the GPU backend can filter 32-bit floats, which
+wgpu's Vulkan, Metal and D3D12 backends do not report yet, so pages sample their float textures
+nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A canvas drawn
 rotated or skewed drops the color its drawing buffer holds at alpha 0, which Chrome adds to the
 page. WebGPU has no query sets, render bundles, or compute passes and
 pipelines.

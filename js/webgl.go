@@ -148,6 +148,12 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			return r.val([]int{g.W, g.H}), nil
 		case "error":
 			return r.val(g.Error()), nil
+		case "fail":
+			g.Fail(u(a(0)))
+		case "floatLinear":
+			return r.val(g.LinearFloat()), nil
+		case "enableLinear":
+			return r.val(g.EnableLinear(u(a(0)))), nil
 		case "enable":
 			g.Enable(u(a(0)), b(a(1)))
 		case "isEnabled":
@@ -273,37 +279,40 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		case "texParameter":
 			g.TexParameter(u(a(0)), u(a(1)), u(a(2)))
 		case "texImage", "texSubImage":
-			// target, level, x, y, format, w, h, source kind, source.
-			target, level, x, y, format := u(a(0)), n(a(1)), n(a(2)), n(a(3)), u(a(4))
-			w, h := n(a(5)), n(a(6))
+			// target, level, x, y, format, type, w, h, source kind, source.
+			target, level, x, y, format, typ := u(a(0)), n(a(1)), n(a(2)), n(a(3)), u(a(4)), u(a(5))
+			w, h := n(a(6)), n(a(7))
 			var pix []byte
-			stride, premul := 0, false
-			switch str(a(7)) {
-			case "data":
-				pix = bytes(a(8))
-				stride = w * map[uint32]int{gpu.Alpha: 1, gpu.Luminance: 1, gpu.LuminanceAlpha: 2, gpu.RGB: 3, gpu.RGBA: 4}[format]
+			stride, kind := 0, gpu.Array
+			switch str(a(8)) {
+			case "data", "bytes":
+				pix = bytes(a(9))
+				stride = gpu.RowBytes(format, typ, w)
+				if str(a(8)) == "bytes" {
+					stride, kind = 4*w, gpu.Bytes
+				}
 				if pix != nil && len(pix) < stride*h {
 					return undef, nil
 				}
 			case "image":
-				p, iw, ih, s, err := r.page.NodeOf(uint32(num(a(8)))).ImagePixels()
+				p, iw, ih, s, err := r.page.NodeOf(uint32(num(a(9)))).ImagePixels()
 				if err != nil {
 					return undef, nil
 				}
-				pix, w, h, stride, premul, format = p, iw, ih, s, true, gpu.RGBA
+				pix, w, h, stride, kind, format = p, iw, ih, s, gpu.PremultipliedBytes, gpu.RGBA
 			case "canvas":
-				r.snapshot(uint32(num(a(8))))
-				cx := r.page.NodeOf(uint32(num(a(8)))).Canvas2D()
+				r.snapshot(uint32(num(a(9))))
+				cx := r.page.NodeOf(uint32(num(a(9)))).Canvas2D()
 				if cx == nil {
 					return undef, nil
 				}
 				s := cx.Surface()
-				pix, w, h, stride, premul, format = s.Pix(), s.W, s.H, s.Stride(), true, gpu.RGBA
+				pix, w, h, stride, kind, format = s.Pix(), s.W, s.H, s.Stride(), gpu.PremultipliedBytes, gpu.RGBA
 			}
 			if op == "texImage" {
-				g.TexImage(target, level, format, w, h, pix, stride, premul)
+				g.TexImage(target, level, format, typ, w, h, pix, stride, kind)
 			} else {
-				g.TexSubImage(target, level, x, y, format, w, h, pix, stride, premul)
+				g.TexSubImage(target, level, x, y, format, typ, w, h, pix, stride, kind)
 			}
 
 		case "createVertexArray":
@@ -344,7 +353,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		case "draw":
 			g.Draw(u(a(0)), n(a(1)), n(a(2)), b(a(3)), u(a(4)), max(n(a(5)), 1))
 		case "readPixels":
-			return r.vm.NewArrayBuffer(g.ReadPixels(n(a(0)), n(a(1)), n(a(2)), n(a(3))))
+			return r.vm.NewArrayBuffer(g.ReadPixels(n(a(0)), n(a(1)), n(a(2)), n(a(3)), u(a(4))))
 		}
 		return undef, nil
 	})

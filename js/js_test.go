@@ -2044,6 +2044,12 @@ func TestWebGL(t *testing.T) {
 	}
 }
 
+// TestWebGLFloat checks float and half float textures and framebuffers
+// against what Chrome logs for testdata/webglfloat.html: uploads, draws,
+// blends, filtering with and without the linear extensions, reads, float
+// renderbuffers and the packed 16-bit types.
+func TestWebGLFloat(t *testing.T) { chromePage(t, "webglfloat") }
+
 // TestWebGLComposite checks how WebGL canvases cleared to a color at
 // alpha 0 show over a black page, as in Chrome: a premultiplied drawing
 // buffer's color adds to the page, drawn at its size or scaled, and one

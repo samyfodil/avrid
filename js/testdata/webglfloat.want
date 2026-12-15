@@ -1,0 +1,22 @@
+float before the extension: 1280
+extensions: true 36193 0
+color buffer float: true true
+float fb: true 0.25 2.5 -1 0.5 0
+float fb as bytes: 1282
+drawn into float: 1.5 -2 1000 0.125 0
+blended into float: 3 -4 2000 0.25 0
+float sampled: 0.5 5 -2 1 0
+float linear without its extension: 0 0 0 2 0
+float beside a linear texture: 1.25 2.5 -1 1.5 0
+half fb: true
+drawn into half: 0.0999756 3.29883 -700 0.333252 0
+blended into half: 0.199951 6.59766 -1400 0.666504 0
+half linear: 2.5 1 -0.5 0.75 0
+float into half: 1282
+half sub image: 2 2.5 0.5 1.75 0
+RGBA32F renderbuffer: 0
+RGBA16F renderbuffer: 0
+cleared half renderbuffer: true -0.5 8 0.25 1 0
+565: 1 0 1 1 0
+4444: 0.0666667 0.133333 0.2 0.266667 0
+5551: 0 1 0 1 0

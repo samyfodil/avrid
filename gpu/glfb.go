@@ -1,6 +1,9 @@
 package gpu
 
 import (
+	"encoding/binary"
+	"math"
+
 	"github.com/gogpu/gputypes"
 	"github.com/gogpu/wgpu"
 )
@@ -53,7 +56,18 @@ func (r *renderbuffer) release() {
 
 func (r *renderbuffer) depth() bool { return r.format == DepthComponent16 || r.format == DepthStencil }
 func (r *renderbuffer) color() bool {
-	return r.format == RGBA4 || r.format == RGB5A1 || r.format == RGB565
+	return r.format == RGBA4 || r.format == RGB5A1 || r.format == RGB565 || r.format == RGBA32F || r.format == RGBA16F
+}
+
+// colorFormat is the format of a color renderbuffer's image.
+func (r *renderbuffer) colorFormat() gputypes.TextureFormat {
+	switch r.format {
+	case RGBA32F:
+		return gputypes.TextureFormatRGBA32Float
+	case RGBA16F:
+		return gputypes.TextureFormatRGBA16Float
+	}
+	return gputypes.TextureFormatRGBA8Unorm
 }
 
 // An fbAttachment is the texture, its target, or the renderbuffer attached
@@ -73,6 +87,7 @@ type target struct {
 	color, depth *wgpu.TextureView
 	colorTex     *wgpu.Texture
 	colorID      uint32 // the texture drawn into, which draws may not sample
+	format       gputypes.TextureFormat
 	w, h         int
 	fbo          bool
 }
@@ -208,7 +223,7 @@ func (g *GL) RenderbufferStorage(target, format uint32, w, h int) {
 		return
 	}
 	switch format {
-	case RGBA4, RGB5A1, RGB565, DepthComponent16, StencilIndex8, DepthStencil:
+	case RGBA4, RGB5A1, RGB565, RGBA32F, RGBA16F, DepthComponent16, StencilIndex8, DepthStencil:
 	default:
 		g.fail(InvalidEnum)
 		return
@@ -219,7 +234,7 @@ func (g *GL) RenderbufferStorage(target, format uint32, w, h int) {
 		return
 	}
 	desc := &wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
-		MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatRGBA8Unorm,
+		MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: r.colorFormat(),
 		Usage: gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc}
 	if r.depth() {
 		desc.Format, desc.Usage = gputypes.TextureFormatDepth32Float, gputypes.TextureUsageRenderAttachment
@@ -326,21 +341,21 @@ func (g *GL) status(f *framebuffer) uint32 {
 // if that is a framebuffer that cannot be drawn to.
 func (g *GL) target() (target, bool) {
 	if g.fb == 0 {
-		return target{color: g.colorView, colorTex: g.color, depth: g.depthView, w: g.W, h: g.H}, true
+		return target{color: g.colorView, colorTex: g.color, depth: g.depthView, format: gputypes.TextureFormatRGBA8Unorm, w: g.W, h: g.H}, true
 	}
 	f := g.framebuffers[g.fb]
 	if f == nil || g.status(f) != FramebufferComplete {
 		g.fail(InvalidFramebufferOperation)
 		return target{}, false
 	}
-	t := target{fbo: true}
+	t := target{fbo: true, format: gputypes.TextureFormatRGBA8Unorm}
 	switch {
 	case f.color.tex != 0:
 		tx := g.textures[f.color.tex]
-		t.color, t.colorTex, t.colorID, t.w, t.h = tx.view, tx.tex, f.color.tex, tx.w, tx.h
+		t.color, t.colorTex, t.colorID, t.w, t.h, t.format = tx.view, tx.tex, f.color.tex, tx.w, tx.h, texFormat(tx.typ)
 	case f.color.rb != 0:
 		r := g.renderbuffers[f.color.rb]
-		t.color, t.colorTex, t.w, t.h = r.view, r.tex, r.w, r.h
+		t.color, t.colorTex, t.w, t.h, t.format = r.view, r.tex, r.w, r.h, r.colorFormat()
 	}
 	if f.depth.rb != 0 {
 		r := g.renderbuffers[f.depth.rb]
@@ -364,17 +379,23 @@ func (g *GL) detach(id uint32) {
 }
 
 // readFramebuffer reads the w×h rectangle at x, y of the color image of
-// the framebuffer bound into out, bottom row first, which is its first.
-func (g *GL) readFramebuffer(x, y, w, h int, out []byte) []byte {
+// the framebuffer bound, bottom row first, which is its first: as bytes,
+// or for a float image, as typ Float asks, 32-bit floats.
+func (g *GL) readFramebuffer(x, y, w, h int, typ uint32) []byte {
 	t, ok := g.target()
 	if !ok {
-		return out
+		return nil
 	}
-	if t.colorTex == nil {
+	if t.colorTex == nil || isFloat(t.format) != (typ == Float) || !isFloat(t.format) && typ != UnsignedByte {
 		g.fail(InvalidOperation)
-		return out
+		return nil
 	}
-	stride := uint32(t.w*4+255) &^ 255
+	in, size := texelSize(t.format), 4
+	if typ == Float {
+		size = 16
+	}
+	out := make([]byte, max(w, 0)*max(h, 0)*size)
+	stride := uint32(t.w*in+255) &^ 255
 	staging, err := g.dev.CreateBuffer(&wgpu.BufferDescriptor{Size: uint64(stride) * uint64(t.h), Usage: wgpu.BufferUsageCopyDst | wgpu.BufferUsageMapRead})
 	if err != nil {
 		return out
@@ -394,8 +415,17 @@ func (g *GL) readFramebuffer(x, y, w, h int, out []byte) []byte {
 			continue
 		}
 		for c := range w {
-			if sx := x + c; sx >= 0 && sx < t.w {
-				copy(out[(r*w+c)*4:(r*w+c)*4+4], px[sy*int(stride)+sx*4:])
+			sx := x + c
+			if sx < 0 || sx >= t.w {
+				continue
+			}
+			s, d := px[sy*int(stride)+sx*in:], out[(r*w+c)*size:]
+			if t.format != gputypes.TextureFormatRGBA16Float {
+				copy(d[:size], s)
+				continue
+			}
+			for k := range 4 {
+				binary.LittleEndian.PutUint32(d[4*k:], math.Float32bits(halfToFloat(binary.LittleEndian.Uint16(s[2*k:]))))
 			}
 		}
 	}

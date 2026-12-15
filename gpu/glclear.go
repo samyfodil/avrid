@@ -90,7 +90,7 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 		}
 	}
 	depth := mask&DepthBufferBit != 0 && t.depth != nil
-	key := fmt.Sprint(t.color != nil, write, t.depth != nil, depth)
+	key := fmt.Sprint(t.color != nil, t.format, write, t.depth != nil, depth)
 	pipe := c.pipes[key]
 	if pipe == nil {
 		desc := &wgpu.RenderPipelineDescriptor{Layout: c.pl,
@@ -98,7 +98,7 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 			Vertex:    wgpu.VertexState{Module: c.mod, EntryPoint: "vs"}}
 		if t.color != nil {
 			desc.Fragment = &wgpu.FragmentState{Module: c.mod, EntryPoint: "fs",
-				Targets: []gputypes.ColorTargetState{{Format: gputypes.TextureFormatRGBA8Unorm, WriteMask: write}}}
+				Targets: []gputypes.ColorTargetState{{Format: t.format, WriteMask: write}}}
 		}
 		if t.depth != nil {
 			desc.DepthStencil = &wgpu.DepthStencilState{Format: gputypes.TextureFormatDepth32Float, DepthWriteEnabled: depth,
@@ -111,7 +111,10 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 	}
 	var u [32]byte
 	for i, v := range g.clearColor {
-		binary.LittleEndian.PutUint32(u[4*i:], math.Float32bits(min(max(v, 0), 1)))
+		if !isFloat(t.format) {
+			v = min(max(v, 0), 1)
+		}
+		binary.LittleEndian.PutUint32(u[4*i:], math.Float32bits(v))
 	}
 	binary.LittleEndian.PutUint32(u[16:], math.Float32bits(min(max(g.clearDepth, 0), 1)))
 	if err := g.dev.Queue().WriteBuffer(c.buf, 0, u[:]); err != nil {

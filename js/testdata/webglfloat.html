@@ -1,0 +1,140 @@
+<!doctype html><canvas id=c width=4 height=4></canvas><script>
+const out = [];
+const gl = document.getElementById('c').getContext('webgl');
+const err = () => gl.getError();
+const tex = (type, data, filter, w = 1, h = 1) => {
+	const t = gl.createTexture();
+	gl.bindTexture(gl.TEXTURE_2D, t);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, type, data);
+	return t;
+};
+const fbOf = t => {
+	const f = gl.createFramebuffer();
+	gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+	return f;
+};
+const read = (w = 1, h = 1) => {
+	const px = new Float32Array(4 * w * h);
+	gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, px);
+	return Array.from(px).map(v => +v.toPrecision(6)).join(' ');
+};
+const prog = fs => {
+	const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+	const p = gl.createProgram();
+	gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }'));
+	gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision highp float; varying vec2 uv; uniform sampler2D s; ' + fs));
+	gl.linkProgram(p);
+	gl.useProgram(p);
+	return p;
+};
+const b = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, b);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+tex(gl.FLOAT, null, gl.NEAREST);
+out.push('float before the extension: ' + err());
+const of = gl.getExtension('OES_texture_float'), oh = gl.getExtension('OES_texture_half_float');
+out.push('extensions: ' + (of !== null) + ' ' + oh.HALF_FLOAT_OES + ' ' + Object.keys(of).length);
+out.push('color buffer float: ' + (gl.getExtension('WEBGL_color_buffer_float') !== null) + ' ' + (gl.getExtension('EXT_color_buffer_half_float') !== null));
+
+const f1 = tex(gl.FLOAT, new Float32Array([0.25, 2.5, -1, 0.5]), gl.NEAREST);
+const fb1 = fbOf(f1);
+out.push('float fb: ' + (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) + ' ' + read() + ' ' + err());
+const u8 = new Uint8Array(4);
+gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, u8);
+out.push('float fb as bytes: ' + err());
+
+const t2 = tex(gl.FLOAT, null, gl.NEAREST, 2, 2);
+fbOf(t2);
+gl.viewport(0, 0, 2, 2);
+prog('void main(){ gl_FragColor = vec4(1.5, -2.0, 1000.0, 0.125); }');
+draw();
+out.push('drawn into float: ' + read() + ' ' + err());
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.ONE, gl.ONE);
+draw();
+out.push('blended into float: ' + read() + ' ' + err());
+gl.disable(gl.BLEND);
+
+prog('void main(){ gl_FragColor = texture2D(s, uv) * 2.0; }');
+gl.bindTexture(gl.TEXTURE_2D, f1);
+draw();
+out.push('float sampled: ' + read() + ' ' + err());
+const lin = tex(gl.FLOAT, new Float32Array([4, 4, 4, 4]), gl.LINEAR);
+fbOf(t2);
+draw();
+out.push('float linear without its extension: ' + read() + ' ' + err());
+const lin8 = tex(gl.UNSIGNED_BYTE, new Uint8Array([255, 0, 0, 255, 0, 0, 255, 255]), gl.LINEAR, 2, 1);
+const both = prog('uniform sampler2D b; void main(){ gl_FragColor = texture2D(s, vec2(0.5)) + texture2D(b, vec2(0.25, 0.5)); }');
+gl.uniform1i(gl.getUniformLocation(both, 'b'), 1);
+gl.bindTexture(gl.TEXTURE_2D, f1);
+gl.activeTexture(gl.TEXTURE1);
+gl.bindTexture(gl.TEXTURE_2D, lin8);
+gl.activeTexture(gl.TEXTURE0);
+draw();
+out.push('float beside a linear texture: ' + read() + ' ' + err());
+
+const h1 = tex(oh.HALF_FLOAT_OES, null, gl.NEAREST, 2, 2);
+fbOf(h1);
+out.push('half fb: ' + (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE));
+prog('void main(){ gl_FragColor = vec4(0.1, 3.2995, -700.2, 1.0/3.0); }');
+draw();
+out.push('drawn into half: ' + read() + ' ' + err());
+gl.enable(gl.BLEND);
+draw();
+out.push('blended into half: ' + read() + ' ' + err());
+gl.disable(gl.BLEND);
+
+gl.getExtension('OES_texture_half_float_linear');
+const h2 = tex(oh.HALF_FLOAT_OES, new Uint16Array([0x3C00, 0x4000, 0xC000, 0x3800, 0x4400, 0, 0x3C00, 0x3C00]), gl.LINEAR, 2, 1);
+fbOf(t2);
+prog('void main(){ gl_FragColor = texture2D(s, vec2(0.5, 0.5)); }');
+gl.bindTexture(gl.TEXTURE_2D, h2);
+draw();
+out.push('half linear: ' + read() + ' ' + err());
+gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(4));
+out.push('float into half: ' + err());
+gl.texSubImage2D(gl.TEXTURE_2D, 0, 1, 0, 1, 1, gl.RGBA, oh.HALF_FLOAT_OES, new Uint16Array([0x4200, 0x4200, 0x4200, 0x4200]));
+draw();
+out.push('half sub image: ' + read() + ' ' + err());
+
+const rb = gl.createRenderbuffer();
+gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+gl.renderbufferStorage(gl.RENDERBUFFER, 0x8814, 1, 1);
+out.push('RGBA32F renderbuffer: ' + err());
+gl.renderbufferStorage(gl.RENDERBUFFER, 0x881A, 1, 1);
+out.push('RGBA16F renderbuffer: ' + err());
+const fr = gl.createFramebuffer();
+gl.bindFramebuffer(gl.FRAMEBUFFER, fr);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+gl.viewport(0, 0, 1, 1);
+gl.clearColor(-0.5, 8, 0.25, 1);
+gl.clear(gl.COLOR_BUFFER_BIT);
+out.push('cleared half renderbuffer: ' + (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) + ' ' + read() + ' ' + err());
+
+const packed = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, packed);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_SHORT_5_6_5, new Uint16Array([0xF81F]));
+fbOf(t2);
+gl.viewport(0, 0, 2, 2);
+prog('void main(){ gl_FragColor = texture2D(s, vec2(0.5)); }');
+gl.bindTexture(gl.TEXTURE_2D, packed);
+draw();
+out.push('565: ' + read(1, 1) + ' ' + err());
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_SHORT_4_4_4_4, new Uint16Array([0x1234]));
+draw();
+out.push('4444: ' + read(1, 1) + ' ' + err());
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1, new Uint16Array([0x07C1]));
+draw();
+out.push('5551: ' + read(1, 1) + ' ' + err());
+window.result = out.join('\n');
+</script>

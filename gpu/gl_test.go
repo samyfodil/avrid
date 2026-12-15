@@ -64,7 +64,7 @@ void main() { v = col; gl_Position = vec4(pos * s, 0.0, 1.0); }`,
 	if e := g.Error(); e != NoError {
 		t.Fatalf("error %#x", e)
 	}
-	px := g.ReadPixels(0, 0, 32, 32)
+	px := g.ReadPixels(0, 0, 32, 32, UnsignedByte)
 	at := func(x, y int) []byte { return px[(y*32+x)*4:][:4] }
 	// The apex is red and at the top: row 31 of readPixels.
 	t.Log("near apex", at(16, 28), "bottom left", at(4, 2), "outside", at(1, 30))
@@ -173,7 +173,7 @@ func TestUndrawnContextHasNoDevice(t *testing.T) {
 	if err := g.Resize(64, 32); err != nil {
 		t.Fatal(err)
 	}
-	px := g.ReadPixels(0, 0, 64, 32)
+	px := g.ReadPixels(0, 0, 64, 32, UnsignedByte)
 	if g.dev != nil {
 		t.Fatal("device made for a context that never drew")
 	}
@@ -186,7 +186,7 @@ func TestUndrawnContextHasNoDevice(t *testing.T) {
 	if g.dev == nil {
 		t.Fatal("clear made no device")
 	}
-	if px := g.ReadPixels(0, 0, 1, 1); px[0] != 255 || px[3] != 255 {
+	if px := g.ReadPixels(0, 0, 1, 1, UnsignedByte); px[0] != 255 || px[3] != 255 {
 		t.Fatalf("cleared pixel %v, want red", px)
 	}
 }
@@ -263,7 +263,7 @@ void main() { gl_FragColor = textureCube(c, dir(floor((x * 0.5 + 0.5) * 6.0))); 
 	}
 	for face := range 6 {
 		px := []byte{byte(face * 40), 255 - byte(face*40), byte(face), 255}
-		g.TexImage(uint32(TextureCubeMapPositiveX+face), 0, RGBA, 1, 1, px, 4, false)
+		g.TexImage(uint32(TextureCubeMapPositiveX+face), 0, RGBA, UnsignedByte, 1, 1, px, 4, Array)
 	}
 	if e := g.Error(); e != NoError {
 		t.Fatalf("texImage2D on the faces: error %#x", e)
@@ -278,7 +278,7 @@ void main() { gl_FragColor = textureCube(c, dir(floor((x * 0.5 + 0.5) * 6.0))); 
 	if e := g.Error(); e != NoError {
 		t.Fatalf("draw: error %#x", e)
 	}
-	px := g.ReadPixels(0, 0, 6, 1)
+	px := g.ReadPixels(0, 0, 6, 1, UnsignedByte)
 	for face := range 6 {
 		if c := px[face*4 : face*4+3]; c[0] != byte(face*40) || c[1] != 255-byte(face*40) || c[2] != byte(face) {
 			t.Errorf("direction %d read %v, want face %d's color", face, c, face)
@@ -288,7 +288,7 @@ void main() { gl_FragColor = textureCube(c, dir(floor((x * 0.5 + 0.5) * 6.0))); 
 	if e := g.Error(); e != InvalidOperation {
 		t.Errorf("binding a cube map as a 2D texture: error %#x, want INVALID_OPERATION", e)
 	}
-	g.TexImage(TextureCubeMapPositiveX, 0, RGBA, 2, 1, nil, 0, false)
+	g.TexImage(TextureCubeMapPositiveX, 0, RGBA, UnsignedByte, 2, 1, nil, 0, Array)
 	if e := g.Error(); e != InvalidValue {
 		t.Errorf("a face 2×1: error %#x, want INVALID_VALUE", e)
 	}
@@ -306,7 +306,7 @@ func TestMaskedClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	px := func(x, y int) []byte { return g.ReadPixels(x, y, 1, 1) }
+	px := func(x, y int) []byte { return g.ReadPixels(x, y, 1, 1, UnsignedByte) }
 	g.ClearColor(1, 0, 0, 1)
 	g.Clear(ColorBufferBit)
 	g.ColorMask(false, false, false, true)
