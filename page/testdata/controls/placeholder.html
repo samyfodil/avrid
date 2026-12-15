@@ -1,0 +1,15 @@
+<!doctype html>
+<style>
+body{margin:8px;font:16px/20px "DejaVu Sans"}
+input{font:16px "DejaVu Sans";width:280px;display:block;margin:4px 0}
+.a::-webkit-input-placeholder{font-style:italic;color:rgba(0,0,0,.4)}
+.b::placeholder{color:red;font-weight:bold}
+.c::placeholder{color:blue}
+.c{color:green}
+::placeholder{text-transform:uppercase}
+</style>
+<input class=a placeholder="What needs to be done?">
+<input class=b placeholder="bold red">
+<input class=c placeholder="blue on green">
+<input placeholder="default gray">
+<input class=b value="a value" placeholder="hidden">

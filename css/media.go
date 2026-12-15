@@ -566,6 +566,10 @@ func (md *Media) feature(p *parser) (int, bool) {
 				prefix, name = opGE, name[4:]
 			case len(name) > 4 && equalFold(name[:4], "max-"):
 				prefix, name = opLE, name[4:]
+			case len(name) > 12 && equalFold(name[:12], "-webkit-min-"):
+				prefix, name = opGE, append([]byte("-webkit-"), name[12:]...)
+			case len(name) > 12 && equalFold(name[:12], "-webkit-max-"):
+				prefix, name = opLE, append([]byte("-webkit-"), name[12:]...)
 			}
 			return md.compareFeature(name, prefix, v, prefix != opEq)
 		}
@@ -689,8 +693,10 @@ func (md *Media) numeric(name []byte) (float64, uint8, bool) {
 		return 8, 1, true
 	case equalFold(name, "color-index"), equalFold(name, "monochrome"), equalFold(name, "grid"):
 		return 0, 1, true
-	case equalFold(name, "resolution"), equalFold(name, "-webkit-device-pixel-ratio"):
+	case equalFold(name, "resolution"):
 		return 1, 5, true
+	case equalFold(name, "-webkit-device-pixel-ratio"), equalFold(name, "-webkit-transform-3d"):
+		return 1, 1, true
 	}
 	return 0, 0, false
 }

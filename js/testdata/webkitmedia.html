@@ -1,0 +1,5 @@
+<!doctype html>
+<script>
+const qs = ['screen and (-webkit-min-device-pixel-ratio:0)', '(-webkit-min-device-pixel-ratio: 1)', '(-webkit-max-device-pixel-ratio: 1)', '(-webkit-device-pixel-ratio: 1)', '(-webkit-min-device-pixel-ratio: 1.5)', '(-webkit-device-pixel-ratio)', '(min-resolution: 1dppx)', '(-webkit-transform-3d)', '(-webkit-min-device-pixel-ratio: 2)', '(-webkit-max-device-pixel-ratio: 0.5)', '(min--moz-device-pixel-ratio: 0)', '(-moz-min-device-pixel-ratio: 0)', '(min-device-pixel-ratio: 0)', '(device-pixel-ratio: 1)', '(-webkit-animation)', '(-webkit-min-device-pixel-ratio: 0.0)', '(-WEBKIT-MIN-DEVICE-PIXEL-RATIO: 0)'];
+window.result = qs.map(q => q + ' ' + matchMedia(q).matches + ' ' + matchMedia(q).media).join('\n');
+</script>

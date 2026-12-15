@@ -121,7 +121,8 @@ const (
 	PseudoFirstLine
 	PseudoFirstLetter
 	PseudoBackdrop
-	PseudoOther // valid but not rendered (::placeholder, ::selection, ...)
+	PseudoPlaceholder // ::placeholder, or its alias ::-webkit-input-placeholder
+	PseudoOther       // valid but not rendered (::selection, ...)
 )
 
 // Sel is one entry of a compiled selector. A complex selector is stored
@@ -680,6 +681,9 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	if equalFold(name, "backdrop") {
 		return PseudoBackdrop, true
 	}
+	if equalFold(name, "placeholder") || equalFold(name, "-webkit-input-placeholder") {
+		return PseudoPlaceholder, true
+	}
 	for _, n := range otherPseudoElements {
 		if equalFold(name, n) {
 			return PseudoOther, true
@@ -691,7 +695,7 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	return 0, false
 }
 
-var otherPseudoElements = [...]string{"placeholder", "selection", "file-selector-button",
+var otherPseudoElements = [...]string{"selection", "file-selector-button",
 	"target-text", "spelling-error", "grammar-error", "cue", "details-content"}
 
 var simplePseudoClasses = [...]struct {

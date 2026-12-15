@@ -1,0 +1,26 @@
+<!doctype html>
+<style>
+body{margin:8px;font:16px/20px "DejaVu Sans"}
+.rel{position:relative;height:60px;width:200px}
+.n{appearance:none}
+</style>
+<div class=rel><input type=checkbox class=n id=c1 style="position:absolute;top:0;bottom:0;height:auto;margin:auto 0;width:40px"></div>
+<div class=rel><input type=checkbox id=c2 style="position:absolute;top:0;bottom:0;height:auto;margin:auto 0;width:40px"></div>
+<div class=rel><input type=radio class=n id=c3 style="position:absolute;top:0;bottom:0;margin:auto 0;width:40px"></div>
+<input type=checkbox class=n id=c4 style="width:40px">
+<input type=checkbox class=n id=c5>
+<input type=checkbox class=n id=c6 style="height:30px">
+<input type=checkbox id=c7 style="width:40px">
+<input type=checkbox class=n id=c8 style="width:40px;padding:3px;border:2px solid">
+<div class=rel><input type=checkbox class=n id=c9 style="position:absolute;left:0;right:0;width:auto;height:20px"></div>
+<div style="display:flex;width:200px;height:50px"><input type=checkbox class=n id=c10 style="width:40px"></div>
+<script>
+onload = () => {
+const out = [];
+for (let i = 1; i <= 10; i++) {
+	const e = document.getElementById('c' + i), r = e.getBoundingClientRect();
+	out.push('c' + i + ' ' + r.width + 'x' + r.height);
+}
+window.result = out.join('\n');
+};
+</script>

@@ -942,6 +942,8 @@ type Ext struct {
 	MarkerLen  uint16
 	MarkerKind uint8
 	_          uint8
+	// Placeholder is the style of a text field's ::placeholder, or 0.
+	Placeholder pagemem.Ref
 	// Counters, on the document's style, is the page's table of counter
 	// styles (see ListCustom).
 	Counters pagemem.Ref

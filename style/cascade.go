@@ -967,9 +967,10 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 	}
 	c.counterOps(n, a)
 	es := c.style(ref)
+	host := placeholderHost(c.doc, n)
 	for i := range c.matched.Slice() {
 		m := c.matched.At(i)
-		if m.pseudo == 0 || !c.styles(m) {
+		if m.pseudo == 0 || !c.styles(m) || m.pseudo == css.PseudoPlaceholder && !host {
 			continue
 		}
 		plain, shareable = false, false
@@ -1006,7 +1007,48 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 			}
 		}
 	}
+	if host {
+		for i := range c.matched.Slice() {
+			if c.matched.At(i).pseudo == css.PseudoPlaceholder {
+				ref = c.withPlaceholder(n, ref, f)
+				break
+			}
+		}
+	}
 	return ref, before, later, false
+}
+
+// placeholderHost reports whether n shows a placeholder its ::placeholder
+// styles: a textarea or a text field with a placeholder attribute.
+func placeholderHost(d *dom.Document, n dom.Ref) bool {
+	if d.NS(n) != dom.NSHTML {
+		return false
+	}
+	switch d.Tag(n) {
+	case dom.TagTextarea:
+	case dom.TagInput:
+		switch inputType(d, n) {
+		case "text", "search", "url", "tel", "email", "password", "number":
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	_, ok := d.Attr(n, "placeholder")
+	return ok
+}
+
+// withPlaceholder is text field n's style ref with Ext.Placeholder set to
+// the style of its ::placeholder.
+func (c *computer) withPlaceholder(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref {
+	c.cascade(n, c.style(ref), css.PseudoPlaceholder, f)
+	ph := c.intern(&c.out)
+	s := *c.style(ref)
+	x := *s.X(c.mem)
+	x.Placeholder = ph
+	s.Ext = c.internExt(&x)
+	return c.intern(&s)
 }
 
 // inert sets the Inert flag of element n's style as Blink adjusts it: on

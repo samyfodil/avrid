@@ -3228,3 +3228,11 @@ func TestQuirksTable(t *testing.T) { chromePage(t, "quirkstable") }
 // TestBrokenImageSize: a broken image and an image input take the size
 // their style gives them, as Chrome sizes them.
 func TestBrokenImageSize(t *testing.T) { chromePage(t, "brokensize") }
+
+// TestCheckboxSize: checkboxes and radios, with and without their
+// native appearance, keep a square ratio as Chrome sizes them.
+func TestCheckboxSize(t *testing.T) { chromePage(t, "checkboxsize") }
+
+// TestWebkitMedia: the -webkit- device pixel ratio media features and
+// -webkit-transform-3d match and serialize as Chrome's do.
+func TestWebkitMedia(t *testing.T) { chromePage(t, "webkitmedia") }

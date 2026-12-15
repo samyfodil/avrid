@@ -188,7 +188,7 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		case "submit", "reset", "button":
 			// Its label is a text, as wide as its glyphs rounded up to
 			// a 64th.
-			w, h = ceil64(e.measure(e.label(n, typ), s)), lh
+			w, h = ceil64(e.measure(e.cased(e.label(n, typ), s), s)), lh
 		case "color":
 			w, h = 44, 23
 		case "date", "time", "datetime-local", "month", "week":
@@ -207,7 +207,7 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 	case dom.TagSelect:
 		var mx float32
 		e.options(n, func(o dom.Ref, text []byte, selected bool) {
-			mx = max(mx, e.measure(text, s))
+			mx = max(mx, e.measure(e.cased(text, s), s))
 		})
 		if rows := e.listRows(n); rows > 0 {
 			w, h = ceil64(mx)+4, float32(rows)*e.optionHeight(s)
@@ -407,16 +407,13 @@ func (e *engine) replacedContent(n dom.Ref) bool {
 }
 
 // semiReplaced reports whether n is a form control that, unlike replaced
-// content, an absolutely positioned box stretches between its insets.
+// content, an absolutely positioned box stretches between its insets, as
+// Chrome lays every one but an image input out as a box.
 func (e *engine) semiReplaced(n dom.Ref) bool {
 	d := e.doc
 	switch d.Tag(n) {
 	case dom.TagInput:
-		switch style.InputType(d, n) {
-		case "checkbox", "radio", "image":
-			return false
-		}
-		return true
+		return style.InputType(d, n) != "image"
 	case dom.TagSelect, dom.TagTextarea, dom.TagMeter, dom.TagProgress:
 		return true
 	}
@@ -538,7 +535,8 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		case "submit", "reset", "button":
 			e.decorate(s, bg, x0, y0, bw, bh)
 			b := textBase()
-			e.text(e.label(n, typ), s, cx, b)
+			label := e.cased(e.label(n, typ), s)
+			e.text(label, s, cx+alignOffset(lineAlign(s), s.RTL(), cw-e.measure(label, s)), b)
 			return w, h, b
 		case "color":
 			e.decorate(s, bg, x0, y0, bw, bh)
@@ -603,6 +601,12 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		b := textBase()
 		ts := *s
 		ts.Color = color
+		if !e.hasValue(n) && s.Ext != 0 {
+			if ph := s.X(e.mem).Placeholder; ph != 0 {
+				ts = *style.Get(e.mem, ph)
+			}
+		}
+		text = e.cased(text, &ts)
 		// The caret is as high as the text: centered in the line if there
 		// is none, else from the baseline.
 		a, dsc, lh := e.vmetrics(s)
@@ -646,6 +650,7 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 				text = t
 			}
 		})
+		text = e.cased(text, s)
 		b := textBaseIn(e.menuLineHeight(s))
 		c0 := e.list.Cmds.Len()
 		if s.X(e.mem).NoAppearance {
@@ -795,6 +800,36 @@ func (e *engine) fieldText(n dom.Ref, typ string, s *style.Style) ([]byte, uint3
 		return p, placeholder
 	}
 	return nil, s.Color
+}
+
+// cased is a control's text as style s's text-transform shows it.
+func (e *engine) cased(text []byte, s *style.Style) []byte {
+	if t := s.TextTransform; t == style.TransformNone || t == style.TransformMathAuto || len(text) == 0 {
+		return text
+	}
+	out := e.scratch.AllocUninit(uint32(3*len(text)), 1)
+	return CaseText(e.scratch.Memory().Slice(out, uint32(3*len(text)))[:0], text, s.TextTransform, ' ')
+}
+
+// alignOffset is where a line free wide of space to spare starts in its
+// box aligned a, as Blink's LineOffsetForTextAlign places it.
+func alignOffset(a style.Align, rtl bool, free float32) float32 {
+	switch a {
+	case style.AlignCenter:
+		if !rtl || free > 0 {
+			return max(luHalf(free), 0)
+		}
+		return free
+	case style.AlignRight:
+		if rtl || free > 0 {
+			return free
+		}
+		return 0
+	}
+	if rtl {
+		return min(free, 0)
+	}
+	return 0
 }
 
 // hasValue reports whether text field n has a value to show.
@@ -1090,7 +1125,7 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x, y, w float32, rows int) {
 			ts = &t
 		}
 		c0 := e.list.Cmds.Len()
-		e.text(text, ts, x+2, top+half+a)
+		e.text(e.cased(text, ts), ts, x+2, top+half+a)
 		e.clip(c0, x, y, x+w, y+mul(float32(rows), lh))
 		k++
 	})

@@ -1901,7 +1901,7 @@ class MediaQueryList extends EventTarget {
 define('MediaQueryList', MediaQueryList);
 function matchMedia(q) {
 	if (arguments.length === 0) throw new TypeError("Failed to execute 'matchMedia' on 'Window': 1 argument required, but only 0 present.");
-	return new MediaQueryList(made, String(q).trim());
+	return new MediaQueryList(made, mediaQueries(String(q)).join(', '));
 }
 define('matchMedia', { matchMedia(q) { return matchMedia(q); } }.matchMedia);
 
@@ -4043,7 +4043,8 @@ function mediaQueries(text) {
 		}
 	}
 	return out.map(q => q.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
-		.replace(/\(\s*/g, '(').replace(/\s*\)/g, ')').replace(/\s*:\s*/g, ': ')).filter(Boolean);
+		.replace(/\(\s*/g, '(').replace(/\s*\)/g, ')').replace(/\s*:\s*/g, ': ')
+		.replace(/(: )([+-]?(?:\d+\.?\d*|\.\d+))(?=[a-z%]*\))/g, (_, p, n) => p + Number(n))).filter(Boolean);
 }
 // A MediaList is the queries of a media attribute or rule; changed, if
 // given, is told of each change scripts make to them.

@@ -174,6 +174,12 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about
   2000 deep runs out of page memory, one Chrome parses 5000 deep.
 - `mix-blend-mode` is not applied, nor the CSS `zoom` property.
+- A text area's placeholder is not drawn, and `getComputedStyle` ignores its pseudo-element
+  argument, giving the element's own style for `::before`, `::placeholder` and the rest.
+- Canvas text and the labels of buttons and selects are shaped whole, where Chrome shapes them
+  word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
+  second glyph falls in a class-based pair's default class, as Liberation Sans kerns T before a
+  space, is applied across a space where Chrome leaves it out.
 - Animated GIF, APNG and WebP images show their first frame.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them
   ([html-parity.md](html-parity.md)).

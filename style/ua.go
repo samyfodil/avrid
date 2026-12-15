@@ -115,6 +115,7 @@ nobr { white-space: nowrap }
 mark { background-color: Mark; color: MarkText }
 :link { color: LinkText; text-decoration: underline; cursor: pointer }
 marquee { display: inline-block; text-align: initial }
+input::placeholder, textarea::placeholder { color: #757575 }
 q::before { content: open-quote }
 q::after { content: close-quote }
 
