@@ -25,10 +25,13 @@ type fieldSel struct {
 	start, end int
 	back       bool
 	reveal     bool
-	scroll     float32
-	goal       float64
-	was        [2]int
-	wasBack    bool
+	// typed is set while the caret's reveal waits on the layout only
+	// for text typed at it, which reveals it once as well as each time.
+	typed   bool
+	scroll  float32
+	goal    float64
+	was     [2]int
+	wasBack bool
 	// away is set while the document's selection is not the field's,
 	// once it was.
 	away bool
@@ -402,6 +405,9 @@ func lineStop(stops []layout.Stop, off int, dir int, x float64, end bool) (int, 
 func (p *Page) moveCaret(t Node, key string, m Mods) {
 	v := t.Value()
 	s := p.selOf(t)
+	if s.reveal {
+		p.layoutNow()
+	}
 	a, b := s.clamped(v)
 	anchor, caret := s.caretEnds()
 	vertical := key == "ArrowUp" || key == "ArrowDown"
@@ -469,7 +475,7 @@ func (p *Page) moveCaret(t Node, key string, m Mods) {
 		anchor = caret
 	}
 	s.setEnds(anchor, caret)
-	s.reveal = true
+	s.reveal, s.typed = true, false
 	p.changed()
 	p.selMoved(s)
 }
@@ -542,7 +548,7 @@ func (p *Page) selectAround(f Node, clicks int) {
 		a, b = wordAround(v, o)
 	}
 	s.setEnds(a, b)
-	s.goal, s.reveal = math.NaN(), true
+	s.goal, s.reveal, s.typed = math.NaN(), true, false
 	p.changed()
 	p.selMoved(s)
 }
@@ -672,7 +678,7 @@ func (p *Page) placeCaret(t Node, x, y float64, extend bool) {
 	s.setEnds(anchor, o)
 	// Chrome scrolls to the caret as a drag moves it, not where a click
 	// puts it on a line partly out of view.
-	s.goal, s.reveal = math.NaN(), extend
+	s.goal, s.reveal, s.typed = math.NaN(), extend, false
 	p.changed()
 	p.selMoved(s)
 }
@@ -718,7 +724,7 @@ func (p *Page) inFieldSelection(t Node, x, y float64) bool {
 func (p *Page) selectField(t Node, anchor, caret int) {
 	s := p.selOf(t)
 	s.setEnds(anchor, caret)
-	s.goal, s.reveal = math.NaN(), true
+	s.goal, s.reveal, s.typed = math.NaN(), true, false
 	p.changed()
 	p.selMoved(s)
 }
@@ -765,12 +771,17 @@ func (p *Page) replace(t Node, text string, del int, step bool) (string, bool) {
 			return "", false
 		}
 	}
+	// Chrome brings the caret into view after each edit: one waiting
+	// from a move of the caret is done before this one.
+	if s.reveal && !s.typed {
+		p.layoutNow()
+	}
 	before := fieldState{v, s.start, s.end, s.back}
 	p.noteEdit(t)
 	if t.p.doc.EditValue(t.ref(), []byte(v[:a]+text+v[b:])) {
 		t.p.attrChanged(t.ref(), "value")
 	}
-	s.start, s.end, s.back, s.goal, s.reveal = a+len(text), a+len(text), false, math.NaN(), true
+	s.start, s.end, s.back, s.goal, s.reveal, s.typed = a+len(text), a+len(text), false, math.NaN(), true, true
 	p.selNoted(s)
 	if step {
 		p.pushUndo(undoStep{n: t, before: before, after: p.fieldState(t)})

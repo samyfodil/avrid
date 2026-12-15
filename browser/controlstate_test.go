@@ -65,11 +65,17 @@ func TestControlStatesChrome(t *testing.T) {
 // each channel of each pixel within levels of it.
 func regionIs(t *testing.T, p *Page, r image.Rectangle, want string, levels uint8) {
 	t.Helper()
+	shotRegionIs(t, p, ScreenshotOptions{}, r, want, levels)
+}
+
+// shotRegionIs is regionIs for a screenshot taken with opts.
+func shotRegionIs(t *testing.T, p *Page, opts ScreenshotOptions, r image.Rectangle, want string, levels uint8) {
+	t.Helper()
 	w, err := os.ReadFile(want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := p.Screenshot(context.Background(), ScreenshotOptions{})
+	got, err := p.Screenshot(context.Background(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

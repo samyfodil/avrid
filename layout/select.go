@@ -259,34 +259,66 @@ func (e *engine) inputSel(n dom.Ref, t, value []byte, ts *style.Style, cx, cw, b
 		}
 		fromValue = func(o int32) int32 { return 3 * int32(utf8.RuneCount(value[:min(int(o), len(value))])) }
 	}
-	pens := e.pensOf(t, ts, 0, false, 0)
-	cpos := penAt(pens, fromValue(sel.Caret))
-	// The caret, 1px wide, fits after the text.
-	scroll := min(sel.Scroll, max(float32(math.Ceil(float64(pens[len(pens)-1].x+1-cw))), 0))
+	cls := t
+	if value != nil {
+		cls = value
+	}
+	rtlRun, ends, _ := fieldRun(cls, ts.RTL())
+	pens := e.pensOf(t, ts, 0, rtlRun, 0)
+	var w float32
+	for _, p := range pens {
+		w = max(w, p.x)
+	}
+	w = ceil64(w)
+	o := fieldAlign(ts, cw, w)
+	// at is the caret's x before byte off of t, from the line's start;
+	// Blink puts it at the line's start and end at the ends of a left to
+	// right run in a right-to-left field.
+	at := func(off int32) float32 {
+		switch {
+		case !ends:
+		case off == 0:
+			return w
+		case off == int32(len(t)):
+			return 0
+		}
+		return penAt(pens, off)
+	}
+	cl := caretLeft(ts, cw, o, w, o+at(fromValue(sel.Caret)))
+	// The line scrolls as far as it overflows the box, an overflowing
+	// right-to-left one from its end, to bring the caret into view if the
+	// selection says to reveal it.
+	lo, hi := float32(0), max(float32(math.Round(float64(o+w-cw))), 0)
+	if ts.RTL() {
+		lo, hi = min(-float32(math.Round(float64(-o))), 0), 0
+	}
+	scroll := min(max(sel.Scroll, lo), hi)
 	if sel.Reveal {
-		if cpos+0.5-scroll > cw {
-			scroll = float32(math.Ceil(float64(cpos + 0.5 - cw)))
+		if cl < scroll {
+			scroll = cl
 		}
-		if cpos-0.5 < scroll {
-			scroll = max(float32(math.Floor(float64(cpos-0.5))), 0)
+		if cl+1 > scroll+cw {
+			scroll = cl + 1 - cw
 		}
+		scroll = min(max(scroll, lo), hi)
 	}
 	if !e.dry {
 		e.list.Scroll = scroll
 	}
-	x := cx - scroll
+	x := cx + o - scroll
 	for _, p := range pens {
-		e.stop(toValue(p.off), x+p.x, caret[0], caret[1], false)
+		e.stop(toValue(p.off), x+at(p.off), caret[0], caret[1], false)
 	}
 	a, z := fromValue(sel.Start), fromValue(sel.End)
 	if a < z {
-		r := e.highlight(x+penAt(pens, a), x+penAt(pens, z), lineTop, lh)
-		e.selGlyphs(t, ts, x, b, false, 0, a, z, r)
+		pa, pz := penAt(pens, a), penAt(pens, z)
+		r := e.highlight(x+min(pa, pz), x+max(pa, pz), lineTop, lh)
+		e.selGlyphs(t, ts, x, b, rtlRun, 0, a, z, r)
 	} else {
-		e.text(t, ts, x, b)
+		e.textDir(t, ts, x, b, rtlRun, 0)
 	}
 	if sel.Start == sel.End && e.editing(n) {
-		e.caret(ts, x+cpos-0.5, caret[0], caret[1])
+		e.caret(ts, cx+cl-scroll, caret[0], caret[1])
 	}
 }
 

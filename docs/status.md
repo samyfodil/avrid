@@ -181,6 +181,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A search field's cancel button keeps Chrome's size and image whatever the author's style for
   it says, but for `display: none` and `appearance: none`. A `<select multiple>` whose options
   overflow it draws no scroll bar.
+- A text field's value that the bidi algorithm splits into runs of both directions is drawn left
+  to right, its caret placed as in left-to-right text. avrid marks no misspelled words, which
+  Chrome underlines in a field the user edits.
 - Canvas text and the labels of buttons and selects are shaped whole, where Chrome shapes them
   word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
   second glyph falls in a class-based pair's default class, as Liberation Sans kerns T before a

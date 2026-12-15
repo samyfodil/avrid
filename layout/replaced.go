@@ -678,19 +678,30 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		if e.hasValue(n) {
 			ct = b - a
 		}
+		// Its line, or the placeholder's, is aligned in the box Blink's
+		// way, right to left if the bidi algorithm makes it one such run.
+		cls := text
+		if typ == "password" && e.hasValue(n) {
+			cls = d.Value(n)
+		}
+		rtlRun, _, _ := fieldRun(cls, ts.RTL())
+		line := func() {
+			e.textDir(text, &ts, ex+fieldAlign(&ts, ew, ceil64(e.measure(text, &ts))), b, rtlRun, 0)
+		}
 		switch {
 		case !e.selField(n):
-			e.text(text, &ts, ex, b)
+			line()
 		case !e.hasValue(n):
-			// The placeholder, with the caret before it.
+			// The placeholder, with the caret on the empty line.
 			e.selOrigin = [2]float32{x0, y0}
 			if !e.dry {
 				e.list.Stops.Truncate(0)
 			}
-			e.stop(0, ex, ct, a+dsc, false)
-			e.text(text, &ts, ex, b)
+			o := fieldAlign(s, ew, 0)
+			e.stop(0, ex+o, ct, a+dsc, false)
+			line()
 			if e.editing(n) {
-				e.caret(s, ex-0.5, ct, a+dsc)
+				e.caret(s, ex+caretLeft(s, ew, o, 0, o), ct, a+dsc)
 			}
 		default:
 			var value []byte

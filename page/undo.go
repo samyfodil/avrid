@@ -223,7 +223,7 @@ func (p *Page) restoreValue(s undoStep, redo bool) bool {
 // the document's selection its own.
 func (p *Page) selectIn(t Node, st fieldState) {
 	sel := p.selOf(t)
-	sel.start, sel.end, sel.back, sel.goal, sel.reveal = st.start, st.end, st.back, math.NaN(), true
+	sel.start, sel.end, sel.back, sel.goal, sel.reveal, sel.typed = st.start, st.end, st.back, math.NaN(), true, false
 	p.selMoved(sel)
 	p.holdSelection(t)
 }
