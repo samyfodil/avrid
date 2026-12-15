@@ -600,11 +600,23 @@ func (n *network) redirect(req *http.Request, via []*http.Request) error {
 // originOf is the origin of the page at from, which a request other than
 // GET or HEAD it sends names in Origin: none for a page not over http.
 func originOf(from string) string {
-	f, err := url.Parse(from)
+	f, err := initiatorURL(from)
 	if err != nil || f.Scheme != "http" && f.Scheme != "https" {
 		return ""
 	}
 	return f.Scheme + "://" + f.Host
+}
+
+// initiatorURL parses from, the URL of the document or worker a request
+// comes from, as the URL its origin and site are of: for a blob URL, as a
+// worker started from one has, the URL the blob URL holds, whose origin
+// the URL Standard gives it.
+func initiatorURL(from string) (*url.URL, error) {
+	f, err := url.Parse(from)
+	if err == nil && f.Scheme == "blob" {
+		return url.Parse(f.Opaque)
+	}
+	return f, err
 }
 
 // newNetwork is the network whose fetch is the browser's Fetch without
