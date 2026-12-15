@@ -1,0 +1,44 @@
+<!doctype html>
+<style>
+body{margin:8px;font:16px/20px "DejaVu Sans"}
+.b{width:100px;height:4px}
+p{margin:0}
+table{border-spacing:0}
+</style>
+<center id=c1><div class=b id=a1></div></center>
+<div align=center id=d1><div class=b id=a2></div></div>
+<div align=middle><div class=b id=a3></div></div>
+<div align=right><div class=b id=a4></div></div>
+<div style="text-align:-webkit-right"><div class=b id=a5 style="margin-right:10px"></div></div>
+<div style="text-align:center"><div class=b id=a6></div></div>
+<center><div><div class=b id=a7></div></div></center>
+<center><div class=b id=a8 style="margin-left:auto;margin-right:0"></div></center>
+<div style="text-align:-webkit-center;width:50px"><div class=b id=a9></div></div>
+<div dir=rtl style="text-align:-webkit-left"><div class=b id=a10></div></div>
+<div dir=rtl style="text-align:-webkit-center"><div class=b id=a19 style="margin-left:20px"></div></div>
+<center><table id=t1 border=1><tr><td><span id=s1>x</span><div class=b></div></td></tr></table></center>
+<center><table id=t2 style="width:200px"><tr><td><span id=s2>x</span></td></tr></table></center>
+<p align=center><span class=b id=a11 style="display:block"></span></p>
+<p align=middle><span id=s6>x</span></p>
+<h3 align=center style="margin:0"><div class=b id=a12></div></h3>
+<h3 align=middle style="margin:0" id=h2><span id=s3>x</span></h3>
+<table><tr style="text-align:right"><th id=th1 style="width:100px"><span id=s4>x</span></th></tr></table>
+<table style="width:200px"><tr><th id=th2><span id=s5>x</span></th></tr></table>
+<table><tr><td align=center id=td1 style="width:200px"><div class=b id=a13></div></td></tr></table>
+<table><tr><td align=absmiddle id=td2 style="width:200px"><div class=b id=a14></div></td></tr></table>
+<table><caption align=bottom id=cap>c</caption><tr><td id=td3>x</td></tr></table>
+<center><ul style="margin:0;padding:0"><li id=li1 class=b></li></ul></center>
+<center><img id=img1 style="display:block;width:30px;height:5px"></center>
+<center><div class=b id=a15 style="display:flex"></div></center>
+<center><div id=a16 style="display:table;width:100px;height:5px"></div></center>
+<center><div class=b id=a17 style="width:400px"></div></center>
+<script>
+const r = id => document.getElementById(id).getBoundingClientRect();
+const out = [];
+for (const id of ['a1','a2','a3','a4','a5','a6','a7','a8','a9','a10','a19','t1','s1','t2','s2','a11','s6','a12','s3','s4','s5','a13','a14','li1','img1','a15','a16','a17'])
+	out.push(id + ' ' + r(id).x + ' ' + r(id).width);
+for (const id of ['c1','d1','t1','th1','th2','td1','td2','h2','cap'])
+	out.push(id + ' ' + getComputedStyle(document.getElementById(id)).textAlign);
+out.push('cap ' + getComputedStyle(cap).captionSide + ' ' + (r('cap').y > r('td3').y));
+window.result = out.join('\n');
+</script>

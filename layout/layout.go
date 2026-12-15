@@ -1570,22 +1570,54 @@ func (e *engine) parentRTL(n dom.Ref) bool {
 	return e.styleOf(n).RTL()
 }
 
+// parentAlign is the Align of n's parent, the containing block of an
+// in-flow box: its direction and text-align.
+func (e *engine) parentAlign(n dom.Ref) style.Align {
+	if p := e.doc.Parent(n); p != 0 && e.isElement(p) {
+		return e.styleOf(p).Align
+	}
+	return e.styleOf(n).Align & style.AlignRTL
+}
+
 // boxOffset is the left margin a block-level box with style s, border-box
-// width bw and margins ml and mr takes in a containing block cw wide (CSS
-// 2.1 10.3.3): auto margins share the free space, and if there is none to
-// share, the margin at the end of the containing block's direction, rtl
-// or not, gives way.
-func boxOffset(s *style.Style, rtl bool, cw, bw, ml, mr float32) float32 {
+// width bw and margins ml and mr takes in a containing block cw wide and
+// aligned pa (CSS 2.1 10.3.3): auto margins share the free space, else
+// the containing block's -webkit- text-align places it as Blink does, and
+// if there is none to share, the margin at the end of the containing
+// block's direction, rtl or not, gives way.
+func boxOffset(s *style.Style, pa style.Align, cw, bw, ml, mr float32) float32 {
 	free := cw - bw - ml - mr
+	auto := s.Flags & (style.AutoLeft | style.AutoRight)
 	if free > 0 {
-		switch s.Flags & (style.AutoLeft | style.AutoRight) {
+		switch auto {
 		case style.AutoLeft | style.AutoRight:
-			return ml + free/2
+			return ml + luHalf(free)
 		case style.AutoLeft:
 			return ml + free
 		case style.AutoRight:
 			return ml
 		}
+	}
+	rtl := pa&style.AlignRTL != 0
+	if pa&style.AlignWebkit != 0 && auto == 0 {
+		f := max(free, 0)
+		var off float32
+		switch pa & style.AlignText {
+		case style.AlignLeft:
+			if rtl {
+				off = f
+			}
+		case style.AlignCenter:
+			off = luHalf(f)
+		case style.AlignRight:
+			if !rtl {
+				off = f
+			}
+		}
+		if rtl {
+			return ml + free - off
+		}
+		return ml + off
 	}
 	if rtl {
 		return ml + free
@@ -1733,7 +1765,7 @@ func (e *engine) hsize(n dom.Ref, s *style.Style, cw float32) (ml, bw float32) {
 	}
 	w = max(clampWidth(s, w, cw), 0)
 	bw = w + hx
-	return boxOffset(s, e.parentRTL(n), cw, bw, ml, mr), bw
+	return boxOffset(s, e.parentAlign(n), cw, bw, ml, mr), bw
 }
 
 // blockBox lays out block-level box n in the containing block [cx, cx+cw)

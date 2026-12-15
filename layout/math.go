@@ -565,7 +565,7 @@ func (e *engine) mathBlock(n dom.Ref, cx, cw, y float32, st *strut, floor float3
 	c0 := e.list.Cmds.Len()
 	bw, bh, base := e.mathLayout(n, s, kindFlow, w)
 	e.mathAvail = ma
-	dx := boxOffset(s, e.parentRTL(n), cw, bw+hMargins(s), 0, 0)
+	dx := boxOffset(s, e.parentAlign(n), cw, bw+hMargins(s), 0, 0)
 	b := mbox{c0: int32(c0), c1: int32(e.list.Cmds.Len())}
 	e.place(&b, cx+dx+s.Margin[style.Left], y)
 	e.base, e.hasBase = y+base, true

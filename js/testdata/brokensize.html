@@ -1,0 +1,29 @@
+<!doctype html>
+<style>body{margin:8px;font:16px/20px "DejaVu Sans"} .s{padding:5px;border:2px solid}</style>
+<input id=i1 type=image class=s style="width:100px">
+<input id=i2 type=image class=s>
+<input id=i3 type=image class=s style="height:30px">
+<input id=i4 type=image alt=hello class=s style="width:100px">
+<input id=i5 type=image src=missing.png class=s style="width:100px">
+<img id=m1 alt=hello class=s style="width:100px">
+<img id=m2 alt=hello class=s>
+<img id=m3 alt=hello class=s style="height:30px">
+<img id=m4 src=missing.png alt=hello class=s style="width:100px">
+<img id=m5 src=missing.png class=s style="width:100px">
+<img id=m6 alt=hello class=s style="width:50%">
+<img id=m7 alt=hello class=s style="width:100px;height:30px">
+<img id=m8 alt=hello class=s width=100 height=30>
+<img id=m9 src=missing.png class=s width=100 height=30>
+<img id=m10 src=missing.png class=s style="width:100px;height:30px">
+<img id=m11 src=missing.png alt=hello class=s width=100>
+<img id=m12 class=s style="width:100px;height:30px">
+<script>
+onload = () => {
+const out = [];
+for (const id of ['i1','i2','i3','i4','i5','m1','m2','m3','m4','m5','m6','m7','m8','m9','m10','m11','m12']) {
+	const e = document.getElementById(id), r = e.getBoundingClientRect();
+	out.push(id + ' ' + r.width + 'x' + r.height + ' ' + getComputedStyle(e).display);
+}
+window.result = out.join('\n');
+};
+</script>

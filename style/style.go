@@ -116,7 +116,10 @@ const (
 	AlignEnd
 	AlignJustify
 
-	AlignText Align = 0x1f // the bits text-align takes
+	AlignText Align = 0x07 // the bits text-align takes
+	// AlignWebkit marks text-align's -webkit-left, -webkit-center and
+	// -webkit-right, which align block-level children too.
+	AlignWebkit Align = 0x08
 	// AlignOverride marks text inside an element with unicode-bidi:
 	// bidi-override or isolate-override, whose direction it takes, rtl
 	// with AlignOverrideRTL.

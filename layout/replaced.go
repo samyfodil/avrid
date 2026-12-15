@@ -259,8 +259,26 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 			}
 		}
 	}
-	if (w > 0 || h > 0) && !contained && e.brokenLabel(n) != nil {
-		return w, h
+	if (w > 0 || h > 0) && !contained {
+		if label := e.brokenLabel(n); label != nil || e.brokenIcon(n) {
+			sw, sh := specWidth(s, cw), e.heightOf(s)
+			if d.Tag(n) == dom.TagInput {
+				// An image input's style sizes each side it gives.
+				if sw != style.Auto {
+					w = sw
+				}
+				if sh != style.Auto {
+					h = sh
+				}
+				return w, h
+			}
+			// A broken image shows its alt text or icon inline unless
+			// its style sizes both sides and it has no alt text or the
+			// document is in quirks mode, as Chrome's fallback has it.
+			if sw == style.Auto || sh == style.Auto || label != nil && d.Mode != dom.Quirks {
+				return w, h
+			}
+		}
 	}
 	nw := w
 	r, border := e.ratio(s)
@@ -1225,7 +1243,7 @@ func (e *engine) replacedBlock(n dom.Ref, cx, cw, y float32, st *strut, floor fl
 	y = e.clearTop(st, above, y, floor, cleared)
 	c0 := e.list.Cmds.Len()
 	w, h, _ := e.replacedInline(n, s, cw, kindFlow)
-	dx := boxOffset(s, e.parentRTL(n), cw, w, 0, 0)
+	dx := boxOffset(s, e.parentAlign(n), cw, w, 0, 0)
 	bx, by := cx+dx, y-s.Margin[style.Top]
 	e.moveBy(c0, e.list.Cmds.Len(), bx, by)
 	st.add(s.Margin[style.Bottom])

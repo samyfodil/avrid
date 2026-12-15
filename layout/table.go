@@ -90,7 +90,7 @@ func (e *engine) tableBlock(n dom.Ref, cx, cw, y float32, st *strut, floor float
 	bs := e.enter(n, s, kindFlow, cw)
 	g := e.tableGrid(n, cw)
 	s = g.s
-	ml := boxOffset(s, e.parentRTL(n), cw, g.w, s.Margin[style.Left], s.Margin[style.Right])
+	ml := boxOffset(s, e.parentAlign(n), cw, g.w, s.Margin[style.Left], s.Margin[style.Right])
 	above := *st
 	st.add(s.Margin[style.Top])
 	y = e.clearTop(st, above, y, floor, cleared)

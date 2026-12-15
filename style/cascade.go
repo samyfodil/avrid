@@ -384,6 +384,9 @@ func (k *Computer) HasEvents() bool { return len(k.c.events) > 0 }
 // Compute is the function Compute, with k's state.
 func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) int {
 	ua, err := UA()
+	if d.Mode == dom.Quirks {
+		ua, err = QuirksUA()
+	}
 	if err != nil {
 		panic(err)
 	}
@@ -1894,6 +1897,11 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	}
 	if pseudo == css.PseudoElementNone {
 		c.inert(n, a)
+		if out.Align&AlignWebkit != 0 && c.doc.IsHTML(n, dom.TagTable) {
+			// Tables never take text-align's -webkit- values, as Blink
+			// adjusts them.
+			out.Align &^= AlignText | AlignWebkit
+		}
 	}
 	finish(out, ps)
 	if out.Display == DisplayContents {

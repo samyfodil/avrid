@@ -371,7 +371,7 @@ func (e *engine) turnedBlock(n dom.Ref, s *style.Style, cx, cw, y float32, st *s
 		f.stretch = true
 	}
 	w, h, _ := e.turnedBox(n, s, kindAtomic, f)
-	dx := boxOffset(s, e.parentRTL(n), cw, w, 0, 0)
+	dx := boxOffset(s, e.parentAlign(n), cw, w, 0, 0)
 	if n == e.root && turnOf(e.rootWM) == style.TurnCW {
 		// The initial containing block's lines start at its right.
 		dx = cw - w

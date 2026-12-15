@@ -76,21 +76,33 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 			}
 		}
 	}
-	textAlign := func(center bool) {
+	// textAlign maps the align attribute to text-align, its -webkit-
+	// values for webkit, as Chrome maps a div's, a p's and table parts'.
+	textAlign := func(webkit bool) {
 		v, ok := attr("align")
 		if !ok {
 			return
 		}
+		w := Align(0)
+		if webkit {
+			w = AlignWebkit
+		}
+		var a Align
 		switch {
 		case equalFold(v, "left"):
-			s.Align = s.Align&^AlignText | AlignLeft
+			a = AlignLeft | w
 		case equalFold(v, "right"):
-			s.Align = s.Align&^AlignText | AlignRight
-		case equalFold(v, "center"), equalFold(v, "middle") && center:
-			s.Align = s.Align&^AlignText | AlignCenter
+			a = AlignRight | w
+		case equalFold(v, "center"), equalFold(v, "middle"):
+			a = AlignCenter | w
+		case equalFold(v, "absmiddle") && webkit && t != dom.TagDiv && t != dom.TagP:
+			a = AlignCenter
 		case equalFold(v, "justify"):
-			s.Align = s.Align&^AlignText | AlignJustify
+			a = AlignJustify
+		default:
+			return
 		}
+		s.Align = s.Align&^(AlignText|AlignWebkit) | a
 	}
 	valign := func() {
 		v, ok := attr("valign")
@@ -160,8 +172,17 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		margin("marginwidth", Left, Right)
 		margin("leftmargin", Left)
 		margin("rightmargin", Right)
-	case dom.TagDiv, dom.TagCaption, dom.TagThead, dom.TagTbody, dom.TagTfoot, dom.TagTr,
-		dom.TagTd, dom.TagTh:
+	case dom.TagCaption:
+		// A caption's align is its caption-side.
+		if v, ok := attr("align"); ok {
+			switch {
+			case equalFold(v, "bottom"):
+				s.Flags |= CaptionBottom
+			case equalFold(v, "top"):
+				s.Flags &^= CaptionBottom
+			}
+		}
+	case dom.TagDiv, dom.TagThead, dom.TagTbody, dom.TagTfoot, dom.TagTr, dom.TagTd, dom.TagTh:
 		textAlign(true)
 		switch t {
 		case dom.TagThead, dom.TagTbody, dom.TagTfoot, dom.TagTr:
@@ -187,7 +208,9 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 				}
 			}
 		}
-	case dom.TagP, dom.TagH1, dom.TagH2, dom.TagH3, dom.TagH4, dom.TagH5, dom.TagH6, dom.TagLegend:
+	case dom.TagP:
+		textAlign(true)
+	case dom.TagH1, dom.TagH2, dom.TagH3, dom.TagH4, dom.TagH5, dom.TagH6, dom.TagLegend:
 		textAlign(false)
 	case dom.TagTable:
 		width(true)

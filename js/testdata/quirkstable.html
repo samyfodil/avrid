@@ -1,0 +1,32 @@
+<html><style>
+body{margin:8px;font:italic bold 20px/30px "DejaVu Sans";white-space:nowrap;font-variant:small-caps;color:green}
+</style>
+<body>
+<center><table id=t1 width=85%><tr><td id=td1><span id=s1>title</span></td></tr></table></center>
+<table id=t2 style="text-align:right;width:200px"><tr><td><span id=s2>r</span></td></tr></table>
+<div style="text-align:center"><table id=t3 style="width:200px"><tr><td><span id=s3>c</span></td></tr></table></div>
+<form id=f1>x</form><div id=after>y</div>
+<li id=li1>orphan</li>
+<ul><li id=li2>in</li></ul>
+<li><ul><li id=li3>nested</li></ul></li>
+<input id=i1 style="width:100px;padding:5px;border:2px solid">
+<input id=i2 type=image style="width:100px;padding:5px;border:2px solid">
+<textarea id=ta1 style="width:100px;padding:5px;border:2px solid"></textarea>
+<img id=im1 align=left style="width:10px;height:10px"><img id=im2 align=right style="width:10px;height:10px">
+<script>
+const $ = id => document.getElementById(id);
+const r = id => $(id).getBoundingClientRect();
+const cs = id => getComputedStyle($(id));
+const out = [document.compatMode];
+for (const id of ['t1','s1','t2','s2','t3','s3'])
+	out.push(id + ' ' + r(id).x + ' ' + r(id).width);
+const c = cs('td1');
+out.push('td1 ' + [c.fontSize, c.fontWeight, c.fontStyle, c.fontVariant, c.lineHeight, c.whiteSpace, c.textAlign, c.color].join(' '));
+out.push('f1 ' + cs('f1').marginBottom + ' ' + (r('after').y - r('f1').bottom));
+for (const id of ['li1','li2','li3'])
+	out.push(id + ' ' + cs(id).listStylePosition);
+for (const id of ['i1','i2','ta1'])
+	out.push(id + ' ' + $(id).offsetWidth + ' ' + cs(id).boxSizing);
+out.push('im ' + cs('im1').marginRight + ' ' + cs('im2').marginLeft);
+window.result = out.join('\n');
+</script>

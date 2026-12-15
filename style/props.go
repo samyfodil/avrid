@@ -1137,7 +1137,7 @@ func copyProp(p Prop, dst, src *Style) {
 		dst.LineHeight = src.LineHeight
 		flag(LineHeightPx)
 	case pTextAlign:
-		dst.Align = dst.Align&^AlignText | src.Align&AlignText
+		dst.Align = dst.Align&^(AlignText|AlignWebkit) | src.Align&(AlignText|AlignWebkit)
 	case pTextAlignLast:
 		dst.AlignLast = src.AlignLast
 	case pFontVariantCaps:

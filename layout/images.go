@@ -314,6 +314,24 @@ func (e *engine) brokenLabel(n dom.Ref) []byte {
 
 var submitText = []byte("Submit")
 
+// brokenIcon reports whether n is an <img> whose image failed and that has
+// no alt attribute: it shows the broken image icon.
+func (e *engine) brokenIcon(n dom.Ref) bool {
+	if !e.doc.IsHTML(n, dom.TagImg) {
+		return false
+	}
+	if _, img := e.loaded(n); img != nil || e.svgImage(n) != 0 {
+		return false
+	}
+	if ie := e.imageEntry(n); ie != nil && ie.Loading {
+		return false
+	}
+	if _, ok := e.doc.Attr(n, "alt"); ok {
+		return false
+	}
+	return e.unnamed(n) == namedImage
+}
+
 // brokenImage is Blink's broken image resource, IDR_BROKENIMAGE at 1x.
 //
 //go:embed broken_image.png

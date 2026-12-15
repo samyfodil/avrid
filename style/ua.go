@@ -30,7 +30,7 @@ details > summary:first-of-type { display: list-item; list-style: disclosure-clo
 details[open] > summary:first-of-type { list-style-type: disclosure-open }
 
 address { font-style: italic }
-center { text-align: center }
+center { text-align: -webkit-center }
 [dir=ltr i] { direction: ltr }
 [dir=rtl i] { direction: rtl }
 [dir=auto i]:dir(ltr), bdi:dir(ltr) { direction: ltr }
@@ -122,7 +122,7 @@ table {
   display: table; box-sizing: border-box; border-spacing: 2px; text-indent: initial;
   border-color: gray;
 }
-caption { display: table-caption; text-align: center }
+caption { display: table-caption; text-align: -webkit-center }
 colgroup { display: table-column-group }
 col { display: table-column }
 thead { display: table-header-group }
@@ -130,7 +130,7 @@ tbody { display: table-row-group }
 tfoot { display: table-footer-group }
 tr { display: table-row }
 td, th { display: table-cell; padding: 1px; border-color: gray }
-th { font-weight: bold; text-align: center }
+th { font-weight: bold; text-align: -internal-center }
 thead, tbody, tfoot, table > tr { vertical-align: middle }
 tr, td, th { vertical-align: inherit }
 
@@ -233,27 +233,52 @@ mmultiscripts > mprescripts ~ :nth-child(even) { math-shift: inherit }
 `
 
 var (
-	uaOnce  sync.Once
-	uaSheet *css.Sheet
-	uaErr   error
+	uaOnce  [2]sync.Once
+	uaSheet [2]*css.Sheet
+	uaErr   [2]error
 )
+
+// quirksCSS is what Chrome's quirks.css adds for documents in quirks mode.
+const quirksCSS = `
+img[align=left i] { margin-right: 3px }
+img[align=right i] { margin-left: 3px }
+table {
+  white-space: normal; line-height: normal; font-weight: normal; font-size: medium;
+  font-variant: normal; font-style: normal; text-align: start;
+}
+input:not([type=image i]), textarea { box-sizing: border-box }
+form { margin-block-end: 1em }
+li { list-style-position: inside }
+li dir, li menu, li ol, li ul { list-style-position: outside }
+:is(dir, menu, ol, ul) dir, :is(dir, menu, ol, ul) menu, :is(dir, menu, ol, ul) ol,
+:is(dir, menu, ol, ul) ul, :is(dir, menu, ol, ul) li { list-style-position: unset }
+`
 
 // UA is the parsed user-agent sheet, shared by all pages. It lives in its
 // own process-wide memory.
-func UA() (*css.Sheet, error) {
-	uaOnce.Do(func() {
+func UA() (*css.Sheet, error) { return ua(0) }
+
+// QuirksUA is UA for documents in quirks mode.
+func QuirksUA() (*css.Sheet, error) { return ua(1) }
+
+func ua(quirks int) (*css.Sheet, error) {
+	uaOnce[quirks].Do(func() {
 		m, err := pagemem.New(16 << 20)
 		if err != nil {
-			uaErr = err
+			uaErr[quirks] = err
 			return
 		}
 		a := pagemem.NewArena(m)
-		uaSheet = css.NewSheet(a, css.Media{Width: 800, Height: 600}, Props)
-		uaSheet.Add([]byte(uaCSS), "")
-		uaSheet.Add([]byte(uaCounterStyles), "")
-		uaSheet.Add([]byte(svgCSS), "")
-		uaSheet.Add([]byte(mathCSS), "")
-		uaSheet.Finish()
+		sh := css.NewSheet(a, css.Media{Width: 800, Height: 600}, Props)
+		sh.Add([]byte(uaCSS), "")
+		sh.Add([]byte(uaCounterStyles), "")
+		sh.Add([]byte(svgCSS), "")
+		sh.Add([]byte(mathCSS), "")
+		if quirks == 1 {
+			sh.Add([]byte(quirksCSS), "")
+		}
+		sh.Finish()
+		uaSheet[quirks] = sh
 	})
-	return uaSheet, uaErr
+	return uaSheet[quirks], uaErr[quirks]
 }

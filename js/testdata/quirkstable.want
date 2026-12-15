@@ -1,0 +1,16 @@
+BackCompat
+t1 30.796875 258.390625
+s1 33.796875 31.28125
+t2 8 200
+s2 198.421875 6.578125
+t3 8 200
+s3 11 8.796875
+td1 16px 400 normal normal normal normal start rgb(0, 128, 0)
+f1 20px 20
+li1 inside
+li2 outside
+li3 outside
+i1 100 border-box
+i2 114 content-box
+ta1 100 border-box
+im 3px 3px

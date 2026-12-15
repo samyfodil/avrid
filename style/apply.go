@@ -264,12 +264,24 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		var v Align
 		switch {
-		case equalFold(w, "center"), equalFold(w, "-webkit-center"):
+		case equalFold(w, "center"):
 			v = AlignCenter
-		case equalFold(w, "right"), equalFold(w, "-webkit-right"):
+		case equalFold(w, "-webkit-center"):
+			v = AlignCenter | AlignWebkit
+		case equalFold(w, "-internal-center"):
+			// A th's: centered unless its parent aligns otherwise.
+			v = AlignCenter
+			if pa := a.ps.Align & (AlignText | AlignWebkit); pa != AlignStart {
+				v = pa
+			}
+		case equalFold(w, "right"):
 			v = AlignRight
-		case equalFold(w, "left"), equalFold(w, "-webkit-left"):
+		case equalFold(w, "-webkit-right"):
+			v = AlignRight | AlignWebkit
+		case equalFold(w, "left"):
 			v = AlignLeft
+		case equalFold(w, "-webkit-left"):
+			v = AlignLeft | AlignWebkit
 		case equalFold(w, "start"):
 			v = AlignStart
 		case equalFold(w, "justify"):
@@ -277,7 +289,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		case equalFold(w, "end"):
 			v = AlignEnd
 		case equalFold(w, "match-parent"):
-			v = a.ps.Align & AlignText
+			v = a.ps.Align & (AlignText | AlignWebkit)
 			if v == AlignStart || v == AlignEnd {
 				end := v == AlignEnd
 				v = AlignLeft
@@ -288,7 +300,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		default:
 			return false
 		}
-		s.Align = s.Align&^AlignText | v
+		s.Align = s.Align&^(AlignText|AlignWebkit) | v
 		return true
 	case pFontKerning:
 		w, ok := r.ident()

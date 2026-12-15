@@ -244,7 +244,11 @@ func (c *computed) value(prop string) string {
 		}
 		return px(s.LineHeight * s.Size)
 	case "text-align":
-		return [...]string{"start", "left", "center", "right", "end", "justify"}[min(s.Align&style.AlignText, style.AlignJustify)]
+		v := [...]string{"start", "left", "center", "right", "end", "justify"}[min(s.Align&style.AlignText, style.AlignJustify)]
+		if s.Align&style.AlignWebkit != 0 {
+			v = "-webkit-" + v
+		}
+		return v
 	case "direction":
 		if s.RTL() {
 			return "rtl"

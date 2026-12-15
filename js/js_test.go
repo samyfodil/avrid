@@ -3215,3 +3215,16 @@ func TestFieldSelectionAway(t *testing.T) { chromePage(t, "fieldselaway") }
 // The document's fetch is at the time origin here, later in Chrome, so
 // the page checks only that its phases are not before it.
 func TestPerformanceTimingNames(t *testing.T) { chromePage(t, "perftiming") }
+
+// TestWebkitAlign: text-align's -webkit- values, from center, align
+// attributes and a th's, align block children as Chrome aligns them.
+func TestWebkitAlign(t *testing.T) { chromePage(t, "webkitalign") }
+
+// TestQuirksTable: a document in quirks mode takes Chrome's quirks.css: a
+// table resets its text and font, forms keep a bottom margin and text
+// fields size their border box.
+func TestQuirksTable(t *testing.T) { chromePage(t, "quirkstable") }
+
+// TestBrokenImageSize: a broken image and an image input take the size
+// their style gives them, as Chrome sizes them.
+func TestBrokenImageSize(t *testing.T) { chromePage(t, "brokensize") }
