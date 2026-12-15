@@ -3236,3 +3236,8 @@ func TestCheckboxSize(t *testing.T) { chromePage(t, "checkboxsize") }
 // TestWebkitMedia: the -webkit- device pixel ratio media features and
 // -webkit-transform-3d match and serialize as Chrome's do.
 func TestWebkitMedia(t *testing.T) { chromePage(t, "webkitmedia") }
+
+// TestOverflowPair: an overflow pair computes as Blink adjusts it, visible
+// beside a scrolling axis to auto, clip to hidden, and a table's to
+// visible unless hidden both ways, and lays out so.
+func TestOverflowPair(t *testing.T) { chromePage(t, "overflowpair") }

@@ -403,6 +403,11 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 		}
 		e.left, e.right, e.top, e.bottom = bs.left, bs.right, bs.top, bs.bottom
 	}
+	if scrolls && bs.sticky >= 0 {
+		// A sticky box that scrolls sticks where its border box is, not
+		// where its scrolled content took its mark.
+		e.stickies.At(int(bs.sticky)).mark = e.mark(px-s.Border[style.Left], py-s.Border[style.Top])
+	}
 	e.list.clip = bs.clip
 }
 

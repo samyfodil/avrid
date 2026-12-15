@@ -1,0 +1,11 @@
+<!doctype html><body style="margin:0"><style>*{scrollbar-width:none}</style>
+<div id=a style="overflow-y:auto;width:100px;height:60px"><div style="width:300px;height:30px"></div></div>
+<div id=b style="overflow-x:clip;overflow-y:scroll;width:100px;height:60px"><div style="width:300px;height:30px"></div></div>
+<div id=c style="overflow-x:hidden;overflow-y:clip"></div>
+<div id=d style="overflow-x:scroll;overflow-y:visible"></div>
+<table id=t1 style="overflow:auto"></table>
+<table id=t2 style="overflow-x:hidden;overflow-y:scroll"></table>
+<table id=t3 style="overflow-x:hidden;overflow-y:clip"></table>
+<table id=t4 style="overflow:hidden"></table>
+<div id=e style="overflow:overlay"></div>
+<script>onload = () => { window.result = [...document.querySelectorAll('[id]')].map(e => { const cs = getComputedStyle(e); return e.id + ' ' + cs.overflowX + ' ' + cs.overflowY + ' ' + e.clientWidth + 'x' + e.clientHeight + ' ' + e.scrollWidth }).join('\n') }</script>

@@ -1,0 +1,9 @@
+a auto auto 100x60 300
+b hidden scroll 100x60 300
+c hidden hidden 320x0 320
+d scroll auto 320x0 320
+t1 visible visible 0x0 0
+t2 visible visible 0x0 0
+t3 visible visible 0x0 0
+t4 hidden hidden 0x0 0
+e auto auto 320x0 320

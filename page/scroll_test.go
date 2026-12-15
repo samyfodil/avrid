@@ -1459,3 +1459,48 @@ func TestDiscardFar(t *testing.T) {
 		t.Error("viewport scrolled back to discarded bands differs from one opened there")
 	}
 }
+
+// TestStickyScroller checks that a sticky box that scrolls sticks by its
+// own box, whatever it is scrolled to, and a sticky box in a scrolled box
+// by its scrollport, at the places Chrome gives them: MDN's sidebar,
+// scrolled to its current link, stays beside the article when the page is
+// laid out again.
+func TestStickyScroller(t *testing.T) {
+	const src = `<!doctype html><style>body{margin:0}
+.side{position:sticky;top:30px;height:120px;overflow:auto;scrollbar-width:none}
+.box{height:100px;overflow:auto;margin-top:10px;scrollbar-width:none}
+.head{position:sticky;top:0;height:20px}</style>
+<div style="display:grid;grid-template-columns:100px 200px;margin-top:50px">
+<aside class=side id=side><div style="height:600px"><a id=cur style="display:block;margin-top:300px;height:20px">current</a></div></aside>
+<main style="height:600px"></main></div>
+<div class=box id=box><div style="height:40px"></div><div class=head id=head>h</div><div style="height:600px"></div></div>
+<div style="height:400px"></div>`
+	p, err := Open([]byte(src), Options{Width: 320, Height: 200, MinHeight: 200, Scrolled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	// Laid out from scratch each time, the boxes already scrolled.
+	p.full = true
+	p.flow.Drop()
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	p.ElementByID("side").ScrollBoxTo(0, 250)
+	p.ElementByID("box").ScrollBoxTo(0, 80)
+	y := func(id string) float64 {
+		_, y, _, _, _ := p.ElementByID(id).Bounds()
+		return y
+	}
+	// Where the page is scrolled to, as Chrome's getBoundingClientRect
+	// has them, plus the scroll.
+	for _, c := range []struct{ scroll, side, cur, head float64 }{{0, 50, 100, 660}, {100, 130, 180, 660}} {
+		p.ScrollTo(0, c.scroll)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		if got := [3]float64{y("side"), y("cur"), y("head")}; got != [3]float64{c.side, c.cur, c.head} {
+			t.Errorf("scrolled to %v: side, current link and header at %v, want %v", c.scroll, got, [3]float64{c.side, c.cur, c.head})
+		}
+	}
+}

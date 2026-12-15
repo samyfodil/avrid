@@ -1945,6 +1945,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			out.Align &^= AlignText | AlignWebkit
 		}
 	}
+	adjustOverflow(out)
 	finish(out, ps)
 	if out.Display == DisplayContents {
 		c.contents = true
@@ -3301,3 +3302,33 @@ func hasSuffixFold(v []byte, suf string) bool {
 // cut64 is v cut toward zero to a 64th, as Blink's LayoutUnit takes a
 // length.
 func cut64(v float32) float32 { return float32(math.Trunc(float64(v)*64) / 64) }
+
+// adjustOverflow resolves an overflow pair as Blink adjusts it: beside an
+// axis that scrolls, visible computes to auto and clip to hidden; a table
+// takes only hidden, on both axes, or else visible.
+func adjustOverflow(s *Style) {
+	x, y := s.OverflowX(), s.OverflowY()
+	plain := func(v uint8) bool { return v == OverflowVisible || v == OverflowClip }
+	scrolls := func(v uint8) uint8 {
+		switch v {
+		case OverflowVisible:
+			return OverflowAuto
+		case OverflowClip:
+			return OverflowHidden
+		}
+		return v
+	}
+	switch {
+	case plain(x) && plain(y):
+		return
+	case s.Display == DisplayTable || s.Display == DisplayInlineTable:
+		if x != OverflowHidden || y != OverflowHidden {
+			x, y = OverflowVisible, OverflowVisible
+		}
+	case !plain(y):
+		x = scrolls(x)
+	default:
+		y = scrolls(y)
+	}
+	s.Overflow = s.Overflow&(GutterBottom|GutterSide) | x | y<<4
+}
