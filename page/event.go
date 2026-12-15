@@ -274,10 +274,14 @@ func (n Node) Dispatch(e *Event) bool {
 				r = next
 			}
 		}
-		if last := path[len(path)-1].ref(); last == p.doc.Root {
-			path = append(path, p.Window())
-		} else if f, ok := p.frameDocs[last]; ok {
-			path = append(path, p.node(f.window))
+		// A document's parent is its window but for load events (DOM), so
+		// that an element's load does not reach the window's listeners.
+		if last := path[len(path)-1].ref(); e.Type != "load" {
+			if last == p.doc.Root {
+				path = append(path, p.Window())
+			} else if f, ok := p.frameDocs[last]; ok {
+				path = append(path, p.node(f.window))
+			}
 		}
 	}
 	if e.Trusted && p.events.clock != nil {

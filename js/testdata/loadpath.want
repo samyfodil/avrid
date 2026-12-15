@@ -1,0 +1,5 @@
+load: DIV,BODY,HTML,#document
+load seen: document DIV 1
+foo: DIV,BODY,HTML,#document,window
+foo seen: window bubble foo
+window load: #document window | window #document 2, window bubble load

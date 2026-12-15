@@ -2549,6 +2549,11 @@ func TestIdentities(t *testing.T) { chromePage(t, "identities") }
 // testdata/eventtypes.html.
 func TestEventTypes(t *testing.T) { chromePage(t, "eventtypes") }
 
+// TestLoadPath checks that an element's load event stops at its document,
+// never reaching the window's listeners, while other events do, and the
+// window's own load, against what Chrome gives for testdata/loadpath.html.
+func TestLoadPath(t *testing.T) { chromePage(t, "loadpath") }
+
 // TestLoadEvents checks the events a page fires as it loads and is first
 // rendered, pageshow and pagereveal among them, against what Chrome gives
 // for testdata/loadevents.html.

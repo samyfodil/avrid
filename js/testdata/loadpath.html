@@ -1,0 +1,19 @@
+<!doctype html><body><div id=d></div><script>
+const out = [];
+const seen = [];
+const name = n => n === window ? 'window' : n.nodeName;
+addEventListener('load', e => seen.push(`window ${name(e.target)} ${e.eventPhase}`), true);
+document.addEventListener('load', e => seen.push(`document ${name(e.target)} ${e.eventPhase}`), true);
+const d = document.getElementById('d');
+for (const type of ['load', 'foo']) {
+	addEventListener(type, () => seen.push(`window bubble ${type}`));
+	d.addEventListener(type, e => out.push(`${type}: ${e.composedPath().map(name).join(',')}`));
+	d.dispatchEvent(new Event(type, { bubbles: true }));
+	out.push(`${type} seen: ${seen.join(', ')}`);
+	seen.length = 0;
+}
+addEventListener('load', e => {
+	out.push(`window load: ${name(e.target)} ${e.composedPath().map(name).join(',')} | ${seen.join(', ')}`);
+	window.result = out.join('\n');
+});
+</script></body>
