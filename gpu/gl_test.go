@@ -8,6 +8,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/gogpu/gputypes"
 )
 
 func floats(v ...float32) []byte {
@@ -351,5 +353,54 @@ func TestMaskedClear(t *testing.T) {
 	tri(0.5, 1, 1, 0, 1)
 	if c := px(1, 1); c[2] != 255 || c[0] != 0 {
 		t.Errorf("after a depth clear under depthMask(false), a farther triangle drew over: %v", c)
+	}
+}
+
+// TestNoVaryings checks programs whose vertex shader writes no varying, on
+// the device tests draw with and on gogpu's software rasterizer, which runs
+// no fragment shader for such a draw from vertex buffers but takes its color
+// from the first uniform buffer: a constant color, a uniform and
+// gl_FragCoord all reach the drawing buffer.
+func TestNoVaryings(t *testing.T) {
+	var soft gpuDevice
+	if err := soft.openOn(gputypes.BackendsSoftware, false); err != nil {
+		t.Fatal(err)
+	}
+	defer soft.inst.Release()
+	defer soft.dev.Release()
+	const vs = "attribute vec2 p; void main(){gl_Position=vec4(p,0.,1.);}"
+	cases := []struct {
+		fs   string
+		want [4]byte
+	}{
+		{"precision mediump float; void main(){gl_FragColor=vec4(0.,0.,1.,1.);}", [4]byte{0, 0, 255, 255}},
+		{"precision mediump float; uniform vec4 u; void main(){gl_FragColor=u;}", [4]byte{0, 255, 0, 255}},
+		{"precision mediump float; void main(){gl_FragColor=vec4(gl_FragCoord.x/8.,0.,0.,1.);}", [4]byte{143, 0, 0, 255}},
+	}
+	for _, sw := range []bool{false, true} {
+		for _, c := range cases {
+			g, err := New(8, 8, Attributes{Alpha: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sw {
+				g.dev = soft.dev
+			}
+			p := linkTest(t, g, vs, c.fs)
+			if i, e, ok := g.UniformLocation(p, "u"); ok {
+				g.Uniform(p, i, e, []float32{0, 1, 0, 1}, nil, false)
+			}
+			g.BindBuffer(ArrayBuffer, g.CreateBuffer())
+			g.BufferData(ArrayBuffer, floats(-1, -1, 3, -1, -1, 3), 0)
+			g.EnableVertexAttrib(0, true)
+			g.VertexAttribPointer(0, 2, Float, false, 0, 0)
+			g.ClearColor(1, 0, 0, 1)
+			g.Clear(ColorBufferBit)
+			g.Draw(Triangles, 0, 3, false, 0, 1)
+			if got := [4]byte(g.ReadPixels(4, 4, 1, 1, UnsignedByte)); got != c.want {
+				t.Errorf("software %v, %s: %v, want %v", sw, c.fs[25:], got, c.want)
+			}
+			g.Close()
+		}
 	}
 }
