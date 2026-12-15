@@ -12,6 +12,11 @@ A complete browser engine you build into your software.<br>
 Chrome's behaviour, down to the pixel, without shipping Chrome.
 </p>
 
+<p align="center">
+  <img alt="Wikipedia's article on web browsers, scrolled in avrid" src="docs/media/wikipedia-scroll.gif" width="900">
+  <br><sub>Wikipedia, scrolled in avrid. Each frame is avrid's own rendering, taken with its screenshot call.</sub>
+</p>
+
 ---
 
 Today, software reaches the web through Chrome. Agents drive a headless Chrome over a socket, or
@@ -69,6 +74,11 @@ tree, _ := page.Snapshot(ctx)   // the page, as a model reads it
 page.Click(ctx, "e12")          // act on what the snapshot called e12
 shot, _ := page.Screenshot(ctx) // and see what a person would see
 ```
+
+<p align="center">
+  <img alt="React's TodoMVC driven by avrid: todos typed, ticked and filtered" src="docs/media/todomvc.gif" width="722">
+  <br><sub>React's TodoMVC, driven through avrid's locators and keyboard: three todos typed, two ticked, the filters clicked.</sub>
+</p>
 
 - **The page as a model reads it.** `Snapshot` writes the accessibility tree in Playwright MCP's
   format, with roles, names, states and refs. avrid computes that tree as Chrome does, and its
@@ -167,6 +177,11 @@ WebAssembly; canvas, WebGL and WebGPU; IndexedDB, WebSockets, streams and Web Cr
 [docs/status.md](docs/status.md) lists what works, and what is still missing.
 
 ## See it
+
+<p align="center">
+  <img alt="YouTube search results for the Atlas mountains, rendered by avrid" src="docs/media/youtube.jpg" width="900">
+  <br><sub>YouTube, rendered by avrid: its web components, its scripts, its fonts and the emoji in its titles.</sub>
+</p>
 
 Browse in a window, on Linux, macOS or Windows:
 
