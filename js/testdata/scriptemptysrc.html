@@ -1,0 +1,22 @@
+<!doctype html><head>
+<script>window.log = []; window.onerror = m => { log.push(`onerror ${m}`); return true; };</script>
+<script src="" onerror="log.push('parsed classic error')" onload="log.push('parsed classic load')"></script>
+<script>log.push('after parsed classic');</script>
+<script type="module" src="" onerror="log.push('parsed module error')"></script>
+<script src="" async onerror="log.push('async error')"></script>
+<script src="" defer onerror="log.push('defer error')"></script>
+<script>
+const c = document.createElement('script');
+c.src = '';
+c.onerror = e => log.push(`inserted classic error ${e.constructor.name} ${e.bubbles} ${e.cancelable}`);
+document.head.append(c);
+const m = document.createElement('script');
+m.type = 'module';
+m.src = '';
+m.onerror = () => log.push('inserted module error');
+document.head.append(m);
+log.push(`inserted, src ${JSON.stringify(c.getAttribute('src'))} ${c.src === location.href}`);
+</script>
+</head><body><script>
+window.addEventListener('load', () => setTimeout(() => { log.push('load'); window.result = log.join('\n'); }, 100));
+</script></body>

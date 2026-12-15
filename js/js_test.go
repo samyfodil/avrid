@@ -2683,6 +2683,12 @@ func TestImportMap(t *testing.T) { chromePage(t, "importmap") }
 // testdata/importmaperr.html.
 func TestImportMapErrors(t *testing.T) { chromePage(t, "importmaperr") }
 
+// TestScriptEmptySrc checks that a script whose src is empty, parsed, async,
+// deferred, a module or inserted by a script, fetches nothing and fires
+// error from a task, against what Chrome gives for
+// testdata/scriptemptysrc.html.
+func TestScriptEmptySrc(t *testing.T) { chromePage(t, "scriptemptysrc") }
+
 // TestAdoptedStyleSheets checks the sheets documents and shadow roots
 // adopt, how they style them and the errors of what they may not adopt,
 // against what Chrome gives for testdata/adopted.html.
