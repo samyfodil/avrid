@@ -1,0 +1,16 @@
+move n:  :: n=5 m= w=50 focus=BODY sel=undefined-undefined scroll=0
+click up: pointerdown@n mousedown@n focus@n beforeinput@n input@n=6:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n :: n=6 m= w=50 focus=n sel=null-null scroll=0
+click down: pointerdown@n mousedown@n beforeinput@n input@n=5:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n :: n=5 m= w=50 focus=n sel=null-null scroll=0
+click down x5: pointerdown@n mousedown@n beforeinput@n input@n=4:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n pointerdown@n mousedown@n beforeinput@n input@n=3:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n pointerdown@n mousedown@n beforeinput@n input@n=2:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n pointerdown@n mousedown@n beforeinput@n input@n=1:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n pointerdown@n mousedown@n beforeinput@n input@n=0:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n :: n=0 m= w=50 focus=n sel=null-null scroll=0
+press up, drag down, release off: pointerdown@n mousedown@n beforeinput@n input@n=1:Event gotpointercapture@n pointerup@n mouseup@n change@n lostpointercapture@n click@n :: n=1 m= w=50 focus=n sel=null-null scroll=0
+click n text: pointerdown@n mousedown@n pointerup@n mouseup@n click@n :: n=1 m= w=50 focus=n sel=null-null scroll=0
+empty m click down: pointerdown@m mousedown@m blur@n focus@m beforeinput@m input@m=0:Event gotpointercapture@m pointerup@m mouseup@m change@m lostpointercapture@m click@m :: n=1 m=0 w=50 focus=m sel=null-null scroll=0
+m click up: pointerdown@m mousedown@m beforeinput@m input@m=10:Event gotpointercapture@m pointerup@m mouseup@m change@m lostpointercapture@m click@m :: n=1 m=10 w=50 focus=m sel=null-null scroll=0
+m click up at max: pointerdown@m mousedown@m gotpointercapture@m pointerup@m mouseup@m lostpointercapture@m click@m :: n=1 m=100 w=50 focus=m sel=null-null scroll=0
+w focus: pointerdown@w mousedown@w blur@m focus@w pointerup@w mouseup@w click@w :: n=1 m=100 w=50 focus=w sel=null-null scroll=0
+wheel up at top: wheel@w beforeinput@w input@w=60:Event :: n=1 m=100 w=60 focus=w sel=null-null scroll=0
+wheel down: wheel@BODY :: n=1 m=100 w=60 focus=w sel=null-null scroll=100
+wheel up: wheel@w beforeinput@w input@w=70:Event :: n=1 m=100 w=70 focus=w sel=null-null scroll=0
+block, wheel down: wheel@w beforeinput@w input@w=60:Event :: n=1 m=100 w=60 focus=w sel=null-null scroll=0
+wheel down again: wheel@w beforeinput@w input@w=50:Event :: n=1 m=100 w=50 focus=w sel=null-null scroll=0
+focus o, wheel over w: pointerdown@o mousedown@o blur@w focus@o pointerup@o mouseup@o click@o wheel@w :: n=1 m=100 w=50 focus=o sel=1-1 scroll=0

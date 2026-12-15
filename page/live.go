@@ -212,6 +212,7 @@ func (p *Page) SetTime(t time.Duration) {
 			p.dirty = true
 		}
 		p.barHeld()
+		p.spinHeld()
 		p.reclaim()
 	}
 }
@@ -233,7 +234,7 @@ func (p *Page) reclaim() {
 // rendering again at a later time would show changed, or a scroll bar
 // arrow or track is held, which scrolls again later.
 func (p *Page) Animating() bool {
-	return p.animating || p.vbar.held() || p.styler.HasEvents()
+	return p.animating || p.vbar.held() || !p.events.spinning.IsZero() || p.styler.HasEvents()
 }
 
 // FireAnimationEvents fires the events of the transitions the renders

@@ -608,11 +608,21 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			return w, h, b
 		}
 		e.decorate(s, bg, x0, y0, bw, bh)
+		// A number input's spin button takes the end of the content box
+		// from its text, shown or not.
+		ex, ew, sw := cx, cw, float32(0)
+		if typ == "number" {
+			sw = min(SpinWidth(e.mem, s), cw)
+			ew -= sw
+			if s.RTL() {
+				ex += sw
+			}
+		}
 		// Blink clips the text to the content box, padded above and below.
 		saved := e.list.clip
 		k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
-		k.X, k.Y = snap(cx), snap(cy-s.Pad[style.Top])
-		k.W, k.H = max(snap(cx+cw)-k.X, 0), max(snap(cy+ch+s.Pad[style.Bottom])-k.Y, 0)
+		k.X, k.Y = snap(ex), snap(cy-s.Pad[style.Top])
+		k.W, k.H = max(snap(ex+ew)-k.X, 0), max(snap(cy+ch+s.Pad[style.Bottom])-k.Y, 0)
 		text, color := e.fieldText(n, typ, s)
 		b := textBase()
 		ts := *s
@@ -633,26 +643,40 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		}
 		switch {
 		case !e.selField(n):
-			e.text(text, &ts, cx, b)
+			e.text(text, &ts, ex, b)
 		case !e.hasValue(n):
 			// The placeholder, with the caret before it.
 			e.selOrigin = [2]float32{x0, y0}
 			if !e.dry {
 				e.list.Stops.Truncate(0)
 			}
-			e.stop(0, cx, ct, a+dsc, false)
-			e.text(text, &ts, cx, b)
+			e.stop(0, ex, ct, a+dsc, false)
+			e.text(text, &ts, ex, b)
 			if e.editing(n) {
-				e.caret(s, cx-0.5, ct, a+dsc)
+				e.caret(s, ex-0.5, ct, a+dsc)
 			}
 		default:
 			var value []byte
 			if typ == "password" {
 				value = d.Value(n)
 			}
-			e.inputSel(n, text, value, &ts, cx, cw, b, lineTop, lh, x0, y0, [2]float32{ct, a + dsc})
+			e.inputSel(n, text, value, &ts, ex, ew, b, lineTop, lh, x0, y0, [2]float32{ct, a + dsc})
 		}
 		e.list.clip = saved
+		if sw > 0 && e.spinShown(n) {
+			// It is as tall as the line the text is in, and clipped to
+			// the padding box, as Chrome clips what an input holds.
+			k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+			k.X, k.Y = snap(x0+s.Border[style.Left]), snap(y0+s.Border[style.Top])
+			k.W = max(snap(x0+bw-s.Border[style.Right])-k.X, 0)
+			k.H = max(snap(y0+bh-s.Border[style.Bottom])-k.Y, 0)
+			sx := cx + cw - sw
+			if s.RTL() {
+				sx = cx
+			}
+			e.spin(n, s, sx, lineTop, sw, lh)
+			e.list.clip = saved
+		}
 		return w, h, b
 	case dom.TagSelect:
 		e.decorate(s, bg, x0, y0, bw, bh)

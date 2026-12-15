@@ -100,3 +100,50 @@ func regionIs(t *testing.T, p *Page, r image.Rectangle, want string, levels uint
 		t.Errorf("%s: %d pixels differ, %s", want, n, first)
 	}
 }
+
+// TestSpinButtonStatesChrome hovers number inputs, light, dark, holding
+// more than they show, with a larger font, read-only and taller, then
+// their spin buttons' halves, presses them and leaves them focused, and
+// checks each against Chrome 143's screenshots: the spin button shows
+// while the input is hovered or focused and can be changed, at the end of
+// its content box, as tall as its line, the half pressed darker, and the
+// text stops short of it.
+func TestSpinButtonStatesChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/states/spin.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 300}, map[string]string{"/": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m := p.Mouse()
+	// The dark focus ring's corner is antialiased a level or two apart.
+	levels := map[string]uint8{"nd": 2}
+	for _, id := range []string{"n", "nd", "nw", "nb", "nr", "np"} {
+		b, _, err := p.Locator("#" + id).BoundingBox(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y := int(math.Round(b.X)), int(math.Round(b.Y))
+		r := image.Rect(x-6, y-6, x+int(math.Round(b.Width))+6, y+int(math.Round(b.Height))+6)
+		sx, up, dn := b.X+b.Width-2-2-7, b.Y+b.Height/2-3, b.Y+b.Height/2+3
+		shot := func(state string) { regionIs(t, p, r, "testdata/states/spin-"+id+"-"+state+".png", levels[id]) }
+		must(t, m.Move(ctx, 790, 290))
+		must(t, m.Move(ctx, b.X+10, b.Y+b.Height/2))
+		shot("hover")
+		must(t, m.Move(ctx, sx, up))
+		shot("hoverup")
+		must(t, m.Down(ctx))
+		shot("pressup")
+		must(t, m.Up(ctx))
+		must(t, m.Move(ctx, sx, dn))
+		shot("hoverdown")
+		must(t, m.Down(ctx))
+		shot("pressdown")
+		must(t, m.Up(ctx))
+		must(t, m.Move(ctx, 790, 290))
+		shot("focus")
+	}
+}

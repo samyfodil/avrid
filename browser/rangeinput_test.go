@@ -101,6 +101,76 @@ func TestRangeDragChrome(t *testing.T) {
 	rangeWant(t, got, "testdata/rangein/capture.txt")
 }
 
+// TestSpinButtonChrome clicks number inputs' spin buttons and turns the
+// wheel over them, and checks their values, the events and the focus
+// against Chrome 143's, in testdata/rangein/spin.txt: a press on the
+// spin button focuses the input and steps it up or down by the half
+// pressed, capturing the pointer, and change follows the release; the
+// wheel steps a focused one when the page hears it, scrolling as well
+// unless a listener can cancel it.
+func TestSpinButtonChrome(t *testing.T) {
+	p, ctx := rangePage(t, "spin")
+	m := p.Mouse()
+	var got []string
+	step := func(name string, f func()) {
+		f()
+		got = append(got, name+": "+rangeLog(t, p))
+	}
+	press := func(x, y float64) {
+		must(t, m.Move(ctx, x, y))
+		must(t, m.Down(ctx))
+		must(t, m.Up(ctx))
+	}
+	eval := func(js string) {
+		if _, err := p.Evaluate(ctx, js, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, mb, o, w := rangeBox(t, p, "n"), rangeBox(t, p, "m"), rangeBox(t, p, "o"), rangeBox(t, p, "w")
+	sx := func(r Box) float64 { return r.X + r.Width - 2 - 2 - 7 }
+	up := func(r Box) float64 { return r.Y + r.Height/2 - 3 }
+	dn := func(r Box) float64 { return r.Y + r.Height/2 + 3 }
+	step("move n", func() { must(t, m.Move(ctx, n.X+20, up(n))) })
+	step("click up", func() { press(sx(n), up(n)) })
+	step("click down", func() { press(sx(n), dn(n)) })
+	step("click down x5", func() {
+		for range 5 {
+			must(t, m.Down(ctx))
+			must(t, m.Up(ctx))
+		}
+	})
+	step("press up, drag down, release off", func() {
+		must(t, m.Move(ctx, sx(n), up(n)))
+		must(t, m.Down(ctx))
+		must(t, m.Move(ctx, sx(n), dn(n)))
+		must(t, m.Move(ctx, 200, 200))
+		must(t, m.Up(ctx))
+	})
+	step("click n text", func() { press(n.X+10, up(n)) })
+	step("empty m click down", func() { press(sx(mb), dn(mb)) })
+	step("m click up", func() { press(sx(mb), up(mb)) })
+	step("m click up at max", func() {
+		eval("() => { m.value = 100 }")
+		must(t, m.Down(ctx))
+		must(t, m.Up(ctx))
+	})
+	step("w focus", func() { press(w.X+10, w.Y+8) })
+	step("wheel up at top", func() { must(t, m.Wheel(ctx, 0, -100)) })
+	step("wheel down", func() { must(t, m.Wheel(ctx, 0, 100)) })
+	step("wheel up", func() { must(t, m.Wheel(ctx, 0, -100)) })
+	step("block, wheel down", func() {
+		eval("() => block()")
+		must(t, m.Wheel(ctx, 0, 100))
+	})
+	step("wheel down again", func() { must(t, m.Wheel(ctx, 0, 100)) })
+	step("focus o, wheel over w", func() {
+		press(o.X+10, o.Y+8)
+		must(t, m.Move(ctx, w.X+10, w.Y+8))
+		must(t, m.Wheel(ctx, 0, -100))
+	})
+	rangeWant(t, got, "testdata/rangein/spin.txt")
+}
+
 func rangePage(t *testing.T, name string) (*Page, context.Context) {
 	t.Helper()
 	html, err := os.ReadFile("testdata/rangein/" + name + ".html")

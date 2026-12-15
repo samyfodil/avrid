@@ -124,6 +124,7 @@ const (
 	PseudoPlaceholder // ::placeholder, or its alias ::-webkit-input-placeholder
 	PseudoSliderTrack // a range input's ::-webkit-slider-runnable-track
 	PseudoSliderThumb // a range input's ::-webkit-slider-thumb
+	PseudoSpinButton  // a number input's ::-webkit-inner-spin-button
 	PseudoOther       // valid but not rendered (::selection, ...)
 )
 
@@ -691,6 +692,9 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	}
 	if equalFold(name, "-webkit-slider-thumb") {
 		return PseudoSliderThumb, true
+	}
+	if equalFold(name, "-webkit-inner-spin-button") {
+		return PseudoSpinButton, true
 	}
 	for _, n := range otherPseudoElements {
 		if equalFold(name, n) {

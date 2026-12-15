@@ -149,9 +149,12 @@ type events struct {
 	// pointer is set once the mouse was pressed, until a key is.
 	pointer bool
 	// selecting is the text field the main button was pressed in, whose
-	// selection the mouse drags, and sliding the range input whose thumb
-	// it drags.
-	selecting, sliding Node
+	// selection the mouse drags, sliding the range input whose thumb it
+	// drags, and spinning the number input whose spin button it holds,
+	// at its down half if spinDown, to step again at spinNext.
+	selecting, sliding, spinning Node
+	spinDown                     bool
+	spinNext                     holdClock
 	// pressing is set while a mouse press moves focus, and pressFocus is
 	// the editing host it focused, whose caret goes to its start only
 	// once the press placed none in it, as in Chrome.
@@ -441,11 +444,16 @@ func (p *Page) retarget(t, at Node) Node {
 
 // blocking reports whether a listener for events of type typ that is not
 // passive is at n, or at a node an event composed from n goes through.
-func (p *Page) blocking(n Node, typ string) bool {
+func (p *Page) blocking(n Node, typ string) bool { return p.listened(n, typ, false) }
+
+// listened reports whether a listener for events of type typ, passive
+// ones too if passive, is at n, or at a node an event composed from n
+// goes through.
+func (p *Page) listened(n Node, typ string, passive bool) bool {
 	d := p.doc
 	at := func(r dom.Ref) bool {
 		for _, l := range p.events.byNode[r] {
-			if l.typ == typ && !l.removed && !l.opt.Passive {
+			if l.typ == typ && !l.removed && (passive || !l.opt.Passive) {
 				return true
 			}
 		}
@@ -1531,8 +1539,13 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	p.moveOver(pt, x, y, -1, m)
 	if !pt.IsZero() {
 		pt.Dispatch(p.mouse("pointermove", x, y, -1, m, Node{}, true))
-		if !p.events.noMouse && pt.Dispatch(p.mouse("mousemove", x, y, 0, m, Node{}, true)) && pt == p.events.sliding {
-			p.slideTo(pt, x)
+		if !p.events.noMouse && pt.Dispatch(p.mouse("mousemove", x, y, 0, m, Node{}, true)) {
+			switch pt {
+			case p.events.sliding:
+				p.slideTo(pt, x)
+			case p.events.spinning:
+				p.spinMove(x, y)
+			}
 		}
 	}
 	p.dragMoved(x, y, m)
@@ -1738,10 +1751,11 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 			p.events.noMouse = true
 		}
 	}
-	slid := false
+	slid, spun := false, false
 	if p.events.noMouse || t.Dispatch(p.mouse("mousedown", x, y, button, m, Node{}, true)) {
 		if button == 0 && !p.events.noMouse {
 			slid = p.slidePress(t, x, y)
+			spun = p.spinPress(t, x, y)
 		}
 		f := t
 		for !f.IsZero() && (f.Type() != ElementNode || !css.Focusable(p.doc, f.ref())) {
@@ -1756,7 +1770,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		if doc := p.shadowTop(t.ref()); f.IsZero() && p.inFrame(doc) {
 			p.FocusWindow(p.node(doc))
 		}
-		if button == 0 {
+		if button == 0 && !spun {
 			p.events.dragFrom, p.events.dragData, p.events.dragAt = p.draggable(t), nil, [2]float64{x, y}
 			p.events.dragHost, p.events.inFieldSel = Node{}, false
 			switch {
@@ -1857,6 +1871,7 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 	}
 	if button == 0 {
 		p.slideEnd()
+		p.spinEnd()
 	}
 	if button == 0 && p.events.docSelecting {
 		p.events.docSelecting = false

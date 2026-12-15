@@ -1,0 +1,10 @@
+<!doctype html><style>body{margin:8px;height:2000px} input{display:block;margin:6px}</style>
+<input id=n type=number value=5 max=9><input id=m type=number min=0 max=100 step=10><input id=o type=text value=x>
+<input id=w type=number value=50 min=0 max=100 step=10>
+<script>
+const log = [];
+for (const t of ['gotpointercapture','lostpointercapture','pointerdown','pointerup','mousedown','mouseup','click','input','change','focus','blur','wheel','beforeinput'])
+  document.addEventListener(t, e => log.push(t + '@' + (e.target.id || e.target.nodeName) + (t == 'input' ? '=' + e.target.value + ':' + e.constructor.name : '')), true);
+window.res = () => { const a = document.activeElement; let sel = ''; try { sel = a.selectionStart + '-' + a.selectionEnd } catch (e) { sel = 'x' } const s = log.join(' ') + ' :: n=' + n.value + ' m=' + m.value + ' w=' + w.value + ' focus=' + (a.id || a.nodeName) + ' sel=' + sel + ' scroll=' + scrollY; log.length = 0; return s; };
+window.block = () => w.addEventListener('wheel', () => {}, { passive: false });
+</script>

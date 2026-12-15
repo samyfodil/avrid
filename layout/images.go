@@ -89,8 +89,9 @@ type Resources struct {
 	Shown      map[dom.Ref]bool
 	Remembered map[dom.Ref][2]float32
 	// Look is how the scroll bars of a box the mouse is over or presses
-	// look.
+	// look, and Spin the spin button the main button holds.
 	Look BarLook
+	Spin SpinPress
 }
 
 // WebFace is a font cache face of a web font family, the synthetic styles

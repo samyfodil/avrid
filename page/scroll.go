@@ -52,8 +52,41 @@ type barState struct {
 	hoverBox  dom.Ref
 	hoverVert bool
 	redraw    bool
-	// next is when a held arrow or track scrolls again.
+	// next times a held arrow or track's scrolls.
+	next holdClock
+}
+
+// A holdClock times the repeats of a press held: the first repeatDelay
+// after it, then every repeatEvery. The page's time stands still between
+// the frames that set it, so a press is placed on it once it is next set,
+// by what the clock of the page's scripts saw go by since; without that
+// clock, at the page's time as it was pressed.
+type holdClock struct {
 	next time.Duration
+	at   float64
+}
+
+// holdNow is a holdClock for a press now.
+func (p *Page) holdNow() holdClock {
+	h := holdClock{next: p.now + repeatDelay, at: -1}
+	if p.events.clock != nil {
+		h.at = p.events.clock()
+	}
+	return h
+}
+
+// due reports whether the press repeats by the page's time now, moving on
+// to the repeat after it if so.
+func (h *holdClock) due(p *Page) bool {
+	if h.at >= 0 {
+		gone := time.Duration((p.events.clock() - h.at) * float64(time.Millisecond))
+		h.next, h.at = p.now-max(gone, 0)+repeatDelay, -1
+	}
+	if h.next > p.now {
+		return false
+	}
+	h.next += repeatEvery
+	return true
 }
 
 // ScrollPosition is how far the viewport is scrolled, in px, from the
@@ -746,7 +779,7 @@ func (p *Page) barMouse(x, y float64, down, up bool) bool {
 		}
 		bar, _ := p.barFor(box, vert)
 		bx, by := p.barPoint(box, x, y)
-		b.press, b.box, b.vert, b.at, b.next = part, box, vert, [2]int32{bx, by}, p.now+repeatDelay
+		b.press, b.box, b.vert, b.at, b.next = part, box, vert, [2]int32{bx, by}, p.holdNow()
 		if part == layout.BarThumb {
 			at, _ := bar.Thumb()
 			b.grab = along(&bar, bx, by) - at
@@ -828,9 +861,8 @@ func (p *Page) barHeld() {
 	if b.press == layout.BarNone || b.press == layout.BarThumb {
 		return
 	}
-	for b.next <= p.now && b.press != layout.BarNone {
+	for b.press != layout.BarNone && b.next.due(p) {
 		p.barStep()
-		b.next += repeatEvery
 	}
 }
 
@@ -941,7 +973,13 @@ func (p *Page) inView(n dom.Ref, fn func(v *Page) bool) (in, moved bool) {
 // The event can be canceled only if a listener for it that is not
 // passive is on its way, as Chrome's compositor waits only for those;
 // wheel listeners on the window, the document, its root and its body are
-// passive unless they say otherwise.
+// passive unless they say otherwise. Where none is, the wheel scrolls
+// first, as in Chrome, and the event goes to what is then at (x, y).
+//
+// A focused number input the user can change steps for the wheel turned
+// over it, up for a turn up, when the page hears the wheel, as Chrome's
+// does: instead of scrolling if a listener can cancel the wheel, else
+// after it; that reports true too.
 func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 	p.inputBegins()
 	defer p.inputEnds()
@@ -950,16 +988,45 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 		return true
 	}
 	n := p.targetAt(x, y)
-	if !n.IsZero() {
-		e := &Event{Type: "wheel", Bubbles: true, Trusted: true, X: x, Y: y, Buttons: p.events.held, Mods: m, DeltaX: dx, DeltaY: dy}
-		e.Cancelable = p.blocking(n, "wheel")
-		if !n.Dispatch(e) {
+	wheel := func(n Node, cancelable bool) bool {
+		return n.Dispatch(&Event{Type: "wheel", Bubbles: true, Cancelable: cancelable, Trusted: true, X: x, Y: y,
+			Buttons: p.events.held, Mods: m, DeltaX: dx, DeltaY: dy})
+	}
+	if !n.IsZero() && p.blocking(n, "wheel") {
+		if !wheel(n, true) {
 			return false
+		}
+		if p.spinWheel(n, dy) {
+			return true
 		}
 		if !p.connectedAnywhere(n.ref()) {
 			n = p.targetAt(x, y)
 		}
+		return p.wheelScroll(n, dx, dy, m)
 	}
+	// Chrome's compositor scrolls for a wheel no listener can cancel
+	// first, and sends it on to the page only if one hears it at all,
+	// where it goes to what is then under the mouse.
+	heard := !n.IsZero() && p.listened(n, "wheel", true)
+	sx, sy := p.ScrollPosition()
+	inner := p.wheelScroll(n, dx, dy, m)
+	if heard {
+		nx, ny := p.ScrollPosition()
+		x, y = x+nx-sx, y+ny-sy
+		if t := p.targetAt(x, y); !t.IsZero() {
+			wheel(t, false)
+			if p.spinWheel(t, dy) {
+				inner = true
+			}
+		}
+	}
+	return inner
+}
+
+// wheelScroll scrolls for the wheel turned by (dx, dy) over n with
+// modifiers m, the innermost box from n that can scroll that way or else
+// the viewport, reporting whether it scrolled a box.
+func (p *Page) wheelScroll(n Node, dx, dy float64, m Mods) bool {
 	// With Shift down, Chrome scrolls across by a wheel turned only down,
 	// but on macOS, whose system does that itself.
 	if m.Shift && dx == 0 && runtime.GOOS != "darwin" {

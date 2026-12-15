@@ -161,7 +161,8 @@ func (p *Page) spinKey(t Node, key string, m Mods) bool {
 // spin steps number input t by n steps for the user, as Blink's
 // StepUpFromLayoutObject does: from zero if it has no value, kept in
 // range; to its minimum stepping up from below it, or its maximum down
-// from above; not at all further past an end.
+// from above; not at all further past an end; else as stepUp does, once
+// beforeinput lets it.
 func (p *Page) spin(t Node, n int64) {
 	d := p.doc
 	r, ok := d.StepRangeOf(t.ref(), false)
@@ -188,7 +189,16 @@ func (p *Page) spin(t Node, n int64) {
 		p.userSets(t, r.Max)
 	case n > 0 && !cur.Less(r.Max), n < 0 && !cur.Greater(r.Min):
 	default:
-		if v, ok := r.StepBy(cur, float64(n)); ok {
+		// A step the wrong way is none; the user's steps are first
+		// offered to beforeinput, as text the value is set to.
+		v, ok := r.StepBy(cur, float64(n))
+		if !ok || n < 0 && cur.Less(v) || n > 0 && cur.Greater(v) {
+			return
+		}
+		var buf [64]byte
+		e := &Event{Type: "beforeinput", Bubbles: true, Cancelable: true, Trusted: true, InputType: "insertText",
+			InputData: string(d.SerializeNumber(buf[:0], t.ref(), v))}
+		if t.Dispatch(e) {
 			p.userSets(t, v)
 		}
 	}

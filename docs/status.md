@@ -180,9 +180,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   argument, giving the element's own style for `::before`, `::placeholder` and the rest.
 - A range input's thumb looks hovered or pressed whenever the input does, where Chrome's looks
   hovered only with the mouse over the thumb itself; a file input's button never looks hovered or
-  pressed. A number input shows no spin buttons and a search field no cancel button, which Chrome
-  shows while the mouse is over the field or it has focus. A `<select multiple>` whose options
-  overflow it draws no scroll bar.
+  pressed. A search field shows no cancel button, which Chrome shows while the mouse is over the
+  field or it has focus. A `<select multiple>` whose options overflow it draws no scroll bar.
 - Canvas text and the labels of buttons and selects are shaped whole, where Chrome shapes them
   word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
   second glyph falls in a class-based pair's default class, as Liberation Sans kerns T before a
