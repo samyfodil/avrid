@@ -115,3 +115,80 @@ func TestWorkers(t *testing.T) {
 	}
 	t.Fatal("no result")
 }
+
+// TestBlobWorkerModuleCORS checks that a module worker started from a blob
+// URL imports a module of another origin, statically and with import(),
+// from a server that allows only the page's origin, and that it asks with
+// the page's origin, the origin of the URL the blob URL holds, and its
+// site, as Chrome 143 does.
+func TestBlobWorkerModuleCORS(t *testing.T) {
+	var s sentHeaders
+	var pageOrigin string
+	mods := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.add(r)
+		if r.Header.Get("Origin") == pageOrigin {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
+		w.Header().Set("Content-Type", "text/javascript")
+		io.WriteString(w, "export const x = 1;")
+	}))
+	defer mods.Close()
+	result := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/result" {
+			b, _ := io.ReadAll(r.Body)
+			result <- string(b)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<!doctype html><script>
+const mods = "`+mods.URL+`";
+function run(src) {
+	return new Promise(res => {
+		const w = new Worker(URL.createObjectURL(new Blob([src], {type: "application/javascript"})), {type: "module"});
+		w.onmessage = e => res(e.data);
+		w.onerror = e => res("error " + e.type);
+	});
+}
+(async () => {
+	const d = await run("try { await import('" + mods + "/mod.js?d'); postMessage('ok'); } catch (e) { postMessage(e.name + ': ' + e.message); }");
+	const s = await run("import '" + mods + "/mod.js?s'; postMessage('ok');");
+	fetch("/result", {method: "POST", body: "dynamic: " + d + "\nstatic: " + s});
+})();
+</script>`)
+	}))
+	defer srv.Close()
+	pageOrigin = srv.URL
+	b, err := New(&fakeWindow{w: 640, h: 300}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.visit(srv.URL + "/")
+	var got string
+	for end := time.Now().Add(60 * time.Second); got == "" && time.Now().Before(end); {
+		select {
+		case got = <-result:
+		default:
+			step(b)
+			b.poll()
+			b.rt.Advance(0)
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if want := "dynamic: ok\nstatic: ok"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for path, dest := range map[string]string{"/mod.js?d": "script", "/mod.js?s": "worker"} {
+		h := s.get(path)
+		if len(h) != 1 {
+			t.Errorf("%s: %d requests", path, len(h))
+			continue
+		}
+		for k, v := range map[string]string{"Origin": pageOrigin, "Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": dest} {
+			if g := h[0].Get(k); g != v {
+				t.Errorf("%s: %s is %q, want %q", path, k, g, v)
+			}
+		}
+	}
+}

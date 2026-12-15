@@ -105,7 +105,7 @@ func (c *clientHints) add(h http.Header, to *url.URL, from string, nav bool) []s
 	sent := lowEntropy[:]
 	origin := to.Scheme + "://" + to.Host
 	if !nav {
-		if f, err := url.Parse(from); err != nil || f.Scheme+"://"+f.Host != origin {
+		if f, err := initiatorURL(from); err != nil || f.Scheme+"://"+f.Host != origin {
 			origin = ""
 		}
 	}
@@ -202,7 +202,7 @@ func fetchSite(from string, to *url.URL) string {
 	if from == "" {
 		return "none"
 	}
-	f, err := url.Parse(from)
+	f, err := initiatorURL(from)
 	switch {
 	case err != nil:
 		return "cross-site"

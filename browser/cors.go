@@ -76,7 +76,7 @@ func requestOrigin(r *Request) string {
 	if r.Referrer == "" {
 		return ""
 	}
-	u, err := url.Parse(r.Referrer)
+	u, err := initiatorURL(r.Referrer)
 	if err != nil {
 		return ""
 	}
