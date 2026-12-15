@@ -946,8 +946,9 @@ type Ext struct {
 	Placeholder pagemem.Ref
 	// Track and Thumb are the styles of a range input's
 	// ::-webkit-slider-runnable-track and ::-webkit-slider-thumb, or 0,
-	// and Spin that of a number input's ::-webkit-inner-spin-button.
-	Track, Thumb, Spin pagemem.Ref
+	// and Inner that of a number input's ::-webkit-inner-spin-button or a
+	// search field's ::-webkit-search-cancel-button.
+	Track, Thumb, Inner pagemem.Ref
 	// Counters, on the document's style, is the page's table of counter
 	// styles (see ListCustom).
 	Counters pagemem.Ref

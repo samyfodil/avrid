@@ -3,11 +3,13 @@ package browser
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
 	"math"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -246,5 +248,95 @@ func TestFileStatesChrome(t *testing.T) {
 		must(t, m.Up(ctx))
 		must(t, m.Move(ctx, 390, 190))
 		shot("away")
+	}
+}
+
+// TestSearchCancelChrome hovers search fields, presses their cancel
+// buttons, drags off and back and releases, and checks each against Chrome
+// 143's screenshots and events: the button shows with a value while the
+// field is hovered or focused, pressed while held, drags no selection, and
+// its click empties the field, firing input, then search; a disabled or
+// read-only field has none.
+func TestSearchCancelChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/states/search.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 400}, map[string]string{"/": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	cleared := func(id string) string {
+		return id + `:mousedown:"hello"|` + id + `:focus:"hello"|` + id + `:mouseup:"hello"|` + id + `:click:"hello"|` +
+			id + `:input:"":undefined:true:Event|` + id + `:search:""`
+	}
+	pressed := func(id, v string) string {
+		return id + `:mousedown:` + v + `|` + id + `:focus:` + v + `|` + id + `:mouseup:` + v + `|` + id + `:click:` + v
+	}
+	const fox = `"The quick brown fox jumps over the lazy dog"`
+	for _, c := range []struct {
+		id, log string
+		size    float64
+	}{
+		{"s", cleared("s"), 9},
+		{"sd", cleared("sd"), 9},
+		{"se", pressed("se", `""`), 9},
+		{"sx", "", 9},
+		{"sr", pressed("sr", `"hello"`), 9},
+		{"sb", cleared("sb"), 14},
+		{"ss", cleared("ss"), 6},
+		{"sl", strings.ReplaceAll(cleared("sl"), `"hello"`, fox), 9},
+	} {
+		b, _, err := p.Locator("#" + c.id).BoundingBox(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y := int(math.Round(b.X)), int(math.Round(b.Y))
+		r := image.Rect(x-6, y-6, x+int(math.Round(b.Width))+6, y+int(math.Round(b.Height))+6)
+		// The dark focus ring's corner is antialiased a level or two apart.
+		levels := uint8(0)
+		if c.id == "sd" {
+			levels = 2
+		}
+		shot := func(state string) { regionIs(t, p, r, "testdata/states/search-"+c.id+"-"+state+".png", levels) }
+		cx, cy := b.X+b.Width-7-c.size/2, b.Y+b.Height/2
+		m := p.Mouse()
+		if _, err := p.Evaluate(ctx, "() => { log.length = 0 }", nil); err != nil {
+			t.Fatal(err)
+		}
+		must(t, m.Move(ctx, 390, 390))
+		must(t, m.Move(ctx, b.X+20, cy))
+		shot("hover")
+		must(t, m.Move(ctx, cx, cy))
+		must(t, m.Down(ctx))
+		shot("press")
+		must(t, m.Move(ctx, cx, cy+30))
+		shot("pressoff")
+		must(t, m.Move(ctx, cx, cy))
+		must(t, m.Up(ctx))
+		must(t, m.Move(ctx, 390, 390))
+		shot("focus")
+		raw, err := p.Evaluate(ctx, "() => log.join('|')", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got != c.log {
+			t.Errorf("%s: events\n got %v\nwant %s", c.id, got, c.log)
+		}
+		v := "hello"
+		switch c.id {
+		case "se":
+			v = ""
+		case "sl":
+			v = "The quick brown fox jumps over the lazy dog"
+		}
+		if _, err := p.Evaluate(ctx, "([id, v]) => { const e = document.getElementById(id); e.value = v; e.blur() }", []any{c.id, v}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

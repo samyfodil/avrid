@@ -19,7 +19,7 @@ type SpinPress struct {
 // as Chrome's takes the size of a scroll bar's arrow button, unless the
 // author's style for it drops its look or its box.
 func SpinWidth(mem *pagemem.Memory, s *style.Style) float32 {
-	if r := s.X(mem).Spin; r != 0 {
+	if r := s.X(mem).Inner; r != 0 {
 		if sp := style.Get(mem, r); sp.Display == style.DisplayNone || sp.X(mem).NoAppearance {
 			return 0
 		}

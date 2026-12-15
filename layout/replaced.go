@@ -642,15 +642,18 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			return w, h, b
 		}
 		e.decorate(s, bg, x0, y0, bw, bh)
-		// A number input's spin button takes the end of the content box
-		// from its text, shown or not.
+		// A number input's spin button or a search field's cancel button
+		// takes the end of the content box from its text, shown or not.
 		ex, ew, sw := cx, cw, float32(0)
-		if typ == "number" {
+		switch typ {
+		case "number":
 			sw = min(SpinWidth(e.mem, s), cw)
-			ew -= sw
-			if s.RTL() {
-				ex += sw
-			}
+		case "search":
+			_, _, sw, _ = CancelButton(e.mem, s, cw)
+		}
+		ew -= sw
+		if s.RTL() {
+			ex += sw
 		}
 		// Blink clips the text to the content box, padded above and below.
 		saved := e.list.clip
@@ -698,17 +701,22 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		}
 		e.list.clip = saved
 		if sw > 0 && e.spinShown(n) {
-			// It is as tall as the line the text is in, and clipped to
-			// the padding box, as Chrome clips what an input holds.
+			// It is clipped to the padding box, as Chrome clips what an
+			// input holds; a spin button is as tall as the line the text
+			// is in.
 			k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
 			k.X, k.Y = snap(x0+s.Border[style.Left]), snap(y0+s.Border[style.Top])
 			k.W = max(snap(x0+bw-s.Border[style.Right])-k.X, 0)
 			k.H = max(snap(y0+bh-s.Border[style.Bottom])-k.Y, 0)
-			sx := cx + cw - sw
-			if s.RTL() {
-				sx = cx
+			if typ == "search" {
+				e.cancel(n, s, cx, cy, cw, ch)
+			} else {
+				sx := cx + cw - sw
+				if s.RTL() {
+					sx = cx
+				}
+				e.spin(n, s, sx, lineTop, sw, lh)
 			}
-			e.spin(n, s, sx, lineTop, sw, lh)
 			e.list.clip = saved
 		}
 		return w, h, b

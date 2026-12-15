@@ -1,0 +1,7 @@
+<!doctype html><style>body{margin:8px} input{display:block;margin:6px}</style>
+<input id=s type=search value="hello"><input id=sd type=search value="hello" style="color-scheme:dark"><input id=se type=search><input id=sx type=search value="hello" disabled><input id=sr type=search value="hello" readonly><input id=sb type=search value="hello" style="font-size:20px"><input id=ss type=search value="hello" style="font-size:8px"><input id=sl type=search value="The quick brown fox jumps over the lazy dog">
+<script>
+window.log = [];
+for (const i of document.querySelectorAll('input')) for (const t of ['mousedown','mouseup','click','input','change','search','focus','blur','beforeinput'])
+  i.addEventListener(t, e => log.push(i.id + ':' + t + ':' + JSON.stringify(i.value) + (t === 'input' ? ':' + e.inputType + ':' + e.isTrusted + ':' + e.constructor.name : '')));
+</script>

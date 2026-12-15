@@ -969,10 +969,19 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 	es := c.style(ref)
 	host := placeholderHost(c.doc, n)
 	rng := c.doc.IsHTML(n, dom.TagInput) && inputType(c.doc, n) == "range"
-	num := c.doc.IsHTML(n, dom.TagInput) && inputType(c.doc, n) == "number"
+	inner := uint8(0)
+	if c.doc.IsHTML(n, dom.TagInput) {
+		switch inputType(c.doc, n) {
+		case "number":
+			inner = css.PseudoSpinButton
+		case "search":
+			inner = css.PseudoCancel
+		}
+	}
 	for i := range c.matched.Slice() {
 		m := c.matched.At(i)
-		if m.pseudo == 0 || !c.styles(m) || m.pseudo == css.PseudoPlaceholder && !host || slider(m.pseudo) && !rng || m.pseudo == css.PseudoSpinButton && !num {
+		if m.pseudo == 0 || !c.styles(m) || m.pseudo == css.PseudoPlaceholder && !host || slider(m.pseudo) && !rng ||
+			(m.pseudo == css.PseudoSpinButton || m.pseudo == css.PseudoCancel) && m.pseudo != inner {
 			continue
 		}
 		plain, shareable = false, false
@@ -1025,10 +1034,10 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 			}
 		}
 	}
-	if num {
+	if inner != 0 {
 		for i := range c.matched.Slice() {
-			if c.matched.At(i).pseudo == css.PseudoSpinButton {
-				ref = c.withSpin(n, ref, f)
+			if c.matched.At(i).pseudo == inner {
+				ref = c.withInner(n, ref, inner, f)
 				break
 			}
 		}
@@ -1036,14 +1045,14 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 	return ref, before, later, false
 }
 
-// withSpin is number input n's style ref with Ext.Spin set to the style
-// of its spin button.
-func (c *computer) withSpin(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref {
-	c.cascade(n, c.style(ref), css.PseudoSpinButton, f)
-	spin := c.intern(&c.out)
+// withInner is input n's style ref with Ext.Inner set to the style of its
+// pseudo-element pseudo, its spin or cancel button.
+func (c *computer) withInner(n dom.Ref, ref pagemem.Ref, pseudo uint8, f *frame) pagemem.Ref {
+	c.cascade(n, c.style(ref), pseudo, f)
+	in := c.intern(&c.out)
 	s := *c.style(ref)
 	x := *s.X(c.mem)
-	x.Spin = spin
+	x.Inner = in
 	s.Ext = c.internExt(&x)
 	return c.intern(&s)
 }

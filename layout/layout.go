@@ -356,8 +356,9 @@ type engine struct {
 	svgExact       bool // svgAt scales a document to its box, not its pixels
 	svgMaskDepth   int  // the masks whose content is being drawn
 	svgRegion      pagemem.Vec[byte]
-	brokenImg      pagemem.Ref // the broken image icon's Image, once drawn
-	shapeBox       [4]float32  // the bounding box of the shape being painted
+	brokenImg      pagemem.Ref    // the broken image icon's Image, once drawn
+	cancelImg      [4]pagemem.Ref // the search cancel button's Images, once drawn
+	shapeBox       [4]float32     // the bounding box of the shape being painted
 	shapeBoxOK     bool
 	svgTol         float32
 	// The clip SVG masks are drawn through, if ok, and the masks of the

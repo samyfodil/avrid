@@ -156,9 +156,11 @@ type events struct {
 	spinDown                     bool
 	spinNext                     holdClock
 	// part is the range input whose thumb, or file input whose button,
-	// the mouse is over, and partHeld the one whose thumb or button the
-	// main button pressed.
-	part, partHeld Node
+	// the mouse is over, and partHeld the one whose thumb or button, or
+	// search field whose cancel button, the main button pressed; clearing
+	// is the search field whose cancel button the click being dispatched
+	// pressed and released.
+	part, partHeld, clearing Node
 	// pressing is set while a mouse press moves focus, and pressFocus is
 	// the editing host it focused, whose caret goes to its start only
 	// once the press placed none in it, as in Chrome.
@@ -294,6 +296,20 @@ func (n Node) Dispatch(e *Event) bool {
 			}
 		}
 	}
+	// A mouse press, release or click reaches no disabled form control
+	// nor what holds it: Blink's EventPath::AdjustForDisabledFormControl
+	// ends the path below the first.
+	if e.Trusted && pressEvents[e.Type] {
+		for i, q := range path {
+			if q.ref() != windowRef && q.Type() == ElementNode && css.Disabled(p.doc, q.ref()) {
+				path = path[:i]
+				break
+			}
+		}
+		if len(path) == 0 {
+			return true
+		}
+	}
 	if e.Trusted && p.events.clock != nil {
 		p.stamp(e)
 		if p.events.timed != nil && timedEvents[e.Type] {
@@ -323,6 +339,8 @@ func (n Node) Dispatch(e *Event) bool {
 	}
 	return !e.canceled
 }
+
+var pressEvents = map[string]bool{"mousedown": true, "mouseup": true, "click": true, "dblclick": true}
 
 // SetEventTiming gives the page the clock of its scripts, with which it
 // stamps the trusted events it dispatches, timed, which it tells of the
@@ -1744,7 +1762,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	if button == 0 {
 		p.setState(&p.doc.Active, t)
 		p.events.partHeld = Node{}
-		if p.onFileButton(t, x, y) {
+		if p.onFileButton(t, x, y) || p.onSearchCancel(t, x, y) {
 			p.events.partHeld = t
 		}
 	}
@@ -1795,7 +1813,11 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 				if clicks >= 2 {
 					p.selectAround(f, clicks)
 				}
-				p.events.selecting = f
+				// A press on a search field's cancel button drags no
+				// selection.
+				if p.events.partHeld != f {
+					p.events.selecting = f
+				}
 				p.mouseSelected(f)
 			case !t.IsTextField() && p.onEdit != nil && p.events.sliding.IsZero():
 				p.events.docSelecting = p.pressEdit(t, x, y, m.Shift, p.events.clicks)
@@ -1929,7 +1951,11 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		c.Dispatch(e)
 		return
 	}
+	if p.events.partHeld == c && p.onSearchCancel(c, x, y) {
+		p.events.clearing = c
+	}
 	p.activate(c, e)
+	p.events.clearing = Node{}
 	if clicks == 2 {
 		d := p.mouse("dblclick", x, y, button, m, Node{}, true)
 		d.Detail = clicks
@@ -2000,6 +2026,10 @@ func (p *Page) activate(t Node, e *Event) {
 	}
 	if kind == "file" {
 		p.pickFiles(in)
+		return
+	}
+	if kind == "search" && p.events.clearing == in {
+		p.clearSearch(in)
 		return
 	}
 	if !in.IsZero() && p.doc.IsHTML(in.ref(), dom.TagLabel) {
