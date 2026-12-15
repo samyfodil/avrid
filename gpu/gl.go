@@ -88,6 +88,8 @@ const (
 	ConstantAlpha         = 0x8003
 	OneMinusConstantAlpha = 0x8004
 	FuncAdd               = 0x8006
+	Min                   = 0x8007 // EXT_blend_minmax's
+	Max                   = 0x8008
 	FuncSubtract          = 0x800A
 	FuncReverseSubtract   = 0x800B
 
@@ -390,6 +392,8 @@ type GL struct {
 	framebuffers  map[uint32]*framebuffer
 	renderbuffers map[uint32]*renderbuffer
 	fb, rb        uint32 // the framebuffer and renderbuffer bound
+	vertexArrays  map[uint32]*vertexArray
+	vao           uint32 // the vertex array object bound, 0 for the default one
 
 	arrayBuf, elemBuf uint32
 	prog              uint32
@@ -425,7 +429,8 @@ func New(w, h int, attrs Attributes) (*GL, error) {
 	g := &GL{attrs: attrs, buffers: map[uint32]*buffer{}, shaders: map[uint32]*shader{},
 		programs: map[uint32]*progObj{}, textures: map[uint32]*texture{}, caps: map[uint32]bool{Dither: true},
 		framebuffers: map[uint32]*framebuffer{}, renderbuffers: map[uint32]*renderbuffer{},
-		clearDepth: 1, depthFunc: Less, depthMask: true, colorMask: [4]bool{true, true, true, true},
+		vertexArrays: map[uint32]*vertexArray{0: {}},
+		clearDepth:   1, depthFunc: Less, depthMask: true, colorMask: [4]bool{true, true, true, true},
 		blendSrc: [2]uint32{One, One}, blendDst: [2]uint32{Zero, Zero}, blendEq: [2]uint32{FuncAdd, FuncAdd},
 		cullFace: Back, frontFace: CCW}
 	if err := g.Resize(w, h); err != nil {
@@ -535,6 +540,7 @@ func (g *GL) Close() {
 		r.release()
 	}
 	g.framebuffers, g.renderbuffers, g.fb, g.rb = map[uint32]*framebuffer{}, map[uint32]*renderbuffer{}, 0, 0
+	g.vertexArrays, g.vao = map[uint32]*vertexArray{0: {}}, 0
 	for _, p := range g.programs {
 		p.l.release()
 	}
@@ -1467,7 +1473,17 @@ var blendFactor = map[uint32]gputypes.BlendFactor{Zero: gputypes.BlendFactorZero
 	ConstantColor: gputypes.BlendFactorConstant, OneMinusConstantColor: gputypes.BlendFactorOneMinusConstant,
 	ConstantAlpha: gputypes.BlendFactorConstant, OneMinusConstantAlpha: gputypes.BlendFactorOneMinusConstant}
 
+// glBlend is how a GL blend equation blends; GL ignores the factors
+// of MIN and MAX, which WebGPU takes only as one.
+func glBlend(src, dst, eq uint32) gputypes.BlendComponent {
+	if eq == Min || eq == Max {
+		src, dst = One, One
+	}
+	return gputypes.BlendComponent{SrcFactor: blendFactor[src], DstFactor: blendFactor[dst], Operation: blendOp[eq]}
+}
+
 var blendOp = map[uint32]gputypes.BlendOperation{FuncAdd: gputypes.BlendOperationAdd, FuncSubtract: gputypes.BlendOperationSubtract,
+	Min: gputypes.BlendOperationMin, Max: gputypes.BlendOperationMax,
 	FuncReverseSubtract: gputypes.BlendOperationReverseSubtract}
 
 func vertexFormat(a *attrib) (gputypes.VertexFormat, int, bool) {
@@ -1714,8 +1730,8 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		target := gputypes.ColorTargetState{Format: gputypes.TextureFormatRGBA8Unorm, WriteMask: mask}
 		if blendOn {
 			target.Blend = &gputypes.BlendState{
-				Color: gputypes.BlendComponent{SrcFactor: blendFactor[g.blendSrc[0]], DstFactor: blendFactor[g.blendDst[0]], Operation: blendOp[g.blendEq[0]]},
-				Alpha: gputypes.BlendComponent{SrcFactor: blendFactor[g.blendSrc[1]], DstFactor: blendFactor[g.blendDst[1]], Operation: blendOp[g.blendEq[1]]},
+				Color: glBlend(g.blendSrc[0], g.blendDst[0], g.blendEq[0]),
+				Alpha: glBlend(g.blendSrc[1], g.blendDst[1], g.blendEq[1]),
 			}
 		}
 		prim := gputypes.PrimitiveState{Topology: topo, FrontFace: gputypes.FrontFaceCCW, CullMode: gputypes.CullModeNone}

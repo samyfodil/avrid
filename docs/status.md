@@ -68,8 +68,7 @@ and media playback, Web Audio, WebRTC and the Payment Request API.
 
 WebGL is WebGL 1; there is no WebGL 2 context. Framebuffers draw into 2D textures and
 renderbuffers, but not into a face of a cube map, and stencil tests do nothing. The extensions
-`OES_texture_float`, `OES_texture_half_float`, `OES_vertex_array_object` and `EXT_blend_minmax`
-are missing. An array of samplers takes constant indices, as the loops three.js unrolls
+`OES_texture_float` and `OES_texture_half_float` are missing. An array of samplers takes constant indices, as the loops three.js unrolls
 give it, but not a loop's index. WebGPU has no query sets, render bundles, or compute passes and
 pipelines.
 

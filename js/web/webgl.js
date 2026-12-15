@@ -79,7 +79,9 @@ class WebGLObject {
 const object = name => ({ [name]: class extends WebGLObject {} })[name];
 const WebGLBuffer = object('WebGLBuffer'), WebGLShader = object('WebGLShader'), WebGLProgram = object('WebGLProgram'),
 	WebGLTexture = object('WebGLTexture'), WebGLFramebuffer = object('WebGLFramebuffer'),
-	WebGLRenderbuffer = object('WebGLRenderbuffer');
+	WebGLRenderbuffer = object('WebGLRenderbuffer'),
+	// Not a global, as in Chrome.
+	WebGLVertexArrayObjectOES = object('WebGLVertexArrayObjectOES');
 class WebGLUniformLocation {
 	constructor(t) { if (t !== token) api.illegal('WebGLUniformLocation'); }
 }
@@ -184,7 +186,10 @@ class WebGLRenderingContext {
 	get drawingBufferColorSpace() { return 'srgb'; }
 	getContextAttributes() { return { ...states.get(this).attrs }; }
 	isContextLost() { return false; }
-	getSupportedExtensions() { return ['ANGLE_instanced_arrays', 'OES_element_index_uint', 'OES_standard_derivatives', 'WEBGL_lose_context']; }
+	getSupportedExtensions() {
+		return ['ANGLE_instanced_arrays', 'EXT_blend_minmax', 'OES_element_index_uint', 'OES_standard_derivatives', 'OES_vertex_array_object',
+			'WEBGL_lose_context'];
+	}
 	getExtension(name) {
 		const s = states.get(this), gl = this;
 		name = String(name);
@@ -197,6 +202,31 @@ class WebGLRenderingContext {
 			break;
 		case 'WEBGL_lose_context':
 			e = { loseContext() {}, restoreContext() {} };
+			break;
+		case 'EXT_blend_minmax':
+			e = { MIN_EXT: 0x8007, MAX_EXT: 0x8008 };
+			break;
+		case 'OES_vertex_array_object':
+			// A vertex array object keeps the element buffer bound, as getParameter
+			// tells it, with the attributes' arrays the Go side keeps.
+			e = {
+				VERTEX_ARRAY_BINDING_OES: 0x85B5,
+				createVertexArrayOES: () => make(WebGLVertexArrayObjectOES, glCall(gl, 'createVertexArray'), { elem: null }),
+				deleteVertexArrayOES(v) {
+					if (!v) return;
+					if (s.vao === v) this.bindVertexArrayOES(null);
+					glCall(gl, 'deleteVertexArray', idOf(v));
+				},
+				isVertexArrayOES: v => v instanceof WebGLVertexArrayObjectOES,
+				bindVertexArrayOES(v) {
+					const to = v ? objs.get(v) : s.defaultVAO;
+					(s.vao ? objs.get(s.vao) : s.defaultVAO).elem = s.buffers[E.ELEMENT_ARRAY_BUFFER];
+					glCall(gl, 'bindVertexArray', idOf(v));
+					s.buffers[E.ELEMENT_ARRAY_BUFFER] = to.elem;
+					s.vao = v ?? null;
+				},
+			};
+			s.defaultVAO = { elem: null };
 			break;
 		case 'ANGLE_instanced_arrays':
 			e = {
@@ -236,6 +266,7 @@ class WebGLRenderingContext {
 		case E.CURRENT_PROGRAM: return s.program;
 		case E.ARRAY_BUFFER_BINDING: return s.buffers[E.ARRAY_BUFFER];
 		case E.ELEMENT_ARRAY_BUFFER_BINDING: return s.buffers[E.ELEMENT_ARRAY_BUFFER];
+		case 0x85B5: return s.exts.OES_vertex_array_object ? s.vao ?? null : null; // VERTEX_ARRAY_BINDING_OES
 		case E.TEXTURE_BINDING_2D: return s.textures[s.unit] ?? null;
 		case E.ACTIVE_TEXTURE: return E.TEXTURE0 + s.unit;
 		case E.COLOR_CLEAR_VALUE: return new Float32Array(s.clearColor);

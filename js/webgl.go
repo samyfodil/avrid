@@ -304,6 +304,13 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 				g.TexSubImage(target, level, x, y, format, w, h, pix, stride, premul)
 			}
 
+		case "createVertexArray":
+			return r.val(g.CreateVertexArray()), nil
+		case "deleteVertexArray":
+			g.DeleteVertexArray(u(a(0)))
+		case "bindVertexArray":
+			g.BindVertexArray(u(a(0)))
+
 		case "createFramebuffer":
 			return r.val(g.CreateFramebuffer()), nil
 		case "deleteFramebuffer":
