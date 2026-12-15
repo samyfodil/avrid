@@ -804,23 +804,12 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 	if fs.usesFragData {
 		fh.WriteString("out highp vec4 gs_FragColor;\n")
 	}
-	// gogpu's software rasterizer runs no fragment shader for a draw from
-	// vertex buffers whose vertex shader writes no varying: it takes the
-	// color from the first uniform buffer. One that is never read keeps it
-	// running the shader.
-	vout := ""
-	if len(vary) == 0 {
-		vh.WriteString("out highp float gs_V;\n")
-		fh.WriteString("in highp float gs_V;\n")
-		vout = " gs_V = 0.0;\n"
-	}
-
 	vstmts, vinit := moveInitializers(vs.stmts)
 	vstmts = insertIntoMain(vstmts, "gs_main", vinit)
 	// gs_Y is -1 when drawing into a framebuffer, whose row 0 is the
 	// bottom one in GL and the top one in WebGPU.
 	vh.WriteString("uniform highp float gs_Y;\n")
-	vstmts = append(vstmts, "void main() {\n gs_main();\n"+vout+" gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n gl_Position.y *= gs_Y;\n}\n")
+	vstmts = append(vstmts, "void main() {\n gs_main();\n gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n gl_Position.y *= gs_Y;\n}\n")
 
 	fstmts, finit := moveInitializers(fs.stmts)
 	if fs.usesFragCoord {

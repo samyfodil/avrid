@@ -7,7 +7,7 @@ require (
 	github.com/go-webgpu/goffi v0.6.9
 	github.com/gogpu/gputypes v0.9.3
 	github.com/gogpu/naga v0.22.9
-	github.com/gogpu/wgpu v0.35.9
+	github.com/gogpu/wgpu v0.35.11
 	github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df
 	github.com/samyfodil/warp v0.2.1
 	github.com/samyfodil/wazy v0.9.1
@@ -19,7 +19,7 @@ require (
 
 require (
 	github.com/go-webgpu/webgpu v0.6.1 // indirect
-	github.com/gogpu/gpucontext v0.32.2 // indirect
+	github.com/gogpu/gpucontext v0.32.3 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
