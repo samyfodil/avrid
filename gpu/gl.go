@@ -342,6 +342,7 @@ type linked struct {
 	pipes    map[string]*wgpu.RenderPipeline
 	samplers []*uniform
 	fragHAt  int
+	flipYAt  int
 }
 
 type progObj struct {
@@ -386,6 +387,10 @@ type GL struct {
 	programs map[uint32]*progObj
 	textures map[uint32]*texture
 
+	framebuffers  map[uint32]*framebuffer
+	renderbuffers map[uint32]*renderbuffer
+	fb, rb        uint32 // the framebuffer and renderbuffer bound
+
 	arrayBuf, elemBuf uint32
 	prog              uint32
 	attribs           [16]attrib
@@ -419,6 +424,7 @@ type GL struct {
 func New(w, h int, attrs Attributes) (*GL, error) {
 	g := &GL{attrs: attrs, buffers: map[uint32]*buffer{}, shaders: map[uint32]*shader{},
 		programs: map[uint32]*progObj{}, textures: map[uint32]*texture{}, caps: map[uint32]bool{Dither: true},
+		framebuffers: map[uint32]*framebuffer{}, renderbuffers: map[uint32]*renderbuffer{},
 		clearDepth: 1, depthFunc: Less, depthMask: true, colorMask: [4]bool{true, true, true, true},
 		blendSrc: [2]uint32{One, One}, blendDst: [2]uint32{Zero, Zero}, blendEq: [2]uint32{FuncAdd, FuncAdd},
 		cullFace: Back, frontFace: CCW}
@@ -525,6 +531,10 @@ func (g *GL) Close() {
 	for _, t := range g.textures {
 		t.release()
 	}
+	for _, r := range g.renderbuffers {
+		r.release()
+	}
+	g.framebuffers, g.renderbuffers, g.fb, g.rb = map[uint32]*framebuffer{}, map[uint32]*renderbuffer{}, 0, 0
 	for _, p := range g.programs {
 		p.l.release()
 	}
@@ -905,7 +915,7 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &linked{program: p, byName: map[string]int{}, pipes: map[string]*wgpu.RenderPipeline{}, fragHAt: -1}
+	l := &linked{program: p, byName: map[string]int{}, pipes: map[string]*wgpu.RenderPipeline{}, fragHAt: -1, flipYAt: -1}
 	structOf := map[string][]int{}
 	for _, d := range p.uniforms {
 		if fields, ok := p.structs[d.typ]; ok {
@@ -983,6 +993,10 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 			for _, mem := range b.Members {
 				if mem.Name == "gs_H" {
 					l.fragHAt = int(mem.Offset)
+					continue
+				}
+				if mem.Name == "gs_Y" {
+					l.flipYAt = int(mem.Offset)
 					continue
 				}
 				if leaves, ok := structOf[mem.Name]; ok {
@@ -1248,6 +1262,7 @@ func (g *GL) DeleteTexture(id uint32) {
 	if t := g.textures[id]; t != nil {
 		t.release()
 		delete(g.textures, id)
+		g.detach(id)
 	}
 }
 
@@ -1365,7 +1380,7 @@ func (g *GL) TexImage(target uint32, level int, format uint32, w, h int, pix []b
 		var err error
 		t.tex, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
 			MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatRGBA8Unorm,
-			Usage: gputypes.TextureUsageTextureBinding | gputypes.TextureUsageCopyDst})
+			Usage: gputypes.TextureUsageTextureBinding | gputypes.TextureUsageCopyDst | gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc})
 		if err != nil {
 			g.fail(OutOfMemory)
 			return
@@ -1479,22 +1494,25 @@ func vertexFormat(a *attrib) (gputypes.VertexFormat, int, bool) {
 	return 0, 0, false
 }
 
-func (g *GL) pass(enc *wgpu.CommandEncoder, clearColor, clearDepth bool) (*wgpu.RenderPassEncoder, error) {
+func (g *GL) pass(enc *wgpu.CommandEncoder, t target, clearColor, clearDepth bool) (*wgpu.RenderPassEncoder, error) {
 	load := func(clear bool) gputypes.LoadOp {
 		if clear {
 			return gputypes.LoadOpClear
 		}
 		return gputypes.LoadOpLoad
 	}
-	if g.fresh {
+	if g.fresh && !t.fbo {
 		clearColor, clearDepth = true, true
 	}
 	cc := g.clearColor
-	desc := &wgpu.RenderPassDescriptor{ColorAttachments: []wgpu.RenderPassColorAttachment{{View: g.colorView,
-		LoadOp: load(clearColor), StoreOp: gputypes.StoreOpStore,
-		ClearValue: gputypes.Color{R: float64(cc[0]), G: float64(cc[1]), B: float64(cc[2]), A: float64(cc[3])}}}}
-	if g.depthView != nil {
-		desc.DepthStencilAttachment = &wgpu.RenderPassDepthStencilAttachment{View: g.depthView,
+	desc := &wgpu.RenderPassDescriptor{}
+	if t.color != nil {
+		desc.ColorAttachments = []wgpu.RenderPassColorAttachment{{View: t.color,
+			LoadOp: load(clearColor), StoreOp: gputypes.StoreOpStore,
+			ClearValue: gputypes.Color{R: float64(cc[0]), G: float64(cc[1]), B: float64(cc[2]), A: float64(cc[3])}}}
+	}
+	if t.depth != nil {
+		desc.DepthStencilAttachment = &wgpu.RenderPassDepthStencilAttachment{View: t.depth,
 			DepthLoadOp: load(clearDepth), DepthStoreOp: gputypes.StoreOpStore, DepthClearValue: g.clearDepth}
 	}
 	return enc.BeginRenderPass(desc)
@@ -1505,7 +1523,11 @@ func (g *GL) Clear(mask uint32) {
 	if !g.open() {
 		return
 	}
-	freshBefore := g.fresh
+	t, ok := g.target()
+	if !ok {
+		return
+	}
+	freshBefore := g.fresh && !t.fbo
 	enc, err := g.dev.CreateCommandEncoder(nil)
 	if err != nil {
 		return
@@ -1521,13 +1543,13 @@ func (g *GL) Clear(mask uint32) {
 		}
 		mask |= DepthBufferBit
 	}
-	p, err := g.pass(enc, mask&ColorBufferBit != 0, mask&DepthBufferBit != 0)
+	p, err := g.pass(enc, t, mask&ColorBufferBit != 0, mask&DepthBufferBit != 0)
 	if err != nil {
 		return
 	}
 	p.End()
 	g.submit(enc)
-	g.Dirty = true
+	g.Dirty = g.Dirty || !t.fbo
 }
 
 func (g *GL) submit(enc *wgpu.CommandEncoder) {
@@ -1549,12 +1571,16 @@ func (g *GL) Draw(mode uint32, first, count int, indexed bool, typ uint32, insta
 	if count <= 0 || instances <= 0 || !g.open() {
 		return
 	}
-	if err := g.draw(l, mode, first, count, indexed, typ, instances); err != nil {
+	t, ok := g.target()
+	if !ok {
+		return
+	}
+	if err := g.draw(l, t, mode, first, count, indexed, typ, instances); err != nil {
 		g.fail(InvalidOperation)
 	}
 }
 
-func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ uint32, instances int) error {
+func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bool, typ uint32, instances int) error {
 	var indices []byte
 	indexFormat := gputypes.IndexFormatUint16
 	if indexed {
@@ -1673,10 +1699,10 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 		vbs = append(vbs, vb{at.constBuf, 0})
 		fmt.Fprintf(&key, "%d:c,", loc)
 	}
-	depthOn := g.caps[DepthTest] && g.depthView != nil
+	depthOn := g.caps[DepthTest] && t.depth != nil
 	blendOn := g.caps[Blend]
-	fmt.Fprintf(&key, "|d%v%d%v|b%v%v%v%v|m%v|c%v%d%d", depthOn, g.depthFunc, g.depthMask, blendOn, g.blendSrc, g.blendDst, g.blendEq,
-		g.colorMask, g.caps[CullFace], g.cullFace, g.frontFace)
+	fmt.Fprintf(&key, "|d%v%d%v|b%v%v%v%v|m%v|c%v%d%d|t%v%v%v", depthOn, g.depthFunc, g.depthMask, blendOn, g.blendSrc, g.blendDst, g.blendEq,
+		g.colorMask, g.caps[CullFace], g.cullFace, g.frontFace, t.fbo, t.color != nil, t.depth != nil)
 	pipe := l.pipes[key.String()]
 	if pipe == nil {
 		var mask gputypes.ColorWriteMask
@@ -1693,7 +1719,8 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 			}
 		}
 		prim := gputypes.PrimitiveState{Topology: topo, FrontFace: gputypes.FrontFaceCCW, CullMode: gputypes.CullModeNone}
-		if g.frontFace == CW {
+		// Drawn upside down, a framebuffer's triangles wind the other way.
+		if (g.frontFace == CW) != t.fbo {
 			prim.FrontFace = gputypes.FrontFaceCW
 		}
 		if g.caps[CullFace] {
@@ -1710,10 +1737,14 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 				prim.StripIndexFormat = &f
 			}
 		}
+		var targets []gputypes.ColorTargetState
+		if t.color != nil {
+			targets = append(targets, target)
+		}
 		desc := &wgpu.RenderPipelineDescriptor{Layout: l.pl, Primitive: prim,
 			Vertex:   wgpu.VertexState{Module: l.mod[0], EntryPoint: "main", Buffers: layouts},
-			Fragment: &wgpu.FragmentState{Module: l.mod[1], EntryPoint: "main", Targets: []gputypes.ColorTargetState{target}}}
-		if g.depthView != nil {
+			Fragment: &wgpu.FragmentState{Module: l.mod[1], EntryPoint: "main", Targets: targets}}
+		if t.depth != nil {
 			desc.DepthStencil = &wgpu.DepthStencilState{Format: gputypes.TextureFormatDepth32Float, DepthWriteEnabled: depthOn && g.depthMask,
 				DepthCompare: gputypes.CompareFunctionAlways, StencilReadMask: 0xFFFFFFFF, StencilWriteMask: 0xFFFFFFFF}
 			if depthOn {
@@ -1727,9 +1758,18 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 		l.pipes[key.String()] = pipe
 	}
 
+	fragH, flipY := [2]float32{float32(t.h), -1}, float32(1)
+	if t.fbo {
+		fragH, flipY = [2]float32{0, 1}, -1
+	}
 	if l.fragHAt >= 0 && l.block[1] != nil {
-		binary.LittleEndian.PutUint32(l.block[1].data[l.fragHAt:], math.Float32bits(float32(g.H)))
+		binary.LittleEndian.PutUint32(l.block[1].data[l.fragHAt:], math.Float32bits(fragH[0]))
+		binary.LittleEndian.PutUint32(l.block[1].data[l.fragHAt+4:], math.Float32bits(fragH[1]))
 		l.block[1].dirty = true
+	}
+	if l.flipYAt >= 0 && l.block[0] != nil {
+		binary.LittleEndian.PutUint32(l.block[0].data[l.flipYAt:], math.Float32bits(flipY))
+		l.block[0].dirty = true
 	}
 	var entries []wgpu.BindGroupEntry
 	for st := range 2 {
@@ -1742,13 +1782,17 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 		}
 	}
 	for _, u := range l.samplers {
-		t := g.blankTex()
+		tx := g.blankTex()
 		if u.unit >= 0 && u.unit < len(g.units) {
-			if bt := g.textures[g.units[u.unit][0]]; bt != nil && bt.tex != nil {
-				t = bt
+			id := g.units[u.unit][0]
+			if bt := g.textures[id]; bt != nil && bt.tex != nil {
+				if t.colorID != 0 && id == t.colorID {
+					return errors.New("a texture drawn into is sampled")
+				}
+				tx = bt
 			}
 		}
-		smp, err := g.samplerOf(t)
+		smp, err := g.samplerOf(tx)
 		if err != nil {
 			return err
 		}
@@ -1758,7 +1802,7 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 				img, sb = u.image[st], u.sampler[st]
 			}
 		}
-		entries = append(entries, wgpu.BindGroupEntry{Binding: img.Binding, TextureView: t.view}, wgpu.BindGroupEntry{Binding: sb.Binding, Sampler: smp})
+		entries = append(entries, wgpu.BindGroupEntry{Binding: img.Binding, TextureView: tx.view}, wgpu.BindGroupEntry{Binding: sb.Binding, Sampler: smp})
 	}
 	bg, err := g.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: l.layout, Entries: entries})
 	if err != nil {
@@ -1770,29 +1814,37 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 	if err != nil {
 		return err
 	}
-	fresh := g.fresh
-	g.fresh = false
-	if fresh {
+	if !t.fbo && g.fresh {
 		save := g.clearColor
 		g.clearColor = [4]float32{}
-		g.fresh = true
-		p, err := g.pass(enc, true, true)
-		g.fresh = false
+		p, err := g.pass(enc, t, true, true)
 		g.clearColor = save
 		if err != nil {
 			return err
 		}
 		p.End()
 	}
-	p, err := g.pass(enc, false, false)
+	if !t.fbo {
+		g.fresh = false
+	}
+	p, err := g.pass(enc, t, false, false)
 	if err != nil {
 		return err
 	}
-	vx, vy, vw, vh := g.viewport[0], g.H-g.viewport[1]-g.viewport[3], g.viewport[2], g.viewport[3]
+	// GL counts the viewport's and the scissor box's y up from the bottom
+	// row, the drawing buffer's last row and a framebuffer's first.
+	vx, vy, vw, vh := g.viewport[0], t.h-g.viewport[1]-g.viewport[3], g.viewport[2], g.viewport[3]
+	if t.fbo {
+		vy = g.viewport[1]
+	}
 	p.SetViewport(gputypes.Viewport{X: float32(vx), Y: float32(vy), Width: float32(max(vw, 1)), Height: float32(max(vh, 1)), MinDepth: 0, MaxDepth: 1})
 	if g.caps[ScissorTest] {
-		x0, y0 := max(g.scissor[0], 0), max(g.H-g.scissor[1]-g.scissor[3], 0)
-		x1, y1 := min(g.scissor[0]+g.scissor[2], g.W), min(g.H-g.scissor[1], g.H)
+		sy := t.h - g.scissor[1] - g.scissor[3]
+		if t.fbo {
+			sy = g.scissor[1]
+		}
+		x0, y0 := max(g.scissor[0], 0), max(sy, 0)
+		x1, y1 := min(g.scissor[0]+g.scissor[2], t.w), min(sy+g.scissor[3], t.h)
 		if x1 <= x0 || y1 <= y0 {
 			p.End()
 			g.submit(enc)
@@ -1830,7 +1882,7 @@ func (g *GL) draw(l *linked, mode uint32, first, count int, indexed bool, typ ui
 		return err
 	}
 	g.submit(enc)
-	g.Dirty = true
+	g.Dirty = g.Dirty || !t.fbo
 	return nil
 }
 
@@ -1845,7 +1897,7 @@ func (g *GL) readback() ([]byte, error) {
 		return nil, err
 	}
 	if g.fresh {
-		p, err := g.pass(enc, true, true)
+		p, err := g.pass(enc, target{color: g.colorView, depth: g.depthView}, true, true)
 		if err != nil {
 			return nil, err
 		}
@@ -1927,6 +1979,9 @@ func (g *GL) Snapshot(dst []byte, stride int) error {
 // readPixels has it.
 func (g *GL) ReadPixels(x, y, w, h int) []byte {
 	out := make([]byte, max(w, 0)*max(h, 0)*4)
+	if g.fb != 0 {
+		return g.readFramebuffer(x, y, w, h, out)
+	}
 	px, err := g.readback()
 	if err != nil {
 		return out

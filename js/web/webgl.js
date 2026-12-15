@@ -454,22 +454,66 @@ class WebGLRenderingContext {
 	compressedTexImage2D() {}
 	compressedTexSubImage2D() {}
 
-	// Framebuffers and renderbuffers are kept as objects only: drawing to
-	// one is not supported yet.
-	createFramebuffer() { return make(WebGLFramebuffer, 0); }
-	bindFramebuffer(t, f) { states.get(this).framebuffer = f ?? null; }
-	deleteFramebuffer() {}
+	// Framebuffers and renderbuffers. A framebuffer's object keeps what is
+	// attached to it, for getFramebufferAttachmentParameter.
+	createFramebuffer() { return make(WebGLFramebuffer, glCall(this, 'createFramebuffer'), { atts: new Map() }); }
+	bindFramebuffer(t, f) {
+		glCall(this, 'bindFramebuffer', t, idOf(f));
+		if (t === E.FRAMEBUFFER) states.get(this).framebuffer = f ?? null;
+	}
+	deleteFramebuffer(f) {
+		if (!f) return;
+		glCall(this, 'deleteFramebuffer', idOf(f));
+		const s = states.get(this);
+		if (s.framebuffer === f) s.framebuffer = null;
+	}
 	isFramebuffer(f) { return f instanceof WebGLFramebuffer; }
-	framebufferTexture2D() {}
-	framebufferRenderbuffer() {}
-	checkFramebufferStatus() { return states.get(this).framebuffer ? E.FRAMEBUFFER_UNSUPPORTED : E.FRAMEBUFFER_COMPLETE; }
-	getFramebufferAttachmentParameter() { return null; }
-	createRenderbuffer() { return make(WebGLRenderbuffer, 0); }
-	bindRenderbuffer(t, r) { states.get(this).renderbuffer = r ?? null; }
-	deleteRenderbuffer() {}
+	framebufferTexture2D(t, at, tt, tex, level) {
+		glCall(this, 'framebufferTexture2D', t, at, tt, idOf(tex), level);
+		attached(this, at, tex ? { obj: tex, type: E.TEXTURE, face: tt === E.TEXTURE_2D ? 0 : tt } : null);
+	}
+	framebufferRenderbuffer(t, at, rt, rb) {
+		glCall(this, 'framebufferRenderbuffer', t, at, rt, idOf(rb));
+		attached(this, at, rb ? { obj: rb, type: E.RENDERBUFFER, face: 0 } : null);
+	}
+	checkFramebufferStatus(t) { return glCall(this, 'checkFramebufferStatus', t); }
+	getFramebufferAttachmentParameter(t, at, p) {
+		const f = states.get(this).framebuffer;
+		const a = f && objs.get(f).atts.get(at === E.DEPTH_STENCIL_ATTACHMENT ? E.DEPTH_ATTACHMENT : at);
+		switch (p) {
+		case E.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE: return a ? a.type : E.NONE;
+		case E.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME: return a ? a.obj : null;
+		case E.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL: return a?.type === E.TEXTURE ? 0 : null;
+		case E.FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE: return a?.type === E.TEXTURE ? a.face : null;
+		}
+		return null;
+	}
+	createRenderbuffer() { return make(WebGLRenderbuffer, glCall(this, 'createRenderbuffer')); }
+	bindRenderbuffer(t, r) {
+		glCall(this, 'bindRenderbuffer', t, idOf(r));
+		if (t === E.RENDERBUFFER) states.get(this).renderbuffer = r ?? null;
+	}
+	deleteRenderbuffer(r) {
+		if (!r) return;
+		glCall(this, 'deleteRenderbuffer', idOf(r));
+		const s = states.get(this);
+		if (s.renderbuffer === r) s.renderbuffer = null;
+	}
 	isRenderbuffer(r) { return r instanceof WebGLRenderbuffer; }
-	renderbufferStorage() {}
-	getRenderbufferParameter() { return null; }
+	renderbufferStorage(t, f, w, h) { glCall(this, 'renderbufferStorage', t, f, w, h); }
+	getRenderbufferParameter(t, p) { return glCall(this, 'renderbufferParameter', t, p) ?? null; }
+}
+
+// attached records what attachment point at of the framebuffer bound to
+// c now has.
+function attached(c, at, a) {
+	const f = states.get(c).framebuffer;
+	if (!f) return;
+	const atts = objs.get(f).atts;
+	for (const p of at === E.DEPTH_STENCIL_ATTACHMENT ? [E.DEPTH_ATTACHMENT, E.STENCIL_ATTACHMENT] : [at]) {
+		if (a) atts.set(p, a);
+		else atts.delete(p);
+	}
 }
 for (const [k, v] of Object.entries(E)) {
 	Object.defineProperty(WebGLRenderingContext, k, { enumerable: true, value: v });

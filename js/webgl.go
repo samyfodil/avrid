@@ -304,6 +304,34 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 				g.TexSubImage(target, level, x, y, format, w, h, pix, stride, premul)
 			}
 
+		case "createFramebuffer":
+			return r.val(g.CreateFramebuffer()), nil
+		case "deleteFramebuffer":
+			g.DeleteFramebuffer(u(a(0)))
+		case "bindFramebuffer":
+			g.BindFramebuffer(u(a(0)), u(a(1)))
+		case "framebufferTexture2D":
+			g.FramebufferTexture2D(u(a(0)), u(a(1)), u(a(2)), u(a(3)), n(a(4)))
+		case "framebufferRenderbuffer":
+			g.FramebufferRenderbuffer(u(a(0)), u(a(1)), u(a(2)), u(a(3)))
+		case "checkFramebufferStatus":
+			return r.val(g.CheckFramebufferStatus(u(a(0)))), nil
+		case "createRenderbuffer":
+			return r.val(g.CreateRenderbuffer()), nil
+		case "deleteRenderbuffer":
+			g.DeleteRenderbuffer(u(a(0)))
+		case "bindRenderbuffer":
+			g.BindRenderbuffer(u(a(0)), u(a(1)))
+		case "renderbufferStorage":
+			g.RenderbufferStorage(u(a(0)), u(a(1)), n(a(2)), n(a(3)))
+		case "renderbufferParameter":
+			if u(a(0)) != gpu.Renderbuffer {
+				return undef, nil
+			}
+			if v, ok := g.RenderbufferParam(u(a(1))); ok {
+				return r.val(v), nil
+			}
+
 		case "draw":
 			g.Draw(u(a(0)), n(a(1)), n(a(2)), b(a(3)), u(a(4)), max(n(a(5)), 1))
 		case "readPixels":

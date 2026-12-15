@@ -536,7 +536,7 @@ type program struct {
 	attrs    []decl
 	locs     map[string]int
 	uniforms []decl // of either stage, the vertex shader's first
-	fragH    bool   // the fragment shader reads gs_H, the drawing buffer height
+	fragH    bool   // the fragment shader reads gs_H, which turns gl_FragCoord.y into GL's
 	// samplerArrays are the lengths of the arrays of samplers, whose
 	// elements the shaders declare as samplers of their own.
 	samplerArrays map[string]int
@@ -808,12 +808,15 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 
 	vstmts, vinit := moveInitializers(vs.stmts)
 	vstmts = insertIntoMain(vstmts, "gs_main", vinit)
-	vstmts = append(vstmts, "void main() {\n gs_main();\n gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n")
+	// gs_Y is -1 when drawing into a framebuffer, whose row 0 is the
+	// bottom one in GL and the top one in WebGPU.
+	vh.WriteString("uniform highp float gs_Y;\n")
+	vstmts = append(vstmts, "void main() {\n gs_main();\n gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n gl_Position.y *= gs_Y;\n}\n")
 
 	fstmts, finit := moveInitializers(fs.stmts)
 	if fs.usesFragCoord {
-		fh.WriteString("uniform highp float gs_H;\nhighp vec4 gs_FragCoord;\n")
-		finit = "gs_FragCoord = vec4(gl_FragCoord.x, gs_H - gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w);\n" + finit
+		fh.WriteString("uniform highp vec2 gs_H;\nhighp vec4 gs_FragCoord;\n")
+		finit = "gs_FragCoord = vec4(gl_FragCoord.x, gs_H.x + gs_H.y * gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w);\n" + finit
 		p.fragH = true
 	}
 	fstmts = insertIntoMain(fstmts, "main", finit)
