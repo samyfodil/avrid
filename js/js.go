@@ -1721,6 +1721,10 @@ func (r *Runtime) parsed(s page.Node, write func(string)) {
 		r.exec(s)
 		return
 	}
+	if emptySrc(s) {
+		r.srcError(s)
+		return
+	}
 	external := s.HasAttr("src")
 	switch {
 	case s.HasAttr("async") && (external || kind == module):
@@ -1740,7 +1744,24 @@ func (r *Runtime) runScript(s page.Node) {
 		return
 	}
 	s.SetFlags(s.Flags() | flagRan)
+	if emptySrc(s) && scriptType(s) != importMapScript {
+		r.srcError(s)
+		return
+	}
 	r.exec(s)
+}
+
+// emptySrc reports whether script element s has a src attribute that is
+// empty, for which HTML's prepare the script element, as Chrome's
+// ScriptLoader::PrepareScript, fetches nothing and fires error (srcError).
+func emptySrc(s page.Node) bool {
+	u, ok := s.Attr("src")
+	return ok && u == ""
+}
+
+// srcError fires error at script element s from a task.
+func (r *Runtime) srcError(s page.Node) {
+	r.queueTask(func() { s.Dispatch(&page.Event{Type: "error", Trusted: true}) })
 }
 
 // inlineScript is the name an inline classic script runs as.
@@ -2129,7 +2150,7 @@ func (r *Runtime) inserted(n page.Node) {
 // parser inserted, so that the script that inserted it runs to its end
 // first.
 func (r *Runtime) prepare(s page.Node) {
-	if s.Flags()&flagRan != 0 || scriptType(s) != classic || !s.HasAttr("src") {
+	if s.Flags()&flagRan != 0 || scriptType(s) != classic || !s.HasAttr("src") || emptySrc(s) {
 		r.runScript(s)
 		return
 	}

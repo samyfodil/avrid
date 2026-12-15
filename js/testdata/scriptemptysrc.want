@@ -1,0 +1,9 @@
+after parsed classic
+inserted, src "" true
+parsed classic error
+parsed module error
+async error
+defer error
+inserted classic error Event false false
+inserted module error
+load
