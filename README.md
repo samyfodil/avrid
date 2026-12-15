@@ -176,6 +176,11 @@ with grid, subgrid, container queries, `:has()` and cascade layers; ES modules, 
 WebAssembly; canvas, WebGL and WebGPU; IndexedDB, WebSockets, streams and Web Crypto.
 [docs/status.md](docs/status.md) lists what works, and what is still missing.
 
+<p align="center">
+  <img alt="three.js's Backdrop Water example running on avrid's WebGPU" src="docs/media/threejs-water.webp" width="900">
+  <br><sub>three.js's Backdrop Water example, straight from threejs.org, on avrid's WebGPU on Linux: a skinned model dancing, the water refracting it, a blur by depth. Each frame is avrid's screenshot, 40 ms of the page's clock apart.</sub>
+</p>
+
 ## See it
 
 <p align="center">
