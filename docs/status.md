@@ -178,10 +178,13 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - `mix-blend-mode` is not applied, nor the CSS `zoom` property.
 - A text area's placeholder is not drawn, and `getComputedStyle` ignores its pseudo-element
   argument, giving the element's own style for `::before`, `::placeholder` and the rest.
-- Form controls do not change their native look when hovered or pressed: Chrome darkens the edge
-  of a hovered text field, text area or select and the face of a hovered or pressed button, and
-  redraws a hovered check box, radio button, slider or color input. A `<select multiple>` whose
-  options overflow it draws no scroll bar.
+- A range input's thumb looks hovered or pressed whenever the input does, where Chrome's looks
+  hovered only with the mouse over the thumb itself; a file input's button never looks hovered or
+  pressed. A number input shows no spin buttons and a search field no cancel button, which Chrome
+  shows while the mouse is over the field or it has focus. A `<select multiple>` whose options
+  overflow it draws no scroll bar.
+- Range and number inputs take no input from the user: their values change neither by mouse,
+  dragging a thumb or clicking a spin button, nor by the arrow keys.
 - Canvas text and the labels of buttons and selects are shaped whole, where Chrome shapes them
   word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
   second glyph falls in a class-based pair's default class, as Liberation Sans kerns T before a

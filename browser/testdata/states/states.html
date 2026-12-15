@@ -1,0 +1,5 @@
+<!doctype html><style>body{margin:8px} *{vertical-align:top;margin:4px} div{padding:2px}</style>
+<div><input id=i value=x><textarea id=t rows=2>x</textarea><select id=e><option>pick</select><button id=b>Button</button><input id=sb type=submit><input id=cb type=checkbox><input id=cbc type=checkbox checked><input id=ra type=radio><progress id=pg value=0.4></progress></div>
+<div style="color-scheme:dark;background:#121212"><input id=di value=x><select id=de><option>pick</select><button id=db>Button</button><input id=dcb type=checkbox><input id=dcbc type=checkbox checked><input id=dra type=radio><progress id=dpg value=0.4></progress></div>
+<div style="accent-color:rgb(200,40,0)"><input id=acbc type=checkbox checked><progress id=apg value=0.4></progress><span style="accent-color:rgb(255,220,90)"><input id=lcbc type=checkbox checked><progress id=lpg value=0.4></progress></span></div>
+<script>window.res = () => [...document.querySelectorAll('input,textarea,select,button,progress')].map(t => { const r = t.getBoundingClientRect(); return t.id + ':' + Math.round(r.x) + ',' + Math.round(r.y) + ',' + Math.round(r.width) + ',' + Math.round(r.height); }).join(' ');</script>

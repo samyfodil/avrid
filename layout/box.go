@@ -276,7 +276,11 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 	bimg := ex.BorderImage.Source != 0 && !themed
 	shapeAt, bleeds := -1, false
 	if ex.Native&style.NativeLook != 0 {
-		e.native(ex.Native, s.Scheme == style.SchemeDark, s.BorderRGBA()[style.Top], bg, x0, y0, x1, y1)
+		st := ctlNormal
+		if ex.Native&style.NativeDisabled == 0 && box >= 0 {
+			st = e.controlState(dom.Ref(e.list.Cmds.At(box).Mask))
+		}
+		e.native(ex.Native, st, s.Scheme == style.SchemeDark, s.BorderRGBA()[style.Top], bg, x0, y0, x1, y1)
 	} else if borders || bimg || round && bg >= 0 && !textClip && !themed && !clipRound || images || inset {
 		key := e.list.key
 		e.list.setKey(e.own)
@@ -774,7 +778,8 @@ func (e *engine) outline(s *style.Style, ex *style.Ext, group uint32, x0, y0, x1
 // border box [x0, x1)×[y0, y1): two 2px strokes, the inner in c on the box
 // moved out by outline-offset, less up to 1px of its border, and a white
 // one 1px further out under it, with corners rounded at least 3px, or as
-// the theme rounds a control it draws.
+// the theme rounds a control it draws. In the dark scheme the inner one is
+// white whatever c is, and the outer one near black.
 func (e *engine) focusRing(s *style.Style, ex *style.Ext, c uint32, x0, y0, x1, y1 int32, r *[4][2]float32) {
 	off := int32(min(max(ex.OutlineOffset, -farAway), farAway))
 	off = int32(float32(off) - min(s.Border[0], s.Border[1], s.Border[2], s.Border[3], 1))
@@ -790,7 +795,11 @@ func (e *engine) focusRing(s *style.Style, ex *style.Ext, c uint32, x0, y0, x1, 
 		w, h := float32(x1-x0+2*out), float32(y1-y0+2*out)
 		e.controlPath(c, 2, 0, func() { e.svgRoundRect(x, y, w, h, rad, rad) })
 	}
-	ring(white, off+1, rad+min(max(rad-3, 0), 1))
+	outer := uint32(white)
+	if s.Scheme == style.SchemeDark {
+		c, outer = white, 0xff101010
+	}
+	ring(outer, off+1, rad+min(max(rad-3, 0), 1))
 	ring(c, off, rad)
 }
 

@@ -669,8 +669,14 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			e.clip(c0, cx, cy, cx+cw, cy+ch)
 			return w, h, b
 		}
+		// Blink clips it to the inner box, which the arrow pads 1+15px
+		// at its end, through the glyphs it reaches.
+		saved := e.list.clip
+		k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+		k.X, k.Y = snap(cx), snap(cy)
+		k.W, k.H = max(snap(cx+cw-16)-k.X, 0), max(snap(cy+ch)-k.Y, 0)
 		e.text(text, s, cx+4, b)
-		e.clip(c0, cx, cy, cx+cw-14, cy+ch)
+		e.list.clip = saved
 		e.chevron(x0, y0, bw, bh, s.Border[style.Right], s.Color)
 		return w, h, b
 	case dom.TagTextarea:
@@ -848,10 +854,11 @@ func (e *engine) editing(n dom.Ref) bool {
 }
 
 // native draws a text field, button, text area or menu list in its native
-// look into the border box [x0, x1)×[y0, y1): its background (the reserved
-// slot bg) and a 1px edge whose corner pixels are left out, Chrome's 2px
-// rounding at this size, in border color border if k has NativeEdge.
-func (e *engine) native(k uint8, dark bool, border uint32, bg int, x0, y0, x1, y1 int32) {
+// look, in state st, into the border box [x0, x1)×[y0, y1): its background
+// (the reserved slot bg) and a 1px edge whose corner pixels are left out,
+// Chrome's 2px rounding at this size, in border color border if k has
+// NativeEdge and it is not hovered or pressed.
+func (e *engine) native(k uint8, st ctlState, dark bool, border uint32, bg int, x0, y0, x1, y1 int32) {
 	if bg >= 0 && e.focus != 0 && !e.dry {
 		e.natives.Push(uint32(bg))
 	}
@@ -863,9 +870,13 @@ func (e *engine) native(k uint8, dark bool, border uint32, bg int, x0, y0, x1, y
 		e.disabledField(bg, x0, y0, x1, y1)
 		return
 	}
-	c := uint32(edgeGray)
+	scheme := 0
+	if dark {
+		scheme = 1
+	}
+	c := stateEdge[scheme][st]
 	switch {
-	case k&style.NativeEdge != 0:
+	case k&style.NativeEdge != 0 && st == ctlNormal:
 		c = border
 	case k&style.NativeDisabled != 0 && k&style.NativeButton != 0 && dark:
 		c = 0xff363636
@@ -874,9 +885,7 @@ func (e *engine) native(k uint8, dark bool, border uint32, bg int, x0, y0, x1, y
 	case k&style.NativeDisabled != 0:
 		c = disabledEdge
 	case k&style.NativeButton != 0 && dark:
-		c = buttonDark
-	case dark:
-		c = edgeDark
+		c = buttonFace[1][st]
 	}
 	if k&style.NativeButton != 0 && x1-x0 >= 6 && y1-y0 >= 6 {
 		// NativeThemeBase::PaintButton fills the face and strokes the edge
@@ -887,7 +896,11 @@ func (e *engine) native(k uint8, dark bool, border uint32, bg int, x0, y0, x1, y
 		// drawn over what is under it.
 		face := uint32(0)
 		if bg >= 0 {
-			face = e.list.Cmds.At(bg).Color
+			b := e.list.Cmds.At(bg)
+			if st != ctlNormal {
+				b.Color = buttonFace[scheme][st]
+			}
+			face = b.Color
 		}
 		corner, cornerEdge := []uint32{face}, c
 		if k&style.NativeDisabled != 0 && dark {
@@ -976,11 +989,16 @@ func (e *engine) edge(x0, y0, x1, y1 int32, c uint32) {
 }
 
 // checkbox draws a checkbox, size px square at (x, y), as Chrome's native
-// theme does: a rounded square filled with the accent and a check mark
-// stroked across it, or else white inside a 1px gray edge.
+// theme does: a rounded square filled with the accent, over the background
+// of the scheme its marks are drawn in, and a check mark stroked across
+// it, or else white inside a 1px gray edge.
 func (e *engine) checkbox(x, y, size float32, on bool, p *palette) {
 	const r = 2
-	e.controlBack(x, y, size, r, p.lighten, p.box)
+	back := p.box
+	if on {
+		back = p.gap
+	}
+	e.controlBack(x, y, size, r, p.lighten, back)
 	if !on {
 		e.controlPath(p.edge, 1, 0, func() { e.svgRoundRect(x+0.5, y+0.5, size-1, size-1, r, r) })
 		return

@@ -138,6 +138,8 @@ window.addEventListener('go', e => { console.log('from go', e.type); e.preventDe
 	}
 	s, _ := p.Body().QuerySelector("script")
 	s.Remove()
+	// Off b, which would look hovered.
+	p.MouseMove(x+w+40, y+h/2, page.Mods{})
 	rendersAs(t, r, style+`<body><div id=wrap><button id=b>count: 2</button></div></body>`)
 }
 

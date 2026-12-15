@@ -1,0 +1,102 @@
+package browser
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"math"
+	"os"
+	"testing"
+)
+
+// TestControlStatesChrome hovers and presses text fields, a text area, a
+// select, buttons, checkboxes and radio buttons, in the light and dark
+// schemes and with accent colors of the author's, a dark one and a light
+// one, and checks each control against Chrome 143's screenshots: Chrome's
+// theme paints a control the mouse is over, or presses, in colors of its
+// own, and moves an author's accent color lighter or darker for it, the
+// other way for one it draws its marks dark on. A select pressed shows its
+// popup, which is not checked.
+func TestControlStatesChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/states/states.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 200}, map[string]string{"/": string(html)})
+	ctx := context.Background()
+	m := p.Mouse()
+	// Skia antialiases a button's rounded corners a level or two apart.
+	buttons := map[string]uint8{"b": 2, "sb": 2, "db": 2}
+	for _, id := range []string{"i", "t", "e", "b", "sb", "cb", "cbc", "ra", "di", "de", "db", "dcb", "dcbc", "dra", "acbc", "lcbc"} {
+		if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := p.Locator("#" + id).BoundingBox(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y := int(math.Round(b.X)), int(math.Round(b.Y))
+		r := image.Rect(x-6, y-6, x+int(math.Round(b.Width))+6, y+int(math.Round(b.Height))+6)
+		if err := m.Move(ctx, 790, 190); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Move(ctx, b.X+b.Width/2, b.Y+b.Height/2); err != nil {
+			t.Fatal(err)
+		}
+		regionIs(t, p, r, "testdata/states/"+id+"-hover.png", buttons[id])
+		if id == "e" || id == "de" {
+			continue
+		}
+		if err := m.Down(ctx); err != nil {
+			t.Fatal(err)
+		}
+		regionIs(t, p, r, "testdata/states/"+id+"-press.png", buttons[id])
+		if err := m.Up(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// regionIs checks rectangle r of p's screenshot against PNG file want,
+// each channel of each pixel within levels of it.
+func regionIs(t *testing.T, p *Page, r image.Rectangle, want string, levels uint8) {
+	t.Helper()
+	w, err := os.ReadFile(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Screenshot(context.Background(), ScreenshotOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gi, err := png.Decode(bytes.NewReader(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wi, err := png.Decode(bytes.NewReader(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, wr := rgba(gi), rgba(wi)
+	if r.Size() != wr.Rect.Size() {
+		t.Fatalf("%s: region %v, want %v", want, r.Size(), wr.Rect.Size())
+	}
+	near := func(a, b uint8) bool { return a-b <= levels || b-a <= levels }
+	n, first := 0, ""
+	for y := range r.Dy() {
+		for x := range r.Dx() {
+			a, b := g.RGBAAt(r.Min.X+x, r.Min.Y+y), wr.RGBAAt(wr.Rect.Min.X+x, wr.Rect.Min.Y+y)
+			if near(a.R, b.R) && near(a.G, b.G) && near(a.B, b.B) && a.A == b.A {
+				continue
+			}
+			if n++; first == "" {
+				first = fmt.Sprintf("first at %d,%d %v, want %v", x, y, a, b)
+			}
+		}
+	}
+	if n > 0 {
+		t.Errorf("%s: %d pixels differ, %s", want, n, first)
+	}
+}

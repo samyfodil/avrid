@@ -362,6 +362,8 @@ func TestLiveFocusRing(t *testing.T) {
 	if p.Focused() != p.ElementByID("b") {
 		t.Fatal("the click did not focus b")
 	}
+	// Away from b, which would look hovered.
+	p.MouseMove(x+w+40, y+h/2, Mods{})
 	same(t, p, liveStyle+`<body><button id=a>A</button> <button id=b>B</button></body>`)
 }
 

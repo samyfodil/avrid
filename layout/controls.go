@@ -35,31 +35,167 @@ func (e *engine) palette(n dom.Ref, s *style.Style) palette {
 			edge: disabledGray, lighten: lightenLayer, fill: 0xffcbcbcb, fillEdge: 0xffb1b1b1, track: 0xfffafafa,
 			trackEdge: 0xffd2d2d2, thumb: 0xffcbcbcb}
 	}
+	st := e.controlState(n)
 	a := s.X(e.mem).Paint.AccentColor(s.Color)
 	dark := s.Scheme == style.SchemeDark
-	if a == 0 {
-		a = accentBlue
-		if dark {
-			a = accentDark
-		}
-	}
-	p := palette{accent: a, on: white, gap: white, box: white, edge: edgeGray, fill: a,
-		fillEdge: halfway(a, edgeGray), track: trackFill, trackEdge: 0xffb2b2b2, thumb: a}
+	scheme := 0
 	if dark {
-		p.box, p.edge = fieldDark, edgeDark
+		scheme = 1
 	}
-	if lightColor(a) {
-		const dark, rim = 0xff3b3b3b, 0xff858585
+	auto := a == 0
+	if auto {
+		a = stateAccent[scheme][0]
+	}
+	// Chrome draws the marks and track of a control on an accent that
+	// white shows poorly on in its dark colors, and then moves an
+	// author's accent the dark scheme's way when hovered or pressed.
+	light := lightColor(a)
+	switch {
+	case auto:
+		a = stateAccent[scheme][st]
+	case st == ctlHover:
+		a = shiftLightness(a, -accentShift, dark || light)
+	case st == ctlPress:
+		a = shiftLightness(a, accentShift, dark || light)
+	}
+	edge := stateEdge[scheme][st]
+	p := palette{accent: a, on: white, gap: white, box: white, edge: edge, fill: a, thumb: a}
+	if dark {
+		p.box = fieldDark
+	}
+	if light {
+		const dark = 0xff3b3b3b
+		rim := stateEdge[1][st]
 		p.on, p.gap, p.track, p.trackEdge, p.fillEdge = dark, dark, dark, rim, rim
+	} else {
+		// The track's edge is the light edge at half alpha.
+		p.track = stateFill[st]
+		p.trackEdge, p.fillEdge = overHalf(edge, p.track), overHalf(edge, a)
 	}
 	return p
 }
 
-// halfway is the even blend of opaque colors a and b.
-func halfway(a, b uint32) uint32 {
+// ctlState is the state Chrome's theme paints a control in.
+type ctlState uint8
+
+const (
+	ctlNormal ctlState = iota
+	ctlHover
+	ctlPress
+)
+
+// The colors Chrome's theme paints in each ctlState, in the light scheme
+// and then the dark one: a control's edge, a button's face and edge, an
+// accent color the author leaves to it, and the light track of a range or
+// progress bar.
+var (
+	stateEdge   = [2][3]uint32{{edgeGray, 0xff4f4f4f, 0xff8d8d8d}, {edgeDark, 0xffacacac, 0xff6e6e6e}}
+	buttonFace  = [2][3]uint32{{trackFill, 0xffe5e5e5, 0xfff5f5f5}, {buttonDark, 0xff7b7b7b, 0xff616161}}
+	stateAccent = [2][3]uint32{{accentBlue, 0xffc85c00, 0xffff9337}, {accentDark, 0xffffe6d1, 0xffffa961}}
+	stateFill   = [3]uint32{trackFill, 0xffe5e5e5, 0xfff5f5f5}
+)
+
+// accentShift is how far Chrome moves the HSL lightness of an author's
+// accent color for a control hovered, darker, or pressed, lighter.
+const accentShift = 0.11
+
+// controlState is the state Chrome's theme paints control n in: pressed
+// while the mouse presses it or something in it, else hovered while it is
+// over one. Whether n is disabled, which comes first, is the caller's to
+// know.
+func (e *engine) controlState(n dom.Ref) ctlState {
+	d := e.doc
+	in := func(f dom.Ref) bool {
+		for ; f != 0; f = d.Parent(f) {
+			if f == n {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case n == 0:
+	case in(d.Active):
+		return ctlPress
+	case in(d.Hover):
+		return ctlHover
+	}
+	return ctlNormal
+}
+
+// shiftLightness is opaque color c with its HSL lightness moved by by, or
+// the other way with dark, as Chrome converts colors to HSL and back.
+func shiftLightness(c uint32, by float64, dark bool) uint32 {
+	if dark {
+		by = -by
+	}
+	r, g, b := float32(c&0xff)/255, float32(c>>8&0xff)/255, float32(c>>16&0xff)/255
+	lo, hi := min(r, g, b), max(r, g, b)
+	delta := hi - lo
+	l := (lo + hi) / 2
+	var h, sat float32
+	if c&0xff != c>>8&0xff || c&0xff != c>>16&0xff {
+		dr := ((hi-r)/6 + delta/2) / delta
+		dg := ((hi-g)/6 + delta/2) / delta
+		db := ((hi-b)/6 + delta/2) / delta
+		switch {
+		case r >= g && r >= b:
+			h = db - dg
+		case g >= r && g >= b:
+			h = float32(1.0/3) + dr - db
+		default:
+			h = float32(2.0/3) + dg - dr
+		}
+		if h < 0 {
+			h++
+		} else if h > 1 {
+			h--
+		}
+		if l < 0.5 {
+			sat = delta / (hi + lo)
+		} else {
+			sat = delta / (2 - hi - lo)
+		}
+	}
+	l = float32(min(max(float64(l)+by, 0), 1))
+	round := func(v float32) uint32 { return uint32(min(max(math.Round(float64(v)*255), 0), 255)) }
+	if sat == 0 {
+		v := round(l)
+		return 0xff000000 | v<<16 | v<<8 | v
+	}
+	var t2 float32
+	if l < 0.5 {
+		t2 = float32(l * (1 + sat))
+	} else {
+		t2 = l + sat - float32(l*sat)
+	}
+	t1 := float32(2*l) - t2
+	hue := func(h float32) uint32 {
+		if h < 0 {
+			h++
+		} else if h > 1 {
+			h--
+		}
+		v := t1
+		switch {
+		case float32(h*6) < 1:
+			v = t1 + float32(float32((t2-t1)*h)*6)
+		case float32(h*2) < 1:
+			v = t2
+		case float32(h*3) < 2:
+			v = t1 + float32(float32((t2-t1)*(float32(2.0/3)-h))*6)
+		}
+		return uint32(min(max(math.Round(float64(float32(v*255))), 0), 255))
+	}
+	return 0xff000000 | hue(h-float32(1.0/3))<<16 | hue(h)<<8 | hue(h+float32(1.0/3))
+}
+
+// overHalf is opaque color src at alpha 0x80 over opaque color dst, as
+// Skia blends 8-bit colors: src premultiplied, then dst's share added.
+func overHalf(src, dst uint32) uint32 {
 	c := uint32(0xff000000)
 	for k := 0; k < 24; k += 8 {
-		c |= ((a>>k&0xff + b>>k&0xff) / 2) << k
+		c |= (((src>>k&0xff)*128+127)/255 + ((dst>>k&0xff)*127+127)/255) << k
 	}
 	return c
 }
