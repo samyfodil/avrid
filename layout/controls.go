@@ -153,12 +153,59 @@ func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]floa
 		frac = float32((v - lo) / (hi - lo))
 	}
 	p := e.palette(n, s)
+	if sx := s.X(e.mem); none && sx.Thumb != 0 {
+		e.sliderParts(n, style.Get(e.mem, sx.Track), style.Get(e.mem, sx.Thumb), [4]float32{x, y, w, h}, frac, &p)
+		return
+	}
 	mid := y + h/2
 	tx := x + 8 + float32(frac*max(w-16, 0))
 	if !none {
 		e.bar(snap(b[0])+1, snap(b[0]+b[2])-1, snap(b[1]+b[3]/2-4), snap(tx), &p)
 	}
 	e.disc(float32(snap(tx-8))+8, float32(snap(mid-8))+8, 15, p.thumb)
+}
+
+// sliderParts draws the track and thumb of a range input with no native
+// look and content box c, laid out as Chrome lays out its shadow tree:
+// the track as wide as the content box and centered in it, as tall as
+// its style or else the thumb's margin box; the thumb at its place in the
+// track's content, moved along by the value's fraction of the room the
+// track leaves it. A thumb with its native look is 16px square.
+func (e *engine) sliderParts(n dom.Ref, track, thumb *style.Style, c [4]float32, frac float32, p *palette) {
+	x, y, w, h := c[0], c[1], c[2], c[3]
+	tm, hm := &track.Margin, &thumb.Margin
+	tw := max(w-tm[style.Left]-tm[style.Right], 0)
+	tcw := max(tw-hExtra(track), 0)
+	native := !thumb.X(e.mem).NoAppearance
+	hw, hh := float32(16), float32(16)
+	if !native {
+		hw = specWidth(thumb, tcw)
+		if hw == style.Auto {
+			hw = max(tcw-hm[style.Left]-hm[style.Right]-hExtra(thumb), 0)
+		}
+		mn, mx := minMaxWidth(thumb, tcw)
+		hw = clampTo(hw, mn, mx) + hExtra(thumb)
+		hh = 0
+		if thumb.Height != style.Auto {
+			hh = max(style.Resolve(thumb.Height, thumb.Flags&style.PctHeight != 0, h)-vSizing(thumb), 0)
+		}
+		hh += vExtra(thumb)
+	}
+	tch := hh + hm[style.Top] + hm[style.Bottom]
+	if track.Height != style.Auto && track.Flags&style.PctHeight == 0 {
+		tch = max(track.Height-vSizing(track), 0)
+	}
+	th := max(tch, 0) + vExtra(track)
+	tx := x + tm[style.Left]
+	ty := y + tm[style.Top] + style.LU((h-th-tm[style.Top]-tm[style.Bottom])/2)
+	e.decorate(track, e.background(n, track), tx, ty, tw, th)
+	hx := tx + track.Border[style.Left] + track.Pad[style.Left] + hm[style.Left] + style.LU(frac*(tcw-hw))
+	hy := ty + track.Border[style.Top] + track.Pad[style.Top] + hm[style.Top]
+	if native {
+		e.disc(float32(snap(hx))+8, float32(snap(hy))+8, 15, p.thumb)
+		return
+	}
+	e.decorate(thumb, e.background(n, thumb), hx, hy, hw, hh)
 }
 
 func equalFold(b []byte, s string) bool {

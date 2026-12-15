@@ -968,9 +968,10 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 	c.counterOps(n, a)
 	es := c.style(ref)
 	host := placeholderHost(c.doc, n)
+	rng := c.doc.IsHTML(n, dom.TagInput) && inputType(c.doc, n) == "range"
 	for i := range c.matched.Slice() {
 		m := c.matched.At(i)
-		if m.pseudo == 0 || !c.styles(m) || m.pseudo == css.PseudoPlaceholder && !host {
+		if m.pseudo == 0 || !c.styles(m) || m.pseudo == css.PseudoPlaceholder && !host || slider(m.pseudo) && !rng {
 			continue
 		}
 		plain, shareable = false, false
@@ -1015,7 +1016,34 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 			}
 		}
 	}
+	if rng {
+		for i := range c.matched.Slice() {
+			if slider(c.matched.At(i).pseudo) {
+				ref = c.withSlider(n, ref, f)
+				break
+			}
+		}
+	}
 	return ref, before, later, false
+}
+
+func slider(pseudo uint8) bool {
+	return pseudo == css.PseudoSliderTrack || pseudo == css.PseudoSliderThumb
+}
+
+// withSlider is range input n's style ref with Ext.Track and Ext.Thumb
+// set to the styles of its track and thumb, the thumb inheriting from the
+// track.
+func (c *computer) withSlider(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref {
+	c.cascade(n, c.style(ref), css.PseudoSliderTrack, f)
+	track := c.intern(&c.out)
+	c.cascade(n, c.style(track), css.PseudoSliderThumb, f)
+	thumb := c.intern(&c.out)
+	s := *c.style(ref)
+	x := *s.X(c.mem)
+	x.Track, x.Thumb = track, thumb
+	s.Ext = c.internExt(&x)
+	return c.intern(&s)
 }
 
 // placeholderHost reports whether n shows a placeholder its ::placeholder

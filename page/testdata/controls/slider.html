@@ -1,0 +1,21 @@
+<!doctype html>
+<style>
+body{margin:8px;font:16px/20px "DejaVu Sans"}
+input{display:block;margin:6px 0;width:280px}
+.a{appearance:none;height:8px;background:#ccc}
+.a::-webkit-slider-thumb{appearance:none;width:16px;height:16px;background:#d00;margin-top:-4px}
+.b{appearance:none;background:none;height:20px}
+.b::-webkit-slider-runnable-track{height:6px;background:#36c;border:1px solid #000}
+.b::-webkit-slider-thumb{appearance:none;width:10px;height:20px;background:#090;margin-top:-8px;border:2px solid #fc0}
+.c{appearance:none;height:4px;background:#888;padding:6px 10px;border:1px solid #444;box-sizing:content-box;width:260px}
+.c::-webkit-slider-thumb{appearance:none;width:12px;height:12px;background:#a0a;margin-top:-4px}
+.d{appearance:none;height:10px;background:#eee}
+.d::-webkit-slider-thumb{appearance:none;height:10px;background:#f80}
+</style>
+<input type=range class=a value=0>
+<input type=range class=a value=50>
+<input type=range class=a min=10 max=20 step=0.5 value=13>
+<input type=range class=b value=100>
+<input type=range class=b value=37>
+<input type=range class=c value=80>
+<input type=range class=d value=60>

@@ -158,6 +158,7 @@ input:is([type=checkbox i], [type=radio i]) { box-sizing: border-box }
 input[type=checkbox i] { margin: 3px 3px 3px 4px }
 input[type=radio i] { margin: 3px 3px 0px 5px }
 input[type=range i] { border: initial; padding: initial; margin: 2px; color: #9d968e }
+input[type=range i]::-webkit-slider-runnable-track, input[type=range i]::-webkit-slider-thumb { box-sizing: border-box; display: block }
 input:is([type=submit i], [type=reset i], [type=button i], [type=color i]), button {
   border: 2px outset ButtonBorder; background-color: ButtonFace; color: ButtonText; padding: 1px 6px;
   text-align: center; box-sizing: border-box;
