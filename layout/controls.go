@@ -611,18 +611,19 @@ func (e *engine) repenIcons(c0, c1 int, dx, dy float32) {
 }
 
 // resizeGrip draws a textarea's resize handle, two diagonal strokes, in
-// the bottom right corner of its border box [.., x1)×[.., y1).
+// the bottom right corner of its border box [.., x1)×[.., y1). Blink
+// strokes them in black, with a light line under each in white, at 60%
+// opacity; over the dark field they are those colors as it shows them.
 func (e *engine) resizeGrip(x1, y1 int32, dark bool) {
-	c := uint32(0xff666666)
+	c, light := uint32(0x99000000), uint32(0x99ffffff)
 	if dark {
-		// Each stroke has a light line under it.
-		c = 0xff171717
-		for i := int32(0); i < 6; i++ {
-			e.list.add(CmdRect, x1-3-i, y1-8+i, 1, 1, 0xffb0b0b0, 0)
-		}
-		for i := int32(0); i < 2; i++ {
-			e.list.add(CmdRect, x1-3-i, y1-4+i, 1, 1, 0xffb0b0b0, 0)
-		}
+		c, light = 0xff171717, 0xffb0b0b0
+	}
+	for i := int32(0); i < 6; i++ {
+		e.list.add(CmdRect, x1-3-i, y1-8+i, 1, 1, light, 0)
+	}
+	for i := int32(0); i < 2; i++ {
+		e.list.add(CmdRect, x1-3-i, y1-4+i, 1, 1, light, 0)
 	}
 	for i := int32(0); i < 7; i++ {
 		e.list.add(CmdRect, x1-3-i, y1-9+i, 1, 1, c, 0)

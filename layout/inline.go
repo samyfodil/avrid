@@ -2285,6 +2285,21 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	} else if docIn {
 		e.docLineSel(l, frags, dx, exact, top, above+below)
 	}
+	// boxOf records the box of word or space j: its text fragment's, as
+	// Chrome gives its client rects and hit tests it, its font's ascent
+	// above the exact baseline and descent below.
+	boxOf := func(j int) {
+		f := &frags[j]
+		s := e.style(f.style)
+		m := *e.textOf.At(int(f.src))
+		asc, desc, _ := e.vmetrics(s)
+		y := exact + shift(f.style, s) - asc
+		e.addBox(s, dx+f.x, y, f.w, asc+desc, m, m != 0 && e.doc.Kind(m) != dom.KindText)
+		if m != 0 && e.doc.Kind(m) == dom.KindText {
+			e.wordBox(f, m, top-y, top+above+below-y)
+		}
+	}
+	boxed := -1
 	for i := range frags {
 		f := &frags[i]
 		s := e.style(f.style)
@@ -2311,17 +2326,8 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				nbox = max(nbox, 0)
 			}
 		}
-		// A word's box is its text fragment's, as Chrome gives its client
-		// rects and hit tests it: its font's ascent above the exact
-		// baseline and descent below.
-		if e.hits && (f.kind == itemWord || f.kind == itemSpace) && f.w > 0 {
-			m := *e.textOf.At(int(f.src))
-			asc, desc, _ := e.vmetrics(s)
-			y := exact + shift(f.style, s) - asc
-			e.addBox(s, fx, y, f.w, asc+desc, m, m != 0 && e.doc.Kind(m) != dom.KindText)
-			if m != 0 && e.doc.Kind(m) == dom.KindText {
-				e.wordBox(f, m, top-y, top+above+below-y)
-			}
+		if e.hits && (f.kind == itemWord || f.kind == itemSpace) && f.w > 0 && i != boxed {
+			boxOf(i)
 		}
 		// Chrome paints a text fragment's underline and overline under its
 		// text and its line-through over it, one fragment after the other.
@@ -2400,6 +2406,12 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				y = top
 			case style.VBottom:
 				y = top + above + below - f.h
+			}
+			// The space before it is stored after it, and Chrome paints
+			// its text first.
+			if j := i + 1; e.hits && j < len(frags) && frags[j].kind == itemSpace && frags[j].w > 0 && (frags[j].x < f.x) == (f.level%2 == 0) {
+				boxOf(j)
+				boxed = j
 			}
 			if f.g != 0 {
 				g := e.groups.At(int(f.g))

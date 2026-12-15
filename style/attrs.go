@@ -319,6 +319,10 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		if _, ok := attr("wrap"); ok {
 			s.WhiteSpace = WSPreWrap
 		}
+	case dom.TagTextarea:
+		if v, ok := attr("wrap"); ok && equalFold(v, "off") {
+			s.WhiteSpace = WSPre
+		}
 	}
 }
 

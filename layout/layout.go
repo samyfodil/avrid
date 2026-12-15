@@ -467,9 +467,11 @@ type engine struct {
 	// shapeCut, while set, is the clip shapeTiles fills a shape through.
 	shapeCut *[4]int32
 	// scrolled and scrollers are, with a focus, the commands of what text
-	// areas scroll and the overflow clips the user scrolls.
+	// areas scroll and the overflow clips the user scrolls, and areaBars
+	// the scroll bars of those with a scroll node.
 	scrolled  pagemem.Vec[scrolled]
 	scrollers pagemem.Vec[uint32]
+	areaBars  pagemem.Vec[barLayers]
 }
 
 // glyphSlot is an entry of the page's direct-mapped glyph cache, in front of
@@ -728,6 +730,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 
 		scrolled:  pagemem.NewVec[scrolled](scratch, 0),
 		scrollers: pagemem.NewVec[uint32](scratch, 0),
+		areaBars:  pagemem.NewVec[barLayers](scratch, 0),
 	}
 	if res != nil && res.Rasters != nil {
 		res.Rasters.begin()

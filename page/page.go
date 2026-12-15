@@ -922,6 +922,14 @@ func (p *Page) layOut(sd *styled) error {
 	if sel.On {
 		s := p.selOf(p.node(selAt))
 		s.scroll, s.reveal = list.Scroll, false
+		// A text area the layout scrolled to show the caret stays there.
+		if k := p.scrollerOf(selAt); k != nil && sel.Reveal && [2]int32{k.Left, k.Top} != p.scrolls[selAt] {
+			if p.scrolls == nil {
+				p.scrolls = map[dom.Ref][2]int32{}
+			}
+			p.scrolls[selAt] = [2]int32{k.Left, k.Top}
+			p.boxMoved(selAt)
+		}
 	}
 	p.img = image.RGBA{}
 	if p.view {

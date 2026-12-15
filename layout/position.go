@@ -397,7 +397,7 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 		if k >= 0 {
 			sk = e.list.Scrollers.At(k)
 		}
-		thumbs := e.scrollBars(s, px, py, pw, ph, bs.extent, sk, looks)
+		thumbs := e.scrollBars(s, px, py, pw, ph, bs.extent, sk, looks, false)
 		if sk != nil {
 			sk.thumbs = thumbs
 		}

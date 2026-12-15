@@ -217,9 +217,20 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 			w, h = float32(math.Ceil(float64(mx)))+20, lh+2
 		}
 	case dom.TagTextarea:
+		// It has room for the scroll bars it may show, a vertical one
+		// unless it hides its overflow and a horizontal one if it always
+		// shows it, which those it shows take their room from.
 		avg, _ := e.charWidths(s)
-		w = float32(math.Ceil(float64(avg*float32(e.attrInt(n, "cols", 20))))) + 15
+		w = float32(math.Ceil(float64(avg * float32(e.attrInt(n, "cols", 20)))))
 		h = float32(e.attrInt(n, "rows", 2)) * lh
+		if y := s.OverflowY(); y == style.OverflowScroll || y == style.OverflowAuto {
+			w += s.BarWidth()
+		}
+		if s.OverflowX() == style.OverflowScroll {
+			h += s.BarWidth()
+		}
+		gx, gy := s.Gutters()
+		w, h = max(w-gx, 0), max(h-gy, 0)
 	case dom.TagMeter:
 		w, h = lu(5*s.Size), lu(s.Size)
 	case dom.TagProgress:
@@ -663,42 +674,12 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		e.chevron(x0, y0, bw, bh, s.Border[style.Right], s.Color)
 		return w, h, b
 	case dom.TagTextarea:
+		start := uint32(e.list.Cmds.Len())
+		if bg >= 0 {
+			start = uint32(bg)
+		}
 		e.decorate(s, bg, x0, y0, bw, bh)
-		c0 := e.list.Cmds.Len()
-		base := e.items.Len()
-		e.inSpace = false
-		sel := e.selField(n)
-		if sel {
-			e.areaSel(n, x0, y0)
-		}
-		if vn := d.ValueText(n); vn != 0 {
-			e.collect(vn)
-		} else {
-			for c := d.FirstChild(n); c != 0; c = d.Next(c) {
-				e.collect(c)
-			}
-		}
-		if e.hasContent(base, e.items.Len()) {
-			hb, hasBase := e.base, e.hasBase
-			e.inline(n, cx, cw-15, cy, base, e.items.Len(), false)
-			e.base, e.hasBase = hb, hasBase
-		}
-		e.items.Truncate(base)
-		if sel {
-			e.areaCaret(n, s, cx, cy)
-		}
-		e.clip(c0, cx, cy, cx+cw, cy+ch)
-		// Blink lets the user scroll a text area unless it hides its
-		// overflow, visible taken for auto.
-		if x, y := s.OverflowX(), s.OverflowY(); e.focus != 0 && !e.dry && !(x == style.OverflowHidden && y == style.OverflowHidden) {
-			p := &s.Pad
-			hi := uint32(e.list.Cmds.Len())
-			at := e.mark(cx-p[style.Left], cy-p[style.Top])
-			e.scrolled.Push(scrolled{lo: uint32(c0), hi: hi, at: at, w: p[style.Left] + cw + p[style.Right], h: p[style.Top] + ch + p[style.Bottom]})
-		}
-		if !s.X(e.mem).NoResize {
-			e.resizeGrip(snap(x0+bw), snap(y0+bh), s.Scheme == style.SchemeDark)
-		}
+		e.textArea(n, s, start, x0, y0, bw, bh, cx, cy, cw, ch)
 		return w, h, asc
 	case dom.TagMeter, dom.TagProgress:
 		e.fillBox(bg, x0, y0, bw, bh)

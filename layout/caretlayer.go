@@ -15,15 +15,28 @@ const caretMerge = 10000
 // caretLayer is a layer Chrome puts what it paints in, or a chunk of what it
 // paints: its bounds, the largest rectangle it knows to be opaque in it,
 // whether it draws text, and whether that text is all on that rectangle,
-// true too while it draws none.
+// true too while it draws none. A wall is a layer of cc's own, which takes
+// nothing in, and scroll the text area whose scrolled content a layer
+// began with, which it alone takes in, or -1.
 type caretLayer struct {
-	bounds, opaque [4]int32
-	text, onOpaque bool
+	bounds, opaque       [4]int32
+	text, onOpaque, wall bool
+	scroll               int32
 }
+
+// barLayers is a text area with a scroll node, scroller k and scrolled sc,
+// which Blink paints as a layer of its own, in chunks of its own, from
+// command start: [lo, hi) are its scroll bars, which cc draws as layers of
+// their own, and its corner and resizer, which Blink paints with its
+// background.
+type barLayers struct{ start, lo, hi, k, sc uint32 }
 
 // merge takes guest into p, as Chrome does unless the two together would
 // be too sparse, or would lose LCD text one of them keeps.
 func (p *caretLayer) merge(guest *caretLayer) bool {
+	if p.wall {
+		return false
+	}
 	u := spanRect(p.bounds, guest.bounds)
 	if rectArea(u)-rectArea(p.bounds)-rectArea(guest.bounds) > caretMerge {
 		return false
@@ -43,11 +56,15 @@ func (p *caretLayer) merge(guest *caretLayer) bool {
 	return true
 }
 
-// scrolled is commands [lo, hi) of what a form control scrolls, within
-// its padding box, w×h from the static position marked at at.
+// scrolled is commands [lo, hi) of what text area scroller k, which the
+// user can scroll, scrolls: a chunk as large as its scrollport. With a
+// scroll node, node, only a layer that holds its scroll hit test takes it
+// in, and Blink paints a background under it inset inset px into what it
+// scrolls, which is known to be opaque there, or none if below 0.
 type scrolled struct {
-	lo, hi, at uint32
-	w, h       float32
+	lo, hi, k uint32
+	inset     int32
+	node      bool
 }
 
 // lcd reports whether Chrome draws p's text LCD antialiased: all of p is
@@ -61,9 +78,12 @@ func (p *caretLayer) lcd() bool { return p.onOpaque || containsRect(p.opaque, p.
 // bounds reach the caret's, or a layer over it, goes in a layer over the
 // page's, as does one that layer can take; the rest goes on the page,
 // which keeps LCD text. What the user can scroll is a chunk as large as
-// its scrollport, and Blink knows the native background of a form
-// control to be opaque within its rounded corners only. inClip is the
-// overflow clip of each command as laid out.
+// its scrollport, its text over the background a text area paints under
+// what it scrolls, which its text is on wherever it is scrolled to, and
+// Blink knows the native background of a form control to be opaque within
+// its rounded corners only. The scroll bars of a text area that scrolls
+// are layers that take nothing in, so what reaches them goes over them.
+// inClip is the overflow clip of each command as laid out.
 func (e *engine) grayAfterCaret(inClip []uint32) {
 	if e.caretCmd == 0 {
 		return
@@ -71,7 +91,7 @@ func (e *engine) grayAfterCaret(inClip []uint32) {
 	l := e.list
 	cmds, runs, groups, clips := l.Cmds.Slice(), l.runs.Slice(), e.groups.Slice(), l.Clips.Slice()
 	at := uint32(e.caretCmd - 1)
-	natives, scrolls, scrollers := e.natives.Slice(), e.scrolled.Slice(), e.scrollers.Slice()
+	natives, scrolls, scrollers, bars := e.natives.Slice(), e.scrolled.Slice(), e.scrollers.Slice(), e.areaBars.Slice()
 	slices.Sort(natives)
 	rect := func(c *Cmd) [4]int32 {
 		r := [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H}
@@ -115,36 +135,89 @@ func (e *engine) grayAfterCaret(inClip []uint32) {
 	// draws.
 	var over []caretLayer
 	var glyphs [][]uint32
-	none := caretLayer{bounds: [4]int32{1 << 30, 1 << 30, -1 << 30, -1 << 30}, onOpaque: true}
+	none := caretLayer{bounds: [4]int32{1 << 30, 1 << 30, -1 << 30, -1 << 30}, onOpaque: true, scroll: -1}
 	chunk := none
 	var inChunk []uint32
 	key := [2]uint32{^uint32(0), 0}
+	// hitIn is the layer that holds the background of each text area that
+	// scrolls, with its scroll hit test, -1 for the page, and frame the
+	// one whose background the next chunk is.
+	hitIn := make([]int, len(scrolls))
+	for j := range hitIn {
+		hitIn[j] = -1
+	}
+	frame := -1
 	flush := func() {
 		if chunk.bounds[0] >= chunk.bounds[2] {
 			return
 		}
+		sc := int32(-1)
+		if key[1]&(1<<31) != 0 {
+			b, o := &chunk.bounds, &chunk.opaque
+			*o = [4]int32{max(o[0], b[0]), max(o[1], b[1]), min(o[2], b[2]), min(o[3], b[3])}
+			if j := key[1] &^ (1 << 31); scrolls[j].node {
+				sc = int32(j)
+			}
+		}
 		// The layer over the caret's the chunk goes in, if any: the last
-		// that takes it, or a new one over one it reaches first.
+		// that takes it, or a new one over one it reaches first, or that
+		// what a text area scrolls needs where the page cannot take it.
+		// Only a layer that holds its scroll hit test takes in what a
+		// text area scrolls, and only what it scrolls a layer that began
+		// with it.
+		takes := func(k int) bool {
+			if sc < 0 {
+				return over[k].scroll < 0
+			}
+			return over[k].scroll == sc || hitIn[sc] == k
+		}
 		in := -1
 		for k := len(over) - 1; k >= 0 && in < 0; k-- {
 			switch {
-			case over[k].merge(&chunk):
+			case takes(k) && over[k].merge(&chunk):
 				in = k
 			case overlap(over[k].bounds, chunk.bounds):
 				in = len(over)
 			}
 		}
-		if in < 0 && overlap(caret, chunk.bounds) {
+		if in < 0 && (overlap(caret, chunk.bounds) || sc >= 0 && hitIn[sc] >= 0) {
 			in = len(over)
 		}
 		if in == len(over) {
+			chunk.scroll = sc
 			over, glyphs = append(over, chunk), append(glyphs, nil)
 		}
+		if frame >= 0 && sc < 0 {
+			hitIn[frame] = in
+		}
+		frame = -1
 		if in >= 0 {
 			glyphs[in] = append(glyphs[in], inChunk...)
 		}
 		chunk, inChunk = none, inChunk[:0]
 	}
+	wall := func(r [4]int32) {
+		flush()
+		key[0] = ^uint32(0)
+		if r[0] < r[2] && r[1] < r[3] {
+			over, glyphs = append(over, caretLayer{bounds: r, onOpaque: true, wall: true, scroll: -1}), append(glyphs, nil)
+		}
+	}
+	port := func(r *scrolled) [4]int32 {
+		k := l.Scrollers.At(int(r.k))
+		x, y := l.Port(k)
+		return [4]int32{x, y, x + k.W, y + k.H}
+	}
+	under := func(r *scrolled) [4]int32 {
+		if r.inset < 0 {
+			return [4]int32{}
+		}
+		k := l.Scrollers.At(int(r.k))
+		x, y := l.Port(k)
+		x, y = x-k.Left, y-k.Top
+		return [4]int32{x + r.inset, y + r.inset, x + k.ScrollW - r.inset, y + k.ScrollH - r.inset}
+	}
+	walledBars := -1
 	after := false
 	for _, r := range l.Order.Slice() {
 		for i := r.Lo; i < r.Hi; i++ {
@@ -153,20 +226,47 @@ func (e *engine) grayAfterCaret(inClip []uint32) {
 				after = i == at
 				continue
 			}
+			if j, ok := slices.BinarySearchFunc(bars, i, func(r barLayers, i uint32) int { return cmp.Compare(r.start, i) }); ok {
+				flush()
+				key[0] = ^uint32(0)
+				frame = int(bars[j].sc)
+			}
 			switch c.Kind {
 			case CmdLayer, CmdLayerEnd, CmdXform, CmdBackdrop:
 				flush()
 				key[0] = ^uint32(0)
 				continue
 			}
-			word := c.Kind == CmdBox && e.doc.Kind(dom.Ref(c.Mask)) == dom.KindText && l.Words.At(int(c.Color>>2)).Kind == WordText
+			word := false
+			if c.Kind == CmdBox && e.doc.Kind(dom.Ref(c.Mask)) == dom.KindText {
+				k := l.Words.At(int(c.Color >> 2)).Kind
+				word = k == WordText || k == WordSpace
+			}
 			if !c.Draws() && !word {
 				continue
 			}
-			var b [4]int32
-			if word {
-				b = laidOut(i, [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H})
-			} else {
+			if j, _ := slices.BinarySearchFunc(bars, i+1, func(r barLayers, i uint32) int { return cmp.Compare(r.lo, i) }); j > 0 && i < bars[j-1].hi {
+				if j--; j != walledBars {
+					walledBars = j
+					v, h := l.ScrollBars(l.Scrollers.At(int(bars[j].k)))
+					wall([4]int32{v.X, v.Y, v.X + v.Thick, v.Y + v.Length})
+					wall([4]int32{h.X, h.Y, h.X + h.Length, h.Y + h.Thick})
+				}
+				continue
+			}
+			sc, _ := slices.BinarySearchFunc(scrolls, i+1, func(r scrolled, i uint32) int { return cmp.Compare(r.lo, i) })
+			if sc--; sc >= 0 && i >= scrolls[sc].hi {
+				sc = -1
+			}
+			// What a text area scrolls is painted whole, and its text
+			// known to be on its background where it is, not where it
+			// shows.
+			b := [4]int32{c.X, c.Y, c.X + c.W, c.Y + c.H}
+			switch {
+			case sc >= 0:
+			case word:
+				b = laidOut(i, b)
+			default:
 				b = rect(c)
 			}
 			if b[0] >= b[2] || b[1] >= b[3] {
@@ -176,16 +276,15 @@ func (e *engine) grayAfterCaret(inClip []uint32) {
 			if int(i) < len(inClip) {
 				k[1] = inClip[i]
 			}
-			sc, _ := slices.BinarySearchFunc(scrolls, i+1, func(r scrolled, i uint32) int { return cmp.Compare(r.lo, i) })
-			if sc--; sc >= 0 && i >= scrolls[sc].hi {
-				sc = -1
-			}
 			if sc >= 0 {
 				k[1] = 1<<31 | uint32(sc)
 			}
 			if k != key {
 				flush()
 				key = k
+				if sc >= 0 {
+					chunk.opaque = under(&scrolls[sc])
+				}
 			}
 			chunk.bounds = spanRect(chunk.bounds, b)
 			if int(i) < len(inClip) && inClip[i] != 0 {
@@ -195,10 +294,7 @@ func (e *engine) grayAfterCaret(inClip []uint32) {
 				}
 			}
 			if sc >= 0 {
-				r := &scrolls[sc]
-				m := &cmds[r.at]
-				x, y := float32(m.X)+math.Float32frombits(m.Color), float32(m.Y)+math.Float32frombits(uint32(m.Mask))
-				chunk.bounds = [4]int32{snap(x), snap(y), snap(x + r.w), snap(y + r.h)}
+				chunk.bounds = port(&scrolls[sc])
 			}
 			if e.takeIn(&chunk, c, i, b, natives) {
 				inChunk = append(inChunk, i)

@@ -279,12 +279,21 @@ func (s *fieldSel) setEnds(anchor, caret int) {
 }
 
 // stops are the caret stops of focused text field t, laid out, in px
-// from its border box.
+// from its border box, moved with its content where it scrolls it.
 func (p *Page) stops(t Node) []layout.Stop {
 	if p.Focused() != t || !p.layoutNow() {
 		return nil
 	}
-	return p.list.Stops.Slice()
+	stops := p.list.Stops.Slice()
+	if k := p.scrollerOf(t.ref()); k != nil && (k.Left != 0 || k.Top != 0) {
+		moved := make([]layout.Stop, len(stops))
+		for i, s := range stops {
+			s.X, s.Y = s.X-float32(k.Left), s.Y-float32(k.Top)
+			moved[i] = s
+		}
+		return moved
+	}
+	return stops
 }
 
 // stopOf is the stop the caret is at before byte off: the last there.
@@ -661,7 +670,9 @@ func (p *Page) placeCaret(t Node, x, y float64, extend bool) {
 		anchor = o
 	}
 	s.setEnds(anchor, o)
-	s.goal, s.reveal = math.NaN(), true
+	// Chrome scrolls to the caret as a drag moves it, not where a click
+	// puts it on a line partly out of view.
+	s.goal, s.reveal = math.NaN(), extend
 	p.changed()
 	p.selMoved(s)
 }
