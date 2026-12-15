@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -644,5 +645,55 @@ func TestReclaim(t *testing.T) {
 	r = a.AllocUninit(n, 8)
 	if bytes.Count(p.mem.Slice(r, n), []byte{0}) != n {
 		t.Error("pages given back to the page's memory still hold what they held after a reclaim")
+	}
+}
+
+// TestLiveChurnMemory keeps 200 rows, replacing 10 of them an update:
+// the document keeps its size, so the page's memory must stop growing
+// once it has made a few thousand nodes it no longer has. The Nodes of
+// the rows removed are dropped, and Go's collector runs before each
+// render, as the page keeps every node a Node is held of.
+func TestLiveChurnMemory(t *testing.T) {
+	p, err := Open([]byte(`<body></body>`), Options{Width: 1280, Height: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	body := p.Body()
+	var rows []Node
+	add := func(i int) {
+		d, err := p.CreateElement("div")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.SetInnerHTML(fmt.Sprintf("<b>row</b> <i>%d</i>", i)); err != nil {
+			t.Fatal(err)
+		}
+		if err := body.AppendChild(d); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, d)
+	}
+	for i := range 200 {
+		add(i)
+	}
+	var at200 uint64
+	for u := 1; u <= 1000; u++ {
+		for range 10 {
+			rows[0].Remove()
+			rows[0] = Node{}
+			rows = rows[1:]
+			add(u)
+		}
+		runtime.GC()
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		if u == 200 {
+			at200 = p.mem.Size()
+		}
+	}
+	if p.mem.Size() > at200 {
+		t.Errorf("page memory grew from %d MiB after 200 updates to %d MiB after 1000", at200>>20, p.mem.Size()>>20)
 	}
 }

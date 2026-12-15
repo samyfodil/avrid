@@ -259,11 +259,13 @@ type Page struct {
 	events events
 	// handles hold the nodes Go holds Nodes of. Collect copies the
 	// document into docSpare, then swaps it with docArena; collected is
-	// how many pages the document took after it last did.
-	handles   handles
-	docSpare  pagemem.Arena
-	collected uint32
-	onCollect func(dead []uint32)
+	// how many pages the document took after it last did, and
+	// collectedNodes how many nodes it had then, or once parsed.
+	handles        handles
+	docSpare       pagemem.Arena
+	collected      uint32
+	collectedNodes int
+	onCollect      func(dead []uint32)
 	// onNavigate takes the URL a link the user follows, or a form that
 	// gets, goes to, the target it names and the link or submitter.
 	onNavigate func(from Node, url, target string)
@@ -686,6 +688,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	svgUses(doc, scratch)
 	scratch.Reset()
 	p.Stats.Parse, p.Stats.Nodes = mono.Since(t), doc.Nodes
+	p.collectedNodes = doc.Nodes
 	if err := p.render(); err != nil {
 		return nil, err
 	}

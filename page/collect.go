@@ -7,8 +7,12 @@ import (
 )
 
 // collectFloor is how many pages of memory the document of a live page
-// takes before Render reclaims those of nodes it no longer holds.
-const collectFloor = 64
+// takes before Render reclaims those of nodes it no longer holds, and
+// collectNodeFloor how many nodes it makes.
+const (
+	collectFloor     = 64
+	collectNodeFloor = 4096
+)
 
 // OnCollect sets fn to be called as Collect starts, with the Handles of
 // the nodes no Node is held of any more: a binding forgets them, and lets
@@ -17,7 +21,9 @@ func (p *Page) OnCollect(fn func(dead []uint32)) { p.onCollect = fn }
 
 // Collect reclaims the memory of the nodes the document no longer has
 // and no Node is held of, copying the others to fresh memory. Render
-// collects when the document's memory has doubled since it last did. It
+// collects when the document's memory or the number of nodes it has made
+// has doubled since it last did, as the tables styling and layout keep
+// are sized by that number. It
 // does nothing while a listener or a script the parser runs is running,
 // or for a page of shadow trees.
 func (p *Page) Collect() {
@@ -155,13 +161,13 @@ func (p *Page) Collect() {
 	p.containers.reset()
 	p.content.forward(fwd)
 	p.setList(nil)
-	p.collected = p.docArena.Pages()
+	p.collected, p.collectedNodes = p.docArena.Pages(), p.doc.Nodes
 	p.dirty, p.touchedAll = true, true
 }
 
 // collectDue reports whether Render should Collect first.
 func (p *Page) collectDue() bool {
-	return p.docArena.Pages() > max(2*p.collected, collectFloor)
+	return p.docArena.Pages() > max(2*p.collected, collectFloor) || p.doc.Nodes > max(2*p.collectedNodes, collectNodeFloor)
 }
 
 // Disconnected gives the Handles of the nodes that left the document

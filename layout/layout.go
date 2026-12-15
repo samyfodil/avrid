@@ -679,13 +679,20 @@ func Layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 }
 
 func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, width, height int, res *Resources, fixedShift [][2]int32) (*List, [][2]int32) {
-	f := res.flow()
-	if f != nil {
-		scratch = f.begin(frame)
-	}
 	// Most pages draw fewer than eight commands a node; reserving that up
 	// front saves growing the stream, which copies it into fresh memory.
-	l := &List{Cmds: pagemem.NewVec[Cmd](frame, min(max(8*d.Nodes, 1024), 1<<20)), runs: pagemem.NewVec[run](scratch, 64),
+	// d.Nodes also counts the nodes removed since the document was last
+	// compacted, so a page laid out before reserves a quarter more than
+	// its last layout drew instead.
+	reserve := 8 * d.Nodes
+	f := res.flow()
+	if f != nil {
+		if n := f.l.Cmds.Len(); n > 0 {
+			reserve = n + n/4
+		}
+		scratch = f.begin(frame)
+	}
+	l := &List{Cmds: pagemem.NewVec[Cmd](frame, min(max(reserve, 1024), 1<<20)), runs: pagemem.NewVec[run](scratch, 64),
 		clipCmd: pagemem.NewVec[uint32](scratch, 16), Containers: pagemem.NewVec[ContainerBox](frame, 0),
 		Autos: pagemem.NewVec[AutoBox](frame, 0), Grids: pagemem.NewVec[GridBox](frame, 0), GridTracks: pagemem.NewVec[float32](frame, 0),
 		Scrollers: pagemem.NewVec[Scroller](frame, 0), Width: width, Background: 0xffffffff}
