@@ -150,6 +150,7 @@ input:not([type=range i], [type=checkbox i], [type=radio i]) { overflow: clip !i
 input:is([type=checkbox i], [type=radio i], [type=file i], [type=image i], [type=hidden i]) {
   border: initial; padding: initial; background-color: initial;
 }
+input[type=file i] { color: inherit }
 input:is([type=date i], [type=time i], [type=datetime-local i], [type=month i], [type=week i]) {
   font-family: monospace; padding: 0 0 0 1px;
 }
@@ -168,6 +169,7 @@ input:disabled:not([type=checkbox i], [type=radio i], [type=range i], [type=subm
   [type=button i], [type=color i], [type=file i], [type=image i]), textarea:disabled {
   color: light-dark(#545454, #aaaaaa); background-color: light-dark(#f8f8f8, #3b3b3b);
 }
+input[type=file i]:disabled { color: light-dark(#545454, #aaaaaa) }
 input:is([type=submit i], [type=reset i], [type=button i], [type=color i]):disabled, button:disabled {
   color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3)); background-color: light-dark(#eeeeee, #363636);
 }

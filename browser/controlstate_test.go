@@ -202,3 +202,49 @@ func TestRangeStatesChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestFileStatesChrome moves the mouse over file inputs, light, dark and
+// disabled, onto their buttons and their labels, presses each and moves
+// off, and checks each against Chrome 143's screenshots: the button looks
+// hovered with the mouse over it and pressed while a press that began on
+// it lasts, but not for a press on the label.
+func TestFileStatesChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/states/file.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 200}, map[string]string{"/": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m := p.Mouse()
+	for _, id := range []string{"f", "fd", "fx"} {
+		b, _, err := p.Locator("#" + id).BoundingBox(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y := int(math.Round(b.X)), int(math.Round(b.Y))
+		r := image.Rect(x-6, y-6, x+int(math.Round(b.Width))+6, y+int(math.Round(b.Height))+6)
+		cy := b.Y + b.Height/2
+		// Skia antialiases a button's rounded corners a level or two apart.
+		shot := func(state string) { regionIs(t, p, r, "testdata/states/file-"+id+"-"+state+".png", 2) }
+		must(t, m.Move(ctx, 390, 190))
+		must(t, m.Move(ctx, b.X+20, cy))
+		shot("button")
+		must(t, m.Move(ctx, b.X+150, cy))
+		shot("text")
+		must(t, m.Move(ctx, b.X+20, cy))
+		must(t, m.Down(ctx))
+		shot("pressbutton")
+		must(t, m.Move(ctx, b.X+150, cy))
+		shot("pressoff")
+		must(t, m.Up(ctx))
+		must(t, m.Move(ctx, b.X+150, cy))
+		must(t, m.Down(ctx))
+		shot("presstext")
+		must(t, m.Up(ctx))
+		must(t, m.Move(ctx, 390, 190))
+		shot("away")
+	}
+}

@@ -41,7 +41,8 @@ func (p *Page) slidePress(t Node, x, y float64) bool {
 	t.SetPointerCapture()
 	p.events.sliding = t
 	p.changed()
-	if p.events.thumbHeld = p.onThumb(t, &g, x, y); p.events.thumbHeld {
+	if p.onThumb(t, &g, x, y) {
+		p.events.partHeld = t
 		return false
 	}
 	return p.slideTo(t, x)
@@ -59,33 +60,58 @@ func (p *Page) onThumb(t Node, g *layout.Slider, x, y float64) bool {
 	return x >= hx && x < hx+float64(g.Thumb[0]) && y >= float64(g.Top) && y < float64(g.Top+g.Thumb[1])
 }
 
-// noteThumb notes the mouse at page point (x, y) over element t, which
-// is over its thumb if t is a range input the user can move, for the
-// thumb to look hovered.
-func (p *Page) noteThumb(t Node, x, y float64) {
+// notePart notes the mouse at page point (x, y) over element t, which is
+// over its thumb if t is a range input the user can move, or its button
+// if t is a file input, for that to look hovered.
+func (p *Page) notePart(t Node, x, y float64) {
 	var over Node
 	if t.slidable() {
 		if g, ok := p.sliderOf(t); ok && p.onThumb(t, &g, x, y) {
 			over = t
 		}
+	} else if p.onFileButton(t, x, y) {
+		over = t
 	}
-	if over != p.events.thumb {
-		p.events.thumb = over
+	if over != p.events.part {
+		p.events.part = over
 		p.changed()
 	}
 }
 
-// thumbLook is the range thumbs the mouse is over, or drags, and presses.
-func (p *Page) thumbLook() layout.ThumbState {
+// onFileButton reports whether page point (x, y) is on the button of file
+// input t, one the user can press.
+func (p *Page) onFileButton(t Node, x, y float64) bool {
+	if !t.isHTML() || !p.doc.IsHTML(t.ref(), dom.TagInput) || t.InputType() != "file" || t.Disabled() {
+		return false
+	}
+	r := p.styleOf(t.ref())
+	cx, cy, ok := p.origin(t, true)
+	if r == 0 || !ok {
+		return false
+	}
+	s := style.Get(p.mem, r)
+	_, _, _, h, _ := t.Bounds()
+	ch := h - float64(s.Border[style.Top]+s.Border[style.Bottom]+s.Pad[style.Top]+s.Pad[style.Bottom])
+	if p.shaping.shaper == nil {
+		p.shaping.shaper = layout.NewTextShaper(p.fc, &p.shaping.res, &p.shaping.arena)
+	}
+	by, bw, bh := p.shaping.shaper.FileButton(s, float32(ch))
+	top := cy + float64(by)
+	return x >= cx && x < cx+float64(bw) && y >= top && y < top+float64(bh)
+}
+
+// partLook is the range thumbs and file buttons the mouse is over, or
+// drags, and presses.
+func (p *Page) partLook() layout.PartState {
 	ev := &p.events
 	if s := ev.sliding; !s.IsZero() {
-		var press dom.Ref
-		if ev.thumbHeld {
-			press = s.ref()
-		}
-		return layout.ThumbState{Hover: s.ref(), Press: press}
+		return layout.PartState{Hover: s.ref(), Press: ev.partHeld.ref()}
 	}
-	return layout.ThumbState{Hover: ev.thumb.ref()}
+	l := layout.PartState{Hover: ev.part.ref()}
+	if p.doc.Active != 0 {
+		l.Press = ev.partHeld.ref()
+	}
+	return l
 }
 
 // slideTo moves range input t's thumb to page x, as far as its track
@@ -111,7 +137,7 @@ func (p *Page) slideEnd() {
 	if t.IsZero() {
 		return
 	}
-	p.events.sliding, p.events.thumbHeld = Node{}, false
+	p.events.sliding, p.events.partHeld = Node{}, Node{}
 	t.ReleasePointerCapture()
 	p.changed()
 	p.commitEdit(t)

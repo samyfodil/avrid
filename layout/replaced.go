@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/samyfodil/avrid/css"
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/pagemem"
@@ -137,16 +138,21 @@ type fileLayout struct {
 	btnAsc, asc, h float32
 }
 
-func (e *engine) fileLine(s *style.Style) fileLayout {
+func (e *engine) fileLine(s *style.Style, off bool) fileLayout {
 	l := fileLayout{btn: style.Style{Gen: style.GenSans, Size: s.Size, Weight: 400, Color: s.Color, Scheme: s.Scheme}}
-	if s.Scheme == style.SchemeDark {
+	switch {
+	case off && s.Scheme == style.SchemeDark:
+		l.btn.Color = 0x4dffffff
+	case off:
+		l.btn.Color = 0x4d101010
+	case s.Scheme == style.SchemeDark:
 		l.btn.Color = white
-	} else {
+	default:
 		l.btn.Color = 0xff000000
 	}
 	ba, bd, blh := e.vmetrics(&l.btn)
 	blh = e.fieldLineHeight(&l.btn)
-	l.btnW = e.measure(fileButton, &l.btn) + 16
+	l.btnW = ceil64(e.measure(fileButton, &l.btn)) + 16
 	l.btnH = blh + 6
 	l.btnAsc = 3 + float32(math.Floor(float64((blh-ba-bd)/2))) + ba
 	a, d, lh := e.vmetrics(s)
@@ -154,6 +160,14 @@ func (e *engine) fileLine(s *style.Style) fileLayout {
 	l.asc = max(la, l.btnAsc)
 	l.h = l.asc + max(lh-la, l.btnH-l.btnAsc)
 	return l
+}
+
+// FileButton is where the button of a file input with style s is in its
+// content box, ch tall: y down from its top, from its left, w wide and h
+// tall.
+func (t *TextShaper) FileButton(s *style.Style, ch float32) (y, w, h float32) {
+	l := t.e.fileLine(s, false)
+	return (ch-l.h)/2 + l.asc - l.btnAsc, l.btnW, l.btnH
 }
 
 // label is the text a button-like input shows.
@@ -208,7 +222,7 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		case "file":
 			// LayoutFileUploadControl's default: 34 zeros wide.
 			w = float32(math.Ceil(float64(34 * e.measure([]byte("0"), s))))
-			h = e.fileLine(s).h
+			h = e.fileLine(s, false).h
 		default:
 			w, h = e.fieldWidth(s, e.attrInt(n, "size", 20)), lh
 		}
@@ -594,20 +608,37 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			return w, h, asc
 		case "file":
 			e.decorate(s, bg, x0, y0, bw, bh)
-			c0 := e.list.Cmds.Len()
-			fl := e.fileLine(s)
+			// What overflows it is clipped to its padding box.
+			saved := e.list.clip
+			c := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+			c.X, c.Y = snap(cx-s.Pad[style.Left]), snap(cy-s.Pad[style.Top])
+			c.W = max(snap(cx+cw+s.Pad[style.Right])-c.X, 0)
+			c.H = max(snap(cy+ch+s.Pad[style.Bottom])-c.Y, 0)
+			off := css.Disabled(e.doc, n)
+			fl := e.fileLine(s, off)
 			b := cy + (ch-fl.h)/2 + fl.asc
-			face, edge := uint32(trackFill), uint32(edgeGray)
-			if s.Scheme == style.SchemeDark {
-				face, edge = buttonDark, buttonDark
+			// Its ::file-selector-button is a push button in the native
+			// look, in its own state.
+			dark := s.Scheme == style.SchemeDark
+			k, st := uint8(style.NativeLook|style.NativeButton), ctlNormal
+			face := buttonFace[0][0]
+			if dark {
+				face = buttonFace[1][0]
+			}
+			switch {
+			case off && dark:
+				k, face = k|style.NativeDisabled, trackDark
+			case off:
+				k, face = k|style.NativeDisabled, 0xffeeeeee
+			default:
+				st = e.partState(n)
 			}
 			top := b - fl.btnAsc
-			x0, y0, x1, y1 := snap(cx), snap(top), snap(cx+fl.btnW), snap(top+fl.btnH)
-			e.rect(float32(x0+1), float32(y0+1), float32(x1-x0-2), float32(y1-y0-2), face)
-			e.edge(x0, y0, x1, y1, edge)
+			slot := e.list.add(CmdRect, 0, 0, 0, 0, face, 0)
+			e.native(k, st, dark, 0, slot, snap(cx), snap(top), snap(cx+fl.btnW), snap(top+fl.btnH))
 			e.text(fileButton, &fl.btn, cx+8, b)
 			e.text(fileNone, s, cx+fl.btnW+4, b)
-			e.clip(c0, cx, cy-s.Pad[style.Top], cx+cw, cy+ch+s.Pad[style.Bottom])
+			e.list.clip = saved
 			return w, h, b
 		}
 		e.decorate(s, bg, x0, y0, bw, bh)

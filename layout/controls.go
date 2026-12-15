@@ -391,26 +391,27 @@ func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]floa
 		}
 		e.bar([4]float32{x0 + 1, max(y0, cy-4), x1 - 1, min(y1, cy+4)}, v0, v1, &p)
 	}
-	e.disc(float32(snap(hx))+8, float32(snap(g.Top))+8, 15, e.paletteIn(n, s, e.thumbState(n)).thumb)
+	e.disc(float32(snap(hx))+8, float32(snap(g.Top))+8, 15, e.paletteIn(n, s, e.partState(n)).thumb)
 }
 
-// ThumbState is the range input whose thumb the mouse is over or drags,
-// Hover, and the one whose thumb it pressed, Press.
-type ThumbState struct {
+// PartState is the range input whose thumb, or file input whose button,
+// the mouse is over or drags, Hover, and the one whose thumb or button it
+// pressed, Press.
+type PartState struct {
 	Hover, Press dom.Ref
 }
 
-// thumbState is the state Chrome paints range input n's thumb in, its own
-// element's: pressed if the press was on it, hovered with the mouse over
-// it or dragging it, though the input's track looks hovered or pressed
-// with the mouse anywhere over it.
-func (e *engine) thumbState(n dom.Ref) ctlState {
+// partState is the state Chrome paints range input n's thumb or file
+// input n's button in, its own element's: pressed if the press was on it,
+// hovered with the mouse over it or dragging it, though a range's track
+// looks hovered or pressed with the mouse anywhere over the input.
+func (e *engine) partState(n dom.Ref) ctlState {
 	switch {
 	case e.res == nil:
 		return e.controlState(n)
-	case e.res.Thumb.Press == n:
+	case e.res.Part.Press == n:
 		return ctlPress
-	case e.res.Thumb.Hover == n:
+	case e.res.Part.Hover == n:
 		return ctlHover
 	}
 	return ctlNormal

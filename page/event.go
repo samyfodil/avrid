@@ -155,10 +155,10 @@ type events struct {
 	selecting, sliding, spinning Node
 	spinDown                     bool
 	spinNext                     holdClock
-	// thumb is the range input whose thumb the mouse is over, and
-	// thumbHeld is set while it drags the thumb it pressed.
-	thumb     Node
-	thumbHeld bool
+	// part is the range input whose thumb, or file input whose button,
+	// the mouse is over, and partHeld the one whose thumb or button the
+	// main button pressed.
+	part, partHeld Node
 	// pressing is set while a mouse press moves focus, and pressFocus is
 	// the editing host it focused, whose caret goes to its start only
 	// once the press placed none in it, as in Chrome.
@@ -1522,7 +1522,7 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	}
 	if p.barMouse(x, y, false, false) {
 		p.leave(x, y, m)
-		p.noteThumb(Node{}, x, y)
+		p.notePart(Node{}, x, y)
 		return
 	}
 	if f := p.events.selecting; !f.IsZero() && p.events.held&1 != 0 && p.Focused() == f {
@@ -1534,7 +1534,7 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	}
 	if c, n, fx, fy := p.frameAt(x, y); c != nil {
 		p.moveOver(p.pointerAt(n), x, y, -1, m)
-		p.noteThumb(Node{}, x, y)
+		p.notePart(Node{}, x, y)
 		p.intoFrame(c, m)
 		c.MouseMove(fx, fy, m)
 		return
@@ -1544,7 +1544,7 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	ht := p.targetAt(x, y)
 	pt := p.pointerAt(ht)
 	p.moveOver(pt, x, y, -1, m)
-	p.noteThumb(ht, x, y)
+	p.notePart(ht, x, y)
 	if !pt.IsZero() {
 		pt.Dispatch(p.mouse("pointermove", x, y, -1, m, Node{}, true))
 		if !p.events.noMouse && pt.Dispatch(p.mouse("mousemove", x, y, 0, m, Node{}, true)) {
@@ -1743,6 +1743,10 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	p.events.pointer = true
 	if button == 0 {
 		p.setState(&p.doc.Active, t)
+		p.events.partHeld = Node{}
+		if p.onFileButton(t, x, y) {
+			p.events.partHeld = t
+		}
 	}
 	p.captured(x, y, button, m)
 	t = p.pointerAt(t)
