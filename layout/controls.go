@@ -225,8 +225,8 @@ func (e *engine) numAttr(n dom.Ref, name string, def float64) float64 {
 }
 
 // bar draws the 8px rounded track of a range or progress bar across [x0,
-// x1) from top, filled up to fx.
-func (e *engine) bar(x0, x1, top, fx int32, p *palette) {
+// x1) from top, filled up to fx, or right to left from fx on.
+func (e *engine) bar(x0, x1, top, fx int32, rtl bool, p *palette) {
 	if x1-x0 < 2 {
 		return
 	}
@@ -234,6 +234,25 @@ func (e *engine) bar(x0, x1, top, fx int32, p *palette) {
 	e.shape(x0, top, x1, top+8, &r, p.trackEdge, nil, 0)
 	ri := corners(r[0][0]-1, r[0][0]-1)
 	e.shape(x0+1, top+1, x1-1, top+7, &ri, p.track, nil, 0)
+	if rtl {
+		fx = max(fx, x0)
+		if x1-fx < 2 {
+			return
+		}
+		right := min(4, float32(x1-fx)/2)
+		left := float32(0)
+		if fx < x0+4 {
+			left = min(right, float32(4-(fx-x0)))
+		}
+		fr := corners(left, right)
+		e.shape(fx, top, x1, top+8, &fr, p.fillEdge, nil, 0)
+		fi := corners(max(left-1, 0), max(right-1, 0))
+		e.shape(min(fx+1, x1-1), top+1, x1-1, top+7, &fi, p.fill, nil, 0)
+		if left == 0 {
+			e.list.add(CmdRect, fx, top+1, 1, 6, p.fill, 0)
+		}
+		return
+	}
 	fx = min(fx, x1)
 	if fx-x0 < 2 {
 		return
@@ -257,10 +276,11 @@ func corners(left, right float32) [4][2]float32 {
 	return [4][2]float32{{left, left}, {right, right}, {right, right}, {left, left}}
 }
 
-// slider draws a range input's track, filled up to its thumb, across
-// its border box b (x, y, w, h), and the thumb: a 16px box that travels
-// the width of its content box (x, y, w, h) less its own, snapped to
-// pixels, holding a disc inset half a pixel.
+// slider draws a range input's track across its border box b (x, y, w,
+// h), filled up to its thumb, or from it on for a range right to left,
+// and the thumb where the Slider of its content box (x, y, w, h) puts it,
+// snapped to pixels: a disc inset half a pixel in its 16px box, or the
+// author's parts.
 func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]float32, none bool) {
 	lo, hi := e.numAttr(n, "min", 0), e.numAttr(n, "max", 100)
 	if hi < lo {
@@ -289,32 +309,61 @@ func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]floa
 		frac = float32((v - lo) / (hi - lo))
 	}
 	p := e.palette(n, s)
-	if sx := s.X(e.mem); none && sx.Thumb != 0 {
-		e.sliderParts(n, style.Get(e.mem, sx.Track), style.Get(e.mem, sx.Thumb), [4]float32{x, y, w, h}, frac, &p)
-		return
+	g := SliderIn(e.mem, s, [4]float32{x, y, w, h})
+	hx := g.ThumbX(frac)
+	if g.track != nil {
+		e.decorate(g.track, e.background(n, g.track), g.Track[0], g.Track[1], g.Track[2], g.Track[3])
+		if g.custom {
+			e.decorate(g.thumb, e.background(n, g.thumb), hx, g.Top, g.Thumb[0], g.Thumb[1])
+			return
+		}
+	} else if !none {
+		e.bar(snap(b[0])+1, snap(b[0]+b[2])-1, snap(b[1]+b[3]/2-4), snap(hx+8), g.RTL, &p)
 	}
-	mid := y + h/2
-	tx := x + 8 + float32(frac*max(w-16, 0))
-	if !none {
-		e.bar(snap(b[0])+1, snap(b[0]+b[2])-1, snap(b[1]+b[3]/2-4), snap(tx), &p)
-	}
-	e.disc(float32(snap(tx-8))+8, float32(snap(mid-8))+8, 15, p.thumb)
+	e.disc(float32(snap(hx))+8, float32(snap(g.Top))+8, 15, p.thumb)
 }
 
-// sliderParts draws the track and thumb of a range input with no native
-// look and content box c, laid out as Chrome lays out its shadow tree:
-// the track as wide as the content box and centered in it, as tall as
-// its style or else the thumb's margin box; the thumb at its place in the
-// track's content, moved along by the value's fraction of the room the
-// track leaves it. A thumb with its native look is 16px square.
-func (e *engine) sliderParts(n dom.Ref, track, thumb *style.Style, c [4]float32, frac float32, p *palette) {
+// Slider is where the thumb of a range input travels, as Chrome lays out
+// the input's shadow tree: with the input's native look, or without it
+// but with no style of the author's for its parts, a 16px square thumb
+// across the content box; else its track, as wide as the content box less
+// the track's margins and centered in it, as tall as its style or else
+// the thumb's margin box, and the thumb in the track's content, the size
+// of its style unless it keeps its native look. The thumb moves along by
+// the value's fraction of the room the track leaves it, from the left or,
+// right to left, from the right.
+type Slider struct {
+	// Track is the track's border box, Content the left of its content
+	// and Room the width of its content less the thumb's.
+	Track         [4]float32
+	Content, Room float32
+	// Thumb is the thumb's width and height, Margin its left and right
+	// margins and Top the top of its border box.
+	Thumb, Margin [2]float32
+	Top           float32
+	RTL           bool
+
+	track, thumb *style.Style // the parts' styles, if the author's
+	custom       bool         // whether the thumb drops its native look
+}
+
+// SliderIn is the slider of a range input with style s and content box c.
+func SliderIn(mem *pagemem.Memory, s *style.Style, c [4]float32) Slider {
 	x, y, w, h := c[0], c[1], c[2], c[3]
+	g := Slider{Thumb: [2]float32{16, 16}, RTL: s.RTL()}
+	sx := s.X(mem)
+	if !sx.NoAppearance || sx.Thumb == 0 {
+		g.Track, g.Content, g.Room, g.Top = c, x, max(w-16, 0), y+h/2-8
+		return g
+	}
+	track, thumb := style.Get(mem, sx.Track), style.Get(mem, sx.Thumb)
+	g.track, g.thumb = track, thumb
 	tm, hm := &track.Margin, &thumb.Margin
 	tw := max(w-tm[style.Left]-tm[style.Right], 0)
 	tcw := max(tw-hExtra(track), 0)
-	native := !thumb.X(e.mem).NoAppearance
+	g.custom = thumb.X(mem).NoAppearance
 	hw, hh := float32(16), float32(16)
-	if !native {
+	if g.custom {
 		hw = specWidth(thumb, tcw)
 		if hw == style.Auto {
 			hw = max(tcw-hm[style.Left]-hm[style.Right]-hExtra(thumb), 0)
@@ -334,14 +383,37 @@ func (e *engine) sliderParts(n dom.Ref, track, thumb *style.Style, c [4]float32,
 	th := max(tch, 0) + vExtra(track)
 	tx := x + tm[style.Left]
 	ty := y + tm[style.Top] + style.LU((h-th-tm[style.Top]-tm[style.Bottom])/2)
-	e.decorate(track, e.background(n, track), tx, ty, tw, th)
-	hx := tx + track.Border[style.Left] + track.Pad[style.Left] + hm[style.Left] + style.LU(frac*(tcw-hw))
-	hy := ty + track.Border[style.Top] + track.Pad[style.Top] + hm[style.Top]
-	if native {
-		e.disc(float32(snap(hx))+8, float32(snap(hy))+8, 15, p.thumb)
-		return
+	g.Track = [4]float32{tx, ty, tw, th}
+	g.Content, g.Room = tx+track.Border[style.Left]+track.Pad[style.Left], tcw-hw
+	g.Thumb, g.Margin = [2]float32{hw, hh}, [2]float32{hm[style.Left], hm[style.Right]}
+	g.Top = ty + track.Border[style.Top] + track.Pad[style.Top] + hm[style.Top]
+	return g
+}
+
+// ThumbX is the left of the thumb's border box with the value at
+// fraction frac of the range.
+func (g *Slider) ThumbX(frac float32) float32 {
+	off := style.LU(frac * g.Room)
+	if g.RTL {
+		return g.Content + g.Room - g.Margin[1] - off
 	}
-	e.decorate(thumb, e.background(n, thumb), hx, hy, hw, hh)
+	return g.Content + g.Margin[0] + off
+}
+
+// RatioAt is how far along the room the track gives it, from the left, a
+// press at x puts the thumb, as Blink has it: centered at x, from the
+// left of the track's border box, not its content's. Right to left, the
+// value's fraction of the range is 1 less it.
+func (g *Slider) RatioAt(x float32) float64 {
+	m := g.Margin[0]
+	if g.RTL {
+		m = g.Margin[1]
+	}
+	pos := max(min(style.LU(x)-g.Track[0]-g.Thumb[0]/2-m, g.Room), 0)
+	if g.Room <= 0 {
+		return 0
+	}
+	return float64(pos) / float64(g.Room)
 }
 
 func equalFold(b []byte, s string) bool {

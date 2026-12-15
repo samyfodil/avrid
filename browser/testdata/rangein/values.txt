@@ -1,0 +1,18 @@
+click r +10: r=2 r2=4 rr=50 rs=50 rd=50 n=5 ne= no=5 :: input r=2 Event b c | change r=2 Event b
+click r center: r=50 r2=4 rr=50 rs=50 rd=50 n=5 ne= no=5 :: input r=50 Event b c | change r=50 Event b
+click r center again: r=50 r2=4 rr=50 rs=50 rd=50 n=5 ne= no=5 :: 
+drag r: r=100 r2=4 rr=50 rs=50 rd=50 n=5 ne= no=5 :: input r=79 Event b c | input r=100 Event b c | change r=100 Event b
+click r 37.3: r=26 r2=4 rr=50 rs=50 rd=50 n=5 ne= no=5 :: input r=26 Event b c | change r=26 Event b
+keys r: r=100 r2=4 rr=50 rs=50 rd=50 n=5 ne= no=5 :: input r=25 Event b c | change r=25 Event b | input r=24 Event b c | change r=24 Event b | input r=14 Event b c | change r=14 Event b | input r=0 Event b c | change r=0 Event b | input r=100 Event b c | change r=100 Event b
+click r2 0.55: r=100 r2=6 rr=50 rs=50 rd=50 n=5 ne= no=5 :: input r2=6 Event b c | change r2=6 Event b
+keys r2: r=100 r2=6 rr=50 rs=50 rd=50 n=5 ne= no=5 :: input r2=8 Event b c | change r2=8 Event b | input r2=6 Event b c | change r2=6 Event b | input r2=4 Event b c | change r2=4 Event b | input r2=6 Event b c | change r2=6 Event b
+click rr +20: r=100 r2=6 rr=89 rs=50 rd=50 n=5 ne= no=5 :: input rr=89 Event b c | change rr=89 Event b
+keys rr: r=100 r2=6 rr=0 rs=50 rd=50 n=5 ne= no=5 :: input rr=88 Event b c | change rr=88 Event b | input rr=89 Event b c | change rr=89 Event b | input rr=0 Event b c | change rr=0 Event b
+click rs +30: r=100 r2=6 rr=0 rs=3 rd=50 n=5 ne= no=5 :: input rs=3 Event b c | change rs=3 Event b
+click rs +3: r=100 r2=6 rr=0 rs=0 rd=50 n=5 ne= no=5 :: input rs=0 Event b c | change rs=0 Event b
+click rs 200.6: r=100 r2=6 rr=0 rs=63 rd=50 n=5 ne= no=5 :: input rs=63 Event b c | change rs=63 Event b
+click rd: r=100 r2=6 rr=0 rs=63 rd=50 n=5 ne= no=5 :: 
+keys n: r=100 r2=6 rr=0 rs=63 rd=50 n=6 ne= no=5 :: input n=6 Event b c | change n=6 Event b | input n=7 Event b c | change n=7 Event b | input n=6 Event b c | change n=6 Event b
+tab out: r=100 r2=6 rr=0 rs=63 rd=50 n=6 ne= no=5 :: 
+keys ne: r=100 r2=6 rr=0 rs=63 rd=50 n=6 ne=-2 no=5 :: input ne=-1 Event b c | change ne=-1 Event b | input ne=-2 Event b c | change ne=-2 Event b
+keys no: r=100 r2=6 rr=0 rs=63 rd=50 n=6 ne=-2 no=5 :: 

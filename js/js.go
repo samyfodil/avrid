@@ -2516,7 +2516,7 @@ func (r *Runtime) object(ev *page.Event) *ringEntry {
 	obj, err := r.mkEvent.Call(wjs.Value{}, n(float64(x.id)), r.val(ev.Type), b(ev.Bubbles), b(ev.Cancelable),
 		b(ev.Trusted), n(ev.X-sx), n(ev.Y-sy), n(float64(ev.Button)), n(float64(ev.Buttons)), n(float64(ev.Detail)),
 		n(float64(r.give(ev.RelatedTarget))), r.val(ev.Key), r.val(ev.Code), b(ev.Repeat),
-		b(ev.Alt), b(ev.Ctrl), b(ev.Meta), b(ev.Shift), b(ev.IsComposed()), b(ev.Type == "input" && ev.InputType == "" && !ev.Target.IsTextField()),
+		b(ev.Alt), b(ev.Ctrl), b(ev.Meta), b(ev.Shift), b(ev.IsComposed()), b(ev.Type == "input" && ev.InputType == ""),
 		r.val(ev.Name), n(ev.Elapsed), n(float64(r.give(r.viewOf(ev.Target)))), r.val(ev.OldState), r.val(ev.NewState), n(ev.Stamp),
 		r.val(ev.InputType), r.val(ev.InputData), n(ev.DeltaX), n(ev.DeltaY))
 	if err != nil {

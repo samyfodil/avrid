@@ -1,0 +1,8 @@
+<!doctype html><style>body{margin:8px} input{display:block;margin:4px} #o{width:200px;height:50px;background:#eee}</style>
+<input id=r type=range><div id=o></div>
+<script>
+const log = [];
+for (const t of ['gotpointercapture','lostpointercapture','pointerdown','pointermove','pointerup','mousedown','mousemove','mouseup','click','mouseover','mouseout','input','change','focus','blur'])
+  document.addEventListener(t, e => log.push(t + '@' + (e.target.id || e.target.nodeName) + (t.startsWith('mouse') && t != 'mouseover' && t != 'mouseout' ? '' : '')), true);
+window.res = () => { const s = log.join(' ') + ' :: hover=' + [...document.querySelectorAll(':hover')].map(e => e.id || e.nodeName).join(',') + ' active=' + [...document.querySelectorAll(':active')].map(e => e.id || e.nodeName).join(',') + ' r=' + r.value; log.length = 0; return s; };
+</script>

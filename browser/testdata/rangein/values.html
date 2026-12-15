@@ -1,0 +1,7 @@
+<!doctype html><style>body{margin:8px} input{display:block;margin:4px}</style>
+<input id=r type=range><input id=r2 type=range min=0 max=10 step=2 value=4><input id=rr type=range dir=rtl><input id=rs type=range style="width:300px;padding:0 10px;border:3px solid"><input id=rd type=range disabled><input id=n type=number value=5 min=0 max=7><input id=ne type=number><input id=no type=number value=5 readonly>
+<script>
+const log = [];
+for (const el of document.querySelectorAll('input')) for (const t of ['input', 'change']) el.addEventListener(t, e => log.push(t + ' ' + e.target.id + '=' + e.target.value + ' ' + e.constructor.name + (e.bubbles ? ' b' : '') + (e.composed ? ' c' : '') + (e.cancelable ? ' x' : '')));
+window.res = () => { const s = [...document.querySelectorAll('input')].map(i => i.id + '=' + i.value).join(' ') + ' :: ' + log.join(' | '); log.length = 0; return s; };
+</script>

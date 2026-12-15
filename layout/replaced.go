@@ -194,7 +194,12 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		case "date", "time", "datetime-local", "month", "week":
 			w, h = e.dateSize(n, typ, s, lh)
 		case "range":
+			// The track of the author's, if any, sets its height, with
+			// its margins.
 			w, h = 129, 16
+			if g := SliderIn(e.mem, s, [4]float32{0, 0, w, 0}); g.track != nil {
+				h = max(g.Track[3]+g.track.Margin[style.Top]+g.track.Margin[style.Bottom], 0)
+			}
 		case "image":
 			w, h = e.imageSize(n, s, cw)
 		case "file":
@@ -1189,14 +1194,23 @@ func (e *engine) meter(n dom.Ref, s *style.Style, x, y, w, h float32) {
 	if frac > 0 {
 		fx = x0 + int32(math.Round(frac*float64(x1-x0)))
 	}
+	// Right to left, the value fills the bar from the right.
+	rtl := s.RTL()
 	switch {
 	case !s.X(e.mem).NoAppearance:
-		e.bar(x0, x1, snap(y+(h-8)/2), fx, &p)
+		if rtl {
+			fx = x1 - (fx - x0)
+		}
+		e.bar(x0, x1, snap(y+(h-8)/2), fx, rtl, &p)
 	case d.Tag(n) == dom.TagProgress:
 		// Without its native look a progress bar is its gray bar and
 		// green value, the defaults of their pseudo-elements.
 		e.rect(x, y, w, h, 0xff808080)
-		e.rect(x, y, float32(fx-x0), h, 0xff008000)
+		vx := x
+		if rtl {
+			vx = x + w - float32(fx-x0)
+		}
+		e.rect(vx, y, float32(fx-x0), h, 0xff008000)
 	}
 }
 

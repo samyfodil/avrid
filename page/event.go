@@ -54,6 +54,8 @@ type Event struct {
 	// A toggle event's states before and after, "open" or "closed".
 	OldState, NewState string
 	// An input event's inputType and data, the text it inserts, if any.
+	// One with no inputType is a plain Event, of a control the user set
+	// as a whole.
 	InputType, InputData string
 	// A wheel event's deltas, px.
 	DeltaX, DeltaY float64
@@ -147,8 +149,9 @@ type events struct {
 	// pointer is set once the mouse was pressed, until a key is.
 	pointer bool
 	// selecting is the text field the main button was pressed in, whose
-	// selection the mouse drags.
-	selecting Node
+	// selection the mouse drags, and sliding the range input whose thumb
+	// it drags.
+	selecting, sliding Node
 	// pressing is set while a mouse press moves focus, and pressFocus is
 	// the editing host it focused, whose caret goes to its start only
 	// once the press placed none in it, as in Chrome.
@@ -1528,8 +1531,8 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	p.moveOver(pt, x, y, -1, m)
 	if !pt.IsZero() {
 		pt.Dispatch(p.mouse("pointermove", x, y, -1, m, Node{}, true))
-		if !p.events.noMouse {
-			pt.Dispatch(p.mouse("mousemove", x, y, 0, m, Node{}, true))
+		if !p.events.noMouse && pt.Dispatch(p.mouse("mousemove", x, y, 0, m, Node{}, true)) && pt == p.events.sliding {
+			p.slideTo(pt, x)
 		}
 	}
 	p.dragMoved(x, y, m)
@@ -1735,7 +1738,11 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 			p.events.noMouse = true
 		}
 	}
+	slid := false
 	if p.events.noMouse || t.Dispatch(p.mouse("mousedown", x, y, button, m, Node{}, true)) {
+		if button == 0 && !p.events.noMouse {
+			slid = p.slidePress(t, x, y)
+		}
 		f := t
 		for !f.IsZero() && (f.Type() != ElementNode || !css.Focusable(p.doc, f.ref())) {
 			f = f.Parent()
@@ -1764,7 +1771,7 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 				}
 				p.events.selecting = f
 				p.mouseSelected(f)
-			case !t.IsTextField() && p.onEdit != nil:
+			case !t.IsTextField() && p.onEdit != nil && p.events.sliding.IsZero():
 				p.events.docSelecting = p.pressEdit(t, x, y, m.Shift, p.events.clicks)
 			}
 		}
@@ -1775,6 +1782,11 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	}
 	if button == 2 {
 		t.Dispatch(p.mouse("contextmenu", x, y, button, m, Node{}, true))
+	}
+	// The thumb moved under the mouse, which in Chrome hands the pointer
+	// to the range then.
+	if slid {
+		p.captured(x, y, button, m)
 	}
 }
 
@@ -1842,6 +1854,9 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		if !p.events.noMouse {
 			t.Dispatch(p.mouse("mouseup", x, y, button, m, Node{}, true))
 		}
+	}
+	if button == 0 {
+		p.slideEnd()
 	}
 	if button == 0 && p.events.docSelecting {
 		p.events.docSelecting = false
@@ -2152,6 +2167,9 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 	}
 	if h := t.EditingHost(); !h.IsZero() && p.onEdit != nil {
 		p.editKey(t, h, key, code, repeat, m)
+		return
+	}
+	if p.slideKey(t, key) || p.spinKey(t, key, m) {
 		return
 	}
 	text, del := "", 0

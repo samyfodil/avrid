@@ -1,0 +1,8 @@
+move in: mouseover@r pointermove@r mousemove@r :: hover=HTML,BODY,r active= r=50
+down: pointerdown@r mousedown@r input@r focus@r gotpointercapture@r :: hover=HTML,BODY,r active=HTML,BODY,r r=11
+move along: pointermove@r mousemove@r input@r :: hover=HTML,BODY,r active=HTML,BODY,r r=46
+move onto o: pointermove@r mousemove@r input@r :: hover=HTML,BODY,r active=HTML,BODY,r r=78
+up on o: pointerup@r mouseup@r change@r lostpointercapture@r click@r mouseout@r mouseover@o :: hover=HTML,BODY,o active= r=78
+move o: pointermove@o mousemove@o :: hover=HTML,BODY,o active= r=78
+down on thumb: mouseout@o mouseover@r pointermove@r mousemove@r pointerdown@r mousedown@r :: hover=HTML,BODY,r active=HTML,BODY,r r=78
+up: gotpointercapture@r pointerup@r mouseup@r lostpointercapture@r click@r :: hover=HTML,BODY,r active= r=78
