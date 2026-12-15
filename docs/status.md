@@ -70,7 +70,8 @@ WebGL is WebGL 1; there is no WebGL 2 context. Cube maps sample, but framebuffer
 textures and renderbuffers only, not into a face of a cube map, and stencil tests do nothing.
 `OES_texture_float_linear` is offered only where the GPU backend can filter 32-bit floats, which
 wgpu's Vulkan, Metal and D3D12 backends do not report yet, so pages sample their float textures
-nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A canvas drawn
+nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A matrix
+attribute (`attribute mat4`) is fed its first column only. A canvas drawn
 rotated or skewed drops the color its drawing buffer holds at alpha 0, which Chrome adds to the
 page. WebGPU has no query sets, render bundles, or compute passes and
 pipelines.
@@ -180,6 +181,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
   second glyph falls in a class-based pair's default class, as Liberation Sans kerns T before a
   space, is applied across a space where Chrome leaves it out.
+- `overflow-wrap` and `word-break` are not implemented: a word wider than its line overflows it
+  where Chrome breaks it, as `overflow-wrap: anywhere` asks.
 - Animated GIF, APNG and WebP images show their first frame.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them
   ([html-parity.md](html-parity.md)).
