@@ -60,6 +60,9 @@ jobs:
       - name: The system fonts the references were made with
         if: runner.os == 'Linux'
         run: |
+          # Only Ubuntu's archive is needed; an outage of the image's Microsoft repos
+          # fails apt-get update.
+          sudo rm -f $(grep -rl packages.microsoft.com /etc/apt/sources.list.d)
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-noto-cjk fonts-dejavu-core
       - run: go install gotest.tools/gotestsum@v1.13.0
@@ -92,6 +95,9 @@ jobs:
           go-version: stable
       - name: The system fonts the references were made with
         run: |
+          # Only Ubuntu's archive is needed; an outage of the image's Microsoft repos
+          # fails apt-get update.
+          sudo rm -f $(grep -rl packages.microsoft.com /etc/apt/sources.list.d)
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-noto-cjk fonts-dejavu-core
       - run: go install gotest.tools/gotestsum@v1.13.0
