@@ -74,8 +74,11 @@ nearest there. An array of samplers takes constant indices, as the loops three.j
 attribute (`attribute mat4`) is fed its first column only. A canvas drawn
 rotated or skewed drops the color its drawing buffer holds at alpha 0, which Chrome adds to the
 page. WebGPU's occlusion queries resolve every query as having drawn, as wgpu has no occlusion
-queries, and `copyExternalImageToTexture` copies images, canvases, image bitmaps and image data
-but not video.
+queries, and on a device without timestamp queries, as wgpu's Metal backend is, a pass's
+timestamps are the times it was recorded rather than run. `copyExternalImageToTexture` copies
+images, canvases, image bitmaps and image data but not video. On macOS, WebGPU draws a point
+list's points at sizes Metal leaves undefined, and a shader that takes the `distance` of two
+scalars fails to compile: both are bugs in gogpu's translation to Metal.
 
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
 and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML

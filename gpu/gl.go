@@ -140,11 +140,12 @@ type gpuDevice struct {
 	name string
 	// cpu is set for a device that runs on the CPU, as the software
 	// rasterizer and lavapipe do.
-	cpu bool
-	err error
+	cpu     bool
+	backend gputypes.Backend
+	err     error
 }
 
-var webGLDevice, composeDevice gpuDevice
+var webGLDevice, webGPUDevice, composeDevice gpuDevice
 
 // Backend names the device the contexts draw with, once made.
 var Backend string
@@ -160,6 +161,25 @@ func device() (*wgpu.Device, error) {
 		Backend = d.name
 	})
 	return d.dev, d.err
+}
+
+// webgpuDevice is the device a page's WebGPU draws with: WebGL's, unless
+// that runs on the CPU while a GPU is there through Metal or Direct3D 12,
+// whose backends run WebGPU's WGSL though not the SPIR-V WebGL's shaders
+// are compiled to.
+func webgpuDevice() (*gpuDevice, error) {
+	_, err := device()
+	d := &webGPUDevice
+	d.once.Do(func() {
+		if err != nil || !webGLDevice.cpu || os.Getenv("AVRID_GPU") != "" || !mayHaveGPU() {
+			return
+		}
+		d.open(true, gputypes.BackendsMetal, gputypes.BackendsDX12)
+	})
+	if d.dev != nil {
+		return d, nil
+	}
+	return &webGLDevice, err
 }
 
 // composeMu guards composeDevice, which is made again once lost.
@@ -237,6 +257,7 @@ func (d *gpuDevice) openOn(b gputypes.Backends, hardware bool) error {
 		return err
 	}
 	d.name = info.Name + " (" + info.Backend.String() + ")"
+	d.backend = info.Backend
 	d.inst = inst
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/gogpu/gputypes"
 	"github.com/gogpu/naga/ir"
@@ -31,16 +32,20 @@ var storageFormats = map[ir.StorageFormat]gputypes.TextureFormat{
 // maxQueries is the most queries a query set has.
 const maxQueries = 4096
 
-// querySet is a GPUQuerySet: of timestamps, or of occlusion queries, set
-// nil, which wgpu does not run, so that each resolves as one sample drawn.
+// querySet is a GPUQuerySet: of timestamps, which the device takes in set
+// or, where it cannot, passes write to stamps as they are recorded; or of
+// occlusion queries, both nil, which wgpu does not run, so that each
+// resolves as one sample drawn.
 type querySet struct {
-	set   *wgpu.QuerySet
-	count uint32
+	set    *wgpu.QuerySet
+	stamps *wgpu.Buffer
+	count  uint32
 }
 
-// Timestamps is whether the device offers 'timestamp-query', whose
-// timestamps it gives in nanoseconds.
-func (g *WebGPU) Timestamps() bool {
+// timesPasses reports whether the device times passes itself, in
+// nanoseconds. Pages have 'timestamp-query' either way, as Chrome offers
+// it on every backend.
+func (g *WebGPU) timesPasses() bool {
 	return g.dev.Features().Contains(gputypes.FeatureTimestampQuery) && g.dev.Queue().GetTimestampPeriod() == 1
 }
 
@@ -51,8 +56,12 @@ func (g *WebGPU) CreateQuerySet(typ string, count uint32) (uint32, error) {
 	}
 	switch typ {
 	case "timestamp":
-		if !g.Timestamps() {
-			return 0, errors.New("webgpu: timestamp queries need the 'timestamp-query' feature")
+		if !g.timesPasses() {
+			b, err := g.dev.CreateBuffer(&wgpu.BufferDescriptor{Size: uint64(max(count, 1)) * 8, Usage: wgpu.BufferUsageCopySrc | wgpu.BufferUsageCopyDst})
+			if err != nil {
+				return 0, err
+			}
+			return g.add(&querySet{stamps: b, count: count}), nil
 		}
 		s, err := g.dev.CreateQuerySet(&wgpu.QuerySetDescriptor{Type: wgpu.QueryTypeTimestamp, Count: count})
 		if err != nil {
@@ -80,15 +89,46 @@ func (g *WebGPU) CreateQuerySet(typ string, count uint32) (uint32, error) {
 	return 0, fmt.Errorf("webgpu: no query type %q", typ)
 }
 
-func (g *WebGPU) timestamps(id uint32) (*wgpu.QuerySet, error) {
-	q, err := get[*querySet](g, id)
+// passTimes is the query set a pass's timestampWrites tw name: set, one
+// the device times, or stamped, one it cannot, whose query for the pass's
+// beginning it stamps now.
+func (g *WebGPU) passTimes(tw *timestampWrites) (set *wgpu.QuerySet, stamped *querySet, err error) {
+	if tw == nil {
+		return nil, nil, nil
+	}
+	q, err := get[*querySet](g, tw.QuerySet)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if q.set == nil {
-		return nil, errors.New("webgpu: timestampWrites take a query set of type 'timestamp'")
+	switch {
+	case q.set != nil:
+		return q.set, nil, nil
+	case q.stamps != nil:
+		return nil, q, g.stamp(q, tw.BeginningOfPassWriteIndex)
 	}
-	return q.set, nil
+	return nil, nil, errors.New("webgpu: timestampWrites take a query set of type 'timestamp'")
+}
+
+// passEnds stamps the query for the end of a pass that wrote to query set
+// q, if the device cannot time it.
+func (g *WebGPU) passEnds(q *querySet, tw *timestampWrites) error {
+	if q == nil {
+		return nil
+	}
+	return g.stamp(q, tw.EndOfPassWriteIndex)
+}
+
+// stamp writes the time now as query i of q: from when the page's WebGPU
+// began, in nanoseconds, its low 16 bits cleared as Dawn quantizes
+// timestamps for Chrome. The queue writes it before the commands it
+// submits next, which resolve it.
+func (g *WebGPU) stamp(q *querySet, i *uint32) error {
+	if i == nil || *i >= q.count {
+		return nil
+	}
+	var b [8]byte
+	binary.LittleEndian.PutUint64(b[:], uint64(time.Since(g.epoch).Nanoseconds())&^0xffff)
+	return g.dev.Queue().WriteBuffer(q.stamps, uint64(*i)*8, b[:])
 }
 
 // resolve resolves queries a[1] on of query set a[0], a[2] of them, into
@@ -109,22 +149,25 @@ func (g *WebGPU) resolve(enc *wgpu.CommandEncoder, a []uint64) error {
 	if uint64(first)+uint64(count) > uint64(q.count) {
 		return errors.New("webgpu: resolveQuerySet reads past the end of the query set")
 	}
-	if q.set != nil {
+	switch {
+	case q.set != nil:
 		enc.ResolveQuerySet(q.set, first, count, dst, a[4])
-		return nil
+	case q.stamps != nil:
+		enc.CopyBufferToBuffer(q.stamps, uint64(first)*8, dst, a[4], uint64(count)*8)
+	default:
+		enc.CopyBufferToBuffer(g.drawn, 0, dst, a[4], uint64(count)*8)
 	}
-	enc.CopyBufferToBuffer(g.drawn, 0, dst, a[4], uint64(count)*8)
 	return nil
 }
 
 func (g *WebGPU) computePass(enc *wgpu.CommandEncoder, c command) error {
 	desc := &wgpu.ComputePassDescriptor{}
-	if tw := c.TimestampWrites; tw != nil {
-		q, err := g.timestamps(tw.QuerySet)
-		if err != nil {
-			return err
-		}
-		desc.TimestampWrites = &wgpu.ComputePassTimestampWrites{QuerySet: q, BeginningOfPassWriteIndex: tw.BeginningOfPassWriteIndex,
+	set, stamped, err := g.passTimes(c.TimestampWrites)
+	if err != nil {
+		return err
+	}
+	if tw := c.TimestampWrites; set != nil {
+		desc.TimestampWrites = &wgpu.ComputePassTimestampWrites{QuerySet: set, BeginningOfPassWriteIndex: tw.BeginningOfPassWriteIndex,
 			EndOfPassWriteIndex: tw.EndOfPassWriteIndex}
 	}
 	p, err := enc.BeginComputePass(desc)
@@ -137,7 +180,10 @@ func (g *WebGPU) computePass(enc *wgpu.CommandEncoder, c command) error {
 			return err
 		}
 	}
-	return p.End()
+	if err := p.End(); err != nil {
+		return err
+	}
+	return g.passEnds(stamped, c.TimestampWrites)
 }
 
 func (g *WebGPU) computeCommand(p *wgpu.ComputePassEncoder, cmd args) error {
@@ -342,6 +388,9 @@ func (g *WebGPU) CopyExternal(id, mip uint32, origin [3]uint32, pix []byte, stri
 				}
 			}
 		}
+	}
+	if err := g.cleared(t); err != nil {
+		return err
 	}
 	return g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.t, MipLevel: mip, Origin: wgpu.Origin3D{X: origin[0], Y: origin[1], Z: origin[2]}},
 		out, &wgpu.ImageDataLayout{BytesPerRow: uint32(w * size), RowsPerImage: uint32(h)}, &wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1})

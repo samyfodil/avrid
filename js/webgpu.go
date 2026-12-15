@@ -89,13 +89,9 @@ func (r *Runtime) webgpuHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		canvas := func() *gpu.Canvas { return r.gpuCanvas[u(1)] }
 		switch op {
 		case "adapter":
-			return r.val(gpu.Backend), nil
+			return r.val(g.Backend), nil
 		case "features":
-			fs := []any{}
-			if g.Timestamps() {
-				fs = append(fs, "timestamp-query")
-			}
-			return r.val(fs), nil
+			return r.val([]any{"timestamp-query"}), nil
 		case "shader":
 			return id(g.CreateShaderModule(str(1)))
 		case "buffer":

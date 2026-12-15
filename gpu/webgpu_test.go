@@ -4,7 +4,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/gogpu/wgpu"
 )
 
 const triangleWGSL = `
@@ -90,4 +94,96 @@ func f32bytes(fs ...float32) []byte {
 		out = binary.LittleEndian.AppendUint32(out, math.Float32bits(f))
 	}
 	return out
+}
+
+// TestWebGPUStampedTimestamps times a compute pass and an empty render
+// pass with a timestamp query set of a device that cannot take them: each
+// pass stamps its beginning and end as it is recorded, quantized as Dawn
+// does, and resolveQuerySet copies them out in order.
+func TestWebGPUStampedTimestamps(t *testing.T) {
+	g, err := NewWebGPU()
+	if err != nil {
+		t.Skip(err)
+	}
+	defer g.Close()
+	b, err := g.dev.CreateBuffer(&wgpu.BufferDescriptor{Size: 32, Usage: wgpu.BufferUsageCopySrc | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs := g.add(&querySet{stamps: b, count: 4})
+	dst, err := g.CreateBuffer(32, 0x200|0x4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := g.CreateBuffer(32, 0x1|0x8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := g.Configure("bgra8unorm", 0x10, false)
+	tex, err := c.Current(8, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := g.CreateView(tex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Microsecond)
+	if err := g.Submit([]string{fmt.Sprintf(`[
+		{"Op":"compute","TimestampWrites":{"QuerySet":%[1]d,"BeginningOfPassWriteIndex":0,"EndOfPassWriteIndex":1},"Cmds":[]},
+		{"Op":"pass","Color":[{"View":%[3]d,"LoadOp":"clear","StoreOp":"store"}],
+			"TimestampWrites":{"QuerySet":%[1]d,"BeginningOfPassWriteIndex":2,"EndOfPassWriteIndex":3},"Cmds":[]},
+		{"Op":"resolveQuerySet","Args":[%[1]d,0,4,%[2]d,0]},
+		{"Op":"copyBufferToBuffer","Args":[%[2]d,0,%[4]d,0,32]}]`, qs, dst, view, out)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := g.ReadBuffer(out, 0, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last uint64
+	for i := range 4 {
+		v := binary.LittleEndian.Uint64(got[8*i:])
+		if v == 0 || v&0xffff != 0 || v < last {
+			t.Fatalf("timestamp %d is %#x after %#x", i, v, last)
+		}
+		last = v
+	}
+}
+
+// TestWebGPUWriteAfterClear writes a texture made zero by a clear pass, a
+// render attachment, as three.js fills its textures, and reads it back.
+func TestWebGPUWriteAfterClear(t *testing.T) {
+	g, err := NewWebGPU()
+	if err != nil {
+		t.Skip(err)
+	}
+	defer g.Close()
+	t.Log(g.Backend)
+	tex, err := g.CreateTexture(`{"format":"rgba8unorm","size":[64,64,1],"mipLevelCount":3,"usage":23}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make([]byte, 64*64*4)
+	for i := range want {
+		want[i] = byte(i*7 + 1)
+	}
+	if err := g.WriteTexture(tex, 0, [3]uint32{}, want, 0, 256, 64, [3]uint32{64, 64, 1}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := g.CreateBuffer(uint64(len(want)), 0x1|0x8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Submit([]string{fmt.Sprintf(`[{"Op":"copyTextureToBuffer","Src":{"Texture":%d},
+		"Dst":{"Buffer":%d,"BytesPerRow":256,"RowsPerImage":64},"Size":[64,64,1]}]`, tex, out)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := g.ReadBuffer(out, 0, uint64(len(want)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("read back %v, want %v", got[:16], want[:16])
+	}
 }
