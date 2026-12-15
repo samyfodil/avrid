@@ -384,7 +384,7 @@ func TestNoVaryings(t *testing.T) {
 				t.Fatal(err)
 			}
 			if sw {
-				g.dev = soft.dev
+				g.dev, g.cpu = soft.dev, true
 			}
 			p := linkTest(t, g, vs, c.fs)
 			if i, e, ok := g.UniformLocation(p, "u"); ok {
@@ -402,5 +402,92 @@ func TestNoVaryings(t *testing.T) {
 			}
 			g.Close()
 		}
+	}
+}
+
+// TestAttributeFormats checks attributes no vertex format reads as they
+// are, on the device tests draw with and on the software rasterizer: a
+// vec4 fed fewer components takes the rest from (0, 0, 0, 1), bytes and
+// shorts of one or three components or not normalized convert as GL
+// converts them, and an instanced one steps by its divisor.
+func TestAttributeFormats(t *testing.T) {
+	var soft gpuDevice
+	if err := soft.openOn(gputypes.BackendsSoftware, false); err != nil {
+		t.Fatal(err)
+	}
+	defer soft.inst.Release()
+	defer soft.dev.Release()
+	const fs = "precision mediump float; varying vec4 v; void main(){gl_FragColor=v;}"
+	tri := floats(-1, -1, 3, -1, -1, 3)
+	cases := []struct {
+		name, vs string
+		size     int
+		typ      uint32
+		norm     bool
+		data     []byte
+		want     [4]byte
+	}{
+		{"vec4 from 2 floats", "v=vec4(a.z, a.w, 0., 1.);", 2, Float, false, floats(0.5, 0.5, 0.5, 0.5, 0.5, 0.5), [4]byte{0, 255, 0, 255}},
+		{"3 normalized bytes", "v=a;", 3, UnsignedByte, true, []byte{255, 0, 128, 7, 255, 0, 128, 7, 255, 0, 128, 7}, [4]byte{255, 0, 128, 255}},
+		{"1 unnormalized short", "v=vec4(a.x/600., a.y, a.z, a.w);", 1, UnsignedShort, false, []byte{44, 1, 44, 1, 44, 1}, [4]byte{128, 0, 0, 255}},
+		{"1 normalized byte", "v=vec4(-a.x, a.y, 0., 1.);", 1, Byte, true, []byte{0x81, 0x81, 0x81, 0x81}, [4]byte{255, 0, 0, 255}},
+		{"3 unnormalized bytes", "v=vec4(a.xyz/255., a.w);", 3, UnsignedByte, false, []byte{51, 102, 204, 9, 51, 102, 204, 9, 51, 102, 204, 9}, [4]byte{51, 102, 204, 255}},
+	}
+	for _, sw := range []bool{false, true} {
+		for _, c := range cases {
+			g, err := New(8, 8, Attributes{Alpha: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sw {
+				g.dev, g.cpu = soft.dev, true
+			}
+			p := linkTest(t, g, "attribute vec2 p; attribute vec4 a; varying vec4 v; void main(){"+c.vs+" gl_Position=vec4(p,0.,1.);}", fs)
+			pos, al := g.AttribLocation(p, "p"), g.AttribLocation(p, "a")
+			g.BindBuffer(ArrayBuffer, g.CreateBuffer())
+			g.BufferData(ArrayBuffer, tri, 0)
+			g.EnableVertexAttrib(pos, true)
+			g.VertexAttribPointer(pos, 2, Float, false, 0, 0)
+			g.BindBuffer(ArrayBuffer, g.CreateBuffer())
+			g.BufferData(ArrayBuffer, c.data, 0)
+			g.EnableVertexAttrib(al, true)
+			stride := 0
+			if c.typ != Float && c.size == 3 {
+				stride = 4
+			}
+			g.VertexAttribPointer(al, c.size, c.typ, c.norm, stride, 0)
+			g.ClearColor(0, 0, 1, 1)
+			g.Clear(ColorBufferBit)
+			g.Draw(Triangles, 0, 3, false, 0, 1)
+			if got := [4]byte(g.ReadPixels(4, 4, 1, 1, UnsignedByte)); got != c.want || g.Error() != NoError {
+				t.Errorf("software %v, %s: %v, want %v", sw, c.name, got, c.want)
+			}
+			g.Close()
+		}
+		// Four instances of a triangle over the target, the color of each
+		// from an instanced attribute of divisor 2: the last is the second.
+		g, err := New(8, 8, Attributes{Alpha: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sw {
+			g.dev, g.cpu = soft.dev, true
+		}
+		p := linkTest(t, g, "attribute vec2 p; attribute vec4 a; varying vec4 v; void main(){v=a; gl_Position=vec4(p,0.,1.);}", fs)
+		pos, al := g.AttribLocation(p, "p"), g.AttribLocation(p, "a")
+		g.BindBuffer(ArrayBuffer, g.CreateBuffer())
+		g.BufferData(ArrayBuffer, tri, 0)
+		g.EnableVertexAttrib(pos, true)
+		g.VertexAttribPointer(pos, 2, Float, false, 0, 0)
+		g.BindBuffer(ArrayBuffer, g.CreateBuffer())
+		g.BufferData(ArrayBuffer, floats(1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1), 0)
+		g.EnableVertexAttrib(al, true)
+		g.VertexAttribPointer(al, 4, Float, false, 0, 0)
+		g.VertexAttribDivisor(al, 2)
+		g.Draw(Triangles, 0, 3, false, 0, 4)
+		if got := [4]byte(g.ReadPixels(4, 4, 1, 1, UnsignedByte)); got != [4]byte{0, 255, 0, 255} {
+			t.Errorf("software %v, divisor 2: %v, want green", sw, got)
+		}
+		g.Close()
 	}
 }

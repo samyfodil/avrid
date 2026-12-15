@@ -528,6 +528,16 @@ type GL struct {
 	clr               *clearer
 	idxScratch        *wgpu.Buffer
 	idxScratchSize    uint64
+	// vtxScratch hold the attributes a draw converts (repack).
+	vtxScratch []scratchBuffer
+	repacked   []byte
+	// cpu is set where the device runs on the CPU.
+	cpu bool
+}
+
+type scratchBuffer struct {
+	buf  *wgpu.Buffer
+	size int
 }
 
 // New makes a context with a w×h drawing buffer. The device and the
@@ -574,7 +584,7 @@ func (g *GL) open() bool {
 			g.fail(OutOfMemory)
 			return false
 		}
-		g.dev = d
+		g.dev, g.cpu = d, webGLDevice.cpu
 	}
 	if g.color == nil {
 		if err := g.alloc(); err != nil {
@@ -669,7 +679,10 @@ func (g *GL) Close() {
 	if g.idxScratch != nil {
 		g.idxScratch.Release()
 	}
-	g.buffers, g.textures, g.programs, g.attribs, g.idxScratch = map[uint32]*buffer{}, map[uint32]*texture{}, map[uint32]*progObj{}, [16]attrib{}, nil
+	for _, s := range g.vtxScratch {
+		s.buf.Release()
+	}
+	g.buffers, g.textures, g.programs, g.attribs, g.idxScratch, g.vtxScratch = map[uint32]*buffer{}, map[uint32]*texture{}, map[uint32]*progObj{}, [16]attrib{}, nil, nil
 }
 
 // release releases what l holds on the device.
@@ -1697,7 +1710,13 @@ var blendOp = map[uint32]gputypes.BlendOperation{FuncAdd: gputypes.BlendOperatio
 	Min: gputypes.BlendOperationMin, Max: gputypes.BlendOperationMax,
 	FuncReverseSubtract: gputypes.BlendOperationReverseSubtract}
 
+// vertexFormat is the vertex format that reads attribute a as it is, and
+// the size of an element; false if there is none, as for a byte or short
+// one of one or three components, or one not normalized.
 func vertexFormat(a *attrib) (gputypes.VertexFormat, int, bool) {
+	if a.typ != Float && a.size%2 != 0 {
+		return 0, 0, false
+	}
 	switch a.typ {
 	case Float:
 		return [...]gputypes.VertexFormat{gputypes.VertexFormatFloat32, gputypes.VertexFormatFloat32x2, gputypes.VertexFormatFloat32x3, gputypes.VertexFormatFloat32x4}[a.size-1], 4 * a.size, true
@@ -1909,14 +1928,37 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		offset uint64
 	}
 	var vbs []vb
+	vertices := -1
+	repacked := 0
 	for _, a := range l.attrs {
 		loc := l.locs[a.name]
 		at := &g.attribs[loc]
 		if at.enabled {
 			b := g.buffers[at.buf]
+			if b == nil {
+				return errors.New("no attribute buffer")
+			}
 			format, size, ok := vertexFormat(at)
-			if b == nil || !ok {
-				return errors.New("unsupported attribute")
+			// The software rasterizer reads the lanes a format lacks as 0,
+			// not from (0, 0, 0, 1).
+			if !ok || at.divisor > 1 || g.cpu && at.size < lanes(a.typ) {
+				n, step := instances, gputypes.VertexStepModeInstance
+				if at.divisor == 0 {
+					if vertices < 0 {
+						vertices = vertexCount(indexed, indices, indexFormat, first, count)
+					}
+					n, step = vertices, gputypes.VertexStepModeVertex
+				}
+				buf, err := g.repack(repacked, b, at, n)
+				if err != nil {
+					return err
+				}
+				repacked++
+				layouts = append(layouts, gputypes.VertexBufferLayout{ArrayStride: 16, StepMode: step,
+					Attributes: []gputypes.VertexAttribute{{Format: gputypes.VertexFormatFloat32x4, Offset: 0, ShaderLocation: uint32(loc)}}})
+				vbs = append(vbs, vb{buf, 0})
+				fmt.Fprintf(&key, "%d:%d:16:%d,", loc, gputypes.VertexFormatFloat32x4, step)
+				continue
 			}
 			gb, err := g.gpuBuffer(b)
 			if err != nil {
@@ -2299,4 +2341,114 @@ func (g *GL) ReadPixels(x, y, w, h int, typ uint32) []byte {
 		}
 	}
 	return out
+}
+
+// lanes is how many components an attribute of GLSL type typ has, 0 for a
+// matrix.
+func lanes(typ string) int {
+	switch typ {
+	case "float":
+		return 1
+	case "vec2":
+		return 2
+	case "vec3":
+		return 3
+	case "vec4":
+		return 4
+	}
+	return 0
+}
+
+// vertexCount is how many vertices a draw reads: up to the largest of its
+// indices, or the last of count from first.
+func vertexCount(indexed bool, indices []byte, f gputypes.IndexFormat, first, count int) int {
+	if !indexed {
+		return first + count
+	}
+	n := 0
+	if f == gputypes.IndexFormatUint32 {
+		for i := 0; i+4 <= len(indices); i += 4 {
+			n = max(n, int(binary.LittleEndian.Uint32(indices[i:]))+1)
+		}
+		return n
+	}
+	for i := 0; i+2 <= len(indices); i += 2 {
+		n = max(n, int(binary.LittleEndian.Uint16(indices[i:]))+1)
+	}
+	return n
+}
+
+// repack converts the first n elements of attribute at, read from b, to
+// four floats each, the lanes its size lacks from (0, 0, 0, 1), as GL
+// fills them, into scratch vertex buffer slot of the draw. Element i of
+// one with a divisor is the source's i/divisor.
+func (g *GL) repack(slot int, b *buffer, at *attrib, n int) (*wgpu.Buffer, error) {
+	esize := map[uint32]int{Float: 4, UnsignedByte: 1, Byte: 1, UnsignedShort: 2, Short: 2}[at.typ]
+	if esize == 0 {
+		return nil, errors.New("unsupported attribute")
+	}
+	stride := at.stride
+	if stride == 0 {
+		stride = esize * at.size
+	}
+	n = max(n, 1)
+	data := g.repacked[:0]
+	for i := range n {
+		k := i
+		if at.divisor > 1 {
+			k = i / at.divisor
+		}
+		off := at.offset + k*stride
+		if off < 0 || off+esize*at.size > len(b.data) {
+			return nil, errors.New("attribute out of range")
+		}
+		v := [4]float32{0, 0, 0, 1}
+		for c := range at.size {
+			p := b.data[off+c*esize:]
+			switch at.typ {
+			case Float:
+				v[c] = math.Float32frombits(binary.LittleEndian.Uint32(p))
+			case UnsignedByte:
+				v[c] = float32(p[0])
+				if at.normalized {
+					v[c] /= 255
+				}
+			case Byte:
+				v[c] = float32(int8(p[0]))
+				if at.normalized {
+					v[c] = max(v[c]/127, -1)
+				}
+			case UnsignedShort:
+				v[c] = float32(binary.LittleEndian.Uint16(p))
+				if at.normalized {
+					v[c] /= 65535
+				}
+			case Short:
+				v[c] = float32(int16(binary.LittleEndian.Uint16(p)))
+				if at.normalized {
+					v[c] = max(v[c]/32767, -1)
+				}
+			}
+		}
+		for _, f := range v {
+			data = binary.LittleEndian.AppendUint32(data, math.Float32bits(f))
+		}
+	}
+	g.repacked = data
+	for len(g.vtxScratch) <= slot {
+		g.vtxScratch = append(g.vtxScratch, scratchBuffer{})
+	}
+	s := &g.vtxScratch[slot]
+	if s.buf == nil || s.size < len(data) {
+		if s.buf != nil {
+			s.buf.Release()
+		}
+		buf, err := g.dev.CreateBuffer(&wgpu.BufferDescriptor{Size: uint64(len(data)), Usage: wgpu.BufferUsageVertex | wgpu.BufferUsageCopyDst})
+		if err != nil {
+			return nil, err
+		}
+		*s = scratchBuffer{buf, len(data)}
+	}
+	g.dev.Queue().WriteBuffer(s.buf, 0, data)
+	return s.buf, nil
 }
