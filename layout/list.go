@@ -649,6 +649,10 @@ type Image struct {
 	Mips pagemem.Ref
 	Ver  uint32
 	Kept bool
+	// Unclamped is set for a bitmap with colors above their alpha, as a
+	// WebGL canvas's may be: drawn, they add to what is under them, as in
+	// Chrome's compositor.
+	Unclamped bool
 }
 
 // Xform is a transformed group. Until ordering, M is the matrix its

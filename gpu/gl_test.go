@@ -190,3 +190,166 @@ func TestUndrawnContextHasNoDevice(t *testing.T) {
 		t.Fatalf("cleared pixel %v, want red", px)
 	}
 }
+
+// TestDeleteAttachedShader checks that a shader deleted while attached
+// stays until no program has it: the program links, and detaching it or
+// deleting the program frees it.
+func TestDeleteAttachedShader(t *testing.T) {
+	g, err := New(4, 4, Attributes{Alpha: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	v, f := g.CreateShader(VertexShader), g.CreateShader(FragmentShader)
+	g.ShaderSource(v, `attribute vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`)
+	g.ShaderSource(f, `precision mediump float; void main() { gl_FragColor = vec4(1.0); }`)
+	g.CompileShader(v)
+	g.CompileShader(f)
+	p := g.CreateProgram()
+	g.AttachShader(p, v)
+	g.AttachShader(p, f)
+	g.DeleteShader(v)
+	g.DeleteShader(f)
+	g.LinkProgram(p)
+	if ok, log, _ := g.Program(p); !ok {
+		t.Fatalf("link with deleted attached shaders: %s", log)
+	}
+	g.AttachShader(g.CreateProgram(), v)
+	if e := g.Error(); e != InvalidValue {
+		t.Errorf("attaching a deleted shader: error %#x, want INVALID_VALUE", e)
+	}
+	g.DetachShader(p, v)
+	if g.ShaderSourceOf(v) != "" {
+		t.Error("a deleted shader detached from its last program is still there")
+	}
+	g.LinkProgram(p)
+	if ok, _, _ := g.Program(p); ok {
+		t.Error("a program without a vertex shader links")
+	}
+	if g.ShaderSourceOf(f) == "" {
+		t.Error("a deleted shader still attached is gone")
+	}
+	g.DeleteProgram(p)
+	if g.ShaderSourceOf(f) != "" {
+		t.Error("a deleted shader whose program was deleted is still there")
+	}
+}
+
+// TestCubeMap draws a cube map's faces through a samplerCube: each
+// direction reads its face, a texture keeps the target it was first bound
+// to, and a cube map's faces are square.
+func TestCubeMap(t *testing.T) {
+	g, err := New(6, 1, Attributes{Alpha: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	p := linkTest(t, g, `attribute vec2 pos; varying float x; void main() { x = pos.x; gl_Position = vec4(pos, 0.0, 1.0); }`,
+		`precision mediump float; varying float x; uniform samplerCube c;
+vec3 dir(float i) {
+	if (i < 1.0) return vec3(1.0, 0.0, 0.0);
+	if (i < 2.0) return vec3(-1.0, 0.0, 0.0);
+	if (i < 3.0) return vec3(0.0, 1.0, 0.0);
+	if (i < 4.0) return vec3(0.0, -1.0, 0.0);
+	if (i < 5.0) return vec3(0.0, 0.0, 1.0);
+	return vec3(0.0, 0.0, -1.0);
+}
+void main() { gl_FragColor = textureCube(c, dir(floor((x * 0.5 + 0.5) * 6.0))); }`)
+	cube := g.CreateTexture()
+	g.BindTexture(TextureCubeMap, cube)
+	g.TexParameter(TextureCubeMap, MinFilter, Nearest)
+	if e := g.Error(); e != NoError {
+		t.Fatalf("texParameter on a cube map: error %#x", e)
+	}
+	for face := range 6 {
+		px := []byte{byte(face * 40), 255 - byte(face*40), byte(face), 255}
+		g.TexImage(uint32(TextureCubeMapPositiveX+face), 0, RGBA, 1, 1, px, 4, false)
+	}
+	if e := g.Error(); e != NoError {
+		t.Fatalf("texImage2D on the faces: error %#x", e)
+	}
+	b := g.CreateBuffer()
+	g.BindBuffer(ArrayBuffer, b)
+	g.BufferData(ArrayBuffer, floats(-1, -1, 3, -1, -1, 3), 0)
+	pos := g.AttribLocation(p, "pos")
+	g.EnableVertexAttrib(pos, true)
+	g.VertexAttribPointer(pos, 2, Float, false, 8, 0)
+	g.Draw(Triangles, 0, 3, false, 0, 1)
+	if e := g.Error(); e != NoError {
+		t.Fatalf("draw: error %#x", e)
+	}
+	px := g.ReadPixels(0, 0, 6, 1)
+	for face := range 6 {
+		if c := px[face*4 : face*4+3]; c[0] != byte(face*40) || c[1] != 255-byte(face*40) || c[2] != byte(face) {
+			t.Errorf("direction %d read %v, want face %d's color", face, c, face)
+		}
+	}
+	g.BindTexture(Texture2D, cube)
+	if e := g.Error(); e != InvalidOperation {
+		t.Errorf("binding a cube map as a 2D texture: error %#x, want INVALID_OPERATION", e)
+	}
+	g.TexImage(TextureCubeMapPositiveX, 0, RGBA, 2, 1, nil, 0, false)
+	if e := g.Error(); e != InvalidValue {
+		t.Errorf("a face 2×1: error %#x, want INVALID_VALUE", e)
+	}
+	g.TexParameter(TextureCubeMapPositiveX, MinFilter, Nearest)
+	if e := g.Error(); e != InvalidEnum {
+		t.Errorf("texParameter on a face: error %#x, want INVALID_ENUM", e)
+	}
+}
+
+// TestMaskedClear checks that clear writes only what the color mask lets
+// through, inside the scissor box, and leaves depth with depthMask(false).
+func TestMaskedClear(t *testing.T) {
+	g, err := New(4, 4, Attributes{Alpha: true, Depth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	px := func(x, y int) []byte { return g.ReadPixels(x, y, 1, 1) }
+	g.ClearColor(1, 0, 0, 1)
+	g.Clear(ColorBufferBit)
+	g.ColorMask(false, false, false, true)
+	g.ClearColor(0, 1, 0, 0.5)
+	g.Clear(ColorBufferBit)
+	if c := px(1, 1); c[0] != 255 || c[1] != 0 || c[3] < 127 || c[3] > 128 {
+		t.Errorf("an alpha-only clear of red gave %v, want 255,0,0,128", c)
+	}
+	g.ColorMask(true, true, true, true)
+	g.ClearColor(0, 1, 0, 1)
+	g.Enable(ScissorTest, true)
+	g.Scissor(0, 0, 2, 2)
+	g.Clear(ColorBufferBit)
+	g.Enable(ScissorTest, false)
+	if c, d := px(0, 0), px(3, 3); c[1] != 255 || c[0] != 0 || d[0] != 255 || d[1] != 0 {
+		t.Errorf("a scissored clear gave %v at the bottom left and %v at the top right, want green and red", c, d)
+	}
+
+	p := linkTest(t, g, `attribute vec3 pos; void main() { gl_Position = vec4(pos, 1.0); }`,
+		`precision mediump float; uniform vec4 col; void main() { gl_FragColor = col; }`)
+	b := g.CreateBuffer()
+	g.BindBuffer(ArrayBuffer, b)
+	pos := g.AttribLocation(p, "pos")
+	g.EnableVertexAttrib(pos, true)
+	tri := func(z float32, col ...float32) {
+		t.Helper()
+		g.BufferData(ArrayBuffer, floats(-1, -1, z, 3, -1, z, -1, 3, z), 0)
+		g.VertexAttribPointer(pos, 3, Float, false, 12, 0)
+		i, e, _ := g.UniformLocation(p, "col")
+		g.Uniform(p, i, e, col, nil, false)
+		g.Draw(Triangles, 0, 3, false, 0, 1)
+		if e := g.Error(); e != NoError {
+			t.Fatalf("draw: error %#x", e)
+		}
+	}
+	g.Enable(DepthTest, true)
+	g.Clear(DepthBufferBit)
+	tri(0, 0, 0, 1, 1)
+	g.DepthMask(false)
+	g.Clear(DepthBufferBit)
+	g.DepthMask(true)
+	tri(0.5, 1, 1, 0, 1)
+	if c := px(1, 1); c[2] != 255 || c[0] != 0 {
+		t.Errorf("after a depth clear under depthMask(false), a farther triangle drew over: %v", c)
+	}
+}

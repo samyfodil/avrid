@@ -33,6 +33,9 @@ type Surface struct {
 	base  pagemem.Mark
 	// Changed is set when the bitmap changes, for the page to render.
 	Changed bool
+	// Unclamped is set while the bitmap has colors above their alpha (see
+	// layout.Image).
+	Unclamped bool
 }
 
 // NewSurface makes a w×h transparent surface in mem.
@@ -110,7 +113,9 @@ func (s *Surface) Image() pagemem.Ref {
 	if s.img == 0 {
 		return 0
 	}
-	if im := (*layout.Image)(s.a.Memory().Ptr(s.img)); s.Changed || im.Ver == 0 {
+	im := (*layout.Image)(s.a.Memory().Ptr(s.img))
+	im.Unclamped = s.Unclamped
+	if s.Changed || im.Ver == 0 {
 		im.Ver = vers.Add(1)
 		if im.Ver == 0 {
 			im.Ver = vers.Add(1)

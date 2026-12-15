@@ -2044,6 +2044,43 @@ func TestWebGL(t *testing.T) {
 	}
 }
 
+// TestWebGLComposite checks how WebGL canvases cleared to a color at
+// alpha 0 show over a black page, as in Chrome: a premultiplied drawing
+// buffer's color adds to the page, drawn at its size or scaled, and one
+// not premultiplied shows nothing.
+func TestWebGLComposite(t *testing.T) {
+	r, err := Open([]byte(`<!doctype html><body style="margin:0;background:#000"><style>canvas { float: left }</style>
+<canvas width=20 height=20></canvas><canvas width=20 height=20 style="width:40px;height:40px"></canvas><canvas id=un width=20 height=20></canvas>
+<script>
+for (const c of document.querySelectorAll('canvas')) {
+	const gl = c.getContext('webgl', { premultipliedAlpha: c.id != 'un' });
+	gl.clearColor(0, 0.8, 1, 0);
+	gl.clear(gl.COLOR_BUFFER_BIT);
+}
+</script>`), page.Options{Width: 120, Height: 60}, (&logger{t: t}).opt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for range 3 {
+		r.Advance(time.Millisecond)
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	img := r.Page().Image()
+	for _, c := range []struct {
+		x, y int
+		want uint32
+		what string
+	}{{10, 10, 0x00ccff, "premultiplied"}, {40, 20, 0x00ccff, "premultiplied and scaled"}, {70, 10, 0, "not premultiplied"}} {
+		i := img.PixOffset(c.x, c.y)
+		if got := uint32(img.Pix[i])<<16 | uint32(img.Pix[i+1])<<8 | uint32(img.Pix[i+2]); got != c.want {
+			t.Errorf("%s canvas at (%d, %d) is %06x, want %06x", c.what, c.x, c.y, got, c.want)
+		}
+	}
+}
+
 // TestWebGLCollect checks that the WebGL context of a canvas the page
 // collects is closed with it.
 func TestWebGLCollect(t *testing.T) {

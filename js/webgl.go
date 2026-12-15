@@ -35,7 +35,7 @@ func (r *Runtime) copyGL(ref uint32, g *gpu.GL, copy func([]byte, int) error) {
 		r.report(err)
 		return
 	}
-	s.Changed = true
+	s.Changed, s.Unclamped = true, g.Unclamped
 }
 
 // snapshot brings the bitmap of the WebGL or WebGPU canvas with handle
@@ -225,6 +225,8 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			g.DeleteProgram(u(a(0)))
 		case "attachShader":
 			g.AttachShader(u(a(0)), u(a(1)))
+		case "detachShader":
+			g.DetachShader(u(a(0)), u(a(1)))
 		case "bindAttribLocation":
 			g.BindAttribLocation(u(a(0)), n(a(1)), str(a(2)))
 		case "linkProgram":

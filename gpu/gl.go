@@ -110,6 +110,10 @@ const (
 	ClampToEdge    = 0x812F
 	MirroredRepeat = 0x8370
 
+	// The faces of a cube map, from TextureCubeMapPositiveX to
+	// TextureCubeMapPositiveX+5: +X, -X, +Y, -Y, +Z, -Z.
+	TextureCubeMapPositiveX = 0x8515
+
 	Alpha          = 0x1906
 	RGB            = 0x1907
 	RGBA           = 0x1908
@@ -287,7 +291,7 @@ type shader struct {
 	src    string
 	ok     bool
 	log    string
-	delete bool
+	delete bool // deleted while attached, it goes once no program has it
 }
 
 type attrib struct {
@@ -363,7 +367,8 @@ type texture struct {
 	wrapS    uint32
 	wrapT    uint32
 	sampler  *wgpu.Sampler
-	cube     bool
+	cube     bool // first bound to TextureCubeMap: six layers, viewed as a cube
+	bound    bool // bound once, so that its target is set
 }
 
 // GL is a WebGL 1 context: its drawing buffer and state, and the
@@ -382,6 +387,10 @@ type GL struct {
 	// Dirty is set when the drawing buffer has changed since Present.
 	Dirty bool
 	fresh bool
+
+	// Unclamped is set when the last Snapshot had a color above its alpha
+	// in a premultiplied drawing buffer (see layout.Image).
+	Unclamped bool
 
 	last     uint32
 	buffers  map[uint32]*buffer
@@ -417,6 +426,8 @@ type GL struct {
 	flipY, premul     bool
 	err               uint32
 	blank             *texture
+	blankCube         *texture
+	clr               *clearer
 	idxScratch        *wgpu.Buffer
 	idxScratchSize    uint64
 }
@@ -539,6 +550,14 @@ func (g *GL) Close() {
 	for _, r := range g.renderbuffers {
 		r.release()
 	}
+	for _, b := range []**texture{&g.blank, &g.blankCube} {
+		if *b != nil {
+			(*b).release()
+			*b = nil
+		}
+	}
+	g.clr.release()
+	g.clr = nil
 	g.framebuffers, g.renderbuffers, g.fb, g.rb = map[uint32]*framebuffer{}, map[uint32]*renderbuffer{}, 0, 0
 	g.vertexArrays, g.vao = map[uint32]*vertexArray{0: {}}, 0
 	for _, p := range g.programs {
@@ -809,7 +828,26 @@ func (g *GL) ShaderSourceOf(id uint32) string {
 	return ""
 }
 
-func (g *GL) DeleteShader(id uint32) { delete(g.shaders, id) }
+func (g *GL) DeleteShader(id uint32) {
+	if s := g.shaders[id]; s != nil {
+		s.delete = true
+		g.freeShader(id)
+	}
+}
+
+// freeShader frees shader id if it was deleted and no program has it
+// attached any longer.
+func (g *GL) freeShader(id uint32) {
+	if s := g.shaders[id]; s == nil || !s.delete {
+		return
+	}
+	for _, p := range g.programs {
+		if p.vs == id || p.fs == id {
+			return
+		}
+	}
+	delete(g.shaders, id)
+}
 
 func (g *GL) CreateProgram() uint32 {
 	id := g.id()
@@ -818,18 +856,22 @@ func (g *GL) CreateProgram() uint32 {
 }
 
 func (g *GL) DeleteProgram(id uint32) {
-	if p := g.programs[id]; p != nil {
-		p.l.release()
+	p := g.programs[id]
+	if p == nil {
+		return
 	}
+	p.l.release()
 	delete(g.programs, id)
 	if g.prog == id {
 		g.prog = 0
 	}
+	g.freeShader(p.vs)
+	g.freeShader(p.fs)
 }
 
 func (g *GL) AttachShader(p, s uint32) {
 	po, so := g.programs[p], g.shaders[s]
-	if po == nil || so == nil {
+	if po == nil || so == nil || so.delete {
 		g.fail(InvalidValue)
 		return
 	}
@@ -838,6 +880,23 @@ func (g *GL) AttachShader(p, s uint32) {
 	} else {
 		po.fs = s
 	}
+}
+
+func (g *GL) DetachShader(p, s uint32) {
+	po := g.programs[p]
+	switch {
+	case po == nil || g.shaders[s] == nil:
+		g.fail(InvalidValue)
+		return
+	case po.vs == s:
+		po.vs = 0
+	case po.fs == s:
+		po.fs = 0
+	default:
+		g.fail(InvalidOperation)
+		return
+	}
+	g.freeShader(s)
 }
 
 func (g *GL) BindAttribLocation(p uint32, loc int, name string) {
@@ -1272,28 +1331,53 @@ func (g *GL) DeleteTexture(id uint32) {
 	}
 }
 
+// BindTexture binds texture id to target in the active unit. A texture
+// is a 2D one or a cube map from the first time it is bound.
 func (g *GL) BindTexture(target, id uint32) {
-	switch target {
-	case Texture2D:
-		g.units[g.unit][0] = id
-	case TextureCubeMap:
-		g.units[g.unit][1] = id
-	default:
+	if target != Texture2D && target != TextureCubeMap {
 		g.fail(InvalidEnum)
+		return
+	}
+	cube := target == TextureCubeMap
+	if t := g.textures[id]; t != nil {
+		if t.bound && t.cube != cube {
+			g.fail(InvalidOperation)
+			return
+		}
+		t.bound, t.cube = true, cube
+	}
+	if cube {
+		g.units[g.unit][1] = id
+	} else {
+		g.units[g.unit][0] = id
 	}
 }
 
-func (g *GL) boundTex(target uint32) *texture {
-	if target == Texture2D {
-		return g.textures[g.units[g.unit][0]]
+// boundTex is the texture bound in the active unit to target, Texture2D
+// or TextureCubeMap, or a face of the cube map's with face, and the layer
+// of that face; nil, with the error set, for none or another target.
+func (g *GL) boundTex(target uint32, face bool) (*texture, int) {
+	id, layer := g.units[g.unit][0], 0
+	switch {
+	case target == Texture2D:
+	case !face && target == TextureCubeMap:
+		id = g.units[g.unit][1]
+	case face && target >= TextureCubeMapPositiveX && target < TextureCubeMapPositiveX+6:
+		id, layer = g.units[g.unit][1], int(target-TextureCubeMapPositiveX)
+	default:
+		g.fail(InvalidEnum)
+		return nil, 0
 	}
-	return nil
+	t := g.textures[id]
+	if t == nil {
+		g.fail(InvalidOperation)
+	}
+	return t, layer
 }
 
 func (g *GL) TexParameter(target, pname, v uint32) {
-	t := g.boundTex(target)
+	t, _ := g.boundTex(target, false)
 	if t == nil {
-		g.fail(InvalidOperation)
 		return
 	}
 	switch pname {
@@ -1358,9 +1442,12 @@ func (g *GL) rgba(pix []byte, w, h, stride int, format uint32, premultipliedIn b
 // unsigned bytes, its rows stride bytes apart; nil pix is transparent
 // black. premultiplied tells whether pix is.
 func (g *GL) TexImage(target uint32, level int, format uint32, w, h int, pix []byte, stride int, premultiplied bool) {
-	t := g.boundTex(target)
+	t, layer := g.boundTex(target, true)
 	if t == nil {
-		g.fail(InvalidOperation)
+		return
+	}
+	if t.cube && w != h {
+		g.fail(InvalidValue)
 		return
 	}
 	if level != 0 {
@@ -1378,42 +1465,51 @@ func (g *GL) TexImage(target uint32, level int, format uint32, w, h int, pix []b
 	if !g.open() {
 		return
 	}
+	// A cube map's faces share one size: a face of another drops the others
+	// until they are given again, as GL samples such a cube map as none.
 	if t.tex == nil || t.w != w || t.h != h {
 		if t.view != nil {
 			t.view.Release()
 			t.tex.Release()
 		}
+		layers, view := uint32(1), (*wgpu.TextureViewDescriptor)(nil)
+		if t.cube {
+			layers, view = 6, &wgpu.TextureViewDescriptor{Dimension: gputypes.TextureViewDimensionCube, MipLevelCount: 1, ArrayLayerCount: 6}
+		}
 		var err error
-		t.tex, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
+		t.tex, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: layers},
 			MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatRGBA8Unorm,
 			Usage: gputypes.TextureUsageTextureBinding | gputypes.TextureUsageCopyDst | gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc})
 		if err != nil {
 			g.fail(OutOfMemory)
 			return
 		}
-		if t.view, err = g.dev.CreateTextureView(t.tex, nil); err != nil {
+		if t.view, err = g.dev.CreateTextureView(t.tex, view); err != nil {
 			g.fail(OutOfMemory)
 			return
 		}
 		t.w, t.h = w, h
 	}
-	g.writeTex(t, 0, 0, w, h, data)
+	g.writeTex(t, layer, 0, 0, w, h, data)
 }
 
-func (g *GL) writeTex(t *texture, x, y, w, h int, data []byte) {
-	g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.tex, Origin: wgpu.Origin3D{X: uint32(x), Y: uint32(y)}}, data,
+func (g *GL) writeTex(t *texture, layer, x, y, w, h int, data []byte) {
+	g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.tex, Origin: wgpu.Origin3D{X: uint32(x), Y: uint32(y), Z: uint32(layer)}}, data,
 		&wgpu.ImageDataLayout{BytesPerRow: uint32(w * 4), RowsPerImage: uint32(h)},
 		&wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1})
 }
 
 func (g *GL) TexSubImage(target uint32, level, x, y int, format uint32, w, h int, pix []byte, stride int, premultiplied bool) {
-	t := g.boundTex(target)
-	if t == nil || t.tex == nil || level != 0 || x < 0 || y < 0 || x+w > t.w || y+h > t.h {
+	t, layer := g.boundTex(target, true)
+	if t == nil {
+		return
+	}
+	if t.tex == nil || level != 0 || x < 0 || y < 0 || x+w > t.w || y+h > t.h {
 		g.fail(InvalidValue)
 		return
 	}
 	if w > 0 && h > 0 {
-		g.writeTex(t, x, y, w, h, g.rgba(pix, w, h, stride, format, premultiplied))
+		g.writeTex(t, layer, x, y, w, h, g.rgba(pix, w, h, stride, format, premultiplied))
 	}
 }
 
@@ -1446,17 +1542,34 @@ func (g *GL) samplerOf(t *texture) (*wgpu.Sampler, error) {
 	return t.sampler, nil
 }
 
-func (g *GL) blankTex() *texture {
-	if g.blank == nil {
+// blankTex is the opaque black texture, or cube map, that a sampler with
+// no texture reads.
+func (g *GL) blankTex(cube bool) *texture {
+	b := &g.blank
+	if cube {
+		b = &g.blankCube
+	}
+	if *b == nil {
 		id := g.CreateTexture()
-		save := g.units[g.unit][0]
-		g.units[g.unit][0] = id
-		g.TexImage(Texture2D, 0, RGBA, 1, 1, []byte{0, 0, 0, 255}, 4, false)
-		g.units[g.unit][0] = save
-		g.blank = g.textures[id]
+		slot := 0
+		if cube {
+			slot = 1
+		}
+		save := g.units[g.unit][slot]
+		g.units[g.unit][slot] = id
+		g.textures[id].bound, g.textures[id].cube = true, cube
+		for face := range 6 {
+			if target := uint32(TextureCubeMapPositiveX + face); cube {
+				g.TexImage(target, 0, RGBA, 1, 1, []byte{0, 0, 0, 255}, 4, false)
+			} else if face == 0 {
+				g.TexImage(Texture2D, 0, RGBA, 1, 1, []byte{0, 0, 0, 255}, 4, false)
+			}
+		}
+		g.units[g.unit][slot] = save
+		*b = g.textures[id]
 		delete(g.textures, id)
 	}
-	return g.blank
+	return *b
 }
 
 // Drawing.
@@ -1543,27 +1656,51 @@ func (g *GL) Clear(mask uint32) {
 	if !ok {
 		return
 	}
-	freshBefore := g.fresh && !t.fbo
+	// GL clears what the color and depth masks let through, inside the
+	// scissor box, where a pass's clear clears all of a buffer.
+	mask &= ColorBufferBit | DepthBufferBit
+	if !g.depthMask || t.depth == nil {
+		mask &^= DepthBufferBit
+	}
+	if g.colorMask == ([4]bool{}) || t.color == nil {
+		mask &^= ColorBufferBit
+	}
+	fresh := g.fresh && !t.fbo
+	if mask == 0 && !fresh {
+		return
+	}
+	r, inside := g.scissorRect(t)
+	drawn := g.caps[ScissorTest] && (!inside || r != gputypes.ScissorRect{Width: uint32(t.w), Height: uint32(t.h)}) ||
+		mask&ColorBufferBit != 0 && g.colorMask != [4]bool{true, true, true, true}
 	enc, err := g.dev.CreateCommandEncoder(nil)
 	if err != nil {
 		return
 	}
-	if freshBefore {
+	if fresh {
+		// The buffer was cleared to transparent black at present.
 		g.fresh = false
-		if mask&ColorBufferBit == 0 {
-			// The buffer was cleared to transparent black at present.
-			save := g.clearColor
-			g.clearColor = [4]float32{}
-			defer func() { g.clearColor = save }()
-			mask |= ColorBufferBit
+		save, saveDepth := g.clearColor, g.clearDepth
+		g.clearColor, g.clearDepth = [4]float32{}, 1
+		p, err := g.pass(enc, t, true, true)
+		g.clearColor, g.clearDepth = save, saveDepth
+		if err != nil {
+			return
 		}
-		mask |= DepthBufferBit
+		p.End()
 	}
-	p, err := g.pass(enc, t, mask&ColorBufferBit != 0, mask&DepthBufferBit != 0)
-	if err != nil {
-		return
+	switch {
+	case mask == 0:
+	case drawn:
+		if g.clearDrawn(enc, t, mask) != nil {
+			return
+		}
+	default:
+		p, err := g.pass(enc, t, mask&ColorBufferBit != 0, mask&DepthBufferBit != 0)
+		if err != nil {
+			return
+		}
+		p.End()
 	}
-	p.End()
 	g.submit(enc)
 	g.Dirty = g.Dirty || !t.fbo
 }
@@ -1798,9 +1935,13 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		}
 	}
 	for _, u := range l.samplers {
-		tx := g.blankTex()
+		cube := u.typ == "samplerCube"
+		tx := g.blankTex(cube)
 		if u.unit >= 0 && u.unit < len(g.units) {
 			id := g.units[u.unit][0]
+			if cube {
+				id = g.units[u.unit][1]
+			}
 			if bt := g.textures[id]; bt != nil && bt.tex != nil {
 				if t.colorID != 0 && id == t.colorID {
 					return errors.New("a texture drawn into is sampled")
@@ -1847,26 +1988,21 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 	if err != nil {
 		return err
 	}
-	// GL counts the viewport's and the scissor box's y up from the bottom
-	// row, the drawing buffer's last row and a framebuffer's first.
+	// GL counts the viewport's y up from the bottom row, the drawing
+	// buffer's last row and a framebuffer's first.
 	vx, vy, vw, vh := g.viewport[0], t.h-g.viewport[1]-g.viewport[3], g.viewport[2], g.viewport[3]
 	if t.fbo {
 		vy = g.viewport[1]
 	}
 	p.SetViewport(gputypes.Viewport{X: float32(vx), Y: float32(vy), Width: float32(max(vw, 1)), Height: float32(max(vh, 1)), MinDepth: 0, MaxDepth: 1})
 	if g.caps[ScissorTest] {
-		sy := t.h - g.scissor[1] - g.scissor[3]
-		if t.fbo {
-			sy = g.scissor[1]
-		}
-		x0, y0 := max(g.scissor[0], 0), max(sy, 0)
-		x1, y1 := min(g.scissor[0]+g.scissor[2], t.w), min(sy+g.scissor[3], t.h)
-		if x1 <= x0 || y1 <= y0 {
+		r, ok := g.scissorRect(t)
+		if !ok {
 			p.End()
 			g.submit(enc)
 			return nil
 		}
-		p.SetScissorRect(gputypes.ScissorRect{X: uint32(x0), Y: uint32(y0), Width: uint32(x1 - x0), Height: uint32(y1 - y0)})
+		p.SetScissorRect(r)
 	}
 	p.SetPipeline(pipe)
 	p.SetBindGroup(0, bg, nil)
@@ -1972,18 +2108,27 @@ func (g *GL) Snapshot(dst []byte, stride int) error {
 	if err != nil {
 		return err
 	}
+	g.Unclamped = false
 	for y := range g.H {
 		row := dst[y*stride : y*stride+g.W*4]
 		copy(row, px[y*int(g.stride):])
-		if !g.attrs.Alpha {
+		switch {
+		case !g.attrs.Alpha:
 			for x := 3; x < len(row); x += 4 {
 				row[x] = 255
 			}
-		} else if !g.attrs.PremultipliedAlpha {
+		case !g.attrs.PremultipliedAlpha:
 			for x := 0; x < len(row); x += 4 {
 				a := int(row[x+3])
 				for k := range 3 {
 					row[x+k] = byte((int(row[x+k])*a + 127) / 255)
+				}
+			}
+		case !g.Unclamped:
+			for x := 0; x < len(row); x += 4 {
+				if a := row[x+3]; row[x] > a || row[x+1] > a || row[x+2] > a {
+					g.Unclamped = true
+					break
 				}
 			}
 		}

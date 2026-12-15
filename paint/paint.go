@@ -1012,6 +1012,7 @@ func image(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r
 	isx := 1 / float32(float32(c.W)/float32(sw))
 	isy := 1 / float32(float32(c.H)/float32(sh))
 	filter := int(c.W) != sw || int(c.H) != sh
+	add := img.Unclamped
 	for y := r0; y < r1; y++ {
 		ty := 0
 		if tiled {
@@ -1024,6 +1025,13 @@ func image(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r
 			// draws over as srcOver does.
 			row := pix[min(max(y-int(c.Y), 0), sh-1)*rowBytes:]
 			in0, in1 := min(max(int(c.X), x0), x1), max(min(int(c.X)+sw, x1), x0)
+			if add {
+				for x := x0; x < x1; x++ {
+					sx := min(max(x-int(c.X), 0), sw-1)
+					srcOverAdd(out[4*x:4*x+4], row[4*sx:4*sx+4])
+				}
+				continue
+			}
 			for x := x0; x < in0; x++ {
 				srcOver(out[4*x:4*x+4], row[:4])
 			}
@@ -1035,7 +1043,7 @@ func image(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r
 			}
 			continue
 		}
-		if fr.pipe {
+		if fr.pipe && !add {
 			o := fr.org
 			v := kern.FMA32(float32(y+o[1])+0.5, isy, -float32(int(c.Y)+o[1])*isy)
 			pipeBilerp(out[4*x0:], pix, rowBytes, 0, sw, 0, sh, x0+o[0], isx, -float32(int(c.X)+o[0])*isx, v, nil)
@@ -1068,7 +1076,11 @@ func image(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r
 				wx := uint32(f>>12) & 15
 				var s [4]byte
 				bilerp(&s, rowA[4*xA:4*xA+4], rowA[4*xB:4*xB+4], rowB[4*xA:4*xA+4], rowB[4*xB:4*xB+4], wx, wy)
-				srcOver(out[4*x:4*x+4], s[:])
+				if add {
+					srcOverAdd(out[4*x:4*x+4], s[:])
+				} else {
+					srcOver(out[4*x:4*x+4], s[:])
+				}
 				fx += dx
 			}
 		}
@@ -1174,6 +1186,15 @@ func bilerp(s *[4]byte, a, b, p, q []byte, wx, wy uint32) {
 }
 
 // srcOver matches Skia's SkPMSrcOver of premultiplied s onto d.
+// srcOverAdd is srcOver for a pixel whose colors may be above its alpha:
+// they add to d, saturating, even at alpha 0.
+func srcOverAdd(d, s []byte) {
+	k := 256 - uint32(s[3])
+	for i := range 4 {
+		d[i] = byte(min(uint32(s[i])+uint32(d[i])*k>>8, 255))
+	}
+}
+
 func srcOver(d, s []byte) {
 	switch s[3] {
 	case 255:

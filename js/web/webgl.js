@@ -62,12 +62,14 @@ FRAMEBUFFER_COMPLETE=0x8CD5 FRAMEBUFFER_INCOMPLETE_ATTACHMENT=0x8CD6
 FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT=0x8CD7 FRAMEBUFFER_INCOMPLETE_DIMENSIONS=0x8CD9
 FRAMEBUFFER_UNSUPPORTED=0x8CDD FRAMEBUFFER_BINDING=0x8CA6 RENDERBUFFER_BINDING=0x8CA7 MAX_RENDERBUFFER_SIZE=0x84E8
 INVALID_FRAMEBUFFER_OPERATION=0x506 UNPACK_FLIP_Y_WEBGL=0x9240 UNPACK_PREMULTIPLY_ALPHA_WEBGL=0x9241
-CONTEXT_LOST_WEBGL=0x9242 UNPACK_COLORSPACE_CONVERSION_WEBGL=0x9243 BROWSER_DEFAULT_WEBGL=0x9244`;
+CONTEXT_LOST_WEBGL=0x9242 UNPACK_COLORSPACE_CONVERSION_WEBGL=0x9243 BROWSER_DEFAULT_WEBGL=0x9244 RGB8=0x8051
+RGBA8=0x8058`;
 const E = {};
 for (const kv of enums.split(/\s+/)) {
 	const [k, v] = kv.split('=');
 	E[k] = Number(v);
 }
+for (let i = 1; i < 32; i++) E['TEXTURE' + i] = E.TEXTURE0 + i;
 
 const types = { float: E.FLOAT, vec2: E.FLOAT_VEC2, vec3: E.FLOAT_VEC3, vec4: E.FLOAT_VEC4, int: E.INT, ivec2: E.INT_VEC2,
 	ivec3: E.INT_VEC3, ivec4: E.INT_VEC4, bool: E.BOOL, bvec2: E.BOOL_VEC2, bvec3: E.BOOL_VEC3, bvec4: E.BOOL_VEC4,
@@ -174,7 +176,7 @@ class WebGLRenderingContext {
 		if (t !== token) api.illegal('WebGLRenderingContext');
 		states.set(this, {
 			canvas, ref: api.ref(canvas), attrs, buffers: { [E.ARRAY_BUFFER]: null, [E.ELEMENT_ARRAY_BUFFER]: null },
-			program: null, textures: [], unit: 0, clearColor: [0, 0, 0, 0], clearDepth: 1, viewport: null, scissor: null,
+			program: null, textures: [], cubes: [], unit: 0, clearColor: [0, 0, 0, 0], clearDepth: 1, viewport: null, scissor: null,
 			depthFunc: E.LESS, depthMask: true, colorMask: [true, true, true, true], blend: [E.ONE, E.ZERO, E.ONE, E.ZERO],
 			blendEq: [E.FUNC_ADD, E.FUNC_ADD], cullFace: E.BACK, frontFace: E.CCW, flipY: false, premul: false,
 			framebuffer: null, renderbuffer: null, lineWidth: 1, enabled: new Set([E.DITHER]), exts: {},
@@ -268,6 +270,7 @@ class WebGLRenderingContext {
 		case E.ELEMENT_ARRAY_BUFFER_BINDING: return s.buffers[E.ELEMENT_ARRAY_BUFFER];
 		case 0x85B5: return s.exts.OES_vertex_array_object ? s.vao ?? null : null; // VERTEX_ARRAY_BINDING_OES
 		case E.TEXTURE_BINDING_2D: return s.textures[s.unit] ?? null;
+		case E.TEXTURE_BINDING_CUBE_MAP: return s.cubes[s.unit] ?? null;
 		case E.ACTIVE_TEXTURE: return E.TEXTURE0 + s.unit;
 		case E.COLOR_CLEAR_VALUE: return new Float32Array(s.clearColor);
 		case E.DEPTH_CLEAR_VALUE: return s.clearDepth;
@@ -388,15 +391,28 @@ class WebGLRenderingContext {
 	}
 	getShaderInfoLog(s) { return glCall(this, 'shader', idOf(s))?.[2] ?? null; }
 	getShaderSource(s) { return glCall(this, 'getShaderSource', idOf(s)); }
-	deleteShader(s) { if (s) glCall(this, 'deleteShader', idOf(s)); }
-	isShader(s) { return s instanceof WebGLShader; }
+	deleteShader(s) {
+		if (!s) return;
+		glCall(this, 'deleteShader', idOf(s));
+		objs.get(s).deleted = true;
+	}
+	isShader(s) { return s instanceof WebGLShader && !objs.get(s).deleted; }
 	createProgram() { return make(WebGLProgram, glCall(this, 'createProgram'), { shaders: [] }); }
-	deleteProgram(p) { if (p) glCall(this, 'deleteProgram', idOf(p)); }
-	isProgram(p) { return p instanceof WebGLProgram; }
-	attachShader(p, s) { objs.get(p).shaders.push(s); glCall(this, 'attachShader', idOf(p), idOf(s)); }
+	deleteProgram(p) {
+		if (!p) return;
+		glCall(this, 'deleteProgram', idOf(p));
+		objs.get(p).deleted = true;
+	}
+	isProgram(p) { return p instanceof WebGLProgram && !objs.get(p).deleted; }
+	attachShader(p, s) {
+		const o = objs.get(p);
+		if (s && !o.shaders.includes(s) && !objs.get(s).deleted) o.shaders.push(s);
+		glCall(this, 'attachShader', idOf(p), idOf(s));
+	}
 	detachShader(p, s) {
 		const o = objs.get(p);
 		o.shaders = o.shaders.filter(x => x !== s);
+		glCall(this, 'detachShader', idOf(p), idOf(s));
 	}
 	getAttachedShaders(p) { return objs.get(p).shaders.slice(); }
 	bindAttribLocation(p, i, name) { glCall(this, 'bindAttribLocation', idOf(p), i, String(name)); }
@@ -464,8 +480,10 @@ class WebGLRenderingContext {
 	deleteTexture(t) { if (t) glCall(this, 'deleteTexture', idOf(t)); }
 	isTexture(t) { return t instanceof WebGLTexture; }
 	bindTexture(target, t) {
-		if (target === E.TEXTURE_2D) states.get(this).textures[states.get(this).unit] = t ?? null;
 		glCall(this, 'bindTexture', target, idOf(t));
+		const s = states.get(this);
+		if (target === E.TEXTURE_2D) s.textures[s.unit] = t ?? null;
+		else if (target === E.TEXTURE_CUBE_MAP) s.cubes[s.unit] = t ?? null;
 	}
 	activeTexture(u) { states.get(this).unit = u - E.TEXTURE0; glCall(this, 'activeTexture', u); }
 	texParameteri(target, p, v) { glCall(this, 'texParameter', target, p, v); }
