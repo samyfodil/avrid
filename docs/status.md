@@ -178,6 +178,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - `mix-blend-mode` is not applied, nor the CSS `zoom` property.
 - A text area's placeholder is not drawn, and `getComputedStyle` ignores its pseudo-element
   argument, giving the element's own style for `::before`, `::placeholder` and the rest.
+- A text area does not scroll: its `scrollTop` stays 0 and it draws no scroll bars. Its text
+  wraps as if its vertical scroll bar always took 15px, where Chrome takes the room only when the
+  text overflows, and `wrap="off"` still wraps.
 - Canvas text and the labels of buttons and selects are shaped whole, where Chrome shapes them
   word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
   second glyph falls in a class-based pair's default class, as Liberation Sans kerns T before a

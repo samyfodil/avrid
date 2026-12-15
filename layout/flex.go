@@ -514,14 +514,68 @@ func (e *engine) itemSizes(f *flexBox, it *flexItem, is *style.Style) (mn, mx fl
 		e.items.Truncate(base)
 		return mn, mx
 	case flexReplaced:
-		w, _ := e.replacedSize(it.node, is, f.w)
-		return w, w
+		// Its content sizes are its own, whatever its width.
+		t := *is
+		t.Width = style.Auto
+		t.Flags &^= style.PctWidth
+		w, _ := e.replacedSize(it.node, &t, f.w)
+		mn = w
+		switch e.doc.Tag(it.node) {
+		case dom.TagProgress, dom.TagMeter:
+			mn = 0
+		case dom.TagInput:
+			if style.InputType(e.doc, it.node) == "color" && !is.X(e.mem).NoAppearance {
+				mn = colorWell
+			}
+		}
+		// A text field, menu, range or file input can shrink to its
+		// percentage width resolved against zero.
+		if zero, pct := e.widthAtZero(is); pct && e.compressible(it.node) {
+			mn = max(zero-hSizing(is), 0)
+		}
+		return mn, w
 	case flexTable:
 		a, b := e.tableSizes(it.node)
 		hx := hExtra(is)
 		return max(a-hx, 0), max(b-hx, 0)
 	}
 	return e.contentSizes(it.node)
+}
+
+// colorWell is the least content width of a color input: its swatch's
+// insets and edges, the swatch itself shrinking to nothing.
+const colorWell = 6
+
+// widthAtZero is s's width with its percentage resolved against zero, and
+// whether it has one.
+func (e *engine) widthAtZero(s *style.Style) (float32, bool) {
+	if s.Flags&style.PctWidth != 0 {
+		return 0, true
+	}
+	if s.Ext == 0 {
+		return 0, false
+	}
+	x := s.X(e.mem)
+	if x.CalcSet&(1<<style.SlotWidth) == 0 {
+		return 0, false
+	}
+	v := x.CalcAt(e.mem, style.SlotWidth, 0)
+	return max(style.LU(v), 0), v != x.CalcAt(e.mem, style.SlotWidth, 1000)
+}
+
+// compressible reports whether n is a text field, menu, range or file
+// input, whose min-content width a percentage width sets.
+func (e *engine) compressible(n dom.Ref) bool {
+	switch e.doc.Tag(n) {
+	case dom.TagTextarea, dom.TagSelect:
+		return true
+	case dom.TagInput:
+		switch style.InputType(e.doc, n) {
+		case "text", "search", "url", "tel", "email", "password", "number", "range", "file":
+			return true
+		}
+	}
+	return false
 }
 
 // flexLines breaks the items into lines.

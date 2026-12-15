@@ -3244,6 +3244,13 @@ func TestBrokenImageSize(t *testing.T) { chromePage(t, "brokensize") }
 // native appearance, keep a square ratio as Chrome sizes them.
 func TestCheckboxSize(t *testing.T) { chromePage(t, "checkboxsize") }
 
+// TestFlexControls: form controls and images in a flex row shrink to
+// their content sizes whatever their width, a text field, menu, range or
+// file input with a percentage width to nothing, a textarea, a scroll
+// container, to its padding, and checkboxes and radios drop their
+// padding and border, as in Chrome.
+func TestFlexControls(t *testing.T) { chromePage(t, "flexcontrols") }
+
 // TestWebkitMedia: the -webkit- device pixel ratio media features and
 // -webkit-transform-3d match and serialize as Chrome's do.
 func TestWebkitMedia(t *testing.T) { chromePage(t, "webkitmedia") }

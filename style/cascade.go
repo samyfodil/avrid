@@ -1888,7 +1888,19 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		native = true
 	} else if pseudo == css.PseudoElementNone && !c.outX.NoAppearance && c.doc.IsHTML(n, dom.TagInput) {
 		switch inputType(c.doc, n) {
-		case "checkbox", "radio", "range":
+		case "checkbox", "radio":
+			// Chrome's theme takes away a checkbox's or radio's padding
+			// and border.
+			out.Pad, out.Border, out.BorderColor = [4]float32{}, [4]float32{}, [4]uint32{}
+			out.SideStyle, out.BorderStyle = [4]BorderStyle{}, BorderNone
+			x := a.ext()
+			x.Native = NativeCorner
+			x.Radius, x.RadiusPct, x.BorderImage = [4][2]float32{}, [4][2]float32{}, InitialBorderImage
+			for side := range 4 {
+				x.CalcSet &^= 1 << (SlotPad + side)
+				x.Calc[SlotPad+side], x.Prog[SlotPad+side] = [2]float32{}, 0
+			}
+		case "range":
 			a.ext().Native = NativeCorner
 		}
 	}
@@ -1945,6 +1957,17 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			// Tables never take text-align's -webkit- values, as Blink
 			// adjusts them.
 			out.Align &^= AlignText | AlignWebkit
+		}
+		if c.doc.IsHTML(n, dom.TagTextarea) {
+			// A textarea is a scroll container: visible is auto.
+			x, y := out.OverflowX(), out.OverflowY()
+			if x == OverflowVisible {
+				x = OverflowAuto
+			}
+			if y == OverflowVisible {
+				y = OverflowAuto
+			}
+			out.Overflow = out.Overflow&(GutterBottom|GutterSide) | x | y<<4
 		}
 	}
 	adjustOverflow(out)

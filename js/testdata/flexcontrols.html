@@ -1,0 +1,60 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 13px "DejaVu Sans" }
+.f { display: flex; width: 200px }
+.p > * { box-sizing: border-box; padding: 2px 4px; border: 1px solid }
+.z > * { flex: 0 1 0 }
+.w > * { width: 300px }
+.e { justify-content: flex-end; gap: 10px }
+.e > * { width: 100%; box-sizing: border-box; padding: 2px 4px; border: 1px solid }
+.e > :last-child { flex: 0 0 60px }
+</style>
+<div class="f p z"><input style="width: 100%"></div>
+<div class="f p z"><input style="width: 150px"></div>
+<div class="f p z"><input style="width: 50%"></div>
+<div class="f p z"><input style="width: calc(100% - 10px)"></div>
+<div class="f p z"><input style="max-width: 100%"></div>
+<div class="f p z"><input type=range style="width: 100%"></div>
+<div class="f p z"><select style="width: 100%"><option>hello world</select></div>
+<div class="f p z"><textarea style="width: 100%"></textarea></div>
+<div class="f p z"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='10'/%3E" style="width: 100%"></div>
+<div class="f p z"><input type=checkbox style="width: 100%"></div>
+<div class="f p z"><button style="width: 100%">hello</button></div>
+<div class="f z w"><input></div>
+<div class="f z w"><input type=button value=hi></div>
+<div class="f z w"><select><option>hello</select></div>
+<div class="f z w"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='10'/%3E"></div>
+<div class="f z w"><input type=range></div>
+<div class="f z w"><input type=checkbox></div>
+<div class="f z w"><textarea></textarea></div>
+<div class="f z w"><input type=color></div>
+<div class="f z w"><canvas width=50 height=10></canvas></div>
+<div class="f z w"><progress></progress></div>
+<div class="f z"><meter></meter></div>
+<div class="f z"><textarea cols=5></textarea></div>
+<div class="f z"><input type=color style="padding: 0"></div>
+<div class="f e"><input type=range><input type=number></div>
+<div class="f e"><input><input type=number></div>
+<div class="f e"><div>x</div><input type=number></div>
+<div class="f p"><input type=checkbox></div>
+<input type=checkbox id=cb style="padding: 2px 4px; border: 3px solid red; border-radius: 4px">
+<input type=radio id=rb style="padding: 5px">
+<input type=checkbox id=cn style="appearance: none; padding: 2px 4px; border: 1px solid">
+<textarea id=ta style="overflow: visible"></textarea>
+<textarea id=tb style="overflow: hidden visible"></textarea>
+<script>
+onload = () => {
+const out = [];
+const w = e => Math.round(e.getBoundingClientRect().width * 10) / 10;
+document.querySelectorAll('.f').forEach((f, i) => out.push(i + ' ' + [...f.children].map(w).join(' ')));
+for (const id of ['cb', 'rb', 'cn']) {
+	const e = document.getElementById(id), cs = getComputedStyle(e);
+	out.push(id + ' ' + w(e) + ' ' + cs.padding + ' ' + cs.borderWidth + ' ' + cs.borderStyle + ' ' + cs.borderRadius);
+}
+for (const id of ['ta', 'tb']) {
+	const cs = getComputedStyle(document.getElementById(id));
+	out.push(id + ' ' + cs.overflowX + ' ' + cs.overflowY);
+}
+window.result = out.join('\n');
+};
+</script>
