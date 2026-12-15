@@ -149,16 +149,28 @@ void main() { gl_FragColor = texture2D(tex[1], vec2(0.5)) + 0.0 * texture2D(tex[
 // TestSamplerParams checks functions that take samplers, called with a
 // sampler and with an element of an array of them, one through another.
 func TestSamplerParams(t *testing.T) {
+	const funcs = `
+vec4 read(sampler2D s, vec2 uv) { return texture2D(s, uv); }
+vec4 twice(in vec2 uv, sampler2D s) { return read(s, uv) * 0.5 + read( s , uv) * 0.5; }
+`
+	const uniforms = `uniform sampler2D a; uniform sampler2D b[2];
+`
+	const main = `void main() { gl_FragColor = twice(vec2(0.5), b[ 1 ]) + 0.0 * read(a, vec2(0.5)); }`
+	// three.js defines its functions taking samplers above the uniforms
+	// its main passes them.
+	for _, fs := range []string{uniforms + funcs + main, funcs + uniforms + main} {
+		samplerParams(t, "precision mediump float;\n"+fs)
+	}
+}
+
+func samplerParams(t *testing.T, fs string) {
+	t.Helper()
 	g, err := New(8, 8, Attributes{Alpha: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	p := linkTest(t, g, `attribute vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`,
-		`precision mediump float; uniform sampler2D a; uniform sampler2D b[2];
-vec4 read(sampler2D s, vec2 uv) { return texture2D(s, uv); }
-vec4 twice(in vec2 uv, sampler2D s) { return read(s, uv) * 0.5 + read( s , uv) * 0.5; }
-void main() { gl_FragColor = twice(vec2(0.5), b[ 1 ]) + 0.0 * read(a, vec2(0.5)); }`)
+	p := linkTest(t, g, `attribute vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`, fs)
 	for unit, px := range [][]byte{{255, 0, 0, 255}, {0, 0, 255, 255}} {
 		g.ActiveTexture(uint32(Texture0 + unit))
 		g.BindTexture(Texture2D, g.CreateTexture())

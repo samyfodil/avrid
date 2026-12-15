@@ -290,10 +290,9 @@ func splitTop(s string) []string {
 }
 
 // A samplerFunc is a function that takes samplers, which naga takes only
-// as globals: the statement defining it, its return type, its
-// parameters, which of them are samplers and their names, and its body.
+// as globals: its return type, its parameters, which of them are
+// samplers and their names, and its body.
 type samplerFunc struct {
-	at      int
 	typ     string
 	params  []string
 	sampler []bool
@@ -365,7 +364,9 @@ func function(st string) (name string, f *samplerFunc, body bool) {
 // monomorphize replaces each function of stmts that takes samplers with
 // copies of it for the samplers its calls pass, each reading its sampler
 // as the global it is, as ANGLE does for backends that take no sampler
-// parameters. The copies of a function go where it was defined.
+// parameters. The copies go just above the first statement that calls
+// them, where the samplers they read are declared, as everything the
+// function itself uses is.
 func monomorphize(stmts []string) ([]string, error) {
 	funcs := map[string]*samplerFunc{}
 	drop := map[int]bool{}
@@ -376,7 +377,6 @@ func monomorphize(stmts []string) ([]string, error) {
 		}
 		drop[i] = true
 		if body {
-			f.at = i
 			funcs[name] = f
 		}
 	}
@@ -385,6 +385,7 @@ func monomorphize(stmts []string) ([]string, error) {
 	}
 	made := map[string]bool{}
 	copies := map[int][]string{}
+	cur := 0
 	var rewrite func(s string, depth int) (string, error)
 	rewrite = func(s string, depth int) (string, error) {
 		if depth > 32 {
@@ -453,7 +454,7 @@ func monomorphize(stmts []string) ([]string, error) {
 				if err != nil {
 					return "", err
 				}
-				copies[f.at] = append(copies[f.at], c+"\n")
+				copies[cur] = append(copies[cur], c+"\n")
 			}
 			b.WriteString(key + "(" + strings.Join(rest, ", ") + ")")
 			i = end
@@ -465,14 +466,12 @@ func monomorphize(stmts []string) ([]string, error) {
 		if drop[i] {
 			continue
 		}
+		cur = i
 		r, err := rewrite(st, 0)
 		if err != nil {
 			return nil, err
 		}
-		out[i] = r
-	}
-	for at, cs := range copies {
-		out[at] = strings.Join(cs, "")
+		out[i] = strings.Join(copies[i], "") + r
 	}
 	return out, nil
 }
