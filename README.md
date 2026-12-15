@@ -184,8 +184,8 @@ WebAssembly; canvas, WebGL and WebGPU; IndexedDB, WebSockets, streams and Web Cr
 ## See it
 
 <p align="center">
-  <img alt="YouTube search results for the Atlas mountains, rendered by avrid" src="docs/media/youtube.jpg" width="900">
-  <br><sub>YouTube, rendered by avrid: its web components, its scripts, its fonts and the emoji in its titles.</sub>
+  <img alt="YouTube search results for the Djurdjura mountains of Kabylie, Algeria, rendered by avrid" src="docs/media/youtube.jpg" width="900">
+  <br><sub>YouTube, rendered by avrid: its web components, its scripts and its fonts, searching for the Djurdjura of Kabylie.</sub>
 </p>
 
 Browse in a window, on Linux, macOS or Windows:
