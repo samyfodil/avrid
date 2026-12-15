@@ -299,7 +299,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 				if err != nil {
 					return undef, nil
 				}
-				pix, w, h, stride, kind, format = p, iw, ih, s, gpu.PremultipliedBytes, gpu.RGBA
+				pix, w, h, stride, kind, format = p, iw, ih, s, gpu.PremultipliedBytes, gpu.SourceFormat(format)
 			case "canvas":
 				r.snapshot(uint32(num(a(9))))
 				cx := r.page.NodeOf(uint32(num(a(9)))).Canvas2D()
@@ -307,7 +307,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 					return undef, nil
 				}
 				s := cx.Surface()
-				pix, w, h, stride, kind, format = s.Pix(), s.W, s.H, s.Stride(), gpu.PremultipliedBytes, gpu.RGBA
+				pix, w, h, stride, kind, format = s.Pix(), s.W, s.H, s.Stride(), gpu.PremultipliedBytes, gpu.SourceFormat(format)
 			}
 			if op == "texImage" {
 				g.TexImage(target, level, format, typ, w, h, pix, stride, kind)

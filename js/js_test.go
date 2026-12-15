@@ -2050,6 +2050,12 @@ func TestWebGL(t *testing.T) {
 // renderbuffers and the packed 16-bit types.
 func TestWebGLFloat(t *testing.T) { chromePage(t, "webglfloat") }
 
+// TestWebGLSRGB checks EXT_sRGB against what Chrome logs for
+// testdata/webglsrgb.html: sRGB textures decoded when sampled, from bytes
+// and from a canvas, and drawing, clearing and blending into sRGB textures
+// and renderbuffers, which encode.
+func TestWebGLSRGB(t *testing.T) { chromePage(t, "webglsrgb") }
+
 // TestWebGLComposite checks how WebGL canvases cleared to a color at
 // alpha 0 show over a black page, as in Chrome: a premultiplied drawing
 // buffer's color adds to the page, drawn at its size or scaled, and one

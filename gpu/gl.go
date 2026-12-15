@@ -466,6 +466,7 @@ type texture struct {
 	cube     bool // first bound to TextureCubeMap: six layers, viewed as a cube
 	bound    bool // bound once, so that its target is set
 	typ      uint32
+	srgb     bool // of an EXT_sRGB format
 }
 
 // GL is a WebGL 1 context: its drawing buffer and state, and the
@@ -519,7 +520,7 @@ type GL struct {
 	viewport          [4]int
 	scissor           [4]int
 	unit              int
-	units             [16][2]uint32 // TEXTURE_2D and TEXTURE_CUBE_MAP bound at each unit
+	units             [32][2]uint32 // TEXTURE_2D and TEXTURE_CUBE_MAP bound at each of MAX_COMBINED_TEXTURE_IMAGE_UNITS
 	flipY, premul     bool
 	err               uint32
 	blank             *texture
@@ -1560,7 +1561,16 @@ func (g *GL) TexImage(target uint32, level int, format, typ uint32, w, h int, pi
 	if w <= 0 || h <= 0 {
 		return
 	}
+	srgb := IsSRGB(format)
+	if srgb && typ != UnsignedByte {
+		g.fail(InvalidOperation)
+		return
+	}
+	format = linearFormat(format)
 	tf := texFormat(typ)
+	if srgb {
+		tf = gputypes.TextureFormatRGBA8UnormSrgb
+	}
 	var data []byte
 	if pix == nil {
 		data = make([]byte, w*h*texelSize(tf))
@@ -1573,7 +1583,7 @@ func (g *GL) TexImage(target uint32, level int, format, typ uint32, w, h int, pi
 	// A cube map's faces share one size and type: a face of another drops
 	// the others until they are given again, as GL samples such a cube map
 	// as none.
-	if t.tex == nil || t.w != w || t.h != h || texFormat(t.typ) != tf {
+	if t.tex == nil || t.w != w || t.h != h || t.format() != tf {
 		if t.view != nil {
 			t.view.Release()
 			t.tex.Release()
@@ -1596,13 +1606,13 @@ func (g *GL) TexImage(target uint32, level int, format, typ uint32, w, h int, pi
 		}
 		t.w, t.h = w, h
 	}
-	t.typ = typ
+	t.typ, t.srgb = typ, srgb
 	g.writeTex(t, layer, 0, 0, w, h, data)
 }
 
 func (g *GL) writeTex(t *texture, layer, x, y, w, h int, data []byte) {
 	g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.tex, Origin: wgpu.Origin3D{X: uint32(x), Y: uint32(y), Z: uint32(layer)}}, data,
-		&wgpu.ImageDataLayout{BytesPerRow: uint32(w * texelSize(texFormat(t.typ))), RowsPerImage: uint32(h)},
+		&wgpu.ImageDataLayout{BytesPerRow: uint32(w * texelSize(t.format())), RowsPerImage: uint32(h)},
 		&wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1})
 }
 
@@ -1615,12 +1625,12 @@ func (g *GL) TexSubImage(target uint32, level, x, y int, format, typ uint32, w, 
 		g.fail(InvalidValue)
 		return
 	}
-	if typ != t.typ {
+	if typ != t.typ || IsSRGB(format) != t.srgb {
 		g.fail(InvalidOperation)
 		return
 	}
 	if w > 0 && h > 0 {
-		g.writeTex(t, layer, x, y, w, h, g.texels(pix, w, h, stride, format, typ, kind))
+		g.writeTex(t, layer, x, y, w, h, g.texels(pix, w, h, stride, linearFormat(format), typ, kind))
 	}
 }
 

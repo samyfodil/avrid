@@ -119,3 +119,51 @@ func TestFramebuffer(t *testing.T) {
 		t.Errorf("after deleting its texture: status %#x", s)
 	}
 }
+
+// TestFreshDepth draws through a framebuffer whose depth renderbuffer no
+// clear has touched: WebGL starts it at 1, which a depth-tested draw passes.
+func TestFreshDepth(t *testing.T) {
+	g, err := New(4, 4, Attributes{Alpha: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	p := linkTest(t, g, `attribute vec3 pos; void main() { gl_Position = vec4(pos, 1.0); }`,
+		`precision mediump float; void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }`)
+	tex := g.CreateTexture()
+	g.BindTexture(Texture2D, tex)
+	g.TexImage(Texture2D, 0, RGBA, UnsignedByte, 4, 4, nil, 0, Array)
+	for _, format := range []uint32{DepthComponent16, DepthStencil} {
+		rb := g.CreateRenderbuffer()
+		g.BindRenderbuffer(Renderbuffer, rb)
+		g.RenderbufferStorage(Renderbuffer, format, 4, 4)
+		fb := g.CreateFramebuffer()
+		g.BindFramebuffer(Framebuffer, fb)
+		g.FramebufferTexture2D(Framebuffer, ColorAttachment0, Texture2D, tex, 0)
+		at := uint32(DepthAttachment)
+		if format == DepthStencil {
+			at = DepthStencilAttachment
+		}
+		g.FramebufferRenderbuffer(Framebuffer, at, Renderbuffer, rb)
+		if s := g.CheckFramebufferStatus(Framebuffer); s != FramebufferComplete {
+			t.Fatalf("%#x: status %#x", format, s)
+		}
+		g.Enable(DepthTest, true)
+		g.UseProgram(p)
+		b := g.CreateBuffer()
+		g.BindBuffer(ArrayBuffer, b)
+		g.BufferData(ArrayBuffer, floats(-1, -1, 0.5, 3, -1, 0.5, -1, 3, 0.5), 0)
+		pos := g.AttribLocation(p, "pos")
+		g.EnableVertexAttrib(pos, true)
+		g.VertexAttribPointer(pos, 3, Float, false, 12, 0)
+		g.Draw(Triangles, 0, 3, false, 0, 1)
+		if e := g.Error(); e != NoError {
+			t.Fatalf("%#x: error %#x", format, e)
+		}
+		if px := g.ReadPixels(1, 1, 1, 1, UnsignedByte); px[1] != 255 {
+			t.Errorf("%#x: drew %v, want green", format, px)
+		}
+		g.BindFramebuffer(Framebuffer, 0)
+		g.Enable(DepthTest, false)
+	}
+}

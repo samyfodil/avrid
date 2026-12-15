@@ -491,3 +491,43 @@ func TestAttributeFormats(t *testing.T) {
 		g.Close()
 	}
 }
+
+// TestLastTextureUnit samples a texture bound to the last of the 32 units
+// WebGL says there are, as three.js activates it first, and refuses the
+// unit past it.
+func TestLastTextureUnit(t *testing.T) {
+	g, err := New(4, 4, Attributes{Alpha: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	g.ActiveTexture(Texture0 + 32)
+	if e := g.Error(); e != InvalidEnum {
+		t.Errorf("unit 32: error %#x, want INVALID_ENUM", e)
+	}
+	g.ActiveTexture(Texture0 + 31)
+	g.BindTexture(Texture2D, g.CreateTexture())
+	g.TexParameter(Texture2D, MinFilter, Nearest)
+	g.TexImage(Texture2D, 0, RGBA, UnsignedByte, 1, 1, []byte{255, 0, 0, 255}, 4, Array)
+	p := linkTest(t, g, `attribute vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`,
+		`precision mediump float; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, vec2(0.5)); }`)
+	g.UseProgram(p)
+	i, e, ok := g.UniformLocation(p, "s")
+	if !ok {
+		t.Fatal("no location for s")
+	}
+	g.Uniform(p, i, e, nil, []int32{31}, false)
+	b := g.CreateBuffer()
+	g.BindBuffer(ArrayBuffer, b)
+	g.BufferData(ArrayBuffer, floats(-1, -1, 3, -1, -1, 3), 0)
+	pos := g.AttribLocation(p, "pos")
+	g.EnableVertexAttrib(pos, true)
+	g.VertexAttribPointer(pos, 2, Float, false, 8, 0)
+	g.Draw(Triangles, 0, 3, false, 0, 1)
+	if e := g.Error(); e != NoError {
+		t.Fatalf("error %#x", e)
+	}
+	if px := g.ReadPixels(0, 0, 1, 1, UnsignedByte); px[0] != 255 || px[1] != 0 {
+		t.Errorf("drew %v, want unit 31's red", px)
+	}
+}

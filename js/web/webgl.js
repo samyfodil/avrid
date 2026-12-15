@@ -144,6 +144,14 @@ function uniform(c, op, l, v) {
 const uniformF = (c, l, v) => uniform(c, 'uniformf', l, f32(v));
 const uniformI = (c, l, v) => uniform(c, 'uniformi', l, i32(v));
 const HALF_FLOAT_OES = 0x8D61;
+const SRGB_EXT = 0x8C40, SRGB_ALPHA_EXT = 0x8C42, SRGB8_ALPHA8_EXT = 0x8C43, COLOR_ENCODING_EXT = 0x8210;
+const isSRGB = f => f === SRGB_EXT || f === SRGB_ALPHA_EXT;
+// boundTexture is the texture bound to target, a 2D target or a cube
+// map's, on context c's active unit.
+const boundTexture = (c, target) => {
+	const s = states.get(c);
+	return (target === E.TEXTURE_2D ? s.textures : s.cubes)[s.unit];
+};
 // texType is whether context c takes texture pixels of type in format,
 // failing as WebGL 1 does if not: the float types only once their
 // extensions are enabled.
@@ -172,6 +180,21 @@ function texType(c, type, format) {
 // them, into the bound texture of context c.
 function texImage(c, op, target, level, x, y, format, a) {
 	// a: [width, height, border, format, type, pixels] or [format, type, source].
+	// Chrome's errors: an internal format not enabled is a bad value, a
+	// type other than bytes for one that is a bad enum.
+	if (isSRGB(format) && !states.get(c).exts.EXT_sRGB) {
+		glCall(c, 'fail', E.INVALID_VALUE);
+		return;
+	}
+	if (isSRGB(format) && (a.length >= 6 ? a[4] : a[1]) !== E.UNSIGNED_BYTE) {
+		glCall(c, 'fail', E.INVALID_ENUM);
+		return;
+	}
+	if (op === 'texImage') {
+		const t = boundTexture(c, target);
+		if (t) objs.get(t).srgb = isSRGB(format);
+	}
+	const rgba = isSRGB(format) ? SRGB_ALPHA_EXT : E.RGBA;
 	if (a.length >= 6) {
 		const [w, hgt, , , type, pixels] = a;
 		if (!texType(c, type, format)) return;
@@ -181,18 +204,18 @@ function texImage(c, op, target, level, x, y, format, a) {
 	const [, type, src] = a;
 	if (!texType(c, type, format) || !src) return;
 	if (src instanceof g.ImageData) {
-		glCall(c, op, target, level, x, y, E.RGBA, type, src.width, src.height, 'bytes', src.data);
+		glCall(c, op, target, level, x, y, rgba, type, src.width, src.height, 'bytes', src.data);
 	} else if (src instanceof g.HTMLImageElement) {
-		glCall(c, op, target, level, x, y, E.RGBA, type, 0, 0, 'image', api.ref(src));
+		glCall(c, op, target, level, x, y, rgba, type, 0, 0, 'image', api.ref(src));
 	} else if (src instanceof g.HTMLCanvasElement) {
-		glCall(c, op, target, level, x, y, E.RGBA, type, 0, 0, 'canvas', api.ref(src));
+		glCall(c, op, target, level, x, y, rgba, type, 0, 0, 'canvas', api.ref(src));
 	} else if (g.ImageBitmap && src instanceof g.ImageBitmap) {
 		// A bitmap's own options, not the pixel store, say how it is
 		// oriented and whether it is premultiplied.
 		const b = shared.bitmapOf?.(src), s = states.get(c);
 		if (!b) return;
 		if (s.flipY || s.premul !== !!b.premul) glCall(c, 'pixelStore', false, !!b.premul);
-		glCall(c, op, target, level, x, y, E.RGBA, type, b.width, b.height, 'bytes', b.data);
+		glCall(c, op, target, level, x, y, rgba, type, b.width, b.height, 'bytes', b.data);
 		if (s.flipY || s.premul !== !!b.premul) glCall(c, 'pixelStore', s.flipY, s.premul);
 	}
 }
@@ -214,7 +237,7 @@ class WebGLRenderingContext {
 	getContextAttributes() { return { ...states.get(this).attrs }; }
 	isContextLost() { return false; }
 	getSupportedExtensions() {
-		const l = ['ANGLE_instanced_arrays', 'EXT_blend_minmax', 'EXT_color_buffer_half_float', 'EXT_float_blend', 'OES_element_index_uint',
+		const l = ['ANGLE_instanced_arrays', 'EXT_blend_minmax', 'EXT_color_buffer_half_float', 'EXT_float_blend', 'EXT_sRGB', 'OES_element_index_uint',
 			'OES_standard_derivatives', 'OES_texture_float', 'OES_texture_half_float', 'OES_texture_half_float_linear',
 			'OES_vertex_array_object', 'WEBGL_color_buffer_float', 'WEBGL_lose_context'];
 		if (glCall(this, 'floatLinear')) l.splice(l.indexOf('OES_texture_half_float'), 0, 'OES_texture_float_linear');
@@ -235,6 +258,9 @@ class WebGLRenderingContext {
 			break;
 		case 'EXT_blend_minmax':
 			e = { MIN_EXT: 0x8007, MAX_EXT: 0x8008 };
+			break;
+		case 'EXT_sRGB':
+			e = { SRGB_EXT, SRGB_ALPHA_EXT, SRGB8_ALPHA8_EXT, FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING_EXT: COLOR_ENCODING_EXT };
 			break;
 		case 'OES_texture_float':
 		case 'EXT_float_blend':
@@ -534,7 +560,10 @@ class WebGLRenderingContext {
 	texParameteri(target, p, v) { glCall(this, 'texParameter', target, p, v); }
 	texParameterf(target, p, v) { glCall(this, 'texParameter', target, p, v); }
 	getTexParameter() { return null; }
-	generateMipmap() {}
+	generateMipmap(target) {
+		const t = boundTexture(this, target);
+		if (t && objs.get(t).srgb) glCall(this, 'fail', E.INVALID_OPERATION);
+	}
 	texImage2D(target, level, internal, ...a) {
 		if (a.length >= 6) texImage(this, 'texImage', target, level, 0, 0, a[3], a);
 		else texImage(this, 'texImage', target, level, 0, 0, a[0], a);
@@ -579,6 +608,9 @@ class WebGLRenderingContext {
 		case E.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME: return a ? a.obj : null;
 		case E.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL: return a?.type === E.TEXTURE ? 0 : null;
 		case E.FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE: return a?.type === E.TEXTURE ? a.face : null;
+		case COLOR_ENCODING_EXT:
+			if (!states.get(this).exts.EXT_sRGB) break;
+			return a ? (objs.get(a.obj)?.srgb ? SRGB_EXT : E.LINEAR) : null;
 		}
 		return null;
 	}
@@ -596,12 +628,14 @@ class WebGLRenderingContext {
 	isRenderbuffer(r) { return r instanceof WebGLRenderbuffer; }
 	renderbufferStorage(t, f, w, h) {
 		// The float formats come with the extensions that draw into them.
-		const x = states.get(this).exts;
+		const s = states.get(this), x = s.exts;
 		if (f === 0x8814 && !x.WEBGL_color_buffer_float && !x.OES_texture_float
-			|| f === 0x881A && !x.EXT_color_buffer_half_float && !x.OES_texture_half_float) {
+			|| f === 0x881A && !x.EXT_color_buffer_half_float && !x.OES_texture_half_float
+			|| f === SRGB8_ALPHA8_EXT && !x.EXT_sRGB) {
 			glCall(this, 'fail', E.INVALID_ENUM);
 			return;
 		}
+		if (t === E.RENDERBUFFER && s.renderbuffer) objs.get(s.renderbuffer).srgb = f === SRGB8_ALPHA8_EXT;
 		glCall(this, 'renderbufferStorage', t, f, w, h);
 	}
 	getRenderbufferParameter(t, p) { return glCall(this, 'renderbufferParameter', t, p) ?? null; }

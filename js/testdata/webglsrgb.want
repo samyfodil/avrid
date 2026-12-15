@@ -1,0 +1,19 @@
+listed true
+before enabling 1281
+constants 35904 35906 35907 33296
+upload 0
+mipmap 1282
+linear sub-image 1282
+float 1280
+sampled 128 192 255 128
+rgb 0 144 39 1 255
+canvas 0 128 192 255 255
+framebuffer 36053 35904
+cleared 108 231 179 255
+drawn 89 108 231 102
+blended 101 194 202 194
+renderbuffer 0
+attached 36053 35904
+renderbuffer cleared 108 231 179 255
+linear 9729
+errors 0

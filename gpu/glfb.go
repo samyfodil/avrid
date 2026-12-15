@@ -56,7 +56,7 @@ func (r *renderbuffer) release() {
 
 func (r *renderbuffer) depth() bool { return r.format == DepthComponent16 || r.format == DepthStencil }
 func (r *renderbuffer) color() bool {
-	return r.format == RGBA4 || r.format == RGB5A1 || r.format == RGB565 || r.format == RGBA32F || r.format == RGBA16F
+	return r.format == RGBA4 || r.format == RGB5A1 || r.format == RGB565 || r.format == RGBA32F || r.format == RGBA16F || r.format == SRGB8Alpha8Ext
 }
 
 // colorFormat is the format of a color renderbuffer's image.
@@ -66,6 +66,8 @@ func (r *renderbuffer) colorFormat() gputypes.TextureFormat {
 		return gputypes.TextureFormatRGBA32Float
 	case RGBA16F:
 		return gputypes.TextureFormatRGBA16Float
+	case SRGB8Alpha8Ext:
+		return gputypes.TextureFormatRGBA8UnormSrgb
 	}
 	return gputypes.TextureFormatRGBA8Unorm
 }
@@ -223,7 +225,7 @@ func (g *GL) RenderbufferStorage(target, format uint32, w, h int) {
 		return
 	}
 	switch format {
-	case RGBA4, RGB5A1, RGB565, RGBA32F, RGBA16F, DepthComponent16, StencilIndex8, DepthStencil:
+	case RGBA4, RGB5A1, RGB565, RGBA32F, RGBA16F, SRGB8Alpha8Ext, DepthComponent16, StencilIndex8, DepthStencil:
 	default:
 		g.fail(InvalidEnum)
 		return
@@ -248,6 +250,22 @@ func (g *GL) RenderbufferStorage(target, format uint32, w, h int) {
 		r.tex.Release()
 		r.tex = nil
 		g.fail(OutOfMemory)
+		return
+	}
+	if r.depth() {
+		// WebGL starts a depth buffer at 1, where a new texture is 0, which
+		// no fragment would pass.
+		enc, err := g.dev.CreateCommandEncoder(nil)
+		if err != nil {
+			return
+		}
+		p, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{DepthStencilAttachment: &wgpu.RenderPassDepthStencilAttachment{View: r.view,
+			DepthLoadOp: gputypes.LoadOpClear, DepthStoreOp: gputypes.StoreOpStore, DepthClearValue: 1}})
+		if err != nil {
+			return
+		}
+		p.End()
+		g.submit(enc)
 	}
 }
 
@@ -352,7 +370,7 @@ func (g *GL) target() (target, bool) {
 	switch {
 	case f.color.tex != 0:
 		tx := g.textures[f.color.tex]
-		t.color, t.colorTex, t.colorID, t.w, t.h, t.format = tx.view, tx.tex, f.color.tex, tx.w, tx.h, texFormat(tx.typ)
+		t.color, t.colorTex, t.colorID, t.w, t.h, t.format = tx.view, tx.tex, f.color.tex, tx.w, tx.h, tx.format()
 	case f.color.rb != 0:
 		r := g.renderbuffers[f.color.rb]
 		t.color, t.colorTex, t.w, t.h, t.format = r.view, r.tex, r.w, r.h, r.colorFormat()

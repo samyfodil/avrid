@@ -49,7 +49,7 @@ func isFloat(f gputypes.TextureFormat) bool {
 // RowBytes is the size of a row of w pixels of format and type in a
 // script's array.
 func RowBytes(format, typ uint32, w int) int {
-	n := map[uint32]int{Alpha: 1, Luminance: 1, LuminanceAlpha: 2, RGB: 3, RGBA: 4}[format]
+	n := map[uint32]int{Alpha: 1, Luminance: 1, LuminanceAlpha: 2, RGB: 3, RGBA: 4}[linearFormat(format)]
 	switch typ {
 	case Float:
 		return 4 * n * w
@@ -233,7 +233,7 @@ func floatToHalf(f float32) uint16 {
 // complete is whether t samples, as WebGL 1 has it: a float texture that
 // filters linearly only once its linear filtering extension is enabled.
 func (g *GL) complete(t *texture) bool {
-	f := texFormat(t.typ)
+	f := t.format()
 	if !isFloat(f) || g.linear[f] {
 		return true
 	}
@@ -243,7 +243,7 @@ func (g *GL) complete(t *texture) bool {
 // unfilterable is whether t is bound as a texture the device cannot filter,
 // as 32-bit floats are without float32-filterable.
 func (g *GL) unfilterable(t *texture) bool {
-	return texFormat(t.typ) == gputypes.TextureFormatRGBA32Float && !g.dev.Features().Contains(gputypes.FeatureFloat32Filterable)
+	return t.format() == gputypes.TextureFormatRGBA32Float && !g.dev.Features().Contains(gputypes.FeatureFloat32Filterable)
 }
 
 // LinearFloat is whether OES_texture_float_linear can be offered: whether
