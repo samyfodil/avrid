@@ -1,0 +1,19 @@
+interfaces function function function function
+pipelines true true true
+compute pass true
+computed 304,311,318,325,114,117,120,123
+stored 0,0,128,255,255,0,128,255 / 0,255,128,255,255,255,128,255
+bundle encoder true
+bundle true
+query set true occlusion 2
+bundled 0,153,255,255,0,153,255,255 / 0,153,255,255,0,153,255,255
+occlusion drawn true
+timestamps true
+adapter used again OperationError
+timestamps without the feature TypeError
+copied 50,60,70,80,0,0,0,0 / 130,140,150,160,0,0,0,0
+canvas 0,0,255,255,255,255,255,51 / 255,0,0,255,0,255,0,255
+bitmap 0,255,0,255 / 51,51,51,51
+half floats 15360,0,0,15360
+layers 0,0,0,0,0,0,0,0 / 0,0,0,0,0,0,0,0 | 0,0,255,255,0,0,255,255 / 0,0,255,255,0,0,255,255 | 0,255,0,255
+errors 0

@@ -57,7 +57,7 @@ func TestWebGPUTriangle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := g.CreateView(tex)
+	view, err := g.CreateView(tex, "")
 	if err != nil {
 		t.Fatal(err)
 	}

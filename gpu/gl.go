@@ -231,7 +231,9 @@ func (d *gpuDevice) openOn(b gputypes.Backends, hardware bool) error {
 		inst.Release()
 		return ErrCPUDevice
 	}
-	if d.dev, err = ad.RequestDevice(nil); err != nil {
+	// Timestamp queries are WebGPU's, where the adapter has them.
+	desc := &wgpu.DeviceDescriptor{RequiredFeatures: ad.Features() & gputypes.Features(gputypes.FeatureTimestampQuery)}
+	if d.dev, err = ad.RequestDevice(desc); err != nil {
 		return err
 	}
 	d.name = info.Name + " (" + info.Backend.String() + ")"

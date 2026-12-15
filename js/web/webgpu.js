@@ -173,6 +173,21 @@ GPURenderPipeline.prototype.getBindGroupLayout = function (i) {
 	return create(s.dev, GPUBindGroupLayout, call(s.dev, 'getBindGroupLayout', s.id, i >>> 0));
 };
 const GPUComputePipeline = object('GPUComputePipeline');
+GPUComputePipeline.prototype.getBindGroupLayout = GPURenderPipeline.prototype.getBindGroupLayout;
+const GPURenderBundle = object('GPURenderBundle');
+
+class GPUQuerySet {
+	constructor(t, s) { init(this, t, s); }
+	get type() { return st.get(this).type; }
+	get count() { return st.get(this).count; }
+	destroy() {
+		const s = st.get(this);
+		if (s.destroyed || !s.id) return;
+		s.destroyed = true;
+		h.gpu('release', s.id);
+	}
+}
+label(GPUQuerySet);
 
 class GPUBuffer {
 	constructor(t, s) { init(this, t, s); }
@@ -243,7 +258,12 @@ class GPUTexture {
 	get usage() { return st.get(this).usage; }
 	createView(desc) {
 		const s = st.get(this);
-		return create(s.dev, GPUTextureView, call(s.dev, 'view', s.id), desc?.label);
+		let d = '';
+		if (desc) {
+			const { label: _, ...rest } = desc;
+			d = JSON.stringify(rest);
+		}
+		return create(s.dev, GPUTextureView, call(s.dev, 'view', s.id, d), desc?.label);
 	}
 	destroy() {
 		const s = st.get(this);
@@ -281,34 +301,77 @@ const bytes = d => (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffse
 
 // passCmds are the commands render pass encoder e records.
 const passCmds = e => st.get(e).pass.cmds;
-class GPURenderPassEncoder {
-	constructor(t, s) { init(this, t, s); }
-	draw(n, inst = 1, first = 0, firstInst = 0) { passCmds(this).push(['draw', n >>> 0, inst >>> 0, first >>> 0, firstInst >>> 0]); }
+// The commands render passes and render bundles both record.
+const drawing = {
+	draw(n, inst = 1, first = 0, firstInst = 0) { passCmds(this).push(['draw', n >>> 0, inst >>> 0, first >>> 0, firstInst >>> 0]); },
 	drawIndexed(n, inst = 1, first = 0, base = 0, firstInst = 0) {
 		passCmds(this).push(['drawIndexed', n >>> 0, inst >>> 0, first >>> 0, base | 0, firstInst >>> 0]);
+	},
+	drawIndexedIndirect(b, offset) { passCmds(this).push(['drawIndexedIndirect', idOf(b), +offset]); },
+	drawIndirect(b, offset) { passCmds(this).push(['drawIndirect', idOf(b), +offset]); },
+	insertDebugMarker() {},
+	popDebugGroup() {},
+	pushDebugGroup() {},
+	setBindGroup(i, bg, offsets) { passCmds(this).push(['setBindGroup', i >>> 0, idOf(bg), offsets ? [...offsets] : []]); },
+	setIndexBuffer(b, format, offset = 0) { passCmds(this).push(['setIndexBuffer', idOf(b), String(format), +offset]); },
+	setPipeline(p) { passCmds(this).push(['setPipeline', idOf(p)]); },
+	setVertexBuffer(slot, b, offset = 0) { passCmds(this).push(['setVertexBuffer', slot >>> 0, idOf(b), +offset]); },
+};
+const methods = (C, o) => {
+	for (const [k, v] of Object.entries(Object.getOwnPropertyDescriptors(o))) Object.defineProperty(C.prototype, k, { ...v, enumerable: false });
+};
+
+class GPURenderPassEncoder {
+	constructor(t, s) { init(this, t, s); }
+	beginOcclusionQuery(i) { passCmds(this).push(['beginOcclusionQuery', i >>> 0]); }
+	end() {}
+	endOcclusionQuery() { passCmds(this).push(['endOcclusionQuery']); }
+	executeBundles(bundles) { passCmds(this).push(['executeBundles', [...bundles].map(idOf)]); }
+	setBlendConstant(c) { passCmds(this).push(['setBlendConstant', ...color(c)]); }
+	setScissorRect(x, y, w, hgt) { passCmds(this).push(['setScissorRect', x >>> 0, y >>> 0, w >>> 0, hgt >>> 0]); }
+	setStencilReference(r) { passCmds(this).push(['setStencilReference', r >>> 0]); }
+	setViewport(x, y, w, hgt, min, max) { passCmds(this).push(['setViewport', +x, +y, +w, +hgt, +min, +max]); }
+}
+methods(GPURenderPassEncoder, drawing);
+label(GPURenderPassEncoder);
+
+class GPURenderBundleEncoder {
+	constructor(t, s) { init(this, t, s); }
+	finish(d) {
+		const s = st.get(this);
+		return create(s.dev, GPURenderBundle, call(s.dev, 'renderBundle', JSON.stringify({ ...s.desc, cmds: s.pass.cmds })), d?.label);
 	}
+}
+methods(GPURenderBundleEncoder, drawing);
+label(GPURenderBundleEncoder);
+
+class GPUComputePassEncoder {
+	constructor(t, s) { init(this, t, s); }
+	dispatchWorkgroups(x, y = 1, z = 1) { passCmds(this).push(['dispatchWorkgroups', x >>> 0, y >>> 0, z >>> 0]); }
+	dispatchWorkgroupsIndirect(b, offset) { passCmds(this).push(['dispatchWorkgroupsIndirect', idOf(b), +offset]); }
 	end() {}
 	insertDebugMarker() {}
 	popDebugGroup() {}
 	pushDebugGroup() {}
 	setBindGroup(i, bg, offsets) { passCmds(this).push(['setBindGroup', i >>> 0, idOf(bg), offsets ? [...offsets] : []]); }
-	setBlendConstant(c) { passCmds(this).push(['setBlendConstant', ...color(c)]); }
-	setIndexBuffer(b, format, offset = 0) { passCmds(this).push(['setIndexBuffer', idOf(b), String(format), +offset]); }
 	setPipeline(p) { passCmds(this).push(['setPipeline', idOf(p)]); }
-	setScissorRect(x, y, w, hgt) { passCmds(this).push(['setScissorRect', x >>> 0, y >>> 0, w >>> 0, hgt >>> 0]); }
-	setStencilReference(r) { passCmds(this).push(['setStencilReference', r >>> 0]); }
-	setVertexBuffer(slot, b, offset = 0) { passCmds(this).push(['setVertexBuffer', slot >>> 0, idOf(b), +offset]); }
-	setViewport(x, y, w, hgt, min, max) { passCmds(this).push(['setViewport', +x, +y, +w, +hgt, +min, +max]); }
 }
-label(GPURenderPassEncoder);
+label(GPUComputePassEncoder);
+
+const timestamps = w => w && { querySet: idOf(w.querySet), beginningOfPassWriteIndex: w.beginningOfPassWriteIndex,
+	endOfPassWriteIndex: w.endOfPassWriteIndex };
+// texelBuffer and texelTexture are GPUTexelCopyBufferInfo and
+// GPUTexelCopyTextureInfo as Go takes them.
+const texelBuffer = b => ({ buffer: idOf(b.buffer), offset: +(b.offset ?? 0), bytesPerRow: (b.bytesPerRow ?? 0) >>> 0,
+	rowsPerImage: (b.rowsPerImage ?? 0) >>> 0 });
+const texelTexture = t => ({ texture: idOf(t.texture), mipLevel: (t.mipLevel ?? 0) >>> 0, origin: origin(t.origin), aspect: t.aspect ?? '' });
 
 class GPUCommandEncoder {
 	constructor(t, s) { init(this, t, s); }
-	beginComputePass() {
-		deviceError(st.get(this).dev, 'webgpu: compute passes are not supported yet');
-		const noop = () => {};
-		return { setPipeline: noop, setBindGroup: noop, dispatchWorkgroups: noop, dispatchWorkgroupsIndirect: noop, end: noop,
-			pushDebugGroup: noop, popDebugGroup: noop, insertDebugMarker: noop };
+	beginComputePass(d) {
+		const s = st.get(this), p = { op: 'compute', timestampWrites: timestamps(d?.timestampWrites), cmds: [] };
+		s.cmds.push(p);
+		return create(s.dev, GPUComputePassEncoder, 0, d?.label, { pass: p });
 	}
 	beginRenderPass(d) {
 		const s = st.get(this);
@@ -318,6 +381,7 @@ class GPUCommandEncoder {
 				view: idOf(a.view), resolveTarget: idOf(a.resolveTarget), clearValue: color(a.clearValue),
 				loadOp: a.loadOp, storeOp: a.storeOp,
 			}),
+			timestampWrites: timestamps(d.timestampWrites),
 			cmds: [],
 		};
 		const ds = d.depthStencilAttachment;
@@ -336,9 +400,15 @@ class GPUCommandEncoder {
 		if (typeof so === 'object') [so, dst, d, size] = [0, so, 0, dst];
 		st.get(this).cmds.push({ op: 'copyBufferToBuffer', args: [idOf(src), +so, idOf(dst), +d, +(size ?? src.size - so)] });
 	}
-	copyBufferToTexture() { deviceError(st.get(this).dev, 'webgpu: copyBufferToTexture is not supported yet'); }
-	copyTextureToBuffer() { deviceError(st.get(this).dev, 'webgpu: copyTextureToBuffer is not supported yet'); }
-	copyTextureToTexture() { deviceError(st.get(this).dev, 'webgpu: copyTextureToTexture is not supported yet'); }
+	copyBufferToTexture(src, dst, size) {
+		st.get(this).cmds.push({ op: 'copyBufferToTexture', src: texelBuffer(src), dst: texelTexture(dst), size: extent(size) });
+	}
+	copyTextureToBuffer(src, dst, size) {
+		st.get(this).cmds.push({ op: 'copyTextureToBuffer', src: texelTexture(src), dst: texelBuffer(dst), size: extent(size) });
+	}
+	copyTextureToTexture(src, dst, size) {
+		st.get(this).cmds.push({ op: 'copyTextureToTexture', src: texelTexture(src), dst: texelTexture(dst), size: extent(size) });
+	}
 	finish(d) {
 		const s = st.get(this);
 		return create(s.dev, GPUCommandBuffer, 0, d?.label, { json: JSON.stringify(s.cmds) });
@@ -346,12 +416,31 @@ class GPUCommandEncoder {
 	insertDebugMarker() {}
 	popDebugGroup() {}
 	pushDebugGroup() {}
+	resolveQuerySet(q, first, count, dst, offset) {
+		st.get(this).cmds.push({ op: 'resolveQuerySet', args: [idOf(q), first >>> 0, count >>> 0, idOf(dst), +offset] });
+	}
 }
 label(GPUCommandEncoder);
 
 class GPUQueue {
 	constructor(t, s) { init(this, t, s); }
-	copyExternalImageToTexture() { deviceError(st.get(this).dev, 'webgpu: copyExternalImageToTexture is not supported yet'); }
+	copyExternalImageToTexture(src, dst, size) {
+		const s = st.get(this), o = src.source, e = extent(size), so = origin(src.origin);
+		let from;
+		if (o instanceof g.ImageData) from = ['bytes', o.data, o.width, o.height, false];
+		else if (g.ImageBitmap && o instanceof g.ImageBitmap) {
+			const b = shared.bitmapOf?.(o);
+			if (!b) throw new g.DOMException('The image source is detached.', 'InvalidStateError');
+			from = ['bytes', b.data, b.width, b.height, !!b.premul];
+		} else if (o instanceof g.HTMLImageElement) from = ['image', api.ref(o)];
+		else if (o instanceof g.HTMLCanvasElement) from = ['canvas', api.ref(o)];
+		else {
+			deviceError(s.dev, 'webgpu: copyExternalImageToTexture from this source is not supported yet');
+			return;
+		}
+		call(s.dev, 'copyExternal', idOf(dst.texture), (dst.mipLevel ?? 0) >>> 0, ...origin(dst.origin), so[0], so[1], e[0], e[1], !!src.flipY,
+			!!dst.premultipliedAlpha, ...from);
+	}
 	onSubmittedWorkDone() { return Promise.resolve(); }
 	submit(buffers) {
 		const js = [...buffers].map(b => st.get(b)?.json).filter(Boolean);
@@ -407,17 +496,24 @@ class GPUDevice extends api.EventTarget {
 		return create(this, GPUBuffer, call(this, 'buffer', size, usage), d.label, s);
 	}
 	createCommandEncoder(d) { return create(this, GPUCommandEncoder, 0, d?.label, { cmds: [] }); }
-	createComputePipeline() {
-		deviceError(this, 'webgpu: compute pipelines are not supported yet');
-		return create(this, GPUComputePipeline, 0);
+	createComputePipeline(d) {
+		return create(this, GPUComputePipeline, call(this, 'computePipeline', ids({ layout: d.layout, compute: d.compute })), d.label);
 	}
 	async createComputePipelineAsync(d) { return this.createComputePipeline(d); }
 	createPipelineLayout(d) {
 		return create(this, GPUPipelineLayout, call(this, 'pipelineLayout', ids({ bindGroupLayouts: [...d.bindGroupLayouts] })), d.label);
 	}
-	createQuerySet() {
-		deviceError(this, 'webgpu: query sets are not supported yet');
-		return null;
+	createQuerySet(d) {
+		const type = String(d.type), count = d.count >>> 0;
+		if (type === 'timestamp' && !this.features.has('timestamp-query')) {
+			throw new TypeError("Failed to execute 'createQuerySet' on 'GPUDevice': Use of timestamp queries requires the 'timestamp-query' feature to be enabled on [Device].");
+		}
+		return create(this, GPUQuerySet, call(this, 'querySet', type, count), d.label, { type, count });
+	}
+	createRenderBundleEncoder(d) {
+		const desc = { colorFormats: [...d.colorFormats], depthStencilFormat: d.depthStencilFormat ?? '', sampleCount: d.sampleCount ?? 1,
+			depthReadOnly: !!d.depthReadOnly, stencilReadOnly: !!d.stencilReadOnly };
+		return create(this, GPURenderBundleEncoder, 0, d.label, { desc, pass: { cmds: [] } });
 	}
 	createRenderPipeline(d) {
 		const v = d.vertex ?? {};
@@ -451,16 +547,23 @@ class GPUDevice extends api.EventTarget {
 label(GPUDevice);
 
 class GPUAdapter {
-	constructor(t, name) {
-		init(this, t, { name, info: new GPUAdapterInfo(token, name), features: new GPUSupportedFeatures(token, []),
+	constructor(t, name, features) {
+		init(this, t, { name, info: new GPUAdapterInfo(token, name), features: new GPUSupportedFeatures(token, features),
 			limits: new GPUSupportedLimits(token) });
 	}
 	get features() { return st.get(this).features; }
 	get limits() { return st.get(this).limits; }
 	get info() { return st.get(this).info; }
 	async requestDevice(d) {
-		const a = st.get(this);
-		const dev = new GPUDevice(token, { id: 0, label: d?.label === undefined ? '' : String(d.label), features: a.features,
+		const a = st.get(this), want = [...(d?.requiredFeatures ?? [])].map(String);
+		if (a.consumed) {
+			throw new g.DOMException('Failed to execute \'requestDevice\' on \'GPUAdapter\': adapter is "consumed": it has already been used to create a device', 'OperationError');
+		}
+		for (const f of want) {
+			if (!a.features.has(f)) throw new TypeError(`Failed to execute 'requestDevice' on 'GPUAdapter': Unsupported feature: ${f}`);
+		}
+		a.consumed = true;
+		const dev = new GPUDevice(token, { id: 0, label: d?.label === undefined ? '' : String(d.label), features: new GPUSupportedFeatures(token, want),
 			limits: a.limits, info: a.info, scopes: [], warned: 0, lost: new Promise(() => {}) });
 		st.get(dev).queue = create(dev, GPUQueue, 0, d?.defaultQueue?.label);
 		return dev;
@@ -473,7 +576,7 @@ class GPU {
 	getPreferredCanvasFormat() { return 'bgra8unorm'; }
 	async requestAdapter() {
 		const name = h.gpu('adapter');
-		return typeof name === 'string' ? new GPUAdapter(token, name) : null;
+		return typeof name === 'string' ? new GPUAdapter(token, name, h.gpu('features')) : null;
 	}
 }
 const wgslFeatures = new WGSLLanguageFeatures(token, ['readonly_and_readwrite_storage_textures', 'packed_4x8_integer_dot_product',
@@ -518,7 +621,7 @@ shared.webgpu = canvas => {
 
 return { gpu: new GPU(token), GPU, GPUAdapter, GPUAdapterInfo, GPUDevice, GPUQueue, GPUBuffer, GPUTexture, GPUTextureView, GPUSampler,
 	GPUShaderModule, GPUBindGroupLayout, GPUPipelineLayout, GPUBindGroup, GPURenderPipeline, GPUComputePipeline, GPUCommandEncoder,
-	GPURenderPassEncoder, GPUCommandBuffer, GPUCanvasContext, GPUSupportedLimits, GPUSupportedFeatures, GPUBufferUsage,
+	GPURenderPassEncoder, GPUComputePassEncoder, GPUQuerySet, GPURenderBundleEncoder, GPURenderBundle, GPUCommandBuffer, GPUCanvasContext, GPUSupportedLimits, GPUSupportedFeatures, GPUBufferUsage,
 	GPUTextureUsage, GPUShaderStage, GPUMapMode, GPUColorWrite, GPUCompilationInfo, GPUCompilationMessage, GPUError,
 	GPUValidationError, GPUOutOfMemoryError, GPUInternalError, GPUDeviceLostInfo, GPUUncapturedErrorEvent, WGSLLanguageFeatures };
 })

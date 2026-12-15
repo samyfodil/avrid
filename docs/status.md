@@ -73,8 +73,9 @@ wgpu's Vulkan, Metal and D3D12 backends do not report yet, so pages sample their
 nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A matrix
 attribute (`attribute mat4`) is fed its first column only. A canvas drawn
 rotated or skewed drops the color its drawing buffer holds at alpha 0, which Chrome adds to the
-page. WebGPU has no query sets, render bundles, or compute passes and
-pipelines.
+page. WebGPU's occlusion queries resolve every query as having drawn, as wgpu has no occlusion
+queries, and `copyExternalImageToTexture` copies images, canvases, image bitmaps and image data
+but not video.
 
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
 and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML

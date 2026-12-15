@@ -2146,6 +2146,11 @@ func TestWebGPU(t *testing.T) {
 	}
 }
 
+// TestWebGPUCompute runs testdata/webgpucompute.html's compute passes,
+// render bundles, query sets, copies and views as Chrome does on
+// SwiftShader's WebGPU adapter.
+func TestWebGPUCompute(t *testing.T) { chromePage(t, "webgpucompute") }
+
 // TestShadowScripted checks the shadow trees scripts attach against what
 // Chrome logs for testdata/shadow.html, and that they render as
 // declarative ones do.

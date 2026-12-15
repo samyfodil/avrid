@@ -90,6 +90,12 @@ func (r *Runtime) webgpuHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		switch op {
 		case "adapter":
 			return r.val(gpu.Backend), nil
+		case "features":
+			fs := []any{}
+			if g.Timestamps() {
+				fs = append(fs, "timestamp-query")
+			}
+			return r.val(fs), nil
 		case "shader":
 			return id(g.CreateShaderModule(str(1)))
 		case "buffer":
@@ -107,7 +113,7 @@ func (r *Runtime) webgpuHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		case "writeTexture":
 			return done(g.WriteTexture(u(1), u(2), [3]uint32{u(3), u(4), u(5)}, bytes(6), u64(7), u(8), u(9), [3]uint32{u(10), u(11), u(12)}))
 		case "view":
-			return id(g.CreateView(u(1)))
+			return id(g.CreateView(u(1), str(2)))
 		case "sampler":
 			return id(g.CreateSampler(str(1)))
 		case "bindGroupLayout":
@@ -118,6 +124,39 @@ func (r *Runtime) webgpuHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			return id(g.CreateBindGroup(str(1)))
 		case "renderPipeline":
 			return id(g.CreateRenderPipeline(str(1)))
+		case "computePipeline":
+			return id(g.CreateComputePipeline(str(1)))
+		case "querySet":
+			return id(g.CreateQuerySet(str(1), u(2)))
+		case "renderBundle":
+			return id(g.CreateRenderBundle(str(1)))
+		case "copyExternal":
+			// texture, mip, x, y, z, source x, y, w, h, flipY, premultiplied,
+			// source kind, source, and for bytes their w, h, premultiplied.
+			var pix []byte
+			var stride, sw, sh int
+			var premul bool
+			switch str(12) {
+			case "bytes":
+				sw, sh, premul = int(num(14)), int(num(15)), c.Argument(16).ToBoolean()
+				pix, stride = bytes(13), 4*sw
+			case "image":
+				p, iw, ih, s, err := r.page.NodeOf(u(13)).ImagePixels()
+				if err != nil {
+					return r.val(err.Error()), nil
+				}
+				pix, stride, sw, sh, premul = p, s, iw, ih, true
+			case "canvas":
+				r.snapshot(u(13))
+				cx := r.page.NodeOf(u(13)).Canvas2D()
+				if cx == nil {
+					return r.val("webgpu: the canvas has no pixels"), nil
+				}
+				s := cx.Surface()
+				pix, stride, sw, sh, premul = s.Pix(), s.Stride(), s.W, s.H, true
+			}
+			return done(g.CopyExternal(u(1), u(2), [3]uint32{u(3), u(4), u(5)}, pix, stride, sw, sh, premul, int(num(6)), int(num(7)),
+				int(num(8)), int(num(9)), c.Argument(10).ToBoolean(), c.Argument(11).ToBoolean()))
 		case "getBindGroupLayout":
 			return id(g.BindGroupLayout(u(1), int(num(2))))
 		case "submit":
