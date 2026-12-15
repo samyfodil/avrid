@@ -1483,7 +1483,9 @@ func (c *computer) match(n dom.Ref) {
 // hasAnchor notes that the matches of the element being matched read a
 // :has() argument list from anchor (see css.Matcher.HasAnchor).
 func (c *computer) hasAnchor(anchor dom.Ref, sib, deep bool) {
-	c.mc.readsHas(anchor, c.subject, sib, deep)
+	if c.mc != nil {
+		c.mc.readsHas(anchor, c.subject, sib, deep)
+	}
 }
 
 // context ranks the rules of shadow tree t by how far out it is, the

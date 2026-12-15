@@ -475,3 +475,21 @@ func TestHiddenComputedStyle(t *testing.T) {
 	check("a", "color", "rgb(10, 11, 12)")
 	check("c", "font-size", "30px")
 }
+
+// TestComputedHas reads computed styles a :has() rule sets where elements
+// are styled again on their own: a custom property, and a property of an
+// element inside display: none, which has no style in the tree.
+func TestComputedHas(t *testing.T) {
+	p, err := Open([]byte(`<style>div:has(> span) { --x: 7px; color: rgb(1, 2, 3) }</style>
+<div id=a><span></span></div><section style="display: none"><div id=b><span></span></div></section>`), Options{Width: 320, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if got := p.ElementByID("a").ComputedStyle("--x"); got != "7px" {
+		t.Errorf("--x is %q, want 7px", got)
+	}
+	if got := p.ElementByID("b").ComputedStyle("color"); got != "rgb(1, 2, 3)" {
+		t.Errorf("color inside display: none is %q, want rgb(1, 2, 3)", got)
+	}
+}
