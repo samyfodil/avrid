@@ -998,6 +998,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 		}
 		res.Scrolls, res.Look = p.scrolls, p.vbar.boxLook()
 		res.Spin = layout.SpinPress{Box: p.events.spinning.ref(), Down: p.events.spinDown}
+		res.Thumb = p.thumbLook()
 		res.Shown, res.Remembered = p.content.shown, p.content.sizes
 		if p.live && !p.full && opt.frame == nil {
 			res.Flow = &p.flow

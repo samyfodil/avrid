@@ -40,16 +40,52 @@ func (p *Page) slidePress(t Node, x, y float64) bool {
 	}
 	t.SetPointerCapture()
 	p.events.sliding = t
+	p.changed()
+	if p.events.thumbHeld = p.onThumb(t, &g, x, y); p.events.thumbHeld {
+		return false
+	}
+	return p.slideTo(t, x)
+}
+
+// onThumb reports whether page point (x, y) is on the thumb of range
+// input t, whose thumb travels along g.
+func (p *Page) onThumb(t Node, g *layout.Slider, x, y float64) bool {
 	r, _ := p.doc.StepRangeOf(t.ref(), true)
 	frac := float32(0)
 	if !r.Min.Equal(r.Max) {
 		frac = float32(p.doc.NumberOf(dom.InputRange, p.doc.ScriptValue(t.ref())).Sub(r.Min).Div(r.Max.Sub(r.Min)).Float64())
 	}
 	hx := float64(g.ThumbX(frac))
-	if x >= hx && x < hx+float64(g.Thumb[0]) && y >= float64(g.Top) && y < float64(g.Top+g.Thumb[1]) {
-		return false
+	return x >= hx && x < hx+float64(g.Thumb[0]) && y >= float64(g.Top) && y < float64(g.Top+g.Thumb[1])
+}
+
+// noteThumb notes the mouse at page point (x, y) over element t, which
+// is over its thumb if t is a range input the user can move, for the
+// thumb to look hovered.
+func (p *Page) noteThumb(t Node, x, y float64) {
+	var over Node
+	if t.slidable() {
+		if g, ok := p.sliderOf(t); ok && p.onThumb(t, &g, x, y) {
+			over = t
+		}
 	}
-	return p.slideTo(t, x)
+	if over != p.events.thumb {
+		p.events.thumb = over
+		p.changed()
+	}
+}
+
+// thumbLook is the range thumbs the mouse is over, or drags, and presses.
+func (p *Page) thumbLook() layout.ThumbState {
+	ev := &p.events
+	if s := ev.sliding; !s.IsZero() {
+		var press dom.Ref
+		if ev.thumbHeld {
+			press = s.ref()
+		}
+		return layout.ThumbState{Hover: s.ref(), Press: press}
+	}
+	return layout.ThumbState{Hover: ev.thumb.ref()}
 }
 
 // slideTo moves range input t's thumb to page x, as far as its track
@@ -75,8 +111,9 @@ func (p *Page) slideEnd() {
 	if t.IsZero() {
 		return
 	}
-	p.events.sliding = Node{}
+	p.events.sliding, p.events.thumbHeld = Node{}, false
 	t.ReleasePointerCapture()
+	p.changed()
 	p.commitEdit(t)
 }
 

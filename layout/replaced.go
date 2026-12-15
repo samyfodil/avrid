@@ -17,14 +17,17 @@ import (
 // renderer draws itself, in the look of Chrome's default controls.
 
 const (
-	edgeGray    = 0xff767676
-	accentBlue  = 0xffff7500 // rgb(0, 117, 255)
-	accentDark  = 0xffffc899 // rgb(153, 200, 255), the dark scheme's
-	fieldDark   = 0xff3b3b3b
-	edgeDark    = 0xff858585
-	placeholder = 0xff757575
-	trackFill   = 0xffefefef
-	white       = 0xffffffff
+	edgeGray = 0xff767676
+	// disabledBorder is the edge of a disabled range's or progress
+	// bar's track, translucent over its two grays.
+	disabledBorder = 0x4d767676
+	accentBlue     = 0xffff7500 // rgb(0, 117, 255)
+	accentDark     = 0xffffc899 // rgb(153, 200, 255), the dark scheme's
+	fieldDark      = 0xff3b3b3b
+	edgeDark       = 0xff858585
+	placeholder    = 0xff757575
+	trackFill      = 0xffefefef
+	white          = 0xffffffff
 
 	disabledEdge = 0xffd0d0d0
 	// The dark scheme's.
@@ -1080,12 +1083,34 @@ func (e *engine) controlPath(c uint32, width float32, cap uint32, build func()) 
 
 // controlPathIn is controlPath drawn only within cut: x0, y0, x1, y1.
 func (e *engine) controlPathIn(c uint32, width float32, cap uint32, cut [4]float32, build func()) {
+	e.controlPathClip(c, width, cap, cut, svgMask{}, build)
+}
+
+// controlMask is the antialiased coverage of the path build adds, as
+// Skia fills it.
+func (e *engine) controlMask(build func()) svgMask {
+	if e.dry {
+		return svgMask{}
+	}
+	e.svgReady()
+	clip, bounds := e.svgClip, e.svgBounds
+	e.svgClip.ok, e.svgBounds = false, [4]float32{-1 << 20, -1 << 20, 1 << 20, 1 << 20}
+	e.svgPathStart(0.05)
+	build()
+	m := e.svgRaster(svgXform{a: 1, d: 1}, e.svgPts.Slice(), e.svgSubs.Slice(), false)
+	e.svgClip, e.svgBounds = clip, bounds
+	return m
+}
+
+// controlPathClip is controlPathIn drawn through mask clip too, if ok, as
+// through Skia's antialiased clip.
+func (e *engine) controlPathClip(c uint32, width float32, cap uint32, cut [4]float32, mask svgMask, build func()) {
 	if c>>24 == 0 || e.dry {
 		return
 	}
 	e.svgReady()
-	clip, bounds := e.svgClip.ok, e.svgBounds
-	e.svgClip.ok, e.svgBounds = false, cut
+	clip, bounds := e.svgClip, e.svgBounds
+	e.svgClip, e.svgBounds = mask, cut
 	e.svgPathStart(0.05)
 	build()
 	id := svgXform{a: 1, d: 1}
@@ -1103,7 +1128,7 @@ func (e *engine) controlPathIn(c uint32, width float32, cap uint32, cut [4]float
 	if over.ok && c != 0 {
 		e.svgMaskColor(over, c)
 	}
-	e.svgClip.ok, e.svgBounds = clip, bounds
+	e.svgClip, e.svgBounds = clip, bounds
 }
 
 // disc draws a filled circle of diameter size centered at (cx, cy).
@@ -1221,11 +1246,25 @@ func (e *engine) meter(n dom.Ref, s *style.Style, x, y, w, h float32) {
 	// Right to left, the value fills the bar from the right.
 	rtl := s.RTL()
 	switch {
+	case !s.X(e.mem).NoAppearance && d.Tag(n) == dom.TagProgress:
+		// Chrome's track is half the snapped box's height thick, centered
+		// in it, the value at least 2px long.
+		y0, y1 := float32(snap(y)), float32(snap(y+h))
+		cy, half := y0+(y1-y0)/2, (y1-y0)*8/16/2
+		v := fx - x0
+		if v > 0 {
+			v = max(v, 2)
+		}
+		v0, v1 := float32(x0), float32(x0+v)
+		if rtl {
+			v0, v1 = float32(x1-v), float32(x1)
+		}
+		e.progressBar([4]float32{float32(x0), max(y0, cy-half), float32(x1), min(y1, cy+half)}, v0, v1, &p)
 	case !s.X(e.mem).NoAppearance:
 		if rtl {
 			fx = x1 - (fx - x0)
 		}
-		e.bar(x0, x1, snap(y+(h-8)/2), fx, rtl, &p)
+		e.meterBar(x0, x1, snap(y+(h-8)/2), fx, rtl, &p)
 	case d.Tag(n) == dom.TagProgress:
 		// Without its native look a progress bar is its gray bar and
 		// green value, the defaults of their pseudo-elements.

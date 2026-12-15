@@ -147,3 +147,58 @@ func TestSpinButtonStatesChrome(t *testing.T) {
 		shot("focus")
 	}
 }
+
+// TestRangeStatesChrome moves the mouse over range inputs, light, with an
+// accent color of the author's and dark, then onto their thumbs, presses
+// and drags them off, and presses their tracks, and checks each against
+// Chrome 143's screenshots: the track looks hovered or pressed with the
+// mouse anywhere over the input, the thumb only with the mouse over it or
+// dragging it, pressed only if the press was on it.
+func TestRangeStatesChrome(t *testing.T) {
+	html, err := os.ReadFile("testdata/states/range.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 200}, map[string]string{"/": string(html)})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m := p.Mouse()
+	for _, id := range []string{"r", "ra", "rd"} {
+		b, _, err := p.Locator("#" + id).BoundingBox(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y := int(math.Round(b.X)), int(math.Round(b.Y))
+		r := image.Rect(x-6, y-6, x+int(math.Round(b.Width))+6, y+int(math.Round(b.Height))+6)
+		cy, tx := b.Y+b.Height/2, b.X+8+0.5*(b.Width-16)
+		// Skia rounds the blend of the track's translucent edge a level
+		// or two apart.
+		shot := func(state string) { regionIs(t, p, r, "testdata/states/range-"+id+"-"+state+".png", 2) }
+		must(t, m.Move(ctx, 390, 190))
+		must(t, m.Move(ctx, b.X+10, cy))
+		shot("track")
+		must(t, m.Move(ctx, tx, cy))
+		shot("thumb")
+		must(t, m.Down(ctx))
+		shot("pressthumb")
+		must(t, m.Move(ctx, tx+3, cy))
+		shot("dragthumb")
+		must(t, m.Move(ctx, tx+3, cy+40))
+		shot("dragoff")
+		must(t, m.Up(ctx))
+		shot("releasedoff")
+		must(t, m.Move(ctx, b.X+20, cy))
+		must(t, m.Down(ctx))
+		shot("presstrack")
+		must(t, m.Move(ctx, b.X+20, cy+40))
+		shot("presstrackoff")
+		must(t, m.Up(ctx))
+		must(t, m.Move(ctx, 390, 190))
+		shot("away")
+		if _, err := p.Evaluate(ctx, "id => { document.getElementById(id).value = 50 }", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

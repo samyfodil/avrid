@@ -18,24 +18,28 @@ import (
 type palette struct {
 	accent, on, gap, box, edge       uint32
 	fill, fillEdge, track, trackEdge uint32
-	thumb, lighten                   uint32
+	thumb, lighten, border           uint32
 }
 
 // palette is n's: its accent-color, with a dark check mark and track on a
 // light one as Chrome draws them, or when n is disabled Chrome's
 // translucent grays over a lighten layer.
 func (e *engine) palette(n dom.Ref, s *style.Style) palette {
+	return e.paletteIn(n, s, e.controlState(n))
+}
+
+// paletteIn is palette for control n in state st.
+func (e *engine) paletteIn(n dom.Ref, s *style.Style, st ctlState) palette {
 	if css.Disabled(e.doc, n) && s.Scheme == style.SchemeDark {
 		return palette{accent: disabledDark, on: fieldDark, gap: fieldDark, box: fieldDark,
 			edge: disabledEdgeDark, lighten: fieldDark, fill: disabledDark, fillEdge: disabledEdgeDark, track: trackDark,
-			trackEdge: disabledEdgeDark, thumb: disabledDark}
+			trackEdge: disabledEdgeDark, thumb: disabledDark, border: disabledEdgeDark}
 	}
 	if css.Disabled(e.doc, n) {
 		return palette{accent: disabledGray, on: disabledWhite, gap: disabledWhite, box: disabledWhite,
 			edge: disabledGray, lighten: lightenLayer, fill: 0xffcbcbcb, fillEdge: 0xffb1b1b1, track: 0xfffafafa,
-			trackEdge: 0xffd2d2d2, thumb: 0xffcbcbcb}
+			trackEdge: 0xffd2d2d2, thumb: 0xffcbcbcb, border: disabledBorder}
 	}
-	st := e.controlState(n)
 	a := s.X(e.mem).Paint.AccentColor(s.Color)
 	dark := s.Scheme == style.SchemeDark
 	scheme := 0
@@ -66,10 +70,10 @@ func (e *engine) palette(n dom.Ref, s *style.Style) palette {
 	if light {
 		const dark = 0xff3b3b3b
 		rim := stateEdge[1][st]
-		p.on, p.gap, p.track, p.trackEdge, p.fillEdge = dark, dark, dark, rim, rim
+		p.on, p.gap, p.track, p.trackEdge, p.fillEdge, p.border = dark, dark, dark, rim, rim, rim
 	} else {
 		// The track's edge is the light edge at half alpha.
-		p.track = stateFill[st]
+		p.track, p.border = stateFill[st], edge&0xffffff|0x80<<24
 		p.trackEdge, p.fillEdge = overHalf(edge, p.track), overHalf(edge, a)
 	}
 	return p
@@ -226,7 +230,7 @@ func (e *engine) numAttr(n dom.Ref, name string, def float64) float64 {
 
 // bar draws the 8px rounded track of a range or progress bar across [x0,
 // x1) from top, filled up to fx, or right to left from fx on.
-func (e *engine) bar(x0, x1, top, fx int32, rtl bool, p *palette) {
+func (e *engine) meterBar(x0, x1, top, fx int32, rtl bool, p *palette) {
 	if x1-x0 < 2 {
 		return
 	}
@@ -269,6 +273,64 @@ func (e *engine) bar(x0, x1, top, fx int32, rtl bool, p *palette) {
 	if right == 0 {
 		e.list.add(CmdRect, fx-1, top+1, 1, 6, p.fill, 0)
 	}
+}
+
+// bar draws the track of a range input or a progress bar, x0, y0, x1, y1,
+// as Chrome's native theme does: its rounded rectangle, and again in the
+// accent from v0 to v1 for the value, then its edge stroked half a pixel
+// in, all antialiased, their corners as round as Skia fits 40px in.
+func (e *engine) bar(r [4]float32, v0, v1 float32, p *palette) {
+	w, h := r[2]-r[0], r[3]-r[1]
+	if w <= 0 || h <= 0 {
+		return
+	}
+	rr := fitRadius(40, w, h)
+	track := func() { e.svgRoundRect(r[0], r[1], w, h, rr, rr) }
+	e.controlPath(p.track, 0, 0, track)
+	if v1 > v0 {
+		// Through the value's rectangle, as Skia clips to it antialiased.
+		if vm := e.controlMask(func() { e.svgRoundRect(v0, r[1], v1-v0, h, 0, 0) }); vm.ok && vm.ref != 0 {
+			e.controlPathClip(p.fill, 0, 0, [4]float32{-1 << 20, -1 << 20, 1 << 20, 1 << 20}, vm, track)
+		} else {
+			e.controlPathIn(p.fill, 0, 0, [4]float32{v0, r[1] - 1, v1, r[3] + 1}, track)
+		}
+	}
+	re := fitRadius(40, w-1, h-1)
+	e.controlPath(p.border, 1, 0, func() { e.svgRoundRect(r[0]+0.5, r[1]+0.5, w-1, h-1, re, re) })
+}
+
+// progressBar draws a progress bar's track, x0, y0, x1, y1, as Chrome's
+// native theme does: as bar does, but with the value and the edge drawn
+// through the track's rounded rectangle, antialiased, which Chrome clips
+// to for the value and leaves clipped.
+func (e *engine) progressBar(r [4]float32, v0, v1 float32, p *palette) {
+	w, h := r[2]-r[0], r[3]-r[1]
+	if w <= 0 || h <= 0 {
+		return
+	}
+	rr := fitRadius(40, w, h)
+	m := e.controlMask(func() { e.svgRoundRect(r[0], r[1], w, h, rr, rr) })
+	if !m.ok || m.ref == 0 {
+		e.bar(r, v0, v1, p)
+		return
+	}
+	e.svgMaskColor(m, p.track)
+	all := [4]float32{-1 << 20, -1 << 20, 1 << 20, 1 << 20}
+	if v1 > v0 {
+		e.controlPathClip(p.fill, 0, 0, all, m, func() { e.svgRoundRect(v0, r[1], v1-v0, h, 0, 0) })
+	}
+	re := fitRadius(40, w-1, h-1)
+	e.controlPathClip(p.border, 1, 0, all, m, func() { e.svgRoundRect(r[0]+0.5, r[1]+0.5, w-1, h-1, re, re) })
+}
+
+// fitRadius is radius r of the corners of a rounded rectangle w by h as
+// Skia fits them, both scaled alike until they meet across the shorter
+// side.
+func fitRadius(r, w, h float32) float32 {
+	if w < 2*r || h < 2*r {
+		r *= min(w/(2*r), h/(2*r))
+	}
+	return r
 }
 
 // corners are radii left on the left corners and right on the right ones.
@@ -318,9 +380,40 @@ func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]floa
 			return
 		}
 	} else if !none {
-		e.bar(snap(b[0])+1, snap(b[0]+b[2])-1, snap(b[1]+b[3]/2-4), snap(hx+8), g.RTL, &p)
+		// Chrome's track is 8px thick, centered in the input's snapped
+		// box and a pixel short of its ends; the value runs from its
+		// start to half that past the thumb's rounded left.
+		x0, y0, x1, y1 := float32(snap(b[0])), float32(snap(b[1])), float32(snap(b[0]+b[2])), float32(snap(b[1]+b[3]))
+		cy := y0 + (y1-y0)/2
+		v0, v1 := x0, x0+float32(math.Round(float64(hx-b[0])))+4
+		if g.RTL {
+			v0, v1 = v1, x1
+		}
+		e.bar([4]float32{x0 + 1, max(y0, cy-4), x1 - 1, min(y1, cy+4)}, v0, v1, &p)
 	}
-	e.disc(float32(snap(hx))+8, float32(snap(g.Top))+8, 15, p.thumb)
+	e.disc(float32(snap(hx))+8, float32(snap(g.Top))+8, 15, e.paletteIn(n, s, e.thumbState(n)).thumb)
+}
+
+// ThumbState is the range input whose thumb the mouse is over or drags,
+// Hover, and the one whose thumb it pressed, Press.
+type ThumbState struct {
+	Hover, Press dom.Ref
+}
+
+// thumbState is the state Chrome paints range input n's thumb in, its own
+// element's: pressed if the press was on it, hovered with the mouse over
+// it or dragging it, though the input's track looks hovered or pressed
+// with the mouse anywhere over it.
+func (e *engine) thumbState(n dom.Ref) ctlState {
+	switch {
+	case e.res == nil:
+		return e.controlState(n)
+	case e.res.Thumb.Press == n:
+		return ctlPress
+	case e.res.Thumb.Hover == n:
+		return ctlHover
+	}
+	return ctlNormal
 }
 
 // Slider is where the thumb of a range input travels, as Chrome lays out
