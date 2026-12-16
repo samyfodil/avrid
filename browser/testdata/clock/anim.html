@@ -15,10 +15,10 @@ for (const type of ['animationstart', 'animationend', 'transitionrun', 'transiti
 const read = () => ({ timeline: document.timeline.currentTime, perf: performance.now() });
 const within = (v, [lo, hi]) => v >= lo && v <= hi;
 const margin = () => parseFloat(getComputedStyle(d).marginLeft);
-window.first = () => {
+window.first = (small = 500) => {
   last = read();
   const e = new Event('x');
-  return { timelineSmall: last.timeline < 500, cssSmall: margin() < 50, eventTime: e.timeStamp === performance.now() };
+  return { timelineSmall: last.timeline < small, cssSmall: margin() < small / 10, eventTime: e.timeStamp === performance.now() };
 };
 window.start = () => {
   s.className = t.className = 'on';

@@ -783,11 +783,15 @@ func TestNavigateWhileParsing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
+	limit := time.Second
+	if underRace {
+		limit = 2500 * time.Millisecond
+	}
 	start := time.Now()
 	if err := b.Run("http://test/a"); err != nil {
 		t.Fatal(err)
 	}
-	if win.title != "B" || time.Since(start) > time.Second {
+	if win.title != "B" || time.Since(start) > limit {
 		t.Fatalf("title %q after %v: the navigation waited", win.title, time.Since(start).Round(time.Millisecond))
 	}
 }

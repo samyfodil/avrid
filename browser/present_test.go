@@ -12,8 +12,12 @@ import (
 // reads layout, as a log that scrolls to its end does, is shown each
 // change: a layout its script forces leaves the change to paint.
 func TestForcedLayoutFrames(t *testing.T) {
+	length := 1500 * time.Millisecond
+	if underRace {
+		length = 4 * time.Second
+	}
 	for _, read := range []string{"", "void log.offsetHeight;", "log.scrollTop = log.scrollHeight;", "log.scrollTop = 1e9;"} {
-		win := &countWindow{fakeWindow: fakeWindow{w: 400, h: 300}, end: time.Now().Add(1500 * time.Millisecond)}
+		win := &countWindow{fakeWindow: fakeWindow{w: 400, h: 300}, length: length, end: time.Now().Add(time.Minute)}
 		page := `<!doctype html><div id=log style="height: 200px; overflow: auto"><p style="height: 1000px">tall</p><p id=n>0</p></div><script>
 var k = 0;
 setInterval(() => { n.textContent = ++k; ` + read + ` }, 50);
@@ -41,11 +45,13 @@ setInterval(() => { n.textContent = ++k; ` + read + ` }, 50);
 	}
 }
 
-// A countWindow counts the frames it is shown until end, when it closes.
+// A countWindow counts the frames it is shown for length from the first,
+// which the page's load comes before, and then closes.
 type countWindow struct {
 	fakeWindow
-	end   time.Time
-	shows int
+	length time.Duration
+	end    time.Time
+	shows  int
 }
 
 func (w *countWindow) Poll(d time.Duration) []window.Event {
@@ -57,6 +63,9 @@ func (w *countWindow) Poll(d time.Duration) []window.Event {
 }
 
 func (w *countWindow) Show(*image.RGBA, image.Point) error {
+	if w.shows == 0 {
+		w.end = time.Now().Add(w.length)
+	}
 	w.shows++
 	return nil
 }

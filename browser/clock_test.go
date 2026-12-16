@@ -193,7 +193,13 @@ func TestClockAnimationsChrome(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out = append(out, "paused "+eval("() => window.first()", nil))
+	// The clock paused soon after the page loaded, later under the race
+	// detector.
+	small := 500
+	if underRace {
+		small = 3000
+	}
+	out = append(out, "paused "+eval("small => window.first(small)", small))
 	eval("() => window.start()", nil)
 	time.Sleep(time.Second)
 	step("waited 1s", 700, 2500, [2]int{0, 0})

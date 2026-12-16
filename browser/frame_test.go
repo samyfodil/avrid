@@ -24,7 +24,11 @@ import (
 // too. Playwright lists frames in the order they were made, avrid in
 // tree order; the frames are the same.
 func TestFrames(t *testing.T) {
-	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 600, ActionTimeout: 3 * time.Second, NavigationTimeout: 3 * time.Second}, map[string]string{
+	timeout := 3 * time.Second
+	if underRace {
+		timeout = 15 * time.Second
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 800, Height: 600, ActionTimeout: timeout, NavigationTimeout: timeout}, map[string]string{
 		"/": `<body style="margin:0"><iframe name=one src="/inner" style="position:absolute;left:100px;top:50px;width:300px;height:200px;border:0"></iframe>
 <iframe id=two style="position:absolute;left:100px;top:300px;width:300px;height:100px;border:5px solid;padding:7px"></iframe>
 <iframe id=three srcdoc="<p>srcdoc</p>"></iframe>
@@ -823,8 +827,9 @@ func TestBlankFrameTargetChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantLines := strings.Split(strings.TrimRight(string(want), "\n"), "\n")
 	var got []string
-	for _, cs := range []string{"frametop", "pagebase", "emptyaction"} {
+	for i, cs := range []string{"frametop", "pagebase", "emptyaction"} {
 		if _, err := p.Goto(ctx, "http://t.test/top?case="+cs+"#frag", GotoOptions{}); err != nil {
 			t.Fatal(err)
 		}
@@ -836,24 +841,25 @@ func TestBlankFrameTargetChrome(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var urls []string
-		for range 50 {
+		var line string
+		for end := time.Now().Add(10 * time.Second); ; {
 			fs, err := p.Frames(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			urls = urls[:0]
+			var urls []string
 			for _, f := range fs {
 				urls = append(urls, f.URL)
 			}
-			if !strings.HasSuffix(urls[0], "#frag") || len(urls) > 1 && strings.HasSuffix(urls[1], "/next") {
+			line = cs + ": " + strings.Join(urls, " ")
+			if line == wantLines[i] || time.Now().After(end) {
 				break
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		got = append(got, cs+": "+strings.Join(urls, " "))
+		got = append(got, line)
 	}
-	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
+	compareSteps(t, wantLines, got)
 }
 
 // TestFrameSrcRemovedChrome removes the src of an iframe, sets it again

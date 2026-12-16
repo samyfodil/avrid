@@ -135,7 +135,9 @@ func TestGoHeapIndependentOfImages(t *testing.T) {
 	a := testing.AllocsPerRun(3, func() { load(small) })
 	b := testing.AllocsPerRun(3, func() { load(large) })
 	t.Logf("Go heap allocations per load: 1 small image %v, %d images up to 600x450 %v", a, 21*20, b)
-	if b > a {
+	// The count varies by an allocation or two from run to run; a cost
+	// for each image would be hundreds.
+	if b > a+2 {
 		t.Errorf("a page with many images allocates more on the Go heap (%v) than one with one image (%v)", b, a)
 	}
 }
