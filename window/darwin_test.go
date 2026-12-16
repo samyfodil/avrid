@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/go-webgpu/goffi/ffi"
+	"github.com/samyfodil/jit/cfunc"
 )
 
 var mainCalls = make(chan func())
@@ -62,12 +63,8 @@ func TestCocoaShared(t *testing.T) {
 		checkShared(t, a, b, MouseDown, func() {
 			pool := send(class("NSAutoreleasePool"), "new")
 			defer send(pool, "drain")
-			c, s := class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:")
-			typ, at, flags, stamp, num, ctx, evnum, clicks, pressure := uint64(1), point{10, 30}, uint64(0), 0.0, uint64(send(win, "windowNumber")), uint64(0), uint64(0), uint64(1), float32(1)
-			var ev uintptr
-			cocoa.sendMouseEvent.call(unsafe.Pointer(&ev), unsafe.Pointer(&c), unsafe.Pointer(&s), unsafe.Pointer(&typ),
-				unsafe.Pointer(&at), unsafe.Pointer(&flags), unsafe.Pointer(&stamp), unsafe.Pointer(&num),
-				unsafe.Pointer(&ctx), unsafe.Pointer(&evnum), unsafe.Pointer(&clicks), unsafe.Pointer(&pressure))
+			ev := cocoa.sendMouseEvent(class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+				1, point{10, 30}, 0, 0, uint64(send(win, "windowNumber")), 0, 0, 1, 1)
 			send(cocoa.app, "postEvent:atStart:", ev, 0)
 		})
 	})
@@ -225,33 +222,34 @@ func testCocoa(t *testing.T) {
 		return
 	}
 
-	cg, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	cg, err := cfunc.Open("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	if err != nil {
 		t.Error(err)
 		return
 	}
-	cf, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+	cf, err := cfunc.Open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	if err != nil {
 		t.Error(err)
 		return
 	}
-	fn := func(lib unsafe.Pointer, name string) *cfunc {
-		p, err := ffi.GetSymbol(lib, name)
-		if err != nil {
-			t.Error(err)
-			return nil
-		}
-		return newCfunc(p, ptrT, ptrT)
+	var provider, bytesPerRow func(img uintptr) uintptr
+	var copyData, release func(uintptr) uintptr
+	var bytePtr func(data uintptr) *byte
+	if err := bindC(func() {
+		provider = cfunc.Fn1[uintptr, uintptr](cg, "CGImageGetDataProvider")
+		bytesPerRow = cfunc.Fn1[uintptr, uintptr](cg, "CGImageGetBytesPerRow")
+		copyData = cfunc.Fn1[uintptr, uintptr](cg, "CGDataProviderCopyData")
+		release = cfunc.Fn1[uintptr, uintptr](cf, "CFRelease")
+		bytePtr = cfunc.Fn1[*byte, uintptr](cf, "CFDataGetBytePtr")
+	}); err != nil {
+		t.Error(err)
+		return
 	}
 	contents := send(send(w.view, "layer"), "contents")
-	var provider, data, bytes unsafe.Pointer
-	var stride uintptr
-	fn(cg, "CGImageGetDataProvider").call(unsafe.Pointer(&provider), unsafe.Pointer(&contents))
-	fn(cg, "CGImageGetBytesPerRow").call(unsafe.Pointer(&stride), unsafe.Pointer(&contents))
-	fn(cg, "CGDataProviderCopyData").call(unsafe.Pointer(&data), unsafe.Pointer(&provider))
-	defer fn(cf, "CFRelease").call(nil, unsafe.Pointer(&data))
-	fn(cf, "CFDataGetBytePtr").call(unsafe.Pointer(&bytes), unsafe.Pointer(&data))
-	px := unsafe.Slice((*byte)(bytes), int(stride)*48)
+	stride := bytesPerRow(contents)
+	data := copyData(provider(contents))
+	defer release(data)
+	px := unsafe.Slice(bytePtr(data), int(stride)*48)
 	for _, p := range [][2]int{{0, 0}, {63, 0}, {10, 47}, {33, 21}} {
 		o := p[1]*int(stride) + 4*p[0]
 		got := [3]byte{px[o], px[o+1], px[o+2]}
@@ -263,12 +261,8 @@ func testCocoa(t *testing.T) {
 
 	// A click at (10, 5), AppKit's y counted up from the bottom.
 	for _, typ := range []uint64{1, 2} {
-		c, s := class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:")
-		at, flags, stamp, num, ctx, evnum, clicks, pressure := point{10, 43}, uint64(macShift), 0.0, uint64(send(w.win, "windowNumber")), uint64(0), uint64(0), uint64(1), float32(1)
-		var ev uintptr
-		cocoa.sendMouseEvent.call(unsafe.Pointer(&ev), unsafe.Pointer(&c), unsafe.Pointer(&s), unsafe.Pointer(&typ),
-			unsafe.Pointer(&at), unsafe.Pointer(&flags), unsafe.Pointer(&stamp), unsafe.Pointer(&num),
-			unsafe.Pointer(&ctx), unsafe.Pointer(&evnum), unsafe.Pointer(&clicks), unsafe.Pointer(&pressure))
+		ev := cocoa.sendMouseEvent(class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+			typ, point{10, 43}, macShift, 0, uint64(send(w.win, "windowNumber")), 0, 0, 1, 1)
 		send(cocoa.app, "postEvent:atStart:", ev, 0)
 	}
 	var got []Event
@@ -347,21 +341,19 @@ func testCocoaDrop(t *testing.T) {
 	// The drag info is a window that answers draggingLocation as it does
 	// mouseLocationOutsideOfEventStream, a point a Go function cannot
 	// return.
-	lib, err := ffi.LoadLibrary("/usr/lib/libobjc.A.dylib")
+	lib, err := cfunc.Open("/usr/lib/libobjc.A.dylib")
 	if err != nil {
 		t.Fatal(err)
 	}
-	impOf, err := ffi.GetSymbol(lib, "class_getMethodImplementation")
-	if err != nil {
+	var impOf func(class, sel uintptr) uintptr
+	if err := bindC(func() { impOf = cfunc.Fn2[uintptr, uintptr, uintptr](lib, "class_getMethodImplementation") }); err != nil {
 		t.Fatal(err)
 	}
-	name := cstring("AvridTestDragInfo")
-	info := objc(cocoa.allocClass, class("NSWindow"), uintptr(unsafe.Pointer(&name[0])), 0)
-	loc := objc(newCfunc(impOf, ptrT, ptrT, ptrT), class("NSWindow"), sel("mouseLocationOutsideOfEventStream"))
-	pt, obj := cstring("{CGPoint=dd}@:"), cstring("@@:")
-	objc(cocoa.addMethod, info, sel("draggingLocation"), loc, uintptr(unsafe.Pointer(&pt[0])))
-	objc(cocoa.addMethod, info, sel("draggingPasteboard"), ffi.NewCallback(func(self, cmd uintptr) uintptr { return pb }), uintptr(unsafe.Pointer(&obj[0])))
-	objc(cocoa.registerClass, info)
+	info := cocoa.allocClass(class("NSWindow"), &cstring("AvridTestDragInfo")[0], 0)
+	loc := impOf(class("NSWindow"), sel("mouseLocationOutsideOfEventStream"))
+	cocoa.addMethod(info, sel("draggingLocation"), loc, &cstring("{CGPoint=dd}@:")[0])
+	cocoa.addMethod(info, sel("draggingPasteboard"), ffi.NewCallback(func(self, cmd uintptr) uintptr { return pb }), &cstring("@@:")[0])
+	cocoa.registerClass(info)
 	sender := send(send(info, "alloc"), "init")
 	defer send(sender, "release")
 	if op := send(w.view, "draggingEntered:", sender); op != 1 {

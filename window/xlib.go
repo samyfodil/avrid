@@ -6,13 +6,14 @@ import (
 	"errors"
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
+	"github.com/samyfodil/jit/cfunc"
 )
 
 var xlib struct {
-	loaded                bool
-	err                   error
-	openDisplay, closeDsp *cfunc
+	loaded      bool
+	err         error
+	openDisplay func(name *byte) unsafe.Pointer
+	closeDsp    func(unsafe.Pointer) int32
 }
 
 func loadXlib() error {
@@ -20,24 +21,16 @@ func loadXlib() error {
 		return xlib.err
 	}
 	xlib.loaded = true
-	lib, err := ffi.LoadLibrary("libX11.so.6")
+	lib, err := cfunc.Open("libX11.so.6")
 	if err != nil {
 		xlib.err = errors.New("window: no libX11 for a GPU to draw with: " + err.Error())
 		return xlib.err
 	}
-	open, err := ffi.GetSymbol(lib, "XOpenDisplay")
-	if err != nil {
-		xlib.err = err
-		return err
-	}
-	cls, err := ffi.GetSymbol(lib, "XCloseDisplay")
-	if err != nil {
-		xlib.err = err
-		return err
-	}
-	xlib.openDisplay = newCfunc(open, ptrT, ptrT)
-	xlib.closeDsp = newCfunc(cls, i32T, ptrT)
-	return nil
+	xlib.err = bindC(func() {
+		xlib.openDisplay = cfunc.Fn1[unsafe.Pointer, *byte](lib, "XOpenDisplay")
+		xlib.closeDsp = cfunc.Fn1[int32, unsafe.Pointer](lib, "XCloseDisplay")
+	})
+	return xlib.err
 }
 
 // handle is the window on an Xlib connection of its own to the server,
@@ -52,8 +45,7 @@ func (w *x11Window) handle() (Handle, error) {
 		if err := loadXlib(); err != nil {
 			return Handle{}, err
 		}
-		var name unsafe.Pointer
-		xlib.openDisplay.call(unsafe.Pointer(&w.xlib), unsafe.Pointer(&name))
+		w.xlib = xlib.openDisplay(nil)
 		if w.xlib == nil {
 			return Handle{}, errors.New("window: XOpenDisplay failed")
 		}
@@ -63,7 +55,7 @@ func (w *x11Window) handle() (Handle, error) {
 
 func (w *x11Window) closeXlib() {
 	if w.xlib != nil {
-		xlib.closeDsp.call(nil, unsafe.Pointer(&w.xlib))
+		xlib.closeDsp(w.xlib)
 		w.xlib = nil
 	}
 }

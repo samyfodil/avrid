@@ -1,9 +1,7 @@
 package window
 
 import (
-	"runtime"
 	"strings"
-	"unsafe"
 
 	"github.com/go-webgpu/goffi/ffi"
 )
@@ -27,14 +25,11 @@ func menuTarget() {
 	if menus.target != 0 {
 		return
 	}
-	name := cstring("AvridMenuTarget")
-	c := objc(cocoa.allocClass, class("NSObject"), uintptr(unsafe.Pointer(&name[0])), 0)
-	runtime.KeepAlive(name)
+	c := cocoa.allocClass(class("NSObject"), &cstring("AvridMenuTarget")[0], 0)
 	t := cstring("v@:@")
-	objc(cocoa.addMethod, c, sel("avridMenu:"), ffi.NewCallback(menuChosen), uintptr(unsafe.Pointer(&t[0])))
-	objc(cocoa.addMethod, c, sel("avridTray:"), ffi.NewCallback(trayClicked), uintptr(unsafe.Pointer(&t[0])))
-	runtime.KeepAlive(t)
-	objc(cocoa.registerClass, c)
+	cocoa.addMethod(c, sel("avridMenu:"), ffi.NewCallback(menuChosen), &t[0])
+	cocoa.addMethod(c, sel("avridTray:"), ffi.NewCallback(trayClicked), &t[0])
+	cocoa.registerClass(c)
 	menus.target, menus.items = send(c, "new"), map[uintptr]menuRef{}
 }
 

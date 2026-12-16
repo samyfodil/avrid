@@ -26,10 +26,8 @@ func newTray(t *Tray, opt TrayOptions, icon *image.NRGBA) (trayBackend, error) {
 	defer send(pool, "drain")
 	menuTarget()
 	bar := send(class("NSStatusBar"), "systemStatusBar")
-	var item uintptr
-	s := sel("statusItemWithLength:")
-	length := -1.0 // NSVariableStatusItemLength
-	cocoa.sendF.call(unsafe.Pointer(&item), unsafe.Pointer(&bar), unsafe.Pointer(&s), unsafe.Pointer(&length))
+	const variableLength = -1.0
+	item := cocoa.sendF(bar, sel("statusItemWithLength:"), variableLength)
 	if item == 0 {
 		return nil, ErrUnsupported
 	}

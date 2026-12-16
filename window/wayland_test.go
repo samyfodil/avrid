@@ -17,8 +17,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
-	"github.com/go-webgpu/goffi/types"
+	"github.com/samyfodil/jit/cfunc"
 	"golang.org/x/sys/unix"
 )
 
@@ -106,23 +105,19 @@ func testWaylandInput(t *testing.T, w *wlWindow) {
 	w.send(pm, 0, -1, w.seat, ptr)
 	w.send(km, 0, -1, w.seat, kbd)
 
-	lib, err := ffi.LoadLibrary("libxkbcommon.so.0")
+	lib, err := cfunc.Open("libxkbcommon.so.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fn := func(name string, args int) *cfunc {
-		p, err := ffi.GetSymbol(lib, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a := []*types.TypeDescriptor{ptrT, ptrT, i32T}[:args]
-		return newCfunc(p, ptrT, a...)
+	var fromNames func(ctx, names unsafe.Pointer, flags int32) unsafe.Pointer
+	var asString func(keymap unsafe.Pointer, format int32) *byte
+	if err := bindC(func() {
+		fromNames = cfunc.Fn3[unsafe.Pointer, unsafe.Pointer, unsafe.Pointer, int32](lib, "xkb_keymap_new_from_names")
+		asString = cfunc.Fn2[*byte, unsafe.Pointer, int32](lib, "xkb_keymap_get_as_string")
+	}); err != nil {
+		t.Fatal(err)
 	}
-	var keymap, text, names unsafe.Pointer
-	var flags, format int32 = 0, 1
-	fn("xkb_keymap_new_from_names", 3).call(unsafe.Pointer(&keymap), unsafe.Pointer(&xkb.ctx), unsafe.Pointer(&names), unsafe.Pointer(&flags))
-	fn("xkb_keymap_get_as_string", 2).call(unsafe.Pointer(&text), unsafe.Pointer(&keymap), unsafe.Pointer(&format))
-	keymapText := unix.BytePtrToString((*byte)(text))
+	keymapText := unix.BytePtrToString(asString(fromNames(xkb.ctx, nil, 0), 1))
 	fd, err := unix.MemfdCreate("keymap", unix.MFD_CLOEXEC)
 	if err != nil {
 		t.Fatal(err)

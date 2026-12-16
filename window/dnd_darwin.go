@@ -4,7 +4,6 @@ package window
 
 import (
 	"runtime"
-	"unsafe"
 
 	"github.com/go-webgpu/goffi/ffi"
 )
@@ -21,24 +20,11 @@ var dnd struct {
 // fileURLType is the pasteboard type of file URLs.
 const fileURLType = "public.file-url"
 
-// objc calls Objective-C runtime function f with integer or pointer args.
-func objc(f *cfunc, args ...uintptr) uintptr {
-	ptrs := make([]unsafe.Pointer, len(args))
-	for i := range args {
-		ptrs[i] = unsafe.Pointer(&args[i])
-	}
-	var ret uintptr
-	f.call(unsafe.Pointer(&ret), ptrs...)
-	return ret
-}
-
 // acceptDrops makes the window's view take files dragged over it.
 func (w *cocoaWindow) acceptDrops() {
-	base := objc(cocoa.getObjClass, w.view)
+	base := cocoa.getObjClass(w.view)
 	if dnd.class == 0 {
-		name := cstring("AvridDropView")
-		dnd.class = objc(cocoa.allocClass, base, uintptr(unsafe.Pointer(&name[0])), 0)
-		runtime.KeepAlive(name)
+		dnd.class = cocoa.allocClass(base, &cstring("AvridDropView")[0], 0)
 		if dnd.class == 0 {
 			return
 		}
@@ -55,17 +41,15 @@ func (w *cocoaWindow) acceptDrops() {
 			{"draggingExited:", "v@:@", dragExited},
 			{"performDragOperation:", boolType + "@:@", dragPerformed},
 		} {
-			types := cstring(m.types)
-			objc(cocoa.addMethod, dnd.class, sel(m.sel), ffi.NewCallback(m.fn), uintptr(unsafe.Pointer(&types[0])))
-			runtime.KeepAlive(types)
+			cocoa.addMethod(dnd.class, sel(m.sel), ffi.NewCallback(m.fn), &cstring(m.types)[0])
 		}
-		objc(cocoa.registerClass, dnd.class)
+		cocoa.registerClass(dnd.class)
 		dnd.base, dnd.views = base, map[uintptr]*cocoaWindow{}
 	}
 	if base != dnd.base {
 		return
 	}
-	objc(cocoa.setObjClass, w.view, dnd.class)
+	cocoa.setObjClass(w.view, dnd.class)
 	send(w.view, "registerForDraggedTypes:", send(class("NSArray"), "arrayWithObject:", nsString(fileURLType)))
 	dnd.views[w.view] = w
 }
@@ -130,13 +114,9 @@ func dragPerformed(self, _, sender uintptr) uintptr {
 func wake() {
 	pool := send(class("NSAutoreleasePool"), "new")
 	defer send(pool, "drain")
-	c, s := class("NSEvent"), sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:")
-	var at point
-	typ, zero, ts := uint64(15), uint64(0), 0.0 // NSEventTypeApplicationDefined
-	var e uintptr
-	cocoa.sendOtherEvent.call(unsafe.Pointer(&e), unsafe.Pointer(&c), unsafe.Pointer(&s), unsafe.Pointer(&typ), unsafe.Pointer(&at),
-		unsafe.Pointer(&zero), unsafe.Pointer(&ts), unsafe.Pointer(&zero), unsafe.Pointer(&zero), unsafe.Pointer(&zero),
-		unsafe.Pointer(&zero), unsafe.Pointer(&zero))
+	const applicationDefined = 15
+	e := cocoa.sendOtherEvent(class("NSEvent"), sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
+		applicationDefined, point{}, 0, 0, 0, 0, 0, 0, 0)
 	if e != 0 {
 		send(cocoa.app, "postEvent:atStart:", e, 0)
 	}
