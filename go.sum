@@ -18,8 +18,8 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df h1:x2ymdo
 github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df/go.mod h1:araspv2uYKozbi5lrKaqpv1/Uei7eQSml8JCw2A3IRg=
 github.com/samyfodil/jit v0.2.0 h1:W16h9jgyh0uFrkyLe/iaY69dHdWOZYd38SYFKpB0F/s=
 github.com/samyfodil/jit v0.2.0/go.mod h1:ypvuUNTTBpwvl9hgWAwdcSoRPVeMAo/b45fVagvKemA=
-github.com/samyfodil/warp v0.2.1 h1:8IMhM1IT/TquGe48ORvn5QZdiVuX2yjd2UoTId4ELFQ=
-github.com/samyfodil/warp v0.2.1/go.mod h1:DrxYFV9axL9hnNoV4HHEnDB4bsB9BLQxRVtKHzCksa8=
+github.com/samyfodil/warp v0.2.2 h1:+RWAERbPn1eH/7bzUkdo0ZydjXoHdircrFimK98aHO0=
+github.com/samyfodil/warp v0.2.2/go.mod h1:DrxYFV9axL9hnNoV4HHEnDB4bsB9BLQxRVtKHzCksa8=
 github.com/samyfodil/wazy v0.9.1 h1:I5RzK2NENTn3UF4qm6rEcbzh8VrQ7yRR2uAgl/n5ow4=
 github.com/samyfodil/wazy v0.9.1/go.mod h1:jpXcoooWi9CQPnN1fzwt/A0w3AMRn/s6PQDunF55SIM=
 golang.org/x/arch v0.32.0 h1:NjGf8/xGf5JgAJ4dw4NtME5R1L7xatagqAg95T3LgII=

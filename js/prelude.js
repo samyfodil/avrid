@@ -5943,6 +5943,8 @@ const console = {
 // thrownAt is the script URL, line and column error e was thrown at, by
 // its stack, or nothing known.
 function thrownAt(e) {
+	const at = h.syntaxAt(e);
+	if (at) return [at[0] === 'inline script' ? String(g.location && g.location.href || '') : at[0], at[1], at[2]];
 	let stack;
 	try { stack = e !== null && typeof e === 'object' ? e.stack : undefined; } catch (_) {}
 	if (typeof stack !== 'string') return ['', 0, 0];

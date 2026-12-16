@@ -770,7 +770,18 @@ func (r *Runtime) arrivedFrames() {
 		opt.History.Before, opt.History.After = r.frameSession(fd.path, opt.frameDoc, urlOrigin(l.at))
 		opt.Traverse = func(delta int) { child.traverseFrame(delta) }
 		var err error
-		child, err = parse(l.src, popt, opt, r.grp, fd.win)
+		open := func() error {
+			child, err = parse(l.src, popt, opt, r.grp, fd.win)
+			return err
+		}
+		if r.sharesVM(fd, l) {
+			if opt.realm, err = r.guestContext(); err == nil {
+				opt.guestOf = r.vmRuntime()
+				err = r.vm.InContext(opt.realm, open)
+			}
+		} else {
+			err = open()
+		}
 		if err != nil {
 			r.report(err)
 			if nav != nil {
@@ -807,6 +818,17 @@ func (r *Runtime) arrivedFrames() {
 			r.report(err)
 		}
 	}
+}
+
+// sharesVM reports whether the document l that arrived for frame fd runs
+// in r's VM, as Chrome runs a frame's document in its parent's process and
+// lets each script the other's objects when the two are of one origin.
+func (r *Runtime) sharesVM(fd *frameDoc, l frameLoad) bool {
+	if l.err != nil || r.isWorker || sandboxedFrame(fd.el, "allow-same-origin") {
+		return false
+	}
+	o := r.origin()
+	return o != "null" && (l.srcdoc || urlOrigin(l.at) == o)
 }
 
 // loadingFrames reports whether a frame's document is on its way.
@@ -891,11 +913,15 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		return r.val(r.frameWindowOf(r.page.NodeOf(uint32(num(c, 0))))), nil
 	})
 	// frameDocument is the document of iframe 0's window, if it is of the
-	// page's origin, else 0.
+	// page's origin: its handle in this page, or the document object of a
+	// window that runs in this VM; else 0.
 	set("frameDocument", func(c wjs.FunctionCall) (wjs.Value, error) {
 		el := r.page.NodeOf(uint32(num(c, 0)))
 		if b := r.blankFor(el, true); b != nil && sameOrigin(el) {
 			return r.val(r.give(b.doc)), nil
+		}
+		if fd := r.frameOf(el); fd != nil && fd.rt != nil && fd.rt.vmRuntime() == r.vmRuntime() {
+			return fd.rt.Value(fd.rt.page.Document())
 		}
 		return r.val(0), nil
 	})

@@ -3,6 +3,7 @@ package js
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -202,8 +203,22 @@ func (r *Runtime) host() wjs.Value {
 		}
 		return val(u), nil
 	})
+	// syntaxAt is the script URL, line and column of SyntaxError e of a
+	// script that did not compile, as it is reported, or nothing.
+	set("syntaxAt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if s := r.syntax; s.v.StrictEquals(c.Argument(0)) && s.site.Resource != "" {
+			return r.vm.ToValue([]any{s.site.Resource, s.site.Line, s.site.StartColumn + 1})
+		}
+		return undef, nil
+	})
 	set("reportError", func(c wjs.FunctionCall) (wjs.Value, error) {
-		r.report(&ScriptError{Message: str(c, 0)})
+		msg := str(c, 0)
+		// One of a script that did not compile says where, as Chrome's
+		// console does.
+		if site := r.syntax.site; site.Resource != "" {
+			msg += fmt.Sprintf(" (at %s:%d:%d)", site.Resource, site.Line, site.StartColumn+1)
+		}
+		r.report(&ScriptError{Message: msg})
 		if r.isWorker && r.owner != nil && len(c.Arguments) > 1 {
 			line, _ := c.Argument(3).ToNumber()
 			col, _ := c.Argument(4).ToNumber()

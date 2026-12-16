@@ -278,6 +278,11 @@ type Options struct {
 	parent   *Runtime
 	frame    string
 	frameDoc int
+	// guestOf is the runtime whose VM a frame's window shares, as a
+	// frame of its parent's origin does in Chrome, and realm the context
+	// it runs in there.
+	guestOf *Runtime
+	realm   wjs.Value
 }
 
 // The Flags package js keeps on nodes: a script that ran, as the HTML
@@ -327,6 +332,9 @@ type Runtime struct {
 	linked, imaged, mediaed, delayHook wjs.Value
 	rejections                         wjs.Value
 	sweep, loosen                      wjs.Value
+	// syntax is the SyntaxError being reported of a script that did not
+	// compile, and where its source is wrong.
+	syntax syntaxAt
 	// handlerSel selects the elements with event handler attributes.
 	handlerSel string
 	// clock is how a program controls the page's time, and clockDates the
@@ -637,6 +645,17 @@ type Runtime struct {
 	win    int
 	parent *Runtime
 	frames []*frameDoc
+	// A window in another's VM has the context it runs in, realm, and
+	// that VM's runtime, guestOf, which has the windows it hosts, guests.
+	realm   wjs.Value
+	guestOf *Runtime
+	guests  []*Runtime
+	// promiseProto is the realm's Promise.prototype, by which a rejected
+	// promise's window is found.
+	promiseProto wjs.Value
+	// gone is set once the runtime has closed: its realm can outlive it
+	// in a VM it shares, but not its page.
+	gone bool
 	// sess is the joint session history of a top-level window's document
 	// and its frames', doc a frame's document's number in it, and atPath
 	// the frame's path there.
@@ -711,7 +730,11 @@ func parse(src []byte, popt page.Options, opt Options, grp *group, win int) (*Ru
 	p, err := page.Open(src, popt)
 	if err != nil {
 		if r != nil {
-			r.vm.Close()
+			if o := r.guestOf; o != nil {
+				o.dropGuest(r)
+			} else {
+				r.vm.Close()
+			}
 		}
 		return nil, err
 	}
@@ -741,6 +764,13 @@ func (r *Runtime) runInit(srcs []string) {
 // frames, which it runs in each window they make from now on, after
 // those before it.
 func (r *Runtime) AddInitScript(src string) {
+	if r.outside() {
+		r.in(func() error {
+			r.AddInitScript(src)
+			return nil
+		})
+		return
+	}
 	r.opt.InitScripts = append(slices.Clip(r.opt.InitScripts), src)
 	for _, fd := range r.frames {
 		if fd.rt != nil {
@@ -819,9 +849,29 @@ func shell(p *page.Page, opt Options, grp *group, worker bool, name string, win 
 	return r
 }
 
-// boot makes the runtime's VM and runs the prelude in it.
+// boot makes the runtime's VM and runs the prelude in it, or, for a window
+// in another's VM, runs the prelude in its context there.
 func (r *Runtime) boot() (err error) {
-	opt, p, grp, worker := r.opt, r.page, r.grp, r.isWorker
+	opt, grp, worker := r.opt, r.grp, r.isWorker
+	if o := opt.guestOf; o != nil {
+		r.vm, r.realm, r.guestOf = o.vm, opt.realm, o
+		r.opt.guestOf, r.opt.realm = nil, wjs.Value{}
+		grp.wins[r.win] = r
+		o.guests = append(o.guests, r)
+		defer func() {
+			if err != nil {
+				o.dropGuest(r)
+			}
+		}()
+		return r.in(func() (err error) {
+			defer func() {
+				if err == nil {
+					err = recovered(recover())
+				}
+			}()
+			return r.setUp()
+		})
+	}
 	// Pages are written against V8's stack of 984 KiB, not warp's default.
 	// Functions run as bytecode until they are hot, as V8's tiers run them,
 	// rather than each linking its machine code and inline caches when its
@@ -844,11 +894,6 @@ func (r *Runtime) boot() (err error) {
 		grp.origins[r.win] = r.origin()
 		grp.mu.Unlock()
 	}
-	if t := opt.Navigation; opt.Clock && t != nil && !t.Start.IsZero() {
-		r.now = max(mono.Since(t.Start), 0)
-	}
-	r.stampClock()
-	r.startClock()
 	vm.OnGC(func(start bool) {
 		if !start {
 			r.collections++
@@ -862,6 +907,30 @@ func (r *Runtime) boot() (err error) {
 			vm.Close()
 		}
 	}()
+	if err := r.setUp(); err != nil {
+		return err
+	}
+	vm.SetModuleHost(wjs.ModuleHost{
+		Resolve:     func(req wjs.ModuleRequest) (string, error) { return r.running().resolveModule(req) },
+		Load:        func(key string) (string, error) { return r.running().loadModule(key) },
+		LoadProgram: func(key string) (*wjs.Program, error) { return r.running().loadProgram(key) },
+		ImportMeta:  func(key string, meta wjs.Value) error { return r.running().importMeta(key, meta) },
+	})
+	vm.TrackPromiseRejections()
+	// Options.Timeout bounds the page's tasks, not the setup above.
+	vm.SetTimeout(opt.Timeout)
+	return nil
+}
+
+// setUp runs the prelude and the web platform's script in the runtime's
+// realm, and has the page call the runtime.
+func (r *Runtime) setUp() (err error) {
+	opt, p, worker, vm := r.opt, r.page, r.isWorker, r.vm
+	if t := opt.Navigation; opt.Clock && t != nil && !t.Start.IsZero() {
+		r.now = max(mono.Since(t.Start), 0)
+	}
+	r.stampClock()
+	r.startClock()
 	r.events.init()
 	fn, err := runPlatform(vm, "avrid:prelude", prelude)
 	if err != nil {
@@ -871,8 +940,32 @@ func (r *Runtime) boot() (err error) {
 	if err != nil {
 		return err
 	}
+	r.realm = g.Keep()
+	if pc, err := g.Get("Promise"); err == nil {
+		if pp, err := pc.Get("prototype"); err == nil {
+			r.promiseProto = pp.Keep()
+		}
+	}
 	r.hostObj = r.host()
-	out, err := fn.Call(wjs.Value{}, r.hostObj, g)
+	args := []wjs.Value{r.hostObj, g}
+	if o := r.guestOf; o != nil {
+		// The windows of a VM find each other's global objects, which
+		// are all they share: the rest of the prelude's tables are of a
+		// page's nodes.
+		sh, err := vm.NewObject()
+		if err != nil {
+			return err
+		}
+		same, err := o.shared.Get("sameVM")
+		if err != nil {
+			return err
+		}
+		if err := sh.Set("sameVM", same); err != nil {
+			return err
+		}
+		args = append(args, sh)
+	}
+	out, err := fn.Call(wjs.Value{}, args...)
 	if err != nil {
 		return fmt.Errorf("js: prelude: %w", err)
 	}
@@ -916,13 +1009,9 @@ func (r *Runtime) boot() (err error) {
 		u, ok := parseURL(string(v), nil, nil, stNone)
 		return ok && u != nil
 	})
-	vm.SetModuleHost(wjs.ModuleHost{Resolve: r.resolveModule, Load: r.loadModule, LoadProgram: r.loadProgram, ImportMeta: r.importMeta})
-	vm.TrackPromiseRejections()
 	p.OnCollect(r.collected)
 	p.OnTask(r.queueTask)
 	p.OnTimerTask(r.queueTimerTask)
-	// Options.Timeout bounds the page's tasks, not the setup above.
-	vm.SetTimeout(opt.Timeout)
 	return nil
 }
 
@@ -997,6 +1086,9 @@ func recovered(p any) error {
 // rather than an exception thrown through it.
 func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)) func(wjs.FunctionCall) (wjs.Value, error) {
 	return func(c wjs.FunctionCall) (wjs.Value, error) {
+		if r.gone {
+			return wjs.Value{}, errWindowGone
+		}
 		defer func() {
 			if p := recover(); p != nil {
 				err := fmt.Errorf("js: host function %s panicked: %v\n%s", name, p, debug.Stack())
@@ -1093,6 +1185,9 @@ func (r *Runtime) close() error {
 	if r.bootErr != nil {
 		return r.page.Close()
 	}
+	if r.outside() {
+		return r.in(r.close)
+	}
 	r.leaveShared()
 	r.swLeave()
 	for _, k := range r.kids {
@@ -1122,13 +1217,19 @@ func (r *Runtime) close() error {
 	}
 	r.closeGL()
 	r.closeGPU()
-	r.grp.mu.Lock()
-	delete(r.grp.vms, r.vm)
-	r.grp.mu.Unlock()
-	r.vm.Close()
+	if o := r.guestOf; o != nil {
+		o.dropGuest(r)
+		o.forgetGuest(r)
+	} else {
+		r.grp.mu.Lock()
+		delete(r.grp.vms, r.vm)
+		r.grp.mu.Unlock()
+		r.vm.Close()
+	}
 	if r.wasmEngine != nil {
 		r.wasmEngine.rt.Close(r.wasmEngine.ctx)
 	}
+	r.gone = true
 	return r.page.Close()
 }
 
@@ -1161,6 +1262,14 @@ func (r *Runtime) Run(name, src string) (wjs.Value, error) { return r.vm.RunScri
 
 // Value is the object scripts see for node n.
 func (r *Runtime) Value(n page.Node) (wjs.Value, error) {
+	if r.outside() {
+		var v wjs.Value
+		err := r.in(func() (err error) {
+			v, err = r.Value(n)
+			return err
+		})
+		return v, err
+	}
 	return r.wrap.Call(wjs.Value{}, r.val(r.give(n)))
 }
 
@@ -1217,6 +1326,9 @@ func (r *Runtime) Node(v wjs.Value) (page.Node, bool) {
 // handler attributes; then fires DOMContentLoaded at the document and
 // load at the window.
 func (r *Runtime) Load() error {
+	if r.outside() {
+		return r.in(func() error { return r.Load() })
+	}
 	if r.loaded {
 		return nil
 	}
@@ -1831,6 +1943,12 @@ func (r *Runtime) registerImportMap(s page.Node) {
 func (r *Runtime) uncaught(report wjs.Value, err error) {
 	var ex *wjs.Exception
 	if errors.As(err, &ex) && !errors.Is(err, wjs.ErrFault) {
+		// A SyntaxError of a script that does not compile is at the place
+		// in its source V8's message gives.
+		if site, ok := ex.Site(); ok {
+			r.syntax = syntaxAt{v: ex.Value(), site: site}
+			defer func() { r.syntax = syntaxAt{} }()
+		}
 		r.call(report, ex.Value())
 		return
 	}
@@ -2012,6 +2130,13 @@ func (r *Runtime) report(err error) {
 		}
 		r.faulted = true
 	}
+	// A script that does not compile is reported with where it is wrong,
+	// as Chrome's console has it.
+	if ex := (*wjs.Exception)(nil); errors.As(err, &ex) {
+		if site, ok := ex.Site(); ok && site.Resource != "" {
+			err = fmt.Errorf("%w (at %s:%d:%d)", err, site.Resource, site.Line, site.StartColumn+1)
+		}
+	}
 	switch {
 	case r.opt.Error != nil:
 		r.opt.Error(err)
@@ -2027,6 +2152,13 @@ func (r *Runtime) Now() time.Duration { return r.now }
 // Advance moves the clock on by d, firing the timers due on the way, in
 // the order they are due.
 func (r *Runtime) Advance(d time.Duration) {
+	if r.outside() {
+		r.in(func() error {
+			r.Advance(d)
+			return nil
+		})
+		return
+	}
 	if !r.booted() {
 		return
 	}
@@ -2166,6 +2298,35 @@ func (r *Runtime) rejected() {
 	if len(rs) == 0 {
 		return
 	}
+	o := r.vmRuntime()
+	if len(o.guests) == 0 {
+		r.reportRejections(rs)
+		return
+	}
+	// Each window hears of the promises made in its realm, as Chrome
+	// reports a rejection to the promise's creation context.
+	by := map[*Runtime][]wjs.PromiseRejection{}
+	for _, x := range rs {
+		w := o.promiseRealm(x.Promise, r)
+		by[w] = append(by[w], x)
+	}
+	for _, w := range append([]*Runtime{o}, o.guests...) {
+		if xs := by[w]; len(xs) > 0 {
+			w.in(func() error {
+				w.reportRejections(xs)
+				return nil
+			})
+		}
+	}
+}
+
+type syntaxAt struct {
+	v    wjs.Value
+	site wjs.SyntaxSite
+}
+
+// reportRejections has the page hear of rs.
+func (r *Runtime) reportRejections(rs []wjs.PromiseRejection) {
 	args := make([]wjs.Value, 0, 3*len(rs))
 	for _, x := range rs {
 		args = append(args, x.Promise, x.Reason, r.val(x.Handled))
@@ -2181,6 +2342,13 @@ func (r *Runtime) rejected() {
 // the time that went by since it was last stamped, as it does since the
 // runtime was made and before the browser first moves it.
 func (r *Runtime) Pass(d time.Duration) {
+	if r.outside() {
+		r.in(func() error {
+			r.Pass(d)
+			return nil
+		})
+		return
+	}
 	if !r.booted() {
 		return
 	}
@@ -2317,11 +2485,27 @@ func (r *Runtime) needsFrame() bool {
 // "beforeunload", once for the navigation, and the page stays if it
 // declines. With no Dialog, the page goes.
 func (r *Runtime) BeforeUnload() bool {
+	if r.outside() {
+		var b bool
+		r.in(func() error {
+			b = r.BeforeUnload()
+			return nil
+		})
+		return b
+	}
 	asked := false
 	return r.beforeUnload(&asked)
 }
 
 func (r *Runtime) beforeUnload(asked *bool) (leave bool) {
+	if r.outside() {
+		var b bool
+		r.in(func() error {
+			b = r.beforeUnload(asked)
+			return nil
+		})
+		return b
+	}
 	leave = true
 	defer r.guard()
 	ev := &page.Event{Type: "beforeunload", Cancelable: true, Trusted: true, TargetDocument: true}
@@ -2351,6 +2535,13 @@ func (r *Runtime) beforeUnload(asked *bool) (leave bool) {
 // and unload at the page as it is left for good, then the same in each
 // frame in it, as Chrome does when a navigation commits.
 func (r *Runtime) Unload() {
+	if r.outside() {
+		r.in(func() error {
+			r.Unload()
+			return nil
+		})
+		return
+	}
 	if r.unloaded {
 		return
 	}
@@ -2374,6 +2565,13 @@ func (r *Runtime) Unload() {
 // is: a hidden page's scripts see document.hidden and get no animation
 // frames, its timers still running.
 func (r *Runtime) SetHidden(hidden bool) {
+	if r.outside() {
+		r.in(func() error {
+			r.SetHidden(hidden)
+			return nil
+		})
+		return
+	}
 	defer r.guard()
 	if hidden != r.hidden {
 		r.hidden = hidden
@@ -2393,6 +2591,9 @@ func (r *Runtime) SetHidden(hidden bool) {
 // It ends the frame the tasks before it opened, timed as the page's long
 // animation frames are.
 func (r *Runtime) Frame() error {
+	if r.outside() {
+		return r.in(func() error { return r.Frame() })
+	}
 	defer r.guard()
 	l := &r.loaf
 	if !l.on || l.tasks > 0 || !l.open && !r.needsFrame() {

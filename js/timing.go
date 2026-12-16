@@ -100,11 +100,25 @@ func (r *Runtime) navigated() {
 // Presented tells the runtime the browser showed its page as it was last
 // rendered, which the first paints of the page's documents are timed by.
 func (r *Runtime) Presented() {
+	if r.outside() {
+		r.in(func() error {
+			r.Presented()
+			return nil
+		})
+		return
+	}
 	defer r.guard()
 	r.presented()
 }
 
 func (r *Runtime) presented() {
+	if r.outside() {
+		r.in(func() error {
+			r.presented()
+			return nil
+		})
+		return
+	}
 	now := r.ms()
 	if !r.firstPaint[1] && !r.hidden {
 		painted, content := r.page.Painted()

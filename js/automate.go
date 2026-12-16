@@ -28,12 +28,26 @@ var funcLike = regexp.MustCompile(`^(async)?\s*function(\s|\()`)
 // JSON, nil for undefined, or what it threw as a *Thrown; done is called
 // once, on the page's goroutine, now or as the page runs on.
 func (r *Runtime) Evaluate(ctx context.Context, src string, arg []byte, done func(result []byte, err error)) {
+	if r.outside() {
+		r.in(func() error {
+			r.Evaluate(ctx, src, arg, done)
+			return nil
+		})
+		return
+	}
 	r.evaluate(ctx, page.Node{}, src, nil, false, false, arg, done)
 }
 
 // EvaluateIn is Evaluate in the window whose document is doc: r's own,
 // or that of one of its about:blank frames.
 func (r *Runtime) EvaluateIn(ctx context.Context, doc page.Node, src string, arg []byte, done func(result []byte, err error)) {
+	if r.outside() {
+		r.in(func() error {
+			r.EvaluateIn(ctx, doc, src, arg, done)
+			return nil
+		})
+		return
+	}
 	r.evaluate(ctx, doc, src, nil, false, false, arg, done)
 }
 
@@ -41,6 +55,13 @@ func (r *Runtime) EvaluateIn(ctx context.Context, doc page.Node, src string, arg
 // one of nodes, or with all, an array of them, then the value of arg. It
 // runs in the window whose document holds the first.
 func (r *Runtime) EvaluateOn(ctx context.Context, src string, nodes []page.Node, all bool, arg []byte, done func(result []byte, err error)) {
+	if r.outside() {
+		r.in(func() error {
+			r.EvaluateOn(ctx, src, nodes, all, arg, done)
+			return nil
+		})
+		return
+	}
 	var in page.Node
 	if len(nodes) > 0 {
 		in = nodes[0]
@@ -52,6 +73,13 @@ func (r *Runtime) EvaluateOn(ctx context.Context, src string, nodes []page.Node,
 // is truthy, then settled as Evaluate settles it: a function called with
 // the value of arg, or a script evaluated anew each time.
 func (r *Runtime) Poll(ctx context.Context, doc page.Node, src string, arg []byte, done func(result []byte, err error)) {
+	if r.outside() {
+		r.in(func() error {
+			r.Poll(ctx, doc, src, arg, done)
+			return nil
+		})
+		return
+	}
 	r.evaluate(ctx, doc, src, nil, false, true, arg, done)
 }
 

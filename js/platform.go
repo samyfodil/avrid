@@ -663,8 +663,35 @@ func (r *Runtime) webHost() wjs.Value {
 	// Runtime.opaque.
 	set("sandboxed", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.opaque()), nil })
 	// frameElement is the iframe whose window this is, of the page's
-	// origin, 0 for none.
-	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(0), nil })
+	// origin, 0 for none: for a window in its parent's VM, the parent's
+	// object for it.
+	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) {
+		if p := r.parent; p != nil && r.guestOf != nil && p.vmRuntime() == r.vmRuntime() {
+			if fd := p.frameByWin(r.win); fd != nil {
+				return p.Value(fd.el)
+			}
+		}
+		return r.val(0), nil
+	})
+	// incumbent is a function named 0, of length 1, that calls function 2
+	// with the global object of the context whose code called it before
+	// its own arguments, as a Blink binding knows the window that called
+	// it, which web.js's own function, running in its own window's
+	// realm, would not.
+	set("incumbent", func(c wjs.FunctionCall) (wjs.Value, error) {
+		name, impl := c.Argument(0).String(), c.Argument(2).Keep()
+		f, err := r.vm.NewLentFunction(name, r.lend(name, func(c wjs.FunctionCall) (wjs.Value, error) {
+			g, err := r.vm.IncumbentGlobal()
+			if err != nil {
+				return wjs.Value{}, err
+			}
+			return impl.Call(c.This, append([]wjs.Value{g}, c.Arguments...)...)
+		}))
+		if err == nil {
+			err = f.DefineDataProperty("length", c.Argument(1), false, false, true)
+		}
+		return f, err
+	})
 	return h
 }
 

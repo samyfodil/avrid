@@ -51,11 +51,25 @@ func (r *Runtime) tasksPass(d time.Duration) {
 // Playwright's clock's setSystemTime, or setFixedTime if t is Fixed, has
 // it; workers keep the system's.
 func (r *Runtime) SetTime(t FakeTime) {
+	if r.outside() {
+		r.in(func() error {
+			r.SetTime(t)
+			return nil
+		})
+		return
+	}
 	defer r.guard()
 	r.setTime(t)
 }
 
 func (r *Runtime) setTime(t FakeTime) {
+	if r.outside() {
+		r.in(func() error {
+			r.setTime(t)
+			return nil
+		})
+		return
+	}
 	first := r.clock.fake == nil
 	r.clock.fake, r.clock.at = &t, r.ms()
 	if first {
@@ -130,6 +144,13 @@ func (r *Runtime) Resume() {
 func (r *Runtime) Paused() bool { return r.clock.held }
 
 func (r *Runtime) setClock(frozen, held, driving bool) {
+	if r.outside() {
+		r.in(func() error {
+			r.setClock(frozen, held, driving)
+			return nil
+		})
+		return
+	}
 	if r.clock.frozen && !frozen {
 		r.stampClock()
 	}
@@ -147,6 +168,9 @@ func (r *Runtime) setClock(frozen, held, driving bool) {
 // is wanted at, as Playwright's clock's runFor does. A paused clock stays
 // paused; another runs on with the system's from its new time.
 func (r *Runtime) RunFor(d, frame time.Duration) error {
+	if r.outside() {
+		return r.in(func() error { return r.RunFor(d, frame) })
+	}
 	defer r.guard()
 	return r.ahead(func() error {
 		for left := max(d, 0); left > 0; {
@@ -167,6 +191,9 @@ func (r *Runtime) RunFor(d, frame time.Duration) error {
 // timers due meanwhile firing once each at its new time, then renders a
 // frame, as Playwright's clock's fastForward does.
 func (r *Runtime) FastForward(d time.Duration) error {
+	if r.outside() {
+		return r.in(func() error { return r.FastForward(d) })
+	}
 	defer r.guard()
 	return r.fastForward(d, nil)
 }

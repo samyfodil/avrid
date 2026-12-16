@@ -144,6 +144,13 @@ func (r *Runtime) fullscreenRemoved() {
 // the Escape key or the window's controls: the window first, then its
 // documents, all their elements, once it is out.
 func (r *Runtime) ExitFullscreen() {
+	if r.outside() {
+		r.in(func() error {
+			r.ExitFullscreen()
+			return nil
+		})
+		return
+	}
 	defer r.guard()
 	top := r.topDoc()
 	if top.page.FullscreenElement().IsZero() {
@@ -189,6 +196,13 @@ func (r *Runtime) runGrants() {
 // fireFrameEvents runs the resize steps of the runtime's document and its
 // frames' and fires the events they queued for the next frame.
 func (r *Runtime) fireFrameEvents() {
+	if r.outside() {
+		r.in(func() error {
+			r.fireFrameEvents()
+			return nil
+		})
+		return
+	}
 	r.call(r.resized)
 	r.page.FireFrameEvents()
 	for _, fd := range r.frames {

@@ -14,6 +14,9 @@ import (
 // animations and transitions that end finished and the others canceled,
 // as are those that start until RestoreShot.
 func (r *Runtime) PrepareShot(doc page.Node, style string, stop bool) error {
+	if r.outside() {
+		return r.in(func() error { return r.PrepareShot(doc, style, stop) })
+	}
 	return r.shotOp(doc, 0, nil, style, stop)
 }
 
@@ -21,12 +24,18 @@ func (r *Runtime) PrepareShot(doc page.Node, style string, stop bool) error {
 // is doc: a glass pane over the page that holds a box of color at the
 // bounding client rect of each.
 func (r *Runtime) MaskShot(doc page.Node, els []page.Node, color string) error {
+	if r.outside() {
+		return r.in(func() error { return r.MaskShot(doc, els, color) })
+	}
 	return r.shotOp(doc, 1, els, color, false)
 }
 
 // RestoreShot takes MaskShot's mask away from the window whose document
 // is doc and undoes PrepareShot there.
 func (r *Runtime) RestoreShot(doc page.Node) error {
+	if r.outside() {
+		return r.in(func() error { return r.RestoreShot(doc) })
+	}
 	return r.shotOp(doc, 2, nil, "", false)
 }
 

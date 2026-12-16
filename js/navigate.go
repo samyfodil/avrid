@@ -438,6 +438,13 @@ func sameDocument(from, to string) bool {
 // does: within its document to the fragment if only that differs, as an
 // entry of its own session history.
 func (r *Runtime) Navigate(u string) {
+	if r.outside() {
+		r.in(func() error {
+			r.Navigate(u)
+			return nil
+		})
+		return
+	}
 	defer r.guard()
 	r.call(r.goTo, r.val(u), r.val(nil))
 }
@@ -520,6 +527,14 @@ func (r *Runtime) historyState(c wjs.FunctionCall) (wjs.Value, error) {
 // session history entry it is at keeps as it is left, as
 // page.Page.FormState gives it.
 func (r *Runtime) FormState() []byte {
+	if r.outside() {
+		var b []byte
+		r.in(func() error {
+			b = r.FormState()
+			return nil
+		})
+		return b
+	}
 	defer r.guard()
 	return r.page.FormState()
 }
@@ -583,6 +598,14 @@ func (r *Runtime) historyJSON(wjs.FunctionCall) (wjs.Value, error) {
 // buttons do, reporting whether the document goes to another entry of
 // its own, or none does, rather than only its frames to theirs.
 func (r *Runtime) Traverse(i int) bool {
+	if r.outside() {
+		var b bool
+		r.in(func() error {
+			b = r.Traverse(i)
+			return nil
+		})
+		return b
+	}
 	defer r.guard()
 	j := r.sess
 	if r.parent != nil || j == nil {

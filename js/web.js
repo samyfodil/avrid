@@ -5247,8 +5247,11 @@ class BroadcastChannel extends EventTarget {
 }
 handlers(BroadcastChannel.prototype, ['message', 'messageerror']);
 
-define('postMessage', { postMessage(msg, target = '/', transfer = undefined) {
-	if (arguments.length === 0)
+// The message's source is the window whose code posted it, which for a
+// window in this VM is not this one when it calls this window's
+// postMessage.
+define('postMessage', h.incumbent('postMessage', 1, function(incumbent, msg, target = '/', transfer = undefined) {
+	if (arguments.length === 1)
 		throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
 	// An object is the options, whose transfer, not the object, is what
 	// moves, even when it is an array, as WebIDL reads it.
@@ -5274,8 +5277,9 @@ define('postMessage', { postMessage(msg, target = '/', transfer = undefined) {
 	} catch (e) {
 		throw failedClone(e, 'postMessage', 'Window');
 	}
-	task(() => api.fireNative(g, message({ data, origin, source: g, ports: ps })));
-} }.postMessage);
+	const source = incumbent !== g && [...sameVM.values()].includes(incumbent) ? incumbent : g;
+	task(() => api.fireNative(g, message({ data, origin, source, ports: ps })));
+}));
 
 // ── workers ─────────────────────────────────────────────────────────────
 
@@ -5640,14 +5644,17 @@ if (scope === null) {
 	const frame = h.frameElement();
 	if (frame) {
 		defineAll(g, {
-			get frameElement() { return api.wrap(frame); },
+			get frameElement() { return typeof frame === 'object' ? frame : api.wrap(frame); },
 			get closed() { return !h.related(myWin, 2); },
 		});
 	}
 
 	defineAll(g.HTMLIFrameElement.prototype, {
 		get contentWindow() { return windowOf(h.frameWindow(api.ref(this))); },
-		get contentDocument() { return api.wrap(h.frameDocument(api.ref(this))); },
+		get contentDocument() {
+			const d = h.frameDocument(api.ref(this));
+			return typeof d === 'object' ? d : api.wrap(d);
+		},
 	});
 }
 

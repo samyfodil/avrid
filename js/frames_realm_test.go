@@ -1,0 +1,283 @@
+package js
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samyfodil/avrid/page"
+)
+
+// TestSameOriginFrame: a frame of its parent's origin runs in the parent's
+// VM, in a realm of its own: each scripts the other's document, window
+// and functions directly, as in Chrome.
+func TestSameOriginFrame(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document && strings.HasSuffix(req.URL, "/f.html") {
+			return &Response{Body: []byte(`<!doctype html><title>kid</title><body><p id=p>child text</p><script>
+var fromKid = 'k';
+function kidFn(x) { return 'kid:' + x + ':' + document.title; }
+console.log('kid', parent.document.title, parent.fromPage, frameElement === parent.document.querySelector('iframe'), Array !== parent.Array);
+</script>`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><title>top</title><body><iframe src="/f.html"></iframe><script>
+var fromPage = 'p';
+const f = document.querySelector('iframe');
+f.onload = () => {
+	const d = f.contentDocument, w = f.contentWindow;
+	console.log('doc', d === w.document, d.title, d.getElementById('p').textContent);
+	console.log('win', w.fromKid, w.kidFn(1), w.parent === window, w.document.defaultView === w, w.frameElement === f);
+	d.getElementById('p').textContent = 'changed';
+	console.log('changed', w.document.getElementById('p').textContent);
+	console.log('realms', d instanceof Document, d instanceof w.Document, w.Array !== Array);
+};
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := 0; i < 200 && !strings.Contains(strings.Join(l.out, "|"), "realms"); i++ {
+		r.Frame()
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	want := "log: kid top p true true|log: doc true kid child text|log: win k kid:1:kid true true true|log: changed changed|log: realms false true true"
+	if got := strings.Join(l.out, "|"); got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestSameOriginFrameModules: a frame in its parent's VM imports its own
+// instance of a module the page imports too, resolved against its own
+// URL, as each document has its own module map in Chrome.
+func TestSameOriginFrameModules(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document && strings.HasSuffix(req.URL, "/sub/f.html") {
+			return &Response{Body: []byte(`<!doctype html><title>kid</title><script type=module>
+import { n, where } from './m.js';
+import { n as again } from '/sub/m.js';
+console.log('kid', n, where, n === again, import.meta.url);
+parent.kidDone(n);
+</script>`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	resources := func(u string, _ page.Kind) ([]byte, error) {
+		if u == "https://e.test/sub/m.js" {
+			return []byte(`globalThis.count = (globalThis.count ?? 0) + 1;
+export const n = globalThis.count + ':' + document.title;
+export const where = import.meta.url;`), nil
+		}
+		return nil, errors.New("no " + u)
+	}
+	opt.FrameResources = func(string, Isolation) func(string, page.Kind) ([]byte, error) { return resources }
+	r, err := Open([]byte(`<!doctype html><title>top</title><body><script type=module>
+import { n } from './sub/m.js';
+console.log('page', n);
+globalThis.mine = n;
+</script><script>
+function kidDone(n) { console.log('both', mine, n, count); }
+</script><iframe src="/sub/f.html"></iframe>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html", Resources: resources}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := 0; i < 200 && !strings.Contains(strings.Join(l.out, "|"), "both"); i++ {
+		r.Frame()
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	want := "log: page 1:top|log: kid 1:kid https://e.test/sub/m.js true https://e.test/sub/f.html|log: both 1:top 1:kid 1"
+	if got := strings.Join(l.out, "|"); got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestSameOriginFrameRejections: a promise rejected without a handler is
+// reported to the window whose realm made it, as Chrome reports it to the
+// promise's creation context.
+func TestSameOriginFrameRejections(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document && strings.HasSuffix(req.URL, "/f.html") {
+			return &Response{Body: []byte(`<!doctype html><script>
+onunhandledrejection = e => { console.log('kid heard', e.reason); e.preventDefault(); };
+Promise.reject('from kid');
+</script>`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><body><script>
+onunhandledrejection = e => { console.log('page heard', e.reason); e.preventDefault(); };
+const f = document.createElement('iframe');
+f.src = '/f.html';
+f.onload = () => {
+	f.contentWindow.Promise.reject('kid promise, page code');
+	Promise.reject('from page');
+	setTimeout(() => console.log('done'), 10);
+};
+document.body.append(f);
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := 0; i < 200 && !strings.Contains(strings.Join(l.out, "|"), "done"); i++ {
+		r.Frame()
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	got := strings.Join(l.out, "|")
+	for _, w := range []string{"log: kid heard from kid", "log: kid heard kid promise, page code", "log: page heard from page", "log: done"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("no %q in\n%s", w, got)
+		}
+	}
+	if strings.Count(got, "heard") != 3 {
+		t.Errorf("reports:\n%s", got)
+	}
+}
+
+// TestSameOriginFrameGone: a frame's window that leaves its parent's VM,
+// by navigation or removal, leaves the VM working for the rest, and its
+// realm, which the parent still reaches, no longer reaches its page, whose
+// memory another page may have taken.
+func TestSameOriginFrameGone(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document && strings.Contains(req.URL, "/f") {
+			n := req.URL[strings.LastIndex(req.URL, "/")+1:]
+			return &Response{Body: []byte(`<!doctype html><title>` + n + `</title><script>
+var tick = 0;
+setInterval(() => tick++, 1);
+</script>`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><body><iframe id=a src="/f1"></iframe><iframe id=b src="/f2"></iframe><script>
+const a = document.getElementById('a'), b = document.getElementById('b');
+let step = 0;
+const next = () => {
+	if (++step === 2) {
+		const old = a.contentWindow;
+		console.log('first', a.contentDocument.title, b.contentDocument.title);
+		a.onload = () => {
+			let threw;
+			try { old.document.body.textContent = 'x'; } catch (e) { threw = e.message; }
+			console.log('navigated', a.contentDocument.title, threw);
+			b.remove();
+			setTimeout(() => console.log('after', a.contentDocument.title, a.contentWindow.tick > 0, b.contentWindow), 20);
+		};
+		a.src = '/f3';
+	}
+};
+a.onload = b.onload = next;
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := 0; i < 400 && !strings.Contains(strings.Join(l.out, "|"), "after"); i++ {
+		r.Frame()
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	want := "log: first f1 f2|log: navigated f3 the window's document is gone|log: after f3 true null"
+	if got := strings.Join(l.out, "|"); got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestFrameSharesVM: a frame's document runs in its parent's VM when the
+// two are of one origin and no sandbox gives it an opaque one.
+func TestFrameSharesVM(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document {
+			return &Response{Body: []byte(`<!doctype html><script>var mark = 'here';</script>`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><body>
+<iframe id=same src="/f"></iframe>
+<iframe id=other src="https://other.test/f"></iframe>
+<iframe id=sandboxed sandbox="allow-scripts" src="/f"></iframe>
+<iframe id=allowed sandbox="allow-scripts allow-same-origin" src="/f"></iframe>
+<iframe id=doc srcdoc="<script>var mark = 'srcdoc';</script>"></iframe>
+<script>
+onload = () => {
+	for (const f of document.querySelectorAll('iframe')) {
+		const d = f.contentDocument;
+		console.log(f.id, d !== null, d && f.contentWindow.mark);
+	}
+	console.log('done');
+};
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := 0; i < 200 && !strings.Contains(strings.Join(l.out, "|"), "done"); i++ {
+		r.Frame()
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	want := "log: same true here|log: other false null|log: sandboxed false null|log: allowed true here|log: doc true srcdoc|log: done"
+	if got := strings.Join(l.out, "|"); got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestSameOriginFrameMessages: a message's source is the window whose
+// code posted it, also when that code calls another window's postMessage
+// in the VM they share, as Blink's binding finds the calling window.
+func TestSameOriginFrameMessages(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document && strings.HasSuffix(req.URL, "/f.html") {
+			return &Response{Body: []byte(`<!doctype html><script>
+onmessage = e => {
+	console.log('kid got', e.data, e.source === parent, e.source === window, e.origin);
+	if (e.data === 'down') postMessage('self', '*');
+};
+parent.postMessage('up', '*');
+try { parent.postMessage('x', 'nope'); } catch (e) { console.log('threw', e.name, e instanceof parent.DOMException); }
+</script>`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><body><iframe src="/f.html"></iframe><script>
+const f = document.querySelector('iframe');
+console.log('fn', postMessage.name, postMessage.length, f.contentWindow === null);
+onmessage = e => {
+	console.log('page got', e.data, e.source === f.contentWindow, e.source === window, e.origin);
+	if (e.data === 'up') f.contentWindow.postMessage('down', '*');
+	if (e.data === 'down done') console.log('done');
+};
+f.onload = () => setTimeout(() => postMessage('down done', '*'), 10);
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := 0; i < 200 && !strings.Contains(strings.Join(l.out, "|"), "done"); i++ {
+		r.Frame()
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	want := "log: fn postMessage 1 false|log: threw SyntaxError true|log: page got up true false https://e.test|log: kid got down true false https://e.test|log: kid got self false true https://e.test|log: page got down done false true https://e.test|log: done"
+	if got := strings.Join(l.out, "|"); got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}
