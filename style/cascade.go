@@ -352,6 +352,46 @@ type rootEnv struct {
 // their arena.
 func (k *Computer) Forget() { k.kept = kept{} }
 
+// Forward moves k's animations, transitions and the events they have yet
+// to fire to where the document's collection moved their elements, fwd
+// giving where each went, 0 for one it left behind: no script can reach
+// that one, so they go with it.
+func (k *Computer) Forward(fwd func(dom.Ref) dom.Ref) {
+	c := &k.c
+	anims := make(map[animKey]animState, len(c.anims))
+	for key, st := range c.anims {
+		if key.elem = fwd(key.elem); key.elem != 0 {
+			anims[key] = st
+		}
+	}
+	c.anims = anims
+	trans := make(map[dom.Ref]*elemTrans, len(c.trans))
+	for n, et := range c.trans {
+		if n = fwd(n); n != 0 {
+			trans[n] = et
+		}
+	}
+	c.trans = trans
+	events := c.events[:0]
+	for _, e := range c.events {
+		if e.Node = fwd(e.Node); e.Node != 0 {
+			events = append(events, e)
+		}
+	}
+	c.events = events
+	c.animated, c.unshown = forwardRefs(c.animated, fwd), forwardRefs(c.unshown, fwd)
+}
+
+func forwardRefs(rs []dom.Ref, fwd func(dom.Ref) dom.Ref) []dom.Ref {
+	out := rs[:0]
+	for _, r := range rs {
+		if r = fwd(r); r != 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // ContainerUnits reports whether the last Compute read a container unit.
 func (k *Computer) ContainerUnits() bool { return k.c.cqUsed }
 

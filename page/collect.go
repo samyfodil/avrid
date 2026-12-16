@@ -154,6 +154,7 @@ func (p *Page) Collect() {
 		}
 		p.files = files
 	}
+	p.styler.Forward(fwd)
 	p.docArena, p.docSpare = p.docSpare, p.docArena
 	p.docSpare.Reset()
 	p.scratch.Reset()

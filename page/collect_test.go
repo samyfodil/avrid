@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCollectKeepsDocument(t *testing.T) {
@@ -239,4 +240,54 @@ func TestCollectForwardsBoxScrolls(t *testing.T) {
 	if p.liveFrames[f.ref()] != child {
 		t.Error("frame no longer shows its page after Collect")
 	}
+}
+
+// TestCollectForwardsAnimations runs CSS animations and a transition
+// across a collection: a moved element's go on, with no second start,
+// and a removed element's animation is canceled at that element, as js's
+// TestAnimationEvents has Chrome do with no collection between.
+func TestCollectForwardsAnimations(t *testing.T) {
+	p := openLive(t, `<style>@keyframes k { to { opacity: 0 } } .on { animation: k 1s } #d { transition: opacity 1s }</style><body><div id=junk>`+strings.Repeat("<i>x</i>", 200)+`</div><p id=a>a</p><p id=b>b</p><p id=c>c</p><p id=d>d</p></body>`)
+	var got, trans []string
+	a, c := p.ElementByID("a"), p.ElementByID("c")
+	for _, n := range []struct {
+		id string
+		n  Node
+	}{{"a", a}, {"c", c}} {
+		for _, ty := range []string{"animationstart", "animationend", "animationcancel"} {
+			n.n.AddEventListener(ty, func(e *Event) { got = append(got, n.id+":"+e.Type) }, ListenerOptions{})
+		}
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		p.ElementByID(id).SetAttr("class", "on")
+	}
+	d := p.ElementByID("d")
+	for _, ty := range []string{"transitionstart", "transitionend", "transitioncancel"} {
+		d.AddEventListener(ty, func(e *Event) { trans = append(trans, e.Type) }, ListenerOptions{})
+	}
+	d.SetAttr("style", "opacity: 0")
+	at := func(at time.Duration, want, wantTrans string) {
+		t.Helper()
+		got, trans = nil, nil
+		p.SetTime(at)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		p.FireAnimationEvents()
+		if s, tr := strings.Join(got, " "), strings.Join(trans, " "); s != want || tr != wantTrans {
+			t.Fatalf("at %v: %q and %q, want %q and %q", at, s, tr, want, wantTrans)
+		}
+	}
+	at(0, "a:animationstart c:animationstart", "transitionstart")
+	p.ElementByID("junk").Remove()
+	p.ElementByID("b").Remove()
+	c.Remove()
+	runtime.GC()
+	before := a.ref()
+	p.Collect()
+	if a.ref() == before {
+		t.Fatal("Collect left the animated element where it was")
+	}
+	at(500*time.Millisecond, "c:animationcancel", "")
+	at(1100*time.Millisecond, "a:animationend", "transitionend")
 }
