@@ -3,7 +3,7 @@ package window
 import (
 	"strings"
 
-	"github.com/go-webgpu/goffi/ffi"
+	"github.com/samyfodil/jit/cfunc"
 )
 
 // menus are the windows' and trays' menus: target is the object their
@@ -27,8 +27,8 @@ func menuTarget() {
 	}
 	c := cocoa.allocClass(class("NSObject"), &cstring("AvridMenuTarget")[0], 0)
 	t := cstring("v@:@")
-	cocoa.addMethod(c, sel("avridMenu:"), ffi.NewCallback(menuChosen), &t[0])
-	cocoa.addMethod(c, sel("avridTray:"), ffi.NewCallback(trayClicked), &t[0])
+	cocoa.addMethod(c, sel("avridMenu:"), cfunc.Callback3(menuChosen), &t[0])
+	cocoa.addMethod(c, sel("avridTray:"), cfunc.Callback3(trayClicked), &t[0])
 	cocoa.registerClass(c)
 	menus.target, menus.items = send(c, "new"), map[uintptr]menuRef{}
 }

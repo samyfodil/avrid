@@ -5,7 +5,7 @@ package window
 import (
 	"testing"
 
-	"github.com/go-webgpu/goffi/ffi"
+	"github.com/samyfodil/jit/cfunc"
 )
 
 // TestCocoaBindings calls each kind of C binding the windows use on objects
@@ -76,7 +76,7 @@ func TestCocoaBindings(t *testing.T) {
 	if probe == 0 {
 		t.Fatal("no class")
 	}
-	cocoa.addMethod(probe, sel("avridProbe:"), ffi.NewCallback(func(self, cmd, arg uintptr) uintptr {
+	cocoa.addMethod(probe, sel("avridProbe:"), cfunc.Callback3(func(self, cmd, arg uintptr) uintptr {
 		got = arg
 		return arg + 1
 	}), &cstring("Q@:Q")[0])

@@ -15,9 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unsafe"
 
-	"github.com/samyfodil/jit/cfunc"
 	"golang.org/x/sys/unix"
 )
 
@@ -105,19 +103,7 @@ func testWaylandInput(t *testing.T, w *wlWindow) {
 	w.send(pm, 0, -1, w.seat, ptr)
 	w.send(km, 0, -1, w.seat, kbd)
 
-	lib, err := cfunc.Open("libxkbcommon.so.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fromNames func(ctx, names unsafe.Pointer, flags int32) unsafe.Pointer
-	var asString func(keymap unsafe.Pointer, format int32) *byte
-	if err := bindC(func() {
-		fromNames = cfunc.Fn3[unsafe.Pointer, unsafe.Pointer, unsafe.Pointer, int32](lib, "xkb_keymap_new_from_names")
-		asString = cfunc.Fn2[*byte, unsafe.Pointer, int32](lib, "xkb_keymap_get_as_string")
-	}); err != nil {
-		t.Fatal(err)
-	}
-	keymapText := unix.BytePtrToString(asString(fromNames(xkb.ctx, nil, 0), 1))
+	keymapText := defaultKeymap(t)
 	fd, err := unix.MemfdCreate("keymap", unix.MFD_CLOEXEC)
 	if err != nil {
 		t.Fatal(err)

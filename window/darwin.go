@@ -11,7 +11,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
 	"github.com/samyfodil/jit/cfunc"
 )
 
@@ -41,7 +40,7 @@ var cocoa struct {
 	getObjClass   func(obj uintptr) uintptr
 	setObjClass   func(obj, class uintptr) uintptr
 	allocClass    func(super uintptr, name *byte, extra uint64) uintptr
-	addMethod     func(class, sel, imp uintptr, types *byte) uint8
+	addMethod     func(class, sel uintptr, imp unsafe.Pointer, types *byte) uint8
 	registerClass func(class uintptr) cfunc.Void
 	// sendN is objc_msgSend with N integer or pointer arguments.
 	send0         func(obj, sel uintptr) uintptr
@@ -132,7 +131,7 @@ func loadFuncs() error {
 		cocoa.getObjClass = cfunc.Fn1[uintptr, uintptr](objc, "object_getClass")
 		cocoa.setObjClass = cfunc.Fn2[uintptr, uintptr, uintptr](objc, "object_setClass")
 		cocoa.allocClass = cfunc.Fn3[uintptr, uintptr, *byte, uint64](objc, "objc_allocateClassPair")
-		cocoa.addMethod = cfunc.Fn4[uint8, uintptr, uintptr, uintptr, *byte](objc, "class_addMethod")
+		cocoa.addMethod = cfunc.Fn4[uint8, uintptr, uintptr, unsafe.Pointer, *byte](objc, "class_addMethod")
 		cocoa.registerClass = cfunc.Fn1[cfunc.Void, uintptr](objc, "objc_registerClassPair")
 		const name = "objc_msgSend"
 		msg, err := objc.Symbol(name)
@@ -651,7 +650,7 @@ func (w *cocoaWindow) askToClose() {
 		if runtime.GOARCH == "arm64" {
 			types = "B@:@"
 		}
-		cocoa.addMethod(c, sel("windowShouldClose:"), ffi.NewCallback(shouldClose), &cstring(types)[0])
+		cocoa.addMethod(c, sel("windowShouldClose:"), cfunc.Callback3(shouldClose), &cstring(types)[0])
 		cocoa.registerClass(c)
 		closing.delegate, closing.windows = send(c, "new"), map[uintptr]*cocoaWindow{}
 	}

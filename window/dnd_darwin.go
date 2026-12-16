@@ -5,7 +5,7 @@ package window
 import (
 	"runtime"
 
-	"github.com/go-webgpu/goffi/ffi"
+	"github.com/samyfodil/jit/cfunc"
 )
 
 // dnd is how windows take the files other apps drag over them: a class
@@ -34,14 +34,14 @@ func (w *cocoaWindow) acceptDrops() {
 		}
 		for _, m := range []struct {
 			sel, types string
-			fn         any
+			fn         func(self, cmd, sender uintptr) uintptr
 		}{
 			{"draggingEntered:", "Q@:@", dragUpdated},
 			{"draggingUpdated:", "Q@:@", dragUpdated},
 			{"draggingExited:", "v@:@", dragExited},
 			{"performDragOperation:", boolType + "@:@", dragPerformed},
 		} {
-			cocoa.addMethod(dnd.class, sel(m.sel), ffi.NewCallback(m.fn), &cstring(m.types)[0])
+			cocoa.addMethod(dnd.class, sel(m.sel), cfunc.Callback3(m.fn), &cstring(m.types)[0])
 		}
 		cocoa.registerClass(dnd.class)
 		dnd.base, dnd.views = base, map[uintptr]*cocoaWindow{}

@@ -13,7 +13,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
 	"github.com/samyfodil/jit/cfunc"
 )
 
@@ -345,14 +344,14 @@ func testCocoaDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var impOf func(class, sel uintptr) uintptr
-	if err := bindC(func() { impOf = cfunc.Fn2[uintptr, uintptr, uintptr](lib, "class_getMethodImplementation") }); err != nil {
+	var impOf func(class, sel uintptr) unsafe.Pointer
+	if err := bindC(func() { impOf = cfunc.Fn2[unsafe.Pointer, uintptr, uintptr](lib, "class_getMethodImplementation") }); err != nil {
 		t.Fatal(err)
 	}
 	info := cocoa.allocClass(class("NSWindow"), &cstring("AvridTestDragInfo")[0], 0)
 	loc := impOf(class("NSWindow"), sel("mouseLocationOutsideOfEventStream"))
 	cocoa.addMethod(info, sel("draggingLocation"), loc, &cstring("{CGPoint=dd}@:")[0])
-	cocoa.addMethod(info, sel("draggingPasteboard"), ffi.NewCallback(func(self, cmd uintptr) uintptr { return pb }), &cstring("@@:")[0])
+	cocoa.addMethod(info, sel("draggingPasteboard"), cfunc.Callback2(func(self, cmd uintptr) uintptr { return pb }), &cstring("@@:")[0])
 	cocoa.registerClass(info)
 	sender := send(send(info, "alloc"), "init")
 	defer send(sender, "release")
