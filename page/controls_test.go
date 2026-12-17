@@ -191,3 +191,47 @@ func TestTextAreaPlaceholderChrome(t *testing.T) {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestTextAreaPlaceholderChangeChrome shows and hides text areas'
+// placeholders as scripts set their values and add, change and remove
+// their placeholder attributes, and checks their pixels against Chrome
+// 143's (zz_loc/aph2.mjs).
+func TestTextAreaPlaceholderChangeChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/controls/areaplaceholder2.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open("testdata/controls/areaplaceholder2.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Open(src, Options{Width: 800, Height: 100, MinHeight: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	p.ElementByID("a").SetValue("a value")
+	p.ElementByID("b").SetValue("")
+	if err := p.ElementByID("c").SetAttr("placeholder", "a new placeholder"); err != nil {
+		t.Fatal(err)
+	}
+	p.ElementByID("c").SetValue("")
+	p.ElementByID("d").RemoveAttr("placeholder")
+	if err := p.ElementByID("e").SetAttr("placeholder", "added"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
