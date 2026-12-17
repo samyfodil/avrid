@@ -2517,13 +2517,28 @@ const declProxy = io => new Proxy(new CSSStyleDeclaration(made, io), {
 class CSSComputedStyle {
 	#el;
 	#pseudo;
+	#names = null;
 	constructor(el, pseudo) {
 		this.#el = el;
 		this.#pseudo = pseudo;
 	}
+	// names is the properties the style lists, those of a connected
+	// element, kept until the next microtask so that a loop over them
+	// matches styles once.
+	#list() {
+		if (!this.#names) {
+			this.#names = this.#el.isConnected ? S.typedomModule().computedNames(this.#el) : [];
+			queueMicrotask(() => { this.#names = null; });
+		}
+		return this.#names;
+	}
 	get cssText() { return ''; }
-	get length() { return 0; }
-	item() { return ''; }
+	get length() { return this.#list().length; }
+	item(index) {
+		needs("'item' on 'CSSStyleDeclaration'", 1, arguments.length, true);
+		return this.#list()[index >>> 0] ?? '';
+	}
+	*[Symbol.iterator]() { yield* this.#list(); }
 	getPropertyValue(p) { return h.computed(ref(this.#el), String(p), this.#pseudo); }
 	getPropertyPriority() { return ''; }
 	setProperty() { throw new DOMException('the computed style is read-only', 'NoModificationAllowedError'); }
@@ -2536,9 +2551,15 @@ const computedProxy = (el, pseudo) => new Proxy(new CSSComputedStyle(el, pseudo)
 			const v = Reflect.get(t, k, t);
 			return typeof v === 'function' ? v.bind(t) : v;
 		}
+		if (isIndex(k)) return +k < t.length ? t.item(+k) : undefined;
 		return t.getPropertyValue(kebab(k));
 	},
-	has: hasProperty,
+	has: (t, k) => isIndex(k) ? +k < t.length : hasProperty(t, k),
+	ownKeys: t => [...Array(t.length).keys()].map(String).concat(Reflect.ownKeys(t)),
+	getOwnPropertyDescriptor(t, k) {
+		if (isIndex(k) && +k < t.length) return { value: t.item(+k), writable: false, enumerable: true, configurable: true };
+		return Reflect.getOwnPropertyDescriptor(t, k);
+	},
 	set(t, k) {
 		throw new DOMException('the computed style is read-only', 'NoModificationAllowedError');
 	},

@@ -75,7 +75,7 @@ func (n Node) CustomProperties() []string {
 		m.p.in(func() { out = m.CustomProperties() })
 		return out
 	}
-	if !n.node() || !n.p.doc.IsElement(n.ref()) {
+	if _, ok := n.computed("--"); !ok {
 		return nil
 	}
 	var out []string

@@ -1,0 +1,18 @@
+const d = document.createElement('div');
+d.style.cssText = '--b: 1; --a: 2px; width: 10px';
+document.body.append(d);
+const cs = getComputedStyle(d);
+const r = [];
+r.push('length ' + cs.length + ' map ' + d.computedStyleMap().size);
+r.push('first ' + cs[0] + ' ' + cs.item(1) + ' last ' + cs[cs.length - 1] + ' ' + cs[cs.length - 2] + ' over ' + cs[cs.length] + ' ' + JSON.stringify(cs.item(cs.length)));
+r.push('keys ' + Object.keys(cs).slice(0, 3).join(','));
+r.push('has ' + (0 in cs) + ' ' + (cs.length in cs) + ' own ' + JSON.stringify(Object.getOwnPropertyDescriptor(cs, '0')));
+r.push('iter ' + [...cs].length + ' ' + [...cs].slice(-3).join(','));
+const all = [...cs];
+r.push('same as map ' + (all.join() === [...d.computedStyleMap().keys()].join()));
+const ps = getComputedStyle(d, '::before');
+r.push('pseudo ' + ps.length);
+const det = getComputedStyle(document.createElement('div'));
+r.push('detached ' + det.length + ' ' + det[0]);
+r.push('cssText ' + JSON.stringify(cs.cssText));
+console.log(r.join('\n'));

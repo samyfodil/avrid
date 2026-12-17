@@ -2427,13 +2427,12 @@ const sortedNames = (a, b) => {
 	const rank = n => n.startsWith('--') ? 2 : n.startsWith('-') ? 1 : 0;
 	return rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
 };
+// computedNames is the properties element el has computed values of:
+// Chrome's computable ones, then its custom properties.
+const computedNames = el => [...(computable ??= computableProperties.split(' ')), ...decl.customProperties(el).sort(sortedNames)];
 const computedSource = el => ({
 	size: () => (computable ??= computableProperties.split(' ')).length + decl.customProperties(el).length,
-	entries: () => {
-		computable ??= computableProperties.split(' ');
-		const names = [...computable, ...decl.customProperties(el).sort(sortedNames)];
-		return names.map(n => [n, decl.computedValue(el, n)]);
-	},
+	entries: () => computedNames(el).map(n => [n, decl.computedValue(el, n)]),
 	value: n => {
 		const v = decl.computedValue(el, n);
 		return n.startsWith('--') && v === '' ? undefined : v;
@@ -2441,7 +2440,7 @@ const computedSource = el => ({
 	shorthand: n => decl.computedValue(el, n),
 });
 shared.typedom = {
-	unitValue, numericOf, parseNumeric, isNumeric, slots, made, CSSStyleValue, literalText, fmt,
+	unitValue, numericOf, parseNumeric, isNumeric, slots, made, CSSStyleValue, literalText, fmt, computedNames,
 	attributeStyleMap(el) {
 		let m = attributeMaps.get(el);
 		if (!m) attributeMaps.set(el, m = mapFor(StylePropertyMap, inlineSource(() => decl.declarations(el), map => decl.setDeclarations(el, map))));
