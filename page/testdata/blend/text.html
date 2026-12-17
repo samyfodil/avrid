@@ -1,0 +1,21 @@
+<!doctype html><style>body{margin:0;font:16px sans-serif}p{margin:0}
+.g{position:absolute;width:380px;height:60px;background:linear-gradient(to right,#e33,#fe3,#3e9,#33e)}
+</style>
+<div class=g style="left:0;top:0"></div>
+<p style="position:absolute;left:4px;top:2px;font-size:22px;color:#08f;mix-blend-mode:multiply">Multiply text over a gradient</p>
+<p style="position:absolute;left:4px;top:30px;font-size:22px;color:#f80;mix-blend-mode:difference">Difference text, bold <b>words</b></p>
+<div class=g style="left:400px;top:0"></div>
+<p style="position:absolute;left:404px;top:2px;font-size:22px;color:#fff;mix-blend-mode:overlay">Overlay white text here</p>
+<p style="position:absolute;left:404px;top:30px;font-size:22px;color:rgba(0,0,0,.6);mix-blend-mode:luminosity">Luminosity translucent</p>
+<div style="position:absolute;left:0;top:70px;width:380px;height:70px;background:#246;isolation:isolate">
+<p style="color:#fc0">Isolated group text, before the blend</p>
+<p style="color:#fff;mix-blend-mode:screen;background:linear-gradient(#f00,#00f)">Screen with a background</p>
+<p style="color:#9cf">After it, in the group</p>
+</div>
+<div style="position:absolute;left:400px;top:70px;width:380px;height:70px;background:#fff;opacity:.8">
+<p>Faded group with a blend inside</p>
+<p style="color:#c0c;mix-blend-mode:color-burn">Color burn in the faded group</p>
+</div>
+<p style="position:absolute;left:0;top:150px">Plain text on the page, outside every layer.</p>
+<div style="position:absolute;left:0;top:175px;opacity:.7"><p>Faded text on a page that blends elsewhere.</p></div>
+<p style="position:absolute;left:400px;top:150px;z-index:1;background:#ffe">Positioned z-index paragraph on a background.</p>

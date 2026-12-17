@@ -903,6 +903,10 @@ type Ext struct {
 	// Isolate is isolation: isolate, which makes the box a stacking
 	// context.
 	Isolate bool
+	// Blend is mix-blend-mode, as an index in BlendModes, 0 for normal: a
+	// box with another is a stacking context, blended into what is under
+	// it in the nearest one around it.
+	Blend uint8
 	// Ellipsis is text-overflow: ellipsis.
 	Ellipsis bool
 	// WebkitBox is set if display is -webkit-box or -webkit-inline-box,
@@ -1409,6 +1413,11 @@ func Shadows(m *pagemem.Memory, ref pagemem.Ref) []Shadow {
 	}
 	return unsafe.Slice((*Shadow)(m.Ptr(ref+4)), m.U32(ref))
 }
+
+// BlendModes are the values of mix-blend-mode, by Ext.Blend.
+var BlendModes = [...]string{"normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge",
+	"color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color",
+	"luminosity", "plus-lighter"}
 
 // Paint is the fill and stroke SVG shapes are drawn with. A color of 0 is
 // none.

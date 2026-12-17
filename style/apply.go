@@ -842,6 +842,18 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		a.ext().Isolate = isolate
 		return true
+	case pMixBlendMode:
+		w, ok := r.ident()
+		if !ok || !r.done() {
+			return false
+		}
+		for i, k := range BlendModes {
+			if equalFold(w, k) {
+				a.ext().Blend = uint8(i)
+				return true
+			}
+		}
+		return false
 	case pTextOverflow:
 		ellipsis := r.keyword("ellipsis")
 		if !ellipsis && !r.keyword("clip") || !r.done() {

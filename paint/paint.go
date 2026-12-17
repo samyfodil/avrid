@@ -710,10 +710,12 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			depth++
 			init := c.Color&layout.LayerInit != 0 && lcd && fr == page
 			if depth < len(saves) {
-				savesAt[depth] = c.Color&layout.LayerSaved != 0
-				if savesAt[depth] {
+				savesAt[depth] = c.Color&(layout.LayerSaved|layout.LayerBlend) != 0
+				if c.Color&layout.LayerBlend != 0 {
+					saves[depth] = saved{end: &cmds[i+1], all: true}
+				} else if savesAt[depth] {
 					end := &cmds[i+1]
-					saves[depth] = saved{end, layout.LayerOpRects(mem, end.Mask)}
+					saves[depth] = saved{end: end, ops: layout.LayerOpRects(mem, end.Mask)}
 				}
 			}
 			under := dst
@@ -751,6 +753,24 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			dst = base
 			if depth > 0 {
 				dst = layers[depth*layerSize:][:(y1-y0)*stride]
+			}
+			if c.Color&layout.LayerBlend != 0 {
+				mode, a := layout.LayerBlendMode(c), c.Color>>24
+				op := float32(1)
+				if fs := page.folds; a < 255 {
+					if k, ok := slices.BinarySearchFunc(fs, i, func(f layout.Fold, i uint32) int { return cmp.Compare(f.Cmd, i) }); ok {
+						op = fs[k].Alpha
+					}
+				}
+				for y := r0; y < r1; y++ {
+					o := (y-y0)*stride + 4*x0
+					if mode == kern.BlendNormal {
+						kern.RestoreSaved(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], a)
+					} else {
+						kern.BlendLayer(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], mode, op)
+					}
+				}
+				continue
 			}
 			if c.Color&layout.LayerSaved != 0 {
 				restoreTiles(c, mem, fr, dst, src, stride, y0, x0, x1, r0, r1)
@@ -804,12 +824,16 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 type saved struct {
 	end *layout.Cmd
 	ops [][4]int32
+	all bool // Skia saves it in every tile
 }
 
 // in reports whether Skia saves s's layer in the tile of band pixel (x,
 // y) of frame fr: whether two of its draws reach that tile grown by a
 // pixel, as restoreTiles restores it.
 func (s *saved) in(fr *frame, x, y int) bool {
+	if s.all {
+		return true
+	}
 	g, sx, sy := &fr.grid, fr.shift[0], fr.shift[1]
 	tlo, thi := g.TileRect(1, y+sy)
 	llo, lhi := g.TileRect(0, x+sx)
@@ -831,7 +855,7 @@ func (s *saved) in(fr *frame, x, y int) bool {
 // LayerOps, reach the tile grown by a pixel, and else as the one draw
 // takes the layer's opacity.
 func restoreTiles(c *layout.Cmd, mem *pagemem.Memory, fr *frame, dst, src []byte, stride, y0, x0, x1, r0, r1 int) {
-	sv := saved{c, layout.LayerOpRects(mem, c.Mask)}
+	sv := saved{end: c, ops: layout.LayerOpRects(mem, c.Mask)}
 	alpha := c.Color >> 24
 	g, sx, sy := &fr.grid, fr.shift[0], fr.shift[1]
 	for ty := r0; ty < r1; {
@@ -859,7 +883,7 @@ func restoreTiles(c *layout.Cmd, mem *pagemem.Memory, fr *frame, dst, src []byte
 // restoreTiles), and else empty, for the one draw that takes the layer's
 // opacity.
 func initTiles(c *layout.Cmd, mem *pagemem.Memory, fr *frame, dst, under []byte, stride, y0, x0, x1, r0, r1 int) {
-	sv := saved{c, layout.LayerOpRects(mem, c.Mask)}
+	sv := saved{end: c, ops: layout.LayerOpRects(mem, c.Mask)}
 	g, sx, sy := &fr.grid, fr.shift[0], fr.shift[1]
 	for ty := r0; ty < r1; {
 		ry := min(r1, g.TileCoreEnd(1, ty+sy)-sy)

@@ -118,12 +118,16 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 	masked := e.masked(s)
 	comp := s.Ext != 0 && s.X(e.mem).Will&style.WillComposite != 0
 	isolated := s.Ext != 0 && s.X(e.mem).Isolate || e.contained(s)
+	blend := uint8(0)
+	if s.Ext != 0 {
+		blend = s.X(e.mem).Blend
+	}
 	made := true
 	clipG := uint32(0)
 	switch {
-	case pos || zItem || s.Opacity < 1 || transformed || filtered || clipped || masked || comp || isolated:
+	case pos || zItem || s.Opacity < 1 || transformed || filtered || clipped || masked || comp || isolated || blend != 0:
 		z := int32(0)
-		real := s.Opacity < 1 || s.Position == style.PosFixed || s.Position == style.PosSticky || transformed || filtered || clipped || masked || comp || isolated
+		real := s.Opacity < 1 || s.Position == style.PosFixed || s.Position == style.PosSticky || transformed || filtered || clipped || masked || comp || isolated || blend != 0
 		if (pos || zItem) && s.Flags&style.ZAuto == 0 {
 			z, real = s.ZIndex, true
 		}
@@ -140,6 +144,10 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 		e.groups.At(int(e.group)).top = top
 		clipG = e.group
 		e.groups.At(int(e.group)).opacity = s.Opacity
+		if blend != 0 {
+			e.groups.At(int(e.group)).blend = blend
+			e.groups.At(int(e.sc)).isolate = true
+		}
 		if comp || alpha != 255 {
 			g := e.groups.At(int(e.group))
 			g.comp, g.direct, g.calpha, g.from = comp, comp, compositedAlpha(s.Opacity), uint32(bs.c0)

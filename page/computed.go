@@ -292,6 +292,8 @@ func (c *computed) value(prop string) string {
 			return "isolate"
 		}
 		return "auto"
+	case "mix-blend-mode":
+		return style.BlendModes[x.Blend]
 	case "text-overflow":
 		if x.Ellipsis {
 			return "ellipsis"

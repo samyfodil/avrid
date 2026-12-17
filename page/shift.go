@@ -606,7 +606,7 @@ func (p *Page) shiftFlags(st *style.Style, n dom.Ref) uint16 {
 	if st.Ext != 0 {
 		x := st.X(d.Mem)
 		if x.Transform != 0 || x.Filter != 0 || x.Backdrop != 0 || x.Paint.ClipShape != 0 || x.Mask.Image != 0 ||
-			x.Will&style.WillComposite != 0 || x.Isolate || x.ContentVis != 0 {
+			x.Will&style.WillComposite != 0 || x.Isolate || x.Blend != 0 || x.ContentVis != 0 {
 			f |= shiftSelf
 		}
 		if x.Shadow != 0 || x.OutlineStyle != style.BorderNone && x.OutlineWidth > 0 {

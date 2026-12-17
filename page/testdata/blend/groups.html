@@ -1,0 +1,26 @@
+<!doctype html><style>body{margin:0;font:16px sans-serif}div{position:absolute;box-sizing:border-box}p{margin:0}
+.g{width:150px;height:150px;background:linear-gradient(45deg,#f33,#3f3,#33f)}
+.a{left:15px;top:15px;width:100px;height:100px;background:radial-gradient(#ff0,rgba(0,255,255,.5))}
+.c{left:30px;top:30px;width:50px;height:50px;background:linear-gradient(#000,#fff)}
+.w{width:40px;height:40px}
+</style>
+<div class=g style="left:0;top:0"><div class=a style="mix-blend-mode:multiply"><div class=c style="mix-blend-mode:difference"></div></div></div>
+<div class=g style="left:160px;top:0"><div class=a style="mix-blend-mode:screen;isolation:isolate"><div class=c style="mix-blend-mode:color-dodge"></div></div></div>
+<div class=g style="left:320px;top:0"><div class=a style="mix-blend-mode:overlay;opacity:.6"><div class=c style="mix-blend-mode:hue;opacity:.7"></div></div></div>
+<div class=g style="left:480px;top:0;isolation:isolate"><div class=a style="position:static;margin:15px;mix-blend-mode:exclusion"></div><div class=c style="mix-blend-mode:saturation"></div></div>
+<div class=g style="left:640px;top:0;z-index:1"><div class=a style="mix-blend-mode:color;position:relative"></div><div class=c style="mix-blend-mode:plus-lighter;z-index:-1"></div></div>
+<div style="left:0;top:160px;width:300px;height:100px;background:rgba(0,0,0,.4)"><div class=c style="left:20px;top:20px;width:260px;background:linear-gradient(to right,#f00,#0f0);mix-blend-mode:screen"></div></div>
+<div class=w style="left:320px;top:160px;background:#fff;mix-blend-mode:difference"></div>
+<div style="left:370px;top:160px;width:60px;height:60px;isolation:isolate"><div class=w style="left:5px;top:5px;background:#fff;mix-blend-mode:difference"></div></div>
+<div class=w style="left:440px;top:160px;background:rgba(200,100,50,.6)"><div class=w style="left:5px;top:5px;width:30px;height:30px;background:rgba(10,200,240,.5);mix-blend-mode:screen"></div></div>
+<div class=w style="left:490px;top:160px;background:rgb(200,100,50)"><div class=w style="left:5px;top:5px;width:30px;height:30px;background:rgba(10,200,240,.5);mix-blend-mode:luminosity;opacity:.45"></div></div>
+<div style="left:0;top:280px;width:200px;height:100px;isolation:isolate">
+<p>In a group</p><p style="mix-blend-mode:multiply;color:#06c">Blended text</p><p style="background:#fff">On a background</p>
+</div>
+<div style="left:200px;top:280px;width:200px;height:100px;isolation:isolate;background:#ff8">
+<p>In a group</p><p style="mix-blend-mode:multiply;color:#c06">Blended text</p>
+</div>
+<div style="left:400px;top:280px;width:200px;height:100px;opacity:.5">
+<p>Faded</p><p style="mix-blend-mode:multiply">Faded and blended</p>
+</div>
+<p style="position:absolute;left:0;top:400px">Plain text, grayscale on a page whose root blends.</p>

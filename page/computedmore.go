@@ -928,7 +928,7 @@ var unmodeled = map[string]string{
 	"font-optical-sizing": "auto", "font-size-adjust": "none",
 	"hyphenate-character": "auto", "hyphenate-limit-chars": "auto", "image-orientation": "from-image",
 	"image-rendering": "auto", "initial-letter": "normal", "interactivity": "auto",
-	"interpolate-size": "numeric-only", "line-break": "auto", "mix-blend-mode": "normal",
+	"interpolate-size": "numeric-only", "line-break": "auto",
 	"object-view-box": "none", "overflow-anchor": "auto", "overlay": "none",
 	"paint-order": "normal", "print-color-adjust": "economy", "reading-flow": "normal", "reading-order": "0",
 	"ruby-align": "space-around", "ruby-position": "over", "scrollbar-gutter": "auto",

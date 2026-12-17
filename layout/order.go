@@ -68,6 +68,12 @@ type group struct {
 	// in is 1 + the deferral it was made in, 0 if none: with seq, its
 	// place in tree order.
 	in uint32
+	// blend is the box's mix-blend-mode, a kern blend mode, 0 for normal;
+	// isolate is set for a stacking context a box in it blends into, which
+	// Blink draws in a layer of its own (PaintLayer's
+	// HasNonIsolatedDescendantWithBlendMode).
+	blend   uint8
+	isolate bool
 }
 
 func (e *engine) newGroup(parent uint32, phase uint8, z int32, alpha uint8, pos bool) uint32 {
@@ -152,8 +158,24 @@ func (e *engine) order(frame *pagemem.Arena) {
 	n0 := uint32(l.Cmds.Len())
 	groups := e.groups.Slice()
 	layers := 0
+	blends := false
+	for g := range groups {
+		blends = blends || groups[g].blend != 0
+	}
+	if groups[0].isolate {
+		// Blink draws the root's content in a layer of its own, over the
+		// base background, and its text grayscale; one on an opaque canvas
+		// color changes no pixel.
+		l.GrayText = true
+		groups[0].isolate = e.canvas == 0 || e.styleOf(e.canvas).Background>>24 != 255
+	}
+	if groups[0].isolate {
+		l.Cmds.Push(Cmd{Kind: CmdLayer})
+		l.Cmds.Push(Cmd{Kind: CmdLayerEnd})
+		layers++
+	}
 	for g := 1; g < len(groups); g++ {
-		if groups[g].alpha != 255 || groups[g].mask != 0 || groups[g].backdrop != 0 {
+		if groups[g].alpha != 255 || groups[g].mask != 0 || groups[g].backdrop != 0 || groups[g].blend != 0 || groups[g].isolate {
 			l.Cmds.Push(Cmd{Kind: CmdLayer})
 			l.Cmds.Push(Cmd{Kind: CmdLayerEnd})
 			layers++
@@ -230,6 +252,11 @@ func (e *engine) order(frame *pagemem.Arena) {
 	o := orderer{src: src, groups: groups, start: start, out: l, layer: n0, bd: bd, lone: apart, n0: n0,
 		plain: l.clipCmd.Len() == 0, clips: pagemem.NewVec[Clip](frame, 4), mem: e.mem, e: e, frame: frame,
 		defs: pagemem.NewVec[lowerDef](frame, 4), defRuns: pagemem.NewVec[Run](frame, 8), lifted: pagemem.NewVec[uint32](frame, 4)}
+	if blends {
+		// A layer that blends is a SaveLayerOp, which keeps cc from saving
+		// the opacity layers it draws with LCD text.
+		o.init = 1
+	}
 	if e.res != nil && e.res.Scrolled {
 		o.pins = e.pins.Slice()
 	}
@@ -300,6 +327,9 @@ func (e *engine) order(frame *pagemem.Arena) {
 		o.composite(true)
 	}
 	o.compositeGroups()
+	if blends {
+		o.grayInLayers()
+	}
 	if e.layered && !l.Unlayered {
 		o.stack(n0)
 	}
@@ -1546,6 +1576,79 @@ func (o *orderer) emit(g uint32, pos bool) {
 	o.emitGroup(g, pos, 255)
 	o.xlo, o.floor, o.xouter = xlo, floor, xouter
 	o.xform(gr.xform-1, from, uint32(gr.alpha), gr.fade(gr.alpha), gr.scaled, pos || gr.pos, d0, l0)
+	if gr.blend != 0 && o.out.Order.Len() > from {
+		o.blendAround(from, gr.blend)
+	}
+}
+
+// blendAround puts the runs in Order from from in a layer restored in
+// blend mode mode, around the layer of a transform or filter.
+func (o *orderer) blendAround(from int, mode uint8) {
+	l := o.out
+	li := o.layer
+	o.layer += 2
+	n := l.Order.Len()
+	l.Order.Push(Run{})
+	order := l.Order.Slice()
+	copy(order[from+1:], order[from:n])
+	order[from] = Run{li, li + 1}
+	depth, deepest := 0, 0
+	for _, r := range order[from+1:] {
+		for i := r.Lo; i < r.Hi; i++ {
+			switch o.src[i].Kind {
+			case CmdLayer:
+				depth++
+				deepest = max(deepest, depth)
+			case CmdLayerEnd:
+				depth--
+			}
+		}
+	}
+	l.Layers = max(l.Layers, o.depth+1+deepest)
+	b := &o.src[li]
+	*b = Cmd{Kind: CmdLayer}
+	if x0, y0, x1, y1 := o.drawnBounds(order[from+1:], false); x1 > x0 && y1 > y0 {
+		b.X, b.Y, b.W, b.H, b.Color = x0, y0, x1-x0, y1-y0, 255<<24|LayerBlend
+	}
+	end := *b
+	end.Kind, end.Color = CmdLayerEnd, b.Color|uint32(mode)<<8
+	o.src[li+1] = end
+	l.Order.Push(Run{li + 1, li + 2})
+}
+
+// grayInLayers draws the text in Order's saved layers grayscale
+// antialiased, as cc saves them on a page that blends: without keeping
+// LCD text (SaveLayerOp's HasEffectsPreventingLCDTextForSaveLayerAlpha).
+func (o *orderer) grayInLayers() {
+	var saved []bool
+	in := 0
+	for _, r := range o.out.Order.Slice() {
+		for i := r.Lo; i < r.Hi; i++ {
+			switch c := &o.src[i]; c.Kind {
+			case CmdLayer:
+				s := c.Color&LayerFold == 0 && (c.Mask == 0 || c.Color>>24 != 255 || c.Color&LayerBleed != 0)
+				saved = append(saved, s)
+				if s {
+					in++
+				}
+			case CmdLayerEnd:
+				if k := len(saved) - 1; k >= 0 {
+					if saved[k] {
+						in--
+					}
+					saved = saved[:k]
+				}
+			case CmdGlyphLCD:
+				if in > 0 {
+					c.Kind = CmdGlyphGray
+				}
+			case CmdGlyphLCDMask:
+				if in > 0 {
+					c.Kind = CmdGlyphGrayMask
+				}
+			}
+		}
+	}
 }
 
 // backdrop lists the CmdBackdrop of group gr, which paints before the
@@ -1628,7 +1731,11 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 	// Chrome composites a box with a backdrop filter in a layer of its
 	// own, drawn over what the filter draws.
 	over := gr.backdrop != 0 && (gr.xform == 0 || o.src[gr.xform-1].Mask == 0)
-	if alpha < 255 || gr.mask != 0 || over {
+	blend := gr.blend
+	if gr.xform != 0 && o.src[gr.xform-1].Mask != 0 {
+		blend = 0
+	}
+	if alpha < 255 || gr.mask != 0 || over || blend != 0 || gr.isolate {
 		layer = o.out.Order.Len()
 		li = o.layer
 		o.layer += 2
@@ -1684,7 +1791,19 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 		b.X, b.Y, b.W, b.H, b.Color = x0, y0, x1-x0, y1-y0, uint32(alpha)<<24
 		end := *b
 		end.Kind = CmdLayerEnd
-		if gr.backdrop == 0 && gr.mask == 0 {
+		if blend != 0 || gr.isolate {
+			// Blink's effect for them is a layer cc saves, the blend's a
+			// SaveLayerOp with the blend mode (PaintChunksToCcLayer's
+			// StartEffect).
+			b.Color |= LayerBlend
+			end.Color |= LayerBlend | uint32(blend)<<8
+			if alpha < 255 {
+				if o.out.Folds.Cap() == 0 {
+					o.out.Folds = pagemem.NewVec[Fold](o.frame, 4)
+				}
+				o.out.Folds.Push(Fold{li + 1, gr.fade(alpha)})
+			}
+		} else if gr.backdrop == 0 && gr.mask == 0 {
 			runs := o.out.Order.Slice()[layer+1:]
 			if gr.surface && !gr.comp {
 				end.Color = uint32(gr.calpha)<<24 | LayerComposited | LayerSurface

@@ -193,6 +193,16 @@ const LayerBleed = 64
 // in Folds and the others with the alpha folded into them.
 const LayerFold = 4
 
+// LayerBlend, in a CmdLayer's and its CmdLayerEnd's Color, says Skia
+// saves the layer in every tile, and restores it with its opacity in a
+// blend mode, a kern one, in the CmdLayerEnd's bits 8 to 12
+// (LayerBlendMode): 0 for source over. The CmdLayerEnd is right after
+// the CmdLayer in Cmds.
+const LayerBlend = 128
+
+// LayerBlendMode is the blend mode of CmdLayerEnd c with LayerBlend.
+func LayerBlendMode(c *Cmd) uint8 { return uint8(c.Color >> 8 & 0x1f) }
+
 // LayerOps, at a CmdLayerEnd's Mask with Color&LayerSaved, is a uint32 n
 // then n rectangles, x0, y0, x1, y1 from the layer's corner: where each of
 // the layer's draws is. Chrome culls them to each tile's rectangle grown
@@ -940,7 +950,7 @@ type List struct {
 	// Chrome draws its layer.
 	Planes pagemem.Vec[Plane]
 	// Folds are the opacities of the LayerFold layers, by their CmdLayer,
-	// sorted.
+	// and of the LayerBlend layers, by their CmdLayerEnd, sorted.
 	Folds pagemem.Vec[Fold]
 	// Scrollers are the boxes that scroll their overflow, each listed as
 	// it ends, after those inside it.
