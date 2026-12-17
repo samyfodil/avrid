@@ -206,6 +206,20 @@ select:disabled {
 select[multiple]:not([size="1"]):disabled, select[size]:not([size="0"], [size="1"], [size=""]):disabled {
   opacity: 0.7; color: light-dark(GrayText, #aaa); border-color: rgba(118, 118, 118, 0.3); background-color: Field;
 }
+optgroup:disabled, option:disabled, select:disabled option, optgroup:disabled option { color: light-dark(GrayText, #aaa) }
+select[multiple]:not([size="1"]) option:checked, select[size]:not([size="0"], [size="1"], [size=""]) option:checked {
+  background-color: light-dark(#cecece, #545454); color: light-dark(#101010, #fff);
+}
+select[multiple]:not([size="1"]):disabled option:checked, select[size]:not([size="0"], [size="1"], [size=""]):disabled option:checked,
+select[multiple]:not([size="1"]) option:checked:disabled, select[size]:not([size="0"], [size="1"], [size=""]) option:checked:disabled {
+  color: light-dark(gray, #aaa);
+}
+select[multiple]:not([size="1"]):focus option:checked, select[size]:not([size="0"], [size="1"], [size=""]):focus option:checked {
+  background-color: SelectedItem !important; color: SelectedItemText !important;
+}
+select[multiple]:not([size="1"]):focus option:checked:disabled, select[size]:not([size="0"], [size="1"], [size=""]):focus option:checked:disabled {
+  background-color: light-dark(#c8c8c8, rgba(59, 59, 59, 0.3)) !important;
+}
 iframe { border: 2px inset }
 video { object-fit: contain }
 video, canvas, img { overflow: clip }

@@ -567,3 +567,37 @@ func TestListBoxRingChrome(t *testing.T) {
 	}
 	check(want, "1 0 m")
 }
+
+// TestListBoxStyledChrome lays out list boxes whose options have colors
+// and backgrounds of their own, selected or not, disabled, in a focused
+// list box, whose rules win over the author's, and in a dark scheme, and
+// checks the options' computed colors and the pixels against Chrome 143's
+// (zz_loc/lbstyled.mjs).
+func TestListBoxStyledChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxstyled", "listboxstyled")
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	p.ElementByID("q").Focus()
+	chrome := []string{
+		"rgb(255, 0, 0) rgba(0, 0, 0, 0)", "rgb(0, 0, 0) rgb(255, 255, 0)", "rgb(0, 128, 0) rgb(255, 255, 0)",
+		"rgb(0, 128, 0) rgb(206, 206, 206)", "rgb(0, 0, 0) rgba(0, 0, 0, 0)", "rgb(255, 255, 255) rgb(200, 200, 200)",
+		"rgb(255, 255, 255) rgb(25, 103, 210)", "rgb(0, 0, 255) rgba(0, 0, 0, 0)", "rgb(255, 255, 255) rgba(0, 0, 0, 0)",
+		"rgb(170, 170, 170) rgb(84, 84, 84)", "rgb(255, 165, 0) rgb(84, 84, 84)", "rgb(255, 255, 255) rgb(0, 0, 128)",
+	}
+	opts, err := p.Document().QuerySelectorAll("option")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, o := range opts {
+		if got := o.ComputedStyle("color") + " " + o.ComputedStyle("background-color"); i >= len(chrome) || got != chrome[i] {
+			t.Errorf("option %d: %q, Chrome %q", i, got, chrome[min(i, len(chrome)-1)])
+		}
+	}
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}

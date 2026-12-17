@@ -1282,37 +1282,20 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 			indent = 20
 		}
 		top := cy + mul(float32(k), lh)
+		// Its own color and background, which html.css's option rules
+		// set as it is selected, disabled and in a focused list box.
 		ts := s
-		off := e.doc.OptionDisabled(o)
-		if off {
+		if e.doc.Aux(o) != 0 {
+			os := e.styleOf(o)
+			if os.Background != 0 {
+				e.rect(cx, top, cw, lh, os.Background)
+			}
 			t := *s
-			t.Color = grayText(s)
+			t.Color = os.Color
 			ts = &t
 		}
-		if sel {
-			// html.css's light-dark(#cecece, #545454) behind
-			// light-dark(#101010, #ffffff), or in a focused list box
-			// SelectedItem behind SelectedItemText.
-			dark := s.Scheme == style.SchemeDark
-			bg, fg := uint32(0xffcecece), uint32(0xff101010)
-			switch {
-			case n == e.focus && dark:
-				bg, fg = 0xffffc899, 0xff3b3b3b
-			case n == e.focus:
-				bg, fg = 0xffd26719, 0xffffffff
-			case dark:
-				bg, fg = 0xff545454, 0xffffffff
-			}
-			e.rect(cx, top, cw, lh, bg)
-			t := *ts
-			t.Color = fg
-			if off || css.Disabled(e.doc, n) {
-				t.Color = grayText(s)
-			}
-			ts = &t
-			if first < 0 {
-				first = k
-			}
+		if sel && first < 0 {
+			first = k
 		}
 		if o == show && show != 0 {
 			row = k
@@ -1375,15 +1358,6 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 	e.list.clip = clip
 }
 
-// grayText is the color of a list box's disabled options and optgroups,
-// html.css's light-dark(GrayText, #aaa).
-func grayText(s *style.Style) uint32 {
-	if s.Scheme == style.SchemeDark {
-		return 0xffaaaaaa
-	}
-	return 0xff808080
-}
-
 // optgroup is the optgroup option o is in, if any.
 func (e *engine) optgroup(o dom.Ref) dom.Ref {
 	if g := e.doc.Parent(o); e.doc.IsHTML(g, dom.TagOptgroup) {
@@ -1397,8 +1371,8 @@ func (e *engine) optgroup(o dom.Ref) dom.Ref {
 func (e *engine) groupStyle(g dom.Ref, s *style.Style) *style.Style {
 	t := *s
 	t.Weight, t.Face = 700, t.Face|font.Bold
-	if _, off := e.doc.Attr(g, "disabled"); off {
-		t.Color = grayText(s)
+	if e.doc.Aux(g) != 0 {
+		t.Color = e.styleOf(g).Color
 	}
 	return &t
 }
