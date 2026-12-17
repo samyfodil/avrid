@@ -170,6 +170,12 @@ htc "::spelling-error" color=rgb(255, 165, 0)|background-color=rgba(0, 0, 0, 0)|
 hp "::target-text" color=rgb(0, 0, 255)|background-color=rgba(0, 0, 0, 0)|font-size=20px|width=auto|text-decoration-line=none|text-decoration-style=solid
 ht "::grammar-error" color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|width=auto|text-decoration-style=solid
 htc "::grammar-error" color=rgb(0, 128, 128)|background-color=rgba(0, 0, 0, 0)|font-size=16px|width=auto|text-decoration-style=solid
+iw1 undefined display=inline|width=20px|height=10%|position=static|top=auto|color=rgb(0, 0, 0)|margin-left=0px|padding-top=0px
+iw2 undefined display=inline|width=30%|height=5px|position=static|top=auto|color=rgb(0, 0, 0)|margin-left=0px|padding-top=0px
+iw3 "::after" display=inline|width=20px|height=5%|position=static|top=auto|color=rgb(0, 0, 0)|margin-left=0px|padding-top=0px
+iw3 "::before" display=inline-block|width=3px|height=20px|position=static|top=auto|color=rgb(0, 0, 0)|margin-left=0px|padding-top=0px
+iw4 "::first-letter" display=inline|width=auto|height=auto|position=static|top=auto|color=rgb(255, 0, 0)|margin-left=2px|padding-top=1px
+iw5 "::first-line" display=inline|width=auto|height=auto|position=static|top=auto|color=rgb(0, 0, 0)|margin-left=0px|padding-top=0px
 hp "::selection" color=rgb(255, 0, 0)|background-color=rgb(255, 255, 0)|font-size=20px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
 hc "::selection" color=rgb(0, 128, 0)|background-color=rgb(255, 255, 0)|font-size=12px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
 hg "::selection" color=rgb(0, 128, 0)|background-color=rgb(255, 255, 0)|font-size=12px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline

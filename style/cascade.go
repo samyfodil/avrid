@@ -1227,9 +1227,9 @@ func (c *computer) withMarker(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref 
 }
 
 // pseudoProp reports whether property p applies to pseudo-element pseudo:
-// to a ::marker, a ::first-line and a ::selection only those Blink lets
-// (css_properties.json5's valid_for_marker, valid_for_first_line and
-// valid_for_highlight).
+// to a ::marker, a ::first-line, a ::first-letter and a highlight only
+// those Blink lets (css_properties.json5's valid_for_marker,
+// valid_for_first_line, valid_for_first_letter and valid_for_highlight).
 func pseudoProp(pseudo uint8, p Prop) bool {
 	switch pseudo {
 	case css.PseudoMarker:
@@ -1244,6 +1244,26 @@ func pseudoProp(pseudo uint8, p Prop) bool {
 			pBoxShadow, pLetterSpacing, pLineHeight, pOpacity, pTextDecoration, pTextDecorationColor,
 			pTextDecorationLine, pTextDecorationStyle, pTextDecorationThickness, pTextShadow, pTextTransform,
 			pTextUnderlineOffset, pVerticalAlign, pVisibility, pWordSpacing:
+			return true
+		}
+		return false
+	case css.PseudoFirstLetter:
+		switch p {
+		case pColor, pFontFamily, pFontKerning, pFontPalette, pFontSize, pFontStretch, pFontStyle, pFontVariantLigatures,
+			pFontVariantCaps, pFontVariantEastAsian, pFontVariantNumeric, pFontVariantAlternates, pFontWeight,
+			pFontFeatureSettings, pFontVariationSettings, pFontVariantEmoji, pFontVariantPosition, pBackgroundAttachment,
+			pBackgroundClip, pBackgroundColor, pBackgroundImage, pBackgroundOrigin, pBackgroundPositionX,
+			pBackgroundPositionY, pBackgroundRepeat, pBackgroundSize, pBorderBottomColor, pBorderBottomLeftRadius,
+			pBorderBottomRightRadius, pBorderBottomStyle, pBorderBottomWidth, pBorderImageOutset, pBorderImageRepeat,
+			pBorderImageSlice, pBorderImageSource, pBorderImageWidth, pBorderLeftColor, pBorderLeftStyle,
+			pBorderLeftWidth, pBorderRightColor, pBorderRightStyle, pBorderRightWidth, pBorderTopColor,
+			pBorderTopLeftRadius, pBorderTopRightRadius, pBorderTopStyle, pBorderTopWidth, pBoxShadow, pFloat,
+			pLetterSpacing, pLineHeight, pMarginBottom, pMarginLeft, pMarginRight, pMarginTop, pOpacity, pPaddingBottom,
+			pPaddingLeft, pPaddingRight, pPaddingTop, pTextDecorationColor, pTextDecorationLine, pTextDecorationStyle,
+			pTextDecorationThickness, pTextShadow, pTextTransform, pTextUnderlineOffset, pVerticalAlign, pVisibility,
+			pWordSpacing, pFont, pFontVariant, pBackground, pBackgroundPosition, pTextDecoration, pMargin, pPadding,
+			pBorder, pBorderTop, pBorderRight, pBorderBottom, pBorderLeft, pBorderColor, pBorderStyle, pBorderWidth,
+			pBorderRadius, pBorderImage, pMarginBlock, pMarginInline, pBorderBlock, pBorderInline:
 			return true
 		}
 		return false

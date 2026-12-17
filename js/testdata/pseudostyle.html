@@ -62,6 +62,10 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #ht::target-text { color: green; background-color: pink; width: 5px; font-size: 30px }
 #ht::spelling-error { color: orange; text-decoration: wavy underline }
 #htc::grammar-error { color: teal }
+#iw1 { width: 20px; height: 10% } #iw2 { width: 30%; height: 5px }
+#iw3::after { content: "a"; width: 20px; height: 5% } #iw3::before { content: "b"; width: 3px; display: inline-block }
+#iw4::first-letter { width: 50px; height: 9px; color: red; position: absolute; top: 3px; display: block; margin-left: 2px; padding-top: 1px }
+#iw5::first-line { width: 50px; display: block; margin-left: 4px }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -131,6 +135,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=hp>p <span id=hc>child <b id=hg>g</b></span> <i id=hi>i</i></div>
 <div id=hu>u <span id=hv>v</span></div>
 <div id=ht>t <span id=htc>c</span></div>
+<div><span id=iw1>s1</span> <span id=iw2>s2</span> <span id=iw3>s3</span></div><div id=iw4>s4</div><div id=iw5>s5</div>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -216,6 +221,8 @@ onload = () => {
 		dump(id, ps, ['color', 'background-color', 'font-size', 'width', 'text-decoration-line', 'text-decoration-style']);
 	for (const id of ['ht', 'htc'])
 		dump(id, '::grammar-error', ['color', 'background-color', 'font-size', 'width', 'text-decoration-style']);
+	for (const [id, ps] of [['iw1'], ['iw2'], ['iw3', '::after'], ['iw3', '::before'], ['iw4', '::first-letter'], ['iw5', '::first-line']])
+		dump(id, ps, ['display', 'width', 'height', 'position', 'top', 'color', 'margin-left', 'padding-top']);
 	for (const id of ['hp', 'hc', 'hg', 'hi', 'hu', 'hv'])
 		dump(id, '::selection', ['color', 'background-color', 'font-size', 'letter-spacing', 'text-shadow', 'text-decoration-line']);
 	for (let i = 1; i <= 13; i++)

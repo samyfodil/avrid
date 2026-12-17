@@ -1005,12 +1005,12 @@ func (c *computed) size(height bool) string {
 		if height {
 			v, pct = s.Height, s.Flags&style.PctHeight != 0
 		}
-		// Without a box, Chrome gives the size set.
-		none := !ok && !(c.boxed && s.Display == style.DisplayInline)
+		// Blink's ComputedStyleUtils::UsedBoxSize: without a box, or for
+		// an inline box that is not replaced, Chrome gives the size set.
 		switch {
-		case none && v != style.Auto && v >= 0 && !pct:
+		case v != style.Auto && v >= 0 && !pct:
 			return px(v)
-		case none && pct:
+		case pct:
 			return num(v) + "%"
 		}
 		return "auto"
