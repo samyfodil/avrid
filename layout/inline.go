@@ -583,8 +583,8 @@ func breakAll(a, b rune) bool {
 	return breakAllAfter[lbClass(a)]&(1<<cb) != 0 && (cb != lbBA || b == '|')
 }
 
-// lbClass is r's UAX #14 class among those break-all tells apart, from
-// its general category outside ASCII, with '+' an AL as Blink tailors it.
+// lbClass is r's UAX #14 class among those break-all tells apart, with
+// '+' an AL as Blink tailors it.
 func lbClass(r rune) int {
 	if r < 0x80 {
 		switch {
@@ -598,30 +598,10 @@ func lbClass(r rune) int {
 		}
 		return lbXX
 	}
-	switch {
-	case r == softHyphen, r >= 0x2010 && r <= 0x2013 && r != 0x2011, r == '\u058a':
-		return lbBA
-	case r == 0xa2, r == 0xb0, r >= 0x2030 && r <= 0x2037, r == 0x2103, r == 0x2109:
-		return lbPO
-	case r == 0xb1, r == 0x2116:
-		return lbPR
-	case r >= 0xe00 && r <= 0xeff, r >= 0x1000 && r <= 0x109f, r >= 0x1780 && r <= 0x17ff, r >= 0x1950 && r <= 0x1aaf,
-		r >= 0xa9e0 && r <= 0xa9ff, r >= 0xaa60 && r <= 0xaadf:
-		if unicode.In(r, unicode.L, unicode.Mn, unicode.Mc) {
-			return lbSA
-		}
-	case cjk(r) || fallbackOf(r) == fallbackEmoji:
-		return lbXX
-	case unicode.Is(unicode.Nd, r):
-		return lbNU
-	case unicode.In(r, unicode.L, unicode.Sm, unicode.Sk, unicode.So):
-		return lbAL
-	case unicode.Is(unicode.Ps, r):
-		return lbOP
-	case unicode.Is(unicode.Pe, r):
-		return lbCL
-	case unicode.Is(unicode.Sc, r):
-		return lbPR
+	if i, ok := slices.BinarySearchFunc(lineBreaks[:], r, func(g wbRange, r rune) int {
+		return cmp.Compare(max(g.lo, min(g.hi, r)), r)
+	}); ok {
+		return int(lineBreaks[i].class)
 	}
 	return lbXX
 }

@@ -2,7 +2,8 @@
 // data, casetables.go: the Word_Break classes capitalize finds words by,
 // as ICU's word rules group them, and the unconditional full case mappings
 // of SpecialCasing.txt, from the Unicode Character Database of the version
-// the unicode package implements.
+// the unicode package implements; and the Line_Break classes of non-ASCII
+// characters word-break: break-all tells apart.
 package main
 
 import (
@@ -79,6 +80,37 @@ func main() {
 			j++
 		}
 		fmt.Fprintf(&b, "{0x%04X, 0x%04X, %s},", runes[i], runes[j], class[runes[i]])
+		if n++; n%3 == 0 {
+			b.WriteByte('\n')
+		}
+		i = j + 1
+	}
+	b.WriteString("}\n\n")
+
+	lbNames := map[string]string{"AI": "lbAL", "AL": "lbAL", "HL": "lbAL", "NU": "lbNU", "SA": "lbSA", "BA": "lbBA", "HY": "lbHY",
+		"SY": "lbSY", "CL": "lbCL", "CP": "lbCP", "EX": "lbEX", "IS": "lbIS", "PO": "lbPO", "PR": "lbPR", "OP": "lbOP"}
+	lb := map[rune]string{}
+	for _, f := range fields(read(*dir, "LineBreak.txt")) {
+		if c, ok := lbNames[f[1]]; ok {
+			lo, hi := codeRange(f[0])
+			for r := max(lo, 0x80); r <= hi; r++ {
+				lb[r] = c
+			}
+		}
+	}
+	runes = runes[:0]
+	for r := range lb {
+		runes = append(runes, r)
+	}
+	sort.Slice(runes, func(i, j int) bool { return runes[i] < runes[j] })
+	b.WriteString("// lineBreaks are the ranges of non-ASCII characters of each Line_Break\n// class break-all tells apart, in order.\nvar lineBreaks = [...]wbRange{\n")
+	n = 0
+	for i := 0; i < len(runes); {
+		j := i
+		for j+1 < len(runes) && runes[j+1] == runes[j]+1 && lb[runes[j+1]] == lb[runes[i]] {
+			j++
+		}
+		fmt.Fprintf(&b, "{0x%04X, 0x%04X, %s},", runes[i], runes[j], lb[runes[i]])
 		if n++; n%3 == 0 {
 			b.WriteByte('\n')
 		}
