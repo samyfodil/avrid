@@ -35,8 +35,9 @@ func openListBoxes(t *testing.T, name, shot string) (*Page, image.Image) {
 }
 
 // listBoxState is which options of list box id are selected, its
-// scrollTop, how many input and change events it fired and the id of the
-// focused element, as the Chrome recorders print them.
+// scrollTop, how many input and change events it fired, unless counts is
+// nil, and the id of the focused element, as the Chrome recorders print
+// them.
 func listBoxState(p *Page, id string, counts map[string]*[2]int) string {
 	n := p.ElementByID(id)
 	var sel []string
@@ -47,6 +48,9 @@ func listBoxState(p *Page, id string, counts map[string]*[2]int) string {
 	}
 	b, _ := n.ScrollBox()
 	focused, _ := p.Focused().Attr("id")
+	if counts == nil {
+		return fmt.Sprintf("%s %d %s", strings.Join(sel, ","), b.Top, focused)
+	}
 	return fmt.Sprintf("%s %d %d/%d %s", strings.Join(sel, ","), b.Top, counts[id][0], counts[id][1], focused)
 }
 
@@ -216,6 +220,94 @@ func TestListBoxMouseChrome(t *testing.T) {
 		}
 	}
 	p.MouseMove(400, 150, Mods{})
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
+
+// TestListBoxScriptChrome has scripts select options of a list box and a
+// select multiple by selectedIndex, selected, value and scrollTop, and
+// checks where each scrolls to show the option its selection ends at and
+// the options selected against Chrome 143's (zz_loc/lbscript.mjs), which
+// scrolls a task later.
+func TestListBoxScriptChrome(t *testing.T) {
+	p, _ := openListBoxes(t, "listboxinput", "listboxkeys")
+	w, m := p.ElementByID("w"), p.ElementByID("m")
+	option := func(s Node, i int) Node {
+		o, _ := p.SelectItem(s, false, i)
+		return o
+	}
+	for _, c := range []struct {
+		step string
+		s    Node
+		do   func()
+		want string
+	}{
+		{"w.selectedIndex = 15", w, func() { w.SetSelectedIndex(15) }, "15 204"},
+		{"w.options[2].selected = true", w, func() { option(w, 2).SetSelected(true) }, "2 34"},
+		{"w.options[19].selected = true", w, func() { option(w, 19).SetSelected(true) }, "19 272"},
+		{"w.options[19].selected = false", w, func() { option(w, 19).SetSelected(false) }, " 272"},
+		{"m.options[8].selected = true", m, func() { option(m, 8).SetSelected(true) }, "8 85"},
+		{"m.options[1].selected = true", m, func() { option(m, 1).SetSelected(true) }, "1,8 85"},
+		{"m.options[9].selected = true", m, func() { option(m, 9).SetSelected(true) }, "1,8,9 85"},
+		{"m.scrollTop = 0", m, func() { m.ScrollBoxTo(0, 0) }, "1,8,9 0"},
+		{"m.options[8].selected = false", m, func() { option(m, 8).SetSelected(false) }, "1,9 85"},
+		{"m.selectedIndex = 3", m, func() { m.SetSelectedIndex(3) }, "3 51"},
+		// prelude.js sets a select's value by its selectedIndex.
+		{`m.value = "m9"`, m, func() { m.SetSelectedIndex(9) }, "9 102"},
+	} {
+		c.do()
+		var sel []string
+		for i := range p.SelectLength(c.s, false) {
+			if option(c.s, i).Selected() {
+				sel = append(sel, fmt.Sprint(i))
+			}
+		}
+		b, _ := c.s.ScrollBox()
+		if got := fmt.Sprintf("%s %d", strings.Join(sel, ","), b.Top); got != c.want {
+			t.Errorf("after %s: %q, Chrome %q", c.step, got, c.want)
+		}
+	}
+}
+
+// TestListBoxDarkChrome draws list boxes in a dark color scheme, one
+// focused by Tab with options selected by the keys, without its focus
+// ring, and checks the selection and the pixels against Chrome 143's
+// (zz_loc/lbdark.mjs).
+func TestListBoxDarkChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/controls/listboxdark.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open("testdata/controls/listboxdark.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Open(src, Options{Width: 800, Height: 100, MinHeight: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, k := range []struct {
+		key string
+		m   Mods
+	}{{"Tab", Mods{}}, {"ArrowDown", Mods{}}, {"ArrowDown", Mods{Shift: true}}} {
+		p.KeyDown(k.key, "", k.m)
+		p.KeyUp(k.key, "", k.m)
+	}
+	for id, want := range map[string]string{"a": "2,3 0 a", "b": "2 0 a"} {
+		if got := listBoxState(p, id, nil); got != want {
+			t.Errorf("#%s: %q, Chrome %q", id, got, want)
+		}
+	}
 	if err := p.Render(); err != nil {
 		t.Fatal(err)
 	}
