@@ -61,7 +61,7 @@ console.log(new URLSearchParams(null).toString(), new URLSearchParams().toString
 // 145 logged for them, and over the shapes of interfaces and of objects
 // with unforgeable members, with what Chrome 143 logged.
 func TestPlatformChrome(t *testing.T) {
-	for _, name := range []string{"platform/basic", "platform/edge", "platform/native", "platform/shape", "canvas/api", "canvas/offscreen", "canvas/offscreenworker"} {
+	for _, name := range []string{"platform/basic", "platform/edge", "platform/native", "platform/shape", "canvas/api", "canvas/offscreen", "canvas/offscreenworker", "urlpattern"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile("testdata/" + name + ".js")
 			if err != nil {

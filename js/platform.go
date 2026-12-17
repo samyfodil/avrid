@@ -196,6 +196,7 @@ var platform = []struct {
 		"IDBCursorWithValue", "IDBKeyRange", "IDBRequest", "IDBOpenDBRequest", "IDBVersionChangeEvent", "IDBRecord"}},
 	{"cache", []string{"CacheStorage", "Cache"}},
 	{"locks", []string{"LockManager", "Lock"}},
+	{"urlpattern", []string{"URLPattern"}},
 	{"cookiestore", []string{"CookieStore"}},
 	{"storage", []string{"StorageManager", "FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle",
 		"FileSystemWritableFileStream", "FileSystemSyncAccessHandle"}},

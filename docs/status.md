@@ -61,7 +61,7 @@ of them. What their effects lack: `getKeyframes()` gives no keyframes, and `upda
 animation a script paused is cancelled when `animation-name` stops naming it, where Chrome
 keeps it.
 
-Not implemented yet: `URLPattern`, CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
+Not implemented yet: CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
 the animated values), `WebSocketStream`, service workers, shared workers, Media Source Extensions
 and media playback, Web Audio, WebRTC and the Payment Request API.
 
