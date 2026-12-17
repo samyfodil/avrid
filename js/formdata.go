@@ -26,6 +26,9 @@ func (r *Runtime) formEntriesValue(es []page.FormEntry) (wjs.Value, error) {
 			vs[i], err = r.vm.NewArray(r.val(e.Name), r.val(e.File.Name), r.val(e.File.Type), data, r.val(e.File.Modified.UnixMilli()))
 		default:
 			fs, _ := e.Control.Files()
+			if e.Control.FormAssociated() {
+				fs = e.Control.FaceFiles()
+			}
 			at := -1
 			for k := range fs {
 				if &fs[k] == e.File {

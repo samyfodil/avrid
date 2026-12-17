@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/samyfodil/avrid/css"
 	"github.com/samyfodil/avrid/cssom"
 	"github.com/samyfodil/avrid/page"
 	wjs "github.com/samyfodil/warp/js"
@@ -1316,6 +1317,59 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("formReset", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).Reset()
+		return undef, nil
+	})
+
+	// Form-associated custom elements, for ElementInternals.
+	set("formAssociate", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).FormAssociate()
+		return undef, nil
+	})
+	get("isFace", func(n page.Node) any { return n.FormAssociated() })
+	set("faceState", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		return array(handle(n.FormOwner()), val(n.Disabled())), nil
+	})
+	set("setInternalsAria", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v := c.Argument(2)
+		node(c, 0).SetInternalsAria(str(c, 1), v.String(), !v.IsNull())
+		return undef, nil
+	})
+	set("faceStates", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ss := p.FaceStates(node(c, 0))
+		vs := make([]wjs.Value, len(ss))
+		for i, s := range ss {
+			vs[i] = array(handle(s.Element), handle(s.Form), val(s.Disabled))
+		}
+		return array(vs...), nil
+	})
+	set("setFormValue", func(c wjs.FunctionCall) (wjs.Value, error) {
+		var es []page.FormEntry
+		if v := c.Argument(1); !v.IsNull() {
+			es = r.formEntriesOf(v)
+		}
+		node(c, 0).SetFormValue(es, c.Argument(2).ToBoolean())
+		return undef, nil
+	})
+	set("setFaceValidity", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).SetFaceValidity(css.Validity(num(c, 1)), str(c, 2))
+		return undef, nil
+	})
+	set("setStates", func(c wjs.FunctionCall) (wjs.Value, error) {
+		a := c.Argument(1)
+		n, err := a.Length()
+		if err != nil {
+			return undef, err
+		}
+		ss := make([]string, n)
+		for i := range ss {
+			v, err := a.GetIndex(int64(i))
+			if err != nil {
+				return undef, err
+			}
+			ss[i] = v.String()
+		}
+		node(c, 0).SetCustomStates(ss)
 		return undef, nil
 	})
 

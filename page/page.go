@@ -284,6 +284,13 @@ type Page struct {
 	effects effects
 	// constructing holds the forms making their entry lists.
 	constructing map[dom.Ref]bool
+	// faceValues are the submission values of form-associated custom
+	// elements, and onFaceReset runs the formResetCallback of one.
+	faceValues  map[dom.Ref]*faceValue
+	onFaceReset func(n Node)
+	// internalsAria are the role and ARIA attributes elements' internals
+	// give them.
+	internalsAria map[dom.Ref]map[string]string
 	// busy counts the listeners and parser scripts running, which page
 	// code waits on holding Refs Collect would move.
 	busy int

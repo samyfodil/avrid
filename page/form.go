@@ -50,7 +50,8 @@ func (n Node) listed() bool { return listed(n.p.doc, n.ref()) }
 
 func listed(d *dom.Document, r dom.Ref) bool {
 	return d.IsHTML(r, dom.TagInput) || d.IsHTML(r, dom.TagButton) || d.IsHTML(r, dom.TagSelect) ||
-		d.IsHTML(r, dom.TagTextarea) || d.IsHTML(r, dom.TagFieldset) || d.IsHTML(r, dom.TagOutput) || d.IsHTML(r, dom.TagObject)
+		d.IsHTML(r, dom.TagTextarea) || d.IsHTML(r, dom.TagFieldset) || d.IsHTML(r, dom.TagOutput) || d.IsHTML(r, dom.TagObject) ||
+		d.FormAssociated(r)
 }
 
 // InputType is input n's type, lower case, "text" if it names none it
@@ -91,9 +92,19 @@ func (f Node) Reset() {
 	if !f.Dispatch(&Event{Type: "reset", Bubbles: true, Cancelable: true, Trusted: true}) {
 		return
 	}
+	var faces []Node
 	for _, r := range append([]dom.Ref(nil), p.formElements(f)...) {
+		if p.doc.FormAssociated(r) {
+			faces = append(faces, p.node(r))
+			continue
+		}
 		p.doc.ResetControl(r)
 		p.attrChanged(r, "value")
+	}
+	if p.onFaceReset != nil {
+		for _, n := range faces {
+			p.onFaceReset(n)
+		}
 	}
 }
 
@@ -536,6 +547,10 @@ func (p *Page) formData(f, s Node) []FormEntry {
 				out = append(out, FormEntry{Name: name + "x", Value: "0", Control: c}, FormEntry{Name: name + "y", Value: "0", Control: c})
 				continue
 			}
+		}
+		if d.FormAssociated(r) {
+			out = p.faceEntries(c, name, out)
+			continue
 		}
 		if name == "" {
 			continue

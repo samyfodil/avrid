@@ -289,6 +289,7 @@ func (r *Runtime) web(g, api wjs.Value) error {
 		return err
 	}
 	r.page.OnFormData(r.firedFormData)
+	r.page.OnFaceReset(r.resetFace)
 	if r.deliver, err = out.Get("receive"); err != nil {
 		return err
 	}

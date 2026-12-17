@@ -154,6 +154,8 @@ func (p *Page) Collect() {
 		}
 		p.files = files
 	}
+	p.faceValues = forwardKeys(p.faceValues, fwd)
+	p.internalsAria = forwardKeys(p.internalsAria, fwd)
 	p.styler.Forward(fwd)
 	p.docArena, p.docSpare = p.docSpare, p.docArena
 	p.docSpare.Reset()

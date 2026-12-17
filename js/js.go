@@ -307,6 +307,10 @@ type Runtime struct {
 	// attribute makes editable.
 	edit wjs.Value
 
+	// faceReset is the prelude's, which runs a form-associated custom
+	// element's formResetCallback.
+	faceReset wjs.Value
+
 	linked, imaged, delayHook wjs.Value
 	rejections                wjs.Value
 	sweep, loosen             wjs.Value
@@ -830,6 +834,7 @@ func (r *Runtime) boot() (err error) {
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
 		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
 		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "bind": &r.bind, "edit": &r.edit, "shot": &r.shot,
+		"faceReset": &r.faceReset,
 	} {
 		if *v, err = out.Get(name); err != nil {
 			return err
@@ -1348,6 +1353,16 @@ func (r *Runtime) image(n page.Node) {
 		}
 		r.call(hook, r.val(r.give(n)))
 	}
+}
+
+// resetFace runs the formResetCallback of form-associated custom element
+// n, which its form reset.
+func (r *Runtime) resetFace(n page.Node) {
+	hook := r.faceReset
+	if b := r.blankIn(n); b != nil {
+		hook = b.faceReset
+	}
+	r.call(hook, r.val(r.give(n)))
 }
 
 func (r *Runtime) link(ns []page.Node) {

@@ -1,0 +1,125 @@
+<!doctype html><meta charset=utf-8><style>x-face:state(on) { color: rgb(255, 0, 0) } x-face:state(--old) { color: rgb(0, 0, 255) } #st:invalid { outline-color: rgb(0, 128, 0) }</style><body><form id=f><x-face id=a name=a></x-face><input name=b value=bv><fieldset id=fs><x-face id=c name=c></x-face></fieldset></form><x-face id=ou form=f name=o></x-face><x-face id=lone></x-face><x-plain id=p></x-plain><label id=l1 for=lone>One</label><label id=l2><x-face id=inl></x-face>Two</label><x-face id=st></x-face><script>
+const out = [];
+const log = [];
+class XFace extends HTMLElement {
+	static formAssociated = true;
+	constructor() { super(); this.i = this.attachInternals(); }
+	formAssociatedCallback(f) { log.push('assoc:' + this.id + ':' + (f ? f.id || 'form' : 'null')); }
+	formDisabledCallback(d) { log.push('disabled:' + this.id + ':' + d); }
+	formResetCallback() { log.push('reset:' + this.id); }
+	formStateRestoreCallback(s, m) { log.push('restore:' + this.id + ':' + s + ':' + m); }
+}
+class XPlain extends HTMLElement {
+	constructor() { super(); this.i = this.attachInternals(); }
+}
+class XNoInt extends HTMLElement { static disabledFeatures = ['internals']; }
+class XNoShadow extends HTMLElement { static formAssociated = true; static disabledFeatures = ['shadow']; }
+class XBuiltin extends HTMLParagraphElement {}
+customElements.define('x-face', XFace);
+customElements.define('x-plain', XPlain);
+customElements.define('x-noint', XNoInt);
+customElements.define('x-noshadow', XNoShadow);
+customElements.define('x-builtin', XBuiltin, { extends: 'p' });
+{
+const t = (s) => { try { const v = (0, eval)(s); return v === null ? 'null' : typeof v === 'object' || typeof v === 'function' ? Object.prototype.toString.call(v).slice(8, -1) : typeof v + ':' + String(v); } catch (e) { return e.name + ': ' + e.message; } };
+const flags = v => ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput', 'customError', 'valid'].filter(k => v[k]).join('+');
+const fd = f => [...new FormData(f)].map(([k, v]) => k + '=' + (typeof v === 'string' ? v : 'File(' + v.name + ',' + v.type + ',' + v.size + ')')).join('&');
+const ev = (el, s) => { const got = []; const h = e => got.push(e.type + '@' + e.target.id + ':' + e.cancelable + ':' + e.bubbles); el.addEventListener('invalid', h); const r = (0, eval)(s); el.removeEventListener('invalid', h); return r + ' ' + got.join(','); };
+const takeLog = () => { const s = log.join(','); log.length = 0; return s; };
+Object.assign(globalThis, { flags, fd, ev, takeLog });
+const r = [];
+for (const s of [
+	'typeof ElementInternals', 'typeof CustomStateSet',
+	'Object.getOwnPropertyNames(ElementInternals.prototype).join()',
+	'Object.getOwnPropertyNames(CustomStateSet.prototype).join()',
+	'ElementInternals.prototype[Symbol.toStringTag]', 'CustomStateSet.prototype[Symbol.toStringTag]',
+	'ElementInternals.length + ":" + CustomStateSet.length',
+	'new ElementInternals()', 'new CustomStateSet()',
+	'Object.getOwnPropertyDescriptor(HTMLElement.prototype, "attachInternals").value.length',
+	'document.createElement("div").attachInternals()',
+	'document.createElement("x-undefined").attachInternals()',
+	'document.createElement("x-noint").attachInternals()',
+	'document.createElement("p", { is: "x-builtin" }).attachInternals()',
+	'a.attachInternals()',
+	'(() => { const e = document.createElement("x-noshadow"); const i = e.attachInternals(); return (i instanceof ElementInternals) + ":" + i.form + ":" + i.willValidate; })()',
+	'(() => { const e = document.createElement("x-noshadow"); try { e.attachShadow({ mode: "open" }); } catch (x) { return x.name + ": " + x.message; } })()',
+	'String(a.i)', 'a.i === a.i', 'a.i.form === f', 'c.i.form === f', 'ou.i.form === f', 'lone.i.form',
+	'a.i.shadowRoot', '(() => { const r = a.attachShadow({ mode: "closed" }); return a.i.shadowRoot === r; })()',
+	'p.i.form', 'p.i.willValidate', 'p.i.validity', 'p.i.validationMessage', 'p.i.labels', 'p.i.setFormValue("x")',
+	'p.i.setValidity({})', 'p.i.checkValidity()', 'p.i.reportValidity()', 'p.i.states.size', 'p.i.shadowRoot', 'p.i.role',
+	'p.matches(":disabled") + ":" + p.matches(":enabled") + ":" + p.matches(":valid") + ":" + p.matches(":read-only")',
+	'f.length', 'f.elements.length', '[...f.elements].map(e => e.id || e.name).join()', 'f.elements.a === a', 'f.elements.namedItem("o") === ou', 'f[0] === a', 'fs.elements.length + ":" + (fs.elements[0] === c)',
+	'fd(f)',
+	'a.i.setFormValue("av"), fd(f)',
+	'a.i.setFormValue("av2", "st"), fd(f)',
+	'c.i.setFormValue(new File(["hello"], "h.txt", { type: "text/plain" })), fd(f)',
+	'(() => { const x = new FormData(); x.append("m1", "v1"); x.append("m2", new Blob(["xy"])); ou.i.setFormValue(x); return fd(f); })()',
+	'a.i.setFormValue(null), fd(f)',
+	'a.i.setFormValue(undefined), fd(f)',
+	'a.i.setFormValue(5), fd(f)',
+	'a.i.setFormValue()',
+	'a.i.setFormValue({ toString() { return "obj" } }), fd(f)',
+	'(() => { const v = new File(["z"], "z.bin"); c.i.setFormValue(v); return new FormData(f).get("c") === v; })()',
+	'(() => { a.removeAttribute("name"); const s = fd(f); a.setAttribute("name", "a"); return s; })()',
+	'(() => { ou.removeAttribute("name"); const s = fd(f); ou.setAttribute("name", "o"); return s; })()',
+	'(() => { a.setAttribute("disabled", ""); const s = fd(f); a.removeAttribute("disabled"); return s; })()',
+	'(() => { fs.disabled = true; const s = fd(f) + " " + c.matches(":disabled") + ":" + c.i.willValidate; fs.disabled = false; return s; })()',
+	'takeLog()',
+	'a.i.willValidate + " " + flags(a.i.validity) + " \\"" + a.i.validationMessage + "\\""',
+	'a.i.validity === a.i.validity', 'a.i.validity instanceof ValidityState', 'a.validity + ":" + a.willValidate + ":" + a.checkValidity',
+	'a.i.setValidity({ valueMissing: true })',
+	'a.i.setValidity({ valueMissing: true }, "")',
+	'a.i.setValidity({ valueMissing: true }, "Need it", p)',
+	'a.i.setValidity({ valueMissing: true }, "Need it", a.firstChild)',
+	'a.i.setValidity({ valueMissing: true }, "Need it"), flags(a.i.validity) + " \\"" + a.i.validationMessage + "\\""',
+	'a.matches(":invalid") + ":" + a.matches(":valid") + ":" + f.matches(":invalid") + ":" + fs.matches(":invalid")',
+	'ev(a, "a.i.checkValidity()")', 'ev(a, "a.i.reportValidity()")', 'ev(a, "f.checkValidity()")', 'ev(a, "f.reportValidity()")',
+	'(() => { a.setAttribute("readonly", ""); const s = a.i.willValidate + ":" + a.i.validationMessage + ":" + flags(a.i.validity) + ":" + a.matches(":invalid") + ":" + a.i.checkValidity(); a.removeAttribute("readonly"); return s; })()',
+	'(() => { a.setAttribute("disabled", ""); const s = a.i.willValidate + ":" + a.i.validationMessage + ":" + a.matches(":invalid") + ":" + a.matches(":valid"); a.removeAttribute("disabled"); return s; })()',
+	'a.i.setValidity({ customError: true, tooLong: true, stepMismatch: 1 }, "Two"), flags(a.i.validity) + " \\"" + a.i.validationMessage + "\\""',
+	'a.i.setValidity({}, "Ignored"), flags(a.i.validity) + " \\"" + a.i.validationMessage + "\\""',
+	'a.i.setValidity({ badInput: false }), flags(a.i.validity) + ":" + a.matches(":valid") + ":" + f.matches(":valid")',
+	'a.i.setValidity()', 'a.i.setValidity(5)',
+	'st.i.setValidity({ rangeOverflow: true }, "Big"), getComputedStyle(st).outlineColor',
+	'st.i.setValidity({}), getComputedStyle(st).outlineColor',
+	'a.matches(":read-only") + ":" + a.matches(":read-write") + ":" + p.matches(":read-write")',
+	'a.matches(":disabled") + ":" + a.matches(":enabled") + ":" + p.matches(":enabled")',
+	'(() => { a.setAttribute("disabled", ""); return a.matches(":disabled") + ":" + a.matches(":enabled") + ":" + a.matches(":read-only"); })()',
+	'a.removeAttribute("disabled"), takeLog()',
+	'(() => { fs.disabled = true; const s = c.matches(":disabled"); fs.disabled = false; return s + ":" + takeLog(); })()',
+	'(() => { const lg = document.createElement("legend"); fs.prepend(lg); lg.append(c); fs.disabled = true; const s = c.matches(":disabled"); fs.append(c); const s2 = c.matches(":disabled"); fs.disabled = false; lg.remove(); return s + ":" + s2 + ":" + takeLog(); })()',
+	'(() => { const d = document.createElement("fieldset"); d.disabled = true; document.body.append(d); d.append(lone); const s = lone.matches(":disabled"); document.body.append(lone); d.remove(); return s + ":" + takeLog(); })()',
+	'(() => { a.setAttribute("disabled", ""); a.setAttribute("disabled", "x"); a.removeAttribute("disabled"); return takeLog(); })()',
+	'(() => { p.setAttribute("disabled", ""); const s = p.matches(":disabled"); p.removeAttribute("disabled"); return s; })()',
+	'(() => { document.body.append(a); const s = takeLog(); f.prepend(a); return s + "|" + takeLog(); })()',
+	'(() => { lone.setAttribute("form", "f"); const s = takeLog() + ":" + (lone.i.form === f); lone.removeAttribute("form"); return s + "|" + takeLog() + ":" + lone.i.form; })()',
+	'(() => { const e = document.createElement("x-face"); e.id = "made"; const s = takeLog(); f.append(e); const s2 = takeLog(); e.remove(); return s + "|" + s2 + "|" + takeLog(); })()',
+	'(() => { const d = document.createElement("div"); d.innerHTML = "<form id=g><x-later id=lt name=lt></x-later></form>"; document.body.append(d); class XLater extends HTMLElement { static formAssociated = true; constructor() { super(); this.i = this.attachInternals(); } formAssociatedCallback(f) { log.push("assoc:" + this.id + ":" + (f && f.id)); } }; customElements.define("x-later", XLater); const g = d.firstChild; const s = takeLog() + ":" + g.elements.length + ":" + (lt.i.form === g); d.remove(); return s; })()',
+	'(() => { const s = takeLog(); a.i.setFormValue("x"); f.reset(); return s + "|" + takeLog(); })()',
+	'(() => { f.addEventListener("reset", e => e.preventDefault(), { once: true }); f.reset(); return takeLog(); })()',
+	'a.i.states instanceof CustomStateSet', 'a.i.states === a.i.states', 'String(a.i.states)', 'a.i.states.size',
+	'a.i.states.add("on"), a.matches(":state(on)") + ":" + getComputedStyle(a).color',
+	'a.i.states.add("on"), a.i.states.size', 'a.i.states.has("on") + ":" + a.i.states.has("off")',
+	'a.i.states.add("--old"), [...a.i.states].join() + ":" + getComputedStyle(a).color',
+	'a.i.states.add("two words"), a.i.states.add(""), a.i.states.add(7), [...a.i.states].join("/")',
+	'a.i.states.delete("--old") + ":" + a.i.states.delete("nope") + ":" + getComputedStyle(a).color',
+	'[...a.i.states.entries()].map(e => e.join("=")).join() + ":" + [...a.i.states.keys()].join()',
+	'(() => { let s = ""; a.i.states.forEach((v, k, set) => { s += v + "=" + k + (set === a.i.states) + ";"; }); return s; })()',
+	'document.querySelector(":state(on)") === a', 'document.querySelectorAll("x-face:state(on)").length',
+	'a.i.states.clear(), a.i.states.size + ":" + a.matches(":state(on)") + ":" + getComputedStyle(a).color',
+	'document.createElement("div").matches(":state(on)")',
+	...[':state()', ':state(a b)', ':--old', ':state(on,off)', ':state(1x)', ':state(--x)'].map(s => `(() => { try { return a.matches("${s}"); } catch (e) { return e.name; } })()`),
+	'p.i.states.add("on"), p.matches(":state(on)")',
+	'lone.i.labels.length + ":" + (lone.i.labels[0] === l1) + ":" + (l1.control === lone)',
+	'inl.i.labels.length + ":" + (inl.i.labels[0] === l2) + ":" + (l2.control === inl)',
+	'lone.i.labels instanceof NodeList', 'lone.i.labels === lone.i.labels',
+	'p.i.role + ":" + p.i.ariaLabel + ":" + p.i.ariaChecked',
+	'(p.i.role = "checkbox", p.i.ariaChecked = "true", p.i.ariaLabel = "Lbl", p.i.role + ":" + p.i.ariaChecked + ":" + p.i.ariaLabel + ":" + p.getAttribute("role") + ":" + p.role)',
+	'(p.i.role = null, p.i.ariaLabel = 5, p.i.role + ":" + p.i.ariaLabel)',
+	'(p.i.ariaLabelledByElements = [l1], p.i.ariaLabelledByElements.length + ":" + (p.i.ariaLabelledByElements[0] === l1) + ":" + p.ariaLabelledByElements)',
+	'p.i.ariaActiveDescendantElement',
+]) r.push(s + '=' + t(s));
+out.push(r.join(' | '));
+}
+console.log(out.join(' || '));
+</script>

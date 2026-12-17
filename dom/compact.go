@@ -177,6 +177,7 @@ func (d *Document) Compact(to, scratch *pagemem.Arena, roots []Ref) func(Ref) Re
 		}
 		d.ctl = ctl
 	}
+	d.faces, d.states = moveKeys(d, d.faces), moveKeys(d, d.states)
 	return func(n Ref) Ref { return movedTo(d, n) }
 }
 
@@ -186,4 +187,17 @@ func movedTo(d *Document, n Ref) Ref {
 		return 0
 	}
 	return d.u32(n + offAux)
+}
+
+func moveKeys[V any](d *Document, m map[Ref]V) map[Ref]V {
+	if len(m) == 0 {
+		return m
+	}
+	out := make(map[Ref]V, len(m))
+	for n, v := range m {
+		if r := movedTo(d, n); r != 0 {
+			out[r] = v
+		}
+	}
+	return out
 }

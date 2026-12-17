@@ -110,6 +110,7 @@ const (
 	PseudoHover       // the element under the mouse and its ancestors: Document.Hover
 	PseudoActive      // the element the mouse is pressed on and its ancestors: Document.Active
 	PseudoTarget      // the element the URL's fragment indicates: Document.Target
+	PseudoState       // :state(): Name the token of the custom state it names
 	PseudoNever       // dynamic and user-action states: never match for now
 )
 
@@ -982,7 +983,25 @@ func (sp *selParser) pseudoClass() (spec uint32, ok bool) {
 		}
 		sp.tmp.Push(s)
 		return specB, true
-	case equalFold(name, "state"), equalFold(name, "active-view-transition-type"):
+	case equalFold(name, "state"):
+		// CSS Selectors 4 :state(<ident>), as Blink's ParsePseudoState has it.
+		s.Op = PseudoState
+		p.skipWS()
+		if p.peek() != Ident {
+			return 0, false
+		}
+		s.Name, s.NameLen = sp.tokenRef(uint32(p.i)), 1
+		if sp.keep != nil {
+			s.Name = keepTokens(sp.keep, s.Name, 1)
+		}
+		p.i++
+		p.skipWS()
+		if p.peek() != EOF {
+			return 0, false
+		}
+		sp.tmp.Push(s)
+		return specB, true
+	case equalFold(name, "active-view-transition-type"):
 		s.Op = PseudoNever
 		sp.tmp.Push(s)
 		return specB, true

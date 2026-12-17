@@ -151,6 +151,8 @@ type Document struct {
 	Pattern     func(pattern, value []byte) (match, valid bool)
 	AbsoluteURL func(v []byte) bool
 	ctl         map[Ref]ctlState
+	faces       map[Ref]*faceState
+	states      map[Ref][]string
 	// san holds what sanitize makes of a value, until its next call.
 	san        [64]byte
 	watchNames func(name []byte, added bool)

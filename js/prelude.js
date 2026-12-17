@@ -462,18 +462,19 @@ class ValidityState {
 	Object.defineProperty(p, 'constructor', { value: ValidityState, writable: true, configurable: true });
 	Object.defineProperty(p, Symbol.toStringTag, { value: 'ValidityState', configurable: true });
 }
+function validityState(el) {
+	let s = validityStates.get(el);
+	if (!s) {
+		s = Object.create(ValidityState.prototype);
+		validityOf.set(s, el);
+		validityStates.set(el, s);
+	}
+	return s;
+}
 // validation is the constraint validation members of interface iface.
 const validation = iface => ({
 	get willValidate() { return h.willValidate(ref(this)); },
-	get validity() {
-		let s = validityStates.get(this);
-		if (!s) {
-			s = Object.create(ValidityState.prototype);
-			validityOf.set(s, this);
-			validityStates.set(this, s);
-		}
-		return s;
-	},
+	get validity() { return validityState(this); },
 	get validationMessage() { return h.validationMessage(ref(this)); },
 	checkValidity() { return h.checkValidity(ref(this)); },
 	reportValidity() { return h.reportValidity(ref(this)); },
@@ -2915,6 +2916,11 @@ class Element extends Node {
 		const mode = init == null ? undefined : init.mode;
 		if (mode !== 'open' && mode !== 'closed')
 			throw new TypeError(`Failed to execute 'attachShadow' on 'Element': Failed to read the 'mode' property from 'ShadowRootInit': The provided value '${mode}' is not a valid enum value of type ShadowRootMode.`);
+		if (ceDefs.size && this.namespaceURI === xhtml) {
+			const d = ceDefs.get(this.localName) ?? ceDefOf.get(this);
+			if (d?.disableShadow && (d.localName === this.localName))
+				throw new DOMException("Failed to execute 'attachShadow' on 'Element': attachShadow() is disabled by disabledFeatures static field.", 'NotSupportedError');
+		}
 		return wrap(call(h.attachShadow, ref(this), mode === 'closed', !!init.delegatesFocus, !!init.serializable, !!init.clonable));
 	}
 	get shadowRoot() { return h.shadowClosed(ref(this)) ? null : wrap(h.shadowRoot(ref(this))); }
@@ -3132,11 +3138,57 @@ function upgrade(el, d) {
 	}
 	ceDefOf.set(el, d);
 	h.define(ref(el));
+	if (d.formAssociated) faceMade(el);
 	if (d.attributeChanged) {
 		for (const name of el.getAttributeNames())
 			if (d.observed.has(name)) reaction(el, d.attributeChanged, [name, null, el.getAttribute(name)]);
 	}
 	if (d.connected && h.connected(ref(el))) reaction(el, d.connected, []);
+	if (d.formAssociated) {
+		// HTML's upgrade steps: the form owner and disabledness it has.
+		const [form, disabled] = h.faceState(ref(el));
+		const seen = faceSeen.get(el), f = wrap(form);
+		seen[0] = f;
+		seen[1] = disabled;
+		if (f && d.formAssociatedCb) reaction(el, d.formAssociatedCb, [f]);
+		if (disabled && d.formDisabled) reaction(el, d.formDisabled, [true]);
+	}
+}
+
+// faceSeen holds the form owner and disabledness each form-associated
+// custom element's formAssociatedCallback and formDisabledCallback last
+// had, and facesMade whether there are any.
+const faceSeen = S.faceSeen ??= new WeakMap();
+let facesMade = false;
+function faceMade(el) {
+	h.formAssociate(ref(el));
+	faceSeen.set(el, [null, false]);
+	facesMade = true;
+}
+
+// faceChanges are the reactions, each element, callback and arguments, of
+// the form-associated custom elements whose form owner or disabledness
+// changed, those in node detached's tree as they are once it is taken out
+// of its parent.
+function faceChanges(detached = 0) {
+	const out = [];
+	for (const [e, form, disabled] of h.faceStates(detached)) {
+		const el = wrap(e), seen = faceSeen.get(el), d = ceDefOf.get(el);
+		if (!seen || !d) continue;
+		const f = wrap(form);
+		if (seen[0] !== f) {
+			seen[0] = f;
+			if (d.formAssociatedCb) out.push(el, d.formAssociatedCb, [f]);
+		}
+		if (seen[1] !== disabled) {
+			seen[1] = disabled;
+			if (d.formDisabled) out.push(el, d.formDisabled, [disabled]);
+		}
+	}
+	return out;
+}
+function faceReact(rs) {
+	for (let i = 0; i < rs.length; i += 3) reaction(rs[i], rs[i + 1], rs[i + 2]);
 }
 
 function tryUpgrade(el) {
@@ -3192,6 +3244,17 @@ class CustomElementRegistry {
 				const oa = ctor.observedAttributes;
 				if (oa !== undefined) d.observed = new Set(Array.from(oa, String));
 			}
+			const df = ctor.disabledFeatures;
+			const off = df === undefined ? [] : Array.from(df, String);
+			d.disableInternals = off.includes('internals');
+			d.disableShadow = off.includes('shadow');
+			d.formAssociated = !!ctor.formAssociated;
+			if (d.formAssociated) {
+				d.formAssociatedCb = cb('formAssociatedCallback');
+				d.formReset = cb('formResetCallback');
+				d.formDisabled = cb('formDisabledCallback');
+				d.formStateRestore = cb('formStateRestoreCallback');
+			}
 		} finally {
 			ceDefining = false;
 		}
@@ -3223,6 +3286,234 @@ class CustomElementRegistry {
 	upgrade(root) { upgradeIn(ref(root)); }
 }
 const customElements = Object.create(CustomElementRegistry.prototype);
+
+// ElementInternals, as HTML has it: internalsOf maps one to its element.
+// faceFiles holds the files of a form-associated custom element's
+// submission value, in its entries' order, and faceStates the state its
+// setFormValue gave.
+const internalsOf = S.internalsOf ??= new WeakMap();
+const faceFiles = S.faceFiles ??= new WeakMap();
+const faceStates = S.faceStates ??= new WeakMap();
+// faceValueHook gives the host a form-associated custom element's
+// submission value, as web.js sets it.
+let faceValueHook;
+class ElementInternals {
+	constructor() { illegal('ElementInternals'); }
+}
+{
+	const targetOf = i => {
+		const el = internalsOf.get(i);
+		if (!el) throw new TypeError('Illegal invocation');
+		return el;
+	};
+	// face is the element of internals i, which must be a form-associated
+	// custom element for what, as Blink's IsTargetFormAssociated has it.
+	const face = (i, what) => {
+		const el = targetOf(i);
+		if (!h.isFace(ref(el))) throw new DOMException(what + ': The target element is not a form-associated custom element.', 'NotSupportedError');
+		return el;
+	};
+	const reading = p => `Failed to read the '${p}' property from 'ElementInternals'`;
+	const running = m => `Failed to execute '${m}' on 'ElementInternals'`;
+	const needs1 = (n, m) => {
+		if (n < 1) throw new TypeError(`${running(m)}: 1 argument required, but only 0 present.`);
+	};
+	const labelLists = S.faceLabels ??= new WeakMap();
+	const stateSets = new WeakMap();
+	const aria = S.internalsAria ??= new WeakMap(); // ElementInternals → attribute → value
+	const ariaSet = (i, attr, v) => {
+		const el = targetOf(i);
+		let m = aria.get(i);
+		if (!m) aria.set(i, m = new Map());
+		if (v === null || v === undefined) m.delete(attr);
+		else m.set(attr, v = String(v));
+		h.setInternalsAria(ref(el), attr, v ?? null);
+	};
+	// The ValidityStateFlags members, in the order WebIDL reads a
+	// dictionary's, with their bits.
+	const flagBits = ['badInput', 'customError', 'patternMismatch', 'rangeOverflow', 'rangeUnderflow', 'stepMismatch', 'tooLong',
+		'tooShort', 'typeMismatch', 'valueMissing'].map(k => [k, 1 << ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
+		'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput', 'customError'].indexOf(k)]);
+	const value = v => v === null || v === undefined ? null : v instanceof g.File || v instanceof g.FormData ? v : String(v).toWellFormed();
+	const m = {
+		get form() { return wrap(h.formOwner(ref(face(this, reading('form'))))); },
+		get willValidate() { return h.willValidate(ref(face(this, reading('willValidate')))); },
+		get validity() { return validityState(face(this, reading('validity'))); },
+		get validationMessage() { return h.validationMessage(ref(face(this, reading('validationMessage')))); },
+		get labels() {
+			const el = face(this, reading('labels'));
+			const ls = labelsOf(el);
+			const c = labelLists.get(el);
+			if (c && c.ls.length === ls.length && c.ls.every((l, k) => l === ls[k])) return c.list;
+			const list = staticList(ls.map(ref), true);
+			labelLists.set(el, { ls, list });
+			return list;
+		},
+		get states() {
+			let s = stateSets.get(this);
+			if (!s) {
+				stateSets.set(this, s = Object.create(CustomStateSet.prototype));
+				stateSetOf.set(s, [targetOf(this), new Set()]);
+			}
+			return s;
+		},
+		get shadowRoot() { return wrap(h.shadowRoot(ref(targetOf(this)))); },
+	};
+	const ariaProp = (p, attr) => Object.defineProperty(m, p, {
+		...accessors({
+			get [p]() {
+				targetOf(this);
+				return aria.get(this)?.get(attr) ?? null;
+			},
+			set [p](v) { ariaSet(this, attr, v); },
+		}), enumerable: true,
+	});
+	const ariaName = p => p === 'role' ? 'role' : 'aria-' + p.slice(4).toLowerCase();
+	for (const p of ['role', 'ariaAtomic', 'ariaAutoComplete', 'ariaBusy', 'ariaBrailleLabel', 'ariaBrailleRoleDescription', 'ariaChecked',
+		'ariaColCount', 'ariaColIndex', 'ariaColSpan', 'ariaCurrent', 'ariaDescription', 'ariaDisabled', 'ariaExpanded', 'ariaHasPopup',
+		'ariaHidden', 'ariaInvalid', 'ariaKeyShortcuts', 'ariaLabel', 'ariaLevel', 'ariaLive', 'ariaModal', 'ariaMultiLine',
+		'ariaMultiSelectable', 'ariaOrientation', 'ariaPlaceholder', 'ariaPosInSet', 'ariaPressed', 'ariaReadOnly', 'ariaRelevant',
+		'ariaRequired', 'ariaRoleDescription', 'ariaRowCount', 'ariaRowIndex', 'ariaRowSpan', 'ariaSelected', 'ariaSetSize', 'ariaSort',
+		'ariaValueMax', 'ariaValueMin', 'ariaValueNow', 'ariaValueText'])
+		ariaProp(p, ariaName(p));
+	Object.assign(m, {
+		checkValidity() { return h.checkValidity(ref(face(this, running('checkValidity')))); },
+		reportValidity() { return h.reportValidity(ref(face(this, running('reportValidity')))); },
+		setFormValue(v, state = undefined) {
+			needs1(arguments.length, 'setFormValue');
+			v = value(v);
+			state = arguments.length > 1 ? value(state) : v;
+			const el = face(this, running('setFormValue'));
+			const list = v instanceof g.FormData;
+			const entries = v === null ? null : list ? [...g.FormData.prototype.entries.call(v)] : [['', v]];
+			faceFiles.set(el, entries ? entries.map(e => e[1]).filter(x => typeof x !== 'string') : []);
+			faceStates.set(el, state instanceof g.FormData ? [...g.FormData.prototype.entries.call(state)] : state);
+			faceValueHook(el, entries, list);
+		},
+		setValidity(flags, message = undefined, anchor = undefined) {
+			const what = running('setValidity');
+			needs1(arguments.length, 'setValidity');
+			if (flags !== null && flags !== undefined && typeof flags !== 'object' && typeof flags !== 'function')
+				throw new TypeError(`${what}: The provided value is not of type 'ValidityStateFlags'.`);
+			let bits = 0;
+			if (flags != null) for (const [k, b] of flagBits) if (flags[k]) bits |= b;
+			message = message === undefined ? '' : String(message);
+			if (anchor !== undefined && !(anchor instanceof HTMLElement)) throw new TypeError(`${what}: parameter 3 is not of type 'HTMLElement'.`);
+			const el = face(this, what);
+			if (bits && message === '')
+				throw new TypeError(`${what}: The second argument should not be empty if one or more flags in the first argument are true.`);
+			if (anchor !== undefined) {
+				let n = anchor;
+				while (n && n !== el) n = n.parentNode ?? (n instanceof ShadowRoot ? n.host : null);
+				if (!n) throw new DOMException(`${what}: The Element argument should be a shadow-including inclusive descendant of the target element.`, 'NotFoundError');
+			}
+			h.setFaceValidity(ref(el), bits, bits ? message : '');
+		},
+	});
+	for (const p of ['ariaColIndexText', 'ariaRowIndexText']) ariaProp(p, ariaName(p));
+	// The ARIA properties naming elements, each list the same array while
+	// the elements in it are.
+	const refs = S.internalsRefs ??= new WeakMap(); // ElementInternals → property → element or frozen list
+	const notElement = p => new TypeError(`Failed to set the '${p}' property on 'ElementInternals': Failed to convert value to 'Element'.`);
+	const refMap = i => {
+		targetOf(i);
+		let r = refs.get(i);
+		if (!r) refs.set(i, r = {});
+		return r;
+	};
+	Object.defineProperty(m, 'ariaActiveDescendantElement', {
+		...accessors({
+			get ariaActiveDescendantElement() { return refMap(this).ariaActiveDescendantElement ?? null; },
+			set ariaActiveDescendantElement(v) {
+				if (v !== null && v !== undefined && !(v instanceof Element)) throw notElement('ariaActiveDescendantElement');
+				refMap(this).ariaActiveDescendantElement = v ?? null;
+			},
+		}), enumerable: true,
+	});
+	for (const p of ['ariaControlsElements', 'ariaDescribedByElements', 'ariaDetailsElements', 'ariaErrorMessageElements',
+		'ariaFlowToElements', 'ariaLabelledByElements'])
+		Object.defineProperty(m, p, {
+			...accessors({
+				get [p]() { return refMap(this)[p] ?? null; },
+				set [p](v) {
+					const r = refMap(this);
+					if (v === null || v === undefined) {
+						r[p] = null;
+						return;
+					}
+					if (typeof v !== 'object' || typeof v[Symbol.iterator] !== 'function')
+						throw new TypeError(`Failed to set the '${p}' property on 'ElementInternals': The provided value cannot be converted to a sequence.`);
+					const els = [...v];
+					for (const e of els) if (!(e instanceof Element)) throw notElement(p);
+					r[p] = Object.freeze(els);
+				},
+			}), enumerable: true,
+		});
+	def(ElementInternals.prototype, m);
+}
+
+// labelsOf is the label elements in element el's tree whose labeled
+// control it is, in tree order.
+function labelsOf(el) {
+	const root = el.getRootNode();
+	const ls = root.querySelectorAll ? [...root.querySelectorAll('label')] : [];
+	if (root.localName === 'label') ls.unshift(root);
+	return ls.filter(l => l.control === el);
+}
+
+// A CustomStateSet holds the custom states of the element of the
+// ElementInternals it belongs to, which :state() matches; stateOf maps
+// one to its element and its states.
+const stateSetOf = new WeakMap();
+class CustomStateSet {
+	constructor() { illegal('CustomStateSet'); }
+}
+{
+	const st = (s, m, n = 1, got = n) => {
+		const v = stateSetOf.get(s);
+		if (!v) throw new TypeError('Illegal invocation');
+		if (got < n) throw new TypeError(`Failed to execute '${m}' on 'CustomStateSet': ${n} argument required, but only ${got} present.`);
+		return v;
+	};
+	const sync = (el, set) => h.setStates(ref(el), [...set]);
+	const m = {
+		get size() { return st(this)[1].size; },
+		add(v) {
+			const [el, set] = st(this, 'add', 1, arguments.length);
+			v = String(v);
+			if (!set.has(v)) {
+				set.add(v);
+				sync(el, set);
+			}
+			return this;
+		},
+		clear() {
+			const [el, set] = st(this);
+			if (set.size) {
+				set.clear();
+				sync(el, set);
+			}
+		},
+		delete(v) {
+			const [el, set] = st(this, 'delete', 1, arguments.length);
+			const had = set.delete(String(v));
+			if (had) sync(el, set);
+			return had;
+		},
+		entries() { return st(this)[1].entries(); },
+		forEach(fn, self = undefined) {
+			const [, set] = st(this, 'forEach', 1, arguments.length);
+			if (typeof fn !== 'function') throw new TypeError("Failed to execute 'forEach' on 'CustomStateSet': The callback provided as parameter 1 is not a function.");
+			for (const v of set) fn.call(self, v, v, this);
+		},
+		has(v) { return st(this, 'has', 1, arguments.length)[1].has(String(v)); },
+		keys: null,
+		values() { return st(this)[1].values(); },
+	};
+	m.keys = m.values;
+	def(CustomStateSet.prototype, m);
+	Object.defineProperty(CustomStateSet.prototype, Symbol.iterator, method(m.values));
+}
 
 // leavingCustom is the custom elements in the trees of nodes rs that are
 // in the document, which leave it if rs do.
@@ -3276,29 +3567,21 @@ class HTMLElement extends Element {
 		Object.setPrototypeOf(el, new.target.prototype);
 		ceDefOf.set(el, d);
 		h.define(ref(el));
+		if (d.formAssociated) faceMade(el);
 		return el;
 	}
 	attachInternals() {
-		const d = ceDefOf.get(this);
-		if (!d || d.localName !== d.name)
-			throw new DOMException("Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to non-custom elements.", 'NotSupportedError');
-		if (internals.has(this))
-			throw new DOMException("Failed to execute 'attachInternals' on 'HTMLElement': ElementInternals for the specified element was already attached.", 'NotSupportedError');
-		const el = this;
-		const i = {
-			get shadowRoot() { return wrap(h.shadowRoot(ref(el))); },
-			get form() { return el.closest('form'); },
-			get labels() { return staticList([], true); },
-			get states() { return states; },
-			get willValidate() { return false; },
-			get validity() { return { valid: true }; },
-			get validationMessage() { return ''; },
-			setFormValue() {},
-			setValidity() {},
-			checkValidity: () => true,
-			reportValidity: () => true,
-		};
-		const states = new Set();
+		const fail = m => new DOMException("Failed to execute 'attachInternals' on 'HTMLElement': " + m, 'NotSupportedError');
+		const own = ceDefOf.get(this);
+		if (own && own.localName !== own.name) throw fail('Unable to attach ElementInternals to a customized built-in element.');
+		const d = this.namespaceURI === xhtml ? ceDefs.get(this.localName) : undefined;
+		if (!d || d.localName !== d.name) throw fail('Unable to attach ElementInternals to non-custom elements.');
+		if (d.disableInternals) throw fail('ElementInternals is disabled by disabledFeature static field.');
+		if (internals.has(this)) throw fail('ElementInternals for the specified element was already attached.');
+		if (!own && !d.stack.some(t => t.el === this))
+			throw fail('The attachInternals() function cannot be called prior to the execution of the custom element constructor.');
+		const i = Object.create(ElementInternals.prototype);
+		internalsOf.set(i, this);
 		internals.set(this, i);
 		return i;
 	}
@@ -4441,8 +4724,14 @@ const htmlClassOf = name => {
 	on(['Label'], {
 		get control() {
 			const f = this.getAttribute('for');
-			const c = f !== null ? document.getElementById(f) : this.querySelector('button, input:not([type=hidden i]), meter, output, progress, select, textarea');
-			return c && /^(button|input|meter|output|progress|select|textarea)$/.test(c.localName) && !(c.localName === 'input' && c.type === 'hidden') ? c : null;
+			// Form-associated custom elements are labelable too.
+			const face = c => facesMade && h.isFace(ref(c));
+			let c;
+			if (f !== null) c = document.getElementById(f);
+			else if (!facesMade) c = this.querySelector('button, input:not([type=hidden i]), meter, output, progress, select, textarea');
+			else c = [...this.querySelectorAll('*')].find(e => face(e) || /^(button|input|meter|output|progress|select|textarea)$/.test(e.localName) &&
+				e.namespaceURI === xhtml && !(e.localName === 'input' && e.type === 'hidden'));
+			return c && (face(c) || /^(button|input|meter|output|progress|select|textarea)$/.test(c.localName) && !(c.localName === 'input' && c.type === 'hidden')) ? c : null;
 		},
 		get form() { return this.control?.form ?? null; },
 	});
@@ -11239,7 +11528,7 @@ const globals = {
 	DragEvent, TransitionEvent, AnimationEvent, ContentVisibilityAutoStateChangeEvent, DataTransfer, DataTransferItem, DataTransferItemList, FileList, DOMImplementation, DOMParser, XMLSerializer, Window,
 	FocusEvent, InputEvent, SubmitEvent, ErrorEvent, Node, Attr, NamedNodeMap, CharacterData, Text, Comment, CDATASection, ProcessingInstruction, DocumentType,
 	DocumentFragment, Element, HTMLElement, SVGElement, MathMLElement, Document, DOMException, QuotaExceededError, DOMTokenList,
-	CSSStyleDeclaration, NodeList, HTMLCollection, HTMLOptionsCollection, HTMLFormControlsCollection, RadioNodeList, ValidityState, HTMLAllCollection, DOMRect, DOMRectReadOnly, DOMRectList, DOMPoint, DOMPointReadOnly, DOMQuad, SVGPoint, AbortController, AbortSignal, CSS, HTMLDocument, XMLDocument,
+	CSSStyleDeclaration, NodeList, HTMLCollection, HTMLOptionsCollection, HTMLFormControlsCollection, RadioNodeList, ValidityState, ElementInternals, CustomStateSet, HTMLAllCollection, DOMRect, DOMRectReadOnly, DOMRectList, DOMPoint, DOMPointReadOnly, DOMQuad, SVGPoint, AbortController, AbortSignal, CSS, HTMLDocument, XMLDocument,
 	NodeFilter, TreeWalker, NodeIterator, XPathResult, XPathExpression, XPathEvaluator, StyleSheet, CSSStyleSheet, ShadowRoot, customElements, CustomElementRegistry,
 	AbstractRange, Range, StaticRange, Selection, CaretPosition, PromiseRejectionEvent, IdleDeadline,
 	TaskController, TaskSignal, TaskPriorityChangeEvent, Scheduler, Scheduling, TimeRanges, DOMStringMap,
@@ -11333,34 +11622,47 @@ for (const type of bodyHandlers)
 		const a = h.ns(n) === 'http://www.w3.org/1999/xhtml' ? String(name).toLowerCase() : String(name);
 		return d.observed.has(a) ? [el, d, a] : null;
 	};
+	// A node moved is taken out of its parent first, which resets the form
+	// owners of the form-associated custom elements in it.
+	const moving = c => facesMade && h.type(c) !== 11 && h.parent(c) ? faceChanges(c) : [];
+	// Attributes that change form owners or disabledness.
+	const faceAttr = name => facesMade && /^(disabled|form|id)$/i.test(name);
 	Object.assign(h, {
 		insert(p, c, before) {
 			if (!ceDefs.size) return insert(p, c, before);
 			const ks = inserted(c);
 			const gone = leavingCustom(ks);
+			const out = moving(c);
 			insert(p, c, before);
 			disconnected(gone);
+			faceReact(out);
 			connected(ks);
+			if (facesMade) faceReact(faceChanges());
 		},
 		remove(p, c) {
 			if (!ceDefs.size) return remove(p, c);
 			const gone = leavingCustom([c]);
 			remove(p, c);
 			disconnected(gone);
+			if (facesMade) faceReact(faceChanges());
 		},
 		replace(p, c, old) {
 			if (!ceDefs.size) return replace(p, c, old);
 			const ks = inserted(c);
 			const gone = leavingCustom(c === old ? ks : [old, ...ks]);
+			const out = moving(c);
 			replace(p, c, old);
 			disconnected(gone);
+			faceReact(out);
 			connected(ks);
+			if (facesMade) faceReact(faceChanges());
 		},
 		setText(n, v) {
 			if (!ceDefs.size) return setText(n, v);
 			const gone = leavingCustom(kids(n));
 			setText(n, v);
 			disconnected(gone);
+			if (facesMade) faceReact(faceChanges());
 		},
 		setInnerHTML(n, v, run, shadows) {
 			if (!ceDefs.size) return setInnerHTML(n, v, run, shadows);
@@ -11369,20 +11671,31 @@ for (const type of bodyHandlers)
 			setInnerHTML(n, v, run, shadows);
 			disconnected(gone);
 			if (t === n) for (const k of kids(t)) upgradeIn(k);
+			if (facesMade) faceReact(faceChanges());
 		},
 		setAttr(n, name, v) {
 			const o = observed(n, name);
-			if (!o) return setAttr(n, name, v);
+			if (!o) {
+				setAttr(n, name, v);
+				if (faceAttr(name)) faceReact(faceChanges());
+				return;
+			}
 			const old = h.getAttr(n, name);
 			setAttr(n, name, v);
 			reaction(o[0], o[1].attributeChanged, [o[2], old, h.getAttr(n, name)]);
+			if (faceAttr(name)) faceReact(faceChanges());
 		},
 		removeAttr(n, name) {
 			const o = observed(n, name);
-			if (!o) return removeAttr(n, name);
+			if (!o) {
+				removeAttr(n, name);
+				if (faceAttr(name)) faceReact(faceChanges());
+				return;
+			}
 			const old = h.getAttr(n, name);
 			removeAttr(n, name);
 			if (old !== null) reaction(o[0], o[1].attributeChanged, [o[2], old, null]);
+			if (faceAttr(name)) faceReact(faceChanges());
 		},
 		clone(r, deep) {
 			const c = clone(r, deep);
@@ -11451,7 +11764,8 @@ return {
 		wrap, AbortController, weak, deref, scheduler, scheduling, eventCounts, host: h, ref: o => refs.get(o) || 0, declarations: declProxy, declBlock, declText: blockText,
 		peek: r => nodes.get(r) || (loose.has(r) ? deref(loose.get(r)) : undefined),
 		onLink: f => { linkHook = f; },
-		filesOf: input => pickedFiles(input).list,
+		filesOf: el => faceFiles.get(el) ?? pickedFiles(el).list,
+		onFaceValue: f => { faceValueHook = f; },
 		onFiles: f => { filesHook = f; },
 		onImage: f => { imageHook = f; },
 		// onLoadDelay gives what reports whether something delays the
@@ -11493,6 +11807,12 @@ return {
 	bindInline: r => bindInline(wrap(r)),
 	linked: r => linkHook?.(wrap(r)),
 	imaged: r => imageHook?.(wrap(r)),
+	// faceReset runs the formResetCallback of form-associated custom
+	// element r, which its form reset.
+	faceReset: r => {
+		const el = wrap(r), d = ceDefOf.get(el);
+		if (d?.formReset) reaction(el, d.formReset, []);
+	},
 	loadDelayed: own => !!loadDelayHook?.(own),
 	// pattern matches value v against pattern attribute p as Chrome does,
 	// with the v flag and anchored, with the engine's own RegExp and exec:

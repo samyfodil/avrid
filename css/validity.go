@@ -28,11 +28,12 @@ const (
 )
 
 // WillValidate reports whether element e is a candidate for constraint
-// validation, as Blink's willValidate has it: an input, select, text area
-// or submit button, neither disabled, read-only nor in a datalist, an
-// input of a type with a value to check.
+// validation, as Blink's willValidate has it: an input, select, text area,
+// submit button or form-associated custom element, neither disabled,
+// read-only nor in a datalist, an input of a type with a value to check.
 func WillValidate(d *dom.Document, e dom.Ref) bool {
 	switch {
+	case d.FormAssociated(e):
 	case d.IsHTML(e, dom.TagInput):
 		switch d.TypeOf(e) {
 		case dom.InputHidden, dom.InputButton, dom.InputReset, dom.InputImage:
@@ -76,6 +77,10 @@ func mutable(d *dom.Document, e dom.Ref) bool {
 // hang on whether it is a candidate for constraint validation, but for a
 // text area's lengths.
 func ValidityOf(d *dom.Document, e dom.Ref) Validity {
+	if d.FormAssociated(e) {
+		v, _ := d.FaceValidity(e)
+		return Validity(v)
+	}
 	var v Validity
 	if d.CustomValidity(e) != "" {
 		v |= CustomError
@@ -359,6 +364,11 @@ func validEmail(a []byte) bool {
 // validation, else its custom error's, else that of the first state it
 // suffers from, in Chrome's en-US strings.
 func ValidationMessage(d *dom.Document, e dom.Ref) string {
+	if d.FormAssociated(e) {
+		// ElementInternals' message, candidate or not, as Chrome gives it.
+		_, m := d.FaceValidity(e)
+		return m
+	}
 	if !WillValidate(d, e) {
 		return ""
 	}
@@ -583,6 +593,10 @@ func validState(d *dom.Document, e dom.Ref) int {
 		for k := d.FirstChild(e); k != 0 && ok; k = nextUnder(d, k, e) {
 			ok = !listed(d, k) || !WillValidate(d, k) || ValidityOf(d, k) == 0
 		}
+	case d.FormAssociated(e):
+		// Blink's HTMLElement::MatchesValidityPseudoClasses: a
+		// form-associated custom element that is no candidate is valid.
+		ok = !WillValidate(d, e) || ValidityOf(d, e) == 0
 	case WillValidate(d, e):
 		ok = ValidityOf(d, e) == 0
 	default:
@@ -601,5 +615,5 @@ func listed(d *dom.Document, e dom.Ref) bool {
 		d.IsHTML(e, dom.TagObject):
 		return true
 	}
-	return false
+	return d.FormAssociated(e)
 }

@@ -621,9 +621,14 @@ func (m *Matcher) pseudo(s *Sel, e dom.Ref) bool {
 			return m.has(e, "selected")
 		}
 		return false
-	case PseudoValid:
-		return Valid(d, e)
-	case PseudoInvalid:
+	case PseudoValid, PseudoInvalid:
+		if d.FormAssociated(e) {
+			// Its validity is its ElementInternals', not its attributes'.
+			m.Positional = true
+		}
+		if s.Op == PseudoValid {
+			return Valid(d, e)
+		}
 		return Invalid(d, e)
 	case PseudoUserValid, PseudoUserInvalid:
 		if !m.isHTML(e, dom.TagInput) && !m.isHTML(e, dom.TagSelect) && !m.isHTML(e, dom.TagTextarea) ||
@@ -682,6 +687,11 @@ func (m *Matcher) pseudo(s *Sel, e dom.Ref) bool {
 			}
 		}
 		return false
+	case PseudoState:
+		// A sibling of the same attributes may have other states.
+		m.Positional = true
+		t := (*Token)(m.Mem.Ptr(s.Name))
+		return d.HasCustomState(e, Text(m.Mem, t))
 	case PseudoTarget:
 		m.Positional = true
 		return e == d.Target
@@ -775,7 +785,7 @@ func (m *Matcher) canDisable(e dom.Ref) bool {
 		dom.TagFieldset:
 		return true
 	}
-	return false
+	return m.Doc.FormAssociated(e)
 }
 
 // Disabled reports whether form control e matches :disabled.

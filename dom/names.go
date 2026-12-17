@@ -143,13 +143,18 @@ func (d *Document) HasFormName(name string) bool {
 }
 
 // controlName is the name of HTML button, fieldset, input, output, select
-// or textarea element n, which only forms look up.
+// or textarea element n, or of form-associated custom element n, which
+// only forms look up.
 func (d *Document) controlName(n Ref) []byte {
 	if d.Kind(n) != KindElement || d.NS(n) != NSHTML {
 		return nil
 	}
 	switch d.Tag(n) {
 	case TagButton, TagFieldset, TagInput, TagOutput, TagSelect, TagTextarea:
+		name, _ := d.Attr(n, "name")
+		return name
+	}
+	if d.FormAssociated(n) {
 		name, _ := d.Attr(n, "name")
 		return name
 	}
