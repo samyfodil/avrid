@@ -13,6 +13,7 @@ td { padding: 0 }
 .w { word-break: break-word }
 .all { word-break: break-all }
 .keep { word-break: keep-all }
+.fl::first-line { font-size: 22px; font-weight: bold }
 </style>
 <div class="c a" id=a1>Supercalifragilisticexpialidocious word</div>
 <div class="c b" id=b1>Supercalifragilisticexpialidocious word</div>
@@ -72,6 +73,8 @@ td { padding: 0 }
 <div class=c contenteditable=plaintext-only id=h27>Supercalifragilisticexpialidocious word</div>
 <div class=c contenteditable=false id=h28>Supercalifragilisticexpialidocious word</div>
 <div class=c contenteditable style="overflow-wrap:normal" id=h29>Supercalifragilisticexpialidocious word</div>
+<div class="c a fl" id=h30>Supercalifragilisticexpialidocious word</div>
+<div class="c all fl" id=h31>The quick brown fox jumps over the lazy dog</div>
 <script>
 const log = [];
 window.result = () => log.join('\n');

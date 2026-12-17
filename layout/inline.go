@@ -1291,10 +1291,10 @@ func (l *liner) breakInside() bool {
 		l.chunkW = max(l.chunkW, f.x+f.w)
 	}
 	l.commit()
-	l.flushCommitted()
 	for _, f := range tail {
 		l.add(f)
 	}
+	l.flushCommitted()
 	return true
 }
 
@@ -1477,6 +1477,14 @@ func (l *liner) endFirstLine() {
 			f.style = it.style
 			switch f.kind {
 			case itemWord:
+				if f.n < it.n && f.n > 0 {
+					// The rest of a word broken inside on the first
+					// line: as many bytes from the end of its text.
+					f.text = it.text + pagemem.Ref(it.n-f.n)
+					f.ctx = e.wordContext(int(f.src)) &^ spaceBefore
+					f.w = e.measureCtx(e.bytes(f.text, f.n), s, f.ctx)
+					break
+				}
 				f.text, f.n = it.text, it.n
 				f.w, f.ctx = e.wordWidth(int(f.src), it), e.wordContext(int(f.src))
 			case itemSpace:
