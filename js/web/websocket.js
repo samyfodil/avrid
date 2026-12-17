@@ -206,5 +206,255 @@ function happened(ws, s, kind, sent, a, b, c, d) {
 	}
 }
 
-return { WebSocket };
+// closeArgs is the close code and reason that code and reason, as a
+// WebSocketCloseInfo or WebSocketErrorOptions gives them, ask for, which
+// failed tells of: 1005 for no code.
+const closeArgs = (code, reason, failed) => {
+	let c = code === undefined ? null : clamp(code), r = reason === undefined ? '' : usv(reason);
+	if (c !== null && c !== 1000 && (c < 3000 || c > 4999))
+		throw new DOMException(failed + `The close code must be either 1000, or between 3000 and 4999. ${c} is neither.`, 'InvalidAccessError');
+	if (utf8(r) > 123) throw new DOMException(failed + 'The close reason must not be greater than 123 UTF-8 bytes.', 'SyntaxError');
+	if (c === null && r !== '') c = 1000;
+	return [c, r];
+};
+const dictionary = (v, failed, type) => {
+	if (v === undefined || v === null) return {};
+	if (typeof v !== 'object' && typeof v !== 'function') throw new TypeError(failed + `The provided value is not of type '${type}'.`);
+	return v;
+};
+
+const errors = new WeakMap();
+const errorOf = e => errors.get(e) ?? (() => { throw new TypeError('Illegal invocation'); })();
+class WebSocketError extends DOMException {
+	constructor(message = undefined, init = undefined) {
+		const failed = "Failed to construct 'WebSocketError': ";
+		const o = dictionary(init, failed, 'WebSocketErrorOptions');
+		const [code, reason] = closeArgs(o.closeCode, o.reason, failed);
+		super(message === undefined ? '' : String(message), 'WebSocketError');
+		errors.set(this, { code, reason });
+	}
+	get closeCode() { return errorOf(this).code; }
+	get reason() { return errorOf(this).reason; }
+}
+Object.defineProperty(WebSocketError, 'length', { value: 0 });
+// unclean is the error of a socket that closed uncleanly, with a code
+// scripts may not give.
+const unclean = () => {
+	const e = new WebSocketError('WebSocket was not cleanly closed.');
+	errors.get(e).code = 1006;
+	return e;
+};
+
+const streams = new WeakMap();
+const stream = o => streams.get(o) ?? (() => { throw new TypeError('Illegal invocation'); })();
+class WebSocketStream {
+	constructor(url, options = undefined) {
+		const failed = "Failed to construct 'WebSocketStream': ";
+		needs('WebSocketStream', 1, arguments.length);
+		const href = usv(url);
+		const o = dictionary(options, failed, 'WebSocketStreamOptions');
+		let list = [];
+		const protocols = o.protocols;
+		if (protocols !== undefined) {
+			if (protocols === null || typeof protocols !== 'object' && typeof protocols !== 'function' || typeof protocols[Symbol.iterator] !== 'function')
+				throw new TypeError(failed + "Failed to read the 'protocols' property from 'WebSocketStreamOptions': The provided value cannot be converted to a sequence.");
+			list = [...protocols].map(p => usv(p));
+		}
+		const signal = o.signal;
+		if (signal !== undefined && !(signal instanceof g.AbortSignal))
+			throw new TypeError(failed + "Failed to read the 'signal' property from 'WebSocketStreamOptions': Failed to convert value to 'AbortSignal'.");
+		let u;
+		try {
+			u = new g.URL(href, h.base());
+		} catch {
+			throw new DOMException(failed + `The URL '${href}' is invalid.`, 'SyntaxError');
+		}
+		if (u.protocol === 'http:') u.protocol = 'ws:';
+		else if (u.protocol === 'https:') u.protocol = 'wss:';
+		if (u.protocol !== 'ws:' && u.protocol !== 'wss:')
+			throw new DOMException(failed + `The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${u.protocol.slice(0, -1)}' is not allowed.`, 'SyntaxError');
+		const hash = u.href.indexOf('#');
+		if (hash >= 0)
+			throw new DOMException(failed + `The URL contains a fragment identifier ('${u.href.slice(hash + 1)}'). Fragment identifiers are not allowed in WebSocket URLs.`, 'SyntaxError');
+		for (const p of list)
+			if (!validProtocol(p)) throw new DOMException(failed + `The subprotocol '${escaped(p)}' is invalid.`, 'SyntaxError');
+		const seen = new Set();
+		for (const p of list) {
+			if (seen.has(p)) throw new DOMException(failed + `The subprotocol '${escaped(p)}' is duplicated.`, 'SyntaxError');
+			seen.add(p);
+		}
+		if (u.protocol === 'ws:' && g.location.protocol === 'https:' && !trustworthy(u))
+			throw new DOMException(failed + 'An insecure WebSocket connection may not be initiated from a page loaded over HTTPS.', 'SecurityError');
+		const s = { url: u.href, state: CONNECTING, written: 0, sent: 0, writes: [] };
+		streams.set(this, s);
+		const handled = p => {
+			p.catch(() => {});
+			return p;
+		};
+		s.opened = handled(new Promise((res, rej) => {
+			s.open = res;
+			s.openFailed = rej;
+		}));
+		s.closed = handled(new Promise((res, rej) => {
+			s.close = res;
+			s.closeFailed = rej;
+		}));
+		if (signal?.aborted) {
+			s.state = CLOSED;
+			const e = new DOMException('WebSocket handshake was aborted', 'AbortError');
+			s.openFailed(e);
+			s.closeFailed(e);
+			return;
+		}
+		s.id = h.wsOpen(u.href, list, (kind, sent, a, b, c, d) => streamHappened(s, kind, sent, a, b, c, d));
+		signal?.addEventListener('abort', () => {
+			if (s.state !== CONNECTING) return;
+			s.state = CLOSED;
+			s.abortedBy = new DOMException('WebSocket handshake was aborted', 'AbortError');
+			h.wsAbort(s.id, 1005, '');
+			s.openFailed(s.abortedBy);
+			s.closeFailed(s.abortedBy);
+		});
+	}
+	get url() { return stream(this).url; }
+	get opened() { return stream(this).opened; }
+	get closed() { return stream(this).closed; }
+	close(closeInfo = undefined) {
+		const s = stream(this);
+		const failed = "Failed to execute 'close' on 'WebSocketStream': ";
+		const o = dictionary(closeInfo, failed, 'WebSocketCloseInfo');
+		const [code, reason] = closeArgs(o.closeCode, o.reason, failed);
+		closeStream(s, code, reason);
+	}
+}
+
+// closeStream starts closing the socket of stream s with code, null for
+// no status, and reason.
+function closeStream(s, code, reason) {
+	if (s.state === CLOSING || s.state === CLOSED) return;
+	if (s.state === CONNECTING) {
+		s.state = CLOSING;
+		s.aborted = true;
+		h.wsAbort(s.id, code ?? 1005, reason);
+		return;
+	}
+	s.state = CLOSING;
+	h.wsClose(s.id, code ?? 1005, reason);
+}
+
+// closeReason is the close code and reason a stream's cancel or abort
+// reason asks for.
+const closeReason = e => {
+	const v = e !== null && typeof e === 'object' ? errors.get(e) : undefined;
+	return v ? [v.code, v.reason] : [null, ''];
+};
+
+// streamOpened makes the readable and writable of stream s, opened with
+// protocol and extensions.
+function streamOpened(s, protocol, extensions) {
+	const readable = new g.ReadableStream({
+		start: c => {
+			s.reader = c;
+		},
+		cancel: e => {
+			s.reader = null;
+			closeStream(s, ...closeReason(e));
+		},
+	});
+	const writable = new g.WritableStream({
+		start: c => {
+			s.writer = c;
+		},
+		write: chunk => {
+			if (s.state !== OPEN) return Promise.reject(new DOMException('Cannot write to a closed WebSocketStream.', 'InvalidStateError'));
+			let out;
+			if (isBuffer(chunk)) out = chunk.slice(0);
+			else if (ArrayBuffer.isView(chunk)) out = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice().buffer;
+			else out = usv(chunk);
+			s.written += typeof out === 'string' ? utf8(out) : out.byteLength;
+			h.wsSend(s.id, out);
+			if (s.sent >= s.written) return;
+			return new Promise(res => s.writes.push({ end: s.written, res }));
+		},
+		close: () => closeStream(s, null, ''),
+		abort: e => closeStream(s, ...closeReason(e)),
+	});
+	s.open({ extensions, protocol, readable, writable });
+}
+
+// streamClosed settles stream s, its socket closed with code and reason,
+// cleanly or not.
+function streamClosed(s, code, reason, clean) {
+	s.state = CLOSED;
+	if (!s.wasOpen) {
+		s.openFailed(new WebSocketError('WebSocket closed before handshake complete.'));
+		s.closeFailed(unclean());
+		return;
+	}
+	const writeError = new DOMException('Cannot write to a closed WebSocketStream.', 'InvalidStateError');
+	for (const w of s.writes.splice(0)) w.res();
+	if (clean) {
+		try {
+			s.reader?.close();
+		} catch {}
+		try {
+			s.writer?.error(writeError);
+		} catch {}
+		s.close({ closeCode: code, reason });
+		return;
+	}
+	const e = unclean();
+	try {
+		s.reader?.error(e);
+	} catch {}
+	try {
+		s.writer?.error(writeError);
+	} catch {}
+	s.closeFailed(e);
+}
+
+function streamHappened(s, kind, sent, a, b, c, d) {
+	s.sent += sent;
+	while (s.writes.length && s.writes[0].end <= s.sent) s.writes.shift().res();
+	if (s.abortedBy) return;
+	switch (kind) {
+	case 'open':
+		if (s.state !== CONNECTING) return;
+		s.state = OPEN;
+		s.wasOpen = true;
+		streamOpened(s, a, b);
+		return;
+	case 'message':
+		if (s.state !== OPEN && s.state !== CLOSING || !s.reader) return;
+		try {
+			s.reader.enqueue(a);
+		} catch {}
+		return;
+	case 'closing':
+		if (s.state === OPEN) s.state = CLOSING;
+		return;
+	case 'closed':
+		streamClosed(s, a, b, c && !d);
+		return;
+	case 'close': {
+		if (s.state === CLOSED) return;
+		streamClosed(s, a, b, c && !d && a !== 1006);
+	}
+	}
+}
+// The prototypes' members in Chrome's order.
+const order = (p, keys) => {
+	for (const k of keys) {
+		const d = Object.getOwnPropertyDescriptor(p, k);
+		delete p[k];
+		if (k !== 'constructor') d.enumerable = true;
+		Object.defineProperty(p, k, d);
+	}
+};
+order(WebSocketStream.prototype, ['url', 'opened', 'closed', 'close', 'constructor']);
+order(WebSocketError.prototype, ['closeCode', 'reason', 'constructor']);
+for (const C of [WebSocketStream, WebSocketError])
+	Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+
+return { WebSocket, WebSocketStream, WebSocketError };
 })

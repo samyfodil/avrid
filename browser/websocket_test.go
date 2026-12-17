@@ -190,6 +190,17 @@ func TestWebSocket(t *testing.T) {
 	compareLines(t, "websocket", strings.ReplaceAll(got, strings.TrimPrefix(srv.URL, "http://"), "127.0.0.1:48784"))
 }
 
+// TestWebSocketStream checks WebSocketStream and WebSocketError against
+// Chrome 143: their interfaces, their errors, messages both ways through
+// the streams, and how the socket opens, fails and closes, at either
+// end's asking, through the streams or an abort signal.
+func TestWebSocketStream(t *testing.T) {
+	result := make(chan string, 1)
+	srv := httptest.NewServer(pageServer(t, "wsstream", result))
+	defer srv.Close()
+	compareLines(t, "wsstream", pageResult(t, srv.URL+"/", result))
+}
+
 // TestWebSocketHandshake checks the handshake a page's WebSocket sends,
 // against the one Chrome 143 sends, header for header in its order, with
 // the page's cookies, and the cookies kept from the server's answer.

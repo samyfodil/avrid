@@ -23,7 +23,8 @@ of its own.
   images.
 - **Scripts.** The DOM, events and input, custom elements and shadow DOM, ES modules with import
   maps and JSON modules, dedicated workers and messaging, `fetch`, XHR and streams, WebSockets
-  and EventSource, IndexedDB, the Cache API, the origin private file system, Web Locks, the
+  (with `WebSocketStream`, which keeps reading while its readable is full, where Chrome waits)
+  and EventSource, URLPattern, IndexedDB, the Cache API, the origin private file system, Web Locks, the
   Cookie Store API, canvas 2D, WebGL, WebGPU, WebAssembly, Web Animations, the navigation API,
   Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
   contentful paint, element, layout shift, event and long animation frame entries).
@@ -62,7 +63,7 @@ animation a script paused is cancelled when `animation-name` stops naming it, wh
 keeps it.
 
 Not implemented yet: CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
-the animated values), `WebSocketStream`, service workers, shared workers, Media Source Extensions
+the animated values), service workers, shared workers, Media Source Extensions
 and media playback, Web Audio, WebRTC and the Payment Request API.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the

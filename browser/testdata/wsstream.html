@@ -1,0 +1,213 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>wsstream</title>
+<script>
+const out = [];
+const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v)).join(' '));
+const err = e => e instanceof Error || e instanceof DOMException
+	? `${e.constructor.name} ${e.name}: ${e.message}` + ('closeCode' in e ? ` ${e.closeCode} ${JSON.stringify(e.reason)}` : '')
+	: 'value ' + JSON.stringify(e);
+const at = 'ws://' + location.host;
+const data = d => typeof d === 'string' ? 'string ' + JSON.stringify(d) : Object.prototype.toString.call(d) + ' ' + [...new Uint8Array(d.buffer ?? d)];
+const settle = p => p.then(v => 'ok ' + JSON.stringify(v), e => 'rejects ' + err(e));
+const info = o => o && typeof o === 'object' ? Object.keys(o).join() + ' ' + JSON.stringify(o.protocol) + ' ' + JSON.stringify(o.extensions)
+	+ ' ' + Object.prototype.toString.call(o.readable) + ' ' + Object.prototype.toString.call(o.writable) : String(o);
+const names = o => Object.getOwnPropertyNames(o).join();
+const tick = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+	log('typeof', typeof WebSocketStream, typeof WebSocketError);
+	log('proto', names(WebSocketStream.prototype), WebSocketStream.length, names(WebSocketStream));
+	log('errproto', names(WebSocketError.prototype), WebSocketError.length, Object.getPrototypeOf(WebSocketError.prototype) === DOMException.prototype);
+	for (const k of ['url', 'opened', 'closed', 'close']) {
+		const d = Object.getOwnPropertyDescriptor(WebSocketStream.prototype, k);
+		log('desc', k, typeof d.get, typeof d.value, d.enumerable, d.configurable);
+	}
+	for (const [label, f] of [
+		['no args', () => new WebSocketStream()],
+		['bad url', () => new WebSocketStream('ws://[bad')],
+		['ftp', () => new WebSocketStream('ftp://example.com/')],
+		['fragment', () => new WebSocketStream(at + '/ws/echo#frag')],
+		['bad protocol', () => new WebSocketStream(at + '/ws/echo', { protocols: ['a b'] })],
+		['duplicate protocol', () => new WebSocketStream(at + '/ws/echo', { protocols: ['chat', 'chat'] })],
+		['string protocols', () => new WebSocketStream(at + '/ws/echo', { protocols: 'chat' })],
+		['options not object', () => new WebSocketStream(at + '/ws/echo', 5)],
+		['bad signal', () => new WebSocketStream(at + '/ws/echo', { signal: {} })],
+		['call', () => WebSocketStream(at + '/ws/echo')],
+		['error code 999', () => new WebSocketError('m', { closeCode: 999 })],
+		['error code 1000', () => new WebSocketError('m', { closeCode: 1000 })],
+		['error code 3000', () => new WebSocketError('m', { closeCode: 3000, reason: 'r' })],
+		['error reason only', () => new WebSocketError('m', { reason: 'r' })],
+		['error long reason', () => new WebSocketError('m', { closeCode: 3000, reason: 'x'.repeat(124) })],
+		['error default', () => new WebSocketError()],
+		['error call', () => WebSocketError('m')],
+	]) {
+		try {
+			const v = f();
+			log(label, 'made', Object.prototype.toString.call(v), v instanceof WebSocketError ? `${v.name} ${JSON.stringify(v.message)} ${v.closeCode} ${JSON.stringify(v.reason)} ${v.code}` : '');
+		} catch (e) {
+			log(label, err(e));
+		}
+	}
+	try {
+		WebSocketStream.prototype.url;
+	} catch (e) {
+		log('proto url', err(e));
+	}
+
+	// echo, text and binary both ways.
+	{
+		const ws = new WebSocketStream(at + '/ws/echo', { protocols: ['chat'] });
+		log('url', ws.url.replace(location.host, 'HOST'), ws.opened === ws.opened);
+		const o = await ws.opened;
+		log('opened', info(o));
+		const w = o.writable.getWriter(), r = o.readable.getReader();
+		for (const v of ['hi', new Uint8Array([1, 2, 3]), new Uint8Array([9, 8, 7, 6]).buffer, new DataView(new Uint8Array([5, 6]).buffer), new Uint16Array([258])]) {
+			await w.write(v);
+			const { value, done } = await r.read();
+			log('echo', done, data(value));
+		}
+		try {
+			await w.write(5);
+			log('write 5', data((await r.read()).value));
+		} catch (e) {
+			log('write 5', err(e));
+		}
+		try {
+			await w.write({ toString: () => 'obj' });
+			log('write obj', data((await r.read()).value));
+		} catch (e) {
+			log('write obj', err(e));
+		}
+		try {
+			await w.write(new Blob(['b']));
+			log('write blob', data((await r.read()).value));
+		} catch (e) {
+			log('write blob', err(e));
+		}
+		for (const [label, a] of [['code 999', { closeCode: 999 }], ['code reason', { reason: 'r' }], ['long', { closeCode: 1000, reason: 'x'.repeat(124) }]]) {
+			try {
+				ws.close(a);
+				log('close', label, 'ok');
+			} catch (e) {
+				log('close', label, err(e));
+			}
+		}
+		ws.close({ closeCode: 1000, reason: 'done' });
+		log('closed', await settle(ws.closed));
+		log('read after', await settle(r.read()));
+		log('write after', await settle(w.write('x')));
+	}
+
+	// server messages.
+	{
+		const ws = new WebSocketStream(at + '/ws/hello', { protocols: ['chat'] });
+		const o = await ws.opened;
+		const r = o.readable.getReader();
+		for (let i = 0; i < 3; i++) log('hello', data((await r.read()).value));
+		ws.close();
+		log('hello closed', await settle(ws.closed));
+	}
+
+	// server closes.
+	{
+		const ws = new WebSocketStream(at + '/ws/server-close', { protocols: ['chat'] });
+		const o = await ws.opened;
+		const r = o.readable.getReader();
+		log('server-close read', await settle(r.read()));
+		log('server-close closed', await settle(ws.closed));
+		log('server-close write', await settle(o.writable.getWriter().write('x')));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/server-close-bare', { protocols: ['chat'] });
+		await ws.opened;
+		log('server-close-bare closed', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/drop', { protocols: ['chat'] });
+		const o = await ws.opened;
+		log('drop read', await settle(o.readable.getReader().read()));
+		log('drop closed', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/reject');
+		log('reject opened', await settle(ws.opened));
+		log('reject closed', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/no-protocol', { protocols: ['chat'] });
+		log('no-protocol opened', await settle(ws.opened));
+		log('no-protocol closed', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/no-protocol');
+		const o = await ws.opened;
+		log('plain opened', info(o));
+		ws.close({ closeCode: 4000 });
+		log('plain closed', await settle(ws.closed));
+	}
+
+	// closing through the streams.
+	{
+		const ws = new WebSocketStream(at + '/ws/echo', { protocols: ['chat'] });
+		const o = await ws.opened;
+		await o.writable.getWriter().close();
+		log('writer close', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/echo', { protocols: ['chat'] });
+		const o = await ws.opened;
+		await o.writable.abort(new WebSocketError('gone', { closeCode: 4002, reason: 'abort' }));
+		log('writable abort', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/echo', { protocols: ['chat'] });
+		const o = await ws.opened;
+		await o.readable.cancel(new WebSocketError('gone', { closeCode: 4003, reason: 'cancel' }));
+		log('readable cancel', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/echo', { protocols: ['chat'] });
+		const o = await ws.opened;
+		await o.readable.cancel('plain reason');
+		log('readable cancel plain', await settle(ws.closed));
+	}
+
+	// closing before it opens, and abort signals.
+	{
+		const ws = new WebSocketStream(at + '/ws/echo', { protocols: ['chat'] });
+		ws.close();
+		log('close early opened', await settle(ws.opened));
+		log('close early closed', await settle(ws.closed));
+	}
+	{
+		const ws = new WebSocketStream(at + '/ws/echo', { signal: AbortSignal.abort() });
+		log('aborted opened', await settle(ws.opened));
+		log('aborted closed', await settle(ws.closed));
+	}
+	{
+		const c = new AbortController();
+		const ws = new WebSocketStream(at + '/ws/echo', { signal: c.signal });
+		c.abort(new Error('mine'));
+		log('abort early opened', await settle(ws.opened));
+		log('abort early closed', await settle(ws.closed));
+	}
+	{
+		const c = new AbortController();
+		const ws = new WebSocketStream(at + '/ws/echo', { protocols: ['chat'], signal: c.signal });
+		const o = await ws.opened;
+		c.abort();
+		await tick(50);
+		const w = o.writable.getWriter(), r = o.readable.getReader();
+		await w.write('still');
+		log('abort late', data((await r.read()).value));
+		ws.close();
+		log('abort late closed', await settle(ws.closed));
+	}
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+	window.done = out.join('\n');
+})().catch(e => {
+	log('fatal', err(e), e.stack);
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+	window.done = out.join('\n');
+});
+</script>

@@ -187,7 +187,7 @@ var platform = []struct {
 		"DeviceOrientationEvent", "MediaKeyMessageEvent", "MediaEncryptedEvent", "MediaStreamTrackEvent", "MediaStreamEvent",
 		"CookieChangeEvent"}},
 	{"wasm", []string{"WebAssembly"}},
-	{"websocket", []string{"WebSocket"}},
+	{"websocket", []string{"WebSocket", "WebSocketStream", "WebSocketError"}},
 	{"eventsource", []string{"EventSource"}},
 	{"animation", []string{"Animation", "AnimationEffect", "KeyframeEffect", "AnimationTimeline", "DocumentTimeline", "CSSAnimation", "CSSTransition"}},
 	{"navigation", []string{"Navigation", "NavigationHistoryEntry", "NavigateEvent", "NavigationDestination", "NavigationTransition",

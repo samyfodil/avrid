@@ -1,0 +1,69 @@
+typeof function function
+proto url,opened,closed,close,constructor 1 length,name,prototype
+errproto closeCode,reason,constructor 0 true
+desc url function undefined true true
+desc opened function undefined true true
+desc closed function undefined true true
+desc close undefined function true true
+no args TypeError TypeError: Failed to construct 'WebSocketStream': 1 argument required, but only 0 present.
+bad url DOMException SyntaxError: Failed to construct 'WebSocketStream': The URL 'ws://[bad' is invalid.
+ftp DOMException SyntaxError: Failed to construct 'WebSocketStream': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. 'ftp' is not allowed.
+fragment DOMException SyntaxError: Failed to construct 'WebSocketStream': The URL contains a fragment identifier ('frag'). Fragment identifiers are not allowed in WebSocket URLs.
+bad protocol DOMException SyntaxError: Failed to construct 'WebSocketStream': The subprotocol 'a b' is invalid.
+duplicate protocol DOMException SyntaxError: Failed to construct 'WebSocketStream': The subprotocol 'chat' is duplicated.
+string protocols TypeError TypeError: Failed to construct 'WebSocketStream': Failed to read the 'protocols' property from 'WebSocketStreamOptions': The provided value cannot be converted to a sequence.
+options not object TypeError TypeError: Failed to construct 'WebSocketStream': The provided value is not of type 'WebSocketStreamOptions'.
+bad signal TypeError TypeError: Failed to construct 'WebSocketStream': Failed to read the 'signal' property from 'WebSocketStreamOptions': Failed to convert value to 'AbortSignal'.
+call TypeError TypeError: Failed to construct 'WebSocketStream': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+error code 999 DOMException InvalidAccessError: Failed to construct 'WebSocketError': The close code must be either 1000, or between 3000 and 4999. 999 is neither.
+error code 1000 made [object WebSocketError] WebSocketError "m" 1000 "" 0
+error code 3000 made [object WebSocketError] WebSocketError "m" 3000 "r" 0
+error reason only made [object WebSocketError] WebSocketError "m" 1000 "r" 0
+error long reason DOMException SyntaxError: Failed to construct 'WebSocketError': The close reason must not be greater than 123 UTF-8 bytes.
+error default made [object WebSocketError] WebSocketError "" null "" 0
+error call TypeError TypeError: Failed to construct 'WebSocketError': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+proto url TypeError TypeError: Illegal invocation
+url ws://HOST/ws/echo true
+opened extensions,protocol,readable,writable "chat" "permessage-deflate" [object ReadableStream] [object WritableStream]
+echo false string "hi"
+echo false [object ArrayBuffer] 1,2,3
+echo false [object ArrayBuffer] 9,8,7,6
+echo false [object ArrayBuffer] 5,6
+echo false [object ArrayBuffer] 2,1
+write 5 string "5"
+write obj string "obj"
+write blob string "[object Blob]"
+close code 999 DOMException InvalidAccessError: Failed to execute 'close' on 'WebSocketStream': The close code must be either 1000, or between 3000 and 4999. 999 is neither.
+close code reason ok
+close long DOMException SyntaxError: Failed to execute 'close' on 'WebSocketStream': The close reason must not be greater than 123 UTF-8 bytes.
+closed ok {"closeCode":1000,"reason":""}
+read after ok {"done":true}
+write after rejects DOMException InvalidStateError: Cannot write to a closed WebSocketStream.
+hello string "hello"
+hello [object ArrayBuffer] 1,2,3
+hello string "bye"
+hello closed ok {"closeCode":1005,"reason":""}
+server-close read ok {"done":true}
+server-close closed ok {"closeCode":4001,"reason":"server says bye"}
+server-close write rejects DOMException InvalidStateError: Cannot write to a closed WebSocketStream.
+server-close-bare closed ok {"closeCode":1005,"reason":""}
+drop read rejects WebSocketError WebSocketError: WebSocket was not cleanly closed. 1006 ""
+drop closed rejects WebSocketError WebSocketError: WebSocket was not cleanly closed. 1006 ""
+reject opened rejects WebSocketError WebSocketError: WebSocket closed before handshake complete. null ""
+reject closed rejects WebSocketError WebSocketError: WebSocket was not cleanly closed. 1006 ""
+no-protocol opened rejects WebSocketError WebSocketError: WebSocket closed before handshake complete. null ""
+no-protocol closed rejects WebSocketError WebSocketError: WebSocket was not cleanly closed. 1006 ""
+plain opened extensions,protocol,readable,writable "" "permessage-deflate" [object ReadableStream] [object WritableStream]
+plain closed ok {"closeCode":4000,"reason":""}
+writer close ok {"closeCode":1005,"reason":""}
+writable abort ok {"closeCode":4002,"reason":""}
+readable cancel ok {"closeCode":4003,"reason":""}
+readable cancel plain ok {"closeCode":1005,"reason":""}
+close early opened rejects WebSocketError WebSocketError: WebSocket closed before handshake complete. null ""
+close early closed rejects WebSocketError WebSocketError: WebSocket was not cleanly closed. 1006 ""
+aborted opened rejects DOMException AbortError: WebSocket handshake was aborted
+aborted closed rejects DOMException AbortError: WebSocket handshake was aborted
+abort early opened rejects DOMException AbortError: WebSocket handshake was aborted
+abort early closed rejects DOMException AbortError: WebSocket handshake was aborted
+abort late string "still"
+abort late closed ok {"closeCode":1005,"reason":""}
