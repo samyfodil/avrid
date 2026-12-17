@@ -103,13 +103,13 @@ func (p *Page) faceEntries(c Node, name string, out []FormEntry) []FormEntry {
 }
 
 // SetFaceValidity gives form-associated custom element n the validity
-// states v and validation message msg, as ElementInternals' setValidity
-// does.
-func (n Node) SetFaceValidity(v css.Validity, msg string) {
+// states v and validation message msg, shown at anchor, or at n if anchor
+// is zero, as ElementInternals' setValidity does.
+func (n Node) SetFaceValidity(v css.Validity, msg string, anchor Node) {
 	if !n.FormAssociated() {
 		return
 	}
-	n.p.doc.SetFaceValidity(n.ref(), uint16(v), msg)
+	n.p.doc.SetFaceValidity(n.ref(), uint16(v), msg, anchor.ref())
 	n.p.attrChanged(n.ref(), "value")
 }
 

@@ -1,0 +1,27 @@
+<!doctype html><meta charset=utf-8><style>x-face { display: inline-block }</style><body><form id=f><x-face id=a tabindex=0></x-face><x-face id=b></x-face><x-face id=c tabindex=0></x-face><x-face id=d></x-face></form><input id=other><script>
+customElements.define('x-face', class extends HTMLElement {
+	static formAssociated = true;
+	constructor() { super(); this.i = this.attachInternals(); const r = this.attachShadow({ mode: 'open' }); r.innerHTML = '<input id=in>'; this.inner = r.firstChild; }
+});
+const act = () => { const e = document.activeElement; return (e.id || e.localName) + (e.shadowRoot && e.shadowRoot.activeElement ? '>' + e.shadowRoot.activeElement.id : ''); };
+const out = [];
+const report = (el, ...v) => {
+	other.focus();
+	el.i.setValidity(...v);
+	out.push(el.id + ' ' + el.i.reportValidity() + ' ' + act());
+};
+report(a, { valueMissing: true }, 'm', a.inner);
+report(b, { valueMissing: true }, 'm', b.inner);
+report(c, { valueMissing: true }, 'm');
+report(d, { valueMissing: true }, 'm');
+other.focus();
+out.push('form ' + f.reportValidity() + ' ' + act());
+for (const e of [a, b]) e.i.setValidity({});
+other.focus();
+out.push('form ' + f.reportValidity() + ' ' + act());
+other.focus();
+c.i.setValidity({ tooLong: true }, 'long', c.inner);
+c.setAttribute('disabled', '');
+out.push('disabled ' + c.i.reportValidity() + ' ' + f.reportValidity() + ' ' + act());
+console.log(out.join(' | '));
+</script>

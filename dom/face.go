@@ -12,6 +12,8 @@ type faceState struct {
 	// callbacks were last told.
 	form     Ref
 	disabled bool
+	// anchor is where its validation message shows, 0 for itself.
+	anchor Ref
 }
 
 // FormAssociate marks element n as a form-associated custom element.
@@ -42,11 +44,20 @@ func (d *Document) EachFace(f func(n Ref, form *Ref, disabled *bool)) {
 
 // SetFaceValidity sets the validity flags and message of form-associated
 // custom element n.
-func (d *Document) SetFaceValidity(n Ref, flags uint16, msg string) {
+func (d *Document) SetFaceValidity(n Ref, flags uint16, msg string, anchor Ref) {
 	if s := d.faces[n]; s != nil {
-		s.validity, s.message = flags, msg
+		s.validity, s.message, s.anchor = flags, msg, anchor
 		d.valueChanged(n)
 	}
+}
+
+// FaceAnchor is the element setValidity gave form-associated custom
+// element n for its validation message, 0 if none.
+func (d *Document) FaceAnchor(n Ref) Ref {
+	if s := d.faces[n]; s != nil {
+		return s.anchor
+	}
+	return 0
 }
 
 // FaceValidity is the validity flags and message setValidity gave

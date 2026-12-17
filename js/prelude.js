@@ -3410,7 +3410,7 @@ class ElementInternals {
 				while (n && n !== el) n = n.parentNode ?? (n instanceof ShadowRoot ? n.host : null);
 				if (!n) throw new DOMException(`${what}: The Element argument should be a shadow-including inclusive descendant of the target element.`, 'NotFoundError');
 			}
-			h.setFaceValidity(ref(el), bits, bits ? message : '');
+			h.setFaceValidity(ref(el), bits, bits ? message : '', anchor === undefined ? 0 : ref(anchor));
 		},
 	});
 	for (const p of ['ariaColIndexText', 'ariaRowIndexText']) ariaProp(p, ariaName(p));

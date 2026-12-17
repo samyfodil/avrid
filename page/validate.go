@@ -71,7 +71,7 @@ func (n Node) ReportValidity() bool {
 	}
 	var unhandled []Node
 	ok := n.checkValidity(&unhandled)
-	if !ok && len(unhandled) > 0 {
+	if !ok && len(unhandled) > 0 && (!n.FormAssociated() || n.validationAnchor().Focusable()) {
 		n.showValidation()
 	}
 	return ok
@@ -119,7 +119,8 @@ func (p *Page) validateInteractively(f Node) bool {
 		return true
 	}
 	for _, n := range unhandled {
-		if _, _, _, _, ok := n.Bounds(); ok && n.Focusable() {
+		a := n.validationAnchor()
+		if _, _, _, _, ok := a.Bounds(); ok && a.Focusable() {
 			n.showValidation()
 			break
 		}
@@ -127,9 +128,19 @@ func (p *Page) validateInteractively(f Node) bool {
 	return false
 }
 
-// showValidation focuses element n, where Chrome shows its validation
-// message.
-func (n Node) showValidation() { n.Focus() }
+// showValidation focuses element n's validation anchor, where Chrome
+// shows its validation message.
+func (n Node) showValidation() { n.validationAnchor().Focus() }
+
+// validationAnchor is where element n's validation message shows, as
+// Blink's ValidationAnchor has it: the element its ElementInternals'
+// setValidity gave, or n.
+func (n Node) validationAnchor() Node {
+	if a := n.p.doc.FaceAnchor(n.ref()); a != 0 {
+		return n.p.node(a)
+	}
+	return n
+}
 
 // SetValidators gives the page what checks pattern attributes and URLs,
 // which a script engine answers: pattern whether value matches regular

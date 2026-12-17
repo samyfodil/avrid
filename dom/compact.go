@@ -179,7 +179,7 @@ func (d *Document) Compact(to, scratch *pagemem.Arena, roots []Ref) func(Ref) Re
 	}
 	d.faces, d.states = moveKeys(d, d.faces), moveKeys(d, d.states)
 	for _, s := range d.faces {
-		s.form = movedTo(d, s.form)
+		s.form, s.anchor = movedTo(d, s.form), movedTo(d, s.anchor)
 	}
 	return func(n Ref) Ref { return movedTo(d, n) }
 }

@@ -1365,7 +1365,7 @@ func (r *Runtime) host() wjs.Value {
 		return array(vs...), nil
 	})
 	set("setFaceValidity", func(c wjs.FunctionCall) (wjs.Value, error) {
-		node(c, 0).SetFaceValidity(css.Validity(num(c, 1)), str(c, 2))
+		node(c, 0).SetFaceValidity(css.Validity(num(c, 1)), str(c, 2), node(c, 3))
 		return undef, nil
 	})
 	set("setStates", func(c wjs.FunctionCall) (wjs.Value, error) {
