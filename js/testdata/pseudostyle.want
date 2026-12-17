@@ -194,6 +194,12 @@ sv5 undefined color=rgb(1, 2, 3)
 sv6 undefined color=rgb(1, 2, 3)
 sv7 undefined color=rgb(1, 2, 3)
 sv8 undefined color=rgb(0, 0, 0)
+tc1 undefined display=block|width=304px|height=74px
+tc1 "::before" display=table-cell|width=33px|height=20px
+tc1 "::after" display=table-cell|width=10.1406px|height=30px
+tc2 undefined display=block|width=304px|height=60px
+tc2 "::before" display=table-row|width=6.57812px|height=20px
+tc2 "::after" display=table-caption|width=50px|height=20px
 cp "::selection" color=rgb(0, 0, 255)|background-color=rgb(255, 255, 0)
 cpc "::selection" color=rgb(128, 128, 0)|background-color=rgb(255, 255, 0)
 cq "::selection" color=rgb(0, 0, 255)|background-color=rgba(0, 0, 0, 0)

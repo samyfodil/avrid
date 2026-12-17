@@ -775,6 +775,18 @@ type sharing struct {
 	ok, anim bool
 }
 
+// generatedPart wraps the content of generated box g in the anonymous
+// table boxes its display needs and reports whether g is a table part, so
+// that its parent's children need them too.
+func (c *computer) generatedPart(g dom.Ref) bool {
+	ref := c.doc.Aux(g)
+	disp := c.style(ref).Display
+	if tableParent(disp) {
+		c.anonymous(g, ref)
+	}
+	return disp.TablePart()
+}
+
 // walk computes the styles of parent's descendants. It reports whether a
 // child is a table part, which may need anonymous table boxes around it.
 func (c *computer) walk(parent dom.Ref, pref pagemem.Ref, pf frame) (parts bool) {
@@ -827,10 +839,12 @@ func (c *computer) walk(parent dom.Ref, pref pagemem.Ref, pf frame) (parts bool)
 			if later&laterAfter != 0 {
 				if after := c.pseudo(n, c.style(ref), ref, css.PseudoAfter, &f); after != 0 {
 					d.Append(n, after)
+					fix = c.generatedPart(after) || fix
 				}
 			}
 			if before != 0 {
 				d.InsertBefore(n, before, d.FirstChild(n))
+				fix = c.generatedPart(before) || fix
 			}
 			if backdrop != 0 {
 				d.InsertBefore(n, backdrop, d.FirstChild(n))
@@ -3051,9 +3065,6 @@ func (c *computer) pseudo(n dom.Ref, es *Style, eref pagemem.Ref, kind uint8, f 
 	name := beforeName
 	if kind == css.PseudoAfter {
 		name = afterName
-	}
-	if s.Display.TablePart() {
-		s.Display = DisplayInline
 	}
 	return c.pseudoNode(n, kind, name, c.intern(s))
 }

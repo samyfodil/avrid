@@ -93,6 +93,9 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #cr { color: teal } #cr::selection { color: currentcolor } #crc { color: lime } #crcc::selection { background-color: pink } #crcc { color: navy }
 #cs { color: teal } #cs::selection { color: red } #csc { color: lime } #csc::selection { color: currentcolor } #cscc { color: navy }
 #ctt { color: teal } #ctt::selection { color: unset } #cttc { color: lime }
+#tc1::before { content: "t"; display: table-cell; width: 33px; height: 7px }
+#tc1::after { content: "u"; display: table-cell; padding: 2px 3px; vertical-align: middle; height: 30px }
+#tc2::before { content: "r"; display: table-row; height: 9px } #tc2::after { content: "c"; display: table-caption; width: 50px }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -170,6 +173,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=cp>p <span id=cpc>c</span></div><div id=cq>q <span id=cqc>c</span></div>
 <div id=cr>r <span id=crc>c <b id=crcc>cc</b></span></div><div id=cs>s <span id=csc>c <b id=cscc>cc</b></span></div>
 <div id=ctt>t <span id=cttc>c</span></div>
+<div id=tc1>t</div><div id=tc2>t</div>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -264,6 +268,9 @@ onload = () => {
 		dump(id, ps, ['top', 'right', 'bottom', 'left', 'width', 'height']);
 	for (let i = 1; i <= 8; i++)
 		dump('sv' + i, undefined, ['color']);
+	for (const id of ['tc1', 'tc2'])
+		for (const ps of [undefined, '::before', '::after'])
+			dump(id, ps, ['display', 'width', 'height']);
 	for (const id of ['cp', 'cpc', 'cq', 'cqc', 'cr', 'crc', 'crcc', 'cs', 'csc', 'cscc', 'ctt', 'cttc'])
 		dump(id, '::selection', ['color', 'background-color']);
 	for (let i = 1; i <= 11; i++)
