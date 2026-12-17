@@ -24,4 +24,13 @@ log.push('in ' + ('wordWrap' in f.style) + ' ' + ('overflowWrap' in f.style) + '
 const ta = document.createElement('textarea'), inp = document.createElement('input');
 document.body.append(ta, inp);
 log.push('textarea ' + getComputedStyle(ta).overflowWrap + ' input ' + getComputedStyle(inp).overflowWrap + ' placeholder ' + getComputedStyle(inp, '::placeholder').overflowWrap);
+for (const w of ['off', 'OFF', 'soft', 'hard']) {
+  const t = document.createElement('textarea');
+  t.wrap = w;
+  document.body.append(t);
+  const u = t.cloneNode();
+  u.style.whiteSpace = 'pre-wrap';
+  document.body.append(u);
+  log.push('wrap=' + w + ' ' + getComputedStyle(t).overflowWrap + ' ' + getComputedStyle(t).whiteSpace + ', pre-wrap ' + getComputedStyle(u).overflowWrap);
+}
 </script>

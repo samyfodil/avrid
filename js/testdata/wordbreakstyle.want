@@ -17,3 +17,7 @@ word-break:Break-All -> [word-break: break-all;] true break-all normal
 wordWrap= anywhere anywhere [overflow-wrap: anywhere;]
 in true true true false
 textarea break-word input normal placeholder normal
+wrap=off normal pre, pre-wrap normal
+wrap=OFF normal pre, pre-wrap normal
+wrap=soft break-word pre-wrap, pre-wrap break-word
+wrap=hard break-word pre-wrap, pre-wrap break-word

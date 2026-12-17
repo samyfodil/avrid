@@ -324,8 +324,10 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 			s.WhiteSpace = WSPreWrap
 		}
 	case dom.TagTextarea:
+		// HTMLTextAreaElement::CollectStyleForPresentationAttribute.
 		if v, ok := attr("wrap"); ok && equalFold(v, "off") {
 			s.WhiteSpace = WSPre
+			s.OverflowWrap = 0
 		}
 	}
 }
