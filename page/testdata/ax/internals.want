@@ -1,0 +1,14 @@
+check checkbox "Remember me" checked=true
+own switch "Own attributes" checked=false
+named button "Internals label"
+ownlabel button "Own label"
+tab tab "First tab" expanded=false selected=true
+head heading "Heading text" level=3
+hidden -
+off button "Disabled by internals" disabled
+press button "Toggle" pressed=mixed
+face generic ""
+face2 textbox "Face label"
+face3 checkbox "Wrapping label" checked=false
+later link "Set later"
+plain generic ""

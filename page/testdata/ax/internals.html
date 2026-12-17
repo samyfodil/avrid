@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang=en><head><title>ax internals</title></head>
+<body>
+<x-check id=check>Remember me</x-check>
+<x-check id=own role=switch aria-checked=false>Own attributes</x-check>
+<x-named id=named>text</x-named>
+<x-named id=ownlabel aria-label="Own label">text</x-named>
+<x-tab id=tab>First tab</x-tab>
+<x-head id=head>Heading text</x-head>
+<x-hidden id=hidden>Hidden by internals</x-hidden>
+<x-off id=off>Disabled by internals</x-off>
+<x-press id=press>Toggle</x-press>
+<x-face id=face>Field</x-face>
+<label for=face2>Face label</label><x-face id=face2 role=textbox></x-face>
+<label><x-face id=face3 role=checkbox></x-face>Wrapping label</label>
+<x-later id=later>Later</x-later>
+<x-plain id=plain>Plain</x-plain>
+<script>
+const def = (name, f, o = {}) => customElements.define(name, class extends HTMLElement {
+	static formAssociated = !!o.face;
+	constructor() { super(); this.i = this.attachInternals(); f(this.i); }
+});
+def('x-check', i => { i.role = 'checkbox'; i.ariaChecked = 'true'; });
+def('x-named', i => { i.role = 'button'; i.ariaLabel = 'Internals label'; });
+def('x-tab', i => { i.role = 'tab'; i.ariaSelected = 'true'; i.ariaExpanded = 'false'; });
+def('x-head', i => { i.role = 'heading'; i.ariaLevel = '3'; });
+def('x-hidden', i => { i.role = 'button'; i.ariaHidden = 'true'; });
+def('x-off', i => { i.role = 'button'; i.ariaDisabled = 'true'; });
+def('x-press', i => { i.role = 'button'; i.ariaPressed = 'mixed'; });
+def('x-face', i => {}, { face: true });
+def('x-plain', i => {});
+def('x-later', i => {});
+later.i.role = 'link';
+later.i.ariaLabel = 'Set later';
+</script>

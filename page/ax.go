@@ -169,7 +169,7 @@ func (a *ax) prunes(e Node) bool {
 	if e.ComputedStyle("display") == "none" {
 		return true
 	}
-	if v, _ := e.Attr("aria-hidden"); strings.EqualFold(strings.TrimSpace(v), "true") {
+	if v, _ := e.ariaAttr("aria-hidden"); strings.EqualFold(strings.TrimSpace(v), "true") {
 		return true
 	}
 	return e.inert()
@@ -277,7 +277,7 @@ timer toolbar tooltip tree treegrid treeitem`) {
 // role is element e's role: the first token of its role attribute that is
 // a role, else the one HTML-AAM maps it to.
 func (a *ax) role(e Node) string {
-	if v, ok := e.Attr("role"); ok {
+	if v, ok := e.ariaAttr("role"); ok {
 		for _, r := range strings.Fields(strings.ToLower(v)) {
 			if ariaRoles[r] {
 				if r == "image" {
@@ -464,7 +464,7 @@ func (a *ax) inSection(e Node, withMain bool) bool {
 				return true
 			}
 		}
-		if r, ok := p.Attr("role"); ok {
+		if r, ok := p.ariaAttr("role"); ok {
 			switch strings.TrimSpace(r) {
 			case "article", "complementary", "navigation", "region":
 				return true
@@ -511,7 +511,7 @@ func (a *ax) inputRole(e Node) string {
 func grid(e Node) bool {
 	for t := e.Parent(); !t.IsZero() && t.Type() == ElementNode; t = t.Parent() {
 		if t.LocalName() == "table" {
-			r, _ := t.Attr("role")
+			r, _ := t.ariaAttr("role")
 			for _, f := range strings.Fields(strings.ToLower(r)) {
 				if ariaRoles[f] {
 					return f == "grid" || f == "treegrid"
@@ -611,7 +611,7 @@ func (a *ax) name(e Node, mode nameMode, seen map[Node]bool) string {
 		}
 	}
 	// 2D: aria-label.
-	if v, ok := e.Attr("aria-label"); ok && strings.TrimSpace(v) != "" {
+	if v, ok := e.ariaAttr("aria-label"); ok && strings.TrimSpace(v) != "" {
 		return collapse(v, false)
 	}
 	// 2E: what the host language gives it.
@@ -656,13 +656,13 @@ func (a *ax) controlValue(e Node, role string) (string, bool) {
 			return strings.Join(parts, " "), true
 		}
 	case "slider", "spinbutton":
-		if v, ok := e.Attr("aria-valuetext"); ok {
+		if v, ok := e.ariaAttr("aria-valuetext"); ok {
 			return v, true
 		}
 		if e.LocalName() == "input" {
 			return e.Value(), true
 		}
-		if v, ok := e.Attr("aria-valuenow"); ok {
+		if v, ok := e.ariaAttr("aria-valuenow"); ok {
 			return v, true
 		}
 	}
@@ -722,6 +722,10 @@ func (a *ax) native(e Node, role string, seen map[Node]bool) (string, bool) {
 				return s, s != ""
 			}
 		}
+	default:
+		if e.FormAssociated() {
+			return a.labels(e, seen)
+		}
 	}
 	return "", false
 }
@@ -780,6 +784,10 @@ func (a *ax) firstLabelable(l Node) Node {
 					found = c
 					return true
 				}
+			}
+			if c.FormAssociated() {
+				found = c
+				return true
 			}
 			if walk(c) {
 				return true
@@ -1012,7 +1020,7 @@ func (a *ax) states(e Node, x *AXNode) {
 			case e.Checked():
 				x.Checked = "true"
 			}
-		} else if v, ok := e.Attr("aria-checked"); ok {
+		} else if v, ok := e.ariaAttr("aria-checked"); ok {
 			x.Checked = tristate(v)
 		}
 	case "heading":
@@ -1020,7 +1028,7 @@ func (a *ax) states(e Node, x *AXNode) {
 		if n, err := strconv.Atoi(strings.TrimPrefix(e.LocalName(), "h")); err == nil && html && len(e.LocalName()) == 2 {
 			x.Level = n
 		}
-		if v, ok := e.Attr("aria-level"); ok {
+		if v, ok := e.ariaAttr("aria-level"); ok {
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
 				x.Level = n
 			}
@@ -1046,18 +1054,18 @@ func (a *ax) states(e Node, x *AXNode) {
 	if x.Role == "button" && html && e.LocalName() == "summary" {
 		x.Expanded = strconv.FormatBool(e.Parent().HasAttr("open"))
 	}
-	if v, ok := e.Attr("aria-expanded"); ok {
+	if v, ok := e.ariaAttr("aria-expanded"); ok {
 		switch strings.ToLower(strings.TrimSpace(v)) {
 		case "true", "false":
 			x.Expanded = strings.ToLower(strings.TrimSpace(v))
 		}
 	}
-	if v, ok := e.Attr("aria-pressed"); ok && x.Role == "button" {
+	if v, ok := e.ariaAttr("aria-pressed"); ok && x.Role == "button" {
 		if s := tristate(v); s != "false" || strings.EqualFold(strings.TrimSpace(v), "false") {
 			x.Pressed = s
 		}
 	}
-	if v, ok := e.Attr("aria-selected"); ok && x.Selected == "" {
+	if v, ok := e.ariaAttr("aria-selected"); ok && x.Selected == "" {
 		switch strings.ToLower(strings.TrimSpace(v)) {
 		case "true", "false":
 			x.Selected = strings.ToLower(strings.TrimSpace(v))
@@ -1091,7 +1099,7 @@ func (e Node) AXDisabled() bool {
 		return true
 	}
 	for p := e; !p.IsZero() && p.Type() == ElementNode; p = axParent(p) {
-		if v, ok := p.Attr("aria-disabled"); ok {
+		if v, ok := p.ariaAttr("aria-disabled"); ok {
 			return strings.EqualFold(strings.TrimSpace(v), "true")
 		}
 	}
