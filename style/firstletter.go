@@ -33,7 +33,12 @@ func (c *computer) firstLetter(n dom.Ref, f *frame) {
 	if t == 0 {
 		return
 	}
-	c.cascade(n, c.style(d.Aux(t)), css.PseudoFirstLetter, f)
+	ps := c.style(d.Aux(t))
+	if fl := ps.X(c.mem).FirstLine; fl != 0 {
+		// It inherits from the first line it is on.
+		ps = c.style(fl)
+	}
+	c.cascade(n, ps, css.PseudoFirstLetter, f)
 	s := &c.out
 	if s.Display == DisplayNone {
 		return

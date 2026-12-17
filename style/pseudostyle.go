@@ -35,6 +35,10 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 	defer func() { c.hidden = false }()
 	var f frame
 	pst := c.style(ps)
+	if fl := pst.X(c.mem).FirstLine; kind == css.PseudoFirstLetter && fl != 0 {
+		// Blink's first letter inherits from the first line it is on.
+		pst = c.style(fl)
+	}
 	c.cascade(n, pst, kind, &f)
 	s, a := &c.out, &c.app
 	// Blink's ComputedStyleUtils::ValueForContentData: content that

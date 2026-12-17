@@ -1224,6 +1224,38 @@ func (c *computer) withMarker(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.Ref 
 	return c.intern(&s)
 }
 
+// pseudoProp reports whether property p applies to pseudo-element pseudo:
+// to a ::marker, a ::first-line and a ::selection only those Blink lets
+// (css_properties.json5's valid_for_marker, valid_for_first_line and
+// valid_for_highlight).
+func pseudoProp(pseudo uint8, p Prop) bool {
+	switch pseudo {
+	case css.PseudoMarker:
+		return markerProp(p)
+	case css.PseudoFirstLine:
+		switch p {
+		case pColor, pFont, pFontFamily, pFontKerning, pFontPalette, pFontSize, pFontStretch, pFontStyle, pFontVariant,
+			pFontVariantLigatures, pFontVariantCaps, pFontVariantEastAsian, pFontVariantNumeric, pFontVariantAlternates,
+			pFontWeight, pFontFeatureSettings, pFontVariationSettings, pFontVariantEmoji, pFontVariantPosition,
+			pBackground, pBackgroundAttachment, pBackgroundClip, pBackgroundColor, pBackgroundImage, pBackgroundOrigin,
+			pBackgroundPosition, pBackgroundPositionX, pBackgroundPositionY, pBackgroundRepeat, pBackgroundSize,
+			pBoxShadow, pLetterSpacing, pLineHeight, pOpacity, pTextDecoration, pTextDecorationColor,
+			pTextDecorationLine, pTextDecorationStyle, pTextDecorationThickness, pTextShadow, pTextTransform,
+			pTextUnderlineOffset, pVerticalAlign, pVisibility, pWordSpacing:
+			return true
+		}
+		return false
+	case css.PseudoSelection:
+		switch p {
+		case pColor, pBackground, pBackgroundColor, pFill, pStroke, pStrokeWidth, pTextDecoration, pTextDecorationColor,
+			pTextDecorationLine, pTextDecorationStyle, pTextDecorationThickness, pTextShadow, pTextUnderlineOffset:
+			return true
+		}
+		return false
+	}
+	return true
+}
+
 // markerProp reports whether property p applies to ::marker.
 func markerProp(p Prop) bool {
 	switch p {
@@ -2461,7 +2493,7 @@ func (c *computer) applyRule(pass int, sh *css.Sheet, m *match, important bool, 
 	decls := sh.Decls.Slice()[r.Decls : r.Decls+r.NDecls]
 	for i := range decls {
 		dc := &decls[i]
-		if (dc.Important != 0) == important && (m.pseudo != css.PseudoMarker || dc.Prop == css.PropCustom || markerProp(Prop(dc.Prop))) {
+		if (dc.Important != 0) == important && (dc.Prop == css.PropCustom || pseudoProp(m.pseudo, Prop(dc.Prop))) {
 			c.applyDecl(pass, sh.Mem, dc, m.origin, a)
 		}
 	}

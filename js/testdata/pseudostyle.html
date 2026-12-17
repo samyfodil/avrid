@@ -24,6 +24,12 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #fl::first-letter { font-size: 30px; float: left; color: blue }
 #fl2::first-letter { color: teal; width: 50px }
 #s::selection { background: yellow; color: black }
+#fl3::first-line { color: orange; width: 50px; font-size: 20px; letter-spacing: 2px; padding-left: 4px }
+#fl3::first-letter { float: left }
+#fl4::first-letter { width: 30px; color: red }
+#s2::selection { width: 10px; height: 5%; top: 3px; text-shadow: 1px 1px red; letter-spacing: 3px }
+#s2::marker { width: 12px; margin-left: 3px }
+#d2::backdrop { width: 33px; top: 10% }
 dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 #ph::placeholder { color: teal }
 #ta::placeholder { font-size: 10px }
@@ -69,6 +75,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=fl>first line of text here</div>
 <div id=fl2>second</div>
 <div id=s>sel</div>
+<div id=fl3>first line text</div>
+<div id=fl4></div>
+<div id=s2>s2</div>
+<dialog id=d2>d2</dialog>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
 <input id=t>
@@ -129,6 +139,10 @@ onload = () => {
 		['rel', '::after'], ['rel', '::before'], ['rs', undefined], ['sp', '::after'], ['gr', '::before'], ['gr', '::after'],
 		['mx', '::before'], ['ab', '::before'], ['ab', '::after']])
 		dump(id, ps, more);
+	const filtered = ['display', 'color', 'font-size', 'letter-spacing', 'width', 'height', 'top', 'float', 'padding-left', 'margin-left', 'text-shadow'];
+	for (const [id, ps] of [['fl3', '::first-line'], ['fl3', '::first-letter'], ['fl4', '::first-letter'], ['s2', '::selection'],
+		['s2', '::marker'], ['d2', '::backdrop']])
+		dump(id, ps, filtered);
 	dump('d', '::backdrop', box.concat('position', 'background-color'));
 	document.getElementById('d').showModal();
 	dump('d', '::backdrop', box.concat('position', 'background-color'));

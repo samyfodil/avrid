@@ -105,6 +105,12 @@ gr "::after" display=block|width=40px|height=9px|top=auto|right=auto|bottom=auto
 mx "::before" display=block|width=50px|height=20px|top=auto|right=auto|bottom=auto|left=auto|margin-left=75px|margin-right=75px|padding-left=0px|transform=none
 ab "::before" display=block|width=20px|height=9px|top=6px|right=5px|bottom=39px|left=89px|margin-left=3px|margin-right=3px|padding-left=0px|transform=none
 ab "::after" display=inline|width=auto|height=auto|top=4px|right=auto|bottom=auto|left=10%|margin-left=0px|margin-right=0px|padding-left=0px|transform=none
+fl3 "::first-line" display=inline|color=rgb(255, 165, 0)|font-size=20px|letter-spacing=2px|width=auto|height=auto|top=auto|float=none|padding-left=0px|margin-left=0px|text-shadow=none
+fl3 "::first-letter" display=block|color=rgb(255, 165, 0)|font-size=20px|letter-spacing=2px|width=9.04688px|height=20px|top=auto|float=left|padding-left=0px|margin-left=0px|text-shadow=none
+fl4 "::first-letter" display=inline|color=rgb(255, 0, 0)|font-size=16px|letter-spacing=normal|width=auto|height=auto|top=auto|float=none|padding-left=0px|margin-left=0px|text-shadow=none
+s2 "::selection" display=inline|color=rgb(0, 0, 0)|font-size=16px|letter-spacing=normal|width=auto|height=auto|top=auto|float=none|padding-left=0px|margin-left=0px|text-shadow=rgb(255, 0, 0) 1px 1px 0px
+s2 "::marker" display=inline-block|color=rgb(0, 0, 0)|font-size=16px|letter-spacing=normal|width=auto|height=auto|top=auto|float=none|padding-left=0px|margin-left=0px|text-shadow=none
+d2 "::backdrop" display=block|color=rgb(0, 0, 0)|font-size=16px|letter-spacing=normal|width=33px|height=auto|top=10%|float=none|padding-left=0px|margin-left=0px|text-shadow=none
 d "::backdrop" display=block|content=normal|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px|position=absolute|background-color=rgba(0, 0, 0, 0.5)
 d "::backdrop" display=block|content=normal|width=320px|height=200px|top=0px|right=0px|bottom=0px|left=0px|margin-left=0px|padding-left=0px|position=fixed|background-color=rgba(0, 0, 0, 0.5)
 live rgb(0, 255, 0) 20px block 7px
