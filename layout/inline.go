@@ -1085,6 +1085,22 @@ func (l *liner) commit() {
 	}
 	off := l.lineW + sw
 	frags := e.line.Slice()
+	if sw == 0 && l.chunk > l.start {
+		// A word broken into chunks is shaped as one where it stays on
+		// one line.
+		if p, f := &frags[l.chunk-1], frags[l.chunk]; p.kind == itemWord && f.kind == itemWord && p.src == f.src && p.text+pagemem.Ref(p.n) == f.text {
+			ctx := p.ctx&^spaceAfter | f.ctx&spaceAfter
+			w := e.measureCtx(e.bytes(p.text, p.n+f.n), e.style(p.style), ctx)
+			d := w - p.w - f.w
+			p.n, p.w, p.ctx = p.n+f.n, w, ctx
+			n = l.chunk + copy(frags[l.chunk:], frags[l.chunk+1:n])
+			e.line.Truncate(n)
+			for i := l.chunk; i < n; i++ {
+				frags[i].x += d
+			}
+			l.chunkW += d
+		}
+	}
 	for i := l.chunk; i < n; i++ {
 		frags[i].x += off
 	}
@@ -1478,9 +1494,12 @@ func (l *liner) endFirstLine() {
 			switch f.kind {
 			case itemWord:
 				if f.n < it.n && f.n > 0 {
-					// The rest of a word broken inside on the first
-					// line: as many bytes from the end of its text.
-					f.text = it.text + pagemem.Ref(it.n-f.n)
+					// Part of a word broken inside; the rest of it on the
+					// first line, if that transformed it, as many bytes
+					// from the end of its text.
+					if f.text < it.text || f.text+pagemem.Ref(f.n) > it.text+pagemem.Ref(it.n) {
+						f.text = it.text + pagemem.Ref(it.n-f.n)
+					}
 					f.ctx = e.wordContext(int(f.src)) &^ spaceBefore
 					f.w = e.measureCtx(e.bytes(f.text, f.n), s, f.ctx)
 					break
@@ -1733,8 +1752,31 @@ func (l *liner) fill(from, to int, w float32) {
 			}
 			l.add(f)
 		case itemWord:
-			l.add(frag{kind: itemWord, style: it.style, text: it.text, n: it.n,
-				w: e.wordWidth(i, &it), ctx: e.wordContext(i), src: int32(i)})
+			f := frag{kind: itemWord, style: it.style, text: it.text, n: it.n,
+				w: e.wordWidth(i, &it), ctx: e.wordContext(i), src: int32(i)}
+			if (l.measure != nil || l.breaks != nil) && s.WordBreak == style.BreakAll && s.WhiteSpace.Wrap() {
+				// Balanced lines break where break-all lets them as
+				// between chunks.
+				t, a := e.bytes(it.text, it.n), 0
+				for b := range insideBreaks(t, false, true) {
+					g := f
+					g.text, g.n = it.text+pagemem.Ref(a), uint32(b-a)
+					g.ctx &^= spaceAfter
+					if a > 0 {
+						g.ctx &^= spaceBefore
+					}
+					g.w = e.measureCtx(t[a:b], s, g.ctx)
+					l.add(g)
+					l.commit()
+					a = b
+				}
+				if a > 0 {
+					f.text, f.n = it.text+pagemem.Ref(a), uint32(len(t)-a)
+					f.ctx &^= spaceBefore
+					f.w = e.measureCtx(t[a:], s, f.ctx)
+				}
+			}
+			l.add(f)
 		case itemOpen:
 			l.add(frag{kind: itemOpen, style: it.style, text: it.text, w: openWidth(s), src: int32(i)})
 		case itemClose:
