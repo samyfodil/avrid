@@ -105,20 +105,43 @@ func (c *resCache) version(im *layout.Image) {
 	im.Ver = 1<<31 | c.vers
 }
 
-// imagesShown notes which animated images the display list draws in the
-// viewport: by its image commands, or by the elements' images it lists,
-// for those it draws scaled down from a copy.
+// imagesShown notes which animated images the page shows in its
+// viewport, in its document or in those of its about:blank frames.
 func (p *Page) imagesShown() {
 	c := p.opt.cache
 	for i := range c.anims {
 		c.anims[i].visible = false
 	}
+	cw, ch := p.ClientSize()
+	view := [4]float64{float64(p.scrollX), float64(p.scroll), float64(p.scrollX + cw), float64(p.scroll + ch)}
+	p.imagesIn(c, view)
+	for _, v := range p.frameViews {
+		if v == nil {
+			continue
+		}
+		ox, oy, ok := p.docOrigin(v.root)
+		if !ok {
+			continue
+		}
+		// The page's viewport where v's content is, in v's viewport.
+		x, y := float64(v.scrollX)-ox, float64(v.scroll)-oy
+		vw, vh := v.ClientSize()
+		in := intersect([4]float64{view[0] + x, view[1] + y, view[2] + x, view[3] + y},
+			[4]float64{float64(v.scrollX), float64(v.scroll), float64(v.scrollX + vw), float64(v.scroll + vh)})
+		if in[2] > in[0] && in[3] > in[1] {
+			v.in(func() { v.imagesIn(c, in) })
+		}
+	}
+}
+
+// imagesIn notes which of c's animated images p's display list draws in
+// view: by its image commands, or by the elements' images it lists, for
+// those it draws scaled down from a copy.
+func (p *Page) imagesIn(c *resCache, view [4]float64) {
 	if p.list == nil {
 		return
 	}
 	var h *hitter
-	cw, ch := p.ClientSize()
-	view := [4]float64{float64(p.scrollX), float64(p.scroll), float64(p.scrollX + cw), float64(p.scroll + ch)}
 	for i, x := range p.list.Cmds.Slice() {
 		var refs [2]pagemem.Ref
 		switch x.Kind {
@@ -198,7 +221,11 @@ func (p *Page) animateImages() {
 	if !changed {
 		return
 	}
-	if p.list == nil || p.list.Copied {
+	copied := p.list == nil || p.list.Copied
+	for _, v := range p.frameViews {
+		copied = copied || v != nil && v.list != nil && v.list.Copied
+	}
+	if copied {
 		p.changed()
 		return
 	}

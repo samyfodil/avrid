@@ -1,0 +1,17 @@
+<!doctype html><style>body{margin:0;background:#fff}iframe{border:0;display:block;margin-left:10px;width:90px;height:40px}</style>
+<iframe></iframe>
+<script>
+const d = frames[0].document;
+d.documentElement.style.overflow = 'hidden';
+d.body.style.margin = '0';
+d.body.innerHTML = '<img id=a src=loops.gif style="position:absolute;top:0;left:0"><img id=b src=clamp.gif style="position:absolute;top:0;left:50px">';
+const b = d.getElementById('b');
+let n = 0;
+function f() {
+  n++;
+  if (n == 21) b.style.top = '60px';
+  if (n == 51) b.style.top = '0';
+  requestAnimationFrame(f);
+}
+requestAnimationFrame(f);
+</script>
