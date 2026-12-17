@@ -583,8 +583,8 @@ func breakAll(a, b rune) bool {
 	return breakAllAfter[lbClass(a)]&(1<<cb) != 0 && (cb != lbBA || b == '|')
 }
 
-// lbClass is r's UAX #14 class among those break-all tells apart, with
-// '+' an AL as Blink tailors it.
+// lbClass is r's UAX #14 class among those break-all tells apart, from
+// its general category outside ASCII, with '+' an AL as Blink tailors it.
 func lbClass(r rune) int {
 	if r < 0x80 {
 		switch {

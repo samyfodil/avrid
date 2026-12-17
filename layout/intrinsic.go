@@ -252,8 +252,8 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 	// rounded up to a 64th of a pixel as Chrome places it.
 	var lineRun, chunkRun float32
 	runStyle := pagemem.Ref(0)
-	// anyAfter is set after text that breaks anywhere, which a line may
-	// break after but before the ends of inline boxes.
+	// anyAfter is set after text a line may break after, past the ends of
+	// inline boxes that follow it.
 	anyAfter := false
 	flush := func() {
 		lineRun += pend
@@ -285,7 +285,8 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 			// overflow-wrap: anywhere and word-break: break-word, but not
 			// overflow-wrap: break-word, break between grapheme clusters
 			// in min-content too (Blink's
-			// LineBreaker::SetCurrentStyleForce), each piece shaped alone.
+			// LineBreaker::SetCurrentStyleForce), and break-all where it
+			// lets lines break; each piece is shaped alone.
 			any := s.WhiteSpace.Wrap() && (s.OverflowWrap == style.WrapAnywhere || s.WordBreak == style.BreakWord)
 			if all := s.WhiteSpace.Wrap() && s.WordBreak == style.BreakAll; any || all {
 				t := e.bytes(it.text, it.n)
