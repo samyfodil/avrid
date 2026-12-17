@@ -73,9 +73,9 @@ type Options struct {
 	// Open logs before the document is parsed.
 	ReferrerPolicyError string
 	// Timing, if set, is how the resource Resources last answered for
-	// url, or failed to, was fetched, which a live page notes for its
-	// scripts (TakeTimed).
-	Timing  func(url string) (Timing, bool)
+	// url and kind, or failed to, was fetched, which a live page notes for
+	// its scripts (TakeTimed).
+	Timing  func(url string, kind Kind) (Timing, bool)
 	BaseURL string
 	// DocumentURL is the document's URL when BaseURL is not it, as
 	// about:srcdoc is not the URL a srcdoc document's relative URLs

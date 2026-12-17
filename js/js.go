@@ -191,7 +191,7 @@ type Options struct {
 	FrameReferred func(url string, iso Isolation) func(string, page.Kind, string) ([]byte, error)
 	// FrameTiming, if set, is the page.Options.Timing of the page of a
 	// frame's document at url, in iso, for FrameResources'.
-	FrameTiming func(url string, iso Isolation) func(string) (page.Timing, bool)
+	FrameTiming func(url string, iso Isolation) func(string, page.Kind) (page.Timing, bool)
 	// Modules, if set, are module scripts compiled as they were fetched,
 	// which the page and its frames take rather than compile.
 	Modules *Modules

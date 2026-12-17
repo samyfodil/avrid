@@ -255,7 +255,8 @@ func (n Node) ImagePixels() (pix []byte, w, h, stride int, err error) {
 		}
 		return p.mem.Slice(r.pix, uint32(4*r.w*r.h)), r.w, r.h, 4 * r.w, nil
 	}
-	b, err := load(&p.opt, &p.scratch, u, KindImage, byElement(p.doc, n.ref(), false))
+	by := byElement(p.doc, n.ref(), false)
+	b, err := load(&p.opt, &p.scratch, u, KindImage, by)
 	if err != nil {
 		return nil, 0, 0, 0, err
 	}
@@ -269,7 +270,7 @@ func (n Node) ImagePixels() (pix []byte, w, h, stride int, err error) {
 	}
 	var ref pagemem.Ref
 	if p.opt.cache != nil {
-		ref = p.opt.cache.image(&p.opt, &p.scratch, u, b)
+		ref = p.opt.cache.image(&p.opt, &p.scratch, u, by.cors, b)
 	} else {
 		ref = decode(&cs.imgA, &p.scratch, &p.opt, b)
 	}
@@ -319,7 +320,7 @@ func (n Node) ImageClean() bool {
 	if r, ok := p.canvases.svgs[u]; ok && r.foreign {
 		return false
 	}
-	return p.opt.cache == nil || !p.opt.cache.at(u).opaque
+	return p.opt.cache == nil || !p.opt.cache.at(u, byElement(p.doc, n.ref(), false).cors).opaque
 }
 
 // DecodeImage decodes image file b, a PNG, JPEG or GIF, into w×h RGBA rows

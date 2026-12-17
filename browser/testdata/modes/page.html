@@ -1,0 +1,53 @@
+<!doctype html><meta charset=utf-8><title>modes</title><body><script>
+const P = location.port;
+const B = `http://localhost:${P}`;
+const log = [];
+let n = 0;
+// load is what loading url as a tag element with crossorigin co gives.
+function load(tag, url, co) {
+	return new Promise(r => {
+		const e = document.createElement(tag);
+		if (co !== undefined) e.crossOrigin = co;
+		e.onload = () => r(e);
+		e.onerror = () => { e.failed = true; r(e); };
+		if (tag === 'link') (e.rel = 'stylesheet'), (e.href = url);
+		else e.src = url;
+		if (tag !== 'img') document.head.append(e);
+	});
+}
+function clean(i) {
+	const c = document.createElement('canvas');
+	c.width = c.height = 1;
+	const x = c.getContext('2d');
+	try { x.drawImage(i, 0, 0); } catch (e) { return e.name; }
+	try { x.getImageData(0, 0, 1, 1); return 'clean'; } catch (e) { return 'tainted'; }
+}
+const modes = { none: undefined, anonymous: 'anonymous', credentials: 'use-credentials' };
+async function run() {
+	const out = [];
+	for (const [tag, path] of [['img', 'i.png'], ['script', 's.js'], ['link', 'c.css']]) {
+		for (const [a, b, q] of [
+			['none', 'anonymous', '&acao=*'],
+			['none', 'anonymous', ''],
+			['anonymous', 'none', ''],
+			['anonymous', 'credentials', '&acao=echo&acac=true'],
+			['credentials', 'anonymous', '&acao=echo&acac=true'],
+			['none', 'none', ''],
+			['anonymous', 'anonymous', '&acao=*'],
+		]) {
+			// A style sheet loaded again in the same mode is left out: Chrome
+			// fetches it again unless it is fresh, where avrid keeps the first
+			// (docs/status.md).
+			if (tag === 'link' && a === b) continue;
+			const u = `${B}/${path}?n=${++n}${q}`;
+			const x = await load(tag, u, modes[a]);
+			const y = await load(tag, u, modes[b]);
+			let line = `${tag} ${a} then ${b}${q ? ' ' + q.slice(1) : ''}: ${x.failed ? 'error' : 'load'} ${y.failed ? 'error' : 'load'}`;
+			if (tag === 'img') line += ` ${clean(x)} ${clean(y)}`;
+			out.push(line);
+		}
+	}
+	out.push('ran ' + log.join(' '));
+	return out;
+}
+</script>

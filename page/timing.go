@@ -49,14 +49,14 @@ func (p *Page) TakeTimed() []Timed {
 	return t
 }
 
-// time notes how u, which by fetched, was fetched, if Options.Timing says,
+// time notes how u, which by fetched as kind, was fetched, if Options.Timing says,
 // and is when its fetch ended, if it says that, and whether its response
 // is opaque.
-func (c *resCache) time(opt *Options, u string, by Initiator) (time.Time, bool) {
+func (c *resCache) time(opt *Options, u string, kind Kind, by Initiator) (time.Time, bool) {
 	if opt.Timing == nil {
 		return time.Time{}, false
 	}
-	t, ok := opt.Timing(u)
+	t, ok := opt.Timing(u, kind)
 	if !ok {
 		return time.Time{}, false
 	}

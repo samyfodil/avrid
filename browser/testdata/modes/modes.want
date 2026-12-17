@@ -1,0 +1,60 @@
+run [
+ img none then anonymous acao=*: load load tainted clean
+ img none then anonymous: load error tainted InvalidStateError
+ img anonymous then none: error load InvalidStateError tainted
+ img anonymous then credentials acao=echo&acac=true: load load clean clean
+ img credentials then anonymous acao=echo&acac=true: load load clean clean
+ img none then none: load load tainted tainted
+ img anonymous then anonymous acao=*: load load clean clean
+ script none then anonymous acao=*: load load
+ script none then anonymous: load error
+ script anonymous then none: error load
+ script anonymous then credentials acao=echo&acac=true: load load
+ script credentials then anonymous acao=echo&acac=true: load load
+ script none then none: load load
+ script anonymous then anonymous acao=*: load load
+ link none then anonymous acao=*: load load
+ link none then anonymous: load error
+ link anonymous then none: error load
+ link anonymous then credentials acao=echo&acac=true: load load
+ link credentials then anonymous acao=echo&acac=true: load load
+ ran 8 8 9 10 11 11 12 12 13 13 14 14
+]
+run seen [
+ GET /i.png?n=1 origin=- cookie=0
+ GET /i.png?n=1 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=2 origin=- cookie=0
+ GET /i.png?n=2 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=3 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=3 origin=- cookie=0
+ GET /i.png?n=4 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=4 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=5 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=5 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=6 origin=- cookie=0
+ GET /i.png?n=7 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=8 origin=- cookie=0
+ GET /s.js?n=8 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=9 origin=- cookie=0
+ GET /s.js?n=9 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=10 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=10 origin=- cookie=0
+ GET /s.js?n=11 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=11 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=12 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=12 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=13 origin=- cookie=0
+ GET /s.js?n=13 origin=- cookie=0
+ GET /s.js?n=14 origin=http://127.0.0.1:P cookie=0
+ GET /s.js?n=14 origin=http://127.0.0.1:P cookie=0
+ GET /c.css?n=15 origin=- cookie=0
+ GET /c.css?n=15 origin=http://127.0.0.1:P cookie=0
+ GET /c.css?n=16 origin=- cookie=0
+ GET /c.css?n=16 origin=http://127.0.0.1:P cookie=0
+ GET /c.css?n=17 origin=http://127.0.0.1:P cookie=0
+ GET /c.css?n=17 origin=- cookie=0
+ GET /c.css?n=18 origin=http://127.0.0.1:P cookie=0
+ GET /c.css?n=18 origin=http://127.0.0.1:P cookie=0
+ GET /c.css?n=19 origin=http://127.0.0.1:P cookie=0
+ GET /c.css?n=19 origin=http://127.0.0.1:P cookie=0
+]

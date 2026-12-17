@@ -595,7 +595,7 @@ func (r *Runtime) arrivedFrames() {
 				return res(u, kind)
 			}
 			timing, told := popt.Timing, map[string]bool{}
-			popt.Timing = func(u string) (page.Timing, bool) {
+			popt.Timing = func(u string, kind page.Kind) (page.Timing, bool) {
 				if p, ok := pre[u]; ok {
 					if told[u] {
 						return page.Timing{}, false
@@ -606,7 +606,7 @@ func (r *Runtime) arrivedFrames() {
 				if timing == nil {
 					return page.Timing{}, false
 				}
-				return timing(u)
+				return timing(u, kind)
 			}
 		}
 		opt := r.opt

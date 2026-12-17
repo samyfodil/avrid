@@ -59,9 +59,12 @@ type asker struct {
 	iso      js.Isolation
 }
 
+// A resKey is what a document asks for: a URL and, as page.Kind.Mode
+// has it, whether with CORS and credentials.
 type resKey struct {
-	a asker
-	u string
+	a    asker
+	u    string
+	mode page.Kind
 }
 
 type fetched struct {
@@ -108,11 +111,11 @@ func (r *resources) referred(a asker) func(string, page.Kind, string) ([]byte, e
 }
 
 // timing is the Options.Timing of the page of a's document.
-func (r *resources) timing(a asker) func(string) (page.Timing, bool) {
-	return func(u string) (page.Timing, bool) {
+func (r *resources) timing(a asker) func(string, page.Kind) (page.Timing, bool) {
+	return func(u string, kind page.Kind) (page.Timing, bool) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		k := resKey{a, u}
+		k := keyOf(a, u, kind)
 		t, ok := r.timed[k]
 		delete(r.timed, k)
 		return t, ok && (!t.Start.IsZero() || t.Opaque)
@@ -175,7 +178,7 @@ func keyOf(a asker, u string, kind page.Kind) resKey {
 	case page.KindModule, page.KindJSONModule, page.KindCSSModule:
 		a.ref = ""
 	}
-	return resKey{a, u}
+	return resKey{a, u, kind.Mode()}
 }
 
 // background fetches k, of kind, for a.
@@ -393,7 +396,7 @@ func (b *Tab) start(to navigation, from string) {
 		FrameReferred: func(at string, iso js.Isolation) func(string, page.Kind, string) ([]byte, error) {
 			return l.res.referred(asker{url: at, iso: iso})
 		},
-		FrameTiming: func(at string, iso js.Isolation) func(string) (page.Timing, bool) {
+		FrameTiming: func(at string, iso js.Isolation) func(string, page.Kind) (page.Timing, bool) {
 			return l.res.timing(asker{url: at, iso: iso})
 		},
 		Modules:  &l.res.modules,

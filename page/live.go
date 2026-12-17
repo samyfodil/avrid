@@ -309,7 +309,7 @@ func (p *Page) FetchFrom(ref string, kind Kind, by Initiator, referrer string) (
 	defer p.scratch.Reset()
 	b, err := fetchURL(&p.opt, &p.scratch, u, kind, referrer)
 	if !errors.Is(err, ErrPending) && p.live {
-		p.cache.time(&p.opt, u, by)
+		p.cache.time(&p.opt, u, kind, by)
 	}
 	return bytes.Clone(b), err
 }

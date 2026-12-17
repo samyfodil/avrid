@@ -64,11 +64,11 @@ func (c *resCache) init(a *pagemem.Arena) {
 }
 
 // at is u's entry, added empty if it has none.
-func (c *resCache) at(u string) *resEntry {
+func (c *resCache) at(u string, mode Kind) *resEntry {
 	if 2*(c.n+1) > c.entries.Len() {
 		c.grow()
 	}
-	h := fnv(unsafe.Slice(unsafe.StringData(u), len(u))) | 1
+	h := (fnv(unsafe.Slice(unsafe.StringData(u), len(u))) + uint64(mode)*0x9e3779b97f4a7c15) | 1
 	es := c.entries.Slice()
 	mask := uint64(len(es) - 1)
 	for i := h & mask; ; i = (i + 1) & mask {
@@ -136,6 +136,17 @@ const (
 // Base is k without KindCORS, KindCredentials and a referrer policy.
 func (k Kind) Base() Kind { return k & (KindCORS - 1) }
 
+// Mode is the KindCORS and KindCredentials of an image, style sheet or
+// classic script k, which a load of the same URL with others does not
+// share, as Blink's Resource::CanReuse has it.
+func (k Kind) Mode() Kind {
+	switch k.Base() {
+	case KindImage, KindStyle, KindScript:
+		return k & (KindCORS | KindCredentials)
+	}
+	return 0
+}
+
 // CrossOrigin is what an element's crossorigin attribute, of value v if
 // it has one, adds to the kind of what it fetches.
 func CrossOrigin(v string, has bool) Kind {
@@ -151,7 +162,8 @@ func CrossOrigin(v string, has bool) Kind {
 // load is the package's load through the cache: u's bytes, kept in page
 // memory.
 func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kind, by Initiator, ref string) ([]byte, error) {
-	if e := c.at(u); e.fetched {
+	mode := kind.Mode()
+	if e := c.at(u, mode); e.fetched {
 		if e.failed {
 			return nil, errFailed
 		}
@@ -163,11 +175,11 @@ func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kin
 		c.waiting |= 1 << kind.Base()
 		return nil, err
 	}
-	end, opaque := c.time(opt, u, by)
+	end, opaque := c.time(opt, u, kind, by)
 	if end.IsZero() {
 		end = mono.Now()
 	}
-	e := c.at(u)
+	e := c.at(u, mode)
 	e.fetched, e.end, e.opaque = true, end.UnixNano(), opaque
 	if err != nil {
 		e.failed = true
@@ -181,7 +193,7 @@ func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kin
 
 // font is the face of fc u's font, which b holds, added once.
 func (c *resCache) font(u string, b []byte, fc *font.Cache) (uint8, error) {
-	e := c.at(u)
+	e := c.at(u, 0)
 	if e.face == 0 {
 		face, err := fc.Add(b)
 		if err != nil {
@@ -192,9 +204,10 @@ func (c *resCache) font(u string, b []byte, fc *font.Cache) (uint8, error) {
 	return uint8(e.face - 1), nil
 }
 
-// image is u's image, which b holds, decoded once.
-func (c *resCache) image(opt *Options, scratch *pagemem.Arena, u string, b []byte) pagemem.Ref {
-	e := c.at(u)
+// image is u's image, which b, fetched with CORS as mode says, holds,
+// decoded once.
+func (c *resCache) image(opt *Options, scratch *pagemem.Arena, u string, mode Kind, b []byte) pagemem.Ref {
+	e := c.at(u, mode)
 	if !e.decoded {
 		e.decoded = true
 		e.image = decode(c.a, scratch, opt, b)
