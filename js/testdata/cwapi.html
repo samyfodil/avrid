@@ -1,0 +1,60 @@
+<!doctype html><body style="margin:0">
+<div id="p" popover>p</div>
+<div id="t" style="position:fixed; left:0; top:500px; width:50px; height:50px">t</div>
+<iframe id="f"></iframe>
+<script>
+const $ = id => document.getElementById(id);
+const out = [];
+window.result = () => out.join('\n');
+const log = s => out.push(s);
+const err = f => { try { f(); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } };
+const ws = {};
+window.make = (name, opts, cancel) => {
+	const w = new CloseWatcher(opts);
+	ws[name] = w;
+	w.oncancel = e => { log(name + ' cancel c=' + e.cancelable + ' t=' + e.isTrusted + ' b=' + e.bubbles + ' ' + (e instanceof Event) + ' ' + e.constructor.name); if (cancel) e.preventDefault(); };
+	w.addEventListener('close', e => log(name + ' close c=' + e.cancelable + ' t=' + e.isTrusted + ' ' + e.constructor.name));
+	return w;
+};
+window.mark = s => log('-- ' + s + ': ' + ([...document.querySelectorAll(':popover-open')].map(e => e.id).join(',') || '-'));
+window.ws = ws;
+const p = CloseWatcher.prototype;
+log('shape ' + [typeof CloseWatcher, CloseWatcher.length, Object.getPrototypeOf(p) === EventTarget.prototype, String(p[Symbol.toStringTag]),
+	Object.getOwnPropertyNames(p).sort().join(','), Object.prototype.toString.call(new CloseWatcher())].join(' '));
+for (const k of ['requestClose', 'close', 'destroy']) log(k + ' ' + p[k].length);
+for (const k of ['oncancel', 'onclose']) { const d = Object.getOwnPropertyDescriptor(p, k); log(k + ' ' + typeof d.get + ' ' + typeof d.set + ' ' + d.enumerable); }
+log('call ' + err(() => CloseWatcher()));
+log('bad options ' + err(() => new CloseWatcher(5)) + ' | ' + err(() => new CloseWatcher({ signal: 5 })) + ' | ' + err(() => new CloseWatcher(null)));
+log('illegal ' + err(() => p.requestClose.call({})) + ' | ' + err(() => Object.getOwnPropertyDescriptor(p, 'onclose').get.call({})));
+{
+	const ac = new AbortController(); ac.abort();
+	const w = make('aborted', { signal: ac.signal }); w.requestClose(); w.close();
+}
+{
+	const ac = new AbortController();
+	const w = make('later', { signal: ac.signal }); ac.abort(); w.requestClose();
+}
+{
+	const w = make('rc'); log('rc returns ' + w.requestClose()); w.requestClose(); w.close();
+}
+{
+	const w = make('rcp', undefined, true); w.requestClose(); log('rcp still'); w.close(); w.close();
+}
+{
+	const w = make('cl'); w.close(); w.requestClose();
+}
+{
+	const w = make('ds'); log('ds returns ' + w.destroy()); w.requestClose(); w.close(); w.destroy();
+}
+{
+	const w = make('nested'); w.oncancel = () => { log('nested cancel'); w.requestClose(); w.close(); }; w.requestClose();
+}
+{
+	const w = make('inclose'); w.onclose = () => { log('inclose close'); w.requestClose(); w.close(); }; w.requestClose();
+}
+{
+	const W = $('f').contentWindow.CloseWatcher; $('f').remove();
+	log('detached ' + err(() => new W()));
+}
+log('setup done');
+</script>

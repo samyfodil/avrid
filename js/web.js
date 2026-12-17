@@ -4622,6 +4622,77 @@ function resizes() {
 }
 
 define('ResizeObserver', ResizeObserver);
+
+// ── CloseWatcher ────────────────────────────────────────────────────────
+
+// closeWatchers are the CloseWatchers that are active, by the ids of
+// their close watchers, which the page's close watcher manager keeps;
+// scripted counts the calls of their methods running, whose events fire
+// within a script.
+const closeWatchers = new Map();
+let scripted = 0;
+const watcherIDs = new WeakMap();
+const watcherID = w => {
+	if (!watcherIDs.has(w)) throw new TypeError('Illegal invocation');
+	return watcherIDs.get(w);
+};
+const watcherCall = (w, f) => {
+	const id = watcherID(w);
+	scripted++;
+	try {
+		f(id);
+	} finally {
+		scripted--;
+	}
+};
+class CloseWatcher extends EventTarget {
+	constructor(options = undefined) {
+		const at = "Failed to construct 'CloseWatcher': ";
+		if (options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function')
+			throw new TypeError(at + "The provided value is not of type 'CloseWatcherOptions'.");
+		const signal = options?.signal;
+		if (signal !== undefined && !(signal instanceof AbortSignal))
+			throw new TypeError(at + "Failed to read the 'signal' property from 'CloseWatcherOptions': Failed to convert value to 'AbortSignal'.");
+		if (!h.related(h.window(), 2)) throw new DOMException(at + 'CloseWatchers cannot be created in detached Windows.', 'InvalidStateError');
+		super();
+		if (signal?.aborted) {
+			watcherIDs.set(this, 0);
+			return;
+		}
+		const id = H.cwNew();
+		watcherIDs.set(this, id);
+		closeWatchers.set(id, this);
+		signal?.addEventListener('abort', () => this.destroy(), { once: true });
+	}
+	requestClose() { watcherCall(this, id => id && H.cwRequestClose(id)); }
+	close() { watcherCall(this, id => id && H.cwClose(id)); }
+	destroy() {
+		watcherCall(this, id => {
+			if (!id) return;
+			H.cwDestroy(id);
+			closeWatchers.delete(id);
+		});
+	}
+}
+handlers(CloseWatcher.prototype, ['cancel', 'close']);
+for (const k of ['oncancel', 'onclose']) {
+	const d = Object.getOwnPropertyDescriptor(CloseWatcher.prototype, k);
+	Object.defineProperty(CloseWatcher.prototype, k, {
+		...d,
+		get: { get [k]() { watcherID(this); return d.get.call(this); } }.__lookupGetter__(k),
+		set: { set [k](v) { watcherID(this); d.set.call(this, v); } }.__lookupSetter__(k),
+	});
+}
+define('CloseWatcher', CloseWatcher);
+// closeWatcherEvent fires event type at CloseWatcher id, reporting
+// whether it was not canceled; one closed is active no longer.
+function closeWatcherEvent(id, type, cancelable) {
+	const w = closeWatchers.get(id);
+	if (!w) return true;
+	if (type === 'close') closeWatchers.delete(id);
+	const e = new Event(type, { cancelable });
+	return scripted ? api.fireTrusted(w, e) : api.fireNative(w, e);
+}
 define('ResizeObserverEntry', ResizeObserverEntry);
 define('ResizeObserverSize', ResizeObserverSize);
 
@@ -5270,7 +5341,7 @@ if (scope !== null) {
 		'originAgentCluster', 'credentialless', 'offscreenBuffering', 'event', 'BarProp', 'External', 'VisualViewport',
 		'MediaSession', 'MediaMetadata', 'ChapterInformation', 'MediaKeySystemAccess', 'MediaKeys', 'MediaKeySession',
 		'MediaKeyStatusMap', 'MediaKeyMessageEvent', 'MediaEncryptedEvent', 'MediaDevices', 'MediaDeviceInfo', 'InputDeviceInfo',
-		'MediaStream', 'MediaStreamTrack', 'MediaStreamTrackEvent', 'MediaStreamEvent', 'OverconstrainedError']) {
+		'MediaStream', 'MediaStreamTrack', 'MediaStreamTrackEvent', 'MediaStreamEvent', 'OverconstrainedError', 'CloseWatcher']) {
 		try { delete g[k]; } catch (e) {}
 	}
 	const workerHandlers = new Set(['onerror', 'onlanguagechange', 'onoffline', 'ononline', 'onrejectionhandled',
@@ -5785,6 +5856,6 @@ function plan(form, go, drop = () => {}) {
 	});
 }
 
-return { clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
+return { closeWatcherEvent, clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
 	historyAt, go, prune, indicate, refresh, loaded };
 })

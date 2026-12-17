@@ -1,0 +1,62 @@
+shape function 0 true CloseWatcher close,constructor,destroy,oncancel,onclose,requestClose [object CloseWatcher]
+requestClose 0
+close 0
+destroy 0
+oncancel function function true
+onclose function function true
+call TypeError: Failed to construct 'CloseWatcher': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+bad options TypeError: Failed to construct 'CloseWatcher': The provided value is not of type 'CloseWatcherOptions'. | TypeError: Failed to construct 'CloseWatcher': Failed to read the 'signal' property from 'CloseWatcherOptions': Failed to convert value to 'AbortSignal'. | ok
+illegal TypeError: Illegal invocation | TypeError: Illegal invocation
+rc cancel c=true t=true b=false true Event
+rc close c=false t=true Event
+rc returns undefined
+rcp cancel c=true t=true b=false true Event
+rcp still
+rcp close c=false t=true Event
+cl close c=false t=true Event
+ds returns undefined
+nested cancel
+nested close c=false t=true Event
+inclose cancel c=true t=true b=false true Event
+inclose close c=false t=true Event
+inclose close
+detached InvalidStateError: Failed to construct 'CloseWatcher': CloseWatchers cannot be created in detached Windows.
+setup done
+b cancel c=false t=true b=false true Event
+b close c=false t=true Event
+a cancel c=false t=true b=false true Event
+a close c=false t=true Event
+-- A two without activation, one escape: -
+-- A2 nothing left: -
+c cancel c=true t=true b=false true Event
+-- B canceled after click: -
+c cancel c=false t=true b=false true Event
+c close c=false t=true Event
+-- B2 second escape: -
+e cancel c=false t=true b=false true Event
+e close c=false t=true Event
+-- C activation then two: -
+d cancel c=false t=true b=false true Event
+d close c=false t=true Event
+-- C2: -
+g cancel c=true t=true b=false true Event
+g close c=false t=true Event
+-- D two groups: -
+f cancel c=true t=true b=false true Event
+f close c=false t=true Event
+-- D2: -
+h cancel c=false t=true b=false true Event
+h close c=false t=true Event
+-- E popover then watcher: p
+-- E2: -
+-- F watcher then popover: -
+i cancel c=false t=true b=false true Event
+i close c=false t=true Event
+-- F2: -
+-- G keydown canceled: -
+k cancel c=false t=true b=false true Event
+k close c=false t=true Event
+-- H cancel without activation: -
+l cancel c=true t=true b=false true Event
+l cancel c=true t=true b=false true Event
+-- I requestClose after click: -

@@ -280,6 +280,13 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.animations, err = out.Get("animations"); err != nil {
 		return err
 	}
+	watcherEvent, err := out.Get("closeWatcherEvent")
+	if err != nil {
+		return err
+	}
+	r.page.SetCloseWatcherEvents(func(id int, typ string, cancelable bool) bool {
+		return r.call(watcherEvent, r.val(id), r.val(typ), r.val(cancelable)).ToBoolean()
+	})
 	for name, v := range map[string]*wjs.Value{"navigate": &r.goTo, "historyAt": &r.historyAt, "go": &r.goHistory, "prune": &r.prune, "indicate": &r.indicate, "post": &r.goPost, "refresh": &r.refresh, "loaded": &r.loadedHook} {
 		if *v, err = out.Get(name); err != nil {
 			return err

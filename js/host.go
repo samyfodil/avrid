@@ -1011,6 +1011,20 @@ func (r *Runtime) host() wjs.Value {
 		node(c, 0).RequestClose(v, ok)
 		return undef, nil
 	})
+	// The close watchers of the scripts' CloseWatchers, by id.
+	set("cwNew", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.NewCloseWatcher()), nil })
+	set("cwRequestClose", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.page.RequestCloseWatcher(int(num(c, 0)))
+		return undef, nil
+	})
+	set("cwClose", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.page.CloseCloseWatcher(int(num(c, 0)))
+		return undef, nil
+	})
+	set("cwDestroy", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.page.DestroyCloseWatcher(int(num(c, 0)))
+		return undef, nil
+	})
 	get("returnValue", func(n page.Node) any { return n.ReturnValue() })
 	set("setReturnValue", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).SetReturnValue(str(c, 1))

@@ -2634,7 +2634,7 @@ func TestDetails(t *testing.T) { chromePage(t, "details") }
 // requests, light dismiss and invokers against what Chrome gives for the
 // same pages driven by the same steps.
 func TestDialogs(t *testing.T) {
-	for _, name := range []string{"dialogs", "invokers", "dialogkeys", "toplayer", "focusscroll", "closewatchers"} {
+	for _, name := range []string{"dialogs", "invokers", "dialogkeys", "toplayer", "focusscroll", "closewatchers", "cwapi"} {
 		t.Run(name, func(t *testing.T) { chromeDrive(t, name) })
 	}
 }

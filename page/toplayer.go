@@ -31,11 +31,13 @@ type layered struct {
 }
 
 // A closeWatcher closes a dialog or a popover on a close request, as the
-// Escape key makes: HTML's close watchers.
+// Escape key makes, or is a script's CloseWatcher, by its id: HTML's close
+// watchers.
 type closeWatcher struct {
 	el         dom.Ref
 	dialog     bool
 	cancelling bool
+	script     int
 }
 
 // closeWatchers is a window's close watcher manager: the groups of close
@@ -45,6 +47,12 @@ type closeWatchers struct {
 	groups     [][]*closeWatcher
 	extra      int
 	noNewGroup bool
+	// scripts are the scripts' CloseWatchers by id, and fire fires their
+	// cancel and close events, cancel reporting whether it was not
+	// canceled.
+	scripts map[int]*closeWatcher
+	last    int
+	fire    func(id int, typ string, cancelable bool) bool
 }
 
 // topLayer is the page's dialog and popover state: by element, the showing
@@ -199,7 +207,7 @@ func (p *Page) destroy(w *closeWatcher) bool {
 }
 
 func (p *Page) watcherEnabled(w *closeWatcher) bool {
-	if !w.dialog {
+	if !w.dialog || w.script != 0 {
 		return true
 	}
 	return p.layer(w.el).requestClose || p.closedBy(w.el) != "none"
@@ -218,9 +226,13 @@ func (p *Page) requestCloseWatcher(w *closeWatcher, needHistory bool) bool {
 	ls := &p.toplayer
 	can := !needHistory || len(m.groups) < 1+m.extra && ls.activations > ls.used
 	ok := true
-	if w.dialog {
+	if w.dialog || w.script != 0 {
 		w.cancelling = true
-		ok = p.node(w.el).Dispatch(&Event{Type: "cancel", Cancelable: can, Trusted: true})
+		if w.script != 0 {
+			ok = m.fire(w.script, "cancel", can)
+		} else {
+			ok = p.node(w.el).Dispatch(&Event{Type: "cancel", Cancelable: can, Trusted: true})
+		}
 		w.cancelling = false
 	}
 	if !ok {
@@ -230,13 +242,63 @@ func (p *Page) requestCloseWatcher(w *closeWatcher, needHistory bool) bool {
 	if !p.destroy(w) {
 		return true
 	}
-	if w.dialog {
+	if w.script != 0 {
+		delete(m.scripts, w.script)
+		m.fire(w.script, "close", false)
+	} else if w.dialog {
 		l := p.layer(w.el)
 		p.closeDialog(w.el, l.closeValue, l.closeSet, p.node(l.closeSource))
 	} else {
 		p.hidePopover(w.el, true, true, false, Node{}, "")
 	}
 	return true
+}
+
+// SetCloseWatcherEvents has fire fire the cancel and close events of the
+// scripts' CloseWatchers, by id, cancel reporting whether it was not
+// canceled.
+func (p *Page) SetCloseWatcherEvents(fire func(id int, typ string, cancelable bool) bool) {
+	p.toplayer.watchers.fire = fire
+}
+
+// NewCloseWatcher establishes the close watcher of a script's
+// CloseWatcher, known by the id it gives.
+func (p *Page) NewCloseWatcher() int {
+	m := &p.toplayer.watchers
+	m.last++
+	w := p.establish(0, false)
+	w.script = m.last
+	if m.scripts == nil {
+		m.scripts = map[int]*closeWatcher{}
+	}
+	m.scripts[w.script] = w
+	return w.script
+}
+
+// RequestCloseWatcher is CloseWatcher id's requestClose: cancel, which
+// may be canceled, then close.
+func (p *Page) RequestCloseWatcher(id int) {
+	if w := p.toplayer.watchers.scripts[id]; w != nil {
+		p.requestCloseWatcher(w, false)
+	}
+}
+
+// CloseCloseWatcher is CloseWatcher id's close: close, without cancel.
+func (p *Page) CloseCloseWatcher(id int) {
+	m := &p.toplayer.watchers
+	if w := m.scripts[id]; w != nil && p.destroy(w) {
+		delete(m.scripts, id)
+		m.fire(id, "close", false)
+	}
+}
+
+// DestroyCloseWatcher is CloseWatcher id's destroy: it is no longer one.
+func (p *Page) DestroyCloseWatcher(id int) {
+	m := &p.toplayer.watchers
+	if w := m.scripts[id]; w != nil {
+		p.destroy(w)
+		delete(m.scripts, id)
+	}
 }
 
 // closeRequest runs the close watchers of the last group, as the Escape key
