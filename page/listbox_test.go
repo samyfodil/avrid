@@ -424,3 +424,17 @@ func TestListBoxEnterChrome(t *testing.T) {
 		log = log[:0]
 	}
 }
+
+// TestListBoxBarHoverChrome moves the mouse over a list box's thumb, which
+// Chrome darkens, and checks the pixels against Chrome 143's
+// (zz_loc/lbhover.mjs).
+func TestListBoxBarHoverChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxinput", "listboxhover")
+	p.MouseMove(196, 37, Mods{})
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
