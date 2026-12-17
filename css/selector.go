@@ -737,7 +737,8 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	return 0, false
 }
 
-var otherPseudoElements = [...]string{"cue", "details-content"}
+var otherPseudoElements = [...]string{"cue", "details-content", "checkmark", "picker-icon", "scroll-marker",
+	"scroll-marker-group", "column", "view-transition"}
 
 var simplePseudoClasses = [...]struct {
 	name string

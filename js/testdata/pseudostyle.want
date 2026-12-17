@@ -186,6 +186,14 @@ sc "::before" top=120px|right=129px|bottom=-68px|left=7px|width=10px|height=6px
 sca undefined top=120px|right=133px|bottom=-70px|left=7px|width=10px|height=10px
 st "::before" top=2px|right=143.656px|bottom=-2px|left=152px|width=8.34375px|height=20px
 rt "::after" top=4px|right=3px|bottom=-4px|left=-3px|width=11px|height=20px
+sv1 undefined color=rgb(1, 2, 3)
+sv2 undefined color=rgb(1, 2, 3)
+sv3 undefined color=rgb(1, 2, 3)
+sv4 undefined color=rgb(1, 2, 3)
+sv5 undefined color=rgb(1, 2, 3)
+sv6 undefined color=rgb(1, 2, 3)
+sv7 undefined color=rgb(1, 2, 3)
+sv8 undefined color=rgb(0, 0, 0)
 ct1 undefined content=normal
 ct1 "::before" content="\"q\\\a b"
 ct1 "::after" content=none
