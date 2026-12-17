@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -2845,6 +2847,60 @@ func TestFormDataSubmitted(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Errorf("frame loaded nothing, want %q", want)
+	}
+}
+
+// TestFormAssociatedSubmit checks the requests forms send with the
+// submission values form-associated custom elements give them, strings,
+// files and FormData, in a query, a urlencoded body and a multipart one,
+// against those Chrome 143 sent for testdata/facesubmit.html.
+func TestFormAssociatedSubmit(t *testing.T) {
+	src, err := os.ReadFile("testdata/facesubmit.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/facesubmit.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &logger{t: t}
+	opt := l.opt()
+	sent := make(chan string, 4)
+	boundary := regexp.MustCompile(`----WebKitFormBoundary\w+`)
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Dest == "iframe" {
+			s := req.Method + " " + req.URL
+			if req.Method == "POST" {
+				ct, _, _ := strings.Cut(req.Header.Get("Content-Type"), "boundary=")
+				if ct != req.Header.Get("Content-Type") {
+					ct += "boundary="
+				}
+				s += " " + ct + " " + strconv.Quote(boundary.ReplaceAllString(string(req.Body), "BOUNDARY"))
+			}
+			sent <- s
+		}
+		return &Response{Body: []byte("ok")}, nil
+	}
+	r, err := Open(src, page.Options{Width: 800, Height: 600, BaseURL: "http://127.0.0.1:48777/facesubmit.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Load(); err != nil {
+		t.Fatal(err)
+	}
+	for i, w := range strings.Split(strings.TrimSpace(string(want)), "\n") {
+		if _, err := r.Run("t", []string{"f", "p", "m"}[i]+".submit()"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-sent:
+			if got != w {
+				t.Errorf("sent\n%s\nwant\n%s", got, w)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("sent nothing, want %s", w)
+		}
 	}
 }
 

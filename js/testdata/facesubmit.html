@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><body>
+<iframe name=fr></iframe>
+<form id=f action="/sent" target=fr><input name=a value=1><x-face id=s name=s></x-face><x-face id=l name=l></x-face><x-face id=n name=n></x-face><x-face id=d name=d disabled></x-face><x-face id=u></x-face><input name=z value=2></form>
+<form id=p action="/posted" method=post target=fr><x-face id=ps name=ps></x-face><x-face id=pf name=pf></x-face></form>
+<form id=m action="/multi" method=post enctype=multipart/form-data target=fr><x-face id=mf name=mf></x-face><x-face id=ml name=ml></x-face></form>
+<script>
+customElements.define('x-face', class extends HTMLElement {
+	static formAssociated = true;
+	constructor() { super(); this.i = this.attachInternals(); }
+});
+s.i.setFormValue('one two&three');
+const fd = new FormData();
+fd.append('k1', 'v1');
+fd.append('k2', new File(['abc'], 'f.txt', { type: 'text/plain' }));
+fd.append('k1', 'vé');
+l.i.setFormValue(fd);
+fd.append('late', 'not sent');
+d.i.setFormValue('disabled');
+u.i.setFormValue('unnamed');
+ps.i.setFormValue('post value');
+pf.i.setFormValue(new File(['xyz'], 'p.bin'));
+mf.i.setFormValue(new File(['xyz'], 'm.bin', { type: 'application/x-m' }));
+ml.i.setFormValue(fd);
+</script>
