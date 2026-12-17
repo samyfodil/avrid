@@ -132,7 +132,8 @@ func (p *Page) pseudoArg(s string) (kind uint8, name string, ok bool) {
 // style is es, as the last render styled n, and its content value.
 func (n Node) pseudoStyle(es pagemem.Ref, kind uint8) (r pagemem.Ref, content string) {
 	p := n.p
-	p.styleAgain(func() { r, content = p.styler.Pseudo(p.doc, n.ref(), es, kind, (&computed{n: n}).absURL, &p.scratch) })
+	c := &computed{n: n, s: style.Get(p.mem, es)}
+	p.styleAgain(func() { r, content = p.styler.Pseudo(p.doc, n.ref(), es, kind, c.absURL, c.images, &p.scratch) })
 	return r, content
 }
 

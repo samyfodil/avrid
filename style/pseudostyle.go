@@ -1,6 +1,7 @@
 package style
 
 import (
+	"bytes"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,12 +17,14 @@ const PseudoNone = 255
 
 // Pseudo is the style of pseudo-element kind of element n, inheriting from
 // style ps, as getComputedStyle gives it whether or not it generates a box,
-// and its content value serialized, URLs made absolute by abs. With kind
+// and its content value serialized, URLs made absolute by abs and images
+// serialized by image. With kind
 // css.PseudoElementNone it is n's own content value, ps its parent's style.
 // It matches the elements from the root down to n again as the last Compute
 // of d did, using scratch for working state, and gives 0 for a node not in
 // d's tree.
-func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8, abs func(string) string, scratch *pagemem.Arena) (pagemem.Ref, string) {
+func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8, abs func(string) string,
+	image func(pagemem.Ref) string, scratch *pagemem.Arena) (pagemem.Ref, string) {
 	c := &k.c
 	if ps == 0 {
 		return 0, ""
@@ -50,7 +53,7 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 	// normal but for a ::marker.
 	content := "normal"
 	if a.content.mem != nil {
-		content = c.contentText(n, a.content, abs)
+		content = c.contentText(n, a.content, abs, image)
 	}
 	switch {
 	case kind == css.PseudoBefore || kind == css.PseudoAfter:
@@ -241,9 +244,9 @@ func (k *Computer) pseudoAt(d *dom.Document, n dom.Ref, kind uint8, scratch *pag
 // contentText serializes content value v of element n or its
 // pseudo-element as Blink's ComputedStyleUtils::ValueForContentData does:
 // strings quoted, attr() replaced by the attribute's value and joined to
-// the strings next to it, URLs made absolute by abs, and an alternative
-// text after " / ".
-func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string) string {
+// the strings next to it, URLs made absolute by abs, gradients serialized
+// by image, and an alternative text after " / ".
+func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string, image func(pagemem.Ref) string) string {
 	r := reader{mem: v.mem, t: v.t}
 	if r.keyword("none") {
 		return "none"
@@ -290,6 +293,12 @@ func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string) str
 			*cur = append(*cur, strings.ToLower(string(r.text(t))))
 			r.i++
 		case css.Function:
+			if bytes.HasSuffix(bytes.ToLower(r.text(t)), []byte("gradient")) {
+				if ref, ok := c.app.imageValue(&r); ok && ref != 0 {
+					*cur = append(*cur, image(ref))
+					continue
+				}
+			}
 			name, args, _ := r.function()
 			switch {
 			case equalFold(name, "url"):
