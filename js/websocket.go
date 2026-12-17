@@ -60,6 +60,13 @@ type Socket interface {
 	Leave()
 }
 
+// A SocketBatcher is a Socket that takes what a script sent in one task,
+// which Batch has f write, as one: a route standing in for it is told of
+// all of it before it can answer any.
+type SocketBatcher interface {
+	Batch(f func())
+}
+
 // SocketError, from a Socket's ReadMessage, fires an error event at the
 // script's WebSocket and leaves it as it is.
 var SocketError = errors.New("js: socket error event")
@@ -105,10 +112,12 @@ type socket struct {
 	// reason, clean, failed) and closed(code, reason, wasClean, errored).
 	fire wjs.Value
 	// mu guards out, the messages and closing frame the scripts sent
-	// that are yet to go, which more signals, and aborted, the closing
-	// frame of the scripts' close while it opened.
+	// that are yet to go, of which the first ready may, as more signals,
+	// and aborted, the closing frame of the scripts' close while it
+	// opened.
 	mu      sync.Mutex
 	out     []outgoing
+	ready   int
 	aborted outgoing
 	more    chan struct{}
 	// sent is how many bytes of messages went since the scripts were
@@ -129,6 +138,13 @@ func (s *socket) push(o outgoing) {
 	s.mu.Lock()
 	s.out = append(s.out, o)
 	s.mu.Unlock()
+}
+
+// flush has what the scripts sent so far go, together.
+func (s *socket) flush() {
+	s.mu.Lock()
+	s.ready = len(s.out)
+	s.mu.Unlock()
 	select {
 	case s.more <- struct{}{}:
 	default:
@@ -138,8 +154,12 @@ func (s *socket) push(o outgoing) {
 func (s *socket) take() []outgoing {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := s.out
-	s.out = nil
+	out := s.out[:s.ready:s.ready]
+	s.out = s.out[s.ready:]
+	if len(s.out) == 0 {
+		s.out = nil
+	}
+	s.ready = 0
 	return out
 }
 
@@ -186,6 +206,13 @@ func (r *Runtime) socketHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			s.push(outgoing{op: websocket.Binary, data: append([]byte(nil), b...)})
 		} else {
 			s.push(outgoing{op: websocket.Text, data: []byte(c.Argument(1).String())})
+		}
+		return undef, nil
+	})
+	// wsFlush(id) has what the scripts sent go, as their task ends.
+	set("wsFlush", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if s := r.socketOf(c.Argument(0)); s != nil {
+			s.flush()
 		}
 		return undef, nil
 	})
@@ -284,15 +311,23 @@ func (r *Runtime) runSocket(ctx context.Context, s *socket, req *SocketRequest) 
 			<-done
 			return
 		}
-		for _, o := range s.take() {
-			if o.op == 0 {
-				conn.WriteClose(o.code, o.reason)
-				continue
+		out := s.take()
+		write := func() {
+			for _, o := range out {
+				if o.op == 0 {
+					conn.WriteClose(o.code, o.reason)
+					continue
+				}
+				if conn.WriteMessage(o.op, o.data) == nil {
+					s.sent.Add(int64(len(o.data)))
+					r.socketEvent(s, "sent")
+				}
 			}
-			if conn.WriteMessage(o.op, o.data) == nil {
-				s.sent.Add(int64(len(o.data)))
-				r.socketEvent(s, "sent")
-			}
+		}
+		if b, ok := conn.(SocketBatcher); ok {
+			b.Batch(write)
+		} else {
+			write()
 		}
 	}
 }

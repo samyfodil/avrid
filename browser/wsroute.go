@@ -304,9 +304,10 @@ type mockSocket struct {
 	protocol    string
 	extensions  string
 	srv         *serverSocket
-	// later are the events to emit once mu is unlocked, which emu keeps
-	// in the order they came.
-	later []socketEvent
+	// later are the events to emit once mu is unlocked, or a batch is
+	// written, which emu keeps in the order they came.
+	later    []socketEvent
+	batching bool
 	emu   sync.Mutex
 }
 
@@ -330,8 +331,13 @@ func newMockSocket(req *js.SocketRequest, dial func(ctx context.Context) (*webso
 	return &mockSocket{req: req, dial: dial, emit: func(socketEvent) {}, wake: make(chan struct{}, 1)}
 }
 
-// unlock unlocks mu, then emits the events it held.
+// unlock unlocks mu, then emits the events it held, unless a batch is
+// being written.
 func (m *mockSocket) unlock() {
+	if m.batching {
+		m.mu.Unlock()
+		return
+	}
 	evs := m.later
 	m.later = nil
 	m.emu.Lock()
@@ -445,6 +451,18 @@ func (m *mockSocket) ReadMessage() (int, []byte, error) {
 		}
 		<-m.wake
 	}
+}
+
+// Batch has f write what the page's script sent in one task, which the
+// route is then told of at once.
+func (m *mockSocket) Batch(f func()) {
+	m.mu.Lock()
+	m.batching = true
+	m.mu.Unlock()
+	f()
+	m.mu.Lock()
+	m.batching = false
+	m.unlock()
 }
 
 // WriteMessage is the page's send.

@@ -127,6 +127,7 @@ class WebSocket extends g.EventTarget {
 		}
 		s.state = CLOSING;
 		h.wsClose(s.id, c, r);
+		flushLater(s.id);
 	}
 	send(data) {
 		const s = socket(this);
@@ -146,6 +147,7 @@ class WebSocket extends g.EventTarget {
 		}
 		s.buffered += n;
 		h.wsSend(s.id, out);
+		flushLater(s.id);
 	}
 }
 for (const [i, k] of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].entries()) {
@@ -160,6 +162,18 @@ for (const k of ['url', 'readyState', 'bufferedAmount', 'onopen', 'onerror', 'on
 	delete p[k];
 	Object.defineProperty(p, k, d);
 }
+
+// flushLater has what the scripts send on socket id in this task go
+// together once it ends.
+const flushing = new Set();
+const flushLater = id => {
+	if (flushing.has(id)) return;
+	flushing.add(id);
+	g.queueMicrotask(() => {
+		flushing.delete(id);
+		h.wsFlush(id);
+	});
+};
 
 // happened fires the events of what happened to ws, of state s, as the
 // host tells it, sent the bytes of its messages that went meanwhile.
@@ -340,6 +354,7 @@ function closeStream(s, code, reason) {
 	}
 	s.state = CLOSING;
 	h.wsClose(s.id, code ?? 1005, reason);
+	flushLater(s.id);
 }
 
 // closeReason is the close code and reason a stream's cancel or abort
@@ -373,6 +388,7 @@ function streamOpened(s, protocol, extensions) {
 			else out = usv(chunk);
 			s.written += typeof out === 'string' ? utf8(out) : out.byteLength;
 			h.wsSend(s.id, out);
+			flushLater(s.id);
 			if (s.sent >= s.written) return;
 			return new Promise(res => s.writes.push({ end: s.written, res }));
 		},
