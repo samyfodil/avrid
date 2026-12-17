@@ -5,17 +5,28 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/samyfodil/avrid/internal/refcpu"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden PNGs under testdata/render/golden")
 
 // goldenWidth is the viewport the reference pages render at.
 const goldenWidth = 640
+
+// rcpAreas are where a reference page draws with the modes Skia blends
+// with the CPU's estimate of a reciprocal, which the goldens hold as an
+// Intel CPU gives it and other CPUs give differently, as Chrome there does.
+var rcpAreas = map[string][]image.Rectangle{
+	// color-dodge and color-burn; hue, saturation, color and luminosity.
+	"blend": {image.Rect(398, 8, 546, 78), image.Rect(242, 86, 546, 156)},
+}
 
 func goldenPages(t *testing.T) []string {
 	pages, err := filepath.Glob("../testdata/render/*.html")
@@ -64,10 +75,16 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := samePixels(p.Image(), want); err != nil {
+			got := p.Image()
+			if !refcpu.IntelRcp() {
+				for _, r := range rcpAreas[name] {
+					draw.Draw(got, r, want, r.Min, draw.Src)
+				}
+			}
+			if err := samePixels(got, want); err != nil {
 				out := filepath.Join(t.TempDir(), name+".png")
 				if f, err := os.Create(out); err == nil {
-					png.Encode(f, p.Image())
+					png.Encode(f, got)
 					f.Close()
 				}
 				t.Errorf("%v; got %s", err, out)
