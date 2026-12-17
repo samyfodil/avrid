@@ -4,6 +4,10 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/samyfodil/avrid/css"
 	"github.com/samyfodil/avrid/dom"
@@ -14,13 +18,17 @@ import (
 // selection, as Blink's ListBoxSelectType does: the options the active
 // selection runs from and to, whether it selects or deselects, the
 // selection when it was anchored, and the selection when change last
-// fired.
+// fired; and what the user typed ahead, when, and the letter typed over
+// and over.
 type listBox struct {
 	anchor, end, ring Node
 	state             bool
 	nonContig         bool
 	cached            []bool
 	last              []bool
+	typed             []rune
+	typedAt           float64
+	repeating         rune
 }
 
 // listOf is the state of list box s, nil if s is not one, made with the
@@ -438,4 +446,86 @@ func (p *Page) listDrag(t Node, x, y float64) {
 	}
 	b.anchor, b.end, b.cached = o, o, p.selectedStates(s)
 	p.selectRange(s, b, opts, b.anchor, true)
+}
+
+// listType selects the option of list box t whose label starts with what
+// the user typed, text last, as Blink's HTMLSelectElement::TypeAheadFind
+// and TypeAhead::HandleEvent do: the letters typed within a second of each
+// other, or the next option starting with a letter typed over and over.
+// It reports whether t took the key.
+func (p *Page) listType(t Node, text string) bool {
+	s := t.ref()
+	b := p.listOf(s)
+	if b == nil || css.Disabled(p.doc, s) {
+		return false
+	}
+	now := p.shiftClock()
+	if p.events.clock == nil {
+		now = float64(time.Now().UnixNano()) / 1e6
+	}
+	if now < b.typedAt {
+		return true
+	}
+	if now-b.typedAt > 1000 {
+		b.typed = b.typed[:0]
+	}
+	b.typedAt = now
+	c, _ := utf8.DecodeRuneInString(text)
+	b.typed = append(b.typed, c)
+	items := p.listItems(s)
+	if len(items) == 0 {
+		return true
+	}
+	prefix, from := b.typed, 1
+	if c == b.repeating {
+		prefix = []rune{c}
+	} else if len(b.typed) > 1 {
+		b.repeating, from = 0, 0
+	} else {
+		b.repeating = c
+	}
+	for i, o := range items {
+		if p.doc.IsHTML(o, dom.TagOption) && p.doc.Selected(o) {
+			from += i
+			break
+		}
+	}
+	for k := range items {
+		o := p.node(items[(from+k)%len(items)])
+		if !p.doc.IsHTML(o.ref(), dom.TagOption) || p.doc.OptionDisabled(o.ref()) {
+			continue
+		}
+		label, _ := o.Attr("label")
+		if label == "" {
+			label = o.Text()
+		}
+		if !foldPrefix(strings.TrimLeftFunc(label, unicode.IsSpace), prefix) {
+			continue
+		}
+		for _, r := range p.options(t, false) {
+			p.setSelected(r, r == o.ref())
+		}
+		p.didSelect(s, b, o, true, true)
+		// Blink's ListBoxOnChange fires change alone while it has no
+		// selection saved.
+		if len(b.last) == 0 {
+			t.fireChange()
+		} else {
+			p.listChanged(t, b)
+		}
+		return true
+	}
+	return true
+}
+
+// foldPrefix reports whether s starts with prefix, ignoring case.
+func foldPrefix(s string, prefix []rune) bool {
+	for _, r := range prefix {
+		c, n := utf8.DecodeRuneInString(s)
+		if n == 0 || c != r && !strings.EqualFold(string(c), string(r)) {
+			return false
+		}
+		s = s[n:]
+	}
+	return true
 }

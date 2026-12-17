@@ -594,6 +594,11 @@ func (p *Page) setFocus(n Node, visible bool) {
 	p.doc.Focus, p.doc.Focused, p.doc.FocusVisible = n.ref(), true, visible
 	if old != n {
 		p.closeTyping()
+		if b := p.lists[old.ref()]; b != nil {
+			// Blink's DispatchBlurEvent ends the type-ahead session and
+			// ListBoxSelectType::DidBlur drops the selection saved.
+			b.last, b.typed, b.typedAt = nil, b.typed[:0], 0
+		}
 	}
 	p.changed()
 	switch {
@@ -2396,6 +2401,9 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		return
 	}
 	if text != "" && !t.Dispatch(&Event{Type: "keypress", Bubbles: true, Cancelable: true, Trusted: true, Key: key, Code: code, Repeat: repeat, Mods: m}) {
+		return
+	}
+	if text != "" && !m.Alt && p.listType(t, text) {
 		return
 	}
 	if key == " " && !t.IsTextField() {

@@ -10,21 +10,25 @@ import (
 )
 
 // openListBoxes opens testdata/controls/name.html in an 800×200 viewport
-// with the PNG Chrome 143 rendered of it after the steps its test takes.
+// with shot, if any, the PNG Chrome 143 rendered of it after the steps its
+// test takes.
 func openListBoxes(t *testing.T, name, shot string) (*Page, image.Image) {
 	t.Helper()
 	src, err := os.ReadFile("testdata/controls/" + name + ".html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open("testdata/controls/" + shot + ".png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := png.Decode(f)
-	f.Close()
-	if err != nil {
-		t.Fatal(err)
+	var want image.Image
+	if shot != "" {
+		f, err := os.Open("testdata/controls/" + shot + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err = png.Decode(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	p, err := Open(src, Options{Width: 800, Height: 200, MinHeight: 200})
 	if err != nil {
@@ -599,5 +603,50 @@ func TestListBoxStyledChrome(t *testing.T) {
 	}
 	if n, at := unlikePixels(p.Image(), want); n > 0 {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
+
+// TestListBoxTypeChrome types letters at a list box and a select multiple
+// on a clock it moves past the second after which Chrome starts the
+// type-ahead over where its recorder paused, and checks the options
+// selected, scrollTop, input and change, focus and the page's scroll
+// after each key against Chrome 143's (zz_loc/lbtype.mjs).
+func TestListBoxTypeChrome(t *testing.T) {
+	p, _ := openListBoxes(t, "listboxtype", "")
+	now := 1000.0
+	p.SetEventTiming(func() float64 { return now }, nil, nil)
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]*[2]int{}
+	for _, id := range []string{"t", "u"} {
+		c := &[2]int{}
+		counts[id] = c
+		n := p.ElementByID(id)
+		n.AddEventListener("input", func(*Event) { c[0]++ }, ListenerOptions{})
+		n.AddEventListener("change", func(*Event) { c[1]++ }, ListenerOptions{})
+	}
+	p.KeyDown("Tab", "", Mods{})
+	p.KeyUp("Tab", "", Mods{})
+	for i, c := range []struct{ key, want string }{
+		{"b", "2 0 0/1 t"}, {"b", "3 0 0/2 t"}, {"b", "2 0 0/3 t"}, {"wait", ""},
+		{"c", "5 34 0/4 t"}, {"r", "6 51 0/5 t"}, {"wait", ""}, {"C", "8 85 0/6 t"}, {"a", "8 85 0/7 t"},
+		{"wait", ""}, {"d", "7 85 0/8 t"}, {" ", "7 85 0/8 t"}, {"wait", ""}, {" ", "7 85 0/8 t"},
+		{"Tab", "1,2 0 0/0 u"}, {"f", "3 0 0/1 u"}, {"ArrowUp", "2 0 1/2 u"}, {"o", "3 0 2/3 u"},
+	} {
+		if c.key == "wait" {
+			now += 1100
+			continue
+		}
+		now += 30
+		p.KeyDown(c.key, "", Mods{Shift: c.key == "C"})
+		p.KeyUp(c.key, "", Mods{Shift: c.key == "C"})
+		id := p.Focused().ID()
+		if got := listBoxState(p, id, counts); got != c.want {
+			t.Errorf("%d: after %q: %q, Chrome %q", i, c.key, got, c.want)
+		}
+		if _, y := p.ScrollPosition(); y != 0 {
+			t.Errorf("%d: after %q the page scrolled to %v, Chrome 0", i, c.key, y)
+		}
 	}
 }
