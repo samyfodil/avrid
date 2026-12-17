@@ -354,3 +354,73 @@ func TestLocationBaseChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestBackFaceChrome has a page whose form-associated custom elements a
+// script gives values and states go to another page and back, as
+// testdata/back/face.want has Chrome 143 do through Playwright
+// (zz_loc/restore/rec.mjs): the formStateRestoreCallbacks the elements
+// have and when, those a definition upgrades as it does and the others
+// once the page is parsed, and the values they submit, which Blink
+// restores too, as it reads back what it kept of strings, files and
+// FormData.
+func TestBackFaceChrome(t *testing.T) {
+	want, err := os.ReadFile("testdata/back/face.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageF, err := os.ReadFile("testdata/back/face.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/f":
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write(pageF)
+		case "/b":
+			w.Write([]byte("<!doctype html><title>b</title>b"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bc, err := b.NewContext(ContextOptions{})
+	must(err)
+	p, err := bc.NewPage()
+	must(err)
+	report := func() string {
+		v, err := p.Evaluate(ctx, `new Promise(r => setTimeout(r, 300)).then(() => report())`, nil)
+		must(err)
+		var s string
+		must(json.Unmarshal(v, &s))
+		return s
+	}
+	_, err = p.Goto(ctx, srv.URL+"/f", GotoOptions{})
+	must(err)
+	got := []string{"first: " + report()}
+	_, err = p.Evaluate(ctx, `() => fill()`, nil)
+	must(err)
+	_, err = p.Goto(ctx, srv.URL+"/b", GotoOptions{})
+	must(err)
+	_, err = p.Back(ctx, GotoOptions{})
+	must(err)
+	got = append(got, "back: "+report())
+	for i, w := range strings.Split(strings.TrimRight(string(want), "\n"), "\n") {
+		if i >= len(got) || got[i] != w {
+			t.Errorf("got\n%s\nwant\n%s", got[min(i, len(got)-1)], w)
+		}
+	}
+}

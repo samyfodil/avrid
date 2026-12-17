@@ -3152,8 +3152,18 @@ function upgrade(el, d) {
 		seen[1] = disabled;
 		if (f && d.formAssociatedCb) reaction(el, d.formAssociatedCb, [f]);
 		if (disabled && d.formDisabled) reaction(el, d.formDisabled, [true]);
+		// Blink's RestoreControlStateOnUpgrade. What the parser makes once
+		// its definition is there Chrome makes rather than upgrades, and
+		// restores with the other controls.
+		if (!parsing) {
+			const vec = h.takeFaceState(ref(el));
+			if (vec != null) restoreFace(el, vec);
+		}
 	}
 }
+// parsing is set while the elements the parser made since the last
+// script run are upgraded.
+let parsing = false;
 
 // faceSeen holds the form owner and disabledness each form-associated
 // custom element's formAssociatedCallback and formDisabledCallback last
@@ -3189,6 +3199,16 @@ function faceChanges(detached = 0) {
 }
 function faceReact(rs) {
 	for (let i = 0; i < rs.length; i += 3) reaction(rs[i], rs[i + 1], rs[i + 2]);
+}
+
+// parsedIn upgrades the custom elements the parser made.
+function parsedIn() {
+	parsing = true;
+	try {
+		upgradeIn(ref(document));
+	} finally {
+		parsing = false;
+	}
 }
 
 function tryUpgrade(el) {
@@ -3384,11 +3404,7 @@ class ElementInternals {
 			v = value(v);
 			state = arguments.length > 1 ? value(state) : v;
 			const el = face(this, running('setFormValue'));
-			const list = v instanceof g.FormData;
-			const entries = v === null ? null : list ? [...g.FormData.prototype.entries.call(v)] : [['', v]];
-			faceFiles.set(el, entries ? entries.map(e => e[1]).filter(x => typeof x !== 'string') : []);
-			faceStates.set(el, state instanceof g.FormData ? [...g.FormData.prototype.entries.call(state)] : state);
-			faceValueHook(el, entries, list);
+			setFaceValue(el, v, state);
 		},
 		setValidity(flags, message = undefined, anchor = undefined) {
 			const what = running('setValidity');
@@ -3450,6 +3466,68 @@ class ElementInternals {
 			}), enumerable: true,
 		});
 	def(ElementInternals.prototype, m);
+}
+
+// setFaceValue gives form-associated custom element el submission value
+// v and state state, and the state a session history entry keeps of them,
+// as Blink's ElementInternals' SaveFormControlState makes it.
+function setFaceValue(el, v, state) {
+	const list = v instanceof g.FormData;
+	const entries = v === null ? null : list ? [...g.FormData.prototype.entries.call(v)] : [['', v]];
+	faceFiles.set(el, entries ? entries.map(e => e[1]).filter(x => typeof x !== 'string') : []);
+	faceStates.set(el, state instanceof g.FormData ? [...g.FormData.prototype.entries.call(state)] : state);
+	// A File a script made has no file behind it, which Blink keeps
+	// nothing of.
+	const kept = x => typeof x === 'string' ? ['USVString', x] : x instanceof g.File ? ['File']
+		: ['FormData', String([...g.FormData.prototype.entries.call(x)].length),
+			...[...g.FormData.prototype.entries.call(x)].flatMap(([k, y]) => [k, ...typeof y === 'string' ? ['USVString', y] : ['File']])];
+	const vec = [];
+	if (v !== null) vec.push('Value', ...kept(v));
+	if (state !== null && state !== undefined) vec.push('State', ...kept(state));
+	faceValueHook(el, entries, list, vec);
+}
+
+// restoreFace restores form-associated custom element el from vec, the
+// state a session history entry kept, as Blink's ElementInternals'
+// RestoreFormControlState does: its submission value, and its
+// formStateRestoreCallback with its state. A file comes back of the name
+// kept, empty.
+function restoreFace(el, vec) {
+	let at = 0;
+	const file = () => {
+		if (at + 2 >= vec.length) {
+			at = vec.length;
+			return null;
+		}
+		const f = new g.File([], vec[at + 1]);
+		at += 3;
+		return f;
+	};
+	const section = title => {
+		if (vec.length < at + 3 || vec[at] !== title) return null;
+		const type = vec[at + 1];
+		at += 2;
+		if (type === 'USVString') return vec[at++];
+		if (type === 'File') return file();
+		if (type !== 'FormData' || !/^\d+$/.test(vec[at])) return null;
+		const n = +vec[at++], fd = new g.FormData();
+		for (let k = 0; k < n; k++) {
+			if (at + 2 >= vec.length) return null;
+			const name = vec[at++], t = vec[at++];
+			if (t === 'File') {
+				const f = file();
+				if (!f) return null;
+				fd.append(name, f);
+			} else if (t === 'USVString') fd.append(name, vec[at++]);
+			else return null;
+		}
+		return fd;
+	};
+	const v = section('Value');
+	if (v !== null) setFaceValue(el, v, faceStates.get(el) ?? null);
+	const st = section('State');
+	const d = ceDefOf.get(el);
+	if (st !== null && d?.formStateRestore) reaction(el, d.formStateRestore, [st, 'restore']);
 }
 
 // labelsOf is the label elements in element el's tree whose labeled
@@ -11813,6 +11891,7 @@ return {
 		const el = wrap(r), d = ceDefOf.get(el);
 		if (d?.formReset) reaction(el, d.formReset, []);
 	},
+	faceRestore: (r, vec) => restoreFace(wrap(r), vec),
 	loadDelayed: own => !!loadDelayHook?.(own),
 	// pattern matches value v against pattern attribute p as Chrome does,
 	// with the v flag and anchored, with the engine's own RegExp and exec:
@@ -11831,12 +11910,12 @@ return {
 	})(),
 	inline: [...new Set([...elementHandlers, ...bodyHandlers])].map(t => `[on${t}]`).join(', '),
 	setCurrent: r => {
-		if (r && ceDefs.size) upgradeIn(ref(document));
+		if (r && ceDefs.size) parsedIn();
 		currentScript = wrap(r);
 	},
 	setReady: s => {
 		readyState = s;
-		if (ceDefs.size) upgradeIn(ref(document));
+		if (ceDefs.size) parsedIn();
 	},
 	rejections,
 	settle: (p, s, external) => p.then(() => { if (external) fireTrusted(wrap(s), new Event('load')); }, e => {

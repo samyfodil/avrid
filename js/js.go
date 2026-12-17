@@ -309,7 +309,7 @@ type Runtime struct {
 
 	// faceReset is the prelude's, which runs a form-associated custom
 	// element's formResetCallback.
-	faceReset wjs.Value
+	faceReset, faceRestore wjs.Value
 
 	linked, imaged, delayHook wjs.Value
 	rejections                wjs.Value
@@ -834,7 +834,7 @@ func (r *Runtime) boot() (err error) {
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
 		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
 		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "bind": &r.bind, "edit": &r.edit, "shot": &r.shot,
-		"faceReset": &r.faceReset,
+		"faceReset": &r.faceReset, "faceRestore": &r.faceRestore,
 	} {
 		if *v, err = out.Get(name); err != nil {
 			return err
@@ -1363,6 +1363,25 @@ func (r *Runtime) resetFace(n page.Node) {
 		hook = b.faceReset
 	}
 	r.call(hook, r.val(r.give(n)))
+}
+
+// restoreFace restores form-associated custom element n's state st, as a
+// session history entry kept it, for its formStateRestoreCallback.
+func (r *Runtime) restoreFace(n page.Node, st []string) {
+	hook := r.faceRestore
+	if b := r.blankIn(n); b != nil {
+		hook = b.faceRestore
+	}
+	vs := make([]wjs.Value, len(st))
+	for i, s := range st {
+		vs[i] = r.val(s)
+	}
+	a, err := r.vm.NewArray(vs...)
+	if err != nil {
+		r.report(err)
+		return
+	}
+	r.call(hook, r.val(r.give(n)), a)
 }
 
 func (r *Runtime) link(ns []page.Node) {

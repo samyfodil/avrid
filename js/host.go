@@ -1348,28 +1348,28 @@ func (r *Runtime) host() wjs.Value {
 		if v := c.Argument(1); !v.IsNull() {
 			es = r.formEntriesOf(v)
 		}
-		node(c, 0).SetFormValue(es, c.Argument(2).ToBoolean())
+		n := node(c, 0)
+		n.SetFormValue(es, c.Argument(2).ToBoolean())
+		n.SetFaceState(r.strings(c.Argument(3)))
 		return undef, nil
+	})
+	set("takeFaceState", func(c wjs.FunctionCall) (wjs.Value, error) {
+		st := node(c, 0).TakeFaceState()
+		if st == nil {
+			return undef, nil
+		}
+		vs := make([]wjs.Value, len(st))
+		for i, s := range st {
+			vs[i] = val(s)
+		}
+		return array(vs...), nil
 	})
 	set("setFaceValidity", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).SetFaceValidity(css.Validity(num(c, 1)), str(c, 2))
 		return undef, nil
 	})
 	set("setStates", func(c wjs.FunctionCall) (wjs.Value, error) {
-		a := c.Argument(1)
-		n, err := a.Length()
-		if err != nil {
-			return undef, err
-		}
-		ss := make([]string, n)
-		for i := range ss {
-			v, err := a.GetIndex(int64(i))
-			if err != nil {
-				return undef, err
-			}
-			ss[i] = v.String()
-		}
-		node(c, 0).SetCustomStates(ss)
+		node(c, 0).SetCustomStates(r.strings(c.Argument(1)))
 		return undef, nil
 	})
 

@@ -291,6 +291,12 @@ type Page struct {
 	// internalsAria are the role and ARIA attributes elements' internals
 	// give them.
 	internalsAria map[dom.Ref]map[string]string
+	// faceStates are the states of form-associated custom elements a
+	// session history entry keeps, savedForm the states of the entry
+	// loaded, and onFaceRestore restores the state of one.
+	faceStates    map[dom.Ref][]string
+	savedForm     formState
+	onFaceRestore func(n Node, st []string)
 	// busy counts the listeners and parser scripts running, which page
 	// code waits on holding Refs Collect would move.
 	busy int

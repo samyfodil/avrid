@@ -31,7 +31,7 @@ type blankWin struct {
 	// host is the host object of its prelude; setCurrent, setReady,
 	// bindInline, reportErr, automate, edit, shot, wrap, linked, imaged
 	// and delayHook are its prelude's, relocate and renamed its web.js's.
-	host, setCurrent, setReady, bindInline, reportErr, automate, edit, shot, wrap, linked, imaged, delayHook, relocate, renamed, faceReset wjs.Value
+	host, setCurrent, setReady, bindInline, reportErr, automate, edit, shot, wrap, linked, imaged, delayHook, relocate, renamed, faceReset, faceRestore wjs.Value
 	// frameKeys are the properties its global has for its frames.
 	frameKeys []string
 	// stream is the parser document.open made, writes the writes of the
@@ -174,7 +174,7 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr, "automate": &b.automate, "edit": &b.edit, "shot": &b.shot, "wrap": &b.wrap, "linked": &b.linked, "imaged": &b.imaged, "loadDelayed": &b.delayHook, "faceReset": &b.faceReset} {
+	for name, v := range map[string]*wjs.Value{"setCurrent": &b.setCurrent, "setReady": &b.setReady, "bindInline": &b.bindInline, "reportError": &b.reportErr, "automate": &b.automate, "edit": &b.edit, "shot": &b.shot, "wrap": &b.wrap, "linked": &b.linked, "imaged": &b.imaged, "loadDelayed": &b.delayHook, "faceReset": &b.faceReset, "faceRestore": &b.faceRestore} {
 		if *v, err = out.Get(name); err != nil {
 			return nil, err
 		}

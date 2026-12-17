@@ -521,6 +521,11 @@ func (r *Runtime) restoreHistory(parsed bool) {
 		if s := h.Entry.Scroll; s != nil && h.Entry.Restoration != "manual" {
 			r.page.RestoreScroll(s[0], s[1])
 		}
+		if h.How == Traverse {
+			// For the form-associated custom elements definitions upgrade
+			// as it is parsed.
+			r.page.SavedFormState(h.Entry.Form)
+		}
 		return
 	}
 	if form := h.Entry.Form; h.How == Traverse && len(form) > 0 {

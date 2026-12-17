@@ -93,3 +93,20 @@ func (r *Runtime) firedFormData(f page.Node, es []page.FormEntry, user bool) []p
 	}
 	return r.formEntriesOf(out)
 }
+
+// strings is the strings of array v, none if it is not one.
+func (r *Runtime) strings(v wjs.Value) []string {
+	n, err := v.Length()
+	if err != nil || v.IsUndefined() || v.IsNull() {
+		return nil
+	}
+	ss := make([]string, n)
+	for i := range ss {
+		x, err := v.GetIndex(int64(i))
+		if err != nil {
+			return nil
+		}
+		ss[i] = x.String()
+	}
+	return ss
+}

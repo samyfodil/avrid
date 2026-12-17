@@ -3948,8 +3948,8 @@ function imageChanged(el) {
 	task(settle);
 }
 api.onFiles((input, files) => H.setFiles(api.ref(input), files.map(f => [f.name, f.type, shared.blobBytes(f), f.lastModified])));
-api.onFaceValue((el, entries, list) => H.setFormValue(api.ref(el),
-	entries && entries.map(([k, v]) => typeof v === 'string' ? [k, v] : [k, v.name, v.type, shared.blobBytes(v), v.lastModified]), list));
+api.onFaceValue((el, entries, list, vec) => H.setFormValue(api.ref(el),
+	entries && entries.map(([k, v]) => typeof v === 'string' ? [k, v] : [k, v.name, v.type, shared.blobBytes(v), v.lastModified]), list, vec));
 api.onImage(el => {
 	if (!images.has(el) && (el.hasAttribute('src') || el.hasAttribute('srcset'))) imageChanged(el);
 });

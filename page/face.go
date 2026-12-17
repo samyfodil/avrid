@@ -1,6 +1,7 @@
 package page
 
 import (
+	"encoding/json"
 	"slices"
 
 	"github.com/samyfodil/avrid/css"
@@ -252,4 +253,66 @@ func (n Node) ariaAttr(name string) (string, bool) {
 	}
 	v, ok := n.p.internalsAria[n.ref()][name]
 	return v, ok
+}
+
+// SetFaceState keeps st as the state of form-associated custom element n
+// a session history entry keeps, as Blink's ElementInternals'
+// SaveFormControlState makes it of its submission value and state.
+func (n Node) SetFaceState(st []string) {
+	if !n.FormAssociated() {
+		return
+	}
+	if n.p.faceStates == nil {
+		n.p.faceStates = map[dom.Ref][]string{}
+	}
+	n.p.faceStates[n.ref()] = st
+}
+
+// SavedFormState keeps state, the state of the document's form controls
+// FormState gave, for RestoreFormState and TakeFaceState, if it keeps
+// none yet.
+func (p *Page) SavedFormState(state []byte) {
+	if p.savedForm != nil || len(state) == 0 {
+		return
+	}
+	var s formState
+	if json.Unmarshal(state, &s) == nil {
+		p.savedForm = s
+	}
+}
+
+// TakeFaceState takes the next state kept of form-associated custom
+// element n's form, name and type, nil if none, as Blink's
+// RestoreControlStateOnUpgrade does as a definition upgrades it.
+func (n Node) TakeFaceState() []string {
+	p := n.p
+	if p.savedForm == nil || !n.FormAssociated() || !n.IsConnected() || !n.savesState() {
+		return nil
+	}
+	keys := formKeys{p: p}
+	for _, c := range p.stateful() {
+		keys.key(c)
+	}
+	m := p.savedForm[keys.key(n)]
+	k := n.stateKey()
+	if len(m[k]) == 0 {
+		return nil
+	}
+	st := m[k][0]
+	m[k] = m[k][1:]
+	return st
+}
+
+// OnFaceRestore sets fn to be called with each form-associated custom
+// element whose state RestoreFormState restores, and the state.
+func (p *Page) OnFaceRestore(fn func(n Node, st []string)) { p.onFaceRestore = fn }
+
+// focusWithin reports whether the focused element is n or in it.
+func (n Node) focusWithin() bool {
+	for f := n.p.Focused(); !f.IsZero(); f = f.Parent() {
+		if f == n {
+			return true
+		}
+	}
+	return false
 }

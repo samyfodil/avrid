@@ -1,0 +1,34 @@
+<!doctype html><meta charset=utf-8><title>f</title><body>
+<script>
+const log = [];
+const desc = v => v === null ? 'null' : typeof v === 'string' ? JSON.stringify(v) : v instanceof File ? 'File(' + v.name + ',' + v.type + ',' + v.size + ')' : v instanceof FormData ? 'FormData(' + [...v].map(([k, x]) => k + '=' + desc(x)).join('&') + ')' : String(v);
+class XF extends HTMLElement {
+	static formAssociated = true;
+	constructor() { super(); this.i = this.attachInternals(); }
+	formStateRestoreCallback(s, m) { log.push(this.id + ':' + m + ':' + desc(s) + ':' + document.readyState); }
+}
+customElements.define('x-early', class extends XF {});
+</script>
+<form id=f><x-early id=e1 name=e1></x-early><x-late id=l1 name=l1></x-late><x-early id=e2 name=e2></x-early><x-early id=e3 name=e3></x-early><x-early id=e4 name=e4></x-early><x-early id=e5></x-early><input name=t></form>
+<x-early id=o1 name=o1></x-early>
+<form id=g autocomplete=off><x-early id=g1 name=g1></x-early></form>
+<script>
+log.push('defining late');
+customElements.define('x-late', class extends XF {});
+window.fill = () => {
+	e1.i.setFormValue('v1', 'st1');
+	l1.i.setFormValue('lv');
+	e2.i.setFormValue(new File(['ab'], 'a.txt', { type: 'text/plain' }), 'st2');
+	const fd = new FormData();
+	fd.append('k', 'x');
+	fd.append('k', new File(['c'], 'c.bin'));
+	e3.i.setFormValue(fd, fd);
+	e4.i.setFormValue('only value', null);
+	e5.i.setFormValue('nameless', 'st5');
+	o1.i.setFormValue('outside', 'st-o');
+	g1.i.setFormValue('off', 'st-g');
+	document.querySelector('[name=t]').value = 'typed';
+};
+window.report = () => log.join(' | ') + ' || ' + [...new FormData(f)].map(([k, x]) => k + '=' + desc(x)).join('&') + ' || ' + [...new FormData(g)].map(([k, x]) => k + '=' + desc(x)).join('&');
+addEventListener('load', () => log.push('load'));
+</script>

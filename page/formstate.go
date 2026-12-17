@@ -49,8 +49,9 @@ func (p *Page) FormState() []byte {
 // type, but no control that is disabled or read-only or that the user
 // changed already, and with no events.
 func (p *Page) RestoreFormState(state []byte) {
-	var s formState
-	if len(state) == 0 || json.Unmarshal(state, &s) != nil {
+	p.SavedFormState(state)
+	s := p.savedForm
+	if s == nil {
 		return
 	}
 	keys := formKeys{p: p}
@@ -69,6 +70,16 @@ func (p *Page) RestoreFormState(state []byte) {
 		}
 		st := m[k][0]
 		m[k] = m[k][1:]
+		if c.FormAssociated() {
+			// Blink's IsDirtyControl: one the focus is in.
+			if len(st) == 0 || c.Disabled() || c.HasAttr("readonly") || c.focusWithin() {
+				return
+			}
+			if p.onFaceRestore != nil {
+				p.onFaceRestore(c, st)
+			}
+			return
+		}
 		if len(st) == 0 || c.Disabled() || c.HasAttr("readonly") || p.doc.UserChanged(c.ref()) {
 			return
 		}
@@ -95,7 +106,7 @@ func (p *Page) stateful() []Node {
 	d := p.doc
 	var out []Node
 	for n := d.Root; n != 0; n = nextNode(d, n, d.Root) {
-		if d.IsHTML(n, dom.TagInput) || d.IsHTML(n, dom.TagSelect) || d.IsHTML(n, dom.TagTextarea) {
+		if d.IsHTML(n, dom.TagInput) || d.IsHTML(n, dom.TagSelect) || d.IsHTML(n, dom.TagTextarea) || d.FormAssociated(n) {
 			if c := p.node(n); c.savesState() {
 				out = append(out, c)
 			}
@@ -146,6 +157,9 @@ func (c Node) stateKey() string {
 		return name + "\nselect-one"
 	case d.IsHTML(c.ref(), dom.TagTextarea):
 		return name + "\ntextarea"
+	case d.FormAssociated(c.ref()):
+		// Blink's FormControlType of ElementInternals.
+		return name + "\n" + c.LocalName()
 	}
 	return name + "\n" + c.InputType()
 }
@@ -171,6 +185,8 @@ func (c Node) controlState() []string {
 		return st
 	case d.IsHTML(c.ref(), dom.TagTextarea):
 		return []string{c.ControlValue()}
+	case d.FormAssociated(c.ref()):
+		return append([]string{}, c.p.faceStates[c.ref()]...)
 	}
 	switch c.InputType() {
 	case "checkbox", "radio":
