@@ -72,7 +72,8 @@ likes:
   and once it ends, so that `Stop` ends `Run`. `Windows` runs several tabs on that goroutine, as
   `Tab.Run` runs one: it waits for their windows' events in the first's `Poll` and polls the
   others with no wait, a turn of each tab's loop each time; `Tab.NewTab` makes a tab of the same
-  browser, sharing its cookies, storage, clipboard and HTTP cache, as a browser's windows do.
+  browser, sharing its cookies, storage, clipboard, HTTP cache and answers to CORS preflights,
+  as a browser's windows do.
 - **The page's goroutine** (`Tab.run`) runs everything else: the next page's load, the
   scripts' clock, timers and tasks, animation frames, style, layout and paint. Between frames it
   paints the page ahead of the viewport (Chrome's interest area, 3000 rows) in short slices that
