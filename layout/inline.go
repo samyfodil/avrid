@@ -2,6 +2,7 @@ package layout
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 	"unsafe"
 
@@ -456,6 +457,7 @@ func (e *engine) word(sr, ref pagemem.Ref, n uint32, ws style.WhiteSpace) {
 		e.push(item{kind: itemWbr, style: sr})
 	}
 	start := 0
+	keep := e.style(sr).WordBreak == style.KeepAll
 	if ws.Wrap() && breakable(t) {
 		var prev rune = -1
 		prevEmoji := false
@@ -478,7 +480,7 @@ func (e *engine) word(sr, ref pagemem.Ref, n uint32, ws style.WhiteSpace) {
 				brk := wordBreak(prev, r)
 				if brk || (prev >= 0x1100 || r >= 0x1100) && (cjk(prev) || cjk(r)) || emoji || prevEmoji {
 					e.push(item{kind: itemWord, style: sr, text: ref + pagemem.Ref(start), n: uint32(i - start)})
-					if brk || cjkBreak(prev, r) || (emoji || prevEmoji) && !noStart(r) && !noEnd(prev) {
+					if brk || cjkBreak(prev, r) && !(keep && keepAll(prev, r)) || (emoji || prevEmoji) && !noStart(r) && !noEnd(prev) {
 						e.push(item{kind: itemWbr, style: sr})
 					}
 					start = i
@@ -525,6 +527,103 @@ func wordBreak(a, b rune) bool {
 		return b == '(' || b == '[' || b == '{'
 	}
 	return false
+}
+
+// keepAll reports whether word-break: keep-all keeps a and b together:
+// both letters or numbers, of no script UAX #14 breaks by dictionary
+// (Blink's ShouldKeepAfterKeepAll).
+func keepAll(a, b rune) bool {
+	ln := func(r rune) bool { return unicode.In(r, unicode.L, unicode.N) && lbClass(r) != lbSA }
+	return ln(a) && ln(b)
+}
+
+// UAX #14 line breaking classes word-break: break-all tells apart, the
+// others lbXX.
+const (
+	lbXX = iota
+	lbAL // AL, AI and HL
+	lbNU
+	lbSA
+	lbBA
+	lbHY
+	lbSY
+	lbCL
+	lbCP
+	lbEX
+	lbIS
+	lbPO
+	lbPR
+	lbOP
+)
+
+// breakAllAfter are, for each class a line may break after under
+// word-break: break-all where UAX #14 would not, the classes it may break
+// before, as Blink's kBreakAllLineBreakClassTable has them.
+var breakAllAfter = [...]uint16{
+	lbAL: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbOP | 1<<lbPR | 1<<lbSA,
+	lbNU: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbOP | 1<<lbPR | 1<<lbSA,
+	lbSA: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbOP | 1<<lbPR | 1<<lbSA,
+	lbBA: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbOP | 1<<lbPR | 1<<lbSA,
+	lbSY: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbOP | 1<<lbPR | 1<<lbSA,
+	lbCL: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbPR,
+	lbCP: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbPR | 1<<lbSA,
+	lbEX: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbPO | 1<<lbPR,
+	lbIS: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU,
+	lbPO: 1<<lbAL | 1<<lbBA | 1<<lbHY | 1<<lbNU | 1<<lbPO | 1<<lbPR,
+	lbHY: 1 << lbNU,
+	lbPR: 1 << lbPO,
+	lbOP: 0,
+}
+
+// breakAll reports whether word-break: break-all lets a line break
+// between a and b, besides where UAX #14 does: Blink's
+// ShouldBreakAfterBreakAll, which keeps a break before BA but for U+007C.
+func breakAll(a, b rune) bool {
+	cb := lbClass(b)
+	return breakAllAfter[lbClass(a)]&(1<<cb) != 0 && (cb != lbBA || b == '|')
+}
+
+// lbClass is r's UAX #14 class among those break-all tells apart, with
+// '+' an AL as Blink tailors it.
+func lbClass(r rune) int {
+	if r < 0x80 {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', strings.IndexRune("#&*<=>@^_`~+", r) >= 0:
+			return lbAL
+		case r >= '0' && r <= '9':
+			return lbNU
+		}
+		if i := strings.IndexRune("|-/})]!?,.:;%$\\([{", r); i >= 0 {
+			return [...]int{lbBA, lbHY, lbSY, lbCL, lbCP, lbCP, lbEX, lbEX, lbIS, lbIS, lbIS, lbIS, lbPO, lbPR, lbPR, lbOP, lbOP, lbOP}[i]
+		}
+		return lbXX
+	}
+	switch {
+	case r == softHyphen, r >= 0x2010 && r <= 0x2013 && r != 0x2011, r == '\u058a':
+		return lbBA
+	case r == 0xa2, r == 0xb0, r >= 0x2030 && r <= 0x2037, r == 0x2103, r == 0x2109:
+		return lbPO
+	case r == 0xb1, r == 0x2116:
+		return lbPR
+	case r >= 0xe00 && r <= 0xeff, r >= 0x1000 && r <= 0x109f, r >= 0x1780 && r <= 0x17ff, r >= 0x1950 && r <= 0x1aaf,
+		r >= 0xa9e0 && r <= 0xa9ff, r >= 0xaa60 && r <= 0xaadf:
+		if unicode.In(r, unicode.L, unicode.Mn, unicode.Mc) {
+			return lbSA
+		}
+	case cjk(r) || fallbackOf(r) == fallbackEmoji:
+		return lbXX
+	case unicode.Is(unicode.Nd, r):
+		return lbNU
+	case unicode.In(r, unicode.L, unicode.Sm, unicode.Sk, unicode.So):
+		return lbAL
+	case unicode.Is(unicode.Ps, r):
+		return lbOP
+	case unicode.Is(unicode.Pe, r):
+		return lbCL
+	case unicode.Is(unicode.Sc, r):
+		return lbPR
+	}
+	return lbXX
 }
 
 // cjk reports whether r is a Chinese, Japanese or Korean character or
@@ -927,6 +1026,8 @@ func (l *liner) lineEmpty() bool { return l.chunk == l.start }
 // it doesn't fit.
 func (l *liner) commit() {
 	e := l.e
+	for l.breakInside() {
+	}
 	n := e.line.Len()
 	if n == l.chunk {
 		return
@@ -963,6 +1064,14 @@ func (l *liner) commit() {
 	}
 	if !keep && (wrap || l.lineW+sw+l.chunkW+l.hyphen-l.credit-c > l.w-fl+0.01) {
 		l.flushCommitted()
+		if l.chunkW+l.hyphen > l.w+0.01 && l.splitIn(l.chunk) >= 0 {
+			l.commits = k
+			if l.measure != nil {
+				*l.measure = (*l.measure)[:len(*l.measure)-1]
+			}
+			l.commit()
+			return
+		}
 		n = e.line.Len()
 		sw, c = 0, 0
 		h = max(l.lh, ct)
@@ -982,6 +1091,154 @@ func (l *liner) commit() {
 	l.lineW = off + l.chunkW
 	l.chunk, l.chunkW, l.hasSpace = e.line.Len(), 0, false
 	l.chunkFloats(off)
+}
+
+// splitIn is the first frag of the pending chunk from i whose text a
+// line may break inside: under word-break: break-all, or break-word, or
+// overflow-wrap; or -1.
+func (l *liner) splitIn(i int) int {
+	frags := l.e.line.Slice()
+	for ; i < len(frags); i++ {
+		if f := &frags[i]; f.kind == itemWord && f.n > 0 {
+			if s := l.e.style(f.style); s.WordBreak == style.BreakAll && s.WhiteSpace.Wrap() || anywhere(s) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func anywhere(s *style.Style) bool {
+	return s.WhiteSpace.Wrap() && (s.OverflowWrap != 0 || s.WordBreak == style.BreakWord)
+}
+
+// insideBreaks are the offsets in t, but 0 and len(t), a line may break
+// at: between grapheme clusters if any, and where word-break: break-all
+// lets it if all.
+func insideBreaks(t []byte, any, all bool) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		str := unsafe.String(unsafe.SliceData(t), len(t))
+		g := 0
+		if any {
+			g = font.GraphemeAfter(str, 0)
+		}
+		prev := rune(-1)
+		for a := 0; a < len(t); {
+			r, sz := utf8.DecodeRune(t[a:])
+			ok := any && a == g
+			if ok {
+				g = font.GraphemeAfter(str, a)
+			}
+			if all && prev >= 0 && !continues(r) && breakAll(prev, r) {
+				ok = true
+			}
+			if ok && !yield(a) {
+				return
+			}
+			if prev < 0 || !continues(r) {
+				prev = r
+			}
+			a += sz
+		}
+	}
+}
+
+// breakInside breaks the pending chunk, which overflows the line, inside
+// its text: at the last break word-break: break-all allows that fits,
+// and on an empty line where none fits, between grapheme clusters of text
+// that overflow-wrap or word-break: break-word lets break anywhere, after
+// the last that fits, else the first, as Blink's
+// LineBreaker::HandleOverflow retries a line without a break opportunity
+// that fits with LineBreakType::kBreakCharacter. The text before the break
+// is shaped alone, as ShapingLineBreaker reshapes a line's end. It reports
+// whether it broke the chunk, placing the line before the break; the rest
+// is the pending chunk.
+func (l *liner) breakInside() bool {
+	e := l.e
+	sw := float32(0)
+	empty := l.lineEmpty()
+	if l.hasSpace && !empty {
+		sw = l.space.w
+	}
+	room := l.w - l.lineW - sw
+	fits := func(w float32) bool { return w <= room+0.01 }
+	if fits(l.chunkW + l.hyphen) {
+		return false
+	}
+	at, k, hw := -1, 0, float32(0)
+	n := e.line.Len()
+	var cand []int
+	for j := l.splitIn(l.chunk); j >= 0; j = l.splitIn(j + 1) {
+		f := *e.line.At(j)
+		s := e.style(f.style)
+		any, all := empty && anywhere(s), s.WordBreak == style.BreakAll && s.WhiteSpace.Wrap()
+		if !any && !all {
+			continue
+		}
+		t := e.bytes(f.text, f.n)
+		pens := e.pensOf(t, s, 0, rtlText(t), f.ctx)
+		// The breaks up to the first whose pen does not fit; then the
+		// last of them whose text, shaped alone, fits.
+		cand = cand[:0]
+		p, over := 0, false
+		for a := range insideBreaks(t, any, all) {
+			for p < len(pens)-1 && int(pens[p].off) < a {
+				p++
+			}
+			cand = append(cand, a)
+			if over = !fits(f.x + abs32(pens[p].x-pens[0].x)); over {
+				break
+			}
+		}
+		if any && !over && j < n-1 {
+			cand = append(cand, len(t))
+		}
+		found := false
+		for c := len(cand) - 1; c >= 0 && !found; c-- {
+			w := f.w
+			if cand[c] < len(t) {
+				w = e.measureCtx(t[:cand[c]], s, f.ctx&^spaceAfter)
+			}
+			if found = fits(f.x + w); found || empty && at < 0 && c == 0 {
+				at, k, hw = j, cand[c], w
+			}
+		}
+		if !found && len(cand) > 0 {
+			break
+		}
+	}
+	if at < 0 {
+		return false
+	}
+	frags := e.line.Slice()
+	cut := at + 1
+	var tail []frag
+	if f := frags[at]; k < int(f.n) {
+		g := f
+		g.text += pagemem.Ref(k)
+		g.n -= uint32(k)
+		g.ctx &^= spaceBefore
+		g.w = e.measureCtx(e.bytes(g.text, g.n), e.style(g.style), g.ctx)
+		tail = append(tail, g)
+		frags[at].n, frags[at].w = uint32(k), hw
+		frags[at].ctx &^= spaceAfter
+	} else {
+		for cut < n && frags[cut].kind == itemClose {
+			cut++
+		}
+	}
+	tail = append(tail, frags[cut:n]...)
+	e.line.Truncate(cut)
+	l.chunkW = 0
+	for _, f := range e.line.Slice()[l.chunk:] {
+		l.chunkW = max(l.chunkW, f.x+f.w)
+	}
+	l.commit()
+	l.flushCommitted()
+	for _, f := range tail {
+		l.add(f)
+	}
+	return true
 }
 
 // chunkFloatRoom is the room the floats of the pending chunk take on the

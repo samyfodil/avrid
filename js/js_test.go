@@ -2645,6 +2645,12 @@ func TestLayoutUnits(t *testing.T) { chromeDrive(t, "layoutunits") }
 // against Chrome 143's in testdata/wordbreakstyle.html.
 func TestWordBreakStyle(t *testing.T) { chromeDrive(t, "wordbreakstyle") }
 
+// TestWordBreak checks where lines break, and the min-content widths
+// they give blocks, inline-blocks, flex and grid items and table cells,
+// under overflow-wrap and word-break, against Chrome 143's in
+// testdata/wordbreak.html.
+func TestWordBreak(t *testing.T) { chromeDrive(t, "wordbreak") }
+
 // TestWebAnimations checks the Web Animations API against Chrome's:
 // animations' timing, play states, promises and events, keyframes in
 // both forms, the errors of bad ones, effects' composite order, filling

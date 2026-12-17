@@ -1,0 +1,78 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px/20px sans-serif }
+.c { width: 100px; margin-bottom: 4px }
+.ib { display: inline-block; vertical-align: top }
+.z { width: 0 }
+.flex { display: flex; width: 100px }
+.grid { display: grid; grid-template-columns: auto; width: 100px }
+table { width: 100px; border-spacing: 0 }
+td { padding: 0 }
+.a { overflow-wrap: anywhere }
+.b { overflow-wrap: break-word }
+.w { word-break: break-word }
+.all { word-break: break-all }
+.keep { word-break: keep-all }
+</style>
+<div class="c a" id=a1>Supercalifragilisticexpialidocious word</div>
+<div class="c b" id=b1>Supercalifragilisticexpialidocious word</div>
+<div class="c w" id=w1>Supercalifragilisticexpialidocious word</div>
+<div class="c" id=n1>Supercalifragilisticexpialidocious word</div>
+<div class="c a" id=a2>aaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ccc dd</div>
+<div class="c b" id=b2>a <b>xxxx</b>yyyyyyyyyyyyyyyyyyyyyyy z</div>
+<div class="c a" id=a3>x<span style="border:3px solid;padding:0 4px">yyyyyyyyyyyyyyyyyyy</span>z</div>
+<div class="c a" style="text-align:center" id=a4>centeredwordthatistoolong</div>
+<div class="c a" style="white-space:pre-wrap" id=a5>pre  wrapwrapwrapwrapwrap  x</div>
+<div class="c a" style="white-space:nowrap" id=a6>nowrapnowrapnowrapnowrap</div>
+<div class="c all" id=all1>The quick brown fox jumps over the lazy dog</div>
+<div class="c all" id=all2>abc,def 123-456 (foo)bar x.y!z "q" a/b%c $9</div>
+<div class="c all" id=all3>AVATAR WAVE Tokyo yoyo</div>
+<div class="c keep" id=keep1>日本語のテキストです。中文文本 abc def</div>
+<div class="c" id=norm1>日本語のテキストです。中文文本 abc def</div>
+<div class="c all" id=all4>日本語のテキストです。中文文本 abc def</div>
+<div class="c b" style="width:30px" id=b3>a abc ab</div>
+<div class="c a" style="font-family:monospace" id=a7>0123456789012345678901234567890</div>
+<div class=z><span class="ib a" id=m1>Supercalifragilistic word</span></div>
+<div class=z><span class="ib b" id=m2>Supercalifragilistic word</span></div>
+<div class=z><span class="ib w" id=m3>Supercalifragilistic word</span></div>
+<div class=z><span class="ib all" id=m4>Supercalifragilistic word</span></div>
+<div class=z><span class="ib keep" id=m5>日本語のテキスト</span></div>
+<div><span class="ib a" style="width:max-content" id=m6>Supercalifragilistic word</span></div>
+<div class="flex"><div class="a" id=f1>Supercalifragilisticexpialidocious</div></div>
+<div class="flex"><div class="b" id=f2>Supercalifragilisticexpialidocious</div></div>
+<div class="grid"><div class="a" id=g1>Supercalifragilisticexpialidocious</div></div>
+<div class="grid"><div class="b" id=g2>Supercalifragilisticexpialidocious</div></div>
+<table><tr><td class="a" id=t1>Supercalifragilisticexpialidocious</td></tr></table>
+<table><tr><td class="b" id=t2>Supercalifragilisticexpialidocious</td></tr></table>
+<table><tr><td class="all" id=t3>Supercalifragilisticexpialidocious</td></tr></table>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+function lines(el) {
+  const out = [];
+  let top = null, cur = '';
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) {
+    const s = n.data;
+    for (let i = 0; i < s.length;) {
+      const cp = s.codePointAt(i), k = cp > 0xffff ? 2 : 1;
+      const r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + k);
+      const b = r.getBoundingClientRect();
+      const ch = s.slice(i, i + k);
+      i += k;
+      if (/\s/.test(ch)) continue;
+      if (top !== null && Math.abs(b.top - top) > 2) { out.push(cur); cur = ''; }
+      top = b.top;
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out.join('|');
+}
+for (const el of document.querySelectorAll('[id]')) {
+  const r = el.getBoundingClientRect();
+  log.push(el.id + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + lines(el));
+}
+</script>
