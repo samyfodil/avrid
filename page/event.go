@@ -529,7 +529,7 @@ func (p *Page) listen(fn Listener, e *Event) {
 // Focused is the focused element, or the zero Node.
 func (p *Page) Focused() Node {
 	p.ungenerate()
-	return p.node(css.Autofocus(p.doc)).orZero()
+	return p.node(p.focus.Autofocus(p.doc)).orZero()
 }
 
 func (n Node) orZero() Node {

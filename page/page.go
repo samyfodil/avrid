@@ -338,7 +338,9 @@ type Page struct {
 	// shaping shapes the page's words again to find their carets.
 	shaping textShaping
 	// docSel is the document's selection, to paint.
-	docSel   docSel
+	docSel docSel
+	// focus finds the focused element.
+	focus    css.FocusCache
 	lcp      lcpState
 	shift    shiftState
 	placerAt [2]int

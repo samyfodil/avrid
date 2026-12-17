@@ -12,16 +12,46 @@ type Query struct {
 	m     Matcher
 	items []uint32
 	// focus says the list holds a :focus, :focus-visible or :focus-within,
-	// which need the focused element looked up, as it was for focusKey.
-	focus    bool
-	focusKey focusKey
+	// which need the focused element looked up.
+	focus   bool
+	focused FocusCache
 }
 
-type focusKey struct {
-	doc              *dom.Document
-	version          uint64
-	focus            dom.Ref
-	focused, blurred bool
+// FocusCache is MatchedFocus and Autofocus with the elements with an autofocus
+// attribute, which a document with no element focused walks its tree for,
+// remembered until the tree changes.
+type FocusCache struct {
+	doc     *dom.Document
+	version uint64
+	found   []dom.Ref
+}
+
+// Matched is MatchedFocus(d).
+func (c *FocusCache) Matched(d *dom.Document) dom.Ref {
+	if d.Blurred {
+		return 0
+	}
+	return c.Autofocus(d)
+}
+
+// Autofocus is Autofocus(d).
+func (c *FocusCache) Autofocus(d *dom.Document) dom.Ref {
+	if d.Focused {
+		return d.Focus
+	}
+	if c.doc != d || c.version != d.Version() {
+		c.doc, c.version, c.found = d, d.Version(), c.found[:0]
+		autofocused(d, func(n dom.Ref) bool {
+			c.found = append(c.found, n)
+			return false
+		})
+	}
+	for _, n := range c.found {
+		if focusable(d, n) {
+			return n
+		}
+	}
+	return 0
 }
 
 // ParseQuery compiles selector list src into arena a. It fails, as the
@@ -65,7 +95,7 @@ func ParseQuery(a *pagemem.Arena, src []byte) (*Query, bool) {
 // matching remembered of the document may be out of date.
 func (q *Query) Again() {
 	q.m = Matcher{Mem: q.m.Mem, Sel: q.m.Sel}
-	q.focusKey = focusKey{}
+	q.focused = FocusCache{}
 }
 
 // Match reports whether element e of d matches the list. scope is the
@@ -75,8 +105,8 @@ func (q *Query) Match(d *dom.Document, scope, e dom.Ref) bool {
 		return false
 	}
 	q.m.Doc, q.m.scope = d, scope
-	if k := (focusKey{d, d.Version(), d.Focus, d.Focused, d.Blurred}); q.focus && k != q.focusKey {
-		q.m.Focus, q.focusKey = MatchedFocus(d), k
+	if q.focus {
+		q.m.Focus = q.focused.Matched(d)
 	}
 	for _, i := range q.items {
 		if q.m.Match(i, e) {

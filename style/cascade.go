@@ -322,8 +322,9 @@ func Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) int {
 // that state off the Go stack, so a caller that styles several documents
 // keeps one Computer instead of allocating it for each.
 type Computer struct {
-	c    computer
-	kept kept
+	c     computer
+	kept  kept
+	focus css.FocusCache
 }
 
 // kept is what a Compute retaining its styles leaves the next: the tables
@@ -487,7 +488,7 @@ func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) 
 		}
 	}()
 	c.serial++
-	c.uaM = css.Matcher{Doc: d, Mem: ua.Mem, Sel: ua.Sels.Slice(), Focus: css.MatchedFocus(d)}
+	c.uaM = css.Matcher{Doc: d, Mem: ua.Mem, Sel: ua.Sels.Slice(), Focus: k.focus.Matched(d)}
 	if c.author != nil && c.author.Properties.Len() > 0 {
 		c.register(c.author)
 	}

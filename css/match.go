@@ -1217,9 +1217,15 @@ func Autofocus(d *dom.Document) dom.Ref {
 	if d.Focused {
 		return d.Focus
 	}
+	return autofocused(d, func(n dom.Ref) bool { return focusable(d, n) })
+}
+
+// autofocused is the first element of d with an autofocus attribute, in
+// tree order, that f takes, calling f with each until one is.
+func autofocused(d *dom.Document, f func(dom.Ref) bool) dom.Ref {
 	for n := d.FirstChild(d.Root); n != 0; {
 		if d.IsElement(n) && d.NS(n) != dom.NSNone {
-			if _, ok := d.Attr(n, "autofocus"); ok && focusable(d, n) {
+			if _, ok := d.Attr(n, "autofocus"); ok && f(n) {
 				return n
 			}
 		}
