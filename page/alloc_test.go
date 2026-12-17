@@ -16,6 +16,9 @@ import (
 // All per-page working state lives in page memory, so the Go heap a load
 // touches must not grow with the page.
 func TestGoHeapIndependentOfPageSize(t *testing.T) {
+	if underRace {
+		t.Skip("allocations are not counted under the race detector")
+	}
 	small := []byte(`<p style="color:red">hello <b>world</b></p>`)
 	large := []byte(`<style>p::first-letter { float: left; font-size: 2em } h2::first-letter { color: red } p::first-line { color: blue; font-weight: bold; text-transform: uppercase; background: #eee }</style>` +
 		strings.Repeat(`<div style="color:#333; margin-left: 4px"><h2 style="transform: rotate(2deg); opacity: .9; filter: drop-shadow(1px 1px 2px #000) blur(.5px) sepia(.5)">Title</h2>`+
