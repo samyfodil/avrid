@@ -107,7 +107,8 @@ func (c *resCache) version(im *layout.Image) {
 }
 
 // imagesShown notes which animated images the display list draws in the
-// viewport.
+// viewport: by its image commands, or by the elements' images it lists,
+// for those it draws scaled down from a copy.
 func (p *Page) imagesShown() {
 	c := p.opt.cache
 	for i := range c.anims {
@@ -142,6 +143,23 @@ func (p *Page) imagesShown() {
 				}
 				m.visible = overlaps(h.place(uint32(i), [4]float64{float64(x.X), float64(x.Y), float64(x.X + x.W), float64(x.Y + x.H)}), view)
 			}
+		}
+	}
+	cmds := p.list.Cmds.Slice()
+	for _, md := range p.list.Media.Slice() {
+		for j := range c.anims {
+			m := &c.anims[j]
+			if m.img != md.Image || m.visible {
+				continue
+			}
+			if h == nil {
+				h = p.placing()
+			}
+			b := &cmds[md.Box]
+			x, y := float64(b.X), float64(b.Y)
+			r := intersect([4]float64{x + float64(md.Rect[0]), y + float64(md.Rect[1]), x + float64(md.Rect[2]), y + float64(md.Rect[3])},
+				[4]float64{x + float64(md.Clip[0]), y + float64(md.Clip[1]), x + float64(md.Clip[2]), y + float64(md.Clip[3])})
+			m.visible = r[2] > r[0] && r[3] > r[1] && overlaps(h.place(md.Box, r), view)
 		}
 	}
 }
