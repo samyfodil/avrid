@@ -143,7 +143,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 
 - A hover or active change that a selector reads restyles the whole page, matching again only
   the elements whose selectors read the states that changed, and lays the page out again unless
-  only transforms, opacities and background positions changed. Chrome restyles only those
+  only transforms, opacities, corner radii, background positions and background colors of the
+  same alpha changed, which it draws again from the layout it kept. Chrome restyles only those
   elements and repaints whatever else changed. A change on a form control or in a frame's
   document restyles and lays out the whole page, and so does any focus change.
 - `getComputedStyle` of a shadow host's child that no slot takes gives empty values, where

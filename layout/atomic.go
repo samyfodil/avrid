@@ -172,7 +172,9 @@ func (e *engine) blockAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw, ch f
 	e.contentEnd(&bs, s, bx+s.Border[style.Left], by+s.Border[style.Top],
 		cw+s.Pad[style.Left]+s.Pad[style.Right], h+s.Pad[style.Top]+s.Pad[style.Bottom])
 	if !oof || !e.colSlices(s, bg, bx, by, cw+hExtra(s), by+bh) {
+		e.decoN = n
 		e.decorate(s, bg, bx, by, cw+hExtra(s), bh)
+		e.decoN = 0
 	}
 	if rows >= 0 {
 		e.columnRules(s, bg, mc, rows, bx+s.Border[style.Left]+s.Pad[style.Left])
