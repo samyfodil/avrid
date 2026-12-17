@@ -30,8 +30,8 @@ button:default{background:orange} input:checked+span{color:green} input:placehol
 
 // TestMatchCachePixels changes two copies of a page alike, one styling
 // with the rules its elements matched last and the styles it made kept and
-// the other matching and styling afresh each time, and checks that every
-// render paints them alike.
+// the other matching, styling and laying out afresh each time, whatever
+// changed, and checks that every render paints them alike.
 func TestMatchCachePixels(t *testing.T) {
 	pa, pb := openLive(t, matchCachePage), openLive(t, matchCachePage)
 	r := rand.New(rand.NewPCG(11, 12))
@@ -135,6 +135,7 @@ func TestMatchCachePixels(t *testing.T) {
 			now += 70 * time.Millisecond
 		}
 		pb.matches.Reset()
+		pb.changed()
 		pb.forgetStyles()
 		if err := pa.Render(); err != nil {
 			t.Fatal(err)
