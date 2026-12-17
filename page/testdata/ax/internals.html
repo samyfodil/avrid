@@ -15,6 +15,10 @@
 <label><x-face id=face3 role=checkbox></x-face>Wrapping label</label>
 <x-later id=later>Later</x-later>
 <x-plain id=plain>Plain</x-plain>
+<span id=lb1>Named</span><span id=lb2 hidden>by refs</span>
+<x-ref id=ref>Content</x-ref>
+<x-ref id=refown aria-label="Own wins">Content</x-ref>
+<x-ref id=refattr aria-labelledby=lb1>Content</x-ref>
 <script>
 const def = (name, f, o = {}) => customElements.define(name, class extends HTMLElement {
 	static formAssociated = !!o.face;
@@ -30,6 +34,8 @@ def('x-press', i => { i.role = 'button'; i.ariaPressed = 'mixed'; });
 def('x-face', i => {}, { face: true });
 def('x-plain', i => {});
 def('x-later', i => {});
+def('x-ref', i => { i.role = 'button'; });
+for (const e of document.querySelectorAll('x-ref')) e.i.ariaLabelledByElements = [lb1, lb2];
 later.i.role = 'link';
 later.i.ariaLabel = 'Set later';
 </script>

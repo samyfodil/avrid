@@ -3430,6 +3430,7 @@ class ElementInternals {
 			set ariaActiveDescendantElement(v) {
 				if (v !== null && v !== undefined && !(v instanceof Element)) throw notElement('ariaActiveDescendantElement');
 				refMap(this).ariaActiveDescendantElement = v ?? null;
+				h.setInternalsElements(ref(targetOf(this)), 'aria-activedescendant', v ? [ref(v)] : null);
 			},
 		}), enumerable: true,
 	});
@@ -3439,9 +3440,10 @@ class ElementInternals {
 			...accessors({
 				get [p]() { return refMap(this)[p] ?? null; },
 				set [p](v) {
-					const r = refMap(this);
+					const r = refMap(this), attr = 'aria-' + p.slice(4, -8).toLowerCase();
 					if (v === null || v === undefined) {
 						r[p] = null;
+						h.setInternalsElements(ref(targetOf(this)), attr, null);
 						return;
 					}
 					if (typeof v !== 'object' || typeof v[Symbol.iterator] !== 'function')
@@ -3449,6 +3451,7 @@ class ElementInternals {
 					const els = [...v];
 					for (const e of els) if (!(e instanceof Element)) throw notElement(p);
 					r[p] = Object.freeze(els);
+					h.setInternalsElements(ref(targetOf(this)), attr, els.map(ref));
 				},
 			}), enumerable: true,
 		});

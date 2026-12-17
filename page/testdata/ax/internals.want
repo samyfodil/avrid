@@ -12,3 +12,8 @@ face2 textbox "Face label"
 face3 checkbox "Wrapping label" checked=false
 later link "Set later"
 plain generic ""
+lb1 generic ""
+lb2 -
+ref button "Named by refs"
+refown button "Named by refs"
+refattr button "Named"

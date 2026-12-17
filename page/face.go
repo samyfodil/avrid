@@ -3,6 +3,7 @@ package page
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/samyfodil/avrid/css"
 	"github.com/samyfodil/avrid/dom"
@@ -326,4 +327,43 @@ func (n Node) focusWithin() bool {
 		}
 	}
 	return false
+}
+
+// SetInternalsElements sets, or takes away if els is nil, the elements
+// ARIA attribute name refers to that element n's ElementInternals give
+// it.
+func (n Node) SetInternalsElements(name string, els []Node) {
+	if n.Type() != ElementNode {
+		return
+	}
+	r := n.ref()
+	m := n.p.internalsRefs[r]
+	if els == nil {
+		delete(m, name)
+		return
+	}
+	if m == nil {
+		if n.p.internalsRefs == nil {
+			n.p.internalsRefs = map[dom.Ref]map[string][]Node{}
+		}
+		m = map[string][]Node{}
+		n.p.internalsRefs[r] = m
+	}
+	m[name] = els
+}
+
+// labelledBy are the elements element e's aria-labelledby names that are
+// in its tree, or else those its ElementInternals' ariaLabelledByElements
+// give, nil if it has neither.
+func labelledBy(e Node) []Node {
+	if v, ok := e.Attr("aria-labelledby"); ok {
+		out := []Node{}
+		for _, id := range strings.Fields(v) {
+			if r := byIDIn(e, id); !r.IsZero() {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	return e.p.internalsRefs[e.ref()]["aria-labelledby"]
 }

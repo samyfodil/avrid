@@ -291,6 +291,7 @@ type Page struct {
 	// internalsAria are the role and ARIA attributes elements' internals
 	// give them.
 	internalsAria map[dom.Ref]map[string]string
+	internalsRefs map[dom.Ref]map[string][]Node
 	// faceStates are the states of form-associated custom elements a
 	// session history entry keeps, savedForm the states of the entry
 	// loaded, and onFaceRestore restores the state of one.

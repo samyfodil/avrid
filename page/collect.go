@@ -156,6 +156,7 @@ func (p *Page) Collect() {
 	}
 	p.faceValues = forwardKeys(p.faceValues, fwd)
 	p.internalsAria = forwardKeys(p.internalsAria, fwd)
+	p.internalsRefs = forwardKeys(p.internalsRefs, fwd)
 	p.faceStates = forwardKeys(p.faceStates, fwd)
 	p.styler.Forward(fwd)
 	p.docArena, p.docSpare = p.docSpare, p.docArena

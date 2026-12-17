@@ -1330,6 +1330,26 @@ func (r *Runtime) host() wjs.Value {
 		f, dis := node(c, 0).FaceState()
 		return array(handle(f), val(dis)), nil
 	})
+	set("setInternalsElements", func(c wjs.FunctionCall) (wjs.Value, error) {
+		var els []page.Node
+		if v := c.Argument(2); !v.IsNull() {
+			n, err := v.Length()
+			if err != nil {
+				return undef, err
+			}
+			els = make([]page.Node, 0, n)
+			for i := range n {
+				x, err := v.GetIndex(i)
+				if err != nil {
+					return undef, err
+				}
+				n, _ := x.ToNumber()
+				els = append(els, p.NodeOf(uint32(n)))
+			}
+		}
+		node(c, 0).SetInternalsElements(str(c, 1), els)
+		return undef, nil
+	})
 	set("setInternalsAria", func(c wjs.FunctionCall) (wjs.Value, error) {
 		v := c.Argument(2)
 		node(c, 0).SetInternalsAria(str(c, 1), v.String(), !v.IsNull())

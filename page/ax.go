@@ -436,11 +436,9 @@ func (a *ax) implicitRole(e Node) string {
 // aria-labelledby, aria-label or title, which makes a section a region,
 // and a form, or an aside in a section, a landmark.
 func (a *ax) named(e Node) bool {
-	if v, ok := e.Attr("aria-labelledby"); ok {
-		for _, id := range strings.Fields(v) {
-			if r := byIDIn(e, id); !r.IsZero() && strings.TrimSpace(a.name(r, nameReferred, map[Node]bool{})) != "" {
-				return true
-			}
+	for _, r := range labelledBy(e) {
+		if strings.TrimSpace(a.name(r, nameReferred, map[Node]bool{})) != "" {
+			return true
 		}
 	}
 	for _, at := range []string{"aria-label", "title"} {
@@ -587,15 +585,13 @@ func (a *ax) name(e Node, mode nameMode, seen map[Node]bool) string {
 	defer delete(seen, e)
 	// 2B: the elements aria-labelledby refers to, unless reached by one.
 	if mode != nameReferred {
-		if v, ok := e.Attr("aria-labelledby"); ok {
+		if rs := labelledBy(e); rs != nil {
 			var parts []string
-			for _, id := range strings.Fields(v) {
-				if r := byIDIn(e, id); !r.IsZero() {
-					// What a reference names takes no reference on, so
-					// it cannot come back round: it may name e itself.
-					if s := a.name(r, nameReferred, map[Node]bool{}); s != "" {
-						parts = append(parts, s)
-					}
+			for _, r := range rs {
+				// What a reference names takes no reference on, so it
+				// cannot come back round: it may name e itself.
+				if s := a.name(r, nameReferred, map[Node]bool{}); s != "" {
+					parts = append(parts, s)
 				}
 			}
 			if s := strings.Join(parts, " "); strings.TrimSpace(s) != "" {
