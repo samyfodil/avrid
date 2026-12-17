@@ -1,0 +1,27 @@
+<!doctype html>
+<div id=a style="overflow-wrap:anywhere;word-break:break-all"><span id=b></span></div>
+<div id=c style="word-wrap:break-word;word-break:KEEP-ALL"></div>
+<div id=d style="word-break:break-word"></div>
+<div id=e style="word-break:auto-phrase;overflow-wrap:break-word"></div>
+<div id=f></div>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+for (const id of 'abcdef') {
+  const el = document.getElementById(id), cs = getComputedStyle(el);
+  log.push(id + ' ' + cs.overflowWrap + ' ' + cs.wordWrap + ' ' + cs.wordBreak + ' ' + cs.getPropertyValue('word-wrap') + ' [' + el.style.cssText + ']');
+}
+const f = document.getElementById('f');
+for (const [p, v] of [['word-break', 'break-all'], ['word-break', 'manual'], ['word-break', 'auto'], ['word-break', 'normal break-all'], ['word-wrap', 'anywhere'], ['overflow-wrap', 'break-all'], ['overflow-wrap', 'inherit'], ['word-break', 'initial'], ['-epub-word-break', 'break-all'], ['word-break', 'Break-All']]) {
+  f.removeAttribute('style');
+  f.style.setProperty(p, v);
+  log.push(p + ':' + v + ' -> [' + f.style.cssText + '] ' + CSS.supports(p, v) + ' ' + getComputedStyle(f).wordBreak + ' ' + getComputedStyle(f).overflowWrap);
+}
+f.removeAttribute('style');
+f.style.wordWrap = 'anywhere';
+log.push('wordWrap= ' + f.style.overflowWrap + ' ' + f.style.wordWrap + ' [' + f.style.cssText + ']');
+log.push('in ' + ('wordWrap' in f.style) + ' ' + ('overflowWrap' in f.style) + ' ' + ('wordBreak' in f.style) + ' ' + ('webkitWordBreak' in f.style));
+const ta = document.createElement('textarea'), inp = document.createElement('input');
+document.body.append(ta, inp);
+log.push('textarea ' + getComputedStyle(ta).overflowWrap + ' input ' + getComputedStyle(inp).overflowWrap + ' placeholder ' + getComputedStyle(inp, '::placeholder').overflowWrap);
+</script>

@@ -1,0 +1,19 @@
+a anywhere anywhere break-all anywhere [overflow-wrap: anywhere; word-break: break-all;]
+b anywhere anywhere break-all anywhere []
+c break-word break-word keep-all break-word [overflow-wrap: break-word; word-break: keep-all;]
+d normal normal break-word normal [word-break: break-word;]
+e break-word break-word auto-phrase break-word [word-break: auto-phrase; overflow-wrap: break-word;]
+f normal normal normal normal []
+word-break:break-all -> [word-break: break-all;] true break-all normal
+word-break:manual -> [] false normal normal
+word-break:auto -> [] false normal normal
+word-break:normal break-all -> [] false normal normal
+word-wrap:anywhere -> [overflow-wrap: anywhere;] true normal anywhere
+overflow-wrap:break-all -> [] false normal normal
+overflow-wrap:inherit -> [overflow-wrap: inherit;] true normal normal
+word-break:initial -> [word-break: initial;] true normal normal
+-epub-word-break:break-all -> [word-break: break-all;] true break-all normal
+word-break:Break-All -> [word-break: break-all;] true break-all normal
+wordWrap= anywhere anywhere [overflow-wrap: anywhere;]
+in true true true false
+textarea break-word input normal placeholder normal

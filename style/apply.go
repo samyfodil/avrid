@@ -1774,6 +1774,26 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		return a.flexFlow(p, &r)
 	case pTextWrapMode, pTextWrapStyle, pTextWrap:
 		return a.textWrap(p, &r)
+	case pOverflowWrap, pWordBreak:
+		w, ok := r.ident()
+		if !ok || !r.done() {
+			return false
+		}
+		names := []string{"normal", "break-word", "anywhere"}
+		if p == pWordBreak {
+			names = []string{"normal", "break-all", "keep-all", "break-word", "auto-phrase"}
+		}
+		for i, k := range names {
+			if equalFold(w, k) {
+				if p == pWordBreak {
+					s.WordBreak = uint8(i)
+				} else {
+					s.OverflowWrap = uint8(i)
+				}
+				return true
+			}
+		}
+		return false
 	case pFlexGrow, pFlexShrink:
 		v, ok := l.number(&r)
 		if !ok || v < 0 || !r.done() {

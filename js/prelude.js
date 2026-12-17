@@ -2330,8 +2330,10 @@ function parseStyle(s) {
 }
 
 // propName is property name p as a declaration has it: custom properties'
-// as written, others' in lower case.
-const propName = p => (p = String(p), p.startsWith('--') ? p : p.toLowerCase());
+// as written, others' in lower case, an alias as the property it stands
+// for.
+const propName = p => (p = String(p), p.startsWith('--') ? p : (p = p.toLowerCase(),
+	p === 'word-wrap' ? 'overflow-wrap' : p === '-epub-word-break' ? 'word-break' : p));
 
 const kebab = p => p === 'cssFloat' ? 'float' : p.startsWith('--') ? p :
 	p.replace(/^(webkit|moz|ms)(?=[A-Z])/, '-$1').replace(/[A-Z]/g, c => '-' + c.toLowerCase());

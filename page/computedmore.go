@@ -295,6 +295,10 @@ func (c *computed) more1(prop string) (string, bool) {
 		return [...]string{"auto", "thin", "none"}[s.Bars], true
 	case "text-wrap-style":
 		return [...]string{"auto", "balance", "stable", "pretty"}[s.WrapStyle], true
+	case "overflow-wrap", "word-wrap":
+		return [...]string{"normal", "break-word", "anywhere"}[s.OverflowWrap], true
+	case "word-break":
+		return [...]string{"normal", "break-all", "keep-all", "break-word", "auto-phrase"}[s.WordBreak], true
 	case "text-wrap-mode":
 		if s.WhiteSpace == style.WSNoWrap || s.WhiteSpace == style.WSPre {
 			return "nowrap", true
@@ -931,7 +935,7 @@ var unmodeled = map[string]string{
 	"text-underline-position": "auto", "timeline-scope": "none",
 	"view-timeline-axis": "block", "view-timeline-inset": "auto", "view-timeline-name": "none",
 	"view-transition-class": "none", "view-transition-group": "normal", "view-transition-name": "none",
-	"zoom": "1", "hyphens": "manual", "word-break": "normal", "overflow-wrap": "normal", "tab-size": "8",
+	"zoom": "1", "hyphens": "manual", "tab-size": "8",
 	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto", "text-decoration-skip-ink": "auto",
 	"font-synthesis-weight": "auto", "font-synthesis-style": "auto", "font-synthesis-small-caps": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",

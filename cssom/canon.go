@@ -15,6 +15,9 @@ func canon(name, v string, ok Valid) string {
 	if has(variantLongs, name) {
 		variantKeywords(name, ps)
 	}
+	if name == "overflow-wrap" || name == "word-break" {
+		return strings.ToLower(v)
+	}
 	color := strings.HasSuffix(name, "color")
 	for i, p := range ps {
 		switch {

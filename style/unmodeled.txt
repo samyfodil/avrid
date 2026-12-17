@@ -79,7 +79,6 @@ overflow-anchor
 overflow-block
 overflow-clip-margin
 overflow-inline
-overflow-wrap
 overlay
 override-colors
 pad
@@ -255,8 +254,6 @@ view-transition-name
 -webkit-transform-origin-z
 -webkit-user-drag
 -webkit-user-modify
-word-break
-word-wrap
 x
 y
 zoom

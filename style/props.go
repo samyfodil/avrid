@@ -265,6 +265,8 @@ const (
 	pBorderImageOutset
 	pBorderImageRepeat
 	pFontPalette
+	pOverflowWrap
+	pWordBreak
 
 	numLonghands
 )
@@ -399,6 +401,7 @@ var propNames = map[string]Prop{
 	"font-stretch": pFontStretch, "font-variation-settings": pFontVariationSettings, "font-palette": pFontPalette, "border-collapse": pBorderCollapse, "caption-side": pCaptionSide,
 	"table-layout": pTableLayout, "direction": pDirection, "unicode-bidi": pUnicodeBidi, "scrollbar-width": pScrollbarWidth, "scrollbar-color": pScrollbarColor,
 	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap, "white-space-collapse": pWhiteSpaceCollapse,
+	"overflow-wrap": pOverflowWrap, "word-wrap": pOverflowWrap, "word-break": pWordBreak, "-epub-word-break": pWordBreak,
 	"writing-mode": pWritingMode, "-webkit-writing-mode": pWritingMode, "text-orientation": pTextOrientation, "-webkit-text-orientation": pTextOrientation,
 	"math-style": pMathStyle, "math-shift": pMathShift, "math-depth": pMathDepth,
 	"cursor": pCursor, "pointer-events": pPointerEvents, "interactivity": pInteractivity,
@@ -590,7 +593,7 @@ var inheritedProps = [numLonghands]bool{
 	pStrokeMiterlimit: true, pStrokeDasharray: true, pStrokeDashoffset: true, pTextAnchor: true, pClipRule: true,
 	pAccentColor: true, pCaretColor: true, pScrollbarColor: true, pColorScheme: true, pMarkerStart: true, pMarkerMid: true, pMarkerEnd: true, pDominantBaseline: true,
 	pOrphans: true, pWidows: true, pMathStyle: true, pMathShift: true, pMathDepth: true, pTextWrapMode: true, pTextWrapStyle: true, pWhiteSpaceCollapse: true,
-	pTextUnderlineOffset: true,
+	pTextUnderlineOffset: true, pOverflowWrap: true, pWordBreak: true,
 }
 
 // longhands lists the longhands a shorthand sets.
@@ -1166,6 +1169,10 @@ func copyProp(p Prop, dst, src *Style) {
 		dst.WhiteSpace = src.WhiteSpace.withWrap(dst.WhiteSpace.Wrap())
 	case pTextWrapStyle:
 		dst.WrapStyle = src.WrapStyle
+	case pOverflowWrap:
+		dst.OverflowWrap = src.OverflowWrap
+	case pWordBreak:
+		dst.WordBreak = src.WordBreak
 	case pTextDecorationLine:
 		dst.Deco = dst.Deco&DecoStyles | src.Deco&^DecoStyles
 	case pTextDecorationStyle:

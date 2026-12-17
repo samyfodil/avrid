@@ -176,6 +176,20 @@ const (
 	WrapPretty
 )
 
+// Style.OverflowWrap values, overflow-wrap; 0 is normal.
+const (
+	WrapBreakWord = 1 + iota
+	WrapAnywhere
+)
+
+// Style.WordBreak values, word-break; 0 is normal.
+const (
+	BreakAll = 1 + iota
+	KeepAll
+	BreakWord
+	AutoPhrase
+)
+
 // Style.Caps values, font-variant-caps; 0 is normal.
 const (
 	CapsSmall = 1 + iota
@@ -603,6 +617,8 @@ type Style struct {
 	Caps          uint8    // font-variant-caps: a Caps value, 0 for normal
 	FontFeat      bool     // Paint sets font features besides caps, kerning and common ligatures
 	Underline     uint8    // UnderlineLength or UnderlinePct when text-underline-offset is UnderlineOffset, 0 for auto
+	OverflowWrap  uint8    // overflow-wrap: WrapBreakWord or WrapAnywhere, 0 for normal
+	WordBreak     uint8    // word-break: BreakAll, KeepAll, BreakWord or AutoPhrase, 0 for normal
 	Flags         uint32
 	Size          float32   // font size, px
 	LineHeight    float32   // multiple of Size (or px, see LineHeightPx); 0 is normal (the font's own line spacing)
@@ -2018,6 +2034,7 @@ func inherit(p *Style) Style {
 		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
 		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,
 		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit, Caps: p.Caps, FontFeat: p.FontFeat,
+		OverflowWrap: p.OverflowWrap, WordBreak: p.WordBreak,
 	}
 	if p.Display != DisplayInline {
 		s.Shift = 0 // inside an inline-block, lines start from its baseline

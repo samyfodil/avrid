@@ -78,6 +78,9 @@ func Expand(name, v string, important bool, valid Valid) ([]Decl, bool) {
 	if v == "" || !valid(name, v) {
 		return nil, false
 	}
+	if a, ok := aliases[name]; ok {
+		name = a
+	}
 	sh := shorthands[name]
 	if sh == nil || sh.parse == nil {
 		if wide(v) {
@@ -115,6 +118,11 @@ func Expand(name, v string, important bool, valid Valid) ([]Decl, bool) {
 	}
 	return ds, true
 }
+
+// aliases are the property names Chrome parses as another's, under whose
+// name the declaration goes (CSSPropertyID's alias_for in
+// css_properties.json5).
+var aliases = map[string]string{"word-wrap": "overflow-wrap", "-epub-word-break": "word-break"}
 
 // wide reports whether v is a CSS-wide keyword.
 func wide(v string) bool { return is(v, "inherit", "initial", "unset", "revert", "revert-layer") }

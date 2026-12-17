@@ -1224,7 +1224,7 @@ func markerProp(p Prop) bool {
 	case pColor, pFont, pFontSize, pFontWeight, pFontStyle, pFontFamily, pFontVariant, pFontVariantCaps, pFontStretch, pFontVariationSettings, pFontPalette,
 		pFontKerning, pFontFeatureSettings, pFontVariantLigatures, pFontVariantNumeric, pFontVariantEastAsian, pFontVariantAlternates,
 		pFontVariantPosition, pFontVariantEmoji, pContent, pWhiteSpace, pWhiteSpaceCollapse, pTextWrapMode,
-		pLineHeight, pLetterSpacing, pWordSpacing, pTextTransform, pDirection, pUnicodeBidi:
+		pLineHeight, pLetterSpacing, pWordSpacing, pTextTransform, pDirection, pUnicodeBidi, pOverflowWrap, pWordBreak:
 		return true
 	}
 	return false

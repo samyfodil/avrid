@@ -2640,6 +2640,11 @@ func TestResizeObservers(t *testing.T) { chromeDrive(t, "resizeobserver") }
 // testdata/layoutunits.html.
 func TestLayoutUnits(t *testing.T) { chromeDrive(t, "layoutunits") }
 
+// TestWordBreakStyle checks overflow-wrap, its alias word-wrap, and
+// word-break, as getComputedStyle, the CSSOM and CSS.supports give them,
+// against Chrome 143's in testdata/wordbreakstyle.html.
+func TestWordBreakStyle(t *testing.T) { chromeDrive(t, "wordbreakstyle") }
+
 // TestWebAnimations checks the Web Animations API against Chrome's:
 // animations' timing, play states, promises and events, keyframes in
 // both forms, the errors of bad ones, effects' composite order, filling

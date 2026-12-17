@@ -179,7 +179,7 @@ select {
 select:is([multiple], [size]):not([size="0"], [size="1"], [size=""]) { border-radius: 2px }
 textarea {
   font-family: monospace; border: 1px solid light-dark(#767676, #858585); padding: 2px; white-space: pre-wrap;
-  background-color: Field; color: FieldText;
+  overflow-wrap: break-word; background-color: Field; color: FieldText;
 }
 textarea:disabled { border-color: light-dark(#d0d0d0, #626262) }
 select:disabled {
