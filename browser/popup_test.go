@@ -100,7 +100,51 @@ func TestPopupChrome(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	const state = `JSON.stringify([location.pathname + location.search, window.name, window.opener === null ? null : 'win', history.length, log.splice(0)])`
+	const state = `JSON.stringify([location.pathname + location.search, window.name, window.opener === null ? null : 'win', history.length, log])`
+	// snapshot is a step's lines, without taking what it reads: the popup
+	// events, each page's state, and what the server was asked for, with
+	// how many of each page's messages, events and requests it holds.
+	snapshot := func(head string) (lines []string, logs []int, nev, nseen int) {
+		mu.Lock()
+		evs, ps, asked := slices.Clone(events), slices.Clone(pages), slices.Clone(seen)
+		mu.Unlock()
+		nev, nseen = len(evs), len(asked)
+		lines = []string{head}
+		slices.Sort(evs)
+		for _, e := range evs {
+			lines = append(lines, "  "+e)
+		}
+		for i, p := range ps {
+			l, n := "closed", 0
+			if !p.IsClosed() {
+				v, err := p.Evaluate(ctx, state, nil)
+				var st []json.RawMessage
+				var msgs []string
+				if err != nil {
+					l = "error " + err.Error()
+				} else if err := json.Unmarshal(v, &l); err != nil {
+					t.Fatal(err)
+				} else if json.Unmarshal([]byte(l), &st) == nil && len(st) == 5 && json.Unmarshal(st[4], &msgs) == nil {
+					n = len(msgs)
+				}
+			}
+			if i > 0 && p.opener == page {
+				l += " opener=0"
+			}
+			logs = append(logs, n)
+			lines = append(lines, "  ["+string(rune('0'+i))+"] "+l)
+		}
+		slices.Sort(asked)
+		for _, l := range asked {
+			lines = append(lines, "  seen "+l)
+		}
+		return
+	}
+	raw, err = os.ReadFile("testdata/popup.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
 	if _, err := page.Goto(ctx, srv.URL+"/a", GotoOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,47 +175,31 @@ func TestPopupChrome(t *testing.T) {
 				res = "undefined"
 			}
 		}
+		// What a step sets off, popups, navigations and messages, takes a
+		// slow run longer, so the step's state is read again until it is
+		// Chrome's, for a while, before it is taken.
 		time.Sleep(600 * time.Millisecond)
-		// A popup is told of once it shows its first page, which a slow
-		// run takes longer to.
-		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-			mu.Lock()
-			told := slices.Clone(pages)
-			mu.Unlock()
-			if !slices.ContainsFunc(c.Pages(), func(p *Page) bool { return !slices.Contains(told, p) }) {
+		var lines []string
+		var logs []int
+		var nev, nseen int
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			lines, logs, nev, nseen = snapshot(s.Name + " -> " + res)
+			if i := len(out); i+len(lines) <= len(want) && slices.Equal(lines, want[i:i+len(lines)]) &&
+				(i+len(lines) == len(want) || !strings.HasPrefix(want[i+len(lines)], "  ")) || time.Now().After(end) {
 				break
 			}
 		}
-		out = append(out, s.Name+" -> "+res)
+		out = append(out, lines...)
 		mu.Lock()
-		evs, ps := events, slices.Clone(pages)
-		events = nil
+		events, seen = events[nev:], seen[nseen:]
+		ps = slices.Clone(pages)
 		mu.Unlock()
-		slices.Sort(evs)
-		for _, e := range evs {
-			out = append(out, "  "+e)
-		}
-		for i, p := range ps {
-			l := "closed"
-			if !p.IsClosed() {
-				v, err := p.Evaluate(ctx, state, nil)
-				if err != nil {
-					l = "error " + err.Error()
-				} else if err := json.Unmarshal(v, &l); err != nil {
+		for i, n := range logs {
+			if n > 0 && !ps[i].IsClosed() {
+				if _, err := ps[i].Evaluate(ctx, "n => { log.splice(0, n); }", n); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if i > 0 && p.opener == page {
-				l += " opener=0"
-			}
-			out = append(out, "  ["+string(rune('0'+i))+"] "+l)
-		}
-		mu.Lock()
-		got := slices.Sorted(slices.Values(seen))
-		seen = nil
-		mu.Unlock()
-		for _, l := range got {
-			out = append(out, "  seen "+l)
 		}
 	}
 	compareLines(t, "popup", strings.Join(out, "\n")+"\n")

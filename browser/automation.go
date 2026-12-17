@@ -565,6 +565,12 @@ func (p *Page) do(ctx context.Context, fn func(t *Tab) (until func() (bool, erro
 	case err := <-reply:
 		return err
 	case <-p.dead:
+		// A script that closed its page replied before the page ended.
+		select {
+		case err := <-reply:
+			return err
+		default:
+		}
 		return p.err
 	case <-ctx.Done():
 	}
