@@ -498,3 +498,22 @@ func TestListBoxGroupsChrome(t *testing.T) {
 		t.Errorf("after the input, %d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestListBoxDisabledChrome lays out disabled list boxes, which Chrome
+// draws at 0.7 opacity, over white, a color and a dark scheme, and list
+// boxes with disabled options, some selected, and checks the pixels
+// against Chrome 143's.
+func TestListBoxDisabledChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxdisabled", "listboxdisabled")
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+	for _, c := range []struct{ id, want string }{{"a", "0.7"}, {"c", "1"}} {
+		if got := p.ElementByID(c.id).ComputedStyle("opacity"); got != c.want {
+			t.Errorf("#%s's opacity: %s, Chrome %s", c.id, got, c.want)
+		}
+	}
+}

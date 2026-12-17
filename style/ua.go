@@ -203,6 +203,9 @@ select:disabled {
   color: light-dark(#a6a6a6, #7c7c7c); border-color: light-dark(#e0e0e0, #4a4a4a);
   background-color: light-dark(#fafafa, #2e2e2e);
 }
+select[multiple]:not([size="1"]):disabled, select[size]:not([size="0"], [size="1"], [size=""]):disabled {
+  opacity: 0.7; color: light-dark(GrayText, #aaa); border-color: rgba(118, 118, 118, 0.3); background-color: Field;
+}
 iframe { border: 2px inset }
 video { object-fit: contain }
 video, canvas, img { overflow: clip }

@@ -1283,9 +1283,10 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 		}
 		top := cy + mul(float32(k), lh)
 		ts := s
-		if e.doc.OptionDisabled(o) {
+		off := e.doc.OptionDisabled(o)
+		if off {
 			t := *s
-			t.Color = grayText
+			t.Color = grayText(s)
 			ts = &t
 		}
 		if sel {
@@ -1304,8 +1305,9 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 			}
 			e.rect(cx, top, cw, lh, bg)
 			t := *ts
-			if !e.doc.OptionDisabled(o) {
-				t.Color = fg
+			t.Color = fg
+			if off || css.Disabled(e.doc, n) {
+				t.Color = grayText(s)
 			}
 			ts = &t
 			if first < 0 {
@@ -1363,8 +1365,13 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 }
 
 // grayText is the color of a list box's disabled options and optgroups,
-// GrayText as html.css's option:disabled has it.
-const grayText = 0xff808080
+// html.css's light-dark(GrayText, #aaa).
+func grayText(s *style.Style) uint32 {
+	if s.Scheme == style.SchemeDark {
+		return 0xffaaaaaa
+	}
+	return 0xff808080
+}
 
 // optgroup is the optgroup option o is in, if any.
 func (e *engine) optgroup(o dom.Ref) dom.Ref {
@@ -1380,7 +1387,7 @@ func (e *engine) groupStyle(g dom.Ref, s *style.Style) *style.Style {
 	t := *s
 	t.Weight, t.Face = 700, t.Face|font.Bold
 	if _, off := e.doc.Attr(g, "disabled"); off {
-		t.Color = grayText
+		t.Color = grayText(s)
 	}
 	return &t
 }
