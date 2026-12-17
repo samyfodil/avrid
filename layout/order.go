@@ -1787,7 +1787,7 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 		o.layers--
 		x0, y0, x1, y1 := o.drawnBounds(o.out.Order.Slice()[layer+1:], false)
 		if x1 <= x0 || y1 <= y0 {
-			o.out.Order.Truncate(layer)
+			o.keepHits(layer)
 			return
 		}
 		b := &o.src[li]
@@ -1852,6 +1852,31 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 		}
 		o.out.Order.Push(Run{li + 1, li + 2})
 	}
+}
+
+// keepHits drops the layer whose CmdLayer run is Order[k], which draws
+// nothing, keeping of the runs in it the CmdBox and CmdXform records:
+// Blink hit-tests the boxes in it, which take the mouse.
+func (o *orderer) keepHits(k int) {
+	n := o.out.Order.Len()
+	if o.e.hits {
+		for j := k + 1; j < n; j++ {
+			r := *o.out.Order.At(j)
+			for i := r.Lo; i < r.Hi; i++ {
+				if c := o.src[i].Kind; c != CmdBox && c != CmdXform {
+					continue
+				}
+				if m := o.out.Order.Len(); m > n && o.out.Order.At(m-1).Hi == i {
+					o.out.Order.At(m - 1).Hi = i + 1
+				} else {
+					o.out.Order.Push(Run{i, i + 1})
+				}
+			}
+		}
+	}
+	kept := o.out.Order.Slice()[n:]
+	copy(o.out.Order.Slice()[k:], kept)
+	o.out.Order.Truncate(k + len(kept))
 }
 
 // grayLayer draws the text of the runs of Order from k on grayscale

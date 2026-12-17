@@ -146,10 +146,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   only transforms, opacities and background positions changed. Chrome restyles only those
   elements and repaints whatever else changed. A change on a form control or in a frame's
   document restyles and lays out the whole page, and so does any focus change.
-- The element at a point, for `elementFromPoint` and the mouse, skips an element with opacity
-  below 1 and its descendants and gives the nearest ancestor, where Chrome finds them like any
-  other element. `getComputedStyle` of a shadow host's child that no slot takes gives empty
-  values, where Chrome gives its computed style.
+- `getComputedStyle` of a shadow host's child that no slot takes gives empty values, where
+  Chrome gives its computed style.
 - A COLR glyph's text shadow takes its coverage from the glyph in opaque black and its first
   palette, where Chrome's takes the alpha of the text color and the palette `font-palette`
   picks. `font-palette` does not animate.
