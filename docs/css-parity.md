@@ -392,7 +392,9 @@ Each test:
   elements that can host one. Their content is laid out in the flat
   tree: slots take the host's children by `slot` name, or their own
   fallback children. Style sheets inside a shadow tree apply only to it,
-  with `:host`, `:host()`, `:host-context()`, `::slotted()` and `::part()`.
+  with `:host`, `:host()`, `:host-context()`, `::slotted()` and `::part()`,
+  and the pseudo-elements Chrome allows after the last two, such as
+  `::part(x)::before`. Pseudo-classes after `::part()` drop the rule.
   In the cascade, the outer tree wins normal declarations and the inner
   tree wins `!important` ones. `display: contents` boxes an element's
   children in its place.
