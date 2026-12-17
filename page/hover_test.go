@@ -59,10 +59,11 @@ div{position:absolute;top:10px;width:50px;height:40px}
 :host(:active) #in{order:5}
 #in:hover{flex-grow:4}</style><div id=in></div><slot></slot></template><div id=g1 class=lit></div></div><div id=h class=hx><div class=sub><div id=h1></div></div><div style=display:none><div id=h2></div></div></div><div id=k><template shadowrootmode=open><style>div{position:absolute;top:10px;left:10px;width:200px;height:150px} #k3{left:60px;width:100px;height:100px} :host(:hover) #k2{color:rgb(18,0,0)} #k2:hover>#k3{background-color:rgb(19,0,0)}</style><div id=k2><template shadowrootmode=open><style>:host(:hover){text-indent:7px} ::slotted(:hover){order:6} #k4{position:absolute;left:0;top:0;width:40px;height:40px} #k4:hover{flex-grow:5}</style><div id=k4></div><slot></slot></template><div id=k3></div></div></template></div><div id=m><div id=m1></div><div id=m2 class=ms></div><div id=m3 class=ms></div></div></body>`
 
-// hoverSteps are mouse moves to and presses at points of hoverPage, each
-// with the computed styles Chrome 143 gives its elements then, those of
-// color, background-color, flex-grow, z-index, text-indent and order
-// that are not the initial ones (zz_loc/rec_hover.mjs records them).
+// hoverSteps are mouse moves, some with the button held, presses and
+// releases at points of hoverPage, each with the computed styles Chrome
+// 143 gives its elements then, those of color, background-color,
+// flex-grow, z-index, text-indent and order that are not the initial
+// ones (zz_loc/rec_hover.mjs records them).
 var hoverSteps = []struct {
 	op   string
 	x, y float64
@@ -105,6 +106,13 @@ var hoverSteps = []struct {
 	{"move", 95, 370, "e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) m2:color=rgb(20, 0, 0),order=7 m3:color=rgb(20, 0, 0)"},
 	{"move", 250, 370, "e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) m:background-color=rgb(21, 0, 0) m2:color=rgb(20, 0, 0) m3:color=rgb(20, 0, 0)"},
 	{"move", 700, 500, "e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) m:background-color=rgb(21, 0, 0)"},
+	{"down", 80, 20, "a1:color=rgb(1, 0, 0),background-color=rgb(2, 0, 0) a2:color=rgb(1, 0, 0),background-color=rgb(2, 0, 0),flex-grow=1,text-indent=4px a3:color=rgb(1, 0, 0),flex-grow=1,z-index=3,text-indent=4px e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) m:background-color=rgb(21, 0, 0)"},
+	{"move", 245, 30, "a2:text-indent=4px a3:z-index=3,text-indent=4px b2:color=rgb(3, 0, 0),background-color=rgb(4, 0, 0) b3:background-color=rgb(4, 0, 0),order=2 b4:background-color=rgb(4, 0, 0),flex-grow=2 e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) m:background-color=rgb(21, 0, 0)"},
+	{"move", 35, 110, "a2:text-indent=4px a3:z-index=3,text-indent=4px c:background-color=rgb(5, 0, 0) e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) m:background-color=rgb(21, 0, 0)"},
+	{"up", 35, 110, "c:background-color=rgb(5, 0, 0) e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) m:background-color=rgb(21, 0, 0)"},
+	{"down", 50, 280, "e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) g:color=rgb(13, 0, 0),z-index=5 g1:color=rgb(13, 0, 0) m:background-color=rgb(21, 0, 0) in:color=rgb(13, 0, 0),background-color=rgb(14, 0, 0),flex-grow=4,order=5"},
+	{"move", 190, 280, "e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) g:color=rgb(13, 0, 0),z-index=5 g1:color=rgb(13, 0, 0),background-color=rgb(15, 0, 0),text-indent=6px m:background-color=rgb(21, 0, 0) in:color=rgb(13, 0, 0),background-color=rgb(14, 0, 0),order=5"},
+	{"up", 190, 280, "e:background-color=rgb(10, 0, 0) e1:color=rgb(9, 0, 0) e2:color=rgb(9, 0, 0) e3:color=rgb(9, 0, 0) g:color=rgb(13, 0, 0),z-index=5 g1:color=rgb(13, 0, 0),background-color=rgb(15, 0, 0),text-indent=6px m:background-color=rgb(21, 0, 0) in:color=rgb(13, 0, 0),background-color=rgb(14, 0, 0)"},
 }
 
 // hoverStyles is what hoverSteps records of p's elements with ids, those
