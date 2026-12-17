@@ -221,7 +221,12 @@ addEventListener('hashchange', e => console.log('hashchange', e.newURL, scrollY 
 	run(`document.getElementById('top').click(); document.getElementById('blank').click()`)
 	want := "log: loaded f https://e.test/f.html|log: loaded s https://e.test/s.html|log: hash #sec 2|log: hashchange https://e.test/p.html#sec true|" +
 		"log: js #sec|log: loaded g https://e.test/g.html|log: loaded h https://e.test/h.html|log: loaded post https://e.test/post|log: loaded m https://e.test/m.html"
-	if got := strings.Join(l.out, "|"); got != want {
+	// The two frames load in the order their documents come.
+	out := slices.Clone(l.out)
+	if len(out) > 1 {
+		slices.Sort(out[:2])
+	}
+	if got := strings.Join(out, "|"); got != want {
 		t.Errorf("console:\n%s\nwant\n%s", got, want)
 	}
 	mu.Lock()

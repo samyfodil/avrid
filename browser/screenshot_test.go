@@ -164,7 +164,9 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 	after := func(name string, p *Page, want string) {
 		t.Helper()
 		if got := evalString(t, p, `() => document.documentElement.children.length + ' ' + document.getAnimations().map(a => a.playState + ':' + (a.playState == 'running' ? Math.floor(a.currentTime / 1000) : Math.round(a.currentTime))).join() + ' ' + scrollY`, nil); got != want {
-			t.Errorf("%s: after, %s, want %s", name, got, want)
+			// The scroll events seen tell a scroll undone from none made.
+			seen := evalString(t, p, `() => 'scroll height ' + document.scrollingElement.scrollHeight + ', viewport ' + innerHeight + ', scrolled to [' + window.scrolls + ']'`, nil)
+			t.Errorf("%s: after, %s, want %s (%s)", name, got, want, seen)
 		}
 	}
 	for _, c := range []struct {
@@ -198,6 +200,9 @@ func TestScreenshotOptionsChrome(t *testing.T) {
 		}, "2  0"},
 	} {
 		p := load("opts")
+		if _, err := p.Evaluate(ctx, `() => { window.scrolls = []; addEventListener('scroll', () => scrolls.push(scrollY)) }`, nil); err != nil {
+			t.Fatal(err)
+		}
 		b, err := c.shot(p)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
