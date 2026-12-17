@@ -419,6 +419,8 @@ func TestAttributeFormats(t *testing.T) {
 	defer soft.dev.Release()
 	const fs = "precision mediump float; varying vec4 v; void main(){gl_FragColor=v;}"
 	tri := floats(-1, -1, 3, -1, -1, 3)
+	// Each color is clear of a tie between two bytes, which GPUs round
+	// either way: 306/600 is 130.05 of 255.
 	cases := []struct {
 		name, vs string
 		size     int
@@ -429,7 +431,7 @@ func TestAttributeFormats(t *testing.T) {
 	}{
 		{"vec4 from 2 floats", "v=vec4(a.z, a.w, 0., 1.);", 2, Float, false, floats(0.5, 0.5, 0.5, 0.5, 0.5, 0.5), [4]byte{0, 255, 0, 255}},
 		{"3 normalized bytes", "v=a;", 3, UnsignedByte, true, []byte{255, 0, 128, 7, 255, 0, 128, 7, 255, 0, 128, 7}, [4]byte{255, 0, 128, 255}},
-		{"1 unnormalized short", "v=vec4(a.x/600., a.y, a.z, a.w);", 1, UnsignedShort, false, []byte{44, 1, 44, 1, 44, 1}, [4]byte{128, 0, 0, 255}},
+		{"1 unnormalized short", "v=vec4(a.x/600., a.y, a.z, a.w);", 1, UnsignedShort, false, []byte{50, 1, 50, 1, 50, 1}, [4]byte{130, 0, 0, 255}},
 		{"1 normalized byte", "v=vec4(-a.x, a.y, 0., 1.);", 1, Byte, true, []byte{0x81, 0x81, 0x81, 0x81}, [4]byte{255, 0, 0, 255}},
 		{"3 unnormalized bytes", "v=vec4(a.xyz/255., a.w);", 3, UnsignedByte, false, []byte{51, 102, 204, 9, 51, 102, 204, 9, 51, 102, 204, 9}, [4]byte{51, 102, 204, 255}},
 	}
