@@ -122,8 +122,12 @@ room in floats rather than in 64ths; and `ch` at fractional font sizes, a 64th o
 
 Decoders in `imgdec` write premultiplied RGBA straight into page memory, with one repeated column
 and row so bilinear sampling never reads past the edge; their working state lives in the scratch
-arena, and the output is rolled back on error. Images over 16384 px a side, or over the pixels
-the page allows, are not decoded, and no panic escapes `Decode`. An SVG image is parsed into a
+arena, and the output is rolled back on error. Images over 16384 px a side, or over the pixels the
+page allows, are not decoded, and no panic escapes `Decode`. An animated GIF, APNG or WebP image is
+decoded as its first frame, which canvases and image bitmaps draw; once layout draws it, its frames
+are drawn one after another on a record of its own as the page's clock moves, each from the file
+when it is due, so that only the frame shown and, for a frame disposed of to the previous one, the
+canvas before it are held, and the commands drawing it paint again. An SVG image is parsed into a
 document of its own, styled by its own sheets alone, and drawn as vectors at whatever size its box
 ends up (at most 64 per page).
 
