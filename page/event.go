@@ -1821,6 +1821,11 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
 	if button == 0 && p.barMouse(x, y, true, false) {
+		// The list box's own handler hears the press, and focuses it,
+		// as Blink's ListBoxSelectType::DefaultEventHandler does.
+		if s := p.vbar.box; s != 0 && p.listOf(s) != nil {
+			p.setFocus(p.node(s), true)
+		}
 		return
 	}
 	p.userActed()
@@ -1875,6 +1880,9 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 		p.events.pressing = true
 		p.setFocus(f.orZero(), false)
 		p.events.pressing = false
+		if button == 0 {
+			p.listPress(t, x, y, m)
+		}
 		// A press on nothing focusable in a frame's document gives its
 		// window focus, as in Chrome.
 		if doc := p.shadowTop(t.ref()); f.IsZero() && p.inFrame(doc) {
@@ -1981,6 +1989,12 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		t.Dispatch(p.mouse(typ, x, y, button, m, Node{}, true))
 		if !p.events.noMouse {
 			t.Dispatch(p.mouse("mouseup", x, y, button, m, Node{}, true))
+		}
+	}
+	if s := p.listHeld; button == 0 && !s.IsZero() {
+		p.listHeld = Node{}
+		if b := p.listOf(s.ref()); b != nil && len(b.last) > 0 {
+			p.listChanged(s, b)
 		}
 	}
 	if button == 0 {
@@ -2306,7 +2320,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		p.editKey(t, h, key, code, repeat, m)
 		return
 	}
-	if p.slideKey(t, key) || p.spinKey(t, key, m) {
+	if p.slideKey(t, key) || p.spinKey(t, key, m) || p.listKey(t, key, m) {
 		return
 	}
 	text, del := "", 0

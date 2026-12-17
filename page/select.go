@@ -90,8 +90,14 @@ func (n Node) Selected() bool { return n.p.doc.Selected(n.ref()) }
 // SetSelected sets option n's selectedness, as a script setting its
 // selected does.
 func (n Node) SetSelected(v bool) {
-	n.p.doc.SetSelected(n.ref(), v)
-	n.p.attrChanged(n.ref(), "selected")
+	p, s := n.p, n.p.doc.OwnerSelect(n.ref())
+	b := p.listOf(s)
+	p.doc.SetSelected(n.ref(), v)
+	p.attrChanged(n.ref(), "selected")
+	if b != nil {
+		_, multiple := p.doc.Attr(s, "multiple")
+		p.didSelect(s, b, n, v, !multiple)
+	}
 }
 
 // SetSelectedness sets option n's selectedness, as the Option constructor
@@ -108,8 +114,17 @@ func (n Node) SelectedIndex() int { return n.p.doc.SelectedIndex(n.ref()) }
 // SetSelectedIndex selects option i of select n alone, none if it has no
 // option i, as a script setting its selectedIndex or value does.
 func (n Node) SetSelectedIndex(i int) {
-	n.p.doc.SetSelectedIndex(n.ref(), i)
-	n.p.attrChanged(n.ref(), "selected")
+	p := n.p
+	b := p.listOf(n.ref())
+	p.doc.SetSelectedIndex(n.ref(), i)
+	p.attrChanged(n.ref(), "selected")
+	if b != nil {
+		var o Node
+		if opts := p.options(n, false); i >= 0 && i < len(opts) {
+			o = p.node(opts[i])
+		}
+		p.didSelect(n.ref(), b, o, !o.IsZero(), true)
+	}
 }
 
 // OptionIndex is option n's index among its select's options, 0 if it has

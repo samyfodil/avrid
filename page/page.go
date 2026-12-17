@@ -504,6 +504,14 @@ type Page struct {
 	// scrolled since ScrolledBoxes was called.
 	scrolls     map[dom.Ref][2]int32
 	boxScrolled []dom.Ref
+	// lists are the states of the list boxes the user or a script
+	// selected in, and showOpts the option each list box is to scroll to
+	// show at the next layout.
+	lists    map[dom.Ref]*listBox
+	showOpts map[dom.Ref]dom.Ref
+	// listHeld is the list box a press of the main button selected in,
+	// which fires input and change at its release.
+	listHeld Node
 	// bars are the boxes whose overflow auto shows scroll bars, as
 	// style.Env's Bars are.
 	bars map[dom.Ref]uint8
@@ -922,6 +930,9 @@ func (p *Page) layOut(sd *styled) error {
 	p.keepScroll()
 	p.restoreScroll(false)
 	p.keepBoxScrolls()
+	if !moving {
+		p.keepListScrolls()
+	}
 	if sel.On {
 		s := p.selOf(p.node(selAt))
 		s.scroll, s.reveal = list.Scroll, false
@@ -999,7 +1010,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 			p.unlayered = max(p.unlayered-1, 0)
 			res.Flat = p.flat
 		}
-		res.Scrolls, res.Look = p.scrolls, p.vbar.boxLook()
+		res.Scrolls, res.ShowOption, res.Look = p.scrolls, p.showOpts, p.vbar.boxLook()
 		res.Spin = layout.SpinPress{Box: p.events.spinning.ref(), Down: p.events.spinDown}
 		res.Part = p.partLook()
 		res.Shown, res.Remembered = p.content.shown, p.content.sizes

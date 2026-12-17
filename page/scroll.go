@@ -789,8 +789,11 @@ func (p *Page) barMouse(x, y float64, down, up bool) bool {
 		return true
 	}
 	bx, by := p.barPoint(b.box, x, y)
+	// Blink's Scrollbar::MoveThumb moves the thumb only by as far as the
+	// mouse moved from where it was.
+	moved := b.at != [2]int32{bx, by}
 	b.at = [2]int32{bx, by}
-	if b.press == layout.BarThumb {
+	if b.press == layout.BarThumb && moved {
 		if bar, ok := p.barFor(b.box, b.vert); ok {
 			p.scrollAlong(b.box, b.vert, bar.Dragged(along(&bar, bx, by)-b.grab))
 		}

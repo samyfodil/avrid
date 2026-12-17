@@ -1,0 +1,225 @@
+package page
+
+import (
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"strings"
+	"testing"
+)
+
+// openListBoxes opens testdata/controls/name.html in an 800×200 viewport
+// with the PNG Chrome 143 rendered of it after the steps its test takes.
+func openListBoxes(t *testing.T, name, shot string) (*Page, image.Image) {
+	t.Helper()
+	src, err := os.ReadFile("testdata/controls/" + name + ".html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open("testdata/controls/" + shot + ".png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Open(src, Options{Width: 800, Height: 200, MinHeight: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	return p, want
+}
+
+// listBoxState is which options of list box id are selected, its
+// scrollTop, how many input and change events it fired and the id of the
+// focused element, as the Chrome recorders print them.
+func listBoxState(p *Page, id string, counts map[string]*[2]int) string {
+	n := p.ElementByID(id)
+	var sel []string
+	for i := range p.SelectLength(n, false) {
+		if o, _ := p.SelectItem(n, false, i); o.Selected() {
+			sel = append(sel, fmt.Sprint(i))
+		}
+	}
+	b, _ := n.ScrollBox()
+	focused, _ := p.Focused().Attr("id")
+	return fmt.Sprintf("%s %d %d/%d %s", strings.Join(sel, ","), b.Top, counts[id][0], counts[id][1], focused)
+}
+
+// TestListBoxChrome lays out list boxes, multiple and of a size, with
+// options that fit and that overflow them, dark, padded, right to left,
+// centered, with overflow: auto and with scrollbar-color, each with
+// Chrome's scroll bar, scrolled to show its first selected option, and by
+// scrollTop, and checks their sizes, scroll positions and overflow, and
+// their pixels, against Chrome 143's (zz_loc/lbs.mjs).
+func TestListBoxChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listbox", "listbox")
+	sizes := func() string {
+		var b strings.Builder
+		for _, id := range strings.Fields("a b c d e f g h i j k l n o") {
+			n := p.ElementByID(id)
+			_, _, _, ow, oh := n.Offset()
+			k, _ := n.ScrollBox()
+			fmt.Fprintf(&b, "%s %.0f %.0f %d %d %d %d %d; ", id, ow, oh, k.W, k.H, k.ScrollW, k.ScrollH, k.Top)
+		}
+		return b.String()
+	}
+	const before = "a 51 70 34 68 34 68 0; b 57 70 40 68 40 136 0; c 65 53 48 51 48 170 0; d 65 53 48 51 48 119 34; " +
+		"e 28 87 11 85 11 102 0; f 68 70 51 68 51 102 0; g 82 95 65 93 65 153 0; h 47 70 30 68 30 85 0; " +
+		"i 32 70 30 68 30 68 0; j 51 70 34 68 34 85 0; k 35 70 18 68 18 153 0; l 57 70 40 68 40 102 0; " +
+		"n 47 70 30 68 30 68 0; o 90 36 73 34 73 34 0; "
+	if got := sizes(); got != before {
+		t.Errorf("sizes and scrollTop\n%s\nChrome's\n%s", got, before)
+	}
+	for id, want := range map[string]string{"a": "hidden scroll", "i": "auto auto", "n": "hidden scroll"} {
+		n := p.ElementByID(id)
+		if got := n.ComputedStyle("overflow-x") + " " + n.ComputedStyle("overflow-y"); got != want {
+			t.Errorf("#%s overflow %q, Chrome %q", id, got, want)
+		}
+	}
+	p.ElementByID("k").ScrollBoxTo(0, 30)
+	p.ElementByID("l").ScrollBoxTo(0, 1000)
+	p.ElementByID("h").ScrollBoxTo(0, 7)
+	after := strings.NewReplacer("h 47 70 30 68 30 85 0", "h 47 70 30 68 30 85 7", "k 35 70 18 68 18 153 0", "k 35 70 18 68 18 153 30",
+		"l 57 70 40 68 40 102 0", "l 57 70 40 68 40 102 34").Replace(before)
+	if got := sizes(); got != after {
+		t.Errorf("sizes and scrollTop scrolled\n%s\nChrome's\n%s", got, after)
+	}
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
+
+// TestListBoxKeysChrome presses keys at a list box and a select multiple
+// focused by Tab, the arrows, Page Up and Page Down, Home and End, with
+// Shift, with Control and Control with Space, and checks the options
+// selected, scrollTop, input and change events and focus after each, and
+// the pixels of the focused list box, against Chrome 143's
+// (zz_loc/lbi.mjs).
+func TestListBoxKeysChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxinput", "listboxkeys")
+	counts := map[string]*[2]int{}
+	for _, id := range []string{"s", "m"} {
+		c := &[2]int{}
+		counts[id] = c
+		n := p.ElementByID(id)
+		n.AddEventListener("input", func(*Event) { c[0]++ }, ListenerOptions{})
+		n.AddEventListener("change", func(*Event) { c[1]++ }, ListenerOptions{})
+	}
+	press := func(k string) {
+		if rest, ok := strings.CutPrefix(k, "Tab+"); ok {
+			p.KeyDown("Tab", "", Mods{})
+			p.KeyUp("Tab", "", Mods{})
+			k = rest
+		}
+		var m Mods
+		mod, key, ok := strings.Cut(k, "+")
+		if !ok {
+			key = mod
+		}
+		m.Shift, m.Ctrl = mod == "Shift", mod == "Control"
+		if key == "Space" {
+			key = " "
+		}
+		p.KeyDown(key, "", m)
+		p.KeyUp(key, "", m)
+	}
+	press("Tab")
+	for i, c := range []struct{ id, key, want string }{
+		{"s", "ArrowDown", "0 0 1/1 s"},
+		{"s", "ArrowDown", "1 0 2/2 s"},
+		{"s", "ArrowDown", "2 0 3/3 s"},
+		{"s", "ArrowDown", "3 0 4/4 s"},
+		{"s", "ArrowDown", "4 17 5/5 s"},
+		{"s", "PageDown", "7 68 6/6 s"},
+		{"s", "PageDown", "10 119 7/7 s"},
+		{"s", "End", "11 136 8/8 s"},
+		{"s", "PageUp", "8 136 9/9 s"},
+		{"s", "Home", "0 0 10/10 s"},
+		{"s", "ArrowUp", "0 0 10/10 s"},
+		{"s", "End", "11 136 11/11 s"},
+		{"s", "ArrowUp", "10 136 12/12 s"},
+		{"m", "Tab+ArrowDown", "0 0 1/1 m"},
+		{"m", "Shift+ArrowDown", "0,1 0 2/2 m"},
+		{"m", "Shift+ArrowDown", "0,1,2 0 3/3 m"},
+		{"m", "Control+ArrowDown", "0,1,2 0 3/3 m"},
+		{"m", "Control+ArrowDown", "0,1,2 17 3/3 m"},
+		{"m", "Control+ArrowDown", "0,1,2 34 3/3 m"},
+		{"m", "Control+Space", "0,1,2,5 34 4/4 m"},
+		{"m", "Shift+End", "0,1,2,5,7,8,9 102 5/5 m"},
+		{"m", "ArrowUp", "8 102 6/6 m"},
+		{"m", "PageDown", "9 102 7/7 m"},
+		{"m", "Shift+PageUp", "5,7,8,9 85 8/8 m"},
+		{"m", "Control+Home", "5,7,8,9 0 8/8 m"},
+		{"m", "Control+Space", "0,5,7,8,9 0 9/9 m"},
+		{"m", "Home", "0 0 10/10 m"},
+	} {
+		press(c.key)
+		if got := listBoxState(p, c.id, counts); got != c.want {
+			t.Errorf("%d: #%s after %s: %q, Chrome %q", i, c.id, c.key, got, c.want)
+		}
+	}
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
+
+// TestListBoxMouseChrome turns the wheel over a list box, presses its
+// scroll bar's arrow, thumb and track, drags its thumb, and clicks one of
+// its options, and checks its scrollTop, selection and focus after each,
+// and its pixels, against Chrome 143's (zz_loc/lbbar.mjs).
+func TestListBoxMouseChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxinput", "listboxmouse")
+	counts := map[string]*[2]int{"w": {}}
+	w := p.ElementByID("w")
+	w.AddEventListener("input", func(*Event) { counts["w"][0]++ }, ListenerOptions{})
+	w.AddEventListener("change", func(*Event) { counts["w"][1]++ }, ListenerOptions{})
+	const x = 196
+	click := func(x, y float64) {
+		p.MouseMove(x, y, Mods{})
+		p.MouseDown(x, y, 0, 1, Mods{})
+		p.MouseUp(x, y, 0, Mods{})
+	}
+	drag := func(y0, y1 float64) {
+		p.MouseMove(x, y0, Mods{})
+		p.MouseDown(x, y0, 0, 1, Mods{})
+		p.MouseMove(x, y1, Mods{})
+		p.MouseUp(x, y1, 0, Mods{})
+	}
+	for _, c := range []struct {
+		step string
+		do   func()
+		want string
+	}{
+		{"wheel 100", func() { p.WheelAt(171, 45, 0, 100, Mods{}) }, " 100 0/0 "},
+		{"wheel -40", func() { p.WheelAt(171, 45, 0, -40, Mods{}) }, " 60 0/0 "},
+		{"down arrow", func() { click(x, 74) }, " 100 0/0 w"},
+		{"thumb press", func() { click(x, 49) }, " 100 0/0 w"},
+		{"track", func() { click(x, 62) }, " 140 0/0 w"},
+		{"thumb 5", func() { w.ScrollBoxTo(0, 0); drag(37, 42) }, " 91 0/0 w"},
+		{"thumb end", func() { drag(42, 72) }, " 272 0/0 w"},
+		{"click option", func() { click(171, 40) }, "17 272 1/1 w"},
+	} {
+		c.do()
+		if got := listBoxState(p, "w", counts); got != c.want {
+			t.Errorf("after %s: %q, Chrome %q", c.step, got, c.want)
+		}
+	}
+	p.MouseMove(400, 150, Mods{})
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}

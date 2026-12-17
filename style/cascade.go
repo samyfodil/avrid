@@ -2101,7 +2101,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		reset := false
 		switch c.doc.Tag(n) {
 		case dom.TagSelect:
-			reset = !listBox(c.doc, n)
+			reset = !ListBox(c.doc, n)
 		case dom.TagInput:
 			switch inputType(c.doc, n) {
 			case "submit", "reset", "button":
@@ -2244,24 +2244,25 @@ func (c *computer) nativeControl(n dom.Ref) bool {
 		return true
 	case dom.TagSelect:
 		// A list box keeps its CSS border, rounded 2px.
-		return !listBox(d, n)
+		return !ListBox(d, n)
 	}
 	return false
 }
 
-// listBox reports whether select n is a list box rather than a menu list:
-// multiple, or of a size over 1.
-func listBox(d *dom.Document, n dom.Ref) bool {
-	if _, ok := d.Attr(n, "multiple"); ok {
-		return true
-	}
-	size, _ := d.Attr(n, "size")
+// ListBox reports whether select n is a list box rather than a menu list,
+// as Blink's HTMLSelectElement::UpdateUsesMenuList has it: multiple, unless
+// of size 1, or of a size over 1.
+func ListBox(d *dom.Document, n dom.Ref) bool {
+	size, sized := d.Attr(n, "size")
 	v := 0
 	for _, c := range size {
 		if c < '0' || c > '9' {
 			break
 		}
 		v = min(10*v+int(c-'0'), 1<<20)
+	}
+	if _, ok := d.Attr(n, "multiple"); ok {
+		return !sized || v != 1
 	}
 	return v > 1
 }

@@ -453,17 +453,16 @@ func (e *engine) semiReplaced(n dom.Ref) bool {
 	return false
 }
 
-// listRows is the number of rows a select shows as a list box, or 0 for a
-// drop-down.
+// listRows is the number of rows a select shows as a list box, as Blink's
+// ListBoxSize, or 0 for a drop-down.
 func (e *engine) listRows(n dom.Ref) int {
-	size := e.attrInt(n, "size", 0)
-	if _, multiple := e.doc.Attr(n, "multiple"); multiple && size == 0 {
-		return 4
+	if !style.ListBox(e.doc, n) {
+		return 0
 	}
-	if size > 1 {
+	if size := e.attrInt(n, "size", 0); size >= 1 {
 		return size
 	}
-	return 0
+	return 4
 }
 
 // options visits a select's options in order, with their text and whether
@@ -763,8 +762,8 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		return w, h, b
 	case dom.TagSelect:
 		e.decorate(s, bg, x0, y0, bw, bh)
-		if rows := e.listRows(n); rows > 0 {
-			e.listbox(n, s, cx, cy, cw, rows)
+		if e.listRows(n) > 0 {
+			e.listbox(n, s, x0, y0, bw, bh, cx, cy, cw)
 			return w, h, asc - 3 // Blink's list box baseline, whatever its font
 		}
 		var text []byte
@@ -1240,28 +1239,106 @@ func (e *engine) optionHeight(s *style.Style) float32 {
 	return max(e.fieldLineHeight(s), em) + 1
 }
 
-func (e *engine) listbox(n dom.Ref, s *style.Style, x, y, w float32, rows int) {
+// listbox lays out list box n of style s, its border box (x0, y0) bw by
+// bh and its content box (cx, cy) cw wide: its options in rows, in a
+// scroll container clipped to its padding box and
+// scrolled where Resources has it, or else to show its first selected
+// option, as Blink's HTMLSelectElement::FinishParsingChildren does, or
+// the option Resources says to show, with its scroll bars.
+func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw float32) {
+	b := &s.Border
+	px, py := x0+b[style.Left], y0+b[style.Top]
+	pw, ph := bw-b[style.Left]-b[style.Right], bh-b[style.Top]-b[style.Bottom]
+	clip := e.list.clip
+	bs := boxState{node: n, clipAt: int32(e.list.openClip(uint32(e.xformRec))), maskAt: -1, localAt: -1, itemsTop: posInf, port: e.port}
+	outer := [4]float32{e.left, e.right, e.top, e.bottom}
+	e.left, e.right, e.top, e.bottom = posInf, negInf, posInf, negInf
 	lh := e.optionHeight(s)
 	a, desc, _ := e.vmetrics(s)
 	half := float32(math.Floor(float64((e.fieldLineHeight(s) - a - desc) / 2)))
-	k := 0
+	var show dom.Ref
+	scrolled := false
+	if e.res != nil {
+		show = e.res.ShowOption[n]
+		_, scrolled = e.res.Scrolls[n]
+	}
+	k, row, first := 0, -1, -1
 	e.options(n, func(o dom.Ref, text []byte, sel bool) {
-		if k >= rows {
-			return
-		}
-		top := y + mul(float32(k), lh)
+		top := cy + mul(float32(k), lh)
 		ts := s
 		if sel {
-			e.rect(x, top, w, lh, 0xffcecece)
+			// html.css's light-dark(#cecece, #545454) behind
+			// light-dark(#101010, #ffffff), or in a focused list box
+			// SelectedItem behind SelectedItemText.
+			dark := s.Scheme == style.SchemeDark
+			bg, fg := uint32(0xffcecece), uint32(0xff101010)
+			switch {
+			case n == e.focus && dark:
+				bg, fg = 0xffffc899, 0xff3b3b3b
+			case n == e.focus:
+				bg, fg = 0xffd26719, 0xffffffff
+			case dark:
+				bg, fg = 0xff545454, 0xffffffff
+			}
+			e.rect(cx, top, cw, lh, bg)
 			t := *s
-			t.Color = 0xff101010
+			t.Color = fg
 			ts = &t
+			if first < 0 {
+				first = k
+			}
+		}
+		if o == show && show != 0 {
+			row = k
 		}
 		c0 := e.list.Cmds.Len()
-		e.text(e.cased(text, ts), ts, x+2, top+half+a)
-		e.clip(c0, x, y, x+w, y+mul(float32(rows), lh))
+		text = e.cased(text, ts)
+		// An option's 2px of padding at each side, its text aligned
+		// between them.
+		e.text(text, ts, cx+2+alignOffset(lineAlign(s), s.RTL(), cw-4-e.measure(text, ts)), top+half+a)
+		e.clip(c0, cx, cy, cx+cw, cy+mul(float32(k+1), lh))
 		k++
 	})
+	bs.extent = mul(float32(k), lh)
+	c := e.list.Cmds.At(int(bs.clipAt))
+	c.X, c.Y = snap(px), snap(py)
+	c.W, c.H = max(snap(px+pw)-c.X, 0), max(snap(py+ph)-c.Y, 0)
+	if e.dry {
+		e.left, e.right, e.top, e.bottom = outer[0], outer[1], outer[2], outer[3]
+		e.list.clip = clip
+		return
+	}
+	ki := e.scrollContent(&bs, s, px, py, pw, ph)
+	sk := e.list.Scrollers.At(ki)
+	sk.Rows = [2]float32{cy - float32(snap(py)), lh}
+	if row < 0 && !scrolled {
+		row = first
+	}
+	if row >= 0 {
+		// Blink's ScrollToOptionTask scrolls the option's row to the
+		// nearer edge, if it is not all in view.
+		top := snap(cy+mul(float32(row), lh)) - snap(py)
+		bottom := snap(cy+mul(float32(row+1), lh)) - snap(py)
+		at := sk.Top
+		switch {
+		case top < at:
+			at = top
+		case bottom > at+sk.H:
+			at = bottom - sk.H
+		}
+		e.list.rescroll(sk, sk.Left, at)
+	}
+	var looks [2][2]BarPart
+	if e.res != nil && e.res.Look.Box == n {
+		i := 1
+		if e.res.Look.Vertical {
+			i = 0
+		}
+		looks[i] = [2]BarPart{e.res.Look.Hover, e.res.Look.Press}
+	}
+	sk.thumbs = e.scrollBars(s, px, py, pw, ph, bs.extent, sk, looks, false)
+	e.left, e.right, e.top, e.bottom = outer[0], outer[1], outer[2], outer[3]
+	e.list.clip = clip
 }
 
 // meter draws progress and meter bars: an 8px rounded track in the middle

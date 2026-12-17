@@ -191,7 +191,9 @@ input:is([type=submit i], [type=reset i], [type=button i], [type=color i]):disab
 select {
   border: 1px solid light-dark(#767676, #858585); background-color: Field; color: FieldText; box-sizing: border-box;
 }
-select:is([multiple], [size]):not([size="0"], [size="1"], [size=""]) { border-radius: 2px }
+select[multiple]:not([size="1"]), select[size]:not([size="0"], [size="1"], [size=""]) {
+  border-radius: 2px; overflow: hidden scroll;
+}
 textarea {
   font-family: monospace; border: 1px solid light-dark(#767676, #858585); padding: 2px; white-space: pre-wrap;
   overflow-wrap: break-word; background-color: Field; color: FieldText;
