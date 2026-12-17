@@ -59,7 +59,9 @@ func FuzzPNG(f *testing.F) {
 	addSeeds(f, "../testdata/images/pngsuite/*.png")
 	f.Fuzz(func(t *testing.T, src []byte) {
 		got, err := fuzzDecode(t, src)
-		if err != nil || !stdSmall(src) {
+		// image/png decodes an APNG's IDAT image, which is not the image
+		// when it is not one of its frames.
+		if err != nil || !stdSmall(src) || bytes.Contains(src, []byte("acTL")) {
 			return
 		}
 		std, err := png.Decode(bytes.NewReader(src))
