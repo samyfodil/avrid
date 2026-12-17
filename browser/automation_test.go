@@ -155,6 +155,17 @@ func TestWaitUntil(t *testing.T) {
 		case "/slow.png":
 			<-release
 			http.NotFound(w, r)
+		case "/busy":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><script>
+addEventListener('load', () => {
+  for (const t = performance.now(); performance.now() - t < 700;);
+  fetch('/later').then(() => window.later = true);
+});
+</script>`))
+		case "/later":
+			time.Sleep(200 * time.Millisecond)
+			w.Write([]byte("later"))
 		case "/late":
 			select {
 			case <-late:
@@ -181,7 +192,7 @@ addEventListener('load', () => fetch('/late').then(() => window.late = true));
 	defer lateOnce.Do(func() { close(late) })
 	b, _ := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
 	defer b.Close()
-	c, _ := b.NewContext(ContextOptions{NavigationTimeout: 3 * time.Second})
+	c, _ := b.NewContext(ContextOptions{NavigationTimeout: time.Minute})
 	p, err := c.NewPage()
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +218,17 @@ addEventListener('load', () => fetch('/late').then(() => window.late = true));
 	if got := eval(t, p, "!!window.late"); got != "true" {
 		t.Errorf("at networkidle, the fetch after load has not ended")
 	}
-	if _, err := p.Goto(ctx, srv.URL+"/stream", GotoOptions{WaitUntil: WaitNetworkIdle}); !errors.Is(err, context.DeadlineExceeded) {
+	// A load listener that runs past the network's half second of quiet
+	// before it fetches: the fetch is made, though not yet in flight.
+	if _, err := p.Goto(ctx, srv.URL+"/busy", GotoOptions{WaitUntil: WaitNetworkIdle}); err != nil {
+		t.Fatal(err)
+	}
+	if got := eval(t, p, "!!window.later"); got != "true" {
+		t.Errorf("at networkidle, the fetch of a slow load listener has not ended")
+	}
+	sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if _, err := p.Goto(sctx, srv.URL+"/stream", GotoOptions{WaitUntil: WaitNetworkIdle}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("waiting for a page that streams to be idle: %v, want a timeout", err)
 	}
 	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{WaitUntil: "never"}); err == nil {

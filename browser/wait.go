@@ -163,7 +163,10 @@ func loadedTo(t *Tab, rt *js.Runtime, until WaitUntil) bool {
 
 // reached reports whether the document of rt, t's or a frame's, has
 // loaded as far as until says: the network is idle when none of t's
-// page, its frames too, has been asked for in a while.
+// page, its frames too, has been asked for in a while, and the document
+// waits on no request it made, which its runtime counts before the
+// network is asked: a fetch a load listener makes, the network asked
+// in the background, is not yet in flight there.
 func reached(t *Tab, rt *js.Runtime, until WaitUntil) bool {
 	switch until {
 	case WaitDOMContentLoaded:
@@ -171,7 +174,7 @@ func reached(t *Tab, rt *js.Runtime, until WaitUntil) bool {
 	case WaitLoad:
 		return rt.Loaded()
 	case WaitNetworkIdle:
-		return rt.Loaded() && t.gate.idle() >= networkIdle
+		return rt.Loaded() && !rt.Fetching() && t.gate.idle() >= networkIdle
 	}
 	return true
 }

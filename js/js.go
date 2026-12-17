@@ -1282,6 +1282,11 @@ func (r *Runtime) ContentLoaded() bool { return r.loaded }
 // Loaded reports whether the load event has fired at the window.
 func (r *Runtime) Loaded() bool { return r.fired }
 
+// Fetching reports whether a request of fetch or XMLHttpRequest, or an
+// external script a script inserted, is still unanswered: made, though
+// the network may not have been asked yet.
+func (r *Runtime) Fetching() bool { return r.inflight > 0 || len(r.fetching) > 0 }
+
 // readiness sets the readiness of document doc to state with setReady,
 // its prelude's, and fires readystatechange at it.
 func (r *Runtime) readiness(setReady wjs.Value, doc page.Node, state string) {
