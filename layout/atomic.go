@@ -21,7 +21,7 @@ func (e *engine) atomic(n dom.Ref, avail float32, kind uint8) (w, h, asc float32
 	e.marker.active = false
 	if kind == kindFloat && s.Display == style.DisplayListItem {
 		// A floated list item has its marker; blockAt places it.
-		e.setMarker(s.List, e.ordinal(n), e.aux(n), 0)
+		e.setMarker(n, s.List, e.ordinal(n), 0)
 		e.marker.fl0 = e.marker.fl1
 	}
 	base, hasBase := e.base, e.hasBase

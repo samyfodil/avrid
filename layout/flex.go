@@ -1377,7 +1377,7 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 		}
 		s := e.styleOf(it.node)
 		if s.Display == style.DisplayListItem {
-			e.setMarker(s.List, int(it.ordinal), e.aux(it.node), bx+s.Border[style.Left]+s.Pad[style.Left])
+			e.setMarker(it.node, s.List, int(it.ordinal), bx+s.Border[style.Left]+s.Pad[style.Left])
 		}
 		bh, _, _ = e.blockAt(it.node, s, kindAtomic, bx, by, cw, ch)
 		content = e.extent

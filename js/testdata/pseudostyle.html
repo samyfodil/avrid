@@ -43,6 +43,14 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #mi11 { list-style-type: square; writing-mode: vertical-rl }
 #mi12 { white-space: nowrap }
 #mi13 li::marker { margin-left: 4px; white-space: normal }
+#mo2 { list-style-type: circle } #mo3 { list-style-type: square } #mo4 { list-style-type: disclosure-open }
+#mo5 { list-style-type: disclosure-closed } #mo6 { list-style-type: decimal } #mo7 { list-style-type: lower-roman }
+#mo8 li::marker { content: "ab" } #mo9 { list-style-type: "-> " } #mo10 li::marker { font-size: 20px }
+#mo11 { line-height: normal } #mo12 { direction: rtl; list-style-type: decimal } #mo14 { list-style-type: none }
+#mo15 li::marker { content: none } #mo16 li { display: block }
+#mo17 { list-style-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='9'/>") }
+#mo18 { font-size: 30px; line-height: 1 } #mo19 li::marker { content: "" }
+#mo20 { list-style-type: decimal; font-family: "Liberation Serif" }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -100,6 +108,11 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <ul class=in id=mi5><li>a</li></ul><ul class=in id=mi6><li>a</li></ul><ul class=in id=mi7><li>a</li></ul><ul class=in id=mi8><li>a</li></ul>
 <ul class=in id=mi9><li>a</li></ul><ul class=in id=mi10><li>a</li></ul><ul class=in id=mi11><li>a</li></ul><ul class=in id=mi12><li>a</li></ul>
 <ul id=mi13><li>a</li></ul>
+<ul id=mo1><li>a</li></ul><ul id=mo2><li>a</li></ul><ul id=mo3><li>a</li></ul><ul id=mo4><li>a</li></ul><ul id=mo5><li>a</li></ul>
+<ol id=mo6><li>a</li></ol><ol id=mo7><li>a</li><li>a</li><li>a</li></ol><ul id=mo8><li>a</li></ul><ul id=mo9><li>a</li></ul>
+<ul id=mo10><li>a</li></ul><ul id=mo11><li>a</li></ul><ol id=mo12><li>a</li></ol><ul id=mo13><li></li></ul>
+<ul id=mo14><li>a</li></ul><ul id=mo15><li>a</li></ul><ul id=mo16><li>a</li></ul><ul id=mo17><li>a</li></ul>
+<ul id=mo18><li>a</li></ul><ul id=mo19><li>a</li></ul><ol id=mo20><li>a</li></ol>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -175,6 +188,10 @@ onload = () => {
 		const cs = getComputedStyle(document.querySelector('#mi' + i + ' li'), '::marker');
 		out.push('mi' + i + ' ' + ['display', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'white-space', 'text-transform']
 			.map(p => p + '=' + cs.getPropertyValue(p)).join('|'));
+	}
+	for (let i = 1; i <= 20; i++) {
+		const lis = document.querySelectorAll('#mo' + i + ' li'), cs = getComputedStyle(lis[lis.length - 1], '::marker');
+		out.push('mo' + i + ' ' + ['display', 'width', 'height', 'top'].map(p => p + '=' + cs.getPropertyValue(p)).join('|'));
 	}
 	for (const id of ['fi1', 'fi2', 'fi3', 'fi4', 'fi5', 'fi6', 'a'])
 		dump(id, '::file-selector-button', button);

@@ -629,11 +629,29 @@ func (c *computed) box() (x, y, w, h float32, ok bool) {
 	if c.fileInput() {
 		return c.fileButton()
 	}
+	if c.pseudo == "::marker" {
+		return c.n.p.markerBox(c.n.ref())
+	}
 	if c.pseudo != "" {
 		return c.n.p.pseudoBox(c.n.ref(), c.pseudo, c.node)
 	}
 	bx, by, bw, bh, ok := c.n.LayoutBounds()
 	return float32(bx), float32(by), float32(bw), float32(bh), ok
+}
+
+// markerBox is the size layout gave the box of list item n's outside
+// ::marker, and whether it drew one.
+func (p *Page) markerBox(n dom.Ref) (x, y, w, h float32, ok bool) {
+	if p.list == nil {
+		return
+	}
+	ms := p.list.Markers.Slice()
+	for i := len(ms) - 1; i >= 0; i-- {
+		if ms[i].N == n {
+			return 0, 0, ms[i].W, ms[i].H, true
+		}
+	}
+	return
 }
 
 // fileInput reports whether the style is the ::file-selector-button of a

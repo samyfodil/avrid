@@ -585,6 +585,7 @@ func (e *engine) fontPalette(s *style.Style, face int32) uint32 {
 
 type marker struct {
 	active bool
+	item   dom.Ref
 	n      uint8
 	text   [128]byte
 	s      pagemem.Ref // style record
@@ -765,6 +766,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		l.Moved = pagemem.NewVec[Moved](frame, 0)
 		l.Collapsed = pagemem.NewVec[Collapsed](frame, 0)
 		l.Generated = pagemem.NewVec[Generated](frame, 0)
+		l.Markers = pagemem.NewVec[Marker](frame, 0)
 		l.Media = pagemem.NewVec[Media](frame, 0)
 	}
 	if e.focus != 0 {
@@ -1304,7 +1306,7 @@ func (e *engine) flowChildren(n dom.Ref, x, w, y float32, st *strut) float32 {
 		cs := e.styleOf(c)
 		item := cs.Display == style.DisplayListItem
 		if item {
-			e.setMarker(cs.List, counter.next(d, c), e.aux(c), contentStart(cs, x, w))
+			e.setMarker(c, cs.List, counter.next(d, c), contentStart(cs, x, w))
 		}
 		pend := e.marker.active && !e.marker.inside && !item
 		fb, hf := e.firstBase, e.hasFirst
@@ -1409,7 +1411,7 @@ func (e *engine) inlineRun(n, after dom.Ref, x, w, y float32, st *strut, base in
 			var rel relStack
 			e.openRel(&rel, n, b, w)
 			if bs := e.styleOf(b); bs.Display == style.DisplayListItem {
-				e.setMarker(bs.List, counter.next(e.doc, b), e.aux(b), contentStart(bs, x, w))
+				e.setMarker(b, bs.List, counter.next(e.doc, b), contentStart(bs, x, w))
 			}
 			y = e.blockBox(b, x, w, y, st)
 			e.marker.active = false

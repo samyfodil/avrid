@@ -870,6 +870,8 @@ type List struct {
 	// CmdBox records name the element they are generated for, such as a
 	// ::before laid out as a block, by their pseudo-element nodes.
 	Generated pagemem.Vec[Generated]
+	// Markers are the sizes of the outside list markers drawn.
+	Markers pagemem.Vec[Marker]
 	// Media, with Boxes, are the images of elements and their
 	// backgrounds the commands draw.
 	Media pagemem.Vec[Media]
@@ -1042,6 +1044,12 @@ type Moved struct {
 type Generated struct {
 	N   dom.Ref
 	Box uint32
+}
+
+// Marker is the size of the box of list item N's outside ::marker.
+type Marker struct {
+	N    dom.Ref
+	W, H float32
 }
 
 // Collapsed is box N's border widths, top, right, bottom and left, as a

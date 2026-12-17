@@ -10,17 +10,18 @@ import (
 	"github.com/samyfodil/avrid/style"
 )
 
-// setMarker prepares the outside marker of a list item numbered ordinal,
-// its style record s, to be drawn on its first line beside x, the start of
+// setMarker prepares the outside marker of list item n numbered ordinal
+// to be drawn on its first line beside x, the start of
 // its content: to the left, or in right-to-left text to the right, where
 // the number reads after its suffix. An inside marker is text, with its
 // suffix, that insideMarker puts at the start of the item's first line.
 // The item's ::marker, if styled, gives the marker its style, and its
 // content replaces the marker's text.
-func (e *engine) setMarker(l style.ListStyle, ordinal int, s pagemem.Ref, x float32) {
+func (e *engine) setMarker(n dom.Ref, l style.ListStyle, ordinal int, x float32) {
 	m := &e.marker
+	s := e.aux(n)
 	ls := e.style(s)
-	*m = marker{active: true, s: s, x: x, list: l, inside: ls.Flags&style.ListInside != 0,
+	*m = marker{active: true, item: n, s: s, x: x, list: l, inside: ls.Flags&style.ListInside != 0,
 		fl0: e.bfc.base, fl1: int32(e.floats.Len()+e.waiting.Len()) - e.bfc.wait}
 	m.rtl = ls.RTL() && !m.inside
 	lx := ls.X(e.mem)
@@ -45,6 +46,10 @@ func (e *engine) setMarker(l style.ListStyle, ordinal int, s pagemem.Ref, x floa
 		}
 		m.n, m.rtl = uint8(len(b)), false
 		m.active = m.n > 0
+		if !m.active && !m.inside && e.hits && !e.dry {
+			// An empty marker's box holds no line.
+			e.list.Markers.Push(Marker{N: n})
+		}
 		e.transformMarker()
 		return
 	}
@@ -197,9 +202,24 @@ func (e *engine) outsideMarker(baseline, in float32) {
 	}
 	ms := e.style(m.s)
 	text := m.text[:m.n]
-	mx := m.x - e.measure(text, ms)
+	w := e.measure(text, ms)
+	mx := m.x - w
 	if m.rtl {
 		mx = m.x
+	}
+	// The size of the marker's box, as Blink's LayoutOutsideListMarker
+	// gives it: one line of its symbol, image or text.
+	switch {
+	case m.image != 0:
+		w = m.iw
+	case m.symbol && (m.list == style.ListDisclosureClosed || m.list == style.ListDisclosureOpen):
+		w = lu(mul(ms.Size, 0.66))
+	case m.symbol:
+		w = float32(e.bulletSize(ms) + 2)
+	}
+	if e.hits && !e.dry {
+		_, _, lh := e.vmetrics(ms)
+		e.list.Markers.Push(Marker{m.item, ceil64(w), lh})
 	}
 	switch {
 	case m.image != 0:
