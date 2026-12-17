@@ -1,0 +1,255 @@
+package page
+
+import (
+	"time"
+	"unsafe"
+
+	"github.com/samyfodil/avrid/imgdec"
+	"github.com/samyfodil/avrid/layout"
+	"github.com/samyfodil/avrid/pagemem"
+)
+
+const (
+	// frameInterval is the interval of the frames Chrome's compositor
+	// begins at 60 Hz (viz::BeginFrameArgs::DefaultInterval).
+	frameInterval = time.Second / 60
+	// resyncCutoff is how far behind an image animation may fall before
+	// it starts again from its frame rather than catching up
+	// (kAnimationResyncCutoff in cc's ImageAnimationController).
+	resyncCutoff = 5 * time.Minute
+)
+
+// animImage is an animated image the page decoded, whose record, rec,
+// keeps its first frame, as canvases and image bitmaps draw it
+// (BitmapImage::ImageForDefaultFrame). Once layout draws it, the frames
+// it animates through are drawn on a record of their own, img, from the
+// file's bytes, n at data; prev is the canvas saved for a frame that
+// disposes to the previous one. The rest is the state of cc's
+// ImageAnimationController::AnimationState: the frame shown, cur, the
+// frame to show, pending, the plays completed, and when the next frame
+// is due and the frame it is snapped to.
+type animImage struct {
+	rec, data, img, prev pagemem.Ref
+	n                    uint32
+	anim                 imgdec.Anim
+	cur, pending         int
+	completed            int
+	started              bool
+	next, tick           time.Duration
+}
+
+// addAnimation keeps image record rec, decoded from b, which is kept at
+// data, to animate if b is an animated image.
+func (c *resCache) addAnimation(rec, data pagemem.Ref, b []byte) {
+	a, ok := imgdec.Animation(b, c.a)
+	if !ok {
+		return
+	}
+	im := (*layout.Image)(c.a.Memory().Ptr(rec))
+	if int(im.W) != a.W || int(im.H) != a.H {
+		return
+	}
+	c.anims = append(c.anims, animImage{rec: rec, data: data, n: uint32(len(b)), anim: a})
+}
+
+// shown is the record layout draws image record rec with: if rec is an
+// animated image's, that of its animation, which starts at the end of
+// the render that first draws it.
+func (c *resCache) shown(rec pagemem.Ref, scratch *pagemem.Arena) pagemem.Ref {
+	if rec == 0 {
+		return 0
+	}
+	for i := range c.anims {
+		m := &c.anims[i]
+		if m.rec != rec {
+			continue
+		}
+		if m.img == 0 {
+			c.animate(m, scratch)
+		}
+		return m.img
+	}
+	return rec
+}
+
+// animate gives m a record of its own, showing its first frame, which
+// differs from rec's if it is an APNG's not its IDAT image.
+func (c *resCache) animate(m *animImage, scratch *pagemem.Arena) {
+	mem := c.a.Memory()
+	size := uint32(4 * (m.anim.W + 1) * (m.anim.H + 1))
+	m.img = c.a.Alloc(uint32(unsafe.Sizeof(layout.Image{})), 8)
+	im := (*layout.Image)(mem.Ptr(m.img))
+	first := (*layout.Image)(mem.Ptr(m.rec))
+	im.W, im.H, im.Pix = first.W, first.H, c.a.AllocUninit(size, 16)
+	c.version(im)
+	c.sources[m.img] = c.sources[m.rec]
+	if m.anim.Previous() {
+		m.prev = c.a.AllocUninit(size, 16)
+	}
+	pix := mem.Slice(im.Pix, size)
+	var prev []byte
+	if m.prev != 0 {
+		prev = mem.Slice(m.prev, size)
+	}
+	mark := scratch.Mark()
+	defer scratch.Release(mark)
+	if m.anim.Draw(mem.Slice(m.data, m.n), 0, pix, prev, scratch) != nil {
+		copy(pix, mem.Slice(first.Pix, size))
+	}
+}
+
+// version gives record im a new version, one no canvas's has.
+func (c *resCache) version(im *layout.Image) {
+	c.vers = (c.vers + 1) &^ (1 << 31)
+	im.Ver = 1<<31 | c.vers
+}
+
+// startAnimations starts the animations of the images drawn since the
+// last call at now, as cc starts one at the first frame that draws it.
+func (c *resCache) startAnimations(now time.Duration) {
+	for i := range c.anims {
+		if m := &c.anims[i]; m.img != 0 && !m.started {
+			m.advance(now)
+		}
+	}
+}
+
+// animating reports whether an image animation drawn will show another
+// frame.
+func (c *resCache) animating() bool {
+	for i := range c.anims {
+		if m := &c.anims[i]; m.img != 0 && (!m.started || m.shouldAnimate()) {
+			return true
+		}
+	}
+	return false
+}
+
+// animateImages moves the page's image animations to its time, drawing
+// the frames they show now, and paints them again.
+func (p *Page) animateImages() {
+	c := p.opt.cache
+	if c == nil {
+		return
+	}
+	changed := false
+	for i := range c.anims {
+		m := &c.anims[i]
+		if !m.started || !m.advance(p.now) {
+			continue
+		}
+		if c.draw(m, &p.scratch) {
+			changed = true
+		}
+	}
+	if !changed {
+		return
+	}
+	if p.list == nil || p.list.Copied {
+		p.changed()
+		return
+	}
+	p.repaint = true
+}
+
+// draw draws m's pending frame on its record, from its current one or
+// from the first, and gives the record a new version. It reports false
+// if a frame failed to decode, which leaves the frame shown as it was.
+func (c *resCache) draw(m *animImage, scratch *pagemem.Arena) bool {
+	mem := c.a.Memory()
+	im := (*layout.Image)(mem.Ptr(m.img))
+	size := uint32(4 * (m.anim.W + 1) * (m.anim.H + 1))
+	pix := mem.Slice(im.Pix, size)
+	var prev []byte
+	if m.prev != 0 {
+		prev = mem.Slice(m.prev, size)
+	}
+	from := m.cur + 1
+	if m.pending < m.cur {
+		from = 0
+	}
+	src := mem.Slice(m.data, m.n)
+	mark := scratch.Mark()
+	for i := from; i <= m.pending; i++ {
+		err := m.anim.Draw(src, i, pix, prev, scratch)
+		scratch.Release(mark)
+		if err != nil {
+			m.pending = m.cur
+			return false
+		}
+		m.cur = i
+	}
+	c.version(im)
+	return true
+}
+
+// duration is how long frame i shows, as Blink has it: a delay of 10 ms
+// or less is taken as 100 ms (DeferredImageDecoder::FrameDurationAtIndex).
+func (m *animImage) duration(i int) time.Duration {
+	d := time.Duration(m.anim.Frames.At(i).Duration) * time.Millisecond
+	if d <= 10*time.Millisecond {
+		return 100 * time.Millisecond
+	}
+	return d
+}
+
+// shouldAnimate is cc's AnimationState::ShouldAnimate: whether the
+// animation has plays left.
+func (m *animImage) shouldAnimate() bool {
+	return m.anim.Plays == 0 || m.completed < m.anim.Plays
+}
+
+// snap is the time of the frame, of frames frameInterval apart one of
+// which begins at t, that a frame due at d shows in: the last to begin
+// at d or before (SnappedTickTimeFromFrameTime in cc).
+func snap(t, d time.Duration) time.Duration {
+	off := (t - d) % frameInterval
+	if off > 0 {
+		off -= frameInterval
+	}
+	return d + off
+}
+
+// advance moves the animation to the frame that begins at t, as cc's
+// AnimationState::AdvanceFrame does: the animation starts at the first
+// frame drawn after it is added, each frame is due when the ones before
+// it have shown for their durations, and it shows in the frame snapped
+// to that time, catching up on the frames it missed. It reports whether
+// the frame to show changed.
+func (m *animImage) advance(t time.Duration) bool {
+	if !m.started {
+		m.started = true
+		m.next = t + m.duration(0)
+		m.tick = snap(t, m.next)
+	}
+	if !m.shouldAnimate() || t < m.tick {
+		return false
+	}
+	end := t + frameInterval
+	if t-m.next > resyncCutoff {
+		m.next = t + m.duration(m.pending)
+		m.tick = max(snap(t, m.next), end)
+		return false
+	}
+	was := m.pending
+	last := m.anim.Frames.Len() - 1
+	for at := m.tick; at < end && m.shouldAnimate(); {
+		i := (m.pending + 1) % m.anim.Frames.Len()
+		at += m.duration(i)
+		next := m.next + m.duration(i)
+		// Behind at the end of the first play, the animation starts
+		// again rather than skip frames to catch up.
+		if i == 0 && m.completed == 1 && next <= t {
+			m.pending, m.completed = 0, 0
+			m.next = t + m.duration(0)
+			m.tick = max(snap(t, m.next), end)
+			break
+		}
+		m.pending, m.next = i, next
+		m.tick = snap(t, m.next)
+		if i == last {
+			m.completed++
+		}
+	}
+	return m.pending != was
+}

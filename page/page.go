@@ -727,6 +727,7 @@ func (p *Page) render() error {
 	if p.between {
 		st.Forced++
 	}
+	p.cache.startAnimations(p.now)
 	st.Rendering += mono.Since(t)
 	return err
 }

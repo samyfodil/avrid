@@ -27,6 +27,10 @@ type resCache struct {
 	timed []Timed
 	// sources are the URLs the images decoded were fetched from.
 	sources map[pagemem.Ref]fetchedImage
+	// anims are the animated images decoded, and vers numbers the
+	// versions of their records.
+	anims []animImage
+	vers  uint32
 }
 
 // fetchedImage is the URL an image was fetched from, its size in bytes,
@@ -197,6 +201,7 @@ func (c *resCache) image(opt *Options, scratch *pagemem.Arena, u string, b []byt
 				c.sources = map[pagemem.Ref]fetchedImage{}
 			}
 			c.sources[e.image] = fetchedImage{strings.Clone(u), e.n, e.end}
+			c.addAnimation(e.image, e.data, b)
 		}
 	}
 	return e.image

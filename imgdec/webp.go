@@ -13,16 +13,23 @@ func isWebP(src []byte) bool {
 // decodeWebP decodes a still WebP image, lossy (with or without an alpha
 // plane) or lossless, to the pixels libwebp gives Chrome: chroma
 // upsampled by its "fancy" filter and colors premultiplied as its rgbA
-// output modes do. Animations are not decoded.
+// output modes do. Of an animation, it decodes the first frame on its
+// canvas.
 func decodeWebP(src []byte, d *dst) (Image, error) {
 	if n := int(binary.LittleEndian.Uint32(src[4:])); n < 12 {
 		return Image{}, errFormat
 	} else if n+8 < len(src) {
 		src = src[:n+8]
 	}
+	return webpChunks(src, 12, d, false, 0, 0)
+}
+
+// webpChunks decodes the image of the chunks of src from pos, those of a
+// file or of an animation frame, which a VP8X chunk of canvas cw×ch
+// precedes if vp8x is set.
+func webpChunks(src []byte, pos int, d *dst, vp8x bool, cw, ch int) (Image, error) {
 	var alpha []byte
-	vp8x, cw, ch := false, 0, 0
-	for pos := 12; ; {
+	for {
 		if pos+8 > len(src) {
 			return Image{}, errTruncated
 		}
@@ -42,12 +49,12 @@ func decodeWebP(src []byte, d *dst) (Image, error) {
 			if n != 10 {
 				return Image{}, errFormat
 			}
-			if body[0]&2 != 0 {
-				return Image{}, ErrUnsupported
-			}
 			vp8x = true
 			cw = 1 + int(body[4]) | int(body[5])<<8 | int(body[6])<<16
 			ch = 1 + int(body[7]) | int(body[8])<<8 | int(body[9])<<16
+			if body[0]&2 != 0 {
+				return webpFirstFrame(src, d, cw, ch)
+			}
 		case "ALPH":
 			if vp8x {
 				alpha = body

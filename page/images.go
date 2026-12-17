@@ -225,7 +225,7 @@ func fetch(a, scratch *pagemem.Arena, opt *Options, u []byte, by Initiator) page
 		return 0
 	}
 	if opt.cache != nil {
-		return opt.cache.image(opt, scratch, s, b)
+		return opt.cache.shown(opt.cache.image(opt, scratch, s, b), scratch)
 	}
 	return decode(a, scratch, opt, b)
 }
@@ -269,7 +269,7 @@ func loadImage(a, scratch *pagemem.Arena, opt *Options, svgs *svgImages, u []byt
 		return 0, root, true
 	}
 	if opt.cache != nil {
-		return opt.cache.image(opt, scratch, s, b), 0, true
+		return opt.cache.shown(opt.cache.image(opt, scratch, s, b), scratch), 0, true
 	}
 	return decode(a, scratch, opt, b), 0, true
 }

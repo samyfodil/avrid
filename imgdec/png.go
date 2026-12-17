@@ -10,9 +10,9 @@ import (
 )
 
 // PNG (W3C PNG Third Edition). Every color type and bit depth, PLTE and
-// tRNS, Adam7 interlacing; gAMA, cHRM, sRGB and iCCP are ignored, as are
-// APNG's animation chunks (the default image is the IDAT one). Chunk CRCs
-// are checked with a slicing-by-8 table.
+// tRNS, Adam7 interlacing; gAMA, cHRM, sRGB and iCCP are ignored. The
+// image is the IDAT one; Animation reads APNG's frames. Chunk CRCs are
+// checked with a slicing-by-8 table.
 
 const pngSig = "\x89PNG\r\n\x1a\n"
 
@@ -72,7 +72,15 @@ func decodePNG(src []byte, d *dst) (Image, error) {
 			off += 12 + n
 		}
 	}
+	if err := p.rows(z, d); err != nil {
+		return Image{}, err
+	}
+	return d.finish()
+}
 
+// rows inflates zlib stream z and unfilters its p.w×p.h pixels into d's
+// image.
+func (p *pngInfo) rows(z []byte, d *dst) error {
 	bits := p.depth * p.channels
 	total := 0
 	maxRow := 0
@@ -87,7 +95,7 @@ func decodePNG(src []byte, d *dst) (Image, error) {
 	}
 	raw := d.bytes(total, 8)
 	if err := inflate.Zlib(z, raw, scratchOf[inflate.Tables](d)); err != nil {
-		return Image{}, err
+		return err
 	}
 
 	zero := d.bytes(maxRow, 0)
@@ -116,7 +124,7 @@ func decodePNG(src []byte, d *dst) (Image, error) {
 			case 4:
 				kern.UnfilterPaeth(row, prev, p.bpp)
 			default:
-				return Image{}, errPNGFilt
+				return errPNGFilt
 			}
 			prev = row
 			y := y0 + r*dy
@@ -132,7 +140,7 @@ func decodePNG(src []byte, d *dst) (Image, error) {
 			kern.Premultiply(d.row(y))
 		}
 	}
-	return d.finish()
+	return nil
 }
 
 func (p *pngInfo) hasAlpha() bool { return p.ct == ctGrayAlpha || p.ct == ctRGBA }

@@ -213,6 +213,7 @@ func (p *Page) SetTime(t time.Duration) {
 		}
 		p.barHeld()
 		p.spinHeld()
+		p.animateImages()
 		p.reclaim()
 	}
 }
@@ -231,10 +232,11 @@ func (p *Page) reclaim() {
 }
 
 // Animating reports whether the last render styled a CSS animation that
-// rendering again at a later time would show changed, or a scroll bar
-// arrow or track is held, which scrolls again later.
+// rendering again at a later time would show changed, an animated image
+// has frames left to show, or a scroll bar arrow or track is held, which
+// scrolls again later.
 func (p *Page) Animating() bool {
-	return p.animating || p.vbar.held() || !p.events.spinning.IsZero() || p.styler.HasEvents()
+	return p.animating || p.vbar.held() || !p.events.spinning.IsZero() || p.styler.HasEvents() || p.cache.animating()
 }
 
 // FireAnimationEvents fires the events of the transitions the renders
