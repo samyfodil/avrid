@@ -14,16 +14,16 @@ import (
 )
 
 // TestAnimatedImagesChrome renders pages of animated GIF, APNG and WebP
-// images, as img elements, backgrounds and list markers, at every frame
-// of 60 Hz from the first that draws them, and checks each against
-// Chrome 143's: the last frame stays once the plays end, a frame
-// disposed of to the previous canvas gives it back, frames blended over
-// the canvas blend as Blink and Skia blend them, an APNG whose IDAT
-// image is not a frame starts at its first frame, delays of 10 ms or
-// less last 100 ms, as they do with no graphic control extension, a
-// GIF's canvas grows to fit its first frame and later frames are cut to
-// it, and images drawn scaled show each frame scaled. Chrome's frames
-// come from chrome-headless-shell 143 run with
+// images, as img elements, backgrounds, tiled or not, border images and
+// list markers, at every frame of 60 Hz from the first that draws them,
+// and checks each against Chrome 143's: the last frame stays once the
+// plays end, a frame disposed of to the previous canvas gives it back,
+// frames blended over the canvas blend as Blink and Skia blend them, an
+// APNG whose IDAT image is not a frame starts at its first frame,
+// delays of 10 ms or less last 100 ms, as they do with no graphic
+// control extension, a GIF's canvas grows to fit its first frame and
+// later frames are cut to it, and images drawn scaled show each frame
+// scaled. Chrome's frames come from chrome-headless-shell 143 run with
 // --enable-begin-frame-control, each begun by
 // HeadlessExperimental.beginFrame at k/60 s past the first and
 // screenshot; testdata/anim/name.png stacks the w×h top left of those
@@ -39,6 +39,7 @@ func TestAnimatedImagesChrome(t *testing.T) {
 	}{
 		{"gif", 280, 30, 110, []int{0, 6, 12, 13, 24, 30, 36, 43, 45, 49, 55, 56, 57, 75, 86, 92, 98, 99}, nil},
 		{"apng", 200, 30, 140, []int{0, 12, 15, 21, 30, 39, 45, 57, 60, 66, 72, 75, 81, 84, 90, 99, 105, 120, 135}, nil},
+		{"border", 100, 40, 110, []int{0, 6, 12, 13, 30, 43, 45, 49, 55, 56, 57, 75, 86, 92, 98, 99}, nil},
 		{"edges", 50, 40, 140, []int{0, 9, 16, 31, 37, 49, 58, 65, 80, 86, 98, 107, 114, 129, 135}, nil},
 		{"scaled", 200, 60, 140, []int{0, 12, 21, 24, 30, 36, 39, 45, 57, 60, 66, 72, 75, 81, 84, 99, 105}, nil},
 		{"jumps", 90, 30, 0, []int{0, 6, 12, 40, 90, 120, 200, 230, 21730, 21760},
