@@ -213,7 +213,9 @@ func (p *Page) SetTime(t time.Duration) {
 		}
 		p.barHeld()
 		p.spinHeld()
-		p.animateImages()
+		if !p.dirty {
+			p.animateImages()
+		}
 		p.reclaim()
 	}
 }

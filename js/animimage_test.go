@@ -12,25 +12,40 @@ import (
 	"github.com/samyfodil/avrid/page"
 )
 
-// TestAnimatedImageChrome runs testdata/animimage.html, whose animated
-// GIFs show in img elements, a background and a list marker while
-// animation frames draw them on canvases, as images and as image bitmaps,
-// and one is added to the page later, and checks every frame at 60 Hz
-// against Chrome 143's: canvases and image bitmaps draw the first frame
-// whatever the image shows, and an image starts animating at the frame
-// that first draws it. Chrome's frames come from chrome-headless-shell
+// TestAnimatedImageChrome runs pages of animated GIFs and checks every
+// frame at 60 Hz against Chrome 143's. In testdata/animimage.html they
+// show in img elements, a background and a list marker while animation
+// frames draw them on canvases, as images and as image bitmaps, and one
+// is added to the page later: canvases and image bitmaps draw the first
+// frame whatever the image shows, and an image starts animating at the
+// frame that first draws it. In testdata/animmove.html images move out
+// of the viewport and back: one out of view does not animate, and
+// catches up when it comes back, starting again if it is behind at the
+// end of its first play. Chrome's frames come from chrome-headless-shell
 // 143 run with --enable-begin-frame-control, each begun by
 // HeadlessExperimental.beginFrame at k/60 s past the first and
-// screenshot; testdata/animimage.png stacks the 350×30 top left of those
-// unlike the frame before, which begin at the frames starts lists.
+// screenshot; testdata/name.png stacks the w×h top left of those unlike
+// the frame before, which begin at the frames starts lists.
 func TestAnimatedImageChrome(t *testing.T) {
-	const w, h, n = 350, 30, 110
-	starts := []int{0, 5, 6, 12, 13, 24, 30, 36, 40, 43, 45, 49, 52, 55, 56, 57, 64, 75, 76, 86, 92, 98, 99}
-	src, err := os.ReadFile("testdata/animimage.html")
+	for _, c := range []struct {
+		name   string
+		w, h   int
+		starts []int
+	}{
+		{"animimage", 350, 30, []int{0, 5, 6, 12, 13, 24, 30, 36, 40, 43, 45, 49, 52, 55, 56, 57, 64, 75, 76, 86, 92, 98, 99}},
+		{"animmove", 90, 30, []int{0, 6, 12, 13, 20, 30, 50, 57, 70, 75, 76, 82, 83}},
+	} {
+		t.Run(c.name, func(t *testing.T) { animatedImage(t, c.name, c.w, c.h, c.starts) })
+	}
+}
+
+func animatedImage(t *testing.T, name string, w, h int, starts []int) {
+	const n = 110
+	src, err := os.ReadFile("testdata/" + name + ".html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open("testdata/animimage.png")
+	f, err := os.Open("testdata/" + name + ".png")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,15 @@
+<!doctype html><style>body{margin:0;background:#fff}img{display:block;position:absolute;left:0}</style>
+<img id=a src=loops.gif style="top:0"><img id=b src=clamp.gif style="top:0;left:50px">
+<script>
+const a = document.getElementById('a'), b = document.getElementById('b');
+let n = 0;
+function f() {
+  n++;
+  if (n == 21) a.style.top = '700px';
+  if (n == 31) b.style.top = '-100px';
+  if (n == 51) a.style.top = '0';
+  if (n == 71) b.style.top = '0';
+  requestAnimationFrame(f);
+}
+requestAnimationFrame(f);
+</script>

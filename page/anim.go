@@ -27,14 +27,17 @@ const (
 // disposes to the previous one. The rest is the state of cc's
 // ImageAnimationController::AnimationState: the frame shown, cur, the
 // frame to show, pending, the plays completed, and when the next frame
-// is due and the frame it is snapped to.
+// is due and the frame it is snapped to. visible is set while the
+// display list draws it in the viewport: cc animates only images on
+// screen (PictureLayerImpl::ShouldAnimate), from the first frame that
+// shows one.
 type animImage struct {
 	rec, data, img, prev pagemem.Ref
 	n                    uint32
 	anim                 imgdec.Anim
 	cur, pending         int
 	completed            int
-	started              bool
+	started, visible     bool
 	next, tick           time.Duration
 }
 
@@ -53,8 +56,7 @@ func (c *resCache) addAnimation(rec, data pagemem.Ref, b []byte) {
 }
 
 // shown is the record layout draws image record rec with: if rec is an
-// animated image's, that of its animation, which starts at the end of
-// the render that first draws it.
+// animated image's, that of its animation.
 func (c *resCache) shown(rec pagemem.Ref, scratch *pagemem.Arena) pagemem.Ref {
 	if rec == 0 {
 		return 0
@@ -104,38 +106,72 @@ func (c *resCache) version(im *layout.Image) {
 	im.Ver = 1<<31 | c.vers
 }
 
-// startAnimations starts the animations of the images drawn since the
-// last call at now, as cc starts one at the first frame that draws it.
-func (c *resCache) startAnimations(now time.Duration) {
+// imagesShown notes which animated images the display list draws in the
+// viewport.
+func (p *Page) imagesShown() {
+	c := p.opt.cache
 	for i := range c.anims {
-		if m := &c.anims[i]; m.img != 0 && !m.started {
-			m.advance(now)
+		c.anims[i].visible = false
+	}
+	if p.list == nil {
+		return
+	}
+	var h *hitter
+	cw, ch := p.ClientSize()
+	view := [4]float64{float64(p.scrollX), float64(p.scroll), float64(p.scrollX + cw), float64(p.scroll + ch)}
+	for i, x := range p.list.Cmds.Slice() {
+		var refs [2]pagemem.Ref
+		switch x.Kind {
+		case layout.CmdImage:
+			refs[0] = x.Mask
+		case layout.CmdImageXf:
+			refs[0] = (*layout.ImageXf)(p.mem.Ptr(x.Mask)).Img
+		case layout.CmdShape:
+			if sh := (*layout.Shape)(p.mem.Ptr(x.Mask)); sh.FillImage != 0 {
+				refs = [2]pagemem.Ref{sh.Fill, sh.Base}
+			}
+		}
+		for _, r := range refs {
+			for j := range c.anims {
+				m := &c.anims[j]
+				if r == 0 || m.img != r || m.visible {
+					continue
+				}
+				if h == nil {
+					h = p.placing()
+				}
+				m.visible = overlaps(h.place(uint32(i), [4]float64{float64(x.X), float64(x.Y), float64(x.X + x.W), float64(x.Y + x.H)}), view)
+			}
 		}
 	}
 }
 
-// animating reports whether an image animation drawn will show another
+// animating reports whether an image animation shown will show another
 // frame.
 func (c *resCache) animating() bool {
 	for i := range c.anims {
-		if m := &c.anims[i]; m.img != 0 && (!m.started || m.shouldAnimate()) {
+		if m := &c.anims[i]; m.visible && (!m.started || m.shouldAnimate()) {
 			return true
 		}
 	}
 	return false
 }
 
-// animateImages moves the page's image animations to its time, drawing
-// the frames they show now, and paints them again.
+// animateImages moves the animations of the images the page shows to its
+// time, starting those not started, drawing the frames they show now,
+// and paints them again. It runs after the render a change of time
+// brings, if one does, as cc animates images on the tree a frame
+// activates.
 func (p *Page) animateImages() {
 	c := p.opt.cache
-	if c == nil {
+	if c != &p.cache || len(c.anims) == 0 {
 		return
 	}
+	p.imagesShown()
 	changed := false
 	for i := range c.anims {
 		m := &c.anims[i]
-		if !m.started || !m.advance(p.now) {
+		if !m.visible || !m.advance(p.now) {
 			continue
 		}
 		if c.draw(m, &p.scratch) {

@@ -124,3 +124,28 @@ func TestAnimatedImageRepaint(t *testing.T) {
 		t.Error("animating after the plays end")
 	}
 }
+
+// TestAnimatedImageHidden renders no frames for an animated image that
+// loops for ever once it is out of view or gone.
+func TestAnimatedImageHidden(t *testing.T) {
+	res := func(u string, _ Kind) ([]byte, error) { return os.ReadFile("testdata/anim/" + path.Base(u)) }
+	p, err := Open([]byte(`<!doctype html><body style="margin: 0"><img id=a src=clamp.gif>`),
+		Options{Width: 200, Height: 100, BaseURL: "http://x/", Resources: res})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	a := p.ElementByID("a")
+	for _, c := range []struct {
+		style     string
+		animating bool
+	}{{"", true}, {"margin-top: 100px", false}, {"margin-top: 70px", true}, {"display: none", false}} {
+		a.SetAttr("style", c.style)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		if p.Animating() != c.animating {
+			t.Errorf("style %q: animating %v", c.style, p.Animating())
+		}
+	}
+}
