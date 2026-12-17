@@ -1,7 +1,10 @@
 package page
 
 import (
+	"bytes"
 	"image"
+	"image/color"
+	"image/gif"
 	"image/png"
 	"os"
 	"path"
@@ -148,5 +151,51 @@ func TestAnimatedImageHidden(t *testing.T) {
 		if p.Animating() != c.animating {
 			t.Errorf("style %q: animating %v", c.style, p.Animating())
 		}
+	}
+}
+
+// TestAnimatedImageMemory plays an animated GIF of 60 different frames
+// over and over and checks that the page's memory grows by far less than
+// its frames would take, and not at all once it has played through: no
+// frame but the one shown is kept decoded.
+func TestAnimatedImageMemory(t *testing.T) {
+	pal := color.Palette{color.Black, color.White, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}, color.Transparent}
+	g := &gif.GIF{}
+	for i := range 60 {
+		im := image.NewPaletted(image.Rect(0, 0, 300, 200), pal)
+		for j := range im.Pix {
+			im.Pix[j] = uint8((j/7 + i*3) % len(pal))
+		}
+		g.Image = append(g.Image, im)
+		g.Delay = append(g.Delay, 2)
+		g.Disposal = append(g.Disposal, byte(1+i%3))
+	}
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, g); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Open([]byte(`<!doctype html><img src=a.gif>`), Options{Width: 400, Height: 300, BaseURL: "http://x/",
+		Resources: func(string, Kind) ([]byte, error) { return b.Bytes(), nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	var first, size uint64
+	for k := range 200 {
+		p.SetTime(time.Duration(k) * time.Second / 60)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		p.Image()
+		switch k {
+		case 0:
+			first = p.mem.Size()
+		case 100:
+			size = p.mem.Size()
+		}
+	}
+	// A frame's canvas is 301×201 pixels, under 256 KB.
+	if got := p.mem.Size(); got != size || got-first > 4<<20 {
+		t.Errorf("page memory grew from %d to %d bytes, then to %d", first, size, got)
 	}
 }
