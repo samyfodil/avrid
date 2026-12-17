@@ -1112,6 +1112,23 @@ func anywhere(s *style.Style) bool {
 	return s.WhiteSpace.Wrap() && (s.OverflowWrap != 0 || s.WordBreak == style.BreakWord)
 }
 
+// afterNowrap reports whether frag j of the pending chunk follows text
+// that does not wrap, with only the ends of inline boxes between, after
+// which the line breaks as the style of frag j lets it (Blink's
+// HandleOpenTag and HandleCloseTag).
+func (l *liner) afterNowrap(j int) bool {
+	for i := j - 1; i >= l.chunk; i-- {
+		switch f := l.e.line.At(i); f.kind {
+		case itemOpen, itemClose:
+		case itemWord:
+			return !l.e.style(f.style).WhiteSpace.Wrap()
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // insideBreaks are the offsets in t, but 0 and len(t), a line may break
 // at: between grapheme clusters if any, and where word-break: break-all
 // lets it if all.
@@ -1192,6 +1209,9 @@ func (l *liner) breakInside() bool {
 		// The breaks up to the first whose pen does not fit; then the
 		// last of them whose text, shaped alone, fits.
 		cand = cand[:0]
+		if any && l.afterNowrap(j) {
+			cand = append(cand, 0)
+		}
 		p, over := 0, false
 		for a := range insideBreaks(t, any, all) {
 			for p < len(pens)-1 && int(pens[p].off) < a {
@@ -1208,7 +1228,9 @@ func (l *liner) breakInside() bool {
 		found := false
 		for c := len(cand) - 1; c >= 0 && !found; c-- {
 			w := f.w
-			if cand[c] < len(t) {
+			if cand[c] == 0 {
+				w = 0
+			} else if cand[c] < len(t) {
 				w = e.measureCtx(t[:cand[c]], s, f.ctx&^spaceAfter)
 			}
 			if found = fits(f.x + w); found || empty && at < 0 && c == 0 {
@@ -1225,7 +1247,9 @@ func (l *liner) breakInside() bool {
 	frags := e.line.Slice()
 	cut := at + 1
 	var tail []frag
-	if f := frags[at]; k < int(f.n) {
+	if f := frags[at]; k == 0 {
+		cut = at
+	} else if k < int(f.n) {
 		g := f
 		g.text += pagemem.Ref(k)
 		g.n -= uint32(k)
