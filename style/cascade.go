@@ -273,7 +273,7 @@ type computer struct {
 	// element's line height cascaded before its other properties.
 	lhUsed, lhOn bool
 	hidden       bool // styling inside display: none, for Env.Hidden
-	// hl is the ::selection style a ::selection being styled inherits.
+	// hl is the highlight style a highlight being styled inherits.
 	hl highlight
 	// bounds are, given Env.Hidden, the elements with display: none
 	// whose descendants Hidden styles, and what from; scopes are the
@@ -1247,7 +1247,7 @@ func pseudoProp(pseudo uint8, p Prop) bool {
 			return true
 		}
 		return false
-	case css.PseudoSelection:
+	case css.PseudoSelection, css.PseudoTargetText, css.PseudoSpellingError, css.PseudoGrammarError:
 		switch p {
 		case pColor, pBackground, pBackgroundColor, pFill, pStroke, pStrokeWidth, pTextDecoration, pTextDecorationColor,
 			pTextDecorationLine, pTextDecorationStyle, pTextDecorationThickness, pTextShadow, pTextUnderlineOffset:
@@ -1292,7 +1292,8 @@ func (c *computer) withFirstLine(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.R
 // rules for pseudo-elements not rendered (the common ::selection).
 func (c *computer) styles(m *match) bool {
 	switch m.pseudo {
-	case css.PseudoOther, css.PseudoSelection, css.PseudoFileButton, css.PseudoBackdrop:
+	case css.PseudoOther, css.PseudoSelection, css.PseudoFileButton, css.PseudoBackdrop, css.PseudoTargetText,
+		css.PseudoSpellingError, css.PseudoGrammarError:
 		return false
 	}
 	if m.pseudo != css.PseudoBefore && m.pseudo != css.PseudoAfter {
@@ -1996,7 +1997,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		// Blink's AdjustStyleForMarker keeps an outside marker's spaces.
 		out.WhiteSpace = WSPre
 	}
-	if pseudo == css.PseudoSelection && c.hl.set {
+	if css.Highlight(pseudo) && c.hl.set {
 		out.Background, out.TextShadow, out.Deco = c.hl.bg, c.hl.shadow, c.hl.deco
 	}
 	a.s, a.x, a.xset = out, &c.outX, false

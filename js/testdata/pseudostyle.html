@@ -59,6 +59,9 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #hc::selection { color: green }
 #hg { color: maroon }
 #hu { --c: navy } #hu::selection { color: var(--c) }
+#ht::target-text { color: green; background-color: pink; width: 5px; font-size: 30px }
+#ht::spelling-error { color: orange; text-decoration: wavy underline }
+#htc::grammar-error { color: teal }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -127,6 +130,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div style="line-height: 40px; font-size: 18px"><input id=pb13 placeholder=q style="font-size: inherit"></div>
 <div id=hp>p <span id=hc>child <b id=hg>g</b></span> <i id=hi>i</i></div>
 <div id=hu>u <span id=hv>v</span></div>
+<div id=ht>t <span id=htc>c</span></div>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -207,6 +211,11 @@ onload = () => {
 		const lis = document.querySelectorAll('#mo' + i + ' li'), cs = getComputedStyle(lis[lis.length - 1], '::marker');
 		out.push('mo' + i + ' ' + ['display', 'width', 'height', 'top'].map(p => p + '=' + cs.getPropertyValue(p)).join('|'));
 	}
+	for (const [id, ps] of [['ht', '::target-text'], ['htc', '::target-text'], ['ht', '::spelling-error'], ['htc', '::spelling-error'],
+		['hp', '::target-text']])
+		dump(id, ps, ['color', 'background-color', 'font-size', 'width', 'text-decoration-line', 'text-decoration-style']);
+	for (const id of ['ht', 'htc'])
+		dump(id, '::grammar-error', ['color', 'background-color', 'font-size', 'width', 'text-decoration-style']);
 	for (const id of ['hp', 'hc', 'hg', 'hi', 'hu', 'hv'])
 		dump(id, '::selection', ['color', 'background-color', 'font-size', 'letter-spacing', 'text-shadow', 'text-decoration-line']);
 	for (let i = 1; i <= 13; i++)

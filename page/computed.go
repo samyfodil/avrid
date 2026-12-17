@@ -118,7 +118,8 @@ func (n Node) PseudoStyle(pseudo, prop string) string {
 var pseudoNames = [...]string{css.PseudoBefore: "before", css.PseudoAfter: "after", css.PseudoMarker: "marker",
 	css.PseudoFirstLine: "first-line", css.PseudoFirstLetter: "first-letter", css.PseudoBackdrop: "backdrop",
 	css.PseudoPlaceholder: "placeholder", css.PseudoOther: "other", css.PseudoSelection: "selection",
-	css.PseudoFileButton: "file-selector-button"}
+	css.PseudoFileButton: "file-selector-button", css.PseudoTargetText: "target-text",
+	css.PseudoSpellingError: "spelling-error", css.PseudoGrammarError: "grammar-error"}
 
 // pseudoArg is the pseudo-element getComputedStyle's argument s names:
 // see css.PseudoArg.

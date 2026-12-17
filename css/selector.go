@@ -129,7 +129,20 @@ const (
 	PseudoOther       // valid but not rendered (::target-text, ...)
 	PseudoSelection   // ::selection, not rendered
 	PseudoFileButton  // ::file-selector-button or ::-webkit-file-upload-button, not rendered
+	// The highlights other than ::selection, not rendered.
+	PseudoTargetText
+	PseudoSpellingError
+	PseudoGrammarError
 )
+
+// Highlight reports whether pseudo-element kind is a highlight, whose
+// style a descendant's inherits.
+func Highlight(kind uint8) bool {
+	return kind == PseudoSelection || kind >= PseudoTargetText && kind <= PseudoGrammarError
+}
+
+// highlightNames are the highlights other than ::selection, by kind.
+var highlightNames = [...]string{"target-text", "spelling-error", "grammar-error"}
 
 // Sel is one entry of a compiled selector. A complex selector is stored
 // right to left: the subject compound's simple selectors, then a SelComb, the
@@ -708,6 +721,11 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	if equalFold(name, "file-selector-button") || equalFold(name, "-webkit-file-upload-button") {
 		return PseudoFileButton, true
 	}
+	for i, n := range highlightNames {
+		if equalFold(name, n) {
+			return PseudoTargetText + uint8(i), true
+		}
+	}
 	for _, n := range otherPseudoElements {
 		if equalFold(name, n) {
 			return PseudoOther, true
@@ -719,7 +737,7 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	return 0, false
 }
 
-var otherPseudoElements = [...]string{"target-text", "spelling-error", "grammar-error", "cue", "details-content"}
+var otherPseudoElements = [...]string{"cue", "details-content"}
 
 var simplePseudoClasses = [...]struct {
 	name string

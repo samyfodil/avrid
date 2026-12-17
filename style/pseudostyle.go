@@ -40,7 +40,7 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 		// Blink's first letter inherits from the first line it is on.
 		pst = c.style(fl)
 	}
-	if kind == css.PseudoSelection {
+	if css.Highlight(kind) {
 		pst = c.highlightParent(pst)
 	}
 	c.cascade(n, pst, kind, &f)
@@ -128,10 +128,10 @@ func (k *Computer) PseudoCustom(d *dom.Document, n dom.Ref, kind uint8, name str
 	return k.c.customValue(name)
 }
 
-// highlight is what of a ::selection style the ::selection of a
-// descendant inherits, in Blink's highlight inheritance: its color, and
-// background color, text shadow and decoration lines though they are not
-// inherited properties.
+// highlight is what of a highlight's style, such as a ::selection's, the
+// same highlight of a descendant inherits, in Blink's highlight
+// inheritance: its color, and background color, text shadow and
+// decoration lines though they are not inherited properties.
 type highlight struct {
 	set    bool
 	deco   uint8
@@ -140,23 +140,23 @@ type highlight struct {
 	shadow pagemem.Ref
 }
 
-// selectionOf makes c.hl the ::selection style the descendants of element
-// e inherit: e's own, if rules style it, inheriting from c.hl.
-func (c *computer) selectionOf(e dom.Ref) {
+// highlightOf makes c.hl the style of highlight kind the descendants of
+// element e inherit: e's own, if rules style it, inheriting from c.hl.
+func (c *computer) highlightOf(e dom.Ref, kind uint8) {
 	r := c.doc.Aux(e)
-	if r == 0 || !slices.ContainsFunc(c.matched.Slice(), func(m match) bool { return m.pseudo == css.PseudoSelection }) {
+	if r == 0 || !slices.ContainsFunc(c.matched.Slice(), func(m match) bool { return m.pseudo == kind }) {
 		return
 	}
 	var f frame
 	c.hidden = true
-	c.cascade(e, c.highlightParent(c.style(r)), css.PseudoSelection, &f)
+	c.cascade(e, c.highlightParent(c.style(r)), kind, &f)
 	c.hidden = false
 	o := &c.out
 	c.hl = highlight{set: true, deco: o.Deco, color: o.Color, bg: o.Background, shadow: o.TextShadow}
 }
 
 // highlightParent is element style es with c.hl's color, the style a
-// ::selection inherits from.
+// highlight inherits from.
 func (c *computer) highlightParent(es *Style) *Style {
 	if !c.hl.set {
 		return es
@@ -205,8 +205,8 @@ func (k *Computer) pseudoAt(d *dom.Document, n dom.Ref, kind uint8, scratch *pag
 			break
 		}
 		c.customProps(e, css.PseudoElementNone)
-		if kind == css.PseudoSelection {
-			c.selectionOf(e)
+		if css.Highlight(kind) {
+			c.highlightOf(e, kind)
 		}
 		c.ancestor(e, 1)
 	}

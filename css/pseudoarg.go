@@ -56,7 +56,13 @@ func PseudoArg(a *pagemem.Arena, s string) (kind uint8, name string, ok bool) {
 			return PseudoFileButton, "", true
 		case "cue":
 			return PseudoElementNone, "", true
-		case "target-text", "spelling-error", "grammar-error", "view-transition", "column", "details-content",
+		case "target-text":
+			return PseudoTargetText, "", true
+		case "spelling-error":
+			return PseudoSpellingError, "", true
+		case "grammar-error":
+			return PseudoGrammarError, "", true
+		case "view-transition", "column", "details-content",
 			"checkmark", "picker-icon", "scroll-marker-group":
 			return PseudoOther, name, true
 		default:
