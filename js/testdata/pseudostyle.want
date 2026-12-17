@@ -55,6 +55,25 @@ a "::first-letter" display=inline|content=normal|color=rgb(10, 20, 30)|font-size
 a "::placeholder" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
 a "::file-selector-button" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
 a "::backdrop" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=absolute|top=auto|margin-left=0px|white-space=normal
+a "::checkmark" display=inline|content=none|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::picker-icon" display=inline|content=none|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::scroll-marker-group" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::scroll-button(*)" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::scroll-button( * )" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::scroll-button()" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::scroll-button(a b)" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::view-transition-group(x)" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::view-transition-new(*)" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::view-transition-old(x.c)" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::highlight(*)" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::highlight( x )" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::part()" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::slotted()" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::part(x y)" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::picker()" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::view-transition()" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::interest-button" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::scroll-marker-group(x)" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
 a "::after" display=block|content="A" counter(c) "a" open-quote url("http://127.0.0.1:48777/x.png")|width=100px|height=30px|top=auto|right=auto|bottom=auto|left=auto|margin-left=20px|padding-left=3px
 p "::before" display=block|content=""|width=238px|height=10px|top=5px|right=62px|bottom=95px|left=10px|margin-left=0px|padding-left=0px
 p "::after" display=block|content="x"|width=9.46875px|height=20px|top=87px|right=4px|bottom=3px|left=296.531px|margin-left=0px|padding-left=0px

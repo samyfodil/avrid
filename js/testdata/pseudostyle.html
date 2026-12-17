@@ -120,7 +120,11 @@ onload = () => {
 		'::-webkit-scrollbar-thumb', '::part(x)', '::slotted(x)', '::cue', '::cue()', '::search-text', '::scroll-marker',
 		'::highlight(x)', '::highlight()', '::target-text', '::spelling-error', '::grammar-error', '::view-transition',
 		'::column', '::details-content', '::picker(select)', '::scroll-button(up)', '::selection', '::first-line',
-		'::first-letter', '::placeholder', '::file-selector-button', '::backdrop'])
+		'::first-letter', '::placeholder', '::file-selector-button', '::backdrop', '::checkmark', '::picker-icon',
+		'::scroll-marker-group', '::scroll-button(*)', '::scroll-button( * )', '::scroll-button()', '::scroll-button(a b)',
+		'::view-transition-group(x)', '::view-transition-new(*)', '::view-transition-old(x.c)', '::highlight(*)',
+		'::highlight( x )', '::part()', '::slotted()', '::part(x y)', '::picker()', '::view-transition()', '::interest-button',
+		'::scroll-marker-group(x)'])
 		dump('a', ps);
 	const box = ['display', 'content', 'width', 'height', 'top', 'right', 'bottom', 'left', 'margin-left', 'padding-left'];
 	for (const [id, ps] of [['a', '::after'], ['p', '::before'], ['p', '::after'], ['q', '::before'], ['q', '::after'],

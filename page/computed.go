@@ -61,7 +61,7 @@ func (n Node) PseudoStyle(pseudo, prop string) string {
 		return ""
 	}
 	p := n.p
-	kind, ok := p.pseudoArg(pseudo)
+	kind, name, ok := p.pseudoArg(pseudo)
 	if !ok {
 		return ""
 	}
@@ -86,10 +86,23 @@ func (n Node) PseudoStyle(pseudo, prop string) string {
 		return ""
 	}
 	prop = strings.ToLower(strings.TrimSpace(prop))
+	pc := computed{n: n, s: style.Get(p.mem, r), r: r, pseudo: "::" + pseudoNames[kind]}
+	// Blink's DisplayStyle::ContentPreventsBoxGeneration and
+	// StyleAdjuster::AdjustStyleForDisplay, for the rules avrid does not
+	// match.
+	switch name {
+	case "checkmark", "picker-icon":
+		if content == "normal" {
+			content = "none"
+		}
+	case "scroll-marker-group":
+		s := *pc.s
+		s.Display = style.DisplayBlock
+		pc.s = &s
+	}
 	if prop == "content" {
 		return content
 	}
-	pc := computed{n: n, s: style.Get(p.mem, r), r: r, pseudo: "::" + pseudoNames[kind]}
 	pc.x = pc.s.X(p.mem)
 	switch kind {
 	case css.PseudoBefore, css.PseudoAfter:
@@ -109,7 +122,7 @@ var pseudoNames = [...]string{css.PseudoBefore: "before", css.PseudoAfter: "afte
 
 // pseudoArg is the pseudo-element getComputedStyle's argument s names:
 // see css.PseudoArg.
-func (p *Page) pseudoArg(s string) (kind uint8, ok bool) {
+func (p *Page) pseudoArg(s string) (kind uint8, name string, ok bool) {
 	defer p.scratch.Reset()
 	return css.PseudoArg(&p.scratch, s)
 }
