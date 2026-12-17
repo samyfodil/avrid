@@ -1128,21 +1128,30 @@ func anywhere(s *style.Style) bool {
 	return s.WhiteSpace.Wrap() && (s.OverflowWrap != 0 || s.WordBreak == style.BreakWord)
 }
 
-// afterNowrap reports whether frag j of the pending chunk follows text
-// that does not wrap, with only the ends of inline boxes between, after
-// which the line breaks as the style of frag j lets it (Blink's
-// HandleOpenTag and HandleCloseTag).
-func (l *liner) afterNowrap(j int) bool {
+// afterNowrap is the last character of the text that does not wrap frag
+// j of the pending chunk follows, with only the ends of inline boxes
+// between, and whether there is such text; after it, the line breaks as
+// the style of frag j lets it (Blink's HandleOpenTag and HandleCloseTag).
+func (l *liner) afterNowrap(j int) (rune, bool) {
 	for i := j - 1; i >= l.chunk; i-- {
 		switch f := l.e.line.At(i); f.kind {
 		case itemOpen, itemClose:
 		case itemWord:
-			return !l.e.style(f.style).WhiteSpace.Wrap()
+			if l.e.style(f.style).WhiteSpace.Wrap() {
+				return 0, false
+			}
+			r, _ := utf8.DecodeLastRune(l.e.bytes(f.text, f.n))
+			return r, true
 		default:
-			return false
+			return 0, false
 		}
 	}
-	return false
+	return 0, false
+}
+
+func firstRune(t []byte) rune {
+	r, _ := utf8.DecodeRune(t)
+	return r
 }
 
 // breakAllAfter reports whether word-break: break-all lets a line break
@@ -1155,8 +1164,7 @@ func (l *liner) breakAllAfter(j int) bool {
 		case itemOpen, itemClose:
 		case itemWord:
 			a, _ := utf8.DecodeLastRune(e.bytes(e.line.At(j).text, e.line.At(j).n))
-			b, _ := utf8.DecodeRune(e.bytes(f.text, f.n))
-			return e.style(f.style).WhiteSpace.Wrap() && breakAll(a, b)
+			return breakAll(a, firstRune(e.bytes(f.text, f.n)))
 		default:
 			return false
 		}
@@ -1244,7 +1252,7 @@ func (l *liner) breakInside() bool {
 		// The breaks up to the first whose pen does not fit; then the
 		// last of them whose text, shaped alone, fits.
 		cand = cand[:0]
-		if any && l.afterNowrap(j) {
+		if r, ok := l.afterNowrap(j); ok && (any || all && breakAll(r, firstRune(t))) {
 			cand = append(cand, 0)
 		}
 		p, over := 0, false

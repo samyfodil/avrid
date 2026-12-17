@@ -289,6 +289,9 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 			any := s.WhiteSpace.Wrap() && (s.OverflowWrap == style.WrapAnywhere || s.WordBreak == style.BreakWord)
 			if all := s.WhiteSpace.Wrap() && s.WordBreak == style.BreakAll; any || all {
 				t := e.bytes(it.text, it.n)
+				if r, ok := e.nowrapBefore(i, from); ok && (any || breakAll(r, firstRune(t))) {
+					mn, chunk, chunkRun = max(mn, chunk+ceil64(chunkRun)), 0, 0
+				}
 				a := 0
 				for b := range insideBreaks(t, any, all) {
 					chunkRun += e.measure(t[a:b], s)
@@ -369,13 +372,32 @@ func (e *engine) breakAllNext(i, to int) bool {
 		case itemWord:
 			p := e.items.At(i)
 			a, _ := utf8.DecodeLastRune(e.bytes(p.text, p.n))
-			b, _ := utf8.DecodeRune(e.bytes(it.text, it.n))
-			return e.style(it.style).WhiteSpace.Wrap() && breakAll(a, b)
+			return breakAll(a, firstRune(e.bytes(it.text, it.n)))
 		default:
 			return false
 		}
 	}
 	return false
+}
+
+// nowrapBefore is the last character of the text that does not wrap word
+// item i follows, after from, with only the ends of inline boxes between,
+// and whether there is such text (see liner.afterNowrap).
+func (e *engine) nowrapBefore(i, from int) (rune, bool) {
+	for j := i - 1; j >= from; j-- {
+		switch it := e.items.At(j); it.kind {
+		case itemOpen, itemClose:
+		case itemWord:
+			if e.style(it.style).WhiteSpace.Wrap() {
+				return 0, false
+			}
+			r, _ := utf8.DecodeLastRune(e.bytes(it.text, it.n))
+			return r, true
+		default:
+			return 0, false
+		}
+	}
+	return 0, false
 }
 
 // ceil64 is w rounded up to a 64th of a pixel, Chrome's layout unit.
