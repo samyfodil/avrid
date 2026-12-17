@@ -18,6 +18,7 @@ run [
  link anonymous then none: error load
  link anonymous then credentials acao=echo&acac=true: load load
  link credentials then anonymous acao=echo&acac=true: load load
+ img crossorigin anonymous, empty, use-credentials, removed: error load tainted
  ran 8 8 9 10 11 11 12 12 13 13 14 14
 ]
 run seen [
@@ -57,4 +58,7 @@ run seen [
  GET /c.css?n=18 origin=http://127.0.0.1:P cookie=0
  GET /c.css?n=19 origin=http://127.0.0.1:P cookie=0
  GET /c.css?n=19 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=20 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=20 origin=http://127.0.0.1:P cookie=0
+ GET /i.png?n=20 origin=- cookie=0
 ]

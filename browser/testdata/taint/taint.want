@@ -61,6 +61,13 @@ taint [
  png data: get ok | url ok | blob ok
  png blob url: get ok | url ok | blob ok
  bitmap of blob: get ok | url ok | blob ok
+ tainted get zero: SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data.
+ tainted put: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ tainted cleared: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ alpha 0: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ same anonymous: get ok | url ok | blob ok
+ crossorigin set after load: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ crossorigin set after load, loaded again: get ok | url ok | blob ok
 ]
 taint console [
  error Access to image at 'http://localhost:P/i.png?n=4' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.

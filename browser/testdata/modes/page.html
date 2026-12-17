@@ -47,6 +47,19 @@ async function run() {
 			out.push(line);
 		}
 	}
+	{
+		const i = await load('img', `${B}/i.png?n=${++n}&acao=*`, 'anonymous');
+		const again = f => new Promise(r => {
+			i.onload = () => r('load');
+			i.onerror = () => r('error');
+			f();
+		});
+		i.crossOrigin = '';
+		await new Promise(r => setTimeout(r, 300));
+		const a = await again(() => (i.crossOrigin = 'use-credentials'));
+		const b = await again(() => i.removeAttribute('crossorigin'));
+		out.push(`img crossorigin anonymous, empty, use-credentials, removed: ${a} ${b} ${clean(i)}`);
+	}
 	out.push('ran ' + log.join(' '));
 	return out;
 }

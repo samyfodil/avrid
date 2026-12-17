@@ -4292,21 +4292,28 @@ define('Image', function Image(width, height) {
 Object.defineProperty(g.Image, 'prototype', { value: g.HTMLImageElement.prototype, writable: false });
 {
 	const set = H.setAttr, remove = H.removeAttr;
-	const changed = (n, name) => {
+	// A change of the state of an img's crossorigin attribute is one of
+	// its relevant mutations, as HTMLImageElement::ParseAttribute has it.
+	const corsState = v => v === null ? 0 : v.toLowerCase() === 'use-credentials' ? 2 : 1;
+	const before = (n, name) => name.length === 11 && name.toLowerCase() === 'crossorigin' ? H.getAttr(n, name) : null;
+	const changed = (n, name, old) => {
 		if (H.ns(n) !== HTML) return;
 		const local = H.local(n);
 		name = name.toLowerCase();
-		if (local === 'img' && (name === 'src' || name === 'srcset')) imageChanged(wrap(n));
+		if (local === 'img' && (name === 'src' || name === 'srcset' || name === 'crossorigin' && corsState(old) !== corsState(H.getAttr(n, name))))
+			imageChanged(wrap(n));
 		else if (local === 'link' && (name === 'href' || name === 'rel') && H.connected(n)) linkChanged(wrap(n));
 		else if (local === 'canvas' && (name === 'width' || name === 'height') && modules.has('canvas')) load('canvas').resized(wrap(n));
 	};
 	H.setAttr = (n, name, v) => {
+		const old = before(n, name);
 		set(n, name, v);
-		changed(n, name);
+		changed(n, name, old);
 	};
 	H.removeAttr = (n, name) => {
+		const old = before(n, name);
 		remove(n, name);
-		changed(n, name);
+		changed(n, name, old);
 	};
 }
 

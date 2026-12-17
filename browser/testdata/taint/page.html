@@ -163,6 +163,30 @@ async function taint() {
 		line('png blob url', drawn(await img(URL.createObjectURL(b))));
 		line('bitmap of blob', drawn(await createImageBitmap(b)));
 	}
+	{
+		const c = drawn(cross), x = c.getContext('2d');
+		try { x.getImageData(0, 0, 0, 1); out.push('tainted get zero: ok'); } catch (e) { out.push('tainted get zero: ' + err(e)); }
+		x.putImageData(new ImageData(2, 2), 0, 0);
+		line('tainted put', c);
+		x.clearRect(0, 0, 2, 2);
+		line('tainted cleared', c);
+	}
+	{
+		const c = canvas(), x = c.getContext('2d');
+		x.globalAlpha = 0;
+		x.drawImage(cross, 0, 0);
+		line('alpha 0', c);
+	}
+	line('same anonymous', drawn(await img(`${A}/i.png?n=${++n}`, 'anonymous')));
+	{
+		const i = await img(`${B}/i.png?n=${++n}&acao=*`);
+		line('crossorigin set after load', drawn(i));
+		await new Promise(r => {
+			i.onload = i.onerror = r;
+			i.crossOrigin = 'anonymous';
+		});
+		line('crossorigin set after load, loaded again', drawn(i));
+	}
 	return out;
 }
 async function broken() {
