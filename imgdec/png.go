@@ -11,8 +11,9 @@ import (
 
 // PNG (W3C PNG Third Edition). Every color type and bit depth, PLTE and
 // tRNS, Adam7 interlacing; gAMA, cHRM, sRGB and iCCP are ignored. The
-// image is the IDAT one; Animation reads APNG's frames. Chunk CRCs are
-// checked with a slicing-by-8 table.
+// image is the IDAT one, or an APNG's first frame if that is not it;
+// Animation reads APNG's frames. Chunk CRCs are checked with a
+// slicing-by-8 table.
 
 const pngSig = "\x89PNG\r\n\x1a\n"
 
@@ -47,12 +48,18 @@ type pngInfo struct {
 	idatLen       int // total IDAT payload
 	channels, bpp int // bpp: bytes per complete pixel for filtering, at least 1
 	straight      bool
+	actl          bool // an acTL chunk comes before the IDAT
 }
 
 func decodePNG(src []byte, d *dst) (Image, error) {
 	p := pngInfo{straight: d.straight}
 	if err := p.parse(src); err != nil {
 		return Image{}, err
+	}
+	if p.actl {
+		if img, ok := firstFrame(src, &p, d); ok {
+			return img, nil
+		}
 	}
 	if err := d.alloc(p.w, p.h); err != nil {
 		return Image{}, err
@@ -220,6 +227,8 @@ func (p *pngInfo) parse(src []byte) error {
 			if err := p.transparency(data); err != nil {
 				return err
 			}
+		case "acTL":
+			p.actl = p.actl || !seenIDAT
 		case "IDAT":
 			if idatDone {
 				break // a second run of IDATs is ignored

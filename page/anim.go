@@ -74,8 +74,7 @@ func (c *resCache) shown(rec pagemem.Ref, scratch *pagemem.Arena) pagemem.Ref {
 	return rec
 }
 
-// animate gives m a record of its own, showing its first frame, which
-// differs from rec's if it is an APNG's not its IDAT image.
+// animate gives m a record of its own, showing its first frame.
 func (c *resCache) animate(m *animImage, scratch *pagemem.Arena) {
 	mem := c.a.Memory()
 	size := uint32(4 * (m.anim.W + 1) * (m.anim.H + 1))

@@ -50,8 +50,10 @@ type Anim struct {
 	kind   uint8
 	// palAt and palN are a GIF's global color table: palN entries at palAt.
 	palAt, palN int
-	// png is an APNG's header, palette and transparency.
-	png pngInfo
+	// png is an APNG's header, palette and transparency, and hidden is
+	// set if its IDAT image is not its first frame.
+	png    pngInfo
+	hidden bool
 }
 
 var errAnim = errors.New("imgdec: corrupt animation frame")
@@ -224,6 +226,9 @@ func (an *Anim) apng(src []byte) bool {
 				f.Dispose = DisposeBackground
 			case 2:
 				f.Dispose = DisposePrevious
+			}
+			if an.Frames.Len() == 0 {
+				an.hidden = idat
 			}
 			an.Frames.Push(f)
 		case "IEND":
@@ -442,6 +447,27 @@ func (an *Anim) pngFrame(src []byte, f *Frame, scratch *pagemem.Arena) (Image, e
 		return Image{}, err
 	}
 	return d.img, nil
+}
+
+// firstFrame decodes the first frame of an APNG, src, whose IDAT image is
+// not a frame, onto its canvas in d, as Skia's SkPngRustCodec has it, or
+// reports false if src is not such an animation.
+func firstFrame(src []byte, p *pngInfo, d *dst) (Image, bool) {
+	mark := d.scratch.Mark()
+	defer d.scratch.Release(mark)
+	an := Anim{png: *p}
+	an.Frames = pagemem.NewVec[Frame](d.scratch, 8)
+	if !an.apng(src) || !an.hidden || an.Frames.Len() < 2 {
+		return Image{}, false
+	}
+	f := an.Frames.At(0)
+	fr, err := an.pngFrame(src, f, d.scratch)
+	if err != nil || d.alloc(an.W, an.H) != nil {
+		return Image{}, false
+	}
+	an.put(d.pix, f, d.scratch.Memory().Slice(fr.Pix, uint32(fr.Stride()*int(fr.H))), fr.Stride())
+	img, _ := d.finish()
+	return img, true
 }
 
 // webpFrame decodes the image of the WebP ANMF chunk at at into scratch.

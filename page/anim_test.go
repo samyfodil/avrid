@@ -64,6 +64,17 @@ func TestAnimatedImagesChrome(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer p.Close()
+			// A page that is not live draws the first frame.
+			first, err := Load(src, Options{Width: 800, Height: 600, MinHeight: 600, BaseURL: "http://x/", Resources: res})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer first.Close()
+			if n, at := unlikePixels(first.Image(), strip.(interface {
+				SubImage(image.Rectangle) image.Image
+			}).SubImage(image.Rect(0, 0, c.w, c.h))); n > 0 {
+				t.Errorf("first frame: %d pixels unlike Chrome's, first at %v", n, at)
+			}
 			ks := c.ks
 			for k := range c.n {
 				ks = append(ks, k)
