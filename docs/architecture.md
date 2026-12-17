@@ -52,7 +52,7 @@ own; none of them keeps per-page data on the Go heap.
 | `scan` | Path filling, stroking and dashing as Skia's CPU rasterizer does them. |
 | `paint` | Banded parallel rasterization of the display list. |
 | `compose` | The CPU compositor. |
-| `imgdec` | PNG, JPEG, GIF and WebP decoders writing premultiplied RGBA into page memory. |
+| `imgdec` | PNG, JPEG, GIF and WebP decoders writing premultiplied RGBA into page memory, and the frames of animated GIF, APNG and WebP images. |
 | `canvas` | The canvas 2D context. |
 | `gpu` | WebGL and WebGPU for scripts, and the GPU compositor, on a WebGPU device. |
 | `decimal` | Decimal arithmetic for form controls, as Blink does it. |
