@@ -387,3 +387,40 @@ func TestListBoxDragChrome(t *testing.T) {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestListBoxEnterChrome presses Enter at a list box in a form with a
+// submit button, at a menu list in it, and at a select multiple in a form
+// with a text field and no button, and checks the clicks and submits each
+// fires against Chrome 143's (zz_loc/lbenter.mjs): only the list box
+// with a default button submits, by clicking it.
+func TestListBoxEnterChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/controls/listboxenter.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Open(src, Options{Width: 800, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	var log []string
+	for _, id := range []string{"f", "g"} {
+		p.ElementByID(id).AddEventListener("submit", func(e *Event) {
+			log = append(log, "submit "+id)
+			e.PreventDefault()
+		}, ListenerOptions{})
+	}
+	p.Document().AddEventListener("click", func(e *Event) {
+		id, _ := e.Target.Attr("id")
+		log = append(log, "click "+id)
+	}, ListenerOptions{Capture: true})
+	for _, c := range []struct{ id, want string }{{"s", "click go,submit f"}, {"t", ""}, {"u", ""}} {
+		p.ElementByID(c.id).Focus()
+		p.KeyDown("Enter", "Enter", Mods{})
+		p.KeyUp("Enter", "Enter", Mods{})
+		if got := strings.Join(log, ","); got != c.want {
+			t.Errorf("Enter at #%s: %q, Chrome %q", c.id, got, c.want)
+		}
+		log = log[:0]
+	}
+}

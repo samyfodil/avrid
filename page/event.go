@@ -2380,6 +2380,12 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 			p.keyClick(t)
 		case p.doc.IsHTML(t.ref(), dom.TagInput):
 			p.implicitSubmit(t)
+		case p.listOf(t.ref()) != nil && !t.FormOwner().IsZero():
+			// Blink's ListBoxSelectType submits implicitly, not as a
+			// trigger: by the form's default button alone.
+			if b := p.defaultButton(t.FormOwner()); !b.IsZero() && !css.Disabled(p.doc, b.ref()) {
+				p.activate(b, &Event{Type: "click", Bubbles: true, Cancelable: true, Trusted: true})
+			}
 		}
 		return
 	case key == "Backspace":
