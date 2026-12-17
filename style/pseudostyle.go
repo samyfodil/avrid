@@ -66,11 +66,33 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 		}
 	case css.PseudoMarker:
 		// Blink's AdjustStyleForMarker: an outside marker is an inline
-		// block whose spaces are kept.
+		// block whose spaces are kept, an inside one has the inline margins
+		// of ListMarker::InlineMarginsForInside.
 		if pst.Flags&ListInside == 0 {
 			s.Display = DisplayInlineBlock
 			s.WhiteSpace = WSPre
+			break
 		}
+		var m [2]float32
+		switch {
+		case content != "normal":
+		case pst.ListImage != 0:
+			m[1] = 7 // kCMarkerPaddingPx
+		case pst.List == ListDisclosureClosed || pst.List == ListDisclosureOpen:
+			m[1] = LU(0.4 * s.Size)
+		case pst.List == ListDisc || pst.List == ListCircle || pst.List == ListSquare:
+			m = [2]float32{-1, LU(s.Size)}
+		}
+		start, end := Left, Right
+		if s.Vertical() {
+			start, end = Top, Bottom
+		}
+		if s.RTL() {
+			start, end = end, start
+		}
+		s.Margin[start], s.Margin[end] = m[0], m[1]
+		auto := [4]uint32{Top: AutoMarginTop, Right: AutoRight, Bottom: AutoMarginBottom, Left: AutoLeft}
+		s.Flags &^= auto[start] | auto[end]
 	case css.PseudoFirstLetter:
 		// Blink's AdjustStyleForFirstLetter.
 		s.Display = DisplayInline

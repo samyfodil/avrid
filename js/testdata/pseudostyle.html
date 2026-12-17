@@ -30,6 +30,19 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #s2::selection { width: 10px; height: 5%; top: 3px; text-shadow: 1px 1px red; letter-spacing: 3px }
 #s2::marker { width: 12px; margin-left: 3px }
 #d2::backdrop { width: 33px; top: 10% }
+.in { list-style-position: inside }
+#mi2 { list-style-type: decimal }
+#mi3 { list-style-type: disclosure-closed; font-size: 15px }
+#mi4 { list-style-type: "-> " }
+#mi5 li::marker { content: "x"; margin-left: 5px }
+#mi6 { direction: rtl; list-style-type: circle }
+#mi7 li::marker { margin: 3px 9px; font-size: 21px; white-space: pre-line }
+#mi8 { list-style-type: none }
+#mi9 { list-style-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>") }
+#mi10 li::marker { content: none }
+#mi11 { list-style-type: square; writing-mode: vertical-rl }
+#mi12 { white-space: nowrap }
+#mi13 li::marker { margin-left: 4px; white-space: normal }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -83,6 +96,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=fl4></div>
 <div id=s2>s2</div>
 <dialog id=d2>d2</dialog>
+<ul class=in id=mi1><li>a</li></ul><ul class=in id=mi2><li>a</li></ul><ul class=in id=mi3><li>a</li></ul><ul class=in id=mi4><li>a</li></ul>
+<ul class=in id=mi5><li>a</li></ul><ul class=in id=mi6><li>a</li></ul><ul class=in id=mi7><li>a</li></ul><ul class=in id=mi8><li>a</li></ul>
+<ul class=in id=mi9><li>a</li></ul><ul class=in id=mi10><li>a</li></ul><ul class=in id=mi11><li>a</li></ul><ul class=in id=mi12><li>a</li></ul>
+<ul id=mi13><li>a</li></ul>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -154,6 +171,11 @@ onload = () => {
 		dump(id, ps, filtered);
 	const button = ['display', 'color', 'background-color', 'font', 'text-align', 'white-space', 'box-sizing', 'overflow', 'appearance',
 		'cursor', 'user-select', 'margin-right', 'padding-left', 'padding-top', 'border-top', 'width', 'height', 'top'];
+	for (let i = 1; i <= 13; i++) {
+		const cs = getComputedStyle(document.querySelector('#mi' + i + ' li'), '::marker');
+		out.push('mi' + i + ' ' + ['display', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'white-space', 'text-transform']
+			.map(p => p + '=' + cs.getPropertyValue(p)).join('|'));
+	}
 	for (const id of ['fi1', 'fi2', 'fi3', 'fi4', 'fi5', 'fi6', 'a'])
 		dump(id, '::file-selector-button', button);
 	dump('d', '::backdrop', box.concat('position', 'background-color'));

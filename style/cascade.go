@@ -1990,8 +1990,9 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	*out = inherit(ps)
 	out.Deco = 0
 	out.Size, out.Color, out.Scheme = size, color, s.Scheme
-	if pseudo == css.PseudoMarker {
-		out.WhiteSpace, out.TextTransform = WSPre, TransformNone
+	if pseudo == css.PseudoMarker && ps.Flags&ListInside == 0 {
+		// Blink's AdjustStyleForMarker keeps an outside marker's spaces.
+		out.WhiteSpace = WSPre
 	}
 	a.s, a.x, a.xset = out, &c.outX, false
 	if px := ps.X(c.mem); px.Paint != initialExt.Paint {
