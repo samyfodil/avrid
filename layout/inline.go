@@ -2909,10 +2909,10 @@ func positioned(s *style.Style) bool {
 }
 
 // inlineGroup reports whether inline box s paints as a group of its own:
-// positioned, or with opacity, a filter or a backdrop filter, which make
-// it a stacking context.
+// positioned, or with opacity, a filter, a backdrop filter or a blend
+// mode, which make it a stacking context.
 func (e *engine) inlineGroup(s *style.Style) bool {
-	return positioned(s) || s.Opacity < 1 || s.Ext != 0 && (s.X(e.mem).Filter != 0 || s.X(e.mem).Backdrop != 0)
+	return positioned(s) || s.Opacity < 1 || s.Ext != 0 && (s.X(e.mem).Filter != 0 || s.X(e.mem).Backdrop != 0 || s.X(e.mem).Blend != 0)
 }
 
 // endICB records x, at the right padding edge, as where the fragment of
@@ -3068,7 +3068,11 @@ func (r *relStack) open(e *engine, sr pagemem.Ref, cbw float32) bool {
 	alpha := opacityByte(s.Opacity)
 	e.group = e.newGroup(e.roundClipped(e.sc, phase, z, pos), phase, z, alpha, pos)
 	e.groups.At(int(e.group)).opacity = s.Opacity
-	if pos && s.Flags&style.ZAuto == 0 || !pos || s.Opacity < 1 {
+	if s.Ext != 0 && s.X(e.mem).Blend != 0 {
+		e.groups.At(int(e.group)).blend = s.X(e.mem).Blend
+		e.groups.At(int(e.sc)).isolate = true
+	}
+	if pos && s.Flags&style.ZAuto == 0 || !pos || s.Opacity < 1 || s.Ext != 0 && s.X(e.mem).Blend != 0 {
 		e.sc = e.group
 	}
 	t := &r.s[r.n-1]
