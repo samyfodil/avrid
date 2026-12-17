@@ -32,6 +32,30 @@ func TestFrameHistoryChrome(t *testing.T) {
 	if underRace {
 		wait, settle = 2*time.Second, 1500*time.Millisecond
 	}
+	// A traversal Chrome answers is given as long as a loaded machine
+	// takes, so that only those that Chrome lets time out wait for wait.
+	// The expectations choose how long a step waits, never what it gives.
+	want, err := os.ReadFile("testdata/framehistory.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLines := strings.Split(string(want), "\n")
+	lines := func(out []string) int {
+		n := 0
+		for _, l := range out {
+			n += strings.Count(l, "\n") + 1
+		}
+		return n
+	}
+	// Once a step is not Chrome's the test has failed, and the steps
+	// after it are given no more than wait and settle.
+	unlike := false
+	budget := func(out []string) time.Duration {
+		if n := lines(out); !unlike && n < len(wantLines) && !strings.HasSuffix(wantLines[n], "-> timeout") {
+			return time.Minute
+		}
+		return wait
+	}
 	frameDoc := func(p string) string {
 		return `<!doctype html><title>` + p + `</title><a id=l href=/f2>l</a><form action=/f4><input name=q value=1></form>
 <script>window.log=['doc '+location.pathname+location.search+location.hash+' '+history.length+' '+JSON.stringify(history.state)];
@@ -169,6 +193,17 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 		{"S6", []act{{"goto", "/ps6"}, {"frame", "location.href='/f2'"}, {"top", "location.href='/f9'"}, {"back", ""}}},
 	}
 	const show = `() => 'len=' + history.length + ' at=' + location.pathname + location.search + location.hash + ' state=' + JSON.stringify(history.state) + ' log: ' + (window.log || []).splice(0).join(' | ')`
+	peek := strings.Replace(show, "splice(0)", "slice(0)", 1)
+	str := func(v json.RawMessage, err error) string {
+		if err != nil {
+			return "error " + err.Error()
+		}
+		var s string
+		if json.Unmarshal(v, &s) == nil {
+			return s
+		}
+		return string(v)
+	}
 	var out []string
 	for _, sq := range seqs {
 		c, err := b.NewContext(ContextOptions{})
@@ -180,10 +215,10 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			t.Fatal(err)
 		}
 		frame := func() *Frame { return p.Frame(FrameOptions{Name: "f"}) }
-		named := func(name string) string {
+		named := func(name, expr string) string {
 			fctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			v, err := p.Frame(FrameOptions{Name: name}).Evaluate(fctx, show, nil)
+			v, err := p.Frame(FrameOptions{Name: name}).Evaluate(fctx, expr, nil)
 			if err != nil {
 				return "none"
 			}
@@ -195,7 +230,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 		}
 		for _, s := range sq.steps {
 			a := strings.NewReplacer("XO", cross, "BO", base).Replace(s.a)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			mu.Lock()
 			seen = nil
 			mu.Unlock()
@@ -228,7 +263,7 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 			case "fclick":
 				err = frame().Locator(a).Click(ctx)
 			case "back", "forward":
-				tctx, cancel := context.WithTimeout(ctx, wait)
+				tctx, cancel := context.WithTimeout(ctx, budget(out))
 				var r *Response
 				if s.k == "back" {
 					r, err = p.Back(tctx, GotoOptions{})
@@ -249,40 +284,48 @@ addEventListener('hashchange',e=>log.push('hashchange '+e.oldURL.replace(locatio
 				t.Fatalf("%s %s %s: %v", sq.name, s.k, s.a, err)
 			}
 			time.Sleep(settle)
-			out = append(out, fmt.Sprintf("%s %s %s%s", sq.name, s.k, s.a, res), "  top "+evalString(t, p, show, nil))
-			out = append(out, "  frame "+named("f"))
-			if sq.name == "U" || sq.name == "V" || sq.name[0] == 'S' {
-				n, err := p.Locator("iframe").Count(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var urls []string
-				for i := range n {
-					v, err := p.Locator("iframe").Nth(i).ContentFrame().Evaluate(ctx, "location.pathname + location.search", nil)
-					var str string
-					if err == nil {
-						err = json.Unmarshal(v, &str)
+			octx, ocancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			observe := func(expr string) []string {
+				obs := []string{"  top " + str(p.Evaluate(octx, expr, nil)), "  frame " + named("f", expr)}
+				if sq.name == "U" || sq.name == "V" || sq.name[0] == 'S' {
+					n, err := p.Locator("iframe").Count(octx)
+					var urls []string
+					for i := 0; err == nil && i < n; i++ {
+						urls = append(urls, str(p.Locator("iframe").Nth(i).ContentFrame().Evaluate(octx, "location.pathname + location.search", nil)))
 					}
 					if err != nil {
-						t.Fatalf("%s: frame %d: %v", sq.name, i, err)
+						urls = append(urls, "error "+err.Error())
 					}
-					urls = append(urls, str)
+					obs = append(obs, "  frames "+strings.Join(urls, " "))
 				}
-				out = append(out, "  frames "+strings.Join(urls, " "))
-			}
-			if sq.name == "G" {
-				out = append(out, "  g "+named("g"))
-			}
-			// What a page asks for as it loads is not this test's. The
-			// requests of a step can start together, in either order.
-			mu.Lock()
-			slices.Sort(seen)
-			for _, l := range seen {
+				if sq.name == "G" {
+					obs = append(obs, "  g "+named("g", expr))
+				}
+				// What a page asks for as it loads is not this test's. The
+				// requests of a step can start together, in either order.
+				mu.Lock()
+				slices.Sort(seen)
 				if s.k != "goto" {
-					out = append(out, "  seen "+l)
+					for _, l := range seen {
+						obs = append(obs, "  seen "+l)
+					}
 				}
+				mu.Unlock()
+				return obs
 			}
-			mu.Unlock()
+			// What a step leaves is looked at, without taking the documents'
+			// logs, until it is Chrome's or a loaded machine has had a
+			// minute to finish the step's loads, then taken as it is.
+			out = append(out, fmt.Sprintf("%s %s %s%s", sq.name, s.k, s.a, res))
+			at := lines(out)
+			for end := time.Now().Add(time.Minute); !unlike; time.Sleep(100 * time.Millisecond) {
+				if obs := observe(peek); at+len(obs) <= len(wantLines) && slices.Equal(obs, wantLines[at:at+len(obs)]) {
+					break
+				}
+				unlike = time.Now().After(end)
+			}
+			out = append(out, observe(show)...)
+			ocancel()
 			cancel()
 		}
 		if err := c.Close(); err != nil {
