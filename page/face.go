@@ -123,55 +123,66 @@ func (n Node) SetCustomStates(states []string) {
 	n.p.attrChanged(n.ref(), "class")
 }
 
-// A FaceState is the form owner of a form-associated custom element and
-// whether it is disabled, which its formAssociatedCallback and
-// formDisabledCallback follow.
-type FaceState struct {
-	Element, Form Node
-	Disabled      bool
+// A FaceOwnerChange is a change to the form owner of a form-associated custom
+// element or to whether it is disabled, which its formAssociatedCallback
+// and formDisabledCallback follow: what changed and what it is now.
+type FaceOwnerChange struct {
+	Element, Form          Node
+	Disabled               bool
+	FormMoved, DisabledSet bool
 }
 
-// FaceStates are the form-associated custom elements of the document's
-// page, those in the document first, in tree order, with their form owners
-// and whether each is disabled. If detached is not zero, those in its tree
-// have the form owner and disabledness they would have were it taken out
-// of its parent, as a node is before it moves.
-func (p *Page) FaceStates(detached Node) []FaceState {
+// FaceChanges are the changes to the form owners and disabledness of the
+// document's form-associated custom elements since FaceChanges or
+// FaceState last gave them, those in the document first, in tree order.
+// If detached is not zero, those in its tree have the form owner and
+// disabledness they would have were it taken out of its parent, as a node
+// is before it moves.
+func (p *Page) FaceChanges(detached Node) []FaceOwnerChange {
 	d := p.doc
-	refs := d.FormAssociatedElements(nil)
-	if len(refs) == 0 {
-		return nil
-	}
-	ns := make([]Node, len(refs))
-	for i, r := range refs {
-		ns[i] = p.node(r)
-	}
-	slices.SortStableFunc(ns, func(a, b Node) int {
-		switch ca, cb := a.IsConnected(), b.IsConnected(); {
+	var out []FaceOwnerChange
+	d.EachFace(func(r dom.Ref, form *dom.Ref, disabled *bool) {
+		var f Node
+		var dis bool
+		if !detached.IsZero() && (r == detached.ref() || detached.Contains(p.node(r))) {
+			f, dis = p.detachedFace(r, detached.ref())
+		} else {
+			f, dis = p.node(r).FormOwner(), css.Disabled(d, r)
+		}
+		ch := FaceOwnerChange{Element: p.node(r), Form: f, Disabled: dis, FormMoved: f.ref() != *form, DisabledSet: dis != *disabled}
+		if ch.FormMoved || ch.DisabledSet {
+			*form, *disabled = f.ref(), dis
+			out = append(out, ch)
+		}
+	})
+	slices.SortStableFunc(out, func(a, b FaceOwnerChange) int {
+		switch ca, cb := a.Element.IsConnected(), b.Element.IsConnected(); {
 		case ca != cb:
 			if ca {
 				return -1
 			}
 			return 1
-		case a.Precedes(b):
+		case a.Element.Precedes(b.Element):
 			return -1
-		case b.Precedes(a):
+		case b.Element.Precedes(a.Element):
 			return 1
 		}
 		return 0
 	})
-	out := make([]FaceState, 0, len(ns))
-	for _, n := range ns {
-		r := n.ref()
-		s := FaceState{Element: n}
-		if !detached.IsZero() && (r == detached.ref() || detached.Contains(n)) {
-			s.Form, s.Disabled = p.detachedFace(r, detached.ref())
-		} else {
-			s.Form, s.Disabled = n.FormOwner(), css.Disabled(d, r)
-		}
-		out = append(out, s)
-	}
 	return out
+}
+
+// FaceState is the form owner of form-associated custom element n and
+// whether it is disabled, which FaceChanges then counts changes from, as
+// HTML's upgrade steps tell its callbacks.
+func (n Node) FaceState() (Node, bool) {
+	f, dis := n.FormOwner(), n.Disabled()
+	n.p.doc.EachFace(func(r dom.Ref, form *dom.Ref, disabled *bool) {
+		if r == n.ref() {
+			*form, *disabled = f.ref(), dis
+		}
+	})
+	return f, dis
 }
 
 // detachedFace is the form owner of element r, in the tree of top, and

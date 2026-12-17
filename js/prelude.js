@@ -3147,9 +3147,7 @@ function upgrade(el, d) {
 	if (d.formAssociated) {
 		// HTML's upgrade steps: the form owner and disabledness it has.
 		const [form, disabled] = h.faceState(ref(el));
-		const seen = faceSeen.get(el), f = wrap(form);
-		seen[0] = f;
-		seen[1] = disabled;
+		const f = wrap(form);
 		if (f && d.formAssociatedCb) reaction(el, d.formAssociatedCb, [f]);
 		if (disabled && d.formDisabled) reaction(el, d.formDisabled, [true]);
 		// Blink's RestoreControlStateOnUpgrade. What the parser makes once
@@ -3165,14 +3163,10 @@ function upgrade(el, d) {
 // script run are upgraded.
 let parsing = false;
 
-// faceSeen holds the form owner and disabledness each form-associated
-// custom element's formAssociatedCallback and formDisabledCallback last
-// had, and facesMade whether there are any.
-const faceSeen = S.faceSeen ??= new WeakMap();
+// facesMade is whether there are form-associated custom elements.
 let facesMade = false;
 function faceMade(el) {
 	h.formAssociate(ref(el));
-	faceSeen.set(el, [null, false]);
 	facesMade = true;
 }
 
@@ -3182,18 +3176,11 @@ function faceMade(el) {
 // of its parent.
 function faceChanges(detached = 0) {
 	const out = [];
-	for (const [e, form, disabled] of h.faceStates(detached)) {
-		const el = wrap(e), seen = faceSeen.get(el), d = ceDefOf.get(el);
-		if (!seen || !d) continue;
-		const f = wrap(form);
-		if (seen[0] !== f) {
-			seen[0] = f;
-			if (d.formAssociatedCb) out.push(el, d.formAssociatedCb, [f]);
-		}
-		if (seen[1] !== disabled) {
-			seen[1] = disabled;
-			if (d.formDisabled) out.push(el, d.formDisabled, [disabled]);
-		}
+	for (const [e, form, disabled, moved, set] of h.faceOwnerChanges(detached)) {
+		const el = wrap(e), d = ceDefOf.get(el);
+		if (!d) continue;
+		if (moved && d.formAssociatedCb) out.push(el, d.formAssociatedCb, [wrap(form)]);
+		if (set && d.formDisabled) out.push(el, d.formDisabled, [disabled]);
 	}
 	return out;
 }

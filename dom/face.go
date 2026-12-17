@@ -8,6 +8,10 @@ import "slices"
 type faceState struct {
 	validity uint16
 	message  string
+	// form and disabled are its form owner and disabledness as its
+	// callbacks were last told.
+	form     Ref
+	disabled bool
 }
 
 // FormAssociate marks element n as a form-associated custom element.
@@ -27,13 +31,13 @@ func (d *Document) FormAssociate(n Ref) {
 // element.
 func (d *Document) FormAssociated(n Ref) bool { return d.faces[n] != nil }
 
-// FormAssociatedElements are the document's form-associated custom
-// elements, in no order.
-func (d *Document) FormAssociatedElements(out []Ref) []Ref {
-	for n := range d.faces {
-		out = append(out, n)
+// EachFace calls f with each of the document's form-associated custom
+// elements, in no order, and the form owner and disabledness it keeps for
+// it, which f may change.
+func (d *Document) EachFace(f func(n Ref, form *Ref, disabled *bool)) {
+	for n, s := range d.faces {
+		f(n, &s.form, &s.disabled)
 	}
-	return out
 }
 
 // SetFaceValidity sets the validity flags and message of form-associated

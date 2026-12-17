@@ -1327,19 +1327,19 @@ func (r *Runtime) host() wjs.Value {
 	})
 	get("isFace", func(n page.Node) any { return n.FormAssociated() })
 	set("faceState", func(c wjs.FunctionCall) (wjs.Value, error) {
-		n := node(c, 0)
-		return array(handle(n.FormOwner()), val(n.Disabled())), nil
+		f, dis := node(c, 0).FaceState()
+		return array(handle(f), val(dis)), nil
 	})
 	set("setInternalsAria", func(c wjs.FunctionCall) (wjs.Value, error) {
 		v := c.Argument(2)
 		node(c, 0).SetInternalsAria(str(c, 1), v.String(), !v.IsNull())
 		return undef, nil
 	})
-	set("faceStates", func(c wjs.FunctionCall) (wjs.Value, error) {
-		ss := p.FaceStates(node(c, 0))
-		vs := make([]wjs.Value, len(ss))
-		for i, s := range ss {
-			vs[i] = array(handle(s.Element), handle(s.Form), val(s.Disabled))
+	set("faceOwnerChanges", func(c wjs.FunctionCall) (wjs.Value, error) {
+		cs := p.FaceChanges(node(c, 0))
+		vs := make([]wjs.Value, len(cs))
+		for i, s := range cs {
+			vs[i] = array(handle(s.Element), handle(s.Form), val(s.Disabled), val(s.FormMoved), val(s.DisabledSet))
 		}
 		return array(vs...), nil
 	})
