@@ -74,7 +74,7 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	}
 	c := &Context{b: b, opt: opt, pages: map[*Page]bool{}}
 	if !b.opt.Process {
-		c.jar, c.origins, c.cache, c.clip = cookies.New(), js.NewOrigins(), newHTTPCache(), js.NewClipboard()
+		c.jar, c.origins, c.cache, c.clip, c.preflights = cookies.New(), js.NewOrigins(), newHTTPCache(), js.NewClipboard(), &preflights{}
 		if err := c.restore(opt.StorageState); err != nil {
 			return nil, err
 		}
@@ -161,6 +161,9 @@ type Context struct {
 	origins *js.Origins
 	cache   *httpCache
 	clip    *js.Clipboard
+	// preflights are the answers to CORS preflights the context's pages
+	// share, as Chrome's profile network context does.
+	preflights *preflights
 	// child is the process the context runs in, if it runs in one.
 	child *child
 
@@ -269,7 +272,7 @@ func (c *Context) tabOptions(p *Page) Options {
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, EmojiFont: o.EmojiFont, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, download: p.downloaded, clock: c.startClock,
-		httpCache: c.cache, Clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
+		httpCache: c.cache, preflights: c.preflights, Clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
 }
 
 // AddInitScript adds src to the scripts run first in each document each

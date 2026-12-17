@@ -34,13 +34,16 @@ type gate struct {
 	// quiet is when the last request in flight ended.
 	quiet time.Time
 	// preflights are the answers to CORS preflights the gate keeps.
-	preflights preflights
+	preflights *preflights
 }
 
 // newGate is the gate of a browser with options opt, whose requests go
 // over net, nil if Options.Fetch answers them.
 func newGate(opt *Options, net *network) *gate {
-	g := &gate{opt: opt, net: net, quiet: time.Now()}
+	g := &gate{opt: opt, net: net, quiet: time.Now(), preflights: opt.preflights}
+	if g.preflights == nil {
+		g.preflights = &preflights{}
+	}
 	if net != nil {
 		net.allow, net.hopped = g.allow, g.hopped
 	}

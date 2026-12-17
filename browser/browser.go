@@ -175,6 +175,9 @@ type Options struct {
 	// httpCache is the HTTP cache the tab shares with the other pages of
 	// its context; nil gives it one of its own.
 	httpCache *httpCache
+	// preflights are the answers to CORS preflights the tab shares with
+	// the other pages of its context; nil gives it its own.
+	preflights *preflights
 	// blankEntry is set for a page whose about:blank is an entry of its
 	// session history, as Playwright has Chrome open a page; otherwise
 	// the first page takes the blank one's place.
@@ -365,11 +368,11 @@ func New(win Window, opt Options) (*Tab, error) {
 }
 
 // NewTab makes a tab of b's browser shown in win: one with b's cookies,
-// its pages' storage, clipboard and HTTP cache, as a browser's windows
-// share them, and opt's other options. Windows runs several on one
-// goroutine.
+// its pages' storage, clipboard, HTTP cache and answers to CORS
+// preflights, as a browser's windows share them, and opt's other options.
+// Windows runs several on one goroutine.
 func (b *Tab) NewTab(win Window, opt Options) (*Tab, error) {
-	opt.Clipboard, opt.httpCache = b.opt.Clipboard, b.opt.httpCache
+	opt.Clipboard, opt.httpCache, opt.preflights = b.opt.Clipboard, b.opt.httpCache, b.gate.preflights
 	return newTab(win, opt, b.cookies, b.origins)
 }
 

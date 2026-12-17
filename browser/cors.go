@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samyfodil/avrid/cookies"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 )
@@ -208,14 +209,18 @@ func (g *gate) corsResponse(r *Request, rep Reply) error {
 
 // preflight asks the server whether r, on its CORS flight, may be made
 // to another origin, if it must, as Chrome does: unless the answer of
-// one before, for the same origin and URL, that has not expired, lets
-// it, or routes are set up, Playwright answering preflights itself then.
+// one before, for the same origin, URL and network isolation key, that
+// has not expired, lets it, or routes are set up, Playwright answering
+// preflights itself then.
 func (g *gate) preflight(r *Request) error {
 	c := r.cors
 	if c == nil || !c.flag || !c.preflighted() || g.opt.routed != nil && g.opt.routed() {
 		return nil
 	}
-	key := preflightKey{origin: c.origin, url: c.at, top: r.Isolation.Top}
+	key := preflightKey{origin: c.origin, url: c.at, top: r.Isolation.Top, frame: r.Isolation.Origin}
+	if u, err := url.Parse(r.Isolation.Origin); err == nil && u.Host != "" {
+		key.frame = cookies.Site(u)
+	}
 	if !c.tainted && g.preflights.allows(key, c) {
 		return nil
 	}
@@ -252,7 +257,9 @@ func (g *gate) preflight(r *Request) error {
 	if name := e.refused(c.unsafe); name != "" {
 		return c.blocked(corsHeaderRefused, name, false)
 	}
-	if !c.tainted {
+	// PreflightCache::AppendEntry keeps no answer for a URL of 1024
+	// bytes or more.
+	if !c.tainted && len(c.at) < 1024 {
 		e.expires = time.Now().Add(maxAge(rep.Header.Get("Access-Control-Max-Age")))
 		g.preflights.put(key, e)
 	}
@@ -430,9 +437,9 @@ func headerValue(h http.Header, k string) (string, bool) {
 }
 
 // A preflightKey is what a preflight's answer is kept by: the origin
-// that asked, the URL asked about, and the site the asking document was
-// in.
-type preflightKey struct{ origin, url, top string }
+// that asked, the URL asked about, and the network isolation key, the
+// sites of the top-level document and of the frame that asked.
+type preflightKey struct{ origin, url, top, frame string }
 
 // A preflightEntry is what a preflight let requests do, until it expires:
 // the methods and headers, lowercased, it allowed, for requests with
@@ -468,16 +475,17 @@ type preflights struct {
 }
 
 // allows reports whether a preflight answered before, for key, lets c's
-// request be made without asking again.
+// request be made without asking again. An answer that has expired or
+// does not let it goes, as in PreflightCache::CheckIfRequestCanSkipPreflight.
 func (p *preflights) allows(key preflightKey, c *corsFlight) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e := p.m[key]
-	if e == nil || !time.Now().Before(e.expires) {
-		delete(p.m, key)
-		return false
+	if e != nil && time.Now().Before(e.expires) && (e.include || !c.include) && e.allowsMethod(c.method) && e.refused(c.unsafe) == "" {
+		return true
 	}
-	return (e.include || !c.include) && e.allowsMethod(c.method) && e.refused(c.unsafe) == ""
+	delete(p.m, key)
+	return false
 }
 
 func (p *preflights) put(key preflightKey, e *preflightEntry) {
@@ -486,8 +494,16 @@ func (p *preflights) put(key preflightKey, e *preflightEntry) {
 	if p.m == nil {
 		p.m = map[preflightKey]*preflightEntry{}
 	}
-	if len(p.m) >= maxPreflights {
-		clear(p.m)
+	// PreflightCache::MayPurge drops 10 answers when a new one would make
+	// more than 1024.
+	if _, ok := p.m[key]; !ok && len(p.m) >= maxPreflights {
+		n := 0
+		for k := range p.m {
+			if n++; n > 10 {
+				break
+			}
+			delete(p.m, k)
+		}
 	}
 	p.m[key] = e
 }

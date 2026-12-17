@@ -1,0 +1,61 @@
+<!doctype html><meta charset=utf-8><title>preflight</title><body><script>
+const Q = new URLSearchParams(location.search).get('q');
+const C = `http://localhost:${Q}`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// go is what fetching u with init gives.
+async function go(name, u, init) {
+	try {
+		const r = await fetch(u, init);
+		return `${name}: ${r.status} ${await r.text()}`;
+	} catch (e) {
+		return `${name}: ${e.name}`;
+	}
+}
+const put = { method: 'PUT' };
+// long and longer are URLs of 1023 and 1024 characters.
+const pad = n => `${C}/p?k=long&maxage=60&pad=`.padEnd(n, 'x');
+const long = pad(1023), longer = pad(1024);
+async function first() {
+	const out = [];
+	out.push(await go('put', `${C}/p?k=put&maxage=60`, put));
+	out.push(await go('put again', `${C}/p?k=put&maxage=60`, put));
+	out.push(await go('put other url', `${C}/p?k=put&maxage=60&o=1`, put));
+	out.push(await go('delete', `${C}/p?k=put&maxage=60`, { method: 'DELETE' }));
+	out.push(await go('put after delete', `${C}/p?k=put&maxage=60`, put));
+	out.push(await go('put after delete again', `${C}/p?k=put&maxage=60`, put));
+	out.push(await go('header', `${C}/p?k=hdr&maxage=60&headers=x-a`, { headers: { 'x-a': '1' } }));
+	out.push(await go('header again', `${C}/p?k=hdr&maxage=60&headers=x-a`, { headers: { 'x-a': '1' } }));
+	out.push(await go('header refused', `${C}/p?k=hdr&maxage=60&headers=x-a`, { headers: { 'x-b': '1' } }));
+	out.push(await go('header after refusal', `${C}/p?k=hdr&maxage=60&headers=x-a`, { headers: { 'x-a': '1' } }));
+	out.push(await go('header after refusal again', `${C}/p?k=hdr&maxage=60&headers=x-a`, { headers: { 'x-a': '1' } }));
+	for (const [name, q] of [['no max-age', ''], ['max-age 0', '&maxage=0'], ['max-age -1', '&maxage=-1'], ['max-age junk', '&maxage=abc'],
+		['max-age 1.5', '&maxage=1.5'], ['max-age huge', '&maxage=99999999999999999999']]) {
+		out.push(await go(name, `${C}/p?k=${encodeURIComponent(name)}${q}`, put));
+		out.push(await go(name + ' again', `${C}/p?k=${encodeURIComponent(name)}${q}`, put));
+	}
+	out.push(await go('max-age 1', `${C}/p?k=one&maxage=1`, put));
+	out.push(await go('max-age 1 at once', `${C}/p?k=one&maxage=1`, put));
+	await sleep(1200);
+	out.push(await go('max-age 1 later', `${C}/p?k=one&maxage=1`, put));
+	out.push(await go('url of 1023', long, put));
+	out.push(await go('url of 1023 again', long, put));
+	out.push(await go('url of 1024', longer, put));
+	out.push(await go('url of 1024 again', longer, put));
+	const cred = `${C}/p?k=cred&maxage=60&acao=echo&acac=true`;
+	out.push(await go('omit', cred, { ...put, credentials: 'omit' }));
+	out.push(await go('include after omit', cred, { ...put, credentials: 'include' }));
+	out.push(await go('include again', cred, { ...put, credentials: 'include' }));
+	out.push(await go('omit after include', cred, { ...put, credentials: 'omit' }));
+	return out;
+}
+// again is what a document fetches after first ran in another.
+async function again() {
+	const out = [];
+	out.push(await go('put', `${C}/p?k=put&maxage=60`, put));
+	out.push(await go('header', `${C}/p?k=hdr&maxage=60&headers=x-a`, { headers: { 'x-a': '1' } }));
+	out.push(await go('max-age huge', `${C}/p?k=${encodeURIComponent('max-age huge')}&maxage=99999999999999999999`, put));
+	out.push(await go('url of 1023', long, put));
+	out.push(await go('include', `${C}/p?k=cred&maxage=60&acao=echo&acac=true`, { ...put, credentials: 'include' }));
+	return out;
+}
+</script>

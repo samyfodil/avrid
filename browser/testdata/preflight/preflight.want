@@ -1,0 +1,150 @@
+first [
+ put: 200 PUT put
+ put again: 200 PUT put
+ put other url: 200 PUT put
+ delete: TypeError
+ put after delete: 200 PUT put
+ put after delete again: 200 PUT put
+ header: 200 GET hdr
+ header again: 200 GET hdr
+ header refused: TypeError
+ header after refusal: 200 GET hdr
+ header after refusal again: 200 GET hdr
+ no max-age: 200 PUT no max-age
+ no max-age again: 200 PUT no max-age
+ max-age 0: 200 PUT max-age 0
+ max-age 0 again: 200 PUT max-age 0
+ max-age -1: 200 PUT max-age -1
+ max-age -1 again: 200 PUT max-age -1
+ max-age junk: 200 PUT max-age junk
+ max-age junk again: 200 PUT max-age junk
+ max-age 1.5: 200 PUT max-age 1.5
+ max-age 1.5 again: 200 PUT max-age 1.5
+ max-age huge: 200 PUT max-age huge
+ max-age huge again: 200 PUT max-age huge
+ max-age 1: 200 PUT one
+ max-age 1 at once: 200 PUT one
+ max-age 1 later: 200 PUT one
+ url of 1023: 200 PUT long
+ url of 1023 again: 200 PUT long
+ url of 1024: 200 PUT long
+ url of 1024 again: 200 PUT long
+ omit: 200 PUT cred
+ include after omit: 200 PUT cred
+ include again: 200 PUT cred
+ omit after include: 200 PUT cred
+]
+first seen [
+ C OPTIONS /p?k=put acrm=PUT acrh=-
+ C PUT /p?k=put
+ C PUT /p?k=put
+ C OPTIONS /p?k=put acrm=PUT acrh=-
+ C PUT /p?k=put
+ C OPTIONS /p?k=put acrm=DELETE acrh=-
+ C OPTIONS /p?k=put acrm=PUT acrh=-
+ C PUT /p?k=put
+ C PUT /p?k=put
+ C OPTIONS /p?k=hdr acrm=GET acrh=x-a
+ C GET /p?k=hdr
+ C GET /p?k=hdr
+ C OPTIONS /p?k=hdr acrm=GET acrh=x-b
+ C OPTIONS /p?k=hdr acrm=GET acrh=x-a
+ C GET /p?k=hdr
+ C GET /p?k=hdr
+ C OPTIONS /p?k=no max-age acrm=PUT acrh=-
+ C PUT /p?k=no max-age
+ C PUT /p?k=no max-age
+ C OPTIONS /p?k=max-age 0 acrm=PUT acrh=-
+ C PUT /p?k=max-age 0
+ C OPTIONS /p?k=max-age 0 acrm=PUT acrh=-
+ C PUT /p?k=max-age 0
+ C OPTIONS /p?k=max-age -1 acrm=PUT acrh=-
+ C PUT /p?k=max-age -1
+ C OPTIONS /p?k=max-age -1 acrm=PUT acrh=-
+ C PUT /p?k=max-age -1
+ C OPTIONS /p?k=max-age junk acrm=PUT acrh=-
+ C PUT /p?k=max-age junk
+ C PUT /p?k=max-age junk
+ C OPTIONS /p?k=max-age 1.5 acrm=PUT acrh=-
+ C PUT /p?k=max-age 1.5
+ C PUT /p?k=max-age 1.5
+ C OPTIONS /p?k=max-age huge acrm=PUT acrh=-
+ C PUT /p?k=max-age huge
+ C PUT /p?k=max-age huge
+ C OPTIONS /p?k=one acrm=PUT acrh=-
+ C PUT /p?k=one
+ C PUT /p?k=one
+ C OPTIONS /p?k=one acrm=PUT acrh=-
+ C PUT /p?k=one
+ C OPTIONS /p?k=long acrm=PUT acrh=-
+ C PUT /p?k=long
+ C PUT /p?k=long
+ C OPTIONS /p?k=long acrm=PUT acrh=-
+ C PUT /p?k=long
+ C OPTIONS /p?k=long acrm=PUT acrh=-
+ C PUT /p?k=long
+ C OPTIONS /p?k=cred acrm=PUT acrh=-
+ C PUT /p?k=cred
+ C OPTIONS /p?k=cred acrm=PUT acrh=-
+ C PUT /p?k=cred
+ C PUT /p?k=cred
+ C PUT /p?k=cred
+]
+first console [
+ error Access to fetch at 'http://localhost:Q/p?k=put&maxage=60' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Method DELETE is not allowed by Access-Control-Allow-Methods in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to fetch at 'http://localhost:Q/p?k=hdr&maxage=60&headers=x-a' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: Request header field x-b is not allowed by Access-Control-Allow-Headers in preflight response.
+ error Failed to load resource: net::ERR_FAILED
+]
+same context [
+ put: 200 PUT put
+ header: 200 GET hdr
+ max-age huge: 200 PUT max-age huge
+ url of 1023: 200 PUT long
+ include: 200 PUT cred
+]
+same context seen [
+ C PUT /p?k=put
+ C GET /p?k=hdr
+ C PUT /p?k=max-age huge
+ C PUT /p?k=long
+ C PUT /p?k=cred
+]
+other top-level site [
+ put: 200 PUT put
+ header: 200 GET hdr
+ max-age huge: 200 PUT max-age huge
+ url of 1023: 200 PUT long
+ include: 200 PUT cred
+]
+other top-level site seen [
+ C OPTIONS /p?k=put acrm=PUT acrh=-
+ C PUT /p?k=put
+ C OPTIONS /p?k=hdr acrm=GET acrh=x-a
+ C GET /p?k=hdr
+ C OPTIONS /p?k=max-age huge acrm=PUT acrh=-
+ C PUT /p?k=max-age huge
+ C OPTIONS /p?k=long acrm=PUT acrh=-
+ C PUT /p?k=long
+ C OPTIONS /p?k=cred acrm=PUT acrh=-
+ C PUT /p?k=cred
+]
+other context [
+ put: 200 PUT put
+ header: 200 GET hdr
+ max-age huge: 200 PUT max-age huge
+ url of 1023: 200 PUT long
+ include: 200 PUT cred
+]
+other context seen [
+ C OPTIONS /p?k=put acrm=PUT acrh=-
+ C PUT /p?k=put
+ C OPTIONS /p?k=hdr acrm=GET acrh=x-a
+ C GET /p?k=hdr
+ C OPTIONS /p?k=max-age huge acrm=PUT acrh=-
+ C PUT /p?k=max-age huge
+ C OPTIONS /p?k=long acrm=PUT acrh=-
+ C PUT /p?k=long
+ C OPTIONS /p?k=cred acrm=PUT acrh=-
+ C PUT /p?k=cred
+]

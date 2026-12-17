@@ -604,7 +604,11 @@ reaching the routes or the server, and `Route.Fulfill` of a cross-origin request
 route sets the header itself. A response CORS blocks fails the request, and the page's console
 gets Chrome's lines for it. `TestCORSChrome` checks `fetch`, `XMLHttpRequest`,
 `EventSource` and elements' loads, through redirects and with routes, against Chrome 143 through
-Playwright 1.58, in process and in a child process.
+Playwright 1.58, in process and in a child process. A context's pages share the answers to
+preflights, as Chrome's profile does: kept by the origin asking, the URL and the sites of the
+top-level document and of the frame asking, for their `Access-Control-Max-Age` (5 seconds without
+one, 2 hours at most), none for a URL of 1024 bytes or more, and dropped once one has expired or
+does not allow a request; `TestPreflightCacheChrome` checks which requests Chrome 143 asks again.
 
 A context's pages share an HTTP cache, kept in memory as Chrome keeps the one of a Playwright
 context: responses to GET requests, by the sites of the top-level document and of the frame that
