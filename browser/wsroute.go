@@ -308,7 +308,7 @@ type mockSocket struct {
 	// written, which emu keeps in the order they came.
 	later    []socketEvent
 	batching bool
-	emu   sync.Mutex
+	emu      sync.Mutex
 }
 
 // A serverSocket is the socket of a mockSocket to the server.
