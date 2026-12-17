@@ -22,6 +22,8 @@ type tokens struct {
 type applier struct {
 	page     uint8 // the root element's Scheme, which the highlight colors follow
 	colorSet bool  // color was declared
+	// colorCurrent is set when color was declared currentcolor.
+	colorCurrent bool
 	// last, if not nil, gets the color the applier read last, as Blink
 	// keeps it, and exacts holds the exact colors of the style's
 	// properties, in the order of their Prop.
@@ -217,7 +219,7 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		} else {
 			a.noteExact(ExactText, false)
 		}
-		s.Color, a.colorSet = c, true
+		s.Color, a.colorSet, a.colorCurrent = c, true, current
 		return true
 	case pBackgroundColor:
 		c, current, ok := l.color(&r)

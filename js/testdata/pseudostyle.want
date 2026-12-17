@@ -194,6 +194,18 @@ sv5 undefined color=rgb(1, 2, 3)
 sv6 undefined color=rgb(1, 2, 3)
 sv7 undefined color=rgb(1, 2, 3)
 sv8 undefined color=rgb(0, 0, 0)
+cp "::selection" color=rgb(0, 0, 255)|background-color=rgb(255, 255, 0)
+cpc "::selection" color=rgb(128, 128, 0)|background-color=rgb(255, 255, 0)
+cq "::selection" color=rgb(0, 0, 255)|background-color=rgba(0, 0, 0, 0)
+cqc "::selection" color=rgb(128, 128, 0)|background-color=rgba(0, 0, 0, 0)
+cr "::selection" color=rgb(0, 128, 128)|background-color=rgba(0, 0, 0, 0)
+crc "::selection" color=rgb(0, 255, 0)|background-color=rgba(0, 0, 0, 0)
+crcc "::selection" color=rgb(0, 0, 128)|background-color=rgb(255, 192, 203)
+cs "::selection" color=rgb(255, 0, 0)|background-color=rgba(0, 0, 0, 0)
+csc "::selection" color=rgb(0, 255, 0)|background-color=rgba(0, 0, 0, 0)
+cscc "::selection" color=rgb(0, 0, 128)|background-color=rgba(0, 0, 0, 0)
+ctt "::selection" color=rgb(0, 128, 128)|background-color=rgba(0, 0, 0, 0)
+cttc "::selection" color=rgb(0, 255, 0)|background-color=rgba(0, 0, 0, 0)
 ct1 undefined content=normal
 ct1 "::before" content="\"q\\\a b"
 ct1 "::after" content=none

@@ -43,11 +43,16 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 		// Blink's first letter inherits from the first line it is on.
 		pst = c.style(fl)
 	}
+	own := pst.Color
 	if css.Highlight(kind) {
 		pst = c.highlightParent(pst)
 	}
 	c.cascade(n, pst, kind, &f)
 	s, a := &c.out, &c.app
+	if css.Highlight(kind) && a.colorSet && a.colorCurrent {
+		// A highlight's currentcolor is its originating element's color.
+		s.Color = own
+	}
 	// Blink's ComputedStyleUtils::ValueForContentData: content that
 	// generates no box of a ::before or ::after is none, and none is
 	// normal but for a ::marker.
@@ -134,13 +139,16 @@ func (k *Computer) PseudoCustom(d *dom.Document, n dom.Ref, kind uint8, name str
 // highlight is what of a highlight's style, such as a ::selection's, the
 // same highlight of a descendant inherits, in Blink's highlight
 // inheritance: its color, and background color, text shadow and
-// decoration lines though they are not inherited properties.
+// decoration lines though they are not inherited properties. Its color is
+// current when it is currentcolor, declared or by default, which each
+// originating element resolves to its own color.
 type highlight struct {
-	set    bool
-	deco   uint8
-	color  uint32
-	bg     uint32
-	shadow pagemem.Ref
+	set     bool
+	current bool
+	deco    uint8
+	color   uint32
+	bg      uint32
+	shadow  pagemem.Ref
 }
 
 // highlightOf makes c.hl the style of highlight kind the descendants of
@@ -154,14 +162,23 @@ func (c *computer) highlightOf(e dom.Ref, kind uint8) {
 	c.hidden = true
 	c.cascade(e, c.highlightParent(c.style(r)), kind, &f)
 	c.hidden = false
-	o := &c.out
-	c.hl = highlight{set: true, deco: o.Deco, color: o.Color, bg: o.Background, shadow: o.TextShadow}
+	o, a := &c.out, &c.app
+	h := highlight{set: true, deco: o.Deco, color: o.Color, bg: o.Background, shadow: o.TextShadow}
+	switch {
+	case a.colorSet:
+		h.current = a.colorCurrent
+	case c.hl.set:
+		h.current = c.hl.current
+	default:
+		h.current = true
+	}
+	c.hl = h
 }
 
 // highlightParent is element style es with c.hl's color, the style a
 // highlight inherits from.
 func (c *computer) highlightParent(es *Style) *Style {
-	if !c.hl.set {
+	if !c.hl.set || c.hl.current {
 		return es
 	}
 	s := *es
