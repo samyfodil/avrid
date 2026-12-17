@@ -276,11 +276,12 @@ func (e *engine) ruby(n dom.Ref) (w, h, asc float32) {
 func (e *engine) shiftY(c0, c1 int, dy float32) { e.moveBy(c0, c1, 0, dy) }
 
 // rubyPair finds the rt ending the base segment that begins at start, and
-// the node after it.
+// the node after it. An rt with display: none makes no box, so the base
+// runs on past it, as Blink's box tree has it.
 func (e *engine) rubyPair(start dom.Ref) (rt, next dom.Ref) {
 	d := e.doc
 	for c := start; c != 0; c = d.Next(c) {
-		if d.IsHTML(c, dom.TagRt) {
+		if d.IsHTML(c, dom.TagRt) && e.style(e.aux(c)).Display != style.DisplayNone {
 			return c, d.Next(c)
 		}
 	}

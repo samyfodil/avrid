@@ -230,6 +230,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   balance` over `word-break: break-all` text can choose a break a glyph off Chrome's where
   kerning across it tips the balance. `text-wrap: balance` is off for a whole formatting context
   once a float is in it, and `width: min-content` on an inline block acts as `fit-content`.
+- A ruby is laid out as one box that lines do not break inside, where Chrome breaks lines in its
+  bases, and the rects of a ruby, of its `rt` and of an annotation's text are those of the
+  glyphs, where Chrome's span the base's line and the annotation's column.
 - Animated GIF, APNG and WebP images in a frame that loads a URL or `srcdoc` stay on their first
   frame, since such a frame's document is loaded again for each paint.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them

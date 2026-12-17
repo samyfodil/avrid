@@ -1,0 +1,8 @@
+load a, block 8 8 784 26, rt "xy" none, rt "z" center 25 8, "ab" 8 16 17.797 17, "cd" 25.797 16 16.906 17, after " after" 42.703 16 36.469 17
+load b, block 8 38 784 26, rt "xy" none, rt "zz" center 25 38, rt "q" none, "ab" 8 46 17.797 17, "cd" 25.797 46 16.906 17, "ef" 42.703 46 13.344 17, after " after" 56.047 46 36.469 17
+load c, block 8 68 784 18, rt "xy" none, rt "z" none, "ab" 8 68 17.797 17, "cd" 25.797 68 16.906 17, after " after" 42.703 68 36.469 17
+load d, block 8 90 784 26, rt "xy" center 17 90, rt "z" center 34 90, "ab" 8 98 17.797 17, "cd" 25.797 98 16.906 17, after " after" 42.703 98 36.469 17
+toggled a, block 8 8 784 26, rt "xy" center 17 8, rt "z" center 34 8, "ab" 8 16 17.797 17, "cd" 25.797 16 16.906 17, after " after" 42.703 16 36.469 17
+toggled b, block 8 38 784 26, rt "xy" none, rt "zz" center 25 38, rt "q" none, "ab" 8 46 17.797 17, "cd" 25.797 46 16.906 17, "ef" 42.703 46 13.344 17, after " after" 56.047 46 36.469 17
+toggled c, block 8 68 784 18, rt "xy" none, rt "z" none, "ab" 8 68 17.797 17, "cd" 25.797 68 16.906 17, after " after" 42.703 68 36.469 17
+toggled d, block 8 90 784 26, rt "xy" none, rt "z" center 25 90, "ab" 8 98 17.797 17, "cd" 25.797 98 16.906 17, after " after" 42.703 98 36.469 17

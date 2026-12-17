@@ -1,0 +1,28 @@
+<!doctype html>
+<style>body{margin:8px;font:16px sans-serif} div{margin:4px 0} .none rt.n{display:none}</style>
+<div><ruby id=a>ab<rt hidden>xy</rt>cd<rt>z</rt></ruby> after</div>
+<div class=none><ruby id=b>ab<rt class=n>xy</rt>cd<rt>zz</rt>ef<rt class=n>q</rt></ruby> after</div>
+<div><ruby id=c>ab<rt hidden>xy</rt>cd<rt hidden>z</rt></ruby> after</div>
+<div><ruby id=d>ab<rt>xy</rt>cd<rt>z</rt></ruby> after</div>
+<script>
+const log = [];
+window.result = () => log.join('\n');
+const r = e => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(v => +v.toFixed(3)).join(' '); };
+const report = label => {
+  for (const id of ['a', 'b', 'c', 'd']) {
+    const ruby = document.getElementById(id);
+    const text = n => { const g = document.createRange(); g.selectNodeContents(n); return '"' + n.textContent + '" ' + r(g); };
+    const parts = [id, 'block ' + r(ruby.parentElement)];
+    // Chrome's rects of an annotation's text span its column; avrid's
+    // span its glyphs. Both center them, so the center is compared.
+    for (const rt of ruby.querySelectorAll('rt')) { const g = document.createRange(); g.selectNodeContents(rt); const b = g.getBoundingClientRect(); parts.push('rt "' + rt.textContent + '" ' + (b.width ? 'center ' + Math.round(b.x + b.width / 2) + ' ' + b.y : 'none')); }
+    for (const n of ruby.childNodes) if (n.nodeType == 3) parts.push(text(n));
+    if (ruby.nextSibling) parts.push('after ' + text(ruby.nextSibling));
+    log.push(label + ' ' + parts.join(', '));
+  }
+};
+report('load');
+document.querySelector('#d rt').hidden = true;
+document.querySelector('#a rt[hidden]').hidden = false;
+report('toggled');
+</script>

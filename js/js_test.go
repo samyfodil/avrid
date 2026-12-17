@@ -2655,6 +2655,12 @@ func TestLayoutUnits(t *testing.T) { chromeDrive(t, "layoutunits") }
 // against Chrome 143's in testdata/wordbreakstyle.html.
 func TestWordBreakStyle(t *testing.T) { chromeDrive(t, "wordbreakstyle") }
 
+// TestRubyHiddenRt checks ruby whose rt elements are display: none, by
+// the hidden attribute or a rule, on load and toggled, against Chrome
+// 143's: such an rt makes no box, so the base text on either side of it
+// is one base.
+func TestRubyHiddenRt(t *testing.T) { chromeDrive(t, "rubyhidden") }
+
 // TestWordBreak checks where lines break, and the min-content widths
 // they give blocks, inline-blocks, flex and grid items and table cells,
 // under overflow-wrap and word-break, against Chrome 143's in
