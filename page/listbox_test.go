@@ -339,3 +339,51 @@ func TestListBoxDarkChrome(t *testing.T) {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestListBoxDragChrome drags the mouse across the options of a select
+// multiple and of a list box, clear of the edges where Chrome scrolls them
+// as it goes, and checks the options selected, input and change and focus
+// after each move, and the pixels, against Chrome 143's
+// (zz_loc/lbdrag.mjs).
+func TestListBoxDragChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxinput", "listboxdrag")
+	counts := map[string]*[2]int{}
+	for _, id := range []string{"m", "w"} {
+		c := &[2]int{}
+		counts[id] = c
+		n := p.ElementByID(id)
+		n.AddEventListener("input", func(*Event) { c[0]++ }, ListenerOptions{})
+		n.AddEventListener("change", func(*Event) { c[1]++ }, ListenerOptions{})
+	}
+	for _, c := range []struct {
+		id   string
+		x    float64
+		ys   []float64
+		want []string
+	}{
+		{"m", 90, []float64{36, 50, 36, 52}, []string{"1 0 0/0 m", "1,2 0 0/0 m", "1 0 0/0 m", "1,2 0 0/0 m", "1,2 0 1/1 m"}},
+		{"w", 171, []float64{36, 50, 40}, []string{"1 0 0/0 w", "2 0 0/0 w", "1 0 0/0 w", "1 0 1/1 w"}},
+	} {
+		for i, y := range c.ys {
+			p.MouseMove(c.x, y, Mods{})
+			if i == 0 {
+				p.MouseDown(c.x, y, 0, 1, Mods{})
+			}
+			if got := listBoxState(p, c.id, counts); got != c.want[i] {
+				t.Errorf("#%s at %v: %q, Chrome %q", c.id, y, got, c.want[i])
+			}
+		}
+		y := c.ys[len(c.ys)-1]
+		p.MouseUp(c.x, y, 0, Mods{})
+		if got, want := listBoxState(p, c.id, counts), c.want[len(c.want)-1]; got != want {
+			t.Errorf("#%s released: %q, Chrome %q", c.id, got, want)
+		}
+	}
+	p.MouseMove(400, 150, Mods{})
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}

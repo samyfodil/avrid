@@ -1630,6 +1630,9 @@ func (p *Page) MouseMove(x, y float64, m Mods) {
 	if p.events.docSelecting && p.events.held&1 != 0 && p.onEdit != nil {
 		p.onEdit(p.events.down.orZero(), "drag", editPoint(p.events.down, x, y))
 	}
+	if s := p.listHeld; !s.IsZero() && p.events.held&1 != 0 {
+		p.listDrag(s, x, y)
+	}
 	if c, n, fx, fy := p.frameAt(x, y); c != nil {
 		p.moveOver(p.pointerAt(n), x, y, -1, m)
 		p.notePart(Node{}, x, y)

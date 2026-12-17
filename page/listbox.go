@@ -1,6 +1,7 @@
 package page
 
 import (
+	"math"
 	"runtime"
 	"slices"
 
@@ -328,21 +329,14 @@ func (p *Page) listPress(t Node, x, y float64, m Mods) {
 		s = d.OwnerSelect(s)
 	}
 	b := p.listOf(s)
-	k := p.scrollerOf(s)
-	if b == nil || k == nil || k.Rows[1] <= 0 || css.Disabled(d, s) {
+	if b == nil || css.Disabled(d, s) {
 		return
 	}
 	// Its handler focuses it with no focus type, which shows the focus
 	// ring as a focus from the mouse does not.
 	p.setFocus(p.node(s), true)
-	_, py := p.port(k)
-	row := int((float32(y-float64(py)+float64(k.Top)) - k.Rows[0]) / k.Rows[1])
-	opts := slices.Clone(p.options(p.node(s), false))
-	if y < float64(py) || row < 0 || row >= len(opts) {
-		return
-	}
-	o := p.node(opts[row])
-	if d.OptionDisabled(o.ref()) {
+	o, opts := p.optionAt(s, x, y)
+	if o.IsZero() || d.OptionDisabled(o.ref()) {
 		return
 	}
 	p.listHeld = p.node(s)
@@ -366,4 +360,43 @@ func (p *Page) listPress(t Node, x, y float64, m Mods) {
 	}
 	b.end = o
 	p.selectRange(s, b, opts, b.anchor, !toggle)
+}
+
+// optionAt is the option of list box s whose row is at page point (x, y)
+// in its scrollport, if any, and its options.
+func (p *Page) optionAt(s dom.Ref, x, y float64) (Node, []dom.Ref) {
+	k := p.scrollerOf(s)
+	if k == nil || k.Rows[1] <= 0 {
+		return Node{}, nil
+	}
+	px, py := p.port(k)
+	x, y = x-float64(px), y-float64(py)
+	row := math.Floor(float64((float32(y) + float32(k.Top) - k.Rows[0]) / k.Rows[1]))
+	opts := slices.Clone(p.options(p.node(s), false))
+	if x < 0 || x >= float64(k.W) || y < 0 || y >= float64(k.H) || row < 0 || row >= float64(len(opts)) {
+		return Node{}, opts
+	}
+	return p.node(opts[int(row)]), opts
+}
+
+// listDrag selects, as the mouse held from a press on an option of list
+// box t moves to (x, y), as Blink's ListBoxSelectType does: in a select
+// multiple the options from the anchor to the one there, keeping the
+// others as they were, or else that option alone.
+func (p *Page) listDrag(t Node, x, y float64) {
+	s := t.ref()
+	b := p.listOf(s)
+	o, opts := p.optionAt(s, x, y)
+	if b == nil || o.IsZero() || css.Disabled(p.doc, s) {
+		return
+	}
+	if _, multiple := p.doc.Attr(s, "multiple"); multiple {
+		if !b.anchor.IsZero() && slices.Index(opts, b.anchor.ref()) >= 0 {
+			b.end = o
+			p.selectRange(s, b, opts, b.anchor, false)
+		}
+		return
+	}
+	b.anchor, b.end, b.cached = o, o, p.selectedStates(s)
+	p.selectRange(s, b, opts, b.anchor, true)
 }
