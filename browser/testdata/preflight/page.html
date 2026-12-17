@@ -56,6 +56,9 @@ async function again() {
 	out.push(await go('max-age huge', `${C}/p?k=${encodeURIComponent('max-age huge')}&maxage=99999999999999999999`, put));
 	out.push(await go('url of 1023', long, put));
 	out.push(await go('include', `${C}/p?k=cred&maxage=60&acao=echo&acac=true`, { ...put, credentials: 'include' }));
+	const w = new Worker(`/w.js?q=${Q}`);
+	out.push(await new Promise(r => (w.onmessage = e => r(e.data))));
+	w.terminate();
 	return out;
 }
 </script>

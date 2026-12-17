@@ -56,6 +56,9 @@ func TestPreflightCacheChrome(t *testing.T) {
 		case "/":
 			send(200, "text/html", page)
 			return
+		case "/w.js":
+			send(200, "text/javascript", []byte("fetch('http://localhost:"+Q+"/p?k=put&maxage=60', { method: 'PUT' }).then(r => r.text()).then(t => postMessage('worker: ' + t), e => postMessage('worker: ' + e.name));"))
+			return
 		case "/frame":
 			send(200, "text/html", []byte(`<iframe name=f src="http://127.0.0.1:`+P+`/?q=`+Q+`"></iframe>`))
 			return

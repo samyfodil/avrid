@@ -102,6 +102,7 @@ same context [
  max-age huge: 200 PUT max-age huge
  url of 1023: 200 PUT long
  include: 200 PUT cred
+ worker: PUT put
 ]
 same context seen [
  C PUT /p?k=put
@@ -109,6 +110,7 @@ same context seen [
  C PUT /p?k=max-age huge
  C PUT /p?k=long
  C PUT /p?k=cred
+ C PUT /p?k=put
 ]
 other top-level site [
  put: 200 PUT put
@@ -116,6 +118,7 @@ other top-level site [
  max-age huge: 200 PUT max-age huge
  url of 1023: 200 PUT long
  include: 200 PUT cred
+ worker: PUT put
 ]
 other top-level site seen [
  C OPTIONS /p?k=put acrm=PUT acrh=-
@@ -128,6 +131,7 @@ other top-level site seen [
  C PUT /p?k=long
  C OPTIONS /p?k=cred acrm=PUT acrh=-
  C PUT /p?k=cred
+ C PUT /p?k=put
 ]
 other context [
  put: 200 PUT put
@@ -135,6 +139,7 @@ other context [
  max-age huge: 200 PUT max-age huge
  url of 1023: 200 PUT long
  include: 200 PUT cred
+ worker: PUT put
 ]
 other context seen [
  C OPTIONS /p?k=put acrm=PUT acrh=-
@@ -147,4 +152,5 @@ other context seen [
  C PUT /p?k=long
  C OPTIONS /p?k=cred acrm=PUT acrh=-
  C PUT /p?k=cred
+ C PUT /p?k=put
 ]
