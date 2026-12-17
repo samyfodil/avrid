@@ -194,6 +194,17 @@ sv5 undefined color=rgb(1, 2, 3)
 sv6 undefined color=rgb(1, 2, 3)
 sv7 undefined color=rgb(1, 2, 3)
 sv8 undefined color=rgb(0, 0, 0)
+sv9 undefined color=rgb(1, 2, 3)
+sv10 undefined color=rgb(0, 0, 0)
+sv11 undefined color=rgb(1, 2, 3)
+sv12 undefined color=rgb(1, 2, 3)
+shs ::before "b"|rgb(1, 2, 3)|rgba(0, 0, 0, 0)|5px
+shs ::after "a"|rgb(0, 0, 0)|rgba(0, 0, 0, 0)|auto
+shs ::selection normal|rgb(0, 0, 0)|rgb(4, 5, 6)|auto
+shs ::first-line normal|rgb(7, 8, 9)|rgba(0, 0, 0, 0)|auto
+shp ::before "s"|rgb(9, 9, 9)|rgba(0, 0, 0, 0)|auto
+shp ::marker normal|rgb(1, 1, 1)|rgba(0, 0, 0, 0)|auto
+shp ::after none|rgb(0, 0, 0)|rgba(0, 0, 0, 0)|auto
 tc1 undefined display=block|width=304px|height=74px
 tc1 "::before" display=table-cell|width=33px|height=20px
 tc1 "::after" display=table-cell|width=10.1406px|height=30px

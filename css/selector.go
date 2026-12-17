@@ -1,6 +1,7 @@
 package css
 
 import (
+	"slices"
 	"unsafe"
 
 	"github.com/samyfodil/avrid/dom"
@@ -464,13 +465,18 @@ func (sp *selParser) compound(afterPseudo bool) (spec uint32, pseudo uint8, ok b
 					return 0, 0, false
 				}
 				p.i += 2
+				slotted := p.peek() == Function && equalFold(Text(p.mem, &p.t[p.i]), "slotted")
 				if s, ok, done := sp.shadowPart(); done {
 					if !ok {
 						return 0, 0, false
 					}
 					sp.tail = true
 					sp.typed = true
-					return addSpec(spec, s), 0, true
+					ps, ok := sp.afterShadow(slotted)
+					if ps != 0 {
+						s += specC
+					}
+					return addSpec(spec, s), ps, ok
 				}
 				ps, ok := sp.pseudoElement()
 				if !ok {
@@ -679,6 +685,52 @@ func (sp *selParser) shadowPart() (spec uint32, ok, done bool) {
 	}
 	return specC, n > 0 && p.peek() == EOF, true
 }
+
+// afterShadow reads the pseudo-element that may follow ::part() or
+// ::slotted(), 0 if none: after ::part() any but those two, after
+// ::slotted() only the tree-abiding ones Blink allows, and either may be
+// a ::before or ::after followed by ::marker, which matches nothing.
+func (sp *selParser) afterShadow(slotted bool) (uint8, bool) {
+	p := &sp.parser
+	if p.peek() != Colon {
+		return 0, true
+	}
+	var ps uint8
+	switch {
+	case p.kind(p.i+1) == Colon:
+		p.i += 2
+		if p.peek() != Ident && p.peek() != Function {
+			return 0, false
+		}
+		name := Text(p.mem, &p.t[p.i])
+		if p.peek() == Function && (slotted || equalFold(name, "part") || equalFold(name, "slotted")) ||
+			slotted && !slices.ContainsFunc(slottedPseudoElements[:], func(n string) bool { return equalFold(name, n) }) {
+			return 0, false
+		}
+		k, ok := sp.pseudoElement()
+		if !ok {
+			return 0, false
+		}
+		ps = k
+	case p.kind(p.i+1) == Ident:
+		ps = legacyPseudoElement(Text(p.mem, &p.t[p.i+1]))
+		if ps == 0 || slotted && ps != PseudoBefore && ps != PseudoAfter {
+			return 0, false
+		}
+		p.i += 2
+	default:
+		return 0, false
+	}
+	if (ps == PseudoBefore || ps == PseudoAfter) && p.peek() == Colon && p.kind(p.i+1) == Colon &&
+		p.kind(p.i+2) == Ident && equalFold(Text(p.mem, &p.t[p.i+2]), "marker") {
+		p.i += 3
+		ps = PseudoOther
+	}
+	return ps, true
+}
+
+var slottedPseudoElements = [...]string{"before", "after", "marker", "placeholder", "file-selector-button",
+	"backdrop", "details-content", "checkmark", "picker-icon", "view-transition"}
 
 func (sp *selParser) pseudoElement() (uint8, bool) {
 	p := &sp.parser
