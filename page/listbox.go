@@ -16,11 +16,11 @@ import (
 // selection when it was anchored, and the selection when change last
 // fired.
 type listBox struct {
-	anchor, end Node
-	state       bool
-	nonContig   bool
-	cached      []bool
-	last        []bool
+	anchor, end, ring Node
+	state             bool
+	nonContig         bool
+	cached            []bool
+	last              []bool
 }
 
 // listOf is the state of list box s, nil if s is not one, made with the
@@ -234,7 +234,22 @@ func (p *Page) listKey(t Node, key string, m Mods) bool {
 		p.selectRange(s, b, opts, b.anchor, deselect)
 		p.listChanged(t, b)
 	}
+	p.ringEnd(s, b)
 	return true
+}
+
+// ringEnd has b's end show the focus ring in select multiple s while its
+// selection is not contiguous, as Blink's UpdateMultiSelectFocus.
+func (p *Page) ringEnd(s dom.Ref, b *listBox) {
+	r := Node{}
+	if _, multiple := p.doc.Attr(s, "multiple"); !multiple {
+		return
+	} else if b.nonContig && !p.doc.OptionDisabled(b.end.ref()) {
+		r = b.end
+	}
+	if r != b.ring {
+		b.ring, p.dirty = r, true
+	}
 }
 
 // selectRange sets the options from b's anchor, or from one option, to
@@ -255,6 +270,7 @@ func (p *Page) selectRange(s dom.Ref, b *listBox, opts []dom.Ref, from Node, des
 			p.setSelected(o, b.cached[k])
 		}
 	}
+	p.ringEnd(s, b)
 	p.showOption(s, p.activeEnd(s, b))
 }
 

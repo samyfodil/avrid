@@ -1262,7 +1262,7 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 		show = e.res.ShowOption[n]
 		_, scrolled = e.res.Scrolls[n]
 	}
-	k, row, first := 0, -1, -1
+	k, row, first, ring := 0, -1, -1, -1
 	var group dom.Ref
 	e.options(n, func(o dom.Ref, text []byte, sel bool) {
 		// An optgroup takes a row of its own, its label in bold, before
@@ -1317,11 +1317,22 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 		if o == show && show != 0 {
 			row = k
 		}
+		if e.res != nil && o == e.res.RingOption {
+			ring = k
+		}
 		c0 := e.list.Cmds.Len()
 		e.rowText(e.cased(text, ts), ts, cx, cw, top+half+a, indent)
 		e.clip(c0, cx, cy, cx+cw, cy+mul(float32(k+1), lh))
 		k++
 	})
+	if ring >= 0 && n == e.focus && e.doc.FocusVisible {
+		// html.css's outline: auto 1px -webkit-focus-ring-color with
+		// outline-offset: -1px on the option.
+		t := *s
+		t.Border = [4]float32{}
+		top := cy + mul(float32(ring), lh)
+		e.focusRing(&t, &style.Ext{OutlineOffset: -1}, 0xff101010, snap(cx), snap(top), snap(cx+cw), snap(top+lh), &[4][2]float32{})
+	}
 	bs.extent = mul(float32(k), lh)
 	c := e.list.Cmds.At(int(bs.clipAt))
 	c.X, c.Y = snap(px), snap(py)

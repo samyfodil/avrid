@@ -517,3 +517,53 @@ func TestListBoxDisabledChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestListBoxRingChrome moves the active option of a select multiple off
+// its selection with Control and the arrow keys, which rings it, toggles
+// it, and clicks another option, which the ring follows while the
+// selection is not contiguous, and checks the selection, focus, scrollTop
+// and pixels against Chrome 143's (zz_loc/lbring.mjs, lbring2.mjs).
+func TestListBoxRingChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxinput", "listboxring")
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	press := func(key string, ctrl bool) {
+		p.KeyDown(key, "", Mods{Ctrl: ctrl})
+		p.KeyUp(key, "", Mods{Ctrl: ctrl})
+	}
+	press("Tab", false)
+	press("Tab", false)
+	press("ArrowDown", false)
+	press("ArrowDown", true)
+	press("ArrowDown", true)
+	check := func(want image.Image, state string) {
+		t.Helper()
+		if got := listBoxState(p, "m", nil); got != state {
+			t.Errorf("#m: %q, Chrome %q", got, state)
+		}
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		if n, at := unlikePixels(p.Image(), want); n > 0 {
+			t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+		}
+	}
+	check(want, "0 0 m")
+	press(" ", true)
+	press("ArrowDown", true)
+	p.MouseMove(90, 36, Mods{})
+	p.MouseDown(90, 36, 0, 1, Mods{})
+	p.MouseUp(90, 36, 0, Mods{})
+	p.MouseMove(400, 150, Mods{})
+	f, err := os.Open("testdata/controls/listboxring2.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err = png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(want, "1 0 m")
+}

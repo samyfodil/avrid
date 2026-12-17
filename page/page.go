@@ -1011,6 +1011,10 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 			res.Flat = p.flat
 		}
 		res.Scrolls, res.ShowOption, res.Look = p.scrolls, p.showOpts, p.vbar.boxLook()
+		res.RingOption = 0
+		if b := p.lists[p.doc.Focus]; b != nil && p.doc.Focused {
+			res.RingOption = b.ring.ref()
+		}
 		res.Spin = layout.SpinPress{Box: p.events.spinning.ref(), Down: p.events.spinDown}
 		res.Part = p.partLook()
 		res.Shown, res.Remembered = p.content.shown, p.content.sizes

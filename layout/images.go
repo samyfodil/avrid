@@ -84,6 +84,9 @@ type Resources struct {
 	// ShowOption is the option each list box scrolls to show, as Blink's
 	// ListBoxSelectType::ScrollToOption does.
 	ShowOption map[dom.Ref]dom.Ref
+	// RingOption is the option of the focused list box that shows the
+	// focus ring, as Blink's :-internal-multi-select-focus matches it.
+	RingOption dom.Ref
 	// Shown are the boxes with content-visibility: auto near enough the
 	// viewport to lay out their contents; the others skip them. Remembered
 	// are the content box sizes of the boxes last laid out with their
