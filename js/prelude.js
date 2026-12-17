@@ -2998,6 +2998,7 @@ class Element extends Node {
 	matches(sel) { return call(h.matches, ref(this), String(sel)); }
 	webkitMatchesSelector(sel) { return this.matches(sel); }
 	closest(sel) { return wrap(call(h.closest, ref(this), String(sel))); }
+	computedStyleMap() { return S.typedomModule().computedStyleMap(this); }
 	getBoundingClientRect() {
 		const b = h.bounds(ref(this));
 		return b ? new DOMRect(b[0], b[1], b[2], b[3]) : new DOMRect();
@@ -3659,6 +3660,7 @@ class HTMLElement extends Element {
 		return s;
 	}
 	set style(v) { this.setAttribute('style', v); }
+	get attributeStyleMap() { return S.typedomModule().attributeStyleMap(this); }
 	get dataset() {
 		let d = datasets.get(this);
 		if (!d) datasets.set(this, d = datasetProxy(this));
@@ -3834,6 +3836,7 @@ for (const p of ['role', 'ariaAtomic', 'ariaAutoComplete', 'ariaBrailleLabel', '
 
 class SVGElement extends Element {
 	get style() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style').get.call(this); }
+	get attributeStyleMap() { return S.typedomModule().attributeStyleMap(this); }
 	get dataset() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'dataset').get.call(this); }
 	focus(options = undefined) { h.focus(ref(this), focusOptions('SVGElement', options)); }
 	blur() { h.blur(ref(this)); }
@@ -3844,6 +3847,7 @@ class SVGElement extends Element {
 class MathMLElement extends Element {
 	get style() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style').get.call(this); }
 	set style(v) { this.setAttribute('style', v); }
+	get attributeStyleMap() { return S.typedomModule().attributeStyleMap(this); }
 	get dataset() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'dataset').get.call(this); }
 	focus(options = undefined) { h.focus(ref(this), focusOptions('MathMLElement', options)); }
 	blur() { h.blur(ref(this)); }
@@ -11810,6 +11814,18 @@ return {
 	api: {
 		DOMException, QuotaExceededError, Event, EventTarget, Element, Node, Document, DOMRect, document, setTimer, clearTimer, reportError, eventHandlers, builtins, onListen, accessors, unforgeable, shared: S,
 		illegal, below, interfaceOf, needs, platform, fileList, listFiles, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, DOMQuad,
+		// typedomHost is what CSS Typed OM reads and writes styles with.
+		typedomHost: {
+			declarations, setDeclarations, expanded, isShorthand, longhands, propName,
+			isProperty: p => h.isProperty(p),
+			shorthandValue: (m, p) => h.declValue(flat(m), p),
+			mathText: s => h.mathText(s),
+			computedValue: (el, p) => h.computedValue(ref(el), p),
+			customProperties: el => {
+				const s = h.customProperties(ref(el));
+				return s ? s.split(' ') : [];
+			},
+		},
 		setEventClass(f) { eventClass = f; },
 		// interfacesMade notes the window's interfaces made, those on it.
 		interfacesMade() {

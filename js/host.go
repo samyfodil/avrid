@@ -546,6 +546,12 @@ func (r *Runtime) host() wjs.Value {
 		}
 		return val(node(c, 0).PseudoStyle(str(c, 2), str(c, 1))), nil
 	})
+	set("computedValue", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).ComputedValue(str(c, 1))), nil
+	})
+	set("customProperties", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(strings.Join(node(c, 0).CustomProperties(), "\x00")), nil
+	})
 	set("supports", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(p.Supports(str(c, 0))), nil
 	})
@@ -652,6 +658,7 @@ func (r *Runtime) host() wjs.Value {
 		return val(declsText(ds)), nil
 	})
 	set("declText", func(c wjs.FunctionCall) (wjs.Value, error) { return val(cssom.Text(declsOf(str(c, 0)))), nil })
+	set("mathText", func(c wjs.FunctionCall) (wjs.Value, error) { return val(cssom.MathText(str(c, 0))), nil })
 	set("declValue", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(cssom.Value(declsOf(str(c, 0)), str(c, 1))), nil
 	})

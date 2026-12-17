@@ -669,14 +669,51 @@ func (k *Computer) Hidden(d *dom.Document, n dom.Ref, scratch *pagemem.Arena) pa
 // the last Compute of d would have, matching the elements from the root
 // down to n again, using scratch for working state.
 func (k *Computer) Custom(d *dom.Document, n dom.Ref, name string, scratch *pagemem.Arena) string {
+	if !k.inScope(d, n, scratch) {
+		return ""
+	}
+	return k.c.customValue(name)
+}
+
+// CustomNames is the names of the custom properties element n of d has
+// a value for, as Custom finds them.
+func (k *Computer) CustomNames(d *dom.Document, n dom.Ref, scratch *pagemem.Arena) []string {
+	if !k.inScope(d, n, scratch) {
+		return nil
+	}
+	c := &k.c
+	seen := map[string]bool{}
+	var out []string
+	add := func(b []byte) {
+		if seen[string(b)] {
+			return
+		}
+		seen[string(b)] = true
+		if _, ok := c.lookupVar(b, css.HashExact(b)); ok {
+			out = append(out, string(b))
+		}
+	}
+	for i := 0; i < c.pend.Len(); i++ {
+		add(append([]byte(nil), c.declName(&c.pend.At(i).decl)...))
+	}
+	for _, v := range c.vars.Slice() {
+		add(append([]byte(nil), c.mem.Slice(v.name, v.nameLen)...))
+	}
+	return out
+}
+
+// inScope matches the elements from the root down to n again, as the
+// last Compute of d did, leaving n's custom properties in scope, and
+// reports whether it could.
+func (k *Computer) inScope(d *dom.Document, n dom.Ref, scratch *pagemem.Arena) bool {
 	c := &k.c
 	if d != c.doc {
-		return ""
+		return false
 	}
 	path := c.path[:0]
 	for e := n; e != 0 && d.Kind(e) == dom.KindElement; e = d.Parent(e) {
 		if css.IsPseudo(d, e) {
-			return ""
+			return false
 		}
 		path = append(path, e)
 	}
@@ -703,7 +740,7 @@ func (k *Computer) Custom(d *dom.Document, n dom.Ref, name string, scratch *page
 		c.customProps(e, css.PseudoElementNone)
 		c.ancestor(e, 1)
 	}
-	return c.customValue(name)
+	return true
 }
 
 // customValue is custom property name's value in scope, serialized, ""

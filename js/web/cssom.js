@@ -962,6 +962,13 @@ class CSSStyleRule extends CSSRule {
 	}
 	get style() { return styleOf(this, CSSStyleRule); }
 	set style(v) { this.style.cssText = v; }
+	get styleMap() {
+		const s = of(this, CSSStyleRule);
+		return shared.typedomModule().ruleStyleMap(this, () => new Map(s.decls), m => {
+			s.decls = m;
+			changed(this);
+		});
+	}
 	get cssRules() { return listOf(of(this, CSSStyleRule)); }
 	insertRule(rule, index = 0) { return groupInsert(this, arguments, 'CSSStyleRule'); }
 	deleteRule(index) { groupDelete(this, arguments, 'CSSStyleRule'); }

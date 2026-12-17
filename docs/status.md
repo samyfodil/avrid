@@ -24,7 +24,7 @@ of its own.
 - **Scripts.** The DOM, events and input, custom elements and shadow DOM, ES modules with import
   maps and JSON modules, dedicated workers and messaging, `fetch`, XHR and streams, WebSockets
   (with `WebSocketStream`, which keeps reading while its readable is full, where Chrome waits)
-  and EventSource, URLPattern, IndexedDB, the Cache API, the origin private file system, Web Locks, the
+  and EventSource, URLPattern, CSS Typed OM, IndexedDB, the Cache API, the origin private file system, Web Locks, the
   Cookie Store API, canvas 2D, WebGL, WebGPU, WebAssembly, Web Animations, the navigation API,
   Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
   contentful paint, element, layout shift, event and long animation frame entries).
@@ -62,7 +62,12 @@ of them. What their effects lack: `getKeyframes()` gives no keyframes, and `upda
 animation a script paused is cancelled when `animation-name` stops naming it, where Chrome
 keeps it.
 
-Not implemented yet: CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
+CSS Typed OM's `computedStyleMap()` gives `transform` as the one matrix it comes to, where
+Chrome gives the list of functions, and Typed OM cannot set properties Chrome has that avrid's
+styles do not (`touch-action`, `offset-rotate`, `image-rendering`, `tab-size` and
+`anchor()` values among them), though it parses them.
+
+Not implemented yet: the SVG DOM's typed interfaces (`SVGLength` and
 the animated values), service workers, shared workers, Media Source Extensions
 and media playback, Web Audio, WebRTC and the Payment Request API.
 

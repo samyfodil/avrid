@@ -270,6 +270,15 @@ for (const [name, m] of h.platform) {
 	}), enumerable: false });
 }
 define('createImageBitmap', native({ createImageBitmap(image) { return load('canvas').createImageBitmap.apply(this, arguments); } }.createImageBitmap));
+S.typedomModule = shared.typedomModule = () => (load('typedom'), shared.typedom);
+// The CSS namespace's unit factories, of CSS Typed OM, CSS.px(1) and the
+// like.
+if (g.CSS)
+	for (const name of ('number percent em ex ch ic rem rex rch ric lh rlh cap rcap vw vh vi vb vmin vmax svw svh svi svb svmin svmax ' +
+		'lvw lvh lvi lvb lvmin lvmax dvw dvh dvi dvb dvmin dvmax cqw cqh cqi cqb cqmin cqmax cm mm Q in pt pc px deg grad rad turn s ms ' +
+		'Hz kHz dpi dpcm dppx x fr').split(' '))
+		Object.defineProperty(g.CSS, name, { configurable: true, enumerable: true, writable: true,
+			value: native({ [name](value) { return load('typedom').factories[name].apply(this, arguments); } }[name]) });
 
 // The Web Animations API is loaded as a script first makes an animation,
 // lists them or asks for a timeline; animations(now) updates its

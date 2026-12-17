@@ -289,10 +289,28 @@ type lenPct struct {
 	// prog is the Calc program a value that isn't linear in the percentage
 	// base compiles to, if any; px is then its value for a zero base.
 	prog []uint32
+	// math is whether a math function gave it, which a property clamps
+	// to its range instead of dropping it when it falls outside.
+	math bool
 }
 
 // pure is whether v is a plain percentage.
 func (v lenPct) pure() bool { return v.has && v.px == 0 && v.prog == nil }
+
+// nonNegative is v for a property that takes no negative length or
+// percentage: clamped to zero if a math function gave it, otherwise not
+// ok if negative.
+func (v lenPct) nonNegative() (lenPct, bool) {
+	neg := !v.has && v.px < 0 || v.pure() && v.pct < 0
+	if !neg {
+		return v, true
+	}
+	if !v.math {
+		return v, false
+	}
+	v.px, v.pct = max(v.px, 0), max(v.pct, 0)
+	return v, true
+}
 
 // lengthPct reads a length, a percentage or a math function of both,
 // compiled to a program if prog allows and it needs one.
@@ -304,6 +322,7 @@ func (l *lengths) lengthPct(r *reader, prog bool) (lenPct, bool) {
 		l.prog = false
 		if ok && c.typ == typLength {
 			if v, ok := lenPctOf(c); ok {
+				v.math = true
 				return v, true
 			}
 		}

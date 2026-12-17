@@ -763,9 +763,13 @@ type Ext struct {
 	GridPlace    [4]GridLine
 	Grow, Shrink float32
 	// Ratio is the preferred aspect ratio, width over height, 0 for auto;
-	// RatioAuto keeps a replaced element's natural ratio when it has one.
+	// RatioAuto keeps a replaced element's natural ratio when it has one;
+	// with Ratio 0 it changes nothing.
 	Ratio     float32
 	RatioAuto bool
+	// RatioWH is the ratio's width and height as given, for its computed
+	// value; zero when the ratio is auto alone.
+	RatioWH [2]float32
 	// Fit is object-fit; FitPos and FitPosPct are object-position, px
 	// plus percentages of the space the content leaves, when FitPosSet,
 	// with its BgPosLenX and BgPosLenY in FitPosFlags.
@@ -888,7 +892,11 @@ type Ext struct {
 	OriginZ                     float32
 	Persp                       float32
 	PerspOrigin, PerspOriginPct [2]float32
-	Space                       uint8
+	// OriginPcts has a bit for each axis of transform-origin (bits 0
+	// and 1) and perspective-origin (2 and 3) given as a percentage or a
+	// keyword, for their computed values.
+	OriginPcts uint8
+	Space      uint8
 	// Turn is how a box whose writing mode is orthogonal to its parent's
 	// turns its content, laid out as horizontal text, with TransformTurn:
 	// TurnCW or TurnCCW, before its own transforms.
@@ -1636,7 +1644,7 @@ const (
 
 var initialExt = Ext{MathLen: [mathLens]float32{Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto}, Shrink: 1, Basis: Auto, OutlineWidth: 3, Intrinsic: [2]float32{Auto, Auto}, DecoThick: Auto,
 	ColumnWidth: Auto, RuleWidth: 3, Orphans: 2, Widows: 2,
-	Linear: [4]float64{1, 0, 0, 1}, Scale: [2]float32{1, 1}, ScaleZ: 1, OriginPct: [2]float32{50, 50}, PerspOriginPct: [2]float32{50, 50},
+	Linear: [4]float64{1, 0, 0, 1}, Scale: [2]float32{1, 1}, ScaleZ: 1, OriginPct: [2]float32{50, 50}, PerspOriginPct: [2]float32{50, 50}, OriginPcts: 15,
 	Paint: Paint{Fill: 0xff000000, StrokeWidth: 1, FillOpacity: 1, StrokeOpacity: 1, MiterLimit: 4,
 		StopColor: 0xff000000, StopOpacity: 1, FloodColor: 0xff000000, FloodOpacity: 1,
 		LightingColor: 0xffffffff, Stretch: 100}, Mask: Layers{Flags: BgOriginBorder}, BorderImage: InitialBorderImage}

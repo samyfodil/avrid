@@ -186,7 +186,24 @@ func (c *computed) more1(prop string) (string, bool) {
 			return "50% 50%", true
 		}
 		return position(x.FitPos, x.FitPosPct, x.FitPosFlags), true
+	case "aspect-ratio":
+		wh := x.RatioWH
+		if wh == [2]float32{} {
+			return "auto", true
+		}
+		v := num(wh[0]) + " / " + num(wh[1])
+		if x.RatioAuto {
+			v = "auto " + v
+		}
+		return v, true
 	case "transform-origin":
+		if c.values {
+			v := lengthPct(x.Origin[0], x.OriginPct[0], x.OriginPcts&1 != 0) + " " + lengthPct(x.Origin[1], x.OriginPct[1], x.OriginPcts&2 != 0)
+			if x.OriginZ != 0 {
+				v += " " + px(x.OriginZ)
+			}
+			return v, true
+		}
 		_, _, w, h, _ := c.box()
 		v := px(x.Origin[0]+x.OriginPct[0]*w/100) + " " + px(x.Origin[1]+x.OriginPct[1]*h/100)
 		if x.OriginZ != 0 {
@@ -194,6 +211,9 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return v, true
 	case "perspective-origin":
+		if c.values {
+			return lengthPct(x.PerspOrigin[0], x.PerspOriginPct[0], x.OriginPcts&4 != 0) + " " + lengthPct(x.PerspOrigin[1], x.PerspOriginPct[1], x.OriginPcts&8 != 0), true
+		}
 		_, _, w, h, _ := c.box()
 		return px(x.PerspOrigin[0]+x.PerspOriginPct[0]*w/100) + " " + px(x.PerspOrigin[1]+x.PerspOriginPct[1]*h/100), true
 	case "perspective":

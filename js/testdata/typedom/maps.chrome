@@ -1,0 +1,363 @@
+StylePropertyMapReadOnly 0  [length,name,prototype] [size,get,getAll,has,entries,forEach,keys,values,constructor]
+StylePropertyMap 0 StylePropertyMapReadOnly [length,name,prototype] [append,clear,delete,set,constructor]
+CSSImageValue 0 CSSStyleValue [length,name,prototype] [constructor]
+CSSPositionValue 2 CSSStyleValue [length,name,prototype] [x,y,constructor]
+CSSTransformValue 1 CSSStyleValue [length,name,prototype] [entries,keys,values,forEach,length,is2D,toMatrix,constructor]
+CSSTransformComponent 0  [length,name,prototype] [is2D,toMatrix,toString,constructor]
+CSSTranslate 2 CSSTransformComponent [length,name,prototype] [x,y,z,constructor]
+CSSRotate 1 CSSTransformComponent [length,name,prototype] [angle,x,y,z,constructor]
+CSSScale 2 CSSTransformComponent [length,name,prototype] [x,y,z,constructor]
+CSSSkew 2 CSSTransformComponent [length,name,prototype] [ax,ay,constructor]
+CSSSkewX 1 CSSTransformComponent [length,name,prototype] [ax,constructor]
+CSSSkewY 1 CSSTransformComponent [length,name,prototype] [ay,constructor]
+CSSPerspective 1 CSSTransformComponent [length,name,prototype] [length,constructor]
+CSSMatrixComponent 1 CSSTransformComponent [length,name,prototype] [matrix,constructor]
+parse width "10px" = CSSUnitValue 10px [10 px]
+parseAll width "10px" = CSSUnitValue 10px [10 px]
+parse width " 10PX " = CSSUnitValue 10px [10 px]
+parseAll width " 10PX " = CSSUnitValue 10px [10 px]
+parse width "auto" = CSSKeywordValue auto kw=auto
+parseAll width "auto" = CSSKeywordValue auto kw=auto
+parse width "AUTO" = CSSKeywordValue auto kw=auto
+parseAll width "AUTO" = CSSKeywordValue auto kw=auto
+parse width "calc(1px + 1em)" = CSSMathSum calc(1px + 1em) op=sum
+parseAll width "calc(1px + 1em)" = CSSMathSum calc(1px + 1em) op=sum
+parse width "50%" = CSSUnitValue 50% [50 percent]
+parseAll width "50%" = CSSUnitValue 50% [50 percent]
+parse width "0" = CSSUnitValue 0px [0 px]
+parseAll width "0" = CSSUnitValue 0px [0 px]
+parse width "var(--a)" = CSSUnparsedValue var(--a) [var --a]
+parseAll width "var(--a)" = CSSUnparsedValue var(--a) [var --a]
+parse width "var(--a, 3px) " = CSSUnparsedValue var(--a, 3px) [var --a fb=" 3px"]
+parseAll width "var(--a, 3px) " = CSSUnparsedValue var(--a, 3px) [var --a fb=" 3px"]
+parse width "bogus" ! TypeError TypeError: Failed to execute 'parse' on 'CSSStyleValue': The value provided ('bogus') could not be parsed as a 'width'.
+parseAll width "bogus" ! TypeError TypeError: Failed to execute 'parseAll' on 'CSSStyleValue': The value provided ('bogus') could not be parsed as a 'width'.
+parse width "" ! TypeError TypeError: Failed to execute 'parse' on 'CSSStyleValue': The value provided ('') could not be parsed as a 'width'.
+parseAll width "" ! TypeError TypeError: Failed to execute 'parseAll' on 'CSSStyleValue': The value provided ('') could not be parsed as a 'width'.
+parse bogus "1px" ! TypeError TypeError: Failed to execute 'parse' on 'CSSStyleValue': Invalid property name
+parseAll bogus "1px" ! TypeError TypeError: Failed to execute 'parseAll' on 'CSSStyleValue': Invalid property name
+parse WIDTH "1px" = CSSUnitValue 1px [1 px]
+parseAll WIDTH "1px" = CSSUnitValue 1px [1 px]
+parse color "red" = CSSStyleValue red
+parseAll color "red" = CSSStyleValue red
+parse color "currentcolor" = CSSKeywordValue currentcolor kw=currentcolor
+parseAll color "currentcolor" = CSSKeywordValue currentcolor kw=currentcolor
+parse color "currentColor" = CSSKeywordValue currentcolor kw=currentcolor
+parseAll color "currentColor" = CSSKeywordValue currentcolor kw=currentcolor
+parse color "#fff" = CSSStyleValue #fff
+parseAll color "#fff" = CSSStyleValue #fff
+parse caret-color "auto" = CSSKeywordValue auto kw=auto
+parseAll caret-color "auto" = CSSKeywordValue auto kw=auto
+parse opacity "0.5" = CSSUnitValue 0.5 [0.5 number]
+parseAll opacity "0.5" = CSSUnitValue 0.5 [0.5 number]
+parse opacity "50%" = CSSUnitValue 0.5 [0.5 number]
+parseAll opacity "50%" = CSSUnitValue 0.5 [0.5 number]
+parse z-index "3" = CSSUnitValue 3 [3 number]
+parseAll z-index "3" = CSSUnitValue 3 [3 number]
+parse z-index "auto" = CSSKeywordValue auto kw=auto
+parseAll z-index "auto" = CSSKeywordValue auto kw=auto
+parse display "flex" = CSSKeywordValue flex kw=flex
+parseAll display "flex" = CSSKeywordValue flex kw=flex
+parse display "inline flex" = CSSKeywordValue inline-flex kw=inline-flex
+parseAll display "inline flex" = CSSKeywordValue inline-flex kw=inline-flex
+parse font-weight "bold" = CSSKeywordValue bold kw=bold
+parseAll font-weight "bold" = CSSKeywordValue bold kw=bold
+parse font-weight "700" = CSSUnitValue 700 [700 number]
+parseAll font-weight "700" = CSSUnitValue 700 [700 number]
+parse line-height "1.5" = CSSUnitValue 1.5 [1.5 number]
+parseAll line-height "1.5" = CSSUnitValue 1.5 [1.5 number]
+parse line-height "normal" = CSSKeywordValue normal kw=normal
+parseAll line-height "normal" = CSSKeywordValue normal kw=normal
+parse line-height "20px" = CSSUnitValue 20px [20 px]
+parseAll line-height "20px" = CSSUnitValue 20px [20 px]
+parse margin "1px 2px" = CSSStyleValue 1px 2px
+parseAll margin "1px 2px" = CSSStyleValue 1px 2px
+parse margin "1px" = CSSStyleValue 1px
+parseAll margin "1px" = CSSStyleValue 1px
+parse margin-top "-1px" = CSSUnitValue -1px [-1 px]
+parseAll margin-top "-1px" = CSSUnitValue -1px [-1 px]
+parse padding-left "inherit" = CSSKeywordValue inherit kw=inherit
+parseAll padding-left "inherit" = CSSKeywordValue inherit kw=inherit
+parse width "initial" = CSSKeywordValue initial kw=initial
+parseAll width "initial" = CSSKeywordValue initial kw=initial
+parse width "unset" = CSSKeywordValue unset kw=unset
+parseAll width "unset" = CSSKeywordValue unset kw=unset
+parse width "revert" = CSSKeywordValue revert kw=revert
+parseAll width "revert" = CSSKeywordValue revert kw=revert
+parse transition-duration "1s, 2s" = CSSUnitValue 1s [1 s]
+parseAll transition-duration "1s, 2s" = CSSUnitValue 1s [1 s] | CSSUnitValue 2s [2 s]
+parse transition-duration "100ms" = CSSUnitValue 100ms [100 ms]
+parseAll transition-duration "100ms" = CSSUnitValue 100ms [100 ms]
+parse animation-name "a, b" = CSSKeywordValue a kw=a
+parseAll animation-name "a, b" = CSSKeywordValue a kw=a | CSSKeywordValue b kw=b
+parse transition-property "opacity, width" = CSSStyleValue opacity, width
+parseAll transition-property "opacity, width" = CSSStyleValue opacity, width
+parse transition-timing-function "ease" = CSSKeywordValue ease kw=ease
+parseAll transition-timing-function "ease" = CSSKeywordValue ease kw=ease
+parse background-image "url(a.png)" = CSSImageValue url("a.png")
+parseAll background-image "url(a.png)" = CSSImageValue url("a.png")
+parse background-image "none" = CSSKeywordValue none kw=none
+parseAll background-image "none" = CSSKeywordValue none kw=none
+parse background-image "url(a.png), url(b.png)" = CSSImageValue url("a.png")
+parseAll background-image "url(a.png), url(b.png)" = CSSImageValue url("a.png") | CSSImageValue url("b.png")
+parse background-image "linear-gradient(red, blue)" = CSSStyleValue linear-gradient(red, blue)
+parseAll background-image "linear-gradient(red, blue)" = CSSStyleValue linear-gradient(red, blue)
+parse object-position "left top" = CSSPositionValue 0% 0% x=CSSUnitValue 0% [0 percent] y=CSSUnitValue 0% [0 percent]
+parseAll object-position "left top" = CSSPositionValue 0% 0% x=CSSUnitValue 0% [0 percent] y=CSSUnitValue 0% [0 percent]
+parse object-position "10px 20%" = CSSPositionValue 10px 20% x=CSSUnitValue 10px [10 px] y=CSSUnitValue 20% [20 percent]
+parseAll object-position "10px 20%" = CSSPositionValue 10px 20% x=CSSUnitValue 10px [10 px] y=CSSUnitValue 20% [20 percent]
+parse object-position "center" = CSSPositionValue 50% 50% x=CSSUnitValue 50% [50 percent] y=CSSUnitValue 50% [50 percent]
+parseAll object-position "center" = CSSPositionValue 50% 50% x=CSSUnitValue 50% [50 percent] y=CSSUnitValue 50% [50 percent]
+parse transform-origin "left" = CSSStyleValue left
+parseAll transform-origin "left" = CSSStyleValue left
+parse transform-origin "1px 2px 3px" = CSSStyleValue 1px 2px 3px
+parseAll transform-origin "1px 2px 3px" = CSSStyleValue 1px 2px 3px
+parse transform "none" = CSSKeywordValue none kw=none
+parseAll transform "none" = CSSKeywordValue none kw=none
+parse transform "translate(10px, 20px) rotate(45deg)" = CSSTransformValue translate(10px, 20px) rotate(45deg) is2D=true [CSSTranslate translate(10px, 20px) true, CSSRotate rotate(45deg) true]
+parseAll transform "translate(10px, 20px) rotate(45deg)" = CSSTransformValue translate(10px, 20px) rotate(45deg) is2D=true [CSSTranslate translate(10px, 20px) true, CSSRotate rotate(45deg) true]
+parse transform "translateX(1px)" = CSSTransformValue translate(1px, 0px) is2D=true [CSSTranslate translate(1px, 0px) true]
+parseAll transform "translateX(1px)" = CSSTransformValue translate(1px, 0px) is2D=true [CSSTranslate translate(1px, 0px) true]
+parse transform "translate3d(1px, 2px, 3px)" = CSSTransformValue translate3d(1px, 2px, 3px) is2D=false [CSSTranslate translate3d(1px, 2px, 3px) false]
+parseAll transform "translate3d(1px, 2px, 3px)" = CSSTransformValue translate3d(1px, 2px, 3px) is2D=false [CSSTranslate translate3d(1px, 2px, 3px) false]
+parse transform "scale(2)" = CSSTransformValue scale(2, 2) is2D=true [CSSScale scale(2, 2) true]
+parseAll transform "scale(2)" = CSSTransformValue scale(2, 2) is2D=true [CSSScale scale(2, 2) true]
+parse transform "scale3d(1, 2, 3)" = CSSTransformValue scale3d(1, 2, 3) is2D=false [CSSScale scale3d(1, 2, 3) false]
+parseAll transform "scale3d(1, 2, 3)" = CSSTransformValue scale3d(1, 2, 3) is2D=false [CSSScale scale3d(1, 2, 3) false]
+parse transform "skew(10deg)" = CSSTransformValue skew(10deg) is2D=true [CSSSkew skew(10deg) true]
+parseAll transform "skew(10deg)" = CSSTransformValue skew(10deg) is2D=true [CSSSkew skew(10deg) true]
+parse transform "skewX(10deg) skewY(20deg)" = CSSTransformValue skewX(10deg) skewY(20deg) is2D=true [CSSSkewX skewX(10deg) true, CSSSkewY skewY(20deg) true]
+parseAll transform "skewX(10deg) skewY(20deg)" = CSSTransformValue skewX(10deg) skewY(20deg) is2D=true [CSSSkewX skewX(10deg) true, CSSSkewY skewY(20deg) true]
+parse transform "perspective(100px)" = CSSTransformValue perspective(100px) is2D=false [CSSPerspective perspective(100px) false]
+parseAll transform "perspective(100px)" = CSSTransformValue perspective(100px) is2D=false [CSSPerspective perspective(100px) false]
+parse transform "perspective(none)" = CSSTransformValue perspective(none) is2D=false [CSSPerspective perspective(none) false]
+parseAll transform "perspective(none)" = CSSTransformValue perspective(none) is2D=false [CSSPerspective perspective(none) false]
+parse transform "matrix(1, 2, 3, 4, 5, 6)" = CSSTransformValue matrix(1, 2, 3, 4, 5, 6) is2D=true [CSSMatrixComponent matrix(1, 2, 3, 4, 5, 6) true]
+parseAll transform "matrix(1, 2, 3, 4, 5, 6)" = CSSTransformValue matrix(1, 2, 3, 4, 5, 6) is2D=true [CSSMatrixComponent matrix(1, 2, 3, 4, 5, 6) true]
+parse transform "rotate3d(1, 2, 3, 4deg)" = CSSTransformValue rotate3d(1, 2, 3, 4deg) is2D=false [CSSRotate rotate3d(1, 2, 3, 4deg) false]
+parseAll transform "rotate3d(1, 2, 3, 4deg)" = CSSTransformValue rotate3d(1, 2, 3, 4deg) is2D=false [CSSRotate rotate3d(1, 2, 3, 4deg) false]
+parse transform "rotateX(1turn)" = CSSTransformValue rotate3d(1, 0, 0, 1turn) is2D=false [CSSRotate rotate3d(1, 0, 0, 1turn) false]
+parseAll transform "rotateX(1turn)" = CSSTransformValue rotate3d(1, 0, 0, 1turn) is2D=false [CSSRotate rotate3d(1, 0, 0, 1turn) false]
+parse transform "rotate(calc(1deg + 1rad))" = CSSTransformValue rotate(58.2958deg) is2D=true [CSSRotate rotate(58.2958deg) true]
+parseAll transform "rotate(calc(1deg + 1rad))" = CSSTransformValue rotate(58.2958deg) is2D=true [CSSRotate rotate(58.2958deg) true]
+parse transform "matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)" = CSSTransformValue matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) is2D=false [CSSMatrixComponent matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) false]
+parseAll transform "matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)" = CSSTransformValue matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) is2D=false [CSSMatrixComponent matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) false]
+parse transform "translate(var(--x))" = CSSUnparsedValue translate(var(--x)) ["translate(", var --x, ")"]
+parseAll transform "translate(var(--x))" = CSSUnparsedValue translate(var(--x)) ["translate(", var --x, ")"]
+parse --x " foo " = CSSUnparsedValue foo ["foo"]
+parseAll --x " foo " = CSSUnparsedValue foo ["foo"]
+parse --x "var(--y) bar" = CSSUnparsedValue var(--y) bar [var --y, " bar"]
+parseAll --x "var(--y) bar" = CSSUnparsedValue var(--y) bar [var --y, " bar"]
+parse --x "" ! TypeError TypeError: Failed to execute 'parse' on 'CSSStyleValue': The value provided ('') could not be parsed as a '--x'.
+parseAll --x "" ! TypeError TypeError: Failed to execute 'parseAll' on 'CSSStyleValue': The value provided ('') could not be parsed as a '--x'.
+parse --x "1px" = CSSUnparsedValue 1px ["1px"]
+parseAll --x "1px" = CSSUnparsedValue 1px ["1px"]
+parse --x "var(--a, var(--b, c))" = CSSUnparsedValue var(--a, var(--b, c)) [var --a fb=" var(--b, c)"]
+parseAll --x "var(--a, var(--b, c))" = CSSUnparsedValue var(--a, var(--b, c)) [var --a fb=" var(--b, c)"]
+parse --x "{a}" = CSSUnparsedValue {a} ["{a}"]
+parseAll --x "{a}" = CSSUnparsedValue {a} ["{a}"]
+parse grid-template-columns "1fr 2fr" = CSSStyleValue 1fr 2fr
+parseAll grid-template-columns "1fr 2fr" = CSSStyleValue 1fr 2fr
+parse flex-grow "2" = CSSUnitValue 2 [2 number]
+parseAll flex-grow "2" = CSSUnitValue 2 [2 number]
+parse flex-basis "content" = CSSKeywordValue content kw=content
+parseAll flex-basis "content" = CSSKeywordValue content kw=content
+parse flex "1" = CSSStyleValue 1
+parseAll flex "1" = CSSStyleValue 1
+parse font-size "larger" = CSSKeywordValue larger kw=larger
+parseAll font-size "larger" = CSSKeywordValue larger kw=larger
+parse font-size "2em" = CSSUnitValue 2em [2 em]
+parseAll font-size "2em" = CSSUnitValue 2em [2 em]
+parse text-decoration-line "underline" = CSSKeywordValue underline kw=underline
+parseAll text-decoration-line "underline" = CSSKeywordValue underline kw=underline
+parse text-decoration-line "underline overline" = CSSStyleValue underline overline
+parseAll text-decoration-line "underline overline" = CSSStyleValue underline overline
+parse will-change "auto" = CSSKeywordValue auto kw=auto
+parseAll will-change "auto" = CSSKeywordValue auto kw=auto
+parse will-change "transform" = CSSStyleValue transform
+parseAll will-change "transform" = CSSStyleValue transform
+parse contain "paint" = CSSKeywordValue paint kw=paint
+parseAll contain "paint" = CSSKeywordValue paint kw=paint
+parse contain "paint layout" = CSSStyleValue paint layout
+parseAll contain "paint layout" = CSSStyleValue paint layout
+parse border-top-left-radius "1px" = CSSUnitValue 1px [1 px]
+parseAll border-top-left-radius "1px" = CSSUnitValue 1px [1 px]
+parse border-top-left-radius "1px 2px" = CSSStyleValue 1px 2px
+parseAll border-top-left-radius "1px 2px" = CSSStyleValue 1px 2px
+parse touch-action "none" = CSSKeywordValue none kw=none
+parseAll touch-action "none" = CSSKeywordValue none kw=none
+parse text-indent "1em" = CSSUnitValue 1em [1 em]
+parseAll text-indent "1em" = CSSUnitValue 1em [1 em]
+parse align-items "center" = CSSStyleValue center
+parseAll align-items "center" = CSSStyleValue center
+parse align-items "safe center" = CSSStyleValue safe center
+parseAll align-items "safe center" = CSSStyleValue safe center
+parse clip-path "none" = CSSKeywordValue none kw=none
+parseAll clip-path "none" = CSSKeywordValue none kw=none
+parse offset-rotate "auto" = CSSKeywordValue auto kw=auto
+parseAll offset-rotate "auto" = CSSKeywordValue auto kw=auto
+parse animation-iteration-count "infinite" = CSSKeywordValue infinite kw=infinite
+parseAll animation-iteration-count "infinite" = CSSKeywordValue infinite kw=infinite
+parse animation-iteration-count "2" = CSSUnitValue 2 [2 number]
+parseAll animation-iteration-count "2" = CSSUnitValue 2 [2 number]
+parse image-rendering "pixelated" = CSSKeywordValue pixelated kw=pixelated
+parseAll image-rendering "pixelated" = CSSKeywordValue pixelated kw=pixelated
+parse vertical-align "middle" = CSSKeywordValue middle kw=middle
+parseAll vertical-align "middle" = CSSKeywordValue middle kw=middle
+parse vertical-align "10%" = CSSUnitValue 10% [10 percent]
+parseAll vertical-align "10%" = CSSUnitValue 10% [10 percent]
+parse rotate "45deg" = CSSStyleValue 45deg
+parseAll rotate "45deg" = CSSStyleValue 45deg
+parse scale "2" = CSSStyleValue 2
+parseAll scale "2" = CSSStyleValue 2
+parse translate "1px" = CSSStyleValue 1px
+parseAll translate "1px" = CSSStyleValue 1px
+parse aspect-ratio "16 / 9" = CSSStyleValue 16 / 9
+parseAll aspect-ratio "16 / 9" = CSSStyleValue 16 / 9
+parse font-family "serif" = CSSStyleValue serif
+parseAll font-family "serif" = CSSStyleValue serif
+parse box-shadow "none" = CSSKeywordValue none kw=none
+parseAll box-shadow "none" = CSSKeywordValue none kw=none
+parse filter "blur(1px)" = CSSStyleValue blur(1px)
+parseAll filter "blur(1px)" = CSSStyleValue blur(1px)
+parse content "\"x\"" = CSSStyleValue "x"
+parseAll content "\"x\"" = CSSStyleValue "x"
+parse order "-1" = CSSUnitValue -1 [-1 number]
+parseAll order "-1" = CSSUnitValue -1 [-1 number]
+parse tab-size "4" = CSSUnitValue 4 [4 number]
+parseAll tab-size "4" = CSSUnitValue 4 [4 number]
+parse args ! TypeError TypeError: Failed to execute 'parse' on 'CSSStyleValue': 2 arguments required, but only 1 present.
+map type = string StylePropertyMap,true,0,true
+set width CSSUnitValue 10px = string width: 10px; | number 1 | CSSUnitValue 10px [10 px]
+set width "20px" = string width: 20px; | number 1 | CSSUnitValue 20px [20 px]
+set width CSSUnitValue 5% = string width: 5%; | number 1 | CSSUnitValue 5% [5 percent]
+set width CSSUnitValue 1deg ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width CSSUnitValue 0 ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width CSSUnitValue 3 ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width CSSKeywordValue auto = string width: auto; | number 1 | CSSKeywordValue auto kw=auto
+set width CSSKeywordValue flex ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width CSSKeywordValue inherit = string width: inherit; | number 1 | CSSKeywordValue inherit kw=inherit
+set width CSSMathSum calc(1px + 2em) = string width: calc(2em + 1px); | number 1 | CSSMathSum calc(1px + 2em) op=sum
+set width CSSMathProduct calc(1px * 2px) ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width "bogus" ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width Number 5 ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width CSSUnitValue 1px CSSUnitValue 2px ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set opacity CSSUnitValue 0.5 = string opacity: 0.5; | number 1 | CSSUnitValue 0.5 [0.5 number]
+set opacity CSSUnitValue 50% ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set opacity CSSUnitValue 1px ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set z-index CSSUnitValue 2.5 = string z-index: calc(2.5); | number 1 | CSSMathSum calc(2.5) op=sum
+set z-index CSSUnitValue 2 = string z-index: 2; | number 1 | CSSUnitValue 2 [2 number]
+set color "blue" = string color: blue; | number 1 | CSSStyleValue blue
+set color CSSKeywordValue currentcolor = string color: currentcolor; | number 1 | CSSKeywordValue currentcolor kw=currentcolor
+set color CSSKeywordValue red ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set transition-duration CSSUnitValue 1s CSSUnitValue 5ms = string transition-duration: 1s, 5ms; | number 1 | CSSUnitValue 1s [1 s] | CSSUnitValue 5ms [5 ms]
+set transition-duration "1s, 2s" = string transition-duration: 1s, 2s; | number 1 | CSSUnitValue 1s [1 s] | CSSUnitValue 2s [2 s]
+set transition-duration "1s" "2s" = string transition-duration: 1s, 2s; | number 1 | CSSUnitValue 1s [1 s] | CSSUnitValue 2s [2 s]
+set transition-duration CSSUnitValue 1px ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set margin CSSUnitValue 1px ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set --x "foo" = string --x: foo; | number 1 | CSSUnparsedValue foo ["foo"]
+set --x CSSUnitValue 1px ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set --x CSSUnparsedValue a/**/var(--y) = string --x: a/**/var(--y); | number 1 | CSSUnparsedValue a/**/var(--y) ["a", var --y]
+set bogus "1px" ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid propertyName: bogus
+set width CSSUnparsedValue 10px = string width: 10px; | number 1 | CSSUnparsedValue 10px ["10px"]
+set width CSSUnparsedValue var(--w) = string width: var(--w); | number 1 | CSSUnparsedValue var(--w) [var --w]
+set transform CSSTransformValue translate(1px, 2px) rotate(3deg) = string transform: translate(1px, 2px) rotate(3deg); | number 1 | CSSTransformValue translate(1px, 2px) rotate(3deg) is2D=true [CSSTranslate translate(1px, 2px) true, CSSRotate rotate(3deg) true]
+set transform "scale(2)" = string transform: scale(2, 2); | number 1 | CSSTransformValue scale(2, 2) is2D=true [CSSScale scale(2, 2) true]
+set background-image "url(x.png)" = string background-image: url("x.png"); | number 1 | CSSImageValue url("x.png")
+set object-position CSSPositionValue 1px 2% = string object-position: 1px 2%; | number 1 | CSSPositionValue 1px 2% x=CSSUnitValue 1px [1 px] y=CSSUnitValue 2% [2 percent]
+set font-weight CSSUnitValue 700 = string font-weight: 700; | number 1 | CSSUnitValue 700 [700 number]
+set line-height CSSUnitValue 1.5 = string line-height: 1.5; | number 1 | CSSUnitValue 1.5 [1.5 number]
+set line-height CSSUnitValue 20px = string line-height: 20px; | number 1 | CSSUnitValue 20px [20 px]
+set flex-grow CSSUnitValue -1 = string flex-grow: calc(-1); | number 1 | CSSMathSum calc(-1) op=sum
+set width CSSUnitValue -1px = string width: calc(-1px); | number 1 | CSSMathSum calc(-1px) op=sum
+set width CSSUnitValue 1e+21px = string width: 1e+21px; | number 1 | CSSUnitValue 1e+21px [1e+21 px]
+set width CSSMathSum calc(1px) = string width: calc(1px); | number 1 | CSSUnitValue 1px [1 px]
+set width CSSMathMax max(1px, 2%) ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set width CSSMathClamp clamp(1px, 2em, 3px) = string width: clamp(1px, 2em, 3px); | number 1 | CSSMathClamp clamp(1px, 2em, 3px) op=clamp
+set width CSSMathNegate calc(-1px) = string width: calc(-1px); | number 1 | CSSUnitValue -1px [-1 px]
+set width CSSUnitValue 0.333333px = string width: 0.333333px; | number 1 | CSSUnitValue 0.333333px [0.3333333333333333 px]
+set width CSSUnitValue 1in = string width: 1in; | number 1 | CSSUnitValue 1in [1 in]
+set width CSSUnitValue 2.54cm = string width: 2.54cm; | number 1 | CSSUnitValue 2.54cm [2.54 cm]
+size = number 10
+entries = string width=CSSUnitValue 10px [10 px] | string color=CSSStyleValue red | string margin-top=CSSUnitValue 1px [1 px] | string margin-right=CSSUnitValue 2px [2 px] | string margin-bottom=CSSUnitValue 1px [1 px] | string margin-left=CSSUnitValue 2px [2 px] | string --a=CSSUnparsedValue b ["b"] | string transition-duration=CSSUnitValue 1s [1 s] + CSSUnitValue 2s [2 s] | string transform=CSSTransformValue translate(1px, 2px) is2D=true [CSSTranslate translate(1px, 2px) true] | string left=CSSUnparsedValue var(--q) [var --q]
+keys = string width | string color | string margin-top | string margin-right | string margin-bottom | string margin-left | string --a | string transition-duration | string transform | string left
+get width = CSSUnitValue 10px [10 px]
+get WIDTH = CSSUnitValue 10px [10 px]
+get color = CSSStyleValue red
+get margin = CSSStyleValue 1px 2px
+get margin-top = CSSUnitValue 1px [1 px]
+get --a = CSSUnparsedValue b ["b"]
+get --nope = object null
+get height = object null
+get bogus ! TypeError TypeError: Failed to execute 'get' on 'StylePropertyMapReadOnly': Invalid propertyName: bogus
+get left = CSSUnparsedValue var(--q) [var --q]
+get transition-duration = CSSUnitValue 1s [1 s]
+getAll transition-duration = CSSUnitValue 1s [1 s] | CSSUnitValue 2s [2 s]
+getAll width = CSSUnitValue 10px [10 px]
+get transform = CSSTransformValue translate(1px, 2px) is2D=true [CSSTranslate translate(1px, 2px) true]
+has = string true,false,true,true,true
+has bogus ! TypeError TypeError: Failed to execute 'has' on 'StylePropertyMapReadOnly': Invalid propertyName: bogus
+append duration = string 1s, 2s, 3s, 4s, 5s | number 5
+append width ! TypeError TypeError: Failed to execute 'append' on 'StylePropertyMap': Property does not support multiple values
+append bogus ! TypeError TypeError: Failed to execute 'append' on 'StylePropertyMap': Invalid propertyName: bogus
+append empty = string 1s, 2s, 3s, 4s, 5s
+append --a ! TypeError TypeError: Failed to execute 'append' on 'StylePropertyMap': Appending to custom properties is not supported
+delete width = boolean false | number 9
+delete margin = string color: red; --a: b; transition-duration: 1s, 2s, 3s, 4s, 5s; transform: translate(1px, 2px); left: var(--q); | number 5
+delete bogus ! TypeError TypeError: Failed to execute 'delete' on 'StylePropertyMap': Invalid property name: bogus
+delete --a = boolean false
+forEach = string color:1:true | string transition-duration:5:true | string transform:1:true | string left:1:true
+clear = string  | number 0
+set no args ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+set no value ! TypeError TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+important = CSSUnitValue 1px [1 px] | number 1
+set over important = string width: 2px;
+computed type = string StylePropertyMapReadOnly,true,true,false
+computed width = CSSUnitValue 100px [100 px]
+computed height = CSSUnitValue 50px [50 px]
+computed margin-top = CSSUnitValue 1px [1 px]
+computed margin-right = CSSUnitValue 40px [40 px]
+computed margin-bottom = CSSUnitValue 3% [3 percent]
+computed margin-left = CSSKeywordValue auto kw=auto
+computed margin = CSSStyleValue 1px 40px 3% auto
+computed color = CSSStyleValue rgb(1, 2, 3)
+computed opacity = CSSUnitValue 0.25 [0.25 number]
+computed transform = CSSKeywordValue none kw=none
+computed line-height = CSSUnitValue 1.5 [1.5 number]
+computed font-size = CSSUnitValue 20px [20 px]
+computed transition-duration = CSSUnitValue 1s [1 s] | CSSUnitValue 0.2s [0.2 s]
+computed z-index = CSSUnitValue 4 [4 number]
+computed position = CSSKeywordValue relative kw=relative
+computed display = CSSKeywordValue block kw=block
+computed --c = CSSUnparsedValue 3px ["3px"]
+computed --nope = 
+computed left = CSSMathSum calc(5% + 10px) op=sum
+computed top = CSSKeywordValue auto kw=auto
+computed background-image = CSSImageValue url("http://127.0.0.1:8791/z.png")
+computed background-color = CSSStyleValue rgba(0, 0, 0, 0)
+computed font-weight = CSSUnitValue 400 [400 number]
+computed font-family = CSSStyleValue "Times New Roman"
+computed visibility = CSSKeywordValue visible kw=visible
+computed transform-origin = CSSStyleValue 50% 50%
+computed object-position = CSSPositionValue 50% 50% x=CSSUnitValue 50% [50 percent] y=CSSUnitValue 50% [50 percent]
+computed border-top-width = CSSUnitValue 0px [0 px]
+computed border-top-style = CSSKeywordValue none kw=none
+computed padding-top = CSSUnitValue 0px [0 px]
+computed float = CSSKeywordValue none kw=none
+computed bogus ! TypeError TypeError: Failed to execute 'getAll' on 'StylePropertyMapReadOnly': Invalid propertyName: bogus
+computed WIDTH = CSSUnitValue 100px [100 px]
+computed flex-grow = CSSUnitValue 0 [0 number]
+computed flex-basis = CSSKeywordValue auto kw=auto
+computed min-width = CSSKeywordValue auto kw=auto
+computed max-width = CSSKeywordValue none kw=none
+computed vertical-align = CSSKeywordValue baseline kw=baseline
+computed text-indent = CSSUnitValue 0px [0 px]
+computed caret-color = CSSStyleValue rgb(1, 2, 3)
+computed will-change = CSSKeywordValue auto kw=auto
+computed rotate = CSSStyleValue none
+computed aspect-ratio = CSSStyleValue auto
+computed animation-name = CSSKeywordValue none kw=none
+computed has = string true,true,false,true
+computed size = boolean true
+computed keys = string accent-color,align-content,align-items,align-self,alignment-baseline,anchor-name,anchor-scope,animation-composition,animation-delay,animation-direction,animation-duration,animation-fill-mode -webkit-user-drag,-webkit-user-modify,-webkit-writing-mode,--c true true
+computed set = undefined undefined

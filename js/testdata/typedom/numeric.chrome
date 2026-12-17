@@ -1,0 +1,326 @@
+CSSStyleValue 0  [length,name,prototype,parse,parseAll] [toString,constructor]
+CSSNumericValue 0 CSSStyleValue [length,name,prototype,parse] [add,div,equals,max,min,mul,sub,to,toSum,type,constructor]
+CSSUnitValue 2 CSSNumericValue [length,name,prototype] [value,unit,constructor]
+CSSMathValue 0 CSSNumericValue [length,name,prototype] [operator,constructor]
+CSSMathSum 0 CSSMathValue [length,name,prototype] [values,constructor]
+CSSMathProduct 0 CSSMathValue [length,name,prototype] [values,constructor]
+CSSMathNegate 1 CSSMathValue [length,name,prototype] [value,constructor]
+CSSMathInvert 1 CSSMathValue [length,name,prototype] [value,constructor]
+CSSMathMin 0 CSSMathValue [length,name,prototype] [values,constructor]
+CSSMathMax 0 CSSMathValue [length,name,prototype] [values,constructor]
+CSSMathClamp 3 CSSMathValue [length,name,prototype] [lower,value,upper,constructor]
+CSSNumericArray 0  [length,name,prototype] [entries,keys,values,forEach,length,constructor]
+CSSKeywordValue 1 CSSStyleValue [length,name,prototype] [value,constructor]
+CSSUnparsedValue 1 CSSStyleValue [length,name,prototype] [entries,keys,values,forEach,length,constructor]
+CSSVariableReferenceValue 1  [length,name,prototype] [variable,fallback,constructor]
+CSS function1,function1,function1,function1,function1,function1,function1,function1,function1,function1
+CSS.number = CSSUnitValue 1.5 [1.5 number]
+CSS.percent = CSSUnitValue 1.5% [1.5 percent]
+CSS.em = CSSUnitValue 1.5em [1.5 em]
+CSS.ex = CSSUnitValue 1.5ex [1.5 ex]
+CSS.ch = CSSUnitValue 1.5ch [1.5 ch]
+CSS.ic = CSSUnitValue 1.5ic [1.5 ic]
+CSS.rem = CSSUnitValue 1.5rem [1.5 rem]
+CSS.lh = CSSUnitValue 1.5lh [1.5 lh]
+CSS.rlh = CSSUnitValue 1.5rlh [1.5 rlh]
+CSS.vw = CSSUnitValue 1.5vw [1.5 vw]
+CSS.vh = CSSUnitValue 1.5vh [1.5 vh]
+CSS.vi = CSSUnitValue 1.5vi [1.5 vi]
+CSS.vb = CSSUnitValue 1.5vb [1.5 vb]
+CSS.vmin = CSSUnitValue 1.5vmin [1.5 vmin]
+CSS.vmax = CSSUnitValue 1.5vmax [1.5 vmax]
+CSS.cqw = CSSUnitValue 1.5cqw [1.5 cqw]
+CSS.cm = CSSUnitValue 1.5cm [1.5 cm]
+CSS.mm = CSSUnitValue 1.5mm [1.5 mm]
+CSS.Q = CSSUnitValue 1.5q [1.5 q]
+CSS.in = CSSUnitValue 1.5in [1.5 in]
+CSS.pt = CSSUnitValue 1.5pt [1.5 pt]
+CSS.pc = CSSUnitValue 1.5pc [1.5 pc]
+CSS.px = CSSUnitValue 1.5px [1.5 px]
+CSS.deg = CSSUnitValue 1.5deg [1.5 deg]
+CSS.grad = CSSUnitValue 1.5grad [1.5 grad]
+CSS.rad = CSSUnitValue 1.5rad [1.5 rad]
+CSS.turn = CSSUnitValue 1.5turn [1.5 turn]
+CSS.s = CSSUnitValue 1.5s [1.5 s]
+CSS.ms = CSSUnitValue 1.5ms [1.5 ms]
+CSS.Hz = CSSUnitValue 1.5hz [1.5 hz]
+CSS.kHz = CSSUnitValue 1.5khz [1.5 khz]
+CSS.dpi = CSSUnitValue 1.5dpi [1.5 dpi]
+CSS.dpcm = CSSUnitValue 1.5dpcm [1.5 dpcm]
+CSS.dppx = CSSUnitValue 1.5dppx [1.5 dppx]
+CSS.x = CSSUnitValue 1.5x [1.5 x]
+CSS.fr = CSSUnitValue 1.5fr [1.5 fr]
+px str = CSSUnitValue 3px [3 px]
+px NaN ! TypeError TypeError: Failed to execute 'px' on 'CSS': The provided double value is non-finite.
+px Inf ! TypeError TypeError: Failed to execute 'px' on 'CSS': The provided double value is non-finite.
+px -0 = CSSUnitValue 0px [0 px]
+px big = CSSUnitValue 1e+21px [1e+21 px]
+px small = CSSUnitValue 1e-07px [1e-7 px]
+px frac = CSSUnitValue 0.3px [0.30000000000000004 px]
+new unit = CSSUnitValue 5px [5 px]
+new unit pct = CSSUnitValue 5% [5 percent]
+new unit bad ! TypeError TypeError: Failed to construct 'CSSUnitValue': Invalid unit: foo
+new unit NaN ! TypeError TypeError: Failed to construct 'CSSUnitValue': The provided double value is non-finite.
+set value = CSSUnitValue 7px [7 px]
+set unit = CSSUnitValue 1px [1 px]
+abstract ! TypeError TypeError: Failed to construct 'CSSNumericValue': Illegal constructor
+abstract style ! TypeError TypeError: Failed to construct 'CSSStyleValue': Illegal constructor
+add same = CSSUnitValue 15px [15 px]
+add mixed = CSSMathSum calc(10px + 2em) op=sum
+add three = CSSMathSum calc(10px + 2em + 50%) op=sum
+add num ! TypeError TypeError: Failed to execute 'add' on 'CSSNumericValue': Incompatible types
+add str ! TypeError TypeError: Failed to execute 'add' on 'CSSNumericValue': Incompatible types
+add bad ! TypeError TypeError: Failed to execute 'add' on 'CSSNumericValue': Incompatible types
+add number px ! TypeError TypeError: Failed to execute 'add' on 'CSSNumericValue': Incompatible types
+sub = CSSMathSum calc(10px + -2em) op=sum
+sub same = CSSUnitValue -5px [-5 px]
+mul num = CSSUnitValue 20px [20 px]
+mul unit = CSSMathProduct calc(10px * 2em) op=product
+mul n = CSSUnitValue 9 [9 number]
+div num = CSSUnitValue 2.5px [2.5 px]
+div zero ! RangeError RangeError: Failed to execute 'div' on 'CSSNumericValue': Can't divide-by-zero
+div unit = CSSMathProduct calc(10px / 2em) op=product
+div zero unit ! RangeError RangeError: Failed to execute 'div' on 'CSSNumericValue': Can't divide-by-zero
+min = CSSUnitValue -3px [-3 px]
+min mixed = CSSMathMin min(10px, 2em) op=min
+max = object null
+max bad = object null
+negate = CSSMathNegate calc(-10px) op=negate
+invert = CSSMathInvert calc(1 / 10px) op=invert
+sum ! TypeError TypeError: Failed to construct 'CSSMathSum': Incompatible types
+sum empty ! DOMException SyntaxError: Failed to construct 'CSSMathSum': Arguments can't be empty
+sum bad ! TypeError TypeError: Failed to construct 'CSSMathSum': Incompatible types
+product = CSSMathProduct calc(10px * 2em * 3) op=product
+product empty ! DOMException SyntaxError: Failed to construct 'CSSMathProduct': Arguments can't be empty
+min new = CSSMathMin min(10px, 2em) op=min
+max new ! TypeError TypeError: Failed to construct 'CSSMathMax': Incompatible types
+clamp = CSSMathClamp clamp(1px, 2em, 3px) op=clamp
+clamp bad ! TypeError TypeError: Failed to construct 'CSSMathClamp': Incompatible types
+values = CSSUnitValue 10px [10 px] | CSSUnitValue 2em [2 em]
+values len = number 3
+values idx = undefined undefined
+values item = CSSUnitValue 2em [2 em]
+negate value = CSSUnitValue 10px [10 px]
+clamp parts = CSSUnitValue 1px [1 px] | CSSUnitValue 2em [2 em] | CSSUnitValue 3px [3 px]
+nested = CSSMathProduct calc((((10px + 2em) * 2) + -50%) * 0.333333) op=product
+neg nested = CSSMathNegate calc(-(10px + 2em)) op=negate
+sum neg = CSSMathSum calc(10px - 2em) op=sum
+product inv = CSSMathProduct calc(10px / 2em) op=product
+product inv2 = CSSMathProduct calc((1 / 2em) * 10px) op=product
+sum of product = CSSMathSum calc((10px * 2) + 2em) op=sum
+product of sum = CSSMathProduct calc((10px + 2em) * 2) op=product
+invert invert = CSSMathInvert calc(1 / (1 / 10px)) op=invert
+negate negate = CSSMathNegate calc(-(-10px)) op=negate
+type px = {"length":1}
+type em = {"length":1}
+type pct = {"percent":1}
+type num = {}
+type deg = {"angle":1}
+type sum = {"length":1}
+type prod = {"length":2}
+type div = {}
+type inv = {"length":-1}
+type ms = {"time":1}
+type fr = {"flex":1}
+type pct sum = {"length":1,"percentHint":"length"}
+type dppx = {"resolution":1}
+type hz = {"frequency":1}
+to px from in = CSSUnitValue 96px [96 px]
+to cm from px = CSSUnitValue 2.54cm [2.5400000000000005 cm]
+to mm = CSSUnitValue 10mm [10.000000000000002 mm]
+to Q = CSSUnitValue 4q [4 q]
+to pt = CSSUnitValue 3pt [3 pt]
+to pc = CSSUnitValue 1pc [1 pc]
+to rad = CSSUnitValue 3.14159rad [3.141592653589793 rad]
+to grad = CSSUnitValue 400grad [400 grad]
+to s = CSSUnitValue 1.5s [1.5 s]
+to kHz = CSSUnitValue 2.5khz [2.5 khz]
+to dpi = CSSUnitValue 192dpi [192 dpi]
+to x = CSSUnitValue 2x [2 x]
+to dpcm = CSSUnitValue 100dpcm [99.99999999999999 dpcm]
+to em ! TypeError TypeError: Failed to execute 'to' on 'CSSNumericValue': Cannot convert to em
+to bad ! DOMException SyntaxError: Failed to execute 'to' on 'CSSNumericValue': Invalid unit for conversion
+to sum = CSSUnitValue 97px [97 px]
+to sum bad ! TypeError TypeError: Failed to execute 'to' on 'CSSNumericValue': Cannot convert to px
+to product = CSSUnitValue 6px [6 px]
+to min = CSSUnitValue 2px [2 px]
+to number = CSSUnitValue 6 [6 number]
+toSum = CSSMathSum calc(97px + 3em) op=sum
+toSum none = CSSMathSum calc(2em + 97px) op=sum
+toSum order = CSSMathSum calc(2em + 3% + 1px) op=sum
+toSum one ! TypeError TypeError: Failed to execute 'toSum' on 'CSSNumericValue': There were leftover terms that were not converted
+toSum bad ! TypeError TypeError: Failed to execute 'toSum' on 'CSSNumericValue': There were leftover terms that were not converted
+toSum unit bad ! DOMException SyntaxError: Failed to execute 'toSum' on 'CSSNumericValue': Invalid unit for conversion
+toSum mul ! TypeError TypeError: Failed to execute 'toSum' on 'CSSNumericValue': Invalid value for conversion
+equals = boolean true
+equals no = boolean false
+equals unit = boolean false
+equals sum = boolean true
+equals sum order = boolean false
+equals num = boolean true
+parse "10px" = CSSUnitValue 10px [10 px]
+parse "  10px  " = CSSUnitValue 10px [10 px]
+parse "10" = CSSUnitValue 10 [10 number]
+parse "50%" = CSSUnitValue 50% [50 percent]
+parse "1e3px" = CSSUnitValue 1000px [1000 px]
+parse "+.5em" = CSSUnitValue 0.5em [0.5 em]
+parse "-0px" = CSSUnitValue 0px [0 px]
+parse "calc(1px + 2em)" = CSSMathSum calc(1px + 2em) op=sum
+parse "calc(1px + 2px)" = CSSMathSum calc(3px) op=sum
+parse "calc(1px * 2)" = CSSMathSum calc(2px) op=sum
+parse "calc(2 * 1px)" = CSSMathSum calc(2px) op=sum
+parse "calc(1px - 2em)" = CSSMathSum calc(1px - 2em) op=sum
+parse "calc(1px / 2)" = CSSMathSum calc(0.5px) op=sum
+parse "calc((1px + 2em) * 3)" = CSSMathSum calc(3px + 6em) op=sum
+parse "min(1px, 2em)" = CSSMathMin min(1px, 2em) op=min
+parse "max(1px, 2em, 3%)" = CSSMathMax max(1px, 2em, 3%) op=max
+parse "clamp(1px, 2em, 3px)" = CSSMathClamp clamp(1px, 2em, 3px) op=clamp
+parse "calc(-1 * 2px)" = CSSMathSum calc(-2px) op=sum
+parse "calc(1px + -2px)" = CSSMathSum calc(-1px) op=sum
+parse "calc(1px - -2em)" = CSSMathSum calc(1px + 2em) op=sum
+parse "calc(1/2)" = CSSMathSum calc(0.5) op=sum
+parse "calc(min(1px, 2px) + 1em)" = CSSMathSum calc(1px + 1em) op=sum
+parse "calc(e)" = CSSMathSum calc(2.71828) op=sum
+parse "calc(pi * 1px)" = CSSMathSum calc(3.14159px) op=sum
+parse "sin(1deg)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc(infinity * 1px)" = CSSMathSum calc(infinity * 1px) op=sum
+parse "calc(NaN * 1px)" = CSSMathSum calc(NaN * 1px) op=sum
+parse "abc" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "10px 20px" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc(1px + 1deg)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "1PX" = CSSUnitValue 1px [1 px]
+parse "10Px" = CSSUnitValue 10px [10 px]
+parse "0.000001px" = CSSUnitValue 1e-06px [0.000001 px]
+parse "1e-7px" = CSSUnitValue 1e-07px [1e-7 px]
+parse "123456789px" = CSSUnitValue 1.23457e+08px [123456789 px]
+parse "1.23456789px" = CSSUnitValue 1.23457px [1.23456789 px]
+parse "calc(10px * 3 / 2)" = CSSMathSum calc(15px) op=sum
+parse "calc(1px + 2px + 3em)" = CSSMathSum calc(3px + 3em) op=sum
+parse "calc(1em + 2px)" = CSSMathSum calc(1em + 2px) op=sum
+parse "var(--x)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc(var(--x) + 1px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "#fff" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "auto" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "1fr" = CSSUnitValue 1fr [1 fr]
+parse "1x" = CSSUnitValue 1x [1 x]
+parse "calc(1in)" = CSSMathSum calc(96px) op=sum
+parse sum "calc(1in)" = CSSUnitValue 96px [96 px]
+parse "calc(1ms)" = CSSMathSum calc(0.001s) op=sum
+parse sum "calc(1ms)" = CSSUnitValue 0.001s [0.001 s]
+parse "calc(1khz)" = CSSMathSum calc(1000hz) op=sum
+parse sum "calc(1khz)" = CSSUnitValue 1000hz [1000 hz]
+parse "calc(2x)" = CSSMathSum calc(2dppx) op=sum
+parse sum "calc(2x)" = CSSUnitValue 2dppx [2 dppx]
+parse "calc(1turn)" = CSSMathSum calc(360deg) op=sum
+parse sum "calc(1turn)" = CSSUnitValue 360deg [360 deg]
+parse "calc(1px - (2em + 3px))" = CSSMathSum calc(-2px - 2em) op=sum
+parse sum "calc(1px - (2em + 3px))" = CSSUnitValue -2px [-2 px] | CSSMathNegate calc(-2em) op=negate
+parse "calc(2 * (1px + 2em))" = CSSMathSum calc(2px + 4em) op=sum
+parse sum "calc(2 * (1px + 2em))" = CSSUnitValue 2px [2 px] | CSSUnitValue 4em [4 em]
+parse "calc(1px + 50%)" = CSSMathSum calc(1px + 50%) op=sum
+parse sum "calc(1px + 50%)" = CSSUnitValue 1px [1 px] | CSSUnitValue 50% [50 percent]
+parse "calc(1em * 2 + 3em)" = CSSMathSum calc(5em) op=sum
+parse sum "calc(1em * 2 + 3em)" = CSSUnitValue 5em [5 em]
+parse "calc(1px - 2em - 3px)" = CSSMathSum calc(-2px - 2em) op=sum
+parse sum "calc(1px - 2em - 3px)" = CSSUnitValue -2px [-2 px] | CSSMathNegate calc(-2em) op=negate
+parse "min(1em, 2em)" = CSSMathMin min(1em, 2em) op=min
+parse sum "min(1em, 2em)" = CSSUnitValue 1em [1 em] | CSSUnitValue 2em [2 em]
+parse "max(1px)" = CSSUnitValue 1px [1 px]
+parse sum "max(1px)" = 
+parse "calc(1px * 2em)" = CSSMathProduct calc(1px * 2em) op=product
+parse sum "calc(1px * 2em)" = CSSUnitValue 1px [1 px] | CSSUnitValue 2em [2 em]
+parse "calc(50% - 10px)" = CSSMathSum calc(50% - 10px) op=sum
+parse sum "calc(50% - 10px)" = CSSUnitValue 50% [50 percent] | CSSMathNegate calc(-10px) op=negate
+parse "calc((1px + 2px) * (3))" = CSSMathSum calc(9px) op=sum
+parse sum "calc((1px + 2px) * (3))" = CSSUnitValue 9px [9 px]
+parse "clamp(1px, 2px, 3px)" = CSSUnitValue 2px [2 px]
+parse sum "clamp(1px, 2px, 3px)" = 
+parse "clamp(1px, 2em, 3em)" = CSSMathClamp clamp(1px, 2em, 3em) op=clamp
+parse sum "clamp(1px, 2em, 3em)" = 
+parse "calc(1 + 1px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse sum "calc(1 + 1px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc(2px * -1)" = CSSMathSum calc(-2px) op=sum
+parse sum "calc(2px * -1)" = CSSUnitValue -2px [-2 px]
+parse "calc(1px + 2px * 3)" = CSSMathSum calc(7px) op=sum
+parse sum "calc(1px + 2px * 3)" = CSSUnitValue 7px [7 px]
+parse "calc(1em - (2em - 3px))" = CSSMathSum calc(-1em + 3px) op=sum
+parse sum "calc(1em - (2em - 3px))" = CSSUnitValue -1em [-1 em] | CSSUnitValue 3px [3 px]
+parse "calc(-1px)" = CSSMathSum calc(-1px) op=sum
+parse sum "calc(-1px)" = CSSUnitValue -1px [-1 px]
+parse "calc(1px+2px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse sum "calc(1px+2px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc(1px +2px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse sum "calc(1px +2px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc( 1px )" = CSSMathSum calc(1px) op=sum
+parse sum "calc( 1px )" = CSSUnitValue 1px [1 px]
+parse "calc(1em - (2em + 3em))" = CSSMathSum calc(-4em) op=sum
+parse sum "calc(1em - (2em + 3em))" = CSSUnitValue -4em [-4 em]
+parse "calc((1em + 2px) - (3em - 4px))" = CSSMathSum calc(-2em + 6px) op=sum
+parse sum "calc((1em + 2px) - (3em - 4px))" = CSSUnitValue -2em [-2 em] | CSSUnitValue 6px [6 px]
+parse "calc(1px / (2 + 2))" = CSSMathSum calc(0.25px) op=sum
+parse sum "calc(1px / (2 + 2))" = CSSUnitValue 0.25px [0.25 px]
+parse "min(1px, 2px, 1em)" = CSSMathMin min(1px, 2px, 1em) op=min
+parse sum "min(1px, 2px, 1em)" = CSSUnitValue 1px [1 px] | CSSUnitValue 2px [2 px] | CSSUnitValue 1em [1 em]
+parse "calc(1em + 0px)" = CSSMathSum calc(1em + 0px) op=sum
+parse sum "calc(1em + 0px)" = CSSUnitValue 1em [1 em] | CSSUnitValue 0px [0 px]
+parse "calc(1em * 0)" = CSSMathSum calc(0em) op=sum
+parse sum "calc(1em * 0)" = CSSUnitValue 0em [0 em]
+parse "calc(1em * 1)" = CSSMathSum calc(1em) op=sum
+parse sum "calc(1em * 1)" = CSSUnitValue 1em [1 em]
+parse "calc(1 * 1em * 1)" = CSSMathSum calc(1em) op=sum
+parse sum "calc(1 * 1em * 1)" = CSSUnitValue 1em [1 em]
+parse "calc(1px * 2 * 3em)" = CSSMathProduct calc(2px * 3em) op=product
+parse sum "calc(1px * 2 * 3em)" = CSSUnitValue 2px [2 px] | CSSUnitValue 3em [3 em]
+parse "calc(1vw + 2vw - 1vh)" = CSSMathSum calc(3vw - 1vh) op=sum
+parse sum "calc(1vw + 2vw - 1vh)" = CSSUnitValue 3vw [3 vw] | CSSMathNegate calc(-1vh) op=negate
+parse "calc(1% * 2)" = CSSMathSum calc(2%) op=sum
+parse sum "calc(1% * 2)" = CSSUnitValue 2% [2 percent]
+parse "calc(1fr)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse sum "calc(1fr)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc(1fr + 1px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse sum "calc(1fr + 1px)" ! DOMException SyntaxError: Failed to execute 'parse' on 'CSSNumericValue': Invalid math expression
+parse "calc(1s + 100ms)" = CSSMathSum calc(1.1s) op=sum
+parse sum "calc(1s + 100ms)" = CSSUnitValue 1.1s [1.1 s]
+parse "calc(1deg + 1rad)" = CSSMathSum calc(58.2958deg) op=sum
+parse sum "calc(1deg + 1rad)" = CSSUnitValue 58.2958deg [58.29577951308232 deg]
+parse "calc(1px - 1px)" = CSSMathSum calc(0px) op=sum
+parse sum "calc(1px - 1px)" = CSSUnitValue 0px [0 px]
+parse "calc(1em - 1em)" = CSSMathSum calc(0em) op=sum
+parse sum "calc(1em - 1em)" = CSSUnitValue 0em [0 em]
+parse "-webkit-calc(1px + 1em)" = CSSMathSum calc(1px + 1em) op=sum
+parse sum "-webkit-calc(1px + 1em)" = CSSUnitValue 1px [1 px] | CSSUnitValue 1em [1 em]
+parse "CALC(1px)" = CSSMathSum calc(1px) op=sum
+parse sum "CALC(1px)" = CSSUnitValue 1px [1 px]
+parse "calc(1px + max(1em, 2em))" = CSSMathSum calc(1px + max(1em, 2em)) op=sum
+parse sum "calc(1px + max(1em, 2em))" = CSSUnitValue 1px [1 px] | CSSMathMax max(1em, 2em) op=max
+parse "max(1px + 1em, 2px)" = CSSMathMax max(1px + 1em, 2px) op=max
+parse sum "max(1px + 1em, 2px)" = CSSMathSum calc(1px + 1em) op=sum | CSSUnitValue 2px [2 px]
+parse "calc(min(1em, 2px) * 2)" = CSSMathProduct calc(min(1em, 2px) * 2) op=product
+parse sum "calc(min(1em, 2px) * 2)" = CSSMathMin min(1em, 2px) op=min | CSSUnitValue 2 [2 number]
+parse "calc(2 * min(1em, 2px))" = CSSMathProduct calc(2 * min(1em, 2px)) op=product
+parse sum "calc(2 * min(1em, 2px))" = CSSUnitValue 2 [2 number] | CSSMathMin min(1em, 2px) op=min
+parse "calc(0.1px + 0.2px)" = CSSMathSum calc(0.3px) op=sum
+parse sum "calc(0.1px + 0.2px)" = CSSUnitValue 0.3px [0.30000000000000004 px]
+parse "calc(1px * 0.1 * 3)" = CSSMathSum calc(0.3px) op=sum
+parse sum "calc(1px * 0.1 * 3)" = CSSUnitValue 0.3px [0.30000000000000004 px]
+parse "calc(1/3)" = CSSMathSum calc(0.333333) op=sum
+parse sum "calc(1/3)" = CSSUnitValue 0.333333 [0.3333333333333333 number]
+parse "calc(1e3px)" = CSSMathSum calc(1000px) op=sum
+parse sum "calc(1e3px)" = CSSUnitValue 1000px [1000 px]
+parse "calc(1px + (2px))" = CSSMathSum calc(3px) op=sum
+parse sum "calc(1px + (2px))" = CSSUnitValue 3px [3 px]
+parse "calc(((1px)))" = CSSMathSum calc(1px) op=sum
+parse sum "calc(((1px)))" = CSSUnitValue 1px [1 px]
+parse "calc(1px + calc(2em))" = CSSMathSum calc(1px + 2em) op=sum
+parse sum "calc(1px + calc(2em))" = CSSUnitValue 1px [1 px] | CSSUnitValue 2em [2 em]
+str 1 = string 1px
+str 0.5 = string 0.5px
+str 0.3333333333333333 = string 0.333333px
+str 123456.789 = string 123457px
+str 1e+21 = string 1e+21px
+str 1e-7 = string 1e-07px
+str 0 = string 0px
+str 100000000 = string 1e+08px
+str 1.0000001 = string 1px
+str 12345678.9 = string 1.23457e+07px

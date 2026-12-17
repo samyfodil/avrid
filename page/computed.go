@@ -45,6 +45,44 @@ func (n Node) ComputedStyle(prop string) string {
 	return c.value(prop)
 }
 
+// ComputedValue is the computed value of property prop of element n, as
+// Chrome's computedStyleMap() reifies it: ComputedStyle's value, but for
+// the margins, insets, sizes and line height layout resolves, which it
+// gives as they are set.
+func (n Node) ComputedValue(prop string) string {
+	if m, ok := n.viewed(); ok {
+		var out string
+		m.p.in(func() { out = m.ComputedValue(prop) })
+		return out
+	}
+	prop = strings.TrimSpace(prop)
+	if strings.HasPrefix(prop, "--") || strings.EqualFold(prop, "content") {
+		return n.ComputedStyle(prop)
+	}
+	c, ok := n.computed(prop)
+	if !ok {
+		return ""
+	}
+	c.values = true
+	return c.value(strings.ToLower(prop))
+}
+
+// CustomProperties is the names of the custom properties element n has a
+// computed value for.
+func (n Node) CustomProperties() []string {
+	if m, ok := n.viewed(); ok {
+		var out []string
+		m.p.in(func() { out = m.CustomProperties() })
+		return out
+	}
+	if !n.node() || !n.p.doc.IsElement(n.ref()) {
+		return nil
+	}
+	var out []string
+	n.p.styleAgain(func() { out = n.p.styler.CustomNames(n.p.doc, n.ref(), &n.p.scratch) })
+	return out
+}
+
 // PseudoStyle is the value getComputedStyle(n, pseudo) gives property
 // prop: that of the pseudo-element pseudo names, as Blink's
 // CSSSelectorParser::ParsePseudoElement reads it, ComputedStyle's for one
@@ -221,6 +259,8 @@ type computed struct {
 	boxed  bool
 	// node is the pseudo-element's node, if styling kept it.
 	node dom.Ref
+	// values asks for computed values, as without layout.
+	values bool
 }
 
 var sides = [4]string{"top", "right", "bottom", "left"}
@@ -357,6 +397,8 @@ func (c *computed) value(prop string) string {
 			return "normal"
 		case s.Flags&style.LineHeightPx != 0:
 			return px(s.LineHeight)
+		case c.values:
+			return num(s.LineHeight)
 		}
 		return px(s.LineHeight * s.Size)
 	case "text-align":
@@ -630,6 +672,9 @@ func (c *computed) color(v uint32) string {
 
 // box is n's border box from layout, and whether it has one.
 func (c *computed) box() (x, y, w, h float32, ok bool) {
+	if c.values {
+		return
+	}
 	if c.fileInput() {
 		return c.fileButton()
 	}
@@ -762,7 +807,7 @@ func unit(v float32) float32 { return float32(math.Trunc(float64(v)*64)) / 64 }
 // autoMin is min-width or min-height: auto, which is 0 but on a flex or
 // grid item.
 func (c *computed) autoMin() string {
-	if c.s.Flags&style.FlexItem != 0 {
+	if c.values || c.s.Flags&style.FlexItem != 0 {
 		return "auto"
 	}
 	return "0px"
@@ -823,6 +868,12 @@ func (c *computed) margin(side int) string {
 	s := c.s
 	auto := side == style.Left && s.Flags&style.AutoLeft != 0 || side == style.Right && s.Flags&style.AutoRight != 0 ||
 		side == style.Top && s.Flags&style.AutoMarginTop != 0 || side == style.Bottom && s.Flags&style.AutoMarginBottom != 0
+	if c.values {
+		if auto {
+			return "auto"
+		}
+		return c.setLength(s.Margin[side], false, style.SlotMargin+side)
+	}
 	if !auto {
 		return px(c.slot(s.Margin[side], style.SlotMargin+side))
 	}
@@ -851,6 +902,12 @@ func (c *computed) margin(side int) string {
 // put.
 func (c *computed) inset(side int) string {
 	s := c.s
+	if c.values {
+		if s.Flags&(style.AutoTop<<side) != 0 {
+			return "auto"
+		}
+		return c.setLength(s.Inset[side], s.Flags&(style.PctTop<<side) != 0, style.SlotInset+side)
+	}
 	switch s.Position {
 	case style.PosStatic:
 		return c.staticInset(side)
@@ -983,6 +1040,22 @@ func (c *computed) placed(side int) string {
 		return px(x - m[style.Left] - cx)
 	}
 	return px(cx + cw - x - w - m[style.Right])
+}
+
+// setLength is length v, or the calc() in slot i, as it is set: a
+// percentage as one, and a sum of a length and a percentage as Chrome
+// writes it.
+func (c *computed) setLength(v float32, pct bool, slot int) string {
+	if c.s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<slot) != 0 {
+		if c.x.Prog[slot] != 0 {
+			return px(c.x.CalcAt(c.n.p.mem, slot, 0))
+		}
+		return lengthPct(c.x.Calc[slot][0], c.x.Calc[slot][1], false)
+	}
+	if pct {
+		return lengthPct(0, v, true)
+	}
+	return px(v)
 }
 
 // length is a min or max size that layout doesn't resolve.

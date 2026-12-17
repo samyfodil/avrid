@@ -1366,10 +1366,11 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 	case pTransformOrigin:
 		return a.transformOrigin(&r)
 	case pPerspectiveOrigin:
-		px, pct, _, ok := a.origin(&r, 2)
+		px, pct, _, pcts, ok := a.origin(&r, 2)
 		if ok {
 			x := a.ext()
 			x.PerspOrigin, x.PerspOriginPct = px, pct
+			x.OriginPcts = x.OriginPcts&^12 | pcts<<2
 		}
 		return ok
 	case pPerspective:
@@ -1809,10 +1810,12 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		return false
 	case pFlexGrow, pFlexShrink:
+		fn := r.peek() != nil && r.peek().Kind == css.Function
 		v, ok := l.number(&r)
-		if !ok || v < 0 || !r.done() {
+		if !ok || v < 0 && !fn || !r.done() {
 			return false
 		}
+		v = max(v, 0)
 		if p == pFlexGrow {
 			a.ext().Grow = clampF(v)
 		} else {
@@ -3469,7 +3472,10 @@ func (a *applier) margin(side int, r *reader) bool {
 func (a *applier) padding(side int, r *reader) bool {
 	l := a.lengths(a.emSize())
 	v, ok := l.lengthPct(r, true)
-	if !ok || !v.has && v.px < 0 || v.pure() && v.pct < 0 {
+	if ok {
+		v, ok = v.nonNegative()
+	}
+	if !ok {
 		return false
 	}
 	a.s.Pad[side] = max(layoutUnit(v), 0)
@@ -4522,17 +4528,18 @@ func (a *applier) scale(r *reader) bool {
 // percentages or keywords (top and bottom place y even first), and a z
 // length.
 func (a *applier) transformOrigin(r *reader) bool {
-	px, pct, z, ok := a.origin(r, 3)
+	px, pct, z, pcts, ok := a.origin(r, 3)
 	if ok {
 		x := a.ext()
 		x.Origin, x.OriginPct, x.OriginZ = px, pct, z
+		x.OriginPcts = x.OriginPcts&^3 | pcts
 	}
 	return ok
 }
 
 // origin reads up to max positions of transformOrigin.
-func (a *applier) origin(r *reader, most int) (px, pct [2]float32, z float32, ok bool) {
-	px, pct = [2]float32{}, [2]float32{50, 50}
+func (a *applier) origin(r *reader, most int) (px, pct [2]float32, z float32, pcts uint8, ok bool) {
+	px, pct, pcts = [2]float32{}, [2]float32{50, 50}, 3
 	l := a.lengths(a.emSize())
 	set := [2]bool{}
 	n := 0
@@ -4540,7 +4547,7 @@ func (a *applier) origin(r *reader, most int) (px, pct [2]float32, z float32, ok
 		if n == 2 {
 			v, p, ok := l.length(r)
 			if !ok || p {
-				return px, pct, 0, false
+				return px, pct, 0, 0, false
 			}
 			z = clampF(float64(v))
 			continue
@@ -4562,10 +4569,10 @@ func (a *applier) origin(r *reader, most int) (px, pct [2]float32, z float32, ok
 					axis = 1 - axis
 				}
 			default:
-				return px, pct, 0, false
+				return px, pct, 0, 0, false
 			}
 			if set[axis] {
-				return px, pct, 0, false
+				return px, pct, 0, 0, false
 			}
 			set[axis] = true
 			px[axis], pct[axis] = 0, v
@@ -4573,16 +4580,19 @@ func (a *applier) origin(r *reader, most int) (px, pct [2]float32, z float32, ok
 		}
 		axis := n
 		if set[axis] {
-			return px, pct, 0, false
+			return px, pct, 0, 0, false
 		}
 		v, ok := l.lengthPct(r, false)
 		if !ok {
-			return px, pct, 0, false
+			return px, pct, 0, 0, false
 		}
 		set[axis] = true
 		px[axis], pct[axis] = v.px, v.pct
+		if !v.has {
+			pcts &^= 1 << axis
+		}
 	}
-	return px, pct, z, n > 0 && r.done()
+	return px, pct, z, pcts, n > 0 && r.done()
 }
 
 // translate reads none, or one or two lengths or percentages and a
@@ -4792,7 +4802,8 @@ func (a *applier) calcSize(p Prop, slot int, r *reader) bool {
 
 // sizeLen sets sizing property p to length-percentage lp.
 func (a *applier) sizeLen(p Prop, slot int, lp lenPct) bool {
-	if !lp.has && lp.px < 0 || lp.pure() && lp.pct < 0 {
+	lp, ok := lp.nonNegative()
+	if !ok {
 		return false
 	}
 	var v float32
@@ -5376,6 +5387,7 @@ func (a *applier) borderRadius(r *reader) bool {
 // a height), or both. A ratio with a zero term acts as auto.
 func (a *applier) aspectRatio(r *reader) bool {
 	auto, ratio := false, float32(-1)
+	var wh [2]float32
 	for !r.done() {
 		if r.keyword("auto") {
 			if auto {
@@ -5410,7 +5422,7 @@ func (a *applier) aspectRatio(r *reader) bool {
 				return false
 			}
 		}
-		ratio = 0
+		ratio, wh = 0, [2]float32{float32(w), float32(h)}
 		if w > 0 && h > 0 && !math.IsInf(w/h, 0) {
 			ratio = float32(w / h)
 		}
@@ -5419,7 +5431,7 @@ func (a *applier) aspectRatio(r *reader) bool {
 		return false
 	}
 	x := a.ext()
-	x.Ratio, x.RatioAuto = max(ratio, 0), auto && ratio > 0
+	x.Ratio, x.RatioAuto, x.RatioWH = max(ratio, 0), auto, wh
 	return true
 }
 

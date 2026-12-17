@@ -40,6 +40,34 @@ func canon(name, v string, ok Valid) string {
 		}
 	}
 	switch name {
+	case "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity":
+		if len(ps) == 1 && strings.HasSuffix(ps[0], "%") {
+			if f, err := strconv.ParseFloat(ps[0][:len(ps[0])-1], 64); err == nil {
+				return formatNumber(f / 100)
+			}
+		}
+	case "aspect-ratio":
+		var out []string
+		auto := false
+		for i := 0; i < len(ps); i++ {
+			switch {
+			case eq(ps[i], "auto"):
+				auto = true
+			case i+2 < len(ps) && ps[i+1] == "/":
+				out = append(out, ps[i], "/", ps[i+2])
+				i += 2
+			default:
+				out = append(out, ps[i], "/", "1")
+			}
+		}
+		if auto {
+			out = append([]string{"auto"}, out...)
+		}
+		return join(out)
+	case "display":
+		if d, ok := display(ps); ok {
+			return d
+		}
 	case "object-position":
 		if len(ps) == 1 {
 			x, y := position(ps)
@@ -145,18 +173,23 @@ func canonNumber(p string) (string, bool) {
 	return formatNumber(f) + strings.ToLower(unit), true
 }
 
-// formatNumber is f with at most six significant digits, as Chrome writes
-// numbers.
+// formatNumber is f with at most six significant digits, in exponent
+// form from 1e6 and below 1e-4, as Chrome writes numbers.
 func formatNumber(f float64) string {
 	if f == 0 {
 		return "0"
 	}
-	s := strconv.FormatFloat(f, 'g', 6, 64)
-	if strings.ContainsAny(s, "e") {
-		s = strconv.FormatFloat(f, 'f', -1, 64)
-	}
-	return s
+	return strconv.FormatFloat(f, 'g', 6, 64)
 }
+
+// camelFns are the functions Chrome writes in camel case.
+var camelFns = func() map[string]string {
+	m := map[string]string{}
+	for _, n := range []string{"translateX", "translateY", "translateZ", "rotateX", "rotateY", "rotateZ", "scaleX", "scaleY", "scaleZ", "skewX", "skewY"} {
+		m[strings.ToLower(n)] = n
+	}
+	return m
+}()
 
 // canonFunc is function p with its name in lower case and the numbers of
 // its arguments as Chrome writes them; rgb() and rgba() are written as
@@ -167,9 +200,15 @@ func canonFunc(p string) string {
 		return p
 	}
 	name := strings.ToLower(p[:open])
+	if _, ok := mathFns[name]; ok {
+		return canonMath(p)
+	}
 	switch name {
-	case "url", "var", "env", "attr", "calc", "min", "max", "clamp", "format", "local":
+	case "url", "var", "env", "attr", "format", "local":
 		return p
+	}
+	if n, ok := camelFns[name]; ok {
+		name = n
 	}
 	args := split(p[open+1 : len(p)-1])
 	if name == "rgb" || name == "rgba" {
@@ -286,4 +325,61 @@ func rgbColor(args []string) (string, bool) {
 		c[i] = int(math.Round(math.Max(0, math.Min(255, f))))
 	}
 	return colorText(c[0], c[1], c[2], alpha), true
+}
+
+// display is the keywords ps of a display value as Chrome writes them:
+// the one keyword that says the same where there is one.
+func display(ps []string) (string, bool) {
+	if len(ps) < 2 || len(ps) > 3 {
+		return "", false
+	}
+	var outer, inner string
+	item := false
+	for _, p := range ps {
+		p = strings.ToLower(p)
+		switch {
+		case p == "block" || p == "inline" || p == "run-in":
+			if outer != "" {
+				return "", false
+			}
+			outer = p
+		case p == "flow" || p == "flow-root" || p == "table" || p == "flex" || p == "grid" || p == "ruby" || p == "math":
+			if inner != "" {
+				return "", false
+			}
+			inner = p
+		case p == "list-item" && !item:
+			item = true
+		default:
+			return "", false
+		}
+	}
+	if outer == "" {
+		outer = "block"
+		if inner == "ruby" {
+			outer = "inline"
+		}
+	}
+	if inner == "" {
+		inner = "flow"
+	}
+	if item {
+		var out []string
+		if outer != "block" {
+			out = append(out, outer)
+		}
+		if inner != "flow" {
+			out = append(out, inner)
+		}
+		return strings.Join(append(out, "list-item"), " "), true
+	}
+	short := map[string]string{
+		"block flow": "block", "inline flow": "inline", "inline flow-root": "inline-block", "block flow-root": "flow-root",
+		"block flex": "flex", "inline flex": "inline-flex", "block grid": "grid", "inline grid": "inline-grid",
+		"block table": "table", "inline table": "inline-table", "inline ruby": "ruby", "run-in flow": "run-in", "inline math": "math",
+	}
+	if s, ok := short[outer+" "+inner]; ok {
+		return s, true
+	}
+	return outer + " " + inner, true
 }

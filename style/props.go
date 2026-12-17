@@ -1009,7 +1009,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pOrder:
 		dst.Order = src.Order
 	case pAspectRatio:
-		dst.Ratio, dst.RatioAuto = src.Ratio, src.RatioAuto
+		dst.Ratio, dst.RatioAuto, dst.RatioWH = src.Ratio, src.RatioAuto, src.RatioWH
 	case pObjectFit:
 		dst.Fit = src.Fit
 	case pTableLayout:
@@ -1089,10 +1089,12 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Scale, dst.ScaleZ = src.Scale, src.ScaleZ
 	case pTransformOrigin:
 		dst.Origin, dst.OriginPct, dst.OriginZ = src.Origin, src.OriginPct, src.OriginZ
+		dst.OriginPcts = dst.OriginPcts&^3 | src.OriginPcts&3
 	case pPerspective:
 		dst.Persp = src.Persp
 	case pPerspectiveOrigin:
 		dst.PerspOrigin, dst.PerspOriginPct = src.PerspOrigin, src.PerspOriginPct
+		dst.OriginPcts = dst.OriginPcts&^12 | src.OriginPcts&12
 	case pBackfaceVisibility:
 		dst.Space = dst.Space&^BackfaceHidden | src.Space&BackfaceHidden
 	case pTransformStyle:
