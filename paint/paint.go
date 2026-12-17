@@ -537,8 +537,12 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			fr = page.of(i)
 		}
 		c := &cmds[i]
-		x0, x1 := max(int(c.X), 0), min(int(c.X+c.W), w)
-		r0, r1 := max(int(c.Y), y0), min(int(c.Y+c.H), y1)
+		box := c
+		if c.Kind == layout.CmdLayer && c.Color&layout.LayerBlend != 0 {
+			box = &cmds[i+1]
+		}
+		x0, x1 := max(int(box.X), 0), min(int(box.X+box.W), w)
+		r0, r1 := max(int(box.Y), y0), min(int(box.Y+box.H), y1)
 		if c.Clip != 0 {
 			k := &clips[c.Clip-1]
 			x0, x1 = max(x0, int(k.X0)), min(x1, int(k.X1))
@@ -712,7 +716,7 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 			if depth < len(saves) {
 				savesAt[depth] = c.Color&(layout.LayerSaved|layout.LayerBlend) != 0
 				if c.Color&layout.LayerBlend != 0 {
-					saves[depth] = saved{end: &cmds[i+1], all: true}
+					saves[depth] = saved{end: c, all: true}
 				} else if savesAt[depth] {
 					end := &cmds[i+1]
 					saves[depth] = saved{end: end, ops: layout.LayerOpRects(mem, end.Mask)}

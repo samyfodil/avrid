@@ -1612,6 +1612,9 @@ func (o *orderer) blendAround(from int, mode uint8) {
 	}
 	end := *b
 	end.Kind, end.Color = CmdLayerEnd, b.Color|uint32(mode)<<8
+	if x0, y0, x1, y1 := o.inkBounds(order[from+1:]); x1 > x0 && y1 > y0 {
+		b.X, b.Y, b.W, b.H = x0, y0, x1-x0, y1-y0
+	}
 	o.src[li+1] = end
 	l.Order.Push(Run{li + 1, li + 2})
 }
@@ -1795,6 +1798,9 @@ func (o *orderer) emitGroup(g uint32, pos bool, alpha uint8) {
 			// Blink's effect for them is a layer cc saves, the blend's a
 			// SaveLayerOp with the blend mode (PaintChunksToCcLayer's
 			// StartEffect).
+			if x0, y0, x1, y1 := o.inkBounds(o.out.Order.Slice()[layer+1:]); x1 > x0 && y1 > y0 {
+				b.X, b.Y, b.W, b.H = x0, y0, x1-x0, y1-y0
+			}
 			b.Color |= LayerBlend
 			end.Color |= LayerBlend | uint32(blend)<<8
 			if alpha < 255 {
@@ -2603,6 +2609,34 @@ func (o *orderer) drawnBounds(runs []Run, visual bool) (x0, y0, x1, y1 int32) {
 				continue
 			}
 			cx0, cy0, cx1, cy1 := c.X, c.Y, c.X+c.W, c.Y+c.H
+			if c.Clip != 0 {
+				k := o.clips.At(int(c.Clip - 1))
+				cx0, cy0, cx1, cy1 = max(cx0, k.X0), max(cy0, k.Y0), min(cx1, k.X1), min(cy1, k.Y1)
+			}
+			x0, y0, x1, y1 = min(x0, cx0), min(y0, cy0), max(x1, cx1), max(y1, cy1)
+		}
+	}
+	return
+}
+
+// inkBounds is drawnBounds for the layer of an effect Blink bounds by
+// what its chunks draw: glyphs by their ink, not the pixel round it their
+// masks hold.
+func (o *orderer) inkBounds(runs []Run) (x0, y0, x1, y1 int32) {
+	x0, y0, x1, y1 = 1<<30, 1<<30, -1<<30, -1<<30
+	for _, r := range runs {
+		for i := r.Lo; i < r.Hi; i++ {
+			c := &o.src[i]
+			if whole, last, ok := o.e.bandAt(o.src, i, r.Hi); ok {
+				c, i = &whole, last
+			}
+			if c.Kind == CmdLayerEnd || !c.Draws() {
+				continue
+			}
+			cx0, cy0, cx1, cy1 := c.X, c.Y, c.X+c.W, c.Y+c.H
+			if c.Kind >= CmdGlyphLCD && c.Kind <= CmdGlyphGrayMask || c.Kind == CmdGlyph {
+				cx0, cy0, cx1, cy1 = cx0+1, cy0+1, cx1-1, cy1-1
+			}
 			if c.Clip != 0 {
 				k := o.clips.At(int(c.Clip - 1))
 				cx0, cy0, cx1, cy1 = max(cx0, k.X0), max(cy0, k.Y0), min(cx1, k.X1), min(cy1, k.Y1)

@@ -197,7 +197,8 @@ const LayerFold = 4
 // saves the layer in every tile, and restores it with its opacity in a
 // blend mode, a kern one, in the CmdLayerEnd's bits 8 to 12
 // (LayerBlendMode): 0 for source over. The CmdLayerEnd is right after
-// the CmdLayer in Cmds.
+// the CmdLayer in Cmds, and holds the layer's bounds; the CmdLayer's are
+// those Blink gives the layer, from whose corner Skia dithers in it.
 const LayerBlend = 128
 
 // LayerBlendMode is the blend mode of CmdLayerEnd c with LayerBlend.

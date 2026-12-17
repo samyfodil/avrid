@@ -1,0 +1,32 @@
+<!doctype html><title>mix-blend-mode</title><style>body{margin:8px;font:15px sans-serif}
+.row{display:flex;gap:8px;margin-bottom:8px}
+.cell{position:relative;width:70px;height:70px;background:linear-gradient(to right,#e33,#fe3,#3e9,#33e)}
+.cell div{position:absolute;left:10px;top:10px;width:50px;height:50px;background:radial-gradient(#fff,rgba(255,0,128,.7),rgba(0,0,0,0));color:#fff;font-weight:bold}
+</style>
+<div class=row>
+<div class=cell><div style="mix-blend-mode:multiply">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:screen">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:overlay">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:darken">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:lighten">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:color-dodge">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:color-burn">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:hard-light">Aa</div></div>
+</div>
+<div class=row>
+<div class=cell><div style="mix-blend-mode:soft-light">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:difference">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:exclusion">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:hue">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:saturation">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:color">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:luminosity">Aa</div></div>
+<div class=cell><div style="mix-blend-mode:plus-lighter">Aa</div></div>
+</div>
+<div class=row>
+<div class=cell style="isolation:isolate"><div style="mix-blend-mode:difference;opacity:.6"></div></div>
+<div class=cell style="opacity:.8"><div style="mix-blend-mode:multiply"></div></div>
+<div class=cell><div style="mix-blend-mode:screen;transform:rotate(15deg);background:#08c"></div></div>
+<p style="margin:0;width:300px;background:#ffd;mix-blend-mode:multiply;color:#a0a">Text on a background, blended with multiply into the page below it.</p>
+</div>
+<p>Text on a page whose root blends is grayscale.</p>
