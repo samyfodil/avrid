@@ -240,8 +240,9 @@ func (k *Computer) pseudoAt(d *dom.Document, n dom.Ref, kind uint8, scratch *pag
 
 // contentText serializes content value v of element n or its
 // pseudo-element as Blink's ComputedStyleUtils::ValueForContentData does:
-// strings quoted, attr() replaced by the attribute's value, URLs made
-// absolute by abs, and an alternative text after " / ".
+// strings quoted, attr() replaced by the attribute's value and joined to
+// the strings next to it, URLs made absolute by abs, and an alternative
+// text after " / ".
 func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string) string {
 	r := reader{mem: v.mem, t: v.t}
 	if r.keyword("none") {
@@ -252,11 +253,32 @@ func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string) str
 	}
 	var items, alt []string
 	cur := &items
+	// text is the strings at the end of items, which Blink keeps as one.
+	var text strings.Builder
+	str := false
+	addText := func(s string) {
+		if cur == &alt {
+			alt = append(alt, cssString(s))
+			return
+		}
+		text.WriteString(s)
+		str = true
+	}
+	flush := func() {
+		if str {
+			items = append(items, cssString(text.String()))
+			text.Reset()
+			str = false
+		}
+	}
 	for !r.done() {
 		t := r.peek()
+		if k := t.Kind; k != css.String && !(k == css.Function && equalFold(r.text(t), "attr")) {
+			flush()
+		}
 		switch t.Kind {
 		case css.String:
-			*cur = append(*cur, cssString(string(r.text(t))))
+			addText(string(r.text(t)))
 			r.i++
 		case css.URL:
 			*cur = append(*cur, "url("+cssString(abs(string(r.text(t))))+")")
@@ -287,7 +309,7 @@ func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string) str
 						}
 					}
 				}
-				*cur = append(*cur, cssString(string(val)))
+				addText(string(val))
 			case equalFold(name, "counter"), equalFold(name, "counters"):
 				cn, _ := args.ident()
 				b := strings.ToLower(string(name)) + "(" + string(cn)
@@ -308,6 +330,7 @@ func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string) str
 			r.i++
 		}
 	}
+	flush()
 	out := strings.Join(items, " ")
 	if len(alt) > 0 {
 		out += " / " + strings.Join(alt, " ")

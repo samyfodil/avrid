@@ -182,6 +182,27 @@ hg "::selection" color=rgb(0, 128, 0)|background-color=rgb(255, 255, 0)|font-siz
 hi "::selection" color=rgb(255, 0, 0)|background-color=rgb(255, 255, 0)|font-size=20px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
 hu "::selection" color=rgb(0, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=16px|letter-spacing=normal|text-shadow=none|text-decoration-line=none
 hv "::selection" color=rgb(0, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=16px|letter-spacing=normal|text-shadow=none|text-decoration-line=none
+ct1 undefined content=normal
+ct1 "::before" content="\"q\\\a b"
+ct1 "::after" content=none
+ct2 undefined content=normal
+ct2 "::before" content="dx|"
+ct2 "::after" content=none
+ct3 undefined content=normal
+ct3 "::before" content=counter(a, upper-roman) " " counters(b, ".", lower-alpha) counter(c)
+ct3 "::after" content=none
+ct4 undefined content=normal
+ct4 "::before" content=url("http://127.0.0.1:48777/a.png") / "alt" "d"
+ct4 "::after" content=none
+ct5 undefined content=normal
+ct5 "::before" content="😀�"
+ct5 "::after" content=none
+ct6 undefined content=normal
+ct6 "::before" content="a" counter(x) "bc" open-quote "de"
+ct6 "::after" content=none
+ct7 undefined content="parent"
+ct7 "::before" content=none
+ct7 "::after" content=none
 pb1 "::placeholder" display=block|width=100px|height=15px|line-height=normal|font-size=13.3333px
 pb2 "::placeholder" display=block|width=177px|height=15px|line-height=normal|font-size=13.3333px
 pb3 "::placeholder" display=block|width=265px|height=23px|line-height=normal|font-size=20px
