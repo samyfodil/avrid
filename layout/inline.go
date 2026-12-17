@@ -1176,7 +1176,19 @@ func (l *liner) breakInside() bool {
 			continue
 		}
 		t := e.bytes(f.text, f.n)
-		pens := e.pensOf(t, s, 0, rtlText(t), f.ctx)
+		// The pens of as much of the text as the line may take, shaped
+		// alone: a long word is not shaped again for each line.
+		var pens []selPen
+		for lim := 256; ; lim *= 4 {
+			for lim < len(t) && !utf8.RuneStart(t[lim]) {
+				lim++
+			}
+			lim = min(lim, len(t))
+			pens = e.pensOf(t[:lim], s, 0, rtlText(t), f.ctx)
+			if lim == len(t) || !fits(f.x+abs32(pens[len(pens)-1].x-pens[0].x)) {
+				break
+			}
+		}
 		// The breaks up to the first whose pen does not fit; then the
 		// last of them whose text, shaped alone, fits.
 		cand = cand[:0]
@@ -1218,7 +1230,9 @@ func (l *liner) breakInside() bool {
 		g.text += pagemem.Ref(k)
 		g.n -= uint32(k)
 		g.ctx &^= spaceBefore
-		g.w = e.measureCtx(e.bytes(g.text, g.n), e.style(g.style), g.ctx)
+		if g.w -= hw; g.n < 1024 || g.w < 2*l.cw {
+			g.w = e.measureCtx(e.bytes(g.text, g.n), e.style(g.style), g.ctx)
+		}
 		tail = append(tail, g)
 		frags[at].n, frags[at].w = uint32(k), hw
 		frags[at].ctx &^= spaceAfter
