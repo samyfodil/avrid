@@ -204,5 +204,9 @@ fi6 "::file-selector-button" display=inline-block|color=rgba(16, 16, 16, 0.3)|ba
 a "::file-selector-button" display=inline|color=rgb(10, 20, 30)|background-color=rgba(0, 0, 0, 0)|font=16px / 20px "DejaVu Sans"|text-align=start|white-space=normal|box-sizing=content-box|overflow=visible|appearance=none|cursor=auto|user-select=auto|margin-right=0px|padding-left=0px|padding-top=0px|border-top=0px none rgb(10, 20, 30)|width=auto|height=auto|top=auto
 d "::backdrop" display=block|content=normal|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px|position=absolute|background-color=rgba(0, 0, 0, 0.5)
 d "::backdrop" display=block|content=normal|width=320px|height=200px|top=0px|right=0px|bottom=0px|left=0px|margin-left=0px|padding-left=0px|position=fixed|background-color=rgba(0, 0, 0, 0.5)
+pp "::backdrop" display=block|position=absolute|top=auto|left=auto|right=auto|bottom=auto|width=auto|height=auto|background-color=rgba(0, 0, 0, 0)|pointer-events=auto|inset=auto
+pp2 "::backdrop" display=block|position=fixed|top=0px|left=0px|right=0px|bottom=0px|width=10px|height=200px|background-color=rgba(1, 2, 3, 0.5)|pointer-events=none|inset=0px
+pp3 "::backdrop" display=block|position=absolute|top=auto|left=auto|right=auto|bottom=auto|width=auto|height=auto|background-color=rgba(0, 0, 0, 0)|pointer-events=auto|inset=auto
+dl "::backdrop" display=block|position=absolute|top=auto|left=auto|right=auto|bottom=auto|width=auto|height=auto|background-color=rgba(0, 0, 0, 0.5)|pointer-events=auto|inset=auto
 live rgb(0, 255, 0) 20px block 7px
 detached ""

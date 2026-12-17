@@ -66,6 +66,7 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #iw3::after { content: "a"; width: 20px; height: 5% } #iw3::before { content: "b"; width: 3px; display: inline-block }
 #iw4::first-letter { width: 50px; height: 9px; color: red; position: absolute; top: 3px; display: block; margin-left: 2px; padding-top: 1px }
 #iw5::first-line { width: 50px; display: block; margin-left: 4px }
+#pp2::backdrop { background-color: rgba(1, 2, 3, 0.5); width: 10px }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -136,6 +137,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=hu>u <span id=hv>v</span></div>
 <div id=ht>t <span id=htc>c</span></div>
 <div><span id=iw1>s1</span> <span id=iw2>s2</span> <span id=iw3>s3</span></div><div id=iw4>s4</div><div id=iw5>s5</div>
+<div id=pp popover>p</div><div id=pp2 popover=manual>p2</div><div id=pp3 popover>p3</div><dialog id=dl>d</dialog>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -233,6 +235,13 @@ onload = () => {
 	document.getElementById('d').showModal();
 	dump('d', '::backdrop', box.concat('position', 'background-color'));
 	document.getElementById('d').close();
+	document.getElementById('pp').showPopover();
+	document.getElementById('pp2').showPopover();
+	document.getElementById('dl').show();
+	for (const id of ['pp', 'pp2', 'pp3', 'dl'])
+		dump(id, '::backdrop', ['display', 'position', 'top', 'left', 'right', 'bottom', 'width', 'height', 'background-color', 'pointer-events', 'inset']);
+	document.getElementById('pp2').hidePopover();
+	document.getElementById('dl').close();
 	const cs = getComputedStyle(document.getElementById('a'), '::before');
 	document.getElementById('a').style.fontSize = '12px';
 	document.styleSheets[0].insertRule('#a::before { color: lime; width: 7px; display: block }', document.styleSheets[0].cssRules.length);
