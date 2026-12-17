@@ -231,9 +231,10 @@ Each test:
 - `::first-line` applies its font, color, spacing, decorations, text
   transform and background; an inline element inside keeps the values of
   these it sets itself, even ones relative to the first line's (an `em` font
-  size counts from the block's). A floated `::first-letter` keeps the block's
-  values. `::first-letter` takes one text node's letter: punctuation in one
-  text node and the letter in the next start none.
+  size counts from the block's). A `::first-letter` inside an inline element
+  inherits that element's values, not the first line's. `::first-letter`
+  takes one text node's letter: punctuation in one text node and the letter
+  in the next start none.
 - `::marker` takes `color`, the font properties, `line-height`, `content`,
   `white-space`, `letter-spacing`, `word-spacing`, `text-transform`,
   `direction` and `unicode-bidi`, as Chrome does; animations and
