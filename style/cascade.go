@@ -2112,11 +2112,12 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			out.LineHeight, out.Flags = 0, out.Flags&^LineHeightPx
 		}
 	}
-	// A select's background is ButtonFace, which its native look covers
-	// in white; ours is that white, so without the look, dropped by
-	// appearance: none or by the author's border, it turns gray.
+	// A menu list's background is ButtonFace, which its native look
+	// covers in white; ours is that white, so without the look, dropped by
+	// appearance: none or by the author's border, it turns gray. A list
+	// box's is Field.
 	if pseudo == css.PseudoElementNone && !native && c.doc.Tag(n) == dom.TagSelect && c.doc.NS(n) == dom.NSHTML &&
-		out.Background == c.uaSnap.Background && (c.outX.NoAppearance || !css.Disabled(c.doc, n) && c.nativeControl(n)) {
+		!ListBox(c.doc, n) && out.Background == c.uaSnap.Background && (c.outX.NoAppearance || !css.Disabled(c.doc, n) && c.nativeControl(n)) {
 		out.Background = 0xffefefef
 	}
 	out.Size, out.Color = size, color

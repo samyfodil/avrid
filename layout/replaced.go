@@ -1236,7 +1236,15 @@ func (e *engine) chevron(x, y, w, h, border float32, c uint32) {
 // least 1.2em, and 1px of padding below.
 func (e *engine) optionHeight(s *style.Style) float32 {
 	em := float32(math.Floor(float64(1.2*s.Size)*64) / 64)
-	return max(e.fieldLineHeight(s), em) + 1
+	return max(e.optionLine(s), em) + 1
+}
+
+// optionLine is the line height of a list box's options of style s, of
+// line-height normal, which html.css's !important rule gives them.
+func (e *engine) optionLine(s *style.Style) float32 {
+	t := *s
+	t.LineHeight, t.Flags = 0, t.Flags&^style.LineHeightPx
+	return e.fieldLineHeight(&t)
 }
 
 // listbox lays out list box n of style s, its border box (x0, y0) bw by
@@ -1255,7 +1263,7 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 	e.left, e.right, e.top, e.bottom = posInf, negInf, posInf, negInf
 	lh := e.optionHeight(s)
 	a, desc, _ := e.vmetrics(s)
-	half := float32(math.Floor(float64((e.fieldLineHeight(s) - a - desc) / 2)))
+	half := float32(math.Floor(float64((e.optionLine(s) - a - desc) / 2)))
 	var show dom.Ref
 	scrolled := false
 	if e.res != nil {

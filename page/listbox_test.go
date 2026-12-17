@@ -650,3 +650,33 @@ func TestListBoxTypeChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestListBoxPaddedChrome lays out list boxes with padding, one styled
+// as Bootstrap's .form-select with a line-height its options do not take,
+// one of an author's height and one without its native look, scrolls each
+// to its end, and checks their sizes, scrollTop and scrollHeight and the
+// pixels against Chrome 143's (zz_loc/lbpadded.mjs).
+func TestListBoxPaddedChrome(t *testing.T) {
+	p, want := openListBoxes(t, "listboxpadded", "listboxpadded")
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ id, want string }{
+		{"a", "200 94.75 60 153 93"}, {"b", "70.796875 82 51 131 80"}, {"c", "58.796875 120 35 153 118"},
+	} {
+		n := p.ElementByID(c.id)
+		r := n.Rects()
+		n.ScrollBoxTo(0, 1000)
+		b, _ := n.ScrollBox()
+		if got := fmt.Sprint(r[0][2], r[0][3], b.Top, b.ScrollH, b.H); got != c.want {
+			t.Errorf("#%s: %s, Chrome %s", c.id, got, c.want)
+		}
+	}
+	p.ElementByID("d").ScrollBoxTo(0, 1000)
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
