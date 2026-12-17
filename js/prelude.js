@@ -2515,17 +2515,21 @@ const declProxy = io => new Proxy(new CSSStyleDeclaration(made, io), {
 
 class CSSComputedStyle {
 	#el;
-	constructor(el) { this.#el = el; }
+	#pseudo;
+	constructor(el, pseudo) {
+		this.#el = el;
+		this.#pseudo = pseudo;
+	}
 	get cssText() { return ''; }
 	get length() { return 0; }
 	item() { return ''; }
-	getPropertyValue(p) { return h.computed(ref(this.#el), String(p)); }
+	getPropertyValue(p) { return h.computed(ref(this.#el), String(p), this.#pseudo); }
 	getPropertyPriority() { return ''; }
 	setProperty() { throw new DOMException('the computed style is read-only', 'NoModificationAllowedError'); }
 	removeProperty() { throw new DOMException('the computed style is read-only', 'NoModificationAllowedError'); }
 }
 
-const computedProxy = el => new Proxy(new CSSComputedStyle(el), {
+const computedProxy = (el, pseudo) => new Proxy(new CSSComputedStyle(el, pseudo), {
 	get(t, k) {
 		if (typeof k !== 'string' || k in t) {
 			const v = Reflect.get(t, k, t);
@@ -11266,11 +11270,11 @@ const globals = {
 	alert(message = '') { h.dialog('alert', String(message), ''); },
 	confirm(message = '') { return h.dialog('confirm', String(message), '') !== null; },
 	prompt(message = '', defaultValue = '') { return h.dialog('prompt', String(message), String(defaultValue)); },
-	getComputedStyle: el => {
+	getComputedStyle(el) {
 		// An element of any window's realm, as WebIDL checks its brand.
-		const r = refs.get(el);
+		const r = refs.get(el), pseudo = arguments[1];
 		if (r === undefined || h.type(r) !== 1) throw new TypeError("getComputedStyle's argument is not an Element");
-		return computedProxy(el);
+		return computedProxy(el, pseudo == null ? undefined : String(pseudo));
 	},
 	scrollTo() { scrollViewport(arguments[0], arguments[1], false); },
 	scroll() { scrollViewport(arguments[0], arguments[1], false); },

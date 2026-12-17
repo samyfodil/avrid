@@ -5,7 +5,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samyfodil/avrid/css"
+	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/font"
+	"github.com/samyfodil/avrid/layout"
+	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/style"
 )
 
@@ -28,7 +32,91 @@ func (n Node) ComputedStyle(prop string) string {
 	if strings.HasPrefix(prop, "--") {
 		return n.p.customStyle(n.ref(), prop)
 	}
-	return c.value(strings.ToLower(strings.TrimSpace(prop)))
+	prop = strings.ToLower(strings.TrimSpace(prop))
+	if prop == "content" {
+		// Content is not inherited: any style does for the root's parent.
+		ps := c.r
+		if q := n.Parent(); !q.IsZero() && n.p.styleOf(q.ref()) != 0 {
+			ps = n.p.styleOf(q.ref())
+		}
+		_, v := n.p.pseudoStyle(n.ref(), ps, css.PseudoElementNone)
+		return v
+	}
+	return c.value(prop)
+}
+
+// PseudoStyle is the value getComputedStyle(n, pseudo) gives property
+// prop: that of the pseudo-element pseudo names, as Blink's
+// CSSSelectorParser::ParsePseudoElement reads it, ComputedStyle's for one
+// that names n's own style, and "" for a string that names none. A
+// pseudo-element has its style whether or not it generates a box; its
+// sizes and insets are those layout gave the box, if it has one.
+func (n Node) PseudoStyle(pseudo, prop string) string {
+	if m, ok := n.viewed(); ok {
+		var out string
+		m.p.in(func() { out = m.PseudoStyle(pseudo, prop) })
+		return out
+	}
+	if !n.node() {
+		return ""
+	}
+	p := n.p
+	kind, ok := p.pseudoArg(pseudo)
+	if !ok {
+		return ""
+	}
+	if kind == css.PseudoElementNone {
+		return n.ComputedStyle(prop)
+	}
+	c, ok := n.computed(prop)
+	if !ok {
+		return ""
+	}
+	if strings.HasPrefix(prop, "--") {
+		return p.customStyle(n.ref(), prop)
+	}
+	sk := kind
+	if kind == css.PseudoOther {
+		sk = style.PseudoNone
+	}
+	r, content := p.pseudoStyle(n.ref(), c.r, sk)
+	if r == 0 {
+		return ""
+	}
+	prop = strings.ToLower(strings.TrimSpace(prop))
+	if prop == "content" {
+		return content
+	}
+	pc := computed{n: n, s: style.Get(p.mem, r), r: r, pseudo: "::" + pseudoNames[kind]}
+	pc.x = pc.s.X(p.mem)
+	switch kind {
+	case css.PseudoBefore, css.PseudoAfter:
+		pc.boxed = content != "none"
+	case css.PseudoFirstLetter:
+		pc.boxed = true
+	}
+	pc.boxed = pc.boxed && pc.s.Display != style.DisplayNone && p.styleOf(n.ref()) != 0
+	return pc.value(prop)
+}
+
+var pseudoNames = [...]string{css.PseudoBefore: "before", css.PseudoAfter: "after", css.PseudoMarker: "marker",
+	css.PseudoFirstLine: "first-line", css.PseudoFirstLetter: "first-letter", css.PseudoBackdrop: "backdrop",
+	css.PseudoPlaceholder: "placeholder", css.PseudoOther: "other", css.PseudoSelection: "selection",
+	css.PseudoFileButton: "file-selector-button"}
+
+// pseudoArg is the pseudo-element getComputedStyle's argument s names:
+// see css.PseudoArg.
+func (p *Page) pseudoArg(s string) (kind uint8, ok bool) {
+	defer p.scratch.Reset()
+	return css.PseudoArg(&p.scratch, s)
+}
+
+// pseudoStyle is the style of pseudo-element kind of element n, whose
+// style is es, as the last render styled n, and its content value.
+func (p *Page) pseudoStyle(n dom.Ref, es pagemem.Ref, kind uint8) (r pagemem.Ref, content string) {
+	abs := func(u string) string { return (&computed{n: p.node(n)}).absURL(u) }
+	p.styleAgain(func() { r, content = p.styler.Pseudo(p.doc, n, es, kind, abs, &p.scratch) })
+	return r, content
 }
 
 // FontSizeKeyword is the font-size keyword element n's size comes from,
@@ -77,7 +165,7 @@ func (n Node) computed(prop string) (computed, bool) {
 	if r == 0 {
 		return computed{}, false
 	}
-	c := computed{n: n, s: style.Get(p.mem, r)}
+	c := computed{n: n, s: style.Get(p.mem, r), r: r}
 	c.x = c.s.X(p.mem)
 	return c, true
 }
@@ -107,6 +195,12 @@ type computed struct {
 	n Node
 	s *style.Style
 	x *style.Ext
+	r pagemem.Ref
+	// pseudo names the pseudo-element of n the style is of, "" for n's
+	// own, and boxed says it generates a box, which layout records only
+	// if it is not inline.
+	pseudo string
+	boxed  bool
 }
 
 var sides = [4]string{"top", "right", "bottom", "left"}
@@ -514,14 +608,63 @@ func (c *computed) color(v uint32) string {
 
 // box is n's border box from layout, and whether it has one.
 func (c *computed) box() (x, y, w, h float32, ok bool) {
+	if c.pseudo != "" {
+		return c.n.p.pseudoBox(c.n.ref(), c.pseudo)
+	}
 	bx, by, bw, bh, ok := c.n.LayoutBounds()
 	return float32(bx), float32(by), float32(bw), float32(bh), ok
+}
+
+// parent is the element whose content box holds the box: n's parent, or
+// n for a pseudo-element.
+func (c *computed) parent() Node {
+	if c.pseudo != "" {
+		return c.n
+	}
+	return c.n.Parent()
+}
+
+// localName is n's local name, "" for a pseudo-element.
+func (c *computed) localName() string {
+	if c.pseudo != "" {
+		return ""
+	}
+	return c.n.LocalName()
+}
+
+// pseudoBox is the border box layout gave the pseudo-element named name
+// of element n, before transforms, and whether it has one: one of those
+// Generated records.
+func (p *Page) pseudoBox(n dom.Ref, name string) (x, y, w, h float32, ok bool) {
+	if p.list == nil {
+		return
+	}
+	gs := p.list.Generated.Slice()
+	cmds := p.list.Cmds.Slice()
+	var ht *hitter
+	var b [4]float64
+	for _, i := range p.boxesOf(n) {
+		if cmds[i].Color&layout.BoxGenerated == 0 {
+			continue
+		}
+		for _, g := range gs {
+			if g.Box != cmds[i].Color>>2 || string(p.doc.Name(g.N)) != name {
+				continue
+			}
+			r := p.boxRect(int(i), false, &ht)
+			if ok {
+				r = [4]float64{min(b[0], r[0]), min(b[1], r[1]), max(b[2], r[2]), max(b[3], r[3])}
+			}
+			b, ok = r, true
+		}
+	}
+	return float32(b[0]), float32(b[1]), float32(b[2] - b[0]), float32(b[3] - b[1]), ok
 }
 
 // cbWidth is the width percentages of n's lengths take: its parent's
 // content box's.
 func (c *computed) cbWidth() float32 {
-	p := c.n.Parent()
+	p := c.parent()
 	if p.IsZero() || !p.p.doc.IsElement(p.ref()) || p.p.doc.Aux(p.ref()) == 0 {
 		w, _ := c.n.p.Viewport()
 		return float32(w)
@@ -558,7 +701,7 @@ func (c *computed) autoMin() string {
 // would be visible.
 func (c *computed) overflow(v uint8) string {
 	if v == style.OverflowVisible {
-		switch c.n.LocalName() {
+		switch c.localName() {
 		case "img", "video", "canvas":
 			return "clip"
 		}
@@ -616,7 +759,7 @@ func (c *computed) margin(side int) string {
 		return "0px"
 	}
 	x, _, w, _, ok := c.box()
-	p := c.n.Parent()
+	p := c.parent()
 	if !ok || p.IsZero() || !p.p.doc.IsElement(p.ref()) || p.p.doc.Aux(p.ref()) == 0 {
 		return "0px"
 	}
@@ -676,12 +819,20 @@ func (c *computed) insetPx(side int) float32 {
 }
 
 // cbSize is the size percentages of inset side take: the width or height
-// of n's parent's content box.
+// of n's parent's content box, or of the containing block's padding box
+// of an absolutely positioned or fixed box.
 func (c *computed) cbSize(side int) float32 {
+	if c.s.Position == style.PosAbsolute || c.s.Position == style.PosFixed {
+		_, _, w, h := c.outOfFlowCB()
+		if side == style.Left || side == style.Right {
+			return w
+		}
+		return h
+	}
 	if side == style.Left || side == style.Right {
 		return c.cbWidth()
 	}
-	p := c.n.Parent()
+	p := c.parent()
 	if p.IsZero() || !p.p.doc.IsElement(p.ref()) || p.p.doc.Aux(p.ref()) == 0 {
 		_, h := c.n.p.Viewport()
 		return float32(h)
@@ -694,6 +845,32 @@ func (c *computed) cbSize(side int) float32 {
 	return float32(h) - s.Border[style.Top] - s.Border[style.Bottom] - s.Pad[style.Top] - s.Pad[style.Bottom]
 }
 
+// outOfFlowCB is the padding box of an absolutely positioned or fixed
+// box's containing block: the viewport, or its nearest positioned or
+// transformed ancestor's.
+func (c *computed) outOfFlowCB() (cx, cy, cw, ch float32) {
+	vw, vh := c.n.p.Viewport()
+	cw, ch = float32(vw), float32(vh)
+	if c.s.Position == style.PosFixed {
+		return
+	}
+	for q := c.parent(); !q.IsZero() && q.p.doc.IsElement(q.ref()) && q.p.doc.Aux(q.ref()) != 0; q = q.Parent() {
+		qs := style.Of(q.p.doc, q.ref())
+		if qs.Position == style.PosStatic && (qs.Ext == 0 || qs.X(q.p.mem).Transform == 0) {
+			continue
+		}
+		bx, by, bw, bh, ok := q.LayoutBounds()
+		if !ok {
+			break
+		}
+		b := qs.Border
+		cx, cy = float32(bx)+b[style.Left], float32(by)+b[style.Top]
+		cw, ch = float32(bw)-b[style.Left]-b[style.Right], float32(bh)-b[style.Top]-b[style.Bottom]
+		break
+	}
+	return
+}
+
 // placed is auto inset side of an absolutely positioned box: its margin
 // box's distance from that side of its containing block's padding box.
 func (c *computed) placed(side int) string {
@@ -702,26 +879,7 @@ func (c *computed) placed(side int) string {
 	if !ok {
 		return "auto"
 	}
-	cx, cy, cw, ch := float32(0), float32(0), float32(0), float32(0)
-	if vw, vh := c.n.p.Viewport(); s.Position == style.PosFixed {
-		cw, ch = float32(vw), float32(vh)
-	} else {
-		cw, ch = float32(vw), float32(vh)
-		for q := c.n.Parent(); !q.IsZero() && q.p.doc.IsElement(q.ref()) && q.p.doc.Aux(q.ref()) != 0; q = q.Parent() {
-			qs := style.Of(q.p.doc, q.ref())
-			if qs.Position == style.PosStatic && (qs.Ext == 0 || qs.X(q.p.mem).Transform == 0) {
-				continue
-			}
-			bx, by, bw, bh, ok := q.LayoutBounds()
-			if !ok {
-				break
-			}
-			b := qs.Border
-			cx, cy = float32(bx)+b[style.Left], float32(by)+b[style.Top]
-			cw, ch = float32(bw)-b[style.Left]-b[style.Right], float32(bh)-b[style.Top]-b[style.Bottom]
-			break
-		}
-	}
+	cx, cy, cw, ch := c.outOfFlowCB()
 	m := s.Margin
 	switch side {
 	case style.Top:
@@ -756,15 +914,17 @@ var replaced = map[string]bool{"img": true, "video": true, "canvas": true, "ifra
 func (c *computed) size(height bool) string {
 	s := c.s
 	_, _, w, h, ok := c.box()
-	if !ok || s.Display == style.DisplayInline && !replaced[c.n.LocalName()] || s.Display == style.DisplayContents {
+	if !ok || s.Display == style.DisplayInline && !replaced[c.localName()] || s.Display == style.DisplayContents {
 		v, pct := s.Width, s.Flags&style.PctWidth != 0
 		if height {
 			v, pct = s.Height, s.Flags&style.PctHeight != 0
 		}
+		// Without a box, Chrome gives the size set.
+		none := !ok && !(c.boxed && s.Display == style.DisplayInline)
 		switch {
-		case !ok && v != style.Auto && v >= 0 && !pct:
+		case none && v != style.Auto && v >= 0 && !pct:
 			return px(v)
-		case !ok && pct:
+		case none && pct:
 			return num(v) + "%"
 		}
 		return "auto"

@@ -1251,7 +1251,8 @@ func (c *computer) withFirstLine(n dom.Ref, ref pagemem.Ref, f *frame) pagemem.R
 // box-sizing reset) don't make an element's style unshareable; nor do
 // rules for pseudo-elements not rendered (the common ::selection).
 func (c *computer) styles(m *match) bool {
-	if m.pseudo == css.PseudoOther || m.pseudo == css.PseudoBackdrop {
+	switch m.pseudo {
+	case css.PseudoOther, css.PseudoSelection, css.PseudoFileButton, css.PseudoBackdrop:
 		return false
 	}
 	if m.pseudo != css.PseudoBefore && m.pseudo != css.PseudoAfter {

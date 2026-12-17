@@ -588,7 +588,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		return num(x.Scale[0]), true
 	case "appearance", "-webkit-appearance":
 		if !x.NoAppearance {
-			switch c.n.LocalName() {
+			switch c.localName() {
 			case "input", "textarea", "select", "button", "meter", "progress":
 				return "auto", true
 			}

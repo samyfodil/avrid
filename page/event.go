@@ -1235,26 +1235,7 @@ func (n Node) eachBox(placed, ownOnly bool, f func(int, [4]float64)) bool {
 	}
 	cmds := p.list.Cmds.Slice()
 	var ht *hitter
-	add := func(i int) {
-		g := p.list.Box(&cmds[i])
-		x0, y0 := float64(g[0]), float64(g[1])
-		r := [4]float64{x0, y0, x0 + float64(g[2]), y0 + float64(g[3])}
-		if placed && len(p.list.Spaces.Slice()) > 0 || p.list.Fixed.Len() > 0 || p.list.Stickies.Len() > 0 {
-			if ht == nil {
-				ht = p.placing()
-			}
-			if placed {
-				r = ht.place(uint32(i), r)
-			} else {
-				for k := ht.in(uint32(i)); k >= 0; k = ht.spaces[k].out {
-					if s := &ht.spaces[k]; s.fixed {
-						r = [4]float64{r[0] + s.shift[0], r[1] + s.shift[1], r[2] + s.shift[0], r[3] + s.shift[1]}
-					}
-				}
-			}
-		}
-		f(i, r)
-	}
+	add := func(i int) { f(i, p.boxRect(i, placed, &ht)) }
 	own := false
 	for _, i := range p.boxesOf(n.ref()) {
 		if cmds[i].Color&layout.BoxGenerated == 0 {
@@ -1272,6 +1253,30 @@ func (n Node) eachBox(placed, ownOnly bool, f func(int, [4]float64)) bool {
 		}
 	}
 	return own
+}
+
+// boxRect is CmdBox record i's box, x0, y0, x1, y1: as transforms place
+// it if placed, else as layout did, those fixed in the viewport moved
+// with its scroll, using hit test *ht, made if nil.
+func (p *Page) boxRect(i int, placed bool, ht **hitter) [4]float64 {
+	g := p.list.Box(p.list.Cmds.At(i))
+	x0, y0 := float64(g[0]), float64(g[1])
+	r := [4]float64{x0, y0, x0 + float64(g[2]), y0 + float64(g[3])}
+	if placed && len(p.list.Spaces.Slice()) > 0 || p.list.Fixed.Len() > 0 || p.list.Stickies.Len() > 0 {
+		if *ht == nil {
+			*ht = p.placing()
+		}
+		if placed {
+			r = (*ht).place(uint32(i), r)
+		} else {
+			for k := (*ht).in(uint32(i)); k >= 0; k = (*ht).spaces[k].out {
+				if s := &(*ht).spaces[k]; s.fixed {
+					r = [4]float64{r[0] + s.shift[0], r[1] + s.shift[1], r[2] + s.shift[0], r[3] + s.shift[1]}
+				}
+			}
+		}
+	}
+	return r
 }
 
 // placing is a hit test that places boxes as the list has them, made

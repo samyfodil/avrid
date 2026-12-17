@@ -866,6 +866,10 @@ type List struct {
 	// Collapsed, with Boxes, are the border widths of the tables and cells
 	// laid out in the collapsing border model, half their edges'.
 	Collapsed pagemem.Vec[Collapsed]
+	// Generated, with Boxes, are the boxes of the pseudo-elements whose
+	// CmdBox records name the element they are generated for, such as a
+	// ::before laid out as a block, by their pseudo-element nodes.
+	Generated pagemem.Vec[Generated]
 	// Media, with Boxes, are the images of elements and their
 	// backgrounds the commands draw.
 	Media pagemem.Vec[Media]
@@ -1032,6 +1036,12 @@ type Composited struct {
 type Moved struct {
 	N      dom.Ref
 	DX, DY float32
+}
+
+// Generated is the box at index Box of Boxes, of pseudo-element node N.
+type Generated struct {
+	N   dom.Ref
+	Box uint32
 }
 
 // Collapsed is box N's border widths, top, right, bottom and left, as a

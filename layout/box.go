@@ -61,6 +61,9 @@ func (e *engine) boxOnly(n dom.Ref, s *style.Style) int {
 	e.list.setKey(e.own)
 	h := e.hitNode(n)
 	box := e.addBox(s, 0, 0, 0, 0, h, h != n)
+	if h != n && e.doc.Kind(n) == dom.KindElement {
+		e.list.Generated.Push(Generated{n, uint32(e.list.Boxes.Len() - 1)})
+	}
 	e.list.setKey(key)
 	return -2 - box
 }

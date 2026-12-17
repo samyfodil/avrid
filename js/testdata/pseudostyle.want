@@ -1,0 +1,88 @@
+a undefined display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a null display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a 0 display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "before" display=inline|content="B"|color=rgb(255, 0, 0)|font-size=20px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a ":before" display=inline|content="B"|color=rgb(255, 0, 0)|font-size=20px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::before" display=inline|content="B"|color=rgb(255, 0, 0)|font-size=20px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::BEFORE" display=inline|content="B"|color=rgb(255, 0, 0)|font-size=20px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::bef\\oRE" display=inline|content="B"|color=rgb(255, 0, 0)|font-size=20px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a " ::before" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::before " display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::before::after" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::befor" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a ":marker" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "marker" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a ":hover" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a ":" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "x" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::before,::after" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a ":after" display=block|content="A" counter(c) "a" open-quote url("http://127.0.0.1:48777/x.png")|color=rgb(10, 20, 30)|font-size=16px|width=100px|height=30px|position=static|top=auto|margin-left=20px|white-space=normal
+a "::after" display=block|content="A" counter(c) "a" open-quote url("http://127.0.0.1:48777/x.png")|color=rgb(10, 20, 30)|font-size=16px|width=100px|height=30px|position=static|top=auto|margin-left=20px|white-space=normal
+a "first-line" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a ":first-letter" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a ":placeholder" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::-webkit-foo" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-webkit-slider-thumb" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-webkit-input-placeholder" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-webkit-file-upload-button" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-webkit-inner-spin-button" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-webkit-search-cancel-button" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-webkit-slider-runnable-track" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-internal-foo" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::-webkit-scrollbar" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::-webkit-scrollbar-thumb" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::part(x)" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::slotted(x)" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::cue" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=200px|height=58px|position=relative|top=0px|margin-left=0px|white-space=normal
+a "::cue()" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::search-text" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::scroll-marker" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::highlight(x)" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::highlight()" display=|content=|color=|font-size=|width=|height=|position=|top=|margin-left=|white-space=
+a "::target-text" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::spelling-error" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::grammar-error" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::view-transition" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::column" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::details-content" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::picker(select)" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::scroll-button(up)" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::selection" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::first-line" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::first-letter" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::placeholder" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::file-selector-button" display=inline|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=static|top=auto|margin-left=0px|white-space=normal
+a "::backdrop" display=block|content=normal|color=rgb(10, 20, 30)|font-size=16px|width=auto|height=auto|position=absolute|top=auto|margin-left=0px|white-space=normal
+a "::after" display=block|content="A" counter(c) "a" open-quote url("http://127.0.0.1:48777/x.png")|width=100px|height=30px|top=auto|right=auto|bottom=auto|left=auto|margin-left=20px|padding-left=3px
+p "::before" display=block|content=""|width=238px|height=10px|top=5px|right=62px|bottom=95px|left=10px|margin-left=0px|padding-left=0px
+p "::after" display=block|content="x"|width=9.46875px|height=20px|top=87px|right=4px|bottom=3px|left=296.531px|margin-left=0px|padding-left=0px
+q "::before" display=inline-block|content="wide text"|width=74.2031px|height=20px|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=4px
+q "::after" display=block|content="f"|width=30px|height=12px|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=2px
+fx "::after" display=block|content="z"|width=40px|height=10px|top=170px|right=260px|bottom=20px|left=20px|margin-left=0px|padding-left=0px
+n "::before" display=block|content=none|width=10px|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+n2 "::before" display=inline|content=none|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+n2 "::after" display=inline|content=none|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+dn "::before" display=none|content="x"|width=15px|height=25%|top=3px|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+hid "::before" display=block|content="h"|width=10px|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+hid "::after" display=inline|content=none|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+fl "::first-letter" display=block|content=normal|width=10.5625px|height=20px|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+fl2 "::first-letter" display=inline|content=normal|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
+c "::before" display=inline|content=counters(c, ".", upper-roman) " " counter(c, lower-alpha) close-quote no-open-quote / "alt" "T"|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
+c "::after" display=inline|content="d\"x"|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
+c "::marker" display=inline-block|content=normal|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
+li "::marker" display=inline-block|content=normal|color=rgb(128, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=12px|position=static
+li2 "::marker" display=inline-block|content="> "|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
+li3 "::marker" display=inline-block|content=none|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
+fl "::first-line" display=inline|content=normal|color=rgb(255, 165, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
+s "::selection" display=inline|content=normal|color=rgb(0, 0, 0)|background-color=rgb(255, 255, 0)|font-size=16px|position=static
+a "::selection" display=inline|content=normal|color=rgb(10, 20, 30)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
+ph "::placeholder" display=block|content=normal|color=rgb(0, 128, 128)|background-color=rgba(0, 0, 0, 0)|font-size=13.3333px|position=static
+t "::placeholder" display=inline|content=normal|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=13.3333px|position=static
+cb "::placeholder" display=inline|content=normal|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=13.3333px|position=static
+ta "::placeholder" display=block|content=normal|color=rgb(117, 117, 117)|background-color=rgba(0, 0, 0, 0)|font-size=10px|position=static
+d "::backdrop" display=block|content=normal|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px|position=absolute|background-color=rgba(0, 0, 0, 0.5)
+d "::backdrop" display=block|content=normal|width=320px|height=200px|top=0px|right=0px|bottom=0px|left=0px|margin-left=0px|padding-left=0px|position=fixed|background-color=rgba(0, 0, 0, 0.5)
+live rgb(0, 255, 0) 20px block 7px
+detached ""

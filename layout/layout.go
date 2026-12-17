@@ -764,6 +764,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		l.Spaces = pagemem.NewVec[pagemem.Ref](frame, 0)
 		l.Moved = pagemem.NewVec[Moved](frame, 0)
 		l.Collapsed = pagemem.NewVec[Collapsed](frame, 0)
+		l.Generated = pagemem.NewVec[Generated](frame, 0)
 		l.Media = pagemem.NewVec[Media](frame, 0)
 	}
 	if e.focus != 0 {

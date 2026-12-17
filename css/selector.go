@@ -126,7 +126,9 @@ const (
 	PseudoSliderThumb // a range input's ::-webkit-slider-thumb
 	PseudoSpinButton  // a number input's ::-webkit-inner-spin-button
 	PseudoCancel      // a search field's ::-webkit-search-cancel-button
-	PseudoOther       // valid but not rendered (::selection, ...)
+	PseudoOther       // valid but not rendered (::target-text, ...)
+	PseudoSelection   // ::selection, not rendered
+	PseudoFileButton  // ::file-selector-button or ::-webkit-file-upload-button, not rendered
 )
 
 // Sel is one entry of a compiled selector. A complex selector is stored
@@ -700,6 +702,12 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	if equalFold(name, "-webkit-search-cancel-button") {
 		return PseudoCancel, true
 	}
+	if equalFold(name, "selection") {
+		return PseudoSelection, true
+	}
+	if equalFold(name, "file-selector-button") || equalFold(name, "-webkit-file-upload-button") {
+		return PseudoFileButton, true
+	}
 	for _, n := range otherPseudoElements {
 		if equalFold(name, n) {
 			return PseudoOther, true
@@ -711,8 +719,7 @@ func (sp *selParser) pseudoElement() (uint8, bool) {
 	return 0, false
 }
 
-var otherPseudoElements = [...]string{"selection", "file-selector-button",
-	"target-text", "spelling-error", "grammar-error", "cue", "details-content"}
+var otherPseudoElements = [...]string{"target-text", "spelling-error", "grammar-error", "cue", "details-content"}
 
 var simplePseudoClasses = [...]struct {
 	name string

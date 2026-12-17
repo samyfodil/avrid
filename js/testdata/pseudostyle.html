@@ -1,0 +1,88 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px/20px "DejaVu Sans" }
+#a { color: rgb(10, 20, 30); width: 200px; position: relative }
+#a::before { content: "B"; color: red; font-size: 20px }
+#a::after { content: "A" counter(c) attr(id) open-quote url(x.png); display: block; width: 50%; height: 30px;
+	padding: 2px 3px; margin-left: 10%; border: 1px solid }
+#p { position: relative; width: 300px; height: 100px; padding: 5px }
+#p::before { content: ""; position: absolute; left: 10px; right: 20%; top: 5px; height: 10px }
+#p::after { content: "x"; position: absolute; bottom: 3px; right: 4px }
+#q::before { content: "wide text"; display: inline-block; padding: 0 4px; border-left: 2px solid }
+#q::after { content: "f"; float: right; width: 30px; height: 12px; box-sizing: border-box; padding: 2px }
+#fx::after { content: "z"; position: fixed; left: 20px; bottom: 10%; width: 40px; height: 10px }
+#n::before { content: none; color: blue; width: 10px; display: block }
+#n2::before { color: green }
+#dn::before { content: "x"; display: none; width: 15px; height: 25%; top: 3px; position: absolute }
+#c::before { content: counters(c, ".", upper-roman) " " counter(c, lower-alpha) close-quote no-open-quote / "alt" attr(title) }
+#c::after { content: attr(data-x, "fallback") }
+#li::marker { color: purple; font-size: 12px }
+#li2::marker { content: "> " }
+#li3::marker { content: none }
+#fl::first-line { color: orange }
+#fl::first-letter { font-size: 30px; float: left; color: blue }
+#fl2::first-letter { color: teal; width: 50px }
+#s::selection { background: yellow; color: black }
+dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
+#ph::placeholder { color: teal }
+#ta::placeholder { font-size: 10px }
+#hid::before { content: "h"; width: 10px; display: block; color: red }
+</style>
+<div id=a>text</div>
+<div id=p></div>
+<div id=q>q</div>
+<div id=fx></div>
+<div id=n>n</div>
+<div id=n2>n2</div>
+<div id=dn>dn</div>
+<div id=c title=T data-x="d&quot;x">c</div>
+<ul><li id=li>item</li><li id=li2>two</li><li id=li3>three</li></ul>
+<div id=fl>first line of text here</div>
+<div id=fl2>second</div>
+<div id=s>sel</div>
+<dialog id=d>dialog</dialog>
+<input id=ph placeholder="hello">
+<input id=t>
+<input id=cb type=checkbox placeholder="x">
+<textarea id=ta placeholder="area"></textarea>
+<div style="display: none"><div id=hid>hidden</div></div>
+<script>
+onload = () => {
+	const out = [];
+	const own = ['display', 'content', 'color', 'font-size', 'width', 'height', 'position', 'top', 'margin-left', 'white-space'];
+	const dump = (id, ps, props = own) => {
+		const e = document.getElementById(id);
+		const cs = ps === undefined ? getComputedStyle(e) : getComputedStyle(e, ps);
+		out.push(id + ' ' + JSON.stringify(ps) + ' ' + props.map(p => p + '=' + cs.getPropertyValue(p)).join('|'));
+	};
+	for (const ps of [undefined, null, '', 0, 'before', ':before', '::before', '::BEFORE', '::bef\\oRE', ' ::before',
+		'::before ', '::before::after', '::befor', ':marker', 'marker', ':hover', '::', ':', 'x', '::before,::after',
+		':after', '::after', 'first-line', ':first-letter', ':placeholder', '::-webkit-foo', '::-webkit-slider-thumb',
+		'::-webkit-input-placeholder', '::-webkit-file-upload-button', '::-webkit-inner-spin-button',
+		'::-webkit-search-cancel-button', '::-webkit-slider-runnable-track', '::-internal-foo', '::-webkit-scrollbar',
+		'::-webkit-scrollbar-thumb', '::part(x)', '::slotted(x)', '::cue', '::cue()', '::search-text', '::scroll-marker',
+		'::highlight(x)', '::highlight()', '::target-text', '::spelling-error', '::grammar-error', '::view-transition',
+		'::column', '::details-content', '::picker(select)', '::scroll-button(up)', '::selection', '::first-line',
+		'::first-letter', '::placeholder', '::file-selector-button', '::backdrop'])
+		dump('a', ps);
+	const box = ['display', 'content', 'width', 'height', 'top', 'right', 'bottom', 'left', 'margin-left', 'padding-left'];
+	for (const [id, ps] of [['a', '::after'], ['p', '::before'], ['p', '::after'], ['q', '::before'], ['q', '::after'],
+		['fx', '::after'], ['n', '::before'], ['n2', '::before'], ['n2', '::after'], ['dn', '::before'], ['hid', '::before'],
+		['hid', '::after'], ['fl', '::first-letter'], ['fl2', '::first-letter']])
+		dump(id, ps, box);
+	for (const [id, ps] of [['c', '::before'], ['c', '::after'], ['c', '::marker'], ['li', '::marker'], ['li2', '::marker'],
+		['li3', '::marker'], ['fl', '::first-line'], ['s', '::selection'], ['a', '::selection'], ['ph', '::placeholder'],
+		['t', '::placeholder'], ['cb', '::placeholder'], ['ta', '::placeholder']])
+		dump(id, ps, ['display', 'content', 'color', 'background-color', 'font-size', 'position']);
+	dump('d', '::backdrop', box.concat('position', 'background-color'));
+	document.getElementById('d').showModal();
+	dump('d', '::backdrop', box.concat('position', 'background-color'));
+	document.getElementById('d').close();
+	const cs = getComputedStyle(document.getElementById('a'), '::before');
+	document.getElementById('a').style.fontSize = '12px';
+	document.styleSheets[0].insertRule('#a::before { color: lime; width: 7px; display: block }', document.styleSheets[0].cssRules.length);
+	out.push('live ' + cs.color + ' ' + cs.fontSize + ' ' + cs.display + ' ' + cs.width);
+	out.push('detached ' + JSON.stringify(getComputedStyle(document.createElement('div'), '::before').color));
+	window.result = out.join('\n');
+};
+</script>

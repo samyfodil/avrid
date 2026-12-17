@@ -540,7 +540,10 @@ func (r *Runtime) host() wjs.Value {
 		return array(val(w), val(ht), val(sw), val(sh)), nil
 	})
 	set("computed", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return val(node(c, 0).ComputedStyle(str(c, 1))), nil
+		if c.Argument(2).IsUndefined() {
+			return val(node(c, 0).ComputedStyle(str(c, 1))), nil
+		}
+		return val(node(c, 0).PseudoStyle(str(c, 2), str(c, 1))), nil
 	})
 	set("supports", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(p.Supports(str(c, 0))), nil

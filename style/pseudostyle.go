@@ -1,0 +1,230 @@
+package style
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/samyfodil/avrid/css"
+	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/pagemem"
+)
+
+// PseudoNone is a kind Pseudo styles with no rules: a pseudo-element
+// Chrome styles from its originating element alone.
+const PseudoNone = 255
+
+// Pseudo is the style of pseudo-element kind of element n, inheriting from
+// style ps, as getComputedStyle gives it whether or not it generates a box,
+// and its content value serialized, URLs made absolute by abs. With kind
+// css.PseudoElementNone it is n's own content value, ps its parent's style.
+// It matches the elements from the root down to n again as the last Compute
+// of d did, using scratch for working state, and gives 0 for a node not in
+// d's tree.
+func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8, abs func(string) string, scratch *pagemem.Arena) (pagemem.Ref, string) {
+	c := &k.c
+	if d != c.doc || ps == 0 {
+		return 0, ""
+	}
+	path := c.path[:0]
+	for e := n; e != 0 && d.Kind(e) == dom.KindElement; e = d.Parent(e) {
+		if css.IsPseudo(d, e) {
+			return 0, ""
+		}
+		path = append(path, e)
+	}
+	c.path = path
+	d.Hold(true)
+	defer d.Hold(false)
+	c.scratch, c.mc = scratch, nil
+	if !c.env.Retain {
+		c.tabs = scratch
+		c.tables(cacheSize)
+		c.cs.init(c.arena, scratch, c.ua, c.author)
+	}
+	if c.author != nil && c.author.Properties.Len() > 0 {
+		c.register(c.author)
+	}
+	c.working()
+	for i := len(path) - 1; i >= 0; i-- {
+		e := path[i]
+		c.match(e)
+		c.inlineDecls(e)
+		c.subst.Truncate(0)
+		c.elem = e
+		c.ownVars = c.vars.Len()
+		if i == 0 {
+			break
+		}
+		c.customProps(e)
+		c.ancestor(e, 1)
+	}
+	if kind != css.PseudoElementNone {
+		c.customProps(n)
+	}
+	switch {
+	case kind == css.PseudoPlaceholder && !placeholderHost(d, n),
+		kind == css.PseudoFileButton && (!d.IsHTML(n, dom.TagInput) || inputType(d, n) != "file"):
+		// Chrome styles the ::placeholder or ::file-selector-button of an
+		// element that has none from no rules.
+		kind = PseudoNone
+		c.matched.Truncate(0)
+	case kind == PseudoNone:
+		c.matched.Truncate(0)
+	case kind == css.PseudoBackdrop && !inTopLayer(d, n):
+		// Chrome's sheet styles the ::backdrop of an element in the top
+		// layer alone.
+		ms := c.matched.Slice()
+		k := 0
+		for _, m := range ms {
+			if m.origin != originUA || m.pseudo != css.PseudoBackdrop {
+				ms[k] = m
+				k++
+			}
+		}
+		c.matched.Truncate(k)
+	}
+	c.hidden = true
+	defer func() { c.hidden = false }()
+	var f frame
+	pst := c.style(ps)
+	c.cascade(n, pst, kind, &f)
+	s, a := &c.out, &c.app
+	// Blink's ComputedStyleUtils::ValueForContentData: content that
+	// generates no box of a ::before or ::after is none, and none is
+	// normal but for a ::marker.
+	content := "normal"
+	if a.content.mem != nil {
+		content = c.contentText(n, a.content, abs)
+	}
+	switch {
+	case kind == css.PseudoBefore || kind == css.PseudoAfter:
+		if content == "normal" {
+			content = "none"
+		}
+	case content == "none" && kind != css.PseudoMarker:
+		content = "normal"
+	}
+	switch kind {
+	case css.PseudoPlaceholder:
+		// Blink's TextFieldInputType::UpdatePlaceholderText shows the
+		// placeholder as a block.
+		s.Display = DisplayBlock
+	case css.PseudoMarker:
+		// Blink's AdjustStyleForMarker: an outside marker is an inline
+		// block whose spaces are kept.
+		if pst.Flags&ListInside == 0 {
+			s.Display = DisplayInlineBlock
+			s.WhiteSpace = WSPre
+		}
+	case css.PseudoFirstLetter:
+		// Blink's AdjustStyleForFirstLetter.
+		s.Display = DisplayInline
+		if s.Float != FloatNone {
+			s.Display = DisplayBlock
+		}
+	case css.PseudoFirstLine:
+		s.Display = DisplayInline
+	case css.PseudoBackdrop:
+		// Blink's StyleAdjuster puts a ::backdrop out of flow.
+		if s.Display != DisplayNone && s.Position != PosAbsolute && s.Position != PosFixed {
+			s.Position = PosAbsolute
+			s.Display = DisplayBlock
+		}
+	}
+	return c.intern(s), content
+}
+
+// contentText serializes content value v of element n or its
+// pseudo-element as Blink's ComputedStyleUtils::ValueForContentData does:
+// strings quoted, attr() replaced by the attribute's value, URLs made
+// absolute by abs, and an alternative text after " / ".
+func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string) string {
+	r := reader{mem: v.mem, t: v.t}
+	if r.keyword("none") {
+		return "none"
+	}
+	if r.keyword("normal") {
+		return "normal"
+	}
+	var items, alt []string
+	cur := &items
+	for !r.done() {
+		t := r.peek()
+		switch t.Kind {
+		case css.String:
+			*cur = append(*cur, cssString(string(r.text(t))))
+			r.i++
+		case css.URL:
+			*cur = append(*cur, "url("+cssString(abs(string(r.text(t))))+")")
+			r.i++
+		case css.Delim:
+			cur = &alt
+			r.i++
+		case css.Ident:
+			*cur = append(*cur, strings.ToLower(string(r.text(t))))
+			r.i++
+		case css.Function:
+			name, args, _ := r.function()
+			switch {
+			case equalFold(name, "url"):
+				if t := args.peek(); t != nil && t.Kind == css.String {
+					*cur = append(*cur, "url("+cssString(abs(string(args.text(t))))+")")
+				}
+			case equalFold(name, "attr"):
+				an, _ := args.ident()
+				val, ok := c.doc.Attr(n, strings.ToLower(string(an)))
+				if !ok {
+					for !args.done() && args.peek().Kind != css.Comma {
+						args.i++
+					}
+					if args.comma() {
+						if t := args.peek(); t != nil && t.Kind == css.String {
+							val = args.text(t)
+						}
+					}
+				}
+				*cur = append(*cur, cssString(string(val)))
+			case equalFold(name, "counter"), equalFold(name, "counters"):
+				cn, _ := args.ident()
+				b := strings.ToLower(string(name)) + "(" + string(cn)
+				if equalFold(name, "counters") && args.comma() {
+					if t := args.peek(); t != nil && t.Kind == css.String {
+						b += ", " + cssString(string(args.text(t)))
+						args.i++
+					}
+				}
+				if args.comma() {
+					if l, ok := args.ident(); ok && !equalFold(l, "decimal") {
+						b += ", " + string(l)
+					}
+				}
+				*cur = append(*cur, b+")")
+			}
+		default:
+			r.i++
+		}
+	}
+	out := strings.Join(items, " ")
+	if len(alt) > 0 {
+		out += " / " + strings.Join(alt, " ")
+	}
+	return out
+}
+
+// cssString serializes s as a CSS string, as Blink's SerializeString does.
+func cssString(s string) string {
+	b := []byte{'"'}
+	for i := 0; i < len(s); i++ {
+		switch ch := s[i]; {
+		case ch == '"' || ch == '\\':
+			b = append(b, '\\', ch)
+		case ch < 0x20 || ch == 0x7f:
+			b = append(b, '\\')
+			b = strconv.AppendInt(b, int64(ch), 16)
+			b = append(b, ' ')
+		default:
+			b = append(b, ch)
+		}
+	}
+	return string(append(b, '"'))
+}

@@ -3227,6 +3227,14 @@ func TestCSSOM(t *testing.T) {
 	}
 }
 
+// TestPseudoStyle: getComputedStyle(element, pseudo) reads the pseudo-element
+// its argument names as Chrome reads it, the legacy forms with one colon
+// or none, the element's own style for null, "" and ::-webkit- names, and
+// no values for strings that name none, and gives each pseudo-element its
+// style whether or not it generates a box, with the sizes and insets
+// layout gave the boxes it does generate, as Chrome does.
+func TestPseudoStyle(t *testing.T) { chromePage(t, "pseudostyle") }
+
 // TestFieldSelectionAway: a focused text field reads its selection as
 // none at its start while the document's selection is elsewhere, and its
 // own once the selection is set in it or it is focused again, as Chrome's
