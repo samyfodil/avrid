@@ -221,6 +221,29 @@ func TestHoverRestylesReaders(t *testing.T) {
 	}
 }
 
+// TestHoverReadersBounded moves the mouse in and out of an element whose
+// hover 500 others read, 2000 times, and checks that the readers the
+// matches kept note, which each move matches again, stay in bounded
+// memory.
+func TestHoverReadersBounded(t *testing.T) {
+	p := openLive(t, `<!DOCTYPE html><style>body{margin:0} .m{height:100px} .m:hover .x{color:red} .x{display:inline-block;width:2px;height:2px}</style><div class=m>`+strings.Repeat(`<i class=x></i>`, 500)+`</div><div style="height:100px"></div>`)
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2000 {
+		p.MouseMove(10, float64(50+100*(i%2)), Mods{})
+		if !p.Dirty() {
+			t.Fatalf("move %d: nothing to render", i)
+		}
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		if n := p.matchArena.Pages(); n > 64 {
+			t.Fatalf("move %d: the matches kept take %d pages", i, n)
+		}
+	}
+}
+
 const hoverPixelsPage = `<!DOCTYPE html><style>
 body{margin:4px;font:12px sans-serif}
 div,section{width:60px;height:9px;background:#ccc;margin:1px}
