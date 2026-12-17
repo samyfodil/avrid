@@ -629,8 +629,13 @@ func (c *computed) box() (x, y, w, h float32, ok bool) {
 	if c.fileInput() {
 		return c.fileButton()
 	}
-	if c.pseudo == "::marker" {
-		return c.n.p.markerBox(c.n.ref())
+	if p := c.n.p; p.list != nil {
+		switch c.pseudo {
+		case "::marker":
+			return sized(p.list.Markers.Slice(), c.n.ref())
+		case "::placeholder":
+			return sized(p.list.Placeholders.Slice(), c.n.ref())
+		}
 	}
 	if c.pseudo != "" {
 		return c.n.p.pseudoBox(c.n.ref(), c.pseudo, c.node)
@@ -639,16 +644,12 @@ func (c *computed) box() (x, y, w, h float32, ok bool) {
 	return float32(bx), float32(by), float32(bw), float32(bh), ok
 }
 
-// markerBox is the size layout gave the box of list item n's outside
-// ::marker, and whether it drew one.
-func (p *Page) markerBox(n dom.Ref) (x, y, w, h float32, ok bool) {
-	if p.list == nil {
-		return
-	}
-	ms := p.list.Markers.Slice()
-	for i := len(ms) - 1; i >= 0; i-- {
-		if ms[i].N == n {
-			return 0, 0, ms[i].W, ms[i].H, true
+// sized is the size layout last gave the box of element n's
+// pseudo-element among bs, and whether it gave one.
+func sized(bs []layout.PseudoBox, n dom.Ref) (x, y, w, h float32, ok bool) {
+	for i := len(bs) - 1; i >= 0; i-- {
+		if bs[i].N == n {
+			return 0, 0, bs[i].W, bs[i].H, true
 		}
 	}
 	return

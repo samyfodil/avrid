@@ -51,6 +51,8 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #mo17 { list-style-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='9'/>") }
 #mo18 { font-size: 30px; line-height: 1 } #mo19 li::marker { content: "" }
 #mo20 { list-style-type: decimal; font-family: "Liberation Serif" }
+#pb1 { width: 100px; padding: 3px 7px } #pb3 { font-size: 20px; line-height: 30px } #pb7::placeholder { font-size: 9px; width: 10px }
+#pb8::placeholder { line-height: 40px }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -113,6 +115,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <ul id=mo10><li>a</li></ul><ul id=mo11><li>a</li></ul><ol id=mo12><li>a</li></ol><ul id=mo13><li></li></ul>
 <ul id=mo14><li>a</li></ul><ul id=mo15><li>a</li></ul><ul id=mo16><li>a</li></ul><ul id=mo17><li>a</li></ul>
 <ul id=mo18><li>a</li></ul><ul id=mo19><li>a</li></ul><ol id=mo20><li>a</li></ol>
+<input id=pb1 placeholder="hello"><input id=pb2 placeholder="x"><input id=pb3 placeholder="big"><input id=pb4 type=search placeholder=s>
+<input id=pb5 type=number placeholder=n><input id=pb6 type=email placeholder=e><input id=pb7 placeholder=small><input id=pb8 placeholder=lh>
+<input id=pb9 placeholder=""><input id=pb10><input id=pb11 placeholder=v value=v><input id=pb12 type=password placeholder=pw>
+<div style="line-height: 40px; font-size: 18px"><input id=pb13 placeholder=q style="font-size: inherit"></div>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -193,6 +199,8 @@ onload = () => {
 		const lis = document.querySelectorAll('#mo' + i + ' li'), cs = getComputedStyle(lis[lis.length - 1], '::marker');
 		out.push('mo' + i + ' ' + ['display', 'width', 'height', 'top'].map(p => p + '=' + cs.getPropertyValue(p)).join('|'));
 	}
+	for (let i = 1; i <= 13; i++)
+		dump('pb' + i, '::placeholder', ['display', 'width', 'height', 'line-height', 'font-size']);
 	for (const id of ['fi1', 'fi2', 'fi3', 'fi4', 'fi5', 'fi6', 'a'])
 		dump(id, '::file-selector-button', button);
 	dump('d', '::backdrop', box.concat('position', 'background-color'));

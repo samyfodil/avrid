@@ -664,10 +664,40 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		b := textBase()
 		ts := *s
 		ts.Color = color
+		own := false
 		if !e.hasValue(n) && s.Ext != 0 {
 			if ph := s.X(e.mem).Placeholder; ph != 0 {
-				ts = *style.Get(e.mem, ph)
+				ts, own = *style.Get(e.mem, ph), true
 			}
+		}
+		if p, ok := d.Attr(n, "placeholder"); ok && len(d.Value(n)) == 0 && e.hits && !e.dry {
+			// Blink's placeholder is a block in the text's box, its line
+			// of its own style high: the sheet's, with a normal line
+			// height, unless rules style it.
+			ps := ts
+			if !own {
+				ps.LineHeight, ps.Width, ps.Height = 0, style.Auto, style.Auto
+				ps.Flags &^= style.LineHeightPx | style.BorderBox | style.PctWidth | style.PctHeight
+				ps.Margin, ps.Pad, ps.Border = [4]float32{}, [4]float32{}, [4]float32{}
+			}
+			var ph float32
+			if len(p) > 0 {
+				_, _, ph = e.vmetrics(&ps)
+			}
+			pw := ew - ps.Margin[style.Left] - ps.Margin[style.Right]
+			gx := ps.Pad[style.Left] + ps.Pad[style.Right] + ps.Border[style.Left] + ps.Border[style.Right]
+			gy := ps.Pad[style.Top] + ps.Pad[style.Bottom] + ps.Border[style.Top] + ps.Border[style.Bottom]
+			if ps.Flags&style.BorderBox != 0 {
+				gx, gy = 0, 0
+			}
+			if ps.Width != style.Auto && ps.Width >= 0 && ps.Flags&style.PctWidth == 0 {
+				pw = ps.Width + gx
+			}
+			ph += gy
+			if ps.Height != style.Auto && ps.Height >= 0 && ps.Flags&style.PctHeight == 0 {
+				ph = ps.Height + gy
+			}
+			e.list.Placeholders.Push(PseudoBox{n, pw, ph})
 		}
 		text = e.cased(text, &ts)
 		// The caret is as high as the text: centered in the line if there

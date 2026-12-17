@@ -870,8 +870,9 @@ type List struct {
 	// CmdBox records name the element they are generated for, such as a
 	// ::before laid out as a block, by their pseudo-element nodes.
 	Generated pagemem.Vec[Generated]
-	// Markers are the sizes of the outside list markers drawn.
-	Markers pagemem.Vec[Marker]
+	// Markers are the sizes of the outside list markers drawn, and
+	// Placeholders those of the text fields' placeholders shown.
+	Markers, Placeholders pagemem.Vec[PseudoBox]
 	// Media, with Boxes, are the images of elements and their
 	// backgrounds the commands draw.
 	Media pagemem.Vec[Media]
@@ -1046,8 +1047,8 @@ type Generated struct {
 	Box uint32
 }
 
-// Marker is the size of the box of list item N's outside ::marker.
-type Marker struct {
+// PseudoBox is the size of the box of a pseudo-element of element N.
+type PseudoBox struct {
 	N    dom.Ref
 	W, H float32
 }

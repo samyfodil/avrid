@@ -48,7 +48,7 @@ func (e *engine) setMarker(n dom.Ref, l style.ListStyle, ordinal int, x float32)
 		m.active = m.n > 0
 		if !m.active && !m.inside && e.hits && !e.dry {
 			// An empty marker's box holds no line.
-			e.list.Markers.Push(Marker{N: n})
+			e.list.Markers.Push(PseudoBox{N: n})
 		}
 		e.transformMarker()
 		return
@@ -219,7 +219,7 @@ func (e *engine) outsideMarker(baseline, in float32) {
 	}
 	if e.hits && !e.dry {
 		_, _, lh := e.vmetrics(ms)
-		e.list.Markers.Push(Marker{m.item, ceil64(w), lh})
+		e.list.Markers.Push(PseudoBox{m.item, ceil64(w), lh})
 	}
 	switch {
 	case m.image != 0:
