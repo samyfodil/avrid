@@ -730,6 +730,19 @@ Each test:
   cropping the image) and antialiased at its edges as Skia fills a
   rectangle; it is not drawn under a rotation, skew or flip, and an SVG
   document in an `<image>` is not drawn.
+- `mix-blend-mode` (the 16 modes and `plus-lighter`) makes a box, an
+  inline box or an SVG element a stacking context drawn in a layer that
+  blends into the backdrop of its isolation group, the nearest stacking
+  context, or the root's, as Blink's effect nodes do, and `isolation:
+  isolate` starts a group; the modes Skia blends in floats use its
+  estimate of a reciprocal, as on Intel CPUs. On a page with a blend,
+  text in a layer Skia saves is grayscale, and so is all text when the root
+  blends, as in Chrome (`TestMixBlendModeChrome`). Not done: a blend with
+  a mask, a `clip-path` or a backdrop filter around it, a gradient drawn
+  in a blended or faded layer under a transform (a level or two off), a
+  rounded overflow clip around a blend (its edge two levels off), a
+  translucent canvas color under a root blend (drawn outside the root's
+  layer), and `background-blend-mode`, which is ignored.
 - Rounded borders draw dashed or dotted only when all four sides share that style
   and a width; otherwise they draw solid.
 - `border-image` and its longhands draw an image, or a linear, radial or conic
