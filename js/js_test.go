@@ -1966,9 +1966,9 @@ func TestControls(t *testing.T) {
 // TestElementInternals checks form-associated custom elements and their
 // ElementInternals: form owners, submission values, validity, labels,
 // custom states, ARIA and the callbacks, against what Chrome 143 logs for
-// testdata/internals.html.
+// testdata/internals.html and internals2.html.
 func TestElementInternals(t *testing.T) {
-	checkLogs(t, "internals")
+	checkLogs(t, "internals", "internals2")
 }
 
 // checkLogs checks the last line each testdata page of names logs against

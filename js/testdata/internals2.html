@@ -1,0 +1,51 @@
+<!doctype html><meta charset=utf-8><style>x-face:state(on) + i { color: rgb(255, 0, 0) } :has(> x-face:state(deep)) { color: rgb(0, 0, 255) } x-face:invalid { outline-color: rgb(1, 2, 3) }</style><body><form id=f action="/sent"><x-face id=a name=a></x-face><i id=sib>sibling</i><input name=t id=t value=tv><x-face id=b name=b></x-face><button id=go>go</button></form><form id=g></form><x-face id=o form=f name=o></x-face><div id=host></div><div id=wrap><x-face id=w name=w></x-face></div><x-face id=x tabindex=0></x-face><x-face id=y></x-face><x-face id=y2></x-face><script>
+const log = [];
+class XFace extends HTMLElement {
+	static formAssociated = true;
+	constructor() { super(); this.i = this.attachInternals(); }
+	formAssociatedCallback(f) { log.push('assoc:' + this.id + ':' + (f ? f.id : 'null')); }
+	formDisabledCallback(d) { log.push('disabled:' + this.id + ':' + d); }
+	formResetCallback() { log.push('reset:' + this.id); }
+}
+customElements.define('x-face', XFace);
+const t = (s) => { try { const v = (0, eval)(s); return v === null ? 'null' : typeof v === 'object' || typeof v === 'function' ? Object.prototype.toString.call(v).slice(8, -1) : typeof v + ':' + String(v); } catch (e) { return e.name + ': ' + e.message; } };
+const takeLog = () => { const s = log.join(','); log.length = 0; return s; };
+const ids = l => [...l].map(e => e.id || e.name).join();
+const [F, G, A, B, O, X, Y, Y2, T, GO, SIB, HOST, WRAP] = ['f', 'g', 'a', 'b', 'o', 'x', 'y', 'y2', 't', 'go', 'sib', 'host', 'wrap'].map(id => document.getElementById(id));
+Object.assign(globalThis, { takeLog, ids, F, G, A, B, O, X, Y, Y2, T, GO, SIB, HOST, WRAP });
+const r = [];
+for (const s of [
+	'takeLog()',
+	'(F.id = "f2", takeLog() + ":" + (O.i.form === null))',
+	'(F.id = "f", takeLog() + ":" + (O.i.form === F))',
+	'(G.id = "f", takeLog())',
+	'(O.setAttribute("form", "g"), takeLog() + ":" + (O.i.form === null))',
+	'(O.setAttribute("form", "f"), takeLog() + ":" + ids(F.elements))',
+	'(G.remove(), takeLog())',
+	'(() => { const d = document.createElement("div"); d.append(F); const s = takeLog() + ":" + (A.i.form === F) + ":" + (O.i.form === null); document.body.prepend(F); return s + "|" + takeLog(); })()',
+	'(() => { const r = HOST.attachShadow({ mode: "open" }); r.innerHTML = "<form id=sf><x-face id=s name=s></x-face></form><x-face id=s2 form=sf></x-face>"; const s = r.getElementById("s"), s2 = r.getElementById("s2"); return takeLog() + ":" + (s.i.form === r.getElementById("sf")) + ":" + (s2.i.form === r.getElementById("sf")) + ":" + r.getElementById("sf").elements.length; })()',
+	'(() => { WRAP.innerHTML = ""; return takeLog(); })()',
+	'(() => { X.setAttribute("disabled", ""); X.focus(); const s = (document.activeElement === X) + ":" + X.tabIndex; X.removeAttribute("disabled"); X.focus(); return s + ":" + (document.activeElement === X) + ":" + takeLog(); })()',
+	'(() => { document.activeElement.blur(); Y.focus(); return document.activeElement === Y; })()',
+	'(A.i.states.add("on"), getComputedStyle(SIB).color)',
+	'(A.i.states.delete("on"), getComputedStyle(SIB).color)',
+	'(B.i.states.add("deep"), getComputedStyle(F).color + ":" + document.querySelectorAll(":has(> x-face:state(deep))").length)',
+	'(B.i.states.clear(), getComputedStyle(F).color)',
+	'document.querySelectorAll("x-face:not(:state(on))").length',
+	'(Y.i.states.add("on"), Y2.i.states.add("on"), Y.i.states.delete("on"), [getComputedStyle(Y).color, getComputedStyle(Y2).color, Y.matches(":state(on)"), Y2.matches(":state(on)")].join())',
+	'(Y.i.setValidity({ valueMissing: true }, "m"), [getComputedStyle(Y).outlineColor, getComputedStyle(Y2).outlineColor].join())',
+	'(() => { const got = []; A.addEventListener("invalid", e => got.push("invalid:" + e.target.id)); F.addEventListener("submit", e => { got.push("submit"); e.preventDefault(); }); A.i.setValidity({ customError: true }, "bad"); F.requestSubmit(); A.i.setValidity({}); F.requestSubmit(); return got.join(); })()',
+	'(() => { const n = document.createElement("x-face"); n.setAttribute("disabled", ""); F.append(n); const s = takeLog(); n.remove(); return s + "|" + takeLog(); })()',
+	'(() => { const d = document.createElement("fieldset"); d.disabled = true; d.innerHTML = "<legend><x-face id=lg></x-face></legend><x-face id=nl></x-face>"; F.append(d); const s = takeLog(); d.remove(); return s + "|" + takeLog(); })()',
+	'(() => { T.value = "changed"; A.i.setFormValue("x"); F.reset(); return takeLog() + ":" + T.value + ":" + new FormData(F).get("a"); })()',
+	'(A.i.setFormValue("p", "s"), [...new FormData(F, GO)].map(e => e.join("=")).join("&"))',
+	'(() => { const fd = new FormData(); fd.append("a", "1"); fd.append("a", "2"); B.i.setFormValue(fd); fd.delete("a"); return [...new FormData(F)].map(e => e.join("=")).join("&"); })()',
+	'(() => { let n = 0; F.addEventListener("formdata", e => { n++; e.formData.append("extra", "e"); }, { once: true }); return [...new FormData(F)].map(e => e.join("=")).join("&") + ":" + n; })()',
+	'(() => { const s = A.i.states; s.add("k1"); s.add("k2"); const out = []; for (const v of s) { out.push(v); if (v === "k1") s.add("k3"); } s.clear(); return out.join(); })()',
+	'(A.i.ariaLabel = "AL", A.ariaLabel + ":" + A.getAttribute("aria-label") + ":" + A.i.ariaLabel)',
+	'(() => { const d = document.implementation.createHTMLDocument(""); const n = d.createElement("x-face"); return String(n instanceof XFace); })()',
+	'(() => { const n = document.createElement("x-face"); document.implementation.createHTMLDocument("").body.append(n); return n.i.form + ":" + n.i.willValidate; })()',
+	'(() => { const n = new XFace(); n.id = "nn"; F.append(n); const s = takeLog() + ":" + (n.i.form === F); n.remove(); return s + ":" + takeLog(); })()',
+]) r.push(s + '=' + t(s));
+console.log(r.join(' | '));
+</script>

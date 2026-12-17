@@ -5472,7 +5472,8 @@ class Document extends Node {
 	}
 	createElement(name, o = undefined) {
 		name = String(name);
-		if (ceDefs.size) {
+		// Only the window's document has its custom element registry.
+		if (ceDefs.size && this === document) {
 			const local = name.toLowerCase();
 			let d = ceDefs.get(local);
 			if (d && d.localName === d.name) {

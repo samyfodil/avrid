@@ -1256,6 +1256,11 @@ func focusable(d *dom.Document, n dom.Ref) bool {
 				return true
 			}
 		}
+		// Blink's HTMLElement::SupportsFocus: a disabled form control,
+		// form-associated custom elements among them, takes no focus.
+		if d.FormAssociated(n) && Disabled(d, n) {
+			return false
+		}
 	}
 	if _, ok := d.Attr(n, "tabindex"); ok {
 		return true

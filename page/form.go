@@ -27,8 +27,10 @@ func (n Node) FormOwner() Node {
 func (p *Page) formOwner(r dom.Ref) dom.Ref {
 	d := p.doc
 	if id, ok := d.Attr(r, "form"); ok && p.connected(r) {
-		if f := p.ElementByID(string(id)); !f.IsZero() && d.IsHTML(f.ref(), dom.TagForm) {
-			return f.ref()
+		// The first element of the id in its tree, a shadow tree's if it is
+		// in one.
+		if f := p.byIDInTree(r, string(id)); f != 0 && d.IsHTML(f, dom.TagForm) {
+			return f
 		}
 		return 0
 	}
