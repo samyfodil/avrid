@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -105,6 +106,15 @@ func TestListBoxChrome(t *testing.T) {
 	}
 }
 
+// control is the key a list box reads as Control: Command on a Mac, as
+// with Chrome there.
+var control = func() Mods {
+	if runtime.GOOS == "darwin" {
+		return Mods{Meta: true}
+	}
+	return Mods{Ctrl: true}
+}()
+
 // TestListBoxKeysChrome presses keys at a list box and a select multiple
 // focused by Tab, the arrows, Page Up and Page Down, Home and End, with
 // Shift, with Control and Control with Space, and checks the options
@@ -132,7 +142,10 @@ func TestListBoxKeysChrome(t *testing.T) {
 		if !ok {
 			key = mod
 		}
-		m.Shift, m.Ctrl = mod == "Shift", mod == "Control"
+		m.Shift = mod == "Shift"
+		if mod == "Control" {
+			m = control
+		}
 		if key == "Space" {
 			key = " "
 		}
@@ -235,9 +248,9 @@ func TestListBoxMouseChrome(t *testing.T) {
 		want string
 	}{
 		{Mods{}, 36, "1 0 1/1 m"},
-		{Mods{Ctrl: true}, 70, "1,3 0 2/2 m"},
+		{control, 70, "1,3 0 2/2 m"},
 		{Mods{Shift: true}, 20, "0,1,2,3 0 3/3 m"},
-		{Mods{Ctrl: true}, 53, "0,1,3 0 4/4 m"},
+		{control, 53, "0,1,3 0 4/4 m"},
 		{Mods{}, 53, "2 0 5/5 m"},
 	} {
 		p.MouseMove(90, c.y, c.m)
@@ -533,8 +546,12 @@ func TestListBoxRingChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	press := func(key string, ctrl bool) {
-		p.KeyDown(key, "", Mods{Ctrl: ctrl})
-		p.KeyUp(key, "", Mods{Ctrl: ctrl})
+		var m Mods
+		if ctrl {
+			m = control
+		}
+		p.KeyDown(key, "", m)
+		p.KeyUp(key, "", m)
 	}
 	press("Tab", false)
 	press("Tab", false)
