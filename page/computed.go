@@ -72,12 +72,14 @@ func (n Node) PseudoStyle(pseudo, prop string) string {
 	if !ok {
 		return ""
 	}
-	if strings.HasPrefix(prop, "--") {
-		return p.customStyle(n.ref(), prop)
-	}
 	sk := kind
 	if kind == css.PseudoOther {
 		sk = style.PseudoNone
+	}
+	if strings.HasPrefix(prop, "--") {
+		var v string
+		p.styleAgain(func() { v = p.styler.PseudoCustom(p.doc, n.ref(), sk, prop, &p.scratch) })
+		return v
 	}
 	r, content := p.pseudoStyle(n.ref(), c.r, sk)
 	if r == 0 {

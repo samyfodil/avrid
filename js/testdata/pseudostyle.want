@@ -85,6 +85,10 @@ cb "::placeholder" display=inline|content=normal|color=rgb(0, 0, 0)|font-size=13
 ph2 "::placeholder" display=none|content=normal|color=rgb(117, 117, 117)|font-size=13.3333px|white-space=pre|overflow=hidden|unicode-bidi=isolate|line-height=normal|text-overflow=clip|position=static
 sp "::placeholder" display=block|content=normal|color=rgb(117, 117, 117)|font-size=13.3333px|white-space=pre|overflow=hidden|unicode-bidi=isolate|line-height=normal|text-overflow=clip|position=static
 ta "::placeholder" display=block|content=normal|color=rgb(117, 117, 117)|font-size=10px|white-space=pre-wrap|overflow=visible|unicode-bidi=isolate|line-height=normal|text-overflow=clip|position=static
+v undefined --x=|--y=3px|--z=red|width=304px|height=23px|color=rgb(0, 0, 0)|content=normal
+v "::before" --x=5px|--y=3px|--z=blue|width=5px|height=3px|color=rgb(0, 0, 255)|content="b"
+v "::after" --x=|--y=3px|--z=red|width=auto|height=auto|color=rgb(0, 0, 0)|content=none
+v "::marker" --x=|--y=3px|--z=green|width=auto|height=auto|color=rgb(0, 128, 0)|content=normal
 d "::backdrop" display=block|content=normal|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px|position=absolute|background-color=rgba(0, 0, 0, 0.5)
 d "::backdrop" display=block|content=normal|width=320px|height=200px|top=0px|right=0px|bottom=0px|left=0px|margin-left=0px|padding-left=0px|position=fixed|background-color=rgba(0, 0, 0, 0.5)
 live rgb(0, 255, 0) 20px block 7px

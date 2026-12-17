@@ -28,6 +28,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 #ph::placeholder { color: teal }
 #ta::placeholder { font-size: 10px }
 #hid::before { content: "h"; width: 10px; display: block; color: red }
+#v { --y: 3px; --z: red }
+#v::before { --x: 5px; --z: blue; content: "b"; display: block; width: var(--x); height: var(--y); color: var(--z) }
+#v::marker { --z: green; color: var(--z) }
+#v::after { content: var(--z) }
 </style>
 <div id=a>text</div>
 <div id=p></div>
@@ -50,6 +54,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <input id=cb type=checkbox placeholder="x">
 <textarea id=ta placeholder="area"></textarea>
 <div style="display: none"><div id=hid>hidden</div></div>
+<div id=v>v</div>
 <script>
 onload = () => {
 	const out = [];
@@ -82,6 +87,8 @@ onload = () => {
 	dump('oli', '::marker', marker);
 	for (const id of ['ph', 't', 'cb', 'ph2', 'sp', 'ta'])
 		dump(id, '::placeholder', ['display', 'content', 'color', 'font-size', 'white-space', 'overflow', 'unicode-bidi', 'line-height', 'text-overflow', 'position']);
+	for (const ps of [undefined, '::before', '::after', '::marker'])
+		dump('v', ps, ['--x', '--y', '--z', 'width', 'height', 'color', 'content']);
 	dump('d', '::backdrop', box.concat('position', 'background-color'));
 	document.getElementById('d').showModal();
 	dump('d', '::backdrop', box.concat('position', 'background-color'));

@@ -694,9 +694,15 @@ func (k *Computer) Custom(d *dom.Document, n dom.Ref, name string, scratch *page
 		c.subst.Truncate(0)
 		c.elem = e
 		c.ownVars = c.vars.Len()
-		c.customProps(e)
+		c.customProps(e, css.PseudoElementNone)
 		c.ancestor(e, 1)
 	}
+	return c.customValue(name)
+}
+
+// customValue is custom property name's value in scope, serialized, ""
+// if it has none.
+func (c *computer) customValue(name string) string {
 	b := []byte(name)
 	v, ok := c.lookupVar(b, css.HashExact(b))
 	if !ok {
@@ -1863,6 +1869,10 @@ func (c *computer) cascade(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		c.subst.Truncate(subst)
 		c.cascadeOnce(n, ps, pseudo, f)
 	}
+	if pseudo != css.PseudoElementNone {
+		// A pseudo-element's custom properties are its own.
+		c.truncVars(vars)
+	}
 }
 
 func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
@@ -1875,9 +1885,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	a := &c.app
 	inheritedDeco := ps.Deco
 	c.ownVars = c.vars.Len()
-	if pseudo == css.PseudoElementNone {
-		c.customProps(n)
-	}
+	c.customProps(n, pseudo)
 	// Colors resolve in the element's color scheme: when it sets its own,
 	// its early declarations are applied again in it.
 	// So do its vi and vb lengths in its writing mode.
@@ -2642,12 +2650,12 @@ func (c *computer) inlineDecls(n dom.Ref) {
 	}
 }
 
-// customProps resolves the custom properties declared on n and pushes them
-// onto the variable scope.
-func (c *computer) customProps(n dom.Ref) {
+// customProps resolves the custom properties declared on n, or its
+// pseudo-element pseudo, and pushes them onto the variable scope.
+func (c *computer) customProps(n dom.Ref, pseudo uint8) {
 	c.pend.Truncate(0)
 	a := applier{s: &c.tmp, ps: &c.tmp, x: &c.tmpX}
-	c.run(passCustom, n, css.PseudoElementNone, &a)
+	c.run(passCustom, n, pseudo, &a)
 	for i := 0; i < c.pend.Len(); i++ {
 		c.resolvePending(i)
 	}

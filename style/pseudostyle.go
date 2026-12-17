@@ -22,66 +22,14 @@ const PseudoNone = 255
 // d's tree.
 func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8, abs func(string) string, scratch *pagemem.Arena) (pagemem.Ref, string) {
 	c := &k.c
-	if d != c.doc || ps == 0 {
+	if ps == 0 {
 		return 0, ""
 	}
-	path := c.path[:0]
-	for e := n; e != 0 && d.Kind(e) == dom.KindElement; e = d.Parent(e) {
-		if css.IsPseudo(d, e) {
-			return 0, ""
-		}
-		path = append(path, e)
-	}
-	c.path = path
 	d.Hold(true)
 	defer d.Hold(false)
-	c.scratch, c.mc = scratch, nil
-	if !c.env.Retain {
-		c.tabs = scratch
-		c.tables(cacheSize)
-		c.cs.init(c.arena, scratch, c.ua, c.author)
-	}
-	if c.author != nil && c.author.Properties.Len() > 0 {
-		c.register(c.author)
-	}
-	c.working()
-	for i := len(path) - 1; i >= 0; i-- {
-		e := path[i]
-		c.match(e)
-		c.inlineDecls(e)
-		c.subst.Truncate(0)
-		c.elem = e
-		c.ownVars = c.vars.Len()
-		if i == 0 {
-			break
-		}
-		c.customProps(e)
-		c.ancestor(e, 1)
-	}
-	if kind != css.PseudoElementNone {
-		c.customProps(n)
-	}
-	switch {
-	case kind == css.PseudoPlaceholder && !placeholderHost(d, n),
-		kind == css.PseudoFileButton && (!d.IsHTML(n, dom.TagInput) || inputType(d, n) != "file"):
-		// Chrome styles the ::placeholder or ::file-selector-button of an
-		// element that has none from no rules.
-		kind = PseudoNone
-		c.matched.Truncate(0)
-	case kind == PseudoNone:
-		c.matched.Truncate(0)
-	case kind == css.PseudoBackdrop && !inTopLayer(d, n):
-		// Chrome's sheet styles the ::backdrop of an element in the top
-		// layer alone.
-		ms := c.matched.Slice()
-		k := 0
-		for _, m := range ms {
-			if m.origin != originUA || m.pseudo != css.PseudoBackdrop {
-				ms[k] = m
-				k++
-			}
-		}
-		c.matched.Truncate(k)
+	kind, ok := k.pseudoAt(d, n, kind, scratch)
+	if !ok {
+		return 0, ""
 	}
 	c.hidden = true
 	defer func() { c.hidden = false }()
@@ -135,6 +83,87 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 		}
 	}
 	return c.intern(s), content
+}
+
+// PseudoCustom is Custom for pseudo-element kind of element n.
+func (k *Computer) PseudoCustom(d *dom.Document, n dom.Ref, kind uint8, name string, scratch *pagemem.Arena) string {
+	d.Hold(true)
+	defer d.Hold(false)
+	kind, ok := k.pseudoAt(d, n, kind, scratch)
+	if !ok {
+		return ""
+	}
+	k.c.customProps(n, kind)
+	return k.c.customValue(name)
+}
+
+// pseudoAt matches the elements from the root down to n again, as the
+// last Compute of d did, d held, with n's custom properties in scope but
+// for its own if kind is css.PseudoElementNone, and reports false for a
+// node not in d's tree. It gives the kind to style n's pseudo-element kind
+// as, with the rules matched that style it.
+func (k *Computer) pseudoAt(d *dom.Document, n dom.Ref, kind uint8, scratch *pagemem.Arena) (uint8, bool) {
+	c := &k.c
+	if d != c.doc {
+		return 0, false
+	}
+	path := c.path[:0]
+	for e := n; e != 0 && d.Kind(e) == dom.KindElement; e = d.Parent(e) {
+		if css.IsPseudo(d, e) {
+			return 0, false
+		}
+		path = append(path, e)
+	}
+	c.path = path
+	c.scratch, c.mc = scratch, nil
+	if !c.env.Retain {
+		c.tabs = scratch
+		c.tables(cacheSize)
+		c.cs.init(c.arena, scratch, c.ua, c.author)
+	}
+	if c.author != nil && c.author.Properties.Len() > 0 {
+		c.register(c.author)
+	}
+	c.working()
+	for i := len(path) - 1; i >= 0; i-- {
+		e := path[i]
+		c.match(e)
+		c.inlineDecls(e)
+		c.subst.Truncate(0)
+		c.elem = e
+		c.ownVars = c.vars.Len()
+		if i == 0 {
+			break
+		}
+		c.customProps(e, css.PseudoElementNone)
+		c.ancestor(e, 1)
+	}
+	if kind != css.PseudoElementNone {
+		c.customProps(n, css.PseudoElementNone)
+	}
+	switch {
+	case kind == css.PseudoPlaceholder && !placeholderHost(d, n),
+		kind == css.PseudoFileButton && (!d.IsHTML(n, dom.TagInput) || inputType(d, n) != "file"):
+		// Chrome styles the ::placeholder or ::file-selector-button of an
+		// element that has none from no rules.
+		kind = PseudoNone
+		c.matched.Truncate(0)
+	case kind == PseudoNone:
+		c.matched.Truncate(0)
+	case kind == css.PseudoBackdrop && !inTopLayer(d, n):
+		// Chrome's sheet styles the ::backdrop of an element in the top
+		// layer alone.
+		ms := c.matched.Slice()
+		k := 0
+		for _, m := range ms {
+			if m.origin != originUA || m.pseudo != css.PseudoBackdrop {
+				ms[k] = m
+				k++
+			}
+		}
+		c.matched.Truncate(k)
+	}
+	return kind, true
 }
 
 // contentText serializes content value v of element n or its
