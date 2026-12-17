@@ -1,0 +1,27 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px/20px sans-serif }
+div.c { width: 110px; border: 1px solid #36c; margin: 0 6px 6px 0; float: left }
+textarea { width: 110px; height: 64px; margin: 0 6px 6px 0; float: left; resize: none }
+.a { overflow-wrap: anywhere }
+.b { overflow-wrap: break-word }
+.w { word-break: break-word }
+.all { word-break: break-all }
+.keep { word-break: keep-all }
+</style>
+<div class="c a">Pneumonoultramicroscopic words</div>
+<div class="c b" style="text-align:center">Pneumonoultramicroscopic words</div>
+<div class="c w" style="text-align:right">Pneumonoultramicroscopic words</div>
+<div class="c all">AVATAR WAVE Tokyo yoyo Type</div>
+<div class="c a">ll<span style="border:2px solid #c33;padding:0 3px;background:#fde">yyyyyyyyyyyyyyyyyyy</span>z</div>
+<div class="c all" style="font-family:serif">abc,def 123-456 (foo)bar x.y!z</div>
+<div class="c a" style="letter-spacing:2px;width:180px">Spacedoutlongwordwithletterspacing here</div>
+<div class="c all" style="font-family:monospace">0123456789abcdefghij-klm</div>
+<div class="c a" style="white-space:pre-wrap">pre  wrapwrapwrapwrapwrap  x</div>
+<div class="c b"><a href="#">https://example.com/a/very/long/path/to/somewhere</a></div>
+<textarea>Antidisestablishmentarianism forever</textarea>
+<textarea style="overflow-wrap:normal">Antidisestablishmentarianism forever</textarea>
+<textarea class="all">Antidisestablishmentarianism forever</textarea>
+<div style="clear:both;width:0;float:left;margin-right:20px"><span class="a" style="display:inline-block;background:#efe">Flocci</span></div>
+<div style="display:flex;width:120px;border:1px solid;float:left;margin-right:6px"><div class="a" style="background:#eef">Floccinaucinihilipilification</div></div>
+<table style="width:100px;border:1px solid;float:left"><tr><td class="w">Floccinaucinihilipilification</td></tr></table>
