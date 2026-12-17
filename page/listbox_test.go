@@ -180,8 +180,10 @@ func TestListBoxKeysChrome(t *testing.T) {
 
 // TestListBoxMouseChrome turns the wheel over a list box, presses its
 // scroll bar's arrow, thumb and track, drags its thumb, and clicks one of
-// its options, and checks its scrollTop, selection and focus after each,
-// and its pixels, against Chrome 143's (zz_loc/lbbar.mjs).
+// its options, then clicks options of a select multiple, alone, with
+// Control and with Shift, and checks scrollTop, selection, input and
+// change and focus after each, and the pixels, against Chrome 143's
+// (zz_loc/lbbar.mjs).
 func TestListBoxMouseChrome(t *testing.T) {
 	p, want := openListBoxes(t, "listboxinput", "listboxmouse")
 	counts := map[string]*[2]int{"w": {}}
@@ -217,6 +219,28 @@ func TestListBoxMouseChrome(t *testing.T) {
 		c.do()
 		if got := listBoxState(p, "w", counts); got != c.want {
 			t.Errorf("after %s: %q, Chrome %q", c.step, got, c.want)
+		}
+	}
+	m := p.ElementByID("m")
+	counts["m"] = &[2]int{}
+	m.AddEventListener("input", func(*Event) { counts["m"][0]++ }, ListenerOptions{})
+	m.AddEventListener("change", func(*Event) { counts["m"][1]++ }, ListenerOptions{})
+	for _, c := range []struct {
+		m    Mods
+		y    float64
+		want string
+	}{
+		{Mods{}, 36, "1 0 1/1 m"},
+		{Mods{Ctrl: true}, 70, "1,3 0 2/2 m"},
+		{Mods{Shift: true}, 20, "0,1,2,3 0 3/3 m"},
+		{Mods{Ctrl: true}, 53, "0,1,3 0 4/4 m"},
+		{Mods{}, 53, "2 0 5/5 m"},
+	} {
+		p.MouseMove(90, c.y, c.m)
+		p.MouseDown(90, c.y, 0, 1, c.m)
+		p.MouseUp(90, c.y, 0, c.m)
+		if got := listBoxState(p, "m", counts); got != c.want {
+			t.Errorf("after a click at %v with %+v: %q, Chrome %q", c.y, c.m, got, c.want)
 		}
 	}
 	p.MouseMove(400, 150, Mods{})

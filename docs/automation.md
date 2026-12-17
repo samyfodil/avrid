@@ -183,6 +183,15 @@ The page then does what Chrome does with that input:
   a field of one line letting the page have `PageUp` and `PageDown`; editable content keeps them
   all, a `select` too, a radio button its arrows, a range all but Space, and what Space clicks
   keeps Space (`TestKeyScrollChrome`, `TestKeyScrollFramesChrome`).
+- A list box (a `select` multiple, unless of size 1, or of a size over 1) takes the arrows,
+  `PageUp`, `PageDown`, `Home` and `End` as Blink's `ListBoxSelectType` does: they move where its
+  selection ends and select the options from its anchor there, alone, with Shift keeping the
+  anchor, in a `select` multiple with Control moving without selecting, Control with Space
+  toggling that option. A press on an option selects it so, and a press on the list box, its
+  scroll bar too, focuses it and shows its focus ring. It fires `input` and `change` when the
+  options selected change, at the key or the release, and scrolls to show where its selection
+  ends, as it does a task after a script selects an option (`TestListBoxKeysChrome`,
+  `TestListBoxMouseChrome`, `TestListBoxScriptChrome`).
 
 In a window the viewer counts presses as Chrome does: the same button within 500 ms and 2 px of
 the last press, up to 3. Words in a text field are runs of letters, digits and underscores with
