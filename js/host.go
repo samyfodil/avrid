@@ -1534,10 +1534,12 @@ func (r *Runtime) host() wjs.Value {
 	// Timers and frames.
 	set("timer", func(c wjs.FunctionCall) (wjs.Value, error) {
 		d := time.Duration(max(num(c, 0), 0) * float64(time.Millisecond))
-		repeat := c.Argument(1).ToBoolean()
-		if repeat || r.firing > 0 {
-			// A timer set by a timer, or repeating, waits at least a
-			// millisecond, so time moves on while it fires.
+		repeat, user := c.Argument(1).ToBoolean(), c.Argument(2).ToBoolean()
+		if repeat || r.firing > 0 && user {
+			// A timer a script sets from a timer, or one repeating, waits
+			// at least a millisecond, so time moves on while it fires. The
+			// page's own tasks, which Chrome posts rather than times, wait
+			// for nothing more than the nesting clamp.
 			d = max(d, time.Millisecond)
 		}
 		level := 0
@@ -1553,7 +1555,7 @@ func (r *Runtime) host() wjs.Value {
 			q.live = map[int]bool{}
 		}
 		q.live[q.next] = true
-		t := timer{id: q.next, due: r.timerDue(d), level: level + 1, user: c.Argument(2).ToBoolean()}
+		t := timer{id: q.next, due: r.timerDue(d), level: level + 1, user: user}
 		if repeat {
 			t.every = d
 		}
