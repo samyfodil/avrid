@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"unicode/utf8"
 
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/pagemem"
@@ -295,7 +296,7 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 					a = b
 				}
 				chunkRun += e.measure(t[a:], s)
-				anyAfter = any
+				anyAfter = any || all && e.breakAllNext(i, to)
 			} else {
 				chunkRun += w
 			}
@@ -356,6 +357,25 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 	pend = 0
 	flush()
 	return max(mn, chunk), max(mx, line)
+}
+
+// breakAllNext reports whether word-break: break-all lets a line break
+// after word item i, before the text of the next before to, with only the
+// ends of inline boxes between.
+func (e *engine) breakAllNext(i, to int) bool {
+	for j := i + 1; j < to; j++ {
+		switch it := e.items.At(j); it.kind {
+		case itemOpen, itemClose:
+		case itemWord:
+			p := e.items.At(i)
+			a, _ := utf8.DecodeLastRune(e.bytes(p.text, p.n))
+			b, _ := utf8.DecodeRune(e.bytes(it.text, it.n))
+			return e.style(it.style).WhiteSpace.Wrap() && breakAll(a, b)
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // ceil64 is w rounded up to a 64th of a pixel, Chrome's layout unit.

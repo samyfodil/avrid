@@ -49,3 +49,10 @@ h19 100x60 xxxxxxxxxxxx|-yyyyyyyyyyy|yyyyy
 h20 100x20 abc
 h21 0x120 a|b|c|d|e|f
 h22 100x40 aaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+h23 100x60 abcdefghijklm|nopqrstuvwx|yz
+h24 100x60 abcdefghijklm|nopqrstuvwx|yz
+h25 10x120 a|b|c|d|e|f
+h26 100x60 Supercalifragi|listicexpialido|ciousword break-word
+h27 100x60 Supercalifragi|listicexpialido|ciousword break-word
+h28 100x40 Supercalifragilisticexpialidocious|word
+h29 100x40 Supercalifragilisticexpialidocious|word normal

@@ -65,6 +65,13 @@ td { padding: 0 }
 <div class="c a" style="font-size:0" id=h20>abc</div>
 <div class="c a" style="width:0" id=h21>abc def</div>
 <div class="c" id=h22><span class=a>aaaa</span>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</div>
+<div class="c all" id=h23>abcdefghijkl<b>mnopq</b>rstuvwxyz</div>
+<div class="c all" id=h24>abcdefghijklm<b>nopq</b>rstuvwxyz</div>
+<div class=z><span class="ib all" id=h25>ab<b>cd</b>ef</span></div>
+<div class=c contenteditable id=h26>Supercalifragilisticexpialidocious word</div>
+<div class=c contenteditable=plaintext-only id=h27>Supercalifragilisticexpialidocious word</div>
+<div class=c contenteditable=false id=h28>Supercalifragilisticexpialidocious word</div>
+<div class=c contenteditable style="overflow-wrap:normal" id=h29>Supercalifragilisticexpialidocious word</div>
 <script>
 const log = [];
 window.result = () => log.join('\n');
@@ -93,6 +100,6 @@ function lines(el) {
 }
 for (const el of document.querySelectorAll('[id]')) {
   const r = el.getBoundingClientRect();
-  log.push(el.id + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + lines(el));
+  log.push(el.id + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + lines(el) + (el.isContentEditable ? ' ' + getComputedStyle(el).overflowWrap : ''));
 }
 </script>

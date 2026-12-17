@@ -41,8 +41,12 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		switch {
 		case len(v) == 0 || equalFold(v, "true") || equalFold(v, "false"):
 			s.PlainEdit = false
+			if !equalFold(v, "false") {
+				s.OverflowWrap = WrapBreakWord
+			}
 		case equalFold(v, "plaintext-only"):
 			s.PlainEdit = true
+			s.OverflowWrap = WrapBreakWord
 		}
 	}
 	if v, ok := attr("bgcolor"); ok {

@@ -1129,6 +1129,25 @@ func (l *liner) afterNowrap(j int) bool {
 	return false
 }
 
+// breakAllAfter reports whether word-break: break-all lets a line break
+// after word frag j of the pending chunk, before the text of the next,
+// with only the ends of inline boxes between.
+func (l *liner) breakAllAfter(j int) bool {
+	e := l.e
+	for i := j + 1; i < e.line.Len(); i++ {
+		switch f := e.line.At(i); f.kind {
+		case itemOpen, itemClose:
+		case itemWord:
+			a, _ := utf8.DecodeLastRune(e.bytes(e.line.At(j).text, e.line.At(j).n))
+			b, _ := utf8.DecodeRune(e.bytes(f.text, f.n))
+			return e.style(f.style).WhiteSpace.Wrap() && breakAll(a, b)
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // insideBreaks are the offsets in t, but 0 and len(t), a line may break
 // at: between grapheme clusters if any, and where word-break: break-all
 // lets it if all.
@@ -1222,7 +1241,7 @@ func (l *liner) breakInside() bool {
 				break
 			}
 		}
-		if any && !over && j < n-1 {
+		if (any || all && l.breakAllAfter(j)) && !over && j < n-1 {
 			cand = append(cand, len(t))
 		}
 		found := false
