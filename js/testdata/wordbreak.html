@@ -110,6 +110,17 @@ function lines(el) {
   out.push(cur);
   return out.join('|');
 }
+for (const id of ['a1', 'all1', 'h30']) {
+  const el = document.getElementById(id), r = el.getBoundingClientRect(), out = [];
+  for (const [x, y] of [[5, 30], [50, 30], [95, 50], [30, 10]]) {
+    const c = document.caretPositionFromPoint(r.left + x, r.top + y);
+    out.push(c ? c.offset : '-');
+  }
+  const rg = document.createRange();
+  rg.setStart(el.firstChild, 3);
+  rg.setEnd(el.firstChild, 20);
+  log.push('caret ' + id + ' ' + out.join(',') + ' rects ' + [...rg.getClientRects()].map(q => Math.round(q.left - r.left) + ':' + Math.round(q.width)).join(','));
+}
 for (const el of document.querySelectorAll('[id]')) {
   const r = el.getBoundingClientRect();
   log.push(el.id + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + lines(el) + (el.isContentEditable ? ' ' + getComputedStyle(el).overflowWrap : ''));
