@@ -28,9 +28,6 @@ type WebGPU struct {
 	epoch time.Time
 	// Backend names the device.
 	Backend string
-	// metal is set on a Metal device, whose queue writes into a texture
-	// the CPU can write go in at once, ahead of the work submitted before.
-	metal bool
 }
 
 type module struct {
@@ -46,8 +43,6 @@ type gpuTexture struct {
 	dim          gputypes.TextureDimension
 	format       gputypes.TextureFormat
 	canvas       *Canvas
-	// clearing is set while the clear clearZero submitted may not have run.
-	clearing bool
 }
 
 type gpuView struct {
@@ -70,7 +65,7 @@ func NewWebGPU() (*WebGPU, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &WebGPU{dev: d.dev, objs: map[uint32]any{}, epoch: time.Now(), Backend: d.name, metal: d.backend == gputypes.BackendMetal}, nil
+	return &WebGPU{dev: d.dev, objs: map[uint32]any{}, epoch: time.Now(), Backend: d.name}, nil
 }
 
 func (g *WebGPU) add(o any) uint32 {
@@ -335,26 +330,12 @@ func (g *WebGPU) clearZero(t *gpuTexture) error {
 		return err
 	}
 	_, err = g.dev.Queue().Submit(cmd)
-	t.clearing = g.metal
 	return err
-}
-
-// cleared waits, before a queue write into t, for the clear clearZero
-// submitted, which Metal would otherwise run after the write.
-func (g *WebGPU) cleared(t *gpuTexture) error {
-	if !t.clearing {
-		return nil
-	}
-	t.clearing = false
-	return g.dev.WaitIdle()
 }
 
 func (g *WebGPU) WriteTexture(id uint32, mip uint32, origin [3]uint32, data []byte, offset uint64, bytesPerRow, rowsPerImage uint32, size [3]uint32) error {
 	t, err := get[*gpuTexture](g, id)
 	if err != nil {
-		return err
-	}
-	if err := g.cleared(t); err != nil {
 		return err
 	}
 	return g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.t, MipLevel: mip, Origin: wgpu.Origin3D{X: origin[0], Y: origin[1], Z: origin[2]}},

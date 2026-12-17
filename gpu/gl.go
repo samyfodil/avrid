@@ -151,22 +151,19 @@ var webGLDevice, webGPUDevice, composeDevice gpuDevice
 var Backend string
 
 // device is the WebGPU device every context draws with, made on first
-// use: a GPU's through Vulkan or GL if there is one, else gogpu's software
-// rasterizer, or the one AVRID_GPU names. Its shaders are SPIR-V, which
-// gogpu's Metal and Direct3D 12 backends do not run.
+// use: a GPU's through Vulkan, Metal, Direct3D 12 or GL if there is one,
+// else gogpu's software rasterizer, or the one AVRID_GPU names.
 func device() (*wgpu.Device, error) {
 	d := &webGLDevice
 	d.once.Do(func() {
-		d.open(false, gputypes.BackendsVulkan, gputypes.BackendsGL, gputypes.BackendsSoftware)
+		d.open(false, gputypes.BackendsVulkan, gputypes.BackendsMetal, gputypes.BackendsDX12, gputypes.BackendsGL, gputypes.BackendsSoftware)
 		Backend = d.name
 	})
 	return d.dev, d.err
 }
 
 // webgpuDevice is the device a page's WebGPU draws with: WebGL's, unless
-// that runs on the CPU while a GPU is there through Metal or Direct3D 12,
-// whose backends run WebGPU's WGSL though not the SPIR-V WebGL's shaders
-// are compiled to.
+// that runs on the CPU while a GPU is there through Metal or Direct3D 12.
 func webgpuDevice() (*gpuDevice, error) {
 	_, err := device()
 	d := &webGPUDevice

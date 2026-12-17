@@ -389,9 +389,6 @@ func (g *WebGPU) CopyExternal(id, mip uint32, origin [3]uint32, pix []byte, stri
 			}
 		}
 	}
-	if err := g.cleared(t); err != nil {
-		return err
-	}
 	return g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.t, MipLevel: mip, Origin: wgpu.Origin3D{X: origin[0], Y: origin[1], Z: origin[2]}},
 		out, &wgpu.ImageDataLayout{BytesPerRow: uint32(w * size), RowsPerImage: uint32(h)}, &wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1})
 }
