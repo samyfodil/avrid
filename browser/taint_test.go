@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -36,11 +37,17 @@ func TestCanvasTaintChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svg := func(fo bool) []byte {
-		if fo {
-			return []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><foreignObject width="2" height="2"><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject></svg>`)
-		}
-		return []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>`)
+	const (
+		svgFO    = `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><foreignObject width="2" height="2"><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject></svg>`
+		svgPlain = `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>`
+	)
+	svgData := func(s string) string {
+		return "data:image/svg+xml," + strings.ReplaceAll(url.PathEscape(s), ":", "%3A")
+	}
+	svg := map[string]string{"": svgPlain, "1": svgFO,
+		"nested": `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><image width="2" height="2" href="` + svgData(svgFO) + `"/></svg>`,
+		"nplain": `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><image width="2" height="2" href="` + svgData(svgPlain) + `"/></svg>`,
+		"fe":     `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><filter id="f"><feImage href="` + svgData(svgFO) + `"/></filter><rect width="2" height="2" filter="url(#f)"/></svg>`,
 	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
@@ -89,7 +96,7 @@ func TestCanvasTaintChrome(t *testing.T) {
 			time.Sleep(300 * time.Millisecond)
 		}
 		if r.URL.Path == "/s.svg" {
-			send(200, "image/svg+xml", svg(q.Get("fo") != ""))
+			send(200, "image/svg+xml", []byte(svg[q.Get("fo")]))
 			return
 		}
 		send(200, "image/png", png)

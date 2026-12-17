@@ -12,6 +12,7 @@ import (
 
 	"github.com/samyfodil/avrid/canvas"
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/html"
 	"github.com/samyfodil/avrid/imgdec"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/pagemem"
@@ -379,11 +380,51 @@ func (p *Page) svgRaster(b []byte, url string) svgRaster {
 	for y := range h {
 		copy(dst[4*w*y:4*w*(y+1)], sp.img.Pix[y*sp.img.Stride:])
 	}
-	r := svgRaster{pix: ref, w: w, h: h}
-	for n := sp.doc.Root; n != 0 && !r.foreign; n = next(sp.doc, n) {
-		r.foreign = sp.doc.Is(n, dom.NSSVG, dom.TagForeignObject)
+	budget := maxSVGImages
+	return svgRaster{pix: ref, w: w, h: h, foreign: !singleOrigin(sp.doc, p.mem, &budget)}
+}
+
+// singleOrigin reports whether SVG image d is of a single origin, as
+// Blink's SVGImage::HasSingleSecurityOrigin has it: it has no
+// foreignObject, and no image or feImage shows an SVG image, of a data:
+// URL, the one an SVG image loads, that has one. budget bounds the
+// images it looks into, an SVG image it cannot look into counting as of
+// more than one.
+func singleOrigin(d *dom.Document, m *pagemem.Memory, budget *int) bool {
+	for n := d.Root; n != 0; n = next(d, n) {
+		if d.Is(n, dom.NSSVG, dom.TagForeignObject) {
+			return false
+		}
+		if !svgImage(d, n) {
+			continue
+		}
+		href, _ := useHref(d, n)
+		if href = trimSpace(href); len(href) < 5 || !bytes.EqualFold(href[:5], []byte("data:")) {
+			continue
+		}
+		var a, scratch pagemem.Arena
+		a.Init(m)
+		scratch.Init(m)
+		ok := func() bool {
+			defer a.Reset()
+			defer scratch.Reset()
+			b, err := dataURL(&a, string(href[5:]))
+			if err != nil || !isSVG(b) {
+				return true
+			}
+			if *budget--; *budget < 0 {
+				return false
+			}
+			var nd dom.Document
+			nd.Init(&a)
+			html.Parse(&nd, b, &scratch)
+			return singleOrigin(&nd, m, budget)
+		}()
+		if !ok {
+			return false
+		}
 	}
-	return r
+	return true
 }
 
 // svgNaturalSize is the size, in whole px, of the SVG document b's root

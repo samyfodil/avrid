@@ -144,6 +144,9 @@ async function taint() {
 
 	line('svg same', drawn(await img(`${A}/s.svg?n=${++n}`)));
 	line('svg same foreignObject', drawn(await img(`${A}/s.svg?n=${++n}&fo=1`)));
+	line('svg same nested foreignObject', drawn(await img(`${A}/s.svg?n=${++n}&fo=nested`)));
+	line('svg same nested plain', drawn(await img(`${A}/s.svg?n=${++n}&fo=nplain`)));
+	line('svg same feImage foreignObject', drawn(await img(`${A}/s.svg?n=${++n}&fo=fe`)));
 	line('svg cross', drawn(await img(`${B}/s.svg?n=${++n}`)));
 	line('svg cross cors', drawn(await img(`${B}/s.svg?n=${++n}&acao=*`, 'anonymous')));
 	line('svg data', drawn(await img(svgURL(plain))));
