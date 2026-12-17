@@ -116,7 +116,7 @@ mark { background-color: Mark; color: MarkText }
 :link { color: LinkText; text-decoration: underline; cursor: pointer }
 marquee { display: inline-block; text-align: initial }
 /* A placeholder is a div, which Chrome's sheet isolates. */
-input::placeholder, textarea::placeholder { color: #757575; unicode-bidi: isolate }
+input::placeholder, textarea::placeholder { color: #757575; unicode-bidi: isolate; pointer-events: none !important }
 input::placeholder { text-overflow: inherit; line-height: initial !important; white-space: pre; overflow-wrap: normal; overflow: hidden }
 q::before { content: open-quote }
 q::after { content: close-quote }

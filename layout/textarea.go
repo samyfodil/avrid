@@ -2,6 +2,7 @@ package layout
 
 import (
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/style"
 )
 
@@ -58,6 +59,10 @@ func (e *engine) textArea(n dom.Ref, s *style.Style, start uint32, x0, y0, bw, b
 		e.areaCaret(n, s, cx, cy)
 	}
 	e.overflowExtent(&bs, s, py)
+	if pr := e.placeholderOf(n, s); pr != 0 && !e.dry {
+		bs.extent = max(bs.extent, e.areaPlaceholder(n, pr, cx, cw, cy))
+		e.overflowExtent(&bs, s, py)
+	}
 	// Its lines are in a block of its own, which its padding does not
 	// follow across.
 	gx, _ := s.Gutters()
@@ -147,4 +152,42 @@ func (e *engine) revealCaret(k *Scroller, bl, bt float32) {
 		left = x1 - k.W
 	}
 	e.list.rescroll(k, left, top)
+}
+
+// placeholderOf is the style of the placeholder text area n of style s
+// shows, 0 if none: one shows while its value is empty and its
+// placeholder attribute is not, as Blink's PlaceholderShouldBeVisible has
+// it.
+func (e *engine) placeholderOf(n dom.Ref, s *style.Style) pagemem.Ref {
+	if s.Ext == 0 || e.hasValue(n) {
+		return 0
+	}
+	if p, ok := e.doc.Attr(n, "placeholder"); !ok || len(p) == 0 {
+		return 0
+	}
+	return s.X(e.mem).Placeholder
+}
+
+// areaPlaceholder lays out the placeholder of text area n, of style pr, as
+// Blink's HandleTextControlPlaceholder does: a block at the start of its
+// content box (cx, cy), cw wide, its lines wrapped and aligned by its own
+// style, which neither selects nor sets the text area's baseline. It
+// returns the block's height.
+func (e *engine) areaPlaceholder(n dom.Ref, pr pagemem.Ref, cx, cw, cy float32) float32 {
+	p, _ := e.doc.Attr(n, "placeholder")
+	k := uint32(len(p))
+	ref := e.scratch.AllocUninit(k, 1)
+	copy(e.scratch.Memory().Slice(ref, k), p)
+	if t := e.style(pr).TextTransform; t != style.TransformNone {
+		ref, k = e.transform(ref, k, t, ' ')
+	}
+	base := e.items.Len()
+	e.inSpace = false
+	e.words(ref, k, pr)
+	on, hb, hasBase := e.sel.On, e.base, e.hasBase
+	e.sel.On, e.phHost, e.phRef = false, n, pr
+	y := e.inline(n, cx, cw, cy, base, e.items.Len(), false)
+	e.sel.On, e.phHost, e.base, e.hasBase = on, 0, hb, hasBase
+	e.items.Truncate(base)
+	return y - cy
 }

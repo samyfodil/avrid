@@ -473,6 +473,10 @@ type engine struct {
 	scrolled  pagemem.Vec[scrolled]
 	scrollers pagemem.Vec[uint32]
 	areaBars  pagemem.Vec[barLayers]
+	// phHost is the text area whose placeholder's lines are being laid
+	// out, as a block of the placeholder's style phRef.
+	phHost dom.Ref
+	phRef  pagemem.Ref
 }
 
 // glyphSlot is an entry of the page's direct-mapped glyph cache, in front of

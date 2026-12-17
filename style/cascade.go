@@ -1450,7 +1450,7 @@ var inertAttrs = map[string]bool{"id": true, "class": true, "role": true, "href"
 	"decoding": true, "fetchpriority": true, "crossorigin": true, "referrerpolicy": true, "for": true,
 	"autocomplete": true, "download": true, "draggable": true, "spellcheck": true, "translate": true, "itemprop": true,
 	"itemscope": true, "itemtype": true, "itemid": true, "nonce": true, "integrity": true, "async": true, "defer": true,
-	"method": true, "action": true, "placeholder": true, "as": true, "hreflang": true, "ping": true, "lang": true,
+	"method": true, "action": true, "as": true, "hreflang": true, "ping": true, "lang": true,
 	"dir": true, "hidden": true, "aria": true, "data": true, "slot": true, "part": true, "is": true, "autofocus": true,
 	"disabled": true, "checked": true, "selected": true, "readonly": true, "required": true, "open": true,
 	"popover": true, "enterkeyhint": true, "inputmode": true, "accesskey": true, "xmlns": true}

@@ -123,3 +123,71 @@ func TestTextAreaChrome(t *testing.T) {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestTextAreaPlaceholderChrome draws text areas' placeholders in their
+// ::placeholder and ::-webkit-input-placeholder styles, wrapped, aligned,
+// right to left, across line breaks, in a padded box, hidden by a value
+// or an empty placeholder attribute, after a text area without one whose
+// style it must not share, and overflowing, which gives a text area its
+// scroll bar, and scrolled, and checks the text areas' scroll sizes and
+// scroll positions against Chrome's, and their pixels.
+func TestTextAreaPlaceholderChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/controls/areaplaceholder.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open("testdata/controls/areaplaceholder.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Open(src, Options{Width: 800, Height: 200, MinHeight: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, c := range []struct {
+		id    string
+		sizes [6]float64
+	}{
+		{"z", [6]float64{182, 36, 180, 34, 180, 34}},
+		{"a", [6]float64{182, 36, 180, 34, 180, 34}},
+		{"b", [6]float64{182, 36, 165, 34, 165, 94}},
+		{"c", [6]float64{182, 36, 180, 34, 180, 34}},
+		{"d", [6]float64{198, 52, 196, 50, 196, 50}},
+		{"e", [6]float64{182, 36, 180, 34, 180, 34}},
+		{"f", [6]float64{182, 36, 180, 34, 180, 34}},
+		{"g", [6]float64{186, 40, 169, 38, 169, 55}},
+		{"h", [6]float64{182, 36, 180, 34, 180, 34}},
+		{"j", [6]float64{182, 36, 180, 34, 180, 34}},
+		{"k", [6]float64{86, 21, 69, 19, 69, 34}},
+	} {
+		n := p.ElementByID(c.id)
+		_, _, _, ow, oh := n.Offset()
+		b, ok := n.ScrollBox()
+		if !ok {
+			t.Errorf("#%s does not scroll", c.id)
+			continue
+		}
+		if got := [6]float64{ow, oh, float64(b.W), float64(b.H), float64(b.ScrollW), float64(b.ScrollH)}; got != c.sizes {
+			t.Errorf("#%s: offset, client and scroll sizes %v, Chrome %v", c.id, got, c.sizes)
+		}
+	}
+	p.ElementByID("b").ScrollBoxTo(0, 20)
+	p.ElementByID("k").ScrollBoxTo(0, 100)
+	for id, top := range map[string]int{"b": 20, "k": 15} {
+		if b, _ := p.ElementByID(id).ScrollBox(); b.Top != top {
+			t.Errorf("#%s scrolled to %d, Chrome %d", id, b.Top, top)
+		}
+	}
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}

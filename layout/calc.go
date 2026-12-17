@@ -20,6 +20,9 @@ func (e *engine) ref(n dom.Ref) pagemem.Ref {
 	if n == e.turnRoot && n != 0 {
 		return e.turnRef
 	}
+	if n == e.phHost && n != 0 {
+		return e.phRef
+	}
 	r := e.doc.Aux(n)
 	if e.binds.Len() != 0 && bound(e.style(r)) {
 		bs := e.binds.Slice()
