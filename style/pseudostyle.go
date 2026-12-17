@@ -106,9 +106,12 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 	}
 	switch kind {
 	case css.PseudoPlaceholder:
-		// Blink's TextFieldInputType::UpdatePlaceholderText shows the
-		// placeholder as a block.
+		// Blink's TextControlElement::UpdatePlaceholderVisibility shows
+		// the placeholder as a block while the field is empty.
 		s.Display = DisplayBlock
+		if len(d.Value(n)) > 0 {
+			s.Display = DisplayNone
+		}
 	case css.PseudoMarker:
 		// Blink's AdjustStyleForMarker: an outside marker is an inline
 		// block whose spaces are kept.

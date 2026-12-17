@@ -17,7 +17,8 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #c::before { content: counters(c, ".", upper-roman) " " counter(c, lower-alpha) close-quote no-open-quote / "alt" attr(title) }
 #c::after { content: attr(data-x, "fallback") }
 #li::marker { color: purple; font-size: 12px }
-#li2::marker { content: "> " }
+#li2::marker { content: "> "; unicode-bidi: plaintext; text-transform: uppercase }
+#ol { text-transform: uppercase; font-variant-numeric: oldstyle-nums; list-style: lower-alpha inside }
 #li3::marker { content: none }
 #fl::first-line { color: orange }
 #fl::first-letter { font-size: 30px; float: left; color: blue }
@@ -37,12 +38,15 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=dn>dn</div>
 <div id=c title=T data-x="d&quot;x">c</div>
 <ul><li id=li>item</li><li id=li2>two</li><li id=li3>three</li></ul>
+<ol id=ol><li id=oli>one</li></ol>
 <div id=fl>first line of text here</div>
 <div id=fl2>second</div>
 <div id=s>sel</div>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
 <input id=t>
+<input id=ph2 placeholder="p" value="v">
+<input id=sp type=search placeholder="s">
 <input id=cb type=checkbox placeholder="x">
 <textarea id=ta placeholder="area"></textarea>
 <div style="display: none"><div id=hid>hidden</div></div>
@@ -70,10 +74,14 @@ onload = () => {
 		['fx', '::after'], ['n', '::before'], ['n2', '::before'], ['n2', '::after'], ['dn', '::before'], ['hid', '::before'],
 		['hid', '::after'], ['fl', '::first-letter'], ['fl2', '::first-letter']])
 		dump(id, ps, box);
-	for (const [id, ps] of [['c', '::before'], ['c', '::after'], ['c', '::marker'], ['li', '::marker'], ['li2', '::marker'],
-		['li3', '::marker'], ['fl', '::first-line'], ['s', '::selection'], ['a', '::selection'], ['ph', '::placeholder'],
-		['t', '::placeholder'], ['cb', '::placeholder'], ['ta', '::placeholder']])
+	for (const [id, ps] of [['c', '::before'], ['c', '::after'], ['fl', '::first-line'], ['s', '::selection'], ['a', '::selection']])
 		dump(id, ps, ['display', 'content', 'color', 'background-color', 'font-size', 'position']);
+	const marker = ['display', 'content', 'color', 'font-size', 'unicode-bidi', 'font-variant-numeric', 'text-transform'];
+	for (const id of ['c', 'li', 'li2', 'li3'])
+		dump(id, '::marker', marker.concat('white-space'));
+	dump('oli', '::marker', marker);
+	for (const id of ['ph', 't', 'cb', 'ph2', 'sp', 'ta'])
+		dump(id, '::placeholder', ['display', 'content', 'color', 'font-size', 'white-space', 'overflow', 'unicode-bidi', 'line-height', 'text-overflow', 'position']);
 	dump('d', '::backdrop', box.concat('position', 'background-color'));
 	document.getElementById('d').showModal();
 	dump('d', '::backdrop', box.concat('position', 'background-color'));

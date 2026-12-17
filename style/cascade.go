@@ -2365,6 +2365,11 @@ func (c *computer) run(pass int, n dom.Ref, pseudo uint8, a *applier) {
 	d := c.doc
 	a.nanims, a.ntrans = 0, 0
 	ms := c.matched.Slice()
+	if pseudo == css.PseudoMarker {
+		if sh := markerUA(); sh != nil {
+			c.applyRule(pass, sh, &match{origin: originUA, pseudo: pseudo}, false, a)
+		}
+	}
 	i := 0
 	for ; i < len(ms) && ms[i].origin == originUA; i++ {
 		if ms[i].pseudo == pseudo {

@@ -115,7 +115,9 @@ nobr { white-space: nowrap }
 mark { background-color: Mark; color: MarkText }
 :link { color: LinkText; text-decoration: underline; cursor: pointer }
 marquee { display: inline-block; text-align: initial }
-input::placeholder, textarea::placeholder { color: #757575 }
+/* A placeholder is a div, which Chrome's sheet isolates. */
+input::placeholder, textarea::placeholder { color: #757575; unicode-bidi: isolate }
+input::placeholder { text-overflow: inherit; line-height: initial !important; white-space: pre; overflow-wrap: normal; overflow: hidden }
 q::before { content: open-quote }
 q::after { content: close-quote }
 
@@ -257,6 +259,30 @@ li dir, li menu, li ol, li ul { list-style-position: outside }
 :is(dir, menu, ol, ul) dir, :is(dir, menu, ol, ul) menu, :is(dir, menu, ol, ul) ol,
 :is(dir, menu, ol, ul) ul, :is(dir, menu, ol, ul) li { list-style-position: unset }
 `
+
+// markerCSS is what of Chrome's marker.css, its sheet for every ::marker,
+// applies to a ::marker.
+const markerCSS = `::marker { unicode-bidi: isolate; font-variant-numeric: tabular-nums; text-transform: none }`
+
+var (
+	markerOnce  sync.Once
+	markerSheet *css.Sheet
+)
+
+// markerUA is the parsed markerCSS, nil if its memory could not be had.
+func markerUA() *css.Sheet {
+	markerOnce.Do(func() {
+		m, err := pagemem.New(1 << 20)
+		if err != nil {
+			return
+		}
+		sh := css.NewSheet(pagemem.NewArena(m), css.Media{Width: 800, Height: 600}, Props)
+		sh.Add([]byte(markerCSS), "")
+		sh.Finish()
+		markerSheet = sh
+	})
+	return markerSheet
+}
 
 // UA is the parsed user-agent sheet, shared by all pages. It lives in its
 // own process-wide memory.

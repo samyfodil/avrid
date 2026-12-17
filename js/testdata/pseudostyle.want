@@ -71,17 +71,20 @@ fl "::first-letter" display=block|content=normal|width=10.5625px|height=20px|top
 fl2 "::first-letter" display=inline|content=normal|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px
 c "::before" display=inline|content=counters(c, ".", upper-roman) " " counter(c, lower-alpha) close-quote no-open-quote / "alt" "T"|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
 c "::after" display=inline|content="d\"x"|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
-c "::marker" display=inline-block|content=normal|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
-li "::marker" display=inline-block|content=normal|color=rgb(128, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=12px|position=static
-li2 "::marker" display=inline-block|content="> "|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
-li3 "::marker" display=inline-block|content=none|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
 fl "::first-line" display=inline|content=normal|color=rgb(255, 165, 0)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
 s "::selection" display=inline|content=normal|color=rgb(0, 0, 0)|background-color=rgb(255, 255, 0)|font-size=16px|position=static
 a "::selection" display=inline|content=normal|color=rgb(10, 20, 30)|background-color=rgba(0, 0, 0, 0)|font-size=16px|position=static
-ph "::placeholder" display=block|content=normal|color=rgb(0, 128, 128)|background-color=rgba(0, 0, 0, 0)|font-size=13.3333px|position=static
-t "::placeholder" display=inline|content=normal|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=13.3333px|position=static
-cb "::placeholder" display=inline|content=normal|color=rgb(0, 0, 0)|background-color=rgba(0, 0, 0, 0)|font-size=13.3333px|position=static
-ta "::placeholder" display=block|content=normal|color=rgb(117, 117, 117)|background-color=rgba(0, 0, 0, 0)|font-size=10px|position=static
+c "::marker" display=inline-block|content=normal|color=rgb(0, 0, 0)|font-size=16px|unicode-bidi=isolate|font-variant-numeric=tabular-nums|text-transform=none|white-space=pre
+li "::marker" display=inline-block|content=normal|color=rgb(128, 0, 128)|font-size=12px|unicode-bidi=isolate|font-variant-numeric=tabular-nums|text-transform=none|white-space=pre
+li2 "::marker" display=inline-block|content="> "|color=rgb(0, 0, 0)|font-size=16px|unicode-bidi=plaintext|font-variant-numeric=tabular-nums|text-transform=uppercase|white-space=pre
+li3 "::marker" display=inline-block|content=none|color=rgb(0, 0, 0)|font-size=16px|unicode-bidi=isolate|font-variant-numeric=tabular-nums|text-transform=none|white-space=pre
+oli "::marker" display=inline|content=normal|color=rgb(0, 0, 0)|font-size=16px|unicode-bidi=isolate|font-variant-numeric=tabular-nums|text-transform=none
+ph "::placeholder" display=block|content=normal|color=rgb(0, 128, 128)|font-size=13.3333px|white-space=pre|overflow=hidden|unicode-bidi=isolate|line-height=normal|text-overflow=clip|position=static
+t "::placeholder" display=inline|content=normal|color=rgb(0, 0, 0)|font-size=13.3333px|white-space=normal|overflow=visible|unicode-bidi=normal|line-height=normal|text-overflow=clip|position=static
+cb "::placeholder" display=inline|content=normal|color=rgb(0, 0, 0)|font-size=13.3333px|white-space=normal|overflow=visible|unicode-bidi=normal|line-height=normal|text-overflow=clip|position=static
+ph2 "::placeholder" display=none|content=normal|color=rgb(117, 117, 117)|font-size=13.3333px|white-space=pre|overflow=hidden|unicode-bidi=isolate|line-height=normal|text-overflow=clip|position=static
+sp "::placeholder" display=block|content=normal|color=rgb(117, 117, 117)|font-size=13.3333px|white-space=pre|overflow=hidden|unicode-bidi=isolate|line-height=normal|text-overflow=clip|position=static
+ta "::placeholder" display=block|content=normal|color=rgb(117, 117, 117)|font-size=10px|white-space=pre-wrap|overflow=visible|unicode-bidi=isolate|line-height=normal|text-overflow=clip|position=static
 d "::backdrop" display=block|content=normal|width=auto|height=auto|top=auto|right=auto|bottom=auto|left=auto|margin-left=0px|padding-left=0px|position=absolute|background-color=rgba(0, 0, 0, 0.5)
 d "::backdrop" display=block|content=normal|width=320px|height=200px|top=0px|right=0px|bottom=0px|left=0px|margin-left=0px|padding-left=0px|position=fixed|background-color=rgba(0, 0, 0, 0.5)
 live rgb(0, 255, 0) 20px block 7px
