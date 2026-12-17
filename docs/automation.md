@@ -187,11 +187,16 @@ The page then does what Chrome does with that input:
   `PageUp`, `PageDown`, `Home` and `End` as Blink's `ListBoxSelectType` does: they move where its
   selection ends and select the options from its anchor there, alone, with Shift keeping the
   anchor, in a `select` multiple with Control moving without selecting, Control with Space
-  toggling that option. A press on an option selects it so, and a press on the list box, its
-  scroll bar too, focuses it and shows its focus ring. It fires `input` and `change` when the
-  options selected change, at the key or the release, and scrolls to show where its selection
-  ends, as it does a task after a script selects an option (`TestListBoxKeysChrome`,
-  `TestListBoxMouseChrome`, `TestListBoxScriptChrome`).
+  toggling that option and ringing it while the selection is not contiguous. Letters typed
+  within a second of each other select the next option whose label starts with them, a letter
+  typed over and over the next option starting with it, and Enter clicks its form's default
+  button. A press on an option selects it so, dragging on from it selects on, and a press on
+  the list box, its scroll bar too, focuses it and shows its focus ring. It fires `input` and
+  `change` when the options selected change, at the key or the release, and scrolls to show
+  where its selection ends, as it does a task after a script selects an option
+  (`TestListBoxKeysChrome`, `TestListBoxMouseChrome`, `TestListBoxDragChrome`,
+  `TestListBoxRingChrome`, `TestListBoxTypeChrome`, `TestListBoxEnterChrome`,
+  `TestListBoxScriptChrome`).
 
 In a window the viewer counts presses as Chrome does: the same button within 500 ms and 2 px of
 the last press, up to 3. Words in a text field are runs of letters, digits and underscores with
