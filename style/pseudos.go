@@ -57,6 +57,16 @@ func (t *pseudoTable) find(el dom.Ref, kind uint32) *pseudoSlot {
 	}
 }
 
+// PseudoNode is the node the last Compute made for element el's
+// pseudo-element kind, a ::before, ::after or ::backdrop, if it keeps
+// them, 0 if not. Out of the tree, it is the one layout boxed.
+func (k *Computer) PseudoNode(el dom.Ref, kind uint8) dom.Ref {
+	if t := &k.c.pseudos; t.a != nil {
+		return t.find(el, uint32(kind)).node
+	}
+	return 0
+}
+
 // pseudoNode is the node of n's pseudo-element kind, named name, with
 // style ref and the text c.text: the one styling made before, out of the
 // tree since, if it kept it.

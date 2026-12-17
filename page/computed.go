@@ -98,6 +98,7 @@ func (n Node) PseudoStyle(pseudo, prop string) string {
 		pc.boxed = true
 	}
 	pc.boxed = pc.boxed && pc.s.Display != style.DisplayNone && p.styleOf(n.ref()) != 0
+	pc.node = p.styler.PseudoNode(n.ref(), kind)
 	return pc.value(prop)
 }
 
@@ -203,6 +204,8 @@ type computed struct {
 	// if it is not inline.
 	pseudo string
 	boxed  bool
+	// node is the pseudo-element's node, if styling kept it.
+	node dom.Ref
 }
 
 var sides = [4]string{"top", "right", "bottom", "left"}
@@ -611,7 +614,7 @@ func (c *computed) color(v uint32) string {
 // box is n's border box from layout, and whether it has one.
 func (c *computed) box() (x, y, w, h float32, ok bool) {
 	if c.pseudo != "" {
-		return c.n.p.pseudoBox(c.n.ref(), c.pseudo)
+		return c.n.p.pseudoBox(c.n.ref(), c.pseudo, c.node)
 	}
 	bx, by, bw, bh, ok := c.n.LayoutBounds()
 	return float32(bx), float32(by), float32(bw), float32(bh), ok
@@ -636,21 +639,26 @@ func (c *computed) localName() string {
 
 // pseudoBox is the border box layout gave the pseudo-element named name
 // of element n, before transforms, and whether it has one: one of those
-// Generated records.
-func (p *Page) pseudoBox(n dom.Ref, name string) (x, y, w, h float32, ok bool) {
+// Generated records, of node if it is not 0, which finds it wherever
+// display: contents moved it.
+func (p *Page) pseudoBox(n dom.Ref, name string, node dom.Ref) (x, y, w, h float32, ok bool) {
 	if p.list == nil {
 		return
 	}
 	gs := p.list.Generated.Slice()
 	cmds := p.list.Cmds.Slice()
+	at := p.boxesOf(n)
+	if node != 0 {
+		at = p.boxes
+	}
 	var ht *hitter
 	var b [4]float64
-	for _, i := range p.boxesOf(n) {
+	for _, i := range at {
 		if cmds[i].Color&layout.BoxGenerated == 0 {
 			continue
 		}
 		for _, g := range gs {
-			if g.Box != cmds[i].Color>>2 || string(p.doc.Name(g.N)) != name {
+			if g.Box != cmds[i].Color>>2 || node != 0 && g.N != node || string(p.doc.Name(g.N)) != name {
 				continue
 			}
 			r := p.boxRect(int(i), false, &ht)
@@ -790,16 +798,34 @@ func (c *computed) inset(side int) string {
 			return c.placed(side)
 		}
 	}
+	// Blink's ComputedStyleUtils::ValueForPositionOffset gives the
+	// computed value of a pseudo-element without a box, and a relatively
+	// positioned inline box's percentages as they are.
+	if c.pseudo != "" && !c.boxed {
+		if _, _, _, _, ok := c.box(); !ok {
+			return c.staticInset(side)
+		}
+	}
+	inline := s.Position == style.PosRelative && s.Display == style.DisplayInline && !replaced[c.localName()]
+	relative := func(side int) bool {
+		return s.Flags&(style.PctTop<<side) != 0 || s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<(style.SlotInset+side)) != 0
+	}
 	if s.Flags&(style.AutoTop<<side) == 0 {
+		if inline && relative(side) {
+			return c.staticInset(side)
+		}
 		// Chrome resolves a percentage or calc() against the containing
 		// block in layout units, and gives a length as it is.
 		v := c.insetPx(side)
-		if s.Flags&(style.PctTop<<side) != 0 || s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<(style.SlotInset+side)) != 0 {
+		if relative(side) {
 			v = unit(v)
 		}
 		return px(v)
 	}
 	if o := side ^ 2; s.Position == style.PosRelative && s.Flags&(style.AutoTop<<o) == 0 {
+		if inline && relative(o) {
+			return "auto"
+		}
 		return px(-c.insetPx(o))
 	}
 	if s.Position == style.PosRelative {
