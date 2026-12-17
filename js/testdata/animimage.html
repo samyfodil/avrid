@@ -1,0 +1,24 @@
+<!doctype html><style>body{margin:0;background:#fff}
+img,canvas,div{display:block;float:left;margin-right:10px}
+div{width:40px;height:30px;background:url(previous.gif)}
+ul{float:left;margin:0;padding:0 0 0 30px;list-style-image:url(clamp.gif);font:10px/30px sans-serif;width:10px}
+</style>
+<img id=i src=loops.gif><canvas id=c width=40 height=30></canvas><canvas id=d width=40 height=30></canvas><div></div><ul><li>x</ul><canvas id=e width=40 height=30></canvas>
+<script>
+const ctx = id => document.getElementById(id).getContext('2d');
+const c = ctx('c'), d = ctx('d'), e = ctx('e'), img = document.getElementById('i');
+const late = new Image();
+late.src = 'previous.gif?late';
+let n = 0;
+function f() {
+  n++;
+  c.clearRect(0, 0, 40, 30);
+  c.drawImage(img, 0, 0);
+  e.clearRect(0, 0, 40, 30);
+  e.drawImage(late, 0, 0);
+  if (n % 6 == 0) createImageBitmap(img).then(b => { d.clearRect(0, 0, 40, 30); d.drawImage(b, 0, 0); });
+  if (n == 41) document.body.append(late);
+  requestAnimationFrame(f);
+}
+requestAnimationFrame(f);
+</script>
