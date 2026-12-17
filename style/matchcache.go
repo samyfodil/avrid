@@ -10,11 +10,11 @@ import (
 
 // MatchCache keeps the rules each element of a document matched from one
 // Compute to the next, while what they match against is unchanged for
-// them: the elements hovered, pressed and focused, the viewport and the
-// query containers' sizes for all, and for each what changed in the
-// tree that the selectors read about it, its relatives or its text. The
-// style sheets are the caller's to watch: it calls Reset when they
-// change.
+// them: the element focused, the viewport and the query containers'
+// sizes for all, and for each the hover and active states its selectors
+// read and what changed in the tree that they read about it, its
+// relatives or its text. The style sheets are the caller's to watch: it
+// calls Reset when they change.
 type MatchCache struct {
 	arena *pagemem.Arena
 	key   matchKey
@@ -33,6 +33,16 @@ type MatchCache struct {
 	anchorsUsed int
 	readers     pagemem.Vec[hasReader]
 	lost        bool
+	// states are the elements whose hover or active state matching read,
+	// each with the elements whose matches read it, a list in readers;
+	// statesLost is set once they did not fit. hover and active are the
+	// document's when c last matched it, and skipped is set when its last
+	// Compute matched without c.
+	states        pagemem.Vec[stateAnchor]
+	statesUsed    int
+	statesLost    bool
+	hover, active dom.Ref
+	skipped       bool
 	// grew is a sheet given more sources since (see Added).
 	grew                 *css.Sheet
 	grewFrom, grewLayers int
@@ -53,10 +63,23 @@ type hasReader struct {
 	next uint32
 }
 
+// stateAnchor is an element whose state matching read, which of its
+// states (readHover, readActive), and the first of the elements whose
+// matches read them, as an index plus one into readers.
+type stateAnchor struct {
+	n     dom.Ref
+	first uint32
+	reads uint8
+}
+
+const (
+	readHover = 1 << iota
+	readActive
+)
+
 type matchKey struct {
 	doc                   *dom.Document
-	focus, hover, active  dom.Ref
-	target                dom.Ref
+	focus, target         dom.Ref
 	focused, focusVisible bool
 	blurred               bool
 	width, height         float32
@@ -206,8 +229,9 @@ func (c *MatchCache) Seen() uint64 { return c.seen }
 // what changed since may change, or emptying it if that may be any:
 // containers identifies the query containers' sizes.
 func (c *MatchCache) begin(d *dom.Document, w, h float32, containers uint64, focus dom.Ref, sheets []*css.Sheet) {
-	k := matchKey{d, focus, d.Hover, d.Active, d.Target, d.Focused, d.FocusVisible, d.Blurred, w, h, containers}
-	if k == c.key && c.slots.Cap() > 0 && d.MatchVersion() <= c.seen && c.invalidate(d, sheets) && c.dropAdded(d) {
+	k := matchKey{d, focus, d.Target, d.Focused, d.FocusVisible, d.Blurred, w, h, containers}
+	c.skipped = false
+	if k == c.key && c.slots.Cap() > 0 && d.MatchVersion() <= c.seen && c.dropStates(d) && c.invalidate(d, sheets) && c.dropAdded(d) {
 		c.seen = d.Version()
 		if c.ms.Len() > 2*c.live+rebuildSlack || 2*d.Nodes > c.slots.Len() {
 			c.rebuild(d.Nodes)
@@ -216,6 +240,7 @@ func (c *MatchCache) begin(d *dom.Document, w, h float32, containers uint64, foc
 	}
 	c.Reset()
 	c.key, c.seen = k, d.Version()
+	c.hover, c.active = d.Hover, d.Active
 	c.rebuild(d.Nodes)
 }
 
@@ -345,6 +370,8 @@ func (c *MatchCache) readsHas(anchor, n dom.Ref, sib, deep bool) {
 	}
 	if c.anchors.Cap() == 0 {
 		c.anchors = pagemem.MakeVec[hasAnchor](c.arena, c.slots.Len())
+	}
+	if c.readers.Cap() == 0 {
 		c.readers = pagemem.NewVec[hasReader](c.arena, 64)
 	}
 	a := c.anchor(anchor)
@@ -441,6 +468,113 @@ func (c *MatchCache) dropReaders(anchor dom.Ref, need int) {
 	for i := a.first; i != 0; i = rs[i-1].next {
 		c.dropOne(rs[i-1].n)
 	}
+}
+
+// readsState notes that the matches of element n read the hover state of
+// element e, or with op css.PseudoActive its active state.
+func (c *MatchCache) readsState(e, n dom.Ref, op uint8) {
+	if c.statesLost || c.slots.Cap() == 0 {
+		return
+	}
+	if c.states.Cap() == 0 {
+		c.states = pagemem.MakeVec[stateAnchor](c.arena, c.slots.Len())
+	}
+	if c.readers.Cap() == 0 {
+		c.readers = pagemem.NewVec[hasReader](c.arena, 64)
+	}
+	a := c.state(e)
+	if a.n == 0 {
+		if 2*(c.statesUsed+1) > c.states.Len() {
+			c.statesLost = true
+			return
+		}
+		c.statesUsed++
+		a.n = e
+	}
+	a.reads |= readBit(op)
+	if a.first != 0 && c.readers.At(int(a.first-1)).n == n {
+		return
+	}
+	// The lists of elements matched again grow; past this, a Reset
+	// trims them.
+	if c.readers.Len() >= 4*c.slots.Len()+rebuildSlack {
+		c.statesLost = true
+		return
+	}
+	c.readers.Push(hasReader{n: n, next: a.first})
+	c.state(e).first = uint32(c.readers.Len())
+}
+
+func readBit(op uint8) uint8 {
+	if op == css.PseudoActive {
+		return readActive
+	}
+	return readHover
+}
+
+// state is element n's entry in states, or where it goes.
+func (c *MatchCache) state(n dom.Ref) *stateAnchor {
+	as := c.states.Slice()
+	mask := uint32(len(as) - 1)
+	for i := (uint32(n) >> 3) * 0x9e3779b1 & mask; ; i = (i + 1) & mask {
+		if a := &as[i]; a.n == n || a.n == 0 {
+			return a
+		}
+	}
+}
+
+// eachStateReader calls f with each element whose matches read state
+// read of an element whose state, hovered or active, differs between was
+// and now (see css.StateChanged), leaving those elements unlisted if
+// drop.
+func (c *MatchCache) eachStateReader(d *dom.Document, was, now dom.Ref, read uint8, drop bool, f func(dom.Ref)) {
+	if was == now || c.statesUsed == 0 {
+		return
+	}
+	css.StateChanged(d, was, now, func(e dom.Ref) {
+		a := c.state(e)
+		if a.n != e || a.reads&read == 0 {
+			return
+		}
+		rs := c.readers.Slice()
+		for i := a.first; i != 0; i = rs[i-1].next {
+			f(rs[i-1].n)
+		}
+		if drop {
+			a.first, a.reads = 0, 0
+		}
+	})
+}
+
+// dropStates drops the rules of the elements whose matches read a hover
+// or active state that changed since c last matched d, and reports
+// whether it could: it cannot once the states read were lost.
+func (c *MatchCache) dropStates(d *dom.Document) bool {
+	if c.hover == d.Hover && c.active == d.Active {
+		return true
+	}
+	if c.statesLost {
+		return false
+	}
+	c.eachStateReader(d, c.hover, d.Hover, readHover, true, c.dropOne)
+	c.eachStateReader(d, c.active, d.Active, readActive, true, c.dropOne)
+	c.hover, c.active = d.Hover, d.Active
+	return true
+}
+
+// StateReaders calls f with each element of d whose matched rules may
+// differ from those c last matched it with, its hover and active states
+// read having changed since, as Blink restyles the elements whose
+// selectors it marked affected by hover or active. It reports whether c
+// knows them: it does not if it holds no matches of d that its last
+// Compute made, or lost the states they read.
+func (c *MatchCache) StateReaders(d *dom.Document, f func(dom.Ref)) bool {
+	if c.slots.Cap() == 0 || c.skipped || c.statesLost || c.key.doc != d || d.MatchVersion() > c.seen {
+		return false
+	}
+	c.eachStateReader(d, c.hover, d.Hover, readHover, false, f)
+	c.eachStateReader(d, c.active, d.Active, readActive, false, f)
+	return true
 }
 
 // autoDirOf is the element whose auto directionality a change to the

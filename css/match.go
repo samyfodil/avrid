@@ -2,6 +2,7 @@ package css
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"unicode/utf8"
 	"unsafe"
@@ -26,6 +27,10 @@ type Matcher struct {
 	// list is matched from: sib if an argument starts with a sibling
 	// combinator, deep if such an argument has another combinator.
 	HasAnchor func(anchor dom.Ref, sib, deep bool)
+	// State, if set, is called with each element whose hover or active
+	// state matching read, and the pseudo-class, PseudoHover or
+	// PseudoActive, that read it.
+	State func(e dom.Ref, op uint8)
 	// Tree is the shadow tree the rules being matched come from, 0 for
 	// the document's; Shadow keeps them to it, as author rules are kept.
 	Tree   uint32
@@ -681,6 +686,9 @@ func (m *Matcher) pseudo(s *Sel, e dom.Ref) bool {
 		m.Positional = true
 		return e == d.Target
 	case PseudoHover, PseudoActive:
+		if m.State != nil {
+			m.State(e, s.Op)
+		}
 		f := d.Hover
 		if s.Op == PseudoActive {
 			f = d.Active
@@ -1137,6 +1145,50 @@ func (m *Matcher) matchHas(h uint32, e dom.Ref) bool {
 // inNS reports whether element e is in the namespace of nsCode code.
 func inNS(d *dom.Document, e dom.Ref, code uint8) bool {
 	return code != nsUnknown && d.NS(e) == dom.Namespace(code-1)
+}
+
+// StateChanged calls f with each element whose :hover, or :active, state
+// may change as the hovered, or pressed, element goes from was to now: on
+// the path up from one of them, as the matcher climbs it, and not on the
+// other's; or, in a document with shadow trees, whose rules stop a path
+// at their host, on either.
+func StateChanged(d *dom.Document, was, now dom.Ref, f func(dom.Ref)) {
+	var wb, nb [32]dom.Ref
+	a, b := statePath(d, was, wb[:0]), statePath(d, now, nb[:0])
+	if d.Shadows() == 0 {
+		for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+			a, b = a[:len(a)-1], b[:len(b)-1]
+		}
+	}
+	for _, e := range a {
+		f(e)
+	}
+	for _, e := range b {
+		if !slices.Contains(a, e) {
+			f(e)
+		}
+	}
+}
+
+// statePath appends e and the elements above it that hovering it hovers,
+// as pseudo climbs them for :hover in the flat tree with no shadow tree's
+// host stopping it, to path. The tree may be flat or not: the element at
+// the top of a shadow tree is then the child of its shadow root.
+func statePath(d *dom.Document, e dom.Ref, path []dom.Ref) []dom.Ref {
+	m := Matcher{Doc: d}
+	for e != 0 {
+		path = append(path, e)
+		next := m.parent(e)
+		if p := d.Parent(e); next == 0 && p != 0 {
+			if h := d.ShadowHost(p); h != 0 {
+				next = h
+			} else if d.FrameOwner != nil {
+				next = d.FrameOwner(p)
+			}
+		}
+		e = next
+	}
+	return path
 }
 
 // MatchedFocus is the element :focus matches in d: the focused one, but

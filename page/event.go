@@ -666,16 +666,91 @@ func (p *Page) HideCaret(hide bool) {
 // has the keyboard.
 func (p *Page) HasFocus() bool { return !p.doc.Blurred }
 
-// setState sets the hovered or active element, *at, to n.
 // SetTarget makes element n the one the fragment of the document's URL
 // indicates, which :target matches; the zero Node for none.
 func (p *Page) SetTarget(n Node) { p.setState(&p.doc.Target, n) }
 
+// setState sets the hovered, active or target element, *at, to n.
 func (p *Page) setState(at *dom.Ref, n Node) {
-	if r := n.orZero().ref(); *at != r {
-		*at = r
+	r := n.orZero().ref()
+	if *at == r {
+		return
+	}
+	was := *at
+	*at = r
+	if at == &p.doc.Target || !p.restyleState(was, r) {
 		p.changed()
 	}
+}
+
+// restyleState marks for the next render the elements whose style the
+// hovered or active element going from was to now may change, and none
+// if no selector reads the states changed, as Blink restyles only the
+// elements it marked affected by hover or active while matching
+// (Element::SetHovered, SetActive). It reports whether it could: not
+// where the change may also change how a form control or a frame's
+// document is drawn, or where the matches kept do not say.
+func (p *Page) restyleState(was, now dom.Ref) bool {
+	d := p.doc
+	if !p.retainStyles() || !p.rendered || p.failed != nil || p.list == nil || p.opt.frame != nil ||
+		!inMainTree(d, was) || !inMainTree(d, now) || controlBetween(d, was, now) {
+		return false
+	}
+	return p.matches.StateReaders(d, p.styleChanged)
+}
+
+// inMainTree reports whether n is 0 or in the tree of the document's
+// root, its shadow trees included, not in a frame's document.
+func inMainTree(d *dom.Document, n dom.Ref) bool {
+	if n == 0 {
+		return true
+	}
+	for {
+		next := d.Parent(n)
+		if h := d.ShadowHost(n); h != 0 {
+			next = h
+		}
+		if next == 0 {
+			return n == d.Root
+		}
+		n = next
+	}
+}
+
+// controlBetween reports whether an element above was but not now, or
+// above now but not was, in the flat tree layout climbs, is a form
+// control, which layout draws hovered or pressed as Chrome's theme does.
+func controlBetween(d *dom.Document, was, now dom.Ref) bool {
+	var wb, nb [32]dom.Ref
+	a, b := flatPath(d, was, wb[:0]), flatPath(d, now, nb[:0])
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
+	}
+	for _, path := range [][]dom.Ref{a, b} {
+		for _, e := range path {
+			if d.Kind(e) == dom.KindElement && d.NS(e) == dom.NSHTML {
+				switch d.Tag(e) {
+				case dom.TagInput, dom.TagButton, dom.TagSelect, dom.TagTextarea, dom.TagMeter, dom.TagProgress:
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// flatPath appends n and its ancestors in the flat tree, flattened or
+// not, to path.
+func flatPath(d *dom.Document, n dom.Ref, path []dom.Ref) []dom.Ref {
+	for n != 0 {
+		path = append(path, n)
+		if s := d.AssignedSlot(n); s != 0 {
+			n = s
+		} else if n = d.Parent(n); n != 0 && d.ShadowHost(n) != 0 {
+			n = d.ShadowHost(n)
+		}
+	}
+	return path
 }
 
 // dropFocus unfocuses the focused element if it is in subtree c, which

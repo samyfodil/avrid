@@ -284,12 +284,13 @@ type computer struct {
 	scopes     map[uint64]bound
 	hiddenFill uint32
 	path       []dom.Ref
-	// last is the element Hidden styled last, at the document's version,
-	// and its style.
+	// last is the element Hidden styled last, at the document's version
+	// and hover and active states, and its style.
 	last struct {
-		n       dom.Ref
-		version uint64
-		ref     pagemem.Ref
+		n             dom.Ref
+		version       uint64
+		hover, active dom.Ref
+		ref           pagemem.Ref
 	}
 	root rootUnits
 	regs pagemem.Vec[regProp]
@@ -501,8 +502,10 @@ func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) 
 		}
 		m.begin(d, c.env.Width, c.env.Height, env.Containers, c.uaM.Focus, sheets)
 		c.mc = m
-		c.uaM.HasAnchor = c.hasAnchor
-		c.auM.HasAnchor = c.hasAnchor
+		c.uaM.HasAnchor, c.uaM.State = c.hasAnchor, c.stateRead
+		c.auM.HasAnchor, c.auM.State = c.hasAnchor, c.stateRead
+	} else if m != nil {
+		m.skipped = true
 	}
 	d.Hold(true)
 	defer d.Hold(false)
@@ -602,7 +605,7 @@ func (k *Computer) Hidden(d *dom.Document, n dom.Ref, scratch *pagemem.Arena) pa
 	if d != c.doc || len(c.bounds) == 0 {
 		return 0
 	}
-	if c.last.n == n && c.last.version == d.Version() {
+	if c.last.n == n && c.last.version == d.Version() && c.last.hover == d.Hover && c.last.active == d.Active {
 		return c.last.ref
 	}
 	path := c.path[:0]
@@ -656,7 +659,7 @@ func (k *Computer) Hidden(d *dom.Document, n dom.Ref, scratch *pagemem.Arena) pa
 	if c.env.Retain {
 		k.keep(k.kept.key)
 	}
-	c.last.n, c.last.version, c.last.ref = n, d.Version(), ref
+	c.last.n, c.last.version, c.last.hover, c.last.active, c.last.ref = n, d.Version(), d.Hover, d.Active, ref
 	return ref
 }
 
@@ -1659,6 +1662,14 @@ func (c *computer) match(n dom.Ref) {
 func (c *computer) hasAnchor(anchor dom.Ref, sib, deep bool) {
 	if c.mc != nil {
 		c.mc.readsHas(anchor, c.subject, sib, deep)
+	}
+}
+
+// stateRead notes that the matches of the element being matched read the
+// hover or active state of e (see css.Matcher.State).
+func (c *computer) stateRead(e dom.Ref, op uint8) {
+	if c.mc != nil {
+		c.mc.readsState(e, c.subject, op)
 	}
 }
 
