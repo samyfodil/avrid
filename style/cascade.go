@@ -273,6 +273,8 @@ type computer struct {
 	// element's line height cascaded before its other properties.
 	lhUsed, lhOn bool
 	hidden       bool // styling inside display: none, for Env.Hidden
+	// hl is the ::selection style a ::selection being styled inherits.
+	hl highlight
 	// bounds are, given Env.Hidden, the elements with display: none
 	// whose descendants Hidden styles, and what from; scopes are the
 	// custom properties kept for them, by the scope they identify, from
@@ -1993,6 +1995,9 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	if pseudo == css.PseudoMarker && ps.Flags&ListInside == 0 {
 		// Blink's AdjustStyleForMarker keeps an outside marker's spaces.
 		out.WhiteSpace = WSPre
+	}
+	if pseudo == css.PseudoSelection && c.hl.set {
+		out.Background, out.TextShadow, out.Deco = c.hl.bg, c.hl.shadow, c.hl.deco
 	}
 	a.s, a.x, a.xset = out, &c.outX, false
 	if px := ps.X(c.mem); px.Paint != initialExt.Paint {

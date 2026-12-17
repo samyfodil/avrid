@@ -1,6 +1,7 @@
 package style
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,12 +33,15 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 		return 0, ""
 	}
 	c.hidden = true
-	defer func() { c.hidden = false }()
+	defer func() { c.hidden, c.hl = false, highlight{} }()
 	var f frame
 	pst := c.style(ps)
 	if fl := pst.X(c.mem).FirstLine; kind == css.PseudoFirstLetter && fl != 0 {
 		// Blink's first letter inherits from the first line it is on.
 		pst = c.style(fl)
+	}
+	if kind == css.PseudoSelection {
+		pst = c.highlightParent(pst)
 	}
 	c.cascade(n, pst, kind, &f)
 	s, a := &c.out, &c.app
@@ -119,8 +123,47 @@ func (k *Computer) PseudoCustom(d *dom.Document, n dom.Ref, kind uint8, name str
 	if !ok {
 		return ""
 	}
+	defer func() { k.c.hl = highlight{} }()
 	k.c.customProps(n, kind)
 	return k.c.customValue(name)
+}
+
+// highlight is what of a ::selection style the ::selection of a
+// descendant inherits, in Blink's highlight inheritance: its color, and
+// background color, text shadow and decoration lines though they are not
+// inherited properties.
+type highlight struct {
+	set    bool
+	deco   uint8
+	color  uint32
+	bg     uint32
+	shadow pagemem.Ref
+}
+
+// selectionOf makes c.hl the ::selection style the descendants of element
+// e inherit: e's own, if rules style it, inheriting from c.hl.
+func (c *computer) selectionOf(e dom.Ref) {
+	r := c.doc.Aux(e)
+	if r == 0 || !slices.ContainsFunc(c.matched.Slice(), func(m match) bool { return m.pseudo == css.PseudoSelection }) {
+		return
+	}
+	var f frame
+	c.hidden = true
+	c.cascade(e, c.highlightParent(c.style(r)), css.PseudoSelection, &f)
+	c.hidden = false
+	o := &c.out
+	c.hl = highlight{set: true, deco: o.Deco, color: o.Color, bg: o.Background, shadow: o.TextShadow}
+}
+
+// highlightParent is element style es with c.hl's color, the style a
+// ::selection inherits from.
+func (c *computer) highlightParent(es *Style) *Style {
+	if !c.hl.set {
+		return es
+	}
+	s := *es
+	s.Color = c.hl.color
+	return &s
 }
 
 // pseudoAt matches the elements from the root down to n again, as the
@@ -141,7 +184,7 @@ func (k *Computer) pseudoAt(d *dom.Document, n dom.Ref, kind uint8, scratch *pag
 		path = append(path, e)
 	}
 	c.path = path
-	c.scratch, c.mc = scratch, nil
+	c.scratch, c.mc, c.hl = scratch, nil, highlight{}
 	if !c.env.Retain {
 		c.tabs = scratch
 		c.tables(cacheSize)
@@ -162,6 +205,9 @@ func (k *Computer) pseudoAt(d *dom.Document, n dom.Ref, kind uint8, scratch *pag
 			break
 		}
 		c.customProps(e, css.PseudoElementNone)
+		if kind == css.PseudoSelection {
+			c.selectionOf(e)
+		}
 		c.ancestor(e, 1)
 	}
 	if kind != css.PseudoElementNone {

@@ -163,6 +163,12 @@ mo17 display=inline-block|width=8px|height=20px|top=auto
 mo18 display=inline-block|width=11px|height=30px|top=auto
 mo19 display=inline-block|width=0px|height=0px|top=auto
 mo20 display=inline-block|width=16px|height=20px|top=auto
+hp "::selection" color=rgb(255, 0, 0)|background-color=rgb(255, 255, 0)|font-size=20px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
+hc "::selection" color=rgb(0, 128, 0)|background-color=rgb(255, 255, 0)|font-size=12px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
+hg "::selection" color=rgb(0, 128, 0)|background-color=rgb(255, 255, 0)|font-size=12px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
+hi "::selection" color=rgb(255, 0, 0)|background-color=rgb(255, 255, 0)|font-size=20px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
+hu "::selection" color=rgb(0, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=16px|letter-spacing=normal|text-shadow=none|text-decoration-line=none
+hv "::selection" color=rgb(0, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=16px|letter-spacing=normal|text-shadow=none|text-decoration-line=none
 pb1 "::placeholder" display=block|width=100px|height=15px|line-height=normal|font-size=13.3333px
 pb2 "::placeholder" display=block|width=177px|height=15px|line-height=normal|font-size=13.3333px
 pb3 "::placeholder" display=block|width=265px|height=23px|line-height=normal|font-size=20px
