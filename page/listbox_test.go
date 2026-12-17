@@ -438,3 +438,63 @@ func TestListBoxBarHoverChrome(t *testing.T) {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestListBoxGroupsChrome lays out list boxes whose optgroups take rows of
+// their own, one disabled, with disabled options, right to left too,
+// presses keys at one, whose Page Up and Page Down count those rows, and
+// clicks its rows, labels as well as options, and checks the options
+// selected, scrollTop and focus after each, and the pixels as loaded and
+// after, against Chrome 143's (zz_loc/lbgroups.mjs).
+func TestListBoxGroupsChrome(t *testing.T) {
+	p, loaded := openListBoxes(t, "listboxgroups", "listboxgroups")
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), loaded); n > 0 {
+		t.Errorf("as loaded, %d pixels unlike Chrome's, first at %v", n, at)
+	}
+	if got, want := listBoxState(p, "g", nil), "5 51 "; got != want {
+		t.Errorf("as loaded: %q, Chrome %q", got, want)
+	}
+	p.KeyDown("Tab", "", Mods{})
+	p.KeyUp("Tab", "", Mods{})
+	for i, c := range []struct{ key, want string }{
+		{"ArrowDown", "5 51 g"}, {"Home", "0 17 g"}, {"ArrowDown", "1 17 g"}, {"ArrowDown", "2 17 g"},
+		{"ArrowDown", "4 34 g"}, {"ArrowUp", "2 34 g"}, {"PageDown", "5 51 g"}, {"PageUp", "2 51 g"},
+		{"End", "5 51 g"}, {"PageUp", "2 51 g"}, {"ArrowUp", "1 34 g"},
+	} {
+		p.KeyDown(c.key, "", Mods{})
+		p.KeyUp(c.key, "", Mods{})
+		if got := listBoxState(p, "g", nil); got != c.want {
+			t.Errorf("%d: after %s: %q, Chrome %q", i, c.key, got, c.want)
+		}
+	}
+	p.ElementByID("g").ScrollBoxTo(0, 0)
+	for _, c := range []struct {
+		y    float64
+		want string
+	}{{20, "1 0 g"}, {36, "0 0 g"}, {88, "0 0 g"}} {
+		p.MouseMove(40, c.y, Mods{})
+		p.MouseDown(40, c.y, 0, 1, Mods{})
+		p.MouseUp(40, c.y, 0, Mods{})
+		if got := listBoxState(p, "g", nil); got != c.want {
+			t.Errorf("after a click at %v: %q, Chrome %q", c.y, got, c.want)
+		}
+	}
+	p.MouseMove(400, 150, Mods{})
+	f, err := os.Open("testdata/controls/listboxgroupsinput.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := unlikePixels(p.Image(), want); n > 0 {
+		t.Errorf("after the input, %d pixels unlike Chrome's, first at %v", n, at)
+	}
+}

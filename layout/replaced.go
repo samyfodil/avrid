@@ -232,7 +232,7 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 			mx = max(mx, e.measure(e.cased(text, s), s))
 		})
 		if rows := e.listRows(n); rows > 0 {
-			w, h = ceil64(mx)+4, float32(rows)*e.optionHeight(s)
+			w, h = e.listWidth(n, s), float32(rows)*e.optionHeight(s)
 		} else if s.X(e.mem).NoAppearance {
 			w, h = float32(math.Ceil(float64(mx))), lh
 		} else {
@@ -1263,9 +1263,31 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 		_, scrolled = e.res.Scrolls[n]
 	}
 	k, row, first := 0, -1, -1
+	var group dom.Ref
 	e.options(n, func(o dom.Ref, text []byte, sel bool) {
+		// An optgroup takes a row of its own, its label in bold, before
+		// its first option, and indents its options 20px, as html.css has
+		// it.
+		g := e.optgroup(o)
+		if g != 0 && g != group {
+			t := e.groupStyle(g, s)
+			c0 := e.list.Cmds.Len()
+			e.rowText(e.groupLabel(g, t), t, cx, cw, cy+mul(float32(k), lh)+half+a, 2)
+			e.clip(c0, cx, cy, cx+cw, cy+mul(float32(k+1), lh))
+			k++
+		}
+		group = g
+		indent := float32(2)
+		if g != 0 {
+			indent = 20
+		}
 		top := cy + mul(float32(k), lh)
 		ts := s
+		if e.doc.OptionDisabled(o) {
+			t := *s
+			t.Color = grayText
+			ts = &t
+		}
 		if sel {
 			// html.css's light-dark(#cecece, #545454) behind
 			// light-dark(#101010, #ffffff), or in a focused list box
@@ -1281,8 +1303,10 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 				bg, fg = 0xff545454, 0xffffffff
 			}
 			e.rect(cx, top, cw, lh, bg)
-			t := *s
-			t.Color = fg
+			t := *ts
+			if !e.doc.OptionDisabled(o) {
+				t.Color = fg
+			}
 			ts = &t
 			if first < 0 {
 				first = k
@@ -1292,10 +1316,7 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 			row = k
 		}
 		c0 := e.list.Cmds.Len()
-		text = e.cased(text, ts)
-		// An option's 2px of padding at each side, its text aligned
-		// between them.
-		e.text(text, ts, cx+2+alignOffset(lineAlign(s), s.RTL(), cw-4-e.measure(text, ts)), top+half+a)
+		e.rowText(e.cased(text, ts), ts, cx, cw, top+half+a, indent)
 		e.clip(c0, cx, cy, cx+cw, cy+mul(float32(k+1), lh))
 		k++
 	})
@@ -1339,6 +1360,67 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 	sk.thumbs = e.scrollBars(s, px, py, pw, ph, bs.extent, sk, looks, false)
 	e.left, e.right, e.top, e.bottom = outer[0], outer[1], outer[2], outer[3]
 	e.list.clip = clip
+}
+
+// grayText is the color of a list box's disabled options and optgroups,
+// GrayText as html.css's option:disabled has it.
+const grayText = 0xff808080
+
+// optgroup is the optgroup option o is in, if any.
+func (e *engine) optgroup(o dom.Ref) dom.Ref {
+	if g := e.doc.Parent(o); e.doc.IsHTML(g, dom.TagOptgroup) {
+		return g
+	}
+	return 0
+}
+
+// groupStyle is the style of optgroup g's label in a list box of style s:
+// bold, and GrayText if g is disabled.
+func (e *engine) groupStyle(g dom.Ref, s *style.Style) *style.Style {
+	t := *s
+	t.Weight, t.Face = 700, t.Face|font.Bold
+	if _, off := e.doc.Attr(g, "disabled"); off {
+		t.Color = grayText
+	}
+	return &t
+}
+
+func (e *engine) groupLabel(g dom.Ref, s *style.Style) []byte {
+	label, _ := e.doc.Attr(g, "label")
+	return e.cased([]byte(label), s)
+}
+
+// listWidth is the content width of list box n of style s: its widest
+// row's text, rounded up to a 64th, with an option's 2px of padding at
+// each side, 20px at the start of one in an optgroup.
+func (e *engine) listWidth(n dom.Ref, s *style.Style) float32 {
+	var w float32
+	var group dom.Ref
+	e.options(n, func(o dom.Ref, text []byte, selected bool) {
+		pad := float32(4)
+		if g := e.optgroup(o); g != 0 {
+			if g != group {
+				t := e.groupStyle(g, s)
+				w = max(w, ceil64(e.measure(e.groupLabel(g, t), t))+4)
+			}
+			group, pad = g, 22
+		} else {
+			group = 0
+		}
+		w = max(w, ceil64(e.measure(e.cased(text, s), s))+pad)
+	})
+	return w
+}
+
+// rowText draws text of style s on a list box's row from x, w wide, on
+// baseline b: within 2px of padding at its end and indent at its start,
+// aligned by s.
+func (e *engine) rowText(text []byte, s *style.Style, x, w, b, indent float32) {
+	left := indent
+	if s.RTL() {
+		left = 2
+	}
+	e.text(text, s, x+left+alignOffset(lineAlign(s), s.RTL(), w-indent-2-ceil64(e.measure(text, s))), b)
 }
 
 // meter draws progress and meter bars: an 8px rounded track in the middle

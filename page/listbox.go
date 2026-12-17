@@ -118,20 +118,21 @@ func (p *Page) listKey(t Node, key string, m Mods) bool {
 	}
 	d := p.doc
 	opts := slices.Clone(p.options(t, false))
+	items := p.listItems(s)
 	_, multiple := d.Attr(s, "multiple")
 	index := func(o Node) int {
 		if o.IsZero() {
 			return -1
 		}
-		return slices.Index(opts, o.ref())
+		return slices.Index(items, o.ref())
 	}
 	// valid is Blink's NextValidOption: the last option that can be
 	// selected within skip steps of i going dir, or the last before.
 	valid := func(i, dir, skip int) int {
 		good := -1
-		for i += dir; i >= 0 && i < len(opts); i += dir {
+		for i += dir; i >= 0 && i < len(items); i += dir {
 			skip--
-			if d.OptionDisabled(opts[i]) {
+			if !d.IsHTML(items[i], dom.TagOption) || d.OptionDisabled(items[i]) {
 				continue
 			}
 			good = i
@@ -148,12 +149,12 @@ func (p *Page) listKey(t Node, key string, m Mods) bool {
 		if dir > 0 {
 			return valid(0, 1, page+i)
 		}
-		return valid(len(opts)-1, -1, page+len(opts)-1-i)
+		return valid(len(items)-1, -1, page+len(items)-1-i)
 	}
 	selected := func(last bool) int {
 		at := -1
-		for i, o := range opts {
-			if d.Selected(o) {
+		for i, o := range items {
+			if d.IsHTML(o, dom.TagOption) && d.Selected(o) {
 				at = i
 				if !last {
 					break
@@ -172,7 +173,7 @@ func (p *Page) listKey(t Node, key string, m Mods) bool {
 		case "ArrowUp":
 			start := selected(false)
 			if start < 0 {
-				start = len(opts)
+				start = len(items)
 			}
 			end, handled = valid(start, -1, 1), true
 		case "PageUp":
@@ -194,7 +195,7 @@ func (p *Page) listKey(t Node, key string, m Mods) bool {
 	case "Home":
 		end, handled = valid(-1, 1, 1), true
 	case "End":
-		end, handled = valid(len(opts), -1, 1), true
+		end, handled = valid(len(items), -1, 1), true
 	}
 	ctrl := m.Ctrl
 	if runtime.GOOS == "darwin" {
@@ -213,14 +214,14 @@ func (p *Page) listKey(t Node, key string, m Mods) bool {
 		return false
 	}
 	b.last = p.selectedStates(s)
-	b.end = p.node(opts[end])
+	b.end = p.node(items[end])
 	b.nonContig = multiple && ctrl
 	selectNew := !multiple || m.Shift || !b.nonContig
 	if selectNew {
 		b.state = true
 	}
 	deselect := !multiple || !m.Shift && selectNew
-	if b.anchor.IsZero() || index(b.anchor) < 0 || deselect {
+	if b.anchor.IsZero() || slices.Index(opts, b.anchor.ref()) < 0 || deselect {
 		if deselect {
 			for _, o := range opts {
 				p.setSelected(o, false)
@@ -373,10 +374,32 @@ func (p *Page) optionAt(s dom.Ref, x, y float64) (Node, []dom.Ref) {
 	x, y = x-float64(px), y-float64(py)
 	row := math.Floor(float64((float32(y) + float32(k.Top) - k.Rows[0]) / k.Rows[1]))
 	opts := slices.Clone(p.options(p.node(s), false))
-	if x < 0 || x >= float64(k.W) || y < 0 || y >= float64(k.H) || row < 0 || row >= float64(len(opts)) {
+	items := p.listItems(s)
+	if x < 0 || x >= float64(k.W) || y < 0 || y >= float64(k.H) || row < 0 || row >= float64(len(items)) ||
+		!p.doc.IsHTML(items[int(row)], dom.TagOption) {
 		return Node{}, opts
 	}
-	return p.node(opts[int(row)]), opts
+	return p.node(items[int(row)]), opts
+}
+
+// listItems are the rows of list box s, as Blink's GetListItems: its
+// options, each optgroup one is in before its first.
+func (p *Page) listItems(s dom.Ref) []dom.Ref {
+	d := p.doc
+	var items []dom.Ref
+	var group dom.Ref
+	for _, o := range p.options(p.node(s), false) {
+		g := d.Parent(o)
+		if !d.IsHTML(g, dom.TagOptgroup) {
+			g = 0
+		}
+		if g != 0 && g != group {
+			items = append(items, g)
+		}
+		group = g
+		items = append(items, o)
+	}
+	return items
 }
 
 // listDrag selects, as the mouse held from a press on an option of list
