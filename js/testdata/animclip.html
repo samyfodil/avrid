@@ -1,0 +1,17 @@
+<!doctype html><style>body{margin:0;background:#fff}div{position:relative;overflow:hidden;width:40px;height:30px;float:left;margin-right:10px}img{position:absolute;left:0;top:0}</style>
+<div><img id=a src=loops.gif></div><div><img id=b src=clamp.gif></div>
+<p id=c style="clear:both;padding-top:80px"></p>
+<script>
+const a = document.getElementById('a'), b = document.getElementById('b'), c = document.getElementById('c');
+let n = 0;
+function f() {
+  n++;
+  c.textContent = n;
+  if (n == 21) a.style.top = '40px';
+  if (n == 31) b.style.left = '-50px';
+  if (n == 51) a.style.top = '0';
+  if (n == 71) b.style.left = '0';
+  requestAnimationFrame(f);
+}
+requestAnimationFrame(f);
+</script>

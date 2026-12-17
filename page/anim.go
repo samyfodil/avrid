@@ -135,8 +135,8 @@ func (p *Page) imagesShown() {
 }
 
 // imagesIn notes which of c's animated images p's display list draws in
-// view: by its image commands, or by the elements' images it lists, for
-// those it draws scaled down from a copy.
+// view inside their clips: by its image commands, or by the elements'
+// images it lists, for those it draws scaled down from a copy.
 func (p *Page) imagesIn(c *resCache, view [4]float64) {
 	if p.list == nil {
 		return
@@ -154,16 +154,24 @@ func (p *Page) imagesIn(c *resCache, view [4]float64) {
 				refs = [2]pagemem.Ref{sh.Fill, sh.Base}
 			}
 		}
-		for _, r := range refs {
+		if refs[0] == 0 {
+			continue
+		}
+		r := [4]float64{float64(x.X), float64(x.Y), float64(x.X + x.W), float64(x.Y + x.H)}
+		if x.Clip != 0 {
+			k := p.list.Clips.At(int(x.Clip - 1))
+			r = intersect(r, [4]float64{float64(k.X0), float64(k.Y0), float64(k.X1), float64(k.Y1)})
+		}
+		for _, ref := range refs {
 			for j := range c.anims {
 				m := &c.anims[j]
-				if r == 0 || m.img != r || m.visible {
+				if ref == 0 || m.img != ref || m.visible {
 					continue
 				}
 				if h == nil {
 					h = p.placing()
 				}
-				m.visible = overlaps(h.place(uint32(i), [4]float64{float64(x.X), float64(x.Y), float64(x.X + x.W), float64(x.Y + x.H)}), view)
+				m.visible = r[2] > r[0] && r[3] > r[1] && overlaps(h.place(uint32(i), r), view)
 			}
 		}
 	}
@@ -181,7 +189,10 @@ func (p *Page) imagesIn(c *resCache, view [4]float64) {
 			x, y := float64(b.X), float64(b.Y)
 			r := intersect([4]float64{x + float64(md.Rect[0]), y + float64(md.Rect[1]), x + float64(md.Rect[2]), y + float64(md.Rect[3])},
 				[4]float64{x + float64(md.Clip[0]), y + float64(md.Clip[1]), x + float64(md.Clip[2]), y + float64(md.Clip[3])})
-			m.visible = r[2] > r[0] && r[3] > r[1] && overlaps(h.place(md.Box, r), view)
+			if r[2] > r[0] && r[3] > r[1] {
+				r = p.clipBox(h, int(md.Box), h.place(md.Box, r))
+				m.visible = r[2] > r[0] && r[3] > r[1] && overlaps(r, view)
+			}
 		}
 	}
 }

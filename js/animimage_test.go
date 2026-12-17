@@ -21,8 +21,9 @@ import (
 // frame that first draws it. In testdata/animmove.html images move out
 // of the viewport and back: one out of view does not animate, and
 // catches up when it comes back, starting again if it is behind at the
-// end of its first play. In testdata/animframe.html they are in an
-// about:blank frame's document, and one moves out of the frame's
+// end of its first play; in testdata/animclip.html they move out of the
+// boxes that clip them instead. In testdata/animframe.html they are in
+// an about:blank frame's document, and one moves out of the frame's
 // viewport and back. Chrome's frames come from chrome-headless-shell
 // 143 run with --enable-begin-frame-control, each begun by
 // HeadlessExperimental.beginFrame at k/60 s past the first and
@@ -36,6 +37,7 @@ func TestAnimatedImageChrome(t *testing.T) {
 	}{
 		{"animimage", 350, 30, []int{0, 5, 6, 12, 13, 24, 30, 36, 40, 43, 45, 49, 52, 55, 56, 57, 64, 75, 76, 86, 92, 98, 99}},
 		{"animmove", 90, 30, []int{0, 6, 12, 13, 20, 30, 50, 57, 70, 75, 76, 82, 83}},
+		{"animclip", 90, 30, []int{0, 6, 12, 13, 20, 30, 50, 57, 70, 75, 76, 82, 83}},
 		{"animframe", 100, 40, []int{0, 6, 12, 13, 20, 30, 45, 50, 56, 57, 62, 63, 75, 93, 99, 105, 106}},
 	} {
 		t.Run(c.name, func(t *testing.T) { animatedImage(t, c.name, c.w, c.h, c.starts) })
