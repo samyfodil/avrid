@@ -5138,6 +5138,43 @@ func (a *applier) font(r *reader) bool {
 
 // validContent checks a content value: normal, none, or a list of strings,
 // counters, attr(), quotes and images, with an optional "/ alt".
+// validImageSet reports whether args are the options of an image-set():
+// each an image, then a resolution and a type() in either order, if any.
+func validImageSet(args reader) bool {
+	for {
+		img, res, typ := false, false, false
+		for t := args.peek(); t != nil && t.Kind != css.Comma; t = args.peek() {
+			switch {
+			case !img && (t.Kind == css.String || t.Kind == css.URL):
+				img = true
+				args.i++
+			case !res && t.Kind == css.Dimension:
+				switch strings.ToLower(string(args.text(t))) {
+				case "x", "dppx", "dpi", "dpcm":
+				default:
+					return false
+				}
+				res = true
+				args.i++
+			case t.Kind == css.Function && !typ && equalFold(args.text(t), "type"):
+				typ = true
+				args.function()
+			case t.Kind == css.Function && !img:
+				img = true
+				args.function()
+			default:
+				return false
+			}
+		}
+		if !img {
+			return false
+		}
+		if !args.comma() {
+			return args.done()
+		}
+	}
+}
+
 func validContent(r *reader) bool {
 	if r.keyword("normal") || r.keyword("none") {
 		return r.done()
@@ -5183,10 +5220,14 @@ func validContent(r *reader) bool {
 				if _, ok := args.ident(); !ok {
 					return false
 				}
+			case equalFold(name, "image-set"), equalFold(name, "-webkit-image-set"):
+				if !validImageSet(args) {
+					return false
+				}
 			case equalFold(name, "url"), equalFold(name, "image"), equalFold(name, "linear-gradient"),
 				equalFold(name, "radial-gradient"), equalFold(name, "conic-gradient"),
 				equalFold(name, "repeating-linear-gradient"), equalFold(name, "repeating-radial-gradient"),
-				equalFold(name, "repeating-conic-gradient"), equalFold(name, "image-set"), equalFold(name, "-webkit-image-set"):
+				equalFold(name, "repeating-conic-gradient"):
 			default:
 				return false
 			}

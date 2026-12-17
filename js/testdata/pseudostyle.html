@@ -74,6 +74,10 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #ct5::before { content: "\1F600" "\0" }
 #ct6::before { content: "a" counter(x) "b" "c" open-quote "d" attr(data-x) }
 #ct7 { content: "parent" } #ct7::before { content: inherit } #ct7::after { content: initial }
+#ct9::before { content: image-set("a.png" 1x, url(b.png) 2x) } #ct9::after { content: -webkit-image-set("a.png" type("image/png") 1.5x) }
+#ct10::before { content: image-set(linear-gradient(red, blue) 1x, "b.png" 3dpcm, "c.png" 96dpi) }
+#ct10::after { content: "x" image-set(url("c d.png")) "y" url(a.png) url("b.png") }
+#ct11::before { content: image-set("a.png" 1x 2x) } #ct11::after { content: image-set("a.png" 2q) }
 #ct8 { content: linear-gradient(red, blue) } #ct8::before { content: radial-gradient(circle, rgb(1, 2, 3) 10%, transparent) }
 #ct8::after { content: "a" repeating-linear-gradient(45deg, red 0 10px, blue 10px 20px) "b" conic-gradient(from 90deg, red, blue) / "g" }
 #sc { position: relative; height: 60px; overflow: hidden; width: 150px }
@@ -152,7 +156,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=ht>t <span id=htc>c</span></div>
 <div><span id=iw1>s1</span> <span id=iw2>s2</span> <span id=iw3>s3</span></div><div id=iw4>s4</div><div id=iw5>s5</div>
 <div id=pp popover>p</div><div id=pp2 popover=manual>p2</div><div id=pp3 popover>p3</div><dialog id=dl>d</dialog>
-<div id=ct1></div><div id=ct2 data-x=dx></div><div id=ct3></div><div id=ct4 data-x=d></div><div id=ct5></div><div id=ct6 data-x=e></div><div id=ct7></div><div id=ct8></div>
+<div id=ct1></div><div id=ct2 data-x=dx></div><div id=ct3></div><div id=ct4 data-x=d></div><div id=ct5></div><div id=ct6 data-x=e></div><div id=ct7></div><div id=ct8></div><div id=ct9></div><div id=ct10></div><div id=ct11></div>
 <div id=sc><div id=sca></div><div style="height: 300px"></div></div><div id=st>st</div><div id=rt>rt</div>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
@@ -246,7 +250,7 @@ onload = () => {
 	document.getElementById('sc').scrollTop = 40;
 	for (const [id, ps] of [['sc', '::before'], ['sca'], ['st', '::before'], ['rt', '::after']])
 		dump(id, ps, ['top', 'right', 'bottom', 'left', 'width', 'height']);
-	for (let i = 1; i <= 8; i++)
+	for (let i = 1; i <= 11; i++)
 		for (const ps of [undefined, '::before', '::after'])
 			dump('ct' + i, ps, ['content']);
 	for (let i = 1; i <= 13; i++)

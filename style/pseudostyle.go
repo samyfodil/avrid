@@ -301,6 +301,10 @@ func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string, ima
 			}
 			name, args, _ := r.function()
 			switch {
+			case equalFold(name, "image-set"), equalFold(name, "-webkit-image-set"):
+				if v := c.imageSet(args, abs, image); v != "" {
+					*cur = append(*cur, v)
+				}
 			case equalFold(name, "url"):
 				if t := args.peek(); t != nil && t.Kind == css.String {
 					*cur = append(*cur, "url("+cssString(abs(string(args.text(t))))+")")
@@ -345,6 +349,77 @@ func (c *computer) contentText(n dom.Ref, v tokens, abs func(string) string, ima
 		out += " / " + strings.Join(alt, " ")
 	}
 	return out
+}
+
+// imageSet serializes the options of an image-set() whose arguments are
+// args as Blink's CSSImageSetValue gives its computed value, "" if one is
+// invalid: each image with its resolution in dppx, then its type.
+func (c *computer) imageSet(args reader, abs func(string) string, image func(pagemem.Ref) string) string {
+	var opts []string
+	str := func(r *reader) (string, bool) {
+		t := r.peek()
+		if t == nil || t.Kind != css.String {
+			return "", false
+		}
+		r.i++
+		return string(r.text(t)), r.done()
+	}
+	for {
+		var img, typ string
+		res, hasRes := 1.0, false
+		for t := args.peek(); t != nil && t.Kind != css.Comma; t = args.peek() {
+			name := args.text(t)
+			switch {
+			case img == "" && (t.Kind == css.String || t.Kind == css.URL):
+				img = "url(" + cssString(abs(string(name))) + ")"
+				args.i++
+			case !hasRes && t.Kind == css.Dimension:
+				per := map[string]float64{"x": 1, "dppx": 1, "dpi": 1.0 / 96, "dpcm": 2.54 / 96}[strings.ToLower(string(name))]
+				if per == 0 {
+					return ""
+				}
+				res, hasRes = t.Num*per, true
+				args.i++
+			case t.Kind == css.Function && typ == "" && equalFold(name, "type"):
+				_, sub, _ := args.function()
+				v, ok := str(&sub)
+				if !ok {
+					return ""
+				}
+				typ = cssString(v)
+			case t.Kind == css.Function && img == "" && equalFold(name, "url"):
+				_, sub, _ := args.function()
+				v, ok := str(&sub)
+				if !ok {
+					return ""
+				}
+				img = "url(" + cssString(abs(v)) + ")"
+			case t.Kind == css.Function && img == "":
+				ref, ok := c.app.imageValue(&args)
+				if !ok || ref == 0 {
+					return ""
+				}
+				img = image(ref)
+			default:
+				return ""
+			}
+		}
+		if img == "" {
+			return ""
+		}
+		o := img + " " + strconv.FormatFloat(res, 'g', 6, 64) + "dppx"
+		if typ != "" {
+			o += " type(" + typ + ")"
+		}
+		opts = append(opts, o)
+		if !args.comma() {
+			break
+		}
+	}
+	if !args.done() {
+		return ""
+	}
+	return "image-set(" + strings.Join(opts, ", ") + ")"
 }
 
 // cssString serializes s as a CSS string, as Blink's SerializeString does.
