@@ -63,7 +63,9 @@ png, _ := p.Screenshot(ctx)
 `role` attribute's first valid token or HTML-AAM's mapping, the name by Accessible Name
 Computation 1.2 (`aria-labelledby`, `aria-label`, labels, `alt`, captions, legends, values, the
 text as laid out, `title`, `placeholder`), and checked, disabled, expanded, selected, pressed,
-level and focused. It leaves out what is not rendered, hidden by `visibility`, `aria-hidden` or
+level and focused. The role and ARIA values a custom element's `ElementInternals` set count where
+the element has no such attribute of its own, and form-associated custom elements are named by
+their labels. It leaves out what is not rendered, hidden by `visibility`, `aria-hidden` or
 `inert`, inside a closed `details`, or presentational. `TestAX` compares each element of the
 pages in `page/testdata/ax` with Chrome 143's tree from CDP's `Accessibility.getFullAXTree`.
 
@@ -905,7 +907,11 @@ its document, with `popstate`, as Chrome, which keeps the document's sequence nu
 scrolled first or `history.scrollRestoration` is `manual`. Once the page is parsed, a task gives
 its form controls back what they held, kept by form and by each control's name and type as
 Chrome keeps them, with no events: not passwords, hidden or file inputs, nor controls
-autocomplete is off for, nor those disabled, read-only or changed by the user meanwhile. A
+autocomplete is off for, nor those disabled, read-only or changed by the user meanwhile.
+Form-associated custom elements get back the value and the state they gave themselves, as Blink
+keeps them (a file a script made comes back an empty file of a name Blink misreads), through
+`formStateRestoreCallback`: those a definition upgrades as they are, the others with the
+controls once the page is parsed. A
 reload restores the states and the scroll position but not the form, and has the page
 revalidated; the page takes back its entries, as one gone back to does, but its frames load
 their `src`, their new documents taking the place of the entries they were at in every step
