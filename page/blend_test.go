@@ -12,10 +12,11 @@ import (
 // TestMixBlendModeChrome draws boxes with every mix-blend-mode, opaque and
 // translucent, over opaque and translucent backdrops: gradients, images
 // scaled and not, and text, nested in one another, in isolated groups,
-// faded, inline and on a page whose root they blend into, and checks them
-// against Chrome's pixels, the text grayscale where Chrome loses LCD text
-// in the layers it saves. The modes Skia blends with the CPU's estimate of a
-// reciprocal are compared only on a CPU that gives the Intel one.
+// faded, inline, in SVG and on a page whose root they blend into, and
+// checks them against Chrome's pixels, the text grayscale where Chrome
+// loses LCD text in the layers it saves. The modes Skia blends with the
+// CPU's estimate of a reciprocal are compared only on a CPU that gives the
+// Intel one.
 func TestMixBlendModeChrome(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -26,6 +27,7 @@ func TestMixBlendModeChrome(t *testing.T) {
 		{"text", []image.Rectangle{image.Rect(400, 30, 800, 60), image.Rect(400, 70, 800, 140)}},
 		{"groups", []image.Rectangle{image.Rect(160, 0, 800, 150), image.Rect(490, 160, 530, 200)}},
 		{"inline", []image.Rectangle{image.Rect(0, 60, 800, 100), image.Rect(0, 130, 800, 170)}},
+		{"svg", []image.Rectangle{image.Rect(150, 110, 300, 190)}},
 	} {
 		src, err := os.ReadFile("testdata/blend/" + c.name + ".html")
 		if err != nil {

@@ -1,0 +1,16 @@
+<!doctype html><style>body{margin:0;font:16px sans-serif}svg{display:block}</style>
+<p style="margin:0">LCD text beside SVGs whose shapes blend.</p>
+<svg width="700" height="90"><defs><linearGradient id="g"><stop offset="0" stop-color="#f30"/><stop offset="1" stop-color="#03f"/></linearGradient></defs>
+<rect width="350" height="90" fill="#c41"/><rect x="350" width="350" height="90" fill="#24c"/><rect x="200" y="20" width="300" height="50" fill="#eee" opacity=".6"/>
+<circle cx="45" cy="45" r="35" fill="#ff0" style="mix-blend-mode:multiply"/>
+<circle cx="125" cy="45" r="35" fill="#0f8" style="mix-blend-mode:screen"/>
+<circle cx="205" cy="45" r="35" fill="#fff" style="mix-blend-mode:difference"/>
+<rect x="250" y="10" width="70" height="70" fill="#8cf" style="mix-blend-mode:overlay" opacity=".7"/>
+<g style="mix-blend-mode:hard-light"><rect x="330" y="10" width="70" height="70" fill="#c33"/><circle cx="400" cy="45" r="30" fill="#3c3"/></g>
+<path d="M450 80 L490 10 L530 80 Z" fill="rgba(255,255,0,.6)" style="mix-blend-mode:exclusion"/>
+<text x="550" y="55" font-size="30" font-family="sans-serif" fill="#fc0" style="mix-blend-mode:multiply">Text</text>
+<rect x="630" y="10" width="60" height="70" fill="#0ff" transform="rotate(10 660 45)" style="mix-blend-mode:darken"/>
+</svg>
+<svg width="300" height="80"><rect width="300" height="80" fill="#2a6"/><rect x="10" y="10" width="60" height="60" fill="#f60" style="mix-blend-mode:lighten"/>
+<image x="90" y="10" width="48" height="48" href="opaque.png" style="mix-blend-mode:multiply"/>
+<rect x="150" y="10" width="140" height="60" fill="#fff" style="mix-blend-mode:soft-light"/></svg>

@@ -252,6 +252,7 @@ func (e *engine) svgChildren(n dom.Ref, t svgXform, alpha float32, vw, vh float3
 		ct := e.svgTransform(c, t)
 		clip, bounds := e.svgClip, e.svgBounds
 		if e.svgClipFor(c, ct, vw, vh) {
+			bkey := e.svgBlendStart(c)
 			m := e.svgMaskOf(c)
 			var mrec int
 			var mkey uint32
@@ -284,9 +285,26 @@ func (e *engine) svgChildren(n dom.Ref, t svgXform, alpha float32, vw, vh float3
 				mgeom.add(g)
 				e.svgGeom = mgeom
 			}
+			e.list.setKey(bkey)
 		}
 		e.svgClip, e.svgBounds = clip, bounds
 	}
+}
+
+// svgBlendStart opens a paint group for element c if it has a blend
+// mode, which blends into what the stacking context around the SVG root
+// draws, as Blink isolates it, and returns the key to go back to.
+func (e *engine) svgBlendStart(c dom.Ref) uint32 {
+	key := e.list.key
+	s := e.svgStyle(c)
+	if s.Ext == 0 || s.X(e.mem).Blend == 0 || e.svgPatterns > 0 {
+		return key
+	}
+	g := e.newGroup(key/nPhases, uint8(key%nPhases), 0, 255, false)
+	e.groups.At(int(g)).blend = s.X(e.mem).Blend
+	e.groups.At(int(e.sc)).isolate = true
+	e.list.setKey(g*nPhases + phaseInline)
+	return key
 }
 
 // svgFilterStart opens a paint group for element c if it is filtered,
