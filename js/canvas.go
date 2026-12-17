@@ -464,15 +464,19 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		cx.DrawImage(pix, w, h, stride, a(0), a(1), a(2), a(3), a(4), a(5), a(6), a(7))
 		return nothing()
 	})
+	// cvImageSize is the size of an image source, and for an image
+	// whether it leaves a canvas origin-clean.
 	set("cvImageSize", func(c wjs.FunctionCall) (wjs.Value, error) {
-		_, w, h, _, valid := source(c.Argument(0).String(), c.Argument(1))
+		kind := c.Argument(0).String()
+		_, w, h, _, valid := source(kind, c.Argument(1))
 		if pending {
 			return r.val("pending"), nil
 		}
 		if !valid {
 			return r.val(nil), nil
 		}
-		return r.val([]int{w, h}), nil
+		clean := kind != "image" || r.page.NodeOf(u32(c, 1)).ImageClean()
+		return r.val([]any{w, h, clean}), nil
 	})
 
 	// Gradients and patterns.

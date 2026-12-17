@@ -12,13 +12,16 @@ import (
 // each phase of its fetch began or ended, zero for those it did not go
 // through or that its server does not share with the page, and its
 // protocol, content coding, status and sizes, transferred, as sent and
-// decoded, which also read empty when not shared.
+// decoded, which also read empty when not shared. Opaque is set for a
+// response from another origin fetched without CORS, which taints a
+// canvas it is drawn on.
 type Timing struct {
 	Start, RedirectStart, RedirectEnd, FetchStart, DNSStart, DNSEnd, ConnectStart, SecureStart, ConnectEnd,
 	RequestStart, InterimStart, ResponseStart, End time.Time
 	Protocol, Encoding         string
 	Status                     int
 	Transfer, Encoded, Decoded int64
+	Opaque                     bool
 }
 
 // Initiator is what fetched a resource, as Resource Timing's
@@ -47,19 +50,20 @@ func (p *Page) TakeTimed() []Timed {
 }
 
 // time notes how u, which by fetched, was fetched, if Options.Timing says,
-// and is when its fetch ended, if it says that.
-func (c *resCache) time(opt *Options, u string, by Initiator) time.Time {
+// and is when its fetch ended, if it says that, and whether its response
+// is opaque.
+func (c *resCache) time(opt *Options, u string, by Initiator) (time.Time, bool) {
 	if opt.Timing == nil {
-		return time.Time{}
+		return time.Time{}, false
 	}
 	t, ok := opt.Timing(u)
 	if !ok {
-		return time.Time{}
+		return time.Time{}, false
 	}
-	if by.Type != "" {
+	if by.Type != "" && !t.Start.IsZero() {
 		c.timed = append(c.timed, Timed{URL: strings.Clone(u), Initiator: by, Timing: t})
 	}
-	return t.End
+	return t.End, t.Opaque
 }
 
 // byElement is element n's fetch, as its name has it, blocking rendering

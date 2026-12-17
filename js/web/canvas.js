@@ -271,24 +271,34 @@ class CanvasPattern {
 
 // ── image sources ───────────────────────────────────────────────────────
 
+// tainted are the canvases that are not origin-clean, and taintedPatterns
+// the patterns that are not.
+const tainted = new WeakSet(), taintedPatterns = new WeakSet();
+shared.taintedCanvas = c => tainted.has(c);
 const imageTypes = '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)';
-// source is image o as the host takes it, [kind, value, w, h], or null if
-// it has nothing to draw yet; it throws for what is no image.
+// source is image o as the host takes it, [kind, value, w, h, tainted],
+// or null if it has nothing to draw yet; it throws for what is no image,
+// and for an image whose load failed, which the HTML standard calls broken.
 function source(o, what) {
 	if (o instanceof g.HTMLCanvasElement) {
 		const w = o.width, hgt = o.height;
 		if (!w || !hgt) throw new DOMException(fail(what, C2D, 'The image argument is a canvas element with a width or height of 0.'), 'InvalidStateError');
 		contextFor(o);
-		return ['canvas', api.ref(o), w, hgt];
+		return ['canvas', api.ref(o), w, hgt, tainted.has(o)];
 	}
 	if (o instanceof g.HTMLImageElement) {
 		const s = h.cvImageSize('image', api.ref(o));
-		return s ? ['image', api.ref(o), s[0], s[1]] : null;
+		if (s === 'pending') return null;
+		if (!s && (o.getAttribute('src') || o.getAttribute('srcset'))) {
+			if (what === 'createPattern') throw new DOMException(fail(what, C2D, "Source image is in the 'broken' state."), 'InvalidStateError');
+			throw new DOMException(fail(what, what === 'createImageBitmap' ? 'Window' : C2D, "The HTMLImageElement provided is in the 'broken' state."), 'InvalidStateError');
+		}
+		return s ? ['image', api.ref(o), s[0], s[1], !s[2]] : null;
 	}
 	if (o instanceof ImageBitmap) {
 		const b = bitmaps.get(o);
 		if (!b) throw new DOMException(fail(what, C2D, 'The image source is detached.'), 'InvalidStateError');
-		return ['data', b.data, b.width, b.height];
+		return ['data', b.data, b.width, b.height, !!b.tainted];
 	}
 	if ((g.HTMLVideoElement && o instanceof g.HTMLVideoElement) || (g.SVGImageElement && o instanceof g.SVGImageElement)) return null;
 	throw new TypeError(fail(what, C2D, `The provided value is not of type '${imageTypes}'.`));
@@ -498,7 +508,10 @@ class CanvasRenderingContext2D {
 			throw new DOMException(fail('createPattern', C2D, `The provided type ('${rep}') is not one of 'repeat', 'no-repeat', 'repeat-x', or 'repeat-y'.`), 'SyntaxError');
 		if (!s) return null;
 		const id = h.cvPattern(s[0], s[1], rep, s[2], s[3]);
-		return id > 0 ? new CanvasPattern(token, id) : null;
+		if (id <= 0) return null;
+		const p = new CanvasPattern(token, id);
+		if (s[4]) taintedPatterns.add(p);
+		return p;
 	}
 	// Rectangles.
 	clearRect(x, y, w, hgt) { need(4, arguments, 'clearRect'); h.cvDraw(this[CTX].id, 'clearRect', +x, +y, +w, +hgt); }
@@ -571,6 +584,10 @@ class CanvasRenderingContext2D {
 		if (v.length === 2) r = [0, 0, s[2], s[3], v[0], v[1], s[2], s[3]];
 		else if (v.length === 4) r = [0, 0, s[2], s[3], ...v];
 		else r = v;
+		// Nothing is drawn, nor the canvas tainted, for a rectangle with
+		// no area or a side that is not finite.
+		if (r.some(x => !Number.isFinite(x)) || !r[2] || !r[3] || !r[6] || !r[7]) return;
+		if (s[4]) tainted.add(this[CTX].canvas);
 		h.cvDrawImage(this[CTX].id, s[0], s[1], ...r, s[2], s[3]);
 	}
 	createImageData(a, b) {
@@ -585,6 +602,7 @@ class CanvasRenderingContext2D {
 	getImageData(x, y, w, hgt) {
 		need(4, arguments, 'getImageData');
 		[x, y, w, hgt] = [x, y, w, hgt].map(v => Math.trunc(+v) || 0);
+		if (tainted.has(this[CTX].canvas)) throw new DOMException(fail('getImageData', C2D, 'The canvas has been tainted by cross-origin data.'), 'SecurityError');
 		if (!w) throw new DOMException(fail('getImageData', C2D, 'The source width is 0.'), 'IndexSizeError');
 		if (!hgt) throw new DOMException(fail('getImageData', C2D, 'The source height is 0.'), 'IndexSizeError');
 		if (w < 0) (x += w), (w = -w);
@@ -704,6 +722,7 @@ function paint(ctx, stroke, v) {
 		return;
 	}
 	if (v instanceof CanvasPattern) {
+		if (taintedPatterns.has(v)) tainted.add(c.canvas);
 		c.st[k] = v;
 		h.cvStyle(c.id, stroke, 'pat', v[ID]);
 		return;
@@ -756,11 +775,14 @@ function resized(canvas) {
 	}
 	const c = contexts.get(canvas);
 	if (!c) return;
+	// HTMLCanvasElement::Reset makes a 2D canvas origin-clean again.
+	tainted.delete(canvas);
 	c[CTX].st = defaults();
 	c[CTX].stack = [];
 	h.cvResize(api.ref(canvas));
 }
-function toDataURL(canvas, type, quality) {
+function toDataURL(canvas, type, quality, what = 'toDataURL') {
+	if (tainted.has(canvas)) throw new DOMException(fail(what, 'HTMLCanvasElement', 'Tainted canvases may not be exported.'), 'SecurityError');
 	const w = canvas.width, hgt = canvas.height;
 	if (!w || !hgt) return 'data:,';
 	if (!contexts.get(canvas) && !gpuOf(canvas)) contextFor(canvas);
@@ -787,20 +809,24 @@ async function createImageBitmap(img, ...a) {
 		return new ImageBitmap(token, { data, width: w, height: hgt, premul: o?.premultiplyAlpha === 'premultiply' });
 	}
 	const s = source(img, 'createImageBitmap');
+	// ThrowExceptionForStatus: an image with nothing to draw yet is not
+	// usable.
+	if (!s && img instanceof g.HTMLImageElement) throw new DOMException("Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.", 'InvalidStateError');
 	if (!s) throw new DOMException("Failed to execute 'createImageBitmap' on 'Window': The source image could not be decoded.", 'InvalidStateError');
 	const tmp = g.document.createElement('canvas');
 	tmp.width = s[2];
 	tmp.height = s[3];
 	const c = contextFor(tmp);
 	c.drawImage(img, 0, 0);
-	const d = c.getImageData(0, 0, s[2], s[3]);
-	return new ImageBitmap(token, { data: d.data, width: s[2], height: s[3] });
+	const data = new Uint8ClampedArray(h.cvGetImageData(c[CTX].id, 0, 0, s[2], s[3]));
+	return new ImageBitmap(token, { data, width: s[2], height: s[3], tainted: s[4] });
 }
 
 shared.serializable(o => {
 	if (Object.hasOwn(o, M)) return [o instanceof DOMMatrix ? 'DOMMatrix' : 'DOMMatrixReadOnly', o[M].slice()];
 	if (Object.hasOwn(o, IMG)) return ['ImageData', [o[IMG].width, o[IMG].height, o[IMG].data]];
 	const b = bitmaps.get(o);
+	if (b?.tainted) throw new DOMException('Non-origin-clean ImageBitmap cannot be cloned.', 'DataCloneError');
 	if (b) return ['ImageBitmap', { ...b }];
 	if (o instanceof ImageBitmap) throw new DOMException('An ImageBitmap is detached and could not be cloned.', 'DataCloneError');
 	return undefined;

@@ -1,0 +1,232 @@
+<!doctype html><meta charset=utf-8><title>taint</title><body><script>
+const P = location.port, Q = new URLSearchParams(location.search).get('q');
+const A = `http://127.0.0.1:${P}`, B = `http://localhost:${P}`, C = `http://localhost:${Q}`;
+const fo = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><foreignObject width="2" height="2"><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject></svg>';
+const plain = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>';
+const nested = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><image width="2" height="2" href="data:image/svg+xml,' + encodeURIComponent(fo) + '"/></svg>';
+const svgURL = s => 'data:image/svg+xml,' + encodeURIComponent(s);
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+let n = 0;
+function img(src, co) {
+	return new Promise(r => {
+		const i = new Image();
+		if (co !== undefined) i.crossOrigin = co;
+		i.onload = () => r(i);
+		i.onerror = () => r(i);
+		i.src = src;
+	});
+}
+const err = e => `${e.name}: ${e.message}`;
+function canvas(w = 2, h = 2) {
+	const c = document.createElement('canvas');
+	c.width = w, c.height = h;
+	return c;
+}
+// reads is what reading c's pixels back gives.
+function reads(c) {
+	const out = [];
+	try { c.getContext('2d').getImageData(0, 0, 1, 1); out.push('get ok'); } catch (e) { out.push('get ' + err(e)); }
+	try { c.toDataURL(); out.push('url ok'); } catch (e) { out.push('url ' + err(e)); }
+	try { c.toBlob(() => {}); out.push('blob ok'); } catch (e) { out.push('blob ' + err(e)); }
+	return out.join(' | ');
+}
+// drawn is a canvas with src drawn on it.
+function drawn(src, ...a) {
+	const c = canvas();
+	const x = c.getContext('2d');
+	try { x.drawImage(src, ...(a.length ? a : [0, 0])); } catch (e) { c.threw = err(e); }
+	return c;
+}
+async function taint() {
+	const out = [];
+	const line = (name, c) => out.push(`${name}: ${c.threw ? 'draw ' + c.threw + ' | ' : ''}${reads(c)}`);
+	const same = await img(`${A}/i.png?n=${++n}`);
+	const cross = await img(`${B}/i.png?n=${++n}`);
+	const third = await img(`${C}/i.png?n=${++n}`);
+	line('blank', canvas());
+	line('same', drawn(same));
+	line('cross', drawn(cross));
+	line('third', drawn(third));
+	for (const [name, q, co] of [
+		['anonymous no acao', '', 'anonymous'],
+		['anonymous acao *', '&acao=*', 'anonymous'],
+		['anonymous acao echo', '&acao=echo', 'anonymous'],
+		['anonymous acao other', '&acao=http://nope.test', 'anonymous'],
+		['credentials acao *', '&acao=*', 'use-credentials'],
+		['credentials acao echo acac', '&acao=echo&acac=true', 'use-credentials'],
+		['empty crossorigin acao *', '&acao=*', ''],
+	]) {
+		const i = await img(`${B}/i.png?n=${++n}${q}`, co);
+		out.push(`${name}: complete=${i.complete} natural=${i.naturalWidth}`);
+		line(name, drawn(i));
+	}
+	const redirects = [
+		['same to same', `${A}/i.png?n=${++n}&to=${encodeURIComponent(`${A}/i.png?n=${n}`)}`],
+		['same to cross', `${A}/i.png?n=${++n}&to=${encodeURIComponent(`${B}/i.png?n=${n}`)}`],
+		['cross to same', `${B}/i.png?n=${++n}&to=${encodeURIComponent(`${A}/i.png?n=${n}`)}`],
+		['cross to cross', `${B}/i.png?n=${++n}&to=${encodeURIComponent(`${C}/i.png?n=${n}`)}`],
+	];
+	for (const [name, u] of redirects) line('redirect ' + name, drawn(await img(u)));
+	line('cors redirect same to cross acao *', drawn(await img(`${A}/i.png?n=${++n}&to=${encodeURIComponent(`${B}/i.png?n=${n}&acao=*`)}`, 'anonymous')));
+	line('cors redirect cross to same acao *', drawn(await img(`${B}/i.png?n=${++n}&acao=*&to=${encodeURIComponent(`${A}/i.png?n=${n}&acao=*`)}`, 'anonymous')));
+
+	line('nan', drawn(cross, NaN, 0));
+	line('zero size', drawn(cross, 0, 0, 0, 0));
+	line('zero source', drawn(cross, 0, 0, 0, 0, 0, 0, 2, 2));
+	line('outside', drawn(cross, 10, 10));
+	line('pending', drawn(Object.assign(new Image(), { src: `${B}/i.png?n=${++n}&slow=1` })));
+
+	const t = drawn(cross);
+	line('canvas from tainted', drawn(t));
+	line('canvas from clean', drawn(drawn(same)));
+	t.width = 3;
+	line('tainted resized', t);
+	const t1 = drawn(cross);
+	t1.width = t1.width;
+	line('tainted same width', t1);
+	const t2 = drawn(cross);
+	t2.getContext('2d').reset?.();
+	line('tainted reset', t2);
+	{
+		const c = canvas();
+		c.getContext('2d').createPattern(cross, 'repeat');
+		line('pattern made', c);
+	}
+	{
+		const c = canvas();
+		c.getContext('2d').fillStyle = c.getContext('2d').createPattern(cross, 'repeat');
+		line('pattern fillStyle', c);
+	}
+	{
+		const c = canvas();
+		c.getContext('2d').strokeStyle = c.getContext('2d').createPattern(cross, 'repeat');
+		line('pattern strokeStyle', c);
+	}
+	{
+		const c = canvas(), x = c.getContext('2d');
+		x.fillStyle = x.createPattern(drawn(cross), 'repeat');
+		x.fillStyle = 'red';
+		line('pattern of tainted canvas replaced', c);
+	}
+	{
+		const c = canvas(), x = c.getContext('2d');
+		const p = canvas().getContext('2d').createPattern(cross, 'no-repeat');
+		x.save();
+		x.fillStyle = p;
+		x.restore();
+		line('pattern other context restored', c);
+	}
+	{
+		const c = canvas(), x = c.getContext('2d');
+		x.fillStyle = x.createPattern(same, 'repeat');
+		x.fillRect(0, 0, 2, 2);
+		line('pattern same drawn', c);
+	}
+	const bm = await createImageBitmap(cross);
+	line('bitmap of cross', drawn(bm));
+	line('bitmap of tainted canvas', drawn(await createImageBitmap(drawn(cross))));
+	line('bitmap of bitmap', drawn(await createImageBitmap(bm)));
+	line('bitmap of same', drawn(await createImageBitmap(same)));
+	line('bitmap of image data', drawn(await createImageBitmap(new ImageData(2, 2))));
+	{
+		const c = canvas(), x = c.getContext('2d');
+		x.fillStyle = x.createPattern(bm, 'repeat');
+		line('pattern of cross bitmap', c);
+	}
+	{
+		const ch = new MessageChannel();
+		const got = new Promise(r => (ch.port2.onmessage = e => r(e.data)));
+		try { ch.port1.postMessage(bm); out.push('bitmap posted: ok'); } catch (e) { out.push('bitmap posted: ' + err(e)); }
+		try { structuredClone(bm); out.push('bitmap cloned: ok'); } catch (e) { out.push('bitmap cloned: ' + err(e)); }
+		ch.port1.postMessage(await createImageBitmap(same));
+		line('clean bitmap posted', drawn(await got));
+	}
+
+	line('svg same', drawn(await img(`${A}/s.svg?n=${++n}`)));
+	line('svg same foreignObject', drawn(await img(`${A}/s.svg?n=${++n}&fo=1`)));
+	line('svg cross', drawn(await img(`${B}/s.svg?n=${++n}`)));
+	line('svg cross cors', drawn(await img(`${B}/s.svg?n=${++n}&acao=*`, 'anonymous')));
+	line('svg data', drawn(await img(svgURL(plain))));
+	line('svg data foreignObject', drawn(await img(svgURL(fo))));
+	line('svg data nested foreignObject', drawn(await img(svgURL(nested))));
+	line('svg blob foreignObject', drawn(await img(URL.createObjectURL(new Blob([fo], { type: 'image/svg+xml' })))));
+	{
+		const sfo = await img(`${A}/s.svg?n=${++n}&fo=1`);
+		line('bitmap of svg same foreignObject', drawn(await createImageBitmap(sfo)));
+		const c = canvas(), x = c.getContext('2d');
+		x.fillStyle = x.createPattern(sfo, 'repeat');
+		line('pattern of svg same foreignObject', c);
+	}
+	line('png data', drawn(await img(png)));
+	{
+		const b = await (await fetch(`${A}/i.png?n=${++n}`)).blob();
+		line('png blob url', drawn(await img(URL.createObjectURL(b))));
+		line('bitmap of blob', drawn(await createImageBitmap(b)));
+	}
+	return out;
+}
+async function broken() {
+	const out = [];
+	const t = (name, i) => {
+		try { canvas().getContext('2d').drawImage(i, 0, 0); out.push(`${name}: ok ${i.complete}`); } catch (e) { out.push(`${name}: ${err(e)} ${i.complete}`); }
+	};
+	t('no src', new Image());
+	t('empty src', Object.assign(new Image(), { src: '' }));
+	const bad = Object.assign(new Image(), { src: `${A}/bad.png?n=${++n}` });
+	t('loading', bad);
+	await new Promise(r => (bad.onerror = r));
+	t('undecodable', bad);
+	const gone = await img(`${A}/drop?n=${++n}`);
+	t('network error', gone);
+	const x = canvas().getContext('2d');
+	try { out.push('pattern undecodable: ' + x.createPattern(bad, 'repeat')); } catch (e) { out.push('pattern undecodable: ' + err(e)); }
+	try { out.push('pattern no src: ' + x.createPattern(new Image(), 'repeat')); } catch (e) { out.push('pattern no src: ' + err(e)); }
+	try { await createImageBitmap(bad); out.push('bitmap undecodable: ok'); } catch (e) { out.push('bitmap undecodable: ' + err(e)); }
+	try { await createImageBitmap(new Image()); out.push('bitmap no src: ok'); } catch (e) { out.push('bitmap no src: ' + err(e)); }
+	return out;
+}
+async function gl() {
+	const out = [];
+	const cross = await img(`${B}/i.png?n=${++n}`);
+	const same = await img(`${A}/i.png?n=${++n}`);
+	const g = canvas().getContext('webgl');
+	if (!g) return ['no webgl'];
+	g.bindTexture(g.TEXTURE_2D, g.createTexture());
+	const up = (name, src, sub) => {
+		try {
+			if (sub) g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, g.RGBA, g.UNSIGNED_BYTE, src);
+			else g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, src);
+			out.push(`${name}: ok ${g.getError()}`);
+		} catch (e) { out.push(`${name}: ${err(e)} ${g.getError()}`); }
+	};
+	up('same', same);
+	up('cross', cross);
+	up('sub cross', cross, true);
+	up('tainted canvas', drawn(cross));
+	up('clean canvas', drawn(same));
+	up('cross bitmap', await createImageBitmap(cross));
+	up('cors', await img(`${B}/i.png?n=${++n}&acao=*`, 'anonymous'));
+	up('svg data foreignObject', await img(svgURL(fo)));
+	up('svg same foreignObject', await img(`${A}/s.svg?n=${++n}&fo=1`));
+	return out;
+}
+async function gpu() {
+	if (!navigator.gpu) return ['no webgpu'];
+	const a = await navigator.gpu.requestAdapter();
+	if (!a) return ['no adapter'];
+	const d = await a.requestDevice();
+	const out = [];
+	const cross = await img(`${B}/i.png?n=${++n}`);
+	const same = await img(`${A}/i.png?n=${++n}`);
+	const tex = d.createTexture({ size: [2, 2], format: 'rgba8unorm', usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+	const copy = (name, source) => {
+		try { d.queue.copyExternalImageToTexture({ source }, { texture: tex }, [1, 1]); out.push(name + ': ok'); } catch (e) { out.push(`${name}: ${err(e)}`); }
+	};
+	copy('same', same);
+	copy('cross', cross);
+	copy('tainted canvas', drawn(cross));
+	copy('cross bitmap', await createImageBitmap(cross));
+	copy('clean bitmap', await createImageBitmap(same));
+	return out;
+}
+</script>

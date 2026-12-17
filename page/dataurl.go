@@ -32,6 +32,12 @@ func fetchURL(opt *Options, a *pagemem.Arena, url string, kind Kind, ref string)
 	if len(url) >= 5 && strings.EqualFold(url[:5], "data:") {
 		return dataURL(a, url[5:])
 	}
+	if opt.blobs != nil && len(url) >= 5 && strings.EqualFold(url[:5], "blob:") {
+		if b, ok := opt.blobs(url); ok {
+			return b, nil
+		}
+		return nil, errFailed
+	}
 	if ref != "" && opt.Referred != nil {
 		return opt.Referred(url, kind, ref)
 	}
@@ -122,3 +128,8 @@ func forgivingBase64(a *pagemem.Arena, b []byte) ([]byte, error) {
 	}
 	return out[:n], nil
 }
+
+// SetBlobs gives the page what answers blob: URLs, which a script engine
+// keeps: the body of the blob url stands for, and whether it stands for
+// one.
+func (p *Page) SetBlobs(blobs func(url string) ([]byte, bool)) { p.opt.blobs = blobs }

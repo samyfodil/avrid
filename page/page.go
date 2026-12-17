@@ -121,6 +121,8 @@ type Options struct {
 	// its BaseVersion is hrefAt (see baseFrom).
 	hrefFrom string
 	hrefAt   uint64
+	// blobs, if set, is the body of the blob a blob: URL stands for.
+	blobs func(url string) ([]byte, bool)
 }
 
 type Stats struct {

@@ -115,14 +115,14 @@ func (r *resources) timing(a asker) func(string) (page.Timing, bool) {
 		k := resKey{a, u}
 		t, ok := r.timed[k]
 		delete(r.timed, k)
-		return t, ok && !t.Start.IsZero()
+		return t, ok && (!t.Start.IsZero() || t.Opaque)
 	}
 }
 
 // give is what fetching k came to, which its document takes, noting how
 // it was fetched for its page to ask.
 func (r *resources) give(k resKey, f fetched) ([]byte, error) {
-	if !f.t.Start.IsZero() {
+	if !f.t.Start.IsZero() || f.t.Opaque {
 		t := k
 		t.u, t.a.ref = strings.Clone(k.u), ""
 		r.timed[t] = f.t
@@ -331,6 +331,7 @@ func (b *Tab) start(to navigation, from string) {
 			r.Dest = "iframe"
 		}
 		body, err := b.gate.fetch(r)
+		r.Timing.Opaque = r.cors.typ() == "opaque"
 		if r.Kind.Base() == page.KindStyle && r.got != nil {
 			if p := page.HeaderReferrerPolicy(r.got.Header.Values("Referrer-Policy")); p != "" {
 				sheetPolicies.Store(strings.Clone(s), p)

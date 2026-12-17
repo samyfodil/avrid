@@ -49,6 +49,9 @@ type resEntry struct {
 	n                        uint32
 	image                    pagemem.Ref
 	fetched, failed, decoded bool
+	// opaque is set for a response from another origin fetched without
+	// CORS.
+	opaque bool
 	// face is the font cache face the bytes are, plus one; 0 if not added.
 	face uint16
 	// end is when the fetch ended, in ns since the Unix epoch.
@@ -160,12 +163,12 @@ func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kin
 		c.waiting |= 1 << kind.Base()
 		return nil, err
 	}
-	end := c.time(opt, u, by)
+	end, opaque := c.time(opt, u, by)
 	if end.IsZero() {
 		end = mono.Now()
 	}
 	e := c.at(u)
-	e.fetched, e.end = true, end.UnixNano()
+	e.fetched, e.end, e.opaque = true, end.UnixNano(), opaque
 	if err != nil {
 		e.failed = true
 		return nil, err

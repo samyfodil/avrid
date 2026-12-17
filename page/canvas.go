@@ -239,17 +239,11 @@ func (p *Page) CanvasColorExact(s string) (c [4]float32, current, ok bool) {
 // its natural size.
 func (n Node) ImagePixels() (pix []byte, w, h, stride int, err error) {
 	p := n.p
-	if n.Type() != ElementNode || p.opt.Resources == nil || !p.doc.IsHTML(n.ref(), dom.TagImg) {
-		return nil, 0, 0, 0, errNoImage
-	}
 	defer p.scratch.Reset()
-	md := p.opt.media()
-	src, _, found := imageSource(p.doc, n.ref(), &md, &p.scratch)
+	u, found := n.canvasImageURL()
 	if !found {
 		return nil, 0, 0, 0, errNoImage
 	}
-	base := heldBase(&p.scratch, &p.opt, n.ref(), heldLoad, []byte(p.baseOf(n.ref()).String()))
-	u := string(resolve(&p.scratch, base, src))
 	cs := &p.canvases
 	if cs.imgA.Memory() == nil {
 		cs.imgA.Init(p.mem)
@@ -293,6 +287,41 @@ func (n Node) ImagePixels() (pix []byte, w, h, stride int, err error) {
 
 var errNoImage = errors.New("page: no image to draw")
 
+// canvasImageURL is the URL of the image img element n draws on a canvas,
+// in the page's scratch arena, and whether it has one.
+func (n Node) canvasImageURL() (string, bool) {
+	p := n.p
+	if n.Type() != ElementNode || p.opt.Resources == nil || !p.doc.IsHTML(n.ref(), dom.TagImg) {
+		return "", false
+	}
+	md := p.opt.media()
+	src, _, found := imageSource(p.doc, n.ref(), &md, &p.scratch)
+	if !found {
+		return "", false
+	}
+	base := heldBase(&p.scratch, &p.opt, n.ref(), heldLoad, []byte(p.baseOf(n.ref()).String()))
+	return string(resolve(&p.scratch, base, src)), true
+}
+
+// ImageClean reports whether the image of img element n, which
+// ImagePixels gave, leaves a canvas it is drawn on origin-clean, as
+// Blink's CanvasRenderingContext::WouldTaintCanvasOrigin has it: one from
+// a data: URL always does; another does not if its response was opaque,
+// or if it is an SVG image with a foreignObject, which
+// SVGImage::HasSingleSecurityOrigin counts as of more than one origin.
+func (n Node) ImageClean() bool {
+	p := n.p
+	defer p.scratch.Reset()
+	u, found := n.canvasImageURL()
+	if !found || len(u) >= 5 && strings.EqualFold(u[:5], "data:") {
+		return true
+	}
+	if r, ok := p.canvases.svgs[u]; ok && r.foreign {
+		return false
+	}
+	return p.opt.cache == nil || !p.opt.cache.at(u).opaque
+}
+
 // DecodeImage decodes image file b, a PNG, JPEG or GIF, into w×h RGBA rows
 // of its own, premultiplied if premul says so.
 func (p *Page) DecodeImage(b []byte, premul bool) (pix []byte, w, h int, err error) {
@@ -319,6 +348,8 @@ func (p *Page) DecodeImage(b []byte, premul bool) (pix []byte, w, h int, err err
 type svgRaster struct {
 	pix  pagemem.Ref
 	w, h int
+	// foreign is set for an SVG image with a foreignObject.
+	foreign bool
 }
 
 // maxSVGSide bounds the side an SVG image is drawn at for a canvas.
@@ -347,7 +378,11 @@ func (p *Page) svgRaster(b []byte, url string) svgRaster {
 	for y := range h {
 		copy(dst[4*w*y:4*w*(y+1)], sp.img.Pix[y*sp.img.Stride:])
 	}
-	return svgRaster{ref, w, h}
+	r := svgRaster{pix: ref, w: w, h: h}
+	for n := sp.doc.Root; n != 0 && !r.foreign; n = next(sp.doc, n) {
+		r.foreign = sp.doc.Is(n, dom.NSSVG, dom.TagForeignObject)
+	}
+	return r
 }
 
 // svgNaturalSize is the size, in whole px, of the SVG document b's root

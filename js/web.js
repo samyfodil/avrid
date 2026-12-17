@@ -3631,7 +3631,7 @@ defineAll(g.HTMLCanvasElement.prototype, {
 	toDataURL(type = undefined, quality = undefined) { return load('canvas').toDataURL(this, type, quality); },
 	toBlob(cb, type = undefined, quality = undefined) {
 		if (typeof cb !== 'function') throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': The callback provided as parameter 1 is not a function.");
-		const url = load('canvas').toDataURL(this, type, quality);
+		const url = load('canvas').toDataURL(this, type, quality, 'toBlob');
 		task(() => {
 			if (url === 'data:,') return cb(null);
 			const [head, b64] = url.split(',');
@@ -4267,7 +4267,9 @@ for (const c of [g.HTMLLinkElement, g.HTMLStyleElement, g.HTMLSourceElement])
 defineAll(g.HTMLImageElement.prototype, {
 	get naturalWidth() { return imageSize(this)?.[0] ?? 0; },
 	get naturalHeight() { return imageSize(this)?.[1] ?? 0; },
-	get complete() { return !images.get(this)?.pending; },
+	// An img with an empty src and no srcset is complete at once, as the
+	// HTML standard's complete getter has it.
+	get complete() { return !images.get(this)?.pending || !this.hasAttribute('srcset') && this.getAttribute('src') === ''; },
 	get currentSrc() { return images.get(this)?.url ?? ''; },
 	decode() {
 		return new Promise((resolve, reject) => {

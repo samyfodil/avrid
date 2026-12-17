@@ -203,6 +203,13 @@ function texImage(c, op, target, level, x, y, format, a) {
 	}
 	const [, type, src] = a;
 	if (!texType(c, type, format) || !src) return;
+	const what = op === 'texImage' ? 'texImage2D' : 'texSubImage2D';
+	const crossOrigin = msg => new g.DOMException(`Failed to execute '${what}' on 'WebGLRenderingContext': ${msg}`, 'SecurityError');
+	if (src instanceof g.HTMLImageElement && h.cvImageSize('image', api.ref(src))?.[2] === false)
+		throw crossOrigin('The image element contains cross-origin data, and may not be loaded.');
+	if (src instanceof g.HTMLCanvasElement && shared.taintedCanvas?.(src)) throw crossOrigin('Tainted canvases may not be loaded.');
+	if (g.ImageBitmap && src instanceof g.ImageBitmap && shared.bitmapOf?.(src)?.tainted)
+		throw crossOrigin('The ImageBitmap contains cross-origin data, and may not be loaded.');
 	if (src instanceof g.ImageData) {
 		glCall(c, op, target, level, x, y, rgba, type, src.width, src.height, 'bytes', src.data);
 	} else if (src instanceof g.HTMLImageElement) {

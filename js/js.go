@@ -859,6 +859,10 @@ func (r *Runtime) boot() (err error) {
 	r.loaf.on = opt.Clock && !worker
 	p.SetEventTiming(r.ms, r.eventTimed, r.inputTask)
 	p.OnEdit(r.edited)
+	p.SetBlobs(func(u string) ([]byte, bool) {
+		b, ok := r.blob(u)
+		return b.body, ok
+	})
 	p.SetValidators(r.matchPattern, func(v []byte) bool {
 		u, ok := parseURL(string(v), nil, nil, stNone)
 		return ok && u != nil

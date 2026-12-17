@@ -1,0 +1,101 @@
+taint [
+ blank: get ok | url ok | blob ok
+ same: get ok | url ok | blob ok
+ cross: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ third: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ anonymous no acao: complete=true natural=0
+ anonymous no acao: draw InvalidStateError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The HTMLImageElement provided is in the 'broken' state. | get ok | url ok | blob ok
+ anonymous acao *: complete=true natural=1
+ anonymous acao *: get ok | url ok | blob ok
+ anonymous acao echo: complete=true natural=1
+ anonymous acao echo: get ok | url ok | blob ok
+ anonymous acao other: complete=true natural=0
+ anonymous acao other: draw InvalidStateError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The HTMLImageElement provided is in the 'broken' state. | get ok | url ok | blob ok
+ credentials acao *: complete=true natural=0
+ credentials acao *: draw InvalidStateError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The HTMLImageElement provided is in the 'broken' state. | get ok | url ok | blob ok
+ credentials acao echo acac: complete=true natural=1
+ credentials acao echo acac: get ok | url ok | blob ok
+ empty crossorigin acao *: complete=true natural=1
+ empty crossorigin acao *: get ok | url ok | blob ok
+ redirect same to same: get ok | url ok | blob ok
+ redirect same to cross: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ redirect cross to same: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ redirect cross to cross: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ cors redirect same to cross acao *: get ok | url ok | blob ok
+ cors redirect cross to same acao *: get ok | url ok | blob ok
+ nan: get ok | url ok | blob ok
+ zero size: get ok | url ok | blob ok
+ zero source: get ok | url ok | blob ok
+ outside: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ pending: get ok | url ok | blob ok
+ canvas from tainted: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ canvas from clean: get ok | url ok | blob ok
+ tainted resized: get ok | url ok | blob ok
+ tainted same width: get ok | url ok | blob ok
+ tainted reset: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ pattern made: get ok | url ok | blob ok
+ pattern fillStyle: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ pattern strokeStyle: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ pattern of tainted canvas replaced: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ pattern other context restored: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ pattern same drawn: get ok | url ok | blob ok
+ bitmap of cross: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ bitmap of tainted canvas: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ bitmap of bitmap: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ bitmap of same: get ok | url ok | blob ok
+ bitmap of image data: get ok | url ok | blob ok
+ pattern of cross bitmap: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ bitmap posted: DataCloneError: Failed to execute 'postMessage' on 'MessagePort': Non-origin-clean ImageBitmap cannot be cloned.
+ bitmap cloned: DataCloneError: Failed to execute 'structuredClone' on 'Window': Non-origin-clean ImageBitmap cannot be cloned.
+ clean bitmap posted: get ok | url ok | blob ok
+ svg same: get ok | url ok | blob ok
+ svg same foreignObject: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ svg cross: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ svg cross cors: get ok | url ok | blob ok
+ svg data: get ok | url ok | blob ok
+ svg data foreignObject: get ok | url ok | blob ok
+ svg data nested foreignObject: get ok | url ok | blob ok
+ svg blob foreignObject: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ bitmap of svg same foreignObject: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ pattern of svg same foreignObject: get SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data. | url SecurityError: Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported. | blob SecurityError: Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.
+ png data: get ok | url ok | blob ok
+ png blob url: get ok | url ok | blob ok
+ bitmap of blob: get ok | url ok | blob ok
+]
+taint console [
+ error Access to image at 'http://localhost:P/i.png?n=4' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to image at 'http://localhost:P/i.png?n=7&acao=http://nope.test' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'http://nope.test' that is not equal to the supplied origin.
+ error Failed to load resource: net::ERR_FAILED
+ error Access to image at 'http://localhost:P/i.png?n=8&acao=*' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'.
+ error Failed to load resource: net::ERR_FAILED
+]
+broken [
+ no src: ok true
+ empty src: ok true
+ loading: ok false
+ undecodable: InvalidStateError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The HTMLImageElement provided is in the 'broken' state. true
+ network error: InvalidStateError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The HTMLImageElement provided is in the 'broken' state. true
+ pattern undecodable: InvalidStateError: Failed to execute 'createPattern' on 'CanvasRenderingContext2D': Source image is in the 'broken' state.
+ pattern no src: null
+ bitmap undecodable: InvalidStateError: Failed to execute 'createImageBitmap' on 'Window': The HTMLImageElement provided is in the 'broken' state.
+ bitmap no src: InvalidStateError: Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.
+]
+gl [
+ same: ok 0
+ cross: SecurityError: Failed to execute 'texImage2D' on 'WebGLRenderingContext': The image element contains cross-origin data, and may not be loaded. 0
+ sub cross: SecurityError: Failed to execute 'texSubImage2D' on 'WebGLRenderingContext': The image element contains cross-origin data, and may not be loaded. 0
+ tainted canvas: SecurityError: Failed to execute 'texImage2D' on 'WebGLRenderingContext': Tainted canvases may not be loaded. 0
+ clean canvas: ok 0
+ cross bitmap: SecurityError: Failed to execute 'texImage2D' on 'WebGLRenderingContext': The ImageBitmap contains cross-origin data, and may not be loaded. 0
+ cors: ok 0
+ svg data foreignObject: ok 0
+ svg same foreignObject: SecurityError: Failed to execute 'texImage2D' on 'WebGLRenderingContext': The image element contains cross-origin data, and may not be loaded. 0
+]
+gpu [
+ same: ok
+ cross: SecurityError: Failed to execute 'copyExternalImageToTexture' on 'GPUQueue': The external image is tainted by cross-origin data.
+ tainted canvas: SecurityError: Failed to execute 'copyExternalImageToTexture' on 'GPUQueue': The external image is tainted by cross-origin data.
+ cross bitmap: SecurityError: Failed to execute 'copyExternalImageToTexture' on 'GPUQueue': The external image is tainted by cross-origin data.
+ clean bitmap: ok
+]

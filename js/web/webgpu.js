@@ -426,6 +426,9 @@ class GPUQueue {
 	constructor(t, s) { init(this, t, s); }
 	copyExternalImageToTexture(src, dst, size) {
 		const s = st.get(this), o = src.source, e = extent(size), so = origin(src.origin);
+		if (o instanceof g.HTMLImageElement && h.cvImageSize('image', api.ref(o))?.[2] === false || o instanceof g.HTMLCanvasElement && shared.taintedCanvas?.(o) ||
+			g.ImageBitmap && o instanceof g.ImageBitmap && shared.bitmapOf?.(o)?.tainted)
+			throw new g.DOMException("Failed to execute 'copyExternalImageToTexture' on 'GPUQueue': The external image is tainted by cross-origin data.", 'SecurityError');
 		let from;
 		if (o instanceof g.ImageData) from = ['bytes', o.data, o.width, o.height, false];
 		else if (g.ImageBitmap && o instanceof g.ImageBitmap) {
