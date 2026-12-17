@@ -33,6 +33,9 @@ type group struct {
 	// and remoteIDs those ids.
 	remotes   map[int]winRef
 	remoteIDs map[winRef]int
+	// placeholders are the canvases that transferred their control to an
+	// OffscreenCanvas, by the ids they have here.
+	placeholders map[int]placeholder
 
 	// vms are the VMs of the windows, which Interrupt reaches from any
 	// goroutine, under mu.

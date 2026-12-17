@@ -203,7 +203,7 @@ var platform = []struct {
 		"MediaKeys", "MediaKeySession", "MediaKeyStatusMap", "MediaDevices", "MediaDeviceInfo", "InputDeviceInfo", "MediaStream",
 		"MediaStreamTrack", "OverconstrainedError"}},
 	{"canvas", []string{"CanvasRenderingContext2D", "Path2D", "CanvasGradient", "CanvasPattern", "ImageData", "TextMetrics",
-		"DOMMatrix", "DOMMatrixReadOnly", "ImageBitmap", "WebKitCSSMatrix"}},
+		"DOMMatrix", "DOMMatrixReadOnly", "ImageBitmap", "WebKitCSSMatrix", "OffscreenCanvas", "OffscreenCanvasRenderingContext2D"}},
 	{"webgl", []string{"WebGLRenderingContext", "WebGLBuffer", "WebGLShader", "WebGLProgram", "WebGLTexture",
 		"WebGLUniformLocation", "WebGLActiveInfo", "WebGLShaderPrecisionFormat", "WebGLFramebuffer", "WebGLRenderbuffer",
 		"WebGLContextEvent", "WebGLObject"}},
@@ -479,6 +479,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.frameHost(set)
 	r.popupHost(set)
 	r.canvasHost(set)
+	r.offscreenHost(set)
 	r.blobHost(set)
 	r.webglHost(set)
 	r.webgpuHost(set)

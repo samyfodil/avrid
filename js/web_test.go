@@ -3,6 +3,7 @@ package js
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"net/http"
 	"os"
 	"regexp"
@@ -60,7 +61,7 @@ console.log(new URLSearchParams(null).toString(), new URLSearchParams().toString
 // 145 logged for them, and over the shapes of interfaces and of objects
 // with unforgeable members, with what Chrome 143 logged.
 func TestPlatformChrome(t *testing.T) {
-	for _, name := range []string{"platform/basic", "platform/edge", "platform/native", "platform/shape", "canvas/api"} {
+	for _, name := range []string{"platform/basic", "platform/edge", "platform/native", "platform/shape", "canvas/api", "canvas/offscreen", "canvas/offscreenworker"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile("testdata/" + name + ".js")
 			if err != nil {
@@ -77,11 +78,13 @@ func TestPlatformChrome(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer r.Close()
-			for i := 0; i < 1000 && len(l.out) == 0; i++ {
+			// A worker the page starts answers in real time.
+			for end := time.Now().Add(time.Minute); len(l.out) == 0 && time.Now().Before(end); {
 				r.Advance(5 * time.Millisecond)
 				if err := r.Frame(); err != nil {
 					t.Fatal(err)
 				}
+				time.Sleep(time.Millisecond)
 			}
 			if len(l.out) != 1 {
 				t.Fatalf("console: %q", l.out)
@@ -561,6 +564,37 @@ import('./mod.js').then(m => console.log('module', m.v));
 // TestCanvasClearRect checks that clearRect leaves transparent black the
 // pixels a translated rectangle covers, rounded to whole pixels, within
 // a rectangle clip, and nothing else.
+// TestOffscreenPlaceholderPaints checks that what an OffscreenCanvas a
+// canvas transferred its control to draws shows in the page.
+func TestOffscreenPlaceholderPaints(t *testing.T) {
+	l := &logger{t: t}
+	r, err := Open([]byte(`<body style="margin:0"><canvas id=c width=20 height=10></canvas><script>
+const x = document.getElementById('c').transferControlToOffscreen().getContext('2d');
+x.fillStyle = '#f80';
+x.fillRect(0, 0, 20, 10);
+</script>`), page.Options{Width: 40, Height: 20}, l.opt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	img := r.Page().Image()
+	for _, p := range [][2]int{{5, 5}, {19, 9}, {25, 5}} {
+		want := color.RGBA{255, 136, 0, 255}
+		if p[0] >= 20 {
+			want = color.RGBA{255, 255, 255, 255}
+		}
+		if got := img.RGBAAt(p[0], p[1]); got != want {
+			t.Errorf("at %v: %v, want %v", p, got, want)
+		}
+	}
+	if len(l.out) > 0 {
+		t.Errorf("console: %q", l.out)
+	}
+}
+
 func TestCanvasClearRect(t *testing.T) {
 	l := &logger{t: t}
 	r, err := Open([]byte(`<canvas id=c width=20 height=20></canvas><script>

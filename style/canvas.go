@@ -57,6 +57,17 @@ func InstalledFamily(name []byte, ident bool) (gen uint8, ok bool) {
 // sans-serif's if nil, families among env's. family is where the family
 // list starts in src.
 func CanvasFont(a *pagemem.Arena, src string, parent *Style, env *Env) (s Style, family int, ok bool) {
+	return canvasFont(a, src, parent, env, false)
+}
+
+// OffscreenCanvasFont is CanvasFont for an OffscreenCanvas, which has no
+// element to size its font against, as Chrome sizes it: em and rem
+// against 10px, and a percentage, larger or smaller as 0.
+func OffscreenCanvasFont(a *pagemem.Arena, src string, env *Env) (s Style, family int, ok bool) {
+	return canvasFont(a, src, nil, env, true)
+}
+
+func canvasFont(a *pagemem.Arena, src string, parent *Style, env *Env, offscreen bool) (s Style, family int, ok bool) {
 	if len(src) == 0 || len(src) > 1<<12 {
 		return s, 0, false
 	}
@@ -85,12 +96,18 @@ func CanvasFont(a *pagemem.Arena, src string, parent *Style, env *Env) (s Style,
 		}
 	}
 	ap := applier{s: &s, ps: &ps, ua: &ps, x: &x, rem: 16, vw: 8, vh: 6, arena: nil}
+	if offscreen {
+		ap.rem = 10
+	}
 	if env != nil {
 		ap.families, ap.builtin, ap.vw, ap.vh = env.Families, env.Builtin, env.Width, env.Height
 	}
 	r := reader{mem: a.Memory(), t: t}
 	if !ap.font(&r) || !r.done() {
 		return s, 0, false
+	}
+	if offscreen && relativeSize(a.Memory(), t[:min(ap.famAt, len(t))]) {
+		s.Size = 0
 	}
 	family = len(src)
 	if ap.famAt < len(t) {
@@ -102,4 +119,27 @@ func CanvasFont(a *pagemem.Arena, src string, parent *Style, env *Env) (s Style,
 		}
 	}
 	return s, family, true
+}
+
+// relativeSize reports whether the font shorthand tokens t, those before
+// its families, size the font by a percentage, larger or smaller, rather
+// than a percentage after a slash giving the line height.
+func relativeSize(m *pagemem.Memory, t []css.Token) bool {
+	slash := false
+	for _, k := range t {
+		switch {
+		case k.Kind == css.Whitespace:
+			continue
+		case k.Kind == css.Percentage:
+			if !slash {
+				return true
+			}
+		case k.Kind == css.Ident:
+			if v := css.Text(m, &k); equalFold(v, "larger") || equalFold(v, "smaller") {
+				return true
+			}
+		}
+		slash = k.Kind == css.Delim && k.Ref == '/'
+	}
+	return false
 }

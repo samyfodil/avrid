@@ -201,13 +201,14 @@ function texImage(c, op, target, level, x, y, format, a) {
 		glCall(c, op, target, level, x, y, format, type, w, hgt, 'data', pixels ?? null);
 		return;
 	}
-	const [, type, src] = a;
+	let [, type, src] = a;
 	if (!texType(c, type, format) || !src) return;
 	const what = op === 'texImage' ? 'texImage2D' : 'texSubImage2D';
 	const crossOrigin = msg => new g.DOMException(`Failed to execute '${what}' on 'WebGLRenderingContext': ${msg}`, 'SecurityError');
 	if (src instanceof g.HTMLImageElement && h.cvImageSize('image', api.ref(src))?.[2] === false)
 		throw crossOrigin('The image element contains cross-origin data, and may not be loaded.');
-	if (src instanceof g.HTMLCanvasElement && shared.taintedCanvas?.(src)) throw crossOrigin('Tainted canvases may not be loaded.');
+	if ((src instanceof g.HTMLCanvasElement || shared.offscreenOf?.(src)) && shared.taintedCanvas?.(src)) throw crossOrigin('Tainted canvases may not be loaded.');
+	src = shared.offscreenOf?.(src) ?? src;
 	if (g.ImageBitmap && src instanceof g.ImageBitmap && shared.bitmapOf?.(src)?.tainted)
 		throw crossOrigin('The ImageBitmap contains cross-origin data, and may not be loaded.');
 	if (src instanceof g.ImageData) {
@@ -227,10 +228,10 @@ function texImage(c, op, target, level, x, y, format, a) {
 	}
 }
 class WebGLRenderingContext {
-	constructor(t, canvas, attrs) {
+	constructor(t, canvas, attrs, shown) {
 		if (t !== token) api.illegal('WebGLRenderingContext');
 		states.set(this, {
-			canvas, ref: api.ref(canvas), attrs, buffers: { [E.ARRAY_BUFFER]: null, [E.ELEMENT_ARRAY_BUFFER]: null },
+			canvas: shown, ref: api.ref(canvas), attrs, buffers: { [E.ARRAY_BUFFER]: null, [E.ELEMENT_ARRAY_BUFFER]: null },
 			program: null, textures: [], cubes: [], unit: 0, clearColor: [0, 0, 0, 0], clearDepth: 1, viewport: null, scissor: null,
 			depthFunc: E.LESS, depthMask: true, colorMask: [true, true, true, true], blend: [E.ONE, E.ZERO, E.ONE, E.ZERO],
 			blendEq: [E.FUNC_ADD, E.FUNC_ADD], cullFace: E.BACK, frontFace: E.CCW, flipY: false, premul: false,
@@ -665,8 +666,10 @@ for (const [k, v] of Object.entries(E)) {
 }
 Object.defineProperty(WebGLRenderingContext.prototype, Symbol.toStringTag, { configurable: true, value: 'WebGLRenderingContext' });
 
+// webgl is canvas's context, made on first use, which gives shown, an
+// OffscreenCanvas drawing into canvas, as its canvas.
 shared.webglOf = canvas => contexts.get(canvas);
-shared.webgl = (canvas, attrs) => {
+shared.webgl = (canvas, attrs, shown = canvas) => {
 	let c = contexts.get(canvas);
 	if (c) return c;
 	const a = {
@@ -677,7 +680,7 @@ shared.webgl = (canvas, attrs) => {
 	};
 	for (const k of ['alpha', 'antialias', 'depth', 'premultipliedAlpha', 'preserveDrawingBuffer', 'stencil']) a[k] = !!a[k];
 	if (!h.gl(api.ref(canvas), 'new', a.alpha, a.depth, a.stencil, a.antialias, a.premultipliedAlpha, a.preserveDrawingBuffer)) return null;
-	c = new WebGLRenderingContext(token, canvas, a);
+	c = new WebGLRenderingContext(token, canvas, a, shown);
 	contexts.set(canvas, c);
 	return c;
 };

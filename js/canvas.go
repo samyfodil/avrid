@@ -103,6 +103,12 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		r.page.NodeOf(u32(c, 0)).ResetCanvas()
 		return nothing()
 	})
+	set("cvClear", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if cx := ctx(c); cx != nil {
+			cx.Surface().Clear()
+		}
+		return nothing()
+	})
 	set("cvReset", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if cx := ctx(c); cx != nil {
 			cx.ResetAll()
@@ -237,7 +243,11 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		return nothing()
 	})
 	set("cvFont", func(c wjs.FunctionCall) (wjs.Value, error) {
-		f, valid := r.page.CanvasFont(c.Argument(1).String())
+		font := r.page.CanvasFont
+		if c.Argument(2).ToBoolean() {
+			font = r.page.OffscreenCanvasFont
+		}
+		f, valid := font(c.Argument(1).String())
 		if !valid {
 			return r.val(nil), nil
 		}

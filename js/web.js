@@ -409,11 +409,12 @@ function serialize(o) {
 	if (i >= 0) return ['MessagePort', i];
 	const j = x ? x.streams.indexOf(o) : -1;
 	if (j >= 0) return [shared.streamKind(o), x.sent[j].ports.map(p => x.ports.indexOf(p))];
+	if (x && x.canvases.includes(o)) return ['OffscreenCanvas', shared.offscreenWire(o)];
 	for (const w of sameVM.values()) if (w === o) throw cloneError('[object Window] could not be cloned.');
 	// One of a serializable interface its writer did not take, or a port
 	// that is not one, was not made by the platform.
 	const name = interfaceName(o);
-	if (name === '' || (name === 'MessagePort' ? !ports.has(o) : readers.has(name))) return undefined;
+	if (name === '' || (name === 'MessagePort' ? !ports.has(o) : readers.has(name) && !transferOnly.has(name))) return undefined;
 	if (transferOnly.has(name)) throw cloneError(`A${/^[AEIOU]/.test(name) ? 'n' : ''} ${name} could not be cloned because it was not transferred.`);
 	throw cloneError(`${name} object could not be cloned.`);
 }
@@ -441,10 +442,10 @@ function failedClone(e, op, iface) {
 }
 
 // transferList is the transfer of a message op on iface posts, checked:
-// its ArrayBuffers, its ports, none from, its streams and its
-// ImageBitmaps. member names the dictionary that held it.
+// its ArrayBuffers, its ports, none from, its streams, its ImageBitmaps
+// and its OffscreenCanvases. member names the dictionary that held it.
 function transferList(t, op, iface, from = null, member = '') {
-	const none = { buffers: [], ports: [], bitmaps: [], streams: [] };
+	const none = { buffers: [], ports: [], bitmaps: [], streams: [], canvases: [] };
 	if (t === undefined) return none;
 	const failed = `Failed to execute '${op}' on '${iface}': ${member && `Failed to read the 'transfer' property from '${member}': `}`;
 	if (t === null || typeof t !== 'object' && typeof t !== 'function' || typeof t[Symbol.iterator] !== 'function')
@@ -472,6 +473,12 @@ function transferList(t, op, iface, from = null, member = '') {
 		} else if (bitmapOf?.(v)) {
 			if (none.bitmaps.includes(v)) throw cloneError(`${at}ImageBitmap at index ${i} is a duplicate of an earlier ImageBitmap.`);
 			none.bitmaps.push(v);
+		} else if (shared.offscreenSent?.(v)) {
+			const sent = shared.offscreenSent(v);
+			if (none.canvases.includes(v)) throw cloneError(`${at}OffscreenCanvas at index ${i} is a duplicate of an earlier OffscreenCanvas.`);
+			if (sent === 'detached') throw cloneError(`${at}An OffscreenCanvas could not be transferred because it was detached.`);
+			if (sent === 'context') throw new DOMException(`${at}An OffscreenCanvas could not be transferred because it had a rendering context.`, 'InvalidStateError');
+			none.canvases.push(v);
 		} else throw cloneError(`${at}Value at index ${i} does not have a transferable type.`);
 	});
 	return none;
@@ -482,7 +489,7 @@ function transferList(t, op, iface, from = null, member = '') {
 // once the message has moved.
 function transferSet(t) {
 	const sent = t.streams.map(o => shared.sendStream(o));
-	return { ports: [...t.ports, ...sent.flatMap(x => x.ports)], streams: t.streams, sent, moved: [] };
+	return { ports: [...t.ports, ...sent.flatMap(x => x.ports)], streams: t.streams, canvases: t.canvases, sent, moved: [] };
 }
 const started = x => {
 	for (const s of x.sent) s.start();
@@ -498,6 +505,7 @@ function cloneWith(v, t) {
 		const data = h.clone(v, t.buffers);
 		const ps = x.ports.map((p, i) => x.moved[i] ?? adopt(p));
 		for (const b of t.bitmaps) b.close();
+		for (const c of t.canvases) shared.offscreenMoved(c);
 		started(x);
 		return [data, ps.slice(0, t.ports.length)];
 	} finally {
@@ -515,6 +523,7 @@ function sendAway(msg, t, post) {
 	try {
 		post([msg, t.ports.length], t.buffers, () => moved(x.ports));
 		for (const b of t.bitmaps) b.close();
+		for (const c of t.canvases) shared.offscreenMoved(c);
 		started(x);
 	} finally {
 		clones.transferring = was;
@@ -3629,6 +3638,7 @@ defineAll(g.HTMLCanvasElement.prototype, {
 		return load('canvas').getContext(this, String(type), attrs);
 	},
 	toDataURL(type = undefined, quality = undefined) { return load('canvas').toDataURL(this, type, quality); },
+	transferControlToOffscreen() { return load('canvas').transferControl(this); },
 	toBlob(cb, type = undefined, quality = undefined) {
 		if (typeof cb !== 'function') throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': The callback provided as parameter 1 is not a function.");
 		const url = load('canvas').toDataURL(this, type, quality, 'toBlob');
@@ -3648,7 +3658,11 @@ for (const [p, d] of [['width', 300], ['height', 150]])
 			const v = parseInt(this.getAttribute(p), 10);
 			return v >= 0 ? v : d;
 		},
-		set [p](v) { this.setAttribute(p, String(v >>> 0)); },
+		set [p](v) {
+			if (modules.has('canvas') && load('canvas').placeheld(this))
+				throw new DOMException(`Failed to set the '${p}' property on 'HTMLCanvasElement': Cannot resize canvas after call to transferControlToOffscreen().`, 'InvalidStateError');
+			this.setAttribute(p, String(v >>> 0));
+		},
 	}));
 
 // ── observers ───────────────────────────────────────────────────────────
@@ -4974,8 +4988,8 @@ class Worker extends EventTarget {
 		try {
 			if (this.#go) {
 				// Go takes data: what moves with a message stays here.
-				if (t.ports.length || t.streams.length || t.bitmaps.length)
-					throw cloneError('A Go worker takes no MessagePort, stream or ImageBitmap.');
+				if (t.ports.length || t.streams.length || t.bitmaps.length || t.canvases.length)
+					throw cloneError('A Go worker takes no MessagePort, stream, ImageBitmap or OffscreenCanvas.');
 				sendAway(msg, t, (m, b) => h.postGo(this.#id, m, b));
 			} else sendAway(msg, t, (m, b, move) => h.postWorker(this.#id, m, b, move));
 		} catch (e) {

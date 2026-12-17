@@ -4,7 +4,7 @@
 'use strict';
 const { DOMException, accessors } = api;
 const token = Symbol();
-const C2D = 'CanvasRenderingContext2D';
+const C2D = 'CanvasRenderingContext2D', OC2D = 'OffscreenCanvasRenderingContext2D';
 
 const fail = (what, iface, msg) => `Failed to execute '${what}' on '${iface}': ${msg}`;
 function need(n, args, what, iface = C2D) {
@@ -279,29 +279,38 @@ const imageTypes = '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or H
 // source is image o as the host takes it, [kind, value, w, h, tainted],
 // or null if it has nothing to draw yet; it throws for what is no image,
 // and for an image whose load failed, which the HTML standard calls broken.
-function source(o, what) {
+function source(o, what, iface = C2D) {
+	const off = offs.get(o);
+	if (off) {
+		if (off.detached) throw new DOMException(fail(what, iface, 'The image source is detached.'), 'InvalidStateError');
+		const w = off.el.width, hgt = off.el.height;
+		if (!w || !hgt) throw new DOMException(fail(what, iface, 'The image argument is an OffscreenCanvas element with a width or height of 0.'), 'InvalidStateError');
+		// One with no context yet is transparent.
+		if (!off.kind) return ['data', new Uint8ClampedArray(4 * w * hgt), w, hgt, false];
+		return ['canvas', api.ref(off.el), w, hgt, tainted.has(o)];
+	}
 	if (o instanceof g.HTMLCanvasElement) {
 		const w = o.width, hgt = o.height;
-		if (!w || !hgt) throw new DOMException(fail(what, C2D, 'The image argument is a canvas element with a width or height of 0.'), 'InvalidStateError');
-		contextFor(o);
-		return ['canvas', api.ref(o), w, hgt, tainted.has(o)];
+		if (!w || !hgt) throw new DOMException(fail(what, iface, 'The image argument is a canvas element with a width or height of 0.'), 'InvalidStateError');
+		// A placeholder's is the OffscreenCanvas's that draws into it.
+		return ['canvas', api.ref(o), w, hgt, tainted.has(contextFor(o)?.[CTX].canvas ?? o)];
 	}
 	if (o instanceof g.HTMLImageElement) {
 		const s = h.cvImageSize('image', api.ref(o));
 		if (s === 'pending') return null;
 		if (!s && (o.getAttribute('src') || o.getAttribute('srcset'))) {
-			if (what === 'createPattern') throw new DOMException(fail(what, C2D, "Source image is in the 'broken' state."), 'InvalidStateError');
-			throw new DOMException(fail(what, what === 'createImageBitmap' ? 'Window' : C2D, "The HTMLImageElement provided is in the 'broken' state."), 'InvalidStateError');
+			if (what === 'createPattern') throw new DOMException(fail(what, iface, "Source image is in the 'broken' state."), 'InvalidStateError');
+			throw new DOMException(fail(what, what === 'createImageBitmap' ? 'Window' : iface, "The HTMLImageElement provided is in the 'broken' state."), 'InvalidStateError');
 		}
 		return s ? ['image', api.ref(o), s[0], s[1], !s[2]] : null;
 	}
 	if (o instanceof ImageBitmap) {
 		const b = bitmaps.get(o);
-		if (!b) throw new DOMException(fail(what, C2D, 'The image source is detached.'), 'InvalidStateError');
+		if (!b) throw new DOMException(fail(what, iface, 'The image source is detached.'), 'InvalidStateError');
 		return ['data', b.data, b.width, b.height, !!b.tainted];
 	}
 	if ((g.HTMLVideoElement && o instanceof g.HTMLVideoElement) || (g.SVGImageElement && o instanceof g.SVGImageElement)) return null;
-	throw new TypeError(fail(what, C2D, `The provided value is not of type '${imageTypes}'.`));
+	throw new TypeError(fail(what, iface, `The provided value is not of type '${imageTypes}'.`));
 }
 
 const bitmaps = new WeakMap();
@@ -322,21 +331,19 @@ const PATH = Symbol();
 // The path operations of Path2D and the context: ids gives the context's
 // number, 0 for a Path2D, and the path's, 0 for the context's own.
 function pathOps(proto, iface, ids) {
-	const op = (name, n) =>
-		Object.defineProperty(proto, name, {
-			configurable: true,
-			writable: true,
-			enumerable: true,
-			value: {
-				[name](...args) {
-					need(n, args, name, iface);
-					const v = args.slice(0, n).map(Number);
-					const [c, p] = ids(this);
-					if (!h.cvPath(c, p, name, ...v, name === 'arc' ? !!args[5] : name === 'ellipse' ? !!args[7] : undefined))
-						throw new DOMException(fail(name, iface, radiusMessage(name, v)), 'IndexSizeError');
-				},
-			}[name],
-		});
+	const op = (name, n) => {
+		const f = {
+			[name](...args) {
+				need(n, args, name, iface);
+				const v = args.slice(0, n).map(Number);
+				const [c, p] = ids(this);
+				if (!h.cvPath(c, p, name, ...v, name === 'arc' ? !!args[5] : name === 'ellipse' ? !!args[7] : undefined))
+					throw new DOMException(fail(name, iface, radiusMessage(name, v)), 'IndexSizeError');
+			},
+		}[name];
+		Object.defineProperty(f, 'length', { configurable: true, value: n });
+		Object.defineProperty(proto, name, { configurable: true, writable: true, enumerable: true, value: f });
+	};
 	op('closePath', 0);
 	op('moveTo', 2);
 	op('lineTo', 2);
@@ -428,25 +435,29 @@ const defaults = () => ({
 	wordSpacing: '0px', lang: 'inherit',
 });
 
+// state is a 2D context's own: the canvas its canvas attribute gives, el
+// the canvas element whose bitmap it draws into, and iface its interface.
+const state = (canvas, el, iface, attrs) =>
+	({ canvas, id: api.ref(el), iface, readsOften: !!attrs?.willReadFrequently, st: defaults(), stack: [] });
 const contexts = new WeakMap();
-function contextFor(canvas) {
+function contextFor(canvas, attrs) {
 	let c = contexts.get(canvas);
 	if (!c) {
 		if (!h.cvNew(api.ref(canvas))) return null;
-		c = new CanvasRenderingContext2D(token, canvas);
+		c = new CanvasRenderingContext2D(token, canvas, attrs);
 		contexts.set(canvas, c);
 	}
 	return c;
 }
 
 class CanvasRenderingContext2D {
-	constructor(t, canvas) {
+	constructor(t, canvas, attrs) {
 		if (t !== token) throw new TypeError("Failed to construct 'CanvasRenderingContext2D': Illegal constructor");
-		this[CTX] = { canvas, id: api.ref(canvas), st: defaults(), stack: [] };
+		this[CTX] = state(canvas, canvas, C2D, attrs);
 	}
 	get canvas() { return this[CTX].canvas; }
 	getContextAttributes() {
-		return { alpha: true, colorSpace: 'srgb', colorType: 'unorm8', desynchronized: false, toneMapping: { mode: 'standard' }, willReadFrequently: false };
+		return { alpha: true, colorSpace: 'srgb', colorType: 'unorm8', desynchronized: false, toneMapping: { mode: 'standard' }, willReadFrequently: this[CTX].readsOften };
 	}
 	isContextLost() { return false; }
 	save() {
@@ -467,45 +478,45 @@ class CanvasRenderingContext2D {
 		h.cvReset(c.id);
 	}
 	// Transforms.
-	scale(x, y) { need(2, arguments, 'scale'); h.cvTransform(this[CTX].id, 'scale', +x, +y); }
-	rotate(a) { need(1, arguments, 'rotate'); h.cvTransform(this[CTX].id, 'rotate', +a); }
-	translate(x, y) { need(2, arguments, 'translate'); h.cvTransform(this[CTX].id, 'translate', +x, +y); }
-	transform(a, b, c, d, e, f) { need(6, arguments, 'transform'); h.cvTransform(this[CTX].id, 'transform', +a, +b, +c, +d, +e, +f); }
+	scale(x, y) { need(2, arguments, 'scale', this[CTX].iface); h.cvTransform(this[CTX].id, 'scale', +x, +y); }
+	rotate(a) { need(1, arguments, 'rotate', this[CTX].iface); h.cvTransform(this[CTX].id, 'rotate', +a); }
+	translate(x, y) { need(2, arguments, 'translate', this[CTX].iface); h.cvTransform(this[CTX].id, 'translate', +x, +y); }
+	transform(a, b, c, d, e, f) { need(6, arguments, 'transform', this[CTX].iface); h.cvTransform(this[CTX].id, 'transform', +a, +b, +c, +d, +e, +f); }
 	setTransform(a, b, c, d, e, f) {
 		if (arguments.length <= 1) {
-			const v = fromInit(a, ['setTransform', C2D]);
+			const v = fromInit(a, ['setTransform', this[CTX].iface]);
 			h.cvTransform(this[CTX].id, 'set', v[0], v[1], v[4], v[5], v[12], v[13]);
 			return;
 		}
-		need(6, arguments, 'setTransform');
+		need(6, arguments, 'setTransform', this[CTX].iface);
 		h.cvTransform(this[CTX].id, 'set', +a, +b, +c, +d, +e, +f);
 	}
 	resetTransform() { h.cvTransform(this[CTX].id, 'set', 1, 0, 0, 1, 0, 0); }
 	getTransform() { return new DOMMatrix(h.cvGetTransform(this[CTX].id)); }
 	// Styles.
 	createLinearGradient(x0, y0, x1, y1) {
-		need(4, arguments, 'createLinearGradient');
-		const v = finiteArgs('createLinearGradient', [x0, y0, x1, y1]);
+		need(4, arguments, 'createLinearGradient', this[CTX].iface);
+		const v = finiteArgs('createLinearGradient', [x0, y0, x1, y1], this[CTX].iface);
 		return new CanvasGradient(token, h.cvGradient('linear', v[0], v[1], 0, v[2], v[3], 0));
 	}
 	createRadialGradient(x0, y0, r0, x1, y1, r1) {
-		need(6, arguments, 'createRadialGradient');
-		const v = finiteArgs('createRadialGradient', [x0, y0, r0, x1, y1, r1]);
+		need(6, arguments, 'createRadialGradient', this[CTX].iface);
+		const v = finiteArgs('createRadialGradient', [x0, y0, r0, x1, y1, r1], this[CTX].iface);
 		if (v[2] < 0 || v[5] < 0)
-			throw new DOMException(fail('createRadialGradient', C2D, `The ${v[2] < 0 ? 'r0' : 'r1'} provided is less than 0.`), 'IndexSizeError');
+			throw new DOMException(fail('createRadialGradient', this[CTX].iface, `The ${v[2] < 0 ? 'r0' : 'r1'} provided is less than 0.`), 'IndexSizeError');
 		return new CanvasGradient(token, h.cvGradient('radial', ...v));
 	}
 	createConicGradient(a, x, y) {
-		need(3, arguments, 'createConicGradient');
-		const v = finiteArgs('createConicGradient', [a, x, y]);
+		need(3, arguments, 'createConicGradient', this[CTX].iface);
+		const v = finiteArgs('createConicGradient', [a, x, y], this[CTX].iface);
 		return new CanvasGradient(token, h.cvGradient('conic', v[1], v[2], v[0], 0, 0, 0));
 	}
 	createPattern(img, rep) {
-		need(2, arguments, 'createPattern');
-		const s = source(img, 'createPattern');
+		need(2, arguments, 'createPattern', this[CTX].iface);
+		const s = source(img, 'createPattern', this[CTX].iface);
 		rep = rep === null ? '' : String(rep);
 		if (!['', 'repeat', 'repeat-x', 'repeat-y', 'no-repeat'].includes(rep))
-			throw new DOMException(fail('createPattern', C2D, `The provided type ('${rep}') is not one of 'repeat', 'no-repeat', 'repeat-x', or 'repeat-y'.`), 'SyntaxError');
+			throw new DOMException(fail('createPattern', this[CTX].iface, `The provided type ('${rep}') is not one of 'repeat', 'no-repeat', 'repeat-x', or 'repeat-y'.`), 'SyntaxError');
 		if (!s) return null;
 		const id = h.cvPattern(s[0], s[1], rep, s[2], s[3]);
 		if (id <= 0) return null;
@@ -514,34 +525,34 @@ class CanvasRenderingContext2D {
 		return p;
 	}
 	// Rectangles.
-	clearRect(x, y, w, hgt) { need(4, arguments, 'clearRect'); h.cvDraw(this[CTX].id, 'clearRect', +x, +y, +w, +hgt); }
-	fillRect(x, y, w, hgt) { need(4, arguments, 'fillRect'); h.cvDraw(this[CTX].id, 'fillRect', +x, +y, +w, +hgt); }
-	strokeRect(x, y, w, hgt) { need(4, arguments, 'strokeRect'); h.cvDraw(this[CTX].id, 'strokeRect', +x, +y, +w, +hgt); }
+	clearRect(x, y, w, hgt) { need(4, arguments, 'clearRect', this[CTX].iface); h.cvDraw(this[CTX].id, 'clearRect', +x, +y, +w, +hgt); }
+	fillRect(x, y, w, hgt) { need(4, arguments, 'fillRect', this[CTX].iface); h.cvDraw(this[CTX].id, 'fillRect', +x, +y, +w, +hgt); }
+	strokeRect(x, y, w, hgt) { need(4, arguments, 'strokeRect', this[CTX].iface); h.cvDraw(this[CTX].id, 'strokeRect', +x, +y, +w, +hgt); }
 	// Paths.
 	beginPath() { h.cvBegin(this[CTX].id); }
 	fill(a, b) {
-		const [p, r] = pathArgs(a, b, 'fill');
+		const [p, r] = pathArgs(a, b, 'fill', this[CTX].iface);
 		h.cvDraw(this[CTX].id, 'fill', p, r);
 	}
 	stroke(p) {
-		h.cvDraw(this[CTX].id, 'stroke', p === undefined ? 0 : pathOf(p, 'stroke'));
+		h.cvDraw(this[CTX].id, 'stroke', p === undefined ? 0 : pathOf(p, 'stroke', this[CTX].iface));
 	}
 	clip(a, b) {
-		const [p, r] = pathArgs(a, b, 'clip');
+		const [p, r] = pathArgs(a, b, 'clip', this[CTX].iface);
 		h.cvDraw(this[CTX].id, 'clip', p, r);
 	}
 	isPointInPath(a, b, c, d) {
-		need(2, arguments, 'isPointInPath');
+		need(2, arguments, 'isPointInPath', this[CTX].iface);
 		if (a instanceof Path2D) {
-			need(3, arguments, 'isPointInPath');
-			return h.cvHit(this[CTX].id, 'path', a[PATH], +b, +c, fillRule(d, 'isPointInPath'));
+			need(3, arguments, 'isPointInPath', this[CTX].iface);
+			return h.cvHit(this[CTX].id, 'path', a[PATH], +b, +c, fillRule(d, 'isPointInPath', this[CTX].iface));
 		}
-		return h.cvHit(this[CTX].id, 'path', 0, +a, +b, fillRule(c, 'isPointInPath'));
+		return h.cvHit(this[CTX].id, 'path', 0, +a, +b, fillRule(c, 'isPointInPath', this[CTX].iface));
 	}
 	isPointInStroke(a, b, c) {
-		need(2, arguments, 'isPointInStroke');
+		need(2, arguments, 'isPointInStroke', this[CTX].iface);
 		if (a instanceof Path2D) {
-			need(3, arguments, 'isPointInStroke');
+			need(3, arguments, 'isPointInStroke', this[CTX].iface);
 			return h.cvHit(this[CTX].id, 'stroke', a[PATH], +b, +c);
 		}
 		return h.cvHit(this[CTX].id, 'stroke', 0, +a, +b);
@@ -549,22 +560,22 @@ class CanvasRenderingContext2D {
 	drawFocusIfNeeded() {}
 	// Text.
 	fillText(text, x, y, maxWidth) {
-		need(3, arguments, 'fillText');
+		need(3, arguments, 'fillText', this[CTX].iface);
 		h.cvDraw(this[CTX].id, 'fillText', String(text), +x, +y, maxWidth === undefined ? undefined : +maxWidth);
 	}
 	strokeText(text, x, y, maxWidth) {
-		need(3, arguments, 'strokeText');
+		need(3, arguments, 'strokeText', this[CTX].iface);
 		h.cvDraw(this[CTX].id, 'strokeText', String(text), +x, +y, maxWidth === undefined ? undefined : +maxWidth);
 	}
 	measureText(text) {
-		need(1, arguments, 'measureText');
+		need(1, arguments, 'measureText', this[CTX].iface);
 		return new TextMetrics(token, h.cvMeasure(this[CTX].id, String(text)) || new Array(12).fill(0));
 	}
 	// Lines.
 	setLineDash(segments) {
-		need(1, arguments, 'setLineDash');
+		need(1, arguments, 'setLineDash', this[CTX].iface);
 		if (segments === null || typeof segments !== 'object' || typeof segments[Symbol.iterator] !== 'function')
-			throw new TypeError(fail('setLineDash', C2D, 'The provided value cannot be converted to a sequence.'));
+			throw new TypeError(fail('setLineDash', this[CTX].iface, 'The provided value cannot be converted to a sequence.'));
 		const v = Array.from(segments, Number);
 		if (v.some(x => !Number.isFinite(x) || x < 0)) return;
 		const c = this[CTX];
@@ -574,10 +585,10 @@ class CanvasRenderingContext2D {
 	getLineDash() { return this[CTX].st.dash.slice(); }
 	// Images.
 	drawImage(img, ...a) {
-		need(3, arguments, 'drawImage');
+		need(3, arguments, 'drawImage', this[CTX].iface);
 		if (arguments.length !== 3 && arguments.length !== 5 && arguments.length !== 9)
-			throw new TypeError(fail('drawImage', C2D, 'Overload resolution failed.'));
-		const s = source(img, 'drawImage');
+			throw new TypeError(fail('drawImage', this[CTX].iface, 'Overload resolution failed.'));
+		const s = source(img, 'drawImage', this[CTX].iface);
 		if (!s) return;
 		const v = a.map(Number);
 		let r;
@@ -591,31 +602,31 @@ class CanvasRenderingContext2D {
 		h.cvDrawImage(this[CTX].id, s[0], s[1], ...r, s[2], s[3]);
 	}
 	createImageData(a, b) {
-		need(1, arguments, 'createImageData');
+		need(1, arguments, 'createImageData', this[CTX].iface);
 		if (a instanceof ImageData) return new ImageData(a.width, a.height);
-		need(2, arguments, 'createImageData');
+		need(2, arguments, 'createImageData', this[CTX].iface);
 		const w = Math.abs(Math.trunc(+a)), hgt = Math.abs(Math.trunc(+b));
-		if (!w) throw new DOMException(fail('createImageData', C2D, 'The source width is 0.'), 'IndexSizeError');
-		if (!hgt) throw new DOMException(fail('createImageData', C2D, 'The source height is 0.'), 'IndexSizeError');
+		if (!w) throw new DOMException(fail('createImageData', this[CTX].iface, 'The source width is 0.'), 'IndexSizeError');
+		if (!hgt) throw new DOMException(fail('createImageData', this[CTX].iface, 'The source height is 0.'), 'IndexSizeError');
 		return new ImageData(w, hgt);
 	}
 	getImageData(x, y, w, hgt) {
-		need(4, arguments, 'getImageData');
+		need(4, arguments, 'getImageData', this[CTX].iface);
 		[x, y, w, hgt] = [x, y, w, hgt].map(v => Math.trunc(+v) || 0);
-		if (tainted.has(this[CTX].canvas)) throw new DOMException(fail('getImageData', C2D, 'The canvas has been tainted by cross-origin data.'), 'SecurityError');
-		if (!w) throw new DOMException(fail('getImageData', C2D, 'The source width is 0.'), 'IndexSizeError');
-		if (!hgt) throw new DOMException(fail('getImageData', C2D, 'The source height is 0.'), 'IndexSizeError');
+		if (tainted.has(this[CTX].canvas)) throw new DOMException(fail('getImageData', this[CTX].iface, 'The canvas has been tainted by cross-origin data.'), 'SecurityError');
+		if (!w) throw new DOMException(fail('getImageData', this[CTX].iface, 'The source width is 0.'), 'IndexSizeError');
+		if (!hgt) throw new DOMException(fail('getImageData', this[CTX].iface, 'The source height is 0.'), 'IndexSizeError');
 		if (w < 0) (x += w), (w = -w);
 		if (hgt < 0) (y += hgt), (hgt = -hgt);
-		if (w * hgt * 4 > 2 ** 31) throw new RangeError(fail('getImageData', C2D, 'Out of memory at ImageData creation.'));
+		if (w * hgt * 4 > 2 ** 31) throw new RangeError(fail('getImageData', this[CTX].iface, 'Out of memory at ImageData creation.'));
 		const buf = h.cvGetImageData(this[CTX].id, x, y, w, hgt);
 		return new ImageData(w, hgt, token, new Uint8ClampedArray(buf));
 	}
 	putImageData(d, dx, dy, x = 0, y = 0, w, hgt) {
-		need(3, arguments, 'putImageData');
-		if (!(d instanceof ImageData)) throw new TypeError(fail('putImageData', C2D, "parameter 1 is not of type 'ImageData'."));
+		need(3, arguments, 'putImageData', this[CTX].iface);
+		if (!(d instanceof ImageData)) throw new TypeError(fail('putImageData', this[CTX].iface, "parameter 1 is not of type 'ImageData'."));
 		if (arguments.length !== 3 && arguments.length !== 7)
-			throw new TypeError(fail('putImageData', C2D, 'Overload resolution failed.'));
+			throw new TypeError(fail('putImageData', this[CTX].iface, 'Overload resolution failed.'));
 		if (w === undefined) (w = d.width), (hgt = d.height);
 		const v = [dx, dy, x, y, w, hgt].map(Number);
 		if (!v.every(Number.isFinite)) return;
@@ -624,27 +635,31 @@ class CanvasRenderingContext2D {
 	}
 }
 pathOps(CanvasRenderingContext2D.prototype, C2D, c => [c[CTX].id, 0]);
+// The lengths Chrome's bindings give the methods whose parameters do not.
+for (const [k, n] of Object.entries({ clip: 0, createImageData: 1, drawImage: 3, fill: 0, fillText: 3, isPointInPath: 2, isPointInStroke: 2,
+	setTransform: 0, stroke: 0, strokeText: 3 }))
+	Object.defineProperty(CanvasRenderingContext2D.prototype[k], 'length', { configurable: true, value: n });
 
-function finiteArgs(what, args) {
+function finiteArgs(what, args, iface = C2D) {
 	const v = args.map(Number);
-	if (!v.every(Number.isFinite)) throw new TypeError(fail(what, C2D, 'The provided double value is non-finite.'));
+	if (!v.every(Number.isFinite)) throw new TypeError(fail(what, iface, 'The provided double value is non-finite.'));
 	return v;
 }
-function fillRule(r, what) {
+function fillRule(r, what, iface = C2D) {
 	if (r === undefined) return 'nonzero';
 	r = String(r);
 	if (r !== 'nonzero' && r !== 'evenodd')
-		throw new TypeError(fail(what, C2D, `The provided value '${r}' is not a valid enum value of type CanvasFillRule.`));
+		throw new TypeError(fail(what, iface, `The provided value '${r}' is not a valid enum value of type CanvasFillRule.`));
 	return r;
 }
-function pathOf(p, what) {
-	if (!(p instanceof Path2D)) throw new TypeError(fail(what, C2D, "parameter 1 is not of type 'Path2D'."));
+function pathOf(p, what, iface = C2D) {
+	if (!(p instanceof Path2D)) throw new TypeError(fail(what, iface, "parameter 1 is not of type 'Path2D'."));
 	return p[PATH];
 }
-function pathArgs(a, b, what) {
-	if (a instanceof Path2D) return [a[PATH], fillRule(b, what)];
-	if (a !== undefined && typeof a === 'object' && a !== null) throw new TypeError(fail(what, C2D, "parameter 1 is not of type 'Path2D'."));
-	return [0, fillRule(a, what)];
+function pathArgs(a, b, what, iface = C2D) {
+	if (a instanceof Path2D) return [a[PATH], fillRule(b, what, iface)];
+	if (a !== undefined && typeof a === 'object' && a !== null) throw new TypeError(fail(what, iface, "parameter 1 is not of type 'Path2D'."));
+	return [0, fillRule(a, what, iface)];
 }
 
 // Properties.
@@ -678,7 +693,7 @@ const props = {
 	font: accessors({
 		set font(v) {
 			const c = this[CTX];
-			const f = h.cvFont(c.id, String(v));
+			const f = h.cvFont(c.id, String(v), c.iface === OC2D);
 			if (f !== null) c.st.font = f;
 		},
 	}),
@@ -746,11 +761,183 @@ function spacing(ctx, k, v) {
 for (const c of [CanvasRenderingContext2D, Path2D, CanvasGradient, CanvasPattern, ImageData, TextMetrics, DOMMatrix, DOMMatrixReadOnly, ImageBitmap])
 	Object.defineProperty(c.prototype, Symbol.toStringTag, { configurable: true, value: c.name });
 
+// ── OffscreenCanvas ─────────────────────────────────────────────────────
+
+const OCV = 'OffscreenCanvas';
+class OffscreenCanvasRenderingContext2D {
+	constructor(t, canvas, el, attrs) {
+		if (t !== token) throw new TypeError(`Failed to construct '${OC2D}': Illegal constructor`);
+		this[CTX] = state(canvas, el, OC2D, attrs);
+	}
+}
+// It is the 2D context but for drawFocusIfNeeded, which needs an element.
+for (const k of Reflect.ownKeys(CanvasRenderingContext2D.prototype))
+	if (k !== 'constructor' && k !== 'drawFocusIfNeeded')
+		Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, k, Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, k));
+pathOps(OffscreenCanvasRenderingContext2D.prototype, OC2D, c => [c[CTX].id, 0]);
+Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, Symbol.toStringTag, { configurable: true, value: OC2D });
+
+// ulong is v as an [EnforceRange] unsigned long, or the TypeError of at.
+function ulong(v, at) {
+	const n = Number(v);
+	if (!Number.isFinite(n)) throw new TypeError(`${at}: Value is not of type 'unsigned long'.`);
+	const i = Math.trunc(n);
+	if (i < 0 || i > 0xffffffff) throw new TypeError(`${at}: Value is outside the 'unsigned long' value range.`);
+	return i;
+}
+// backing is a w×hgt canvas element of the document, out of its tree,
+// for an OffscreenCanvas or a copy to draw into.
+function backing(w, hgt) {
+	const el = api.document.createElement('canvas');
+	el.setAttribute('width', String(w));
+	el.setAttribute('height', String(hgt));
+	return el;
+}
+
+// An OffscreenCanvas draws into the bitmap of el, a canvas element out of
+// the document's tree, or the placeholder canvas whose control it took,
+// whose bitmap the page shows. kind is the context it has, if any.
+const offs = new WeakMap();
+const own = o => {
+	const s = offs.get(o);
+	if (!s) throw new TypeError('Illegal invocation');
+	return s;
+};
+const kinds = ['2d', 'webgl', 'webgl2', 'bitmaprenderer', 'webgpu'];
+class OffscreenCanvas extends g.EventTarget {
+	constructor(width, height) {
+		need(2, arguments, 'constructor', OCV);
+		const at = `Failed to construct '${OCV}'`;
+		const w = ulong(width, at), hgt = ulong(height, at);
+		super();
+		offs.set(this, { el: backing(w, hgt), kind: '', detached: false });
+	}
+	get width() { return own(this).el.width; }
+	set width(v) { own(this).el.setAttribute('width', String(ulong(v, `Failed to set the 'width' property on '${OCV}'`))); }
+	get height() { return own(this).el.height; }
+	set height(v) { own(this).el.setAttribute('height', String(ulong(v, `Failed to set the 'height' property on '${OCV}'`))); }
+	getContext(type, attrs = undefined) {
+		const s = own(this);
+		need(1, arguments, 'getContext', OCV);
+		type = String(type);
+		if (!kinds.includes(type))
+			throw new TypeError(fail('getContext', OCV, `The provided value '${type}' is not a valid enum value of type OffscreenRenderingContextType.`));
+		if (s.detached) throw new DOMException(fail('getContext', OCV, 'OffscreenCanvas object is detached'), 'InvalidStateError');
+		if (s.kind) return s.kind === type ? s.ctx : null;
+		let c = null;
+		if (type === '2d') {
+			if (h.cvNew(api.ref(s.el))) {
+				c = new OffscreenCanvasRenderingContext2D(token, this, s.el, attrs);
+				contexts.set(s.el, c);
+			}
+		} else if (type === 'webgl') {
+			g.WebGLRenderingContext;
+			c = shared.webgl(s.el, attrs, this);
+		} else if (type === 'webgpu') {
+			g.GPUCanvasContext;
+			c = shared.webgpu(s.el, this);
+		}
+		if (c) (s.kind = type), (s.ctx = c);
+		return c;
+	}
+	transferToImageBitmap() {
+		const s = own(this), at = 'transferToImageBitmap';
+		if (s.detached) throw new DOMException(fail(at, OCV, 'Cannot transfer an ImageBitmap from a detached OffscreenCanvas'), 'InvalidStateError');
+		if (!s.kind) throw new DOMException(fail(at, OCV, 'Cannot transfer an ImageBitmap from an OffscreenCanvas with no context'), 'InvalidStateError');
+		const w = s.el.width, hgt = s.el.height;
+		if (!w || !hgt) throw new DOMException(fail(at, OCV, 'ImageBitmap construction failed'), 'UnknownError');
+		const b = new ImageBitmap(token, { data: pixelsOf(s, w, hgt), width: w, height: hgt, tainted: tainted.has(this) });
+		// The bitmap moves out, leaving the canvas transparent.
+		if (s.kind === '2d') h.cvClear(api.ref(s.el));
+		return b;
+	}
+	async convertToBlob(options = undefined) {
+		const s = own(this), at = 'convertToBlob';
+		if (s.detached) throw new DOMException(fail(at, OCV, 'OffscreenCanvas object is detached.'), 'InvalidStateError');
+		if (tainted.has(this)) throw new DOMException(fail(at, OCV, 'Tainted OffscreenCanvas may not be exported.'), 'SecurityError');
+		if (!s.kind) throw new DOMException(fail(at, OCV, '"OffscreenCanvas" has no rendering context.'), 'InvalidStateError');
+		if (!s.el.width || !s.el.height) throw new DOMException(fail(at, OCV, 'The size of "OffscreenCanvas" is zero.'), 'IndexSizeError');
+		const type = options?.type, quality = options?.quality;
+		return blobOf(h.cvDataURL(api.ref(s.el), type === undefined ? 'image/png' : String(type), quality));
+	}
+}
+api.eventHandlers(OffscreenCanvas.prototype, ['contextlost', 'contextrestored']);
+Object.defineProperty(OffscreenCanvas.prototype, Symbol.toStringTag, { configurable: true, value: OCV });
+
+// pixelsOf is the unpremultiplied pixels of OffscreenCanvas state s,
+// w×hgt: its 2D context's, or of a copy of what a GPU context drew.
+function pixelsOf(s, w, hgt) {
+	if (s.kind === '2d') return new Uint8ClampedArray(h.cvGetImageData(api.ref(s.el), 0, 0, w, hgt));
+	const copy = contextFor(backing(w, hgt));
+	h.cvDrawImage(copy[CTX].id, 'canvas', api.ref(s.el), 0, 0, w, hgt, 0, 0, w, hgt);
+	return new Uint8ClampedArray(h.cvGetImageData(copy[CTX].id, 0, 0, w, hgt));
+}
+
+// blobOf is the Blob data URL url holds.
+function blobOf(url) {
+	const [head, b64] = url.split(',');
+	const bin = atob(b64);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	return new g.Blob([bytes], { type: head.slice(5, head.indexOf(';')) });
+}
+
+// transferControl is canvas's transferControlToOffscreen(): an
+// OffscreenCanvas that draws into its bitmap, which the page shows, while
+// the canvas itself takes no context and keeps its size.
+const placeholders = new WeakMap();
+function transferControl(canvas) {
+	const at = 'transferControlToOffscreen', iface = 'HTMLCanvasElement';
+	if (placeholders.has(canvas)) throw new DOMException(fail(at, iface, 'Cannot transfer control from a canvas for more than one time.'), 'InvalidStateError');
+	if (contexts.has(canvas) || gpuOf(canvas)) throw new DOMException(fail(at, iface, 'Cannot transfer control from a canvas that has a rendering context.'), 'InvalidStateError');
+	const oc = new OffscreenCanvas(0, 0);
+	offs.get(oc).el = canvas;
+	placeholders.set(canvas, oc);
+	return oc;
+}
+
+// The canvas an OffscreenCanvas draws into, for WebGL and WebGPU to take
+// its pixels from, and how one is transferred: written as its size and
+// the placeholder it draws for, and detached, its size 0×0, once it moved.
+shared.offscreenOf = o => {
+	const s = offs.get(o);
+	return s && !s.detached ? s.el : null;
+};
+shared.offscreenSent = o => {
+	const s = offs.get(o);
+	if (!s) return '';
+	return s.detached ? 'detached' : s.kind ? 'context' : 'ok';
+};
+shared.offscreenWire = o => {
+	const s = offs.get(o);
+	if (!s.link && placeholders.get(s.el) === o) s.link = h.cvPlaceholder(api.ref(s.el));
+	return [s.el.width, s.el.height, s.link ?? 0];
+};
+shared.offscreenMoved = o => {
+	const s = offs.get(o);
+	if (s.link) h.cvUnfeed(api.ref(s.el));
+	s.detached = true;
+	s.el = backing(0, 0);
+};
+// revived is an OffscreenCanvas that came w×hgt, drawing for placeholder
+// link if not 0.
+function revived(w, hgt, link) {
+	const o = new OffscreenCanvas(w, hgt);
+	if (link) {
+		const s = offs.get(o);
+		s.link = link;
+		h.cvFeed(api.ref(s.el), link);
+	}
+	return o;
+}
+
 // getContext is canvas's context of type, or null: a canvas keeps the
 // first kind it was asked for.
 const gpuOf = canvas => shared.webglOf?.(canvas) ?? shared.webgpuOf?.(canvas);
 function getContext(canvas, type, attrs) {
-	if (type === '2d') return gpuOf(canvas) ? null : contextFor(canvas);
+	if (placeholders.has(canvas))
+		throw new DOMException(fail('getContext', 'HTMLCanvasElement', 'Cannot get context from a canvas that has transferred its control to offscreen.'), 'InvalidStateError');
+	if (type === '2d') return gpuOf(canvas) ? null : contextFor(canvas, attrs);
 	if (type === 'webgl' || type === 'experimental-webgl') {
 		if (contexts.has(canvas) || shared.webgpuOf?.(canvas)) return null;
 		g.WebGLRenderingContext;
@@ -776,13 +963,14 @@ function resized(canvas) {
 	const c = contexts.get(canvas);
 	if (!c) return;
 	// HTMLCanvasElement::Reset makes a 2D canvas origin-clean again.
-	tainted.delete(canvas);
+	tainted.delete(c[CTX].canvas);
 	c[CTX].st = defaults();
 	c[CTX].stack = [];
 	h.cvResize(api.ref(canvas));
 }
 function toDataURL(canvas, type, quality, what = 'toDataURL') {
-	if (tainted.has(canvas)) throw new DOMException(fail(what, 'HTMLCanvasElement', 'Tainted canvases may not be exported.'), 'SecurityError');
+	if (tainted.has(contexts.get(canvas)?.[CTX].canvas ?? canvas))
+		throw new DOMException(fail(what, 'HTMLCanvasElement', 'Tainted canvases may not be exported.'), 'SecurityError');
 	const w = canvas.width, hgt = canvas.height;
 	if (!w || !hgt) return 'data:,';
 	if (!contexts.get(canvas) && !gpuOf(canvas)) contextFor(canvas);
@@ -813,10 +1001,7 @@ async function createImageBitmap(img, ...a) {
 	// usable.
 	if (!s && img instanceof g.HTMLImageElement) throw new DOMException("Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.", 'InvalidStateError');
 	if (!s) throw new DOMException("Failed to execute 'createImageBitmap' on 'Window': The source image could not be decoded.", 'InvalidStateError');
-	const tmp = g.document.createElement('canvas');
-	tmp.width = s[2];
-	tmp.height = s[3];
-	const c = contextFor(tmp);
+	const c = contextFor(backing(s[2], s[3]));
 	c.drawImage(img, 0, 0);
 	const data = new Uint8ClampedArray(h.cvGetImageData(c[CTX].id, 0, 0, s[2], s[3]));
 	return new ImageBitmap(token, { data, width: s[2], height: s[3], tainted: s[4] });
@@ -835,8 +1020,10 @@ shared.serializable(o => {
 	DOMMatrixReadOnly: m => new DOMMatrixReadOnly(m),
 	ImageData: ([w, hgt, data]) => new ImageData(w, hgt, token, data),
 	ImageBitmap: b => new ImageBitmap(token, b),
+	OffscreenCanvas: ([w, hgt, link]) => revived(w, hgt, link),
 });
 
 return { CanvasRenderingContext2D, Path2D, CanvasGradient, CanvasPattern, ImageData, TextMetrics, DOMMatrix, DOMMatrixReadOnly,
-	ImageBitmap, WebKitCSSMatrix: DOMMatrix, createImageBitmap, getContext, resized, toDataURL };
+	ImageBitmap, WebKitCSSMatrix: DOMMatrix, OffscreenCanvas, OffscreenCanvasRenderingContext2D, createImageBitmap, getContext, resized,
+	toDataURL, transferControl, placeheld: canvas => placeholders.has(canvas) };
 })

@@ -426,7 +426,8 @@ class GPUQueue {
 	constructor(t, s) { init(this, t, s); }
 	copyExternalImageToTexture(src, dst, size) {
 		const s = st.get(this), o = src.source, e = extent(size), so = origin(src.origin);
-		if (o instanceof g.HTMLImageElement && h.cvImageSize('image', api.ref(o))?.[2] === false || o instanceof g.HTMLCanvasElement && shared.taintedCanvas?.(o) ||
+		if (o instanceof g.HTMLImageElement && h.cvImageSize('image', api.ref(o))?.[2] === false ||
+			(o instanceof g.HTMLCanvasElement || shared.offscreenOf?.(o)) && shared.taintedCanvas?.(o) ||
 			g.ImageBitmap && o instanceof g.ImageBitmap && shared.bitmapOf?.(o)?.tainted)
 			throw new g.DOMException("Failed to execute 'copyExternalImageToTexture' on 'GPUQueue': The external image is tainted by cross-origin data.", 'SecurityError');
 		let from;
@@ -437,6 +438,7 @@ class GPUQueue {
 			from = ['bytes', b.data, b.width, b.height, !!b.premul];
 		} else if (o instanceof g.HTMLImageElement) from = ['image', api.ref(o)];
 		else if (o instanceof g.HTMLCanvasElement) from = ['canvas', api.ref(o)];
+		else if (shared.offscreenOf?.(o)) from = ['canvas', api.ref(shared.offscreenOf(o))];
 		else {
 			deviceError(s.dev, 'webgpu: copyExternalImageToTexture from this source is not supported yet');
 			return;
@@ -587,7 +589,7 @@ const wgslFeatures = new WGSLLanguageFeatures(token, ['readonly_and_readwrite_st
 
 const contexts = new WeakMap();
 class GPUCanvasContext {
-	constructor(t, canvas) { init(this, t, { canvas, ref: api.ref(canvas), config: null }); }
+	constructor(t, canvas, shown) { init(this, t, { canvas: shown, ref: api.ref(canvas), config: null }); }
 	get canvas() { return st.get(this).canvas; }
 	configure(c) {
 		const s = st.get(this);
@@ -613,10 +615,10 @@ class GPUCanvasContext {
 }
 
 shared.webgpuOf = canvas => contexts.get(canvas);
-shared.webgpu = canvas => {
+shared.webgpu = (canvas, shown = canvas) => {
 	let c = contexts.get(canvas);
 	if (!c) {
-		c = new GPUCanvasContext(token, canvas);
+		c = new GPUCanvasContext(token, canvas, shown);
 		contexts.set(canvas, c);
 	}
 	return c;

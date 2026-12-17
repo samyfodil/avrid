@@ -24,13 +24,30 @@ type Font struct {
 // ParseFont parses src as a canvas font, a CSS font shorthand, with the
 // page's web font families in env, nil for none, or reports false.
 func ParseFont(a *pagemem.Arena, src string, env *style.Env) (Font, bool) {
+	return parseFont(a, src, env, false)
+}
+
+// ParseOffscreenFont is ParseFont for an OffscreenCanvas (see
+// style.OffscreenCanvasFont).
+func ParseOffscreenFont(a *pagemem.Arena, src string, env *style.Env) (Font, bool) {
+	return parseFont(a, src, env, true)
+}
+
+func parseFont(a *pagemem.Arena, src string, env *style.Env, offscreen bool) (Font, bool) {
 	m := a.Mark()
 	defer a.Release(m)
 	switch strings.ToLower(strings.TrimSpace(src)) {
 	case "caption", "icon", "menu", "message-box", "small-caption", "status-bar":
 		src = "16px Arial"
 	}
-	s, family, ok := style.CanvasFont(a, src, nil, env)
+	var s style.Style
+	var family int
+	var ok bool
+	if offscreen {
+		s, family, ok = style.OffscreenCanvasFont(a, src, env)
+	} else {
+		s, family, ok = style.CanvasFont(a, src, nil, env)
+	}
 	if !ok {
 		return Font{}, false
 	}

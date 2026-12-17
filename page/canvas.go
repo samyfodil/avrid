@@ -110,10 +110,22 @@ func (n Node) Canvas2D() *canvas.Context {
 	return c
 }
 
+// HasCanvas2D reports whether canvas element n has a 2D context, which
+// Canvas2D would otherwise make.
+func (n Node) HasCanvas2D() bool {
+	return n.IsCanvas() && n.p.canvases.byID[n.Handle()] != nil
+}
+
 // CanvasFont parses a canvas font for the page's canvases.
 func (p *Page) CanvasFont(src string) (canvas.Font, bool) {
 	p.canvasInit()
 	return canvas.ParseFont(&p.canvases.fontA, src, &p.canvases.env)
+}
+
+// OffscreenCanvasFont is CanvasFont for an OffscreenCanvas.
+func (p *Page) OffscreenCanvasFont(src string) (canvas.Font, bool) {
+	p.canvasInit()
+	return canvas.ParseOffscreenFont(&p.canvases.fontA, src, &p.canvases.env)
 }
 
 // ResetCanvas gives canvas element n a new transparent bitmap of the size

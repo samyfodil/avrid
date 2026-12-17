@@ -62,7 +62,7 @@ animation a script paused is cancelled when `animation-name` stops naming it, wh
 keeps it.
 
 Not implemented yet: `CloseWatcher`,
-`URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
+`URLPattern`, CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
 the animated values), `WebSocketStream`, service workers, shared workers, Media Source Extensions
 and media playback, Web Audio, WebRTC and the Payment Request API.
 
@@ -93,6 +93,10 @@ timestamps are the times it was recorded rather than run. `copyExternalImageToTe
 images, canvases, image bitmaps and image data but not video. On macOS, WebGPU draws a point
 list's points at sizes Metal leaves undefined, and a shader that takes the `distance` of two
 scalars fails to compile: both are bugs in gogpu's translation to Metal.
+
+`OffscreenCanvas` takes 2D, WebGL and WebGPU contexts; `webgl2` and `bitmaprenderer` give null,
+where Chrome gives their contexts. `convertToBlob` and `toDataURL` encode PNG and JPEG, and give
+PNG for `image/webp`. A 2D context ignores `alpha: false`.
 
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
 and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML

@@ -79,6 +79,23 @@ func (s *Surface) Resize(w, h int) {
 	s.base = s.a.Mark()
 }
 
+// Clear makes the bitmap transparent, leaving what the context's state
+// holds in the surface's arena, as an OffscreenCanvas's bitmap is cleared
+// once transferred.
+func (s *Surface) Clear() {
+	s.Changed, s.Unclamped = true, false
+	clear(s.Pix())
+}
+
+// CopyFrom makes the bitmap src's, which is as large.
+func (s *Surface) CopyFrom(src *Surface) {
+	if s.W != src.W || s.H != src.H {
+		return
+	}
+	s.Changed, s.Unclamped = true, src.Unclamped
+	copy(s.Pix(), src.Pix())
+}
+
 // Close gives the surface's memory back.
 func (s *Surface) Close() {
 	s.a.Reset()

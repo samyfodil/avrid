@@ -523,6 +523,9 @@ type Runtime struct {
 	blobs map[string]blobURL
 	// gl are the WebGL contexts of the page's canvases, by their handles.
 	gl map[uint32]*gpu.GL
+	// feeds are the placeholders the canvases of OffscreenCanvases draw
+	// for, by the canvases' handles.
+	feeds map[uint32]int
 	// wgpu is the page's WebGPU, and gpuCanvas its canvases' contexts.
 	wgpu      *gpu.WebGPU
 	gpuCanvas map[uint32]*gpu.Canvas
@@ -1061,6 +1064,11 @@ func (r *Runtime) close() error {
 	r.frames = nil
 	if r.grp.wins[r.win] == r {
 		delete(r.grp.wins, r.win)
+	}
+	for id, ph := range r.grp.placeholders {
+		if ph.rt == r {
+			delete(r.grp.placeholders, id)
+		}
 	}
 	r.closeGL()
 	r.closeGPU()
@@ -2022,6 +2030,7 @@ func (r *Runtime) Advance(d time.Duration) {
 	}
 	r.now = end
 	r.rejected()
+	r.feed()
 	r.runKids(d)
 	r.runFrames(d)
 	r.reduceMemory()
@@ -2191,7 +2200,7 @@ func (r *Runtime) needsFrame() bool {
 	if r.hidden {
 		return false
 	}
-	if r.wantRAF && !r.clock.held || r.wantAnim || r.page.Dirty() || r.page.Animating() || r.page.ScrollPending() || r.page.FrameEventsQueued() {
+	if r.wantRAF && !r.clock.held || r.wantAnim || r.workerWantsFrame() || r.page.Dirty() || r.page.Animating() || r.page.ScrollPending() || r.page.FrameEventsQueued() {
 		return true
 	}
 	if w, h := r.page.Viewport(); w != r.told[0] || h != r.told[1] {
@@ -2336,6 +2345,7 @@ func (r *Runtime) render() error {
 		r.wantRAF = false
 		r.call(r.frame, r.val(float64(r.now)/float64(time.Millisecond)))
 	}
+	r.workerFrames()
 	r.presentGL()
 	r.presentGPU()
 	if gone := r.page.Disconnected(); len(gone) > 0 {
