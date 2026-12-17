@@ -172,6 +172,19 @@ input:disabled:not([type=checkbox i], [type=radio i], [type=range i], [type=subm
   color: light-dark(#545454, #aaaaaa); background-color: light-dark(#f8f8f8, #3b3b3b);
 }
 input[type=file i]:disabled { color: light-dark(#545454, #aaaaaa) }
+/* Chrome's FileInputType shows the button as an input of type button. */
+input[type=file i]::file-selector-button {
+  display: inline-block; font: 13.333333px Arial; font-size: inherit; letter-spacing: normal; word-spacing: normal;
+  text-transform: none; text-indent: 0; text-shadow: none; text-align: center; white-space: nowrap;
+  overflow: clip !important; margin: 0; margin-inline-end: 4px; padding: 1px 6px; border: 2px outset ButtonBorder;
+  background-color: ButtonFace; color: ButtonText; box-sizing: border-box; appearance: auto; user-select: none;
+  cursor: default;
+}
+input[type=file i]:disabled::file-selector-button {
+  background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(19, 1, 1, 0.3));
+  border-color: light-dark(rgba(118, 118, 118, 0.3), rgba(195, 195, 195, 0.3));
+  color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3));
+}
 input:is([type=submit i], [type=reset i], [type=button i], [type=color i]):disabled, button:disabled {
   color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3)); background-color: light-dark(#eeeeee, #363636);
 }

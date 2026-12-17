@@ -592,6 +592,9 @@ func (c *computed) more1(prop string) (string, bool) {
 			case "input", "textarea", "select", "button", "meter", "progress":
 				return "auto", true
 			}
+			if c.fileInput() {
+				return "auto", true
+			}
 		}
 		return "none", true
 	case "font-kerning":

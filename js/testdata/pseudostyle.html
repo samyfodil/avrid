@@ -30,6 +30,10 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #s2::selection { width: 10px; height: 5%; top: 3px; text-shadow: 1px 1px red; letter-spacing: 3px }
 #s2::marker { width: 12px; margin-left: 3px }
 #d2::backdrop { width: 33px; top: 10% }
+#fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
+#fi3 { font-size: 20px; font-weight: bold; color: green }
+#fi4::file-selector-button { display: none }
+#fi5::file-selector-button { box-sizing: content-box; appearance: none; margin-right: 9px }
 dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 #ph::placeholder { color: teal }
 #ta::placeholder { font-size: 10px }
@@ -79,6 +83,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div id=fl4></div>
 <div id=s2>s2</div>
 <dialog id=d2>d2</dialog>
+<input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
 <input id=t>
@@ -143,6 +148,10 @@ onload = () => {
 	for (const [id, ps] of [['fl3', '::first-line'], ['fl3', '::first-letter'], ['fl4', '::first-letter'], ['s2', '::selection'],
 		['s2', '::marker'], ['d2', '::backdrop']])
 		dump(id, ps, filtered);
+	const button = ['display', 'color', 'background-color', 'font', 'text-align', 'white-space', 'box-sizing', 'overflow', 'appearance',
+		'cursor', 'user-select', 'margin-right', 'padding-left', 'padding-top', 'border-top', 'width', 'height', 'top'];
+	for (const id of ['fi1', 'fi2', 'fi3', 'fi4', 'fi5', 'fi6', 'a'])
+		dump(id, '::file-selector-button', button);
 	dump('d', '::backdrop', box.concat('position', 'background-color'));
 	document.getElementById('d').showModal();
 	dump('d', '::backdrop', box.concat('position', 'background-color'));

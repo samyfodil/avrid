@@ -39,7 +39,7 @@ func (n Node) ComputedStyle(prop string) string {
 		if q := n.Parent(); !q.IsZero() && n.p.styleOf(q.ref()) != 0 {
 			ps = n.p.styleOf(q.ref())
 		}
-		_, v := n.p.pseudoStyle(n.ref(), ps, css.PseudoElementNone)
+		_, v := n.pseudoStyle(ps, css.PseudoElementNone)
 		return v
 	}
 	return c.value(prop)
@@ -81,7 +81,7 @@ func (n Node) PseudoStyle(pseudo, prop string) string {
 		p.styleAgain(func() { v = p.styler.PseudoCustom(p.doc, n.ref(), sk, prop, &p.scratch) })
 		return v
 	}
-	r, content := p.pseudoStyle(n.ref(), c.r, sk)
+	r, content := n.pseudoStyle(c.r, sk)
 	if r == 0 {
 		return ""
 	}
@@ -116,9 +116,9 @@ func (p *Page) pseudoArg(s string) (kind uint8, ok bool) {
 
 // pseudoStyle is the style of pseudo-element kind of element n, whose
 // style is es, as the last render styled n, and its content value.
-func (p *Page) pseudoStyle(n dom.Ref, es pagemem.Ref, kind uint8) (r pagemem.Ref, content string) {
-	abs := func(u string) string { return (&computed{n: p.node(n)}).absURL(u) }
-	p.styleAgain(func() { r, content = p.styler.Pseudo(p.doc, n, es, kind, abs, &p.scratch) })
+func (n Node) pseudoStyle(es pagemem.Ref, kind uint8) (r pagemem.Ref, content string) {
+	p := n.p
+	p.styleAgain(func() { r, content = p.styler.Pseudo(p.doc, n.ref(), es, kind, (&computed{n: n}).absURL, &p.scratch) })
 	return r, content
 }
 
@@ -613,11 +613,36 @@ func (c *computed) color(v uint32) string {
 
 // box is n's border box from layout, and whether it has one.
 func (c *computed) box() (x, y, w, h float32, ok bool) {
+	if c.fileInput() {
+		return c.fileButton()
+	}
 	if c.pseudo != "" {
 		return c.n.p.pseudoBox(c.n.ref(), c.pseudo, c.node)
 	}
 	bx, by, bw, bh, ok := c.n.LayoutBounds()
 	return float32(bx), float32(by), float32(bw), float32(bh), ok
+}
+
+// fileInput reports whether the style is the ::file-selector-button of a
+// file input.
+func (c *computed) fileInput() bool {
+	n := c.n
+	return c.pseudo == "::file-selector-button" && n.isHTML() && n.p.doc.IsHTML(n.ref(), dom.TagInput) && n.InputType() == "file"
+}
+
+// fileButton is the border box of a file input's ::file-selector-button:
+// where layout puts the button, which it draws as wide and tall as its
+// label padded 1px 6px in a 2px border, made as wide and tall as the
+// pseudo-element's own padding and border make it.
+func (c *computed) fileButton() (x, y, w, h float32, ok bool) {
+	s := c.s
+	bx, by, bw, bh, ok := c.n.p.fileButton(c.n)
+	if !ok || s.Display == style.DisplayNone {
+		return 0, 0, 0, 0, false
+	}
+	w = float32(bw) - 16 + s.Border[style.Left] + s.Border[style.Right] + c.rawPad(style.Left) + c.rawPad(style.Right)
+	h = float32(bh) - 6 + s.Border[style.Top] + s.Border[style.Bottom] + c.rawPad(style.Top) + c.rawPad(style.Bottom)
+	return float32(bx), float32(by), w, h, true
 }
 
 // parent is the element whose content box holds the box: n's parent, or

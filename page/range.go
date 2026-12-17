@@ -84,20 +84,26 @@ func (p *Page) onFileButton(t Node, x, y float64) bool {
 	if !t.isHTML() || !p.doc.IsHTML(t.ref(), dom.TagInput) || t.InputType() != "file" || t.Disabled() {
 		return false
 	}
+	bx, by, bw, bh, ok := p.fileButton(t)
+	return ok && x >= bx && x < bx+bw && y >= by && y < by+bh
+}
+
+// fileButton is the box layout gives the button of file input t, in page
+// coordinates, and whether it has one.
+func (p *Page) fileButton(t Node) (x, y, w, h float64, ok bool) {
 	r := p.styleOf(t.ref())
 	cx, cy, ok := p.origin(t, true)
 	if r == 0 || !ok {
-		return false
+		return 0, 0, 0, 0, false
 	}
 	s := style.Get(p.mem, r)
-	_, _, _, h, _ := t.Bounds()
-	ch := h - float64(s.Border[style.Top]+s.Border[style.Bottom]+s.Pad[style.Top]+s.Pad[style.Bottom])
+	_, _, _, th, _ := t.Bounds()
+	ch := th - float64(s.Border[style.Top]+s.Border[style.Bottom]+s.Pad[style.Top]+s.Pad[style.Bottom])
 	if p.shaping.shaper == nil {
 		p.shaping.shaper = layout.NewTextShaper(p.fc, &p.shaping.res, &p.shaping.arena)
 	}
 	by, bw, bh := p.shaping.shaper.FileButton(s, float32(ch))
-	top := cy + float64(by)
-	return x >= cx && x < cx+float64(bw) && y >= top && y < top+float64(bh)
+	return cx, cy + float64(by), float64(bw), float64(bh), true
 }
 
 // partLook is the range thumbs and file buttons the mouse is over, or
