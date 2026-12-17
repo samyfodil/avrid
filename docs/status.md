@@ -61,10 +61,24 @@ of them. What their effects lack: `getKeyframes()` gives no keyframes, and `upda
 animation a script paused is cancelled when `animation-name` stops naming it, where Chrome
 keeps it.
 
-Not implemented yet: form-associated custom elements (`ElementInternals`), `CloseWatcher`,
+Not implemented yet: `CloseWatcher`,
 `URLPattern`, `OffscreenCanvas`, CSS Typed OM, the SVG DOM's typed interfaces (`SVGLength` and
 the animated values), `WebSocketStream`, service workers, shared workers, Media Source Extensions
 and media playback, Web Audio, WebRTC and the Payment Request API.
+
+Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
+formAssociated, formDisabled and formReset callbacks, submission values of strings, files and
+`FormData`, `setValidity` with its anchor, labels, custom states and `:state()`, the role, ARIA
+values and labelling elements in the accessibility tree, and form state restored on going back
+through formStateRestoreCallback. What they lack: `labels` is not live, an `is` value without a
+definition does not stop `attachInternals`, `shadowRoot` does not check that the shadow root is
+available to element internals, and a file a user picked loses its path in a kept form state.
+
+An unclosed functional pseudo-class at the end of a selector is rejected, where Chrome closes it,
+and selector errors lack Chrome's "Failed to execute" text. Focusing an element in a shadow tree
+fires no focus or blur at its host. An inline element whose content is all in its shadow tree has
+an empty client rect, and an input's `labels` leaves out the label it is in. Iterating the
+declaration `getComputedStyle` returns throws.
 
 WebGL is WebGL 1; there is no WebGL 2 context. Cube maps sample, but framebuffers draw into 2D
 textures and renderbuffers only, not into a face of a cube map, and stencil tests do nothing.
@@ -100,12 +114,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   on its way.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
-- Answers to CORS preflights are kept for each page, where Chrome keeps them for the profile, so
-  another page asks again. Of the failed loads Chrome logs to the console, avrid logs those CORS
-  blocks, not those that fail otherwise or get an error status. Images from other origins do not
-  taint a canvas they are drawn on: a page reads their pixels, where Chrome refuses. A document
-  that loads a URL with and without CORS, or with other credentials, gets the first load's
-  response both times, where Chrome fetches it again.
+- Of the failed loads Chrome logs to the console, avrid logs those CORS blocks, not those that
+  fail otherwise or get an error status. A document that loads a style sheet again from a URL it
+  loaded in the same CORS mode gets the first load's sheet, where Chrome fetches it again unless
+  its response is still fresh.
 - The HTTP cache revalidates a response that `stale-while-revalidate` lets it use before using
   it, where Chrome uses it and revalidates it in the background. It keeps no partial (206)
   response and no response to a POST, so going back to a page a form posted posts it again,
@@ -129,8 +141,15 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 
 ### Rendering
 
-- Hover and active changes restyle the whole page, where Chrome restyles only the
-  elements their selectors can reach.
+- A hover or active change that a selector reads restyles the whole page, matching again only
+  the elements whose selectors read the states that changed, and lays the page out again unless
+  only transforms, opacities and background positions changed. Chrome restyles only those
+  elements and repaints whatever else changed. A change on a form control or in a frame's
+  document restyles and lays out the whole page, and so does any focus change.
+- The element at a point, for `elementFromPoint` and the mouse, skips an element with opacity
+  below 1 and its descendants and gives the nearest ancestor, where Chrome finds them like any
+  other element. `getComputedStyle` of a shadow host's child that no slot takes gives empty
+  values, where Chrome gives its computed style.
 - A COLR glyph's text shadow takes its coverage from the glyph in opaque black and its first
   palette, where Chrome's takes the alpha of the text color and the palette `font-palette`
   picks. `font-palette` does not animate.
@@ -178,12 +197,26 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about
   2000 deep runs out of page memory, one Chrome parses 5000 deep.
-- `mix-blend-mode` is not applied, nor the CSS `zoom` property.
-- A text area's placeholder is not drawn, and `getComputedStyle` ignores its pseudo-element
-  argument, giving the element's own style for `::before`, `::placeholder` and the rest.
+- `mix-blend-mode` and `isolation` are drawn as Chrome draws them, on boxes, inline boxes and SVG
+  elements, except next to a mask, a `clip-path` or a backdrop filter around the same box. A
+  gradient in a blended layer under a transform is a level or two off, and a translucent canvas
+  color under a root blend is drawn outside the root's layer. Neither `background-blend-mode`
+  nor the CSS `zoom` property is applied.
+- `getComputedStyle` gives a pseudo-element's style as Chrome does, but `::highlight(name)`,
+  pseudo-classes after `::part()` and the newer pseudo-elements (`::checkmark`, `::picker-icon`,
+  `::scroll-marker-group`, `::column`, `::view-transition-*`) take no author rules. Highlight
+  inheritance carries only color, background color, text shadow and decoration lines. A text
+  area's `::placeholder` has no size, and a first letter does not take an ancestor block's
+  `::first-line`.
 - A search field's cancel button keeps Chrome's size and image whatever the author's style for
-  it says, but for `display: none` and `appearance: none`. A `<select multiple>` whose options
-  overflow it draws no scroll bar.
+  it says, but for `display: none` and `appearance: none`. A list box's options take their own color and
+  background but not their font or padding; an empty `optgroup` or an `<hr>` in it takes no row;
+  it does not scroll as the mouse drags past its edge; its type-ahead ignores case but not
+  accents; and a `<select multiple size=1>`, a menu list in Chrome 143, is sized unlike Chrome's.
+  A 1px border with 2px rounded corners, as a list box has, draws its corner pixels a level off,
+  and a form control at a fractional x can end a pixel short of where Chrome ends it. A press on
+  the scroll bar of a box other than a list box fires no `mousedown` and focuses nothing, where
+  Chrome does both.
 - A text field's value that the bidi algorithm splits into runs of both directions is drawn left
   to right, its caret placed as in left-to-right text. avrid marks no misspelled words, which
   Chrome underlines in a field the user edits.
@@ -191,9 +224,14 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
   second glyph falls in a class-based pair's default class, as Liberation Sans kerns T before a
   space, is applied across a space where Chrome leaves it out.
-- `overflow-wrap` and `word-break` are not implemented: a word wider than its line overflows it
-  where Chrome breaks it, as `overflow-wrap: anywhere` asks.
-- Animated GIF, APNG and WebP images show their first frame.
+- `word-break: auto-phrase` breaks Japanese as `normal` does, where Chrome breaks it between
+  phrases. Arabic that `overflow-wrap` breaks inside a word breaks a letter or two before
+  Chrome's, which measures the line's end in the forms the letters join in, and `text-wrap:
+  balance` over `word-break: break-all` text can choose a break a glyph off Chrome's where
+  kerning across it tips the balance. `text-wrap: balance` is off for a whole formatting context
+  once a float is in it, and `width: min-content` on an inline block acts as `fit-content`.
+- Animated GIF, APNG and WebP images in a frame that loads a URL or `srcdoc` stay on their first
+  frame, since such a frame's document is loaded again for each paint.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them
   ([html-parity.md](html-parity.md)).
 - The WPT reftest runner renders tests without running their scripts; 74 of its 130 failures are
