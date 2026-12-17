@@ -182,6 +182,10 @@ hg "::selection" color=rgb(0, 128, 0)|background-color=rgb(255, 255, 0)|font-siz
 hi "::selection" color=rgb(255, 0, 0)|background-color=rgb(255, 255, 0)|font-size=20px|letter-spacing=3px|text-shadow=rgb(255, 0, 0) 1px 1px 0px|text-decoration-line=underline
 hu "::selection" color=rgb(0, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=16px|letter-spacing=normal|text-shadow=none|text-decoration-line=none
 hv "::selection" color=rgb(0, 0, 128)|background-color=rgba(0, 0, 0, 0)|font-size=16px|letter-spacing=normal|text-shadow=none|text-decoration-line=none
+sc "::before" top=120px|right=129px|bottom=-68px|left=7px|width=10px|height=6px
+sca undefined top=120px|right=133px|bottom=-70px|left=7px|width=10px|height=10px
+st "::before" top=2px|right=143.656px|bottom=-2px|left=152px|width=8.34375px|height=20px
+rt "::after" top=4px|right=3px|bottom=-4px|left=-3px|width=11px|height=20px
 ct1 undefined content=normal
 ct1 "::before" content="\"q\\\a b"
 ct1 "::after" content=none

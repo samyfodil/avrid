@@ -76,6 +76,11 @@ body { margin: 8px; font: 16px/20px "DejaVu Sans" }
 #ct7 { content: "parent" } #ct7::before { content: inherit } #ct7::after { content: initial }
 #ct8 { content: linear-gradient(red, blue) } #ct8::before { content: radial-gradient(circle, rgb(1, 2, 3) 10%, transparent) }
 #ct8::after { content: "a" repeating-linear-gradient(45deg, red 0 10px, blue 10px 20px) "b" conic-gradient(from 90deg, red, blue) / "g" }
+#sc { position: relative; height: 60px; overflow: hidden; width: 150px }
+#sca { position: absolute; top: 120px; left: 7px; width: 10px; height: 10px }
+#sc::before { content: ""; position: absolute; top: 120px; left: 7px; width: 10px; height: 10%; margin: 1px 2px }
+#st { position: sticky; top: 0 } #st::before { content: "s"; position: absolute; left: 50%; top: 2px }
+#rt::after { content: "r"; position: relative; top: 4px; left: -3px; display: inline-block; width: 11px }
 #fi2::file-selector-button { color: navy; padding: 5px; border-width: 1px }
 #fi3 { font-size: 20px; font-weight: bold; color: green }
 #fi4::file-selector-button { display: none }
@@ -148,6 +153,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5) }
 <div><span id=iw1>s1</span> <span id=iw2>s2</span> <span id=iw3>s3</span></div><div id=iw4>s4</div><div id=iw5>s5</div>
 <div id=pp popover>p</div><div id=pp2 popover=manual>p2</div><div id=pp3 popover>p3</div><dialog id=dl>d</dialog>
 <div id=ct1></div><div id=ct2 data-x=dx></div><div id=ct3></div><div id=ct4 data-x=d></div><div id=ct5></div><div id=ct6 data-x=e></div><div id=ct7></div><div id=ct8></div>
+<div id=sc><div id=sca></div><div style="height: 300px"></div></div><div id=st>st</div><div id=rt>rt</div>
 <input id=fi1 type=file><input id=fi2 type=file><input id=fi3 type=file><input id=fi4 type=file><input id=fi5 type=file><input id=fi6 type=file disabled>
 <dialog id=d>dialog</dialog>
 <input id=ph placeholder="hello">
@@ -237,6 +243,9 @@ onload = () => {
 		dump(id, ps, ['display', 'width', 'height', 'position', 'top', 'color', 'margin-left', 'padding-top']);
 	for (const id of ['hp', 'hc', 'hg', 'hi', 'hu', 'hv'])
 		dump(id, '::selection', ['color', 'background-color', 'font-size', 'letter-spacing', 'text-shadow', 'text-decoration-line']);
+	document.getElementById('sc').scrollTop = 40;
+	for (const [id, ps] of [['sc', '::before'], ['sca'], ['st', '::before'], ['rt', '::after']])
+		dump(id, ps, ['top', 'right', 'bottom', 'left', 'width', 'height']);
 	for (let i = 1; i <= 8; i++)
 		for (const ps of [undefined, '::before', '::after'])
 			dump('ct' + i, ps, ['content']);

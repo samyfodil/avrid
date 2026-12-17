@@ -953,6 +953,10 @@ func (c *computed) outOfFlowCB() (cx, cy, cw, ch float32) {
 		b := qs.Border
 		cx, cy = float32(bx)+b[style.Left], float32(by)+b[style.Top]
 		cw, ch = float32(bw)-b[style.Left]-b[style.Right], float32(bh)-b[style.Top]-b[style.Bottom]
+		if k := q.p.scrollerOf(q.ref()); k != nil {
+			// The boxes it holds are where it scrolls them to.
+			cx, cy = cx-float32(k.Left), cy-float32(k.Top)
+		}
 		break
 	}
 	return
