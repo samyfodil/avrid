@@ -3590,3 +3590,19 @@ func adjustOverflow(s *Style) {
 	}
 	s.Overflow = s.Overflow&(GutterBottom|GutterSide) | x | y<<4
 }
+
+// UnitPx is the size in px of CSS length unit u, in any case, for an
+// element of style s in a document whose root element's style is root,
+// as the last Compute resolved them; false for a container unit or no
+// length unit.
+func (k *Computer) UnitPx(s, root *Style, u string) (float64, bool) {
+	c := &k.c
+	if len(u) >= 2 && (u[0] == 'c' || u[0] == 'C') && (u[1] == 'q' || u[1] == 'Q') {
+		return 0, false
+	}
+	a := applier{families: c.env.Families, builtin: c.env.Builtin}
+	fu := a.units(s.Face, s.Gen)
+	l := lengths{em: s.Size, rem: root.Size, vw: c.env.Width, vh: c.env.Height, vertical: s.Vertical(),
+		ex: fu.Ex, ch: fu.Ch, cap: fu.Cap, ic: fu.Ic, lh: lineHeight(s, fu), root: a.rootUnits(root)}
+	return l.unit([]byte(u))
+}

@@ -67,6 +67,27 @@ func (n Node) ComputedValue(prop string) string {
 	return c.value(strings.ToLower(prop))
 }
 
+// UnitPx is the size in px of CSS length unit u, in any case, for
+// element n, as its style resolves it; false if n has no style or u is
+// no length unit.
+func (n Node) UnitPx(u string) (float64, bool) {
+	if m, ok := n.viewed(); ok {
+		var px float64
+		var good bool
+		m.p.in(func() { px, good = m.UnitPx(u) })
+		return px, good
+	}
+	c, ok := n.computed("font-size")
+	if !ok {
+		return 0, false
+	}
+	root := c.s
+	if r := n.p.styleOf(n.p.DocumentElement().ref()); r != 0 {
+		root = style.Get(n.p.mem, r)
+	}
+	return n.p.styler.UnitPx(c.s, root, u)
+}
+
 // CustomProperties is the names of the custom properties element n has a
 // computed value for.
 func (n Node) CustomProperties() []string {

@@ -2,6 +2,7 @@ package layout
 
 import (
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/scan"
 )
@@ -16,11 +17,11 @@ type SVGMeasure struct {
 	m    scan.ContourMeasure
 }
 
-// NewSVGMeasure measures shapes of document d, whose styles are
-// computed, with its buffers in scratch.
-func NewSVGMeasure(d *dom.Document, scratch *pagemem.Arena) *SVGMeasure {
+// NewSVGMeasure measures shapes and text of document d, whose styles are
+// computed, in the fonts of fc and res, with its buffers in scratch.
+func NewSVGMeasure(d *dom.Document, fc *font.Cache, res *Resources, scratch *pagemem.Arena) *SVGMeasure {
 	s := &SVGMeasure{}
-	s.e.doc, s.e.mem, s.e.scratch, s.e.frame = d, d.Mem, scratch, scratch
+	s.e.doc, s.e.mem, s.e.scratch, s.e.frame, s.e.fc, s.e.res = d, d.Mem, scratch, scratch, fc, res
 	return s
 }
 

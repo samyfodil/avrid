@@ -2501,7 +2501,7 @@ const declProxy = io => new Proxy(new CSSStyleDeclaration(made, io), {
 	get(t, k, recv) {
 		if (typeof k !== 'string' || k in t) {
 			const v = Reflect.get(t, k, t);
-			return typeof v === 'function' ? v.bind(t) : v;
+			return typeof v === 'function' && k !== 'constructor' ? v.bind(t) : v;
 		}
 		if (isIndex(k)) return +k < t.length ? t.item(+k) : undefined;
 		return t.getPropertyValue(kebab(k));
@@ -2549,7 +2549,7 @@ const computedProxy = (el, pseudo) => new Proxy(new CSSComputedStyle(el, pseudo)
 	get(t, k) {
 		if (typeof k !== 'string' || k in t) {
 			const v = Reflect.get(t, k, t);
-			return typeof v === 'function' ? v.bind(t) : v;
+			return typeof v === 'function' && k !== 'constructor' ? v.bind(t) : v;
 		}
 		if (isIndex(k)) return +k < t.length ? t.item(+k) : undefined;
 		return t.getPropertyValue(kebab(k));
@@ -2711,23 +2711,6 @@ class DOMRectList {
 }
 Object.defineProperty(DOMRectList.prototype, Symbol.iterator, { configurable: true, writable: true, value: Array.prototype.values });
 const rectList = rects => new DOMRectList(rectListKey, rects);
-// SVGPoint is the point getPointAtLength gives, as Chrome still gives it.
-class SVGPoint {
-	constructor() { illegal('SVGPoint'); }
-	get x() { return coords(this)[0]; }
-	set x(v) { coords(this)[0] = +v; }
-	get y() { return coords(this)[1]; }
-	set y(v) { coords(this)[1] = +v; }
-	matrixTransform(m) {
-		return svgPoint(m.a * this.x + m.c * this.y + m.e, m.b * this.x + m.d * this.y + m.f);
-	}
-}
-function svgPoint(x, y) {
-	const p = Object.create(SVGPoint.prototype);
-	geometry.set(p, [x, y]);
-	return p;
-}
-
 // An attribute's Attr is one object while its element has it, which reads
 // and writes the element's value, and keeps the value it had once the
 // element drops it.
@@ -3857,11 +3840,12 @@ for (const p of ['role', 'ariaAtomic', 'ariaAutoComplete', 'ariaBrailleLabel', '
 
 class SVGElement extends Element {
 	get style() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style').get.call(this); }
+	set style(v) { this.setAttribute('style', v); }
 	get attributeStyleMap() { return S.typedomModule().attributeStyleMap(this); }
 	get dataset() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'dataset').get.call(this); }
 	focus(options = undefined) { h.focus(ref(this), focusOptions('SVGElement', options)); }
 	blur() { h.blur(ref(this)); }
-	get className() { return animatedString(this, 'class'); }
+	get className() { return svgdom().get(this, 'Element', 'className', 'S'); }
 	get ownerSVGElement() { return svgAncestor(this, ['svg']); }
 	get viewportElement() { return svgAncestor(this, ['svg', 'image', 'symbol']); }
 }
@@ -3965,101 +3949,140 @@ for (const C of [HTMLElement, SVGElement, MathMLElement])
 		},
 	}));
 
-// The SVG element interfaces, by tag, for instanceof, each with its
-// parent's name.
-const svgClasses = new Map();
-const svgNames = {
-	Graphics: [null, 'Element'], Geometry: [null, 'Graphics'], TextContent: [null, 'Graphics'],
-	TextPositioning: [null, 'TextContent'], Gradient: [null, 'Element'],
-	SVG: ['svg', 'Graphics'], G: ['g', 'Graphics'], A: ['a', 'Graphics'], Use: ['use', 'Graphics'],
-	Image: ['image', 'Graphics'], Defs: ['defs', 'Graphics'], ForeignObject: ['foreignObject', 'Graphics'],
-	Switch: ['switch', 'Graphics'], Path: ['path', 'Geometry'], Rect: ['rect', 'Geometry'],
-	Circle: ['circle', 'Geometry'], Ellipse: ['ellipse', 'Geometry'], Line: ['line', 'Geometry'],
-	Polyline: ['polyline', 'Geometry'], Polygon: ['polygon', 'Geometry'], Text: ['text', 'TextPositioning'],
-	TSpan: ['tspan', 'TextPositioning'], TextPath: ['textPath', 'TextContent'],
-	LinearGradient: ['linearGradient', 'Gradient'], RadialGradient: ['radialGradient', 'Gradient'],
-	Stop: ['stop', 'Element'], ClipPath: ['clipPath', 'Element'], Mask: ['mask', 'Element'],
-	Pattern: ['pattern', 'Element'], Filter: ['filter', 'Element'], Marker: ['marker', 'Element'],
-	Symbol: ['symbol', 'Element'], Title: ['title', 'Element'], Desc: ['desc', 'Element'],
-	Style: ['style', 'Element'], Script: ['script', 'Element'], View: ['view', 'Element'],
+// The SVG element interfaces, as Chrome has them, by name: the tag of the
+// element each is the interface of, if any, its parent's name, its
+// members and its constants. A member is name:K for an animated attribute
+// or list of kind K, name= for an attribute scripts may set, name()N for a
+// method of N arguments and name for a read-only attribute; the svgdom
+// module, loaded as a script first reaches one, gives them.
+const svgInterfaces = {
+	A: ['a', 'Graphics', 'target:S rel= relList= href:S download= interestForElement='],
+	Graphics: ['', 'Element', 'transform:T nearestViewportElement farthestViewportElement requiredExtensions:SL systemLanguage:SL getBBox()0 getCTM()0 getScreenCTM()0'],
+	Animate: ['animate', 'Animation', ''],
+	Animation: ['', 'Element', 'targetElement requiredExtensions:SL systemLanguage:SL beginElement()0 beginElementAt()1 endElement()0 endElementAt()1 getCurrentTime()0 getSimpleDuration()0 getStartTime()0'],
+	AnimateMotion: ['animateMotion', 'Animation', ''],
+	AnimateTransform: ['animateTransform', 'Animation', ''],
+	Circle: ['circle', 'Geometry', 'cx:L cy:L r:L'],
+	Geometry: ['', 'Graphics', 'pathLength:N getPointAtLength()1 getTotalLength()0 isPointInFill()0 isPointInStroke()0'],
+	ClipPath: ['clipPath', 'Element', 'clipPathUnits:E transform:T'],
+	Defs: ['defs', 'Graphics', ''],
+	Desc: ['desc', 'Element', ''],
+	Ellipse: ['ellipse', 'Geometry', 'cx:L cy:L rx:L ry:L'],
+	FEBlend: ['feBlend', 'Element', 'in1:S in2:S mode:E x:L y:L width:L height:L result:S', 'SVG_FEBLEND_MODE_UNKNOWN=0 SVG_FEBLEND_MODE_NORMAL=1 SVG_FEBLEND_MODE_MULTIPLY=2 SVG_FEBLEND_MODE_SCREEN=3 SVG_FEBLEND_MODE_DARKEN=4 SVG_FEBLEND_MODE_LIGHTEN=5 SVG_FEBLEND_MODE_OVERLAY=6 SVG_FEBLEND_MODE_COLOR_DODGE=7 SVG_FEBLEND_MODE_COLOR_BURN=8 SVG_FEBLEND_MODE_HARD_LIGHT=9 SVG_FEBLEND_MODE_SOFT_LIGHT=10 SVG_FEBLEND_MODE_DIFFERENCE=11 SVG_FEBLEND_MODE_EXCLUSION=12 SVG_FEBLEND_MODE_HUE=13 SVG_FEBLEND_MODE_SATURATION=14 SVG_FEBLEND_MODE_COLOR=15 SVG_FEBLEND_MODE_LUMINOSITY=16'],
+	FEColorMatrix: ['feColorMatrix', 'Element', 'in1:S type:E values:NL x:L y:L width:L height:L result:S', 'SVG_FECOLORMATRIX_TYPE_UNKNOWN=0 SVG_FECOLORMATRIX_TYPE_MATRIX=1 SVG_FECOLORMATRIX_TYPE_SATURATE=2 SVG_FECOLORMATRIX_TYPE_HUEROTATE=3 SVG_FECOLORMATRIX_TYPE_LUMINANCETOALPHA=4'],
+	FEComponentTransfer: ['feComponentTransfer', 'Element', 'in1:S x:L y:L width:L height:L result:S'],
+	FEComposite: ['feComposite', 'Element', 'in2:S in1:S operator:E k1:N k2:N k3:N k4:N x:L y:L width:L height:L result:S', 'SVG_FECOMPOSITE_OPERATOR_UNKNOWN=0 SVG_FECOMPOSITE_OPERATOR_OVER=1 SVG_FECOMPOSITE_OPERATOR_IN=2 SVG_FECOMPOSITE_OPERATOR_OUT=3 SVG_FECOMPOSITE_OPERATOR_ATOP=4 SVG_FECOMPOSITE_OPERATOR_XOR=5 SVG_FECOMPOSITE_OPERATOR_ARITHMETIC=6'],
+	FEConvolveMatrix: ['feConvolveMatrix', 'Element', 'in1:S orderX:I orderY:I kernelMatrix:NL divisor:N bias:N targetX:I targetY:I edgeMode:E kernelUnitLengthX:N kernelUnitLengthY:N preserveAlpha:B x:L y:L width:L height:L result:S', 'SVG_EDGEMODE_UNKNOWN=0 SVG_EDGEMODE_DUPLICATE=1 SVG_EDGEMODE_WRAP=2 SVG_EDGEMODE_NONE=3'],
+	FEDiffuseLighting: ['feDiffuseLighting', 'Element', 'in1:S surfaceScale:N diffuseConstant:N kernelUnitLengthX:N kernelUnitLengthY:N x:L y:L width:L height:L result:S'],
+	FEDisplacementMap: ['feDisplacementMap', 'Element', 'in1:S in2:S scale:N xChannelSelector:E yChannelSelector:E x:L y:L width:L height:L result:S', 'SVG_CHANNEL_UNKNOWN=0 SVG_CHANNEL_R=1 SVG_CHANNEL_G=2 SVG_CHANNEL_B=3 SVG_CHANNEL_A=4'],
+	FEDistantLight: ['feDistantLight', 'Element', 'azimuth:N elevation:N'],
+	FEDropShadow: ['feDropShadow', 'Element', 'in1:S dx:N dy:N stdDeviationX:N stdDeviationY:N x:L y:L width:L height:L result:S setStdDeviation()2'],
+	FEFlood: ['feFlood', 'Element', 'x:L y:L width:L height:L result:S'],
+	FEFuncA: ['feFuncA', 'ComponentTransferFunction', ''],
+	ComponentTransferFunction: ['', 'Element', 'type:E tableValues:NL slope:N intercept:N amplitude:N exponent:N offset:N', 'SVG_FECOMPONENTTRANSFER_TYPE_UNKNOWN=0 SVG_FECOMPONENTTRANSFER_TYPE_IDENTITY=1 SVG_FECOMPONENTTRANSFER_TYPE_TABLE=2 SVG_FECOMPONENTTRANSFER_TYPE_DISCRETE=3 SVG_FECOMPONENTTRANSFER_TYPE_LINEAR=4 SVG_FECOMPONENTTRANSFER_TYPE_GAMMA=5'],
+	FEFuncB: ['feFuncB', 'ComponentTransferFunction', ''],
+	FEFuncG: ['feFuncG', 'ComponentTransferFunction', ''],
+	FEFuncR: ['feFuncR', 'ComponentTransferFunction', ''],
+	FEGaussianBlur: ['feGaussianBlur', 'Element', 'in1:S stdDeviationX:N stdDeviationY:N x:L y:L width:L height:L result:S setStdDeviation()2'],
+	FEImage: ['feImage', 'Element', 'preserveAspectRatio:P x:L y:L width:L height:L result:S href:S'],
+	FEMerge: ['feMerge', 'Element', 'x:L y:L width:L height:L result:S'],
+	FEMergeNode: ['feMergeNode', 'Element', 'in1:S'],
+	FEMorphology: ['feMorphology', 'Element', 'in1:S operator:E radiusX:N radiusY:N x:L y:L width:L height:L result:S', 'SVG_MORPHOLOGY_OPERATOR_UNKNOWN=0 SVG_MORPHOLOGY_OPERATOR_ERODE=1 SVG_MORPHOLOGY_OPERATOR_DILATE=2'],
+	FEOffset: ['feOffset', 'Element', 'in1:S dx:N dy:N x:L y:L width:L height:L result:S'],
+	FEPointLight: ['fePointLight', 'Element', 'x:N y:N z:N'],
+	FESpecularLighting: ['feSpecularLighting', 'Element', 'in1:S surfaceScale:N specularConstant:N specularExponent:N kernelUnitLengthX:N kernelUnitLengthY:N x:L y:L width:L height:L result:S'],
+	FESpotLight: ['feSpotLight', 'Element', 'x:N y:N z:N pointsAtX:N pointsAtY:N pointsAtZ:N specularExponent:N limitingConeAngle:N'],
+	FETile: ['feTile', 'Element', 'in1:S x:L y:L width:L height:L result:S'],
+	FETurbulence: ['feTurbulence', 'Element', 'baseFrequencyX:N baseFrequencyY:N numOctaves:I seed:N stitchTiles:E type:E x:L y:L width:L height:L result:S', 'SVG_TURBULENCE_TYPE_UNKNOWN=0 SVG_TURBULENCE_TYPE_FRACTALNOISE=1 SVG_TURBULENCE_TYPE_TURBULENCE=2 SVG_STITCHTYPE_UNKNOWN=0 SVG_STITCHTYPE_STITCH=1 SVG_STITCHTYPE_NOSTITCH=2'],
+	Filter: ['filter', 'Element', 'filterUnits:E primitiveUnits:E x:L y:L width:L height:L href:S'],
+	ForeignObject: ['foreignObject', 'Graphics', 'x:L y:L width:L height:L'],
+	G: ['g', 'Graphics', ''],
+	Image: ['image', 'Graphics', 'x:L y:L width:L height:L preserveAspectRatio:P decoding= crossOrigin= href:S decode()0'],
+	Line: ['line', 'Geometry', 'x1:L y1:L x2:L y2:L'],
+	LinearGradient: ['linearGradient', 'Gradient', 'x1:L y1:L x2:L y2:L'],
+	Gradient: ['', 'Element', 'gradientUnits:E gradientTransform:T spreadMethod:E href:S', 'SVG_SPREADMETHOD_UNKNOWN=0 SVG_SPREADMETHOD_PAD=1 SVG_SPREADMETHOD_REFLECT=2 SVG_SPREADMETHOD_REPEAT=3'],
+	Marker: ['marker', 'Element', 'refX:L refY:L markerUnits:E markerWidth:L markerHeight:L orientType:E orientAngle:A viewBox:R preserveAspectRatio:P setOrientToAngle()1 setOrientToAuto()0', 'SVG_MARKERUNITS_UNKNOWN=0 SVG_MARKERUNITS_USERSPACEONUSE=1 SVG_MARKERUNITS_STROKEWIDTH=2 SVG_MARKER_ORIENT_UNKNOWN=0 SVG_MARKER_ORIENT_AUTO=1 SVG_MARKER_ORIENT_ANGLE=2'],
+	Mask: ['mask', 'Element', 'maskUnits:E maskContentUnits:E x:L y:L width:L height:L requiredExtensions:SL systemLanguage:SL'],
+	Metadata: ['metadata', 'Element', ''],
+	MPath: ['mpath', 'Element', 'href:S'],
+	Path: ['path', 'Geometry', ''],
+	Pattern: ['pattern', 'Element', 'patternUnits:E patternContentUnits:E patternTransform:T x:L y:L width:L height:L viewBox:R preserveAspectRatio:P href:S requiredExtensions:SL systemLanguage:SL'],
+	Polygon: ['polygon', 'Geometry', 'points:PL animatedPoints:PL'],
+	Polyline: ['polyline', 'Geometry', 'points:PL animatedPoints:PL'],
+	RadialGradient: ['radialGradient', 'Gradient', 'cx:L cy:L r:L fx:L fy:L fr:L'],
+	Rect: ['rect', 'Geometry', 'x:L y:L width:L height:L rx:L ry:L'],
+	Script: ['script', 'Element', 'type= href:S async='],
+	Set: ['set', 'Animation', ''],
+	Stop: ['stop', 'Element', 'offset:N'],
+	Style: ['style', 'Element', 'type= media= title= sheet disabled='],
+	SVG: ['svg', 'Graphics', 'x:L y:L width:L height:L currentScale= currentTranslate viewBox:R preserveAspectRatio:P zoomAndPan= animationsPaused()0 checkEnclosure()2 checkIntersection()2 createSVGAngle()0 createSVGLength()0 createSVGMatrix()0 createSVGNumber()0 createSVGPoint()0 createSVGRect()0 createSVGTransform()0 createSVGTransformFromMatrix()1 deselectAll()0 forceRedraw()0 getCurrentTime()0 getElementById()1 getEnclosureList()2 getIntersectionList()2 pauseAnimations()0 setCurrentTime()1 suspendRedraw()1 unpauseAnimations()0 unsuspendRedraw()1 unsuspendRedrawAll()0', 'SVG_ZOOMANDPAN_UNKNOWN=0 SVG_ZOOMANDPAN_DISABLE=1 SVG_ZOOMANDPAN_MAGNIFY=2'],
+	Switch: ['switch', 'Graphics', ''],
+	Symbol: ['symbol', 'Element', 'viewBox:R preserveAspectRatio:P'],
+	Text: ['text', 'TextPositioning', ''],
+	TextPositioning: ['', 'TextContent', 'x:LL y:LL dx:LL dy:LL rotate:NL'],
+	TextContent: ['', 'Graphics', 'textLength:L lengthAdjust:E getCharNumAtPosition()0 getComputedTextLength()0 getEndPositionOfChar()1 getExtentOfChar()1 getNumberOfChars()0 getRotationOfChar()1 getStartPositionOfChar()1 getSubStringLength()2 selectSubString()2', 'LENGTHADJUST_UNKNOWN=0 LENGTHADJUST_SPACING=1 LENGTHADJUST_SPACINGANDGLYPHS=2'],
+	TextPath: ['textPath', 'TextContent', 'startOffset:L method:E spacing:E href:S', 'TEXTPATH_METHODTYPE_UNKNOWN=0 TEXTPATH_METHODTYPE_ALIGN=1 TEXTPATH_METHODTYPE_STRETCH=2 TEXTPATH_SPACINGTYPE_UNKNOWN=0 TEXTPATH_SPACINGTYPE_AUTO=1 TEXTPATH_SPACINGTYPE_EXACT=2'],
+	Title: ['title', 'Element', ''],
+	TSpan: ['tspan', 'TextPositioning', ''],
+	Use: ['use', 'Graphics', 'x:L y:L width:L height:L href:S'],
+	View: ['view', 'Element', 'viewBox:R preserveAspectRatio:P zoomAndPan=', 'SVG_ZOOMANDPAN_UNKNOWN=0 SVG_ZOOMANDPAN_DISABLE=1 SVG_ZOOMANDPAN_MAGNIFY=2'],
 };
+const svgClasses = new Map();
+const svgdom = () => S.svgdomModule();
+// svgOrders are the names of each SVG interface's members in Chrome's
+// order, which svgOrder puts their prototypes in once the platform has
+// added its own.
+const svgOrders = new Map();
 {
 	const made = { Element: SVGElement };
-	for (const [name, [tag, parent]] of Object.entries(svgNames)) {
+	const make = name => {
+		if (made[name]) return made[name];
+		const [tag, parent, members, consts = ''] = svgInterfaces[name];
 		const iface = 'SVG' + name + 'Element';
-		const c = { [iface]: class extends made[parent] {} }[iface];
-		if (name === 'Geometry') {
-			Object.assign(c.prototype, {
-				getTotalLength() { return h.totalLength(ref(this)); },
-				getPointAtLength(d) {
-					const p = h.pointAtLength(ref(this), +d);
-					if (!p) throw new DOMException('The element\'s path is empty.', 'InvalidStateError');
-					return svgPoint(p[0], p[1]);
-				},
-			});
-			Object.defineProperty(c.prototype, 'pathLength', accessors({
-				get pathLength() { return animatedNumber(this, 'pathLength'); },
-			}));
+		const c = made[name] = { [iface]: class extends make(parent) {} }[iface];
+		const p = c.prototype, fields = [], methods = [];
+		for (const m of members.split(' ').filter(Boolean)) {
+			const [, k, kind, n] = /^(\w+)(?::(\w+)|(?:\(\)(\d))|=)?$/.exec(m);
+			if (n !== undefined) {
+				methods.push(k);
+				Object.defineProperty(p, k, { configurable: true, writable: true,
+					value: { [k](...args) { return svgdom().call(this, name, k, args); } }[k] });
+				Object.defineProperty(p[k], 'length', { value: +n });
+				continue;
+			}
+			fields.push(k);
+			const d = accessors({ get [k]() { return svgdom().get(this, name, k, kind); } });
+			if (m.endsWith('=')) d.set = accessors({ set [k](v) { svgdom().set(this, name, k, v); } }).set;
+			Object.defineProperty(p, k, d);
 		}
-		made[name] = c;
+		const names = consts.split(' ').filter(Boolean).map(e => e.split('='));
+		for (const [k, v] of names) Object.defineProperty(c, k, { enumerable: true, value: +v });
+		svgOrders.set(p, [fields, names, methods]);
 		g[iface] = c;
 		if (tag) svgClasses.set(tag, c);
-	}
+		return c;
+	};
+	for (const name of Object.keys(svgInterfaces)) make(name);
+	svgOrders.set(SVGElement.prototype, [['className', 'ownerSVGElement', 'viewportElement', 'dataset', 'nonce', 'autofocus', 'tabIndex', 'style',
+		'attributeStyleMap'], [], ['blur', 'focus']]);
 }
-// An SVGAnimatedString or SVGAnimatedNumber is an attribute of an SVG
-// element, the same object each time, as animatedOf keeps them; nothing
-// animates them.
-const animStates = new WeakMap();
-const animState = o => {
-	const s = animStates.get(o);
-	if (!s) throw new TypeError('Illegal invocation');
-	return s;
+// Constants, which cannot be moved once defined, go on the prototypes
+// here, after their attributes.
+S.svgOrder = () => {
+	for (const [p, [fields, consts, methods]] of svgOrders) {
+		const move = k => {
+			const d = Object.getOwnPropertyDescriptor(p, k);
+			if (!d) return;
+			delete p[k];
+			Object.defineProperty(p, k, d);
+		};
+		const named = new Set([...fields, ...methods, ...consts.map(c => c[0])]);
+		const rest = Object.getOwnPropertyNames(p).filter(k => k !== 'constructor' && !named.has(k));
+		fields.forEach(move);
+		for (const [k, v] of consts) Object.defineProperty(p, k, { enumerable: true, value: +v });
+		[...methods, ...rest].forEach(move);
+	}
 };
-class SVGAnimatedString {
-	constructor() { illegal('SVGAnimatedString'); }
-	get baseVal() {
-		const { el, attr, other } = animState(this);
-		return el.getAttribute(attr) ?? (other && el.getAttribute(other)) ?? '';
-	}
-	set baseVal(v) {
-		const { el, attr } = animState(this);
-		el.setAttribute(attr, v);
-	}
-	get animVal() { return this.baseVal; }
-}
-class SVGAnimatedNumber {
-	constructor() { illegal('SVGAnimatedNumber'); }
-	get baseVal() {
-		const { el, attr } = animState(this);
-		return parseFloat(el.getAttribute(attr)) || 0;
-	}
-	set baseVal(v) {
-		const { el, attr } = animState(this);
-		el.setAttribute(attr, String(+v));
-	}
-	get animVal() { return this.baseVal; }
-}
-g.SVGAnimatedString = SVGAnimatedString;
-g.SVGAnimatedNumber = SVGAnimatedNumber;
-const animated = new WeakMap();
-// animatedOf is attribute attr of el, or else of el's other, as an
-// instance of C.
-const animatedOf = (C, el, attr, other = undefined) => {
-	let m = animated.get(el);
-	if (!m) animated.set(el, m = new Map());
-	let o = m.get(attr);
-	if (!o) {
-		m.set(attr, o = Object.create(C.prototype));
-		animStates.set(o, { el, attr, other });
-	}
-	return o;
-};
-const animatedString = (el, attr, other) => animatedOf(SVGAnimatedString, el, attr, other);
-const animatedNumber = (el, attr) => animatedOf(SVGAnimatedNumber, el, attr);
-def(g.SVGAElement.prototype, {
-	get href() { return animatedString(this, 'href', 'xlink:href'); },
-	get target() { return animatedString(this, 'target'); },
-});
 
 // A media element plays nothing yet: it stays paused with no source
 // loaded, and play fails as it does for a format Chrome cannot play.
@@ -11622,7 +11645,7 @@ const globals = {
 	DragEvent, TransitionEvent, AnimationEvent, ContentVisibilityAutoStateChangeEvent, DataTransfer, DataTransferItem, DataTransferItemList, FileList, DOMImplementation, DOMParser, XMLSerializer, Window,
 	FocusEvent, InputEvent, SubmitEvent, ErrorEvent, Node, Attr, NamedNodeMap, CharacterData, Text, Comment, CDATASection, ProcessingInstruction, DocumentType,
 	DocumentFragment, Element, HTMLElement, SVGElement, MathMLElement, Document, DOMException, QuotaExceededError, DOMTokenList,
-	CSSStyleDeclaration, NodeList, HTMLCollection, HTMLOptionsCollection, HTMLFormControlsCollection, RadioNodeList, ValidityState, ElementInternals, CustomStateSet, HTMLAllCollection, DOMRect, DOMRectReadOnly, DOMRectList, DOMPoint, DOMPointReadOnly, DOMQuad, SVGPoint, AbortController, AbortSignal, CSS, HTMLDocument, XMLDocument,
+	CSSStyleDeclaration, NodeList, HTMLCollection, HTMLOptionsCollection, HTMLFormControlsCollection, RadioNodeList, ValidityState, ElementInternals, CustomStateSet, HTMLAllCollection, DOMRect, DOMRectReadOnly, DOMRectList, DOMPoint, DOMPointReadOnly, DOMQuad, AbortController, AbortSignal, CSS, HTMLDocument, XMLDocument,
 	NodeFilter, TreeWalker, NodeIterator, XPathResult, XPathExpression, XPathEvaluator, StyleSheet, CSSStyleSheet, ShadowRoot, customElements, CustomElementRegistry,
 	AbstractRange, Range, StaticRange, Selection, CaretPosition, PromiseRejectionEvent, IdleDeadline,
 	TaskController, TaskSignal, TaskPriorityChangeEvent, Scheduler, Scheduling, TimeRanges, DOMStringMap,

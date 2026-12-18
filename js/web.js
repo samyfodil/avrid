@@ -271,6 +271,7 @@ for (const [name, m] of h.platform) {
 }
 define('createImageBitmap', native({ createImageBitmap(image) { return load('canvas').createImageBitmap.apply(this, arguments); } }.createImageBitmap));
 S.typedomModule = shared.typedomModule = () => (load('typedom'), shared.typedom);
+S.svgdomModule = () => (load('svgdom'), shared.svgdom);
 // The CSS namespace's unit factories, of CSS Typed OM, CSS.px(1) and the
 // like.
 if (g.CSS)
@@ -5787,6 +5788,8 @@ for (const C of [TrustedHTML, TrustedScript, TrustedScriptURL, TrustedTypePolicy
 }
 
 if (scope === null) mediaElementMembers();
+
+S.svgOrder?.();
 
 // Every interface the platform gives the global object, but those of
 // modules not yet loaded, which load shapes.

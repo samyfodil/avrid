@@ -332,7 +332,10 @@ type engine struct {
 	svgCurve   pagemem.Vec[svgSeg] // the shape's segments as Skia keeps them, if svgCurveOK
 	svgCurveOK bool
 	// svgQuery, if set, measures the path data svgPathData reads.
-	svgQuery     *svgQuery
+	svgQuery *svgQuery
+	// svgSpaces keeps the spaces of SVG text among its glyphs, which a
+	// measure of its characters needs and drawing does not.
+	svgSpaces    bool
 	svgFrame     bool                 // a <rect> Blink strokes with drawRect, never as a hairline, is drawn
 	svgFillRect  bool                 // a <rect> Blink fills with drawRect is drawn
 	svgBounds    [4]float32           // the clip of the svg viewport, x0, y0, x1, y1

@@ -20,6 +20,13 @@ type svgGlyph struct {
 	el       dom.Ref
 	g        uint16
 	rot      bool
+	// units is the character's length in UTF-16 code units, adv how far
+	// it moved the pen, item the text item it is in, and off how far into
+	// the item it starts.
+	units uint8
+	adv   float32
+	item  int32
+	off   float32
 }
 
 // at is the point (x, y) of the glyph's own space, its origin on its
@@ -31,13 +38,13 @@ func (g *svgGlyph) at(x, y float32) font.Point {
 	return font.Point{X: g.x + mul(g.cos, x) - mul(g.sin, y), Y: g.y + mul(g.sin, x) + mul(g.cos, y)}
 }
 
-// svgPosFrame holds the x, y, dx and dy lists of a text content element
-// whose characters start at index start; num[i] is where list i starts in
-// svgNums, and n[i] its length.
+// svgPosFrame holds the x, y, dx, dy and rotate lists of a text content
+// element whose characters start at index start; num[i] is where list i
+// starts in svgNums, and n[i] its length.
 type svgPosFrame struct {
 	start int32
-	num   [4]int32
-	n     [4]int32
+	num   [5]int32
+	n     [5]int32
 }
 
 // svgTextState is a <text> element being laid out.
@@ -52,6 +59,7 @@ type svgTextState struct {
 	anchor     uint32
 	itemEl     dom.Ref // element of the text item the pen is in
 	itemX      float32 // where that item starts
+	item       int32   // items ended
 	prev       uint16
 	prevFace   int
 	vw, vh     float32
@@ -302,7 +310,7 @@ func (e *engine) svgTextNode(n dom.Ref, st *svgTextState, depth int) {
 func (e *engine) svgPushFrame(n dom.Ref, st *svgTextState) {
 	fr := svgPosFrame{start: st.k}
 	size := e.svgStyle(n).Size
-	for i, name := range [4]string{"x", "y", "dx", "dy"} {
+	for i, name := range [5]string{"x", "y", "dx", "dy", "rotate"} {
 		fr.num[i] = int32(e.svgNums.Len())
 		v, ok := e.doc.Attr(n, name)
 		if !ok {
@@ -351,6 +359,20 @@ func (e *engine) svgPos(i int, k int32) (float32, bool) {
 	return 0, false
 }
 
+// svgRotate is the angle in degrees character k is turned by: from the
+// rotate list of the innermost element with one that holds it, the
+// list's last value past its end; not ok if no list gives it one.
+func (e *engine) svgRotate(k int32) (float32, bool) {
+	frames := e.svgFrames.Slice()
+	for j := len(frames) - 1; j >= 0; j-- {
+		fr := &frames[j]
+		if at := k - fr.start; at >= 0 && fr.n[4] > 0 {
+			return *e.svgNums.At(int(fr.num[4] + min(at, fr.n[4]-1))), true
+		}
+	}
+	return 0, false
+}
+
 // svgTextRun lays out text, a child of element el, collapsing white space.
 func (e *engine) svgTextRun(el dom.Ref, text []byte, st *svgTextState) {
 	s := e.svgStyle(el)
@@ -384,6 +406,12 @@ func (e *engine) svgTextRun(el dom.Ref, text []byte, st *svgTextState) {
 func (e *engine) svgPlace(el dom.Ref, r rune, f *font.Font, fi int, scale float32, s *style.Style, st *svgTextState) {
 	x, hasX := e.svgPos(0, st.k)
 	y, hasY := e.svgPos(1, st.k)
+	dx, hasDx := e.svgPos(2, st.k)
+	dy, hasDy := e.svgPos(3, st.k)
+	rot, hasRot := e.svgRotate(st.k)
+	// A character placed or turned on its own is a text item of its own,
+	// as Blink makes it a fragment.
+	item := true
 	if hasX || hasY || st.k == 0 || st.newChunk {
 		st.newChunk = false
 		e.svgEndChunk(st)
@@ -396,26 +424,47 @@ func (e *engine) svgPlace(el dom.Ref, r rune, f *font.Font, fi int, scale float3
 		st.chunk, st.chunkX = e.svgGlyphs.Len(), st.penX
 		st.anchor = s.X(e.mem).Paint.Flags & style.AnchorMask
 		st.prevFace = -1
-		st.itemEl, st.itemX = el, st.penX
-	} else if el != st.itemEl {
+		st.itemEl = el
+	} else if el != st.itemEl || hasDx || hasDy || hasRot {
 		svgEndItem(st)
 		st.itemEl = el
+	} else {
+		item = false
 	}
-	if dx, ok := e.svgPos(2, st.k); ok {
+	if hasDx {
 		st.penX += dx
 	}
-	if dy, ok := e.svgPos(3, st.k); ok {
+	if hasDy {
 		st.penY += dy
+	}
+	if item {
+		st.itemX = st.penX
 	}
 	st.k++
 	g := f.Index(r)
 	if st.prevFace == fi && s.FontBits&style.FontNoKern == 0 {
-		st.penX += mul(f.Kern(st.prev, g), scale)
+		k := mul(f.Kern(st.prev, g), scale)
+		st.penX += k
+		if n := e.svgGlyphs.Len(); e.svgSpaces && n > 0 {
+			// Blink's shaper puts kerning in the first glyph's advance.
+			e.svgGlyphs.At(n - 1).adv += k
+		}
 	}
-	if r != ' ' && e.svgGlyphs.Len() < svgMaxGlyphs {
-		e.svgGlyphs.Push(svgGlyph{x: st.penX, y: st.penY + e.svgBaseline(el, s), el: el, g: g})
+	adv := mul(f.Advance(g), scale) + spacing(r, s)
+	if (r != ' ' || e.svgSpaces) && e.svgGlyphs.Len() < svgMaxGlyphs {
+		units := uint8(1)
+		if r >= 0x10000 {
+			units = 2
+		}
+		gl := svgGlyph{x: st.penX, y: st.penY + e.svgBaseline(el, s), el: el, g: g, units: units, adv: adv, cos: 1,
+			item: st.item, off: st.penX - st.itemX}
+		if rot != 0 {
+			sin, cos := math.Sincos(float64(rot) * math.Pi / 180)
+			gl.cos, gl.sin, gl.rot = float32(cos), float32(sin), true
+		}
+		e.svgGlyphs.Push(gl)
 	}
-	st.penX = svgClamp(float64(st.penX + mul(f.Advance(g), scale) + spacing(r, s)))
+	st.penX = svgClamp(float64(st.penX + adv))
 	st.prev, st.prevFace = g, fi
 	if st.onPath {
 		svgEndItem(st)
@@ -447,6 +496,7 @@ func svgEndItem(st *svgTextState) {
 	w := float64(st.penX - st.itemX)
 	st.penX = svgClamp(float64(st.itemX) + math.Ceil(w*64)/64)
 	st.itemX = st.penX
+	st.item++
 }
 
 // svgServerText draws the glyphs from i of one element, filled with a
@@ -638,6 +688,9 @@ func (e *engine) svgTextPath(n dom.Ref, st *svgTextState, depth int) {
 			continue
 		}
 		angle := float32(math.Atan2(float64(tan.Y), float64(tan.X)) * 180 / math.Pi)
+		if g.rot {
+			angle += float32(math.Atan2(float64(g.sin), float64(g.cos)) * 180 / math.Pi)
+		}
 		sin, cos := math.Sincos(float64(angle) * math.Pi / 180)
 		g.cos, g.sin, g.rot = float32(cos), float32(sin), angle != 0
 		if !g.rot {

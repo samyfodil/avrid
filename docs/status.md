@@ -67,9 +67,20 @@ Chrome gives the list of functions, and Typed OM cannot set properties Chrome ha
 styles do not (`touch-action`, `offset-rotate`, `image-rendering`, `tab-size` and
 `anchor()` values among them), though it parses them.
 
-Not implemented yet: the SVG DOM's typed interfaces (`SVGLength` and
-the animated values), service workers, shared workers, Media Source Extensions
-and media playback, Web Audio, WebRTC and the Payment Request API.
+The SVG DOM's typed interfaces are Chrome's: lengths, angles, numbers, points, rects, matrices,
+transforms, `preserveAspectRatio` and their lists, each animated attribute read from and written
+back to its attribute with Chrome's parsers and number formats, with `getBBox`, `getCTM`,
+`getScreenCTM`, `isPointInFill`, `isPointInStroke` and the character queries of text. What they
+lack: an `animVal` is always its `baseVal`, as nothing animates; `getCTM` takes no CSS
+`transform`, as avrid draws SVG without one; text under a scaling transform is measured at its
+own size, where Chrome lays it out in the font scaled; the box of text turned by `rotate` is off
+by up to a tenth of a pixel; and attributes in a namespace are not kept apart from those in none,
+so `setAttributeNS` with the XLink namespace replaces a plain `href`. SVG text draws in its own
+face only, with no fallback, so an emoji in it draws as the face's missing glyph, and a `<use>`
+added by script draws nothing, though `getBBox` measures what it references.
+
+Not implemented yet: service workers, shared workers, Media Source Extensions and media
+playback, Web Audio, WebRTC and the Payment Request API.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and

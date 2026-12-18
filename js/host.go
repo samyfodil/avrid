@@ -549,6 +549,13 @@ func (r *Runtime) host() wjs.Value {
 	set("computedValue", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(node(c, 0).ComputedValue(str(c, 1))), nil
 	})
+	set("unitPx", func(c wjs.FunctionCall) (wjs.Value, error) {
+		px, ok := node(c, 0).UnitPx(str(c, 1))
+		if !ok {
+			return wjs.Value{}, nil
+		}
+		return val(px), nil
+	})
 	set("customProperties", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(strings.Join(node(c, 0).CustomProperties(), "\x00")), nil
 	})
@@ -958,6 +965,28 @@ func (r *Runtime) host() wjs.Value {
 			return val(nil), nil
 		}
 		return array(val(x), val(y)), nil
+	})
+	set("bbox", func(c wjs.FunctionCall) (wjs.Value, error) {
+		b, ok := node(c, 0).BBox()
+		if !ok {
+			return val(nil), nil
+		}
+		return array(val(b[0]), val(b[1]), val(b[2]), val(b[3])), nil
+	})
+	set("hit", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).Hit(num(c, 1), num(c, 2), c.Argument(3).ToBoolean())), nil
+	})
+	// textChars is a text content element's characters, eight numbers
+	// each: x, y, advance, angle, ascent, descent, UTF-16 length and text
+	// item.
+	set("textChars", func(c wjs.FunctionCall) (wjs.Value, error) {
+		cs := node(c, 0).TextChars()
+		out := make([]float64, 0, 8*len(cs))
+		for _, ch := range cs {
+			out = append(out, float64(ch.X), float64(ch.Y), float64(ch.Advance), float64(ch.Angle), float64(ch.Ascent), float64(ch.Descent),
+				float64(ch.Units), float64(ch.Item))
+		}
+		return val(out), nil
 	})
 
 	// Making nodes.
