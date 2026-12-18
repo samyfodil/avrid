@@ -1936,7 +1936,9 @@ class Node extends EventTarget {
 		ns = String(ns);
 		for (let e = lookupElement(this); e; e = e.parentElement) {
 			if (e.namespaceURI === ns && e.prefix !== null) return e.prefix;
-			if (e.namespaceURI !== xhtml && e.getAttribute('xmlns:xlink') === ns) return 'xlink';
+			const l = h.attrList(ref(e));
+			for (let i = 0; i < l.length; i += 3)
+				if (l[i + 1] === 'xmlns' && h.getAttrNS(ref(e), xmlnsNS, l[i + 2]) === ns) return l[i + 2];
 		}
 		return null;
 	}
@@ -1955,14 +1957,17 @@ const lookupElement = n => {
 	}
 	return n.parentElement;
 };
-// locateNamespace is DOM's locate a namespace. Only the HTML parser gives
-// attributes the XMLNS namespace here, xmlns:xlink on foreign elements.
+// locateNamespace is DOM's locate a namespace.
 function locateNamespace(node, prefix) {
 	for (let e = lookupElement(node); e; e = e.parentElement) {
-		if (prefix === 'xml') return 'http://www.w3.org/XML/1998/namespace';
-		if (prefix === 'xmlns') return 'http://www.w3.org/2000/xmlns/';
+		if (prefix === 'xml') return xmlNS;
+		if (prefix === 'xmlns') return xmlnsNS;
 		if (e.namespaceURI !== null && e.prefix === prefix) return e.namespaceURI;
-		if (prefix === 'xlink' && e.namespaceURI !== xhtml && e.hasAttribute('xmlns:xlink')) return e.getAttribute('xmlns:xlink') || null;
+		const l = h.attrList(ref(e));
+		for (let i = 0; i < l.length; i += 3) {
+			if (l[i] === xmlnsNS && (prefix === null ? l[i + 1] === null && l[i + 2] === 'xmlns' : l[i + 1] === 'xmlns' && l[i + 2] === prefix))
+				return h.getAttrNS(ref(e), xmlnsNS, l[i + 2]) || null;
+		}
 	}
 	return null;
 }
@@ -2719,7 +2724,26 @@ const attrNodes = S.attrNodes ??= new WeakMap();  // element → Map of attribut
 const attrMaps = S.attrMaps ??= new WeakMap();   // element → its NamedNodeMap
 const mapOwners = S.mapOwners ??= new WeakMap();  // NamedNodeMap → its element
 
-const attrKey = (el, name) => h.ns(ref(el)) === 'http://www.w3.org/1999/xhtml' ? String(name).toLowerCase() : String(name);
+const attrKey = (ns, local) => (ns ?? '') + ' ' + local;
+const nsArg = ns => ns == null ? '' : String(ns);
+const xmlNS = 'http://www.w3.org/XML/1998/namespace', xmlnsNS = 'http://www.w3.org/2000/xmlns/';
+
+// nsName is [namespace, prefix, local name] of qualified name q in
+// namespace ns, checked as an attribute's for op on on.
+function nsName(ns, q, op, on) {
+	ns = ns == null || ns === '' ? null : String(ns);
+	q = String(q);
+	const where = `Failed to execute '${op}' on '${on}': `;
+	if (!attrName.test(q)) throw new DOMException(where + `The qualified name provided ('${q}') contains the invalid characters.`, 'InvalidCharacterError');
+	const i = q.indexOf(':');
+	const prefix = i < 0 ? null : q.slice(0, i), local = q.slice(i + 1);
+	if (prefix === '') throw new DOMException(where + `The qualified name provided ('${q}') has an empty namespace prefix.`, 'InvalidCharacterError');
+	if (local === '') throw new DOMException(where + `The qualified name provided ('${q}') has an empty local name.`, 'InvalidCharacterError');
+	const xmlns = q === 'xmlns' || prefix === 'xmlns';
+	if (prefix !== null && ns === null || prefix === 'xml' && ns !== xmlNS || xmlns !== (ns === xmlnsNS))
+		throw new DOMException(where + (on === 'Element' ? `'${ns ?? ''}' is an invalid namespace for attributes.` : `The namespace URI provided ('${ns ?? ''}') is not valid for the qualified name provided ('${q}').`), 'NamespaceError');
+	return [ns, prefix, local];
+}
 
 function attrState(a) {
 	const s = attrStates.get(a);
@@ -2733,15 +2757,31 @@ function newAttr(el, name, value, local = name, ns = null, prefix = null) {
 	return a;
 }
 
-// attrNode is the Attr of element el's attribute name, or null.
-function attrNode(el, name) {
-	if (h.getAttr(ref(el), String(name)) === null) return null;
-	const k = attrKey(el, name);
+// attrNodeOf is the Attr of element el's attribute local in namespace ns,
+// which has prefix.
+function attrNodeOf(el, ns, prefix, local) {
+	const k = attrKey(ns, local);
 	let m = attrNodes.get(el);
 	if (!m) attrNodes.set(el, m = new Map());
 	let a = m.get(k);
-	if (!a) m.set(k, a = newAttr(el, k, null));
+	if (!a) m.set(k, a = newAttr(el, prefix === null ? local : prefix + ':' + local, null, local, ns, prefix));
 	return a;
+}
+
+// attrNode is the Attr of element el's attribute name, or null.
+function attrNode(el, name) {
+	const at = h.attrAt(ref(el), String(name));
+	return at && attrNodeOf(el, ...at);
+}
+
+// attrNodeNS is the Attr of element el's attribute local in namespace ns,
+// or null.
+function attrNodeNS(el, ns, local) {
+	ns = ns == null || ns === '' ? null : String(ns);
+	local = String(local);
+	const l = h.attrList(ref(el));
+	for (let i = 0; i < l.length; i += 3) if (l[i] === ns && l[i + 2] === local) return attrNodeOf(el, ns, l[i + 1], local);
+	return null;
 }
 
 function detachAttr(el, k, value) {
@@ -2755,14 +2795,18 @@ function detachAttr(el, k, value) {
 }
 
 {
-	const { removeAttr } = h;
+	const { removeAttr, removeAttrNS } = h;
 	h.removeAttr = (n, name) => {
-		const old = h.getAttr(n, name);
+		const at = h.attrAt(n, name);
+		if (!at) return removeAttr(n, name);
+		const old = h.getAttrNS(n, at[0] ?? '', at[2]);
 		removeAttr(n, name);
-		if (old !== null) {
-			const el = wrap(n);
-			detachAttr(el, attrKey(el, name), old);
-		}
+		detachAttr(wrap(n), attrKey(at[0], at[2]), old);
+	};
+	h.removeAttrNS = (n, ns, local) => {
+		const old = h.getAttrNS(n, ns, local);
+		removeAttrNS(n, ns, local);
+		if (old !== null) detachAttr(wrap(n), attrKey(ns || null, local), old);
 	};
 }
 
@@ -2778,13 +2822,17 @@ class Attr extends Node {
 }
 function attrValue(a) {
 	const s = attrState(a);
-	return s.el ? s.el.getAttribute(s.name) ?? '' : s.value;
+	return s.el ? h.getAttrNS(ref(s.el), nsArg(s.ns), s.local) ?? '' : s.value;
 }
 function setAttrValue(a, v) {
 	const s = attrState(a);
 	v = String(v);
-	if (s.el) s.el.setAttribute(s.name, v);
+	if (s.el) setNS(s.el, s.ns, s.prefix, s.local, v);
 	else s.value = v;
+}
+function setNS(el, ns, prefix, local, v) {
+	call(h.setAttrNS, ref(el), nsArg(ns), prefix ?? '', local, v);
+	if (ns === null) bindAttr(el, local);
 }
 // attrPosition is the position of o to Attr a, which is where its element
 // is, after it and before its children, with the attributes of an element
@@ -2795,8 +2843,10 @@ function attrPosition(a, o) {
 		const oe = o.ownerElement;
 		if (!el || !oe) return 37;
 		if (oe === el) {
-			const ns = el.getAttributeNames();
-			return ns.indexOf(o.name) < ns.indexOf(attrState(a).name) ? 34 : 36;
+			const l = h.attrList(ref(el)), at = s => {
+				for (let i = 0; i < l.length; i += 3) if (l[i] === s.ns && l[i + 2] === s.local) return i;
+			};
+			return at(attrState(o)) < at(attrState(a)) ? 34 : 36;
 		}
 		return el.compareDocumentPosition(oe);
 	}
@@ -2814,11 +2864,7 @@ const mapOwner = m => {
 class NamedNodeMap {
 	constructor() { illegal('NamedNodeMap'); }
 	get length() { return h.attrNames(ref(mapOwner(this))).length; }
-	item(i) {
-		const el = mapOwner(this);
-		const n = h.attrNames(ref(el))[i >>> 0];
-		return n === undefined ? null : attrNode(el, n);
-	}
+	item(i) { return attrItem(mapOwner(this), i >>> 0); }
 	getNamedItem(name) { return mapOwner(this).getAttributeNode(name); }
 	getNamedItemNS(ns, name) { return mapOwner(this).getAttributeNodeNS(ns, name); }
 	setNamedItem(a) { return mapOwner(this).setAttributeNode(a); }
@@ -2846,6 +2892,12 @@ const indexOfKey = k => {
 	return n < 4294967295 && String(n >>> 0) === k ? n : -1;
 };
 
+// attrItem is the Attr of element el's attribute i, or null.
+function attrItem(el, i) {
+	const l = h.attrList(ref(el));
+	return i * 3 < l.length ? attrNodeOf(el, l[3 * i], l[3 * i + 1], l[3 * i + 2]) : null;
+}
+
 // namedNodeMap is element el's attributes: an object with the properties
 // of a legacy platform object, its attributes by index and, not
 // enumerable, by name.
@@ -2854,8 +2906,8 @@ function namedNodeMap(el) {
 	const own = (t, k) => {
 		const i = indexOfKey(k);
 		if (i >= 0) {
-			const n = names()[i];
-			return n === undefined ? undefined : { value: attrNode(el, n), writable: false, enumerable: true, configurable: true };
+			const a = attrItem(el, i);
+			return a === null ? undefined : { value: a, writable: false, enumerable: true, configurable: true };
 		}
 		const a = typeof k === 'string' && !(k in t) && attrNode(el, k);
 		if (a) return { value: a, writable: false, enumerable: false, configurable: true };
@@ -2904,17 +2956,23 @@ class Element extends Node {
 	set className(v) { this.setAttribute('class', v); }
 	get classList() { return tokenList(this, 'class'); }
 	getAttribute(name) { return h.getAttr(ref(this), String(name)); }
-	getAttributeNS(ns, name) { return this.getAttribute(name); }
+	getAttributeNS(ns, name) { return h.getAttrNS(ref(this), nsArg(ns), String(name)); }
 	setAttribute(name, v) {
 		call(h.setAttr, ref(this), String(name), String(v));
 		bindAttr(this, String(name));
 	}
-	setAttributeNS(ns, name, v) { this.setAttribute(String(name).replace(/^.*:/, ''), v); }
+	setAttributeNS(ns, name, v) {
+		const [url, prefix, local] = nsName(ns, name, 'setAttributeNS', 'Element');
+		setNS(this, url, prefix, local, String(v));
+	}
 	removeAttribute(name) {
 		h.removeAttr(ref(this), String(name));
 		bindAttr(this, String(name));
 	}
-	removeAttributeNS(ns, name) { this.removeAttribute(name); }
+	removeAttributeNS(ns, name) {
+		h.removeAttrNS(ref(this), nsArg(ns), String(name));
+		if (nsArg(ns) === '') bindAttr(this, String(name));
+	}
 	attachShadow(init) {
 		if (arguments.length === 0) throw new TypeError("Failed to execute 'attachShadow' on 'Element': 1 argument required, but only 0 present.");
 		const mode = init == null ? undefined : init.mode;
@@ -2929,7 +2987,7 @@ class Element extends Node {
 	}
 	get shadowRoot() { return h.shadowClosed(ref(this)) ? null : wrap(h.shadowRoot(ref(this))); }
 	hasAttribute(name) { return h.getAttr(ref(this), String(name)) !== null; }
-	hasAttributeNS(ns, name) { return this.hasAttribute(name); }
+	hasAttributeNS(ns, name) { return h.getAttrNS(ref(this), nsArg(ns), String(name)) !== null; }
 	hasAttributes() { return h.attrNames(ref(this)).length > 0; }
 	setPointerCapture(id) {
 		pointerOf('setPointerCapture', id);
@@ -2955,14 +3013,14 @@ class Element extends Node {
 		return m;
 	}
 	getAttributeNode(name) { return attrNode(this, name); }
-	getAttributeNodeNS(ns, name) { return attrNode(this, name); }
+	getAttributeNodeNS(ns, name) { return attrNodeNS(this, ns, name); }
 	setAttributeNode(a) {
 		if (!(a instanceof Attr)) throw new TypeError("Failed to execute 'setAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
 		const s = attrState(a);
 		if (s.el === this) return a;
 		if (s.el) throw new DOMException("Failed to execute 'setAttributeNode' on 'Element': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", 'InUseAttributeError');
-		const old = attrNode(this, s.name);
-		const k = attrKey(this, s.name);
+		const old = attrNodeNS(this, s.ns, s.local);
+		const k = attrKey(s.ns, s.local);
 		if (old) detachAttr(this, k, old.value);
 		let m = attrNodes.get(this);
 		if (!m) attrNodes.set(this, m = new Map());
@@ -2970,14 +3028,15 @@ class Element extends Node {
 		const v = s.value;
 		s.el = this;
 		s.value = null;
-		this.setAttribute(s.name, v);
+		setNS(this, s.ns, s.prefix, s.local, v);
 		return old;
 	}
 	setAttributeNodeNS(a) { return this.setAttributeNode(a); }
 	removeAttributeNode(a) {
 		if (!(a instanceof Attr)) throw new TypeError("Failed to execute 'removeAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
 		if (attrState(a).el !== this) throw new DOMException("Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.", 'NotFoundError');
-		this.removeAttribute(a.name);
+		h.removeAttrNS(ref(this), nsArg(attrState(a).ns), attrState(a).local);
+		if (attrState(a).ns === null) bindAttr(this, attrState(a).local);
 		return a;
 	}
 	get innerHTML() { return h.innerHTML(ref(this)); }
@@ -3916,22 +3975,32 @@ const copyNonces = (a, b, deep) => {
 	for (let i = 0; i < as.length && i < bs.length; i++) copyNonces(as[i], bs[i], true);
 };
 {
-	const { setAttr, removeAttr, clone } = h;
+	const { setAttr, removeAttr, setAttrNS, removeAttrNS, clone } = h;
+	const setting = (n, v) => {
+		const el = wrap(n);
+		if (String(v) !== '') nonces.delete(el);
+		else if (!nonces.has(el)) {
+			nonces.set(el, h.getAttr(n, 'nonce') ?? '');
+			noncesSet = true;
+		}
+	};
+	const plainNonce = (n, ns, local) => ns === '' && local === 'nonce' && nonceAttr(n, local);
 	Object.assign(h, {
 		setAttr(n, name, v) {
-			if (nonceAttr(n, name)) {
-				const el = wrap(n);
-				if (String(v) !== '') nonces.delete(el);
-				else if (!nonces.has(el)) {
-					nonces.set(el, h.getAttr(n, 'nonce') ?? '');
-					noncesSet = true;
-				}
-			}
+			if (nonceAttr(n, name)) setting(n, v);
 			return setAttr(n, name, v);
 		},
 		removeAttr(n, name) {
 			if (nonceAttr(n, name) && h.getAttr(n, 'nonce') !== null) nonces.delete(wrap(n));
 			return removeAttr(n, name);
+		},
+		setAttrNS(n, ns, prefix, local, v) {
+			if (plainNonce(n, ns, local)) setting(n, v);
+			return setAttrNS(n, ns, prefix, local, v);
+		},
+		removeAttrNS(n, ns, local) {
+			if (plainNonce(n, ns, local) && h.getAttr(n, 'nonce') !== null) nonces.delete(wrap(n));
+			return removeAttrNS(n, ns, local);
 		},
 		clone(r, deep) {
 			const c = clone(r, deep);
@@ -5547,10 +5616,8 @@ class Document extends Node {
 		return newAttr(null, name, '');
 	}
 	createAttributeNS(ns, name) {
-		name = String(name);
-		if (!attrName.test(name)) throw new DOMException(`Failed to execute 'createAttributeNS' on 'Document': The qualified name provided ('${name}') contains the invalid characters.`, 'InvalidCharacterError');
-		const i = name.indexOf(':');
-		return newAttr(null, name, '', name.slice(i + 1), ns == null || ns === '' ? null : String(ns), i < 0 ? null : name.slice(0, i));
+		const [url, prefix, local] = nsName(ns, name, 'createAttributeNS', 'Document');
+		return newAttr(null, String(name), '', local, url, prefix);
 	}
 	createComment(s) { return wrap(h.createComment(String(s))); }
 	createCDATASection(data) {

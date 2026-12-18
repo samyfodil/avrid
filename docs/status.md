@@ -73,11 +73,12 @@ back to its attribute with Chrome's parsers and number formats, with `getBBox`, 
 `getScreenCTM`, `isPointInFill`, `isPointInStroke` and the character queries of text. What they
 lack: an `animVal` is always its `baseVal`, as nothing animates; `getCTM` takes no CSS
 `transform`, as avrid draws SVG without one; text under a scaling transform is measured at its
-own size, where Chrome lays it out in the font scaled; the box of text turned by `rotate` is off
-by up to a tenth of a pixel; and attributes in a namespace are not kept apart from those in none,
-so `setAttributeNS` with the XLink namespace replaces a plain `href`. SVG text draws in its own
-face only, with no fallback, so an emoji in it draws as the face's missing glyph, and a `<use>`
-added by script draws nothing, though `getBBox` measures what it references.
+own size, where Chrome lays it out in the font scaled; and the box of text turned by `rotate` is
+off by up to a tenth of a pixel. SVG text draws in its own face only, with no fallback, so an
+emoji in it draws as the face's missing glyph. A `<use>` element draws a copy of what it
+references, made again when either changes, but the copy is the element's children, where
+scripts see it, rather than a closed shadow tree, and it is styled as it sits there rather than
+as the element it copies.
 
 Not implemented yet: service workers, shared workers, Media Source Extensions and media
 playback, Web Audio, WebRTC and the Payment Request API.
@@ -116,8 +117,8 @@ PNG for `image/webp`. A 2D context ignores `alpha: false`.
 
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
 and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML
-namespaces, `createElement` lowercases names in XML documents too, and `lookupNamespaceURI` finds
-no prefix an attribute declares but `xlink`. XPath iterates as Chrome does, except that a change
+namespaces, and `createElement` lowercases names in XML documents too. Attributes keep their
+namespaces and prefixes as Chrome's do. XPath iterates as Chrome does, except that a change
 to any document invalidates an XPath iterator, where Chrome counts each document's changes apart,
 and setting an attribute to the value it has does not, where in Chrome it does.
 

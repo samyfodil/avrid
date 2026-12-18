@@ -153,7 +153,7 @@ type Sel struct {
 	Kind    SelKind
 	Op      uint8
 	Flags   uint8
-	NS      uint8 // of a type or universal selector: 0 for any namespace, else an nsCode
+	NS      uint8 // of a type or universal selector: 0 for any namespace, else an nsCode; of an attribute selector: 0 for none, nsAnyAttr for any
 	Name    pagemem.Ref
 	NameLen uint32
 	Hash    uint32 // of the lower-cased name
@@ -228,6 +228,9 @@ type nsPrefix struct {
 
 // nsUnknown is the nsCode of a namespace no element is in.
 const nsUnknown = 255
+
+// nsAnyAttr is the NS of an attribute selector for any namespace.
+const nsAnyAttr = 254
 
 // nsCode is the code a namespace URL is kept as in Sel.NS: one more than
 // its dom.Namespace, or nsUnknown.
@@ -553,6 +556,7 @@ func (sp *selParser) attr() bool {
 	q.skipWS()
 	s := Sel{Kind: SelAttr}
 	if q.peek() == Delim && q.t[q.i].Ref == '*' && q.kind(q.i+1) == Delim && q.t[q.i+1].Ref == '|' {
+		s.NS = nsAnyAttr
 		q.i += 2
 	} else if q.peek() == Delim && q.t[q.i].Ref == '|' {
 		q.i++

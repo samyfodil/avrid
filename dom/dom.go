@@ -54,7 +54,36 @@ const (
 	NSXLink
 	NSXML
 	NSXMLNS
+	// NSOther is any other namespace, an attribute's, whose URL its Ext
+	// record holds.
+	NSOther
 )
+
+// Namespace URLs.
+const (
+	URLHTML   = "http://www.w3.org/1999/xhtml"
+	URLSVG    = "http://www.w3.org/2000/svg"
+	URLMathML = "http://www.w3.org/1998/Math/MathML"
+	URLXLink  = "http://www.w3.org/1999/xlink"
+	URLXML    = "http://www.w3.org/XML/1998/namespace"
+	URLXMLNS  = "http://www.w3.org/2000/xmlns/"
+)
+
+var nsURLs = [...]string{NSHTML: URLHTML, NSSVG: URLSVG, NSMathML: URLMathML, NSXLink: URLXLink, NSXML: URLXML, NSXMLNS: URLXMLNS, NSOther: ""}
+
+// NamespaceOf is the Namespace of URL u: NSNone for the empty one,
+// NSOther for one not listed.
+func NamespaceOf(u string) Namespace {
+	if u == "" {
+		return NSNone
+	}
+	for i, v := range nsURLs {
+		if v == u && i != 0 {
+			return Namespace(i)
+		}
+	}
+	return NSOther
+}
 
 // Mode is the document's quirks mode.
 type Mode uint8
@@ -68,10 +97,18 @@ const (
 // Attr is an attribute record in page memory: name and value bytes and the
 // attribute's namespace.
 type Attr struct {
-	Name, NameLen   uint32
+	Name, NameLen   uint32 // the local name
 	Value, ValueLen uint32
 	NS              Namespace
 	_               [3]byte
+	// Ext, if not 0, is an attrExt record of the attribute's prefix and
+	// namespace URL; without one the prefix is NS's usual one.
+	Ext uint32
+}
+
+type attrExt struct {
+	URL, URLLen       uint32
+	Prefix, PrefixLen uint32
 }
 
 const attrSize = uint32(unsafe.Sizeof(Attr{}))
@@ -142,6 +179,7 @@ type Document struct {
 	windowNames, documentNames, controlNames names
 	namesStale                               bool
 	hasOptions                               bool // an option element was ever created
+	HasUses                                  bool // an SVG use element was ever created
 	hasInputs                                bool // an input element was ever created
 	// Pattern, if set, reports whether value matches regular expression
 	// pattern as a pattern attribute is matched, as a whole with the v
@@ -434,6 +472,9 @@ func (d *Document) NewElement(ns Namespace, t Tag, name []byte) Ref {
 	if name != nil && (t == TagUnknown || string(name) != tagNames[t]) {
 		d.setData(n, name)
 	}
+	if ns == NSSVG && string(name) == "use" {
+		d.HasUses = true
+	}
 	return n
 }
 
@@ -640,21 +681,89 @@ func (d *Document) SetAttr(n Ref, i int, ns Namespace, name, value []byte) {
 	} else {
 		ch = d.namesChanging(n, ns, name)
 	}
-	d.setAttr(n, i, ns, name, value)
+	d.setAttr(n, i, ns, 0, name, value)
 	d.namesChanged(n, ch)
 }
 
-func (d *Document) setAttr(n Ref, i int, ns Namespace, name, value []byte) {
+func (d *Document) setAttr(n Ref, i int, ns Namespace, ext uint32, name, value []byte) {
 	a := (*Attr)(d.ptr(d.u32(n+offAttrs) + uint32(i)*attrSize))
 	*a = Attr{
 		Name: d.arena.Bytes(name), NameLen: uint32(len(name)),
-		Value: d.arena.Bytes(value), ValueLen: uint32(len(value)), NS: ns,
+		Value: d.arena.Bytes(value), ValueLen: uint32(len(value)), NS: ns, Ext: ext,
 	}
+}
+
+// AttrExt is the Ext of an attribute named local in namespace ns, at
+// url, with prefix: 0 if ns gives both.
+func (d *Document) AttrExt(ns Namespace, url, prefix, local []byte) uint32 {
+	if ns != NSOther && string(prefix) == string(defaultPrefix(ns, local)) {
+		return 0
+	}
+	r := d.arena.Alloc(uint32(unsafe.Sizeof(attrExt{})), 4)
+	*(*attrExt)(d.ptr(r)) = attrExt{d.arena.Bytes(url), uint32(len(url)), d.arena.Bytes(prefix), uint32(len(prefix))}
+	return r
+}
+
+// defaultPrefix is the prefix of an attribute in ns named local that has
+// no Ext.
+func defaultPrefix(ns Namespace, local []byte) []byte {
+	switch ns {
+	case NSXLink:
+		return prefixXLink
+	case NSXML:
+		return prefixXML
+	case NSXMLNS:
+		if string(local) != "xmlns" {
+			return prefixXMLNS
+		}
+	}
+	return nil
+}
+
+var prefixXLink, prefixXML, prefixXMLNS = []byte("xlink"), []byte("xml"), []byte("xmlns")
+
+var nsURLBytes = func() (b [len(nsURLs)][]byte) {
+	for i, u := range nsURLs {
+		b[i] = []byte(u)
+	}
+	return
+}()
+
+// AttrPrefix is a's namespace prefix, empty for none.
+func (d *Document) AttrPrefix(a *Attr) []byte {
+	if a.Ext == 0 {
+		return defaultPrefix(a.NS, d.AttrName(a))
+	}
+	e := (*attrExt)(d.ptr(a.Ext))
+	return d.bytesView(e.Prefix, e.PrefixLen)
+}
+
+// AttrURL is the URL of a's namespace, empty for none.
+func (d *Document) AttrURL(a *Attr) []byte {
+	if a.NS != NSOther {
+		return nsURLBytes[a.NS]
+	}
+	e := (*attrExt)(d.ptr(a.Ext))
+	return d.bytesView(e.URL, e.URLLen)
+}
+
+// AttrQName appends a's qualified name to b: its prefix, a colon and its
+// local name, or its local name alone.
+func (d *Document) AttrQName(b []byte, a *Attr) []byte {
+	if p := d.AttrPrefix(a); len(p) > 0 {
+		b = append(append(b, p...), ':')
+	}
+	return append(b, d.AttrName(a)...)
 }
 
 // AddAttr appends an attribute to n. The record array is copied, never
 // grown in place, so elements cloned from n keep theirs.
 func (d *Document) AddAttr(n Ref, ns Namespace, name, value []byte) {
+	d.AddAttrExt(n, ns, 0, name, value)
+}
+
+// AddAttrExt is AddAttr with the attribute's Ext.
+func (d *Document) AddAttrExt(n Ref, ns Namespace, ext uint32, name, value []byte) {
 	ch := d.namesChanging(n, ns, name)
 	defer d.namesChanged(n, ch)
 	defer d.selectChanged(n, d.selectChanging(n))
@@ -668,7 +777,7 @@ func (d *Document) AddAttr(n Ref, ns Namespace, name, value []byte) {
 	}
 	d.setU32(n+offAttrs, r)
 	d.setU32(n+offNAttrs, uint32(len(old)+1))
-	d.setAttr(n, len(old), ns, name, value)
+	d.setAttr(n, len(old), ns, ext, name, value)
 	d.record(attrChange(n, &d.Attrs(n)[len(old)], false))
 	d.sheetAttrs(n)
 }
@@ -684,7 +793,7 @@ func (d *Document) SetAttrValue(n Ref, i int, value []byte) {
 		defer d.inputChanged(n, d.AttrName(&a), d.inputChanging(n, d.AttrName(&a)))
 	}
 	d.copyAttrs(n, len(d.Attrs(n)))
-	d.setAttr(n, i, a.NS, d.AttrName(&a), value)
+	d.setAttr(n, i, a.NS, a.Ext, d.AttrName(&a), value)
 	d.record(attrChange(n, &a, true))
 	d.sheetAttrs(n)
 }

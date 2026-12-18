@@ -267,7 +267,13 @@ type Page struct {
 	docSpare       pagemem.Arena
 	collected      uint32
 	collectedNodes int
-	onCollect      func(dead []uint32)
+
+	// useClones are the copies of their targets the page gave <use>
+	// elements, by element, as of document version usesAt, in useArena.
+	useClones pagemem.Vec[useClone]
+	usesAt    uint64
+	useArena  pagemem.Arena
+	onCollect func(dead []uint32)
 	// onNavigate takes the URL a link the user follows, or a form that
 	// gets, goes to, the target it names and the link or submitter.
 	onNavigate func(from Node, url, target string)
@@ -674,7 +680,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 		}
 	}()
 
-	for _, a := range []*pagemem.Arena{&p.docArena, &p.styleArena, &p.frameArena, &p.scratch, &p.sheetArena, &p.renderArena, &p.docSpare, &p.cacheArena, &p.fbArena, &p.matchArena, &p.flatArena, &p.treeArena, &p.barArena, &p.fixArena, &p.fadeArena, &p.hiddenArena, &p.shaping.arena} {
+	for _, a := range []*pagemem.Arena{&p.docArena, &p.styleArena, &p.frameArena, &p.scratch, &p.sheetArena, &p.renderArena, &p.docSpare, &p.cacheArena, &p.fbArena, &p.matchArena, &p.flatArena, &p.treeArena, &p.barArena, &p.fixArena, &p.fadeArena, &p.hiddenArena, &p.useArena, &p.shaping.arena} {
 		a.Init(mem)
 	}
 	p.matches.Init(&p.matchArena)
@@ -711,7 +717,6 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	pa.Reset()
 	scratch.Reset()
 	doc.AttachShadows()
-	svgUses(doc, scratch)
 	scratch.Reset()
 	p.Stats.Parse, p.Stats.Nodes = mono.Since(t), doc.Nodes
 	p.collectedNodes = doc.Nodes
@@ -726,6 +731,7 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 // display list go first.
 func (p *Page) render() error {
 	t := mono.Now()
+	p.refreshUses(&p.scratch)
 	err := p.layOut(p.restyle(false))
 	for range 2 {
 		if err != nil || !p.unitsStale() {

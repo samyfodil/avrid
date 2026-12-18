@@ -555,8 +555,9 @@ func (n Node) Remove() {
 	}
 }
 
-// Attribute is an element's attribute.
-type Attribute struct{ Name, Value string }
+// Attribute is an element's attribute: Name is its qualified name, NS
+// its namespace URL, empty for none.
+type Attribute struct{ Name, Value, NS, Prefix, Local string }
 
 // Attrs are an element's attributes, in order.
 func (n Node) Attrs() []Attribute {
@@ -567,27 +568,76 @@ func (n Node) Attrs() []Attribute {
 	as := d.Attrs(n.ref())
 	out := make([]Attribute, len(as))
 	for i := range as {
-		out[i] = Attribute{string(d.AttrName(&as[i])), string(d.AttrValue(&as[i]))}
+		a := &as[i]
+		out[i] = Attribute{string(d.AttrQName(nil, a)), string(d.AttrValue(a)), string(d.AttrURL(a)), string(d.AttrPrefix(a)), string(d.AttrName(a))}
 	}
 	return out
 }
 
-// attr is the index of n's attribute name, or -1.
+// attr is the index of n's attribute name, or -1: one without a prefix
+// whose local name is name, lower-cased on an HTML element, or one with a
+// prefix whose qualified name is name as it is, as Chrome finds them.
 func (n Node) attr(name string) int {
 	if n.Type() != ElementNode {
 		return -1
 	}
 	d := n.p.doc
+	lower := name
 	if d.NS(n.ref()) == dom.NSHTML {
-		name = strings.ToLower(name)
+		lower = strings.ToLower(name)
 	}
 	as := d.Attrs(n.ref())
+	var q []byte
 	for i := range as {
-		if string(d.AttrName(&as[i])) == name {
+		a := &as[i]
+		if p := d.AttrPrefix(a); len(p) == 0 {
+			if string(d.AttrName(a)) == lower {
+				return i
+			}
+		} else if len(name) == len(p)+1+int(a.NameLen) {
+			if q = d.AttrQName(q[:0], a); string(q) == name {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// attrNS is the index of n's attribute named local in the namespace at
+// url, or -1.
+func (n Node) attrNS(url, local string) int {
+	if n.Type() != ElementNode {
+		return -1
+	}
+	d := n.p.doc
+	ns := dom.NamespaceOf(url)
+	as := d.Attrs(n.ref())
+	for i := range as {
+		a := &as[i]
+		if a.NS == ns && string(d.AttrName(a)) == local && (ns != dom.NSOther || string(d.AttrURL(a)) == url) {
 			return i
 		}
 	}
 	return -1
+}
+
+// AttrNamed is the attribute of n that Attr(name) reads.
+func (n Node) AttrNamed(name string) (Attribute, bool) {
+	i := n.attr(name)
+	if i < 0 {
+		return Attribute{}, false
+	}
+	return n.Attrs()[i], true
+}
+
+// AttrNS is the value of n's attribute named local in the namespace at
+// url, empty for none, if it has it.
+func (n Node) AttrNS(url, local string) (string, bool) {
+	i := n.attrNS(url, local)
+	if i < 0 {
+		return "", false
+	}
+	return string(n.p.doc.AttrValue(&n.p.doc.Attrs(n.ref())[i])), true
 }
 
 // Attr is the value of an element's attribute name, if it has it.
@@ -610,23 +660,60 @@ func (n Node) SetAttr(name, value string) error {
 	if !validName(name) {
 		return ErrInvalidChar
 	}
+	i := n.attr(name)
+	if i < 0 && n.p.doc.NS(n.ref()) == dom.NSHTML {
+		name = strings.ToLower(name)
+	}
+	return n.setAttr(i, dom.NSNone, 0, name, value)
+}
+
+// SetAttrNS sets n's attribute named local in the namespace at url, empty
+// for none, to value, adding it with prefix if n lacks it. The caller has
+// checked the names.
+func (n Node) SetAttrNS(url, prefix, local, value string) error {
+	if n.Type() != ElementNode {
+		return ErrNotSupported
+	}
+	ns := dom.NamespaceOf(url)
+	i := n.attrNS(url, local)
+	var ext uint32
+	if i < 0 {
+		ext = n.p.doc.AttrExt(ns, []byte(url), []byte(prefix), []byte(local))
+	}
+	return n.setAttr(i, ns, ext, local, value)
+}
+
+// setAttr sets n's attribute i to value, or adds one if i is -1.
+func (n Node) setAttr(i int, ns dom.Namespace, ext uint32, name, value string) error {
 	d := n.p.doc
+	if i >= 0 {
+		a := &d.Attrs(n.ref())[i]
+		ns, name = a.NS, string(d.AttrName(a))
+	}
+	if ns != dom.NSNone {
+		if i >= 0 {
+			if string(d.AttrValue(&d.Attrs(n.ref())[i])) != value {
+				d.SetAttrValue(n.ref(), i, []byte(value))
+			}
+		} else {
+			d.AddAttrExt(n.ref(), ns, ext, []byte(name), []byte(value))
+		}
+		n.p.attrChanged(n.ref(), "")
+		return nil
+	}
 	lower := strings.ToLower(name)
 	old := ""
 	if lower == "popover" {
 		old = n.p.popoverType(n.ref())
 	}
-	if i := n.attr(name); i >= 0 {
+	if i >= 0 {
 		if string(d.AttrValue(&d.Attrs(n.ref())[i])) == value {
 			n.p.reload(n.ref(), lower, false)
 			return nil
 		}
 		d.SetAttrValue(n.ref(), i, []byte(value))
 	} else {
-		if d.NS(n.ref()) == dom.NSHTML {
-			name = strings.ToLower(name)
-		}
-		d.AddAttr(n.ref(), dom.NSNone, []byte(name), []byte(value))
+		d.AddAttrExt(n.ref(), dom.NSNone, ext, []byte(name), []byte(value))
 		if name == "open" && d.IsHTML(n.ref(), dom.TagDetails) {
 			n.p.attrChanged(n.ref(), name)
 			n.p.detailsOpened(n.ref(), true)
@@ -648,17 +735,32 @@ func (n Node) SetAttr(name, value string) error {
 }
 
 // RemoveAttr removes an element's attribute name, if it has it.
-func (n Node) RemoveAttr(name string) {
-	if i := n.attr(name); i >= 0 {
-		old := n.p.popoverType(n.ref())
-		n.p.doc.RemoveAttr(n.ref(), i)
-		n.p.reload(n.ref(), strings.ToLower(name), true)
-		n.p.attrChanged(n.ref(), name)
-		if name == "open" && n.p.doc.IsHTML(n.ref(), dom.TagDetails) {
-			n.p.detailsOpened(n.ref(), false)
-		}
-		n.p.layerAttr(n.ref(), strings.ToLower(name), old)
+func (n Node) RemoveAttr(name string) { n.removeAttr(n.attr(name)) }
+
+// RemoveAttrNS removes n's attribute named local in the namespace at url,
+// if it has it.
+func (n Node) RemoveAttrNS(url, local string) { n.removeAttr(n.attrNS(url, local)) }
+
+func (n Node) removeAttr(i int) {
+	if i < 0 {
+		return
 	}
+	d := n.p.doc
+	a := d.Attrs(n.ref())[i]
+	if a.NS != dom.NSNone {
+		d.RemoveAttr(n.ref(), i)
+		n.p.attrChanged(n.ref(), "")
+		return
+	}
+	name := string(d.AttrName(&a))
+	old := n.p.popoverType(n.ref())
+	d.RemoveAttr(n.ref(), i)
+	n.p.reload(n.ref(), strings.ToLower(name), true)
+	n.p.attrChanged(n.ref(), name)
+	if name == "open" && d.IsHTML(n.ref(), dom.TagDetails) {
+		n.p.detailsOpened(n.ref(), false)
+	}
+	n.p.layerAttr(n.ref(), strings.ToLower(name), old)
 }
 
 // ToggleAttr removes attribute name if n has it, else adds it empty, and
@@ -982,9 +1084,11 @@ func serialize(b *strings.Builder, d *dom.Document, r dom.Ref, sh *shadowsOut) {
 		b.WriteByte('<')
 		b.Write(name)
 		as := d.Attrs(r)
+		var q []byte
 		for i := range as {
 			b.WriteByte(' ')
-			b.Write(d.AttrName(&as[i]))
+			q = d.AttrQName(q[:0], &as[i])
+			b.Write(q)
 			b.WriteString(`="`)
 			escape(b, d.AttrValue(&as[i]), true)
 			b.WriteByte('"')

@@ -402,6 +402,38 @@ func (r *Runtime) host() wjs.Value {
 		node(c, 0).RemoveAttr(str(c, 1))
 		return undef, nil
 	})
+	// attrAt is [namespace, prefix, local name] of the attribute getAttr
+	// reads, nulls for none, or null.
+	set("attrAt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		a, ok := node(c, 0).AttrNamed(str(c, 1))
+		if !ok {
+			return val(nil), nil
+		}
+		return val([]any{orNull(a.NS), orNull(a.Prefix), a.Local}), nil
+	})
+	// attrList is [namespace, prefix, local name] of each attribute, one
+	// after the other.
+	set("attrList", func(c wjs.FunctionCall) (wjs.Value, error) {
+		as := node(c, 0).Attrs()
+		out := make([]any, 0, 3*len(as))
+		for _, a := range as {
+			out = append(out, orNull(a.NS), orNull(a.Prefix), a.Local)
+		}
+		return val(out), nil
+	})
+	set("getAttrNS", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if v, ok := node(c, 0).AttrNS(str(c, 1), str(c, 2)); ok {
+			return val(v), nil
+		}
+		return val(nil), nil
+	})
+	set("setAttrNS", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return undef, node(c, 0).SetAttrNS(str(c, 1), str(c, 2), str(c, 3), str(c, 4))
+	})
+	set("removeAttrNS", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0).RemoveAttrNS(str(c, 1), str(c, 2))
+		return undef, nil
+	})
 	set("attrNames", func(c wjs.FunctionCall) (wjs.Value, error) {
 		as := node(c, 0).Attrs()
 		names := make([]string, len(as))
@@ -1666,4 +1698,12 @@ func byteAt(s string, u float64) int {
 		u -= k
 	}
 	return len(s)
+}
+
+// orNull is s, or nil for the empty string.
+func orNull(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

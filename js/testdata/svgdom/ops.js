@@ -273,7 +273,9 @@ t('number pair set', () => { const b = mk('feGaussianBlur', { stdDeviation: '1 2
 t('setStdDeviation', () => { const b = mk('feGaussianBlur'); b.setStdDeviation(3, 4); return b.getAttribute('stdDeviation') + ' ' + b.stdDeviationY.baseVal; });
 t('number set', () => { const s = mk('stop'); s.offset.baseVal = 0.25; return s.getAttribute('offset'); });
 t('number set NaN', () => { const s = mk('stop'); s.offset.baseVal = NaN; });
+t('string set', () => { const u = mk('use'); u.href.baseVal = '#a'; return u.getAttribute('href') + ' ' + u.getAttributeNS('http://www.w3.org/1999/xlink', 'href'); });
 t('xlink href', () => { const u = mk('use'); u.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#b'); return u.href.baseVal; });
+t('both href', () => { const u = mk('use', { href: '#c' }); u.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#b'); return u.href.baseVal; });
 t('in1', () => { const o = mk('feOffset', { in: 'SourceAlpha' }); o.in1.baseVal = 'x'; return o.getAttribute('in'); });
 const mk2 = mk('marker', { orient: '45deg' });
 t('orient', () => [mk2.orientType.baseVal, desc(mk2.orientAngle.baseVal)].join(' '));

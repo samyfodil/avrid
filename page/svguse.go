@@ -1,6 +1,9 @@
 package page
 
 import (
+	"cmp"
+	"slices"
+
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/pagemem"
 )
@@ -22,69 +25,232 @@ type useItem struct {
 // it inherits the <use>'s properties. Copies of <use> elements are given
 // theirs in turn, up to maxUseDepth.
 func svgUses(d *dom.Document, scratch *pagemem.Arena) {
-	uses := pagemem.NewVec[useItem](scratch, 16)
-	ids := 0
-	for n := d.FirstChild(d.Root); n != 0; n = nextNode(d, n, d.Root) {
-		if d.Kind(n) != dom.KindElement {
-			continue
-		}
-		if _, ok := d.Attr(n, "id"); ok {
-			ids++
-		}
-		if d.NS(n) == dom.NSSVG && string(d.Name(n)) == "use" {
-			uses.Push(useItem{n: n})
-		}
+	var t useTable
+	if t.build(d, scratch) {
+		t.clone(d, scratch, t.uses.Slice(), nil)
 	}
-	if uses.Len() == 0 || ids == 0 {
-		return
+}
+
+// useTable is a document's <use> elements and its elements found by id.
+type useTable struct {
+	uses  pagemem.Vec[dom.Ref]
+	slots []dom.Ref
+}
+
+// build finds the document's <use> elements, not looking inside them, and
+// the elements with ids, reporting whether there are both.
+func (t *useTable) build(d *dom.Document, scratch *pagemem.Arena) bool {
+	t.uses = pagemem.NewVec[dom.Ref](scratch, 16)
+	ids := 0
+	for n := d.FirstChild(d.Root); n != 0; {
+		if d.Kind(n) == dom.KindElement {
+			if _, ok := d.Attr(n, "id"); ok {
+				ids++
+			}
+			if isUse(d, n) {
+				t.uses.Push(n)
+				n = nextSkip(d, n, d.Root)
+				continue
+			}
+		}
+		n = nextNode(d, n, d.Root)
+	}
+	if t.uses.Len() == 0 || ids == 0 {
+		return t.uses.Len() > 0
 	}
 	size := 16
 	for size < 2*ids {
 		size *= 2
 	}
-	table := pagemem.MakeVec[dom.Ref](scratch, size)
-	slots := table.Slice()
-	for n := d.FirstChild(d.Root); n != 0; n = nextNode(d, n, d.Root) {
+	slots := pagemem.MakeVec[dom.Ref](scratch, size)
+	t.slots = slots.Slice()
+	for n := d.FirstChild(d.Root); n != 0; {
 		if d.Kind(n) != dom.KindElement {
+			n = nextNode(d, n, d.Root)
 			continue
 		}
-		id, ok := d.Attr(n, "id")
-		if !ok || len(id) == 0 {
-			continue
-		}
-		i := idHash(id) & uint32(size-1)
-		for ; slots[i] != 0; i = (i + 1) & uint32(size-1) {
-			if v, _ := d.Attr(slots[i], "id"); string(v) == string(id) {
-				break
+		if id, ok := d.Attr(n, "id"); ok && len(id) > 0 {
+			i := idHash(id) & uint32(size-1)
+			for ; t.slots[i] != 0; i = (i + 1) & uint32(size-1) {
+				if v, _ := d.Attr(t.slots[i], "id"); string(v) == string(id) {
+					break
+				}
+			}
+			if t.slots[i] == 0 {
+				t.slots[i] = n
 			}
 		}
-		if slots[i] == 0 {
-			slots[i] = n
+		if isUse(d, n) {
+			n = nextSkip(d, n, d.Root)
+		} else {
+			n = nextNode(d, n, d.Root)
 		}
 	}
-	added := 0
-	for k := 0; k < uses.Len(); k++ {
-		u := *uses.At(k)
-		href, ok := useHref(d, u.n)
-		if !ok || len(href) < 2 || href[0] != '#' {
-			continue
-		}
-		id := href[1:]
-		var target dom.Ref
-		for i := idHash(id) & uint32(size-1); slots[i] != 0; i = (i + 1) & uint32(size-1) {
-			if v, _ := d.Attr(slots[i], "id"); string(v) == string(id) {
-				target = slots[i]
-				break
+	return true
+}
+
+// target is the SVG element <use> u references, 0 for none.
+func (t *useTable) target(d *dom.Document, u dom.Ref) dom.Ref {
+	href, ok := useHref(d, u)
+	if !ok || len(href) < 2 || href[0] != '#' || len(t.slots) == 0 {
+		return 0
+	}
+	id := href[1:]
+	size := uint32(len(t.slots))
+	for i := idHash(id) & (size - 1); t.slots[i] != 0; i = (i + 1) & (size - 1) {
+		if v, _ := d.Attr(t.slots[i], "id"); string(v) == string(id) {
+			if d.NS(t.slots[i]) != dom.NSSVG || contains(d, t.slots[i], u) {
+				return 0
 			}
+			return t.slots[i]
 		}
-		if target == 0 || d.NS(target) != dom.NSSVG || contains(d, target, u.n) {
+	}
+	return 0
+}
+
+// clone gives each of uses a copy of its target, and the <use> elements in
+// the copies theirs, calling made with each of uses and its copy.
+func (t *useTable) clone(d *dom.Document, scratch *pagemem.Arena, uses []dom.Ref, made func(u, target, root dom.Ref)) {
+	queue := pagemem.NewVec[useItem](scratch, len(uses))
+	for _, u := range uses {
+		queue.Push(useItem{n: u})
+	}
+	added := 0
+	for k := 0; k < queue.Len(); k++ {
+		u := *queue.At(k)
+		target := t.target(d, u.n)
+		if target == 0 {
 			continue
 		}
-		added = cloneInto(d, target, u.n, &uses, u.depth+1, added, 0)
+		added = cloneInto(d, target, u.n, &queue, u.depth+1, added, 0)
+		if made != nil && u.depth == 0 {
+			made(u.n, target, d.LastChild(u.n))
+		}
 		if added >= maxUseNodes {
 			return
 		}
 	}
+}
+
+// useClone is the copy of its target a page gave <use> element u.
+type useClone struct {
+	u, root, target dom.Ref
+	sum             uint64 // of the target's subtree when copied
+}
+
+// refreshUses gives the document's <use> elements copies of their targets,
+// as svgUses does, again for each whose target or its subtree changed.
+func (p *Page) refreshUses(scratch *pagemem.Arena) {
+	d := p.doc
+	if !d.HasUses || d.Version() == p.usesAt {
+		return
+	}
+	mark := scratch.Mark()
+	defer scratch.Release(mark)
+	var t useTable
+	t.build(d, scratch)
+	uses := t.uses.Slice()
+	old := p.useClones.Slice()
+	now := pagemem.NewVec[useClone](scratch, len(uses))
+	stale := pagemem.NewVec[dom.Ref](scratch, len(uses))
+	for _, u := range uses {
+		target := t.target(d, u)
+		var c useClone
+		if i, ok := slices.BinarySearchFunc(old, u, func(c useClone, u dom.Ref) int { return cmp.Compare(c.u, u) }); ok {
+			c = old[i]
+		}
+		has := c.root != 0 && d.Parent(c.root) == u
+		if target == 0 {
+			if has {
+				d.Remove(c.root)
+			}
+			continue
+		}
+		sum := subtreeSum(d, target)
+		if has && c.target == target && c.sum == sum {
+			now.Push(c)
+			continue
+		}
+		if has {
+			d.Remove(c.root)
+		}
+		now.Push(useClone{u: u, target: target, sum: sum})
+		stale.Push(u)
+	}
+	if stale.Len() > 0 {
+		recs := now.Slice()
+		t.clone(d, scratch, stale.Slice(), func(u, target, root dom.Ref) {
+			for i := range recs {
+				if recs[i].u == u {
+					recs[i].root = root
+					break
+				}
+			}
+		})
+	}
+	recs := now.Slice()
+	slices.SortFunc(recs, func(a, b useClone) int { return cmp.Compare(a.u, b.u) })
+	p.useArena.Reset()
+	p.useClones = pagemem.NewVec[useClone](&p.useArena, len(recs))
+	p.useClones.AppendSlice(recs)
+	p.usesAt = d.Version()
+}
+
+// subtreeSum is a hash of element n's subtree as cloneInto copies it.
+func subtreeSum(d *dom.Document, n dom.Ref) uint64 {
+	h := uint64(14695981039346656037)
+	mix := func(b []byte) {
+		for _, c := range b {
+			h = (h ^ uint64(c)) * 1099511628211
+		}
+		h = (h ^ 0xff) * 1099511628211
+	}
+	for k := n; k != 0; {
+		switch d.Kind(k) {
+		case dom.KindText:
+			mix(d.Data(k))
+		case dom.KindElement:
+			mix(d.Name(k))
+			for _, a := range d.Attrs(k) {
+				h = (h ^ uint64(a.NS)) * 1099511628211
+				mix(d.AttrName(&a))
+				mix(d.AttrValue(&a))
+			}
+			if !isUse(d, k) || k == n {
+				if c := d.FirstChild(k); c != 0 {
+					h = (h ^ 0xfe) * 1099511628211
+					k = c
+					continue
+				}
+			}
+		}
+		for ; k != n; k = d.Parent(k) {
+			if s := d.Next(k); s != 0 {
+				break
+			}
+			h = (h ^ 0xfd) * 1099511628211
+		}
+		if k == n {
+			break
+		}
+		k = d.Next(k)
+	}
+	return h
+}
+
+func isUse(d *dom.Document, n dom.Ref) bool {
+	return d.NS(n) == dom.NSSVG && string(d.Name(n)) == "use"
+}
+
+// nextSkip is the node after n and its subtree in tree order inside root,
+// or 0.
+func nextSkip(d *dom.Document, n, root dom.Ref) dom.Ref {
+	for ; n != root && n != 0; n = d.Parent(n) {
+		if s := d.Next(n); s != 0 {
+			return s
+		}
+	}
+	return 0
 }
 
 // cloneInto appends a deep copy of n to parent, queueing the <use>

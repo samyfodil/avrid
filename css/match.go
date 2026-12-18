@@ -338,6 +338,9 @@ func (m *Matcher) matchAttr(s *Sel, e dom.Ref) bool {
 	attrs := d.Attrs(e)
 	for k := range attrs {
 		a := &attrs[k]
+		if a.NS != dom.NSNone && s.NS != nsAnyAttr {
+			continue
+		}
 		an := d.AttrName(a)
 		if html {
 			if !equalFoldBytes(an, name) {

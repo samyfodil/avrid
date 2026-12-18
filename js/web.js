@@ -3775,7 +3775,7 @@ class MutationObserver {
 
 // interested is the observers a mutation of type to node n, of attribute
 // name, is for, each with the old value it wants or null, or null if none.
-function interested(n, type, name, old) {
+function interested(n, type, name, old, ns = null) {
 	let found = null;
 	for (let a = n, self = true; a; a = H.parent(a), self = false) {
 		const o = peek(a);
@@ -3783,7 +3783,7 @@ function interested(n, type, name, old) {
 		if (!m) continue;
 		for (const [mo, opt] of m) {
 			if (!self && !opt.subtree || !opt[type]) continue;
-			if (type === 'attributes' && opt.attributeFilter && !opt.attributeFilter.includes(name)) continue;
+			if (type === 'attributes' && opt.attributeFilter && (ns !== null || !opt.attributeFilter.includes(name))) continue;
 			found ??= new Map();
 			if (type === 'attributes' ? opt.attributeOldValue : type === 'characterData' && opt.characterDataOldValue)
 				found.set(mo, old);
@@ -3837,7 +3837,16 @@ function leaving(c) {
 	return [[c], () => record(f, childList(p, [], [c], prev, next))];
 }
 
-const { insert, remove, replace, setText, setInnerHTML, setAttr, removeAttr } = H;
+const { insert, remove, replace, setText, setInnerHTML, setAttr, removeAttr, setAttrNS, removeAttrNS } = H;
+// attrChange records, if wanted, the change to element n's attribute
+// local in namespace ns, empty for none, that change makes.
+function attrChange(n, ns, local, change) {
+	const old = H.getAttrNS(n, ns, local);
+	ns ||= null;
+	const f = interested(n, 'attributes', local, old, ns);
+	change();
+	if (f) record(f, { type: 'attributes', target: wrap(n), attributeName: local, attributeNamespace: ns });
+}
 Object.assign(H, {
 	insert(p, c, before) {
 		if (!observing) return insert(p, c, before);
@@ -3893,18 +3902,21 @@ Object.assign(H, {
 	},
 	setAttr(n, name, v) {
 		if (!observing) return setAttr(n, name, v);
-		const a = attrName(n, name);
-		const f = interested(n, 'attributes', a, H.getAttr(n, name));
-		setAttr(n, name, v);
-		if (f) record(f, { type: 'attributes', target: wrap(n), attributeName: a });
+		const at = H.attrAt(n, name);
+		attrChange(n, at?.[0] ?? '', at ? at[2] : attrName(n, name), () => setAttr(n, name, v));
 	},
 	removeAttr(n, name) {
-		if (!observing) return removeAttr(n, name);
-		const old = H.getAttr(n, name);
-		const a = attrName(n, name);
-		const f = old !== null && interested(n, 'attributes', a, old);
-		removeAttr(n, name);
-		if (f) record(f, { type: 'attributes', target: wrap(n), attributeName: a });
+		const at = observing && H.attrAt(n, name);
+		if (!at) return removeAttr(n, name);
+		attrChange(n, at[0] ?? '', at[2], () => removeAttr(n, name));
+	},
+	setAttrNS(n, ns, prefix, local, v) {
+		if (!observing) return setAttrNS(n, ns, prefix, local, v);
+		attrChange(n, ns, local, () => setAttrNS(n, ns, prefix, local, v));
+	},
+	removeAttrNS(n, ns, local) {
+		if (!observing || H.getAttrNS(n, ns, local) === null) return removeAttrNS(n, ns, local);
+		attrChange(n, ns, local, () => removeAttrNS(n, ns, local));
 	},
 });
 

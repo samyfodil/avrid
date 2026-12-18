@@ -995,7 +995,7 @@ func (p *parser) setAttrs(el dom.Ref, ns dom.Namespace) {
 		recs, base := d.NewAttrs(el, n, t.attrBuf.Slice())
 		for i, a := range t.attrs.Slice() {
 			r := &recs[i]
-			r.Name, r.NameLen, r.Value, r.ValueLen, r.NS = base+a.name, a.nameLen, base+a.val(), a.valLen, dom.NSNone
+			*r = dom.Attr{Name: base + a.name, NameLen: a.nameLen, Value: base + a.val(), ValueLen: a.valLen}
 		}
 		d.AttrsSet(el)
 		return
