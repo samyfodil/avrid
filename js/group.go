@@ -36,6 +36,11 @@ type group struct {
 	// placeholders are the canvases that transferred their control to an
 	// OffscreenCanvas, by the ids they have here.
 	placeholders map[int]placeholder
+	// shared are the group's shared workers, for pages given no Origins;
+	// bridges the other ends of the channels whose ends here are in
+	// other groups.
+	shared  SharedWorkers
+	bridges map[int]bridge
 
 	// vms are the VMs of the windows, which Interrupt reaches from any
 	// goroutine, under mu.
@@ -196,9 +201,12 @@ func (r *Runtime) hand(d delivery) {
 		r.call(r.workerFailed, r.val(d.to), r.val(f))
 		return
 	}
+	if d.kind == toConnect {
+		ends = []any{[]int{d.to, 0}}
+	}
 	ports := r.call(r.cloning.arrive, r.val(ends))
 	var v wjs.Value
-	if d.kind != toClosed {
+	if d.kind != toClosed && d.kind != toConnect {
 		abs := make([]wjs.Value, len(d.buffers))
 		for i, b := range d.buffers {
 			ab, err := r.vm.NewArrayBuffer(b)
@@ -228,6 +236,10 @@ func (r *Runtime) portPair() (int, int) {
 
 // closePort closes the end of a channel here, end, telling its other end.
 func (r *Runtime) closePort(end int) {
+	if b, ok := r.grp.bridges[end]; ok {
+		r.closeBridged(end, b)
+		return
+	}
 	other := r.grp.peer[end]
 	if to := r.grp.owner[other]; to != nil {
 		to.inbox = append(to.inbox, delivery{kind: toClosed, to: other})
@@ -240,7 +252,7 @@ func (r *Runtime) closePort(end int) {
 // credentials, as it runs on, while the worker's runtime is made; the
 // worker runs it once both are done, or if either fails, error is fired
 // at its Worker.
-func (r *Runtime) startWorker(u string, module bool, name, credentials string) (int, error) {
+func (r *Runtime) startWorker(u string, module bool, name, credentials string, shared bool) (int, error) {
 	p, err := page.Open([]byte("<!doctype html>"), page.Options{Width: 1, Height: 1, BaseURL: u})
 	if err != nil {
 		return 0, err
@@ -249,7 +261,7 @@ func (r *Runtime) startWorker(u string, module bool, name, credentials string) (
 	opt.Navigate, opt.Post, opt.URLChanged, opt.Traverse, opt.Navigation = nil, nil, nil, nil, nil
 	w := shell(p, opt, r.grp, true, name, 0)
 	w.owner = r
-	w.module, w.loading = module, true
+	w.module, w.loading, w.sharedScope = module, true, shared
 	id := r.grp.id()
 	w.self = id
 	booting := make(chan struct{})
@@ -517,7 +529,7 @@ func (r *Runtime) messageHost(set func(string, func(c wjs.FunctionCall) (wjs.Val
 		return r.val(r.name), nil
 	})
 	set("worker", func(c wjs.FunctionCall) (wjs.Value, error) {
-		id, err := r.startWorker(c.Argument(0).String(), c.Argument(1).ToBoolean(), c.Argument(2).String(), c.Argument(3).String())
+		id, err := r.startWorker(c.Argument(0).String(), c.Argument(1).ToBoolean(), c.Argument(2).String(), c.Argument(3).String(), false)
 		if err != nil {
 			return undef, r.throw("Error", err.Error())
 		}
@@ -548,6 +560,9 @@ func (r *Runtime) messageHost(set func(string, func(c wjs.FunctionCall) (wjs.Val
 	})
 	set("postPort", func(c wjs.FunctionCall) (wjs.Value, error) {
 		end := num(c, 0)
+		if b, ok := r.grp.bridges[end]; ok {
+			return undef, r.postBridged(b, c.Argument(1), c.Argument(2), c.Argument(3))
+		}
 		return undef, r.post(r.grp.owner[r.grp.peer[end]], toPort, r.grp.peer[end], c.Argument(1), "", c.Argument(2), c.Argument(3))
 	})
 	set("postEnd", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -562,6 +577,14 @@ func (r *Runtime) messageHost(set func(string, func(c wjs.FunctionCall) (wjs.Val
 		r.closePort(num(c, 0))
 		return undef, nil
 	})
+	set("sharedWorker", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ends, err := r.connectShared(c.Argument(0).String(), c.Argument(1).ToBoolean(), c.Argument(2).String(), c.Argument(3).String())
+		if err != nil {
+			return undef, r.throw("Error", err.Error())
+		}
+		return r.val(ends[:]), nil
+	})
+	set("sharedScope", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sharedScope), nil })
 	set("importScripts", func(c wjs.FunctionCall) (wjs.Value, error) {
 		var urls []string
 		for i := range len(c.Arguments) {

@@ -563,6 +563,12 @@ type Runtime struct {
 	faulted bool
 	// kids are the workers the runtime started, which run as it runs.
 	kids []kid
+	// sharedScope is set on a shared worker's runtime; sharedIn are the
+	// shared workers the runtime connected to.
+	sharedScope bool
+	sharedIn    []*sharedWorker
+	// closed is set once the runtime closes, for other goroutines to read.
+	closed atomic.Bool
 	// idb is what the runtime's scripts have of IndexedDB, once they use
 	// it.
 	idb *idbRuntime
@@ -1043,9 +1049,11 @@ func (r *Runtime) Close() error {
 }
 
 func (r *Runtime) close() error {
+	r.closed.Store(true)
 	if r.bootErr != nil {
 		return r.page.Close()
 	}
+	r.leaveShared()
 	for _, k := range r.kids {
 		k.rt.Close()
 	}

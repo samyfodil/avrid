@@ -10,7 +10,8 @@ import (
 
 // Origins is what a browser keeps for each origin across the pages it
 // shows while it runs: localStorage, IndexedDB's databases, the Cache
-// API's caches, the private file system and Web Locks. It is safe to use
+// API's caches, the private file system, Web Locks and shared workers,
+// which the pages given the same Origins share. It is safe to use
 // from several goroutines.
 type Origins struct {
 	mu     sync.Mutex
@@ -19,6 +20,7 @@ type Origins struct {
 	caches map[string]*cacheOrigin
 	opfs   map[string]*opfsOrigin
 	locks  map[string]*lockOrigin
+	shared SharedWorkers
 }
 
 // NewOrigins makes Origins that keep nothing yet.

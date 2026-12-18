@@ -1,0 +1,14 @@
+interface = "constructor,onerror,port"
+length = 1
+err [] = "TypeError: Failed to construct 'SharedWorker': 1 argument required, but only 0 present."
+err 1 = "ok"
+err ["data:,x",{"type":"bogus"}] = "TypeError: Failed to construct 'SharedWorker': Failed to read the 'type' property from 'WorkerOptions': The provided value 'bogus' is not a valid enum value of type WorkerType."
+err ["http://other.example/w.js"] = "SecurityError: Failed to construct 'SharedWorker': Script at 'http://other.example/w.js' cannot be accessed from origin 'http://127.0.0.1:8791'."
+call = "TypeError: Failed to construct 'SharedWorker': Please use the 'new' operator, this DOM object constructor cannot be called as a function."
+port = "MessagePort,true,object,true"
+a: "echo hi"
+a: "to all"
+a: {"n":1,"name":"one","ports":1,"data":null,"origin":"","type":"connect","isTrusted":true,"ctor":"MessageEvent","global":"SharedWorkerGlobalScope","proto":"WorkerGlobalScope","hasPost":"undefined","hasClose":"function","onc":"function","src":true}
+b: "to all"
+b: {"n":2,"name":"one","ports":1,"data":null,"origin":"","type":"connect","isTrusted":true,"ctor":"MessageEvent","global":"SharedWorkerGlobalScope","proto":"WorkerGlobalScope","hasPost":"undefined","hasClose":"function","onc":"function","src":true}
+c: {"n":1,"name":"two","ports":1,"data":null,"origin":"","type":"connect","isTrusted":true,"ctor":"MessageEvent","global":"SharedWorkerGlobalScope","proto":"WorkerGlobalScope","hasPost":"undefined","hasClose":"function","onc":"function","src":true}

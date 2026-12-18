@@ -5097,6 +5097,45 @@ class Worker extends EventTarget {
 handlers(Worker.prototype, ['message', 'error']);
 define('Worker', Worker);
 
+class SharedWorker extends EventTarget {
+	constructor(u, opts = undefined) {
+		if (!new.target) throw new TypeError("Failed to construct 'SharedWorker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+		if (arguments.length === 0) throw new TypeError("Failed to construct 'SharedWorker': 1 argument required, but only 0 present.");
+		super();
+		const fail = m => `Failed to construct 'SharedWorker': ${m}`;
+		u = String(u);
+		let name = '', module = false, credentials = 'same-origin';
+		if (typeof opts === 'object' && opts !== null || typeof opts === 'function') {
+			if (opts.name !== undefined) name = String(opts.name);
+			const type = opts.type === undefined ? 'classic' : String(opts.type);
+			if (type !== 'classic' && type !== 'module')
+				throw new TypeError(fail(`Failed to read the 'type' property from 'WorkerOptions': The provided value '${type}' is not a valid enum value of type WorkerType.`));
+			module = type === 'module';
+			if (opts.credentials !== undefined) {
+				credentials = String(opts.credentials);
+				if (!['omit', 'same-origin', 'include'].includes(credentials))
+					throw new TypeError(fail(`Failed to read the 'credentials' property from 'WorkerOptions': The provided value '${credentials}' is not a valid enum value of type RequestCredentials.`));
+			}
+		} else if (opts !== undefined) name = String(opts);
+		let to;
+		try {
+			to = new g.URL(u, here().href);
+		} catch (e) {
+			throw new DOMException(fail(`'${u}' is not a valid URL.`), 'SyntaxError');
+		}
+		const origin = h.origin() || here().origin;
+		if (to.protocol !== 'data:' && to.origin !== origin)
+			throw new DOMException(fail(`Script at '${to.href}' cannot be accessed from origin '${origin}'.`), 'SecurityError');
+		const [here_, there, started] = h.sharedWorker(to.href, module, name, module ? credentials : 'same-origin');
+		if (started) workers.set(started, this);
+		this.#port = arrived([[here_, there]])[0];
+	}
+	#port;
+	get port() { return this.#port; }
+}
+handlers(SharedWorker.prototype, ['error']);
+define('SharedWorker', SharedWorker);
+
 // ── Go's view of values (js/bindings.go) ────────────────────────────────
 
 // goKind is the kind of object v, by js/bindings.go's numbers, and an id
@@ -5344,6 +5383,12 @@ function receive(kind, to, sent, origin, target, arrived) {
 		if (p) ports.get(p).remote = null;
 		break;
 	}
+	case 5: {
+		const e = new MessageEvent('connect', { data: null, ports: ps });
+		setSource(e, ps[0]);
+		api.fireNative(g, e);
+		break;
+	}
 	}
 }
 
@@ -5373,7 +5418,9 @@ if (scope !== null) {
 		constructor() { illegal('WorkerGlobalScope'); }
 	}
 	class DedicatedWorkerGlobalScope extends WorkerGlobalScope {}
-	Object.setPrototypeOf(g, DedicatedWorkerGlobalScope.prototype);
+	class SharedWorkerGlobalScope extends WorkerGlobalScope {}
+	const shared = h.sharedScope();
+	Object.setPrototypeOf(g, (shared ? SharedWorkerGlobalScope : DedicatedWorkerGlobalScope).prototype);
 	delete g[Symbol.toStringTag];
 	const loc = here();
 	class WorkerLocation {
@@ -5391,7 +5438,7 @@ if (scope !== null) {
 	const location = new WorkerLocation();
 	Object.defineProperties(g, {
 		WorkerGlobalScope: { configurable: true, writable: true, value: WorkerGlobalScope },
-		DedicatedWorkerGlobalScope: { configurable: true, writable: true, value: DedicatedWorkerGlobalScope },
+		[shared ? 'SharedWorkerGlobalScope' : 'DedicatedWorkerGlobalScope']: { configurable: true, writable: true, value: shared ? SharedWorkerGlobalScope : DedicatedWorkerGlobalScope },
 		WorkerLocation: { configurable: true, writable: true, value: WorkerLocation },
 		name: { configurable: true, enumerable: true, writable: true, value: scope },
 	});
@@ -5400,7 +5447,12 @@ if (scope !== null) {
 		get location() { return location; },
 		get origin() { return loc.origin; },
 	});
-	defineAll(g, {
+	if (shared) {
+		delete g.onmessage;
+		delete g.onmessageerror;
+		delete g.postMessage;
+		handlers(g, ['connect']);
+	} else defineAll(g, {
 		postMessage(msg, transfer = undefined) {
 			const t = transferOf(transfer, 'DedicatedWorkerGlobalScope');
 			try {
@@ -5409,6 +5461,8 @@ if (scope !== null) {
 				throw failedClone(e, 'postMessage', 'DedicatedWorkerGlobalScope');
 			}
 		},
+	}, false);
+	defineAll(g, {
 		importScripts(...urls) { h.importScripts(...urls.map(String)); },
 		close() {},
 	}, false);

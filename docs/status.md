@@ -80,8 +80,13 @@ references, made again when either changes, but the copy is the element's childr
 scripts see it, rather than a closed shadow tree, and it is styled as it sits there rather than
 as the element it copies.
 
-Not implemented yet: service workers, shared workers, Media Source Extensions and media
-playback, Web Audio, WebRTC and the Payment Request API.
+Shared workers are shared by the pages given the same `js.Origins`, a browser context's tabs,
+and run on once the page that started one closes, while another is connected. A `MessagePort`
+cannot be sent to or from a shared worker, where Chrome sends it, and an error loading one's
+script fires only at the `SharedWorker` that started it.
+
+Not implemented yet: service workers, Media Source Extensions and media playback, Web Audio,
+WebRTC and the Payment Request API.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and
