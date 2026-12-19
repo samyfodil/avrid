@@ -21,6 +21,11 @@ func TestPaymentChrome(t *testing.T) {
 	servedPages(t, "payment", "basics", "abort", "methods", "manifest")
 }
 
+// TestFrameUnloadChrome runs the pages of testdata/frames.
+func TestFrameUnloadChrome(t *testing.T) {
+	servedPages(t, "frames", "unload")
+}
+
 // servedPages runs the pages of testdata/<group>, each with the files of
 // its directory, and checks what they log against what Chrome logged.
 func servedPages(t *testing.T, group string, names ...string) {

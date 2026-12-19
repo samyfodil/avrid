@@ -220,6 +220,11 @@ func (p *Page) connected(r dom.Ref) bool {
 	return false
 }
 
+// OnLeaving sets fn to be called as subtree n is about to leave its
+// parent, still in it, as Blink disconnects the frames in a node it
+// removes: what fn runs may not change the tree.
+func (p *Page) OnLeaving(fn func(n Node)) { p.onLeaving = fn }
+
 // leaving records that node r may leave the document, for Disconnected,
 // and drops the styles of its subtree: out of the document it has none,
 // and the ones it had may be freed before it is put back.
@@ -227,6 +232,9 @@ func (p *Page) leaving(r dom.Ref) {
 	d := p.doc
 	if d.Parent(r) == 0 {
 		return
+	}
+	if p.onLeaving != nil {
+		p.onLeaving(p.node(r))
 	}
 	if p.tracking {
 		p.gone = append(p.gone, r)

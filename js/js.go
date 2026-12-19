@@ -405,6 +405,8 @@ type Runtime struct {
 	// of its loading navigation timing gives.
 	timing wjs.Value
 	hidden bool
+	// unloaded is set once the document has had its unload events.
+	unloaded bool
 	// local and session are the page's localStorage and sessionStorage,
 	// once its scripts reach them, and storageWins the windows that hear
 	// of the changes others make to them.
@@ -2306,6 +2308,10 @@ func (r *Runtime) beforeUnload(asked *bool) (leave bool) {
 // and unload at the page as it is left for good, then the same in each
 // frame in it, as Chrome does when a navigation commits.
 func (r *Runtime) Unload() {
+	if r.unloaded {
+		return
+	}
+	r.unloaded = true
 	defer r.guard()
 	w := r.page.Window()
 	w.Dispatch(&page.Event{Type: "pagehide", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
@@ -2637,6 +2643,12 @@ func (r *Runtime) listener(lid *page.ListenerID) page.Listener {
 		t := ev.Target
 		if ev.TargetDocument {
 			t = r.page.Document()
+			for _, b := range r.blanks {
+				if b.target == ev.Target {
+					t = b.doc
+					break
+				}
+			}
 		}
 		start := r.scriptBegins()
 		r.call(r.invoke, r.val(uint64(*lid)), x.obj, r.val(x.id),

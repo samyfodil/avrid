@@ -1,0 +1,68 @@
+<!doctype html><title>unload</title><body><script>
+localStorage.clear();
+const rec = s => { localStorage.log = (localStorage.log || '') + s + '\n'; };
+const loaded = f => new Promise(r => f.addEventListener('load', r, { once: true }));
+const frame = async src => { const f = document.createElement('iframe'); f.src = src; document.body.append(f); await loaded(f); return f; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  let f = await frame('child.html?a');
+  rec('-- remove');
+  f.remove();
+  rec('removed');
+  await wait(10);
+
+  f = await frame('child.html?b');
+  rec('-- navigate');
+  f.src = 'child.html?b2';
+  rec('src set');
+  await loaded(f);
+  rec('loaded');
+  f.remove();
+
+  f = await frame('child.html?outer1');
+  await wait(50);
+  rec('-- nested remove');
+  f.remove();
+  rec('removed');
+
+  const d = document.createElement('div');
+  document.body.append(d);
+  f = document.createElement('iframe'); f.src = 'child.html?inner'; d.append(f); await loaded(f);
+  rec('-- innerHTML');
+  document.body.lastChild.innerHTML = '';
+  rec('cleared');
+
+  f = await frame('child.html?rep');
+  rec('-- replaceWith');
+  f.replaceWith(document.createElement('p'));
+  rec('replaced');
+
+  f = await frame('child.html?hid');
+  f.style.display = 'none';
+  f.offsetTop;
+  rec('-- hidden remove');
+  f.remove();
+  rec('removed');
+
+  f = await frame('child.html?tc');
+  const d2 = document.createElement('div'); document.body.append(d2); d2.append(f); await loaded(f);
+  rec('-- textContent');
+  d2.textContent = 'x';
+  rec('text set');
+
+  f = await frame('child.html?blank');
+  rec('-- about:blank');
+  f.src = 'about:blank';
+  await loaded(f);
+  rec('blank loaded');
+  await wait(10);
+
+  f = document.createElement('iframe'); document.body.append(f);
+  for (const t of ['pagehide', 'visibilitychange', 'unload'])
+    f.contentWindow.addEventListener(t, e => rec('srcless ' + t + ' ' + e.constructor.name + ' vis=' + f.contentDocument.visibilityState + ' @' + (e.target === f.contentDocument ? 'doc' : 'win')));
+  rec('-- srcless remove');
+  f.remove();
+  rec('removed');
+  console.log(localStorage.log.trim());
+})();
+</script>

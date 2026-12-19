@@ -57,7 +57,8 @@ of its own.
 
 `getAnimations` lists CSS animations and transitions as `CSSAnimation` and `CSSTransition`
 objects, in Chrome's order, and scripts can play, pause, seek, finish, cancel and change the rate
-of them. What their effects lack: `getKeyframes()` gives no keyframes, and `updateTiming`,
+of them. What their effects lack: `getKeyframes()` gives no keyframes (Chrome lists their properties
+in the order of a Blink hash set), and `updateTiming`,
 `setKeyframes` and a new `target` or `effect` do not change how the page is styled. A CSS
 animation a script paused is cancelled when `animation-name` stops naming it, where Chrome
 keeps it.
@@ -241,8 +242,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached
   from another page. A popup that a window of an about:blank frame opens has the frame's parent
   for its opener.
-- An iframe's document gets no `pagehide` or `unload` when the iframe navigates or is removed;
-  only a page navigated away from or closed, with its frames, does.
+- An iframe that moves loads its document again only once the page is next laid out, where
+  Chrome starts as the iframe is inserted; a navigating frame gets `beforeunload` only for a change of
+  its `src` or `srcdoc`, not for one its own script or a link starts.
 - Resource timing has no entries yet for preloads and the favicon, and long animation frame
   entries have no `resolve-promise` script entries.
 

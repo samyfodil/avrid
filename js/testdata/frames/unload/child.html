@@ -1,0 +1,10 @@
+<!doctype html><title>c</title><script>
+const tag = location.search.slice(1) || 'c';
+const rec = s => { localStorage.log = (localStorage.log || '') + s + '\n'; };
+for (const t of ['pagehide', 'visibilitychange', 'unload', 'beforeunload'])
+  addEventListener(t, e => rec(tag + ' ' + t + ' ' + e.constructor.name + (t === 'pagehide' ? ' persisted=' + e.persisted : '') +
+    ' vis=' + document.visibilityState + ' ready=' + document.readyState +
+    ' trusted=' + e.isTrusted + (e.target === document ? ' @doc' : e.target === window ? ' @win' : '')), true);
+rec(tag + ' script');
+if (tag.startsWith('outer')) document.write('<iframe src="child.html?inner-' + tag + '"></iframe>');
+</script>

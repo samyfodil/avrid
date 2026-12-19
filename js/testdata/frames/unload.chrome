@@ -1,0 +1,68 @@
+a script
+-- remove
+a pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+a visibilitychange Event vis=hidden ready=complete trusted=true @doc
+a unload Event vis=hidden ready=complete trusted=true @doc
+removed
+b script
+-- navigate
+b beforeunload BeforeUnloadEvent vis=visible ready=complete trusted=true @doc
+src set
+b pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+b visibilitychange Event vis=hidden ready=complete trusted=true @doc
+b unload Event vis=hidden ready=complete trusted=true @doc
+b2 script
+loaded
+b2 pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+b2 visibilitychange Event vis=hidden ready=complete trusted=true @doc
+b2 unload Event vis=hidden ready=complete trusted=true @doc
+outer1 script
+inner-outer1 script
+-- nested remove
+outer1 pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+outer1 visibilitychange Event vis=hidden ready=complete trusted=true @doc
+outer1 unload Event vis=hidden ready=complete trusted=true @doc
+inner-outer1 pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+inner-outer1 visibilitychange Event vis=hidden ready=complete trusted=true @doc
+inner-outer1 unload Event vis=hidden ready=complete trusted=true @doc
+removed
+inner script
+-- innerHTML
+inner pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+inner visibilitychange Event vis=hidden ready=complete trusted=true @doc
+inner unload Event vis=hidden ready=complete trusted=true @doc
+cleared
+rep script
+-- replaceWith
+rep pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+rep visibilitychange Event vis=hidden ready=complete trusted=true @doc
+rep unload Event vis=hidden ready=complete trusted=true @doc
+replaced
+hid script
+-- hidden remove
+hid pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+hid visibilitychange Event vis=hidden ready=complete trusted=true @doc
+hid unload Event vis=hidden ready=complete trusted=true @doc
+removed
+tc script
+tc pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+tc visibilitychange Event vis=hidden ready=complete trusted=true @doc
+tc unload Event vis=hidden ready=complete trusted=true @doc
+tc script
+-- textContent
+tc pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+tc visibilitychange Event vis=hidden ready=complete trusted=true @doc
+tc unload Event vis=hidden ready=complete trusted=true @doc
+text set
+blank script
+-- about:blank
+blank beforeunload BeforeUnloadEvent vis=visible ready=complete trusted=true @doc
+blank pagehide PageTransitionEvent persisted=false vis=visible ready=complete trusted=true @doc
+blank visibilitychange Event vis=hidden ready=complete trusted=true @doc
+blank unload Event vis=hidden ready=complete trusted=true @doc
+blank loaded
+-- srcless remove
+srcless pagehide PageTransitionEvent vis=visible @doc
+srcless visibilitychange Event vis=hidden @doc
+srcless unload Event vis=hidden @doc
+removed

@@ -498,12 +498,18 @@ func (n Node) InsertBefore(c, ref Node) error {
 		n.p.inserted(first, last)
 	} else {
 		if d.Parent(c.ref()) != 0 {
+			// Blur handlers, and the unload handlers of the frames it
+			// holds, may move what is being inserted.
+			stale := func() bool { return !ref.IsZero() && d.Parent(ref.ref()) != n.ref() || c.Contains(n) }
 			n.p.dropFocus(c.ref())
-			if !ref.IsZero() && d.Parent(ref.ref()) != n.ref() || c.Contains(n) {
+			if stale() {
+				return ErrNotFound
+			}
+			n.p.leaving(c.ref())
+			if stale() {
 				return ErrNotFound
 			}
 		}
-		n.p.leaving(c.ref())
 		d.Remove(c.ref())
 		d.InsertBefore(n.ref(), c.ref(), ref.ref())
 		n.p.detailsInserted(c.ref())
@@ -524,6 +530,9 @@ func (n Node) RemoveChild(c Node) error {
 		return ErrMovedOnBlur
 	}
 	n.p.leaving(c.ref())
+	if c.Parent() != n {
+		return ErrNotFound
+	}
 	n.p.doc.Remove(c.ref())
 	n.p.sheetText(n.ref())
 	n.p.mutated()
@@ -871,6 +880,9 @@ func (n Node) removeChildren() {
 			continue
 		}
 		n.p.leaving(k)
+		if d.Parent(k) != n.ref() {
+			continue
+		}
 		d.Remove(k)
 	}
 }

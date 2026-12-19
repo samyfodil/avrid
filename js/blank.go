@@ -32,6 +32,10 @@ type blankWin struct {
 	// bindInline, reportErr, automate, edit, shot, wrap, linked, imaged
 	// and delayHook are its prelude's, relocate and renamed its web.js's.
 	host, setCurrent, setReady, bindInline, reportErr, automate, edit, shot, wrap, linked, imaged, mediaed, delayHook, relocate, renamed, faceReset, faceRestore wjs.Value
+	// visibility is its web.js's, unloaded set once it had its unload
+	// events.
+	visibility wjs.Value
+	unloaded   bool
 	// frameKeys are the properties its global has for its frames.
 	frameKeys []string
 	// stream is the parser document.open made, writes the writes of the
@@ -196,6 +200,10 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 		return nil, err
 	}
 	b.renamed = b.renamed.Keep()
+	if b.visibility, err = wout.Get("visibility"); err != nil {
+		return nil, err
+	}
+	b.visibility = b.visibility.Keep()
 	clockDate, err := wout.Get("clockDate")
 	if err != nil {
 		return nil, err
@@ -217,6 +225,23 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 
 // closeBlank closes window b: its document is no longer connected, and
 // its timers are canceled.
+// unloadBlank fires pagehide, visibilitychange and unload in window b,
+// then in the about:blank windows of its frames, as Runtime.Unload does.
+func (r *Runtime) unloadBlank(b *blankWin) {
+	if b.unloaded {
+		return
+	}
+	b.unloaded = true
+	b.target.Dispatch(&page.Event{Type: "pagehide", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
+	r.call(b.visibility, r.val(true))
+	b.target.Dispatch(&page.Event{Type: "unload", Trusted: true, TargetDocument: true})
+	for _, w := range slices.Clone(r.blanks) {
+		if w.parent == b.win {
+			r.unloadBlank(w)
+		}
+	}
+}
+
 func (r *Runtime) closeBlank(b *blankWin) {
 	for i, w := range r.blanks {
 		if w == b {

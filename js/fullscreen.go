@@ -45,6 +45,7 @@ func (r *Runtime) fullscreenHost(set func(string, func(c wjs.FunctionCall) (wjs.
 		return r.val(true), nil
 	})
 	r.page.OnFullscreenRemoved(r.fullscreenRemoved)
+	r.page.OnLeaving(r.framesLeaving)
 }
 
 // requestFullscreen asks for element n to be shown fullscreen, as its

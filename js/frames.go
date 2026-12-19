@@ -183,6 +183,18 @@ func (r *Runtime) syncFrames() {
 		r.renameFrames()
 		return
 	}
+	// A frame whose element left the document closes, and loads again if
+	// the element was only moved, as Chrome loads a moved iframe again.
+	kept := r.frames[:0]
+	for _, fd := range r.frames {
+		if fd.rt != nil && fd.rt.unloaded && fd.ready == nil {
+			fd.close(r)
+			continue
+		}
+		kept = append(kept, fd)
+	}
+	clear(r.frames[len(kept):])
+	r.frames = kept
 	els, _ := r.page.Document().QuerySelectorAll("iframe")
 	for _, n := range els {
 		u := r.frameURL(n)
@@ -214,11 +226,48 @@ func (r *Runtime) syncFrames() {
 			keep = append(keep, fd)
 			continue
 		}
+		if fd.rt != nil {
+			fd.rt.Unload()
+		}
 		fd.close(r)
 	}
 	clear(r.frames[len(keep):])
 	r.frames = keep
 	r.renameFrames()
+}
+
+// framesLeaving fires the unload events of the documents of the frames
+// in subtree n as it leaves its parent, as Blink's ChildFrameDisconnector
+// does before a node is removed; syncFrames then closes them.
+func (r *Runtime) framesLeaving(n page.Node) {
+	for _, b := range slices.Clone(r.blanks) {
+		if !b.unloaded && (b.el == n || n.Contains(b.el)) {
+			r.unloadBlank(b)
+		}
+	}
+	for _, fd := range r.frames {
+		if fd.rt != nil && !fd.rt.unloaded && (fd.el == n || n.Contains(fd.el)) {
+			fd.rt.Unload()
+			r.framesDue = true
+		}
+	}
+}
+
+// frameNavigating fires beforeunload in the document of iframe el as a
+// change of its src or srcdoc navigates it, as Chrome does as the
+// attribute is set, and reports whether it may go.
+func (r *Runtime) frameNavigating(el page.Node) bool {
+	fd := r.frameOf(el)
+	if fd == nil || fd.rt == nil || fd.ready != nil {
+		return true
+	}
+	u := r.frameURL(el)
+	switch {
+	case u == srcdocURL && srcdocOf(el) != fd.srcdoc:
+	case u == fd.src, u != "" && sameDocument(fd.rt.page.URL(), u):
+		return true
+	}
+	return fd.rt.BeforeUnload()
 }
 
 // openFrame starts loading the document at u, which frame element el
@@ -541,6 +590,9 @@ func (r *Runtime) arrivedFrames() {
 		nav := fd.nav
 		fd.nav = nil
 		r.leftFrame(fd)
+		if fd.rt != nil {
+			fd.rt.Unload()
+		}
 		fd.stop(r)
 		// A document that could not be fetched leaves the frame showing
 		// the page that says so, as in Chrome.

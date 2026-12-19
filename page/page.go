@@ -380,6 +380,8 @@ type Page struct {
 	// onFullscreenRemoved exits fullscreen as the fullscreen element
 	// leaves the document.
 	onFullscreenRemoved func()
+	// onLeaving is told of each subtree about to leave its parent.
+	onLeaving func(n Node)
 	// onTask and onTimerTask take the tasks the page queues; toggles are
 	// the toggle events queued, by element, and namedDetails is set once
 	// a details element with a name was seen.

@@ -393,10 +393,20 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("setAttr", func(c wjs.FunctionCall) (wjs.Value, error) {
 		n := node(c, 0)
-		if str(c, 1) == "src" && n.LocalName() == "iframe" {
-			r.framesDue = true
+		name := str(c, 1)
+		if err := n.SetAttr(name, str(c, 2)); err != nil {
+			return undef, err
 		}
-		return undef, n.SetAttr(str(c, 1), str(c, 2))
+		if (name == "src" || name == "srcdoc") && n.LocalName() == "iframe" && n.IsConnected() {
+			r.framesDue = true
+			if !r.frameNavigating(n) {
+				// The document stays, as one the user chose not to leave.
+				if fd := r.frameOf(n); fd != nil {
+					fd.src, fd.srcdoc = r.frameURL(n), srcdocOf(n)
+				}
+			}
+		}
+		return undef, nil
 	})
 	set("removeAttr", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).RemoveAttr(str(c, 1))
