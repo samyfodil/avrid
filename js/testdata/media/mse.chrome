@@ -1,0 +1,272 @@
+## api
+MediaSource activeSourceBuffers,addSourceBuffer,clearLiveSeekableRange,constructor,duration,endOfStream,onsourceclose,onsourceended,onsourceopen,readyState,removeSourceBuffer,setLiveSeekableRange,sourceBuffers
+SourceBuffer abort,appendBuffer,appendWindowEnd,appendWindowStart,buffered,changeType,constructor,mode,onabort,onerror,onupdate,onupdateend,onupdatestart,remove,timestampOffset,updating
+SourceBufferList constructor,length,onaddsourcebuffer,onremovesourcebuffer
+statics canConstructInDedicatedWorker,isTypeSupported,length,name,prototype
+types true,true,true,true,true,false
+ctor TypeError: Failed to construct 'MediaSource': Please use the 'new' operator, this DOM object constructor cannot be called as a function. | TypeError: Failed to construct 'SourceBuffer': Illegal constructor | TypeError: Failed to construct 'SourceBufferList': Illegal constructor
+fresh closed NaN true 0 undefined [object SourceBufferList] [object MediaSource]
+handle undefined
+dur InvalidStateError: Failed to set the 'duration' property on 'MediaSource': The MediaSource's readyState is not 'open'. TypeError: Failed to set the 'duration' property on 'MediaSource': The duration is not a number. TypeError: Failed to set the 'duration' property on 'MediaSource': The duration provided (-1) is less than the minimum bound (0).
+live InvalidStateError: Failed to execute 'setLiveSeekableRange' on 'MediaSource': The MediaSource's readyState is not 'open'. InvalidStateError: Failed to execute 'clearLiveSeekableRange' on 'MediaSource': The MediaSource's readyState is not 'open'.
+remove TypeError: Failed to execute 'removeSourceBuffer' on 'MediaSource': parameter 1 is not of type 'SourceBuffer'.
+## basic
+set ns=3 rs=closed
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+open rs=open d=NaN src=true ns=2
+sb mode=segments up=false to=0 aws=0 awe=Infinity buf=- n=1 act=0 same=true
+ms addsourcebuffer n=1
+v2 loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+v2 error rs=0 ns=3 d=NaN t=0.0 buf=- code=4 msg="MEDIA_ELEMENT_ERROR: Format error"
+appending up=true
+second InvalidStateError: Failed to execute 'appendBuffer' on 'SourceBuffer': This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.
+busy InvalidStateError: Failed to set the 'timestampOffset' property on 'SourceBuffer': This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation. | InvalidStateError: Failed to set the 'duration' property on 'MediaSource': The 'updating' attribute is true on one or more of this MediaSource's SourceBuffers. | InvalidStateError: Failed to execute 'endOfStream' on 'MediaSource': The 'updating' attribute is true on one or more of this MediaSource's SourceBuffers. | InvalidStateError: Failed to execute 'remove' on 'SourceBuffer': This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=0.000-1.000
+sb updateend up=false buf=0.000-1.000
+appended ms.d=1 v.d=NaN rs=0 act=1 vw=0
+v durationchange rs=1 ns=2 d=1 t=0.0 buf=0.000-1.000
+v resize rs=1 ns=2 d=1 t=0.0 buf=0.000-1.000
+v loadedmetadata rs=1 ns=2 d=1 t=0.0 buf=0.000-1.000
+v loadeddata rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+v canplay rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+v canplaythrough rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+meta v.d=1 rs=4 vw=32x24 seekable=0.000-1.000
+eos rs=ended d=1 InvalidStateError: Failed to execute 'endOfStream' on 'MediaSource': The MediaSource's readyState is not 'open'.
+ms sourceended rs=ended d=1
+after eos v.rs=4 v.buf=0.000-1.000 seekable=0.000-1.000
+v play rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+v playing rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+v pause rs=4 ns=2 d=1 t=1.0 buf=0.000-1.000
+v ended rs=4 ns=2 d=1 t=1.0 buf=0.000-1.000
+ended t=1 ms=ended
+v abort rs=0 ns=3 d=NaN t=0.0 buf=-
+ms active removesourcebuffer n=0
+ms removesourcebuffer n=0
+ms sourceclose rs=closed d=NaN
+v emptied rs=0 ns=3 d=NaN t=0.0 buf=-
+closed rs=closed d=NaN sbs=0 InvalidStateError: Failed to read the 'buffered' property from 'SourceBuffer': This SourceBuffer has been removed from the parent media source. InvalidStateError: Failed to set the 'mode' property on 'SourceBuffer': This SourceBuffer has been removed from the parent media source.
+## two buffers
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=2
+ms addsourcebuffer n=2
+vb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+vb update up=false buf=0.000-1.000
+vb updateend up=false buf=0.000-1.000
+video only ms.d=1 rs=0 buf=0.000-1.000 act=1
+ab updatestart up=true buf=-
+ms active addsourcebuffer n=2
+ab update up=false buf=0.000-1.021
+ab updateend up=false buf=0.000-1.021
+v durationchange rs=1 ns=2 d=1.021 t=0.0 buf=0.000-1.000
+v resize rs=1 ns=2 d=1.021 t=0.0 buf=0.000-1.000
+v loadedmetadata rs=1 ns=2 d=1.021 t=0.0 buf=0.000-1.000
+v loadeddata rs=4 ns=2 d=1.021 t=0.0 buf=0.000-1.000
+v canplay rs=4 ns=2 d=1.021 t=0.0 buf=0.000-1.000
+v canplaythrough rs=4 ns=2 d=1.021 t=0.0 buf=0.000-1.000
+both ms.d=1.021 rs=4 vb=0.000-1.000 ab=0.000-1.021 v=0.000-1.000
+ms sourceended rs=ended d=1.021
+eos ms.d=1.021 v.d=1.021 vb=0.000-1.000 ab=0.000-1.021 v=0.000-1.021
+removed n=1 act=1 InvalidStateError: Failed to read the 'buffered' property from 'SourceBuffer': This SourceBuffer has been removed from the parent media source. NotFoundError: Failed to execute 'removeSourceBuffer' on 'MediaSource': The SourceBuffer provided is not contained in this MediaSource.
+ms active removesourcebuffer n=1
+ms removesourcebuffer n=1
+after remove v=0.000-1.000 ms=ended
+## underflow
+clusters 4
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=-
+sb updateend up=false buf=-
+v durationchange rs=1 ns=2 d=2 t=0.0 buf=-
+v resize rs=1 ns=2 d=2 t=0.0 buf=-
+v loadedmetadata rs=1 ns=2 d=2 t=0.0 buf=-
+init ms.d=2 rs=1
+sb updatestart up=true buf=-
+sb update up=false buf=0.000-0.600
+sb updateend up=false buf=0.000-0.600
+v loadeddata rs=4 ns=2 d=2 t=0.0 buf=0.000-0.600
+v canplay rs=4 ns=2 d=2 t=0.0 buf=0.000-0.600
+v canplaythrough rs=4 ns=2 d=2 t=0.0 buf=0.000-0.600
+one ms.d=2 rs=4 buf=0.000-0.600
+v play rs=4 ns=2 d=2 t=0.0 buf=0.000-0.600
+v playing rs=4 ns=2 d=2 t=0.0 buf=0.000-0.600
+v waiting rs=2 ns=2 d=2 t=0.6 buf=0.000-0.600
+waiting t=0.6 rs=2 paused=false
+still t=0.6
+sb updatestart up=true buf=0.000-0.600
+sb update up=false buf=0.000-1.800
+sb updateend up=false buf=0.000-1.800
+v canplay rs=4 ns=2 d=2 t=0.6 buf=0.000-1.800
+v playing rs=4 ns=2 d=2 t=0.6 buf=0.000-1.800
+v canplaythrough rs=4 ns=2 d=2 t=0.6 buf=0.000-1.800
+more rs=4 buf=0.000-1.800
+sb updatestart up=true buf=0.000-1.800
+sb update up=false buf=0.000-2.000
+sb updateend up=false buf=0.000-2.000
+ms sourceended rs=ended d=2
+v pause rs=4 ns=2 d=2 t=2.0 buf=0.000-2.000
+v ended rs=4 ns=2 d=2 t=2.0 buf=0.000-2.000
+ended t=2 d=2
+## offsets
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=5.000-6.000
+sb updateend up=false buf=5.000-6.000
+v durationchange rs=1 ns=2 d=6 t=0.0 buf=5.000-6.000
+v resize rs=1 ns=2 d=6 t=0.0 buf=5.000-6.000
+v loadedmetadata rs=1 ns=2 d=6 t=0.0 buf=5.000-6.000
+offset buf=5.000-6.000 ms.d=6 to=5
+removing up=true
+sb updatestart up=true buf=5.000-6.000
+sb update up=false buf=5.500-6.000
+sb updateend up=false buf=5.500-6.000
+removed buf=5.500-6.000 ms.d=6
+dur InvalidStateError: Failed to set the 'duration' property on 'MediaSource': Setting duration below highest presentation timestamp of any buffered coded frames is disallowed. Instead, first do asynchronous remove(newDuration, oldDuration) on all sourceBuffers, where newDuration < oldDuration. ms.d=6 buf=5.500-6.000
+errs TypeError: Failed to execute 'remove' on 'SourceBuffer': The start provided (-1) is outside the range (0, 6). | TypeError: Failed to execute 'remove' on 'SourceBuffer': The end value provided (1) must be greater than the start value provided (1). | TypeError: Failed to execute 'remove' on 'SourceBuffer': The start provided (7) is outside the range (0, 6). | TypeError: Failed to execute 'remove' on 'SourceBuffer': The end value provided (NaN) must be greater than the start value provided (1).
+win TypeError: Failed to set the 'appendWindowStart' property on 'SourceBuffer': The value provided (-1) is outside the range (0, Infinity]. | TypeError: Failed to set the 'appendWindowEnd' property on 'SourceBuffer': The value provided is not a number. | TypeError: Failed to set the 'appendWindowEnd' property on 'SourceBuffer': The value provided (0) is less than or equal to the minimum bound (0). | TypeError: Failed to set the 'timestampOffset' property on 'SourceBuffer': The provided double value is non-finite.
+mode undefined segments
+sb updatestart up=true buf=5.500-6.000
+sb update up=false buf=0.000-0.500,5.500-6.000
+sb updateend up=false buf=0.000-0.500,5.500-6.000
+v loadeddata rs=4 ns=2 d=6 t=0.0 buf=0.000-0.500,5.500-6.000
+v canplay rs=4 ns=2 d=6 t=0.0 buf=0.000-0.500,5.500-6.000
+v canplaythrough rs=4 ns=2 d=6 t=0.0 buf=0.000-0.500,5.500-6.000
+window buf=0.000-0.500,5.500-6.000 awe=0.5
+abort aws=0 awe=Infinity to=0
+sb updatestart up=true buf=0.000-0.500,5.500-6.000
+sb update up=false buf=0.000-0.500,5.500-6.000,10.000-11.000
+sb updateend up=false buf=0.000-0.500,5.500-6.000,10.000-11.000
+v durationchange rs=4 ns=2 d=11 t=0.0 buf=0.000-0.500,5.500-6.000,10.000-11.000
+seq1 buf=0.000-0.500,5.500-6.000,10.000-11.000 to=10.000
+sb updatestart up=true buf=0.000-0.500,5.500-6.000,10.000-11.000
+sb update up=false buf=0.000-0.500,5.500-6.000,10.000-12.000
+sb updateend up=false buf=0.000-0.500,5.500-6.000,10.000-12.000
+v durationchange rs=4 ns=2 d=12 t=0.0 buf=0.000-0.500,5.500-6.000,10.000-12.000
+seq2 buf=0.000-0.500,5.500-6.000,10.000-12.000 to=11.000 ms.d=12
+aborted up=false
+sb updatestart up=false buf=0.000-0.500,5.500-6.000,10.000-12.000
+sb abort up=false buf=0.000-0.500,5.500-6.000,10.000-12.000
+sb updateend up=false buf=0.000-0.500,5.500-6.000,10.000-12.000
+after abort buf=0.000-0.500,5.500-6.000,10.000-12.000
+## errors
+closed InvalidStateError: Failed to execute 'addSourceBuffer' on 'MediaSource': The MediaSource's readyState is not 'open'. | InvalidStateError: Failed to execute 'endOfStream' on 'MediaSource': The MediaSource's readyState is not 'open'. | NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/x-nope') is unsupported.
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+add "video/webm" NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/webm') is unsupported.
+add "video/x-nope" NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/x-nope') is unsupported.
+add "video/mp4; codecs=\"hvc1.1.6.L93.B0\"" NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/mp4; codecs="hvc1.1.6.L93.B0"') is unsupported.
+add "" TypeError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided is empty
+eos err TypeError: Failed to execute 'endOfStream' on 'MediaSource': The provided value 'foo' is not a valid enum value of type EndOfStreamError.
+ct TypeError: Failed to execute 'changeType' on 'SourceBuffer': The type provided is empty | NotSupportedError: Failed to execute 'changeType' on 'SourceBuffer': Changing to the type provided ('video/x-nope') is not supported. | undefined
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+sb error up=false buf=-
+sb updateend up=false buf=-
+updateend ms.rs=ended v.err=null
+ms sourceended rs=ended d=NaN
+v error rs=0 ns=3 d=NaN t=0.0 buf=- code=4 msg="PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf"
+ms active removesourcebuffer n=0
+ms removesourcebuffer n=0
+ms sourceclose rs=closed d=NaN
+garbage ms.rs=closed v.err=4 "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf" sbs=0 ns=3
+after InvalidStateError: Failed to execute 'appendBuffer' on 'SourceBuffer': This SourceBuffer has been removed from the parent media source. | InvalidStateError: Failed to execute 'abort' on 'SourceBuffer': This SourceBuffer has been removed from the parent media source. | false
+## late error
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=0.000-1.000
+sb updateend up=false buf=0.000-1.000
+v durationchange rs=1 ns=2 d=1 t=0.0 buf=0.000-1.000
+v resize rs=1 ns=2 d=1 t=0.0 buf=0.000-1.000
+v loadedmetadata rs=1 ns=2 d=1 t=0.0 buf=0.000-1.000
+v loadeddata rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+v canplay rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+v canplaythrough rs=4 ns=2 d=1 t=0.0 buf=0.000-1.000
+sb updatestart up=true buf=0.000-1.000
+sb error up=false buf=0.000-1.000
+sb updateend up=false buf=0.000-1.000
+ms sourceended rs=ended d=1
+v error rs=4 ns=1 d=1 t=0.0 buf=0.000-1.000 code=3 msg="PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf"
+late ms.rs=ended v.err=3 "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf" sbs=1 ns=1 rs=4
+after InvalidStateError: Failed to execute 'appendBuffer' on 'SourceBuffer': The HTMLMediaElement.error attribute is not null. | InvalidStateError: Failed to execute 'abort' on 'SourceBuffer': The parent media source's readyState is not 'open'.
+## eos early
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+ms sourceended rs=ended d=NaN
+v durationchange rs=0 ns=2 d=NaN t=0.0 buf=-
+v error rs=0 ns=3 d=NaN t=0.0 buf=- code=4 msg="PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: MediaSource endOfStream before demuxer initialization completes (before HAVE_METADATA) is treated as an error. This may also occur as consequence of other MediaSource errors before HAVE_METADATA."
+ms active removesourcebuffer n=0
+ms removesourcebuffer n=0
+ms sourceclose rs=closed d=NaN
+early ms.rs=closed v.err=4 "PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: MediaSource endOfStream before demuxer initialization completes (before HAVE_METADATA) is treated as an error. This may also occur as consequence of other MediaSource errors before HAVE_METADATA."
+## mp4
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=0.000-1.167
+sb updateend up=false buf=0.000-1.167
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=0.000-1.167
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=0.000-1.167
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=0.000-1.167
+v loadeddata rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.167
+v canplay rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.167
+v canplaythrough rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.167
+mp4 ms.d=Infinity v.d=Infinity buf=0.000-1.167 rs=4
+meta vw=48x32 rs=4 seekable=0.000-1.167
+ms sourceended rs=ended d=1.266666
+v durationchange rs=4 ns=2 d=1.266666 t=0.0 buf=0.000-1.267
+mp4 eos ms.d=1.266666 buf=0.000-1.267 seekable=0.000-1.267
+v seeking rs=1 ns=2 d=1.266666 t=0.6 buf=0.000-1.267
+v seeked rs=4 ns=2 d=1.266666 t=0.6 buf=0.000-1.267
+seeked t=0.6 rs=4
+## audio/mpeg
+a loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+mode=sequence TypeError: Failed to set the 'mode' property on 'SourceBuffer': The mode value provided (segments) is invalid for a byte stream format that uses generated timestamps. sequence
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=0.000-1.149
+sb updateend up=false buf=0.000-1.149
+a durationchange rs=1 ns=2 d=Infinity t=0.0 buf=0.000-1.149
+a loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=0.000-1.149
+a loadeddata rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.149
+a canplay rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.149
+a canplaythrough rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.149
+appended ms.d=Infinity buf=0.000-1.149
+ms sourceended rs=ended d=1.149387
+a durationchange rs=4 ns=2 d=1.149387 t=0.0 buf=0.000-1.149
+eos ms.d=1.149387 buf=0.000-1.149 rs=4
+## audio/aac
+a loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+mode=sequence TypeError: Failed to set the 'mode' property on 'SourceBuffer': The mode value provided (segments) is invalid for a byte stream format that uses generated timestamps. sequence
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=0.000-1.138
+sb updateend up=false buf=0.000-1.138
+a durationchange rs=1 ns=2 d=Infinity t=0.0 buf=0.000-1.138
+a loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=0.000-1.138
+a loadeddata rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.138
+a canplay rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.138
+a canplaythrough rs=4 ns=2 d=Infinity t=0.0 buf=0.000-1.138
+appended ms.d=Infinity buf=0.000-1.138
+ms sourceended rs=ended d=1.137777
+a durationchange rs=4 ns=2 d=1.137777 t=0.0 buf=0.000-1.138
+eos ms.d=1.137777 buf=0.000-1.138 rs=4

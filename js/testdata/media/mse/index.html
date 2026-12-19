@@ -1,0 +1,255 @@
+<!doctype html><body><script>
+const out = [];
+let cur = '';
+const log = s => out.push(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const once = (t, e) => new Promise(r => t.addEventListener(e, r, { once: true }));
+const rng = r => { let s = []; for (let i = 0; i < r.length; i++) s.push(r.start(i).toFixed(3) + '-' + r.end(i).toFixed(3)); return s.join(',') || '-'; };
+const vevs = 'loadstart suspend abort error emptied stalled loadedmetadata loadeddata canplay canplaythrough playing waiting seeking seeked ended durationchange play pause resize'.split(' ');
+function watchV(v, tag) {
+  const sc = cur;
+  for (const e of vevs) v.addEventListener(e, () => { if (cur === sc) log(`${tag} ${e} rs=${v.readyState} ns=${v.networkState} d=${v.duration} t=${v.currentTime.toFixed(1)} buf=${rng(v.buffered)}` + (e === 'error' ? ` code=${v.error.code} msg=${JSON.stringify(v.error.message)}` : '')); });
+}
+function watchMS(ms, tag) {
+  const sc = cur;
+  const l = s => { if (cur === sc) log(s); };
+  for (const e of ['sourceopen', 'sourceended', 'sourceclose']) ms.addEventListener(e, () => l(`${tag} ${e} rs=${ms.readyState} d=${ms.duration}`));
+  ms.sourceBuffers.addEventListener('addsourcebuffer', () => l(`${tag} addsourcebuffer n=${ms.sourceBuffers.length}`));
+  ms.sourceBuffers.addEventListener('removesourcebuffer', () => l(`${tag} removesourcebuffer n=${ms.sourceBuffers.length}`));
+  ms.activeSourceBuffers.addEventListener('addsourcebuffer', () => l(`${tag} active addsourcebuffer n=${ms.activeSourceBuffers.length}`));
+  ms.activeSourceBuffers.addEventListener('removesourcebuffer', () => l(`${tag} active removesourcebuffer n=${ms.activeSourceBuffers.length}`));
+}
+function watchSB(sb, tag) {
+  const sc = cur;
+  for (const e of ['updatestart', 'update', 'updateend', 'error', 'abort']) sb.addEventListener(e, () => { if (cur === sc) log(`${tag} ${e} up=${sb.updating} buf=${rng(sb.buffered)}`); });
+}
+const T = f => { try { return String(f()); } catch (e) { return e.name + ': ' + e.message; } };
+const get = f => fetch(f).then(r => r.arrayBuffer());
+async function scenario(name, f) {
+  cur = name;
+  log('## ' + name);
+  let timer;
+  try { await Promise.race([f(), new Promise(r => { timer = setTimeout(() => { log('TIMEOUT'); r(); }, 5000); })]); } catch (e) { log('THREW ' + e.name + ': ' + e.message); }
+  clearTimeout(timer);
+  cur = '';
+  await wait(30);
+}
+// clusters gives the offsets of a WebM file's top-level clusters.
+function clusters(buf) {
+  const b = new Uint8Array(buf), at = [];
+  const vint = (i, mask) => { let l = 1; while (!(b[i] & (0x80 >> (l - 1)))) l++; let v = mask ? b[i] & ((0x80 >> (l - 1)) - 1) : b[i]; for (let k = 1; k < l; k++) v = v * 256 + b[i + k]; return [v, l]; };
+  let i = 0;
+  const [, l0] = vint(0, false); const [s0, l1] = vint(l0, true); i = l0 + l1 + s0;
+  const [, l2] = vint(i, false); const [, l3] = vint(i + l2, true); i += l2 + l3;
+  while (i < b.length) {
+    const [id, a] = vint(i, false); const [sz, c] = vint(i + a, true);
+    if (id === 0x1F43B675) at.push(i);
+    i += a + c + sz;
+  }
+  return at;
+}
+async function attach(tag = 'v') {
+  const ms = new MediaSource(); watchMS(ms, 'ms');
+  const v = document.createElement('video'); watchV(v, tag); v.muted = true;
+  v.src = URL.createObjectURL(ms);
+  await once(ms, 'sourceopen');
+  return [ms, v];
+}
+async function append(sb, data) {
+  sb.appendBuffer(data);
+  await once(sb, 'updateend');
+  await wait(150);
+}
+function detach(v) { v.removeAttribute('src'); v.load(); }
+(async () => {
+  await scenario('api', async () => {
+    for (const C of ['MediaSource', 'SourceBuffer', 'SourceBufferList']) log(`${C} ${Object.getOwnPropertyNames(window[C].prototype).sort().join(',')}`);
+    log(`statics ${Object.getOwnPropertyNames(MediaSource).sort().join(',')}`);
+    log(`types ${['video/webm; codecs="vp8"', 'audio/webm;codecs=opus', 'video/mp4; codecs="avc1.42E01E"', 'audio/mpeg', 'audio/aac', 'video/webm'].map(t => MediaSource.isTypeSupported(t)).join(',')}`);
+    log(`ctor ${T(() => MediaSource())} | ${T(() => new SourceBuffer())} | ${T(() => new SourceBufferList())}`);
+    const ms = new MediaSource();
+    log(`fresh ${ms.readyState} ${ms.duration} ${ms.sourceBuffers === ms.sourceBuffers} ${ms.sourceBuffers.length} ${ms.sourceBuffers[0]} ${Object.prototype.toString.call(ms.sourceBuffers)} ${String(ms)}`);
+    log(`handle ${T(() => ms.handle)}`);
+    log(`dur ${T(() => { ms.duration = 5; })} ${T(() => { ms.duration = NaN; })} ${T(() => { ms.duration = -1; })}`);
+    log(`live ${T(() => ms.setLiveSeekableRange(0, 1))} ${T(() => ms.clearLiveSeekableRange())}`);
+    log(`remove ${T(() => ms.removeSourceBuffer({}))}`);
+  });
+  await scenario('basic', async () => {
+    const ms = new MediaSource(); watchMS(ms, 'ms');
+    const v = document.createElement('video'); watchV(v, 'v'); v.muted = true;
+    const url = URL.createObjectURL(ms);
+    v.src = url;
+    log(`set ns=${v.networkState} rs=${ms.readyState}`);
+    await once(ms, 'sourceopen');
+    log(`open rs=${ms.readyState} d=${ms.duration} src=${v.currentSrc === url} ns=${v.networkState}`);
+    const v2 = document.createElement('video'); watchV(v2, 'v2'); v2.src = url;
+    const sb = ms.addSourceBuffer('video/webm; codecs="vp8"'); watchSB(sb, 'sb');
+    log(`sb mode=${sb.mode} up=${sb.updating} to=${sb.timestampOffset} aws=${sb.appendWindowStart} awe=${sb.appendWindowEnd} buf=${rng(sb.buffered)} n=${ms.sourceBuffers.length} act=${ms.activeSourceBuffers.length} same=${ms.sourceBuffers[0] === sb}`);
+    const data = await get('v.webm');
+    await wait(30);
+    sb.appendBuffer(data);
+    log(`appending up=${sb.updating}`);
+    log(`second ${T(() => sb.appendBuffer(new Uint8Array(1)))}`);
+    log(`busy ${T(() => { sb.timestampOffset = 1; })} | ${T(() => { ms.duration = 3; })} | ${T(() => ms.endOfStream())} | ${T(() => sb.remove(0, 1))}`);
+    await once(sb, 'updateend');
+    log(`appended ms.d=${ms.duration} v.d=${v.duration} rs=${v.readyState} act=${ms.activeSourceBuffers.length} vw=${v.videoWidth}`);
+    await wait(50);
+    log(`meta v.d=${v.duration} rs=${v.readyState} vw=${v.videoWidth}x${v.videoHeight} seekable=${rng(v.seekable)}`);
+    ms.endOfStream();
+    log(`eos rs=${ms.readyState} d=${ms.duration} ${T(() => ms.endOfStream())}`);
+    await wait(50);
+    log(`after eos v.rs=${v.readyState} v.buf=${rng(v.buffered)} seekable=${rng(v.seekable)}`);
+    v.play();
+    await once(v, 'ended');
+    log(`ended t=${v.currentTime} ms=${ms.readyState}`);
+    detach(v);
+    await wait(50);
+    log(`closed rs=${ms.readyState} d=${ms.duration} sbs=${ms.sourceBuffers.length} ${T(() => sb.buffered)} ${T(() => sb.mode = 'sequence')}`);
+  });
+  await scenario('two buffers', async () => {
+    const [ms, v] = await attach();
+    const vb = ms.addSourceBuffer('video/webm; codecs="vp8"'); watchSB(vb, 'vb');
+    const ab = ms.addSourceBuffer('audio/webm; codecs="opus"'); watchSB(ab, 'ab');
+    await append(vb, await get('v.webm'));
+    await wait(30);
+    log(`video only ms.d=${ms.duration} rs=${v.readyState} buf=${rng(v.buffered)} act=${ms.activeSourceBuffers.length}`);
+    await append(ab, await get('a.webm'));
+    await wait(30);
+    log(`both ms.d=${ms.duration} rs=${v.readyState} vb=${rng(vb.buffered)} ab=${rng(ab.buffered)} v=${rng(v.buffered)}`);
+    ms.endOfStream();
+    await wait(150);
+    log(`eos ms.d=${ms.duration} v.d=${v.duration} vb=${rng(vb.buffered)} ab=${rng(ab.buffered)} v=${rng(v.buffered)}`);
+    ms.removeSourceBuffer(ab);
+    log(`removed n=${ms.sourceBuffers.length} act=${ms.activeSourceBuffers.length} ${T(() => ab.buffered)} ${T(() => ms.removeSourceBuffer(ab))}`);
+    await wait(30);
+    log(`after remove v=${rng(v.buffered)} ms=${ms.readyState}`);
+    detach(v);
+  });
+  await scenario('underflow', async () => {
+    const buf = await get('v2.webm'); const at = clusters(buf);
+    log(`clusters ${at.length}`);
+    const [ms, v] = await attach();
+    document.body.append(v);
+    const sb = ms.addSourceBuffer('video/webm; codecs="vp8"'); watchSB(sb, 'sb');
+    await append(sb, buf.slice(0, at[0]));
+    log(`init ms.d=${ms.duration} rs=${v.readyState}`);
+    await append(sb, buf.slice(at[0], at[1]));
+    await wait(30);
+    log(`one ms.d=${ms.duration} rs=${v.readyState} buf=${rng(sb.buffered)}`);
+    v.play();
+    await once(v, 'waiting');
+    log(`waiting t=${v.currentTime.toFixed(1)} rs=${v.readyState} paused=${v.paused}`);
+    await wait(100);
+    log(`still t=${v.currentTime.toFixed(1)}`);
+    await append(sb, buf.slice(at[1], at[3]));
+    await wait(30);
+    log(`more rs=${v.readyState} buf=${rng(sb.buffered)}`);
+    await append(sb, buf.slice(at[3]));
+    ms.endOfStream();
+    await once(v, 'ended');
+    log(`ended t=${v.currentTime} d=${v.duration}`);
+    detach(v);
+    v.remove();
+  });
+  await scenario('offsets', async () => {
+    const buf = await get('v.webm'); const at = clusters(buf);
+    const [ms, v] = await attach();
+    const sb = ms.addSourceBuffer('video/webm; codecs="vp8"'); watchSB(sb, 'sb');
+    sb.timestampOffset = 5;
+    await append(sb, buf);
+    log(`offset buf=${rng(sb.buffered)} ms.d=${ms.duration} to=${sb.timestampOffset}`);
+    sb.remove(5, 5.5);
+    log(`removing up=${sb.updating}`);
+    await once(sb, 'updateend');
+    log(`removed buf=${rng(sb.buffered)} ms.d=${ms.duration}`);
+    log(`dur ${T(() => { ms.duration = 4; })} ms.d=${ms.duration} buf=${rng(sb.buffered)}`);
+    log(`errs ${T(() => sb.remove(-1, 2))} | ${T(() => sb.remove(1, 1))} | ${T(() => sb.remove(7, 8))} | ${T(() => sb.remove(1, NaN))}`);
+    log(`win ${T(() => { sb.appendWindowStart = -1; })} | ${T(() => { sb.appendWindowEnd = NaN; })} | ${T(() => { sb.appendWindowEnd = 0; })} | ${T(() => { sb.timestampOffset = NaN; })}`);
+    log(`mode ${T(() => { sb.mode = 'foo'; })} ${sb.mode}`);
+    sb.timestampOffset = 0;
+    sb.appendWindowEnd = 0.5;
+    await append(sb, buf.slice(at[0]));
+    log(`window buf=${rng(sb.buffered)} awe=${sb.appendWindowEnd}`);
+    sb.abort();
+    log(`abort aws=${sb.appendWindowStart} awe=${sb.appendWindowEnd} to=${sb.timestampOffset}`);
+    sb.mode = 'sequence';
+    sb.timestampOffset = 10;
+    await append(sb, buf.slice(at[0]));
+    log(`seq1 buf=${rng(sb.buffered)} to=${sb.timestampOffset.toFixed(3)}`);
+    await append(sb, buf.slice(at[0]));
+    log(`seq2 buf=${rng(sb.buffered)} to=${sb.timestampOffset.toFixed(3)} ms.d=${ms.duration}`);
+    sb.appendBuffer(buf.slice(at[0]));
+    sb.abort();
+    log(`aborted up=${sb.updating}`);
+    await wait(30);
+    log(`after abort buf=${rng(sb.buffered)}`);
+    detach(v);
+  });
+  await scenario('errors', async () => {
+    const ms = new MediaSource(); watchMS(ms, 'ms');
+    log(`closed ${T(() => ms.addSourceBuffer('video/webm; codecs="vp8"'))} | ${T(() => ms.endOfStream())} | ${T(() => ms.addSourceBuffer('video/x-nope'))}`);
+    const v = document.createElement('video'); watchV(v, 'v');
+    v.src = URL.createObjectURL(ms);
+    await once(ms, 'sourceopen');
+    for (const t of ['video/webm', 'video/x-nope', 'video/mp4; codecs="hvc1.1.6.L93.B0"', '']) log(`add ${JSON.stringify(t)} ${T(() => ms.addSourceBuffer(t))}`);
+    log(`eos err ${T(() => ms.endOfStream('foo'))}`);
+    const sb = ms.addSourceBuffer('video/webm; codecs="vp8"'); watchSB(sb, 'sb');
+    log(`ct ${T(() => sb.changeType(''))} | ${T(() => sb.changeType('video/x-nope'))} | ${T(() => sb.changeType('video/webm; codecs="vp9"'))}`);
+    sb.appendBuffer(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+    await once(sb, 'updateend');
+    log(`updateend ms.rs=${ms.readyState} v.err=${v.error && v.error.code}`);
+    await wait(50);
+    log(`garbage ms.rs=${ms.readyState} v.err=${v.error && v.error.code} ${v.error && JSON.stringify(v.error.message)} sbs=${ms.sourceBuffers.length} ns=${v.networkState}`);
+    log(`after ${T(() => sb.appendBuffer(new Uint8Array(1)))} | ${T(() => sb.abort())} | ${T(() => sb.updating)}`);
+  });
+  await scenario('late error', async () => {
+    const [ms, v] = await attach();
+    const sb = ms.addSourceBuffer('video/webm; codecs="vp8"'); watchSB(sb, 'sb');
+    await append(sb, await get('v.webm'));
+    await wait(50);
+    sb.appendBuffer(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+    await once(sb, 'updateend');
+    await wait(50);
+    log(`late ms.rs=${ms.readyState} v.err=${v.error && v.error.code} ${v.error && JSON.stringify(v.error.message)} sbs=${ms.sourceBuffers.length} ns=${v.networkState} rs=${v.readyState}`);
+    log(`after ${T(() => sb.appendBuffer(new Uint8Array(1)))} | ${T(() => sb.abort())}`);
+    detach(v);
+  });
+  await scenario('eos early', async () => {
+    const [ms, v] = await attach();
+    const sb = ms.addSourceBuffer('video/webm; codecs="vp8"'); watchSB(sb, 'sb');
+    ms.endOfStream();
+    await wait(50);
+    log(`early ms.rs=${ms.readyState} v.err=${v.error && v.error.code} ${v.error && JSON.stringify(v.error.message)}`);
+  });
+  await scenario('mp4', async () => {
+    const [ms, v] = await attach();
+    const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.64000a, mp4a.40.2"'); watchSB(sb, 'sb');
+    await append(sb, await get('frag.mp4'));
+    log(`mp4 ms.d=${ms.duration} v.d=${v.duration} buf=${rng(sb.buffered)} rs=${v.readyState}`);
+    await wait(50);
+    log(`meta vw=${v.videoWidth}x${v.videoHeight} rs=${v.readyState} seekable=${rng(v.seekable)}`);
+    ms.endOfStream();
+    await wait(50);
+    log(`mp4 eos ms.d=${ms.duration} buf=${rng(v.buffered)} seekable=${rng(v.seekable)}`);
+    v.currentTime = 0.6;
+    await once(v, 'seeked');
+    log(`seeked t=${v.currentTime} rs=${v.readyState}`);
+    detach(v);
+  });
+  for (const [f, t] of [['cbr.mp3', 'audio/mpeg'], ['a.aac', 'audio/aac']]) await scenario(t, async () => {
+    const ms = new MediaSource(); watchMS(ms, 'ms');
+    const a = document.createElement('audio'); watchV(a, 'a');
+    a.src = URL.createObjectURL(ms);
+    await once(ms, 'sourceopen');
+    const sb = ms.addSourceBuffer(t); watchSB(sb, 'sb');
+    log(`mode=${sb.mode} ${T(() => { sb.mode = 'segments'; })} ${sb.mode}`);
+    await append(sb, await get(f));
+    log(`appended ms.d=${ms.duration} buf=${rng(sb.buffered)}`);
+    ms.endOfStream();
+    await wait(150);
+    log(`eos ms.d=${ms.duration} buf=${rng(a.buffered)} rs=${a.readyState}`);
+    detach(a);
+  });
+  console.log(out.join('\n'));
+})();
+</script>

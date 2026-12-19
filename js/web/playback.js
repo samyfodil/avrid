@@ -1,6 +1,7 @@
 // Media elements' playback, as Chrome's HTMLMediaElement has it: the load
 // and resource selection algorithms, which load a file whole and demux it
-// in Go (js/media.go), the ready and network states and the events that
+// in Go (js/media.go) or attach a MediaSource (js/web/mse.js), the ready
+// and network states and the events that
 // tell of them, play and pause with Chrome's autoplay policy, seeking,
 // looping and the end of playback, the playback rate and volume, and the
 // time ranges. Time runs with the page's clock; there is no audio output,
@@ -44,7 +45,7 @@ function state(el, byParser = false) {
 	if (!st) {
 		st = {
 			networkState: EMPTY, readyState: NOTHING, readyMax: NOTHING, error: null, paused: true, seeking: false,
-			src: '', file: 0, duration: NaN, width: 0, height: 0, hasAudio: false, hasVideo: false, opaque: false,
+			src: '', file: 0, mse: null, duration: NaN, width: 0, height: 0, hasAudio: false, hasVideo: false, opaque: false,
 			// pos is the position at anchor, the clock's time it was last
 			// taken at while the pipeline plays, or null while it does not.
 			pos: 0, anchor: null, ended: false, pipeSeeking: false,
@@ -142,7 +143,10 @@ function currentTime(st) {
 	if (st.seeking) return st.lastSeek;
 	return mediaTime(st);
 }
-const seekable = st => st.readyState >= METADATA && st.file && Number.isFinite(st.duration) ? [[0, st.duration]] : [];
+function seekable(st) {
+	if (st.mse) return shared.mseSeekable(st.mse);
+	return st.readyState >= METADATA && st.file && Number.isFinite(st.duration) ? [[0, st.duration]] : [];
+}
 function addPlayed(st, a, b) {
 	const out = [];
 	for (const r of st.played) {
@@ -188,7 +192,8 @@ const active = new Set();
 // playing or not, as HTMLMediaElement::UpdatePlayState does.
 function updatePlayState(el) {
 	const st = state(el);
-	const should = potentiallyPlaying(el, st) && !st.pipeSeeking;
+	// A MediaSource's pipeline plays only while it has data.
+	const should = potentiallyPlaying(el, st) && !st.pipeSeeking && (!st.mse || st.readyState >= FUTURE);
 	if (st.paused) active.delete(el);
 	else active.add(el);
 	if (should) {
@@ -218,6 +223,7 @@ function armEnd(el) {
 	const st = state(el);
 	clearTimer(st.endTimer);
 	st.endTimer = 0;
+	if (st.mse) return armBufferedEnd(el);
 	if (st.anchor === null || !Number.isFinite(st.duration) || st.rate <= 0) return;
 	const left = (st.duration - mediaTime(st)) / st.rate * 1000;
 	st.endTimer = setTimer(() => {
@@ -230,6 +236,98 @@ function armEnd(el) {
 		timeChanged(el);
 	}, Math.max(0, left), [], false);
 }
+
+// armBufferedEnd sets the timer that stops a MediaSource's playback where
+// its data runs out: at the end of the media once the MediaSource ended,
+// else underflowing to HAVE_CURRENT_DATA till more comes.
+function armBufferedEnd(el) {
+	const st = state(el);
+	if (st.anchor === null || st.rate <= 0) return;
+	const t = mediaTime(st);
+	const ranges = shared.mseBuffered(st.mse);
+	const i = ranges.findIndex(r => r[0] <= t && t < r[1]);
+	let end = i < 0 ? t : ranges[i][1];
+	if (Number.isFinite(st.duration)) end = Math.min(end, st.duration);
+	const last = i < 0 || i === ranges.length - 1;
+	st.endTimer = setTimer(() => {
+		st.endTimer = 0;
+		if (st.anchor === null || !st.mse) return;
+		rebase(st);
+		st.anchor = null;
+		st.pos = end;
+		if (last && shared.mseEnded(st.mse)) {
+			st.ended = true;
+			timeChanged(el);
+		} else setReadyState(el, CURRENT);
+	}, Math.max(0, (end - t) / st.rate * 1000), [], false);
+}
+
+// mseHas is whether a MediaSource's pipeline has data at t: buffered, or
+// its end reached once the MediaSource ended.
+function mseHas(st, t) {
+	const ranges = shared.mseBuffered(st.mse);
+	if (ranges.some(r => r[0] <= t && t < r[1])) return true;
+	return shared.mseEnded(st.mse) && ranges.length > 0 && t >= ranges[ranges.length - 1][1];
+}
+
+// mseUpdate is what the pipeline does as a MediaSource's data changes:
+// it buffers enough to play, underflows, or finishes a seek.
+function mseUpdate(el) {
+	const st = state(el);
+	if (!st.mse || st.readyState < METADATA) return;
+	if (st.pipeSeeking) {
+		if (!st.seekTask && mseHas(st, st.pos)) completeSeek(el);
+		return;
+	}
+	if (st.anchor !== null) rebase(st);
+	const have = mseHas(st, mediaTime(st));
+	if (have && st.readyState < ENOUGH) setReadyState(el, ENOUGH);
+	else if (!have && st.readyState >= FUTURE && !st.ended) setReadyState(el, CURRENT);
+	else armEnd(el);
+}
+
+// durationChanged is HTMLMediaElement::DurationChanged, which fires
+// durationchange even from NaN to NaN.
+function durationChanged(el, d) {
+	const st = state(el);
+	if (st.duration === d) return;
+	st.duration = d;
+	schedule(el, 'durationchange');
+	if (st.anchor !== null) {
+		rebase(st);
+		armEnd(el);
+	}
+}
+
+// What a MediaSource tells of the element it plays.
+shared.mseElement = {
+	metadata(el) {
+		const st = state(el);
+		if (!st.mse || st.readyState !== NOTHING) return;
+		[st.width, st.height, st.hasAudio, st.hasVideo] = shared.mseMedia(st.mse);
+		st.duration = shared.mseDuration(st.mse);
+		setReadyState(el, METADATA);
+		// The renderer has data a task after the metadata.
+		const gen = st.gen;
+		task(() => {
+			if (st.gen === gen) mseUpdate(el);
+		});
+	},
+	duration: durationChanged,
+	pipelineDuration(el) {
+		const st = state(el);
+		if (st.mse && st.readyState >= METADATA) durationChanged(el, shared.mseDuration(st.mse));
+	},
+	update: mseUpdate,
+	failed(el, message) {
+		const st = state(el);
+		if (!st.mse) return;
+		if (st.readyState === NOTHING) noneSupported(el, message);
+		else engineError(el, 3, message);
+	},
+	hasError: el => state(el).error !== null,
+	position: el => currentTime(state(el)),
+};
 
 // timeChanged is HTMLMediaElement::TimeChanged, as the pipeline reaches
 // the end of the media playing.
@@ -413,12 +511,14 @@ function invokeLoad(el) {
 	selectResource(el);
 }
 
-// resetPlayer forgets the file the element had.
+// resetPlayer forgets the file the element had, or closes the
+// MediaSource it played.
 function resetPlayer(el) {
 	const st = state(el);
 	st.gen++;
 	if (st.file) h.mediaFree(st.file);
 	st.file = 0;
+	closeSource(st);
 	st.anchor = null;
 	st.pos = 0;
 	st.ended = st.pipeSeeking = false;
@@ -428,6 +528,12 @@ function resetPlayer(el) {
 	st.hasAudio = st.hasVideo = false;
 	st.opaque = false;
 	st.playing = false;
+}
+
+function closeSource(st) {
+	const ms = st.mse;
+	st.mse = null;
+	if (ms) shared.mseDetach(ms);
 }
 
 // selectResource is the resource selection algorithm,
@@ -590,6 +696,16 @@ function loadResource(el, url) {
 	const st = state(el);
 	st.networkState = LOADING;
 	st.src = url;
+	const ms = shared.mediaSources?.get(url);
+	if (ms) {
+		// A MediaSource opens as it attaches, its URL revoked, and the
+		// network stays loading for as long as it is attached.
+		if (!shared.mseAttach(ms, el)) return loadingFailed(el, 'format', 'MEDIA_ELEMENT_ERROR: Unable to attach MediaSource');
+		shared.mediaSources.delete(url);
+		st.mse = ms;
+		setDelaying(el, false);
+		return;
+	}
 	startProgress(el);
 	if (effectivePreload(el) === 'none' && !url.startsWith('blob:')) {
 		loadingToIdle(el, false);
@@ -690,6 +806,7 @@ function noneSupported(el, message) {
 	st.networkState = NO_SOURCE;
 	schedule(el, 'error');
 	scheduleReject(el, 'unsupported');
+	closeSource(st);
 	setDelaying(el, false);
 }
 function engineError(el, code, message) {
@@ -707,7 +824,7 @@ function engineError(el, code, message) {
 
 function seek(el, time) {
 	const st = state(el);
-	if (!st.file || st.readyState === NOTHING) return;
+	if (!st.file && !st.mse || st.readyState === NOTHING) return;
 	st.ignorePreloadNone = true;
 	const was = currentTime(st);
 	st.seeking = true;
@@ -736,7 +853,9 @@ function seek(el, time) {
 	clearTimer(st.seekTask);
 	st.seekTask = task(() => {
 		st.seekTask = 0;
-		if (st.gen === gen && st.pipeSeeking && st.readyState >= METADATA) completeSeek(el);
+		if (st.gen !== gen || !st.pipeSeeking || st.readyState < METADATA) return;
+		// A MediaSource's seek waits for data at its time.
+		if (!st.mse || mseHas(st, st.pos)) completeSeek(el);
 	});
 }
 function completeSeek(el) {
@@ -907,6 +1026,7 @@ const members = {
 	},
 	buffered: el => {
 		const st = state(el);
+		if (st.mse) return TimeRanges(shared.mseBuffered(st.mse));
 		return TimeRanges(st.file && st.readyState >= METADATA && Number.isFinite(st.duration) ? [[0, st.duration]] : []);
 	},
 	seekable: el => TimeRanges(seekable(state(el))),

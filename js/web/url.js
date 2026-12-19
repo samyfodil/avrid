@@ -168,10 +168,19 @@ for (const k of ['href', 'origin', 'searchParams', 'toString', 'toJSON'])
 Object.defineProperty(URL.prototype, Symbol.toStringTag, { configurable: true, value: 'URL' });
 Object.assign(URL, {
 	createObjectURL(blob) {
+		if (internal.mseIs?.(blob)) {
+			const u = h.mseURL();
+			internal.mediaSources.set(u, blob);
+			return u;
+		}
 		if (!(blob instanceof g.Blob)) throw new TypeError("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.");
 		return h.objectURL(internal.blobBytes(blob), blob.type);
 	},
-	revokeObjectURL(url) { h.revokeObjectURL(String(url)); },
+	revokeObjectURL(url) {
+		url = String(url);
+		internal.mediaSources?.delete(url);
+		h.revokeObjectURL(url);
+	},
 });
 
 return { URL, URLSearchParams, webkitURL: URL };

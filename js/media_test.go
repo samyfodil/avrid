@@ -13,7 +13,7 @@ import (
 // TestMediaChrome runs the pages of testdata/media, each with the files
 // of its directory, and checks what they log against what Chrome logged.
 func TestMediaChrome(t *testing.T) {
-	for _, name := range []string{"events", "play", "wav", "mp4", "audio"} {
+	for _, name := range []string{"events", "play", "wav", "mp4", "audio", "mse"} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join("testdata", "media", name)
 			src, err := os.ReadFile(filepath.Join(dir, "index.html"))

@@ -108,8 +108,19 @@ they lack:
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No frame of a video is drawn, and no sound is made.
-- `srcObject`, text tracks and `captureStream` are missing, and so are Media Source
-  Extensions.
+- `srcObject`, text tracks and `captureStream` are missing.
+
+Media Source Extensions behave as Chrome's: `MediaSource`, `SourceBuffer` and
+`SourceBufferList` with Chrome's `isTypeSupported`, events and exceptions; WebM, fragmented MP4,
+MP3 and ADTS byte streams; the segments and sequence modes, `timestampOffset`, append windows,
+`remove`, `abort`, `changeType` and `endOfStream`; the duration and buffered ranges as Chrome's
+ChunkDemuxer reckons them; and an element that waits as its data runs out and ends with the
+stream. What they lack:
+- MPEG-2 TS byte streams: `video/mp2t` passes `isTypeSupported` but fails to parse.
+- `MediaSource` in dedicated workers and `MediaSourceHandle`, though
+  `canConstructInDedicatedWorker` is true.
+- Eviction frees only ranges and frames before the playback position, where Chrome also frees
+  ranges after it; an audio frame cut by the append window start keeps no preroll.
 
 Not implemented yet: Web Audio, WebRTC and the Payment Request API.
 

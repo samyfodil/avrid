@@ -209,6 +209,7 @@ var platform = []struct {
 		"SVGAnimatedString", "SVGAnimatedTransformList"}},
 	{"cookiestore", []string{"CookieStore"}},
 	{"playback", []string{"MediaError"}},
+	{"mse", []string{"MediaSource", "SourceBuffer", "SourceBufferList"}},
 	{"serviceworker", []string{"ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration", "NavigationPreloadManager"}},
 	{"storage", []string{"StorageManager", "FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle",
 		"FileSystemWritableFileStream", "FileSystemSyncAccessHandle"}},
@@ -498,6 +499,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.messageHost(set)
 	r.swHost(set)
 	r.mediaHost(set)
+	r.mseHost(set)
 	r.frameHost(set)
 	r.popupHost(set)
 	r.canvasHost(set)

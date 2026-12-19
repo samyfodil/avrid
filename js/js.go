@@ -578,6 +578,10 @@ type Runtime struct {
 	// media are the files media elements loaded, by id.
 	media   map[int]*mediaFile
 	mediaID int
+	// mse are the demuxers of the page's MediaSources and their source
+	// buffers, by id.
+	mse   map[int]any
+	mseID int
 	// idb is what the runtime's scripts have of IndexedDB, once they use
 	// it.
 	idb *idbRuntime
