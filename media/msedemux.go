@@ -105,6 +105,8 @@ func (sb *SourceBuffer) setType(t string) {
 		sb.parser, sb.gen = &mpaStream{}, true
 	case "audio/aac":
 		sb.parser, sb.gen = &mpaStream{adts: true}, true
+	case "video/mp2t":
+		sb.parser = newTSStream(SplitCodecs(codecs))
 	default:
 		sb.parser = noParser{}
 	}

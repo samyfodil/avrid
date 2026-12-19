@@ -113,11 +113,14 @@ they lack:
 
 Media Source Extensions behave as Chrome's: `MediaSource`, `SourceBuffer` and
 `SourceBufferList` with Chrome's `isTypeSupported`, events and exceptions; WebM, fragmented MP4,
-MP3 and ADTS byte streams; the segments and sequence modes, `timestampOffset`, append windows,
+MP3, ADTS and MPEG-2 TS (H.264 with AAC or MP3) byte streams; the segments and sequence modes, `timestampOffset`, append windows,
 `remove`, `abort`, `changeType` and `endOfStream`; the duration and buffered ranges as Chrome's
 ChunkDemuxer reckons them; and an element that waits as its data runs out and ends with the
 stream. What they lack:
-- MPEG-2 TS byte streams: `video/mp2t` passes `isTypeSupported` but fails to parse.
+- MPEG-2 TS streams encrypted with SAMPLE-AES, and their CAT, ECM and PSSH sections, are not
+  read; neither are the High profile parts of an H.264 picture parameter set or the parts of a
+  slice header after its picture parameter set, so one whose later fields Chrome finds invalid is
+  taken.
 - `MediaSource` in dedicated workers and `MediaSourceHandle`, though
   `canConstructInDedicatedWorker` is true.
 - Eviction frees only ranges and frames before the playback position, where Chrome also frees

@@ -7,6 +7,8 @@
 const { DOMException, QuotaExceededError, needs, setTimer } = api;
 const made = Symbol();
 const task = fn => setTimer(fn, 0, [], false);
+// mimeOf is ContentType::GetType: the type without its parameters.
+const mimeOf = t => t.trim().split(';')[0].trim();
 
 const removedMessage = 'This SourceBuffer has been removed from the parent media source.';
 const updatingMessage = "This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.";
@@ -102,7 +104,9 @@ class MediaSource extends g.EventTarget {
 		if (type === '') throw new TypeError(`${pre} 'MediaSource': The type provided is empty`);
 		if (!h.mseSupported(type)) throw new DOMException(`${pre} 'MediaSource': The type provided ('${type}') is unsupported.`, 'NotSupportedError');
 		if (s.state !== 'open') throw invalid(notOpen, pre, 'MediaSource');
-		const [id, gen] = h.mseAdd(s.id, type);
+		const added = h.mseAdd(s.id, type);
+		if (!added) throw new DOMException(`${pre} 'MediaSource': The type provided ('${mimeOf(type)}') is not supported for SourceBuffer creation.`, 'NotSupportedError');
+		const [id, gen] = added;
 		const sb = new SourceBuffer(made, this, id, gen);
 		setItems(s.buffers, [...list(s.buffers), sb]);
 		listEvent(s.buffers, 'addsourcebuffer');

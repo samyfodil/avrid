@@ -1,0 +1,230 @@
+## types
+video/mp2t true
+video/mp2t; codecs="avc1.4d401e,mp4a.40.2" true
+video/mp2t; codecs="avc1.42E01E" true
+video/mp2t; codecs="mp4a.40.2" true
+video/mp2t; codecs="mp4a.40.5" true
+video/mp2t; codecs="mp3" true
+video/mp2t; codecs="mp4a.6B" true
+video/mp2t; codecs="mp4a.69" true
+video/mp2t; codecs="avc1.4d401e,opus" false
+audio/mp2t; codecs="mp4a.40.2" false
+video/MP2T; codecs="avc1.4d401e" false
+## av
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+mode=segments
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.480-2.200
+sb updateend up=false buf=1.480-2.200
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+seg0 ms.d=Infinity v.d=Infinity buf=1.480-2.200 vw=100x60 rs=1
+sb updatestart up=true buf=1.480-2.200
+sb update up=false buf=1.480-3.200
+sb updateend up=false buf=1.480-3.200
+seg1 ms.d=Infinity buf=1.480-3.200 vbuf=1.480-3.200
+ms sourceended rs=ended d=3.500132
+v durationchange rs=1 ns=2 d=3.500132 t=0.0 buf=1.480-3.500
+eos ms.d=3.500132 buf=1.480-3.500 seekable=0.000-3.500
+v seeking rs=1 ns=2 d=3.500132 t=2.5 buf=1.480-3.500
+v seeked rs=4 ns=2 d=3.500132 t=2.5 buf=1.480-3.500
+seeked t=2.5 rs=4
+## split
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+at 9000 buf=1.480-1.828 rs=1
+at 20000 buf=1.480-2.409 rs=1
+split buf=1.480-3.200 vbuf=1.480-3.200 ms.d=Infinity
+## sar
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.400-2.120
+sb updateend up=false buf=1.400-2.120
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.120
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.120
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.120
+sar vw=133x60 buf=1.400-2.120 ms.d=Infinity
+## mp3.ts mp3
+a loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+THREW NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/mp2t') is not supported for SourceBuffer creation.
+## mp3.ts mp4a.6B
+a loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.400-2.432
+sb updateend up=false buf=1.400-2.432
+a durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.432
+a loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.432
+appended ms.d=Infinity buf=1.400-2.432
+ms sourceended rs=ended d=2.432
+a durationchange rs=1 ns=2 d=2.432 t=0.0 buf=1.400-2.432
+eos ms.d=2.432 buf=1.400-2.432 rs=1
+## aac.ts mp4a.40.2
+a loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.400-2.468
+sb updateend up=false buf=1.400-2.468
+a durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.468
+a loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.468
+appended ms.d=Infinity buf=1.400-2.468
+ms sourceended rs=ended d=2.468123
+a durationchange rs=1 ns=2 d=2.468123 t=0.0 buf=1.400-2.468
+eos ms.d=2.468123 buf=1.400-2.468 rs=1
+## aac.ts mp4a.40.5
+a loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.400-2.468
+sb updateend up=false buf=1.400-2.468
+a durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.468
+a loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.400-2.468
+appended ms.d=Infinity buf=1.400-2.468
+ms sourceended rs=ended d=2.468123
+a durationchange rs=1 ns=2 d=2.468123 t=0.0 buf=1.400-2.468
+eos ms.d=2.468123 buf=1.400-2.468 rs=1
+## only avc1.4d401e
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.480-2.200
+sb updateend up=false buf=1.480-2.200
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+only buf=1.480-2.200 vw=100x60 ms.d=Infinity
+## only mp4a.40.2
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.457-2.409
+sb updateend up=false buf=1.457-2.409
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.457-2.409
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.457-2.409
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.457-2.409
+only buf=1.457-2.409 vw=0x0 ms.d=Infinity
+## wrong codec
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+THREW NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/mp2t') is not supported for SourceBuffer creation.
+## garbage
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+sb update up=false buf=-
+sb updateend up=false buf=-
+garbage buf=- rs=open
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.480-2.200
+sb updateend up=false buf=1.480-2.200
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+then buf=1.480-2.200 rs=open
+## bad packet
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.480-2.200
+sb updateend up=false buf=1.480-2.200
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+bad buf=1.480-2.200 rs=open
+## sequence
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=0.000-0.720
+sb updateend up=false buf=0.000-0.720
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=0.000-0.720
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=0.000-0.720
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=0.000-0.720
+v loadeddata rs=4 ns=2 d=Infinity t=0.0 buf=0.000-0.720
+v canplay rs=4 ns=2 d=Infinity t=0.0 buf=0.000-0.720
+v canplaythrough rs=4 ns=2 d=Infinity t=0.0 buf=0.000-0.720
+seq1 buf=0.000-0.720 off=-2.48
+sb updatestart up=true buf=0.000-0.720
+sb error up=false buf=0.000-0.720
+sb updateend up=false buf=0.000-0.720
+ms sourceended rs=ended d=Infinity
+v error rs=4 ns=1 d=Infinity t=0.0 buf=0.000-0.720 code=3 msg="PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: Parsed buffers not in DTS sequence"
+seq0 buf=0.000-0.720 off=-2.48 ms.d=Infinity
+## offset
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.480-2.200
+sb updateend up=false buf=1.480-2.200
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+offset buf=1.480-2.200 ms.d=Infinity
+THREW InvalidStateError: Failed to set the 'timestampOffset' property on 'SourceBuffer': The timestamp offset may not be set while the SourceBuffer's append state is 'PARSING_MEDIA_SEGMENT'.
+## abort
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.480-2.200
+sb updateend up=false buf=1.480-2.200
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.480-2.200
+before buf=1.480-2.200 InvalidStateError: Failed to set the 'timestampOffset' property on 'SourceBuffer': The timestamp offset may not be set while the SourceBuffer's append state is 'PARSING_MEDIA_SEGMENT'.
+aborted buf=1.480-2.409 undefined ms.d=Infinity
+sb updatestart up=true buf=1.480-2.409
+sb update up=false buf=1.480-3.200
+sb updateend up=false buf=1.480-3.200
+then buf=1.480-3.200
+## creation
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+"video/mp2t" true NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/mp2t') is not supported for SourceBuffer creation.
+"video/mp2t; codecs=\"mp4a.6b\"" false NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/mp2t; codecs="mp4a.6b"') is unsupported.
+"video/mp2t; codecs=\"mp4a.40.1\"" false NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/mp2t; codecs="mp4a.40.1"') is unsupported.
+"video/mp2t; codecs=\"avc1.4d401e,mp4a.6B\"" true segments
+" video/mp2t ; codecs=\"mp3\"" true NotSupportedError: Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('video/mp2t') is not supported for SourceBuffer creation.
+## big
+v loadstart rs=0 ns=2 d=NaN t=0.0 buf=-
+ms sourceopen rs=open d=NaN
+ms addsourcebuffer n=1
+sb updatestart up=true buf=-
+ms active addsourcebuffer n=1
+sb update up=false buf=1.467-5.267
+sb updateend up=false buf=1.467-5.267
+v durationchange rs=1 ns=2 d=Infinity t=0.0 buf=1.467-5.267
+v resize rs=1 ns=2 d=Infinity t=0.0 buf=1.467-5.267
+v loadedmetadata rs=1 ns=2 d=Infinity t=0.0 buf=1.467-5.267
+big buf=1.467-5.267 vw=320x180 ms.d=Infinity
+ms sourceended rs=ended d=5.477332
+v durationchange rs=1 ns=2 d=5.477332 t=0.0 buf=1.467-5.477
+eos ms.d=5.477332 buf=1.467-5.477

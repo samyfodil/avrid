@@ -48,6 +48,7 @@ var mseTypes = map[string][]mseCodec{
 	"video/mp4":  cat(mseFLAC, mseOpus, []mseCodec{{"vp09.*", nil}}, mseH264, mseAAC, []mseCodec{{"av01.*", nil}}),
 	"audio/mp4":  cat(mseFLAC, mseOpus, mseAAC),
 	"audio/aac":  {{"", nil}},
+	"video/mp2t": cat(mseH264, []mseCodec{{"mp4a.69", nil}, {"mp4a.6B", nil}}, mseAAC),
 }
 
 // IsTypeSupported is MediaSource.isTypeSupported(t), as
@@ -70,6 +71,19 @@ func IsTypeSupported(t string) bool {
 	if CanPlayType(t) == No {
 		return false
 	}
+	return parserTakes(typ, ids)
+}
+
+// ParserCreatable is whether StreamParserFactory::Create makes a parser
+// for a SourceBuffer of type t, which isTypeSupported allowed.
+func ParserCreatable(t string) bool {
+	typ, codecs := contentType(t)
+	return parserTakes(typ, SplitCodecs(codecs))
+}
+
+// parserTakes is CheckTypeAndCodecs: whether a stream parser of the type
+// takes the codecs, all named, or a type without them none.
+func parserTakes(typ string, ids []string) bool {
 	list, ok := mseTypes[strings.ToLower(typ)]
 	if !ok {
 		return false

@@ -49,10 +49,11 @@ func (r *Runtime) mseHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, 
 		return none, nil
 	})
 	// mseAdd(demuxer, type) is a source buffer's id and whether its byte
-	// stream generates timestamps.
+	// stream generates timestamps, or nothing for a type no stream parser
+	// is made for.
 	set("mseAdd", func(c wjs.FunctionCall) (wjs.Value, error) {
 		d := demuxer(c)
-		if d == nil {
+		if d == nil || !media.ParserCreatable(c.Argument(1).String()) {
 			return none, nil
 		}
 		sb := d.Add(c.Argument(1).String())
