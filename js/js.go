@@ -582,6 +582,8 @@ type Runtime struct {
 	// buffers, by id.
 	mse   map[int]any
 	mseID int
+	// audio are the page's Web Audio contexts, nodes and buffers.
+	audio audioHandles
 	// idb is what the runtime's scripts have of IndexedDB, once they use
 	// it.
 	idb *idbRuntime

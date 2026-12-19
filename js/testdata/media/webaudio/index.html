@@ -1,0 +1,286 @@
+<!doctype html><body><script>
+const out = [];
+const log = s => out.push(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const T = f => { try { return String(f()); } catch (e) { return e.name + ': ' + e.message; } };
+const own = o => Object.getOwnPropertyNames(o).sort().join(',');
+// fnv is FNV-1a over the bytes of f, so that a digest tells of every bit.
+function fnv(f) {
+  let h = 0x811c9dc5;
+  const b = new Uint8Array(f.buffer, f.byteOffset, f.byteLength);
+  for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+function dig(buf) {
+  const parts = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    let s = 0, a = 0;
+    for (let i = 0; i < d.length; i++) { s += d[i]; a += Math.abs(d[i]); }
+    const at = [0, 1, 2, 127, 128, 1000, d.length - 1].filter(i => i < d.length).map(i => d[i]);
+    parts.push(`${fnv(d)} s=${s.toFixed(6)} a=${a.toFixed(6)} [${at.join(',')}]`);
+  }
+  return parts.join(' | ');
+}
+async function render(name, ch, len, rate, build) {
+  try {
+    const c = new OfflineAudioContext(ch, len, rate);
+    const after = build(c);
+    const b = await c.startRendering();
+    log(`${name} ${dig(b)}` + (after ? ' ' + after() : ''));
+  } catch (e) { log(`${name} THREW ${e.name}: ${e.message}`); }
+}
+// noise is a fixed pseudo-random buffer, the same in every browser.
+function noise(c, ch, len) {
+  const b = c.createBuffer(ch, len, c.sampleRate);
+  let x = 12345;
+  for (let k = 0; k < ch; k++) {
+    const d = b.getChannelData(k);
+    for (let i = 0; i < len; i++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; d[i] = (x / 2 ** 32) * 2 - 1; }
+  }
+  return b;
+}
+const ifaces = ['BaseAudioContext', 'AudioContext', 'OfflineAudioContext', 'AudioNode', 'AudioScheduledSourceNode', 'AudioParam',
+  'AudioParamMap', 'AudioBuffer', 'AudioBufferSourceNode', 'AudioDestinationNode', 'AudioListener', 'AnalyserNode', 'BiquadFilterNode',
+  'ChannelMergerNode', 'ChannelSplitterNode', 'ConstantSourceNode', 'ConvolverNode', 'DelayNode', 'DynamicsCompressorNode', 'GainNode',
+  'IIRFilterNode', 'MediaElementAudioSourceNode', 'MediaStreamAudioDestinationNode', 'MediaStreamAudioSourceNode', 'OscillatorNode',
+  'PannerNode', 'PeriodicWave', 'ScriptProcessorNode', 'StereoPannerNode', 'WaveShaperNode', 'AudioWorklet', 'AudioWorkletNode',
+  'AudioProcessingEvent', 'OfflineAudioCompletionEvent', 'AudioSinkInfo', 'AudioPlayoutStats', 'webkitAudioContext', 'webkitOfflineAudioContext'];
+(async () => {
+  log('## api');
+  for (const C of ifaces) {
+    const f = window[C];
+    if (typeof f !== 'function') { log(`${C} ${typeof f}`); continue; }
+    log(`${C} len=${f.length} proto=${Object.getPrototypeOf(f.prototype)?.constructor?.name} ${own(f.prototype)}` + (own(f) !== 'length,name,prototype' ? ` statics=${own(f)}` : ''));
+  }
+  log('## context');
+  const ac = new AudioContext();
+  log(`ac ${ac.state} ${ac.sampleRate} ${ac.baseLatency} ${ac.outputLatency} ${ac.currentTime} ${ac.sinkId === '' } ${typeof ac.sinkId}`);
+  const d = ac.destination;
+  log(`dest ${d.maxChannelCount} ${d.channelCount} ${d.channelCountMode} ${d.channelInterpretation} ${d.numberOfInputs} ${d.numberOfOutputs} ${d.context === ac}`);
+  const l = ac.listener;
+  log(`listener ${['positionX', 'positionY', 'positionZ', 'forwardX', 'forwardY', 'forwardZ', 'upX', 'upY', 'upZ'].map(k => l[k].value).join(',')}`);
+  log(`ts ${JSON.stringify(Object.keys(ac.getOutputTimestamp()))}`);
+  const resumed = ac.resume().then(() => 'resumed', e => e.name);
+  const st = await Promise.race([resumed, wait(300).then(() => 'pending')]);
+  log(`resume ${st} ${ac.state}`);
+  log(`close ${await ac.close().then(() => 'ok', e => e.name)} ${ac.state} ${T(() => ac.createGain())}`);
+  log(`ctor ${T(() => new AudioContext({ sampleRate: 1000 }))} | ${T(() => new AudioContext({ latencyHint: 'bogus' }))} | ${T(() => new AudioContext({ sampleRate: 22050 }).sampleRate)}`);
+
+  log('## offline');
+  const oc = new OfflineAudioContext(2, 300, 22050);
+  log(`oc ${oc.state} ${oc.sampleRate} ${oc.length} ${oc.currentTime} ${oc.destination.channelCount} ${oc.destination.maxChannelCount} ${oc.destination.channelCountMode}`);
+  log(`errs ${T(() => new OfflineAudioContext(0, 10, 44100))} | ${T(() => new OfflineAudioContext(1, 0, 44100))} | ${T(() => new OfflineAudioContext(1, 10, 2000))} | ${T(() => new OfflineAudioContext(33, 10, 44100))} | ${T(() => new OfflineAudioContext(1, 10))}`);
+  log(`dict ${T(() => { const o = new OfflineAudioContext({ length: 10, sampleRate: 8000 }); return [o.length, o.sampleRate, o.destination.channelCount].join(); })} | ${T(() => new OfflineAudioContext({ sampleRate: 8000 }))}`);
+  const buf = oc.createBuffer(2, 5, 8000);
+  log(`buf ${buf.numberOfChannels} ${buf.length} ${buf.sampleRate} ${buf.duration} ${buf.getChannelData(0) === buf.getChannelData(0)} ${T(() => buf.getChannelData(2))}`);
+  log(`buferrs ${T(() => oc.createBuffer(0, 5, 8000))} | ${T(() => oc.createBuffer(1, 0, 8000))} | ${T(() => oc.createBuffer(1, 5, 2000))} | ${T(() => new AudioBuffer({ length: 3, sampleRate: 3000 }).duration)} | ${T(() => new AudioBuffer({ sampleRate: 3000 }))}`);
+  buf.copyToChannel(new Float32Array([1, 2, 3]), 1, 3);
+  const into = new Float32Array(4);
+  buf.copyFromChannel(into, 1, 2);
+  log(`copy ${Array.from(buf.getChannelData(1)).join()} ${Array.from(into).join()} ${T(() => buf.copyFromChannel(into, 5))} | ${T(() => buf.copyToChannel(into, 0, -1))}`);
+  const g = oc.createGain();
+  log(`gain ${g.gain.value} ${g.gain.defaultValue} ${g.gain.minValue} ${g.gain.maxValue} ${g.gain.automationRate} ${g.numberOfInputs} ${g.numberOfOutputs} ${g.channelCount} ${g.channelCountMode} ${g.channelInterpretation}`);
+  log(`connect ${g.connect(oc.destination) === oc.destination} ${T(() => g.connect(oc.destination, 1))} | ${T(() => g.connect({}))} | ${T(() => g.disconnect(oc.destination))} | ${T(() => g.disconnect(oc.destination))} | ${T(() => { g.channelCount = 0; })} | ${T(() => { g.channelCountMode = 'bogus'; return g.channelCountMode; })}`);
+  const p = g.gain;
+  log(`param ${T(() => p.setValueAtTime(1, -1))} | ${T(() => p.exponentialRampToValueAtTime(0, 1))} | ${T(() => p.setTargetAtTime(1, 0, -1))} | ${T(() => p.setValueCurveAtTime([1], 0, 1))} | ${T(() => { p.setValueCurveAtTime([1, 2], 0, 1); return p.setValueAtTime(1, 0.5); })} | ${T(() => p.setValueAtTime(1, NaN))} | ${T(() => { p.value = Infinity; })}`);
+  const o = oc.createOscillator();
+  log(`osc ${o.type} ${o.frequency.value} ${o.frequency.maxValue} ${o.frequency.minValue} ${o.detune.maxValue} ${T(() => { o.type = 'custom'; })} | ${T(() => o.start(-1))} | ${T(() => { o.start(); o.start(); })} | ${T(() => o.stop(-1))}`);
+
+  log('## renders');
+  for (const type of ['sine', 'square', 'sawtooth', 'triangle']) {
+    await render(`osc ${type}`, 1, 2048, 44100, c => {
+      const o = c.createOscillator();
+      o.type = type;
+      o.frequency.value = type === 'triangle' ? 10000 : 440 * (type.length - 2);
+      o.connect(c.destination);
+      o.start(0);
+    });
+  }
+  await render('osc periodic', 1, 2048, 44100, c => {
+    const w = c.createPeriodicWave(new Float32Array([0, 0.5, 0.2, 0.1]), new Float32Array([0, 0.3, 0, 0.4]));
+    const o = c.createOscillator();
+    o.setPeriodicWave(w);
+    o.frequency.value = 330;
+    o.detune.value = 50;
+    o.connect(c.destination);
+    o.start(0.001);
+    o.stop(0.04);
+  });
+  await render('osc sweep', 1, 4096, 48000, c => {
+    const o = c.createOscillator();
+    o.frequency.setValueAtTime(100, 0);
+    o.frequency.exponentialRampToValueAtTime(8000, 0.08);
+    o.connect(c.destination);
+    o.start();
+  });
+  await render('fingerprint', 1, 5000, 44100, c => {
+    const o = c.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = 10000;
+    const k = c.createDynamicsCompressor();
+    for (const [n, v] of [['threshold', -50], ['knee', 40], ['ratio', 12], ['attack', 0], ['release', 0.25]]) k[n] && (k[n].value = v);
+    o.connect(k);
+    k.connect(c.destination);
+    o.start(0);
+    return () => `reduction=${k.reduction}`;
+  });
+  await render('automation', 1, 512, 44100, c => {
+    const s = c.createConstantSource();
+    const p = s.offset;
+    p.setValueAtTime(0.5, 0.0005);
+    p.linearRampToValueAtTime(1, 0.002);
+    p.exponentialRampToValueAtTime(0.1, 0.004);
+    p.setTargetAtTime(0, 0.005, 0.0007);
+    p.setValueCurveAtTime(new Float32Array([0.2, -0.4, 0.9]), 0.008, 0.002);
+    p.cancelAndHoldAtTime(0.0095);
+    s.connect(c.destination);
+    s.start();
+  });
+  for (const type of ['lowpass', 'highpass', 'bandpass', 'lowshelf', 'highshelf', 'peaking', 'notch', 'allpass']) {
+    await render(`biquad ${type}`, 1, 1024, 44100, c => {
+      const s = c.createBufferSource();
+      s.buffer = noise(c, 1, 1024);
+      const f = c.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = 1500;
+      f.Q.value = 3;
+      f.gain.value = 6;
+      f.detune.setValueAtTime(0, 0);
+      f.detune.linearRampToValueAtTime(600, 0.02);
+      s.connect(f);
+      f.connect(c.destination);
+      s.start();
+      return () => {
+        const mag = new Float32Array(3), ph = new Float32Array(3);
+        f.getFrequencyResponse(new Float32Array([100, 1500, 9000]), mag, ph);
+        return `resp ${Array.from(mag).join()} ${Array.from(ph).join()}`;
+      };
+    });
+  }
+  await render('source', 2, 2048, 44100, c => {
+    const s = c.createBufferSource();
+    s.buffer = noise(c, 2, 700);
+    s.playbackRate.value = 1.37;
+    s.detune.value = -80;
+    s.loop = true;
+    s.loopStart = 0.002;
+    s.loopEnd = 0.009;
+    s.connect(c.destination);
+    s.start(0.0013, 0.004, 0.03);
+  });
+  await render('mix', 2, 1024, 22050, c => {
+    const m = c.createBufferSource();
+    m.buffer = noise(c, 1, 1024);
+    const st = c.createBufferSource();
+    st.buffer = noise(c, 2, 1024);
+    const down = c.createGain();
+    down.channelCount = 1;
+    down.channelCountMode = 'explicit';
+    const pan = c.createStereoPanner();
+    pan.pan.value = -0.3;
+    m.connect(pan);
+    st.connect(down);
+    // Chrome sums a node's inputs in no fixed order, so no node here
+    // takes more than two, whose sum is the same either way.
+    const g2 = c.createGain();
+    down.connect(c.destination);
+    pan.connect(g2);
+    const sp = c.createChannelSplitter(2), mg = c.createChannelMerger(2);
+    st.connect(sp);
+    sp.connect(mg, 0, 1);
+    sp.connect(mg, 1, 0);
+    mg.connect(g2);
+    g2.connect(c.destination);
+    m.start();
+    st.start();
+  });
+  await render('delay', 1, 2048, 44100, c => {
+    const s = c.createBufferSource();
+    s.buffer = noise(c, 1, 300);
+    const d = c.createDelay(0.5);
+    d.delayTime.setValueAtTime(0.0013, 0);
+    d.delayTime.linearRampToValueAtTime(0.01, 0.04);
+    s.connect(d);
+    d.connect(c.destination);
+    s.start();
+  });
+  for (const os of ['none', '2x', '4x']) {
+    await render(`shaper ${os}`, 1, 1024, 44100, c => {
+      const o = c.createOscillator();
+      o.frequency.value = 2000;
+      const w = c.createWaveShaper();
+      w.curve = new Float32Array([-1, -0.2, 0.1, 0.7, 1]);
+      w.oversample = os;
+      o.connect(w);
+      w.connect(c.destination);
+      o.start();
+    });
+  }
+  await render('iir', 1, 1024, 44100, c => {
+    const s = c.createBufferSource();
+    s.buffer = noise(c, 1, 1024);
+    const f = c.createIIRFilter([0.1, 0.2, 0.1], [1, -0.5, 0.25]);
+    s.connect(f);
+    f.connect(c.destination);
+    s.start();
+    return () => {
+      const mag = new Float32Array(2), ph = new Float32Array(2);
+      f.getFrequencyResponse(new Float32Array([200, 5000]), mag, ph);
+      return `resp ${Array.from(mag).join()} ${Array.from(ph).join()}`;
+    };
+  });
+  for (const norm of [true, false]) {
+    await render(`convolver ${norm}`, 2, 1024, 44100, c => {
+      const s = c.createBufferSource();
+      s.buffer = noise(c, 1, 600);
+      const v = c.createConvolver();
+      v.normalize = norm;
+      const ir = c.createBuffer(2, 300, 44100);
+      for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); for (let i = 0; i < 300; i++) d[i] = Math.exp(-i / (40 + 30 * k)) * (i % 7 === 0 ? 1 : -0.3); }
+      v.buffer = ir;
+      s.connect(v);
+      v.connect(c.destination);
+      s.start();
+    });
+  }
+  await render('panner', 2, 1024, 44100, c => {
+    const o = c.createOscillator();
+    o.frequency.value = 700;
+    const p = c.createPanner();
+    p.panningModel = 'equalpower';
+    p.distanceModel = 'inverse';
+    p.positionX.setValueAtTime(-2, 0);
+    p.positionX.linearRampToValueAtTime(3, 0.02);
+    p.positionZ.value = -1;
+    p.coneInnerAngle = 60;
+    p.coneOuterAngle = 120;
+    p.coneOuterGain = 0.2;
+    p.orientationX.value = 1;
+    o.connect(p);
+    p.connect(c.destination);
+    o.start();
+  });
+  await render('analyser', 1, 4096, 44100, c => {
+    const o = c.createOscillator();
+    o.frequency.value = 1234;
+    const a = c.createAnalyser();
+    a.fftSize = 256;
+    o.connect(a);
+    a.connect(c.destination);
+    o.start();
+    let got = '';
+    c.suspend(2048 / 44100).then(() => {
+      const f = new Float32Array(a.frequencyBinCount), b = new Uint8Array(a.frequencyBinCount), t = new Float32Array(a.fftSize), u = new Uint8Array(a.fftSize);
+      a.getFloatFrequencyData(f);
+      a.getByteFrequencyData(b);
+      a.getFloatTimeDomainData(t);
+      a.getByteTimeDomainData(u);
+      got = `fft ${fnv(f)} ${f[0]},${f[29]},${f[127]} bytes ${b.slice(25, 34).join()} time ${fnv(t)} ${u.slice(0, 6).join()}`;
+      c.resume();
+    });
+    return () => got + ` ${a.minDecibels} ${a.maxDecibels} ${a.smoothingTimeConstant} ${T(() => { a.fftSize = 100; })}`;
+  });
+  console.log(out.join('\n'));
+})();
+</script>

@@ -122,7 +122,21 @@ stream. What they lack:
 - Eviction frees only ranges and frames before the playback position, where Chrome also frees
   ranges after it; an audio frame cut by the append window start keeps no preroll.
 
-Not implemented yet: Web Audio, WebRTC and the Payment Request API.
+Web Audio renders as Chrome's does on x86-64 with AVX and FMA, sample for sample, on every CPU:
+`OfflineAudioContext` with the oscillator, buffer source, constant source, gain, delay, biquad
+and IIR filters, wave shaper with its oversampling, dynamics compressor, convolver, stereo and
+equal-power panners, splitter, merger and analyser; the `AudioParam` timelines, sample-accurate
+or by quantum; channel counts, modes and mixing; `suspend` and `resume` with Chrome's events and
+their order; and Chrome's exceptions. What it lacks:
+- An `AudioContext` never runs, as no device plays its output: it stays suspended and `resume()`
+  never settles.
+- `decodeAudioData` decodes nothing; it rejects with an `EncodingError`.
+- HRTF panning renders as equal-power.
+- An `AudioWorklet` runs none of its modules, so no `AudioWorkletNode` can be made;
+  `ScriptProcessorNode` and the media element and stream nodes are silent and fire no
+  `audioprocess`.
+
+Not implemented yet: WebRTC and the Payment Request API.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and

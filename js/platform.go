@@ -210,6 +210,13 @@ var platform = []struct {
 	{"cookiestore", []string{"CookieStore"}},
 	{"playback", []string{"MediaError"}},
 	{"mse", []string{"MediaSource", "SourceBuffer", "SourceBufferList"}},
+	{"webaudio", []string{"BaseAudioContext", "AudioContext", "OfflineAudioContext", "AudioNode", "AudioScheduledSourceNode",
+		"AudioParam", "AudioParamMap", "AudioBuffer", "AudioBufferSourceNode", "AudioDestinationNode", "AudioListener",
+		"AnalyserNode", "BiquadFilterNode", "ChannelMergerNode", "ChannelSplitterNode", "ConstantSourceNode", "ConvolverNode",
+		"DelayNode", "DynamicsCompressorNode", "GainNode", "IIRFilterNode", "MediaElementAudioSourceNode",
+		"MediaStreamAudioDestinationNode", "MediaStreamAudioSourceNode", "OscillatorNode", "PannerNode", "PeriodicWave",
+		"ScriptProcessorNode", "StereoPannerNode", "WaveShaperNode", "AudioWorklet", "AudioWorkletNode", "AudioProcessingEvent",
+		"OfflineAudioCompletionEvent", "AudioSinkInfo", "Worklet"}},
 	{"serviceworker", []string{"ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration", "NavigationPreloadManager"}},
 	{"storage", []string{"StorageManager", "FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle",
 		"FileSystemWritableFileStream", "FileSystemSyncAccessHandle"}},
@@ -500,6 +507,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.swHost(set)
 	r.mediaHost(set)
 	r.mseHost(set)
+	r.webAudioHost(set)
 	r.frameHost(set)
 	r.popupHost(set)
 	r.canvasHost(set)

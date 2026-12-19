@@ -1,0 +1,86 @@
+## api
+BaseAudioContext len=0 proto=EventTarget audioWorklet,constructor,createAnalyser,createBiquadFilter,createBuffer,createBufferSource,createChannelMerger,createChannelSplitter,createConstantSource,createConvolver,createDelay,createDynamicsCompressor,createGain,createIIRFilter,createOscillator,createPanner,createPeriodicWave,createScriptProcessor,createStereoPanner,createWaveShaper,currentTime,decodeAudioData,destination,listener,onstatechange,sampleRate,state
+AudioContext len=0 proto=BaseAudioContext baseLatency,close,constructor,createMediaElementSource,createMediaStreamDestination,createMediaStreamSource,getOutputTimestamp,onerror,onsinkchange,outputLatency,resume,setSinkId,sinkId,suspend
+OfflineAudioContext len=1 proto=BaseAudioContext constructor,length,oncomplete,resume,startRendering,suspend
+AudioNode len=0 proto=EventTarget channelCount,channelCountMode,channelInterpretation,connect,constructor,context,disconnect,numberOfInputs,numberOfOutputs
+AudioScheduledSourceNode len=0 proto=AudioNode constructor,onended,start,stop
+AudioParam len=0 proto=Object automationRate,cancelAndHoldAtTime,cancelScheduledValues,constructor,defaultValue,exponentialRampToValueAtTime,linearRampToValueAtTime,maxValue,minValue,setTargetAtTime,setValueAtTime,setValueCurveAtTime,value
+AudioParamMap len=0 proto=Object constructor,entries,forEach,get,has,keys,size,values
+AudioBuffer len=1 proto=Object constructor,copyFromChannel,copyToChannel,duration,getChannelData,length,numberOfChannels,sampleRate
+AudioBufferSourceNode len=1 proto=AudioScheduledSourceNode buffer,constructor,detune,loop,loopEnd,loopStart,playbackRate,start
+AudioDestinationNode len=0 proto=AudioNode constructor,maxChannelCount
+AudioListener len=0 proto=Object constructor,forwardX,forwardY,forwardZ,positionX,positionY,positionZ,setOrientation,setPosition,upX,upY,upZ
+AnalyserNode len=1 proto=AudioNode constructor,fftSize,frequencyBinCount,getByteFrequencyData,getByteTimeDomainData,getFloatFrequencyData,getFloatTimeDomainData,maxDecibels,minDecibels,smoothingTimeConstant
+BiquadFilterNode len=1 proto=AudioNode Q,constructor,detune,frequency,gain,getFrequencyResponse,type
+ChannelMergerNode len=1 proto=AudioNode constructor
+ChannelSplitterNode len=1 proto=AudioNode constructor
+ConstantSourceNode len=1 proto=AudioScheduledSourceNode constructor,offset
+ConvolverNode len=1 proto=AudioNode buffer,constructor,normalize
+DelayNode len=1 proto=AudioNode constructor,delayTime
+DynamicsCompressorNode len=1 proto=AudioNode attack,constructor,knee,ratio,reduction,release,threshold
+GainNode len=1 proto=AudioNode constructor,gain
+IIRFilterNode len=2 proto=AudioNode constructor,getFrequencyResponse
+MediaElementAudioSourceNode len=2 proto=AudioNode constructor,mediaElement
+MediaStreamAudioDestinationNode len=1 proto=AudioNode constructor,stream
+MediaStreamAudioSourceNode len=2 proto=AudioNode constructor,mediaStream
+OscillatorNode len=1 proto=AudioScheduledSourceNode constructor,detune,frequency,setPeriodicWave,type
+PannerNode len=1 proto=AudioNode coneInnerAngle,coneOuterAngle,coneOuterGain,constructor,distanceModel,maxDistance,orientationX,orientationY,orientationZ,panningModel,positionX,positionY,positionZ,refDistance,rolloffFactor,setOrientation,setPosition
+PeriodicWave len=1 proto=Object constructor
+ScriptProcessorNode len=0 proto=AudioNode bufferSize,constructor,onaudioprocess
+StereoPannerNode len=1 proto=AudioNode constructor,pan
+WaveShaperNode len=1 proto=AudioNode constructor,curve,oversample
+AudioWorklet len=0 proto=Worklet constructor
+AudioWorkletNode len=2 proto=AudioNode constructor,onprocessorerror,parameters,port
+AudioProcessingEvent len=2 proto=Event constructor,inputBuffer,outputBuffer,playbackTime
+OfflineAudioCompletionEvent len=2 proto=Event constructor,renderedBuffer
+AudioSinkInfo len=0 proto=Object constructor,type
+AudioPlayoutStats undefined
+webkitAudioContext undefined
+webkitOfflineAudioContext undefined
+## context
+ac suspended 48000 0.010666666666666666 0 0 true string
+dest 2 2 explicit speakers 1 0 true
+listener 0,0,0,0,0,-1,0,1,0
+ts ["contextTime","performanceTime"]
+resume pending suspended
+close ok closed [object GainNode]
+ctor NotSupportedError: Failed to construct 'AudioContext': The hardware sample rate provided (1000) is outside the range [3000, 768000]. | TypeError: Failed to construct 'AudioContext': Failed to read the 'latencyHint' property from 'AudioContextOptions': The provided value 'bogus' is not a valid enum value of type AudioContextLatencyCategory. | 22050
+## offline
+oc suspended 22050 300 0 2 2 explicit
+errs NotSupportedError: Failed to construct 'OfflineAudioContext': The number of channels provided (0) is outside the range [1, 32]. | NotSupportedError: Failed to construct 'OfflineAudioContext': The number of frames provided (0) is less than the minimum bound (1). | NotSupportedError: Failed to construct 'OfflineAudioContext': The sampleRate provided (2000) is outside the range [3000, 768000]. | NotSupportedError: Failed to construct 'OfflineAudioContext': The number of channels provided (33) is outside the range [1, 32]. | TypeError: Failed to construct 'OfflineAudioContext': Overload resolution failed.
+dict 10,8000,1 | TypeError: Failed to construct 'OfflineAudioContext': Failed to read the 'length' property from 'OfflineAudioContextOptions': Required member is undefined.
+buf 2 5 8000 0.000625 true IndexSizeError: Failed to execute 'getChannelData' on 'AudioBuffer': channel index (2) exceeds number of channels (2)
+buferrs NotSupportedError: Failed to execute 'createBuffer' on 'BaseAudioContext': The number of channels provided (0) is outside the range [1, 32]. | NotSupportedError: Failed to execute 'createBuffer' on 'BaseAudioContext': The number of frames provided (0) is less than or equal to the minimum bound (0). | NotSupportedError: Failed to execute 'createBuffer' on 'BaseAudioContext': The sample rate provided (2000) is outside the range [3000, 768000]. | 0.001 | TypeError: Failed to construct 'AudioBuffer': Failed to read the 'length' property from 'AudioBufferOptions': Required member is undefined.
+copy 0,0,0,1,2 0,1,2,0 IndexSizeError: Failed to execute 'copyFromChannel' on 'AudioBuffer': The channelNumber provided (5) is outside the range [0, 1]. | undefined
+gain 1 1 -3.4028234663852886e+38 3.4028234663852886e+38 a-rate 1 1 2 max speakers
+connect true IndexSizeError: Failed to execute 'connect' on 'AudioNode': output index (1) exceeds number of outputs (1). | TypeError: Failed to execute 'connect' on 'AudioNode': Overload resolution failed. | undefined | InvalidAccessError: Failed to execute 'disconnect' on 'AudioNode': the given destination is not connected. | NotSupportedError: Failed to set the 'channelCount' property on 'AudioNode': The channel count provided (0) is outside the range [1, 32]. | max
+param RangeError: Failed to execute 'setValueAtTime' on 'AudioParam': Time must be a finite non-negative number: -1 | RangeError: Failed to execute 'exponentialRampToValueAtTime' on 'AudioParam': The float target value provided (0) should not be in the range (-1.40130e-45, 1.40130e-45). | RangeError: Failed to execute 'setTargetAtTime' on 'AudioParam': Time constant must be a finite non-negative number: -1 | InvalidStateError: Failed to execute 'setValueCurveAtTime' on 'AudioParam': The curve length provided (1) is less than the minimum bound (2). | NotSupportedError: Failed to execute 'setValueAtTime' on 'AudioParam': setValueAtTime(1, 0.5) overlaps setValueCurveAtTime(..., 0, 1) | TypeError: Failed to execute 'setValueAtTime' on 'AudioParam': The provided double value is non-finite. | TypeError: Failed to set the 'value' property on 'AudioParam': The provided float value is non-finite.
+osc sine 440 11025 -11025 153600 InvalidStateError: Failed to set the 'type' property on 'OscillatorNode': 'type' cannot be set directly to 'custom'.  Use setPeriodicWave() to create a custom Oscillator type. | RangeError: Failed to execute 'start' on 'AudioScheduledSourceNode': The start time provided (-1) is less than the minimum bound (0). | InvalidStateError: Failed to execute 'start' on 'AudioScheduledSourceNode': cannot call start more than once. | RangeError: Failed to execute 'stop' on 'AudioScheduledSourceNode': The stop time provided (-1) is less than the minimum bound (0).
+## renders
+osc sine e84066e2 s=2.989393 a=1305.059386 [0,0.12505048513412476,0.24813775718212128,-0.21348239481449127,-0.3339742124080658,-0.28111374378204346,-0.8193601369857788]
+osc square f3cad8a0 s=5.757251 a=1665.329557 [0,0.9582414031028748,0.8399487137794495,0.9215770959854126,0.7728723287582397,-0.7824254035949707,-0.802689790725708]
+osc sawtooth fe3b7477 s=2.613643 a=813.567183 [0,0.08042442798614502,0.23765942454338074,-0.7296524047851562,-0.5151244401931763,-0.24894830584526062,-0.7364707589149475]
+osc triangle e1aefc48 s=0.607065 a=1056.718225 [0,0.8020997643470764,0.23344194889068604,-0.773856520652771,0.1265362650156021,-0.8098626136779785,0.7160652875900269]
+osc periodic 1ff2b031 s=17.317844 a=631.581860 [0,0,0,-0.6595041155815125,-0.6188747882843018,0.11967029422521591,0]
+osc sweep e6a23b13 s=75.507727 a=2602.775025 [0,0.013089590705931187,0.02619188465178013,0.9765236377716064,0.9731525182723999,-0.6514652371406555,-0.7832814455032349]
+fingerprint 41c67cf0 s=0.071538 a=1085.371121 [0,0,0,0,0,-0.20305629074573517,-0.3617536127567291] reduction=-20.538288116455078
+automation 5b98bdad s=131.449428 a=148.643987 [1,1,1,0.363153874874115,0.35379594564437866,0.2499999701976776]
+biquad lowpass e67d772f s=-4.823957 a=191.138119 [0.006931965705007315,0.029703831300139427,0.06858878582715988,-0.2981012165546417,-0.3044409453868866,0.32732540369033813,-0.1720869541168213] resp 1.0016417503356934,1.4106706380844116,0.0429559126496315 -0.033179473131895065,-0.7802652716636658,-2.9919941425323486
+biquad highpass 19d86c51 s=-0.007118 a=515.950376 [0.6024715304374695,0.17064571380615234,0.4544427990913391,-0.2698034942150116,1.0806018114089966,0.006682549137622118,0.19901446998119354] resp 0.0021921347361057997,0.6999436616897583,1.0317869186401367 3.1084132194519043,2.3613274097442627,0.1495986133813858
+biquad bandpass 4362fae7 s=-0.325753 a=94.847124 [0.02236800082027912,0.05263505503535271,0.07919387519359589,-0.0672280490398407,-0.01126627903431654,-0.02596585638821125,0.01802915707230568] resp 0.015626246109604836,0.42241665720939636,0.07079005241394043 1.5551694631576538,1.1346864700317383,-1.4999470710754395
+biquad lowshelf e1a76484 s=-9.995059 a=558.581869 [0.6902033090591431,0.3916994035243988,0.8143118023872375,-0.7337606549263,0.6959255933761597,0.47048482298851013,-0.10209217667579651] resp 1.9952552318572998,1.7317864894866943,1.0012928247451782 -0.02301659621298313,-0.41120025515556335,-0.10429389774799347
+biquad highshelf 4e7ae5c4 s=-5.480819 a=986.252723 [1.2408230304718018,0.4504198729991913,1.1057155132293701,-1.1228442192077637,1.6347588300704956,0.38270971179008484,0.14735953509807587] resp 1.0000035762786865,1.1521410942077637,1.992686152458191 0.02301659621298313,0.41120025515556335,0.10429389774799347
+biquad peaking 0d0b7fe2 s=-5.567496 a=537.815641 [0.6710730791091919,0.3425768315792084,0.7323020696640015,-0.6742327213287354,0.7851723432540894,0.24681147933006287,0.03708190843462944] resp 1.0001823902130127,1.1369448900222778,1.0037459135055542 0.011008335277438164,0.26350077986717224,-0.04971196874976158
+biquad notch 55fe5dda s=-4.926107 a=500.858492 [0.6327860355377197,0.25217923521995544,0.5957667231559753,-0.5529488325119019,0.7999487519264221,0.2912229895591736,-0.013541686348617077] resp 0.9998779296875,0.9064017534255981,0.9974912405014038 -0.015626881271600723,-0.43610990047454834,0.07084931433200836
+biquad allpass 482769dd s=-4.600346 a=499.504054 [0.6104180216789246,0.19954414665699005,0.5165727734565735,-0.4857208728790283,0.8112149238586426,0.31718897819519043,-0.0315706804394722] resp 1,1,1 -0.03125376254320145,-0.8722198009490967,0.14169862866401672
+source 9bec7017 s=-24.236401 a=531.122695 [0,0,0,0.08128172159194946,0.3343565762042999,-0.04783380776643753,0] | cda1c4f9 s=-41.256423 a=522.543090 [0,0,0,0.7297548651695251,-0.16698209941387177,-0.49714916944503784,0]
+mix 83a4b848 s=14.896031 a=1005.058562 [0.8090893030166626,1.7669363021850586,-0.5425880551338196,-0.022550523281097412,2.023127555847168,1.8122482299804688,1.1884692907333374] | 1030f96a s=-3.288566 a=1079.143384 [1.2993485927581787,1.068030595779419,0.8799178600311279,-0.9821982979774475,1.9138838052749634,1.020965814590454,0.4032091200351715]
+delay b1123729 s=0.225620 a=147.726773 [0,0,0,0.8136992454528809,0.46561211347579956,0,0]
+shaper none 6ad213f0 s=125.649945 a=638.181115 [0.10000000149011612,0.4373331665992737,0.7237303256988525,-0.9970673322677612,-0.9054484367370605,0.8821271657943726,0.7690659761428833]
+shaper 2x 9e785705 s=117.033267 a=563.214077 [-2.2351741790771484e-8,-3.725290298461914e-8,8.940696716308594e-8,0.10366630554199219,0.10556542873382568,-0.0672856941819191,-0.2646733820438385]
+shaper 4x d3f8efc6 s=110.930624 a=526.822778 [-3.725290298461914e-9,-1.862645149230957e-9,-1.862645149230957e-9,0.1001012921333313,0.0999113917350769,-0.6605827212333679,-0.8750629425048828]
+iir 214d27ea s=-2.846063 a=160.482341 [0.06551540642976761,0.19426994025707245,0.2747304439544678,0.15008391439914703,0.018832942470908165,-0.1297067105770111,-0.10805276781320572] resp 0.5333693623542786,0.5301507115364075 -0.02850288525223732,-0.8325905203819275
+convolver true 72b10ed9 s=0.209740 a=5.469095 [0.005573265254497528,0.0009622963843867183,0.003392627229914069,-0.0074028498493134975,0.0060308245010674,2.4726887204451486e-12,-3.268496584496461e-13] | 70dd509d s=0.382317 a=7.052913 [0.005573265254497528,0.0009447307093068957,0.0033500061836093664,-0.01025233045220375,0.009764054790139198,2.091837814077735e-11,2.0463630789890885e-12]
+convolver false e20ec0f0 s=24.655578 a=642.908564 [0.6551540493965149,0.11312083899974823,0.39881354570388794,-0.8702273368835449,0.7089414000511169,4.256435204297304e-10,-1.0368239600211382e-10] | 9aba1c01 s=44.942552 a=829.091096 [0.6551540493965149,0.11105594038963318,0.39380329847335815,-1.2051920890808105,1.1477938890457153,-7.334165275096893e-9,-1.5425030142068863e-9]
+panner 53bdffb1 s=4.264400 a=92.074351 [0,0.043429549783468246,0.08661247044801712,0.04559663310647011,0.09057612717151642,-0.007252352777868509,0.010102476924657822] | b11eb4f5 s=0.963516 a=72.269482 [0,0.010278379544615746,0.02055060863494873,0.01569918915629387,0.0312950424849987,-0.044691022485494614,0.06225428357720375]
+analyser 5a1a179d s=10.287013 a=2606.063042 [0,0.174910768866539,0.34442880749702454,-0.33101794123649597,-0.49096521735191345,-0.11373711377382278,-0.5128847360610962] fft 0f4d08e7 -97.27523803710938,-133.48779296875,-178.27166748046875 bytes 0,0,0,0,0,0,0,0,0 time 5c46b223 228,240,249,254,255,253 -100 -30 0.8 IndexSizeError: Failed to set the 'fftSize' property on 'AnalyserNode': The value provided (100) is not a power of two.
