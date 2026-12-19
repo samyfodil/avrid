@@ -234,19 +234,27 @@ class BaseAudioContext extends g.EventTarget {
 			return Promise.reject(new TypeError(pre + "parameter 2 is not a function."));
 		if (onError !== null && typeof onError !== 'function')
 			return Promise.reject(new TypeError(pre + "parameter 3 is not a function."));
-		let e;
+		let e, data;
 		if (audioData.detached) e = new DOMException('Cannot decode detached ArrayBuffer', 'DataCloneError');
-		else audioData.transfer();
+		else data = audioData.transfer();
 		return new Promise((resolve, reject) => {
 			if (e) {
 				if (onError) onError.call(c.self, e);
 				reject(e);
 				return;
 			}
-			task(() => {
-				const err = new DOMException('Unable to decode audio data', 'EncodingError');
-				reject(err);
-				if (onError) onError.call(c.self, err);
+			h.waDecode(data, c.rate, (id, abs, length) => {
+				if (id === undefined) {
+					const err = new DOMException('Unable to decode audio data', 'EncodingError');
+					reject(err);
+					if (onError) onError.call(c.self, err);
+					return;
+				}
+				const b = Object.create(AudioBuffer.prototype);
+				state(AudioBuffer).set(b, { id, rate: c.rate, length, channels: abs.map(ab => new Float32Array(ab)) });
+				handles.register(b, id);
+				resolve(b);
+				if (onSuccess) onSuccess.call(c.self, b);
 			});
 		});
 	}

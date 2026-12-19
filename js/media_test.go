@@ -12,7 +12,7 @@ import (
 
 // TestMediaChrome runs the pages of testdata/media.
 func TestMediaChrome(t *testing.T) {
-	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4")
+	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4", "decode")
 }
 
 // TestPaymentChrome runs the pages of testdata/payment, as

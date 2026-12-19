@@ -2,6 +2,7 @@ package js
 
 import (
 	"encoding/binary"
+	"github.com/samyfodil/avrid/panics"
 	"math"
 	"unsafe"
 
@@ -174,6 +175,39 @@ func (r *Runtime) webAudioHost(set func(string, func(c wjs.FunctionCall) (wjs.Va
 			return none, err
 		}
 		return r.val([]any{h.keep(b), out}), nil
+	})
+	// waDecode(data, rate, done) decodes an audio file for a context of
+	// the sample rate, off the page's goroutine as Chrome decodes off its
+	// main thread, and calls done in a task with the buffer's id, an
+	// ArrayBuffer over each of its channels and its length, or with
+	// nothing if it cannot be decoded.
+	set("waDecode", func(c wjs.FunctionCall) (wjs.Value, error) {
+		b, _ := r.vm.Bytes(c.Argument(0))
+		data := append([]byte(nil), b...)
+		rate := float32(num(c, 1))
+		done := c.Argument(2).Keep()
+		finish := func(b *audio.Buffer, ok bool) {
+			if !ok {
+				r.call(done)
+				return
+			}
+			out, err := buffers(b.Data)
+			if err != nil {
+				r.report(err)
+				r.call(done)
+				return
+			}
+			r.call(done, r.val(h.keep(b)), r.val(out), r.val(len(b.Data[0])))
+		}
+		if !r.opt.Clock {
+			r.queueTask(func() { finish(audio.Decode(data, rate)) })
+			return none, nil
+		}
+		panics.Go(func() {
+			b, ok := audio.Decode(data, rate)
+			r.toMail(func() { finish(b, ok) })
+		}, r.failLater)
+		return none, nil
 	})
 	set("waWave", func(c wjs.FunctionCall) (wjs.Value, error) {
 		ctx, _ := obj(c, 0).(*audio.Context)
