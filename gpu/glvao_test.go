@@ -44,7 +44,7 @@ func TestVertexArrays(t *testing.T) {
 		if e := g.Error(); e != NoError {
 			t.Fatalf("draw: error %#x", e)
 		}
-		return g.ReadPixels(1, 1, 1, 1, UnsignedByte)
+		return g.ReadPixels(1, 1, 1, 1, RGBA, UnsignedByte)
 	}
 	if c := draw(red); c[0] != 255 || c[2] != 0 {
 		t.Errorf("red vertex array drew %v", c)

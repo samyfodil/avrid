@@ -66,7 +66,7 @@ void main() { v = col; gl_Position = vec4(pos * s, 0.0, 1.0); }`,
 	if e := g.Error(); e != NoError {
 		t.Fatalf("error %#x", e)
 	}
-	px := g.ReadPixels(0, 0, 32, 32, UnsignedByte)
+	px := g.ReadPixels(0, 0, 32, 32, RGBA, UnsignedByte)
 	at := func(x, y int) []byte { return px[(y*32+x)*4:][:4] }
 	// The apex is red and at the top: row 31 of readPixels.
 	t.Log("near apex", at(16, 28), "bottom left", at(4, 2), "outside", at(1, 30))
@@ -175,7 +175,7 @@ func TestUndrawnContextHasNoDevice(t *testing.T) {
 	if err := g.Resize(64, 32); err != nil {
 		t.Fatal(err)
 	}
-	px := g.ReadPixels(0, 0, 64, 32, UnsignedByte)
+	px := g.ReadPixels(0, 0, 64, 32, RGBA, UnsignedByte)
 	if g.dev != nil {
 		t.Fatal("device made for a context that never drew")
 	}
@@ -188,7 +188,7 @@ func TestUndrawnContextHasNoDevice(t *testing.T) {
 	if g.dev == nil {
 		t.Fatal("clear made no device")
 	}
-	if px := g.ReadPixels(0, 0, 1, 1, UnsignedByte); px[0] != 255 || px[3] != 255 {
+	if px := g.ReadPixels(0, 0, 1, 1, RGBA, UnsignedByte); px[0] != 255 || px[3] != 255 {
 		t.Fatalf("cleared pixel %v, want red", px)
 	}
 }
@@ -265,7 +265,7 @@ void main() { gl_FragColor = textureCube(c, dir(floor((x * 0.5 + 0.5) * 6.0))); 
 	}
 	for face := range 6 {
 		px := []byte{byte(face * 40), 255 - byte(face*40), byte(face), 255}
-		g.TexImage(uint32(TextureCubeMapPositiveX+face), 0, RGBA, UnsignedByte, 1, 1, px, 4, Array)
+		g.TexImage(uint32(TextureCubeMapPositiveX+face), 0, RGBA, 1, 1, 1, RGBA, UnsignedByte, Source{Pix: px, Stride: 4, Kind: Array})
 	}
 	if e := g.Error(); e != NoError {
 		t.Fatalf("texImage2D on the faces: error %#x", e)
@@ -280,7 +280,7 @@ void main() { gl_FragColor = textureCube(c, dir(floor((x * 0.5 + 0.5) * 6.0))); 
 	if e := g.Error(); e != NoError {
 		t.Fatalf("draw: error %#x", e)
 	}
-	px := g.ReadPixels(0, 0, 6, 1, UnsignedByte)
+	px := g.ReadPixels(0, 0, 6, 1, RGBA, UnsignedByte)
 	for face := range 6 {
 		if c := px[face*4 : face*4+3]; c[0] != byte(face*40) || c[1] != 255-byte(face*40) || c[2] != byte(face) {
 			t.Errorf("direction %d read %v, want face %d's color", face, c, face)
@@ -290,7 +290,7 @@ void main() { gl_FragColor = textureCube(c, dir(floor((x * 0.5 + 0.5) * 6.0))); 
 	if e := g.Error(); e != InvalidOperation {
 		t.Errorf("binding a cube map as a 2D texture: error %#x, want INVALID_OPERATION", e)
 	}
-	g.TexImage(TextureCubeMapPositiveX, 0, RGBA, UnsignedByte, 2, 1, nil, 0, Array)
+	g.TexImage(TextureCubeMapPositiveX, 0, RGBA, 2, 1, 1, RGBA, UnsignedByte, Source{})
 	if e := g.Error(); e != InvalidValue {
 		t.Errorf("a face 2×1: error %#x, want INVALID_VALUE", e)
 	}
@@ -308,7 +308,7 @@ func TestMaskedClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	px := func(x, y int) []byte { return g.ReadPixels(x, y, 1, 1, UnsignedByte) }
+	px := func(x, y int) []byte { return g.ReadPixels(x, y, 1, 1, RGBA, UnsignedByte) }
 	g.ClearColor(1, 0, 0, 1)
 	g.Clear(ColorBufferBit)
 	g.ColorMask(false, false, false, true)
@@ -397,7 +397,7 @@ func TestNoVaryings(t *testing.T) {
 			g.ClearColor(1, 0, 0, 1)
 			g.Clear(ColorBufferBit)
 			g.Draw(Triangles, 0, 3, false, 0, 1)
-			if got := [4]byte(g.ReadPixels(4, 4, 1, 1, UnsignedByte)); got != c.want {
+			if got := [4]byte(g.ReadPixels(4, 4, 1, 1, RGBA, UnsignedByte)); got != c.want {
 				t.Errorf("software %v, %s: %v, want %v", sw, c.fs[25:], got, c.want)
 			}
 			g.Close()
@@ -461,7 +461,7 @@ func TestAttributeFormats(t *testing.T) {
 			g.ClearColor(0, 0, 1, 1)
 			g.Clear(ColorBufferBit)
 			g.Draw(Triangles, 0, 3, false, 0, 1)
-			if got := [4]byte(g.ReadPixels(4, 4, 1, 1, UnsignedByte)); got != c.want || g.Error() != NoError {
+			if got := [4]byte(g.ReadPixels(4, 4, 1, 1, RGBA, UnsignedByte)); got != c.want || g.Error() != NoError {
 				t.Errorf("software %v, %s: %v, want %v", sw, c.name, got, c.want)
 			}
 			g.Close()
@@ -487,7 +487,7 @@ func TestAttributeFormats(t *testing.T) {
 		g.VertexAttribPointer(al, 4, Float, false, 0, 0)
 		g.VertexAttribDivisor(al, 2)
 		g.Draw(Triangles, 0, 3, false, 0, 4)
-		if got := [4]byte(g.ReadPixels(4, 4, 1, 1, UnsignedByte)); got != [4]byte{0, 255, 0, 255} {
+		if got := [4]byte(g.ReadPixels(4, 4, 1, 1, RGBA, UnsignedByte)); got != [4]byte{0, 255, 0, 255} {
 			t.Errorf("software %v, divisor 2: %v, want green", sw, got)
 		}
 		g.Close()
@@ -510,7 +510,7 @@ func TestLastTextureUnit(t *testing.T) {
 	g.ActiveTexture(Texture0 + 31)
 	g.BindTexture(Texture2D, g.CreateTexture())
 	g.TexParameter(Texture2D, MinFilter, Nearest)
-	g.TexImage(Texture2D, 0, RGBA, UnsignedByte, 1, 1, []byte{255, 0, 0, 255}, 4, Array)
+	g.TexImage(Texture2D, 0, RGBA, 1, 1, 1, RGBA, UnsignedByte, Source{Pix: []byte{255, 0, 0, 255}, Stride: 4, Kind: Array})
 	p := linkTest(t, g, `attribute vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`,
 		`precision mediump float; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, vec2(0.5)); }`)
 	g.UseProgram(p)
@@ -529,7 +529,7 @@ func TestLastTextureUnit(t *testing.T) {
 	if e := g.Error(); e != NoError {
 		t.Fatalf("error %#x", e)
 	}
-	if px := g.ReadPixels(0, 0, 1, 1, UnsignedByte); px[0] != 255 || px[1] != 0 {
+	if px := g.ReadPixels(0, 0, 1, 1, RGBA, UnsignedByte); px[0] != 255 || px[1] != 0 {
 		t.Errorf("drew %v, want unit 31's red", px)
 	}
 }

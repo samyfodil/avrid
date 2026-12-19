@@ -189,12 +189,17 @@ fires no focus or blur at its host. An inline element whose content is all in it
 an empty client rect, and an input's `labels` leaves out the label it is in. Iterating the
 declaration `getComputedStyle` returns throws.
 
-WebGL is WebGL 1; there is no WebGL 2 context. Cube maps sample, but framebuffers draw into 2D
-textures and renderbuffers only, not into a face of a cube map, and stencil tests do nothing.
+WebGL 2 contexts take GLSL ES 3.00 shaders, multiple render targets, integer, float, 3D and array
+textures, immutable storage, sampler objects, instancing, vertex arrays, blits and `clearBuffer`,
+but have no uniform blocks (`getUniformBlockIndex` gives `INVALID_INDEX`), no transform feedback,
+and no pixel buffer reads. Their queries count draws rather than samples, and a fence is signaled
+once the task that made it ends. Nothing is multisampled: an `antialias` drawing buffer and a
+multisampled renderbuffer hold one sample per pixel, so edges are not antialiased as Chrome's are.
+Cube maps sample, but framebuffers draw into 2D textures, layers of 3D and array textures, and
+renderbuffers only, not into a face of a cube map, and stencil tests do nothing.
 `OES_texture_float_linear` is offered only where the GPU backend can filter 32-bit floats, which
 wgpu's Vulkan, Metal and D3D12 backends do not report yet, so pages sample their float textures
-nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A matrix
-attribute (`attribute mat4`) is fed its first column only. A canvas drawn
+nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A canvas drawn
 rotated or skewed drops the color its drawing buffer holds at alpha 0, which Chrome adds to the
 page. WebGPU's occlusion queries resolve every query as having drawn, as wgpu has no occlusion
 queries, and on a device without timestamp queries, as wgpu's Metal backend is, a pass's
@@ -203,8 +208,8 @@ images, canvases, image bitmaps and image data but not video. On macOS, WebGPU d
 list's points at sizes Metal leaves undefined, and a shader that takes the `distance` of two
 scalars fails to compile: both are bugs in gogpu's translation to Metal.
 
-`OffscreenCanvas` takes 2D, WebGL and WebGPU contexts; `webgl2` and `bitmaprenderer` give null,
-where Chrome gives their contexts. `convertToBlob` and `toDataURL` encode PNG and JPEG, and give
+`OffscreenCanvas` takes 2D, WebGL, WebGL 2 and WebGPU contexts; `bitmaprenderer` gives null,
+where Chrome gives its context. `convertToBlob` and `toDataURL` encode PNG and JPEG, and give
 PNG for `image/webp`. A 2D context ignores `alpha: false`.
 
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions

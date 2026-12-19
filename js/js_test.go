@@ -3350,3 +3350,5 @@ func TestWebkitMedia(t *testing.T) { chromePage(t, "webkitmedia") }
 // beside a scrolling axis to auto, clip to hidden, and a table's to
 // visible unless hidden both ways, and lays out so.
 func TestOverflowPair(t *testing.T) { chromePage(t, "overflowpair") }
+
+func TestWebGL2(t *testing.T) { chromePage(t, "webgl2") }

@@ -79,7 +79,7 @@ void main() {
 	gl_FragColor = vec4(1.0);
 #endif
 }`
-	p, err := translate(vs, fs, nil)
+	p, err := translate(vs, fs, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ void main() { gl_FragColor = texture2D(tex[1], vec2(0.5)) + 0.0 * texture2D(tex[
 		g.ActiveTexture(uint32(Texture0 + unit))
 		g.BindTexture(Texture2D, g.CreateTexture())
 		g.TexParameter(Texture2D, MinFilter, Nearest)
-		g.TexImage(Texture2D, 0, RGBA, UnsignedByte, 1, 1, px, 4, Array)
+		g.TexImage(Texture2D, 0, RGBA, 1, 1, 1, RGBA, UnsignedByte, Source{Pix: px, Stride: 4, Kind: Array})
 	}
 	var names []string
 	for _, u := range g.ActiveUniforms(p) {
@@ -141,7 +141,7 @@ void main() { gl_FragColor = texture2D(tex[1], vec2(0.5)) + 0.0 * texture2D(tex[
 	if e := g.Error(); e != NoError {
 		t.Fatalf("error %#x", e)
 	}
-	if c := g.ReadPixels(0, 0, 8, 8, UnsignedByte)[:4]; c[0] != 0 || c[2] != 255 {
+	if c := g.ReadPixels(0, 0, 8, 8, RGBA, UnsignedByte)[:4]; c[0] != 0 || c[2] != 255 {
 		t.Errorf("drew %v, want the blue of tex[1]'s unit 1", c)
 	}
 }
@@ -175,7 +175,7 @@ func samplerParams(t *testing.T, fs string) {
 		g.ActiveTexture(uint32(Texture0 + unit))
 		g.BindTexture(Texture2D, g.CreateTexture())
 		g.TexParameter(Texture2D, MinFilter, Nearest)
-		g.TexImage(Texture2D, 0, RGBA, UnsignedByte, 1, 1, px, 4, Array)
+		g.TexImage(Texture2D, 0, RGBA, 1, 1, 1, RGBA, UnsignedByte, Source{Pix: px, Stride: 4, Kind: Array})
 	}
 	i, e, ok := g.UniformLocation(p, "b")
 	if !ok {
@@ -192,7 +192,7 @@ func samplerParams(t *testing.T, fs string) {
 	if e := g.Error(); e != NoError {
 		t.Fatalf("error %#x", e)
 	}
-	if c := g.ReadPixels(0, 0, 8, 8, UnsignedByte)[:4]; c[0] != 0 || c[2] < 250 {
+	if c := g.ReadPixels(0, 0, 8, 8, RGBA, UnsignedByte)[:4]; c[0] != 0 || c[2] < 250 {
 		t.Errorf("drew %v, want the blue of b[1]'s unit 1", c)
 	}
 }
@@ -246,7 +246,7 @@ void main() { gl_FragColor = vec4(m.w[1] * m.l.k + m.v.y, lights[1].color.b * li
 	if e := g.Error(); e != NoError {
 		t.Fatalf("error %#x", e)
 	}
-	c := g.ReadPixels(0, 0, 8, 8, UnsignedByte)[:4]
+	c := g.ReadPixels(0, 0, 8, 8, RGBA, UnsignedByte)[:4]
 	for k, want := range []int{255, 128, 128} {
 		if d := int(c[k]) - want; d < -1 || d > 1 {
 			t.Errorf("drew %v, want 255,128,128", c)

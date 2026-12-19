@@ -1,25 +1,84 @@
 package gpu
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-// A decl is a declarator of an attribute, varying or uniform: its
-// precision, type and name, and its array suffix ("[4]") if it has one.
+// A decl is a declarator of an attribute, varying, uniform or output:
+// its precision, type and name, and its array suffix ("[4]") if it has
+// one; for GLSL ES 3.00, its interpolation qualifiers and its location,
+// -1 if it has none.
 type decl struct {
 	prec, typ, name, array string
+	interp                 string
+	loc                    int
 }
 
-// source is a GLSL ES 1.00 shader taken apart for translate: its text
-// without comments, split into top-level statements.
+// source is a GLSL ES 1.00 or 3.00 shader taken apart for translate: its
+// text without comments, split into top-level statements.
 type source struct {
 	stmts                       []string // top-level statements, each with its terminator
 	attrs, varyings, uniforms   []decl
+	outputs                     []decl // a 3.00 fragment shader's
 	usesFragCoord, usesFragData bool
+	es3                         bool
+	fragment                    bool
+}
+
+// es3Renames are the identifiers translate gives a GLSL ES 3.00 shader:
+// gl_FragCoord for GL's rows, and naga's names for the vertex and
+// instance indices.
+var es3Renames = map[string]string{"gl_FragCoord": "gs_FragCoord", "gl_VertexID": "gl_VertexIndex", "gl_InstanceID": "gl_InstanceIndex",
+	"modf": "gs_modf"}
+
+// es3Builtins are the GLSL ES 3.00 built-in functions naga lacks, defined
+// as the spec gives them, by the name es3Renames gives them.
+var es3Builtins = map[string]string{
+	"gs_modf": `highp float gs_modf(highp float x, out highp float i) { i = trunc(x); return x - i; }
+highp vec2 gs_modf(highp vec2 x, out highp vec2 i) { i = trunc(x); return x - i; }
+highp vec3 gs_modf(highp vec3 x, out highp vec3 i) { i = trunc(x); return x - i; }
+highp vec4 gs_modf(highp vec4 x, out highp vec4 i) { i = trunc(x); return x - i; }
+`,
+}
+
+// builtins are the definitions of the es3Builtins stmts use.
+func builtins(stmts []string) string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(es3Builtins)) {
+		if slices.ContainsFunc(stmts, func(st string) bool { return strings.Contains(st, name+"(") }) {
+			b.WriteString(es3Builtins[name])
+		}
+	}
+	return b.String()
+}
+
+// shaderVersion is the GLSL ES version text, without comments, is in:
+// 300 when its first line is "#version 300 es", else 100.
+func shaderVersion(text string) (int, error) {
+	t := strings.TrimLeft(text, " \t\r\n")
+	rest, ok := strings.CutPrefix(t, "#")
+	if !ok {
+		return 100, nil
+	}
+	rest = strings.TrimLeft(rest, " \t")
+	rest, ok = strings.CutPrefix(rest, "version")
+	if !ok {
+		return 100, nil
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	switch strings.Join(strings.Fields(line), " ") {
+	case "100":
+		return 100, nil
+	case "300 es":
+		return 300, nil
+	}
+	return 0, fmt.Errorf("'%s' : version number not supported", strings.TrimSpace(line))
 }
 
 // es3Reserved are the identifiers GLSL ES 3.00 reserves that a 1.00
@@ -69,8 +128,8 @@ func stripComments(s string) string {
 }
 
 // renameIdents rewrites the identifiers of s that differ between GLSL ES
-// 1.00 and 3.00.
-func renameIdents(s string) string {
+// 1.00 and 3.00, or for an es3 shader those of es3Renames.
+func renameIdents(s string, es3 bool) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		if !isIdent(s[i]) || s[i] >= '0' && s[i] <= '9' {
@@ -93,6 +152,10 @@ func renameIdents(s string) string {
 		}
 		w := s[i:j]
 		switch {
+		case es3:
+			if r := es3Renames[w]; r != "" {
+				w = r
+			}
 		case es3Reserved[w]:
 			w = "gs_" + w
 		case renames[w] != "":
@@ -115,17 +178,27 @@ func renameIdents(s string) string {
 	return b.String()
 }
 
-// parse splits shader text into its directives and top-level statements
-// and records the declarations translate rewrites.
-func parse(text string) (*source, error) {
-	s := &source{}
-	text, err := preprocess(stripComments(text))
+// parse splits shader text, of a fragment shader or not, into its
+// directives and top-level statements and records the declarations
+// translate rewrites. A GLSL ES 3.00 shader is taken only when es3 is
+// set, as WebGL 2 takes them.
+func parse(text string, fragment, es3 bool) (*source, error) {
+	s := &source{fragment: fragment}
+	text = stripComments(text)
+	v, err := shaderVersion(text)
 	if err != nil {
 		return nil, err
 	}
+	if v == 300 && !es3 {
+		return nil, errors.New("'300' : version number not supported")
+	}
+	s.es3 = v == 300
+	if text, err = preprocessVersion(text, v); err != nil {
+		return nil, err
+	}
 	s.usesFragCoord = strings.Contains(text, "gl_FragCoord")
-	s.usesFragData = strings.Contains(text, "gl_FragColor") || strings.Contains(text, "gl_FragData")
-	text = renameIdents(text)
+	s.usesFragData = !s.es3 && (strings.Contains(text, "gl_FragColor") || strings.Contains(text, "gl_FragData"))
+	text = renameIdents(text, s.es3)
 	depth, start := 0, 0
 	lineStart := true
 	for i := 0; i < len(text); i++ {
@@ -191,7 +264,7 @@ func declarators(rest string) []decl {
 	var out []decl
 	for _, n := range strings.Split(strings.Join(f[1:], " "), ",") {
 		n = strings.ReplaceAll(strings.TrimSpace(n), " ", "")
-		d := decl{prec: prec, typ: typ, name: n}
+		d := decl{prec: prec, typ: typ, name: n, loc: -1}
 		if i := strings.IndexByte(n, '['); i >= 0 {
 			d.name, d.array = n[:i], n[i:]
 		}
@@ -202,7 +275,74 @@ func declarators(rest string) []decl {
 	return out
 }
 
+// qualified splits the qualifiers off a GLSL ES 3.00 declaration: its
+// layout location, -1 for none, its interpolation qualifiers, its storage
+// qualifier, in, out or uniform, and the declarators after them.
+func qualified(st string) (loc int, interp, storage, rest string, ok bool) {
+	loc, t := -1, strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(st), ";"))
+	if r, isLayout := strings.CutPrefix(t, "layout"); isLayout {
+		r = strings.TrimSpace(r)
+		c := strings.IndexByte(r, ')')
+		if !strings.HasPrefix(r, "(") || c < 0 {
+			return 0, "", "", "", false
+		}
+		for id := range strings.SplitSeq(r[1:c], ",") {
+			k, v, _ := strings.Cut(id, "=")
+			if strings.TrimSpace(k) == "location" {
+				n, err := strconv.Atoi(strings.TrimSpace(v))
+				if err != nil {
+					return 0, "", "", "", false
+				}
+				loc = n
+			}
+		}
+		t = strings.TrimSpace(r[c+1:])
+	}
+	var quals []string
+	for {
+		w, r, _ := strings.Cut(t, " ")
+		switch w {
+		case "invariant", "flat", "smooth", "centroid":
+			quals = append(quals, w)
+		case "in", "out", "uniform":
+			return loc, strings.Join(quals, " "), w, strings.TrimSpace(r), true
+		default:
+			return 0, "", "", "", false
+		}
+		t = strings.TrimSpace(r)
+	}
+}
+
+// statement3 records st if it declares a GLSL ES 3.00 shader's inputs
+// or outputs, which translate declares anew.
+func (s *source) statement3(st string) bool {
+	loc, interp, storage, rest, ok := qualified(st)
+	if !ok || storage == "uniform" || strings.Contains(rest, "{") {
+		return false
+	}
+	ds := declarators(rest)
+	for i := range ds {
+		ds[i].interp, ds[i].loc = interp, loc
+		if loc >= 0 {
+			ds[i].loc = loc + i
+		}
+	}
+	switch {
+	case storage == "in" && !s.fragment:
+		s.attrs = append(s.attrs, ds...)
+	case storage == "out" && s.fragment:
+		s.outputs = append(s.outputs, ds...)
+	default:
+		s.varyings = append(s.varyings, ds...)
+	}
+	s.stmts = append(s.stmts, "")
+	return true
+}
+
 func (s *source) statement(st string) error {
+	if s.es3 && s.statement3(st) {
+		return nil
+	}
 	first, rest, _ := strings.Cut(st, " ")
 	rest = strings.TrimSuffix(strings.TrimSpace(rest), ";")
 	switch first {
@@ -523,10 +663,25 @@ func insertIntoMain(stmts []string, name, code string) []string {
 
 func declare(qual string, d decl) string {
 	prec := d.prec
-	if prec == "" && !strings.HasPrefix(d.typ, "sampler") && d.typ != "bool" {
+	if prec == "" && !isSamplerType(d.typ) && !strings.HasPrefix(d.typ, "bool") {
 		prec = "highp"
 	}
-	return strings.TrimSpace(qual+" "+prec+" "+d.typ) + " " + d.name + d.array + ";\n"
+	return strings.TrimSpace(d.interp+" "+qual+" "+prec+" "+d.typ) + " " + d.name + d.array + ";\n"
+}
+
+// isSamplerType is whether typ is one of GLSL ES 3.00's sampler types.
+func isSamplerType(typ string) bool {
+	t := strings.TrimLeft(typ, "iu")
+	return strings.HasPrefix(t, "sampler")
+}
+
+// slots is how many attribute locations an attribute of typ takes: one
+// for each column of a matrix.
+func slots(typ string) int {
+	if strings.HasPrefix(typ, "mat") && len(typ) >= 4 {
+		return int(typ[3] - '0')
+	}
+	return 1
 }
 
 // program is the GLSL ES 3.00 a linked pair of WebGL shaders becomes.
@@ -540,6 +695,19 @@ type program struct {
 	// elements the shaders declare as samplers of their own.
 	samplerArrays map[string]int
 	structs       map[string][]decl // the fields of the shaders' structs
+	outputs       []decl            // a GLSL ES 3.00 fragment shader's, by location
+	outMask       uint32            // the locations the fragment shader writes
+	es3           bool
+}
+
+// free is whether the n locations from l are free of used.
+func free(used map[int]bool, l, n int) bool {
+	for k := range n {
+		if used[l+k] {
+			return false
+		}
+	}
+	return true
 }
 
 // structDef parses st as the definition of a struct.
@@ -699,16 +867,20 @@ func splitSamplerArrays(stmts []string, arrays map[string]int) ([]string, error)
 }
 
 // translate turns a WebGL vertex and fragment shader into GLSL ES 3.00
-// naga parses, placing the attributes at the locations bound, the rest
-// after them in order.
-func translate(vsText, fsText string, bound map[string]int) (*program, error) {
-	vs, err := parse(vsText)
+// naga parses, placing the attributes at the locations their layouts or
+// bound give them, the rest after them in order. GLSL ES 3.00 shaders
+// are taken when es3 is set, as WebGL 2 takes them.
+func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program, error) {
+	vs, err := parse(vsText, false, es3)
 	if err != nil {
 		return nil, fmt.Errorf("vertex shader: %w", err)
 	}
-	fs, err := parse(fsText)
+	fs, err := parse(fsText, true, es3)
 	if err != nil {
 		return nil, fmt.Errorf("fragment shader: %w", err)
+	}
+	if vs.es3 != fs.es3 {
+		return nil, errors.New("Version mismatch between vertex and fragment shaders")
 	}
 	// The attributes are those the vertex shader uses, as ANGLE's
 	// translator reports them active; the others are left out.
@@ -720,14 +892,14 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 		}
 	}
 	vs.attrs = attrs
-	p := &program{attrs: vs.attrs, locs: map[string]int{}, samplerArrays: map[string]int{}, structs: map[string][]decl{}}
+	p := &program{attrs: vs.attrs, locs: map[string]int{}, samplerArrays: map[string]int{}, structs: map[string][]decl{}, es3: vs.es3}
 	for _, st := range append(append([]string(nil), vs.stmts...), fs.stmts...) {
 		if name, fields, ok := structDef(st); ok {
 			p.structs[name] = fields
 		}
 	}
 	for _, u := range append(append([]decl(nil), vs.uniforms...), fs.uniforms...) {
-		if strings.HasPrefix(u.typ, "sampler") && u.array != "" {
+		if isSamplerType(u.typ) && u.array != "" {
 			n, err := strconv.Atoi(strings.Trim(u.array, "[]"))
 			if err != nil || n <= 0 {
 				return nil, fmt.Errorf("the array of samplers %s has no constant length", u.name)
@@ -751,9 +923,15 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 	}
 	used := map[int]bool{}
 	for _, a := range vs.attrs {
-		if l, ok := bound[a.name]; ok {
+		l, ok := a.loc, a.loc >= 0
+		if !ok {
+			l, ok = bound[a.name]
+		}
+		if ok {
 			p.locs[a.name] = l
-			used[l] = true
+			for k := range slots(a.typ) {
+				used[l+k] = true
+			}
 		}
 	}
 	next := 0
@@ -761,11 +939,14 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 		if _, ok := p.locs[a.name]; ok {
 			continue
 		}
-		for used[next] {
+		n := slots(a.typ)
+		for !free(used, next, n) {
 			next++
 		}
 		p.locs[a.name] = next
-		used[next] = true
+		for k := range n {
+			used[next+k] = true
+		}
 	}
 
 	// Varyings: every one the vertex shader writes, in its order, then
@@ -780,15 +961,34 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 			vary = append(vary, v)
 		}
 	}
-	fsPrec := map[string]string{}
+	fsDecl := map[string]decl{}
 	for _, v := range fs.varyings {
-		fsPrec[v.name] = v.prec
+		fsDecl[v.name] = v
 	}
 
 	var vh, fh strings.Builder
 	vh.WriteString("#version 300 es\n")
+	// A matrix attribute comes in as a vector input per column, which the
+	// matrix is made of before main runs: SPIR-V's matrix inputs are not
+	// read the same way by every backend.
+	var matInit strings.Builder
 	for _, a := range vs.attrs {
-		fmt.Fprintf(&vh, "layout(location = %d) %s", p.locs[a.name], declare("in", a))
+		a.interp = ""
+		n := slots(a.typ)
+		if n == 1 {
+			fmt.Fprintf(&vh, "layout(location = %d) %s", p.locs[a.name], declare("in", a))
+			continue
+		}
+		col := a
+		col.typ = "vec" + a.typ[len(a.typ)-1:]
+		cols := make([]string, n)
+		for k := range n {
+			col.name = fmt.Sprintf("gs_%s_%d", a.name, k)
+			cols[k] = col.name
+			fmt.Fprintf(&vh, "layout(location = %d) %s", p.locs[a.name]+k, declare("in", col))
+		}
+		vh.WriteString(declare("", a))
+		fmt.Fprintf(&matInit, "%s = %s(%s);\n", a.name, a.typ, strings.Join(cols, ", "))
 	}
 	for _, v := range vary {
 		vh.WriteString(declare("out", v))
@@ -796,22 +996,54 @@ func translate(vsText, fsText string, bound map[string]int) (*program, error) {
 	fh.WriteString("#version 300 es\n")
 	for _, v := range vary {
 		d := v
-		if pr, ok := fsPrec[v.name]; ok && pr != "" {
-			d.prec = pr
+		if f, ok := fsDecl[v.name]; ok {
+			if f.prec != "" {
+				d.prec = f.prec
+			}
+			d.interp = f.interp
 		}
 		fh.WriteString(declare("in", d))
 	}
 	if fs.usesFragData {
 		fh.WriteString("out highp vec4 gs_FragColor;\n")
 	}
+	// naga takes no location on a fragment output, as GLSL ES 3.00 gives
+	// one, but places the outputs in the order they are declared: they are
+	// declared in their locations' order, a gap held by an output of its own.
+	if fs.es3 {
+		outs := append([]decl(nil), fs.outputs...)
+		if len(outs) == 1 && outs[0].loc < 0 {
+			outs[0].loc = 0
+		}
+		sort.SliceStable(outs, func(i, j int) bool { return outs[i].loc < outs[j].loc })
+		at := 0
+		for _, o := range outs {
+			for ; at < o.loc; at++ {
+				fmt.Fprintf(&fh, "out highp vec4 gs_out%d;\n", at)
+			}
+			l := o.loc
+			o.loc = -1
+			fh.WriteString(declare("out", o))
+			at = l + arrayLen(o.array)
+			for k := l; k < at && k < 32; k++ {
+				p.outMask |= 1 << k
+			}
+			o.loc = l
+			p.outputs = append(p.outputs, o)
+		}
+	} else {
+		p.outMask = 1
+	}
 	vstmts, vinit := moveInitializers(vs.stmts)
-	vstmts = insertIntoMain(vstmts, "gs_main", vinit)
+	vstmts = insertIntoMain(vstmts, "gs_main", matInit.String()+vinit)
 	// gs_Y is -1 when drawing into a framebuffer, whose row 0 is the
 	// bottom one in GL and the top one in WebGPU.
 	vh.WriteString("uniform highp float gs_Y;\n")
+	vh.WriteString(builtins(vstmts))
 	vstmts = append(vstmts, "void main() {\n gs_main();\n gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n gl_Position.y *= gs_Y;\n}\n")
 
 	fstmts, finit := moveInitializers(fs.stmts)
+	fh.WriteString(builtins(fstmts))
 	if fs.usesFragCoord {
 		fh.WriteString("uniform highp vec2 gs_H;\nhighp vec4 gs_FragCoord;\n")
 		finit = "gs_FragCoord = vec4(gl_FragCoord.x, gs_H.x + gs_H.y * gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w);\n" + finit

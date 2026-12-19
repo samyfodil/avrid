@@ -119,7 +119,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			}
 			s := cx.Surface()
 			g, err := gpu.New(s.W, s.H, gpu.Attributes{Alpha: b(2), Depth: b(3), Stencil: b(4), Antialias: b(5),
-				PremultipliedAlpha: b(6), PreserveDrawingBuffer: b(7)})
+				PremultipliedAlpha: b(6), PreserveDrawingBuffer: b(7), WebGL2: b(8)})
 			if err != nil {
 				r.report(err)
 				return r.val(false), nil
@@ -150,6 +150,10 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			return r.val(g.Error()), nil
 		case "fail":
 			g.Fail(u(a(0)))
+		case "colorBufferFloat":
+			g.EnableColorBufferFloat()
+		case "fragDataLocation":
+			return r.val(g.FragDataLocation(u(a(0)), str(a(1)))), nil
 		case "floatLinear":
 			return r.val(g.LinearFloat()), nil
 		case "enableLinear":
@@ -206,6 +210,42 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			g.VertexAttribPointer(n(a(0)), n(a(1)), u(a(2)), b(a(3)), n(a(4)), n(a(5)))
 		case "attrib":
 			g.VertexAttrib(n(a(0)), [4]float32{f(a(1)), f(a(2)), f(a(3)), f(a(4))})
+		case "attribIPointer":
+			g.VertexAttribIPointer(n(a(0)), n(a(1)), u(a(2)), n(a(3)), n(a(4)))
+		case "attribI":
+			g.VertexAttribI(n(a(0)), [4]uint32{uint32(int64(num(a(1)))), uint32(int64(num(a(2)))), uint32(int64(num(a(3)))), uint32(int64(num(a(4))))}, b(a(5)))
+		case "getBufferSubData":
+			// A length of -1 is the rest of the buffer.
+			if v := g.GetBufferSubData(u(a(0)), n(a(1)), n(a(2))); v != nil {
+				return r.vm.NewArrayBuffer(v)
+			}
+			return r.val(nil), nil
+		case "copyBufferSubData":
+			g.CopyBufferSubData(u(a(0)), u(a(1)), n(a(2)), n(a(3)), n(a(4)))
+		case "createSampler":
+			return r.val(g.CreateSampler()), nil
+		case "deleteSampler":
+			g.DeleteSampler(u(a(0)))
+		case "bindSampler":
+			g.BindSampler(n(a(0)), u(a(1)))
+		case "samplerParameter":
+			g.SamplerParameter(u(a(0)), u(a(1)), f(a(2)))
+		case "samplerParam":
+			if v, ok := g.SamplerParam(u(a(0)), u(a(1))); ok {
+				return r.val(v), nil
+			}
+			return r.val(nil), nil
+		case "blitFramebuffer":
+			g.BlitFramebuffer(n(a(0)), n(a(1)), n(a(2)), n(a(3)), n(a(4)), n(a(5)), n(a(6)), n(a(7)), u(a(8)), u(a(9)))
+		case "clearBuffer":
+			// buffer, draw buffer, kind ("f", "i", "u"), 4 values, depth.
+			var fv [4]float32
+			var iv [4]uint32
+			for k := range 4 {
+				fv[k], iv[k] = f(a(3+k)), uint32(int64(num(a(3+k))))
+			}
+			kind := map[string]gpu.ValueKind{"f": gpu.FloatValues, "i": gpu.IntValues, "u": gpu.UintValues}[str(a(2))]
+			g.ClearBuffer(u(a(0)), n(a(1)), kind, fv, iv, f(a(7)))
 		case "attribDivisor":
 			g.VertexAttribDivisor(n(a(0)), n(a(1)))
 
@@ -277,43 +317,57 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		case "bindTexture":
 			g.BindTexture(u(a(0)), u(a(1)))
 		case "texParameter":
-			g.TexParameter(u(a(0)), u(a(1)), u(a(2)))
+			g.TexParameter(u(a(0)), u(a(1)), f(a(2)))
+		case "texParam":
+			if v, ok := g.TexParam(u(a(0)), u(a(1))); ok {
+				return r.val(v), nil
+			}
+			return r.val(nil), nil
 		case "texImage", "texSubImage":
-			// target, level, x, y, format, type, w, h, source kind, source.
-			target, level, x, y, format, typ := u(a(0)), n(a(1)), n(a(2)), n(a(3)), u(a(4)), u(a(5))
-			w, h := n(a(6)), n(a(7))
-			var pix []byte
-			stride, kind := 0, gpu.Array
-			switch str(a(8)) {
-			case "data", "bytes":
-				pix = bytes(a(9))
-				stride = gpu.RowBytes(format, typ, w)
-				if str(a(8)) == "bytes" {
-					stride, kind = 4*w, gpu.Bytes
-				}
-				if pix != nil && len(pix) < stride*h {
+			// target, level, internal, x, y, z, w, h, d, format, type,
+			// source kind, source.
+			target, level, internal := u(a(0)), n(a(1)), u(a(2))
+			x, y, z, w, h, d := n(a(3)), n(a(4)), n(a(5)), n(a(6)), n(a(7)), n(a(8))
+			format, typ := u(a(9)), u(a(10))
+			src := gpu.Source{Kind: gpu.Array}
+			switch str(a(11)) {
+			case "data":
+				src.Pix = bytes(a(12))
+			case "bytes":
+				src = gpu.Source{Pix: bytes(a(12)), Kind: gpu.Bytes, Stride: 4 * w}
+				if len(src.Pix) < src.Stride*h {
 					return undef, nil
 				}
 			case "image":
-				p, iw, ih, s, err := r.page.NodeOf(uint32(num(a(9)))).ImagePixels()
+				p, iw, ih, st, err := r.page.NodeOf(uint32(num(a(12)))).ImagePixels()
 				if err != nil {
 					return undef, nil
 				}
-				pix, w, h, stride, kind, format = p, iw, ih, s, gpu.PremultipliedBytes, gpu.SourceFormat(format)
+				src, w, h, d = gpu.Source{Pix: p, Kind: gpu.PremultipliedBytes, Stride: st}, iw, ih, 1
 			case "canvas":
-				r.snapshot(uint32(num(a(9))))
-				cx := r.page.NodeOf(uint32(num(a(9)))).Canvas2D()
+				r.snapshot(uint32(num(a(12))))
+				cx := r.page.NodeOf(uint32(num(a(12)))).Canvas2D()
 				if cx == nil {
 					return undef, nil
 				}
-				s := cx.Surface()
-				pix, w, h, stride, kind, format = s.Pix(), s.W, s.H, s.Stride(), gpu.PremultipliedBytes, gpu.SourceFormat(format)
+				sf := cx.Surface()
+				src, w, h, d = gpu.Source{Pix: sf.Pix(), Kind: gpu.PremultipliedBytes, Stride: sf.Stride()}, sf.W, sf.H, 1
 			}
 			if op == "texImage" {
-				g.TexImage(target, level, format, typ, w, h, pix, stride, kind)
+				g.TexImage(target, level, internal, w, h, d, format, typ, src)
 			} else {
-				g.TexSubImage(target, level, x, y, format, typ, w, h, pix, stride, kind)
+				g.TexSubImage(target, level, x, y, z, w, h, d, format, typ, src)
 			}
+		case "texStorage":
+			g.TexStorage(u(a(0)), n(a(1)), u(a(2)), n(a(3)), n(a(4)), n(a(5)))
+		case "generateMipmap":
+			g.GenerateMipmap(u(a(0)))
+		case "copyTexImage":
+			g.CopyTexImage(u(a(0)), n(a(1)), u(a(2)), n(a(3)), n(a(4)), n(a(5)), n(a(6)))
+		case "copyTexSubImage":
+			g.CopyTexSubImage(u(a(0)), n(a(1)), n(a(2)), n(a(3)), n(a(4)), n(a(5)), n(a(6)), n(a(7)), n(a(8)))
+		case "unpack":
+			g.SetUnpack(n(a(0)), n(a(1)), n(a(2)), n(a(3)), n(a(4)), n(a(5)))
 
 		case "createVertexArray":
 			return r.val(g.CreateVertexArray()), nil
@@ -341,7 +395,21 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		case "bindRenderbuffer":
 			g.BindRenderbuffer(u(a(0)), u(a(1)))
 		case "renderbufferStorage":
-			g.RenderbufferStorage(u(a(0)), u(a(1)), n(a(2)), n(a(3)))
+			g.RenderbufferStorage(u(a(0)), u(a(1)), n(a(2)), n(a(3)), n(a(4)))
+		case "framebufferTextureLayer":
+			g.FramebufferTextureLayer(u(a(0)), u(a(1)), u(a(2)), n(a(3)), n(a(4)))
+		case "drawBuffers":
+			var bufs []uint32
+			for _, v := range i32s(bytes(a(0))) {
+				bufs = append(bufs, uint32(v))
+			}
+			g.DrawBuffers(bufs)
+		case "drawBuffer":
+			return r.val(g.DrawBuffer(n(a(0)))), nil
+		case "readBuffer":
+			g.ReadBuffer(u(a(0)))
+		case "readBufferOf":
+			return r.val(g.ReadBufferOf()), nil
 		case "renderbufferParameter":
 			if u(a(0)) != gpu.Renderbuffer {
 				return undef, nil
@@ -353,7 +421,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		case "draw":
 			g.Draw(u(a(0)), n(a(1)), n(a(2)), b(a(3)), u(a(4)), max(n(a(5)), 1))
 		case "readPixels":
-			return r.vm.NewArrayBuffer(g.ReadPixels(n(a(0)), n(a(1)), n(a(2)), n(a(3)), u(a(4))))
+			return r.vm.NewArrayBuffer(g.ReadPixels(n(a(0)), n(a(1)), n(a(2)), n(a(3)), u(a(4)), u(a(5))))
 		}
 		return undef, nil
 	})

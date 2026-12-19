@@ -1,7 +1,5 @@
 package gpu
 
-import "github.com/gogpu/gputypes"
-
 // EXT_sRGB's formats: textures and renderbuffers holding sRGB-encoded
 // bytes, which sampling decodes and drawing encodes.
 const (
@@ -31,12 +29,4 @@ func linearFormat(format uint32) uint32 {
 		return RGBA
 	}
 	return format
-}
-
-// format is the texture format t is made with.
-func (t *texture) format() gputypes.TextureFormat {
-	if t.srgb {
-		return gputypes.TextureFormatRGBA8UnormSrgb
-	}
-	return texFormat(t.typ)
 }

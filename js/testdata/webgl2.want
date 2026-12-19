@@ -1,0 +1,32 @@
+context: [object WebGL2RenderingContext] true false true function true 0
+strings: WebGL 2.0 (OpenGL ES 3.0 Chromium) / WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium) 0
+params: 2048 6 6 4 1029 1029 2048 72 0 1073741823 0
+offscreen: [object WebGL2RenderingContext]  true 0
+same canvas: true  0
+es3 draw: 32,32,64,255 223,223,64,255 0
+mrt: 36053 255,0,0,255 0,159,255,153 36065 36064 0
+clearBuffer: 128,64,0,255 1282 0
+texStorage immutable: true 1 1282 0
+uint target: 36053 37,42,7,200 0,0,0,0 1282 0
+usampler texelFetch: 37,42,7,200 37,42,7,200 0
+3d: 96,152,0,255 168,80,248,255 0
+3d linear: 29,219,0,255 101,147,248,255 0
+2d array: 40,50,60,255 40,50,60,255 0
+mipmap lod 1: 0,255,0,255 240,15,240,255 0
+mipmap lod 2: 0,255,0,255 240,15,240,255 0
+mipmap min filter: 40,215,40,255 200,55,200,255 0
+sampler object: 0,255,0,255 240,15,240,255 9728 0
+base level: 40,215,40,255 200,55,200,255 1 0
+rg8: 50,25,0,255 50,25,0,255 0
+row length: 20,70,0,255 20,70,0,255 0
+rgba16f: true 36053 -1.5,2.25,1000,0.125 0
+depth texture: 36053 0
+shadow: 0,0,0,255 255,0,0,255 0
+instanced mat4: 255,0,0,255 0,0,255,255 0,0,0,0 true 0
+int attribute: 96,159,0,255 0
+int attribute value: 0,80,0,255 0
+mat2x3 uvec2: 79,135,191,128 m=35685,u=36294 0
+blit: 1282 0,255,0,255 0,255,0,255 80,175,0,255 240,15,0,255 | 0,255,0,255 60,195,0,255 100,155,0,255 240,15,0,255 1282
+copyTexImage2D: 0 60,195,0,255 60,195,0,255 0
+buffers: 0,0,0,0,3,4,5,6 0
+errors: 1282 1282 1282 1282 0 1281 0

@@ -830,9 +830,9 @@ class OffscreenCanvas extends g.EventTarget {
 				c = new OffscreenCanvasRenderingContext2D(token, this, s.el, attrs);
 				contexts.set(s.el, c);
 			}
-		} else if (type === 'webgl') {
+		} else if (type === 'webgl' || type === 'webgl2') {
 			g.WebGLRenderingContext;
-			c = shared.webgl(s.el, attrs, this);
+			c = shared.webgl(s.el, attrs, this, type === 'webgl2');
 		} else if (type === 'webgpu') {
 			g.GPUCanvasContext;
 			c = shared.webgpu(s.el, this);
@@ -938,10 +938,10 @@ function getContext(canvas, type, attrs) {
 	if (placeholders.has(canvas))
 		throw new DOMException(fail('getContext', 'HTMLCanvasElement', 'Cannot get context from a canvas that has transferred its control to offscreen.'), 'InvalidStateError');
 	if (type === '2d') return gpuOf(canvas) ? null : contextFor(canvas, attrs);
-	if (type === 'webgl' || type === 'experimental-webgl') {
+	if (type === 'webgl' || type === 'experimental-webgl' || type === 'webgl2') {
 		if (contexts.has(canvas) || shared.webgpuOf?.(canvas)) return null;
 		g.WebGLRenderingContext;
-		return shared.webgl(canvas, attrs);
+		return shared.webgl(canvas, attrs, canvas, type === 'webgl2');
 	}
 	if (type === 'webgpu') {
 		if (contexts.has(canvas) || shared.webglOf?.(canvas)) return null;

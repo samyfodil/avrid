@@ -44,10 +44,17 @@ type preprocessor struct {
 // drops the groups of conditionals not taken and the macro directives,
 // and expands the macros, keeping the #version, #extension and #pragma
 // lines and the line count.
-func preprocess(text string) (string, error) {
+func preprocess(text string) (string, error) { return preprocessVersion(text, 100) }
+
+// preprocessVersion is preprocess for a shader of GLSL ES version, 100
+// or 300.
+func preprocessVersion(text string, version int) (string, error) {
 	pp := &preprocessor{macros: map[string]macro{}}
 	for k, v := range predefined {
 		pp.macros[k] = macro{body: v}
+	}
+	if version == 300 {
+		pp.macros["__VERSION__"] = macro{body: "300"}
 	}
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\\\n", "")
 	lines := strings.Split(text, "\n")
