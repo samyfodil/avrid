@@ -26,6 +26,7 @@ type source struct {
 	stmts                       []string // top-level statements, each with its terminator
 	attrs, varyings, uniforms   []decl
 	outputs                     []decl // a 3.00 fragment shader's
+	blocks                      []uniformBlock
 	usesFragCoord, usesFragData bool
 	es3                         bool
 	fragment                    bool
@@ -226,7 +227,7 @@ func parse(text string, fragment, es3 bool) (*source, error) {
 			if depth == 0 {
 				st := strings.TrimSpace(text[start : i+1])
 				// A struct declaration goes on to its declarators and ';'.
-				if !strings.HasPrefix(st, "struct") && !strings.HasPrefix(st, "uniform") {
+				if _, block := blockDef(st); !strings.HasPrefix(st, "struct") && !block {
 					s.stmts = append(s.stmts, st+"\n")
 					start = i + 1
 				}
@@ -341,6 +342,14 @@ func (s *source) statement3(st string) bool {
 
 func (s *source) statement(st string) error {
 	if s.es3 && s.statement3(st) {
+		return nil
+	}
+	if b, ok := blockDef(st); ok && s.es3 {
+		if strings.Contains(b.inst, "[") {
+			return fmt.Errorf("the uniform block %s is an array, which is not supported", b.name)
+		}
+		s.blocks = append(s.blocks, b)
+		s.stmts = append(s.stmts, st+"\n")
 		return nil
 	}
 	first, rest, _ := strings.Cut(st, " ")
@@ -697,6 +706,7 @@ type program struct {
 	structs       map[string][]decl // the fields of the shaders' structs
 	outputs       []decl            // a GLSL ES 3.00 fragment shader's, by location
 	outMask       uint32            // the locations the fragment shader writes
+	blocks        []block           // the vertex shader's uniform blocks, then those only the fragment shader declares
 	es3           bool
 }
 
@@ -708,6 +718,91 @@ func free(used map[int]bool, l, n int) bool {
 		}
 	}
 	return true
+}
+
+// A uniformBlock is a uniform block a shader declares: its name, its
+// instance name, if any, and its members.
+type uniformBlock struct {
+	name, inst string
+	members    []decl
+}
+
+// blockDef parses st as the declaration of a uniform block.
+func blockDef(st string) (uniformBlock, bool) {
+	_, _, storage, rest, ok := qualified(st)
+	if !ok || storage != "uniform" {
+		return uniformBlock{}, false
+	}
+	o, c := strings.IndexByte(rest, '{'), strings.LastIndexByte(rest, '}')
+	if o < 0 || c < o {
+		return uniformBlock{}, false
+	}
+	b := uniformBlock{name: strings.TrimSpace(rest[:o]), inst: strings.TrimSpace(rest[c+1:])}
+	for f := range strings.SplitSeq(rest[o+1:c], ";") {
+		if f = strings.TrimSpace(f); f != "" {
+			b.members = append(b.members, declarators(f)...)
+		}
+	}
+	return b, b.name != ""
+}
+
+// A block is a uniform block of a program: the stages that declare it,
+// by what instance name, and that use it, and the binding the bind group
+// holds it at, its data at the binding point point.
+type block struct {
+	name    string
+	members []decl
+	inst    [2]string
+	decl    [2]bool
+	refs    [2]bool
+	binding uint32
+	point   uint32
+}
+
+// key is the name naga binds b by in stage st.
+func (b *block) key(st int) string {
+	if b.inst[st] != "" {
+		return b.inst[st]
+	}
+	return b.name
+}
+
+func (b *block) active() bool { return b.refs[0] || b.refs[1] }
+
+// A blockMember is a member of a uniform block, as WebGL names it, with
+// its place in the block's std140 data.
+type blockMember struct {
+	name, typ                         string
+	size                              int
+	offset, arrayStride, matrixStride int
+}
+
+// layout is the members of b, those of its structs each on its own, and
+// the size of its data, which ends where its last member does.
+func (b *block) layout(structs map[string][]decl) (members []blockMember, size int) {
+	prefix := ""
+	if b.inst[0] != "" || b.inst[1] != "" {
+		prefix = b.name
+	}
+	structLayout(prefix, b.members, structs, func(name string, d decl, off int) {
+		m := blockMember{name: strings.TrimPrefix(name, "."), typ: d.typ, size: 1, offset: off}
+		if d.array != "" {
+			_, all := std140(d.typ, d.array, structs)
+			m.name += "[0]"
+			m.size = arrayLen(d.array)
+			m.arrayStride = all / m.size
+		}
+		if _, cols := elemSize(d.typ); cols > 1 {
+			m.matrixStride = 16
+		}
+		members = append(members, m)
+	})
+	off := 0
+	for _, f := range b.members {
+		align, n := std140(f.typ, f.array, structs)
+		off = (off+align-1)&^(align-1) + n
+	}
+	return members, off
 }
 
 // structDef parses st as the definition of a struct.
@@ -898,6 +993,29 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 			p.structs[name] = fields
 		}
 	}
+	for st, src := range [2]*source{vs, fs} {
+		var rest []string
+		for _, t := range src.stmts {
+			if _, ok := blockDef(t); !ok {
+				rest = append(rest, t)
+			}
+		}
+		ids := identifiers(rest)
+		for _, ub := range src.blocks {
+			i := slices.IndexFunc(p.blocks, func(b block) bool { return b.name == ub.name })
+			if i < 0 {
+				i = len(p.blocks)
+				p.blocks = append(p.blocks, block{name: ub.name, members: ub.members})
+			}
+			b := &p.blocks[i]
+			b.inst[st], b.decl[st] = ub.inst, true
+			if ub.inst != "" {
+				b.refs[st] = ids[ub.inst]
+			} else {
+				b.refs[st] = slices.ContainsFunc(ub.members, func(d decl) bool { return ids[d.name] })
+			}
+		}
+	}
 	for _, u := range append(append([]decl(nil), vs.uniforms...), fs.uniforms...) {
 		if isSamplerType(u.typ) && u.array != "" {
 			n, err := strconv.Atoi(strings.Trim(u.array, "[]"))
@@ -1036,11 +1154,22 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 	}
 	vstmts, vinit := moveInitializers(vs.stmts)
 	vstmts = insertIntoMain(vstmts, "gs_main", matInit.String()+vinit)
-	// gs_Y is -1 when drawing into a framebuffer, whose row 0 is the
-	// bottom one in GL and the top one in WebGPU.
-	vh.WriteString("uniform highp float gs_Y;\n")
+	// gs_V is the viewport's size. Chrome snaps vertices to 1/16 of a
+	// pixel, as SwiftShader does, which decides the edge pixels and samples
+	// of what it draws. Every image is drawn upside down, its row 0 the
+	// bottom one GL counts from.
+	vh.WriteString("uniform highp vec2 gs_V;\n")
 	vh.WriteString(builtins(vstmts))
-	vstmts = append(vstmts, "void main() {\n gs_main();\n gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n gl_Position.y *= gs_Y;\n}\n")
+	vstmts = append(vstmts, `void main() {
+ gs_main();
+ if (gl_Position.w > 0.0) {
+  highp vec2 gs_w = floor((gl_Position.xy / gl_Position.w * 0.5 + 0.5) * gs_V * 16.0 + 0.5) / 16.0;
+  gl_Position.xy = (gs_w / gs_V * 2.0 - 1.0) * gl_Position.w;
+ }
+ gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+ gl_Position.y = -gl_Position.y;
+}
+`)
 
 	fstmts, finit := moveInitializers(fs.stmts)
 	fh.WriteString(builtins(fstmts))

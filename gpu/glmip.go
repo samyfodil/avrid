@@ -275,6 +275,10 @@ func (g *GL) CopyTexImage(target uint32, level int, internal uint32, x, y, w, h 
 	if !g.checkLevel(t, level, w, h, 1) {
 		return
 	}
+	if g.Samples(g.readFB) > 0 {
+		g.fail(InvalidOperation)
+		return
+	}
 	px, f, ok := g.readRect(x, y, w, h)
 	if !ok {
 		return
@@ -301,6 +305,10 @@ func (g *GL) CopyTexSubImage(target uint32, level, x, y, z, rx, ry, w, h int) {
 	im := t.images[level][face]
 	if im.ifmt == 0 || x < 0 || y < 0 || z < 0 || w < 0 || h < 0 || x+w > im.w || y+h > im.h || z >= im.d {
 		g.fail(InvalidValue)
+		return
+	}
+	if g.Samples(g.readFB) > 0 {
+		g.fail(InvalidOperation)
 		return
 	}
 	px, f, ok := g.readRect(rx, ry, w, h)

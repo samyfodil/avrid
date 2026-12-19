@@ -162,6 +162,13 @@ func device() (*wgpu.Device, error) {
 	return d.dev, d.err
 }
 
+// SoftwareRasterizer is whether WebGL draws with gogpu's software
+// rasterizer.
+func SoftwareRasterizer() bool {
+	device()
+	return webGLDevice.backend == gputypes.BackendSoftware
+}
+
 // webgpuDevice is the device a page's WebGPU draws with: WebGL's, unless
 // that runs on the CPU while a GPU is there through Metal or Direct3D 12.
 func webgpuDevice() (*gpuDevice, error) {
@@ -351,6 +358,11 @@ func parseStage(p *program, st int, bindings map[string]ir.ResourceBinding, grou
 		rb[k] = v
 		sb[v] = ir.ResourceBinding{Group: v.Group, Binding: v.Binding + 1}
 	}
+	for _, b := range p.blocks {
+		if b.active() && b.decl[st] {
+			rb[b.key(st)] = ir.ResourceBinding{Group: 0, Binding: b.binding}
+		}
+	}
 	m, info, err := glsl.Parse(src, glsl.ParseOptions{Stage: [2]ir.ShaderStage{ir.StageVertex, ir.StageFragment}[st], ResourceBindings: rb, SamplerBindings: sb})
 	if err != nil {
 		var pe *glsl.ParseError
@@ -473,7 +485,7 @@ type linked struct {
 	pipes    map[string]*wgpu.RenderPipeline
 	samplers []*uniform
 	fragHAt  int
-	flipYAt  int
+	viewAt   int
 }
 
 type progObj struct {
@@ -493,10 +505,20 @@ type GL struct {
 
 	color     *wgpu.Texture
 	colorView *wgpu.TextureView
-	depth     *wgpu.Texture
-	depthView *wgpu.TextureView
-	staging   *wgpu.Buffer
-	stride    uint32
+	// msaa is the antialiased drawing buffer's multisampled color image,
+	// which every pass resolves into color.
+	msaa       *wgpu.Texture
+	msaaView   *wgpu.TextureView
+	samples    uint32
+	unresolved bool
+	resolver   *resolver
+	// msDepthOK is whether the device can make depth buffers of 4 samples,
+	// once msDepthKnown.
+	msDepthOK, msDepthKnown bool
+	depth                   *wgpu.Texture
+	depthView               *wgpu.TextureView
+	staging                 *wgpu.Buffer
+	stride                  uint32
 	// Dirty is set when the drawing buffer has changed since Present.
 	Dirty bool
 	fresh bool
@@ -523,6 +545,7 @@ type GL struct {
 	drawBuffersExt bool
 	samplerObjs    map[uint32]*samplerObj
 	bufBinds       map[uint32]uint32 // WebGL 2's other buffer targets
+	uniformBufs    [MaxUniformBufferBindings]bufferRange
 	vertexArrays   map[uint32]*vertexArray
 	vao            uint32 // the vertex array object bound, 0 for the default one
 
@@ -553,6 +576,7 @@ type GL struct {
 	samplers          map[samplerKey]*wgpu.Sampler
 	linear            map[gputypes.TextureFormat]bool
 	clr               *clearer
+	expander          *expander
 	idxScratch        *wgpu.Buffer
 	idxScratchSize    uint64
 	// vtxScratch hold the attributes a draw converts (repack).
@@ -629,17 +653,35 @@ func (g *GL) alloc() error {
 	var err error
 	g.color, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
 		MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatRGBA8Unorm,
-		Usage: gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc | gputypes.TextureUsageCopyDst})
+		Usage: gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc | gputypes.TextureUsageCopyDst | gputypes.TextureUsageTextureBinding})
 	if err != nil {
 		return err
 	}
 	if g.colorView, err = g.dev.CreateTextureView(g.color, nil); err != nil {
 		return err
 	}
+	// Chrome draws an antialiased drawing buffer with 4 samples, which it
+	// is here too where the device can have a depth buffer of 4 samples.
+	g.samples = 1
+	if g.attrs.Antialias && (!g.attrs.Depth || g.msDepth()) {
+		if g.msaa, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
+			MipLevelCount: 1, SampleCount: 4, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatRGBA8Unorm,
+			Usage: g.msaaUsage()}); err != nil {
+			return err
+		}
+		if g.msaaView, err = g.dev.CreateTextureView(g.msaa, nil); err != nil {
+			return err
+		}
+		g.samples = 4
+	}
 	if g.attrs.Depth {
+		usage := gputypes.TextureUsageRenderAttachment
+		if g.samples == 1 {
+			usage |= gputypes.TextureUsageCopySrc | gputypes.TextureUsageCopyDst
+		}
 		g.depth, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
-			MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatDepth32Float,
-			Usage: gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc | gputypes.TextureUsageCopyDst})
+			MipLevelCount: 1, SampleCount: g.samples, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatDepth32Float,
+			Usage: usage})
 		if err != nil {
 			return err
 		}
@@ -652,11 +694,12 @@ func (g *GL) alloc() error {
 }
 
 func (g *GL) release() {
-	for _, r := range []interface{ Release() }{g.colorView, g.color, g.depthView, g.depth, g.staging} {
+	for _, r := range []interface{ Release() }{g.colorView, g.color, g.msaaView, g.msaa, g.depthView, g.depth, g.staging} {
 		if r != nil && !isNil(r) {
 			r.Release()
 		}
 	}
+	g.msaaView, g.msaa, g.unresolved = nil, nil, false
 	g.colorView, g.color, g.depthView, g.depth, g.staging = nil, nil, nil, nil, nil
 }
 
@@ -695,6 +738,10 @@ func (g *GL) Close() {
 	g.blanks, g.samplers = nil, nil
 	g.clr.release()
 	g.clr = nil
+	g.expander.release()
+	g.expander = nil
+	g.resolver.release()
+	g.resolver = nil
 	g.framebuffers, g.renderbuffers, g.fb, g.rb, g.readFB = map[uint32]*framebuffer{}, map[uint32]*renderbuffer{}, 0, 0, 0
 	g.vertexArrays, g.vao = map[uint32]*vertexArray{0: {}}, 0
 	for _, p := range g.programs {
@@ -821,6 +868,11 @@ func (g *GL) DeleteBuffer(id uint32) {
 	if g.elemBuf == id {
 		g.elemBuf = 0
 	}
+	for i, r := range g.uniformBufs {
+		if r.buf == id {
+			g.uniformBufs[i] = bufferRange{}
+		}
+	}
 	for t, b := range g.bufBinds {
 		if b == id {
 			delete(g.bufBinds, t)
@@ -883,14 +935,16 @@ func (g *GL) BufferSubData(target uint32, offset int, data []byte) {
 }
 
 func (g *GL) gpuBuffer(b *buffer) (*wgpu.Buffer, error) {
-	n := (uint64(len(b.data)) + 3) &^ 3
-	n = max(n, 4)
+	// Rounded up to 16, the data of a uniform block bound in it at a
+	// multiple of 256 fits in it as its std140 struct.
+	n := (uint64(len(b.data)) + 15) &^ 15
+	n = max(n, 16)
 	if b.gpu == nil || b.size < n {
 		if b.gpu != nil {
 			b.gpu.Release()
 		}
 		var err error
-		b.gpu, err = g.dev.CreateBuffer(&wgpu.BufferDescriptor{Size: n, Usage: wgpu.BufferUsageVertex | wgpu.BufferUsageIndex | wgpu.BufferUsageCopyDst})
+		b.gpu, err = g.dev.CreateBuffer(&wgpu.BufferDescriptor{Size: n, Usage: wgpu.BufferUsageVertex | wgpu.BufferUsageIndex | wgpu.BufferUsageUniform | wgpu.BufferUsageCopyDst})
 		if err != nil {
 			return nil, err
 		}
@@ -1218,7 +1272,7 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &linked{program: p, byName: map[string]int{}, pipes: map[string]*wgpu.RenderPipeline{}, fragHAt: -1, flipYAt: -1}
+	l := &linked{program: p, byName: map[string]int{}, pipes: map[string]*wgpu.RenderPipeline{}, fragHAt: -1, viewAt: -1}
 	structOf := map[string][]int{}
 	for _, d := range p.uniforms {
 		if fields, ok := p.structs[d.typ]; ok {
@@ -1258,6 +1312,12 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 			nextBinding += 2
 		}
 	}
+	for i := range p.blocks {
+		if p.blocks[i].active() {
+			p.blocks[i].binding = nextBinding
+			nextBinding++
+		}
+	}
 	var entries []gputypes.BindGroupLayoutEntry
 	vis := [2]gputypes.ShaderStages{wgpu.ShaderStageVertex, wgpu.ShaderStageFragment}
 	l.bindings = bindings
@@ -1283,8 +1343,8 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 					l.fragHAt = int(mem.Offset)
 					continue
 				}
-				if mem.Name == "gs_Y" {
-					l.flipYAt = int(mem.Offset)
+				if mem.Name == "gs_V" {
+					l.viewAt = int(mem.Offset)
 					continue
 				}
 				if leaves, ok := structOf[mem.Name]; ok {
@@ -1334,6 +1394,19 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 			gputypes.BindGroupLayoutEntry{Binding: img.Binding, Visibility: v, Texture: &tl},
 			gputypes.BindGroupLayoutEntry{Binding: smp.Binding, Visibility: v, Sampler: &sl})
 		l.samplers = append(l.samplers, u)
+	}
+	for _, b := range p.blocks {
+		if !b.active() {
+			continue
+		}
+		v := gputypes.ShaderStages(0)
+		for st := range 2 {
+			if b.decl[st] {
+				v |= vis[st]
+			}
+		}
+		entries = append(entries, gputypes.BindGroupLayoutEntry{Binding: b.binding, Visibility: v,
+			Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform}})
 	}
 	l.entries = entries
 	if l.layout, err = g.dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Entries: entries}); err != nil {
@@ -1412,7 +1485,109 @@ func (g *GL) ActiveUniforms(p uint32) []Info {
 			out = append(out, Info{n, u.typ, u.count})
 		}
 	}
+	for _, b := range l.blocks {
+		if b.active() {
+			ms, _ := b.layout(l.structs)
+			for _, m := range ms {
+				out = append(out, Info{m.name, m.typ, m.size})
+			}
+		}
+	}
 	return out
+}
+
+// A UniformLayout is where an active uniform is: its uniform block's
+// index, -1 for none, and its offset, array stride and matrix stride in
+// the block's data, -1 for none.
+type UniformLayout struct{ Block, Offset, ArrayStride, MatrixStride int }
+
+// UniformLayouts are the layouts of program p's active uniforms, in the
+// order of ActiveUniforms.
+func (g *GL) UniformLayouts(p uint32) []UniformLayout {
+	l := g.linkedOf(p)
+	if l == nil {
+		return nil
+	}
+	plain := len(g.ActiveUniforms(p))
+	var blocks []UniformLayout
+	i := 0
+	for _, b := range l.blocks {
+		if !b.active() {
+			continue
+		}
+		ms, _ := b.layout(l.structs)
+		for _, m := range ms {
+			blocks = append(blocks, UniformLayout{i, m.offset, m.arrayStride, m.matrixStride})
+		}
+		i++
+	}
+	out := make([]UniformLayout, plain-len(blocks), plain)
+	for k := range out {
+		out[k] = UniformLayout{-1, -1, -1, -1}
+	}
+	return append(out, blocks...)
+}
+
+// A BlockInfo is an active uniform block of a program: its name, the
+// size of its data, its binding point, whether each stage uses it, and
+// the indices of its uniforms among the program's active uniforms.
+type BlockInfo struct {
+	Name             string
+	Size             int
+	Binding          int
+	Vertex, Fragment bool
+	Uniforms         []int
+}
+
+// UniformBlocks are program p's active uniform blocks.
+func (g *GL) UniformBlocks(p uint32) []BlockInfo {
+	l := g.linkedOf(p)
+	if l == nil {
+		return nil
+	}
+	at := len(g.ActiveUniforms(p))
+	var out []BlockInfo
+	for _, b := range l.blocks {
+		if b.active() {
+			ms, size := b.layout(l.structs)
+			out = append(out, BlockInfo{Name: b.name, Size: size, Binding: int(b.point), Vertex: b.refs[0], Fragment: b.refs[1]})
+			for range ms {
+				out[len(out)-1].Uniforms = append(out[len(out)-1].Uniforms, 0)
+			}
+		}
+	}
+	for i := len(out) - 1; i >= 0; i-- {
+		at -= len(out[i].Uniforms)
+		for k := range out[i].Uniforms {
+			out[i].Uniforms[k] = at + k
+		}
+	}
+	return out
+}
+
+// UniformBlockBinding has active uniform block i of program p take its
+// data from binding point point.
+func (g *GL) UniformBlockBinding(p uint32, i, point int) {
+	l := g.linkedOf(p)
+	if l == nil {
+		g.fail(InvalidOperation)
+		return
+	}
+	if point < 0 || point >= MaxUniformBufferBindings || i < 0 {
+		g.fail(InvalidValue)
+		return
+	}
+	for k := range l.blocks {
+		if !l.blocks[k].active() {
+			continue
+		}
+		if i == 0 {
+			l.blocks[k].point = uint32(point)
+			return
+		}
+		i--
+	}
+	g.fail(InvalidValue)
 }
 
 // UniformLocation is the uniform name of program p names, as its index
@@ -1646,9 +1821,17 @@ func (g *GL) pass(enc *wgpu.CommandEncoder, t target, clearColor, clearDepth boo
 				cc[i] = clamp01(v)
 			}
 		}
-		desc.ColorAttachments = append(desc.ColorAttachments, wgpu.RenderPassColorAttachment{View: c.view,
+		a := wgpu.RenderPassColorAttachment{View: c.view,
 			LoadOp: load(clearColor), StoreOp: gputypes.StoreOpStore,
-			ClearValue: gputypes.Color{R: float64(cc[0]), G: float64(cc[1]), B: float64(cc[2]), A: float64(cc[3])}})
+			ClearValue: gputypes.Color{R: float64(cc[0]), G: float64(cc[1]), B: float64(cc[2]), A: float64(cc[3])}}
+		if c.msaa != nil && t.samples > 1 {
+			if g.shaderResolve() && c.unresolved != nil {
+				a.View, *c.unresolved = c.msaa, true
+			} else {
+				a.View, a.ResolveTarget = c.msaa, c.view
+			}
+		}
+		desc.ColorAttachments = append(desc.ColorAttachments, a)
 	}
 	if t.depth != nil {
 		a := &wgpu.RenderPassDepthStencilAttachment{View: t.depth,
@@ -1761,6 +1944,30 @@ func (g *GL) Draw(mode uint32, first, count int, indexed bool, typ uint32, insta
 }
 
 func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bool, typ uint32, instances int) error {
+	var blockEntries []wgpu.BindGroupEntry
+	for _, b := range l.blocks {
+		if !b.active() {
+			continue
+		}
+		r := g.uniformBufs[b.point]
+		buf := g.buffers[r.buf]
+		_, size := b.layout(l.structs)
+		if buf == nil {
+			return errors.New("no uniform buffer")
+		}
+		have := len(buf.data) - r.offset
+		if r.size > 0 {
+			have = min(have, r.size)
+		}
+		if have < size {
+			return errors.New("uniform buffer too small")
+		}
+		gb, err := g.gpuBuffer(buf)
+		if err != nil {
+			return err
+		}
+		blockEntries = append(blockEntries, wgpu.BindGroupEntry{Binding: b.binding, Buffer: gb, Offset: uint64(r.offset), Size: uint64((size + 15) &^ 15)})
+	}
 	var indices []byte
 	indexFormat := gputypes.IndexFormatUint16
 	if indexed {
@@ -1826,7 +2033,8 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 	}
 
 	var key strings.Builder
-	fmt.Fprintf(&key, "%d|", topo)
+	a2c := g.caps[SampleAlpha] && t.samples > 1
+	fmt.Fprintf(&key, "%d|%d|%v|", topo, t.samples, a2c)
 	var layouts []gputypes.VertexBufferLayout
 	type vb struct {
 		buf    *wgpu.Buffer
@@ -2049,8 +2257,8 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			targets = append(targets, ct)
 		}
 		prim := gputypes.PrimitiveState{Topology: topo, FrontFace: gputypes.FrontFaceCCW, CullMode: gputypes.CullModeNone}
-		// Drawn upside down, a framebuffer's triangles wind the other way.
-		if (g.frontFace == CW) != t.fbo {
+		// Drawn upside down, triangles wind the other way.
+		if g.frontFace != CW {
 			prim.FrontFace = gputypes.FrontFaceCW
 		}
 		if g.caps[CullFace] {
@@ -2067,7 +2275,9 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 				prim.StripIndexFormat = &f
 			}
 		}
-		desc := &wgpu.RenderPipelineDescriptor{Layout: v.pl, Primitive: prim,
+		ms := multisample(t)
+		ms.AlphaToCoverageEnabled = a2c
+		desc := &wgpu.RenderPipelineDescriptor{Layout: v.pl, Primitive: prim, Multisample: ms,
 			Vertex:   wgpu.VertexState{Module: v.mod[0], EntryPoint: "main", Buffers: layouts},
 			Fragment: &wgpu.FragmentState{Module: v.mod[1], EntryPoint: "main", Targets: targets}}
 		if t.depth != nil {
@@ -2078,23 +2288,27 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			}
 		}
 		var err error
-		if pipe, err = g.dev.CreateRenderPipeline(desc); err != nil {
+		pipe, err = g.dev.CreateRenderPipeline(desc)
+		if err != nil && a2c {
+			// gogpu's software rasterizer has no alpha to coverage.
+			desc.Multisample.AlphaToCoverageEnabled = false
+			pipe, err = g.dev.CreateRenderPipeline(desc)
+		}
+		if err != nil {
 			return err
 		}
 		l.pipes[key.String()] = pipe
 	}
 
-	fragH, flipY := [2]float32{float32(t.h), -1}, float32(1)
-	if t.fbo {
-		fragH, flipY = [2]float32{0, 1}, -1
-	}
+	fragH := [2]float32{0, 1}
 	if l.fragHAt >= 0 && l.block[1] != nil {
 		binary.LittleEndian.PutUint32(l.block[1].data[l.fragHAt:], math.Float32bits(fragH[0]))
 		binary.LittleEndian.PutUint32(l.block[1].data[l.fragHAt+4:], math.Float32bits(fragH[1]))
 		l.block[1].dirty = true
 	}
-	if l.flipYAt >= 0 && l.block[0] != nil {
-		binary.LittleEndian.PutUint32(l.block[0].data[l.flipYAt:], math.Float32bits(flipY))
+	if l.viewAt >= 0 && l.block[0] != nil {
+		binary.LittleEndian.PutUint32(l.block[0].data[l.viewAt:], math.Float32bits(float32(max(g.viewport[2], 1))))
+		binary.LittleEndian.PutUint32(l.block[0].data[l.viewAt+4:], math.Float32bits(float32(max(g.viewport[3], 1))))
 		l.block[0].dirty = true
 	}
 	var entries []wgpu.BindGroupEntry
@@ -2107,6 +2321,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			entries = append(entries, wgpu.BindGroupEntry{Binding: b.binding, Buffer: b.buf, Size: uint64(b.size)})
 		}
 	}
+	entries = append(entries, blockEntries...)
 	var split []wgpu.BindGroupEntry
 	for i, u := range l.samplers {
 		_, kind := samplerInfo(u.typ)
@@ -2161,12 +2376,11 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 	if err != nil {
 		return err
 	}
-	// GL counts the viewport's y up from the bottom row, the drawing
-	// buffer's last row and a framebuffer's first.
-	vx, vy, vw, vh := g.viewport[0], t.h-g.viewport[1]-g.viewport[3], g.viewport[2], g.viewport[3]
-	if t.fbo {
-		vy = g.viewport[1]
-	}
+	// GL counts the viewport's y up from the bottom row, which is every
+	// image's first, the drawing buffer's too: drawn upside down, as
+	// framebuffers are, it is rasterized as Chrome's is, its samples where
+	// Chrome's are.
+	vx, vy, vw, vh := g.viewport[0], g.viewport[1], g.viewport[2], g.viewport[3]
 	p.SetViewport(gputypes.Viewport{X: float32(vx), Y: float32(vy), Width: float32(max(vw, 1)), Height: float32(max(vh, 1)), MinDepth: 0, MaxDepth: 1})
 	if g.caps[ScissorTest] {
 		r, ok := g.scissorRect(t)
@@ -2225,15 +2439,32 @@ func (g *GL) readback() ([]byte, error) {
 		return nil, err
 	}
 	if g.fresh {
-		t := target{colors: []*colorTarget{{view: g.colorView, tex: g.color, format: gputypes.TextureFormatRGBA8Unorm}},
-			depth: g.depthView, depthFormat: gputypes.TextureFormatDepth32Float}
+		t := target{colors: []*colorTarget{g.defaultColor()}, depth: g.depthView, depthFormat: gputypes.TextureFormatDepth32Float, samples: g.samples}
 		p, err := g.pass(enc, t, true, true)
 		if err != nil {
 			return nil, err
 		}
 		p.End()
+		g.submit(enc)
+		if enc, err = g.dev.CreateCommandEncoder(nil); err != nil {
+			return nil, err
+		}
 	}
-	return readTexture(g.dev, enc, g.color, g.staging, g.stride, g.W, g.H)
+	if err := g.resolve(g.defaultColor()); err != nil {
+		return nil, err
+	}
+	px, err := readTexture(g.dev, enc, g.color, g.staging, g.stride, g.W, g.H)
+	if err != nil {
+		return nil, err
+	}
+	row := make([]byte, g.stride)
+	for y := range g.H / 2 {
+		a, b := px[y*int(g.stride):(y+1)*int(g.stride)], px[(g.H-1-y)*int(g.stride):(g.H-y)*int(g.stride)]
+		copy(row, a)
+		copy(a, b)
+		copy(b, row)
+	}
+	return px, nil
 }
 
 // readTexture runs enc with a copy of the w×h texture t into staging

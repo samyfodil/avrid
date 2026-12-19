@@ -190,11 +190,12 @@ an empty client rect, and an input's `labels` leaves out the label it is in. Ite
 declaration `getComputedStyle` returns throws.
 
 WebGL 2 contexts take GLSL ES 3.00 shaders, multiple render targets, integer, float, 3D and array
-textures, immutable storage, sampler objects, instancing, vertex arrays, blits and `clearBuffer`,
-but have no uniform blocks (`getUniformBlockIndex` gives `INVALID_INDEX`), no transform feedback,
-and no pixel buffer reads. Their queries count draws rather than samples, and a fence is signaled
-once the task that made it ends. Nothing is multisampled: an `antialias` drawing buffer and a
-multisampled renderbuffer hold one sample per pixel, so edges are not antialiased as Chrome's are.
+textures, immutable storage, sampler objects, instancing, vertex arrays, uniform blocks, blits and
+`clearBuffer`, but no arrays of uniform blocks, no `row_major` matrices in them, no transform
+feedback, and no pixel buffer reads. Their queries count draws rather than samples, and a fence is signaled
+once the task that made it ends. An `antialias` drawing buffer and multisampled renderbuffers hold
+4 samples, placed and resolved as Chrome's are; on gogpu's software rasterizer resolves round to
+nearest, one level off Chrome's where a pixel is half covered, and alpha to coverage is ignored.
 Cube maps sample, but framebuffers draw into 2D textures, layers of 3D and array textures, and
 renderbuffers only, not into a face of a cube map, and stencil tests do nothing.
 `OES_texture_float_linear` is offered only where the GPU backend can filter 32-bit floats, which

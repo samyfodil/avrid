@@ -77,6 +77,39 @@ func (g *GL) CopyBufferSubData(rt, wt uint32, ro, wo, size int) {
 	w.sync = true
 }
 
+// MaxUniformBufferBindings is how many uniform buffer binding points a
+// WebGL 2 context has, as Chrome reports.
+const MaxUniformBufferBindings = 72
+
+// A bufferRange is what an indexed buffer binding point holds: a buffer
+// and the range of it from offset, size bytes, or all of it if size is 0.
+type bufferRange struct {
+	buf          uint32
+	offset, size int
+}
+
+// BindBufferRange binds the range of buffer id from offset, size bytes, or
+// all of it if size is 0, to binding point i of target, and to target.
+func (g *GL) BindBufferRange(target uint32, i int, id uint32, offset, size int) {
+	switch target {
+	case UniformBuffer:
+		if i < 0 || i >= MaxUniformBufferBindings || offset < 0 || size < 0 || offset%256 != 0 {
+			g.fail(InvalidValue)
+			return
+		}
+		g.uniformBufs[i] = bufferRange{id, offset, size}
+	case TransformFeedbackBuffer:
+		if i < 0 || i >= 4 || offset < 0 || size < 0 || offset%4 != 0 {
+			g.fail(InvalidValue)
+			return
+		}
+	default:
+		g.fail(InvalidEnum)
+		return
+	}
+	g.BindBuffer(target, id)
+}
+
 // EnableColorBufferFloat makes the float formats color-renderable, as
 // EXT_color_buffer_float does.
 func (g *GL) EnableColorBufferFloat() { g.colorBufferFloat = true }
@@ -170,20 +203,16 @@ func (g *GL) writeColor(c *colorTarget, fbo bool, x, y, w, h int, px []texel) {
 	size := texelSize(c.format)
 	data := make([]byte, w*h*size)
 	for r := range h {
-		row := r
-		if !fbo {
-			row = h - 1 - r
-		}
 		for col := range w {
-			writeTexel(data[(row*w+col)*size:], c.format, px[r*w+col])
+			writeTexel(data[(r*w+col)*size:], c.format, px[r*w+col])
 		}
-	}
-	if !fbo {
-		y = g.H - y - h
 	}
 	g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: c.tex, MipLevel: uint32(c.level), Origin: wgpu.Origin3D{X: uint32(x), Y: uint32(y), Z: uint32(c.layer)}}, data,
 		&wgpu.ImageDataLayout{BytesPerRow: uint32(w * size), RowsPerImage: uint32(h)},
 		&wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1})
+	if c.msaa != nil && g.expand(c, x, y, w, h) != nil {
+		g.fail(OutOfMemory)
+	}
 	if !fbo {
 		g.Dirty = true
 	}
@@ -232,7 +261,7 @@ func (g *GL) BlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1 int, mask, f
 	// An antialiased drawing buffer is multisampled: blits may not draw
 	// into it, and those from it must keep its size; and a framebuffer
 	// may not blit into itself.
-	if g.fb == 0 && g.attrs.Antialias || g.readFB == 0 && g.attrs.Antialias && (abs(sx1-sx0) != abs(dx1-dx0) || abs(sy1-sy0) != abs(dy1-dy0)) ||
+	if g.Samples(g.fb) > 0 || g.Samples(g.readFB) > 0 && (abs(sx1-sx0) != abs(dx1-dx0) || abs(sy1-sy0) != abs(dy1-dy0)) ||
 		g.fb == g.readFB && g.fb != 0 {
 		g.fail(InvalidOperation)
 		return
@@ -444,6 +473,9 @@ func (g *GL) ClearBuffer(buffer uint32, i int, kind fmtKind, f [4]float32, iv [4
 
 // readColorRect reads w×h texels at x, y of c, bottom row first.
 func (g *GL) readColorRect(c *colorTarget, fbo bool, x, y, w, h int) ([]texel, error) {
+	if err := g.resolve(c); err != nil {
+		return nil, err
+	}
 	tw, th := g.W, g.H
 	if fbo {
 		tw, th = g.attachmentSize(c)
@@ -455,9 +487,6 @@ func (g *GL) readColorRect(c *colorTarget, fbo bool, x, y, w, h int) ([]texel, e
 	out := make([]texel, w*h)
 	for r := range h {
 		sy := y + r
-		if !fbo {
-			sy = th - 1 - sy
-		}
 		for col := range w {
 			out[r*w+col] = all[sy*tw+x+col]
 		}

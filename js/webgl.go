@@ -299,6 +299,24 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 				return r.val([]any{us[i].Name, us[i].Type, us[i].Size}), nil
 			}
 			return r.val(nil), nil
+		case "samples":
+			return r.val(g.Samples(g.DrawFramebuffer())), nil
+		case "uniformLayouts":
+			var out [][]int
+			for _, l := range g.UniformLayouts(u(a(0))) {
+				out = append(out, []int{l.Block, l.Offset, l.ArrayStride, l.MatrixStride})
+			}
+			return r.val(out), nil
+		case "uniformBlocks":
+			var out [][]any
+			for _, b := range g.UniformBlocks(u(a(0))) {
+				out = append(out, []any{b.Name, b.Size, b.Binding, b.Vertex, b.Fragment, b.Uniforms})
+			}
+			return r.val(out), nil
+		case "uniformBlockBinding":
+			g.UniformBlockBinding(u(a(0)), n(a(1)), n(a(2)))
+		case "bindBufferRange":
+			g.BindBufferRange(u(a(0)), n(a(1)), u(a(2)), n(a(3)), n(a(4)))
 		case "uniformLocation":
 			i, e, ok := g.UniformLocation(u(a(0)), str(a(1)))
 			if !ok {

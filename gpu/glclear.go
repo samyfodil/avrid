@@ -101,7 +101,7 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 		}
 	}
 	depth := mask&DepthBufferBit != 0 && t.depth != nil
-	key := fmt.Sprint(write, t.depth != nil, t.depthFormat, depth)
+	key := fmt.Sprint(write, t.depth != nil, t.depthFormat, depth, t.samples)
 	for _, ct := range t.colors {
 		if ct == nil {
 			key += ",-"
@@ -118,7 +118,7 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 			}
 			c.mods[len(t.colors)] = mod
 		}
-		desc := &wgpu.RenderPipelineDescriptor{Layout: c.pl,
+		desc := &wgpu.RenderPipelineDescriptor{Layout: c.pl, Multisample: multisample(t),
 			Primitive: gputypes.PrimitiveState{Topology: gputypes.PrimitiveTopologyTriangleList, CullMode: gputypes.CullModeNone},
 			Vertex:    wgpu.VertexState{Module: mod, EntryPoint: "vs"}}
 		if t.hasColor() {
@@ -174,17 +174,262 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 }
 
 // scissorRect is the scissor box in t, false if it holds no pixel. GL
-// counts its y up from the bottom row, the drawing buffer's last row and
-// a framebuffer's first.
+// counts its y up from the bottom row, which is every image's first.
 func (g *GL) scissorRect(t target) (gputypes.ScissorRect, bool) {
-	sy := t.h - g.scissor[1] - g.scissor[3]
-	if t.fbo {
-		sy = g.scissor[1]
-	}
+	sy := g.scissor[1]
 	x0, y0 := max(g.scissor[0], 0), max(sy, 0)
 	x1, y1 := min(g.scissor[0]+g.scissor[2], t.w), min(sy+g.scissor[3], t.h)
 	if x1 <= x0 || y1 <= y0 {
 		return gputypes.ScissorRect{}, false
 	}
 	return gputypes.ScissorRect{X: uint32(x0), Y: uint32(y0), Width: uint32(x1 - x0), Height: uint32(y1 - y0)}, true
+}
+
+// multisample is the multisample state of pipelines drawing into t.
+func multisample(t target) gputypes.MultisampleState {
+	return gputypes.MultisampleState{Count: max(t.samples, 1), Mask: ^uint64(0)}
+}
+
+const expandWGSL = `@group(0) @binding(0) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+	return vec4<f32>(p, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+	return textureLoad(t, vec2<i32>(p.xy), 0);
+}
+`
+
+// An expander copies what was written into the single-sample image of a
+// multisampled color image into each of its samples.
+type expander struct {
+	mod    *wgpu.ShaderModule
+	layout *wgpu.BindGroupLayout
+	pl     *wgpu.PipelineLayout
+	pipes  map[gputypes.TextureFormat]*wgpu.RenderPipeline
+}
+
+func (e *expander) release() {
+	if e == nil {
+		return
+	}
+	for _, p := range e.pipes {
+		p.Release()
+	}
+	e.pl.Release()
+	e.layout.Release()
+	e.mod.Release()
+}
+
+// expand copies the w×h texels at x, y, rows counted from the top, of the
+// image of c into the samples of its multisampled image.
+func (g *GL) expand(c *colorTarget, x, y, w, h int) error {
+	e := g.expander
+	if e == nil {
+		e = &expander{pipes: map[gputypes.TextureFormat]*wgpu.RenderPipeline{}}
+		var err error
+		if e.mod, err = g.dev.CreateShaderModule(&wgpu.ShaderModuleDescriptor{WGSL: expandWGSL}); err != nil {
+			return err
+		}
+		if e.layout, err = g.dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Entries: []gputypes.BindGroupLayoutEntry{{Binding: 0,
+			Visibility: wgpu.ShaderStageFragment, Texture: &gputypes.TextureBindingLayout{SampleType: gputypes.TextureSampleTypeUnfilterableFloat,
+				ViewDimension: gputypes.TextureViewDimension2D}}}}); err != nil {
+			return err
+		}
+		if e.pl, err = g.dev.CreatePipelineLayout(&wgpu.PipelineLayoutDescriptor{BindGroupLayouts: []*wgpu.BindGroupLayout{e.layout}}); err != nil {
+			return err
+		}
+		g.expander = e
+	}
+	pipe := e.pipes[c.format]
+	if pipe == nil {
+		var err error
+		if pipe, err = g.dev.CreateRenderPipeline(&wgpu.RenderPipelineDescriptor{Layout: e.pl,
+			Multisample: gputypes.MultisampleState{Count: 4, Mask: ^uint64(0)},
+			Primitive:   gputypes.PrimitiveState{Topology: gputypes.PrimitiveTopologyTriangleList, CullMode: gputypes.CullModeNone},
+			Vertex:      wgpu.VertexState{Module: e.mod, EntryPoint: "vs"},
+			Fragment: &wgpu.FragmentState{Module: e.mod, EntryPoint: "fs",
+				Targets: []gputypes.ColorTargetState{{Format: c.format, WriteMask: gputypes.ColorWriteMaskAll}}}}); err != nil {
+			return err
+		}
+		e.pipes[c.format] = pipe
+	}
+	bg, err := g.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: e.layout, Entries: []wgpu.BindGroupEntry{{Binding: 0, TextureView: c.view}}})
+	if err != nil {
+		return err
+	}
+	defer bg.Release()
+	enc, err := g.dev.CreateCommandEncoder(nil)
+	if err != nil {
+		return err
+	}
+	p, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{ColorAttachments: []wgpu.RenderPassColorAttachment{{View: c.msaa,
+		LoadOp: gputypes.LoadOpLoad, StoreOp: gputypes.StoreOpStore}}})
+	if err != nil {
+		return err
+	}
+	p.SetPipeline(pipe)
+	p.SetBindGroup(0, bg, nil)
+	p.SetScissorRect(gputypes.ScissorRect{X: uint32(x), Y: uint32(y), Width: uint32(w), Height: uint32(h)})
+	p.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
+	p.End()
+	g.submit(enc)
+	return nil
+}
+
+// resolveWGSL averages the 4 samples of a pixel as SwiftShader, which
+// Chrome draws WebGL with here, does: two pairs, then the pair of their
+// averages, each average of 8-bit values rounded up. Formats of more
+// bits are averaged as they are.
+func resolveWGSL(bytes bool) string {
+	avg := `fn avg(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> { return (a + b) * 0.5; }
+fn q(c: vec4<f32>) -> vec4<f32> { return c; }
+fn out(c: vec4<f32>) -> vec4<f32> { return c; }
+`
+	if bytes {
+		avg = `fn avg(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> { return floor((a + b + 1.0) * 0.5); }
+fn q(c: vec4<f32>) -> vec4<f32> { return round(clamp(c, vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0); }
+fn out(c: vec4<f32>) -> vec4<f32> { return c / 255.0; }
+`
+	}
+	return `@group(0) @binding(0) var t: texture_multisampled_2d<f32>;
+` + avg + `@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+	return vec4<f32>(p, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+	let i = vec2<i32>(p.xy);
+	let a = avg(q(textureLoad(t, i, 0)), q(textureLoad(t, i, 1)));
+	let b = avg(q(textureLoad(t, i, 2)), q(textureLoad(t, i, 3)));
+	return out(avg(a, b));
+}
+`
+}
+
+// A resolver resolves multisampled images as Chrome does, on devices
+// whose shaders can read their samples: gogpu's software rasterizer
+// cannot, and resolves them itself, rounding to nearest.
+type resolver struct {
+	ok     bool
+	mods   [2]*wgpu.ShaderModule
+	layout *wgpu.BindGroupLayout
+	pl     *wgpu.PipelineLayout
+	pipes  map[gputypes.TextureFormat]*wgpu.RenderPipeline
+}
+
+func (r *resolver) release() {
+	if r == nil || !r.ok {
+		return
+	}
+	for _, p := range r.pipes {
+		p.Release()
+	}
+	r.pl.Release()
+	r.layout.Release()
+	for _, m := range r.mods {
+		m.Release()
+	}
+}
+
+// bytesFormat is whether f has 8-bit normalized channels.
+func bytesFormat(f gputypes.TextureFormat) bool {
+	switch f {
+	case gputypes.TextureFormatRGBA8Unorm, gputypes.TextureFormatRGBA8UnormSrgb, gputypes.TextureFormatBGRA8Unorm,
+		gputypes.TextureFormatR8Unorm, gputypes.TextureFormatRG8Unorm:
+		return true
+	}
+	return false
+}
+
+func (r *resolver) pipe(g *GL, f gputypes.TextureFormat) (*wgpu.RenderPipeline, error) {
+	if p := r.pipes[f]; p != nil {
+		return p, nil
+	}
+	mod := r.mods[0]
+	if bytesFormat(f) {
+		mod = r.mods[1]
+	}
+	p, err := g.dev.CreateRenderPipeline(&wgpu.RenderPipelineDescriptor{Layout: r.pl,
+		Primitive: gputypes.PrimitiveState{Topology: gputypes.PrimitiveTopologyTriangleList, CullMode: gputypes.CullModeNone},
+		Vertex:    wgpu.VertexState{Module: mod, EntryPoint: "vs"},
+		Fragment: &wgpu.FragmentState{Module: mod, EntryPoint: "fs",
+			Targets: []gputypes.ColorTargetState{{Format: f, WriteMask: gputypes.ColorWriteMaskAll}}}})
+	if err != nil {
+		return nil, err
+	}
+	r.pipes[f] = p
+	return p, nil
+}
+
+// shaderResolve is whether multisampled images are resolved by the
+// resolver rather than by the passes drawing into them.
+func (g *GL) shaderResolve() bool {
+	if g.resolver != nil {
+		return g.resolver.ok
+	}
+	r := &resolver{pipes: map[gputypes.TextureFormat]*wgpu.RenderPipeline{}}
+	g.resolver = r
+	if webGLDevice.backend == gputypes.BackendSoftware {
+		return false
+	}
+	var err error
+	for i, bytes := range [2]bool{false, true} {
+		if r.mods[i], err = g.dev.CreateShaderModule(&wgpu.ShaderModuleDescriptor{WGSL: resolveWGSL(bytes)}); err != nil {
+			return false
+		}
+	}
+	if r.layout, err = g.dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Entries: []gputypes.BindGroupLayoutEntry{{Binding: 0,
+		Visibility: wgpu.ShaderStageFragment, Texture: &gputypes.TextureBindingLayout{SampleType: gputypes.TextureSampleTypeUnfilterableFloat,
+			ViewDimension: gputypes.TextureViewDimension2D, Multisampled: true}}}}); err != nil {
+		return false
+	}
+	if r.pl, err = g.dev.CreatePipelineLayout(&wgpu.PipelineLayoutDescriptor{BindGroupLayouts: []*wgpu.BindGroupLayout{r.layout}}); err != nil {
+		return false
+	}
+	if _, err = r.pipe(g, gputypes.TextureFormatRGBA8Unorm); err != nil {
+		return false
+	}
+	r.ok = true
+	return true
+}
+
+// msaaUsage is the usage of multisampled color images.
+func (g *GL) msaaUsage() gputypes.TextureUsage {
+	if g.shaderResolve() {
+		return gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageTextureBinding
+	}
+	return gputypes.TextureUsageRenderAttachment
+}
+
+// resolve resolves c's multisampled image into its image if drawn into
+// since it was last.
+func (g *GL) resolve(c *colorTarget) error {
+	if c == nil || c.unresolved == nil || !*c.unresolved || c.msaa == nil {
+		return nil
+	}
+	*c.unresolved = false
+	pipe, err := g.resolver.pipe(g, c.format)
+	if err != nil {
+		return err
+	}
+	bg, err := g.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: g.resolver.layout, Entries: []wgpu.BindGroupEntry{{Binding: 0, TextureView: c.msaa}}})
+	if err != nil {
+		return err
+	}
+	defer bg.Release()
+	enc, err := g.dev.CreateCommandEncoder(nil)
+	if err != nil {
+		return err
+	}
+	p, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{ColorAttachments: []wgpu.RenderPassColorAttachment{{View: c.view,
+		LoadOp: gputypes.LoadOpClear, StoreOp: gputypes.StoreOpStore}}})
+	if err != nil {
+		return err
+	}
+	p.SetPipeline(pipe)
+	p.SetBindGroup(0, bg, nil)
+	p.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
+	p.End()
+	g.submit(enc)
+	return nil
 }

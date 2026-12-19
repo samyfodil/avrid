@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samyfodil/avrid/gpu"
 	"github.com/samyfodil/avrid/page"
 	wjs "github.com/samyfodil/warp/js"
 )
@@ -3352,3 +3353,16 @@ func TestWebkitMedia(t *testing.T) { chromePage(t, "webkitmedia") }
 func TestOverflowPair(t *testing.T) { chromePage(t, "overflowpair") }
 
 func TestWebGL2(t *testing.T) { chromePage(t, "webgl2") }
+
+func TestWebGL2UniformBlocks(t *testing.T) { chromePage(t, "webgl2ubo") }
+
+// TestWebGLMultisample: an antialiased drawing buffer and multisampled
+// renderbuffers are drawn with 4 samples and resolved as Chrome's are.
+func TestWebGLMultisample(t *testing.T) {
+	chromePage(t, "webgl2msaa")
+	// gogpu's software rasterizer rounds resolves to nearest and has no
+	// alpha to coverage.
+	if !gpu.SoftwareRasterizer() {
+		chromePage(t, "webgl2msaaround")
+	}
+}

@@ -1,0 +1,15 @@
+indices: 0 2 1 4294967295 3 0
+names: Camera Shared Material 0
+block params: 0,80,3,true,false/1.2.3 0,8,1,true,false/4 0,124,5,false,true/5.6.7.8.9 0
+uniforms: 10 plain:5126:1 Camera.proj:35676:1 Camera.tint:35665:1 Camera.scale:5126:1 shift:35664:1 Material.color:35666:1 Material.arr[0]:5126:3 Material.m:35675:1 Material.iv:35667:1 Material.flag:35670:1 0
+offsets: -1,0,0,0,1,2,2,2,2,2 | -1,0,64,76,0,0,16,64,112,120 | -1,0,0,0,0,0,16,0,0,0 | -1,16,0,0,0,0,0,16,0,0 | false,false,false,false,false,false,false,false,false,false 0
+getUniformIndices: 4294967295,3,4294967295,6,7,4,0,4294967295 0
+draw unbound:  1282
+bindings: 1,0,3 0
+draw: 238,99,49,191 0
+indexed: true 512 128 0 0
+update: 187,73,37,191 0
+shifted: 0,0,0,0 0
+too small: 1282 0
+bad offset: 1281 [object WebGLBuffer] 0
+bad binding: 1281 1281

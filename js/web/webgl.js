@@ -992,8 +992,8 @@ class WebGL2RenderingContext {
 		case E.MAX_FRAGMENT_UNIFORM_VECTORS: return 4096;
 		case E.MAX_CUBE_MAP_TEXTURE_SIZE: return 16384;
 		case E.ALIASED_POINT_SIZE_RANGE: return new Float32Array([1, 1023]);
-		case E.SAMPLES: return s.attrs.antialias ? 4 : 0;
-		case E.SAMPLE_BUFFERS: return s.attrs.antialias ? 1 : 0;
+		case E.SAMPLES: return glCall(this, 'samples');
+		case E.SAMPLE_BUFFERS: return glCall(this, 'samples') ? 1 : 0;
 		case E.SUBPIXEL_BITS: return 4;
 		case E.FRAMEBUFFER_BINDING: return s.framebuffer;
 		case E2.READ_FRAMEBUFFER_BINDING: return s.readFramebuffer;
@@ -1044,7 +1044,8 @@ class WebGL2RenderingContext {
 		return gl1.getParameter.call(this, p);
 	}
 	getIndexedParameter(target, index) {
-		const b = states.get(this).indexed[target]?.[index];
+		const uniform = [E2.UNIFORM_BUFFER_BINDING, E2.UNIFORM_BUFFER_START, E2.UNIFORM_BUFFER_SIZE].includes(target);
+		const b = states.get(this).indexed[uniform ? E2.UNIFORM_BUFFER_BINDING : E2.TRANSFORM_FEEDBACK_BUFFER_BINDING]?.[index];
 		switch (target) {
 		case E2.UNIFORM_BUFFER_BINDING: case E2.TRANSFORM_FEEDBACK_BUFFER_BINDING:
 			return b?.buffer ?? null;
@@ -1076,20 +1077,10 @@ class WebGL2RenderingContext {
 		s.buffers[t] = b ?? null;
 		glCall(this, 'bindBuffer', t, idOf(b));
 	}
-	bindBufferBase(t, i, b) { this.bindBufferRange(t, i, b, 0, 0); }
+	bindBufferBase(t, i, b) { bindRange(this, t, i, b, 0, 0); }
 	bindBufferRange(t, i, b, offset, size) {
-		const s = states.get(this);
-		if (t !== E2.UNIFORM_BUFFER && t !== E2.TRANSFORM_FEEDBACK_BUFFER) {
-			glCall(this, 'fail', E.INVALID_ENUM);
-			return;
-		}
-		if (i < 0 || i >= (t === E2.UNIFORM_BUFFER ? 72 : 4)) {
-			glCall(this, 'fail', E.INVALID_VALUE);
-			return;
-		}
-		const k = t === E2.UNIFORM_BUFFER ? E2.UNIFORM_BUFFER_BINDING : E2.TRANSFORM_FEEDBACK_BUFFER_BINDING;
-		(s.indexed[k] ??= [])[i] = b ? { buffer: b, offset, size } : null;
-		this.bindBuffer(t, b);
+		if (b && size <= 0) glCall(this, 'fail', E.INVALID_VALUE);
+		else bindRange(this, t, i, b, offset, size);
 	}
 	bufferData(t, data, usage, srcOffset = 0, length = 0) {
 		if (ArrayBuffer.isView(data) && (srcOffset || length)) {
@@ -1222,24 +1213,51 @@ class WebGL2RenderingContext {
 		});
 	}
 	getActiveUniforms(p, indices, pname) {
+		const layouts = glCall(this, 'uniformLayouts', idOf(p)) ?? [];
 		return [...indices].map(i => {
-			const u = this.getActiveUniform(p, i);
+			const u = this.getActiveUniform(p, i), l = layouts[i];
 			switch (pname) {
 			case E2.UNIFORM_TYPE: return u?.type ?? 0;
 			case E2.UNIFORM_SIZE: return u?.size ?? 0;
-			case E2.UNIFORM_BLOCK_INDEX: case E2.UNIFORM_OFFSET: case E2.UNIFORM_ARRAY_STRIDE: case E2.UNIFORM_MATRIX_STRIDE: return -1;
+			case E2.UNIFORM_BLOCK_INDEX: return l?.[0] ?? -1;
+			case E2.UNIFORM_OFFSET: return l?.[1] ?? -1;
+			case E2.UNIFORM_ARRAY_STRIDE: return l?.[2] ?? -1;
+			case E2.UNIFORM_MATRIX_STRIDE: return l?.[3] ?? -1;
 			case E2.UNIFORM_IS_ROW_MAJOR: return false;
 			}
 			return null;
 		});
 	}
-	getUniformBlockIndex() { return E2.INVALID_INDEX; }
-	getActiveUniformBlockParameter() { glCall(this, 'fail', E.INVALID_VALUE); return null; }
-	getActiveUniformBlockName() { glCall(this, 'fail', E.INVALID_VALUE); return null; }
-	uniformBlockBinding() { glCall(this, 'fail', E.INVALID_VALUE); }
+	getUniformBlockIndex(p, name) {
+		const i = (glCall(this, 'uniformBlocks', idOf(p)) ?? []).findIndex(b => b[0] === String(name));
+		return i >= 0 ? i : E2.INVALID_INDEX;
+	}
+	getActiveUniformBlockParameter(p, i, pname) {
+		const b = (glCall(this, 'uniformBlocks', idOf(p)) ?? [])[i];
+		if (!b) {
+			glCall(this, 'fail', E.INVALID_VALUE);
+			return null;
+		}
+		switch (pname) {
+		case E2.UNIFORM_BLOCK_BINDING: return b[2];
+		case E2.UNIFORM_BLOCK_DATA_SIZE: return b[1];
+		case E2.UNIFORM_BLOCK_ACTIVE_UNIFORMS: return b[5].length;
+		case E2.UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES: return new Uint32Array(b[5]);
+		case E2.UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER: return b[3];
+		case E2.UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER: return b[4];
+		}
+		glCall(this, 'fail', E.INVALID_ENUM);
+		return null;
+	}
+	getActiveUniformBlockName(p, i) {
+		const b = (glCall(this, 'uniformBlocks', idOf(p)) ?? [])[i];
+		if (!b) glCall(this, 'fail', E.INVALID_VALUE);
+		return b ? b[0] : null;
+	}
+	uniformBlockBinding(p, i, point) { glCall(this, 'uniformBlockBinding', idOf(p), i >>> 0, point >>> 0); }
 	getProgramParameter(p, q) {
 		switch (q) {
-		case E2.ACTIVE_UNIFORM_BLOCKS: return glCall(this, 'program', idOf(p)) ? 0 : null;
+		case E2.ACTIVE_UNIFORM_BLOCKS: return glCall(this, 'program', idOf(p)) ? glCall(this, 'uniformBlocks', idOf(p))?.length ?? 0 : null;
 		case E2.TRANSFORM_FEEDBACK_BUFFER_MODE: return objs.get(p)?.tfMode ?? E2.SEPARATE_ATTRIBS;
 		case E2.TRANSFORM_FEEDBACK_VARYINGS: return objs.get(p)?.tfVaryings?.length ?? 0;
 		}
@@ -1444,6 +1462,16 @@ for (const n of ['2x3', '2x4', '3x2', '3x4', '4x2', '4x3', 2, 3, 4]) {
 			uniformF(this, l, a);
 		},
 	});
+}
+// bindRange binds the range of buffer b from offset, size bytes, or all
+// of it if size is 0, to binding point i of target t of context c.
+function bindRange(c, t, i, b, offset, size) {
+	const s = states.get(c);
+	glCall(c, 'bindBufferRange', t, i >>> 0, idOf(b), offset, size);
+	if (t !== E2.UNIFORM_BUFFER && t !== E2.TRANSFORM_FEEDBACK_BUFFER || i < 0 || i >= (t === E2.UNIFORM_BUFFER ? 72 : 4)) return;
+	const k = t === E2.UNIFORM_BUFFER ? E2.UNIFORM_BUFFER_BINDING : E2.TRANSFORM_FEEDBACK_BUFFER_BINDING;
+	(s.indexed[k] ??= [])[i] = b ? { buffer: b, offset, size } : null;
+	s.buffers[t] = b ?? null;
 }
 // clearBuffer clears buffer i of context c to the values v from offset,
 // of kind, as clearBufferfv, iv and uiv do.

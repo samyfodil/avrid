@@ -43,17 +43,29 @@ const (
 
 // A renderbuffer is the image renderbufferStorage gave one, in its sized
 // internal format; a stencil-only one has none, stencil tests not being
-// drawn. Multisampled ones are drawn with one sample.
+// drawn. A multisampled one has 4 samples where the device can make its
+// image of 4: a depth one is that image, a color one is resolved into it
+// from msaa.
 type renderbuffer struct {
-	w, h    int
-	format  uint32 // as given
-	ifmt    uint32 // sized
-	samples int
-	tex     *wgpu.Texture
-	view    *wgpu.TextureView
+	w, h       int
+	format     uint32 // as given
+	ifmt       uint32 // sized
+	samples    int
+	ms         bool // drawn with 4 samples
+	tex        *wgpu.Texture
+	view       *wgpu.TextureView
+	msaa       *wgpu.Texture
+	msaaView   *wgpu.TextureView
+	unresolved bool
 }
 
 func (r *renderbuffer) release() {
+	if r.msaaView != nil {
+		r.msaaView.Release()
+		r.msaa.Release()
+		r.msaaView, r.msaa = nil, nil
+	}
+	r.ms, r.unresolved = false, false
 	if r.view != nil {
 		r.view.Release()
 		r.tex.Release()
@@ -91,12 +103,16 @@ func (f *framebuffer) points() []*fbAttachment {
 // texture, the texture object it is of (0 for a renderbuffer or the
 // drawing buffer), format, level and layer.
 type colorTarget struct {
-	view   *wgpu.TextureView
-	tex    *wgpu.Texture
-	id     uint32
-	format gputypes.TextureFormat
-	level  int
-	layer  int
+	view *wgpu.TextureView
+	msaa *wgpu.TextureView // the image of 4 samples resolved into view, if any
+	// unresolved, if not nil, is whether msaa has been drawn into since it
+	// was last resolved into view.
+	unresolved *bool
+	tex        *wgpu.Texture
+	id         uint32
+	format     gputypes.TextureFormat
+	level      int
+	layer      int
 }
 
 // A target is what draws and clears go to: the drawing buffer, or the
@@ -109,6 +125,7 @@ type target struct {
 	depthFormat gputypes.TextureFormat
 	w, h        int
 	fbo         bool
+	samples     uint32 // 4 when drawn multisampled, else 0 or 1
 }
 
 func (t target) drawsInto(id uint32) bool {
@@ -470,14 +487,32 @@ func (g *GL) RenderbufferStorage(target, format uint32, w, h, samples int) {
 		return
 	}
 	r.release()
+	if samples > 0 {
+		samples = 4
+	}
 	r.w, r.h, r.format, r.ifmt, r.samples = w, h, format, ifmt, samples
 	if w == 0 || h == 0 || ifmt == StencilIndex8 || !g.open() {
 		return
 	}
 	desc := &wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
 		MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D, Format: r.tf(),
-		Usage: gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc}
-	desc.Usage |= gputypes.TextureUsageCopyDst
+		Usage: gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc | gputypes.TextureUsageCopyDst | gputypes.TextureUsageTextureBinding}
+	if r.depth() {
+		desc.Usage &^= gputypes.TextureUsageTextureBinding
+	}
+	if samples > 0 && r.depth() && g.msDepth() {
+		desc.SampleCount, desc.Usage, r.ms = 4, gputypes.TextureUsageRenderAttachment, true
+	} else if samples > 0 && !r.depth() {
+		ms := *desc
+		ms.SampleCount, ms.Usage = 4, g.msaaUsage()
+		if t, err := g.dev.CreateTexture(&ms); err == nil {
+			if v, err := g.dev.CreateTextureView(t, nil); err == nil {
+				r.msaa, r.msaaView, r.ms = t, v, true
+			} else {
+				t.Release()
+			}
+		}
+	}
 	var err error
 	if r.tex, err = g.dev.CreateTexture(desc); err != nil {
 		g.fail(OutOfMemory)
@@ -653,7 +688,29 @@ func (g *GL) colorOf(a fbAttachment) (*colorTarget, error) {
 		return &colorTarget{view: v, tex: t.tex, id: a.tex, format: t.tf, level: a.level, layer: a.layer}, nil
 	}
 	r := g.renderbuffers[a.rb]
-	return &colorTarget{view: r.view, tex: r.tex, format: r.tf()}, nil
+	return &colorTarget{view: r.view, tex: r.tex, format: r.tf(), msaa: r.msaaView, unresolved: &r.unresolved}, nil
+}
+
+// defaultColor is the drawing buffer's color image.
+func (g *GL) defaultColor() *colorTarget {
+	return &colorTarget{view: g.colorView, tex: g.color, format: gputypes.TextureFormatRGBA8Unorm, msaa: g.msaaView, unresolved: &g.unresolved}
+}
+
+// msDepth is whether the device can make depth buffers of 4 samples,
+// which gogpu's software rasterizer cannot.
+func (g *GL) msDepth() bool {
+	if g.msDepthKnown {
+		return g.msDepthOK
+	}
+	g.msDepthKnown = true
+	t, err := g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: 1, Height: 1, DepthOrArrayLayers: 1},
+		MipLevelCount: 1, SampleCount: 4, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatDepth24PlusStencil8,
+		Usage: gputypes.TextureUsageRenderAttachment})
+	if err == nil {
+		t.Release()
+		g.msDepthOK = true
+	}
+	return g.msDepthOK
 }
 
 // target is where draws and clears go now, false, with the error set,
@@ -662,11 +719,12 @@ func (g *GL) target() (target, bool) {
 	if g.fb == 0 {
 		t := target{w: g.W, h: g.H}
 		if g.defaultDraw != None {
-			t.colors = []*colorTarget{{view: g.colorView, tex: g.color, format: gputypes.TextureFormatRGBA8Unorm}}
+			t.colors = []*colorTarget{g.defaultColor()}
 		}
 		if g.depthView != nil {
 			t.depth, t.depthFormat = g.depthView, gputypes.TextureFormatDepth32Float
 		}
+		t.samples = g.samples
 		return t, true
 	}
 	f := g.framebuffers[g.fb]
@@ -712,6 +770,23 @@ func (g *GL) target() (target, bool) {
 			t.depth, t.depthFormat = r.view, r.tf()
 		}
 	}
+	// Multisampled renderbuffers are drawn with their 4 samples when all
+	// the attachments have them.
+	ms, any := true, false
+	for _, c := range t.colors {
+		if c != nil {
+			ms, any = ms && c.msaa != nil, any || c.msaa != nil
+		}
+	}
+	if a := f.depth; a.rb != 0 {
+		r := g.renderbuffers[a.rb]
+		ms, any = ms && r.ms, any || r.ms
+	} else if a.tex != 0 {
+		ms = false
+	}
+	if ms && any {
+		t.samples = 4
+	}
 	return t, true
 }
 
@@ -735,7 +810,38 @@ func (g *GL) readSource() (*colorTarget, int, int, bool) {
 		g.fail(OutOfMemory)
 		return nil, 0, 0, false
 	}
+	if g.resolve(c) != nil {
+		g.fail(OutOfMemory)
+		return nil, 0, 0, false
+	}
 	return c, w, h, true
+}
+
+// DrawFramebuffer is the framebuffer draws go to, 0 for the drawing
+// buffer.
+func (g *GL) DrawFramebuffer() uint32 { return g.fb }
+
+// Samples is how many samples framebuffer fb, 0 for the drawing buffer,
+// has: 0 if it is not multisampled.
+func (g *GL) Samples(fb uint32) int {
+	if fb == 0 {
+		if g.attrs.Antialias {
+			return 4
+		}
+		return 0
+	}
+	f := g.framebuffers[fb]
+	if f == nil {
+		return 0
+	}
+	for _, a := range f.points() {
+		if a.rb != 0 {
+			if r := g.renderbuffers[a.rb]; r != nil && r.samples > 0 {
+				return r.samples
+			}
+		}
+	}
+	return 0
 }
 
 // readable is whether readPixels reads an image of f as format and typ:
@@ -757,6 +863,10 @@ func readable(f gputypes.TextureFormat, format, typ uint32) bool {
 // the framebuffer bound for reading, bottom row first, which is its
 // first, as format and typ ask.
 func (g *GL) readFramebuffer(x, y, w, h int, format, typ uint32) []byte {
+	if g.Samples(g.readFB) > 0 {
+		g.fail(InvalidOperation)
+		return nil
+	}
 	c, fw, fh, ok := g.readSource()
 	if !ok {
 		return nil
