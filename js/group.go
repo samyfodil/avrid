@@ -36,10 +36,8 @@ type group struct {
 	// placeholders are the canvases that transferred their control to an
 	// OffscreenCanvas, by the ids they have here.
 	placeholders map[int]placeholder
-	// shared are the group's shared workers, for pages given no Origins;
-	// bridges the other ends of the channels whose ends here are in
+	// bridges are the other ends of the channels whose ends here are in
 	// other groups.
-	shared  SharedWorkers
 	bridges map[int]bridge
 
 	// vms are the VMs of the windows, which Interrupt reaches from any
@@ -585,6 +583,7 @@ func (r *Runtime) messageHost(set func(string, func(c wjs.FunctionCall) (wjs.Val
 		return r.val(ends[:]), nil
 	})
 	set("sharedScope", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sharedScope), nil })
+	set("serviceScope", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sw != nil && r.sw.version != nil), nil })
 	set("importScripts", func(c wjs.FunctionCall) (wjs.Value, error) {
 		var urls []string
 		for i := range len(c.Arguments) {
@@ -615,9 +614,7 @@ func (r *Runtime) send(to *Runtime, task func()) {
 		to.queueTask(task)
 		return
 	}
-	to.mail.mu.Lock()
-	to.mail.tasks = append(to.mail.tasks, task)
-	to.mail.mu.Unlock()
+	to.toMail(task)
 }
 
 // toMail queues task in the runtime's mail, from any goroutine, and

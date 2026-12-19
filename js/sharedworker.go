@@ -44,13 +44,10 @@ func bridgeID() int { return -int(bridgeIDs.Add(1)) }
 // for its connect event.
 const toConnect = toError + 1
 
-// sharedWorkers is the SharedWorkers of the runtime's storage partition:
-// its Origins', or its group's if it has none.
+// sharedWorkers is the SharedWorkers of the runtime's storage partition,
+// its Origins'.
 func (r *Runtime) sharedWorkers() *SharedWorkers {
-	sw := &r.grp.shared
-	if r.opt.Origins != nil {
-		sw = &r.opt.Origins.shared
-	}
+	sw := &r.opt.Origins.shared
 	sw.mu.Lock()
 	if sw.workers == nil {
 		sw.workers = map[sharedKey]*sharedWorker{}

@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><body><script>
+const out = [];
+const log = (k, v) => out.push(k + ': ' + JSON.stringify(v));
+const own = o => Object.getOwnPropertyNames(o).filter(k => k !== 'constructor').sort().join(',');
+const err = e => e ? e.name + ': ' + e.message : 'none';
+const c = navigator.serviceWorker;
+const next = (t, type) => new Promise(r => t.addEventListener(type, r, { once: true }));
+const ask = async (w, m) => {
+	const got = next(c, 'message');
+	w.postMessage(m);
+	const e = await got;
+	return [e.data, e.constructor.name, e.origin, e.source === w, e.ports.length, e.isTrusted];
+};
+(async () => {
+	// Push, notifications, background sync and fetch, payment handlers and
+	// cookie change subscriptions, which avrid has none of, aside.
+	const extras = ['backgroundFetch', 'cookies', 'getNotifications', 'paymentManager', 'periodicSync', 'pushManager', 'showNotification', 'sync'];
+	log('shapes', [String(c), own(ServiceWorkerContainer.prototype), own(ServiceWorkerRegistration.prototype).split(',').filter(k => !extras.includes(k)).join(), own(ServiceWorker.prototype)]);
+	log('lengths', [c.register.length, c.getRegistration.length, ServiceWorker.prototype.postMessage.length]);
+	log('controller', String(c.controller));
+	for (const [u, o] of [['missing.js'], ['notjs.txt'], ['sub/sw.js', { scope: './' }], ['sw.js', { type: 'bogus' }], ['https://e.test/sw.js'], ['data:text/javascript,1'], ['sw.js', { scope: 'https://e.test/' }], ['sw.js', { updateViaCache: 'bogus' }], ['syntax.js']]) {
+		try {
+			await c.register(u, o);
+			log('register ' + u, 'ok');
+		} catch (e) {
+			log('register ' + u, err(e));
+		}
+	}
+	log('none yet', [(await c.getRegistrations()).length, String(await c.getRegistration())]);
+	const reg = await c.register('sw.js');
+	log('reg', [reg.scope, reg.updateViaCache, reg.installing && reg.installing.constructor.name, reg.waiting, reg.active, String(reg)]);
+	const w = reg.installing;
+	log('worker', [w.scriptURL, w.state]);
+	const states = [];
+	await new Promise(r => { w.onstatechange = () => { states.push(w.state); if (w.state === 'activated') r(); }; });
+	const ready = await c.ready;
+	log('states', [states, ready === reg, reg.active === w, reg.installing, reg.waiting, await c.getRegistration() === reg, (await c.getRegistrations()).length]);
+	log('sw', await ask(w, 'shape'));
+	log('events', await ask(w, 'events'));
+	const changed = next(c, 'controllerchange');
+	log('claim', await ask(w, 'claim'));
+	await changed;
+	log('controlled', [c.controller === w, c.controller.state]);
+	const text = async (u, i) => { try { const r = await fetch(u, i); return [r.status, r.statusText, r.headers.get('x-sw'), r.type, r.url, await r.text()]; } catch (e) { return err(e); } };
+	log('fetch', await text('data.txt'));
+	log('fetch pass', await text('pass.txt'));
+	log('fetch 404', await text('status404'));
+	log('fetch error', await text('error'));
+	log('fetch post', await text('post', { method: 'POST', body: 'hello', headers: { 'x-a': 'b' } }));
+	log('fetch late', await text('late'));
+	const xhr = await new Promise(r => { const x = new XMLHttpRequest(); x.open('GET', 'xhr.txt'); x.onload = () => r([x.status, x.responseText]); x.send(); });
+	log('xhr', xhr);
+	log('seen', await ask(c.controller, 'seen'));
+	log('clients', await ask(w, 'clients'));
+	log('unregister', [await reg.unregister(), (await c.getRegistrations()).length, c.controller === w]);
+	console.log(out.join('\n'));
+})().catch(e => console.log(out.join('\n') + '\nfailed: ' + err(e)));
+</script>

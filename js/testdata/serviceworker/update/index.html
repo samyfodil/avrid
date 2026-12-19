@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><body><script>
+const out = [];
+const log = (k, v) => out.push(k + ': ' + JSON.stringify(v));
+const err = e => e ? e.name + ': ' + e.message : 'none';
+const c = navigator.serviceWorker;
+const next = (t, type) => new Promise(r => t.addEventListener(type, r, { once: true }));
+const until = (w, state) => w.state === state ? Promise.resolve() : new Promise(r => w.addEventListener('statechange', function f() { if (w.state === state) { w.removeEventListener('statechange', f); r(); } }));
+const ask = async (w, m) => {
+	const got = next(c, 'message');
+	w.postMessage(m);
+	return (await got).data;
+};
+const name = w => w ? w.scriptURL.split('/').pop() + ':' + w.state : null;
+(async () => {
+	const reg = await c.register('a.js');
+	const a = reg.installing;
+	await until(a, 'activated');
+	const changed = next(c, 'controllerchange');
+	log('claim', await ask(a, 'claim'));
+	await changed;
+	log('controller', name(c.controller));
+	const found = next(reg, 'updatefound');
+	const reg2 = await c.register('b.js');
+	await found;
+	const b = reg2.installing;
+	log('second', [reg2 === reg, name(reg.installing), name(reg.waiting), name(reg.active)]);
+	await until(b, 'installed');
+	log('waiting', [name(reg.installing), name(reg.waiting), name(reg.active), name(c.controller)]);
+	const same = await reg.update();
+	log('update', [same === reg, name(reg.installing), name(reg.waiting)]);
+	const aStates = [], bStates = [];
+	a.onstatechange = () => aStates.push(a.state);
+	b.onstatechange = () => bStates.push(b.state);
+	const changed2 = next(c, 'controllerchange');
+	log('skip', await ask(b, 'skip'));
+	await changed2;
+	await until(b, 'activated');
+	log('after', [name(reg.installing), name(reg.waiting), name(reg.active), name(c.controller), c.controller === b, aStates, bStates]);
+	try {
+		a.postMessage('x');
+		log('redundant post', 'ok');
+	} catch (e) {
+		log('redundant post', err(e));
+	}
+	log('events', await ask(b, 'events'));
+	log('fetch', await (await fetch('who')).text());
+	const regs = await c.getRegistrations();
+	log('regs', [regs.length, regs[0] === reg]);
+	console.log(out.join('\n'));
+})().catch(e => console.log(out.join('\n') + '\nfailed: ' + err(e)));
+</script>

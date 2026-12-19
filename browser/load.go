@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -316,8 +317,34 @@ func (b *Tab) start(to navigation, from string) {
 	// have from their Referrer-Policy headers, by URL, which what each
 	// asks for goes by, as Blink's CSSStyleSheetResource has it.
 	var sheetPolicies sync.Map
+	// A page loading in the scope of a service worker is its client: what
+	// it fetches, its document first, the worker answers if it will.
+	var swc *js.ServiceWorkerClient
+	if to.crashed == nil && b.origins != nil {
+		swc = b.origins.ServiceWorkerClient(u)
+	}
 	sub := func(s string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
 		r := &Request{URL: s, Kind: kind &^ page.KindPolicy, Referrer: u, ReferrerPolicy: kind.Policy(), Timing: new(page.Timing)}
+		if swc != nil && a.url == "" && r.Kind != page.KindDocument {
+			sw := &js.Request{Method: http.MethodGet, URL: s, Dest: dest(r), Mode: mode(r), Credentials: "include", Referrer: cmp.Or(a.ref, u), ReferrerPolicy: r.ReferrerPolicy}
+			if sw.Dest == "empty" {
+				sw.Dest = ""
+			}
+			if sw.Mode == "cors" {
+				sw.Credentials = "same-origin"
+			}
+			if resp, ok, err := swc.Fetch(sw); ok {
+				if err == nil && resp.Status/100 != 2 {
+					err = fmt.Errorf("%s: %d %s", s, resp.Status, resp.StatusText)
+				} else if ct := resp.Header.Get("Content-Type"); err == nil && !js.ModuleMIME(r.Kind, ct) {
+					err = fmt.Errorf("%s: a module of MIME type %q", s, ct)
+				}
+				if err != nil {
+					return nil, *r.Timing, err
+				}
+				return resp.Body, *r.Timing, nil
+			}
+		}
 		if forced.Load() {
 			r.Cache = "force-cache"
 		}
@@ -379,11 +406,12 @@ func (b *Tab) start(to navigation, from string) {
 		})
 	}
 	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, Clipboard: b.opt.Clipboard, Permissions: b.opt.Permissions, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
-		InitScripts: slices.Clip(b.opt.InitScripts),
-		Bindings:    b.opt.Bindings,
-		Workers:     b.opt.Workers,
-		Fetch:       func(req *js.Request) (*js.Response, error) { return b.scriptFetch(req, u) },
-		Loaded:      func() { forced.Store(false) },
+		InitScripts:   slices.Clip(b.opt.InitScripts),
+		Bindings:      b.opt.Bindings,
+		Workers:       b.opt.Workers,
+		ServiceWorker: swc,
+		Fetch:         func(req *js.Request) (*js.Response, error) { return b.scriptFetch(req, u) },
+		Loaded:        func() { forced.Store(false) },
 		Wake: func() {
 			select {
 			case b.wake <- struct{}{}:
@@ -461,7 +489,7 @@ func (b *Tab) start(to navigation, from string) {
 			src := crashPage(to.crashed)
 			if to.crashed == nil {
 				var at string
-				src, at = b.fetchDocument(to, u, from, began, l, &opt)
+				src, at = b.fetchDocument(to, u, from, began, l, &opt, swc)
 				if r := (*refusal)(nil); errors.As(l.failed, &r) {
 					err = r
 					return nil
@@ -521,7 +549,7 @@ func (b *Tab) start(to navigation, from string) {
 // at from, which began then, preloading what it names into res: the page
 // that says why it cannot be loaded if it cannot. It gives the URL it came
 // from, and sets its navigation timing and its refresh in opt.
-func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *loading, opt *js.Options) ([]byte, string) {
+func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *loading, opt *js.Options, swc *js.ServiceWorkerClient) ([]byte, string) {
 	req := &Request{URL: u, Kind: page.KindDocument, Referrer: from, ReferrerPolicy: to.policy, User: to.user}
 	// A traversal loads the document from the cache whether fresh or not,
 	// a reload has it validated, as in Chrome.
@@ -533,6 +561,19 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	}
 	if post := to.post; post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
+	}
+	if swc != nil {
+		sw := &js.Request{Method: cmp.Or(req.Method, http.MethodGet), URL: u, Header: req.Header, Body: req.Body, Mode: "navigate", Dest: "document",
+			Credentials: "include", Referrer: from, ReferrerPolicy: to.policy, Cache: req.Cache}
+		if resp, ok, err := swc.Fetch(sw); ok {
+			l.failed = err
+			if err != nil {
+				return js.ErrorPage(u, err), u
+			}
+			l.reply = Reply{Status: resp.Status, StatusText: resp.StatusText, Header: resp.Header, URL: u}
+			opt.Refresh = resp.Header.Get("Refresh")
+			return resp.Body, u
+		}
 	}
 	var rep Reply
 	req.Reply, req.Timing = &rep, &page.Timing{Start: began}

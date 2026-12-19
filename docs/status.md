@@ -85,8 +85,20 @@ and run on once the page that started one closes, while another is connected. A 
 cannot be sent to or from a shared worker, where Chrome sends it, and an error loading one's
 script fires only at the `SharedWorker` that started it.
 
-Not implemented yet: service workers, Media Source Extensions and media playback, Web Audio,
-WebRTC and the Payment Request API.
+Service workers register, install, activate, skip waiting, claim clients, update and
+unregister as Chrome's do, with their registrations kept in `js.Origins`, each worker running on
+a goroutine of its own and stopping 30 seconds after the last window of its origin closes. A
+controlled page's `fetch` and asynchronous XHR, and in the browser its document and
+subresources, go to the worker's fetch event first; `respondWith`, falling back to the network,
+`Response.error()`, `clients.matchAll` and `get`, and messages both ways work. What they lack:
+a synchronous XHR, a frame's document and what a frame loads bypass the worker; a `MessagePort`
+cannot be sent to or from one; navigation preload is never enabled; `clients.openWindow`,
+`focus` and `navigate` are refused; the script is fetched again only by `update()`, never on
+navigation, and a module worker's imports are fetched as it runs, not checked at registration.
+Registrations have no push, notifications, background sync or background fetch.
+
+Not implemented yet: Media Source Extensions and media playback, Web Audio, WebRTC and the
+Payment Request API.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and

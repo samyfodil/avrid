@@ -177,6 +177,9 @@ type Options struct {
 	// Chrome grants without asking: "clipboard-read" lets its scripts
 	// read the clipboard.
 	Permissions []string
+	// ServiceWorker is the client of a service worker the page is, which
+	// fetched it: Origins.ServiceWorkerClient's for its URL, nil if none.
+	ServiceWorker *ServiceWorkerClient
 	// Tab keeps sessionStorage for each origin in the tab the page is in,
 	// which the page and its frames take theirs from; nil gives the page
 	// its own.
@@ -569,6 +572,8 @@ type Runtime struct {
 	sharedIn    []*sharedWorker
 	// closed is set once the runtime closes, for other goroutines to read.
 	closed atomic.Bool
+	// sw is what the runtime keeps of its origin's service workers.
+	sw *swState
 	// idb is what the runtime's scripts have of IndexedDB, once they use
 	// it.
 	idb *idbRuntime
@@ -732,6 +737,7 @@ func newWindow(p *page.Page, opt Options, grp *group, win int) (*Runtime, error)
 		return nil, err
 	}
 	r.restoreHistory(false)
+	r.swJoin()
 	p.OnNavigate(r.followFrom)
 	p.OnConsole(r.opt.Console)
 	p.OnPost(r.postFrom)
@@ -1054,6 +1060,7 @@ func (r *Runtime) close() error {
 		return r.page.Close()
 	}
 	r.leaveShared()
+	r.swLeave()
 	for _, k := range r.kids {
 		k.rt.Close()
 	}

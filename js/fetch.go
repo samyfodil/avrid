@@ -163,6 +163,9 @@ type Response struct {
 	// or opaque for one from another origin it may not read, which has no
 	// status, headers or body.
 	Type string
+	// exactText is set when StatusText is what it is even if empty, as a
+	// response a service worker made has it.
+	exactText bool
 }
 
 // Blocked is the error of a request the browser kept a page from making,
@@ -320,7 +323,9 @@ func (r *Runtime) fetchAsync(c wjs.FunctionCall) (wjs.Value, error) {
 			r.call(r.scriptTimed, r.val("resolve-promise"), r.val("Window.fetch.then"), r.val(nil), r.val(start), r.val(end), r.val(u))
 		}
 	}
-	r.fetchLater(req, deliver)
+	if !r.swFetch(req, deliver) {
+		r.fetchLater(req, deliver)
+	}
 	return wjs.Value{}, nil
 }
 
@@ -405,7 +410,7 @@ func (r *Runtime) response(req *Request, initiator string, resp *Response, err e
 		status = http.StatusOK
 	}
 	text := resp.StatusText
-	if text == "" {
+	if text == "" && !resp.exactText {
 		text = http.StatusText(status)
 	}
 	u := resp.URL

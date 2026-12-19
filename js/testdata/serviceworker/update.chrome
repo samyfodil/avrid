@@ -1,0 +1,11 @@
+claim: "claimed"
+controller: "a.js:activated"
+second: [true,"b.js:installing",null,"a.js:activated"]
+waiting: [null,"b.js:installed","a.js:activated","a.js:activated"]
+update: [true,null,"b.js:installed"]
+skip: "skipped"
+after: [null,null,"b.js:activated","b.js:activated",true,["redundant"],["activating","activated"]]
+redundant post: "ok"
+events: [["install","a.js",true],["skip",true],["activate",true,"activating"]]
+fetch: "b"
+regs: [1,true]

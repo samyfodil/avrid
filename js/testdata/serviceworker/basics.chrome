@@ -1,0 +1,30 @@
+shapes: ["[object ServiceWorkerContainer]","controller,getRegistration,getRegistrations,oncontrollerchange,onmessage,onmessageerror,ready,register,startMessages","active,installing,navigationPreload,onupdatefound,scope,unregister,update,updateViaCache,waiting","onerror,onstatechange,postMessage,scriptURL,state"]
+lengths: [1,0,1]
+controller: "null"
+register missing.js: "TypeError: Failed to register a ServiceWorker for scope ('http://127.0.0.1:8792/') with script ('http://127.0.0.1:8792/missing.js'): A bad HTTP response code (404) was received when fetching the script."
+register notjs.txt: "SecurityError: Failed to register a ServiceWorker for scope ('http://127.0.0.1:8792/') with script ('http://127.0.0.1:8792/notjs.txt'): The script has an unsupported MIME type ('text/plain')."
+register sub/sw.js: "SecurityError: Failed to register a ServiceWorker for scope ('http://127.0.0.1:8792/') with script ('http://127.0.0.1:8792/sub/sw.js'): The path of the provided scope ('/') is not under the max scope allowed ('/sub/'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope."
+register sw.js: "TypeError: Failed to execute 'register' on 'ServiceWorkerContainer': Failed to read the 'type' property from 'RegistrationOptions': The provided value 'bogus' is not a valid enum value of type WorkerType."
+register https://e.test/sw.js: "SecurityError: Failed to register a ServiceWorker: The origin of the provided scriptURL ('https://e.test') does not match the current origin ('http://127.0.0.1:8792')."
+register data:text/javascript,1: "TypeError: Failed to register a ServiceWorker: The URL protocol of the script ('data:text/javascript,1') is not supported."
+register sw.js: "SecurityError: Failed to register a ServiceWorker: The origin of the provided scope ('https://e.test') does not match the current origin ('http://127.0.0.1:8792')."
+register sw.js: "TypeError: Failed to execute 'register' on 'ServiceWorkerContainer': Failed to read the 'updateViaCache' property from 'RegistrationOptions': The provided value 'bogus' is not a valid enum value of type ServiceWorkerUpdateViaCache."
+register syntax.js: "TypeError: Failed to register a ServiceWorker for scope ('http://127.0.0.1:8792/') with script ('http://127.0.0.1:8792/syntax.js'): ServiceWorker script evaluation failed"
+none yet: [0,"undefined"]
+reg: ["http://127.0.0.1:8792/","imports","ServiceWorker",null,null,"[object ServiceWorkerRegistration]"]
+worker: ["http://127.0.0.1:8792/sw.js","installing"]
+states: [["installed","activating","activated"],true,true,null,null,true,1]
+sw: [["[object ServiceWorkerGlobalScope]","","WorkerGlobalScope","ExtendableMessageEvent","WindowClient","http://127.0.0.1:8792","undefined","undefined","http://127.0.0.1:8792/","activated","claim,get,matchAll,openWindow","frameType,id,postMessage,type,url","focus,focused,navigate,visibilityState"],"MessageEvent","http://127.0.0.1:8792",true,0,true]
+events: [[["install","InstallEvent","function",false,true],["activate","ExtendableEvent","activating"]],"MessageEvent","http://127.0.0.1:8792",true,0,true]
+claim: ["claimed","MessageEvent","http://127.0.0.1:8792",true,0,true]
+controlled: [true,"activated"]
+fetch: [200,"","1","basic","http://127.0.0.1:8792/data.txt","sw data.txt"]
+fetch pass: [200,"OK",null,"basic","http://127.0.0.1:8792/pass.txt","network pass\n"]
+fetch 404: [404,"Gone","1","basic","http://127.0.0.1:8792/status404","nope"]
+fetch error: "TypeError: Failed to fetch"
+fetch post: [200,"",null,"basic","http://127.0.0.1:8792/post","posted hello"]
+fetch late: [404,"Not Found",null,"basic","http://127.0.0.1:8792/late","missing"]
+xhr: [200,"sw xhr.txt"]
+seen: [[["data.txt","GET","cors","","FetchEvent","string","",null],"InvalidStateError: Failed to execute 'respondWith' on 'FetchEvent': respondWith() was already called.",["pass.txt","GET","cors","","FetchEvent","string","",null],["status404","GET","cors","","FetchEvent","string","",null],["error","GET","cors","","FetchEvent","string","",null],["post","POST","cors","","FetchEvent","string","","b"],["late","GET","cors","","FetchEvent","string","",null],"InvalidStateError: Failed to execute 'respondWith' on 'FetchEvent': The event handler is already finished.",["xhr.txt","GET","cors","","FetchEvent","string","",null],"InvalidStateError: Failed to execute 'respondWith' on 'FetchEvent': respondWith() was already called."],"MessageEvent","http://127.0.0.1:8792",true,0,true]
+clients: [[1,1,[["http://127.0.0.1:8792/index.html","window","top-level","WindowClient","string"]],"http://127.0.0.1:8792/index.html","undefined"],"MessageEvent","http://127.0.0.1:8792",true,0,true]
+unregister: [true,0,true]

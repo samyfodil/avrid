@@ -1145,7 +1145,8 @@ define('isSecureContext', secure);
 if (!secure) {
 	for (const o of [g.HTMLElement.prototype, g.SVGElement.prototype, g.MathMLElement.prototype, g.Document.prototype, g]) delete o.onpointerrawupdate;
 	for (const k of ['ondevicemotion', 'ondeviceorientation', 'ondeviceorientationabsolute', 'DeviceMotionEvent',
-		'DeviceMotionEventAcceleration', 'DeviceMotionEventRotationRate', 'DeviceOrientationEvent']) delete g[k];
+		'DeviceMotionEventAcceleration', 'DeviceMotionEventRotationRate', 'DeviceOrientationEvent', 'ServiceWorker',
+		'ServiceWorkerContainer', 'ServiceWorkerRegistration', 'NavigationPreloadManager']) delete g[k];
 }
 
 // iface defines interfaces.
@@ -1778,6 +1779,8 @@ if (secure) {
 		return load('cache').caches;
 	} }));
 	Object.defineProperty(Navigator.prototype, 'locks', accessors({ get locks() { return load('locks').locks; } }));
+	if (h.workerScope() === null)
+		Object.defineProperty(Navigator.prototype, 'serviceWorker', accessors({ get serviceWorker() { return load('serviceworker').container; } }));
 	// cookieStore is a window's, and a service worker's, which there are
 	// none of.
 	if (h.workerScope() === null) Object.defineProperty(g, 'cookieStore', accessors({ get cookieStore() { return load('cookiestore').store; } }));
@@ -3141,6 +3144,7 @@ function bodyNow(body) {
 }
 
 const requests = S.requests ??= new WeakMap();
+api.requestRecord = r => requests.get(r);
 
 // requestBody is the body of request r, read as a response's.
 function requestBody(r) {
@@ -4723,6 +4727,7 @@ define('ResizeObserverSize', ResizeObserverSize);
 // setSource gives message event e the source s unchecked: a window or a
 // port of another realm.
 let setSource;
+api.setMessageSource = (e, s) => setSource(e, s);
 class MessageEvent extends Event {
 	#data = null; #origin = ''; #lastEventId = ''; #source = null; #ports = Object.freeze([]);
 	static { setSource = (e, s) => { e.#source = s; }; }
@@ -4786,6 +4791,14 @@ const byEnd = S.byEnd ??= new Map();
 
 // transferOf is the transfer of a postMessage on iface, from port from,
 // of a transfer or the options holding one, as its second argument a.
+api.transferOf = (a, iface) => transferOf(a, iface);
+api.sendAway = (msg, t, post, iface) => {
+	try {
+		sendAway(msg, t, post);
+	} catch (e) {
+		throw failedClone(e, 'postMessage', iface);
+	}
+};
 function transferOf(a, iface, from = null) {
 	if (a !== null && (typeof a === 'object' || typeof a === 'function') && typeof a[Symbol.iterator] === 'function')
 		return transferList(a, 'postMessage', iface, from);
@@ -5419,8 +5432,11 @@ if (scope !== null) {
 	}
 	class DedicatedWorkerGlobalScope extends WorkerGlobalScope {}
 	class SharedWorkerGlobalScope extends WorkerGlobalScope {}
+	class ServiceWorkerGlobalScope extends WorkerGlobalScope {}
 	const shared = h.sharedScope();
-	Object.setPrototypeOf(g, (shared ? SharedWorkerGlobalScope : DedicatedWorkerGlobalScope).prototype);
+	const service = h.serviceScope();
+	const Scope = service ? ServiceWorkerGlobalScope : shared ? SharedWorkerGlobalScope : DedicatedWorkerGlobalScope;
+	Object.setPrototypeOf(g, Scope.prototype);
 	delete g[Symbol.toStringTag];
 	const loc = here();
 	class WorkerLocation {
@@ -5438,16 +5454,29 @@ if (scope !== null) {
 	const location = new WorkerLocation();
 	Object.defineProperties(g, {
 		WorkerGlobalScope: { configurable: true, writable: true, value: WorkerGlobalScope },
-		[shared ? 'SharedWorkerGlobalScope' : 'DedicatedWorkerGlobalScope']: { configurable: true, writable: true, value: shared ? SharedWorkerGlobalScope : DedicatedWorkerGlobalScope },
+		[Scope.name]: { configurable: true, writable: true, value: Scope },
 		WorkerLocation: { configurable: true, writable: true, value: WorkerLocation },
-		name: { configurable: true, enumerable: true, writable: true, value: scope },
 	});
+	if (!service) Object.defineProperty(g, 'name', { configurable: true, enumerable: true, writable: true, value: scope });
 	defineAll(g, {
 		get self() { return g; },
 		get location() { return location; },
 		get origin() { return loc.origin; },
 	});
-	if (shared) {
+	if (service) {
+		delete g.postMessage;
+		const sw = load('serviceworker');
+		for (const k of ['ExtendableEvent', 'InstallEvent', 'FetchEvent', 'ExtendableMessageEvent', 'Client', 'WindowClient', 'Clients'])
+			Object.defineProperty(g, k, { configurable: true, writable: true, value: sw[k] });
+		const { clients, registration, serviceWorker, skipWaiting } = sw.scope;
+		defineAll(g, {
+			get clients() { return clients; },
+			get registration() { return registration; },
+			get serviceWorker() { return serviceWorker; },
+		});
+		defineAll(g, { skipWaiting }, false);
+		handlers(g, ['install', 'activate', 'fetch']);
+	} else if (shared) {
 		delete g.onmessage;
 		delete g.onmessageerror;
 		delete g.postMessage;
@@ -5462,10 +5491,8 @@ if (scope !== null) {
 			}
 		},
 	}, false);
-	defineAll(g, {
-		importScripts(...urls) { h.importScripts(...urls.map(String)); },
-		close() {},
-	}, false);
+	defineAll(g, { importScripts(...urls) { h.importScripts(...urls.map(String)); } }, false);
+	if (!service) defineAll(g, { close() {} }, false);
 }
 
 define('MessageEvent', MessageEvent);

@@ -21,6 +21,7 @@ type Origins struct {
 	opfs   map[string]*opfsOrigin
 	locks  map[string]*lockOrigin
 	shared SharedWorkers
+	sw     map[string]*swOrigin
 }
 
 // NewOrigins makes Origins that keep nothing yet.
