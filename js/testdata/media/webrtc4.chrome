@@ -1,0 +1,11 @@
+sorted true
+candidate-pair {id:id, timestamp:num, type:"candidate-pair", bytesDiscardedOnSend:num, bytesReceived:num, bytesSent:num, consentRequestsSent:num, currentRoundTripTime:num, lastPacketReceivedTimestamp:num, lastPacketSentTimestamp:num, localCandidateId:local-candidate, nominated:true, packetsDiscardedOnSend:num, packetsReceived:num, packetsSent:num, priority:num, remoteCandidateId:remote-candidate, requestsReceived:num, requestsSent:num, responsesReceived:num, responsesSent:num, state:"succeeded", totalRoundTripTime:num, transportId:transport, writable:true}
+certificate {id:CF, timestamp:num, type:"certificate", base64Certificate:str, fingerprint:str, fingerprintAlgorithm:"sha-256"}
+data-channel {id:D1, timestamp:num, type:"data-channel", bytesReceived:num, bytesSent:num, dataChannelIdentifier:num, label:"chat", messagesReceived:num, messagesSent:num, protocol:"p", state:"open"}
+local-candidate {id:id, timestamp:num, type:"local-candidate", address:"", candidateType:"host", foundation:str, ip:"", isRemote:false, networkType:"unknown", port:num, priority:num, protocol:"udp", transportId:transport, usernameFragment:str}
+peer-connection {id:P, timestamp:num, type:"peer-connection", dataChannelsClosed:num, dataChannelsOpened:num}
+remote-candidate {id:id, timestamp:num, type:"remote-candidate", address:"", candidateType:"host", foundation:str, ip:"", isRemote:true, port:num, priority:num, protocol:"udp", transportId:transport, usernameFragment:str}
+transport {id:T01, timestamp:num, type:"transport", bytesReceived:num, bytesSent:num, dtlsCipher:str, dtlsRole:"server", dtlsState:"connected", iceLocalUsernameFragment:str, iceRole:"controlling", iceState:"connected", localCertificateId:certificate, packetsReceived:num, packetsSent:num, remoteCertificateId:certificate, selectedCandidatePairChanges:num, selectedCandidatePairId:candidate-pair, srtpCipher:"AES_CM_128_HMAC_SHA1_80", tlsVersion:str}
+fp true
+pair counts true,true,true,true
+dc 15/2/1

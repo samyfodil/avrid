@@ -1,6 +1,7 @@
 package js
 
 import (
+	"crypto/sha256"
 	"slices"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 type rtcHandles struct {
 	objs map[int]any
 	next int
+	fire wjs.Value
 }
 
 func (h *rtcHandles) keep(x any) int {
@@ -33,6 +35,7 @@ func (h *rtcHandles) close() {
 		}
 	}
 	h.objs = nil
+	h.fire = wjs.Value{}
 }
 
 func (h *rtcHandles) id(x any) int {
@@ -126,6 +129,12 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 	set("rtcCaps", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return r.val(webrtc.Capabilities(str(c, 0), c.Argument(1).ToBoolean())), nil
 	})
+	// rtcListen(fire) has fire(pc, kind, ...) tell what the connections'
+	// links do, as linkEvent has it.
+	set("rtcListen", func(c wjs.FunctionCall) (wjs.Value, error) {
+		h.fire = c.Argument(0).Keep()
+		return none, nil
+	})
 	// rtcNew(certificate id) is a new connection's id; without a
 	// certificate it makes one.
 	set("rtcNew", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -136,7 +145,106 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 				return none, err
 			}
 		}
-		return r.val(h.keep(webrtc.NewPeerConnection(cert))), nil
+		pc := webrtc.NewPeerConnection(cert)
+		id := h.keep(pc)
+		pc.Link().OnEvent = func(e webrtc.Event) {
+			r.toMail(func() {
+				if h.objs[id] == pc {
+					r.linkEvent(h.fire, id, e)
+				}
+			})
+		}
+		return r.val(id), nil
+	})
+	// rtcChannel(pc, handle, label, protocol, ordered, maxRetransmits,
+	// maxPacketLifeTime, priority, negotiated, id) makes a data channel,
+	// -1 standing for what is unset.
+	set("rtcChannel", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if pc := pcOf(c); pc != nil {
+			pc.Link().CreateChannel(integer(c, 1), webrtc.ChannelParams{
+				Label: str(c, 2), Protocol: str(c, 3), Ordered: c.Argument(4).ToBoolean(),
+				MaxRetransmits: integer(c, 5), MaxLifetime: integer(c, 6), Priority: uint16(integer(c, 7)),
+				Negotiated: c.Argument(8).ToBoolean(), ID: integer(c, 9),
+			})
+		}
+		return none, nil
+	})
+	// rtcSend(pc, handle, data) sends a string as text, an ArrayBuffer's
+	// bytes as binary.
+	set("rtcSend", func(c wjs.FunctionCall) (wjs.Value, error) {
+		pc := pcOf(c)
+		if pc == nil {
+			return none, nil
+		}
+		if b, ok := r.vm.Bytes(c.Argument(2)); ok {
+			pc.Link().Send(integer(c, 1), append([]byte(nil), b...), true)
+		} else {
+			pc.Link().Send(integer(c, 1), []byte(str(c, 2)), false)
+		}
+		return none, nil
+	})
+	// rtcStats(pc) is what getStats reports of its link: [local
+	// certificate, remote certificate, ICE state, DTLS state, controlling,
+	// DTLS client, local ufrag, selected pair changes, TLS version, cipher,
+	// SRTP cipher, local candidates, pair], the certificates DER in
+	// ArrayBuffers, the pair [local, remote, bytes sent, received, packets
+	// sent, received, requests sent, received, responses sent, received,
+	// RTT and total RTT in seconds, last sent and received in ms since the
+	// epoch, nominated, writable, priority], or null before the link runs.
+	set("rtcStats", func(c wjs.FunctionCall) (wjs.Value, error) {
+		pc := pcOf(c)
+		if pc == nil {
+			return r.val(nil), nil
+		}
+		buf := func(b []byte) any {
+			if b == nil {
+				return nil
+			}
+			ab, err := r.vm.NewArrayBuffer(append([]byte(nil), b...))
+			if err != nil {
+				return nil
+			}
+			return ab
+		}
+		st := pc.Link().Stats()
+		if st == nil {
+			return r.val(nil), nil
+		}
+		var local []any
+		for _, k := range st.Local {
+			local = append(local, k.Attribute(true))
+		}
+		var pair any
+		if p := st.Pair; p != nil {
+			ms := func(t time.Time) any {
+				if t.IsZero() {
+					return nil
+				}
+				return float64(t.UnixMilli())
+			}
+			pair = []any{p.Local.Attribute(true), p.Remote.Attribute(true), float64(p.BytesSent), float64(p.BytesReceived),
+				float64(p.PacketsSent), float64(p.PacketsReceived), float64(p.RequestsSent), float64(p.RequestsReceived),
+				float64(p.ResponsesSent), float64(p.ResponsesReceived), p.RTT.Seconds(), p.TotalRTT.Seconds(),
+				ms(p.LastSent), ms(p.LastReceived), p.Nominated, p.Writable, float64(p.Priority)}
+		}
+		return r.val([]any{buf(pc.Cert.DER), buf(st.RemoteCert), st.IceState, st.DtlsState, st.Controlling, st.DTLSClient,
+			st.LocalUfrag, st.SelectedChanges, st.TLSVersion, st.Cipher, st.SRTPCipher, local, pair}), nil
+	})
+	// rtcDigest(der) is its SHA-256, and rtcRandom(n) n random letters and
+	// digits, as stats ids have them.
+	set("rtcDigest", func(c wjs.FunctionCall) (wjs.Value, error) {
+		b, _ := r.vm.Bytes(c.Argument(0))
+		d := sha256.Sum256(b)
+		return r.vm.NewArrayBuffer(d[:])
+	})
+	set("rtcRandom", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.val(webrtc.RandomString(integer(c, 0))), nil
+	})
+	set("rtcCloseChannel", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if pc := pcOf(c); pc != nil {
+			pc.Link().CloseChannel(integer(c, 1))
+		}
+		return none, nil
 	})
 	set("rtcFree", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if pc, ok := h.objs[integer(c, 0)].(*webrtc.PeerConnection); ok {
@@ -285,6 +393,7 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			return bad, nil
 		}
 		content.Candidates = append(content.Candidates, k)
+		pc.Link().AddRemoteCandidate(k)
 		return none, nil
 	})
 	set("rtcClose", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -317,4 +426,31 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		}
 		return r.val([]any{k.Attribute(true), mid, idx, k.Ufrag}), nil
 	})
+}
+
+// linkEvent tells the scripts an event of connection pc's link:
+// fire(pc, kind, state, channel, id, data, binary, size, open, error,
+// local, remote, detail), data a string or an ArrayBuffer, open the parameters of
+// a channel the peer opened.
+func (r *Runtime) linkEvent(fire wjs.Value, pc int, e webrtc.Event) {
+	var data wjs.Value
+	switch {
+	case e.Kind == webrtc.EvMessage && !e.Binary:
+		data = r.val(string(e.Data))
+	case e.Data != nil || e.Kind == webrtc.EvMessage:
+		ab, err := r.vm.NewArrayBuffer(e.Data)
+		if err != nil {
+			r.report(err)
+			return
+		}
+		data = ab
+	default:
+		data = r.val(nil)
+	}
+	var open any
+	if p := e.Open; p != nil {
+		open = []any{p.Label, p.Protocol, p.Ordered, p.MaxRetransmits, p.MaxLifetime, int(p.Priority), p.Negotiated}
+	}
+	r.call(fire, r.val(pc), r.val(e.Kind), r.val(e.State), r.val(e.Channel), r.val(e.ID), data, r.val(e.Binary), r.val(e.Size),
+		r.val(open), r.val(e.Err), r.val(e.Local), r.val(e.Remote), r.val(e.Detail))
 }

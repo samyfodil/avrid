@@ -91,7 +91,7 @@ type PeerConnection struct {
 	isCaller       int
 	stable         *snapshot
 	restartPending bool
-	agent          *Agent
+	link           *Link
 }
 
 // NewPeerConnection is a connection with fresh ICE credentials.
@@ -106,7 +106,6 @@ func NewPeerConnection(cert *Certificate) *PeerConnection {
 		Signaling:    Stable,
 		BundlePolicy: "balanced",
 		usedMids:     map[string]bool{},
-		agent:        newAgent(),
 	}
 }
 

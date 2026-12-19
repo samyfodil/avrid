@@ -68,29 +68,24 @@ type hostSocket struct {
 	cand *Candidate
 }
 
-// Agent is a connection's ICE agent: its sockets, and what it learns of
-// the remote side.
-type Agent struct {
-	mu         sync.Mutex
-	tieBreaker uint64
-	sockets    []*hostSocket
-	closed     bool
+// Link is the connection's link, made as it first needs one.
+func (pc *PeerConnection) Link() *Link {
+	if pc.link == nil {
+		pc.link = newLink(pc.Cert)
+	}
+	return pc.link
 }
-
-func newAgent() *Agent { return &Agent{tieBreaker: RandomUint64()} }
 
 // Gather gathers the connection's host candidates, as Chrome does without
 // media permission: one UDP candidate on each default route's address,
 // named by a random .local host name in place of the address.
 func (pc *PeerConnection) Gather() []*Candidate {
-	a := pc.agent
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.closed {
+	l := pc.Link()
+	if l.closed || len(l.sockets) > 0 {
 		return nil
 	}
 	var out []*Candidate
-	for _, ip := range defaultAddrs() {
+	for _, ip := range gatherAddrs() {
 		conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, 0)))
 		if err != nil {
 			continue
@@ -99,7 +94,7 @@ func (pc *PeerConnection) Gather() []*Candidate {
 		name := UUID() + ".local"
 		registerName(name, ip)
 		c := &Candidate{
-			Foundation:  Foundation("host", ip.String(), "udp", "", a.tieBreaker),
+			Foundation:  Foundation("host", ip.String(), "udp", "", l.tieBreak),
 			Component:   1,
 			Protocol:    "udp",
 			Priority:    Priority(126, ip, 0, 1),
@@ -109,25 +104,15 @@ func (pc *PeerConnection) Gather() []*Candidate {
 			Ufrag:       pc.Ufrag,
 			NetworkCost: networkCostMax,
 		}
-		a.sockets = append(a.sockets, &hostSocket{conn: conn, ip: ip, name: name, cand: c})
+		s := &hostSocket{conn: conn, ip: ip, name: name, cand: c}
+		l.do(func() { l.addSocket(s) })
 		out = append(out, c)
 	}
 	return out
 }
 
-// Close closes the agent's sockets and forgets their names.
-func (a *Agent) Close() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.closed {
-		return
-	}
-	a.closed = true
-	for _, s := range a.sockets {
-		s.conn.Close()
-		unregisterName(s.name)
-	}
-}
+// gatherAddrs are the addresses Gather gathers on; tests may change it.
+var gatherAddrs = defaultAddrs
 
 // AddLocalCandidate puts a gathered candidate in the local description, in
 // the m= section of the transport it is for.

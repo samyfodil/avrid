@@ -213,6 +213,7 @@ func (pc *PeerConnection) SetLocal(typ string, s *Session) *Error {
 		pc.CurrentLocal, pc.CurrentRemote = d, pc.PendingRemote
 		pc.PendingLocal, pc.PendingRemote, pc.Signaling, pc.stable = nil, nil, Stable, nil
 		pc.isCaller = 2
+		pc.startLink()
 	}
 	return nil
 }
@@ -291,6 +292,7 @@ func (pc *PeerConnection) SetRemote(typ string, s *Session) ([]*Transceiver, *Er
 		pc.CurrentRemote, pc.CurrentLocal = d, pc.PendingLocal
 		pc.PendingLocal, pc.PendingRemote, pc.Signaling, pc.stable = nil, nil, Stable, nil
 		pc.isCaller = 1
+		pc.startLink()
 	}
 	return made, nil
 }
@@ -382,5 +384,56 @@ func (pc *PeerConnection) Close() {
 	for _, t := range pc.Transceivers {
 		t.Stopping, t.Stopped, t.Current = true, true, -1
 	}
-	pc.agent.Close()
+	if pc.link != nil {
+		pc.link.Close()
+	}
+}
+
+// transportContent is the m= section whose transport the session uses:
+// its BUNDLE group's first, or else its first not rejected.
+func transportContent(s *Session) *Content {
+	first := bundleFirst(s)
+	for _, c := range s.Contents {
+		if c.Rejected {
+			continue
+		}
+		if f, ok := first[c.Mid]; ok && f != c.Mid {
+			continue
+		}
+		return c
+	}
+	return nil
+}
+
+// startLink starts the link once the connection has both its current
+// descriptions.
+func (pc *PeerConnection) startLink() {
+	l, r := pc.CurrentLocal, pc.CurrentRemote
+	if l == nil || r == nil || pc.Signaling != Stable {
+		return
+	}
+	lc, rc := transportContent(l.S), transportContent(r.S)
+	if lc == nil || rc == nil {
+		return
+	}
+	sctp, maxMessage := false, 65536
+	for _, c := range l.S.Contents {
+		sctp = sctp || c.Kind == Data && !c.Rejected
+	}
+	for _, c := range r.S.Contents {
+		if c.Kind == Data && !c.Rejected && c.MaxMessageSize >= 0 {
+			maxMessage = c.MaxMessageSize
+		}
+	}
+	p := LinkParams{
+		LocalUfrag: lc.Transport.Ufrag, LocalPwd: lc.Transport.Pwd,
+		RemoteUfrag: rc.Transport.Ufrag, RemotePwd: rc.Transport.Pwd,
+		Controlling:       pc.isCaller == 1 || rc.Transport.Lite,
+		DTLSClient:        lc.Transport.Role == "active",
+		RemoteFingerprint: rc.Transport.Fingerprint,
+		SCTP:              sctp,
+		MaxMessageSize:    maxMessage,
+		Candidates:        rc.Candidates,
+	}
+	pc.Link().Start(p)
 }

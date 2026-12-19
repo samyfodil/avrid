@@ -13,7 +13,7 @@ import (
 // TestMediaChrome runs the pages of testdata/media, each with the files
 // of its directory, and checks what they log against what Chrome logged.
 func TestMediaChrome(t *testing.T) {
-	for _, name := range []string{"events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2"} {
+	for _, name := range []string{"events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4"} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join("testdata", "media", name)
 			src, err := os.ReadFile(filepath.Join(dir, "index.html"))
@@ -34,7 +34,12 @@ func TestMediaChrome(t *testing.T) {
 			defer r.Close()
 			// A frame every 16 ms, as the intersection observers that start
 			// muted autoplay need.
+			// A page that connects over the network keeps to real time.
+			realtime := name == "webrtc3" || name == "webrtc4"
 			for i, end := 0, time.Now().Add(time.Minute); len(l.out) == 0 && time.Now().Before(end); i++ {
+				if realtime {
+					time.Sleep(4 * time.Millisecond)
+				}
 				r.Advance(4 * time.Millisecond)
 				if i%4 == 3 {
 					if err := r.Frame(); err != nil {

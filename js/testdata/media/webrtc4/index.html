@@ -1,0 +1,37 @@
+<!doctype html><body><script>
+// getStats of a connected pair of connections: the reports, their keys
+// and how their ids link up.
+const ev = [];
+const log = s => ev.push(s);
+(async () => { try {
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+  a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
+  b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+  const dc = a.createDataChannel('chat', {protocol: 'p'});
+  await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription);
+  await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription);
+  await new Promise(r => dc.onopen = r);
+  dc.send('hello'); dc.send(new Uint8Array(10));
+  await new Promise(r => setTimeout(r, 300));
+  const st = await a.getStats();
+  const ids = [...st.keys()];
+  const name = id => typeof id !== 'string' ? id : st.has(id) ? st.get(id).type : 'missing';
+  const show = (k, v) => k === 'id' ? (/^(P|D\d+|T01)$/.test(v) ? v : v.startsWith('CF') ? 'CF' : 'id') :
+    k.endsWith('Id') ? name(v) :
+    typeof v === 'number' ? 'num' :
+    ['base64Certificate', 'fingerprint', 'foundation', 'usernameFragment', 'iceLocalUsernameFragment'].includes(k) ? 'str' :
+    // Chrome speaks DTLS 1.3 to itself, avrid 1.2.
+    ['dtlsCipher', 'tlsVersion'].includes(k) ? 'str' : JSON.stringify(v);
+  log('sorted ' + (ids.join() === [...ids].sort().join()));
+  // Candidate ids are random, so the reports are listed by type, each
+  // shape once: Chrome also reports a host candidate it never signals.
+  [...new Set([...st.values()].map(s => s.type + ' {' + Object.keys(s).map(k => k + ':' + show(k, s[k])).join(', ') + '}'))].sort().forEach(log);
+  const t = st.get('T01');
+  log('fp ' + (st.get(t.localCertificateId).fingerprint === t.localCertificateId.slice(2)));
+  const c = st.get(t.selectedCandidatePairId);
+  log('pair counts ' + [c.bytesSent >= 15, c.requestsSent > 0, c.responsesReceived > 0, c.packetsSent > 0].join());
+  log('dc ' + [...st.values()].filter(s => s.type === 'data-channel').map(s => [s.bytesSent, s.messagesSent, s.dataChannelIdentifier].join('/')));
+  a.close(); b.close();
+  console.log(ev.join('\n'));
+} catch (e) { console.log('ERR ' + e.stack + '\n' + ev.join('\n')); } })();
+</script>

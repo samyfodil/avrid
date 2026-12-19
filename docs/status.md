@@ -142,12 +142,18 @@ channel sections; the signaling state machine, implicit and explicit rollback,
 `negotiationneeded`, transceivers and their directions, codec negotiation, configuration and ICE
 server checks, certificates (ECDSA P-256 and RSA), `getCapabilities` and Chrome's exceptions. It
 gathers one host candidate on each default route, named by an mDNS `.local` host, as Chrome does
-without media permission. What it lacks:
-- No connection is made: no STUN checks, DTLS or SCTP, so data channels never open and the ICE
-  and connection states stay `new`.
+without media permission. Connections connect over UDP: ICE checks with Chrome's pacing,
+nomination and states, DTLS 1.2 with the certificates checked against the SDP fingerprints, and
+SCTP with data channels (DCEP, ordered or not, partial reliability, stream reset close); events
+fire in Chrome's order, and `getStats` reports the transport, candidates, pair, certificates and
+channels. It connects to Chrome both ways. What it lacks:
+- DTLS 1.3, which Chrome speaks to itself; it falls back to 1.2 with avrid, so `getStats` shows
+  the 1.2 cipher.
+- No mDNS responder or resolver: a peer's `.local` candidates resolve only within the process,
+  so other peers are reached through peer-reflexive candidates.
+- No server-reflexive, relay or TCP candidates, and no ICE restart once connected.
 - No media: `addTrack` takes no tracks, as `getUserMedia` gives none, and remote tracks stay
-  muted.
-- No server-reflexive or relay candidates; `getStats` reports only the peer connection.
+  muted; no SRTP. Sending a `Blob` throws `NotSupportedError`.
 
 Not implemented yet: the Payment Request API.
 

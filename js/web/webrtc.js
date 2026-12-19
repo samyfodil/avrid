@@ -274,32 +274,38 @@ const statsReport = stats => {
 // ── transports ─────────────────────────────────────────────────────────
 
 class RTCIceTransport extends g.EventTarget {
-	constructor(key) {
+	constructor(key, pc) {
 		if (key !== made) illegal('RTCIceTransport');
 		super();
-		state(RTCIceTransport).set(this, { role: 'unknown', state: 'new', gathering: 'new' });
+		state(RTCIceTransport).set(this, { pc, state: 'new', gathering: 'new' });
 	}
-	get role() { return of(RTCIceTransport, this).role; }
+	get role() { return of(RTCIceTransport, this), null; }
 	get state() { return of(RTCIceTransport, this).state; }
 	get gatheringState() { return of(RTCIceTransport, this).gathering; }
-	getLocalCandidates() { return of(RTCIceTransport, this), []; }
+	getLocalCandidates() { return [...of(RTCIceTransport, this).pc.localCandidates]; }
 	getLocalParameters() { return of(RTCIceTransport, this), null; }
 	getRemoteCandidates() { return of(RTCIceTransport, this), []; }
 	getRemoteParameters() { return of(RTCIceTransport, this), null; }
-	getSelectedCandidatePair() { return of(RTCIceTransport, this), null; }
+	getSelectedCandidatePair() {
+		const p = of(RTCIceTransport, this).pc.pair;
+		return p ? { local: p.local, remote: p.remote } : null;
+	}
 }
 api.eventHandlers(RTCIceTransport.prototype, ['statechange', 'gatheringstatechange', 'selectedcandidatepairchange']);
 order(RTCIceTransport, 'getLocalCandidates getLocalParameters getRemoteCandidates getRemoteParameters getSelectedCandidatePair');
 
 class RTCDtlsTransport extends g.EventTarget {
-	constructor(key) {
+	constructor(key, pc) {
 		if (key !== made) illegal('RTCDtlsTransport');
 		super();
-		state(RTCDtlsTransport).set(this, { ice: new RTCIceTransport(made), state: 'new' });
+		state(RTCDtlsTransport).set(this, { ice: new RTCIceTransport(made, pc), state: 'new', cert: null });
 	}
 	get iceTransport() { return of(RTCDtlsTransport, this).ice; }
 	get state() { return of(RTCDtlsTransport, this).state; }
-	getRemoteCertificates() { return of(RTCDtlsTransport, this), []; }
+	getRemoteCertificates() {
+		const c = of(RTCDtlsTransport, this).cert;
+		return c ? [c.slice(0)] : [];
+	}
 }
 api.eventHandlers(RTCDtlsTransport.prototype, ['statechange', 'error']);
 order(RTCDtlsTransport, 'getRemoteCertificates');
@@ -548,7 +554,8 @@ class RTCDataChannel extends g.EventTarget {
 	constructor(key, pc, o) {
 		if (key !== made) illegal('RTCDataChannel');
 		super();
-		state(RTCDataChannel).set(this, { pc, ...o, readyState: 'connecting', buffered: 0, threshold: 0, binaryType: 'arraybuffer' });
+		state(RTCDataChannel).set(this, { pc, ...o, readyState: o.readyState ?? 'connecting', buffered: 0, threshold: 0, binaryType: 'arraybuffer',
+			sent: 0, bytesSent: 0, received: 0, bytesReceived: 0 });
 	}
 	get label() { return of(RTCDataChannel, this).label; }
 	get ordered() { return of(RTCDataChannel, this).ordered; }
@@ -575,16 +582,34 @@ class RTCDataChannel extends g.EventTarget {
 		const s = of(RTCDataChannel, this);
 		if (s.readyState === 'closing' || s.readyState === 'closed') return;
 		s.readyState = 'closing';
-		task(() => {
-			s.readyState = 'closed';
-			fire(this, event('close'));
-		});
+		if (s.created && !s.pc.closed) {
+			h.rtcCloseChannel(s.pc.id, s.handle);
+			return;
+		}
+		task(() => channelClosed(this, s));
 	}
 	send(data) {
 		const s = of(RTCDataChannel, this);
 		const pre = exec('send', 'RTCDataChannel');
 		required(pre, 1, arguments.length);
+		let out, size;
+		if (data instanceof ArrayBuffer) {
+			out = data.slice(0);
+			size = data.byteLength;
+		} else if (ArrayBuffer.isView(data)) {
+			out = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer;
+			size = data.byteLength;
+		} else if (data instanceof g.Blob) {
+			throw new DOMException(pre + 'Sending a Blob is not supported yet', 'NotSupportedError');
+		} else {
+			out = str(data);
+			size = new g.TextEncoder().encode(out).length;
+		}
 		if (s.readyState !== 'open') throw new DOMException(pre + "RTCDataChannel.readyState is not 'open'", 'InvalidStateError');
+		s.buffered += size;
+		s.sent++;
+		s.bytesSent += size;
+		h.rtcSend(s.pc.id, s.handle, out);
 	}
 }
 api.eventHandlers(RTCDataChannel.prototype, ['open', 'bufferedamountlow', 'error', 'closing', 'close', 'message']);
@@ -833,14 +858,16 @@ class RTCPeerConnection extends g.EventTarget {
 		const config = configuration(pre, configuration_);
 		super();
 		const cert = config.certificates?.[0];
+		listen();
 		const id = h.rtcNew(cert ? of(RTCCertificate, cert).id : 0);
 		const s = {
-			id, self: this, config, closed: false, sig: 'stable', gathering: 'new', ice: 'new', conn: 'new',
-			lastOffer: '', lastAnswer: '', descs: {}, transceivers: new Map(), channels: [], ids: new Set(),
+			id, self: this, config, closed: false, sig: 'stable', gathering: 'new', ice: 'new', conn: 'new', dtls: 'new',
+			lastOffer: '', lastAnswer: '', descs: {}, transceivers: new Map(), channels: [], ids: new Set(), handles: 0,
 			chain: Promise.resolve(), busy: 0, nnId: 0, nnFlag: false, nnLater: false, transport: null, sctp: null, local: false,
-			remote: false, opened: 0, closedChannels: 0,
+			remote: false, opened: 0, closedChannels: 0, localCandidates: [], pair: null,
 		};
 		state(RTCPeerConnection).set(this, s);
+		connections.set(id, new WeakRef(s));
 		freed.register(this, id);
 	}
 	static generateCertificate(keygenAlgorithm) { return generateCertificate.apply(this, arguments); }
@@ -926,12 +953,33 @@ class RTCPeerConnection extends g.EventTarget {
 		s.ice = 'closed';
 		s.conn = 'closed';
 		h.rtcClose(s.id);
+		active.delete(s);
 		refresh(s);
 		for (const t of s.transceivers.values()) of(RTCRtpReceiver, of(RTCRtpTransceiver, t).receiver).trackState.end();
-		for (const dc of s.channels) {
-			const d = of(RTCDataChannel, dc);
-			d.readyState = 'closed';
+		// Chrome tells the transports at once, without the ICE one, and
+		// closes the channels after.
+		if (s.sctp) {
+			of(RTCSctpTransport, s.sctp).state = 'closed';
+			fire(s.sctp, event('statechange'));
 		}
+		if (s.transport) {
+			const d = of(RTCDtlsTransport, s.transport);
+			of(RTCIceTransport, d.ice).state = 'closed';
+			if (d.state !== 'new' && d.state !== 'closed') {
+				d.state = 'closed';
+				fire(s.transport, event('statechange'));
+			}
+			d.state = 'closed';
+		}
+		const open = s.channels.filter(dc => { const d = of(RTCDataChannel, dc); return d.readyState === 'open' || d.readyState === 'connecting'; });
+		if (open.length) task(() => {
+			for (const dc of open) {
+				const d = of(RTCDataChannel, dc);
+				d.readyState = 'closing';
+				fire(dc, event('closing'));
+			}
+			for (const dc of open) channelClosed(dc, of(RTCDataChannel, dc));
+		});
 	}
 	createAnswer(options = undefined, failureCallback = undefined) {
 		const s = pcOf(this);
@@ -977,10 +1025,12 @@ class RTCPeerConnection extends g.EventTarget {
 		if (id !== null) s.ids.add(id);
 		const dc = new RTCDataChannel(made, s, {
 			label, ordered: o.ordered, maxPacketLifeTime: o.maxPacketLifeTime ?? null, maxRetransmits: o.maxRetransmits ?? null,
-			protocol: o.protocol, negotiated: o.negotiated, id, priority: o.priority ?? 'low',
+			protocol: o.protocol, negotiated: o.negotiated, id, priority: o.priority ?? 'low', handle: ++s.handles, created: false,
 		});
 		s.channels.push(dc);
 		h.rtcWantData(s.id);
+		if (id !== null) createChannel(s, dc);
+		else assignIds(s);
 		updateNegotiationNeeded(s);
 		return dc;
 	}
@@ -1025,8 +1075,7 @@ class RTCPeerConnection extends g.EventTarget {
 	getSenders() { return refresh(pcOf(this)).map(t => of(RTCRtpTransceiver, t).sender); }
 	getStats(selector = undefined) {
 		const s = pcOf(this);
-		const now = g.performance.timeOrigin + g.performance.now();
-		return Promise.resolve(statsReport([{ id: 'P', timestamp: now, type: 'peer-connection', dataChannelsOpened: s.opened, dataChannelsClosed: s.closedChannels }]));
+		return Promise.resolve(statsReport(stats(s)));
 	}
 	getTransceivers() { return refresh(pcOf(this)); }
 	removeStream(stream) {
@@ -1129,6 +1178,84 @@ api.eventHandlers(RTCPeerConnection.prototype, ['negotiationneeded', 'icecandida
 	for (const [k, n] of Object.entries(lengths)) Object.defineProperty(p[k], 'length', { value: n });
 }
 
+// stats are what getStats reports, as RTCStatsCollector does, sorted
+// by id as its report is.
+function stats(s) {
+	const timestamp = g.performance.timeOrigin + g.performance.now();
+	const out = [{ id: 'P', timestamp, type: 'peer-connection', dataChannelsClosed: s.closedChannels, dataChannelsOpened: s.opened }];
+	for (const dc of s.channels) {
+		const d = of(RTCDataChannel, dc);
+		d.statsId ??= ++channelStats;
+		const o = { id: 'D' + d.statsId, timestamp, type: 'data-channel', bytesReceived: d.bytesReceived, bytesSent: d.bytesSent };
+		if (d.id !== null) o.dataChannelIdentifier = d.id;
+		Object.assign(o, { label: d.label, messagesReceived: d.received, messagesSent: d.sent, protocol: d.protocol, state: d.readyState });
+		out.push(o);
+	}
+	const l = s.closed ? null : h.rtcStats(s.id);
+	if (l) {
+		const [localDER, remoteDER, iceState, dtlsState, controlling, client, ufrag, changes, tls, cipher, srtp, locals, pair] = l;
+		const cert = der => {
+			const b = new Uint8Array(der);
+			let bin = '';
+			for (const x of b) bin += String.fromCharCode(x);
+			const fp = Array.from(new Uint8Array(h.rtcDigest(der)), x => x.toString(16).toUpperCase().padStart(2, '0')).join(':');
+			out.push({ id: 'CF' + fp, timestamp, type: 'certificate', base64Certificate: g.btoa(bin), fingerprint: fp, fingerprintAlgorithm: 'sha-256' });
+			return 'CF' + fp;
+		};
+		const localCert = cert(localDER);
+		const remoteCert = remoteDER ? cert(remoteDER) : undefined;
+		s.candidateIds ??= new Map();
+		const candidateId = line => {
+			const key = line.replace(/ generation.*/, '');
+			let id = s.candidateIds.get(key);
+			if (!id) s.candidateIds.set(key, id = 'I' + h.rtcRandom(8));
+			return id;
+		};
+		const cand = (line, remote) => {
+			const f = h.rtcCandidate(line);
+			const o = { id: candidateId(line), timestamp, type: remote ? 'remote-candidate' : 'local-candidate' };
+			const hidden = f[4].endsWith('.local');
+			Object.assign(o, { address: hidden ? '' : f[4], candidateType: f[6], foundation: f[0], ip: hidden ? '' : f[4], isRemote: remote });
+			if (!remote) o.networkType = 'unknown';
+			Object.assign(o, { port: f[5], priority: f[3], protocol: f[2], transportId: 'T01' });
+			const ufrag = / ufrag (\S+)/.exec(line)?.[1];
+			if (ufrag) o.usernameFragment = ufrag;
+			out.push(o);
+			return o.id;
+		};
+		for (const line of locals) cand(line, false);
+		let pairId;
+		if (pair) {
+			const [local, remote, bs, br, ps, pr, qs, qr, rs, rr, rtt, total, lastSent, lastRecv, nominated, writable, priority] = pair;
+			const localId = candidateId(local);
+			const remoteId = cand(remote, true);
+			pairId = 'CP' + localId + '_' + remoteId;
+			const o = { id: pairId, timestamp, type: 'candidate-pair', bytesDiscardedOnSend: 0, bytesReceived: br, bytesSent: bs,
+				consentRequestsSent: Math.max(0, qs - 1) };
+			if (rr) o.currentRoundTripTime = rtt;
+			if (lastRecv !== null) o.lastPacketReceivedTimestamp = lastRecv;
+			if (lastSent !== null) o.lastPacketSentTimestamp = lastSent;
+			Object.assign(o, { localCandidateId: localId, nominated, packetsDiscardedOnSend: 0, packetsReceived: pr, packetsSent: ps,
+				priority, remoteCandidateId: remoteId, requestsReceived: qr, requestsSent: qs, responsesReceived: rr, responsesSent: rs,
+				state: writable ? 'succeeded' : 'in-progress', totalRoundTripTime: total, transportId: 'T01', writable });
+			out.push(o);
+		}
+		const t = { id: 'T01', timestamp, type: 'transport', bytesReceived: pair ? pair[3] : 0, bytesSent: pair ? pair[2] : 0 };
+		if (cipher) t.dtlsCipher = cipher;
+		if (dtlsState === 'connected') t.dtlsRole = client ? 'client' : 'server';
+		Object.assign(t, { dtlsState: dtlsState || 'new', iceLocalUsernameFragment: ufrag, iceRole: controlling ? 'controlling' : 'controlled',
+			iceState, localCertificateId: localCert, packetsReceived: pair ? pair[5] : 0, packetsSent: pair ? pair[4] : 0 });
+		if (remoteCert) t.remoteCertificateId = remoteCert;
+		t.selectedCandidatePairChanges = changes;
+		if (pairId) t.selectedCandidatePairId = pairId;
+		if (srtp) t.srtpCipher = srtp;
+		if (tls) t.tlsVersion = tls;
+		out.push(t);
+	}
+	return out.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+let channelStats = 0;
+
 function fingerprintMismatch(old, next) {
 	const at = next.indexOf('\na=fingerprint:');
 	if (at < 0) return false;
@@ -1205,13 +1332,192 @@ function afterSet(s, was, local, type) {
 	const now = h.rtcSignaling(s.id);
 	const ds = descriptions(s);
 	const ts = refresh(s);
-	if ((s.local || s.remote) && !s.transport) s.transport = new RTCDtlsTransport(made);
+	if ((s.local || s.remote) && !s.transport) s.transport = new RTCDtlsTransport(made, s);
 	if (!s.sctp && ds.some(d => d && /\r\nm=application [1-9][^\r\n]*webrtc-datachannel/.test(d[1]))) s.sctp = new RTCSctpTransport(made, s);
 	if (was === 'have-local-offer' && now === 'have-remote-offer') signaling(s, 'stable');
 	if (now !== was || was === 'have-local-offer' && now === 'have-remote-offer') signaling(s, now);
 	if (!local && type !== 'rollback') tracks(s, ts);
+	if (now === 'stable') assignIds(s);
 	if (now === 'stable') updateNegotiationNeeded(s);
 	if (local && type !== 'rollback') gather(s);
+}
+
+// dtlsClient is whether s is the DTLS client, as its current descriptions
+// settle it, or null while they do not.
+function dtlsClient(s) {
+	const setup = d => d && /\r\na=setup:(\w+)/.exec(d.sdp)?.[1];
+	const local = setup(s.descs.currentLocal), remote = setup(s.descs.currentRemote);
+	if (local === 'active' || local === 'passive') return local === 'active';
+	if (remote === 'active' || remote === 'passive') return remote === 'passive';
+	return null;
+}
+
+// assignIds gives the channels without a stream id one, once the DTLS
+// role is known: the lowest free, even for the client, odd for the
+// server, as AllocateSctpSids does.
+function assignIds(s) {
+	if (!s.sctp && !s.channels.some(dc => of(RTCDataChannel, dc).negotiated)) return;
+	const client = dtlsClient(s);
+	if (client === null) return;
+	const used = new Set(s.channels.map(dc => of(RTCDataChannel, dc).id).filter(id => id !== null));
+	for (const dc of s.channels) {
+		const d = of(RTCDataChannel, dc);
+		if (d.id !== null || d.readyState === 'closed') continue;
+		let id = client ? 0 : 1;
+		while (used.has(id)) id += 2;
+		if (id > 65534) continue;
+		used.add(id);
+		d.id = id;
+		createChannel(s, dc);
+	}
+}
+
+const priorities = { 'very-low': 128, low: 256, medium: 512, high: 1024 };
+function createChannel(s, dc) {
+	const d = of(RTCDataChannel, dc);
+	if (d.created || s.closed) return;
+	d.created = true;
+	h.rtcChannel(s.id, d.handle, d.label, d.protocol, d.ordered, d.maxRetransmits ?? -1, d.maxPacketLifeTime ?? -1,
+		priorities[d.priority] ?? 256, d.negotiated, d.id);
+}
+
+function channelClosed(dc, d, error = null) {
+	if (d.readyState === 'closed') return;
+	d.readyState = 'closed';
+	d.pc.closedChannels++;
+	if (error) fire(dc, new RTCErrorEvent('error', { error }));
+	fire(dc, event('close'));
+}
+
+// ── the link's events ─────────────────────────────────────────────────
+
+const connections = new Map();
+// active holds the connections whose links run, which Chrome keeps
+// however their scripts drop them, until they close.
+const active = new Set();
+let listening = false;
+function listen() {
+	if (listening) return;
+	listening = true;
+	h.rtcListen(linkEvent);
+}
+
+const EvIceState = 0, EvSelectedPair = 1, EvDtlsState = 2, EvSctpState = 3, EvChannelID = 4, EvChannelOpen = 5,
+	EvRemoteChannel = 6, EvMessage = 7, EvSent = 8, EvChannelClosing = 9, EvChannelClosed = 10;
+
+function linkEvent(pc, kind, st, handle, id, data, binary, size, open, err, local, remote, detail) {
+	const s = connections.get(pc)?.deref();
+	if (!s || s.closed) return;
+	const channel = () => s.channels.find(dc => of(RTCDataChannel, dc).handle === handle);
+	switch (kind) {
+	case EvIceState: {
+		s.ice = st;
+		const ice = s.transport && of(RTCDtlsTransport, s.transport).ice;
+		if (ice) of(RTCIceTransport, ice).state = st;
+		fire(s.self, event('iceconnectionstatechange'));
+		if (ice) fire(ice, event('statechange'));
+		connectionState(s);
+		break;
+	}
+	case EvSelectedPair: {
+		const cand = line => candidate({ candidate: line, sdpMid: '', sdpMLineIndex: 0, usernameFragment: / ufrag (\S+)/.exec(line)?.[1] ?? null });
+		s.pair = { local: cand(local), remote: cand(remote) };
+		if (s.transport) fire(of(RTCDtlsTransport, s.transport).ice, event('selectedcandidatepairchange'));
+		break;
+	}
+	case EvDtlsState: {
+		s.dtls = st;
+		if (s.transport) {
+			const d = of(RTCDtlsTransport, s.transport);
+			d.state = st;
+			if (data) d.cert = data;
+			fire(s.transport, event('statechange'));
+		}
+		connectionState(s);
+		break;
+	}
+	case EvSctpState: {
+		if (!s.sctp) break;
+		const t = of(RTCSctpTransport, s.sctp);
+		t.state = st;
+		if (st === 'connected') t.maxChannels = 65535;
+		fire(s.sctp, event('statechange'));
+		break;
+	}
+	case EvChannelOpen: {
+		const dc = channel();
+		if (!dc) break;
+		const d = of(RTCDataChannel, dc);
+		if (d.readyState !== 'connecting') break;
+		d.readyState = 'open';
+		s.opened++;
+		fire(dc, event('open'));
+		break;
+	}
+	case EvRemoteChannel: {
+		const [label, protocol, ordered, maxRetx, maxLife, priority, negotiated] = open;
+		const dc = new RTCDataChannel(made, s, {
+			label, protocol, ordered, maxRetransmits: maxRetx < 0 ? null : maxRetx, maxPacketLifeTime: maxLife < 0 ? null : maxLife,
+			negotiated, id, priority: Object.keys(priorities).find(k => priorities[k] >= priority) ?? 'high', handle, created: true,
+			readyState: 'open',
+		});
+		s.channels.push(dc);
+		s.opened++;
+		fire(s.self, new RTCDataChannelEvent('datachannel', { channel: dc }));
+		fire(dc, event('open'));
+		break;
+	}
+	case EvMessage: {
+		const dc = channel();
+		if (!dc) break;
+		const d = of(RTCDataChannel, dc);
+		if (d.readyState !== 'open') break;
+		d.received++;
+		d.bytesReceived += binary ? data.byteLength : new g.TextEncoder().encode(data).length;
+		const v = binary && d.binaryType === 'blob' ? new g.Blob([data]) : data;
+		fire(dc, new g.MessageEvent('message', { data: v }));
+		break;
+	}
+	case EvSent: {
+		const dc = channel();
+		if (!dc) break;
+		const d = of(RTCDataChannel, dc);
+		const was = d.buffered;
+		d.buffered = Math.max(0, d.buffered - size);
+		if (was > d.threshold && d.buffered <= d.threshold) fire(dc, event('bufferedamountlow'));
+		break;
+	}
+	case EvChannelClosing: {
+		const dc = channel();
+		if (!dc) break;
+		const d = of(RTCDataChannel, dc);
+		if (d.readyState === 'closed') break;
+		d.readyState = 'closing';
+		fire(dc, event('closing'));
+		break;
+	}
+	case EvChannelClosed: {
+		const dc = channel();
+		if (!dc) break;
+		const error = err ? new RTCError({ errorDetail: detail, sctpCauseCode: size || null }, st) : null;
+		channelClosed(dc, of(RTCDataChannel, dc), error);
+		break;
+	}
+	}
+}
+
+// connectionState works out s's connectionState from its ICE and DTLS
+// states, as RTCPeerConnection's does, and fires its change.
+function connectionState(s) {
+	const ice = s.ice, dtls = s.dtls;
+	let st = 'connected';
+	if (ice === 'failed' || dtls === 'failed') st = 'failed';
+	else if (ice === 'disconnected') st = 'disconnected';
+	else if ((ice === 'new' || ice === 'closed') && (dtls === 'new' || dtls === 'closed')) st = 'new';
+	else if (ice === 'new' || ice === 'checking' || dtls === 'new' || dtls === 'connecting') st = 'connecting';
+	if (st === s.conn) return;
+	s.conn = st;
+	fire(s.self, event('connectionstatechange'));
 }
 
 // gather gathers s's candidates once its local description is set, and
@@ -1220,20 +1526,27 @@ function afterSet(s, was, local, type) {
 function gather(s) {
 	if (s.gatherStarted) return;
 	s.gatherStarted = true;
+	active.add(s);
 	const cands = h.rtcGather(s.id);
 	const iceEvent = c => new RTCPeerConnectionIceEvent('icecandidate', { candidate: c });
 	const next = i => {
 		if (s.closed) return;
 		if (i === cands.length) {
-			iceGathering('complete');
-			s.gathering = 'complete';
-			fire(s.self, event('icegatheringstatechange'));
-			fire(s.self, iceEvent(null));
+			// The allocator's relay and TCP phases come 50 ms apart, as
+			// Chrome sets its step delay, before gathering completes.
+			setTimer(() => {
+				if (s.closed) return;
+				iceGathering('complete');
+				s.gathering = 'complete';
+				fire(s.self, event('icegatheringstatechange'));
+				fire(s.self, iceEvent(null));
+			}, 100, [], false);
 			return;
 		}
 		const c = h.rtcLocalCandidate(s.id, cands[i]);
 		if (c) {
 			descriptions(s);
+			s.localCandidates.push(candidate({ candidate: c[0], sdpMid: '', sdpMLineIndex: 0, usernameFragment: c[3] }));
 			fire(s.self, iceEvent(candidate({ candidate: c[0], sdpMid: c[1], sdpMLineIndex: c[2], usernameFragment: c[3] })));
 		}
 		task(() => next(i + 1));

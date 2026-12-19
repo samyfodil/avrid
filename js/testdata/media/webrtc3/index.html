@@ -1,0 +1,55 @@
+<!doctype html><body><script>
+// Two connections of the page connect: the transports' states and events,
+// data channel ids, sends past the peer's limit, and closing.
+const ev = [];
+const log = s => ev.push(s);
+setTimeout(() => console.log('STUCK\n' + ev.join('\n')), 15000);
+(async () => { try {
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+  a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
+  b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+  const dc = a.createDataChannel('chat');
+  const dc2 = a.createDataChannel('two', {ordered: false, maxPacketLifeTime: 100});
+  log('id after create ' + dc.id);
+  await a.setLocalDescription();
+  log('id after a sld ' + dc.id + ' sctp ' + (a.sctp && a.sctp.state));
+  await b.setRemoteDescription(a.localDescription);
+  await b.setLocalDescription();
+  log('b sctp after sld ' + (b.sctp && [b.sctp.state, b.sctp.maxChannels, b.sctp.transport.state, b.sctp.transport.iceTransport.state, JSON.stringify(b.sctp.transport.iceTransport.role), b.sctp.transport.iceTransport.gatheringState].join()));
+  await a.setRemoteDescription(b.localDescription);
+  log('id after a srd ' + dc.id + ' ' + dc2.id + ' sctp ' + [a.sctp.state, a.sctp.transport.state, JSON.stringify(a.sctp.transport.iceTransport.role)].join());
+  const ice = a.sctp.transport.iceTransport, dtls = a.sctp.transport, sctp = a.sctp;
+  ice.onstatechange = () => log('ice statechange ' + ice.state + ' pc=' + a.iceConnectionState);
+  ice.onselectedcandidatepairchange = () => log('ice pairchange');
+  dtls.onstatechange = () => log('dtls statechange ' + dtls.state + ' conn=' + a.connectionState);
+  sctp.onstatechange = () => log('sctp statechange ' + sctp.state + ' ' + sctp.maxChannels + ' dc=' + dc.readyState);
+  a.oniceconnectionstatechange = () => log('pc ice ' + a.iceConnectionState + ' t=' + ice.state);
+  a.onconnectionstatechange = () => log('pc conn ' + a.connectionState + ' dtls=' + dtls.state);
+  dc.onopen = () => log('dc open ' + [sctp.state, sctp.maxChannels, dtls.state, ice.state].join());
+  dc2.onopen = () => log('dc2 open');
+  await new Promise(r => dc.addEventListener('open', r));
+  await new Promise(r => setTimeout(r, 100));
+  log('later ' + [sctp.state, sctp.maxChannels, JSON.stringify(ice.role), ice.gatheringState, JSON.stringify(ice.getLocalParameters()), JSON.stringify(ice.getRemoteParameters()), ice.getLocalCandidates().length, ice.getRemoteCandidates().length].join());
+  const pair = ice.getSelectedCandidatePair();
+  log('pair ' + JSON.stringify(Object.keys(pair)) + ' ' + pair.local.constructor.name + ' ' + [pair.local.address === pair.local.address, pair.local.candidate.split(' ').slice(2, 8).join(' ').replace(/[0-9a-f-]{36}/, 'UUID').replace(/\d{4,}/g, 'N'), pair.remote.candidate.split(' ').slice(2, 8).join(' ').replace(/[0-9a-f-]{36}/, 'UUID').replace(/\d{4,}/g, 'N'), pair.local.sdpMid, pair.local.sdpMLineIndex, pair.local.usernameFragment === null].join(' / '));
+  log('same pair ' + (ice.getSelectedCandidatePair() === pair) + ' ' + (ice.getSelectedCandidatePair().local === pair.local));
+  for (const n of [262144, 262145, 300000]) { try { dc.send(new Uint8Array(n)); log('send ' + n + ' ok ba=' + dc.bufferedAmount); } catch (e) { log('send ' + n + ' ' + e.name + ': ' + e.message); } }
+  try { dc.send('x'.repeat(262145)); log('str ok'); } catch (e) { log('str ' + e.name + ': ' + e.message); }
+  await new Promise(r => setTimeout(r, 200));
+  const b2 = b; let bdc = null;
+  const negA = a.createDataChannel('n', {negotiated: true, id: 40});
+  const negB = b.createDataChannel('n', {negotiated: true, id: 40});
+  log('neg ids ' + negA.id + ' ' + negA.readyState);
+  for (const [n, c] of [['negA', negA], ['negB', negB]]) for (const t of ['open', 'closing', 'close']) c.addEventListener(t, () => log(n + ' ' + t + ' ' + c.readyState));
+  negB.onerror = e => log('negB error ' + [e.constructor.name, e.error.constructor.name, e.error.name, JSON.stringify(e.error.message), e.error.errorDetail, e.error.sctpCauseCode, e.error.receivedAlert, e.error.sentAlert].join());
+  await new Promise(r => setTimeout(r, 100));
+  b.onconnectionstatechange = () => log('b conn ' + b.connectionState);
+  b.sctp.onstatechange = () => log('b sctp ' + b.sctp.state);
+  b.sctp.transport.onstatechange = () => log('b dtls ' + b.sctp.transport.state);
+  a.close();
+  log('after pc close ' + [dc.readyState, negA.readyState, a.sctp && a.sctp.state, dtls.state, ice.state, sctp.state].join());
+  await new Promise(r => setTimeout(r, 500));
+  log('end ' + [b.iceConnectionState, b.connectionState, b.sctp.state, b.sctp.transport.state, negB.readyState].join());
+  console.log(ev.join('\n'));
+} catch (e) { console.log('ERR ' + e.stack + '\n' + ev.join('\n')); } })();
+</script>
