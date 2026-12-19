@@ -21,7 +21,8 @@ type Event struct {
 	// Open is the remote channel an EvRemoteChannel announces.
 	Open *ChannelParams
 	Err  bool
-	// Detail is the RTCErrorDetailType of a channel's error.
+	// Detail is the RTCErrorDetailType of a channel's error, or "update" on
+	// an EvSelectedPair whose remote the signaled candidate replaced.
 	Detail string
 	// Local and Remote are the selected pair's candidates, as
 	// RTCIceCandidate.candidate has them.
@@ -346,7 +347,7 @@ func (l *Link) sctpUp() {
 	l.sctpState = "connected"
 	for _, c := range l.channels {
 		if c.state == "connecting" && c.sid >= 0 {
-			l.openChannel(c)
+			l.openChannel(c, true)
 		}
 	}
 	l.event(Event{Kind: EvSctpState, State: "connected"})
@@ -413,27 +414,42 @@ func (l *Link) assignIDs() {
 
 // CreateChannel makes a data channel, which opens once the association
 // is up; handle names it in the link's events.
-func (l *Link) CreateChannel(handle int, p ChannelParams) {
+//
+// It reports whether the channel opened at once, on an association
+// already up: then no EvChannelOpen comes for it, and the caller tells of
+// its opening in turn with what else it does, as Chrome queues it.
+func (l *Link) CreateChannel(handle int, p ChannelParams) bool {
+	opened := make(chan bool, 1)
 	l.do(func() {
 		c := &channel{handle: handle, p: p, sid: p.ID, state: "connecting"}
 		l.channels = append(l.channels, c)
 		if c.sid < 0 {
 			l.assignIDs()
 		}
-		if l.sctpState == "connected" && c.sid >= 0 {
-			l.openChannel(c)
+		up := l.sctpState == "connected" && c.sid >= 0
+		if up {
+			l.openChannel(c, false)
 		}
+		opened <- up
 	})
+	select {
+	case up := <-opened:
+		return up
+	case <-l.done:
+		return false
+	}
 }
 
-func (l *Link) openChannel(c *channel) {
+func (l *Link) openChannel(c *channel, tell bool) {
 	if c.p.Negotiated {
 		c.acked = true
 	} else {
 		l.sctp.Send(uint16(c.sid), ppidDCEP, dcepOpen(c.p), false, -1, 0, -1)
 	}
 	c.state = "open"
-	l.event(Event{Kind: EvChannelOpen, Channel: c.handle})
+	if tell {
+		l.event(Event{Kind: EvChannelOpen, Channel: c.handle})
+	}
 }
 
 const (

@@ -1,0 +1,10 @@
+<!doctype html><body><script>
+// show() for a method whose manifest names no app.
+const err = e => e.name + ': ' + e.message;
+(async () => {
+  const r = new PaymentRequest([{supportedMethods: location.origin + '/pay'}], {total: {label: 't', amount: {currency: 'USD', value: '1'}}});
+  const out = ['cmp ' + await r.canMakePayment()];
+  try { await r.show(); out.push('show ok'); } catch (e) { out.push('show ' + err(e)); }
+  console.log(out.join('\n'));
+})();
+</script>

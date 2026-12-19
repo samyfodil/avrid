@@ -302,6 +302,12 @@ type navigation struct {
 // background; poll hands the page over.
 func (b *Tab) start(to navigation, from string) {
 	u := to.url
+	// A navigation the user starts, but for the browser's reload, lets a
+	// PaymentRequest show once more without their activation, as
+	// PaymentRequestWebContentsManager has it.
+	if to.user && (to.how != js.Reload || from != "") && b.tab != nil {
+		b.tab.UserNavigated()
+	}
 	if l := b.loading; l != nil {
 		l.mu.Lock()
 		l.gone = true

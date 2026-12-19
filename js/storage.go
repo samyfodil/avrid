@@ -56,6 +56,9 @@ func (o *Origins) Local(origin string) *Storage {
 type Tab struct {
 	mu      sync.Mutex
 	session map[string]*Storage
+	// shownWithout is whether a PaymentRequest showed without the user's
+	// activation since the user last navigated.
+	shownWithout bool
 	tabWindow
 }
 

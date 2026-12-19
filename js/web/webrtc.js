@@ -1377,8 +1377,9 @@ function createChannel(s, dc) {
 	const d = of(RTCDataChannel, dc);
 	if (d.created || s.closed) return;
 	d.created = true;
-	h.rtcChannel(s.id, d.handle, d.label, d.protocol, d.ordered, d.maxRetransmits ?? -1, d.maxPacketLifeTime ?? -1,
+	const opened = h.rtcChannel(s.id, d.handle, d.label, d.protocol, d.ordered, d.maxRetransmits ?? -1, d.maxPacketLifeTime ?? -1,
 		priorities[d.priority] ?? 256, d.negotiated, d.id);
+	if (opened) task(() => linkEvent(s.id, EvChannelOpen, '', d.handle));
 }
 
 function channelClosed(dc, d, error = null) {
@@ -1422,7 +1423,9 @@ function linkEvent(pc, kind, st, handle, id, data, binary, size, open, err, loca
 	case EvSelectedPair: {
 		const cand = line => candidate({ candidate: line, sdpMid: '', sdpMLineIndex: 0, usernameFragment: / ufrag (\S+)/.exec(line)?.[1] ?? null });
 		s.pair = { local: cand(local), remote: cand(remote) };
-		if (s.transport) fire(of(RTCDtlsTransport, s.transport).ice, event('selectedcandidatepairchange'));
+		// A peer-reflexive remote the signaled candidate replaces changes
+		// the pair Chrome reports, without an event.
+		if (s.transport && detail !== 'update') fire(of(RTCDtlsTransport, s.transport).ice, event('selectedcandidatepairchange'));
 		break;
 	}
 	case EvDtlsState: {

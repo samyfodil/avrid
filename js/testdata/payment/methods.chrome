@@ -1,0 +1,1 @@
+show NotSupportedError: The payment methods "bar", "foo", "http://127.0.0.1:8792/missing", "http://127.0.0.1:8792/nolink" are not supported. Unable to download payment manifest "http://127.0.0.1:8792/missing". HTTP 404 Not Found.

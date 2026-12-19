@@ -1,0 +1,101 @@
+globals PaymentAddress PaymentManager PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse
+PaymentAddress len=0 super=Object static[] city country dependentLocality organization phone postalCode recipient region sortingCode addressLine toJSON(0) tag=PaymentAddress
+PaymentManager len=0 super=Object static[] userHint= enableDelegations(1) tag=PaymentManager
+PaymentMethodChangeEvent len=1 super=PaymentRequestUpdateEvent static[] methodName methodDetails tag=PaymentMethodChangeEvent
+PaymentRequest len=1 super=EventTarget static[securePaymentConfirmationAvailability(0)] id shippingAddress shippingOption shippingType onshippingaddresschange= onshippingoptionchange= abort(0) canMakePayment(0) hasEnrolledInstrument(0) show(0) onpaymentmethodchange= tag=PaymentRequest
+PaymentRequestUpdateEvent len=1 super=Event static[] updateWith(1) tag=PaymentRequestUpdateEvent
+PaymentResponse len=0 super=EventTarget static[] requestId methodName details shippingAddress shippingOption payerName payerEmail payerPhone onpayerdetailchange= complete(0) retry(0) toJSON(0) tag=PaymentResponse
+noargs TypeError: Failed to construct 'PaymentRequest': 1 argument required, but only 0 present.
+notiter TypeError: Failed to construct 'PaymentRequest': The provided value cannot be converted to a sequence.
+nomethod TypeError: Failed to construct 'PaymentRequest': Failed to read the 'supportedMethods' property from 'PaymentMethodData': Required member is undefined.
+empty TypeError: Failed to construct 'PaymentRequest': At least one payment method is required
+nodetails TypeError: Failed to construct 'PaymentRequest': required member details is undefined.
+nototal TypeError: Failed to construct 'PaymentRequest': required member total is undefined.
+noamount TypeError: Failed to construct 'PaymentRequest': Failed to read the 'total' property from 'PaymentDetailsInit': Failed to read the 'amount' property from 'PaymentItem': Required member is undefined.
+nolabel TypeError: Failed to construct 'PaymentRequest': Failed to read the 'total' property from 'PaymentDetailsInit': Failed to read the 'label' property from 'PaymentItem': Required member is undefined.
+basic ok 36,,,
+id ok abc
+longid TypeError: Failed to construct 'PaymentRequest': ID cannot be longer than 1024 characters
+value "1" ok 36,,,
+value "1.0.0" TypeError: Failed to construct 'PaymentRequest': '1.0.0' is not a valid amount format for total
+value "-1" TypeError: Failed to construct 'PaymentRequest': Total amount value should be non-negative
+value "-0" TypeError: Failed to construct 'PaymentRequest': Total amount value should be non-negative
+value ".5" TypeError: Failed to construct 'PaymentRequest': '.5' is not a valid amount format for total
+value "1." TypeError: Failed to construct 'PaymentRequest': '1.' is not a valid amount format for total
+value "1e3" TypeError: Failed to construct 'PaymentRequest': '1e3' is not a valid amount format for total
+value " 1" TypeError: Failed to construct 'PaymentRequest': ' 1' is not a valid amount format for total
+value "0001.5000" ok 36,,,
+value "+1" TypeError: Failed to construct 'PaymentRequest': '+1' is not a valid amount format for total
+currency "US" RangeError: Failed to construct 'PaymentRequest': 'US' is not a valid ISO 4217 currency code, should be well-formed 3-letter alphabetic code.
+currency "usd" ok 36,,,
+currency "USDX" RangeError: Failed to construct 'PaymentRequest': 'USDX' is not a valid ISO 4217 currency code, should be well-formed 3-letter alphabetic code.
+currency "U1D" RangeError: Failed to construct 'PaymentRequest': 'U1D' is not a valid ISO 4217 currency code, should be well-formed 3-letter alphabetic code.
+currency "" RangeError: Failed to construct 'PaymentRequest': '' is not a valid ISO 4217 currency code, should be well-formed 3-letter alphabetic code.
+currency "XXX" ok 36,,,
+longlabel TypeError: Failed to construct 'PaymentRequest': The label for total cannot be longer than 1024 characters
+emptylabel ok 36,,,
+method "foo" ok 36,,,
+method "basic-card" ok 36,,,
+method "Foo" RangeError: Failed to construct 'PaymentRequest': Invalid payment method identifier format
+method "foo1-bar2" ok 36,,,
+method "1foo" RangeError: Failed to construct 'PaymentRequest': Invalid payment method identifier format
+method "foo-" RangeError: Failed to construct 'PaymentRequest': Invalid payment method identifier format
+method "https://example.com" ok 36,,,
+method "http://example.com/pay" RangeError: Failed to construct 'PaymentRequest': Invalid payment method identifier format
+method "http://localhost/pay" ok 36,,,
+method "https://u:p@example.com/pay" RangeError: Failed to construct 'PaymentRequest': Invalid payment method identifier format
+method "secure-payment-confirmation" ok 36,,,
+method "https://google.com/pay" ok 36,,,
+method "" RangeError: Failed to construct 'PaymentRequest': Invalid payment method identifier format
+dupmethod RangeError: Failed to construct 'PaymentRequest': Cannot have duplicate payment method identifiers
+data ok 36,,,
+baddata TypeError: Failed to construct 'PaymentRequest': Failed to read the 'data' property from 'PaymentMethodData': Failed to convert value to 'object'.
+cycledata TypeError: Failed to construct 'PaymentRequest': PaymentRequest objects should be JSON-serializable objects
+display ok 36,,,
+baddisplay TypeError: Failed to construct 'PaymentRequest': 'x' is not a valid amount format for display items
+negtotal TypeError: Failed to construct 'PaymentRequest': Total amount value should be non-negative
+shipping ok 36,,,shipping
+shippingtype ok 36,,,pickup
+badshippingtype TypeError: Failed to construct 'PaymentRequest': Failed to read the 'shippingType' property from 'PaymentOptions': The provided value 'boat' is not a valid enum value of type PaymentShippingType.
+typenoship ok 36,,,
+options ok b
+options2 ok b
+optionsnoship ok null
+dupoptions TypeError: Failed to construct 'PaymentRequest': Cannot have duplicate shipping option identifiers
+dupoptionsnoship ok 36,,,
+emptyoption ok null
+modifier ok 36,,,
+badmodifier RangeError: Failed to construct 'PaymentRequest': Invalid payment method identifier format
+negmodifier TypeError: Failed to construct 'PaymentRequest': Total amount value should be non-negative
+spc2 ok 36,,,
+spcship ok 36,,,shipping
+order ok data,supportedMethods,displayItems,modifiers,shippingOptions,id,total,requestPayerName,requestShipping,shippingType
+PaymentAddress() TypeError: Failed to construct 'PaymentAddress': Illegal constructor
+PaymentResponse() TypeError: Failed to construct 'PaymentResponse': Illegal constructor
+PaymentManager() TypeError: Failed to construct 'PaymentManager': Illegal constructor
+UpdateEvent ok x,true,false,false
+UpdateEvent() TypeError: Failed to construct 'PaymentRequestUpdateEvent': 1 argument required, but only 0 present.
+updateWith InvalidStateError: Failed to execute 'updateWith' on 'PaymentRequestUpdateEvent': Cannot update details when the event is not trusted
+updateWith() TypeError: Failed to execute 'updateWith' on 'PaymentRequestUpdateEvent': 1 argument required, but only 0 present.
+MethodEvent ok m,foo,{"a":1},true
+MethodEvent0 ok "",
+dispatched ok InvalidStateError: Failed to execute 'updateWith' on 'PaymentRequestUpdateEvent': Cannot update details when the event is not trusted
+handlers ok function,,
+spc unavailable-feature-not-enabled
+canMakePayment false
+cmp twice InvalidStateError: Failed to execute 'canMakePayment' on 'PaymentRequest': Cannot query payment request
+canMakePayment again false
+hasEnrolled false
+abort InvalidStateError: Failed to execute 'abort' on 'PaymentRequest': No show() or retry() in progress, so nothing to abort
+show twice InvalidStateError: Failed to execute 'show' on 'PaymentRequest': Already called show() once
+cmp showing InvalidStateError: Failed to execute 'canMakePayment' on 'PaymentRequest': Cannot query payment request
+enrolled showing InvalidStateError: Failed to execute 'hasEnrolledInstrument' on 'PaymentRequest': Cannot query payment request
+show NotSupportedError: The payment method "http://127.0.0.1:8792/missing" is not supported. Unable to download payment manifest "http://127.0.0.1:8792/missing". HTTP 404 Not Found.
+show after InvalidStateError: Failed to execute 'show' on 'PaymentRequest': Already called show() once
+cmp after InvalidStateError: Failed to execute 'canMakePayment' on 'PaymentRequest': Cannot query payment request
+abort after InvalidStateError: Failed to execute 'abort' on 'PaymentRequest': No show() or retry() in progress, so nothing to abort
+show2 SecurityError: PaymentRequest.show() calls after the first (per page load) require either transient user activation or delegated payment request capability.
+cmp foo false
+enrolled foo false
+thenable true
+illegal TypeError: Failed to execute 'show' on 'PaymentRequest': Illegal invocation

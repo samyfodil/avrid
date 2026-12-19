@@ -158,16 +158,18 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 	})
 	// rtcChannel(pc, handle, label, protocol, ordered, maxRetransmits,
 	// maxPacketLifeTime, priority, negotiated, id) makes a data channel,
-	// -1 standing for what is unset.
+	// -1 standing for what is unset: whether it opened at once, which the
+	// link then does not tell.
 	set("rtcChannel", func(c wjs.FunctionCall) (wjs.Value, error) {
+		opened := false
 		if pc := pcOf(c); pc != nil {
-			pc.Link().CreateChannel(integer(c, 1), webrtc.ChannelParams{
+			opened = pc.Link().CreateChannel(integer(c, 1), webrtc.ChannelParams{
 				Label: str(c, 2), Protocol: str(c, 3), Ordered: c.Argument(4).ToBoolean(),
 				MaxRetransmits: integer(c, 5), MaxLifetime: integer(c, 6), Priority: uint16(integer(c, 7)),
 				Negotiated: c.Argument(8).ToBoolean(), ID: integer(c, 9),
 			})
 		}
-		return none, nil
+		return r.val(opened), nil
 	})
 	// rtcSend(pc, handle, data) sends a string as text, an ArrayBuffer's
 	// bytes as binary.

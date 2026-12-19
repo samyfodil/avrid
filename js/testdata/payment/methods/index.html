@@ -1,0 +1,9 @@
+<!doctype html><body><script>
+// show() for several methods none of which has an app.
+const err = e => e.name + ': ' + e.message;
+(async () => {
+  const r = new PaymentRequest([{supportedMethods: 'foo'}, {supportedMethods: location.origin + '/nolink'}, {supportedMethods: 'bar'}, {supportedMethods: location.origin + '/missing'}],
+    {total: {label: 't', amount: {currency: 'USD', value: '1'}}});
+  try { await r.show(); console.log('show ok'); } catch (e) { console.log('show ' + err(e)); }
+})();
+</script>

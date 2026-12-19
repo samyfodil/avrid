@@ -290,21 +290,25 @@ func (r *Runtime) frameFullscreenGone(fd *frameDoc) {
 }
 
 // fullscreenEnabled reports whether the permissions policy allows the
-// document fullscreen: the page's, and a frame's whose document above
-// allows it and whose element allows it for its origin, as its allow
-// attribute says, or allowfullscreen, or by default for a document of
-// the origin of the one above.
-func (r *Runtime) fullscreenEnabled() bool {
+// document fullscreen, as policyAllows has it, or allowfullscreen.
+func (r *Runtime) fullscreenEnabled() bool { return r.policyAllows("fullscreen", "allowfullscreen") }
+
+// policyAllows reports whether the permissions policy allows the document
+// a feature whose default allowlist is 'self': the page's, and a frame's
+// whose document above allows it and whose element allows it for its
+// origin, as its allow attribute says, or its legacy attribute if any,
+// or by default for a document of the origin of the one above.
+func (r *Runtime) policyAllows(feature, legacy string) bool {
 	p, el := r.parentFrame()
 	if p == nil {
 		return true
 	}
-	if !p.fullscreenEnabled() {
+	if !p.policyAllows(feature, legacy) {
 		return false
 	}
 	self, own := p.origin(), r.origin()
 	allow, _ := el.Attr("allow")
-	if list, ok := allowlist(allow, "fullscreen"); ok {
+	if list, ok := allowlist(allow, feature); ok {
 		src := "null"
 		if u := p.frameURL(el); u != "" {
 			src = urlOrigin(u)
@@ -330,7 +334,7 @@ func (r *Runtime) fullscreenEnabled() bool {
 		}
 		return false
 	}
-	if el.HasAttr("allowfullscreen") {
+	if legacy != "" && el.HasAttr(legacy) {
 		return true
 	}
 	return own == self && own != "null"

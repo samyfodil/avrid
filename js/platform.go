@@ -222,6 +222,8 @@ var platform = []struct {
 		"RTCSctpTransport", "RTCCertificate", "RTCStatsReport", "RTCError", "RTCErrorEvent", "RTCTrackEvent",
 		"RTCDataChannelEvent", "RTCPeerConnectionIceEvent", "RTCPeerConnectionIceErrorEvent", "RTCDTMFSender",
 		"RTCDTMFToneChangeEvent", "RTCEncodedAudioFrame", "RTCEncodedVideoFrame", "RTCRtpScriptTransform"}},
+	{"payment", []string{"PaymentRequest", "PaymentRequestUpdateEvent", "PaymentMethodChangeEvent", "PaymentAddress",
+		"PaymentResponse", "PaymentManager"}},
 	{"serviceworker", []string{"ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration", "NavigationPreloadManager"}},
 	{"storage", []string{"StorageManager", "FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle",
 		"FileSystemWritableFileStream", "FileSystemSyncAccessHandle"}},
@@ -514,6 +516,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.mseHost(set)
 	r.webAudioHost(set)
 	r.webRTCHost(set)
+	r.paymentHost(set)
 	r.frameHost(set)
 	r.popupHost(set)
 	r.canvasHost(set)

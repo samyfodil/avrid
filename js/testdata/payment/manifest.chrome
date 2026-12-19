@@ -1,0 +1,2 @@
+cmp false
+show NotSupportedError: The payment method "http://127.0.0.1:8792/pay" is not supported. Unable to download payment manifest "http://127.0.0.1:8792/app.json". HTTP 404 Not Found.

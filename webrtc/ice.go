@@ -112,6 +112,9 @@ func (a *ice) addRemote(c *Candidate) {
 		if r.addr == addr {
 			if r.c.Type == "prflx" {
 				r.c = c
+				if a.selected != nil && a.selected.remote == r {
+					a.t.event(Event{Kind: EvSelectedPair, Local: a.selected.local.cand.Attribute(true), Remote: c.Attribute(true), Detail: "update"})
+				}
 			}
 			return
 		}

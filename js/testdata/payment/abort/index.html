@@ -1,0 +1,14 @@
+<!doctype html><body><script>
+// PaymentRequest.abort() while show() waits on the method's manifest.
+const out = [];
+const err = e => e.name + ': ' + e.message;
+(async () => {
+  const r = new PaymentRequest([{supportedMethods: location.origin + '/missing'}], {total: {label: 't', amount: {currency: 'USD', value: '1'}}});
+  const shown = r.show().then(() => out.push('show ok'), e => out.push('show ' + err(e)));
+  const aborted = r.abort().then(() => out.push('abort ok'), e => out.push('abort ' + err(e)));
+  const again = r.abort().then(() => out.push('abort again ok'), e => out.push('abort again ' + err(e)));
+  await Promise.all([shown, aborted, again]);
+  try { await r.abort(); out.push('abort after ok'); } catch (e) { out.push('abort after ' + err(e)); }
+  console.log(out.join('\n'));
+})();
+</script>

@@ -1,0 +1,108 @@
+<!doctype html><body><script>
+// PaymentRequest: its interfaces, what the constructor takes and throws,
+// the events, the queries, and show() for a method whose manifest is
+// missing, then the shows that may not follow it.
+const out = [];
+const log = s => out.push(s);
+const err = e => e.name + ': ' + e.message;
+const tryit = (label, f) => { try { log(label + ' ok ' + f()); } catch (e) { log(label + ' ' + err(e)); } };
+const names = Object.getOwnPropertyNames(window).filter(n => /^Payment/.test(n)).sort();
+log('globals ' + names.join(' '));
+for (const n of names) {
+  const C = window[n], p = C.prototype;
+  const own = o => Object.getOwnPropertyNames(o).filter(k => k !== 'constructor').map(k => {
+    const d = Object.getOwnPropertyDescriptor(o, k);
+    return d.get ? k + (d.set ? '=' : '') : typeof d.value === 'function' ? k + '(' + d.value.length + ')' : k + ':' + String(d.value);
+  });
+  log(n + ' len=' + C.length + ' super=' + Object.getPrototypeOf(p)?.constructor?.name + ' static[' + own(C).filter(k => !/^(length|name|prototype)/.test(k)).join(' ') + '] ' + own(p).join(' ') + ' tag=' + p[Symbol.toStringTag]);
+}
+const M = (m = 'https://example.com/pay') => [{supportedMethods: m}];
+const T = (value = '1.00', currency = 'USD', label = 't') => ({total: {label, amount: {currency, value}}});
+const make = (...a) => () => { const r = new PaymentRequest(...a); return [r.id.length, r.shippingAddress, r.shippingOption, r.shippingType].join(); };
+tryit('noargs', () => new PaymentRequest());
+tryit('notiter', () => new PaymentRequest(5));
+tryit('nomethod', () => new PaymentRequest([{}], T()));
+tryit('empty', () => new PaymentRequest([], T()));
+tryit('nodetails', () => new PaymentRequest(M()));
+tryit('nototal', () => new PaymentRequest(M(), {id: 'x'}));
+tryit('noamount', () => new PaymentRequest(M(), {total: {label: 't'}}));
+tryit('nolabel', () => new PaymentRequest(M(), {total: {amount: {currency: 'USD', value: '1'}}}));
+tryit('basic', make(M(), T()));
+tryit('id', () => new PaymentRequest(M(), {...T(), id: 'abc'}).id);
+tryit('longid', () => new PaymentRequest(M(), {...T(), id: 'x'.repeat(1025)}));
+for (const v of ['1', '1.0.0', '-1', '-0', '.5', '1.', '1e3', ' 1', '0001.5000', '+1'])
+  tryit('value ' + JSON.stringify(v), make(M(), T(v)));
+for (const c of ['US', 'usd', 'USDX', 'U1D', '', 'XXX'])
+  tryit('currency ' + JSON.stringify(c), make(M(), T('1', c)));
+tryit('longlabel', make(M(), T('1', 'USD', 'x'.repeat(1025))));
+tryit('emptylabel', make(M(), T('1', 'USD', '')));
+for (const m of ['foo', 'basic-card', 'Foo', 'foo1-bar2', '1foo', 'foo-', 'https://example.com', 'http://example.com/pay', 'http://localhost/pay', 'https://u:p@example.com/pay', 'secure-payment-confirmation', 'https://google.com/pay', ''])
+  tryit('method ' + JSON.stringify(m), make(M(m), T()));
+tryit('dupmethod', make([...M(), ...M()], T()));
+tryit('data', make([{supportedMethods: 'foo', data: {a: 1}}], T()));
+tryit('baddata', make([{supportedMethods: 'foo', data: 5}], T()));
+tryit('cycledata', () => { const d = {}; d.d = d; return make([{supportedMethods: 'foo', data: d}], T())(); });
+tryit('display', make(M(), {...T(), displayItems: [{label: 'a', amount: {currency: 'USD', value: '-2'}}]}));
+tryit('baddisplay', make(M(), {...T(), displayItems: [{label: 'a', amount: {currency: 'USD', value: 'x'}}]}));
+tryit('negtotal', make(M(), T('-1')));
+tryit('shipping', make(M(), T(), {requestShipping: true}));
+tryit('shippingtype', make(M(), T(), {requestShipping: true, shippingType: 'pickup'}));
+tryit('badshippingtype', make(M(), T(), {requestShipping: true, shippingType: 'boat'}));
+tryit('typenoship', make(M(), T(), {shippingType: 'delivery'}));
+const opt = (id, selected) => ({id, label: id, amount: {currency: 'USD', value: '1'}, selected});
+tryit('options', () => new PaymentRequest(M(), {...T(), shippingOptions: [opt('a'), opt('b', true)]}, {requestShipping: true}).shippingOption);
+tryit('options2', () => new PaymentRequest(M(), {...T(), shippingOptions: [opt('a', true), opt('b', true)]}, {requestShipping: true}).shippingOption);
+tryit('optionsnoship', () => new PaymentRequest(M(), {...T(), shippingOptions: [opt('a', true)]}).shippingOption);
+tryit('dupoptions', make(M(), {...T(), shippingOptions: [opt('a'), opt('a')]}, {requestShipping: true}));
+tryit('dupoptionsnoship', make(M(), {...T(), shippingOptions: [opt('a'), opt('a')]}));
+tryit('emptyoption', () => new PaymentRequest(M(), {...T(), shippingOptions: [opt(''), opt('b', true)]}, {requestShipping: true}).shippingOption);
+tryit('modifier', make(M(), {...T(), modifiers: [{supportedMethods: 'foo', total: {label: 'm', amount: {currency: 'USD', value: '2'}}}]}));
+tryit('badmodifier', make(M(), {...T(), modifiers: [{supportedMethods: 'Foo'}]}));
+tryit('negmodifier', make(M(), {...T(), modifiers: [{supportedMethods: 'foo', total: {label: 'm', amount: {currency: 'USD', value: '-2'}}}]}));
+tryit('spc2', make([...M('secure-payment-confirmation'), ...M('foo')], T()));
+tryit('spcship', make(M('secure-payment-confirmation'), T(), {requestShipping: true}));
+tryit('order', () => { const seen = []; const p = (n, v) => ({get [n]() { seen.push(n); return v; }}); try { new PaymentRequest([{get supportedMethods() { seen.push('supportedMethods'); return 'foo'; }, get data() { seen.push('data'); }}], {get total() { seen.push('total'); return {label: 't', amount: {currency: 'USD', value: '1'}}; }, get id() { seen.push('id'); }, get displayItems() { seen.push('displayItems'); }, get modifiers() { seen.push('modifiers'); }, get shippingOptions() { seen.push('shippingOptions'); }}, {get requestPayerName() { seen.push('requestPayerName'); }, get requestShipping() { seen.push('requestShipping'); }, get shippingType() { seen.push('shippingType'); }}); } catch (e) { seen.push(err(e)); } return seen.join(); });
+tryit('PaymentAddress()', () => new PaymentAddress());
+tryit('PaymentResponse()', () => new PaymentResponse());
+tryit('PaymentManager()', () => new PaymentManager());
+tryit('UpdateEvent', () => { const e = new PaymentRequestUpdateEvent('x', {bubbles: true}); return [e.type, e.bubbles, e.cancelable, e.isTrusted].join(); });
+tryit('UpdateEvent()', () => new PaymentRequestUpdateEvent());
+tryit('updateWith', () => new PaymentRequestUpdateEvent('x').updateWith({}));
+tryit('updateWith()', () => new PaymentRequestUpdateEvent('x').updateWith());
+tryit('MethodEvent', () => { const e = new PaymentMethodChangeEvent('m', {methodName: 'foo', methodDetails: {a: 1}}); return [e.type, e.methodName, JSON.stringify(e.methodDetails), e instanceof PaymentRequestUpdateEvent].join(); });
+tryit('MethodEvent0', () => { const e = new PaymentMethodChangeEvent('m'); return [JSON.stringify(e.methodName), e.methodDetails].join(); });
+tryit('dispatched', () => { const r = new PaymentRequest(M(), T()); let got; r.addEventListener('shippingaddresschange', e => { try { e.updateWith({}); got = 'ok'; } catch (x) { got = err(x); } }); r.dispatchEvent(new PaymentRequestUpdateEvent('shippingaddresschange')); return got; });
+tryit('handlers', () => { const r = new PaymentRequest(M(), T()); r.onpaymentmethodchange = () => {}; return [typeof r.onpaymentmethodchange, r.onshippingaddresschange, r.onshippingoptionchange].join(); });
+(async () => {
+  try {
+    log('spc ' + await PaymentRequest.securePaymentConfirmationAvailability());
+    const r = new PaymentRequest(M(location.origin + '/missing'), T());
+    const c1 = r.canMakePayment();
+    const settle = p => p.then(v => 'ok ' + v, e => err(e));
+    const c2 = settle(r.canMakePayment());
+    log('canMakePayment ' + await c1);
+    log('cmp twice ' + await c2);
+    log('canMakePayment again ' + await r.canMakePayment());
+    log('hasEnrolled ' + await r.hasEnrolledInstrument());
+    try { await r.abort(); log('abort ok'); } catch (e) { log('abort ' + err(e)); }
+    const shown = r.show();
+    const twice = settle(r.show()), showing = settle(r.canMakePayment()), enrolled = settle(r.hasEnrolledInstrument());
+    log('show twice ' + await twice);
+    log('cmp showing ' + await showing);
+    log('enrolled showing ' + await enrolled);
+    try { await shown; log('show ok'); } catch (e) { log('show ' + err(e)); }
+    try { await r.show(); log('show after ok'); } catch (e) { log('show after ' + err(e)); }
+    try { log('cmp after ' + await r.canMakePayment()); } catch (e) { log('cmp after ' + err(e)); }
+    try { await r.abort(); log('abort after ok'); } catch (e) { log('abort after ' + err(e)); }
+    const r2 = new PaymentRequest(M('foo'), T());
+    try { await r2.show(); log('show2 ok'); } catch (e) { log('show2 ' + err(e)); }
+    log('cmp foo ' + await new PaymentRequest(M('foo'), T()).canMakePayment());
+    log('enrolled foo ' + await new PaymentRequest(M('foo'), T()).hasEnrolledInstrument());
+    const p = r.show.call(r2);
+    p.catch(() => {});
+    log('thenable ' + (p instanceof Promise));
+    try { await PaymentRequest.prototype.show.call({}); } catch (e) { log('illegal ' + err(e)); }
+  } catch (e) { log('ERR ' + e.stack); }
+  console.log(out.join('\n'));
+})();
+</script>

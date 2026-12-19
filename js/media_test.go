@@ -10,12 +10,23 @@ import (
 	"github.com/samyfodil/avrid/page"
 )
 
-// TestMediaChrome runs the pages of testdata/media, each with the files
-// of its directory, and checks what they log against what Chrome logged.
+// TestMediaChrome runs the pages of testdata/media.
 func TestMediaChrome(t *testing.T) {
-	for _, name := range []string{"events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4"} {
+	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4")
+}
+
+// TestPaymentChrome runs the pages of testdata/payment, as
+// TestMediaChrome does.
+func TestPaymentChrome(t *testing.T) {
+	servedPages(t, "payment", "basics", "abort", "methods", "manifest")
+}
+
+// servedPages runs the pages of testdata/<group>, each with the files of
+// its directory, and checks what they log against what Chrome logged.
+func servedPages(t *testing.T, group string, names ...string) {
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join("testdata", "media", name)
+			dir := filepath.Join("testdata", group, name)
 			src, err := os.ReadFile(filepath.Join(dir, "index.html"))
 			if err != nil {
 				t.Fatal(err)
@@ -36,7 +47,18 @@ func TestMediaChrome(t *testing.T) {
 			// muted autoplay need.
 			// A page that connects over the network keeps to real time.
 			realtime := name == "webrtc3" || name == "webrtc4"
-			for i, end := 0, time.Now().Add(time.Minute); len(l.out) == 0 && time.Now().Before(end); i++ {
+			// What Chrome logged is the page's console.log; the warnings
+			// and errors the browser adds are not compared.
+			logged := func() []string {
+				var out []string
+				for _, o := range l.out {
+					if strings.HasPrefix(o, "log: ") {
+						out = append(out, o)
+					}
+				}
+				return out
+			}
+			for i, end := 0, time.Now().Add(time.Minute); len(logged()) == 0 && time.Now().Before(end); i++ {
 				if realtime {
 					time.Sleep(4 * time.Millisecond)
 				}
@@ -47,10 +69,11 @@ func TestMediaChrome(t *testing.T) {
 					}
 				}
 			}
-			if len(l.out) != 1 {
+			out := logged()
+			if len(out) != 1 {
 				t.Fatalf("console: %q", l.out)
 			}
-			got := strings.Split(strings.TrimPrefix(l.out[0], "log: "), "\n")
+			got := strings.Split(strings.TrimPrefix(out[0], "log: "), "\n")
 			if os.Getenv("MEDIA_DUMP") != "" {
 				os.WriteFile(os.Getenv("MEDIA_DUMP"), []byte(strings.Join(got, "\n")+"\n"), 0o644)
 			}

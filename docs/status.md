@@ -155,7 +155,19 @@ channels. It connects to Chrome both ways. What it lacks:
 - No media: `addTrack` takes no tracks, as `getUserMedia` gives none, and remote tracks stay
   muted; no SRTP. Sending a `Blob` throws `NotSupportedError`.
 
-Not implemented yet: the Payment Request API.
+The Payment Request API checks what it is given as Chrome does: `PaymentRequest`'s dictionaries,
+amounts, currencies, method identifiers, shipping options and modifiers, with Chrome's messages,
+`shippingOption` and `shippingType`, the update events, and one `show()` per page load without
+the user's activation. It looks for its methods' apps as Chrome's browser does, downloading the
+payment method manifests of those named by URL (a `HEAD` for the `Link` header, then the manifest
+and its default applications' manifests), so `show()` fails with the reason Chrome gives. What it
+lacks:
+- No payment apps: none is installed or installable, so `canMakePayment()` and
+  `hasEnrolledInstrument()` are false and `show()` always rejects, with `NotSupportedError`, after
+  the manifests; a method whose manifests would install an app fails as one with none.
+- No `PaymentResponse`, `PaymentAddress` or trusted update events, as no app answers;
+  `ServiceWorkerRegistration.paymentManager` is missing, and secure payment confirmation is off,
+  as it is in Chrome on Linux.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and

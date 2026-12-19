@@ -1792,7 +1792,8 @@ if (secure) {
 	// The Cache API, Web Locks, StorageManager, the file system and the
 	// Cookie Store API are secure contexts' only.
 	for (const k of ['CacheStorage', 'Cache', 'LockManager', 'Lock', 'StorageManager', 'FileSystemHandle', 'FileSystemFileHandle',
-		'FileSystemDirectoryHandle', 'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'CookieStore', 'CookieChangeEvent'])
+		'FileSystemDirectoryHandle', 'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'CookieStore', 'CookieChangeEvent',
+		'PaymentRequest', 'PaymentRequestUpdateEvent', 'PaymentMethodChangeEvent', 'PaymentAddress', 'PaymentResponse', 'PaymentManager'])
 		delete g[k];
 }
 // mediaElementMembers gives media elements the members other
@@ -5542,7 +5543,8 @@ if (scope !== null) {
 		'originAgentCluster', 'credentialless', 'offscreenBuffering', 'event', 'BarProp', 'External', 'VisualViewport',
 		'MediaSession', 'MediaMetadata', 'ChapterInformation', 'MediaKeySystemAccess', 'MediaKeys', 'MediaKeySession',
 		'MediaKeyStatusMap', 'MediaKeyMessageEvent', 'MediaEncryptedEvent', 'MediaDevices', 'MediaDeviceInfo', 'InputDeviceInfo',
-		'MediaStream', 'MediaStreamTrack', 'MediaStreamTrackEvent', 'MediaStreamEvent', 'OverconstrainedError', 'CloseWatcher']) {
+		'MediaStream', 'MediaStreamTrack', 'MediaStreamTrackEvent', 'MediaStreamEvent', 'OverconstrainedError', 'CloseWatcher',
+		'PaymentRequest', 'PaymentRequestUpdateEvent', 'PaymentMethodChangeEvent', 'PaymentAddress', 'PaymentResponse', 'PaymentManager']) {
 		try { delete g[k]; } catch (e) {}
 	}
 	const workerHandlers = new Set(['onerror', 'onlanguagechange', 'onoffline', 'ononline', 'onrejectionhandled',
