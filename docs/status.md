@@ -190,10 +190,11 @@ an empty client rect, and an input's `labels` leaves out the label it is in. Ite
 declaration `getComputedStyle` returns throws.
 
 WebGL 2 contexts take GLSL ES 3.00 shaders, multiple render targets, integer, float, 3D and array
-textures, immutable storage, sampler objects, instancing, vertex arrays, uniform blocks, blits and
-`clearBuffer` and pixel buffers, but no arrays of uniform blocks, no `row_major` matrices in them,
-and no transform feedback. Their queries count draws rather than samples, and a fence is signaled
-once the task that made it ends. An `antialias` drawing buffer and multisampled renderbuffers hold
+textures, immutable storage, sampler objects, instancing, vertex arrays, uniform blocks, blits,
+`clearBuffer`, pixel buffers and transform feedback, but no arrays of uniform blocks and no
+`row_major` matrices in them. Transform feedback captures `drawArrays` only, as WebGL allows.
+Occlusion queries count draws rather than samples, and a fence is signaled once the task that made
+it ends. An `antialias` drawing buffer and multisampled renderbuffers hold
 4 samples, placed and resolved as Chrome's are; on gogpu's software rasterizer resolves round to
 nearest, one level off Chrome's where a pixel is half covered, and alpha to coverage is ignored.
 Cube maps sample, but framebuffers draw into 2D textures, layers of 3D and array textures, and

@@ -1035,8 +1035,8 @@ class WebGL2RenderingContext {
 		case E2.MAX_VERTEX_OUTPUT_COMPONENTS: case E2.MAX_FRAGMENT_INPUT_COMPONENTS: return 128;
 		case E2.MAX_SERVER_WAIT_TIMEOUT: case E2.MAX_CLIENT_WAIT_TIMEOUT_WEBGL: return 0;
 		case E2.SAMPLER_BINDING: return s.samplers[s.unit] ?? null;
-		case E2.TRANSFORM_FEEDBACK_PAUSED: return !!s.tfPaused;
-		case E2.TRANSFORM_FEEDBACK_ACTIVE: return !!s.tfActive;
+		case E2.TRANSFORM_FEEDBACK_PAUSED: return !!tfOf(s).paused;
+		case E2.TRANSFORM_FEEDBACK_ACTIVE: return !!tfOf(s).active;
 		case E2.TRANSFORM_FEEDBACK_BINDING: return s.tf;
 		case E2.MAX_ELEMENT_INDEX: return 1073741823;
 		}
@@ -1045,7 +1045,8 @@ class WebGL2RenderingContext {
 	}
 	getIndexedParameter(target, index) {
 		const uniform = [E2.UNIFORM_BUFFER_BINDING, E2.UNIFORM_BUFFER_START, E2.UNIFORM_BUFFER_SIZE].includes(target);
-		const b = states.get(this).indexed[uniform ? E2.UNIFORM_BUFFER_BINDING : E2.TRANSFORM_FEEDBACK_BUFFER_BINDING]?.[index];
+		const s = states.get(this);
+		const b = uniform ? s.indexed[E2.UNIFORM_BUFFER_BINDING]?.[index] : tfOf(s).bindings[index];
 		switch (target) {
 		case E2.UNIFORM_BUFFER_BINDING: case E2.TRANSFORM_FEEDBACK_BUFFER_BINDING:
 			return b?.buffer ?? null;
@@ -1072,6 +1073,11 @@ class WebGL2RenderingContext {
 		const s = states.get(this);
 		if (!(t in s.buffers)) {
 			glCall(this, 'fail', E.INVALID_ENUM);
+			return;
+		}
+		// A buffer transform feedback writes to is bound to nothing else.
+		if (b && t !== E2.TRANSFORM_FEEDBACK_BUFFER && (s.buffers[E2.TRANSFORM_FEEDBACK_BUFFER] === b || tfOf(s).bindings.some(r => r?.buffer === b))) {
+			glCall(this, 'fail', E.INVALID_OPERATION);
 			return;
 		}
 		s.buffers[t] = b ?? null;
@@ -1141,13 +1147,32 @@ class WebGL2RenderingContext {
 	drawArrays(mode, first, count) { this.drawArraysInstanced(mode, first, count, 1); }
 	drawElements(mode, count, type, offset) { this.drawElementsInstanced(mode, count, type, offset, 1); }
 	drawArraysInstanced(mode, first, count, n) {
-		const s = states.get(this);
+		const s = states.get(this), o = tfOf(s);
+		if (o.active && !o.paused) {
+			if (mode !== o.mode) {
+				glCall(this, 'fail', E.INVALID_OPERATION);
+				return;
+			}
+			const binds = [];
+			for (let i = 0; i < (o.separate ? o.k : 1); i++) {
+				const r = o.bindings[i];
+				binds.push(idOf(r?.buffer), r?.offset ?? 0, r?.size ?? 0);
+			}
+			const w = glCall(this, 'capture', mode, first | 0, count | 0, n | 0, new Int32Array(binds), o.written);
+			if (w < 0) return;
+			o.written += w;
+			s.primitives = (s.primitives ?? 0) + w / (mode === E.TRIANGLES ? 3 : mode === E.LINES ? 2 : 1);
+		}
 		if (s.enabled.has(E2.RASTERIZER_DISCARD)) return;
 		s.draws++;
 		glCall(this, 'draw', mode, first, count, false, 0, n);
 	}
 	drawElementsInstanced(mode, count, type, offset, n) {
-		const s = states.get(this);
+		const s = states.get(this), o = tfOf(s);
+		if (o.active && !o.paused) {
+			glCall(this, 'fail', E.INVALID_OPERATION);
+			return;
+		}
 		if (s.enabled.has(E2.RASTERIZER_DISCARD)) return;
 		s.draws++;
 		glCall(this, 'draw', mode, offset, count, true, type, n);
@@ -1279,8 +1304,8 @@ class WebGL2RenderingContext {
 	getProgramParameter(p, q) {
 		switch (q) {
 		case E2.ACTIVE_UNIFORM_BLOCKS: return glCall(this, 'program', idOf(p)) ? glCall(this, 'uniformBlocks', idOf(p))?.length ?? 0 : null;
-		case E2.TRANSFORM_FEEDBACK_BUFFER_MODE: return objs.get(p)?.tfMode ?? E2.SEPARATE_ATTRIBS;
-		case E2.TRANSFORM_FEEDBACK_VARYINGS: return objs.get(p)?.tfVaryings?.length ?? 0;
+		case E2.TRANSFORM_FEEDBACK_BUFFER_MODE: return glCall(this, 'tfCount', idOf(p))[1] ? E2.SEPARATE_ATTRIBS : E2.INTERLEAVED_ATTRIBS;
+		case E2.TRANSFORM_FEEDBACK_VARYINGS: return glCall(this, 'tfCount', idOf(p))[0];
 		}
 		return gl1.getProgramParameter.call(this, p, q);
 	}
@@ -1402,8 +1427,8 @@ class WebGL2RenderingContext {
 		return new Int32Array(ints.includes(f) ? [] : [4]);
 	}
 
-	// Queries, syncs and transform feedback, which draws do not feed: a
-	// query counts draws, and a fence is signaled once the task ends.
+	// Queries, syncs and transform feedback: an occlusion query counts
+	// draws rather than samples, and a fence is signaled once the task ends.
 	createQuery() { return make(WebGLQuery, 0, {}); }
 	deleteQuery(q) { if (q) objs.get(q).deleted = true; }
 	isQuery(q) { return q instanceof WebGLQuery && !objs.get(q).deleted && !!objs.get(q).target; }
@@ -1413,7 +1438,8 @@ class WebGL2RenderingContext {
 			glCall(this, 'fail', E.INVALID_OPERATION);
 			return;
 		}
-		Object.assign(o, { target, from: s.draws, available: false });
+		const tf = target === E2.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN;
+		Object.assign(o, { target, from: tf ? s.primitives ?? 0 : s.draws, available: false });
 		s.queries[target] = q;
 	}
 	endQuery(target) {
@@ -1423,7 +1449,7 @@ class WebGL2RenderingContext {
 			return;
 		}
 		const o = objs.get(q);
-		o.result = s.draws > o.from ? 1 : 0;
+		o.result = target === E2.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN ? (s.primitives ?? 0) - o.from : s.draws > o.from ? 1 : 0;
 		s.queries[target] = null;
 		g.setTimeout(() => { o.available = true; }, 0);
 	}
@@ -1458,19 +1484,91 @@ class WebGL2RenderingContext {
 		}
 		return null;
 	}
-	createTransformFeedback() { return make(WebGLTransformFeedback, 0, {}); }
-	deleteTransformFeedback(t) { if (t) objs.get(t).deleted = true; }
+	createTransformFeedback() { return make(WebGLTransformFeedback, 0, { bindings: [] }); }
+	deleteTransformFeedback(t) {
+		if (!t) return;
+		const o = objs.get(t), s = states.get(this);
+		if (o.active) {
+			glCall(this, 'fail', E.INVALID_OPERATION);
+			return;
+		}
+		o.deleted = true;
+		if (s.tf === t) s.tf = null;
+	}
 	isTransformFeedback(t) { return t instanceof WebGLTransformFeedback && !objs.get(t).deleted && !!objs.get(t).bound; }
 	bindTransformFeedback(target, t) {
+		const s = states.get(this), o = tfOf(s);
+		if (target !== E2.TRANSFORM_FEEDBACK) {
+			glCall(this, 'fail', E.INVALID_ENUM);
+			return;
+		}
+		if (o.active && !o.paused || t && objs.get(t).deleted) {
+			glCall(this, 'fail', E.INVALID_OPERATION);
+			return;
+		}
 		if (t) objs.get(t).bound = true;
-		states.get(this).tf = t ?? null;
+		s.tf = t ?? null;
 	}
-	beginTransformFeedback() { states.get(this).tfActive = true; }
-	endTransformFeedback() { Object.assign(states.get(this), { tfActive: false, tfPaused: false }); }
-	pauseTransformFeedback() { states.get(this).tfPaused = true; }
-	resumeTransformFeedback() { states.get(this).tfPaused = false; }
-	transformFeedbackVaryings(p, varyings, mode) { Object.assign(objs.get(p) ?? {}, { tfVaryings: [...varyings].map(String), tfMode: mode }); }
-	getTransformFeedbackVarying() { return null; }
+	beginTransformFeedback(mode) {
+		const s = states.get(this), o = tfOf(s);
+		if (mode !== E.POINTS && mode !== E.LINES && mode !== E.TRIANGLES) {
+			glCall(this, 'fail', E.INVALID_ENUM);
+			return;
+		}
+		const [k, separate] = s.program ? glCall(this, 'tfCount', idOf(s.program)) : [0, false];
+		let missing = false;
+		for (let i = 0; i < (separate ? k : 1); i++) missing ||= !o.bindings[i]?.buffer;
+		if (o.active || !k || missing) {
+			glCall(this, 'fail', E.INVALID_OPERATION);
+			return;
+		}
+		Object.assign(o, { active: true, paused: false, mode, program: s.program, written: 0, separate, k });
+	}
+	endTransformFeedback() {
+		const o = tfOf(states.get(this));
+		if (!o.active) glCall(this, 'fail', E.INVALID_OPERATION);
+		else Object.assign(o, { active: false, paused: false, program: null });
+	}
+	pauseTransformFeedback() {
+		const o = tfOf(states.get(this));
+		if (!o.active || o.paused) glCall(this, 'fail', E.INVALID_OPERATION);
+		else o.paused = true;
+	}
+	resumeTransformFeedback() {
+		const s = states.get(this), o = tfOf(s);
+		if (!o.active || !o.paused || s.program !== o.program) glCall(this, 'fail', E.INVALID_OPERATION);
+		else o.paused = false;
+	}
+	transformFeedbackVaryings(p, varyings, mode) {
+		if (mode !== E2.INTERLEAVED_ATTRIBS && mode !== E2.SEPARATE_ATTRIBS) {
+			glCall(this, 'fail', E.INVALID_ENUM);
+			return;
+		}
+		const names = [...varyings].map(String);
+		if (mode === E2.SEPARATE_ATTRIBS && names.length > 4) {
+			glCall(this, 'fail', E.INVALID_VALUE);
+			return;
+		}
+		glCall(this, 'tfVaryings', idOf(p), names.join('\n'), mode === E2.SEPARATE_ATTRIBS);
+	}
+	getTransformFeedbackVarying(p, i) {
+		const v = glCall(this, 'tfVarying', idOf(p), i);
+		if (!v) {
+			glCall(this, 'fail', E.INVALID_VALUE);
+			return null;
+		}
+		return new WebGLActiveInfo(token, v[0], types[v[1]] ?? E.FLOAT, v[2]);
+	}
+	useProgram(p) {
+		const o = tfOf(states.get(this));
+		if (o.active && !o.paused) glCall(this, 'fail', E.INVALID_OPERATION);
+		else gl1.useProgram.call(this, p);
+	}
+	linkProgram(p) {
+		const o = tfOf(states.get(this));
+		if (o.active && p && o.program === p) glCall(this, 'fail', E.INVALID_OPERATION);
+		else gl1.linkProgram.call(this, p);
+	}
 }
 for (const n of ['2x3', '2x4', '3x2', '3x4', '4x2', '4x3', 2, 3, 4]) {
 	const [cols, rows] = matrixShape[n];
@@ -1484,14 +1582,24 @@ for (const n of ['2x3', '2x4', '3x2', '3x4', '4x2', '4x3', 2, 3, 4]) {
 		},
 	});
 }
+// tfOf is the transform feedback object of state s: the one bound, or
+// the context's own.
+function tfOf(s) {
+	return s.tf ? objs.get(s.tf) : (s.tfDefault ??= { bindings: [] });
+}
 // bindRange binds the range of buffer b from offset, size bytes, or all
 // of it if size is 0, to binding point i of target t of context c.
 function bindRange(c, t, i, b, offset, size) {
 	const s = states.get(c);
+	if (t === E2.TRANSFORM_FEEDBACK_BUFFER && tfOf(s).active) {
+		glCall(c, 'fail', E.INVALID_OPERATION);
+		return;
+	}
 	glCall(c, 'bindBufferRange', t, i >>> 0, idOf(b), offset, size);
 	if (t !== E2.UNIFORM_BUFFER && t !== E2.TRANSFORM_FEEDBACK_BUFFER || i < 0 || i >= (t === E2.UNIFORM_BUFFER ? 72 : 4)) return;
-	const k = t === E2.UNIFORM_BUFFER ? E2.UNIFORM_BUFFER_BINDING : E2.TRANSFORM_FEEDBACK_BUFFER_BINDING;
-	(s.indexed[k] ??= [])[i] = b ? { buffer: b, offset, size } : null;
+	const r = b ? { buffer: b, offset, size } : null;
+	if (t === E2.UNIFORM_BUFFER) (s.indexed[E2.UNIFORM_BUFFER_BINDING] ??= [])[i] = r;
+	else tfOf(s).bindings[i] = r;
 	s.buffers[t] = b ?? null;
 }
 // clearBuffer clears buffer i of context c to the values v from offset,

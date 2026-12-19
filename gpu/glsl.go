@@ -695,6 +695,10 @@ func slots(typ string) int {
 
 // program is the GLSL ES 3.00 a linked pair of WebGL shaders becomes.
 type program struct {
+	// capture is the vertex shader with its outputs as globals and no
+	// main yet, which transform feedback adds one to that writes them out.
+	capture  string
+	outs     []decl // the vertex shader's outputs
 	vs, fs   string
 	attrs    []decl
 	locs     map[string]int
@@ -1209,9 +1213,14 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 		vh.WriteString(declare("", a))
 		fmt.Fprintf(&matInit, "%s = %s(%s);\n", a.name, a.typ, strings.Join(cols, ", "))
 	}
+	outsAt := vh.Len()
+	var private strings.Builder
 	for _, v := range vary {
 		vh.WriteString(declare("out", v))
+		v.interp = ""
+		private.WriteString(declare("", v))
 	}
+	outsEnd := vh.Len()
 	fh.WriteString("#version 300 es\n")
 	for _, v := range vary {
 		d := v
@@ -1263,6 +1272,9 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 	// bottom one GL counts from.
 	vh.WriteString("uniform highp vec2 gs_V;\n")
 	vh.WriteString(builtins(vstmts))
+	head := vh.String()
+	p.capture = head[:outsAt] + private.String() + head[outsEnd:] + strings.Join(vstmts, "")
+	p.outs = vs.varyings
 	vstmts = append(vstmts, `void main() {
  gs_main();
  if (gl_Position.w > 0.0) {

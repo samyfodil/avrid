@@ -495,14 +495,24 @@ type linked struct {
 	samplers []*uniform
 	fragHAt  int
 	viewAt   int
+	// tf are the outputs transform feedback captures, each to a buffer of
+	// its own if tfSeparate, with the shaders that capture them.
+	tf         []tfVarying
+	tfSeparate bool
+	capMods    map[string]*capMod
+	// a2cMods are the fragment shaders of each variant with alpha to
+	// coverage.
+	a2cMods map[uint64]*wgpu.ShaderModule
 }
 
 type progObj struct {
-	vs, fs uint32
-	bound  map[string]int
-	ok     bool
-	log    string
-	l      *linked
+	vs, fs     uint32
+	bound      map[string]int
+	ok         bool
+	log        string
+	l          *linked
+	tfNames    []string
+	tfSeparate bool
 }
 
 // GL is a WebGL 1 or 2 context: its drawing buffer and state, and the
@@ -521,6 +531,10 @@ type GL struct {
 	samples    uint32
 	unresolved bool
 	resolver   *resolver
+	// capturing is the draw transform feedback captures, if one is
+	// going, and capFS the fragment shader that writes what it captures.
+	capturing *capture
+	capFS     *wgpu.ShaderModule
 	// msDepthOK is whether the device can make depth buffers of 4 samples,
 	// once msDepthKnown.
 	msDepthOK, msDepthKnown bool
@@ -751,6 +765,10 @@ func (g *GL) Close() {
 	g.expander = nil
 	g.resolver.release()
 	g.resolver = nil
+	if g.capFS != nil {
+		g.capFS.Release()
+		g.capFS = nil
+	}
 	g.framebuffers, g.renderbuffers, g.fb, g.rb, g.readFB = map[uint32]*framebuffer{}, map[uint32]*renderbuffer{}, 0, 0, 0
 	g.vertexArrays, g.vao = map[uint32]*vertexArray{0: {}}, 0
 	for _, p := range g.programs {
@@ -795,7 +813,15 @@ func (l *linked) release() {
 	for _, v := range l.variants {
 		v.release()
 	}
-	l.pipes, l.variants = nil, nil
+	for _, m := range l.capMods {
+		m.mod.Release()
+	}
+	for _, m := range l.a2cMods {
+		if m != nil {
+			m.Release()
+		}
+	}
+	l.pipes, l.variants, l.capMods, l.a2cMods = nil, nil, nil, nil
 }
 
 func (g *GL) fail(code uint32) {
@@ -1189,6 +1215,12 @@ func (g *GL) LinkProgram(id uint32) {
 		return
 	}
 	l, err := g.link(vs.src, fs.src, p.bound)
+	if err == nil && len(p.tfNames) > 0 {
+		if l.tf, err = tfVaryings(l.program, p.tfNames, p.tfSeparate); err != nil {
+			l.release()
+		}
+		l.tfSeparate = p.tfSeparate
+	}
 	if err != nil {
 		p.log = err.Error()
 		return
@@ -2051,11 +2083,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 	a2c := g.caps[SampleAlpha] && t.samples > 1
 	fmt.Fprintf(&key, "%d|%d|%v|", topo, t.samples, a2c)
 	var layouts []gputypes.VertexBufferLayout
-	type vb struct {
-		buf    *wgpu.Buffer
-		offset uint64
-	}
-	var vbs []vb
+	var vbs []vertexBuf
 	vertices := -1
 	repacked := 0
 	type slot struct {
@@ -2101,7 +2129,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			n, step := instances, gputypes.VertexStepModeInstance
 			if at.divisor == 0 {
 				if vertices < 0 {
-					vertices = vertexCount(indexed, indices, indexFormat, first, count)
+					vertices = vertexCount(indexed, indices, indexFormat, first, count) + g.capturing.padding()
 				}
 				n, step = vertices, gputypes.VertexStepModeVertex
 			}
@@ -2116,7 +2144,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			}
 			layouts = append(layouts, gputypes.VertexBufferLayout{ArrayStride: 16, StepMode: step,
 				Attributes: []gputypes.VertexAttribute{{Format: f, Offset: 0, ShaderLocation: uint32(loc)}}})
-			vbs = append(vbs, vb{buf, 0})
+			vbs = append(vbs, vertexBuf{buf, 0})
 			fmt.Fprintf(&key, "%d:%d:16:%d,", loc, f, step)
 			continue
 		}
@@ -2128,11 +2156,11 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			format, size, ok := vertexFormat(at)
 			// The software rasterizer reads the lanes a format lacks as 0,
 			// not from (0, 0, 0, 1).
-			if !ok || at.divisor > 1 || g.cpu && at.size < lanes(a.typ) {
+			if !ok || at.divisor > 1 || g.cpu && at.size < lanes(a.typ) || at.divisor == 0 && g.capturing.padding() > 0 {
 				n, step := instances, gputypes.VertexStepModeInstance
 				if at.divisor == 0 {
 					if vertices < 0 {
-						vertices = vertexCount(indexed, indices, indexFormat, first, count)
+						vertices = vertexCount(indexed, indices, indexFormat, first, count) + g.capturing.padding()
 					}
 					n, step = vertices, gputypes.VertexStepModeVertex
 				}
@@ -2143,7 +2171,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 				repacked++
 				layouts = append(layouts, gputypes.VertexBufferLayout{ArrayStride: 16, StepMode: step,
 					Attributes: []gputypes.VertexAttribute{{Format: gputypes.VertexFormatFloat32x4, Offset: 0, ShaderLocation: uint32(loc)}}})
-				vbs = append(vbs, vb{buf, 0})
+				vbs = append(vbs, vertexBuf{buf, 0})
 				fmt.Fprintf(&key, "%d:%d:16:%d,", loc, gputypes.VertexFormatFloat32x4, step)
 				continue
 			}
@@ -2161,7 +2189,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			}
 			layouts = append(layouts, gputypes.VertexBufferLayout{ArrayStride: uint64(stride), StepMode: step,
 				Attributes: []gputypes.VertexAttribute{{Format: format, Offset: 0, ShaderLocation: uint32(loc)}}})
-			vbs = append(vbs, vb{gb, uint64(at.offset)})
+			vbs = append(vbs, vertexBuf{gb, uint64(at.offset)})
 			fmt.Fprintf(&key, "%d:%d:%d:%d,", loc, format, stride, step)
 			continue
 		}
@@ -2186,7 +2214,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		f := map[fmtKind]gputypes.VertexFormat{kindFloat: gputypes.VertexFormatFloat32x4, kindInt: gputypes.VertexFormatSint32x4, kindUint: gputypes.VertexFormatUint32x4}[kind]
 		layouts = append(layouts, gputypes.VertexBufferLayout{ArrayStride: 16, StepMode: gputypes.VertexStepModeInstance,
 			Attributes: []gputypes.VertexAttribute{{Format: f, Offset: 0, ShaderLocation: uint32(loc)}}})
-		vbs = append(vbs, vb{at.constBuf, 0})
+		vbs = append(vbs, vertexBuf{at.constBuf, 0})
 		fmt.Fprintf(&key, "%d:c%d,", loc, f)
 	}
 	// The textures the samplers read, an incomplete one as none, and those
@@ -2244,7 +2272,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		}
 	}
 	pipe := l.pipes[key.String()]
-	if pipe == nil {
+	if pipe == nil && g.capturing == nil {
 		var mask gputypes.ColorWriteMask
 		for i, bit := range [4]gputypes.ColorWriteMask{gputypes.ColorWriteMaskRed, gputypes.ColorWriteMaskGreen, gputypes.ColorWriteMaskBlue, gputypes.ColorWriteMaskAlpha} {
 			if g.colorMask[i] {
@@ -2290,11 +2318,19 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 				prim.StripIndexFormat = &f
 			}
 		}
-		ms := multisample(t)
-		ms.AlphaToCoverageEnabled = a2c
-		desc := &wgpu.RenderPipelineDescriptor{Layout: v.pl, Primitive: prim, Multisample: ms,
+		fs := v.mod[1]
+		if a2c && !SoftwareRasterizer() {
+			m, err := g.coverageModule(l, unfilterable)
+			if err != nil {
+				return err
+			}
+			if m != nil {
+				fs = m
+			}
+		}
+		desc := &wgpu.RenderPipelineDescriptor{Layout: v.pl, Primitive: prim, Multisample: multisample(t),
 			Vertex:   wgpu.VertexState{Module: v.mod[0], EntryPoint: "main", Buffers: layouts},
-			Fragment: &wgpu.FragmentState{Module: v.mod[1], EntryPoint: "main", Targets: targets}}
+			Fragment: &wgpu.FragmentState{Module: fs, EntryPoint: "main", Targets: targets}}
 		if t.depth != nil {
 			desc.DepthStencil = &wgpu.DepthStencilState{Format: t.depthFormat, DepthWriteEnabled: depthOn && g.depthMask,
 				DepthCompare: gputypes.CompareFunctionAlways, StencilReadMask: 0xFFFFFFFF, StencilWriteMask: 0xFFFFFFFF}
@@ -2304,11 +2340,6 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		}
 		var err error
 		pipe, err = g.dev.CreateRenderPipeline(desc)
-		if err != nil && a2c {
-			// gogpu's software rasterizer has no alpha to coverage.
-			desc.Multisample.AlphaToCoverageEnabled = false
-			pipe, err = g.dev.CreateRenderPipeline(desc)
-		}
 		if err != nil {
 			return err
 		}
@@ -2363,6 +2394,9 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 			return err
 		}
 		defer bg1.Release()
+	}
+	if g.capturing != nil {
+		return g.runCapture(l, v, unfilterable, group1(l, unfilterable), key.String(), layouts, vbs, entries, bg1, first, instances)
 	}
 	bg, err := g.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: v.layout[0], Entries: entries})
 	if err != nil {
@@ -2658,7 +2692,11 @@ func (g *GL) repack(slot int, b *buffer, at *attrib, n int) (*wgpu.Buffer, error
 		}
 		off := at.offset + k*stride
 		if off < 0 || off+esize*at.size > len(b.data) {
-			return nil, errors.New("attribute out of range")
+			if i < n-g.capturing.padding() {
+				return nil, errors.New("attribute out of range")
+			}
+			data = append(data, make([]byte, 16)...)
+			continue
 		}
 		v := [4]float32{0, 0, 0, 1}
 		iv := [4]uint32{0, 0, 0, 1}

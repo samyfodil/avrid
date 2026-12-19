@@ -1,0 +1,29 @@
+unknown varying: false 0
+link: true 3 35980 0
+varyings: vA/1/35665 gl_Position/1/35666 vB/1/5126 null 1281
+begin unbound: undefined 1282
+is: true 0
+begin no buffer: undefined 1282
+begin bad mode: undefined 1280
+points: 0.25,0.5,11,0.125,0.25,0,1,0.5,-0.5,0.75,12,-0.25,0.375,0,1,-1,1,-1,13,0.5,-0.5,0,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 0
+begin twice: 1282 0
+mode mismatch: undefined 1282
+use program while active: undefined 1282
+bind buffer while active: undefined 1282
+bind tf while active: undefined 1282
+resume unpaused: undefined 1282
+pause: true true 0
+pause twice: undefined 1282
+draw paused: 0 0
+too many: 1282 0
+end: false 0
+end again: undefined 1282
+triangles append: 0,0,10,0,0,0,1,0,0.25,0.5,11,0.125,0.25,0,1,0.5,-0.5,0.75,12,-0.25,0.375,0,1,-1,0.5,0.5,14,0.25,0.25,0,1,1,-1,1,15,-0.5,0.5,0,1,-2,0.125,0.375,16,0.0625,0.1875,0,1,0.25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 0
+restart: 0.125,0.375,16,0.0625,0.1875,0,1,0.25 0
+range offset: 8 32 0
+begin missing separate: undefined 1282
+separate indexed: 0,0,0,0,0,0,0,0 | 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 | 0,0,0,0,0,0,0,0,0,0,0,0 1282
+instanced: -5,-4,-5,-4,-5,-4,0,0 | 2,40,3,40,2,41,3,41,2,42,3,42,0,0,0,0 | -1,2,0,3,1,4,0,0,0,0,0,0 0
+drawn too: -0.5,0.75,12,-0.25,0.375,0,1,-1,1,-1,13,0.5,-0.5,0,1,2,0.5,0.5,14,0.25,0.25,0,1,1 | 0,0,0,0 0
+vertex buffer also tf: 0 1282 0
+delete active: 1282 true 0

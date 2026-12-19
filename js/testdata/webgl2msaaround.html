@@ -78,5 +78,13 @@ step('clearBuffer on ms canvas', () => {
 	gl.readPixels(0, 7, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
 	return px.join(',');
 });
+step('a2c sweep', () => {
+	prog('void main() { o = vec4(1.0, 1.0, 1.0, (floor(gl_FragCoord.x) + floor(gl_FragCoord.y) * 8.0) / 64.0 + 0.0078125); }');
+	gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+	gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+	gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+	return all();
+});
 window.result = out.join('\n');
 </script>

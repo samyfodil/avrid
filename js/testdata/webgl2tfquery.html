@@ -1,0 +1,42 @@
+<!doctype html><canvas id=c width=4 height=4></canvas><script>
+const out = [];
+const gl = document.getElementById('c').getContext('webgl2');
+const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+const p = gl.createProgram();
+gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es
+in vec2 a; out float v; void main() { v = a.x + a.y; gl_Position = vec4(a, 0.0, 1.0); }`));
+gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; in float v; out vec4 o; void main() { o = vec4(v); }`));
+gl.transformFeedbackVaryings(p, ['v'], gl.SEPARATE_ATTRIBS);
+gl.linkProgram(p);
+gl.useProgram(p);
+const vb = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1, 0.5, 0.5, -1, 0, 0, -1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const tb = gl.createBuffer();
+gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, tb);
+gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 64, gl.STREAM_READ);
+gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, tb);
+const q = gl.createQuery(), q2 = gl.createQuery();
+gl.beginQuery(gl.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, q);
+gl.beginTransformFeedback(gl.TRIANGLES);
+gl.drawArrays(gl.TRIANGLES, 0, 3);
+gl.drawArrays(gl.TRIANGLES, 0, 5);
+gl.pauseTransformFeedback();
+gl.drawArrays(gl.TRIANGLES, 0, 3);
+gl.resumeTransformFeedback();
+gl.endTransformFeedback();
+gl.endQuery(gl.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
+gl.beginQuery(gl.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, q2);
+gl.drawArrays(gl.TRIANGLES, 0, 3);
+gl.endQuery(gl.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
+out.push('sync: ' + gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) + ' ' + gl.getError());
+setTimeout(() => {
+	out.push('written: ' + gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) + ' ' + gl.getQueryParameter(q, gl.QUERY_RESULT));
+	out.push('inactive: ' + gl.getQueryParameter(q2, gl.QUERY_RESULT));
+	out.push('lost: ' + gl.isContextLost() + ' ' + gl.getError());
+	window.result = out.join('\n');
+}, 100);
+</script>

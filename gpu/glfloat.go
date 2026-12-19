@@ -114,6 +114,23 @@ func (v *variant) release() {
 	}
 }
 
+// group1 names the samplers of l a mask puts in bind group 1.
+func group1(l *linked, mask uint64) map[string]bool {
+	names := map[string]bool{}
+	for i, u := range l.samplers {
+		if mask&(1<<i) != 0 {
+			names[u.name] = true
+		}
+	}
+	return names
+}
+
+// A vertexBuf is a buffer a draw reads vertices from, from offset.
+type vertexBuf struct {
+	buf    *wgpu.Buffer
+	offset uint64
+}
+
 func (g *GL) variantFor(l *linked, mask uint64) (*variant, error) {
 	if mask == 0 {
 		return &variant{layout: [2]*wgpu.BindGroupLayout{l.layout}, pl: l.pl, mod: l.mod}, nil
@@ -122,13 +139,13 @@ func (g *GL) variantFor(l *linked, mask uint64) (*variant, error) {
 		return v, nil
 	}
 	split := map[uint32]bool{}
-	names := map[string]bool{}
 	for i, u := range l.samplers {
 		if mask&(1<<i) != 0 {
 			img, smp := u.bindings()
-			split[img.Binding], split[smp.Binding], names[u.name] = true, true, true
+			split[img.Binding], split[smp.Binding] = true, true
 		}
 	}
+	names := group1(l, mask)
 	var entries [2][]gputypes.BindGroupLayoutEntry
 	for _, e := range l.entries {
 		switch {

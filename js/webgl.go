@@ -3,6 +3,7 @@ package js
 import (
 	"encoding/binary"
 	"math"
+	"strings"
 
 	"github.com/samyfodil/avrid/gpu"
 	wjs "github.com/samyfodil/warp/js"
@@ -438,6 +439,28 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 
 		case "draw":
 			g.Draw(u(a(0)), n(a(1)), n(a(2)), b(a(3)), u(a(4)), max(n(a(5)), 1))
+		case "tfVaryings":
+			var names []string
+			if s := str(a(1)); s != "" {
+				names = strings.Split(s, "\n")
+			}
+			g.TransformFeedbackVaryings(u(a(0)), names, b(a(2)))
+		case "tfVarying":
+			name, typ, size, ok := g.TFVarying(u(a(0)), n(a(1)))
+			if !ok {
+				return r.val(nil), nil
+			}
+			return r.val([]any{name, typ, size}), nil
+		case "tfCount":
+			k, separate := g.TFCount(u(a(0)))
+			return r.val([]any{k, separate}), nil
+		case "capture":
+			var binds []gpu.TFBinding
+			v := i32s(bytes(a(4)))
+			for i := 0; i+2 < len(v); i += 3 {
+				binds = append(binds, gpu.TFBinding{Buffer: uint32(v[i]), Offset: int(v[i+1]), Size: int(v[i+2])})
+			}
+			return r.val(g.Capture(u(a(0)), n(a(1)), n(a(2)), max(n(a(3)), 1), binds, n(a(5)))), nil
 		case "readPixels":
 			return r.vm.NewArrayBuffer(g.ReadPixels(n(a(0)), n(a(1)), n(a(2)), n(a(3)), u(a(4)), u(a(5))))
 		}
