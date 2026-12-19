@@ -217,6 +217,11 @@ var platform = []struct {
 		"MediaStreamAudioDestinationNode", "MediaStreamAudioSourceNode", "OscillatorNode", "PannerNode", "PeriodicWave",
 		"ScriptProcessorNode", "StereoPannerNode", "WaveShaperNode", "AudioWorklet", "AudioWorkletNode", "AudioProcessingEvent",
 		"OfflineAudioCompletionEvent", "AudioSinkInfo", "Worklet"}},
+	{"webrtc", []string{"RTCPeerConnection", "webkitRTCPeerConnection", "RTCSessionDescription", "RTCIceCandidate",
+		"RTCDataChannel", "RTCRtpSender", "RTCRtpReceiver", "RTCRtpTransceiver", "RTCDtlsTransport", "RTCIceTransport",
+		"RTCSctpTransport", "RTCCertificate", "RTCStatsReport", "RTCError", "RTCErrorEvent", "RTCTrackEvent",
+		"RTCDataChannelEvent", "RTCPeerConnectionIceEvent", "RTCPeerConnectionIceErrorEvent", "RTCDTMFSender",
+		"RTCDTMFToneChangeEvent", "RTCEncodedAudioFrame", "RTCEncodedVideoFrame", "RTCRtpScriptTransform"}},
 	{"serviceworker", []string{"ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration", "NavigationPreloadManager"}},
 	{"storage", []string{"StorageManager", "FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle",
 		"FileSystemWritableFileStream", "FileSystemSyncAccessHandle"}},
@@ -508,6 +513,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.mediaHost(set)
 	r.mseHost(set)
 	r.webAudioHost(set)
+	r.webRTCHost(set)
 	r.frameHost(set)
 	r.popupHost(set)
 	r.canvasHost(set)

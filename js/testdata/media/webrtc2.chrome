@@ -1,0 +1,117 @@
+sld gs=new offer Infinity
+gs:gathering
+cand:{"candidate":"candidate:N 1 udp 2113937151 UUID.local PORT typ host generation 0 ufrag U network-cost 999","sdpMid":"0","sdpMLineIndex":0,"usernameFragment":"U"} host,udp,2113937151,rtp,,true,true,false,false gs=gathering
+gs:complete
+cand:null gs=complete
+v=0
+o=- N 2 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE 0
+a=extmap-allow-mixed
+a=msid-semantic: WMS
+m=application 9 UDP/DTLS/SCTP webrtc-datachannel
+c=IN IP4 0.0.0.0
+a=candidate:N 1 udp 2113937151 UUID.local PORT typ host generation 0 network-cost 999
+a=ice-ufrag:U
+a=ice-pwd:P
+a=ice-options:trickle
+a=fingerprint:sha-256 F
+a=setup:actpass
+a=mid:0
+a=sctp-port:5000
+a=max-message-size:262144
+
+same true true
+a after sld Infinity,connecting,,new,new,true
+b after srd have-remote-offer,0/recvonly//audio 1/recvonly//video,true,[object RTCSctpTransport]
+b after sld stable,0/recvonly/recvonly 1/recvonly/recvonly,262144,connecting,new
+a after srd stable,0/sendrecv/sendonly 1/sendonly/sendonly,262144,true,offer,answer,,true
+a nn sig:have-local-offer sig:stable
+b sig:have-remote-offer track:audio,0,true,0,live,true track:video,1,true,0,live,true sig:stable
+answer
+v=0
+o=- N 2 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE 0 1 2
+a=extmap-allow-mixed
+a=msid-semantic: WMS
+m=audio 9 UDP/TLS/RTP/SAVPF 111 63 9 0 8 13 110 126
+c=IN IP4 0.0.0.0
+a=rtcp:9 IN IP4 0.0.0.0
+a=ice-ufrag:U
+a=ice-pwd:P
+a=ice-options:trickle
+a=fingerprint:sha-256 F
+a=setup:active
+a=mid:0
+a=recvonly
+a=rtcp-mux
+a=rtcp-rsize
+m=video 9 UDP/TLS/RTP/SAVPF 96 97 103 104 107 108 109 114 115 116 117 118 39 40 45 46 98 99 100 101 119 120 121
+c=IN IP4 0.0.0.0
+a=rtcp:9 IN IP4 0.0.0.0
+a=ice-ufrag:U
+a=ice-pwd:P
+a=ice-options:trickle
+a=fingerprint:sha-256 F
+a=setup:active
+a=mid:1
+a=recvonly
+a=rtcp-mux
+a=rtcp-rsize
+m=application 9 UDP/DTLS/SCTP webrtc-datachannel
+c=IN IP4 0.0.0.0
+a=ice-ufrag:U
+a=ice-pwd:P
+a=ice-options:trickle
+a=fingerprint:sha-256 F
+a=setup:active
+a=mid:2
+a=sctp-port:5000
+a=max-message-size:262144
+
+remote
+v=0
+o=- N 2 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE 0 1 2
+a=extmap-allow-mixed
+a=msid-semantic: WMS
+m=audio 9 UDP/TLS/RTP/SAVPF 111 63 9 0 8 13 110 126
+c=IN IP4 0.0.0.0
+a=rtcp:9 IN IP4 0.0.0.0
+a=ice-ufrag:U
+a=ice-pwd:P
+a=ice-options:trickle
+a=fingerprint:sha-256 F
+a=setup:active
+a=mid:0
+a=recvonly
+a=rtcp-mux
+a=rtcp-rsize
+m=video 9 UDP/TLS/RTP/SAVPF 96 97 103 104 107 108 109 114 115 116 117 118 39 40 45 46 98 99 100 101 119 120 121
+c=IN IP4 0.0.0.0
+a=rtcp:9 IN IP4 0.0.0.0
+a=ice-ufrag:U
+a=ice-pwd:P
+a=ice-options:trickle
+a=fingerprint:sha-256 F
+a=setup:active
+a=mid:1
+a=recvonly
+a=rtcp-mux
+a=rtcp-rsize
+m=application 9 UDP/DTLS/SCTP webrtc-datachannel
+c=IN IP4 0.0.0.0
+a=ice-ufrag:U
+a=ice-pwd:P
+a=ice-options:trickle
+a=fingerprint:sha-256 F
+a=setup:active
+a=mid:2
+a=sctp-port:5000
+a=max-message-size:262144
+

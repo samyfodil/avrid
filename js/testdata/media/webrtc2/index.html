@@ -1,0 +1,61 @@
+<!doctype html><body><script>
+// Gathering, and an offer and answer between two connections of the page.
+const out = [];
+const log = s => out.push(s);
+const mask = s => String(s).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'UUID')
+  .replace(/(ice-ufrag:|ufrag )[^\s"]+/g, '$1U').replace(/("usernameFragment":")[^"]+/g, '$1U').replace(/ice-pwd:\S+/g, 'ice-pwd:P')
+  .replace(/(sha-256 )[0-9A-F:]+/g, '$1F').replace(/o=- \d+/g, 'o=- N').replace(/candidate:\d+ /g, 'candidate:N ')
+  .replace(/\.local \d+/g, '.local PORT').replace(/cname:\S+/g, 'cname:C').replace(/ssrc:\d+/g, 'ssrc:S');
+(async () => {
+  const pc = new RTCPeerConnection();
+  const ev = [];
+  let cands = 0;
+  pc.onicegatheringstatechange = () => ev.push('gs:' + pc.iceGatheringState);
+  pc.onicecandidate = e => {
+    if (e.candidate && cands++) return;
+    ev.push('cand:' + (e.candidate ? mask(JSON.stringify(e.candidate.toJSON())) + ' ' + [e.candidate.type, e.candidate.protocol, e.candidate.priority,
+      e.candidate.component, e.candidate.relatedAddress, e.candidate.address.endsWith('.local'), e instanceof RTCPeerConnectionIceEvent, e.bubbles, e.cancelable].join() : 'null') +
+      ' gs=' + pc.iceGatheringState);
+  };
+  pc.addEventListener('negotiationneeded', () => ev.push('nn'));
+  const dc = pc.createDataChannel('x');
+  await pc.setLocalDescription();
+  ev.push('sld gs=' + pc.iceGatheringState + ' ' + pc.localDescription.type + ' ' + (pc.sctp && pc.sctp.maxMessageSize));
+  await new Promise(r => { const t = setInterval(() => { if (pc.iceGatheringState === 'complete') { clearInterval(t); r(); } }, 10); });
+  log(ev.join('\n'));
+  log(mask(pc.localDescription.sdp.split('\r\n').filter(l => !l.startsWith('a=candidate') || !(cands-- > 1)).join('\n')));
+  log('same ' + (pc.localDescription === pc.localDescription) + ' ' + (pc.localDescription === pc.pendingLocalDescription));
+
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+  const ae = [], be = [];
+  for (const [p, e] of [[a, ae], [b, be]]) {
+    p.onsignalingstatechange = () => e.push('sig:' + p.signalingState);
+    p.onnegotiationneeded = () => e.push('nn');
+    p.ontrack = ev => e.push('track:' + [ev.track.kind, ev.transceiver.mid, ev.receiver === ev.transceiver.receiver, ev.streams.length, ev.track.readyState, ev.track.muted].join());
+    p.ondatachannel = ev => e.push('dc:' + ev.channel.label);
+  }
+  a.addTransceiver('audio');
+  a.addTransceiver('video', { direction: 'sendonly' });
+  a.createDataChannel('chat');
+  await new Promise(r => setTimeout(r, 0));
+  const offer = await a.createOffer();
+  await a.setLocalDescription(offer);
+  log('a after sld ' + [a.sctp && a.sctp.maxMessageSize, a.sctp && a.sctp.state, a.sctp && a.sctp.maxChannels, a.getSenders()[0].transport && a.getSenders()[0].transport.state,
+    a.getSenders()[0].transport && a.getSenders()[0].transport.iceTransport.gatheringState, a.getSenders()[0].transport === a.getReceivers()[0].transport].join());
+  await b.setRemoteDescription(offer);
+  log('b after srd ' + [b.signalingState, b.getTransceivers().map(t => [t.mid, t.direction, t.currentDirection, t.receiver.track.kind].join('/')).join(' '), b.canTrickleIceCandidates, b.sctp].join());
+  const answer = await b.createAnswer();
+  await b.setLocalDescription(answer);
+  log('b after sld ' + [b.signalingState, b.getTransceivers().map(t => [t.mid, t.direction, t.currentDirection].join('/')).join(' '), b.sctp && b.sctp.maxMessageSize, b.sctp && b.sctp.state, b.sctp && b.sctp.transport.state].join());
+  await a.setRemoteDescription(answer);
+  log('a after srd ' + [a.signalingState, a.getTransceivers().map(t => [t.mid, t.direction, t.currentDirection].join('/')).join(' '), a.sctp && a.sctp.maxMessageSize, a.canTrickleIceCandidates,
+    a.currentLocalDescription.type, a.currentRemoteDescription.type, a.pendingLocalDescription, a.getSenders()[0].transport === a.sctp.transport].join());
+  await new Promise(r => setTimeout(r, 0));
+  log('a ' + ae.join(' '));
+  log('b ' + be.join(' '));
+  log('answer\n' + mask(answer.sdp).split('\n').filter(l => !/^a=(rtpmap|rtcp-fb|fmtp|extmap):/.test(l)).join('\n'));
+  log('remote\n' + mask(a.remoteDescription.sdp).split('\n').filter(l => !/^a=(rtpmap|rtcp-fb|fmtp|extmap):/.test(l)).join('\n'));
+  pc.close(); a.close(); b.close();
+  console.log(out.join('\n'));
+})();
+</script>

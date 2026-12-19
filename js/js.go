@@ -584,6 +584,8 @@ type Runtime struct {
 	mseID int
 	// audio are the page's Web Audio contexts, nodes and buffers.
 	audio audioHandles
+	// rtc are its peer connections, transceivers and certificates.
+	rtc rtcHandles
 	// idb is what the runtime's scripts have of IndexedDB, once they use
 	// it.
 	idb *idbRuntime
@@ -1083,6 +1085,7 @@ func (r *Runtime) close() error {
 	r.cookieClose()
 	r.socketClose()
 	r.streamClose()
+	r.rtc.close()
 	for _, fd := range r.frames {
 		fd.stop(r)
 	}

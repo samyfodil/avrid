@@ -1,0 +1,108 @@
+<!doctype html><body><script>
+const out = [];
+const log = s => out.push(s);
+const T = f => { try { const v = f(); return v === undefined ? 'ok' : String(v); } catch (e) { return e.name + ': ' + e.message; } };
+const P = p => Promise.resolve(p).then(v => 'ok ' + (v === undefined ? '' : String(v)), e => e.name + ': ' + e.message);
+const mask = s => String(s).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'UUID')
+  .replace(/(ice-ufrag:|ufrag )\S+/g, '$1U').replace(/ice-pwd:\S+/g, 'ice-pwd:P').replace(/(sha-256 )[0-9A-F:]+/g, '$1F')
+  .replace(/o=- \d+/g, 'o=- N').replace(/cname:\S+/g, 'cname:C').replace(/ssrc:\d+/g, 'ssrc:S').replace(/ssrc-group:FID \d+ \d+/g, 'ssrc-group:FID S S');
+(async () => {
+  log('## shape');
+  log(['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCSessionDescription', 'RTCIceCandidate', 'RTCDataChannel', 'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver',
+    'RTCDtlsTransport', 'RTCIceTransport', 'RTCSctpTransport', 'RTCCertificate', 'RTCStatsReport', 'RTCError', 'RTCErrorEvent', 'RTCTrackEvent', 'RTCDataChannelEvent',
+    'RTCPeerConnectionIceEvent', 'RTCPeerConnectionIceErrorEvent', 'RTCDTMFSender', 'RTCDTMFToneChangeEvent', 'RTCEncodedAudioFrame', 'RTCEncodedVideoFrame', 'RTCRtpScriptTransform']
+    .map(n => n + ':' + typeof window[n] + ':' + (window[n] ? window[n].length : '')).join(' '));
+  log('alias ' + (webkitRTCPeerConnection === RTCPeerConnection));
+  log('ctors ' + [() => RTCPeerConnection(), () => new RTCDataChannel(), () => new RTCRtpSender(), () => new RTCIceTransport(), () => new RTCCertificate(), () => new RTCStatsReport()].map(T).join(' | '));
+  log('## config');
+  const pc = new RTCPeerConnection();
+  log('default ' + JSON.stringify(pc.getConfiguration()));
+  log('states ' + [pc.signalingState, pc.iceGatheringState, pc.iceConnectionState, pc.connectionState, pc.canTrickleIceCandidates, pc.localDescription, pc.remoteDescription, pc.sctp].join());
+  log('cfg ' + [
+    () => JSON.stringify(new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.example.com' }], bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay', rtcpMuxPolicy: 'require', iceCandidatePoolSize: 2 }).getConfiguration()),
+    () => new RTCPeerConnection({ iceServers: [{ urls: 'http://x' }] }), () => new RTCPeerConnection({ iceServers: [{ urls: 'turn:x' }] }),
+    () => new RTCPeerConnection({ iceServers: [{ urls: 'turn:x', username: 'u' }] }), () => new RTCPeerConnection({ iceServers: [{ urls: 'stun:' }] }),
+    () => new RTCPeerConnection({ iceServers: [{ urls: [] }] }), () => new RTCPeerConnection({ iceServers: [{}] }), () => new RTCPeerConnection({ bundlePolicy: 'x' }),
+    () => new RTCPeerConnection({ iceCandidatePoolSize: 256 }), () => new RTCPeerConnection({ rtcpMuxPolicy: 'negotiate' }), () => new RTCPeerConnection({ certificates: [1] }),
+    () => new RTCPeerConnection({ iceServers: [{ urls: 'stuns:x' }] }), () => new RTCPeerConnection({ iceServers: [{ urls: 'turns:x?transport=tcp', username: 'u', credential: 'c' }] }),
+    () => new RTCPeerConnection({ iceServers: [{ urls: 'stun:x:99999' }] }), () => new RTCPeerConnection(5), () => new RTCPeerConnection(null).getConfiguration().bundlePolicy,
+    () => pc.setConfiguration({ bundlePolicy: 'max-bundle' }), () => pc.setConfiguration({ iceTransportPolicy: 'relay' }), () => pc.getConfiguration().iceTransportPolicy,
+  ].map(T).join(' | '));
+  log('## candidate');
+  const c = new RTCIceCandidate({ candidate: 'candidate:1927038768 1 udp 2113937151 192.168.1.5 46603 typ host generation 0 ufrag abcd network-cost 999', sdpMid: '0', sdpMLineIndex: 0 });
+  log('fields ' + ['candidate', 'sdpMid', 'sdpMLineIndex', 'foundation', 'component', 'priority', 'address', 'protocol', 'port', 'type', 'tcpType', 'relatedAddress', 'relatedPort', 'usernameFragment', 'url'].map(k => k + '=' + c[k]).join(' '));
+  log('json ' + JSON.stringify(c.toJSON()));
+  const c2 = new RTCIceCandidate({ candidate: 'candidate:842163049 1 udp 1677729535 1.2.3.4 51234 typ srflx raddr 0.0.0.0 rport 0 generation 0 ufrag x network-id 1 network-cost 10', sdpMid: 'a' });
+  log('srflx ' + ['foundation', 'component', 'priority', 'address', 'port', 'type', 'relatedAddress', 'relatedPort', 'usernameFragment'].map(k => k + '=' + c2[k]).join(' '));
+  const c3 = new RTCIceCandidate({ candidate: 'candidate:3 1 tcp 1518280447 10.0.0.1 9 typ host tcptype active', sdpMLineIndex: 1 });
+  log('tcp ' + [c3.protocol, c3.tcpType, c3.port, c3.component, c3.sdpMid].join());
+  log('bad ' + [() => new RTCIceCandidate(), () => new RTCIceCandidate({}), () => new RTCIceCandidate({ candidate: '' }).candidate, () => new RTCIceCandidate({ candidate: 'garbage', sdpMid: '0' }).foundation,
+    () => new RTCIceCandidate({ candidate: 'x', sdpMid: null, sdpMLineIndex: null }), () => JSON.stringify(new RTCIceCandidate({ candidate: '', sdpMid: '' }))].map(T).join(' | '));
+  log('## description');
+  const d = new RTCSessionDescription({ type: 'offer', sdp: 'v=0' });
+  log('desc ' + [d.type, d.sdp, JSON.stringify(d), JSON.stringify(new RTCSessionDescription()), T(() => new RTCSessionDescription({ type: 'bogus' })), T(() => new RTCSessionDescription({ type: 'rollback' }).type)].join(' | '));
+  log('## datachannel');
+  const p = new RTCPeerConnection();
+  const dc = p.createDataChannel('lbl', { protocol: 'proto', ordered: false, maxRetransmits: 3 });
+  log('dc ' + ['label', 'ordered', 'maxPacketLifeTime', 'maxRetransmits', 'protocol', 'negotiated', 'id', 'readyState', 'bufferedAmount', 'bufferedAmountLowThreshold', 'binaryType', 'reliable'].map(k => k + '=' + dc[k]).join(' '));
+  log('dcerr ' + [() => p.createDataChannel(), () => p.createDataChannel('x', { maxRetransmits: 1, maxPacketLifeTime: 1 }), () => p.createDataChannel('x', { negotiated: true }),
+    () => p.createDataChannel('x', { id: 65535, negotiated: true }), () => p.createDataChannel('x'.repeat(65536)), () => p.createDataChannel('x', { protocol: 'p'.repeat(65536) }),
+    () => p.createDataChannel('x', { id: 3, negotiated: true }).id, () => p.createDataChannel('x', { id: 3, negotiated: true }), () => p.createDataChannel('x', { maxRetransmits: 70000 }).maxRetransmits,
+    () => { dc.binaryType = 'blob'; return dc.binaryType; }, () => { dc.binaryType = 'bogus'; return dc.binaryType; }, () => dc.send('x'), () => { dc.bufferedAmountLowThreshold = -1; return dc.bufferedAmountLowThreshold; }].map(T).join(' | '));
+  log('## offer');
+  const q = new RTCPeerConnection();
+  const nn = [];
+  q.onnegotiationneeded = () => nn.push('nn:' + q.signalingState);
+  q.onsignalingstatechange = () => nn.push('sig:' + q.signalingState);
+  q.createDataChannel('a');
+  await new Promise(r => setTimeout(r, 0));
+  log('nn ' + nn.join(' '));
+  const o = await q.createOffer();
+  log('offer ' + o.type + ' ' + (o instanceof RTCSessionDescription) + ' ' + Object.keys(o).join() + '\n' + mask(o.sdp));
+  log('sld ' + await P(q.setLocalDescription({ type: 'answer', sdp: o.sdp })) + ' | ' + await P(q.setRemoteDescription({ type: 'answer', sdp: o.sdp })));
+  await q.setLocalDescription(o);
+  log('after ' + [q.signalingState, q.localDescription.type, q.pendingLocalDescription.type, q.currentLocalDescription, q.iceGatheringState, nn.join(' ')].join());
+  log('srd ' + [await P(q.setRemoteDescription({ type: 'offer', sdp: o.sdp })), await P(q.setRemoteDescription({ type: 'answer', sdp: 'garbage' })), await P(q.setRemoteDescription({ type: 'answer' })),
+    await P(q.setRemoteDescription()), await P(q.createAnswer()), await P(q.addIceCandidate({ candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '9' })),
+    await P(q.addIceCandidate({ candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host' })), await P(q.addIceCandidate({ candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0' })),
+    await P(q.addIceCandidate(null)), await P(q.addIceCandidate({ candidate: '' , sdpMid: '0'}))].join(' | '));
+  log('rollback ' + await P(q.setLocalDescription({ type: 'rollback' })) + ' ' + q.signalingState + ' ' + q.localDescription);
+  const r = new RTCPeerConnection();
+  log('answer-first ' + await P(r.createAnswer()) + ' | ' + await P(r.setRemoteDescription({ type: 'answer', sdp: o.sdp })) + ' | ' + await P(r.addIceCandidate({ candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0' })));
+  await r.setRemoteDescription(o);
+  const a = await r.createAnswer();
+  log('answer ' + r.signalingState + '\n' + mask(a.sdp));
+  log('## transceivers');
+  const t = new RTCPeerConnection();
+  const tr = t.addTransceiver('audio', { direction: 'recvonly' });
+  log('tr ' + [tr.mid, tr.direction, tr.currentDirection, tr.stopped, tr.sender.track, tr.receiver.track.kind, tr.receiver.track.readyState, tr.receiver.track.muted, tr.sender.transport, typeof tr.setCodecPreferences].join());
+  log('trerr ' + [() => t.addTransceiver('text'), () => t.addTransceiver('video', { direction: 'bogus' }), () => t.addTransceiver('video', { sendEncodings: [{ rid: 'a' }, { rid: 'a' }] }),
+    () => { tr.direction = 'inactive'; return tr.direction; }, () => tr.stop(), () => tr.stopped + ':' + tr.direction, () => { tr.direction = 'sendrecv'; }, () => t.getTransceivers().length,
+    () => t.getSenders().length + ':' + t.getReceivers().length].map(T).join(' | '));
+  const vo = await t.createOffer();
+  log('tro\n' + mask(vo.sdp).split('\n').filter(l => !/^a=(rtpmap|rtcp-fb|fmtp|extmap):/.test(l)).join('\n'));
+  log('## close');
+  const z = new RTCPeerConnection();
+  const zev = [];
+  z.onsignalingstatechange = () => zev.push('sig');
+  z.onconnectionstatechange = () => zev.push('conn');
+  z.close();
+  log('closed ' + [z.signalingState, z.connectionState, z.iceConnectionState, z.iceGatheringState, zev.join()].join());
+  log('closederr ' + [() => z.createDataChannel('x'), () => z.addTransceiver('audio'), () => z.setConfiguration({}), () => z.getConfiguration().bundlePolicy, () => z.restartIce(), () => z.close()].map(T).join(' | ') + ' || ' +
+    [await P(z.createOffer()), await P(z.setLocalDescription()), await P(z.getStats().then(s => s.size)), await P(z.addIceCandidate(null))].join(' | '));
+  log('## cert');
+  const cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+  log('cert ' + [cert instanceof RTCCertificate, typeof cert.expires, Math.round((cert.expires - Date.now()) / 86400000), JSON.stringify(cert.getFingerprints().map(f => f.algorithm + ':' + f.value.length))].join());
+  log('certerr ' + [await P(RTCPeerConnection.generateCertificate({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 1024, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' })),
+    await P(RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-384' })), await P(RTCPeerConnection.generateCertificate('bogus')),
+    await P(RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256', expires: 1000 }).then(c => (c.expires - Date.now() <= 1000))),
+    await P(RTCPeerConnection.generateCertificate()), await P(RTCPeerConnection.generateCertificate({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }).then(c => c.getFingerprints()[0].algorithm))].join(' | '));
+  log('## caps');
+  for (const k of ['audio', 'video']) for (const C of [RTCRtpSender, RTCRtpReceiver]) log(C.name + ' ' + k + ' ' + JSON.stringify(C.getCapabilities(k)));
+  log('capbad ' + [RTCRtpSender.getCapabilities('text'), T(() => RTCRtpSender.getCapabilities())].join(' | '));
+  log('## stats');
+  const s = await new RTCPeerConnection().getStats();
+  log('stats ' + [s instanceof RTCStatsReport, s.size, [...s.values()].map(v => v.type + ':' + Object.keys(v).sort().join('/')).join(' ')].join(' | '));
+  console.log(out.join('\n'));
+})();
+</script>

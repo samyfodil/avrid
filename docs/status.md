@@ -136,7 +136,20 @@ their order; and Chrome's exceptions. What it lacks:
   `ScriptProcessorNode` and the media element and stream nodes are silent and fire no
   `audioprocess`.
 
-Not implemented yet: WebRTC and the Payment Request API.
+WebRTC negotiates as Chrome's does: `RTCPeerConnection` makes Chrome's offers and answers, SDP
+line for line, with its codecs, header extension ids, BUNDLE, msid, simulcast rids and data
+channel sections; the signaling state machine, implicit and explicit rollback,
+`negotiationneeded`, transceivers and their directions, codec negotiation, configuration and ICE
+server checks, certificates (ECDSA P-256 and RSA), `getCapabilities` and Chrome's exceptions. It
+gathers one host candidate on each default route, named by an mDNS `.local` host, as Chrome does
+without media permission. What it lacks:
+- No connection is made: no STUN checks, DTLS or SCTP, so data channels never open and the ICE
+  and connection states stay `new`.
+- No media: `addTrack` takes no tracks, as `getUserMedia` gives none, and remote tracks stay
+  muted.
+- No server-reflexive or relay candidates; `getStats` reports only the peer connection.
+
+Not implemented yet: the Payment Request API.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and

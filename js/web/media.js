@@ -346,6 +346,47 @@ const MediaStreamTrack = shell('MediaStreamTrack', EventTarget, [['kind', 'get']
 	['enabled', 'attr'], ['muted', 'get'], ['onmute', 'attr'], ['onunmute', 'attr'], ['readyState', 'get'], ['onended', 'attr'],
 	['stats', 'get'], ['contentHint', 'attr'], ['applyConstraints', 'promise'], ['clone', 'op'], ['getCapabilities', 'op'],
 	['getConstraints', 'op'], ['getSettings', 'op'], ['stop', 'op'], ['oncapturehandlechange', 'attr'], ['getCaptureHandle', 'op']]);
+// A remote track is a receiver's: it is muted, as no media arrives, and
+// ends, firing nothing, when its transceiver stops.
+const tracks = new WeakMap();
+const trackOf = t => tracks.get(t) ?? (() => { throw new TypeError('Illegal invocation'); })();
+{
+	const p = MediaStreamTrack.prototype;
+	const get = (k, fn) => Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), get: { [k]() { return fn(trackOf(this)); } }[k] });
+	const attr = (k, fn, set) => {
+		get(k, fn);
+		Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), set: { [k](v) { set(trackOf(this), v); } }[k] });
+	};
+	const op = (k, fn) => {
+		const f = Object.defineProperty({ [k](...a) { return fn(trackOf(this), this, ...a); } }[k], 'length', { value: p[k].length });
+		Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), value: f });
+	};
+	get('kind', t => t.kind);
+	get('id', t => t.id);
+	get('label', t => t.label);
+	attr('enabled', t => t.enabled, (t, v) => { t.enabled = !!v; });
+	get('muted', t => t.muted);
+	get('readyState', t => t.state);
+	attr('contentHint', t => t.hint, (t, v) => {
+		const h = String(v);
+		if (['', 'speech', 'speech-recognition', 'music', 'motion', 'detail', 'text'].includes(h)) t.hint = h;
+	});
+	op('getSettings', t => t.kind === 'audio' ? { deviceId: t.id, sampleSize: 16 } : { deviceId: t.id });
+	op('getConstraints', () => ({}));
+	op('getCapabilities', () => ({}));
+	op('stop', t => { t.state = 'ended'; });
+	op('clone', t => remoteTrack(t.kind, g.crypto.randomUUID(), t).track);
+}
+function remoteTrack(kind, id, from = null) {
+	const track = Reflect.construct(EventTarget, [], MediaStreamTrack);
+	const t = { kind, id, label: id, enabled: from?.enabled ?? true, muted: true, state: from?.state ?? 'live', hint: from?.hint ?? '' };
+	tracks.set(track, t);
+	return {
+		track,
+		end() { t.state = 'ended'; },
+	};
+}
+shared.remoteTrack = (kind, id) => remoteTrack(kind, id);
 const MediaDeviceInfo = shell('MediaDeviceInfo', null, [['deviceId', 'get'], ['kind', 'get'], ['label', 'get'], ['groupId', 'get'],
 	['toJSON', 'op']]);
 const InputDeviceInfo = shell('InputDeviceInfo', MediaDeviceInfo, [['getCapabilities', 'op']]);
