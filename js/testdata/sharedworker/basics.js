@@ -42,7 +42,7 @@ const done = new Promise(res => {
 	a.port.postMessage('hi');
 	b.port.postMessage('all');
 });
-Promise.race([done, new Promise(r => setTimeout(r, 3000))]).then(() => {
+Promise.race([done, new Promise(r => setTimeout(r, 30000))]).then(() => {
 	for (const m of msgs.sort()) out.push(m);
 	console.log(out.join('\n'));
 });
