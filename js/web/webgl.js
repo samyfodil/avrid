@@ -1167,8 +1167,29 @@ class WebGL2RenderingContext {
 	}
 	readPixels(x, y, w, hgt, format, type, out, offset = 0) {
 		const s = states.get(this), pbo = s.buffers[E2.PIXEL_PACK_BUFFER];
-		if (typeof out === 'number' || pbo) {
+		if ((typeof out === 'number') !== !!pbo) {
 			glCall(this, 'fail', E.INVALID_OPERATION);
+			return;
+		}
+		if (pbo) {
+			const at = +out || 0;
+			if (at < 0) {
+				glCall(this, 'fail', E.INVALID_VALUE);
+				return;
+			}
+			const T = { [E.UNSIGNED_BYTE]: Uint8Array, [E.FLOAT]: Float32Array, [E.INT]: Int32Array, [E.UNSIGNED_INT]: Uint32Array }[type];
+			if (T && at % T.BYTES_PER_ELEMENT) {
+				glCall(this, 'fail', E.INVALID_OPERATION);
+				return;
+			}
+			const buf = new Uint8Array(glCall(this, 'getBufferSubData', E2.PIXEL_PACK_BUFFER, 0, -1) ?? new ArrayBuffer(0));
+			const view = T ? new T(buf.buffer, 0, buf.length / T.BYTES_PER_ELEMENT | 0) : buf;
+			const before = glCall(this, 'error');
+			readPixels(this, x | 0, y | 0, w | 0, hgt | 0, format, type, view, T ? at / T.BYTES_PER_ELEMENT : at);
+			const err = glCall(this, 'error');
+			if (before) glCall(this, 'fail', before);
+			if (err) glCall(this, 'fail', err);
+			else glCall(this, 'bufferSubData', E2.PIXEL_PACK_BUFFER, 0, buf);
 			return;
 		}
 		if (!out) {

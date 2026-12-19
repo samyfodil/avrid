@@ -1,0 +1,69 @@
+<!doctype html><canvas id=c width=4 height=4></canvas><script>
+const out = [];
+const gl = document.getElementById('c').getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
+const err = () => gl.getError();
+const step = (name, f) => {
+	try {
+		out.push(name + ': ' + f() + ' ' + err());
+	} catch (e) {
+		out.push(name + ': threw ' + e.name + ' ' + err());
+	}
+};
+gl.enable(gl.SCISSOR_TEST);
+gl.clearColor(1, 0, 0, 1);
+gl.scissor(0, 0, 4, 4);
+gl.clear(gl.COLOR_BUFFER_BIT);
+gl.clearColor(0, 0, 1, 0.5);
+gl.scissor(1, 1, 2, 2);
+gl.clear(gl.COLOR_BUFFER_BIT);
+gl.disable(gl.SCISSOR_TEST);
+const pbo = gl.createBuffer();
+const contents = () => {
+	const a = new Uint8Array(40);
+	gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, a);
+	return a.join(',');
+};
+step('offset without pbo', () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+gl.bufferData(gl.PIXEL_PACK_BUFFER, 40, gl.STREAM_READ);
+step('array with pbo', () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)));
+step('read at 4', () => { gl.readPixels(0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, 4); return contents(); });
+step('read at 1', () => { gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 1); return contents(); });
+step('too small', () => { gl.readPixels(0, 0, 3, 3, gl.RGBA, gl.UNSIGNED_BYTE, 8); return contents(); });
+step('negative', () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, -4));
+gl.pixelStorei(gl.PACK_ROW_LENGTH, 3);
+step('aligned rows', () => { gl.readPixels(0, 1, 1, 2, gl.RGBA, gl.UNSIGNED_BYTE, 0); return contents(); });
+gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+step('binding', () => gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) === pbo);
+gl.getExtension('EXT_color_buffer_float');
+const fb = gl.createFramebuffer(), tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 2, 2);
+gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, 2, gl.RGBA, gl.FLOAT, new Float32Array([0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]));
+gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+step('float misaligned', () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, 2));
+step('float', () => {
+	gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.FLOAT, 8);
+	const a = new Float32Array(6);
+	gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, a);
+	return Array.from(a).join(',');
+});
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+const up = gl.createBuffer();
+gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, up);
+gl.bufferData(gl.PIXEL_UNPACK_BUFFER, new Uint8Array([9, 9, 10, 20, 30, 40, 50, 60, 70, 80]), gl.STATIC_DRAW);
+const t2 = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, t2);
+step('unpack', () => {
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 2);
+	gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+	gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t2, 0);
+	const a = new Uint8Array(8);
+	gl.readPixels(0, 0, 2, 1, gl.RGBA, gl.UNSIGNED_BYTE, a);
+	return a.join(',');
+});
+window.result = out.join('\n');
+</script>

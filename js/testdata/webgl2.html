@@ -131,7 +131,7 @@ gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 2, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE,
 step('3d', () => sample('uniform highp sampler3D s; in vec2 uv; out vec4 o; void main() { o = texture(s, vec3(uv, 0.75)); }'));
 gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, p, gl.CLAMP_TO_EDGE);
-step('3d linear', () => sample('uniform highp sampler3D s; in vec2 uv; out vec4 o; void main() { o = texture(s, vec3(uv, 0.4)) + vec4(0.0, 0.0, 0.0, float(textureSize(s, 0).z) / 255.0); }'));
+step('3d linear', () => sample('uniform highp sampler3D s; in vec2 uv; out vec4 o; void main() { o = texture(s, vec3(uv, 0.375)) + vec4(0.0, 0.0, 0.0, float(textureSize(s, 0).z) / 255.0); }'));
 gl.bindTexture(gl.TEXTURE_3D, null);
 
 const ta2 = tex(gl.TEXTURE_2D_ARRAY);

@@ -142,13 +142,17 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 		c.pipes[key] = pipe
 	}
 	var u [32]byte
-	clampColor := false
+	clampColor, bytes := false, true
 	for _, ct := range t.colors {
 		clampColor = clampColor || ct != nil && !isFloat(ct.format)
+		bytes = bytes && (ct == nil || bytesFormat(ct.format))
 	}
 	for i, v := range g.clearColor {
 		if clampColor {
 			v = min(max(v, 0), 1)
+		}
+		if bytes {
+			v = unorm8(v)
 		}
 		binary.LittleEndian.PutUint32(u[4*i:], math.Float32bits(v))
 	}
@@ -331,10 +335,16 @@ func (r *resolver) release() {
 	}
 }
 
+// unorm8 is v, in [0, 1], as the byte Chrome stores it as: rounded half
+// up, where some GPUs round 127.5 down.
+func unorm8(v float32) float32 {
+	return float32(math.Floor(float64(v)*255+0.5)) / 255
+}
+
 // bytesFormat is whether f has 8-bit normalized channels.
 func bytesFormat(f gputypes.TextureFormat) bool {
 	switch f {
-	case gputypes.TextureFormatRGBA8Unorm, gputypes.TextureFormatRGBA8UnormSrgb, gputypes.TextureFormatBGRA8Unorm,
+	case gputypes.TextureFormatRGBA8Unorm, gputypes.TextureFormatBGRA8Unorm,
 		gputypes.TextureFormatR8Unorm, gputypes.TextureFormatRG8Unorm:
 		return true
 	}

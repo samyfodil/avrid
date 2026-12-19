@@ -3358,6 +3358,10 @@ func TestWebGL2UniformBlocks(t *testing.T) { chromePage(t, "webgl2ubo") }
 
 // TestWebGLMultisample: an antialiased drawing buffer and multisampled
 // renderbuffers are drawn with 4 samples and resolved as Chrome's are.
+func TestWebGLUniformStructs(t *testing.T) { chromePage(t, "webglstruct") }
+
+func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }
+
 func TestWebGLMultisample(t *testing.T) {
 	chromePage(t, "webgl2msaa")
 	// gogpu's software rasterizer rounds resolves to nearest and has no

@@ -34,8 +34,8 @@ type source struct {
 
 // es3Renames are the identifiers translate gives a GLSL ES 3.00 shader:
 // gl_FragCoord for GL's rows, and naga's names for the vertex and
-// instance indices.
-var es3Renames = map[string]string{"gl_FragCoord": "gs_FragCoord", "gl_VertexID": "gl_VertexIndex", "gl_InstanceID": "gl_InstanceIndex",
+// instance indices, which it makes unsigned.
+var es3Renames = map[string]string{"gl_FragCoord": "gs_FragCoord", "gl_VertexID": "int(gl_VertexIndex)", "gl_InstanceID": "int(gl_InstanceIndex)",
 	"modf": "gs_modf"}
 
 // es3Builtins are the GLSL ES 3.00 built-in functions naga lacks, defined
@@ -785,6 +785,9 @@ func (b *block) layout(structs map[string][]decl) (members []blockMember, size i
 		prefix = b.name
 	}
 	structLayout(prefix, b.members, structs, func(name string, d decl, off int) {
+		if strings.Contains(name, "."+padPrefix) {
+			return
+		}
 		m := blockMember{name: strings.TrimPrefix(name, "."), typ: d.typ, size: 1, offset: off}
 		if d.array != "" {
 			_, all := std140(d.typ, d.array, structs)
@@ -887,6 +890,104 @@ func structLayout(prefix string, fields []decl, structs map[string][]decl, leaf 
 		off += size
 	}
 	return (off + 15) &^ 15
+}
+
+// padPrefix names the members padStructs adds.
+const padPrefix = "gs_pad"
+
+// padStructs pads each struct of structs whose members end short of a
+// multiple of 16 bytes with floats up to it, in stmts too, whose
+// constructors of it it gives zeros for them. naga's GLSL frontend lays a
+// struct inside a uniform or another struct out as std140, its size
+// rounded up to 16, as a type of its own: the struct itself, which a
+// function takes or a variable holds, is then another type than the one
+// a uniform or a member gives it. Padded, the two are the same.
+func padStructs(stmts [2][]string, structs map[string][]decl) [2][]string {
+	pads := map[string]int{}
+	var pad func(name string)
+	pad = func(name string) {
+		if _, done := pads[name]; done {
+			return
+		}
+		pads[name] = 0
+		off := 0
+		for _, f := range structs[name] {
+			if structs[f.typ] != nil {
+				pad(f.typ)
+			}
+			align, size := std140(f.typ, f.array, structs)
+			off = (off+align-1)&^(align-1) + size
+		}
+		n := (16 - off%16) % 16 / 4
+		pads[name] = n
+		for k := range n {
+			structs[name] = append(structs[name], decl{typ: "float", name: padPrefix + strconv.Itoa(k)})
+		}
+	}
+	for name := range structs {
+		pad(name)
+	}
+	var out [2][]string
+	for st, ss := range stmts {
+		for _, t := range ss {
+			if name, _, ok := structDef(t); ok && pads[name] > 0 {
+				c := strings.LastIndexByte(t, '}')
+				var b strings.Builder
+				for k := range pads[name] {
+					fmt.Fprintf(&b, " float %s%d;", padPrefix, k)
+				}
+				t = t[:c] + b.String() + " " + t[c:]
+			}
+			out[st] = append(out[st], padConstructors(t, pads))
+		}
+	}
+	return out
+}
+
+// padConstructors is st with the constructors of the structs pads pads
+// given zeros for the padding.
+func padConstructors(st string, pads map[string]int) string {
+	var b strings.Builder
+	for j := 0; j < len(st); {
+		if !isIdent(st[j]) || j > 0 && isIdent(st[j-1]) {
+			b.WriteByte(st[j])
+			j++
+			continue
+		}
+		e := j
+		for e < len(st) && isIdent(st[e]) {
+			e++
+		}
+		w := st[j:e]
+		b.WriteString(w)
+		n := pads[w]
+		k := e
+		for k < len(st) && (st[k] == ' ' || st[k] == '\t' || st[k] == '\n') {
+			k++
+		}
+		if n == 0 || k >= len(st) || st[k] != '(' || strings.HasSuffix(strings.TrimSpace(st[:j]), "struct") {
+			j = e
+			continue
+		}
+		depth, c := 0, k
+		for ; c < len(st); c++ {
+			if st[c] == '(' {
+				depth++
+			} else if st[c] == ')' {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		if c >= len(st) {
+			j = e
+			continue
+		}
+		b.WriteString(padConstructors(st[e:c], pads))
+		b.WriteString(strings.Repeat(", 0.0", n))
+		j = c
+	}
+	return b.String()
 }
 
 // samplerElem names element k of the array of samplers name.
@@ -1152,6 +1253,8 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 	} else {
 		p.outMask = 1
 	}
+	padded := padStructs([2][]string{vs.stmts, fs.stmts}, p.structs)
+	vs.stmts, fs.stmts = padded[0], padded[1]
 	vstmts, vinit := moveInitializers(vs.stmts)
 	vstmts = insertIntoMain(vstmts, "gs_main", matInit.String()+vinit)
 	// gs_V is the viewport's size. Chrome snaps vertices to 1/16 of a

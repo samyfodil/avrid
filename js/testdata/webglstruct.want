@@ -1,0 +1,5 @@
+link: true -
+uniforms: lights[0].color lights[0].shadow.bias lights[0].shadow.intensity lights[0].shadow.radius lights[0].shadow.size lights[0].shadow.spare lights[1].color lights[1].shadow.bias lights[1].shadow.intensity lights[1].shadow.radius lights[1].shadow.size lights[1].shadow.spare one.bias one.intensity one.radius one.size one.spare pick
+pick 0: 96,140,191,255 0
+pick 1: 96,191,191,255 0
+uniform array copy: true 64,191,0,255 0

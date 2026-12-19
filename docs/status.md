@@ -191,8 +191,8 @@ declaration `getComputedStyle` returns throws.
 
 WebGL 2 contexts take GLSL ES 3.00 shaders, multiple render targets, integer, float, 3D and array
 textures, immutable storage, sampler objects, instancing, vertex arrays, uniform blocks, blits and
-`clearBuffer`, but no arrays of uniform blocks, no `row_major` matrices in them, no transform
-feedback, and no pixel buffer reads. Their queries count draws rather than samples, and a fence is signaled
+`clearBuffer` and pixel buffers, but no arrays of uniform blocks, no `row_major` matrices in them,
+and no transform feedback. Their queries count draws rather than samples, and a fence is signaled
 once the task that made it ends. An `antialias` drawing buffer and multisampled renderbuffers hold
 4 samples, placed and resolved as Chrome's are; on gogpu's software rasterizer resolves round to
 nearest, one level off Chrome's where a pixel is half covered, and alpha to coverage is ignored.

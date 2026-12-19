@@ -20,6 +20,7 @@ import (
 	"github.com/gogpu/naga/glsl"
 	"github.com/gogpu/naga/ir"
 	"github.com/gogpu/naga/spirv"
+	"github.com/gogpu/naga/valid"
 	"github.com/gogpu/wgpu"
 )
 
@@ -364,6 +365,9 @@ func parseStage(p *program, st int, bindings map[string]ir.ResourceBinding, grou
 		}
 	}
 	m, info, err := glsl.Parse(src, glsl.ParseOptions{Stage: [2]ir.ShaderStage{ir.StageVertex, ir.StageFragment}[st], ResourceBindings: rb, SamplerBindings: sb})
+	if err == nil {
+		coerceLayouts(m)
+	}
 	if err != nil {
 		var pe *glsl.ParseError
 		if errors.As(err, &pe) {
@@ -374,6 +378,11 @@ func parseStage(p *program, st int, bindings map[string]ir.ResourceBinding, grou
 }
 
 func (g *GL) module(m *ir.Module) (*wgpu.ShaderModule, error) {
+	// Metal and DX12 validate the module they get, Vulkan does not: what
+	// one backend draws, every one must.
+	if _, err := valid.Validate(m, valid.Options{}); err != nil {
+		return nil, err
+	}
 	bin, _, err := spirv.Compile(m, spirv.Options{})
 	if err != nil {
 		return nil, err
@@ -1283,6 +1292,9 @@ func (g *GL) link(vsSrc, fsSrc string, bound map[string]int) (*linked, error) {
 					name += "[" + strconv.Itoa(e) + "]"
 				}
 				structLayout(name, fields, p.structs, func(name string, f decl, off int) {
+					if strings.Contains(name, "."+padPrefix) {
+						return
+					}
 					f.name = name
 					l.byName[name] = len(l.uniforms)
 					structOf[d.name] = append(structOf[d.name], len(l.uniforms))
@@ -1819,6 +1831,9 @@ func (g *GL) pass(enc *wgpu.CommandEncoder, t target, clearColor, clearDepth boo
 		if !isFloat(c.format) {
 			for i, v := range cc {
 				cc[i] = clamp01(v)
+				if bytesFormat(c.format) {
+					cc[i] = unorm8(cc[i])
+				}
 			}
 		}
 		a := wgpu.RenderPassColorAttachment{View: c.view,
