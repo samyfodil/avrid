@@ -1,0 +1,137 @@
+ |  |  | false | -
+video |  |  | false | -
+video/ |  |  | false | -
+audio/ |  |  | false | -
+text/plain |  |  | false | -
+image/png |  |  | false | -
+application/octet-stream |  |  | false | -
+video/webm | maybe | maybe | false | -
+audio/webm | maybe | maybe | false | -
+video/mp4 | maybe | maybe | false | -
+audio/mp4 | maybe | maybe | false | -
+video/ogg | maybe | maybe | false | -
+audio/ogg | maybe | maybe | false | -
+application/ogg | maybe | maybe | false | -
+audio/mpeg | probably | probably | true | -
+audio/mp3 | probably | probably | false | -
+audio/x-mp3 | probably | probably | false | -
+audio/mpeg3 |  |  | false | -
+audio/wav | maybe | maybe | false | -
+audio/x-wav | maybe | maybe | false | -
+audio/wave |  |  | false | -
+audio/x-pn-wav |  |  | false | -
+audio/flac | probably | probably | false | -
+audio/x-flac |  |  | false | -
+audio/aac | probably | probably | true | -
+audio/x-m4a | maybe | maybe | false | -
+video/x-m4v | maybe | maybe | false | -
+audio/mp2t |  |  | false | -
+video/mp2t |  |  | true | -
+video/quicktime |  |  | false | -
+video/x-matroska |  |  | false | -
+audio/x-matroska |  |  | false | -
+video/3gpp | maybe | maybe | false | -
+audio/3gpp |  |  | false | -
+application/x-mpegurl | maybe | maybe | false | -
+application/vnd.apple.mpegurl | maybe | maybe | false | -
+audio/mpegurl | maybe | maybe | false | -
+audio/x-mpegurl | maybe | maybe | false | -
+video/avi |  |  | false | -
+video/x-msvideo |  |  | false | -
+audio/opus |  |  | false | -
+audio/vorbis |  |  | false | -
+VIDEO/WEBM | maybe | maybe | false | -
+video/webm; codecs=vp8 | probably | probably | true | -
+video/webm; codecs="vp8" | probably | probably | true | -
+video/webm; codecs="vp8, vorbis" | probably | probably | true | -
+video/webm; codecs="vp8,opus" | probably | probably | true | -
+video/webm; codecs="vp9" | probably | probably | true | -
+video/webm; codecs="vp9, opus" | probably | probably | true | -
+video/webm; codecs="vp09.00.10.08" | probably | probably | true | -
+video/webm; codecs="vp09.02.10.10.01.09.16.09.01" | probably | probably | true | -
+video/webm; codecs="vp09.00.10" |  |  | false | -
+video/webm; codecs="vp9.0" | probably | probably | false | -
+video/webm; codecs="av01.0.04M.08" | probably | probably | true | -
+video/webm; codecs="av1" |  |  | false | -
+video/webm; codecs="avc1.42E01E" |  |  | false | -
+video/webm; codecs="theora" |  |  | false | -
+video/webm; codecs="vorbis" | probably | probably | true | -
+video/webm; codecs="opus" | probably | probably | true | -
+audio/webm; codecs="opus" | probably | probably | true | -
+audio/webm; codecs="vorbis" | probably | probably | true | -
+audio/webm; codecs="vp8" |  |  | false | -
+audio/webm; codecs="flac" |  |  | false | -
+audio/webm; codecs="pcm" |  |  | false | -
+video/mp4; codecs="avc1.42E01E" | probably | probably | true | -
+video/mp4; codecs="avc1.42E01E, mp4a.40.2" | probably | probably | true | -
+video/mp4; codecs="avc1.4D401E" | probably | probably | true | -
+video/mp4; codecs="avc1.64001F" | probably | probably | true | -
+video/mp4; codecs="avc1.640033" | probably | probably | true | -
+video/mp4; codecs="avc1" | maybe | maybe | false | -
+video/mp4; codecs="avc3.42E01E" | probably | probably | true | -
+video/mp4; codecs="avc1.42E0" |  |  | false | -
+video/mp4; codecs="hev1.1.6.L93.B0" |  |  | false | -
+video/mp4; codecs="hvc1.1.6.L93.B0" |  |  | false | -
+video/mp4; codecs="hvc1" |  |  | false | -
+video/mp4; codecs="vp09.00.10.08" | probably | probably | true | -
+video/mp4; codecs="vp9" |  |  | false | -
+video/mp4; codecs="vp8" |  |  | false | -
+video/mp4; codecs="av01.0.04M.08" | probably | probably | true | -
+video/mp4; codecs="av01.0.15M.10" | probably | probably | true | -
+video/mp4; codecs="dvh1.05.06" |  |  | false | -
+video/mp4; codecs="mp4v.20.8" |  |  | false | -
+video/mp4; codecs="mp4a.40.2" | probably | probably | true | -
+video/mp4; codecs="mp4a.40.5" | probably | probably | true | -
+video/mp4; codecs="mp4a.40.29" | probably | probably | true | -
+video/mp4; codecs="mp4a.40" | maybe | maybe | false | -
+video/mp4; codecs="mp4a.67" | probably | probably | true | -
+video/mp4; codecs="mp4a.69" | probably | probably | false | -
+video/mp4; codecs="mp4a.6B" | probably | probably | false | -
+video/mp4; codecs="opus" | probably | probably | true | -
+video/mp4; codecs="flac" | probably | probably | true | -
+video/mp4; codecs="ac-3" |  |  | false | -
+video/mp4; codecs="ec-3" |  |  | false | -
+video/mp4; codecs="mp3" | probably | probably | false | -
+video/mp4; codecs="ulaw" |  |  | false | -
+video/mp4; codecs="alac" |  |  | false | -
+video/mp4; codecs="iamf.000.000.Opus" |  |  | false | -
+audio/mp4; codecs="mp4a.40.2" | probably | probably | true | -
+audio/mp4; codecs="opus" | probably | probably | true | -
+audio/mp4; codecs="flac" | probably | probably | true | -
+audio/mp4; codecs="avc1.42E01E" |  |  | false | -
+audio/mp4; codecs="mp4a.40.02" | probably | probably | true | -
+audio/mp4; codecs="mp4a.66" | probably | probably | false | -
+video/ogg; codecs="theora" |  |  | false | -
+video/ogg; codecs="vorbis" | probably | probably | false | -
+video/ogg; codecs="opus" | probably | probably | false | -
+video/ogg; codecs="vp8" | probably | probably | false | -
+audio/ogg; codecs="vorbis" | probably | probably | false | -
+audio/ogg; codecs="opus" | probably | probably | false | -
+audio/ogg; codecs="flac" | probably | probably | false | -
+audio/ogg; codecs="speex" |  |  | false | -
+application/ogg; codecs="vorbis" | probably | probably | false | -
+audio/mpeg; codecs="mp3" | probably | probably | false | -
+audio/mpeg; codecs="mp4a.69" | probably | probably | false | -
+audio/wav; codecs="1" | probably | probably | false | -
+audio/wav; codecs="2" |  |  | false | -
+audio/wav; codecs="0" |  |  | false | -
+audio/flac; codecs="flac" |  |  | false | -
+audio/aac; codecs="mp4a.40.2" |  |  | false | -
+video/mp2t; codecs="avc1.42E01E,mp4a.40.2" |  |  | true | -
+video/x-matroska; codecs="avc1.42E01E" |  |  | false | -
+video/x-matroska; codecs="vp8" |  |  | false | -
+video/x-matroska; codecs="theora" |  |  | false | -
+audio/x-matroska; codecs="opus" |  |  | false | -
+video/quicktime; codecs="avc1.42E01E" |  |  | false | -
+video/webm;codecs=vp8 | probably | probably | true | -
+video/webm ; codecs = "vp8" | probably | probably | true | -
+video/webm; codecs="VP8" |  |  | false | -
+video/webm; codecs="" | maybe | maybe | false | -
+video/webm; codecs | maybe | maybe | false | -
+video/webm; foo=bar | maybe | maybe | false | -
+video/webm; codecs="vp8"; foo=bar | probably | probably | true | -
+video/webm codecs="vp8" |  |  | false | -
+video/webm; codecs="vp8," |  |  | false | -
+video/webm; codecs="vp8, unknown" |  |  | false | -
+application/x-mpegURL; codecs="avc1.42E01E" | probably | probably | false | -
+audio/x-mpegurl; codecs="mp4a.40.2" | probably | probably | false | -

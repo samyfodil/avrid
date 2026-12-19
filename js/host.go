@@ -1624,12 +1624,18 @@ func (r *Runtime) host() wjs.Value {
 			// for nothing more than the nesting clamp.
 			d = max(d, time.Millisecond)
 		}
+		// Only the timers scripts set nest: the page's own tasks are
+		// posted, as Chrome's are, neither clamped nor nesting what they
+		// set (HTML's timer nesting level).
 		level := 0
-		if r.firing > 0 {
+		if r.firing > 0 && user {
 			level = r.level
 		}
 		if level > 5 {
 			d = max(d, nestedDelay)
+		}
+		if !user {
+			level = -1
 		}
 		q := &r.timers
 		q.next++

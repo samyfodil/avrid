@@ -1,0 +1,12 @@
+<!doctype html><body><script>
+const out = [];
+(async () => {
+  for (const f of ['cbr.mp3', 'vbr.mp3', 'noxing.mp3', 'id3.mp3', 'n22.mp3', 'n32.mp3', 'a.flac', 'a.aac', 'n.aac', 'a.opus', 'a.ogg', 'v.ogv', 'a.oga']) {
+    const a = document.createElement('video');
+    a.src = f;
+    await new Promise(r => { a.onloadedmetadata = r; a.onerror = r; });
+    out.push(`${f} d=${a.duration} err=${a.error && a.error.code} w=${a.videoWidth} h=${a.videoHeight} buf=${a.buffered.length && a.buffered.end(0)}`);
+  }
+  console.log(out.join('\n'));
+})();
+</script>

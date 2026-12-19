@@ -466,7 +466,7 @@ img.src = 'n.svg';
 			t.Fatal(err)
 		}
 	}
-	want := "log: true true false /x _top true true|log: true true true true true true 0 0 0|log: true|log: play NotSupportedError|log: img 40 20 true"
+	want := "log: true true false /x _top true true|log: true true true true true false 0 0 0|log: true|log: img 40 20 true"
 	if got := strings.Join(l.out, "|"); got != want {
 		t.Fatalf("console:\n%s\nwant\n%s", got, want)
 	}

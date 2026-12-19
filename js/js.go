@@ -283,6 +283,7 @@ const (
 	flagImaged
 	flagPragma
 	flagScripted
+	flagMedia
 )
 
 // Runtime is a page's window: its scripts' realm.
@@ -314,9 +315,9 @@ type Runtime struct {
 	// element's formResetCallback.
 	faceReset, faceRestore wjs.Value
 
-	linked, imaged, delayHook wjs.Value
-	rejections                wjs.Value
-	sweep, loosen             wjs.Value
+	linked, imaged, mediaed, delayHook wjs.Value
+	rejections                         wjs.Value
+	sweep, loosen                      wjs.Value
 	// handlerSel selects the elements with event handler attributes.
 	handlerSel string
 	// clock is how a program controls the page's time, and clockDates the
@@ -574,6 +575,9 @@ type Runtime struct {
 	closed atomic.Bool
 	// sw is what the runtime keeps of its origin's service workers.
 	sw *swState
+	// media are the files media elements loaded, by id.
+	media   map[int]*mediaFile
+	mediaID int
 	// idb is what the runtime's scripts have of IndexedDB, once they use
 	// it.
 	idb *idbRuntime
@@ -847,7 +851,7 @@ func (r *Runtime) boot() (err error) {
 		"frame": &r.frame, "bindInline": &r.bindInline, "setCurrent": &r.setCurrent, "setReady": &r.setReady,
 		"settle": &r.settle, "reportError": &r.reportErr, "moduleFetchFailed": &r.fetchFailed, "metaResolve": &r.metaResolve,
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
-		"linked": &r.linked, "imaged": &r.imaged, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
+		"linked": &r.linked, "imaged": &r.imaged, "mediaed": &r.mediaed, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
 		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "bind": &r.bind, "edit": &r.edit, "shot": &r.shot,
 		"faceReset": &r.faceReset, "faceRestore": &r.faceRestore,
 	} {
@@ -1349,15 +1353,37 @@ func (r *Runtime) pragmas(ns []page.Node) {
 // updated, as the HTML standard has an image the parser makes, or that is
 // adopted into the document from a template's contents, do.
 func (r *Runtime) imagesIn(n page.Node) {
-	if n.Type() == page.ElementNode && n.LocalName() == "img" {
-		r.image(n)
+	if n.Type() == page.ElementNode {
+		switch n.LocalName() {
+		case "img":
+			r.image(n)
+		case "video", "audio", "source":
+			r.mediaElement(n)
+		}
 	}
 	if n.FirstChild().IsZero() {
 		return
 	}
-	imgs, _ := n.QuerySelectorAll("img")
+	imgs, _ := n.QuerySelectorAll("img, video, audio, video > source, audio > source")
 	for _, img := range imgs {
-		r.image(img)
+		if img.LocalName() == "img" {
+			r.image(img)
+		} else {
+			r.mediaElement(img)
+		}
+	}
+}
+
+// mediaElement hands a media element the parser made, or a source element
+// it put in one, to the web.js of its realm, which starts loading it.
+func (r *Runtime) mediaElement(n page.Node) {
+	if f := n.Flags(); f&flagMedia == 0 && n.Namespace() == "http://www.w3.org/1999/xhtml" {
+		n.SetFlags(f | flagMedia)
+		hook := r.mediaed
+		if b := r.blankIn(n); b != nil {
+			hook = b.mediaed
+		}
+		r.call(hook, r.val(r.give(n)))
 	}
 }
 

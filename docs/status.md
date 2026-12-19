@@ -97,8 +97,21 @@ cannot be sent to or from one; navigation preload is never enabled; `clients.ope
 navigation, and a module worker's imports are fetched as it runs, not checked at registration.
 Registrations have no push, notifications, background sync or background fetch.
 
-Not implemented yet: Media Source Extensions and media playback, Web Audio, WebRTC and the
-Payment Request API.
+Audio and video elements load and play as Chrome's do with `--mute-audio`. That covers the
+load and resource selection algorithms with `<source>` children; ready and network states;
+the events, in Chrome's order; `play()` and `pause()` with their promises and Chrome's
+autoplay policy, which lets a muted video play without a user activation; seeking,
+`loop` and the end of playback; the playback rate and volume; and the time ranges.
+Time runs on the page's clock, and `canPlayType` answers as Chrome on Linux does. What
+they lack:
+- WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
+  durations; an Ogg stream that does not start at 0 is taken to.
+- A file is fetched whole before it plays.
+- No frame of a video is drawn, and no sound is made.
+- `srcObject`, text tracks and `captureStream` are missing, and so are Media Source
+  Extensions.
+
+Not implemented yet: Web Audio, WebRTC and the Payment Request API.
 
 Form-associated custom elements and `ElementInternals` behave as Chrome's: form owners and the
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and

@@ -1,0 +1,131 @@
+<!doctype html><body><script>
+const out = [];
+const evs = 'loadstart progress suspend abort error emptied stalled loadedmetadata loadeddata canplay canplaythrough playing waiting seeking seeked ended durationchange timeupdate play pause ratechange resize volumechange'.split(' ');
+function watch(el, tag, log) {
+  for (const e of evs) el.addEventListener(e, () => log.push(`${tag} ${e} rs=${el.readyState} ns=${el.networkState} p=${el.paused} sk=${el.seeking} end=${el.ended}` + (e === 'error' && el.error ? ` code=${el.error.code} msg=${JSON.stringify(el.error.message)}` : '')));
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const until = (el, e) => new Promise(r => el.addEventListener(e, r, { once: true }));
+async function scenario(name, f) {
+  const log = [];
+  try { await Promise.race([f(log), wait(4000).then(() => log.push('TIMEOUT'))]); } catch (e) { log.push('THREW ' + e.name + ': ' + e.message); }
+  out.push('## ' + name, ...log);
+}
+(async () => {
+  await scenario('404', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.src = 'missing.webm';
+    const p = v.play(); p.catch(e => log.push('play rejected ' + e.name + ': ' + e.message));
+    await until(v, 'error'); await wait(50);
+    log.push(`after error ns=${v.networkState} rs=${v.readyState} src=${v.currentSrc.replace(location.origin, '')} code=${v.error.code} ME=${typeof MediaError} ${v.error instanceof MediaError} ${MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED}`);
+  });
+  await scenario('bad format', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.src = 'bad.webm';
+    await until(v, 'error'); await wait(50);
+  });
+  await scenario('empty src', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.setAttribute('src', '');
+    await wait(300);
+    log.push(`ns=${v.networkState} err=${v.error && v.error.code} src=${JSON.stringify(v.currentSrc)}`);
+  });
+  await scenario('no source', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.load();
+    log.push(`sync ns=${v.networkState}`);
+    await wait(300);
+    log.push(`ns=${v.networkState}`);
+  });
+  await scenario('source children', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    const s1 = document.createElement('source'); s1.src = 'x.mp4'; s1.type = 'video/x-nope'; s1.onerror = () => log.push('s1 error');
+    const s2 = document.createElement('source'); s2.src = 'missing.webm'; s2.onerror = () => log.push('s2 error');
+    const s3 = document.createElement('source'); s3.src = 'v.webm'; s3.onerror = () => log.push('s3 error');
+    v.append(s1, s2, s3);
+    log.push(`sync ns=${v.networkState}`);
+    await until(v, 'canplaythrough');
+    log.push(`src=${v.currentSrc.replace(location.origin, '')}`);
+  });
+  await scenario('seek', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.currentTime = 0.5;
+    log.push(`pre t=${v.currentTime}`);
+    v.src = 'v.webm';
+    await until(v, 'canplaythrough');
+    log.push(`t=${v.currentTime}`);
+    v.currentTime = 0.7;
+    log.push(`set t=${v.currentTime} seeking=${v.seeking}`);
+    await until(v, 'seeked');
+    await wait(50);
+    log.push(`t=${v.currentTime}`);
+    v.currentTime = 5;
+    await until(v, 'seeked');
+    log.push(`over t=${v.currentTime} ended=${v.ended}`);
+    v.currentTime = -1;
+    await until(v, 'seeked');
+    log.push(`neg t=${v.currentTime}`);
+  });
+  await scenario('loop', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.src = 'v.webm'; v.loop = true; v.muted = true;
+    await v.play();
+    await until(v, 'seeked');
+    log.push(`looped paused=${v.paused} ended=${v.ended}`);
+    v.pause();
+    await wait(50);
+  });
+  await scenario('pause + reload', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.src = 'v.webm'; v.muted = true;
+    const p1 = v.play(); p1.then(() => log.push('p1 ok'), e => log.push('p1 ' + e.name + ': ' + e.message));
+    v.pause();
+    const p2 = v.play(); p2.then(() => log.push('p2 ok'), e => log.push('p2 ' + e.name + ': ' + e.message));
+    v.load();
+    await until(v, 'canplaythrough');
+    await wait(50);
+    v.src = 'av.webm';
+    await until(v, 'canplaythrough');
+    await wait(50);
+  });
+  await scenario('autoplay attr', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.autoplay = true; v.muted = true; v.src = 'v.webm';
+    document.body.append(v);
+    await until(v, 'playing');
+    v.remove();
+    await wait(100);
+    log.push(`removed paused=${v.paused}`);
+  });
+  await scenario('autoplay unmuted', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.autoplay = true; v.src = 'av.webm';
+    document.body.append(v);
+    await wait(500);
+    log.push(`paused=${v.paused}`);
+    v.remove();
+  });
+  await scenario('rates', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    try { v.volume = 2; } catch (e) { log.push(e.name + ': ' + e.message); }
+    try { v.playbackRate = 100; } catch (e) { log.push(e.name + ': ' + e.message); }
+    try { v.playbackRate = -1; log.push('neg ok ' + v.playbackRate); } catch (e) { log.push(e.name + ': ' + e.message); }
+    try { v.playbackRate = 0; log.push('zero ok ' + v.playbackRate); } catch (e) { log.push(e.name + ': ' + e.message); }
+    try { v.defaultPlaybackRate = 100; log.push('dpr ok ' + v.defaultPlaybackRate); } catch (e) { log.push(e.name + ': ' + e.message); }
+    v.volume = 0.5; v.muted = true; v.muted = true; v.playbackRate = 2;
+    await wait(50);
+  });
+  await scenario('preload none', async log => {
+    const v = document.createElement('video'); watch(v, 'v', log);
+    v.preload = 'none'; v.src = 'v.webm';
+    await wait(500);
+    log.push(`ns=${v.networkState} rs=${v.readyState}`);
+    v.muted = true;
+    await v.play();
+    log.push(`played rs=${v.readyState}`);
+    v.pause();
+    await wait(50);
+  });
+  console.log(out.join('\n'));
+})();
+</script>

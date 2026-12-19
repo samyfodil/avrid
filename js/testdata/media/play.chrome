@@ -1,0 +1,35 @@
+init rs=0 ns=0 src=
+set rs=0 ns=3 src= paused=true
+play() rs=0 ns=3 paused=false
+v volumechange rs=0 ns=2 t=0.0 d=NaN p=false end=false vw=0 buf=- sk=-
+v play rs=0 ns=2 t=0.0 d=NaN p=false end=false vw=0 buf=- sk=-
+v waiting rs=0 ns=2 t=0.0 d=NaN p=false end=false vw=0 buf=- sk=-
+v loadstart rs=0 ns=2 t=0.0 d=NaN p=false end=false vw=0 buf=- sk=-
+v progress rs=0 ns=1 t=0.0 d=NaN p=false end=false vw=0 buf=- sk=-
+v suspend rs=0 ns=1 t=0.0 d=NaN p=false end=false vw=0 buf=- sk=-
+v durationchange rs=1 ns=1 t=0.0 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v resize rs=1 ns=1 t=0.0 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v loadedmetadata rs=1 ns=1 t=0.0 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v loadeddata rs=4 ns=1 t=0.0 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v canplay rs=4 ns=1 t=0.0 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v playing rs=4 ns=1 t=0.0 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+play resolved t=0.0
+v canplaythrough rs=4 ns=1 t=0.0 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v timeupdate rs=4 ns=1 t=0.3 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v timeupdate rs=4 ns=1 t=0.5 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v timeupdate rs=4 ns=1 t=0.8 d=1 p=false end=false vw=32 buf=1.000 sk=1.000
+v timeupdate rs=4 ns=1 t=1.0 d=1 p=true end=true vw=32 buf=1.000 sk=1.000
+v pause rs=4 ns=1 t=1.0 d=1 p=true end=true vw=32 buf=1.000 sk=1.000
+v ended rs=4 ns=1 t=1.0 d=1 p=true end=true vw=32 buf=1.000 sk=1.000
+played=1:0-1
+av play rejected NotAllowedError: play() failed because the user didn't interact with the document first. https://goo.gl/xX8pDD
+av loadstart rs=0 ns=2 t=0.0 d=NaN p=true end=false vw=0 buf=- sk=-
+av progress rs=0 ns=1 t=0.0 d=NaN p=true end=false vw=0 buf=- sk=-
+av suspend rs=0 ns=1 t=0.0 d=NaN p=true end=false vw=0 buf=- sk=-
+av durationchange rs=4 ns=1 t=0.0 d=1.008 p=true end=false vw=32 buf=1.008 sk=1.008
+av resize rs=4 ns=1 t=0.0 d=1.008 p=true end=false vw=32 buf=1.008 sk=1.008
+av loadedmetadata rs=4 ns=1 t=0.0 d=1.008 p=true end=false vw=32 buf=1.008 sk=1.008
+av loadeddata rs=4 ns=1 t=0.0 d=1.008 p=true end=false vw=32 buf=1.008 sk=1.008
+av canplay rs=4 ns=1 t=0.0 d=1.008 p=true end=false vw=32 buf=1.008 sk=1.008
+av canplaythrough rs=4 ns=1 t=0.0 d=1.008 p=true end=false vw=32 buf=1.008 sk=1.008
+av after rs=4 paused=true

@@ -727,7 +727,11 @@ func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 	}
 	typ := r.cors.typ()
 	if typ == "opaque" {
-		return &js.Response{Type: typ, Header: http.Header{}, Timing: *r.Timing}, nil
+		// A media element plays what the page may not read.
+		if req.Dest != "audio" && req.Dest != "video" {
+			body = nil
+		}
+		return &js.Response{Type: typ, Header: http.Header{}, Body: body, Timing: *r.Timing}, nil
 	}
 	return &js.Response{Type: typ, Status: rep.Status, StatusText: rep.StatusText, Header: corsFiltered(rep.Header, typ, r.cors), Body: body, URL: rep.URL, Timing: *r.Timing,
 		Referrer: rep.Referrer}, nil

@@ -1,0 +1,12 @@
+<!doctype html><body><script>
+const out = [];
+(async () => {
+  for (const f of ['a16.wav', 'a8.wav', 'af.wav']) {
+    const a = new Audio();
+    a.src = f;
+    await new Promise(r => { a.onloadedmetadata = r; a.onerror = r; });
+    out.push(`${f} d=${a.duration} err=${a.error && a.error.code} rs=${a.readyState}`);
+  }
+  console.log(out.join('\n'));
+})();
+</script>

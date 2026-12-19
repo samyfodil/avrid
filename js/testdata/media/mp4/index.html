@@ -1,0 +1,12 @@
+<!doctype html><body><script>
+const out = [];
+(async () => {
+  for (const f of ['v.mp4', 'a.m4a', 'av.mp4', 'av-long.mp4', 'avfs.mp4', 'frag.mp4', 'sar.mp4', 'bf.mp4', 'a.opus.mp4']) {
+    const a = document.createElement('video');
+    a.src = f;
+    await new Promise(r => { a.onloadedmetadata = r; a.onerror = r; });
+    out.push(`${f} d=${a.duration} err=${a.error && a.error.code} w=${a.videoWidth} h=${a.videoHeight} buf=${a.buffered.length && a.buffered.end(0)}`);
+  }
+  console.log(out.join('\n'));
+})();
+</script>

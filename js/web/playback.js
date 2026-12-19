@@ -1,0 +1,974 @@
+// Media elements' playback, as Chrome's HTMLMediaElement has it: the load
+// and resource selection algorithms, which load a file whole and demux it
+// in Go (js/media.go), the ready and network states and the events that
+// tell of them, play and pause with Chrome's autoplay policy, seeking,
+// looping and the end of playback, the playback rate and volume, and the
+// time ranges. Time runs with the page's clock; there is no audio output,
+// as with Chrome's --mute-audio.
+(function (h, g, api, shared) {
+'use strict';
+const { DOMException, Event, setTimer, clearTimer } = api;
+const H = api.host;
+const made = Symbol();
+const task = fn => setTimer(fn, 0, [], false);
+
+const EMPTY = 0, IDLE = 1, LOADING = 2, NO_SOURCE = 3;
+const NOTHING = 0, METADATA = 1, CURRENT = 2, FUTURE = 3, ENOUGH = 4;
+const minRate = 0.0625, maxRate = 16;
+const timeupdateMs = 250, progressMs = 350;
+const HTML = 'http://www.w3.org/1999/xhtml';
+
+class MediaError {
+	#code; #message;
+	constructor(key, code, message) {
+		if (key !== made) api.illegal('MediaError');
+		this.#code = code;
+		this.#message = message;
+	}
+	get code() { return this.#code; }
+	get message() { return this.#message; }
+}
+['MEDIA_ERR_ABORTED', 'MEDIA_ERR_NETWORK', 'MEDIA_ERR_DECODE', 'MEDIA_ERR_SRC_NOT_SUPPORTED'].forEach((k, i) => {
+	Object.defineProperty(MediaError, k, { enumerable: true, value: i + 1 });
+	Object.defineProperty(MediaError.prototype, k, { enumerable: true, value: i + 1 });
+});
+
+// states are each media element's, made as it is first used.
+const states = new WeakMap();
+const ref = el => api.ref(el);
+const attr = (el, name) => H.getAttr(ref(el), name);
+const isVideo = el => H.local(ref(el)) === 'video';
+
+function state(el, byParser = false) {
+	let st = states.get(el);
+	if (!st) {
+		st = {
+			networkState: EMPTY, readyState: NOTHING, readyMax: NOTHING, error: null, paused: true, seeking: false,
+			src: '', file: 0, duration: NaN, width: 0, height: 0, hasAudio: false, hasVideo: false, opaque: false,
+			// pos is the position at anchor, the clock's time it was last
+			// taken at while the pipeline plays, or null while it does not.
+			pos: 0, anchor: null, ended: false, pipeSeeking: false,
+			defaultStart: 0, lastSeek: 0, played: [], playing: false, lastUpdate: NaN,
+			volume: 1, muted: byParser && attr(el, 'muted') !== null, rate: 1, defaultRate: 1,
+			events: new Set(), resolvers: [], resolveList: [], rejectList: [], resolveTask: 0, rejectTask: 0, rejectWhy: '',
+			loadTimer: 0, loadState: 'waiting', next: null, current: null, deferred: false, ignorePreloadNone: false,
+			progressTimer: 0, tickTimer: 0, endTimer: 0, seekTask: 0, watcher: null, gen: 0, canAutoplay: true, loadedData: false, fetched: false,
+		};
+		states.set(el, st);
+	}
+	return st;
+}
+
+// ── events and play promises ───────────────────────────────────────
+
+// schedule queues a task to fire event type at el, which a new load
+// cancels, as Chrome's media event queue has them: cancelable events.
+function schedule(el, type) {
+	const st = state(el);
+	const e = { type };
+	st.events.add(e);
+	task(() => {
+		if (st.events.delete(e)) api.fireNative(el, new Event(type, { cancelable: true }));
+	});
+}
+
+function scheduleResolve(el) {
+	const st = state(el);
+	if (!st.resolvers.length) return;
+	st.resolveList.push(...st.resolvers);
+	st.resolvers = [];
+	if (st.resolveTask) return;
+	st.resolveTask = task(() => resolveScheduled(st));
+}
+function resolveScheduled(st) {
+	st.resolveTask = 0;
+	const list = st.resolveList;
+	st.resolveList = [];
+	for (const p of list) p.resolve();
+}
+const reasons = {
+	pause: ' by a call to pause()', end: ' by end of playback', removed: ' because the media was removed from the document',
+};
+function scheduleReject(el, why) {
+	const st = state(el);
+	if (!st.resolvers.length) return;
+	st.rejectList.push(...st.resolvers);
+	st.resolvers = [];
+	if (st.rejectTask) return;
+	st.rejectWhy = why;
+	st.rejectTask = task(() => rejectScheduled(st));
+}
+function rejectScheduled(st) {
+	st.rejectTask = 0;
+	const list = st.rejectList;
+	st.rejectList = [];
+	const e = () => st.rejectWhy === 'unsupported'
+		? new DOMException('Failed to load because no supported source was found.', 'NotSupportedError')
+		: new DOMException(`The play() request was interrupted${reasons[st.rejectWhy]}. https://goo.gl/LdLk22`, 'AbortError');
+	for (const p of list) p.reject(e());
+}
+function rejectNow(st, name, message) {
+	st.rejectList.push(...st.resolvers);
+	st.resolvers = [];
+	const list = st.rejectList;
+	st.rejectList = [];
+	for (const p of list) p.reject(new DOMException(message, name));
+}
+function notifyPlaying(el) {
+	schedule(el, 'playing');
+	scheduleResolve(el);
+}
+
+// ── time ──────────────────────────────────────────────────────────────
+
+const now = () => H.now();
+
+// mediaTime is where the pipeline is: the playback position.
+function mediaTime(st) {
+	if (st.readyState === NOTHING) return 0;
+	let t = st.pos;
+	if (st.anchor !== null) t += (now() - st.anchor) / 1000 * st.rate;
+	if (st.ended && st.duration !== Infinity) return st.duration;
+	return Number.isNaN(st.duration) ? t : Math.max(0, Math.min(t, st.duration));
+}
+// rebase takes the pipeline's position as it is now, to run on from or
+// stop at.
+function rebase(st) {
+	st.pos = mediaTime(st);
+	if (st.anchor !== null) st.anchor = now();
+}
+function currentTime(st) {
+	if (st.defaultStart) return st.defaultStart;
+	if (st.seeking) return st.lastSeek;
+	return mediaTime(st);
+}
+const seekable = st => st.readyState >= METADATA && st.file && Number.isFinite(st.duration) ? [[0, st.duration]] : [];
+function addPlayed(st, a, b) {
+	const out = [];
+	for (const r of st.played) {
+		if (r[1] < a || r[0] > b) out.push(r);
+		else a = Math.min(a, r[0]), b = Math.max(b, r[1]);
+	}
+	out.push([a, b]);
+	st.played = out.sort((x, y) => x[0] - y[0]);
+}
+
+const potentiallyPlaying = (el, st) => st.readyState >= METADATA && couldPlay(el, st);
+const couldPlay = (el, st) => !st.paused && !endedPlayback(el, st, true) && !stoppedByError(st);
+function endedPlayback(el, st, ignoreLoop = false) {
+	if (!Number.isFinite(st.duration) || st.readyState < METADATA) return false;
+	return st.ended && (ignoreLoop || attr(el, 'loop') === null || st.duration <= Number.EPSILON);
+}
+function stoppedByError(st) {
+	if (st.readyState < METADATA || !st.error) return false;
+	const t = currentTime(st);
+	return !seekable(st).some(([a, b]) => t >= a && t <= b);
+}
+
+function scheduleTimeupdate(el, periodic) {
+	const st = state(el);
+	const t = mediaTime(st);
+	const moved = Number.isNaN(st.lastUpdate) ? t !== 0 : t !== st.lastUpdate;
+	if (periodic && !moved) return;
+	schedule(el, 'timeupdate');
+	st.lastUpdate = t;
+	if (!periodic && st.tickTimer) {
+		clearTimer(st.tickTimer);
+		st.tickTimer = setTimer(() => tick(el), timeupdateMs, [], true);
+	}
+}
+function tick(el) {
+	if (!state(el).seeking) scheduleTimeupdate(el, true);
+}
+
+// active are the elements not paused, which leaving the document pauses.
+const active = new Set();
+
+// updatePlayState starts or stops the pipeline as the element should be
+// playing or not, as HTMLMediaElement::UpdatePlayState does.
+function updatePlayState(el) {
+	const st = state(el);
+	const should = potentiallyPlaying(el, st) && !st.pipeSeeking;
+	if (st.paused) active.delete(el);
+	else active.add(el);
+	if (should) {
+		if (st.anchor === null) {
+			st.anchor = now();
+			armEnd(el);
+		}
+		if (!st.tickTimer) st.tickTimer = setTimer(() => tick(el), timeupdateMs, [], true);
+		st.playing = true;
+	} else {
+		if (st.anchor !== null) {
+			rebase(st);
+			st.anchor = null;
+		}
+		clearTimer(st.endTimer);
+		st.endTimer = 0;
+		if (st.tickTimer) clearTimer(st.tickTimer);
+		st.tickTimer = 0;
+		st.playing = false;
+		const t = currentTime(st);
+		if (t > st.lastSeek) addPlayed(st, st.lastSeek, t);
+	}
+}
+// armEnd sets the timer that ends playback when the position reaches the
+// duration.
+function armEnd(el) {
+	const st = state(el);
+	clearTimer(st.endTimer);
+	st.endTimer = 0;
+	if (st.anchor === null || !Number.isFinite(st.duration) || st.rate <= 0) return;
+	const left = (st.duration - mediaTime(st)) / st.rate * 1000;
+	st.endTimer = setTimer(() => {
+		st.endTimer = 0;
+		if (st.anchor === null) return;
+		rebase(st);
+		st.anchor = null;
+		st.pos = st.duration;
+		st.ended = true;
+		timeChanged(el);
+	}, Math.max(0, left), [], false);
+}
+
+// timeChanged is HTMLMediaElement::TimeChanged, as the pipeline reaches
+// the end of the media playing.
+function timeChanged(el) {
+	const st = state(el);
+	if (endedPlayback(el, st, true)) {
+		if (attr(el, 'loop') !== null) seek(el, 0);
+		else {
+			scheduleTimeupdate(el, false);
+			if (!st.paused) {
+				st.paused = true;
+				schedule(el, 'pause');
+				scheduleReject(el, 'end');
+			}
+			schedule(el, 'ended');
+		}
+	}
+	updatePlayState(el);
+}
+
+// ── ready and network states ─────────────────────────────────────────
+
+function setReadyState(el, s) {
+	const st = state(el);
+	const wasPlaying = potentiallyPlaying(el, st);
+	const old = st.readyState;
+	if (s === old) return;
+	st.readyState = s;
+	if (s > st.readyMax) st.readyMax = s;
+	if (st.networkState === EMPTY) return;
+	if (st.seeking) {
+		if (wasPlaying && s < FUTURE) schedule(el, 'waiting');
+		if (s >= CURRENT) finishSeek(el);
+	} else if (wasPlaying && s < FUTURE) {
+		scheduleTimeupdate(el, false);
+		schedule(el, 'waiting');
+	}
+	if (s >= METADATA && old < METADATA) {
+		schedule(el, 'durationchange');
+		if (isVideo(el)) schedule(el, 'resize');
+		schedule(el, 'loadedmetadata');
+		if (st.defaultStart > 0) seek(el, st.defaultStart);
+		st.defaultStart = 0;
+	}
+	const playingNow = potentiallyPlaying(el, st);
+	if (s >= CURRENT && old < CURRENT && !st.loadedData) {
+		st.loadedData = true;
+		schedule(el, 'loadeddata');
+		setDelaying(el, false);
+	}
+	if (s === FUTURE && old <= CURRENT) {
+		schedule(el, 'canplay');
+		if (playingNow) notifyPlaying(el);
+	}
+	if (s === ENOUGH && old < ENOUGH) {
+		if (old <= CURRENT) {
+			schedule(el, 'canplay');
+			if (playingNow) notifyPlaying(el);
+		}
+		if (autoplayByAttribute(el)) {
+			st.paused = false;
+			schedule(el, 'play');
+			notifyPlaying(el);
+			st.canAutoplay = false;
+		}
+		schedule(el, 'canplaythrough');
+	}
+	updatePlayState(el);
+}
+
+function setNetworkState(el, s) {
+	state(el).networkState = s;
+}
+function loadingToIdle(el, progressed) {
+	const st = state(el);
+	clearTimer(st.progressTimer);
+	st.progressTimer = 0;
+	if (st.opaque) return;
+	if (progressed) schedule(el, 'progress');
+	schedule(el, 'suspend');
+	st.networkState = IDLE;
+}
+
+// delaying is the set of what delays the document's load event, which
+// media elements join until their first frame is there or they fail.
+function setDelaying(el, on) {
+	const set = shared.delaying;
+	if (!set) return;
+	if (on) set.add(el);
+	else if (set.delete(el)) h.undelayed();
+}
+
+// ── autoplay ────────────────────────────────────────────────────────────
+
+const activation = () => h.activation();
+// gestureNeeded is AutoplayPolicy::IsGestureNeededForPlayback for
+// Chrome's default policy, which needs a user activation of the document
+// unless a video plays without sound.
+function gestureNeeded(el) {
+	if (activation()[0]) return false;
+	return !mutedEligible(el);
+}
+const mutedEligible = el => isVideo(el) && effectiveVolume(state(el)) === 0;
+const effectiveVolume = st => st.muted ? 0 : st.volume;
+// autoplayByAttribute is AutoplayPolicy::RequestAutoplayByAttribute:
+// whether el, with an autoplay attribute, plays now. One that may only
+// autoplay muted plays as it is first seen visible, which an
+// intersection observer tells of a frame later.
+function autoplayByAttribute(el) {
+	const st = state(el);
+	if (!st.canAutoplay || !st.paused || attr(el, 'autoplay') === null) return false;
+	if (gestureNeeded(el)) return false;
+	if (activation()[0] || !mutedEligible(el)) return true;
+	if (st.watcher) return false;
+	const gen = st.gen;
+	st.watcher = new shared.IntersectionObserver(entries => {
+		if (st.gen !== gen) return stopWatching(st);
+		if (!(entries[entries.length - 1].intersectionRatio > 0)) return;
+		stopWatching(st);
+		if (!st.canAutoplay || !st.paused || attr(el, 'autoplay') === null) return;
+		st.paused = false;
+		schedule(el, 'play');
+		notifyPlaying(el);
+		updatePlayState(el);
+	}, { threshold: [0] });
+	st.watcher.observe(el);
+	return false;
+}
+function stopWatching(st) {
+	st.watcher?.disconnect();
+	st.watcher = null;
+}
+
+// ── load ────────────────────────────────────────────────────────────────
+
+function stopTimers(st) {
+	clearTimer(st.progressTimer);
+	clearTimer(st.tickTimer);
+	st.progressTimer = st.tickTimer = 0;
+}
+
+// invokeLoad is the media element load algorithm,
+// HTMLMediaElement::InvokeLoadAlgorithm.
+function invokeLoad(el) {
+	const st = state(el);
+	stopTimers(st);
+	stopWatching(st);
+	clearTimer(st.loadTimer);
+	st.loadTimer = 0;
+	st.deferred = false;
+	st.loadedData = false;
+	st.loadState = 'waiting';
+	st.current = null;
+	if (st.resolveTask) {
+		clearTimer(st.resolveTask);
+		resolveScheduled(st);
+	}
+	if (st.rejectTask) {
+		clearTimer(st.rejectTask);
+		rejectScheduled(st);
+	}
+	st.events.clear();
+	for (const s of sources(el)) sourceErrors.get(s)?.clear();
+	if (st.networkState === LOADING || st.networkState === IDLE) schedule(el, 'abort');
+	resetPlayer(el);
+	if (st.networkState !== EMPTY) {
+		schedule(el, 'emptied');
+		st.networkState = EMPTY;
+		st.readyState = st.readyMax = NOTHING;
+		if (!st.paused) {
+			st.paused = true;
+			rejectNow(st, 'AbortError', 'The play() request was interrupted by a new load request. https://goo.gl/LdLk22');
+		}
+		st.seeking = false;
+		st.pos = 0;
+		scheduleTimeupdate(el, false);
+	}
+	setRate(el, st.defaultRate);
+	st.error = null;
+	st.canAutoplay = true;
+	selectResource(el);
+}
+
+// resetPlayer forgets the file the element had.
+function resetPlayer(el) {
+	const st = state(el);
+	st.gen++;
+	if (st.file) h.mediaFree(st.file);
+	st.file = 0;
+	st.anchor = null;
+	st.pos = 0;
+	st.ended = st.pipeSeeking = false;
+	clearTimer(st.endTimer);
+	st.endTimer = 0;
+	st.width = st.height = 0;
+	st.hasAudio = st.hasVideo = false;
+	st.opaque = false;
+	st.playing = false;
+}
+
+// selectResource is the resource selection algorithm,
+// HTMLMediaElement::InvokeResourceSelectionAlgorithm.
+function selectResource(el) {
+	const st = state(el);
+	st.networkState = NO_SOURCE;
+	st.played = [];
+	st.lastSeek = 0;
+	st.duration = NaN;
+	setDelaying(el, true);
+	scheduleNextSource(el);
+}
+function scheduleNextSource(el) {
+	const st = state(el);
+	clearTimer(st.loadTimer);
+	st.loadTimer = task(() => {
+		st.loadTimer = 0;
+		if (st.loadState === 'source') loadNextSource(el);
+		else selectMedia(el);
+	});
+}
+
+const isSource = r => H.type(r) === 1 && H.local(r) === 'source' && H.ns(r) === HTML;
+const sources = el => H.children(ref(el), false).filter(isSource).map(api.wrap);
+const nextSibling = n => api.wrap(H.next(ref(n))) ?? null;
+function selectMedia(el) {
+	const st = state(el);
+	let mode;
+	if (attr(el, 'src') !== null) mode = 'attribute';
+	else {
+		const first = sources(el)[0];
+		if (first) {
+			mode = 'children';
+			st.next = first;
+			st.current = null;
+		} else {
+			st.loadState = 'waiting';
+			setDelaying(el, false);
+			if (st.readyState < FUTURE && st.readyMax < FUTURE) st.networkState = EMPTY;
+			return;
+		}
+	}
+	st.networkState = LOADING;
+	schedule(el, 'loadstart');
+	if (mode === 'attribute') loadFromAttribute(el);
+	else loadNextSource(el);
+}
+
+function fail(el, message) {
+	loadingFailed(el, 'format', 'MEDIA_ELEMENT_ERROR: ' + message);
+}
+function loadFromAttribute(el) {
+	const st = state(el);
+	st.loadState = 'attribute';
+	const src = attr(el, 'src');
+	if (src === '') return fail(el, 'Empty src attribute');
+	let url;
+	try {
+		url = new g.URL(src, h.base()).href;
+	} catch {
+		return fail(el, 'Media load rejected by URL safety check');
+	}
+	loadResource(el, url);
+}
+
+// sourceErrors are the error events each source element has on their
+// way, which a new load cancels.
+const sourceErrors = new WeakMap();
+function sourceError(s) {
+	let set = sourceErrors.get(s);
+	if (!set) sourceErrors.set(s, set = new Set());
+	const e = {};
+	set.add(e);
+	task(() => {
+		if (set.delete(e)) api.fireNative(s, new Event('error'));
+	});
+}
+
+// nextSource is HTMLMediaElement::SelectNextSourceChild: the URL and the
+// source element of the next source child that may play, from
+// st.next on, firing error at those that may not if complain.
+function nextSource(el, complain) {
+	const st = state(el);
+	if (!st.next) return null;
+	const next = ref(st.next);
+	let looking = true, found = null;
+	for (const r of H.children(ref(el), false)) {
+		if (looking && r !== next) continue;
+		looking = false;
+		if (!isSource(r)) continue;
+		const n = api.wrap(r);
+		let ok = false;
+		const src = H.getAttr(r, 'src');
+		let url = null;
+		if (src) {
+			const m = H.getAttr(r, 'media');
+			if (m === null || m === '' || h.media(m)) {
+				try {
+					url = new g.URL(src, h.base()).href;
+				} catch {}
+				if (url !== null) {
+					const type = H.getAttr(r, 'type') ?? '';
+					ok = type === '' || h.canPlayType(type) !== '';
+				}
+			}
+		}
+		if (ok) {
+			found = { url, node: n };
+			break;
+		}
+		if (complain) sourceError(n);
+	}
+	if (found) {
+		st.current = found.node;
+		st.next = nextSibling(found.node);
+	} else st.current = st.next = null;
+	return found;
+}
+function loadNextSource(el) {
+	const st = state(el);
+	const found = nextSource(el, true);
+	if (!found) return waitForSource(el);
+	resetPlayer(el);
+	st.loadState = 'source';
+	loadResource(el, found.url);
+}
+function havePotentialSource(el) {
+	const st = state(el);
+	const { current, next } = st;
+	const found = nextSource(el, false);
+	st.current = current;
+	st.next = next;
+	return !!found;
+}
+function waitForSource(el) {
+	const st = state(el);
+	stopTimers(st);
+	st.loadState = 'waiting';
+	st.networkState = NO_SOURCE;
+	setDelaying(el, false);
+}
+
+function preloadType(el) {
+	const v = attr(el, 'preload');
+	if (v === null) return 'metadata';
+	const p = v.toLowerCase();
+	if (p === 'none') return 'none';
+	if (p === 'metadata') return 'metadata';
+	if (p === 'auto' || p === '') return 'auto';
+	return 'metadata';
+}
+function effectivePreload(el) {
+	if (attr(el, 'autoplay') !== null && !gestureNeeded(el)) return 'auto';
+	const p = preloadType(el);
+	return p === 'none' && state(el).ignorePreloadNone ? 'metadata' : p;
+}
+
+function loadResource(el, url) {
+	const st = state(el);
+	st.networkState = LOADING;
+	st.src = url;
+	startProgress(el);
+	if (effectivePreload(el) === 'none' && !url.startsWith('blob:')) {
+		loadingToIdle(el, false);
+		st.deferred = true;
+		return;
+	}
+	startLoad(el);
+}
+function startProgress(el) {
+	const st = state(el);
+	if (!st.progressTimer) st.progressTimer = setTimer(() => {
+		if (st.networkState === LOADING && !st.opaque && st.fetched) {
+			st.fetched = false;
+			schedule(el, 'progress');
+		}
+	}, progressMs, [], true);
+}
+// runDeferred starts a load preload none held back, as play or a change
+// of preload ask.
+function runDeferred(el) {
+	const st = state(el);
+	if (!st.deferred) return;
+	st.deferred = false;
+	setDelaying(el, true);
+	st.networkState = LOADING;
+	startProgress(el);
+	startLoad(el);
+}
+
+function startLoad(el) {
+	const st = state(el);
+	const gen = st.gen;
+	const cors = attr(el, 'crossorigin');
+	const mode = cors === null ? '' : cors.toLowerCase() === 'use-credentials' ? 'use-credentials' : 'anonymous';
+	st.fetched = false;
+	h.mediaLoad(st.src, mode, isVideo(el) ? 'video' : 'audio', res => {
+		if (st.gen !== gen) {
+			if (Array.isArray(res)) h.mediaFree(res[0]);
+			return;
+		}
+		loaded(el, res);
+	});
+}
+
+// loaded takes what the load found: the network goes idle once the file
+// is there, then the demuxer opens it in a task of its own, its metadata,
+// then its first frame, in the next.
+function loaded(el, res) {
+	const st = state(el);
+	if (res === 'network') return loadingFailed(el, 'network', '');
+	st.fetched = true;
+	if (Array.isArray(res)) st.opaque = res[6];
+	loadingToIdle(el, true);
+	const gen = st.gen;
+	task(() => {
+		if (st.gen !== gen) return;
+		if (!Array.isArray(res)) {
+			const msg = res === 'streams' ? 'PipelineStatus::DEMUXER_ERROR_NO_SUPPORTED_STREAMS: FFmpegDemuxer: no supported streams'
+				: 'PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed';
+			return loadingFailed(el, 'format', msg);
+		}
+		[st.file, st.duration, st.width, st.height, st.hasAudio, st.hasVideo] = res;
+		setReadyState(el, METADATA);
+		// A paused element whose preload is not auto suspends its pipeline
+		// once it has its first frame, which WebMediaPlayerImpl reports as
+		// HAVE_ENOUGH_DATA at once; one that plays has it as its renderer
+		// buffers, a task later.
+		if (st.pipeSeeking) return;
+		if (st.paused && effectivePreload(el) !== 'auto') setReadyState(el, ENOUGH);
+		else task(() => {
+			if (st.gen === gen && !st.pipeSeeking) setReadyState(el, ENOUGH);
+		});
+	});
+}
+
+// loadingFailed is HTMLMediaElement::MediaLoadingFailed: a failed source
+// child moves on to the next, a failed src gives the element a
+// MEDIA_ERR_SRC_NOT_SUPPORTED error.
+function loadingFailed(el, kind, message) {
+	const st = state(el);
+	if (st.opaque) kind = 'network', message = '';
+	stopTimers(st);
+	if (st.readyState < METADATA && st.loadState === 'source') {
+		if (st.current) sourceError(st.current);
+		if (havePotentialSource(el)) scheduleNextSource(el);
+		else waitForSource(el);
+		return;
+	}
+	if (kind === 'network' && st.readyState >= METADATA) return engineError(el, 2, message);
+	if (st.loadState === 'attribute') noneSupported(el, message || 'MEDIA_ELEMENT_ERROR: Format error');
+}
+function noneSupported(el, message) {
+	const st = state(el);
+	stopTimers(st);
+	st.loadState = 'waiting';
+	st.current = null;
+	st.error = new MediaError(made, 4, st.opaque ? '' : message);
+	st.networkState = NO_SOURCE;
+	schedule(el, 'error');
+	scheduleReject(el, 'unsupported');
+	setDelaying(el, false);
+}
+function engineError(el, code, message) {
+	const st = state(el);
+	stopTimers(st);
+	st.loadState = 'waiting';
+	st.error = new MediaError(made, code, message);
+	schedule(el, 'error');
+	st.networkState = IDLE;
+	setDelaying(el, false);
+	st.current = null;
+}
+
+// ── seeking ───────────────────────────────────────────────────────────
+
+function seek(el, time) {
+	const st = state(el);
+	if (!st.file || st.readyState === NOTHING) return;
+	st.ignorePreloadNone = true;
+	const was = currentTime(st);
+	st.seeking = true;
+	time = Math.min(time, st.duration);
+	const ranges = seekable(st);
+	if (!ranges.length) {
+		st.seeking = false;
+		return;
+	}
+	time = Math.max(time, ranges[0][0]);
+	time = Math.min(Math.max(time, ranges[0][0]), ranges[0][1]);
+	if (st.playing && st.lastSeek < was) addPlayed(st, st.lastSeek, was);
+	st.lastSeek = time;
+	schedule(el, 'seeking');
+	// The pipeline seeks: it stops, has only metadata till the frame at
+	// time is there, then plays on from it.
+	if (st.anchor !== null) rebase(st);
+	st.anchor = null;
+	clearTimer(st.endTimer);
+	st.endTimer = 0;
+	st.pos = time;
+	st.ended = false;
+	st.pipeSeeking = true;
+	const gen = st.gen;
+	if (st.readyState > METADATA) setReadyState(el, METADATA);
+	clearTimer(st.seekTask);
+	st.seekTask = task(() => {
+		st.seekTask = 0;
+		if (st.gen === gen && st.pipeSeeking && st.readyState >= METADATA) completeSeek(el);
+	});
+}
+function completeSeek(el) {
+	const st = state(el);
+	st.pipeSeeking = false;
+	if (Number.isFinite(st.duration) && st.pos >= st.duration) st.ended = true;
+	setReadyState(el, ENOUGH);
+	if (st.ended && !st.paused) timeChanged(el);
+}
+function finishSeek(el) {
+	const st = state(el);
+	st.seeking = false;
+	scheduleTimeupdate(el, false);
+	schedule(el, 'seeked');
+}
+
+// ── play and pause ────────────────────────────────────────────────────
+
+const autoplayMessage = "play() failed because the user didn't interact with the document first. https://goo.gl/xX8pDD";
+function play(el) {
+	const st = state(el);
+	return new Promise((resolve, reject) => {
+		const p = { resolve, reject };
+		st.resolvers.push(p);
+		const fail = (name, message) => {
+			st.resolvers.splice(st.resolvers.indexOf(p), 1);
+			reject(new DOMException(message, name));
+		};
+		if (!activation()[1] && gestureNeeded(el)) {
+			if (!st.paused) return playInternal(el);
+			return fail('NotAllowedError', autoplayMessage);
+		}
+		if (st.error && st.error.code === 4) return fail('NotSupportedError', 'The element has no supported sources.');
+		playInternal(el);
+	});
+}
+function playInternal(el) {
+	const st = state(el);
+	if (st.networkState === EMPTY) selectResource(el);
+	if (endedPlayback(el, st, true)) seek(el, 0);
+	if (st.paused) {
+		st.paused = false;
+		schedule(el, 'play');
+		if (st.readyState <= CURRENT) schedule(el, 'waiting');
+		else notifyPlaying(el);
+	} else if (st.readyState >= FUTURE) scheduleResolve(el);
+	st.canAutoplay = false;
+	st.ignorePreloadNone = true;
+	runDeferred(el);
+	updatePlayState(el);
+}
+function pauseInternal(el, why) {
+	const st = state(el);
+	if (st.networkState === EMPTY) selectResource(el);
+	st.canAutoplay = false;
+	if (!st.paused) {
+		st.paused = true;
+		scheduleTimeupdate(el, false);
+		schedule(el, 'pause');
+		scheduleReject(el, why);
+	}
+	updatePlayState(el);
+}
+
+function setRate(el, rate) {
+	const st = state(el);
+	if (st.rate !== rate) {
+		rebase(st);
+		st.rate = rate;
+		schedule(el, 'ratechange');
+		armEnd(el);
+	}
+}
+const validRate = r => r === 0 || r >= minRate && r <= maxRate;
+
+// volumeChanged pauses an element that may only autoplay muted as it
+// starts to make sound, as AutoplayPolicy::RequestAutoplayUnmute has it.
+function volumeChanged(el) {
+	const st = state(el);
+	schedule(el, 'volumechange');
+	if (effectiveVolume(st) && !st.paused && !activation()[1] && !activation()[0] && isVideo(el)) pauseInternal(el, 'pause');
+}
+
+// ── what the element is told of ────────────────────────────────────────
+
+// srcChanged runs as el's src attribute is set: a load.
+function srcChanged(el) {
+	state(el).ignorePreloadNone = false;
+	invokeLoad(el);
+}
+// sourceAdded runs as a source element is put in el.
+function sourceAdded(el, s) {
+	const st = state(el);
+	if (attr(el, 'src') !== null) return;
+	if (st.networkState === EMPTY) {
+		selectResource(el);
+		st.next = s;
+		return;
+	}
+	if (st.current && s === nextSibling(st.current)) {
+		st.next = s;
+		return;
+	}
+	if (st.next || st.loadState !== 'waiting') return;
+	setDelaying(el, true);
+	st.networkState = LOADING;
+	st.next = s;
+	scheduleNextSource(el);
+}
+function sourceRemoved(el, s) {
+	const st = state(el);
+	if (s === st.next) {
+		if (st.current) st.next = nextSibling(st.current);
+	} else if (s === st.current) st.current = null;
+}
+// connected runs as el is put in a document.
+function connected(el) {
+	const st = state(el);
+	if (attr(el, 'src') && st.networkState === EMPTY) {
+		st.ignorePreloadNone = false;
+		invokeLoad(el);
+	}
+}
+// removed runs as nodes leave a document: the elements playing that are
+// no longer in one pause, in a task, if they are not back in one by then.
+let removing = 0;
+function removed() {
+	if (!active.size || removing) return;
+	removing = task(() => {
+		removing = 0;
+		for (const el of [...active]) if (!H.connected(ref(el))) pauseInternal(el, 'removed');
+	});
+}
+// parsed runs as the parser makes media element el, whose muted
+// attribute mutes it, or puts source element el in one.
+function parsed(el) {
+	const r = ref(el);
+	if (H.local(r) === 'source') {
+		const p = H.parent(r);
+		if (p && H.type(p) === 1 && H.ns(p) === HTML && (H.local(p) === 'video' || H.local(p) === 'audio')) {
+			const m = api.wrap(p);
+			if (states.has(m)) sourceAdded(m, el);
+			else parsed(m);
+		}
+		return;
+	}
+	if (states.has(el)) return;
+	const st = state(el, true);
+	if (attr(el, 'src') !== null) srcChanged(el);
+	else if (sources(el).length && st.networkState === EMPTY) {
+		selectResource(el);
+		st.next = sources(el)[0];
+	}
+}
+
+const TimeRanges = list => api.timeRanges(list);
+const members = {
+	error: el => state(el).error,
+	currentSrc: el => state(el).src,
+	networkState: el => state(el).networkState,
+	readyState: el => state(el).readyState,
+	seeking: el => state(el).seeking,
+	duration: el => state(el).duration,
+	paused: el => state(el).paused,
+	ended: el => {
+		const st = state(el);
+		return endedPlayback(el, st) && st.rate >= 0;
+	},
+	buffered: el => {
+		const st = state(el);
+		return TimeRanges(st.file && st.readyState >= METADATA && Number.isFinite(st.duration) ? [[0, st.duration]] : []);
+	},
+	seekable: el => TimeRanges(seekable(state(el))),
+	played: el => {
+		const st = state(el);
+		if (st.playing) {
+			const t = currentTime(st);
+			if (t > st.lastSeek) addPlayed(st, st.lastSeek, t);
+		}
+		return TimeRanges(st.played.map(r => [...r]));
+	},
+	getCurrentTime: el => currentTime(state(el)),
+	setCurrentTime(el, t) {
+		const st = state(el);
+		if (st.readyState === NOTHING) st.defaultStart = t;
+		else seek(el, t);
+	},
+	getVolume: el => state(el).volume,
+	setVolume(el, v) {
+		const st = state(el);
+		if (st.volume === v) return;
+		if (v < 0 || v > 1)
+			throw new DOMException(`Failed to set the 'volume' property on 'HTMLMediaElement': The volume provided (${v}) is outside the range [0, 1].`, 'IndexSizeError');
+		st.volume = v;
+		volumeChanged(el);
+	},
+	getMuted: el => state(el).muted,
+	setMuted(el, v) {
+		const st = state(el);
+		if (st.muted === v) return;
+		st.muted = v;
+		volumeChanged(el);
+	},
+	getRate: el => state(el).rate,
+	setRate(el, v) {
+		if (!validRate(v))
+			throw new DOMException(`Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (${v}) is not in the supported playback range.`, 'NotSupportedError');
+		setRate(el, v);
+		updatePlayState(el);
+	},
+	getDefaultRate: el => state(el).defaultRate,
+	setDefaultRate(el, v) {
+		const st = state(el);
+		if (st.defaultRate === v || !validRate(v)) return;
+		st.defaultRate = v;
+		schedule(el, 'ratechange');
+	},
+	videoWidth: el => state(el).width,
+	videoHeight: el => state(el).height,
+	load(el) {
+		state(el).ignorePreloadNone = true;
+		invokeLoad(el);
+	},
+	play,
+	pause: el => pauseInternal(el, 'pause'),
+	preloadChanged(el) {
+		const st = state(el);
+		if (st.deferred && effectivePreload(el) !== 'none') runDeferred(el);
+	},
+	srcChanged, sourceAdded, sourceRemoved, connected, removed, parsed,
+	known: el => states.has(el),
+};
+
+return { MediaError, members };
+})

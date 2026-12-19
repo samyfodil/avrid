@@ -1803,6 +1803,71 @@ function mediaElementMembers() {
 	const M = g.HTMLMediaElement, objects = new WeakMap(), pitch = new WeakMap();
 	const method = f => ({ configurable: true, enumerable: true, writable: true, value: f });
 	const failed = op => `Failed to execute '${op}' on 'HTMLMediaElement': `;
+	const media = () => load('playback').members;
+	// own is el, if it is a media element, as the brand check of its
+	// members.
+	const own = el => {
+		if (!(el instanceof M)) throw new TypeError('Illegal invocation');
+		return el;
+	};
+	const getter = (k, f) => accessors({ get [k]() { return f(own(this)); } });
+	const double = (k, v) => {
+		v = +v;
+		if (!Number.isFinite(v)) throw new TypeError(`Failed to set the '${k}' property on 'HTMLMediaElement': The provided double value is non-finite.`);
+		return v;
+	};
+	Object.defineProperties(M.prototype, {
+		error: getter('error', el => media().error(el)),
+		currentSrc: getter('currentSrc', el => media().currentSrc(el)),
+		networkState: getter('networkState', el => media().networkState(el)),
+		buffered: getter('buffered', el => media().buffered(el)),
+		readyState: getter('readyState', el => media().readyState(el)),
+		seeking: getter('seeking', el => media().seeking(el)),
+		currentTime: accessors({
+			get currentTime() { return media().getCurrentTime(own(this)); },
+			set currentTime(v) { media().setCurrentTime(own(this), double('currentTime', v)); },
+		}),
+		duration: getter('duration', el => media().duration(el)),
+		paused: getter('paused', el => media().paused(el)),
+		defaultPlaybackRate: accessors({
+			get defaultPlaybackRate() { return media().getDefaultRate(own(this)); },
+			set defaultPlaybackRate(v) { media().setDefaultRate(own(this), double('defaultPlaybackRate', v)); },
+		}),
+		playbackRate: accessors({
+			get playbackRate() { return media().getRate(own(this)); },
+			set playbackRate(v) { media().setRate(own(this), double('playbackRate', v)); },
+		}),
+		played: getter('played', el => media().played(el)),
+		seekable: getter('seekable', el => media().seekable(el)),
+		ended: getter('ended', el => media().ended(el)),
+		volume: accessors({
+			get volume() { return media().getVolume(own(this)); },
+			set volume(v) { media().setVolume(own(this), double('volume', v)); },
+		}),
+		muted: accessors({
+			get muted() { return media().getMuted(own(this)); },
+			set muted(v) { media().setMuted(own(this), !!v); },
+		}),
+		load: method({ load() { media().load(own(this)); } }.load),
+		play: method({ play() {
+			try {
+				own(this);
+			} catch (e) {
+				return Promise.reject(e);
+			}
+			return media().play(this);
+		} }.play),
+		pause: method({ pause() { media().pause(own(this)); } }.pause),
+		canPlayType: method({ canPlayType(type) {
+			needs("'canPlayType' on 'HTMLMediaElement'", 1, arguments.length, true);
+			own(this);
+			return h.canPlayType(`${type}`);
+		} }.canPlayType),
+	});
+	Object.defineProperties(g.HTMLVideoElement.prototype, {
+		videoWidth: accessors({ get videoWidth() { return media().videoWidth(own(this)); } }),
+		videoHeight: accessors({ get videoHeight() { return media().videoHeight(own(this)); } }),
+	});
 	Object.defineProperties(M.prototype, {
 		preservesPitch: accessors({ get preservesPitch() { return pitch.get(this) ?? true; }, set preservesPitch(v) { pitch.set(this, !!v); } }),
 		webkitAudioDecodedByteCount: accessors({ get webkitAudioDecodedByteCount() { return 0; } }),
@@ -3990,6 +4055,56 @@ function imageChanged(el) {
 api.onFiles((input, files) => H.setFiles(api.ref(input), files.map(f => [f.name, f.type, shared.blobBytes(f), f.lastModified])));
 api.onFaceValue((el, entries, list, vec) => H.setFormValue(api.ref(el),
 	entries && entries.map(([k, v]) => typeof v === 'string' ? [k, v] : [k, v.name, v.type, shared.blobBytes(v), v.lastModified]), list, vec));
+// Media elements are told of the source elements put in them and taken
+// out, and of their own leaving the document, which pauses them.
+{
+	const { insert, remove, replace, setInnerHTML } = H;
+	const isLocal = (r, ...names) => H.type(r) === 1 && H.ns(r) === HTML && names.includes(H.local(r));
+	const isMedia = r => isLocal(r, 'video', 'audio');
+	const put = (p, c) => {
+		const ks = H.type(c) === 11 ? H.children(c, false) : [c];
+		return () => {
+			if (isMedia(p))
+				for (const k of ks) if (isLocal(k, 'source')) load('playback').members.sourceAdded(wrap(p), wrap(k));
+			if (!modules.has('playback')) return;
+			const m = load('playback').members;
+			for (const k of ks) if (isMedia(k) && m.known(wrap(k)) && H.connected(k)) m.connected(wrap(k));
+		};
+	};
+	const taken = (p, c) => {
+		if (!modules.has('playback')) return;
+		const m = load('playback').members;
+		if (isMedia(p) && isLocal(c, 'source')) m.sourceRemoved(wrap(p), wrap(c));
+		m.removed();
+	};
+	Object.assign(H, {
+		insert(p, c, before) {
+			const after = put(p, c);
+			const from = H.parent(c);
+			if (from) taken(from, c);
+			insert(p, c, before);
+			after();
+		},
+		remove(p, c) {
+			taken(p, c);
+			remove(p, c);
+		},
+		replace(p, c, old) {
+			const after = put(p, c);
+			taken(p, old);
+			replace(p, c, old);
+			after();
+		},
+		setInnerHTML(n, v, run, shadows) {
+			const media = isMedia(n);
+			if (media && modules.has('playback')) for (const k of H.children(n, false)) taken(n, k);
+			setInnerHTML(n, v, run, shadows);
+			if (media) for (const k of H.children(n, false)) if (isLocal(k, 'source')) load('playback').members.sourceAdded(wrap(n), wrap(k));
+		},
+	});
+}
+shared.delaying = delaying;
+api.onMedia(el => load('playback').members.parsed(el));
 api.onImage(el => {
 	if (!images.has(el) && (el.hasAttribute('src') || el.hasAttribute('srcset'))) imageChanged(el);
 });
@@ -4344,6 +4459,11 @@ Object.defineProperty(g.Image, 'prototype', { value: g.HTMLImageElement.prototyp
 			imageChanged(wrap(n));
 		else if (local === 'link' && (name === 'href' || name === 'rel') && H.connected(n)) linkChanged(wrap(n));
 		else if (local === 'canvas' && (name === 'width' || name === 'height') && modules.has('canvas')) load('canvas').resized(wrap(n));
+		else if ((local === 'video' || local === 'audio') && (name === 'src' && H.getAttr(n, name) !== null || name === 'preload')) {
+			const m = load('playback').members;
+			if (name === 'src') m.srcChanged(wrap(n));
+			else if (m.known(wrap(n))) m.preloadChanged(wrap(n));
+		}
 	};
 	H.setAttr = (n, name, v) => {
 		const old = before(n, name);
@@ -4475,6 +4595,7 @@ class IntersectionObserver {
 	}
 }
 
+shared.IntersectionObserver = IntersectionObserver;
 function intersections() {
 	const now = H.now();
 	for (const io of [...intersecting]) {

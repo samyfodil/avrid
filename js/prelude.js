@@ -4153,16 +4153,7 @@ S.svgOrder = () => {
 	}
 };
 
-// A media element plays nothing yet: it stays paused with no source
-// loaded, and play fails as it does for a format Chrome cannot play.
-const mediaState = S.mediaState ??= new WeakMap();
-const mediaOf = el => {
-	let m = mediaState.get(el);
-	if (!m) mediaState.set(el, m = { currentTime: 0, volume: 1, playbackRate: 1, defaultPlaybackRate: 1, muted: el.hasAttribute('muted') });
-	return m;
-};
-// TimeRanges are the ranges of a media element's time: none, as nothing
-// plays.
+// TimeRanges are ranges of a media element's time.
 const timeRanges = new WeakMap();
 class TimeRanges {
 	constructor(key, ranges) {
@@ -4182,29 +4173,27 @@ function rangeAt(t, op, index, argc) {
 		throw new DOMException(`Failed to execute '${op}' on 'TimeRanges': The index provided (${i}) is greater than ${op === 'start' ? 'or equal to ' : ''}the maximum bound (${ranges.length}).`, 'IndexSizeError');
 	return ranges[i];
 }
-const noRanges = () => new TimeRanges(made, []);
+// HTMLMediaElement's members that play are web.js's, of
+// js/web/playback.js; these hold their places.
 class HTMLMediaElement extends HTMLElement {
-	play() { return Promise.reject(new DOMException('The element has no supported sources.', 'NotSupportedError')); }
+	play() {}
 	pause() {}
 	load() {}
-	canPlayType(type) { return ''; }
-	get paused() { return true; }
-	get ended() { return false; }
-	get seeking() { return false; }
-	get duration() { return NaN; }
-	get readyState() { return 0; }
-	get networkState() { return this.hasAttribute('src') ? 3 : 0; }
-	get error() { return null; }
-	get currentSrc() { return ''; }
-	get buffered() { return noRanges(); }
-	get played() { return noRanges(); }
-	get seekable() { return noRanges(); }
+	canPlayType(type) {}
+	get paused() {}
+	get ended() {}
+	get seeking() {}
+	get duration() {}
+	get readyState() {}
+	get networkState() {}
+	get error() {}
+	get currentSrc() {}
+	get buffered() {}
+	get played() {}
+	get seekable() {}
 }
 for (const p of ['currentTime', 'volume', 'playbackRate', 'defaultPlaybackRate', 'muted'])
-	Object.defineProperty(HTMLMediaElement.prototype, p, accessors({
-		get [p]() { return mediaOf(this)[p]; },
-		set [p](v) { mediaOf(this)[p] = p === 'muted' ? !!v : +v; },
-	}));
+	Object.defineProperty(HTMLMediaElement.prototype, p, accessors({ get [p]() {}, set [p](v) {} }));
 for (const p of ['autoplay', 'loop', 'controls']) reflectBool(HTMLMediaElement.prototype, p);
 reflectBool(HTMLMediaElement.prototype, 'defaultMuted', 'muted');
 reflectString(HTMLMediaElement.prototype, 'preload');
@@ -4509,7 +4498,7 @@ const htmlClassOf = name => {
 	});
 	for (const p of ['wrap', 'dirName']) str(['TextArea'], p);
 	// A video loads no data: its natural size is 0 by 0, as at HAVE_NOTHING.
-	on(['Video'], { get videoWidth() { return 0; }, get videoHeight() { return 0; } });
+	on(['Video'], { get videoWidth() {}, get videoHeight() {} });
 	for (const p of ['width', 'height'])
 		Object.defineProperty(C('Image').prototype, p, accessors({
 			get [p]() {
@@ -11889,10 +11878,11 @@ for (const type of bodyHandlers)
 	});
 }
 
-// linkHook is called with each link element put in the document, and
+// linkHook is called with each link element put in the document,
 // imageHook with each image element whose image data is to be updated
-// that no script changed the source of.
-let linkHook, imageHook, loadDelayHook;
+// that no script changed the source of, and mediaHook with each media
+// element the parser made.
+let linkHook, imageHook, mediaHook, loadDelayHook;
 // filesHook is called with each file input a script gives files, and
 // those files.
 let filesHook;
@@ -11964,6 +11954,8 @@ return {
 		onFaceValue: f => { faceValueHook = f; },
 		onFiles: f => { filesHook = f; },
 		onImage: f => { imageHook = f; },
+		onMedia: f => { mediaHook = f; },
+		timeRanges: list => new TimeRanges(made, list),
 		// onLoadDelay gives what reports whether something delays the
 		// document's load event, of it or, given true, of the document of
 		// its window alone.
@@ -12003,6 +11995,7 @@ return {
 	bindInline: r => bindInline(wrap(r)),
 	linked: r => linkHook?.(wrap(r)),
 	imaged: r => imageHook?.(wrap(r)),
+	mediaed: r => mediaHook?.(wrap(r)),
 	// faceReset runs the formResetCallback of form-associated custom
 	// element r, which its form reset.
 	faceReset: r => {

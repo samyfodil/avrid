@@ -1,0 +1,26 @@
+<!doctype html><body><script>
+const log = [];
+const evs = 'loadstart progress suspend abort error emptied stalled loadedmetadata loadeddata canplay canplaythrough playing waiting seeking seeked ended durationchange timeupdate play pause ratechange resize volumechange'.split(' ');
+const t0 = performance.now();
+function watch(el, tag) {
+  for (const e of evs) el.addEventListener(e, () => log.push(`${tag} ${e} rs=${el.readyState} ns=${el.networkState} t=${el.currentTime.toFixed(1)} d=${el.duration} p=${el.paused} end=${el.ended} vw=${el.videoWidth ?? '-'} buf=${el.buffered.length ? el.buffered.end(0).toFixed(3) : '-'} sk=${el.seekable.length ? el.seekable.end(0).toFixed(3) : '-'}`));
+}
+const v = document.createElement('video');
+watch(v, 'v');
+log.push(`init rs=${v.readyState} ns=${v.networkState} src=${v.currentSrc}`);
+v.src = 'v.webm';
+log.push(`set rs=${v.readyState} ns=${v.networkState} src=${v.currentSrc} paused=${v.paused}`);
+v.muted = true;
+const p = v.play();
+log.push(`play() rs=${v.readyState} ns=${v.networkState} paused=${v.paused}`);
+p.then(() => log.push('play resolved t=' + v.currentTime.toFixed(1)), e => log.push('play rejected ' + e.name + ': ' + e.message));
+v.addEventListener('ended', () => {
+  log.push(`played=${v.played.length}:${v.played.length ? v.played.start(0) + '-' + v.played.end(0) : ''}`);
+  const a = document.createElement('video');
+  watch(a, 'av');
+  a.src = 'av.webm';
+  a.play().then(() => log.push('av play resolved'), e => log.push('av play rejected ' + e.name + ': ' + e.message));
+  setTimeout(() => { log.push(`av after rs=${a.readyState} paused=${a.paused}`); console.log(log.join('\n')); }, 1500);
+});
+setTimeout(() => console.log('TIMEOUT\n' + log.join('\n')), 8000);
+</script>

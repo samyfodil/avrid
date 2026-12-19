@@ -1,0 +1,171 @@
+## 404
+play rejected NotAllowedError: play() failed because the user didn't interact with the document first. https://goo.gl/xX8pDD
+v loadstart rs=0 ns=2 p=true sk=false end=false
+v error rs=0 ns=3 p=true sk=false end=false code=4 msg="MEDIA_ELEMENT_ERROR: Format error"
+after error ns=3 rs=0 src=/missing.webm code=4 ME=function true 4
+## bad format
+v loadstart rs=0 ns=2 p=true sk=false end=false
+v progress rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+v error rs=0 ns=3 p=true sk=false end=false code=4 msg="PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed"
+## empty src
+v loadstart rs=0 ns=3 p=true sk=false end=false
+v error rs=0 ns=3 p=true sk=false end=false code=4 msg="MEDIA_ELEMENT_ERROR: Empty src attribute"
+ns=3 err=4 src=""
+## no source
+sync ns=3
+ns=0
+## source children
+sync ns=3
+v loadstart rs=0 ns=2 p=true sk=false end=false
+s1 error
+s2 error
+v progress rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+v durationchange rs=4 ns=1 p=true sk=false end=false
+v resize rs=4 ns=1 p=true sk=false end=false
+v loadedmetadata rs=4 ns=1 p=true sk=false end=false
+v loadeddata rs=4 ns=1 p=true sk=false end=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+src=/v.webm
+## seek
+pre t=0.5
+v loadstart rs=0 ns=2 p=true sk=false end=false
+v progress rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+v durationchange rs=1 ns=1 p=true sk=true end=false
+v resize rs=1 ns=1 p=true sk=true end=false
+v loadedmetadata rs=1 ns=1 p=true sk=true end=false
+v seeking rs=1 ns=1 p=true sk=true end=false
+v timeupdate rs=4 ns=1 p=true sk=false end=false
+v seeked rs=4 ns=1 p=true sk=false end=false
+v loadeddata rs=4 ns=1 p=true sk=false end=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+t=0.5
+set t=0.7 seeking=true
+v seeking rs=1 ns=1 p=true sk=true end=false
+v timeupdate rs=4 ns=1 p=true sk=false end=false
+v seeked rs=4 ns=1 p=true sk=false end=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+t=0.7
+v seeking rs=1 ns=1 p=true sk=true end=false
+v timeupdate rs=4 ns=1 p=true sk=false end=true
+v seeked rs=4 ns=1 p=true sk=false end=true
+over t=1 ended=true
+v canplay rs=1 ns=1 p=true sk=true end=false
+v canplaythrough rs=1 ns=1 p=true sk=true end=false
+v seeking rs=1 ns=1 p=true sk=true end=false
+v timeupdate rs=4 ns=1 p=true sk=false end=false
+v seeked rs=4 ns=1 p=true sk=false end=false
+neg t=0
+## loop
+v volumechange rs=0 ns=2 p=false sk=false end=false
+v play rs=0 ns=2 p=false sk=false end=false
+v waiting rs=0 ns=2 p=false sk=false end=false
+v loadstart rs=0 ns=2 p=false sk=false end=false
+v progress rs=0 ns=1 p=false sk=false end=false
+v suspend rs=0 ns=1 p=false sk=false end=false
+v durationchange rs=1 ns=1 p=false sk=false end=false
+v resize rs=1 ns=1 p=false sk=false end=false
+v loadedmetadata rs=1 ns=1 p=false sk=false end=false
+v loadeddata rs=4 ns=1 p=false sk=false end=false
+v canplay rs=4 ns=1 p=false sk=false end=false
+v playing rs=4 ns=1 p=false sk=false end=false
+v canplaythrough rs=4 ns=1 p=false sk=false end=false
+v timeupdate rs=4 ns=1 p=false sk=false end=false
+v timeupdate rs=4 ns=1 p=false sk=false end=false
+v timeupdate rs=4 ns=1 p=false sk=false end=false
+v seeking rs=1 ns=1 p=false sk=true end=false
+v waiting rs=1 ns=1 p=false sk=true end=false
+v timeupdate rs=4 ns=1 p=false sk=false end=false
+v seeked rs=4 ns=1 p=false sk=false end=false
+looped paused=false ended=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v playing rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+v timeupdate rs=4 ns=1 p=true sk=false end=false
+v pause rs=4 ns=1 p=true sk=false end=false
+## pause + reload
+p1 AbortError: The play() request was interrupted by a call to pause(). https://goo.gl/LdLk22
+p2 AbortError: The play() request was interrupted by a new load request. https://goo.gl/LdLk22
+v emptied rs=0 ns=3 p=true sk=false end=false
+v timeupdate rs=0 ns=3 p=true sk=false end=false
+v loadstart rs=0 ns=2 p=true sk=false end=false
+v progress rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+v durationchange rs=4 ns=1 p=true sk=false end=false
+v resize rs=4 ns=1 p=true sk=false end=false
+v loadedmetadata rs=4 ns=1 p=true sk=false end=false
+v loadeddata rs=4 ns=1 p=true sk=false end=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+v abort rs=0 ns=3 p=true sk=false end=false
+v emptied rs=0 ns=3 p=true sk=false end=false
+v timeupdate rs=0 ns=3 p=true sk=false end=false
+v loadstart rs=0 ns=2 p=true sk=false end=false
+v progress rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+v durationchange rs=4 ns=1 p=true sk=false end=false
+v resize rs=4 ns=1 p=true sk=false end=false
+v loadedmetadata rs=4 ns=1 p=true sk=false end=false
+v loadeddata rs=4 ns=1 p=true sk=false end=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+## autoplay attr
+v loadstart rs=0 ns=2 p=true sk=false end=false
+v progress rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+v durationchange rs=1 ns=1 p=true sk=false end=false
+v resize rs=1 ns=1 p=true sk=false end=false
+v loadedmetadata rs=1 ns=1 p=true sk=false end=false
+v loadeddata rs=4 ns=1 p=true sk=false end=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+v play rs=4 ns=1 p=false sk=false end=false
+v playing rs=4 ns=1 p=false sk=false end=false
+v timeupdate rs=4 ns=1 p=true sk=false end=false
+v pause rs=4 ns=1 p=true sk=false end=false
+removed paused=true
+## autoplay unmuted
+v loadstart rs=0 ns=2 p=true sk=false end=false
+v progress rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+v durationchange rs=4 ns=1 p=true sk=false end=false
+v resize rs=4 ns=1 p=true sk=false end=false
+v loadedmetadata rs=4 ns=1 p=true sk=false end=false
+v loadeddata rs=4 ns=1 p=true sk=false end=false
+v canplay rs=4 ns=1 p=true sk=false end=false
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+paused=true
+## rates
+IndexSizeError: Failed to set the 'volume' property on 'HTMLMediaElement': The volume provided (2) is outside the range [0, 1].
+NotSupportedError: Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (100) is not in the supported playback range.
+NotSupportedError: Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (-1) is not in the supported playback range.
+zero ok 0
+dpr ok 1
+v ratechange rs=0 ns=0 p=true sk=false end=false
+v volumechange rs=0 ns=0 p=true sk=false end=false
+v volumechange rs=0 ns=0 p=true sk=false end=false
+v ratechange rs=0 ns=0 p=true sk=false end=false
+## preload none
+v loadstart rs=0 ns=1 p=true sk=false end=false
+v suspend rs=0 ns=1 p=true sk=false end=false
+ns=1 rs=0
+v volumechange rs=0 ns=2 p=false sk=false end=false
+v play rs=0 ns=2 p=false sk=false end=false
+v waiting rs=0 ns=2 p=false sk=false end=false
+v progress rs=0 ns=1 p=false sk=false end=false
+v suspend rs=0 ns=1 p=false sk=false end=false
+v durationchange rs=1 ns=1 p=false sk=false end=false
+v resize rs=1 ns=1 p=false sk=false end=false
+v loadedmetadata rs=1 ns=1 p=false sk=false end=false
+v loadeddata rs=4 ns=1 p=false sk=false end=false
+v canplay rs=4 ns=1 p=false sk=false end=false
+v playing rs=4 ns=1 p=false sk=false end=false
+played rs=4
+v canplaythrough rs=4 ns=1 p=true sk=false end=false
+v timeupdate rs=4 ns=1 p=true sk=false end=false
+v pause rs=4 ns=1 p=true sk=false end=false
