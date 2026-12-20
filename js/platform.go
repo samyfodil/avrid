@@ -209,6 +209,7 @@ var platform = []struct {
 		"SVGAnimatedString", "SVGAnimatedTransformList"}},
 	{"cookiestore", []string{"CookieStore"}},
 	{"playback", []string{"MediaError"}},
+	{"tracks", []string{"TextTrack", "TextTrackList", "TextTrackCue", "TextTrackCueList", "VTTCue"}},
 	{"mse", []string{"MediaSource", "SourceBuffer", "SourceBufferList"}},
 	{"webaudio", []string{"BaseAudioContext", "AudioContext", "OfflineAudioContext", "AudioNode", "AudioScheduledSourceNode",
 		"AudioParam", "AudioParamMap", "AudioBuffer", "AudioBufferSourceNode", "AudioDestinationNode", "AudioListener",
@@ -518,6 +519,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.messageHost(set)
 	r.swHost(set)
 	r.mediaHost(set)
+	r.tracksHost(set)
 	r.mseHost(set)
 	r.webAudioHost(set)
 	r.webRTCHost(set)

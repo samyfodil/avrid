@@ -1,0 +1,46 @@
+WEBVTT - a header line
+
+NOTE a comment
+spanning lines
+
+STYLE
+::cue { color: red }
+
+REGION
+id:r1
+width:40%
+lines:3
+regionanchor:0%,100%
+viewportanchor:10%,90%
+scroll:up
+
+intro
+00:00.000 --> 00:01.000
+Hello <b>bold</b> &amp; <i>it</i>
+
+2
+00:00:00.500 --> 00:00:02.250 line:0 position:20% size:50% align:start
+<v.loud Bob>Hi</v> <c.a.b>there</c> <00:00:01.000>later
+
+00:01.000 --> 00:03.000 vertical:rl line:-2 align:end region:r1
+<ruby>漢<rt>kan</rt></ruby> &lt;tag&gt; &nbsp;x&lrm;
+
+bad timing
+00:05.000 -> 00:06.000
+dropped
+
+00:02.000 --> 00:01.000
+backwards
+
+00:04.000 --> 00:05.000 line:50%,center position:10%,line-left snapToLines:false region:r1 vertical:lr
+<u>under</u> <lang en>en</lang>
+
+-->
+00:06.000 --> 00:07.000
+id with arrow is invalid
+
+00:07.000 --> 00:08.000
+multi
+line
+
+text

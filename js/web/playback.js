@@ -54,6 +54,11 @@ function state(el, byParser = false) {
 			events: new Set(), resolvers: [], resolveList: [], rejectList: [], resolveTask: 0, rejectTask: 0, rejectWhy: '',
 			loadTimer: 0, loadState: 'waiting', next: null, current: null, deferred: false, ignorePreloadNone: false,
 			progressTimer: 0, tickTimer: 0, endTimer: 0, seekTask: 0, watcher: null, gen: 0, canAutoplay: true, loadedData: false, fetched: false,
+			// The text tracks: their list, the load timer's work, the
+			// show poster flag, which keeps cues from changing, the tracks
+			// not disabled as resource selection began, and the pipeline's
+			// ready state the tracks' readiness holds readyState below.
+			textTracks: null, pendingTracks: false, pendingMedia: false, poster: true, selecting: [], playerReady: NOTHING, tracksReady: true,
 		};
 		states.set(el, st);
 	}
@@ -72,6 +77,22 @@ function schedule(el, type) {
 		if (st.events.delete(e)) api.fireNative(el, new Event(type, { cancelable: true }));
 	});
 }
+
+// queueEvent queues a task to fire event type at target for el, as
+// HTMLMediaElement::ScheduleEvent does for its text tracks and cues,
+// unless fire, if given, says not to by then.
+function queueEvent(el, target, type, fire) {
+	const st = state(el);
+	const e = { type };
+	st.events.add(e);
+	task(() => {
+		if (st.events.delete(e) && (!fire || fire())) api.fireNative(target, new Event(type));
+	});
+}
+const tracks = () => shared.textTracks;
+const marchesOn = el => {
+	if (!state(el).poster) tracks()?.marchesOn(el);
+};
 
 function scheduleResolve(el) {
 	const st = state(el);
@@ -200,6 +221,8 @@ function updatePlayState(el) {
 		if (st.anchor === null) {
 			st.anchor = now();
 			armEnd(el);
+			st.poster = false;
+			marchesOn(el);
 		}
 		if (!st.tickTimer) st.tickTimer = setTimer(() => tick(el), timeupdateMs, [], true);
 		st.playing = true;
@@ -215,6 +238,7 @@ function updatePlayState(el) {
 		st.playing = false;
 		const t = currentTime(st);
 		if (t > st.lastSeek) addPlayed(st, st.lastSeek, t);
+		tracks()?.paused(el);
 	}
 }
 // armEnd sets the timer that ends playback when the position reaches the
@@ -350,14 +374,21 @@ function timeChanged(el) {
 
 // ── ready and network states ─────────────────────────────────────────
 
+// setReadyState is HTMLMediaElement::SetReadyState: the pipeline has
+// ready state s, which text tracks not ready yet keep readyState from
+// going past HAVE_CURRENT_DATA.
 function setReadyState(el, s) {
 	const st = state(el);
+	st.playerReady = s;
 	const wasPlaying = potentiallyPlaying(el, st);
 	const old = st.readyState;
-	if (s === old) return;
-	st.readyState = s;
+	const ready = st.selecting.every(t => tracks().ready(t));
+	if (s === old && ready === st.tracksReady) return;
+	st.tracksReady = ready;
+	st.readyState = ready || s <= METADATA ? s : CURRENT;
 	if (s > st.readyMax) st.readyMax = s;
 	if (st.networkState === EMPTY) return;
+	s = st.readyState;
 	if (st.seeking) {
 		if (wasPlaying && s < FUTURE) schedule(el, 'waiting');
 		if (s >= CURRENT) finishSeek(el);
@@ -378,17 +409,19 @@ function setReadyState(el, s) {
 		schedule(el, 'loadeddata');
 		setDelaying(el, false);
 	}
-	if (s === FUTURE && old <= CURRENT) {
+	if (s === FUTURE && old <= CURRENT && ready) {
 		schedule(el, 'canplay');
 		if (playingNow) notifyPlaying(el);
 	}
-	if (s === ENOUGH && old < ENOUGH) {
+	if (s === ENOUGH && old < ENOUGH && ready) {
 		if (old <= CURRENT) {
 			schedule(el, 'canplay');
 			if (playingNow) notifyPlaying(el);
 		}
 		if (autoplayByAttribute(el)) {
 			st.paused = false;
+			st.poster = false;
+			marchesOn(el);
 			schedule(el, 'play');
 			notifyPlaying(el);
 			st.canAutoplay = false;
@@ -449,6 +482,8 @@ function autoplayByAttribute(el) {
 		stopWatching(st);
 		if (!st.canAutoplay || !st.paused || attr(el, 'autoplay') === null) return;
 		st.paused = false;
+		st.poster = false;
+		marchesOn(el);
 		schedule(el, 'play');
 		notifyPlaying(el);
 		updatePlayState(el);
@@ -481,6 +516,7 @@ function invokeLoad(el) {
 	st.loadedData = false;
 	st.loadState = 'waiting';
 	st.current = null;
+	st.pendingMedia = false;
 	if (st.resolveTask) {
 		clearTimer(st.resolveTask);
 		resolveScheduled(st);
@@ -504,6 +540,7 @@ function invokeLoad(el) {
 		st.seeking = false;
 		st.pos = 0;
 		scheduleTimeupdate(el, false);
+		tracks()?.readyStateReset(el);
 	}
 	setRate(el, st.defaultRate);
 	st.error = null;
@@ -528,6 +565,7 @@ function resetPlayer(el) {
 	st.hasAudio = st.hasVideo = false;
 	st.opaque = false;
 	st.playing = false;
+	st.playerReady = NOTHING;
 }
 
 function closeSource(st) {
@@ -544,17 +582,35 @@ function selectResource(el) {
 	st.played = [];
 	st.lastSeek = 0;
 	st.duration = NaN;
+	st.poster = true;
 	setDelaying(el, true);
 	scheduleNextSource(el);
 }
 function scheduleNextSource(el) {
 	const st = state(el);
+	st.pendingMedia = true;
 	clearTimer(st.loadTimer);
-	st.loadTimer = task(() => {
-		st.loadTimer = 0;
+	st.loadTimer = task(() => loadTimerFired(el));
+}
+// scheduleTrackLoad is HTMLMediaElement::ScheduleTextTrackResourceLoad,
+// whose automatic track selection runs as the load timer fires.
+function scheduleTrackLoad(el) {
+	const st = state(el);
+	st.pendingTracks = true;
+	if (!st.loadTimer) st.loadTimer = task(() => loadTimerFired(el));
+}
+function loadTimerFired(el) {
+	const st = state(el);
+	st.loadTimer = 0;
+	if (st.pendingTracks) tracks()?.select(el);
+	if (st.pendingMedia) {
 		if (st.loadState === 'source') loadNextSource(el);
-		else selectMedia(el);
-	});
+		else {
+			st.selecting = tracks()?.selecting(el) ?? [];
+			selectMedia(el);
+		}
+	}
+	st.pendingTracks = st.pendingMedia = false;
 }
 
 const isSource = r => H.type(r) === 1 && H.local(r) === 'source' && H.ns(r) === HTML;
@@ -672,6 +728,7 @@ function havePotentialSource(el) {
 function waitForSource(el) {
 	const st = state(el);
 	stopTimers(st);
+	st.poster = true;
 	st.loadState = 'waiting';
 	st.networkState = NO_SOURCE;
 	setDelaying(el, false);
@@ -800,6 +857,7 @@ function loadingFailed(el, kind, message) {
 function noneSupported(el, message) {
 	const st = state(el);
 	stopTimers(st);
+	st.poster = true;
 	st.loadState = 'waiting';
 	st.current = null;
 	st.error = new MediaError(made, 4, st.opaque ? '' : message);
@@ -838,6 +896,7 @@ function seek(el, time) {
 	time = Math.min(Math.max(time, ranges[0][0]), ranges[0][1]);
 	if (st.playing && st.lastSeek < was) addPlayed(st, st.lastSeek, was);
 	st.lastSeek = time;
+	st.poster = false;
 	schedule(el, 'seeking');
 	// The pipeline seeks: it stops, has only metadata till the frame at
 	// time is there, then plays on from it.
@@ -868,6 +927,7 @@ function completeSeek(el) {
 function finishSeek(el) {
 	const st = state(el);
 	st.seeking = false;
+	marchesOn(el);
 	scheduleTimeupdate(el, false);
 	schedule(el, 'seeked');
 }
@@ -898,6 +958,8 @@ function playInternal(el) {
 	if (endedPlayback(el, st, true)) seek(el, 0);
 	if (st.paused) {
 		st.paused = false;
+		st.poster = false;
+		marchesOn(el);
 		schedule(el, 'play');
 		if (st.readyState <= CURRENT) schedule(el, 'waiting');
 		else notifyPlaying(el);
@@ -927,6 +989,7 @@ function setRate(el, rate) {
 		st.rate = rate;
 		schedule(el, 'ratechange');
 		armEnd(el);
+		tracks()?.rateChanged(el);
 	}
 }
 const validRate = r => r === 0 || r >= minRate && r <= maxRate;
@@ -993,6 +1056,11 @@ function removed() {
 // attribute mutes it, or puts source element el in one.
 function parsed(el) {
 	const r = ref(el);
+	if (H.local(r) === 'track') {
+		shared.load('tracks');
+		shared.trackMembers.inserted(el);
+		return;
+	}
 	if (H.local(r) === 'source') {
 		const p = H.parent(r);
 		if (p && H.type(p) === 1 && H.ns(p) === HTML && (H.local(p) === 'video' || H.local(p) === 'audio')) {
@@ -1088,6 +1156,21 @@ const members = {
 	},
 	srcChanged, sourceAdded, sourceRemoved, connected, removed, parsed,
 	known: el => states.has(el),
+	// What text tracks ask of their media element (js/web/tracks.js).
+	textTracksOf: el => state(el).textTracks,
+	setTextTracks(el, l) { state(el).textTracks = l; },
+	posterShown: el => state(el).poster,
+	lastSeek: el => state(el).lastSeek,
+	queueEvent, scheduleTrackLoad,
+	// trackReadinessChanged is HTMLMediaElement::TextTrackReadyStateChanged.
+	trackReadinessChanged(el, t) {
+		const st = state(el);
+		if (st.selecting.includes(t) && st.networkState !== EMPTY) setReadyState(el, st.playerReady);
+	},
+	trackRemoved(el, t) {
+		const st = state(el);
+		st.selecting = st.selecting.filter(x => x !== t);
+	},
 };
 
 return { MediaError, members };

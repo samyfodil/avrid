@@ -242,7 +242,7 @@ const constructors = new Set([...Object.keys(ctorLengths), ...(
 // ── Interfaces in modules of their own ────────────────────────────────
 
 const modules = new Map();
-const shared = { native };
+const shared = { native, load: m => load(m) };
 api.eventClass = name => load('events')[name];
 api.setEventClass(api.eventClass);
 const load = m => {
@@ -1796,6 +1796,28 @@ if (secure) {
 		'PaymentRequest', 'PaymentRequestUpdateEvent', 'PaymentMethodChangeEvent', 'PaymentAddress', 'PaymentResponse', 'PaymentManager'])
 		delete g[k];
 }
+// trackElementMembers gives track elements their readyState and track,
+// of the text tracks module.
+function trackElementMembers(tracks) {
+	const T = g.HTMLTrackElement;
+	const own = el => {
+		if (!(el instanceof T)) throw new TypeError('Illegal invocation');
+		return el;
+	};
+	Object.defineProperties(T.prototype, {
+		readyState: accessors({ get readyState() { return own(this) && modules.has('tracks') ? tracks().readyState(this) : 0; } }),
+		track: accessors({ get track() { return tracks().track(own(this)); } }),
+	});
+	['NONE', 'LOADING', 'LOADED', 'ERROR'].forEach((k, i) => {
+		Object.defineProperty(T, k, { enumerable: true, value: i });
+		Object.defineProperty(T.prototype, k, { enumerable: true, configurable: true, value: i });
+	});
+	for (const k of 'kind src srclang label default readyState track NONE LOADING LOADED ERROR'.split(' ')) {
+		const d = Object.getOwnPropertyDescriptor(T.prototype, k);
+		delete T.prototype[k];
+		Object.defineProperty(T.prototype, k, k === k.toUpperCase() ? { ...d, configurable: false } : d);
+	}
+}
 // mediaElementMembers gives media elements the members other
 // specifications give them, srcObject, sinkId and, in secure contexts,
 // mediaKeys, as there are no speakers, no key system and only the streams
@@ -1805,6 +1827,7 @@ function mediaElementMembers() {
 	const method = f => ({ configurable: true, enumerable: true, writable: true, value: f });
 	const failed = op => `Failed to execute '${op}' on 'HTMLMediaElement': `;
 	const media = () => load('playback').members;
+	const tracks = () => (load('tracks'), shared.trackMembers);
 	// own is el, if it is a media element, as the brand check of its
 	// members.
 	const own = el => {
@@ -1881,6 +1904,8 @@ function mediaElementMembers() {
 				objects.set(this, v ?? null);
 			},
 		}),
+		textTracks: accessors({ get textTracks() { return tracks().textTracks(own(this)); } }),
+		addTextTrack: method({ addTextTrack(kind) { return tracks().addTextTrack(own(this), arguments); } }.addTextTrack),
 		sinkId: accessors({ get sinkId() { return ''; } }),
 		setSinkId: method({ async setSinkId(sinkId) {
 			needs("'setSinkId' on 'HTMLMediaElement'", 1, arguments.length, true);
@@ -1895,6 +1920,7 @@ function mediaElementMembers() {
 			Object.defineProperty(M.prototype, k, d);
 		}
 	};
+	trackElementMembers(tracks);
 	order('error src currentSrc crossOrigin networkState preload buffered readyState seeking currentTime duration paused ' +
 		'defaultPlaybackRate playbackRate played seekable ended autoplay loop preservesPitch controls controlsList volume muted ' +
 		'defaultMuted textTracks webkitAudioDecodedByteCount webkitVideoDecodedByteCount onencrypted onwaitingforkey srcObject ' +
@@ -4080,16 +4106,24 @@ api.onFaceValue((el, entries, list, vec) => H.setFormValue(api.ref(el),
 		const ks = H.type(c) === 11 ? H.children(c, false) : [c];
 		return () => {
 			if (isMedia(p))
-				for (const k of ks) if (isLocal(k, 'source')) load('playback').members.sourceAdded(wrap(p), wrap(k));
+				for (const k of ks) {
+					if (isLocal(k, 'source')) load('playback').members.sourceAdded(wrap(p), wrap(k));
+					else if (isLocal(k, 'track')) trackAdded(k);
+				}
 			if (!modules.has('playback')) return;
 			const m = load('playback').members;
 			for (const k of ks) if (isMedia(k) && m.known(wrap(k)) && H.connected(k)) m.connected(wrap(k));
 		};
 	};
+	const trackAdded = k => {
+		load('tracks');
+		shared.trackMembers.inserted(wrap(k));
+	};
 	const taken = (p, c) => {
 		if (!modules.has('playback')) return;
 		const m = load('playback').members;
 		if (isMedia(p) && isLocal(c, 'source')) m.sourceRemoved(wrap(p), wrap(c));
+		if (isMedia(p) && isLocal(c, 'track') && modules.has('tracks')) shared.trackMembers.taken(wrap(p), wrap(c));
 		m.removed();
 	};
 	Object.assign(H, {
@@ -4114,7 +4148,11 @@ api.onFaceValue((el, entries, list, vec) => H.setFormValue(api.ref(el),
 			const media = isMedia(n);
 			if (media && modules.has('playback')) for (const k of H.children(n, false)) taken(n, k);
 			setInnerHTML(n, v, run, shadows);
-			if (media) for (const k of H.children(n, false)) if (isLocal(k, 'source')) load('playback').members.sourceAdded(wrap(n), wrap(k));
+			if (media)
+				for (const k of H.children(n, false)) {
+					if (isLocal(k, 'source')) load('playback').members.sourceAdded(wrap(n), wrap(k));
+					else if (isLocal(k, 'track')) trackAdded(k);
+				}
 		},
 	});
 }
@@ -4520,6 +4558,7 @@ Object.defineProperty(g.Image, 'prototype', { value: g.HTMLImageElement.prototyp
 			hintChanged(wrap(n));
 		}
 		else if (local === 'canvas' && (name === 'width' || name === 'height') && modules.has('canvas')) load('canvas').resized(wrap(n));
+		else if (local === 'track' && name === 'src' && modules.has('tracks')) shared.trackMembers.srcChanged(wrap(n));
 		else if ((local === 'video' || local === 'audio') && (name === 'src' && H.getAttr(n, name) !== null || name === 'preload')) {
 			const m = load('playback').members;
 			if (name === 'src') m.srcChanged(wrap(n));
@@ -5610,7 +5649,8 @@ if (scope !== null) {
 		'MediaSession', 'MediaMetadata', 'ChapterInformation', 'MediaKeySystemAccess', 'MediaKeys', 'MediaKeySession',
 		'MediaKeyStatusMap', 'MediaKeyMessageEvent', 'MediaEncryptedEvent', 'MediaDevices', 'MediaDeviceInfo', 'InputDeviceInfo',
 		'MediaStream', 'MediaStreamTrack', 'MediaStreamTrackEvent', 'MediaStreamEvent', 'OverconstrainedError', 'CloseWatcher',
-		'PaymentRequest', 'PaymentRequestUpdateEvent', 'PaymentMethodChangeEvent', 'PaymentAddress', 'PaymentResponse', 'PaymentManager']) {
+		'PaymentRequest', 'PaymentRequestUpdateEvent', 'PaymentMethodChangeEvent', 'PaymentAddress', 'PaymentResponse', 'PaymentManager',
+		'ProcessingInstruction', 'MediaError', 'TrackEvent', 'TextTrack', 'TextTrackList', 'TextTrackCue', 'TextTrackCueList', 'VTTCue']) {
 		try { delete g[k]; } catch (e) {}
 	}
 	const workerHandlers = new Set(['onerror', 'onlanguagechange', 'onoffline', 'ononline', 'onrejectionhandled',

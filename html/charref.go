@@ -99,3 +99,61 @@ func numericRef(c int) rune {
 	}
 	return rune(c)
 }
+
+// CharRef decodes the character reference at the start of s, just past
+// its '&', as Blink's ConsumeHTMLEntity does: the characters it stands
+// for and how many bytes of s it takes, or 0 if s starts none. In an
+// attribute a named reference without its ';' followed by '=' or an
+// alphanumeric is none. A numeric reference needs no ';'.
+func CharRef(s []byte, attr bool) (string, int) {
+	if len(s) == 0 {
+		return "", 0
+	}
+	if c := s[0]; isAlphaInt(int(c)) {
+		n := 0
+		for n < len(s) && n < longestEntity && isAlnumInt(int(s[n])) {
+			n++
+		}
+		if n < len(s) && s[n] == ';' {
+			if v, ok := lookupEntity(s[:n+1]); ok {
+				return v, n + 1
+			}
+		}
+		for l := min(n, longestLegacy); l > 0; l-- {
+			if v, ok := lookupEntity(s[:l]); ok {
+				if attr && l < len(s) && (s[l] == '=' || isAlnumInt(int(s[l]))) {
+					return "", 0
+				}
+				return v, l
+			}
+		}
+		return "", 0
+	} else if c != '#' {
+		return "", 0
+	}
+	i, base := 1, 10
+	if i < len(s) && s[i]|0x20 == 'x' {
+		base = 16
+		i++
+	}
+	start, code := i, 0
+	for ; i < len(s); i++ {
+		d := int(s[i]) - '0'
+		if d >= 10 || d < 0 {
+			if base == 10 || s[i]|0x20 < 'a' || s[i]|0x20 > 'f' {
+				break
+			}
+			d = int(s[i]|0x20-'a') + 10
+		}
+		if code <= 0x10FFFF {
+			code = code*base + d
+		}
+	}
+	if i == start {
+		return "", 0
+	}
+	if i < len(s) && s[i] == ';' {
+		i++
+	}
+	return string(numericRef(code)), i
+}

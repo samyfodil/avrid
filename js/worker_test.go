@@ -23,7 +23,8 @@ onmessage = e => {
 		e.ports[0].onmessage = m => e.ports[0].postMessage('pong ' + m.data);
 		return;
 	}
-	postMessage([twice(e.data.n), typeof window, typeof document, self instanceof WorkerGlobalScope, location.pathname, name]);
+	postMessage([twice(e.data.n), typeof window, typeof document, self instanceof WorkerGlobalScope, location.pathname, name,
+		['TextTrack', 'VTTCue', 'MediaError', 'TrackEvent', 'ProcessingInstruction', 'MediaSource'].map(k => typeof self[k]).join()]);
 };`)}, nil
 		case strings.HasSuffix(req.URL, "/lib.js"):
 			return &Response{Body: []byte(`function twice(n) { return 2 * n; }`)}, nil
@@ -48,7 +49,8 @@ console.log('sync', typeof Worker);
 	for range 10 {
 		r.Advance(time.Millisecond)
 	}
-	want := "log: sync function|log: from worker 42 undefined undefined true /d/w.js wk|log: port pong ping"
+	// The interfaces are those Chrome 143 gives a dedicated worker.
+	want := "log: sync function|log: from worker 42 undefined undefined true /d/w.js wk undefined,undefined,undefined,undefined,undefined,function|log: port pong ping"
 	if got := strings.Join(l.out, "|"); got != want {
 		t.Fatalf("console:\n%s\nwant\n%s", got, want)
 	}

@@ -1,0 +1,36 @@
+v loadedmetadata
+v canplaythrough
+ready rs=4 track=2:2 M= S=
+enter b Event true false
+cuechange S t1
+element cuechange
+cuechange M b
+v seeked t=0.3 M=b S=t1
+v canplaythrough
+enter a Event true false
+exit b
+cuechange S 
+element cuechange
+cuechange M a
+v seeked t=0.1 M=a S=
+v canplaythrough
+exit a
+enter rev Event true false
+exit rev
+cuechange M rev
+v seeked t=0.6 M=rev S=
+v canplaythrough
+enter rev Event true false
+exit rev
+cuechange M 
+v seeked t=0.6 M= S=
+v canplaythrough
+v play
+cuechange S t2
+element cuechange
+enter c Event true false
+cuechange M c
+v pause t=0.8 M= S=t2
+exit c
+cuechange M 
+after pause  disabled cues=null

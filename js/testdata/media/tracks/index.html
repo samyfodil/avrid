@@ -1,0 +1,58 @@
+<!doctype html><body><script>
+const log = [];
+const done = () => console.log(log.join('\n'));
+const r = n => Math.round(n * 1000) / 1000;
+const cueInfo = c => `id=${JSON.stringify(c.id)} ${r(c.startTime)}-${r(c.endTime)} pause=${c.pauseOnExit} text=${JSON.stringify(c.text)}` + (c instanceof VTTCue ? ` vertical=${c.vertical} snap=${c.snapToLines} line=${c.line} lineAlign=${c.lineAlign} position=${c.position} positionAlign=${c.positionAlign} size=${c.size} align=${c.align} hasRegion=${'region' in c}` : '');
+const html = n => n.nodeType === 3 ? JSON.stringify(n.data) : n.nodeType === 7 ? `<?${n.target} ${n.data}>` : `<${n.localName}${n.className ? '.' + n.className.replace(/ /g, '.') : ''}${n.title ? ' title=' + n.title : ''}${n.lang ? ' lang=' + n.lang : ''}>[${[...n.childNodes].map(html).join(',')}]`;
+const trackInfo = t => `kind=${t.kind} label=${JSON.stringify(t.label)} lang=${JSON.stringify(t.language)} id=${JSON.stringify(t.id)} mode=${t.mode} cues=${t.cues ? t.cues.length : null} active=${t.activeCues ? t.activeCues.length : null}`;
+const v = document.createElement('video');
+v.muted = true;
+log.push('tracks ' + v.textTracks.length + ' ' + (v.textTracks instanceof TextTrackList));
+v.textTracks.onaddtrack = e => log.push('addtrack ' + e.track.label + ' ' + (e instanceof TrackEvent));
+v.textTracks.onremovetrack = e => log.push('removetrack ' + e.track.label);
+v.textTracks.onchange = () => log.push('change ' + [...v.textTracks].map(t => t.mode).join(','));
+const mk = (attrs) => { const t = document.createElement('track'); for (const [k, x] of Object.entries(attrs)) t.setAttribute(k, x); t.onload = () => log.push(`load ${t.label} rs=${t.readyState} ` + trackInfo(t.track)); t.onerror = () => log.push(`error ${t.label} rs=${t.readyState} ` + trackInfo(t.track)); return t; };
+const ta = mk({ src: 'a.vtt', kind: 'subtitles', srclang: 'en', label: 'A', default: '' });
+const tb = mk({ src: 'b.vtt', kind: 'captions', label: 'B' });
+const tbad = mk({ src: 'bad.vtt', kind: 'metadata', label: 'Bad' });
+const tmiss = mk({ src: 'missing.vtt', kind: 'chapters', label: 'Miss' });
+const tnone = mk({ kind: 'bogus', label: 'None' });
+log.push('before append ' + [ta, tb, tbad, tmiss, tnone].map(t => `${t.label}:${t.readyState}:${t.kind}:${t.track.kind}:${t.track.mode}`).join(' '));
+log.push('consts ' + [HTMLTrackElement.NONE, HTMLTrackElement.LOADING, HTMLTrackElement.LOADED, HTMLTrackElement.ERROR].join(','));
+v.append(ta, tb, tbad, tmiss, tnone);
+log.push('after append ' + v.textTracks.length + ' ' + [...v.textTracks].map(t => t.label + ':' + t.mode).join(' '));
+v.src = 'v.webm';
+document.body.append(v);
+const extra = v.addTextTrack('descriptions', 'X', 'fr');
+log.push('added ' + trackInfo(extra) + ' ' + v.textTracks.length + ' get=' + (v.textTracks.getTrackById('') === null));
+extra.mode = 'hidden';
+log.push('extra mode ' + extra.mode);
+const c1 = new VTTCue(3, 4, 'three');
+const c2 = new VTTCue(1, 5, 'one');
+const c3 = new VTTCue(1, 2, 'one-b');
+c3.id = 'c3';
+extra.addCue(c1); extra.addCue(c2); extra.addCue(c3);
+log.push('extra cues ' + [...extra.cues].map(c => c.text).join(',') + ' track=' + (c1.track === extra) + ' byId=' + (extra.cues.getCueById('c3') === c3));
+extra.removeCue(c2);
+log.push('after remove ' + [...extra.cues].map(c => c.text).join(',') + ' track=' + c2.track);
+try { extra.removeCue(c2); } catch (e) { log.push('remove again ' + e.name + ': ' + e.message); }
+const d = new VTTCue(0, 1, 'x');
+log.push('defaults ' + cueInfo(d));
+for (const [k, x] of [['vertical', 'bogus'], ['line', 'auto'], ['line', 5], ['position', 120], ['size', -1], ['align', 'left'], ['lineAlign', 'end'], ['positionAlign', 'center'], ['position', 'auto']]) {
+  try { d[k] = x; log.push(`set ${k}=${x} -> ${d[k]}`); } catch (e) { log.push(`set ${k}=${x} ${e.name}: ${e.message}`); }
+}
+log.push('VTTRegion ' + typeof VTTRegion + ' TextTrackCue ' + typeof TextTrackCue);
+try { new TextTrackCue(0, 1, 'x'); } catch (e) { log.push('TextTrackCue ctor ' + e.name + ': ' + e.message); }
+log.push('mode set ' + (() => { extra.mode = 'bogus'; return extra.mode; })());
+tb.track.mode = 'showing';
+setTimeout(() => {
+  log.push('later ' + [...v.textTracks].map(t => t.label + ':' + t.mode + ':' + (t.cues ? t.cues.length : null)).join(' '));
+  for (const c of ta.track.cues) {
+    log.push('cue ' + cueInfo(c));
+    log.push('  html ' + [...c.getCueAsHTML().childNodes].map(html).join(','));
+  }
+  ta.remove();
+  log.push('removed ' + v.textTracks.length);
+  done();
+}, 1500);
+</script>

@@ -1,0 +1,57 @@
+<!doctype html><body><script>
+const log = [];
+const done = () => console.log(log.join('\n'));
+const v = document.createElement('video');
+v.muted = true;
+const ids = l => l ? [...l].map(c => c.id).join(',') : 'null';
+for (const e of ['loadedmetadata', 'canplaythrough', 'seeked', 'play', 'pause'])
+  v.addEventListener(e, () => log.push(`v ${e}` + (e === 'seeked' || e === 'pause' ? ` t=${v.currentTime.toFixed(1)} M=${ids(m.activeCues)} S=${ids(tr.track.activeCues)}` : '')));
+const tr = document.createElement('track');
+tr.kind = 'subtitles';
+tr.srclang = 'en';
+tr.default = true;
+tr.src = 'c.vtt';
+tr.oncuechange = () => log.push('element cuechange');
+tr.track.oncuechange = () => log.push('cuechange S ' + ids(tr.track.activeCues));
+v.append(tr);
+const m = v.addTextTrack('metadata', 'M');
+m.oncuechange = () => log.push('cuechange M ' + ids(m.activeCues));
+const mk = (s, e, id, pause) => {
+  const c = new VTTCue(s, e, id);
+  c.id = id;
+  c.pauseOnExit = !!pause;
+  c.onenter = ev => log.push(`enter ${id} ${ev.constructor.name} ${ev.target === c} ${ev.cancelable}`);
+  c.onexit = () => log.push(`exit ${id}`);
+  m.addCue(c);
+  return c;
+};
+mk(0, 0.2, 'a');
+mk(0.1, 0.1, 'zero');
+mk(0.3, 0.45, 'b');
+mk(0.55, 0.4, 'rev');
+mk(0.7, 0.8, 'c', true);
+v.src = 'v.webm';
+document.body.append(v);
+const steps = [
+  () => { v.currentTime = 0.35; },
+  () => { v.currentTime = 0.05; },
+  () => { v.currentTime = 0.55; },
+  () => { v.currentTime = 0.6; },
+  () => {
+    const late = mk(0.62, 0.64, 'late');
+    m.removeCue(late);
+    v.play();
+  },
+];
+let step = 0;
+v.addEventListener('canplaythrough', () => {
+  log.push(`ready rs=${v.readyState} track=${tr.readyState}:${tr.track.cues.length} M=${ids(m.activeCues)} S=${ids(tr.track.activeCues)}`);
+  steps[step++]();
+}, { once: true });
+v.addEventListener('seeked', () => setTimeout(() => steps[step++](), 50));
+v.addEventListener('pause', () => setTimeout(() => {
+  log.push('after pause ' + ids(m.activeCues) + ' disabled cues=' + (() => { m.mode = 'disabled'; return m.cues; })());
+  done();
+}, 50));
+setTimeout(() => console.log('TIMEOUT\n' + log.join('\n')), 8000);
+</script>

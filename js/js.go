@@ -1380,14 +1380,14 @@ func (r *Runtime) imagesIn(n page.Node) {
 		switch n.LocalName() {
 		case "img":
 			r.image(n)
-		case "video", "audio", "source":
+		case "video", "audio", "source", "track":
 			r.mediaElement(n)
 		}
 	}
 	if n.FirstChild().IsZero() {
 		return
 	}
-	imgs, _ := n.QuerySelectorAll("img, video, audio, video > source, audio > source")
+	imgs, _ := n.QuerySelectorAll("img, video, audio, video > source, audio > source, video > track, audio > track")
 	for _, img := range imgs {
 		if img.LocalName() == "img" {
 			r.image(img)

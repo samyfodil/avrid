@@ -1,0 +1,49 @@
+tracks 0 true
+before append A:0:subtitles:subtitles:disabled B:0:captions:captions:disabled Bad:0:metadata:metadata:disabled Miss:0:chapters:chapters:disabled None:0:metadata:metadata:disabled
+consts 0,1,2,3
+after append 5 A:disabled B:disabled Bad:disabled Miss:disabled None:disabled
+added kind=descriptions label="X" lang="fr" id="" mode=hidden cues=0 active=0 6 get=false
+extra mode hidden
+extra cues one,one-b,three track=true byId=true
+after remove one-b,three track=null
+remove again NotFoundError: Failed to execute 'removeCue' on 'TextTrack': The specified cue is not listed in the TextTrack's list of cues.
+defaults id="" 0-1 pause=false text="x" vertical= snap=true line=auto lineAlign=undefined position=auto positionAlign=undefined size=100 align=center hasRegion=false
+set vertical=bogus -> 
+set line=auto -> auto
+set line=5 -> 5
+set position=120 IndexSizeError: Failed to set the 'position' property on 'VTTCue': The value provided (120) is outside the range [0, 100].
+set size=-1 IndexSizeError: Failed to set the 'size' property on 'VTTCue': The value provided (-1) is outside the range [0, 100].
+set align=left -> left
+set lineAlign=end -> end
+set positionAlign=center -> center
+set position=auto -> auto
+VTTRegion undefined TextTrackCue function
+TextTrackCue ctor TypeError: Failed to construct 'TextTrackCue': Illegal constructor
+mode set hidden
+addtrack A true
+addtrack B true
+addtrack Bad true
+addtrack Miss true
+addtrack None true
+addtrack X true
+change showing,showing,disabled,disabled,disabled,hidden
+change showing,showing,disabled,disabled,disabled,hidden
+change showing,showing,disabled,disabled,disabled,hidden
+load B rs=2 kind=captions label="B" lang="" id="" mode=showing cues=1 active=0
+load A rs=2 kind=subtitles label="A" lang="en" id="" mode=showing cues=7 active=0
+later A:showing:7 B:showing:1 Bad:disabled:null Miss:disabled:null None:disabled:null X:hidden:2
+cue id="intro" 0-1 pause=false text="Hello <b>bold</b> &amp; <i>it</i>" vertical= snap=true line=auto lineAlign=undefined position=auto positionAlign=undefined size=100 align=center hasRegion=false
+  html "Hello ",<b>["bold"]," & ",<i>["it"]
+cue id="2" 0.5-2.25 pause=false text="<v.loud Bob>Hi</v> <c.a.b>there</c> <00:00:01.000>later" vertical= snap=true line=0 lineAlign=undefined position=20 positionAlign=undefined size=50 align=start hasRegion=false
+  html <span.loud title=Bob>["Hi"]," ",<span.a.b>["there"]," ",<?timestamp 00:00:01.000>,"later"
+cue id="" 1-3 pause=false text="<ruby>漢<rt>kan</rt></ruby> &lt;tag&gt; &nbsp;x&lrm;" vertical=rl snap=true line=-2 lineAlign=undefined position=auto positionAlign=undefined size=100 align=end hasRegion=false
+  html <ruby>["漢",<rt>["kan"]]," <tag>  x‎"
+cue id="" 2-1 pause=false text="backwards" vertical= snap=true line=auto lineAlign=undefined position=auto positionAlign=undefined size=100 align=center hasRegion=false
+  html "backwards"
+cue id="" 4-5 pause=false text="<u>under</u> <lang en>en</lang>" vertical=lr snap=true line=auto lineAlign=undefined position=auto positionAlign=undefined size=100 align=center hasRegion=false
+  html <u>["under"]," ",<span lang=en>["en"]
+cue id="" 6-7 pause=false text="id with arrow is invalid" vertical= snap=true line=auto lineAlign=undefined position=auto positionAlign=undefined size=100 align=center hasRegion=false
+  html "id with arrow is invalid"
+cue id="" 7-8 pause=false text="multi\nline" vertical= snap=true line=auto lineAlign=undefined position=auto positionAlign=undefined size=100 align=center hasRegion=false
+  html "multi\nline"
+removed 5

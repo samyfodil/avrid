@@ -113,13 +113,17 @@ load and resource selection algorithms with `<source>` children; ready and netwo
 the events, in Chrome's order; `play()` and `pause()` with their promises and Chrome's
 autoplay policy, which lets a muted video play without a user activation; seeking,
 `loop` and the end of playback; the playback rate and volume; and the time ranges.
-Time runs on the page's clock, and `canPlayType` answers as Chrome on Linux does. What
-they lack:
+Time runs on the page's clock, and `canPlayType` answers as Chrome on Linux does.
+Text tracks behave as Chrome's too: `<track>` elements load WebVTT files, parsed as Chrome
+parses them (no regions, which Chrome does not enable), and `addTextTrack` makes tracks;
+default tracks are selected automatically, `getCueAsHTML` builds Chrome's tree, and the
+cue timeline fires `enter`, `exit` and `cuechange` as playback and seeks pass the cues.
+Cues are not drawn. What they lack:
 - WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No frame of a video is drawn, and no sound is made.
-- `srcObject`, text tracks and `captureStream` are missing.
+- `srcObject` and `captureStream` are missing.
 
 Media Source Extensions behave as Chrome's: `MediaSource`, `SourceBuffer` and
 `SourceBufferList` with Chrome's `isTypeSupported`, events and exceptions; WebM, fragmented MP4,
