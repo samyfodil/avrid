@@ -36,6 +36,11 @@ type swOrigin struct {
 // closed: Chrome's idle timeout of a service worker.
 const swIdle = 30 * time.Second
 
+// swUpdateDelay is how long after a navigation it controls an active
+// worker's script is fetched again, each navigation before then putting
+// it off: ServiceWorkerContext::GetUpdateDelay.
+const swUpdateDelay = time.Second
+
 // A swReg is a service worker registration: its scope, how its script
 // is fetched, and its workers in each slot.
 type swReg struct {
@@ -59,6 +64,8 @@ type swVersion struct {
 	opt         Options
 	rt          *Runtime
 	stop        chan struct{}
+	// update is the soft update a navigation it controls schedules.
+	update *time.Timer
 }
 
 // A swClient is a window of the origin: the runtime, its id, URL and
@@ -141,8 +148,39 @@ func (r *Runtime) swJoin() {
 		c.ctl = reg.active
 	}
 	o.clients = append(o.clients, c)
+	if c.ctl != nil {
+		o.scheduleUpdate(c.ctl)
+	}
 	o.mu.Unlock()
 	r.sw = &swState{origin: o, ctl: c.ctl, client: c}
+}
+
+// scheduleUpdate has worker v's script fetched again swUpdateDelay from
+// now, as a navigation it controls has it, putting off one scheduled, as
+// Blink's ServiceWorkerVersion::ScheduleUpdate does. The update is the
+// registration's, by a window of the origin, if v is still its active
+// worker then. It holds o's lock.
+func (o *swOrigin) scheduleUpdate(v *swVersion) {
+	if v.update != nil {
+		v.update.Reset(swUpdateDelay)
+		return
+	}
+	v.update = time.AfterFunc(swUpdateDelay, func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		v.update = nil
+		reg := v.reg
+		if reg.gone || reg.active != v || len(o.clients) == 0 {
+			return
+		}
+		via := o.clients[0].rt
+		script, scope, module, viaCache := v.script, reg.scope, v.module, reg.updateViaCache
+		via.toMail(func() {
+			if via.sw != nil {
+				via.swRegister(0, script, scope, module, viaCache, reg)
+			}
+		})
+	})
 }
 
 // swLeave takes a closing runtime off its origin's service workers: a
@@ -447,7 +485,27 @@ func (r *Runtime) swRegister(pid int, script, scope string, module bool, viaCach
 			r.swNotify("settle", pid, false, []string{name, "Failed to update a ServiceWorker for scope ('" + scope + "') with script ('" + script + "'): " + why})
 		}
 	}
+	if reg == nil {
+		// Registering again what is registered settles with it, fetching
+		// nothing, as the Register algorithm of the Service Workers
+		// standard has it.
+		o.mu.Lock()
+		if old := o.byScope(scope); old != nil && !old.gone && old.updateViaCache == viaCache {
+			if newest := cmp.Or(old.installing, old.waiting, old.active); newest != nil && newest.script == script && newest.module == module {
+				info := old.info()
+				o.mu.Unlock()
+				r.swNotify("settle", pid, true, info)
+				return
+			}
+		}
+		o.mu.Unlock()
+	}
 	req := &Request{Method: "GET", URL: script, Header: http.Header{"Service-Worker": {"script"}}, Dest: "serviceworker", Mode: "same-origin", Credentials: "same-origin"}
+	if viaCache != "all" {
+		// The script is checked with its server, as the update algorithm
+		// of the Service Workers standard has it.
+		req.Cache = "no-cache"
+	}
 	r.fetchLater(req, func(resp *Response, err error) {
 		switch {
 		case err != nil:

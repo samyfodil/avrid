@@ -103,8 +103,9 @@ subresources, go to the worker's fetch event first; `respondWith`, falling back 
 `Response.error()`, `clients.matchAll` and `get`, and messages both ways, with the
 `MessagePort`s they carry, work. What they lack: a synchronous XHR, a frame's document and what
 a frame loads bypass the worker; navigation preload is never enabled; `clients.openWindow`,
-`focus` and `navigate` are refused; the script is fetched again only by `update()`, never on
-navigation, and a module worker's imports are fetched as it runs, not checked at registration.
+`focus` and `navigate` are refused; a script unchanged for a day is not fetched past the HTTP
+cache when `updateViaCache` is `all`; and a module worker's imports are fetched as it runs, not
+checked at registration.
 Registrations have no push, notifications, background sync or background fetch.
 
 Audio and video elements load and play as Chrome's do with `--mute-audio`. That covers the

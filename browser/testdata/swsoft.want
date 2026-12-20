@@ -1,0 +1,12 @@
+step open
+server GET /sw.js cache-control=max-age=0 service-worker=script
+console controllerchange
+step reload
+step reload
+step other
+server GET /sw.js cache-control=max-age=0 service-worker=script
+step fragment
+step pushState
+step changed
+server GET /sw.js cache-control=max-age=0 service-worker=script
+console controllerchange
