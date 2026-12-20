@@ -14,6 +14,11 @@ import (
 // is not opaque, W-2 bytes from the second pixel: see LCDStride.
 func LCD(k uint64) uint64 { return k | 1<<58 }
 
+// MaxLCDSize is the largest text Skia draws with LCD coverage,
+// SK_MAX_SIZE_FOR_LCDTEXT: it draws larger text from the grayscale
+// coverage an LCD glyph keeps.
+const MaxLCDSize = 48
+
 // LCDStride is the length of a row of an LCD glyph's mask, w pixels wide.
 func LCDStride(w int) int { return 4*w - 2 }
 
@@ -341,6 +346,23 @@ func (c *Cache) Stroked(face int, g uint16, size float32, sub int, width, miter 
 	}
 	c.sm[k] = gl
 	return gl
+}
+
+// lcdGray is the grayscale coverage LCD glyph gl keeps after its
+// channels, as a glyph of its own.
+func (c *Cache) lcdGray(gl Glyph) Glyph {
+	if !gl.LCD {
+		return gl
+	}
+	W, h := int(gl.W), int(gl.H)
+	w, stride := W-2, LCDStride(W)
+	n := uint32(w * h)
+	ref := c.arena.AllocUninit(n, 16)
+	dst, src := c.mem.Slice(ref, n), c.mem.Slice(gl.Mask, uint32(stride*h))
+	for y := range h {
+		copy(dst[y*w:(y+1)*w], src[y*stride+3*W:(y+1)*stride])
+	}
+	return Glyph{Mask: ref, W: int16(w), H: int16(h), Left: gl.Left + 1, Top: gl.Top}
 }
 
 // lcdAlpha is LCD glyph gl's coverage as Skia's mask blur reads an LCD16

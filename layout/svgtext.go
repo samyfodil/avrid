@@ -195,7 +195,7 @@ func (e *engine) svgGlyphMask(fi int, g svgGlyph, size float32, t svgXform, c ui
 	}
 	kind := CmdGlyph
 	if m.LCD {
-		kind = CmdGlyphLCD
+		kind = glyphKind(m, size)
 	}
 	e.list.add(kind, x0, y0, int32(m.W), int32(m.H), c, m.Mask)
 }
@@ -578,7 +578,7 @@ func (e *engine) svgServerText(i int, t svgXform, p svgPaint, vw, vh float32) (i
 		case solid != 0:
 			kind := CmdGlyph
 			if m.LCD {
-				kind = CmdGlyphLCD
+				kind = glyphKind(m, size)
 			}
 			e.list.add(kind, gx, gy, int32(m.W), int32(m.H), solid, m.Mask)
 		}

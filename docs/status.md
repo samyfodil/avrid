@@ -302,7 +302,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - Where draws overlap at the antialiased edge of a rounded overflow clip, what the clip holds is
   clipped once, as a whole, where Chrome clips each draw on its own and blends what is under them
   in again: those pixels are up to 64 levels off.
-- Text over 48px is drawn with LCD antialiasing, up to 256px, where Chrome draws it grayscale.
 - CSS nesting writes a nested rule's parent selector out in its own (`:is(parent)`), where Chrome
   refers to the parent's, so rules nested n deep take memory growing as n²: a sheet nested about
   2000 deep runs out of page memory, one Chrome parses 5000 deep.

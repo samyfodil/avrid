@@ -1,24 +1,36 @@
 package page
 
 import (
+	"image"
+	"image/draw"
 	"image/png"
 	"os"
 	"path"
 	"testing"
+
+	"github.com/samyfodil/avrid/internal/refcpu"
 )
 
 // TestBgBlendChrome draws backgrounds with background-blend-mode against
 // Chrome 143's screenshot of testdata/shapes/bgblend.html: each mode,
 // gradients and an image over a color, lists, a mode with no color under
 // it, rounded corners, content-box clips, opacity and a transform.
-func TestBgBlendChrome(t *testing.T) { bgBlendChrome(t, "bgblend") }
+// The boxes in color-dodge, color-burn and the non-separable modes take
+// Skia's approximate reciprocal, Chrome's here an Intel CPU's.
+func TestBgBlendChrome(t *testing.T) {
+	shapesChrome(t, "bgblend", image.Rect(4, 62, 64, 112), image.Rect(72, 62, 132, 112), image.Rect(4, 120, 64, 170),
+		image.Rect(72, 120, 132, 170), image.Rect(140, 120, 200, 170))
+}
 
 // TestBgBlendRootChrome draws the root's background with blend modes and a
 // translucent color, which Blink blends in a layer of their own over the
 // canvas's base color, and a translucent box over it.
-func TestBgBlendRootChrome(t *testing.T) { bgBlendChrome(t, "bgblendroot") }
+func TestBgBlendRootChrome(t *testing.T) { shapesChrome(t, "bgblendroot") }
 
-func bgBlendChrome(t *testing.T, name string) {
+// shapesChrome draws testdata/shapes/name.html, 280 by 180, against
+// Chrome 143's screenshot of it, name.png, but for the rectangles rcp
+// where the CPU's approximate reciprocal is not Intel's.
+func shapesChrome(t *testing.T, name string, rcp ...image.Rectangle) {
 	src, err := os.ReadFile("testdata/shapes/" + name + ".html")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +50,13 @@ func bgBlendChrome(t *testing.T, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, at := unlikePixels(p.Image(), want); n > 0 {
+	got := p.Image()
+	if !refcpu.IntelRcp() {
+		for _, r := range rcp {
+			draw.Draw(got, r, want, r.Min, draw.Src)
+		}
+	}
+	if n, at := unlikePixels(got, want); n > 0 {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }

@@ -1555,7 +1555,7 @@ func (e *engine) clip(c0 int, x0, y0, x1, y1 float32) {
 	cmds := e.list.Cmds.Slice()[c0:]
 	for i := range cmds {
 		c := &cmds[i]
-		if c.X >= ix1 || c.X+c.W <= ix0 || c.Y >= iy1 || c.Y+c.H <= iy0 || ((c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD) && c.X+c.W > ix1+1) {
+		if c.X >= ix1 || c.X+c.W <= ix0 || c.Y >= iy1 || c.Y+c.H <= iy0 || ((c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD || c.Kind == CmdGlyphGray) && c.X+c.W > ix1+1) {
 			c.W, c.H = 0, 0
 			continue
 		}
@@ -1563,7 +1563,7 @@ func (e *engine) clip(c0 int, x0, y0, x1, y1 float32) {
 			switch c.Kind {
 			case CmdGlyph:
 				c.Mask += pagemem.Ref(top * c.W)
-			case CmdGlyphLCD:
+			case CmdGlyphLCD, CmdGlyphGray:
 				c.Mask += pagemem.Ref(top * int32(font.LCDStride(int(c.W))))
 			case CmdGlyphColor:
 				c.Mask += pagemem.Ref(4 * top * c.W)

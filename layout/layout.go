@@ -507,6 +507,25 @@ const maxGlyph = 512
 // text it fills as paths.
 const maxMaskText = 256
 
+// maxLCDText is the largest text Skia draws with LCD coverage: larger
+// text it draws grayscale.
+const maxLCDText = font.MaxLCDSize
+
+// glyphKind is the command that draws glyph m of text size px on the
+// canvas: an LCD glyph of text over maxLCDText through its grayscale
+// coverage, as Skia's too_big_for_lcd has it.
+func glyphKind(m font.Glyph, size float32) CmdKind {
+	switch {
+	case m.Color:
+		return CmdGlyphColor
+	case m.LCD && size > maxLCDText:
+		return CmdGlyphGray
+	case m.LCD:
+		return CmdGlyphLCD
+	}
+	return CmdGlyph
+}
+
 func (e *engine) glyph(face int, g uint16, size float32, sub, blur, syn int) font.Glyph {
 	return e.glyphKey(e.glyphKeyOf(face, g, size, sub, blur, syn))
 }

@@ -344,7 +344,13 @@ func (c *Cache) get(k uint64) Glyph {
 	if k>>61&1 != 0 {
 		gl = c.alpha(c.get(k &^ (1 << 61)))
 	} else if q := uint8(k >> 48); q != 0 {
-		gl = c.blur(c.lcdAlpha(c.alpha(c.get(k&^(0xff<<48)))), float64(q)/8)
+		gl = c.alpha(c.get(k &^ (0xff << 48)))
+		if keySize(k) > MaxLCDSize {
+			gl = c.lcdGray(gl)
+		} else {
+			gl = c.lcdAlpha(gl)
+		}
+		gl = c.blur(gl, float64(q)/8)
 	} else if bm, ok := c.colorGlyph(f, g, keySize(k), float32(k&3)/SubpixelSteps, rgba(DefaultFG), c.palette(f, 0)); ok {
 		gl = bm
 	} else if k>>58&1 != 0 {

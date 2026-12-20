@@ -794,13 +794,7 @@ func (e *engine) drawGlyph(gl *shaped, s *style.Style, x, baseline float32, colo
 	if m.W <= 0 {
 		return
 	}
-	kind := CmdGlyph
-	switch {
-	case m.Color:
-		kind = CmdGlyphColor
-	case m.LCD:
-		kind = CmdGlyphLCD
-	}
+	kind := glyphKind(m, size)
 	iy := baseRow(baseline) + int32(math.Floor(float64(-gl.y)+0.5))
 	if e.fillKeys[0] != 0 && blur == 0 {
 		e.fillGlyph(ix+int32(m.Left), iy+int32(m.Top), m)

@@ -328,7 +328,7 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 				if !pixelMove(&mm) && !quarterTurn(&mm) && (!invertible(mm) || e.isFrame(c.Mask) || !fits(&mm, c, 1<<14, maxLowered/4)) {
 					return false
 				}
-			case c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD:
+			case c.Kind == CmdGlyph || c.Kind == CmdGlyphLCD || c.Kind == CmdGlyphGray:
 				p := penOf(pens, i)
 				if p == nil || p.lowered || mul(p.size, mapScale(&mm)) > maxMaskText {
 					return false
@@ -1612,7 +1612,7 @@ func (e *engine) lowerGlyph(c *Cmd, p *glyphPen, m *[6]float32) {
 	oy := float32(c.Y - int32(g0.Top))
 	dx, dy := xmap(m, ox, oy)
 	x, y, g := e.xformGlyph(int(p.face), p.g, p.size, int(p.syn), [4]float32{m[0], m[1], m[2], m[3]}, dx, dy, p.round, float32(p.blur)/4)
-	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = CmdGlyphLCD, x, y, int32(g.W), int32(g.H), g.Mask
+	c.Kind, c.X, c.Y, c.W, c.H, c.Mask = glyphKind(g, mul(p.size, mapScale(m))), x, y, int32(g.W), int32(g.H), g.Mask
 	if p.blur != 0 {
 		c.Kind = CmdGlyph
 	}
