@@ -969,6 +969,9 @@ func (p *Page) at(x, y float64) (Node, bool) {
 	if hit == 0 {
 		return p.DocumentElement(), false
 	}
+	if h := p.useHost(hit); h != hit {
+		hit, text = h, false
+	}
 	return p.node(hit), text
 }
 
@@ -1020,6 +1023,9 @@ type hitter struct {
 	// two starting together first, and encl that of the innermost space
 	// each is in, or -1.
 	byLo, encl []int32
+	// local is the point hit in the space of the box hit, from its
+	// corner.
+	local [2]float64
 }
 
 // quad is a convex quadrilateral, its corners in order.
@@ -1047,7 +1053,37 @@ func (p *Page) hitAt(x, y float32) dom.Ref {
 	h := p.hitter(x, y)
 	hit := h.runs(p.list.Order.Slice())
 	p.hitSpaces = h.spaces
+	if hit != 0 && p.doc.NS(hit) == dom.NSSVG && string(p.doc.Name(hit)) == "svg" && p.doc.NS(p.doc.Parent(hit)) != dom.NSSVG {
+		if k := p.hitSVG(hit, h.local); k != 0 {
+			hit = k
+		}
+	}
 	return hit
+}
+
+// hitSVG is the element of the content of outer <svg> root at point at
+// of its border box, 0 for none. An element of the copy a <use> element
+// shows is that element.
+func (p *Page) hitSVG(root dom.Ref, at [2]float64) dom.Ref {
+	s := p.offsetStyle(root)
+	_, _, w, h, ok := p.node(root).LayoutBounds()
+	if s == nil || !ok {
+		return 0
+	}
+	bw, _ := p.borders(root, s)
+	l, t := float64(bw[3]+s.Pad[3]), float64(bw[0]+s.Pad[0])
+	w -= l + float64(bw[1]+s.Pad[1])
+	h -= t + float64(bw[2]+s.Pad[2])
+	p.ungenerate()
+	mark := p.scratch.Mark()
+	defer p.scratch.Release(mark)
+	p.attachUses(false)
+	k := layout.NewSVGMeasure(p.doc, p.fc, &p.shaping.res, &p.scratch).HitSVG(root, float32(w), float32(h), float32(at[0]-l), float32(at[1]-t))
+	p.detachUses()
+	if k == 0 {
+		return 0
+	}
+	return p.useHost(k)
 }
 
 // hitter is a hit test of the pixel square at (x, y).
@@ -1223,6 +1259,9 @@ func (h *hitter) runs(runs []layout.Run) dom.Ref {
 				x0, y0 := float64(g[0]), float64(g[1])
 				if h.overlaps(i, x0, y0, x0+float64(g[2]), y0+float64(g[3])) && h.clipped(c.Clip) {
 					hit = c.Mask
+					if q, ok := h.square(h.in(i)); ok {
+						h.local = [2]float64{q[0][0] - x0, q[0][1] - y0}
+					}
 				}
 			case layout.CmdXform:
 				xf := (*layout.Xform)(h.p.mem.Ptr(c.Mask))

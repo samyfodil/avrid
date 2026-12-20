@@ -1,0 +1,29 @@
+<!doctype html><style>
+body { margin: 0 }
+.a > rect { fill: red }
+use rect { fill: blue }
+defs > rect { fill: orange }
+#c2 { fill: purple }
+rect:first-child { stroke: black; stroke-width: 4px }
+use > g > rect.b { fill: yellow }
+svg > g rect.b { fill: teal }
+</style>
+<svg width=320 height=80>
+<defs>
+<g class=a id=g><rect width=30 height=30 /><rect class=b x=40 width=30 height=30 /></g>
+<rect id=r width=30 height=30 />
+<rect id=c2 width=30 height=30 style="fill: lime" />
+<circle id=c3 cx=15 cy=15 r=10 />
+</defs>
+<g><use href="#g" x=10 y=10 /></g>
+<use href="#r" x=100 y=10 fill=green />
+<use href="#c2" x=150 y=10 />
+<use href="#c3" x=200 y=10 fill=navy style="fill: maroon" />
+<g><rect class=b x=250 y=10 width=30 height=30 /></g>
+</svg>
+<script>
+const u = document.querySelector('use');
+const out = [u.childNodes.length, u.firstChild, u.shadowRoot, document.querySelectorAll('rect').length, document.querySelectorAll('use rect').length, u.children.length, u.innerHTML === '', document.elementFromPoint(25, 25)?.nodeName, document.elementFromPoint(115, 25)?.nodeName];
+window.result = out.join(' ');
+
+</script>

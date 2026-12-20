@@ -1,0 +1,18 @@
+rect: a
+empty: root
+padding: root
+rotated in: b
+rotated corner out: root
+circle in: c
+circle bbox corner: root
+stroke: p
+unfilled middle: root
+pointer-events none: under
+hidden: root
+inner: ic
+inner clipped: root
+use: u
+text: t
+tspan: ts
+line: l
+line off: root

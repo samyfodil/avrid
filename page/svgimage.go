@@ -92,7 +92,7 @@ func (si *svgImages) load(b []byte, a, scratch *pagemem.Arena) dom.Ref {
 	if root == 0 {
 		return 0
 	}
-	svgUses(d, scratch)
+	copies := svgUses(d, scratch)
 	si.sheet.Init(scratch, css.Media{Width: float64(si.env.Width), Height: float64(si.env.Height)}, style.Props)
 	for n := root; n != 0; n = nextNode(d, n, root) {
 		if d.Kind(n) == dom.KindElement && d.Tag(n) == dom.TagStyle {
@@ -102,7 +102,7 @@ func (si *svgImages) load(b []byte, a, scratch *pagemem.Arena) dom.Ref {
 	}
 	// It sees the page's viewport and time, not what the page keeps of
 	// its own elements and styles.
-	env := style.Env{Author: &si.sheet, Width: si.env.Width, Height: si.env.Height, Builtin: si.env.Builtin, Time: si.env.Time}
+	env := style.Env{Author: &si.sheet, Width: si.env.Width, Height: si.env.Height, Builtin: si.env.Builtin, Time: si.env.Time, Copies: copies}
 	si.styler.Compute(d, a, scratch, env)
 	si.sheet = css.Sheet{}
 	return root

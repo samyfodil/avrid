@@ -274,6 +274,8 @@ type Page struct {
 	useClones pagemem.Vec[useClone]
 	usesAt    uint64
 	useArena  pagemem.Arena
+	useCopies pagemem.Vec[style.Copy] // the elements of the copies and those they copy, sorted
+	usesIn    bool                    // the copies are in the tree
 	onCollect func(dead []uint32)
 	// onNavigate takes the URL a link the user follows, or a form that
 	// gets, goes to, the target it names and the link or submitter.
@@ -868,6 +870,7 @@ func (p *Page) restyle(only bool) *styled {
 	if p.live || p.view {
 		docSel = p.docSelection()
 	}
+	p.attachUses(true)
 	doc.Flatten(&p.flatArena)
 	p.generated = true
 
@@ -876,6 +879,7 @@ func (p *Page) restyle(only bool) *styled {
 		p.sheetArena.Release(p.sheetMark)
 	}
 	env := styleEnv(&p.sheet, opt)
+	env.Copies = p.useCopies.Slice()
 	if p.fontsKey != p.sheetKey || opt.cache == nil {
 		p.families, p.faces = p.webFonts(scratch)
 		p.fontsKey = p.sheetKey
@@ -1284,6 +1288,7 @@ func (p *Page) ungenerate() {
 	if p.generated {
 		style.Ungenerate(p.doc)
 		p.doc.Unflatten()
+		p.detachUses()
 		p.flatArena.Reset()
 		p.generated = false
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/style"
 )
 
 // Limits on <use> instances: how deep they nest and how many nodes they
@@ -23,18 +24,28 @@ type useItem struct {
 // svgUses gives each SVG <use> element a copy of the element it references
 // as its content, the way its shadow tree would be: styled from the <use>,
 // it inherits the <use>'s properties. Copies of <use> elements are given
-// theirs in turn, up to maxUseDepth.
-func svgUses(d *dom.Document, scratch *pagemem.Arena) {
+// theirs in turn, up to maxUseDepth. It returns the elements of the
+// copies with those they copy, as style.Env takes them.
+func svgUses(d *dom.Document, scratch *pagemem.Arena) []style.Copy {
 	var t useTable
-	if t.build(d, scratch) {
-		t.clone(d, scratch, t.uses.Slice(), nil)
+	if !t.build(d, scratch) {
+		return nil
 	}
+	t.copies = pagemem.NewVec[style.Copy](scratch, 16)
+	t.clone(d, scratch, t.uses.Slice(), nil)
+	return sortCopies(t.copies.Slice())
+}
+
+func sortCopies(cs []style.Copy) []style.Copy {
+	slices.SortFunc(cs, func(a, b style.Copy) int { return cmp.Compare(a.Node, b.Node) })
+	return cs
 }
 
 // useTable is a document's <use> elements and its elements found by id.
 type useTable struct {
-	uses  pagemem.Vec[dom.Ref]
-	slots []dom.Ref
+	uses   pagemem.Vec[dom.Ref]
+	slots  []dom.Ref
+	copies pagemem.Vec[style.Copy] // the elements copied, if made
 }
 
 // build finds the document's <use> elements, not looking inside them, and
@@ -99,7 +110,7 @@ func (t *useTable) target(d *dom.Document, u dom.Ref) dom.Ref {
 	size := uint32(len(t.slots))
 	for i := idHash(id) & (size - 1); t.slots[i] != 0; i = (i + 1) & (size - 1) {
 		if v, _ := d.Attr(t.slots[i], "id"); string(v) == string(id) {
-			if d.NS(t.slots[i]) != dom.NSSVG || contains(d, t.slots[i], u) {
+			if !copied(d, t.slots[i]) || contains(d, t.slots[i], u) {
 				return 0
 			}
 			return t.slots[i]
@@ -122,7 +133,7 @@ func (t *useTable) clone(d *dom.Document, scratch *pagemem.Arena, uses []dom.Ref
 		if target == 0 {
 			continue
 		}
-		added = cloneInto(d, target, u.n, &queue, u.depth+1, added, 0)
+		added = cloneInto(d, target, u.n, &queue, u.depth+1, added, 0, &t.copies)
 		if made != nil && u.depth == 0 {
 			made(u.n, target, d.LastChild(u.n))
 		}
@@ -132,7 +143,9 @@ func (t *useTable) clone(d *dom.Document, scratch *pagemem.Arena, uses []dom.Ref
 	}
 }
 
-// useClone is the copy of its target a page gave <use> element u.
+// useClone is the copy of its target a page gave <use> element u. It is
+// kept out of the tree, as scripts do not see it, but while the page is
+// styled and laid out.
 type useClone struct {
 	u, root, target dom.Ref
 	sum             uint64 // of the target's subtree when copied
@@ -145,6 +158,7 @@ func (p *Page) refreshUses(scratch *pagemem.Arena) {
 	if !d.HasUses || d.Version() == p.usesAt {
 		return
 	}
+	p.ungenerate()
 	mark := scratch.Mark()
 	defer scratch.Release(mark)
 	var t useTable
@@ -153,47 +167,105 @@ func (p *Page) refreshUses(scratch *pagemem.Arena) {
 	old := p.useClones.Slice()
 	now := pagemem.NewVec[useClone](scratch, len(uses))
 	stale := pagemem.NewVec[dom.Ref](scratch, len(uses))
+	t.copies = pagemem.NewVec[style.Copy](scratch, 16)
+	oldCopies := p.useCopies.Slice()
 	for _, u := range uses {
 		target := t.target(d, u)
+		if target == 0 {
+			continue
+		}
 		var c useClone
 		if i, ok := slices.BinarySearchFunc(old, u, func(c useClone, u dom.Ref) int { return cmp.Compare(c.u, u) }); ok {
 			c = old[i]
 		}
-		has := c.root != 0 && d.Parent(c.root) == u
-		if target == 0 {
-			if has {
-				d.Remove(c.root)
+		sum := subtreeSum(d, target)
+		if c.root != 0 && c.target == target && c.sum == sum {
+			now.Push(c)
+			for k := c.root; k != 0; k = nextNode(d, k, c.root) {
+				if i, ok := slices.BinarySearchFunc(oldCopies, k, func(c style.Copy, n dom.Ref) int { return cmp.Compare(c.Node, n) }); ok {
+					t.copies.Push(oldCopies[i])
+				}
 			}
 			continue
-		}
-		sum := subtreeSum(d, target)
-		if has && c.target == target && c.sum == sum {
-			now.Push(c)
-			continue
-		}
-		if has {
-			d.Remove(c.root)
 		}
 		now.Push(useClone{u: u, target: target, sum: sum})
 		stale.Push(u)
 	}
+	recs := now.Slice()
 	if stale.Len() > 0 {
-		recs := now.Slice()
 		t.clone(d, scratch, stale.Slice(), func(u, target, root dom.Ref) {
 			for i := range recs {
 				if recs[i].u == u {
 					recs[i].root = root
+					d.Remove(root)
 					break
 				}
 			}
 		})
 	}
-	recs := now.Slice()
 	slices.SortFunc(recs, func(a, b useClone) int { return cmp.Compare(a.u, b.u) })
 	p.useArena.Reset()
 	p.useClones = pagemem.NewVec[useClone](&p.useArena, len(recs))
 	p.useClones.AppendSlice(recs)
+	copies := sortCopies(t.copies.Slice())
+	p.useCopies = pagemem.NewVec[style.Copy](&p.useArena, len(copies))
+	p.useCopies.AppendSlice(copies)
 	p.usesAt = d.Version()
+}
+
+// attachUses puts the copies of the <use> elements in the tree, each in
+// its element; unstyled with fresh, as the page is styled.
+func (p *Page) attachUses(fresh bool) {
+	d := p.doc
+	if p.useClones.Len() == 0 || p.usesIn {
+		return
+	}
+	d.Hold(true)
+	defer d.Hold(false)
+	for _, c := range p.useClones.Slice() {
+		if c.root == 0 {
+			continue
+		}
+		for k := c.root; fresh && k != 0; k = nextNode(d, k, c.root) {
+			d.SetAux(k, 0)
+		}
+		d.Append(c.u, c.root)
+	}
+	p.usesIn = true
+}
+
+// detachUses takes the copies attachUses put in the tree out again.
+func (p *Page) detachUses() {
+	if !p.usesIn {
+		return
+	}
+	d := p.doc
+	d.Hold(true)
+	defer d.Hold(false)
+	for _, c := range p.useClones.Slice() {
+		if c.root != 0 {
+			d.Remove(c.root)
+		}
+	}
+	p.usesIn = false
+}
+
+// useHost is the <use> element whose copy n is in, n if it is in none.
+func (p *Page) useHost(n dom.Ref) dom.Ref {
+	if p.useClones.Len() == 0 {
+		return n
+	}
+	d := p.doc
+	top := n
+	for t := d.Parent(top); t != 0; t = d.Parent(top) {
+		top = t
+	}
+	for _, c := range p.useClones.Slice() {
+		if c.root == top {
+			return c.u
+		}
+	}
+	return n
 }
 
 // subtreeSum is a hash of element n's subtree as cloneInto copies it.
@@ -238,6 +310,21 @@ func subtreeSum(d *dom.Document, n dom.Ref) uint64 {
 	return h
 }
 
+// copied reports whether element n is one a <use> element's copy has,
+// as SVGUseElement's IsDisallowedElement allows them: the copy leaves out
+// the others and their subtrees.
+func copied(d *dom.Document, n dom.Ref) bool {
+	if d.NS(n) != dom.NSSVG {
+		return false
+	}
+	switch string(d.Name(n)) {
+	case "a", "circle", "desc", "ellipse", "g", "image", "line", "metadata", "path", "polygon", "polyline",
+		"rect", "svg", "switch", "symbol", "text", "textPath", "title", "tspan", "use":
+		return true
+	}
+	return false
+}
+
 func isUse(d *dom.Document, n dom.Ref) bool {
 	return d.NS(n) == dom.NSSVG && string(d.Name(n)) == "use"
 }
@@ -255,7 +342,8 @@ func nextSkip(d *dom.Document, n, root dom.Ref) dom.Ref {
 
 // cloneInto appends a deep copy of n to parent, queueing the <use>
 // elements in it at depth, and returns the count of nodes added so far.
-func cloneInto(d *dom.Document, n, parent dom.Ref, uses *pagemem.Vec[useItem], depth int32, added, level int) int {
+// It notes in copies, if made, the element each element it makes copies.
+func cloneInto(d *dom.Document, n, parent dom.Ref, uses *pagemem.Vec[useItem], depth int32, added, level int, copies *pagemem.Vec[style.Copy]) int {
 	if added >= maxUseNodes || level > 64 {
 		return added
 	}
@@ -264,12 +352,18 @@ func cloneInto(d *dom.Document, n, parent dom.Ref, uses *pagemem.Vec[useItem], d
 		d.AppendNewText(parent, d.Data(n))
 		return added + 1
 	case dom.KindElement:
+		if !copied(d, n) {
+			return added
+		}
 	default:
 		return added
 	}
 	c := d.Clone(n)
 	d.Append(parent, c)
 	added++
+	if copies.Cap() > 0 {
+		copies.Push(style.Copy{Node: c, Of: n})
+	}
 	if d.NS(c) == dom.NSSVG && string(d.Name(c)) == "use" {
 		if depth < maxUseDepth {
 			uses.Push(useItem{n: c, depth: depth})
@@ -277,7 +371,7 @@ func cloneInto(d *dom.Document, n, parent dom.Ref, uses *pagemem.Vec[useItem], d
 		return added
 	}
 	for k := d.FirstChild(n); k != 0; k = d.Next(k) {
-		added = cloneInto(d, k, c, uses, depth, added, level+1)
+		added = cloneInto(d, k, c, uses, depth, added, level+1, copies)
 	}
 	return added
 }

@@ -1,6 +1,7 @@
 package style
 
 import (
+	"cmp"
 	"hash/maphash"
 	"math"
 	"slices"
@@ -10,6 +11,10 @@ import (
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/pagemem"
 )
+
+// Copy is an element of the copy an SVG <use> element shows, and the
+// element it copies.
+type Copy struct{ Node, Of dom.Ref }
 
 // Env is what a page's styles depend on besides its document.
 type Env struct {
@@ -55,6 +60,10 @@ type Env struct {
 	// Scripting is set for a document whose scripts run, whose noscript
 	// elements then generate no boxes.
 	Scripting bool
+	// Copies are the elements of the copies SVG <use> elements show, each
+	// with the element it copies, which it matches selectors as; sorted
+	// by Node.
+	Copies []Copy
 	// Retain keeps what finds the styles made in the arena for the next
 	// Compute retaining them, of the same document in the same
 	// environment: with the arena not reset since, it gives an element
@@ -219,6 +228,7 @@ type computer struct {
 	xtable                      pagemem.Vec[pagemem.Ref]
 	xcount                      int
 	bloom                       pagemem.Vec[uint32]
+	copied                      bool // the element matched is the original of a <use> copy
 
 	mc        *MatchCache
 	subject   dom.Ref // the element match is matching
@@ -1673,6 +1683,12 @@ func wordBytes(w []uint64) []byte {
 // match collects the rules matching n, sorted into cascade order.
 func (c *computer) match(n dom.Ref) {
 	c.matched.Truncate(0)
+	c.copied = false
+	if cs := c.env.Copies; len(cs) > 0 {
+		if i, ok := slices.BinarySearchFunc(cs, n, func(c Copy, n dom.Ref) int { return cmp.Compare(c.Node, n) }); ok {
+			n, c.copied = cs[i].Of, true
+		}
+	}
 	if c.mc != nil {
 		if s := c.mc.find(n); s != nil {
 			c.matched.AppendSlice(c.mc.ms.Slice()[s.from : s.from+s.count])
@@ -1733,6 +1749,10 @@ func (c *computer) context(t uint32) uint8 {
 func (c *computer) matchSheet(sh *css.Sheet, m *css.Matcher, origin uint8, n dom.Ref) {
 	d := c.doc
 	bloom := c.bloom.Slice()
+	if c.copied {
+		// The filter holds the ancestors of the copy, not of n.
+		bloom = nil
+	}
 	try := func(list []css.Entry) {
 		rules := sh.Rules.Slice()
 		layers := sh.Layers.Slice()

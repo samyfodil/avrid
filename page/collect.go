@@ -159,6 +159,11 @@ func (p *Page) Collect() {
 	p.internalsRefs = forwardKeys(p.internalsRefs, fwd)
 	p.faceStates = forwardKeys(p.faceStates, fwd)
 	p.styler.Forward(fwd)
+	// The copies of <use> elements are out of the tree: they are made
+	// again.
+	p.useClones.Truncate(0)
+	p.useCopies.Truncate(0)
+	p.usesAt = 0
 	p.docArena, p.docSpare = p.docSpare, p.docArena
 	p.docSpare.Reset()
 	p.scratch.Reset()

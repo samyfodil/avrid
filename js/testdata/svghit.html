@@ -1,0 +1,39 @@
+<!doctype html><style>body { margin: 0; font: 16px sans-serif } svg { display: block }</style>
+<svg id=root width=300 height=200 viewBox="0 0 150 100" style="border: 3px solid; padding: 5px 7px">
+<rect id=a x=5 y=5 width=20 height=20 />
+<g id=g transform="rotate(30 50 15)"><rect id=b x=40 y=5 width=20 height=20 fill=teal /></g>
+<circle id=c cx=85 cy=15 r=10 />
+<path id=p d="M100 5h20v20h-20z" fill=none stroke=red stroke-width=4 />
+<rect id=under x=5 y=35 width=20 height=20 /><rect id=over x=5 y=35 width=20 height=20 style="pointer-events: none" fill=red />
+<rect id=hid x=35 y=35 width=20 height=20 visibility=hidden />
+<svg id=inner x=65 y=35 width=20 height=20 viewBox="0 0 10 10"><circle id=ic cx=5 cy=5 r=8 /></svg>
+<defs><g id=sym><rect id=sr width=10 height=10 /></g></defs>
+<use id=u href="#sym" x=100 y=35 />
+<text id=t x=5 y=90 font-size=12>Hi<tspan id=ts fill=blue>there</tspan></text>
+<line id=l x1=90 y1=70 x2=140 y2=70 stroke=black stroke-width=6 />
+</svg>
+<script>
+const out = [];
+const at = (name, x, y) => { const e = document.elementFromPoint(x, y); out.push(name + ': ' + (e ? e.id || e.nodeName : 'null')); };
+// root user unit = 2px, content origin (3 + 7, 3 + 5) = (10, 8).
+const u = (x, y) => [10 + 2 * x, 8 + 2 * y];
+at('rect', ...u(15, 15));
+at('empty', ...u(30, 30));
+at('padding', 5, 5);
+at('rotated in', ...u(50, 15));
+at('rotated corner out', ...u(41, 6));
+at('circle in', ...u(85, 15));
+at('circle bbox corner', ...u(76, 6));
+at('stroke', ...u(100, 15));
+at('unfilled middle', ...u(110, 15));
+at('pointer-events none', ...u(15, 45));
+at('hidden', ...u(45, 45));
+at('inner', ...u(75, 45));
+at('inner clipped', ...u(64, 34));
+at('use', ...u(105, 40));
+at('text', ...u(7, 87));
+at('tspan', ...u(25, 87));
+at('line', ...u(110, 70));
+at('line off', ...u(110, 74));
+window.result = out.join('\n');
+</script>

@@ -65,6 +65,9 @@ func (n Node) measure(f func(m *layout.SVGMeasure, vw, vh float32)) {
 	vw, vh := n.svgViewport()
 	mark := p.scratch.Mark()
 	defer p.scratch.Release(mark)
+	// What <use> elements show is measured with them.
+	p.attachUses(false)
+	defer p.detachUses()
 	f(layout.NewSVGMeasure(p.doc, p.fc, &p.shaping.res, &p.scratch), vw, vh)
 }
 
