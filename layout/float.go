@@ -258,47 +258,76 @@ func (e *engine) placeFloat(fb floatBox, cx, cw, y float32) {
 // float bottoms below it.
 func (e *engine) avoidFloats(n dom.Ref, s *style.Style, cx, cw, y float32) (ncx, ncw, floor float32) {
 	ml, mr := s.Margin[style.Left], s.Margin[style.Right]
-	need := float32(0)
+	// need is the border box's width in a containing block w wide where
+	// that is known before the box is laid out: a block's auto width fills
+	// it, borders and padding included, which Blink's BlockLayoutAlgorithm::
+	// LayoutNewFormattingContext fits beside the floats too.
+	fixed, fill := float32(-1), false
 	if w := specWidth(s, cw); w != style.Auto {
-		need = clampWidth(s, w, cw) + hExtra(s)
+		fixed = clampWidth(s, w, cw) + hExtra(s)
 	} else if e.isReplaced(n) {
 		w, _ := e.replacedSize(n, s, cw)
-		need = w + hExtra(s)
+		fixed = w + hExtra(s)
+	} else {
+		fill = s.Display != style.DisplayTable && s.Flags&style.FitContent == 0 &&
+			(s.Ext == 0 || e.ratioAutoWidth(n, s, e.specHeight(s)) == style.Auto)
 	}
-	// For floats leaving [lo, hi) free: the containing block narrowed so
-	// the border box clears them, where a margin may overlap a float; and
-	// the room the border box has, where a margin at the containing block's
-	// start is kept and a positive one at its end is dropped, as in an
-	// over-constrained width.
+	need := func(w float32) float32 {
+		switch {
+		case fixed >= 0:
+			return fixed
+		case fill:
+			return clampWidth(s, max(w-ml-mr-hExtra(s), 0), w) + hExtra(s)
+		}
+		return hExtra(s)
+	}
+	// For floats leaving [lo, hi) free, as Blink's BlockLayoutAlgorithm::
+	// LayoutNewFormattingContext has it: the containing block that gives
+	// the box its width and place, [l, r) the room its border box has, and
+	// [x0, x1) the span it must fit in. Beside floats a margin may overlap
+	// them, a negative one counting as 0; the box must not reach into a
+	// float's side nor be wider than the space between them.
 	rtl := e.parentRTL(n)
-	narrow := func(lo, hi float32) (left, w, x0, x1 float32) {
-		left, right := cx, cx+cw
-		if lo > cx+ml {
-			left = lo - ml
+	narrow := func(lo, hi float32) (left, w, l, r, x0, x1 float32) {
+		lo, hi = max(lo, cx), min(hi, cx+cw)
+		fl, fr := lo > cx, hi < cx+cw
+		l, r = cx+ml, cx+cw-mr
+		x0, x1 = negInf, posInf
+		if fl || fr {
+			l, r = max(lo, cx+max(ml, 0)), min(hi, cx+cw-max(mr, 0))
+			if rtl {
+				x0, x1 = r-(hi-lo), r
+				if fl {
+					x0 = lo
+				}
+			} else {
+				x0, x1 = l, l+(hi-lo)
+				if fr {
+					x1 = hi
+				}
+			}
 		}
-		if hi < cx+cw-mr {
-			right = hi + mr
-		}
+		w = max(max(r-l, 0)+ml+mr, 0)
 		if rtl {
-			return left, max(right-left, 0), max(lo, cx+min(ml, 0)), min(hi, cx+cw-mr)
+			return r + mr - w, w, l, r, x0, x1
 		}
-		return left, max(right-left, 0), max(lo, cx+ml), min(hi, cx+cw-min(mr, 0))
+		return l - ml, w, l, r, x0, x1
 	}
 	floor = negInf
 	for {
 		lo, hi, narrowed := e.fcSpace(y, 0)
 		for {
-			left, w, x0, x1 := narrow(lo, hi)
+			left, w, l, r, x0, x1 := narrow(lo, hi)
 			// A box measured dry is fitted at its top only, so measuring
 			// boxes nested in it doesn't multiply.
 			end := float32(posInf)
 			if !e.dry {
-				end = e.narrowsAt(y, x0, x1)
+				end = e.narrowsAt(y, l, r)
 			}
 			if !narrowed && end == posInf {
 				return cx, cw, floor
 			}
-			if x0+need > x1+0.01 {
+			if x0+need(w) > x1+0.01 {
 				break
 			}
 			if end == posInf && s.Display != style.DisplayTable {
@@ -321,7 +350,7 @@ func (e *engine) avoidFloats(n dom.Ref, s *style.Style, cx, cw, y float32) (ncx,
 		ny := e.nextBottom(y)
 		if ny <= y {
 			lo, hi, _ := e.fcSpace(y, 0)
-			left, w, _, _ := narrow(lo, hi)
+			left, w, _, _, _, _ := narrow(lo, hi)
 			return left, w, floor
 		}
 		y, floor = ny, ny

@@ -1,4 +1,4 @@
-package page
+package page_test
 
 import (
 	"bufio"
@@ -18,9 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/html"
+	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/pagemem"
 )
 
@@ -254,7 +257,7 @@ func wptParse(rel string) (*wptDoc, []byte, error) {
 	}
 	doc := &wptDoc{}
 	var fuzzy []string
-	for n := d.FirstChild(d.Root); n != 0; n = next(d, n) {
+	for n := d.FirstChild(d.Root); n != 0; n = wptNext(d, n) {
 		switch {
 		case d.IsHTML(n, dom.TagLink):
 			href, ok := wptResolve(rel, attr(n, "href"))
@@ -386,7 +389,7 @@ func wptFile(rel string) string {
 }
 
 // wptResources serves http://wpt.test/<path> from testdata/wpt/<path>.
-func wptResources(u string, _ Kind) ([]byte, error) {
+func wptResources(u string, _ page.Kind) ([]byte, error) {
 	if !strings.HasPrefix(u, wptOrigin) || strings.Contains(u, "..") {
 		return nil, fmt.Errorf("refused %q", u)
 	}
@@ -401,24 +404,69 @@ func wptResources(u string, _ Kind) ([]byte, error) {
 	return os.ReadFile(wptFile(rel))
 }
 
-// wptRender renders a vendored page into an 800x600 viewport image.
+// wptRender renders a vendored page into an 800x600 viewport image. A page
+// with scripts runs them, and is drawn as a WPT runner screenshots it:
+// after its load event, once it has no reftest-wait class and no fetch is
+// unanswered, two animation frames later.
 func wptRender(rel string) (*image.RGBA, error) {
 	src, err := wptSource(rel)
 	if err != nil {
 		return nil, err
 	}
-	p, err := Load(src, Options{
+	opt := page.Options{
 		Width: wptWidth, Height: wptHeight, MinHeight: wptHeight, MaxHeight: wptHeight,
 		BaseURL: wptOrigin + rel, Resources: wptResources, GrayText: true,
-	})
+	}
+	if !wptScripted.Match(src) {
+		p, err := page.Load(src, opt)
+		if err != nil {
+			return nil, err
+		}
+		defer p.Close()
+		return wptCopy(p.Image()), nil
+	}
+	r, err := js.Open(src, opt, js.Options{})
 	if err != nil {
 		return nil, err
 	}
-	defer p.Close()
-	got := p.Image()
+	defer r.Close()
+	if err := r.Load(); err != nil {
+		return nil, err
+	}
+	const frame = 16 * time.Millisecond
+	after := -1
+	for range 5 * time.Second / frame {
+		r.Advance(frame)
+		if err := r.Frame(); err != nil {
+			return nil, err
+		}
+		if after < 0 && r.Loaded() && !r.Fetching() && !wptWaiting(r.Page()) {
+			after = 2
+		}
+		if after == 0 {
+			break
+		}
+		if after > 0 {
+			after--
+		}
+	}
+	return wptCopy(r.Page().Image()), nil
+}
+
+var wptScripted = regexp.MustCompile(`(?i)<script\b`)
+
+// wptWaiting reports whether the root element of p's document still has
+// the reftest-wait class.
+func wptWaiting(p *page.Page) bool {
+	c, _ := p.DocumentElement().Attr("class")
+	return slices.Contains(strings.Fields(c), "reftest-wait")
+}
+
+// wptCopy copies img out of page memory, which Close frees.
+func wptCopy(got *image.RGBA) *image.RGBA {
 	img := image.NewRGBA(got.Rect)
-	copy(img.Pix, got.Pix) // got is page memory, freed by Close
-	return img, nil
+	copy(img.Pix, got.Pix)
+	return img
 }
 
 // wptCompare returns the largest per-channel difference and the number of
@@ -574,4 +622,17 @@ func wptWriteExpectations(t *testing.T, exp map[string]string) {
 	if err := os.WriteFile(wptExpectations, []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// wptNext is the node after n in tree order.
+func wptNext(d *dom.Document, n dom.Ref) dom.Ref {
+	if c := d.FirstChild(n); c != 0 {
+		return c
+	}
+	for ; n != 0; n = d.Parent(n) {
+		if s := d.Next(n); s != 0 {
+			return s
+		}
+	}
+	return 0
 }

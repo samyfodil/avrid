@@ -345,8 +345,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   frame, since such a frame's document is loaded again for each paint.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them
   ([html-parity.md](html-parity.md)).
-- The WPT reftest runner renders tests without running their scripts; 74 of its 130 failures are
-  tests that change the page from script.
+- 20 of the WPT reftests that change the page from script, which Chrome passes, fail: avrid does
+  not yet lay out or draw again what they change as Chrome does.
 
 ### Desktop apps
 
