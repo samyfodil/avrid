@@ -18,9 +18,7 @@ css/CSS2/floats/floats-wrap-bfc-with-margin-007.tentative.html  # Chrome fails i
 css/CSS2/floats/floats-wrap-bfc-with-margin-008.tentative.html  # Chrome fails it too: avrid renders it as Chrome does
 css/CSS2/floats/floats-wrap-bfc-with-margin-009.tentative.html  # Chrome fails it too: avrid renders it as Chrome does
 css/CSS2/positioning/position-relative-035.xht  # Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text"
-css/CSS2/zindex/z-index-020.html  # Chrome fails it too
 css/css-cascade/all-prop-initial-visited.html  # :visited never matches (no history)
-css/css-display/display-flow-root-dynamic.html  # Chrome fails it too
 css/css-position/change-insets-inside-strict-containment-nested.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-position/containing-block-change-button.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-position/position-absolute-center-001.html  # the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3)
@@ -32,16 +30,6 @@ css/css-position/position-absolute-in-inline-007b.html  # an absolute box in an 
 css/css-position/position-absolute-in-inline-008b.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-position/position-absolute-in-inline-009.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-position/position-absolute-in-inline-010.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
-css/css-position/static-position/top-layer-box-uses-icb-htb-ltr.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-htb-rtl.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-slr-ltr.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-slr-rtl.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-srl-ltr.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-srl-rtl.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-vlr-ltr.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-vlr-rtl.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-vrl-ltr.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-position/static-position/top-layer-box-uses-icb-vrl-rtl.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-sizing/aspect-ratio/block-aspect-ratio-011.html  # overflow: auto never shows scroll bars
 css/css-sizing/aspect-ratio/block-aspect-ratio-024.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-sizing/aspect-ratio/block-aspect-ratio-028.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does

@@ -372,9 +372,13 @@ func (e *engine) turnedBlock(n dom.Ref, s *style.Style, cx, cw, y float32, st *s
 	}
 	w, h, _ := e.turnedBox(n, s, kindAtomic, f)
 	dx := boxOffset(s, e.parentAlign(n), cw, w, 0, 0)
-	if n == e.root && turnOf(e.rootWM) == style.TurnCW {
-		// The initial containing block's lines start at its right.
-		dx = cw - w
+	if n == e.root {
+		// The initial containing block's blocks start at its left or right
+		// side, as its writing mode has it, whatever its direction.
+		dx = 0
+		if style.PhysSide(style.Top, e.rootWM, false) == style.Right {
+			dx = cw - w
+		}
 	}
 	e.list.translate(c0, e.list.Cmds.Len(), snap(cx+dx), snap(y-s.Margin[style.Top]))
 	st.add(s.Margin[style.Bottom])

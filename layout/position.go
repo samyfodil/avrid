@@ -758,6 +758,20 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	defer func(was bool) { e.colOOF = was }(e.colOOF)
 	e.colOOF = oof
 	sx, sy := e.markPos(p.mark)
+	bottom := false
+	if p.top {
+		// A box in the top layer has the initial containing block for its
+		// static-position rectangle (CSS Position 3): its static position
+		// is the block-start, inline-start corner of the root's writing
+		// mode.
+		wm := e.rootWM
+		p.rtl = style.PhysSide(style.Left, wm, p.rtl) == style.Right || style.PhysSide(style.Top, wm, p.rtl) == style.Right
+		bottom = style.PhysSide(style.Left, wm, e.parentRTL(n)) == style.Bottom
+		sx, sy = cbx, cby
+		if p.rtl {
+			sx = cbx + cbw
+		}
+	}
 	if e.pinning {
 		// Only the boxes placed in the viewport itself are pinned to it.
 		e.pinning = false
@@ -847,6 +861,8 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	}
 	solveY := func(bh float32) float32 {
 		switch {
+		case ta && ba && bottom:
+			return cby + cbh - mb - bh
 		case ta && ba:
 			return sy + mt
 		case ta:
