@@ -79,3 +79,8 @@ func TestAtomicPositionedChrome(t *testing.T) { shapesChrome(t, "atomicpos") }
 // in its row's height, only their static positions moving with its
 // content.
 func TestCellAlignChrome(t *testing.T) { shapesChrome(t, "cellalign") }
+
+// TestFieldBidiChrome checks text fields whose values the bidi algorithm
+// splits into runs of both directions against Chrome's pixels: each run
+// is drawn in its direction, the runs in visual order.
+func TestFieldBidiChrome(t *testing.T) { shapesChrome(t, "fieldbidi") }

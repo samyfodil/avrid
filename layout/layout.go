@@ -239,6 +239,8 @@ type engine struct {
 	gsizes                         pagemem.Vec[gridSized]
 	vline                          pagemem.Vec[frag] // a reordered line
 	bunits                         pagemem.Vec[bidiUnit]
+	funits                         pagemem.Vec[bidiUnit] // a text field's value's units
+	fspans                         pagemem.Vec[fieldSpan]
 	bseq                           pagemem.Vec[bidiUnit] // an isolating run sequence's units
 	bidx                           pagemem.Vec[int32]    // their indices in bunits
 	bopen                          pagemem.Vec[int32]    // the inline boxes open around a paragraph's units

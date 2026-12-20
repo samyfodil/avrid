@@ -2,8 +2,10 @@ package layout
 
 import (
 	"math"
+	"slices"
 	"unicode/utf8"
 
+	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/style"
 )
 
@@ -46,6 +48,99 @@ func fieldRun(t []byte, rtl bool) (rtlRun, ends, ok bool) {
 		return false, true, true
 	}
 	return false, false, false
+}
+
+// fieldSpan is a run of a text field's value the bidi algorithm makes:
+// its bytes [lo, hi) at a level.
+type fieldSpan struct {
+	lo, hi uint32
+	level  uint8
+}
+
+// fieldSpans is text field value t, in a field of direction rtl, split
+// into the runs the bidi algorithm makes of it, in visual order (rules
+// W1 to L2), or nil if it has explicit formatting characters.
+func (e *engine) fieldSpans(t []byte, rtl bool) []fieldSpan {
+	if len(t) >= 1<<16 {
+		return nil
+	}
+	if e.funits.Cap() == 0 {
+		e.funits = pagemem.NewVec[bidiUnit](e.scratch, 64)
+		e.fspans = pagemem.NewVec[fieldSpan](e.scratch, 8)
+	}
+	if e.bidx.Cap() == 0 {
+		e.bidx = pagemem.NewVec[int32](e.scratch, 64)
+		e.bseq = pagemem.NewVec[bidiUnit](e.scratch, 64)
+	}
+	para := uint8(0)
+	if rtl {
+		para = 1
+	}
+	e.funits.Truncate(0)
+	for off := 0; off < len(t); {
+		r, n := utf8.DecodeRune(t[off:])
+		if r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+			return nil
+		}
+		c := bidiClass(r)
+		e.funits.Push(bidiUnit{off: uint16(off), n: uint16(n), typ: c, orig: c, level: para, x: para, br: bracket(r), pair: -1, match: -1})
+		off += n
+	}
+	u := e.funits.Slice()
+	e.resolvePara(u, para)
+	lineLevels(u, para)
+	e.fspans.Truncate(0)
+	top, odd := uint8(0), uint8(0xff)
+	for i := 0; i < len(u); {
+		j := i + 1
+		for j < len(u) && u[j].level == u[i].level {
+			j++
+		}
+		hi := uint32(len(t))
+		if j < len(u) {
+			hi = uint32(u[j].off)
+		}
+		l := u[i].level
+		e.fspans.Push(fieldSpan{uint32(u[i].off), hi, l})
+		top = max(top, l)
+		if l&1 != 0 {
+			odd = min(odd, l)
+		}
+		i = j
+	}
+	sp := e.fspans.Slice()
+	for l := top; l >= odd && l > 0; l-- {
+		for i := 0; i < len(sp); {
+			if sp[i].level < l {
+				i++
+				continue
+			}
+			j := i
+			for j < len(sp) && sp[j].level >= l {
+				j++
+			}
+			slices.Reverse(sp[i:j])
+			i = j
+		}
+	}
+	return sp
+}
+
+// fieldRuns draws text field value t, styled s, in runs sp, as
+// fieldSpans gives them, from content box x, cw wide, on baseline b: each
+// run as wide as its text in LayoutUnits rounded up, as Blink sizes its
+// inline items.
+func (e *engine) fieldRuns(t []byte, sp []fieldSpan, s *style.Style, x, cw, b float32) {
+	var w float32
+	for _, r := range sp {
+		w += ceil64(e.measureDir(t[r.lo:r.hi], s, 0, r.level&1 != 0))
+	}
+	x += fieldAlign(s, cw, ceil64(w))
+	for _, r := range sp {
+		rtl := r.level&1 != 0
+		e.textDir(t[r.lo:r.hi], s, x, b, rtl, 0)
+		x += ceil64(e.measureDir(t[r.lo:r.hi], s, 0, rtl))
+	}
 }
 
 // fieldAlign is where a text field's line of text w wide, in

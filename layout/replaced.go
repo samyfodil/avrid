@@ -713,8 +713,14 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		if typ == "password" && e.hasValue(n) {
 			cls = d.Value(n)
 		}
-		rtlRun, _, _ := fieldRun(cls, ts.RTL())
+		rtlRun, _, one := fieldRun(cls, ts.RTL())
 		line := func() {
+			if typ != "password" && (!one || ts.RTL()) {
+				if sp := e.fieldSpans(text, ts.RTL()); len(sp) > 1 {
+					e.fieldRuns(text, sp, &ts, ex, ew, b)
+					return
+				}
+			}
 			e.textDir(text, &ts, ex+fieldAlign(&ts, ew, ceil64(e.measure(text, &ts))), b, rtlRun, 0)
 		}
 		switch {

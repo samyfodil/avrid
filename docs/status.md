@@ -325,8 +325,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   accents; and a `<select multiple size=1>`, a menu list in Chrome 143, is sized unlike Chrome's.
   A 1px border with 2px rounded corners, as a list box has, draws its corner pixels a level off,
   and a form control at a fractional x can end a pixel short of where Chrome ends it.
-- A text field's value that the bidi algorithm splits into runs of both directions is drawn left
-  to right, its caret placed as in left-to-right text. avrid marks no misspelled words, which
+- A text field's value that the bidi algorithm splits into runs of both directions is drawn in
+  its runs only while the field has no caret or selection; one that has is drawn left to right,
+  its caret placed as in left-to-right text. avrid marks no misspelled words, which
   Chrome underlines in a field the user edits.
 - Canvas text and the labels of buttons and selects are shaped whole, where Chrome shapes them
   word by word unless the font's GPOS lookups name the space glyph, so a kerning pair whose
