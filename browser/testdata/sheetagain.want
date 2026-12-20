@@ -1,0 +1,6 @@
+console again /fresh.css #d { --n: 1; }
+console again /nocache.css #d { --n: 2; }
+console again /none.css #d { --n: 2; }
+console again /nostore.css #d { --n: 2; }
+console again /zero.css #d { --n: 2; }
+hits {"/fresh.css":1,"/nocache.css":2,"/none.css":2,"/nostore.css":2,"/zero.css":2}

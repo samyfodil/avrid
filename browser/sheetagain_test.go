@@ -1,0 +1,86 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// TestSheetAgainChrome has a page link five style sheets, each with other
+// cache headers, then once loaded link each again, and compares the
+// sheets the new links get and what the server was asked with Chrome
+// 143's (testdata/sheetagain.want, recorded by zz_loc/sheetagain.mjs):
+// each is fetched again but the one still fresh, which the HTTP cache
+// answers.
+func TestSheetAgainChrome(t *testing.T) {
+	want, err := os.ReadFile("testdata/sheetagain.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := map[string]string{"/nostore.css": "no-store", "/nocache.css": "no-cache", "/none.css": "", "/fresh.css": "max-age=60", "/zero.css": "max-age=0"}
+	urls := []string{"/nostore.css", "/nocache.css", "/none.css", "/fresh.css", "/zero.css"}
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			var links strings.Builder
+			for _, u := range urls {
+				links.WriteString("<link rel=stylesheet href=" + u + ">")
+			}
+			list, _ := json.Marshal(urls)
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><link rel=icon href="data:,">` + links.String() + `<div id=d>x</div>
+<script>onload = () => setTimeout(() => { for (const u of ` + string(list) + `) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = u; l.onload = () => console.log('again', u, l.sheet.cssRules[0].cssText); document.head.append(l); } }, 100);</script>`))
+			return
+		}
+		mu.Lock()
+		hits[r.URL.Path]++
+		n := hits[r.URL.Path]
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/css")
+		if c := cc[r.URL.Path]; c != "" {
+			w.Header().Set("Cache-Control", c)
+		}
+		w.Write([]byte("#d { --n: " + strconv.Itoa(n) + "; }"))
+	}))
+	defer srv.Close()
+	br, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+	c, err := br.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	p.OnConsole(func(m ConsoleMessage) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, "console "+m.Text)
+	})
+	if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(got)
+	h, _ := json.Marshal(hits)
+	got = append(got, "hits "+string(h))
+	if g, w := strings.Join(got, "\n"), strings.TrimSpace(string(want)); g != w {
+		t.Errorf("got\n%s\nwant\n%s", g, w)
+	}
+}

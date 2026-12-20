@@ -227,7 +227,7 @@ func (p *Page) sheetFile(u string, enc charset.Encoding) (string, bool) {
 		return "", false
 	}
 	defer p.scratch.Reset()
-	data, err := load(&p.opt, &p.scratch, u, KindStyle, Initiator{Type: "link"})
+	data, err := load(&p.opt, &p.scratch, u, KindStyle, Initiator{Type: "link", gen: p.opt.sheetGens[u]})
 	if err != nil {
 		return "", false
 	}

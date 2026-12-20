@@ -64,11 +64,14 @@ func (c *resCache) init(a *pagemem.Arena) {
 }
 
 // at is u's entry, added empty if it has none.
-func (c *resCache) at(u string, mode Kind) *resEntry {
+func (c *resCache) at(u string, mode Kind) *resEntry { return c.atGen(u, mode, 0) }
+
+// atGen is at for load gen of u, as a style sheet link has it.
+func (c *resCache) atGen(u string, mode Kind, gen uint32) *resEntry {
 	if 2*(c.n+1) > c.entries.Len() {
 		c.grow()
 	}
-	h := (fnv(unsafe.Slice(unsafe.StringData(u), len(u))) + uint64(mode)*0x9e3779b97f4a7c15) | 1
+	h := entryHash(u, mode, gen)
 	es := c.entries.Slice()
 	mask := uint64(len(es) - 1)
 	for i := h & mask; ; i = (i + 1) & mask {
@@ -80,6 +83,28 @@ func (c *resCache) at(u string, mode Kind) *resEntry {
 			c.n++
 			e.hash = h
 			return e
+		}
+	}
+}
+
+func entryHash(u string, mode Kind, gen uint32) uint64 {
+	return (fnv(unsafe.Slice(unsafe.StringData(u), len(u))) + uint64(mode)*0x9e3779b97f4a7c15 + uint64(gen)*0xc2b2ae3d27d4eb4f) | 1
+}
+
+// fetched reports whether load gen of u, of mode, ended.
+func (c *resCache) fetched(u string, mode Kind, gen uint32) bool {
+	es := c.entries.Slice()
+	if len(es) == 0 {
+		return false
+	}
+	h := entryHash(u, mode, gen)
+	mask := uint64(len(es) - 1)
+	for i := h & mask; ; i = (i + 1) & mask {
+		switch es[i].hash {
+		case h:
+			return es[i].fetched
+		case 0:
+			return false
 		}
 	}
 }
@@ -163,7 +188,7 @@ func CrossOrigin(v string, has bool) Kind {
 // memory.
 func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kind, by Initiator, ref string) ([]byte, error) {
 	mode := kind.Mode()
-	if e := c.at(u, mode); e.fetched {
+	if e := c.atGen(u, mode, by.gen); e.fetched {
 		if e.failed {
 			return nil, errFailed
 		}
@@ -179,7 +204,7 @@ func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kin
 	if end.IsZero() {
 		end = mono.Now()
 	}
-	e := c.at(u, mode)
+	e := c.atGen(u, mode, by.gen)
 	e.fetched, e.end, e.opaque = true, end.UnixNano(), opaque
 	if err != nil {
 		e.failed = true

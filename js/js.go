@@ -1274,6 +1274,7 @@ func (r *Runtime) loadWhenReady(later bool) {
 			r.call(r.timing, r.val("loadEventStart"))
 		}
 		r.page.Window().Dispatch(&page.Event{Type: "load", Trusted: true, TargetDocument: true})
+		r.page.LoadFired()
 		if timed {
 			r.call(r.timing, r.val("loadEventEnd"))
 		}

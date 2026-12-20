@@ -32,6 +32,8 @@ type Initiator struct {
 	// cors is what the element's crossorigin attribute adds to the kind
 	// of what it fetches, and policy what its referrerpolicy does.
 	cors, policy Kind
+	// gen is which load of its URL a style sheet link's is (see sheetGen).
+	gen uint32
 }
 
 // Timed is a resource a page fetched: its URL, what fetched it, and how.

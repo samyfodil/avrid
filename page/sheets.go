@@ -214,7 +214,9 @@ func loadSheet(d *dom.Document, n dom.Ref, sh *css.Sheet, a *pagemem.Arena, opt 
 			o.read = len(o.rules)
 			return true, false
 		}
-		data, err := load(opt, a, s, KindStyle, byElement(d, n, renderBlocking(d, n)))
+		by := byElement(d, n, renderBlocking(d, n))
+		by.gen = opt.sheetGen(n, s, (KindStyle | by.cors).Mode())
+		data, err := load(opt, a, s, KindStyle, by)
 		if err != nil {
 			return false, errors.Is(err, ErrPending)
 		}
@@ -571,6 +573,43 @@ func (n Node) SheetLoaded() error {
 	}
 	defer p.scratch.Reset()
 	md := p.opt.media()
-	_, err = load(&p.opt, &p.scratch, u.String(), KindStyle, byElement(d, r, renderBlocking(d, r) && mediaAttrMatches(d, r, &md, &p.scratch)))
+	by := byElement(d, r, renderBlocking(d, r) && mediaAttrMatches(d, r, &md, &p.scratch))
+	by.gen = p.opt.sheetGen(r, u.String(), (KindStyle | by.cors).Mode())
+	_, err = load(&p.opt, &p.scratch, u.String(), KindStyle, by)
 	return err
+}
+
+// LoadFired notes that the document's load event fired: from then on, a
+// style sheet link of a URL the document loaded loads it again.
+func (p *Page) LoadFired() { p.opt.loadDone = true }
+
+// sheetLoad is the URL a style sheet link loads, and which load of it.
+type sheetLoad struct {
+	url string
+	gen uint32
+}
+
+// sheetGen is which load of url, of mode, style sheet link n's is: the
+// one it had if it has not changed its URL, else the URL's latest, but
+// for a link made after the document's load event fired when that one
+// is fetched, which loads it again. Blink's ResourceFetcher reuses a
+// resource of its document only until then, but for one still loading,
+// and the HTTP cache answers from what it keeps if that is still fresh.
+func (opt *Options) sheetGen(n dom.Ref, url string, mode Kind) uint32 {
+	if l, ok := opt.sheetLoads[n]; ok && l.url == url {
+		return l.gen
+	}
+	g := opt.sheetGens[url]
+	if opt.loadDone && opt.cache != nil && opt.cache.fetched(url, mode, g) {
+		g++
+		if opt.sheetGens == nil {
+			opt.sheetGens = map[string]uint32{}
+		}
+		opt.sheetGens[strings.Clone(url)] = g
+	}
+	if opt.sheetLoads == nil {
+		opt.sheetLoads = map[dom.Ref]sheetLoad{}
+	}
+	opt.sheetLoads[n] = sheetLoad{strings.Clone(url), g}
+	return g
 }
