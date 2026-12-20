@@ -42,11 +42,9 @@ css/css-sizing/aspect-ratio/intrinsic-size-008.html  # its script runs, and avri
 css/css-sizing/aspect-ratio/intrinsic-size-010.html  # min-width and min-height: min-content on a box with aspect-ratio act as auto
 css/css-sizing/aspect-ratio/replaced-element-047.tentative.html  # min-height and max-height: max-content on replaced elements are not supported
 css/css-sizing/aspect-ratio/replaced-element-048.tentative.html  # min-height and max-height: max-content on replaced elements are not supported
-css/css-sizing/aspect-ratio/replaced-element-dynamic-aspect-ratio.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-values/viewport-page-print.html  # print reftest (paged media)
 css/css-values/viewport-units-scrollbars-auto-vhw-001.html  # overflow: auto never shows scroll bars
 css/selectors/first-line-bidi-002.html  # the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line
-css/selectors/invalidation/any-link-attribute-removal.html  # needs script (dynamic attribute removal)
 css/selectors/is-where-visited.html  # :visited never matches (no history)
 mathml/presentation-markup/operators/embellished-op-1-4.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does
 mathml/presentation-markup/operators/embellished-op-1-5.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does
@@ -60,7 +58,6 @@ mathml/presentation-markup/scripts/stretchy-mover-2a.html  # Chrome fails it too
 mathml/presentation-markup/scripts/stretchy-mover-3.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does
 mathml/presentation-markup/scripts/stretchy-munderover-1e.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does
 mathml/presentation-markup/scripts/stretchy-munderover-2g.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does
-mathml/presentation-markup/tokens/dynamic-mi-mozilla-409125.xhtml  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 mathml/relations/css-styling/first-line-first-letter-pseudo-elements-002.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does
 mathml/relations/css-styling/first-line-first-letter-pseudo-elements-003.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does
 mathml/relations/css-styling/table-width-3.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does

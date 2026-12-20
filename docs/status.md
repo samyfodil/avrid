@@ -347,7 +347,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   frame, since such a frame's document is loaded again for each paint.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them
   ([html-parity.md](html-parity.md)).
-- 10 of the WPT reftests that change the page from script, which Chrome passes, fail: avrid does
+- 8 of the WPT reftests that change the page from script, which Chrome passes, fail: avrid does
   not yet lay out or draw again what they change as Chrome does.
 
 ### Desktop apps

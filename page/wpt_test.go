@@ -453,7 +453,7 @@ func wptRender(rel string) (*image.RGBA, error) {
 	return wptCopy(r.Page().Image()), nil
 }
 
-var wptScripted = regexp.MustCompile(`(?i)<script\b`)
+var wptScripted = regexp.MustCompile(`(?i)<script\b|\son[a-z]+\s*=`)
 
 // wptWaiting reports whether the root element of p's document still has
 // the reftest-wait class.
