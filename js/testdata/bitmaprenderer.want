@@ -1,0 +1,13 @@
+kind: [object ImageBitmapRenderingContext] true true  
+proto: canvas,constructor,transferFromImageBitmap
+empty: 0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0
+transfer: 0 0 4 3 127.0.128.255.255.0.0.255.0.0.0.0.0.0.0.0.255.0.0.255.255.0.0.255.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0
+drawn size: 255255000000255255000000000000000000000000000000000000000000000000000000
+detached: InvalidStateError: Failed to execute 'transferFromImageBitmap' on 'ImageBitmapRenderingContext': The input ImageBitmap has been detached
+null: 4 3 0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0
+bad arg: TypeError: Failed to execute 'transferFromImageBitmap' on 'ImageBitmapRenderingContext': parameter 1 is not of type 'ImageBitmap'.
+no arg: TypeError: Failed to execute 'transferFromImageBitmap' on 'ImageBitmapRenderingContext': 1 argument required, but only 0 present.
+dataURL: true
+offscreen: [object ImageBitmapRenderingContext] true  5 5 2 3 127.127.128.255.255.255.0.255.255.255.0.255.255.255.0.255.255.255.0.255.255.255.0.255 5 5 2 3
+alpha false: 85.0.170.192.255.0.0.128
+2d alpha false: false 128.0.0.255.0.0.0.255 128.0.0.255.0.0.0.255 0.0.0.255.0.0.0.255 0.64.0.255.0.0.0.255 false 0.0.0.255

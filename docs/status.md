@@ -201,9 +201,7 @@ images, canvases, image bitmaps and image data but not video. On macOS, WebGPU d
 list's points at sizes Metal leaves undefined, and a shader that takes the `distance` of two
 scalars fails to compile: both are bugs in gogpu's translation to Metal.
 
-`OffscreenCanvas` takes 2D, WebGL, WebGL 2 and WebGPU contexts; `bitmaprenderer` gives null,
-where Chrome gives its context. `convertToBlob` and `toDataURL` encode PNG and JPEG, and give
-PNG for `image/webp`. A 2D context ignores `alpha: false`.
+`convertToBlob` and `toDataURL` encode PNG and JPEG, and give PNG for `image/webp`.
 
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
 and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML

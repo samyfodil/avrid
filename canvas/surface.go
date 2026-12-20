@@ -36,6 +36,9 @@ type Surface struct {
 	// Unclamped is set while the bitmap has colors above their alpha (see
 	// layout.Image).
 	Unclamped bool
+	// Opaque is set for a context made with alpha: false: its bitmap is
+	// opaque black where nothing is drawn, and stays opaque.
+	Opaque bool
 }
 
 // NewSurface makes a w×h transparent surface in mem.
@@ -56,6 +59,7 @@ func (s *Surface) Resize(w, h int) {
 		clear(s.Pix())
 		clear(s.mask(s.cover))
 		clear(s.mask(s.over))
+		s.opaque()
 		return
 	}
 	s.a.Reset()
@@ -77,6 +81,7 @@ func (s *Surface) Resize(w, h int) {
 	s.img = s.a.Alloc(uint32(unsafe.Sizeof(layout.Image{})), 8)
 	*(*layout.Image)(s.a.Memory().Ptr(s.img)) = layout.Image{Pix: s.pix, W: uint32(w), H: uint32(h)}
 	s.base = s.a.Mark()
+	s.opaque()
 }
 
 // Clear makes the bitmap transparent, leaving what the context's state
@@ -85,6 +90,30 @@ func (s *Surface) Resize(w, h int) {
 func (s *Surface) Clear() {
 	s.Changed, s.Unclamped = true, false
 	clear(s.Pix())
+	s.opaque()
+}
+
+// SetOpaque makes the surface Opaque, its bitmap opaque black.
+func (s *Surface) SetOpaque() {
+	s.Opaque = true
+	clear(s.Pix())
+	s.opaque()
+}
+
+// opaque makes the alpha of every pixel of an Opaque surface 255, as
+// Skia keeps an opaque surface's.
+func (s *Surface) opaque() {
+	if !s.Opaque {
+		return
+	}
+	s.Changed = true
+	p, st := s.Pix(), s.Stride()
+	for y := range s.H {
+		row := p[y*st : y*st+4*s.W]
+		for x := 3; x < len(row); x += 4 {
+			row[x] = 255
+		}
+	}
 }
 
 // CopyFrom makes the bitmap src's, which is as large.

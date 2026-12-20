@@ -287,11 +287,13 @@ function source(o, what, iface = C2D) {
 		if (!w || !hgt) throw new DOMException(fail(what, iface, 'The image argument is an OffscreenCanvas element with a width or height of 0.'), 'InvalidStateError');
 		// One with no context yet is transparent.
 		if (!off.kind) return ['data', new Uint8ClampedArray(4 * w * hgt), w, hgt, false];
+		if (off.kind === 'bitmaprenderer') return shownBitmap(off.ctx, w, hgt);
 		return ['canvas', api.ref(off.el), w, hgt, tainted.has(o)];
 	}
 	if (o instanceof g.HTMLCanvasElement) {
 		const w = o.width, hgt = o.height;
 		if (!w || !hgt) throw new DOMException(fail(what, iface, 'The image argument is a canvas element with a width or height of 0.'), 'InvalidStateError');
+		if (renderers.has(o)) return shownBitmap(renderers.get(o), w, hgt);
 		// A placeholder's is the OffscreenCanvas's that draws into it.
 		return ['canvas', api.ref(o), w, hgt, tainted.has(contextFor(o)?.[CTX].canvas ?? o)];
 	}
@@ -315,6 +317,43 @@ function source(o, what, iface = C2D) {
 
 const bitmaps = new WeakMap();
 shared.bitmapOf = b => bitmaps.get(b);
+
+// shownBitmap is the image source of what bitmap renderer r shows: the
+// bitmap put into it at its own size, or a canvas w×hgt transparent.
+function shownBitmap(r, w, hgt) {
+	const b = r[CTX].bitmap;
+	return b ? ['data', b.data, b.width, b.height, !!b.tainted] : ['data', new Uint8ClampedArray(4 * w * hgt), w, hgt, false];
+}
+
+// An ImageBitmapRenderingContext shows the bitmaps put into it on its
+// canvas, el the element whose bitmap the page shows.
+const renderers = new WeakMap();
+const IBRC = 'ImageBitmapRenderingContext';
+class ImageBitmapRenderingContext {
+	constructor(t, canvas, el) {
+		if (t !== token) throw new TypeError(`Failed to construct '${IBRC}': Illegal constructor`);
+		this[CTX] = { canvas, el, bitmap: null };
+	}
+	get canvas() { return this[CTX].canvas; }
+	transferFromImageBitmap(bitmap) {
+		const at = 'transferFromImageBitmap';
+		need(1, arguments, at, IBRC);
+		if (bitmap !== null && !(bitmap instanceof ImageBitmap)) throw new TypeError(fail(at, IBRC, "parameter 1 is not of type 'ImageBitmap'."));
+		const b = bitmap && bitmaps.get(bitmap);
+		if (bitmap && !b) throw new DOMException(fail(at, IBRC, 'The input ImageBitmap has been detached'), 'InvalidStateError');
+		const c = this[CTX], ref = api.ref(c.el);
+		c.bitmap = b;
+		h.cvNew(ref);
+		if (!b) {
+			h.cvBitmap(ref, c.el.width, c.el.height);
+			return;
+		}
+		bitmaps.delete(bitmap);
+		h.cvBitmap(ref, b.width, b.height);
+		h.cvPutImageData(ref, b.data, b.width, b.height, 0, 0, 0, 0, b.width, b.height);
+	}
+}
+Object.defineProperty(ImageBitmapRenderingContext.prototype, Symbol.toStringTag, { configurable: true, value: IBRC });
 class ImageBitmap {
 	constructor(t, b) {
 		if (t !== token) throw new TypeError("Failed to construct 'ImageBitmap': Illegal constructor");
@@ -438,12 +477,13 @@ const defaults = () => ({
 // state is a 2D context's own: the canvas its canvas attribute gives, el
 // the canvas element whose bitmap it draws into, and iface its interface.
 const state = (canvas, el, iface, attrs) =>
-	({ canvas, id: api.ref(el), iface, readsOften: !!attrs?.willReadFrequently, st: defaults(), stack: [] });
+	({ canvas, id: api.ref(el), iface, readsOften: !!attrs?.willReadFrequently, opaque: opaque(attrs), st: defaults(), stack: [] });
+const opaque = attrs => attrs != null && typeof attrs === 'object' && attrs.alpha !== undefined && !attrs.alpha;
 const contexts = new WeakMap();
 function contextFor(canvas, attrs) {
 	let c = contexts.get(canvas);
 	if (!c) {
-		if (!h.cvNew(api.ref(canvas))) return null;
+		if (!h.cvNew(api.ref(canvas), opaque(attrs))) return null;
 		c = new CanvasRenderingContext2D(token, canvas, attrs);
 		contexts.set(canvas, c);
 	}
@@ -457,7 +497,7 @@ class CanvasRenderingContext2D {
 	}
 	get canvas() { return this[CTX].canvas; }
 	getContextAttributes() {
-		return { alpha: true, colorSpace: 'srgb', colorType: 'unorm8', desynchronized: false, toneMapping: { mode: 'standard' }, willReadFrequently: this[CTX].readsOften };
+		return { alpha: !this[CTX].opaque, colorSpace: 'srgb', colorType: 'unorm8', desynchronized: false, toneMapping: { mode: 'standard' }, willReadFrequently: this[CTX].readsOften };
 	}
 	isContextLost() { return false; }
 	save() {
@@ -826,7 +866,7 @@ class OffscreenCanvas extends g.EventTarget {
 		if (s.kind) return s.kind === type ? s.ctx : null;
 		let c = null;
 		if (type === '2d') {
-			if (h.cvNew(api.ref(s.el))) {
+			if (h.cvNew(api.ref(s.el), opaque(attrs))) {
 				c = new OffscreenCanvasRenderingContext2D(token, this, s.el, attrs);
 				contexts.set(s.el, c);
 			}
@@ -836,6 +876,8 @@ class OffscreenCanvas extends g.EventTarget {
 		} else if (type === 'webgpu') {
 			g.GPUCanvasContext;
 			c = shared.webgpu(s.el, this);
+		} else if (type === 'bitmaprenderer') {
+			c = new ImageBitmapRenderingContext(token, this, s.el);
 		}
 		if (c) (s.kind = type), (s.ctx = c);
 		return c;
@@ -844,6 +886,8 @@ class OffscreenCanvas extends g.EventTarget {
 		const s = own(this), at = 'transferToImageBitmap';
 		if (s.detached) throw new DOMException(fail(at, OCV, 'Cannot transfer an ImageBitmap from a detached OffscreenCanvas'), 'InvalidStateError');
 		if (!s.kind) throw new DOMException(fail(at, OCV, 'Cannot transfer an ImageBitmap from an OffscreenCanvas with no context'), 'InvalidStateError');
+		const shown = s.kind === 'bitmaprenderer' && s.ctx[CTX].bitmap;
+		if (shown) return new ImageBitmap(token, { ...shown, data: new Uint8ClampedArray(shown.data) });
 		const w = s.el.width, hgt = s.el.height;
 		if (!w || !hgt) throw new DOMException(fail(at, OCV, 'ImageBitmap construction failed'), 'UnknownError');
 		const b = new ImageBitmap(token, { data: pixelsOf(s, w, hgt), width: w, height: hgt, tainted: tainted.has(this) });
@@ -937,6 +981,13 @@ const gpuOf = canvas => shared.webglOf?.(canvas) ?? shared.webgpuOf?.(canvas);
 function getContext(canvas, type, attrs) {
 	if (placeholders.has(canvas))
 		throw new DOMException(fail('getContext', 'HTMLCanvasElement', 'Cannot get context from a canvas that has transferred its control to offscreen.'), 'InvalidStateError');
+	if (renderers.has(canvas)) return type === 'bitmaprenderer' ? renderers.get(canvas) : null;
+	if (type === 'bitmaprenderer') {
+		if (contexts.has(canvas) || gpuOf(canvas)) return null;
+		const r = new ImageBitmapRenderingContext(token, canvas, canvas);
+		renderers.set(canvas, r);
+		return r;
+	}
 	if (type === '2d') return gpuOf(canvas) ? null : contextFor(canvas, attrs);
 	if (type === 'webgl' || type === 'experimental-webgl' || type === 'webgl2') {
 		if (contexts.has(canvas) || shared.webgpuOf?.(canvas)) return null;
@@ -1024,6 +1075,6 @@ shared.serializable(o => {
 });
 
 return { CanvasRenderingContext2D, Path2D, CanvasGradient, CanvasPattern, ImageData, TextMetrics, DOMMatrix, DOMMatrixReadOnly,
-	ImageBitmap, WebKitCSSMatrix: DOMMatrix, OffscreenCanvas, OffscreenCanvasRenderingContext2D, createImageBitmap, getContext, resized,
+	ImageBitmap, ImageBitmapRenderingContext, WebKitCSSMatrix: DOMMatrix, OffscreenCanvas, OffscreenCanvasRenderingContext2D, createImageBitmap, getContext, resized,
 	toDataURL, transferControl, placeheld: canvas => placeholders.has(canvas) };
 })

@@ -98,7 +98,21 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 	ok := func(b bool) (wjs.Value, error) { return r.val(b), nil }
 	nothing := func() (wjs.Value, error) { return undef, nil }
 
-	set("cvNew", func(c wjs.FunctionCall) (wjs.Value, error) { return ok(ctx(c) != nil) })
+	set("cvNew", func(c wjs.FunctionCall) (wjs.Value, error) {
+		cx := ctx(c)
+		if cx != nil && c.Argument(1).ToBoolean() {
+			cx.Surface().SetOpaque()
+		}
+		return ok(cx != nil)
+	})
+	// cvBitmap makes a canvas's bitmap w×h and transparent, for an image
+	// bitmap put into it.
+	set("cvBitmap", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if cx := ctx(c); cx != nil {
+			cx.Surface().Resize(int(num(c, 1)), int(num(c, 2)))
+		}
+		return nothing()
+	})
 	set("cvResize", func(c wjs.FunctionCall) (wjs.Value, error) {
 		r.page.NodeOf(u32(c, 0)).ResetCanvas()
 		return nothing()
@@ -363,6 +377,7 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			}
 			cx.DrawText(c.Argument(2).String(), num(c, 3), num(c, 4), mw, c.Argument(1).String() == "strokeText")
 		}
+		cx.Drawn(c.Argument(1).String() == "clearRect")
 		return nothing()
 	})
 	set("cvHit", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -472,6 +487,7 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			pix = append([]byte(nil), pix...)
 		}
 		cx.DrawImage(pix, w, h, stride, a(0), a(1), a(2), a(3), a(4), a(5), a(6), a(7))
+		cx.Drawn(false)
 		return nothing()
 	})
 	// cvImageSize is the size of an image source, and for an image

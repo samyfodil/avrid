@@ -3371,6 +3371,7 @@ func TestWebGLSamplerArrayLoops(t *testing.T)  { chromePage(t, "webglsamplerloop
 func TestDOMGaps1(t *testing.T)          { chromePage(t, "domgaps1") }
 func TestShadowInlineRects(t *testing.T) { chromePage(t, "shadowinlinerect") }
 func TestUnslottedStyle(t *testing.T)    { chromePage(t, "unslotted") }
+func TestBitmapRenderer(t *testing.T)    { chromePage(t, "bitmaprenderer") }
 func TestLabelsLive(t *testing.T)        { chromePage(t, "labelslive") }
 func TestInternalsGaps(t *testing.T)     { chromePage(t, "internalsgaps") }
 

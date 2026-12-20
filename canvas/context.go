@@ -137,6 +137,18 @@ func (c *Context) Reset() {
 	c.Path.Reset()
 }
 
+// Drawn keeps an Opaque surface opaque after a drawing operation that
+// cleared pixels, or whose composite operation can lower their alpha.
+func (c *Context) Drawn(cleared bool) {
+	switch c.st.op {
+	case OpSourceIn, OpSourceOut, OpDestinationIn, OpDestinationOut, OpDestinationAtop, OpCopy, OpXor:
+		cleared = true
+	}
+	if cleared {
+		c.s.opaque()
+	}
+}
+
 // ResetAll is the context's reset(): a transparent bitmap and the
 // default state.
 func (c *Context) ResetAll() {
