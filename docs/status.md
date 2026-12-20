@@ -347,8 +347,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   frame, since such a frame's document is loaded again for each paint.
 - Processing instructions are parsed as bogus comments, as the html5lib suite has them
   ([html-parity.md](html-parity.md)).
-- 5 of the WPT reftests that change the page from script, which Chrome passes, fail: avrid does
-  not yet lay out or draw again what they change as Chrome does.
+- A `display: block` button with `aspect-ratio` and a percentage height in a stretched flex
+  item is sized as a block is, where Chrome shrinks it to fit and resolves the percentage only
+  in its second layout of the stretched item (WPT `flex-aspect-ratio-042`).
 
 ### Desktop apps
 

@@ -18,6 +18,9 @@ at 800x600; a test passes if it matches one of its `match` references pixel for
 pixel, within its `<meta name=fuzzy>` allowance, and none of its `mismatch` ones.
 `-wpt.out=DIR` writes the test, reference and difference images of failures;
 `-wpt.update` rewrites `testdata/wpt/expectations.txt`, keeping reasons.
+A test with a script runs it, through the `js` package, and is compared
+once it has loaded, fetches nothing more and has dropped its
+`reftest-wait` class.
 
 Tests that depend on layout avrid doesn't do yet (scrolling from
 script) are skipped by a pattern match on their source and counted
@@ -29,23 +32,23 @@ given end tags.
 
 | Directory | Pass | Fail | Skip |
 |---|---|---|---|
-| CSS2/abspos | 25 | 3 | 1 (scrolling 1) |
-| CSS2/floats | 114 | 9 | 0 |
-| CSS2/floats-clear | 202 | 11 | 1 (scrolling 1) |
-| CSS2/positioning | 514 | 6 | 0 |
-| CSS2/visufx | 50 | 3 | 0 |
-| CSS2/zindex | 29 | 2 | 0 |
+| CSS2/abspos | 28 | 0 | 1 (scrolling 1) |
+| CSS2/floats | 115 | 8 | 0 |
+| CSS2/floats-clear | 204 | 9 | 1 (scrolling 1) |
+| CSS2/positioning | 519 | 1 | 0 |
+| CSS2/visufx | 53 | 0 | 0 |
+| CSS2/zindex | 31 | 0 | 0 |
 | css-cascade | 21 | 1 | 0 |
-| css-display | 3 | 1 | 0 |
-| css-position | 68 | 39 | 9 (scrolling 9) |
-| css-position/static-position | 26 | 10 | 0 |
-| css-sizing/aspect-ratio | 251 | 18 | 0 |
+| css-display | 4 | 0 | 0 |
+| css-position | 99 | 8 | 9 (scrolling 9) |
+| css-position/static-position | 36 | 0 | 0 |
+| css-sizing/aspect-ratio | 263 | 6 | 0 |
 | css-syntax | 1 | 0 | 0 |
 | css-values | 95 | 2 | 0 |
 | css-values/calc-size | 19 | 0 | 0 |
 | css-variables | 171 | 0 | 0 |
 | selectors | 62 | 2 | 0 |
-| selectors/invalidation | 0 | 1 | 0 |
+| selectors/invalidation | 1 | 0 | 0 |
 | selectors/selectors-4 | 27 | 0 | 0 |
 | mathml/presentation-markup/direction | 2 | 0 | 0 |
 | mathml/presentation-markup/fractions | 5 | 0 | 0 |
@@ -55,15 +58,15 @@ given end tags.
 | mathml/presentation-markup/scripts | 30 | 4 | 0 |
 | mathml/presentation-markup/spaces | 5 | 0 | 0 |
 | mathml/presentation-markup/tables | 7 | 0 | 0 |
-| mathml/presentation-markup/tokens | 2 | 1 | 0 |
+| mathml/presentation-markup/tokens | 3 | 0 | 0 |
 | mathml/relations/css-styling | 28 | 3 | 0 |
 | mathml/relations/css-styling/out-of-flow | 1 | 0 | 0 |
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1811** | **128** | **11** |
+| **Total** | **1883** | **56** | **11** |
 
-Of the tests that run, 1811 of 1939 pass.
+Of the tests that run, 1883 of 1939 pass.
 
 ## Failing tests
 
@@ -71,22 +74,21 @@ By reason:
 
 | Reason | Tests |
 |---|---|
-| changes the page from script, which is not run | 74 |
 | Chrome fails it too: avrid renders the test and the reference as Chrome does | 16 |
 | a float is not broken across columns, as the box of its height in the reference is | 8 |
+| Chrome fails it too: avrid renders it as Chrome does | 4 |
 | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome | 4 |
 | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps | 3 |
 | print reftest (paged media) | 3 |
 | :visited never matches (no history) | 2 |
-| a percentage height inside a min-content width is not carried through aspect-ratio | 2 |
 | min-height and max-height: max-content on replaced elements are not supported | 2 |
 | overflow: auto never shows scroll bars | 2 |
 | the MathML is in an SVG foreignObject, whose content is not drawn | 2 |
 | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" | 1 |
+| a display: block button with aspect-ratio and a percentage height in a stretched flex item is 150px square where Chrome makes it 100px | 1 |
 | a frame is not scrolled to its URL's fragment | 1 |
 | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
 | min-width and min-height: min-content on a box with aspect-ratio act as auto | 1 |
-| needs script (dynamic attribute removal) | 1 |
 | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it | 1 |
 | the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) | 1 |
 | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line | 1 |
@@ -97,9 +99,6 @@ Each test:
 
 | Test | Reason |
 |---|---|
-| CSS2/abspos/hypothetical-box-dynamic.html | changes the page from script, which is not run |
-| CSS2/abspos/remove-block-between-inline-and-abspos.html | changes the page from script, which is not run |
-| CSS2/abspos/static-inside-table-cell.html | changes the page from script, which is not run |
 | CSS2/floats-clear/floats-124.xht | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines |
 | CSS2/floats-clear/floats-clear-multicol-000.html | a float is not broken across columns, as the box of its height in the reference is |
 | CSS2/floats-clear/floats-clear-multicol-001.html | a float is not broken across columns, as the box of its height in the reference is |
@@ -109,101 +108,33 @@ Each test:
 | CSS2/floats-clear/floats-clear-multicol-balancing-001.html | a float is not broken across columns, as the box of its height in the reference is |
 | CSS2/floats-clear/floats-clear-multicol-balancing-002.html | a float is not broken across columns, as the box of its height in the reference is |
 | CSS2/floats-clear/floats-clear-multicol-balancing-003.html | a float is not broken across columns, as the box of its height in the reference is |
-| CSS2/floats-clear/margin-collapse-166.xht | changes the page from script, which is not run |
-| CSS2/floats-clear/remove-block-before-self-collapsing-sibling-with-clearance.html | changes the page from script, which is not run |
-| CSS2/floats/adjoining-floats-dynamic.html | changes the page from script, which is not run |
-| CSS2/floats/block-in-inline-become-float.html | changes the page from script, which is not run |
-| CSS2/floats/float-in-block-in-inline-001.html | changes the page from script, which is not run |
 | CSS2/floats/float-nowrap-7.html | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps |
 | CSS2/floats/float-nowrap-8.html | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps |
 | CSS2/floats/float-nowrap-9.html | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps |
-| CSS2/floats/float-paint-relayout.html | changes the page from script, which is not run |
 | CSS2/floats/floats-wrap-bfc-006.xht | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it |
-| CSS2/floats/remove-block-between-inline-and-float.html | changes the page from script, which is not run |
-| CSS2/positioning/abspos-width-change-inline-container-001.html | changes the page from script, which is not run |
-| CSS2/positioning/dynamic-top-change-001.xht | changes the page from script, which is not run |
-| CSS2/positioning/dynamic-top-change-002.xht | changes the page from script, which is not run |
-| CSS2/positioning/dynamic-top-change-003.xht | changes the page from script, which is not run |
-| CSS2/positioning/dynamic-top-change-004.xht | changes the page from script, which is not run |
+| CSS2/floats/floats-wrap-bfc-with-margin-006.tentative.html | Chrome fails it too: avrid renders it as Chrome does |
+| CSS2/floats/floats-wrap-bfc-with-margin-007.tentative.html | Chrome fails it too: avrid renders it as Chrome does |
+| CSS2/floats/floats-wrap-bfc-with-margin-008.tentative.html | Chrome fails it too: avrid renders it as Chrome does |
+| CSS2/floats/floats-wrap-bfc-with-margin-009.tentative.html | Chrome fails it too: avrid renders it as Chrome does |
 | CSS2/positioning/position-relative-035.xht | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" |
-| CSS2/visufx/clip-001.xht | changes the page from script, which is not run |
-| CSS2/visufx/overflow-propagation-001b.html | changes the page from script, which is not run |
-| CSS2/visufx/overflow-propagation-001c.html | changes the page from script, which is not run |
-| CSS2/zindex/z-index-020.html | changes the page from script, which is not run |
-| CSS2/zindex/z-index-dynamic-001.xht | changes the page from script, which is not run |
 | css-cascade/all-prop-initial-visited.html | :visited never matches (no history) |
-| css-display/display-flow-root-dynamic.html | changes the page from script, which is not run |
-| css-position/absolute-pos-box-inside-fixed-pos-box-with-changing-height.html | changes the page from script, which is not run |
-| css-position/block-axis-constraint-changes-for-out-of-flow-box.html | changes the page from script, which is not run |
-| css-position/change-insets-inside-strict-containment-nested.html | changes the page from script, which is not run |
-| css-position/containing-block-change-button.html | changes the page from script, which is not run |
-| css-position/hypothetical-dynamic-change-001.html | changes the page from script, which is not run |
-| css-position/hypothetical-dynamic-change-002.html | changes the page from script, which is not run |
-| css-position/hypothetical-dynamic-change-003.html | changes the page from script, which is not run |
-| css-position/invalidate-opacity-negative-z-index.html | changes the page from script, which is not run |
 | css-position/position-absolute-center-001.html | the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) |
 | css-position/position-absolute-center-002.html | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome |
-| css-position/position-absolute-dynamic-auto-overflow.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-list-marker.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-relayout-001.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-relayout-002.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-relayout-004.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-relayout-005.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-relayout-006.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-relayout-007.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-flex.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-floats-001.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-floats-002.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-floats-003.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-floats-004.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-inline.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-margin-001.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-margin-002.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position-table-cell.html | changes the page from script, which is not run |
-| css-position/position-absolute-dynamic-static-position.html | changes the page from script, which is not run |
 | css-position/position-absolute-iframe-print-001.sub.html | print reftest (paged media) |
 | css-position/position-absolute-iframe-print-002.sub.html | print reftest (paged media) |
 | css-position/position-absolute-in-inline-007b.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-008b.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-009.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-010.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
-| css-position/position-fixed-dynamic-transformed-sibling.html | changes the page from script, which is not run |
-| css-position/position-relative-004.html | changes the page from script, which is not run |
-| css-position/position-relative-005.html | changes the page from script, which is not run |
-| css-position/position-relative-014.html | changes the page from script, which is not run |
-| css-position/replaced-object-backdrop.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-htb-ltr.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-htb-rtl.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-slr-ltr.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-slr-rtl.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-srl-ltr.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-srl-rtl.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-vlr-ltr.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-vlr-rtl.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-vrl-ltr.html | changes the page from script, which is not run |
-| css-position/static-position/top-layer-box-uses-icb-vrl-rtl.html | changes the page from script, which is not run |
 | css-sizing/aspect-ratio/block-aspect-ratio-011.html | overflow: auto never shows scroll bars |
-| css-sizing/aspect-ratio/block-aspect-ratio-024.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/block-aspect-ratio-028.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/block-aspect-ratio-031.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/flex-aspect-ratio-042.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/flex-aspect-ratio-056.html | changes the page from script, which is not run |
+| css-sizing/aspect-ratio/flex-aspect-ratio-042.html | a display: block button with aspect-ratio and a percentage height in a stretched flex item is 150px square where Chrome makes it 100px |
 | css-sizing/aspect-ratio/grid-aspect-ratio-027.html | width: min-content is treated as fit-content |
-| css-sizing/aspect-ratio/grid-aspect-ratio-041.html | a percentage height inside a min-content width is not carried through aspect-ratio |
-| css-sizing/aspect-ratio/grid-aspect-ratio-043.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/intrinsic-size-006.html | a percentage height inside a min-content width is not carried through aspect-ratio |
-| css-sizing/aspect-ratio/intrinsic-size-008.html | changes the page from script, which is not run |
 | css-sizing/aspect-ratio/intrinsic-size-010.html | min-width and min-height: min-content on a box with aspect-ratio act as auto |
-| css-sizing/aspect-ratio/replaced-element-017.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/replaced-element-022.html | changes the page from script, which is not run |
-| css-sizing/aspect-ratio/replaced-element-023.html | changes the page from script, which is not run |
 | css-sizing/aspect-ratio/replaced-element-047.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
 | css-sizing/aspect-ratio/replaced-element-048.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
-| css-sizing/aspect-ratio/replaced-element-dynamic-aspect-ratio.html | changes the page from script, which is not run |
 | css-values/viewport-page-print.html | print reftest (paged media) |
 | css-values/viewport-units-scrollbars-auto-vhw-001.html | overflow: auto never shows scroll bars |
 | selectors/first-line-bidi-002.html | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line |
-| selectors/invalidation/any-link-attribute-removal.html | needs script (dynamic attribute removal) |
 | selectors/is-where-visited.html | :visited never matches (no history) |
 | mathml/presentation-markup/operators/embellished-op-1-4.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
 | mathml/presentation-markup/operators/embellished-op-1-5.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
@@ -217,7 +148,6 @@ Each test:
 | mathml/presentation-markup/scripts/stretchy-mover-3.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
 | mathml/presentation-markup/scripts/stretchy-munderover-1e.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
 | mathml/presentation-markup/scripts/stretchy-munderover-2g.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
-| mathml/presentation-markup/tokens/dynamic-mi-mozilla-409125.xhtml | changes the page from script, which is not run |
 | mathml/relations/css-styling/first-line-first-letter-pseudo-elements-002.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
 | mathml/relations/css-styling/first-line-first-letter-pseudo-elements-003.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
 | mathml/relations/css-styling/table-width-3.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |

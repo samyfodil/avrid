@@ -30,6 +30,16 @@ func (e *engine) contentSizes(n dom.Ref) (mn, mx float32) {
 		size := max(1024, min(1<<16, 2*e.doc.Nodes))
 		e.intrinsic = pagemem.MakeVec[intrinsic](e.scratch, 1<<bits.Len(uint(size-1)))
 	}
+	// Percentages of height in n's content resolve against its own
+	// height, if definite.
+	cbh := e.cbh
+	e.cbh = e.contentHeight(n)
+	mn, mx = e.keptSizes(n)
+	e.cbh = cbh
+	return mn, mx
+}
+
+func (e *engine) keptSizes(n dom.Ref) (mn, mx float32) {
 	k := e.sizeKey(n)
 	c := e.intrinsic.At(int(k * 0x9e3779b97f4a7c15 >> (65 - bits.Len(uint(e.intrinsic.Len())))))
 	if c.k == k {
@@ -45,6 +55,42 @@ func (e *engine) contentSizes(n dom.Ref) (mn, mx float32) {
 	mn, mx = e.measureContent(n)
 	*c = intrinsic{k: k, mn: mn, mx: mx}
 	return mn, mx
+}
+
+// contentHeight is element n's definite content height, as its height
+// gives it, in a containing block e.cbh high; style.Auto if indefinite.
+func (e *engine) contentHeight(n dom.Ref) float32 {
+	if !e.isElement(n) {
+		return style.Auto
+	}
+	s := e.styleOf(n)
+	h := e.heightOf(s)
+	if h == style.Auto || s.MaxHeight == style.MaxContent {
+		return style.Auto
+	}
+	lo, hi := e.heightRange(s)
+	return max(min(h, hi), lo)
+}
+
+// heightRange is the content heights s's min-height and max-height allow,
+// their percentages of e.cbh if definite, else as if 0 and none.
+func (e *engine) heightRange(s *style.Style) (lo, hi float32) {
+	bb := vSizing(s)
+	lo, hi = max(style.LU(s.MinHeight)-bb, 0), float32(math.Inf(1))
+	if s.MaxHeight >= 0 {
+		hi = max(style.LU(s.MaxHeight)-bb, 0)
+	}
+	if s.Ext == 0 || e.cbh == style.Auto {
+		return lo, hi
+	}
+	x := s.X(e.mem)
+	if x.CalcSet&(1<<style.SlotMinHeight) != 0 {
+		lo = max(style.LU(reach(x.CalcAt(e.mem, style.SlotMinHeight, e.cbh)))-bb, 0)
+	}
+	if x.CalcSet&(1<<style.SlotMaxHeight) != 0 {
+		hi = max(style.LU(reach(x.CalcAt(e.mem, style.SlotMaxHeight, e.cbh)))-bb, 0)
+	}
+	return lo, hi
 }
 
 func (e *engine) measureContent(n dom.Ref) (mn, mx float32) {
@@ -247,11 +293,13 @@ func (e *engine) boxSizes(n dom.Ref) (mn, mx float32) {
 		w := intrinsicClamp(s, specWidth(s, 0)) + hx + m
 		return w, w
 	}
-	if s.Height != style.Auto && s.Flags&style.PctHeight == 0 && s.Ext != 0 {
-		h := max(s.Height-vSizing(s), 0)
-		if w := e.ratioAutoWidth(n, s, clampHeight(s, h)); w != style.Auto {
-			w = intrinsicClamp(s, e.sized(s, style.SlotWidth, w)) + hx + m
-			return w, w
+	r, border := e.ratio(s)
+	if r != 0 {
+		if h := e.contentHeight(n); h != style.Auto {
+			if w := e.ratioAutoWidth(n, s, h); w != style.Auto {
+				w = intrinsicClamp(s, e.sized(s, style.SlotWidth, w)) + hx + m
+				return w, w
+			}
 		}
 	}
 	a, b := e.contentSizes(n)
@@ -259,6 +307,18 @@ func (e *engine) boxSizes(n dom.Ref) (mn, mx float32) {
 		a, b = e.multicolSizes(s, a, b)
 	}
 	a, b = e.sized(s, style.SlotWidth, a), e.sized(s, style.SlotWidth, b)
+	if r != 0 {
+		// min-height and max-height carry through the ratio.
+		lo, hi := e.heightRange(s)
+		if hi < float32(math.Inf(1)) {
+			w := ratioWidth(s, r, border, hi)
+			a, b = min(a, w), min(b, w)
+		}
+		if lo > 0 {
+			w := ratioWidth(s, r, border, lo)
+			a, b = max(a, w), max(b, w)
+		}
+	}
 	return intrinsicClamp(s, a) + hx + m, intrinsicClamp(s, b) + hx + m
 }
 

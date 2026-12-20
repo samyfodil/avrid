@@ -28,14 +28,8 @@ css/css-position/position-absolute-in-inline-008b.html  # an absolute box in an 
 css/css-position/position-absolute-in-inline-009.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-position/position-absolute-in-inline-010.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-sizing/aspect-ratio/block-aspect-ratio-011.html  # overflow: auto never shows scroll bars
-css/css-sizing/aspect-ratio/block-aspect-ratio-024.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-sizing/aspect-ratio/block-aspect-ratio-028.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-sizing/aspect-ratio/block-aspect-ratio-031.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
-css/css-sizing/aspect-ratio/flex-aspect-ratio-042.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
+css/css-sizing/aspect-ratio/flex-aspect-ratio-042.html  # a display: block button with aspect-ratio and a percentage height in a stretched flex item is 150px square where Chrome makes it 100px
 css/css-sizing/aspect-ratio/grid-aspect-ratio-027.html  # width: min-content is treated as fit-content
-css/css-sizing/aspect-ratio/grid-aspect-ratio-041.html  # a percentage height inside a min-content width is not carried through aspect-ratio
-css/css-sizing/aspect-ratio/intrinsic-size-006.html  # a percentage height inside a min-content width is not carried through aspect-ratio
-css/css-sizing/aspect-ratio/intrinsic-size-008.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-sizing/aspect-ratio/intrinsic-size-010.html  # min-width and min-height: min-content on a box with aspect-ratio act as auto
 css/css-sizing/aspect-ratio/replaced-element-047.tentative.html  # min-height and max-height: max-content on replaced elements are not supported
 css/css-sizing/aspect-ratio/replaced-element-048.tentative.html  # min-height and max-height: max-content on replaced elements are not supported
