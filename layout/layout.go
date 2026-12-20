@@ -143,6 +143,8 @@ type engine struct {
 	backdropS   *style.Style
 	backdrops   int32 // the cmdBackdrop records so far
 	spans       pagemem.Vec[span]
+	vbox        []vbox
+	vref        []vref
 	boxes       pagemem.Vec[placedSpan]
 	cells       pagemem.Vec[cell]
 	cols        pagemem.Vec[column]

@@ -1,6 +1,5 @@
 # Known WPT reftest failures, one "path  # reason" per line.
 # Regenerate with: go test ./page -run TestWPT -wpt.update
-css/CSS2/floats-clear/floats-124.xht  # the reference aligns an inline box with vertical-align: top, supported only for atomic inlines
 css/CSS2/floats-clear/floats-clear-multicol-000.html  # a float is not broken across columns, as the box of its height in the reference is
 css/CSS2/floats-clear/floats-clear-multicol-001.html  # a float is not broken across columns, as the box of its height in the reference is
 css/CSS2/floats-clear/floats-clear-multicol-002.html  # a float is not broken across columns, as the box of its height in the reference is

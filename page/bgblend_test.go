@@ -128,3 +128,9 @@ func TestRatioBarsChrome(t *testing.T) { shapesChrome(t, "ratiobars") }
 // their available width is twice the distance from the center to the
 // nearer edge of the containing block, so near an edge they wrap.
 func TestAbsCenterChrome(t *testing.T) { shapesChrome(t, "abscenter") }
+
+// TestVAlignSpanChrome checks inline boxes of vertical-align top, bottom,
+// text-top, text-bottom and middle, nested and wrapped, against Chrome's
+// pixels: each is placed once what it aligns to is measured, top and
+// bottom ones in the nearest top or bottom box around them or the line.
+func TestVAlignSpanChrome(t *testing.T) { shapesChrome(t, "valignspan") }

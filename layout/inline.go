@@ -52,6 +52,7 @@ type frag struct {
 	kind   itemKind
 	level  uint8  // its bidirectional embedding level, once reordered
 	ctx    uint8  // the spaces a word is shaped with
+	vb     uint8  // 1 + the vbox around it, on a line with any
 	vis    uint16 // its visual index on a reordered line
 	style  pagemem.Ref
 	text   pagemem.Ref
@@ -2361,6 +2362,10 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		pcs.Align ^= style.AlignRTL
 		cs = &pcs
 	}
+	aligned := !e.central && e.alignBoxes(l, frags, e.aux(l.container))
+	if aligned {
+		defer e.alignRestore()
+	}
 	reordered := l.bidi && len(frags) > 0 && (e.needsBidi(frags, cs) || e.lineLevelsNonzero(l, frags))
 	if reordered {
 		frags, trail = e.bidiLine(l, frags, para)
@@ -2418,12 +2423,21 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	}
 	var topEdge, bottomEdge float32
 	note := float32(negInf)
+	// In a box placed once its content is measured, that content measures
+	// from the box's baseline.
+	var from0 float32
+	var line [2]float32
+	cur := uint8(0)
 	for i := range frags {
 		f := &frags[i]
+		if aligned && f.vb != cur {
+			from0 = e.alignSwitch(cur, f.vb, &above, &below, &line)
+			cur = f.vb
+		}
 		if f.kind != itemAtomic {
 			if f.kind != itemOpen && f.kind != itemClose && f.kind != itemAbs {
 				fs := e.style(f.style)
-				sh := shift(f.style, fs)
+				sh := shift(f.style, fs) - from0
 				measure(fs, sh)
 				if f.kind == itemMarker && f.n == markerImage {
 					// The image stands on the baseline.
@@ -2468,7 +2482,12 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			above, below = max(above, f.asc-f.ruby[0]-as.Shift), max(below, f.h-f.asc+as.Shift)
 			continue
 		}
-		above, below = max(above, f.asc-as.Shift), max(below, f.h-f.asc+as.Shift)
+		above, below = max(above, f.asc-as.Shift+from0), max(below, f.h-f.asc+as.Shift-from0)
+	}
+	if aligned {
+		e.alignSwitch(cur, 0, &above, &below, &line)
+		th, bh := e.alignNested(&above, &below)
+		topEdge, bottomEdge = max(topEdge, th), max(bottomEdge, bh)
 	}
 	// Annotations above the line may take the space the line before leaves
 	// under its text; only the rest moves the line down.
@@ -2487,6 +2506,9 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 		// An outside marker standing higher than the line moves it down.
 		ma, _ := e.markerMetrics()
 		above = max(above, ma)
+	}
+	if aligned {
+		e.alignToLine(above, below)
 	}
 	top := l.y - borrow
 	// Glyphs are drawn from the exact baseline, each rounded to a row when
@@ -3009,7 +3031,7 @@ func (e *engine) ownedBoxes(n dom.Ref, baseline, exact float32) (box [4]int32) {
 			e.spanBox(bs[i].span, bs[i].x1, baseline, exact, bs[i].closed)
 		}
 		if bs[i].span.n == n {
-			x0, y0, x1, y1, _, _ := e.spanRect(e.style(bs[i].span.style), bs[i].span, bs[i].x1, baseline)
+			x0, y0, x1, y1, _, _ := e.spanRect(e.style(bs[i].span.style), bs[i].span, bs[i].x1, exact)
 			box = [4]int32{x0, y0, x1, y1}
 		}
 	}
@@ -3167,10 +3189,10 @@ func (e *engine) spanRect(s *style.Style, sp span, x1, baseline float32) (x0, y0
 
 func (e *engine) spanBox(sp span, x1, baseline, exact float32, closed bool) {
 	s := e.style(sp.style)
-	x0, y0, ex1, y1, top, bot := e.spanRect(s, sp, x1, baseline)
+	x0, y0, ex1, y1, top, bot := e.spanRect(s, sp, x1, exact)
 	if e.hits {
 		h := e.hitNode(sp.n)
-		e.addBox(s, sp.x, top+exact-baseline, x1-sp.x, bot-top, h, h != sp.n)
+		e.addBox(s, sp.x, top, x1-sp.x, bot-top, h, h != sp.n)
 	}
 	if s.Flags&style.Hidden != 0 {
 		return

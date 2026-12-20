@@ -34,7 +34,7 @@ given end tags.
 |---|---|---|---|
 | CSS2/abspos | 28 | 0 | 1 (scrolling 1) |
 | CSS2/floats | 115 | 8 | 0 |
-| CSS2/floats-clear | 204 | 9 | 1 (scrolling 1) |
+| CSS2/floats-clear | 205 | 8 | 1 (scrolling 1) |
 | CSS2/positioning | 519 | 1 | 0 |
 | CSS2/visufx | 53 | 0 | 0 |
 | CSS2/zindex | 31 | 0 | 0 |
@@ -64,9 +64,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1890** | **49** | **11** |
+| **Total** | **1891** | **48** | **11** |
 
-Of the tests that run, 1890 of 1939 pass.
+Of the tests that run, 1891 of 1939 pass.
 
 ## Failing tests
 
@@ -88,13 +88,11 @@ By reason:
 | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
 | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it | 1 |
 | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line | 1 |
-| the reference aligns an inline box with vertical-align: top, supported only for atomic inlines | 1 |
 
 Each test:
 
 | Test | Reason |
 |---|---|
-| CSS2/floats-clear/floats-124.xht | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines |
 | CSS2/floats-clear/floats-clear-multicol-000.html | a float is not broken across columns, as the box of its height in the reference is |
 | CSS2/floats-clear/floats-clear-multicol-001.html | a float is not broken across columns, as the box of its height in the reference is |
 | CSS2/floats-clear/floats-clear-multicol-002.html | a float is not broken across columns, as the box of its height in the reference is |
