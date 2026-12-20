@@ -1,0 +1,17 @@
+<!doctype html><style>
+body { margin: 0; height: 2000px }
+#s { position: absolute; left: 20px; top: 20px; width: 200px; height: 150px; overflow: scroll }
+#s div { height: 600px; width: 600px; background: linear-gradient(#eee, #ccc) }
+#t { position: absolute; left: 260px; top: 20px; width: 200px; height: 150px; overflow: auto }
+#t div, #u div { height: 600px }
+#u { position: absolute; left: 260px; top: 200px; width: 200px; height: 80px; overflow: auto }
+input { position: absolute; left: 20px; top: 300px }
+</style>
+<div id=s><div></div></div><div id=t tabindex=0><div></div></div><div id=u tabindex=0><div></div></div><input id=i>
+<script>
+const log = [];
+for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'focus', 'blur'])
+	addEventListener(type, e => log.push(type + ':' + (e.target.id || e.target.nodeName || 'doc') + (type.startsWith('mouse') || type === 'click' ? '@' + e.button + '/' + e.detail : '')), true);
+const mark = m => { log.push('[' + m + '] active=' + (document.activeElement?.id || document.activeElement?.nodeName) + ' scrolled=' + (s.scrollTop > 0) + ',' + (s.scrollLeft > 0) + ',' + (t.scrollTop > 0) + ',' + (u.scrollTop > 0) + ',' + (scrollY > 0)); };
+window.result = () => log.join('\n');
+</script>

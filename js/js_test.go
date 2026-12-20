@@ -2640,6 +2640,12 @@ func TestDialogs(t *testing.T) {
 	}
 }
 
+// TestBarPress checks the events and focus a press on a box's or the
+// viewport's scroll bar gives against Chrome's, its scroll bars shown:
+// pointerdown and mousedown on the scroller, mouseup with no click count,
+// no click, and focus moving only to a scroller that takes it.
+func TestBarPress(t *testing.T) { chromeDrive(t, "barpress") }
+
 // TestResizeObservers checks the entries resize observers give, from the
 // first for each target, whatever its size, against what Chrome gives for
 // testdata/resizeobserver.html.
@@ -3368,23 +3374,23 @@ func TestWebGLStencil(t *testing.T)            { chromePage(t, "webglstencil") }
 func TestWebGLCubeFramebuffers(t *testing.T)   { chromePage(t, "webglcubefb") }
 func TestWebGLSamplerArrayLoops(t *testing.T)  { chromePage(t, "webglsamplerloop") }
 
-func TestDOMGaps1(t *testing.T)          { chromePage(t, "domgaps1") }
-func TestShadowInlineRects(t *testing.T) { chromePage(t, "shadowinlinerect") }
-func TestUnslottedStyle(t *testing.T)    { chromePage(t, "unslotted") }
-func TestBitmapRenderer(t *testing.T)    { chromePage(t, "bitmaprenderer") }
-func TestLabelsLive(t *testing.T)        { chromePage(t, "labelslive") }
-func TestInternalsGaps(t *testing.T)     { chromePage(t, "internalsgaps") }
-func TestCSSAnimationKept(t *testing.T)  { chromePageFrames(t, "cssanimkeep") }
-func TestUseTree(t *testing.T)           { chromePage(t, "usetree") }
-func TestSVGHit(t *testing.T)            { chromePage(t, "svghit") }
-func TestSVGPointerEvents(t *testing.T)  { chromePage(t, "svgpointer") }
-func TestSVGCSSTransform(t *testing.T)   { chromePage(t, "svgcssctm") }
-func TestSVGTransformAttr(t *testing.T)  { chromePage(t, "svgxformattr") }
-func TestCSSAnimTiming(t *testing.T) { chromePage(t, "cssanimtiming") }
-func TestExactMargins(t *testing.T) { chromePage(t, "exactmargins") }
-func TestSVGHitClip(t *testing.T) { chromePage(t, "svghitclip") }
+func TestDOMGaps1(t *testing.T)             { chromePage(t, "domgaps1") }
+func TestShadowInlineRects(t *testing.T)    { chromePage(t, "shadowinlinerect") }
+func TestUnslottedStyle(t *testing.T)       { chromePage(t, "unslotted") }
+func TestBitmapRenderer(t *testing.T)       { chromePage(t, "bitmaprenderer") }
+func TestLabelsLive(t *testing.T)           { chromePage(t, "labelslive") }
+func TestInternalsGaps(t *testing.T)        { chromePage(t, "internalsgaps") }
+func TestCSSAnimationKept(t *testing.T)     { chromePageFrames(t, "cssanimkeep") }
+func TestUseTree(t *testing.T)              { chromePage(t, "usetree") }
+func TestSVGHit(t *testing.T)               { chromePage(t, "svghit") }
+func TestSVGPointerEvents(t *testing.T)     { chromePage(t, "svgpointer") }
+func TestSVGCSSTransform(t *testing.T)      { chromePage(t, "svgcssctm") }
+func TestSVGTransformAttr(t *testing.T)     { chromePage(t, "svgxformattr") }
+func TestCSSAnimTiming(t *testing.T)        { chromePage(t, "cssanimtiming") }
+func TestExactMargins(t *testing.T)         { chromePage(t, "exactmargins") }
+func TestSVGHitClip(t *testing.T)           { chromePage(t, "svghitclip") }
 func TestSVGPresentationAttrs(t *testing.T) { chromePage(t, "svgpresattrs") }
-func TestBgBlendCSS(t *testing.T)        { chromePage(t, "bgblendcss") }
+func TestBgBlendCSS(t *testing.T)           { chromePage(t, "bgblendcss") }
 
 func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }
 

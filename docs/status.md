@@ -324,9 +324,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   it does not scroll as the mouse drags past its edge; its type-ahead ignores case but not
   accents; and a `<select multiple size=1>`, a menu list in Chrome 143, is sized unlike Chrome's.
   A 1px border with 2px rounded corners, as a list box has, draws its corner pixels a level off,
-  and a form control at a fractional x can end a pixel short of where Chrome ends it. A press on
-  the scroll bar of a box other than a list box fires no `mousedown` and focuses nothing, where
-  Chrome does both.
+  and a form control at a fractional x can end a pixel short of where Chrome ends it.
 - A text field's value that the bidi algorithm splits into runs of both directions is drawn left
   to right, its caret placed as in left-to-right text. avrid marks no misspelled words, which
   Chrome underlines in a field the user edits.

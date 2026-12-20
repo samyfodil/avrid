@@ -1,0 +1,29 @@
+focus:i
+[start] active=i scrolled=false,false,false,false,false
+pointerdown:s
+mousedown:s@0/1
+pointerup:s
+mouseup:s@0/0
+[s vbar] active=i scrolled=true,false,false,false,false
+pointerdown:s
+mousedown:s@0/1
+pointerup:s
+mouseup:s@0/0
+[s hbar] active=i scrolled=true,true,false,false,false
+pointerdown:t
+mousedown:t@0/1
+blur:i
+focus:t
+pointerup:t
+mouseup:t@0/0
+[t vbar] active=t scrolled=true,true,true,false,false
+pointerdown:u
+mousedown:u@0/1
+pointerup:u
+mouseup:u@0/0
+[canceled] active=t scrolled=true,true,true,true,false
+pointerdown:HTML
+mousedown:HTML@0/1
+pointerup:HTML
+mouseup:HTML@0/0
+[viewport bar] active=t scrolled=true,true,true,true,true

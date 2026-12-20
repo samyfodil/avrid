@@ -135,8 +135,8 @@ func TestViewportRootNone(t *testing.T) {
 
 // TestViewportBarInput checks the viewport's scroll bar as the mouse uses
 // it: an arrow scrolls by a line, again while held, the track by a page
-// towards the mouse, and dragging the thumb by the content it spans,
-// without the page seeing the mouse.
+// towards the mouse, and dragging the thumb by the content it spans, the
+// page seeing a mousedown for each press, as in Chrome (js TestBarPress).
 func TestViewportBarInput(t *testing.T) {
 	const w, h = 300, 200
 	p := openScrolled(t, scrollPage, w, h)
@@ -181,11 +181,11 @@ func TestViewportBarInput(t *testing.T) {
 		t.Fatalf("dragging the thumb 20px scrolled to %v, want %v", scroll(), want)
 	}
 	p.MouseUp(x, scroll()+float64(at+n/2+20), 0, Mods{})
-	if downs != 0 {
-		t.Fatalf("the page saw %d mousedowns over its scroll bar", downs)
+	if downs != 3 {
+		t.Fatalf("the page saw %d mousedowns over its scroll bar, want 3", downs)
 	}
 	p.MouseDown(10, 10, 0, 1, Mods{})
-	if downs != 1 {
+	if downs != 4 {
 		t.Fatal("the page saw no mousedown over its content")
 	}
 }
@@ -396,7 +396,7 @@ func TestBoxWheel(t *testing.T) {
 
 // TestBoxBarInput checks a box's scroll bar as the mouse uses it: an
 // arrow scrolls it by a line, the track by a page, the thumb as dragged,
-// and the page sees none of it.
+// and the page sees a mousedown for each press.
 func TestBoxBarInput(t *testing.T) {
 	const w, h = 300, 250
 	p := openScrolled(t, boxSrc("scroll", "", ""), w, h)
@@ -431,8 +431,8 @@ func TestBoxBarInput(t *testing.T) {
 		t.Fatalf("dragging the thumb 20px scrolled the box to %d, want %d", top(), want)
 	}
 	p.MouseUp(x, y+20, 0, Mods{})
-	if downs != 0 {
-		t.Fatalf("the page saw %d mousedowns over the box's bar", downs)
+	if downs != 3 {
+		t.Fatalf("the page saw %d mousedowns over the box's bar, want 3", downs)
 	}
 }
 

@@ -2020,12 +2020,13 @@ func (p *Page) mouse(typ string, x, y float64, button int, m Mods, related Node,
 func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
-	if button == 0 && p.barMouse(x, y, true, false) {
-		// The list box's own handler hears the press, and focuses it,
-		// as Blink's ListBoxSelectType::DefaultEventHandler does.
-		if s := p.vbar.box; s != 0 && p.listOf(s) != nil {
-			p.setFocus(p.node(s), true)
+	if button == 0 && p.vbar.press == layout.BarNone {
+		if part, box, _ := p.barAt(x, y); part != layout.BarNone {
+			p.barPress(x, y, box, clicks, m)
+			return
 		}
+	}
+	if button == 0 && p.barMouse(x, y, true, false) {
 		return
 	}
 	p.userActed()
@@ -2126,6 +2127,77 @@ func (p *Page) MouseDown(x, y float64, button, clicks int, m Mods) {
 	}
 }
 
+// barPress presses the main button on a scroll bar of box, the
+// viewport's for 0, as Blink's EventHandler::HandleMousePressEvent does:
+// pointerdown and mousedown go to the scroller, the root element for the
+// viewport; focus then moves only to a focusable element the scroller is
+// in (MouseEventManager::HandleMouseFocus), unless mousedown is canceled;
+// and the bar scrolls whatever the events did.
+func (p *Page) barPress(x, y float64, box dom.Ref, clicks int, m Mods) {
+	p.userActed()
+	t := p.DocumentElement()
+	if box != 0 {
+		t = p.node(box)
+	}
+	p.events.keyFrame = nil
+	p.events.clicks = max(clicks, 1)
+	first := p.events.held == 0
+	p.events.held |= 1
+	p.events.pointer = true
+	p.events.pressed, p.events.down, p.events.partHeld = Node{}, Node{}, Node{}
+	if !t.IsZero() {
+		if first {
+			p.lightDismiss(t, x, y, false)
+			if !t.Dispatch(p.mouse("pointerdown", x, y, 0, m, Node{}, true)) {
+				p.events.noMouse = true
+			}
+		} else {
+			t.Dispatch(p.mouse("pointermove", x, y, 0, m, Node{}, true))
+		}
+		if p.events.noMouse || t.Dispatch(p.mouse("mousedown", x, y, 0, m, Node{}, true)) {
+			f := t
+			for !f.IsZero() && (f.Type() != ElementNode || !css.Focusable(p.doc, f.ref())) {
+				f = f.Parent()
+			}
+			if !f.IsZero() {
+				p.events.pressing = true
+				p.setFocus(f, false)
+				p.events.pressing = false
+			}
+		}
+	}
+	p.barMouse(x, y, true, false)
+}
+
+// barRelease ends a press on a scroll bar: pointerup and mouseup at the
+// scroller or element under the mouse, mouseup with no click count, and no
+// click.
+func (p *Page) barRelease(x, y float64, m Mods) {
+	t := p.targetAt(x, y)
+	if part, box, _ := p.barAt(x, y); part != layout.BarNone {
+		t = p.DocumentElement()
+		if box != 0 {
+			t = p.node(box)
+		}
+	}
+	p.events.held &^= 1
+	p.events.clicks = 0
+	last := p.events.held == 0
+	if !t.IsZero() {
+		typ := "pointermove"
+		if last {
+			typ = "pointerup"
+		}
+		t.Dispatch(p.mouse(typ, x, y, 0, m, Node{}, true))
+		if !p.events.noMouse {
+			t.Dispatch(p.mouse("mouseup", x, y, 0, m, Node{}, true))
+		}
+	}
+	if last {
+		p.events.noMouse = false
+	}
+}
+
 func buttonBit(b int) int {
 	switch b {
 	case 1:
@@ -2166,7 +2238,9 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 		inFieldSel = p.events.inFieldSel
 		p.events.dragFrom, p.events.dragData, p.events.dragHost, p.events.inFieldSel = Node{}, nil, Node{}, false
 	}
-	if button == 0 && p.barMouse(x, y, false, true) {
+	if button == 0 && p.vbar.press != layout.BarNone {
+		p.barMouse(x, y, false, true)
+		p.barRelease(x, y, m)
 		return
 	}
 	defer p.fireSelect()

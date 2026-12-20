@@ -1,0 +1,14 @@
+[
+["eval", "i.focus(); mark('start')"],
+["click", 214, 100],
+["eval", "mark('s vbar')"],
+["click", 100, 164],
+["eval", "mark('s hbar')"],
+["click", 454, 140],
+["eval", "mark('t vbar')"],
+["eval", "u.addEventListener('mousedown', e => e.preventDefault(), {once: true})"],
+["click", 454, 260],
+["eval", "mark('canceled')"],
+["click", 794, 300],
+["eval", "mark('viewport bar')"]
+]
