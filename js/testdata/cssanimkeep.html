@@ -1,0 +1,27 @@
+<!doctype html><style>@keyframes m { from { margin-left: 0px; } to { margin-left: 100px; } } #a, #b, #c { animation: m 10s linear; }</style>
+<div id=a>a</div><div id=b>b</div><div id=c>c</div>
+<script>
+const out = [];
+const $ = i => document.getElementById(i);
+const [pa] = $('a').getAnimations(), [pb] = $('b').getAnimations(), [pc] = $('c').getAnimations();
+pa.pause(); pa.currentTime = 2500;
+pb.currentTime = 5000;
+pc.playbackRate = 2;
+let events = [];
+for (const a of [pa, pb, pc]) a.oncancel = () => events.push('cancel ' + a.animationName);
+for (const id of ['a', 'b', 'c']) $(id).style.animationName = 'none';
+const ml = id => getComputedStyle($(id)).marginLeft;
+out.push('after: ' + [pa, pb, pc].map(a => a.playState + ':' + a.currentTime + ':' + a.animationName).join(' '));
+out.push('styles: ' + ['a', 'b', 'c'].map(ml).join(' '));
+out.push('listed: ' + ['a', 'b', 'c'].map(i => $(i).getAnimations().length).join(' ') + ' ' + document.getAnimations().length);
+out.push('effect: ' + [pa, pb, pc].map(a => String(a.effect?.target?.id)).join(' '));
+requestAnimationFrame(() => requestAnimationFrame(() => {
+	out.push('later: ' + [pa, pb, pc].map(a => a.playState + ':' + a.currentTime).join(' ') + ' | ' + events.join(','));
+	pa.play();
+	out.push('replay: ' + pa.playState + ' ' + ml('a') + ' ' + $('a').getAnimations().length);
+	$('a').style.animationName = '';
+	out.push('renamed: ' + $('a').getAnimations().length + ' ' + ($('a').getAnimations()[0] === pa));
+	window.result = out.join('\n');
+	console.log(window.result);
+}));
+</script>

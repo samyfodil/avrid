@@ -1209,6 +1209,8 @@ function cssSync(recs) {
 		s.css.gone = true;
 		const ct = currentTime(s);
 		if (ct != null && s.css.transition && !s.css.script && ct >= effectEnd(s)) continue;
+		// Chrome keeps an animation a script paused, styling nothing.
+		if (s.css.script && !s.css.transition && playState(s) === 'paused') continue;
 		cancel(s);
 	}
 }

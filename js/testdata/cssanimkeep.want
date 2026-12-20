@@ -1,0 +1,7 @@
+after: paused:2500:m idle:null:m idle:null:m
+styles: 0px 0px 0px
+listed: 1 0 0 1
+effect: a b c
+later: paused:2500 idle:null idle:null | cancel m,cancel m
+replay: running 0px 1
+renamed: 2 false

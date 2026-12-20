@@ -3374,6 +3374,7 @@ func TestUnslottedStyle(t *testing.T)    { chromePage(t, "unslotted") }
 func TestBitmapRenderer(t *testing.T)    { chromePage(t, "bitmaprenderer") }
 func TestLabelsLive(t *testing.T)        { chromePage(t, "labelslive") }
 func TestInternalsGaps(t *testing.T)     { chromePage(t, "internalsgaps") }
+func TestCSSAnimationKept(t *testing.T)  { chromePageFrames(t, "cssanimkeep") }
 
 func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }
 

@@ -59,9 +59,7 @@ of its own.
 objects, in Chrome's order, and scripts can play, pause, seek, finish, cancel and change the rate
 of them. What their effects lack: `getKeyframes()` gives no keyframes (Chrome lists their properties
 in the order of a Blink hash set), and `updateTiming`,
-`setKeyframes` and a new `target` or `effect` do not change how the page is styled. A CSS
-animation a script paused is cancelled when `animation-name` stops naming it, where Chrome
-keeps it.
+`setKeyframes` and a new `target` or `effect` do not change how the page is styled.
 
 CSS Typed OM's `computedStyleMap()` gives `transform` as the one matrix it comes to, where
 Chrome gives the list of functions, and Typed OM cannot set properties Chrome has that avrid's
