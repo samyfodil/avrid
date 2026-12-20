@@ -1,0 +1,24 @@
+console GET /fresh 200 x-m=GET body="body/fresh#1"
+console HEAD /fresh 200 x-m=GET body=""
+console GET /fresh 200 x-m=GET body="body/fresh#1"
+console GET /stale 200 x-m=GET body="body/stale#1"
+console HEAD /stale 200 x-m=HEAD body=""
+console GET /stale 200 x-m=GET body="body/stale#1"
+console GET /replaced 200 x-m=GET body="body/replaced#1"
+console HEAD /replaced 200 x-m=HEAD body=""
+console GET /replaced 200 x-m=GET body="body/replaced#3"
+console HEAD /headfirst 200 x-m=HEAD body=""
+console GET /headfirst 200 x-m=GET body="body/headfirst#2"
+console HEAD /heads 200 x-m=HEAD body=""
+console HEAD /heads 200 x-m=HEAD body=""
+server GET /fresh
+server GET /stale
+server HEAD /stale inm="e1"
+server GET /stale inm="e1"
+server GET /replaced
+server HEAD /replaced inm="e1"
+server GET /replaced
+server HEAD /headfirst
+server GET /headfirst
+server HEAD /heads
+server HEAD /heads

@@ -1,0 +1,11 @@
+<!doctype html><link rel=icon href="data:,"><script>
+(async () => {
+	const d = async (u, m) => { const x = await fetch(u, {method: m}); console.log(`${m} ${u} ${x.status} x-m=${x.headers.get('x-m')} body=${JSON.stringify(await x.text())}`); };
+	await d('/fresh', 'GET'); await d('/fresh', 'HEAD'); await d('/fresh', 'GET');
+	await d('/stale', 'GET'); await d('/stale', 'HEAD'); await d('/stale', 'GET');
+	await d('/replaced', 'GET'); await d('/replaced', 'HEAD'); await d('/replaced', 'GET');
+	await d('/headfirst', 'HEAD'); await d('/headfirst', 'GET');
+	await d('/heads', 'HEAD'); await d('/heads', 'HEAD');
+	console.log('done');
+})();
+</script>

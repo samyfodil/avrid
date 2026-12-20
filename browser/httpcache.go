@@ -232,6 +232,9 @@ func hasToken(vs []string, t string) bool {
 func (e *cached) response(req *http.Request) *http.Response {
 	resp := &http.Response{Status: strconv.Itoa(e.status) + " " + http.StatusText(e.status), StatusCode: e.status, Proto: e.proto,
 		Header: e.header.Clone(), Body: io.NopCloser(bytes.NewReader(e.body)), ContentLength: int64(len(e.body)), Request: req}
+	if req.Method == http.MethodHead {
+		resp.Body = http.NoBody
+	}
 	resp.ProtoMajor, resp.ProtoMinor, _ = http.ParseHTTPVersion(e.proto)
 	return resp
 }
@@ -304,7 +307,7 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	key := cacheKey(f, req.URL)
 	switch req.Method {
-	case http.MethodGet:
+	case http.MethodGet, http.MethodHead:
 	case http.MethodPost, http.MethodDelete, http.MethodPatch, http.MethodPut:
 		// One that succeeds makes the response kept stale, as in
 		// Chrome, which lets a PUT with no body pass by.
@@ -377,6 +380,15 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		out := u.response(req)
 		out.Header["Set-Cookie"] = resp.Header["Set-Cookie"]
 		return out, nil
+	}
+	if req.Method == http.MethodHead {
+		// A HEAD is never kept by itself, and one that the server answers
+		// in full replaces what was kept, as Chrome's
+		// HttpCache::Transaction has it.
+		if e != nil {
+			t.cache.drop(key)
+		}
+		return resp, nil
 	}
 	if m == "no-store" || !storable(resp) {
 		if e != nil && hasToken(resp.Header.Values("Cache-Control"), "no-store") {
