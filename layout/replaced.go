@@ -1301,30 +1301,35 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 		show = e.res.ShowOption[n]
 		_, scrolled = e.res.Scrolls[n]
 	}
-	k, row, first, ring := 0, -1, -1, -1
-	var group dom.Ref
-	e.options(n, func(o dom.Ref, text []byte, sel bool) {
-		// An optgroup takes a row of its own, its label in bold, before
-		// its first option, and indents its options 20px, as html.css has
-		// it.
-		g := e.optgroup(o)
-		if g != 0 && g != group {
-			t := e.groupStyle(g, s)
+	// Its rows are Blink's list items: an optgroup takes one, its label
+	// in bold, and indents its options 20px, as html.css has it, and an
+	// hr none but the 0.5em top margin html.css gives it there.
+	gap := hrGap(s)
+	k, hrs, row, first, ring := 0, 0, -1, -1, -1
+	rowTop := func(k, hrs int) float32 { return cy + mul(float32(k), lh) + mul(float32(hrs), gap) }
+	d := e.doc
+	d.EachListItem(n, func(o dom.Ref) {
+		top := rowTop(k, hrs)
+		switch d.Tag(o) {
+		case dom.TagHr:
+			hrs++
+			return
+		case dom.TagOptgroup:
+			t := e.groupStyle(o, s)
 			c0 := e.list.Cmds.Len()
-			e.rowText(e.groupLabel(g, t), t, cx, cw, cy+mul(float32(k), lh)+half+a, 2)
-			e.clip(c0, cx, cy, cx+cw, cy+mul(float32(k+1), lh))
+			e.rowText(e.groupLabel(o, t), t, cx, cw, top+half+a, 2)
+			e.clip(c0, cx, cy, cx+cw, top+lh)
 			k++
+			return
 		}
-		group = g
 		indent := float32(2)
-		if g != 0 {
+		if e.optgroup(o) != 0 {
 			indent = 20
 		}
-		top := cy + mul(float32(k), lh)
 		// Its own color and background, which html.css's option rules
 		// set as it is selected, disabled and in a focused list box.
 		ts := s
-		if e.doc.Aux(o) != 0 {
+		if d.Aux(o) != 0 {
 			os := e.styleOf(o)
 			if os.Background != 0 {
 				e.rect(cx, top, cw, lh, os.Background)
@@ -1333,7 +1338,7 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 			t.Color = os.Color
 			ts = &t
 		}
-		if sel && first < 0 {
+		if d.Selected(o) && first < 0 {
 			first = k
 		}
 		if o == show && show != 0 {
@@ -1343,8 +1348,8 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 			ring = k
 		}
 		c0 := e.list.Cmds.Len()
-		e.rowText(e.cased(text, ts), ts, cx, cw, top+half+a, indent)
-		e.clip(c0, cx, cy, cx+cw, cy+mul(float32(k+1), lh))
+		e.rowText(e.cased(e.optionText(o), ts), ts, cx, cw, top+half+a, indent)
+		e.clip(c0, cx, cy, cx+cw, top+lh)
 		k++
 	})
 	if ring >= 0 && n == e.focus && e.doc.FocusVisible {
@@ -1352,10 +1357,10 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 		// outline-offset: -1px on the option.
 		t := *s
 		t.Border = [4]float32{}
-		top := cy + mul(float32(ring), lh)
+		top := rowTop(ring, e.hrsBefore(n, ring))
 		e.focusRing(&t, &style.Ext{OutlineOffset: -1}, 0xff101010, snap(cx), snap(top), snap(cx+cw), snap(top+lh), &[4][2]float32{})
 	}
-	bs.extent = mul(float32(k), lh)
+	bs.extent = rowTop(k, hrs) - cy
 	c := e.list.Cmds.At(int(bs.clipAt))
 	c.X, c.Y = snap(px), snap(py)
 	c.W, c.H = max(snap(px+pw)-c.X, 0), max(snap(py+ph)-c.Y, 0)
@@ -1366,15 +1371,16 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 	}
 	ki := e.scrollContent(&bs, s, px, py, pw, ph)
 	sk := e.list.Scrollers.At(ki)
-	sk.Rows = [2]float32{cy - float32(snap(py)), lh}
+	sk.Rows = [3]float32{cy - float32(snap(py)), lh, gap}
 	if row < 0 && !scrolled {
 		row = first
 	}
 	if row >= 0 {
 		// Blink's ScrollToOptionTask scrolls the option's row to the
 		// nearer edge, if it is not all in view.
-		top := snap(cy+mul(float32(row), lh)) - snap(py)
-		bottom := snap(cy+mul(float32(row+1), lh)) - snap(py)
+		rt := rowTop(row, e.hrsBefore(n, row))
+		top := snap(rt) - snap(py)
+		bottom := snap(rt+lh) - snap(py)
 		at := sk.Top
 		switch {
 		case top < at:
@@ -1395,6 +1401,28 @@ func (e *engine) listbox(n dom.Ref, s *style.Style, x0, y0, bw, bh, cx, cy, cw f
 	sk.thumbs = e.scrollBars(s, px, py, pw, ph, bs.extent, sk, looks, false)
 	e.left, e.right, e.top, e.bottom = outer[0], outer[1], outer[2], outer[3]
 	e.list.clip = clip
+}
+
+// hrGap is the room an hr takes between the rows of a list box of style
+// s: html.css's 0.5em top margin, in Blink's layout units.
+func hrGap(s *style.Style) float32 {
+	return float32(math.Floor(float64(s.Size/2)*64) / 64)
+}
+
+// hrsBefore is the number of hr elements before row k of list box n.
+func (e *engine) hrsBefore(n dom.Ref, k int) int {
+	d := e.doc
+	i, hrs := 0, 0
+	d.EachListItem(n, func(o dom.Ref) {
+		switch {
+		case i > k:
+		case d.Tag(o) == dom.TagHr:
+			hrs++
+		default:
+			i++
+		}
+	})
+	return hrs
 }
 
 // optgroup is the optgroup option o is in, if any.
@@ -1426,19 +1454,20 @@ func (e *engine) groupLabel(g dom.Ref, s *style.Style) []byte {
 // each side, 20px at the start of one in an optgroup.
 func (e *engine) listWidth(n dom.Ref, s *style.Style) float32 {
 	var w float32
-	var group dom.Ref
-	e.options(n, func(o dom.Ref, text []byte, selected bool) {
-		pad := float32(4)
-		if g := e.optgroup(o); g != 0 {
-			if g != group {
-				t := e.groupStyle(g, s)
-				w = max(w, ceil64(e.measure(e.groupLabel(g, t), t))+4)
+	d := e.doc
+	d.EachListItem(n, func(o dom.Ref) {
+		switch d.Tag(o) {
+		case dom.TagHr:
+		case dom.TagOptgroup:
+			t := e.groupStyle(o, s)
+			w = max(w, ceil64(e.measure(e.groupLabel(o, t), t))+4)
+		default:
+			pad := float32(4)
+			if e.optgroup(o) != 0 {
+				pad = 22
 			}
-			group, pad = g, 22
-		} else {
-			group = 0
+			w = max(w, ceil64(e.measure(e.cased(e.optionText(o), s), s))+pad)
 		}
-		w = max(w, ceil64(e.measure(e.cased(text, s), s))+pad)
 	})
 	return w
 }

@@ -1,7 +1,6 @@
 package page
 
 import (
-	"math"
 	"runtime"
 	"slices"
 	"strings"
@@ -396,33 +395,35 @@ func (p *Page) optionAt(s dom.Ref, x, y float64) (Node, []dom.Ref) {
 	}
 	px, py := p.port(k)
 	x, y = x-float64(px), y-float64(py)
-	row := math.Floor(float64((float32(y) + float32(k.Top) - k.Rows[0]) / k.Rows[1]))
 	opts := slices.Clone(p.options(p.node(s), false))
-	items := p.listItems(s)
-	if x < 0 || x >= float64(k.W) || y < 0 || y >= float64(k.H) || row < 0 || row >= float64(len(items)) ||
-		!p.doc.IsHTML(items[int(row)], dom.TagOption) {
+	if x < 0 || x >= float64(k.W) || y < 0 || y >= float64(k.H) {
 		return Node{}, opts
 	}
-	return p.node(items[int(row)]), opts
+	at := float32(y) + float32(k.Top) - k.Rows[0]
+	var hit dom.Ref
+	rows, hrs := 0, 0
+	p.doc.EachListItem(s, func(o dom.Ref) {
+		if p.doc.Tag(o) == dom.TagHr {
+			hrs++
+			return
+		}
+		top := float32(rows)*k.Rows[1] + float32(hrs)*k.Rows[2]
+		if hit == 0 && at >= top && at < top+k.Rows[1] && p.doc.Tag(o) == dom.TagOption {
+			hit = o
+		}
+		rows++
+	})
+	if hit == 0 {
+		return Node{}, opts
+	}
+	return p.node(hit), opts
 }
 
-// listItems are the rows of list box s, as Blink's GetListItems: its
-// options, each optgroup one is in before its first.
+// listItems are the items of list box s, as Blink's GetListItems: its
+// options, hr elements and optgroups.
 func (p *Page) listItems(s dom.Ref) []dom.Ref {
-	d := p.doc
 	var items []dom.Ref
-	var group dom.Ref
-	for _, o := range p.options(p.node(s), false) {
-		g := d.Parent(o)
-		if !d.IsHTML(g, dom.TagOptgroup) {
-			g = 0
-		}
-		if g != 0 && g != group {
-			items = append(items, g)
-		}
-		group = g
-		items = append(items, o)
-	}
+	p.doc.EachListItem(s, func(o dom.Ref) { items = append(items, o) })
 	return items
 }
 

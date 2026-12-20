@@ -132,6 +132,50 @@ func (d *Document) OptionIndex(o Ref) int {
 	return 0
 }
 
+// EachListItem calls f with each of select sel's list items in tree
+// order, as Blink's HTMLSelectElement::RecalcListItems lists them: its
+// options, as EachOption finds them, its hr elements and the optgroups
+// not in an optgroup, which a list box shows in rows.
+func (d *Document) EachListItem(sel Ref, f func(item Ref)) {
+	var group Ref
+	for n := d.FirstChild(sel); n != 0; {
+		descend := true
+		if d.Kind(n) == KindElement && d.NS(n) == NSHTML {
+			switch d.Tag(n) {
+			case TagSelect:
+				descend = false
+			case TagOption, TagHr:
+				descend = false
+				f(n)
+			case TagOptgroup:
+				if group != 0 {
+					descend = false
+				} else {
+					group = n
+					f(n)
+				}
+			}
+		}
+		if c := d.FirstChild(n); descend && c != 0 {
+			n = c
+			continue
+		}
+		for n != sel && d.Next(n) == 0 {
+			if n == group {
+				group = 0
+			}
+			n = d.Parent(n)
+		}
+		if n == sel {
+			return
+		}
+		if n == group {
+			group = 0
+		}
+		n = d.Next(n)
+	}
+}
+
 // EachOption calls f with each of select sel's options in tree order: the
 // option elements in it but those in a select, hr or option in it, or in
 // an optgroup in an optgroup, as Chrome lists them.

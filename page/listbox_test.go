@@ -697,3 +697,35 @@ func TestListBoxPaddedChrome(t *testing.T) {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestListBoxRulesChrome lays out list boxes with empty optgroups, which
+// take a row of their own, and hr elements, which take html.css's 0.5em
+// top margin between rows, and checks the pixels against Chrome 143's and
+// that clicks on rows past them, and in their gaps, select as Chrome's do.
+func TestListBoxRulesChrome(t *testing.T) {
+	shapesChrome(t, "listhr")
+	src, err := os.ReadFile("testdata/shapes/listhr.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Open(src, Options{Width: 280, Height: 180, MinHeight: 180})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, at := range [][2]float64{{30, 64}, {30, 60}, {30, 100}, {30, 118}, {30, 122}, {30, 10}, {150, 40}, {150, 62}, {150, 90}, {150, 100}, {150, 30}} {
+		p.MouseMove(at[0], at[1], Mods{})
+		p.MouseDown(at[0], at[1], 0, 1, Mods{})
+		p.MouseUp(at[0], at[1], 0, Mods{})
+		a, _, _ := strings.Cut(listBoxState(p, "a", nil), " ")
+		c, _, _ := strings.Cut(listBoxState(p, "c", nil), " ")
+		got = append(got, a+"|"+c)
+	}
+	if want := "2|1,2 2|1,2 3|1,2 3|1,2 4|1,2 0|1,2 0|1 0|2 0|3 0|3 0|3"; strings.Join(got, " ") != want {
+		t.Errorf("after the clicks: %q, Chrome %q", strings.Join(got, " "), want)
+	}
+}

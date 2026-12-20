@@ -474,9 +474,10 @@ type Scroller struct {
 	// OverX and OverY say its content overflows it, their sizes rounded
 	// where it is not, as Blink decides on scroll bars.
 	OverX, OverY bool
-	// Rows, for a list box, are where its first option's row starts below
-	// its scrollport's top as laid out, and how tall each row is.
-	Rows [2]float32
+	// Rows, for a list box, are where its first row starts below its
+	// scrollport's top as laid out, how tall each row is, and the room an
+	// hr takes between rows.
+	Rows [3]float32
 	// resizer says it has a resizer, which takes the corner a single bar
 	// leaves.
 	resizer bool

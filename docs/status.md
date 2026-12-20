@@ -316,10 +316,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   `::scroll-marker-group`, `::column`, `::view-transition-*`) take no author rules. Highlight
   inheritance carries only color, background color, text shadow and decoration lines.
 - A search field's cancel button keeps Chrome's size and image whatever the author's style for
-  it says, but for `display: none` and `appearance: none`. A list box's options take their own color and
-  background but not their font or padding; an empty `optgroup` or an `<hr>` in it takes no row;
-  it does not scroll as the mouse drags past its edge; its type-ahead ignores case but not
-  accents; and a `<select multiple size=1>`, a menu list in Chrome 143, is sized unlike Chrome's.
+  it says, but for `display: none` and `appearance: none`. A list box's options take their own
+  color and background but not their font or padding, and its `<hr>`s take no author style; it
+  does not scroll as the mouse drags past its edge; its type-ahead ignores case but not accents;
+  and a `<select multiple size=1>`, a menu list in Chrome 143, is sized unlike Chrome's.
   A 1px border with 2px rounded corners, as a list box has, draws its corner pixels a level off,
   and a form control at a fractional x can end a pixel short of where Chrome ends it.
 - A text field's value that the bidi algorithm splits into runs of both directions is drawn in
