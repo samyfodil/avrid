@@ -84,3 +84,8 @@ func TestCellAlignChrome(t *testing.T) { shapesChrome(t, "cellalign") }
 // splits into runs of both directions against Chrome's pixels: each run
 // is drawn in its direction, the runs in visual order.
 func TestFieldBidiChrome(t *testing.T) { shapesChrome(t, "fieldbidi") }
+
+// TestBlockButtonChrome checks the width of block-level buttons against
+// Chrome's pixels: in block flow a button of automatic width fits its
+// content, where flex, grid and an absolute box's insets stretch it.
+func TestBlockButtonChrome(t *testing.T) { shapesChrome(t, "blockbutton") }

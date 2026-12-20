@@ -42,7 +42,7 @@ given end tags.
 | css-display | 4 | 0 | 0 |
 | css-position | 99 | 8 | 9 (scrolling 9) |
 | css-position/static-position | 36 | 0 | 0 |
-| css-sizing/aspect-ratio | 263 | 6 | 0 |
+| css-sizing/aspect-ratio | 264 | 5 | 0 |
 | css-syntax | 1 | 0 | 0 |
 | css-values | 95 | 2 | 0 |
 | css-values/calc-size | 19 | 0 | 0 |
@@ -64,9 +64,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1883** | **56** | **11** |
+| **Total** | **1884** | **55** | **11** |
 
-Of the tests that run, 1883 of 1939 pass.
+Of the tests that run, 1884 of 1939 pass.
 
 ## Failing tests
 
@@ -85,7 +85,6 @@ By reason:
 | overflow: auto never shows scroll bars | 2 |
 | the MathML is in an SVG foreignObject, whose content is not drawn | 2 |
 | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" | 1 |
-| a display: block button with aspect-ratio and a percentage height in a stretched flex item is 150px square where Chrome makes it 100px | 1 |
 | a frame is not scrolled to its URL's fragment | 1 |
 | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
 | min-width and min-height: min-content on a box with aspect-ratio act as auto | 1 |
@@ -127,7 +126,6 @@ Each test:
 | css-position/position-absolute-in-inline-009.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-010.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-sizing/aspect-ratio/block-aspect-ratio-011.html | overflow: auto never shows scroll bars |
-| css-sizing/aspect-ratio/flex-aspect-ratio-042.html | a display: block button with aspect-ratio and a percentage height in a stretched flex item is 150px square where Chrome makes it 100px |
 | css-sizing/aspect-ratio/grid-aspect-ratio-027.html | width: min-content is treated as fit-content |
 | css-sizing/aspect-ratio/intrinsic-size-010.html | min-width and min-height: min-content on a box with aspect-ratio act as auto |
 | css-sizing/aspect-ratio/replaced-element-047.tentative.html | min-height and max-height: max-content on replaced elements are not supported |

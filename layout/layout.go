@@ -1801,7 +1801,9 @@ func (e *engine) hsize(n dom.Ref, s *style.Style, cw float32) (ml, bw float32) {
 	}
 	if w == style.Auto {
 		w = cw - ml - mr - hx
-		if s.Flags&style.FitContent != 0 {
+		// A button's automatic width is its fit-content width, as the
+		// HTML rendering rules have it.
+		if s.Flags&style.FitContent != 0 || e.doc.IsHTML(n, dom.TagButton) {
 			mn, mx := e.contentSizes(n)
 			w = min(max(mn, w), mx)
 		}
