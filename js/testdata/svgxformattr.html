@@ -1,0 +1,32 @@
+<!doctype html><style>
+body { margin: 0 }
+.none { transform: none }
+#b { translate: 10px 5px }
+#c { transform-origin: 50px 20px }
+#e { transform: initial }
+g.k { transform: inherit }
+</style>
+<svg width=320 height=160>
+<rect id=a class=none x=10 y=10 width=20 height=20 transform="translate(100 0)" />
+<rect id=b x=10 y=40 width=20 height=20 transform="scale(2)" />
+<rect id=c x=40 y=10 width=20 height=20 transform="rotate(90)" />
+<rect id=d x=200 y=10 width=20 height=20 transform="translate(0 50)" />
+<rect id=e x=250 y=10 width=20 height=20 transform="translate(0 50)" />
+<g transform="translate(0 100)"><rect id=f class=k x=10 y=0 width=20 height=20 transform="translate(30 0)" /></g>
+</svg>
+<script>
+const out = [];
+const m = id => { const k = document.getElementById(id).getCTM(); return [k.a, k.b, k.c, k.d, k.e, k.f].map(v => +v.toFixed(3)).join(','); };
+const cs = id => getComputedStyle(document.getElementById(id)).transform;
+const at = (x, y) => document.elementFromPoint(x, y)?.id;
+for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) out.push(id + ': ' + m(id) + ' | ' + cs(id));
+out.push('hits: ' + [at(15, 15), at(115, 15), at(40, 90), at(50, 100), at(205, 65), at(255, 15), at(255, 65), at(45, 105)].join(' '));
+const d = document.getElementById('d');
+d.style.transform = 'none';
+out.push('d none: ' + m('d') + ' ' + at(205, 15) + ' ' + at(205, 65) + ' ' + cs('d'));
+d.style.transform = '';
+out.push('d back: ' + m('d') + ' ' + at(205, 15) + ' ' + at(205, 65) + ' ' + cs('d'));
+d.setAttribute('transform', 'translate(20,0)');
+out.push('d attr: ' + m('d') + ' ' + cs('d') + ' ' + d.transform.baseVal.numberOfItems);
+window.result = out.join('\n');
+</script>

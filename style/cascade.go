@@ -2440,10 +2440,16 @@ func (c *computer) svgHints(pass int, n dom.Ref, a *applier) {
 			p = pClipRule
 		case "filter":
 			p = pFilter
+		case "transform":
+			p = pTransform
 		default:
 			continue
 		}
 		if !inPass(pass, p) {
+			continue
+		}
+		if p == pTransform {
+			a.ext().Space |= TransformAttr
 			continue
 		}
 		toks, mark := c.attrTokens(at)

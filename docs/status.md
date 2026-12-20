@@ -70,8 +70,7 @@ The SVG DOM's typed interfaces are Chrome's: lengths, angles, numbers, points, r
 transforms, `preserveAspectRatio` and their lists, each animated attribute read from and written
 back to its attribute with Chrome's parsers and number formats, with `getBBox`, `getCTM`,
 `getScreenCTM`, `isPointInFill`, `isPointInStroke` and the character queries of text. What they
-lack: an `animVal` is always its `baseVal`, as nothing animates; a CSS `transform: none` does
-not override an element's `transform` attribute, as the attribute is not kept in its style; text under a scaling transform is measured at its
+lack: an `animVal` is always its `baseVal`, as nothing animates; text under a scaling transform is measured at its
 own size, where Chrome lays it out in the font scaled; and the box of text turned by `rotate` is
 off by up to a tenth of a pixel. SVG text draws in its own face only, with no fallback, so an
 emoji in it draws as the face's missing glyph. A `<use>` element draws a copy of what it

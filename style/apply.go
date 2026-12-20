@@ -4199,6 +4199,10 @@ func (a *applier) boxShadow(r *reader) bool {
 // flatten to scales and the others to nothing, as without perspective.
 func (a *applier) transform(r *reader) bool {
 	x := a.x
+	if x.Space&TransformAttr != 0 {
+		x = a.ext()
+		x.Space &^= TransformAttr
+	}
 	if r.keyword("none") {
 		if !r.done() {
 			return false
@@ -4375,7 +4379,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok {
 				return false
 			}
-			s, c := sinCosDegrees(t)
+			s, c := SinCosDegrees(t)
 			apply([4]float64{c, s, -s, c}, zero, zero)
 			push(T3Rotate, 0, 0, 1, t)
 		case equalFold(name, "rotatex"), equalFold(name, "rotatey"):
@@ -4405,7 +4409,7 @@ func (a *applier) transform(r *reader) bool {
 				if v[2] < 0 {
 					t = -t
 				}
-				s, c := sinCosDegrees(t)
+				s, c := SinCosDegrees(t)
 				apply([4]float64{c, s, -s, c}, zero, zero)
 				push(T3Rotate, 0, 0, 1, t)
 			} else {

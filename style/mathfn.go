@@ -132,9 +132,9 @@ func (l *lengths) moreMath(name []byte, args *reader, depth int) (cval, bool) {
 		case equalFold(name, "tan"):
 			v = tanDegrees(deg, rel)
 		case equalFold(name, "sin"):
-			v, _ = sinCosDegrees(deg)
+			v, _ = SinCosDegrees(deg)
 		default:
-			_, v = sinCosDegrees(deg)
+			_, v = SinCosDegrees(deg)
 		}
 		return out(typNumber, round(v))
 	case equalFold(name, "asin"), equalFold(name, "acos"), equalFold(name, "atan"):

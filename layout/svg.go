@@ -750,31 +750,45 @@ func (e *engine) svgNatural(root dom.Ref) (w, h, ratio float32) {
 func (e *engine) svgTransform(c dom.Ref, t svgXform, vw, vh float32) svgXform {
 	x := e.svgStyle(c).X(e.mem)
 	styled := e.doc.Aux(c) != 0
-	var m svgXform
-	if styled && x.Transform&(style.TransformFn|style.TransformMove|style.TransformRotate|style.TransformScale) != 0 {
-		// SVGElement::CalculateTransform: the CSS transform, which the
-		// attribute is a presentation attribute of, about its origin in
-		// the reference box transform-box names.
-		box := e.svgRefBox(c, x, vw, vh)
+	var am svgXform
+	attr := false
+	if !styled || x.Space&style.TransformAttr != 0 {
+		if v, has := e.doc.Attr(c, "transform"); has {
+			am, attr = svgParseTransform(v)
+		}
+	}
+	if !styled {
+		if attr {
+			return t.then(am)
+		}
+		return t
+	}
+	css := x.Transform&(style.TransformFn|style.TransformMove|style.TransformRotate|style.TransformScale) != 0
+	origin := x.Origin != [2]float32{} || x.OriginPct != [2]float32{}
+	if !css && (!attr || !origin) {
+		if attr {
+			return t.then(am)
+		}
+		return t
+	}
+	// SVGElement::CalculateTransform: translate, rotate, scale and the
+	// transform, which the attribute is a presentation attribute of,
+	// about the origin in the reference box transform-box names.
+	box := e.svgRefBox(c, x, vw, vh)
+	m := svgXform{a: 1, d: 1}
+	if css {
 		a := x.Affine(e.mem, box[2], box[3])
 		m = svgXform{a: a[0], b: a[1], c: a[2], d: a[3], e: a[4], f: a[5]}
 		if box[0] != 0 || box[1] != 0 {
 			m = svgXform{a: 1, d: 1, e: box[0], f: box[1]}.then(m).then(svgXform{a: 1, d: 1, e: -box[0], f: -box[1]})
 		}
-		return t.then(m)
 	}
-	v, has := e.doc.Attr(c, "transform")
-	if !has {
-		return t
-	}
-	m, ok := svgParseTransform(v)
-	if !ok {
-		return t
-	}
-	if styled && (x.Origin != [2]float32{} || x.OriginPct != [2]float32{}) {
-		box := e.svgRefBox(c, x, vw, vh)
+	if attr {
 		ox, oy := box[0]+x.Origin[0]+x.OriginPct[0]*box[2]/100, box[1]+x.Origin[1]+x.OriginPct[1]*box[3]/100
-		m = svgXform{a: 1, d: 1, e: ox, f: oy}.then(m).then(svgXform{a: 1, d: 1, e: -ox, f: -oy})
+		if ox != 0 || oy != 0 {
+			am = svgXform{a: 1, d: 1, e: ox, f: oy}.then(am).then(svgXform{a: 1, d: 1, e: -ox, f: -oy})
+		}
+		m = m.then(am)
 	}
 	return t.then(m)
 }
@@ -851,7 +865,7 @@ func svgParseTransform(v []byte) (svgXform, bool) {
 		case string(fn) == "matrix" && na == 6:
 			u = svgXform{args[0], args[1], args[2], args[3], args[4], args[5]}
 		case string(fn) == "rotate" && (na == 1 || na == 3):
-			sin, cos := math.Sincos(float64(args[0]) * math.Pi / 180)
+			sin, cos := style.SinCosDegrees(float64(args[0]))
 			r := svgXform{a: float32(cos), b: float32(sin), c: float32(-sin), d: float32(cos)}
 			if na == 3 {
 				cx, cy := args[1], args[2]

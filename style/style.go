@@ -1036,6 +1036,10 @@ const (
 
 	TransformBoxShift = 2
 	TransformBoxMask  = 7 << TransformBoxShift
+	// TransformAttr is set where an SVG element's transform attribute, a
+	// presentation attribute of transform, is its value: no rule sets
+	// transform.
+	TransformAttr = 1 << 5
 )
 
 // TransformBoxes are transform-box's keywords, its initial value first.
@@ -1171,7 +1175,7 @@ func rotate4(x, y, z, deg float64) [16]float64 {
 		return Translate4(0, 0, 0)
 	}
 	x, y, z = x/n, y/n, z/n
-	s, c := sinCosDegrees(deg)
+	s, c := SinCosDegrees(deg)
 	switch {
 	case x == 0 && y == 0:
 		if z < 0 {
@@ -1348,7 +1352,7 @@ func (x *Ext) AffineParts(mem *pagemem.Memory, w, h float32) Parts {
 		mul([6]float64{1, 0, 0, 1, float64(tx), float64(ty)})
 	}
 	if x.Transform&TransformRotate != 0 {
-		s, c := sinCosDegrees(float64(x.Rotate))
+		s, c := SinCosDegrees(float64(x.Rotate))
 		mul([6]float64{c, s, -s, c, 0, 0})
 	}
 	if x.Transform&TransformScale != 0 {
@@ -2199,10 +2203,10 @@ var pi64 float64 = math.Pi
 // degToRad is base::DegToRad's factor: the double π over 180.
 var degToRad = pi64 / 180
 
-// sinCosDegrees is the sine and cosine of deg degrees as Chrome's
+// SinCosDegrees is the sine and cosine of deg degrees as Chrome's
 // gfx::SinCosDegrees takes them: exact at multiples of 45 degrees, and
 // otherwise of the angle reduced to [0, 45].
-func sinCosDegrees(deg float64) (s, c float64) {
+func SinCosDegrees(deg float64) (s, c float64) {
 	if !(deg > -90000000 && deg < 90000000) {
 		return math.Sincos(math.Mod(deg, 360) * degToRad)
 	}
