@@ -1130,6 +1130,16 @@ func (c *computed) size(height bool) string {
 func (c *computed) transform() string {
 	x := c.x
 	if x.Transform&style.TransformFn == 0 {
+		// The attribute of an SVG element is a presentation attribute of
+		// transform.
+		d := c.n.p.doc
+		if r := c.n.ref(); d.NS(r) == dom.NSSVG && d.NS(d.Parent(r)) == dom.NSSVG {
+			if v, ok := d.Attr(r, "transform"); ok {
+				if m, ok := layout.SVGTransformAttr(v); ok {
+					return "matrix(" + num(m[0]) + ", " + num(m[1]) + ", " + num(m[2]) + ", " + num(m[3]) + ", " + num(m[4]) + ", " + num(m[5]) + ")"
+				}
+			}
+		}
 		return "none"
 	}
 	if x.T3 != 0 {

@@ -1,0 +1,33 @@
+<!doctype html><style>
+body { margin: 0 }
+#a { transform: translate(10px, 5px) scale(2) }
+#b { transform: translateX(20px) }
+#c { transform-box: fill-box; transform-origin: center; transform: rotate(90deg) }
+#d { transform-origin: 50% 50% }
+#g { transform: translate(25%, 0) }
+#e { translate: 10px 10px; scale: 1.5 }
+</style>
+<svg id=root width=320 height=160 viewBox="0 0 160 80">
+<rect id=a x=2 y=2 width=10 height=6 />
+<rect id=b x=2 y=30 width=10 height=10 transform="rotate(10)" />
+<rect id=c x=60 y=10 width=14 height=14 />
+<rect id=d x=90 y=10 width=10 height=10 transform="scale(2)" />
+<g id=g><circle id=gc cx=10 cy=60 r=6 /></g>
+<circle id=e cx=110 cy=45 r=6 />
+<rect id=p x=130 y=10 width=10 height=10 />
+</svg>
+<script>
+const out = [];
+const m = el => { const k = document.getElementById(el).getCTM(); return [k.a, k.b, k.c, k.d, k.e, k.f].map(v => +v.toFixed(4)).join(','); };
+const s = el => { const k = document.getElementById(el).getScreenCTM(); return [k.a, k.d, k.e, k.f].map(v => +v.toFixed(4)).join(','); };
+for (const id of ['a', 'b', 'c', 'd', 'gc', 'e']) out.push(id + ': ' + m(id) + ' / ' + s(id));
+const at = (x, y) => document.elementFromPoint(x, y)?.id;
+out.push('hits: ' + [at(48, 30), at(54, 70), at(70, 70), at(150, 40)].join(' '));
+const p = document.getElementById('p');
+p.style.transform = 'translate(-20px, 30px)';
+out.push('set: ' + m('p') + ' ' + at(225, 90) + ' ' + at(270, 30));
+p.style.transform = '';
+p.setAttribute('transform', 'translate(0 5)');
+out.push('attr: ' + m('p') + ' ' + document.getElementById('p').style.transform + '|' + getComputedStyle(p).transform + '|' + getComputedStyle(p).transformOrigin + '|' + getComputedStyle(document.getElementById('c')).transformBox);
+window.result = out.join('\n');
+</script>

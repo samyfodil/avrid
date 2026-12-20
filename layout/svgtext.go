@@ -636,7 +636,7 @@ func (e *engine) svgTextPath(n dom.Ref, st *svgTextState, depth int) {
 		id := svgXform{a: 1, d: 1}
 		e.svgShape(p, e.doc.Name(p), id, st.vw, st.vh)
 		if e.svgCurveOK {
-			e.svgCurvePath(path, e.svgTransform(p, id))
+			e.svgCurvePath(path, e.svgTransform(p, id, st.vw, st.vh))
 		}
 	}
 	m := &rs.measure

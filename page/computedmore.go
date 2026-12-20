@@ -226,6 +226,8 @@ func (c *computed) more1(prop string) (string, bool) {
 			return "hidden", true
 		}
 		return "visible", true
+	case "transform-box":
+		return style.TransformBoxes[int(x.Space&style.TransformBoxMask)>>style.TransformBoxShift], true
 	case "transform-style":
 		if x.Space&style.Preserve3D != 0 {
 			return "preserve-3d", true

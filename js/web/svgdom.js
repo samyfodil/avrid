@@ -1448,6 +1448,8 @@ function localTransform(el, screen) {
 		const b = contentBox(el);
 		return b ? mul([1, 0, 0, 1, b[0], b[1]], vbt) : vbt;
 	}
+	const css = el.isConnected ? h.svgTransform(ref(el)) : null;
+	if (css) return [...css];
 	let m = identity();
 	for (const t of parseTransforms(el.getAttribute('transform') ?? '') ?? []) m = mul(m, t.m);
 	return m;

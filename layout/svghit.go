@@ -33,7 +33,7 @@ func (s *SVGMeasure) hitChildren(n dom.Ref, t svgXform, vw, vh, x, y float32, de
 		if d.Kind(c) != dom.KindElement || d.NS(c) != dom.NSSVG || e.svgStyle(c).Display == style.DisplayNone {
 			continue
 		}
-		if k := s.hitElement(n, c, e.svgTransform(c, t), vw, vh, x, y, depth); k != 0 {
+		if k := s.hitElement(n, c, e.svgTransform(c, t, vw, vh), vw, vh, x, y, depth); k != 0 {
 			hit = k
 		}
 	}

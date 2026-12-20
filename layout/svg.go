@@ -249,7 +249,7 @@ func (e *engine) svgChildren(n dom.Ref, t svgXform, alpha float32, vw, vh float3
 		if d.Kind(c) != dom.KindElement || d.NS(c) != dom.NSSVG || e.svgStyle(c).Display == style.DisplayNone {
 			continue
 		}
-		ct := e.svgTransform(c, t)
+		ct := e.svgTransform(c, t, vw, vh)
 		clip, bounds := e.svgClip, e.svgBounds
 		if e.svgClipFor(c, ct, vw, vh) {
 			bkey := e.svgBlendStart(c)
@@ -747,15 +747,60 @@ func (e *engine) svgNatural(root dom.Ref) (w, h, ratio float32) {
 
 // svgTransform is t with SVG element c's transform attribute applied
 // inside it; an invalid one is ignored.
-func (e *engine) svgTransform(c dom.Ref, t svgXform) svgXform {
+func (e *engine) svgTransform(c dom.Ref, t svgXform, vw, vh float32) svgXform {
+	x := e.svgStyle(c).X(e.mem)
+	styled := e.doc.Aux(c) != 0
+	var m svgXform
+	if styled && x.Transform&(style.TransformFn|style.TransformMove|style.TransformRotate|style.TransformScale) != 0 {
+		// SVGElement::CalculateTransform: the CSS transform, which the
+		// attribute is a presentation attribute of, about its origin in
+		// the reference box transform-box names.
+		box := e.svgRefBox(c, x, vw, vh)
+		a := x.Affine(e.mem, box[2], box[3])
+		m = svgXform{a: a[0], b: a[1], c: a[2], d: a[3], e: a[4], f: a[5]}
+		if box[0] != 0 || box[1] != 0 {
+			m = svgXform{a: 1, d: 1, e: box[0], f: box[1]}.then(m).then(svgXform{a: 1, d: 1, e: -box[0], f: -box[1]})
+		}
+		return t.then(m)
+	}
 	v, has := e.doc.Attr(c, "transform")
 	if !has {
 		return t
 	}
-	if m, ok := svgParseTransform(v); ok {
-		return t.then(m)
+	m, ok := svgParseTransform(v)
+	if !ok {
+		return t
 	}
-	return t
+	if styled && (x.Origin != [2]float32{} || x.OriginPct != [2]float32{}) {
+		box := e.svgRefBox(c, x, vw, vh)
+		ox, oy := box[0]+x.Origin[0]+x.OriginPct[0]*box[2]/100, box[1]+x.Origin[1]+x.OriginPct[1]*box[3]/100
+		m = svgXform{a: 1, d: 1, e: ox, f: oy}.then(m).then(svgXform{a: 1, d: 1, e: -ox, f: -oy})
+	}
+	return t.then(m)
+}
+
+// svgRefBox is the reference box of element c's transform, extended x,
+// as TransformHelper::ComputeReferenceBox finds it: its fill box (for a
+// content or fill box, and as its stroke box for a border or stroke box)
+// or its viewport's size, vw by vh, at the origin.
+func (e *engine) svgRefBox(c dom.Ref, x *style.Ext, vw, vh float32) [4]float32 {
+	switch style.TransformBoxes[int(x.Space&style.TransformBoxMask)>>style.TransformBoxShift] {
+	case "view-box":
+		return [4]float32{0, 0, vw, vh}
+	}
+	if b, _, ok := e.svgBoxOf(c, e.doc.Name(c), vw, vh); ok {
+		return b
+	}
+	m := NewSVGMeasure(e.doc, e.fc, e.res, e.scratch)
+	b, _ := m.BBox(c, vw, vh)
+	return b
+}
+
+// SVGTransformAttr is the matrix transform list v comes to, a, b, c, d,
+// e and f; not ok if v is invalid.
+func SVGTransformAttr(v []byte) ([6]float32, bool) {
+	t, ok := svgParseTransform(v)
+	return [6]float32{t.a, t.b, t.c, t.d, t.e, t.f}, ok
 }
 
 // svgParseTransform reads a transform list.

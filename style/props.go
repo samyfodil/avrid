@@ -199,6 +199,7 @@ const (
 	pPerspectiveOrigin
 	pBackfaceVisibility
 	pTransformStyle
+	pTransformBox
 	pWillChange
 	// Parsed and ignored: they only exist so shorthands reset them and
 	// @supports knows them.
@@ -459,7 +460,7 @@ var propNames = map[string]Prop{
 	"rotate": pRotate, "scale": pScale, "transform-origin": pTransformOrigin, "-webkit-transform-origin": pTransformOrigin,
 	"perspective": pPerspective, "-webkit-perspective": pPerspective, "perspective-origin": pPerspectiveOrigin,
 	"-webkit-perspective-origin": pPerspectiveOrigin, "backface-visibility": pBackfaceVisibility,
-	"-webkit-backface-visibility": pBackfaceVisibility, "transform-style": pTransformStyle, "-webkit-transform-style": pTransformStyle,
+	"-webkit-backface-visibility": pBackfaceVisibility, "transform-style": pTransformStyle, "transform-box": pTransformBox, "-webkit-transform-style": pTransformStyle,
 	"will-change": pWillChange, "filter": pFilter, "-webkit-filter": pFilter, "backdrop-filter": pBackdropFilter,
 	"border-radius": pBorderRadius, "border-start-start-radius": pBorderTopLeftRadius | propLogical,
 	"border-start-end-radius": pBorderTopRightRadius | propLogical, "border-end-end-radius": pBorderBottomRightRadius | propLogical,
@@ -1101,6 +1102,8 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.Space = dst.Space&^BackfaceHidden | src.Space&BackfaceHidden
 	case pTransformStyle:
 		dst.Space = dst.Space&^Preserve3D | src.Space&Preserve3D
+	case pTransformBox:
+		dst.Space = dst.Space&^TransformBoxMask | src.Space&TransformBoxMask
 	case pFilter:
 		dst.Filter = src.Filter
 	case pBackdropFilter:

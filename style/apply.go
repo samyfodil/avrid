@@ -1440,6 +1440,19 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			a.ext().WillText = a.text(text)
 		}
 		return true
+	case pTransformBox:
+		w, ok := r.ident()
+		if !ok || !r.done() {
+			return false
+		}
+		for i, name := range TransformBoxes {
+			if equalFold(w, name) {
+				x := a.ext()
+				x.Space = x.Space&^TransformBoxMask | uint8(i)<<TransformBoxShift
+				return true
+			}
+		}
+		return false
 	case pBackfaceVisibility, pTransformStyle:
 		bit, on, off := uint8(BackfaceHidden), "hidden", "visible"
 		if p == pTransformStyle {

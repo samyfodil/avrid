@@ -1,0 +1,19 @@
+<!doctype html><style>
+body { margin: 0 }
+#a { transform: translate(10px, 5px) scale(2) }
+#b { transform: translateX(20px) }
+#c { transform-box: fill-box; transform-origin: center; transform: rotate(45deg) }
+#d { transform-origin: 50% 50% }
+#g { transform: translate(25%, 0) }
+#e { translate: 10px 10px; scale: 1.5 }
+#f { transform-box: fill-box; transform-origin: 0 100%; transform: scale(1, .5) skewX(20deg) }
+</style>
+<svg width=320 height=160 viewBox="0 0 160 80">
+<rect id=a x=2 y=2 width=10 height=6 fill=teal />
+<rect id=b x=2 y=30 width=10 height=10 fill=red transform="rotate(10)" />
+<rect id=c x=60 y=10 width=14 height=14 fill=navy />
+<rect id=d x=90 y=10 width=10 height=10 fill=green transform="rotate(30)" />
+<g id=g><circle cx=10 cy=60 r=6 fill=orange /></g>
+<circle id=e cx=110 cy=45 r=6 fill=purple />
+<path id=f d="M120 60h20v15h-20z" fill=maroon />
+</svg>

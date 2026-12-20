@@ -5,6 +5,7 @@ import (
 	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/scan"
+	"github.com/samyfodil/avrid/style"
 )
 
 // SVGMeasure measures the shapes of SVG geometry elements as Chrome's
@@ -107,4 +108,23 @@ func (s *SVGMeasure) PointAt(n dom.Ref, vw, vh, distance float32) (x, y float32,
 		return 0, 0, false
 	}
 	return s.path.Points[0].X, s.path.Points[0].Y, true
+}
+
+// Transform is the transform of SVG element n into its parent's user
+// space, as its CSS transform or transform attribute and its
+// transform-origin make it; not ok if neither the transform property nor
+// transform-origin is set, where the attribute alone gives it.
+func (s *SVGMeasure) Transform(n dom.Ref, vw, vh float32) (m [6]float32, ok bool) {
+	e := &s.e
+	if e.doc.Aux(n) == 0 {
+		return m, false
+	}
+	x := e.svgStyle(n).X(e.mem)
+	if x.Transform&(style.TransformFn|style.TransformMove|style.TransformRotate|style.TransformScale) == 0 &&
+		x.Origin == [2]float32{} && x.OriginPct == [2]float32{} {
+		return m, false
+	}
+	e.svgReady()
+	t := e.svgTransform(n, svgXform{a: 1, d: 1}, vw, vh)
+	return [6]float32{t.a, t.b, t.c, t.d, t.e, t.f}, true
 }

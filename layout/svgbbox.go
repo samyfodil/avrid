@@ -133,7 +133,7 @@ func (s *SVGMeasure) children(n dom.Ref, vw, vh float32, depth int) (box [4]floa
 		if svgEmpty(e, c, name, vw, vh) {
 			continue
 		}
-		t := e.svgTransform(c, svgXform{a: 1, d: 1})
+		t := e.svgTransform(c, svgXform{a: 1, d: 1}, vw, vh)
 		cw, ch := vw, vh
 		switch name {
 		case "svg", "symbol":

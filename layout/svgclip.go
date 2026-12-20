@@ -19,7 +19,7 @@ func (e *engine) svgClipFor(c dom.Ref, ct svgXform, vw, vh float32) bool {
 	if cp == 0 || d.NS(cp) != dom.NSSVG || string(d.Name(cp)) != "clipPath" || e.svgClipDepth >= 4 {
 		return true
 	}
-	t := e.svgTransform(cp, ct)
+	t := e.svgTransform(cp, ct, vw, vh)
 	if v, _ := d.Attr(cp, "clipPathUnits"); string(trimSpaces(v)) == "objectBoundingBox" {
 		name := d.Name(c)
 		if _, _, ok := e.svgBoxOf(c, name, vw, vh); !ok && string(name) != "path" &&
@@ -98,7 +98,7 @@ func (e *engine) svgClipShape(k dom.Ref, t svgXform, vw, vh float32, depth int) 
 	if s.Display == style.DisplayNone || s.Flags&style.Hidden != 0 {
 		return
 	}
-	kt := e.svgTransform(k, t)
+	kt := e.svgTransform(k, t, vw, vh)
 	name := d.Name(k)
 	if string(name) == "use" {
 		num := func(name string, base float32) float32 { return e.svgLen(k, name, base) }

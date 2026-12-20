@@ -1024,11 +1024,18 @@ func (x *Ext) CalcAt(m *pagemem.Memory, i int, base float32) float32 {
 	return x.Calc[i][0] + x.Calc[i][1]*base/100
 }
 
-// Ext.Space bits.
+// Ext.Space bits, and transform-box's keyword, its index in
+// TransformBoxes shifted up by TransformBoxShift.
 const (
 	BackfaceHidden = 1 << iota
 	Preserve3D
+
+	TransformBoxShift = 2
+	TransformBoxMask  = 7 << TransformBoxShift
 )
+
+// TransformBoxes are transform-box's keywords, its initial value first.
+var TransformBoxes = [...]string{"view-box", "content-box", "border-box", "fill-box", "stroke-box"}
 
 // The Ext.Will bits: WillComposite, and WillTransform if it is for a
 // transform, which keeps Chrome from drawing the box's text LCD

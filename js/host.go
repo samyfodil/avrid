@@ -1015,6 +1015,13 @@ func (r *Runtime) host() wjs.Value {
 		}
 		return array(val(b[0]), val(b[1]), val(b[2]), val(b[3])), nil
 	})
+	set("svgTransform", func(c wjs.FunctionCall) (wjs.Value, error) {
+		m, ok := node(c, 0).SVGTransform()
+		if !ok {
+			return val(nil), nil
+		}
+		return array(val(m[0]), val(m[1]), val(m[2]), val(m[3]), val(m[4]), val(m[5])), nil
+	})
 	set("hit", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(node(c, 0).Hit(num(c, 1), num(c, 2), c.Argument(3).ToBoolean())), nil
 	})

@@ -232,6 +232,7 @@ audio:not([controls]) { display: none }
 const svgCSS = `
 @namespace url(http://www.w3.org/2000/svg);
 svg:not(:root), symbol, image, marker, pattern { overflow: hidden }
+*:not(svg), *:not(foreignObject) > svg { transform-origin: 0 0 }
 `
 
 // mathCSS is the user-agent style sheet for MathML elements, Chrome's.

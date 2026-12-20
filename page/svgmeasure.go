@@ -54,6 +54,21 @@ func (n Node) Hit(x, y float64, stroke bool) bool {
 	return in
 }
 
+// SVGTransform is SVG element n's transform into its parent's user space
+// where CSS sets it, by its transform or transform-origin: a, b, c, d, e
+// and f; not ok where its transform attribute alone gives it.
+func (n Node) SVGTransform() (m [6]float64, ok bool) {
+	n.measure(func(s *layout.SVGMeasure, vw, vh float32) {
+		var t [6]float32
+		if t, ok = s.Transform(n.ref(), vw, vh); ok {
+			for i, v := range t {
+				m[i] = float64(v)
+			}
+		}
+	})
+	return m, ok
+}
+
 // measure calls f with a measure of the document's shapes, and the size
 // of the viewport n's percentages resolve against.
 func (n Node) measure(f func(m *layout.SVGMeasure, vw, vh float32)) {
