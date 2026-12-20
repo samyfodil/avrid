@@ -69,14 +69,26 @@ func TestServiceWorkerChrome(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer r.Close()
-			for end := time.Now().Add(time.Minute); len(l.out) == 0 && time.Now().Before(end); {
+			// What the page logs is its one log; the resources its worker
+			// answers with error statuses are logged as errors, as in Chrome.
+			logs := func() []string {
+				var out []string
+				for _, o := range l.out {
+					if !strings.HasPrefix(o, "error: Failed to load resource: ") {
+						out = append(out, o)
+					}
+				}
+				return out
+			}
+			for end := time.Now().Add(time.Minute); len(logs()) == 0 && time.Now().Before(end); {
 				r.Advance(5 * time.Millisecond)
 				time.Sleep(time.Millisecond)
 			}
-			if len(l.out) != 1 {
+			out := logs()
+			if len(out) != 1 {
 				t.Fatalf("console: %q", l.out)
 			}
-			got := strings.Split(strings.TrimPrefix(l.out[0], "log: "), "\n")
+			got := strings.Split(strings.TrimPrefix(out[0], "log: "), "\n")
 			for i, w := range strings.Split(strings.TrimSuffix(string(want), "\n"), "\n") {
 				if i >= len(got) {
 					t.Fatalf("missing from %q on", w)

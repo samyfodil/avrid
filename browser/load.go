@@ -372,6 +372,9 @@ func (b *Tab) start(to navigation, from string) {
 				sw.Credentials = "same-origin"
 			}
 			if resp, ok, err := swc.Fetch(sw); ok {
+				if err == nil && resp.Status >= 400 && res.console != nil {
+					res.console("error", js.FailedStatus(resp.Status, resp.StatusText))
+				}
 				if err == nil && resp.Status/100 != 2 {
 					err = fmt.Errorf("%s: %d %s", s, resp.Status, resp.StatusText)
 				} else if ct := resp.Header.Get("Content-Type"); err == nil && !js.ModuleMIME(r.Kind, ct) {

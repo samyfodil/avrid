@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -619,11 +620,20 @@ func (r *Runtime) swFetch(req *Request, done func(*Response, error)) bool {
 					r.fetchLater(req, done)
 					return
 				}
+				if err == nil && resp != nil && resp.Status >= 400 && r.opt.Console != nil {
+					r.opt.Console("error", FailedStatus(resp.Status, resp.StatusText))
+				}
 				done(resp, err)
 			})
 		})
 	})
 	return true
+}
+
+// FailedStatus is what Chrome logs of a response with error status
+// status, its status text text as the response has it.
+func FailedStatus(status int, text string) string {
+	return "Failed to load resource: the server responded with a status of " + strconv.Itoa(status) + " (" + text + ")"
 }
 
 // swFetchEvent fires a fetch event for req, of client, at the service

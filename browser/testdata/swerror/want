@@ -1,0 +1,10 @@
+console error Failed to load resource: the server responded with a status of 404 ()
+console error Failed to load resource: the server responded with a status of 404 ()
+console log /f404 404 
+console error Failed to load resource: the server responded with a status of 500 (Bad Thing)
+console log /f500 500 Bad Thing
+console log /fok 200 
+console error Failed to load resource: the server responded with a status of 403 (Forbidden)
+console log /ftext 403 Forbidden
+console error Failed to load resource: the server responded with a status of 404 ()
+console log xhr 404

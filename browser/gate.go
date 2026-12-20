@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -139,7 +138,7 @@ func (g *gate) logFailed(status int, text string, err error) bool {
 	case errors.As(err, &me) && status < 400:
 		g.opt.Console("error", me.Message())
 	case status >= 400:
-		g.opt.Console("error", "Failed to load resource: the server responded with a status of "+strconv.Itoa(status)+" ("+cmp.Or(text, http.StatusText(status))+")")
+		g.opt.Console("error", js.FailedStatus(status, cmp.Or(text, http.StatusText(status))))
 	case status == 0 && errors.As(err, &ne) && ne.Code != "ERR_ABORTED":
 		g.opt.Console("error", "Failed to load resource: "+ne.Error())
 	default:

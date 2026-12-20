@@ -232,8 +232,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   on its way.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
-- A response a service worker gives with an error status is not logged to the console, which
-  Chrome logs as it does the network's. A document that loads a style sheet again from a URL it
+- A document that loads a style sheet again from a URL it
   loaded in the same CORS mode gets the first load's sheet, where Chrome fetches it again unless
   its response is still fresh.
 - The HTTP cache revalidates a subresource that `stale-while-revalidate` lets it use in the
