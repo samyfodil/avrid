@@ -236,6 +236,7 @@ const newState = (canvas, attrs, shown) => ({
 			canvas: shown, ref: api.ref(canvas), attrs, buffers: { [E.ARRAY_BUFFER]: null, [E.ELEMENT_ARRAY_BUFFER]: null },
 			program: null, textures: [], cubes: [], unit: 0, clearColor: [0, 0, 0, 0], clearDepth: 1, viewport: null, scissor: null,
 			depthFunc: E.LESS, depthMask: true, colorMask: [true, true, true, true], blend: [E.ONE, E.ZERO, E.ONE, E.ZERO],
+			stencil: { front: newStencil(), back: newStencil() }, clearStencil: 0,
 			blendEq: [E.FUNC_ADD, E.FUNC_ADD], cullFace: E.BACK, frontFace: E.CCW, flipY: false, premul: false,
 			framebuffer: null, renderbuffer: null, lineWidth: 1, enabled: new Set([E.DITHER]), exts: {},
 			unpack: { align: 4, rowLength: 0, imageHeight: 0, skipPixels: 0, skipRows: 0, skipImages: 0 }, packAlign: 4,
@@ -347,8 +348,24 @@ class WebGLRenderingContext {
 		case E.ALIASED_POINT_SIZE_RANGE: return new Float32Array([1, 1024]);
 		case E.ALIASED_LINE_WIDTH_RANGE: return new Float32Array([1, 1]);
 		case E.RED_BITS: case E.GREEN_BITS: case E.BLUE_BITS: case E.ALPHA_BITS: return 8;
-		case E.DEPTH_BITS: return s.attrs.depth ? 24 : 0;
-		case E.STENCIL_BITS: case E.SAMPLES: case E.SAMPLE_BUFFERS: case E.SUBPIXEL_BITS: return 0;
+		case E.DEPTH_BITS: return glCall(this, 'depthStencilBits')[0];
+		case E.STENCIL_BITS: return glCall(this, 'depthStencilBits')[1];
+		case E.SAMPLES: case E.SAMPLE_BUFFERS: case E.SUBPIXEL_BITS: return 0;
+		case E.STENCIL_FUNC: return s.stencil.front.fn;
+		case E.STENCIL_REF: return s.stencil.front.ref;
+		case E.STENCIL_VALUE_MASK: return s.stencil.front.valueMask;
+		case E.STENCIL_WRITEMASK: return s.stencil.front.writeMask;
+		case E.STENCIL_FAIL: return s.stencil.front.fail;
+		case E.STENCIL_PASS_DEPTH_FAIL: return s.stencil.front.zfail;
+		case E.STENCIL_PASS_DEPTH_PASS: return s.stencil.front.zpass;
+		case E.STENCIL_BACK_FUNC: return s.stencil.back.fn;
+		case E.STENCIL_BACK_REF: return s.stencil.back.ref;
+		case E.STENCIL_BACK_VALUE_MASK: return s.stencil.back.valueMask;
+		case E.STENCIL_BACK_WRITEMASK: return s.stencil.back.writeMask;
+		case E.STENCIL_BACK_FAIL: return s.stencil.back.fail;
+		case E.STENCIL_BACK_PASS_DEPTH_FAIL: return s.stencil.back.zfail;
+		case E.STENCIL_BACK_PASS_DEPTH_PASS: return s.stencil.back.zpass;
+		case E.STENCIL_CLEAR_VALUE: return s.clearStencil;
 		case E.VIEWPORT: return new Int32Array(s.viewport ?? [0, 0, this.drawingBufferWidth, this.drawingBufferHeight]);
 		case E.SCISSOR_BOX: return new Int32Array(s.scissor ?? [0, 0, this.drawingBufferWidth, this.drawingBufferHeight]);
 		case E.CURRENT_PROGRAM: return s.program;
@@ -400,7 +417,7 @@ class WebGLRenderingContext {
 	isEnabled(c) { return states.get(this).enabled.has(c); }
 	clearColor(r, gr, b, a) { states.get(this).clearColor = [+r, +gr, +b, +a]; glCall(this, 'clearColor', +r, +gr, +b, +a); }
 	clearDepth(d) { states.get(this).clearDepth = +d; glCall(this, 'clearDepth', +d); }
-	clearStencil() {}
+	clearStencil(v) { states.get(this).clearStencil = v | 0; glCall(this, 'clearStencil', v | 0); }
 	clear(mask) { glCall(this, 'clear', mask >>> 0); }
 	depthFunc(f) { states.get(this).depthFunc = f; glCall(this, 'depthFunc', f); }
 	depthMask(m) { states.get(this).depthMask = !!m; glCall(this, 'depthMask', !!m); }
@@ -417,12 +434,33 @@ class WebGLRenderingContext {
 	scissor(x, y, w, hgt) { states.get(this).scissor = [x | 0, y | 0, w | 0, hgt | 0]; glCall(this, 'scissor', x | 0, y | 0, w | 0, hgt | 0); }
 	lineWidth(w) { states.get(this).lineWidth = +w; }
 	polygonOffset() {}
-	stencilFunc() {}
-	stencilFuncSeparate() {}
-	stencilMask() {}
-	stencilMaskSeparate() {}
-	stencilOp() {}
-	stencilOpSeparate() {}
+	stencilFunc(fn, ref, mask) { this.stencilFuncSeparate(E.FRONT_AND_BACK, fn, ref, mask); }
+	stencilFuncSeparate(face, fn, ref, mask) {
+		if (!stencilFaces(face) || !(fn >= E.NEVER && fn <= E.ALWAYS)) {
+			glCall(this, 'fail', E.INVALID_ENUM);
+			return;
+		}
+		for (const f of stencilFaces(face)) Object.assign(f(states.get(this).stencil), { fn, ref: ref | 0, valueMask: mask >>> 0 });
+		glCall(this, 'stencilFunc', face, fn, ref | 0, mask >>> 0);
+	}
+	stencilMask(mask) { this.stencilMaskSeparate(E.FRONT_AND_BACK, mask); }
+	stencilMaskSeparate(face, mask) {
+		if (!stencilFaces(face)) {
+			glCall(this, 'fail', E.INVALID_ENUM);
+			return;
+		}
+		for (const f of stencilFaces(face)) f(states.get(this).stencil).writeMask = mask >>> 0;
+		glCall(this, 'stencilMask', face, mask >>> 0);
+	}
+	stencilOp(fail, zfail, zpass) { this.stencilOpSeparate(E.FRONT_AND_BACK, fail, zfail, zpass); }
+	stencilOpSeparate(face, fail, zfail, zpass) {
+		if (!stencilFaces(face) || ![fail, zfail, zpass].every(op => stencilOps.has(op))) {
+			glCall(this, 'fail', E.INVALID_ENUM);
+			return;
+		}
+		for (const f of stencilFaces(face)) Object.assign(f(states.get(this).stencil), { fail, zfail, zpass });
+		glCall(this, 'stencilOp', face, fail, zfail, zpass);
+	}
 	sampleCoverage() {}
 	hint() {}
 	flush() {}
@@ -1186,9 +1224,9 @@ class WebGL2RenderingContext {
 	clearBufferfv(buffer, i, v, off = 0) { clearBuffer(this, buffer, i, 'f', v, off); }
 	clearBufferiv(buffer, i, v, off = 0) { clearBuffer(this, buffer, i, 'i', v, off); }
 	clearBufferuiv(buffer, i, v, off = 0) { clearBuffer(this, buffer, i, 'u', v, off); }
-	clearBufferfi(buffer, i, depth) {
+	clearBufferfi(buffer, i, depth, stencil) {
 		if (buffer !== E.DEPTH_STENCIL) glCall(this, 'fail', E.INVALID_ENUM);
-		else glCall(this, 'clearBuffer', buffer, i, 'f', 0, 0, 0, 0, +depth);
+		else if (!states.get(this).enabled.has(E2.RASTERIZER_DISCARD)) glCall(this, 'clearBuffer', buffer, i, 'f', 0, 0, 0, 0, +depth, stencil | 0);
 	}
 	readPixels(x, y, w, hgt, format, type, out, offset = 0) {
 		const s = states.get(this), pbo = s.buffers[E2.PIXEL_PACK_BUFFER];
@@ -1408,6 +1446,8 @@ class WebGL2RenderingContext {
 		case E2.FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER: return a?.type === E.TEXTURE ? a.layer ?? 0 : null;
 		case E.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL: return a?.type === E.TEXTURE ? a.level ?? 0 : null;
 		case E2.FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING: return a ? E.LINEAR : null;
+		case E2.FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE: return a ? glCall(this, 'attachmentBits', t, at)[0] : null;
+		case E2.FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE: return a ? glCall(this, 'attachmentBits', t, at)[1] : null;
 		}
 		return gl1.getFramebufferAttachmentParameter.call(this, t, at, p);
 	}
@@ -1584,6 +1624,16 @@ for (const n of ['2x3', '2x4', '3x2', '3x4', '4x2', '4x3', 2, 3, 4]) {
 }
 // tfOf is the transform feedback object of state s: the one bound, or
 // the context's own.
+function newStencil() {
+	return { fn: E.ALWAYS, ref: 0, valueMask: 0xFFFFFFFF, writeMask: 0xFFFFFFFF, fail: E.KEEP, zfail: E.KEEP, zpass: E.KEEP };
+}
+const stencilOps = new Set([E.KEEP, E.ZERO, E.REPLACE, E.INCR, E.DECR, E.INVERT, E.INCR_WRAP, E.DECR_WRAP]);
+// stencilFaces are the getters of the faces face names of a stencil
+// state, null for no face.
+function stencilFaces(face) {
+	const front = st => st.front, back = st => st.back;
+	return face === E.FRONT ? [front] : face === E.BACK ? [back] : face === E.FRONT_AND_BACK ? [front, back] : null;
+}
 function tfOf(s) {
 	return s.tf ? objs.get(s.tf) : (s.tfDefault ??= { bindings: [] });
 }
@@ -1614,9 +1664,9 @@ function clearBuffer(c, buffer, i, kind, v, off) {
 		glCall(c, 'fail', E.INVALID_ENUM);
 		return;
 	}
-	if (states.get(c).enabled.has(E2.RASTERIZER_DISCARD) || buffer === E2.STENCIL) return;
+	if (states.get(c).enabled.has(E2.RASTERIZER_DISCARD)) return;
 	const x = [0, 1, 2, 3].map(k => (k < n ? v[off + k] : 0));
-	glCall(c, 'clearBuffer', buffer, i, kind, x[0], x[1], x[2], x[3], buffer === E2.DEPTH ? x[0] : 0);
+	glCall(c, 'clearBuffer', buffer, i, kind, x[0], x[1], x[2], x[3], buffer === E2.DEPTH ? x[0] : 0, buffer === E2.STENCIL ? x[0] | 0 : 0);
 }
 for (const k of Object.getOwnPropertyNames(gl1)) {
 	if (k === 'constructor' || Object.hasOwn(WebGL2RenderingContext.prototype, k)) continue;

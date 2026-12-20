@@ -1,0 +1,253 @@
+<!doctype html><canvas id=c width=8 height=8></canvas><canvas id=d width=4 height=4></canvas><script>
+const out = [];
+const gl = document.getElementById('c').getContext('webgl2', { stencil: true, antialias: false, preserveDrawingBuffer: true });
+const err = () => gl.getError();
+const step = (name, f) => {
+	try {
+		out.push(name + ': ' + f() + ' ' + err());
+	} catch (e) {
+		out.push(name + ': threw ' + e.name + ' ' + err());
+	}
+};
+const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+const p = gl.createProgram();
+gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nlayout(location = 0) in vec3 a; void main() { gl_Position = vec4(a, 1.0); }'));
+gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; uniform vec4 c; out vec4 o; void main() { o = c; }'));
+gl.linkProgram(p);
+gl.useProgram(p);
+const cLoc = gl.getUniformLocation(p, 'c');
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+// tri draws vertices v (x, y, z triples) in color col.
+const tri = (v, col = [1, 1, 1, 1]) => {
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STREAM_DRAW);
+	gl.uniform4fv(cLoc, col);
+	gl.drawArrays(gl.TRIANGLES, 0, v.length / 3);
+};
+const full = [-1, -1, 0, 3, -1, 0, -1, 3, 0];
+const fullCW = [-1, -1, 0, -1, 3, 0, 3, -1, 0];
+const left = [-1, -1, 0, 0, -1, 0, 0, 1, 0, -1, -1, 0, 0, 1, 0, -1, 1, 0];
+// stencil reads the stencil of every pixel of the w x h image: a draw
+// for each bit, adding it to red where the stencil has it.
+const stencil = (w = 8, h = 8) => {
+	const state = [gl.isEnabled(gl.STENCIL_TEST), gl.isEnabled(gl.DEPTH_TEST), gl.isEnabled(gl.CULL_FACE), gl.isEnabled(gl.SCISSOR_TEST)];
+	gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.enable(gl.STENCIL_TEST);
+	gl.colorMask(true, true, true, true);
+	gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+	gl.stencilMask(0);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+	gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+	for (let b = 0; b < 8; b++) { gl.stencilFunc(gl.EQUAL, 1 << b, 1 << b); tri(full, [(1 << b) / 255, 0, 0, 0]); }
+	gl.disable(gl.BLEND);
+	gl.stencilMask(0xFF);
+	const px = new Uint8Array(w * h * 4);
+	gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+	[gl.STENCIL_TEST, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST].forEach((c, i) => state[i] ? gl.enable(c) : gl.disable(c));
+	const r = [];
+	for (let i = 0; i < w * h; i++) r.push(px[i * 4]);
+	return r.join(',');
+};
+const colors = (w = 8, h = 8) => {
+	const px = new Uint8Array(w * h * 4);
+	gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+	const r = [];
+	for (let i = 0; i < w * h; i++) r.push(px[i * 4 + 1]);
+	return r.join(',');
+};
+const params = () => ['STENCIL_FUNC', 'STENCIL_REF', 'STENCIL_VALUE_MASK', 'STENCIL_FAIL', 'STENCIL_PASS_DEPTH_FAIL', 'STENCIL_PASS_DEPTH_PASS', 'STENCIL_WRITEMASK',
+	'STENCIL_BACK_FUNC', 'STENCIL_BACK_REF', 'STENCIL_BACK_VALUE_MASK', 'STENCIL_BACK_FAIL', 'STENCIL_BACK_PASS_DEPTH_FAIL', 'STENCIL_BACK_PASS_DEPTH_PASS', 'STENCIL_BACK_WRITEMASK',
+	'STENCIL_CLEAR_VALUE', 'STENCIL_BITS'].map(n => gl.getParameter(gl[n])).join(',');
+
+step('attributes', () => gl.getContextAttributes().stencil + ' ' + gl.getParameter(gl.STENCIL_BITS));
+step('defaults', params);
+step('cleared', () => { gl.clearStencil(5); gl.clear(gl.STENCIL_BUFFER_BIT); return stencil(); });
+step('scissored clear', () => {
+	gl.enable(gl.SCISSOR_TEST); gl.scissor(2, 1, 3, 4);
+	gl.clearStencil(0x1F3); gl.stencilMask(0x0F); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.stencilMask(0xFF); gl.disable(gl.SCISSOR_TEST);
+	return stencil();
+});
+step('ops', () => {
+	gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.enable(gl.STENCIL_TEST);
+	gl.stencilFunc(gl.ALWAYS, 0, 0xFF);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+	tri(full); tri(full); tri(left);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.DECR_WRAP);
+	tri(left); tri(left); tri(left);
+	return stencil();
+});
+step('wrap and clamp', () => {
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.DECR);
+	tri(full); tri(full);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR_WRAP);
+	tri(left);
+	return stencil();
+});
+step('invert replace zero', () => {
+	gl.clearStencil(0x0C); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT); tri(left);
+	gl.stencilFunc(gl.ALWAYS, 0x81, 0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+	gl.stencilMask(0xF0); tri([-1, -1, 0, 1, -1, 0, 1, 0, 0]); gl.stencilMask(0xFF);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO); tri([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]);
+	return stencil();
+});
+step('funcs', () => {
+	const r = [];
+	for (const f of ['NEVER', 'LESS', 'EQUAL', 'LEQUAL', 'GREATER', 'NOTEQUAL', 'GEQUAL', 'ALWAYS']) {
+		gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+		gl.stencilFunc(gl.ALWAYS, 0, 0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+		tri(left); tri(left); tri(full);
+		gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+		gl.stencilFunc(gl[f], 2, 0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+		tri(full, [0, 1, 0, 1]);
+		r.push(f + ' ' + colors());
+	}
+	return r.join(' / ');
+});
+step('value mask', () => {
+	gl.clearStencil(0x35); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+	gl.stencilFunc(gl.EQUAL, 0x05, 0x0F); tri(left, [0, 1, 0, 1]);
+	gl.stencilFunc(gl.EQUAL, 0x05, 0xFF); tri(full, [0, 0.5, 0, 1]);
+	return colors();
+});
+step('fail ops', () => {
+	gl.clearStencil(3); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.stencilFunc(gl.LESS, 3, 0xFF); gl.stencilOp(gl.INCR, gl.KEEP, gl.KEEP); tri(left);
+	gl.stencilFunc(gl.EQUAL, 4, 0xFF); gl.stencilOp(gl.REPLACE, gl.KEEP, gl.DECR); tri(full);
+	return stencil();
+});
+step('depth fail', () => {
+	gl.clearStencil(0); gl.clearDepth(0.5); gl.clear(gl.STENCIL_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+	gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+	gl.stencilFunc(gl.ALWAYS, 0, 0xFF); gl.stencilOp(gl.KEEP, gl.INCR, gl.REPLACE);
+	tri([-1, -1, 0.5, 3, -1, 0.5, -1, 3, 0.5]);
+	tri([-1, -1, -0.5, 0, -1, -0.5, 0, 1, -0.5, -1, -1, -0.5, 0, 1, -0.5, -1, 1, -0.5]);
+	gl.disable(gl.DEPTH_TEST);
+	return stencil();
+});
+step('separate faces', () => {
+	gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.stencilFunc(gl.ALWAYS, 7, 0xFF);
+	gl.stencilOpSeparate(gl.FRONT, gl.KEEP, gl.KEEP, gl.REPLACE);
+	gl.stencilOpSeparate(gl.BACK, gl.KEEP, gl.KEEP, gl.INCR);
+	tri(full); tri(fullCW); tri(fullCW);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+	return stencil() + ' ' + params();
+});
+step('separate funcs', () => {
+	gl.clearStencil(2); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.stencilFuncSeparate(gl.FRONT, gl.EQUAL, 2, 0xFF);
+	gl.stencilFuncSeparate(gl.BACK, gl.NOTEQUAL, 2, 0xFF);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+	tri(full);
+	const e1 = err();
+	tri(fullCW);
+	const e2 = err();
+	gl.stencilFunc(gl.ALWAYS, 0, 0xFF);
+	gl.stencilMaskSeparate(gl.BACK, 0x0F);
+	tri(full);
+	const e3 = err();
+	gl.stencilMask(0xFF);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+	return [e1, e2, e3].join(' ') + ' ' + stencil();
+});
+step('separate write masks', () => {
+	gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.stencilFunc(gl.ALWAYS, 0xFF, 0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+	gl.stencilMaskSeparate(gl.FRONT, 0x0F); gl.stencilMaskSeparate(gl.BACK, 0x0F);
+	tri(left);
+	gl.stencilMask(0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+	return stencil() + ' ' + params();
+});
+step('bad enums', () => {
+	gl.stencilFunc(0x1234, 0, 0); const a = err();
+	gl.stencilOp(gl.KEEP, 0x1234, gl.KEEP); const b = err();
+	gl.stencilFuncSeparate(0x1234, gl.ALWAYS, 0, 0); const c = err();
+	gl.stencilMaskSeparate(gl.LEQUAL, 0); const d = err();
+	return [a, b, c, d].join(' ');
+});
+step('clearBuffer', () => {
+	gl.clearBufferiv(gl.STENCIL, 0, [9]);
+	const a = stencil();
+	gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 0.25, 0x1A2);
+	return a + ' ' + stencil();
+});
+
+// Framebuffers with stencil attachments.
+const fb = gl.createFramebuffer();
+gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+const ct = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, ct);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 4, 4);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ct, 0);
+gl.viewport(0, 0, 4, 4);
+step('no stencil fb', () => {
+	gl.clearStencil(1); gl.clear(gl.STENCIL_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+	gl.stencilFunc(gl.EQUAL, 1, 0xFF);
+	tri(full, [0, 1, 0, 1]);
+	return gl.getParameter(gl.STENCIL_BITS) + ' ' + colors(4, 4);
+});
+const srb = gl.createRenderbuffer();
+gl.bindRenderbuffer(gl.RENDERBUFFER, srb);
+gl.renderbufferStorage(gl.RENDERBUFFER, gl.STENCIL_INDEX8, 4, 4);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, srb);
+step('stencil8 rb', () => [gl.checkFramebufferStatus(gl.FRAMEBUFFER), gl.getParameter(gl.STENCIL_BITS), gl.getParameter(gl.DEPTH_BITS),
+	gl.getRenderbufferParameter(gl.RENDERBUFFER, gl.RENDERBUFFER_STENCIL_SIZE), gl.getRenderbufferParameter(gl.RENDERBUFFER, gl.RENDERBUFFER_INTERNAL_FORMAT),
+	gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE)].join(' '));
+step('stencil8 draw', () => {
+	gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+	gl.stencilFunc(gl.ALWAYS, 3, 0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+	tri([-1, -1, 0, 1, -1, 0, -1, 1, 0]);
+	gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+	return stencil(4, 4);
+});
+const dst = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, dst);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH24_STENCIL8, 4, 4);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, null);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, dst, 0);
+step('depth24stencil8 texture', () => {
+	gl.clearStencil(6); gl.clearDepth(1); gl.clear(gl.STENCIL_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+	gl.enable(gl.DEPTH_TEST);
+	gl.stencilFunc(gl.ALWAYS, 0, 0xFF); gl.stencilOp(gl.KEEP, gl.DECR, gl.INCR);
+	tri([-1, -1, 0, 1, -1, 0, -1, 1, 0]);
+	tri([-1, -1, 0.5, 3, -1, 0.5, -1, 3, 0.5]);
+	gl.disable(gl.DEPTH_TEST); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+	return gl.checkFramebufferStatus(gl.FRAMEBUFFER) + ' ' + gl.getParameter(gl.STENCIL_BITS) + ' ' + stencil(4, 4);
+});
+const drb = gl.createRenderbuffer();
+gl.bindRenderbuffer(gl.RENDERBUFFER, drb);
+gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, 4, 4);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, null, 0);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, drb);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, srb);
+step('depth and stencil apart', () => gl.checkFramebufferStatus(gl.FRAMEBUFFER));
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+gl.viewport(0, 0, 8, 8);
+step('blit stencil', () => {
+	const rfb = gl.createFramebuffer();
+	gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rfb);
+	gl.framebufferRenderbuffer(gl.READ_FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, srb);
+	gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ct, 0);
+	gl.blitFramebuffer(0, 0, 4, 4, 0, 0, 4, 4, gl.STENCIL_BUFFER_BIT, gl.NEAREST);
+	const e = err();
+	gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+	return e + ' ' + stencil();
+});
+
+// A context without stencil.
+const g2 = document.getElementById('d').getContext('webgl');
+step('no stencil context', () => {
+	g2.enable(g2.STENCIL_TEST);
+	g2.stencilFunc(g2.NEVER, 0, 0xFF);
+	g2.clearColor(0, 1, 0, 1); g2.clear(g2.COLOR_BUFFER_BIT | g2.STENCIL_BUFFER_BIT);
+	const px = new Uint8Array(4);
+	g2.readPixels(0, 0, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, px);
+	return g2.getContextAttributes().stencil + ' ' + g2.getParameter(g2.STENCIL_BITS) + ' ' + px.join(',') + ' ' + g2.getError();
+});
+window.result = out.join('\n');
+</script>

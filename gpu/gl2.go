@@ -266,6 +266,10 @@ func (g *GL) BlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1 int, mask, f
 		g.fail(InvalidOperation)
 		return
 	}
+	if mask&StencilBufferBit != 0 && g.stencilFormat(g.readFB) != g.stencilFormat(g.fb) {
+		g.fail(InvalidOperation)
+		return
+	}
 	if mask&ColorBufferBit != 0 && (g.readFB != 0 || g.defaultRead != None) {
 		sw, sh := sx1-sx0, sy1-sy0
 		x0, y0 := min(sx0, sx1), min(sy0, sy1)
@@ -324,6 +328,25 @@ func (g *GL) BlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1 int, mask, f
 	if mask&DepthBufferBit != 0 && t.depth != nil {
 		g.blitDepth(t, sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1)
 	}
+}
+
+// stencilFormat is the internal format of the stencil of framebuffer fb,
+// 0 for none.
+func (g *GL) stencilFormat(fb uint32) uint32 {
+	if fb == 0 {
+		if g.attrs.Stencil {
+			return Depth24Stencil8
+		}
+		return 0
+	}
+	f := g.framebuffers[fb]
+	if f == nil || f.stencil == (fbAttachment{}) {
+		return 0
+	}
+	if f.stencil.tex != 0 {
+		return g.textures[f.stencil.tex].ifmt
+	}
+	return g.renderbuffers[f.stencil.rb].ifmt
 }
 
 // blitDepth copies the depth image read to that of t when the blit is a
@@ -394,9 +417,10 @@ const (
 
 // ClearBuffer clears draw buffer i to f, or to iv for an integer one,
 // for buffer Color; or the depth buffer to depth for Depth and
-// DepthStencil, inside the scissor box and through the write masks.
-// kind is the kind of values the call gave.
-func (g *GL) ClearBuffer(buffer uint32, i int, kind fmtKind, f [4]float32, iv [4]uint32, depth float32) {
+// DepthStencil, and the stencil to stencil for Stencil and DepthStencil,
+// inside the scissor box and through the write masks. kind is the kind of
+// values the call gave.
+func (g *GL) ClearBuffer(buffer uint32, i int, kind fmtKind, f [4]float32, iv [4]uint32, depth float32, stencil int32) {
 	switch buffer {
 	case Color:
 		if i < 0 || i >= MaxColorAttachments {
@@ -419,15 +443,19 @@ func (g *GL) ClearBuffer(buffer uint32, i int, kind fmtKind, f [4]float32, iv [4
 	if !ok {
 		return
 	}
-	if buffer == Depth || buffer == DepthStencil {
-		if t.depth == nil || !g.depthMask {
-			return
+	if buffer != Color {
+		var mask uint32
+		if buffer != Stencil && t.depth != nil && !t.noDepth && g.depthMask {
+			mask |= DepthBufferBit
 		}
-		save := g.clearDepth
-		g.clearDepth = depth
+		if buffer != Depth && t.depth != nil && t.depthFormat.HasStencil() && g.stencil[0].writeMask&0xFF != 0 {
+			mask |= StencilBufferBit
+		}
+		save, saveStencil := g.clearDepth, g.clearStencil
+		g.clearDepth, g.clearStencil = depth, stencil
 		t.colors = nil
-		g.clearTarget(t, DepthBufferBit)
-		g.clearDepth = save
+		g.clearTarget(t, mask)
+		g.clearDepth, g.clearStencil = save, saveStencil
 		return
 	}
 	if buffer != Color || i >= len(t.colors) || t.colors[i] == nil {

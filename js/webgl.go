@@ -173,6 +173,20 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			g.DepthFunc(u(a(0)))
 		case "depthMask":
 			g.DepthMask(b(a(0)))
+		case "stencilFunc":
+			g.StencilFunc(u(a(0)), u(a(1)), int32(n(a(2))), u(a(3)))
+		case "stencilOp":
+			g.StencilOp(u(a(0)), u(a(1)), u(a(2)), u(a(3)))
+		case "stencilMask":
+			g.StencilMask(u(a(0)), u(a(1)))
+		case "clearStencil":
+			g.ClearStencil(int32(n(a(0))))
+		case "attachmentBits":
+			d, s := g.AttachmentBits(u(a(0)), u(a(1)))
+			return r.val([]any{d, s}), nil
+		case "depthStencilBits":
+			d, s := g.DepthStencilBits()
+			return r.val([]any{d, s}), nil
 		case "colorMask":
 			g.ColorMask(b(a(0)), b(a(1)), b(a(2)), b(a(3)))
 		case "cullFace":
@@ -246,7 +260,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 				fv[k], iv[k] = f(a(3+k)), uint32(int64(num(a(3+k))))
 			}
 			kind := map[string]gpu.ValueKind{"f": gpu.FloatValues, "i": gpu.IntValues, "u": gpu.UintValues}[str(a(2))]
-			g.ClearBuffer(u(a(0)), n(a(1)), kind, fv, iv, f(a(7)))
+			g.ClearBuffer(u(a(0)), n(a(1)), kind, fv, iv, f(a(7)), int32(n(a(8))))
 		case "attribDivisor":
 			g.VertexAttribDivisor(n(a(0)), n(a(1)))
 

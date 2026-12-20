@@ -581,6 +581,10 @@ type GL struct {
 	clearDepth        float32
 	depthFunc         uint32
 	depthMask         bool
+	stencil           [2]stencilFace // of front and back faces
+	clearStencil      int32
+	depthFmt          gputypes.TextureFormat // of the drawing buffer's depth and stencil
+	clearingStencil   bool                   // whether a pass clears the stencil to 0
 	colorMask         [4]bool
 	blendSrc          [2]uint32
 	blendDst          [2]uint32
@@ -626,7 +630,7 @@ func New(w, h int, attrs Attributes) (*GL, error) {
 		vertexArrays: map[uint32]*vertexArray{0: {}}, linear: map[gputypes.TextureFormat]bool{},
 		clearDepth: 1, depthFunc: Less, depthMask: true, colorMask: [4]bool{true, true, true, true},
 		blendSrc: [2]uint32{One, One}, blendDst: [2]uint32{Zero, Zero}, blendEq: [2]uint32{FuncAdd, FuncAdd},
-		cullFace: Back, frontFace: CCW, unpack: unpack{align: 4},
+		cullFace: Back, frontFace: CCW, unpack: unpack{align: 4}, stencil: [2]stencilFace{defaultStencil, defaultStencil},
 		defaultDraw: Back, defaultRead: Back, samplerObjs: map[uint32]*samplerObj{}}
 	if err := g.Resize(w, h); err != nil {
 		return nil, err
@@ -687,7 +691,7 @@ func (g *GL) alloc() error {
 	// Chrome draws an antialiased drawing buffer with 4 samples, which it
 	// is here too where the device can have a depth buffer of 4 samples.
 	g.samples = 1
-	if g.attrs.Antialias && (!g.attrs.Depth || g.msDepth()) {
+	if g.attrs.Antialias && (!g.attrs.Depth && !g.attrs.Stencil || g.msDepth()) {
 		if g.msaa, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
 			MipLevelCount: 1, SampleCount: 4, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatRGBA8Unorm,
 			Usage: g.msaaUsage()}); err != nil {
@@ -698,13 +702,17 @@ func (g *GL) alloc() error {
 		}
 		g.samples = 4
 	}
-	if g.attrs.Depth {
+	if g.attrs.Depth || g.attrs.Stencil {
 		usage := gputypes.TextureUsageRenderAttachment
 		if g.samples == 1 {
 			usage |= gputypes.TextureUsageCopySrc | gputypes.TextureUsageCopyDst
 		}
+		g.depthFmt = gputypes.TextureFormatDepth32Float
+		if g.attrs.Stencil {
+			g.depthFmt = gputypes.TextureFormatDepth24PlusStencil8
+		}
 		g.depth, err = g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
-			MipLevelCount: 1, SampleCount: g.samples, Dimension: gputypes.TextureDimension2D, Format: gputypes.TextureFormatDepth32Float,
+			MipLevelCount: 1, SampleCount: g.samples, Dimension: gputypes.TextureDimension2D, Format: g.depthFmt,
 			Usage: usage})
 		if err != nil {
 			return err
@@ -1899,6 +1907,9 @@ func (g *GL) pass(enc *wgpu.CommandEncoder, t target, clearColor, clearDepth boo
 			DepthLoadOp: load(clearDepth), DepthStoreOp: gputypes.StoreOpStore, DepthClearValue: g.clearDepth}
 		if t.depthFormat.HasStencil() {
 			a.StencilLoadOp, a.StencilStoreOp = gputypes.LoadOpLoad, gputypes.StoreOpStore
+			if g.clearingStencil {
+				a.StencilLoadOp = gputypes.LoadOpClear
+			}
 		}
 		desc.DepthStencilAttachment = a
 	}
@@ -1914,11 +1925,14 @@ func (g *GL) Clear(mask uint32) {
 	if !ok {
 		return
 	}
-	// GL clears what the color and depth masks let through, inside the
-	// scissor box, where a pass's clear clears all of a buffer.
-	mask &= ColorBufferBit | DepthBufferBit
-	if !g.depthMask || t.depth == nil {
+	// GL clears what the color, depth and stencil masks let through,
+	// inside the scissor box, where a pass's clear clears all of a buffer.
+	mask &= ColorBufferBit | DepthBufferBit | StencilBufferBit
+	if !g.depthMask || t.depth == nil || t.noDepth {
 		mask &^= DepthBufferBit
+	}
+	if g.stencil[0].writeMask&0xFF == 0 || t.depth == nil || !t.depthFormat.HasStencil() {
+		mask &^= StencilBufferBit
 	}
 	if g.colorMask == ([4]bool{}) || !t.hasColor() {
 		mask &^= ColorBufferBit
@@ -1942,7 +1956,7 @@ func (g *GL) clearTarget(t target, mask uint32) {
 	}
 	r, inside := g.scissorRect(t)
 	drawn := g.caps[ScissorTest] && (!inside || r != gputypes.ScissorRect{Width: uint32(t.w), Height: uint32(t.h)}) ||
-		mask&ColorBufferBit != 0 && g.colorMask != [4]bool{true, true, true, true}
+		mask&ColorBufferBit != 0 && g.colorMask != [4]bool{true, true, true, true} || mask&StencilBufferBit != 0
 	enc, err := g.dev.CreateCommandEncoder(nil)
 	if err != nil {
 		return
@@ -1951,9 +1965,9 @@ func (g *GL) clearTarget(t target, mask uint32) {
 		// The buffer was cleared to transparent black at present.
 		g.fresh = false
 		save, saveDepth := g.clearColor, g.clearDepth
-		g.clearColor, g.clearDepth = [4]float32{}, 1
+		g.clearColor, g.clearDepth, g.clearingStencil = [4]float32{}, 1, true
 		p, err := g.pass(enc, t, true, true)
-		g.clearColor, g.clearDepth = save, saveDepth
+		g.clearColor, g.clearDepth, g.clearingStencil = save, saveDepth, false
 		if err != nil {
 			return
 		}
@@ -1989,6 +2003,12 @@ func (g *GL) submit(enc *wgpu.CommandEncoder) {
 func (g *GL) Draw(mode uint32, first, count int, indexed bool, typ uint32, instances int) {
 	l := g.linkedOf(g.prog)
 	if l == nil {
+		g.fail(InvalidOperation)
+		return
+	}
+	// WebGL draws nothing where the faces' stencil references or masks
+	// differ, though the stencil test be off.
+	if f, b := g.stencil[0], g.stencil[1]; f.ref != b.ref || f.valueMask != b.valueMask || f.writeMask != b.writeMask {
 		g.fail(InvalidOperation)
 		return
 	}
@@ -2274,10 +2294,14 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 	if err != nil {
 		return err
 	}
-	depthOn := g.caps[DepthTest] && t.depth != nil
+	depthOn := g.caps[DepthTest] && t.depth != nil && !t.noDepth
+	stencilOn := g.stencilOn(t)
 	blendOn := g.caps[Blend]
 	fmt.Fprintf(&key, "|d%v%d%v|b%v%v%v%v|m%v|c%v%d%d|t%v%v%d|u%x|o", depthOn, g.depthFunc, g.depthMask, blendOn, g.blendSrc, g.blendDst, g.blendEq,
 		g.colorMask, g.caps[CullFace], g.cullFace, g.frontFace, t.fbo, t.depth != nil, t.depthFormat, unfilterable)
+	if stencilOn {
+		fmt.Fprintf(&key, "|s%v", g.stencil)
+	}
 	for _, c := range t.colors {
 		if c == nil {
 			key.WriteString("-,")
@@ -2350,6 +2374,9 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 				DepthCompare: gputypes.CompareFunctionAlways, StencilReadMask: 0xFFFFFFFF, StencilWriteMask: 0xFFFFFFFF}
 			if depthOn {
 				desc.DepthStencil.DepthCompare = compareFn[g.depthFunc]
+			}
+			if stencilOn {
+				g.stencilState(desc.DepthStencil)
 			}
 		}
 		var err error
@@ -2455,6 +2482,9 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 		p.SetScissorRect(r)
 	}
 	p.SetPipeline(pipe)
+	if stencilOn {
+		p.SetStencilReference(g.stencilRef())
+	}
 	p.SetBindGroup(0, bg, nil)
 	if bg1 != nil {
 		p.SetBindGroup(1, bg1, nil)
@@ -2502,7 +2532,7 @@ func (g *GL) readback() ([]byte, error) {
 		return nil, err
 	}
 	if g.fresh {
-		t := target{colors: []*colorTarget{g.defaultColor()}, depth: g.depthView, depthFormat: gputypes.TextureFormatDepth32Float, samples: g.samples}
+		t := target{colors: []*colorTarget{g.defaultColor()}, depth: g.depthView, depthFormat: g.depthFmt, noDepth: !g.attrs.Depth, samples: g.samples}
 		p, err := g.pass(enc, t, true, true)
 		if err != nil {
 			return nil, err

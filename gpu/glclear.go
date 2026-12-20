@@ -86,7 +86,7 @@ func (g *GL) clearerOf() (*clearer, error) {
 }
 
 // clearDrawn clears the buffers of mask in t by drawing, through the
-// color and depth masks and inside the scissor box.
+// color, depth and stencil masks and inside the scissor box.
 func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 	c, err := g.clearerOf()
 	if err != nil {
@@ -101,7 +101,8 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 		}
 	}
 	depth := mask&DepthBufferBit != 0 && t.depth != nil
-	key := fmt.Sprint(write, t.depth != nil, t.depthFormat, depth, t.samples)
+	stencil := mask&StencilBufferBit != 0 && t.depth != nil && t.depthFormat.HasStencil()
+	key := fmt.Sprint(write, t.depth != nil, t.depthFormat, depth, stencil, g.stencil[0].writeMask&0xFF, t.samples)
 	for _, ct := range t.colors {
 		if ct == nil {
 			key += ",-"
@@ -135,6 +136,12 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 		if t.depth != nil {
 			desc.DepthStencil = &wgpu.DepthStencilState{Format: t.depthFormat, DepthWriteEnabled: depth,
 				DepthCompare: gputypes.CompareFunctionAlways, StencilReadMask: 0xFFFFFFFF, StencilWriteMask: 0xFFFFFFFF}
+			if stencil {
+				replace := wgpu.StencilFaceState{Compare: gputypes.CompareFunctionAlways, FailOp: gputypes.StencilOperationReplace,
+					DepthFailOp: gputypes.StencilOperationReplace, PassOp: gputypes.StencilOperationReplace}
+				desc.DepthStencil.StencilFront, desc.DepthStencil.StencilBack = replace, replace
+				desc.DepthStencil.StencilWriteMask = g.stencil[0].writeMask & 0xFF
+			}
 		}
 		if pipe, err = g.dev.CreateRenderPipeline(desc); err != nil {
 			return err
@@ -173,6 +180,9 @@ func (g *GL) clearDrawn(enc *wgpu.CommandEncoder, t target, mask uint32) error {
 	}
 	p.SetPipeline(pipe)
 	p.SetBindGroup(0, c.bg, nil)
+	if stencil {
+		p.SetStencilReference(uint32(g.clearStencil) & 0xFF)
+	}
 	p.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
 	return p.End()
 }

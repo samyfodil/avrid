@@ -39,6 +39,8 @@ const (
 	RenderbufferHeight         = 0x8D43
 	RenderbufferInternalFormat = 0x8D44
 	RenderbufferSamples        = 0x8CAB
+	RenderbufferDepthSize      = 0x8D54
+	RenderbufferStencilSize    = 0x8D55
 )
 
 // A renderbuffer is the image renderbufferStorage gave one, in its sized
@@ -73,8 +75,18 @@ func (r *renderbuffer) release() {
 	r.tex, r.view = nil, nil
 }
 
-func (r *renderbuffer) depth() bool                { return r.ifmt != 0 && texFmts[r.ifmt].kind == kindDepth }
-func (r *renderbuffer) tf() gputypes.TextureFormat { return texFmts[r.ifmt].tf }
+func (r *renderbuffer) depth() bool {
+	return r.ifmt == StencilIndex8 || r.ifmt != 0 && texFmts[r.ifmt].kind == kindDepth
+}
+
+// tf is r's texture format: for a stencil alone one with a depth too, as
+// every WebGPU backend has.
+func (r *renderbuffer) tf() gputypes.TextureFormat {
+	if r.ifmt == StencilIndex8 {
+		return gputypes.TextureFormatDepth24PlusStencil8
+	}
+	return texFmts[r.ifmt].tf
+}
 
 // An fbAttachment is what is attached at a point of a framebuffer: a
 // texture, with its target (a face for a cube map), level and layer, or a
@@ -123,6 +135,7 @@ type target struct {
 	colors      []*colorTarget
 	depth       *wgpu.TextureView
 	depthFormat gputypes.TextureFormat
+	noDepth     bool // depth holds only a stencil
 	w, h        int
 	fbo         bool
 	samples     uint32 // 4 when drawn multisampled, else 0 or 1
@@ -491,7 +504,7 @@ func (g *GL) RenderbufferStorage(target, format uint32, w, h, samples int) {
 		samples = 4
 	}
 	r.w, r.h, r.format, r.ifmt, r.samples = w, h, format, ifmt, samples
-	if w == 0 || h == 0 || ifmt == StencilIndex8 || !g.open() {
+	if w == 0 || h == 0 || !g.open() {
 		return
 	}
 	desc := &wgpu.TextureDescriptor{Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
@@ -566,6 +579,12 @@ func (g *GL) RenderbufferParam(pname uint32) (int, bool) {
 		if g.attrs.WebGL2 {
 			return r.samples, true
 		}
+	case RenderbufferDepthSize:
+		d, _ := formatBits(r.ifmt)
+		return d, true
+	case RenderbufferStencilSize:
+		_, s := formatBits(r.ifmt)
+		return s, true
 	}
 	g.fail(InvalidEnum)
 	return 0, false
@@ -722,7 +741,7 @@ func (g *GL) target() (target, bool) {
 			t.colors = []*colorTarget{g.defaultColor()}
 		}
 		if g.depthView != nil {
-			t.depth, t.depthFormat = g.depthView, gputypes.TextureFormatDepth32Float
+			t.depth, t.depthFormat, t.noDepth = g.depthView, g.depthFmt, !g.attrs.Depth
 		}
 		t.samples = g.samples
 		return t, true
@@ -757,7 +776,11 @@ func (g *GL) target() (target, bool) {
 		}
 		t.colors[i] = c
 	}
-	if a := f.depth; a != (fbAttachment{}) {
+	a := f.depth
+	if a == (fbAttachment{}) {
+		a, t.noDepth = f.stencil, true
+	}
+	if a != (fbAttachment{}) {
 		if a.tex != 0 {
 			tx := g.textures[a.tex]
 			v, err := g.targetView(tx, a.level, a.layer)
