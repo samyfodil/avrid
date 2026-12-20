@@ -36,7 +36,7 @@ func ratioWidth(s *style.Style, r float32, border bool, h float32) float32 {
 // gives, h, and whose content is content high: content wins unless the box
 // scrolls it or sets min-height (the automatic minimum size).
 func (e *engine) ratioFloor(s *style.Style, h, content float32) float32 {
-	if s.Flags&style.AutoMinHeight != 0 && !scrolls(s) {
+	if s.Flags&style.AutoMinHeight != 0 && !scrolls(s) && e.sizeKw(s, style.SlotMinHeight) == 0 {
 		return max(h, e.sized(s, style.SlotMinHeight, content))
 	}
 	return h
@@ -91,6 +91,13 @@ func (e *engine) kwClamp(n dom.Ref, s *style.Style, w float32) float32 {
 		return w
 	}
 	mn, mx := e.contentSizes(n)
+	// Through a preferred aspect ratio, a definite height gives the box
+	// its content sizes.
+	if r, _ := e.ratio(s); r > 0 {
+		if rw := e.ratioAutoWidth(n, s, e.contentHeight(n)); rw != style.Auto {
+			mn, mx = rw, rw
+		}
+	}
 	return kwLimit(lo, hi, mn, mx, w)
 }
 
@@ -113,6 +120,17 @@ func kwSize(k uint8, mn, mx float32) float32 {
 	return mx
 }
 
+// minContentHeight applies a min-height of min-content or max-content of
+// a box of style s, whose content is content high, to its content height
+// h: the content's height, or with a preferred aspect ratio that gives h,
+// h itself.
+func (e *engine) minContentHeight(s *style.Style, h, content float32, byRatio bool) float32 {
+	if byRatio || e.sizeKw(s, style.SlotMinHeight) == 0 {
+		return h
+	}
+	return max(h, content)
+}
+
 func (e *engine) fitHeight(s *style.Style) bool {
 	return s.Ext != 0 && s.X(e.mem).FitHeight
 }
@@ -132,7 +150,7 @@ func (e *engine) ratioAutoWidth(n dom.Ref, s *style.Style, h float32) float32 {
 		return style.Auto
 	}
 	w := ratioWidth(s, r, border, h)
-	if s.Flags&style.AutoMinWidth != 0 && !scrolls(s) {
+	if s.Flags&style.AutoMinWidth != 0 && !scrolls(s) && e.sizeKw(s, style.SlotMinWidth) == 0 {
 		mn, _ := e.contentSizes(n)
 		w = max(w, e.sized(s, style.SlotMinWidth, mn))
 	}

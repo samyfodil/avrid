@@ -958,8 +958,8 @@ type Ext struct {
 	// FitHeight says height is fit-content, min-content or max-content,
 	// which sizes the box to its content where auto stretches it.
 	FitHeight bool
-	// SizeKw is, for a width, min-width or max-width of min-content or
-	// max-content, SizeMinContent or SizeMaxContent, else 0.
+	// SizeKw is, for a width, min-width, max-width or min-height of
+	// min-content or max-content, SizeMinContent or SizeMaxContent, else 0.
 	SizeKw [SlotMaxHeight + 1]uint8
 
 	// FirstLine is the style of a block container's ::first-line, or 0.

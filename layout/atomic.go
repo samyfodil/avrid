@@ -159,7 +159,7 @@ func (e *engine) blockAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw, ch f
 	case h == style.Auto:
 		h = clampHeight(s, e.sized(s, style.SlotHeight, content))
 	}
-	h = fitHeight(s, h, content)
+	h = e.minContentHeight(s, fitHeight(s, h, content), content, byRatio)
 	if d := e.centerButton(n, s, btn, content, h); d > 0 {
 		end += d
 		e.extent += d

@@ -2111,7 +2111,7 @@ func (e *engine) flowBox(n dom.Ref, cx, cw, y float32, st *strut, floor float32,
 	default:
 		h = e.sized(s, style.SlotHeight, h)
 	}
-	h = fitHeight(s, clampHeight(s, h), content)
+	h = e.minContentHeight(s, fitHeight(s, clampHeight(s, h), content), content, byRatio)
 	if d := e.centerButton(n, s, btn, content, h); d > 0 {
 		end += d
 	}

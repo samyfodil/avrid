@@ -42,7 +42,7 @@ given end tags.
 | css-display | 4 | 0 | 0 |
 | css-position | 99 | 8 | 9 (scrolling 9) |
 | css-position/static-position | 36 | 0 | 0 |
-| css-sizing/aspect-ratio | 265 | 4 | 0 |
+| css-sizing/aspect-ratio | 266 | 3 | 0 |
 | css-syntax | 1 | 0 | 0 |
 | css-values | 95 | 2 | 0 |
 | css-values/calc-size | 19 | 0 | 0 |
@@ -64,9 +64,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1885** | **54** | **11** |
+| **Total** | **1886** | **53** | **11** |
 
-Of the tests that run, 1885 of 1939 pass.
+Of the tests that run, 1886 of 1939 pass.
 
 ## Failing tests
 
@@ -87,7 +87,6 @@ By reason:
 | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" | 1 |
 | a frame is not scrolled to its URL's fragment | 1 |
 | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
-| min-width and min-height: min-content on a box with aspect-ratio act as auto | 1 |
 | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it | 1 |
 | the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) | 1 |
 | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line | 1 |
@@ -125,7 +124,6 @@ Each test:
 | css-position/position-absolute-in-inline-009.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-010.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-sizing/aspect-ratio/block-aspect-ratio-011.html | overflow: auto never shows scroll bars |
-| css-sizing/aspect-ratio/intrinsic-size-010.html | min-width and min-height: min-content on a box with aspect-ratio act as auto |
 | css-sizing/aspect-ratio/replaced-element-047.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
 | css-sizing/aspect-ratio/replaced-element-048.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
 | css-values/viewport-page-print.html | print reftest (paged media) |

@@ -104,3 +104,8 @@ func TestSelectWordsChrome(t *testing.T) { shapesChrome(t, "selectwords") }
 // rounded up to a 64th at its ends fall, as Blink's line breaker measures
 // it, so words after the first can be a 64th narrower than alone.
 func TestContentWidthChrome(t *testing.T) { shapesChrome(t, "contentwidth") }
+
+// TestMinHeightKeywordChrome checks min-height: min-content and
+// max-content against Chrome's pixels: on a block, a flex item and a
+// border-box block of a smaller height, the content's height wins.
+func TestMinHeightKeywordChrome(t *testing.T) { shapesChrome(t, "minheightkw") }

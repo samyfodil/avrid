@@ -4815,7 +4815,7 @@ func (a *applier) size(p Prop, r *reader) bool {
 			equalFold(w, "-webkit-fit-content"), equalFold(w, "-moz-fit-content"), equalFold(w, "stretch"),
 			equalFold(w, "-webkit-fill-available"):
 			a.intrinsic(p, slot, !equalFold(w, "stretch") && !equalFold(w, "-webkit-fill-available"))
-			if p == pWidth || p == pMinWidth || p == pMaxWidth {
+			if p == pWidth || p == pMinWidth || p == pMaxWidth || p == pMinHeight {
 				switch {
 				case equalFold(w, "min-content"):
 					a.ext().SizeKw[slot] = SizeMinContent
