@@ -390,6 +390,24 @@ func (c *computed) value(prop string) string {
 		return c.autoTracks(1)
 	case "opacity":
 		return num(s.Opacity)
+	case "clip":
+		if s.Flags&style.ClipRect == 0 {
+			return "auto"
+		}
+		var b strings.Builder
+		b.WriteString("rect(")
+		for i, v := range x.Clip {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			if v == style.ClipAuto {
+				b.WriteString("auto")
+			} else {
+				b.WriteString(px(v))
+			}
+		}
+		b.WriteString(")")
+		return b.String()
 	case "z-index":
 		if s.Flags&style.ZAuto != 0 {
 			return "auto"

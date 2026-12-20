@@ -3382,6 +3382,8 @@ func TestSVGCSSTransform(t *testing.T)   { chromePage(t, "svgcssctm") }
 func TestSVGTransformAttr(t *testing.T)  { chromePage(t, "svgxformattr") }
 func TestCSSAnimTiming(t *testing.T) { chromePage(t, "cssanimtiming") }
 func TestExactMargins(t *testing.T) { chromePage(t, "exactmargins") }
+func TestSVGHitClip(t *testing.T) { chromePage(t, "svghitclip") }
+func TestSVGPresentationAttrs(t *testing.T) { chromePage(t, "svgpresattrs") }
 func TestBgBlendCSS(t *testing.T)        { chromePage(t, "bgblendcss") }
 
 func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }

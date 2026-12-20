@@ -1,0 +1,32 @@
+<!doctype html><style>body { margin: 0 }</style>
+<svg width=400 height=200>
+<defs>
+<clipPath id=half><rect x=0 y=0 width=40 height=100 /></clipPath>
+<clipPath id=circ clipPathUnits=objectBoundingBox><circle cx=.5 cy=.5 r=.5 /></clipPath>
+<clipPath id=moved transform="translate(100 0)"><rect x=0 y=0 width=30 height=200 /></clipPath>
+<clipPath id=eo><path clip-rule=evenodd d="M 200 0 h 60 v 60 h -60 z M 215 15 h 30 v 30 h -30 z" /></clipPath>
+<clipPath id=nz><path d="M 200 100 h 60 v 60 h -60 z M 215 115 h 30 v 30 h -30 z" /></clipPath>
+<clipPath id=empty></clipPath>
+<clipPath id=viause><use href="#usedrect" /></clipPath>
+<rect id=usedrect x=270 y=0 width=20 height=20 />
+<mask id=m><rect x=0 y=120 width=20 height=80 fill=white /></mask>
+</defs>
+<rect id=a x=0 y=0 width=80 height=50 fill=red clip-path=url(#half) />
+<rect id=b x=0 y=60 width=50 height=50 fill=blue clip-path=url(#circ) />
+<g id=g clip-path=url(#moved)><rect id=c x=80 y=0 width=80 height=50 fill=green /></g>
+<rect id=d x=200 y=0 width=60 height=60 fill=orange clip-path=url(#eo) />
+<rect id=e x=200 y=100 width=60 height=60 fill=purple clip-path=url(#nz) />
+<rect id=f x=270 y=100 width=40 height=40 fill=teal clip-path=url(#empty) />
+<rect id=h x=260 y=0 width=40 height=40 fill=navy clip-path=url(#viause) />
+<rect id=i x=0 y=120 width=60 height=60 fill=gray mask=url(#m) />
+<g id=bb pointer-events=bounding-box><rect id=r1 x=100 y=100 width=20 height=20 fill=pink /><rect id=r2 x=150 y=150 width=20 height=20 fill=pink /></g>
+<g id=bbclip pointer-events=bounding-box clip-path=url(#half)><rect id=r3 x=10 y=150 width=10 height=10 /></g>
+<text id=t x=270 y=190 font-size=30 clip-path=url(#half)>Hi</text>
+<text id=t2 x=2 y=198 font-size=20 clip-path=url(#half)>Hello</text>
+</svg>
+<script>
+const at = (x, y) => document.elementFromPoint(x, y)?.id ?? 'none';
+const pts = [[20, 20], [60, 20], [25, 85], [3, 63], [110, 20], [140, 20], [205, 5], [230, 30], [230, 130], [280, 120], [280, 10], [295, 30],
+	[10, 130], [40, 130], [110, 110], [135, 135], [160, 160], [175, 175], [15, 155], [280, 180], [8, 192], [60, 192]];
+window.result = pts.map(([x, y]) => `${x},${y}: ${at(x, y)}`).join('\n');
+</script>

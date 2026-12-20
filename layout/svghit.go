@@ -2,6 +2,7 @@ package layout
 
 import (
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/scan"
 	"github.com/samyfodil/avrid/style"
 )
 
@@ -9,11 +10,13 @@ import (
 // its content box, w by h, as Blink's SVG hit test finds it: the last in
 // paint order with the point in its fill or stroke, those it paints, as
 // pointer-events: visiblePainted has it, in a glyph cell of its text, or
-// in its image; 0 for none. A clip-path or mask does not cut the area
-// that hits.
+// in its image, and in the clipPath its clip-path names, as
+// SVGLayoutSupport::IntersectsClipPath has it; 0 for none. A mask does
+// not cut the area that hits.
 func (s *SVGMeasure) HitSVG(root dom.Ref, w, h, x, y float32) dom.Ref {
 	e := &s.e
 	e.svgReady()
+	s.scope(root)
 	t := e.svgViewport(root, 0, 0, w, h)
 	vw, vh := w, h
 	if vb, ok := e.svgViewBox(root); ok {
@@ -51,9 +54,22 @@ func (s *SVGMeasure) hitElement(n, c dom.Ref, ct svgXform, vw, vh, x, y float32,
 		return 0
 	}
 	ux, uy := inv.x(x)+mul(inv.c, y), mul(inv.b, x)+inv.y(y)
+	if !s.inClip(c, ct, vw, vh, x, y) {
+		return 0
+	}
 	switch name := d.Name(c); {
 	case string(name) == "g", string(name) == "a", string(name) == "switch":
-		return s.hitChildren(c, ct, vw, vh, x, y, depth+1)
+		if k := s.hitChildren(c, ct, vw, vh, x, y, depth+1); k != 0 {
+			return k
+		}
+		// LayoutSVGContainer::NodeAtPoint: a container with
+		// pointer-events: bounding-box hits in its box.
+		if e.svgHitRules(e.svgStyle(c), false).box {
+			if b, ok := s.BBox(c, vw, vh); ok && ux >= b[0] && uy >= b[1] && ux <= b[0]+b[2] && uy <= b[1]+b[3] {
+				return c
+			}
+		}
+		return 0
 	case string(name) == "use":
 		return s.hitChildren(c, ct.then(svgXform{a: 1, d: 1, e: num("x", vw), f: num("y", vh)}), vw, vh, x, y, depth+1)
 	case string(name) == "svg", string(name) == "symbol" && string(d.Name(n)) == "use":
@@ -107,6 +123,71 @@ func (s *SVGMeasure) hitElement(n, c dom.Ref, ct svgXform, vw, vh, x, y float32,
 		}
 		return 0
 	}
+}
+
+// inClip reports whether point (x, y), outside the space ct of element c,
+// is in the clipPath c's clip-path names: in one of its shapes, under the
+// clipPath's units and transform, by their clip-rule. A clip-path naming
+// no clipPath, or one in a box not computed, cuts nothing.
+func (s *SVGMeasure) inClip(c dom.Ref, ct svgXform, vw, vh, x, y float32) bool {
+	e := &s.e
+	d := e.doc
+	ref := e.svgStyle(c).X(e.mem).Paint.ClipPath
+	if ref == 0 {
+		return true
+	}
+	cp := e.svgByID(style.Server(e.mem, ref))
+	if cp == 0 || d.NS(cp) != dom.NSSVG || string(d.Name(cp)) != "clipPath" {
+		return true
+	}
+	t := e.svgTransform(cp, ct, vw, vh)
+	if v, _ := d.Attr(cp, "clipPathUnits"); string(trimSpaces(v)) == "objectBoundingBox" {
+		b, ok := s.BBox(c, vw, vh)
+		if !ok {
+			return true
+		}
+		t = t.then(svgXform{a: b[2], d: b[3], e: b[0], f: b[1]})
+	}
+	for k := d.FirstChild(cp); k != 0; k = d.Next(k) {
+		if s.inClipShape(k, t, vw, vh, x, y, 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// inClipShape reports whether point (x, y) is in clipPath child k, under
+// t, as svgClipShape draws it.
+func (s *SVGMeasure) inClipShape(k dom.Ref, t svgXform, vw, vh, x, y float32, depth int) bool {
+	e := &s.e
+	d := e.doc
+	if d.Kind(k) != dom.KindElement || d.NS(k) != dom.NSSVG || depth > 8 {
+		return false
+	}
+	st := e.svgStyle(k)
+	if st.Display == style.DisplayNone || st.Flags&style.Hidden != 0 {
+		return false
+	}
+	kt := e.svgTransform(k, t, vw, vh)
+	name := d.Name(k)
+	if string(name) == "use" {
+		ut := kt.then(svgXform{a: 1, d: 1, e: e.svgLen(k, "x", vw), f: e.svgLen(k, "y", vh)})
+		for g := d.FirstChild(k); g != 0; g = d.Next(g) {
+			if s.inClipShape(g, ut, vw, vh, x, y, depth+1) {
+				return true
+			}
+		}
+		return false
+	}
+	inv, ok := kt.invert()
+	if string(name) == "line" || !ok || !s.shape(k, vw, vh) {
+		return false
+	}
+	rule := scan.NonZero
+	if st.X(e.mem).Paint.Flags&style.ClipEvenOdd != 0 {
+		rule = scan.EvenOdd
+	}
+	return scan.Contains(&s.path, rule, inv.x(x)+mul(inv.c, y), mul(inv.b, x)+inv.y(y))
 }
 
 // hitText is the element of <text> root whose glyph cell user-space

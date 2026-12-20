@@ -2442,6 +2442,9 @@ func (c *computer) svgHints(pass int, n dom.Ref, a *applier) {
 			p = pFilter
 		case "transform":
 			p = pTransform
+		case "pointer-events", "transform-origin", "color", "cursor", "direction", "unicode-bidi", "writing-mode",
+			"text-decoration", "font-variant", "font-stretch", "clip":
+			p = propNames[string(d.AttrName(at))]
 		default:
 			continue
 		}

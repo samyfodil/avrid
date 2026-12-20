@@ -1,0 +1,5 @@
+g: none | 10px 20px | rgb(255, 0, 0) | pointer | rtl | embed | vertical-rl | underline | small-caps | 75%
+r: none | 0px 0px | rgb(255, 0, 0) | pointer | rtl | normal | vertical-rl | none | small-caps | 75%
+k: auto | 0px 0px | rgb(0, 0, 255) | auto | ltr | normal | horizontal-tb | none | normal | 100%
+s clip: rect(1px, 2px, 3px, 4px)
+h: rect(auto, 5px, 24px, auto) | auto
