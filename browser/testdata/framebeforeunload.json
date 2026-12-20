@@ -1,0 +1,7 @@
+{
+"/": "<!doctype html><link rel=icon href='data:,'><iframe id=f1 src=/f1></iframe><iframe id=f2 src=/f2></iframe><iframe id=f3 src=/f3></iframe><iframe id=f4 src=/f4></iframe><script>addEventListener('load', () => { setTimeout(() => { f1.src = '/a1'; }, 200); setTimeout(() => f2.contentWindow.postMessage('go', '*'), 1200); setTimeout(() => f3.contentWindow.postMessage('go', '*'), 2200); setTimeout(() => f4.contentWindow.postMessage('go', '*'), 3200); });</script>",
+"/f1": "<script>addEventListener('beforeunload', e => console.log('beforeunload src-change', e.cancelable)); addEventListener('pagehide', () => console.log('pagehide src-change')); addEventListener('unload', () => console.log('unload src-change'));</script>",
+"/f2": "<script>addEventListener('beforeunload', e => console.log('beforeunload script', e.cancelable)); addEventListener('pagehide', () => console.log('pagehide script')); onmessage = () => { location.href = '/a2'; };</script>",
+"/f3": "<a id=l href=/a3>x</a><script>addEventListener('beforeunload', e => console.log('beforeunload link', e.cancelable)); addEventListener('pagehide', () => console.log('pagehide link')); onmessage = () => l.click();</script>",
+"/f4": "<script>addEventListener('beforeunload', e => console.log('beforeunload fragment', e.cancelable)); addEventListener('hashchange', () => console.log('hashchange fragment')); onmessage = () => { location.href = '#y'; };</script>"
+}

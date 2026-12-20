@@ -250,8 +250,11 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   from another page. A popup that a window of an about:blank frame opens has the frame's parent
   for its opener.
 - An iframe that moves loads its document again only once the page is next laid out, where
-  Chrome starts as the iframe is inserted; a navigating frame gets `beforeunload` only for a change of
-  its `src` or `srcdoc`, not for one its own script or a link starts.
+  Chrome starts as the iframe is inserted.
+- In a frame's document, `Date.now()` and the clock its timers and `performance.now()` keep
+  drift apart as it loads: a 1000 ms timeout its script sets as it is parsed runs 1000 ms
+  later by `performance.now()` but about 920 ms later by `Date.now()`, so a frame's timers
+  can run before a parent's that Chrome runs first.
 - avrid fetches no favicon, so resource timing has no entry for it, and long animation frame
   entries have no `resolve-promise` script entries. A script's `fetch` that a link preload as
   `fetch` matches is sent again rather than given the preload's response.

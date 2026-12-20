@@ -1,0 +1,11 @@
+beforeunload src-change true
+pagehide src-change
+unload src-change
+loaded /a1
+beforeunload script true
+pagehide script
+loaded /a2
+beforeunload link true
+pagehide link
+loaded /a3
+hashchange fragment

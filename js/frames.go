@@ -689,10 +689,12 @@ func (r *Runtime) arrivedFrames() {
 		}
 		opt.Navigation, opt.Refresh = &l.timing, l.refresh
 		// The document navigates its frame while the frame shows it, from
-		// its parsing on.
+		// its parsing on, once beforeunload, which Chrome fires at it as
+		// it starts the navigation, lets it; while it is parsed, before
+		// its runtime is, it goes at once.
 		var child *Runtime
 		opt.Navigate = func(to string, how Handling, policy string) {
-			if fd.rt == child {
+			if fd.rt == child && (child == nil || child.BeforeUnload()) {
 				r.loadFrame(fd, to, nil, policy)
 				if how != Push {
 					fd.how = Replace
@@ -700,7 +702,7 @@ func (r *Runtime) arrivedFrames() {
 			}
 		}
 		opt.Post = func(to, typ string, body []byte) {
-			if fd.rt == child {
+			if fd.rt == child && (child == nil || child.BeforeUnload()) {
 				r.loadFrame(fd, to, &posted{typ, body}, fd.rt.page.ReferrerPolicy())
 			}
 		}
