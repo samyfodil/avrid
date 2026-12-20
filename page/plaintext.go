@@ -69,7 +69,7 @@ type plainText struct {
 
 func charData(d *dom.Document, n dom.Ref) bool {
 	k := d.Kind(n)
-	return k == dom.KindText || k == dom.KindComment
+	return k == dom.KindText || k == dom.KindComment || k == dom.KindPI
 }
 
 // nextSkipping is the node after n and its descendants in tree order.

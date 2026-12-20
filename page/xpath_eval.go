@@ -487,6 +487,9 @@ type xtest struct {
 	name  string
 	ns    string
 	hasNS bool
+	// target is whether a processing-instruction() test has the target
+	// name.
+	target bool
 }
 
 type xstep struct {
@@ -827,7 +830,7 @@ func (e *xev) matches(n xn, a xaxis, t *xtest) bool {
 	case testComment:
 		return n.a == 0 && d.Kind(n.r) == dom.KindComment
 	case testPI:
-		return false
+		return n.a == 0 && d.Kind(n.r) == dom.KindPI && (!t.target || string(d.PITarget(n.r)) == t.name)
 	}
 	if a == axisAttribute {
 		ns, local, owner := e.attr(n)
@@ -882,7 +885,7 @@ func (e *xev) strValue(n xn) string {
 		return string(d.AttrValue(&d.Attrs(n.r)[n.a-1]))
 	}
 	switch d.Kind(n.r) {
-	case dom.KindText, dom.KindComment:
+	case dom.KindText, dom.KindComment, dom.KindPI:
 		return string(d.Data(n.r))
 	case dom.KindElement:
 	default:
@@ -1119,6 +1122,8 @@ func (e *xev) nodeType(n xn) int {
 		return 1
 	case dom.KindText:
 		return 3
+	case dom.KindPI:
+		return 7
 	case dom.KindComment:
 		return 8
 	case dom.KindDocument:

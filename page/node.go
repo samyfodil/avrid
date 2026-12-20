@@ -26,6 +26,7 @@ type NodeType int
 const (
 	ElementNode  NodeType = 1
 	TextNode     NodeType = 3
+	PINode       NodeType = 7
 	CommentNode  NodeType = 8
 	DocumentNode NodeType = 9
 	DoctypeNode  NodeType = 10
@@ -156,6 +157,11 @@ func (p *Page) CreateTextNode(s string) Node { return p.node(p.doc.NewText([]byt
 // CreateComment makes a comment holding s, out of the tree.
 func (p *Page) CreateComment(s string) Node { return p.node(p.doc.NewComment([]byte(s))) }
 
+// CreatePI makes a processing instruction of target holding data.
+func (p *Page) CreatePI(target, data string) Node {
+	return p.node(p.doc.NewPI([]byte(target), []byte(data)))
+}
+
 // CreateFragment makes an empty document fragment.
 func (p *Page) CreateFragment() Node { return p.node(p.doc.NewFragment()) }
 
@@ -210,6 +216,8 @@ func (n Node) Type() NodeType {
 		return TextNode
 	case dom.KindComment:
 		return CommentNode
+	case dom.KindPI:
+		return PINode
 	case dom.KindDocument:
 		return DocumentNode
 	case dom.KindDoctype:
@@ -256,6 +264,8 @@ func (n Node) NodeName() string {
 		return "#document-fragment"
 	case DoctypeNode:
 		return string(n.p.doc.Data(n.ref()))
+	case PINode:
+		return string(n.p.doc.PITarget(n.ref()))
 	}
 	return ""
 }
@@ -836,7 +846,7 @@ func (n Node) SetClass(c string, on bool) {
 // or a character node's data.
 func (n Node) Text() string {
 	switch n.Type() {
-	case TextNode, CommentNode:
+	case TextNode, CommentNode, PINode:
 		return string(n.p.doc.Data(n.ref()))
 	case ElementNode, FragmentNode:
 		var b []byte
@@ -868,7 +878,7 @@ func nextIn(d *dom.Document, root, k dom.Ref) dom.Ref {
 // element's children to one text node holding s.
 func (n Node) SetText(s string) {
 	switch n.Type() {
-	case TextNode, CommentNode:
+	case TextNode, CommentNode, PINode:
 		n.p.doc.SetData(n.ref(), []byte(s))
 		n.p.sheetText(n.p.doc.Parent(n.ref()))
 		n.p.mutated()
@@ -923,6 +933,8 @@ func (p *Page) clone(r dom.Ref, deep bool) dom.Ref {
 		c = d.NewText(d.Data(r))
 	case dom.KindComment:
 		c = d.NewComment(d.Data(r))
+	case dom.KindPI:
+		c = d.NewPI(d.PITarget(r), d.Data(r))
 	case dom.KindFragment, dom.KindDocument:
 		c = d.NewFragment()
 	case dom.KindDoctype:
@@ -1123,6 +1135,12 @@ func serialize(b *strings.Builder, d *dom.Document, r dom.Ref, sh *shadowsOut) {
 		b.WriteString("<!--")
 		b.Write(d.Data(r))
 		b.WriteString("-->")
+	case dom.KindPI:
+		b.WriteString("<?")
+		b.Write(d.PITarget(r))
+		b.WriteByte(' ')
+		b.Write(d.Data(r))
+		b.WriteString("?>")
 	case dom.KindDoctype:
 		b.WriteString("<!DOCTYPE ")
 		b.Write(d.Data(r))

@@ -42,6 +42,8 @@ const (
 	KindComment
 	KindDoctype
 	KindFragment
+	// KindPI is a processing instruction, which only scripts make.
+	KindPI
 )
 
 type Namespace uint8
@@ -604,6 +606,24 @@ func (d *Document) NewComment(b []byte) Ref {
 	n := d.newNode(KindComment, NSNone, TagNone)
 	d.setData(n, b)
 	return n
+}
+
+// NewPI creates a detached processing instruction of target holding a
+// copy of data.
+func (d *Document) NewPI(target, data []byte) Ref {
+	n := d.newNode(KindPI, NSNone, TagNone)
+	d.setData(n, data)
+	t := d.arena.Alloc(8, 4)
+	d.setU32(t, d.arena.Bytes(target))
+	d.setU32(t+4, uint32(len(target)))
+	d.setU32(n+offAttrs, t)
+	return n
+}
+
+// PITarget is a processing instruction's target.
+func (d *Document) PITarget(n Ref) []byte {
+	t := d.u32(n + offAttrs)
+	return d.bytesView(d.u32(t), d.u32(t+4))
 }
 
 // NewDoctype creates a detached doctype node.

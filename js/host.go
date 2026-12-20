@@ -1110,6 +1110,7 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("createText", func(c wjs.FunctionCall) (wjs.Value, error) { return handle(p.CreateTextNode(str(c, 0))), nil })
 	set("createComment", func(c wjs.FunctionCall) (wjs.Value, error) { return handle(p.CreateComment(str(c, 0))), nil })
+	set("createPI", func(c wjs.FunctionCall) (wjs.Value, error) { return handle(p.CreatePI(str(c, 0), str(c, 1))), nil })
 	set("createFragment", func(wjs.FunctionCall) (wjs.Value, error) { return handle(p.CreateFragment()), nil })
 	set("createDocument", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return handle(p.CreateDocument(str(c, 0), c.Argument(1).ToBoolean())), nil

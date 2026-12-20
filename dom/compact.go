@@ -124,6 +124,12 @@ func (d *Document) Compact(to, scratch *pagemem.Arena, roots []Ref) func(Ref) Re
 			if Kind(np.kind&kindMask) == KindText {
 				np.extra = np.len
 			}
+		case KindPI:
+			np.data = bytes(np.data, np.len)
+			r := to.Alloc(8, 4)
+			d.setU32(r, bytes(d.u32(np.attrs), d.u32(np.attrs+4)))
+			d.setU32(r+4, d.u32(np.attrs+4))
+			np.attrs = r
 		case KindDoctype:
 			np.data = bytes(np.data, np.len)
 			if ids := np.attrs; ids != 0 {

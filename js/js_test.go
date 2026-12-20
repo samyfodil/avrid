@@ -3437,3 +3437,43 @@ func TestSVGClipShape(t *testing.T) { chromePage(t, "svgclipshape") }
 // and invalid data making it none; and the url() of fill, stroke and the
 // markers.
 func TestClipPathComputed(t *testing.T) { chromePage(t, "clippathcomputed") }
+
+// TestProcessingInstruction checks what Chrome 143 makes of the
+// processing instructions scripts make, which cue text's timestamps are.
+func TestProcessingInstruction(t *testing.T) {
+	_, l := open(t, `<!doctype html><body><script>
+const out = [];
+const t = f => { try { out.push(String(f())); } catch (e) { out.push(e.name + ': ' + e.message); } };
+t(() => document.createProcessingInstruction('1x', 'd'));
+t(() => document.createProcessingInstruction('x', 'a?>b'));
+t(() => document.createProcessingInstruction('x'));
+t(() => document.createProcessingInstruction('xml-stylesheet', 'href="a"'));
+const p = document.createProcessingInstruction('tgt', 'some data');
+out.push([p.nodeType, p.nodeName, p.target, p.data, p.nodeValue, p.textContent, p.length, Object.prototype.toString.call(p)].join('|'));
+const d = document.createElement('div'); d.append('a', p, 'b');
+out.push(d.innerHTML + ' | ' + d.textContent + ' | ' + d.childNodes.length);
+p.data = 'new'; out.push(d.innerHTML);
+const c = p.cloneNode(); out.push(c.target + ' ' + c.data + ' ' + p.isEqualNode(c));
+out.push(document.evaluate('count(//processing-instruction())', d, null, 1).numberValue);
+document.body.append(d);
+out.push(document.evaluate('count(//processing-instruction("tgt"))', document, null, 1).numberValue + ' ' + document.evaluate('string(//processing-instruction())', document, null, 2).stringValue + ' ' + document.evaluate('count(//processing-instruction("no"))', document, null, 1).numberValue);
+d.normalize(); out.push(d.childNodes.length);
+out.push(new XMLSerializer().serializeToString(p));
+console.log(out.join('\n'));
+</script></body>`)
+	want := `log: InvalidCharacterError: Failed to execute 'createProcessingInstruction' on 'Document': The target provided ('1x') is not a valid name.
+InvalidCharacterError: Failed to execute 'createProcessingInstruction' on 'Document': The data provided ('a?>b') contains '?>'.
+TypeError: Failed to execute 'createProcessingInstruction' on 'Document': 2 arguments required, but only 1 present.
+[object ProcessingInstruction]
+7|tgt|tgt|some data|some data|some data|9|[object ProcessingInstruction]
+a<?tgt some data?>b | ab | 3
+a<?tgt new?>b
+tgt new true
+1
+1 new 0
+3
+<?tgt new?>`
+	if got := strings.Join(l.out, "\n"); got != want {
+		t.Fatalf("console:\n%s\nwant\n%s", got, want)
+	}
+}

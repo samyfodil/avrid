@@ -587,7 +587,7 @@ func (p *xparser) step() *xstep {
 		p.want(xLParen)
 		s.test.kind = testPI
 		if p.peek() == xLiteral {
-			p.take()
+			s.test.name, s.test.target = p.take().s, true
 		}
 		p.want(xRParen)
 	case xName:

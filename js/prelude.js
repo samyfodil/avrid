@@ -1843,12 +1843,12 @@ class Node extends EventTarget {
 	get nodeValue() {
 		if (!refs.has(this)) return attrValue(this);
 		const t = this.nodeType;
-		return t === 3 || t === 8 ? h.text(ref(this)) : null;
+		return t === 3 || t === 7 || t === 8 ? h.text(ref(this)) : null;
 	}
 	set nodeValue(v) {
 		if (!refs.has(this)) return setAttrValue(this, v == null ? '' : v);
 		const t = this.nodeType;
-		if (t === 3 || t === 8) h.setText(ref(this), v == null ? '' : String(v));
+		if (t === 3 || t === 7 || t === 8) h.setText(ref(this), v == null ? '' : String(v));
 	}
 	appendChild(c) { return this.insertBefore(c, null); }
 	insertBefore(c, before) {
@@ -1998,6 +1998,12 @@ const notParent = (a, op) => {
 const hierarchy = (op, p) => { throw new DOMException(`Failed to execute '${op}' on 'Node': Nodes of type 'Attr' may not be inserted inside nodes of type '${p.nodeName}'.`, 'HierarchyRequestError'); };
 // A valid attribute local name (DOM).
 const attrName = /^[^\t\n\f\r \0/=>]+$/;
+// xmlName is XML's Name production.
+const xmlName = (() => {
+	const start = ':A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F' +
+		'\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}';
+	return new RegExp(`^[${start}][${start}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*$`, 'u');
+})();
 
 // The ParentNode and ChildNode mixins.
 const parentNode = {
@@ -2113,8 +2119,9 @@ class Comment extends CharacterData {
 	constructor(s = '') { return wrap(h.createComment(String(s))); }
 }
 
-// The DOM has no CDATA sections or processing instructions, which no HTML
-// document holds, but their interfaces are there to patch and test for.
+// The DOM has no CDATA sections, which no HTML document holds, but their
+// interface is there to patch and test for. Processing instructions are
+// only those scripts make.
 class CDATASection extends Text {
 	constructor() { illegal('CDATASection'); }
 }
@@ -5061,6 +5068,7 @@ function protoFor(r) {
 		return Element.prototype;
 	}
 	case 3: return Text.prototype;
+	case 7: return ProcessingInstruction.prototype;
 	case 8: return Comment.prototype;
 	case 9: return HTMLDocument.prototype;
 	case 10: return DocumentType.prototype;
@@ -5643,6 +5651,15 @@ class Document extends Node {
 	createCDATASection(data) {
 		throw new DOMException("Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", 'NotSupportedError');
 	}
+	createProcessingInstruction(target, data) {
+		const pre = "Failed to execute 'createProcessingInstruction' on 'Document': ";
+		needs("'createProcessingInstruction' on 'Document'", 2, arguments.length, true);
+		target = String(target);
+		data = String(data);
+		if (!xmlName.test(target)) throw new DOMException(pre + `The target provided ('${target}') is not a valid name.`, 'InvalidCharacterError');
+		if (data.includes('?>')) throw new DOMException(pre + `The data provided ('${data}') contains '?>'.`, 'InvalidCharacterError');
+		return wrap(h.createPI(target, data));
+	}
 	createDocumentFragment() { return wrap(h.createFragment()); }
 	createTreeWalker(root, whatToShow = undefined, filter = undefined) { return new TreeWalker(walkerKey, root, whatToShow, filter); }
 	createNodeIterator(root, whatToShow = undefined, filter = undefined) { return new NodeIterator(walkerKey, root, whatToShow, filter); }
@@ -5838,6 +5855,7 @@ class XMLSerializer {
 			return o.slice(0, at) + ' xmlns="http://www.w3.org/1999/xhtml"' + o.slice(at);
 		}
 		case 3: return n.data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+		case 7: return `<?${n.target} ${n.data}?>`;
 		case 8: return `<!--${n.data}-->`;
 		case 10: {
 			const pub = n.publicId, sys = n.systemId;
