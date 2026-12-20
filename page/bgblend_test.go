@@ -72,3 +72,10 @@ func TestContainChrome(t *testing.T) { shapesChrome(t, "contain") }
 // positioned inline blocks and buttons against Chrome's pixels: they paint
 // after the box's own background, in the stacking context around it.
 func TestAtomicPositionedChrome(t *testing.T) { shapesChrome(t, "atomicpos") }
+
+// TestCellAlignChrome checks the vertical alignment of table cells
+// against Chrome's pixels: a cell aligns its content's height, not the
+// height it is given, and a positioned cell lays out its absolute boxes
+// in its row's height, only their static positions moving with its
+// content.
+func TestCellAlignChrome(t *testing.T) { shapesChrome(t, "cellalign") }

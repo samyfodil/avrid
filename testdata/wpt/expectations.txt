@@ -21,7 +21,6 @@ css/CSS2/positioning/position-relative-035.xht  # Chrome on Linux fails it too: 
 css/css-cascade/all-prop-initial-visited.html  # :visited never matches (no history)
 css/css-position/position-absolute-center-001.html  # the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3)
 css/css-position/position-absolute-center-002.html  # an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome
-css/css-position/position-absolute-dynamic-static-position-table-cell.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-position/position-absolute-iframe-print-001.sub.html  # print reftest (paged media)
 css/css-position/position-absolute-iframe-print-002.sub.html  # print reftest (paged media)
 css/css-position/position-absolute-in-inline-007b.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome

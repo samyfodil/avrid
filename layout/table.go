@@ -19,11 +19,16 @@ type cell struct {
 	mn, mx     float32 // border-box min-content and max-content widths
 	fixed, pct float32 // a specified border-box width, or a percentage
 	h, base    float32 // laid out border-box height; first baseline from the top
-	c0, c1     uint32  // content commands, laid out with the cell's top at 0
-	bg         int32
-	rowBg      int32 // its row's background color under it, or -1
-	groupBg    int32 // its row group's background color under that, or -1
-	x, w       float32
+	inner      float32 // the border-box height of its content alone, which it aligns
+	// p0, p1 are the absolute boxes a positioned cell contains, pending
+	// until it is placed in its row; p0 is -1 if none wait.
+	p0, p1  int32
+	c0, c1  uint32 // content commands, laid out with the cell's top at 0
+	bg      int32
+	rowBg   int32 // its row's background color under it, or -1
+	groupBg int32 // its row group's background color under that, or -1
+	x, w    float32
+	own     uint32 // the paint key its background and borders go in
 }
 
 type column struct {
@@ -991,7 +996,15 @@ func (e *engine) layoutCell(g *grid, i int, cx float32) {
 	e.cbh = e.partHeight(g.row(e, int(c.row)).node) // for the cell's relative offset
 	bs := e.enter(c.node, cs, kindFlow, c.w)
 	c.bg = int32(e.background(c.node, cs))
+	c.own = e.own
 	e.clipStart(&bs, c.node, cs)
+	// The absolute boxes a positioned cell contains wait for its row's
+	// height and its content's alignment, which moves only their static
+	// positions; those clipped or transformed with it are laid out in it.
+	c.p0 = -1
+	if bs.pend >= 0 && !bs.fixedCB && bs.clipAt < 0 {
+		c.p0, bs.pend = bs.pend, -1
+	}
 	m := e.marker
 	e.marker.active = false
 	base, hasBase, firstBase, hasFirst := e.base, e.hasBase, e.firstBase, e.hasFirst
@@ -1006,6 +1019,7 @@ func (e *engine) layoutCell(g *grid, i int, cx float32) {
 	if v, ok := e.containedSize(c.node, 1); ok {
 		ch = v
 	}
+	c.inner = ch + vExtra(cs)
 	if cs.Height != style.Auto && cs.Flags&style.PctHeight == 0 {
 		h := cs.Height
 		if cs.Flags&style.BorderBox != 0 {
@@ -1017,6 +1031,7 @@ func (e *engine) layoutCell(g *grid, i int, cx float32) {
 	e.contentEnd(&bs, cs, c.x+cs.Border[style.Left], cs.Border[style.Top], max(c.w-cs.Border[style.Left]-cs.Border[style.Right], 0),
 		ch+cs.Pad[style.Top]+cs.Pad[style.Bottom])
 	e.leave(&bs, cs)
+	c.p1 = int32(e.pend.Len())
 	c.base = top + ch
 	if e.hasFirst {
 		c.base = e.firstBase
@@ -1040,9 +1055,9 @@ func (e *engine) placeCells(g *grid) {
 		var off float32
 		switch cs.VAlign {
 		case style.VMiddle:
-			off = (h - c.h) / 2
+			off = (h - c.inner) / 2
 		case style.VBottom:
-			off = h - c.h
+			off = h - c.inner
 		case style.VBaseline:
 			off = r.base - c.base
 		}
@@ -1058,7 +1073,15 @@ func (e *engine) placeCells(g *grid) {
 				k.X, k.Y, k.W, k.H = x0, y0, max(snap(c.x+r.dx+c.w)-x0, 0), max(snap(y+r.dy+h)-y0, 0)
 			}
 		}
+		own := e.own
+		e.own = c.own
 		e.decorate(cs, int(c.bg), c.x+r.dx+dx, y+r.dy+dy, c.w, h)
+		e.own = own
+		if c.p0 >= 0 && c.p1 > c.p0 {
+			bl, bt := cs.Border[style.Left], cs.Border[style.Top]
+			e.placeRange(int(c.p0), int(c.p1), c.x+r.dx+dx+bl, y+r.dy+dy+bt,
+				max(c.w-bl-cs.Border[style.Right], 0), max(h-bt-cs.Border[style.Bottom], 0))
+		}
 	}
 }
 
