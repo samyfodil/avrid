@@ -252,8 +252,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted.
 - avrid fetches no favicon, so resource timing has no entry for it, and long animation frame
-  entries have no `resolve-promise` script entries. A preload `as=track` is matched to a
-  script's fetch as one `as=fetch` is.
+  entries have no `resolve-promise` script entries.
 - The resources a page asks for once it is shown are fetched each on a goroutine of its own, so
   their `request` events, and the resource timing entries of those that end together, come in
   no set order, where Chrome's follow the order the document asked for them in.

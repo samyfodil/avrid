@@ -140,6 +140,7 @@ var accept = [...]string{
 	page.KindModule:     "*/*",
 	page.KindJSONModule: "application/json,*/*;q=0.5",
 	page.KindCSSModule:  "text/css,*/*;q=0.1",
+	page.KindTrack:      "*/*",
 }
 
 // fetchDest and fetchMode are the destination and mode of each kind of
@@ -147,10 +148,10 @@ var accept = [...]string{
 var (
 	fetchDest = [...]string{page.KindOther: "empty", page.KindDocument: "document", page.KindImage: "image",
 		page.KindStyle: "style", page.KindFont: "font", page.KindScript: "script", page.KindModule: "script", page.KindJSONModule: "json",
-		page.KindCSSModule: "style"}
+		page.KindCSSModule: "style", page.KindTrack: "track"}
 	fetchMode = [...]string{page.KindOther: "no-cors", page.KindDocument: "navigate", page.KindImage: "no-cors",
 		page.KindStyle: "no-cors", page.KindFont: "cors", page.KindScript: "no-cors", page.KindModule: "cors", page.KindJSONModule: "cors",
-		page.KindCSSModule: "cors"}
+		page.KindCSSModule: "cors", page.KindTrack: "no-cors"}
 )
 
 // acceptEncoding is the content codings the browser decodes, as Chrome

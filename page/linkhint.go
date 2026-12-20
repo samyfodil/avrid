@@ -119,7 +119,7 @@ func (n Node) hintTarget(hint string) (string, Kind, Initiator, bool) {
 			return "", 0, Initiator{}, false
 		}
 		switch k := Kind(k); k {
-		case KindImage, KindStyle, KindScript, KindOther:
+		case KindImage, KindStyle, KindScript, KindOther, KindTrack:
 			kind = k | cors
 		default:
 			kind = k
@@ -186,7 +186,9 @@ func hintKind(as string) int {
 		return int(KindStyle)
 	case "font":
 		return int(KindFont)
-	case "track", "fetch":
+	case "track":
+		return int(KindTrack)
+	case "fetch":
 		return int(KindOther)
 	}
 	return -1

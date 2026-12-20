@@ -541,10 +541,10 @@ func redirectTo(from string, status int, h http.Header) string {
 }
 
 // ResourceType is the kind of resource r is for, as Playwright names it:
-// document, stylesheet, image, font, script, fetch, xhr, eventsource or
-// other.
+// document, stylesheet, image, font, script, texttrack, fetch, xhr,
+// eventsource or other.
 func (r *Request) ResourceType() string {
-	switch r.Kind {
+	switch r.Kind.Base() {
 	case page.KindDocument:
 		return "document"
 	case page.KindStyle, page.KindCSSModule:
@@ -553,6 +553,8 @@ func (r *Request) ResourceType() string {
 		return "image"
 	case page.KindFont:
 		return "font"
+	case page.KindTrack:
+		return "texttrack"
 	case page.KindScript, page.KindModule, page.KindJSONModule:
 		if r.initiator == "" {
 			return "script"

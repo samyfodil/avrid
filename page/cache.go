@@ -148,6 +148,7 @@ const (
 	KindModule     // a module script, which is fetched with CORS
 	KindJSONModule // a JSON module, fetched with CORS
 	KindCSSModule  // a CSS module script, fetched with CORS
+	KindTrack      // a text track; no-cors unless KindCORS
 )
 
 // KindCORS and KindCredentials mark the kind of a resource an element's
@@ -166,7 +167,7 @@ func (k Kind) Base() Kind { return k & (KindCORS - 1) }
 // others does not share, as Blink's Resource::CanReuse has it.
 func (k Kind) Mode() Kind {
 	switch k.Base() {
-	case KindImage, KindStyle, KindScript, KindOther:
+	case KindImage, KindStyle, KindScript, KindOther, KindTrack:
 		return k & (KindCORS | KindCredentials)
 	}
 	return 0
