@@ -55,6 +55,13 @@ func (p *Page) Document() Node { return p.node(p.doc.Root) }
 // page's documents does, or a name, attribute or text in one.
 func (p *Page) TreeVersion() uint64 { return p.doc.Version() }
 
+// Edits counts the changes scripts made to the document (dom.Edits).
+func (p *Page) Edits() uint64 { return p.doc.Edits() }
+
+// QuietEdits stops on, and resumes on false, counting the changes made to
+// the document as edits, for those CSSOM makes to style attributes.
+func (p *Page) QuietEdits(on bool) { p.doc.Quiet(on) }
+
 // Window is the page's window, as an event target.
 func (p *Page) Window() Node { return p.node(windowRef) }
 
@@ -703,6 +710,8 @@ func (n Node) setAttr(i int, ns dom.Namespace, ext uint32, name, value string) e
 		if i >= 0 {
 			if string(d.AttrValue(&d.Attrs(n.ref())[i])) != value {
 				d.SetAttrValue(n.ref(), i, []byte(value))
+			} else {
+				d.Edited(n.ref())
 			}
 		} else {
 			d.AddAttrExt(n.ref(), ns, ext, []byte(name), []byte(value))
@@ -717,6 +726,7 @@ func (n Node) setAttr(i int, ns dom.Namespace, ext uint32, name, value string) e
 	}
 	if i >= 0 {
 		if string(d.AttrValue(&d.Attrs(n.ref())[i])) == value {
+			d.Edited(n.ref())
 			n.p.reload(n.ref(), lower, false)
 			return nil
 		}

@@ -1,0 +1,28 @@
+<!doctype html><link rel=icon href="data:,"><p id=a>1</p><p id=b>2</p><p id=c>3</p><script>
+const tryNext = (name, mutate) => {
+	const it = document.evaluate('//p', document, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);
+	it.iterateNext();
+	mutate();
+	try { const n = it.iterateNext(); console.log(name + ': ok ' + (n && n.id) + ' invalid=' + it.invalidIteratorState); }
+	catch (e) { console.log(name + ': ' + e.name + ' invalid=' + it.invalidIteratorState); }
+};
+const other = document.implementation.createHTMLDocument('x');
+const xml = new DOMParser().parseFromString('<r><a/></r>', 'text/xml');
+tryNext('none', () => {});
+tryNext('same attr value', () => document.getElementById('a').setAttribute('id', 'a'));
+tryNext('new attr value', () => document.getElementById('a').setAttribute('title', 't'));
+tryNext('other doc', () => other.body.append(other.createElement('i')));
+tryNext('other doc attr', () => other.body.setAttribute('x', '1'));
+tryNext('xml doc', () => xml.documentElement.append(xml.createElement('b')));
+tryNext('detached node', () => document.createElement('div').append('x'));
+tryNext('detached attr', () => document.createElement('div').setAttribute('x', '1'));
+tryNext('text data', () => document.getElementById('c').firstChild.data = '3');
+tryNext('style prop', () => document.getElementById('c').style.color = 'red');
+tryNext('style setProperty', () => document.getElementById('c').style.setProperty('margin', '1px'));
+tryNext('classList same', () => document.getElementById('c').classList.toggle('q', false));
+tryNext('classList add', () => document.getElementById('c').classList.add('q'));
+tryNext('removeAttribute missing', () => document.getElementById('c').removeAttribute('nope'));
+tryNext('layout', () => document.body.offsetHeight + getComputedStyle(document.body).color);
+tryNext('append input', () => document.body.append(document.createElement('input')));
+console.log('done');
+</script>

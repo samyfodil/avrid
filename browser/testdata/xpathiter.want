@@ -1,0 +1,16 @@
+none: ok b invalid=false
+same attr value: InvalidStateError invalid=true
+new attr value: InvalidStateError invalid=true
+other doc: ok b invalid=false
+other doc attr: ok b invalid=false
+xml doc: ok b invalid=false
+detached node: InvalidStateError invalid=true
+detached attr: InvalidStateError invalid=true
+text data: InvalidStateError invalid=true
+style prop: ok b invalid=false
+style setProperty: ok b invalid=false
+classList same: ok b invalid=false
+classList add: InvalidStateError invalid=true
+removeAttribute missing: ok b invalid=false
+layout: ok b invalid=false
+append input: InvalidStateError invalid=true

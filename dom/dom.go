@@ -191,6 +191,11 @@ type Document struct {
 	ctl         map[Ref]ctlState
 	faces       map[Ref]*faceState
 	states      map[Ref][]string
+	// edits counts the changes scripts make to the tree, its attributes
+	// and its text, as Blink's DOM tree version does (see Edits), and
+	// quiet those that count none while it is not 0.
+	edits uint64
+	quiet int
 	// isValues are the is values of the elements whose is value is not
 	// their is attribute (see IsValue).
 	isValues map[Ref]isValue
@@ -371,6 +376,7 @@ func (d *Document) record(ch Change) {
 	if d.held != 0 {
 		return
 	}
+	d.Edited(ch.Node)
 	if d.Shadows() > 0 || d.changes.Len() == maxChanges {
 		d.changed()
 		return
@@ -400,6 +406,9 @@ func (d *Document) inTree(n Ref) bool {
 // which no selector reads while n is outside the document's tree, as
 // record has it.
 func (d *Document) attrsChanged(n Ref) {
+	if d.held == 0 {
+		d.Edited(n)
+	}
 	if d.held == 0 && d.Shadows() == 0 && !d.inTree(n) {
 		d.version = versions.Add(1)
 		return
@@ -974,6 +983,7 @@ func (d *Document) MoveChildren(from, to Ref) {
 			}
 		}
 	case !fromIn && d.held == 0:
+		d.Edited(to)
 		d.version = versions.Add(1)
 	}
 }

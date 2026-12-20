@@ -216,9 +216,8 @@ scalars fails to compile: both are bugs in gogpu's translation to Metal.
 XML documents are parsed as HTML: `DOMParser` with an XML type makes no processing instructions
 and ignores `xmlns` declarations, `createElementNS` knows only the HTML, SVG and MathML
 namespaces, and `createElement` lowercases names in XML documents too. Attributes keep their
-namespaces and prefixes as Chrome's do. XPath iterates as Chrome does, except that a change
-to any document invalidates an XPath iterator, where Chrome counts each document's changes apart,
-and setting an attribute to the value it has does not, where in Chrome it does.
+namespaces and prefixes as Chrome's do. XPath iterates as Chrome does, its iterators invalidated
+by the same changes as Chrome's.
 
 Editing content that is `contenteditable`, or a document in design mode, the page's or a
 frame's with no `src`, covers text, paragraphs, line breaks, deleting, selecting with the keys

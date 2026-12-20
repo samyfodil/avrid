@@ -2427,7 +2427,13 @@ function declarations(el) {
 }
 function setDeclarations(el, m) {
 	const src = blockText(m);
-	el.setAttribute('style', src);
+	// Blink writes the style attribute back without a DOM tree version.
+	h.quietEdits(true);
+	try {
+		el.setAttribute('style', src);
+	} finally {
+		h.quietEdits(false);
+	}
 	styleBlocks.set(el, { src, m: new Map(m) });
 }
 

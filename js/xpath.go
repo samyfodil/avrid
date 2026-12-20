@@ -93,7 +93,12 @@ func (r *Runtime) xpathHost(set func(string, func(wjs.FunctionCall) (wjs.Value, 
 		}
 		return r.val([]any{0, ns}), nil
 	})
-	// treeVersion changes whenever any document's tree, names, attributes
-	// or text do, which invalidates an XPath iterator.
-	set("treeVersion", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(float64(r.page.TreeVersion())), nil })
+	// treeVersion changes as the document's tree, attributes or text are
+	// edited (page.Edits), which invalidates an XPath iterator; quietEdits
+	// stops and resumes counting them.
+	set("treeVersion", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(float64(r.page.Edits())), nil })
+	set("quietEdits", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.page.QuietEdits(c.Argument(0).ToBoolean())
+		return wjs.Value{}, nil
+	})
 }
