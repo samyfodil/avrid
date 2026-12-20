@@ -126,7 +126,8 @@ func (e *engine) textArea(n dom.Ref, s *style.Style, start uint32, x0, y0, bw, b
 	e.left, e.right, e.top, e.bottom = outer[0], outer[1], outer[2], outer[3]
 	e.list.clip = clip
 	if k.resizer {
-		e.resizeGrip(snap(x0+bw), snap(y0+bh), s.Scheme == style.SchemeDark)
+		// Its corner is the padding box's, inside the border.
+		e.resizeGrip(snap(x0+bw-s.Border[style.Right])+1, snap(y0+bh-s.Border[style.Bottom])+1, s.Scheme == style.SchemeDark)
 	}
 	if sc >= 0 && node {
 		e.areaBars.Push(barLayers{start: start, lo: b0, hi: uint32(e.list.Cmds.Len()), k: uint32(ki), sc: uint32(sc)})

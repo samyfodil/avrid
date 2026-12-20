@@ -2887,15 +2887,11 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	if reordered {
 		e.vline.Truncate(v0)
 	}
-	// A central baseline halves the em box, often between rows: the box
-	// a line is in stands on it where it is.
-	base := baseline
-	if e.central {
-		base = exact
-	}
-	e.base, e.hasBase = base, true
+	// The box a line is in stands on its baseline unrounded, as Blink keeps
+	// it in LayoutUnits.
+	e.base, e.hasBase = exact, true
 	if !e.hasFirst {
-		e.firstBase, e.hasFirst = base, true
+		e.firstBase, e.hasFirst = exact, true
 	}
 	return above + below - borrow
 }
