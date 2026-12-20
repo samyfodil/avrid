@@ -1,0 +1,12 @@
+== initial
+listen: len=2 frame=about:blank state=null top=/
+pushState: len=2 frame=about:blank state={"n":1} top=/
+  SecurityError
+relative: len=2 frame=about:blank state={"n":1} top=/
+pushState #a: len=2 frame=about:blank#a state={"n":2} top=/
+replaceState: len=2 frame=about:blank#a state={"n":3} top=/
+  popstate null about:blank#b
+  hashchange about:blank#a -> about:blank#b
+fragment #b: len=2 frame=about:blank#b state=null top=/
+top pushState: len=3 frame=about:blank#b state=null top=/#top
+back: len=3 frame=about:blank#b state=null top=/

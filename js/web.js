@@ -943,7 +943,7 @@ function change(state, u, push) {
 	}
 	let to = here();
 	if (u != null) {
-		to = new g.URL(String(u), here().href);
+		to = new g.URL(String(u), document.baseURI);
 		if (to.origin !== here().origin || to.protocol !== here().protocol)
 			throw new DOMException(`Failed to execute '${what}' on 'History': A history state object with URL '${to.href}' cannot be created in a document with origin '${here().origin}' and URL '${here().href}'.`, 'SecurityError');
 	}

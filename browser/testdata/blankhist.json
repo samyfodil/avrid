@@ -1,0 +1,42 @@
+{
+ "state": "(() => { const f = document.getElementById('f'); const w = f.contentWindow; return 'len=' + history.length + ' frame=' + w.location.href + ' state=' + JSON.stringify(w.history.state) + ' top=' + location.pathname + location.hash; })()",
+ "cases": {
+  "initial": {
+   "page": "<!doctype html><link rel=icon href=\"data:,\"><iframe id=f></iframe>",
+   "steps": [
+    [
+     "listen",
+     "{ const W = () => document.getElementById('f').contentWindow; const w = W(); w.addEventListener('popstate', e => console.log('popstate ' + JSON.stringify(e.state) + ' ' + w.location.href)); w.addEventListener('hashchange', e => console.log('hashchange ' + e.oldURL + ' -> ' + e.newURL)); }"
+    ],
+    [
+     "pushState",
+     "{ const W = () => document.getElementById('f').contentWindow; W().history.pushState({n: 1}, '') }"
+    ],
+    [
+     "relative",
+     "{ const W = () => document.getElementById('f').contentWindow; try { W().history.pushState({}, '', '#x'); } catch (e) { console.log(e.name); } }"
+    ],
+    [
+     "pushState #a",
+     "{ const W = () => document.getElementById('f').contentWindow; W().history.pushState({n: 2}, '', 'about:blank#a') }"
+    ],
+    [
+     "replaceState",
+     "{ const W = () => document.getElementById('f').contentWindow; W().history.replaceState({n: 3}, '') }"
+    ],
+    [
+     "fragment #b",
+     "{ const W = () => document.getElementById('f').contentWindow; W().location.hash = 'b' }"
+    ],
+    [
+     "top pushState",
+     "{ history.pushState(null, '', '#top') }"
+    ],
+    [
+     "back",
+     "{ history.back() }"
+    ]
+   ]
+  }
+ }
+}
