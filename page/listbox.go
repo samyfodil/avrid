@@ -500,7 +500,7 @@ func (p *Page) listType(t Node, text string) bool {
 		if label == "" {
 			label = o.Text()
 		}
-		if !foldPrefix(strings.TrimLeftFunc(label, unicode.IsSpace), prefix) {
+		if !primaryPrefix(strings.TrimLeftFunc(label, unicode.IsSpace), prefix) {
 			continue
 		}
 		for _, r := range p.options(t, false) {
@@ -515,18 +515,6 @@ func (p *Page) listType(t Node, text string) bool {
 			p.listChanged(t, b)
 		}
 		return true
-	}
-	return true
-}
-
-// foldPrefix reports whether s starts with prefix, ignoring case.
-func foldPrefix(s string, prefix []rune) bool {
-	for _, r := range prefix {
-		c, n := utf8.DecodeRuneInString(s)
-		if n == 0 || c != r && !strings.EqualFold(string(c), string(r)) {
-			return false
-		}
-		s = s[n:]
 	}
 	return true
 }

@@ -145,6 +145,9 @@ const (
 	hangulCount                  = hangulL0 * hangulN
 )
 
+// Decompose is r's canonical decomposition into a and b, b 0 for one.
+func Decompose(r rune) (a, b rune, ok bool) { return decompose(r) }
+
 // decompose is ab's canonical decomposition into a and b (b 0 for one).
 func decompose(ab rune) (rune, rune, bool) {
 	if si := ab - hangulS; si >= 0 && si < hangulCount {

@@ -729,3 +729,40 @@ func TestListBoxRulesChrome(t *testing.T) {
 		t.Errorf("after the clicks: %q, Chrome %q", strings.Join(got, " "), want)
 	}
 }
+
+// TestListBoxAccentsChrome types into a list box whose options start with
+// accented letters, letters with strokes, ligatures and other
+// compatibility forms and checks the option each sequence selects against
+// Chrome 143's, which matches them at ICU's primary strength.
+func TestListBoxAccentsChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/controls/listboxaccents.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ev=1 eco=2 e=1 stras=3 strass=3 fi=4 f=5 full=5 ae=6 ab=-1 o=7 or=7 l=8 lo=8 v=-1 viii=9 et=10 dz=11 dzem=11 de=-1 i=12 is=12 d=-1 -=13"
+	var got []string
+	for _, f := range strings.Fields(want) {
+		seq, _, _ := strings.Cut(f, "=")
+		p, err := Open(src, Options{Width: 300, Height: 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := 1000.0
+		p.SetEventTiming(func() float64 { return now }, nil, nil)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		s := p.ElementByID("s")
+		s.Focus()
+		for _, c := range seq {
+			now += 30
+			p.KeyDown(string(c), "", Mods{})
+			p.KeyUp(string(c), "", Mods{})
+		}
+		got = append(got, fmt.Sprintf("%s=%d", seq, s.SelectedIndex()))
+		p.Close()
+	}
+	if g := strings.Join(got, " "); g != want {
+		t.Errorf("got  %s\nChrome %s", g, want)
+	}
+}
