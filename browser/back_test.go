@@ -424,3 +424,75 @@ func TestBackFaceChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestBackRestoreOrderChrome types into a page's controls, goes to
+// another page and back, and compares when the page's scripts see the
+// controls' state come back with when Chrome 143 has them see it
+// (testdata/back/restore.want, recorded by zz_loc/back-restore.mjs):
+// after the load event, before pageshow.
+func TestBackRestoreOrderChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/back/restore.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/back/restore.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/other":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte("other"))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write(src)
+		}
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var mu sync.Mutex
+	var got []string
+	p.OnConsole(func(m ConsoleMessage) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, m.Text)
+	})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = p.Goto(ctx, srv.URL+"/", GotoOptions{})
+	must(err)
+	must(p.Locator("#t").Fill(ctx, "typed"))
+	must(p.Locator("#c").Check(ctx))
+	_, err = p.Goto(ctx, srv.URL+"/other", GotoOptions{})
+	must(err)
+	mu.Lock()
+	got = nil
+	mu.Unlock()
+	_, err = p.Back(ctx, GotoOptions{})
+	must(err)
+	time.Sleep(1500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if g, w := strings.Join(got, "\n"), strings.TrimSpace(string(want)); g != w {
+		t.Errorf("logged\n%s\nwant\n%s", g, w)
+	}
+}

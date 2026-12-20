@@ -1,0 +1,6 @@
+inline - false
+DOMContentLoaded - false
+load - false
+pageshow false typed true
+timeout from DOMContentLoaded typed true
+timeout from load typed true

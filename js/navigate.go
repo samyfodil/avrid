@@ -511,7 +511,9 @@ func (r *Runtime) FormState() []byte {
 // history it loads as kept, for one a traversal or a reload loads, as
 // Chrome restores it: its scroll position, unless its scroll restoration
 // is manual, from its first layout that lets it get there; and, for a
-// traversal, the state of its form controls in a task once it is parsed.
+// traversal, the state of its form controls in a task once it is parsed,
+// or after the load event if that comes first, as Blink's FormController
+// has them restored.
 func (r *Runtime) restoreHistory(parsed bool) {
 	h := r.opt.History
 	if h.How != Traverse && h.How != Reload {
@@ -531,7 +533,17 @@ func (r *Runtime) restoreHistory(parsed bool) {
 	if form := h.Entry.Form; h.How == Traverse && len(form) > 0 {
 		// In turn with the load events of the images the parser made,
 		// which come first, as Chrome posts them.
-		r.queueTimerTask(func() { r.page.RestoreFormState(form) })
+		r.formState = form
+		r.queueTimerTask(r.restoreForms)
+	}
+}
+
+// restoreForms gives the form controls back the state a traversal kept,
+// if it has not yet.
+func (r *Runtime) restoreForms() {
+	if form := r.formState; form != nil {
+		r.formState = nil
+		r.page.RestoreFormState(form)
 	}
 }
 

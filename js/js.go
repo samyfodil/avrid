@@ -500,6 +500,9 @@ type Runtime struct {
 	// document was opened.
 	opened            *page.DocStream
 	closing, reopened bool
+	// formState is the state of the form controls a traversal gives back
+	// once the document is parsed, until it does.
+	formState []byte
 	// waiting are the async scripts, then the deferred and module ones,
 	// the parser left for after it.
 	waiting [2][]page.Node
@@ -1269,6 +1272,7 @@ func (r *Runtime) loadWhenReady(later bool) {
 		if timed {
 			r.call(r.timing, r.val("loadEventEnd"))
 		}
+		r.restoreForms()
 		r.page.EndRestore()
 		r.page.Window().Dispatch(&page.Event{Type: "pageshow", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
 		r.call(r.loadedHook)

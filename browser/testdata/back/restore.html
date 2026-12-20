@@ -1,0 +1,10 @@
+<!doctype html><link rel=icon href="data:,"><input id=t><input id=c type=checkbox>
+<script>
+const v = w => console.log(w, t.value || '-', c.checked);
+v('inline');
+document.addEventListener('DOMContentLoaded', () => { v('DOMContentLoaded'); setTimeout(() => v('timeout from DOMContentLoaded'), 0); });
+addEventListener('load', () => { v('load'); setTimeout(() => v('timeout from load'), 0); });
+addEventListener('pageshow', e => v('pageshow ' + e.persisted));
+t.addEventListener('input', () => v('input event')); t.addEventListener('change', () => v('change event'));
+c.addEventListener('input', () => v('input event')); c.addEventListener('change', () => v('change event'));
+</script>
