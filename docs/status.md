@@ -236,8 +236,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   Chrome logs as it does the network's. A document that loads a style sheet again from a URL it
   loaded in the same CORS mode gets the first load's sheet, where Chrome fetches it again unless
   its response is still fresh.
-- The HTTP cache revalidates a response that `stale-while-revalidate` lets it use before using
-  it, where Chrome uses it and revalidates it in the background. It keeps no partial (206)
+- The HTTP cache revalidates a subresource that `stale-while-revalidate` lets it use in the
+  background, as Chrome does, but that request is not a page's `request` event, and routes do not
+  see it, where Chrome's is and they do. It keeps no partial (206)
   response and no response to a POST, so going back to a page a form posted posts it again,
   where Chrome loads it from its cache, and it answers no HEAD request from a GET's response.
 - Going back gives no file input back its files, which Chrome does, and runs the task that gives

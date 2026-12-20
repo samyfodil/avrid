@@ -1,0 +1,4 @@
+<!doctype html><link rel=icon href="data:,"><script src=/v.js></script><link rel=stylesheet href=/v.css><img src=/v.png><script>
+fetch('/v.txt').then(r => r.text()).then(t => console.log('fetch', t));
+onload = () => console.log('loaded', V, performance.getEntriesByType('resource').map(e => e.name.split('/').pop() + ':' + (e.transferSize > 0 ? 'network' : 'cache')).sort().join(' '));
+</script>

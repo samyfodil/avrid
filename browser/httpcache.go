@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	"container/list"
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -52,6 +53,9 @@ type cached struct {
 	vary       http.Header
 	sent, came time.Time
 	elem       *list.Element
+	// staleUntil is when a response served stale while it is revalidated
+	// may no longer be, set as it first is, under the cache's lock.
+	staleUntil time.Time
 }
 
 // get is the response the cache keeps under key for a request with
@@ -114,48 +118,73 @@ func (e *cached) cost() int {
 	return n
 }
 
-// freshness is how long e is fresh from when it was made, as Chrome
-// reckons it: never for a response that must be revalidated, its max-age
-// or from its date to when it expires, else a tenth of the time from when
-// it was last modified to its date, or forever for a permanent redirect
-// or a response that is gone.
-func (e *cached) freshness() time.Duration {
+// freshness is how long e is fresh from when it was made, and for how
+// long after that it may be used while it is revalidated, as Chrome's
+// HttpResponseHeaders::GetFreshnessLifetimes reckons them: never for a
+// response that must be revalidated; fresh for its max-age or from its
+// date to when it expires, else a tenth of the time from when it was last
+// modified to its date, or forever for a permanent redirect or a response
+// that is gone; stale for its stale-while-revalidate unless it says
+// must-revalidate.
+func (e *cached) freshness() (fresh, stale time.Duration) {
 	h := e.header
 	cc := headerTokens(h.Values("Cache-Control"))
 	for _, d := range cc {
 		if strings.EqualFold(d, "no-cache") || strings.EqualFold(d, "no-store") {
-			return 0
+			return 0, 0
 		}
 	}
 	if hasToken(h.Values("Pragma"), "no-cache") {
-		return 0
+		return 0, 0
 	}
-	mustRevalidate := false
+	mustRevalidate, maxAge, hasMaxAge := false, time.Duration(0), false
 	for _, d := range cc {
 		switch {
 		case strings.EqualFold(d, "must-revalidate"):
 			mustRevalidate = true
-		case len(d) >= 8 && strings.EqualFold(d[:8], "max-age="):
-			if s, ok := seconds(d[8:]); ok {
-				return s
-			}
+		case len(d) >= 8 && strings.EqualFold(d[:8], "max-age=") && !hasMaxAge:
+			maxAge, hasMaxAge = seconds(d[8:])
+		case len(d) >= 23 && strings.EqualFold(d[:23], "stale-while-revalidate=") && stale == 0:
+			stale, _ = seconds(d[23:])
 		}
+	}
+	if mustRevalidate {
+		stale = 0
+	}
+	if hasMaxAge {
+		return maxAge, stale
 	}
 	date := e.date()
 	if v := h.Get("Expires"); v != "" {
 		if t, err := http.ParseTime(v); err == nil {
-			return max(t.Sub(date), 0)
+			return max(t.Sub(date), 0), stale
 		}
 	}
 	switch e.status {
 	case http.StatusOK, http.StatusNonAuthoritativeInfo, http.StatusPartialContent:
 		if lm, err := http.ParseTime(h.Get("Last-Modified")); err == nil && !mustRevalidate && !lm.After(date) {
-			return date.Sub(lm) / 10
+			return date.Sub(lm) / 10, stale
 		}
 	case http.StatusMultipleChoices, http.StatusMovedPermanently, http.StatusPermanentRedirect, http.StatusGone:
-		return time.Duration(1<<63 - 1)
+		return time.Duration(1<<63 - 1), stale
 	}
-	return 0
+	return 0, stale
+}
+
+// staleRevalidateTimeout is how long after a response is first used stale
+// while it is revalidated it may be, Chrome's kStaleRevalidateTimeout.
+const staleRevalidateTimeout = 60 * time.Second
+
+// useStale reports whether e, stale, may be used now while it is
+// revalidated, as HttpCache::Transaction::RequiresValidation has it: for
+// a minute from when it first is.
+func (c *httpCache) useStale(e *cached, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e.staleUntil.IsZero() {
+		e.staleUntil = now.Add(staleRevalidateTimeout)
+	}
+	return !now.After(e.staleUntil)
 }
 
 // date is when e says it was made, or when it came if it does not.
@@ -298,9 +327,18 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	now := time.Now()
 	if e != nil {
+		fresh, stale := e.freshness()
+		age := e.age(now)
 		switch {
-		case m == "force-cache", m == "only-if-cached", m == "default" && e.freshness() > e.age(now):
+		case m == "force-cache", m == "only-if-cached", m == "default" && fresh > age:
 			f.fromCache = true
+			return e.response(req), nil
+		case m == "default" && fresh+stale > age && f.r.Kind != page.KindDocument && t.cache.useStale(e, now):
+			// A subresource stale while it may be revalidated is used, and
+			// revalidated in the background, as Blink's
+			// ResourceFetcher::RevalidateStaleResource has it.
+			f.fromCache = true
+			go t.revalidate(req, f)
 			return e.response(req), nil
 		}
 	}
@@ -366,6 +404,20 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 var errCacheMiss = &NetError{Code: "ERR_CACHE_MISS"}
+
+// revalidate sends req, of flight f, again, conditional on what the cache
+// keeps for it, which the response then updates or replaces.
+func (t *cacheTransport) revalidate(req *http.Request, f *flight) {
+	g := *f
+	g.cacheMode, g.clock, g.fromCache, g.revalidated = "no-cache", nil, false, false
+	ctx := context.WithValue(context.WithoutCancel(req.Context()), requestKey{}, &g)
+	resp, err := t.RoundTrip(req.Clone(ctx))
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, resp.Body)
+}
 
 // cacheKey is what the cache keeps the response to a flight's request to
 // u under: the sites of its top-level document and of the frame asking,

@@ -1,0 +1,21 @@
+round 0
+console fetch v1
+console loaded 1 v.css:network v.js:network v.png:network
+server /v.css v1 inm=-
+server /v.js v1 inm=-
+server /v.png v1 inm=-
+server /v.txt v1 inm=-
+round 1
+console fetch v1
+console loaded 1 v.css:cache v.js:cache v.png:cache
+server /v.css v2 inm="/v.css1"
+server /v.js v2 inm="/v.js1"
+server /v.png v2 inm="/v.png1"
+server /v.txt v2 inm="/v.txt1"
+round 2
+console fetch v2
+console loaded 2 v.css:cache v.js:cache v.png:cache
+server /v.css v3 inm="/v.css2"
+server /v.js v3 inm="/v.js2"
+server /v.png v3 inm="/v.png2"
+server /v.txt v3 inm="/v.txt2"
