@@ -1095,7 +1095,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pTransform:
 		dst.Transform = dst.Transform&^TransformFn | src.Transform&TransformFn
 		dst.Space = dst.Space&^TransformAttr | src.Space&TransformAttr
-		dst.Linear, dst.TE, dst.TF, dst.ListProg, dst.T3 = src.Linear, src.TE, src.TF, src.ListProg, src.T3
+		dst.Linear, dst.TE, dst.TF, dst.ListProg, dst.T3, dst.TList = src.Linear, src.TE, src.TF, src.ListProg, src.T3, src.TList
 	case pRotate:
 		dst.Transform = dst.Transform&^TransformRotate | src.Transform&TransformRotate
 		dst.Rotate, dst.RotAxis = src.Rotate, src.RotAxis

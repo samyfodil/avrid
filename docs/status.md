@@ -64,8 +64,9 @@ how the page is styled. `updateTiming` restyles a CSS animation, not a transitio
 by those properties alone, lasts until the next restyle of any element, where Chrome keeps it until
 the element itself is restyled.
 
-CSS Typed OM's `computedStyleMap()` gives `transform` as the one matrix it comes to, where
-Chrome gives the list of functions, and Typed OM cannot set properties Chrome has that avrid's
+CSS Typed OM's `computedStyleMap()` gives a `transform` with a translation that is not linear in
+the box's size, as `min(10px, 50%)` is not, as the one matrix it comes to, where Chrome gives the
+list of functions, and Typed OM cannot set properties Chrome has that avrid's
 styles do not (`touch-action`, `offset-rotate`, `image-rendering`, `tab-size` and
 `anchor()` values among them), though it parses them.
 

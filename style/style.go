@@ -909,7 +909,10 @@ type Ext struct {
 	// 0 for none, seen from PerspOrigin px plus PerspOriginPct percent
 	// into the border box. Space holds backface-visibility and
 	// transform-style.
-	T3                          pagemem.Ref
+	T3 pagemem.Ref
+	// TList is the transform list's text as Chrome's computed style map
+	// reifies it (see applier.transform), 0 if it has none.
+	TList                       pagemem.Ref
 	OriginZ                     float32
 	Persp                       float32
 	PerspOrigin, PerspOriginPct [2]float32

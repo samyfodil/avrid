@@ -1178,6 +1178,9 @@ func (c *computed) transform() string {
 		}
 		return "none"
 	}
+	if c.values && x.TList != 0 {
+		return string(style.Text(c.n.p.mem, x.TList))
+	}
 	if x.T3 != 0 {
 		return ""
 	}

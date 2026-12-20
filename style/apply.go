@@ -4278,10 +4278,10 @@ func (a *applier) transform(r *reader) bool {
 		if !r.done() {
 			return false
 		}
-		if x.Transform&TransformFn != 0 || x.T3 != 0 {
+		if x.Transform&TransformFn != 0 || x.T3 != 0 || x.TList != 0 {
 			x = a.ext()
 			x.Transform &^= TransformFn
-			x.Linear, x.TE, x.TF, x.ListProg, x.T3 = initialExt.Linear, [3]float32{}, [3]float32{}, [2]ProgTerm{}, 0
+			x.Linear, x.TE, x.TF, x.ListProg, x.T3, x.TList = initialExt.Linear, [3]float32{}, [3]float32{}, [2]ProgTerm{}, 0, 0
 		}
 		return true
 	}
@@ -4301,14 +4301,54 @@ func (a *applier) transform(r *reader) bool {
 	id := [4]float64{1, 0, 0, 1}
 	var terms [2]ProgTerm
 	nterms := 0
+	// text is the list as Chrome's computed style map gives it, each
+	// function in its 2D or 3D form, lengths in px or percent unzoomed and
+	// angles in degrees; it is not kept if a translation is not linear.
+	var text []byte
+	keep := a.arena != nil
+	z := a.zoom
+	if z == 0 {
+		z = 1
+	}
+	var lv lenPct
+	fn := func(name string, args ...string) {
+		if len(text) > 0 {
+			text = append(text, ' ')
+		}
+		text = append(text, name...)
+		text = append(text, '(')
+		for i, v := range args {
+			if i > 0 {
+				text = append(text, ", "...)
+			}
+			text = append(text, v...)
+		}
+		text = append(text, ')')
+	}
+	nm := func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
+	deg := func(v float64) string { return nm(v) + "deg" }
+	px := func(v float32) string { return strconv.FormatFloat(float64(v/z), 'g', -1, 32) + "px" }
+	lp := func(v lenPct) string {
+		switch {
+		case !v.has:
+			return px(v.px)
+		case v.px == 0:
+			return strconv.FormatFloat(float64(v.pct), 'g', -1, 32) + "%"
+		case v.px < 0:
+			return "calc(" + strconv.FormatFloat(float64(v.pct), 'g', -1, 32) + "% - " + px(-v.px) + ")"
+		}
+		return "calc(" + strconv.FormatFloat(float64(v.pct), 'g', -1, 32) + "% + " + px(v.px) + ")"
+	}
 	// length reads a translation along axis: px, or a percentage of the
 	// border box's width or height, or a calculation of them that is
 	// neither, kept as a term moving e and f by the factors the matrix so
 	// far gives it.
 	length := func(args *reader, axis int) ([3]float64, bool) {
 		v, ok := l.lengthPct(args, a.arena != nil)
+		lv = v
 		var t [3]float64
 		if ok && v.prog != nil {
+			keep = false
 			if nterms == len(terms) {
 				return t, false
 			}
@@ -4365,12 +4405,15 @@ func (a *applier) transform(r *reader) bool {
 			if !ok {
 				return false
 			}
+			lx, ly := lv, lenPct{}
 			var ty [3]float64
 			if equalFold(name, "translate") && args.comma() {
 				if ty, ok = length(&args, 1); !ok {
 					return false
 				}
+				ly = lv
 			}
+			fn("translate", lp(lx), lp(ly))
 			apply(id, tx, ty)
 			push(T3Translate, tx[0], ty[0], 0, tx[1], ty[2])
 		case equalFold(name, "translatey"):
@@ -4378,6 +4421,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok {
 				return false
 			}
+			fn("translate", "0px", lp(lv))
 			apply(id, zero, ty)
 			push(T3Translate, 0, ty[0], 0, 0, ty[2])
 		case equalFold(name, "translate3d"):
@@ -4385,6 +4429,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok1 || !args.comma() {
 				return false
 			}
+			lx := lv
 			ty, ok2 := length(&args, 1)
 			if !ok2 || !args.comma() {
 				return false
@@ -4393,6 +4438,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok || p {
 				return false
 			}
+			fn("translate3d", lp(lx), lp(lv), px(tz))
 			apply(id, tx, ty)
 			push(T3Translate, tx[0], ty[0], float64(tz), tx[1], ty[2])
 			is3D = is3D || tz != 0
@@ -4401,6 +4447,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok || p {
 				return false
 			}
+			fn("translate3d", "0px", "0px", px(tz))
 			push(T3Translate, 0, 0, float64(tz))
 			is3D = is3D || tz != 0
 		case equalFold(name, "scale"), equalFold(name, "scalex"), equalFold(name, "scaley"), equalFold(name, "scale3d"):
@@ -4426,6 +4473,7 @@ func (a *applier) transform(r *reader) bool {
 					return false
 				}
 				push(T3Scale, sx, sy, sz)
+				fn("scale3d", nm(sx), nm(sy), nm(sz))
 				is3D = is3D || sz != 1
 			default:
 				if args.comma() {
@@ -4437,6 +4485,7 @@ func (a *applier) transform(r *reader) bool {
 			apply([4]float64{sx, 0, 0, sy}, zero, zero)
 			if !equalFold(name, "scale3d") {
 				push(T3Scale, sx, sy, 1)
+				fn("scale", nm(sx), nm(sy))
 			}
 		case equalFold(name, "scalez"):
 			sz, ok := factor(&args)
@@ -4444,6 +4493,7 @@ func (a *applier) transform(r *reader) bool {
 				return false
 			}
 			push(T3Scale, 1, 1, sz)
+			fn("scale3d", "1", "1", nm(sz))
 			is3D = is3D || sz != 1
 		case equalFold(name, "rotate"), equalFold(name, "rotatez"):
 			t, ok := a.angle(&args)
@@ -4453,6 +4503,11 @@ func (a *applier) transform(r *reader) bool {
 			s, c := SinCosDegrees(t)
 			apply([4]float64{c, s, -s, c}, zero, zero)
 			push(T3Rotate, 0, 0, 1, t)
+			if equalFold(name, "rotate") {
+				fn("rotate", deg(t))
+			} else {
+				fn("rotate3d", "0", "0", "1", deg(t))
+			}
 		case equalFold(name, "rotatex"), equalFold(name, "rotatey"):
 			t, ok := a.angle(&args)
 			if !ok {
@@ -4462,9 +4517,11 @@ func (a *applier) transform(r *reader) bool {
 			if equalFold(name, "rotatex") {
 				apply([4]float64{1, 0, 0, c}, zero, zero)
 				push(T3Rotate, 1, 0, 0, t)
+				fn("rotate3d", "1", "0", "0", deg(t))
 			} else {
 				apply([4]float64{c, 0, 0, 1}, zero, zero)
 				push(T3Rotate, 0, 1, 0, t)
+				fn("rotate3d", "0", "1", "0", deg(t))
 			}
 			is3D = true
 		case equalFold(name, "rotate3d"):
@@ -4476,6 +4533,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok {
 				return false
 			}
+			fn("rotate3d", nm(v[0]), nm(v[1]), nm(v[2]), deg(t))
 			if v[0] == 0 && v[1] == 0 && v[2] != 0 {
 				if v[2] < 0 {
 					t = -t
@@ -4496,10 +4554,16 @@ func (a *applier) transform(r *reader) bool {
 			switch {
 			case equalFold(name, "skewy"):
 				ax, ay = 0, ax
-			case equalFold(name, "skew") && args.comma():
-				if ay, ok = a.angle(&args); !ok {
-					return false
+				fn("skewY", deg(ay))
+			case equalFold(name, "skewx"):
+				fn("skewX", deg(ax))
+			default:
+				if args.comma() {
+					if ay, ok = a.angle(&args); !ok {
+						return false
+					}
 				}
+				fn("skew", deg(ax), deg(ay))
 			}
 			apply([4]float64{1, math.Tan(ay * math.Pi / 180), math.Tan(ax * math.Pi / 180), 1}, zero, zero)
 			push(T3Skew, ax, ay)
@@ -4509,6 +4573,7 @@ func (a *applier) transform(r *reader) bool {
 				return false
 			}
 			apply([4]float64{m[0], m[1], m[2], m[3]}, [3]float64{m[4]}, [3]float64{m[5]})
+			fn("matrix", nm(m[0]), nm(m[1]), nm(m[2]), nm(m[3]), nm(m[4]), nm(m[5]))
 			push(T3Matrix, m[0], m[1], 0, 0, m[2], m[3], 0, 0, 0, 0, 1, 0, m[4], m[5], 0, 1)
 		case equalFold(name, "matrix3d"):
 			var m [16]float64
@@ -4516,6 +4581,11 @@ func (a *applier) transform(r *reader) bool {
 				return false
 			}
 			apply([4]float64{m[0], m[1], m[4], m[5]}, [3]float64{m[12]}, [3]float64{m[13]})
+			var vs [16]string
+			for i, v := range m {
+				vs[i] = nm(v)
+			}
+			fn("matrix3d", vs[:]...)
 			push(T3Matrix, m[:]...)
 			is3D = is3D || m[2] != 0 || m[3] != 0 || m[6] != 0 || m[7] != 0 || m[8] != 0 || m[9] != 0 ||
 				m[10] != 1 || m[11] != 0 || m[14] != 0 || m[15] != 1
@@ -4524,9 +4594,11 @@ func (a *applier) transform(r *reader) bool {
 			switch {
 			case ok && !p && d >= 0:
 				push(T3Persp, float64(max(d, 1)))
+				fn("perspective", px(d))
 				is3D = true
 			case !ok && args.keyword("none"):
 				push(T3Persp, 0)
+				fn("perspective", "none")
 			default:
 				return false
 			}
@@ -4543,7 +4615,10 @@ func (a *applier) transform(r *reader) bool {
 	x = a.ext()
 	x.Transform |= TransformFn
 	x.ListProg = terms
-	x.T3 = 0
+	x.T3, x.TList = 0, 0
+	if keep {
+		x.TList = a.text(text)
+	}
 	if is3D && n <= len(fns) && a.arena != nil {
 		size := uint32(unsafe.Sizeof(T3Fn{}))
 		x.T3 = a.alloc(4 + uint32(n)*size)
