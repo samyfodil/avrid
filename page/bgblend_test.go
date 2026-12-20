@@ -89,3 +89,10 @@ func TestFieldBidiChrome(t *testing.T) { shapesChrome(t, "fieldbidi") }
 // Chrome's pixels: in block flow a button of automatic width fits its
 // content, where flex, grid and an absolute box's insets stretch it.
 func TestBlockButtonChrome(t *testing.T) { shapesChrome(t, "blockbutton") }
+
+// TestSelectWordsChrome checks drop-down selects against Chrome's pixels:
+// their width is their widest option's text measured as Blink's
+// Font::Width measures it, word by word, so that no kerning pair reaches
+// across a space, and their label is clipped to the inner box's content
+// box, Blink's control clip.
+func TestSelectWordsChrome(t *testing.T) { shapesChrome(t, "selectwords") }

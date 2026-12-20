@@ -229,7 +229,7 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 	case dom.TagSelect:
 		var mx float32
 		e.options(n, func(o dom.Ref, text []byte, selected bool) {
-			mx = max(mx, e.measure(e.cased(text, s), s))
+			mx = max(mx, e.measureWords(e.cased(text, s), s))
 		})
 		if rows := e.listRows(n); rows > 0 {
 			w, h = e.listWidth(n, s), float32(rows)*e.optionHeight(s)
@@ -790,7 +790,7 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		// at its end, through the glyphs it reaches.
 		saved := e.list.clip
 		k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
-		k.X, k.Y = snap(cx), snap(cy)
+		k.X, k.Y = snap(cx+4), snap(cy)
 		k.W, k.H = max(snap(cx+cw-16)-k.X, 0), max(snap(cy+ch)-k.Y, 0)
 		e.text(text, s, cx+4, b)
 		e.list.clip = saved

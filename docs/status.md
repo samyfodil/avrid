@@ -329,11 +329,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   its runs only while the field has no caret or selection; one that has is drawn left to right,
   its caret placed as in left-to-right text. avrid marks no misspelled words, which
   Chrome underlines in a field the user edits.
-- Canvas text, and the option text a select takes its automatic width from, are shaped whole,
-  where Chrome shapes them word by word (`PlainTextNode::SegmentWord`) unless the font's GSUB or
-  GPOS lookups name the space glyph, so a kerning pair whose second glyph falls in a class-based
-  pair's default class, as Liberation Sans kerns T before a space, is applied across a space
-  where Chrome leaves it out.
+- Canvas text and the width of a drop-down select are shaped word by word, as Blink's
+  PlainTextNode shapes them when the font sets no kerning or ligatures of its own; with
+  `text-rendering: optimizeLegibility` or `font-kerning: normal` Chrome shapes them whole when
+  the font's GSUB or GPOS lookups name the space glyph, which avrid does not check.
 - `word-break: auto-phrase` breaks Japanese as `normal` does, where Chrome breaks it between
   phrases. Arabic that `overflow-wrap` breaks inside a word breaks a letter or two before
   Chrome's, which measures the line's end in the forms the letters join in, and `text-wrap:

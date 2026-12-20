@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><style>body{margin:0}canvas{display:block}</style>
+<canvas width=270 height=30></canvas><canvas width=270 height=30></canvas><canvas width=270 height=30></canvas><canvas width=270 height=30></canvas><canvas width=270 height=30></canvas><canvas width=270 height=30></canvas>
+<script>
+const t = ['AT TA Y Y', 'שלום עולם AT TA', 'AT\tTA  Yo', 'AT שלום TA (x)', 'AT TA. Yo', 'abc (שלום) d'];
+document.querySelectorAll('canvas').forEach((cv, i) => {
+  const c = cv.getContext('2d');
+  c.font = '20px "Liberation Sans"';
+  if (i == 1 || i == 4) c.direction = 'rtl';
+  c.textAlign = i == 4 ? 'center' : 'left';
+  c.fillText(t[i], i == 4 ? 135 : 2, 22);
+});
+</script>
