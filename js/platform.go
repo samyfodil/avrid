@@ -230,7 +230,7 @@ var platform = []struct {
 		"FileSystemWritableFileStream", "FileSystemSyncAccessHandle"}},
 	{"media", []string{"MediaSession", "MediaMetadata", "ChapterInformation", "MediaCapabilities", "MediaKeySystemAccess",
 		"MediaKeys", "MediaKeySession", "MediaKeyStatusMap", "MediaDevices", "MediaDeviceInfo", "InputDeviceInfo", "MediaStream",
-		"MediaStreamTrack", "OverconstrainedError"}},
+		"MediaStreamTrack", "CanvasCaptureMediaStreamTrack", "MediaStreamTrackAudioStats", "OverconstrainedError"}},
 	{"canvas", []string{"CanvasRenderingContext2D", "Path2D", "CanvasGradient", "CanvasPattern", "ImageData", "TextMetrics",
 		"DOMMatrix", "DOMMatrixReadOnly", "ImageBitmap", "ImageBitmapRenderingContext", "WebKitCSSMatrix", "OffscreenCanvas",
 		"OffscreenCanvasRenderingContext2D"}},

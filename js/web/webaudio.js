@@ -1516,7 +1516,8 @@ class MediaStreamAudioDestinationNode extends AudioNode {
 		Object.assign(nodeOf(this), { count: 2, mode: 'explicit' });
 		h.waOp(nodeOf(this).id, 'channelCountMode', 2);
 		channelOptions(this, pre, o);
-		nodeOf(this).stream = new g.MediaStream();
+		g.MediaStream;
+		nodeOf(this).stream = shared.webAudioStream(c.rate);
 	}
 	get stream() { return nodeOf(this).stream; }
 }

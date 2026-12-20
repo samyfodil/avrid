@@ -3743,6 +3743,7 @@ defineAll(g.HTMLCanvasElement.prototype, {
 		if (arguments.length < 1) throw new TypeError("Failed to execute 'getContext' on 'HTMLCanvasElement': 1 argument required, but only 0 present.");
 		return load('canvas').getContext(this, String(type), attrs);
 	},
+	captureStream() { return load('media').captureStream(this, arguments); },
 	toDataURL(type = undefined, quality = undefined) { return load('canvas').toDataURL(this, type, quality); },
 	transferControlToOffscreen() { return load('canvas').transferControl(this); },
 	toBlob(cb, type = undefined, quality = undefined) {
@@ -3770,6 +3771,11 @@ for (const [p, d] of [['width', 300], ['height', 150]])
 			this.setAttribute(p, String(v >>> 0));
 		},
 	}));
+for (const k of 'width height captureStream getContext toBlob toDataURL transferControlToOffscreen'.split(' ')) {
+	const d = Object.getOwnPropertyDescriptor(g.HTMLCanvasElement.prototype, k);
+	delete g.HTMLCanvasElement.prototype[k];
+	Object.defineProperty(g.HTMLCanvasElement.prototype, k, d);
+}
 
 // ── observers ───────────────────────────────────────────────────────────
 
@@ -5649,6 +5655,7 @@ if (scope !== null) {
 		'MediaSession', 'MediaMetadata', 'ChapterInformation', 'MediaKeySystemAccess', 'MediaKeys', 'MediaKeySession',
 		'MediaKeyStatusMap', 'MediaKeyMessageEvent', 'MediaEncryptedEvent', 'MediaDevices', 'MediaDeviceInfo', 'InputDeviceInfo',
 		'MediaStream', 'MediaStreamTrack', 'MediaStreamTrackEvent', 'MediaStreamEvent', 'OverconstrainedError', 'CloseWatcher',
+		'CanvasCaptureMediaStreamTrack', 'MediaStreamTrackAudioStats',
 		'PaymentRequest', 'PaymentRequestUpdateEvent', 'PaymentMethodChangeEvent', 'PaymentAddress', 'PaymentResponse', 'PaymentManager',
 		'ProcessingInstruction', 'MediaError', 'TrackEvent', 'TextTrack', 'TextTrackList', 'TextTrackCue', 'TextTrackCueList', 'VTTCue']) {
 		try { delete g[k]; } catch (e) {}

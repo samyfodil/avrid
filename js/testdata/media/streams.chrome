@@ -1,0 +1,50 @@
+stream true 36 1 MediaStream
+track CanvasCaptureMediaStreamTrack video true true 36 true false live "" true 
+settings {"aspectRatio":1.3333333333333333,"deviceId":"B64","frameRate":60,"height":30,"resizeMode":"none","width":40}
+constraints {}
+caps {"aspectRatio":{"max":40,"min":0.03333333333333333},"deviceId":"B64","facingMode":[],"frameRate":{"max":60,"min":0},"height":{"max":30,"min":1},"resizeMode":["none","crop-and-scale"],"width":{"max":40,"min":1}}
+proto canvas,requestFrame,constructor
+canvasproto width,height,captureStream,getContext,toBlob,toDataURL,transferControlToOffscreen,constructor 0
+settings5 {"aspectRatio":1.3333333333333333,"deviceId":"B64","frameRate":5,"height":30,"resizeMode":"none","width":40}
+settings0 {"aspectRatio":{"max":40,"min":0.03333333333333333},"deviceId":"B64","facingMode":[],"frameRate":{"max":0,"min":0},"height":{"max":30,"min":1},"resizeMode":["none","crop-and-scale"],"width":{"max":40,"min":1}}
+NotSupportedError: Failed to execute 'captureStream' on 'HTMLCanvasElement': Given frame rate is not supported.
+TypeError: Failed to execute 'captureStream' on 'HTMLCanvasElement': The provided double value is non-finite.
+object
+newstream true true
+clone CanvasCaptureMediaStreamTrack false true true false live {"aspectRatio":1.3333333333333333,"deviceId":"B64","frameRate":60,"height":30,"resizeMode":"none","width":40}
+sclone false false CanvasCaptureMediaStreamTrack
+removed active=false evs=
+added active=true evs=
+again 1
+stopped ended active=false ms=false ms2=true evs=
+later evs=inactive,active,inactive
+ended {"deviceId":"B64"} {"aspectRatio":{"max":40,"min":0.03333333333333333},"deviceId":"B64","facingMode":[],"frameRate":{"max":60,"min":0},"height":{"max":30,"min":1},"resizeMode":["none","crop-and-scale"],"width":{"max":40,"min":1}} live
+TypeError: Failed to execute 'addTrack' on 'MediaStream': parameter 1 is not of type 'MediaStreamTrack'.
+TypeError: Failed to execute 'addTrack' on 'MediaStream': 1 argument required, but only 0 present.
+TypeError: Failed to execute 'removeTrack' on 'MediaStream': parameter 1 is not of type 'MediaStreamTrack'.
+empty active=false
+dest true 1 true MediaStreamTrack "MediaStreamAudioDestinationNode" 36 false live true
+asettings {"channelCount":2,"deviceId":"WA","latency":0.01,"sampleRate":48000,"sampleSize":16} true
+acaps {"autoGainControl":[false],"deviceId":"WA","echoCancellation":[false],"noiseSuppression":[false],"sampleSize":{"max":16,"min":16},"voiceIsolation":[false]}
+true
+{"deliveredFrames":0,"deliveredFramesDuration":0,"totalFrames":0,"totalFramesDuration":0,"latency":0,"averageLatency":0,"minimumLatency":0,"maximumLatency":0}
+deliveredFrames,deliveredFramesDuration,totalFrames,totalFramesDuration,latency,averageLatency,minimumLatency,maximumLatency,resetLatency,toJSON,constructor
+order audio,video 2 true null
+copy true true
+TypeError: Failed to construct 'MediaStream': Failed to convert value to 'MediaStreamTrack'.
+TypeError: Failed to construct 'MediaStream': Overload resolution failed.
+TypeError: Failed to construct 'MediaStream': Overload resolution failed.
+undefined
+TypeError: Failed to execute 'applyConstraints' on 'MediaStreamTrack': The provided value is not of type 'MediaTrackConstraints'.
+null
+ahint ""
+ahint "music"
+vhint ""
+vhint "text"
+cloneen false "text" function
+aended {"channelCount":2,"deviceId":"WA","latency":0.01,"sampleRate":48000,"sampleSize":16}
+undefined
+TypeError: Illegal invocation
+TypeError: Failed to construct 'CanvasCaptureMediaStreamTrack': Illegal constructor
+function undefined
+resized {"aspectRatio":0.6,"deviceId":"B64","frameRate":2.5,"height":5,"resizeMode":"none","width":3}

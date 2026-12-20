@@ -346,10 +346,55 @@ const MediaStreamTrack = shell('MediaStreamTrack', EventTarget, [['kind', 'get']
 	['enabled', 'attr'], ['muted', 'get'], ['onmute', 'attr'], ['onunmute', 'attr'], ['readyState', 'get'], ['onended', 'attr'],
 	['stats', 'get'], ['contentHint', 'attr'], ['applyConstraints', 'promise'], ['clone', 'op'], ['getCapabilities', 'op'],
 	['getConstraints', 'op'], ['getSettings', 'op'], ['stop', 'op'], ['oncapturehandlechange', 'attr'], ['getCaptureHandle', 'op']]);
-// A remote track is a receiver's: it is muted, as no media arrives, and
-// ends, firing nothing, when its transceiver stops.
+const CanvasCaptureMediaStreamTrack = shell('CanvasCaptureMediaStreamTrack', MediaStreamTrack, [['canvas', 'get'],
+	['requestFrame', 'op']]);
+// A track's state: its kind, id, label, enabled, muted and ready states,
+// content hint, constraints, the source it and its clones take media from
+// and the streams it is in. A source is a receiver's, which is muted as
+// no media arrives; a canvas's, as HTMLCanvasElementCapture makes it, of
+// the size the canvas had then and the frame rate asked for; or a
+// MediaStreamAudioDestinationNode's.
 const tracks = new WeakMap();
 const trackOf = t => tracks.get(t) ?? (() => { throw new TypeError('Illegal invocation'); })();
+const isTrack = v => tracks.has(v);
+function newTrack(kind, source, label, from = null) {
+	const track = Reflect.construct(EventTarget, [], source.type === 'canvas' ? CanvasCaptureMediaStreamTrack : MediaStreamTrack);
+	// A canvas track's clone is live while its source is, which stops as
+	// its last track ends.
+	let state = from?.state ?? 'live';
+	if (source.type === 'canvas') state = source.live > 0 ? 'live' : 'ended';
+	tracks.set(track, {
+		kind, id: g.crypto.randomUUID(), label, source, streams: new Set(), stats: null, constraints: {},
+		enabled: from?.enabled ?? true, muted: from?.muted ?? source.type === 'remote', state, hint: from?.hint ?? '',
+	});
+	if (state === 'live') source.live = (source.live ?? 0) + 1;
+	return track;
+}
+// ended ends track t, as MediaStreamTrackImpl::PropagateTrackEnded tells
+// its streams.
+function ended(t) {
+	if (t.state === 'ended') return;
+	t.state = 'ended';
+	t.source.live--;
+	for (const s of [...t.streams]) trackEnded(s);
+}
+// An audio track's stats count no frames, as none are delivered.
+const statNames = ['deliveredFrames', 'deliveredFramesDuration', 'totalFrames', 'totalFramesDuration', 'latency', 'averageLatency',
+	'minimumLatency', 'maximumLatency'];
+const MediaStreamTrackAudioStats = shell('MediaStreamTrackAudioStats', null, [...statNames.map(k => [k, 'get']), ['resetLatency', 'op'],
+	['toJSON', 'op']]);
+const audioStats = new WeakSet();
+{
+	const p = MediaStreamTrackAudioStats.prototype;
+	const stats = o => {
+		if (!audioStats.has(o)) throw new TypeError('Illegal invocation');
+	};
+	for (const k of statNames) Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), get: { [k]() { return stats(this), 0; } }[k] });
+	const op = (k, fn) => Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), value: { [k]() { stats(this); return fn(this); } }[k] });
+	op('resetLatency', () => {});
+	op('toJSON', o => Object.fromEntries(statNames.map(k => [k, o[k]])));
+}
+const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 'text'] };
 {
 	const p = MediaStreamTrack.prototype;
 	const get = (k, fn) => Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), get: { [k]() { return fn(trackOf(this)); } }[k] });
@@ -357,9 +402,9 @@ const trackOf = t => tracks.get(t) ?? (() => { throw new TypeError('Illegal invo
 		get(k, fn);
 		Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), set: { [k](v) { set(trackOf(this), v); } }[k] });
 	};
-	const op = (k, fn) => {
-		const f = Object.defineProperty({ [k](...a) { return fn(trackOf(this), this, ...a); } }[k], 'length', { value: p[k].length });
-		Object.defineProperty(p, k, { ...Object.getOwnPropertyDescriptor(p, k), value: f });
+	const op = (k, fn, P = p) => {
+		const f = Object.defineProperty({ [k](...a) { return fn(trackOf(this), this, ...a); } }[k], 'length', { value: P[k].length });
+		Object.defineProperty(P, k, { ...Object.getOwnPropertyDescriptor(P, k), value: f });
 	};
 	get('kind', t => t.kind);
 	get('id', t => t.id);
@@ -369,63 +414,194 @@ const trackOf = t => tracks.get(t) ?? (() => { throw new TypeError('Illegal invo
 	get('readyState', t => t.state);
 	attr('contentHint', t => t.hint, (t, v) => {
 		const h = String(v);
-		if (['', 'speech', 'speech-recognition', 'music', 'motion', 'detail', 'text'].includes(h)) t.hint = h;
+		if (hints[t.kind].includes(h)) t.hint = h;
 	});
-	op('getSettings', t => t.kind === 'audio' ? { deviceId: t.id, sampleSize: 16 } : { deviceId: t.id });
-	op('getConstraints', () => ({}));
-	op('getCapabilities', () => ({}));
-	op('stop', t => { t.state = 'ended'; });
-	op('clone', t => remoteTrack(t.kind, g.crypto.randomUUID(), t).track);
-}
-function remoteTrack(kind, id, from = null) {
-	const track = Reflect.construct(EventTarget, [], MediaStreamTrack);
-	const t = { kind, id, label: id, enabled: from?.enabled ?? true, muted: true, state: from?.state ?? 'live', hint: from?.hint ?? '' };
-	tracks.set(track, t);
-	return {
-		track,
-		end() { t.state = 'ended'; },
+	get('stats', t => {
+		if (t.kind !== 'audio') return null;
+		if (!t.stats) audioStats.add(t.stats = Reflect.construct(Object, [], MediaStreamTrackAudioStats));
+		return t.stats;
+	});
+	api.eventHandlers(p, ['mute', 'unmute', 'ended', 'capturehandlechange']);
+	op('getSettings', t => {
+		const s = t.source;
+		switch (s.type) {
+		case 'canvas':
+			if (t.state === 'ended') return { deviceId: s.deviceId };
+			return { aspectRatio: s.w / s.h, deviceId: s.deviceId, frameRate: s.rate, height: s.h, resizeMode: 'none', width: s.w };
+		case 'webaudio':
+			return { channelCount: 2, deviceId: s.deviceId, latency: 0.01, sampleRate: s.sampleRate, sampleSize: 16 };
+		}
+		return t.kind === 'audio' ? { deviceId: t.id, sampleSize: 16 } : { deviceId: t.id };
+	});
+	op('getConstraints', t => structuredClone(t.constraints));
+	op('getCapabilities', t => {
+		const s = t.source;
+		switch (s.type) {
+		case 'canvas':
+			return { aspectRatio: { max: s.w, min: 1 / s.h }, deviceId: s.deviceId, facingMode: [], frameRate: { max: s.rate, min: 0 },
+				height: { max: s.h, min: 1 }, resizeMode: ['none', 'crop-and-scale'], width: { max: s.w, min: 1 } };
+		case 'webaudio':
+			return { autoGainControl: [false], deviceId: s.deviceId, echoCancellation: [false], noiseSuppression: [false],
+				sampleSize: { max: 16, min: 16 }, voiceIsolation: [false] };
+		}
+		return {};
+	});
+	// applyConstraints keeps the constraints a script gives, but does not
+	// apply them to what a track's source gives.
+	op('applyConstraints', (t, self, constraints = undefined) => {
+		if (constraints != null && typeof constraints !== 'object' && typeof constraints !== 'function')
+			return Promise.reject(new TypeError(failed('MediaStreamTrack', 'applyConstraints') + "The provided value is not of type 'MediaTrackConstraints'."));
+		t.constraints = constraints == null ? {} : { ...constraints };
+		return Promise.resolve();
+	});
+	op('stop', t => ended(t));
+	op('clone', t => newTrack(t.kind, t.source, t.label, t));
+	op('getCaptureHandle', () => null);
+	const canvasTrack = t => {
+		if (t.source.type !== 'canvas') throw new TypeError('Illegal invocation');
+		return t.source;
 	};
+	const C = CanvasCaptureMediaStreamTrack.prototype;
+	Object.defineProperty(C, 'canvas', { ...Object.getOwnPropertyDescriptor(C, 'canvas'), get: { canvas() { return canvasTrack(trackOf(this)).canvas; } }.canvas });
+	op('requestFrame', t => { canvasTrack(t).requested = true; }, C);
+}
+// remoteTrack is the track of a receiver of kind with id, whose end ends
+// it, firing nothing.
+function remoteTrack(kind, id) {
+	const track = newTrack(kind, { type: 'remote' }, id);
+	const t = trackOf(track);
+	t.id = id;
+	return { track, end() { ended(t); } };
 }
 shared.remoteTrack = (kind, id) => remoteTrack(kind, id);
+// webAudioTrack is the audio track of a MediaStreamAudioDestinationNode
+// of a context of sampleRate.
+const webAudioTrack = sampleRate => newTrack('audio', { type: 'webaudio', deviceId: 'WebAudio-' + g.crypto.randomUUID(), sampleRate },
+	'MediaStreamAudioDestinationNode');
+// captureStream is HTMLCanvasElementCapture::captureStream: a stream of a
+// track of canvas, at frameRate frames a second if given, else at those
+// it is drawn, from a frame captured as it starts.
+function captureStream(canvas, args) {
+	const pre = failed('HTMLCanvasElement', 'captureStream');
+	let rate = 60, given = args.length > 0 && args[0] !== undefined;
+	if (given) {
+		rate = Number(args[0]);
+		if (!Number.isFinite(rate)) throw new TypeError(pre + 'The provided double value is non-finite.');
+		if (rate < 0) throw new DOMException(pre + 'Given frame rate is not supported.', 'NotSupportedError');
+	}
+	if (shared.taintedCanvas?.(canvas)) throw new DOMException(pre + 'Canvas is not origin-clean.', 'SecurityError');
+	const bytes = g.crypto.getRandomValues(new Uint8Array(64));
+	const deviceId = g.btoa(String.fromCharCode(...bytes));
+	const source = { type: 'canvas', canvas, w: canvas.width, h: canvas.height, rate, given, deviceId, requested: true, live: 1 };
+	return newStream([newTrack('video', source, deviceId)]);
+}
+shared.webAudioStream = sampleRate => newStream([webAudioTrack(sampleRate)]);
+
 const MediaDeviceInfo = shell('MediaDeviceInfo', null, [['deviceId', 'get'], ['kind', 'get'], ['label', 'get'], ['groupId', 'get'],
 	['toJSON', 'op']]);
 const InputDeviceInfo = shell('InputDeviceInfo', MediaDeviceInfo, [['getCapabilities', 'op']]);
 
-// A MediaStream has no tracks, as there is nothing to capture them from.
-const streamIds = new WeakMap();
-const streamId = o => streamIds.get(o) ?? (() => { throw new TypeError('Illegal invocation'); })();
 const notTrack = op => new TypeError(`${failed('MediaStream', op)}parameter 1 is not of type 'MediaStreamTrack'.`);
+// A stream's state: its id, audio and video tracks, whether it is active,
+// the events it has waiting to fire and those told of its tracks
+// changing, as MediaStream is.
+const streamStates = new WeakMap();
+const streamOf = o => streamStates.get(o) ?? (() => { throw new TypeError('Illegal invocation'); })();
+const allEnded = s => [...s.audio, ...s.video].every(x => trackOf(x).state === 'ended');
+function newStream(list) {
+	return Reflect.construct(MediaStream, [list]);
+}
+// schedule fires event e at stream o in a task, with the others waiting,
+// as MediaStream::ScheduleDispatchEvent does.
+function schedule(o, e) {
+	const s = streamOf(o);
+	s.events.push(e);
+	if (s.events.length > 1) return;
+	setTimer(() => {
+		const es = s.events.splice(0);
+		for (const x of es) api.fireNative(o, x);
+	}, 0, [], false);
+}
+// trackEnded is MediaStream::TrackEnded.
+function trackEnded(o) {
+	const s = streamOf(o);
+	if (!s.active || !allEnded(s)) return;
+	s.active = false;
+	schedule(o, new Event('inactive'));
+	for (const w of s.watchers) w.inactive?.();
+}
 class MediaStream extends EventTarget {
 	constructor(streamOrTracks = undefined) {
 		const f = "Failed to construct 'MediaStream': ";
-		if (streamOrTracks !== undefined && !streamIds.has(streamOrTracks)) {
+		let list = [];
+		if (streamStates.has(streamOrTracks)) {
+			const s = streamStates.get(streamOrTracks);
+			list = [...s.audio, ...s.video];
+		} else if (streamOrTracks !== undefined) {
 			if (streamOrTracks === null || typeof streamOrTracks !== 'object' || typeof streamOrTracks[Symbol.iterator] !== 'function')
 				throw new TypeError(f + 'Overload resolution failed.');
-			for (const t of streamOrTracks) throw new TypeError(f + "Failed to convert value to 'MediaStreamTrack'.");
+			for (const t of streamOrTracks) {
+				if (!isTrack(t)) throw new TypeError(f + "Failed to convert value to 'MediaStreamTrack'.");
+				list.push(t);
+			}
 		}
 		super();
-		streamIds.set(this, g.crypto.randomUUID());
+		const s = { id: g.crypto.randomUUID(), audio: [], video: [], active: false, events: [], watchers: new Set() };
+		streamStates.set(this, s);
+		for (const t of list) {
+			const x = trackOf(t), into = x.kind === 'audio' ? s.audio : s.video;
+			if (into.includes(t)) continue;
+			into.push(t);
+			x.streams.add(this);
+		}
+		s.active = !allEnded(s);
 	}
-	get id() { return streamId(this); }
-	get active() { return streamId(this), false; }
+	get id() { return streamOf(this).id; }
+	get active() { return streamOf(this).active; }
 	addTrack(track) {
-		streamId(this);
+		const s = streamOf(this);
 		needs("'addTrack' on 'MediaStream'", 1, arguments.length, true);
-		throw notTrack('addTrack');
+		if (!isTrack(track)) throw notTrack('addTrack');
+		const t = trackOf(track);
+		if ([...s.audio, ...s.video].some(x => trackOf(x).id === t.id)) return;
+		(t.kind === 'audio' ? s.audio : s.video).push(track);
+		t.streams.add(this);
+		if (!s.active && t.state !== 'ended') {
+			s.active = true;
+			schedule(this, new Event('active'));
+		}
+		for (const w of s.watchers) w.added?.(track);
 	}
-	clone() { return streamId(this), new MediaStream(); }
-	getAudioTracks() { return streamId(this), []; }
+	clone() {
+		const s = streamOf(this);
+		return newStream([...s.audio, ...s.video].map(t => t.clone()));
+	}
+	getAudioTracks() { return [...streamOf(this).audio]; }
 	getTrackById(trackId) {
-		streamId(this);
+		const s = streamOf(this);
 		needs("'getTrackById' on 'MediaStream'", 1, arguments.length, true);
-		return null;
+		const id = String(trackId);
+		return [...s.audio, ...s.video].find(t => trackOf(t).id === id) ?? null;
 	}
-	getTracks() { return streamId(this), []; }
-	getVideoTracks() { return streamId(this), []; }
+	getTracks() {
+		const s = streamOf(this);
+		return [...s.audio, ...s.video];
+	}
+	getVideoTracks() { return [...streamOf(this).video]; }
 	removeTrack(track) {
-		streamId(this);
+		const s = streamOf(this);
 		needs("'removeTrack' on 'MediaStream'", 1, arguments.length, true);
-		throw notTrack('removeTrack');
+		if (!isTrack(track)) throw notTrack('removeTrack');
+		const t = trackOf(track), from = t.kind === 'audio' ? s.audio : s.video;
+		const i = from.indexOf(track);
+		if (i < 0) return;
+		from.splice(i, 1);
+		t.streams.delete(this);
+		if (s.active && allEnded(s)) {
+			s.active = false;
+			schedule(this, new Event('inactive'));
+		}
+		for (const w of s.watchers) w.removed?.(track);
 	}
 }
 api.eventHandlers(MediaStream.prototype, ['addtrack', 'removetrack', 'active', 'inactive']);
@@ -525,8 +701,9 @@ const legacyGetUserMedia = name => ({ [name](constraints, successCallback, error
 } })[name];
 
 return { MediaSession, MediaMetadata, ChapterInformation, MediaCapabilities, MediaKeySystemAccess, MediaKeys, MediaKeySession,
-	MediaKeyStatusMap, MediaDevices, MediaDeviceInfo, InputDeviceInfo, MediaStream, MediaStreamTrack, OverconstrainedError,
+	MediaKeyStatusMap, MediaDevices, MediaDeviceInfo, InputDeviceInfo, MediaStream, MediaStreamTrack, CanvasCaptureMediaStreamTrack,
+	MediaStreamTrackAudioStats, OverconstrainedError, captureStream,
 	session: new MediaSession(made), capabilities: new MediaCapabilities(made), devices: new MediaDevices(made),
 	requestMediaKeySystemAccess, getUserMedia: legacyGetUserMedia('getUserMedia'), webkitGetUserMedia: legacyGetUserMedia('webkitGetUserMedia'),
-	isStream: v => streamIds.has(v) };
+	isStream: v => streamStates.has(v) };
 })

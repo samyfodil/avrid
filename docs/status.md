@@ -123,7 +123,15 @@ Cues are not drawn. What they lack:
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No frame of a video is drawn, and no sound is made.
-- `srcObject` and `captureStream` are missing.
+- `srcObject` and their `captureStream` are missing.
+
+Media streams hold tracks as Chrome's do: `MediaStream` with its track lists, `active` and its
+events, and the tracks of `canvas.captureStream()` and of a `MediaStreamAudioDestinationNode`, with
+their settings, capabilities, clones, stats and `stop()`. What they lack:
+- `getUserMedia` finds no camera or microphone, so no track captures one.
+- `applyConstraints` keeps the constraints it is given without applying them to the track's
+  settings.
+- No frame of a canvas track reaches anything that plays or sends it.
 
 Media Source Extensions behave as Chrome's: `MediaSource`, `SourceBuffer` and
 `SourceBufferList` with Chrome's `isTypeSupported`, events and exceptions; WebM, fragmented MP4,
@@ -172,7 +180,7 @@ channels. It connects to Chrome both ways. What it lacks:
 - No mDNS responder or resolver: a peer's `.local` candidates resolve only within the process,
   so other peers are reached through peer-reflexive candidates.
 - No server-reflexive, relay or TCP candidates, and no ICE restart once connected.
-- No media: `addTrack` takes no tracks, as `getUserMedia` gives none, and remote tracks stay
+- No media: `addTrack`, `addStream` and `addTransceiver` take no tracks, and remote tracks stay
   muted; no SRTP. Sending a `Blob` throws `NotSupportedError`.
 
 The Payment Request API checks what it is given as Chrome does: `PaymentRequest`'s dictionaries,
