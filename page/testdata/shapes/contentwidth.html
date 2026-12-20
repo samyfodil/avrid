@@ -1,0 +1,17 @@
+<!doctype html><style>body{margin:0;font:11px sans-serif}.w{width:270px}.w *{background:#9cf}.w *+*{margin-top:1px}i{font-style:normal;background:#fc9}</style>
+<div class=w style="display:flex;gap:2px;align-items:start;background:none">
+<div style="width:min-content">ab cd ef</div>
+<div style="width:max-content">ab cd</div>
+<div style="max-width:min-content">ab cd ef gh</div>
+<div style="flex:none"><div style="width:min-content;background:#fc9">a b c</div></div>
+</div>
+<div class=w>
+<div style="width:min-content">ab cdef gh</div>
+<div style="max-width:min-content">ab cdef</div>
+<div style="width:20px;min-width:max-content">ab cdef</div>
+<span style="display:inline-block;width:min-content">ab cd</span><span style="display:inline-block"><i style="display:block;width:max-content">ab cd ef gh</i><i style="display:block">x</i></span>
+<div style="float:left;width:min-content;margin-top:0">ab cd</div><div style="float:left;max-width:min-content;margin:0 2px">ef gh ij</div><br style="clear:both">
+<div style="position:relative;height:30px"><div style="position:absolute;left:0;right:0;width:min-content">ab cd</div><div style="position:absolute;left:50px;width:max-content;margin:0">ab cd ef gh ij kl</div></div>
+<div style="display:flex;flex-direction:column;align-items:stretch"><div style="width:min-content">ab cd</div><div style="width:max-content">ab cd ef</div></div>
+<div style="display:grid;grid-template-columns:100px 100px"><div style="width:min-content">ab cd</div><div style="width:max-content">ab cd ef gh ij</div></div>
+</div>

@@ -61,6 +61,58 @@ func (e *engine) sized(s *style.Style, slot int, v float32) float32 {
 
 // fitHeight reports whether s's height is an intrinsic size keyword, which
 // sizes its box to its content where auto would stretch it.
+// fitWidth is the content width of a box of style s whose width is auto
+// or an intrinsic size keyword, whose content sizes are mn and mx, in room
+// avail: mn for min-content, mx for max-content, else fit-content.
+func (e *engine) fitWidth(s *style.Style, mn, mx, avail float32) float32 {
+	switch e.sizeKw(s, style.SlotWidth) {
+	case style.SizeMinContent:
+		return mn
+	case style.SizeMaxContent:
+		return mx
+	}
+	return min(max(mn, avail), mx)
+}
+
+// sizeKw is the min-content or max-content keyword size property slot of
+// s is, or 0.
+func (e *engine) sizeKw(s *style.Style, slot int) uint8 {
+	if s.Ext == 0 {
+		return 0
+	}
+	return s.X(e.mem).SizeKw[slot]
+}
+
+// kwClamp applies a min-width or max-width of min-content or max-content
+// of box n of style s to its content width w.
+func (e *engine) kwClamp(n dom.Ref, s *style.Style, w float32) float32 {
+	lo, hi := e.sizeKw(s, style.SlotMinWidth), e.sizeKw(s, style.SlotMaxWidth)
+	if lo|hi == 0 {
+		return w
+	}
+	mn, mx := e.contentSizes(n)
+	return kwLimit(lo, hi, mn, mx, w)
+}
+
+// kwLimit clamps w by the content size, mn or mx, that keywords lo, for
+// min-width, and hi, for max-width, name.
+func kwLimit(lo, hi uint8, mn, mx, w float32) float32 {
+	if hi != 0 {
+		w = min(w, kwSize(hi, mn, mx))
+	}
+	if lo != 0 {
+		w = max(w, kwSize(lo, mn, mx))
+	}
+	return w
+}
+
+func kwSize(k uint8, mn, mx float32) float32 {
+	if k == style.SizeMinContent {
+		return mn
+	}
+	return mx
+}
+
 func (e *engine) fitHeight(s *style.Style) bool {
 	return s.Ext != 0 && s.X(e.mem).FitHeight
 }

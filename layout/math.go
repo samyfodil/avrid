@@ -556,7 +556,7 @@ func (e *engine) mathBlock(n dom.Ref, cx, cw, y float32, st *strut, floor float3
 		w = max(cw-hMargins(s)-hExtra(s), 0)
 		if s.Flags&style.FitContent != 0 {
 			mn, mx := e.contentSizes(n)
-			w = min(max(mn, w), mx)
+			w = e.fitWidth(s, mn, mx, w)
 		}
 	}
 	w = max(clampWidth(s, w, cw), 0)

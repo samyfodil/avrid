@@ -995,14 +995,14 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 				w = avail
 			} else {
 				mn, mx := e.contentSizes(n)
-				w = min(max(mn, avail), mx)
+				w = e.fitWidth(s, mn, mx, avail)
 			}
 			w = e.ratioClampWidth(s, w, h)
 		}
 		if s.Width == style.Auto {
 			w = e.sized(s, style.SlotWidth, w)
 		}
-		w = max(clampWidth(s, w, cbw), 0)
+		w = max(e.kwClamp(n, s, clampWidth(s, w, cbw)), 0)
 		bw = w + hx
 		x := solveX(bw)
 		switch {

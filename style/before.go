@@ -148,7 +148,7 @@ func lengthOf(s *Style, x *Ext, prop Prop) (px, pct float32, ok bool) {
 	switch {
 	case prop >= pWidth && prop <= pMaxHeight:
 		slot = SlotWidth + int(prop-pWidth)
-		if x.SizeFn[slot] != 0 {
+		if x.SizeFn[slot] != 0 || x.SizeKw[slot] != 0 {
 			return 0, 0, false
 		}
 		switch prop {

@@ -65,7 +65,7 @@ func (e *engine) inlineBlock(n dom.Ref, s *style.Style, avail float32, kind uint
 	}
 	if cw == style.Auto {
 		mn, mx := e.contentSizes(n)
-		cw = min(max(mn, avail-ml-mr-hx), mx)
+		cw = e.fitWidth(s, mn, mx, avail-ml-mr-hx)
 		if s.Ext != 0 {
 			cw = e.ratioClampWidth(s, cw, e.specHeight(s))
 		}
@@ -73,7 +73,7 @@ func (e *engine) inlineBlock(n dom.Ref, s *style.Style, avail float32, kind uint
 	if s.Width == style.Auto {
 		cw = e.sized(s, style.SlotWidth, cw)
 	}
-	cw = max(clampWidth(s, cw, avail), 0)
+	cw = max(e.kwClamp(n, s, clampWidth(s, cw, avail)), 0)
 	ib := e.inlineBase
 	e.inlineBase = true
 	bh, base, hasBase := e.blockAt(n, s, kind, ml, s.Margin[style.Top], cw, style.Auto)

@@ -829,8 +829,12 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		bit := uint32(1) << slot
 		fn := slot <= SlotMaxHeight && (dst.SizeFn[slot]|src.SizeFn[slot]) != 0
 		fit := slot == SlotHeight && (dst.FitHeight || src.FitHeight)
-		if (dst.CalcSet|src.CalcSet)&bit == 0 && !fn && !fit {
+		kw := slot <= SlotMaxHeight && (dst.SizeKw[slot]|src.SizeKw[slot]) != 0
+		if (dst.CalcSet|src.CalcSet)&bit == 0 && !fn && !fit && !kw {
 			return false
+		}
+		if kw {
+			dst.SizeKw[slot] = src.SizeKw[slot]
 		}
 		dst.CalcSet = dst.CalcSet&^bit | src.CalcSet&bit
 		dst.Calc[slot], dst.Prog[slot] = src.Calc[slot], src.Prog[slot]

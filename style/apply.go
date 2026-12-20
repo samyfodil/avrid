@@ -2105,6 +2105,9 @@ func (a *applier) calc(slot int, v lenPct) {
 	if slot == SlotHeight && a.x.FitHeight {
 		a.ext().FitHeight = false
 	}
+	if slot <= SlotMaxHeight && a.x.SizeKw[slot] != 0 {
+		a.ext().SizeKw[slot] = 0
+	}
 	if !v.has {
 		if a.x.CalcSet&bit != 0 {
 			x := a.ext()
@@ -4812,6 +4815,14 @@ func (a *applier) size(p Prop, r *reader) bool {
 			equalFold(w, "-webkit-fit-content"), equalFold(w, "-moz-fit-content"), equalFold(w, "stretch"),
 			equalFold(w, "-webkit-fill-available"):
 			a.intrinsic(p, slot, !equalFold(w, "stretch") && !equalFold(w, "-webkit-fill-available"))
+			if p == pWidth || p == pMinWidth || p == pMaxWidth {
+				switch {
+				case equalFold(w, "min-content"):
+					a.ext().SizeKw[slot] = SizeMinContent
+				case equalFold(w, "max-content"):
+					a.ext().SizeKw[slot] = SizeMaxContent
+				}
+			}
 			return true
 		default:
 			return false

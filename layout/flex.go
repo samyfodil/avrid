@@ -364,6 +364,15 @@ func (e *engine) flexSizeItems(f *flexBox) {
 		}
 		if f.row {
 			it.minM, it.maxM = minMaxWidth(is, f.w)
+			if lo, hi := e.sizeKw(is, style.SlotMinWidth), e.sizeKw(is, style.SlotMaxWidth); lo|hi != 0 {
+				c0, c1 := e.itemSizes(f, &it, is)
+				if hi != 0 {
+					it.maxM = kwSize(hi, c0, c1)
+				}
+				if lo != 0 {
+					it.minM = kwSize(lo, c0, c1)
+				}
+			}
 			autoMin = autoMin && fl&style.AutoMinWidth != 0
 			h := e.specHeight(is)
 			if h == style.Auto {
@@ -401,11 +410,15 @@ func (e *engine) flexSizeItems(f *flexBox) {
 					cw = avail
 				} else {
 					mn, mx := e.itemSizes(f, &it, is)
-					cw = min(max(mn, avail), mx)
+					cw = e.fitWidth(is, mn, mx, avail)
 				}
 			}
 			mn, mx := minMaxWidth(is, f.w)
 			it.cross = clampTo(cw, mn, mx)
+			if lo, hi := e.sizeKw(is, style.SlotMinWidth), e.sizeKw(is, style.SlotMaxWidth); lo|hi != 0 {
+				c0, c1 := e.itemSizes(f, &it, is)
+				it.cross = kwLimit(lo, hi, c0, c1, it.cross)
+			}
 			if basis == style.Auto {
 				basis = e.heightOf(is)
 				if basis == style.Auto && r > 0 {
@@ -425,6 +438,9 @@ func (e *engine) flexSizeItems(f *flexBox) {
 		}
 		if basis < 0 {
 			basis = content
+			if f.row && ix.Basis == style.Auto && e.sizeKw(is, style.SlotWidth) == style.SizeMinContent {
+				basis = minContent
+			}
 		}
 		if ix.Basis == style.Auto {
 			if f.row && is.Width == style.Auto {

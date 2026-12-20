@@ -1805,7 +1805,7 @@ func (e *engine) hsize(n dom.Ref, s *style.Style, cw float32) (ml, bw float32) {
 		// HTML rendering rules have it.
 		if s.Flags&style.FitContent != 0 || e.doc.IsHTML(n, dom.TagButton) {
 			mn, mx := e.contentSizes(n)
-			w = min(max(mn, w), mx)
+			w = e.fitWidth(s, mn, mx, w)
 		}
 		if s.Ext != 0 {
 			w = e.ratioClampWidth(s, w, e.specHeight(s))
@@ -1814,7 +1814,7 @@ func (e *engine) hsize(n dom.Ref, s *style.Style, cw float32) (ml, bw float32) {
 	if s.Width == style.Auto {
 		w = e.sized(s, style.SlotWidth, w)
 	}
-	w = max(clampWidth(s, w, cw), 0)
+	w = max(e.kwClamp(n, s, clampWidth(s, w, cw)), 0)
 	bw = w + hx
 	return boxOffset(s, e.parentAlign(n), cw, bw, ml, mr), bw
 }

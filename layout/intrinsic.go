@@ -306,6 +306,16 @@ func (e *engine) boxSizes(n dom.Ref) (mn, mx float32) {
 	if e.isMulticol(n, s) {
 		a, b = e.multicolSizes(s, a, b)
 	}
+	c0, c1 := a, b
+	switch e.sizeKw(s, style.SlotWidth) {
+	case style.SizeMinContent:
+		b = a
+	case style.SizeMaxContent:
+		a = b
+	}
+	if lo, hi := e.sizeKw(s, style.SlotMinWidth), e.sizeKw(s, style.SlotMaxWidth); lo|hi != 0 {
+		a, b = kwLimit(lo, hi, c0, c1, a), kwLimit(lo, hi, c0, c1, b)
+	}
 	a, b = e.sized(s, style.SlotWidth, a), e.sized(s, style.SlotWidth, b)
 	if r != 0 {
 		// min-height and max-height carry through the ratio.
@@ -342,17 +352,29 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 	var pend float32
 	line, chunk := indent, indent
 	// Words and spaces of a text in one style are a run, whose width is
-	// rounded up to a 64th of a pixel as Chrome places it.
-	var lineRun, chunkRun float32
+	// rounded up to a 64th of a pixel as Chrome places it. A chunk of it
+	// is as wide as the run's positions rounded up at its ends are apart,
+	// as Blink's line breaker measures a range of a shape result: runAt is
+	// how far into the run the text so far ends, chunkAt the chunk starts.
+	var lineRun, chunkRun, runAt, chunkAt float32
 	runStyle := pagemem.Ref(0)
 	// anyAfter is set after text a line may break after, past the ends of
 	// inline boxes that follow it.
 	anyAfter := false
+	grow := func(w float32) {
+		if chunkRun == 0 {
+			chunkAt = runAt
+		}
+		chunkRun += w
+		runAt += w
+	}
+	snapped := func() float32 { return ceil64(chunkAt+chunkRun) - ceil64(chunkAt) }
+	endChunk := func() { mn, chunk, chunkRun = max(mn, chunk+snapped()), 0, 0 }
 	flush := func() {
 		lineRun += pend
 		line += ceil64(lineRun)
-		chunk += ceil64(chunkRun)
-		lineRun, chunkRun, pend = 0, 0, 0
+		chunk += snapped()
+		lineRun, chunkRun, pend, runAt = 0, 0, 0, 0
 	}
 	for i := from; i < to; i++ {
 		it := *e.items.At(i)
@@ -369,7 +391,7 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 		if anyAfter && it.kind != itemClose {
 			anyAfter = false
 			if it.kind == itemWord || it.kind == itemOpen || it.kind == itemAtomic {
-				mn, chunk, chunkRun = max(mn, chunk+ceil64(chunkRun)), 0, 0
+				endChunk()
 			}
 		}
 		switch it.kind {
@@ -384,30 +406,31 @@ func (e *engine) runSizes(from, to int, indent float32) (mn, mx float32) {
 			if all := s.WhiteSpace.Wrap() && s.WordBreak == style.BreakAll; any || all {
 				t := e.bytes(it.text, it.n)
 				if r, ok := e.nowrapBefore(i, from); ok && (any || breakAll(r, firstRune(t))) {
-					mn, chunk, chunkRun = max(mn, chunk+ceil64(chunkRun)), 0, 0
+					endChunk()
 				}
 				a := 0
 				for b := range insideBreaks(t, any, all) {
-					chunkRun += e.measure(t[a:b], s)
-					mn, chunk, chunkRun = max(mn, chunk+ceil64(chunkRun)), 0, 0
+					grow(e.measure(t[a:b], s))
+					endChunk()
 					a = b
 				}
-				chunkRun += e.measure(t[a:], s)
+				grow(e.measure(t[a:], s))
 				anyAfter = any || all && e.breakAllNext(i, to)
 			} else {
-				chunkRun += w
+				grow(w)
 			}
 			lineRun += pend + w
 			pend = 0
 		case itemSpace:
 			sw := e.spaceItemWidth(i, it.n, s, nil)
 			if s.WhiteSpace.Wrap() {
-				mn, chunk, chunkRun = max(mn, chunk+ceil64(chunkRun)), 0, 0
+				endChunk()
 				if line+lineRun > 0 || it.n > 0 {
 					pend = sw
+					runAt += sw
 				}
 			} else if line+lineRun > 0 {
-				chunkRun += sw
+				grow(sw)
 				lineRun += sw
 			}
 		case itemBreak:

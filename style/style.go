@@ -403,6 +403,12 @@ const (
 	SchemeDark
 )
 
+// Ext.SizeKw values.
+const (
+	SizeMinContent = 1 + iota
+	SizeMaxContent
+)
+
 // Ext.Calc slots.
 const (
 	SlotWidth = iota
@@ -952,6 +958,9 @@ type Ext struct {
 	// FitHeight says height is fit-content, min-content or max-content,
 	// which sizes the box to its content where auto stretches it.
 	FitHeight bool
+	// SizeKw is, for a width, min-width or max-width of min-content or
+	// max-content, SizeMinContent or SizeMaxContent, else 0.
+	SizeKw [SlotMaxHeight + 1]uint8
 
 	// FirstLine is the style of a block container's ::first-line, or 0.
 	FirstLine pagemem.Ref

@@ -96,3 +96,11 @@ func TestBlockButtonChrome(t *testing.T) { shapesChrome(t, "blockbutton") }
 // across a space, and their label is clipped to the inner box's content
 // box, Blink's control clip.
 func TestSelectWordsChrome(t *testing.T) { shapesChrome(t, "selectwords") }
+
+// TestContentWidthChrome checks width, min-width and max-width of
+// min-content and max-content against Chrome's pixels: on blocks, inline
+// blocks, floats, absolute boxes and flex and grid items, in intrinsic
+// sizes too. A word's min-content width is where the text run's positions
+// rounded up to a 64th at its ends fall, as Blink's line breaker measures
+// it, so words after the first can be a 64th narrower than alone.
+func TestContentWidthChrome(t *testing.T) { shapesChrome(t, "contentwidth") }

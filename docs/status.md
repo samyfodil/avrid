@@ -338,7 +338,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   Chrome's, which measures the line's end in the forms the letters join in, and `text-wrap:
   balance` over `word-break: break-all` text can choose a break a glyph off Chrome's where
   kerning across it tips the balance. `text-wrap: balance` is off for a whole formatting context
-  once a float is in it, and `width: min-content` on an inline block acts as `fit-content`.
+  once a float is in it.
 - A box in `vertical-lr` stacks its blocks and lines from its right side, as `vertical-rl` does,
   where Chrome stacks them from its left; only the root's own box is placed at the left.
 - A ruby is laid out as one box that lines do not break inside, where Chrome breaks lines in its

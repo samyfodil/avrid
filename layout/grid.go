@@ -1652,7 +1652,7 @@ func (e *engine) itemWidths(g *gridBox) {
 		default:
 			mn, mx := e.itemSizes(&g.f, it, is)
 			it = e.fitems.At(g.f.b0 + i)
-			cw = min(max(mn, avail), mx)
+			cw = e.fitWidth(is, mn, mx, avail)
 		}
 		if it.kind != flexText {
 			mn, mx := minMaxWidth(is, area)
