@@ -1610,8 +1610,9 @@ func (r *Runtime) exec(s page.Node) {
 			return
 		}
 		if err != nil {
-			// What CORS blocks Chrome logs as it fetches.
-			if b := (*Blocked)(nil); !errors.As(err, &b) {
+			// What CORS blocks, or the fetcher logged, Chrome logs as it
+			// fetches.
+			if b, l := (*Blocked)(nil), (*Logged)(nil); !errors.As(err, &b) && !errors.As(err, &l) {
 				r.report(fmt.Errorf("js: loading script %s: %w", u, err))
 			}
 			s.Dispatch(&page.Event{Type: "error", Trusted: true})
@@ -1819,6 +1820,10 @@ func (r *Runtime) loadModule(key string) (string, error) {
 		return src, nil
 	}
 	if m, ok := r.fetched[key]; ok {
+		if m.failed {
+			u, _ := moduleOf(key)
+			return "", r.vm.Throw(r.call(r.fetchFailed, r.val(u)))
+		}
 		delete(r.fetched, key)
 		return m.src, nil
 	}
@@ -1843,6 +1848,10 @@ func (r *Runtime) loadProgram(key string) (*wjs.Program, error) {
 	}
 	src, err := r.fetchModule(key)
 	if err != nil {
+		if r.fetched == nil {
+			r.fetched = map[string]fetchedModule{}
+		}
+		r.fetched[key] = fetchedModule{failed: true}
 		return nil, err
 	}
 	if p := r.opt.Modules.take(key, src); p != nil {

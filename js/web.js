@@ -4134,7 +4134,50 @@ function linkChanged(el) {
 	};
 	task(settle);
 }
-api.onLink(linkChanged);
+api.onLink(el => { linkChanged(el); hintChanged(el); });
+
+// A link hint fetches what it names as it is put in the document or its
+// href or rel changes (Blink's PreloadHelper), a prefetch once the
+// window's load event has fired; none delays that event, as Blink's
+// Resource::ShouldBlockLoadEvent has it. Its load or error event fires as
+// a task once it is fetched. A few seconds after the load event, each
+// preload no fetch used is warned of.
+const hints = S.hints ??= new WeakMap();
+function hintChanged(el) {
+	const hint = H.linkHint(api.ref(el));
+	if (!hint) return void hints.delete(el);
+	const st = {};
+	hints.set(el, st);
+	if (hint === 'preload') watchPreloads();
+	if (hint === 'failed') return void task(() => { if (hints.get(el) === st) api.fireNative(el, new Event('error')); });
+	const settle = () => {
+		if (hints.get(el) !== st || !H.connected(api.ref(el))) return;
+		const r = H.fetchHint(api.ref(el), hint);
+		if (r === 'pending') return setTimer(settle, imagePoll, [], false);
+		api.fireNative(el, new Event(r ? 'load' : 'error'));
+	};
+	if (hint !== 'prefetch' || g.document.readyState === 'complete') task(settle);
+	else g.addEventListener('load', () => task(settle), { once: true });
+}
+// watchPreloads has the preloads no fetch used warned of 3 s after the
+// window's load event, once a page has a link preload.
+let preloadsWatched = false, loadedAt = -1;
+g.addEventListener('load', () => {
+	loadedAt = g.performance.now();
+	if (preloadsWatched) warnUnused(3000);
+}, { once: true });
+function watchPreloads() {
+	if (preloadsWatched) return;
+	preloadsWatched = true;
+	if (loadedAt >= 0) warnUnused(Math.max(0, 3000 - (g.performance.now() - loadedAt)));
+}
+function warnUnused(after) {
+	setTimer(() => {
+		for (const u of H.unusedPreloads().split('\0')) {
+			if (u) H.console('warn', `The resource ${u} was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate \`as\` value and it is preloaded intentionally.`);
+		}
+	}, after, [], false);
+}
 Object.defineProperty(g.HTMLLinkElement.prototype, 'sheet', accessors({
 	get sheet() {
 		const st = links.get(this);
@@ -4458,7 +4501,10 @@ Object.defineProperty(g.Image, 'prototype', { value: g.HTMLImageElement.prototyp
 		name = name.toLowerCase();
 		if (local === 'img' && (name === 'src' || name === 'srcset' || name === 'crossorigin' && corsState(old) !== corsState(H.getAttr(n, name))))
 			imageChanged(wrap(n));
-		else if (local === 'link' && (name === 'href' || name === 'rel') && H.connected(n)) linkChanged(wrap(n));
+		else if (local === 'link' && (name === 'href' || name === 'rel') && H.connected(n)) {
+			linkChanged(wrap(n));
+			hintChanged(wrap(n));
+		}
 		else if (local === 'canvas' && (name === 'width' || name === 'height') && modules.has('canvas')) load('canvas').resized(wrap(n));
 		else if ((local === 'video' || local === 'audio') && (name === 'src' && H.getAttr(n, name) !== null || name === 'preload')) {
 			const m = load('playback').members;

@@ -315,6 +315,9 @@ type workerLoad struct {
 type fetchedModule struct {
 	src  string
 	prog *wjs.Program
+	// failed is set for a module whose fetch failed, which HTML's module
+	// map keeps, so that it is not fetched again.
+	failed bool
 }
 
 // fetch requests the script at u, the worker's own if top, which its

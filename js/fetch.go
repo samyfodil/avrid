@@ -178,6 +178,14 @@ type Blocked struct {
 
 func (e *Blocked) Error() string { return e.Message }
 
+// Logged is the error of a load that the fetcher logged to the console
+// as Chrome does, which the runtime does not report again.
+type Logged struct{ Err error }
+
+func (e *Logged) Error() string { return e.Err.Error() }
+
+func (e *Logged) Unwrap() error { return e.Err }
+
 // LogBlocked gives console what Chrome logs for err, if it is a request's
 // that was blocked.
 func LogBlocked(console func(level, msg string), err error) {
@@ -400,11 +408,14 @@ func (r *Runtime) request(c wjs.FunctionCall) (*Request, error) {
 // why there is none, for the API initiator names: its timing is added to
 // the page's.
 func (r *Runtime) response(req *Request, initiator string, resp *Response, err error) (wjs.Value, error) {
+	preloaded := initiator == "fetch" && r.page.UsedFetch(req.URL, req.Mode == "cors", req.Credentials == "include")
 	if err != nil {
 		LogBlocked(r.opt.Console, err)
 		return r.val(err.Error()), nil
 	}
-	r.timed(page.Timed{URL: req.URL, Initiator: page.Initiator{Type: initiator}, Timing: resp.Timing})
+	if !preloaded {
+		r.timed(page.Timed{URL: req.URL, Initiator: page.Initiator{Type: initiator}, Timing: resp.Timing})
+	}
 	status := resp.Status
 	if status == 0 {
 		status = http.StatusOK

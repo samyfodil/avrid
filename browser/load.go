@@ -611,7 +611,7 @@ func (b *Tab) download(d js.Download, from string) {
 	}
 	panics.Go(func() {
 		var rep Reply
-		r := &Request{URL: d.URL, Kind: page.KindOther, Referrer: from, ReferrerPolicy: d.Policy, User: true, Reply: &rep}
+		r := &Request{URL: d.URL, Kind: page.KindOther, Referrer: from, ReferrerPolicy: d.Policy, User: true, Reply: &rep, download: true}
 		if body, err := b.gate.fetch(r); err == nil {
 			b.downloaded(cmp.Or(rep.URL, d.URL), rep.Header, d.Name, body)
 		}

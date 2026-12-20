@@ -2,11 +2,13 @@ package browser
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -113,7 +115,37 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 	default:
 		g.tell(netEvent{kind: netFailed, req: last, err: err})
 	}
+	if !r.download && g.logFailed(r.got.Status, r.got.StatusText, err) && err != nil {
+		err = &js.Logged{Err: err}
+	}
 	return body, err
+}
+
+// logFailed logs what Chrome's console shows for a request answered with
+// status and text, 0 if none, or that the network failed with err: as
+// Blink's FrameConsole::ReportResourceResponseReceived does for a status
+// of 400 or more, and FrameConsole::DidFailLoading for a failure that is
+// not a cancellation, and a module script's of a MIME type it does not
+// take as ModuleScriptFetcher::WasModuleLoadSuccessful does. A request
+// CORS blocked is logged where it is.
+// It reports whether it logged.
+func (g *gate) logFailed(status int, text string, err error) bool {
+	if g.opt.Console == nil {
+		return false
+	}
+	var ne *NetError
+	var me *js.ModuleMIMEError
+	switch {
+	case errors.As(err, &me) && status < 400:
+		g.opt.Console("error", me.Message())
+	case status >= 400:
+		g.opt.Console("error", "Failed to load resource: the server responded with a status of "+strconv.Itoa(status)+" ("+cmp.Or(text, http.StatusText(status))+")")
+	case status == 0 && errors.As(err, &ne) && ne.Code != "ERR_ABORTED":
+		g.opt.Console("error", "Failed to load resource: "+ne.Error())
+	default:
+		return false
+	}
+	return true
 }
 
 // intercept gives r the page's extra headers and is how its routes
@@ -302,6 +334,7 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	if err != nil {
 		end()
 		g.tell(netEvent{kind: netFailed, req: r.last(), err: err})
+		g.logFailed(0, "", err)
 		return nil, err
 	}
 	if err := g.corsResponse(r, Reply{Status: s.Status, Header: s.Header, URL: s.URL}); err != nil {
@@ -312,6 +345,7 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	}
 	last := r.last()
 	g.responded(last, Reply{Status: s.Status, Header: s.Header, URL: s.URL}, nil, false)
+	g.logFailed(s.Status, "", nil)
 	var once sync.Once
 	s.Body = &ending{ReadCloser: s.Body, end: func() {
 		once.Do(func() {

@@ -1,0 +1,8 @@
+<!doctype html><link rel=icon href="data:,">
+<link rel=modulepreload href=/ok-shared.txt onerror="console.log('mp error')">
+<script type=module src=/ok-a.txt onerror="console.log('a error')"></script>
+<script type=module src=/ok-shared.txt onerror="console.log('shared error')"></script>
+<script type=module>import('/ok-dyn.txt').catch(e => console.log('dyn', e.name, e.message.replace(location.origin, '')));
+import('/ok-j.txt', {with: {type: 'json'}}).catch(e => console.log('json', e.name));
+import('/ok-c.txt', {with: {type: 'css'}}).catch(e => console.log('css', e.name));
+import('/ok-nested.js').catch(e => console.log('nested', e.name));</script>

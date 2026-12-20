@@ -1,0 +1,19 @@
+<!doctype html><link rel=icon href="data:,"><style>@font-face{font-family:F;src:url(/s405font.woff2)}p{font-family:F}div{background:url(/s402bg.png)}</style>
+<link rel=stylesheet href=/s404.css><link rel=preload href=/s410pre.js as=script>
+<p>x</p><div style="width:10px;height:10px"></div>
+<img src=/s500.png><img src=/s204.png><img src="http://127.0.0.1:1/r.png"><img src="http://127.0.0.1:{{Q}}/refused.png"><img src=/redir.png><img src=/custom.png>
+<script src=/s406.js></script>
+<iframe src=/s409.html></iframe>
+<script>
+fetch('/s411f').then(r => console.log('fetch', r.status));
+fetch('http://127.0.0.1:{{Q}}/rf').catch(e => console.log('fetch refused', e.message));
+const x = new XMLHttpRequest(); x.open('GET', '/s503x'); x.onload = () => console.log('xhr', x.status); x.send();
+const ac = new AbortController(); fetch('/s404ab', {signal: ac.signal}).catch(e => console.log('abort', e.name)); ac.abort();
+fetch('/s422nc', {mode: 'no-cors'}).then(r => console.log('no-cors', r.type));
+new Image().src = '/s412detached.png';
+fetch('http://localhost:{{P}}/s404xo').catch(e => console.log('cross', e.message));
+fetch('/s417head', {method: 'HEAD'}).then(r => console.log('head', r.status));
+navigator.sendBeacon('/s400beacon', 'x');
+const es = new EventSource('/s429es'); es.onerror = () => { console.log('es error'); es.close(); };
+fetch('/s299').then(r => console.log('fetch', r.status));
+</script>

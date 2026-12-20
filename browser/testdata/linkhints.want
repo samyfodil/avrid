@@ -1,0 +1,30 @@
+error Failed to load resource: the server responded with a status of 404 (Not Found)
+log error modulepreload style /ok-mod2.mjs
+error preload style /s404pre.css
+load modulepreload  /ok-mod.mjs
+load prefetch  /ok-prefetch.txt after load
+load preload fetch /ok-data.txt
+load preload image /ok-img.png
+load preload script /ok-dyn.js
+load preload script /ok-pre.js
+load preload script /ok-used.js
+load preload style /ok-style.css
+window load
+/ok-data.txt link
+/ok-dyn.js link
+/ok-img.png link
+/ok-mod.mjs other
+/ok-pre.js link
+/ok-prefetch.txt link
+/ok-style.css link
+/ok-used.js link
+/s404pre.css link
+warning <link rel=modulepreload> has an invalid `as` value style
+warning <link rel=modulepreload> has no `href` value
+warning <link rel=preload> has an unsupported `type` value
+warning <link rel=preload> must have a valid `as` value
+warning <link rel=preload> must have a valid `as` value
+warning <link rel=preload> uses an unsupported `as` value
+warning The resource http://127.0.0.1:P/ok-dyn.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.
+warning The resource http://127.0.0.1:P/ok-pre.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.
+warning The resource http://127.0.0.1:P/s404pre.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.

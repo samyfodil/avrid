@@ -841,6 +841,25 @@ func (r *Runtime) host() wjs.Value {
 		r.fontWatch = c.Argument(0).ToBoolean()
 		return undef, nil
 	})
+	set("linkHint", func(c wjs.FunctionCall) (wjs.Value, error) {
+		hint, warn := node(c, 0).LinkHint()
+		if warn != "" && r.opt.Console != nil {
+			r.opt.Console("warn", warn)
+		}
+		return val(hint), nil
+	})
+	set("fetchHint", func(c wjs.FunctionCall) (wjs.Value, error) {
+		switch err := node(c, 0).FetchHint(str(c, 1)); {
+		case err == nil:
+			return val(true), nil
+		case errors.Is(err, page.ErrPending):
+			return val("pending"), nil
+		}
+		return val(false), nil
+	})
+	set("unusedPreloads", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(strings.Join(p.UnusedPreloads(), "\x00")), nil
+	})
 	set("linkSheet", func(c wjs.FunctionCall) (wjs.Value, error) {
 		switch err := node(c, 0).SheetLoaded(); {
 		case err == nil:

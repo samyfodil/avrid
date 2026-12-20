@@ -3,6 +3,7 @@ package js
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -118,6 +119,31 @@ func moduleType(attrs map[string]string) (string, error) {
 	return "", fetchError(`"` + typ + `" is not a valid module type.`)
 }
 
+// A ModuleMIMEError is the error of a fetch of a module script of Kind
+// whose response is of content type Type, which it does not take.
+type ModuleMIMEError struct {
+	URL  string
+	Kind page.Kind
+	Type string
+}
+
+func (e *ModuleMIMEError) Error() string { return e.URL + ": a module of MIME type " + strconv.Quote(e.Type) }
+
+// Message is what Chrome logs for e, as Blink's
+// ModuleScriptFetcher::WasModuleLoadSuccessful words it.
+func (e *ModuleMIMEError) Message() string {
+	name := "JavaScript-or-Wasm"
+	switch e.Kind.Base() {
+	case page.KindJSONModule:
+		name = "JSON"
+	case page.KindCSSModule:
+		name = "CSS"
+	}
+	essence, _, _ := strings.Cut(e.Type, ";")
+	return "Failed to load module script: Expected a " + name + " module script but the server responded with a MIME type of \"" +
+		strings.ToLower(strings.TrimSpace(essence)) + "\". Strict MIME type checking is enforced for module scripts per HTML spec."
+}
+
 // ModuleMIME reports whether a resource of kind may be one with content
 // type typ, as HTML has a module script's: a JavaScript module one of a
 // JavaScript MIME type, a JSON module of a JSON MIME type, and a CSS
@@ -127,14 +153,7 @@ func ModuleMIME(kind page.Kind, typ string) bool {
 	essence = strings.ToLower(strings.TrimSpace(essence))
 	switch kind.Base() {
 	case page.KindModule:
-		switch essence {
-		case "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript",
-			"text/ecmascript", "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
-			"text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
-			"text/x-ecmascript", "text/x-javascript":
-			return true
-		}
-		return false
+		return page.JavaScriptMIME(essence)
 	case page.KindJSONModule:
 		_, sub, _ := strings.Cut(essence, "/")
 		return essence == "application/json" || essence == "text/json" || strings.HasSuffix(sub, "+json")

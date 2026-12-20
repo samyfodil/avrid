@@ -1,0 +1,30 @@
+error Access to fetch at 'http://localhost:P/s404xo' from origin 'http://127.0.0.1:P' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+error Failed to load resource: net::ERR_CONNECTION_REFUSED
+error Failed to load resource: net::ERR_CONNECTION_REFUSED
+error Failed to load resource: net::ERR_FAILED
+error Failed to load resource: net::ERR_UNSAFE_PORT
+error Failed to load resource: the server responded with a status of 400 (Bad Request)
+error Failed to load resource: the server responded with a status of 402 (Payment Required)
+error Failed to load resource: the server responded with a status of 404 (Gone Fishing)
+error Failed to load resource: the server responded with a status of 404 (Not Found)
+error Failed to load resource: the server responded with a status of 405 (Method Not Allowed)
+error Failed to load resource: the server responded with a status of 406 (Not Acceptable)
+error Failed to load resource: the server responded with a status of 409 (Conflict)
+error Failed to load resource: the server responded with a status of 410 (Gone)
+error Failed to load resource: the server responded with a status of 411 (Length Required)
+error Failed to load resource: the server responded with a status of 412 (Precondition Failed)
+error Failed to load resource: the server responded with a status of 417 (Expectation Failed)
+error Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)
+error Failed to load resource: the server responded with a status of 429 (Too Many Requests)
+error Failed to load resource: the server responded with a status of 451 (Unavailable For Legal Reasons)
+error Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+error Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+log abort AbortError
+log cross Failed to fetch
+log es error
+log fetch 299
+log fetch 411
+log fetch refused Failed to fetch
+log head 417
+log no-cors basic
+log xhr 503

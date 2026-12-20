@@ -61,6 +61,17 @@ func (c *resCache) time(opt *Options, u string, kind Kind, by Initiator) (time.T
 		return time.Time{}, false
 	}
 	if by.Type != "" && !t.Start.IsZero() {
+		// The entry of what a preload fetched is the preload's, whichever
+		// fetch got it.
+		if s := opt.preloads; s != nil {
+			k := kind
+			if k&KindPolicy == 0 {
+				k |= ReferrerPolicy(opt.ReferrerPolicy)
+			}
+			if e := s.at(u, k); e != nil {
+				by = Initiator{Type: e.by}
+			}
+		}
 		c.timed = append(c.timed, Timed{URL: strings.Clone(u), Initiator: by, Timing: t})
 	}
 	return t.End, t.Opaque

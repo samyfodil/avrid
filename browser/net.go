@@ -93,6 +93,9 @@ type Request struct {
 	// if the user did, rather than from Referrer, as in Chrome.
 	entry     bool
 	entryFrom string
+	// download is set for a download, which the browser fetches, out of
+	// the console of the page.
+	download bool
 }
 
 // siteFrom is what the Sec-Fetch-Site of r is reckoned from.
@@ -224,7 +227,7 @@ func answered(r *Request, rep Reply, body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %d %s", r.URL, rep.Status, rep.StatusText)
 	}
 	if ct := rep.Header.Get("Content-Type"); !js.ModuleMIME(r.Kind, ct) {
-		return nil, fmt.Errorf("%s: a module of MIME type %q", r.URL, ct)
+		return nil, &js.ModuleMIMEError{URL: r.URL, Kind: r.Kind, Type: ct}
 	}
 	return body, nil
 }

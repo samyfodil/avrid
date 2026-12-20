@@ -44,6 +44,11 @@ func fetchURL(opt *Options, a *pagemem.Arena, url string, kind Kind, ref string)
 	if kind&KindPolicy == 0 {
 		kind |= ReferrerPolicy(opt.ReferrerPolicy)
 	}
+	if s := opt.preloads; s != nil {
+		if e := s.at(url, kind); e != nil {
+			return s.fetch(e, func() ([]byte, error) { return opt.Resources(url, kind) })
+		}
+	}
 	return opt.Resources(url, kind)
 }
 

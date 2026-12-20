@@ -232,8 +232,8 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   on its way.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
-- Of the failed loads Chrome logs to the console, avrid logs those CORS blocks, not those that
-  fail otherwise or get an error status. A document that loads a style sheet again from a URL it
+- A response a service worker gives with an error status is not logged to the console, which
+  Chrome logs as it does the network's. A document that loads a style sheet again from a URL it
   loaded in the same CORS mode gets the first load's sheet, where Chrome fetches it again unless
   its response is still fresh.
 - The HTTP cache revalidates a response that `stale-while-revalidate` lets it use before using
@@ -255,8 +255,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted; a navigating frame gets `beforeunload` only for a change of
   its `src` or `srcdoc`, not for one its own script or a link starts.
-- Resource timing has no entries yet for preloads and the favicon, and long animation frame
-  entries have no `resolve-promise` script entries.
+- avrid fetches no favicon, so resource timing has no entry for it, and long animation frame
+  entries have no `resolve-promise` script entries. A script's `fetch` that a link preload as
+  `fetch` matches is sent again rather than given the preload's response.
 
 ### Rendering
 

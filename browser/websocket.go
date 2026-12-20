@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -47,7 +46,7 @@ func (n *network) socket(ctx context.Context, req *js.SocketRequest) (*websocket
 	return c, err
 }
 
-var errUnsafePort = errors.New("net::ERR_UNSAFE_PORT")
+var errUnsafePort error = &NetError{Code: "ERR_UNSAFE_PORT"}
 
 // unsafePort reports whether u is at a port Chrome refuses to connect to,
 // one of a service that a request crafted for the web could fool.

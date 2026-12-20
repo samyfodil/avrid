@@ -123,6 +123,8 @@ type Options struct {
 	hrefAt   uint64
 	// blobs, if set, is the body of the blob a blob: URL stands for.
 	blobs func(url string) ([]byte, bool)
+	// preloads are the resources link preloads fetched, set once one did.
+	preloads *preloads
 }
 
 type Stats struct {

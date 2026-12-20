@@ -1,0 +1,37 @@
+<!doctype html><link rel=icon href="data:,"><script>
+const ev = []; let loaded = false;
+addEventListener('load', () => { loaded = true; ev.push('window load'); });
+const L = (e, t) => ev.push(t + ' ' + e.target.rel + ' ' + (e.target.getAttribute('as') || '') + ' ' + e.target.getAttribute('href') + (loaded && e.target.rel === 'prefetch' ? ' after load' : ''));
+</script>
+<link rel=preload href=/ok-pre.js as=script onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/s404pre.css as=style onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-bad as=bogus onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-noas onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-video as=video onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-type.css as=style type=text/plain onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-media.png as=image media="(max-width: 10px)" onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=prefetch href=/ok-prefetch.txt onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=modulepreload href=/ok-mod.mjs onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=modulepreload onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-used.js as=script onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-img.png as=image onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-style.css as=style onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=preload href=/ok-data.txt as=fetch crossorigin onload="L(event,'load')" onerror="L(event,'error')">
+<link rel=stylesheet href=/ok-style.css>
+<script src=/ok-used.js></script>
+<img src=/ok-img.png>
+<script>
+fetch('/ok-data.txt');
+const d = document.createElement('link');
+d.rel = 'preload'; d.as = 'script'; d.href = '/ok-dyn.js';
+d.onload = e => L(e, 'load'); d.onerror = e => L(e, 'error');
+document.head.append(d);
+const m = document.createElement('link');
+m.rel = 'modulepreload'; m.as = 'style'; m.href = '/ok-mod2.mjs';
+m.onload = e => L(e, 'load'); m.onerror = e => L(e, 'error');
+document.head.append(m);
+setTimeout(() => {
+	const rt = performance.getEntriesByType('resource').map(e => e.name.replace(location.origin, '') + ' ' + e.initiatorType).sort();
+	console.log(ev.sort().concat(rt).join('\n'));
+}, 4500);
+</script>
