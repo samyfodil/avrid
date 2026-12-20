@@ -644,9 +644,41 @@ func (g *GL) writeTex(t *texture, l, face, x, y, z, w, h, d int, data []byte) {
 	if t.cube() {
 		z = face
 	}
-	g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: t.tex, MipLevel: uint32(l), Origin: wgpu.Origin3D{X: uint32(x), Y: uint32(y), Z: uint32(z)}}, data,
-		&wgpu.ImageDataLayout{BytesPerRow: uint32(w * texelSize(t.tf)), RowsPerImage: uint32(h)},
-		&wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: uint32(d)})
+	dst := wgpu.ImageCopyTexture{Texture: t.tex, MipLevel: uint32(l), Origin: wgpu.Origin3D{X: uint32(x), Y: uint32(y), Z: uint32(z)}}
+	layout := wgpu.ImageDataLayout{BytesPerRow: uint32(w * texelSize(t.tf)), RowsPerImage: uint32(h)}
+	size := wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: uint32(d)}
+	if webGLDevice.backend == gputypes.BackendMetal && texFmts[t.ifmt].kind != kindDepth && g.writeStaged(t, dst, data, layout, size) {
+		return
+	}
+	g.dev.Queue().WriteTexture(&dst, data, &layout, &size)
+}
+
+// writeStaged writes data into dst through a texture of its own and a
+// copy the GPU makes after the work submitted before. gogpu's Metal
+// backend writes a texture with the CPU at once, as the work before it
+// may still draw into the texture, and on a virtual Apple GPU over what
+// that work drew into its other images.
+func (g *GL) writeStaged(t *texture, dst wgpu.ImageCopyTexture, data []byte, layout wgpu.ImageDataLayout, size wgpu.Extent3D) bool {
+	dim := gputypes.TextureDimension2D
+	if t.target == Texture3D {
+		dim = gputypes.TextureDimension3D
+	}
+	tmp, err := g.dev.CreateTexture(&wgpu.TextureDescriptor{Size: size, MipLevelCount: 1, SampleCount: 1, Dimension: dim, Format: t.tf,
+		Usage: wgpu.TextureUsageCopyDst | wgpu.TextureUsageCopySrc})
+	if err != nil {
+		return false
+	}
+	defer tmp.Release()
+	if g.dev.Queue().WriteTexture(&wgpu.ImageCopyTexture{Texture: tmp}, data, &layout, &size) != nil {
+		return false
+	}
+	enc, err := g.dev.CreateCommandEncoder(nil)
+	if err != nil {
+		return false
+	}
+	enc.CopyTextureToTexture(tmp, t.tex, []wgpu.TextureCopy{{Source: wgpu.ImageCopyTexture{Texture: tmp}, Destination: dst, Size: size}})
+	g.submit(enc)
+	return true
 }
 
 // TexSubImage replaces the w×h×d pixels at x, y, z of level of the texture
