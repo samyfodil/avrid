@@ -16,8 +16,8 @@ func HintColor(l, r *Stop, space, hue uint8, named bool, w float32) ([4]float32,
 	if !named {
 		space = spaceLegacy
 	}
-	p1, none1 := l.inSpace(space)
-	p2, none2 := r.inSpace(space)
+	p1, none1 := l.missing(space)
+	p2, none2 := r.missing(space)
 	a1, a2 := l.alpha, r.alpha
 	hi := hueIndex(space)
 	for k := range 3 {
@@ -58,7 +58,157 @@ func HintColor(l, r *Stop, space, hue uint8, named bool, w float32) ([4]float32,
 			}
 		}
 	}
-	pol := Polar{P: p, None: hi >= 0 && none1[hi] && none2[hi]}
+	pol := Polar{P: p, A: a}
+	for k := range 3 {
+		if none1[k] && none2[k] {
+			pol.Miss |= 1 << k
+		}
+	}
+	c := spaceToSRGB(space, p)
+	return [4]float32{c[0], c[1], c[2], a}, pol
+}
+
+// Polar is a stop's color as Blink keeps it in the space its gradient is
+// interpolated in, with its alpha, and which of its components are missing
+// there: given as none, a powerless hue, or a hint's between two stops
+// both missing it.
+type Polar struct {
+	P    [3]float32
+	A    float32
+	Miss uint8 // a bit for each component missing, alpha's 8
+}
+
+// Polar is s's color as Blink converts it into space to interpolate it.
+func (s *Stop) Polar(space uint8) Polar {
+	p, none := s.missing(space)
+	pol := Polar{P: p, A: s.alpha}
+	for k := range 3 {
+		if none[k] {
+			pol.Miss |= 1 << k
+		}
+	}
+	if s.none&8 != 0 {
+		pol.Miss |= 8
+	}
+	return pol
+}
+
+// HasNone reports whether any of stops has a component of none.
+func HasNone(stops []Stop) bool {
+	for i := range stops {
+		if stops[i].none != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// missing is inSpace with the components of s given as none that carry
+// forward to space missing there too, at 0, as
+// Color::ConvertToColorSpaceForInterpolation has them.
+func (s *Stop) missing(space uint8) (vec3, [3]bool) {
+	p, none := s.inSpace(space)
+	if s.none&7 == 0 {
+		return p, none
+	}
+	m := analogous(s.noneIn, s.none&7, space)
+	for k := range 3 {
+		if m>>k&1 != 0 {
+			p[k], none[k] = 0, true
+		}
+	}
+	return p, none
+}
+
+// analogous is which of the components of none, missing in a color of
+// space from, carry forward to space to (Color::GetAnalogousMissingComponents).
+func analogous(from, none, to uint8) uint8 {
+	if from == to {
+		return none
+	}
+	rgb := func(s uint8) bool {
+		switch s {
+		case SpaceSRGB, spaceModernSRGB, spaceLegacy, SpaceSRGBLinear, SpaceDisplayP3, SpaceA98RGB, SpaceProPhotoRGB, SpaceRec2020, SpaceXYZD50, SpaceXYZD65:
+			return true
+		}
+		return false
+	}
+	lab := func(s uint8) bool { return s == SpaceLab || s == SpaceOklab }
+	lch := func(s uint8) bool { return s == SpaceLch || s == SpaceOklch }
+	b := func(k int) uint8 { return none >> k & 1 }
+	swap := b(2) | b(1)<<1 | b(0)<<2
+	switch {
+	case rgb(from):
+		if rgb(to) {
+			return none
+		}
+	case lab(from):
+		switch {
+		case lab(to):
+			return none
+		case lch(to):
+			return b(0)
+		case to == SpaceHSL:
+			return b(0) << 2
+		}
+	case lch(from):
+		switch {
+		case lch(to):
+			return none
+		case to == SpaceHSL:
+			return swap
+		case lab(to):
+			return b(0)
+		}
+	case from == SpaceHSL:
+		switch {
+		case lch(to):
+			return swap
+		case lab(to):
+			return b(2)
+		case to == SpaceHWB:
+			return b(0)
+		}
+	case from == SpaceHWB:
+		switch {
+		case to == SpaceHSL:
+			return b(0)
+		case lch(to):
+			return b(0) << 2
+		}
+	}
+	return 0
+}
+
+// Resolved is the sRGB color and alpha Blink gives Skia for p with the
+// components it is missing taken from n, a stop beside it, as
+// ResolveStopColorWithMissingParams makes it: its lightness and chroma
+// clamped as Color::FromColorSpace clamps them.
+func (p Polar) Resolved(space uint8, n Polar) [4]float32 {
+	c, a := p.P, p.A
+	for k := range 3 {
+		if p.Miss>>k&1 != 0 {
+			c[k] = n.P[k]
+		}
+	}
+	if p.Miss&8 != 0 {
+		a = n.A
+	}
+	switch space {
+	case SpaceLab, SpaceLch:
+		c[0] = min(100, max(c[0], 0))
+	case SpaceOklab, SpaceOklch:
+		c[0] = min(1, max(c[0], 0))
+	}
+	if space == SpaceLch || space == SpaceOklch {
+		c[1] = max(c[1], 0)
+	}
+	s := spaceToSRGB(space, c)
+	return [4]float32{s[0], s[1], s[2], min(max(a, 0), 1)}
+}
+
+// spaceToSRGB is color p of interpolation space space in sRGB.
+func spaceToSRGB(space uint8, p vec3) vec3 {
 	var c vec3
 	switch space {
 	case spaceLegacy:
@@ -78,37 +228,7 @@ func HintColor(l, r *Stop, space, hue uint8, named bool, w float32) ([4]float32,
 	default:
 		c = srcColor{space, p}.toSRGB()
 	}
-	return [4]float32{c[0], c[1], c[2], a}, pol
-}
-
-// Polar is a stop's color as Blink keeps it in the LCH or OKLCH space its
-// gradient is interpolated in, and whether its hue is missing there:
-// powerless, or a hint's between two stops whose hues are.
-type Polar struct {
-	P    [3]float32
-	None bool
-}
-
-// Polar is s's color as Blink converts it into polar space to interpolate
-// it.
-func (s *Stop) Polar(space uint8) Polar {
-	p, none := s.inSpace(space)
-	return Polar{P: p, None: none[2]}
-}
-
-// Resolved is the sRGB color Blink gives Skia for p with hue h in place of
-// its own, as ResolveStopColorWithMissingParams makes it: its lightness and
-// chroma clamped as Color::FromColorSpace clamps them.
-func (p Polar) Resolved(space uint8, h float32) [3]float32 {
-	c := p.P
-	top := float32(100)
-	if space == SpaceOklch {
-		top = 1
-	}
-	c[0] = min(top, max(c[0], 0))
-	c[1] = max(c[1], 0)
-	c[2] = h
-	return srcColor{space, c}.toSRGB()
+	return c
 }
 
 // SRGB is s's color in sRGB as Blink gives it to Skia unconverted, as it

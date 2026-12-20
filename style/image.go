@@ -85,6 +85,9 @@ type Stop struct {
 	// beside the stop mix from.
 	src   srcColor
 	alpha float32
+	// none has a bit for each parameter of the color that is none, in
+	// space noneIn, alpha's 8.
+	none, noneIn uint8
 }
 
 // ExactAlpha is the alpha Blink gives Skia with the stop's RGB: an rgb()
@@ -603,7 +606,8 @@ func resolveSpace(img *Image, stops []Stop, srcs []srcColor) {
 		if stops[i].Kind&StopHint != 0 {
 			continue
 		}
-		modern = modern || s.space != SpaceSRGB
+		// A legacy color with a channel of none is not interpolated as one.
+		modern = modern || s.space != SpaceSRGB || stops[i].none != 0
 		c := stops[i].Color
 		for k := range 3 {
 			grid = grid && s.p[k] == float32(float64(c>>(8*k)&0xff)/255)
@@ -681,8 +685,17 @@ func (a *applier) stops(r *reader, out *[maxStops]Stop, srcs *[maxStops]srcColor
 		if ex.set {
 			alpha = float32(ex.v[3] / 255)
 		}
+		var none, noneIn uint8
+		if !current {
+			none, noneIn = ex.none, src.space
+			switch {
+			case ex.src.space != 0:
+			case ex.pol.space != 0:
+				noneIn = ex.pol.space
+			}
+		}
 		for k := 0; k < 2; k++ {
-			st := Stop{Color: c, src: src, alpha: alpha}
+			st := Stop{Color: c, src: src, alpha: alpha, none: none, noneIn: noneIn}
 			pct := r.peek() != nil && r.peek().Kind == css.Percentage
 			if v, p, ok := at(); ok {
 				st.Pos, st.Pct, st.Kind = v, p, StopAt

@@ -134,3 +134,12 @@ func TestAbsCenterChrome(t *testing.T) { shapesChrome(t, "abscenter") }
 // pixels: each is placed once what it aligns to is measured, top and
 // bottom ones in the nearest top or bottom box around them or the line.
 func TestVAlignSpanChrome(t *testing.T) { shapesChrome(t, "valignspan") }
+
+// TestGradientNoneChrome checks gradients whose stops have components of
+// none against Chrome's pixels: each takes those its neighbors have, one on
+// each side, as two stops; and a legacy color with one is interpolated in
+// Oklab.
+func TestGradientNoneChrome(t *testing.T) {
+	shapesChrome(t, "gradnone")
+	shapesChrome(t, "gradnone2")
+}

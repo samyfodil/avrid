@@ -1061,6 +1061,17 @@ func (l *lengths) colorArgs(r *reader) (ch [4]colorArg, legacy, ok bool) {
 	return ch, legacy, true
 }
 
+// noneBits has a bit for each of channels ch that is none, alpha's 8.
+func noneBits(ch [4]colorArg) uint8 {
+	var none uint8
+	for i, c := range ch {
+		if c.kind == argNone {
+			none |= 1 << i
+		}
+	}
+	return none
+}
+
 func alpha(a colorArg) float64 {
 	v := a.v
 	if a.kind == argPercent {
@@ -1101,6 +1112,7 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 		// Blink keeps the channels as given, and the alpha in 8 bits.
 		a := alpha(ch[3])
 		l.keep(f[0], f[1], f[2], math.Round(a*255)/255)
+		l.exact.none = noneBits(ch)
 		return rgba(v[0], v[1], v[2], a), false, true
 	case equalFold(name, "hsl"), equalFold(name, "hsla"), equalFold(name, "hwb"):
 		ch, legacy, ok := l.colorArgs(r)
@@ -1121,6 +1133,7 @@ func (l *lengths) colorFunc(name []byte, r *reader) (uint32, bool, bool) {
 		}
 		l.keep(rr*255, gg*255, bb*255, alpha(ch[3]))
 		l.exact.pol = polarColor(isHWB, legacy, h, s, li)
+		l.exact.none = noneBits(ch)
 		return rgba(toByte(float64(rr*255)), toByte(float64(gg*255)), toByte(float64(bb*255)), alpha(ch[3])), false, true
 	case equalFold(name, "lab"), equalFold(name, "lch"), equalFold(name, "oklab"), equalFold(name, "oklch"):
 		ch, legacy, ok := l.colorArgs(r)

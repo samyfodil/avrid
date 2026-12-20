@@ -975,8 +975,8 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 	var cols [MaxStops - 2]uint32
 	var fc [MaxStops - 2][4]float32
 	var pol [MaxStops - 2]style.Polar
-	polar := css && (space == style.SpaceLch || space == style.SpaceOklch)
 	n := min(len(stops), 64)
+	missing := css && (space == style.SpaceLch || space == style.SpaceOklch || space == style.SpaceHSL || space == style.SpaceHWB || style.HasNone(stops[:n]))
 	exact, hinted := false, false
 	var front [4]float32
 	for i, st := range stops[:n] {
@@ -1000,7 +1000,7 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 			if i == 0 {
 				front = st.SRGB()
 			}
-			if polar {
+			if missing {
 				pol[i] = st.Polar(space)
 			}
 		}
@@ -1070,8 +1070,8 @@ func gradientStops(g *Gradient, stops []style.Stop, length float32, img *style.I
 	case !css || space == style.SpaceSRGB && !exact:
 		skStops(g, pos[:n], cols[:n])
 	default:
-		if polar {
-			n = splitPowerless(pos[:], fc[:], pol[:n], space)
+		if missing {
+			n = splitMissing(pos[:], fc[:], pol[:n], space)
 		}
 		// Blink pads the gradient with its first stop's color as it was
 		// given, unconverted, unless hue goes the longer way round.
@@ -1137,15 +1137,15 @@ func flatStage(g *Gradient, pos []float32, fc [][4]float32) {
 	}
 }
 
-// splitPowerless gives each stop of colors fc at positions pos whose hue
-// Blink finds missing in polar space, with pol its colors there, each of
-// its neighbors' hues in turn, as two stops at its position, as
+// splitMissing gives each stop of colors fc at positions pos that Blink
+// finds missing components of in space, with pol its colors there, those
+// of each of its neighbors in turn, as two stops at its position, as
 // Gradient::FillSkiaStops does before it gives Skia the stops.
-func splitPowerless(pos []float32, fc [][4]float32, pol []style.Polar, space uint8) int {
+func splitMissing(pos []float32, fc [][4]float32, pol []style.Polar, space uint8) int {
 	n := len(pol)
 	some := false
 	for _, p := range pol {
-		some = some || p.None
+		some = some || p.Miss != 0
 	}
 	if !some {
 		return n
@@ -1153,29 +1153,28 @@ func splitPowerless(pos []float32, fc [][4]float32, pol []style.Polar, space uin
 	var np [MaxStops - 2]float32
 	var nc [MaxStops - 2][4]float32
 	m := 0
-	put := func(i int, h float32, resolve bool) {
+	put := func(i int, nb *style.Polar) {
 		if m == len(np) {
 			return
 		}
 		np[m], nc[m] = pos[i], fc[i]
-		if resolve {
-			c := pol[i].Resolved(space, h)
-			nc[m] = [4]float32{c[0], c[1], c[2], fc[i][3]}
+		if nb != nil {
+			nc[m] = pol[i].Resolved(space, *nb)
 		}
 		m++
 	}
 	for i := range n {
 		switch {
-		case !pol[i].None:
-			put(i, 0, false)
+		case pol[i].Miss == 0:
+			put(i, nil)
 		case n == 1:
-			put(i, 0, true)
+			put(i, &style.Polar{A: 1})
 		default:
 			if i != 0 {
-				put(i, pol[i-1].P[2], true)
+				put(i, &pol[i-1])
 			}
 			if i != n-1 {
-				put(i, pol[i+1].P[2], true)
+				put(i, &pol[i+1])
 			}
 		}
 	}
