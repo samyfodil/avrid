@@ -94,7 +94,7 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 			from = append(from, "from "+num(img.Angle)+"deg")
 		}
 		if img.At != [2]float32{} || img.AtPct != [2]float32{50, 50} {
-			from = append(from, "at "+lengthPct(img.At[0], img.AtPct[0], true)+" "+lengthPct(img.At[1], img.AtPct[1], true))
+			from = append(from, "at "+c.lengthPct(img.At[0], img.AtPct[0], true)+" "+c.lengthPct(img.At[1], img.AtPct[1], true))
 		}
 		if len(from) > 0 {
 			head = append(head, strings.Join(from, " "))
@@ -117,12 +117,12 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 				if img.Pct&(1<<i) != 0 {
 					shape = append(shape, num(img.R[i])+"%")
 				} else {
-					shape = append(shape, px(img.R[i]))
+					shape = append(shape, c.px(img.R[i]))
 				}
 			}
 		}
 		if img.At != [2]float32{} || img.AtPct != [2]float32{50, 50} {
-			shape = append(shape, "at "+lengthPct(img.At[0], img.AtPct[0], true)+" "+lengthPct(img.At[1], img.AtPct[1], true))
+			shape = append(shape, "at "+c.lengthPct(img.At[0], img.AtPct[0], true)+" "+c.lengthPct(img.At[1], img.AtPct[1], true))
 		}
 		if len(shape) > 0 {
 			head = append(head, strings.Join(shape, " "))
@@ -156,7 +156,7 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 		case img.Kind == style.ImageConic:
 			b.WriteString(sep + num(st.Pos) + "deg")
 		default:
-			b.WriteString(sep + lengthPct(st.Pos, st.Pct, st.Kind&style.StopPct != 0))
+			b.WriteString(sep + c.lengthPct(st.Pos, st.Pct, st.Kind&style.StopPct != 0))
 		}
 	}
 	b.WriteByte(')')
@@ -164,16 +164,16 @@ func (c *computed) gradient(b *strings.Builder, img *style.Image, stops []style.
 
 // lengthPct is px plus pct percent, as Blink prints a computed
 // <length-percentage>: zero is a percentage if asPct.
-func lengthPct(v, pct float32, asPct bool) string {
+func (c *computed) lengthPct(v, pct float32, asPct bool) string {
 	switch {
 	case pct == 0 && (v != 0 || !asPct):
-		return px(v)
+		return c.px(v)
 	case v == 0:
 		return num(pct) + "%"
 	case v < 0:
-		return "calc(" + num(pct) + "% - " + px(-v) + ")"
+		return "calc(" + num(pct) + "% - " + c.px(-v) + ")"
 	}
-	return "calc(" + num(pct) + "% + " + px(v) + ")"
+	return "calc(" + num(pct) + "% + " + c.px(v) + ")"
 }
 
 // tracks is grid-template-columns (a = 0) or -rows: a grid container's
@@ -213,7 +213,7 @@ func (c *computed) laidTracks(a int) ([]string, bool) {
 				v = lineNames(v, &l, t-int(g.Off[a]))
 			}
 			if t < int(g.N[a]) {
-				v = append(v, px(float32(math.Round(float64(*p.list.GridTracks.At(int(g.At[a]) + t))*64)/64)))
+				v = append(v, c.px(float32(math.Round(float64(*p.list.GridTracks.At(int(g.At[a]) + t))*64)/64)))
 			}
 		}
 		return v, true
@@ -239,7 +239,7 @@ func (c *computed) setTracks(a int) []string {
 		if l.RepN > 0 && i == l.Rep {
 			var in []string
 			for _, t := range l.Tracks[i : i+l.RepN] {
-				in = append(in, trackSize(t))
+				in = append(in, c.trackSize(t))
 			}
 			kind := "auto-fill"
 			if l.Fit {
@@ -249,7 +249,7 @@ func (c *computed) setTracks(a int) []string {
 			i += l.RepN - 1
 			continue
 		}
-		v = append(v, trackSize(l.Tracks[i]))
+		v = append(v, c.trackSize(l.Tracks[i]))
 	}
 	if l.RepN == 0 {
 		v = lineNames(v, &l, len(l.Tracks))
@@ -338,13 +338,13 @@ func (c *computed) autoTracks(a int) string {
 	}
 	v := make([]string, len(l.Tracks))
 	for i, t := range l.Tracks {
-		v[i] = trackSize(t)
+		v[i] = c.trackSize(t)
 	}
 	return strings.Join(v, " ")
 }
 
 // trackSize is a track's sizing function as set.
-func trackSize(t style.GridTrack) string {
+func (c *computed) trackSize(t style.GridTrack) string {
 	one := func(k style.TrackKind, px, pct float32) string {
 		switch k {
 		case style.TrackAuto:
@@ -356,9 +356,9 @@ func trackSize(t style.GridTrack) string {
 		case style.TrackFr:
 			return num(px) + "fr"
 		case style.TrackFit:
-			return "fit-content(" + lengthPct(px, pct, true) + ")"
+			return "fit-content(" + c.lengthPct(px, pct, true) + ")"
 		}
-		return lengthPct(px, pct, false)
+		return c.lengthPct(px, pct, false)
 	}
 	mx := one(t.MaxKind, t.MaxPx, t.MaxPct)
 	switch {

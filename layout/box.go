@@ -283,7 +283,7 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 		if ex.Native&style.NativeDisabled == 0 && box >= 0 {
 			st = e.controlState(dom.Ref(e.list.Cmds.At(box).Mask))
 		}
-		e.native(ex.Native, st, s.Scheme == style.SchemeDark, s.BorderRGBA()[style.Top], bg, x0, y0, x1, y1)
+		e.native(ex.Native, st, s.Scheme == style.SchemeDark, s.BorderRGBA()[style.Top], bg, x0, y0, x1, y1, s.ZoomFactor())
 	} else if borders || bimg || round && bg >= 0 && !textClip && !themed && !clipRound || images || inset {
 		key := e.list.key
 		e.list.setKey(e.own)

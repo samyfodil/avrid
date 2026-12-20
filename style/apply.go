@@ -40,13 +40,15 @@ type applier struct {
 	progs        *pagemem.Vec[pagemem.Ref] // the Calc programs in arena
 	blobs        *blobTable                // the records in arena, nil to keep each
 	mark         pagemem.Mark              // arena before alloc
-	rem          float32
+	rem          float32                   // the root's font size, unzoomed
 	vw, vh       float32
-	cqw, cqh     float32 // the sizes container units are relative to
-	cqUsed       *bool
-	lhUsed       *bool
-	lh, plh      float32 // the element's line height and its parent's, once lh is in use
-	root         rootUnits
+	// zoom is the element's effective zoom and pzoom its parent's, 0 for 1.
+	zoom, pzoom float32
+	cqw, cqh    float32 // the sizes container units are relative to
+	cqUsed      *bool
+	lhUsed      *bool
+	lh, plh     float32 // the element's line height and its parent's, once lh is in use
+	root        rootUnits
 
 	sizeKeyword bool // font-size is a keyword, medium, small and so on
 	sizeMath    bool // font-size is math, which the cascade resolves once math-depth is known
@@ -84,7 +86,8 @@ func (a *applier) ext() *Ext {
 }
 
 func (a *applier) lengths(em float32) lengths {
-	l := lengths{sink: a.last, em: em, rem: a.rem, vw: a.vw, vh: a.vh, cqw: a.cqw, cqh: a.cqh, cqUsed: a.cqUsed,
+	z := a.zoomFactor()
+	l := lengths{sink: a.last, em: em, rem: a.rem * z, vw: a.vw, vh: a.vh, cqw: a.cqw, cqh: a.cqh, cqUsed: a.cqUsed, zoom: z,
 		scheme: a.s.Scheme, page: a.page, vertical: a.s.Vertical(), current: a.currentColor(), hasCurrent: true}
 	face, gen := a.face, a.gen
 	if !a.late {
@@ -92,7 +95,7 @@ func (a *applier) lengths(em float32) lengths {
 	}
 	u := a.units(face, gen)
 	l.ex, l.ch, l.cap, l.ic = u.Ex, u.Ch, u.Cap, u.Ic
-	l.lh, l.lhUsed, l.root = a.lh, a.lhUsed, a.root
+	l.lh, l.lhUsed, l.root = a.lh, a.lhUsed, a.root.zoomed(z)
 	l.stood, l.rootStood = a.stoodIn(face), a.stoodIn(a.root.face)
 	if !a.late {
 		l.lh = a.plh
@@ -100,11 +103,37 @@ func (a *applier) lengths(em float32) lengths {
 	return l
 }
 
-// rootUnits are the root element's font-relative units, in px, which the
-// root-relative units are, and its face.
+// rootUnits are the root element's font-relative units, in unzoomed px,
+// which the root-relative units are, and its face.
 type rootUnits struct {
 	ex, ch, cap, ic, lh float32
 	face                uint8
+}
+
+// zoomed is u in px zoomed by z.
+func (u rootUnits) zoomed(z float32) rootUnits {
+	if z != 1 {
+		u.ex, u.ch, u.cap, u.ic, u.lh = u.ex*z, u.ch*z, u.cap*z, u.ic*z, u.lh*z
+	}
+	return u
+}
+
+// zoomFactor is the element's effective zoom.
+func (a *applier) zoomFactor() float32 {
+	if a.zoom == 0 {
+		return 1
+	}
+	return a.zoom
+}
+
+// rezoom is the factor the parent's computed lengths, inherited, take to
+// be in the element's zoom.
+func (a *applier) rezoom() float32 {
+	z, pz := a.zoomFactor(), a.pzoom
+	if pz == 0 {
+		pz = 1
+	}
+	return z / pz
 }
 
 // rootUnits is the root units of root style s.
@@ -1639,6 +1668,24 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		s.Opacity = float32(max(0, min(1, v)))
 		return true
+	case pZoom:
+		// Blink takes a zoom of 0 for normal.
+		var v float64
+		if t := r.peek(); t.Kind == css.Percentage {
+			r.i++
+			v = t.Num / 100
+		} else if !r.keyword("normal") {
+			n, ok := l.number(&r)
+			if !ok {
+				return false
+			}
+			v = n
+		}
+		if v < 0 || !r.done() {
+			return false
+		}
+		a.ext().Zoom = float32(v)
+		return true
 	case pLetterSpacing, pWordSpacing:
 		var v float32
 		if !r.keyword("normal") {
@@ -2654,7 +2701,7 @@ var fontKeywords = map[string]uint8{
 const maxFontSize = 10000
 
 func (a *applier) fontSize(r *reader) bool {
-	ps := a.ps.Size
+	ps := a.ps.Size * a.rezoom()
 	if w, ok := r.ident(); ok {
 		var lb [16]byte
 		if len(w) > len(lb) {
@@ -2678,7 +2725,7 @@ func (a *applier) fontSize(r *reader) bool {
 			if !ok {
 				return false
 			}
-			a.s.Size = keywordSizes[0][i-1]
+			a.s.Size = keywordSizes[0][i-1] * a.zoomFactor()
 			a.s.FontBits = a.s.FontBits&^(FontAbsSize|fontKeyword) | i<<FontKeywordShift
 			a.sizeKeyword = true
 		}
@@ -2694,7 +2741,7 @@ func (a *applier) fontSize(r *reader) bool {
 		}
 	}
 	l := a.lengths(ps)
-	l.rem, l.lh = a.rem, a.plh
+	l.lh = a.plh
 	px, pct, ok := l.length(r)
 	if !ok || px < 0 {
 		return false
@@ -3575,25 +3622,32 @@ func layoutUnit(v lenPct) float32 {
 }
 
 func (a *applier) lineWidth(r *reader) (float32, bool) {
+	var v float32
 	switch {
 	case r.keyword("thin"):
-		return 1, true
+		v = 1 * a.zoomFactor()
 	case r.keyword("medium"):
-		return 3, true
+		v = 3 * a.zoomFactor()
 	case r.keyword("thick"):
-		return 5, true
+		v = 5 * a.zoomFactor()
+	default:
+		l := a.lengths(a.emSize())
+		px, pct, ok := l.length(r)
+		if !ok || pct || px < 0 {
+			return 0, false
+		}
+		v = px
 	}
-	l := a.lengths(a.emSize())
-	v, pct, ok := l.length(r)
-	if !ok || pct || v < 0 {
-		return 0, false
-	}
-	// Snapped as a border width: a fraction of a pixel up to one, more
-	// down to whole pixels.
+	return lineSnap(v), true
+}
+
+// lineSnap is width v snapped as a border width: a fraction of a pixel up
+// to one, more down to whole pixels.
+func lineSnap(v float32) float32 {
 	if v > 0 && v < 1 {
-		return 1, true
+		return 1
 	}
-	return float32(math.Floor(float64(v))), true
+	return float32(math.Floor(float64(v)))
 }
 
 func borderStyle(r *reader) (BorderStyle, bool) {

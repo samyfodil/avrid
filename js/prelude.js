@@ -3097,8 +3097,7 @@ class Element extends Node {
 	}
 	get clientLeft() { return Math.round(h.clientEdges(ref(this))[0]); }
 	get clientTop() { return Math.round(h.clientEdges(ref(this))[1]); }
-	// No style zooms: the zoom property is not applied.
-	get currentCSSZoom() { return 1; }
+	get currentCSSZoom() { return h.cssZoom(ref(this)); }
 	get scrollWidth() { if (viewportOf(this)) return h.viewportSize()[2]; const s = h.scrollBox(ref(this)); return s ? s[4] : Math.round(h.client(ref(this))[2]); }
 	get scrollHeight() { if (viewportOf(this)) return h.viewportSize()[3]; const s = h.scrollBox(ref(this)); return s ? s[5] : Math.round(h.client(ref(this))[3]); }
 	get scrollTop() { if (viewportOf(this)) return h.scroll(true)[1]; const s = h.scrollBox(ref(this)); return s ? s[1] : 0; }
@@ -4504,11 +4503,18 @@ const htmlClassOf = name => {
 	for (const p of ['wrap', 'dirName']) str(['TextArea'], p);
 	// A video loads no data: its natural size is 0 by 0, as at HAVE_NOTHING.
 	on(['Video'], { get videoWidth() {}, get videoHeight() {} });
+	// HTMLImageElement::width: its content box's, unzoomed and rounded, if
+	// it has a box; else its attribute's, else its natural size.
 	for (const p of ['width', 'height'])
 		Object.defineProperty(C('Image').prototype, p, accessors({
 			get [p]() {
-				const v = this.getAttribute(p);
-				return v === null ? this.getBoundingClientRect()[p] : parseInt(v, 10) || 0;
+				if (this.isConnected) {
+					const v = parseFloat(getComputedStyle(this)[p]);
+					if (v === v) return Math.round(v);
+				}
+				const v = parseInt(this.getAttribute(p), 10);
+				if (v >= 0) return v;
+				return p === 'width' ? this.naturalWidth : this.naturalHeight;
 			},
 			set [p](v) { this.setAttribute(p, String(v >>> 0)); },
 		}));

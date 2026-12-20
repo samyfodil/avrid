@@ -13,12 +13,20 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		return // cells take hints from their table's attributes
 	}
 	attr := func(name string) ([]byte, bool) { return d.Attr(n, name) }
+	// Their lengths are zoomed, as the properties' are.
+	z := s.ZoomFactor()
+	zpx := func(px float32, pct bool) float32 {
+		if pct {
+			return px
+		}
+		return px * z
+	}
 	if d.NS(n) == dom.NSSVG {
 		if t == dom.TagSvg {
 			// An outer <svg>'s width and height map to the properties.
 			if v, ok := attr("width"); ok {
 				if px, pct, ok := svgLength(v); ok {
-					s.Width = px
+					s.Width = zpx(px, pct)
 					s.Flags &^= PctWidth | FitContent
 					if pct {
 						s.Flags |= PctWidth
@@ -27,7 +35,7 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 			}
 			if v, ok := attr("height"); ok {
 				if px, pct, ok := svgLength(v); ok {
-					s.Height = px
+					s.Height = zpx(px, pct)
 					s.Flags &^= PctHeight
 					if pct {
 						s.Flags |= PctHeight
@@ -61,7 +69,7 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 	width := func(nonzero bool) {
 		if v, ok := attr("width"); ok {
 			if px, pct, ok := dimension(v); ok && (!nonzero || px > 0) {
-				s.Width = px
+				s.Width = zpx(px, pct)
 				s.Flags &^= PctWidth | FitContent
 				if pct {
 					s.Flags |= PctWidth
@@ -72,7 +80,7 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 	height := func(nonzero, pctOK bool) {
 		if v, ok := attr("height"); ok {
 			if px, pct, ok := dimension(v); ok && (pctOK || !pct) && (!nonzero || px > 0) {
-				s.Height = px
+				s.Height = zpx(px, pct)
 				s.Flags &^= PctHeight
 				if pct {
 					s.Flags |= PctHeight
@@ -129,12 +137,12 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		height(false, true)
 		if v, ok := attr("hspace"); ok {
 			if px, pct, ok := dimension(v); ok && !pct {
-				s.Margin[Left], s.Margin[Right] = px, px
+				s.Margin[Left], s.Margin[Right] = px*z, px*z
 			}
 		}
 		if v, ok := attr("vspace"); ok {
 			if px, pct, ok := dimension(v); ok && !pct {
-				s.Margin[Top], s.Margin[Bottom] = px, px
+				s.Margin[Top], s.Margin[Bottom] = px*z, px*z
 			}
 		}
 		if v, ok := attr("align"); ok {
@@ -165,7 +173,7 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 			if v, ok := attr(name); ok {
 				if px, pct, ok := dimension(v); ok && !pct {
 					for _, i := range sides {
-						s.Margin[i] = px
+						s.Margin[i] = px * z
 					}
 				}
 			}
@@ -204,11 +212,12 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 			if table := ancestorTable(d, n); table != 0 {
 				if v, ok := d.Attr(table, "cellpadding"); ok {
 					if px, ok := nonNegative(v); ok {
+						px *= z
 						s.Pad = [4]float32{px, px, px, px}
 					}
 				}
 				if px, ok := tableBorder(d, table); ok && px > 0 {
-					s.SetBorder(1, BorderInset)
+					s.SetBorder(lineSnap(z), BorderInset)
 				}
 			}
 		}
@@ -220,10 +229,11 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		width(true)
 		height(false, true)
 		if px, ok := tableBorder(d, n); ok && px > 0 {
-			s.SetBorder(px, BorderOutset)
+			s.SetBorder(lineSnap(px*z), BorderOutset)
 		}
 		if v, ok := attr("cellspacing"); ok {
 			if px, ok := nonNegative(v); ok {
+				px *= z
 				s.Spacing = [2]float32{px, px}
 			}
 		}
@@ -277,7 +287,7 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 				if px == 1 {
 					s.Border[Bottom] = 0
 				} else if px > 1 {
-					s.Height = px - 2
+					s.Height = (px - 2) * z
 				}
 			}
 		}
@@ -290,7 +300,7 @@ func hints(d *dom.Document, n dom.Ref, t dom.Tag, s *Style, ps *Style, cs *count
 		if v, ok := attr("size"); ok {
 			if k, ok := legacyFontSize(v); ok {
 				// Blink maps it to a keyword, x-small to xxx-large.
-				s.Size = keywordSizes[0][k]
+				s.Size = keywordSizes[0][k] * z
 				s.FontBits = s.FontBits&^(FontAbsSize|fontKeyword) | uint8(k+1)<<FontKeywordShift
 			}
 		}

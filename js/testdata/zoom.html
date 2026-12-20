@@ -1,0 +1,51 @@
+<!doctype html><meta charset=utf-8>
+<style>
+html { overflow: hidden }
+body { margin: 4px; font: 10px sans-serif; line-height: 12px }
+#a { zoom: 2; width: 50px; height: 20px; margin: 3px; padding: 1px 2px; border: 1.5px solid; font-size: 12px;
+     transform: translate(10px, 4px); box-shadow: 1px 2px 3px red; text-shadow: 1px 1px 2px blue; overflow: hidden }
+#a b { display: block; width: 80px; height: 30px }
+#p { zoom: 2 }
+#c { zoom: 1.5; width: 10px; height: 1em; letter-spacing: 1px }
+#d { zoom: inherit; width: 2rem; height: 5vw }
+#e { zoom: 50%; border: thin solid; width: 20px }
+#f { zoom: 0 }
+#g { zoom: -1 }
+#h { zoom: 10px }
+#i { zoom: 2; text-shadow: inherit }
+#k { zoom: 2; border: medium solid; outline: 1px solid; outline-offset: 2px }
+</style>
+<div id=a><b>x</b></div>
+<div id=p style="text-shadow: 1px 2px red; line-height: 10px"><div id=c>c</div><div id=d>d</div><div id=i>i</div></div>
+<div id=e>e</div><div id=f>f</div><div id=g>g</div><div id=h>h</div><div id=k>k</div>
+<img id=m src=zoomdot.png style="zoom:3">
+<div style="width:100px;margin-left:5px;border-left:3px solid;padding-left:2px;font-size:12px"><div id=r
+  style="zoom:2;font-size:inherit;width:inherit;margin-left:inherit;border-left:inherit;padding-left:inherit">r</div></div>
+<script>
+onload = () => {
+  const out = [];
+  const cs = (e, ...ps) => ps.map(p => getComputedStyle(e)[p]).join(',');
+  const geo = e => {
+    const r = e.getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height, e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight,
+      e.clientWidth, e.clientHeight, e.clientLeft, e.clientTop, e.scrollWidth, e.scrollHeight].join(',');
+  };
+  const a = document.getElementById('a');
+  out.push('a:' + geo(a));
+  out.push('a:' + cs(a, 'width', 'height', 'marginTop', 'paddingLeft', 'borderTopWidth', 'fontSize', 'lineHeight', 'zoom'));
+  out.push('a:' + cs(a, 'transform', 'boxShadow', 'textShadow'));
+  for (const id of 'cdiefghk') {
+    const e = document.getElementById(id);
+    out.push(id + ':' + geo(e));
+    out.push(id + ':' + cs(e, 'zoom', 'width', 'height', 'fontSize', 'lineHeight', 'borderTopWidth', 'letterSpacing', 'textShadow'));
+  }
+  const k = document.getElementById('k');
+  out.push('k:' + cs(k, 'outlineWidth', 'outlineOffset'));
+  const m = document.getElementById('m');
+  out.push('m:' + [m.width, m.height, m.naturalWidth, m.naturalHeight].join(',') + ',' + geo(m));
+  const r = document.getElementById('r');
+  out.push('r:' + cs(r, 'fontSize', 'width', 'marginLeft', 'borderLeftWidth', 'paddingLeft') + ',' + geo(r));
+  out.push('z:' + ['a', 'c', 'd', 'e', 'f', 'm'].map(id => document.getElementById(id).currentCSSZoom).join(',') + ',' + document.body.currentCSSZoom);
+  window.result = out.join('\n');
+};
+</script>

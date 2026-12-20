@@ -149,6 +149,7 @@ type counter struct {
 // Passes over an element's declarations.
 const (
 	passCustom = iota // custom properties
+	passZoom          // zoom, which every length is computed in
 	passEarly         // font-size and what em and currentColor depend on
 	passLine          // line-height, which lh is relative to
 	passLate          // everything
@@ -157,6 +158,8 @@ const (
 // inPass reports whether property p is applied in pass.
 func inPass(pass int, p Prop) bool {
 	switch pass {
+	case passZoom:
+		return p == pZoom
 	case passEarly:
 		return early(p)
 	case passLine:
@@ -225,10 +228,16 @@ type computer struct {
 	// dropped), and their intern table. outX is kept at initialExt between
 	// elements.
 	outX, uaSnapX, earlyX, tmpX Ext
-	xtable                      pagemem.Vec[pagemem.Ref]
-	xcount                      int
-	bloom                       pagemem.Vec[uint32]
-	copied                      bool // the element matched is the original of a <use> copy
+	// zoomS and zoomX take an element's zoom. zoomSheets is set when the
+	// author's sheets declare zoom, and zoomInline when the element's
+	// style attribute does; else no element has a zoom of its own.
+	zoomS                  Style
+	zoomX                  Ext
+	zoomSheets, zoomInline bool
+	xtable                 pagemem.Vec[pagemem.Ref]
+	xcount                 int
+	bloom                  pagemem.Vec[uint32]
+	copied                 bool // the element matched is the original of a <use> copy
 
 	mc        *MatchCache
 	subject   dom.Ref // the element match is matching
@@ -502,6 +511,7 @@ func (k *Computer) Compute(d *dom.Document, a, scratch *pagemem.Arena, env Env) 
 	if c.author != nil && c.author.Properties.Len() > 0 {
 		c.register(c.author)
 	}
+	c.zoomSheets = declaresZoom(c.author)
 	if c.author != nil {
 		c.author.Finish()
 		c.auM = css.Matcher{Doc: d, Mem: c.author.Mem, Sel: c.author.Sels.Slice(), Focus: c.uaM.Focus, Shadow: true}
@@ -1061,8 +1071,8 @@ func (c *computer) element(n dom.Ref, pref pagemem.Ref, f *frame) (ref pagemem.R
 			c.subst.Truncate(0)
 			c.cascade(n, ps, css.PseudoElementNone, f)
 		}
-		c.rem = s.Size
-		c.root = c.app.rootUnits(s)
+		c.rem = s.Size / s.ZoomFactor()
+		c.root = c.app.rootUnits(s).zoomed(1 / s.ZoomFactor())
 		if c.keptRoot != nil && *c.keptRoot != c.rootEnv() {
 			// The styles cached may have read what changed.
 			c.cache = pagemem.MakeVec[cacheEntry](c.tabs, c.cache.Len())
@@ -2037,12 +2047,16 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	// its early declarations are applied again in it.
 	// So do its vi and vb lengths in its writing mode.
 	scheme, wm := ps.Scheme, ps.Writing
+	pz := ps.ZoomFactor()
+	zoom := c.zoomOf(n, ps, pseudo)
 	for range 3 {
 		c.early = inherit(ps)
 		c.early.Deco = 0
 		c.early.Scheme = scheme
 		c.early.Writing = wm
+		rezoom(&c.early, zoom, pz)
 		c.app = applier{s: &c.early, ps: ps, x: &c.earlyX, last: &c.lastExact, arena: c.arena, progs: &c.progs, blobs: &c.blobs, rem: c.rem, vw: c.env.Width, vh: c.env.Height, families: c.env.Families, builtin: c.env.Builtin, cs: &c.cs, page: c.page}
+		a.zoom, a.pzoom = zoom, pz
 		a.cqUsed, a.lhUsed = &c.cqUsed, &c.lhUsed
 		a.inheritExact(c.mem, ps.X(c.mem))
 		if root {
@@ -2050,7 +2064,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		}
 		a.root = c.root
 		if c.lhOn {
-			a.plh = lineHeight(ps, a.units(ps.Face, ps.Gen))
+			a.plh = lineHeight(ps, a.units(ps.Face, ps.Gen)) * zoom / pz
 			a.standIn(ps.Face)
 		}
 		c.containerUnits(n, a)
@@ -2068,7 +2082,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	}
 	s := &c.early
 	if a.sizeMath {
-		s.Size = min(ps.Size*mathScale(ps.MathDepth, s.MathDepth, a.units(ps.Face, ps.Gen)), maxFontSize)
+		s.Size = min(ps.Size*zoom/pz*mathScale(ps.MathDepth, s.MathDepth, a.units(ps.Face, ps.Gen)), maxFontSize)
 		a.standIn(ps.Face)
 	}
 	// Unless sized by an absolute length, text in the monospace family
@@ -2084,7 +2098,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 			if m {
 				mi = 1
 			}
-			s.Size = keywordSizes[mi][k-1]
+			s.Size = keywordSizes[mi][k-1] * zoom
 		case m && !pm:
 			s.Size = float32(s.Size*13) / 16
 		case !m && pm:
@@ -2103,6 +2117,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	}
 	size, color := s.Size, s.Color
 	*out = inherit(ps)
+	rezoom(out, zoom, pz)
 	out.Deco = 0
 	out.Size, out.Color, out.Scheme = size, color, s.Scheme
 	if pseudo == css.PseudoMarker && ps.Flags&ListInside == 0 {
@@ -2123,7 +2138,19 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	}
 	a.late, a.em, a.color, a.face, a.gen = true, size, color, s.Face, s.Gen
 	a.rtl, a.wm = s.RTL(), s.Writing
+	if zoom != pz {
+		out.TextShadow = a.zoomShadows(out.TextShadow, zoom/pz)
+	}
+	if zoom != 1 {
+		// The initial medium widths, zoomed, as Blink converts them.
+		w := lineSnap(3 * zoom)
+		out.Border = [4]float32{w, w, w, w}
+		c.outX.OutlineWidth, c.outX.RuleWidth = w, w
+	}
 	c.run(passLate, n, pseudo, a)
+	if zoom != 1 && !a.xset {
+		c.outX.OutlineWidth, c.outX.RuleWidth = initialExt.OutlineWidth, initialExt.RuleWidth
+	}
 	native := false
 	if pseudo == css.PseudoElementNone && !c.outX.NoAppearance && c.nativeControl(n) &&
 		out.Background == c.uaSnap.Background && out.BgImage == c.uaSnap.BgImage &&
@@ -2290,6 +2317,125 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		}
 		out.Ext = c.internExt(&c.outX)
 		c.outX = initialExt
+	}
+}
+
+// zoomOf is the effective zoom of element n, or of its pseudo-element
+// pseudo, whose parent's style is ps: ps's times its own zoom.
+func (c *computer) zoomOf(n dom.Ref, ps *Style, pseudo uint8) float32 {
+	if !c.zoomSheets && !c.zoomInline {
+		return ps.ZoomFactor()
+	}
+	c.zoomS = inherit(ps)
+	c.zoomX.Zoom = 0
+	c.app = applier{s: &c.zoomS, ps: ps, x: &c.zoomX, last: &c.lastExact, arena: c.arena, progs: &c.progs, blobs: &c.blobs, rem: c.rem, vw: c.env.Width, vh: c.env.Height, families: c.env.Families, builtin: c.env.Builtin, cs: &c.cs, page: c.page}
+	a := &c.app
+	a.zoom, a.pzoom = ps.Zoom, ps.Zoom
+	a.cqUsed, a.lhUsed = &c.cqUsed, &c.lhUsed
+	a.root = c.root
+	c.run(passZoom, n, pseudo, a)
+	z := ps.ZoomFactor()
+	if a.xset && c.zoomX.Zoom != 0 {
+		z *= c.zoomX.Zoom
+	}
+	return z
+}
+
+// declaresZoom reports whether sheet sh declares zoom anywhere.
+func declaresZoom(sh *css.Sheet) bool {
+	if sh == nil {
+		return false
+	}
+	for _, d := range sh.Decls.Slice() {
+		if Prop(d.Prop) == pZoom {
+			return true
+		}
+	}
+	return false
+}
+
+// rezoom has style s, inherited from a parent of effective zoom pz, take
+// effective zoom z: its inherited lengths, computed in pz, are scaled to
+// z, as Blink scales them when the zoom changes.
+func rezoom(s *Style, z, pz float32) {
+	if z == 1 {
+		s.Zoom = 0
+	} else {
+		s.Zoom = z
+	}
+	if z == pz {
+		return
+	}
+	f := z / pz
+	s.Size *= f
+	if s.Flags&LineHeightPx != 0 {
+		s.LineHeight *= f
+	}
+	s.TextIndent *= f
+	s.Shift *= f
+	s.Spacing[0], s.Spacing[1] = s.Spacing[0]*f, s.Spacing[1]*f
+	if s.Underline == UnderlineLength {
+		s.UnderlineOffset *= f
+	}
+	s.LetterSpacing *= f
+	s.WordSpacing *= f
+}
+
+// rezoomProp scales longhand q, inherited explicitly across a change of
+// zoom, by f into the element's zoom, as rezoom does the inherited ones:
+// those Blink's css_properties.json5 marks affected_by_zoom.
+func (a *applier) rezoomProp(q Prop, f float32) {
+	s := a.s
+	size := func(slot int, v *float32, pct uint32) {
+		if a.x.CalcSet&(1<<slot) != 0 {
+			a.ext().Calc[slot][0] *= f
+			return
+		}
+		if *v > 0 && s.Flags&pct == 0 && a.x.SizeFn[slot] == 0 && a.x.SizeKw[slot] == 0 {
+			*v *= f
+		}
+	}
+	switch q {
+	case pFontSize:
+		s.Size *= f
+	case pBorderTopWidth, pBorderRightWidth, pBorderBottomWidth, pBorderLeftWidth:
+		i := q - pBorderTopWidth
+		s.Border[i] = lineSnap(s.Border[i] * f)
+	case pTop, pRight, pBottom, pLeft:
+		i := q - pTop
+		if s.Flags&((AutoTop|PctTop)<<i) == 0 {
+			s.Inset[i] *= f
+		}
+	case pWidth:
+		size(SlotWidth, &s.Width, PctWidth|FitContent)
+	case pHeight:
+		size(SlotHeight, &s.Height, PctHeight)
+	case pMinWidth:
+		size(SlotMinWidth, &s.MinWidth, PctMinWidth|AutoMinWidth)
+	case pMaxWidth:
+		size(SlotMaxWidth, &s.MaxWidth, PctMaxWidth)
+	case pMinHeight:
+		size(SlotMinHeight, &s.MinHeight, AutoMinHeight)
+	case pMaxHeight:
+		size(SlotMaxHeight, &s.MaxHeight, 0)
+	case pLineHeight:
+		if s.Flags&LineHeightPx != 0 {
+			s.LineHeight *= f
+		}
+	case pTextIndent:
+		s.TextIndent *= f
+	case pBorderSpacing:
+		s.Spacing[0], s.Spacing[1] = s.Spacing[0]*f, s.Spacing[1]*f
+	case pTextUnderlineOffset:
+		if s.Underline == UnderlineLength {
+			s.UnderlineOffset *= f
+		}
+	case pLetterSpacing:
+		s.LetterSpacing *= f
+	case pWordSpacing:
+		s.WordSpacing *= f
+	case pTextShadow:
+		s.TextShadow = a.zoomShadows(s.TextShadow, f)
 	}
 }
 
@@ -2689,6 +2835,10 @@ func (c *computer) applyDecl(pass int, mem *pagemem.Memory, dc *css.Decl, origin
 	switch pass {
 	case passCustom:
 		return
+	case passZoom:
+		if p != pZoom {
+			return
+		}
 	case passEarly, passLine:
 		if !inPass(pass, p) && !isAnimProp(p) {
 			return
@@ -2787,6 +2937,9 @@ func (c *computer) copyFrom(q Prop, a *applier, src *Style, srcX *Ext) {
 	if copyExt(q, a.x, srcX) {
 		a.xset = true
 	}
+	if src == a.ps && a.zoom != a.pzoom && a.pzoom != 0 {
+		a.rezoomProp(q, a.zoom/a.pzoom)
+	}
 	switch q {
 	case pFontKerning, pFontVariantLigatures, pFontFeatureSettings:
 		a.setFontVariants(a.s.Caps, a.x.Paint.Ligatures, a.x.Paint.Kerning, a.x.Paint.Features)
@@ -2799,6 +2952,7 @@ func (c *computer) copyFrom(q Prop, a *applier, src *Style, srcX *Ext) {
 // into c.inline.
 func (c *computer) inlineDecls(n dom.Ref) {
 	c.inline.Truncate(0)
+	c.zoomInline = false
 	c.toks.Truncate(0)
 	d := c.doc
 	attrs := d.Attrs(n)
@@ -2807,6 +2961,9 @@ func (c *computer) inlineDecls(n dom.Ref) {
 		if at.NS == dom.NSNone && string(d.AttrName(at)) == "style" {
 			css.Tokenize(c.scratch, at.Value, at.ValueLen, &c.toks)
 			css.ParseDecls(Props, c.mem, c.toks.Ref(), uint32(c.toks.Len()), &c.inline)
+			for _, dc := range c.inline.Slice() {
+				c.zoomInline = c.zoomInline || Prop(dc.Prop) == pZoom
+			}
 			return
 		}
 	}

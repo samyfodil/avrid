@@ -292,10 +292,10 @@ func (c *computed) value(prop string) string {
 		return c.margin(side)
 	}
 	if side, ok := sideOf(prop, "padding-", ""); ok {
-		return px(c.given(4+side, c.pad(side)))
+		return c.px(c.given(4+side, c.pad(side)))
 	}
 	if side, ok := sideOf(prop, "border-", "-width"); ok {
-		return px(s.Border[side])
+		return c.px(s.Border[side])
 	}
 	if side, ok := sideOf(prop, "border-", "-style"); ok {
 		return borderStyles[s.SideStyle[side]]
@@ -403,7 +403,7 @@ func (c *computed) value(prop string) string {
 			if v == style.ClipAuto {
 				b.WriteString("auto")
 			} else {
-				b.WriteString(px(v))
+				b.WriteString(c.px(v))
 			}
 		}
 		b.WriteString(")")
@@ -414,7 +414,7 @@ func (c *computed) value(prop string) string {
 		}
 		return strconv.Itoa(int(s.ZIndex))
 	case "font-size":
-		return px(s.Size)
+		return c.px(s.Size)
 	case "font-weight":
 		return strconv.Itoa(int(s.Weight))
 	case "font-style":
@@ -445,11 +445,11 @@ func (c *computed) value(prop string) string {
 		case s.LineHeight == 0:
 			return "normal"
 		case s.Flags&style.LineHeightPx != 0:
-			return px(s.LineHeight)
+			return c.px(s.LineHeight)
 		case c.values:
 			return num(s.LineHeight)
 		}
-		return px(s.LineHeight * s.Size)
+		return c.px(s.LineHeight * s.Size)
 	case "text-align":
 		v := [...]string{"start", "left", "center", "right", "end", "justify"}[min(s.Align&style.AlignText, style.AlignJustify)]
 		if s.Align&style.AlignWebkit != 0 {
@@ -521,17 +521,17 @@ func (c *computed) value(prop string) string {
 		if s.LetterSpacing == 0 {
 			return "normal"
 		}
-		return px(s.LetterSpacing)
+		return c.px(s.LetterSpacing)
 	case "word-spacing":
-		return px(s.WordSpacing)
+		return c.px(s.WordSpacing)
 	case "text-indent":
 		if s.IndentPct != 0 {
 			if s.TextIndent == 0 {
 				return num(s.IndentPct) + "%"
 			}
-			return "calc(" + num(s.IndentPct) + "% + " + px(s.TextIndent) + ")"
+			return "calc(" + num(s.IndentPct) + "% + " + c.px(s.TextIndent) + ")"
 		}
-		return px(s.TextIndent)
+		return c.px(s.TextIndent)
 	case "cursor":
 		return style.Cursors[x.Paint.Cursor]
 	case "pointer-events":
@@ -933,7 +933,7 @@ func (c *computed) margin(side int) string {
 		return c.setLength(s.Margin[side], false, style.SlotMargin+side)
 	}
 	if !auto {
-		return px(c.given(side, c.slot(s.Margin[side], style.SlotMargin+side)))
+		return c.px(c.given(side, c.slot(s.Margin[side], style.SlotMargin+side)))
 	}
 	if side == style.Top || side == style.Bottom || !s.Display.BlockLevel() || s.Float != style.FloatNone {
 		return "0px"
@@ -950,10 +950,10 @@ func (c *computed) margin(side int) string {
 	ps := style.Of(p.p.doc, p.ref())
 	left := float32(px0) + ps.Border[style.Left] + ps.Pad[style.Left]
 	if side == style.Left {
-		return px(x - left)
+		return c.px(x - left)
 	}
 	right := float32(px0+pw) - ps.Border[style.Right] - ps.Pad[style.Right]
-	return px(right - x - w)
+	return c.px(right - x - w)
 }
 
 // inset is top, right, bottom or left: for a positioned box, where it is
@@ -996,13 +996,13 @@ func (c *computed) inset(side int) string {
 		if relative(side) {
 			v = unit(v)
 		}
-		return px(v)
+		return c.px(v)
 	}
 	if o := side ^ 2; s.Position == style.PosRelative && s.Flags&(style.AutoTop<<o) == 0 {
 		if inline && relative(o) {
 			return "auto"
 		}
-		return px(-c.insetPx(o))
+		return c.px(-c.insetPx(o))
 	}
 	if s.Position == style.PosRelative {
 		return "0px"
@@ -1091,13 +1091,13 @@ func (c *computed) placed(side int) string {
 	m := s.Margin
 	switch side {
 	case style.Top:
-		return px(y - m[style.Top] - cy)
+		return c.px(y - m[style.Top] - cy)
 	case style.Bottom:
-		return px(cy + ch - y - h - m[style.Bottom])
+		return c.px(cy + ch - y - h - m[style.Bottom])
 	case style.Left:
-		return px(x - m[style.Left] - cx)
+		return c.px(x - m[style.Left] - cx)
 	}
-	return px(cx + cw - x - w - m[style.Right])
+	return c.px(cx + cw - x - w - m[style.Right])
 }
 
 // setLength is length v, or the calc() in slot i, as it is set: a
@@ -1106,14 +1106,14 @@ func (c *computed) placed(side int) string {
 func (c *computed) setLength(v float32, pct bool, slot int) string {
 	if c.s.Flags&style.Calc != 0 && c.x.CalcSet&(1<<slot) != 0 {
 		if c.x.Prog[slot] != 0 {
-			return px(c.x.CalcAt(c.n.p.mem, slot, 0))
+			return c.px(c.x.CalcAt(c.n.p.mem, slot, 0))
 		}
-		return lengthPct(c.x.Calc[slot][0], c.x.Calc[slot][1], false)
+		return c.lengthPct(c.x.Calc[slot][0], c.x.Calc[slot][1], false)
 	}
 	if pct {
-		return lengthPct(0, v, true)
+		return c.lengthPct(0, v, true)
 	}
-	return px(v)
+	return c.px(v)
 }
 
 // length is a min or max size that layout doesn't resolve.
@@ -1123,11 +1123,11 @@ func (c *computed) length(v float32, pct bool, slot int) string {
 		if c.x.Prog[slot] == 0 && c.x.Calc[slot][0] == 0 {
 			return num(c.x.Calc[slot][1]) + "%"
 		}
-		return px(c.x.CalcAt(c.n.p.mem, slot, c.cbWidth()))
+		return c.px(c.x.CalcAt(c.n.p.mem, slot, c.cbWidth()))
 	case pct:
 		return num(v) + "%"
 	}
-	return px(v)
+	return c.px(v)
 }
 
 // replaced are the elements whose width and height apply inline.
@@ -1147,7 +1147,7 @@ func (c *computed) size(height bool) string {
 		// an inline box that is not replaced, Chrome gives the size set.
 		switch {
 		case v != style.Auto && v >= 0 && !pct:
-			return px(v)
+			return c.px(v)
 		case pct:
 			return num(v) + "%"
 		}
@@ -1161,7 +1161,7 @@ func (c *computed) size(height bool) string {
 	if s.Flags&style.BorderBox == 0 {
 		v -= s.Border[a] + s.Border[b] + c.rawPad(a) + c.rawPad(b)
 	}
-	return px(float32(math.Round(float64(max(v, 0))*64) / 64))
+	return c.px(float32(math.Round(float64(max(v, 0))*64) / 64))
 }
 
 func (c *computed) transform() string {
@@ -1184,6 +1184,9 @@ func (c *computed) transform() string {
 	_, _, w, h, _ := c.box()
 	l := x.Linear
 	e, f := x.ListMove(c.n.p.mem, w, h)
+	if z := c.s.ZoomFactor(); z != 1 {
+		e, f = e/z, f/z
+	}
 	return "matrix(" + num(l[0]) + ", " + num(l[1]) + ", " + num(l[2]) + ", " + num(l[3]) + ", " + num(e) + ", " + num(f) + ")"
 }
 
@@ -1196,3 +1199,12 @@ func num[F float32 | float64](v F) string {
 }
 
 func px(v float32) string { return num(v) + "px" }
+
+// px is length v, computed zoomed, as getComputedStyle gives it: divided
+// by the element's effective zoom, as Blink's ZoomAdjustedPixelValue.
+func (c *computed) px(v float32) string {
+	if z := c.s.ZoomFactor(); z != 1 {
+		v /= z
+	}
+	return px(v)
+}

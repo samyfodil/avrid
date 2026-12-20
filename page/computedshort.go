@@ -497,5 +497,5 @@ func (c *computed) staticInset(side int) string {
 	if s.Flags&(style.PctTop<<side) != 0 {
 		return num(s.Inset[side]) + "%"
 	}
-	return px(unit(s.Inset[side]))
+	return c.px(unit(s.Inset[side]))
 }

@@ -665,6 +665,17 @@ type Style struct {
 	// Decos is the list of the decorations drawn across the box's text
 	// (see Decorations); 0: none.
 	Decos pagemem.Ref
+	// Zoom is the effective zoom: the product of the zoom of the element
+	// and of its ancestors, 0 for 1. Lengths are computed zoomed by it.
+	Zoom float32
+}
+
+// ZoomFactor is s's effective zoom.
+func (s *Style) ZoomFactor() float32 {
+	if s.Zoom == 0 {
+		return 1
+	}
+	return s.Zoom
 }
 
 // Decoration is a text decoration a decorating box draws across the text
@@ -731,6 +742,7 @@ const (
 // copied and hashed several times per element, stays small. Records are
 // interned like styles.
 type Ext struct {
+	Zoom float32    // zoom, 0 for normal
 	Clip [4]float32 // clip: rect() offsets from the border box's top left, or ClipAuto
 	// Given is the margins, then the paddings, in px as given where Margin
 	// or Pad holds them cut to a 64th of a pixel, else 0.
@@ -2099,7 +2111,7 @@ func inherit(p *Style) Style {
 		Face: p.Face, Gen: p.Gen, MoreFaces: p.MoreFaces, FontBits: p.FontBits, Align: p.Align, AlignLast: p.AlignLast, WhiteSpace: p.WhiteSpace, Deco: p.Deco, Size: p.Size,
 		LineHeight: p.LineHeight, Color: p.Color, List: p.List, ListImage: p.ListImage, TextIndent: p.TextIndent, IndentPct: p.IndentPct,
 		Shift: p.Shift, Spacing: p.Spacing, Underline: p.Underline, UnderlineOffset: p.UnderlineOffset, Decos: p.Decos, Flags: p.Flags & (Hidden | LineHeightPx | ListInside | Collapse | CaptionBottom),
-		Weight: p.Weight, Writing: p.Writing, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
+		Weight: p.Weight, Writing: p.Writing, Zoom: p.Zoom, LetterSpacing: p.LetterSpacing, WordSpacing: p.WordSpacing,
 		TextTransform: p.TextTransform, TextShadow: p.TextShadow, TextFill: p.TextFill, Family: p.Family, Scheme: p.Scheme,
 		Math: p.Math & (MathCompact | MathShiftCompact), MathDepth: p.MathDepth, PlainEdit: p.PlainEdit, Caps: p.Caps, FontFeat: p.FontFeat,
 		OverflowWrap: p.OverflowWrap, WordBreak: p.WordBreak,

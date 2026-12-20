@@ -129,14 +129,18 @@ type lengths struct {
 	// sink, if not nil, gets exact as a color is read.
 	sink            *exactColor
 	em, rem, vw, vh float32
-	vertical        bool // vi and vb are the viewport's height and width
-	cqw, cqh        float32
-	cqUsed          *bool   // set when a container unit is read
-	ex, ch, cap     float32 // the font's, in ems; 0 for half an em
-	ic              float32 // the font's, in ems; 0 for an em
-	lh              float32 // the line height, px
-	lhUsed          *bool   // set when lh is read
-	root            rootUnits
+	// zoom is the effective zoom absolute and viewport lengths are
+	// multiplied by, 0 for 1; em, rem and the other font-relative units
+	// are zoomed already.
+	zoom        float32
+	vertical    bool // vi and vb are the viewport's height and width
+	cqw, cqh    float32
+	cqUsed      *bool   // set when a container unit is read
+	ex, ch, cap float32 // the font's, in ems; 0 for half an em
+	ic          float32 // the font's, in ems; 0 for an em
+	lh          float32 // the line height, px
+	lhUsed      *bool   // set when lh is read
+	root        rootUnits
 	// stood and rootStood are set when the font-relative units of the
 	// element's font or the root's are read, those of a generic family
 	// standing in for its web font's.
@@ -183,6 +187,28 @@ func (l *lengths) icPx() float64 {
 }
 
 func (l *lengths) unit(u []byte) (float64, bool) {
+	f, ok := l.unitRaw(u)
+	if ok && l.zoom != 0 && l.zoom != 1 && !zoomedUnit(u) {
+		f *= float64(l.zoom)
+	}
+	return f, ok
+}
+
+// zoomedUnit reports whether unit u is font-relative, its px zoomed with
+// the font already.
+func zoomedUnit(u []byte) bool {
+	var b [8]byte
+	if len(u) > len(b) {
+		return false
+	}
+	switch string(lowerBytes(b[:], u)) {
+	case "em", "rem", "ex", "ch", "cap", "ic", "rex", "rch", "rcap", "ric", "lh", "rlh":
+		return true
+	}
+	return false
+}
+
+func (l *lengths) unitRaw(u []byte) (float64, bool) {
 	var b [8]byte
 	if len(u) > len(b) {
 		return 0, false

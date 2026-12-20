@@ -106,7 +106,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		case s.Flex&style.FlexPctBasis != 0:
 			return num(x.Basis) + "%", true
 		}
-		return px(x.Basis), true
+		return c.px(x.Basis), true
 	case "row-gap", "column-gap":
 		i, v, pct := 0, x.ColumnGap, s.Flex&style.FlexPctColumnGap != 0
 		if prop == "row-gap" {
@@ -118,7 +118,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		case pct:
 			return num(v) + "%", true
 		}
-		return px(v), true
+		return c.px(v), true
 	case "gap":
 		r, _ := c.more("row-gap")
 		col, _ := c.more("column-gap")
@@ -155,8 +155,8 @@ func (c *computed) more1(prop string) (string, bool) {
 	case "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius":
 		i := map[string]int{"border-top-left-radius": 0, "border-top-right-radius": 1, "border-bottom-right-radius": 2,
 			"border-bottom-left-radius": 3}[prop]
-		h := lengthPct(x.Radius[i][0], x.RadiusPct[i][0], false)
-		v := lengthPct(x.Radius[i][1], x.RadiusPct[i][1], false)
+		h := c.lengthPct(x.Radius[i][0], x.RadiusPct[i][0], false)
+		v := c.lengthPct(x.Radius[i][1], x.RadiusPct[i][1], false)
 		if h == v {
 			return h, true
 		}
@@ -171,9 +171,9 @@ func (c *computed) more1(prop string) (string, bool) {
 		if x.OutlineStyle == style.BorderNone {
 			return "0px", true
 		}
-		return px(x.OutlineWidth), true
+		return c.px(x.OutlineWidth), true
 	case "outline-offset":
-		return px(x.OutlineOffset), true
+		return c.px(x.OutlineOffset), true
 	case "outline-color":
 		if x.OutlineColor == 0 {
 			return c.current(0), true
@@ -185,7 +185,7 @@ func (c *computed) more1(prop string) (string, bool) {
 		if !x.FitPosSet {
 			return "50% 50%", true
 		}
-		return position(x.FitPos, x.FitPosPct, x.FitPosFlags), true
+		return c.position(x.FitPos, x.FitPosPct, x.FitPosFlags), true
 	case "aspect-ratio":
 		wh := x.RatioWH
 		if wh == [2]float32{} {
@@ -198,29 +198,29 @@ func (c *computed) more1(prop string) (string, bool) {
 		return v, true
 	case "transform-origin":
 		if c.values {
-			v := lengthPct(x.Origin[0], x.OriginPct[0], x.OriginPcts&1 != 0) + " " + lengthPct(x.Origin[1], x.OriginPct[1], x.OriginPcts&2 != 0)
+			v := c.lengthPct(x.Origin[0], x.OriginPct[0], x.OriginPcts&1 != 0) + " " + c.lengthPct(x.Origin[1], x.OriginPct[1], x.OriginPcts&2 != 0)
 			if x.OriginZ != 0 {
-				v += " " + px(x.OriginZ)
+				v += " " + c.px(x.OriginZ)
 			}
 			return v, true
 		}
 		_, _, w, h, _ := c.box()
-		v := px(x.Origin[0]+x.OriginPct[0]*w/100) + " " + px(x.Origin[1]+x.OriginPct[1]*h/100)
+		v := c.px(x.Origin[0]+x.OriginPct[0]*w/100) + " " + c.px(x.Origin[1]+x.OriginPct[1]*h/100)
 		if x.OriginZ != 0 {
-			v += " " + px(x.OriginZ)
+			v += " " + c.px(x.OriginZ)
 		}
 		return v, true
 	case "perspective-origin":
 		if c.values {
-			return lengthPct(x.PerspOrigin[0], x.PerspOriginPct[0], x.OriginPcts&4 != 0) + " " + lengthPct(x.PerspOrigin[1], x.PerspOriginPct[1], x.OriginPcts&8 != 0), true
+			return c.lengthPct(x.PerspOrigin[0], x.PerspOriginPct[0], x.OriginPcts&4 != 0) + " " + c.lengthPct(x.PerspOrigin[1], x.PerspOriginPct[1], x.OriginPcts&8 != 0), true
 		}
 		_, _, w, h, _ := c.box()
-		return px(x.PerspOrigin[0]+x.PerspOriginPct[0]*w/100) + " " + px(x.PerspOrigin[1]+x.PerspOriginPct[1]*h/100), true
+		return c.px(x.PerspOrigin[0]+x.PerspOriginPct[0]*w/100) + " " + c.px(x.PerspOrigin[1]+x.PerspOriginPct[1]*h/100), true
 	case "perspective":
 		if x.Persp == 0 {
 			return "none", true
 		}
-		return px(x.Persp), true
+		return c.px(x.Persp), true
 	case "backface-visibility":
 		if x.Space&style.BackfaceHidden != 0 {
 			return "hidden", true
@@ -269,14 +269,14 @@ func (c *computed) more1(prop string) (string, bool) {
 		if x.ColumnWidth == style.Auto {
 			return "auto", true
 		}
-		return px(x.ColumnWidth), true
+		return c.px(x.ColumnWidth), true
 	case "column-rule-style":
 		return borderStyles[x.RuleStyle], true
 	case "column-rule-width":
 		if x.RuleStyle == style.BorderNone {
 			return "0px", true
 		}
-		return px(x.RuleWidth), true
+		return c.px(x.RuleWidth), true
 	case "column-rule-color":
 		return c.current(x.RuleColor), true
 	case "column-span":
@@ -304,11 +304,11 @@ func (c *computed) more1(prop string) (string, bool) {
 	case "content-visibility":
 		return [...]string{"visible", "auto", "hidden"}[x.ContentVis], true
 	case "contain-intrinsic-width", "contain-intrinsic-inline-size":
-		return intrinsicSize(x, 0), true
+		return c.intrinsicSize(x, 0), true
 	case "contain-intrinsic-height", "contain-intrinsic-block-size":
-		return intrinsicSize(x, 1), true
+		return c.intrinsicSize(x, 1), true
 	case "contain-intrinsic-size":
-		w, h := intrinsicSize(x, 0), intrinsicSize(x, 1)
+		w, h := c.intrinsicSize(x, 0), c.intrinsicSize(x, 1)
 		if w == h {
 			return w, true
 		}
@@ -353,9 +353,9 @@ func (c *computed) more1(prop string) (string, bool) {
 		return [...]string{"horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"}[s.Writing&style.WritingMode], true
 	case "border-spacing":
 		if s.Spacing[0] == s.Spacing[1] {
-			return px(s.Spacing[0]), true
+			return c.px(s.Spacing[0]), true
 		}
-		return px(s.Spacing[0]) + " " + px(s.Spacing[1]), true
+		return c.px(s.Spacing[0]) + " " + c.px(s.Spacing[1]), true
 	case "text-decoration-line":
 		return decoLines(x.DecoOwn), true
 	case "text-decoration-style":
@@ -377,11 +377,11 @@ func (c *computed) more1(prop string) (string, bool) {
 		case style.DecoFromFont:
 			return "from-font", true
 		}
-		return px(x.DecoThick), true
+		return c.px(x.DecoThick), true
 	case "text-underline-offset":
 		switch s.Underline {
 		case style.UnderlineLength:
-			return px(s.UnderlineOffset), true
+			return c.px(s.UnderlineOffset), true
 		case style.UnderlinePct:
 			return num(s.UnderlineOffset) + "%", true
 		}
@@ -397,7 +397,7 @@ func (c *computed) more1(prop string) (string, bool) {
 			i = 1
 		}
 		axis := func(it style.BgItem) string {
-			return lengthPct(it.Pos[i], it.Pct[i], it.Flags&(style.BgPosLenX<<i) == 0)
+			return c.lengthPct(it.Pos[i], it.Pct[i], it.Flags&(style.BgPosLenX<<i) == 0)
 		}
 		if strings.HasPrefix(prop, "mask-") {
 			return c.maskLayers(0, axis), true
@@ -408,12 +408,12 @@ func (c *computed) more1(prop string) (string, bool) {
 			return "none", true
 		}
 		b := &x.BorderImage
-		return c.images(b.Source) + " " + borderImagePart(b, "slice") + " / " + borderImagePart(b, "width") +
-			" / " + borderImagePart(b, "outset") + " " + borderImagePart(b, "repeat"), true
+		return c.images(b.Source) + " " + c.borderImagePart(b, "slice") + " / " + c.borderImagePart(b, "width") +
+			" / " + c.borderImagePart(b, "outset") + " " + c.borderImagePart(b, "repeat"), true
 	case "border-image-source":
 		return c.images(x.BorderImage.Source), true
 	case "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat":
-		return borderImagePart(&x.BorderImage, prop[len("border-image-"):]), true
+		return c.borderImagePart(&x.BorderImage, prop[len("border-image-"):]), true
 	case "overscroll-behavior-x", "overscroll-behavior-y", "overscroll-behavior-inline", "overscroll-behavior-block":
 		i := 0
 		if strings.HasSuffix(prop, "-y") || strings.HasSuffix(prop, "-block") {
@@ -424,19 +424,19 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		return [...]string{"auto", "contain", "none"}[x.Overscroll[i]], true
 	case "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left":
-		return px(x.ScrollMargin[sideIndex(prop)]), true
+		return c.px(x.ScrollMargin[sideIndex(prop)]), true
 	case "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left":
 		i := sideIndex(prop)
 		if x.ScrollPadSet&(1<<i) == 0 {
 			return "auto", true
 		}
-		return lengthPct(x.ScrollPad[i], x.ScrollPadPct[i], false), true
+		return c.lengthPct(x.ScrollPad[i], x.ScrollPadPct[i], false), true
 	case "mask-position":
 		return c.maskLayers(0, func(it style.BgItem) string {
-			return position(it.Pos, it.Pct, it.Flags)
+			return c.position(it.Pos, it.Pct, it.Flags)
 		}), true
 	case "mask-size":
-		return c.maskLayers(1, func(it style.BgItem) string { return bgSize(it.Flags, it.Size, it.SizePct) }), true
+		return c.maskLayers(1, func(it style.BgItem) string { return c.bgSize(it.Flags, it.Size, it.SizePct) }), true
 	case "mask-repeat":
 		return c.maskLayers(2, func(it style.BgItem) string { return repeat(it.Flags) }), true
 	case "mask-origin":
@@ -515,16 +515,16 @@ func (c *computed) more1(prop string) (string, bool) {
 		return "border-box", true
 	case "background-position":
 		return c.bgLayers(0, func(it style.BgItem) string {
-			return position(it.Pos, it.Pct, it.Flags)
+			return c.position(it.Pos, it.Pct, it.Flags)
 		}), true
 	case "background-size":
-		return c.bgLayers(1, func(it style.BgItem) string { return bgSize(it.Flags, it.Size, it.SizePct) }), true
+		return c.bgLayers(1, func(it style.BgItem) string { return c.bgSize(it.Flags, it.Size, it.SizePct) }), true
 	case "fill":
 		return c.paint(x.Paint.Fill, x.Paint.FillServer), true
 	case "stroke":
 		return c.paint(x.Paint.Stroke, x.Paint.StrokeServer), true
 	case "stroke-width":
-		return px(x.Paint.StrokeWidth), true
+		return c.px(x.Paint.StrokeWidth), true
 	case "fill-opacity":
 		return num(x.Paint.FillOpacity), true
 	case "stroke-opacity":
@@ -582,12 +582,12 @@ func (c *computed) more1(prop string) (string, bool) {
 			}
 			return "", false
 		}
-		v := lengthPct(x.Move[0], x.MovePct[0], false)
-		if y := lengthPct(x.Move[1], x.MovePct[1], false); y != "0px" || x.MoveZ != 0 {
+		v := c.lengthPct(x.Move[0], x.MovePct[0], false)
+		if y := c.lengthPct(x.Move[1], x.MovePct[1], false); y != "0px" || x.MoveZ != 0 {
 			v += " " + y
 		}
 		if x.MoveZ != 0 {
-			v += " " + px(x.MoveZ)
+			v += " " + c.px(x.MoveZ)
 		}
 		return v, true
 	case "rotate":
@@ -721,13 +721,18 @@ func (c *computed) more1(prop string) (string, bool) {
 		}
 		v := make([]string, len(d))
 		for i, l := range d {
-			v[i] = px(l)
+			v[i] = c.px(l)
 		}
 		return strings.Join(v, ", "), true
 	case "stroke-dashoffset":
-		return px(x.Paint.DashOffset), true
+		return c.px(x.Paint.DashOffset), true
 	case "math-depth":
 		return strconv.Itoa(int(s.MathDepth)), true
+	case "zoom":
+		if x.Zoom == 0 {
+			return "1", true
+		}
+		return num(x.Zoom), true
 	case "math-style":
 		if s.Math&style.MathCompact != 0 {
 			return "compact", true
@@ -841,9 +846,9 @@ func (c *computed) shadows(ref pagemem.Ref, spread bool) string {
 	}
 	v := make([]string, len(sh))
 	for i, d := range sh {
-		v[i] = c.color(d.Color) + " " + px(d.X) + " " + px(d.Y) + " " + px(d.Blur)
+		v[i] = c.color(d.Color) + " " + c.px(d.X) + " " + c.px(d.Y) + " " + c.px(d.Blur)
 		if spread {
-			v[i] += " " + px(d.Spread)
+			v[i] += " " + c.px(d.Spread)
 		}
 		if d.Inset != 0 {
 			v[i] += " inset"
@@ -862,11 +867,11 @@ func (c *computed) filters(ref pagemem.Ref) string {
 	for _, f := range ops {
 		switch f.Kind {
 		case style.FilterBlur:
-			v = append(v, "blur("+px(f.A)+")")
+			v = append(v, "blur("+c.px(f.A)+")")
 		case style.FilterHueRotate:
 			v = append(v, "hue-rotate("+num(f.A)+"deg)")
 		case style.FilterDropShadow:
-			v = append(v, "drop-shadow("+c.color(f.Color)+" "+px(f.X)+" "+px(f.Y)+" "+px(f.A)+")")
+			v = append(v, "drop-shadow("+c.color(f.Color)+" "+c.px(f.X)+" "+c.px(f.Y)+" "+c.px(f.A)+")")
 		case style.FilterURL, style.FilterSVG:
 			return ""
 		default:
@@ -913,7 +918,7 @@ func repeat(f uint32) string {
 	return k[0] + " " + k[1]
 }
 
-func bgSize(f uint32, v, pct [2]float32) string {
+func (c *computed) bgSize(f uint32, v, pct [2]float32) string {
 	switch {
 	case f&style.BgCover != 0:
 		return "cover"
@@ -923,11 +928,11 @@ func bgSize(f uint32, v, pct [2]float32) string {
 	axis := func(pxBit, pctBit uint32, i int) string {
 		switch {
 		case f&pctBit != 0 && f&pxBit != 0:
-			return lengthPct(v[i], pct[i], true)
+			return c.lengthPct(v[i], pct[i], true)
 		case f&pctBit != 0:
 			return num(pct[i]) + "%"
 		case f&pxBit != 0:
-			return px(v[i])
+			return c.px(v[i])
 		}
 		return "auto"
 	}
@@ -960,7 +965,7 @@ var unmodeled = map[string]string{
 	"text-underline-position": "auto", "timeline-scope": "none",
 	"view-timeline-axis": "block", "view-timeline-inset": "auto", "view-timeline-name": "none",
 	"view-transition-class": "none", "view-transition-group": "normal", "view-transition-name": "none",
-	"zoom": "1", "hyphens": "manual", "tab-size": "8",
+	"hyphens": "manual", "tab-size": "8",
 	"text-overflow": "clip", "touch-action": "auto", "text-rendering": "auto", "text-decoration-skip-ink": "auto",
 	"font-synthesis-weight": "auto", "font-synthesis-style": "auto", "font-synthesis-small-caps": "auto",
 	"offset-path": "none", "offset-distance": "0px", "offset-position": "normal", "offset-rotate": "auto 0deg",
@@ -972,10 +977,10 @@ var unmodeled = map[string]string{
 
 // intrinsicSize is contain-intrinsic-width (axis 0) or -height as Chrome
 // computes it, content-visibility: auto adding auto.
-func intrinsicSize(x *style.Ext, axis int) string {
+func (c *computed) intrinsicSize(x *style.Ext, axis int) string {
 	v := "none"
 	if x.Intrinsic[axis] != style.Auto {
-		v = px(x.Intrinsic[axis])
+		v = c.px(x.Intrinsic[axis])
 	}
 	if x.IntrinsicAuto>>axis&1 != 0 || x.ContentVis == style.CVAuto {
 		v = "auto " + v
@@ -995,13 +1000,13 @@ func sideIndex(prop string) int {
 
 // position is a background, mask or object position as Blink prints it:
 // an axis given as a length alone in px, else as a percentage.
-func position(pos, pct [2]float32, flags uint32) string {
-	return lengthPct(pos[0], pct[0], flags&style.BgPosLenX == 0) + " " + lengthPct(pos[1], pct[1], flags&style.BgPosLenY == 0)
+func (c *computed) position(pos, pct [2]float32, flags uint32) string {
+	return c.lengthPct(pos[0], pct[0], flags&style.BgPosLenX == 0) + " " + c.lengthPct(pos[1], pct[1], flags&style.BgPosLenY == 0)
 }
 
 // borderImagePart is border-image longhand border-image-<name>'s value in
 // b, but for the source.
-func borderImagePart(b *style.BorderImage, name string) string {
+func (c *computed) borderImagePart(b *style.BorderImage, name string) string {
 	var v [4]string
 	for i := range v {
 		bit := uint8(1) << i
@@ -1015,13 +1020,13 @@ func borderImagePart(b *style.BorderImage, name string) string {
 		case name == "width" && b.WidthNum&bit != 0:
 			v[i] = num(b.Width[i])
 		case name == "width" && b.WidthHasPct&bit != 0 && b.WidthPct[i] == 0 && b.Width[i] != 0:
-			v[i] = "calc(0% + " + px(b.Width[i]) + ")"
+			v[i] = "calc(0% + " + c.px(b.Width[i]) + ")"
 		case name == "width":
-			v[i] = lengthPct(b.Width[i], b.WidthPct[i], b.WidthHasPct&bit != 0)
+			v[i] = c.lengthPct(b.Width[i], b.WidthPct[i], b.WidthHasPct&bit != 0)
 		case b.OutsetNum&bit != 0:
 			v[i] = num(b.Outset[i])
 		default:
-			v[i] = px(b.Outset[i])
+			v[i] = c.px(b.Outset[i])
 		}
 	}
 	switch name {

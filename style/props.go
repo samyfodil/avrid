@@ -270,6 +270,7 @@ const (
 	pWordBreak
 	pMixBlendMode
 	pBackgroundBlendMode
+	pZoom
 
 	numLonghands
 )
@@ -406,7 +407,7 @@ var propNames = map[string]Prop{
 	"text-wrap-mode": pTextWrapMode, "text-wrap-style": pTextWrapStyle, "text-wrap": pTextWrap, "white-space-collapse": pWhiteSpaceCollapse,
 	"overflow-wrap": pOverflowWrap, "word-wrap": pOverflowWrap, "word-break": pWordBreak, "-epub-word-break": pWordBreak,
 	"writing-mode": pWritingMode, "-webkit-writing-mode": pWritingMode, "text-orientation": pTextOrientation, "-webkit-text-orientation": pTextOrientation,
-	"math-style": pMathStyle, "math-shift": pMathShift, "math-depth": pMathDepth,
+	"math-style": pMathStyle, "math-shift": pMathShift, "math-depth": pMathDepth, "zoom": pZoom,
 	"cursor": pCursor, "pointer-events": pPointerEvents, "interactivity": pInteractivity,
 	"user-select": pUserSelect, "-webkit-user-select": pUserSelect, "flex-direction": pFlexDirection, "flex-wrap": pFlexWrap,
 	"aspect-ratio": pAspectRatio, "object-fit": pObjectFit, "object-position": pObjectPosition, "flex-grow": pFlexGrow, "flex-shrink": pFlexShrink, "flex-basis": pFlexBasis, "order": pOrder,
@@ -767,6 +768,9 @@ func calcSlot(p Prop) (int, bool) {
 // from src to dst, and reports whether it has one.
 func copyExt(p Prop, dst, src *Ext) bool {
 	switch {
+	case p == pZoom:
+		dst.Zoom = src.Zoom
+		return true
 	case p >= pScrollMarginTop && p <= pScrollMarginLeft:
 		i := p - pScrollMarginTop
 		dst.ScrollMargin[i] = src.ScrollMargin[i]

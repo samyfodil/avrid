@@ -3324,6 +3324,14 @@ func TestFirstLineStyle(t *testing.T) { chromePage(t, "firstlinestyle") }
 // layout gave it, its lines wrapped in the text area's content box.
 func TestPlaceholderSize(t *testing.T) { chromePage(t, "placeholdersize") }
 
+// TestZoom: CSS zoom as Chrome gives it to script: computed lengths,
+// shadows and transforms in unzoomed px, offset, client and scroll sizes
+// divided by the effective zoom, getBoundingClientRect in rendered px, zoom
+// itself computed as the element's own value, inherit compounding it,
+// zero, negative and px values computing to 1, and the values Blink marks
+// affected_by_zoom rescaled when inherited explicitly, the others not.
+func TestZoom(t *testing.T) { chromePage(t, "zoom") }
+
 // TestFieldSelectionAway: a focused text field reads its selection as
 // none at its start while the document's selection is elsewhere, and its
 // own once the selection is set in it or it is focused again, as Chrome's

@@ -3,6 +3,7 @@ package js
 import (
 	"bytes"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -564,15 +565,24 @@ func (r *Runtime) host() wjs.Value {
 			return val(nil), nil
 		}
 		sx, sy := n.DocumentScroll()
-		return array(val(b.Left), val(b.Top), val(b.W), val(b.H), val(b.ScrollW), val(b.ScrollH),
+		// The DOM reads the box's sizes and offsets unzoomed.
+		z := n.CSSZoom()
+		un := func(v int) float64 { return float64(v) / z }
+		round := func(v int) float64 { return math.Round(un(v)) }
+		return array(val(un(b.Left)), val(un(b.Top)), val(round(b.W)), val(round(b.H)), val(round(b.ScrollW)), val(round(b.ScrollH)),
 			val(float64(b.X)-sx), val(float64(b.Y)-sy)), nil
+	})
+	set("cssZoom", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return val(node(c, 0).CSSZoom()), nil
 	})
 	set("scrollIntoView", func(c wjs.FunctionCall) (wjs.Value, error) {
 		node(c, 0).ScrollIntoView(page.ScrollAlign(num(c, 1)), page.ScrollAlign(num(c, 2)))
 		return undef, nil
 	})
 	set("scrollBoxTo", func(c wjs.FunctionCall) (wjs.Value, error) {
-		node(c, 0).ScrollBoxTo(num(c, 1), num(c, 2))
+		n := node(c, 0)
+		z := n.CSSZoom()
+		n.ScrollBoxTo(num(c, 1)*z, num(c, 2)*z)
 		return undef, nil
 	})
 	set("viewportSize", func(wjs.FunctionCall) (wjs.Value, error) {

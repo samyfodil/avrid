@@ -196,30 +196,34 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 	case dom.TagSelect:
 		lh = e.menuLineHeight(s)
 	}
+	// Natural sizes are zoomed, as the lengths in s are.
+	z := s.ZoomFactor()
 	switch d.Tag(n) {
 	case dom.TagInput:
 		switch typ := style.InputType(d, n); typ {
 		case "checkbox", "radio":
 			if !s.X(e.mem).NoAppearance {
-				w, h = 13, 13
+				w, h = 13*z, 13*z
 			}
 		case "submit", "reset", "button":
 			// Its label is a text, as wide as its glyphs rounded up to
 			// a 64th.
 			w, h = ceil64(e.measure(e.cased(e.label(n, typ), s), s)), lh
 		case "color":
-			w, h = 44, 23
+			// html.css sizes its border box 50px by 27px.
+			w, h = max(50*z-hExtra(s), 0), max(27*z-vExtra(s), 0)
 		case "date", "time", "datetime-local", "month", "week":
 			w, h = e.dateSize(n, typ, s, lh)
 		case "range":
 			// The track of the author's, if any, sets its height, with
 			// its margins.
-			w, h = 129, 16
+			w, h = 129*z, 16*z
 			if g := SliderIn(e.mem, s, [4]float32{0, 0, w, 0}); g.track != nil {
 				h = max(g.Track[3]+g.track.Margin[style.Top]+g.track.Margin[style.Bottom], 0)
 			}
 		case "image":
 			w, h = e.imageSize(n, s, cw)
+			w, h = w*z, h*z
 		case "file":
 			// LayoutFileUploadControl's default: 34 zeros wide.
 			w = float32(math.Ceil(float64(34 * e.measure([]byte("0"), s))))
@@ -245,7 +249,8 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		} else if s.X(e.mem).NoAppearance {
 			w, h = float32(math.Ceil(float64(mx))), lh
 		} else {
-			w, h = float32(math.Ceil(float64(mx)))+20, lh+2
+			start, end, top := menuPads(z)
+			w, h = float32(math.Ceil(float64(mx)))+start+end, lh+2*top
 		}
 	case dom.TagTextarea:
 		// It has room for the scroll bars it may show, a vertical one
@@ -267,9 +272,10 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 	case dom.TagProgress:
 		w, h = lu(10*s.Size), lu(s.Size)
 	case dom.TagAudio:
-		w, h = 300, 54
+		w, h = 300*z, 54*z
 	case dom.TagImg:
 		w, h = e.imageSize(n, s, cw)
+		w, h = w*z, h*z
 	case dom.TagObject, dom.TagEmbed:
 		switch e.objectKind(n) {
 		case objectImage:
@@ -279,15 +285,17 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		default:
 			w, h = 300, 150
 		}
+		w, h = w*z, h*z
 	case dom.TagCanvas:
-		w, h = float32(e.attrInt(n, "width", 300)), float32(e.attrInt(n, "height", 150))
+		w, h = float32(e.attrInt(n, "width", 300))*z, float32(e.attrInt(n, "height", 150))*z
 	case dom.TagVideo:
 		w, h = 300, 150
 		if _, img := e.loaded(n); img != nil {
 			w, h = float32(img.W), float32(img.H)
 		}
+		w, h = w*z, h*z
 	default:
-		w, h = 300, 150
+		w, h = 300*z, 150*z
 	}
 	// Size containment takes away an image's or a document's natural
 	// size and ratio.
@@ -580,17 +588,22 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 				on := d.Checked(n)
 				p := e.palette(n, s)
 				// Chrome's native theme draws in the largest square
-				// centered in the box.
+				// centered in the box, which ThemePainterDefault cuts to
+				// whole unzoomed pixels and scales by the zoom.
+				z := s.ZoomFactor()
 				bw, bh := float32(math.Round(float64(cw))), float32(math.Round(float64(ch)))
+				if z != 1 {
+					bw, bh = float32(int(bw/z)), float32(int(bh/z))
+				}
 				size := min(bw, bh)
-				x, y := cx+(bw-size)/2, cy+(bh-size)/2
+				x, y := cx+(bw-size)/2*z, cy+(bh-size)/2*z
 				switch {
 				case size <= 2:
-					e.controlPath(p.edge, 0, 0, func() { e.svgRoundRect(x, y, size, size, 0, 0) })
+					e.controlPath(p.edge, 0, 0, func() { e.svgRoundRect(x, y, size*z, size*z, 0, 0) })
 				case typ == "checkbox":
-					e.checkbox(x, y, size, on, &p)
+					e.checkbox(x, y, size, z, on, &p)
 				default:
-					e.radio(x, y, size, on, &p)
+					e.radio(x, y, size, z, on, &p)
 				}
 			}
 			e.decorate(s, bg, x0, y0, bw, bh)
@@ -614,9 +627,12 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 				}
 				c = 0xff000000 | rgb>>16 | rgb&0xff00 | (rgb&0xff)<<16
 			}
-			e.rect(cx+2, cy+4, cw-4, ch-8, swatchEdge)
-			e.rect(cx+3, cy+5, cw-6, ch-10, c)
-			return w, h, cy + ch - 4 // the swatch's bottom
+			// The swatch's wrapper pads it 4px by 2px; its edge is 1px.
+			z := s.ZoomFactor()
+			px, py, sb := 2*z, 4*z, float32(max(math.Floor(float64(z)), 1))
+			e.rect(cx+px, cy+py, cw-2*px, ch-2*py, swatchEdge)
+			e.rect(cx+px+sb, cy+py+sb, cw-2*px-2*sb, ch-2*py-2*sb, c)
+			return w, h, cy + ch - py // the swatch's bottom
 		case "range":
 			e.themed = !none
 			e.decorate(s, bg, x0, y0, bw, bh)
@@ -668,7 +684,7 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			}
 			top := b - fl.btnAsc
 			slot := e.list.add(CmdRect, 0, 0, 0, 0, face, 0)
-			e.native(k, st, dark, 0, slot, snap(cx), snap(top), snap(cx+fl.btnW), snap(top+fl.btnH))
+			e.native(k, st, dark, 0, slot, snap(cx), snap(top), snap(cx+fl.btnW), snap(top+fl.btnH), s.ZoomFactor())
 			e.text(fileButton, &fl.btn, cx+8, b)
 			e.text(fileNone, s, cx+fl.btnW+4, b)
 			e.list.clip = saved
@@ -831,13 +847,15 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 		}
 		// Blink clips it to the inner box, which the arrow pads 1+15px
 		// at its end, through the glyphs it reaches.
+		z := s.ZoomFactor()
+		start, end, _ := menuPads(z)
 		saved := e.list.clip
 		k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
-		k.X, k.Y = snap(cx+4), snap(cy)
-		k.W, k.H = max(snap(cx+cw-16)-k.X, 0), max(snap(cy+ch)-k.Y, 0)
-		e.text(text, s, cx+4, b)
+		k.X, k.Y = snap(cx+start), snap(cy)
+		k.W, k.H = max(snap(cx+cw-end)-k.X, 0), max(snap(cy+ch)-k.Y, 0)
+		e.text(text, s, cx+start, b)
 		e.list.clip = saved
-		e.chevron(x0, y0, bw, bh, s.Border[style.Right], s.Color)
+		e.chevron(x0, y0, bw, bh, s.Border[style.Right], z, s.Color)
 		return w, h, b
 	case dom.TagTextarea:
 		start := uint32(e.list.Cmds.Len())
@@ -1017,16 +1035,20 @@ func (e *engine) editing(n dom.Ref) bool {
 // look, in state st, into the border box [x0, x1)×[y0, y1): its background
 // (the reserved slot bg) and a 1px edge whose corner pixels are left out,
 // Chrome's 2px rounding at this size, in border color border if k has
-// NativeEdge and it is not hovered or pressed.
-func (e *engine) native(k uint8, st ctlState, dark bool, border uint32, bg int, x0, y0, x1, y1 int32) {
+// NativeEdge and it is not hovered or pressed. At zoom z the edge is
+// floor(z) wide and the rounding floor(2z), each at least 1px, as
+// NativeTheme::AdjustBorderWidthByZoom has them.
+func (e *engine) native(k uint8, st ctlState, dark bool, border uint32, bg int, x0, y0, x1, y1 int32, z float32) {
 	if bg >= 0 && e.focus != 0 && !e.dry {
 		e.natives.Push(uint32(bg))
 	}
+	bw, r := int32(max(math.Floor(float64(z)), 1)), int32(max(math.Floor(float64(2*z)), 1))
 	if bg >= 0 {
 		c := e.list.Cmds.At(bg)
-		c.X, c.Y, c.W, c.H = x0+1, y0+1, max(x1-x0-2, 0), max(y1-y0-2, 0)
+		c.X, c.Y, c.W, c.H = x0+bw, y0+bw, max(x1-x0-2*bw, 0), max(y1-y0-2*bw, 0)
 	}
-	if k&(style.NativeButton|style.NativeEdge) == 0 && k&style.NativeDisabled != 0 && !dark && x1-x0 >= 6 && y1-y0 >= 6 {
+	cb := r + bw
+	if k&(style.NativeButton|style.NativeEdge) == 0 && k&style.NativeDisabled != 0 && !dark && x1-x0 >= 6 && y1-y0 >= 6 && cb == 3 {
 		e.disabledField(bg, x0, y0, x1, y1)
 		return
 	}
@@ -1047,7 +1069,7 @@ func (e *engine) native(k uint8, st ctlState, dark bool, border uint32, bg int, 
 	case k&style.NativeButton != 0 && dark:
 		c = buttonFace[1][st]
 	}
-	if k&style.NativeButton != 0 && x1-x0 >= 6 && y1-y0 >= 6 {
+	if k&style.NativeButton != 0 && x1-x0 >= 2*cb && y1-y0 >= 2*cb {
 		// NativeThemeBase::PaintButton fills the face and strokes the edge
 		// as antialiased rounded rectangles half a pixel in: straight
 		// between their corners, which are drawn on their own so that the
@@ -1070,23 +1092,29 @@ func (e *engine) native(k uint8, st ctlState, dark bool, border uint32, bg int, 
 			corner, cornerEdge = []uint32{lightenLayer, disabledFill}, disabledGray
 			if bg >= 0 {
 				b := e.list.Cmds.At(bg)
-				b.X, b.Y, b.W, b.H = x0+3, y0+1, x1-x0-6, y1-y0-2
-				e.list.add(CmdRect, x0+1, y0+3, 2, y1-y0-6, face, 0)
-				e.list.add(CmdRect, x1-3, y0+3, 2, y1-y0-6, face, 0)
+				b.X, b.Y, b.W, b.H = x0+cb, y0+bw, x1-x0-2*cb, y1-y0-2*bw
+				e.list.add(CmdRect, x0+bw, y0+cb, cb-bw, y1-y0-2*cb, face, 0)
+				e.list.add(CmdRect, x1-cb, y0+cb, cb-bw, y1-y0-2*cb, face, 0)
 			}
 		}
-		e.list.add(CmdRect, x0+3, y0, x1-x0-6, 1, c, 0)
-		e.list.add(CmdRect, x0+3, y1-1, x1-x0-6, 1, c, 0)
-		e.list.add(CmdRect, x0, y0+3, 1, y1-y0-6, c, 0)
-		e.list.add(CmdRect, x1-1, y0+3, 1, y1-y0-6, c, 0)
-		x, y, w, h := float32(x0)+0.5, float32(y0)+0.5, float32(x1-x0-1), float32(y1-y0-1)
-		for _, q := range [4][2]int32{{x0, y0}, {x1 - 3, y0}, {x0, y1 - 3}, {x1 - 3, y1 - 3}} {
-			b := [4]float32{float32(q[0]), float32(q[1]), float32(q[0] + 3), float32(q[1] + 3)}
+		e.list.add(CmdRect, x0+cb, y0, x1-x0-2*cb, bw, c, 0)
+		e.list.add(CmdRect, x0+cb, y1-bw, x1-x0-2*cb, bw, c, 0)
+		e.list.add(CmdRect, x0, y0+cb, bw, y1-y0-2*cb, c, 0)
+		e.list.add(CmdRect, x1-bw, y0+cb, bw, y1-y0-2*cb, c, 0)
+		in := float32(bw) / 2
+		x, y, w, h := float32(x0)+in, float32(y0)+in, float32(x1-x0-bw), float32(y1-y0-bw)
+		rf := float32(r)
+		for _, q := range [4][2]int32{{x0, y0}, {x1 - cb, y0}, {x0, y1 - cb}, {x1 - cb, y1 - cb}} {
+			b := [4]float32{float32(q[0]), float32(q[1]), float32(q[0] + cb), float32(q[1] + cb)}
 			for _, f := range corner {
-				e.controlPathIn(f, 0, 0, b, func() { e.svgRoundRect(x, y, w, h, 2, 2) })
+				e.controlPathIn(f, 0, 0, b, func() { e.svgRoundRect(x, y, w, h, rf, rf) })
 			}
-			e.controlPathIn(cornerEdge, 1, 0, b, func() { e.svgRoundRect(x, y, w, h, 2, 2) })
+			e.controlPathIn(cornerEdge, float32(bw), 0, b, func() { e.svgRoundRect(x, y, w, h, rf, rf) })
 		}
+		return
+	}
+	if cb != 3 {
+		e.roundEdge(x0, y0, x1, y1, bw, r, c)
 		return
 	}
 	e.edge(x0, y0, x1, y1, c)
@@ -1137,6 +1165,50 @@ func (e *engine) disabledField(bg int, x0, y0, x1, y1 int32) {
 	e.edge(x0, y0, x1, y1, disabledGray)
 }
 
+// roundEdge is the frame bw wide of [x0, x1)×[y0, y1) with corners r
+// round, as Skia strokes a rounded rectangle bw/2 in without antialiasing:
+// the pixels whose centers the stroke covers.
+func (e *engine) roundEdge(x0, y0, x1, y1, bw, r int32, c uint32) {
+	cb := r + bw
+	if x1-x0 < 2*cb || y1-y0 < 2*cb {
+		e.edge(x0, y0, x1, y1, c)
+		return
+	}
+	e.list.add(CmdRect, x0+cb, y0, x1-x0-2*cb, bw, c, 0)
+	e.list.add(CmdRect, x0+cb, y1-bw, x1-x0-2*cb, bw, c, 0)
+	e.list.add(CmdRect, x0, y0+cb, bw, y1-y0-2*cb, c, 0)
+	e.list.add(CmdRect, x1-bw, y0+cb, bw, y1-y0-2*cb, c, 0)
+	half := float64(bw) / 2
+	o := half + float64(r)
+	outer, inner := float64(r)+half, float64(r)-half
+	in := func(i, j int32) bool {
+		px, py := float64(i)+0.5, float64(j)+0.5
+		if px >= o || py >= o {
+			return px < float64(bw) || py < float64(bw)
+		}
+		d := math.Hypot(o-px, o-py)
+		return d <= outer && (inner <= 0 && (px < float64(bw) || py < float64(bw)) || inner > 0 && d >= inner)
+	}
+	for j := range cb {
+		for i := int32(0); i < cb; {
+			if !in(i, j) {
+				i++
+				continue
+			}
+			k := i
+			for k < cb && in(k, j) {
+				k++
+			}
+			n := k - i
+			e.list.add(CmdRect, x0+i, y0+j, n, 1, c, 0)
+			e.list.add(CmdRect, x1-k, y0+j, n, 1, c, 0)
+			e.list.add(CmdRect, x0+i, y1-1-j, n, 1, c, 0)
+			e.list.add(CmdRect, x1-k, y1-1-j, n, 1, c, 0)
+			i = k
+		}
+	}
+}
+
 // edge is a 1px frame without its corner pixels.
 func (e *engine) edge(x0, y0, x1, y1 int32, c uint32) {
 	if x1-x0 < 3 || y1-y0 < 3 {
@@ -1148,44 +1220,48 @@ func (e *engine) edge(x0, y0, x1, y1 int32, c uint32) {
 	e.list.add(CmdRect, x1-1, y0+1, 1, y1-y0-2, c, 0)
 }
 
-// checkbox draws a checkbox, size px square at (x, y), as Chrome's native
-// theme does: a rounded square filled with the accent, over the background
-// of the scheme its marks are drawn in, and a check mark stroked across
-// it, or else white inside a 1px gray edge.
-func (e *engine) checkbox(x, y, size float32, on bool, p *palette) {
-	const r = 2
+// checkbox draws a checkbox, size unzoomed px square at (x, y) scaled by
+// z, as Chrome's native theme does: a rounded square filled with the
+// accent, over the background of the scheme its marks are drawn in, and a
+// check mark stroked across it, or else white inside a 1px gray edge.
+func (e *engine) checkbox(x, y, size, z float32, on bool, p *palette) {
+	r := 2 * z
 	back := p.box
 	if on {
 		back = p.gap
 	}
-	e.controlBack(x, y, size, r, p.lighten, back)
+	e.controlBack(x, y, size*z, r, 0.2*z, p.lighten, back)
 	if !on {
-		e.controlPath(p.edge, 1, 0, func() { e.svgRoundRect(x+0.5, y+0.5, size-1, size-1, r, r) })
+		e.controlPath(p.edge, z, 0, func() { e.svgRoundRect(x+0.5*z, y+0.5*z, (size-1)*z, (size-1)*z, r, r) })
 		return
 	}
-	at := func(v, k float64) float32 { return float32(float64(v) + float64(float64(size)*k)) }
-	e.controlPath(p.accent, 0, 0, func() { e.svgRoundRect(x, y, size, size, r, r) })
-	e.controlPath(p.on, float32(float64(size)*0.16), 0, func() {
+	at := func(v, k float64) float32 { return float32(float64(v) + float64(float64(size)*k)*float64(z)) }
+	e.controlPath(p.accent, 0, 0, func() { e.svgRoundRect(x, y, size*z, size*z, r, r) })
+	e.controlPath(p.on, float32(float64(size)*0.16*float64(z)), 0, func() {
 		e.svgMove(font.Point{X: at(float64(x), 0.2), Y: at(float64(y), 0.5)})
 		e.svgLine(font.Point{X: at(float64(x), 0.4), Y: at(float64(y), 0.7)})
 		e.svgLine(font.Point{X: at(float64(x), 0.8), Y: at(float64(y), 0.2)})
 	})
 }
 
-// radio draws a radio button, size px across at (x, y), as Chrome's
-// native theme does: a circle with a 1px edge, the accent's when checked,
-// and then a dot of the accent inset a fifth of its size.
-func (e *engine) radio(x, y, size float32, on bool, p *palette) {
-	r := size / 2
+// radio draws a radio button, size unzoomed px across at (x, y) scaled by
+// z, as Chrome's native theme does: a circle with a 1px edge, the
+// accent's when checked, and then a dot of the accent inset a fifth of its
+// size.
+func (e *engine) radio(x, y, size, z float32, on bool, p *palette) {
+	r := size / 2 * z
 	fill, edge := p.box, p.edge
 	if on {
 		fill, edge = p.gap, p.accent
 	}
-	e.controlBack(x, y, size, r, p.lighten, fill)
-	e.controlPath(edge, 1, 0, func() { e.svgRoundRect(x+0.5, y+0.5, size-1, size-1, r-0.5, r-0.5) })
+	e.controlBack(x, y, size*z, r, 0.2*z, p.lighten, fill)
+	e.controlPath(edge, z, 0, func() {
+		e.svgRoundRect(x+0.5*z, y+0.5*z, (size-1)*z, (size-1)*z, r-0.5*z, r-0.5*z)
+	})
 	if on {
 		in := float32(float64(size) * 0.2)
-		d := size - 2*in
+		d := (size - 2*in) * z
+		in *= z
 		e.controlPath(p.accent, 0, 0, func() { e.svgRoundRect(x+in, y+in, d, d, d/2, d/2) })
 	}
 }
@@ -1195,8 +1271,7 @@ func (e *engine) radio(x, y, size float32, on bool, p *palette) {
 // disabled one has: inset a fifth of the border's width, so that its
 // antialiased corners stay inside the border's. Skia cuts r to half the
 // inset side, as a radio's would overlap.
-func (e *engine) controlBack(x, y, size, r float32, lighten, fill uint32) {
-	const in = 0.2
+func (e *engine) controlBack(x, y, size, r, in float32, lighten, fill uint32) {
 	r = min(r, (size-2*in)/2)
 	for _, c := range [2]uint32{lighten, fill} {
 		e.controlPath(c, 0, 0, func() { e.svgRoundRect(x+in, y+in, size-2*in, size-2*in, r, r) })
@@ -1269,17 +1344,34 @@ func (e *engine) disc(cx, cy, size float32, color uint32) {
 // (x, y, w, h) as Chrome's native theme does: a "v" 8px wide and 4px tall
 // stroked 2px wide, centered in the 15px at the right end inside the right
 // border, on the box's middle row.
-func (e *engine) chevron(x, y, w, h, border float32, c uint32) {
+func (e *engine) chevron(x, y, w, h, border, z float32, c uint32) {
 	y0 := snap(y)
 	right := snap(x+w) - int32(border)
-	ax := float32(right) - 12
-	ay := float32(y0+(snap(y+h)-y0)/2) - 2
+	// ThemePainterDefault::SetupMenuListArrow scales the arrow and the
+	// space it is centered in with that space, in whole pixels.
+	box := arrowBox(z)
+	aw := int32(8 * box / 15)
+	ah := aw / 2
+	ax := float32(int32(float32(right) - (box+8*box/15)/2))
+	ay := float32(y0 + (snap(y+h)-y0)/2 - ah/2)
 	e.controlPath(c, 2, 0, func() {
 		e.svgMove(font.Point{X: ax, Y: ay})
-		e.svgLine(font.Point{X: ax + 4, Y: ay + 4})
-		e.svgLine(font.Point{X: ax + 8, Y: ay})
+		e.svgLine(font.Point{X: ax + float32(aw/2), Y: ay + float32(ah)})
+		e.svgLine(font.Point{X: ax + float32(aw), Y: ay})
 	})
 }
+
+// menuPads are the space Blink's LayoutThemeDefault keeps in a drop-down's
+// content box at zoom z, in whole pixels: 4px at its start, 1px and the
+// arrow's box at its end, and 1px above and below.
+func menuPads(z float32) (start, end, top float32) {
+	return float32(int32(4 * z)), float32(int32(z + arrowBox(z))), float32(int32(z))
+}
+
+// arrowBox is the width of a drop-down's arrow box at zoom z: 15px zoomed,
+// but never less than the scroll bar's 15px, as
+// LayoutThemeDefault::ClampedMenuListArrowPaddingSize keeps it.
+func arrowBox(z float32) float32 { return 15 * max(z, 1) }
 
 // optionHeight is the height of a list box's row: Chrome's option takes at
 // least 1.2em, and 1px of padding below.
@@ -1583,12 +1675,15 @@ func (e *engine) meter(n dom.Ref, s *style.Style, x, y, w, h float32) {
 		if rtl {
 			v0, v1 = float32(x1-v), float32(x1)
 		}
-		e.progressBar([4]float32{float32(x0), max(y0, cy-half), float32(x1), min(y1, cy+half)}, v0, v1, &p)
+		e.progressBar([4]float32{float32(x0), max(y0, cy-half), float32(x1), min(y1, cy+half)}, v0, v1, zoomEdge(s.ZoomFactor()), &p)
 	case !s.X(e.mem).NoAppearance:
 		if rtl {
 			fx = x1 - (fx - x0)
 		}
-		e.meterBar(x0, x1, snap(y+(h-8)/2), fx, rtl, &p)
+		// Its bar is the middle row of the grid its shadow tree lays out,
+		// half its height.
+		z := s.ZoomFactor()
+		e.meterBar(x0, x1, snap(y+h/4), snap(y+h/4+h/2), zoomEdge(z), fx, z, rtl, &p)
 	case d.Tag(n) == dom.TagProgress:
 		// Without its native look a progress bar is its gray bar and
 		// green value, the defaults of their pseudo-elements.

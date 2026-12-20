@@ -27,6 +27,12 @@ func TestBgBlendChrome(t *testing.T) {
 // canvas's base color, and a translucent box over it.
 func TestBgBlendRootChrome(t *testing.T) { shapesChrome(t, "bgblendroot") }
 
+// TestZoomChrome checks CSS zoom against Chrome's pixels: lengths, text,
+// borders and shadows scaled by the effective zoom, borders snapped after,
+// images and canvases at their natural sizes zoomed, native controls
+// sized and painted at the zoom, and a half zoom shrinking them.
+func TestZoomChrome(t *testing.T) { shapesChrome(t, "zoom") }
+
 // shapesChrome draws testdata/shapes/name.html, 280 by 180, against
 // Chrome 143's screenshot of it, name.png, but for the rectangles rcp
 // where the CPU's approximate reciprocal is not Intel's.

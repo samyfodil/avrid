@@ -22,6 +22,27 @@ func (n Node) Offset() (parent Node, x, y, w, h float64) {
 		m.p.in(func() { parent, x, y, w, h = m.Offset() })
 		return n.p.node(parent.ref()), x, y, w, h
 	}
+	parent, x, y, w, h = n.offset()
+	if z := n.CSSZoom(); z != 1 {
+		x, y, w, h = x/z, y/z, w/z, h/z
+	}
+	return parent, x, y, w, h
+}
+
+// CSSZoom is element n's effective zoom, which Blink's
+// AdjustForAbsoluteZoom divides the geometry the DOM reads by: 1 for a
+// node without a box.
+func (n Node) CSSZoom() float64 {
+	if n.Type() != ElementNode {
+		return 1
+	}
+	if s := n.p.offsetStyle(n.ref()); s != nil {
+		return float64(s.ZoomFactor())
+	}
+	return 1
+}
+
+func (n Node) offset() (parent Node, x, y, w, h float64) {
 	if n.Type() != ElementNode {
 		return Node{}, 0, 0, 0, 0
 	}
@@ -64,6 +85,8 @@ func (n Node) Offset() (parent Node, x, y, w, h float64) {
 			}
 		}
 		switch {
+		case as.ZoomFactor() != s.ZoomFactor():
+			// Blink's offsetParent stops where the zoom changes.
 		case fixed:
 			if !p.holdsFixed(as) {
 				continue
@@ -152,7 +175,8 @@ func (n Node) Client() (w, h float64) {
 		return
 	}
 	w, h, _, _ = n.clientBox(false)
-	return w, h
+	z := n.CSSZoom()
+	return w / z, h / z
 }
 
 // ScrollSize is n's scrollWidth and scrollHeight for a box that does
@@ -166,6 +190,12 @@ func (n Node) ScrollSize() (w, h float64) {
 		m.p.in(func() { w, h = m.ScrollSize() })
 		return
 	}
+	w, h = n.scrollSize()
+	z := n.CSSZoom()
+	return w / z, h / z
+}
+
+func (n Node) scrollSize() (w, h float64) {
 	w, h, _, _ = n.clientBox(true)
 	p := n.p
 	r := n.ref()
@@ -312,7 +342,8 @@ func (n Node) ClientEdges() (left, top float64) {
 		return
 	}
 	_, _, left, top = n.clientBox(true)
-	return left, top
+	z := n.CSSZoom()
+	return left / z, top / z
 }
 
 func (n Node) clientBox(padding bool) (w, h, left, top float64) {

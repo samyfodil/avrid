@@ -310,7 +310,13 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   color under a root blend is drawn outside the root's layer. `background-blend-mode` is drawn as
   Chrome draws it, except that a scaled image blended in a mode is a few levels off, sampled as
   Skia's legacy blitter samples it rather than in its raster pipeline, and the layers of
-  `background-attachment: local` are not blended. The CSS `zoom` property is not applied.
+  `background-attachment: local` are not blended.
+- The CSS `zoom` property is applied as Chrome applies it: lengths, fonts, shadows and natural
+  sizes are zoomed, and the DOM reads them back unzoomed. Native controls are sized and painted at
+  their zoom too, except that a text field's edge at a fractional zoom has a corner pixel or two
+  off, an antialiased range thumb or progress edge at a zoom is a level off, and a checkbox, radio
+  or meter bar at a fractional zoom and position can sit a pixel off. That last case is general:
+  a control at a fractional position snaps its parts where it is laid out, not where it lands.
 - `getComputedStyle` gives a pseudo-element's style as Chrome does, but `::highlight(name)`,
   pseudo-classes after `::part()` and the newer pseudo-elements (`::checkmark`, `::picker-icon`,
   `::scroll-marker-group`, `::column`, `::view-transition-*`) take no author rules. Highlight

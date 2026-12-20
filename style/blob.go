@@ -3,6 +3,7 @@ package style
 import (
 	"bytes"
 	"hash/maphash"
+	"unsafe"
 
 	"github.com/samyfodil/avrid/pagemem"
 )
@@ -29,6 +30,25 @@ func newBlobTable(a *pagemem.Arena) blobTable {
 func (a *applier) alloc(size uint32) pagemem.Ref {
 	a.mark = a.arena.Mark()
 	return a.arena.Alloc(size, 4)
+}
+
+// zoomShadows is shadow list ref, inherited, with its lengths scaled by f
+// into the element's zoom.
+func (a *applier) zoomShadows(ref pagemem.Ref, f float32) pagemem.Ref {
+	if ref == 0 || a.arena == nil {
+		return ref
+	}
+	m := a.arena.Memory()
+	n := m.U32(ref)
+	size := 4 + n*uint32(unsafe.Sizeof(Shadow{}))
+	to := a.alloc(size)
+	m = a.arena.Memory()
+	copy(m.Slice(to, size), m.Slice(ref, size))
+	for i := range Shadows(m, to) {
+		sh := &Shadows(m, to)[i]
+		sh.X, sh.Y, sh.Blur, sh.Spread = sh.X*f, sh.Y*f, sh.Blur*f, sh.Spread*f
+	}
+	return a.kept(to, size)
 }
 
 // kept is ref, the record of size bytes alloc gave, or the equal record

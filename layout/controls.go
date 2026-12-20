@@ -228,32 +228,36 @@ func (e *engine) numAttr(n dom.Ref, name string, def float64) float64 {
 	return def
 }
 
-// bar draws the 8px rounded track of a range or progress bar across [x0,
-// x1) from top, filled up to fx, or right to left from fx on.
-func (e *engine) meterBar(x0, x1, top, fx int32, rtl bool, p *palette) {
-	if x1-x0 < 2 {
+// meterBar draws a meter's rounded bar, the middle half of its box: [x0,
+// x1) by [top, bot), its edge bw wide and its corners as round as 20px at
+// zoom z fit, filled up to fx, or right to left from fx on.
+func (e *engine) meterBar(x0, x1, top, bot, bw, fx int32, z float32, rtl bool, p *palette) {
+	h := bot - top
+	if x1-x0 < 2 || h <= 2*bw {
 		return
 	}
-	r := corners(min(4, float32(x1-x0)/2), min(4, float32(x1-x0)/2))
-	e.shape(x0, top, x1, top+8, &r, p.trackEdge, nil, 0)
-	ri := corners(r[0][0]-1, r[0][0]-1)
-	e.shape(x0+1, top+1, x1-1, top+7, &ri, p.track, nil, 0)
+	rad := min(20*z, float32(h)/2)
+	fb := float32(bw)
+	r := corners(min(rad, float32(x1-x0)/2), min(rad, float32(x1-x0)/2))
+	e.shape(x0, top, x1, bot, &r, p.trackEdge, nil, 0)
+	ri := corners(max(r[0][0]-fb, 0), max(r[0][0]-fb, 0))
+	e.shape(x0+bw, top+bw, x1-bw, bot-bw, &ri, p.track, nil, 0)
 	if rtl {
 		fx = max(fx, x0)
 		if x1-fx < 2 {
 			return
 		}
-		right := min(4, float32(x1-fx)/2)
+		right := min(rad, float32(x1-fx)/2)
 		left := float32(0)
-		if fx < x0+4 {
-			left = min(right, float32(4-(fx-x0)))
+		if float32(fx) < float32(x0)+rad {
+			left = min(right, rad-float32(fx-x0))
 		}
 		fr := corners(left, right)
-		e.shape(fx, top, x1, top+8, &fr, p.fillEdge, nil, 0)
-		fi := corners(max(left-1, 0), max(right-1, 0))
-		e.shape(min(fx+1, x1-1), top+1, x1-1, top+7, &fi, p.fill, nil, 0)
+		e.shape(fx, top, x1, bot, &fr, p.fillEdge, nil, 0)
+		fi := corners(max(left-fb, 0), max(right-fb, 0))
+		e.shape(min(fx+bw, x1-bw), top+bw, x1-bw, bot-bw, &fi, p.fill, nil, 0)
 		if left == 0 {
-			e.list.add(CmdRect, fx, top+1, 1, 6, p.fill, 0)
+			e.list.add(CmdRect, fx, top+bw, bw, h-2*bw, p.fill, 0)
 		}
 		return
 	}
@@ -261,25 +265,29 @@ func (e *engine) meterBar(x0, x1, top, fx int32, rtl bool, p *palette) {
 	if fx-x0 < 2 {
 		return
 	}
-	left := min(4, float32(fx-x0)/2)
+	left := min(rad, float32(fx-x0)/2)
 	right := float32(0)
-	if fx > x1-4 {
-		right = min(left, float32(4-(x1-fx)))
+	if float32(fx) > float32(x1)-rad {
+		right = min(left, rad-float32(x1-fx))
 	}
 	fr := corners(left, right)
-	e.shape(x0, top, fx, top+8, &fr, p.fillEdge, nil, 0)
-	fi := corners(max(left-1, 0), max(right-1, 0))
-	e.shape(x0+1, top+1, max(fx-1, x0+1), top+7, &fi, p.fill, nil, 0)
+	e.shape(x0, top, fx, bot, &fr, p.fillEdge, nil, 0)
+	fi := corners(max(left-fb, 0), max(right-fb, 0))
+	e.shape(x0+bw, top+bw, max(fx-bw, x0+bw), bot-bw, &fi, p.fill, nil, 0)
 	if right == 0 {
-		e.list.add(CmdRect, fx-1, top+1, 1, 6, p.fill, 0)
+		e.list.add(CmdRect, fx-bw, top+bw, bw, h-2*bw, p.fill, 0)
 	}
 }
+
+// zoomEdge is the width of a native or thin edge at zoom z: whole pixels,
+// at least one.
+func zoomEdge(z float32) int32 { return int32(max(math.Floor(float64(z)), 1)) }
 
 // bar draws the track of a range input or a progress bar, x0, y0, x1, y1,
 // as Chrome's native theme does: its rounded rectangle, and again in the
 // accent from v0 to v1 for the value, then its edge stroked half a pixel
 // in, all antialiased, their corners as round as Skia fits 40px in.
-func (e *engine) bar(r [4]float32, v0, v1 float32, p *palette) {
+func (e *engine) bar(r [4]float32, v0, v1 float32, bw int32, p *palette) {
 	w, h := r[2]-r[0], r[3]-r[1]
 	if w <= 0 || h <= 0 {
 		return
@@ -295,15 +303,16 @@ func (e *engine) bar(r [4]float32, v0, v1 float32, p *palette) {
 			e.controlPathIn(p.fill, 0, 0, [4]float32{v0, r[1] - 1, v1, r[3] + 1}, track)
 		}
 	}
-	re := fitRadius(40, w-1, h-1)
-	e.controlPath(p.border, 1, 0, func() { e.svgRoundRect(r[0]+0.5, r[1]+0.5, w-1, h-1, re, re) })
+	b := float32(bw)
+	re := fitRadius(40, w-b, h-b)
+	e.controlPath(p.border, b, 0, func() { e.svgRoundRect(r[0]+b/2, r[1]+b/2, w-b, h-b, re, re) })
 }
 
 // progressBar draws a progress bar's track, x0, y0, x1, y1, as Chrome's
 // native theme does: as bar does, but with the value and the edge drawn
 // through the track's rounded rectangle, antialiased, which Chrome clips
 // to for the value and leaves clipped.
-func (e *engine) progressBar(r [4]float32, v0, v1 float32, p *palette) {
+func (e *engine) progressBar(r [4]float32, v0, v1 float32, bw int32, p *palette) {
 	w, h := r[2]-r[0], r[3]-r[1]
 	if w <= 0 || h <= 0 {
 		return
@@ -311,7 +320,7 @@ func (e *engine) progressBar(r [4]float32, v0, v1 float32, p *palette) {
 	rr := fitRadius(40, w, h)
 	m := e.controlMask(func() { e.svgRoundRect(r[0], r[1], w, h, rr, rr) })
 	if !m.ok || m.ref == 0 {
-		e.bar(r, v0, v1, p)
+		e.bar(r, v0, v1, bw, p)
 		return
 	}
 	e.svgMaskColor(m, p.track)
@@ -319,8 +328,9 @@ func (e *engine) progressBar(r [4]float32, v0, v1 float32, p *palette) {
 	if v1 > v0 {
 		e.controlPathClip(p.fill, 0, 0, all, m, func() { e.svgRoundRect(v0, r[1], v1-v0, h, 0, 0) })
 	}
-	re := fitRadius(40, w-1, h-1)
-	e.controlPathClip(p.border, 1, 0, all, m, func() { e.svgRoundRect(r[0]+0.5, r[1]+0.5, w-1, h-1, re, re) })
+	b := float32(bw)
+	re := fitRadius(40, w-b, h-b)
+	e.controlPathClip(p.border, b, 0, all, m, func() { e.svgRoundRect(r[0]+b/2, r[1]+b/2, w-b, h-b, re, re) })
 }
 
 // fitRadius is radius r of the corners of a rounded rectangle w by h as
@@ -371,6 +381,7 @@ func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]floa
 		frac = float32((v - lo) / (hi - lo))
 	}
 	p := e.palette(n, s)
+	z := s.ZoomFactor()
 	g := SliderIn(e.mem, s, [4]float32{x, y, w, h})
 	hx := g.ThumbX(frac)
 	if g.track != nil {
@@ -380,18 +391,21 @@ func (e *engine) slider(n dom.Ref, s *style.Style, x, y, w, h float32, b [4]floa
 			return
 		}
 	} else if !none {
-		// Chrome's track is 8px thick, centered in the input's snapped
-		// box and a pixel short of its ends; the value runs from its
-		// start to half that past the thumb's rounded left.
+		// Chrome's track is 8px thick at the zoom, centered in the
+		// input's snapped box and a pixel short of its ends; the value
+		// runs from its start to half that past the thumb's rounded left.
 		x0, y0, x1, y1 := float32(snap(b[0])), float32(snap(b[1])), float32(snap(b[0]+b[2])), float32(snap(b[1]+b[3]))
-		cy := y0 + (y1-y0)/2
-		v0, v1 := x0, x0+float32(math.Round(float64(hx-b[0])))+4
+		cy, half := y0+(y1-y0)/2, 4*z
+		v0, v1 := x0, x0+float32(math.Round(float64(hx-b[0])))+half
 		if g.RTL {
 			v0, v1 = v1, x1
 		}
-		e.bar([4]float32{x0 + 1, max(y0, cy-4), x1 - 1, min(y1, cy+4)}, v0, v1, &p)
+		e.bar([4]float32{x0 + 1, max(y0, cy-half), x1 - 1, min(y1, cy+half)}, v0, v1, zoomEdge(z), &p)
 	}
-	e.disc(float32(snap(hx))+8, float32(snap(g.Top))+8, 15, e.paletteIn(n, s, e.partState(n)).thumb)
+	// The thumb is a disc in its snapped box, half a pixel in.
+	tx0, ty0 := snap(hx), snap(g.Top)
+	d := float32(snap(hx+g.Thumb[0]) - tx0)
+	e.disc(float32(tx0)+d/2, float32(ty0)+d/2, d-1, e.paletteIn(n, s, e.partState(n)).thumb)
 }
 
 // PartState is the range input whose thumb, or file input whose button,
@@ -444,10 +458,12 @@ type Slider struct {
 // SliderIn is the slider of a range input with style s and content box c.
 func SliderIn(mem *pagemem.Memory, s *style.Style, c [4]float32) Slider {
 	x, y, w, h := c[0], c[1], c[2], c[3]
-	g := Slider{Thumb: [2]float32{16, 16}, RTL: s.RTL()}
+	// LayoutThemeDefault::AdjustSliderThumbSize zooms the 16px thumb.
+	t := 16 * s.ZoomFactor()
+	g := Slider{Thumb: [2]float32{t, t}, RTL: s.RTL()}
 	sx := s.X(mem)
 	if !sx.NoAppearance || sx.Thumb == 0 {
-		g.Track, g.Content, g.Room, g.Top = c, x, max(w-16, 0), y+h/2-8
+		g.Track, g.Content, g.Room, g.Top = c, x, max(w-t, 0), y+h/2-t/2
 		return g
 	}
 	track, thumb := style.Get(mem, sx.Track), style.Get(mem, sx.Thumb)
@@ -456,7 +472,7 @@ func SliderIn(mem *pagemem.Memory, s *style.Style, c [4]float32) Slider {
 	tw := max(w-tm[style.Left]-tm[style.Right], 0)
 	tcw := max(tw-hExtra(track), 0)
 	g.custom = thumb.X(mem).NoAppearance
-	hw, hh := float32(16), float32(16)
+	hw, hh := t, t
 	if g.custom {
 		hw = specWidth(thumb, tcw)
 		if hw == style.Auto {
