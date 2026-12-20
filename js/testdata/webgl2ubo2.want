@@ -1,0 +1,13 @@
+rm link: true 0
+rm blocks: 2 RM:0,184,4/0.1.2.3 CM:0,64,2/4.5 0
+rm uniforms: 6 a:35685:1 b:35674:1 c[0]:35675:2 d:35664:1 CM.e:35687:1 CM.f:35674:1 0
+rm offsets: 0,0,0,0,1,1 | 0,48,80,176,0,32 | 0,0,48,0,0,0 | 16,16,16,0,16,16 | true,false,true,false,true,false 0
+rm draw: 25,85,66,91 0
+ba link: true 0
+ba blocks: 4 Other:0,16,1/0 Light[0]:0,20,2/1.2 Light[1]:0,20,2/1.2 Light[2]:0,20,2/1.2 0
+ba uniforms: 3 tint:35666:1 Light.color:35666:1 Light.k:5126:1 0
+ba offsets: 0,1,1 | 0,0,16 | 0,0,0 | 0,0,0 | false,false,false 0
+ba indices: 4294967295 1 2 3 4294967295 4294967295 0 0
+ba uniform indices: 1,4294967295,2,4294967295,0 0
+ba draw: 96,32,64,159 0
+ba bindings: 4,2,5,3 0

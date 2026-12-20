@@ -303,9 +303,9 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		case "samples":
 			return r.val(g.Samples(g.DrawFramebuffer())), nil
 		case "uniformLayouts":
-			var out [][]int
+			var out [][]any
 			for _, l := range g.UniformLayouts(u(a(0))) {
-				out = append(out, []int{l.Block, l.Offset, l.ArrayStride, l.MatrixStride})
+				out = append(out, []any{l.Block, l.Offset, l.ArrayStride, l.MatrixStride, l.RowMajor})
 			}
 			return r.val(out), nil
 		case "uniformBlocks":

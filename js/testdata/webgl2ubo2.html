@@ -1,0 +1,81 @@
+<!doctype html><canvas id=c width=4 height=4></canvas><script>
+const out = [];
+const gl = document.getElementById('c').getContext('webgl2');
+const err = () => gl.getError();
+const step = (name, f) => {
+	try {
+		out.push(name + ': ' + f() + ' ' + err());
+	} catch (e) {
+		out.push(name + ': threw ' + e.name + ' ' + err());
+	}
+};
+const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+const prog = (vs, fs) => {
+	const p = gl.createProgram();
+	gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\n' + vs));
+	gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float;\n' + fs));
+	gl.linkProgram(p);
+	if (!gl.getProgramParameter(p, gl.LINK_STATUS)) out.push('link: ' + gl.getProgramInfoLog(p));
+	gl.useProgram(p);
+	return p;
+};
+const quad = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+const read = () => { const px = new Uint8Array(4); gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.join(","); };
+const blockInfo = (p, name) => {
+	step(name + ' blocks', () => {
+		const k = gl.getProgramParameter(p, gl.ACTIVE_UNIFORM_BLOCKS), r = [];
+		for (let i = 0; i < k; i++) r.push(gl.getActiveUniformBlockName(p, i) + ':' + [gl.UNIFORM_BLOCK_BINDING, gl.UNIFORM_BLOCK_DATA_SIZE, gl.UNIFORM_BLOCK_ACTIVE_UNIFORMS].map(q => gl.getActiveUniformBlockParameter(p, i, q)).join(',') + '/' + Array.from(gl.getActiveUniformBlockParameter(p, i, gl.UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES)).join('.'));
+		return k + ' ' + r.join(' ');
+	});
+	const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS), all = [];
+	for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(p, i); all.push(u.name + ':' + u.type + ':' + u.size); }
+	step(name + ' uniforms', () => n + ' ' + all.join(' '));
+	const idx = [...Array(n).keys()];
+	step(name + ' offsets', () => [gl.UNIFORM_BLOCK_INDEX, gl.UNIFORM_OFFSET, gl.UNIFORM_ARRAY_STRIDE, gl.UNIFORM_MATRIX_STRIDE, gl.UNIFORM_IS_ROW_MAJOR].map(q => gl.getActiveUniforms(p, idx, q).join(',')).join(' | '));
+};
+const ubo = (point, data) => {
+	const b = gl.createBuffer();
+	gl.bindBuffer(gl.UNIFORM_BUFFER, b);
+	gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+	gl.bindBufferBase(gl.UNIFORM_BUFFER, point, b);
+};
+const vs = 'layout(location = 0) in vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }';
+
+// Row-major matrices: the block's default, a member's own, and column_major inside.
+const rm = prog(vs, `layout(std140, row_major) uniform RM { mat2x3 a; layout(column_major) mat2 b; mat3 c[2]; vec2 d; };
+uniform CM { layout(row_major) mat3x2 e; mat2 f; } cm;
+out vec4 o;
+void main() { o = vec4(a[1], b[1].x) * 0.25 + vec4(c[1][2], d.x) * 0.125 + vec4(cm.e[2], cm.f[0]) * 0.0625; }`);
+step('rm link', () => gl.getProgramParameter(rm, gl.LINK_STATUS));
+blockInfo(rm, 'rm');
+gl.uniformBlockBinding(rm, gl.getUniformBlockIndex(rm, 'RM'), 0);
+gl.uniformBlockBinding(rm, gl.getUniformBlockIndex(rm, 'CM'), 1);
+const rmData = [];
+for (let i = 0; i < 64; i++) rmData.push(((i * 37) % 17) / 16);
+ubo(0, rmData);
+ubo(1, rmData.slice().reverse());
+step('rm draw', () => { draw(); return read(); });
+
+// Arrays of blocks, each element at a binding point of its own.
+const ba = prog(vs, `uniform Light { vec4 color; float k; } lights[3];
+layout(std140) uniform Other { vec4 tint; };
+out vec4 o;
+void main() { o = lights[0].color * lights[0].k + lights[2].color * lights[2].k + tint; }`);
+step('ba link', () => gl.getProgramParameter(ba, gl.LINK_STATUS));
+blockInfo(ba, 'ba');
+step('ba indices', () => ['Light', 'Light[0]', 'Light[1]', 'Light[2]', 'Light[3]', 'lights[0]', 'Other'].map(n => gl.getUniformBlockIndex(ba, n)).join(' '));
+step('ba uniform indices', () => gl.getUniformIndices(ba, ['Light.color', 'Light[0].color', 'Light.k', 'lights[1].k', 'tint']).join(','));
+['Light[0]', 'Light[1]', 'Light[2]', 'Other'].forEach((n, i) => { const j = gl.getUniformBlockIndex(ba, n); if (j !== gl.INVALID_INDEX) gl.uniformBlockBinding(ba, j, [2, 5, 3, 4][i]); });
+ubo(2, [0.25, 0, 0, 0.5, 1]);
+ubo(5, [0, 1, 0, 0, 1]);
+ubo(3, [0, 0, 0.5, 0.25, 0.5]);
+ubo(4, [0.125, 0.125, 0, 0]);
+step('ba draw', () => { draw(); return read(); });
+step('ba bindings', () => { const k = gl.getProgramParameter(ba, gl.ACTIVE_UNIFORM_BLOCKS), r = []; for (let i = 0; i < k; i++) r.push(gl.getActiveUniformBlockParameter(ba, i, gl.UNIFORM_BLOCK_BINDING)); return r.join(','); });
+window.result = out.join('\n');
+</script>

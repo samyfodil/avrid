@@ -18,6 +18,10 @@ type decl struct {
 	prec, typ, name, array string
 	interp                 string
 	loc                    int
+	// rm is the type a row-major matrix member of a uniform block has in
+	// GLSL, whose typ is then the matrix transposed, its data laid out
+	// alike.
+	rm string
 }
 
 // source is a GLSL ES 1.00 or 3.00 shader taken apart for translate: its
@@ -27,6 +31,7 @@ type source struct {
 	attrs, varyings, uniforms   []decl
 	outputs                     []decl // a 3.00 fragment shader's
 	blocks                      []uniformBlock
+	rmDecls, rmInit             string // of the blocks' members copied
 	usesFragCoord, usesFragData bool
 	es3                         bool
 	fragment                    bool
@@ -345,11 +350,26 @@ func (s *source) statement(st string) error {
 		return nil
 	}
 	if b, ok := blockDef(st); ok && s.es3 {
-		if strings.Contains(b.inst, "[") {
-			return fmt.Errorf("the uniform block %s is an array, which is not supported", b.name)
+		elems := []uniformBlock{b}
+		if b.n > 0 {
+			_, rest, _ := strings.Cut(st[strings.LastIndexByte(st, '}'):], "[")
+			if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimRight(strings.TrimSpace(rest), "];"))); err != nil || n != b.n {
+				return fmt.Errorf("the array of uniform blocks %s has no constant length", b.name)
+			}
+			elems = elems[:0]
+			for k := range b.n {
+				e := b
+				e.elem, e.inst = k, samplerElem(b.ref, k)
+				elems = append(elems, e)
+			}
 		}
-		s.blocks = append(s.blocks, b)
-		s.stmts = append(s.stmts, st+"\n")
+		for _, e := range elems {
+			s.blocks = append(s.blocks, e)
+			s.stmts = append(s.stmts, e.glsl())
+			decls, init := e.copies()
+			s.rmDecls += decls
+			s.rmInit += init
+		}
 		return nil
 	}
 	first, rest, _ := strings.Cut(st, " ")
@@ -725,10 +745,14 @@ func free(used map[int]bool, l, n int) bool {
 }
 
 // A uniformBlock is a uniform block a shader declares: its name, its
-// instance name, if any, and its members.
+// instance name, if any, and its members. Each element of an array of
+// blocks is one, of its own name and instance, n long, ref the instance
+// its shader names them by and elem its index; elem is -1 for no array.
 type uniformBlock struct {
 	name, inst string
 	members    []decl
+	ref        string
+	n, elem    int
 }
 
 // blockDef parses st as the declaration of a uniform block.
@@ -741,13 +765,161 @@ func blockDef(st string) (uniformBlock, bool) {
 	if o < 0 || c < o {
 		return uniformBlock{}, false
 	}
-	b := uniformBlock{name: strings.TrimSpace(rest[:o]), inst: strings.TrimSpace(rest[c+1:])}
+	b := uniformBlock{name: strings.TrimSpace(rest[:o]), inst: strings.TrimSpace(rest[c+1:]), elem: -1}
+	b.ref = b.inst
+	if i := strings.IndexByte(b.inst, '['); i >= 0 {
+		b.ref, b.n = strings.TrimSpace(b.inst[:i]), arrayLen(strings.ReplaceAll(b.inst[i:], " ", ""))
+		b.inst = b.ref
+	}
+	rowMajor, _ := majorness(strings.TrimSpace(st), false)
 	for f := range strings.SplitSeq(rest[o+1:c], ";") {
-		if f = strings.TrimSpace(f); f != "" {
-			b.members = append(b.members, declarators(f)...)
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		rm, f := majorness(f, rowMajor)
+		for _, d := range declarators(f) {
+			if t := transposed(d.typ); rm && t != "" {
+				d.rm, d.typ = d.typ, t
+			}
+			b.members = append(b.members, d)
 		}
 	}
 	return b, b.name != ""
+}
+
+// majorness is whether a matrix declared by st, row major unless it says
+// otherwise if rowMajor, is row major, and st without its layout.
+func majorness(st string, rowMajor bool) (bool, string) {
+	r, ok := strings.CutPrefix(st, "layout")
+	if !ok {
+		return rowMajor, st
+	}
+	r = strings.TrimSpace(r)
+	c := strings.IndexByte(r, ')')
+	if !strings.HasPrefix(r, "(") || c < 0 {
+		return rowMajor, st
+	}
+	for id := range strings.SplitSeq(r[1:c], ",") {
+		switch strings.TrimSpace(id) {
+		case "row_major":
+			rowMajor = true
+		case "column_major":
+			rowMajor = false
+		}
+	}
+	return rowMajor, strings.TrimSpace(r[c+1:])
+}
+
+// transposed is the matrix type typ transposed, "" if typ is none.
+func transposed(typ string) string {
+	if !strings.HasPrefix(typ, "mat") {
+		return ""
+	}
+	c, r, ok := strings.Cut(typ[3:], "x")
+	if !ok {
+		return typ
+	}
+	return "mat" + r + "x" + c
+}
+
+// apiName is the name WebGL gives b.
+func (b uniformBlock) apiName() string {
+	if b.elem < 0 {
+		return b.name
+	}
+	return b.name + "[" + strconv.Itoa(b.elem) + "]"
+}
+
+// glsl is b declared as naga reads it: std140, the members it copies
+// held in another type of the same data, renamed by copiedName.
+func (b uniformBlock) glsl() string {
+	var s strings.Builder
+	name := b.name
+	if b.elem >= 0 {
+		name = samplerElem(name, b.elem)
+	}
+	fmt.Fprintf(&s, "layout(std140) uniform %s {\n", name)
+	for _, d := range b.members {
+		if copied(d) {
+			d.name = copiedName(d.name)
+			if cols, rows := matrixSize(d.typ); rows == 2 {
+				d.typ, d.array = "vec4", "["+strconv.Itoa(cols*arrayLen(d.array))+"]"
+			}
+		}
+		s.WriteString(declare("", d))
+	}
+	fmt.Fprintf(&s, "} %s;\n", b.inst)
+	return s.String()
+}
+
+// copied is whether member d of a uniform block is held in the block in
+// another type, and copied to a variable of its own as main starts: a
+// row-major matrix, as its transpose, and a matrix of two rows, which
+// naga cannot lay out as std140 does, as a vec4 for each column.
+func copied(d decl) bool {
+	_, rows := matrixSize(d.typ)
+	return d.rm != "" || rows == 2
+}
+
+// copiedName is the name a member of a uniform block copied takes in the
+// block.
+func copiedName(name string) string { return "gs_u_" + name }
+
+// matrixSize is the columns and rows of the matrix type typ, 0, 0 if it
+// is no matrix.
+func matrixSize(typ string) (cols, rows int) {
+	t, ok := strings.CutPrefix(typ, "mat")
+	if !ok || t == "" {
+		return 0, 0
+	}
+	c, r, ok := strings.Cut(t, "x")
+	if !ok {
+		r = c
+	}
+	cols, err1 := strconv.Atoi(c)
+	rows, err2 := strconv.Atoi(r)
+	if err1 != nil || err2 != nil {
+		return 0, 0
+	}
+	return cols, rows
+}
+
+// copies are the declarations of the variables the members of b copied
+// go to, and the code that fills them.
+func (b uniformBlock) copies() (decls, init string) {
+	for _, d := range b.members {
+		if !copied(d) {
+			continue
+		}
+		g, from := d.name, copiedName(d.name)
+		if b.inst != "" {
+			g, from = copiedName(b.inst+"_"+d.name), b.inst+"."+from
+		}
+		typ := d.typ
+		if d.rm != "" {
+			typ = d.rm
+		}
+		decls += declare("", decl{prec: d.prec, typ: typ, name: g, array: d.array})
+		cols, rows := matrixSize(d.typ)
+		for e := range arrayLen(d.array) {
+			to, v := g, from
+			if d.array != "" {
+				to, v = fmt.Sprintf("%s[%d]", g, e), fmt.Sprintf("%s[%d]", from, e)
+			}
+			if rows == 2 {
+				cs := make([]string, cols)
+				for c := range cols {
+					cs[c] = fmt.Sprintf("%s[%d].xy", from, e*cols+c)
+				}
+				v = d.typ + "(" + strings.Join(cs, ", ") + ")"
+			}
+			if d.rm != "" {
+				v = "transpose(" + v + ")"
+			}
+			init += to + " = " + v + ";\n"
+		}
+	}
+	return decls, init
 }
 
 // A block is a uniform block of a program: the stages that declare it,
@@ -756,6 +928,10 @@ func blockDef(st string) (uniformBlock, bool) {
 type block struct {
 	name    string
 	members []decl
+	// base is the name of b's members' prefix, and elem b's index in its
+	// array of blocks, -1 for none.
+	base    string
+	elem    int
 	inst    [2]string
 	decl    [2]bool
 	refs    [2]bool
@@ -779,6 +955,7 @@ type blockMember struct {
 	name, typ                         string
 	size                              int
 	offset, arrayStride, matrixStride int
+	rowMajor                          bool
 }
 
 // layout is the members of b, those of its structs each on its own, and
@@ -786,13 +963,16 @@ type blockMember struct {
 func (b *block) layout(structs map[string][]decl) (members []blockMember, size int) {
 	prefix := ""
 	if b.inst[0] != "" || b.inst[1] != "" {
-		prefix = b.name
+		prefix = b.base
 	}
 	structLayout(prefix, b.members, structs, func(name string, d decl, off int) {
 		if strings.Contains(name, "."+padPrefix) {
 			return
 		}
-		m := blockMember{name: strings.TrimPrefix(name, "."), typ: d.typ, size: 1, offset: off}
+		m := blockMember{name: strings.TrimPrefix(name, "."), typ: d.typ, size: 1, offset: off, rowMajor: d.rm != ""}
+		if m.rowMajor {
+			m.typ = d.rm
+		}
 		if d.array != "" {
 			_, all := std140(d.typ, d.array, structs)
 			m.name += "[0]"
@@ -994,6 +1174,78 @@ func padConstructors(st string, pads map[string]int) string {
 	return b.String()
 }
 
+// rewriteBlockRefs has stmts name each element of an array of blocks
+// by its own instance, and the members of blocks with an instance that
+// are copied by the variables they are copied to.
+func rewriteBlockRefs(stmts []string, blocks []uniformBlock) ([]string, error) {
+	arrays, rm := map[string]int{}, map[string]bool{}
+	for _, b := range blocks {
+		if b.elem >= 0 {
+			arrays[b.ref] = b.n
+		}
+		for _, d := range b.members {
+			if copied(d) && b.inst != "" {
+				rm[b.inst+"."+d.name] = true
+			}
+		}
+	}
+	if len(arrays) == 0 && len(rm) == 0 {
+		return stmts, nil
+	}
+	out := make([]string, len(stmts))
+	skip := func(st string, o int) int {
+		for o < len(st) && (st[o] == ' ' || st[o] == '\t' || st[o] == '\n') {
+			o++
+		}
+		return o
+	}
+	for i, st := range stmts {
+		if _, ok := blockDef(st); ok {
+			out[i] = st
+			continue
+		}
+		var b strings.Builder
+		for j := 0; j < len(st); {
+			if !isIdent(st[j]) || j > 0 && (isIdent(st[j-1]) || st[j-1] == '.') {
+				b.WriteByte(st[j])
+				j++
+				continue
+			}
+			k := j
+			for k < len(st) && isIdent(st[k]) {
+				k++
+			}
+			w := st[j:k]
+			if n := arrays[w]; n > 0 {
+				o := skip(st, k)
+				c := strings.IndexByte(st[o:], ']')
+				if o >= len(st) || st[o] != '[' || c < 0 {
+					return nil, fmt.Errorf("the array of uniform blocks %s is used whole", w)
+				}
+				e, err := strconv.Atoi(strings.TrimSpace(st[o+1 : o+c]))
+				if err != nil || e < 0 || e >= n {
+					return nil, fmt.Errorf("the array of uniform blocks %s is indexed with %q, not a constant index within it", w, strings.TrimSpace(st[o+1:o+c]))
+				}
+				w, k = samplerElem(w, e), o+c+1
+			}
+			if d := skip(st, k); d < len(st) && st[d] == '.' {
+				m := skip(st, d+1)
+				e := m
+				for e < len(st) && isIdent(st[e]) {
+					e++
+				}
+				if rm[w+"."+st[m:e]] {
+					w, k = copiedName(w+"_"+st[m:e]), e
+				}
+			}
+			b.WriteString(w)
+			j = k
+		}
+		out[i] = b.String()
+	}
+	return out, nil
+}
+
 // samplerElem names element k of the array of samplers name.
 func samplerElem(name string, k int) string { return name + "_gs" + strconv.Itoa(k) }
 
@@ -1106,19 +1358,25 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 			}
 		}
 		ids := identifiers(rest)
-		for _, ub := range src.blocks {
-			i := slices.IndexFunc(p.blocks, func(b block) bool { return b.name == ub.name })
+		// Chrome lists a stage's arrays of blocks after its other blocks.
+		blocks := slices.Clone(src.blocks)
+		slices.SortStableFunc(blocks, func(a, b uniformBlock) int { return min(a.elem+1, 1) - min(b.elem+1, 1) })
+		for _, ub := range blocks {
+			i := slices.IndexFunc(p.blocks, func(b block) bool { return b.name == ub.apiName() })
 			if i < 0 {
 				i = len(p.blocks)
-				p.blocks = append(p.blocks, block{name: ub.name, members: ub.members})
+				p.blocks = append(p.blocks, block{name: ub.apiName(), members: ub.members, base: ub.name, elem: ub.elem})
 			}
 			b := &p.blocks[i]
 			b.inst[st], b.decl[st] = ub.inst, true
-			if ub.inst != "" {
-				b.refs[st] = ids[ub.inst]
+			if ub.ref != "" {
+				b.refs[st] = ids[ub.ref]
 			} else {
 				b.refs[st] = slices.ContainsFunc(ub.members, func(d decl) bool { return ids[d.name] })
 			}
+		}
+		if src.stmts, err = rewriteBlockRefs(src.stmts, src.blocks); err != nil {
+			return nil, fmt.Errorf("%s shader: %w", [2]string{"vertex", "fragment"}[st], err)
 		}
 	}
 	for _, u := range append(append([]decl(nil), vs.uniforms...), fs.uniforms...) {
@@ -1265,12 +1523,13 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 	padded := padStructs([2][]string{vs.stmts, fs.stmts}, p.structs)
 	vs.stmts, fs.stmts = padded[0], padded[1]
 	vstmts, vinit := moveInitializers(vs.stmts)
-	vstmts = insertIntoMain(vstmts, "gs_main", matInit.String()+vinit)
+	vstmts = insertIntoMain(vstmts, "gs_main", matInit.String()+vs.rmInit+vinit)
 	// gs_V is the viewport's size. Chrome snaps vertices to 1/16 of a
 	// pixel, as SwiftShader does, which decides the edge pixels and samples
 	// of what it draws. Every image is drawn upside down, its row 0 the
 	// bottom one GL counts from.
 	vh.WriteString("uniform highp vec2 gs_V;\n")
+	vh.WriteString(vs.rmDecls)
 	vh.WriteString(builtins(vstmts))
 	head := vh.String()
 	p.capture = head[:outsAt] + private.String() + head[outsEnd:] + strings.Join(vstmts, "")
@@ -1287,6 +1546,8 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 `)
 
 	fstmts, finit := moveInitializers(fs.stmts)
+	finit = fs.rmInit + finit
+	fh.WriteString(fs.rmDecls)
 	fh.WriteString(builtins(fstmts))
 	if fs.usesFragCoord {
 		fh.WriteString("uniform highp vec2 gs_H;\nhighp vec4 gs_FragCoord;\n")

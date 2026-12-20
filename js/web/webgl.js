@@ -1269,7 +1269,7 @@ class WebGL2RenderingContext {
 			case E2.UNIFORM_OFFSET: return l?.[1] ?? -1;
 			case E2.UNIFORM_ARRAY_STRIDE: return l?.[2] ?? -1;
 			case E2.UNIFORM_MATRIX_STRIDE: return l?.[3] ?? -1;
-			case E2.UNIFORM_IS_ROW_MAJOR: return false;
+			case E2.UNIFORM_IS_ROW_MAJOR: return l?.[4] ?? false;
 			}
 			return null;
 		});

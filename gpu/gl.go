@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1530,7 +1531,7 @@ func (g *GL) ActiveUniforms(p uint32) []Info {
 		}
 	}
 	for _, b := range l.blocks {
-		if b.active() {
+		if b.active() && b.elem <= 0 {
 			ms, _ := b.layout(l.structs)
 			for _, m := range ms {
 				out = append(out, Info{m.name, m.typ, m.size})
@@ -1541,9 +1542,13 @@ func (g *GL) ActiveUniforms(p uint32) []Info {
 }
 
 // A UniformLayout is where an active uniform is: its uniform block's
-// index, -1 for none, and its offset, array stride and matrix stride in
-// the block's data, -1 for none.
-type UniformLayout struct{ Block, Offset, ArrayStride, MatrixStride int }
+// index, -1 for none, its offset, array stride and matrix stride in the
+// block's data, -1 for none, and whether it is a row-major matrix. The
+// uniforms of an array of blocks are its first element's.
+type UniformLayout struct {
+	Block, Offset, ArrayStride, MatrixStride int
+	RowMajor                                 bool
+}
 
 // UniformLayouts are the layouts of program p's active uniforms, in the
 // order of ActiveUniforms.
@@ -1559,15 +1564,17 @@ func (g *GL) UniformLayouts(p uint32) []UniformLayout {
 		if !b.active() {
 			continue
 		}
-		ms, _ := b.layout(l.structs)
-		for _, m := range ms {
-			blocks = append(blocks, UniformLayout{i, m.offset, m.arrayStride, m.matrixStride})
+		if b.elem <= 0 {
+			ms, _ := b.layout(l.structs)
+			for _, m := range ms {
+				blocks = append(blocks, UniformLayout{i, m.offset, m.arrayStride, m.matrixStride, m.rowMajor})
+			}
 		}
 		i++
 	}
 	out := make([]UniformLayout, plain-len(blocks), plain)
 	for k := range out {
-		out[k] = UniformLayout{-1, -1, -1, -1}
+		out[k] = UniformLayout{-1, -1, -1, -1, false}
 	}
 	return append(out, blocks...)
 }
@@ -1592,19 +1599,26 @@ func (g *GL) UniformBlocks(p uint32) []BlockInfo {
 	at := len(g.ActiveUniforms(p))
 	var out []BlockInfo
 	for _, b := range l.blocks {
-		if b.active() {
-			ms, size := b.layout(l.structs)
-			out = append(out, BlockInfo{Name: b.name, Size: size, Binding: int(b.point), Vertex: b.refs[0], Fragment: b.refs[1]})
-			for range ms {
-				out[len(out)-1].Uniforms = append(out[len(out)-1].Uniforms, 0)
-			}
+		if b.active() && b.elem <= 0 {
+			ms, _ := b.layout(l.structs)
+			at -= len(ms)
 		}
 	}
-	for i := len(out) - 1; i >= 0; i-- {
-		at -= len(out[i].Uniforms)
-		for k := range out[i].Uniforms {
-			out[i].Uniforms[k] = at + k
+	var uniforms []int
+	for _, b := range l.blocks {
+		if !b.active() {
+			continue
 		}
+		ms, size := b.layout(l.structs)
+		if b.elem <= 0 {
+			uniforms = nil
+			for range ms {
+				uniforms = append(uniforms, at)
+				at++
+			}
+		}
+		out = append(out, BlockInfo{Name: b.name, Size: size, Binding: int(b.point), Vertex: b.refs[0], Fragment: b.refs[1],
+			Uniforms: slices.Clone(uniforms)})
 	}
 	return out
 }

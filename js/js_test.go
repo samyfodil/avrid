@@ -3360,8 +3360,10 @@ func TestWebGL2UniformBlocks(t *testing.T) { chromePage(t, "webgl2ubo") }
 // renderbuffers are drawn with 4 samples and resolved as Chrome's are.
 func TestWebGLUniformStructs(t *testing.T) { chromePage(t, "webglstruct") }
 
-func TestWebGLTransformFeedback(t *testing.T) { chromePage(t, "webgl2tf") }
+func TestWebGLTransformFeedback(t *testing.T)      { chromePage(t, "webgl2tf") }
 func TestWebGLTransformFeedbackQuery(t *testing.T) { chromePage(t, "webgl2tfquery") }
+
+func TestWebGLUniformBlockArrays(t *testing.T) { chromePage(t, "webgl2ubo2") }
 
 func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }
 
