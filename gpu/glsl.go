@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -253,7 +254,31 @@ func parse(text string, fragment, es3 bool) (*source, error) {
 	if rest := strings.TrimSpace(text[start:]); rest != "" {
 		return nil, fmt.Errorf("unexpected end of shader after %q", rest)
 	}
+	arrays, err := samplerArrays(s.uniforms)
+	if err != nil {
+		return nil, err
+	}
+	if len(arrays) > 0 {
+		if _, err := splitSamplerArrays(s.stmts, arrays, s.es3); err != nil {
+			return nil, err
+		}
+	}
 	return s, nil
+}
+
+// samplerArrays are the lengths of the arrays of samplers of us.
+func samplerArrays(us []decl) (map[string]int, error) {
+	arrays := map[string]int{}
+	for _, u := range us {
+		if isSamplerType(u.typ) && u.array != "" {
+			n, err := strconv.Atoi(strings.Trim(u.array, "[]"))
+			if err != nil || n <= 0 {
+				return nil, fmt.Errorf("the array of samplers %s has no constant length", u.name)
+			}
+			arrays[u.name] = n
+		}
+	}
+	return arrays, nil
 }
 
 // declarators parses "[prec] type a, b[2]" after the qualifier.
@@ -1252,9 +1277,20 @@ func samplerElem(name string, k int) string { return name + "_gs" + strconv.Itoa
 // splitSamplerArrays declares each element of the arrays of samplers of
 // stmts as a sampler of its own, as naga has no arrays of them, and has
 // the uses of an element, which WebGL 1 indexes with constants, name it.
-func splitSamplerArrays(stmts []string, arrays map[string]int) ([]string, error) {
+func splitSamplerArrays(stmts []string, arrays map[string]int, es3 bool) ([]string, error) {
+	consts := map[string]bool{}
+	for _, st := range stmts {
+		if !strings.Contains(st, "{") {
+			maps.Copy(consts, indexNames(st))
+		}
+	}
 	out := make([]string, len(stmts))
 	for i, st := range stmts {
+		var indices map[string]bool
+		if !es3 {
+			indices = indexNames(st)
+			maps.Copy(indices, consts)
+		}
 		t := strings.TrimSpace(st)
 		if rest, ok := strings.CutPrefix(t, "uniform "); ok && !strings.Contains(rest, "{") {
 			ds := declarators(strings.TrimSuffix(strings.TrimSpace(rest), ";"))
@@ -1281,7 +1317,7 @@ func splitSamplerArrays(stmts []string, arrays map[string]int) ([]string, error)
 			}
 		}
 		var b strings.Builder
-		for j := 0; j < len(st); {
+		for j, expanded := 0, 0; j < len(st); {
 			if !isIdent(st[j]) {
 				b.WriteByte(st[j])
 				j++
@@ -1302,20 +1338,145 @@ func splitSamplerArrays(stmts []string, arrays map[string]int) ([]string, error)
 			for o < len(st) && (st[o] == ' ' || st[o] == '\t' || st[o] == '\n') {
 				o++
 			}
-			c := strings.IndexByte(st[o:], ']')
-			if o >= len(st) || st[o] != '[' || c < 0 {
+			c := -1
+			if o < len(st) && st[o] == '[' {
+				c = closing(st, o, '[', ']')
+			}
+			if c < 0 {
 				return nil, fmt.Errorf("the array of samplers %s is used whole", w)
 			}
-			e, err := strconv.Atoi(strings.TrimSpace(st[o+1 : o+c]))
-			if err != nil || e < 0 || e >= n {
-				return nil, fmt.Errorf("the array of samplers %s is indexed with %q, not a constant index within it", w, strings.TrimSpace(st[o+1:o+c]))
+			index := strings.TrimSpace(st[o+1 : c])
+			if e, err := strconv.Atoi(index); err == nil && e >= 0 && e < n {
+				b.WriteString(samplerElem(w, e))
+				j = c + 1
+				continue
 			}
-			b.WriteString(samplerElem(w, e))
-			j = o + c + 1
+			call, end := enclosingCall(st, j)
+			if !constantIndex(index, indices) || call < 0 || expanded >= 64 {
+				return nil, fmt.Errorf("the array of samplers %s is indexed with %q, not a constant index within it", w, index)
+			}
+			// GLSL ES 1.00 lets loop indices index samplers: the call is
+			// made with each element in turn, the one index picks taken.
+			var alt strings.Builder
+			alt.WriteString("(")
+			for e := range n - 1 {
+				fmt.Fprintf(&alt, "(%s) == %d ? %s%s[%d]%s : ", index, e, st[call:j], w, e, st[c+1:end])
+			}
+			fmt.Fprintf(&alt, "%s%s[%d]%s)", st[call:j], w, n-1, st[c+1:end])
+			st = st[:call] + alt.String() + st[end:]
+			b.Reset()
+			j, expanded = 0, expanded+1
 		}
 		out[i] = b.String()
 	}
 	return out, nil
+}
+
+// closing is the index of the bracket close that closes the one open at
+// i of s, -1 if none does.
+func closing(s string, i int, open, close byte) int {
+	depth := 0
+	for k := i; k < len(s); k++ {
+		switch s[k] {
+		case open:
+			depth++
+		case close:
+			if depth--; depth == 0 {
+				return k
+			}
+		}
+	}
+	return -1
+}
+
+// enclosingCall is where the call whose arguments hold s[i] starts, its
+// name, and ends, after its closing parenthesis; -1 if s[i] is in none.
+func enclosingCall(s string, i int) (int, int) {
+	depth := 0
+	for p := i - 1; p >= 0; p-- {
+		switch s[p] {
+		case ')':
+			depth++
+		case '(':
+			if depth > 0 {
+				depth--
+				continue
+			}
+			n := p
+			for n > 0 && (s[n-1] == ' ' || s[n-1] == '\t' || s[n-1] == '\n') {
+				n--
+			}
+			start := n
+			for start > 0 && isIdent(s[start-1]) {
+				start--
+			}
+			if start == n || keywords[s[start:n]] {
+				return -1, -1
+			}
+			end := closing(s, p, '(', ')')
+			if end < 0 {
+				return -1, -1
+			}
+			return start, end + 1
+		}
+	}
+	return -1, -1
+}
+
+var keywords = map[string]bool{"if": true, "for": true, "while": true, "return": true}
+
+// indexNames are the names a GLSL ES 1.00 constant-index-expression may
+// use: the indices of loops and constants.
+func indexNames(text string) map[string]bool {
+	names := map[string]bool{"int": true, "float": true}
+	for _, m := range loopIndex.FindAllStringSubmatch(text, -1) {
+		names[m[1]] = true
+	}
+	for _, m := range constDecl.FindAllStringSubmatch(text, -1) {
+		for part := range strings.SplitSeq(m[1], ",") {
+			part = strings.TrimSpace(part)
+			k := 0
+			for k < len(part) && isIdent(part[k]) {
+				k++
+			}
+			if k > 0 && (part[0] < '0' || part[0] > '9') {
+				names[part[:k]] = true
+			}
+		}
+	}
+	return names
+}
+
+var (
+	loopIndex = regexp.MustCompile(`\bfor\s*\(\s*(?:(?:highp|mediump|lowp)\s+)?(?:int|float)\s+(\w+)`)
+	constDecl = regexp.MustCompile(`\bconst\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+([^;]*);`)
+)
+
+// constantIndex is whether index uses no names but those of names, as a
+// GLSL ES 1.00 constant-index-expression; nil names allow none.
+func constantIndex(index string, names map[string]bool) bool {
+	if names == nil {
+		return false
+	}
+	for j := 0; j < len(index); {
+		if !isIdent(index[j]) || index[j] >= '0' && index[j] <= '9' {
+			k := j + 1
+			for k < len(index) && isIdent(index[k]) && index[j] >= '0' && index[j] <= '9' {
+				k++
+			}
+			j = k
+			continue
+		}
+		k := j
+		for k < len(index) && isIdent(index[k]) {
+			k++
+		}
+		if !names[index[j:k]] {
+			return false
+		}
+		j = k
+	}
+	return true
 }
 
 // translate turns a WebGL vertex and fragment shader into GLSL ES 3.00
@@ -1379,20 +1540,14 @@ func translate(vsText, fsText string, bound map[string]int, es3 bool) (*program,
 			return nil, fmt.Errorf("%s shader: %w", [2]string{"vertex", "fragment"}[st], err)
 		}
 	}
-	for _, u := range append(append([]decl(nil), vs.uniforms...), fs.uniforms...) {
-		if isSamplerType(u.typ) && u.array != "" {
-			n, err := strconv.Atoi(strings.Trim(u.array, "[]"))
-			if err != nil || n <= 0 {
-				return nil, fmt.Errorf("the array of samplers %s has no constant length", u.name)
-			}
-			p.samplerArrays[u.name] = n
-		}
+	if p.samplerArrays, err = samplerArrays(append(append([]decl(nil), vs.uniforms...), fs.uniforms...)); err != nil {
+		return nil, err
 	}
 	if len(p.samplerArrays) > 0 {
-		if vs.stmts, err = splitSamplerArrays(vs.stmts, p.samplerArrays); err != nil {
+		if vs.stmts, err = splitSamplerArrays(vs.stmts, p.samplerArrays, vs.es3); err != nil {
 			return nil, fmt.Errorf("vertex shader: %w", err)
 		}
-		if fs.stmts, err = splitSamplerArrays(fs.stmts, p.samplerArrays); err != nil {
+		if fs.stmts, err = splitSamplerArrays(fs.stmts, p.samplerArrays, fs.es3); err != nil {
 			return nil, fmt.Errorf("fragment shader: %w", err)
 		}
 	}

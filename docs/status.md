@@ -200,9 +200,8 @@ placed and resolved as Chrome's are; on gogpu's software rasterizer resolves rou
 level off Chrome's where a pixel is half covered, and alpha to coverage is ignored.
 `OES_texture_float_linear` is offered only where the GPU backend can filter 32-bit floats, which
 wgpu's Vulkan, Metal and D3D12 backends do not report yet, so pages sample their float textures
-nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A canvas drawn
-rotated or skewed drops the color its drawing buffer holds at alpha 0, which Chrome adds to the
-page. WebGPU's occlusion queries resolve every query as having drawn, as wgpu has no occlusion
+nearest there. A canvas drawn rotated or skewed drops the color its drawing buffer holds at alpha
+0, which Chrome adds to the page. WebGPU's occlusion queries resolve every query as having drawn, as wgpu has no occlusion
 queries, and on a device without timestamp queries, as wgpu's Metal backend is, a pass's
 timestamps are the times it was recorded rather than run. `copyExternalImageToTexture` copies
 images, canvases, image bitmaps and image data but not video. On macOS, WebGPU draws a point
