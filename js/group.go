@@ -446,7 +446,7 @@ func (r *Runtime) runKids(d time.Duration) {
 			r.inbox = append(r.inbox, delivery{kind: toError, to: k.id})
 			continue
 		}
-		k.rt.Advance(d)
+		k.rt.Advance(k.rt.stepOf(d))
 	}
 }
 

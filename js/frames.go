@@ -772,7 +772,7 @@ func (r *Runtime) runFrames(d time.Duration) {
 	r.arrivedFrames()
 	for _, fd := range r.frames {
 		if fd.rt != nil {
-			fd.rt.Advance(d)
+			fd.rt.Advance(fd.rt.stepOf(d))
 		}
 	}
 }

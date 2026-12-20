@@ -2194,13 +2194,24 @@ func (r *Runtime) Pass(d time.Duration) {
 	r.now = end
 	r.stampClock()
 	for _, k := range r.kids {
-		k.rt.Pass(d)
+		k.rt.Pass(k.rt.stepOf(d))
 	}
 	for _, fd := range r.frames {
 		if fd.rt != nil {
-			fd.rt.Pass(d)
+			fd.rt.Pass(fd.rt.stepOf(d))
 		}
 	}
+}
+
+// stepOf is how far the clock of a frame or worker moves as its page's
+// moves by d: by none of it if it runs with the system's, as it keeps the
+// time since it was made already, d from before then putting it ahead by
+// as long as the page took to make it.
+func (r *Runtime) stepOf(d time.Duration) time.Duration {
+	if r.opt.Clock && !r.clock.frozen && !r.clock.driving {
+		return 0
+	}
+	return d
 }
 
 // nestedDelay is the least a timer set more than 5 timers deep waits.
