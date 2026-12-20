@@ -127,7 +127,9 @@ type ModuleMIMEError struct {
 	Type string
 }
 
-func (e *ModuleMIMEError) Error() string { return e.URL + ": a module of MIME type " + strconv.Quote(e.Type) }
+func (e *ModuleMIMEError) Error() string {
+	return e.URL + ": a module of MIME type " + strconv.Quote(e.Type)
+}
 
 // Message is what Chrome logs for e, as Blink's
 // ModuleScriptFetcher::WasModuleLoadSuccessful words it.
