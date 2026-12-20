@@ -28,8 +28,6 @@ css/css-position/position-absolute-in-inline-008b.html  # an absolute box in an 
 css/css-position/position-absolute-in-inline-009.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-position/position-absolute-in-inline-010.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-sizing/aspect-ratio/block-aspect-ratio-011.html  # overflow: auto never shows scroll bars
-css/css-sizing/aspect-ratio/replaced-element-047.tentative.html  # min-height and max-height: max-content on replaced elements are not supported
-css/css-sizing/aspect-ratio/replaced-element-048.tentative.html  # min-height and max-height: max-content on replaced elements are not supported
 css/css-values/viewport-page-print.html  # print reftest (paged media)
 css/css-values/viewport-units-scrollbars-auto-vhw-001.html  # overflow: auto never shows scroll bars
 css/selectors/first-line-bidi-002.html  # the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line

@@ -42,7 +42,7 @@ given end tags.
 | css-display | 4 | 0 | 0 |
 | css-position | 99 | 8 | 9 (scrolling 9) |
 | css-position/static-position | 36 | 0 | 0 |
-| css-sizing/aspect-ratio | 266 | 3 | 0 |
+| css-sizing/aspect-ratio | 268 | 1 | 0 |
 | css-syntax | 1 | 0 | 0 |
 | css-values | 95 | 2 | 0 |
 | css-values/calc-size | 19 | 0 | 0 |
@@ -64,9 +64,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1886** | **53** | **11** |
+| **Total** | **1888** | **51** | **11** |
 
-Of the tests that run, 1886 of 1939 pass.
+Of the tests that run, 1888 of 1939 pass.
 
 ## Failing tests
 
@@ -81,7 +81,6 @@ By reason:
 | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps | 3 |
 | print reftest (paged media) | 3 |
 | :visited never matches (no history) | 2 |
-| min-height and max-height: max-content on replaced elements are not supported | 2 |
 | overflow: auto never shows scroll bars | 2 |
 | the MathML is in an SVG foreignObject, whose content is not drawn | 2 |
 | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" | 1 |
@@ -124,8 +123,6 @@ Each test:
 | css-position/position-absolute-in-inline-009.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-010.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-sizing/aspect-ratio/block-aspect-ratio-011.html | overflow: auto never shows scroll bars |
-| css-sizing/aspect-ratio/replaced-element-047.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
-| css-sizing/aspect-ratio/replaced-element-048.tentative.html | min-height and max-height: max-content on replaced elements are not supported |
 | css-values/viewport-page-print.html | print reftest (paged media) |
 | css-values/viewport-units-scrollbars-auto-vhw-001.html | overflow: auto never shows scroll bars |
 | selectors/first-line-bidi-002.html | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line |

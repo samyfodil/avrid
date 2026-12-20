@@ -345,6 +345,13 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 	sw, sh := specWidth(s, cw), e.heightOf(s)
 	mnW, mxW := minMaxWidth(s, cw)
 	mnH, mxH := minMaxHeight(s)
+	// A min-height or max-height of a content size keyword, the height the
+	// ratio gives the width, keeps the height from giving the width.
+	loKw, hiKw := e.sizeKw(s, style.SlotMinHeight) != 0, s.MaxHeight == style.MaxContent
+	fixedH := sh
+	if loKw || hiKw {
+		sh = style.Auto
+	}
 	switch {
 	case sw != style.Auto && sh != style.Auto:
 		w, h = sw, sh
@@ -367,6 +374,13 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		}
 		w, h = ratioConstrain(s, r, border, w, h, mnW, mxW, mnH, mxH)
 	}
+	kh := h
+	if fixedH != sh {
+		sh = fixedH
+		if sh != style.Auto {
+			h = sh
+		}
+	}
 	// Blink takes lengths as layout units, cut to 1/64 px.
 	w, h = max(clampWidth(s, w, cw), 0), clampHeight(s, h)
 	if sw != style.Auto {
@@ -374,6 +388,17 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 	}
 	if sh != style.Auto {
 		h = lu(h)
+	}
+	if loKw || hiKw {
+		if r > 0 {
+			kh = ratioHeight(s, r, border, w)
+		}
+		if hiKw {
+			h = min(h, kh)
+		}
+		if loKw {
+			h = max(h, kh)
+		}
 	}
 	return w, h
 }

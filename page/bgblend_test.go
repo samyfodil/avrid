@@ -109,3 +109,9 @@ func TestContentWidthChrome(t *testing.T) { shapesChrome(t, "contentwidth") }
 // max-content against Chrome's pixels: on a block, a flex item and a
 // border-box block of a smaller height, the content's height wins.
 func TestMinHeightKeywordChrome(t *testing.T) { shapesChrome(t, "minheightkw") }
+
+// TestReplacedKeywordChrome checks canvases sized by content size keywords
+// against Chrome's pixels: a keyword width takes the height through the
+// ratio, unless min-height or max-height is a keyword too, which names
+// the height the ratio gives the width.
+func TestReplacedKeywordChrome(t *testing.T) { shapesChrome(t, "replacedkw") }
