@@ -241,7 +241,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   see it, where Chrome's is and they do. It keeps no partial (206)
   response and no response to a POST, so going back to a page a form posted posts it again,
   where Chrome loads it from its cache, and it answers no HEAD request from a GET's response.
-- Going back gives no file input back its files, which Chrome does.
 - A frame that shows about:blank makes no entries of the session history with
   `history.pushState` or fragments, which Chrome's do.
 - A download is reported only once all of it has arrived, so `Download.Cancel` changes nothing.

@@ -68,6 +68,20 @@ func draggedFiles(paths []string) []page.File {
 
 // fileType is the MIME type of the file at p by its extension, without
 // parameters, as File.type has it; "" if it is not known.
+// openFile is the file at path named name, as a file input that a
+// traversal gives back its files reads it, if it is still a regular file.
+func openFile(path, name string) (page.File, bool) {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return page.File{}, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return page.File{}, false
+	}
+	return page.File{Name: name, Type: fileType(path), Data: data, Modified: st.ModTime(), Path: path}, true
+}
+
 func fileType(p string) string {
 	t := mime.TypeByExtension(strings.ToLower(filepath.Ext(p)))
 	if i := strings.IndexByte(t, ';'); i >= 0 {

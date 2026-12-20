@@ -17,9 +17,10 @@ type formState map[string]map[string][][]string
 // FormState is the state of the document's form controls that a session
 // history entry keeps, for RestoreFormState to give back when the user
 // goes back to it, as Chrome keeps it: the value of each input, text area
-// and select, and whether each check box and radio button is checked, but
-// of password, hidden and file inputs and of controls autocomplete is off
-// for. It is nil if there are none.
+// and select, whether each check box and radio button is checked, and
+// the paths of the files each file input read from the disk, but not of
+// password and hidden inputs and of controls autocomplete is off for. It
+// is nil if there are none.
 func (p *Page) FormState() []byte {
 	s := formState{}
 	keys := formKeys{p: p}
@@ -116,12 +117,12 @@ func (p *Page) stateful() []Node {
 }
 
 // savesState reports whether a session history entry keeps the state of
-// control c: not a password, hidden or file input, nor one autocomplete is
-// off for, by its own autocomplete attribute or else its form's.
+// control c: not a password or hidden input, nor one autocomplete is off
+// for, by its own autocomplete attribute or else its form's.
 func (c Node) savesState() bool {
 	if c.p.doc.IsHTML(c.ref(), dom.TagInput) {
 		switch c.InputType() {
-		case "password", "hidden", "file":
+		case "password", "hidden":
 			return false
 		}
 		if a, ok := c.Attr("autocomplete"); ok && a != "" {
@@ -166,8 +167,10 @@ func (c Node) stateKey() string {
 
 // controlState is the state of control c a session history entry keeps:
 // whether a check box or radio button is checked, the value of a text
-// area, or of an input whose value is not its default, and the values
-// and indexes of the options of a select selected.
+// area, or of an input whose value is not its default, the values and
+// indexes of the options of a select selected, and the path, name and
+// relative path of each file of a file input read from the disk, as
+// Blink's File::AppendToControlState keeps them.
 func (c Node) controlState() []string {
 	d := c.p.doc
 	switch {
@@ -194,6 +197,15 @@ func (c Node) controlState() []string {
 			return []string{"on"}
 		}
 		return []string{"off"}
+	case "file":
+		st := []string{}
+		files, _ := c.Files()
+		for _, f := range files {
+			if f.Path != "" {
+				st = append(st, f.Path, f.Name, "")
+			}
+		}
+		return st
 	}
 	v := c.ControlValue()
 	if def, _ := c.Attr("value"); v == def {
@@ -214,10 +226,29 @@ func (c Node) restoreState(st []string) {
 		switch c.InputType() {
 		case "checkbox", "radio":
 			c.SetChecked(st[0] == "on")
+		case "file":
+			c.restoreFiles(st)
 		default:
 			c.SetValue(st[0])
 		}
 	}
+}
+
+// restoreFiles gives file input c the files st, triples of a path, a name
+// and a relative path, names, as Blink's FileInputType restores them:
+// read from the disk again, with no events.
+func (c Node) restoreFiles(st []string) {
+	open := c.p.opt.OpenFile
+	if len(st)%3 != 0 || open == nil {
+		return
+	}
+	var files []File
+	for i := 0; i < len(st); i += 3 {
+		if f, ok := open(st[i], st[i+1]); ok {
+			files = append(files, f)
+		}
+	}
+	c.setFiles(files)
 }
 
 // restoreSelect selects the options of select c that st, pairs of an

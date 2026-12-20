@@ -60,6 +60,11 @@ type Options struct {
 	// string is page memory: it is valid only during the call, so copy it
 	// to keep it. Nil loads nothing.
 	Resources func(url string, kind Kind) ([]byte, error)
+	// OpenFile, if set, reads the file at path, which a file input had
+	// when its document's session history entry kept its state, for
+	// RestoreFormState to give it back named name, as Chrome reads it from
+	// the disk again; false if it cannot.
+	OpenFile func(path, name string) (File, bool)
 	// Referred, if set, is Resources for what a style sheet from another
 	// URL than the document asks for, its imports, fonts and images,
 	// which has that URL, referrer, as its referrer.

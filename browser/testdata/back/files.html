@@ -1,0 +1,7 @@
+<!doctype html><link rel=icon href="data:,"><input id=p type=file><input id=b type=file multiple><input id=t>
+<script>
+const v = w => console.log(w, [...p.files].map(f => f.name + ':' + f.size + ':' + f.type).join(',') || '-', [...b.files].map(f => f.name + ':' + f.size).join(',') || '-', p.value || '-', t.value || '-');
+addEventListener('load', () => v('load'));
+addEventListener('pageshow', () => { v('pageshow'); p.files[0]?.text().then(x => console.log('text', x)); });
+for (const el of [p, b]) { el.addEventListener('input', () => v('input ' + el.id)); el.addEventListener('change', () => v('change ' + el.id)); }
+</script>

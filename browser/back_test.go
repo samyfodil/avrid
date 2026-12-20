@@ -496,3 +496,75 @@ func TestBackRestoreOrderChrome(t *testing.T) {
 		t.Errorf("logged\n%s\nwant\n%s", g, w)
 	}
 }
+
+// TestBackFilesChrome gives a file input a file from the disk and another
+// files given whole, goes to another page and back, and compares what the
+// page sees with what Chrome 143 has it see (testdata/back/files.want,
+// recorded by zz_loc/back-files.mjs): the file from the disk read again,
+// with no events, and the others gone.
+func TestBackFilesChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/back/files.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/back/files.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/other" {
+			w.Write([]byte("other"))
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(src)
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var mu sync.Mutex
+	var got []string
+	p.OnConsole(func(m ConsoleMessage) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, m.Text)
+	})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = p.Goto(ctx, srv.URL+"/", GotoOptions{})
+	must(err)
+	must(p.Locator("#p").SetInputFiles(ctx, InputFile{Path: "testdata/back/a.txt"}))
+	must(p.Locator("#b").SetInputFiles(ctx, InputFile{Name: "x.bin", MimeType: "application/octet-stream", Buffer: []byte("abc")},
+		InputFile{Name: "y.txt", MimeType: "text/plain", Buffer: []byte("defg")}))
+	must(p.Locator("#t").Fill(ctx, "typed"))
+	mu.Lock()
+	got = nil
+	mu.Unlock()
+	_, err = p.Goto(ctx, srv.URL+"/other", GotoOptions{})
+	must(err)
+	_, err = p.Back(ctx, GotoOptions{})
+	must(err)
+	time.Sleep(time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if g, w := strings.Join(got, "\n"), strings.TrimSpace(string(want)); g != w {
+		t.Errorf("logged\n%s\nwant\n%s", g, w)
+	}
+}

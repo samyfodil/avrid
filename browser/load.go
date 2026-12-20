@@ -382,7 +382,7 @@ func (b *Tab) start(to navigation, from string) {
 	b.loading = l
 	vh := b.viewHeight()
 	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Referred: l.res.referred(asker{}), Timing: l.res.timing(asker{}),
-		MaxMemory: b.opt.MaxMemory, CJKFonts: b.opt.CJKFonts, EmojiFont: b.opt.EmojiFont, Dark: b.opt.Dark, Screen: b.screen()}
+		MaxMemory: b.opt.MaxMemory, CJKFonts: b.opt.CJKFonts, EmojiFont: b.opt.EmojiFont, Dark: b.opt.Dark, Screen: b.screen(), OpenFile: openFile}
 	send := func(to navigation) {
 		to.user = rt != nil && rt.Page().UserActive()
 		if to.policy == "" && rt != nil {
