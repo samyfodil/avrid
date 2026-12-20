@@ -3312,6 +3312,13 @@ func TestCSSOM(t *testing.T) {
 // layout gave the boxes it does generate, as Chrome does.
 func TestPseudoStyle(t *testing.T) { chromePage(t, "pseudostyle") }
 
+// TestFirstLineStyle: getComputedStyle's ::first-line and ::first-letter of
+// blocks whose first line is that of a block around them, as Chrome gives
+// them: a block's first letter inherits from the first line it is on, and
+// that block's ::first-line is then the outer block's, while without a
+// first letter each inherits from the element.
+func TestFirstLineStyle(t *testing.T) { chromePage(t, "firstlinestyle") }
+
 // TestFieldSelectionAway: a focused text field reads its selection as
 // none at its start while the document's selection is elsewhere, and its
 // own once the selection is set in it or it is focused again, as Chrome's

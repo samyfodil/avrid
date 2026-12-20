@@ -1,0 +1,25 @@
+<!doctype html><meta charset=utf-8><style>
+.a::first-line{font-size:20px;color:rgb(200, 0, 0)}
+.f::first-letter{font-weight:bold}
+.fl::first-line{letter-spacing:5px}
+</style>
+<div class=a><p id=c1>one</p><p id=c2>two</p></div>
+<div class=a><div id=c3><p id=c4>deep</p></div></div>
+<div class=a><span style="float:left">f</span><p id=c5>afterfloat</p></div>
+<div class=a><span>inl</span><p id=c6>afterinline</p></div>
+<div class=a><p id=c7 style="display:inline-block">ib</p></div>
+<ul class=a><li id=c8>li</li></ul>
+<div class=a style="display:flex"><p id=c9>flex</p></div>
+<div class=a><p id=c10 class=fl>own</p></div>
+<div class=a><p id=c11 class=f>letter</p></div>
+<div class=a><p id=c12 class=f></p></div>
+<div class=a><div id=c13 class=f><p>deepletter</p></div></div>
+<div class=a><p id=c14 style="position:absolute">abs</p><p id=c15>afterabs</p></div>
+<div class=a><p id=c16 style="display:none" class=f>none</p></div>
+<div class=a><table><tr><td id=c17>td</td></tr></table></div>
+<div class=a><h1 id=c18 style="margin:0"><span id=c19>s</span></h1></div>
+<script>
+const q=(id,ps)=>{const c=getComputedStyle(document.getElementById(id),ps);return c.color+","+c.fontSize+","+c.letterSpacing+","+c.fontWeight};
+const r=[];for(let i=1;i<=19;i++){r.push('c'+i+':'+q('c'+i,'::first-line')+'|'+q('c'+i,'::first-letter'))}
+window.result=r.join("\n");console.log(JSON.stringify(window.result))
+</script>

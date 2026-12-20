@@ -315,8 +315,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   pseudo-classes after `::part()` and the newer pseudo-elements (`::checkmark`, `::picker-icon`,
   `::scroll-marker-group`, `::column`, `::view-transition-*`) take no author rules. Highlight
   inheritance carries only color, background color, text shadow and decoration lines. A text
-  area's `::placeholder` has no size, and a first letter does not take an ancestor block's
-  `::first-line`.
+  area's `::placeholder` has no size.
 - A search field's cancel button keeps Chrome's size and image whatever the author's style for
   it says, but for `display: none` and `appearance: none`. A list box's options take their own color and
   background but not their font or padding; an empty `optgroup` or an `<hr>` in it takes no row;

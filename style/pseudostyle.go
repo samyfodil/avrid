@@ -39,9 +39,41 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 	defer func() { c.hidden, c.hl = false, highlight{} }()
 	var f frame
 	pst := c.style(ps)
-	if fl := pst.X(c.mem).FirstLine; kind == css.PseudoFirstLetter && fl != 0 {
-		// Blink's first letter inherits from the first line it is on.
-		pst = c.style(fl)
+	switch kind {
+	case css.PseudoFirstLetter:
+		// Blink's first letter, if n has one, inherits from the first line
+		// it is on; without one, getComputedStyle gives a style that
+		// inherits from n.
+		if !c.matchedPseudo(css.PseudoFirstLetter) || !blockContainer(pst) {
+			break
+		}
+		t, _, _, _ := c.letterText(n, 0)
+		if t == 0 {
+			break
+		}
+		at := d.Parent(t)
+		if s := c.style(d.Aux(at)); !blockContainer(s) || s.Display == DisplayInlineBlock && at != n {
+			break
+		}
+		if fl := k.lineStyleAt(d, at, scratch); fl != 0 {
+			pst = c.style(fl)
+		}
+		if kind, ok = k.pseudoAt(d, n, kind, scratch); !ok {
+			return 0, ""
+		}
+	case css.PseudoFirstLine:
+		// A block with a first letter of its own on the first line of a
+		// block around it has that block's first line, inheriting from it,
+		// as Blink caches it there styling the letter.
+		if pst.Ext != 0 && pst.X(c.mem).FirstLine != 0 || !blockContainer(pst) || !c.matchedPseudo(css.PseudoFirstLetter) {
+			break
+		}
+		if t, _, _, _ := c.letterText(n, 0); t == 0 || d.Parent(t) != n {
+			break
+		}
+		if fl := k.lineStyleAt(d, n, scratch); fl != 0 {
+			return fl, "normal"
+		}
 	}
 	own := pst.Color
 	if css.Highlight(kind) {
@@ -121,6 +153,78 @@ func (k *Computer) Pseudo(d *dom.Document, n dom.Ref, ps pagemem.Ref, kind uint8
 		}
 	}
 	return c.intern(s), content
+}
+
+// lineStyleAt is the style of the first line of block container b, as
+// Blink's LayoutObject::FirstLineStyleWithoutFallback gives it: b's own
+// ::first-line, or that of the block whose first line b's is, matched
+// against that block and inheriting from b; 0 if neither has one. It
+// leaves the matching state at that block.
+func (k *Computer) lineStyleAt(d *dom.Document, b dom.Ref, scratch *pagemem.Arena) pagemem.Ref {
+	c := &k.c
+	bs := c.style(d.Aux(b))
+	if bs.Ext != 0 && bs.X(c.mem).FirstLine != 0 {
+		return bs.X(c.mem).FirstLine
+	}
+	for a := b; ; {
+		p := c.lineParent(d, a)
+		if p == 0 {
+			return 0
+		}
+		if ps := c.style(d.Aux(p)); ps.Ext != 0 && ps.X(c.mem).FirstLine != 0 {
+			if _, ok := k.pseudoAt(d, p, css.PseudoFirstLine, scratch); !ok {
+				return 0
+			}
+			var f frame
+			c.cascade(p, bs, css.PseudoFirstLine, &f)
+			c.out.Display, c.out.Position, c.out.Float = DisplayInline, PosStatic, FloatNone
+			return c.intern(&c.out)
+		}
+		a = p
+	}
+}
+
+// lineParent is the block container whose first line block a's first line
+// is, as Blink's LayoutBlock::FirstLineStyleParentBlock finds it: a's
+// parent, if a is a block in flow before anything else in flow in it; 0
+// if none.
+func (c *computer) lineParent(d *dom.Document, a dom.Ref) dom.Ref {
+	s := c.style(d.Aux(a))
+	if !s.Display.BlockLevel() || s.Float != FloatNone || s.Position == PosAbsolute || s.Position == PosFixed {
+		return 0
+	}
+	p := d.Parent(a)
+	if p == 0 || d.Kind(p) != dom.KindElement || d.Aux(p) == 0 || !blockContainer(c.style(d.Aux(p))) {
+		return 0
+	}
+	for k := d.Prev(a); k != 0; k = d.Prev(k) {
+		switch d.Kind(k) {
+		case dom.KindText:
+			if len(bytes.TrimLeft(d.Data(k), " \t\n\r\f")) != 0 {
+				return 0
+			}
+		case dom.KindElement:
+			if d.Aux(k) == 0 {
+				continue
+			}
+			ks := c.style(d.Aux(k))
+			if ks.Display != DisplayNone && ks.Float == FloatNone && ks.Position != PosAbsolute && ks.Position != PosFixed {
+				return 0
+			}
+		}
+	}
+	return p
+}
+
+// matchedPseudo reports whether the element last matched has rules for
+// pseudo-element kind.
+func (c *computer) matchedPseudo(kind uint8) bool {
+	for i := range c.matched.Slice() {
+		if c.matched.At(i).pseudo == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // PseudoCustom is Custom for pseudo-element kind of element n.
